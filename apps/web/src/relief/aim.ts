@@ -56,16 +56,20 @@ function aimAt({ kind, spot, points }: OpenView): Aim {
 /** A route with another turnpoint is a new subject, a glide to another goal is not. */
 const idOf = ({ kind, spot, points }: OpenView): string =>
   [kind, spot?.id ?? '', kind === 'glide' ? points.length > 0 : points.join(';')].join('|');
-/** The last subject. The camera stays there when a pane closes. */
+/** The last subject, and the last one without a pane, to which the camera returns when the panes close. It stays if there was none. */
 let last: Subject | null = null;
+let alone: Subject | null = null;
 /** Without an open pane the next view starts over the map. */
 export const startOverMap = (): void => {
   last = null;
+  alone = null;
 };
 export function subjectNow(): Subject {
   const { looksAt } = S;
   const open = openView();
-  if (looksAt) last = { id: looksAt.join(), ...overMap(looksAt) };
-  else if (!last || open.kind !== 'map') last = { id: idOf(open), ...aimAt(open) };
+  const opened = (): Subject => ({ id: idOf(open), ...aimAt(open) });
+  if (looksAt) alone = { id: looksAt.join(), ...overMap(looksAt) };
+  else if (open.kind === 'map') alone ??= last ?? opened();
+  last = looksAt || open.kind === 'map' ? alone! : opened();
   return last;
 }

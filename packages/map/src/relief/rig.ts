@@ -1,5 +1,5 @@
 /** The camera of the 3D view and its movements: around a point, on launch, or behind a wing. */
-import type { Pos } from '@av/pilot';
+import { distance, type Pos } from '@av/pilot';
 import { clamp, mix } from '@av/sky/math';
 import { durations } from '@av/tokens';
 import type { View } from '../camera.ts';
@@ -38,6 +38,8 @@ interface RigHost {
 }
 /** A double tap reduces the distance by this factor, down to `min` km. Two fingers can go closer. */
 const CLOSER = { by: 0.55, min: 3.5 };
+/** Two places this close together are the same, m. */
+const SAME_M = 50;
 /** The picture is opaque after this part of a tilt. */
 const FADE = 1 / 14;
 
@@ -55,6 +57,8 @@ export class Rig {
   private end = this.orbit;
   private gaze: Gaze = { yaw: 0, pitch: 0.12, zoom: 1 };
   private isOnLaunch = false;
+  /** The place that it looked at first. */
+  private first: Pos | null = null;
   /** The subject by its id, and the camera at the ones before it. */
   private subject = '';
   private readonly left = new Map<string, Left>();
@@ -80,6 +84,10 @@ export class Rig {
   middleIn(world: World, orbit = this.orbit): Pos {
     const [x, y] = world.fromPoint([orbit.x, 0, orbit.z]);
     return [x, y];
+  }
+  /** Whether it looks at the place where it began, from any side. */
+  isAtStart(world: World): boolean {
+    return this.first !== null && distance(this.first, this.middleIn(world)) < SAME_M;
   }
   /** Ends every movement. */
   stop(): void {
@@ -137,6 +145,7 @@ export class Rig {
     const orbit = this.animation.isRunning ? this.end : this.orbit;
     if (old) this.left.set(this.subject, { orbit, at: this.middleIn(old, orbit) });
     const goal = this.goalAt(subject, world);
+    if (!old) this.first = this.middleIn(world, goal);
     this.subject = subject.id;
     if (!old || this.host.isStill()) {
       this.orbit = goal;
@@ -150,6 +159,7 @@ export class Rig {
     this.subject = subject.id;
     this.left.clear();
     const goal = this.around(subject, world);
+    this.first = this.middleIn(world, goal);
     this.tilt(this.flatIn(world), () => goal, 'up');
   }
   /** Tilts to the flat map, which can still move. Yaw and pitch stay for the next time. */

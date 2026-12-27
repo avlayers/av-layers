@@ -101,6 +101,10 @@ export class ReliefView {
   get works3d(): boolean {
     return this.painter !== null;
   }
+  /** The camera still looks at the place where the view opened. */
+  get isAtStart(): boolean {
+    return this.world !== null && this.rig.isAtStart(this.world);
+  }
   private tell(sight: Sight | null): void {
     this.el?.toggleAttribute('data-live', sight !== null);
     this.host.shows(sight);

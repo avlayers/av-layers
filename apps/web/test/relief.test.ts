@@ -116,6 +116,33 @@ describe('the camera', () => {
     await press('ArrowRight', { shiftKey: true });
     expect(compass()).not.toBe(north);
   });
+  it('is as it was over the map when a pane closes', async () => {
+    await open('relief');
+    await go('relief-step:200,300');
+    await rest();
+    const [north, before] = [compass(), middle()];
+    for (const opens of ['here:195912,129480', 'route']) {
+      await go(opens);
+      await rest();
+      await go('leave');
+      await rest();
+      expect([compass(), distance(middle(), before) < 50], opens).toEqual([north, true]);
+    }
+  });
+  it('gives the map its section back, unless it has moved on', async () => {
+    const section = { x: 195_800, y: 129_400, k: 1.4 };
+    for (const [acts, stays] of [
+      [['relief-step:200,0'], true],
+      [['relief-step:0,400'], false]
+    ] as const) {
+      await open('open:elfer');
+      Object.assign(S.map, section);
+      await go('relief', ...acts);
+      await rest();
+      await go('relief');
+      expect(S.map.x === section.x && S.map.y === section.y, acts.join()).toBe(stays);
+    }
+  });
   it('goes to my position and to a town, and the map is there when it closes', async () => {
     for (const act of ['near', 'go-town:47.26,11.39,Innsbruck']) {
       await open('open:elfer', 'relief');

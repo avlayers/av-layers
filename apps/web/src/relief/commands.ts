@@ -1,13 +1,18 @@
 /** Commands of the 3D view. */
+import type { View } from '@av/map';
 import { render } from '../core/frames.ts';
 import { closeRelief } from '../core/navigation.ts';
 import { act, define } from '../core/run.ts';
-import { isIn3d, S } from '../core/state.ts';
+import { assign, isIn3d, S } from '../core/state.ts';
 import { frameAgain } from '../map/camera.ts';
 import { startOverMap } from './aim.ts';
 import { followNow, loadGround, middleNow, reliefView, returnFocus, startOver } from './host.tsx';
 
+/** The section of the flat map before the 3D view. */
+let section: View | null = null;
 function enter(): void {
+  const { x, y, k } = S.map;
+  section = { x, y, k };
   startOverMap();
   startOver([S.map.x, S.map.y]);
   S.relief = 'open';
@@ -18,13 +23,16 @@ function close(): void {
   closeRelief();
   render();
 }
-/** Tilts back to the map, which keeps the place that the camera looked at, or shows the whole line again. */
+/** Tilts back to the map: to its own section, or if the camera has moved on to the place that it looks at. */
 function leave(): void {
   const view = reliefView();
   S.fromLaunch = false;
   returnFocus();
-  followNow();
-  frameAgain();
+  if (view?.isAtStart && section) assign(S.map, section);
+  else {
+    followNow();
+    frameAgain();
+  }
   /* its code is still loading */
   if (!view) {
     close();
