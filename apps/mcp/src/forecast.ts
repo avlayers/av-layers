@@ -227,6 +227,8 @@ async function keptDays(api: PointApi, request: PointRequest, place: Place, foun
 /** A kept run's hours at `launch` from its launch file, with the 750 m wind it holds; null when the file has none of it. */
 async function keptHours(api: PointApi, build: KeptBuild, launch: Place, signal: AbortSignal) {
   const { x, y } = launchTileAt(launch.lat, launch.lon), tile = await api.launchTile(build, x, y, signal);
+  // Not ready means the API cannot tell yet: unread, not missing.
+  if (tile === 'not-ready') throw new Error('kept launch file not ready');
   if (typeof tile === 'string') return null;
   const index = Array.from({ length: tile.latE5.length }, (_, i) => spot(tile.latE5[i]!, tile.lonE5[i]!)).indexOf(spotOf(launch));
   if (index < 0) return null;
@@ -286,7 +288,7 @@ export async function pointForecast(api: Api | PointApi, request: PointRequest, 
     if (outside) return { ...head, kind: 'not_covered' as const };
     if (!build) return { ...head, kind: 'out_of_horizon' as const };
     const own = keptRead.get(build.manifest.buildId), aloft = own && own !== 'unread' ? own.aloft : undefined;
-    if (own === 'unread') return { ...head, run: build.manifest.buildId, kind: 'unread' as const };
+    if (own === 'unread') return { ...head, run: build.manifest.buildId, kind: 'unread' as const, unread_reason: 'read_failed' as const };
     if (past && !own) return { ...head, run: build.manifest.buildId, kind: 'not_kept' as const };
     const frames = series.get(build.manifest.buildId) ?? [];
     const mapIds = new Set(renderedFrames(build.manifest).map(frame => frame.id));
