@@ -91,7 +91,8 @@ export class Gestures<T> {
   /** After a long press the release is no tap. */
   private isHeld = false;
   private dragged: Drag<T> | null = null;
-  private holdTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The touch that can still become a long press. */
+  private holding: object | null = null;
   /** A tap that waits for a second one. */
   private firstTap: (Moment & { readonly timer: ReturnType<typeof setTimeout> }) | null = null;
 
@@ -173,16 +174,21 @@ export class Gestures<T> {
     if (this.dragged) this.mode = 'object';
     /* the mouse can be down for any time before a drag */
     if (pointerType === 'mouse') return;
-    this.holdTimer = setTimeout(() => {
+    const own = {};
+    this.holding = own;
+    const hold = (): void => {
+      if (this.holding !== own) return;
       this.isHeld = true;
       if (mark || this.dragged || !handlers.longPress) return;
       this.mode = 'held';
       handlers.longPress(target);
-    }, HOLD_MS);
+    };
+    /* a busy page gets the movements so far with its next frame, and before them this timer */
+    setTimeout(() => requestAnimationFrame(hold), HOLD_MS);
   }
   /** A second finger starts a pinch. */
   private pinch(): void {
-    clearTimeout(this.holdTimer);
+    this.holding = null;
     this.mode = 'pinch';
     this.isStill = false;
     this.grip = this.gripNow();
@@ -201,7 +207,7 @@ export class Gestures<T> {
     /* a button keeps the pointer for its tap, but not for a drag */
     if (this.isStill && this.isButton) this.capture(event.pointerId);
     this.isStill = false;
-    clearTimeout(this.holdTimer);
+    this.holding = null;
     this.touches.set(event.pointerId, at);
     const [dx, dy] = [at[0] - before[0], at[1] - before[1]];
     if (this.mode === 'pinch') this.movePinch();
@@ -238,7 +244,7 @@ export class Gestures<T> {
     const at = this.touches.get(event.pointerId);
     if (!at) return;
     this.touches.delete(event.pointerId);
-    clearTimeout(this.holdTimer);
+    this.holding = null;
     const others = this.touches.size;
     if (others > 1) this.pinch();
     else if (others === 1) {

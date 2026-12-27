@@ -145,11 +145,20 @@ it('captures the pointer on a button only once it is dragged', () => {
   onMark('move', [60, 10]);
   expect(capture.mock.calls).toEqual([[1]]);
 });
+it('takes no slow drag for a long press while the page is busy', () => {
+  const { heard, say } = picture();
+  say('down', [50, 50]);
+  vi.advanceTimersByTime(HOLD_MS);
+  /* it comes with the next frame, after the timer */
+  say('move', [90, 50]);
+  vi.advanceTimersByTime(HOLD_MS);
+  expect(heard).toEqual(['drag 40 0']);
+});
 it('does not report a mark after a long press', () => {
   for (const takes of [false, true]) {
     const { heard, onMark } = picture({ takes });
     onMark('down', [10, 10]);
-    vi.advanceTimersByTime(HOLD_MS);
+    vi.advanceTimersByTime(2 * HOLD_MS);
     onMark('up', [10, 10]);
     expect(heard).toEqual([]);
   }
