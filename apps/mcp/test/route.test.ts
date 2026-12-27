@@ -14,6 +14,8 @@ const length = cumulativeM(points).at(-1)!, speed = 10, start = Date.parse('2026
 const frames = [{ id: 'f0', validMs: start, stepMs: 3_600_000 }];
 const clear: RouteSampleValues = { ...routeSampleValues({ layers: {} }), covered: true, liftMslM: 2500, liftAglM: 1500, climbMps: 2, windMps: 0, windFromDeg: 0, hazard: null };
 
+const NO_LIFT = { noLift: true, liftMslM: null, liftAglM: null };
+
 function flown(value: (km: number) => Partial<RouteSampleValues> | null, startMs = start) {
   const samples: RouteSample[] = Array.from({ length: 21 }, (_, i) => {
     const atM = length * i / 20;
@@ -33,17 +35,22 @@ describe('route verdict', () => {
   });
 
   it('stops where lift ends for 2 km and calls the line no_lift, never a goal time', () => {
-    const judged = flown(km => km >= 12 ? { noLift: true, liftMslM: null, liftAglM: null } : {});
+    const judged = flown(km => km >= 12 ? NO_LIFT : {});
     expect(judged.verdict.verdict.kind).toBe('no_lift');
     // The stretch starts halfway between the last sample with lift and the first without.
     expect(judged.end).toMatchObject({ stop: { why: 'no_lift', km: 12 } });
     // Nothing past the stop counts as unforecast, even unread.
-    const atLaunch = flown(km => km < 3 ? { noLift: true, liftMslM: null, liftAglM: null } : km >= 15 ? null : {});
+    const atLaunch = flown(km => km < 3 ? NO_LIFT : km >= 15 ? null : {});
     expect(atLaunch.end).toMatchObject({ stop: { why: 'no_lift', km: 0 } });
     expect(atLaunch.verdict.unforecast_km).toBe(0);
     // To goal, each sample speaks for its own span, the last one too.
     expect(flown(km => km >= 19.5 ? { windMps: null } : {}).verdict.unforecast_km).toBe(1);
     expect(flown(km => km >= 10 && km < 12 ? { windMps: null } : {}).verdict.unforecast_km).toBe(2);
+  });
+
+  it('gives a low lift top its height over the model ground, under 500 m, and where', () => {
+    const judged = flown(km => km >= 8 && km < 12 ? { liftMslM: 1340, liftAglM: 345 } : {});
+    expect(judged.verdict.verdict).toEqual({ kind: 'low_lift_top', lift_top_above_model_ground_m: 340, km: 8 });
   });
 
   it('keeps advisory past a short gap of no reads, and stops a weak line at an unknown stretch as partial', () => {
@@ -73,7 +80,7 @@ describe('route verdict', () => {
   });
 
   it('names nothing past the stop: a storm beyond where lift ends never sets the verdict', () => {
-    const judged = flown(km => km >= 6 && km < 9 ? { noLift: true, liftMslM: null, liftAglM: null } : km >= 15 ? { hazard: 'storm' } : {});
+    const judged = flown(km => km >= 6 && km < 9 ? NO_LIFT : km >= 15 ? { hazard: 'storm' } : {});
     expect(judged.verdict.verdict.kind).toBe('no_lift');
     expect(judged.end).toMatchObject({ stop: { why: 'no_lift', km: 6 } });
   });
@@ -83,10 +90,10 @@ describe('route verdict', () => {
     expect(storm.verdict.verdict).toMatchObject({ kind: 'hazard', factor: 'storm', beyond_stop: true });
     expect(storm.end).toMatchObject({ stop: { why: 'unknown', km: 6 } });
     // 1 km gaps add up to the app's 2 km at the second.
-    const gaps = flown(km => [3, 7, 11, 15].includes(Math.round(km)) ? { noLift: true, liftMslM: null, liftAglM: null } : {});
+    const gaps = flown(km => [3, 7, 11, 15].includes(Math.round(km)) ? NO_LIFT : {});
     expect(gaps.verdict.verdict.kind).toBe('no_lift');
     expect(gaps.end).toMatchObject({ stop: { why: 'no_lift', km: 7 } });
-    const dusk = flown(km => [3, 7, 11, 15].includes(Math.round(km)) ? { noLift: true, liftMslM: null, liftAglM: null } : {}, Date.parse('2026-06-14T18:55:00Z'));
+    const dusk = flown(km => [3, 7, 11, 15].includes(Math.round(km)) ? NO_LIFT : {}, Date.parse('2026-06-14T18:55:00Z'));
     expect(dusk.end).toMatchObject({ stop: { why: 'no_lift' } });
   });
 
@@ -116,7 +123,7 @@ describe('route verdict', () => {
     const values = samples.map(() => clear);
     const judged = judge(points, modelGround(points, samples, values), { samples, values, legs: legWinds(points, samples, values), legSpeedMps: [speed],
       speedSpans: [{ startM: 0, endM: length, speedMps: speed }], blockedAtM: null, hazardSpans: [], parent: samples.map(() => undefined) }, start, speed, 'air', frames, 'Europe/Zurich');
-    expect(judged).toMatchObject({ verdict: { verdict: { kind: 'unchecked' } }, parent_unread: true });
+    expect(judged).toMatchObject({ verdict: { verdict: { kind: 'unchecked' } }, flags: { parent_unread: true } });
     expect(judged.unchecked(3)).toBe(true);
   });
 
@@ -137,7 +144,7 @@ describe('route verdict', () => {
     const judged = judge(points, modelGround(points, samples, values), { samples, values, legs: legWinds(points, samples, values), legSpeedMps: [speed],
       speedSpans: [{ startM: 0, endM: length, speedMps: speed }], blockedAtM: null, hazardSpans: [], parent: samples.map((_, i) => dark(i) ? undefined : { state: 'clear' } as never) }, start, speed, 'air', frames, 'Europe/Zurich');
     expect(judged.end).toMatchObject({ stop: { why: 'night' } });
-    expect(judged.parent_unread).toBe(false);
+    expect(judged.flags).toEqual({});
   });
 
   it('has no lift once the pilot arrives after dark', () => {

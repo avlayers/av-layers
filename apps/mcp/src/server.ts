@@ -248,7 +248,7 @@ export function createServer(deps: ToolDeps): McpServer {
 
   server.registerTool('route', {
     title: 'A line at your speed',
-    description: 'A line flown at the pilot\'s cross-country average, each point read at the hour they arrive: one verdict, arrivals, where lift ends, storms on arrival, and a later start and slower wing. Times are in the first point\'s time zone. Not for choosing where (find), one place (point), glide, terrain, airspace or landing.',
+    description: 'A line flown at the pilot\'s cross-country average, each point read at the hour they arrive: one verdict, arrivals, where lift ends, storms on arrival, and an earlier or later start and a slower wing. Times are in the first point\'s time zone. Not for choosing where (find), one place (point), glide, terrain, airspace or landing.',
     inputSchema: strictArgs({
       points: z.array(strictArgs({ lat: LAT.describe('Latitude, decimal degrees'), lon: LON.describe('Longitude, decimal degrees') })).min(2).max(MAX_TURNPOINTS)
         .refine(points => (cumulativeM(points).at(-1) ?? 0) <= MAX_ROUTE_M, `the line is longer than ${MAX_ROUTE_M / 1000} km: split it at a turnpoint`)
@@ -261,15 +261,16 @@ export function createServer(deps: ToolDeps): McpServer {
     }).refine(pinned, PINNED),
     outputSchema: ROUTE_OUT,
     annotations: READ_ONLY
-  }, async (args, ctx) => {
+  }, (args, ctx) => run(async api => {
+    // Taken inside the gated work, whose end the Worker waits for: a client that hangs up cannot leave a slot held.
     const release = routeSlot();
-    if (!release) return failure('The route tool is busy: try again in a few seconds');
+    if (!release) throw new RouteRefusal('The route tool is busy: try again in a few seconds');
     try {
-      return await run(api => routeForecast(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal }), !!args.run, ROUTE_UNITS);
+      return await routeForecast(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal });
     } finally {
       release();
     }
-  });
+  }, !!args.run, ROUTE_UNITS));
 
   return server;
 }

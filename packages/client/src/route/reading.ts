@@ -11,7 +11,7 @@ import type { ParentReading } from './parent.ts';
 export type Condition = 'hazard' | 'nolift' | 'low' | 'unstable' | 'advisory' | 'weak' | 'good' | 'none';
 
 /** A ceiling closer to the ground than this leaves little room to work a thermal. */
-const LOW_CLEARANCE_M = 500;
+export const LOW_CLEARANCE_M = 500;
 /** Net climb under the Windgram's light band is weak. */
 const WEAK_CLIMB_MPS = CLIMB_BANDS[1].minMps;
 /** A leg whose wind costs more than this share of the cruise speed (at least 8 km/h) is worth naming. */
@@ -30,7 +30,7 @@ const hasInstabilityAdvisory = (value: RouteSampleValues | null | undefined): bo
 type RouteAdvisoryFactor = RouteWeatherCap | 'low-cloud';
 
 /** Sub-hazard rain, wind/gust, or low-cloud advisory on a sample (`rain` / `wet` before wind caps, then `low-cloud`), or null. */
-const weatherAdvisory = (value: RouteSampleValues | null | undefined): RouteAdvisoryFactor | null => {
+export const weatherAdvisory = (value: RouteSampleValues | null | undefined): RouteAdvisoryFactor | null => {
   if (!value) return null;
   if (value.weatherCap === 'rain' || value.advisories?.includes('wet')) return 'rain';
   if (value.weatherCap) return value.weatherCap;

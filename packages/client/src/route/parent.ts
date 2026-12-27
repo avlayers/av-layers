@@ -137,12 +137,13 @@ export async function readParent(api: ParentReader, child: PinnedBuild, location
     points.set(key, point);
     groups.set(group, points);
   }
-  for (const points of groups.values()) {
+  // Hours are read together; an hour's pages in turn.
+  await Promise.all([...groups.values()].map(async points => {
     const list = [...points.values()];
     const { build, request } = checks[list[0]!.indices[0]!]!;
-    if (!build || !api.samples) continue;
+    if (!build || !api.samples) return;
     const limit = Math.min(MAX_SAMPLE_POINTS, Math.floor(build.manifest.descriptors.maxSampleValues / request.layers.length));
-    if (limit < 1) continue;
+    if (limit < 1) return;
     for (let i = 0; i < list.length; i += limit) {
       signal.throwIfAborted();
       if (parent.withdrawn(build.manifest.buildId)) break;
@@ -156,6 +157,6 @@ export async function readParent(api: ParentReader, child: PinnedBuild, location
         }
       } catch { signal.throwIfAborted(); }
     }
-  }
+  }));
   return parent.finish(readings, invalidate);
 }

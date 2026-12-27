@@ -70,12 +70,17 @@ function call(build: PinnedBuild, options: { units?: number; lose?: boolean; sta
 
 describe('route through the tool', () => {
   const plain = fixtureBuild({ model: 'av-wrf', frames, layers: [...layers] });
+  // A nested run forced by GFS, and that GFS run kept past the fixture's expiry: new ones each test, since the forcing readings are cached by build.
+  const nestedRun = (list = frames) => fixtureBuild({ model: 'av-wrf', frames: list, layers: [...layers], source: { model: 'av-wrf', provider: 'AV', forcingModel: 'gfs' } as never });
+  const forcingRun = () => ({ ...fixtureBuild({ model: 'gfs', frames, layers: [...NATIVE] }), expiresAtMs: Infinity });
 
   it('reads a clear line on frozen packs to its goal', async () => {
     const { answer, routePack } = call(plain);
     const result = await answer;
     expect(result).toMatchObject({ verdict: { kind: 'ceiling', lift_top_msl_m: 2400 }, goal: { local_time: '11:05' }, length_km: 22 });
-    expect(result.stretches).toEqual([{ kind: 'good', from_km: 0, to_km: 22, local_time: '10:00' }]);
+    expect(result.stretches).toEqual([{ kind: 'good', from_km: 0, to_km: 22, local_time: '10:00', lift_top_msl_m: 2400, climb_mps: 3.9 }]);
+    // An hour earlier is flown too, and an alternative read in full carries no unforecast_km.
+    expect(result.alternatives.start_minus_60_min).toEqual({ verdict: expect.objectContaining({ kind: 'ceiling' }), covered_km: 22, goal: { local_time: '10:05' } });
     // A later start reads new hours; a slower wing only the base's.
     expect(result.alternatives.start_plus_60_min).not.toHaveProperty('same_hours_read');
     expect(result.alternatives.speed_minus_5_kmh).toMatchObject({ same_hours_read: true });
@@ -94,8 +99,7 @@ describe('route through the tool', () => {
   });
 
   it('leaves a nested run unchecked where the forcing model could not be read, in the verdict, stretches and alternatives', async () => {
-    const nested = fixtureBuild({ model: 'av-wrf', frames, layers: [...layers], source: { model: 'av-wrf', provider: 'AV', forcingModel: 'gfs' } as never });
-    const result = await call(nested).answer;
+    const result = await call(nestedRun()).answer;
     expect(result).toMatchObject({ verdict: { kind: 'unchecked' }, parent_unread: true });
     expect(result.stretches.map(stretch => stretch.kind)).toEqual(['unchecked']);
     expect(result.alternatives.start_plus_30_min).toMatchObject({ verdict: { kind: 'unchecked' } });
@@ -118,11 +122,9 @@ describe('route through the tool', () => {
   });
 
   it('reads the forcing model at each flight\'s own arrivals', async () => {
-    const nested = fixtureBuild({ model: 'av-wrf', frames, layers: [...layers], source: { model: 'av-wrf', provider: 'AV', forcingModel: 'gfs' } as never });
     // The fixture's runs expire in 2026-11; this one is held as current.
-    const parent = { ...fixtureBuild({ model: 'gfs', frames, layers: ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg', 'storm-level'] }), expiresAtMs: Infinity };
     // At 60 km/h the base flight reads only the 06Z hour, where the forcing model warns of gusts; an hour later it reads 07Z, clear.
-    const { answer, samples } = call(nested, { parent, gusty: new Set(['f006']), speed: 60 });
+    const { answer, samples } = call(nestedRun(), { parent: forcingRun(), gusty: new Set(['f006']), speed: 60 });
     const result = await answer;
     expect(result.verdict).toMatchObject({ kind: 'parent_hazard', factor: 'gusts' });
     expect(result.alternatives.start_plus_60_min).toMatchObject({ verdict: { kind: 'ceiling' } });
@@ -130,8 +132,7 @@ describe('route through the tool', () => {
   });
 
   it('checks the forcing model for alternatives in daylight after a start in the dark', async () => {
-    const nested = fixtureBuild({ model: 'av-wrf', frames: hourly(1, 26), layers: [...layers], source: { model: 'av-wrf', provider: 'AV', forcingModel: 'gfs' } as never });
-    const result = await call(nested, { start: '2026-10-30T06:30', speed: 60, now: cycleMs }).answer as Awaited<ReturnType<typeof call>['answer']> & { alternatives: Record<string, object> };
+    const result = await call(nestedRun(hourly(1, 26)), { start: '2026-10-30T06:30', speed: 60, now: cycleMs }).answer as Awaited<ReturnType<typeof call>['answer']> & { alternatives: Record<string, object> };
     expect(result).toMatchObject({ stop: { why: 'night' } });
     expect(result.alternatives.start_plus_60_min).toMatchObject({ verdict: { kind: 'unchecked' }, parent_unread: true });
   });
@@ -151,9 +152,7 @@ describe('route through the tool', () => {
   });
 
   it('never reads past the budget: alternatives skip the forcing check it has no room for', async () => {
-    const nested = fixtureBuild({ model: 'av-wrf', frames, layers: [...layers], source: { model: 'av-wrf', provider: 'AV', forcingModel: 'gfs' } as never });
-    const parent = { ...fixtureBuild({ model: 'gfs', frames, layers: ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg', 'storm-level'] }), expiresAtMs: Infinity };
-    const { answer, meter } = call(nested, { parent, count: true, units: 37 });
+    const { answer, meter } = call(nestedRun(), { parent: forcingRun(), count: true, units: 37 });
     const result = await answer as Awaited<ReturnType<typeof call>['answer']> & { alternatives: Record<string, object> };
     expect(result).toMatchObject({ verdict: { kind: 'ceiling' } });
     expect(result.alternatives.start_plus_60_min).toMatchObject({ verdict: { kind: 'unchecked' }, parent_unread: true });
@@ -161,27 +160,22 @@ describe('route through the tool', () => {
   });
 
   it('reads nothing of the forcing model for a line flown wholly in the dark', async () => {
-    const nested = fixtureBuild({ model: 'av-wrf', frames, layers: [...layers], source: { model: 'av-wrf', provider: 'AV', forcingModel: 'gfs' } as never });
-    const parent = { ...fixtureBuild({ model: 'gfs', frames, layers: ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg', 'storm-level'] }), expiresAtMs: Infinity };
-    const { answer, meter, routePack } = call(nested, { parent, count: true, start: '2026-10-30T20:00' });
+    const { answer, meter, routePack } = call(nestedRun(), { parent: forcingRun(), count: true, start: '2026-10-30T20:00' });
     expect(await answer).toMatchObject({ stop: { why: 'night' } });
     // One latest for the line's own model, then its packs.
     expect(meter.units).toBe(1 + routePack.mock.calls.length);
   });
 
   it('lists storm risk on course whatever the verdict', async () => {
-    const nested = fixtureBuild({ model: 'av-wrf', frames, layers: [...layers], source: { model: 'av-wrf', provider: 'AV', forcingModel: 'gfs' } as never });
-    const parent = { ...fixtureBuild({ model: 'gfs', frames, layers: ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg', 'storm-level'] }), expiresAtMs: Infinity };
-    const result = await call(nested, { parent, gusty: new Set(['f006']), stormy: new Set(['f006']), speed: 60 }).answer as Awaited<ReturnType<typeof call>['answer']> & { hazards_on_arrival: object[] };
+    const result = await call(nestedRun(), { parent: forcingRun(), gusty: new Set(['f006']), stormy: new Set(['f006']), speed: 60 }).answer as Awaited<ReturnType<typeof call>['answer']> & { hazards_on_arrival: object[] };
     expect(result).toMatchObject({ verdict: { kind: 'parent_hazard' } });
     expect(result.hazards_on_arrival).toContainEqual(expect.objectContaining({ factor: 'storm-risk', advisory: true }));
+    expect(result.stretches).toContainEqual(expect.objectContaining({ kind: 'unstable', factor: 'storm-risk' }));
   });
 
   it('reads the forcing model for no hour after dark', async () => {
-    const nested = fixtureBuild({ model: 'av-wrf', frames, layers: [...layers], source: { model: 'av-wrf', provider: 'AV', forcingModel: 'gfs' } as never });
-    const parent = { ...fixtureBuild({ model: 'gfs', frames, layers: ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg', 'storm-level'] }), expiresAtMs: Infinity };
     // Sunset in Yerevan on 30 October is about 17:40 local (13:40Z): from 17:00 local the line flies into the dark.
-    const { answer, samples } = call(nested, { parent, start: '2026-10-30T17:00' });
+    const { answer, samples } = call(nestedRun(), { parent: forcingRun(), start: '2026-10-30T17:00' });
     const result = await answer;
     // The stop is the dark, and the forcing model was read for every daylight arrival.
     expect(result).toMatchObject({ stop: { why: 'night' } });
@@ -198,6 +192,15 @@ describe('route through the tool', () => {
 
   it('says a past start has passed, not that the forecast is missing', async () => {
     await expect(call(plain, { start: '2026-10-29T10:00' }).answer).rejects.toThrow(/^That start has passed/);
+  });
+
+  it('flies no earlier start that has passed, and refuses a date the calendar lacks or a line with no length', async () => {
+    const result = await call(plain, { now: cycleMs + 6 * HOUR }).answer;
+    expect(result.alternatives).toMatchObject({ start_minus_60_min: 'not_available', start_plus_60_min: { goal: { local_time: '12:05' } } });
+    await expect(call(plain, { start: '2026-11-31T10:00' }).answer).rejects.toThrow('start is not a valid time');
+    const api = { latest: async () => plain, meter: { units: 0, closed: false, limit: 50 } } as unknown as LaunchClient;
+    await expect(routeForecast(api, { ...request, points: [points[0]!, points[0]!] }, { appOrigin: 'https://windmark.app', now: () => cycleMs, signal: new AbortController().signal }))
+      .rejects.toThrow('under 1 km');
   });
 
   it('refuses a line past the read budget before reading anything', async () => {

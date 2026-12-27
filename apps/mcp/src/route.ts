@@ -6,7 +6,7 @@ import { RouteForecast } from '@av/client/route/forecast';
 import { departure, flightScore, planFlight, readFlight, type Flight } from '@av/client/route/hours';
 import { bearingDeg, cumulativeM, encodeRoute, etaAt, pointAlong, type RouteSample, type SpeedMode, type SpeedSpan, type Turnpoint } from '@av/client/route/model';
 import { readParent } from '@av/client/route/parent';
-import { clearedGround, condition, conditionRuns, crux, NAMED_MIN_M, NAMED_SHARE, parentHazard, unforecastM, type Condition, type GroundLine, type Verdict } from '@av/client/route/reading';
+import { clearedGround, condition, conditionRuns, crux, LOW_CLEARANCE_M, NAMED_MIN_M, NAMED_SHARE, parentHazard, unforecastM, weatherAdvisory, type Condition, type GroundLine, type Verdict } from '@av/client/route/reading';
 import { darkAt, firstStop, type Stop } from '@av/client/route/stop';
 import { withinGeographicBounds } from '@av/contracts/geometry';
 import { routePackSurface } from '@av/contracts/route-pack';
@@ -60,9 +60,11 @@ export function defaultStart(now: number, timeZone: string): number {
   return minute < 15 * 60 ? localMs(zone.day, minute, timeZone) : localMs(nextDay(zone.day), 11 * 60, timeZone);
 }
 
+/** The asked start as an instant; NaN for a date the calendar does not hold (30 February), which the parser would roll over. */
 function instant(time: string, timeZone: string): number {
-  if (time.endsWith('Z')) return Date.parse(time.length === 17 ? `${time.slice(0, 16)}:00Z` : time);
   const [day, clock] = time.split('T') as [string, string];
+  if (new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day) return NaN;
+  if (time.endsWith('Z')) return Date.parse(`${time.slice(0, 16)}:00Z`);
   const [hour, minute] = clock.split(':').map(Number) as [number, number];
   return localMs(day, hour * 60 + minute, timeZone);
 }
@@ -75,16 +77,19 @@ const coarser = (model: string, points: readonly Turnpoint[]) => {
   return BY_GRID.filter(product => product.nominalDxMeters > spacing && points.every(p => withinGeographicBounds(p.lat, p.lon, product.bounds)));
 };
 
-/** Auto's model for the line: the app's pick at the first point and start, or the finest coarser one covering every point. */
-async function autoBuild(api: LaunchClient, points: readonly Turnpoint[], startMs: number, options: Options) {
-  const first = points[0]!;
-  const pick = (await resolveAutoBuild(api, { ...first, validTimeMs: startMs, now: options.now, layers: LIFT_LAYERS, signal: options.signal }))?.build ?? null;
-  if (pick && coversAll(pick, points)) return pick;
-  for (const product of coarser(pick?.manifest.model ?? '', points)) {
-    const build = await api.latest(product.modelId, { signal: options.signal }).catch(() => null);
+/** The finest model coarser than `model` that covers every point and has route packs. */
+async function coarserBuild(api: LaunchClient, model: string, points: readonly Turnpoint[], signal: AbortSignal) {
+  for (const product of coarser(model, points)) {
+    const build = await api.latest(product.modelId, { signal }).catch(() => null);
     if (build && coversAll(build, points) && hasPacks(build)) return build;
   }
-  return pick;
+  return null;
+}
+
+/** Auto's model for the line: the app's pick at the first point and start, or the finest coarser one covering every point. */
+async function autoBuild(api: LaunchClient, points: readonly Turnpoint[], startMs: number, options: Options) {
+  const pick = (await resolveAutoBuild(api, { ...points[0]!, validTimeMs: startMs, now: options.now, layers: LIFT_LAYERS, signal: options.signal }))?.build ?? null;
+  return pick && coversAll(pick, points) ? pick : await coarserBuild(api, pick?.manifest.model ?? '', points, options.signal) ?? pick;
 }
 
 const frameList = (build: PinnedBuild) => renderedFrames(build.manifest)
@@ -97,10 +102,12 @@ const daylit = (samples: readonly RouteSample[]) => {
 };
 const litHours = (samples: readonly RouteSample[]) => new Set(samples.filter(daylit(samples)).flatMap(sample => sample.frame ? [sample.frame] : [])).size;
 
-/** The packs a line plans to read, its still-air samples' blocks and days, and the hours the forcing model's check reads. */
+const packKey = (block: readonly [number, number], day: number) => `${block[0]},${block[1]},${day}`;
+
+/** The base flight's plan on a build: the packs it plans to read (its still-air samples' blocks and days) and the hours the forcing model's check reads. */
 const planned = (build: PinnedBuild, points: readonly Turnpoint[], startMs: number, speedMps: number, mode: SpeedMode) => {
-  const { samples } = planFlight(build, points, frameList(build), startMs, speedMps, mode);
-  return { packs: routePackReads(build, samples).packs.length, frames: litHours(samples) };
+  const frames = frameList(build), plan = planFlight(build, points, frames, startMs, speedMps, mode);
+  return { build, frames, plan, packs: routePackReads(build, plan.samples).packs.length, hours: litHours(plan.samples) };
 };
 
 /** The `route` tool: a line flown at the pilot's speed, each sample read at the hour they arrive. */
@@ -113,32 +120,28 @@ export async function routeForecast(api: LaunchClient, request: RouteRequest, op
   if (!Number.isFinite(startMs)) throw new RouteRefusal('start is not a valid time');
   const speedMps = request.speed_kmh / 3.6, mode: SpeedMode = request.speed_basis === 'ground_average' ? 'ground' : 'air';
   const asked = request.model && request.model !== 'auto' ? request.model : null;
-  let build = asked ? await pinnedBuild(api, asked, request.run, options.signal) : await autoBuild(api, points, startMs, options);
-  if (!build || !hasPacks(build)) throw new RouteRefusal(asked ? `${asked} has no route data for this line` : 'No model with route data covers this line at that start');
+  if ((cumulativeM(points).at(-1) ?? 0) < 1000) throw new RouteRefusal('The line is under 1 km: give at least two different points');
+  const first = asked ? await pinnedBuild(api, asked, request.run, options.signal) : await autoBuild(api, points, startMs, options);
+  if (!first || !hasPacks(first)) throw new RouteRefusal(asked ? `${asked} has no route data for this line` : 'No model with route data covers this line at that start');
   // A model that reaches no turnpoint is the wrong one, not a line with no forecast.
-  if (asked && !points.some(point => withinGeographicBounds(point.lat, point.lon, build!.manifest.descriptors.bounds))) {
+  if (asked && !points.some(point => withinGeographicBounds(point.lat, point.lon, first.manifest.descriptors.bounds))) {
     throw new RouteRefusal(`${asked} does not cover this line: call without model, or with one that covers it`);
   }
-  let { packs, frames: hours } = planned(build, points, startMs, speedMps, mode), fallback: { from: string } | null = null;
-  if (!asked && packs > FALLBACK_PACKS) {
-    for (const product of coarser(build.manifest.model, points)) {
-      const next = await api.latest(product.modelId, { signal: options.signal }).catch(() => null);
-      if (!next || !coversAll(next, points) || !hasPacks(next)) continue;
-      fallback = { from: build.manifest.model };
-      build = next;
-      ({ packs, frames: hours } = planned(next, points, startMs, speedMps, mode));
-      break;
-    }
+  let base = planned(first, points, startMs, speedMps, mode), fallback: { from: string } | null = null;
+  if (!asked && base.packs > FALLBACK_PACKS) {
+    const next = await coarserBuild(api, first.manifest.model, points, options.signal);
+    if (next) { fallback = { from: first.manifest.model }; base = planned(next, points, startMs, speedMps, mode); }
   }
+  const { build, frames, plan, packs, hours } = base;
   const parentReads = build.manifest.source?.forcingModel && hours ? PARENT_BASE_READS + hours : 0;
   if (meter.units + packs + parentReads > MAX_ROUTE_READS) {
     throw new RouteRefusal(`This line needs about ${packs + parentReads} forecast reads, more than one call may make: split it at a turnpoint and start the next call at its arrival`);
   }
-  const frames = frameList(build), start = departure(frames, startMs, timeZone);
+  const start = departure(frames, startMs, timeZone);
   if (!start?.covered) {
-    const hint = start ? ` The nearest start this run holds is ${localDay(start.suggested.ms, timeZone)} ${localTime(start.suggested.ms, timeZone)}` : '';
+    const hint = start ? ` The nearest start this run holds is ${localDay(start.suggested.ms, timeZone)} ${localTime(start.suggested.ms, timeZone)}.` : '';
     const passed = startMs < now ? 'That start has passed: route flies the coming hours of a run, not past days. ' : '';
-    throw new RouteRefusal(`${passed}The latest ${build.manifest.model} run holds no forecast at that start.${hint}`);
+    throw new RouteRefusal(`${passed}The latest ${build.manifest.model} run holds no forecast at that start.${hint}${startMs < now ? '' : ' For later days use find with goal xc, or point'}`);
   }
 
   const cut = AbortSignal.any([options.signal, AbortSignal.timeout(CUT_OFF_MS)]), failed = new Set<string>();
@@ -149,18 +152,17 @@ export async function routeForecast(api: LaunchClient, request: RouteRequest, op
   const forecast = new RouteForecast({
     // A failed or timed-out pack stays unread for the call; past the budget, packs are unread too, never a pass.
     routePack: (pinned, block, day, signal, priority) => {
-      const key = `${block[0]},${block[1]},${day}`;
+      const key = packKey(block, day);
       if (failed.has(key)) return Promise.reject(new Error('route pack not read'));
       if (Math.max(sent, meter.units) + parentLeft >= MAX_ROUTE_READS) { refused.add(key); return Promise.reject(new Error('route pack over budget')); }
       sent++;
       refused.delete(key);
-      return api.routePack(pinned, block, day, AbortSignal.any([signal ?? cut, cut, AbortSignal.timeout(PACK_TIMEOUT_MS)]), priority)
+      return api.routePack(pinned, block, day, AbortSignal.any([...(signal ? [signal] : []), cut, AbortSignal.timeout(PACK_TIMEOUT_MS)]), priority)
         .catch((error: unknown) => { failed.add(key); throw error; });
     }
   });
   const lost = new Set<string>();
   try {
-    const plan = planFlight(build, points, frames, startMs, speedMps, mode);
     const read = await readFlight(forecast, build, points, plan, cut, lost);
     // The forcing model's check reads each flight's own arrivals; one past the budget, or failed, reads unknown everywhere, so rule (a) holds.
     const forcing = async (flown: Flight) => {
@@ -179,20 +181,25 @@ export async function routeForecast(api: LaunchClient, request: RouteRequest, op
     const baseFrames = new Set(read.samples.map(sample => sample.frame));
     // Each alternative is flown in turn on the packs held, reading the hours it reaches within the budget.
     const fly = async (at: number, mps: number) => {
-      if (mps * 3.6 < 10 - 1e-6 || cut.aborted) return null;
+      // Not a speed under 10 km/h, nor a start already past or before the run.
+      if (mps * 3.6 < 10 - 1e-6 || cut.aborted || (at < startMs && at < now) || !departure(frames, at, timeZone)?.covered) return null;
       const flown = await readFlight(forecast, build, points, planFlight(build, points, frames, at, mps, mode), cut, lost)
         .catch((error: unknown) => { if (cut.aborted) return null; throw error; });
-      if (!flown || routePackReads(build, flown.samples).packs.some(({ block, day }) => refused.has(`${block[0]},${block[1]},${day}`))) return null;
+      if (!flown || routePackReads(build, flown.samples).packs.some(({ block, day }) => refused.has(packKey(block, day)))) return null;
       return { at, mps, flown: { ...flown, parent: await forcing(flown) } };
     };
-    const cases = { start_plus_30_min: await fly(startMs + 1_800_000, speedMps), start_plus_60_min: await fly(startMs + HOUR_MS, speedMps), speed_minus_5_kmh: await fly(startMs, speedMps - 5 / 3.6) };
+    const cases = {
+      start_minus_60_min: await fly(startMs - HOUR_MS, speedMps), start_plus_30_min: await fly(startMs + 1_800_000, speedMps),
+      start_plus_60_min: await fly(startMs + HOUR_MS, speedMps), speed_minus_5_kmh: await fly(startMs, speedMps - 5 / 3.6)
+    };
     // The ground holds at every hour: it comes from every reading of the call, so all flights stand on the same one.
     const flights = [read, ...Object.values(cases).flatMap(item => item ? [item.flown] : [])];
     const line = modelGround(points, flights.flatMap(item => item.samples), flights.flatMap(item => item.values));
     const alternatives = Object.fromEntries(Object.entries(cases).map(([name, item]) => {
       if (!item) return [name, 'not_available'];
       const judged = judge(points, line, item.flown, item.at, item.mps, mode, frames, timeZone);
-      return [name, { ...judged.verdict, ...judged.end, ...(judged.checks_incomplete ? { checks_incomplete: true } : {}), ...(judged.parent_unread ? { parent_unread: true } : {}),
+      const { unforecast_km, ...verdict } = judged.verdict;
+      return [name, { ...verdict, ...(unforecast_km ? { unforecast_km } : {}), ...judged.end, ...judged.flags,
         ...(item.flown.samples.every(sample => baseFrames.has(sample.frame)) ? { same_hours_read: true } : {}) }];
     }));
     const judged = judge(points, line, flight, startMs, speedMps, mode, frames, timeZone);
@@ -238,6 +245,13 @@ type Kind = Condition | 'unchecked' | 'past';
 const km = (m: number) => Math.round(m / 1000);
 const kmh = (mps: number | null | undefined) => mps == null ? null : Math.round(mps * 3.6) + 0;
 const localDay = (ms: number, timeZone: string) => zoneClock(ms, timeZone)?.day ?? new Date(ms).toISOString().slice(0, 10);
+
+/** The lowest usable ceiling (m MSL) over the samples `within` holds, or null. */
+const lowestTop = (values: readonly (RouteSampleValues | null)[], within: (i: number) => boolean): number | null =>
+  values.reduce<number | null>((low, value, i) => {
+    const top = within(i) && value ? pilotCeiling(value.liftMslM, value.cloudBaseM)?.m ?? null : null;
+    return top !== null && (low === null || top < low) ? top : low;
+  }, null);
 
 /** Unforecast metres up to `end`, counting only the samples reached. */
 const unforecastFor = (flight: Flown, end: number) => {
@@ -303,32 +317,26 @@ export function judge(points: readonly Turnpoint[], line: GroundLine, flight: Fl
   const threeHourly = flight.samples.some((_, i) => reached(i) && sampleCoarse(i));
   /** Whether a good or weak reading at sample `i` stands unchecked under (a) or (b). */
   const unchecked = (i: number) => !!flight.crossedChecksIncomplete || parentGap(i) || sampleIncomplete(i) || sampleCoarse(i);
-  const lowest = () => {
-    let best: { m: number; cloudBase: boolean } | null = null;
-    values.forEach((value, i) => { const top = reached(i) && value ? pilotCeiling(value.liftMslM, value.cloudBaseM) : null; if (top && (!best || top.m < best.m)) best = top; });
-    return best as { m: number; cloudBase: boolean } | null;
-  };
   // (a) and (b); 3-hourly frames are flagged whatever the verdict, since their times are coarse.
   if ((incomplete || parentUnread || threeHourly) && (shown.kind === 'ceiling' || shown.kind === 'weak')) {
     if (shown.kind === 'weak') extra.weak = true;
-    shown = { kind: 'unchecked', m: lowest()?.m ?? null };
+    shown = { kind: 'unchecked', m: lowestTop(values, reached) };
   }
   if (threeHourly) extra.three_hourly = true;
   // (d); after dark there is no lift either.
   if ((stop?.why === 'no_lift' || stop?.why === 'night') && RANK.indexOf(shown.kind) > RANK.indexOf('nolift')) shown = { kind: 'nolift' };
-  if ((stop?.why === 'unknown' || stop?.why === 'past_run') && (shown.kind === 'weak' || shown.kind === 'ceiling' || shown.kind === 'unchecked')) {
+  if (gap && stop && (shown.kind === 'weak' || shown.kind === 'ceiling' || shown.kind === 'unchecked')) {
     if (shown.kind === 'weak') extra.weak = true;
     shown = { kind: 'partial', coveredM: stop.atM };
   }
-  const at = arrival(flight, startMs);
-  const time = (ms: number | null) => ms === null ? null : clock(ms, startMs, timeZone);
+  const when = arrivalClock(flight, startMs, timeZone);
   const coveredM = conditionRuns(flight.samples, conditions.map((kind, i) => reached(i) && kind !== 'none' ? 'known' : 'none'), length)
     .reduce((sum, [from, to, kind]) => kind === 'known' && from < end ? sum + Math.min(to, end) - from : sum, 0);
   return {
-    stop, conditions, values, reached, unchecked, gap, nightM,
-    verdict: { verdict: { kind: KINDS[shown.kind], ...verdictFacts(shown, line, beyond ? lit : scored, at, time, stop), ...extra }, covered_km: km(coveredM), unforecast_km: km(unforecastFor(flight, stop?.atM ?? length)) },
-    end: stop ? { stop: stopFacts(stop, points, line, at, time, flight.legs) } : { goal: { local_time: time(at(length)) } },
-    checks_incomplete: incomplete, parent_unread: parentUnread
+    stop, conditions, reached, unchecked, gap, nightM,
+    verdict: { verdict: { kind: KINDS[shown.kind], ...verdictFacts(shown, line, beyond ? lit : scored, when, stop), ...extra }, covered_km: km(coveredM), unforecast_km: km(unforecastFor(flight, stop?.atM ?? length)) },
+    end: stop ? { stop: stopFacts(stop, points, line, when, flight.legs) } : { goal: { local_time: when(length) } },
+    flags: { ...(incomplete ? { checks_incomplete: true } : {}), ...(parentUnread ? { parent_unread: true } : {}) }
   };
 }
 
@@ -345,23 +353,29 @@ const arrival = (flight: Flown, startMs: number) => (atM: number): number | null
   return atM <= (flight.speedSpans.at(-1)?.endM ?? 0) ? ms : null;
 };
 
-/** HH:MM rounded to 5 min, with the date when it falls on another local day than the start. */
-function clock(ms: number, startMs: number, timeZone: string): string | null {
-  const at = Math.round(ms / 300_000) * 300_000, text = localTime(at, timeZone);
-  return text && localDay(at, timeZone) !== localDay(startMs, timeZone) ? `${localDay(at, timeZone)} ${text}` : text;
-}
+/** The local clock at which the pilot reaches `atM`: HH:MM rounded to 5 min, with the date on another local day than the start. */
+const arrivalClock = (flight: Flown, startMs: number, timeZone: string) => {
+  const at = arrival(flight, startMs);
+  return (atM: number): string | null => {
+    const ms = at(atM);
+    if (ms === null) return null;
+    const rounded = Math.round(ms / 300_000) * 300_000, text = localTime(rounded, timeZone);
+    return text && localDay(rounded, timeZone) !== localDay(startMs, timeZone) ? `${localDay(rounded, timeZone)} ${text}` : text;
+  };
+};
+type When = ReturnType<typeof arrivalClock>;
 
-function stopFacts(stop: Stop, points: readonly Turnpoint[], line: GroundLine, at: (m: number) => number | null, time: (ms: number | null) => string | null, legs: Flown['legs']) {
+function stopFacts(stop: Stop, points: readonly Turnpoint[], line: GroundLine, when: When, legs: Flown['legs']) {
   const place = pointAlong(points, line.cumulative, stop.atM);
   // A leg's mean can be light where the wind that blocks is strong: name the wind at the block, the part that starts there
   // (the one before ends at the same metre).
   const part = stop.why === 'wind_blocks' ? legs.flatMap(leg => (leg.parts ?? []).map((wind, i) => ({ wind, bounds: leg.partBounds?.[i] })))
     .findLast(({ bounds }) => bounds && bounds[0] <= stop.atM && stop.atM <= bounds[1])?.wind : undefined;
-  return { lat: round(place.lat, 4), lon: round(place.lon, 4), km: km(stop.atM), local_time: time(at(stop.atM)), why: stop.why,
+  return { lat: round(place.lat, 4), lon: round(place.lon, 4), km: km(stop.atM), local_time: when(stop.atM), why: stop.why,
     ...(part ? { tailwind_kmh: kmh(part[0]), crosswind_kmh: kmh(Math.abs(part[1])) } : {}) };
 }
 
-function verdictFacts(shown: Verdict, line: GroundLine, flight: Flown, at: (m: number) => number | null, time: (ms: number | null) => string | null, stop: Stop | null) {
+function verdictFacts(shown: Verdict, line: GroundLine, flight: Flown, when: When, stop: Stop | null) {
   // Where a sample's stretch starts, halfway back to the one before, as hazards_on_arrival lists it.
   const first = (test: (i: number) => boolean) => {
     const i = flight.samples.findIndex((sample, j) => Number.isFinite(sample.etaMs) && test(j));
@@ -371,17 +385,25 @@ function verdictFacts(shown: Verdict, line: GroundLine, flight: Flown, at: (m: n
     case 'hazard': {
       const fromSpans = flight.hazardSpans?.find(span => span.hazard === shown.factor)?.startM;
       const atM = Math.min(fromSpans ?? Infinity, first(i => flight.values[i]?.hazard === shown.factor) ?? Infinity);
-      return { factor: shown.factor, ...(Number.isFinite(atM) ? { km: km(atM), local_time: time(at(atM)) } : {}) };
+      return { factor: shown.factor, ...(Number.isFinite(atM) ? { km: km(atM), local_time: when(atM) } : {}) };
     }
     case 'parent-hazard': {
       const atM = first(i => parentHazard(flight.parent?.[i]) === shown.factor);
-      return { forcing_model: shown.model, factor: shown.factor, ...(atM === undefined ? {} : { km: km(atM), local_time: time(at(atM)) }) };
+      return { forcing_model: shown.model, factor: shown.factor, ...(atM === undefined ? {} : { km: km(atM), local_time: when(atM) }) };
     }
     case 'low': {
-      const least = crux(line, flight.samples, flight.values);
       // Rounded down, so a top under 500 m never reads 500.
-      const clearance = shown.clearanceM ?? least?.clearanceM;
-      return { lift_top_above_model_ground_m: clearance == null ? null : Math.floor(clearance / 10) * 10, ...(least ? { km: km(least.atM) } : {}) };
+      const low = (m: number, atM: number) => ({ lift_top_above_model_ground_m: Math.floor(m / 10) * 10, km: km(atM) });
+      // The app's crux, between samples too, where that names the line low; else the lowest sample `condition` named low.
+      const drawn = crux(line, flight.samples, flight.values);
+      if (shown.clearanceM !== null && drawn) return low(shown.clearanceM, drawn.atM);
+      const ground = clearedGround(line, flight.samples.map(sample => sample.atM));
+      const least = flight.samples.reduce<{ m: number; atM: number } | null>((low, sample, i) => {
+        const top = Number.isFinite(sample.etaMs) && flight.values[i] ? pilotCeiling(flight.values[i]!.liftMslM, flight.values[i]!.cloudBaseM)?.m : undefined;
+        const m = top === undefined || ground[i] == null ? NaN : top - ground[i]!;
+        return m < LOW_CLEARANCE_M && (!low || m < low.m) ? { m, atM: sample.atM } : low;
+      }, null);
+      return least ? low(least.m, least.atM) : {};
     }
     case 'headwind': case 'crosswind':
       return { leg: [shown.leg + 1, shown.leg + 2], [shown.kind === 'headwind' ? 'headwind_kmh' : 'wind_kmh']: Math.abs(kmh(shown.mps) ?? 0) };
@@ -405,8 +427,7 @@ const MAX_LISTED = 12;
 
 function answer({ build, points, line, flight, judged, startMs, request, timeZone, isUtcFallback, now, fallback, options, alternatives }: Answer) {
   const length = line.cumulative.at(-1) ?? 0, { stop } = judged;
-  const at = arrival(flight, startMs);
-  const time = (ms: number | null) => ms === null ? null : clock(ms, startMs, timeZone);
+  const when = arrivalClock(flight, startMs, timeZone);
   const gridKm = (PRODUCT.get(build.manifest.model)?.nominalDxMeters ?? 0) / 1000;
   const zone = zoneClock(startMs, timeZone);
   const offsetMin = zone ? Math.round((localMs(zone.day, zone.minute, 'UTC') - startMs) / 60_000) : 0;
@@ -422,16 +443,16 @@ function answer({ build, points, line, flight, judged, startMs, request, timeZon
       ...(request.start ? {} : { start_defaulted: true }), ...(startMs < now ? { in_past: true } : {}) },
     speed_kmh: request.speed_kmh, speed_basis: request.speed_basis,
     ...judged.verdict,
-    turnpoints: line.cumulative.map(atM => ({ km: km(atM), arrival: stop && atM > stop.atM ? null : time(at(atM)) })),
+    turnpoints: line.cumulative.map(atM => ({ km: km(atM), arrival: stop && atM > stop.atM ? null : when(atM) })),
     ...judged.end,
     legs: flight.legs.map((leg, i) => ({
       course_deg: Math.round(bearingDeg(points[i]!, points[i + 1]!)) % 360, km: km(line.cumulative[i + 1]! - line.cumulative[i]!),
       ground_speed_kmh: kmh(flight.legSpeedMps[i]), tailwind_kmh: kmh(leg.along), crosswind_kmh: kmh(leg.cross)
     })),
-    ...listed('stretches', stretches(flight.samples, judged, length, at, time)),
-    ...listed('hazards_on_arrival', hazardsOnArrival(flight, judged, at, time)),
+    ...listed('stretches', stretches(flight, judged, length, when)),
+    ...listed('hazards_on_arrival', hazardsOnArrival(flight, judged, when)),
     alternatives,
-    ...(judged.checks_incomplete ? { checks_incomplete: true } : {}), ...(judged.parent_unread ? { parent_unread: true } : {}),
+    ...judged.flags,
     app_url: `${options.appOrigin}/?${params}`,
     not_assessed: NOT_ASSESSED
   };
@@ -442,7 +463,7 @@ function listed<T>(name: string, items: readonly T[]) {
 }
 
 /** Runs of one condition along the reached line, short ones merged into a neighbour unless they matter. */
-function stretches(samples: readonly RouteSample[], judged: ReturnType<typeof judge>, length: number, at: (m: number) => number | null, time: (ms: number | null) => string | null) {
+function stretches({ samples, values }: Flown, judged: ReturnType<typeof judge>, length: number, when: When) {
   const { stop } = judged, end = stop?.atM ?? length;
   // Past the stop only its own no-lift or unknown stretch goes on; what follows is dropped.
   const kinds = judged.conditions.map((kind, i): Kind => {
@@ -471,11 +492,20 @@ function stretches(samples: readonly RouteSample[], judged: ReturnType<typeof ju
     for (let j = 1; j < runs.length; j++) if (runs[j]!.kind === runs[j - 1]!.kind) { runs[j - 1]!.to = runs[j]!.to; runs.splice(j--, 1); }
     i = 0;
   }
-  return runs.map(run => ({ kind: STRETCH[run.kind as Exclude<Kind, 'past'>], from_km: km(run.from), to_km: km(run.to), local_time: time(at(run.from)) }));
+  return runs.map(run => {
+    // What the pilot meets on the stretch: its lowest top, its middle climb and, for a hazard or advisory, which one.
+    const within = samples.flatMap((sample, i) => sample.atM >= run.from && sample.atM <= run.to && sample.atM <= end && values[i] ? [values[i]!] : []);
+    const top = lowestTop(within, () => true), climbs = within.flatMap(value => value.climbMps === null ? [] : [value.climbMps]).sort((a, b) => a - b);
+    const factor = run.kind === 'hazard' ? within.find(isHazard)?.hazard
+      : run.kind === 'unstable' ? within.some(value => value.advisories.includes('storm-risk')) ? 'storm-risk' : 'unstable'
+      : run.kind === 'advisory' ? within.map(weatherAdvisory).find(Boolean) : undefined;
+    const lift = run.kind === 'none' || run.kind === 'nolift' ? {} : { ...(top === null ? {} : { lift_top_msl_m: round(top, -1) }), ...(climbs.length ? { climb_mps: round(climbs[climbs.length >> 1]!, 1) } : {}) };
+    return { kind: STRETCH[run.kind as Exclude<Kind, 'past'>], ...(factor ? { factor } : {}), from_km: km(run.from), to_km: km(run.to), local_time: when(run.from), ...lift };
+  });
 }
 
 /** Hazards met on arrival: at samples, in crossed native cells and in the forcing model's check; same-factor neighbours merged. */
-function hazardsOnArrival(flight: Flown, judged: ReturnType<typeof judge>, at: (m: number) => number | null, time: (ms: number | null) => string | null) {
+function hazardsOnArrival(flight: Flown, judged: ReturnType<typeof judge>, when: When) {
   const found: { from: number; to: number; factor: string; forcing?: string; beyond?: true; advisory?: true }[] = [];
   const end = judged.stop?.atM ?? Infinity;
   // Past a stop for missing data, hazards read are still listed, flagged.
@@ -501,5 +531,5 @@ function hazardsOnArrival(flight: Flown, judged: ReturnType<typeof judge>, at: (
     const last = merged.findLast(other => other.factor === item.factor && other.forcing === item.forcing && other.beyond === item.beyond && other.advisory === item.advisory);
     if (last && item.from <= last.to + 1) last.to = Math.max(last.to, item.to); else merged.push({ ...item });
   }
-  return merged.map(item => ({ from_km: km(item.from), to_km: km(item.to), factor: item.factor, local_time: time(at(item.from)), ...(item.forcing ? { forcing_model: item.forcing } : {}), ...(item.beyond ? { beyond_stop: true } : {}), ...(item.advisory ? { advisory: true } : {}) }));
+  return merged.map(item => ({ from_km: km(item.from), to_km: km(item.to), factor: item.factor, local_time: when(item.from), ...(item.forcing ? { forcing_model: item.forcing } : {}), ...(item.beyond ? { beyond_stop: true } : {}), ...(item.advisory ? { advisory: true } : {}) }));
 }
