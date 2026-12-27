@@ -73,15 +73,17 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
     ],
     'Which of three days is better here?': [
       ELFER,
-      press('Windgram'),
+      press('Charts'),
       press('3 days', 'Three days side by side, on one scale', /^Elfer, three days\. Thursday, 13:00/)
     ],
     'Did the forecast change?': [
       ELFER,
+      press('Charts'),
       press('Previous model runs', 'The day in the last five runs', /^Run of Wed 08:00, /)
     ],
     'Do the models agree?': [
       ELFER,
+      press('Charts'),
       press('Models', 'The day in each model, with lift and gusts in one chart', /^Gusts in each forecast/)
     ]
   },
@@ -93,7 +95,7 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
     ],
     'What does this sign mean?': [
       ELFER,
-      press('Windgram'),
+      press('Charts'),
       press('Symbols', 'Every line and sign of the windgram, with examples', /^Strongest climb$/)
     ],
     'From when until when?': [ELFER, look('Hours in limits of every day', /^Thursday 13: In limits 10–19/)],
@@ -106,12 +108,12 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
   'Character and site': {
     'How does the day develop?': [
       ELFER,
-      press('Windgram', 'Climb, wind and cloud for every hour and height', /^Elfer, the day\. Thursday, 13:00/),
+      press('Charts', 'Climb, wind and cloud for every hour and height', /^Elfer, the day\. Thursday, 13:00/),
       move('Hours to 15', 'later:2', 'The values of that hour, and the map at it', /^Elfer, the day\. Thursday, 15:00/)
     ],
     'What is the air like at that height and hour?': [
       ELFER,
-      press('Windgram'),
+      press('Charts'),
       move(
         'Hour and height on the windgram',
         () => void Object.assign(S, { t: S.t + 2, probe: 2600 }),
@@ -121,9 +123,14 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
     ],
     'What are the numbers of an hour?': [
       ELFER,
+      press('Charts'),
       press('Meteogram', 'Climb, wind, gusts, cloud, rain and temperature by the hour', /^Meteogram at 13:00: /)
     ],
-    'Is there an inversion?': [ELFER, press('Sounding', 'Temperature and dew point by height', /^Sounding for Elfer/)],
+    'Is there an inversion?': [
+      ELFER,
+      press('Charts'),
+      press('Sounding', 'Temperature and dew point by height', /^Sounding for Elfer/)
+    ],
     'Launch and landing at the same hour?': [
       ELFER,
       move('Landing field on the map', `here:${LANDING}`, 'Wind and gusts at the landing', /^Neder-Gemoch: /),
@@ -132,6 +139,7 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
     'Where is that launch, and how do I get there?': [
       press('Search', 'The nearest launches, and all others by name', /^Launch, town or coordinates$/),
       press('Seegrube'),
+      press('Charts'),
       press(
         'Info',
         'Directions, height, launch sectors, sunset',
@@ -190,7 +198,7 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
     ],
     'How high may I fly here?': [
       move('Launch near an airport', `here:${UNDER_AIRSPACE}`),
-      press('Windgram', 'Floor of the airspace as a line over the lift', /^Aying, the day/),
+      press('Charts', 'Floor of the airspace as a line over the lift', /^Aying, the day/),
       press('Munich TMA', 'Floor and ceiling over the terrain', /^Airspace cross-section$/)
     ],
     'Is there airspace on the way?': [

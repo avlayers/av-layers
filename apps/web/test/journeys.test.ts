@@ -11,8 +11,11 @@ import { JOURNEYS, type Step } from './journeys.ts';
 const nameOf = (el: Element): string => (el.getAttribute('aria-label') ?? el.textContent).trim();
 /** The button with a name, or the first one with a longer name. */
 function button(name: string): HTMLElement {
+  /* The closed launch card already has its chart tabs in the DOM. A programmatic click bypasses inert. */
   const all = findAll('button');
-  const found = all.find(el => nameOf(el) === name) ?? all.find(el => nameOf(el).startsWith(name));
+  const enabled = (el: Element): boolean => !el.closest('[inert], [hidden], :disabled');
+  const found =
+    all.find(el => nameOf(el) === name && enabled(el)) ?? all.find(el => nameOf(el).startsWith(name) && enabled(el));
   if (!found) throw new Error(`No button "${name}" in ${screenName()}: ${all.map(nameOf).join(' | ')}`);
   return found;
 }
@@ -27,7 +30,9 @@ async function make({ says, runs }: Step): Promise<void> {
 const ownText = (el: Element): string =>
   [...el.childNodes].map(node => (node.nodeType === Node.TEXT_NODE ? node.textContent : '')).join('');
 const isOnScreen = (pattern: RegExp): boolean =>
-  findAll('*').some(el => pattern.test((el.getAttribute('aria-label') ?? ownText(el)).trim()));
+  findAll('*').some(
+    el => pattern.test((el.getAttribute('aria-label') ?? ownText(el)).trim()) && !el.closest('[inert], [hidden]')
+  );
 
 /* ---- what is on the screen ---- */
 const PANES: Readonly<Record<InPane, string>> = {

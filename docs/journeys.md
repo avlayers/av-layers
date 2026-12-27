@@ -12,6 +12,10 @@ pnpm vitest run --project web-app journeys -u
 
 ## Rules
 
+- Each question starts on the map on a 390 × 844 phone. A tap, long press or
+  continuous drag counts once. Charts is the up arrow in the launch header.
+  On the first visit it opens the windgram and reveals the other tabs. On a
+  narrow phone without the arrow, drag the pane up.
 - Each question below has one view, and a screen has one button for each action.
   The test fails for a pane or a page that no question needs, so a new one starts
   with its question in [journeys.ts](../apps/web/test/journeys.ts).
@@ -56,8 +60,8 @@ pnpm vitest run --project web-app journeys -u
 | Where is it good on that day? | Launch | 3 | 2 |
 | Where is the lift, and how strong is it? | Map | 1 | 0 |
 | Which of three days is better here? | Launch: Windgram | 3 | 1 |
-| Did the forecast change? | Launch: Runs | 2 | 1 |
-| Do the models agree? | Launch: Models | 2 | 1 |
+| Did the forecast change? | Launch: Runs | 3 | 1 |
+| Do the models agree? | Launch: Models | 3 | 1 |
 | Can I launch now? | Launch | 1 | 1 |
 | Why not? | Launch | 2 | 1 |
 | What does this sign mean? | Guide | 3 | 2 |
@@ -65,10 +69,10 @@ pnpm vitest run --project web-app journeys -u
 | How strong is the wind higher up? | Layers | 3 | 1 |
 | How does the day develop? | Launch: Windgram | 3 | 1 |
 | What is the air like at that height and hour? | Launch: Windgram | 3 | 1 |
-| What are the numbers of an hour? | Launch: Meteogram | 2 | 1 |
-| Is there an inversion? | Launch: Sounding | 2 | 1 |
+| What are the numbers of an hour? | Launch: Meteogram | 3 | 1 |
+| Is there an inversion? | Launch: Sounding | 3 | 1 |
 | Launch and landing at the same hour? | Launch | 3 | 1 |
-| Where is that launch, and how do I get there? | Launch: Info | 3 | 1 |
+| Where is that launch, and how do I get there? | Launch: Info | 4 | 1 |
 | How far does the glide reach? | Glide | 3 | 2 |
 | Thermals over the range? | Glide | 3 | 2 |
 | Cloud base over the range? | Glide | 5 | 2 |
@@ -117,22 +121,21 @@ flowchart LR
   s0 -->|Launches| s1
   s1 -->|Seegrube| s2
   s0 -->|Elfer on the map| s2
-  s2 -->|Windgram| s3
-  s2 -->|Previous model runs| s4
-  s2 -->|Models| s5
+  s2 -->|Charts| s3
+  s3 -->|Previous model runs| s4
+  s3 -->|Models| s5
   s3 -->|Symbols| s6
   s0 -->|Layers| s7
-  s2 -->|Meteogram| s8
-  s2 -->|Sounding| s9
+  s3 -->|Meteogram| s8
+  s3 -->|Sounding| s9
   s0 -->|Search| s10
   s10 -->|Seegrube| s2
-  s2 -->|Info| s11
+  s3 -->|Info| s11
   s2 -->|Glide| s12
   s12 -->|Layers| s7
   s7 -->|Back| s12
   s0 -->|Route planner| s13
   s13 -->|Forecast here| s3
-  s3 -->|Sounding| s9
   s9 -->|Back| s13
   s13 -->|Legs| s14
   s14 -->|Wave| s15
@@ -192,7 +195,7 @@ flowchart LR
 | Tap | Screen | Answer | Changes |
 |---|---|---|---|
 | Elfer on the map | Map › Launch | Verdict, wind and gusts at the launch, lift, cloud | place Elfer |
-| Windgram | Map › Launch: Windgram |  |  |
+| Charts | Map › Launch: Windgram |  |  |
 | 3 days | Map › Launch: Windgram | Three days side by side, on one scale |  |
 
 3 taps, 1 tap back: Map.
@@ -202,18 +205,20 @@ flowchart LR
 | Tap | Screen | Answer | Changes |
 |---|---|---|---|
 | Elfer on the map | Map › Launch | Verdict, wind and gusts at the launch, lift, cloud | place Elfer |
+| Charts | Map › Launch: Windgram |  |  |
 | Previous model runs | Map › Launch: Runs | The day in the last five runs |  |
 
-2 taps, 1 tap back: Map.
+3 taps, 1 tap back: Map.
 
 ### Do the models agree?
 
 | Tap | Screen | Answer | Changes |
 |---|---|---|---|
 | Elfer on the map | Map › Launch | Verdict, wind and gusts at the launch, lift, cloud | place Elfer |
+| Charts | Map › Launch: Windgram |  |  |
 | Models | Map › Launch: Models | The day in each model, with lift and gusts in one chart |  |
 
-2 taps, 1 tap back: Map.
+3 taps, 1 tap back: Map.
 
 ## Viable and safe
 
@@ -239,7 +244,7 @@ flowchart LR
 | Tap | Screen | Answer | Changes |
 |---|---|---|---|
 | Elfer on the map | Map › Launch | Verdict, wind and gusts at the launch, lift, cloud | place Elfer |
-| Windgram | Map › Launch: Windgram |  |  |
+| Charts | Map › Launch: Windgram |  |  |
 | Symbols | Guide | Every line and sign of the windgram, with examples |  |
 
 3 taps, 2 taps back: Launch: Windgram, Map.
@@ -270,7 +275,7 @@ flowchart LR
 | Tap | Screen | Answer | Changes |
 |---|---|---|---|
 | Elfer on the map | Map › Launch | Verdict, wind and gusts at the launch, lift, cloud | place Elfer |
-| Windgram | Map › Launch: Windgram | Climb, wind and cloud for every hour and height |  |
+| Charts | Map › Launch: Windgram | Climb, wind and cloud for every hour and height |  |
 | Hours to 15 | Map › Launch: Windgram | The values of that hour, and the map at it | time 15:00 |
 
 3 taps, 1 tap back: Map.
@@ -280,7 +285,7 @@ flowchart LR
 | Tap | Screen | Answer | Changes |
 |---|---|---|---|
 | Elfer on the map | Map › Launch | Verdict, wind and gusts at the launch, lift, cloud | place Elfer |
-| Windgram | Map › Launch: Windgram |  |  |
+| Charts | Map › Launch: Windgram |  |  |
 | Hour and height on the windgram | Map › Launch: Windgram | Height, wind, temperature, dew point and climb, also after the touch | time 15:00 |
 
 3 taps, 1 tap back: Map.
@@ -290,18 +295,20 @@ flowchart LR
 | Tap | Screen | Answer | Changes |
 |---|---|---|---|
 | Elfer on the map | Map › Launch | Verdict, wind and gusts at the launch, lift, cloud | place Elfer |
+| Charts | Map › Launch: Windgram |  |  |
 | Meteogram | Map › Launch: Meteogram | Climb, wind, gusts, cloud, rain and temperature by the hour |  |
 
-2 taps, 1 tap back: Map.
+3 taps, 1 tap back: Map.
 
 ### Is there an inversion?
 
 | Tap | Screen | Answer | Changes |
 |---|---|---|---|
 | Elfer on the map | Map › Launch | Verdict, wind and gusts at the launch, lift, cloud | place Elfer |
+| Charts | Map › Launch: Windgram |  |  |
 | Sounding | Map › Launch: Sounding | Temperature and dew point by height |  |
 
-2 taps, 1 tap back: Map.
+3 taps, 1 tap back: Map.
 
 ### Launch and landing at the same hour?
 
@@ -319,9 +326,10 @@ flowchart LR
 |---|---|---|---|
 | Search | Search | The nearest launches, and all others by name |  |
 | Seegrube | Map › Launch |  | place Seegrube |
+| Charts | Map › Launch: Windgram |  |  |
 | Info | Map › Launch: Info | Directions, height, launch sectors, sunset |  |
 
-3 taps, 1 tap back: Map.
+4 taps, 1 tap back: Map.
 
 ## Tactical plan
 
@@ -412,7 +420,7 @@ flowchart LR
 | Tap | Screen | Answer | Changes |
 |---|---|---|---|
 | Launch near an airport | Map › Launch |  | place Aying |
-| Windgram | Map › Launch: Windgram | Floor of the airspace as a line over the lift |  |
+| Charts | Map › Launch: Windgram | Floor of the airspace as a line over the lift |  |
 | Munich TMA | Map › Launch › Airspace | Floor and ceiling over the terrain |  |
 
 3 taps, 2 taps back: Launch: Windgram, Map.
