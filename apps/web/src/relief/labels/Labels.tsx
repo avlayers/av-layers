@@ -6,6 +6,7 @@ import { shapes } from '@av/sky';
 import { by } from '@av/sky/math';
 import { drawing } from '@av/sky/svg';
 import { Svg } from '@av/ui';
+import { feed } from '../../core/feed.ts';
 import { wing } from '../../paint/wing.ts';
 import type { HeightMark } from '../objects/index.ts';
 import { isInFlight, type OpenView } from '../open.ts';
@@ -35,7 +36,10 @@ function bolts(sheet: LabelSheet, puffs: readonly Puff[]): void {
   for (const { id, x, y } of seen.sort(by(({ far }) => far)).slice(0, MAX_BOLTS)) sign(sheet, id, x, y, BOLT);
 }
 /** What the sky of the picture does not show. */
-const LACKS = { forecast: REASONS.missing.name, cloud: REASONS['cloud-unchecked'].name } as const;
+function lackText(lacks: NonNullable<Weather['lacks']>): string {
+  if (lacks === 'cloud') return REASONS['cloud-unchecked'].name;
+  return REASONS[feed().online ? 'missing' : 'offline'].name;
+}
 interface LabelsProps {
   readonly context: FrameContext;
   /** Areas under buttons. */
@@ -57,7 +61,7 @@ export function Labels({ context, covers, marks, weather, open }: LabelsProps) {
   if (!isInFlight(open)) names(sheet);
   return (
     <>
-      {weather.lacks && <span class="relief-lack">{LACKS[weather.lacks]}</span>}
+      {weather.lacks && <span class="relief-lack">{lackText(weather.lacks)}</span>}
       {sheet.children}
     </>
   );

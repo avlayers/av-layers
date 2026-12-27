@@ -7,6 +7,31 @@ export function useBeat(): void {
   const [, set] = useState(0);
   useEffect(() => onBeat(() => set(n => n + 1)), []);
 }
+/** Position in an element, 0 to 1. */
+export interface Within {
+  readonly x: number;
+  readonly y: number;
+}
+/** Where the mouse is in an element. Null after a press or a turn of the wheel until it moves again, and over what `isFree` leaves out. */
+export function useMouse(elementNow: () => HTMLElement | null, isFree?: (target: Element) => boolean): Within | null {
+  const [at, setAt] = useState<Within | null>(null);
+  useEffect(() => {
+    const el = elementNow();
+    if (!el) return;
+    const gone = new AbortController();
+    const { signal } = gone;
+    const follow = ({ pointerType, buttons, target, clientX, clientY }: PointerEvent): void => {
+      const isOver = pointerType === 'mouse' && !buttons && (isFree?.(target as Element) ?? true);
+      const { left, top, width, height } = el.getBoundingClientRect();
+      setAt(isOver ? { x: (clientX - left) / width, y: (clientY - top) / height } : null);
+    };
+    el.addEventListener('pointermove', follow, { signal });
+    for (const type of ['pointerdown', 'pointerleave', 'wheel'])
+      el.addEventListener(type, () => setAt(null), { signal, passive: true });
+    return () => gone.abort();
+  }, []);
+  return at;
+}
 /** Width of an element in whole px; `guess` until it is on the page. */
 export function useWidth<T extends HTMLElement>(guess: number): readonly [RefObject<T>, number] {
   const ref = useRef<T>(null);

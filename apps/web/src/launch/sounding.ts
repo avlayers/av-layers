@@ -76,11 +76,12 @@ export function sounding(spot: Spot, w: number, h: number): string {
   );
 }
 
+/** The height at a position in the picture, 0 to 1. */
+export const heightIn = (spot: Spot, y: number, h: number): number => touchedAt(spot, clamp(y) * h, h);
 /* a drag up or down moves the height of the values above the picture */
 slider('column', {
   move({ y, arg }) {
-    const h = Number(arg);
-    if (S.site) S.probe = touchedAt(S.site, clamp(y) * h, h);
+    if (S.site) S.probe = heightIn(S.site, y, Number(arg));
     beat();
   }
 });

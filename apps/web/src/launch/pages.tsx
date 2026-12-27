@@ -1,9 +1,10 @@
 /** The pages of a launch. */
 import type { ComponentType } from 'preact';
+import { useRef } from 'preact/hooks';
 import type { Spot } from '@av/pilot';
 import { IconButton, Svg } from '@av/ui';
 import { isLandscape } from '../core/size.ts';
-import { LAUNCH_PAGES, type LaunchPage } from '../core/state.ts';
+import { LAUNCH_PAGES, S, type LaunchPage } from '../core/state.ts';
 import { useBeat } from '../parts/hooks.ts';
 import { dayHeight, isDeep, tallHeight } from '../parts/pane/index.ts';
 import { meteogram } from './meteogram/index.ts';
@@ -12,7 +13,7 @@ import { PlacePage } from './PlacePage.tsx';
 import { ValuesAt } from './reading.tsx';
 import { RunsPage } from './runs.tsx';
 import { Sky } from './Sky.tsx';
-import { sounding } from './sounding.ts';
+import { heightIn, sounding } from './sounding.ts';
 
 interface PageProps {
   readonly spot: Spot;
@@ -27,13 +28,14 @@ interface PageView {
 const Meteogram = ({ spot, w }: PageProps) => <Svg of={meteogram(spot, w)} />;
 function Sounding({ spot, w }: PageProps) {
   useBeat();
+  const chart = useRef<HTMLDivElement>(null);
   const h = isDeep() ? tallHeight() : dayHeight();
   return (
     <>
-      <ValuesAt spot={spot}>
+      <ValuesAt spot={spot} chart={chart} read={({ y }) => ({ t: S.t, z: heightIn(spot, y, h) })}>
         <IconButton act="guide:symbols,Sounding" icon="help" label="Symbols" word="" />
       </ValuesAt>
-      <div data-slide={`column:${h}`}>
+      <div data-slide={`column:${h}`} ref={chart}>
         <Svg of={sounding(spot, w, h)} />
       </div>
     </>

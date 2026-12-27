@@ -9,6 +9,7 @@ import { isLoadingCommand, toastNotLoaded } from '../core/run.ts';
 import { BIG, isLandscape, isShort, isWide, listWidth, paneWidth } from '../core/size.ts';
 import { isDarkPage, S, type Message } from '../core/state.ts';
 import { MapView } from '../map/MapView.tsx';
+import { Pointer } from '../map/Pointer.tsx';
 import { ReliefView } from '../parts/doors.tsx';
 import { Cover } from './Cover.tsx';
 import { Phone } from './Phone.tsx';
@@ -70,6 +71,7 @@ export function App() {
       }}
     >
       <MapView />
+      {isBig && <Pointer />}
       <ReliefView />
       {isBig ? <WideLayout /> : <Phone />}
       {full && isBig && <i class="page-veil" data-act="shut:all" />}

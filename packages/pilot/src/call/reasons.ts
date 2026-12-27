@@ -48,7 +48,7 @@ export const REASONS = {
   'weak-lift': { icon: 'lift', name: 'Weak lift' },
   'low-top': { icon: 'top', name: 'Low top of lift' },
   outlook: { icon: 'clock', name: 'Day 4 or later' },
-  nearby: { icon: 'near', name: 'Nearby forecast' }
+  nearby: { icon: 'near', name: 'Approximate forecast' }
 } as const satisfies Record<string, { readonly icon: string; readonly name: string }>;
 export type Reason = keyof typeof REASONS;
 export const nameOf = (reason: Reason | null): string => (reason ? REASONS[reason].name : '');

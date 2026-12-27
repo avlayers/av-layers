@@ -27,7 +27,25 @@ import { COLOURS } from '../src/map/layers.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { drawShade } from '../src/map/shade.ts';
 import { drawBarbs } from '../src/map/windmarks.ts';
-import { changed, feed, findAll, FROM, fullFeed, go, NOON, open, pass, settle, textOf, textsOf, use } from './app.ts';
+import {
+  changed,
+  DESKTOP,
+  feed,
+  find,
+  findAll,
+  FROM,
+  fullFeed,
+  go,
+  NOON,
+  open,
+  pass,
+  resize,
+  settle,
+  textOf,
+  textsOf,
+  use
+} from './app.ts';
+import { pointer } from './hand.ts';
 import { inkOn } from './pens.ts';
 
 type Sheet = Parameters<Stage['sheet']>[0];
@@ -52,6 +70,21 @@ function sheetOf(lat: number): { readonly stage: Stage; readonly c: CanvasRender
   stage.size = { w: 200, h: 200, below: 0 };
   return { stage, c: stage.sheet('lines') };
 }
+
+it('has its values at the mouse in the wide layout, but not over a mark or during a press', async () => {
+  resize(DESKTOP);
+  const valuesAfter = async (type: string, on: Element = mapStage()!.el): Promise<string | undefined> => {
+    pointer(on, type, 400, 300, { pointerType: 'mouse' });
+    await settle();
+    return textOf('.pointed');
+  };
+  await show(withFields({ climb: () => 2.4 }), { layer: 'climb' });
+  expect(await valuesAfter('pointermove')).toBe('2.4 m/s');
+  expect(await valuesAfter('pointermove', find('[data-mark]'))).toBeUndefined();
+  expect([await valuesAfter('pointermove'), await valuesAfter('pointerdown')]).toEqual(['2.4 m/s', undefined]);
+  await show(inWind([5, 0]), { wind: true });
+  expect(await valuesAfter('pointermove')).toBe('18 km/h');
+});
 
 describe('the wind', () => {
   const MARKS = { wind: true, marks: true, flow: false, launches: false } as const;

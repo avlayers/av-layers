@@ -2,14 +2,14 @@
 import { describe, expect, it } from 'vitest';
 import { HOLD_MS } from '@av/map';
 import { S } from '../src/core/state.ts';
-import { find, NOON, open, pass, settle } from './app.ts';
+import { find, NOON, open, pass, settle, textOf } from './app.ts';
 import { fillScreen, finger, pointer } from './hand.ts';
 
 fillScreen();
 const isTipShown = (): boolean => document.querySelector('.tip:not([hidden])') !== null;
+const MOUSE = { pointerType: 'mouse' };
 
 describe('a name', () => {
-  const MOUSE = { pointerType: 'mouse' };
   it('is shown by a long press without opening anything', async () => {
     await open();
     const day = finger(find('.days > [role=tab][aria-selected=true]')).down(20, 820);
@@ -65,4 +65,24 @@ describe('a name', () => {
     layers.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
     expect(S.isPicking).toBe(true);
   });
+});
+
+it('has the values of a chart at the mouse, with the hour, until it leaves', async () => {
+  for (const [page, chart] of [
+    ['windgram', '.sky'],
+    ['sounding', '[data-slide^=column]']
+  ] as const) {
+    await open('open:elfer', `page:${page}`);
+    const { t, probe } = S;
+    const valuesAfter = async (type: string, x: number, y: number, init = MOUSE): Promise<string> => {
+      pointer(find(chart), type, x, y, init);
+      await settle();
+      return textOf(`[data-section=${page}] .values > div`)!;
+    };
+    const atCursor = await valuesAfter('pointermove', 300, 300, { pointerType: 'touch' });
+    const there = await valuesAfter('pointermove', 300, 300);
+    expect(there, page).toMatch(/^\d\d:00 ?\d{4} m/);
+    expect(await valuesAfter('pointermove', 300, 500), page).not.toBe(there);
+    expect([await valuesAfter('pointerleave', 300, 500), S.t, S.probe], page).toEqual([atCursor, t, probe]);
+  }
 });

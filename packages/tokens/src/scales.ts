@@ -68,8 +68,8 @@ export const scales = {
   /** Storm energy, J/kg. */
   cape: { steps: [250, 500, 1000, 1500], colors: ['#f1d3e4', '#dda0c3', '#bd6296', '#8c2f68'] },
   /** Cloud base. */
-  baseMetres: { steps: METRES, colors: CLOUD },
-  baseFeet: { steps: FEET, colors: CLOUD },
+  baseMetres: { steps: METRES, colors: CLOUD, numbered: [1000, 2000, 3000] },
+  baseFeet: { steps: FEET, colors: CLOUD, numbered: [FEET[1]!, FEET[3]!, FEET[5]!] },
   /** Cloud cover, 0 to 1. */
   cover: { steps: [0.15, 0.35, 0.55, 0.75, 0.9], colors: ['#f4f7fa', '#d3dce6', '#afbcca', '#8696a9', '#5d6f85'] },
   /** Wind and gusts relative to the limit of the pilot. */

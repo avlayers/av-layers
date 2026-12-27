@@ -7,7 +7,7 @@ import { isViewDark } from '../core/view.ts';
 import { photoCredits } from '../map/photo.ts';
 
 /** Greatest width of the scale, px. */
-const SCALE_W = 76;
+const SCALE_W = 92;
 /** A round distance at the centre of the map. */
 function Scale() {
   const { y, k } = S.map;

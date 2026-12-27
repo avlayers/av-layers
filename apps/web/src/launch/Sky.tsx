@@ -18,11 +18,11 @@ import { picture } from '../paint/picture.ts';
 import { airOf, airOfDay, placeOf } from '../paint/place.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
 import { cameraAt, heightAt, sky, touchedAt, type Change, type Shown, type Strip } from '../paint/sky/index.ts';
-import { useBeat } from '../parts/hooks.ts';
+import { useBeat, type Within } from '../parts/hooks.ts';
 import { pictureHeight, unrolled } from '../parts/pane/index.ts';
 import { findingAt } from './finding.ts';
 import { partAt, partText } from './parts.ts';
-import { ValuesAt } from './reading.tsx';
+import { ValuesAt, type Moment } from './reading.tsx';
 
 /* ---- the days in the picture ---- */
 let shown: Shown = { from: 0, span: 1 };
@@ -65,16 +65,25 @@ function moveDays(el: HTMLElement, strip: Strip | null): void {
 /** The time at a position in the picture, px. */
 const whenAt = (x: number, w: number) =>
   cameraAt({ open: unrolled().open, shown, w, day: dayOf(S.t), hour: hourOf(S.t) }).whenAt(clamp(x, GUTTER, w - EDGE));
-function pick({ x, y, el, arg }: Touch): void {
-  const spot = S.site;
-  if (!spot) return;
-  const w = Number(arg);
+/** The hour and the height at a position in the picture. */
+function placeIn(spot: Spot, { x, y }: Within, el: HTMLElement) {
+  const w = Number(el.dataset['w']);
   const { width, height } = el.getBoundingClientRect();
   const h = (height * w) / width;
-  S.probe = touchedAt(spot, clamp(y) * h, h);
-  const { day, hour } = whenAt(x * w, w);
+  return { ...whenAt(x * w, w), z: touchedAt(spot, clamp(y) * h, h) };
+}
+function pick(touch: Touch): void {
+  if (!S.site) return;
+  const { day, hour, z } = placeIn(S.site, touch, touch.el);
+  S.probe = z;
   scrubTo(day, hour);
   beat();
+}
+/** The picture of an hour has no such place. */
+function pointedAt(spot: Spot, at: Within, el: HTMLElement): Moment | null {
+  if (isClosed()) return null;
+  const { day, hour, z } = placeIn(spot, at, el);
+  return { t: day * 24 + hour, z };
 }
 slider('sky', {
   sideways: true,
@@ -101,10 +110,10 @@ slider('turn', {
 });
 
 /** The slider of the drawing. */
-function actionOf(w: number) {
+function actionOf() {
   if (!isOnDays())
     return { 'data-slide': 'turn', 'data-act': `page:${S.lastPage}`, role: 'button', tabIndex: 0 } as const;
-  return { 'data-slide': `sky:${w}`, 'data-gutter': GUTTER, role: 'group' } as const;
+  return { 'data-slide': 'sky', 'data-gutter': GUTTER, role: 'group' } as const;
 }
 /** Up to here only the picture of the hour is drawn. */
 const CLOSED = 0.004;
@@ -122,13 +131,13 @@ export function Sky({ spot, w }: { readonly spot: Spot; readonly w: number }) {
   useLayoutEffect(() => moveDays(el.current!, art.strip));
   return (
     <>
-      <ValuesAt spot={spot}>
+      <ValuesAt spot={spot} chart={el} read={(at, chart) => pointedAt(spot, at, chart)}>
         <Toggle act={`span:${S.span === 3 ? 1 : 3}`} label="3 days" on={S.span === 3}>
           3 days
         </Toggle>
         <IconButton act="guide:windgram" icon="help" label="Symbols" word="" />
       </ValuesAt>
-      <div class="sky" ref={el} data-explain="sky" data-w={w} aria-label={spot.name} {...actionOf(w)}>
+      <div class="sky" ref={el} data-explain="sky" data-w={w} aria-label={spot.name} {...actionOf()}>
         <Svg of={art.still} />
         <Svg of={art.now} />
       </div>
