@@ -236,20 +236,20 @@ const STRETCH: Record<Exclude<Kind, 'past'>, string> = {
 type Kind = Condition | 'unchecked' | 'past';
 
 const km = (m: number) => Math.round(m / 1000);
-const kmh = (mps: number | null | undefined) => mps == null ? null : Math.round(mps * 3.6) || 0;
+const kmh = (mps: number | null | undefined) => mps == null ? null : Math.round(mps * 3.6) + 0;
 const localDay = (ms: number, timeZone: string) => zoneClock(ms, timeZone)?.day ?? new Date(ms).toISOString().slice(0, 10);
+
+/** Unforecast metres up to `end`, counting only the samples reached. */
+const unforecastFor = (flight: Flown, end: number) => {
+  const past = flight.samples.findIndex(sample => sample.atM > end), n = past < 0 ? flight.samples.length : past;
+  return unforecastM(flight.samples.slice(0, n), flight.values.slice(0, n), end);
+};
 
 /**
  * One flight's verdict, stop and arrivals, with the server's rules on the app's verdict: (a) incomplete checks or an
  * unread parent leave at best `unchecked`; (b) 3-hourly frames too, flagged; (c) an arrival in the dark has no lift;
  * (d) the first joined no-lift or unknown stretch of 2 km stops the flight and sets the verdict it implies.
  */
-/** Unforecast metres before `end`, counting only the samples up to it. */
-const unforecastFor = (flight: Flown, end: number) => {
-  const upTo = flight.samples.findIndex(sample => sample.atM >= end), n = upTo < 0 ? flight.samples.length : upTo;
-  return unforecastM(flight.samples.slice(0, n), flight.values.slice(0, n), end);
-};
-
 export function judge(points: readonly Turnpoint[], line: GroundLine, flight: Flown, startMs: number, speedMps: number, mode: SpeedMode, frames: readonly { id: string; stepMs?: number }[], timeZone: string) {
   const length = line.cumulative.at(-1) ?? 0;
   // (c): the app's own night flag, set by the sun where and when the pilot arrives.

@@ -137,13 +137,17 @@ describe('route through the tool', () => {
   });
 
   it('lists the unknown stretch a line stops on whole, until dark', async () => {
-    const unread = new Set(['f013', 'f014', 'f015', 'f016', 'f017', 'f018', 'f019', 'f020']);
+    // Read again after dark: those samples are no-lift by the sun alone, and are not listed.
+    const unread = new Set(['f013', 'f014']);
     const result = await call(plain, { start: '2026-10-30T16:30', speed: 8, unread }).answer;
     expect(result).toMatchObject({ stop: { why: 'unknown' } });
     const last = result.stretches.at(-1)! as { kind: string; to_km: number };
     expect(last).toMatchObject({ kind: 'unknown' });
     expect(last.to_km).toBeGreaterThan(result.stop!.km);
     expect(last.to_km).toBeLessThan(22);
+    // Unread to the goal, the stretch still ends at dark.
+    const dark = await call(plain, { start: '2026-10-30T16:30', speed: 8, unread: new Set(frames.slice(8).map(frame => frame.id)) }).answer;
+    expect((dark.stretches.at(-1)! as { kind: string; to_km: number }).to_km).toBeLessThan(22);
   });
 
   it('never reads past the budget: alternatives skip the forcing check it has no room for', async () => {

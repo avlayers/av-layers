@@ -90,7 +90,7 @@ checks a small working set. Production coverage sizing remains in #401.
 or if classic zod enters the bundle.
 `pnpm --filter @av/mcp build` fails above 860,000 B minified `dist/index.js`,
 our own budget (the MCP SDK brings classic zod). Main is 763,741 B;
-`route` brings it to 835,558 B (+71.8 kB). By esbuild metafile:
+`route` brings it to 835,613 B (+71.9 kB). By esbuild metafile:
 `src/route.ts` 15.3 kB, and of the app's route method `reading` 10.7,
 `hazards` 9.8, `client-route` 5.6, `parent` 3.8, `model` 3.7,
 `sample-reduction` 3.0, `hours` 2.6, `forecast` 2.3, `route-pack` 2.0 and

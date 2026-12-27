@@ -41,6 +41,9 @@ describe('route verdict', () => {
     const atLaunch = flown(km => km < 3 ? { noLift: true, liftMslM: null, liftAglM: null } : km >= 15 ? null : {});
     expect(atLaunch.end).toMatchObject({ stop: { why: 'no_lift', km: 0 } });
     expect(atLaunch.verdict.unforecast_km).toBe(0);
+    // To goal, each sample speaks for its own span, the last one too.
+    expect(flown(km => km >= 19.5 ? { windMps: null } : {}).verdict.unforecast_km).toBe(1);
+    expect(flown(km => km >= 10 && km < 12 ? { windMps: null } : {}).verdict.unforecast_km).toBe(2);
   });
 
   it('keeps advisory past a short gap of no reads, and stops a weak line at an unknown stretch as partial', () => {
