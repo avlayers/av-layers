@@ -7,7 +7,8 @@ import type { ModelId } from '@av/contracts/publication';
 import type { ProfileResponse } from '@av/contracts/point-products';
 import { windFromComponents } from '@av/soaring';
 import { sunriseSunsetInRange } from '@av/solar';
-import { appLink, autoPicker, basis, covers, degrees, LIFT_LAYERS, localTime, pinnedBuild, round, today, type Api, type Options, type Place } from './forecast.ts';
+import { appLink, autoPicker, basis, covers, LIFT_LAYERS, pinnedBuild, today, type Api, type Options, type Place } from './forecast.ts';
+import { degrees, localTime, round } from './hours.ts';
 
 type Frame = ProfileResponse['frames'][number];
 type Level = Frame['profile']['levels'][number];

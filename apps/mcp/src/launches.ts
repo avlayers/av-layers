@@ -1,5 +1,6 @@
 import { readBoundedBody } from '@av/client';
 import { eachRow, paraglidingExcludedName, validSection, type Site, type SiteIndex } from '@av/client/sites';
+import { sectorLevel } from '@av/client/launch-fit';
 import { SITE_TILES } from '@av/client/site-version';
 import { distanceM } from '@av/contracts/geometry';
 import { launchTileAt } from '@av/contracts/launch-file';
@@ -29,7 +30,7 @@ async function sectors(appOrigin: string, key: number, caller: AbortSignal): Pro
   // ParaglidingEarth last: its surveyed sectors win over an OpenStreetMap launch at the same spot.
   for (const section of sections) eachRow(section, (i, lat, lon) => {
     const wind = section.wind?.[i];
-    if (wind) winds.set(spotOf({ lat, lon }), { wind, ...(section.est?.[i] ? { windEstimated: true as const } : {}) });
+    if (wind && !paraglidingExcludedName(section.name[i]!)) winds.set(spotOf({ lat, lon }), { wind, ...(section.est?.[i] ? { windEstimated: true as const } : {}) });
   });
   if (tiles.size >= MAX_TILES) tiles.delete(tiles.keys().next().value!);
   tiles.set(url, winds);
@@ -53,10 +54,46 @@ export async function nearbyLaunches(appOrigin: string, place: { lat: number; lo
       const known = winds.get(key) ?? await sectors(appOrigin, key, signal);
       winds.set(key, known);
       const wind = known.get(spotOf(site));
-      if (wind && !paraglidingExcludedName(site.name)) return { nearest: { ...site, ...wind }, launches: [] };
+      if (wind) return { nearest: { ...site, ...wind }, launches: [] };
     }
     return { nearest: null, launches: [] };
   } catch (error) {
     throw new SiteIndexUnavailable('Site catalogue unavailable', { cause: error });
   }
+}
+
+const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+/** The winds a launch faces, by name. */
+export const directions = ({ wind = 0, windEstimated }: Pick<Site, 'wind' | 'windEstimated'>) => {
+  const level = (wanted: number) => COMPASS.filter((_, sector) => sectorLevel(wind, sector) === wanted);
+  return { good: level(2), possible: level(1), ...(windEstimated ? { estimated_from_terrain: true } : {}) };
+};
+
+/** Coordinates this near a catalogued launch are that launch: `point` and the tools built on it read its height and facing. */
+const SAME_LAUNCH_KM = 0.1;
+export interface LaunchAt {
+  /** The launch at the place: the one with these very coordinates, or the nearest. */
+  readonly launch: NearLaunch | null;
+  /** The launch's facing could not be read, which is not the same as having none. */
+  readonly facingUnread: boolean;
+  /** Others as near, which may face elsewhere. */
+  readonly also: readonly NearLaunch[];
+  /** The nearest named launch when none is at the place. */
+  readonly nearest: NearLaunch | null;
+}
+/** The catalogued launch at a place, if any. */
+export async function launchAt(appOrigin: string, place: { lat: number; lon: number }, signal: AbortSignal): Promise<LaunchAt> {
+  let nearest: NearLaunch | null = null;
+  const at: NearLaunch[] = [];
+  for (const site of (await catalogue(appOrigin, signal)).sites) {
+    const km = distanceKm(place, site);
+    if (km <= SAME_LAUNCH_KM) at.push({ ...site, distanceKm: km });
+    if (!nearest || km < nearest.distanceKm) nearest = { ...site, distanceKm: km };
+  }
+  const faced = await Promise.all(at.sort((a, b) => a.distanceKm - b.distanceKm).map(async site => {
+    const winds = await sectors(appOrigin, keyOf(site), signal).catch(() => null);
+    return { launch: { ...site, ...winds?.get(spotOf(site)) }, facingUnread: !winds };
+  }));
+  const own = faced.find(({ launch }) => spotOf(launch) === spotOf(place)) ?? faced[0];
+  return own ? { ...own, also: faced.flatMap(item => item === own ? [] : item.launch), nearest: null } : { launch: null, facingUnread: false, also: [], nearest };
 }

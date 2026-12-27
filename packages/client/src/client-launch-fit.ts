@@ -8,13 +8,15 @@ export type LaunchFit = typeof FIT_PLAIN | typeof FIT_ON | typeof FIT_CROSS | ty
 type FitReason = 'on' | 'cross' | 'estimated' | 'gusty' | 'strong-wind' | 'gusts' | 'wind-aloft' | 'lee' | 'tailwind' | 'calm' | 'light-tailwind' | 'any-direction' | 'unread' | 'direction-unknown';
 
 /** Below `CALM` no verdict; a tailwind below `TAIL` is valley flow, no verdict; ground wind from `STRONG` or wind aloft from `ROUGH` is off. */
-const CALM_MPS = 6 / 3.6, TAIL_MPS = 10 / 3.6;
+export const CALM_MPS = 6 / 3.6;
+const TAIL_MPS = 10 / 3.6;
 export const ROUGH_MPS = 35 / 3.6;
 export const STRONG_MPS = 28 / 3.6;
 /** Wind over the crest from behind the launch at this speed puts it in the lee. */
 export const ALOFT_M = 750;
 const LEE_MPS = 20 / 3.6;
-const ALL_GOOD = 0xaaaa;
+/** The sectors of a launch that takes any wind. */
+export const ALL_GOOD = 0xaaaa;
 /** A raw published launch gust (km/h) from the star rating's second `gust` anchor is at best cross, from its third off. */
 const [, [GUST_CROSS], [GUST_OFF]] = STAR_GUST_ANCHORS;
 export const GUST_CROSS_KMH = GUST_CROSS;

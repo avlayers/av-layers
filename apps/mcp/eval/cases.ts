@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolveSiteTimeZone } from '@av/client/timezone';
-import { localTime, today } from '../src/forecast.ts';
+import { today } from '../src/forecast.ts';
+import { localTime } from '../src/hours.ts';
 
 /** One argument rule on a tool's calls: every call of that tool must pass it; `optional` lets a call leave the argument out. */
 export type ArgRule = [tool: string, arg: string, test: { between?: [number, number]; equals?: string | number; near?: [number, number]; prefix?: string; optional?: boolean }];
