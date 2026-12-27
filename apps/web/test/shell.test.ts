@@ -316,6 +316,21 @@ describe('a pane', () => {
       expect(S.page, lowers).toBe('sounding');
     }
   });
+  it('has all charts or none in landscape, where it cannot grow', async () => {
+    const isWhole = (): boolean => findAll('[data-section]').length > 1;
+    await open('open:elfer', 'page:windgram');
+    expect(isWhole()).toBe(false);
+    resize({ w: 844, h: 390 });
+    /* also if it was at full height before the phone was turned */
+    S.tall = true;
+    for (const closes of ['step', 'lower', 'page:']) {
+      await settle();
+      expect([nameOf('[data-act=step]'), isWhole()], closes).toEqual(['Less: Collapse', true]);
+      await go(closes);
+      expect(S.page, closes).toBeNull();
+      await go('step');
+    }
+  });
   it('draws nothing while a finger rests in a drag of the time', async () => {
     await open('open:elfer');
     S.still = false;

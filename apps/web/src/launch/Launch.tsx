@@ -1,5 +1,6 @@
 /**
- * The pane of a launch. Low: a picture of the hour. Half: one page of the day. Full screen: all pages in one scroll, with tabs to jump to them.
+ * The pane of a launch. Low: a picture of the hour. Half: one page of the day. Full screen, or in landscape: all pages in one scroll, with tabs
+ * to jump to them.
  * The height is controlled by parts/pane.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
@@ -8,7 +9,7 @@ import { IconButton } from '@av/ui';
 import { stillLoading } from '../core/assessment.ts';
 import { foldPages } from '../core/navigation.ts';
 import { define, named } from '../core/run.ts';
-import { isWide, paneWidth } from '../core/size.ts';
+import { isLandscape, isPaneBeside, isWide, paneWidth } from '../core/size.ts';
 import { LAUNCH_PAGES, launchPage, S, SPANS, type LaunchPage } from '../core/state.ts';
 import { offerBelow } from '../map/tools.ts';
 import { Nothing } from '../parts/Nothing.tsx';
@@ -20,10 +21,12 @@ import { GlideButton, LaunchHead, OfferButton, SaveButton, ShareButton } from '.
 import { LoadingPlace } from './LoadingPlace.tsx';
 import { Page, pageTabs } from './pages.tsx';
 
+/** The next step of the pane. In landscape it has one height, with all pages. */
 function StepButton() {
+  const isLast = isLandscape() ? S.page !== null : S.tall;
   const higher = S.page ? 'All charts' : pageTabs.find(({ id }) => id === S.lastPage)!.name;
-  const [label, word] = S.tall ? ['Collapse', 'Less'] : [higher, 'Charts'];
-  return <IconButton act="step" icon={S.tall ? 'down' : 'up'} label={label} word={word} bold />;
+  const [label, word] = isLast ? ['Collapse', 'Less'] : [higher, 'Charts'];
+  return <IconButton act="step" icon={isLast ? 'down' : 'up'} label={label} word={word} bold />;
 }
 /** Least width of the pane for the last button, px. */
 const ROOMY = 350;
@@ -113,9 +116,9 @@ define({
     }
     const page = named(LAUNCH_PAGES, name);
     const isOpen = S.pane === 'launch';
-    if (isOpen && S.page === page && !isWide()) S.tall = true;
+    if (isOpen && S.page === page && !isPaneBeside()) S.tall = true;
     S.page = page;
-    if (isOpen && S.tall) scrollTo(page);
+    if (isOpen && (S.tall || isDeep())) scrollTo(page);
   },
   /** The number of days in the windgram. */
   span(days) {

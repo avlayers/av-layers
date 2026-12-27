@@ -3,6 +3,7 @@ import type { Pos, Spot } from '@av/pilot';
 import { feed } from '../core/feed.ts';
 import { foldPages, unfoldPages } from '../core/navigation.ts';
 import { act, define, positionIn, toast } from '../core/run.ts';
+import { isLandscape } from '../core/size.ts';
 import { openPlace, S } from '../core/state.ts';
 import { isInView } from '../core/view.ts';
 import { flyTo, lookAt } from '../map/camera.ts';
@@ -80,15 +81,16 @@ define({
   /** One step smaller, for a tap on the handle of the pane. A pane that has only its head left gets its content back. */
   lower() {
     if (S.isPicking) S.isPicking = false;
-    else if (S.tall) S.tall = false;
+    else if (S.tall && !isLandscape()) S.tall = false;
     else if (S.page) foldPages();
     else if (paneView(S.pane)?.folds) S.folded = !S.folded;
     else leave();
   },
-  /** One step larger, and from the full screen back. */
+  /** One step larger, and from the largest back. On a phone in landscape an open page is the largest. */
   step() {
-    if (S.page) S.tall = !S.tall;
-    else unfoldPages();
+    if (!S.page) unfoldPages();
+    else if (isLandscape()) foldPages();
+    else S.tall = !S.tall;
   },
 
   save() {

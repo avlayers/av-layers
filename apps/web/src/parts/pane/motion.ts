@@ -80,7 +80,7 @@ function putBeside(body: HTMLElement): void {
   style.setProperty('--beside', px(height));
   style.setProperty('--beside-share', (height / paneWidth()).toFixed(3));
   body.style.setProperty('--open', S.page || isWide() ? '1' : '0');
-  setDeep(!isWide() && S.page !== null && S.tall);
+  setDeep(!isWide() && S.page !== null);
   cover(coverBeside(height));
 }
 function putBelow(body: HTMLElement): void {
