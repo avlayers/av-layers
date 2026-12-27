@@ -18,7 +18,6 @@ import {
 import { isStormy, isWet, NO_DATA, rises } from '@av/sky';
 import { clamp, minBy, mix } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
-import { limitsNow } from './limits.ts';
 import { dayHours, firstHour } from './time.ts';
 
 /** What an hour offers to a pilot at a place, whatever the launch is like. */
@@ -79,7 +78,7 @@ export function offerOf(known: Facts, alt: number, lift: Lift = known): Offer {
   const open = isRising ? tallFor(top - alt) : GLIDE_DOWN;
   return {
     climb: isRising ? climb : null,
-    height: isGrounded(known, limitsNow()) ? 0 : open,
+    height: isGrounded(known) ? 0 : open,
     sky: skyOf(known),
     isRough: known.hour.rough
   };

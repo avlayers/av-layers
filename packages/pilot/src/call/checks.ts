@@ -72,11 +72,9 @@ const CHECKS = {
   lee: { launch: ({ facts, spot }) => (spot.flat ? null : leeCheck(facts, spot)), air: never }
 } as const satisfies Record<string, Rule>;
 
-/** Whether an hour keeps every pilot at a place on the ground, not only those on its launch: the night, a storm, rain or a gale above it. */
-export const isGrounded = (facts: Facts, limits: Limits): boolean =>
-  [lightCheck(facts.dark), stormCheck(facts.hour), rainCheck(facts.hour), aloftCheck(facts, limits)].some(
-    ({ verdict }) => verdict === 'no'
-  );
+/** Whether an hour is without lift for everybody, whatever its forecast says: at night, in a storm and in rain. */
+export const isGrounded = ({ dark, hour }: Facts): boolean =>
+  [lightCheck(dark), stormCheck(hour), rainCheck(hour)].some(({ verdict }) => verdict === 'no');
 
 export type CheckId = keyof typeof CHECKS;
 export interface Check extends Judgement {
