@@ -15,7 +15,7 @@ import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { pilotCeiling } from '@av/contracts/units';
 import { basis, LIFT_LAYERS, pinnedBuild, weekday, type Options } from './forecast.ts';
 import { localTime, round } from './hours.ts';
-import type { LaunchClient, Meter } from './upstream.ts';
+import type { LaunchClient } from './upstream.ts';
 
 /** Reads one route call may plan (packs, parent pages, metadata); the meter stops at `ROUTE_UNITS`, which the gate reserves. */
 const MAX_ROUTE_READS = 44;
@@ -97,7 +97,9 @@ const planned = (build: PinnedBuild, points: readonly Turnpoint[], startMs: numb
 };
 
 /** The `route` tool: a line flown at the pilot's speed, each sample read at the hour they arrive. */
-export async function routeForecast(api: LaunchClient, meter: Meter, request: RouteRequest, options: Options) {
+export async function routeForecast(api: LaunchClient, request: RouteRequest, options: Options) {
+  // The gate's client carries its meter; an unmetered one (a script) counts nothing.
+  const meter = api.meter ?? { units: 0, closed: false, limit: ROUTE_UNITS };
   const began = Date.now(), points: Turnpoint[] = request.points.map(({ lat, lon }) => ({ lat, lon }));
   const { timeZone, isUtcFallback } = resolveSiteTimeZone(points[0]!.lat, points[0]!.lon), now = options.now();
   const startMs = request.start ? instant(request.start, timeZone) : defaultStart(now, timeZone);
@@ -124,7 +126,7 @@ export async function routeForecast(api: LaunchClient, meter: Meter, request: Ro
   const frames = frameList(build), start = departure(frames, startMs, timeZone);
   if (!start?.covered) {
     const hint = start ? ` The nearest start this run holds is ${localDay(start.suggested.ms, timeZone)} ${localTime(start.suggested.ms, timeZone)}` : '';
-    throw new RouteRefusal(`The ${build.manifest.model} run ${build.manifest.buildId} has no forecast at that start.${hint}`);
+    throw new RouteRefusal(`The latest ${build.manifest.model} run holds no forecast at that start.${hint}`);
   }
 
   const cut = AbortSignal.any([options.signal, AbortSignal.timeout(CUT_OFF_MS)]), failed = new Set<string>();
@@ -274,7 +276,8 @@ export function judge(points: readonly Turnpoint[], line: GroundLine, flight: Fl
   if (beyond) { shown = whole; extra.beyond_stop = true; }
   const parentGap = (i: number) => !!flight.parent && !['clear', 'warning'].includes(flight.parent[i]?.state ?? 'unknown');
   const sampleIncomplete = (i: number) => !!(values[i]?.hazardChecksIncomplete || values[i]?.boundaryIncomplete || values[i]?.trailingChecksIncomplete);
-  const sampleCoarse = (i: number) => (frames.find(f => f.id === flight.samples[i]!.frame)?.stepMs ?? HOUR_MS) > HOUR_MS;
+  const steps = new Map(frames.map(frame => [frame.id, frame.stepMs ?? HOUR_MS]));
+  const sampleCoarse = (i: number) => (steps.get(flight.samples[i]!.frame ?? '') ?? HOUR_MS) > HOUR_MS;
   const parentUnread = flight.samples.some((_, i) => reached(i) && parentGap(i));
   const incomplete = !!flight.crossedChecksIncomplete || flight.samples.some((_, i) => reached(i) && sampleIncomplete(i));
   const threeHourly = flight.samples.some((_, i) => reached(i) && sampleCoarse(i));

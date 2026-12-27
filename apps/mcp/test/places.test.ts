@@ -102,7 +102,7 @@ it('keeps the places it could read, and says why another is missing', async () =
 });
 
 it('takes one place or several, never a mix or too many, and answers in its own schema', async () => {
-  const { client } = api(), handler = createMcpHandler(() => createServer({ appOrigin: options.appOrigin, now: () => now, gate: async work => ({ value: await work(client, { units: 0, closed: false, limit: 200 }) }) }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0 });
+  const { client } = api(), handler = createMcpHandler(() => createServer({ appOrigin: options.appOrigin, now: () => now, gate: async work => ({ value: await work(client) }) }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0 });
   const call = async (args: object) => (await handler.fetch(new Request('https://mcp.test/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'point', arguments: args } }) }))).text();
   const places = [languard, south], between = { from: '09:00', to: '18:00' };

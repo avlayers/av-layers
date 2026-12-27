@@ -403,7 +403,7 @@ it('counts the launches it could not read, and one failed tile does not cost the
 });
 
 it('answers through the server, small and without nulls', async () => {
-  const { client } = api(good), handler = createMcpHandler(() => createServer({ appOrigin: options.appOrigin, now: () => now, gate: async work => ({ value: await work(client, { units: 0, closed: false, limit: 200 }) }) }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0 });
+  const { client } = api(good), handler = createMcpHandler(() => createServer({ appOrigin: options.appOrigin, now: () => now, gate: async work => ({ value: await work(client) }) }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0 });
   const response = await handler.fetch(new Request('https://mcp.test/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'find', arguments: { ...near, days: 3 } } }) }));
   const text = await response.text(), { result } = JSON.parse(/^data: (.*)$/m.exec(text)?.[1] ?? text) as { result: { isError?: boolean; content: { text: string }[] } };
@@ -675,7 +675,7 @@ it('takes a place for a launch within 100 m only, and the one with its very coor
 });
 
 it('refuses limits and hours that make no sense', async () => {
-  const { client } = api(good), handler = createMcpHandler(() => createServer({ appOrigin: options.appOrigin, now: () => now, gate: async work => ({ value: await work(client, { units: 0, closed: false, limit: 200 }) }) }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0 });
+  const { client } = api(good), handler = createMcpHandler(() => createServer({ appOrigin: options.appOrigin, now: () => now, gate: async work => ({ value: await work(client) }) }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0 });
   for (const [args, said] of [
     [{ limits: {} }, 'at least one limit'], [{ limits: { wind_from_deg: 90 } }, 'together'], [{ limits: { wind_from_deg: 0, wind_to_deg: 360 } }, 'same direction'], [{ limits: { max_gust: 3 } }, 'Unknown argument max_gust'],
     [{ between: { from: '17:00', to: '09:00' } }, 'from must be before to'], [{ between: { from: '9:00', to: '17:00' } }, 'HH:MM'],

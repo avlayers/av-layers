@@ -146,10 +146,10 @@ describe('route arguments and limits', () => {
 
   it('refuses bad lines before reading anything', async () => {
     let reads = 0, reserved: number | undefined;
-    const client = new LaunchClient({ baseUrl: 'https://api.test', fetchImpl: async () => { reads++; return new Response('{}'); } });
     const handler = createMcpHandler(() => createServer({ appOrigin: 'https://windmark.app', now: Date.now, gate: async (work, units) => {
       reserved = units;
-      return { value: await work(client, { units: 0, closed: false, limit: units ?? 200 }) };
+      const client = new LaunchClient({ baseUrl: 'https://api.test', fetchImpl: async () => { reads++; return new Response('{}'); } }, { units: 0, closed: false, limit: units ?? 200 });
+      return { value: await work(client) };
     } }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0 });
     const call = async (args: object) => {
       const response = await handler.fetch(new Request('https://mcp.test/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },

@@ -12,14 +12,14 @@ import { pointPlaces } from './places.ts';
 import { resolveName, resolveNear, SiteIndexUnavailable } from './resolve.ts';
 import { ROUTE_UNITS, RouteRefusal, routeForecast, routeSlot } from './route.ts';
 import { INSTRUCTIONS } from './instructions.ts';
-import { type LaunchClient, type Meter, UpstreamLimitError, UpstreamUnreachableError } from './upstream.ts';
+import { type LaunchClient, UpstreamLimitError, UpstreamUnreachableError } from './upstream.ts';
 
 /** What tool calls share: the app's origin, the clock, and the spend gate. */
 interface ToolDeps {
   readonly appOrigin: string;
   readonly now: () => number;
   /** Runs `work` with a fresh metered client when the budget allows (at most `units` requests, default 200) and charges what it spent; returns the refusal text otherwise. */
-  readonly gate: <T>(work: (api: LaunchClient, meter: Meter) => Promise<T>, units?: number) => Promise<{ value: T } | { refused: string }>;
+  readonly gate: <T>(work: (api: LaunchClient) => Promise<T>, units?: number) => Promise<{ value: T } | { refused: string }>;
 }
 
 const MODEL = z.enum(['auto', ...PRODUCTS.map(product => product.modelId)])
@@ -116,7 +116,7 @@ function explain(error: unknown, pinnedRun: boolean): string {
 /** The MCP server for one request. Every tool is read-only, so retries and parallel calls are harmless. */
 export function createServer(deps: ToolDeps): McpServer {
   const server = new McpServer({ name: 'av-layers', title: 'AV Layers forecast', version: '1.0.0' }, { instructions: INSTRUCTIONS, capabilities: { tools: { listChanged: false } } });
-  const run = async (work: (api: LaunchClient, meter: Meter) => Promise<object>, pinnedRun = false, units?: number) => {
+  const run = async (work: (api: LaunchClient) => Promise<object>, pinnedRun = false, units?: number) => {
     try {
       const outcome = await deps.gate(work, units);
       return 'refused' in outcome ? failure(outcome.refused) : result(outcome.value);
@@ -264,7 +264,7 @@ export function createServer(deps: ToolDeps): McpServer {
     const release = routeSlot();
     if (!release) return failure('The route tool is busy: try again in a few seconds');
     try {
-      return await run((api, meter) => routeForecast(api, meter, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal }), !!args.run, ROUTE_UNITS);
+      return await run(api => routeForecast(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal }), !!args.run, ROUTE_UNITS);
     } finally {
       release();
     }

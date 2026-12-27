@@ -362,7 +362,7 @@ describe('server', () => {
     return JSON.parse(response.headers.get('content-type')?.includes('text/event-stream') ? /^data: (.*)$/m.exec(text)![1]! : text);
   };
   const handler = (refuse = false) => createMcpHandler(() => createServer({ appOrigin: 'https://windmark.app', now: () => now,
-    gate: async work => refuse ? { refused: 'allowance used up' } : { value: await work(client(), { units: 0, closed: false, limit: 200 }) } }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0 });
+    gate: async work => refuse ? { refused: 'allowance used up' } : { value: await work(client()) } }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0 });
 
   it('lists read-only tools to a 2025-era client without a handshake', async () => {
     const { result } = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })));
@@ -384,7 +384,7 @@ describe('server', () => {
       const calls: string[] = [], settle = vi.fn(async () => {});
       const gate = spendGate({ appOrigin: options.appOrigin, caller: 'pilot', caps: { month: 1000, day: 500, ipShare: 1 },
         ledger: { reserve: async () => ({ hold: 'call' }), settle }, waitUntil: () => {} });
-      const metered = createMcpHandler(() => createServer({ ...options, gate: work => gate(meter => work(client(calls), meter)) }));
+      const metered = createMcpHandler(() => createServer({ ...options, gate: work => gate(() => work(client(calls))) }));
       const { result } = await read(await metered.fetch(lookup({ name: 'Queenstown', country: 'nz' })));
       expect(result.structuredContent).toMatchObject({ candidates: [
         { name: 'Queenstown', kind: 'town', region: 'Otago', country: 'NZ', lat: -45.02267, lon: 168.72508 },
@@ -429,7 +429,7 @@ describe('server', () => {
     });
 
     it('isolates failures, rejects stale index bytes and retries the next cold call', async () => {
-      const server = createMcpHandler(() => createServer({ ...options, appOrigin: 'https://rollback.test', gate: async work => ({ value: await work(client(), { units: 0, closed: false, limit: 200 }) }) }));
+      const server = createMcpHandler(() => createServer({ ...options, appOrigin: 'https://rollback.test', gate: async work => ({ value: await work(client()) }) }));
       const get = vi.fn(files)
         .mockResolvedValueOnce(new Response(null, { status: 503 }))
         .mockResolvedValueOnce(Response.redirect('https://other.test'))
