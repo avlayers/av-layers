@@ -53,8 +53,7 @@ export function smoke(x: number, y: number, limit: number | null, blow: number):
 }
 
 /** The flag of a goal. */
-export const flag = (x: number, y: number, data: Data = {}): string =>
-  path('flag', `M${f(x)} ${f(y)}v-16l10.5 3.3-10.5 4.2`, data);
+export const flag = (x: number, y: number): string => path('flag', `M${f(x)} ${f(y)}v-16l10.5 3.3-10.5 4.2`);
 
 interface SockWind {
   /** m/s */

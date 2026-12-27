@@ -8,10 +8,8 @@ export interface Conditions {
   readonly net: Net;
   /** Omits the data that no server supplies yet. */
   readonly gaps: boolean;
-  /** The saved areas, for the offline case. */
-  holds(place: LatLon, t: number): boolean;
 }
-const FINE: Conditions = { net: 'on', gaps: false, holds: () => true };
+const FINE: Conditions = { net: 'on', gaps: false };
 const ZONE = 'Europe/Vienna';
 
 /** Units from the north-west corner of the region. */
@@ -32,9 +30,6 @@ export class Outside {
   }
   get gaps(): boolean {
     return this.conditions.gaps;
-  }
-  holds(place: LatLon, t: number): boolean {
-    return this.conditions.holds(place, t);
   }
   change(to: Partial<Conditions>): void {
     this.conditions = { ...this.conditions, ...to };

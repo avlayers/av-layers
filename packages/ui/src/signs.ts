@@ -69,8 +69,7 @@ export function markAt(kind: MarkKind, x: number, y: number, size: MarkSize = 'm
 }
 
 /** The hatching of an area without data. */
-export const hatch = (id: string, box: Box): string =>
-  hatching(id, 7, 45) + rect('', { ...box, round: 6 }, { fill: id });
+export const hatch = (id: string, box: Box): string => hatching(id, 7) + rect('', { ...box, round: 6 }, { fill: id });
 /** Height of the plate below the words of `noDataAt`, px. */
 const PLATE = 18;
 /** Words over an area without data, centred on a point. Nothing if they are wider than `room`. */

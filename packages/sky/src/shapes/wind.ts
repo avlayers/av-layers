@@ -9,15 +9,14 @@ interface WindLook extends Data {
 }
 
 /** An arrow that flies with the wind, longer and thicker the stronger it is. A ring is calm. */
-export function arrow(x: number, y: number, wind: Wind, size = 1, { halo, ...data }: WindLook = {}): string {
+export function arrow(x: number, y: number, wind: Wind, size = 1, data: Data = {}): string {
   if (isCalm(wind.speed)) return circle('wind-calm', x, y, 2.4 * size, data);
   const kmh = wind.speed * KMH;
   const long = clamp(10 + kmh * 0.26, 11, 23);
   const [tip, notch, half] = [-long / 2, -long * 0.17, long * 0.3];
   const d = `M0 ${f(-tip)}V${f(tip)}M${f(-half)} ${f(notch)}L0 ${f(tip)} ${f(half)} ${f(notch)}`;
   const force = clamp(kmh / 45);
-  const art = (halo ? path('wind-arrow halo', d, { force }) : '') + path('wind-arrow', d, { ...data, force });
-  return placed({ x, y, turn: wind.from + 180, scale: size }, art);
+  return placed({ x, y, turn: wind.from + 180, scale: size }, path('wind-arrow', d, { ...data, force }));
 }
 
 /** The speed that a barb shows, kt. */

@@ -17,7 +17,7 @@ import {
 } from '@av/feed';
 import { latLon, windFromColumns, xy, type AreaWind, type Pos } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
-import { KMH, mix } from '@av/sky/math';
+import { KMH, mix4 } from '@av/sky/math';
 import { ORIGIN } from '../ground.ts';
 import { sampleWinds } from '../hours.ts';
 import { dayOf, pressureAt, type Version } from '../weather/days.ts';
@@ -48,7 +48,7 @@ const smoothed =
     const read = (m: number, n: number) => at(ORIGIN[0] + (m + 0.5) * size, ORIGIN[1] + (n + 0.5) * size);
     const [a, b, c, d] = [read(i, j), read(i + 1, j), read(i, j + 1), read(i + 1, j + 1)];
     if (a === null || b === null || c === null || d === null) return at(x, y);
-    return mix(mix(a, b, u - i), mix(c, d, u - i), v - j);
+    return mix4(a, b, c, d, u - i, v - j);
   };
 /** Height of the requested wind, m above the sea. */
 function heightOf(weather: Weather, height: WindHeight, x: number, y: number, t: number): number {

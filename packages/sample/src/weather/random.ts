@@ -1,17 +1,11 @@
 /** Smooth random fields that are the same in every run, for clouds, showers and small differences between places. */
-import { cellRandom, mix } from '@av/sky/math';
+import { cellRandom, mix4, smoothstep } from '@av/sky/math';
 
-const eased = (share: number): number => share * share * (3 - 2 * share);
 const patch = (x: number, y: number, seed: number): number => {
   const i = Math.floor(x);
   const j = Math.floor(y);
-  const u = eased(x - i);
-  const v = eased(y - j);
-  return mix(
-    mix(cellRandom(i, j, seed), cellRandom(i + 1, j, seed), u),
-    mix(cellRandom(i, j + 1, seed), cellRandom(i + 1, j + 1, seed), u),
-    v
-  );
+  const at = (column: number, row: number): number => cellRandom(i + column, j + row, seed);
+  return mix4(at(0, 0), at(1, 0), at(0, 1), at(1, 1), smoothstep(0, 1, x - i), smoothstep(0, 1, y - j));
 };
 /** 0 to 1, in patches of about one unit with smaller ones in them. */
 export const noise = (x: number, y: number, seed: number): number =>

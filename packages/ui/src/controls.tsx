@@ -129,7 +129,7 @@ interface SliderProps {
   readonly range: readonly [from: number, to: number];
   /** The value in words. */
   readonly text?: string;
-  /** Values at which the track is green, amber and red, rising or falling. */
+  /** Values at which the track is green, amber and red. */
   readonly colours?: readonly [green: number, amber: number, red: number];
   /** The value of the tick below the track. */
   readonly usual?: number;
@@ -138,13 +138,12 @@ interface SliderProps {
 export function Slider({ slide, colours, usual, ...value }: SliderProps) {
   const [from, to] = value.range;
   const shareOf = (at: number): number => (at - from) / (to - from);
-  const isFalling = colours !== undefined && colours[0] > colours[2];
-  const [green, amber, red] = (colours ?? []).map(shareOf).map(share => `${100 * (isFalling ? 1 - share : share)}%`);
+  const [green, amber, red] = (colours ?? []).map(shareOf).map(share => `${100 * share}%`);
   return (
     <div
       class="slider"
       data-slide={slide}
-      data-colours={colours && (isFalling ? 'falling' : 'rising')}
+      data-colours={colours && ''}
       {...asSlider(value)}
       style={{ '--at': shareOf(value.now), '--green': green, '--amber': amber, '--red': red }}
     >

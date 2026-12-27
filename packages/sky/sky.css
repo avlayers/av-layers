@@ -34,9 +34,6 @@
   text[data-size='xl'] {
     font-size: var(--wm-drawn-xl);
   }
-  text[data-size='2xl'] {
-    font-size: var(--wm-drawn-2xl);
-  }
   text[data-anchor='middle'] {
     text-anchor: middle;
   }
@@ -144,9 +141,6 @@
     fill: var(--wm-on-strong);
     stroke: var(--wm-ink);
     stroke-width: 2;
-  }
-  .flag[data-verdict] {
-    fill: var(--verdict);
   }
   .pole {
     stroke: var(--wm-ink);
@@ -394,7 +388,7 @@
 
   /* ---- lift, wave, sinking air ---- */
   .lift {
-    stop-color: color-mix(in srgb, var(--lift-next) calc(var(--blend) * 1%), var(--lift));
+    stop-color: var(--lift);
   }
   .climb-band,
   .climb-foot {
@@ -491,11 +485,6 @@
   .wind-arrow {
     stroke-width: calc(1.6px + 1.6px * var(--force));
   }
-  .wind-arrow.halo {
-    stroke: var(--wm-on-strong);
-    stroke-opacity: 0.8;
-    stroke-width: calc(4px + 1.6px * var(--force));
-  }
   .wind-calm {
     stroke-width: 1.6;
   }
@@ -521,9 +510,6 @@
     &[data-on='plate'] {
       --wind: var(--on-verdict);
     }
-    &[data-on='hill'] {
-      --wind: var(--wm-on-strong);
-    }
   }
   .launch-wind {
     stroke: var(--wm-ink);
@@ -540,10 +526,6 @@
     stroke: var(--verdict);
     stroke-width: 6;
   }
-  .over-limit {
-    stroke: var(--verdict-line);
-    stroke-width: 1.7;
-  }
   .dot {
     fill: var(--wm-ink-soft);
     fill-opacity: 0.4;
@@ -552,10 +534,6 @@
     stroke: var(--wm-no-data);
     stroke-opacity: 0.55;
     stroke-width: 1.6;
-  }
-  .hatch[data-verdict] {
-    stroke: var(--verdict-line);
-    stroke-width: 1;
   }
 
   .compass {
@@ -625,19 +603,6 @@
     stroke: var(--wm-paper);
     stroke-opacity: 0.75;
     stroke-width: 5.6;
-  }
-
-  /* ---- a day as narrow as a column of the week ---- */
-  [data-detail='week'] {
-    .inversion {
-      stroke-width: 1.3;
-    }
-    .arrival-edge {
-      stroke-width: 1.8;
-    }
-    .over-limit {
-      stroke-width: 1.1;
-    }
   }
 
   stop.clear {

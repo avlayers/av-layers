@@ -153,7 +153,7 @@ function bandsOf(lift: Lift, top: number, foot: number): readonly Stop[] {
     .filter(i => i === 0 || step(i) !== step(i - 1))
     .flatMap((from, n, all): Stop[] => {
       const known = step(from);
-      const [name, is] = [known ? 'lift' : 'lift-foot', { lift: known ?? '1', blend: 0 }];
+      const [name, is] = [known ? 'lift' : 'lift-foot', { lift: known ?? '1' }];
       return [
         [name, from / BANDS, is],
         [name, (all[n + 1] ?? BANDS) / BANDS, is]

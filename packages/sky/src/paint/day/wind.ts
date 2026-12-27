@@ -1,57 +1,10 @@
-/** Strong wind as hatched areas, and barbs at chosen hours and heights. */
-import { area } from '../../contour.ts';
+/** Wind barbs at chosen hours and heights, in the colours of their verdicts. */
 import type { Day } from '../../day/index.ts';
 import type { Place } from '../../hour.ts';
-import { clamp, mix } from '../../math.ts';
 import { windAt, type Air } from '../../read/index.ts';
 import { barb } from '../../shapes/index.ts';
 import { verdictOf } from '../../strain.ts';
-import { hatching, path } from '../../svg.ts';
-import type { Frame, Paper } from './paper.ts';
-
-const TILT = 125;
-/** Strain from which an area is hatched. */
-const LEVELS = [
-  { level: 1, verdict: 'care' },
-  { level: 2, verdict: 'no' }
-] as const;
-/** An area hatched in the colour of a verdict. */
-const over = (id: string, d: string, gap: number, verdict: 'care' | 'no'): string =>
-  hatching(id, gap, TILT, { verdict }) + path('over-limit', d, { fill: id, verdict });
-
-/** Only on a card. Elsewhere the barbs have the colours. */
-export function strong({ airs, strain, big, lo, hi, x, y, left, right, top, floor, id }: Paper): string {
-  if (big) return '';
-  const rows = 24;
-  const columns = airs.length * 2 - 1;
-  const height = (row: number) => mix(lo + 20, hi, row / (rows - 1));
-  const strains = airs.map(({ hour }) =>
-    Array.from({ length: rows }, (_, row) => {
-      const wind = windAt(hour, Math.max(height(row), hour.ground + 10));
-      return wind ? strain(height(row), wind.speed) : NaN;
-    })
-  );
-  /* one more column between every two hours, with their mean */
-  const around = (column: number) => [column >> 1, Math.min(airs.length - 1, (column + 1) >> 1)] as const;
-  const value = (column: number, row: number): number => {
-    const [a, b] = around(column);
-    return (strains[a][row] + strains[b][row]) / 2;
-  };
-  const columnAt = (column: number): number => {
-    if (column === 0) return left - 9;
-    if (column === columns - 1) return right + 9;
-    const [a, b] = around(column);
-    return clamp(x(mix(airs[a].hour.hour, airs[b].hour.hour, 0.5)), left, right);
-  };
-  const rowAt = (row: number): number => {
-    if (row === rows - 1) return top - 2;
-    return row === 0 ? floor + 2 : y(height(row));
-  };
-  return LEVELS.map(({ level, verdict }) => {
-    const d = area(value, columns, rows, columnAt, rowAt, level);
-    return d && over(`${id}${verdict}`, d, 7, verdict);
-  }).join('');
-}
+import type { Frame } from './paper.ts';
 
 interface WindMarks {
   readonly hours: readonly number[];

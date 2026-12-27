@@ -35,16 +35,13 @@ const verdict = {
   ok: both('#0b6b3a'),
   'ok-edge': both('#06492a'),
   'ok-text': ['#0b6b3a', '#66d19a'],
-  'ok-tint': ['#e2f1e8', '#113b29'],
   care: both('#f5b324'),
   'care-edge': both('#a86c00'),
   'care-text': ['#7d4c00', '#ffc94d'],
   'care-line': ['#a86c00', '#ffc94d'],
-  'care-tint': ['#fff2d2', '#3d2f0b'],
   no: both('#b3261e'),
   'no-edge': both('#7e1510'),
-  'no-text': ['#b3261e', '#ff9a90'],
-  'no-tint': ['#fbe8e6', '#451c1a']
+  'no-text': ['#b3261e', '#ff9a90']
 } as const satisfies Record<string, Pair>;
 
 /** Colours with a fixed meaning. */

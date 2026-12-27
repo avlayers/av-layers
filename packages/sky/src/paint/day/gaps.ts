@@ -27,5 +27,5 @@ export function gaps(paper: Paper): string {
       rect('', { x: a, y, width: b - a, height }, { fill: `${id}h` });
   /* without cloud heights only the top is hatched */
   const hatched = [...blind.map(sheet(top, floor - top)), ...cloudless.map(sheet(0, small ? 5 : 11))];
-  return hatching(`${id}h`, small ? 5 : 8, 45) + hatched.join('');
+  return hatching(`${id}h`, small ? 5 : 8) + hatched.join('');
 }

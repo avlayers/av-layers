@@ -60,14 +60,14 @@ export function frameOf(id: string, paper: Paper): Frame {
     strain: limits ? strainOver({ ...limitsNow(), ...limits }, launch) : NO_STRAIN
   };
 }
-/** Heights with wind barbs, as shares of the picture. */
-const BARBS_AT = [0.08, 0.24, 0.4, 0.56, 0.72, 0.88];
+/** Heights with wind barbs, as shares of the picture. A card has room for half of them. */
+const BARBS_AT = { full: [0.08, 0.24, 0.4, 0.56, 0.72, 0.88], card: [0.2, 0.5, 0.8], days: [] } as const;
 function paint(id: string, paper: Paper): string {
   const { w, h, barbs, pale } = paper;
   const frame = frameOf(id, paper);
   const day = dayOf(id);
   const place = placeOf(id);
-  const heights = BARBS_AT.map(share => frame.lo + share * (frame.hi - frame.lo));
+  const heights = BARBS_AT[paper.detail].map(share => frame.lo + share * (frame.hi - frame.lo));
   const about = { airs: day.airs, x: frame.x };
   return (
     skySheet(`${frame.id}-sky`, w, h) +

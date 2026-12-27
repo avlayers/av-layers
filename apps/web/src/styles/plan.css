@@ -142,7 +142,6 @@
     line-height: 1.1;
     text-align: left;
   }
-  /* lists below a picture leave space for the map */
   /* the pages of a route have the same height, so their tabs stay in place */
   [data-pane-page='route'] > .over {
     height: 236px;
@@ -157,9 +156,7 @@
   [data-pane-page='route'] .rows[data-scroll] {
     max-height: 100%;
   }
-  .app[data-wide] .rows,
-  .app[data-wide] [data-pane-page='route'] > .over {
-    height: auto;
+  .app[data-wide] .rows {
     max-height: none;
   }
   .leg {

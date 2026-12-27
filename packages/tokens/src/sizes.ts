@@ -14,7 +14,7 @@ export const drawnScale = {
 } as const;
 export type DrawnSize = keyof typeof drawnScale;
 /** Type sizes of pages, in rem (`--wm-text-md`), so they follow the text size set on the device. */
-export const typeScale = { ...drawnScale, '3xl': 28, '4xl': 34 } as const;
+export const typeScale = { ...drawnScale, '3xl': 28 } as const;
 
 export const weights = { body: 500, text: 640, strong: 740, heavy: 800 } as const;
 

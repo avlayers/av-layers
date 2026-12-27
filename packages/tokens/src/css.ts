@@ -34,8 +34,7 @@ const verdict = (name: 'ok' | 'care' | 'no'): string =>
       /* on white, in both looks */
       'verdict-mark': wm(name === 'care' ? 'care-edge' : name),
       'verdict-line': wm(name === 'care' ? 'care-line' : `${name}-text`),
-      'verdict-text': wm(`${name}-text`),
-      'verdict-tint': wm(`${name}-tint`)
+      'verdict-text': wm(`${name}-text`)
     },
     '--'
   );
@@ -47,8 +46,7 @@ const unknown = block(
     'verdict-edge': wm('ink-soft'),
     'verdict-mark': wm('ink-soft'),
     'verdict-line': wm('ink-soft'),
-    'verdict-text': wm('ink-soft'),
-    'verdict-tint': wm('tile')
+    'verdict-text': wm('ink-soft')
   },
   '--'
 );
@@ -58,7 +56,6 @@ const lift = LIFT_STEPS.map(step =>
     `[data-lift='${step}']`,
     {
       lift: wm(`lift-${step}`),
-      'lift-next': wm(`lift-${Math.min(step + 1, LIFT_STEPS.length)}`),
       'on-lift': wm(`on-lift-${step}`),
       'lift-text': wm(`lift-text-${step}`)
     },

@@ -44,7 +44,7 @@ export function unknownCloud({ air, storm, frame: { id, w } }: Sky): string {
     return layer(across(w, -9), across(w, 13), { id: `${id}u`, bump: 30, cover });
   }
   if (!air.missing.has('cloud')) return '';
-  return hatching(`${id}m`, 7, 45) + rect('', { width: w, height: 13 }, { fill: `${id}m` });
+  return hatching(`${id}m`, 7) + rect('', { width: w, height: 13 }, { fill: `${id}m` });
 }
 /** The edge of the layer that decided the check, or else the base of the lowest layer. */
 export function cloudNumber(scene: Scene): string {

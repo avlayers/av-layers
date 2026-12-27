@@ -26,7 +26,7 @@ export function createWeeks({ outside, runs, areas, weather }: Sources) {
   const isOnPhone = (place: LatLon, t: number): boolean => {
     const at = xy(place.lat, place.lon);
     const ms = clock.ms(t);
-    return outside.holds(place, t) && areas().list.some(area => reaches(area, ms) && covers(area.extent, at));
+    return areas().list.some(area => reaches(area, ms) && covers(area.extent, at));
   };
   const weekAt = (place: LatLon, choice: Choice): Week => {
     const [x, y] = local(xy(place.lat, place.lon));

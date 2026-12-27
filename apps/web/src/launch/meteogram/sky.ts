@@ -3,12 +3,11 @@ import { checkOf, isWarning, REASONS, type CheckId } from '@av/pilot';
 import { isWet, rises, shapes, UNKNOWN } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { clipShape, gradient, group, path, rect, type Stop } from '@av/sky/svg';
-import { liftBlend } from '@av/tokens';
+import { liftStep } from '@av/tokens';
 import { iconAt } from '@av/ui';
 import type { Assessment } from '../../core/assessment.ts';
 import { NO_BAR, skyOf, type Bar } from '../../core/bar.ts';
 import { format, heightText } from '../../core/format.ts';
-import { dayHours } from '../../core/time.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
 import { weather } from '../../paint/weather.ts';
 import { dot, failedRow, hourNumbers, middleOf, unknownHours, type MakeRow } from './row.ts';
@@ -158,7 +157,9 @@ export const climbRow: MakeRow = day => {
         hours.nth(i),
         ground - (rises(climb) ? clamp(climb / STRONGEST) : 0) * high
       ]);
-      const stops = climbs.map((climb, i): Stop => ['lift', (i + 0.5) / dayHours().length, liftBlend(climb)]);
+      const stops = climbs.flatMap((climb, i): Stop[] =>
+        [i, i + 1].map(at => ['lift', at / climbs.length, { lift: liftStep(climb) }])
+      );
       const hill = `${shapes.through(points)}V${f(ground)}H${f(points[0]![0])}Z`;
       return (
         gradient(id, stops, { x1: GUTTER, x2: w - EDGE }) +

@@ -1,5 +1,6 @@
 /** The two models of the sample, and the one for each day. */
 import type { Choice, Run } from '@av/feed';
+import { HOUR_MS } from '@av/sky/math';
 import type { Version } from '../weather/days.ts';
 import type { Outside } from './outside.ts';
 
@@ -19,7 +20,6 @@ const EVERY = 6;
 const NEWEST = 8;
 /** Number of earlier runs with other weather. */
 const MAX_BEFORE = 4;
-const HOUR_MS = 3_600_000;
 
 export const isOutlook = (day: number): boolean => day > MODELS['icon-eu'].reach;
 /** The model of a day for a choice: the selected one, and after its last day the best one. A single run has only its own days. */

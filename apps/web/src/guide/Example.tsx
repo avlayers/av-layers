@@ -16,8 +16,9 @@ import { pointAt } from './skies/point.ts';
 
 const SMALL = { w: 172, h: 104, detail: 'card' } as const;
 const LARGE = { w: 366, h: 250, detail: 'full' } as const;
-/** Hours with wind barbs in the open picture, except near its edges. */
+/** Hours with wind barbs in the open picture, except near its edges, and on the card about the limits. */
 const BARBS = [8, 10, 12, 14, 16, 18, 20] as const;
+const ON_CARD = [8, 11, 14, 17] as const;
 const RIM = 0.4;
 /** The marker stays above the ground, as a share of the picture. */
 const LOWEST = 0.95;
@@ -57,9 +58,10 @@ function OpenPicture({ sky, view, topic, limits }: PictureProps) {
     </>
   );
 }
-const SmallPicture = ({ sky, view }: Pick<PictureProps, 'sky' | 'view'>) => (
-  <Svg of={drawing('sky-art', { width: SMALL.w, height: SMALL.h }, paintSky(sky, { ...view, ...SMALL }))} />
-);
+function SmallPicture({ sky, view }: Pick<PictureProps, 'sky' | 'view'>) {
+  const paper: Paper = { ...view, ...SMALL, ...(view.limits && { barbs: ON_CARD }) };
+  return <Svg of={drawing('sky-art', { width: SMALL.w, height: SMALL.h }, paintSky(sky, paper))} />;
+}
 interface ExampleProps extends PictureProps {
   readonly id: string;
   readonly name: string;

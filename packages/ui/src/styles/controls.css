@@ -167,18 +167,14 @@
     touch-action: pan-y;
   }
   .slider[data-colours] {
-    --way: 90deg;
     --track: linear-gradient(
-      var(--way),
+      90deg,
       var(--wm-ok) var(--green),
       color-mix(in oklab, var(--wm-ok), var(--wm-care)),
       var(--wm-care) var(--amber),
       color-mix(in oklab, var(--wm-care), var(--wm-no)),
       var(--wm-no) var(--red)
     );
-  }
-  .slider[data-colours='falling'] {
-    --way: 270deg;
   }
   .slider::before {
     position: absolute;

@@ -151,9 +151,9 @@ export function gradient(id: string, stops: readonly Stop[], line?: Line): strin
 }
 
 /** A pattern of slanted lines. An element uses it with its id as `fill`. */
-export function hatching(id: string, gap: number, turn: number, data: Data = {}): string {
-  const line = path('hatch', `M0 0V${gap}`, data);
-  return `<defs><pattern id="${id}" width="${gap}" height="${gap}" patternUnits="userSpaceOnUse" patternTransform="rotate(${turn})">${line}</pattern></defs>`;
+export function hatching(id: string, gap: number): string {
+  const line = path('hatch', `M0 0V${gap}`);
+  return `<defs><pattern id="${id}" width="${gap}" height="${gap}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">${line}</pattern></defs>`;
 }
 /** A pattern of dots in two offset rows. An element uses it with its id as `fill`. */
 export function dots(id: string, gap: number): string {

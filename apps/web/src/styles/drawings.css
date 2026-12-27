@@ -31,9 +31,6 @@
     stroke-opacity: 0.88;
     stroke-width: 3.4;
   }
-  .value[data-verdict] {
-    fill: var(--verdict-text);
-  }
   .chart > .icon[data-verdict]:not([data-on='plate']) {
     color: var(--verdict-text);
   }
@@ -256,9 +253,6 @@
     fill: var(--wm-time);
     stroke: var(--wm-outline);
     stroke-width: 1;
-  }
-  .wing[data-verdict] .wing-canopy {
-    fill: var(--verdict);
   }
   .wing[data-faint] .wing-canopy {
     fill: var(--wm-cloud-shade);

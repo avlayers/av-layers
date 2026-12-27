@@ -1,6 +1,7 @@
 /** Offline areas of the sample. They load by a timer, without a server. */
 import type { Areas, Extent, SavedArea } from '@av/feed';
 import { distance, xy } from '@av/pilot';
+import { HOUR_MS } from '@av/sky/math';
 import { ROUTES } from './region.ts';
 
 const MB = 1_000_000;
@@ -9,7 +10,6 @@ const DAYS = 3;
 /** Share that is loaded per step of the timer. */
 const STEP = 0.04;
 const TICK_MS = 160;
-const HOUR_MS = 3_600_000;
 /** Size in MB per square unit and per km of a line, and the least of both. */
 const MB_SQUARE = 0.0005;
 const MB_KM = 0.62;

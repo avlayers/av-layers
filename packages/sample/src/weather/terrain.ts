@@ -1,6 +1,6 @@
 /** The terrain for the weather: heights, valley floors, and the edge of the Alps. Positions are in units from the north-west corner of the region. */
 import { latLon, type Relief } from '@av/pilot';
-import { clamp, mix, smoothstep } from '@av/sky/math';
+import { bilinear, clamp, smoothstep } from '@av/sky/math';
 import { ORIGIN } from '../ground.ts';
 
 export const WIDTH = 1024;
@@ -41,16 +41,7 @@ export function terrainOf(relief: Relief): Terrain {
   });
   return {
     ground,
-    floor(x, y) {
-      const a = clamp(x / CELL_X - 0.5, 0, COLS - 1.001);
-      const b = clamp(y / CELL_Y - 0.5, 0, ROWS - 1.001);
-      const i = Math.floor(a);
-      const j = Math.floor(b);
-      const k = j * COLS + i;
-      const north = mix(floors[k]!, floors[k + 1]!, a - i);
-      const south = mix(floors[k + COLS]!, floors[k + COLS + 1]!, a - i);
-      return mix(north, south, b - j);
-    }
+    floor: (x, y) => bilinear(floors, COLS, ROWS, x / CELL_X - 0.5, y / CELL_Y - 0.5)
   };
 }
 const gridOf = (value: (column: number, row: number) => number): Float32Array =>
