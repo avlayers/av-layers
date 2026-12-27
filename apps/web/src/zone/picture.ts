@@ -21,7 +21,7 @@ interface Paper {
   x(metres: number): number;
   y(z: number): number;
 }
-/** Least and greatest height of the picture, and free height above the zones and below the ground, m. */
+/** Least height of the picture, the greatest that zones give it, and the free height above the zones and the lift and below the ground, m. */
 const MIN = 3600;
 const MAX = 5000;
 const OVER = 350;
@@ -31,12 +31,13 @@ function paperOf(cut: Cut, w: number, h: number): Paper {
   const ceilings = cut.zones.flatMap(({ zone, pieces }) =>
     pieces.flat().map(({ ground }) => Math.min(limitsOver(zone, ground)[1], MAX))
   );
-  const hi = Math.max(MIN, ...ceilings) + OVER;
+  const lift = liftAt(S.t) ?? NO_LIFT;
+  const hi = Math.max(MIN, lift.top ?? 0, ...ceilings) + OVER;
   const lo = Math.min(...cut.points.map(({ ground }) => ground)) - UNDER;
   return {
     cut,
     open: zoneIn(cut),
-    lift: liftAt(S.t) ?? NO_LIFT,
+    lift,
     w,
     h,
     x: metres => ((metres + HALF) / (2 * HALF)) * w,

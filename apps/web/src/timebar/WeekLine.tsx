@@ -26,6 +26,7 @@ import { weather } from '../paint/weather.ts';
 import { useBeat, useWidth } from '../parts/hooks.ts';
 import { goneArt, markerArt, nowStep, passingArt } from './art.ts';
 import { PlayButton } from './PlayButton.tsx';
+import { Whose } from './Whose.tsx';
 
 /** Gap between two days, height of the names, ground line and height of the row, px. */
 const GAP = 20;
@@ -56,9 +57,13 @@ interface DayView {
 /** An arrow after the name of a day that got better or worse. */
 const turnArt = (x: number, turn: Trend): string =>
   placed({ x, y: TOP - 12 }, path('day-turn', turn > 0 ? 'M-4.5 3.5h9L0 -3.5z' : 'M-4.5 -3.5h9L0 3.5z'));
+function nameOf(day: number): string {
+  const { short, number } = dayLabel(day);
+  return `${short} ${number}`;
+}
 function nameArt(x: number, day: number, isOpen: boolean, turn: Trend): string {
-  const { short, number, isWeekend } = dayLabel(day);
-  const text = `${short} ${number}`;
+  const { isWeekend } = dayLabel(day);
+  const text = nameOf(day);
   const name = words('day-name', x + 2, TOP - 7, text, { size: 'sm', open: isOpen, weekend: isWeekend });
   return turn ? name + turnArt(x + 11 + widthOf(text, 'sm'), turn) : name;
 }
@@ -88,8 +93,11 @@ function daysArt(days: readonly DayView[], w: number, first: number, open: numbe
         ? (isOpen ? blankAt : hatch)(`week-${i}`, blank)
         : weather(bars, x, hour, TOP - 2, FLOOR) + hills(bars, row) + verdicts(bars, row, LINE);
       const over = offsetOf(clamp(hourOf(now), firstHour() - 0.5, lastHour() + 0.5)) * hour;
-      /* reasons and hours only for the open day */
-      const more = isOpen && !isBlank ? signs(bars, row, { foot: NUMBERS }) + numbersArt(bars, x, hour) : '';
+      /* all reasons and the hours only for the open day */
+      const known = isOpen
+        ? signs(bars, row, { foot: NUMBERS }) + numbersArt(bars, x, hour)
+        : signs(bars, row, { isBrief: true });
+      const more = isBlank ? '' : known;
       const past = { x, y: TOP - 3, width: over, height: FLOOR - TOP + 3 };
       const gone = day === dayOf(now) ? goneArt(past, isOpen ? 'card' : 'bar') : '';
       return card + nameArt(x, day, isOpen, turn) + hours + more + gone;
@@ -101,8 +109,8 @@ function daysArt(days: readonly DayView[], w: number, first: number, open: numbe
 const drawn = new Cache<'week', string>(1);
 function daysNow(w: number, first: number, open: number): { readonly days: readonly DayView[]; readonly art: string } {
   const days = Array.from({ length: DAYS }, (_, i): DayView => {
-    const reading = dayBars('main', first + i);
-    return { bars: barsOf(reading), isBlank: reading.state === 'blank', turn: trendOf('main', first + i) };
+    const reading = dayBars(first + i);
+    return { bars: barsOf(reading), isBlank: reading.state === 'blank', turn: trendOf(first + i) };
   });
   const numbers = numbered(measuresOf(w).hour).join();
   const inputs = [w, first, open, numbers, nowStep(), dayHours()];
@@ -115,7 +123,8 @@ export function WeekLine() {
   const open = dayOf(S.t);
   const first = firstBarDay();
   const { days, art } = daysNow(w, first, open);
-  const { hour, left } = measuresOf(w);
+  const { day: dayW, hour, left } = measuresOf(w);
+  const nameW = widthOf(nameOf(open), 'sm') + 10;
   const pageOf = (at: number): number => clamp(dayOf(at) - first, 0, DAYS - 1);
   const xAt = (at: number): number => left(pageOf(at)) + offsetOf(hourOf(at)) * hour;
   const t = shownT();
@@ -136,11 +145,12 @@ export function WeekLine() {
           label: 'Day and hour',
           now: (open - first) * 24 + hourOf(S.t),
           range: [firstHour(), (DAYS - 1) * 24 + lastHour()],
-          text: openHourText(openBar('main', days[open - first]?.bars ?? noBars()))
+          text: openHourText(openBar(days[open - first]?.bars ?? noBars()))
         })}
         style={{ '--marker': f(x) }}
       >
         <Svg of={drawing('strip', { width: w, height: HIGH }, art + markers)} />
+        <Whose x={left(open - first) + nameW} y={4} width={dayW - nameW} />
       </div>
     </div>
   );

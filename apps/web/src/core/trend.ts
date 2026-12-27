@@ -3,7 +3,7 @@ import { hasFailed, lackOf, type Choice } from '@av/feed';
 import type { Spot } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import type { Bar } from './bar.ts';
-import { launchBars, type BarId } from './bars.ts';
+import { launchBars } from './bars.ts';
 import { clockNow, msOf } from './clock.ts';
 import { runAt, weekOf } from './forecast.ts';
 import { limitsKey } from './limits.ts';
@@ -57,9 +57,9 @@ function work(): void {
   onChange();
 }
 /** The trend of the open launch. The API has no earlier runs for a whole view. */
-export function trendOf(what: BarId, day: number): Trend {
+export function trendOf(day: number): Trend {
   const spot = S.site;
-  if (!spot || (what === 'main' && S.pane !== 'launch') || day < 0 || day >= DAYS || isSavingData()) return 0;
+  if (!spot || S.pane !== 'launch' || day < 0 || day >= DAYS || isSavingData()) return 0;
   const run = runAt(spot, noonOf(day));
   if (!run) return 0;
   const key = [

@@ -61,10 +61,10 @@ describe('the first look', () => {
 
   it('comes before the hours of the time bar', async () => {
     await lookWith({ launchHours: () => LOADING });
-    expect(dayBars('main', 0).state).toBe('loading');
+    expect(dayBars(0).state).toBe('loading');
     use(feed);
     await settle();
-    expect(dayBars('main', 0).state).toBe('ready');
+    expect(dayBars(0).state).toBe('ready');
   });
   it('has the airspace of the launches with their hours, not after them', async () => {
     let isAsked = false;

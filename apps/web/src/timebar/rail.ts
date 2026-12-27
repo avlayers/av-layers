@@ -4,7 +4,7 @@ import { clamp, mix } from '@av/sky/math';
 import { durations } from '@av/tokens';
 import { markSvg } from '@av/ui';
 import { bestOf, type Bar, type Bars } from '../core/bar.ts';
-import { barsName, openBar, type BarId } from '../core/bars.ts';
+import { barsName, openBar } from '../core/bars.ts';
 import { dayLabel } from '../core/clock.ts';
 import { firstBarDay, scrubTo, shownHour } from '../core/clockwork.ts';
 import { format } from '../core/format.ts';
@@ -60,12 +60,11 @@ export class Rail {
   private lean = 0;
   private before = 12;
   private drag: Drag | null = null;
-  readonly id: BarId;
   private readonly pan: string;
-  constructor(id: BarId) {
-    this.id = id;
-    this.pages = new Pages(id);
-    this.pan = `pan-${id}`;
+  /** `name` is that of the time bar. */
+  constructor(name: string) {
+    this.pages = new Pages(name);
+    this.pan = `pan-${name}`;
   }
 
   /** Index of the open page. */
@@ -74,7 +73,7 @@ export class Rail {
   }
   /** The bar of the hour at the marker. */
   get bar(): Bar {
-    return openBar(this.id, this.pages.bars(this.open));
+    return openBar(this.pages.bars(this.open));
   }
   get dayW(): number {
     return this.w - GUTTER - EDGE;
@@ -174,7 +173,7 @@ export class Rail {
     const { verdict, soft } = this.bar;
     this.bubble = {
       x: GUTTER + x,
-      name: barsName(this.id),
+      name: barsName(),
       words: `${dayLabel(dayOf(S.t)).short} ${format().clock(S.t)}`,
       mark: verdict === 'unknown' ? '' : markSvg(verdict, 'md', { soft })
     };
@@ -214,7 +213,7 @@ export class Rail {
     const { short, number } = dayLabel(dayOf(S.t));
     const [span, mark] = markOf(this.pages.bars(open));
     const x = (open + 0.5) * this.tabW + 4;
-    this.bubble = { x, name: barsName(this.id), words: `${short} ${number}${span}`, mark };
+    this.bubble = { x, name: barsName(), words: `${short} ${number}${span}`, mark };
     beat('page');
   }
 }

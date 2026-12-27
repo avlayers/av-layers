@@ -86,7 +86,7 @@ describe('the hours of all launches in view', () => {
 it('has the forecast of the centre of the map if there is no launch', async () => {
   use(changed({ launches: () => ready([]), launchWeeks: () => unserved('launch-weeks') }));
   await open();
-  expect(valueOf(dayBars('main', 0))!.some(({ verdict }) => verdict !== 'unknown')).toBe(true);
+  expect(valueOf(dayBars(0))!.some(({ verdict }) => verdict !== 'unknown')).toBe(true);
   expect(has('[data-kind=centre]')).toBe(true);
 });
 it('has the same launch when a pane covers it', async () => {
@@ -97,22 +97,22 @@ it('has the same launch when a pane covers it', async () => {
   const [x, y] = elfer.at;
   Object.assign(S.map, { x, y: y - 300 / S.map.k });
   await settle();
-  const before = barsName('main');
+  const before = barsName();
   await go('board');
-  expect([before, barsName('main')]).toEqual(['Elfer', 'Elfer']);
+  expect([before, barsName()]).toEqual(['Elfer', 'Elfer']);
 });
 it('has the place of the pictures of the layers, and of the strips of the models', async () => {
   use(changed({ launchWeeks: () => unserved('launch-weeks') }));
   await open('open:bergeralm', 'layers');
   expect([here()!.spot.name, valueOf(modelBars(0, { model: null }))]).toEqual(['Bergeralm', barsNow()]);
   await go('close');
-  expect(here()!.spot.name).toBe(barsName('main'));
-  expect(barsName('main')).not.toBe('Bergeralm');
+  expect(here()!.spot.name).toBe(barsName());
+  expect(barsName()).not.toBe('Bergeralm');
 });
 it('has no hours where there is no forecast', async () => {
   use(changed({ week: () => blank('outside') }));
   await open('open:elfer');
-  expect(dayBars('main', 0).state).toBe('blank');
+  expect(dayBars(0).state).toBe('blank');
 });
 it('names the hours of a day in limits, and what they lack', async () => {
   use(rain(t => (t < 24 && (t < 10 || t > 13) ? 6 : 0)));
@@ -131,16 +131,16 @@ it('has the seven days from the open one if that is over', async () => {
 
 it('keeps the hills while those of a route are calculated, and has no verdict until then', async () => {
   await open('route', 'open:elfer');
-  const before = valueOf(dayBars('main', 1))!;
+  const before = valueOf(dayBars(1))!;
   act('route-load:stubai');
-  const meanwhile = valueOf(dayBars('main', 1))!;
+  const meanwhile = valueOf(dayBars(1))!;
   expect(meanwhile.map(({ height, soon }) => [height, soon])).toEqual(before.map(({ height }) => [height, true]));
   await settle();
-  expect(valueOf(dayBars('main', 1))!.some(({ soon }) => soon)).toBe(false);
+  expect(valueOf(dayBars(1))!.some(({ soon }) => soon)).toBe(false);
 });
 
 it('keeps the hills while the forecast along a flight loads, without a verdict', async () => {
-  const hills = () => valueOf(dayBars('main', 1))!.map(({ height, soon }) => [height, soon]);
+  const hills = () => valueOf(dayBars(1))!.map(({ height, soon }) => [height, soon]);
   for (const [opens, sets] of [
     ['glide', 'tap:195912,129480'],
     ['route', 'route-load:stubai']

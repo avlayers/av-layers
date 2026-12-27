@@ -332,7 +332,7 @@ describe('the launches', () => {
 it('marks the launch whose hours the time bar has, while none is open', async () => {
   const marked = (): readonly (string | null)[] => findAll('.mark-pin[data-bars]').map(({ dataset }) => dataset['id']!);
   await open();
-  expect(marked()).toEqual([launchesInView().find(({ spot }) => spot.name === barsName('main'))!.spot.id]);
+  expect(marked()).toEqual([launchesInView().find(({ spot }) => spot.name === barsName())!.spot.id]);
   await go('open:elfer');
   expect(marked()).toEqual([]);
 });

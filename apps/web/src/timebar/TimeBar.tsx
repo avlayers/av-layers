@@ -4,7 +4,7 @@ import { clamp, f } from '@av/sky/math';
 import { asSlider, drawing } from '@av/sky/svg';
 import { Svg } from '@av/ui';
 import { dayVerdictText } from '../core/bar.ts';
-import { BAR_IDS, openHourText, passingT, type BarId } from '../core/bars.ts';
+import { openHourText, passingT } from '../core/bars.ts';
 import { dayLabel } from '../core/clock.ts';
 import { endScrub, firstBarDay, holdDays, moveHours, pickDay, startScrub, stopPlay } from '../core/clockwork.ts';
 import { render } from '../core/frames.ts';
@@ -16,13 +16,16 @@ import { slider, type Touch } from '../core/touch.ts';
 import { trendOf } from '../core/trend.ts';
 import { useBeat, useWidth } from '../parts/hooks.ts';
 import { passingArt } from './art.ts';
+import { Whose } from './Whose.tsx';
 import { FLOOR, HIGH, NIGHT } from './measures.ts';
 import { PlayButton } from './PlayButton.tsx';
 import { Rail } from './rail.ts';
 
-/** The bar below the pane, and the one on a page over the map. */
-const rails: Readonly<Record<BarId, Rail>> = { main: new Rail('main'), launch: new Rail('launch') };
-const railOf = ({ arg }: Touch): Rail => rails[named(BAR_IDS, arg)];
+/** The bar below the pane, and the one on the page of a shared forecast over it. */
+const NAMES = ['main', 'shared'] as const;
+type Name = (typeof NAMES)[number];
+const rails: Readonly<Record<Name, Rail>> = { main: new Rail('main'), shared: new Rail('shared') };
+const railOf = ({ arg }: Touch): Rail => rails[named(NAMES, arg)];
 
 slider('bar', {
   sideways: true,
@@ -87,7 +90,7 @@ function DayTab({ rail, i }: RailProps & { readonly i: number }) {
   const { open, pages } = rail;
   const day = firstBarDay() + i;
   const { short, long, number, isWeekend } = dayLabel(day);
-  const turn = trendOf(rail.id, day);
+  const turn = trendOf(day);
   const change = turn && (turn > 0 ? '. Better than in the last run' : '. Worse than in the last run');
   return (
     <button
@@ -105,13 +108,13 @@ function DayTab({ rail, i }: RailProps & { readonly i: number }) {
     </button>
   );
 }
-function Days({ rail }: RailProps) {
-  const { id, off, mark, tabW } = rail;
+function Days({ rail, name }: RailProps & { readonly name: Name }) {
+  const { off, mark, tabW } = rail;
   const first = firstBarDay();
   const left = off * tabW;
   const dot = left + 3.5 + (offsetOf(mark) * (tabW - 7)) / dayHours().length;
   return (
-    <div class="days" data-slide={`days:${id}`} role="tablist" aria-label="Day">
+    <div class="days" data-slide={`days:${name}`} role="tablist" aria-label="Day">
       <i class="open" style={{ '--x': `${f(left)}px`, '--w': `${f(tabW)}px` }} />
       {PAGES.map(i => (
         <DayTab key={first + i} rail={rail} i={i} />
@@ -130,9 +133,9 @@ function Passing({ rail }: RailProps) {
     </span>
   );
 }
-export function TimeBar({ bar = 'main' }: { readonly bar?: BarId }) {
+export function TimeBar({ name = 'main' }: { readonly name?: Name }) {
   const [ref, w] = useWidth<HTMLDivElement>(frame.w);
-  const rail = rails[bar];
+  const rail = rails[name];
   useBeat();
   rail.update(w);
   const { bubble } = rail;
@@ -141,7 +144,7 @@ export function TimeBar({ bar = 'main' }: { readonly bar?: BarId }) {
       <PlayButton />
       <div
         class="hours"
-        data-slide={`bar:${bar}`}
+        data-slide={`bar:${name}`}
         {...asSlider({
           label: 'Hour',
           now: hourOf(S.t),
@@ -151,12 +154,13 @@ export function TimeBar({ bar = 'main' }: { readonly bar?: BarId }) {
         style={{ '--w': `${f(rail.dayW)}px` }}
       >
         <HoursOfDays rail={rail} />
+        <Whose x={0} y={1} width={rail.dayW * 0.4} />
         <Passing rail={rail} />
         <span class="marker" style={{ '--x': `${f(rail.x - 30)}px` }}>
           <Svg of={drawing('', { width: 60, height: HIGH, view: [-30, 0, 60, HIGH] }, rail.marker())} />
         </span>
       </div>
-      <Days rail={rail} />
+      <Days rail={rail} name={name} />
       {bubble && (
         <div class="bubble" aria-hidden="true" style={{ '--x': `${f(clamp(bubble.x, BUBBLE, w - BUBBLE))}px` }}>
           <span>{bubble.name}</span>

@@ -128,6 +128,12 @@ describe('the cut through the airspace', () => {
     };
     expect([await with2(), await with2('ctl'), await with2('nogo')]).toEqual(['ok', 'care', 'no']);
   });
+  it('has the top of the lift in its picture', async () => {
+    inZones([zone({ floor: fromSea(2600) })], calmWeek({ lift: lift(5600) }));
+    await openCut('one');
+    const [, y] = /M[\d.-]+ ([\d.-]+)/.exec(find('.pane-page path.lift-end').getAttribute('d')!)!;
+    expect(Number(y)).toBeGreaterThan(0);
+  });
   it('is not known without a forecast of the lift', async () => {
     const zones = { airspace: () => ready([zone({ floor: fromGround(900) })]) };
     use(changed({ ...zones, week: () => blank('failed') }));

@@ -13,8 +13,8 @@ import { S } from './state.ts';
 import { dayHours, dayOf, firstHour, lastHour } from './time.ts';
 
 interface Flights {
-  /** What the flights of a day depend on, apart from the data. */
-  keyOf(day: number): string;
+  /** What the flights depend on, apart from their day and the data. */
+  keyOf(): string;
   /** The bar of a flight that starts at this time. */
   barAt(t: number): Bar;
   /** The state of the data without which no flight can be calculated; null if they are there. */
@@ -41,7 +41,7 @@ export function flightBars({ keyOf, barAt, awaited, isDragged }: Flights) {
   /** The last bars of each date with the same hours, shown until new ones are ready. */
   const shown = new Map<string, Bars>();
   const dateOf = (day: number): string => [clockNow().date(day), firstHour(), lastHour()].join();
-  const keyNow = (day: number): string => `${keyOf(day)}|${dateOf(day)}`;
+  const keyNow = (day: number): string => `${keyOf()}|${dateOf(day)}`;
   const waiting = new Set<number>();
   let part: Part | null = null;
 

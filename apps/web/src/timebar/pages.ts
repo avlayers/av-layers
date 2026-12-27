@@ -2,7 +2,7 @@
 import { mix } from '@av/sky/math';
 import { durations } from '@av/tokens';
 import { barsOf, NO_BAR, noBars, type Bar, type Bars } from '../core/bar.ts';
-import { dayBars, type BarId } from '../core/bars.ts';
+import { dayBars } from '../core/bars.ts';
 import { beat } from '../core/frames.ts';
 import { animate, isStill } from '../core/motion.ts';
 import { dayHours, DAYS } from '../core/time.ts';
@@ -35,15 +35,16 @@ const same = (a: Bars, b: Bars): boolean =>
   a === b || (a.length === b.length && a.every((bar, i) => sameBar(bar, b[i]!)));
 
 export class Pages {
-  private readonly bar: BarId;
+  private readonly name: string;
   private readonly pages: Page[] = [];
   /** Index of the open page. */
   private open = 0;
   private first = 0;
   private w = 0;
   private growth: { readonly from: Bars; readonly to: Bars; share: number } | null = null;
-  constructor(bar: BarId) {
-    this.bar = bar;
+  /** `name` is that of the time bar. */
+  constructor(name: string) {
+    this.name = name;
   }
 
   /** Draws what changed. `first` is the day of the first page, `w` the width of a day, `tabW` that of a tab. */
@@ -63,7 +64,7 @@ export class Pages {
   private pageFor(i: number, old: Page | undefined, tabW: number): Page {
     const { w } = this;
     const day = this.first + i;
-    const reading = dayBars(this.bar, day);
+    const reading = dayBars(day);
     const bars = barsOf(reading);
     const isBlank = reading.state === 'blank';
     const now = day === 0 ? nowStep() : 0;
@@ -77,13 +78,13 @@ export class Pages {
       same(old.bars, bars)
     )
       return old;
-    const blank = isBlank ? `hours-${this.bar}-${i}` : null;
+    const blank = isBlank ? `hours-${this.name}-${i}` : null;
     return { day, bars, all, isBlank, w, now, hours: dayArt(bars, w, day, blank), tab: tabArt(bars, tabW, blank) };
   }
   private grow(from: Bars, to: Bars): void {
     const growth = { from, to, share: 0 };
     this.growth = growth;
-    animate(`grow-${this.bar}`, durations.page, share => {
+    animate(`grow-${this.name}`, durations.page, share => {
       growth.share = share;
       if (share === 1 && this.growth === growth) this.growth = null;
       beat('page');

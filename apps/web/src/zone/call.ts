@@ -2,12 +2,14 @@
 import { mapReading, type Reading } from '@av/feed';
 import { latLon, LOW, reachCheck, settle, type Settled } from '@av/pilot';
 import { read, rises, type Hour } from '@av/sky';
+import { Cache } from '@av/sky/cache';
 import { airCallAt, factsAt } from '../core/assessment.ts';
 import { barOf, type Bar, type Bars } from '../core/bar.ts';
 import { provideBars } from '../core/bars.ts';
 import { hourAt } from '../core/forecast.ts';
+import { limitsKey } from '../core/limits.ts';
 import { S } from '../core/state.ts';
-import { dayHours } from '../core/time.ts';
+import { dayHours, DAYS } from '../core/time.ts';
 import { cutNow, zoneIn, type Cut } from './cut.ts';
 
 const hourHere = (t: number): Hour | null => (S.zone && hourAt(latLon(S.zone.at), t)) ?? null;
@@ -37,7 +39,11 @@ function barAt(cut: Cut, t: number): Bar {
   const { at, ground } = cut.middle;
   return barOf(callAt(cut, t), factsAt(at, ground, t), ground);
 }
+const days = new Cache<number, Bars>(DAYS);
 function barsOn(day: number): Reading<Bars> {
-  return mapReading(cutNow(), cut => dayHours().map(hour => barAt(cut, day * 24 + hour)));
+  return mapReading(cutNow(), cut => {
+    const make = (): Bars => dayHours().map(hour => barAt(cut, day * 24 + hour));
+    return days.of(day, make, [cut, S.zone?.id, limitsKey(), dayHours()]);
+  });
 }
 provideBars('zone', { bars: barsOn, name: () => 'Airspace', place: () => S.zone && latLon(S.zone.at) });

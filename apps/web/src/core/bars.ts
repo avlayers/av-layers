@@ -83,11 +83,8 @@ function paneProvider(): Provider | null {
   const provider = pane && providers.get(pane);
   return provider && (provider.has?.() ?? true) ? provider : null;
 }
-/** `main` follows the open pane, `launch` always has the open launch. */
-export const BAR_IDS = ['main', 'launch'] as const;
-export type BarId = (typeof BAR_IDS)[number];
-export function dayBars(id: BarId, day: number): Reading<Bars> {
-  if (id === 'launch') return siteBars(day);
+/** The bars of a day for what is open. */
+export function dayBars(day: number): Reading<Bars> {
   const reading = (paneProvider()?.bars ?? viewBars)(day);
   const bars = valueOf(reading);
   if (bars && !bars[0]?.soon) last.set(day, bars);
@@ -114,7 +111,7 @@ export const placeNow = (): Reading<Spot> => (isLaunchOpen() ? siteNow() : neare
 export const modelBars = (day: number, choice: Choice): Reading<Bars> =>
   isLaunchOpen() ? siteBars(day, choice) : viewBars(day, choice);
 /** What the bars are the hours of. */
-export const barsName = (id: BarId): string => (id === 'launch' ? siteName : (paneProvider()?.name ?? viewName))();
+export const barsName = (): string => (paneProvider()?.name ?? viewName)();
 /** The place whose forecast is on the screen; null while the launches are loading, and while the hours of the view are held back. */
 export function forecastPlace(): LatLon | null {
   const provider = paneProvider();
@@ -126,8 +123,7 @@ export function forecastPlace(): LatLon | null {
 /** The time at the selected place of the open flight, for a second marker. */
 export const passingT = (): number | null => paneProvider()?.passing?.() ?? null;
 /** The bar of the open time. `bars` are those of its day. */
-export const openBar = (id: BarId, bars: Bars): Bar =>
-  (id === 'main' ? paneProvider()?.now?.() : null) ?? bars[hourIndex(S.t)] ?? NO_BAR;
+export const openBar = (bars: Bars): Bar => paneProvider()?.now?.() ?? bars[hourIndex(S.t)] ?? NO_BAR;
 /** The open hour in words, for the sliders of the time. */
 export function openHourText(bar: Bar): string {
   const { long, number } = dayLabel(dayOf(S.t));

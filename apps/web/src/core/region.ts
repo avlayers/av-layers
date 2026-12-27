@@ -1,8 +1,9 @@
 /** All launches in view as one bar per hour: their mean lift, the weather, the share that is flyable, and the main reason against it. */
-import { mapReading, type Choice, type LaunchWeek, type Reading } from '@av/feed';
+import { choiceKey, mapReading, type Choice, type LaunchWeek, type Reading } from '@av/feed';
 import { isFlyable, nameOf, REASONS, type Reason, type Verdict } from '@av/pilot';
 import { rises } from '@av/sky';
 import { Cache } from '@av/sky/cache';
+import { mean } from '@av/sky/math';
 import { assessHour } from './assessment.ts';
 import { barOf, NO_BAR, type Bar, type Bars } from './bar.ts';
 import { msOf } from './clock.ts';
@@ -38,7 +39,6 @@ function mainReason(launches: readonly LaunchBar[]): Reason | null {
   const max = Math.max(0, ...counts.values());
   return [...counts].find(([, count]) => count === max)?.[0] ?? null;
 }
-const mean = (values: readonly number[]): number => values.reduce((sum, one) => sum + one, 0) / values.length;
 /** The mean lift of the launches at which it can be used; none if they are few. */
 function regionLift(launches: readonly LaunchBar[]): Pick<Bar, 'climb' | 'height' | 'isRough'> {
   const open = launches.map(({ bar }) => bar).filter(({ height }) => height > 0);
@@ -46,7 +46,7 @@ function regionLift(launches: readonly LaunchBar[]): Pick<Bar, 'climb' | 'height
   const climb = mean(open.map(bar => bar.climb ?? 0));
   return {
     climb: rises(climb) ? climb : null,
-    height: mean(open.map(({ height }) => height)),
+    height: mean(open.map(({ height }) => height)) ?? 0,
     isRough: open.every(({ isRough }) => isRough)
   };
 }
@@ -72,7 +72,8 @@ function regionBar(all: readonly LaunchBar[]): Bar {
   };
 }
 
-const days = new Cache<number, Bars>(14);
+/** The days of the open model, and of those that are compared with it. */
+const days = new Cache<string, Bars>(64);
 export function regionBars(day: number, choice: Choice = chosen()): Reading<Bars> {
   return mapReading(viewFeed().launchWeeks(wholeBox(), choice), weeks => {
     const launchBar = ({ spot, week }: LaunchWeek, hour: number): LaunchBar => {
@@ -80,6 +81,6 @@ export function regionBars(day: number, choice: Choice = chosen()): Reading<Bars
       return { bar: barOf(call, facts, spot.alt), reason: call.reason };
     };
     const make = (): Bars => dayHours().map(hour => regionBar(weeks.map(one => launchBar(one, hour))));
-    return days.of(day, make, [weeks, limitsKey(), dataVersion()]);
+    return days.of(`${day}|${choiceKey(choice)}`, make, [weeks, limitsKey(), dataVersion()]);
   });
 }

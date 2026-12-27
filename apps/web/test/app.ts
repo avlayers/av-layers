@@ -230,8 +230,8 @@ export const namesOf = (query: string): readonly (string | null)[] =>
 export const headMark = (): string | undefined => find('.head .mark').dataset['verdict'];
 export const headText = (): string => nameOf('.head [aria-label]')!;
 /** The bars of the open day, and the one of the open time. */
-export const barsNow = (): Bars => valueOf(dayBars('main', dayOf(S.t)))!;
-export const barNow = (): Bar => openBar('main', barsNow());
+export const barsNow = (): Bars => valueOf(dayBars(dayOf(S.t)))!;
+export const barNow = (): Bar => openBar(barsNow());
 /** The rows of the meteogram on the screen as text, by name. */
 export function meteogramRows(): Readonly<Record<string, string>> {
   const label = nameOf('[data-section=meteogram] svg[aria-label^="Meteogram at"]')!;
