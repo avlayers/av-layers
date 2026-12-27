@@ -61,17 +61,18 @@ function NoLine() {
 }
 function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly isOpen: boolean }) {
   const { distance, clock } = format();
-  const length = distance(flown?.metres ?? lengthOf(S.route.points));
+  const { name, points } = S.route;
+  const length = distance(flown?.metres ?? lengthOf(points));
   const times = flown && `${clock(hourOf(S.t))}–${clock(hourOf(landsAt(flown)))}`;
   const more = isOpen ? 'route-page:' : 'route-page:legs';
   return (
     <Head
-      {...judged(verdictAlong(S.route.points))}
+      {...judged(verdictAlong(points))}
       why={null}
-      title={length}
-      sub={times ?? undefined}
+      title={name || length}
+      sub={[name && length, times].filter(Boolean).join(', ')}
       act={isWide() ? undefined : more}
-      name={`Route, ${length}`}
+      name={`Route, ${name || length}`}
     >
       <IconButton act="route-page:send" icon="export" label="Export" />
       <IconButton act="show:share" icon="share" label="Share" />

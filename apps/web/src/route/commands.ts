@@ -10,8 +10,7 @@ import { isWide } from '../core/size.ts';
 import { assign, ROUTE_PAGES, S, type RouteStep, type SavedRoute } from '../core/state.ts';
 import { flyTo, inSight } from '../map/camera.ts';
 import { launchesInView } from '../map/launches.ts';
-import { nameAround } from '../map/near.ts';
-import { launchOfTurnpoint } from '../core/placeat.ts';
+import { nameOfLine } from '../map/near.ts';
 import { openAt } from '../places/open.ts';
 import { forgetDays } from './days.ts';
 import { placeNow, reliefOf, wingNow } from './flight.ts';
@@ -141,10 +140,10 @@ define({
     if (isWide()) S.page = page;
   },
   'route-keep'() {
-    const { points, name } = S.route;
+    const { points } = S.route;
     if (points.length < 2) return;
-    const from = points[0]!;
-    keepRoute(points, name || valueOf(launchOfTurnpoint(from))?.name || nameAround(from));
+    S.route.name ||= nameOfLine(points);
+    keepRoute(points, S.route.name);
   },
   'route-forget'(id) {
     const route = S.routes.find(one => one.id === id);

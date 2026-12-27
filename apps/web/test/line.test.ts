@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { blank, type Feed } from '@av/feed';
 import type { Pos } from '@av/pilot';
 import { S } from '../src/core/state.ts';
-import { changed, DESKTOP, find, go, has, open, pass, press, resize, said, settle, tap, use } from './app.ts';
+import { nameAround } from '../src/map/near.ts';
+import { changed, DESKTOP, find, go, has, open, pass, press, resize, said, settle, tap, textsOf, use } from './app.ts';
 import { finger } from './hand.ts';
 
 const line = (): readonly Pos[] => S.route.points;
@@ -97,13 +98,18 @@ describe('the line', () => {
     await pass(400);
     expect([line().length, S.route.drawing]).toEqual([4, false]);
   });
-  it('is saved under the name of its launch or of the place it starts at', async () => {
+  it('is saved under the names of its start and of its end, or of its farthest turnpoint if it comes back', async () => {
     await open('open:elfer');
     const [x, y] = S.site!.at;
-    await go('route', setLine([x, y], [x + 90, y + 90]), 'route-keep');
-    await go(setLine([x + 40, y - 30], [x + 90, y + 90]), 'route-keep');
-    const [other, own] = S.routes;
-    expect([own!.name, other!.name]).toEqual(['Elfer', expect.stringMatching(/^(?!Elfer$)[A-Z]/)]);
+    const [far, near]: readonly Pos[] = [
+      [x + 90, y + 90],
+      [x + 40, y - 30]
+    ];
+    await go('route', setLine([x, y], far!), 'route-keep', setLine([x, y], near!, far!, [x, y]), 'route-keep');
+    const [back, there] = S.routes;
+    expect([there!.name, back!.name]).toEqual([`Elfer – ${nameAround(far!)}`, there!.name]);
+    await go('route-load:stubai');
+    expect(textsOf('.named > *')).toEqual(['Stubai and back', '25 km']);
   });
   it('is opened from the list, which stays open on a wide screen', async () => {
     const load = async (): Promise<unknown> => {
