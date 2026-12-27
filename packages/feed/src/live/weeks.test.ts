@@ -1,15 +1,15 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import type { ApiClient, PinnedBuild, PointFrame } from '@av/client';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiClient, PinnedBuild } from '@av/client';
 import { until } from '../../test/until.ts';
 import { buildOf, CYCLE, firstHours, frameOf, HOUR, NO_STORAGE, NOW, PLACE, valid } from '../../test/served.ts';
 import { clockAt } from '../clock.ts';
 import type { Choice } from '../feed.ts';
 import { blank, valueOf } from '../reading.ts';
+import { createDays } from './days.ts';
 import { momentIn } from './frames.ts';
 import { RequestCache } from './requests.ts';
 import { createRuns } from './runs/index.ts';
 import { runFrom } from './runs/run.ts';
-import { createSeries } from './series.ts';
 import { createWeeks } from './weeks.ts';
 
 const VIENNA = clockAt('Europe/Vienna', NOW);
@@ -21,9 +21,8 @@ const BEST: Choice = { model: null };
 function weeksOver(api: ApiClient, clockOf = () => VIENNA, now = () => NOW) {
   const requests = new RequestCache();
   const runs = createRuns(api, requests, now, NO_STORAGE);
-  const series = createSeries(api, requests, runs.leaveOut);
-  const weeks = createWeeks(series, runs, clockOf);
-  return { requests, runs, series, weeks };
+  const weeks = createWeeks({ requests, runs, dayOf: createDays(api, requests, runs.leaveOut), clockOf });
+  return { requests, runs, weeks };
 }
 const modelRow = (model: string, metres: number) => ({
   model,
@@ -38,6 +37,12 @@ describe('a week', () => {
   const older = buildOf({ model: 'gfs', id: 'older', cycle: CYCLE - 12 * HOUR, hours: firstHours(150), shown: 72 });
   /** The gust of every hour identifies its run. */
   const GUSTS: Readonly<Record<string, number>> = { fine: 6, wide: 9, older: 3 };
+  const profile = vi.fn(async ({ manifest }: PinnedBuild, { frames }: { readonly frames: readonly string[] }) => ({
+    frames: frames.map(id => frameOf(id, { 'wind-gust-10m': valid(GUSTS[manifest.buildId]!) }))
+  }));
+  beforeEach(() => {
+    profile.mockClear();
+  });
   const api = {
     catalog: async () => [modelRow('gfs', 25_000), modelRow('icon-eu', 7000)],
     latest: async (model: string) =>
@@ -45,12 +50,7 @@ describe('a week', () => {
     run: async () => older,
     isWithdrawn: () => false,
     sample: async () => ({ frames: [] }),
-    pointSeries: ({ manifest }: PinnedBuild) => ({
-      dispose() {},
-      load: async () => ({
-        frames: manifest.frames.map(({ id }) => frameOf(id, { 'wind-gust-10m': valid(GUSTS[manifest.buildId]!) }))
-      })
-    })
+    profile
   } as unknown as ApiClient;
   /** Reads until the last run has loaded. */
   const loaded = ({ weeks }: ReturnType<typeof weeksOver>, choice: Choice = BEST) =>
@@ -66,6 +66,20 @@ describe('a week', () => {
     expect([14, 38, 86, 500].map(t => week.run(ms(t))?.name)).toEqual(['ICON-EU', 'ICON-EU', 'GFS', undefined]);
     expect(week.at(ms(14))).toMatchObject({ hour: 14, at: ms(14), rough: null });
     expect(week.at(ms(86))?.rough).toBe('outlook');
+  });
+  it('asks a run for its days only, and the next one for the hours that it lacks', async () => {
+    const parts = weeksOver(api);
+    await loaded(parts);
+    const asked = (): Readonly<Record<string, number>> =>
+      Object.fromEntries(
+        ['fine', 'wide'].map(id => [id, profile.mock.calls.filter(([{ manifest }]) => manifest.buildId === id).length])
+      );
+    /* the fine one has today and tomorrow, and the other one the four days after that */
+    expect(asked()).toEqual({ fine: 2, wide: 4 });
+    await until(() => {
+      expect(valueOf(parts.weeks.day(PLACE, { model: 'gfs' }, ms(14)))?.at(ms(14))?.gust).toBe(9);
+    });
+    expect(asked()).toEqual({ fine: 2, wide: 5 });
   });
   it('has the time of the values of an hour, which is the nearest one of the forecast', async () => {
     const sparse = buildOf({ model: 'gfs', id: 'wide', cycle: CYCLE, hours: [3, 6, 9, 12, 100] });
@@ -98,9 +112,12 @@ describe('a week', () => {
     const before = now()!;
     expect(now()).toBe(before);
     there = clockAt('Europe/Vienna', NOW + 24 * HOUR);
+    await Promise.resolve();
     expect(now()).not.toBe(before);
     there = clockAt('America/New_York', NOW);
-    expect(now()!.at(ms(14))).toMatchObject({ hour: 8, at: ms(14) });
+    await until(() => {
+      expect(now()?.at(ms(14))).toMatchObject({ hour: 8, at: ms(14) });
+    });
   });
   it('has the run of each hour', () => {
     let now = CYCLE;
@@ -159,33 +176,17 @@ describe('a week', () => {
   });
 });
 
-/** A request for a week that the test answers. */
+/** A request for a day that the test answers. */
 interface Load {
   readonly build: PinnedBuild;
-  /** The frame that was requested first. */
-  readonly first: string | null | undefined;
-  some(frames: readonly PointFrame[]): void;
-  all(): void;
+  readonly ids: readonly string[];
+  come(): void;
   fail(): void;
-}
-interface LoadOptions {
-  readonly frameId?: string | null;
-  onProgress(series: { readonly frames: readonly PointFrame[] }, all: number, open: boolean): void;
 }
 /** A server that the test controls. Its last run is the newest. */
 function slowServer(builds: PinnedBuild[]) {
   const loads: Load[] = [];
   const newest = (): PinnedBuild => builds.at(-1)!;
-  const open = (build: PinnedBuild, { frameId, onProgress }: LoadOptions) =>
-    new Promise((done, fail) => {
-      loads.push({
-        build,
-        first: frameId,
-        some: frames => onProgress({ frames }, build.manifest.frames.length, true),
-        all: () => done({ frames: build.manifest.frames.map(({ id }) => frameOf(id)) }),
-        fail: () => fail(new Error('cut'))
-      });
-    });
   const api = {
     catalog: async () => {
       const { buildId, cycle } = newest().manifest;
@@ -193,25 +194,32 @@ function slowServer(builds: PinnedBuild[]) {
     },
     latest: async () => newest(),
     isWithdrawn: () => false,
-    pointSeries: (build: PinnedBuild) => ({
-      dispose() {},
-      load: (_place: unknown, _signal: AbortSignal, options: LoadOptions) => open(build, options)
-    })
+    profile: (build: PinnedBuild, { frames: ids }: { readonly frames: readonly string[] }) =>
+      new Promise((done, fail) => {
+        loads.push({
+          build,
+          ids,
+          come: () => done({ frames: ids.map(id => frameOf(id)) }),
+          fail: () => fail(new Error('cut'))
+        });
+      })
   } as unknown as ApiClient;
   return { api, loads };
 }
 describe('a week that is still loading', () => {
+  /* it has two days */
   const run = buildOf({ model: 'gfs', id: 'b1', cycle: CYCLE, hours: firstHours(40) });
-  const noon = momentIn(run, ms(NOON))!.now.id;
   let builds: PinnedBuild[] = [];
   let server: ReturnType<typeof slowServer>;
   let parts: ReturnType<typeof weeksOver>;
+  let open = NOON;
   beforeEach(() => {
     builds = [run];
     server = slowServer(builds);
     parts = weeksOver(server.api);
+    open = NOON;
   });
-  const ask = () => parts.weeks.week(PLACE, BEST, ms(NOON));
+  const ask = () => parts.weeks.week(PLACE, BEST, ms(open));
   const at = (t: number) => valueOf(ask())!.at(ms(t));
   /** The request with this number, once it exists. */
   const load = (n: number): Promise<Load> =>
@@ -222,34 +230,31 @@ describe('a week that is still loading', () => {
     });
   const comes = (hour: number): Promise<void> =>
     until(() => {
-      expect(at(hour)?.hour).toBe(hour);
+      expect(at(hour)?.hour).toBe(hour % 24);
     });
+  const TOMORROW = NOON + 24;
 
-  it('loads the current hour first', async () => {
-    const first = await load(0);
-    expect(first.first).toBe(noon);
-    first.some([frameOf(noon)]);
-    expect([at(NOON)?.hour, at(NOON + 1), at(200)]).toEqual([NOON, undefined, null]);
-    first.all();
-    await comes(NOON + 1);
+  it('loads the open day first, and shows each day when it is there', async () => {
+    open = TOMORROW;
+    const [first, second] = [await load(0), await load(1)];
+    const hasFrameOf = ({ ids }: Load, t: number): boolean => ids.includes(momentIn(run, ms(t))!.now.id);
+    expect([hasFrameOf(first, TOMORROW), hasFrameOf(second, NOON)]).toEqual([true, true]);
+    first.come();
+    await comes(TOMORROW);
+    expect([at(NOON), at(200)]).toEqual([undefined, null]);
+    second.come();
+    await comes(NOON);
   });
-  it('has no hour with only half of its data', async () => {
-    const first = await load(0);
-    first.some([frameOf(noon, {}, { profile: undefined })]);
-    expect(ask().state).toBe('loading');
-  });
-  it('keeps the loaded part after a failure and requests the rest after a retry', async () => {
-    const first = await load(0);
-    first.some([frameOf(noon)]);
-    first.fail();
+  it('keeps the other days after a failure, and requests the day again after a retry', async () => {
+    (await load(1)).come();
+    (await load(0)).fail();
     await until(() => {
-      expect(at(NOON + 1)).toBeNull();
+      expect(at(NOON)).toBeNull();
     });
-    expect(at(NOON)?.hour).toBe(NOON);
+    expect(at(TOMORROW)?.hour).toBe(NOON);
     parts.requests.retry();
-    (await load(1)).all();
-    await comes(NOON + 1);
-    expect(server.loads.length).toBe(2);
+    (await load(2)).come();
+    await comes(NOON);
   });
   it('counts runs back from the newest one', async () => {
     const past = (hours: number) =>
@@ -281,24 +286,25 @@ describe('a week that is still loading', () => {
   it('changes to a newer run once it has loaded, and keeps the old one otherwise', async () => {
     const { runs } = parts;
     const cycle = () => valueOf(ask())?.run(ms(NOON))?.cycle;
-    (await load(0)).all();
+    for (const n of [0, 1]) (await load(n)).come();
     await until(() => {
-      expect(cycle()).toBe(CYCLE);
+      expect([cycle(), ask()]).toEqual([CYCLE, expect.not.objectContaining({ rest: expect.anything() })]);
     });
     await runs.renew();
     expect(cycle()).toBe(CYCLE);
 
     builds.push(buildOf({ model: 'gfs', id: 'b2', cycle: CYCLE + 6 * HOUR, hours: firstHours(40) }));
     const cut = runs.renew();
-    (await load(1)).fail();
+    (await load(2)).fail();
+    (await load(3)).come();
     await expect(cut).rejects.toThrow('did not load');
     expect(cycle()).toBe(CYCLE);
 
     parts.requests.retry();
     const moved = runs.renew();
-    const last = await load(2);
+    const last = await load(4);
     expect([last.build.manifest.buildId, cycle()]).toEqual(['b2', CYCLE]);
-    last.all();
+    last.come();
     await moved;
     expect([ask().state, cycle()]).toEqual(['ready', CYCLE + 6 * HOUR]);
   });

@@ -1,5 +1,5 @@
 /** The hours of the app. `t` is in hours since midnight today at the place (`Clock` in @av/feed). */
-import type { Clock } from '@av/feed';
+import { DAYS, type Clock } from '@av/feed';
 import { clamp } from '@av/sky/math';
 
 const hoursFrom = (first: number, last: number): readonly number[] =>
@@ -15,8 +15,7 @@ export function setDayHours(first: number, last: number): boolean {
   hours = hoursFrom(first, last);
   return true;
 }
-/** Days on the time bar and in every week. */
-export const DAYS = 7;
+export { DAYS };
 /** The first day of the time bar: today, or `open` if that is in the past. */
 export const firstDay = (open: number): number => Math.min(0, open);
 export const weekDays = (open: number): readonly number[] => Array.from({ length: DAYS }, (_, i) => firstDay(open) + i);

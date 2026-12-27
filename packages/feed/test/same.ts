@@ -23,6 +23,7 @@ export function questionsTo(feed: Feed, { place, spot, ms }: Subject): Questions
   return {
     runs: () => feed.runs(place),
     week: () => feed.week(place, CHOICE),
+    day: () => feed.day(place, CHOICE, ms),
     along: () => feed.along([at, end], CHOICE, ms),
     cut: () => feed.cut(at, end, ms, CHOICE),
     launches: () => feed.launches(view),

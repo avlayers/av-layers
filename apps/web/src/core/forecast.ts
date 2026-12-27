@@ -16,10 +16,12 @@ beforeDraw(() => {
   read = new Set();
 });
 const keyOf = ({ lat, lon }: LatLon, choice: Choice): string => [lat, lon, choiceKey(choice)].join();
-/** The forecast of a place. The current time loads first. */
-export function weekOf(place: LatLon, choice: Choice = chosen()): Reading<Week> {
+/** The forecast of a place. The current day loads first. Of a choice for a comparison only the day of `ms` loads. */
+export function weekOf(place: LatLon, choice: Choice = chosen(), ms = msOf(S.t)): Reading<Week> {
   read.add(keyOf(place, choice));
-  return feed().week(place, choice, msOf(S.t));
+  return choiceKey(choice) === choiceKey(chosen())
+    ? feed().week(place, choice, msOf(S.t))
+    : feed().day(place, choice, ms);
 }
 /** Whether something else on the screen has the forecast of a place. Loads nothing. */
 export function hasWeek(place: LatLon): boolean {
@@ -40,14 +42,16 @@ export function extentAt(place: LatLon): Readonly<Record<'start' | 'end' | 'mapU
 type Place = LatLon & { readonly id?: string };
 /** While its own forecast is loading, a launch has the hour that the map shows. */
 export function hourAtMs(place: Place, ms: number, choice: Choice): Hour | null | undefined {
-  const week = known(weekOf(place, choice));
+  const week = known(weekOf(place, choice, ms));
   const hour = week && week.at(ms);
   return hour === undefined ? hourOnMap(place.id, ms, choice) : hour;
 }
 export const hourAt = (place: Place, t: number, choice: Choice = chosen()): Hour | null | undefined =>
   hourAtMs(place, fullHour(t), choice);
 /** The model run of an hour. */
-export const runAt = (place: LatLon, t: number, choice: Choice = chosen()): Run | null =>
-  valueOf(weekOf(place, choice))?.run(fullHour(t)) ?? null;
+export function runAt(place: LatLon, t: number, choice: Choice = chosen()): Run | null {
+  const ms = fullHour(t);
+  return valueOf(weekOf(place, choice, ms))?.run(ms) ?? null;
+}
 /** A run in words: `ICON-EU run 08:00`. */
 export const runText = ({ name, cycle }: Pick<Run, 'name' | 'cycle'>): string => `${name} run ${momentText(cycle)}`;

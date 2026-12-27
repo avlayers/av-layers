@@ -48,12 +48,15 @@ export interface RunAtMoment {
 /** Key of a run and its frames. The phone can lack parts of the same run, so its answers are not used for those of the server. */
 export const nameOf = ({ run: { build, isStored }, moment: { now, next } }: RunAtMoment): string =>
   [build.manifest.buildId, isStored ? 'stored' : '', now.id, next.id].join('|');
-/** The runs that have a moment. Those with the whole day come before those that end within it. */
-export function runsWith(chain: readonly LiveRun[], ms: number, clock: Clock): readonly RunAtMoment[] {
+/** The runs in the order of their use on the day of a moment: those with the whole day come before those that end within it. */
+export function inOrder(chain: readonly LiveRun[], ms: number, clock: Clock): readonly LiveRun[] {
   const afternoon = clock.ms(midnightOf(clock, ms) + AFTERNOON);
   const isWhole = ({ end }: LiveRun): boolean => end >= afternoon;
-  return [...chain.filter(isWhole), ...chain.filter(run => !isWhole(run))].flatMap(run => {
+  return [...chain.filter(isWhole), ...chain.filter(run => !isWhole(run))];
+}
+/** The runs that have a moment. */
+export const runsWith = (chain: readonly LiveRun[], ms: number, clock: Clock): readonly RunAtMoment[] =>
+  inOrder(chain, ms, clock).flatMap(run => {
     const moment = momentIn(run.build, ms);
     return moment ? [{ run, moment }] : [];
   });
-}

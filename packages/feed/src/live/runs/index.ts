@@ -14,7 +14,7 @@ import { createReach, type Reach } from './reach.ts';
 import type { LiveRun } from './run.ts';
 import { createSuccession } from './succession.ts';
 
-export { nameOf, runsWith, type LiveRun, type RunAtMoment } from './run.ts';
+export { inOrder, nameOf, runsWith, type LiveRun, type RunAtMoment } from './run.ts';
 
 /** All loaded runs of the models, or the state of the others if there are none. */
 function joined(

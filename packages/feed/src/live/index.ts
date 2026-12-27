@@ -8,6 +8,7 @@ import { createAlong } from './along/index.ts';
 import { createPacks } from './along/packs.ts';
 import { Clocks } from './clocks.ts';
 import { sectionBetween } from './cut.ts';
+import { createDays } from './days.ts';
 import { createGround, readPicture, type ReadHeights } from './ground.ts';
 import { createLaunchHours } from './launches.ts';
 import type { Maps } from './maps/index.ts';
@@ -17,7 +18,6 @@ import { createPlaces } from './places/index.ts';
 import { createRenewal } from './renewal.ts';
 import { RequestCache } from './requests.ts';
 import { createRuns } from './runs/index.ts';
-import { createSeries } from './series.ts';
 import { connectServer } from './server.ts';
 import { createStallTimeout } from './timeout.ts';
 import { createWeeks } from './weeks.ts';
@@ -79,7 +79,7 @@ export function createLiveFeed({
   const clocks = new Clocks(now);
   const clockOf = clocks.at.bind(clocks);
   const relief = createGround(requests, ground, readHeights, load);
-  const weeks = createWeeks(createSeries(api, requests, runs.leaveOut), runs, clockOf);
+  const weeks = createWeeks({ requests, runs, dayOf: createDays(api, requests, runs.leaveOut), clockOf });
   const along = createAlong({ weeks, runs, packs: createPacks(api, requests), clockOf });
   const places = createPlaces({ requests, base: files, fetchImpl: load, relief, landAfter });
 
@@ -115,7 +115,7 @@ export function createLiveFeed({
     },
     clock: clockOf,
     runs: runs.over,
-    week: weeks.week,
+    ...weeks,
     along,
     cut: (from, to, ms, choice) =>
       sectionBetween({ requests, runs, clockOf, server: server.source }, from, to, ms, choice),

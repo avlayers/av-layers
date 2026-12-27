@@ -13,6 +13,7 @@ export const waitingFeed = (): Feed => ({
   clock: () => deviceClock(Date.now(), LOADING),
   runs: wait,
   week: wait,
+  day: wait,
   along: wait,
   cut: wait,
   launches: wait,

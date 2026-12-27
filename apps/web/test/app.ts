@@ -59,11 +59,13 @@ Object.assign(globalThis, {
 /** The sample week without the data that no server supplies yet, as in production, and with them. */
 export const feed = createSampleFeed({ assets, gaps: true });
 export const fullFeed = createSampleFeed({ assets });
-/** A feed with some of its methods replaced. */
-export const changed = (doors: Partial<Feed>, of: Feed = feed): Feed =>
-  new Proxy(of, {
-    get: (own, name) => (name in doors ? doors[name as keyof Feed] : Reflect.get(own, name))
+/** A feed with some of its methods replaced. A day is from the week unless it is replaced too. */
+export function changed(doors: Partial<Feed>, of: Feed = feed): Feed {
+  const all = { ...(doors.week && { day: doors.week }), ...doors };
+  return new Proxy(of, {
+    get: (own, name) => (name in all ? all[name as keyof Feed] : Reflect.get(own, name))
   });
+}
 type Known = ReturnType<Week['at']>;
 /** The place and the moment of an hour. `t` counts hours in the clock of the app. */
 interface When {

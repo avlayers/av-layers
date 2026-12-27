@@ -16,9 +16,9 @@ import { until } from '../../../test/until.ts';
 import { buildOf, CYCLE, firstHours, frameOf, HOUR, NO_STORAGE, NOW } from '../../../test/served.ts';
 import { clockAt } from '../../clock.ts';
 import { blank, lackOf, LOADING, valueOf } from '../../reading.ts';
+import { createDays } from '../days.ts';
 import { RequestCache } from '../requests.ts';
 import { createRuns } from '../runs/index.ts';
-import { createSeries } from '../series.ts';
 import { createWeeks } from '../weeks.ts';
 import { createAlong } from './index.ts';
 import { createPacks } from './packs.ts';
@@ -79,11 +79,11 @@ function packOf({ manifest }: PinnedBuild, block: readonly [number, number], day
 interface Server {
   readonly builds?: readonly PinnedBuild[];
   readonly weather?: Weather;
-  readonly frames?: (build: PinnedBuild) => Promise<readonly PointFrame[]>;
+  readonly frames?: (build: PinnedBuild, ids: readonly string[]) => Promise<readonly PointFrame[]>;
   readonly pack?: ApiClient['routePack'];
 }
-const framesOf = async ({ manifest }: PinnedBuild): Promise<readonly PointFrame[]> =>
-  manifest.frames.map(({ id }) => frameOf(id));
+const framesOf = async (_: PinnedBuild, ids: readonly string[]): Promise<readonly PointFrame[]> =>
+  ids.map(id => frameOf(id));
 function serve({
   builds = [BUILD],
   weather = () => ({}),
@@ -99,13 +99,15 @@ function serve({
       })),
     latest: async (model: string) => builds.find(({ manifest }) => manifest.model === model),
     isWithdrawn: () => false,
-    pointSeries: (build: PinnedBuild) => ({ dispose() {}, load: async () => ({ frames: await frames(build) }) }),
+    profile: async (build: PinnedBuild, asked: { readonly frames: readonly string[] }) => ({
+      frames: await frames(build, asked.frames)
+    }),
     routePack
   } as unknown as ApiClient;
   const requests = new RequestCache();
   const runs = createRuns(api, requests, () => NOW, NO_STORAGE);
   const clockOf = () => CLOCK;
-  const weeks = createWeeks(createSeries(api, requests, runs.leaveOut), runs, clockOf);
+  const weeks = createWeeks({ requests, runs, dayOf: createDays(api, requests, runs.leaveOut), clockOf });
   const along = createAlong({ weeks, runs, packs: createPacks(api, requests), clockOf });
   return { along: (line = LINE, ms = NOON) => along(line, BEST, ms), routePack };
 }
@@ -184,10 +186,10 @@ it('is ready with the current day, and loads the other days after that', async (
   const asked: string[] = [];
   const { along } = serve({
     builds: [BUILD, LATER],
-    async frames(build) {
-      asked.push(build.manifest.model);
+    async frames(build, ids) {
+      asked.push(ids.includes('f11') ? 'today' : 'other day');
       if (build === LATER) await later;
-      return framesOf(build);
+      return framesOf(build, ids);
     }
   });
   const ask = () => along(LINE, NOON);
@@ -199,7 +201,7 @@ it('is ready with the current day, and loads the other days after that', async (
   const inThreeDays = NOON + 72 * HOUR;
   const hourAt = (ms: number) => valueOf(ask())!.at(LINE[0]!, ms);
   expect([hourAt(NOON)?.gust, hourAt(inThreeDays), lackOf(answer)]).toEqual([6, undefined, LOADING]);
-  expect(asked.findLastIndex(model => model === 'icon-eu')).toBeLessThan(asked.indexOf('gfs'));
+  expect(asked.lastIndexOf('today')).toBeLessThan(asked.indexOf('other day'));
   finish();
   await until(() => {
     expect(hourAt(inThreeDays)).toMatchObject({ gust: 6 });

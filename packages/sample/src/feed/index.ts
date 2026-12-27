@@ -2,8 +2,20 @@
  * The feed with sample data. With `gaps: true` the data that no server supplies yet are missing, as in the live feed; without it all
  * data are there, so a view can be checked both ways.
  */
-import { choiceKey, LOADING, mapReading, ready, unserved, type AirColumn, type Airspace, type Feed } from '@av/feed';
-import { xy } from '@av/pilot';
+import {
+  choiceKey,
+  LOADING,
+  mapReading,
+  ready,
+  unserved,
+  type AirColumn,
+  type Airspace,
+  type Choice,
+  type Feed,
+  type Reading,
+  type Week
+} from '@av/feed';
+import { xy, type LatLon } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import { createAreas } from '../areas.ts';
 import { reliefFrom, type SampleAssets } from '../ground.ts';
@@ -78,6 +90,8 @@ export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: Sa
     outside.tell();
   };
 
+  const weekAt = (place: LatLon, choice: Choice): Reading<Week> =>
+    outside.shut(place) ?? ready(weeks.at(place, choice));
   return {
     invented: true,
     subscribe: listener => outside.subscribe(listener),
@@ -92,7 +106,8 @@ export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: Sa
 
     clock: () => clock,
     runs: place => outside.shut(place) ?? ready(runs.all()),
-    week: (place, choice) => outside.shut(place) ?? ready(weeks.at(place, choice)),
+    week: weekAt,
+    day: weekAt,
     along: lines.along,
     cut(from, to, ms, choice) {
       const t = clock.t(ms);

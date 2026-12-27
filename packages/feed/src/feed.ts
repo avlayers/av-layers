@@ -33,7 +33,9 @@ export interface Run {
 export const daysOf = ({ cycle, end }: Pick<Run, 'cycle' | 'end'>): number =>
   Math.max(1, Math.round((end - cycle) / DAY_MS));
 
-/** The forecast of a place for all days of its runs. All times in the feed are epoch ms. */
+/** The days of a forecast: today and the next ones. */
+export const DAYS = 7;
+/** The forecast of a place. All times in the feed are epoch ms. */
 export interface Week {
   /** The air at a moment: null if no run has it, undefined while it is loading. */
   at(ms: number): Hour | null | undefined;
@@ -168,8 +170,10 @@ export interface Feed {
   clock(place: LatLon): Clock;
   /** Runs for a place, finest grid first. */
   runs(place: LatLon): Reading<readonly Run[]>;
-  /** `first` is the moment that is loaded first. */
+  /** All days, or from an earlier day on if `first` is before today. The day of `first` loads first. */
   week(place: LatLon, choice: Choice, first?: number): Reading<Week>;
+  /** Only the day of a moment. */
+  day(place: LatLon, choice: Choice, ms: number): Reading<Week>;
   /** `first` is the current moment. The answer is ready with its day; the others follow. */
   along(points: readonly Pos[], choice: Choice, first: number): Reading<Along>;
   /** One moment along a straight line. Only grids of 3.5 km or finer resolve a mountain wave. */

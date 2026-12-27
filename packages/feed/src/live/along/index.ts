@@ -14,7 +14,7 @@ import type { Cells, Packs } from './packs.ts';
 
 /** Profiles are loaded one grid cell apart, up to this number. */
 const MAX_STOPS = 10;
-/** Local hours of a flight. */
+/** Local hours of a flight. A pack begins at 03:00 solar time, so an earlier hour would need another one. */
 const FLYING_HOURS = [5, 22] as const;
 
 interface Stop {

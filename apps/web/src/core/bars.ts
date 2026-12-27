@@ -4,14 +4,14 @@ import { latLon, type LatLon, type Pos, type Spot } from '@av/pilot';
 import { minBy } from '@av/sky/math';
 import { assessAt, assessDay, type Assessment } from './assessment.ts';
 import { barOf, barText, hillsOf, NO_BAR, soonBars, type Bar, type Bars } from './bar.ts';
-import { dayLabel, hoursThere } from './clock.ts';
+import { dayLabel, hoursThere, msOf } from './clock.ts';
 import { chosen, feed, isHeld, viewFeed } from './feed.ts';
 import { weekOf } from './forecast.ts';
 import { format } from './format.ts';
 import { siteNow } from './placeat.ts';
 import { regionBars } from './region.ts';
 import { middle, S, usedPane, type Pane } from './state.ts';
-import { dayOf, hourIndex } from './time.ts';
+import { dayOf, hourIndex, noonOf } from './time.ts';
 import { isMapMoving, wholeBox } from './view.ts';
 
 const barsFrom = (assessments: readonly Assessment[], { alt }: Spot): Bars =>
@@ -43,7 +43,7 @@ function nearest(): Reading<Spot> {
 }
 /** The bars of a launch, or why they are missing. */
 export const readBars = (spot: Spot, day: number, choice: Choice = chosen()): Reading<Bars> =>
-  mapReading(weekOf(spot, choice), () => launchBars(spot, day, choice));
+  mapReading(weekOf(spot, choice, msOf(noonOf(day))), () => launchBars(spot, day, choice));
 /** The bars of all launches in view, or of one place if the feed cannot serve all. */
 export function viewBars(day: number, choice: Choice = chosen()): Reading<Bars> {
   const all = regionBars(day, choice);

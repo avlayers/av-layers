@@ -7,11 +7,11 @@ import { buildOf, CYCLE, firstHours, frameOf, HOUR, NOW, PLACE, valid } from '..
 import { until } from '../../test/until.ts';
 import { clockAt } from '../clock.ts';
 import { blank, lackOf, ready, unserved, valueOf } from '../reading.ts';
+import { createDays } from './days.ts';
 import { createPlaceHours, type PlacesAt } from './placehours.ts';
 import { RequestCache } from './requests.ts';
 import type { Runs } from './runs/index.ts';
 import { runFrom, type LiveRun } from './runs/run.ts';
-import { createSeries } from './series.ts';
 import { createWeeks, type Weeks } from './weeks.ts';
 
 const VIENNA = clockAt('Europe/Vienna', NOW);
@@ -81,7 +81,10 @@ function start({ run = RUN, day = vi.fn() }: World = {}) {
       expect(hours.map(hour => valueOf(hour)?.validAt)).toEqual(places.map(() => ms));
       return hours.map(hour => valueOf(hour)!);
     });
-  const weeks = createWeeks(createSeries(client, requests, runs.leaveOut), runs, () => VIENNA);
+  const weeks = createWeeks({
+    ...{ requests, runs, clockOf: () => VIENNA },
+    dayOf: createDays(client, requests, runs.leaveOut)
+  });
   return { read, loaded, weeks, areFew: (places: readonly LatLon[]) => areFew(asked(places, NOON)), runs };
 }
 const row = (count: number) => Array.from({ length: count }, (_, i) => ({ lat: 47, lon: i / 4 }));
@@ -122,12 +125,15 @@ it('is missing if the values of the places cannot be loaded', async () => {
     expect(read(NOON, PLACE)).toEqual([blank('failed')]);
   });
 });
-it('leaves out the last places if they are in too many cells', () => {
+it('leaves out the last places if they are in too many cells', async () => {
   const { read } = start();
   const states = read(LATER, ...row(210)).map(({ state }) => state);
-  expect(states.lastIndexOf('loading') + 1).toBe(states.indexOf('blank'));
+  const count = states.indexOf('blank');
+  expect(states.lastIndexOf('loading') + 1).toBe(count);
   expect(read(LATER, ...row(210)).at(-1)).toEqual(unserved('map-days'));
-  expect(profile.mock.calls.length).toBeLessThanOrEqual(states.indexOf('blank'));
+  await until(() => {
+    expect(profile).toHaveBeenCalledTimes(count);
+  });
 });
 it('is for few cells, however many places are in them, and not for the tiles of a saved area', () => {
   const { areFew } = start();

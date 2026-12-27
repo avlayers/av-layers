@@ -4,7 +4,7 @@ import type { Spot } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import type { Bar } from './bar.ts';
 import { launchBars, type BarId } from './bars.ts';
-import { clockNow } from './clock.ts';
+import { clockNow, msOf } from './clock.ts';
 import { runAt, weekOf } from './forecast.ts';
 import { limitsKey } from './limits.ts';
 import { isSavingData } from './net.ts';
@@ -40,7 +40,7 @@ function changeOn({ spot, day, model }: Job): number | null {
   const earlier = { model, before: 1 };
   const now = launchBars(spot, day);
   const before = launchBars(spot, day, earlier);
-  if ([...now, ...before].some(({ soon }) => soon) || hasFailed(weekOf(spot, earlier))) return null;
+  if ([...now, ...before].some(({ soon }) => soon) || hasFailed(weekOf(spot, earlier, msOf(noonOf(day))))) return null;
   return now.reduce((sum, { verdict }, i) => {
     const old = before[i]!.verdict;
     return verdict === 'unknown' || old === 'unknown' ? sum : sum + WEIGHT[verdict] - WEIGHT[old];
@@ -75,7 +75,7 @@ export function trendOf(what: BarId, day: number): Trend {
   const known = trends.get(key);
   if (known !== undefined) return known;
   /* loads after the newest forecast, and is read in every draw, so the feed knows that it is needed */
-  const isLoading = (choice?: Choice): boolean => lackOf(weekOf(spot, choice))?.state === 'loading';
+  const isLoading = (choice?: Choice): boolean => lackOf(weekOf(spot, choice, msOf(noonOf(day))))?.state === 'loading';
   if (isLoading() || isLoading({ model: run.model, before: 1 })) return 0;
   if (!jobs.some(job => job.key === key)) {
     jobs.push({ key, spot, day, model: run.model });

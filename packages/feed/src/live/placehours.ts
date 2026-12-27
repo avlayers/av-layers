@@ -2,24 +2,16 @@
  * One hour at some places, read like their pages: the profile of the cell of the model, which the places in it share, and the values at the place
  * itself. Only for places in many cells the tiles of the map are less to load, and they end before the forecast does.
  */
-import {
-  pointLiftExpectation,
-  pointSeriesSelection,
-  type ApiClient,
-  type FrameSample,
-  type PinnedBuild,
-  type PointFrame
-} from '@av/client';
-import type { LayerId } from '@av/contracts/layers';
+import type { ApiClient, FrameSample, PointFrame } from '@av/client';
 import type { LatLon } from '@av/pilot';
 import type { Hour } from '@av/sky';
-import { perObject } from '@av/sky/cache';
 import type { Clock } from '../clock.ts';
 import type { Choice } from '../feed.ts';
 import { blank, LOADING, mapReading, ready, unserved, valueOf, type Reading } from '../reading.ts';
 import type { Frames } from './air.ts';
 import { cellAt, centreOf, cellOf, nativeGrid } from './cells.ts';
 import { createPairCache } from './paircache.ts';
+import { atPlace, layersOf, loadCell } from './point.ts';
 import { DELAY_MS, type RequestCache } from './requests.ts';
 import { nameOf, runsWith, type RunAtMoment, type Runs } from './runs/index.ts';
 import { isExcluded } from './runs/reach.ts';
@@ -34,34 +26,6 @@ const AGAIN = 0.7;
 const MOST = 200;
 const AT_ONCE = 16;
 const MAX = 400;
-/** The values that a page has at the place, not at the centre of its cell, as in `pointSelection` of @av/client. */
-const AT_PLACE: readonly LayerId[] = [
-  'wind-10m-u',
-  'wind-10m-v',
-  'wind-gust-10m',
-  'thermal-velocity',
-  'surface-lcl-msl'
-];
-
-interface Layers {
-  /** Of the profile of a cell. */
-  readonly cell: readonly LayerId[];
-  /** Of the samples at a place. Only the frames with a map of the lift have them. */
-  readonly place: readonly LayerId[];
-  readonly sampled: ReadonlySet<string>;
-}
-/** What the page of a place loads from a run. */
-const layersOf = perObject((build: PinnedBuild): Layers => {
-  const { layers: lift, frames: sampled } = pointLiftExpectation(build);
-  const own = pointSeriesSelection(build).layers.filter(layer => !lift.includes(layer));
-  const native = build.manifest.surfaces.find(({ kind }) => kind === 'native')?.layers ?? [];
-  return {
-    cell: native.includes('visibility') ? [...own, 'visibility' as const] : own,
-    place: lift.length ? [...lift, ...AT_PLACE.filter(layer => native.includes(layer))] : [],
-    sampled
-  };
-});
-
 /** A place in the finest run that has the hour. */
 interface Stand extends RunAtMoment {
   readonly place: LatLon;
@@ -76,7 +40,7 @@ const isSampled = ({ run: { build }, moment: { now, next } }: RunAtMoment): bool
 const keyOf = ({ lat, lon }: LatLon): string => `${lat},${lon}`;
 
 interface Sources {
-  readonly api: Pick<ApiClient, 'profile' | 'samples'>;
+  readonly api: Pick<ApiClient, 'profile' | 'sample' | 'samples'>;
   readonly requests: RequestCache;
   readonly runs: Pick<Runs, 'chain' | 'leaveOut'>;
   readonly weeks: Pick<Weeks, 'day'>;
@@ -133,9 +97,8 @@ export function createPlaceHours({ api, requests, runs, weeks, clockOf, few = FE
     make: samples => samples
   });
   const once = createPairCache();
-  /** The frame of a cell with the values at a place in it. */
-  const atPlace = (frame: PointFrame, { layers }: FrameSample): PointFrame =>
-    once(frame, layers, () => ({ ...frame, layers: { ...frame.layers, ...layers } }));
+  const frameAt = (frame: PointFrame, own: FrameSample): PointFrame =>
+    once(frame, own.layers, () => atPlace(frame, own));
 
   /** The frames of the cell of a place. */
   function framesOf({ run, moment, place, cell }: Stand, repeat: () => unknown): Reading<Frames> {
@@ -147,8 +110,7 @@ export function createPlaceHours({ api, requests, runs, weeks, clockOf, few = FE
         const grid = nativeGrid(build)!;
         const { lat, lon } = centreOf(grid, cellAt(grid, place)!);
         const [now, next] = [moment.now.id, moment.next.id];
-        const wanted = { lat, lon, frames: [...new Set([now, next])], layers: layersOf(build).cell, signal };
-        const { frames } = await api.profile(build, wanted);
+        const frames = await loadCell(api, build, { lat, lon, frames: [...new Set([now, next])], signal });
         if (isExcluded(frames)) runs.leaveOut(run, place);
         const [a, b] = [now, next].map(id => frames.find(frame => frame.id === id));
         return a && b ? { now: a, next: b } : blank('failed');
@@ -188,7 +150,7 @@ export function createPlaceHours({ api, requests, runs, weeks, clockOf, few = FE
         if (here === undefined) return LOADING;
         if (here === null && own?.lack) return own.lack;
         return mapReading(frames, ({ now, next }) => {
-          const both = here ? { now: atPlace(now, here.now), next: atPlace(next, here.next) } : { now, next };
+          const both = here ? { now: frameAt(now, here.now), next: frameAt(next, here.next) } : { now, next };
           return hourOf(run, both, moment, ms, clock);
         });
       });

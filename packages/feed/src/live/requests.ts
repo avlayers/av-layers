@@ -91,6 +91,8 @@ export class RequestCache {
   private isNotifying = false;
   /** Start of the current series of reads. All of them have this time, however long it takes. Null between two of them. */
   private seriesStart: number | null = null;
+  /** Its number. */
+  private series = 0;
   /** Start of the last draw, and of the last one that has ended, ms. */
   private drawnAt = 0;
   private completeAt = 0;
@@ -120,6 +122,27 @@ export class RequestCache {
       this.isNotifying = false;
       for (const listener of this.listeners) listener();
     });
+  }
+
+  /**
+   * Caches what is put together from answers, for as long as they cannot change: while one task reads. A draw asks for the week of a place
+   * hundreds of times.
+   */
+  createTaskCache<T>(): (key: string, make: () => T) => T {
+    const made = new Map<string, T>();
+    let madeIn = NaN;
+    return (key, make) => {
+      /* `prefetch` reads other runs in the same task */
+      if (this.prefetched) return make();
+      this.readTime();
+      if (this.series !== madeIn) made.clear();
+      madeIn = this.series;
+      const known = made.get(key);
+      if (known !== undefined) return known;
+      const value = make();
+      made.set(key, value);
+      return value;
+    };
   }
 
   /** Starts a draw of the whole screen. Reads of single parts, timers and calculations between two draws do not count as one. */
@@ -229,6 +252,7 @@ export class RequestCache {
   }
   private readTime(): number {
     if (this.seriesStart === null) {
+      this.series++;
       this.seriesStart = this.clock();
       queueMicrotask(() => {
         this.seriesStart = null;
