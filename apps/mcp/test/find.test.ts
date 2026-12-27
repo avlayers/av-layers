@@ -278,6 +278,28 @@ it('reads the global model where the regional run has no launch file, or cannot 
   expect(days.answer.days[0]).toMatchObject({ kind: 'map' });
 });
 
+it('tells a day it could not read from one without a launch file', async () => {
+  const regional = copy({ model: 'icon-eu', buildId: build.manifest.buildId.replace(/.$/, '1') }), runs = [regional, build];
+  await expect(find(good, {}, { runs, without: [regional], failLatest: 'gfs' })).rejects.toThrow();
+  // Time runs out before the global model is asked: it may well have the day.
+  const { client, calls } = api(good, { runs, without: [regional] });
+  const slow = await findLaunches(client, { ...near, days: 1 }, { ...options, now: () => calls.some(path => path.includes('/launches/')) ? now + 26_000 : now });
+  expect(slow.days.map(day => day.kind)).toEqual(['unread']);
+});
+
+it('ranks fog behind clear air, and marks a guessed facing', async () => {
+  // Fog until 11:00 local, near calm: the clearer hours after it are the window's.
+  const { day } = await find((frame, at) => { calm(frame, at); if (utcHour(frame) < 11) { if (frame.layers.visibility) frame.layers.visibility.value = 300; if (frame.layers['wind-gust-10m']) frame.layers['wind-gust-10m'].value = 3; } }, { goal: 'mellow' });
+  expect(day.groups[0]!.launches[0]).toMatchObject({ windows: [{ from: '07:00', best_hour: '12:00', min_visibility_m: 300 }] });
+  // The summer launch's facing is a guess: it never comes before its neighbour's known one, and says so.
+  const known = (await find(good)).day.groups[0]!.launches.find(launch => launch.name === 'Muottas Muragl');
+  expect(known!.also_within_3_km).toContainEqual({ name: 'Muottas Muragl Sommer Startplatz Gleitschirm', good: ['S', 'SW'], estimated_from_terrain: true });
+  // Only it within reach (the rest are left out): the wind fits it and does not come from the side.
+  const alone = await find(good, {}, { leaveOut: (_, launch) => !launch.windEstimated });
+  expect(alone.day.groups[0]!.launches.length).toBeGreaterThan(0);
+  for (const launch of alone.day.groups[0]!.launches) expect(launch).toMatchObject({ wind_directions: { estimated_from_terrain: true }, windows: [{ launch_fit: 'estimated', cross_hours: [] }] });
+});
+
 it('answers with what it has when time or requests run out', async () => {
   const wide = { radius_km: 20 }, all = (await find(good, wide)).day.groups[0]!.launches_read;
   const { client } = api(good), read = client.launchTile.bind(client);

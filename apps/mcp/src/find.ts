@@ -38,6 +38,8 @@ const MELLOW = { windKmh: 15, gustKmh: 20, climbMps: 1.2 };
 const FIND_NOT_ASSESSED = [...NOT_ASSESSED.filter(item => item !== 'launch-fit'), 'sheared-climb', 'ridge-lift'];
 /** Below this the app's visibility map marks the air as reduced. */
 const LOW_VISIBILITY_M = 5_000;
+/** Below this fog, or heavy rain or snow, hides the ground: such an hour never speaks for a window that has a clearer one. */
+const FOG_M = 1_500;
 /** The launch check's reasons whose names a hazard or `not_assessed` already uses, with its own lower limits. */
 const LAUNCH_LIMIT: Readonly<Record<string, string>> = { 'strong-wind': 'wind-over-launch-limit', gusts: 'gusts-over-launch-limit', 'wind-aloft': 'wind-aloft-over-launch-limit', lee: 'wind-aloft-from-behind' };
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
@@ -98,8 +100,10 @@ function launchHour(launch: NearLaunch, { frame, aloft }: ReturnType<typeof laun
   const ground = card.windMps !== null && card.windFromDeg !== null ? { mps: card.windMps, fromDeg: card.windFromDeg } : null;
   // An outlook hour has neither launch gust nor top of lift: its fit is direction and mean wind alone, and `checked` stays unknown.
   const { fit, reason } = assessLaunchFit(launch, ground, aloft, mapped ? card.launchGustKmh : 0);
-  // A caution takes a launch off "on", as it does on the app's map. Calm air still needs the wind aloft read.
-  const suits = fit === FIT_ON ? hour.cautions ? 'cross' as const : 'on' as const : fit === FIT_CROSS ? 'cross' as const
+  // The check calls an estimated facing cross whatever the wind: only a wind off the good sectors comes from the side.
+  const fromSide = fit === FIT_CROSS && sectorLevel(launch.wind!, Math.round(ground!.fromDeg / 45) % 8) !== 2;
+  // Calm air still needs the wind aloft read.
+  const suits = fromSide ? 'cross' as const : fit === FIT_ON || fit === FIT_CROSS ? reason
     : (reason === 'calm' || reason === 'any-direction') && aloft ? reason : null;
   const liftAboveM = launch.altitude === undefined || card.liftMslM === null ? null : card.liftMslM - launch.altitude;
   const offWind = fit === FIT_OFF || reason === 'light-tailwind' ? LAUNCH_LIMIT[reason] ?? reason : reason === 'estimated' ? 'tailwind' as const : 'unchecked' as const;
@@ -118,7 +122,7 @@ function launchHour(launch: NearLaunch, { frame, aloft }: ReturnType<typeof laun
   const out = hour.checked === 'warning' ? hour.hazards[0] ?? 'warning'
     : suits === null ? offWind : mapped && hour.checked === 'unknown' || liftUnread ? 'unchecked' : inCloud ? 'cloudbase-below-launch' : mellow ? mellowOut()
       : hour.stars === null ? 'unchecked' : !hour.stars || mapped && card.noLift ? 'no-soarable-lift' : liftAboveM !== null && liftAboveM <= 0 ? 'lift-below-launch' : null;
-  return { hour, ms: Date.parse(frame.validTime), validTime: frame.validTime, suits, crossing: fit === FIT_CROSS, fromSide: reason === 'cross', gusty: mapped && (card.launchGustKmh ?? 0) >= GUST_CROSS_KMH, out, liftAboveM,
+  return { hour, ms: Date.parse(frame.validTime), validTime: frame.validTime, suits, crossing: fit === FIT_CROSS, fromSide, gusty: mapped && (card.launchGustKmh ?? 0) >= GUST_CROSS_KMH, out, liftAboveM,
     baseAboveM: launch.altitude === undefined || baseM === null ? null : baseM - launch.altitude, visibilityM: visibility?.status === 'valid' ? visibility.value : null,
     /** An outlook hour counts without its climb and top of lift, so it says when they were not read. */
     unread: mapped || card.noLift ? [] : [...thermal?.status !== 'valid' && thermal?.status !== 'no-usable-lift' ? ['climb'] : [], ...card.liftMslM === null ? ['lift-top'] : []] };
@@ -132,8 +136,9 @@ const union = <T>(hours: readonly LaunchHour[], pick: (hour: LaunchHour['hour'])
 
 /** A run of usable hours, as one fact each, and its place in the ranking. */
 function windowOf(hours: readonly LaunchHour[], before: LaunchHour | undefined, after: LaunchHour | undefined, uncertain: boolean, mellow: boolean, mapped: boolean) {
-  const facts = hours.map(({ hour }) => hour), stars = facts.map(hour => hour.stars ?? 0).sort((a, b) => b - a), calmness = ({ hour }: LaunchHour) => hour.wind_10m.gust_mps ?? hour.wind_10m.mps ?? Infinity;
-  const best = hours.reduce((a, b) => (mellow ? calmness(b) < calmness(a) : ((b.hour.stars ?? 0) - (a.hour.stars ?? 0) || (b.hour.climb_mps ?? 0) - (a.hour.climb_mps ?? 0)) > 0) ? b : a);
+  const facts = hours.map(({ hour }) => hour), seeing = hours.filter(({ visibilityM }) => visibilityM === null || visibilityM >= FOG_M), ranked = seeing.length ? seeing : hours;
+  const stars = ranked.map(({ hour }) => hour.stars ?? 0).sort((a, b) => b - a), calmness = ({ hour }: LaunchHour) => hour.wind_10m.gust_mps ?? hour.wind_10m.mps ?? Infinity;
+  const best = ranked.reduce((a, b) => (mellow ? calmness(b) < calmness(a) : ((b.hour.stars ?? 0) - (a.hour.stars ?? 0) || (b.hour.climb_mps ?? 0) - (a.hour.climb_mps ?? 0)) > 0) ? b : a);
   const at = (keep: (hour: LaunchHour) => boolean) => hours.filter(keep).flatMap(({ hour }) => hour.local_time ?? []), visibility = least(hours.map(hour => hour.visibilityM));
   const seen = visibility !== null && visibility < LOW_VISIBILITY_M ? { min_visibility_m: round(visibility, -1) } : {};
   const rated = facts.some(hour => hour.stars !== null);
@@ -143,7 +148,7 @@ function windowOf(hours: readonly LaunchHour[], before: LaunchHour | undefined, 
     // Calm air needs no lift, but room under the cloud.
     (mellow ? baseAboveM : liftAboveM) !== null && (mellow ? baseAboveM : liftAboveM)! < LOW_LIFT_M].filter(Boolean).length / 2;
   return {
-    score: (mellow ? Math.min(hours.length, 4) / 2 + 1 - (wind ?? 0) * 3.6 / MELLOW.windKmh : mapped ? (stars[0]! + (stars[1] ?? 0)) / 2 : stars[0]!) - demerits,
+    score: (mellow ? Math.min(ranked.length, 4) / 2 + 1 - (wind ?? 0) * 3.6 / MELLOW.windKmh : mapped ? (stars[0]! + (stars[1] ?? 0)) / 2 : stars[0]!) - demerits,
     ms: best.ms, validTime: best.validTime, hours: hours.length,
     shown: mapped ? {
       from: facts[0]!.local_time, to: facts.at(-1)!.local_time, hours: hours.length, best_hour: best.hour.local_time, stars: rated ? stars[0]! : null, launch_fit: best.suits, cross_hours: at(hour => hour.fromSide), gusty_hours: at(hour => hour.gusty),
@@ -238,7 +243,7 @@ function group(build: PinnedBuild, date: string, day: DayFrames, judged: readonl
     launches_read: judged.length, launches_with_window: usable.length,
     kept_out: tally(judged.flatMap(({ keptOut }) => keptOut ?? [])), launches_with_hazard_hours: tally(judged.flatMap(({ hazardHours, advisoryHours }) => [...Object.keys(hazardHours), ...'storm-risk' in advisoryHours ? ['storm-risk'] : []])),
     launches: listed.map(({ item, also }) => ({
-      ...launchFacts(item, timeZone, light.start), wind_directions: directions(item.launch), also_within_3_km: also.slice(0, 5).map(launch => ({ name: launch.name, good: directions(launch).good })),
+      ...launchFacts(item, timeZone, light.start), wind_directions: directions(item.launch), also_within_3_km: also.slice(0, 5).map(launch => ({ name: launch.name, good: directions(launch).good, ...(launch.windEstimated ? { estimated_from_terrain: true } : {}) })),
       ...(outlook ? { early_look: item.windows[0]!.shown } : { windows: [...item.windows].sort((a, b) => a.ms - b.ms).map(window => window.shown) }),
       hazard_hours: item.hazardHours, caution_hours: item.cautionHours, advisory_hours: item.advisoryHours, low_cloud_hours: item.lowCloudHours, low_visibility_hours: item.lowVisibilityHours, unchecked_hours: item.uncheckedHours,
       ...appLink(appOrigin, build, item.launch, item.windows[0]!.validTime)
@@ -289,10 +294,10 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
     runs.set(build.manifest.buildId, { build, superseded: build.manifest.buildId !== latest.manifest.buildId });
     return { build, date, day: dayFrames(build, date, timeZone)!, ...(only ? { only } : {}), judged: [], missing: new Set() };
   };
-  /** `date` from the global model, or null where it has none to give: another model's answer in hand outlives a failure here. */
+  /** `date` from the global model, null where it has none to give, `unread` where that is not known: another model's answer in hand outlives a failure here. */
   let global: PinnedBuild | null = null;
   const planGlobal = async (date: string, only?: ReadonlySet<NearLaunch>) => {
-    if (lostGlobal || late()) return null;
+    if (lostGlobal || late()) return 'unread';
     try {
       global ??= await api.latest(DEFAULT_MODEL, { signal });
       const row = await plan(global, date, only);
@@ -300,7 +305,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
     } catch (error) {
       if (signal.aborted) throw error;
       failed = error; lostGlobal = true;
-      return null;
+      return 'unread';
     }
   };
   /** Judges every day of one run, reading each tile once. A launch without a forecast, or whose tile failed, is `missing`. */
@@ -351,10 +356,10 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
       continue;
     }
     if (latest?.manifest.model === DEFAULT_MODEL) global = latest;
-    let own = latest && await plan(latest, date);
+    let own: DayRead | 'not_ready' | 'unread' | null = latest && await plan(latest, date);
     // A regional model without a launch file must not leave its whole domain without an answer.
     if (own === 'not_ready' && latest!.manifest.model !== DEFAULT_MODEL) own = await planGlobal(date) ?? own;
-    plans.push(own && own !== 'not_ready' ? { date, state: 'read', own } : { date, state: date < localToday ? 'past' : own === 'not_ready' && lostRun ? 'unread' : own ?? 'out_of_horizon' });
+    plans.push(own && typeof own !== 'string' ? { date, state: 'read', own } : { date, state: date < localToday ? 'past' : own === 'not_ready' && lostRun ? 'unread' : own ?? 'out_of_horizon' });
   }
   const isGlobal = ({ build }: DayRead) => build.manifest.model === DEFAULT_MODEL, own = plans.flatMap(row => row.own ?? []);
   for (const days of groupBy(own.filter(row => !isGlobal(row)), ({ build }) => build.manifest.buildId).values()) await readRun(days);
@@ -362,7 +367,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
   for (const row of plans) {
     if (!row.own || isGlobal(row.own) || !row.own.missing.size) continue;
     const rest = await planGlobal(row.date, row.own.missing);
-    if (rest) row.rest = rest;
+    if (rest && rest !== 'unread') row.rest = rest;
   }
   for (const days of groupBy([...own.filter(isGlobal), ...plans.flatMap(row => row.rest ?? [])], ({ build }) => build.manifest.buildId).values()) await readRun(days);
   if (!read && failed) throw failed;
@@ -372,7 +377,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
     if (!own) return { ...base, kind: state };
     const groups = [own, ...rest ? [rest] : []].filter(({ judged }) => judged.length), unread = (rest ?? own).missing.size;
     if (!groups.length) return { ...base, kind: 'unread', launches_unread: unread };
-    return { ...base, kind: own.day.kind === 'map' ? 'map' : 'early_look', ...(unread ? { launches_unread: unread } : {}),
+    return { ...base, kind: groups[0]!.day.kind === 'map' ? 'map' : 'early_look', ...(unread ? { launches_unread: unread } : {}),
       groups: groups.map(({ build, day, judged }) => group(build, date, day, judged, place, timeZone, mellow, appOrigin)) };
   });
   return {
