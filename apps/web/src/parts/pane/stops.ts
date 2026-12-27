@@ -22,9 +22,10 @@ import { PICTURE_H, SCALE_H } from '../../paint/sheet.ts';
 import { paneView } from '../panes.ts';
 import { covered, leavesNoMap, NOTHING, type Cover } from './cover.ts';
 
-/** Height of the time bar before it is measured, of the head of a launch, of its tabs and of the values above a chart, px. */
-const BAR = 88;
+/** Height of the head of a launch, of its tabs and of the values above a chart, px. */
 const { head: HEAD, hit: TABS, values: VALUES } = heights;
+/** Height of the time bar before it is measured, px. */
+const BAR = 2 * heights.hit;
 /** Least height of a day, its height on a low screen, and its least and greatest height in the wide layout, px. */
 const MIN_PICTURE = 120;
 const SHORT_DAY = 218;

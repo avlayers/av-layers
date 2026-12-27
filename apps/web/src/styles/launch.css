@@ -101,14 +101,14 @@
   .picture-wait {
     position: relative;
     flex: 1;
-    min-height: 132px;
+    min-height: var(--wm-picture);
     background: linear-gradient(var(--wm-sky-top), var(--wm-sky-low));
   }
   .nothing {
     display: grid;
     flex: 1;
     place-items: center;
-    min-height: 132px;
+    min-height: var(--wm-picture);
     padding: var(--wm-space-xl);
     background: var(--wm-tile);
   }

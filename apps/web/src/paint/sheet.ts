@@ -1,12 +1,12 @@
 /** Measures and parts that all drawings share. */
 import { f } from '@av/sky/math';
 import { circle, gradient, group, path, rect } from '@av/sky/svg';
-import { chart } from '@av/tokens';
+import { chart, heights } from '@av/tokens';
 
 /** Free space left and right of the hours, px. */
 export const { gutter: GUTTER, edge: EDGE } = chart;
 /** Height of the picture of an hour, and of a row with the hours, px. */
-export const PICTURE_H = 132;
+export const { picture: PICTURE_H } = heights;
 export const SCALE_H = 27;
 
 /** The sky behind a drawing. */

@@ -3,7 +3,8 @@
     position: relative;
     z-index: 2;
     flex: none;
-    height: calc(81px + max(7px, env(safe-area-inset-bottom)));
+    /* the hours and the days; the lowest 7 px are for the edge of the screen */
+    height: calc(2 * var(--wm-hit) - 7px + max(7px, env(safe-area-inset-bottom)));
     background: var(--wm-paper);
     user-select: none;
     -webkit-user-select: none;

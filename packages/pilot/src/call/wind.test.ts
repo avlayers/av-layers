@@ -59,7 +59,7 @@ describe('wind and gusts at launch', () => {
 });
 
 describe('a wind that is not at launch', () => {
-  const limits = { ...DEFAULT_LIMITS, wind: kmh(28), land: kmh(18) };
+  const limits = { ...DEFAULT_LIMITS, wind: kmh(28) };
   it('may be stronger in the air: 8 km/h over the limit for wind, 4 km/h over the one for gusts', () => {
     const own = { ...limits, wind: kmh(25), gust: kmh(32) };
     const flying = (speed: number) => flyingWindCheck({ speed: kmh(speed), from: 0 }, own).verdict;

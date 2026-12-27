@@ -3,7 +3,6 @@ import {
   BESIDE,
   blank,
   covers,
-  GAPS,
   LOADING,
   mapReading,
   reaches,
@@ -20,9 +19,6 @@ describe('a reading', () => {
     for (const reading of [LOADING, blank('offline'), unserved('wave')])
       expect(mapReading(reading, () => 1)).toBe(reading);
     expect([valueOf(ready(0)), valueOf(LOADING)]).toEqual([0, null]);
-  });
-  it('has a sentence for every gap', () => {
-    for (const [id, says] of Object.entries(GAPS)) expect(says.length, id).toBeGreaterThan(20);
   });
 });
 describe('a saved area', () => {

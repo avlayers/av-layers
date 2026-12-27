@@ -43,4 +43,4 @@ expects the same object from two calls.
 ## Serve a gap
 
 Replace its row in `UNSERVED` ([live/index.ts](src/live/index.ts)) and delete its
-text in `gaps.ts`. The screens need no change.
+name in `gaps.ts`. The screens need no change.

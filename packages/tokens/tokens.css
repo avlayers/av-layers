@@ -108,6 +108,7 @@
   --wm-hit: 44px;
   --wm-head: 50px;
   --wm-values: 32px;
+  --wm-picture: 132px;
   --wm-rim: 10px;
   --wm-rim-top: max(10px, env(safe-area-inset-top));
   --wm-radius-xs: 3px;

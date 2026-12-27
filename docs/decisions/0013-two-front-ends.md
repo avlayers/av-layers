@@ -21,7 +21,7 @@ of stylesheets for months.
   storage keys. [Tests](../../apps/web/test/parity/links.test.ts) compare them.
 - Every method of the [feed](../../packages/feed/README.md) returns `ready`,
   `loading` or `blank`. Data that no server supplies are listed in
-  [`GAPS`](../../packages/feed/src/gaps.ts), and the screen shows their place as
+  [gaps.ts](../../packages/feed/src/gaps.ts), and the screen shows their place as
   empty.
 - [@av/tokens](../../packages/tokens/README.md) has all colours, sizes and fonts.
   Stylesheets set the look; TypeScript sets geometry, class names and data. Lint

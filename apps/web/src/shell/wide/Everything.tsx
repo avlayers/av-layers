@@ -23,7 +23,7 @@ const COLUMNS: Readonly<Record<2 | 3, readonly (readonly LaunchPage[])[]>> = {
     ['runs', 'info']
   ]
 };
-const PICTURE_H = 160;
+const HIGH_PICTURE = 160;
 
 export const WideHead = ({ spot }: { readonly spot: Spot }) => (
   <LaunchHead spot={spot}>
@@ -73,7 +73,7 @@ export function Everything({ spot }: { readonly spot: Spot }) {
       <div class="wide-columns">
         {COLUMNS[count].map((pages, i) => (
           <Column key={i} spot={spot} w={w} pages={pages}>
-            {i === 2 && <Picture spot={spot} w={w} h={PICTURE_H} />}
+            {i === 2 && <Picture spot={spot} w={w} h={HIGH_PICTURE} />}
           </Column>
         ))}
       </div>
