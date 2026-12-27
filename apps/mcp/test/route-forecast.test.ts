@@ -26,10 +26,11 @@ const points = [{ lat: 40.3, lon: 44.7 }, { lat: 40.5, lon: 44.7 }];
 const request = { points, start: '2026-10-30T10:00', speed_kmh: 20, speed_basis: 'still_air' as const, model: 'av-wrf' as const };
 
 const WEATHER = { 'wind-gust-10m': 4, 'precip-rate': 0, 'cape-jkg': 50, 'storm-level': 0 };
+const STORMS = starReasonCode({ status: 'valid', stars: 2, factor: 'storms', checks: rating.checks, flags: 0 })!;
 const gusts = starReasonCode({ status: 'hazard', stars: 0, factor: 'gusts', checks: rating.checks, flags: 0 })!;
 
 /** A pack of 2400 m MSL lift 1400 m above ground, calm, with that rating everywhere; no lift reading at `unread` frames. */
-function pack(build: PinnedBuild, block: readonly [number, number], day: number, unread: ReadonlySet<string> = new Set()) {
+function pack(build: PinnedBuild, block: readonly [number, number], day: number, unread: ReadonlySet<string> = new Set(), stormy: ReadonlySet<string> = new Set()) {
   const fine = routePackSurface(build.manifest.surfaces)!.grid, native = build.manifest.surfaces.find(s => s.kind === 'native')!.grid;
   const [first, count] = routePackDays(build.manifest.frames, fine)[day]!;
   const ids = build.manifest.frames.slice(first, first + count).map(f => f.id);
@@ -37,6 +38,7 @@ function pack(build: PinnedBuild, block: readonly [number, number], day: number,
   const fill = (perLayer: readonly number[], n: number) => Int16Array.from({ length: perLayer.length * ids.length * n }, (_, i) => perLayer[Math.floor(i / (ids.length * n))]!);
   const values = fill([2400, 1400, 250, 0, 0], size), nValues = fill([rating.stars! * 100, starReasonCode(rating)! * 100, 400, 5000, 0, 0], cells.length);
   ids.forEach((id, f) => {
+    if (stormy.has(id)) nValues.fill(STORMS * 100, (ids.length + f) * cells.length, (ids.length + f + 1) * cells.length);
     if (unread.has(id)) for (const layer of [0, 1]) values.fill(ROUTE_PACK_NULL, (layer * ids.length + f) * size, (layer * ids.length + f + 1) * size);
   });
   return decodeRoutePack(encodeRoutePack({
@@ -46,12 +48,12 @@ function pack(build: PinnedBuild, block: readonly [number, number], day: number,
   }));
 }
 
-function call(build: PinnedBuild, options: { units?: number; lose?: boolean; start?: string; unread?: ReadonlySet<string>; speed?: number; parent?: PinnedBuild; gusty?: ReadonlySet<string> } = {}) {
+function call(build: PinnedBuild, options: { units?: number; lose?: boolean; start?: string; unread?: ReadonlySet<string>; speed?: number; parent?: PinnedBuild; gusty?: ReadonlySet<string>; stormy?: ReadonlySet<string> } = {}) {
   const meter = { units: options.units ?? 0, closed: false, limit: 50 };
   let first = true;
   const routePack = vi.fn(async (pinned: PinnedBuild, block: readonly [number, number], day: number) => {
     if (options.lose && first) { first = false; throw new Error('lost'); }
-    return pack(pinned, block, day, options.unread);
+    return pack(pinned, block, day, options.unread, options.stormy);
   });
   // Without `parent` the forcing model is never found and its check stays unread; with it, it warns of gusts at `gusty` frames.
   const latest = async (model: string) => model === 'av-wrf' ? build : options.parent ?? Promise.reject(new Error('no parent'));
@@ -121,12 +123,20 @@ describe('route through the tool', () => {
     expect(samples.mock.calls.map(([, { frames: [frame] }]) => frame)).toEqual(expect.arrayContaining(['f006', 'f007']));
   });
 
+  it('lists storm risk on course whatever the verdict', async () => {
+    const result = await call(plain, { stormy: new Set(['f007']) }).answer as Awaited<ReturnType<typeof call>['answer']> & { hazards_on_arrival: object[] };
+    expect(result.hazards_on_arrival).toContainEqual(expect.objectContaining({ factor: 'storm-risk', advisory: true }));
+  });
+
   it('reads the forcing model for no hour after dark', async () => {
     const nested = fixtureBuild({ model: 'av-wrf', frames, layers: [...layers], source: { model: 'av-wrf', provider: 'AV', forcingModel: 'gfs' } as never });
     const parent = { ...fixtureBuild({ model: 'gfs', frames, layers: ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg', 'storm-level'] }), expiresAtMs: Infinity };
     // Sunset in Yerevan on 30 October is about 17:40 local (13:40Z): from 17:00 local the line flies into the dark.
     const { answer, samples } = call(nested, { parent, start: '2026-10-30T17:00' });
-    await answer;
+    const result = await answer;
+    // The stop is the dark, and the forcing model was read for every daylight arrival.
+    expect(result).toMatchObject({ stop: { why: 'night' } });
+    expect(result).not.toHaveProperty('parent_unread');
     expect(samples.mock.calls.map(([, { frames: [frame] }]) => frame).every(frame => frame! <= 'f014')).toBe(true);
   });
 

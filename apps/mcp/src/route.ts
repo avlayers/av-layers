@@ -126,7 +126,7 @@ export async function routeForecast(api: LaunchClient, request: RouteRequest, op
       break;
     }
   }
-  const parentReads = build.manifest.source?.forcingModel ? PARENT_BASE_READS + hours : 0;
+  const parentReads = build.manifest.source?.forcingModel && hours ? PARENT_BASE_READS + hours : 0;
   if (meter.units + packs + parentReads > MAX_ROUTE_READS) {
     throw new RouteRefusal(`This line needs about ${packs + parentReads} forecast reads, more than one call may make: split it at a turnpoint and start the next call at its arrival`);
   }
@@ -160,8 +160,8 @@ export async function routeForecast(api: LaunchClient, request: RouteRequest, op
     // The forcing model's check reads each flight's own arrivals; one past the budget, or failed, reads unknown everywhere, so rule (a) holds.
     const forcing = async (flown: Flight) => {
       if (!parentReads) return undefined;
-      const unread = flown.samples.map(() => undefined);
-      if (meter.units + PARENT_BASE_READS + litHours(flown.samples) > MAX_ROUTE_READS) return unread;
+      const unread = flown.samples.map(() => undefined), hours = litHours(flown.samples);
+      if (!hours || meter.units + PARENT_BASE_READS + hours > MAX_ROUTE_READS) return unread;
       const lit = daylit(flown.samples), valid = new Map(frames.map(frame => [frame.id, frame.validMs]));
       const reachedAt = flown.samples.map((sample, i) => ({ lat: sample.lat, lon: sample.lon,
         validMs: sample.frame && Number.isFinite(sample.etaMs) && lit(sample, i) ? valid.get(sample.frame) ?? NaN : NaN }));
@@ -260,10 +260,11 @@ export function judge(points: readonly Turnpoint[], line: GroundLine, flight: Fl
     legs: lit.legs.map((leg, i) => line.cumulative[i]! <= end ? leg : { ...leg, along: null, cross: null })
   };
   let scored = cut(), shown: Verdict = flightScore(line, scored, speedMps, mode).shown;
-  // The app names a line no_lift once short no-lift runs add up to its share: the flight lands where they do.
+  const nightM = flight.samples.find(sample => darkAt(sample))?.atM ?? Infinity;
+  // The app names a line no_lift once short no-lift runs add up to its share: the flight lands where they do, before dark.
   if (shown.kind === 'nolift' && stop?.why !== 'no_lift') {
     let sum = 0;
-    const atM = conditionRuns(flight.samples, conditions.map((kind, i) => reached(i) ? kind : 'none'), length)
+    const atM = conditionRuns(flight.samples, conditions.map((kind, i) => reached(i) && flight.samples[i]!.atM < nightM ? kind : 'none'), length)
       .find(([from, to, kind]) => kind === 'nolift' && (sum += to - from) >= Math.max(NAMED_MIN_M, NAMED_SHARE * length))?.[0];
     if (atM !== undefined && atM < end) {
       stop = { atM, why: 'no_lift' };
@@ -273,7 +274,6 @@ export function judge(points: readonly Turnpoint[], line: GroundLine, flight: Fl
     }
   }
   // Past a gap stop, nothing from the first arrival after dark on is an arrival either.
-  const nightM = flight.samples.find(sample => darkAt(sample))?.atM ?? Infinity;
   const whole = flightScore(line, {
     ...lit, samples: lit.samples.map(sample => sample.atM >= nightM ? { ...sample, etaMs: NaN } : sample), hazardSpans: lit.hazardSpans?.filter(span => span.startM < nightM)
   }, speedMps, mode).shown;
@@ -283,7 +283,8 @@ export function judge(points: readonly Turnpoint[], line: GroundLine, flight: Fl
   const named = (verdict: Verdict) => verdict.kind === 'hazard' || verdict.kind === 'parent-hazard';
   const beyond = gap && named(whole) && !named(shown);
   if (beyond) { shown = whole; extra.beyond_stop = true; }
-  const parentGap = (i: number) => !!flight.parent && !['clear', 'warning'].includes(flight.parent[i]?.state ?? 'unknown');
+  // After dark the forcing model is not read: rule (c) already holds those arrivals.
+  const parentGap = (i: number) => !!flight.parent && !values[i]?.night && !['clear', 'warning'].includes(flight.parent[i]?.state ?? 'unknown');
   const sampleIncomplete = (i: number) => !!(values[i]?.hazardChecksIncomplete || values[i]?.boundaryIncomplete || values[i]?.trailingChecksIncomplete);
   const steps = new Map(frames.map(frame => [frame.id, frame.stepMs ?? HOUR_MS]));
   const sampleCoarse = (i: number) => (steps.get(flight.samples[i]!.frame ?? '') ?? HOUR_MS) > HOUR_MS;
@@ -458,7 +459,7 @@ function stretches(samples: readonly RouteSample[], judged: ReturnType<typeof ju
 
 /** Hazards met on arrival: at samples, in crossed native cells and in the forcing model's check; same-factor neighbours merged. */
 function hazardsOnArrival(flight: Flown, judged: ReturnType<typeof judge>, at: (m: number) => number | null, time: (ms: number | null) => string | null) {
-  const found: { from: number; to: number; factor: string; forcing?: string; beyond?: true }[] = [];
+  const found: { from: number; to: number; factor: string; forcing?: string; beyond?: true; advisory?: true }[] = [];
   const end = judged.stop?.atM ?? Infinity;
   // Past a stop for missing data, hazards read are still listed, flagged.
   const inList = (i: number) => judged.reached(i) || (judged.gap && Number.isFinite(flight.samples[i]!.etaMs) && flight.samples[i]!.frame !== null && flight.samples[i]!.atM < judged.nightM);
@@ -467,6 +468,8 @@ function hazardsOnArrival(flight: Flown, judged: ReturnType<typeof judge>, at: (
     if (!inList(i)) return;
     const value = flight.values[i], beyond = judged.reached(i) ? {} : { beyond: true as const };
     if (isHazard(value)) found.push({ from: spans[i]![0], to: spans[i]![1], factor: value!.hazard!, ...beyond });
+    // Storm risk is an advisory, not a hazard, but a line's storms are asked for: it is listed whatever the verdict.
+    else if (value?.advisories.includes('storm-risk')) found.push({ from: spans[i]![0], to: spans[i]![1], factor: 'storm-risk', advisory: true, ...beyond });
     const warned = parentHazard(flight.parent?.[i]);
     if (warned && warned !== 'hazard-data-missing') found.push({ from: spans[i]![0], to: spans[i]![1], factor: warned, forcing: flight.parent![i]!.model, ...beyond });
   });
@@ -478,8 +481,8 @@ function hazardsOnArrival(flight: Flown, judged: ReturnType<typeof judge>, at: (
   found.sort((a, b) => a.from - b.from);
   const merged: typeof found = [];
   for (const item of found) {
-    const last = merged.findLast(other => other.factor === item.factor && other.forcing === item.forcing && other.beyond === item.beyond);
+    const last = merged.findLast(other => other.factor === item.factor && other.forcing === item.forcing && other.beyond === item.beyond && other.advisory === item.advisory);
     if (last && item.from <= last.to + 1) last.to = Math.max(last.to, item.to); else merged.push({ ...item });
   }
-  return merged.map(item => ({ from_km: km(item.from), to_km: km(item.to), factor: item.factor, local_time: time(at(item.from)), ...(item.forcing ? { forcing_model: item.forcing } : {}), ...(item.beyond ? { beyond_stop: true } : {}) }));
+  return merged.map(item => ({ from_km: km(item.from), to_km: km(item.to), factor: item.factor, local_time: time(at(item.from)), ...(item.forcing ? { forcing_model: item.forcing } : {}), ...(item.beyond ? { beyond_stop: true } : {}), ...(item.advisory ? { advisory: true } : {}) }));
 }
