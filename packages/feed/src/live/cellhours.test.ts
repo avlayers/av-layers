@@ -58,7 +58,7 @@ it('loads a cell of the model once for all launches in it, at its centre, with t
 });
 it('leaves out the last places if they are in too many cells', () => {
   const { read, profile } = cellsOf();
-  const row = Array.from({ length: 70 }, (_, i) => ({ lat: 47, lon: i / 4 }));
+  const row = Array.from({ length: 130 }, (_, i) => ({ lat: 47, lon: i / 4 }));
   const states = read(...row).map(({ state }) => state);
   expect(states.lastIndexOf('loading') + 1).toBe(states.indexOf('blank'));
   expect(read(...row).at(-1)).toEqual(unserved('map-days'));

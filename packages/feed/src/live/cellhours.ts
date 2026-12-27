@@ -16,8 +16,8 @@ import { runsWith, type RunAtMoment, type Runs } from './runs/index.ts';
 import { isExcluded } from './runs/reach.ts';
 import { createHourOf, type Weeks } from './weeks.ts';
 
-/** Greatest number of cells for one hour, of simultaneous requests, and of cached cells. */
-const MOST = 60;
+/** Greatest number of cells for one hour, of simultaneous requests, and of cached cells. A wide screen has 70 launches of the Alps in view. */
+const MOST = 120;
 const AT_ONCE = 8;
 const MAX = 400;
 
