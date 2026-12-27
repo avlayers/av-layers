@@ -131,7 +131,8 @@ flowchart LR
   s12 -->|Layers| s7
   s7 -->|Back| s12
   s0 -->|Route planner| s13
-  s13 -->|Forecast here| s2
+  s13 -->|Forecast here| s3
+  s3 -->|Sounding| s9
   s9 -->|Back| s13
   s13 -->|Legs| s14
   s14 -->|Wave| s15
@@ -377,7 +378,7 @@ flowchart LR
 | Turnpoint on the map | Map › Route | Side view, time at every turnpoint, reasons on the line |  |
 | Turnpoint on the map | Map › Route |  |  |
 | Along the side view | Map › Route | Height, wind and climb at that point and time |  |
-| Forecast here | Map › Route › Launch | The forecast of the place at the time of arrival | place Medrazer Stille |
+| Forecast here | Map › Route › Launch: Windgram | The forecast of the place at the time of arrival | place Medrazer Stille |
 | Sounding | Map › Route › Launch: Sounding |  |  |
 | Back | Map › Route | The route as it was | place |
 

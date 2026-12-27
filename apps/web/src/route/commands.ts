@@ -204,11 +204,11 @@ define({
   },
   /** Moves the wing to a distance from the start, m. */
   'route-at': metres => moveWing(Number(metres)),
-  /** The forecast at the selected place, at the hour and the height of the wing there. */
+  /** The windgram at the selected place, at the hour and the height of the wing there. */
   'route-here'() {
     const place = placeNow();
     if (!place) return;
-    openAt(place.at, { t: place.t });
+    openAt(place.at, { t: place.t, page: 'windgram' });
     S.probe = place.z;
   }
 });
