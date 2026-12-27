@@ -2,7 +2,7 @@
 import type { Pos } from '@av/pilot';
 import type { IconName } from '@av/tokens/icons';
 import { render } from './frames.ts';
-import { S, type Message } from './state.ts';
+import { S, type Message, type State } from './state.ts';
 
 type Command = (arg: string) => void;
 const commands = new Map<string, Command>();
@@ -61,7 +61,7 @@ export function watch(listener: Watcher): () => void {
   return () => watchers.delete(listener);
 }
 
-/** The command whose part is loading. Any later command takes its place. */
+/** The command whose part is loading. A newer one that has to load too takes its place. */
 let pending: string | null = null;
 export const isLoadingCommand = (): boolean => pending !== null;
 export function act(text: string): void {
@@ -71,20 +71,24 @@ export function act(text: string): void {
     loadThenAct(name, text);
     return;
   }
-  pending = null;
   command(arg);
   for (const listener of watchers) listener(name, arg);
   render();
 }
+/** Whether the pilot has gone on from a pane, page or launch to another one. */
+const isLeft = ({ pane, full, site }: Pick<State, 'pane' | 'full' | 'site'>): boolean =>
+  S.pane !== pane || S.full !== full || (site !== null && S.site?.id !== site.id);
+/** Runs a command once its part has loaded, unless what it was meant for is not open any more. */
 function loadThenAct(name: string, text: string): void {
   const load = parts.get(name) ?? loadAll;
   if (!load) throw new Error(`Unknown command ${name}`);
   pending = text;
   render();
+  const { pane, full, site } = S;
   const finish = (run: () => void) => (): void => {
     if (pending !== text) return;
     pending = null;
-    run();
+    if (!isLeft({ pane, full, site })) run();
     render();
   };
   load().then(

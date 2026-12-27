@@ -21,11 +21,21 @@ it('runs a command after its part has loaded', async () => {
   expect([done, run.isLoadingCommand()]).toEqual([[], true]);
   await settled();
   expect([done, all.mock.calls.length, run.isLoadingCommand()]).toEqual([['near1'], 0, false]);
-  /* without an entry of its own, and with a later command */
+  /* without an entry of its own */
   run.act('far:2');
   run.act('near:3');
   await settled();
-  expect([done, run.isLoadingCommand()]).toEqual([['near1', 'near3'], false]);
+  expect([done, run.isLoadingCommand()]).toEqual([['near1', 'near3', 'far2'], false]);
+});
+it('drops a command for a pane that is not open any more', async () => {
+  const done: string[] = [];
+  run.defineRest(async () => run.define({ far: () => done.push('far') }));
+  run.act('far');
+  state.S.pane = 'route';
+  await settled();
+  expect([done, run.isLoadingCommand()]).toEqual([[], false]);
+  run.act('far');
+  expect(done).toEqual(['far']);
 });
 it('says that a part has not loaded, and tries again', async () => {
   const load = vi.fn(() => Promise.reject(new Error('offline')));
