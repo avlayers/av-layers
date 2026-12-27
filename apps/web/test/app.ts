@@ -137,6 +137,8 @@ for (const [name, load] of lazyCommands()) {
   if (!isCommand(name)) undefinedCommands.push(name);
 }
 await warmUp();
+/* a part that no command loads */
+await import('../src/shell/wide/Wide.tsx');
 
 /** A frame, ms, and the frames after which the draws that a draw requests are done. */
 const FRAME = 17;
@@ -150,18 +152,26 @@ export async function pass(ms: number, step = FRAME): Promise<void> {
     await promises();
   }
 }
-/** Draws until everything that was requested is on the screen. */
-export async function settle(): Promise<void> {
-  render();
+/** Lets the app draw what it has requested, and nothing else. */
+async function drawn(): Promise<void> {
   do await pass(FRAMES * FRAME);
   while (isCalculating());
+}
+/** Draws after a change that the app does not know of. */
+export async function settle(): Promise<void> {
+  render();
+  await drawn();
 }
 /** Runs commands one after the other, or follows a link that starts with `?`. */
 export async function go(...acts: readonly string[]): Promise<void> {
   for (const one of acts) {
-    if (one.startsWith('?')) follow(readLink(one));
-    else act(one);
-    await settle();
+    if (one.startsWith('?')) {
+      follow(readLink(one));
+      await settle();
+    } else {
+      act(one);
+      await drawn();
+    }
   }
 }
 /** Opens the app like a first visit, then runs commands. */
@@ -226,12 +236,12 @@ export const FROM = { model: 'icon-eu', name: 'ICON-EU', cycle: 0 } as const;
 /** Clicks an element and draws. */
 export async function tap(query: string): Promise<void> {
   find(query).click();
-  await settle();
+  await drawn();
 }
 /** Presses a key on the element with the focus and draws. */
 export async function press(key: string, init: KeyboardEventInit = {}): Promise<KeyboardEvent> {
   const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
   (document.activeElement ?? document.body).dispatchEvent(event);
-  await settle();
+  await drawn();
   return event;
 }

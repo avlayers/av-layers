@@ -151,7 +151,9 @@ export function paint(stage: Stage): void {
     step: sampleStep(stage),
     scale: stage.view.k,
     north: 0,
-    isMoving: stage.busy || isFlying(),
+    get isMoving() {
+      return stage.busy || isFlying();
+    },
     isDark: isDarkMap(),
     has: at => isOn(stage, at)
   });

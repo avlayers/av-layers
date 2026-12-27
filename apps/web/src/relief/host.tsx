@@ -123,7 +123,9 @@ function takeView(world: World): void {
     whole: area.box,
     scale: sight?.scale ?? S.map.k,
     north: sight?.north ?? 0,
-    isMoving: resting !== undefined,
+    get isMoving() {
+      return resting !== undefined;
+    },
     get isDark() {
       return isDusk || isLandDark();
     },
