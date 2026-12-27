@@ -1,4 +1,4 @@
-/** The bars of the time bar: of the open launch, of the open pane, or of the launches in view. */
+/** The bars of the time bar: of the open launch, of the open pane, or of the launch that stands for the view. */
 import { LOADING, mapReading, ready, valueOf, type Choice, type Reading } from '@av/feed';
 import { isInBox, latLon, type LatLon, type Pos, type Spot } from '@av/pilot';
 import { minBy } from '@av/sky/math';
@@ -22,7 +22,7 @@ export const localBars = (spot: Spot, day: number, assess = (ms: number): Assess
   barsFrom(hoursThere(spot, day).map(assess), spot);
 
 let near: Reading<Spot> | null = null;
-/** The start of a route that has no goal yet. */
+/** The start of the open route. */
 const startOnly = (): Pos | undefined => (S.pane === 'route' ? S.route.points[0] : undefined);
 /** On the map, or under a pane of a phone. */
 const isStillThere = ({ at }: Spot): boolean => isInView(at) || (!isWide() && isInBox(wholeBox(), at));
@@ -33,21 +33,22 @@ const isStillThere = ({ at }: Spot): boolean => isInView(at) || (!isWide() && is
  */
 function nearest(): Reading<Spot> {
   const start = startOnly();
-  const { lastSite } = S;
-  if (!start && lastSite && isStillThere(lastSite)) {
-    if (!near || valueOf(near) !== lastSite) near = ready(lastSite);
+  const launches = viewFeed().launches(wholeBox());
+  const all = valueOf(launches);
+  /** As the feed has it now: a launch can get its ground and its sectors later. One that stands in must be in the list. */
+  const current = (spot: Spot | null, isOwn: boolean): Spot | null => {
+    const now = spot && (all?.find(({ id }) => id === spot.id) ?? (isOwn || !all ? spot : null));
+    return now && isStillThere(now) ? now : null;
+  };
+  const kept = start ? null : (current(S.lastSite, true) ?? current(S.standIn, false));
+  if (kept) {
+    if (!near || valueOf(near) !== kept) near = ready(kept);
     return near;
   }
   /* while the map moves every place on the way would load */
   if (near && isMapMoving()) return near;
-  const { standIn } = S;
-  if (!start && standIn && isStillThere(standIn)) {
-    if (!near || valueOf(near) !== standIn) near = ready(standIn);
-    return near;
-  }
   const [x, y] = start ?? [S.map.x, S.map.y];
-  const launches = viewFeed().launches(wholeBox());
-  const launch = minBy(valueOf(launches) ?? [], ({ at }) => Math.hypot(at[0] - x, at[1] - y));
+  const launch = minBy(all ?? [], ({ at }) => Math.hypot(at[0] - x, at[1] - y));
   const centre = (): Reading<Spot> => (launches.state === 'loading' ? launches : feed().spot(latLon([x, y])));
   near = launch ? ready(launch) : centre();
   S.standIn = launch ?? null;

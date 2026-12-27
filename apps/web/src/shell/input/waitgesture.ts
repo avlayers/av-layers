@@ -1,4 +1,4 @@
-/** A finger on a slider with explanations: a movement drags it, a tap sets it, and a hold only shows what is there. */
+/** A finger on a slider: a movement drags it, a tap sets it, and a hold only shows its name or what is there. */
 import { TAP_PX } from '@av/map';
 import type { Gesture } from './gesture.ts';
 import { cancelHold, isHeld } from './hold.ts';
@@ -16,6 +16,8 @@ export class WaitGesture implements Gesture {
   }
   move(event: PointerEvent): Gesture {
     const { from, slide } = this;
+    /* the words are there: a slip of the finger is no drag */
+    if (isHeld()) return this;
     if (Math.hypot(event.clientX - from.clientX, event.clientY - from.clientY) <= TAP_PX) return this;
     cancelHold();
     return SlideGesture.start(slide, event, from) ?? this;

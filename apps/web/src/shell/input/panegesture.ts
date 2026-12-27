@@ -35,6 +35,7 @@ export class PaneGesture implements Gesture {
     const dx = event.clientX - from.clientX;
     const dy = event.clientY - from.clientY;
     if (this.target === 'pane') drag(event.clientY);
+    if (this.target === 'unknown' && isHeld()) return this;
     if (this.target !== 'unknown' || Math.max(Math.abs(dx), Math.abs(dy)) <= TAP_PX) return this;
     cancelHold();
     if (Math.abs(dx) >= Math.abs(dy)) {

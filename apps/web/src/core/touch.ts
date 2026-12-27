@@ -57,8 +57,8 @@ export function sliderOf(el: HTMLElement): readonly [slider: Slider, arg: string
 type Explain = (x: number, y: number, el: HTMLElement) => string;
 const explanations = new Map<string, Explain>();
 /**
- * Defines the explanations of a drawing with `data-explain="name"`, shown by a long press and to the mouse at rest. If the drawing is a slider, it
- * follows only a movement or a tap of a finger, so asking changes nothing.
+ * Defines the explanations of a drawing with `data-explain="name"`, shown by a long press and to the mouse at rest. A slider follows only a movement or a tap of a
+ * finger, so asking changes nothing.
  */
 export function explain(name: string, textAt: Explain): void {
   explanations.set(name, textAt);

@@ -42,9 +42,12 @@ export function updateLaunches(isIn: (at: Pos) => boolean): readonly Shown[] {
   const shown = spots.map((spot): Shown => ({ spot, assessment: assessOne(spot, t, hours && hours.get(spot.id)) }));
   const saved = new Set(S.saved.map(({ id }) => id));
   const isWaiting = shown.some(({ assessment }) => assessment.call.waiting);
+  /* the launch with the ring is never cut */
+  const chosen = S.lastSite?.id ?? S.standIn?.id;
   const byPriority = by<Shown>(
     ({ spot }) => first(spot.id === open?.id),
-    ({ spot }) => first(saved.has(spot.id))
+    ({ spot }) => first(saved.has(spot.id)),
+    ({ spot }) => first(spot.id === chosen)
   );
   const byLast = by<Shown>(({ spot }) => places.get(spot.id) ?? MAX);
   inView = shown.sort((a, b) => byPriority(a, b) || (isWaiting ? byLast : bestFirst)(a, b)).slice(0, MAX);

@@ -185,5 +185,5 @@ slider('weekline', {
 explain('weekline', (clientX, clientY, el) => {
   const { left, top, width, height } = el.getBoundingClientRect();
   const [day, hour] = timeAt((clientX - left) / width, width);
-  return isName((clientY - top) / height) ? dayWords(day) : hourWords(hour, barsOf(dayBars(day)));
+  return isName((clientY - top) / height) ? dayWords(day) : hourWords(day, hour);
 });

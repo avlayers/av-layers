@@ -1,5 +1,5 @@
 /** The time bars in words: for screen readers, a long press and the mouse at rest. */
-import { barsOf, barText, dayVerdictText, NO_BAR, type Bar, type Bars } from '../core/bar.ts';
+import { barsOf, barText, dayVerdictText, NO_BAR, type Bar } from '../core/bar.ts';
 import { dayBars } from '../core/bars.ts';
 import { dayLabel } from '../core/clock.ts';
 import { format } from '../core/format.ts';
@@ -19,12 +19,18 @@ export function dayWords(day: number): string {
   const reading = dayBars(day);
   return `${nameOf(day)}: ${whyMissing(reading)?.name ?? dayVerdictText(barsOf(reading))}${TREND[trendOf(day)]}`;
 }
-/** An hour with its verdict and its lift. */
-export function hourWords(t: number, bars: Bars): string {
+/** An hour of a day with its verdict and its lift, or why it has none. */
+export function hourWords(day: number, hour: number): string {
   const { clock, climbRate } = format();
-  const bar = bars[hourIndex(t)] ?? NO_BAR;
+  const reading = dayBars(day);
+  const why = whyMissing(reading);
+  const bar = barsOf(reading)[hourIndex(hour)] ?? NO_BAR;
   const lift = bar.climb === null ? '' : `. ${LAYERS.climb.name} ${climbRate(bar.climb)}`;
-  return `${clock(barHour(t))} ${barText(bar)}${lift}`;
+  return `${clock(barHour(hour))} ${why?.name ?? barText(bar)}${why ? '' : lift}`;
 }
 /** The open day and hour. */
-export const openWords = (bar: Bar): string => `${nameOf(dayOf(S.t))}, ${format().clock(S.t)}, ${barText(bar)}`;
+export function openWords(bar: Bar): string {
+  const day = dayOf(S.t);
+  const why = whyMissing(dayBars(day));
+  return `${nameOf(day)}, ${format().clock(S.t)}, ${why?.name ?? barText(bar)}`;
+}

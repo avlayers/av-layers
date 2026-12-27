@@ -38,7 +38,9 @@ const isSteady = (a: PointerEvent, b: PointerEvent): boolean =>
 function start(event: PointerEvent): void {
   cancelHold();
   const at = event.target as Element;
-  const element = at.closest<HTMLElement>('[data-hold],[data-explain]') ?? at.closest<HTMLElement>('[aria-label]');
+  const element =
+    at.closest<HTMLElement>('[data-hold],[data-explain]') ??
+    at.closest<HTMLElement>(':is(button, a, [role]:not([role=img], [role=group]))[aria-label]');
   if (!element || element.matches('[data-map]') || (isMouse(event) && !isSign(element))) return;
   from = event;
   const wait = isMouse(event) && explanationOf(element) ? REST_MS : HOLD_MS;

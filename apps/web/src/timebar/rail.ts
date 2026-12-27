@@ -183,7 +183,7 @@ export class Rail {
   /** An hour on the bar in words. `share` is its position, 0 to 1. */
   wordsAt(share: number): string {
     const [page, hour] = this.timeAt(clamp(share) * this.dayW);
-    return hourWords(hour, this.pages.bars(page));
+    return hourWords(firstBarDay() + page, hour);
   }
   /** The end of a drag. If the row is between two days, it scrolls to the open one, and the marker moves with it. */
   drop(): void {

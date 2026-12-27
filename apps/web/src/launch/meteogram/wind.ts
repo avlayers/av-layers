@@ -51,7 +51,9 @@ export const windRow: MakeRow = (day, ids) => {
   const numbers = (y: number): string =>
     hourNumbers(day, y + base, means, { value, ids }) +
     hourNumbers(day, y + base + LINE, gusts, { value, ids, isSecond: true });
-  const verdict = wind ? verdictAtLaunch(wind.speed, gust) : 'unknown';
+  /* the sign of a warning for the area has the verdict of its check */
+  const own = wind ? verdictAtLaunch(wind.speed, gust) : 'unknown';
+  const verdict = warningOf(day, ids) ? undefined : own;
   return { ...bars, base, verdict, draw: y => arrows(y) + bars.draw(y) + numbers(y) };
 };
 /** Only over flat ground, for a tow line through the lowest air. */

@@ -1,8 +1,9 @@
 /** The name or the explanation of what is under a finger that is held, or under the mouse. */
 import { describe, expect, it } from 'vitest';
+import { blank, type Reading } from '@av/feed';
 import { HOLD_MS } from '@av/map';
 import { S } from '../src/core/state.ts';
-import { DESKTOP, find, go, NOON, open, pass, PHONE, resize, settle, textOf } from './app.ts';
+import { changed, DESKTOP, find, go, NOON, open, pass, PHONE, resize, settle, textOf, use } from './app.ts';
 import { fillScreen, finger, pointer } from './hand.ts';
 
 fillScreen();
@@ -69,6 +70,41 @@ describe('a name', () => {
     tapOn(find('.sky svg'));
     expect([isTipShown(), S.page]).toEqual([false, 'windgram']);
     await pass(1000);
+  });
+  it.each([
+    ['.hours', 780],
+    ['.days', 820]
+  ])('stays, and nothing is dragged, if the finger slips after it has come: %s', async (bar, y) => {
+    await open('open:elfer');
+    const hand = finger(find(bar)).down(80, y);
+    await pass(1.2 * HOLD_MS);
+    hand.to(94, y);
+    await settle();
+    expect([isTipShown(), S.t]).toEqual([true, NOON]);
+    hand.up();
+  });
+  it('of a slider without explanations is its own, and the hold sets nothing', async () => {
+    await open();
+    S.map.wind = true;
+    await settle();
+    const { height } = S.map;
+    const hand = finger(find('[data-slide=height]')).down(20, 300);
+    await pass(1.2 * HOLD_MS);
+    hand.up();
+    expect([document.querySelector('.tip')!.textContent, S.map.height]).toEqual(['Wind altitude', height]);
+  });
+  it('of an hour without a signal is that of its day', async () => {
+    const off = (): Reading<never> => blank('offline');
+    use(changed({ week: off, hoursAt: off, launchHours: off }));
+    await open('open:elfer');
+    const hand = finger(find('.hours')).down(80, 780);
+    await pass(1.2 * HOLD_MS);
+    hand.up();
+    const hour = document.querySelector('.tip')!.textContent;
+    expect([hour, find('.hours').getAttribute('aria-valuetext')]).toEqual([
+      '09:00 No signal',
+      'Thursday 13, 13:00, No signal'
+    ]);
   });
   it('of a sign goes with it', async () => {
     await open('open:elfer');

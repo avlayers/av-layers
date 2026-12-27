@@ -46,9 +46,7 @@ function needsDirection({ pointerType }: PointerEvent, slide: HTMLElement, isOnP
 }
 /** A finger can also be there to ask what it is on. */
 const startSlide = (slide: HTMLElement, event: PointerEvent): Gesture | null =>
-  slide.dataset['explain'] !== undefined && event.pointerType !== 'mouse'
-    ? new WaitGesture(slide, event)
-    : SlideGesture.start(slide, event);
+  event.pointerType === 'mouse' || isOnGrip ? SlideGesture.start(slide, event) : new WaitGesture(slide, event);
 function finish(event: PointerEvent | null): void {
   const last = gesture;
   gesture = null;

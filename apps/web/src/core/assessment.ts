@@ -16,7 +16,8 @@ import {
   type Heights,
   type Pos,
   type Settled,
-  type Spot
+  type Spot,
+  isBare
 } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { Cache } from '@av/sky/cache';
@@ -50,7 +51,8 @@ export const bestFirst = by<{ readonly assessment: Assessment }>(
 );
 
 const assessments = new Cache<string, Assessment>(4000);
-const idOf = ({ id, aloft }: Spot): string => (aloft === undefined ? id : `${id}|${aloft}`);
+/** A launch whose ground has loaded is another one than before. */
+const idOf = (spot: Spot): string => [spot.id, spot.aloft ?? '', isBare(spot) ? 'bare' : ''].join('|');
 /** At the launch, or around the wing over a place. */
 const airspaceOf = (spot: Spot) =>
   spot.aloft === undefined ? airspaceAt(spot) : airspaceBetween(spot.at, spot.alt, [spot.aloft, spot.aloft]);
