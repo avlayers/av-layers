@@ -4,7 +4,7 @@ import { cloudBandTops, lowCloudBandTop, type LayerId } from '@av/contracts/laye
 import { cappedPeakNetClimbMps } from '@av/contracts/units';
 import { air, mixedUpTo, type Hour, type Level } from '@av/sky';
 import { clamp } from '@av/sky/math';
-import { SINK_RATE_MPS, STAR_RATING_PARAMETERS, usableLiftTopM } from '@av/soaring';
+import { shearedLift, SINK_RATE_MPS, STAR_RATING_PARAMETERS, usableLiftTopM } from '@av/soaring';
 import { sideOf, type Pair } from './frames.ts';
 import { checksIn } from './risks.ts';
 
@@ -104,8 +104,13 @@ function condensation({ derived }: PointFrame, read: ReadLayer): number | null {
 /** The base of cumulus, m. A cloud on the ground is fog, so it is not below the ground. */
 export const baseOver = (lcl: number, ground: number): number => Math.max(lcl, ground);
 const NO_CLOUDS = { overdeveloped: false, cloudCapped: false, cuPotentialM: null };
+/** Whether the wind tears the thermals, from the ratio of their updraft to the shear, if the API has it. */
+function shearIn({ derived }: PointFrame, climb: number | null, rain: number | null): Pick<Hour['lift'], 'torn'> {
+  const ratio = derived?.buoyancyShearRatio ?? null;
+  return ratio === null ? {} : { torn: shearedLift(climb, ratio, rain) };
+}
 /** Thermals with their cumulus. */
-function liftFrom(frame: PointFrame, build: PinnedBuild, ground: number, read: ReadLayer): Hour['lift'] {
+function cloudyLift(frame: PointFrame, build: PinnedBuild, ground: number, read: ReadLayer): Hour['lift'] {
   const { overdeveloped, cloudCapped, cuPotentialM } = frame.derived ?? NO_CLOUDS;
   const thermals = thermalsIn(frame, build, ground, read);
   const { velocity, top } = thermals;
@@ -125,6 +130,10 @@ function liftFrom(frame: PointFrame, build: PinnedBuild, ground: number, read: R
     cloudTop: Math.max(mixed ?? base, base + Math.max(0, cuPotentialM ?? 0)),
     clouds: overdeveloped ? 'spread' : 'cumulus'
   };
+}
+function liftFrom(frame: PointFrame, build: PinnedBuild, ground: number, read: ReadLayer): Hour['lift'] {
+  const lift = cloudyLift(frame, build, ground, read);
+  return { ...lift, ...shearIn(frame, lift.climb, read('precip-rate')) };
 }
 /** Tops of the low and the middle clouds above the ground, for models that do not tell them, m. */
 const USUAL_BANDS = { low: 2000, mid: 6000 };

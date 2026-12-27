@@ -81,6 +81,14 @@ describe('an hour from the API', () => {
         .clouds;
     expect([kindOf(2), kindOf(0)]).toEqual([null, 'none']);
   });
+  it('has sheared lift by the ratio of the API, and leaves it open without one', () => {
+    const tornAt = (buoyancyShearRatio?: number, rain = 0): boolean | undefined => {
+      const { derived } = frameOf('f1');
+      const change = { derived: { ...derived!, buoyancyShearRatio } } as unknown as Partial<PointFrame>;
+      return hourOf(frameOf('f1', { 'precip-rate': valid(rain) }, change))!.lift.torn;
+    };
+    expect([tornAt(0.3), tornAt(0.4), tornAt(0.3, 1), tornAt()]).toEqual([true, false, false, undefined]);
+  });
   it('has null for missing values', () => {
     const none = {
       'wind-gust-10m': { status: 'unavailable', value: null },

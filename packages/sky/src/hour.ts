@@ -87,6 +87,8 @@ export interface Hour {
     readonly clouds: 'none' | 'cumulus' | 'spread' | null;
     /** The air that carries the thermals. Without it their profile follows from the top and the climb rate. */
     readonly mixed?: Mixed;
+    /** The wind tears the thermals. Without it the shear between the levels decides. */
+    readonly torn?: boolean;
   };
   readonly levels: readonly Level[];
 }

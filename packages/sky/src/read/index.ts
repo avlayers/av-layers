@@ -84,7 +84,7 @@ function unplacedOf(hour: Hour, cloud: Cloud): Unplaced {
 
 /** A layer closer to the ground than this is fog and does not limit the lift, m. */
 const LOW_LAYER = 150;
-/** Lift is torn if the shear is this many times the threshold, or if it covers this share of the lift. */
+/** Lift is torn if the shear is this many times the threshold, or if it covers this share of the lift, unless the forecast tells it. */
 export const TORN = { times: 1.6, share: 0.45 };
 /** Usable lift. It ends below a closed cloud layer. */
 function liftOf(hour: Hour, decks: readonly Deck[], shear: readonly Band[]): Air['lift'] {
@@ -96,7 +96,9 @@ function liftOf(hour: Hour, decks: readonly Deck[], shear: readonly Band[]): Air
     top: Math.min(top, ...bases),
     climb,
     mixed: lift.mixed ?? mixedFor(top, ground, climb),
-    torn: shear.some(({ lo, hi, value }) => value >= R.shear * TORN.times || hi - lo > TORN.share * (top - ground))
+    torn:
+      lift.torn ??
+      shear.some(({ lo, hi, value }) => value >= R.shear * TORN.times || hi - lo > TORN.share * (top - ground))
   };
 }
 
