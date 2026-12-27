@@ -131,7 +131,7 @@ function liftOf({ ground, climb, cumulus, base, isRising, isStormy, top }: Air):
   return {
     top: isRising ? top : ground,
     climb,
-    base: hasCumulus || isStormy ? base : null,
+    base,
     cloudTop: hasCumulus ? base + tall : null,
     clouds: climb >= RULES.climbCloud && hasCumulus ? kind : 'none'
   };

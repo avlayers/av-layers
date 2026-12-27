@@ -27,6 +27,8 @@ const JET_KMH = 17;
 const JET_ALONG = 62;
 /** Below this climb rate there is no lift, m/s. */
 const MIN_CLIMB = 0.25;
+/** Thermals go this far above the height at which a glider stops climbing, m. */
+const OVERSHOOT = 250;
 
 /** 0 no storm, 1 growing, 2 rain behind the storm, 3 storm. */
 type StormLevel = 0 | 1 | 2 | 3;
@@ -168,9 +170,10 @@ export class Weather implements Terrain {
     const morning = 520 * (1 - smoothstep(9, 15, hourOfDay(t)));
     return mix(plain, alps, alpine(y)) - morning + 90 * wobble(x, y, 8) + twistOn(this.version, dayOf(t)).base;
   }
-  /** Cumulus cover, 0 to 1. */
+  /** Cumulus cover, 0 to 1. There is none before the thermals reach its base. */
   cumulus(x: number, y: number, t: number): number {
     if (this.storm(x, y, t) >= 2) return 0.95;
+    if (this.top(x, y, t) + OVERSHOOT < this.base(x, y, t)) return 0;
     return clamp(dayAt(t).cumulus * (0.35 + 0.9 * heating(hourOfDay(t))) * (1 + 0.5 * wobble(x, y, 11)));
   }
 
