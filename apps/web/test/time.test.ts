@@ -1,6 +1,6 @@
 /** The time bar: what it shows of an hour and of a day, its days in other seasons and time zones, and the trend since the last run. */
 import { describe, expect, it, vi } from 'vitest';
-import { blank, clockAt, ready, unserved, valueOf, type Feed, type LaunchWeek } from '@av/feed';
+import { blank, clockAt, LOADING, ready, unserved, valueOf, type Feed, type LaunchWeek } from '@av/feed';
 import { isInBox, type Spot } from '@av/pilot';
 import { createSampleFeed } from '@av/sample';
 import type { Hour } from '@av/sky';
@@ -251,6 +251,15 @@ describe('the trend of a day', () => {
   it('is up for a drier day and down for a wetter one', async () => {
     const source = rain((t, isBefore) => (t < 48 === isBefore ? 6 : 0));
     expect((await seen(source)).slice(0, 4)).toEqual(['up', 'up', 'down', 'down']);
+  });
+  it('loads the run before only once the newest one is complete', async () => {
+    const asked: unknown[] = [];
+    const week: Feed['week'] = (place, choice, first) => {
+      asked.push(choice.before);
+      return ready(valueOf(feed.week(place, choice, first))!, LOADING);
+    };
+    await seen(changed({ week }));
+    expect(new Set(asked)).toEqual(new Set([undefined]));
   });
   it('waits for the run before, compares runs of one model, and loads none with data saver', async () => {
     const both = rain((_t, isBefore) => (isBefore ? 6 : 0));
