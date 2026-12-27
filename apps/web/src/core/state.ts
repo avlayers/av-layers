@@ -32,7 +32,7 @@ const PANES: Readonly<Record<Pane, PanePlace>> = {
   layers: { isPicker: true },
   glide: {},
   route: {},
-  zone: { drawsOnMap: true },
+  zone: {},
   frame: { drawsOnMap: true }
 };
 const isPane = (pane: Pane | null, is: keyof PanePlace): boolean => pane !== null && PANES[pane][is] === true;

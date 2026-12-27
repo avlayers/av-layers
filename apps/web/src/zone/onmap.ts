@@ -1,15 +1,15 @@
 /** The selected zone and the line of the cut on the map. */
 import { valueOf } from '@av/feed';
-import { strokeOn, type Stage } from '@av/map';
-import { step } from '@av/pilot';
+import { strokeOn, type MapDrag, type Stage } from '@av/map';
+import { bearing, step, type Pos } from '@av/pilot';
 import { drawn } from '@av/tokens';
-import { closePane } from '../core/navigation.ts';
+import { render } from '../core/frames.ts';
 import { S } from '../core/state.ts';
 import { airspaceInks, shapeOf } from '../map/lines.ts';
 import { tool } from '../map/tools.ts';
+import { turnTo } from './commands.ts';
 import { cutNow, HALF, zoneIn } from './cut.ts';
 
-type Point = readonly [x: number, y: number];
 const { cut: LINE } = drawn;
 function drawZone(stage: Stage): void {
   const cut = valueOf(cutNow());
@@ -29,30 +29,36 @@ function drawZone(stage: Stage): void {
     pen.stroke(border);
   });
 }
-function drawDot(c: CanvasRenderingContext2D, at: Point, r: number, [fill, rim]: readonly [string, string]): void {
-  c.beginPath();
-  c.arc(...at, r, 0, 2 * Math.PI);
-  c.fillStyle = fill;
-  c.fill();
-  c.lineWidth = LINE.rim;
-  c.strokeStyle = rim;
-  c.stroke();
-}
+/** Turns the cut around its middle. */
+const dragEnd = (middle: Pos): MapDrag => ({
+  move(to) {
+    turnTo(bearing(middle, to));
+    render();
+  }
+});
 tool('zone', {
-  tap: closePane,
+  take: mark => (mark === 'cut-end' && S.zone ? dragEnd(S.zone.at) : null),
   under(stage) {
     if (!S.zone) return;
     const { at, azimuth } = S.zone;
     drawZone(stage);
     const c = stage.sheet('lines');
-    const from = stage.at(...step(at, azimuth, -HALF));
-    const to = stage.at(...step(at, azimuth, HALF));
     c.lineCap = 'round';
     c.beginPath();
-    c.moveTo(...from);
-    c.lineTo(...to);
+    c.moveTo(...stage.at(...step(at, azimuth, -HALF)));
+    c.lineTo(...stage.at(...step(at, azimuth, HALF)));
     strokeOn(c, LINE);
-    drawDot(c, to, 6, [LINE.color, LINE.paper]);
-    drawDot(c, stage.at(...at), 6.5, [LINE.paper, LINE.color]);
+    c.beginPath();
+    c.arc(...stage.at(...at), LINE.dot, 0, 2 * Math.PI);
+    c.fillStyle = LINE.paper;
+    c.fill();
+    c.lineWidth = LINE.rim;
+    c.strokeStyle = LINE.color;
+    c.stroke();
+  },
+  marks() {
+    if (!S.zone) return [];
+    const end = step(S.zone.at, S.zone.azimuth, HALF);
+    return [{ id: 'cut-end', at: end, kind: 'middle', act: null, name: 'Direction of the side view' }];
   }
 });

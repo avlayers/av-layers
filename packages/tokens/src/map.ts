@@ -156,6 +156,6 @@ export const drawn = {
     line: { color: light.plan, width: 1.3, halo: fade(WHITE, 0.6), haloWidth: 3 },
     number: { font: font('strong', 'xs'), color: light['plan-edge'], halo: PALE, haloWidth: 3.4 }
   },
-  cut: { color: NAVY, width: 3, halo: PALE, haloWidth: 7, paper: WHITE, rim: 2.5 },
+  cut: { color: NAVY, width: 3, halo: PALE, haloWidth: 7, paper: WHITE, rim: 2.5, dot: 6.5 },
   frame: { color: light.plan, width: 4, corner: 8, veil: fade(NAVY, 0.42) }
 } as const;

@@ -1,4 +1,4 @@
-/** Airspace in the 3D view: walls that follow the ground, and floors above it. */
+/** Airspace in the 3D view: walls that follow the ground, and floors above it. The zone of the open side view is there also without the others. */
 import { bordersOf, valueOf, type Airspace } from '@av/feed';
 import { area as fill, FINE, line, quad, type Corners, type FrameContext, type Vec3, type World } from '@av/map/relief';
 import { areasOf, limitsOver, type Pos } from '@av/pilot';
@@ -6,7 +6,9 @@ import { Cache } from '@av/sky/cache';
 import { mix } from '@av/sky/math';
 import { objects3d } from '@av/tokens';
 import { feed } from '../../core/feed.ts';
+import { S, usedPane } from '../../core/state.ts';
 import { airspaceInks } from '../../map/lines.ts';
+import { cutNow, zoneIn } from '../../zone/cut.ts';
 import { inked, type SceneObjects } from './shared.ts';
 
 /** The picture of the airspace ends at this height, m above the sea. */
@@ -15,9 +17,14 @@ const HIGHEST = 4600;
 const FLOATS = 1000;
 /** Length of one piece of a wall, world units. */
 const PIECE = 14;
-function inksOf({ kind }: Airspace) {
+/** The zone of the open side view. */
+function openZone(): Airspace | null {
+  const cut = usedPane(S) === 'zone' ? valueOf(cutNow()) : null;
+  return (cut && zoneIn(cut)?.zone) ?? null;
+}
+function inksOf({ kind }: Airspace, isOpen: boolean) {
   const { color } = airspaceInks()[kind];
-  const { area, edge } = objects3d.airspace;
+  const { area, edge } = objects3d.airspace[isOpen ? 'open' : 'all'];
   return { area: inked({ ...area, color }), edge: inked({ ...edge, color }) };
 }
 
@@ -53,8 +60,8 @@ const wallAlong = (border: readonly Pos[], zone: Airspace, world: World): readon
       endsAt([mix(from[0], to[0], n / pieces), mix(from[1], to[1], n / pieces)], zone, world)
     );
   });
-function shapeOf(zone: Airspace, world: World): Shape {
-  const { area } = inksOf(zone);
+function shapeOf(zone: Airspace, world: World, isOpen: boolean): Shape {
+  const { area } = inksOf(zone, isOpen);
   const areas: Corners = [];
   const edges: Edge[] = [];
   const [x, y] = world.middle;
@@ -85,12 +92,16 @@ const shapes = new Cache<string, Shape>(200);
 export function airspace({ flat }: SceneObjects, context: FrameContext): void {
   const { world } = context;
   const zones = valueOf(feed().airspace(world.box(FINE * 1.4))) ?? [];
+  const open = openZone()?.id;
   /* edges are drawn over all areas */
   const lines: Corners = [];
   for (const zone of zones) {
-    if (!zone.floor.overGround && zone.floor.metres >= HIGHEST) continue;
-    const { areas, edges } = shapes.of(zone.id, () => shapeOf(zone, world), [zone, world, airspaceInks()]);
-    const { edge } = inksOf(zone);
+    const isOpen = zone.id === open;
+    const isOver = !zone.floor.overGround && zone.floor.metres >= HIGHEST;
+    if (isOver || !(isOpen || S.map.airspace)) continue;
+    const make = (): Shape => shapeOf(zone, world, isOpen);
+    const { areas, edges } = shapes.of(zone.id, make, [zone, world, airspaceInks(), isOpen]);
+    const { edge } = inksOf(zone, isOpen);
     for (const value of areas) flat.push(value);
     for (const [from, to] of edges) line(lines, from, to, edge, context);
   }

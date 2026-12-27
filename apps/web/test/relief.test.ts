@@ -73,15 +73,15 @@ describe('opens and closes', () => {
     await rest();
     expect([flat === '', pins() === flat]).toEqual([false, false]);
   });
-  it('for a pane that draws on the flat map', async () => {
-    for (const [pane, act] of [
-      ['open:elfer', 'zone:'],
-      ['route', 'route-draw']
+  it('for a route that is drawn on the flat map, but not for the cut through the airspace', async () => {
+    for (const [pane, act, isIn3d] of [
+      ['open:elfer', 'zone:', true],
+      ['route', 'route-draw', false]
     ] as const) {
       await open(pane, 'relief');
       expect(isMapCovered()).toBe(true);
       await go(act);
-      expect([S.relief, isMapCovered()], act).toEqual([null, false]);
+      expect([S.relief === 'open', isMapCovered()], act).toEqual([isIn3d, isIn3d]);
     }
   });
 });

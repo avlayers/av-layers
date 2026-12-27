@@ -31,7 +31,7 @@ define({
 });
 /** The cut turns in steps of this angle, degrees. */
 const TURN = 15;
-const turnTo = (degrees: number): void => {
+export const turnTo = (degrees: number): void => {
   if (S.zone) S.zone = { ...S.zone, azimuth: (Math.round(degrees / TURN) * TURN + 360) % 360 };
 };
 slider('azimuth', {

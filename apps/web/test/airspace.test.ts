@@ -7,6 +7,8 @@ import { blow } from '../../../packages/pilot/test/noon.ts';
 import { airspaceAt } from '../src/core/airspace.ts';
 import { assess } from '../src/core/assessment.ts';
 import { S } from '../src/core/state.ts';
+import { mapStage } from '../src/map/MapView.tsx';
+import { finger } from './hand.ts';
 import { calm, calmWeek, STORM } from './weather.ts';
 import { changed, eachHour, feed, find, go, has, headMark, headText, NOON, open, settle, textOf, use } from './app.ts';
 
@@ -151,6 +153,24 @@ describe('the cut through the airspace', () => {
     S.t = 22;
     await settle();
     expect(headText()).toBe('No-go, Night');
+  });
+  it('turns with the end of its line on the map, and is the same after a look at another place', async () => {
+    inZones([zone()]);
+    await openCut();
+    const stage = mapStage()!;
+    const [x, y] = stage.at(...S.zone!.at);
+    finger(find('[data-id="cut-end"]'))
+      .down(100, 100)
+      .to(x + 40, y + 2)
+      .to(x + 90, y + 2)
+      .up();
+    await settle();
+    expect(S.zone!.azimuth).toBe(90);
+    const { zone: turned } = S;
+    await go(`tap:${ELFER[0]},${ELFER[1] - 60}`);
+    expect(S.pane).toBe('launch');
+    await go('leave');
+    expect([S.pane, S.zone]).toEqual(['zone', turned]);
   });
   it('opens the zone over the place, and distinguishes two with the same name', async () => {
     const [x, y] = ELFER;

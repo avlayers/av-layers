@@ -29,7 +29,12 @@ export const objects3d = {
     line: { opacity: 1, width: 0.0045 },
     area: { opacity: 0.2 }
   },
-  airspace: { edge: { opacity: 0.8, width: 0.0016 }, area: { opacity: 0.13 } },
+  airspace: {
+    all: { edge: { opacity: 0.8, width: 0.0016 }, area: { opacity: 0.13 } },
+    open: { edge: { opacity: 1, width: 0.004 }, area: { opacity: 0.18 } }
+  },
+  /** The side view through the airspace. */
+  cut: { halo: { color: WHITE, opacity: 0.95, width: 0.0075 }, line: { color: NAVY, opacity: 1, width: 0.0038 } },
   rain: { color: '#336194', opacity: 0.34, width: 0.0011 },
   /** A streak of wind, from its pointed start. */
   streak: { color: WHITE, opacity: 0.85, width: 0, end: 0.0021 }
