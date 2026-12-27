@@ -36,10 +36,12 @@ const utcHour = (frame: PointFrame) => new Date(frame.validTime).getUTCHours();
 
 /** The forecast API over `runs` (newest first), with launch files that hold the runs' own point forecasts. */
 function api(edit: Edit, { runs = [build], kept, without = [], gone = [], leaveOut = () => false, failTile = () => false, failLatest, unrated = () => false }: { runs?: PinnedBuild[]; kept?: PinnedBuild[]; without?: PinnedBuild[]; gone?: PinnedBuild[]; failTile?: (x: number) => boolean; failLatest?: string; unrated?: (run: PinnedBuild, launch: NearLaunch) => boolean; leaveOut?: (run: PinnedBuild, launch: NearLaunch) => boolean } = {}) {
+  // The calls the tool makes: a tile's own forecast reads, made to build it, are not among them.
   const calls: string[] = [];
+  let building = 0;
   const client = new LaunchClient({ baseUrl: 'https://api.test', now: () => now, fetchImpl: async input => {
     const url = new URL(String(input)), [, , , model, , id] = url.pathname.split('/'), run = runs.find(item => item.manifest.model === model && (!id || item.manifest.buildId === id))!;
-    calls.push(url.pathname);
+    if (!building) calls.push(url.pathname);
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
     if (url.pathname.startsWith('/v1/history/')) {
       if (!runs.some(item => item.manifest.model === model) || kept === undefined) return json({ type: 'urn:windy-av:not-found', title: 'not-found', status: 404 }, 404);
@@ -59,7 +61,9 @@ function api(edit: Edit, { runs = [build], kept, without = [], gone = [], leaveO
       if (without.includes(run)) return json({ title: 'launches-not-ready' }, 404);
       const { launches } = await nearbyLaunches(options.appOrigin, place, 20, undefined, signal);
       const members = launches.filter(launch => { const { x, y } = launchTileAt(launch.lat, launch.lon); return x === Number(tile[1]) && y === Number(tile[2]) && !leaveOut(run, launch); });
-      return members.length ? new Response(await tileOf(run, members) as Uint8Array<ArrayBuffer>) : json({ title: 'no-launches' }, 404);
+      if (!members.length) return json({ title: 'no-launches' }, 404);
+      building++;
+      try { return new Response(await tileOf(run, members) as Uint8Array<ArrayBuffer>); } finally { building--; }
     }
     if (/\/(sample|profile)$/.test(url.pathname)) {
       const body = fixturePointFetch(run, url.href) as { frames: PointFrame[] }, at = { lat: Number(url.searchParams.get('lat')), lon: Number(url.searchParams.get('lon')) };
@@ -751,6 +755,27 @@ describe('past days', () => {
     await expect(find(good, { date: '2026-11-01', issued_days_before: 1 }, { kept: [build] }, tomorrow)).rejects.toThrow('is not kept yet: ask dates up to 2026-10-31');
     // Asked without days, the range stops at the last day that run can speak for.
     expect((await find(good, { date: '2026-10-31', issued_days_before: 1, days: undefined }, { kept: [build] }, tomorrow)).answer.days.map(day => day.date)).toEqual(['2026-10-31']);
+  });
+
+  it('gives a past day at a named launch from its kept launch file, as find judged it', async () => {
+    const { client, calls } = api(good, { kept: [build] }), { answer } = await find(good, {}, { kept: [build] }, later);
+    const best = (answer.days[0] as { groups: { launches: { name: string; lat: number; lon: number; windows: unknown }[] }[] }).groups[0]!.launches[0]!;
+    const point = await pointForecast(client, { lat: best.lat, lon: best.lon, date: '2026-10-30', days: 1 }, { ...options, now: () => later });
+    expect(point).toMatchObject({ basis: 'forecast_not_observed', model: 'gfs', kept_since: '2026-10-30', not_kept_fields: expect.arrayContaining(['cloud_mid_pct', 'column']),
+      runs: { [build.manifest.buildId]: { model: 'gfs', basis: 'forecast_not_observed' } }, days: [{ date: '2026-10-30', kind: 'map', run: build.manifest.buildId, basis: 'forecast_not_observed', lead_hours: 12 }] });
+    const [day] = point.days as unknown as { windows: { from: string; to: string; stars: number }[]; hours: { wind_750m_above_model_ground: unknown; past?: boolean }[]; app_url?: string }[];
+    expect(day!.windows[0]).toMatchObject((best.windows as { from: string; to: string; stars: number }[])[0]!);
+    // The 750 m wind is in the launch file; no hour is "over".
+    expect(day!.hours.every(hour => hour.wind_750m_above_model_ground !== null && !hour.past)).toBe(true);
+    expect(day).not.toHaveProperty('app_url');
+    expect(calls.filter(path => /\/(sample|profile|series|latest)/.test(path))).toEqual([]);
+  });
+
+  it('keeps past days at named launches only, and says the nearest', async () => {
+    const { client, calls } = api(good, { kept: [build] });
+    const point = await pointForecast(client, { lat: 46.5, lon: 10, date: '2026-10-30', days: 1 }, { ...options, now: () => later });
+    expect(point).toMatchObject({ reason: 'past_days_kept_at_named_launches', nearest_launch: { name: expect.any(String), distance_km: expect.any(Number) }, days: [{ date: '2026-10-30', kind: 'not_kept' }] });
+    expect(calls).toEqual([]);
   });
 
   it('judges a run made during the day only from its first hour', async () => {
