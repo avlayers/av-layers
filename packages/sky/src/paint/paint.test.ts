@@ -140,7 +140,7 @@ it('every hour can be drawn as a picture, a field and a sounding', () => {
           y,
           lo: h.ground,
           hi: h.ground + 3400,
-          degrees: t => String(t)
+          isotherms: [-20, -10, 10, 20].map(level => ({ level, text: `${level}°` }))
         }
       );
       sound(c.art, what);
@@ -158,7 +158,7 @@ it('the trigger temperature is that of the valley, whatever ground the model has
     return { ...air, ground, temp: at.temp, dew: at.dew, levels: air.levels.filter(({ z }) => z > ground) };
   };
   const trigger = (ground: number): number => {
-    const frame = { id: 'c', x0: 0, x1: 300, y: (z: number) => 300 - z / 20, lo: VALLEY, hi: 4000, degrees: String };
+    const frame = { id: 'c', x0: 0, x1: 300, y: (z: number) => 300 - z / 20, lo: VALLEY, hi: 4000, isotherms: [] };
     return paintColumn(read({ ...morning(ground), lift: NO_LIFT }), hill(VALLEY, { launch: 1500 }), frame).trigger!
       .temp;
   };

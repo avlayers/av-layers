@@ -24,6 +24,8 @@ export const DEGREES: Record<Units['temp'], { readonly factor: number; readonly 
 /** Displayed steps, in the units: of 1 or more, or of 0.1. */
 const WIND_STEP: Record<Units['wind'], number> = { 'km/h': 1, mph: 1, kt: 1, 'm/s': 0.1 };
 const CLIMB_STEP: Record<Units['climb'], number> = { 'm/s': 0.1, 'ft/min': 10, kt: 0.1 };
+/** Distances between round heights on an axis, in the units. */
+const TICKS: Record<Units['height'], readonly number[]> = { m: [500, 1000, 2000], ft: [1000, 3000, 6000] };
 /** Round heights above a tow field, denser near the ground. */
 const LOW_HEIGHTS: Record<Units['height'], readonly number[]> = {
   m: [100, 300, 500, 1000, 2000],
@@ -105,10 +107,10 @@ export function formatter(units: Units) {
     rise: (m: number): string => `${up(m)} ${units.height}`,
     /** Short label for a narrow axis. */
     axis: (m: number): string => (feet ? `${Math.round((m * FT) / 1000)}k` : String(Math.round(m))),
-    /** Round heights between `low` and `high` for an axis: every 1,000 m or 3,000 ft, or every 500 m or 1,000 ft. */
-    ticks: (low: number, high: number, isFine = false): number[] => {
-      const steps = feet ? [3000 / FT, 1000 / FT] : [1000, 500];
-      const every = steps[Number(isFine)]!;
+    /** Round heights between `low` and `high` for an axis, at least `apart` from each other, m. */
+    ticks: (low: number, high: number, apart: number): number[] => {
+      const steps = TICKS[units.height].map(step => (feet ? step / FT : step));
+      const every = steps.find(step => step >= apart) ?? steps.at(-1)!;
       const out: number[] = [];
       for (let z = Math.ceil((low + 1) / every) * every; z < high; z += every) out.push(z);
       return out;
@@ -139,10 +141,10 @@ export function formatter(units: Units) {
     /** Without and with the letter of the unit. */
     degrees,
     temp: (c: number): string => `${degrees(c)}${units.temp.slice(1)}`,
-    /** Round temperatures for the lines of a chart, °C, and their labels. */
-    isotherms: Array.from({ length: 15 }, (_, i) => {
-      const value = (i - 6) * (units.temp === '°F' ? 10 : 5) + (units.temp === '°F' ? 32 : 0);
-      return { level: (value - atZero) / perDegree, text: `${value}°` };
+    /** Round temperatures for the lines of a chart without the freezing level, °C, and their labels. `isMain`: every second one. */
+    isotherms: Array.from({ length: 17 }, (_, i) => {
+      const value = (i - 8) * (units.temp === '°F' ? 10 : 5) + (units.temp === '°F' ? 32 : 0);
+      return { level: (value - atZero) / perDegree, text: `${value}°`, isMain: i % 2 === 0 };
     }).filter(({ level }) => level !== 0),
     /** A difference in temperature, with a decimal for small values. */
     warmer(c: number): string {

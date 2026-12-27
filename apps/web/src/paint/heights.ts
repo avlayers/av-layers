@@ -2,6 +2,7 @@
 import { f } from '@av/sky/math';
 import { path, words } from '@av/sky/svg';
 import { format } from '../core/format.ts';
+import { ticksOn } from './ticks.ts';
 
 interface Paper {
   readonly w: number;
@@ -10,15 +11,12 @@ interface Paper {
   readonly hi: number;
   y(z: number): number;
 }
-/** Least distance between two lines, and from a line to the marks at the top and to the lower edge, px. */
-const APART = 30;
+/** Least distance from a line to the marks at the top, and to the lower edge, px. */
 const TOP = 36;
 const FOOT = 14;
-const HALF = 500;
 export function heightLines({ w, lo, hi, y }: Paper): string {
-  const { axis, ticks } = format();
-  const isFine = y(lo) - y(lo + HALF) >= APART;
-  const lines = ticks(lo, hi, isFine)
+  const { axis } = format();
+  const lines = ticksOn(lo, y, lo, hi)
     .map(z => ({ at: y(z), text: axis(z) }))
     .filter(({ at }) => at > TOP && at < y(lo) - FOOT);
   return (

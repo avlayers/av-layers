@@ -1,6 +1,6 @@
 /** The sounding of the current hour, on the same scale of heights as the day, with the wind beside it. */
 import type { Spot } from '@av/pilot';
-import { paintColumn, RULES, verdictOf, type Air, type Column } from '@av/sky';
+import { paintColumn, type Air, type Column } from '@av/sky';
 import { clamp, f } from '@av/sky/math';
 import { drawing, path, placed, rect, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
@@ -10,17 +10,15 @@ import { format, heightText } from '../core/format.ts';
 import { beat } from '../core/frames.ts';
 import { S } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
-import { windBetween } from '../paint/moment.ts';
-import { airOf, placeOf, strainAt } from '../paint/place.ts';
+import { momentOf } from '../paint/moment.ts';
+import { airOf, placeOf } from '../paint/place.ts';
 import { GUTTER, ring } from '../paint/sheet.ts';
-import { axisButton, emptySky, heightAt, paperOf, windHeights } from '../paint/sky/index.ts';
-import { windChip } from '../paint/windchip.ts';
+import { axisButton, emptySky, heightAt, paperOf, winds } from '../paint/sky/index.ts';
 import { wing } from '../paint/wing.ts';
 
-/** Width of the column of winds, px. */
+/** Width of the column of winds, and the space above and below it, px. */
 const WINDS = 62;
-/** Least distance of a wind from the one of the launch, px. */
-const FROM_LAUNCH = 23;
+const AROUND = { top: 10, bottom: 14 };
 
 /** The top of the lift, with its height on the side that has room. */
 function topArt(spot: Spot, { top, climb }: NonNullable<Air['lift']>, x: number, y: number, isRight: boolean): string {
@@ -59,13 +57,7 @@ export function sounding(spot: Spot, w: number, h: number): string {
     y,
     lo,
     hi,
-    degrees: format().degrees
-  });
-  const isFree = (z: number): boolean => scale.flat || Math.abs(y(z) - y(spot.alt)) > FROM_LAUNCH;
-  const winds = [...windHeights(paper).filter(isFree), ...(scale.flat ? [] : [spot.alt])].map(z => {
-    const at = y(z);
-    const wind = windBetween(spot, z === spot.alt ? z + RULES.overLaunch : z, S.t);
-    return wind && at >= 10 && at <= h - 14 ? windChip(w, at, -1, wind, verdictOf(strainAt(spot)(z, wind.speed))) : '';
+    isotherms: format().isotherms.filter(({ isMain }) => isMain)
   });
   const top =
     thermal !== null && air.lift
@@ -74,7 +66,8 @@ export function sounding(spot: Spot, w: number, h: number): string {
   const at = f(y(cursorOver(spot) ?? spot.alt));
   const line = path('cursor-line', `M${GUTTER} ${at}H${w}`);
   const label = `Sounding for ${spot.name}: temperature red, dew point blue. Vertical: dry-adiabatic`;
-  const parts = [behind, art, before, line, top, trigger ? triggerArt(trigger, right) : '', ...winds];
+  const beside = winds(paper, { x: w, side: -1, t: S.t, now: momentOf(spot, S.t) }, AROUND);
+  const parts = [behind, art, before, line, top, trigger ? triggerArt(trigger, right) : '', beside];
   /* the ring is over the button of the scale */
   return drawing(
     'sky-art',

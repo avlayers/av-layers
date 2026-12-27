@@ -85,11 +85,10 @@ const rotorArt = ({ wave, x, y }: Paper): string =>
       return group('', sign, { hold: 'Rotor: severe turbulence' });
     })
     .join('');
-/** Every second round height has a line and a number. */
+/** Lines at round heights, at least this far apart, m. */
+const APART = 1500;
 function heightArt({ wide, y }: Paper): string {
-  const ticks = format()
-    .ticks(LOW, HIGH)
-    .filter((_, i) => i % 2);
+  const ticks = format().ticks(LOW, HIGH, APART);
   const number = (z: number): string =>
     words('label', GUTTER - 6, y(z) + 5, format().axis(z), { size: 'xs', anchor: 'end' });
   return path('grid-line', ticks.map(z => `M${GUTTER} ${f(y(z))}h${wide}`).join('')) + ticks.map(number).join('');

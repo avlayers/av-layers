@@ -1,4 +1,4 @@
-/** Beside the time line: the wind by height on one side, the top of the lift on the other. */
+/** The wind by height as a column of chips, and beside the time line also the top of the lift. */
 import { isLifting, windVerdict } from '@av/pilot';
 import { verdictOf, type Wind } from '@av/sky';
 import { placed, words } from '@av/sky/svg';
@@ -18,15 +18,21 @@ interface Line {
   readonly t: number;
   readonly now: Moment;
 }
-/** Least distance of a chip from the upper and the lower edge, and from the one of the launch, px. */
-const MARGIN = { top: 38, bottom: 24 };
+/** Least distance of a chip from the upper and the lower edge, px. */
+interface Margin {
+  readonly top: number;
+  readonly bottom: number;
+}
+/** With rows above and below the weather. */
+const ROWS: Margin = { top: 38, bottom: 24 };
+/** Least distance of a chip from the one of the launch, px. */
 const FROM_LAUNCH = 23;
-function winds(paper: Paper, { x, side, t, now }: Line): string {
+export function winds(paper: Paper, { x, side, t, now }: Line, margin: Margin): string {
   const { spot, scale, h, y } = paper;
   const strain = strainAt(spot);
   const chip = (z: number, wind: Wind | null, gust?: number | null): string => {
     const at = y(z);
-    if (!wind || at < MARGIN.top || at > h - MARGIN.bottom) return '';
+    if (!wind || at < margin.top || at > h - margin.bottom) return '';
     const judged = gust === undefined ? verdictOf(strain(z, wind.speed)) : windVerdict(limitsNow(), wind.speed, gust);
     return windChip(x, at, side, wind, judged, gust);
   };
@@ -55,4 +61,4 @@ function lift({ spot, scale, y }: Paper, { x, side, now }: Line): string {
     (hasBase ? words('number', x - side * 10, y(base) + 13, heightText(base, spot), { ...anchor, size: 'sm' }) : '')
   );
 }
-export const ladder = (paper: Paper, line: Line): string => winds(paper, line) + lift(paper, line);
+export const ladder = (paper: Paper, line: Line): string => winds(paper, line, ROWS) + lift(paper, line);

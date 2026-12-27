@@ -242,9 +242,10 @@ describe('the sounding', () => {
     }));
     const [own] = /^\d+/.exec(rows['Wind at launch']!)!;
     await go('page:sounding');
-    const speeds = textsOf('[aria-label^="Sounding"] .on-plate');
-    expect(speeds).toContain(own);
-    expect(new Set(speeds.map(Number).filter(speed => speed > 10)).size).toBeGreaterThan(3);
+    /* the wind at launch has its gusts beside it */
+    const speeds = textsOf('[aria-label^="Sounding"] .on-plate').map(text => parseInt(text, 10));
+    expect(speeds).toContain(Number(own));
+    expect(new Set(speeds.filter(speed => speed > 10)).size).toBeGreaterThan(3);
   });
   it('has the freezing level of every hour, and the pressure at sea level', async () => {
     use(

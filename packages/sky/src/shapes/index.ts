@@ -5,7 +5,7 @@ export { BOLT, bolt, stormCeiling, tower } from './tower.ts';
 export { fall, flake, strengthOf } from './fall.ts';
 export { flag, fog, ground, launchDot, smoke, sockFromEnd, windsock } from './ground.ts';
 export { arrow, barb, barbKnots, barbPath } from './wind.ts';
-export { airspace, climbArrows, inversion, sinking, updraft, waves } from './air.ts';
+export { airspace, climbArrows, inversion, sinking, updraft, waves, zoneArt } from './air.ts';
 export { plate, plateWidth, ROOM, type PlateLook } from './plate.ts';
 export { widthOf } from '../svg.ts';
 export { flat, heightOn, polyline, smooth, through, type Pt } from './line.ts';

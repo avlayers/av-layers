@@ -73,7 +73,26 @@ export function inversion(id: string, { edge, above, below, strength, onGround }
   return `${held ?? ''}${glow}${path('', strip(above, edge), { fill: `${id}g` })}${path('inversion', through(edge), { strength })}`;
 }
 
-/** Airspace over a place: its floor, or its ceiling if it starts at the ground. */
+interface ZoneBox {
+  readonly x: number;
+  readonly width: number;
+  readonly top: number;
+  readonly foot: number;
+  /** The limit that one would reach: from below the floor, from above the ceiling. None if it is outside of the picture. */
+  readonly edge: 'top' | 'foot' | null;
+}
+/** Distance of the band inside of a limit, px. */
+const INSIDE = 4;
+/** The tint of an airspace, and one of its limits. */
+export function zoneArt(kind: string, { x, width, top, foot, edge }: ZoneBox): string {
+  const is = { zone: kind };
+  const area = rect('airspace-area', { x, y: top, width, height: foot - top }, is);
+  if (!edge) return area;
+  const [at, inside] = edge === 'top' ? [top, INSIDE] : [foot, -INSIDE];
+  const line = (name: string, y: number): string => path(name, `M${f(x)} ${f(y)}h${f(width)}`, is);
+  return area + line('airspace-band', at + inside) + line('airspace-edge', at);
+}
+/** Airspace over a place. */
 export function airspace(
   zones: readonly Zone[] = [],
   y: (z: number) => number,
@@ -83,14 +102,11 @@ export function airspace(
 ): string {
   const zone = ({ from, to, kind }: Zone): string => {
     if (from >= hi || to <= lo) return '';
+    const isGrounded = from <= lo;
     const top = Math.max(-2, y(Math.min(to, hi + 200)));
     const foot = y(Math.max(from, lo - 400));
-    const isGrounded = from <= lo;
-    const edge = isGrounded ? top : foot;
-    const area = rect('airspace-area', { y: top, width, height: foot - top }, { zone: kind });
-    if (isGrounded && to >= hi) return area;
-    const band = path('airspace-band', `M0 ${f(edge + (isGrounded ? 4 : -4))}H${f(width)}`, { zone: kind });
-    return area + band + path('airspace-edge', `M0 ${f(edge)}H${f(width)}`, { zone: kind });
+    const edge = isGrounded ? 'top' : 'foot';
+    return zoneArt(kind, { x: 0, width, top, foot, edge: isGrounded && to >= hi ? null : edge });
   };
   return zones.map(zone).join('');
 }

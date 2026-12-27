@@ -26,7 +26,8 @@ import { paperOf, type Paper } from './paper.ts';
 import { roofs } from './roofs.ts';
 
 export { climbChip, climbRow, coverRow, warmthRow } from './edges.ts';
-export { heightAt, paperOf, peakOf, scaleOf, windHeights } from './paper.ts';
+export { winds } from './ladder.ts';
+export { heightAt, paperOf, peakOf, scaleOf } from './paper.ts';
 export { axisButton } from './axis.ts';
 export { cameraAt, type Change, type Shown, type Strip } from './camera.ts';
 

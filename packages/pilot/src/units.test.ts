@@ -97,8 +97,15 @@ describe('numbers in the units of the pilot', () => {
     expect(formatter({ ...METRIC, wind: 'm/s' }).turns.wind).toBe(0.5);
   });
   it('have ticks at round heights', () => {
-    expect(metric.ticks(900, 3100)).toEqual([1000, 2000, 3000]);
-    expect(imperial.ticks(900, 3100)).toHaveLength(3);
+    expect([400, 700, 1500].map(apart => metric.ticks(900, 3100, apart))).toEqual([
+      [1000, 1500, 2000, 2500, 3000],
+      [1000, 2000, 3000],
+      [2000]
+    ]);
+    expect([300, 400].map(apart => imperial.ticks(900, 3100, apart).map(imperial.axis))).toEqual([
+      ['3k', '4k', '5k', '6k', '7k', '8k', '9k', '10k'],
+      ['3k', '6k', '9k']
+    ]);
     expect(metric.lowTicks.map(metric.up)).toEqual(['100', '300', '500', '1000', '2000']);
     expect(imperial.lowTicks.map(imperial.up)).toEqual(['300', '1000', '1500', '3000', '6000']);
   });

@@ -19,8 +19,8 @@ interface ColumnFrame {
   readonly y: (height: number) => number;
   readonly lo: number;
   readonly hi: number;
-  /** °C in the unit of the pilot, without its name. */
-  readonly degrees: (celsius: number) => string;
+  /** Round temperatures with a line, °C, and their labels. The freezing level always has one. */
+  readonly isotherms: readonly { readonly level: number; readonly text: string }[];
 }
 export interface Column {
   readonly art: string;
@@ -101,9 +101,9 @@ interface Isotherm {
   readonly line: string;
   readonly label: string;
 }
-/** A line of equal temperature. That of 0 °C is the freezing level. */
-function isotherm({ frame, foot, x }: Sounding, temp: number): Isotherm | null {
-  const { x0, x1, y, hi, degrees } = frame;
+/** A line of equal temperature. The one without a text is the freezing level. */
+function isotherm({ frame, foot, x }: Sounding, temp: number, text = ''): Isotherm | null {
+  const { x0, x1, y, hi } = frame;
   const low: Pt = [x(temp, foot), y(foot)];
   const high: Pt = [x(temp, hi), y(hi)];
   if (high[0] < x0 || low[0] > x1) return null;
@@ -113,14 +113,16 @@ function isotherm({ frame, foot, x }: Sounding, temp: number): Isotherm | null {
   const d = `M${f(from[0])} ${f(from[1])}L${f(to[0])} ${f(to[1])}`;
   const at = clamp(to[0], x0 + 12, x1 - 10);
   const height = to[1] < 16 ? 13 : to[1] + 4;
-  if (temp === 0) return { line: path('freezing-level', d), label: flake(at, Math.max(11, height - 4), 6.5) };
+  if (!text) return { line: path('freezing-level', d), label: flake(at, Math.max(11, height - 4), 6.5) };
   return {
     line: path('grid-line', d),
-    label: words('axis-number', at, height, degrees(temp), { size: 'xs', anchor: 'middle' })
+    label: words('axis-number', at, height, text, { size: 'xs', anchor: 'middle' })
   };
 }
 const isotherms = (sounding: Sounding): readonly Isotherm[] =>
-  Array.from({ length: 12 }, (_, i) => isotherm(sounding, i * 10 - 60)).filter(one => one !== null);
+  [isotherm(sounding, 0), ...sounding.frame.isotherms.map(({ level, text }) => isotherm(sounding, level, text))].filter(
+    one => one !== null
+  );
 
 const inversions = ({ air, frame, foot }: Sounding): string =>
   air.inversions

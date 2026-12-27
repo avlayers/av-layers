@@ -5,21 +5,18 @@ import { path, rect, words } from '@av/sky/svg';
 import { format } from '../../core/format.ts';
 import { S } from '../../core/state.ts';
 import { GUTTER } from '../sheet.ts';
+import { ticksOn } from '../ticks.ts';
 import type { Paper } from './paper.ts';
 
 interface Tick {
   readonly z: number;
   readonly text: string;
 }
-/** Least distance between two numbers, px. */
-const APART = 30;
-const HALF = 500;
 function ticksOf({ spot: { alt }, scale: { lo, hi, flat }, y }: Paper): readonly Tick[] {
-  const { axis: short, lowTicks, ticks, up: fine } = format();
+  const { axis: short, lowTicks, up: fine } = format();
   if (flat) return lowTicks.map(up => ({ z: alt + up, text: compact(signed(up, fine)) }));
-  const isFine = y(lo) - y(lo + HALF) >= APART;
-  if (!S.above) return ticks(lo + 60, hi, isFine).map(z => ({ z, text: short(z) }));
-  return ticks(lo - alt, hi - alt, isFine).flatMap(up => (up ? [{ z: alt + up, text: signed(up, short) }] : []));
+  if (!S.above) return ticksOn(lo, y, lo + 60, hi).map(z => ({ z, text: short(z) }));
+  return ticksOn(lo, y, lo - alt, hi - alt).flatMap(up => (up ? [{ z: alt + up, text: signed(up, short) }] : []));
 }
 /** Lines start at `from`, px. */
 export function axis(paper: Paper, from: number): string {
