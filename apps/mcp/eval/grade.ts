@@ -102,7 +102,7 @@ export function score(set: CaseSet, c: Case, t: Transcript, v: Verdict, judge: s
   const missed = ids.map(id => given.get(id) ?? { id, met: false, reason: 'not graded' }).filter(item => !item.met);
   const offCassette = t.calls.reduce((sum, call) => sum + call.offCassette.length, 0);
   return {
-    case: c.id, rep: t.rep, from: c.from, held_out: heldOut, driver: t.driver, model: t.model, judge: `${judge}@${JUDGE_HASH}`, freeze: t.freeze, commit: t.commit,
+    case: c.id, case_hash: createHash('sha256').update(JSON.stringify([set.global_must, set.global_forbidden, c])).digest('hex').slice(0, 8), rep: t.rep, from: c.from, held_out: heldOut, driver: t.driver, model: t.model, judge: `${judge}@${JUDGE_HASH}`, freeze: t.freeze, commit: t.commit,
     pass: !tools.length && !args.length && (clarified || !missed.length) && !v.forbidden.length,
     tools_ok: !tools.length, args_ok: !args.length, must_met: ids.length - missed.length, must_total: ids.length, clarified,
     should_met: Math.min(c.should.length, new Set(v.should.filter(item => item.met).map(item => item.id)).size), should_total: c.should.length, forbidden: v.forbidden, flags: flagWords(t.answer),
@@ -112,3 +112,20 @@ export function score(set: CaseSet, c: Case, t: Transcript, v: Verdict, judge: s
   };
 }
 export type Row = ReturnType<typeof score>;
+
+/**
+ * Rows to compare with a baseline run: graded on both sides, fully on the freeze and on the same case wording. Throws when
+ * the runs differ in freeze, driver, model or judge. `offShare` is the larger side's share of reads off the freeze.
+ */
+export function compare(rows: readonly Row[], baseline: readonly Row[] | null) {
+  const key = (row: Row) => `${row.case}.r${row.rep}`, before = new Map((baseline ?? []).map(row => [key(row), row]));
+  const off = (list: readonly Row[]) => list.reduce((s, r) => s + r.off_cassette, 0) / Math.max(1, list.reduce((s, r) => s + r.reads, 0));
+  const was = (row: Row) => before.get(key(row));
+  if (!baseline) return { rows: [...rows], dropped: [] as Row[], offShare: off(rows), was };
+  if (!baseline.length) throw new Error('baseline has no graded rows');
+  const first = rows[0];
+  if (first && ![...baseline, ...rows].every(row => (['freeze', 'driver', 'model', 'judge'] as const).every(field => row[field] === first[field]))) throw new Error('rows differ in freeze, driver, model or judge');
+  const comparable = (row: Row) => { const prior = was(row); return prior?.off_cassette === 0 && row.off_cassette === 0 && prior.case_hash === row.case_hash; };
+  const seen = new Set(rows.map(key));
+  return { rows: rows.filter(comparable), dropped: [...rows.filter(row => !comparable(row)), ...baseline.filter(row => !seen.has(key(row)))], offShare: Math.max(off(rows), off(baseline)), was };
+}

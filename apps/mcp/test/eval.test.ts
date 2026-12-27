@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { calendar, loadCases, resolveCase } from '../eval/cases.ts';
 import { createFreeze, freezeFetch, OffCassette, openFreeze } from '../eval/freeze.ts';
-import { checkCalls, flagWords, score } from '../eval/grade.ts';
+import { checkCalls, compare, flagWords, score, type Row } from '../eval/grade.ts';
 import type { Call } from '../eval/harness.ts';
 
 const open = loadCases(new URL('../eval/questions.json', import.meta.url).pathname);
@@ -98,5 +98,22 @@ describe('score', () => {
   it('passes a fair clarifying question in place of the reads it asks before', () => {
     expect(score(open, c, t, { must: [], should: [], forbidden: [], clarified: true }, 'agent', false)).toMatchObject({ pass: true, clarified: true });
     expect(score(open, c, t, { must: [], should: [], forbidden: [], clarified: false }, 'agent', false).pass).toBe(false);
+  });
+});
+
+describe('compare', () => {
+  const row = (id: string, extra: Partial<Row> = {}) => ({ case: id, rep: 0, case_hash: 'h', freeze: 'f', driver: 'agent', model: 'm', judge: 'j', off_cassette: 0, reads: 10, held_out: false, ...extra }) as Row;
+
+  it('compares only cases graded on both sides, on the freeze and on the same wording', () => {
+    const { rows, dropped, offShare } = compare([row('a'), row('b', { off_cassette: 5 }), row('c', { case_hash: 'new' }), row('d')], [row('a'), row('b'), row('c'), row('e')]);
+    expect(rows.map(r => r.case)).toEqual(['a']);
+    expect(dropped.map(r => r.case)).toEqual(['b', 'c', 'd', 'e']);
+    // Off-freeze reads still count against the run even though their cases left the comparison.
+    expect(offShare).toBe(5 / 40);
+  });
+
+  it('refuses runs on another freeze or judge', () => {
+    expect(() => compare([row('a')], [row('a', { judge: 'other' })])).toThrow(/differ/);
+    expect(() => compare([row('a')], [])).toThrow(/no graded rows/);
   });
 });

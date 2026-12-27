@@ -13,7 +13,7 @@ import { askApi, systemPrompt, type Transcript } from './assistant.ts';
 import { loadCases, resolveCase, type Case, type CaseSet } from './cases.ts';
 import { createFreeze, freezeFetch, openFreeze, type Freeze } from './freeze.ts';
 import { LaunchClient } from '../src/upstream.ts';
-import { JUDGE_BRIEF, JUDGE_MODEL, judgeApi, judgePrompt, parseVerdict, score, truth, type Row, type Verdict } from './grade.ts';
+import { compare, JUDGE_BRIEF, JUDGE_MODEL, judgeApi, judgePrompt, parseVerdict, score, truth, type Row, type Verdict } from './grade.ts';
 import { harness, type Harness } from './harness.ts';
 
 const OPEN = new URL('questions.json', import.meta.url).pathname;
@@ -154,16 +154,12 @@ async function gradeCommand() {
 function summaryCommand() {
   const out = need(opt.out, 'out'), all = readJsonl<Row>(join(out, 'results.jsonl')), errors = readJsonl<object>(join(out, 'errors.jsonl'));
   if (!all.length) return console.log('no graded rows yet');
-  const key = (row: Row) => `${row.case}.r${row.rep}`, sum = (list: Row[], pick: (row: Row) => number) => list.reduce((total, row) => total + pick(row), 0);
-  // A case read partly off the freeze on either side is no comparison.
-  const before = opt.baseline ? new Map(readJsonl<Row>(join(opt.baseline, 'results.jsonl')).map(row => [key(row), row])) : null, first = all[0]!;
-  if (before && !before.size) fail('baseline has no graded rows');
-  const same = (row: Row) => (['freeze', 'driver', 'model', 'judge'] as const).every(field => row[field] === first[field]);
-  if (before && ![...before.values(), ...all].every(same)) fail('rows differ in freeze, driver, model or judge');
-  const comparable = (row: Row) => !before || (before.get(key(row))?.off_cassette === 0 && row.off_cassette === 0);
-  const rows = all.filter(comparable), dropped = before ? [...new Set([...all.filter(row => !comparable(row)), ...[...before.values()].filter(row => !all.some(r => key(r) === key(row)))])] : [];
+  const before = opt.baseline ? readJsonl<Row>(join(opt.baseline, 'results.jsonl')) : null, first = all[0]!;
+  const sum = (list: Row[], pick: (row: Row) => number) => list.reduce((total, row) => total + pick(row), 0);
+  const { rows, dropped, offShare, was } = compare(all, before);
+  if (!rows.length) fail('no case is graded on both sides on the freeze');
   const rate = (list: Row[], pick: (row: Row) => boolean) => `${list.filter(pick).length}/${list.length}`;
-  const offShare = sum(rows, r => r.off_cassette) / Math.max(1, sum(rows, r => r.reads)), open = rows.filter(r => !r.held_out), held = rows.filter(r => r.held_out);
+  const open = rows.filter(r => !r.held_out), held = rows.filter(r => r.held_out);
   const groups = new Map<string, Row[]>();
   for (const row of open) { const from = row.from.startsWith('now') ? 'now' : row.from; groups.set(from, [...groups.get(from) ?? [], row]); }
   const line = (list: Row[]) => `pass ${rate(list, r => r.pass)}  tools ${rate(list, r => r.tools_ok)}  args ${rate(list, r => r.args_ok)}  must ${sum(list, r => r.must_met)}/${sum(list, r => r.must_total)}  forbidden ${rate(list, r => r.forbidden.length > 0)}`;
@@ -174,10 +170,10 @@ function summaryCommand() {
     `by from: ${[...groups].map(([from, list]) => `${from} ${rate(list, r => r.pass)}`).join(', ')}`,
     `per case: calls ${(sum(rows, r => r.calls) / rows.length).toFixed(1)}, tool answer ${Math.round(sum(rows, r => r.tool_bytes) / rows.length / 1000)} kB, reads ${Math.round(sum(rows, r => r.reads) / rows.length)}, ${Math.round(sum(rows, r => r.ms ?? 0) / rows.length / 1000)} s; tokens in ${sum(rows, r => (r.usage?.input ?? 0) + (r.usage?.cache_read ?? 0) + (r.usage?.cache_write ?? 0))} out ${sum(rows, r => r.usage?.output ?? 0)}`,
     offShare > 0.1 ? `INVALID: ${Math.round(offShare * 100)}% of reads were off the freeze; make a new freeze and run base and branch on it` : `off freeze ${Math.round(offShare * 100)}%`,
-    ...(dropped.length ? [`left out, missing or off the freeze on one side: ${dropped.filter(r => !r.held_out).map(key).join(', ') || 'none open'}; held out ${dropped.filter(r => r.held_out).length}`] : []),
+    ...(dropped.length ? [`left out, missing or off the freeze on one side: ${dropped.filter(r => !r.held_out).map(r => `${r.case}.r${r.rep}`).join(', ') || 'none open'}; held out ${dropped.filter(r => r.held_out).length}`] : []),
     '', '| case | rep | pass | failures | forbidden |', '|---|---|---|---|---|',
     ...open.sort((a, b) => a.case.localeCompare(b.case) || a.rep - b.rep).map(r => {
-      const was = before?.get(key(r)), flip = was && was.pass !== r.pass ? (r.pass ? ' (now passes)' : ' (now fails)') : '';
+      const prior = was(r), flip = prior && prior.pass !== r.pass ? (r.pass ? ' (now passes)' : ' (now fails)') : '';
       return `| ${r.case} | ${r.rep} | ${r.pass ? 'yes' : 'no'}${flip} | ${r.failures.join('; ').replaceAll('|', '/')} | ${r.forbidden.map(f => f.claim).join('; ')} |`;
     })
   ];
