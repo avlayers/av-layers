@@ -126,7 +126,7 @@ export function formatter(units: Units) {
     },
     distance: (m: number): string => {
       if (units.distance === 'mi') return `${m / MILE < 10 ? (m / MILE).toFixed(1) : Math.round(m / MILE)} mi`;
-      return m < 950 ? `${to(m, 10)} m` : `${m < 9950 ? (m / 1000).toFixed(1) : Math.round(m / 1000)} km`;
+      return `${m < 9950 ? (m / 1000).toFixed(1) : Math.round(m / 1000)} km`;
     },
     /** Rain in mm/h, in every country. */
     rain: (rate: number): string => rate.toFixed(1),

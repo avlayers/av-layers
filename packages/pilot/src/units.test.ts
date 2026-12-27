@@ -43,13 +43,13 @@ describe('numbers in the units of the pilot', () => {
   });
   it('write distances and durations in a short form', () => {
     expect([metric.distance(420), metric.distance(4230), metric.distance(42_300), imperial.distance(4230)]).toEqual([
-      '420 m',
+      '0.4 km',
       '4.2 km',
       '42 km',
       '2.6 mi'
     ]);
     /* one decimal below 10 km and 10 miles */
-    expect([940, 960, 9940, 9960].map(metric.distance)).toEqual(['940 m', '1.0 km', '9.9 km', '10 km']);
+    expect([9940, 9960].map(metric.distance)).toEqual(['9.9 km', '10 km']);
     expect([15_900, 20_000].map(imperial.distance)).toEqual(['9.9 mi', '12 mi']);
     expect([metric.duration(42), metric.duration(125)]).toEqual(['42 min', '2 h 05']);
   });
