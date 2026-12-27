@@ -6,7 +6,7 @@ import { Svg } from '@av/ui';
 import { format } from '../core/format.ts';
 import { render } from '../core/frames.ts';
 import { belowButtons, frame, isLandscape } from '../core/size.ts';
-import { S } from '../core/state.ts';
+import { S, shownLayer } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { windReading } from '../map/fields.ts';
 import { wing } from '../paint/wing.ts';
@@ -80,8 +80,7 @@ function column(h: number, line: number): string {
 export function WindHeight() {
   const { wind, height } = S.map;
   const h = columnHeight();
-  /* without wind on the map there is nothing to set */
-  if (!wind || S.full || h === null || windReading().state === 'blank') return null;
+  if ((!wind && shownLayer() !== 'speed') || S.full || h === null || windReading().state === 'blank') return null;
   const { from, to } = RANGE[reference()];
   const now = { surface: from, top: to };
   const line = positionOf(height, h);

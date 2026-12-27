@@ -49,6 +49,12 @@ site asks a local one.
 - Links work in both apps. `/v2` before the `?` opens a link in v2.
 - Saved places, the open route and its speed, the last view and the units have
   the same storage keys in both. Settings of v2 have keys with `wm.`.
+- Deleting device data in v2 clears both versions. Open tabs reset to the map.
+- A shared v2 forecast keeps the sender's wind limits and rounding. The reader
+  sees speeds in their own units. Older links use km/h for the comparison.
+- Tabs from the previous v1 build reach the new launch files through
+  [a temporary redirect](../apps/preview/public/_redirects). Update its target
+  when the launch files change.
 - [apps/web/test/parity](../apps/web/test/parity/links.test.ts) compares v2 with
   the functions of v1: links, stored data, route files, glides, airspace limits,
   ridge lift and the order of runs.

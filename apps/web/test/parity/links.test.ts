@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { clockAt } from '@av/feed';
 import { distance, kmh, xy } from '@av/pilot';
 import { encodeRoute } from '../../../../packages/client/src/route/model.ts';
-import { previewQuery, previewUrl } from '../../../preview/src/features/navigation/url-state';
+import { GLIDE_DEFAULT_SETTINGS, previewQuery, previewUrl } from '../../../preview/src/features/navigation/url-state';
 import { readLink, writeLink } from '../../src/core/link/index.ts';
 import { reset, S } from '../../src/core/state.ts';
 
@@ -37,6 +37,15 @@ describe('a link from v1 in v2', () => {
     expect(route).toMatchObject({ start: Date.parse(HOUR), speed: kmh(27), overGround: true });
     route!.points.forEach((at, i) => {
       expect(distance(at, xy(TURNS[i]!.lat, TURNS[i]!.lon))).toBeLessThan(1.5);
+    });
+  });
+  it('reads the default wing when v1 omits its polar', () => {
+    const { glide } = v2({ glide: { from: TURNS[0]!, settings: GLIDE_DEFAULT_SETTINGS } });
+    const { ratio, speedKmh, extraSinkMs, extraM, minArrival } = GLIDE_DEFAULT_SETTINGS;
+    expect(glide!.polar).toEqual({
+      wing: { ratio, speed: kmh(speedKmh), sink: extraSinkMs },
+      startHeight: extraM,
+      goalHeight: minArrival
     });
   });
   it('opens the same glide', () => {
@@ -142,6 +151,36 @@ describe('a link from v2 in v1', () => {
       airspaceVisible: true
     });
     Object.assign(S.map, { layer: 'ridge', height: { kind: 'surface' } });
-    expect(v1()).toMatchObject({ layer: null, windHeight: 'surface', reference: 'agl' });
+    expect(v1()).toMatchObject({ layer: null, ridge: true, windHeight: 'surface', reference: 'msl' });
+  });
+});
+
+describe('in both directions', () => {
+  it('keeps the height reference even without the wind overlay', () => {
+    for (const reference of ['agl', 'msl'] as const) {
+      const above = reference === 'agl';
+      S.above = above;
+      for (const windHeight of ['surface', 'lift', 1500] as const) {
+        const level = { kind: above ? 'ground' : 'sea', metres: 1500 };
+        const height = { surface: { kind: 'surface' }, lift: { kind: 'top' }, 1500: level }[windHeight];
+        for (const windVisible of [true, false]) {
+          expect(v2({ reference, windHeight, windVisible })).toMatchObject({
+            above,
+            height,
+            map: { wind: windVisible }
+          });
+          Object.assign(S.map, { height, wind: windVisible });
+          expect(v1()).toMatchObject({ reference, windHeight, windVisible });
+        }
+      }
+    }
+  });
+  it('keeps the number of days in the windgram', () => {
+    for (const days of [1, 3] as const) {
+      const span = `${days}d` as const;
+      expect(v2({ site: TURNS[0]!, view: 'windgram', span }).span).toBe(days);
+      Object.assign(S, { site: TURNS[0], pane: 'launch', page: 'windgram', span: days });
+      expect(v1().span).toBe(span);
+    }
   });
 });

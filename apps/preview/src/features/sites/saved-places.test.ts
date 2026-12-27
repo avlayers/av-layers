@@ -107,6 +107,26 @@ describe('saved-places', () => {
     expect(createSavedPlaces(storage).list.value).toEqual([{ ...second, name: 'East' }, { ...first, name: 'West', wind: 0 }]);
   });
 
+  it.each([true, false])('forgets a cleared list before the next write (storage event: %s)', received => {
+    const storage = memoryStorage();
+    const saved = createSavedPlaces(storage);
+    const write = storage.setItem;
+    saved.toggle({ name: 'Private', lat: 45, lon: 6 });
+    storage.setItem = () => { throw new Error('quota'); };
+    saved.toggle({ name: 'Pending', lat: 45, lon: 7 });
+    storage.setItem = write;
+    storage.map.clear();
+    if (received) {
+      storage.setItem(SAVED_PLACES_KEY, '[]');
+      saved.reload({ key: null });
+      expect(saved.sessionOnly).toBe(false);
+      expect(saved.list.value).toEqual([]);
+    }
+    const next = { name: 'New', lat: 46, lon: 7 };
+    saved.toggle(next);
+    expect(createSavedPlaces(storage).list.value).toEqual([next]);
+  });
+
   it('signals tab-only edits with no storage', () => {
     const local = createSavedPlaces(null);
     local.toggle({ name: 'Winch', lat: 47, lon: 8 });

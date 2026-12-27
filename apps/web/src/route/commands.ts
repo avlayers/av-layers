@@ -15,8 +15,8 @@ import {
 } from '@av/pilot';
 import { clamp, minBy, stepped } from '@av/sky/math';
 import { format } from '../core/format.ts';
-import { closeRelief, openPane } from '../core/navigation.ts';
-import { isSameLine, keepRoute, keptRoute } from '../core/routes.ts';
+import { closeRelief } from '../core/navigation.ts';
+import { isSameLine, keepRoute, keptRoute, openRoute, selectTurn, showLine } from '../core/routes.ts';
 import { act, define, named, positionIn, toast } from '../core/run.ts';
 import { isWide } from '../core/size.ts';
 import { assign, ownSpeed, ROUTE_PAGES, S, type RouteStep, type SavedRoute } from '../core/state.ts';
@@ -30,11 +30,6 @@ import { moveWing } from './wing.ts';
 
 /** Scale of the map at the start of a glide, px per unit. */
 const AT_GLIDE = 1.5;
-
-/** The map shows the whole line. */
-const showLine = (): void => {
-  S.extent = S.route.points.length ? { points: () => S.route.points, pad: 44, max: 7 } : null;
-};
 
 /* ---- the line ---- */
 /** Replaces the line `from`. The wing goes to the nearest place on the new one. */
@@ -107,8 +102,6 @@ export function addPlace(at: Pos): void {
 }
 
 /* ---- the selected place ---- */
-/** Selects a turnpoint, or nothing. */
-export const select = (turn: number | null): void => assign(S.route, { selected: turn, along: null });
 export const hasSelection = (): boolean => S.route.selected !== null || S.route.along !== null;
 /** Height of a glide from a place where the height of the wing or of the ground is not known, m above the ground. */
 const UNKNOWN_HEIGHT = 400;
@@ -118,11 +111,6 @@ function heightAt(at: Pos, z: number | null): number {
 }
 
 /* ---- the pane ---- */
-function openRoute(): void {
-  openPane('route');
-  select(null);
-  showLine();
-}
 /** The speed of a link ends with its route. */
 function endLinked(): void {
   assign(S.route, { ...ownSpeed(S), own: null });
@@ -185,7 +173,7 @@ define({
   'route-clear'() {
     endLinked();
     change([]);
-    select(null);
+    selectTurn(null);
     S.page = null;
   },
   'route-ground'() {
@@ -194,7 +182,7 @@ define({
   'route-speed': by => changeSpeed(Number(by)),
   'route-pick'(index) {
     const isSame = index === '' || S.route.selected === Number(index);
-    select(isSame ? null : Number(index));
+    selectTurn(isSame ? null : Number(index));
     if (!isSame) S.page = null;
   },
   /** Adds a turnpoint in the middle of a leg. */
@@ -204,13 +192,13 @@ define({
     const [from, to] = [points[next - 1], points[next]];
     if (!from || !to) return;
     change([...points.slice(0, next), between(from, to, 0.5), ...points.slice(next)]);
-    select(next);
+    selectTurn(next);
   },
   'route-drop'() {
     const { points, selected } = S.route;
     if (selected === null) return;
     change(points.filter((_, i) => i !== selected));
-    select(null);
+    selectTurn(null);
   },
   'route-glide'() {
     const place = selectedPlace();

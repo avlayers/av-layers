@@ -119,7 +119,7 @@ describe('a link', () => {
     expect(there({}, map).map).toMatchObject(map);
   });
   it('keeps the limits', () => {
-    expect(readLink('?limits=22,30').limits).toEqual({ wind: kmh(22), gust: kmh(30) });
+    expect(readLink('?limits=22,30').limits).toEqual({ wind: kmh(22), gust: kmh(30), unit: 'km/h' });
   });
   it('keeps a route with its start and speed', () => {
     const points = [xy(47.1451, 11.3078), xy(47.0608, 11.247), xy(47.1451, 11.3078)];
@@ -201,7 +201,11 @@ describe('a link that is not valid', () => {
       startHeight: 3000,
       goalHeight: 1000
     });
-    expect(readLink('?limits=300,1').limits).toEqual({ wind: LIMIT_RANGES.wind[1], gust: LIMIT_RANGES.gust[0] });
+    expect(readLink('?limits=300,1').limits).toEqual({
+      wind: LIMIT_RANGES.wind[1],
+      gust: LIMIT_RANGES.gust[0],
+      unit: 'km/h'
+    });
     expect([Date.UTC(2020, 0, 1), Date.UTC(2030, 0, 1)].map(ms => Math.floor(roundedHour(clock, ms) / 24))).toEqual([
       0, 6
     ]);

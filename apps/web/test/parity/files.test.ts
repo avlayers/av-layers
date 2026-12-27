@@ -6,6 +6,7 @@ import {
   encodeLine,
   homeOf,
   IMPERIAL,
+  METRIC,
   TASK_FORMATS,
   taskFile,
   waypoints,
@@ -26,9 +27,9 @@ import {
 } from '../../../preview/src/features/route/route-export';
 import { ROUTE_KEY } from '../../../preview/src/features/route/route-key';
 import { createSavedPlaces } from '../../../preview/src/features/sites/saved-places';
-import { readSavedUnitPreferences } from '../../../preview/src/platform/units';
+import { readSavedUnitPreferences, writeUnitPreferences } from '../../../preview/src/platform/units';
 import { reset, S } from '../../src/core/state.ts';
-import { restore, save } from '../../src/core/store/index.ts';
+import { restore, save, syncWindows } from '../../src/core/store/index.ts';
 
 const NAMED = [
   { lat: 47.1451, lon: 11.3078, name: 'Kreuzjoch (Schlick 2000)' },
@@ -127,6 +128,38 @@ describe('stored data', () => {
     const list = v1.list.peek();
     save(store);
     expect(createSavedPlaces(store).list.peek()).toEqual(list);
+  });
+  it.each(['metric', 'imperial'] as const)('respect resets to %s wind and climb in either version', system => {
+    const base = system === 'metric' ? METRIC : IMPERIAL;
+    const climb = system === 'metric' ? 'ft/min' : 'm/s';
+    const wind = system === 'metric' ? 'mph' : 'km/h';
+    writeUnitPreferences(store, { system });
+    restore(store, HOME);
+    S.units = { ...base, wind, climb };
+    save(store);
+    expect(readSavedUnitPreferences(store)).toEqual({ system, wind, climb });
+    writeUnitPreferences(store, { system, climb });
+    expect(syncWindows(store)).toBe(true);
+    expect(S.units).toEqual({ ...base, climb });
+    restore(store, HOME);
+    expect(S.units).toEqual({ ...base, climb });
+    writeUnitPreferences(store, { system });
+    restore(store, HOME);
+    expect(S.units).toEqual(base);
+    writeUnitPreferences(store, { system, wind, climb });
+    restore(store, HOME);
+    expect(S.units).toEqual({ ...base, wind, climb });
+    S.units = base;
+    save(store);
+    expect(readSavedUnitPreferences(store)).toEqual({ system });
+  });
+  it('keeps the wind and climb when only the height changes in v2', () => {
+    restore(store, HOME);
+    S.units = { ...METRIC, height: 'ft' };
+    save(store);
+    expect(readSavedUnitPreferences(store)).toEqual({ system: 'imperial', wind: 'km/h', climb: 'm/s' });
+    restore(store, HOME);
+    expect(S.units).toEqual({ ...METRIC, height: 'ft' });
   });
   it('have the same view, units and route', () => {
     restore(store, HOME);

@@ -21,7 +21,7 @@ import { COVER_PLANE_BYTES, fieldKind, liftKind } from '../features/lift-map/num
 import { registerWorkerWhenPresented } from '../features/packs/worker-registration';
 import { SkyComposite } from '../features/sky/sky-composite';
 import { SiteCatalog, type Site } from '../features/sites/site-catalog';
-import { SAVED_PLACES_KEY, UNSAVED_PLACES, spotKey, type SavedPlace } from '../features/sites/saved-places';
+import { UNSAVED_PLACES, spotKey, type SavedPlace } from '../features/sites/saved-places';
 import { SitesChannel } from '../features/sites/sites-layer';
 import { createClock } from '../shell/clock';
 import { hoverHtml } from '../shell/hover';
@@ -644,7 +644,13 @@ export function createPreviewApp(options: {
       launches: () => ({ saved: ctx.savedPlaces.list.peek(), recent: startup.preferences.recentSites() }), load: () => import('../features/packs/pack-panel').then(({ createPackSession }) => ({ createPackSession })), signal, whenReady: whenFirstForecast,
       onOpenChange: open => ops.writeUrl(open ? 'push' : 'replace') });
     let savedReady = false, packKey = '', packNames = '';
-    window.addEventListener('storage', event => { if (event.key === SAVED_PLACES_KEY) ctx.savedPlaces.reload(); }, { signal });
+    window.addEventListener('storage', event => {
+      ctx.savedPlaces.reload(event);
+      if (event.key === null) {
+        page.disposePermanently();
+        window.location.replace(window.location.pathname);
+      }
+    }, { signal });
     signal.addEventListener('abort', effect(() => {
       const places = ctx.savedPlaces.list.value;
       untracked(() => {

@@ -85,24 +85,28 @@ function Pages({ spot, w, open }: PagesProps) {
     </div>
   );
 }
+/** Info needs only the selected place. The other pages need weather. */
+function Story(props: PagesProps) {
+  const wait = stillLoading(props.spot, S.page !== null);
+  if (!wait) return <Pages {...props} />;
+  if (props.open !== 'info') return <Nothing of={wait} />;
+  return (
+    <div class="story" data-deep data-scroll>
+      <Page id="info" spot={props.spot} w={props.w} />
+    </div>
+  );
+}
 function Launch({ w }: { readonly w: number }) {
   const spot = S.site;
   if (!spot) return <LoadingPlace />;
-  const wait = stillLoading(spot, S.page !== null);
-  if (wait || S.naming)
-    return (
-      <>
-        <PhoneHead spot={spot} />
-        {wait && <Nothing of={wait} />}
-      </>
-    );
+  if (S.naming) return <PhoneHead spot={spot} />;
   const open = launchPage(S) ?? FIRST;
   return (
     <>
       <PhoneHead spot={spot} />
       {/* hidden until a page is open */}
       <Tabs of={pageTabs} open={open} act="page" inert={!S.page} />
-      <Pages spot={spot} w={w} open={open} />
+      <Story spot={spot} w={w} open={open} />
     </>
   );
 }

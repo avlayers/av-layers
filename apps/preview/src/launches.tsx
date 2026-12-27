@@ -138,7 +138,7 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
       setWgThemeState(resolveRouteWgTheme(next.wgTheme));
       setUnitsState(resolveRouteUnits(next.units));
     };
-    const onStorage = () => savedPlaces.reload();
+    const onStorage = savedPlaces.reload;
     window.addEventListener('popstate', onPop);
     window.addEventListener('storage', onStorage);
     return () => {

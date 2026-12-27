@@ -1,6 +1,6 @@
 /** Glides: the same weather as on the page of a launch, in the pane, on the time bar and after a link. */
 import { describe, expect, it } from 'vitest';
-import { LOADING, mapReading, ready, type Airspace, type Feed } from '@av/feed';
+import { blank, LOADING, mapReading, ready, type Airspace, type Feed } from '@av/feed';
 import { bareSpot, distance, glidingAt, IMPERIAL, kmh, lengthOf, passingAt, xy, type Pos, type Spot } from '@av/pilot';
 import { minBy } from '@av/sky/math';
 import { blow } from '../../../packages/pilot/test/noon.ts';
@@ -63,6 +63,37 @@ async function startFrom([x, y]: Pos, startHeight: number): Promise<void> {
 }
 
 describe('the verdict', () => {
+  it('shows no arrival height or flight time where the wing cannot make headway', async () => {
+    const relief = ready({ at: () => 1200 });
+    use(changed({ relief: () => relief }, calmWeek({ from: 90, speed: 21, gust: kmh(21) })));
+    await open('open:elfer', 'glide');
+    S.wing = { ...S.wing, speed: kmh(20) };
+    const [x, y] = S.site!.at;
+    S.glide.goal = [x + 11, y];
+    await startFrom([x + 5, y], 1200);
+    expect(glideNow()).toMatchObject({ verdict: 'no', reason: 'slow-ground', line: { ok: false, stoppedAt: 0 } });
+    expect(headText()).toContain('No-go, Low ground speed');
+    expect(isGreen()).toBe(false);
+    expect(has('.glide-picture .flight-line')).toBe(true);
+    expect(has('.glide-picture .arrival-line')).toBe(false);
+    expect(has('.head .numbers small')).toBe(false);
+  });
+  it('needs weather even with terrain offline, and keeps a saved forecast or a known no', async () => {
+    await glideIn();
+    const lost = () => blank('offline');
+    use(changed({ online: false, week: lost, along: lost, winds: lost }, calmWeek()));
+    await settle();
+    expect(glideNow()).toMatchObject({ verdict: 'unknown', reason: 'offline' });
+    expect(headText()).toBe('No signal');
+    await go(`tap:${GOAL.join()}`);
+    expect(glideNow()).toMatchObject({ verdict: 'unknown', reason: 'offline' });
+    use(changed({ online: false }, calmWeek()));
+    await settle();
+    expect(glideNow()!.verdict).toBe('ok');
+    use(changed({ online: false, along: lost }, calmWeek(STORM)));
+    await settle();
+    expect(glideNow()).toMatchObject({ verdict: 'no', reason: 'storm' });
+  });
   it('is a no in a storm: from a launch, from a slope beside it, and from the air', async () => {
     await glideIn();
     expect([headText(), isGreen()]).toEqual(['In limits', true]);
@@ -315,7 +346,8 @@ describe('the result', () => {
   type Flown = Parameters<typeof lowPlace>[0];
   it('is the height at the goal, or why that is not reached', async () => {
     await open();
-    const result = (ok: boolean, arrivalHeight: number) => arrivalText({ ok, arrivalHeight, lowest: null } as Flown);
+    const result = (ok: boolean, arrivalHeight: number) =>
+      arrivalText({ ok, arrivalHeight, stoppedAt: null, lowest: null } as Flown);
     expect([result(true, 304), result(false, 304), result(false, -20)]).toEqual([
       'arrival 300 m AGL',
       'terrain conflict',
@@ -327,7 +359,7 @@ describe('the result', () => {
     S.wing = { ...S.wing, goalHeight: 100 };
     const marked = (height: number, more: Partial<Flown> = {}) => {
       const lowest = { height, metres: 900, at: [0, 0] as const };
-      return lowPlace({ ok: true, arrivalHeight: 600, lowest, ...more } as Flown)?.verdict;
+      return lowPlace({ ok: true, arrivalHeight: 600, stoppedAt: null, lowest, ...more } as Flown)?.verdict;
     };
     expect([marked(260), marked(240), marked(90), marked(40)]).toEqual([undefined, null, null, 'care']);
     expect([marked(240, { arrivalHeight: 200 }), marked(40, { ok: false })]).toEqual([undefined, 'no']);

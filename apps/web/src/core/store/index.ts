@@ -95,10 +95,16 @@ export function save(store: Store | null): boolean {
 }
 /** Reads the changes of other windows, except for entries that also changed in this window. Returns whether there were any. */
 export function syncWindows(store: Store | null): boolean {
-  const changed = ENTRIES.filter(entry => entry.isShared && !isChanged(entry)).flatMap(entry => {
-    const stored = read(store, entry.key);
-    return stored === synced.get(entry.key)?.stored ? [] : [{ entry, stored }];
-  });
+  const current = (entry: Entry) => ({ entry, stored: read(store, entry.key) });
+  const differs = ({ entry, stored }: ReturnType<typeof current>) => stored !== synced.get(entry.key)?.stored;
+  const changed = ENTRIES.filter(entry => entry.isShared && !UNIT_ENTRIES.includes(entry) && !isChanged(entry))
+    .map(current)
+    .filter(differs);
+  /* The unit overrides and the v2 mirror describe one selection. Compare them with the same snapshot. */
+  if (!UNIT_ENTRIES.some(isChanged)) {
+    const units = UNIT_ENTRIES.map(current);
+    if (units.some(differs)) changed.push(...units);
+  }
   for (const { entry, stored } of changed) entry.read(stored);
   for (const { entry, stored } of changed) synced.set(entry.key, { stored, own: entry.write() });
   return changed.length > 0;

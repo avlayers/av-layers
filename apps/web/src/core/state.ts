@@ -54,6 +54,11 @@ export interface RequestedPlace extends LatLon {
   readonly aloft?: number;
 }
 
+export interface SenderLimits extends Limits {
+  /** Wind unit used for the sender's verdict. */
+  readonly unit: Units['wind'];
+}
+
 /** The moment of an opened link, and the time and the time zone in which it is shown. */
 export interface LinkedMoment {
   /** Epoch ms. */
@@ -258,7 +263,7 @@ export interface State {
   /** The limits of the pilot. Those in use can be others: `limitsNow` in limits.ts. */
   limits: Limits;
   /** The limits in the opened link. */
-  senderLimits: Limits | null;
+  senderLimits: SenderLimits | null;
   wing: GlideSettings;
   units: Units;
   words: boolean;

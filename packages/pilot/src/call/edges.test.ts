@@ -71,13 +71,15 @@ it('change in wind along a tow line between 50 and 300 m, m/s', () => {
 });
 it('visibility near the ground, m', () => {
   const said = (sight: number | null, alt = GROUND + 200): string => say(noon({ sight }), { at: slope({ alt }) });
-  expect([5000, 4900, 1500, 1480, 1000].map(sight => said(sight))).toEqual([
+  expect([5000, 4900, 1500, 1480, 1000, 999].map(sight => said(sight))).toEqual([
     'ok',
     'care sight',
     'care sight',
     'no sight',
+    'no sight',
     'no sight'
   ]);
+  expect([300, 301].map(up => said(999, GROUND + up))).toEqual(['no sight', 'care over-cloud']);
   /* the check has the value of the forecast, which only its display corrects */
   const poor = judge(noon({ sight: 4900 }), { at: slope({ alt: GROUND + 200 }) });
   expect(checkOf(poor, ['sight'])!.value).toBe(4900);

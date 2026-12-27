@@ -1,6 +1,6 @@
 /** Places by their position: the launch there, or the place itself. */
 import { LOADING, mapReading, ready, valueOf, whole, type Reading } from '@av/feed';
-import { distance, isBare, squareAround, xy, type Pos, type Spot } from '@av/pilot';
+import { distance, isBare, isOnlyNamed, squareAround, xy, type Pos, type Spot } from '@av/pilot';
 import { minBy } from '@av/sky/math';
 import { feed } from './feed.ts';
 import { S, type RequestedPlace } from './state.ts';
@@ -30,13 +30,18 @@ export const launchOfTurnpoint = (at: Pos): Reading<Spot | null> => launchWithin
 const SAME_M = 20;
 export const isSamePlace = (one: Pos, other: Pos): boolean => distance(one, other) < SAME_M;
 
-/** The launch at a requested place, or the place itself. A launch without its ground has the state of that. */
+/** Keep the listed launch and its restrictions while its terrain loads. Only an unlisted position is a pin. */
 export function requestedPlace(place: RequestedPlace): Reading<Spot> {
   const at = xy(place.lat, place.lon);
   const launch = launchAt(at);
-  if (launch.state === 'loading') return launch;
-  const known = completeAt(at);
-  return known ? ready(known) : feed().spot(place, place.name);
+  if (launch.state !== 'ready') return launch;
+  const listed = launch.value;
+  if (!listed) return feed().spot(place, place.name);
+  if (!isOnlyNamed(listed)) return ready(listed);
+  /* The first draw defers terrain for the list. Ask for the height here, keeping the listed wind checks pending. */
+  const ground = feed().spot(listed);
+  if (ground.state !== 'ready') return listed.closed ? ready(listed) : ground;
+  return ready({ ...listed, alt: ground.value.alt });
 }
 /** The place of the open pane, or why it is missing. */
 export function siteNow(): Reading<Spot> {

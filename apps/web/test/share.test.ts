@@ -1,10 +1,10 @@
 /** Links and shared pictures: the place, the time and the limits of the sender arrive, and the settings of the reader stay. */
 import { describe, expect, it, vi } from 'vitest';
 import { blank, clockAt, LOADING, mapReading, ready, type Reading } from '@av/feed';
-import { bareSpot, encodePoints, isBare, kmh, latLon, xy, type Limits, type Spot } from '@av/pilot';
+import { bareSpot, encodePoints, isBare, kmh, latLon, UNITS, xy, type Limits, type Spot } from '@av/pilot';
 import { LOOSE, STRICT } from '../../../packages/pilot/test/limits.ts';
 import { clockNow, dayLabel, nowT } from '../src/core/clock.ts';
-import { limitsNow } from '../src/core/limits.ts';
+import { limitsNow, verdictAtLaunch } from '../src/core/limits.ts';
 import { writeLink } from '../src/core/link/index.ts';
 import { glideWing, S } from '../src/core/state.ts';
 import { tellMissed } from '../src/places/follow.ts';
@@ -12,7 +12,23 @@ import { linkTo, sendLink } from '../src/share/send.ts';
 import { glideShot } from '../src/share/shot/glide.ts';
 import { launchShot } from '../src/share/shot/launch.ts';
 import { routeShot } from '../src/share/shot/route.ts';
-import { changed, eachHour, feed, find, go, has, open, said, settle, tap, textOf, use, withHours } from './app.ts';
+import {
+  changed,
+  eachHour,
+  feed,
+  find,
+  go,
+  has,
+  nameOf,
+  open,
+  said,
+  settle,
+  tap,
+  textOf,
+  textsOf,
+  use,
+  withHours
+} from './app.ts';
 import { STORM } from './weather.ts';
 
 const ELFER = '?site=47.09860,11.32430';
@@ -44,6 +60,12 @@ describe('the place of a link', () => {
     await open(`${ELFER}&aloft=2650&view=windgram`);
     expect(textOf('.values b')).toMatch(/^2650/);
   });
+  it('shows the linked number of days in the windgram', async () => {
+    await open(`${ELFER}&view=windgram&span=3d`);
+    expect(textsOf('.sky-names .day-name')).toEqual(['Thu 13', 'Fri 14', 'Sat 15']);
+    await go(`${ELFER}&view=windgram&span=1d`);
+    expect(nameOf('.sky-art')).toContain('Elfer, the day.');
+  });
   it('waits for the launches around it, and does not close another pane when it has loaded', async () => {
     const one = await elfer();
     await open();
@@ -52,7 +74,8 @@ describe('the place of a link', () => {
     expect(S.site).toBeNull();
     launchesAre(blank('failed'));
     await settle();
-    expect(S.site?.kind).toBe('pin');
+    /* A failed list cannot rule out a closed launch here. */
+    expect(S.site).toBeNull();
     launchesAre(ready([one]));
     await settle();
     expect(S.site?.id).toBe('elfer');
@@ -127,6 +150,31 @@ describe('the settings of a link', () => {
   /** A hang glider in still air, and a ground speed of 60 km/h. */
   const GLIDE = '?glide=47.09860,11.32430&glideMode=still&glidePolar=13,48,20,0.4,90';
   const ROUTE = `?route=${encodePoints([xy(47.0986, 11.3243), xy(47.12, 11.35), xy(47.15, 11.4)])}&routeSpeed=60&routeMode=ground`;
+  it('keep the level of the speed layer with or without the wind overlay', async () => {
+    for (const wind of [true, false]) {
+      await open('?layer=speed&ref=msl&wheight=3000&wind=1');
+      if (!wind) await go('over:wind');
+      const height = (): string | null => find('.wind-height').getAttribute('aria-valuetext');
+      expect(height()).toBe('3000 m MSL');
+      const link = writeLink(S, clockNow());
+      await open('?ref=agl&wheight=500');
+      await go(link);
+      expect([S.map.layer, S.map.wind, S.above, height()]).toEqual(['speed', wind, false, '3000 m MSL']);
+    }
+  });
+  it('keep the altitude reference apart from the wind height', async () => {
+    await open('?ref=agl&wind=1&wheight=surface');
+    expect(S.above).toBe(true);
+    await go('?ref=agl&wheight=500', '?ref=msl&wind=0');
+    expect([S.above, S.map.height]).toEqual([false, { kind: 'surface' }]);
+  });
+  it('apply the default v1 glide polar without replacing a saved wing', async () => {
+    await open('open:elfer', 'glide', 'dial:ratio,10', 'leave');
+    expect(S.wing.ratio).toBe(13);
+    await go('?glide=47.09860,11.32430&glideMode=still&t=2026-08-13T11:00Z&glideTo=47.14844,11.35848');
+    expect(glideWing(S)).toEqual({ ratio: 8, speed: kmh(36), sink: 0, goalHeight: 0 });
+    expect([S.glide.startHeight, nameOf('.head .sign'), S.wing.ratio]).toEqual([10, 'Goal out of reach', 13]);
+  });
   it('are used by its glide only', async () => {
     const wing = () => ({ ...glideWing(S), still: S.glide.still });
     await open('open:elfer', 'glide');
@@ -195,6 +243,40 @@ describe('a shared forecast', () => {
       await go(way);
       expect([S.full, limits()], way).toEqual([null, own]);
     }
+  });
+  it('keeps the gust warning in every display unit, including links without a unit', async () => {
+    const link = `${ELFER}&sent=2026-08-13T08:00Z&t=2026-08-15T13:00Z&limits=19,25`;
+    for (const wind of UNITS.wind) {
+      await open(`unit:wind,${wind}`, link);
+      expect(words()).toContain(wind);
+      expect(nameOf('.shot svg')).toContain('Marginal, Gusts over limit');
+      expect(find('.shot .mark').dataset['verdict']).toBe('care');
+      await go('shared-open');
+      expect(find('.head .mark').dataset['verdict']).toBe('care');
+    }
+  });
+  it('compares in the sender’s unit until the reader returns to their own limits', async () => {
+    for (const wind of UNITS.wind) {
+      await open(`unit:wind,${wind}`, 'open:elfer');
+      const sent = writeLink(S, clockNow(), { sent: Date.UTC(2026, 7, 13, 8) });
+      const step = limitsNow().step;
+      await open();
+      S.hasLimits = true;
+      const own = limitsNow().step;
+      await go(sent);
+      expect(limitsNow().step).toBe(step);
+      await go('shared-open');
+      expect(limitsNow().step).toBe(own);
+    }
+  });
+  it('preserves the warning boundary for a limit of 10 mph', async () => {
+    await open('unit:wind,mph', 'open:elfer');
+    const mph = limitsNow().step!;
+    S.limits = { ...S.limits, wind: 10 * mph };
+    const call = () => verdictAtLaunch(14 * mph, null);
+    expect(call()).toBe('care');
+    await open(writeLink(S, clockNow(), { sent: Date.UTC(2026, 7, 13, 8) }));
+    expect(call()).toBe('care');
   });
   it('names the limits of the reader if the link has none, or some that are not valid', async () => {
     for (const link of [shared('15,20').replace('&limits=15,20', ''), shared('15'), shared('15,20,300')]) {

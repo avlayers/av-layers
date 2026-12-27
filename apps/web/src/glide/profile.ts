@@ -178,6 +178,7 @@ function lowPlaceArt({ line, w, h, x, y }: Paper): string {
 const flagArt = ({ end, w, y }: Paper): string => shapes.flag(w - RIGHT, y(end.ground));
 /** The height above the goal. */
 function arriveArt({ line, end, w, y }: Paper): string {
+  if (line.stoppedAt !== null) return '';
   const text = signed(line.arrivalHeight, format().height);
   const x = Math.min(w - RIGHT, w - shapes.plateWidth(text, { size: 'lg' }) / 2 - 4);
   return (

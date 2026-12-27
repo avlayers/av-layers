@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { windAt } from '@av/sky';
 import { blow, inWords, noon, QUIET } from '../../test/noon.ts';
-import { country, FIRM, fly, GROUND, lift, options, over, say, type Weather } from '../../test/routes.ts';
+import { country, FIRM, fly, GROUND, lift, options, over, routeEast, say, type Weather } from '../../test/routes.ts';
 import { KREUZJOCH, NEDER, sea, square, zoneOn } from '../../test/zones.ts';
 import type { Settled } from '../call/index.ts';
 import type { Country } from '../country.ts';
@@ -9,7 +9,7 @@ import type { AirAt } from '../facts.ts';
 import type { Pos } from '../geo.ts';
 import { kmh } from '../limits.ts';
 import { flyingHeights } from './heights.ts';
-import { flyRoute, type Flight, type RouteOptions } from './index.ts';
+import { flyRoute, passingAt, type Flight, type RouteOptions } from './index.ts';
 
 const FINE = over();
 /** Minutes from the start to the landing. */
@@ -30,6 +30,19 @@ describe('flight time of a route', () => {
     const { t, middle } = flown.stretches.find(({ verdict }) => verdict === 'no')!;
     expect(t).toBeGreaterThan(11.8);
     expect(flown.worst!.middle).toBe(middle);
+  });
+  it('checks progress at wing airspeed even with an assigned ground speed', () => {
+    const { points } = routeEast([12.1]);
+    const air = country(over(noon({ speed: 21, from: 0 })));
+    const wing = { ...options.wing, speed: kmh(20) };
+    for (const overGround of [true, false]) {
+      for (const speed of [20, 30]) {
+        const trip = flyRoute(points, 13, { ...options, wing, speed: kmh(speed), overGround }, air);
+        expect(inWords(trip)).toBe('no slow-ground');
+        expect(trip.times.every(Number.isFinite)).toBe(true);
+      }
+    }
+    expect(inWords(flyRoute(points, 13, { ...options, overGround: true }, air))).toBe('ok');
   });
 });
 
@@ -280,6 +293,40 @@ describe('the last glide', () => {
       'no airspace',
       'ok'
     ]);
+  });
+  it('checks the height of the last glide through a cloud deck', () => {
+    const { points } = routeEast([12.1]);
+    const layer = over(
+      noon({
+        speed: 0,
+        wet: [[1900, 2450]],
+        cover: { all: 0.99, low: 0.99, mid: 0, high: 0 },
+        lift: lift(null, 0).lift
+      })
+    );
+    const flight = flyRoute(
+      points,
+      13,
+      options,
+      country(([east]) => (east > x + 10 ? layer : FINE))
+    );
+    const { z, stretch } = passingAt(flight, 4321);
+    expect(z).toBeCloseTo(2260, 0);
+    expect(inWords(stretch)).toBe('no in-cloud');
+  });
+  it('checks the entire climb between clear endpoints', () => {
+    const layer = over(noon({ speed: 0, wet: [[1900, 2100]], cover: { all: 0.45, low: 0.45, mid: 0, high: 0 } }));
+    const flight = flyRoute(
+      [KREUZJOCH, EAST],
+      13,
+      options,
+      country(([east]) => (east < x + 10 ? layer : FINE))
+    );
+    expect(flight.way.slice(0, 2)).toEqual([
+      [0, 1260],
+      [0, 2800]
+    ]);
+    expect(inWords(flight)).toBe('care in-cloud');
   });
   it('ends in the cloud on the ground if there is fog at the landing', () => {
     const foggy = over({ ...lift(2900, 2), ground: GROUND, sight: 100 });

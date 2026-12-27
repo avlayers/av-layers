@@ -25,14 +25,15 @@ const reader = each<Units>({
 const V1 = { system: 'av.units', climb: 'av.climbUnit', wind: 'av.windUnit' } as const;
 type V1Name = keyof typeof V1;
 type V1Texts = Record<V1Name, string | null>;
-/** Its units of climb and wind. */
-const V1_CLIMB = ['m/s', 'ft/min'] as const;
-const V1_WIND = ['km/h', 'mph'] as const;
-const v1Texts = ({ height, climb, wind }: Units): V1Texts => ({
-  system: height === 'ft' ? 'imperial' : 'metric',
-  climb: V1_CLIMB.find(unit => unit === climb) ?? null,
-  wind: V1_WIND.find(unit => unit === wind) ?? null
-});
+/** v1 removes overrides for the defaults of the selected system. Wind in m/s is specific to v2. */
+function v1Texts({ height, climb, wind }: Units): V1Texts {
+  const base = height === 'ft' ? IMPERIAL : METRIC;
+  return {
+    system: height === 'ft' ? 'imperial' : 'metric',
+    climb: climb === base.climb ? null : climb,
+    wind: wind === base.wind || wind === 'm/s' ? null : wind
+  };
+}
 const stored: V1Texts = { system: null, climb: null, wind: null };
 /** Early versions of v1 wrote this entry at every start, so only `imperial` was a choice of the pilot. */
 const EARLY = 'preview-units';
@@ -68,9 +69,8 @@ const v2Entry: Entry = {
   read(text) {
     if (text === null) return;
     const units = reader(fieldsIn(text), S.units);
-    const texts = v1Texts(units);
-    const names = Object.keys(V1) as V1Name[];
-    if (names.every(name => stored[name] === null || stored[name] === texts[name])) S.units = units;
+    const sameWind = units.wind === S.units.wind || (units.wind === 'm/s' && stored.wind === null);
+    if (units.height === S.units.height && units.climb === S.units.climb && sameWind) S.units = units;
   }
 };
 /** The entry of v2 is last, because it is compared with those of v1. */

@@ -2,11 +2,13 @@
 import { describe, expect, it } from 'vitest';
 import { blank, LOADING, mapReading, ready, type Feed } from '@av/feed';
 import { bareSpot, type Box } from '@av/pilot';
+import { assessHour } from '../src/core/assessment.ts';
 import { clockNow, msOf } from '../src/core/clock.ts';
 import { dayBars } from '../src/core/bars.ts';
 import { launchHour } from '../src/core/launchhours.ts';
 import { S } from '../src/core/state.ts';
 import { firstHour, lastHour } from '../src/core/time.ts';
+import { glideStart } from '../src/glide/start.ts';
 import { nextHour } from '../src/map/ahead.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { requestPlace } from '../src/places/open.ts';
@@ -109,6 +111,24 @@ describe('the first look', () => {
     expect([S.site, bare.asked()]).toEqual([null, ['week']]);
     use(feed);
     await settle();
+  });
+  it.each([false, true])('keeps a closed launch before and after terrain loads (saved: %s)', async saved => {
+    await open('open:elfer');
+    const listed = { ...S.site!, name: '6K - Haleakala Ranch (Closed)', alt: 1810, closed: true };
+    const bare = bareSpot(listed);
+    S.saved = saved ? [bare] : [];
+    use(changed({ launches: () => ready([bare]) }));
+    requestPlace({ lat: listed.lat, lon: listed.lon });
+    await settle();
+    expect(S.site).toMatchObject({ kind: 'launch', closed: true, alt: 1810, name: listed.name, sectors: [] });
+    expect(assessHour(S.site!, undefined).call).toMatchObject({ verdict: 'no', reason: 'closed' });
+    S.glide.from = { at: listed.at, spot: null };
+    expect(glideStart()?.spot).toEqual(bare);
+    use(changed({ launches: () => ready([listed]) }));
+    await settle();
+    expect(S.site).toEqual(listed);
+    expect(glideStart()?.spot).toEqual(listed);
+    expect(assessHour(S.site!, null).call).toMatchObject({ verdict: 'no', reason: 'closed' });
   });
   it('does not hold back the map if the launch, or only its ground, cannot be loaded', async () => {
     const withoutGround: Feed['launches'] = view => mapReading(feed.launches(view), all => all.map(bareSpot));

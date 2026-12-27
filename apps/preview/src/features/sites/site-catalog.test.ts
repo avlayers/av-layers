@@ -32,6 +32,12 @@ it('resolves one bucket on a cold link and uses the full index as fallback and w
 });
 
 describe('committed site tiles', () => {
+  it('keeps the previous shell’s uncached tile and search requests on a shipped catalogue', () => {
+    const redirects = readFileSync(new URL('../../_redirects', dir), 'utf8');
+    expect(redirects).toContain(`/sites/29e9e0ade4be/* /sites/${SITE_TILES.version}/:splat 302`);
+    for (const name of ['2198.json', 'index.json']) expect(readFileSync(new URL(name, dir)).length).toBeGreaterThan(0);
+  });
+
   it('match the index and keep every tile within 33 KB gzip', () => {
     expect(Array.from({ length: 4 ** TILE_ZOOM }, (_, key) => key).filter(hasSiteTile)).toEqual(published);
     for (const key of published) expect(gzipSync(readFileSync(new URL(`${key}.json`, dir))).byteLength).toBeLessThanOrEqual(33_000);

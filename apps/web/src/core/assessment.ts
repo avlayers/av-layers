@@ -39,6 +39,8 @@ export interface Assessment {
 }
 /** Of a launch whose height is not known. */
 const NO_LAUNCH: Assessment = { call: { ...NO_CALL, reason: 'start-unchecked' }, facts: null };
+const CLOSED: Assessment = { call: { ...NO_CALL, reason: 'closed', verdict: 'no', soft: false }, facts: null };
+const isClosed = (spot: Spot): boolean => spot.aloft === undefined && spot.closed === true;
 const IS_LOADING: Assessment = { call: WAITING, facts: null };
 export const markOf = ({ verdict, waiting }: Settled): MarkKind => (waiting ? 'wait' : verdict);
 /** Order of launches by what their marks show: the verdict, a complete one first, the climb rate, the top of the lift. Those without a forecast are last. */
@@ -62,13 +64,14 @@ function assessmentOf(spot: Spot, hour: Hour): Assessment {
 }
 /** The assessment without an hour. While the hour is loading, the airspace of the launch loads too, not after it. */
 function withoutHour(spot: Spot, hour: null | undefined, hasSignal: boolean): Assessment {
+  if (isClosed(spot)) return CLOSED;
   if (hour === null) return { call: callWithout(hasSignal), facts: null };
   airspaceOf(spot);
   return IS_LOADING;
 }
 /** The assessment from the forecast of the launch. */
 export function assessAt(spot: Spot, ms: number, choice: Choice = chosen()): Assessment {
-  if (isOnlyNamed(spot)) return NO_LAUNCH;
+  if (isOnlyNamed(spot)) return isClosed(spot) ? CLOSED : NO_LAUNCH;
   const key = [idOf(spot), ms, choiceKey(choice), limitsKey(), dataVersion()].join('|');
   const cached = assessments.get(key);
   if (cached) return cached;
@@ -80,7 +83,7 @@ export const assess = (spot: Spot, t: number, choice: Choice = chosen()): Assess
   assessAt(spot, fullHour(t), choice);
 /** The assessment of an hour from map data. The hour is null without a forecast, undefined while it is loading. */
 export function assessHour(spot: Spot, hour: Hour | null | undefined): Assessment {
-  if (isOnlyNamed(spot)) return NO_LAUNCH;
+  if (isOnlyNamed(spot)) return isClosed(spot) ? CLOSED : NO_LAUNCH;
   if (!hour) return withoutHour(spot, hour, feed().online);
   const key = ['map', idOf(spot), hour.at, limitsKey()].join('|');
   return assessments.of(key, () => assessmentOf(spot, hour), [hour, dataVersion()]);

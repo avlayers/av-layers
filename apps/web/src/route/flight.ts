@@ -15,7 +15,6 @@ import {
   type Flight,
   type RoutePart,
   type Pos,
-  type Reason,
   type Relief,
   type Settled
 } from '@av/pilot';
@@ -70,8 +69,8 @@ function startCall(at: Pos, t: number, relief: Relief): Settled | undefined {
 /** What a flight depends on apart from its start and the data. The weather between the profiles is loaded for the open day only. */
 export const flightKey = (points: readonly Pos[]): string => {
   const { speed, overGround, isDragged } = S.route;
-  const { ratio, speed: own } = S.wing;
-  const settings = [speed.toFixed(2), overGround, isDragged, ratio, own.toFixed(2), S.model, limitsKey()];
+  const { ratio, speed: own, sink } = S.wing;
+  const settings = [speed.toFixed(2), overGround, isDragged, ratio, own.toFixed(2), sink, S.model, limitsKey()];
   return [lineKey(points), ...settings, dayOf(startNow())].join('|');
 };
 const flights = new Cache<string, Flight>(300);
@@ -126,16 +125,11 @@ export function selectedPlace(): RoutePlace | null {
   if (!at) return null;
   return { t: startNow(), z: null, ...(flown && passingAt(flown, metresNow()!)), at };
 }
-/** A part of the route. */
-interface Part {
-  readonly metres: number;
-  readonly length: number;
-  readonly reason: Reason | null;
-}
 /** Distance of the middle of a part from the start, m. */
-export const middleOf = ({ metres, length }: Pick<Part, 'metres' | 'length'>): number => metres + length / 2;
-/** Where a part shows its reason, m from the start: airspace where the wing is highest, anything else in its middle. */
-export function reasonAt(flown: Flight, part: Part): number {
+export const middleOf = ({ metres, length }: Pick<RoutePart, 'metres' | 'length'>): number => metres + length / 2;
+/** Where a part shows its reason, m from the start. Landing weather belongs at the goal. */
+export function reasonAt(flown: Flight, part: RoutePart): number {
+  if (part.landing?.decides) return flown.metres;
   if (part.reason !== 'airspace') return middleOf(part);
   /* a metre inside, because its ends belong to its neighbours too */
   const ends = [part.metres + 1, part.metres + part.length - 1] as const;

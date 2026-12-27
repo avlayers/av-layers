@@ -146,7 +146,18 @@ describe('deleting all data', () => {
     await tap(buttons);
     expect(textsOf(buttons)).toEqual(['Delete all data']);
   });
-  it('leaves nothing, and stores nothing until the app is loaded again', async () => {
+  it('discards pending saves when another window clears the device', async () => {
+    const reopen = vi.spyOn(location, 'replace').mockImplementation(() => {});
+    await go('open:elfer', 'save');
+    expect(S.saved).toHaveLength(1);
+    localStorage.clear();
+    dispatchEvent(new StorageEvent('storage', { key: null }));
+    dispatchEvent(new Event('pagehide'));
+    await pass(REST_MS);
+    expect([S.saved, places()]).toEqual([[], '']);
+    expect(reopen).toHaveBeenCalledWith(location.pathname);
+  });
+  it('leaves only an empty list for older tabs, and stores nothing until the app is loaded again', async () => {
     for (const { databases, expected } of [
       { databases: async () => [{ name: 'packs' }], expected: 'packs' },
       /* a browser that cannot list its databases */
@@ -169,7 +180,8 @@ describe('deleting all data', () => {
       await pass(REST_MS);
       dispatchEvent(new Event('pagehide'));
       expect(reopen).toHaveBeenCalledWith(location.pathname);
-      expect([localStorage.length, deleted, unregister.mock.calls.length]).toEqual([0, ['av-forecast', expected], 1]);
+      expect([localStorage.length, places()]).toEqual([1, '[]']);
+      expect([deleted, unregister.mock.calls.length]).toEqual([['av-forecast', expected], 1]);
     }
   });
 });

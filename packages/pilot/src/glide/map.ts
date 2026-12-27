@@ -121,7 +121,7 @@ function flyOver(start: GlideStart, corners: readonly Corner[], isFound: boolean
   return {
     ...flown,
     isFound,
-    ok: clears && !contact,
+    ok: flown.stoppedAt === null && clears && !contact,
     path: corners.map(corner => back(...corner)),
     steps: steps.map(({ m, minutes, z, ground: below, east, north }) => ({
       metres: m,
@@ -170,8 +170,9 @@ function searchesOf(map: GlideMap | null): readonly GlideMap[] {
 function better(a: Glide | null, b: Glide | null, goalHeight: number): Glide | null {
   if (!a || !b) return a ?? b;
   const rankOf = (glide: Glide): number => 2 * RANK[arrivalVerdict(glide, goalHeight)] + Number(!glide.isFound);
-  const lead = rankOf(b) - rankOf(a) || a.arrivalHeight - b.arrivalHeight;
-  return lead >= 0 ? a : b;
+  const lead = rankOf(b) - rankOf(a);
+  if (lead) return lead > 0 ? a : b;
+  return a.arrivalHeight >= b.arrivalHeight ? a : b;
 }
 const isClear = (glide: Glide): boolean => glide.ok && !isLow(glide);
 /** The first path with enough height on the way, or else the best one, which can be `best`. */

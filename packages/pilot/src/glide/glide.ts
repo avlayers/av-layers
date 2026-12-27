@@ -20,7 +20,9 @@ export interface Glide {
   /** Corners of the path, start first. */
   readonly path: readonly Pos[];
   readonly steps: readonly GlideStep[];
-  /** Height above the ground on arrival; negative if the glide is too short. */
+  /** Distance where the wing can make no further progress, m. Later steps only describe the terrain. */
+  readonly stoppedAt: number | null;
+  /** Height above the ground on arrival; negative if the glide is too short, -Infinity without progress. */
   readonly arrivalHeight: number;
   readonly metres: number;
   readonly minutes: number;
@@ -37,15 +39,19 @@ export interface Glide {
 }
 
 /** The steps until the glide meets the ground. A step up to `grazes` m below it still counts, because pictures have a coarser ground. */
-export const flownSteps = ({ steps, contact }: Glide, grazes: number): readonly GlideStep[] =>
-  steps.filter(({ z, ground, metres }) => z > ground - grazes && (!contact || metres <= contact.metres));
+export const flownSteps = ({ steps, contact, stoppedAt }: Glide, grazes: number): readonly GlideStep[] =>
+  steps.filter(
+    ({ z, ground, metres }) =>
+      z > ground - grazes && metres <= (stoppedAt ?? Infinity) && (!contact || metres <= contact.metres)
+  );
 
 interface Gliding extends GlideStep {
   /** Over the ground, m/s. */
   readonly speed: number;
 }
 /** The wing at a distance from the start. */
-export function glidingAt({ steps }: Pick<Glide, 'steps'>, metres: number): Gliding {
+export function glidingAt({ steps, stoppedAt }: Pick<Glide, 'steps' | 'stoppedAt'>, metres: number): Gliding {
+  if (stoppedAt !== null && metres >= stoppedAt) return { ...steps.find(step => step.metres === stoppedAt)!, speed: 0 };
   const next = steps.findIndex((step, i) => i > 0 && step.metres >= metres);
   const i = next < 0 ? steps.length - 1 : next;
   const [a, b] = [steps[i - 1]!, steps[i]!];
@@ -67,6 +73,7 @@ export const isLow = ({ lowest }: Pick<Glide, 'lowest'>): boolean => lowest !== 
 const TO_SPARE = 100;
 /** The height at the goal and on the way there. */
 export function heightCheck(glide: Glide | null, goalHeight: number): Judgement {
+  if (glide && glide.stoppedAt !== null) return no('slow-ground');
   if (!glide || glide.arrivalHeight < goalHeight) return no('too-low');
   if (!glide.ok) return no('terrain');
   return isLow(glide) || glide.arrivalHeight < goalHeight + TO_SPARE ? care('just') : FINE;

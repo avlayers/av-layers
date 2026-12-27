@@ -81,7 +81,9 @@ function obstaclesOn(steps: readonly Step[], isFound: boolean): Obstacles {
 }
 interface Flown extends Obstacles {
   readonly steps: readonly Step[];
-  /** Height above the ground on arrival, m; negative if the glide is too short. */
+  /** Distance where the wing can make no further progress, m. */
+  readonly stoppedAt: number | null;
+  /** Height above the ground on arrival, m; -Infinity without progress. */
   readonly arrivalHeight: number;
   readonly metres: number;
   readonly minutes: number;
@@ -96,8 +98,6 @@ interface Flown extends Obstacles {
 /** The wind on a step is read at least this far above the ground, and this far below the wing, m. */
 const OVER_GROUND = 60;
 const BELOW_WING = 40;
-/** Height loss per metre against a headwind that is stronger than the airspeed. */
-const MAX_LOSS = 2;
 /** Flies along straight legs over ground with this `height`, and measures the path. `isFound`: the path is a result of the search. */
 export function fly(
   path: readonly Corner[],
@@ -112,28 +112,39 @@ export function fly(
   let minutes = 0;
   let tailwindSum = 0;
   let hasWind = true;
+  let stoppedAt: number | null = null;
   for (const { east, north, dx, dy, length } of stridesOf(path)) {
     const ground = height(east, north);
     const blows = wind(east, north, Math.max(ground + OVER_GROUND, z - BELOW_WING));
     hasWind &&= blows !== null;
     const [u, v] = blows ?? STILL_AIR;
-    const lost = length * Math.min(loss(wing, u, v, dx, dy), MAX_LOSS);
-    z -= lost;
+    /* Keep sampling the terrain for the profile even where the wing cannot fly. */
+    if (stoppedAt === null) {
+      const lost = length * loss(wing, u, v, dx, dy);
+      if (!Number.isFinite(lost)) stoppedAt = m;
+      else {
+        z -= lost;
+        minutes += lost / (wing.speed / wing.ratio + wing.sink || 1) / 60;
+      }
+    }
     m += length;
-    minutes += lost / (wing.speed / wing.ratio + wing.sink || 1) / 60;
     tailwindSum += length * (u * dx + v * dy);
     steps.push({ m, z, ground, east, north, minutes });
   }
   const end = steps.at(-1)!;
   const drop = alt - end.ground - goalHeight;
   return {
-    ...obstaclesOn(steps, isFound),
+    ...obstaclesOn(
+      steps.filter(step => step.m <= (stoppedAt ?? m)),
+      isFound
+    ),
     steps,
-    arrivalHeight: end.z - end.ground,
+    stoppedAt,
+    arrivalHeight: stoppedAt === null ? end.z - end.ground : -Infinity,
     metres: m,
     minutes,
     neededRatio: drop > 5 ? m / drop : Infinity,
-    wingRatio: m / Math.max(1, alt - end.z),
+    wingRatio: stoppedAt === null ? m / Math.max(1, alt - end.z) : 0,
     tailwind: m ? tailwindSum / m : 0,
     hasWind
   };

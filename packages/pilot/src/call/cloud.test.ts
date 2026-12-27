@@ -46,7 +46,7 @@ it('fog is cloud up to its top', () => {
   const foggy = noon({ sight: 100 });
   const top = read(foggy).fog!;
   expect(top).toBeGreaterThan(GROUND);
-  expect([top - 10, top + 10].map(alt => say(foggy, at(alt)))).toEqual(['no in-cloud', 'care over-cloud']);
+  expect([top - 10, top + 10].map(alt => cloudCheck(read(foggy), alt, 0).reason)).toEqual(['in-cloud', 'over-cloud']);
 });
 describe('cumulus', () => {
   it.each([

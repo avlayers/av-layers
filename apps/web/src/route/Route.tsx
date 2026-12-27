@@ -4,7 +4,7 @@ import { valueOf } from '@av/feed';
 import { lengthOf, type Flight } from '@av/pilot';
 import { Fab, IconButton, Sign, Svg } from '@av/ui';
 import { format } from '../core/format.ts';
-import { keptRoute } from '../core/routes.ts';
+import { keptRoute, selectTurn } from '../core/routes.ts';
 import { isWide } from '../core/size.ts';
 import { ROUTE_PAGES, S, type RoutePage } from '../core/state.ts';
 import { Head, judged } from '../parts/Head.tsx';
@@ -13,7 +13,7 @@ import { NoPicture } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
 import { Tabs } from '../parts/Tabs.tsx';
 import { GOAL_HINT, TapHint } from '../parts/TapHint.tsx';
-import { hasSelection, select } from './commands.ts';
+import { hasSelection } from './commands.ts';
 import { awaited, landsAt, metresNow, reliefOf, routeNow, verdictAlong, zonesOf } from './flight.ts';
 import { Legs } from './Legs.tsx';
 import './onmap.ts';
@@ -137,7 +137,7 @@ function Route({ w }: { readonly w: number }) {
 const Corner = () => <Fab act="over:airspace" icon="air" label="Airspace" word="Airspace" on={S.map.airspace} />;
 function deselect(): boolean {
   if (!hasSelection()) return false;
-  select(null);
+  selectTurn(null);
   return true;
 }
 export const routePane: PaneView = {

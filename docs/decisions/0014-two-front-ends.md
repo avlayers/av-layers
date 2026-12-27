@@ -11,7 +11,7 @@ of stylesheets for months.
 ## Decision
 
 - v2 is a separate app, [apps/web](../../apps/web/README.md), on new packages.
-  `apps/preview/src` gets only the switch between the versions, in its settings.
+  v1 adds the switch in Settings and honours data deletion from a v2 tab.
   Imports go in one direction: `tokens` →
   `sky` → `pilot` → `feed` → `map`, `ui` → `web`.
 - One Pages deployment contains both apps. `FRONT` in

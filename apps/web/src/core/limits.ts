@@ -1,5 +1,5 @@
 /** The limits in use, for values as they are displayed. */
-import { strainAloft, strictest, windVerdict, type Limits, type Verdict } from '@av/pilot';
+import { formatter, strainAloft, strictest, windVerdict, type Limits, type Units, type Verdict } from '@av/pilot';
 import { verdictOf, type Strain } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import { format } from './format.ts';
@@ -14,11 +14,22 @@ export function limitsOf({ sent, senderLimits, hasLimits, limits }: State): Limi
   if (sent) return senderLimits;
   return hasLimits ? limits : strictest(limits, senderLimits);
 }
+/* The judgement keeps the sender's rounding while the labels use the reader's units. */
+export const limitUnit = ({ senderLimits, sent, hasLimits, units }: State): Units['wind'] =>
+  senderLimits && (sent || !hasLimits) ? senderLimits.unit : units.wind;
+
 const cache = new Cache<string, Limits>(1);
 export function limitsNow(): Limits {
-  const { step } = format();
-  const { sent, senderLimits, hasLimits, limits } = S;
-  return cache.of('limits', () => ({ ...limitsOf(S), step }), [sent, senderLimits, hasLimits, limits, step]);
+  const wind = limitUnit(S);
+  const { sent, senderLimits, hasLimits, limits, units } = S;
+  return cache.of(
+    'limits',
+    () => {
+      const { step } = wind === units.wind ? format() : formatter({ ...units, wind });
+      return { ...limitsOf(S), step };
+    },
+    [sent, senderLimits, hasLimits, limits, wind]
+  );
 }
 /** For the wind in the air. */
 export const strainNow = (): Strain => strainAloft(limitsNow());

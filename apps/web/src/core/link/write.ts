@@ -1,9 +1,9 @@
 /** Writes the link to the current view. */
 import type { Clock } from '@av/feed';
 import { zoomOf } from '@av/map';
-import { encodePoints, latLon, placeId, toKmh, type LatLon } from '@av/pilot';
+import { encodePoints, latLon, METRIC, placeId, toKmh, type LatLon } from '@av/pilot';
 import { HOUR_MS } from '@av/sky/math';
-import { limitsOf } from '../limits.ts';
+import { limitsOf, limitUnit } from '../limits.ts';
 import { glideWing, launchPage, NEW_MAP, OVERLAYS, type State } from '../state.ts';
 import { nearestHour } from '../time.ts';
 import { layerName, OVERLAY_NAMES, windStyleName } from './names.ts';
@@ -19,22 +19,24 @@ const kmhText = (metresPerSecond: number): string => rounded(toKmh(metresPerSeco
 const flag = (is: boolean): string | undefined => (is ? '1' : undefined);
 
 /** Every overlay is in the link, so it looks the same whatever the reader has selected. Without a layer it has the one of a new map. */
-function mapParts({ map, model }: State): Parts {
+function mapParts({ map, model, above }: State): Parts {
   return {
     model: model ?? 'auto',
     field: map.layer === 'call' ? '0' : undefined,
-    layer: map.layer === 'call' || map.layer === NEW_MAP.layer ? undefined : layerName(map.layer),
+    ridge: flag(map.layer === 'ridge'),
+    layer:
+      map.layer === 'call' || map.layer === 'ridge' || map.layer === NEW_MAP.layer ? undefined : layerName(map.layer),
+    ref: above ? 'agl' : 'msl',
     ...Object.fromEntries(OVERLAYS.map(id => [OVERLAY_NAMES[id], map[id] ? '1' : '0']))
   };
 }
 function windParts({ map }: State): Parts {
-  if (!map.wind) return {};
   const { height } = map;
-  const style = windStyleName(map);
-  const shown = { wstyle: style === 'trails' ? undefined : style };
-  if (height.kind === 'top') return { ...shown, wheight: 'lift' };
-  if (height.kind === 'surface') return { ...shown, wheight: 'surface' };
-  return { ...shown, wheight: String(height.metres), ref: height.kind === 'sea' ? 'msl' : 'agl' };
+  const style = map.wind ? windStyleName(map) : undefined;
+  return {
+    wstyle: style === 'trails' ? undefined : style,
+    wheight: 'metres' in height ? String(height.metres) : { top: 'lift', surface: 'surface' }[height.kind]
+  };
 }
 function routeParts(state: State, clock: Clock): Parts | null {
   const { route, t } = state;
@@ -66,6 +68,7 @@ function placeParts(state: State): Parts {
   const page = launchPage(state);
   return {
     view: page ?? undefined,
+    span: page ? `${state.span}d` : undefined,
     full: flag(page !== null && tall),
     /* also of a listed launch: it is shown while the launches load */
     name: site.name || undefined,
@@ -77,8 +80,11 @@ function placeParts(state: State): Parts {
 function limitParts(state: State, sent: number | undefined): Parts {
   if (sent === undefined && (state.hasLimits || !state.senderLimits)) return {};
   const { wind, gust } = limitsOf(state);
+  const unit = limitUnit(state);
   return {
-    limits: `${kmhText(wind)},${kmhText(gust)}`,
+    /* Rounding the converted limit can move a warning boundary by a whole mph. */
+    limits: `${toKmh(wind)},${toKmh(gust)}`,
+    limitUnit: unit === METRIC.wind ? undefined : unit,
     sent: sent === undefined ? undefined : `${new Date(sent).toISOString().slice(0, 16)}Z`
   };
 }

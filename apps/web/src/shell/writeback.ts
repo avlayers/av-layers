@@ -4,8 +4,8 @@ import { invalidate } from '../core/feed.ts';
 import { render } from '../core/frames.ts';
 import { writeLink } from '../core/link/index.ts';
 import { toast, watch } from '../core/run.ts';
-import { S } from '../core/state.ts';
-import { save, syncWindows, type Store } from '../core/store/index.ts';
+import { reset, S } from '../core/state.ts';
+import { save, stopSaving, syncWindows, type Store } from '../core/store/index.ts';
 import { isMapMoving } from '../core/view.ts';
 
 const REST_MS = 260;
@@ -30,7 +30,15 @@ export function writeBack(root: HTMLElement, store: Store | null): void {
     }
   };
   watch(soon);
-  addEventListener('storage', follow);
+  addEventListener('storage', event => {
+    if (event.key !== null) return follow();
+    /* A wipe in another window takes precedence over queued changes, including in a hidden tab. */
+    clearTimeout(waiting);
+    waiting = undefined;
+    stopSaving();
+    reset();
+    location.replace(location.pathname);
+  });
   document.addEventListener('visibilitychange', follow);
   /* gestures and sliders change the state without a command */
   root.addEventListener('pointerup', soon);

@@ -6,12 +6,13 @@ import {
   isWithin,
   kmh,
   LIMIT_RANGES,
+  METRIC,
   ROUTE_SPEEDS,
+  UNITS,
   validPosition,
   WING_RANGES,
   xy,
   type LatLon,
-  type Limits,
   type Pos,
   type ValueRange,
   type Wing
@@ -19,7 +20,16 @@ import {
 import { clamp } from '@av/sky/math';
 import type { LandName } from '@av/tokens';
 import { placeName } from '../placename.ts';
-import { NEW_MAP, OVERLAYS, type LaunchPage, type LayerId, type Overlay } from '../state.ts';
+import {
+  NEW_MAP,
+  OVERLAYS,
+  SPANS,
+  type LaunchPage,
+  type LayerId,
+  type Overlay,
+  type SenderLimits,
+  type Span
+} from '../state.ts';
 import { landFrom, layerFrom, OVERLAY_NAMES, pageFrom, windStyleFrom } from './names.ts';
 import { scaleOfZoom } from './zoom.ts';
 
@@ -37,7 +47,7 @@ interface LinkedGlide {
   readonly from: LatLon;
   readonly to: LatLon | null;
   readonly still: boolean;
-  readonly polar: { readonly wing: Wing; readonly startHeight: number; readonly goalHeight: number } | null;
+  readonly polar: { readonly wing: Wing; readonly startHeight: number; readonly goalHeight: number };
 }
 export interface Linked {
   readonly camera: { readonly at: Pos; readonly k: number } | null;
@@ -48,6 +58,7 @@ export interface Linked {
   readonly aloft: number | null;
   readonly name: string;
   readonly page: LaunchPage | null;
+  readonly span: Span | null;
   readonly tall: boolean;
   /** Null for the best model, undefined if the link does not contain one. */
   readonly model: string | null | undefined;
@@ -57,8 +68,9 @@ export interface Linked {
   readonly theme: LandName | null;
   readonly map: Readonly<Partial<Record<Overlay | 'flow' | 'marks', boolean>>>;
   readonly height: WindHeight | null;
+  readonly above: boolean | null;
   /** The limits of the sender, and when it was sent, epoch ms. An address after a reload has only the limits. */
-  readonly limits: Limits | null;
+  readonly limits: SenderLimits | null;
   readonly sent: number | null;
   readonly toDriver: boolean;
 }
@@ -113,8 +125,8 @@ function routeIn(query: URLSearchParams): LinkedRoute | null {
   );
 }
 function polarIn(query: URLSearchParams): LinkedGlide['polar'] {
-  const numbers = numbersOf(query.get('glidePolar'), 5);
-  if (!numbers) return null;
+  /* v1 leaves its default polar out of the link. */
+  const numbers = numbersOf(query.get('glidePolar'), 5) ?? [8, 36, 10, 0, 0];
   const [ratio, speed, startHeight, sink, goalHeight] = numbers as [number, number, number, number, number];
   return {
     wing: {
@@ -158,26 +170,32 @@ function heightIn(query: URLSearchParams): WindHeight | null {
   const metres = numberOf(text);
   return metres === null ? null : windHeight(query.get('ref') === 'msl' ? 'sea' : 'ground', metres);
 }
-function limitsIn(query: URLSearchParams): Limits | null {
+function limitsIn(query: URLSearchParams): SenderLimits | null {
   const numbers = numbersOf(query.get('limits'), 2);
   if (!numbers) return null;
   const [wind, gust] = numbers as [number, number];
   return {
     wind: clamp(kmh(wind), ...LIMIT_RANGES.wind),
-    gust: clamp(kmh(gust), ...LIMIT_RANGES.gust)
+    gust: clamp(kmh(gust), ...LIMIT_RANGES.gust),
+    unit: UNITS.wind.find(unit => unit === query.get('limitUnit')) ?? METRIC.wind
   };
 }
 
 export function readLink(search: string): Linked {
   const query = new URLSearchParams(search);
   const route = routeIn(query);
+  const height = heightIn(query);
+  const ref = query.get('ref');
+  const above = ref === 'agl' || ref === 'msl' ? ref === 'agl' : null;
+  const page = pageFrom(query.get('view'));
   return {
     camera: cameraIn(query),
     at: msIn(query.get('t')),
     site: placeIn(query.get('site')),
     aloft: heightOf(query.get('aloft')),
     name: placeName(query.get('name') ?? ''),
-    page: pageFrom(query.get('view')),
+    page,
+    span: page && (SPANS.find(days => `${days}d` === query.get('span')) ?? null),
     tall: query.get('full') === '1',
     model: modelIn(query),
     route,
@@ -185,7 +203,8 @@ export function readLink(search: string): Linked {
     layer: layerIn(query),
     theme: query.get('sat') ? 'sat' : landFrom(query.get('theme')),
     map: mapIn(query),
-    height: heightIn(query),
+    height,
+    above: height && 'metres' in height ? height.kind === 'ground' : above,
     limits: limitsIn(query),
     sent: msIn(query.get('sent')),
     toDriver: query.get('driver') === '1'

@@ -1,6 +1,6 @@
 /** The checks of a call. Each one is a hazard, judged for a pilot at launch and for one in the air. */
 import type { Wind } from '@av/sky';
-import type { AirZone } from '../airspace.ts';
+import type { AirZone, Heights } from '../airspace.ts';
 import { windOnGround, type AirAt, type Facts, type Spot } from '../facts.ts';
 import type { Limits } from '../limits.ts';
 import { cloudCheck } from './cloud.ts';
@@ -22,8 +22,8 @@ interface AtLaunch {
 }
 export interface InAir {
   readonly at: AirAt;
-  /** The height that has to be free of cloud, m above the sea. */
-  readonly z: number;
+  /** The height or range of heights that has to be free of cloud, m above the sea. */
+  readonly z: number | Heights;
   /** Wind at flying height. */
   readonly wind: Wind | null;
   /** Airspace around the pilot; undefined if it is not known. */

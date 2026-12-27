@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { blowing, eastOf, GOAL, mapFrom, PLAIN, X as x, Y as y } from '../../test/plain.ts';
 import { KREUZJOCH } from '../../test/zones.ts';
 import { distance, metresPerUnit, type Pos } from '../geo.ts';
+import { kmh } from '../limits.ts';
 import type { Relief } from '../relief.ts';
 import { arrivalVerdict, flownSteps, glidingAt, heightCheck, isLow, type Glide } from './glide.ts';
 import { bestGlide, flyAlong, glideMap, glideTo, isInRange, type GlideMap } from './map.ts';
@@ -140,10 +141,6 @@ describe('the grid of a glide', () => {
     expect([480, 470, 440, 420].map(top => said(over(top)))).toEqual(['no terrain', 'no terrain', 'care just', 'ok']);
     expect(over(440).lowest!.height).toBeCloseTo(33, 0);
   });
-  it('sinks by a limited height in a wind that is stronger than the airspeed', () => {
-    const { arrivalHeight, metres } = again(map, glideTo(map, GOAL)!, blowing(-20));
-    expect(arrivalHeight).toBeCloseTo(1000 - 2 * metres, 0);
-  });
   it('can be flown again along the same path', () => {
     const wall: Relief = { at: (at, up) => (Math.abs(at - x - 20) < 4 && up > y - 12 ? 2500 : 600) };
     const own = from(1600, wall);
@@ -228,6 +225,38 @@ describe('the best glide in a wind', () => {
     expect(glide!.path).toEqual(glideTo(map, GOAL)!.path);
     expect(glide!.arrivalHeight).toBeLessThan(glideTo(map, GOAL)!.arrivalHeight - 30);
     expect(best(map, GOAL, null)).toEqual({ glide: glideTo(map, GOAL), searches: 0 });
+  });
+  it('cannot cross even a short stretch without forward progress', () => {
+    const wing = { ...map.wing, speed: kmh(20) };
+    const high = mapFrom(2400, { at: () => 1200 }, { wing });
+    const goal = eastOf(400 / metresPerUnit(y));
+    for (const wind of [blowing(-kmh(21)), blowing(0, kmh(21))]) {
+      const { glide, searches } = best(high, goal, wind);
+      expect([searches, said(glide), glide!.ok, isInRange(high, goal, wind)]).toEqual([
+        1,
+        'no slow-ground',
+        false,
+        false
+      ]);
+      expect(glidingAt(glide!, 400)).toMatchObject({ metres: 0, speed: 0 });
+      expect(flownSteps(glide!, 0)).toHaveLength(1);
+      expect(glide!.steps.every(step => Number.isFinite(step.z))).toBe(true);
+    }
+    expect(said(best(high, goal, blowing(-kmh(12))).glide)).toBe('ok');
+  });
+  it('uses a flyable detour around a patch of wind stronger than the wing', () => {
+    const wind: AreaWind = {
+      at(at, up) {
+        if (Math.abs(at - x - 30) < 15 && Math.abs(up - y) < 6) return [-12, 0];
+        return Math.abs(up - y) < 12 ? [-3, 0] : [0, 0];
+      }
+    };
+    const high = mapFrom(1650);
+    const direct = again(high, glideTo(high, GOAL)!, wind);
+    expect(said(direct)).toBe('no slow-ground');
+    const { glide } = best(high, GOAL, wind);
+    expect(said(glide)).toBe('ok');
+    expect(glide!.path.length).toBeGreaterThan(2);
   });
   it('goes around a headwind that is only in the valley between them', () => {
     const valley: AreaWind = { at: (_x, up) => (Math.abs(up - y) < 10 ? [-6, 0] : [0, 0]) };

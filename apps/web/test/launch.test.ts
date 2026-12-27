@@ -265,6 +265,21 @@ describe('the comparison', () => {
     expect(hillsIn()[2]).toBe(false);
   });
 });
+it.each([390, 1280])('keeps launch facts and directions available without the weather at %i px', async w => {
+  resize({ w, h: 800 });
+  await open('open:elfer', 'page:info');
+  for (const week of [LOADING, blank('failed'), blank('offline')]) {
+    use(changed({ week: () => week }));
+    await settle();
+    expect(textOf('.place')).toContain('1790 m');
+    expect(find('.tiles a').getAttribute('href')).toContain('47.0986');
+    expect(find('[data-act^="copy-gps:"]').getAttribute('data-act')).toBe('copy-gps:47.09860, 11.32430');
+    await go('page:windgram');
+    expect(findAll('.nothing, .picture-wait').length).toBeGreaterThan(0);
+    expect(find('[data-act="page:info"]').textContent).toBe('Info');
+    await go('page:info');
+  }
+});
 it('has the time of the run, with its day if it is not from today', async () => {
   await open('open:elfer');
   const cycle = feed.clock(S.site!).ms(-24 + 6);

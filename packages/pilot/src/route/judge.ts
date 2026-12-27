@@ -1,7 +1,8 @@
 /** The checks of a stretch: those for any pilot in the air, and those for progress along a route. */
 import { rises, type Wind } from '@av/sky';
-import type { AirZone } from '../airspace.ts';
+import type { AirZone, Heights } from '../airspace.ts';
 import { airChecks, goalChecks } from '../call/checks.ts';
+import { airCall } from '../call/index.ts';
 import { care, FINE, MISSING, no, settle, type Judgement, type Settled } from '../call/judge.ts';
 import type { AirAt } from '../facts.ts';
 import { kmh, type Limits } from '../limits.ts';
@@ -31,9 +32,9 @@ function liftCheck(climb: number | null, room: number | null): Judgement {
 /** Input of the checks. */
 interface StretchInput {
   readonly over: AirAt;
-  /** The highest ground, and the least height of the wing, m above the sea. */
+  /** The highest ground, and the heights flown on the stretch, m above the sea. */
   readonly ground: number;
-  readonly floor: number;
+  readonly heights: Heights;
   /** Top of the lift, m above the sea. Null if it is not known. */
   readonly top: number | null;
   readonly wind: Wind | null;
@@ -45,19 +46,22 @@ interface StretchInput {
   readonly airspace: AirZone | null | undefined;
   /** The wing reaches the goal without another climb. */
   readonly isLastGlide: boolean;
-  /** Height of the goal, m above the sea; null before the last stretch. */
-  readonly goal: number | null;
 }
 export function judge(
-  { over, ground, floor, top, wind, tailwind, isStuck, airspace, isLastGlide, goal }: StretchInput,
+  { over, ground, heights, top, wind, tailwind, isStuck, airspace, isLastGlide }: StretchInput,
   limits: Limits
 ): Settled {
   const { hour } = over.air;
   const checks = [
-    ...airChecks({ at: over, z: floor, wind, airspace, limits }),
+    ...airChecks({ at: over, z: heights, wind, airspace, limits }),
     progressCheck(tailwind, isStuck),
-    isLastGlide ? FINE : liftCheck(hour.lift.climb, top === null ? null : top - ground),
-    ...(goal === null ? [] : goalChecks(over, goal, limits))
+    isLastGlide ? FINE : liftCheck(hour.lift.climb, top === null ? null : top - ground)
   ];
   return settle(checks, hour.rough);
+}
+
+/** Weather on approach and on the ground at arrival. Airspace is checked on the last stretch. */
+export function landingCall(at: AirAt | null, z: number, ground: number | null, limits: Limits): Settled {
+  if (!at || ground === null) return settle([MISSING]);
+  return settle([airCall(at, z, limits, null), ...goalChecks(at, ground, limits)]);
 }

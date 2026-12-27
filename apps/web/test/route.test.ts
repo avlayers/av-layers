@@ -9,18 +9,19 @@ import {
   lengthOf,
   passingAt,
   pointName,
+  step,
   WAITING,
   type Pos,
   IMPERIAL,
   type Settled
 } from '@av/pilot';
-import { blow } from '../../../packages/pilot/test/noon.ts';
+import { blow, noon } from '../../../packages/pilot/test/noon.ts';
 import { clockNow, msOf, timeText } from '../src/core/clock.ts';
 import { S } from '../src/core/state.ts';
 import { lastHour } from '../src/core/time.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { briefCall } from '../src/route/brief.ts';
-import { flight, landsAt, routeNow, verdictAlong } from '../src/route/flight.ts';
+import { flight, landsAt, reasonAt, routeNow, verdictAlong } from '../src/route/flight.ts';
 import { waveThrough, windNear } from '../src/route/wave/cut.ts';
 import { wavePicture } from '../src/route/wave/picture.ts';
 import {
@@ -46,6 +47,40 @@ import { calm, calmWeek, fly, STORM, type Weather } from './weather.ts';
 
 const line = (): readonly Pos[] => S.route.points;
 describe('the verdict', () => {
+  it('puts a landing warning at the goal and shows its weather when selected', async () => {
+    await fly();
+    const goal = line().at(-1)!;
+    const clear = noon({ speed: 0 });
+    const storm = noon(STORM);
+    use(changed({ along: () => ready({ at: at => (distance(at, goal) < 100 ? storm : clear) }) }, calmWeek()));
+    const flown = routeNow()!;
+    expect(flown.reason).toBe('storm');
+    const where = reasonAt(flown, flown.worst!);
+    expect(where).toBe(flown.metres);
+    const there = passingAt(flown, Math.round(where));
+    expect(there.stretch.air?.hour.storm).toBe(storm.storm);
+    expect(there.t).toBe(landsAt(flown));
+  });
+  it('rechecks the last glide when only the extra sink changes', async () => {
+    await fly();
+    const start = line()[0]!;
+    const points = [start, step(start, 90, 12_100)];
+    const first = noon({ speed: 0, ground: 1200 });
+    const rest = { ...first, lift: { ...first.lift, top: null, climb: 0 } };
+    use(
+      changed(
+        {
+          relief: () => ready({ at: () => 1200 }),
+          along: () => ready({ at: at => (distance(at, start) < 740 ? first : rest) }),
+          airspace: () => ready([])
+        },
+        calmWeek()
+      )
+    );
+    expect(flight(points, NOON)!.verdict).toBe('ok');
+    S.wing = { ...S.wing, sink: 1 };
+    expect(flight(points, NOON)).toMatchObject({ verdict: 'no', reason: 'no-lift' });
+  });
   it('needs a launch in limits, and follows the limits of the pilot', async () => {
     expect([(await fly({ speed: 20 })).verdict, headText()]).toEqual([
       'ok',

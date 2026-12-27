@@ -1,7 +1,7 @@
 /** The models of a server with their runs. */
 import type { ApiClient, PinnedBuild } from '@av/client';
 import type { CatalogModelEntry, ModelId } from '@av/contracts/publication';
-import { ready, unserved, type Reading } from '../../reading.ts';
+import { blank, ready, unserved, type Reading } from '../../reading.ts';
 import type { Network } from '../network.ts';
 import type { RequestCache } from '../requests.ts';
 import { isUnread, withLast } from './newer.ts';
@@ -39,8 +39,11 @@ async function earlier(
 export type Storage = Pick<Network, 'setStored' | 'isListStored'>;
 export function createCatalogue(api: ApiClient, requests: RequestCache, now: () => number, storage: Storage) {
   let override: Override = {};
+  /** The server withdraws a run whose data are wrong, including copies saved on the device. */
+  const isWithdrawn = ({ id, build }: LiveRun): boolean => api.isWithdrawn(id, build.manifest.buildId);
   /** Call it for every run that is used. */
   const used = (run: LiveRun): LiveRun => {
+    if (isWithdrawn(run)) throw new Error('Run withdrawn');
     storage.setStored(run.build.manifest.buildId, run.isStored);
     return run;
   };
@@ -63,15 +66,23 @@ export function createCatalogue(api: ApiClient, requests: RequestCache, now: () 
     override.run?.id === model
       ? ready(override.run)
       : requests.read('run', model, async signal => used(runFrom(await api.latest(model, { signal }), now)));
+  /** The catalogue may have changed since the request, including while another model is being refreshed. */
+  function checked(answer: Reading<LiveRun>, name: string, key: string): Reading<LiveRun> {
+    if (answer.state !== 'ready' || !isWithdrawn(answer.value)) return answer;
+    if (answer.value !== override.run) requests.forget(name, key);
+    return blank('failed');
+  }
   /** The newest run of a model, or the one `before` runs earlier. */
   const run = (model: ModelId, before = 0): Reading<LiveRun> => {
-    const last = newest(model);
+    const last = checked(newest(model), 'run', model);
     if (!before || last.state !== 'ready') return last;
     const { build } = last.value;
-    return requests.read('older', `${build.manifest.buildId}|${before}`, async signal => {
+    const key = `${build.manifest.buildId}|${before}`;
+    const answer = requests.read('older', key, async signal => {
       const older = await earlier(api, model, build, before, signal);
       return older ? used(runFrom(older, now)) : unserved('archive');
     });
+    return checked(answer, 'older', key);
   };
 
   /** Reads while a newer list or run takes the place of the current one. */
@@ -83,6 +94,6 @@ export function createCatalogue(api: ApiClient, requests: RequestCache, now: () 
       override = {};
     }
   }
-  return { listed, run, listOf, used, under };
+  return { listed, run, listOf, used, isWithdrawn, under };
 }
 export type Catalogue = ReturnType<typeof createCatalogue>;

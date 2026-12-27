@@ -1,5 +1,5 @@
 /** Checks for the launch itself, daylight, storms, rain and visibility. */
-import { isWet, RULES, type Hour } from '@av/sky';
+import { isWet, type Hour } from '@av/sky';
 import type { Spot } from '../facts.ts';
 import { seen, shownRain } from '../units.ts';
 import { care, FINE, MISSING, no, settle, unchecked, type Judgement, type Settled } from './judge.ts';
@@ -33,11 +33,11 @@ export function rainCheck({ rain, risks }: Pick<Hour, 'rain' | 'risks'>): Judgem
  * `near` above it a pilot has it too.
  */
 export const SIGHT = { care: 5000, no: 1500, near: 300 };
-/** Fog is checked as cloud. Most models have no visibility, which is no reason for a mark. */
+/** Check visibility even just above the modelled fog. Most models have no visibility, which is no reason for a mark. */
 export function sightCheck({ sight, ground }: Pick<Hour, 'sight' | 'ground'>, z: number): Judgement {
   if (sight === null) return FINE;
   const far = seen(sight);
-  if (sight < RULES.fogSight || far >= SIGHT.care) return { ...FINE, value: sight };
+  if (far >= SIGHT.care) return { ...FINE, value: sight };
   return { ...(far < SIGHT.no && z <= ground + SIGHT.near ? no('sight') : care('sight')), value: sight };
 }
 /** Storms and rain alone, for a driver on the ground. */

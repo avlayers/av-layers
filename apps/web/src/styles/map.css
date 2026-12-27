@@ -210,7 +210,7 @@
     align-content: center;
     gap: var(--wm-space-2xs);
     box-sizing: border-box;
-    width: clamp(148px, 100vw - 180px, 186px);
+    width: calc(var(--w) + 2 * var(--wm-space-lg));
     height: var(--wm-hit);
     margin: 0 auto;
     padding: 0 var(--wm-space-lg);
@@ -287,7 +287,6 @@
     line-height: 1;
     text-align: left;
   }
-  /* four altitudes on the narrowest phones */
   @container (max-width: 138px) {
     .key-steps > u {
       font-size: var(--wm-text-2xs);

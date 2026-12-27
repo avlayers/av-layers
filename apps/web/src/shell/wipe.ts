@@ -1,6 +1,8 @@
 /** Deletes all data of v1 and v2 on this device and reloads. */
 import { define } from '../core/run.ts';
 import { stopSaving } from '../core/store/index.ts';
+import { PLACES } from '../core/store/places.ts';
+import { write } from '../core/store/storage.ts';
 
 /** The caches with the files of the app itself. They stay, so that v1 still opens offline if it is open in another window. */
 const APP_FILES = 'av-shell';
@@ -13,6 +15,8 @@ async function databases(): Promise<readonly string[]> {
 async function wipe(): Promise<void> {
   stopSaving();
   localStorage.clear();
+  /* Older v1 tabs reuse their previous list on a missing key. */
+  write(localStorage, PLACES.key, '[]');
   /* before the caches, because a running worker would fill them again */
   const workers = (await navigator.serviceWorker?.getRegistrations()) ?? [];
   await Promise.all(workers.map(worker => worker.unregister()));

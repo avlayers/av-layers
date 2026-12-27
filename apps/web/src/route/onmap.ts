@@ -5,12 +5,13 @@ import { drawn } from '@av/tokens';
 import { iconSvg, markSvg } from '@av/ui';
 import { format } from '../core/format.ts';
 import { render } from '../core/frames.ts';
+import { selectTurn } from '../core/routes.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { dragWing, wingMark } from '../map/ride.ts';
 import { tool, type Extra } from '../map/tools.ts';
 import { runsOf } from '../paint/runs.ts';
-import { addPlace, addPoint, fromLaunch, hasSelection, pull, remember, select, settle } from './commands.ts';
+import { addPlace, addPoint, fromLaunch, hasSelection, pull, remember, settle } from './commands.ts';
 import { selectedPlace, reasonAt, routeNow, wingNow } from './flight.ts';
 import { ride } from './wing.ts';
 
@@ -180,7 +181,7 @@ tool('route', {
     const hasLine = S.route.points.length > 1;
     /* on a phone a page covers a part of the map, and a tap beside it only closes it; without a line the head asks for the tap */
     if (S.page && hasLine && !isWide()) S.page = null;
-    else if (hasSelection()) select(null);
+    else if (hasSelection()) selectTurn(null);
     else {
       if (!hasLine) S.page = null;
       addPoint(at);

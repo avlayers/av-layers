@@ -71,10 +71,12 @@ function openRequested(place: RequestedPlace): void {
   const name = found.name || nameAround(found.at);
   S.site = register({ ...found, name, ...(aloft === undefined ? {} : { aloft }) });
 }
-/** Replaces an opened position by the launch there once the launches have loaded. */
+/** Fills in the terrain of a listed launch, including a saved one, or adopts a launch at an opened pin. */
 function findLaunch(site: Spot): void {
-  const launch = site.kind === 'pin' && !isSaved(site) ? valueOf(launchAt(site.at)) : null;
-  if (launch && !isBare(launch)) S.site = register(launch);
+  if (!isBare(site) && (site.kind !== 'pin' || isSaved(site))) return;
+  const launch = valueOf(launchAt(site.at));
+  if (launch && !isBare(launch))
+    S.site = register(site.aloft === undefined ? launch : { ...launch, aloft: site.aloft });
 }
 /** Updates the open place with new data. Called before every draw. */
 export function updatePlace(): void {

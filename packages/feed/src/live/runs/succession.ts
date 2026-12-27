@@ -10,7 +10,7 @@ import { runFrom, type LiveRun } from './run.ts';
 const versionIn = ({ build: { manifest, rolledBackFrom } }: LiveRun): Version => ({ ...manifest, rolledBackFrom });
 
 export function createSuccession(
-  { listed, listOf, used, under }: Catalogue,
+  { listed, listOf, used, isWithdrawn, under }: Catalogue,
   api: ApiClient,
   requests: RequestCache,
   now: () => number
@@ -25,6 +25,7 @@ export function createSuccession(
   }
   async function switchRun(held: LiveRun): Promise<void> {
     const next = runFrom(await api.latest(held.id), now);
+    if (isWithdrawn(next)) throw new Error('Run withdrawn');
     if (next.isStored && !held.isStored) throw new Error('The server did not answer');
     if (next.isStored || !(held.isStored || isNewer(versionIn(next), versionIn(held)))) return;
     await switchTo({ run: next }, () => requests.replace('run', held.id, used(next)));
@@ -32,9 +33,6 @@ export function createSuccession(
   const mark = (held: LiveRun, isBehind: boolean): void => {
     if (held.isBehind !== isBehind) requests.replace('run', held.id, runFrom(held.build, now, isBehind));
   };
-  /** The server withdraws a run whose data are wrong, so no forecast is better than this one. */
-  const isWithdrawn = ({ id, isStored, build }: LiveRun): boolean =>
-    !isStored && api.isWithdrawn(id, build.manifest.buildId);
   /** Changes to the newer run of a list, if it has one. After a second failure in a row the run is marked as outdated. */
   async function renewRun(held: LiveRun, entry: CatalogModelEntry | undefined): Promise<void> {
     if (isWithdrawn(held)) {

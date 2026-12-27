@@ -1,12 +1,14 @@
 /** The legend of the layer on the map. A tap opens the layer picker, a swipe the next layer. A model that the pilot has chosen is named. */
 import { useRef } from 'preact/hooks';
 import { lackOf, valueOf } from '@av/feed';
-import { emsOf } from '@av/sky/svg';
+import { clamp } from '@av/sky/math';
+import { widthOf } from '@av/sky/svg';
 import { colorAt, drawn, type Scale } from '@av/tokens';
 import { Icon } from '@av/ui';
 import { runText } from '../core/forecast.ts';
 import { whyMissing } from '../core/lack.ts';
 import { act } from '../core/run.ts';
+import { frame, textScale } from '../core/size.ts';
 import { S, shownLayer } from '../core/state.ts';
 import { inSteps, slider } from '../core/touch.ts';
 import { layerReading, scalesOf } from '../map/fields.ts';
@@ -27,13 +29,17 @@ interface Cell {
 const MANY = 6;
 /** Eight steps have no room for the zero of `0.3`. */
 const bare = (text: string): string => text.replace(/^0(?=\.)/, '');
-/** Width of the colours on the narrowest phone, in em of the numbers. */
-const EMS = 12;
-/** Every second number, down from the last one, if two of them would touch. */
-function withRoom(cells: readonly Cell[]): readonly Cell[] {
-  const { length } = cells;
-  const isTight = cells.some(({ text }) => emsOf(text) > EMS / length);
-  return isTight ? cells.map((cell, i) => ((length - i) % 2 ? cell : { ...cell, text: '' })) : cells;
+/** Labels begin at their colour, including on scales that only label every fourth or eighth step. */
+function withRoom(cells: readonly Cell[], width: number): readonly Cell[] {
+  let next = 0;
+  return cells.map((cell, i) => {
+    if (!cell.text) return cell;
+    const x = (i * width) / cells.length;
+    if (x < next) return { ...cell, text: '' };
+    /* Leave room for equal-width digits even when the drawing font has a narrow 1. */
+    next = x + widthOf(cell.text.replaceAll('1', '0'), 'xs') * textScale() + 2;
+    return cell;
+  });
 }
 /** The steps of a scale in ascending order, with sinking air before rising air. */
 function cellsOf(id: Colour): readonly Cell[] {
@@ -46,7 +52,7 @@ function cellsOf(id: Colour): readonly Cell[] {
     });
   if (!down) return cells(up, tick);
   const below = cells(down, value => `−${bare(step(value))}`).reverse();
-  return withRoom([...below, { color: null, text: '' }, ...cells(up, value => bare(step(value)))]);
+  return [...below, { color: null, text: '' }, ...cells(up, value => bare(step(value)))];
 }
 export function Key() {
   /** The run of the values. It stays while another hour loads. */
@@ -54,7 +60,8 @@ export function Key() {
   const id = shownLayer();
   if (!id) return null;
   const { name, short = name, unit, isBeta } = LAYERS[id];
-  const cells = cellsOf(id);
+  const width = clamp(frame.w - 200, 128, 166);
+  const cells = withRoom(cellsOf(id), width);
   const reading = layerReading(id);
   const lack = lackOf(reading);
   const missing = whyMissing(lack);
@@ -68,6 +75,7 @@ export function Key() {
   return (
     <button
       class="key"
+      style={{ '--w': `${width}px` }}
       data-act="layers"
       data-slide="key"
       data-hold={about}

@@ -1,1 +1,3 @@
 /launches/ /launches 301
+# Tabs running the previous v1 shell still fetch the tile and index paths from that build.
+/sites/29e9e0ade4be/* /sites/720f36c91a89/:splat 302

@@ -19,6 +19,7 @@ const SIZES = [
 interface Demo {
   readonly S: { readonly routes: unknown; readonly message: { readonly words: string; readonly done: boolean } | null };
   act(text: string): void;
+  isCommand(text: string): boolean;
   follow(search: string): void;
   reset(change: Start): void;
   render(): void;
@@ -114,6 +115,29 @@ async function clickOnSliders(page: Page): Promise<string[]> {
   }
   return problems;
 }
+/** The driver opens the Stubai pickup link before Route has loaded. */
+async function checkPickup(browser: Browser, url: string): Promise<void> {
+  const page = await browser.newPage({ viewport: SIZES[0], hasTouch: true, isMobile: true });
+  /* Data Saver disables the idle preload. */
+  await page.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: { saveData: true } }));
+  await page.goto(url);
+  await page.waitForSelector('[data-shell="ready"] .timebar');
+  await page.evaluate(() => {
+    const { windmark } = globalThis as unknown as { windmark: Demo };
+    if (windmark.isCommand('route')) throw new Error('Route already loaded');
+    windmark.follow(
+      '?route=%7B_w%7EGwp_dAzmO%7EzJ%7BmO_%7BJkz%40_fH&routeAt=2026-08-13T08:00:00Z&routeSpeed=20&driver=1'
+    );
+  });
+  await page.waitForSelector('.pickup');
+  const landing = await page.locator('.pickup h2').textContent();
+  const when = await page.locator('.pickup-when b').textContent();
+  const directions = await page.locator('.pickup a').getAttribute('href');
+  if (landing !== 'Fulpmes' || when !== 'Thu 13, 11:20' || !directions?.includes('destination='))
+    throw new Error(`Wrong pickup: ${landing} ${when} ${directions}`);
+  await page.close();
+}
+
 const TRIES = 20;
 const stateOf = ({ S }: Demo): string => JSON.stringify(S);
 /** A draw can request another one. After a few of them the screen is complete. */
@@ -176,8 +200,9 @@ await server.listen();
 const browser = await openBrowser();
 try {
   const problems: string[] = [];
-  for (const size of SIZES)
-    problems.push(...(await checkOn(size, browser, `${server.resolvedUrls!.local[0]}demo.html`)));
+  const url = `${server.resolvedUrls!.local[0]}demo.html`;
+  await checkPickup(browser, url);
+  for (const size of SIZES) problems.push(...(await checkOn(size, browser, url)));
   if (problems.length) throw new Error(`Problems on the screens of v2:\n${problems.join('\n')}`);
   console.log(`SCREENS ok ${Object.keys(SCREENS).length} on ${SIZES.length} sizes`);
 } finally {

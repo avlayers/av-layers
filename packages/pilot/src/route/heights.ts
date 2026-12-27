@@ -53,6 +53,10 @@ export function heightsNeeded(stretches: readonly Sinking[], landing: number | n
   return stretches
     .toReversed()
     .map(({ grounds, base, sinks }) => {
+      if (!Number.isFinite(sinks)) {
+        next = Infinity;
+        return next;
+      }
       const over = grounds?.map((ground, i) => ground + CLEARANCE + (sinks * i) / (grounds.length - 1)) ?? [Infinity];
       next = Math.max(Math.max(next, base) + sinks, ...over);
       return next;
@@ -102,7 +106,11 @@ export function passagesOn(
     const { floor, low, high } = heights ?? UNKNOWN;
     const comes = z;
     const isLastGlide = z >= needs;
-    if (!isLastGlide && (isClimbing || z < low || z - sinks < floor)) z = Math.min(high, allowed[i]!);
+    if (!isLastGlide && (isClimbing || z < low || z - sinks < floor)) {
+      /* The minimum band for sampling wind may extend above the lift. Do not climb to its top there. */
+      const reachable = top === null ? high : Math.max(floor, comes, climbTo(top));
+      z = Math.min(high, reachable, allowed[i]!);
+    }
     const climbs = top === null ? Math.min(comes, z) : z;
     isClimbing = z - sinks < low;
     z = isLastGlide ? z - sinks : Math.max(z - sinks, floor);

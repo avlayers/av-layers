@@ -260,20 +260,27 @@ describe('the colours', () => {
     }
     look.mockRestore();
   });
-  it('have a legend for every layer, whose numbers do not touch', async () => {
-    /* the colours on a phone, px */
-    const LONG = 166;
+  it.each([
+    [320, 128],
+    [340, 140],
+    [390, 166]
+  ])('have a legible legend at %i px', async (w, room) => {
+    resize({ w, h: 568 });
     await open();
     for (const units of [METRIC, IMPERIAL])
-      for (const id of COLOURS) {
+      for (const id of [...COLOURS, 'agl'] as const) {
         S.units = units;
-        S.map.layer = id;
+        S.above = id === 'agl';
+        S.map.layer = id === 'agl' ? 'top' : id;
         await settle();
         expect(textOf('.key b'), id).toMatch(/[a-z]/);
         const steps = textsOf('.key-steps > u');
         const numbered = steps.flatMap((text, i) => (text ? [i] : []));
+        expect(numbered.length, id).toBeGreaterThan(0);
+        if (id === 'agl' && units === METRIC)
+          expect(steps.filter(Boolean)).toEqual(room < 150 ? ['1000', '3000'] : ['1000', '2000', '3000', '4000']);
         const isTouching = (i: number, n: number): boolean =>
-          widthOf(steps[i]!, 'xs') + 2 > (((numbered[n + 1] ?? steps.length + 1) - i) * LONG) / steps.length;
+          widthOf(steps[i]!, 'xs') + 2 > (((numbered[n + 1] ?? Infinity) - i) * room) / steps.length;
         expect(numbered.filter(isTouching), `${id}, ${units.wind}`).toEqual([]);
       }
   });
