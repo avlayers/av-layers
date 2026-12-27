@@ -76,6 +76,17 @@ export const STAR_HAZARD_SHIFT = 2;
  * Point samples publish the level separately as `storm-level`.
  */
 export const PRECIP_STORM_SHIFT = 2, PRECIP_STORM_MASK = 3 << PRECIP_STORM_SHIFT, PRECIP_DRY_LIGHTNING = 1, PRECIP_STORM = 2, PRECIP_LIGHTNING = 3;
+/** Least rain (mm/h) the map draws, and a native wet storm bolt's own rain. */
+export const MIN_RAIN_MMH = 0.15;
+/**
+ * The storm bolt a rain-field cell carries, as the map draws it: the level in flag bits 2–3 whatever the cell's rain status,
+ * except that a native wet bolt needs `rate` ≥ `MIN_RAIN_MMH` of its own (the rule read the wettest cell nearby); dry
+ * lightning and coarser cells may be dry. `rate` is the cell's mm/h, or null where its rain is not valid. 0 is no bolt.
+ */
+export function boltLevel(flags: number, rate: number | null, stride: number): 0 | 1 | 2 | 3 {
+  const level = ((flags & PRECIP_STORM_MASK) >> PRECIP_STORM_SHIFT) as 0 | 1 | 2 | 3;
+  return level === 0 || (stride === 1 && level !== PRECIP_DRY_LIGHTNING && (rate ?? 0) < MIN_RAIN_MMH) ? 0 : level;
+}
 /**
  * Surface-LCL field cells (the Cloud base Field) carry, in map-data only:
  * bits 2–3 the cloud tier (`CLOUD_BLUE` thermals more than `CLOUD_MAYBE_M` short of the base, `CLOUD_MAYBE` within it,

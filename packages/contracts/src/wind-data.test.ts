@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import configuration from '../config/models.json' with { type: 'json' };
-import { assertWindFrameLayout, decodeLift, encodeLift, encodeWindByte, encodeTileMask, liftOverviewLayout, liftOverviewStrides, overviewStrides, parseWindFrame, windFrameParts, windLayout, windOverviewLayout, LIFT_OVERVIEW_TILE_SIZE, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_LIFT_MODE, WIND_MSL_HEIGHTS, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, validateOverviewMode, type WindFrame } from './wind-data.ts';
+import { assertWindFrameLayout, boltLevel, PRECIP_STORM_SHIFT, decodeLift, encodeLift, encodeWindByte, encodeTileMask, liftOverviewLayout, liftOverviewStrides, overviewStrides, parseWindFrame, windFrameParts, windLayout, windOverviewLayout, LIFT_OVERVIEW_TILE_SIZE, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_LIFT_MODE, WIND_MSL_HEIGHTS, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, validateOverviewMode, type WindFrame } from './wind-data.ts';
 import { planWholeDomainGrid } from './whole-domain-grid.ts';
 import type { Grid } from './geometry.ts';
 
@@ -191,4 +191,17 @@ it('encodes calm wind as exactly zero and keeps the rendered range within half a
   expect([decodeWindByte(encodeWindByte(0)), decodeWindByte(encodeWindByte(-0.2))]).toEqual([0, 0]);
   for (const v of [-100, -37.3, -0.5, 0.5, 12.25, 100]) expect(Math.abs(decodeWindByte(encodeWindByte(v)) - v)).toBeLessThanOrEqual(50 / 127);
   expect([encodeWindByte(-500), encodeWindByte(500)]).toEqual([1, 255]);
+});
+
+it('reads a storm bolt as the map draws it', () => {
+  const flags = (level: number, status = 0) => (level << PRECIP_STORM_SHIFT) | status;
+  expect(boltLevel(flags(0), 5, 1)).toBe(0);
+  // A native wet bolt needs rain of its own; dry lightning and coarse cells need none.
+  expect(boltLevel(flags(2), 0.1, 1)).toBe(0);
+  expect(boltLevel(flags(2), 0.15, 1)).toBe(2);
+  expect(boltLevel(flags(3), null, 1)).toBe(0);
+  expect(boltLevel(flags(1), null, 1)).toBe(1);
+  expect(boltLevel(flags(2), null, 4)).toBe(2);
+  // Unavailable rain keeps a coarse cell's bolt.
+  expect(boltLevel(flags(3, 2), null, 8)).toBe(3);
 });
