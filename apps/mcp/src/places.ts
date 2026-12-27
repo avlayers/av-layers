@@ -1,6 +1,6 @@
 import type { PinnedBuild } from '@av/client';
 import { locateSampleCell } from '@av/contracts/geometry';
-import { NOT_ASSESSED, pointForecast, type Api, type Options, type Place, type PointRequest } from './forecast.ts';
+import { pointForecast, type Api, type Options, type Place, type PointRequest } from './forecast.ts';
 import { applied } from './hours.ts';
 import { UpstreamLimitError } from './upstream.ts';
 
@@ -74,7 +74,7 @@ export async function pointPlaces(api: Api, { places, days = 1, detail = 'day', 
     now_utc: new Date(now).toISOString(), goal: read[0]!.goal, ...applied({ goal: read[0]!.goal, limits, between }),
     runs: Object.assign({}, ...read.map(({ runs }) => Object.fromEntries(Object.entries(runs).map(([id, { model_ground_m: _, ...run }]) => [id, run])))) as Record<string, Omit<Answer['runs'][string], 'model_ground_m'>>,
     // The launch fit is assessed only when every place's facing is known.
-    not_assessed: NOT_ASSESSED.filter(item => read.some(({ not_assessed }) => (not_assessed as readonly string[]).includes(item))),
+    not_assessed: [...new Set(read.flatMap(({ not_assessed }) => not_assessed))],
     ...(read.some(answer => answer.attribution) ? { attribution: read.find(answer => answer.attribution)!.attribution } : {}),
     places: places.map(place => {
       const { label, lat, lon, wind_from_deg, wind_to_deg } = place, answer = answers.get(place), head = { label, lat, lon };

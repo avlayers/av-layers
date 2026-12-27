@@ -21,6 +21,7 @@ const LAUNCH_LIMIT: Readonly<Record<string, string>> = { 'strong-wind': 'wind-ov
 
 /** The pilot's own limits. A `max` is inclusive; the directions run clockwise. */
 interface Limits {
+  readonly min_wind_kmh?: number | undefined;
   readonly max_wind_kmh?: number | undefined;
   readonly max_gust_kmh?: number | undefined;
   readonly max_climb_mps?: number | undefined;
@@ -29,7 +30,7 @@ interface Limits {
   readonly wind_to_deg?: number | undefined;
 }
 /** What an hour must meet to count: the goal, the pilot's limits, and the local hours that start at `from` or later and before `to`. */
-export interface Rules { readonly goal: 'soaring' | 'mellow'; readonly limits?: Limits | undefined; readonly between?: { readonly from: string; readonly to: string } | undefined }
+export interface Rules { readonly goal: 'soaring' | 'mellow' | 'wind'; readonly limits?: Limits | undefined; readonly between?: { readonly from: string; readonly to: string } | undefined }
 /** Why an hour does not count. Answers show `id`; `kind` lets a caller set some aside, such as the launch fit once a pilot is in the air. */
 interface Reason { readonly id: string; readonly kind: 'hazard' | 'launch_fit' | 'unchecked' | 'height' | 'goal' | 'limit' }
 
@@ -152,19 +153,23 @@ export function judgeHour({ frame, aloft: given }: { readonly frame: PointFrame;
   const climb = card.climbMps ?? (climbRead && (card.noLift || card.liftMslM !== null) ? 0 : null);
   const readings = { wind: kmh(card.windMps), gust: kmh(card.gustMps), climb };
 
+  const { limits, between } = rules;
   const reasons: Reason[] = [], out = (id: string, kind: Reason['kind']) => { reasons.push({ id, kind }); }, unread = () => { out('unchecked', 'unchecked'); };
   if (hour.checked === 'warning') { if (hour.hazards.length) for (const id of hour.hazards) out(id, 'hazard'); else out('warning', 'hazard'); }
   if (suits === null) { if (offWind === 'unchecked') unread(); else out(offWind, 'launch_fit'); }
+  // Wind on the face of a slope is all of this goal: from an unknown side it says nothing.
+  if (rules.goal === 'wind' && !faced && limits?.wind_from_deg === undefined) out('direction-not-known', 'unchecked');
   if (mapped && hour.checked === 'unknown') unread();
   if (liftUnread) unread();
   if (launch.altitude !== undefined && baseM !== null && baseM <= launch.altitude) out('cloudbase-below-launch', 'height');
   if (rules.goal === 'mellow') for (const id of [...hour.advisories.filter(id => id === 'storm-risk' || id === 'wet'), ...hour.cautions ?? []]) out(id, 'goal');
-  else {
+  else if (rules.goal === 'soaring') {
     if (hour.stars === null) unread();
     else if (!hour.stars || mapped && card.noLift) out('no-soarable-lift', 'goal');
     if (liftAboveM !== null && liftAboveM <= 0) out('lift-below-launch', 'height');
   }
-  const { limits, between } = rules, over = (about: 'wind' | 'gust' | 'climb', own: boolean) => { if (own) out(`over-your-${about}`, 'limit'); else out('above-mellow-limits', 'goal'); };
+  const over = (about: 'wind' | 'gust' | 'climb', own: boolean) => { if (own) out(`over-your-${about}`, 'limit'); else out('above-mellow-limits', 'goal'); };
+  if (limits?.min_wind_kmh !== undefined) { if (readings.wind === null) unread(); else if (readings.wind < limits.min_wind_kmh) out('under-your-wind', 'limit'); }
   for (const limit of ceilings(rules)) {
     // Mellow takes the mean wind where no gust was read; a pilot's own number takes nothing it did not read.
     const read = readings[limit.about] ?? (limit.own ? null : limit.about === 'gust' ? readings.wind : limit.about === 'climb' ? 0 : null);
@@ -212,20 +217,22 @@ interface WindowOptions {
 
 /** A run of usable hours, as one fact each, and its place in the ranking. */
 function windowOf(hours: readonly JudgedHour[], before: JudgedHour | undefined, after: JudgedHour | undefined, { uncertain, rules, mapped }: WindowOptions, cut: boolean) {
-  const mellow = rules.goal === 'mellow', mostWind = Math.max(rules.limits?.max_wind_kmh ?? MELLOW.wind, 0.1);
+  const mellow = rules.goal === 'mellow', soaring = rules.goal === 'soaring', mostWind = Math.max(rules.limits?.max_wind_kmh ?? MELLOW.wind, 0.1);
   const facts = hours.map(({ hour }) => hour), seeing = hours.filter(({ visibilityM }) => visibilityM === null || visibilityM >= FOG_M), ranked = seeing.length ? seeing : hours;
-  const stars = ranked.map(({ hour }) => hour.stars ?? 0).sort((a, b) => b - a), calmness = ({ hour }: JudgedHour) => hour.wind_10m.gust_mps ?? hour.wind_10m.mps ?? Infinity;
-  const best = ranked.reduce((a, b) => (mellow ? calmness(b) < calmness(a) : ((b.hour.stars ?? 0) - (a.hour.stars ?? 0) || (b.hour.climb_mps ?? 0) - (a.hour.climb_mps ?? 0)) > 0) ? b : a);
+  const stars = ranked.map(({ hour }) => hour.stars ?? 0).sort((a, b) => b - a);
+  // Mellow wants the least gust, wind the steadiest air; an hour whose gust was not read comes last.
+  const unrest = ({ hour: { wind_10m: { mps, gust_mps: gust } } }: JudgedHour) => mellow ? gust ?? mps ?? Infinity : gust === null || mps === null ? Infinity : (gust - mps) / Math.max(mps, 0.1);
+  const best = ranked.reduce((a, b) => (!soaring ? unrest(b) < unrest(a) : ((b.hour.stars ?? 0) - (a.hour.stars ?? 0) || (b.hour.climb_mps ?? 0) - (a.hour.climb_mps ?? 0)) > 0) ? b : a);
   const at = (keep: (hour: JudgedHour) => boolean) => hours.filter(keep).flatMap(({ hour }) => hour.local_time ?? []), visibility = least(hours.map(hour => hour.visibilityM));
   const seen = visibility !== null && visibility < LOW_VISIBILITY_M ? { min_visibility_m: round(visibility, -1) } : {};
   const rated = facts.some(hour => hour.stars !== null);
   const cautions = union(hours, hour => hour.cautions), advisories = union(hours, hour => hour.advisories), lowCloud = facts.some(hour => hour.low_cloud);
   const wind = most(facts.map(hour => hour.wind_10m.mps)), liftAboveM = most(hours.map(hour => hour.liftAboveM)), baseAboveM = least(hours.map(hour => hour.baseAboveM));
   const demerits = [best.crossing || hours.filter(hour => hour.crossing).length * 2 >= hours.length, uncertain, cautions.length > 0, advisories.length > 0, lowCloud, hours.some(lowVisibility), before?.hour.checked === 'warning' || after?.hour.checked === 'warning',
-    // Calm air needs no lift, but room under the cloud.
-    (mellow ? baseAboveM : liftAboveM) !== null && (mellow ? baseAboveM : liftAboveM)! < LOW_LIFT_M].filter(Boolean).length / 2;
+    // Only thermal soaring needs lift; the rest needs room under the cloud.
+    (soaring ? liftAboveM : baseAboveM) !== null && (soaring ? liftAboveM : baseAboveM)! < LOW_LIFT_M].filter(Boolean).length / 2;
   return {
-    score: (mellow ? Math.min(seeing.length, 4) / 2 + 1 - (wind ?? 0) * 3.6 / mostWind : mapped ? (stars[0]! + (stars[1] ?? 0)) / 2 : stars[0]!) - demerits,
+    score: (!soaring ? Math.min(seeing.length, 4) / 2 + (mellow ? 1 - (wind ?? 0) * 3.6 / mostWind : Math.max(0, 1 - unrest(best))) : mapped ? (stars[0]! + (stars[1] ?? 0)) / 2 : stars[0]!) - demerits,
     ms: best.ms, validTime: best.validTime, hours: hours.length,
     shown: mapped ? {
       from: facts[0]!.local_time, to: facts.at(-1)!.local_time, hours: hours.length, best_hour: best.hour.local_time, stars: rated ? stars[0]! : null, launch_fit: best.launchFit, cross_hours: at(hour => hour.fromSide), gusty_hours: at(hour => hour.gusty),
@@ -269,14 +276,14 @@ export function cause(all: readonly JudgedHour[], over: boolean): string {
   return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? (over ? 'no-daylight-left' : 'unchecked');
 }
 
-/** How far an hour is past the wind, gust and climb it may have: its worst share of one. */
-const strain = ({ readings }: JudgedHour, rules: Rules) => Math.max(...ceilings(rules).map(({ about, max }) => (readings[about] ?? (about === 'wind' ? Infinity : 0)) / Math.max(max, 0.1)));
+/** How far an hour is past the wind, gust and climb it may have, or short of the wind it needs: its worst share of one. */
+const strain = ({ readings }: JudgedHour, rules: Rules) => Math.max((rules.limits?.min_wind_kmh ?? 0) / Math.max(readings.wind ?? 0, 0.1), ...ceilings(rules).map(({ about, max }) => (readings[about] ?? (about === 'wind' ? Infinity : 0)) / Math.max(max, 0.1)));
 const onlyLimits = ({ reasons }: JudgedHour) => reasons.every(({ kind }) => kind === 'limit');
-/** How near an hour without a window is to one: no hazard, then wind that suits, then one that only a limit of the pilot's keeps out, then the gentlest for mellow, or stars and the least gust. */
+/** How near an hour without a window is to one: no hazard, then wind that suits, then one that only a limit of the pilot's keeps out, then the nearest to the wind, gust and climb asked for, then stars and the least gust. */
 export const nearness = (a: JudgedHour, b: JudgedHour, rules: Rules) => Number(a.hour.checked === 'warning') - Number(b.hour.checked === 'warning') || Number(a.suits === null) - Number(b.suits === null)
   || (rules.limits ? Number(onlyLimits(b)) - Number(onlyLimits(a)) : 0)
-  || (rules.goal === 'mellow' || rules.limits && ceilings(rules).length ? strain(a, rules) - strain(b, rules) : 0)
-  || (rules.goal === 'mellow' ? 0 : (b.hour.stars ?? 0) - (a.hour.stars ?? 0) || (a.hour.wind_10m.gust_mps ?? Infinity) - (b.hour.wind_10m.gust_mps ?? Infinity));
+  || (rules.goal !== 'soaring' || rules.limits && (ceilings(rules).length || rules.limits.min_wind_kmh !== undefined) ? strain(a, rules) - strain(b, rules) : 0)
+  || (rules.goal !== 'soaring' ? 0 : (b.hour.stars ?? 0) - (a.hour.stars ?? 0) || (a.hour.wind_10m.gust_mps ?? Infinity) - (b.hour.wind_10m.gust_mps ?? Infinity));
 
 /** The pilot's own limits and hours, as applied. */
 export const applied = ({ limits, between }: Rules) => limits || between ? { applied: { ...(limits ? { limits } : {}), ...(between ? { between } : {}) } } : {};

@@ -1,0 +1,43 @@
+import { precipWindowHours, type PinnedBuild, type PointFrame } from '@av/client';
+import type { Api, Place } from './forecast.ts';
+import { localTime, round } from './hours.ts';
+
+type RainFrame = Pick<PointFrame, 'validTime' | 'intervalStart' | 'intervalEnd'> & { readonly layers: Partial<Record<string, { readonly status: string; readonly value: number | null }>> };
+const HOUR_MS = 3_600_000, EXPIRY_MARGIN_MS = 600_000;
+
+/** The rain `frames` hold from `from` to `to`, no hour twice: how much, how much of the time they cover, and when they start. A frame without a rate over a span of time counts for none of it. */
+function fallen(frames: readonly RainFrame[], build: PinnedBuild, from: number, to: number) {
+  let mm = 0, coveredMs = 0, startMs = to, upTo = from;
+  for (const frame of frames) {
+    const rate = frame.layers['precip-rate'], hours = precipWindowHours(build, frame), end = Date.parse(frame.validTime);
+    if (!hours || rate?.status !== 'valid' || rate.value === null) continue;
+    const start = Math.max(upTo, end - hours * HOUR_MS), stop = Math.min(to, end);
+    if (stop <= start) continue;
+    mm += rate.value * (stop - start) / HOUR_MS; coveredMs += stop - start;
+    startMs = Math.min(startMs, start); upTo = stop;
+  }
+  return { mm, coveredMs, startMs };
+}
+
+/** Rain and snow before a flying day, from the evening before to sunrise. What the run started too late to hold comes from the newest kept run that has it. */
+export async function overnightRain(api: Api, build: PinnedBuild, frames: readonly RainFrame[], place: Place, { from, to, timeZone, now, signal }: { from: number; to: number; timeZone: string; now: number; signal: AbortSignal }) {
+  const own = fallen(frames, build, from, to);
+  let mm = own.mm, coveredMs = own.coveredMs, earlierRun: string | undefined;
+  if (Date.parse(build.manifest.cycle) > from) {
+    try {
+      const { model } = build.manifest, retained = build.retained ?? (await api.latest(model, { signal })).retained ?? [];
+      const older = retained.filter(row => Date.parse(row.cycle) <= from && Date.parse(row.expiresAt) - EXPIRY_MARGIN_MS > now).sort((a, b) => Date.parse(b.cycle) - Date.parse(a.cycle) || Date.parse(b.expiresAt) - Date.parse(a.expiresAt))[0];
+      if (older) {
+        const run = await api.run(model, older.buildId, { signal });
+        const wanted = run.manifest.frames.filter(frame => Date.parse(frame.validTime) > from && Date.parse(frame.intervalStart) < own.startMs).map(frame => frame.id);
+        const before = wanted.length ? fallen((await api.sample(run, { ...place, frames: wanted, layers: ['precip-rate'], signal })).frames, run, from, own.startMs) : null;
+        if (before?.coveredMs) { mm += before.mm; coveredMs += before.coveredMs; earlierRun = older.buildId; }
+      }
+    } catch (error) {
+      // The hours stay unread, and said.
+      if (signal.aborted) throw error;
+    }
+  }
+  const unreadH = round((to - from - coveredMs) / HOUR_MS, 1)!;
+  return { from: localTime(from, timeZone), to: localTime(to, timeZone), ...(unreadH ? { mm_partial: coveredMs ? round(mm, 1) : null, hours_not_read: unreadH } : { mm: round(mm, 1) }), ...(earlierRun ? { from_run: earlierRun } : {}) };
+}

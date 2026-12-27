@@ -60,9 +60,10 @@ argument a tool does not take is refused by name. `point` and `find` share one
 rule for the hours that count ([hours.ts](src/hours.ts)): `goal`, the pilot's
 own `limits` and the local hours `between`. `point` reads a launch's height and
 facing from the site catalogue within 100 m; `launch_altitude_msl_m` gives a
-height. Two to six `places` answer in one call ([places.ts](src/places.ts)), at
-most 14 place-days or 24 listed hours. `point` reads only the asked days'
-hours of a run. Auto tries 18:00 then 13:00 local for each day, then the GFS outlook.
+height. Goal `wind` finds wind that fits a slope, not whether it can be soared.
+Two to six `places` answer in one call ([places.ts](src/places.ts)), at most 14
+place-days or 24 listed hours. `point` reads only the asked days' hours of a
+run. Auto tries 18:00 then 13:00 local for each day, then the GFS outlook.
 Three-hourly outlook points lack the launch gust check and can only return
 `warning` or `unknown`.
 
