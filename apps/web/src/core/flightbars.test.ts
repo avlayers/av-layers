@@ -64,6 +64,20 @@ it('are not calculated while something is dragged, or while data are missing', a
   await idle();
   expect(barAt).not.toHaveBeenCalled();
 });
+it('are calculated anew if another flight asks for them during their work', async () => {
+  const { on } = make();
+  barAt.mockImplementation(t => {
+    if (barAt.mock.calls.length === 3) {
+      key = 'b';
+      on(2);
+    }
+    return { ...NO_BAR, name: `${key} ${t}` };
+  });
+  on(2);
+  await idle();
+  expect(firstBar(on(2))?.name).toMatch(/^b/);
+  barAt.mockImplementation(t => ({ ...NO_BAR, name: `${key} ${t}` }));
+});
 it('are dropped with their flight, and finished if only the data are new', async () => {
   const { on } = make();
   let [other, version] = ['a', false];

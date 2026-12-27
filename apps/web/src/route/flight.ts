@@ -63,18 +63,18 @@ function startCall(at: Pos, t: number, relief: Relief): Settled | undefined {
   return launch.state === 'ready' ? call : settle([call, openCall('start-unchecked')]);
 }
 
-/** What a flight depends on apart from its start. The weather between the profiles is loaded for the open day only. */
+/** What a flight depends on apart from its start and the data. The weather between the profiles is loaded for the open day only. */
 export const flightKey = (points: readonly Pos[]): string => {
   const { speed, overGround, isDragged } = S.route;
   const { ratio, speed: own } = S.wing;
   const settings = [speed.toFixed(2), overGround, isDragged, ratio, own.toFixed(2), S.model, limitsKey()];
-  return [lineKey(points), ...settings, dataVersion(), dayOf(startNow())].join('|');
+  return [lineKey(points), ...settings, dayOf(startNow())].join('|');
 };
 const flights = new Cache<string, Flight>(300);
 /** The flight along a line from a start time. Null while the ground or the forecast is loading or missing. */
 export function flight(points: readonly Pos[], start: number): Flight | null {
   if (points.length < 2) return null;
-  return flights.of(`${flightKey(points)}|${start.toFixed(2)}`, () => {
+  return flights.of([flightKey(points), dataVersion(), start.toFixed(2)].join('|'), () => {
     const relief = valueOf(reliefOf(points));
     const air = valueOf(airOf(points));
     const launch = relief && startCall(points[0]!, start, relief);

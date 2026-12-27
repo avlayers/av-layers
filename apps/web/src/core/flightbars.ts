@@ -79,7 +79,7 @@ export function flightBars({ keyOf, barAt, awaited, isDragged }: Flights) {
     setTimeout(work, 0);
   }
   function calculateSoon(day: number): void {
-    if (part?.day !== day) waiting.add(day);
+    if (part?.day !== day || part.key !== keyNow(day)) waiting.add(day);
     if (busy.has(waiting)) return;
     busy.add(waiting);
     setTimeout(work, 0);

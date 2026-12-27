@@ -19,7 +19,7 @@ import { Cache } from '@av/sky/cache';
 import { minBy } from '@av/sky/math';
 import { assessHour } from '../core/assessment.ts';
 import { fullHour } from '../core/clock.ts';
-import { chosen, feed } from '../core/feed.ts';
+import { chosen, dataVersion, feed } from '../core/feed.ts';
 import { limitsNow } from '../core/limits.ts';
 import { S } from '../core/state.ts';
 import { launchOfTurnpoint } from '../core/placeat.ts';
@@ -63,4 +63,4 @@ function judge(points: readonly Pos[]): Settled {
 }
 const calls = new Cache<string, Settled>(60);
 export const briefCall = (points: readonly Pos[]): Settled =>
-  calls.of(`${flightKey(points)}|${S.t.toFixed(2)}`, () => judge(points));
+  calls.of([flightKey(points), dataVersion(), S.t.toFixed(2)].join('|'), () => judge(points));
