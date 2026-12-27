@@ -96,7 +96,8 @@ in each build manifest. See [science](science.md) for equations.
   and receipts, commits the model's latest-build pointer with compare-and-swap
   under per-environment/model concurrency locks, and verifies live API serving
   ([operations](operations.md)). After publication, separate workflows build
-  the [download series](operations.md#series-copy) and drain the
+  the [download series](operations.md#series-copy) and
+  [launch file](operations.md#launch-file) and drain the
   [archive](operations.md#forecast-archive).
 
 ## Terrain preparation

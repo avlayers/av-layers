@@ -1,0 +1,32 @@
+import { sampleStatusName, STATUS_MASK, SUPPORT_MASK } from '@av/contracts/layers';
+import { LAUNCH_INTERPOLATED, LAUNCH_READ, type LaunchTile } from '@av/contracts/launch-weeks';
+import { surfaceFrameCount } from '@av/contracts/publication';
+import type { FrameSampleLayer, PinnedBuild, PointFrame } from './client-types.ts';
+
+interface LaunchHour {
+  /** The point forecast's frame without its column or diagnostics, for `assessHour` and `pointCardValues`. */
+  readonly frame: PointFrame;
+  /** Pass to `pointCardValues` as `options.aloft`: the frame has no column to read it from. */
+  readonly aloft: { readonly mps: number; readonly fromDeg: number } | null;
+}
+
+/** One launch of a tile as its point forecast's hours, each layer rounded to Float32. `only` picks frames by index. @public */
+export function launchHours(tile: LaunchTile, launch: number, { manifest }: Pick<PinnedBuild, 'manifest'>, only?: (frame: number) => boolean): LaunchHour[] {
+  if (tile.model !== manifest.model || tile.buildId !== manifest.buildId || tile.frames.length !== manifest.frames.length
+    || tile.frames.some((id, i) => id !== manifest.frames[i]!.id)) throw new Error('Launch tile belongs to another build');
+  if (!Number.isInteger(launch) || launch < 0 || launch >= tile.pge + tile.osm) throw new RangeError('No such launch in the tile');
+  const surfaces = tile.layers.map(layer => manifest.surfaces.filter(surface => surface.layers.includes(layer)));
+  return manifest.frames.flatMap((frame, index) => {
+    if (only && !only(index)) return [];
+    const hour = launch * tile.frames.length + index, mps = tile.aloftMps[hour]!, fromDeg = tile.aloftFromDeg[hour]!;
+    const layers: Record<string, FrameSampleLayer> = {};
+    for (const [at, layer] of tile.layers.entries()) {
+      const mark = tile.marks[at]![hour]!;
+      if (!(mark & LAUNCH_READ)) continue;
+      const value = tile.values[at]![hour]!, state = tile.states[at]![hour]!;
+      layers[layer] = { value: Number.isNaN(value) ? null : value, status: sampleStatusName(state & STATUS_MASK, layer), support: state & SUPPORT_MASK,
+        interpolated: (mark & LAUNCH_INTERPOLATED) !== 0, surfaceId: surfaces[at]!.find(surface => index < surfaceFrameCount(manifest, surface))!.id };
+    }
+    return [{ frame: { ...frame, layers }, aloft: Number.isNaN(mps) ? null : { mps, fromDeg } }];
+  });
+}

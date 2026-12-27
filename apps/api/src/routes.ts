@@ -56,6 +56,8 @@ export const ROUTES = {
   series: route('/v1/models/:model/runs/:buildId/series', run, none, ok(windSeriesLayoutSchema.clone().register(z.globalRegistry, { id: 'NumericSeriesLayout' })), point, false),
   seriesPack: route('/v1/models/:model/runs/:buildId/series/pack', run, z.object({ runs: z.string(), order: z.optional(z.enum(['frame', 'plane'])) }),
     ok(binary, 'The named chunk runs (`kind:window:first-last`, comma separated), each chunk as its bytes for every frame of its window, verified and joined as asked. `order=plane` returns each planar chunk with one plane across the window', 'application/octet-stream'), point),
+  launches: route('/v1/models/:model/runs/:buildId/launches/:z/:x/:y', z.extend(run, { z: param, x: param, y: param }), none,
+    ok(binary, 'Every named launch of a z8 tile with its point forecast for each frame; layout in `@av/contracts/launch-weeks`. 404 `launches-not-ready` until the run has its launch file, `no-launches` where the tile has none', 'application/octet-stream'), point),
   sample: route('/v1/models/:model/runs/:buildId/sample', run, located, ok(sampleResponseV5Schema), point),
   samples: route('/v1/models/:model/runs/:buildId/samples', run, z.object({ points: z.string(), frame: z.optional(z.string()), layers: z.optional(z.string()) }), ok(multiPointSampleResponseSchema), point),
   routePack: route('/v1/models/:model/runs/:buildId/route-pack', run, z.object({ block: z.string(), day: z.string(), version: z.optional(z.enum(['1', '2'])) }),

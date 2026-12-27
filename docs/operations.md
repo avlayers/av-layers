@@ -159,6 +159,16 @@ gh workflow run forecast-series.yml --ref main -f environment=production -f mode
   -f build-id=BUILD_ID
 ```
 
+### Launch file
+
+The same workflow writes `launches/v1/{model}/{buildId}.bin`
+([launch-weeks.ts](../packages/contracts/src/launch-weeks.ts)): the point
+forecast of every named launch for the whole run, served one zoom 8 tile at a
+time by `GET .../launches/8/{x}/{y}`. The job skips a build that has its file
+and removes files of builds the pointer no longer retains. Until the file lands
+the route answers 404 `launches-not-ready`. The job summary gives its size,
+reads, time and memory. Both dispatch commands above also write it.
+
 ### Lift map delivery
 
 Lift uses numeric `map-data` on the GPU. On a shader failure

@@ -272,7 +272,7 @@ const hasProfileWind = (l: ProfileLevel): l is ProfileLevel & { heightM: number;
   && Number.isFinite(l.heightM) && Number.isFinite(l.uWindMps) && Number.isFinite(l.vWindMps);
 
 /** Linearly interpolates the profile's wind at `aglM` above `modelTerrainM`, or null when unavailable, unbracketed, or split by a missing level. */
-function profileWindAtAgl(profile: PointFrame['profile'], aglM: number): { mps: number; fromDeg: number } | null {
+export function profileWindAtAgl(profile: Pick<NonNullable<PointFrame['profile']>, 'status' | 'modelTerrainM'> & { readonly levels: readonly ProfileLevel[] } | undefined, aglM: number): { mps: number; fromDeg: number } | null {
   if (profile?.status !== 'valid' || profile.modelTerrainM === null || !Number.isFinite(profile.modelTerrainM)) return null;
   const target = profile.modelTerrainM + aglM;
   const { levels } = profile;

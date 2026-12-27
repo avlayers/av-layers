@@ -185,6 +185,9 @@ importers:
 
   apps/archive:
     dependencies:
+      '@av/client':
+        specifier: workspace:*
+        version: link:../../packages/client
       '@av/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts

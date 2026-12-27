@@ -276,7 +276,7 @@ it('admits the series workflow and keeps the forecast publisher gate on forecast
   expect(() => seriesWorkflowAuthority(workflow)).toThrow('forecast-series');
 });
 
-it.each(['forecast-terrain', 'forecast-plan', 'forecast-shard', 'forecast', 'forecast-series'])('requires workflow authority, not current main, before new %s work', async command => {
+it.each(['forecast-terrain', 'forecast-plan', 'forecast-shard', 'forecast', 'forecast-series', 'launch-weeks'])('requires workflow authority, not current main, before new %s work', async command => {
   stubEnv({ ...inputs, ...workflow, RESUME_RUN_ID: undefined, GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/deploy.yml@refs/heads/main' });
   vi.mocked(assertCurrentMain).mockClear();
   try {

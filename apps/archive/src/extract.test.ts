@@ -9,8 +9,9 @@ import {
 import { getProduct } from '@av/contracts/models';
 import { prepareShardedSamplePackLayout } from '@av/forecast';
 import {
-  coalesceByteRanges, computeGenerationHash, decodeLayerState, decodePointsZst, encodeLayerState, extractBuildPoints, forEachGenerationPointsPart, readGenerationPoints
+  computeGenerationHash, decodeLayerState, decodePointsZst, encodeLayerState, extractBuildPoints, forEachGenerationPointsPart, readGenerationPoints
 } from './extract.js';
+import { coalesceByteRanges } from './build-reader.js';
 import { sha256Hex, type ArchiveWriteStore } from './storage.js';
 
 function createMemoryArchiveStore(): ArchiveWriteStore & { raw: Map<string, { bytes: Uint8Array; etag: string; metadata?: Record<string, string> }> } {
@@ -250,7 +251,7 @@ describe('generation-scoped archive extraction', () => {
     for (const [k, v] of live.raw.entries()) corrupt.raw.set(k, { ...v, bytes: new Uint8Array(v.bytes) });
     corrupt.raw.get(nativeShardKey)!.bytes[0] ^= 0xff;
     await expect(extractBuildPoints({ liveStore: corrupt, archiveStore: createMemoryArchiveStore(), environment: 'production', model: 'gfs', buildId, roster, rosterHash, readMode: 'whole-shard' }))
-      .rejects.toThrow('Sample shard missing or hash mismatch');
+      .rejects.toThrow('Shard missing or hash mismatch');
 
     // ETag drift between head and range get fails range-mode extraction
     let gets = 0;

@@ -1,0 +1,117 @@
+import { deflateRawSync } from 'node:zlib';
+import { pointSelection, profileWindAtAgl } from '@av/client';
+import { CELL_BYTES, STATUS_OUTSIDE, type ManifestV5 } from '@av/contracts';
+import { encodeLaunchFile, encodeLaunchTile, LAUNCH_INTERPOLATED, LAUNCH_LAYERS, LAUNCH_READ, launchTileAt, type LaunchTile } from '@av/contracts/launch-weeks';
+import {
+  packedChannelCellsFromRange, packedRecordsFromRange, planSample, planShardedPackedSample, prepareShardedSamplePackLayout, publishedReduction,
+  readProfileRecord, SAMPLE_SHARD_TARGET_BYTES, sampleCells, samplingCovered, type Sample, type SamplePlan
+} from '@av/forecast';
+import { profileDonor, readShard, readSurfaceMask, sampleGroups, type BuildStore } from './build-reader.js';
+import { sha256Hex } from './storage.js';
+
+/** Height above the model's ground of the wind a launch is judged by, as the point card reads it. */
+const ALOFT_AGL_M = 750;
+
+interface Launch { readonly latE5: number; readonly lonE5: number }
+interface PlacedLaunch extends Launch { readonly osm: boolean; readonly tile: number; readonly donor: SamplePlan['contributors'][number] | null }
+
+/** The launch file (`@av/contracts/launch-weeks`) of `manifest`'s build: each launch's point forecast, read from the build's own shards. */
+export async function buildLaunchFile(store: BuildStore, manifest: ManifestV5, launches: { readonly pge: readonly Launch[]; readonly osm: readonly Launch[] }, signal?: AbortSignal):
+  Promise<{ bytes: Uint8Array; tiles: number; launches: number; largestTile: number }> {
+  const native = manifest.surfaces.find(surface => surface.kind === 'native'), fine = manifest.surfaces.find(surface => surface.kind === 'fine');
+  const { sample, profile } = pointSelection({ manifest }, true);
+  if (!native?.profiles || !profile) throw new Error(`Build has no native profiles: ${manifest.model}/${manifest.buildId}`);
+  const layers = LAUNCH_LAYERS.filter(layer => sample.layers.includes(layer) || profile.layers.includes(layer));
+  const nativeMask = await readSurfaceMask(store, native, signal), fineMask = fine && await readSurfaceMask(store, fine, signal);
+
+  // A launch outside the native surface is outside the model: no tile holds it.
+  const place = (list: readonly Launch[], osm: boolean): PlacedLaunch[] => list.flatMap(launch => {
+    const lat = launch.latE5 / 1e5, lon = launch.lonE5 / 1e5;
+    if (!samplingCovered(nativeMask, lat, lon)) return [];
+    const { x, y } = launchTileAt(lat, lon);
+    return [{ ...launch, osm, tile: x << 8 | y, donor: profileDonor(nativeMask, lat, lon) }];
+  });
+  // Launches that share a model cell sit together, so their equal rows deflate away.
+  const placed = [...place(launches.pge, false), ...place(launches.osm, true)].sort((a, b) =>
+    a.tile - b.tile || Number(a.osm) - Number(b.osm) || (a.donor?.index ?? -1) - (b.donor?.index ?? -1) || a.latE5 - b.latE5 || a.lonE5 - b.lonE5);
+  const frameCount = manifest.frames.length, hours = placed.length * frameCount;
+  const groundM = new Float32Array(placed.length).fill(NaN), aloftMps = new Float32Array(hours).fill(NaN), aloftFromDeg = new Float32Array(hours).fill(NaN);
+  const values = layers.map(() => new Float32Array(hours).fill(NaN)), states = layers.map(() => new Uint8Array(hours)), marks = layers.map(() => new Uint8Array(hours));
+  const outside: Sample = { value: null, status: STATUS_OUTSIDE, support: 0, interpolated: false };
+  const put = (layer: number, hour: number, { value, status, support, interpolated }: Sample) => {
+    values[layer]![hour] = value ?? NaN;
+    states[layer]![hour] = status | support;
+    marks[layer]![hour] = LAUNCH_READ | (interpolated ? LAUNCH_INTERPOLATED : 0);
+  };
+  const sampled = manifest.frames.map(frame => !sample.frames || sample.frames.has(frame.id));
+
+  for (const [surface, mask] of [[native, nativeMask], ...fine && fineMask ? [[fine, fineMask] as const] : []] as const) {
+    const read = layers.flatMap((layer, index) => surface.layers.includes(layer) ? [{ index, channel: surface.layers.indexOf(layer),
+      reduction: publishedReduction(layer, manifest.descriptors.layers[layer]), sample: sample.layers.includes(layer), profile: surface === native && profile.layers.includes(layer) }] : []);
+    if (!read.length) continue;
+    const plans = placed.map(({ latE5, lonE5 }) => samplingCovered(mask, latE5 / 1e5, lonE5 / 1e5) ? planSample(surface.grid, latE5 / 1e5, lonE5 / 1e5) : null);
+    for (const group of sampleGroups(surface)) {
+      const layout = prepareShardedSamplePackLayout(surface.grid, mask.coverage.blockIds, group.frameCount * surface.layers.length, undefined, CELL_BYTES);
+      const channels = Array.from({ length: group.frameCount }, (_, frame) => read.map(({ channel }) => frame * surface.layers.length + channel)).flat();
+      const fill = (launch: number, plan: SamplePlan | null, cells: ReturnType<typeof packedChannelCellsFromRange> | null) => {
+        const { donor } = placed[launch]!, donorAt = plan && donor ? plan.contributors.findIndex(cell => cell.index === donor.index) : -1;
+        for (let frame = 0; frame < group.frameCount; frame++) for (const [at, layer] of read.entries()) {
+          const index = group.firstFrame + frame, cell = cells?.[frame * read.length + at];
+          // `/sample` blends the cells around the launch and wins; `/profile` reads its donor cell.
+          if (layer.sample && sampled[index]) put(layer.index, launch * frameCount + index, plan && cell ? sampleCells(plan, cell, layer.reduction) : outside);
+          else if (layer.profile) put(layer.index, launch * frameCount + index, donorAt >= 0 && cell ? sampleCells({ contributors: [{ ...donor!, weight: 1 }] }, [cell[donorAt]!], layer.reduction) : outside);
+        }
+      };
+      const byShard = new Map<number, { launch: number; plan: SamplePlan; packed: ReturnType<typeof planShardedPackedSample>; byteRange: { offset: number; length: number } }[]>();
+      for (const [launch, plan] of plans.entries()) {
+        if (!plan) { fill(launch, null, null); continue; }
+        const packed = planShardedPackedSample(layout, plan, channels, group.shards), item = { launch, plan, packed, byteRange: packed.byteRange };
+        const items = byShard.get(packed.shard);
+        if (items) items.push(item); else byShard.set(packed.shard, [item]);
+      }
+      for (const [shard, items] of byShard) await readShard(store, group.shards[shard]!, items, 'range',
+        ({ launch, plan, packed }, bytes) => fill(launch, plan, packedChannelCellsFromRange(packed, bytes)), signal);
+    }
+  }
+
+  const donors = new Map<number, { donor: NonNullable<PlacedLaunch['donor']>; launches: number[] }>();
+  for (const [launch, { donor }] of placed.entries()) {
+    if (!donor) continue;
+    const shared = donors.get(donor.index);
+    if (shared) shared.launches.push(launch); else donors.set(donor.index, { donor, launches: [launch] });
+  }
+  for (const group of native.profiles.groups) {
+    const layout = prepareShardedSamplePackLayout(native.grid, nativeMask.coverage.blockIds, group.frameCount, SAMPLE_SHARD_TARGET_BYTES, native.profiles.recordBytes);
+    const channels = Array.from({ length: group.frameCount }, (_, frame) => frame);
+    const byShard = new Map<number, { launches: readonly number[]; packed: ReturnType<typeof planShardedPackedSample>; byteRange: { offset: number; length: number } }[]>();
+    for (const { donor, launches } of donors.values()) {
+      const packed = planShardedPackedSample(layout, { contributors: [{ ...donor, weight: 1 }], byteRange: { offset: 0, length: 0 } }, channels, group.shards);
+      const item = { launches, packed, byteRange: packed.byteRange }, items = byShard.get(packed.shard);
+      if (items) items.push(item); else byShard.set(packed.shard, [item]);
+    }
+    for (const [shard, items] of byShard) await readShard(store, group.shards[shard]!, items, 'range', ({ launches, packed }, bytes) => {
+      for (const frame of channels) {
+        const column = readProfileRecord(packedRecordsFromRange(packed, bytes, frame)[0]!), aloft = profileWindAtAgl(column, ALOFT_AGL_M);
+        for (const launch of launches) {
+          if (column.modelTerrainM !== null) groundM[launch] = column.modelTerrainM;
+          if (!aloft) continue;
+          const hour = launch * frameCount + group.firstFrame + frame;
+          aloftMps[hour] = aloft.mps; aloftFromDeg[hour] = aloft.fromDeg;
+        }
+      }
+    }, signal);
+  }
+
+  const identity = { model: manifest.model, buildId: manifest.buildId, frames: manifest.frames.map(frame => frame.id) }, tiles = [];
+  for (let from = 0, to = 0; from < placed.length; from = to) {
+    const { tile } = placed[from]!;
+    while (to < placed.length && placed[to]!.tile === tile) to++;
+    const members = placed.slice(from, to), osm = members.filter(launch => launch.osm).length;
+    const part = <T extends Float32Array | Uint8Array>(array: T) => array.subarray(from * frameCount, to * frameCount) as T;
+    const bytes = deflateRawSync(encodeLaunchTile({ ...identity, layers, pge: members.length - osm, osm,
+      latE5: Int32Array.from(members, launch => launch.latE5), lonE5: Int32Array.from(members, launch => launch.lonE5), groundM: groundM.subarray(from, to),
+      aloftMps: part(aloftMps), aloftFromDeg: part(aloftFromDeg), values: values.map(part), states: states.map(part), marks: marks.map(part) } satisfies LaunchTile), { level: 9 });
+    tiles.push({ x: tile >> 8, y: tile & 255, bytes, sha256: sha256Hex(bytes) });
+  }
+  return { bytes: encodeLaunchFile(identity, tiles), tiles: tiles.length, launches: placed.length, largestTile: tiles.reduce((most, tile) => Math.max(most, tile.bytes.length), 0) };
+}

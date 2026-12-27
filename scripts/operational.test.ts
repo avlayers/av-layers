@@ -134,9 +134,11 @@ describe('declarative workflows', () => {
       expect(record(jobs[name]).environment).toBe('${{ inputs.environment }}');
       expect(stepSecret(jobs[name], run)).toBe('${{ secrets.R2_SECRET_ACCESS_KEY }}');
     }
-    const series = record(record(workflow('forecast-series.yml').jobs).series);
-    expect(series.environment).toBe('${{ matrix.environment }}');
-    expect(stepSecret(series, 'pnpm operations forecast-series')).toBe('${{ secrets.R2_SECRET_ACCESS_KEY }}');
+    for (const [name, run] of [['series', 'pnpm operations forecast-series'], ['launches', 'pnpm operations launch-weeks']]) {
+      const copy = record(record(workflow('forecast-series.yml').jobs)[name]);
+      expect(copy.environment).toBe('${{ matrix.environment }}');
+      expect(stepSecret(copy, run)).toBe('${{ secrets.R2_SECRET_ACCESS_KEY }}');
+    }
     const maintenance = record(record(workflow('maintenance.yml').jobs).maintain);
     expect(maintenance.environment).toBe("${{ inputs.environment || 'production' }}");
     expect(stepSecret(maintenance, 'pnpm operations maintenance')).toBe('${{ secrets.R2_SECRET_ACCESS_KEY }}');
@@ -159,14 +161,19 @@ describe('declarative workflows', () => {
     const pin = published.find(step => step.name === 'Upload published build')!;
     expect(pin.if).toBe("${{ always() && steps.published.outputs.build-id != '' }}");
     expect(record(pin.with).name).toBe('forecast-published-${{ env.MODEL }}');
-    const series = workflow('forecast-series.yml'), jobs = record(series.jobs), copy = record(jobs.series);
+    const series = workflow('forecast-series.yml'), jobs = record(series.jobs);
     expect(record(series.on).workflow_run).toEqual({ workflows: ['Forecast'], types: ['completed'] });
-    expect(record(copy.concurrency)).toEqual({ group: 'forecast-series-${{ matrix.environment }}-${{ matrix.model }}', 'cancel-in-progress': false });
-    expect(copy.environment).toBe('${{ matrix.environment }}');
-    expect(record(copy.env).SERIES_BUILD_ID).toBe('${{ matrix.buildId }}');
-    expect(record(copy.env).RESUME_RUN_ID).toBe('');
-    expect(copy.permissions).toEqual({ contents: 'read' });
-    expect(steps(copy).find(step => step.run === 'pnpm operations forecast-series')).toBeTruthy();
+    for (const [name, group, run] of [['series', 'forecast-series', 'forecast-series'], ['launches', 'launch-weeks', 'launch-weeks']]) {
+      const copy = record(jobs[name]);
+      // Neither waits for the other: the launch file lands even when the larger copy fails.
+      expect(copy.needs).toBe('discover');
+      expect(record(copy.concurrency)).toEqual({ group: `${group}-\${{ matrix.environment }}-\${{ matrix.model }}`, 'cancel-in-progress': false });
+      expect(copy.environment).toBe('${{ matrix.environment }}');
+      expect(record(copy.env).SERIES_BUILD_ID).toBe('${{ matrix.buildId }}');
+      expect(record(copy.env).RESUME_RUN_ID).toBe('');
+      expect(copy.permissions).toEqual({ contents: 'read' });
+      expect(steps(copy).find(step => step.run === `pnpm operations ${run}`)).toBeTruthy();
+    }
     const discover = record(jobs.discover);
     expect(String(discover.if)).toContain("github.event.workflow_run.head_branch == 'main'");
     expect(steps(discover).find(step => step.run === 'node --import tsx scripts/series-dispatch.ts list')?.env).toMatchObject({ GH_TOKEN: '${{ github.token }}' });
