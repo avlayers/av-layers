@@ -156,7 +156,7 @@ function summaryCommand() {
   if (!all.length) return console.log('no graded rows yet');
   const before = opt.baseline ? readJsonl<Row>(join(opt.baseline, 'results.jsonl')) : null, first = all[0]!;
   const sum = (list: Row[], pick: (row: Row) => number) => list.reduce((total, row) => total + pick(row), 0);
-  const { rows, dropped, offShare, was } = compare(all, before);
+  const compared = (() => { try { return compare(all, before); } catch (error) { return fail(String((error as Error).message)); } })(), { rows, dropped, offShare, was } = compared;
   if (!rows.length) fail('no case is graded on both sides on the freeze');
   const rate = (list: Row[], pick: (row: Row) => boolean) => `${list.filter(pick).length}/${list.length}`;
   const open = rows.filter(r => !r.held_out), held = rows.filter(r => r.held_out);
