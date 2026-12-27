@@ -58,7 +58,7 @@ function Found() {
     <>
       {found.state === 'ready' && (found.value.length ? <Results found={found.value} /> : <NoneFound />)}
       {lack?.state === 'loading' && <Loading label="Loading" />}
-      {lack?.state === 'blank' && <Blank {...(feed().online ? BROKEN : OFFLINE)} act="retry" size="pane" />}
+      {lack?.state === 'blank' && <Blank {...(feed().online ? BROKEN : OFFLINE)} retry="retry" size="pane" />}
     </>
   );
 }

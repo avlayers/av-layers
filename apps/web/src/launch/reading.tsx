@@ -30,10 +30,10 @@ interface AirProps {
 export function AirValues({ day, hour, z, spot, ground, topic }: AirProps) {
   const air = minBy(day.airs, one => Math.abs(one.hour.hour - hour))!;
   const { temp, dew, wind: aloft } = probe(air, z);
-  const { wind, gust = null } = ground ?? { wind: aloft };
+  const { wind, gust } = ground ?? { wind: aloft, gust: undefined };
   const { climb, more } = climbAndMore(day, hour, z, topic);
   const verdictOn = ({ speed }: Wind) =>
-    ground ? windVerdict(limitsNow(), speed, gust) : verdictOf(strainNow()(speed));
+    ground ? windVerdict(limitsNow(), speed, ground.gust) : verdictOf(strainNow()(speed));
   const verdict = wind ? verdictOn(wind) : 'ok';
   const { units, degrees } = format();
   return (

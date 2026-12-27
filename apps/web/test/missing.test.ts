@@ -29,6 +29,7 @@ import {
   open,
   settle,
   textOf,
+  textsOf,
   use,
   withHours
 } from './app.ts';
@@ -270,8 +271,11 @@ it('launches need a height for a verdict, and wind directions for a complete one
 });
 it('gusts that no model has are not calm', async () => {
   use(eachHour(hour => calm(hour, { speed: 12, gust: null })));
-  await open('open:elfer');
+  await open('open:elfer', 'page:windgram');
   expect(assess(S.site!, NOON).call).toMatchObject({ verdict: 'ok', soft: true });
+  /* above the windgram, and beside the launch in it */
+  const beside = textsOf('[data-section=windgram] .on-plate').filter(text => text.includes('?'));
+  expect([textOf('.values > div'), beside]).toEqual([expect.stringContaining('12 (?) km/h'), ['12(?)']]);
   use(eachHour(hour => calm(hour, { speed: 12, gust: kmh(60) })));
   await settle();
   expect(assess(S.site!, NOON).call.verdict).toBe('no');

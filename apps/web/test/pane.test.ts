@@ -89,7 +89,8 @@ describe('a pane', () => {
       })
     );
     await open('show:offline');
-    expect([has('.page .nothing'), has('.page-head'), complaints.mock.calls.length > 0]).toEqual([true, true, true]);
+    const failed = [nameOf('.page .nothing button'), has('.page-head'), complaints.mock.calls.length > 0];
+    expect(failed).toEqual(['Not loaded. Retry', true, true]);
     use(feed);
     await settle();
     expect(has('.page .nothing')).toBe(false);

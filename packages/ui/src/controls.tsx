@@ -198,23 +198,24 @@ export const Switch = ({
 export function Blank({
   icon,
   label,
-  act,
+  retry,
   size = 'row'
 }: {
   readonly icon?: IconName;
   readonly label: string;
-  readonly act?: string;
+  /** The command that tries again. */
+  readonly retry?: string | undefined;
   readonly size?: 'row' | 'tile' | 'pane';
 }) {
   const plate = (
     <span>
       {icon && <Icon id={icon} />}
       {label}
-      {act && <Icon id="loop" />}
+      {retry && <Icon id="loop" />}
     </span>
   );
-  return act ? (
-    <button class="blank" data-size={size} data-act={act}>
+  return retry ? (
+    <button class="blank" data-size={size} data-act={retry} aria-label={`${label}. Retry`}>
       {plate}
     </button>
   ) : (
