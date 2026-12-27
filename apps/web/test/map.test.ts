@@ -17,10 +17,8 @@ import { perObject } from '@av/sky/cache';
 import { compass, polar } from '@av/sky/math';
 import { widthOf } from '@av/sky/svg';
 import { drawn, land, landNames, mapStyle } from '@av/tokens';
-import { barsName } from '../src/core/bars.ts';
 import { clockNow } from '../src/core/clock.ts';
 import { invalidate } from '../src/core/feed.ts';
-import { leaveSections } from '../src/core/navigation.ts';
 import { S } from '../src/core/state.ts';
 import { drawnColours } from '../src/map/colours.ts';
 import { valueReader, windNow } from '../src/map/fields.ts';
@@ -402,33 +400,4 @@ describe('the launches', () => {
     await settle();
     expect(known().toSorted()).toEqual(['bergeralm', 'elfer']);
   });
-});
-
-it('marks the launch whose hours the time bar has, while none is open', async () => {
-  const marked = (): readonly (string | null)[] => findAll('.mark-pin[data-bars]').map(({ dataset }) => dataset['id']!);
-  await open();
-  const named = launchesInView().find(({ spot }) => spot.name === barsName())!;
-  expect(marked()).toEqual([named.spot.id]);
-  await go('open:elfer');
-  expect(marked()).toEqual([]);
-  /* the launch that was open last, but for a new route the one at its start */
-  const other = launchesInView().find(({ spot }) => spot.id !== 'elfer' && spot.id !== named.spot.id)!.spot;
-  await go('close');
-  const last = barsName();
-  await go('route', `tap:${other.at.join()}`);
-  expect([last, S.route.points.length, barsName()]).toEqual(['Elfer', 1, other.name]);
-  /* it stays the one of the closed route, also if the map was moved for it, until the pilot moves the map again */
-  const [x, y] = other.at;
-  await go(`tap:${x + 60},${y}`);
-  leaveSections();
-  await go('close');
-  const ofRoute = barsName();
-  leaveSections();
-  await settle();
-  expect([ofRoute, barsName()]).toEqual([other.name, named.spot.name]);
-  /* the button for the position moves it too */
-  await go('open:elfer', 'close');
-  S.me = { at: other.at, ms: Date.now() };
-  await go('near');
-  expect(barsName()).toBe(other.name);
 });

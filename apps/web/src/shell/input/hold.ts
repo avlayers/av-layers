@@ -77,12 +77,13 @@ export function cancelHold(): void {
 export function leaveHold(event: PointerEvent): void {
   if (isMouse(event)) cancelHold();
 }
-/** A movement cancels the hold of a finger, unless the text is already visible. The mouse has to rest again. */
+/** A movement cancels the hold of a finger. A visible text stays, except over a mark that is dragged now. The mouse has to rest again. */
 export function moveHold(event: PointerEvent): void {
   if (from?.pointerId !== event.pointerId) return;
   if (isSteady(from, event)) return;
   if (isMouse(event)) hover(event);
   else if (!isShown) cancelHold();
+  else if ((from.target as Element).closest('[data-mark]')) hideTip();
 }
 export const isTipShown = (): boolean => isShown;
 export function hideSoon(): void {

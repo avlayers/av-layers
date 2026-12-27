@@ -1,6 +1,7 @@
 /** The line of a route: drawing it, changing it, and undo. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { blank, type Feed } from '@av/feed';
+import { HOLD_MS } from '@av/map';
 import { encodePoints, type Pos } from '@av/pilot';
 import { S } from '../src/core/state.ts';
 import { nameAround } from '../src/map/near.ts';
@@ -52,6 +53,16 @@ describe('the line', () => {
     expect(line()).toEqual([A, B, C]);
     await go(...Array<string>(4).fill('route-undo'));
     expect(line()).toEqual([]);
+  });
+  it('has the name of a turnpoint that is held, until it is dragged', async () => {
+    await open(...DRAWN);
+    const hand = finger(mark('turn-1')).down(100, 200);
+    await pass(1.2 * HOLD_MS);
+    const tip = document.querySelector<HTMLElement>('.tip')!;
+    const before = [tip.hidden, tip.textContent];
+    hand.to(140, 200);
+    expect([before, tip.hidden]).toEqual([[false, 'Turnpoint 1'], true]);
+    hand.up();
   });
   it('has the name of the saved route with the same turnpoints, however it was opened', async () => {
     const title = (): string | undefined => textOf('.head h1');
