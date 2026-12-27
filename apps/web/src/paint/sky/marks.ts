@@ -12,57 +12,42 @@ import { dayLabel } from '../../core/clock.ts';
 import { cursorOver } from '../../core/cursor.ts';
 import { format, heightText } from '../../core/format.ts';
 import { dayHours, DAYS } from '../../core/time.ts';
-import type { Moment } from '../moment.ts';
 import { airOfDay, placeOf } from '../place.ts';
 import { ring, timeLine } from '../sheet.ts';
-import type { Camera } from './camera.ts';
+import type { Camera, Shot } from './camera.ts';
 import { edgesOf, frameOf } from './days.ts';
 import { climbChip, climbRow, coverRow, groundNumber, warmthRow } from './edges.ts';
-import { ladder } from './ladder.ts';
 import { hourStep, windHeights, type Paper } from './paper.ts';
 
-export interface Now {
-  readonly t: number;
-  readonly day: number;
-  readonly hour: number;
-  readonly moment: Moment;
-}
 /** The line of the current time. */
 export const lineAt = ({ h }: Paper, x: number): string => timeLine(x, h);
 /** The place of the values above the chart: the current time, and the height of the last touch or of the launch. */
 export const cursor = ({ spot, y }: Paper, x: number): string => ring(x, y(cursorOver(spot) ?? spot.alt));
 
-/** The wind at every hour and height that has room. The first hours have the labels of the isotherms. */
-function windsOf(paper: Paper, camera: Camera, id: string, day: number, isFree: (hour: number) => boolean): string {
+/** Up to this hour the wind is on the right of the time line, later on the left. */
+const TURNS_AT = 13.2;
+export const sideAt = (hour: number): 1 | -1 => (hour > TURNS_AT ? -1 : 1);
+/** Columns this close to the time line are left out, on the free side and on the side with the wind of the hour, px. */
+const FREE = { beside: 26, ladder: 70 };
+/** The wind of a day, at every hour and height that has room. The first hours have the labels of the isotherms. */
+export function dayWinds(paper: Paper, camera: Camera, id: string, { day, hour }: Pick<Shot, 'day' | 'hour'>): string {
   const { spot } = paper;
   const x = camera.xOf(day);
+  const isFree = (at: number): boolean => {
+    const away = (x(at) - x(hour)) * sideAt(hour);
+    return away <= -FREE.beside || away >= FREE.ladder;
+  };
   const every = hourStep(x(1) - x(0));
-  const hours = dayHours().filter((hour, i) => i > 1 && i % every === 0 && isFree(hour));
+  const hours = dayHours().filter((at, i) => i > 1 && i % every === 0 && isFree(at));
   return paintWind(airOfDay(spot, day), placeOf(spot), frameOf(paper, day, x, { id, detail: 'full' }), {
     hours,
     heights: windHeights(paper)
   });
 }
-/** Up to this hour the wind is on the right of the time line, later on the left. */
-const TURNS_AT = 13.2;
-/** Columns this close to the time line are left out, on the free side and on the side with the wind of the hour, px. */
-const FREE = { beside: 26, ladder: 70 };
-export function dayMarks(paper: Paper, camera: Camera, id: string, { t, day, hour, moment }: Now): string {
-  const { spot } = paper;
-  const x = camera.xOf(day);
-  const side = hour > TURNS_AT ? -1 : 1;
-  const isFree = (at: number): boolean => {
-    const away = (x(at) - x(hour)) * side;
-    return away <= -FREE.beside || away >= FREE.ladder;
-  };
-  const about = { airs: airOfDay(spot, day).airs, x };
-  return (
-    windsOf(paper, camera, id, day, isFree) +
-    coverRow(about) +
-    warmthRow(paper.h, about) +
-    climbRow(about) +
-    ladder(paper, { x: x(hour), side, t, now: moment })
-  );
+/** Clouds and climb rates above the hours of a day, and temperatures below them. */
+export function dayRows({ spot, h }: Paper, { xOf }: Camera, day: number): string {
+  const about = { airs: airOfDay(spot, day).airs, x: xOf(day) };
+  return coverRow(about) + warmthRow(h, about) + climbRow(about);
 }
 
 interface Best {

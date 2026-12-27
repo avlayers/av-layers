@@ -110,8 +110,8 @@ export function Sky({ spot, w }: { readonly spot: Spot; readonly w: number }) {
   const t = shownT();
   const low = pictureHeight();
   const whole = wholeHour(t);
-  const art = isClosed()
-    ? picture(spot, whole, assess(spot, whole), { w, h: low })
+  const { still, now = '' } = isClosed()
+    ? { still: picture(spot, whole, assess(spot, whole), { w, h: low }) }
     : sky(spot, { zoom, t, w, h, from: firstShown(), pan });
   const isDay = S.page !== null || isWide();
   return (
@@ -121,7 +121,8 @@ export function Sky({ spot, w }: { readonly spot: Spot; readonly w: number }) {
         <IconButton act="guide:windgram" icon="help" label="Symbols" word="" />
       </ValuesAt>
       <div class="sky" data-explain="sky" data-w={w} aria-label={spot.name} {...actionOf(isDay, w)}>
-        <Svg of={art} />
+        <Svg of={still} />
+        <Svg of={now} />
       </div>
     </>
   );

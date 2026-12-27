@@ -77,8 +77,19 @@
     cursor: ns-resize;
   }
   .sky {
+    position: relative;
     width: 100%;
     line-height: 0;
+  }
+  /* only its ring is for a finger */
+  .sky-now {
+    position: absolute;
+    top: 0;
+    left: 0;
+    pointer-events: none;
+  }
+  .sky-now [data-grip] {
+    pointer-events: auto;
   }
   .sky[data-act] {
     cursor: pointer;

@@ -1,6 +1,7 @@
 /**
  * The sky over a launch at three zoom levels of one drawing: an hour, the day by height, three days. @av/sky draws the weather. This folder
- * adds the hill, the scale of heights and everything along the time line.
+ * adds the hill, the scale of heights and everything along the time line. What moves with the time is a small drawing of its own over the
+ * large one, which stays while the hours are dragged.
  */
 import { callText, type Spot } from '@av/pilot';
 import { nowGeo } from '@av/sky';
@@ -18,7 +19,8 @@ import { axis, axisButton, launchLine } from './axis.ts';
 import { cameraAt, type Camera, type Shot } from './camera.ts';
 import { days } from './days.ts';
 import { hill, hillSigns } from './hill.ts';
-import { cursor, dayMarks, daysMarks, lineAt, type Now } from './marks.ts';
+import { ladder } from './ladder.ts';
+import { cursor, dayRows, daysMarks, dayWinds, lineAt, sideAt } from './marks.ts';
 import { paperOf, type Paper } from './paper.ts';
 import { roofs } from './roofs.ts';
 import { ZOOM } from './zoom.ts';
@@ -57,33 +59,51 @@ function fading({ spot, w, h }: Paper, t: number, zoom: number): string {
   const art = pictureArt(spot, t, assess(spot, t), { w, h: PICTURE_H, id: `o${spot.id}` });
   return fade(1 - smoothstep(0, 0.3, zoom), placed({ y: h - PICTURE_H }, art));
 }
-/** Lines, numbers and marks on the weather. Those of the day and of the three days fade into each other. */
-function marks(paper: Paper, camera: Camera, now: Now, pan: number): string {
-  const { zoom, xOf, wide, night } = camera;
-  const { spot } = paper;
-  const { day, hour, moment } = now;
-  const opened = smoothstep(0.4, 0.85, zoom);
-  /* while a day slides in, the time line is at its final position */
-  const isSliding = pan !== 0 && zoom <= ZOOM.day;
-  const x = xOf(day)(hour) + (isSliding ? pan * (wide + night) : 0);
-  const layers = [
-    [smoothstep(0.35, 0.95, zoom), axis(paper, GUTTER) + launchLine(paper, GUTTER + 2)],
-    [opened, roofs(paper) + lineAt(paper, x)],
-    [opened * (1 - smoothstep(1.1, 1.6, zoom)), zoom < 1.6 && !isSliding ? dayMarks(paper, camera, ID, now) : ''],
-    [smoothstep(1.4, ZOOM.days, zoom), zoom > 1.4 ? daysMarks(paper, camera, ID) : ''],
-    [opened, hillSigns(paper, moment.wind)],
-    [opened, cursor(paper, x)]
-  ] as const;
-  const art = layers.map(([shown, layer]) => fade(shown, layer)).join('');
-  return art + (zoom > 0.98 && !spot.flat ? axisButton(paper, GUTTER - 3) : '');
+type Layer = readonly [shown: number, art: string];
+const faded = (layers: readonly Layer[]): string => layers.map(([shown, art]) => fade(shown, art)).join('');
+/** From this zoom on the lines and numbers show, and between the others the marks of the day and of the three days fade into each other. */
+const openedAt = (zoom: number): number => smoothstep(0.4, 0.85, zoom);
+const isDayAt = (zoom: number): number => openedAt(zoom) * (1 - smoothstep(1.1, 1.6, zoom));
+/** While a day slides in, it has no marks, and the time line is at its final position. */
+const isSliding = ({ zoom, pan }: Shot): boolean => pan !== 0 && zoom <= ZOOM.day;
+/** Lines, numbers and marks on the weather. */
+function marks(paper: Paper, camera: Camera, shot: Shot): string {
+  const { zoom } = shot;
+  const hasDay = zoom < 1.6 && !isSliding(shot);
+  return (
+    faded([
+      [smoothstep(0.35, 0.95, zoom), axis(paper, GUTTER) + launchLine(paper, GUTTER + 2)],
+      [openedAt(zoom), roofs(paper)],
+      [isDayAt(zoom), hasDay ? dayWinds(paper, camera, ID, shot) : ''],
+      [smoothstep(1.4, ZOOM.days, zoom), zoom > 1.4 ? daysMarks(paper, camera, ID) : '']
+    ]) + (zoom > 0.98 && !paper.spot.flat ? axisButton(paper, GUTTER - 3) : '')
+  );
+}
+/** The time line, and what is above it: the rows of the day, and the values of the hour. */
+function lineOfNow(paper: Paper, camera: Camera, shot: Shot, t: number): string {
+  const { zoom, day, hour, pan } = shot;
+  const moment = momentOf(paper.spot, t);
+  const x = camera.xOf(day)(hour) + (isSliding(shot) ? pan * (camera.wide + camera.night) : 0);
+  const values = (): string => dayRows(paper, camera, day) + ladder(paper, { x, side: sideAt(hour), t, now: moment });
+  return faded([
+    [openedAt(zoom), lineAt(paper, x)],
+    [isDayAt(zoom), zoom < 1.6 && !isSliding(shot) ? values() : ''],
+    [openedAt(zoom), hillSigns(paper, moment.wind) + cursor(paper, x)]
+  ]);
 }
 
-export function sky(spot: Spot, { t, h: full, ...shot }: SkyView): string {
-  const { zoom, w, pan } = shot;
-  const [day, hour, whole] = [dayOf(t), hourOf(t), wholeHour(t)];
+/** The drawing, and what moves with the time over it. */
+interface SkyArt {
+  readonly still: string;
+  readonly now: string;
+}
+export function sky(spot: Spot, { t, h: full, ...view }: SkyView): SkyArt {
+  const { zoom, w, pan } = view;
+  const [day, whole] = [dayOf(t), wholeHour(t)];
+  const shot: Shot = { ...view, day, hour: hourOf(t) };
   const h = Math.round(zoom < 1 ? mix(PICTURE_H, full, zoom) : full);
   const paper = paperOf(spot, w, h);
-  const camera = cameraAt({ ...shot, day, hour });
+  const camera = cameraAt(shot);
   const isStill = zoom >= ZOOM.day && Number.isInteger(zoom) && !pan;
   const parts = [
     weather(paper, camera, isStill),
@@ -92,13 +112,16 @@ export function sky(spot: Spot, { t, h: full, ...shot }: SkyView): string {
       down: h - PICTURE_H,
       share: 1 - (1 - clamp(zoom)) ** 1.6
     }),
-    zoom > 0.35 ? marks(paper, camera, { t, day, hour, moment: momentOf(spot, t) }, pan) : '',
+    zoom > 0.35 ? marks(paper, camera, shot) : '',
     fading(paper, whole, zoom)
   ];
   const span = ['the hour', 'the day', 'three days'][Math.round(zoom)]!;
   const when = `${dayLabel(day).long}, ${format().clock(whole)}`;
   const label = `${spot.name}, ${span}. ${when}: ${callText(assess(spot, whole).call)}`;
-  return drawing('sky-art', { width: w, height: h, label }, parts.join(''));
+  return {
+    still: drawing('sky-art', { width: w, height: h, label }, parts.join('')),
+    now: drawing('sky-now', { width: w, height: h }, zoom > 0.35 ? lineOfNow(paper, camera, shot, t) : '')
+  };
 }
 
 /** An empty sky with the airspace, the hill and the scale of heights, for the sounding. `right` is where the winds begin. */
