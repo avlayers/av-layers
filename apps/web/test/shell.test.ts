@@ -107,6 +107,18 @@ describe('the focus', () => {
   });
 });
 
+it('a page is scrolled as it was left when the one opened from it closes', async () => {
+  const list = (): HTMLElement => find('.page > [data-scroll]');
+  await open('show:settings');
+  list().scrollTop = 300;
+  await go('show:sources');
+  expect(list().scrollTop).toBe(0);
+  await go('shut');
+  expect(list().scrollTop).toBe(300);
+  await go('shut', 'show:settings');
+  expect(list().scrollTop).toBe(0);
+});
+
 describe('a key', () => {
   /** Keys in the list, and as events of the browser. */
   const NAMES: Readonly<Record<string, string>> = {
