@@ -379,6 +379,15 @@ describe('the view', () => {
     await go('route-page:legs');
     expect(S.route.points.filter(at => !inSight(at))).toEqual([]);
   });
+  it('has the line of a glide once, as a route when it has become one', async () => {
+    await open('open:elfer', 'glide', `tap:${[195_912, 129_480].join()}`, 'glide-at:500');
+    const wings = (): number => findAll('[data-id="wing"]').length;
+    expect(wings()).toBe(1);
+    await go('glide-route');
+    expect(wings()).toBe(0);
+    await go('leave');
+    expect(wings()).toBe(1);
+  });
   it('stays in place when a turnpoint is dropped', async () => {
     await open('route', 'route-load:stubai');
     S.map.k *= 3;

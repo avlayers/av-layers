@@ -45,11 +45,12 @@ const tools = new Map<Pane, Tool>();
 export const tool = (pane: Pane, is: Tool): void => {
   tools.set(pane, is);
 };
-/** Tools of the panes on the map, from the bottom up. A picker leaves the map to the pane below it. */
+/** Tools of the panes on the map, from the bottom up. A picker leaves the map to the pane below it, and a route replaces the glide it was made of. */
 function toolsNow(): readonly (Tool | null)[] {
   if (S.full) return [];
   const panes = [...S.paneHistory.map(({ pane }) => pane), S.pane].filter(pane => !isPicker(pane));
-  return panes.map(pane => (pane && tools.get(pane)) ?? null);
+  const seen = panes.filter((pane, i) => pane !== 'glide' || !panes.includes('route', i));
+  return seen.map(pane => (pane && tools.get(pane)) ?? null);
 }
 /** The tool that handles the map. */
 export const openTool = (): Tool | null => toolsNow().at(-1) ?? null;
