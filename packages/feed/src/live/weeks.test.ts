@@ -44,6 +44,7 @@ describe('a week', () => {
       model === 'gfs' ? { ...wide, retained: [{ buildId: 'older', cycle: older.manifest.cycle }] } : fine,
     run: async () => older,
     isWithdrawn: () => false,
+    sample: async () => ({ frames: [] }),
     pointSeries: ({ manifest }: PinnedBuild) => ({
       dispose() {},
       load: async () => ({
