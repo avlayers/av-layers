@@ -335,7 +335,7 @@ export const CONTROLS: readonly (readonly [title: string, rows: readonly Control
     [
       ['pull-up', 'Pull up: windgram, then all charts', null],
       ['pull-down', 'Pull down: close', null],
-      ['swipe', 'Swipe the launch picture: hour', 'Drag the launch picture: hour'],
+      ['swipe', 'Swipe the launch picture: hour', null],
       [
         'tap',
         'Touch the windgram: altitude, wind, temperature, humidity, climb rate',
