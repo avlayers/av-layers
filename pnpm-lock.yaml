@@ -257,6 +257,9 @@ importers:
       '@av/soaring':
         specifier: workspace:*
         version: link:../../packages/soaring
+      '@av/solar':
+        specifier: workspace:*
+        version: link:../../packages/solar
       '@modelcontextprotocol/server':
         specifier: 2.6.0
         version: 2.6.0
