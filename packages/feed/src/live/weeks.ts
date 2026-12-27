@@ -43,13 +43,10 @@ const [FIRST_HOUR, LAST_HOUR] = [3, 23];
 const HOURS = Array.from({ length: LAST_HOUR - FIRST_HOUR + 1 }, (_, i) => FIRST_HOUR + i);
 const dayAt = (clock: Clock, ms: number): number => Math.floor(clock.t(ms) / 24);
 
-/** A run for a day. */
+/** A run for a day, and the hours that it has. */
 interface Leg {
   readonly run: LiveRun;
-  /** The hours that it has. */
   readonly moments: ReadonlyMap<number, Moment>;
-  /** Their frames. */
-  readonly ids: readonly string[];
 }
 /** The runs that have a day, in the order of their use. */
 function legsOn(chain: readonly LiveRun[], clock: Clock, day: number): readonly Leg[] {
@@ -59,8 +56,7 @@ function legsOn(chain: readonly LiveRun[], clock: Clock, day: number): readonly 
       const moment = momentIn(run.build, clock.ms(day * 24 + hour));
       if (moment) moments.set(hour, moment);
     }
-    const ids = [...new Set([...moments.values()].flatMap(({ now, next }) => [now.id, next.id]))];
-    return ids.length ? [{ run, moments, ids }] : [];
+    return moments.size ? [{ run, moments }] : [];
   });
 }
 /** What has been asked of a run for a day. */
@@ -138,15 +134,18 @@ export function createWeeks({ requests, runs, dayOf, clockOf }: WeeksOptions) {
   const legs = new Cache<string, readonly Leg[]>(MAX_DAYS);
   /* returns the same week for the same answers, so drawings can compare it by identity */
   const weeks = new Cache<string, Reading<LiveWeek>>(MAX_WEEKS);
-  /** Asks the runs of a day in their order, each only if it has an hour that is neither there nor on its way from an earlier one. */
-  function partsOn(all: readonly Leg[], ask: (leg: Leg) => Reading<DayFrames>): readonly Part[] {
+  /** Asks the runs of a day in their order, each only for the hours that are neither there nor on their way from an earlier one. */
+  function partsOn(
+    all: readonly Leg[],
+    ask: (run: LiveRun, ids: readonly string[]) => Reading<DayFrames>
+  ): readonly Part[] {
     const open = new Set(HOURS);
-    return all.flatMap((leg): Part[] => {
-      const { run, moments } = leg;
-      if (![...moments.keys()].some(hour => open.has(hour))) return [];
-      const frames = ask(leg);
+    return all.flatMap(({ run, moments }): Part[] => {
+      const wanted = [...moments].filter(([hour]) => open.has(hour));
+      if (!wanted.length) return [];
+      const frames = ask(run, [...new Set(wanted.flatMap(([, { now, next }]) => [now.id, next.id]))]);
       const has = ({ id }: Moment['now']): boolean => frames.state === 'loading' || !!valueOf(frames)?.has(id);
-      for (const [hour, { now, next }] of moments) if (has(now) && has(next)) open.delete(hour);
+      for (const [hour, { now, next }] of wanted) if (has(now) && has(next)) open.delete(hour);
       return [{ run, frames }];
     });
   }
@@ -161,7 +160,7 @@ export function createWeeks({ requests, runs, dayOf, clockOf }: WeeksOptions) {
     const parts = new Map(
       daysAt(clock).map(day => {
         const all = legs.of([builds, clock.zone, clock.date(day)].join('|'), () => legsOn(chain.value, clock, day));
-        return [day, partsOn(all, ({ run, ids }) => dayOf(run, place, ids, repeat))];
+        return [day, partsOn(all, (run, ids) => dayOf(run, place, ids, repeat))];
       })
     );
     const lack = lackOf(chain);

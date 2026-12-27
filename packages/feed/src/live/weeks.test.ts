@@ -32,7 +32,8 @@ const modelRow = (model: string, metres: number) => ({
 });
 
 describe('a week', () => {
-  const fine = buildOf({ model: 'icon-eu', id: 'fine', cycle: CYCLE, hours: firstHours(48) });
+  /* it ends in the afternoon of the second day */
+  const fine = buildOf({ model: 'icon-eu', id: 'fine', cycle: CYCLE, hours: firstHours(40) });
   const wide = buildOf({ model: 'gfs', id: 'wide', cycle: CYCLE - 6 * HOUR, hours: firstHours(150), shown: 72 });
   const older = buildOf({ model: 'gfs', id: 'older', cycle: CYCLE - 12 * HOUR, hours: firstHours(150), shown: 72 });
   /** The gust of every hour identifies its run. */
@@ -67,19 +68,25 @@ describe('a week', () => {
     expect(week.at(ms(14))).toMatchObject({ hour: 14, at: ms(14), rough: null });
     expect(week.at(ms(86))?.rough).toBe('outlook');
   });
-  it('asks a run for its days only, and the next one for the hours that it lacks', async () => {
-    const parts = weeksOver(api);
-    await loaded(parts);
-    const asked = (): Readonly<Record<string, number>> =>
-      Object.fromEntries(
-        ['fine', 'wide'].map(id => [id, profile.mock.calls.filter(([{ manifest }]) => manifest.buildId === id).length])
+  it('asks a run only for the hours that no finer one has, and for no more than a day of another model', async () => {
+    const { weeks } = weeksOver(api);
+    const at = (t: number, choice = BEST) => valueOf(weeks.day(PLACE, choice, ms(t)))?.at(ms(t));
+    /** The hours that a run was asked for, from midnight today on. */
+    const asked = (id: string): readonly number[] =>
+      profile.mock.calls.flatMap(([{ manifest }, { frames }]) =>
+        manifest.buildId === id
+          ? frames.map(frame => VIENNA.t(Date.parse(manifest.cycle) + Number(frame.slice(1)) * HOUR))
+          : []
       );
-    /* the fine one has today and tomorrow, and the other one the four days after that */
-    expect(asked()).toEqual({ fine: 2, wide: 4 });
     await until(() => {
-      expect(valueOf(parts.weeks.day(PLACE, { model: 'gfs' }, ms(14)))?.at(ms(14))?.gust).toBe(9);
+      expect([at(41)?.gust, at(43)?.gust]).toEqual([6, 9]);
     });
-    expect(asked()).toEqual({ fine: 2, wide: 5 });
+    expect([Math.max(...asked('fine')), Math.min(...asked('wide'))]).toEqual([42, 43]);
+    profile.mockClear();
+    await until(() => {
+      expect(at(14, { model: 'gfs' })?.gust).toBe(9);
+    });
+    expect(Math.max(...asked('wide'))).toBeLessThanOrEqual(24);
   });
   it('has the time of the values of an hour, which is the nearest one of the forecast', async () => {
     const sparse = buildOf({ model: 'gfs', id: 'wide', cycle: CYCLE, hours: [3, 6, 9, 12, 100] });
@@ -207,8 +214,9 @@ function slowServer(builds: PinnedBuild[]) {
   return { api, loads };
 }
 describe('a week that is still loading', () => {
-  /* it has two days */
-  const run = buildOf({ model: 'gfs', id: 'b1', cycle: CYCLE, hours: firstHours(40) });
+  /* two days, with one request for each */
+  const everyThird = Array.from({ length: 13 }, (_, i) => (i + 1) * 3);
+  const run = buildOf({ model: 'gfs', id: 'b1', cycle: CYCLE, hours: everyThird });
   let builds: PinnedBuild[] = [];
   let server: ReturnType<typeof slowServer>;
   let parts: ReturnType<typeof weeksOver>;
@@ -293,7 +301,7 @@ describe('a week that is still loading', () => {
     await runs.renew();
     expect(cycle()).toBe(CYCLE);
 
-    builds.push(buildOf({ model: 'gfs', id: 'b2', cycle: CYCLE + 6 * HOUR, hours: firstHours(40) }));
+    builds.push(buildOf({ model: 'gfs', id: 'b2', cycle: CYCLE + 6 * HOUR, hours: everyThird }));
     const cut = runs.renew();
     (await load(2)).fail();
     (await load(3)).come();

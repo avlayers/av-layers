@@ -187,7 +187,7 @@ it('is ready with the current day, and loads the other days after that', async (
   const { along } = serve({
     builds: [BUILD, LATER],
     async frames(build, ids) {
-      asked.push(ids.includes('f11') ? 'today' : 'other day');
+      asked.push(Number(ids[0]!.slice(1)) < 24 ? 'today' : 'other day');
       if (build === LATER) await later;
       return framesOf(build, ids);
     }
