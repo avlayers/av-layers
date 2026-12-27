@@ -27,8 +27,9 @@ const PLACES: Readonly<Record<string, Place>> = {
   Utah: { lat: 40.48, lon: -111.9, z: 9.6 },
   Valle: { lat: 19.1, lon: -100.1, z: 9.6 }
 };
-/** Half of a phone, px. */
+/** Half of a phone, and the distance of two samples of the map on it, px. */
 const HALF = { across: 195, down: 422 };
+const SAMPLES = 12;
 const HOUR_MS = 3_600_000;
 /** Hours of tomorrow, in the time of the sun. */
 const HOURS = [9, 12, 15];
@@ -48,10 +49,10 @@ async function complete<T>(read: () => Reading<T>): Promise<T | null> {
     await new Promise(done => setTimeout(done, 20));
   }
 }
-function boxOf({ lat, lon, z }: Place): Box {
-  const [x, y] = xy(lat, lon);
-  const perPx = WORLD / (512 * 2 ** z);
-  const [across, down] = [HALF.across * perPx, HALF.down * perPx];
+const perPixel = ({ z }: Place): number => WORLD / (512 * 2 ** z);
+function boxOf(place: Place): Box {
+  const [x, y] = xy(place.lat, place.lon);
+  const [across, down] = [HALF.across * perPixel(place), HALF.down * perPixel(place)];
   return [x - across, y - down, x + across, y + down];
 }
 function hoursOf({ lon }: Place): readonly number[] {
@@ -105,7 +106,7 @@ async function compare(name: string): Promise<void> {
   for (const ms of hoursOf(place)) {
     const start = performance.now();
     took = [];
-    const hours = await complete(() => feed.launchHours(view, ms, BEST));
+    const hours = await complete(() => feed.launchHours(view, ms, BEST, SAMPLES * perPixel(place)));
     times.push(`${Math.round(performance.now() - start)} ms, ${took.length} requests of ${Math.round(middleOf(took))} ms`);
     for (const spot of spots) {
       const page = (await complete(() => feed.week(spot, BEST, ms)))?.at(ms);
