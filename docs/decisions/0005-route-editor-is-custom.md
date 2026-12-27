@@ -22,7 +22,7 @@ one GeoJSON source, MapLibre layers styled from the theme, pointer handlers in
 the capture phase, and Douglas–Peucker simplification for the one-stroke draw.
 It implements `MapChannel`, so theme changes and teardown follow every other
 channel. Pure geometry and encodings live in
-[route-model.ts](../../apps/preview/src/features/route/route-model.ts) and are
+[route/model.ts](../../packages/client/src/route/model.ts) and are
 tested in Node.
 
 ## Consequences

@@ -1,4 +1,4 @@
-import { contourLines, type GeoPt } from './contours';
+import { contourLines, type GeoPt } from '@av/client/contours';
 import { invMercY } from '../map/mercator';
 import { SHOWER_CONTOUR_MMH, SHOWER_FLOOR_MMH, type PrecipField } from './precip-field';
 

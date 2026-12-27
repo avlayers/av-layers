@@ -15,7 +15,7 @@ export default {
       ignoreDependencies: ['@av/solar']
     },
     'apps/api': { paths: paths('../../'), entry: ['test/**/*.ts'], project: ['src/**/*.ts!', 'test/**/*.ts'] },
-    'apps/mcp': { paths: paths('../../'), entry: ['test/**/*.ts'], project: ['src/**/*.ts!', 'test/**/*.ts'], ignoreDependencies: ['cloudflare'] },
+    'apps/mcp': { paths: paths('../../'), entry: ['test/**/*.ts', 'eval/eval.ts'], project: ['src/**/*.ts!', 'test/**/*.ts', 'eval/**/*.ts'], ignoreDependencies: ['cloudflare'] },
     'apps/tiles': { paths: paths('../../'), entry: ['test/**/*.ts'], project: ['src/**/*.ts!', 'test/**/*.ts'] },
     'apps/archive': { paths: paths('../../'), entry: [...(production ? ['src/cli.ts!'] : []), 'src/**/*.test.ts'], project: ['src/**/*.ts!'] },
     'apps/batch': { paths: paths('../../'),

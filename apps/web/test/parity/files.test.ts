@@ -13,6 +13,7 @@ import {
   xctrackLink,
   xy
 } from '@av/pilot';
+import { decodeRoute, encodeRoute } from '../../../../packages/client/src/route/model.ts';
 import { boundOf } from '../../../../packages/feed/src/live/airspace/tile.ts';
 import { firstVisitArea } from '../../../preview/src/app/first-visit';
 import { ceilingHighM, limitKey, type AirspaceLimit } from '../../../preview/src/features/airspace/airspace-format';
@@ -24,7 +25,6 @@ import {
   xctrackQrText
 } from '../../../preview/src/features/route/route-export';
 import { ROUTE_KEY } from '../../../preview/src/features/route/route-key';
-import { decodeRoute, encodeRoute } from '../../../preview/src/features/route/route-model';
 import { createSavedPlaces } from '../../../preview/src/features/sites/saved-places';
 import { readSavedUnitPreferences } from '../../../preview/src/platform/units';
 import { reset, S } from '../../src/core/state.ts';

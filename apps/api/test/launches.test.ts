@@ -1,0 +1,281 @@
+import { createHash } from 'node:crypto';
+import { gunzipSync as gunzip, gzipSync } from 'node:zlib';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { assessHour, checkedHour, launchTileHours, pointCardValues, profileWindAtAgl, pointSelection, type PinnedBuild, type PointFrame } from '@av/client';
+import { LAYER_IDS, layerSurface, type LayerId, type ManifestV5 } from '@av/contracts';
+import { historyKeys } from '@av/contracts/history';
+import { decodeLaunchTile, LAUNCH_LAYERS, launchFileKey, launchTileAt } from '@av/contracts/launch-file';
+import { createPointSeriesLoader } from '../../../packages/client/src/client-point';
+import { attachNativeProfiles, createV5Fixture, NOW } from './v5-fixture';
+import { fetchApi, limiter, workerEnv } from './api-env';
+
+const writer = '../../archive/src/launch-file.js';
+type Launch = { latE5: number; lonE5: number };
+type Store = { get(key: string, range?: { offset: number; length: number }): Promise<{ bytes: Uint8Array; etag: string } | null>; head(key: string): Promise<{ size: number; etag: string } | null> };
+const { buildLaunchFile } = await import(writer) as { buildLaunchFile(store: Store, manifest: ManifestV5, launches: { sites: string; pge: Launch[]; osm: Launch[] }): Promise<{ bytes: Uint8Array; tiles: number; launches: number; largestTile: number }> };
+
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); });
+afterEach(() => { vi.useRealTimers(); });
+
+const native = LAYER_IDS.filter(layer => layerSurface(layer) === 'native');
+/** Rough enough that neighbouring cells, frames and the donor all differ; some cells hold a hazard, no lift, or nothing. */
+function nativeValue(layer: LayerId, frame: number, x: number, y: number): number | null {
+  const wave = Math.sin(x * 1.7 + y * 2.3 + frame * 0.9 + layer.length);
+  switch (layer) {
+    case 'star-rating': return (x + y + frame) % 11 / 2;
+    case 'star-rating-reason': return 1 + (x + frame) % 6;
+    case 'storm-level': return (x + frame) % 4;
+    case 'wind-gust-10m': return (frame + y) % 5 === 0 ? null : 9 + 6 * wave;
+    case 'precip-rate': return Math.max(0, wave);
+    default: return 300 + 250 * wave;
+  }
+}
+const options = { nativeLayers: native, nativeValue, frameHours: [1, 2, 3, 6, 9], mapFrameCount: 3, sampleGroupFrames: 2,
+  nativeFlags: (layer: LayerId, frame: number, x: number, y: number) => nativeValue(layer, frame, x, y) === null ? 2
+    : layer === 'star-rating' && (x + frame) % 3 === 0 ? 1 : layer === 'thermal-velocity' ? 32 | 4 : 0 };
+const build = () => attachNativeProfiles(createV5Fixture(options), { levels: 3, groupSize: 2, profile: (frame, x, y) => (x + frame) % 7 === 0 ? { modelTerrainM: 100 + x * 10 + y, status: 'unavailable', levels: [] }
+  : { modelTerrainM: 100 + x * 10 + y, surfacePressureHpa: 980, status: 'valid', levels: [0, 1, 2].map(i => ({ pressureHpa: 900 - i * 50, heightM: 700 + i * 400 + x,
+    temperatureC: 15 - i * 4, dewPointC: 8 - i * 3, uWindMps: 2 + x + i + frame, vWindMps: y - 4 * i, omegaPaS: 0.1 })) } });
+type Fixture = ReturnType<typeof build>;
+type Range = { offset: number; length: number };
+const buckets = new WeakMap<Map<string, Uint8Array>, unknown>();
+/** The ranges read of each launch file, and an error the next one gives. */
+const reads: { offsets: number[]; error?: Error } = { offsets: [] };
+const lists: string[] = [];
+/** The fixture's API over `objects`, one bucket a set. A range past an object's end is cut short, as R2 cuts it. */
+function request(f: Fixture, path: string, objects = f.objects) {
+  if (!buckets.has(objects)) buckets.set(objects, { get: async (key: string, options?: { range?: Range }) => {
+    if (key.startsWith('launches/') || key.startsWith('history/') && key.endsWith('.bin')) {
+      reads.offsets.push(options!.range!.offset);
+      const { error } = reads; delete reads.error;
+      if (error) throw error;
+    }
+    const whole = objects.get(key), range = options?.range, part = whole && (range ? whole.slice(range.offset, range.offset + range.length) : whole);
+    return part ? { size: whole!.length, ...range && { range }, customMetadata: { sha256: f.shardSha.get(key) }, body: new Blob([part as Uint8Array<ArrayBuffer>]).stream() } : null;
+  }, head: async (key: string) => objects.has(key) ? { size: objects.get(key)!.length } : null,
+  list: async ({ prefix, startAfter = '', limit, cursor }: { prefix: string; startAfter?: string; limit: number; cursor?: string }) => {
+    const keys = [...objects.keys()].filter(key => key.startsWith(prefix) && key > (cursor ?? startAfter)).sort(), page = keys.slice(0, limit);
+    lists.push(prefix);
+    return { objects: page.map(key => ({ key })), truncated: keys.length > limit, ...keys.length > limit && { cursor: page.at(-1) } };
+  } });
+  return fetchApi(f.app, path, workerEnv(buckets.get(objects), { NUMERIC_RATE_LIMITER: limiter() }));
+}
+const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+const storeOf = (f: Fixture): Store => ({
+  get: async (key, range) => { const bytes = f.objects.get(key); return bytes ? { bytes: range ? bytes.subarray(range.offset, range.offset + range.length) : bytes, etag: sha(bytes) } : null; },
+  head: async key => { const bytes = f.objects.get(key); return bytes ? { size: bytes.length, etag: sha(bytes) } : null; }
+});
+/** Inside a cell, on a node, sharing a donor, past the fine surface, between two cells, on the wrapped seam, and (last of `pge`) outside the model. */
+const at = (lat: number, lon: number): Launch => ({ latE5: Math.round(lat * 1e5), lonE5: Math.round(lon * 1e5) });
+const pge = [at(8.8, -115.3125), at(8.81, -115.3), at(9, -180), at(8.25, 40.4), at(7.6, 40.9), at(7.2, 33.3), at(6.5, 12), at(8.5, 174.375), at(8.5, 179), at(-1.5, 3)], osm = [at(8.8, -115.3125), at(8.3, 41)], sites = 'a1';
+async function published() {
+  const f = build(), file = await buildLaunchFile(storeOf(f), f.manifest, { sites, pge, osm });
+  f.objects.set(launchFileKey(f.manifest.model, f.buildId), file.bytes);
+  return { f, file };
+}
+const tilePath = (f: Fixture, { latE5, lonE5 }: Launch) => { const { x, y } = launchTileAt(latE5 / 1e5, lonE5 / 1e5); return `/v1/models/${f.manifest.model}/runs/${f.buildId}/launches/8/${x}/${y}`; };
+const rounded = (value: unknown): unknown => typeof value === 'number' ? Math.fround(value) : value && typeof value === 'object' && !Array.isArray(value)
+  ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, rounded(item)])) : value;
+
+/** Holds every launch of the file to its point forecast, and counts the hours, those with wind aloft, and those outside a surface's lift or stars. */
+async function compare(f: Fixture, lists: readonly (readonly ['pge' | 'osm', readonly Launch[]])[]) {
+  const pinned = { manifest: f.manifest, templates: {}, expiresAtMs: Date.parse(f.manifest.expiresAt) } as PinnedBuild;
+  let hours = 0, winds = 0, liftOutside = 0, starsOutside = 0;
+  for (const [source, list] of lists) for (const launch of list) {
+    const response = await request(f, tilePath(f, launch));
+    expect(response.status).toBe(200);
+    const tile = await decodeLaunchTile(new Uint8Array(await response.arrayBuffer()));
+    expect(tile.sites).toBe(sites);
+    const from = source === 'pge' ? 0 : tile.pge, to = source === 'pge' ? tile.pge : tile.pge + tile.osm;
+    const index = Array.from({ length: to - from }, (_, i) => from + i).find(i => tile.latE5[i] === launch.latE5 && tile.lonE5[i] === launch.lonE5);
+    expect(index).toBeDefined();
+    const read = (route: string) => async (frames: readonly string[], layers: readonly LayerId[]) => {
+      const answer = await request(f, `/v1/models/${f.manifest.model}/runs/${f.buildId}/${route}?lat=${launch.latE5 / 1e5}&lon=${launch.lonE5 / 1e5}&frame=${frames.join(',')}&layers=${layers.join(',')}`);
+      expect(answer.status).toBe(200);
+      return await answer.json() as { frames: PointFrame[] };
+    };
+    const { frames } = await createPointSeriesLoader(pinned, read('sample'), read('profile'), () => {}, undefined, true).load('forecast');
+    const stored = launchTileHours(tile, index!, pinned);
+    expect(stored).toHaveLength(frames.length);
+    for (const [i, point] of frames.entries()) {
+      const { frame, aloft } = stored[i]!, wind = profileWindAtAgl(point.profile, 750);
+      const kept = Object.fromEntries(Object.entries(point.layers).filter(([layer]) => (LAUNCH_LAYERS as readonly string[]).includes(layer)));
+      expect(Object.keys(kept).length).toBeGreaterThan(10);
+      expect(frame).toEqual({ id: point.id, validTime: point.validTime, intervalStart: point.intervalStart, intervalEnd: point.intervalEnd, layers: rounded(kept) });
+      expect(aloft).toEqual(rounded(wind));
+      expect({ ...assessHour(frame, pinned), checked: checkedHour(assessHour(frame, pinned)) })
+        .toEqual({ ...assessHour({ ...point, layers: rounded(point.layers) as PointFrame['layers'] }, pinned), checked: checkedHour(assessHour(point, pinned)) });
+      const card = pointCardValues(frame, pinned, { aloft }), whole = pointCardValues(point, pinned);
+      for (const key of ['windMps', 'gustMps', 'windFromDeg', 'liftMslM', 'climbMps', 'dryTopMslM'] as const) {
+        if (whole[key] == null) expect(card[key], key).toBe(whole[key]); else expect(card[key], key).toBeCloseTo(whole[key]!, 3);
+      }
+      expect([card.noLift, card.cloudBase]).toEqual([whole.noLift, whole.cloudBase]);
+      liftOutside += frame.layers['usable-lift-msl']?.status === 'outside-domain' ? 1 : 0;
+      starsOutside += frame.layers['star-rating']?.status === 'outside-domain' ? 1 : 0;
+      hours++; winds += aloft ? 1 : 0;
+      expect(tile.groundM[index!]).toBe(point.profile?.modelTerrainM ?? NaN);
+    }
+  }
+  return { hours, winds, liftOutside, starsOutside, pinned };
+}
+
+it('holds each launch as its point forecast reads, hour by hour', async () => {
+  const { f, file } = await published(), { hours, winds, liftOutside, pinned } = await compare(f, [['pge', pge.slice(0, -1)], ['osm', osm]]);
+  expect(file.launches).toBe(pge.length + osm.length - 1);
+  expect(hours).toBe((pge.length + osm.length - 1) * f.manifest.frames.length);
+  expect(winds).toBeGreaterThan(0);
+  expect(liftOutside).toBeGreaterThan(0);
+  // The point forecast has no lift past the map's last hour; neither has the file.
+  expect(pointSelection(pinned, true).sample.frames!.size).toBe(3);
+});
+
+it('keeps a launch at the edge that only the fine surface covers', async () => {
+  const f = attachNativeProfiles(createV5Fixture({ ...options, nativeActive: (_x, y) => y === 14 })), edge = at(8.8, -115.3125), inland = at(3, 3);
+  const file = await buildLaunchFile(storeOf(f), f.manifest, { sites, pge: [edge, inland, at(-1.5, 3)], osm: [] });
+  f.objects.set(launchFileKey(f.manifest.model, f.buildId), file.bytes);
+  expect(file.launches).toBe(2);
+  const { hours, liftOutside, starsOutside } = await compare(f, [['pge', [edge, inland]]]);
+  // The edge has lift and no stars on the map's 3 hours, the inland launch stars and no lift; neither has lift past them.
+  expect([hours, liftOutside, starsOutside]).toEqual([10, 3, 5]);
+});
+
+it('refuses a tile of another build, and reads the frames asked for', async () => {
+  const { f } = await published(), { manifest } = f, tile = await decodeLaunchTile(new Uint8Array(await (await request(f, tilePath(f, pge[0]!))).arrayBuffer()));
+  expect(launchTileHours(tile, 0, f, index => index === 1).map(hour => hour.frame.id)).toEqual([manifest.frames[1]!.id]);
+  for (const changed of [{ buildId: 'other' }, { frames: manifest.frames.slice(1) }, { frames: [...manifest.frames].reverse() }]) {
+    expect(() => launchTileHours(tile, 0, { manifest: { ...manifest, ...changed } })).toThrow('another build');
+  }
+  expect(() => launchTileHours(tile, tile.pge + tile.osm, f)).toThrow('No such launch');
+});
+
+it('leaves out a layer the build lacks', async () => {
+  const f = attachNativeProfiles(createV5Fixture({ ...options, nativeLayers: native.filter(layer => layer !== 'visibility' && layer !== 'storm-level') }));
+  const file = await buildLaunchFile(storeOf(f), f.manifest, { sites, pge, osm });
+  f.objects.set(launchFileKey(f.manifest.model, f.buildId), file.bytes);
+  const tile = await decodeLaunchTile(new Uint8Array(await (await request(f, tilePath(f, pge[0]!))).arrayBuffer()));
+  expect(tile.layers).toEqual(LAUNCH_LAYERS.filter(layer => layer !== 'visibility' && layer !== 'storm-level'));
+});
+
+it('tells a run without a file from a tile without launches', async () => {
+  const f = build(), path = tilePath(f, pge[0]!), code = async (at: string) => { const response = await request(f, at); return [response.status, (await response.json() as { title: string }).title]; };
+  expect(await code(path)).toEqual([404, 'launches-not-ready']);
+  f.objects.set(launchFileKey(f.manifest.model, f.buildId), (await buildLaunchFile(storeOf(f), f.manifest, { sites, pge, osm })).bytes);
+  // The absence is kept for a minute.
+  expect(await code(path)).toEqual([404, 'launches-not-ready']);
+  vi.setSystemTime(NOW + 61_000);
+  expect((await request(f, path)).status).toBe(200);
+  expect(await code(path.replace(/\d+\/\d+$/, '0/0'))).toEqual([404, 'no-launches']);
+  for (const bad of ['7/1/1', '8/256/0', '8/01/0']) expect(await code(path.replace(/8\/\d+\/\d+$/, bad))).toEqual([400, 'invalid-tile']);
+  // Withdrawn after its index was read.
+  f.objects.delete(launchFileKey(f.manifest.model, f.buildId));
+  expect(await code(path)).toEqual([404, 'launches-not-ready']);
+});
+
+it('reads the index again after a tile read that failed', async () => {
+  const { f } = await published(), path = tilePath(f, pge[0]!);
+  expect((await request(f, path)).status).toBe(200);
+  reads.offsets = []; reads.error = new Error('R2 failed');
+  expect((await request(f, tilePath(f, pge[2]!))).status).toBe(503);
+  expect((await request(f, path)).status).toBe(200);
+  expect(reads.offsets.filter(offset => offset === 0)).toHaveLength(1);
+});
+
+it('refuses a damaged file and one of another build', async () => {
+  const { f, file } = await published(), key = launchFileKey(f.manifest.model, f.buildId), path = tilePath(f, pge[0]!);
+  const status = async (bytes: Uint8Array) => {
+    const response = await request(f, path, new Map(f.objects).set(key, bytes));
+    return [response.status, response.ok ? null : (await response.json() as { title: string }).title];
+  };
+  expect(await status(file.bytes)).toEqual([200, null]);
+  expect(await status(file.bytes.slice(0, 40))).toEqual([503, 'publication-invalid']);
+  expect(await status(file.bytes.map((byte, i) => i < 300 ? byte : byte ^ 1))).toEqual([503, 'publication-invalid']);
+  // Written anew under an index already read: one refusal, then the new file.
+  const anew = await buildLaunchFile(storeOf(f), f.manifest, { sites, pge: [...pge, ...osm], osm: [] });
+  expect((await request(f, path)).status).toBe(200);
+  f.objects.set(key, anew.bytes);
+  expect([(await request(f, path)).status, (await request(f, path)).status]).toEqual([503, 200]);
+  const other = build();
+  other.manifest.buildId = other.manifest.buildId.replace(/1$/, '2');
+  expect(await status((await buildLaunchFile(storeOf(other), other.manifest, { sites, pge, osm })).bytes)).toEqual([503, 'publication-invalid']);
+});
+
+describe('the launch history', () => {
+  /** A published build kept as `scripts/launch-file.ts` keeps it, read a week after it expired. */
+  async function keptRun() {
+    const { f } = await published(), { model } = f.manifest, keys = historyKeys(model, f.buildId);
+    f.objects.set(keys.file, f.objects.get(launchFileKey(model, f.buildId))!);
+    f.objects.set(keys.manifest, gzipSync(f.objects.get(`builds/${model}/${f.buildId}/manifest.json`)!));
+    const live = await (await request(f, tilePath(f, pge[0]!))).arrayBuffer();
+    vi.setSystemTime(Date.parse(f.manifest.expiresAt) + 7 * 86_400_000);
+    const base = `/v1/history/${model}/runs`, tile = tilePath(f, pge[0]!).replace(/^.*\/launches\//, `${base}/${f.buildId}/launches/`);
+    const answer = async (path: string, objects = f.objects) => { const response = await request(f, path, objects); return { status: response.status, body: response.ok ? response : await response.json() as { title: string } }; };
+    return { f, keys, live, base, tile, answer };
+  }
+
+  it('serves a kept run after its build expired, as it was published', async () => {
+    const { f, live, base, tile, answer } = await keptRun();
+    expect((await request(f, tilePath(f, pge[0]!))).status).toBe(404);
+    const list = await (await request(f, base)).json() as { runs: { buildId: string; created: string }[]; complete: boolean };
+    expect(list).toMatchObject({ complete: true, runs: [{ buildId: f.buildId, created: '2026-11-01T00:00:00.000Z' }] });
+    const run = await answer(`${base}/${f.buildId}`);
+    expect(run.status).toBe(200);
+    expect(await (run.body as Response).json()).toEqual(JSON.parse(new TextDecoder().decode(f.objects.get(`builds/${f.manifest.model}/${f.buildId}/manifest.json`)!)));
+    const kept = await answer(tile);
+    expect(kept.status).toBe(200);
+    expect(new Uint8Array(await (kept.body as Response).arrayBuffer())).toEqual(new Uint8Array(live));
+    expect((await (await request(f, tile.replace(/\d+\/\d+$/, '0/0'))).json() as { title: string }).title).toBe('no-launches');
+  });
+
+  it('reads a kept run once for all its tiles, and limits its requests', async () => {
+    const { f, tile, base, answer } = await keptRun(), other = tilePath(f, pge[2]!).replace(/^.*\/launches\//, `${base}/${f.buildId}/launches/`);
+    expect(other).not.toBe(tile);
+    reads.offsets = [];
+    expect((await answer(tile)).status).toBe(200);
+    const second = await request(f, other);
+    expect(second.status).toBe(200);
+    expect(reads.offsets.filter(offset => offset === 0)).toHaveLength(1);
+    expect(second.headers.get('x-av-r2-reads')).toBe('1');
+    for (const path of [base, `${base}/${f.buildId}`, tile]) {
+      const refused = await fetchApi(f.app, path, workerEnv({}, { NUMERIC_RATE_LIMITER: limiter(false) }));
+      expect([refused.status, (await refused.json() as { title: string }).title]).toEqual([429, 'rate-limit-exceeded']);
+    }
+  });
+
+  it('leaves out a withdrawn run and one without its manifest, and answers not-kept for it', async () => {
+    const { f, keys, base, tile, answer } = await keptRun();
+    const withdrawn = new Map(f.objects).set(keys.withdrawn, new Uint8Array(0)), bare = new Map(f.objects);
+    bare.delete(keys.manifest);
+    for (const objects of [withdrawn, bare]) {
+      expect((await (await request(f, base, objects)).json() as { runs: unknown[] }).runs).toEqual([]);
+      for (const path of [`${base}/${f.buildId}`, tile]) expect(await answer(path, objects)).toEqual({ status: 404, body: expect.objectContaining({ title: 'not-kept' }) });
+    }
+  });
+
+  it('answers not-kept for a deleted launch file, before or after its index was read', async () => {
+    const { keys, f, tile, answer } = await keptRun(), gone = new Map(f.objects);
+    gone.delete(keys.file);
+    expect(await answer(tile, gone)).toEqual({ status: 404, body: expect.objectContaining({ title: 'not-kept' }) });
+    expect((await answer(tile)).status).toBe(200);
+    f.objects.delete(keys.file);
+    // The index is held: the tile read comes back empty.
+    expect(await answer(tile)).toEqual({ status: 404, body: expect.objectContaining({ title: 'not-kept' }) });
+  });
+
+  it('refuses a stored manifest that is too large, damaged or of another run, and an id publication never writes', async () => {
+    const { f, keys, base, answer } = await keptRun(), path = `${base}/${f.buildId}`, stored = JSON.parse(new TextDecoder().decode(gunzip(f.objects.get(keys.manifest)!)));
+    const status = async (bytes: Uint8Array) => { const { status, body } = await answer(path, new Map(f.objects).set(keys.manifest, bytes)); return [status, (body as { title?: string }).title]; };
+    expect(await status(gzipSync(new Uint8Array(600 * 1024)))).toEqual([503, 'publication-invalid']);
+    expect(await status(Uint8Array.of(1, 2, 3))).toEqual([503, 'publication-invalid']);
+    expect(await status(gzipSync(JSON.stringify({ ...stored, buildId: stored.buildId.replace(/1$/, '2') })))).toEqual([503, 'publication-invalid']);
+    expect((await answer(`${base}/not-a-build`)).status).toBe(400);
+    expect((await answer(`/v1/history/nope/runs`)).status).toBe(404);
+  });
+
+  it('lists only the last 30 UTC days', async () => {
+    const { f, base } = await keptRun();
+    lists.length = 0;
+    vi.setSystemTime(Date.parse('2026-11-01T00:00:00Z') + 30 * 86_400_000);
+    expect((await (await request(f, base)).json() as { runs: unknown[]; from: string })).toMatchObject({ from: '2026-11-02', runs: [] });
+    expect(lists).toEqual([`history/v1/${f.manifest.model}/`]);
+  });
+});

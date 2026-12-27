@@ -29,11 +29,22 @@ descriptors. [`@av/windgram`](../windgram/README.md) owns point presentation.
 - [`@av/client/wind`](src/client-wind.ts): bounded wind viewport loader for
   Surface, AGL, MSL, and Top-of-lift vectors. Call `dispose()` when its view
   closes.
+- `@av/client/route/*`: the route method shared by the app's planner and the
+  MCP `route` tool, one module a subpath so each caller loads only its part:
+  [`model`](src/route/model.ts) (samples, arrival times, frame support,
+  encoding), [`reading`](src/route/reading.ts) (conditions, the wind triangle,
+  crux, verdict), [`hazards`](src/route/hazards.ts) (cells crossed),
+  [`forecast`](src/route/forecast.ts) (route pack cache),
+  [`hours`](src/route/hours.ts) (one departure flown and scored),
+  [`sensitivity`](src/route/sensitivity.ts) (later start, slower wing), and
+  [`parent`](src/route/parent.ts) (the forcing model's check, for nested runs).
+  The caller passes the ground line.
 - Narrow subpaths:
   [`timezone`](src/client-timezone.ts) (site time zones),
   [`series`](src/client-wind-series.ts) (wind series warming),
   [`rollback`](src/client-rollback.ts) (withdrawn and restored runs),
   [`retry`](src/client-retry.ts) (`Retry-After` delay),
+  [`launch-fit`](src/client-launch-fit.ts) (a launch's facing against the wind),
   [`pack-plan`](src/client-pack-plan.ts) (offline pack tiles and spans), and
   [`transect`](src/client-transect.ts) (atmospheric transect reader).
 

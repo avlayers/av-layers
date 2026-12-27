@@ -159,6 +159,34 @@ gh workflow run forecast-series.yml --ref main -f environment=production -f mode
   -f build-id=BUILD_ID
 ```
 
+### Launch file
+
+The same workflow writes `launches/v1/{model}/{buildId}.bin`
+([launch-file.ts](../packages/contracts/src/launch-file.ts)): the stars, wind,
+lift and hazard inputs of every named launch for the whole run, served one zoom
+8 tile at a time by `GET .../launches/8/{x}/{y}`. The job skips a build that has
+its file and removes files of builds the pointer no longer retains. Until the
+file lands the route answers 404 `launches-not-ready`. The job summary gives its
+size, reads, time and memory. A job that fails, runs past 90 minutes or is
+displaced by newer runs leaves its run without a file; the second dispatch above
+writes it. To withdraw a file, delete it; cached tiles can last until the build
+expires. After a retired model's last run, delete its `launches/v1/{model}/` files.
+
+In production the job also copies each retained build's launch file, with its
+gzipped manifest, to `history/v1/{model}/` before it removes any, so a past
+day's forecast can be read after its build expires. The
+[archive](#forecast-archive) keeps the same launches for studies, in parts too
+large to read per question and without the 750 m wind. The API serves the last
+30 UTC days of it under `/v1/history/{model}/runs`
+([history.ts](../apps/api/src/history.ts)); nothing prunes it; it grows by about
+0.2 GB a day (estimated). A run whose launch file was never written has no
+history: dispatch it before its build expires. To withdraw one, write an empty
+`history/v1/{model}/{buildId}.withdrawn`, after which the job never copies the
+run and the API never serves it, then delete the history `.json.gz` and, after
+the next job run, the `.bin`. History
+answers are cached to the end of the UTC hour, so a withdrawn run stops being
+served within the hour.
+
 ### Lift map delivery
 
 Lift uses numeric `map-data` on the GPU. On a shader failure
@@ -266,7 +294,7 @@ gh workflow run maintenance.yml --ref main -f environment=staging -f model=gfs \
   -f action=cleanup
 ```
 
-- **Storage report**: measures retained/unreferenced builds by part and series
+- **Storage report**: measures retained/unreferenced builds by part, launch files and series
   copies (`report-<env>-<model>` lock).
 
 ```sh

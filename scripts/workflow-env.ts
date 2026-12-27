@@ -49,6 +49,7 @@ export const OPERATION_ENV = {
   'forecast-shard': ['TARGET_ENV', 'MODEL', 'CLOUDFLARE_ACCOUNT_ID', 'FORECAST_SHARD_CREDENTIAL_KEY', 'SHARD_ID', 'RETAIN_FULL_ARTIFACTS'],
   forecast: [...publisher, 'API_BASE_URL', 'RESUME_RUN_ID', 'ALLOW_SAME_CYCLE', ...run],
   'forecast-series': [...publisher, 'SERIES_BUILD_ID'],
+  'launch-file': [...publisher, 'SERIES_BUILD_ID'],
   maintenance: [...publisher, 'ACTION', 'BUILD_ID']
 } as const satisfies Record<string, readonly WorkflowVariable[]>;
 export type Operation = keyof typeof OPERATION_ENV;

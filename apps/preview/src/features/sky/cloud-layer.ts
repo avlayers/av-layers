@@ -2,7 +2,7 @@ import type { ImageSource, Map as MapLibreMap } from 'maplibre-gl';
 import { clampOpacity, previewRasterLayer, type PreparationBudget } from '@av/client';
 import type { ChannelStyles, CloudStyleId } from '../../themes/theme';
 import { BudgetedBitmapCache } from './bitmap-cache';
-import { contourLines, type GeoPt } from './contours';
+import { contourLines, type GeoPt } from '@av/client/contours';
 import { cloudContourOpacity, CLOUD_CONTOUR_STROKE as STROKE } from './cloud-contour-style';
 import {
   CLOUD_RASTER_ID,

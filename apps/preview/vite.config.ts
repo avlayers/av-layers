@@ -426,7 +426,7 @@ export default defineConfig(({ mode }) => ({
           const path = id.replaceAll('\\', '/');
           // A new lazy importer can split the entry's shared dependencies and pull other chunks into startup.
           if (/\/node_modules\/preact\/(?:jsx-runtime\/)?dist\//.test(path)
-            || /\/src\/(?:client-(?:auto|time)|wind-data|platform\/(?:storage|connection))\.ts$/.test(path)
+            || /\/src\/(?:client-(?:auto|time)|site-version|wind-data|platform\/(?:storage|connection))\.ts$/.test(path)
             || /\/features\/(?:airspace\/airspace-release|navigation\/(?:stored-view|query-model)|packs\/pack-shell|timeline\/timeline-model)\.ts$/.test(path)) return 'startup';
           if (path.endsWith('/src/ui/distance.ts')) return 'distance';
           if (path.endsWith('/src/platform/perf-readout.ts')) return 'perf-readout';

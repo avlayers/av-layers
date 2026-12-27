@@ -7,7 +7,7 @@ import {
   type AirspaceLimit, type AreaProps
 } from './airspace-format';
 import { airspaceTile, resetAirspacePresence } from './airspace-tiles';
-import { pathBetween, pointAlong, type Turnpoint } from '../route/route-model';
+import { pathBetween, pointAlong, type Turnpoint } from '@av/client/route/model';
 
 export { limitsFlight, UNKNOWN_AIRSPACE } from '@av/windgram/airspace';
 

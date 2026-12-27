@@ -24,6 +24,8 @@ import { serveRidge } from './ridge';
 import { type RequestMetrics, boundResponse, mapBounded, r2WaitDuration, StorageUnavailableError, waitFor, type WaitContext } from './resources';
 import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS, WIND_SPAN_MAX_TILES } from '@av/contracts/wind-data';
 import { frameLayout, windChunk, windFrame, windSpanBytes, windSpans } from './wind-data';
+import { historyTile, launchTile } from './launches';
+import { historyUntil, keptManifest, keptRuns } from './history';
 import { seriesChunks, seriesIndex } from './wind-series';
 import { pointer, pointerCacheState, admit, manifest, provenanceReference, publicManifest, readProvenance, readProvenanceFrame } from './publication';
 import { asProblem, query, unknownQuery, response, json, taggedJson, finish, cached, canonicalRequest, edgeRevalidate, gzipOnSend, problemResponse, validIp, validateId, canceledRequest, handleError } from './http';
@@ -97,7 +99,8 @@ const rateLimit = (kind: 'Sample' | 'Numeric'): MiddlewareHandler<Env> => async 
   await next();
 };
 for (const path of ['sample', 'samples', 'profile', 'transect', 'route-pack', 'route-packs']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Sample'));
-for (const path of ['data-layout', 'data/:frame', 'data/:frame/pack', 'data/:frame/:kind/:tile', 'series', 'series/pack']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Numeric'));
+for (const path of ['runs', 'runs/:buildId', 'runs/:buildId/launches/:z/:x/:y']) app.use(`/v1/history/:model/${path}`, rateLimit('Numeric'));
+for (const path of ['data-layout', 'data/:frame', 'data/:frame/pack', 'data/:frame/:kind/:tile', 'series', 'series/pack', 'launches/:z/:x/:y']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Numeric'));
 
 function requiredParam(c: Context<Env>, name: string): string {
   const value = c.req.param(name);
@@ -411,6 +414,39 @@ app.get(ROUTES.seriesPack.path, async c => {
     const tag = await sha256Hex(new TextEncoder().encode(order === 'plane' ? `${named}|plane` : named));
     return response(bytes, 'application/octet-stream', m.expiresAt, order === 'plane' ? `series-plane-${tag}` : `series-${tag}`);
   })));
+});
+/** `GET …/launches/8/{x}/{y}`: a tile of the build's launch file. The file lands minutes after the build publishes. */
+get(ROUTES.launches, async c => {
+  const { manifest: m } = await pinnedBuild(c), tile = { z: requiredParam(c, 'z'), x: requiredParam(c, 'x'), y: requiredParam(c, 'y') };
+  return edgeRevalidate(await cached(c.req.raw, m.expiresAt, c.executionCtx, async () => {
+    const { bytes, sha256 } = await launchTile(c.env.BUCKET, m, tile, c.executionCtx, c.req.raw.signal);
+    return response(bytes, 'application/octet-stream', m.expiresAt, sha256);
+  }, 'launches-v1'));
+});
+
+/**
+ * The launch history (`@av/contracts/history`): kept runs, a kept run's manifest and its launch tiles, after the build expires.
+ * Answers are cached to the end of the UTC hour, keyed by deployment, so a withdrawn run is served for an hour at most.
+ */
+const kept = (c: Context<Env>, build: (until: number) => Promise<Response>) => {
+  const until = historyUntil();
+  return cached(c.req.raw, undefined, c.executionCtx, () => build(until), `history-v1:${c.env.AV_DEPLOYMENT_ID ?? 'local'}:${until}`, until);
+};
+get(ROUTES.historyRuns, async c => {
+  const model = modelId(c);
+  return edgeRevalidate(await kept(c, async () => taggedJson(await keptRuns(c.env.BUCKET, model, c.executionCtx, c.req.raw.signal))));
+});
+get(ROUTES.historyRun, async c => {
+  const model = modelId(c), buildId = requiredParam(c, 'buildId');
+  return edgeRevalidate(await kept(c, async until => json(await keptManifest(c.env.BUCKET, model, buildId, until, c.executionCtx, c.req.raw.signal), undefined, `kept-${buildId}`)));
+});
+get(ROUTES.historyLaunches, async c => {
+  const model = modelId(c), buildId = requiredParam(c, 'buildId'), tile = { z: requiredParam(c, 'z'), x: requiredParam(c, 'x'), y: requiredParam(c, 'y') };
+  return edgeRevalidate(await kept(c, async until => {
+    const m = await keptManifest(c.env.BUCKET, model, buildId, until, c.executionCtx, c.req.raw.signal);
+    const { bytes, sha256 } = await historyTile(c.env.BUCKET, m, until, tile, c.executionCtx, c.req.raw.signal);
+    return response(bytes, 'application/octet-stream', undefined, sha256);
+  }));
 });
 
 get(

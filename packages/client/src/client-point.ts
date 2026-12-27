@@ -31,7 +31,7 @@ const profileFields: readonly LayerId[] = [...diagnostics, ...CONVERGENCE_LAYER_
   'sfc-temp-c', 'sfc-dewpoint-c', 'cape-jkg', 'cloud-cover-total', 'cloud-cover-low', ...STAR_RATING_LAYER_IDS, 'storm-level', 'cloud-cover-mid', 'cloud-cover-high'];
 
 /** Published map-lift layers and the frames where those layers can be sampled. */
-export function pointLiftExpectation(build: PinnedBuild): { layers: readonly LayerId[]; frames: ReadonlySet<string> } {
+export function pointLiftExpectation(build: Pick<PinnedBuild, 'manifest'>): { layers: readonly LayerId[]; frames: ReadonlySet<string> } {
   const { manifest } = build;
   const fine = manifest.surfaces.find(surface => surface.kind === 'fine');
   if (!fine) return { layers: [], frames: new Set() };
@@ -39,7 +39,7 @@ export function pointLiftExpectation(build: PinnedBuild): { layers: readonly Lay
   return { layers, frames: new Set(manifest.frames.slice(0, surfaceFrameCount(manifest, fine)).map(frame => frame.id)) };
 }
 
-function nativeSurface({ manifest }: PinnedBuild) {
+function nativeSurface({ manifest }: Pick<PinnedBuild, 'manifest'>) {
   return manifest.surfaces.find(surface => surface.kind === 'native');
 }
 
@@ -105,7 +105,8 @@ export function hasNativeProfiles(build: PinnedBuild): boolean {
   return nativeSurface(build)?.profiles !== undefined;
 }
 
-function pointSelection(build: PinnedBuild, visibility = false) {
+/** Which layers a point forecast takes from `/sample`, on which frames, and which from `/profile`; `/sample` wins where both have one. */
+export function pointSelection(build: Pick<PinnedBuild, 'manifest'>, visibility = false) {
   const native = nativeSurface(build);
   if (!native?.profiles) {
     const { manifest } = build;
@@ -179,7 +180,7 @@ export function createPointSeriesLoader(
         const assertActive = () => { live.throwIfAborted(); assertLive(); };
         assertActive();
         if (!layers.length) throw new Error('Point fields are unavailable');
-        const frames = pointFrames(m, horizon);
+        const frames = pointFrames(m, horizon).filter(id => !options?.only || options.only.has(id));
         const first = frames.find(id => id === options?.frameId) ?? frames[0];
         const plans = sources.map(source => {
           const missing = frames.filter(id => (!source.frames || source.frames.has(id)) && !source.ready.has(id));

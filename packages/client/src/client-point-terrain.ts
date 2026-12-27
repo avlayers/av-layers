@@ -4,6 +4,7 @@ import { STATUS_MASK, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@
 import { FINE_CELL, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, assertWindFrameLayout, decodeTileMask, interleaveBytePlanesInPlace, parseWindFrame, planarChunks, windLayout } from '@av/contracts/wind-data';
 import type { GeoPoint, PinnedBuild, PointTerrain } from './client-types.ts';
 import { readBoundedBody } from './client-body.ts';
+import { lruSet } from './client-lru.ts';
 
 interface Contributor {
   readonly row: number;
@@ -136,16 +137,6 @@ const DEFAULT_TERRAIN_DEADLINE_MS = 2_500;
 interface PointTerrainReadOptions {
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
-}
-
-function lruSet<K, V>(map: Map<K, V>, key: K, value: V, limit: number): V {
-  if (!map.has(key) && map.size >= limit) {
-    const oldest = map.keys().next().value;
-    if (oldest !== undefined) map.delete(oldest);
-  }
-  map.delete(key);
-  map.set(key, value);
-  return value;
 }
 
 interface InFlightTask<T> {

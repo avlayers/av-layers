@@ -1,46 +1,33 @@
 import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
-import pMap from 'p-map';
 import * as z from 'zod';
 import {
-  assertProfileLayoutBindingV5,
-  assertSampleLayoutBindingV5,
   buildIdSchema,
   CELL_BYTES,
-  decodeSparseCoverage,
   encodeBoundedJson,
-  manifestV5Schema,
-  MAX_COVERAGE_DESCRIPTOR_BYTES,
   MAX_MANIFEST_BYTES,
   MAX_MANIFEST_JSON_TOKENS,
-  MAX_SPARSE_COVERAGE_BYTES,
   modelIdSchema,
   parseBoundedJson,
   prepareGridGeometry,
-  sameGrid,
   sampleStatusName,
-  sparseCoverageDescriptorSchema,
-  sparseCoverageLookup,
   type LayerId,
-  type ManifestV5,
-  type ModelId,
-  type SparseCoverageMask
+  type ModelId
 } from '@av/contracts';
 import type { Environment } from '@av/contracts/models';
 import {
   packedCellsFromRange,
   packedRecordsFromRange,
-  planSample,
   planShardedPackedSample,
   prepareShardedSamplePackLayout,
   publishedReduction,
   readProfileRecord,
   SAMPLE_SHARD_TARGET_BYTES,
   sampleCells,
-  samplingCovered,
   type NativeProfile,
   type SamplePlan
 } from '@av/forecast';
-import { coalesceByteRanges, computeGenerationHash, type RosterCoordinate } from './extract.js';
+import { profileDonor, readBuildManifest, readShard, readSurfaceMask, sampleGroups } from './build-reader.js';
+import { computeGenerationHash, type RosterCoordinate } from './extract.js';
 import { createMemoryArchiveStore, putImmutableVerified, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
 const PROFILE_DERIVED_LAYERS: readonly LayerId[] = [
@@ -122,18 +109,6 @@ export function decodeProfilesZst(bytes: Uint8Array, maxOutputLength = MAX_DECOM
   return JSON.parse(raw.toString('utf8')) as ArchivedProfilesPayload;
 }
 
-function assertByteRangeBounds(range: { offset: number; length: number }, shardBytes: number, key: string): void {
-  if (
-    !Number.isSafeInteger(range.offset)
-    || !Number.isSafeInteger(range.length)
-    || range.offset < 0
-    || range.length <= 0
-    || range.offset + range.length > shardBytes
-  ) {
-    throw new RangeError(`Byte range [${range.offset}, +${range.length}) exceeds shard size ${shardBytes}: ${key}`);
-  }
-}
-
 function validateRosterCoordinates(roster: readonly RosterCoordinate[]): void {
   const seen = new Set<string>();
   for (const pt of roster) {
@@ -192,14 +167,7 @@ export async function extractBuildProfiles(options: ExtractBuildProfilesOptions)
   }
   validateRosterCoordinates(roster);
 
-  const manifestKey = `builds/${model}/${buildId}/manifest.json`;
-  const manifestObj = await liveStore.get(manifestKey, undefined, MAX_MANIFEST_BYTES, signal);
-  if (!manifestObj) throw new Error(`Build manifest not found: ${manifestKey}`);
-  const sourceManifestSha256 = sha256Hex(manifestObj.bytes);
-  const manifest: ManifestV5 = manifestV5Schema.parse(parseBoundedJson(manifestObj.bytes, MAX_MANIFEST_JSON_TOKENS));
-  if (manifest.model !== model || manifest.buildId !== buildId) {
-    throw new Error(`Manifest identity mismatch: expected ${model}/${buildId}, got ${manifest.model}/${manifest.buildId}`);
-  }
+  const { manifest, sha256: sourceManifestSha256 } = await readBuildManifest(liveStore, model, buildId, signal);
 
   const surface = manifest.surfaces.find(s => s.kind === 'native');
   if (!surface?.profiles) {
@@ -249,47 +217,17 @@ export async function extractBuildProfiles(options: ExtractBuildProfilesOptions)
     return parsed;
   }
 
-  // Load and verify native coverage mask + layout bindings.
-  const covDescObj = await liveStore.get(surface.coverage.maskKey, undefined, MAX_COVERAGE_DESCRIPTOR_BYTES, signal);
-  if (!covDescObj || sha256Hex(covDescObj.bytes) !== surface.coverage.hash) {
-    throw new Error(`Coverage descriptor missing or hash mismatch: ${surface.coverage.maskKey}`);
-  }
-  const covDesc = sparseCoverageDescriptorSchema.parse(parseBoundedJson(covDescObj.bytes));
-  if (covDesc.gridHash !== surface.gridHash || !sameGrid(covDesc.grid, surface.grid)) {
-    throw new Error(`Coverage descriptor grid mismatch: ${surface.coverage.maskKey}`);
-  }
-  if (covDesc.files.sparse.bytes > MAX_SPARSE_COVERAGE_BYTES) {
-    throw new Error(`Coverage sparse binary exceeds size budget: ${covDesc.files.sparse.bytes}`);
-  }
-  const liveSparseKey = `coverage/${surface.coverage.hash}/sparse.bin`;
-  const sparseObj = await liveStore.get(liveSparseKey, undefined, covDesc.files.sparse.bytes, signal);
-  if (!sparseObj || sparseObj.bytes.byteLength !== covDesc.files.sparse.bytes || sha256Hex(sparseObj.bytes) !== covDesc.files.sparse.sha256) {
-    throw new Error(`Coverage sparse binary missing or corrupt: ${liveSparseKey}`);
-  }
-  const coverage = decodeSparseCoverage(sparseObj.bytes, surface.gridHash);
-  const layoutBinding = {
-    grid: covDesc.grid,
-    gridHash: covDesc.gridHash,
-    coverageHash: surface.coverage.hash,
-    blockIds: coverage.blockIds
-  };
-  assertSampleLayoutBindingV5(surface, layoutBinding);
-  assertProfileLayoutBindingV5(surface, layoutBinding);
-
-  const mask: SparseCoverageMask = { grid: surface.grid, bounds: covDesc.bounds, coverage, tiles: new Uint8Array(0), maxZoom: covDesc.maxZoom };
+  const mask = await readSurfaceMask(liveStore, surface, signal), { coverage } = mask;
   const geometry = prepareGridGeometry(surface.grid);
 
-  // Output-filtered donor selection matching apps/api/src/profile.ts:51-55, deduplicated by donor cell index.
+  // One entry a donor cell.
   const uniqueDonors = new Map<number, { index: number; column: number; row: number; lat: number; lon: number; plan: SamplePlan }>();
   const rosterDonors: { coordId: string; donorIndex: number | null }[] = [];
 
   for (const pt of roster) {
     const lat = pt.latE5 / 1e5;
     const lon = pt.lonE5 / 1e5;
-    const neighborhood = samplingCovered(mask, lat, lon) ? planSample(surface.grid, lat, lon) : null;
-    const donor = neighborhood?.contributors
-      .filter(cell => sparseCoverageLookup(mask.coverage, cell.column, cell.row)?.output)
-      .sort((a, b) => b.weight - a.weight)[0];
+    const donor = profileDonor(mask, lat, lon);
     if (!donor) {
       rosterDonors.push({ coordId: pt.coordId, donorIndex: null });
       continue;
@@ -315,41 +253,6 @@ export async function extractBuildProfiles(options: ExtractBuildProfilesOptions)
   const sortedDonors = [...uniqueDonors.values()].sort((a, b) => a.index - b.index);
   const derivedLayers = surface.layers.filter(l => PROFILE_DERIVED_LAYERS.includes(l));
 
-  async function readWholeShard(shard: { key: string; bytes: number; sha256: string }): Promise<Uint8Array> {
-    const obj = await liveStore.get(shard.key, undefined, shard.bytes, signal);
-    if (!obj || obj.bytes.byteLength !== shard.bytes || sha256Hex(obj.bytes) !== shard.sha256) {
-      throw new Error(`Shard missing or hash mismatch: ${shard.key}`);
-    }
-    return obj.bytes;
-  }
-
-  async function readRangeShardHead(shard: { key: string; bytes: number; sha256: string }): Promise<string> {
-    const head = await liveStore.head(shard.key, signal);
-    if (!head || head.size !== shard.bytes || !head.etag) {
-      throw new Error(`Shard missing, empty ETag, or size mismatch on head: ${shard.key}`);
-    }
-    if (head.metadata?.sha256 && head.metadata.sha256 !== shard.sha256) {
-      throw new Error(`Shard metadata sha256 mismatch on head: ${shard.key}`);
-    }
-    return head.etag;
-  }
-
-  async function readRangeSlice(
-    shard: { key: string; bytes: number; sha256: string },
-    expectedEtag: string,
-    range: { offset: number; length: number }
-  ): Promise<Uint8Array> {
-    assertByteRangeBounds(range, shard.bytes, shard.key);
-    const obj = await liveStore.get(shard.key, range, range.length, signal);
-    if (!obj || obj.bytes.byteLength !== range.length) {
-      throw new Error(`Shard range missing or truncated: ${shard.key}`);
-    }
-    if (obj.etag !== expectedEtag) {
-      throw new Error(`ETag changed during range read of ${shard.key}`);
-    }
-    return obj.bytes;
-  }
-
   // Pre-allocate flat TypedArrays for donor x frame records so 14k-pin global extractions never build millions of JS objects in RAM.
   const frameCount = manifest.frames.length;
   const recordBytes = profiles.recordBytes;
@@ -360,31 +263,6 @@ export async function extractBuildProfiles(options: ExtractBuildProfilesOptions)
   const flatDerivedValues = new Float64Array(totalDonorFrames * derivedCount);
   const flatDerivedState = new Uint8Array(totalDonorFrames * derivedCount); // 0 = unset, 1 = null, 2 = finite
   const flatDerivedStatus = new Uint8Array(totalDonorFrames * derivedCount);
-
-  const RANGE_CONCURRENCY = 16;
-  async function forEachShardSpan<T extends { readonly byteRange: { readonly offset: number; readonly length: number } }>(
-    shard: { key: string; bytes: number; sha256: string },
-    items: readonly T[],
-    apply: (item: T, slice: Uint8Array) => void
-  ): Promise<void> {
-    for (const item of items) assertByteRangeBounds(item.byteRange, shard.bytes, shard.key);
-    if (readMode === 'whole') {
-      const wholeBuf = await readWholeShard(shard);
-      for (const item of items) {
-        apply(item, wholeBuf.subarray(item.byteRange.offset, item.byteRange.offset + item.byteRange.length));
-      }
-      return;
-    }
-    const expectedEtag = await readRangeShardHead(shard);
-    const spans = coalesceByteRanges(items);
-    await pMap(spans, async span => {
-      const spanBytes = await readRangeSlice(shard, expectedEtag, { offset: span.offset, length: span.length });
-      for (const item of span.items) {
-        const rel = item.byteRange.offset - span.offset;
-        apply(item, spanBytes.subarray(rel, rel + item.byteRange.length));
-      }
-    }, { concurrency: RANGE_CONCURRENCY, signal });
-  }
 
   // 1. Read atmospheric profile shards grouped by shard index (at most one 64 MiB shard resident at a time).
   for (const group of profiles.groups) {
@@ -406,7 +284,7 @@ export async function extractBuildProfiles(options: ExtractBuildProfilesOptions)
       else byShard.set(packed.shard, [entry]);
     }
     for (const [shardIndex, items] of byShard) {
-      await forEachShardSpan(group.shards[shardIndex]!, items, ({ donorSlot, packed }, rangeBytes) => {
+      await readShard(liveStore, group.shards[shardIndex]!, items, readMode, ({ donorSlot, packed }, rangeBytes) => {
         for (let localFrame = 0; localFrame < group.frameCount; localFrame++) {
           const frameIdx = group.firstFrame + localFrame;
           if (frameIdx >= frameCount) continue;
@@ -415,20 +293,14 @@ export async function extractBuildProfiles(options: ExtractBuildProfilesOptions)
           flatProfileBytes.set(recBytes, dfIdx * recordBytes);
           hasProfileRecord[dfIdx] = 1;
         }
-      });
+      }, signal);
     }
   }
 
   // 2. Read same-donor DERIVED_LAYERS scalar shards grouped by shard index (at most one 64 MiB shard resident at a time).
   if (derivedCount > 0 && sortedDonors.length > 0) {
     const reductions = derivedLayers.map(layer => publishedReduction(layer, manifest.descriptors.layers[layer]));
-    const scalarGroups = new Map<number, { firstFrame: number; frameCount: number; shards: typeof surface.samples.shards[number][] }>();
-    for (const shard of surface.samples.shards) {
-      const existingGroup = scalarGroups.get(shard.group);
-      if (existingGroup) existingGroup.shards.push(shard);
-      else scalarGroups.set(shard.group, { firstFrame: shard.firstFrame, frameCount: shard.frameCount, shards: [shard] });
-    }
-    for (const group of scalarGroups.values()) {
+    for (const group of sampleGroups(surface)) {
       const channelCount = group.frameCount * surface.layers.length;
       const layout = prepareShardedSamplePackLayout(surface.grid, coverage.blockIds, channelCount, SAMPLE_SHARD_TARGET_BYTES, CELL_BYTES);
       const channels: number[] = [];
@@ -451,7 +323,7 @@ export async function extractBuildProfiles(options: ExtractBuildProfilesOptions)
         else byShard.set(packed.shard, [entry]);
       }
       for (const [shardIndex, items] of byShard) {
-        await forEachShardSpan(group.shards[shardIndex]!, items, ({ donorSlot, donor, packed }, rangeBytes) => {
+        await readShard(liveStore, group.shards[shardIndex]!, items, readMode, ({ donorSlot, donor, packed }, rangeBytes) => {
           for (const { localFrame, layerIdx, channel } of channelMeta) {
             const frameIdx = group.firstFrame + localFrame;
             if (frameIdx >= frameCount) continue;
@@ -465,7 +337,7 @@ export async function extractBuildProfiles(options: ExtractBuildProfilesOptions)
             }
             flatDerivedStatus[cellIdx] = sample.status;
           }
-        });
+        }, signal);
       }
     }
   }

@@ -49,11 +49,11 @@ async function routePaths(apiUrl: string, model: string): Promise<string[]> {
     `/v1/models/not-a-model/latest`, `${run}/sample?lat=999&lon=0`, `/v1/models/${model}/runs/nope`,
     `${run}/data-layout`, `${run}/data/${frame}/wind/0`, `${run}/data/${frame}/fine/0`, `${run}/data/${frame}/overview-2/0-3`,
     `${run}/data/${frame}/lift-2/0`, `${run}/data/${frame}/field-precip-rate/0`, `${run}/data/${frame}/pack?spans=wind:0,overview-2:0-3,overview-2:5-6,field-precip-rate:0`,
-    `${run}/series`, `${run}/series/pack?runs=fine:0:0`, `${run}/route-pack?block=0,0&day=0`, `${run}/route-packs?blocks=0,0&day=0`,
+    `${run}/series`, `${run}/series/pack?runs=fine:0:0`, `${run}/launches/8/133/90`, `${run}/route-pack?block=0,0&day=0`, `${run}/route-packs?blocks=0,0&day=0`,
     // Invalid requests: status, code and detail.
     `${run}/sample?lat=40`, `${run}/sample?${point}&foo=1`, `${run}/sample?lat=40&lat=41&lon=-100`, `/v1/models/${model}/latest?expand=x`,
     '/healthz?x=1', `/v1/events/lift-fallback?model=${model}`, '/v1/palettes/nope.json', `${run}/data/${frame}/bogus/0`,
-    `${run}/data/${frame}/pack?spans=x`, `${run}/series/pack?runs=x`, `${run}/route-pack?block=x&day=0`, `${run}/route-packs?blocks=0,0;0,0&day=0`,
+    `${run}/data/${frame}/pack?spans=x`, `${run}/series/pack?runs=x`, `${run}/launches/7/1/1`, `${run}/route-pack?block=x&day=0`, `${run}/route-packs?blocks=0,0;0,0&day=0`,
     // HEAD and conditional requests.
     'HEAD /v1/catalog', `HEAD ${run}`, `304 ${run}`, `304 ${run}/data/${frame}/wind/0`, `304 ${run}/sample?${point}&frame=${frame}`,
     '304 /v1/palettes/lift.json', '304 /openapi.json'

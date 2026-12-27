@@ -18,7 +18,7 @@ import { pointKey, type PackPoint, keptUntil, packAge, packCoverage, packMap, pa
 import { coverage, covers, uncovered } from './pack-cover';
 import { hasPacks } from './pack-flag';
 import { followsSaved, type PackEstimate, type Packs, type SavedPlaces } from './packs';
-import { decodeRoute } from '../route/route-model';
+import { decodeRoute } from '@av/client/route/model';
 import { autoDownload, canDetectWifi, online, type SyncPolicy } from '../../platform/network';
 import './packs.css';
 import { lonNear, METRES_PER_DEGREE } from '../map/mercator';

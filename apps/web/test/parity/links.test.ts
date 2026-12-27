@@ -2,8 +2,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { clockAt } from '@av/feed';
 import { distance, kmh, xy } from '@av/pilot';
+import { encodeRoute } from '../../../../packages/client/src/route/model.ts';
 import { previewQuery, previewUrl } from '../../../preview/src/features/navigation/url-state';
-import { encodeRoute } from '../../../preview/src/features/route/route-model';
 import { readLink, writeLink } from '../../src/core/link/index.ts';
 import { reset, S } from '../../src/core/state.ts';
 

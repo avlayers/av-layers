@@ -112,6 +112,8 @@ and updates `catalog/{model}/latest.json`. See
 | Native profile shards | `builds/{model}/{buildId}/surfaces/{surfaceId}/profiles/g{group}-b{shard}.bin` | `native-column-profile-v1` | `16 × 16` seam geometry, ascending native levels; [profile-pack.ts](../packages/forecast/src/profile-pack.ts) |
 | Numeric wind map data | `builds/{model}/{buildId}/map-data.json`, `map-data/{frame}.json`, `map-data/{frame}/{kind}-{page}.{bin,idx}` | Root `version: 1`, frame `version: 6` (`4`–`5` legacy) | Equal-sized chunks with 32-byte SHA-256 index entries; [wind-data.ts](../packages/contracts/src/wind-data.ts) |
 | [Series copy](operations.md#series-copy) | `series/v1/{model}/{buildId}/` | `version: 1` | Multi-hour chunks and final `index.json` in [wind-series.ts](../packages/contracts/src/wind-series.ts) |
+| [Launch file](operations.md#launch-file) | `launches/v1/{model}/{buildId}.bin` | `ALW1` | What a launch list reads of the point forecast, for every named launch, deflated by zoom 8 tile; [launch-file.ts](../packages/contracts/src/launch-file.ts) |
+| [Launch history](operations.md#launch-file) | `history/v1/{model}/{buildId}.{bin,json.gz}` | `ALW1`, manifest `version: 5` | Production launch files kept past their build, each with its manifest, written last; [launch-file.ts](../scripts/launch-file.ts) |
 
 ### Historical archive format (`windy-av-archive`)
 

@@ -27,7 +27,8 @@ export const ISOLATE_CACHE_BUDGETS = {
   windRoots: 256 * 1024,
   windFrames: 512 * 1024,
   windLayouts: 256 * 1024,
-  windSeries: 2 * 1024 * 1024,
+  windSeries: 1536 * 1024,
+  launchIndexes: 512 * 1024,
   profile: 512 * 1024
 } as const;
 

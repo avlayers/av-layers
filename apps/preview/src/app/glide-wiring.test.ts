@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import type { GeoPoint } from '@av/client';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { createHistoryController, type PreviewViewState } from '../features/navigation/history-controller';
-import { decodeRoute, encodeRoute, MAX_TURNPOINTS } from '../features/route/route-model';
+import { decodeRoute, encodeRoute, MAX_TURNPOINTS } from '@av/client/route/model';
 import { createPreviewStore } from '../stores/app-store';
 import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';

@@ -77,7 +77,7 @@ interface ApiClientOptions {
 }
 
 export interface ApiClientMetric {
-  route: 'catalog' | 'latest' | 'run' | 'sample' | 'samples' | 'profile' | 'route-pack';
+  route: 'catalog' | 'latest' | 'run' | 'sample' | 'samples' | 'profile' | 'route-pack' | 'launches' | 'fields';
   elapsedMs: number;
   attempts: number;
   outcome: 'success' | 'failure' | 'aborted';

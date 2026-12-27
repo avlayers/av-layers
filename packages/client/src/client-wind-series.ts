@@ -141,6 +141,12 @@ async function seriesLayout(source: SeriesWarmTarget, build: PinnedBuild, key: s
   });
 }
 
+/** Whether a series copy holds exactly the build's map frames, in order. */
+export function seriesMatchesBuild(layout: Pick<WindSeriesLayout, 'frames'>, build: PinnedBuild): boolean {
+  const expected = build.manifest.frames.slice(0, build.manifest.mapFrameCount ?? build.manifest.frames.length);
+  return layout.frames.length === expected.length && layout.frames.every((frame, i) => frame === expected[i]?.id);
+}
+
 async function readLayout(source: SeriesWarmTarget, build: PinnedBuild, key: string, signal: AbortSignal): Promise<WindSeriesLayout | null> {
   const { model, buildId } = build.manifest;
   const url = `${source.seriesBase()}/v1/models/${encodeURIComponent(model)}/runs/${encodeURIComponent(buildId)}/series`;
@@ -149,8 +155,7 @@ async function readLayout(source: SeriesWarmTarget, build: PinnedBuild, key: str
   if (!body) return null;
   try {
     const parsed = windSeriesLayoutSchema.safeParse(JSON.parse(new TextDecoder().decode(body.bytes)));
-    const expected = build.manifest.frames.slice(0, build.manifest.mapFrameCount ?? build.manifest.frames.length);
-    if (!parsed.success || parsed.data.frames.length !== expected.length || parsed.data.frames.some((frame, i) => frame !== expected[i]?.id)) {
+    if (!parsed.success || !seriesMatchesBuild(parsed.data, build)) {
       remember(absentUntil, key, Date.now() + ABSENT_MS); return null;
     }
     remember(layouts, key, { layout: parsed.data, until: build.expiresAtMs });

@@ -550,8 +550,8 @@ export async function runOperation(command: string): Promise<void> {
   validateOperationInputs(command);
   const run = () => parseWorkflowEnv(['GITHUB_SHA', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT']);
   // A new build runs on the commit the environment served when it started (forecast-model.yml); publication checks that the
-  // deployed API reads it. Resume, deploy and maintenance need current main. The series copy changes nothing published: it writes the named build, or the pointer's latest.
-  if (command === 'forecast-series') seriesWorkflowAuthority();
+  // deployed API reads it. Resume, deploy and maintenance need current main. The series copy and launch file change nothing published: each writes for the named build, or the pointer's latest.
+  if (command === 'forecast-series' || command === 'launch-file') seriesWorkflowAuthority();
   else if (['forecast-terrain', 'forecast-plan', 'forecast-shard'].includes(command) || command === 'forecast' && !process.env.RESUME_RUN_ID) workflowAuthority();
   else if (command === 'deploy') { if (await superseded()) return; }
   else await assertCurrentMain();
@@ -607,6 +607,12 @@ export async function runOperation(command: string): Promise<void> {
       const outcome = await writeWindSeries(store, model, buildId ? { buildId } : {});
       console.log(JSON.stringify(outcome));
       if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Series copy ${outcome.status}${outcome.reason ? ` (${outcome.reason})` : ''}: ${outcome.objects} objects, ${(outcome.bytes / 2 ** 30).toFixed(2)} GiB written, ${outcome.deleted} old objects removed\n`);
+    } else if (command === 'launch-file') {
+      const { writeLaunchFile } = await import('./launch-file.js');
+      const { SERIES_BUILD_ID: buildId } = parseWorkflowEnv(['SERIES_BUILD_ID']), started = performance.now();
+      const outcome = { ...await writeLaunchFile(store, model, { ...buildId && { buildId }, history: config.targetEnv === 'production' }), seconds: Math.round((performance.now() - started) / 1000), peakRssMiB: Math.round(process.resourceUsage().maxRSS / 1024) };
+      console.log(JSON.stringify(outcome));
+      if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Launch file: \`${JSON.stringify(outcome)}\`\n`);
     } else {
       const { maintenanceWorkflow } = await import('../apps/batch/src/maintenance.js');
       const { ACTION: action, BUILD_ID: buildId } = parseWorkflowEnv(['ACTION', 'BUILD_ID']);

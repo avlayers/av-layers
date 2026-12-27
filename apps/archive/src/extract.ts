@@ -1,19 +1,13 @@
 import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
-import pMap from 'p-map';
 import {
-  assertSampleLayoutBindingV5, buildIdSchema, CELL_BYTES, decodeSparseCoverage, encodeBoundedJson,
-  getProvenanceReference, manifestV5Schema, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_MANIFEST_BYTES,
-  MAX_MANIFEST_JSON_TOKENS, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_SPARSE_COVERAGE_BYTES,
-  modelIdSchema, parseBoundedJson, parseFrameProvenance, parseProvenance, sameGrid,
-  sparseCoverageDescriptorSchema, sparseCoverageLookup, STATUS_OUTSIDE, STATUS_UNAVAILABLE,
-  surfaceFrameCount, type ForecastSurfaceV5, type LayerId, type ManifestV5, type ModelId, type SparseCoverageMask
+  buildIdSchema, CELL_BYTES, encodeBoundedJson, getProvenanceReference, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_PROVENANCE_BYTES,
+  MAX_PROVENANCE_JSON_TOKENS, modelIdSchema, parseBoundedJson, parseFrameProvenance, parseProvenance, STATUS_OUTSIDE, STATUS_UNAVAILABLE,
+  surfaceFrameCount, type ForecastSurfaceV5, type LayerId, type ModelId
 } from '@av/contracts';
 import type { Environment } from '@av/contracts/models';
-import {
-  packedChannelCellsFromRange, planSample, planShardedPackedSample, prepareShardedSamplePackLayout,
-  publishedReduction, sampleCells, samplingCovered, type Cell, type SamplePlan
-} from '@av/forecast';
+import { packedChannelCellsFromRange, planSample, planShardedPackedSample, prepareShardedSamplePackLayout, publishedReduction, sampleCells, samplingCovered, type Cell, type SamplePlan } from '@av/forecast';
 import * as z from 'zod';
+import { profileDonor, readBuildManifest, readShard, readSurfaceMask, sampleGroups } from './build-reader.js';
 import { putImmutableVerified, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
 const EXTRACTOR_VERSION = '1';
@@ -24,9 +18,6 @@ const MAX_ADDITIONAL_POINT_PARTS = 2048;
 const DEFAULT_MAX_READ_GENERATION_ROWS = 500_000;
 const ARCHIVE_GEN_MANIFEST_JSON_TOKENS = Math.max(MAX_MANIFEST_JSON_TOKENS, 131_072);
 const ARCHIVE_GEN_MANIFEST_CONTAINER_ENTRIES = 4_096;
-const RANGE_COALESCE_GAP_BYTES = 65_536;
-const RANGE_MAX_SPAN_BYTES = 4 * 1024 * 1024;
-const RANGE_CONCURRENCY = 16;
 
 const environmentSchema = z.enum(['staging', 'production']);
 const sha256Schema = z.string().regex(/^[a-f0-9]{64}$/);
@@ -121,70 +112,6 @@ export function computeGenerationHash(input: {
   })));
 }
 
-/** Exact output-filtered highest-weight native donor selection matching `apps/api/src/profile.ts`. */
-function selectProfileDonor(
-  surface: ForecastSurfaceV5,
-  mask: SparseCoverageMask,
-  lat: number,
-  lon: number
-): number | null {
-  if (!samplingCovered(mask, lat, lon)) return null;
-  const neighborhood = planSample(surface.grid, lat, lon);
-  const donor = neighborhood?.contributors
-    .filter(cell => sparseCoverageLookup(mask.coverage, cell.column, cell.row)?.output)
-    .sort((a, b) => b.weight - a.weight)[0];
-  return donor ? donor.index : null;
-}
-
-function groupShards(surface: ForecastSurfaceV5) {
-  const groups = new Map<number, { firstFrame: number; frameCount: number; shards: ForecastSurfaceV5['samples']['shards'][number][] }>();
-  for (const shard of surface.samples.shards) {
-    const existing = groups.get(shard.group);
-    if (existing) existing.shards.push(shard);
-    else groups.set(shard.group, { firstFrame: shard.firstFrame, frameCount: shard.frameCount, shards: [shard] });
-  }
-  return [...groups.entries()].sort((a, b) => a[0] - b[0]).map(([, group]) => ({
-    ...group,
-    shards: group.shards.sort((a, b) => a.blockShard - b.blockShard)
-  }));
-}
-
-function assertByteRangeBounds(offset: number, length: number, shardBytes: number, key: string): void {
-  if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length)
-      || offset < 0 || length <= 0 || offset + length > shardBytes) {
-    throw new RangeError(`Sample range out of bounds for ${key}: [${offset}, ${offset + length}) > ${shardBytes}`);
-  }
-}
-
-interface CoalescedRangeSpan<T> {
-  readonly offset: number;
-  readonly length: number;
-  readonly items: readonly T[];
-}
-
-/** Coalesce sorted/unsorted byte ranges separated by <= maxGapBytes up to maxSpanBytes. */
-export function coalesceByteRanges<T extends { readonly byteRange: { readonly offset: number; readonly length: number } }>(
-  items: readonly T[],
-  maxGapBytes = RANGE_COALESCE_GAP_BYTES,
-  maxSpanBytes = RANGE_MAX_SPAN_BYTES
-): CoalescedRangeSpan<T>[] {
-  if (items.length === 0) return [];
-  const sorted = [...items].sort((a, b) => a.byteRange.offset - b.byteRange.offset || a.byteRange.length - b.byteRange.length);
-  const spans: { offset: number; end: number; items: T[] }[] = [];
-  for (const item of sorted) {
-    const start = item.byteRange.offset;
-    const end = start + item.byteRange.length;
-    const prev = spans[spans.length - 1];
-    if (prev && start <= prev.end + maxGapBytes && Math.max(prev.end, end) - prev.offset <= maxSpanBytes) {
-      prev.end = Math.max(prev.end, end);
-      prev.items.push(item);
-    } else {
-      spans.push({ offset: start, end, items: [item] });
-    }
-  }
-  return spans.map(s => ({ offset: s.offset, length: s.end - s.offset, items: s.items }));
-}
-
 /**
  * Extracts immutable generation-scoped point forecasts from a live build without modifying any live asset.
  * Uses flat TypedArrays during shard scans and bounded Zstd JSON parts so large global rosters stay under
@@ -229,11 +156,7 @@ export async function extractBuildPoints(options: {
   const readMode = options.readMode ?? 'whole-shard';
   const inputIntegrity = readMode === 'whole-shard' ? 'object-sha256' : 'etag-and-bounds';
   const now = options.now ?? Date.now();
-  const manifestObj = await liveStore.get(`builds/${model}/${buildId}/manifest.json`, undefined, MAX_MANIFEST_BYTES, signal);
-  if (!manifestObj) throw new Error(`Missing build manifest: builds/${model}/${buildId}/manifest.json`);
-  const sourceManifestSha256 = sha256Hex(manifestObj.bytes);
-  const manifest: ManifestV5 = manifestV5Schema.parse(parseBoundedJson(manifestObj.bytes, MAX_MANIFEST_JSON_TOKENS));
-  if (manifest.model !== model || manifest.buildId !== buildId) throw new Error('Build manifest identity mismatch');
+  const { manifest, sha256: sourceManifestSha256 } = await readBuildManifest(liveStore, model, buildId, signal);
 
   const generationHash = computeGenerationHash({ sourceManifestSha256, rosterHash, inputIntegrity, omitUncoveredPoints });
   const prefix = `runs/${environment}/${model}/${buildId}/${generationHash}`;
@@ -279,20 +202,7 @@ export async function extractBuildPoints(options: {
   const preparedSurfaces: PreparedSurface[] = [];
 
   for (const surface of manifest.surfaces) {
-    const descObj = await liveStore.get(surface.coverage.maskKey, undefined, MAX_COVERAGE_DESCRIPTOR_BYTES, signal);
-    if (!descObj || sha256Hex(descObj.bytes) !== surface.coverage.hash) throw new Error(`Coverage descriptor missing or corrupt: ${surface.coverage.maskKey}`);
-    const desc = sparseCoverageDescriptorSchema.parse(parseBoundedJson(descObj.bytes));
-    if (desc.gridHash !== surface.gridHash || !sameGrid(desc.grid, surface.grid)) {
-      throw new Error(`Coverage descriptor grid mismatch: ${surface.coverage.maskKey}`);
-    }
-    const sparseKey = surface.coverage.maskKey.replace(/\/manifest\.json$/, '/sparse.bin');
-    const sparseObj = await liveStore.get(sparseKey, undefined, MAX_SPARSE_COVERAGE_BYTES, signal);
-    if (!sparseObj || sparseObj.bytes.byteLength !== desc.files.sparse.bytes || sha256Hex(sparseObj.bytes) !== desc.files.sparse.sha256) {
-      throw new Error(`Sparse coverage missing or corrupt: ${sparseKey}`);
-    }
-    const coverage = decodeSparseCoverage(sparseObj.bytes, surface.gridHash);
-    assertSampleLayoutBindingV5(surface, { grid: desc.grid, gridHash: desc.gridHash, coverageHash: surface.coverage.hash, blockIds: coverage.blockIds });
-    const mask: SparseCoverageMask = { grid: surface.grid, bounds: desc.bounds, coverage, tiles: new Uint8Array(0), maxZoom: desc.maxZoom };
+    const mask = await readSurfaceMask(liveStore, surface, signal);
 
     const availFrames = surfaceFrameCount(manifest, surface);
     const plans = new Array<SamplePlan | null>(roster.length);
@@ -308,14 +218,13 @@ export async function extractBuildPoints(options: {
         anyCovered[p] = 1;
       }
       if (surface.kind === 'native') {
-        const donor = selectProfileDonor(surface, mask, lat, lon);
-        pointDonors[p] = donor ?? -1;
+        pointDonors[p] = profileDonor(mask, lat, lon)?.index ?? -1;
       }
       plans[p] = plan;
     }
     surfaceStats.push({ id: surface.id, kind: surface.kind, coveredPoints });
     const layerGlobalIndices = Int32Array.from(surface.layers, l => layerToGlobal.get(l)!);
-    preparedSurfaces.push({ surface, blockIds: coverage.blockIds, availFrames, plans, layerGlobalIndices });
+    preparedSurfaces.push({ surface, blockIds: mask.coverage.blockIds, availFrames, plans, layerGlobalIndices });
   }
 
   // Build emitted slot mapping (either all roster points or covered-only).
@@ -365,7 +274,7 @@ export async function extractBuildPoints(options: {
   for (const prep of preparedSurfaces) {
     const { surface, blockIds, availFrames, plans, layerGlobalIndices } = prep;
     const reductions = surface.layers.map(layer => publishedReduction(layer, manifest.descriptors.layers[layer]!));
-    const groups = groupShards(surface);
+    const groups = sampleGroups(surface);
 
     for (const group of groups) {
       const channelCount = group.frameCount * surface.layers.length;
@@ -408,40 +317,8 @@ export async function extractBuildPoints(options: {
         }
       };
 
-      for (const [shardIndex, items] of byShard.entries()) {
-        const shard = group.shards[shardIndex]!;
-        for (const item of items) {
-          assertByteRangeBounds(item.byteRange.offset, item.byteRange.length, shard.bytes, shard.key);
-        }
-
-        if (readMode === 'whole-shard') {
-          const obj = await liveStore.get(shard.key, undefined, shard.bytes, signal);
-          if (!obj || obj.bytes.byteLength !== shard.bytes || sha256Hex(obj.bytes) !== shard.sha256) {
-            throw new Error(`Sample shard missing or hash mismatch: ${shard.key}`);
-          }
-          const wholeBytes = obj.bytes;
-          for (const item of items) {
-            applyItem(item, wholeBytes.subarray(item.byteRange.offset, item.byteRange.offset + item.byteRange.length));
-          }
-        } else {
-          const head = await liveStore.head(shard.key, signal);
-          if (!head || head.size !== shard.bytes || !head.etag || (head.metadata?.sha256 !== undefined && head.metadata.sha256 !== shard.sha256)) {
-            throw new Error(`Sample shard header missing or mismatch: ${shard.key}`);
-          }
-          const expectedEtag = head.etag;
-          const spans = coalesceByteRanges(items);
-          await pMap(spans, async span => {
-            assertByteRangeBounds(span.offset, span.length, shard.bytes, shard.key);
-            const obj = await liveStore.get(shard.key, { offset: span.offset, length: span.length }, span.length, signal);
-            if (!obj || obj.bytes.byteLength !== span.length || obj.etag !== expectedEtag) {
-              throw new Error(`Sample range missing, truncated, or ETag changed: ${shard.key}`);
-            }
-            for (const item of span.items) {
-              const relStart = item.byteRange.offset - span.offset;
-              applyItem(item, obj.bytes.subarray(relStart, relStart + item.byteRange.length));
-            }
-          }, { concurrency: RANGE_CONCURRENCY, signal });
-        }
+      for (const [shardIndex, items] of byShard) {
+        await readShard(liveStore, group.shards[shardIndex]!, items, readMode === 'whole-shard' ? 'whole' : 'range', applyItem, signal);
       }
     }
   }

@@ -5,7 +5,7 @@ import { Glyph } from '../../ui/glyphs';
 import { lonNear } from '../map/mercator';
 import { exitTerrain, terrainRaised } from '../map/terrain-view';
 import { rainCuffBeforeId, removeStyle } from '../sky/sky-layer-order';
-import { contourLines } from '../sky/contours';
+import { contourLines } from '@av/client/contours';
 import type { GlideTerrain } from './glide-terrain';
 import { lowPoint, type footprint, type GlideFlight } from './glide-view';
 import { formatClearance, lowM } from './glide-scale';
