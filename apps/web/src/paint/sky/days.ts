@@ -76,7 +76,7 @@ export function days(paper: Paper, camera: Camera, id: string, isStill: boolean)
       (i > 0 ? night(paper, camera, left) : '') +
       weatherOf(spot, day, frame, isStill) +
       (isEmpty(spot, day) ? noDataAt((left + right) / 2, h / 2, right - left) : '') +
-      (zoom > ZOOM.day && isRough(spot, day) ? pale(paper, day, left, right) : '')
+      (isRough(spot, day) ? pale(paper, day, left, right) : '')
     );
   }).join('');
 }
