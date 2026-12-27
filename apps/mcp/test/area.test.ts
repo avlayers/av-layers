@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { PinnedBuild } from '@av/client';
 import type { Grid } from '@av/contracts/geometry';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
-import { encodeTileMask, FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, fieldLayout, fieldLevelOffsets, fieldStrides, toBytePlanes } from '@av/contracts/wind-data';
+import { encodeTileMask, FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS, fieldLayout, fieldLevelOffsets, fieldStrides, toBytePlanes } from '@av/contracts/wind-data';
 import { transposeSeriesWindow } from '@av/contracts/wind-series';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { AreaBusyError, areaForecast } from '../src/area.ts';
@@ -76,7 +76,9 @@ function api(pinned: PinnedBuild, weather: Weather, { series = true, failSeries,
     if (path.endsWith('/series')) return series ? json({ frames: ids, kinds: Object.keys(FIELDS).map(layer => ({ kind: `field-${layer}`, chunkBytes: FIELD_CHUNK_BYTES, window: 12, chunks: offsets.at(-1)! })) }) : json({ title: 'not-found' }, 404);
     if (path.endsWith('/series/pack')) {
       if (failSeries) return json({ title: 'failed' }, failSeries);
-      const runs = url.searchParams.get('runs')!.split(',').map(run => run.split(':'));
+      const named = url.searchParams.get('runs')!, runs = named.split(',').map(run => run.split(':'));
+      // The API's limits (apps/api/src/index.ts): a pack past them is a 400.
+      if (named.length > 2048 || runs.length > WIND_PACK_MAX_SPANS || runs.length * 12 * FIELD_CHUNK_BYTES > WIND_PACK_MAX_BYTES) return json({ title: 'invalid-parameter' }, 400);
       return binary(concat(runs.map(([kind, window, id]) => {
         const frames = ids.slice(Number(window) * 12, Number(window) * 12 + 12);
         return transposeSeriesWindow(concat(frames.map(frame => chunk(layerOf(kind!), Number(id), hourOf(frame)))), frames.length, FIELD_CELL_BYTES);
@@ -84,7 +86,10 @@ function api(pinned: PinnedBuild, weather: Weather, { series = true, failSeries,
     }
     const frame = /\/data\/([^/]+)\/pack$/.exec(path);
     if (frame) {
-      return binary(concat(url.searchParams.get('spans')!.split(',').flatMap(span => {
+      const named = url.searchParams.get('spans')!, spans = named.split(',');
+      const tiles = spans.reduce((sum, span) => { const [a, b] = span.split(':')[1]!.split('-').map(Number) as [number, number]; return sum + b - a + 1; }, 0);
+      if (named.length > 2048 || spans.length > WIND_PACK_MAX_SPANS || tiles * FIELD_CHUNK_BYTES > WIND_PACK_MAX_BYTES) return json({ title: 'invalid-parameter' }, 400);
+      return binary(concat(spans.flatMap(span => {
         const [kind, range] = span.split(':') as [string, string], [a, b] = range.split('-').map(Number) as [number, number];
         return Array.from({ length: b - a + 1 }, (_, i) => chunk(layerOf(kind), a + i, hourOf(frame[1]!)));
       })));
@@ -164,6 +169,27 @@ it('stops at the request limit and names what it left unread', async () => {
   if (answer.kind !== 'ok') return;
   // 24 frame packs fit under 40 requests: every hour of a night read is read.
   expect(answer.basis.hours_unread).toBe('none');
+});
+
+it('keeps every pack within the API limits, and a cut read loses the late hours of both fields', async () => {
+  const pinned = build(), frames = pinned.manifest.frames.map(frame => frame.id), bounds = [7.55, 46.25, 8.45, 46.75] as const;
+  const asks = [{ layer: 'precip-rate' as const, bounds, frames, maxCells: 120, native: true }, { layer: 'bl-convergence' as const, bounds, frames, maxCells: 120, native: true }];
+  for (const series of [true, false]) {
+    const { client, calls } = api(pinned, {}, { series });
+    const reads = await readFields(client, pinned, asks, 200, signal);
+    for (const read of reads) expect(read && 'frames' in read && read.frames.size).toBe(24);
+    // A series pack past the limits would 400 and fall back to frame packs.
+    if (series) expect(calls.some(call => /\/data\/[^/]+\/pack/.test(call))).toBe(false);
+  }
+  // Packs go window by window; a limit that admits only the first window's packs reads its hours of both fields.
+  const full = api(pinned, {});
+  await readFields(full.client, pinned, asks, 200, signal);
+  const windows = full.calls.filter(call => call.includes('/series/pack')).map(call => new URLSearchParams(call.split('?')[1]).get('runs')!.split(',').map(run => Number(run.split(':')[1])));
+  expect(windows.flat()).toEqual([...windows.flat()].sort((a, b) => a - b));
+  const first = windows.filter(pack => pack.every(window => window === 0)).length;
+  const { client } = api(pinned, {});
+  const cut = await readFields(client, pinned, asks, (2 + first) * 2, signal);
+  for (const read of cut) expect(read && 'frames' in read && [...read.frames.keys()].sort()).toEqual(frames.slice(0, 12));
 });
 
 it('finds a storm bolt by ring, distance and direction, and says none only for a fully read day', async () => {
