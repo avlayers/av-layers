@@ -85,7 +85,8 @@ export function createServer(deps: ToolDeps): McpServer {
       words: z.array(z.string().trim().min(1).max(64)).min(1).max(12).optional().describe('Field or verdict names as the answers give them, such as cross_hours, storm-risk or cross'),
       model: z.enum(PRODUCTS.map(product => product.modelId)).optional().describe('A model whose kept runs to list')
     }).refine(args => (args.lat === undefined) === (args.lon === undefined), 'give lat and lon together')
-      .refine(args => args.lat === undefined || !args.words, 'lat and lon go with the models, not with words: make two calls'),
+      .refine(args => args.lat === undefined || !args.words, 'lat and lon go with the models, not with words: make two calls')
+      .refine(args => !args.words || args.model === undefined, 'words and model: make two calls'),
     outputSchema: CATALOG_OUT,
     annotations: READ_ONLY
   }, (args, ctx) => run(api => catalogAnswer(api, { place: args.lat !== undefined && args.lon !== undefined ? { lat: args.lat, lon: args.lon } : null, words: args.words, model: args.model }, { now: deps.now, signal: ctx.mcpReq.signal })));

@@ -548,6 +548,8 @@ describe('server', () => {
       expect(result.isError, name).toBe(true);
       expect(result.content[0].text).toMatch(/Unknown argument (max_gust|height|place|limit|near): this tool takes /);
     }
+    const both = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'catalog', arguments: { words: ['window'], model: 'gfs' } } })));
+    expect(both.result.content[0].text).toContain('words and model: make two calls');
     const { result } = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'point', arguments: { ...place, include_night: true, detail: 'day' } } })));
     expect(result.content[0].text).toContain('leave out detail');
   });
