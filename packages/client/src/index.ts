@@ -3,7 +3,7 @@ export * from './client-api.ts';
 export { readBoundedBody } from './client-body.ts';
 export { failureKind } from './client-failure.ts';
 export * from './client-auto.ts';
-export { hasNativeProfiles, pointLiftExpectation } from './client-point.ts';
+export { hasNativeProfiles, pointLiftExpectation, pointSelection } from './client-point.ts';
 export { PointSeriesController, type PointSeriesContext } from './point-series-controller.ts';
 export * from './client-time.ts';
 export { classifyForecastDays, dayStars, daytime, outlookDayFigure, outlookDayName, wholeStars } from './client-outlook.ts';
@@ -13,6 +13,7 @@ export { assessHour, boltLevel, buildGustHazardKmh, checkedHour, STORM_WORD_FACT
 /** @public The parts of an `HourAssessment`, for readers that name them. */
 export type { Advisory, Hazard, MissingCheck } from './client-assessment.ts';
 export { isHazard, routePackHazardValues, routePackReads, routePackValues, routeSampleValues, usableCeilingM, type RoutePackKey, type RouteSampleValues, type RouteWeatherCap } from './client-route.ts';
+export { launchTileHours } from './client-launches.ts';
 export * from './client-seam.ts';
 
 export { createForecastRequestScheduler, createForecastFetch, ForecastCapacityError, type ForecastRequestHandle, type ForecastRequestSpec, type RequestPriority } from './client-request-scheduler.ts';

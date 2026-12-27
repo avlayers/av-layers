@@ -94,3 +94,36 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: pnpm operations forecast-series
+  launches:
+    name: Launch file ${{ matrix.model }}
+    needs: discover
+    if: ${{ needs.discover.result == 'success' && needs.discover.outputs.count != '0' }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.discover.outputs.matrix) }}
+    concurrency:
+      group: launch-file-${{ matrix.environment }}-${{ matrix.model }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    # Writes only at its end, so a job cut short starts again: RRFS may have 71 GB to read.
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    environment: ${{ matrix.environment }}
+    env:
+      TARGET_ENV: ${{ matrix.environment }}
+      MODEL: ${{ matrix.model }}
+      SERIES_BUILD_ID: ${{ matrix.buildId }}
+      RESUME_RUN_ID: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Write launch file
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: pnpm operations launch-file

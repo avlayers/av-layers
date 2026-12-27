@@ -1764,6 +1764,7 @@ The checked-in [OpenAPI document](reference/openapi.json) is generated from the 
 - `GET /v1/models/{model}/runs/{buildId}/data/{frame}`.
 - `GET /v1/models/{model}/runs/{buildId}/data/{frame}/pack`.
 - `GET /v1/models/{model}/runs/{buildId}/data/{frame}/{kind}/{tile}`.
+- `GET /v1/models/{model}/runs/{buildId}/launches/{z}/{x}/{y}`.
 - `GET /v1/models/{model}/runs/{buildId}/profile`.
 - `GET /v1/models/{model}/runs/{buildId}/provenance`.
 - `GET /v1/models/{model}/runs/{buildId}/route-pack`.

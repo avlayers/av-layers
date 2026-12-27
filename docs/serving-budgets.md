@@ -8,12 +8,13 @@ apply across all grids touched by a request.
 
 | Cache / pool | Capacity | Concurrency / TTL | Notes |
 | --- | --- | --- | --- |
-| Front cache (Workers Cache) | Edge-managed | Up to 1 day, capped by build expiry (`must-revalidate`) | [Front-cache hits](../apps/api/src/http.ts) for legacy tiles, map data, series, route packs and ridge assets skip Worker execution |
+| Front cache (Workers Cache) | Edge-managed | Up to 1 day, capped by build expiry (`must-revalidate`) | [Front-cache hits](../apps/api/src/http.ts) for legacy tiles, map data, series, launches, route packs and ridge assets skip Worker execution |
 | Pointer cache | 32 entries, 512 KiB | 15 s positive / 5 s unavailable | Shared via Cache API; build-ID miss coalesces refresh at 1 req/s |
 | Discovery response cache | Shared response pool | Remaining pointer/build TTL | Catalog, latest, and retained-run lists; ETags with browser revalidation |
 | Manifest cache | 64 entries, 4 MiB | 4 cold loads; build expiry | Cache API stores verified bytes; digest and retained binding recheck on read |
-| Coverage cache | 32 entries, 20 MiB | 2 cold loads | Verifies SHA-256; [point reads](../apps/api/src/coverage.ts) use up to 4 pages or the full directory; Cache API `/__av-storage/v1/` (1 s timeout) |
-| Wind metadata cache ([wind-data.ts](../apps/api/src/wind-data.ts)) | 2 MiB raw, 256 KiB roots, 512 KiB frames, 256 KiB layouts | Shared binary-read queue | Series copy indexes: 16 entries, 2 MiB ([wind-series.ts](../apps/api/src/wind-series.ts)) |
+| Coverage cache | 32 entries, 22 MiB | 2 cold loads | Verifies SHA-256; [point reads](../apps/api/src/coverage.ts) use up to 4 pages or the full directory; Cache API `/__av-storage/v1/` (1 s timeout) |
+| Wind metadata cache ([wind-data.ts](../apps/api/src/wind-data.ts)) | 2 MiB raw, 256 KiB roots, 512 KiB frames, 256 KiB layouts | Shared binary-read queue | Series copy indexes: 16 entries, 1.5 MiB ([wind-series.ts](../apps/api/src/wind-series.ts)) |
+| Launch file indexes ([launches.ts](../apps/api/src/launches.ts)) | 512 KiB | Shared binary-read queue | A tile is one more range read, at most 2 MiB |
 | Binary sample & provenance reads | Shared stream pool | 32 active, 128 queued FIFO, 192 waiters; <= 8/request | Coalesces identical range reads; 15 s deadline including queue time |
 | Ridge terrain tiles ([ridge.ts](../apps/api/src/ridge.ts)) | <= 1 MiB per object | One R2 read per miss; immutable for a day, build id in the path | z10 base or z11 response tiles and their build manifest under `terrain/ridge/<build>/`; an unstored tile is 404 `no-tile` |
 | Stream & response pools | 32 MiB stream/verify; 16 MiB outgoing (4× body lease) | 15 s timeout | Exceeding any pool or concurrency cap returns uncached HTTP 503 |
@@ -26,7 +27,7 @@ apply across all grids touched by a request.
   [Transects](../packages/contracts/src/transect.ts) allow 48 range reads
   within the same byte limit.
 - [Per-IP limits](../apps/api/wrangler.json) apply before the Worker's
-  Cache API lookup. `NUMERIC_RATE_LIMITER` covers map data and series
+  Cache API lookup. `NUMERIC_RATE_LIMITER` covers map data, series and launches
   (200k requests per 10 s). `SAMPLE_RATE_LIMITER` covers samples, profiles,
   transects, route packs and lift fallback reports (100k per 10 s).
 - **MCP spend cap**: the [MCP Worker](../apps/mcp/README.md#spend-cap) counts
@@ -76,9 +77,9 @@ cap each tile at 28 KB gzip and the search index at 280 KB gzip.
 Budget **110 MiB** for 20 concurrent requests. The [local replay](#local-replay)
 checks a small working set. Production coverage sizing remains in #401.
 
-- 32 MiB isolate caches (pointer 512 KiB, manifest 4 MiB, coverage 20 MiB,
-  wind metadata 3 MiB, wind series indexes 2 MiB, donor-cell
-  profiles 512 KiB, 2 MiB unallocated)
+- 32 MiB isolate caches (pointer 512 KiB, manifest 4 MiB, coverage 22 MiB,
+  wind metadata 3 MiB, wind series indexes 1.5 MiB, launch indexes 512 KiB, donor-cell
+  profiles 512 KiB)
 - 32 MiB active stream and verification buffers
 - 16 MiB outgoing response reservations
 - 8 MiB transient parsed metadata

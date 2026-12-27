@@ -24,6 +24,7 @@ import { serveRidge } from './ridge';
 import { type RequestMetrics, boundResponse, mapBounded, r2WaitDuration, StorageUnavailableError, waitFor, type WaitContext } from './resources';
 import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS, WIND_SPAN_MAX_TILES } from '@av/contracts/wind-data';
 import { frameLayout, windChunk, windFrame, windSpanBytes, windSpans } from './wind-data';
+import { launchTile } from './launches';
 import { seriesChunks, seriesIndex } from './wind-series';
 import { pointer, pointerCacheState, admit, manifest, provenanceReference, publicManifest, readProvenance, readProvenanceFrame } from './publication';
 import { asProblem, query, unknownQuery, response, json, taggedJson, finish, cached, canonicalRequest, edgeRevalidate, gzipOnSend, problemResponse, validIp, validateId, canceledRequest, handleError } from './http';
@@ -97,7 +98,7 @@ const rateLimit = (kind: 'Sample' | 'Numeric'): MiddlewareHandler<Env> => async 
   await next();
 };
 for (const path of ['sample', 'samples', 'profile', 'transect', 'route-pack', 'route-packs']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Sample'));
-for (const path of ['data-layout', 'data/:frame', 'data/:frame/pack', 'data/:frame/:kind/:tile', 'series', 'series/pack']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Numeric'));
+for (const path of ['data-layout', 'data/:frame', 'data/:frame/pack', 'data/:frame/:kind/:tile', 'series', 'series/pack', 'launches/:z/:x/:y']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Numeric'));
 
 function requiredParam(c: Context<Env>, name: string): string {
   const value = c.req.param(name);
@@ -411,6 +412,14 @@ app.get(ROUTES.seriesPack.path, async c => {
     const tag = await sha256Hex(new TextEncoder().encode(order === 'plane' ? `${named}|plane` : named));
     return response(bytes, 'application/octet-stream', m.expiresAt, order === 'plane' ? `series-plane-${tag}` : `series-${tag}`);
   })));
+});
+/** `GET …/launches/8/{x}/{y}`: a tile of the build's launch file. The file lands minutes after the build publishes. */
+get(ROUTES.launches, async c => {
+  const { manifest: m } = await pinnedBuild(c), tile = { z: requiredParam(c, 'z'), x: requiredParam(c, 'x'), y: requiredParam(c, 'y') };
+  return edgeRevalidate(await cached(c.req.raw, m.expiresAt, c.executionCtx, async () => {
+    const { bytes, sha256 } = await launchTile(c.env.BUCKET, m, tile, c.executionCtx, c.req.raw.signal);
+    return response(bytes, 'application/octet-stream', m.expiresAt, sha256);
+  }, 'launches-v1'));
 });
 
 get(

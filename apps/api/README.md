@@ -60,6 +60,7 @@ See the [generated route list](../../docs/reference.md#api-reference) and
   [map data](../../docs/data.md#numeric-wind-map-data).
 - **`/series`** describes the optional [series copy](../../docs/operations.md#series-copy).
   **`/series/pack`** reads chunks across a window of frames.
+- **`/launches/8/{x}/{y}`** returns a tile of the run's [launch file](../../docs/operations.md#launch-file).
 - **`/v1/terrain/ridge/:build`** serves a terrain build's `/manifest` and
   `/:z/:x/:y` tiles independently of the forecast run.
 - **`/provenance`**: returns the run frame index; `?frame=f001` selects one

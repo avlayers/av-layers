@@ -159,6 +159,19 @@ gh workflow run forecast-series.yml --ref main -f environment=production -f mode
   -f build-id=BUILD_ID
 ```
 
+### Launch file
+
+The same workflow writes `launches/v1/{model}/{buildId}.bin`
+([launch-file.ts](../packages/contracts/src/launch-file.ts)): the stars, wind,
+lift and hazard inputs of every named launch for the whole run, served one zoom
+8 tile at a time by `GET .../launches/8/{x}/{y}`. The job skips a build that has
+its file and removes files of builds the pointer no longer retains. Until the
+file lands the route answers 404 `launches-not-ready`. The job summary gives its
+size, reads, time and memory. A job that fails, runs past 90 minutes or is
+displaced by newer runs leaves its run without a file; the second dispatch above
+writes it. To withdraw a file, delete it; cached tiles can last until the build
+expires. After a retired model's last run, delete its `launches/v1/{model}/` files.
+
 ### Lift map delivery
 
 Lift uses numeric `map-data` on the GPU. On a shader failure
@@ -265,7 +278,7 @@ gh workflow run maintenance.yml --ref main -f environment=staging -f model=gfs \
   -f action=cleanup
 ```
 
-- **Storage report**: measures retained/unreferenced builds by part and series
+- **Storage report**: measures retained/unreferenced builds by part, launch files and series
   copies (`report-<env>-<model>` lock).
 
 ```sh
