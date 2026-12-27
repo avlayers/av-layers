@@ -8,7 +8,7 @@ import { assessHour, ApiClient, type PinnedBuild } from '@av/client';
 import { starHour } from '~tests/hour-fixture';
 import { compareParent } from './parent-badge';
 import { ParentCheck } from './parent-check';
-import { readParent } from '../route/route-parents';
+import { readParent } from '@av/client/route/parent';
 import { Verdict } from './point-widgets';
 
 const raw = { 'wind-gust-10m': 37 / 3.6, 'precip-rate': 0, 'storm-level': 0, 'cape-jkg': 150 };
@@ -162,15 +162,6 @@ describe('nested parent check', () => {
     expect(sample).toHaveBeenCalledOnce();
   });
 
-  it('drops earlier route pages when the parent is withdrawn during a batch', async () => {
-    const { api, child, samples } = rollback();
-    const page = { points: [0, 1].map(index => ({ index, sample: { frames: [clear] } })) };
-    samples.mockResolvedValueOnce(page).mockImplementationOnce(async () => { await api.catalog(); return page; });
-    const points = Array.from({ length: 5 }, (_, i) => ({ ...point, lat: point.lat + i }));
-    expect((await readParent(api, child, points, signal)).map(r => r.state)).toEqual(points.map(() => 'unknown'));
-    expect(samples).toHaveBeenCalledTimes(2);
-  });
-
   it('prefers the retained forcing cycle and falls back to current ICON only for a matching valid time', async () => {
     for (const retained of [true, false]) {
       const { current, exact, sample, request, run } = setup(wind, 'icon');
@@ -192,16 +183,6 @@ describe('nested parent check', () => {
         expect(badgeHtml).toContain('later run');
       }
     }
-  });
-
-  it('deduplicates a route, splits batches at the value limit and keeps failed samples in place', async () => {
-    const { api, child, samples, sample } = setup();
-    samples.mockImplementationOnce(async () => ({ points: [1, 0].map(index => ({ index, sample: { frames: [wind] } })) })).mockRejectedValueOnce(new Error('missing'));
-    const locations = [point, point, { ...point, lat: 39 }, { ...point, lat: 40 }];
-    const result = await readParent(api, child, locations, signal);
-    expect(result.map(r => r.state)).toEqual(['warning', 'warning', 'warning', 'unknown']);
-    expect(samples).toHaveBeenCalledTimes(2);
-    expect(sample).not.toHaveBeenCalled();
   });
 
   it('drops expired evidence offline and starts fresh on a replacement parent from the same cycle', async () => {

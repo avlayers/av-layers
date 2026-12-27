@@ -35,7 +35,7 @@ flowchart LR
 - [packages/contracts](../packages/contracts/README.md): wire schemas, model and
   layer definitions, grids, and palettes.
 - [packages/client](../packages/client/README.md): pinned API requests, map
-  transport, and point series controllers.
+  transport, point series controllers, and the route method.
 - [packages/forecast](../packages/forecast/README.md): frame derivation, terrain
   columns, grid sampling, and sample-pack layout.
 - [packages/solar](../packages/solar/README.md): solar position, sunrise/sunset,

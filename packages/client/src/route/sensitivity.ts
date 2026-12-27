@@ -1,11 +1,11 @@
-import { isHazard, routePackHazardValues, type PinnedBuild, type RouteSampleValues } from '@av/client';
-import type { RouteForecast } from './route-forecast';
-import { flightHazards, traverseRouteHazardCells } from './route-hazards';
-import { flightScore, planFlight } from './route-hours';
-import { etaAt, flightMs, nearestFrame, pointAlong, type RouteFrame, type SpeedMode } from './route-model';
-import type { ParentReading } from '../point/parent-forecast';
-import type { RouteProfile } from './route-profile';
-import { crux, integrateRouteSync, parentHazard, warnedParentByFrame, type Verdict } from './route-reading';
+import { isHazard, routePackHazardValues, type RouteSampleValues } from '../client-route.ts';
+import type { PinnedBuild } from '../client-types.ts';
+import type { RouteForecast } from './forecast.ts';
+import { flightHazards, traverseRouteHazardCells } from './hazards.ts';
+import { flightScore, planFlight, type FlownRoute } from './hours.ts';
+import { etaAt, flightMs, nearestFrame, pointAlong, type RouteFrame, type SpeedMode } from './model.ts';
+import type { ParentReading } from './parent.ts';
+import { crux, integrateRouteSync, parentHazard, warnedParentByFrame, type Verdict } from './reading.ts';
 
 export type SensitivityId = 'delay30' | 'delay60' | 'slower';
 
@@ -35,7 +35,7 @@ const MIN_MPS = 5 / 3.6, HOUR_MS = 3_600_000;
 export function evaluateSensitivity(
   forecast: Pick<RouteForecast, 'readIfLoaded'>,
   build: PinnedBuild,
-  profile: RouteProfile,
+  profile: FlownRoute,
   frames: readonly RouteFrame[],
   lost?: ReadonlySet<string>
 ): SensitivityScenario[] {
@@ -87,7 +87,7 @@ export function evaluateSensitivity(
 }
 
 function focusAtM(
-  profile: RouteProfile,
+  profile: FlownRoute,
   samples: readonly { readonly atM: number; readonly etaMs: number }[],
   values: readonly (RouteSampleValues | null)[],
   hazardSpans: readonly { readonly startM: number; readonly hazard: string }[],

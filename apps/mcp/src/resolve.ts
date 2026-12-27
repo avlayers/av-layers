@@ -2,7 +2,7 @@ import { readBoundedBody } from '@av/client';
 import { decodeIndex, matchSites, type Site } from '@av/client/sites';
 import { SITE_INDEX_SHA256, SITE_TILES } from '@av/client/site-version';
 import { sha256Hex } from '@av/contracts';
-import { launchWinds, nearbyLaunches, spotOf, windDirections, type NearLaunch } from './launches.ts';
+import { launchWinds, nearbyLaunches, spotOf, directions, type NearLaunch } from './launches.ts';
 
 export class SiteIndexUnavailable extends Error {}
 
@@ -35,10 +35,10 @@ export async function catalogue(appOrigin: string, caller: AbortSignal) {
 const TILE_DEADLINE_MS = 1500;
 const MAX_NEAR = 8;
 
-type Facing = ReturnType<typeof windDirections> | 'not_available' | 'not_read';
+type Facing = ReturnType<typeof directions> | 'not_available' | 'not_read';
 const facing = (site: Site, winds: Awaited<ReturnType<typeof launchWinds>>): Facing => {
   const wind = winds.winds.get(spotOf(site));
-  return wind ? windDirections(wind) : winds.read(site) ? 'not_available' : 'not_read';
+  return wind ? directions(wind) : winds.read(site) ? 'not_available' : 'not_read';
 };
 const town = ({ name, lat, lon, region, country }: Site) => ({ kind: 'town' as const, name, lat, lon, region, country });
 const launch = (site: Site, wind: Facing) => ({ kind: 'launch' as const, name: site.name, lat: site.lat, lon: site.lon, region: site.region, country: site.country, altitude_msl_m: site.altitude ?? null, wind_directions: wind });
@@ -85,7 +85,7 @@ export async function resolveNear(appOrigin: string, args: { lat: number; lon: n
   // The index under the caller's signal, as a name lookup reads it: the deadline is for the tiles.
   await index(appOrigin, signal);
   const { launches, nearest } = await nearbyLaunches(appOrigin, args, radius, args.country?.toUpperCase(), AbortSignal.any([signal, AbortSignal.timeout(TILE_DEADLINE_MS)]));
-  const shown = (site: NearLaunch) => ({ ...launch(site, site.wind ? windDirections(site) : 'not_available'), distance_km: Math.round(site.distanceKm * 10) / 10 });
+  const shown = (site: NearLaunch) => ({ ...launch(site, site.wind ? directions(site) : 'not_available'), distance_km: Math.round(site.distanceKm * 10) / 10 });
   return {
     radius_km: radius, launches_in_radius: launches.length, candidates: launches.slice(0, MAX_NEAR).map(shown), truncated: launches.length > MAX_NEAR,
     ...(nearest ? { nearest_launch: shown(nearest) } : {}), attribution: ATTRIBUTION

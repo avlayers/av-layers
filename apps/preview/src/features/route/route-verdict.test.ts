@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { UnitSystem } from '@av/client';
-import type { Verdict } from './route-reading';
+import type { Verdict } from '@av/client/route/reading';
 import { verdictBadge } from './route-verdict';
 
 const low = (clearanceM: number | null): Verdict => ({ kind: 'low', clearanceM });

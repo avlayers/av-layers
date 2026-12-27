@@ -1,18 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
-import { routePackHazardValues, routeSampleValues } from '@av/client';
+import { routePackHazardValues, routeSampleValues } from '../client-route.ts';
 import { decodeRoutePack, encodeRoutePack, routePackCells, routePackDays, routePackSurface } from '@av/contracts/route-pack';
 import { northbound, departureBuild, delayedStorm } from '~tests/route-flight-fixture';
-import { RouteForecast } from './route-forecast';
-import { startHours } from './route-hours';
-import { cumulativeM, type RouteFrame, type RouteSample } from './route-model';
-import type { RouteProfile } from './route-profile';
-import { groundArrivalRangeMs, integrateRoute, verdict as routeVerdict } from './route-reading';
-import { evaluateSensitivity } from './route-sensitivity';
+import { RouteForecast } from './forecast.ts';
+import { startHours, type FlownRoute } from './hours.ts';
+import { cumulativeM, type RouteFrame, type RouteSample } from './model.ts';
+import { groundArrivalRangeMs, integrateRoute, verdict as routeVerdict } from './reading.ts';
+import { evaluateSensitivity } from './sensitivity.ts';
 
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
 
-function makeProfile(overrides: Partial<RouteProfile> = {}): RouteProfile {
+function makeProfile(overrides: Partial<FlownRoute> = {}): FlownRoute {
   const cumulative = cumulativeM(northbound);
   const length = cumulative.at(-1)!;
   return {
@@ -21,15 +20,12 @@ function makeProfile(overrides: Partial<RouteProfile> = {}): RouteProfile {
     startMs: Date.parse(departureBuild.manifest.frames[0]!.validTime),
     speedMps: 20 / 3.6,
     speedMode: 'air',
-    buildId: departureBuild.manifest.buildId,
     legSpeedMps: [20 / 3.6],
     legs: [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }],
     samples: [],
     values: [],
     groundAt: [0, length],
     ground: Float32Array.of(500, 500),
-    groundLow: Float32Array.of(500, 500),
-    groundMid: Float32Array.of(500, 500),
     turnpointGround: [500, 500],
     ...overrides
   };
@@ -182,7 +178,7 @@ describe('route sensitivity & ground-average speed', () => {
     const frames: RouteFrame[] = departureBuild.manifest.frames.map(f => ({ id: f.id, validMs: Date.parse(f.validTime) }));
     const profile = makeProfile({
       points, cumulative, speedMps: 36 / 3.6,
-      groundAt: [0, length], ground: Float32Array.of(500, 500), groundLow: Float32Array.of(500, 500), groundMid: Float32Array.of(500, 500), turnpointGround: [500, 500, 500]
+      groundAt: [0, length], ground: Float32Array.of(500, 500), turnpointGround: [500, 500, 500]
     });
     const forecast = new RouteForecast({ routePack: vi.fn() });
     const base = { ...routeSampleValues({ layers: {} }), covered: true, liftMslM: 2500, climbMps: 2, windMps: 0, windFromDeg: 0 };
@@ -269,7 +265,7 @@ describe('route sensitivity & ground-average speed', () => {
 
     const baseProfile = makeProfile({
       points, cumulative, startMs: f0Ms, speedMps: 60 / 3.6,
-      groundAt: [0, length], ground: Float32Array.of(500, 500), groundLow: Float32Array.of(500, 500), groundMid: Float32Array.of(500, 500), turnpointGround: [500, 500],
+      groundAt: [0, length], ground: Float32Array.of(500, 500), turnpointGround: [500, 500],
       samples: [
         { atM: 0, lat: points[0]!.lat, lon: points[0]!.lon, leg: 0, etaMs: f0Ms, frame: 'f0' },
         { atM: length, lat: points[1]!.lat, lon: points[1]!.lon, leg: 0, etaMs: f1Ms, frame: 'f1' }

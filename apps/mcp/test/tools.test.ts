@@ -267,7 +267,7 @@ describe('point', () => {
 describe('catalog', () => {
   it('names the models covering a place, Auto\'s pick there now and the glossary\'s keys, small', async () => {
     const answer = await catalogAnswer(client(), { place }, options);
-    expect(answer).toMatchObject({ auto_pick_now: 'gfs', glossary_keys: expect.arrayContaining(['launch_fit', 'window', 'cloud_regime']) });
+    expect(answer).toMatchObject({ auto_pick_now: 'gfs', glossary_keys: expect.arrayContaining(['launch_fit', 'windows', 'cloud_regime']) });
     expect(answer).not.toHaveProperty('glossary');
     expect(answer).not.toHaveProperty('fields');
     expect(answer.models!.find(row => row.model === 'gfs')).toMatchObject({ covers_place: true });
@@ -278,7 +278,7 @@ describe('catalog', () => {
   it('explains only the words asked, by key or by a name an entry gives', async () => {
     const answer = await catalogAnswer(client(), { place: null, words: ['cloud_regime', 'cross_hours', 'Storm risk', 'not_read', 'flux'] }, options);
     expect(Object.keys(answer)).toEqual(['now_utc', 'glossary', 'unknown_words']);
-    expect(answer.glossary).toMatchObject({ cloud_regime: expect.stringContaining('OD'), window: expect.stringContaining('cross_hours'),
+    expect(answer.glossary).toMatchObject({ cloud_regime: expect.stringContaining('OD'), windows: expect.stringContaining('cross_hours'),
       advisories: expect.stringContaining('storm-risk'), launch_fit: expect.stringContaining('not_read') });
     expect(answer.unknown_words).toEqual(['flux']);
     expect(JSON.stringify(answer).length).toBeLessThan(4096);
@@ -287,7 +287,7 @@ describe('catalog', () => {
   it('explains single-word verdicts, keeps a long list of words under 4 kB and ignores object internals', async () => {
     const verdicts = await catalogAnswer(client(), { place: null, words: ['cross', 'storm', 'Calm'] }, options);
     expect(Object.keys(verdicts.glossary!).sort()).toEqual(['hazards', 'launch_fit']);
-    const many = await catalogAnswer(client(), { place: null, words: ['from_deg', 'storm_level', 'wind_10m', 'hazard_hours', 'window', 'find', 'kept_out', 'hourly-forecast-ends', 'column', 'not_assessed', 'summary', 'dark'] }, options);
+    const many = await catalogAnswer(client(), { place: null, words: ['from_deg', 'storm_level', 'wind_10m', 'hazard_hours', 'windows', 'find', 'kept_out', 'hourly-forecast-ends', 'column', 'not_assessed', 'summary', 'dark'] }, options);
     expect(JSON.stringify(many).length).toBeLessThan(4096);
     expect(many.ask_again!.length).toBeGreaterThan(0);
     const values = await catalogAnswer(client(), { place: null, words: ['lee', 'unchecked', 'airspace'] }, options);

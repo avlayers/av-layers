@@ -1,9 +1,12 @@
-import { routePackHazardValues, timeZoneOffsetMinutesAt, zoneClock, type PinnedBuild, type RouteSampleValues } from '@av/client';
-import { nearestFrame, planSamples, type RouteFrame as Frame, type RouteSample, type SpeedMode, type Turnpoint } from './route-model';
-import { flightHazards, traverseRouteHazardCells } from './route-hazards';
-import { PER_FRAME, RouteForecast } from './route-forecast';
-import type { RouteProfile } from './route-profile';
-import { clearedGround, condition, CONDITIONS, crux, integrateRoute, verdict, type Condition, type GroundLine, type Verdict } from './route-reading';
+import { routePackHazardValues, type RouteSampleValues } from '../client-route.ts';
+import { timeZoneOffsetMinutesAt, zoneClock } from '../client-time.ts';
+import type { PinnedBuild } from '../client-types.ts';
+import { nearestFrame, planSamples, type RouteFrame as Frame, type RouteSample, type SpeedMode, type Turnpoint } from './model.ts';
+import { flightHazards, traverseRouteHazardCells } from './hazards.ts';
+import { PER_FRAME, RouteForecast } from './forecast.ts';
+import type { ParentReading } from './parent.ts';
+import type { RouteHazardSpan } from './hazards.ts';
+import { clearedGround, condition, CONDITIONS, crux, integrateRoute, verdict, type Condition, type GroundLine, type LegWind, type Verdict } from './reading.ts';
 
 /** An hour takes the worst condition over at least this share of its route. */
 const HOUR_SHARE = 0.25;
@@ -107,9 +110,29 @@ export async function readFlight(
 /** The profile owns only a chip with the same departure instant. */
 export const profileStart = (frames: readonly Frame[], starts: readonly string[], startMs: number) => starts.findIndex(id => frames.find(frame => frame.id === id)?.validMs === startMs);
 
-type Flight = Pick<RouteProfile, 'samples' | 'values' | 'legs' | 'legSpeedMps' | 'blockedAtM' | 'hazardSpans' | 'crossedChecksIncomplete'> & {
-  readonly parent?: readonly (NonNullable<RouteProfile['parent']>[number] | undefined)[];
-};
+/** What one flown departure gives: the samples at their arrival hours, each leg's wind and speed, and the hazards crossed. */
+interface Flight {
+  readonly samples: readonly RouteSample[];
+  readonly values: readonly (RouteSampleValues | null)[];
+  readonly legs: readonly LegWind[];
+  /** Average ground speed (m/s) over the reached part of each leg, null for a blocked or unreached leg. */
+  readonly legSpeedMps: readonly (number | null)[];
+  /** Distance along the route (m) where wind blocks progress mid-leg. A blocked leg start uses a null `legSpeedMps` entry. */
+  readonly blockedAtM?: number | null;
+  /** Reached native-cell hazard and missing-data spans traversed independently of chart column spacing. */
+  readonly hazardSpans?: readonly RouteHazardSpan[];
+  readonly crossedChecksIncomplete?: boolean;
+  /** The forcing model's reading at each sample, for nested runs. */
+  readonly parent?: readonly (ParentReading | undefined)[];
+}
+
+/** A flown route over its ground: what the alternatives re-fly from. */
+export interface FlownRoute extends GroundLine, Flight {
+  readonly points: readonly Turnpoint[];
+  readonly startMs: number;
+  readonly speedMps: number;
+  readonly speedMode?: SpeedMode;
+}
 
 /** One verdict and chip for a departure, including crossed hazards, parent warnings and wind blocking progress. */
 export function flightScore(line: GroundLine, { samples, values, legs, legSpeedMps, blockedAtM, hazardSpans, crossedChecksIncomplete, parent }: Flight, speedMps: number, speedMode: SpeedMode = 'air') {

@@ -1,5 +1,5 @@
 import type { Browser, Page } from 'playwright';
-import { encodeRoute } from '../apps/preview/src/features/route/route-model.js';
+import { encodeRoute } from '@av/client/route/model';
 
 /** Viewport dimensions exercised by the compact mobile smoke check. */
 const COMPACT_VIEWPORTS = [

@@ -1,7 +1,7 @@
 import { ForecastClient, hasNativeProfiles, type GeoPoint, type PinnedBuild } from '@av/client';
 import { projectClientManifest } from '@av/contracts/manifest-client';
 import { apiBaseUrl } from '../../app/services';
-import { parentLayers, parentReading, type ParentReading } from '../point/parent-forecast';
+import { parentLayers, parentReading, type ParentReading } from '@av/client/route/parent';
 import { buildCache, deviceDecisions, hasPoint, heldBuilds, keptUntil, openPackStore, readPoint } from './pack-store';
 
 export async function readWithdrawals() {
