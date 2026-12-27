@@ -75,6 +75,17 @@ describe.each<[string, Size]>([
     }
     expect(fitView([[196_000, 131_000]], size, alps).k).toBe(7);
   });
+  it('shows them beside what lies over a small map', () => {
+    const over = { top: 62, right: 26, bottom: 78, left: 58 };
+    const small: Size = { w: 844, h: 300, below: 0, beside: 390 };
+    const points: Pos[] = [
+      [195_900, 130_950],
+      [195_920, 131_050]
+    ];
+    const view = fitView(points, small, alps, { over });
+    const rows = points.map(at => toScreen(view, small, ...at)[1]);
+    expect([Math.min(...rows) > over.top + 15, Math.max(...rows) < small.h - over.bottom - 15]).toEqual([true, true]);
+  });
 });
 
 describe('a map behind two columns', () => {

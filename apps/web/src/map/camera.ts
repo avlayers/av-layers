@@ -159,7 +159,11 @@ export function keepFrame(): void {
   }
   if (!places.length || isInSight || !before || before.free === next.free) return;
   if (points) fitTo(points, now!);
-  else if (before.isInSight && before.of === next.of) bringBack(places);
+  else if (before.isInSight && before.of === next.of) {
+    bringBack(places);
+    /* as good as the screen allows, so they come back again with the next one */
+    last = { ...next, isInSight: true };
+  }
 }
 /** Back to the section of a pane that is open again, or to the one from before all panes. */
 function goBack(): void {

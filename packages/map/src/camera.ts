@@ -94,8 +94,11 @@ export interface Insets {
   readonly bottom: number;
   readonly left: number;
 }
-/** On a small map the points may lie under the insets, or they would be too close together: they get this share of it. */
-const LEAST = 0.5;
+/** On a small map the points get this share of the space between the insets, and of the whole map, or they would be too close together. */
+const LEAST = { free: 0.75, whole: 0.35 };
+/** Space for the points in one direction, px. */
+const roomIn = (all: number, over: number, pad: number): number =>
+  Math.max(all - over - pad, (all - over) * LEAST.free, all * LEAST.whole);
 export const NO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
 /** The view that shows all points, with room around them for names. */
 export function fitView(
@@ -114,8 +117,8 @@ export function fitView(
   const { behind = NO_SIDES } = size;
   const [right, floor] = edges(size);
   const free = right - behind.left - behind.right;
-  const wide = Math.max(free - over.left - over.right - pad * 2, free * LEAST);
-  const high = Math.max(floor - over.top - over.bottom - pad * 1.3, floor * LEAST);
+  const wide = roomIn(free, over.left + over.right, pad * 2);
+  const high = roomIn(floor, over.top + over.bottom, pad * 1.3);
   const k = Math.min(wide / Math.max(x1 - x0, 1), high / Math.max(y1 - y0, 1), max, range.max);
   const view = { x: 0, y: 0, k: Math.max(k, range.min) };
   view.x = (x0 + x1) / 2 + (behind.right + over.right - behind.left - over.left) / 2 / view.k;
