@@ -92,6 +92,13 @@
     background: var(--wm-tile);
     content: '';
   }
+  /* the names are at the upper edge, so their touch target begins above it */
+  .days::after {
+    position: absolute;
+    inset: -7px 0 auto;
+    height: 7px;
+    content: '';
+  }
   .days > button {
     position: relative;
     display: block;
