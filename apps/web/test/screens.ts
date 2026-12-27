@@ -3,7 +3,8 @@ import { xy } from '@av/pilot';
 /** Opens the launch at a position. By its id only a launch on the map is found. */
 const at = (lat: number, lon: number): string => `here:${xy(lat, lon).join()}`;
 const ELFER = at(47.0986, 11.3243);
-const SEEGRUBE = at(47.3052, 11.3774);
+/** Under several airspaces. */
+export const SEEGRUBE = at(47.3052, 11.3774);
 /** A launch by winch, outside of the first view. */
 export const TOW_FIELD = at(47.9651, 11.7713);
 /** The commands that lead from the map to every screen, or the link that opens it. */

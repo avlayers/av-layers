@@ -68,7 +68,7 @@ function marks(paper: Paper, camera: Camera, now: Now, pan: number): string {
   const x = xOf(day)(hour) + (isSliding ? pan * (wide + night) : 0);
   const layers = [
     [smoothstep(0.35, 0.95, zoom), axis(paper, GUTTER) + launchLine(paper, GUTTER + 2)],
-    [opened, lineAt(paper, x)],
+    [opened, roofs(paper) + lineAt(paper, x)],
     [opened * (1 - smoothstep(1.1, 1.6, zoom)), zoom < 1.6 && !isSliding ? dayMarks(paper, camera, ID, now) : ''],
     [smoothstep(1.4, ZOOM.days, zoom), zoom > 1.4 ? daysMarks(paper, camera, ID) : ''],
     [opened, hillSigns(paper, moment.wind)],

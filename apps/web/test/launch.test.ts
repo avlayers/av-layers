@@ -30,7 +30,7 @@ import {
   use,
   withHours
 } from './app.ts';
-import { TOW_FIELD } from './screens.ts';
+import { SEEGRUBE, TOW_FIELD } from './screens.ts';
 import { calm, calmWeek, STORM, type Weather } from './weather.ts';
 
 /** The meteogram of a week in which every hour has this weather. */
@@ -127,24 +127,26 @@ describe('the windgram', () => {
       ['+1k', '+2k', '+3k', '+4k', '+5k', '+6k']
     ]);
   });
-  it('has the highest and the strongest lift that can be used on each of three days', async () => {
-    /* the best lift is while the wind is far over the limit, on the last day all of it */
-    const lifts: Readonly<Record<number, readonly [top: number, climb: number, speed?: number]>> = {
-      13: [2300, 3.4],
-      15: [3600, 5, 120]
-    };
+  it('has the highest and the strongest lift of each of three days, and their airspace', async () => {
+    const lifts: Readonly<Record<number, readonly [top: number, climb: number]>> = { 13: [2300, 3.4], 15: [3600, 3] };
     use(
       eachHour((hour, t) => {
-        const [top, climb, speed = 3] = t < 48 ? (lifts[t % 24] ?? [2500, 2]) : [2900, 4, 120];
-        return calm(hour, { speed, lift: { ...hour.lift, top, climb } });
+        const [top, climb] = t < 48 ? (lifts[t % 24] ?? [2500, 2]) : [2900, 4];
+        return calm(hour, { lift: { ...hour.lift, top, climb } });
       })
     );
     await open('open:elfer', 'span:3');
     const tops = textsOf('.story .number[data-lift]');
     expect([tops, textsOf('.story .climb-number')]).toEqual([
-      ['2500', '2500', '2900'],
+      ['3600', '3600', '2900'],
       ['3.4', '3.4', '4.0']
     ]);
+    await go('back', SEEGRUBE, 'span:3');
+    const zones = (): readonly string[] => textsOf('.story .on-zone');
+    const three = zones();
+    await go('span:1');
+    expect(three.length).toBeGreaterThan(0);
+    expect(zones()).toEqual(three);
   });
   it('keeps its three days while the open one is among them', async () => {
     const days = (): readonly string[] => textsOf('.story .day-name');
