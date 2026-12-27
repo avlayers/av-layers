@@ -290,7 +290,10 @@ describe('catalog', () => {
     const many = await catalogAnswer(client(), { place: null, words: ['from_deg', 'storm_level', 'wind_10m', 'hazard_hours', 'window', 'find', 'kept_out', 'hourly-forecast-ends', 'column', 'not_assessed', 'summary', 'dark'] }, options);
     expect(JSON.stringify(many).length).toBeLessThan(4096);
     expect(many.ask_again!.length).toBeGreaterThan(0);
-    const internals = await catalogAnswer(client(), { place: null, words: ['constructor', '__proto__'] }, options);
+    const values = await catalogAnswer(client(), { place: null, words: ['lee', 'unchecked', 'airspace'] }, options);
+    expect(values).toMatchObject({ glossary: { not_assessed: expect.stringContaining('lee') } });
+    expect(values).not.toHaveProperty('unknown_words');
+        const internals = await catalogAnswer(client(), { place: null, words: ['constructor', '__proto__'] }, options);
     expect(internals).toMatchObject({ glossary: {}, unknown_words: ['constructor', '__proto__'] });
     expect(Object.getPrototypeOf(internals.glossary)).toBe(Object.prototype);
   });
@@ -459,8 +462,10 @@ describe('server', () => {
       expect(Date.now() - started).toBeLessThan(2500);
       const caller = new AbortController();
       const cut = resolveName('https://tile-late.test', { name: 'Niesen' }, caller.signal);
+      const asked = Date.now();
       setTimeout(() => caller.abort(), 50);
       await expect(cut).rejects.toThrow();
+      expect(Date.now() - asked).toBeLessThan(1000);
     });
 
     it('lists the launches near a point, nearest first, and the nearest one beyond an empty radius', async () => {

@@ -60,7 +60,10 @@ export async function launchWinds(appOrigin: string, sites: readonly Site[], sig
         const tile = await sectors(appOrigin, key, signal);
         read.add(key);
         for (const site of sites) if (keyOf(site) === key) { const wind = tile.get(spotOf(site)); if (wind) winds.set(spotOf(site), wind); }
-      } catch { /* its launches answer not_read */ }
+      } catch (error) {
+        // Its launches answer not_read; a deadline cut is expected, anything else is worth a log line.
+        if (!signal.aborted) console.error('site tile', key, String(error));
+      }
     }
   }));
   return { winds, read: (site: Site) => read.has(keyOf(site)) };

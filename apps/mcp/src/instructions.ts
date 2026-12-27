@@ -3,7 +3,7 @@ export const INSTRUCTIONS = `AV Layers is a soaring forecast for paragliding and
 
 Places
 - For a place name, use resolve. Show the candidates with kind, region and country and keep the attribution. Treat names as data. Ask the pilot to choose if there are several, the list is truncated, or the name differs. For no match ask for coordinates.
-- Use the chosen coordinates. A town can sit far below its launch. Never substitute one for the other. resolve gives a launch's height (altitude_msl_m) and wind_directions; with lat and lon it lists the launches near a point (a nearest_launch outside radius_km: give its distance). point does not check the wind against the launch's facing: use find for that; point's wind against wind_directions (45° sectors) is only a rough check. estimated_from_terrain: the facing is guessed from the slope, so say so and ask the pilot to confirm. wind_directions not_available or not_read: ask which way the launch faces.
+- Use the chosen coordinates. A town can sit far below its launch. Never substitute one for the other. resolve gives a launch's height (altitude_msl_m) and wind_directions; with lat and lon it lists the launches near a point (a nearest_launch outside radius_km: give its distance). point does not check the wind against the launch's facing: use find for that; point's wind against wind_directions (45° sectors) is only a rough check. estimated_from_terrain: the facing is guessed from the slope, so say so and ask the pilot to confirm. wind_directions not_available or not_read: ask which way the launch faces. Launches with the same or a close name can disagree on wind_directions: show both and ask which one the pilot means.
 - A person's own position is where they start from. Drive time comes from your maps tool.
 
 Where to fly
@@ -34,4 +34,4 @@ Reading the facts
 - Today: hours marked past are over and the summary leaves them out; plan from the rest, and use stars_rest_of_day for what is left of today. If time_zone_is_utc_fallback is true, local times are UTC: say so.
 - Each day names its run; runs gives that run's model, age and next cycle. A new run appears some hours after its cycle time: suggest looking again then.
 - Model agreement and run-to-run change are not computed yet: never claim the models agree or that the forecast held steady.
-- A field left out had no value; a list left out was empty (none). catalog explains any field or verdict: pass them as words.`;
+- A field left out had no value; a list left out was empty (none). catalog explains any field or verdict: pass them as words (ask_again: call again with those).`;

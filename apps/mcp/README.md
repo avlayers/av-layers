@@ -44,9 +44,10 @@ Each isolate reads the [versioned site index](../preview/src/features/sites/READ
 from `AV_APP_ORIGIN` on demand. One verified index stays warm. Missing or
 mismatched releases during deploy or rollback make only `resolve` and `find` unavailable.
 The next lookup retries. A cold or warm lookup costs one unit.
-`resolve` also reads the launches' z6 site tiles from there, at most 4 at a
-time under a 1.5 s deadline; a tile that fails or is late answers
-`wind_directions: "not_read"`, never an error, and costs nothing more.
+A name lookup also reads its launches' z6 site tiles from there, 4 at a time
+under a 1.5 s deadline; a failed or late tile answers `wind_directions:
+"not_read"`. Near mode reads its tiles under the same deadline, and a failure
+there is the catalogue-unavailable error. Tiles cost nothing more.
 
 [`find`](src/find.ts) reads the run's [launch file](../../docs/operations.md#launch-file),
 one zoom 8 tile at a time, and falls back to the newest earlier run that has
