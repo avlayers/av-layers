@@ -18,13 +18,19 @@ export function nextHour(t: number, step: Step): number {
 }
 let before = NaN;
 let step: Step = 1;
-/** Runs in every frame of the map. Waits for everything on the screen, and does not go on after a failure. */
+/** The view and the hour that load in advance. */
+let ahead = '';
+/** Runs in every frame of the map. Begins after everything on the screen has loaded, and does not go on after a failure. */
 export function lookAhead(): void {
   const t = mapHour();
   if (t !== before) {
     step = t < before ? -1 : 1;
     before = t;
   }
-  if (isSavingData() || launchHoursReading(t).state !== 'ready' || isScreenLoading()) return;
-  viewFeed().launchHours(viewBox(), msOf(nextHour(t, step)), chosen());
+  if (isSavingData() || launchHoursReading(t).state !== 'ready') return;
+  const next = msOf(nextHour(t, step));
+  const wanted = [...viewBox(), next].join();
+  if (wanted !== ahead && isScreenLoading()) return;
+  ahead = wanted;
+  viewFeed().launchHours(viewBox(), next, chosen());
 }
