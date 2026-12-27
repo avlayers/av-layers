@@ -41,16 +41,18 @@ interface Entry {
 interface Kind {
   /** Ordered by the last read. */
   readonly entries: Map<string, Entry>;
+  readonly max: number;
   readonly limiter: Limiter | null;
 }
 
 /** Delay before a request while the time is dragged, for `wait`, ms. */
 export const DELAY_MS = 90;
-/** What was read within this time before the last draw is visible. A waiting request this much older than the newest one for the same was skipped, ms. */
-const VISIBLE_MS = 1500;
+/** A waiting request this much older than the newest one for the same was skipped, ms. */
 const SKIPPED_MS = 60;
 const MAX = 40;
-/** Answers without a reader are removed this long after a draw, ms. The page and the map are drawn in two frames. */
+/** The map is drawn after the page, within this time also on a slow phone, ms. */
+const DRAWN_MS = 1500;
+/** Pause before answers without a reader are removed, ms. */
 const TRIM_MS = 250;
 /** Pauses before a failed request is repeated, ms. */
 const PAUSES = [2000, 5000, 15_000, 30_000, 60_000] as const;
@@ -88,10 +90,9 @@ export class RequestCache {
   private isNotifying = false;
   /** Start of the current series of reads. All of them have this time, however long it takes. Null between two of them. */
   private seriesStart: number | null = null;
-  /** Start of the last draw of the whole page, ms. */
-  private drawnAt = -Infinity;
-  /** Kinds with a new request, and their greatest number of answers. */
-  private readonly toTrim = new Map<Kind, number>();
+  /** Start of the last draw of the whole page, and of the one before it, ms. */
+  private drawnAt = 0;
+  private drawnBefore = 0;
   private trimTimer: ReturnType<typeof setTimeout> | undefined;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   /** The requests of a running `prefetch`, and all answers that must stay until it ends. */
@@ -121,14 +122,16 @@ export class RequestCache {
 
   /** Starts a draw of the whole page. Reads of single parts, timers and calculations between two draws do not make the others invisible. */
   beginDraw(): void {
-    this.drawnAt = this.clock();
+    this.seriesStart = null;
+    this.drawnBefore = this.drawnAt;
+    this.drawnAt = this.readTime();
   }
   read<T>(name: string, key: string, load: Load<T>, options: ReadOptions<T> = {}): Reading<T> {
     const now = this.readTime();
-    const kind = this.kindOf(name, options.atOnce);
+    const kind = this.kindOf(name, options);
     const { entries } = kind;
     const held = entries.get(key);
-    if (!held) this.trimLater(kind, options.max ?? MAX);
+    if (!held) this.trimLater();
     /* the reads of `prefetch` do not count, because its answers are not visible */
     const lastRead = this.prefetched ? (held?.lastRead ?? -Infinity) : now;
     const last = { load: load as Load<unknown>, options: options as ReadOptions<unknown>, lastRead };
@@ -150,31 +153,31 @@ export class RequestCache {
   }
   /** Keys and answers of a kind. */
   held<T>(name: string): readonly (readonly [key: string, value: T])[] {
-    return [...this.kindOf(name).entries].flatMap(([key, { reading }]) =>
+    return [...this.entriesOf(name)].flatMap(([key, { reading }]) =>
       reading.state === 'ready' ? [[key, reading.value as T] as const] : []
     );
   }
   /** Replaces an answer by a newer one. */
   replace(name: string, key: string, value: unknown): void {
-    const entry = this.kindOf(name).entries.get(key);
+    const entry = this.entriesOf(name).get(key);
     if (entry?.reading.state !== 'ready') return;
     entry.reading = ready(value);
     this.notify();
   }
   /** Removes an answer, so that the next read requests it again. */
   forget(name: string, key: string): void {
-    const { entries } = this.kindOf(name);
+    const entries = this.entriesOf(name);
     if (!entries.has(key)) return;
     this.remove(entries, key);
     this.notify();
   }
-  /** Removes all answers of some kinds that are not visible. Returns whether there were any. */
+  /** Removes all answers of some kinds that the last draw has not read. Returns whether there were any. */
   clearHidden(names: readonly string[]): boolean {
     let isAny = false;
     for (const name of names) {
-      const { entries } = this.kindOf(name);
+      const entries = this.entriesOf(name);
       for (const [key, entry] of [...entries]) {
-        if (this.isNeeded(entry)) continue;
+        if (this.pinned.has(entry) || entry.lastRead >= this.drawnAt) continue;
         this.remove(entries, key);
         isAny = true;
       }
@@ -243,30 +246,33 @@ export class RequestCache {
     for (const entry of entries) this.pinned.add(entry);
     return [...entries];
   }
-  private kindOf(name: string, atOnce?: number): Kind {
+  private entriesOf(name: string): Kind['entries'] {
+    return this.kinds.get(name)?.entries ?? new Map<string, Entry>();
+  }
+  private kindOf(name: string, { max = MAX, atOnce }: Pick<ReadOptions<never>, 'max' | 'atOnce'>): Kind {
     const held = this.kinds.get(name);
     if (held) return held;
-    const kind = { entries: new Map<string, Entry>(), limiter: atOnce ? new Limiter(atOnce) : null };
+    const kind = { entries: new Map<string, Entry>(), max, limiter: atOnce ? new Limiter(atOnce) : null };
     this.kinds.set(name, kind);
     return kind;
   }
+  /** The last draw has read it. As long as that may not be complete, the one before counts as well. */
   private isVisible({ lastRead }: Entry): boolean {
-    return this.drawnAt - lastRead <= VISIBLE_MS;
+    return lastRead >= (this.clock() - this.drawnAt > DRAWN_MS ? this.drawnAt : this.drawnBefore);
   }
   private isNeeded(entry: Entry): boolean {
     return this.pinned.has(entry) || this.isVisible(entry);
   }
-  /** Only after a draw is it known which answers it has read. */
-  private trimLater(kind: Kind, max: number): void {
-    this.toTrim.set(kind, max);
+  private trimLater(): void {
     this.trimTimer ??= setTimeout(() => {
       this.trimTimer = undefined;
-      for (const [{ entries }, most] of this.toTrim) this.trim(entries, most);
-      this.toTrim.clear();
+      for (const kind of this.kinds.values()) this.trim(kind);
+      /* those that the last draw did not read: whether the map still needs them is known after it is drawn */
+      if (this.allEntries().some(({ running, lastRead }) => running && lastRead < this.drawnAt)) this.trimLater();
     }, TRIM_MS);
   }
-  /** Cancels requests without a reader, and removes the oldest answers. */
-  private trim(entries: Kind['entries'], max: number): void {
+  /** Cancels requests without a reader, so that they do not slow down the others, and removes the oldest answers. */
+  private trim({ entries, max }: Kind): void {
     for (const [key, entry] of [...entries])
       if (!this.isNeeded(entry) && (entry.running || entries.size > max)) this.remove(entries, key);
   }

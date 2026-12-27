@@ -271,14 +271,31 @@ describe('the cache', () => {
     const drop = vi.fn();
     const { calls, load } = byHand<string>();
     draw(() => requests.read('a', 'old', load, { release: drop }));
-    await pass(2000);
-    draw(() => requests.read('a', 'new', async () => 'now', { release: drop }));
+    for (let i = 0; i < 2; i++) {
+      await settle();
+      draw(() => requests.read('b', 'new', async () => 'now'));
+    }
     await pass(300);
     expect(calls[0]!.signal.aborted).toBe(true);
     calls[0]!.done('late');
     await settle();
     expect(drop.mock.calls).toEqual([['late']]);
     expect(requests.read('a', 'old', load)).toBe(LOADING);
+  });
+  it('cancels them without another draw as well, once the last one is complete', async () => {
+    const { calls, load } = byHand<string>();
+    draw(() => requests.read('a', 'old', load));
+    await settle();
+    draw(() => requests.read('a', 'new', load));
+    const isAborted = [];
+    for (let i = 0; i < 2; i++) {
+      await pass(1000);
+      isAborted.push(calls.map(({ signal }) => signal.aborted));
+    }
+    expect(isAborted).toEqual([
+      [false, false],
+      [true, false]
+    ]);
   });
   it('keeps the requests of the next draw after a long pause without draws', async () => {
     const { calls, load } = byHand<string>();
