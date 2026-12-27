@@ -1,4 +1,4 @@
-/** The verdict of a saved line for its list: from map data at a few points of the line, each at the hour it is reached. */
+/** The verdict of a saved line for its list: from map data at a few points, each at the hour it is reached, over a coarse terrain. */
 import { known, type Standing } from '@av/feed';
 import {
   airOver,
@@ -23,11 +23,13 @@ import { chosen, feed } from '../core/feed.ts';
 import { limitsNow } from '../core/limits.ts';
 import { S } from '../core/state.ts';
 import { launchOfTurnpoint } from '../core/placeat.ts';
-import { flightKey, zonesOf } from './flight.ts';
+import { flightKey, reliefOf, zonesOf } from './flight.ts';
 
 /** Distance between two points, m, and the greatest number of them. */
 const EVERY_M = 7000;
 const MAX_STOPS = 8;
+/** Resolution of the terrain, m. Routes of one region share its tiles. */
+const GRID = 250;
 
 function hourOn(place: Standing, ms: number): Hour | null | undefined {
   const hours = known(feed().hoursAt([place], ms, chosen()));
@@ -43,15 +45,16 @@ function judge(points: readonly Pos[]): Settled {
     const hours = Math.min(i * every, length) / speed / 3600;
     return { at, hour: hourOn((i === 0 && launch) || latLon(at), fullHour(S.t + hours)) };
   });
-  if (stops.some(({ hour }) => hour === undefined)) return WAITING;
-  if (stops.every(({ hour }) => hour === null)) return NO_CALL;
+  const relief = known(reliefOf(points, GRID));
+  if (relief === undefined || stops.some(({ hour }) => hour === undefined)) return WAITING;
+  if (!relief || stops.every(({ hour }) => hour === null)) return NO_CALL;
   const nearest = (at: Pos) => minBy(stops, one => distance(one.at, at))!;
   const country: Country = {
-    groundAt: at => nearest(at).hour?.ground ?? null,
+    groundAt: at => relief.at(...at),
     airAt(at) {
-      const { at: near, hour } = nearest(at);
+      const { hour } = nearest(at);
       /* the weather between the points is not known, so only a no is certain */
-      return hour ? airOver({ ...hour, rough: true }, latLon(near)) : null;
+      return hour ? airOver({ ...hour, rough: true }, latLon(at)) : null;
     }
   };
   const start = launch ? assessHour(launch, stops[0]!.hour).call : openCall('start-unchecked');

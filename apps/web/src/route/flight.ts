@@ -33,7 +33,8 @@ const startNow = (): number => timeOf('route');
 /** Margin around a line that is loaded, world units, and resolution of the ground, m. */
 const MARGIN = 60;
 const GRID = 90;
-export const reliefOf = (points: readonly Pos[]): Reading<Relief> => feed().relief(boxOf(points, MARGIN), GRID);
+export const reliefOf = (points: readonly Pos[], grid = GRID): Reading<Relief> =>
+  feed().relief(boxOf(points, MARGIN), grid);
 /** While the line is dragged the forecast stays the one of the line before, so the movement needs no requests. */
 function airOf(points: readonly Pos[]): Reading<Along> {
   const { isDragged, history } = S.route;

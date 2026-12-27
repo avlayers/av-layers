@@ -1,7 +1,18 @@
 /** Routes: the weather at every place on the way at the hour it is reached. */
 import { describe, expect, it, vi } from 'vitest';
 import { blank, LOADING, mapReading, valueOf, type Feed } from '@av/feed';
-import { distance, isDark, kmh, latLon, lengthOf, passingAt, pointName, WAITING, type Pos } from '@av/pilot';
+import {
+  distance,
+  isDark,
+  kmh,
+  latLon,
+  lengthOf,
+  passingAt,
+  pointName,
+  WAITING,
+  type Pos,
+  type Settled
+} from '@av/pilot';
 import { blow } from '../../../packages/pilot/test/noon.ts';
 import { rows, type Row } from '../src/board/rows.ts';
 import { assessNow } from '../src/core/assessment.ts';
@@ -11,6 +22,7 @@ import { S } from '../src/core/state.ts';
 import { hourOf, lastHour } from '../src/core/time.ts';
 import { drawnColours } from '../src/map/colours.ts';
 import { mapStage } from '../src/map/MapView.tsx';
+import { briefCall } from '../src/route/brief.ts';
 import { flight, landsAt, routeNow, verdictAlong, wingNow } from '../src/route/flight.ts';
 import { waveThrough, windAt } from '../src/route/wave/cut.ts';
 import { wavePicture } from '../src/route/wave/picture.ts';
@@ -95,6 +107,18 @@ describe('the verdict', () => {
     const isLate = late.map(({ reason }) => reason === 'dark');
     expect(isLate).toEqual(late.map(({ middle, t }) => isDark(latLon(middle), msOf(t))));
     expect(new Set(isLate).size).toBe(2);
+  });
+  it('in the list of saved routes is the one that the route has once it is open', async () => {
+    for (const t of [NOON - 1, 24 + NOON, 48 + NOON + 2]) {
+      await open('route', 'route-page:saved');
+      S.t = t;
+      await settle();
+      const verdictsOf = (judge: (points: readonly Pos[]) => Settled) =>
+        S.routes.map(({ name, points }) => `${name}: ${judge(points).verdict}`);
+      verdictsOf(verdictAlong);
+      await settle();
+      expect(verdictsOf(briefCall)).toEqual(verdictsOf(verdictAlong));
+    }
   });
   it('in the list of saved routes has the weather of every place at the hour it is reached', async () => {
     await open();
