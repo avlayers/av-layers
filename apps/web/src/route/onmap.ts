@@ -113,8 +113,10 @@ function drawRoute(stage: Stage, points: readonly Pos[], flown: Flight | null): 
 }
 
 /* ---- the marks ---- */
-/** Turnpoints have times from this scale on, px per unit. Legs longer than this have a handle in the middle, px. */
+/** Turnpoints have times from this scale on, px per unit, unless the wing with its own time is this close, px. */
 const TIMES_FROM = 0.5;
+const AT_WING = 48;
+/** Legs longer than this have a handle in the middle, px. */
 const LONG = 70;
 /** Half the size of that handle, px. */
 const MIDDLE = 9;
@@ -130,10 +132,12 @@ function turnMark(i: number, flown: Flight | null): Extra {
   const base = { id: `turn-${i}`, at: points[i]!, kind: 'turn', act: `route-pick:${i}`, on: selected === i } as const;
   if (i === 0) return { ...base, art: iconSvg('glide', 'sm'), name: 'Start' };
   const isLast = i === points.length - 1;
+  const wing = wingNow();
+  const isFree = !wing || pixels(wing.at, base.at) > AT_WING;
   return {
     ...base,
     ...(isLast ? { art: iconSvg('flag', 'xs') } : { text: String(i) }),
-    ...(clock !== null && S.map.k > TIMES_FROM ? { label: clock } : {}),
+    ...(clock !== null && isFree && S.map.k > TIMES_FROM ? { label: clock } : {}),
     name: `Turnpoint ${i}${clock === null ? '' : `, ${clock}`}`
   };
 }
