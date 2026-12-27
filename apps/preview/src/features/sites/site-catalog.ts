@@ -143,6 +143,17 @@ export class SiteCatalog {
   /** Whether the search index has arrived. */
   get worldLoaded(): boolean { return this.world !== null; }
 
+  /** Saved places upgraded with catalog launch metadata where loaded. */
+  savedSites(): readonly Site[] {
+    return this.saved.map(site => this.launchAt(site) ?? site);
+  }
+
+  /** Whether tile `key` has been decoded and cached. */
+  hasLoadedTile(key: number): boolean {
+    const known = this.tiles.get(key);
+    return Boolean(known && typeof known === 'object' && 'name' in known);
+  }
+
   /** Resolves one tile asynchronously, returning its launches (or empty on failure). */
   loadTile(key: number): Promise<readonly Site[]> {
     if (!hasSiteTile(key)) return Promise.resolve([]);

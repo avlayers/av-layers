@@ -5,7 +5,7 @@ import type { ChannelView, MapChannel } from '../../channels/channel';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { removeStyle, sitesBeforeId, SITE_DOT_LAYER_ID } from '../sky/sky-layer-order';
 import { paraglidingExcludedName } from '@av/client/sites';
-import { shortenSiteLabel, tilesFor, type Site, type SiteCatalog } from './site-catalog';
+import { shortenSiteLabel, tileKey, tilesFor, type Site, type SiteCatalog } from './site-catalog';
 import { hazardDotIcon, starIcon, weatherIcon, wingIcon } from './site-icon';
 import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, LAUNCH_GREEN, LAUNCH_INK, UNKNOWN_RING, launchFit, siteMarksVersion, type LaunchFit, type LaunchWind } from './launch-fit';
 import { metresPerPixel } from '../map/mercator';
@@ -89,6 +89,8 @@ export class SitesChannel implements MapChannel {
   private fitFor: LaunchWind | null = null;
   /** Launches in `fits` classified without the wind aloft or the launch gust. */
   private readonly partial = new Set<number>();
+  private readonly deliveredTiles = new Set<number>();
+  private readonly inFlightTiles = new Set<number>();
 
   /**
    * `snapPx` is the click radius in CSS pixels: wider for touch. `onSites` runs after each tile's launches arrive. `wind` is
@@ -264,7 +266,9 @@ export class SitesChannel implements MapChannel {
     for (const site of sites) {
       const id = this.idOf(site);
       if (seen.has(id)) continue;
-      seen.add(id); out.push(this.feature(site, id));
+      seen.add(id);
+      if (this.catalog.hasLoadedTile(tileKey(site.lat, site.lon)) && this.catalog.launchAt(site)) this.fromTile.add(id);
+      out.push(this.feature(site, id));
     }
     return out;
   }
@@ -289,47 +293,57 @@ export class SitesChannel implements MapChannel {
   };
 
   private request(keys: readonly number[]): void {
-    this.catalog.want(keys, sites => {
-      if (this.destroyed) return;
-      const source = this.map.getSource<GeoJSONSource>(SOURCE);
-      if (source) {
-        const add = [], update = [], seen = new Set<number>();
-        for (const site of sites) {
-          const key = spotKey(site), existing = this.ids.get(key);
-          if (existing !== undefined) {
-            if (seen.has(existing)) continue;
-            seen.add(existing);
-            const wasTile = this.fromTile.has(existing);
-            this.fromTile.add(existing);
-            if (!wasTile) {
-              // Upgrade a saved placeholder with the tile's launch data. A row with no name keeps the saved title.
-              const prior = this.placed[existing];
-              const keptWind = !site.wind && prior?.wind !== undefined ? { wind: prior.wind, ...(prior.windEstimated ? { windEstimated: true as const } : {}) } : {};
-              const next = site.name || !prior?.name ? site : { ...site, name: prior.name, ...(prior.own ? { own: true as const } : {}), ...keptWind };
-              this.placed[existing] = next;
-              this.fits.delete(existing);
-              this.partial.delete(existing);
-              update.push(this.diff(next, existing));
-            }
-          } else {
-            const id = this.idOf(site);
-            seen.add(id);
-            this.fromTile.add(id);
-            add.push(this.feature(site, id));
+    for (const key of keys) {
+      if (this.deliveredTiles.has(key) || this.inFlightTiles.has(key)) continue;
+      this.inFlightTiles.add(key);
+      void this.catalog.loadTile(key).then(sites => {
+        this.inFlightTiles.delete(key);
+        if (this.destroyed || !this.catalog.hasLoadedTile(key) || this.deliveredTiles.has(key)) return;
+        this.deliveredTiles.add(key);
+        this.applyTileSites(sites);
+      });
+    }
+  }
+
+  private applyTileSites(sites: readonly Site[]): void {
+    const source = this.map.getSource<GeoJSONSource>(SOURCE);
+    if (source) {
+      const add = [], update = [], seen = new Set<number>();
+      for (const site of sites) {
+        const key = spotKey(site), existing = this.ids.get(key);
+        if (existing !== undefined) {
+          if (seen.has(existing)) continue;
+          seen.add(existing);
+          const wasTile = this.fromTile.has(existing);
+          this.fromTile.add(existing);
+          if (!wasTile) {
+            // Upgrade a saved placeholder with the tile's launch data. A row with no name keeps the saved title.
+            const prior = this.placed[existing];
+            const keptWind = !site.wind && prior?.wind !== undefined ? { wind: prior.wind, ...(prior.windEstimated ? { windEstimated: true as const } : {}) } : {};
+            const next = site.name || !prior?.name ? site : { ...site, name: prior.name, ...(prior.own ? { own: true as const } : {}), ...keptWind };
+            this.placed[existing] = next;
+            this.fits.delete(existing);
+            this.partial.delete(existing);
+            update.push(this.diff(next, existing));
           }
-        }
-        if (add.length || update.length) source.updateData({ ...(add.length ? { add } : {}), ...(update.length ? { update } : {}) });
-      } else {
-        for (const site of sites) {
+        } else {
           const id = this.idOf(site);
+          seen.add(id);
           this.fromTile.add(id);
-          this.placed[id] = site;
+          add.push(this.feature(site, id));
         }
-        this.install();
       }
-      this.refit();
-      this.onSites();
-    });
+      if (add.length || update.length) source.updateData({ ...(add.length ? { add } : {}), ...(update.length ? { update } : {}) });
+    } else {
+      for (const site of sites) {
+        const id = this.idOf(site);
+        this.fromTile.add(id);
+        this.placed[id] = site;
+      }
+      this.install();
+    }
+    this.refit();
+    this.onSites();
   }
 
   private readonly install = (): void => {
