@@ -9,13 +9,15 @@ import type { Frame } from './paper.ts';
 interface WindMarks {
   readonly hours: readonly number[];
   readonly heights: readonly number[];
+  /** Whether nothing else is at a place of the picture, px. */
+  readonly hasRoom?: (x: number, y: number) => boolean;
 }
 type Scales = Pick<Frame, 'x' | 'y' | 'strain'>;
 export function paintWind({ airs }: Day, place: Place, { x, y, strain }: Scales, marks: WindMarks): string {
-  const { hours, heights } = marks;
+  const { hours, heights, hasRoom = () => true } = marks;
   const mark = ({ hour }: Air, t: number, z: number): string => {
     const wind = windAt(hour, z);
-    if (!wind || z < hour.ground - 50) return '';
+    if (!wind || z < hour.ground - 50 || !hasRoom(x(t), y(z))) return '';
     const verdict = verdictOf(strain(z, wind.speed));
     return barb(x(t), y(z), wind, { halo: true, verdict: verdict !== 'ok' && verdict, south: place.lat < 0 });
   };

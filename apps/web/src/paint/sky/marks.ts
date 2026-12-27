@@ -12,10 +12,12 @@ import { dayLabel } from '../../core/clock.ts';
 import { cursorOver } from '../../core/cursor.ts';
 import { format, heightText } from '../../core/format.ts';
 import { dayHours, MIDDAY } from '../../core/time.ts';
+import { momentOf } from '../moment.ts';
 import { airOfDay, placeOf, strainAt } from '../place.ts';
 import { ring, timeLine } from '../sheet.ts';
 import type { Camera, Shot } from './camera.ts';
 import { climbChip, climbRow, coverRow, groundNumber, warmthRow } from './edges.ts';
+import { isInLift } from './ladder.ts';
 import { hourStep, windHeights, type Paper } from './paper.ts';
 
 /** The line of the current time. */
@@ -32,8 +34,9 @@ const FREE = { beside: 26, ladder: 70 };
 export function dayWinds(paper: Paper, camera: Camera, { day, hour }: Pick<Shot, 'day' | 'hour'>): string {
   const { spot } = paper;
   const x = camera.xOf(day);
+  const now = { x: x(hour), side: sideAt(hour), now: momentOf(spot, day * 24 + hour) };
   const isFree = (at: number): boolean => {
-    const away = (x(at) - x(hour)) * sideAt(hour);
+    const away = (x(at) - now.x) * now.side;
     return away <= -FREE.beside || away >= FREE.ladder;
   };
   const every = hourStep(x(1) - x(0));
@@ -44,7 +47,8 @@ export function dayWinds(paper: Paper, camera: Camera, { day, hour }: Pick<Shot,
     { x, y: paper.y, strain: strainAt(spot) },
     {
       hours,
-      heights: windHeights(paper)
+      heights: windHeights(paper),
+      hasRoom: (...at) => !isInLift(paper, now, at)
     }
   );
 }

@@ -1,7 +1,7 @@
 /** The wind by height as a column of chips, and beside the time line also the top of the lift. */
 import { isLifting, windVerdict } from '@av/pilot';
 import { verdictOf, type Wind } from '@av/sky';
-import { placed, words } from '@av/sky/svg';
+import { placed, widthOf, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
 import { format, heightText } from '../../core/format.ts';
 import { limitsNow } from '../../core/limits.ts';
@@ -46,6 +46,24 @@ export function winds(paper: Paper, { x, side, t, now }: Line, margin: Margin): 
     .map(({ art }) => art)
     .join('');
 }
+/** Distance of the numbers of the lift from the time line, px. */
+const BESIDE = 17;
+/** The room of these numbers above and below the top of the lift, and that of a barb around its place, px. */
+const ABOVE = 14;
+const BELOW = 18;
+const BARB = 10;
+/** Whether a barb at a place would be in the numbers of the lift. */
+export function isInLift(
+  { spot, y }: Paper,
+  { x, side, now }: Omit<Line, 't'>,
+  at: readonly [number, number]
+): boolean {
+  if (!isLifting(now)) return false;
+  const away = (x - at[0]) * side;
+  const down = at[1] - y(now.top);
+  const wide = BESIDE + widthOf(heightText(now.top, spot), 'base');
+  return away > 0 && away < wide + BARB && down > -ABOVE - BARB && down < BELOW + BARB;
+}
 /** The cloud base has a number if it is this far below the top of the lift, px. */
 const OWN_BASE = 31;
 function lift({ spot, scale, y }: Paper, { x, side, now }: Line): string {
@@ -56,8 +74,12 @@ function lift({ spot, scale, y }: Paper, { x, side, now }: Line): string {
   const hasBase = base !== null && y(top) - y(base) > OWN_BASE && base < scale.hi - 60;
   return (
     placed({ x, y: at - 5 }, wing(1.25)) +
-    words('number', x - side * 17, at - 1, heightText(top, spot), { ...anchor, size: 'base', lift: liftStep(climb) }) +
-    words('number', x - side * 17, at + 14, format().climb(climb), { ...anchor, size: 'sm' }) +
+    words('number', x - side * BESIDE, at - 1, heightText(top, spot), {
+      ...anchor,
+      size: 'base',
+      lift: liftStep(climb)
+    }) +
+    words('number', x - side * BESIDE, at + 14, format().climb(climb), { ...anchor, size: 'sm' }) +
     (hasBase ? words('number', x - side * 10, y(base) + 13, heightText(base, spot), { ...anchor, size: 'sm' }) : '')
   );
 }

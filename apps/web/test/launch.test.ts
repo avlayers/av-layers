@@ -156,6 +156,25 @@ describe('the windgram', () => {
     const colours = new Set(findAll('[data-section=windgram] [data-lift]').map(({ dataset }) => dataset['lift']));
     expect(colours.size).toBeGreaterThan(2);
   });
+  it('has no wind behind the numbers of the lift', async () => {
+    await open(SEEGRUBE, 'page:windgram');
+    const covered: string[] = [];
+    for (const hour of [11, 12, 13, 14, 15, 16]) {
+      S.t = 48 + hour;
+      await settle();
+      const [top] = findAll('[data-section=windgram] .number[data-lift]');
+      const [x, y] = [Number(top!.getAttribute('x')), Number(top!.getAttribute('y'))];
+      for (const barb of findAll('[data-section=windgram] .barb:not(.halo)')) {
+        const [right, down] = /translate\(([\d.-]+) ([\d.-]+)/
+          .exec(barb.parentElement!.getAttribute('transform')!)!
+          .slice(1)
+          .map(Number);
+        const beside = (right! - x) * (top!.getAttribute('text-anchor') === 'end' ? -1 : 1);
+        if (beside > 0 && beside < 36 && down! > y - 14 && down! < y + 20) covered.push(`${hour}:00`);
+      }
+    }
+    expect(covered).toEqual([]);
+  });
   it('has round heights AGL, in metres and in feet', async () => {
     const numbersIn = async (units: typeof S.units): Promise<readonly string[]> => {
       await open('open:elfer', 'page:windgram', 'above');
