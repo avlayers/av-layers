@@ -1,4 +1,4 @@
-/** The objects in the 3D view: wind and lift over a launch, airspace and its side view, the flight path, rain and wind streaks. */
+/** The objects in the 3D view: wind and lift over a launch, airspace and its side view, the flight path, and rain. */
 import type { FrameContext } from '@av/map/relief';
 import { S, usedPane } from '../../core/state.ts';
 import { showsLaunches, type OpenView } from '../open.ts';
@@ -10,10 +10,10 @@ import { launchWind, mast } from './mast.ts';
 import { rain } from './rain.ts';
 import type { SceneObjects } from './shared.ts';
 import { stems } from './stems.ts';
-import { streaks } from './streaks.ts';
 
 export { footOf } from './mast.ts';
 export type { HeightMark } from './shared.ts';
+export { streaks } from './streaks.ts';
 
 interface Shown {
   readonly t: number;
@@ -21,12 +21,11 @@ interface Shown {
   readonly open: OpenView;
 }
 export function objects(context: FrameContext, { t, weather, open }: Shown): SceneObjects {
-  const out: SceneObjects = { flat: [], free: [], marks: [], moves: false };
+  const out: SceneObjects = { flat: [], free: [], marks: [] };
   const { kind, spot, path } = open;
   if (S.map.rain || kind !== 'map') rain(out, context, weather);
   const isCut = usedPane(S) === 'zone';
   if (S.map.airspace || isCut) airspace(out, context);
-  streaks(out, context);
   if (isCut) cutLine(out, context);
   if (path.length > 1) flight(out, context, path);
   if (kind === 'launch' && spot) {

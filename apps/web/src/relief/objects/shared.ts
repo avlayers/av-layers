@@ -25,8 +25,6 @@ export interface SceneObjects {
   /** Drawn over the land. */
   readonly free: Corners;
   readonly marks: HeightMark[];
-  /** Needs another frame at once. */
-  moves: boolean;
 }
 
 /** `#rrggbb` as shares of 1. */

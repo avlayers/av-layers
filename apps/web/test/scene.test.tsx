@@ -49,14 +49,13 @@ const context: FrameContext = {
   eye: [0, 2, 8],
   zoom: 8,
   isFromLaunch: false,
-  dt: 0,
   w: 390,
   h: 500,
   toScreen: ([x, y, z]: Vec3) => (Math.abs(x) < 2 ? [195 + x * 100, 450 - y * 100, 8 - z] : null),
   isHidden: () => false
 };
 function objects(draw: (out: SceneObjects) => void): SceneObjects {
-  const out: SceneObjects = { flat: [], free: [], marks: [], moves: false };
+  const out: SceneObjects = { flat: [], free: [], marks: [] };
   draw(out);
   return out;
 }

@@ -122,8 +122,12 @@ function takeView(world: World): void {
   setView('relief', {
     ...area,
     whole: area.box,
-    scale: sight?.scale ?? S.map.k,
-    north: sight?.north ?? 0,
+    get scale() {
+      return sight?.scale ?? S.map.k;
+    },
+    get north() {
+      return sight?.north ?? 0;
+    },
     get isMoving() {
       return resting !== undefined;
     },

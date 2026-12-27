@@ -1,5 +1,5 @@
 /** The 3D view: how it opens and closes, what it shares with the flat map, and flights along a route. */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { blank, LOADING, ready } from '@av/feed';
 import { World } from '@av/map/relief';
 import { distance, xy, type Pos } from '@av/pilot';
@@ -234,6 +234,16 @@ describe('has', () => {
   });
 });
 
+it('reads nothing while only the wind moves', async () => {
+  await openMoving('over:wind', 'over:rain');
+  const field = vi.fn(feed.field);
+  use(changed({ field }));
+  await pass(3000, SLOW);
+  expect(field).toHaveBeenCalled();
+  field.mockClear();
+  await pass(500, SLOW);
+  expect(field).not.toHaveBeenCalled();
+});
 it('a tap on the land only closes the list of layers', async () => {
   await open('route', 'route-load:stubai', 'relief', 'layers');
   const { points } = S.route;

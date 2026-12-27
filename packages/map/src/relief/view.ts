@@ -11,7 +11,7 @@ import { project, type Mat4 } from './gl.ts';
 import { Painter } from './painter.ts';
 import { groundAt, isHidden } from './pick.ts';
 import { Rig } from './rig.ts';
-import type { FrameContext, ReliefScene, Subject } from './scene.ts';
+import type { FrameContext, ReliefScene, Shapes, Subject } from './scene.ts';
 import { groundAround, World, type ReadHeights } from './world.ts';
 
 /** What the picture shows. */
@@ -26,6 +26,7 @@ export interface Sight {
 }
 interface ReliefHost {
   subject(): Subject;
+  /** What the picture shows, asked for after `redraw` and for other ground. Between two scenes only the camera and the wind move. */
   scene(world: World): ReliefScene;
   /** Heights of a box, about `cell` metres apart. The host requests a new frame when they arrive. */
   readonly relief: ReadHeights;
@@ -53,6 +54,10 @@ export class ReliefView {
   private readonly rig: Rig;
   private painter: Painter | null;
   private world: World | null = null;
+  /** Null when it has to be made again. */
+  private scene: ReliefScene | null = null;
+  /** The camera for which its shapes were built, and the shapes. */
+  private built: { readonly camera: Mat4; readonly shapes: Shapes } | null = null;
   private subject = '';
   /** The camera of the last frame. */
   private pose: Pose | null = null;
@@ -123,6 +128,10 @@ export class ReliefView {
     this.redraw();
   }
   redraw(): void {
+    this.scene = null;
+    this.request();
+  }
+  private request(): void {
     this.frame ||= requestAnimationFrame(() => {
       this.frame = 0;
       if (this.el?.isConnected) this.draw();
@@ -249,22 +258,30 @@ export class ReliefView {
     const size = this.host.size();
     const { w, h } = size;
     if (!painter || w < MIN_PX || h < MIN_PX) return;
+    const { world: before } = this;
     const world = this.prepareWorld();
     this.el?.toggleAttribute('data-waits', !world);
     if (!world) return;
-    const scene = this.host.scene(world);
+    if (!this.scene || world !== before) {
+      this.scene = this.host.scene(world);
+      this.built = null;
+    }
+    const { scene } = this;
     this.resizeCanvas(w, h);
     const dt = this.tick();
     const pose = this.rig.poseIn(world, scene, dt);
     this.pose = pose;
     const shared = painter.paint({ scene, world, pose, size });
-    const context = this.contextFor(world, pose, shared.camera, { w, h, dt });
-    const { flat, free, moves } = scene.build(context);
+    const { camera } = shared;
+    const context = this.contextFor(world, pose, camera, size);
+    const moving = scene.moving(context, dt);
+    if (!this.built?.camera.every((v, i) => v === camera[i])) this.built = { camera, shapes: scene.build(context) };
+    const { flat, free } = this.built.shapes;
+    painter.flat(moving, shared, false);
     painter.flat(flat, shared, false);
     painter.flat(free, shared, true);
-    scene.drawLabels(context);
     if (!this.isClosing) this.tell(this.sightOf(world, pose, context));
-    if (moves && !this.host.isStill()) this.redraw();
+    if (moving.length && !this.host.isStill()) this.request();
   }
   private sightOf(world: World, pose: Pose, { h, toScreen }: FrameContext): Sight {
     const [x, y] = pose.isFromLaunch ? world.fromPoint(pose.eye) : this.rig.middleIn(world);
@@ -282,16 +299,10 @@ export class ReliefView {
     this.clock = now;
     return dt;
   }
-  private contextFor(
-    world: World,
-    pose: Pose,
-    camera: Mat4,
-    { w, h, dt }: Pick<FrameContext, 'w' | 'h' | 'dt'>
-  ): FrameContext {
+  private contextFor(world: World, pose: Pose, camera: Mat4, { w, h }: PictureSize): FrameContext {
     return {
       ...pose,
       world,
-      dt,
       w,
       h,
       toScreen: point => {

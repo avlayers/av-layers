@@ -62,8 +62,6 @@ export interface FrameContext {
   /** Distance to the subject, km. Lines get thicker with it. */
   readonly zoom: number;
   readonly isFromLaunch: boolean;
-  /** Seconds since the last frame, 0 with reduced motion. */
-  readonly dt: number;
   readonly w: number;
   readonly h: number;
   /** Position on the screen and distance; null outside of the picture. */
@@ -80,6 +78,10 @@ export interface Tint {
   /** Darkens the land like a filter; otherwise it covers it. */
   readonly multiplies: boolean;
 }
+export interface Shapes {
+  readonly flat: Corners;
+  readonly free: Corners;
+}
 export interface ReliefScene {
   readonly tint: Tint;
   /** Keys of the picture of the land and of the light. They change with their content. */
@@ -94,7 +96,8 @@ export interface ReliefScene {
   readonly launchView: { readonly at: Pos; readonly z: number } | null;
   readonly chase: Chase | null;
   paint(box: Box, size: number): TexImageSource;
-  /** Flat shapes, hidden by the land or drawn over it. `moves` requests another frame. */
-  build(context: FrameContext): { readonly flat: Corners; readonly free: Corners; readonly moves: boolean };
-  drawLabels(context: FrameContext): void;
+  /** Places the labels, and makes the flat shapes, hidden by the land or drawn over it. Called for every new camera. */
+  build(context: FrameContext): Shapes;
+  /** Flat shapes that move by themselves, `dt` seconds after the last ones. As long as there are some, the next frame follows at once. */
+  moving(context: FrameContext, dt: number): Corners;
 }

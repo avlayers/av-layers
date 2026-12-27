@@ -1,6 +1,6 @@
 /** Wind as moving streaks, at the height selected on the map. */
 import { SURFACE_M } from '@av/feed';
-import { FINE, line, type FrameContext, type World } from '@av/map/relief';
+import { FINE, line, type Corners, type FrameContext, type World } from '@av/map/relief';
 import type { Pos } from '@av/pilot';
 import { KMH } from '@av/sky/math';
 import { objects3d } from '@av/tokens';
@@ -8,7 +8,7 @@ import { S } from '../../core/state.ts';
 import { windNow } from '../../map/fields.ts';
 import { mapMoment } from '../../map/tools.ts';
 import { fieldOver } from '../weather/index.ts';
-import { inked, type SceneObjects } from './shared.ts';
+import { inked } from './shared.ts';
 
 const STREAK = inked(objects3d.streak);
 const COUNT = 260;
@@ -44,10 +44,12 @@ function heightOver(world: World): (at: Pos) => number | null {
     return tops?.at(...at) ?? ground + (height.kind === 'ground' ? height.metres : SURFACE_M);
   };
 }
-export function streaks(out: SceneObjects, context: FrameContext): void {
+/** The streaks `dt` seconds later. */
+export function streaks(context: FrameContext, dt: number): Corners {
+  const out: Corners = [];
   const windAt = S.map.wind ? windNow() : null;
-  if (!windAt) return;
-  const { world, dt } = context;
+  if (!windAt) return out;
+  const { world } = context;
   const [west, north] = world.box(FINE);
   const heightAt = heightOver(world);
   const { height } = S.map;
@@ -66,9 +68,9 @@ export function streaks(out: SceneObjects, context: FrameContext): void {
     const long = (LONG.min + speed * KMH * LONG.perKmh) * strength(streak.age) * world.units;
     const to: Pos = [at[0] + (wind[0] / (speed || 1)) * long, at[1] - (wind[1] / (speed || 1)) * long];
     const end = above === null ? z : world.land(...to) + above;
-    line(out.flat, world.toPoint(...at, z), world.toPoint(...to, end), STREAK, context);
+    line(out, world.toPoint(...at, z), world.toPoint(...to, end), STREAK, context);
     streak.x += wind[0] * KMH * dt * RUN;
     streak.y -= wind[1] * KMH * dt * RUN;
   }
-  out.moves = dt > 0;
+  return out;
 }

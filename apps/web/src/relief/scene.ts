@@ -5,7 +5,7 @@ import { isStill } from '../core/motion.ts';
 import { S, shownLayer } from '../core/state.ts';
 import { mapMoment } from '../map/tools.ts';
 import { hasPhoto, landUnder } from './land.ts';
-import { footOf, objects, type HeightMark } from './objects/index.ts';
+import { footOf, objects, streaks, type HeightMark } from './objects/index.ts';
 import { isInFlight, openView, type OpenView } from './open.ts';
 import { tintOver } from './tint.ts';
 import { sourcesAt, weatherFrom, type Weather } from './weather/index.ts';
@@ -45,7 +45,6 @@ export function sceneNow(world: World, { isCovered, redraw, drawLabels }: View):
   const open = openView();
   const weather = weatherNow(world, Math.round(t * STEPS_PER_HOUR) / STEPS_PER_HOUR, open);
   const launch = S.fromLaunch && open.kind === 'launch' ? open.spot : null;
-  let marks: readonly HeightMark[] = [];
   return {
     t,
     photo: hasPhoto(),
@@ -59,10 +58,10 @@ export function sceneNow(world: World, { isCovered, redraw, drawLabels }: View):
     chase: isInFlight(open) && !isStill() ? { ...open.wing!, back: BEHIND_KM } : null,
     paint: (box, size) => landUnder(world, box, size),
     build(context) {
-      const built = objects(context, { t, weather, open });
-      marks = built.marks;
-      return { ...built, moves: built.moves && !isCovered };
+      const { marks, ...shapes } = objects(context, { t, weather, open });
+      drawLabels(context, { marks, weather, open });
+      return shapes;
     },
-    drawLabels: context => drawLabels(context, { marks, weather, open })
+    moving: (context, dt) => (isCovered ? [] : streaks(context, dt))
   };
 }
