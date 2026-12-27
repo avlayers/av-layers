@@ -40,6 +40,17 @@ describe('the first look', () => {
     await pass(5100, 500);
     expect(isLate()).toBe(true);
   });
+  it('waits for the layer', async () => {
+    await open('layer:climb');
+    use(changed({ field: () => LOADING }));
+    await settle();
+    const isDone = look(false);
+    await settle();
+    expect(isDone()).toBe(false);
+    use(feed);
+    await settle();
+    expect(isDone()).toBe(true);
+  });
   it('waits for the list of launches, but not where there are none', async () => {
     const isDone = [];
     for (const launches of [LOADING, ready([]), blank('failed')])

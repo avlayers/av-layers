@@ -1,6 +1,6 @@
 /**
- * The first look: the launch of a link with its verdict, then the launches in view with theirs. Everything else loads after it, also the week in
- * the time bar, to keep slow connections and slow phones free for it.
+ * The first look: the launch of a link with its verdict, then the launches in view with theirs and the layer. Everything else loads after it,
+ * also the land and the week in the time bar, to keep slow connections and slow phones free for it.
  */
 import { valueOf } from '@av/feed';
 import { isOnlyNamed } from '@av/pilot';
@@ -9,8 +9,9 @@ import { hold, viewFeed } from '../core/feed.ts';
 import { nextFrame } from '../core/frames.ts';
 import { beforeDraw } from '../core/run.ts';
 import { siteNow } from '../core/placeat.ts';
-import { S } from '../core/state.ts';
+import { S, shownLayer } from '../core/state.ts';
 import { viewBox } from '../core/view.ts';
+import { layerReading } from '../map/fields.ts';
 import { launchesInView } from '../map/launches.ts';
 
 /** Longest wait for the launch, which takes this long on a very weak connection and otherwise ends with an error, and for those in view, ms. */
@@ -24,6 +25,8 @@ function hasLaunch(): boolean {
   return site.state === 'ready' ? !assessNow(site.value).call.waiting : site.state === 'blank';
 }
 function hasMap(): boolean {
+  const layer = shownLayer();
+  if (layer && layerReading(layer).state === 'loading') return false;
   const all = viewFeed().launches(viewBox());
   const shown = launchesInView();
   /* a launch that waits for its terrain does not count: the land loads after this and needs the same tiles */
