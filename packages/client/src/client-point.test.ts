@@ -74,6 +74,14 @@ describe('cached point forecast pages', () => {
     expect(pointSeriesSelection(build, 'forecast').layers).toEqual(series.layers);
   });
 
+  it('reads only the frames asked for', async () => {
+    const build = retainedProfileBuild(), wanted = new Set(build.manifest.frames.slice(2, 5).map(frame => frame.id));
+    const { fetchImpl, loader } = pointApi(build), series = await loader.load('forecast', undefined, { only: wanted });
+    const asked = fetchImpl.mock.calls.flatMap(([input]) => new URL(String(input)).searchParams.get('frame')?.split(',') ?? []);
+    expect(new Set(asked)).toEqual(wanted);
+    expect(series.frames.map(frame => frame.id)).toEqual([...wanted]);
+  });
+
   it.each([{ lift: [] }, { lift: ['usable-lift-agl'] }] as const)('requests only the lift channels a profiled build publishes ($lift)', async ({ lift }) => {
     // A build without lift needs another tiled layer: precip-rate drawn as native image tiles.
     const build = fixtureProfileBuild({ layers: ['precip-rate', ...lift], frameHours: [1, 2], mapFrameCount: 1, ...(lift.length ? {} : nativeTileDescriptors()) });
