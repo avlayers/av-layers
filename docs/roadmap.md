@@ -14,8 +14,7 @@ should help.
 
 The public entry point is [www.windmark.app](https://www.windmark.app/).
 [Apex routing](https://github.com/avlayers/av-layers/issues/691) tracks bare-domain
-links. [Sharing](https://github.com/avlayers/av-layers/issues/1040) covers
-the remaining views beyond map, point and route links.
+links.
 
 ## Next
 
@@ -49,8 +48,9 @@ the remaining views beyond map, point and route links.
   [fine-scale climb](https://github.com/avlayers/av-layers/issues/333)
   and [forecast derivations](https://github.com/avlayers/av-layers/issues/400).
 - **Coverage.** Evaluate [regional models](https://github.com/avlayers/av-layers/issues/298),
-  [global address search](https://github.com/avlayers/av-layers/issues/445),
-  [satellite imagery](https://github.com/avlayers/av-layers/issues/495)
+  [finer WRF over Armenia](https://github.com/avlayers/av-wrf/issues/64)
+  (on hold for an owner cost call),
+  [global address search](https://github.com/avlayers/av-layers/issues/445)
   and [live station markers](https://github.com/avlayers/av-layers/issues/446).
 - **Operations.** Plan [archive calibration and replay](https://github.com/avlayers/av-layers/issues/300)
   and [independent health alerts](https://github.com/avlayers/av-layers/issues/615).
