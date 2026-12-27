@@ -31,6 +31,7 @@ export const REASONS = {
   wind: { icon: 'sock', name: 'Wind over limit' },
   behind: { icon: 'behind', name: 'Tailwind' },
   across: { icon: 'cross', name: 'Crosswind' },
+  'sector-edge': { icon: 'sector', name: 'Marginal sector' },
   aloft: { icon: 'aloft', name: 'Strong wind aloft' },
   'aloft-unchecked': { icon: 'aloft', name: 'No wind aloft data' },
   jump: { icon: 'shear', name: 'Wind shear on tow' },

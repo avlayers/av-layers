@@ -64,6 +64,8 @@ function direction({ wind, fit }: Facts): Known {
   if (fit === 1) return isStrong ? 'care' : 'ok';
   return isStrong ? 'no' : 'care';
 }
+/** The reason for a wrong direction, as the picture of the launch draws the wind. */
+const WRONG = { front: 'sector-edge', side: 'across', behind: 'behind' } as const;
 export function windCheck(facts: Facts, spot: Spot, limits: Limits): Judgement {
   const { wind } = facts;
   if (!wind) return MISSING;
@@ -71,11 +73,11 @@ export function windCheck(facts: Facts, spot: Spot, limits: Limits): Judgement {
   const strong = compare(value, limits.wind, limits, HARD_LIMITS.wind);
   if (strong === 'no') return { ...no('wind-far'), value };
   const wrong = direction(facts);
-  const side = sideOf(wind.from, spot) === 'behind' ? 'behind' : 'across';
+  const reason = WRONG[sideOf(wind.from, spot)];
   /* a direction derived from the terrain can be a care, but not a no */
-  if (wrong === 'no' && !spot.guessed) return { ...no(side), value };
+  if (wrong === 'no' && !spot.guessed) return { ...no(reason), value };
   if (strong === 'care') return { ...care('wind'), value };
-  return { ...(wrong === 'ok' ? FINE : care(side)), value };
+  return { ...(wrong === 'ok' ? FINE : care(reason)), value };
 }
 /** The wind at flying height. */
 export function flyingWindCheck(wind: Wind | null, limits: Limits): Judgement {

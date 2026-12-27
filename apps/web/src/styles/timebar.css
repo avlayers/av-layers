@@ -185,14 +185,12 @@
     border-top: 6px solid currentcolor;
     border-bottom: 0;
   }
-  /* on small phones the longest names of days leave little space for the arrow */
+  /* on small phones the names of days leave no space for the arrow, so it is below them */
   @container (width < 50px) {
-    .days b:has([data-turn]) {
-      text-align: left;
-    }
     .days [data-turn] {
-      margin-left: 0;
-      border-inline-width: 3px;
+      position: absolute;
+      top: 100%;
+      right: 2px;
     }
   }
 

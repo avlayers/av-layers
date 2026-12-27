@@ -53,6 +53,10 @@ describe('wind and gusts at launch', () => {
     const from = (degrees: number): string => say(noon({ from: 45 + degrees, speed: 14 }));
     expect([90, 101, 102, 180].map(from)).toEqual(['no across', 'no across', 'no behind', 'no behind']);
   });
+  it('is neither across nor behind if it blows up the slope in a possible sector', () => {
+    const from = (degrees: number): string => say(noon({ from: 45 + degrees, speed: 14 }));
+    expect([0, 45, -45].map(from)).toEqual(['ok', 'care sector-edge', 'care sector-edge']);
+  });
   it('may have any direction on a tow field', () => {
     expect(say(noon({ from: 225, speed: 14 }), { at: field() })).toBe('ok');
   });

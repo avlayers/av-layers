@@ -144,7 +144,7 @@
   .strip[data-small] .hill-edge {
     stroke-width: 1;
   }
-  .strip[data-small] :is(.verdict-line, .unknown-hours) {
+  .strip[data-small] .unknown-hours {
     stroke-width: 2;
   }
   .strip[data-small] .rain {
