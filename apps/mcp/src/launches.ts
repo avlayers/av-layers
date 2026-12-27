@@ -37,6 +37,28 @@ async function sectors(appOrigin: string, key: number, caller: AbortSignal): Pro
   return winds;
 }
 
+/**
+ * Each launch's wind sectors by `spotOf`, from the site tiles they are in, four tiles at a time; a tile that fails or is
+ * cut off by `signal` leaves its launches out of `read`. Never throws: the caller checks its own abort.
+ */
+export async function launchWinds(appOrigin: string, sites: readonly Site[], signal: AbortSignal) {
+  const keys = [...new Set(sites.map(keyOf))], read = new Set<number>(), winds = new Map<string, Pick<Site, 'wind' | 'windEstimated'>>();
+  // Four at a time, as find reads them: a full tile takes megabytes to unpack.
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    for (let key = keys.shift(); key !== undefined; key = keys.shift()) {
+      try {
+        const tile = await sectors(appOrigin, key, signal);
+        read.add(key);
+        for (const site of sites) if (keyOf(site) === key) { const wind = tile.get(spotOf(site)); if (wind) winds.set(spotOf(site), wind); }
+      } catch (error) {
+        // Its launches answer not_read; a deadline cut is expected, anything else is worth a log line.
+        if (!signal.aborted) console.error('site tile', key, String(error));
+      }
+    }
+  }));
+  return { winds, read: (site: Site) => read.has(keyOf(site)) };
+}
+
 /** The z6 site tile a launch is in: every launch of the index is in the one its place falls in. */
 const keyOf = (site: Site) => { const { x, y } = launchTileAt(site.lat, site.lon); return (x >> 2) * 64 + (y >> 2); };
 /** Site tiles opened to name the nearest launch when the radius holds none. */
