@@ -36,7 +36,7 @@ export async function launchTile(bucket: R2Bucket, m: ManifestV5, { z, x, y }: {
   }
   if (index === 'absent') return notReady();
   const tile = index.tile(Number(x), Number(y));
-  if (!tile) return fail(404, 'no-launches', `No launch of site catalogue ${index.header.sites} in this tile is inside the model`);
+  if (!tile) return fail(404, 'no-launches', `No named launch of site catalogue ${index.header.sites} in this tile is inside the model`);
   // Withdrawn, written anew or damaged since its index was read: the next request reads the index again.
   const bytes = await range(tile.offset, tile.bytes).catch((error: unknown) => { if (error instanceof StorageUnavailableError) cache.delete(file); throw error; });
   if (await sha256Hex(bytes) !== tile.sha256) {

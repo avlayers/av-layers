@@ -37,9 +37,16 @@ const build = () => attachNativeProfiles(createV5Fixture(options), { levels: 3, 
 type Fixture = ReturnType<typeof build>;
 type Range = { offset: number; length: number };
 const buckets = new WeakMap<Map<string, Uint8Array>, unknown>();
+/** The ranges read of each launch file, and an error the next one gives. */
+const reads: { offsets: number[]; error?: Error } = { offsets: [] };
 /** The fixture's API over `objects`, one bucket a set. A range past an object's end is cut short, as R2 cuts it. */
 function request(f: Fixture, path: string, objects = f.objects) {
   if (!buckets.has(objects)) buckets.set(objects, { get: async (key: string, options?: { range?: Range }) => {
+    if (key.startsWith('launches/')) {
+      reads.offsets.push(options!.range!.offset);
+      const { error } = reads; delete reads.error;
+      if (error) throw error;
+    }
     const whole = objects.get(key), range = options?.range, part = whole && (range ? whole.slice(range.offset, range.offset + range.length) : whole);
     return part ? { size: whole!.length, ...range && { range }, customMetadata: { sha256: f.shardSha.get(key) }, body: new Blob([part as Uint8Array<ArrayBuffer>]).stream() } : null;
   } });
@@ -70,6 +77,7 @@ async function compare(f: Fixture, lists: readonly (readonly ['pge' | 'osm', rea
     const response = await request(f, tilePath(f, launch));
     expect(response.status).toBe(200);
     const tile = await decodeLaunchTile(new Uint8Array(await response.arrayBuffer()));
+    expect(tile.sites).toBe(sites);
     const from = source === 'pge' ? 0 : tile.pge, to = source === 'pge' ? tile.pge : tile.pge + tile.osm;
     const index = Array.from({ length: to - from }, (_, i) => from + i).find(i => tile.latE5[i] === launch.latE5 && tile.lonE5[i] === launch.lonE5);
     expect(index).toBeDefined();
@@ -153,6 +161,15 @@ it('tells a run without a file from a tile without launches', async () => {
   // Withdrawn after its index was read.
   f.objects.delete(launchFileKey(f.manifest.model, f.buildId));
   expect(await code(path)).toEqual([404, 'launches-not-ready']);
+});
+
+it('reads the index again after a tile read that failed', async () => {
+  const { f } = await published(), path = tilePath(f, pge[0]!);
+  expect((await request(f, path)).status).toBe(200);
+  reads.offsets = []; reads.error = new Error('R2 failed');
+  expect((await request(f, tilePath(f, pge[2]!))).status).toBe(503);
+  expect((await request(f, path)).status).toBe(200);
+  expect(reads.offsets.filter(offset => offset === 0)).toHaveLength(1);
 });
 
 it('refuses a damaged file and one of another build', async () => {

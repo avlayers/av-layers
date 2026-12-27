@@ -167,7 +167,7 @@ stars, wind, lift and hazard inputs of every named launch for the whole run, ser
 time by `GET .../launches/8/{x}/{y}`. The job skips a build that has its file
 and removes files of builds the pointer no longer retains. Until the file lands
 the route answers 404 `launches-not-ready`. The job summary gives its size,
-reads, time and memory. A job that fails or runs past 45 minutes leaves the run
+reads, time and memory. A job that fails or runs past 90 minutes leaves the run
 without a file; both dispatch commands above write it. A retired model's last
 files stay until deleted; the storage report counts them. To withdraw a
 file, delete it and purge its `/launches/` paths from

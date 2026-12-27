@@ -13,8 +13,8 @@ import { fromBytePlanes, toBytePlanes } from './wind-data.ts';
  * - the tiles, each deflate-raw of `encodeLaunchTile`. The API returns one as stored.
  *
  * Values are what a point forecast reads (`pointSelection` in @av/client), rounded to Float32; units and times are the
- * build manifest's. Every launch of site catalogue `sites` that has a point forecast is in it: one missing under the same
- * catalogue is outside the model, under another it may be new or moved.
+ * build manifest's. Every named launch of site catalogue `sites` that has a point forecast is in it: one missing under
+ * the same catalogue is outside the model, under another it may be new or moved. Unnamed ones are never in it.
  */
 export const LAUNCH_ZOOM = 8;
 export const LAUNCH_HEAD_BYTES = 256 * 1024;

@@ -16,7 +16,7 @@ export interface StorageReport {
   cleanupBlocked?: 'no pointer' | 'latest manifest missing';
   /** `series/v1/{model}/`: the copies the next series run of the latest build keeps, the ones it removes (`unindexed`: never finished), and any copies present without a pointer (`unreferenced`). */
   series: { kept: (Bytes & { buildId: string; indexed: boolean })[]; removable: Bytes & { builds: number; unindexed: number }; unreferenced?: Bytes & { builds: number; unindexed: number }; unknownSizes: number };
-  /** `launches/v1/{model}/`: a file a run, removed by the next run's launch job. */
+  /** `launches/v1/{model}/`: a file a run; the launch job removes those of builds the pointer no longer retains. */
   launches: Bytes & { unknownSizes: number };
 }
 

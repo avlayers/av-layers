@@ -105,7 +105,8 @@ jobs:
       group: launch-file-${{ matrix.environment }}-${{ matrix.model }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # Writes only at its end, so a job cut short starts again: RRFS may have 71 GB to read.
+    timeout-minutes: 90
     permissions:
       contents: read
     environment: ${{ matrix.environment }}

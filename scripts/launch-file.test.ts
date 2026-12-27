@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { SITE_TILES } from '@av/client/site-version';
 import { launchFileKey } from '@av/contracts/launch-file';
 import { MemoryStorage } from '~tests/memory-storage.js';
 import type * as BuildReader from '../apps/archive/src/build-reader.js';
@@ -41,7 +42,8 @@ it('writes nothing for a build that is not retained, fails to read, or is not th
 });
 
 it('reads the named launches of the app', async () => {
-  const { pge, osm } = await siteLaunches();
+  const { sites, pge, osm } = await siteLaunches();
+  expect(sites).toBe(SITE_TILES.version);
   expect(pge.length).toBeGreaterThan(10_000);
   expect(osm.length).toBeGreaterThan(3000);
 });
