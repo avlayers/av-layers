@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { expect, it } from 'vitest';
 import type { FieldMosaic } from './client-field-map.ts';
 import { prepareGridGeometry, type Grid } from '@av/contracts/geometry';
@@ -250,4 +252,16 @@ it('judges a speck beside a diagonal line on its own texels', () => {
     return [lines.filter(line => !line.properties.strong).length, lines.filter(line => line.properties.strong).length];
   };
   expect(counts(502)).toEqual(counts(60));
+});
+
+it('traces a recorded real day as the map drew it before the tracer moved', () => {
+  // WRF NZ 1.5 km, bl-convergence native cells around -44, 170 (f039 of its 2026-12-27 run), with the lines the
+  // preview's own tracer drew from it on main; a parity run over 113 frames of three models matched it exactly.
+  const fixture = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/convergence-wrf-nz.json.gz', import.meta.url))).toString());
+  const values = Buffer.from(fixture.mosaic.values, 'base64'), flags = Buffer.from(fixture.mosaic.flags, 'base64');
+  const recorded: FieldMosaic = { ...fixture.mosaic, buildId: fixture.buildId, frame: fixture.frame, bytes: 0, release() {},
+    values: new Uint16Array(values.buffer, values.byteOffset, values.byteLength / 2).slice(), flags: new Uint8Array(flags) };
+  const lines = convergenceLines(recorded, 'bl-convergence', fixture.grid);
+  expect(lines.features.length).toBe(10);
+  expect(lines).toEqual(fixture.lines);
 });

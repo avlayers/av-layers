@@ -1,5 +1,6 @@
 import { mercY } from '../map/mercator';
-import { MIN_RAIN_MMH, mmhWeight, type PrecipBounds, type PrecipField } from './precip-field';
+import { MIN_RAIN_MMH } from '@av/contracts/wind-data';
+import { mmhWeight, type PrecipBounds, type PrecipField } from './precip-field';
 
 export interface ViewportSpawnDistribution {
   readonly indices: Uint32Array;

@@ -2,7 +2,6 @@ import { MIN_RAIN_MMH } from '@av/contracts/wind-data';
 import { mercY } from '../map/mercator';
 import type { StormBolts } from './storm-bolts';
 
-export { MIN_RAIN_MMH } from '@av/contracts/wind-data';
 /** The rate the shower outline traces. */
 export const SHOWER_CONTOUR_MMH = 0.65;
 /** A showery cell is never smoothed below this, clearly above the outline so a lone shower still traces one. */
