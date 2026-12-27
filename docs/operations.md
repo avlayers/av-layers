@@ -169,8 +169,8 @@ its file and removes files of builds the pointer no longer retains. Until the
 file lands the route answers 404 `launches-not-ready`. The job summary gives its
 size, reads, time and memory. A job that fails, runs past 90 minutes or is
 displaced by newer runs leaves its run without a file; the second dispatch above
-writes it. To withdraw a file, delete it; cached tiles last up to a day. Before
-retiring a model, delete its `launches/v1/{model}/` files.
+writes it. To withdraw a file, delete it; cached tiles can last until the build
+expires. After a retired model's last run, delete its `launches/v1/{model}/` files.
 
 ### Lift map delivery
 
