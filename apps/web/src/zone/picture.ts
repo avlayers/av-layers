@@ -2,7 +2,7 @@
 import { limitsOver, pointName, type Bound } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { f, minBy, towards } from '@av/sky/math';
-import { circle, control, drawing, path, placed, words } from '@av/sky/svg';
+import { circle, control, drawing, path, placed, words, type Data } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
@@ -71,53 +71,55 @@ const FLOATS = 150;
 /** A limit as on aviation charts. */
 const limitText = ({ level }: Bound, metres: number): string =>
   level === undefined ? format().height(metres) : `FL ${level}`;
-/** The widest piece of the open zone, and its limits there. */
-function openPiece(paper: Paper) {
-  const { open } = paper;
-  if (!open) return null;
+/** A number on the picture: its text, and the side of `x` on which it is. */
+interface Written {
+  readonly text: string;
+  readonly x: number;
+  readonly y: number;
+  readonly side: 1 | -1;
+}
+const SIZE = 'md';
+const written = ({ text, x, y, side }: Written, data: Data = {}): string =>
+  words('number', x, y, text, { ...data, size: SIZE, anchor: side > 0 ? undefined : 'end' });
+/** Least distance of two numbers above each other, px. */
+const APART = 18;
+function isOver(a: Written, b: Written): boolean {
+  const [left, right] = [a, b].map(({ text, x, side }) => {
+    const other = x + side * shapes.widthOf(text, SIZE);
+    return [Math.min(x, other), Math.max(x, other)] as const;
+  }) as [readonly [number, number], readonly [number, number]];
+  return Math.abs(a.y - b.y) < APART && left[0] < right[1] && right[0] < left[1];
+}
+/** Both limits of the open zone, in or beside its widest piece. */
+function limitsOf(paper: Paper): readonly Written[] {
+  const { open, w } = paper;
+  if (!open) return [];
   const { zone, pieces } = open;
   const piece = minBy(pieces, one => one[0]!.metres - one.at(-1)!.metres)!;
   const { ground } = middleOf(piece);
   const [low, high] = limitsOver(zone, ground);
-  const isFloating = low > ground + FLOATS;
-  return {
-    band: bandOver(zone, piece, paper),
-    top: limitText(zone.ceiling, high),
-    floor: isFloating ? limitText(zone.floor, low) : null
-  };
-}
-/** Both limits of the open zone, in or beside its widest piece. */
-function limitsArt(paper: Paper): string {
-  const { w } = paper;
-  const widest = openPiece(paper);
-  if (!widest) return '';
-  const { band, top, floor } = widest;
+  const band = bandOver(zone, piece, paper);
   const right = band.left + band.wide;
   const isBeside = band.wide < NARROW && right < w - NUMBER;
-  const at = isBeside ? right + 7 : Math.min(w - 8, right - 9);
-  const look = { size: 'md', anchor: isBeside ? undefined : 'end' } as const;
-  const above = words('number', at, Math.max(18, band.top + (isBeside ? 5 : 18)), top, look);
-  return above + (floor === null ? '' : words('number', at, band.low - 7, floor, look));
+  const place = isBeside
+    ? ({ x: right + 7, side: 1 } as const)
+    : ({ x: Math.min(w - 8, right - 9), side: -1 } as const);
+  const top = { ...place, text: limitText(zone.ceiling, high), y: Math.max(18, band.top + (isBeside ? 5 : 18)) };
+  if (low <= ground + FLOATS) return [top];
+  return [top, { ...place, text: limitText(zone.floor, low), y: band.low - 7 }];
 }
 /** Lift has a number if it is higher than this above the ground, m. */
 const LOW_LIFT = 60;
-/** The top of the lift, right of the middle, or left of it where a limit of the zone is at the same height. */
-function topArt(paper: Paper): string {
-  const {
-    cut: { middle },
-    lift: { top, climb },
-    w,
-    y
-  } = paper;
-  if (top === null || top <= middle.ground + LOW_LIFT) return '';
+/** The top of the lift, right of the middle, or left of it where a limit of the zone is. */
+function topArt(paper: Paper, limits: readonly Written[]): string {
+  const { cut, lift, w, y } = paper;
+  const { top, climb } = lift;
+  if (top === null || top <= cut.middle.ground + LOW_LIFT) return '';
   const at = y(top);
-  const band = openPiece(paper)?.band;
-  const written = band ? [band.top + 13, band.low - 12] : [];
-  const isTaken = written.some(line => Math.abs(line - at) < 19);
   const is = { lift: liftStep(climb) };
-  const look = { size: 'md', ...is, anchor: isTaken ? 'end' : undefined } as const;
-  const number = words('number', w / 2 + (isTaken ? -20 : 20), at + 5, format().height(top), look);
-  return path('lift-end', `M${w / 2 - 15} ${f(at)}h30`, is) + number;
+  const on = (side: 1 | -1): Written => ({ text: format().height(top), x: w / 2 + side * 20, y: at + 5, side });
+  const number = limits.some(limit => isOver(limit, on(1))) ? on(-1) : on(1);
+  return path('lift-end', `M${w / 2 - 15} ${f(at)}h30`, is) + written(number, is);
 }
 /** Length of the needle, px. */
 const NEEDLE = 19;
@@ -146,6 +148,11 @@ function compassArt({ w, h }: Paper): string {
 }
 export function cutPicture(cut: Cut, w: number, h: number): string {
   const paper = paperOf(cut, w, h);
-  const parts = [skyArt, zonesArt, groundArt, limitsArt, topArt, compassArt].map(paint => paint(paper));
+  const limits = limitsOf(paper);
+  const parts = [
+    skyArt(paper) + zonesArt(paper) + groundArt(paper),
+    ...limits.map(limit => written(limit)),
+    topArt(paper, limits) + compassArt(paper)
+  ];
   return drawing('', { width: w, height: h, label: 'Airspace cross-section' }, parts.join(''));
 }
