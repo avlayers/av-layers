@@ -170,15 +170,7 @@ export function ModelsPage({ spot, w }: { readonly spot: Spot; readonly w: numbe
   const told = all.filter(({ assessments }) => assessments.some(({ facts }) => facts));
   return (
     <>
-      <ModelRows
-        runs={runs.value}
-        best={used}
-        day={day}
-        barsFor={choice => readBars(spot, day, choice)}
-        w={w}
-        h={28}
-        signs
-      />
+      <ModelRows runs={runs.value} best={used} day={day} barsFor={choice => readBars(spot, day, choice)} w={w} signs />
       <Svg of={liftChart(spot, w, told)} />
       <Svg of={gustChart(w, told)} />
       <div class="tiles">

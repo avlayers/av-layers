@@ -13,20 +13,20 @@ interface HourRowProps {
   readonly name: string;
   readonly bars: Reading<Bars>;
   readonly w: number;
-  readonly h?: number;
   readonly act?: string;
   /** The row is one of several to choose from, and whether it is the chosen one. */
   readonly pressed?: boolean;
   readonly isDim?: boolean;
   readonly signs?: boolean;
 }
-export function HourRow({ label, name, bars, w, h = 26, act, pressed, isDim, signs = false }: HourRowProps) {
+const HIGH = 26;
+export function HourRow({ label, name, bars, w, act, pressed, isDim, signs = false }: HourRowProps) {
   const id = useId();
   const wide = w - GUTTER - EDGE;
   /* a model without this day is not a failure, so its row is empty and not hatched */
   const isOver = bars.state === 'blank' && bars.why === 'outside';
   const isBlank = bars.state === 'blank' && !isOver;
-  const art = isBlank ? blankStrip(`row-${id}`, wide, h) : strip(barsOf(bars), wide, h, { signs });
+  const art = isBlank ? blankStrip(`row-${id}`, wide, HIGH) : strip(barsOf(bars), wide, HIGH, { signs });
   const inside = (
     <>
       <span>{label}</span>

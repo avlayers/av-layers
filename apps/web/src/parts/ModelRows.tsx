@@ -19,7 +19,6 @@ interface ModelRowsProps {
   readonly day: number;
   readonly barsFor: (choice: Choice) => Reading<Bars>;
   readonly w: number;
-  readonly h?: number;
   readonly signs?: boolean;
 }
 export function ModelRows({ runs, best, day, barsFor, ...look }: ModelRowsProps) {
