@@ -14,6 +14,8 @@ const LOW_VISIBILITY_M = 5_000;
 const FOG_M = 1_500;
 /** What "mellow" means here: under the limits students, tandem pilots and calm-air pilots often fly by. */
 const MELLOW = { wind: 15, gust: 20, climb: 1.2 };
+/** What ends a window or a run where the hourly data stops and the daylight goes on. */
+const CUT = 'hourly-forecast-ends';
 /** Windows an answer lists a day, best ones kept. */
 export const WINDOWS = 2;
 /** The launch check's reasons whose names a hazard or `not_assessed` already uses, with its own lower limits. */
@@ -30,7 +32,11 @@ interface Limits {
   readonly wind_to_deg?: number | undefined;
 }
 /** What an hour must meet to count: the goal, the pilot's limits, and the local hours that start at `from` or later and before `to`. */
-export interface Rules { readonly goal: 'soaring' | 'mellow' | 'wind'; readonly limits?: Limits | undefined; readonly between?: { readonly from: string; readonly to: string } | undefined }
+export interface Rules { readonly goal: 'soaring' | 'mellow' | 'wind'; /** Rank by the run a flight could stay up through. */ readonly xc?: boolean; readonly limits?: Limits | undefined; readonly between?: { readonly from: string; readonly to: string } | undefined }
+/** What a call may ask for. Cross-country opens the windows soaring does, and ranks them by what follows. */
+export type Goal = Rules['goal'] | 'xc';
+export const rulesOf = ({ goal = 'soaring', limits, between }: { readonly goal?: Goal | undefined } & Pick<Rules, 'limits' | 'between'>): Rules =>
+  ({ ...(goal === 'xc' ? { goal: 'soaring', xc: true } : { goal }), limits, between });
 /** Why an hour does not count. Answers show `id`; `kind` lets a caller set some aside, such as the launch fit once a pilot is in the air. */
 interface Reason { readonly id: string; readonly kind: 'hazard' | 'launch_fit' | 'unchecked' | 'height' | 'goal' | 'limit' }
 
@@ -241,7 +247,7 @@ function windowOf(hours: readonly JudgedHour[], before: JudgedHour | undefined, 
       max_climb_mps: most(facts.map(hour => hour.climb_mps)),
       max_lift_top_msl_m: most(facts.map(hour => hour.lift_top_msl_m)), max_lift_above_launch_m: round(liftAboveM), min_cloudbase_above_launch_m: round(baseAboveM),
       cautions, advisories, ...(lowCloud ? { low_cloud: true } : {}), ...seen,
-      ...(before?.out ? { hour_before: before.out } : {}), ...(cut ? { hour_after: 'hourly-forecast-ends' } : after?.out ? { hour_after: after.out } : {})
+      ...(before?.out ? { hour_before: before.out } : {}), ...(cut ? { hour_after: CUT } : after?.out ? { hour_after: after.out } : {})
     } : {
       // Three-hourly outlook points make no window: the best one stands for the day.
       local_time: best.hour.local_time, stars: rated ? wholeStars(stars[0]!) : null, launch_fit: best.launchFit, wind_10m: { from_deg: best.hour.wind_10m.from_deg, mps: best.hour.wind_10m.mps },
@@ -262,9 +268,43 @@ function runsOf(hours: readonly JudgedHour[], hourly = true): (readonly [first: 
   return runs;
 }
 
+/** What keeps a pilot on the ground at launch, and not one already up. Wind and gusts over a limit do end a flight: it still has to land. */
+const GROUNDING: ReadonlySet<string> = new Set(['tailwind', 'light-tailwind', 'wind-aloft-from-behind', 'wind-aloft-over-launch-limit', 'under-your-wind', 'wind-outside-your-directions']);
+const ending = ({ reasons }: JudgedHour) => reasons.find(({ id }) => !GROUNDING.has(id))?.id;
+
+/** The hours a flight that starts at `from` could stay up, whatever the wind does at launch meanwhile. At 1 star a climb only matches the sink: a day scores by what is above that. */
+function xcRun(hours: readonly JudgedHour[], from: number, cutMs: number | null | undefined) {
+  let to = from;
+  while (hours[to + 1] && hours[to + 1]!.ms - hours[to]!.ms <= 3_600_000 && ending(hours[to + 1]!) === undefined) to++;
+  const run = hours.slice(from, to + 1), next = hours[to + 1], good = run.filter(({ hour }) => (hour.stars ?? 0) > 1);
+  const climbs = (good.length ? good : run).flatMap(({ hour }) => hour.climb_mps ?? []).sort((a, b) => a - b), aloft = ({ hour }: JudgedHour) => hour.wind_750m_above_model_ground?.mps ?? -1;
+  const windiest = run.reduce((a, b) => aloft(b) > aloft(a) ? b : a), spread = run.flatMap(({ hour }) => hour.cloud_regime === 'OD' ? hour.local_time ?? [] : []);
+  return {
+    score: round(good.reduce((sum, { hour }) => sum + hour.stars! - 1, 0), 1)!,
+    start: run[0]!.hour.local_time, end: run.at(-1)!.hour.local_time,
+    ...(good.length ? { good: { from: good[0]!.hour.local_time, to: good.at(-1)!.hour.local_time, hours: good.length } } : {}),
+    median_climb_mps: climbs.length ? climbs[climbs.length >> 1]! : null,
+    max_lift_above_launch_m: round(most(run.map(({ liftAboveM }) => liftAboveM))),
+    ...(aloft(windiest) < 0 ? {} : { max_wind_750m: { mps: aloft(windiest), at: windiest.hour.local_time } }),
+    ...(spread.length ? { od_hours: spread } : {}),
+    ended_by: hours[to]!.ms === cutMs ? CUT : !next ? 'daylight' : ending(next) ?? 'unchecked'
+  };
+}
+export type XcRun = ReturnType<typeof xcRun>;
+/** Days from the best cross-country one down. Only days of one model compare, and one cut off by the end of the hourly map may be better than it reads. */
+export function daysRanked(days: readonly { readonly date: string; readonly model: string; readonly xc: XcRun | undefined }[]) {
+  const count = (model: string) => days.filter(day => day.model === model).length, model = days.reduce<string | undefined>((best, day) => best === undefined || count(day.model) > count(best) ? day.model : best, undefined);
+  const ranked = days.flatMap(day => day.model === model && day.xc?.score && day.xc.ended_by !== CUT ? [{ date: day.date, xc: day.xc }] : [])
+    .sort((a, b) => b.xc.score - a.xc.score || (b.xc.good?.hours ?? 0) - (a.xc.good?.hours ?? 0));
+  return days.length > 1 && ranked.length ? { days_ranked: ranked.map(({ date }) => date) } : {};
+}
+
 /** The windows of one day, best first. `hours` are the day's daylight hours not yet over, in order. */
 export const dayWindows = (hours: readonly JudgedHour[], options: WindowOptions) =>
-  runsOf(hours, options.mapped).map(([from, to]) => windowOf(hours.slice(from, to + 1), hours[from - 1], hours[to + 1], options, hours[to]!.ms === options.cutMs))
+  runsOf(hours, options.mapped).map(([from, to]) => {
+    const window = windowOf(hours.slice(from, to + 1), hours[from - 1], hours[to + 1], options, hours[to]!.ms === options.cutMs), xc = options.rules.xc && options.mapped ? xcRun(hours, from, options.cutMs) : undefined;
+    return { ...window, ...(xc ? { score: xc.score, hours: xc.good?.hours ?? 0 } : {}), xc };
+  })
     .sort((a, b) => b.score - a.score || b.hours - a.hours);
 
 /** What kept a launch out: the cause of most of the asked hours from 11:00 to 17:00, or of those left. */
@@ -287,4 +327,4 @@ export const nearness = (a: JudgedHour, b: JudgedHour, rules: Rules) => Number(a
   || (rules.goal !== 'soaring' ? 0 : (b.hour.stars ?? 0) - (a.hour.stars ?? 0) || (a.hour.wind_10m.gust_mps ?? Infinity) - (b.hour.wind_10m.gust_mps ?? Infinity));
 
 /** The pilot's own limits and hours, as applied. */
-export const applied = ({ limits, between }: Rules) => limits || between ? { applied: { ...(limits ? { limits } : {}), ...(between ? { between } : {}) } } : {};
+export const applied = ({ limits, between }: Pick<Rules, 'limits' | 'between'>) => limits || between ? { applied: { ...(limits ? { limits } : {}), ...(between ? { between } : {}) } } : {};

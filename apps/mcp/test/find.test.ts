@@ -512,6 +512,34 @@ it('replaces one mellow number with the pilot\'s', async () => {
   expect(own.day.windows).toHaveLength(1);
 });
 
+it('ranks cross-country days and launches by how long and how strong the lift stays', async () => {
+  type Xc = { windows: { from: string; to: string }[]; xc?: Record<string, unknown> };
+  const stars = (at: (hour: number, day: number) => number): Edit => and((frame) => { if (frame.layers['star-rating']) frame.layers['star-rating'].value = at(utcHour(frame), new Date(frame.validTime).getUTCDate()); });
+  const xc = async (edit: Edit, request: object = {}) => (await pointAt(edit, { launch_altitude_msl_m: 1500, goal: 'xc', ...request })).day as unknown as Xc;
+  // The same launch hours as soaring; weak hours lengthen the run and add nothing to its score.
+  const day = stars(hour => hour === 10 ? 4 : hour === 11 ? 3 : 1), flown = await xc(day);
+  expect(flown.windows).toEqual((await pointAt(day, { launch_altitude_msl_m: 1500 })).day.windows);
+  expect(flown.xc).toMatchObject({ score: 5, start: flown.windows[0]!.from, end: flown.windows[0]!.to, good: { from: '11:00', to: '12:00', hours: 2 }, max_lift_above_launch_m: 2000, ended_by: 'daylight' });
+  const late = (change: Edit) => and((frame, at) => { if (utcHour(frame) >= 12) change(frame, at); }), end = flown.xc!.end;
+  // Wind that turns on the launch does not end a flight; a storm, no lift, and more wind than the pilot takes do.
+  const turned = await xc(late(({ layers }) => { for (const layer of ['wind-10m-u', 'wind-10m-v'] as const) if (layers[layer]?.value) layers[layer].value *= -1; }));
+  expect(turned).toMatchObject({ windows: [{ to: '12:00', hour_after: 'tailwind' }], xc: { end, ended_by: 'daylight' } });
+  expect((await xc(late(({ layers }) => { if (layers['storm-level']) layers['storm-level'].value = 2; }))).xc).toMatchObject({ end: '12:00', ended_by: 'storm' });
+  expect((await xc(late(({ layers }) => { if (layers['star-rating']) layers['star-rating'].value = 0; }))).xc).toMatchObject({ end: '12:00', ended_by: 'no-soarable-lift' });
+  const gusty = late(({ layers }) => { if (layers['wind-gust-10m']) layers['wind-gust-10m'].value = 8; });
+  expect((await xc(gusty)).xc).toMatchObject({ end });
+  expect((await xc(gusty, { limits: { max_gust_kmh: 25 } })).xc).toMatchObject({ end: '12:00', ended_by: 'over-your-gust' });
+  // Two windows: the one with the better hours after it, though the other has the best hour.
+  const split = await xc(stars(hour => hour === 7 ? 5 : hour > 9 && hour < 13 ? 4 : 0));
+  expect(split).toMatchObject({ windows: [{ from: '08:00' }, { from: '11:00' }], xc: { score: 9, start: '11:00' } });
+  // Launches rank by it, and find says what point says.
+  const spread: Edit = and((frame, { lat }) => { if (frame.layers['star-rating']) frame.layers['star-rating'].value = lat > 46.489 && lat < 46.49 ? 2.5 : utcHour(frame) === 11 ? 4.5 : 1; });
+  const [best] = (await find(spread, { goal: 'xc' })).day.groups[0]!.launches as unknown as ({ name: string; lat: number; lon: number } & Xc)[];
+  expect(best!.name).toBe('Alp Languard-2550');
+  expect((await find(spread)).day.groups[0]!.launches[0]!.name).not.toBe('Alp Languard-2550');
+  expect((await pointAt(spread, { lat: best!.lat, lon: best!.lon, goal: 'xc' })).day).toMatchObject({ windows: best!.windows, xc: best!.xc });
+});
+
 it('finds the hours the wind fits a slope, without stars or lift', async () => {
   // 18 km/h on a south-west launch at 1500 m, no stars and the lift under it.
   const windy = and(({ layers }) => { if (layers['star-rating']) layers['star-rating'].value = 0; if (layers['usable-lift-msl']) layers['usable-lift-msl'].value = 1400; });
