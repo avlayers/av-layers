@@ -59,7 +59,7 @@ export function paintDay(day: Day, place: Place, frame: Frame): string {
 }
 
 /** The air over a place in a row of places, and its position, px. Null without a forecast. */
-export interface Column {
+interface Column {
   readonly x: number;
   readonly air: Air | null;
 }
