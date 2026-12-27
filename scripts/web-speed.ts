@@ -184,11 +184,13 @@ const change = (page: Page, key: string): Promise<number> =>
     },
     [key, TIMEOUT_MS] as const
   );
-/** Main-thread time of one press of a key, ms. */
+/** The work of the app in a frame. The rest is done by the GPU of a real device, and by the CPU of a machine without one. */
+const OWN_WORK: ReadonlySet<string> = new Set(['ScriptDuration', 'RecalcStyleDuration', 'LayoutDuration']);
+/** Time of scripts, styles and layout for one press of a key, ms. */
 async function perPress({ page, tools }: Slow, key: string, times: number): Promise<number> {
   const busy = async (): Promise<number> => {
     const { metrics } = await tools.send('Performance.getMetrics');
-    return metrics.find(({ name }) => name === 'TaskDuration')!.value * 1000;
+    return metrics.reduce((sum, { name, value }) => (OWN_WORK.has(name) ? sum + value * 1000 : sum), 0);
   };
   await tools.send('Performance.enable');
   const before = await busy();
@@ -288,8 +290,8 @@ async function handRows({ browser, device, apps }: Test, query: string): Promise
     ['Next hour on the map', { v2: millis(nextHour) }],
     ['Next day on the map', { v2: millis(nextDay) }],
     [device.opens, { v2: millis(launch) }],
-    ['Next hour, main thread', { v2: millis(hour) }],
-    ['Next day, main thread', { v2: millis(day) }],
+    ['Next hour, scripts and layout', { v2: millis(hour) }],
+    ['Next day, scripts and layout', { v2: millis(day) }],
     ['Select a layer', { v2: millis(median(layers)) }],
     ['Open the 3D view', { v2: millis(relief) }]
   ];
