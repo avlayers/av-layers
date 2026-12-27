@@ -2,7 +2,7 @@
 import { strokeOn, textWidth, trace, writeOn, type Room, type Stage } from '@av/map';
 import type { Glide, GlideMap } from '@av/pilot';
 import { minBy } from '@av/sky/math';
-import { drawn, fade } from '@av/tokens';
+import { drawn, type Stroke } from '@av/tokens';
 import { shownLayer } from '../../core/state.ts';
 import { glideNow, lowPlace } from '../model.ts';
 import { reachNow } from '../search.ts';
@@ -10,7 +10,7 @@ import { linesOf, pictureOf } from './picture.ts';
 import type { Piece, Place } from './shape.ts';
 
 const { dash, edge: EDGE, short: SHORT, low, way: WAY } = drawn.glide;
-const { line: LINE, number: NUMBER, veil: VEIL } = drawn.reach;
+const { line: LINE, number: NUMBER } = drawn.reach;
 function drawWay({ path, ok }: Glide, stage: Stage, c: CanvasRenderingContext2D): void {
   c.lineJoin = 'round';
   c.lineCap = 'round';
@@ -56,14 +56,6 @@ function placeOn({ k, at }: Sheet, map: GlideMap) {
   };
 }
 type Placed = ReturnType<typeof placeOn>;
-/** Darkens the land around the picture. */
-function paintVeil(c: CanvasRenderingContext2D, { w, h }: Sheet, { x, y, wide }: Placed): void {
-  c.fillStyle = fade(VEIL.color, VEIL.opacity);
-  c.fillRect(0, 0, w, Math.max(0, y));
-  c.fillRect(0, y + wide, w, Math.max(0, h - y - wide));
-  c.fillRect(0, y, Math.max(0, x), wide);
-  c.fillRect(x + wide, y, Math.max(0, w - x - wide), wide);
-}
 /** Runs `draw` in units of cells, from the middle of the first one. */
 function inCells(c: CanvasRenderingContext2D, { x, y, cell }: Placed, draw: () => void): void {
   c.save();
@@ -73,22 +65,22 @@ function inCells(c: CanvasRenderingContext2D, { x, y, cell }: Placed, draw: () =
   draw();
   c.restore();
 }
+/** The look of a line there, whose widths are in px. */
+const inUnits = (look: Stroke, { cell }: Placed): Stroke => ({
+  ...look,
+  width: look.width / cell,
+  haloWidth: look.haloWidth / cell
+});
 function paintReach(c: CanvasRenderingContext2D, sheet: Sheet, map: GlideMap): void {
   const place = placeOn(sheet, map);
-  const { x, y, wide, cell } = place;
+  const { x, y, wide } = place;
   c.imageSmoothingQuality = 'high';
   c.drawImage(pictureOf(map, shownLayer() !== null), x, y, wide, wide);
-  paintVeil(c, sheet, place);
-  inCells(c, place, () => {
-    c.lineWidth = EDGE.width / cell;
-    c.strokeStyle = EDGE.color;
-    c.stroke(linesOf(map).edge);
-  });
+  inCells(c, place, () => strokeOn(c, inUnits(EDGE, place), linesOf(map).edge));
 }
 function drawHeightLines(c: CanvasRenderingContext2D, sheet: Sheet, map: GlideMap): void {
   const place = placeOn(sheet, map);
-  const { cell } = place;
-  const line = { ...LINE, width: LINE.width / cell, haloWidth: LINE.haloWidth / cell };
+  const line = inUnits(LINE, place);
   inCells(c, place, () => {
     for (const { path } of linesOf(map).heights) strokeOn(c, line, path);
   });

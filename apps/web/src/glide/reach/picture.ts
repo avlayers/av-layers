@@ -1,7 +1,10 @@
-/** The reach as a picture: blue, darker for more height above the ground, or clear over a coloured layer. Lines join places of the same height. */
+/**
+ * The reach as a picture: blue, darker for more height above the ground, or clear over a coloured layer. Its shadow falls on the land around
+ * it, so farther out the colours of a layer are as on its scale. Lines join places of the same height.
+ */
 import type { GlideMap, Units } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
-import { FOOT } from '@av/sky/math';
+import { clamp, FOOT } from '@av/sky/math';
 import { drawn, rgb, scales, stepOf, type Scale } from '@av/tokens';
 import { S } from '../../core/state.ts';
 import { lineAt, longLines, shapeOf, valueAt, type Piece, type Shape } from './shape.ts';
@@ -13,46 +16,46 @@ const METRES: Readonly<Record<HeightUnit, number>> = { m: 1, ft: FOOT };
 
 /** Pixels for a cell. */
 const FINE = 3;
-const NOT_REACHED = -1;
-/** For every pixel the step of the scale, from 0. */
-function stepsIn({ n, inside, heights }: Shape, unit: HeightUnit): Int8Array {
-  const size = n * FINE;
-  const scale = SCALES[unit];
-  return new Int8Array(size * size).map((_, i) => {
-    const x = ((i % size) + 0.5) / FINE;
-    const y = (Math.floor(i / size) + 0.5) / FINE;
-    if (valueAt(inside, n, x, y) < 0.5) return NOT_REACHED;
-    return Math.max(0, stepOf(scale, valueAt(heights, n, x, y) / METRES[unit]) - 1);
-  });
+const { opacity, shadow } = drawn.reach;
+type Ink = readonly [red: number, green: number, blue: number, opacity: number];
+const SHADOW = rgb(shadow.color);
+/** The colour at a place, in cells. `wide`: how far the shadow falls, in cells. */
+function inkAt({ n, inside, heights, away }: Shape, unit: HeightUnit, isClear: boolean, wide: number) {
+  const inks = SCALES[unit].colors.map((color): Ink => [...rgb(color), isClear ? 0 : opacity]);
+  return (x: number, y: number): Ink => {
+    if (valueAt(inside, n, x, y) >= 0.5)
+      return inks[Math.max(0, stepOf(SCALES[unit], valueAt(heights, n, x, y) / METRES[unit]) - 1)]!;
+    const share = clamp(1 - valueAt(away, n, x, y) / wide);
+    return [...SHADOW, shadow.opacity * share ** 2];
+  };
 }
-const { opacity, veil: VEIL } = drawn.reach;
-/** `inside`: opacity inside of the reach, 0 over a coloured layer. */
-function paint(blues: Int8Array, { colors }: Scale, inside: number): HTMLCanvasElement {
-  const size = Math.sqrt(blues.length);
+function paint(shape: Shape, unit: HeightUnit, isClear: boolean, wide: number): HTMLCanvasElement {
+  const { n, away } = shape;
+  const size = n * FINE;
+  const ink = inkAt(shape, unit, isClear, wide);
   const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
   const pen = canvas.getContext('2d')!;
   const image = pen.createImageData(size, size);
-  const inks = colors.map(rgb);
-  const veil = rgb(VEIL.color);
-  blues.forEach((blue, i) => {
-    const [red, green, dark] = inks[blue] ?? veil;
-    const at = i * 4;
-    image.data[at] = red;
-    image.data[at + 1] = green;
-    image.data[at + 2] = dark;
-    image.data[at + 3] = 255 * (blue === NOT_REACHED ? VEIL.opacity : inside);
-  });
+  for (let cell = 0; cell < n * n; cell++) {
+    /* beyond its shadow the picture is clear */
+    if (away[cell]! > wide + 1) continue;
+    const [left, top] = [(cell % n) * FINE, Math.floor(cell / n) * FINE];
+    for (let i = 0; i < FINE * FINE; i++) {
+      const [x, y] = [left + (i % FINE), top + Math.floor(i / FINE)];
+      const [red, green, blue, share] = ink((x + 0.5) / FINE, (y + 0.5) / FINE);
+      image.data.set([red, green, blue, 255 * share], (y * size + x) * 4);
+    }
+  }
   pen.putImageData(image, 0, 0);
   return canvas;
 }
 const shapes = new Cache<'', Shape>(1);
 const shapeNow = (map: GlideMap): Shape => shapes.of('', () => shapeOf(map), [map]);
-const steps = new Cache<HeightUnit, Int8Array>(2);
 const pictures = new Cache<string, HTMLCanvasElement>(4);
 export function pictureOf(map: GlideMap, isClear: boolean): HTMLCanvasElement {
   const unit = S.units.height;
-  const own = () => steps.of(unit, () => stepsIn(shapeNow(map), unit), [map]);
-  return pictures.of(`${unit} ${isClear}`, () => paint(own(), SCALES[unit], isClear ? 0 : opacity), [map]);
+  const make = (): HTMLCanvasElement => paint(shapeNow(map), unit, isClear, shadow.metres / map.reach.ground.cell);
+  return pictures.of(`${unit} ${isClear}`, make, [map]);
 }
 
 function pathOf(pieces: readonly Piece[]): Path2D {

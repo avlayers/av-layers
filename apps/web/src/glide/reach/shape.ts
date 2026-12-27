@@ -1,4 +1,4 @@
-/** The reach smoothed for drawing: how far inside each cell is, and the height above the ground there. */
+/** The reach smoothed for drawing: how far inside or outside each cell is, and the height above the ground there. */
 import { isReached, type GlideMap } from '@av/pilot';
 import { bilinear } from '@av/sky/math';
 
@@ -9,6 +9,8 @@ export interface Shape {
   readonly inside: Float32Array;
   /** Height above the ground on arrival, m. It continues a little beyond the edge. */
   readonly heights: Float32Array;
+  /** Distance from the edge outside, in cells; 0 inside. */
+  readonly away: Float32Array;
 }
 /** Weighted mean of each value and its eight neighbours. The outermost cells stay 0. */
 function smoothed(values: Float32Array, n: number): Float32Array {
@@ -28,6 +30,20 @@ function heightFromNeighbours(inHand: Float32Array, height: Float32Array, n: num
   if (!reached.length) return MIN_HEIGHT;
   return reached.reduce((sum, at) => sum + inHand[at]!, 0) / reached.length;
 }
+/** Farther than any distance, in cells. */
+const FAR = 1e4;
+/** The way over the neighbours, from the upper left and then from the lower right. The outermost cells stay far. */
+function awayFrom(inside: Float32Array, n: number): Float32Array {
+  const away = inside.map(value => (value > 0.5 ? 0 : FAR));
+  const passOver = (k: number, back: 1 | -1): void => {
+    const beside = Math.min(away[k - back]!, away[k - back * n]!) + 1;
+    const across = Math.min(away[k - back * (n + 1)]!, away[k - back * (n - 1)]!) + Math.SQRT2;
+    away[k] = Math.min(away[k]!, beside, across);
+  };
+  for (let row = 1; row < n - 1; row++) for (let column = 1; column < n - 1; column++) passOver(row * n + column, 1);
+  for (let row = n - 2; row > 0; row--) for (let column = n - 2; column > 0; column--) passOver(row * n + column, -1);
+  return away;
+}
 /** Cells farther outside than this are not covered by the smoothed edge, and have no height. */
 const NEAR_EDGE = 0.2;
 export function shapeOf({ reach: { height, ground } }: GlideMap): Shape {
@@ -38,7 +54,7 @@ export function shapeOf({ reach: { height, ground } }: GlideMap): Shape {
   const inHand = own.map((value, k) =>
     value < 0 && inside[k]! > NEAR_EDGE ? heightFromNeighbours(own, height, n, k) : value
   );
-  return { n, inside, heights: inHand };
+  return { n, inside, heights: inHand, away: awayFrom(inside, n) };
 }
 /** Interpolated between the centres of the cells. */
 export const valueAt = (values: Float32Array, n: number, x: number, y: number): number =>

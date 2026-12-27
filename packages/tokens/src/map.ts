@@ -145,14 +145,14 @@ export const drawn = {
     way: { color: light['plan-edge'], width: 4, halo: WHITE, haloWidth: 7 },
     short: light.no,
     dash: [7, 7],
-    edge: { color: light.plan, width: 2.6 },
+    edge: { color: light.plan, width: 2.6, halo: WHITE, haloWidth: 5.6 },
     /** The lowest place on the way. */
     low: { plain: WHITE, care: light.care, no: light.no, rim: NAVY, width: 2.4 }
   },
-  /** The range of a glide: opacity of its colours, the veil over the area out of range, and lines of height. */
+  /** The range of a glide: opacity of its colours, its shadow on the land around it, and lines of height. */
   reach: {
     opacity: 0.52,
-    veil: { color: NAVY, opacity: 0.33 },
+    shadow: { color: NAVY, opacity: 0.55, metres: 2800 },
     line: { color: light.plan, width: 1.3, halo: fade(WHITE, 0.6), haloWidth: 3 },
     number: { font: font('strong', 'xs'), color: light['plan-edge'], halo: PALE, haloWidth: 3.4 }
   },
