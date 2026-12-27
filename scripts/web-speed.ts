@@ -177,7 +177,7 @@ async function handRows(browser: Browser, site: string, query: string): Promise<
     if (options.requests) printRequests(what, slow.all.slice(before));
     return ms;
   };
-  /* the code of the other parts loads after the first look */
+  /* what an earlier step still loads is not part of the next one */
   await page.waitForTimeout(8000);
   const launch = await tap('Open a launch', LAUNCH, '[data-pane-page="launch"] .sky svg');
   await page.waitForTimeout(3000);
@@ -187,7 +187,7 @@ async function handRows(browser: Browser, site: string, query: string): Promise<
   for (const layer of ['climb', 'top', 'speed', 'cover'])
     layers.push(await click(page, `[data-act="layer:${layer}"]`, `[data-act="layer:${layer}"][aria-pressed="true"]`));
   await page.keyboard.press('Escape');
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(5000);
   const relief = await tap('Open the 3D view', '[data-act="relief"]', '.relief[data-live]:not([data-waits])');
   await slow.close();
   return [
