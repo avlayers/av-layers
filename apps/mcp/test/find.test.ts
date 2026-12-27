@@ -162,16 +162,21 @@ it('reads calm air without the wind aloft as unchecked, never as calm', async ()
   expect(day.groups[0]).toMatchObject({ launches: [], kept_out: { unchecked: day.groups[0]!.launches_read } });
 });
 
-it('names storm-risk after a mellow window, and reads missing lift as unchecked', async () => {
-  const calm: Edit = and((frame) => {
-    for (const layer of ['wind-10m-u', 'wind-10m-v'] as const) if (frame.layers[layer]) frame.layers[layer].value! *= 0.5;
-    if (frame.layers['wind-gust-10m']) frame.layers['wind-gust-10m'].value = 4;
-    if (frame.layers['thermal-velocity']) frame.layers['thermal-velocity'].value = 0.5;
-    for (const level of frame.profile?.levels ?? []) { level.uWindMps! *= 0.5; level.vWindMps! *= 0.5; }
-  });
+/** A calm day under every mellow limit. */
+const calm: Edit = and((frame) => {
+  for (const layer of ['wind-10m-u', 'wind-10m-v'] as const) if (frame.layers[layer]) frame.layers[layer].value! *= 0.5;
+  if (frame.layers['wind-gust-10m']) frame.layers['wind-gust-10m'].value = 4;
+  if (frame.layers['thermal-velocity']) frame.layers['thermal-velocity'].value = 0.5;
+  for (const level of frame.profile?.levels ?? []) { level.uWindMps! *= 0.5; level.vWindMps! *= 0.5; }
+});
+
+it('names storm-risk after a mellow window', async () => {
   const stormy = await find((frame, at) => { calm(frame, at); if (utcHour(frame) >= 12 && frame.layers['star-rating-reason']) frame.layers['star-rating-reason'].value = reasonCode('storms', 0); }, { goal: 'mellow' });
   expect(stormy.day.groups[0]!.launches[0]).toMatchObject({ windows: [{ to: '12:00', hour_after: 'storm-risk' }], advisory_hours: { 'storm-risk': expect.arrayContaining(['13:00']) } });
   expect(stormy.day.groups[0]!.launches_with_hazard_hours).toEqual({ 'storm-risk': 11 });
+});
+
+it('keeps launches at or above cloud base out, with or without usable lift', async () => {
   // Cloud base at 1800 m is under every launch here above it: they stand in cloud, however calm.
   for (const lifting of [true, false]) {
     const [cloudy] = (await find((frame, at) => {
@@ -183,6 +188,9 @@ it('names storm-risk after a mellow window, and reads missing lift as unchecked'
     expect(cloudy!.kept_out).toHaveProperty('cloudbase-below-launch');
     expect(cloudy!.launches.every(launch => launch.altitude_msl_m! < 1800)).toBe(true);
   }
+});
+
+it('lists low cloud after the window, and reads missing lift as unchecked', async () => {
   const deck = (await find((frame, at) => { good(frame, at); if (utcHour(frame) >= 13 && frame.layers['star-rating-reason'] && frame.layers['star-rating']) { frame.layers['star-rating'].value = 0; frame.layers['star-rating-reason'].value = reasonCode('low-cloud', 0, STAR_CHECK_LOW_CLOUD); } })).day.groups[0]!;
   expect(deck.launches[0]).toMatchObject({ windows: [{ to: '13:00' }], low_cloud_hours: expect.arrayContaining(['14:00']) });
   const noLift: Edit = (frame, at) => { calm(frame, at); for (const layer of ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity'] as const) if (frame.layers[layer]) Object.assign(frame.layers[layer], { value: null, status: 'unavailable' }); };

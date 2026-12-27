@@ -2,6 +2,7 @@ import { classifyForecastDays, expectedDaylight, isGoneRun, launchTileHours, nex
 import { assessLaunchFit, FIT_CROSS, FIT_OFF, FIT_ON, sectorLevel } from '@av/client/launch-fit';
 import { paraglidingExcludedName } from '@av/client/sites';
 import { resolveSiteTimeZone } from '@av/client/timezone';
+import { CLOUD_SUPPORT_MASK } from '@av/contracts/layers';
 import { launchTileAt, type LaunchTile } from '@av/contracts/launch-weeks';
 import { DEFAULT_MODEL } from '@av/contracts/model-options';
 import { renderedFrames } from '@av/contracts/publication';
@@ -102,8 +103,8 @@ function launchHour(launch: NearLaunch, { frame, aloft }: ReturnType<typeof laun
   // Weak air has no usable lift, yet cumulus can still stand on the hill: its base is read apart from the lift.
   const { 'surface-lcl-msl': lcl, 'thermal-velocity': thermal } = frame.layers, baseM = cloudBaseM(lcl?.status === 'valid' ? lcl.value : null, thermal?.support ?? 0);
   const inCloud = launch.altitude !== undefined && baseM !== null && baseM <= launch.altitude;
-  /** No lift is a reading; a lift that was not read is not. */
-  const liftUnread = mapped && !card.noLift && (card.liftMslM === null || thermal?.status !== 'valid');
+  /** No lift is a reading; a lift, or a cumulus base, that was not read is not. */
+  const liftUnread = mapped && (thermal?.status !== 'valid' && thermal?.status !== 'no-usable-lift' || !card.noLift && card.liftMslM === null || !!(thermal.support & CLOUD_SUPPORT_MASK) && baseM === null);
   /** Mellow air is under every limit, and where the launch stands clear of the model's ground so is the wind 750 m up. */
   const mellowOut = () => {
     const warned = hour.advisories.find(id => id === 'storm-risk') ?? hour.cautions?.[0];
