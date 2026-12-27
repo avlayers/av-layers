@@ -54,8 +54,9 @@ export function Send() {
           <Icon id="phone" />
           XCTrack
         </a>
-        <button class="button" data-act="route-copy" aria-label="Copy coordinates">
+        <button class="button" data-act="route-copy">
           <Icon id="copy" />
+          Coordinates
         </button>
         {TASK_FORMATS.map(format => (
           <button key={format} class="button" data-act={`route-file:${format}`}>
@@ -70,10 +71,10 @@ define({
   'route-file'(format) {
     const { name, type, text } = taskFile(named(TASK_FORMATS, format), turnpoints());
     saveFile(new Blob([text], { type }), name);
-    toast('check', `Saved as ${format}`, { text: `.${format}` });
+    toast('file', `Saved as .${format}`);
   },
   'route-copy'() {
     const lines = turnpoints().map(({ lat, lon }) => `${lat.toFixed(5)}, ${lon.toFixed(5)}`);
-    act(`copy:${lines.join('\n')}`);
+    act(`copy-gps:${lines.join('\n')}`);
   }
 });

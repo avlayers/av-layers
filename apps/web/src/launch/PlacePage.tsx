@@ -89,13 +89,13 @@ export function PlacePage({ spot }: { readonly spot: Spot }) {
         </dl>
       </div>
       <div class="tiles">
-        <Tile icon="car" label="Launch" name="Directions to the launch" href={directions(spot.at)} />
+        <Tile icon="car" label="Directions" name="Directions to the launch" href={directions(spot.at)} />
         {page && <Tile icon="globe" label="Site info" name="ParaglidingEarth: rules, access, contacts" href={page} />}
         <Tile
           icon="copy"
-          label="GPS"
+          label="Coordinates"
           name={`Copy coordinates ${lat.toFixed(4)}, ${lon.toFixed(4)}`}
-          act={`copy:${lat.toFixed(DECIMALS)}, ${lon.toFixed(DECIMALS)}`}
+          act={`copy-gps:${lat.toFixed(DECIMALS)}, ${lon.toFixed(DECIMALS)}`}
         />
       </div>
     </>

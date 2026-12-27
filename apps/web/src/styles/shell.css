@@ -16,16 +16,16 @@
   }
   .corner {
     position: absolute;
-    top: max(10px, env(safe-area-inset-top));
+    top: var(--wm-rim-top);
     z-index: var(--wm-z-buttons);
     display: grid;
     gap: var(--wm-space-md);
   }
   .corner[data-side='left'] {
-    left: calc(10px + env(safe-area-inset-left));
+    left: calc(var(--wm-rim) + env(safe-area-inset-left));
   }
   .corner[data-side='right'] {
-    right: calc(10px + env(safe-area-inset-right));
+    right: calc(var(--wm-rim) + env(safe-area-inset-right));
   }
 
   /* the lower part: buttons, the pane and the time bar */
@@ -72,11 +72,11 @@
     pointer-events: auto;
   }
   .floats > [data-side='left']:empty ~ .credit {
-    left: 10px;
+    left: var(--wm-rim);
   }
   .floats > .key ~ .credit {
     bottom: 62px;
-    left: 10px;
+    left: var(--wm-rim);
   }
   .scale {
     display: inline-block;
@@ -282,7 +282,7 @@
     left: auto;
   }
   .app[data-landscape] > .corner[data-side='right'] {
-    right: calc(10px + env(safe-area-inset-right) + var(--in));
+    right: calc(var(--wm-rim) + env(safe-area-inset-right) + var(--in));
     display: flex;
     flex-direction: row-reverse;
   }
@@ -495,7 +495,7 @@
 
   .signal {
     position: absolute;
-    top: max(10px, env(safe-area-inset-top));
+    top: var(--wm-rim-top);
     left: 50%;
     z-index: var(--wm-z-buttons);
     transform: translateX(-50%);

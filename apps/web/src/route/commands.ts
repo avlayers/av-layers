@@ -18,7 +18,7 @@ import { clamp, minBy } from '@av/sky/math';
 import { format } from '../core/format.ts';
 import { closeRelief, openPane } from '../core/navigation.ts';
 import { isKept, isSameLine, keepRoute } from '../core/routes.ts';
-import { act, define, named, positionIn, toast, toastError } from '../core/run.ts';
+import { act, define, named, positionIn, toast } from '../core/run.ts';
 import { isWide } from '../core/size.ts';
 import { assign, ROUTE_PAGES, S, type RouteStep, type SavedRoute } from '../core/state.ts';
 import { flyTo, inSight } from '../map/camera.ts';
@@ -70,7 +70,7 @@ function undo(): void {
 function change(points: readonly Pos[], name = ''): void {
   const line = withoutRepeats(points);
   if (!isSendable(line)) {
-    toastError('route', `At most ${MAX_POINTS} turnpoints, ${format().distance(MAX_LENGTH_M)}`);
+    toast('route', `At most ${MAX_POINTS} turnpoints, ${format().distance(MAX_LENGTH_M)}`);
     return;
   }
   if (isSameLine(line, S.route.points)) return;
@@ -129,7 +129,7 @@ function setRoute(points: readonly Pos[], name = ''): void {
   const isLost = S.route.points.length > 1 && !isKept(S.route.points) && !isSameLine(points, S.route.points);
   endLinked();
   change(points, name);
-  if (isLost) toast('route', 'Route replaced', { undo: 'route-undo' });
+  if (isLost) toast('route', 'Route replaced', 'route-undo');
   S.route.drawing = false;
   forgetDays();
   openRoute();
@@ -166,7 +166,7 @@ define({
     if (!route) return;
     remember(route);
     S.routes = S.routes.filter(one => one !== route);
-    toast('trash', `${route.name} removed`, { undo: 'route-undo' });
+    toast('trash', 'Route removed', 'route-undo');
   },
   /** The pencil needs the flat map. */
   'route-draw'() {

@@ -68,7 +68,10 @@ describe('the line', () => {
     await open(setLine(...Array.from({ length: 30 }, (_, i) => at(i))));
     expect(said).toEqual([]);
     await go(`tap:${at(30).join()}`);
-    expect([line().length, said]).toEqual([30, [expect.objectContaining({ icon: 'route', done: false })]]);
+    expect([line().length, said]).toEqual([
+      30,
+      [expect.objectContaining({ icon: 'route', words: expect.stringMatching(/^At most 30/) })]
+    ]);
   });
   it('starts at the exact position of a launch, by touch and with the keyboard', async () => {
     await open('open:elfer');

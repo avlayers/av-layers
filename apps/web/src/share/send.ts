@@ -18,7 +18,7 @@ const TITLE = 'Windmark';
 /** The text goes with the link in a message. */
 export async function sendLink(url: string, textOf: () => Promise<string | undefined>): Promise<void> {
   const isSent = 'share' in navigator && (await offer({ title: TITLE, text: (await textOf()) ?? TITLE, url }));
-  if (!isSent) act(`copy:${url}`);
+  if (!isSent) act(`copy-link:${url}`);
 }
 export async function sendPicture(picture: Blob): Promise<void> {
   const file = new File([picture], 'windmark.png', { type: picture.type });

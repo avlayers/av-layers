@@ -45,7 +45,7 @@ export const safeTop = (): number =>
     return offsetHeight;
   });
 /** Where the map begins below its first row of buttons, px. */
-export const belowButtons = (): number => Math.max(10, safeTop()) + heights.hit + 8;
+export const belowButtons = (): number => Math.max(heights.rim, safeTop()) + heights.hit + 8;
 
 /** Size of the texts of pages, set on the device, relative to the usual one. */
 let texts = 1;

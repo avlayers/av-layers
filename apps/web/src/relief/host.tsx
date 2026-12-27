@@ -7,7 +7,7 @@ import { endDraw, feed } from '../core/feed.ts';
 import { render } from '../core/frames.ts';
 import { isStill } from '../core/motion.ts';
 import { closeRelief } from '../core/navigation.ts';
-import { act, toastError } from '../core/run.ts';
+import { act, toast } from '../core/run.ts';
 import { frame, isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { isViewDark, setView } from '../core/view.ts';
@@ -48,7 +48,7 @@ export function returnFocus(): void {
 }
 export function giveUp(why: string): void {
   closeRelief();
-  toastError('cube', why);
+  toast('cube', why);
 }
 
 /** Turns the compass while it is on the page. */

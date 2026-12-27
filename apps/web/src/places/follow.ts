@@ -73,5 +73,5 @@ export function follow(link: Linked): void {
 /** Says why the day of the opened link is not shown. For the time when the time zones are known. */
 export function tellMissed(): void {
   const missed = S.sent ? null : missedMoment();
-  if (missed !== null) toast('history', missedText(missed), { text: missedText(missed) });
+  if (missed !== null) toast('history', missedText(missed));
 }

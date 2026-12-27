@@ -296,7 +296,7 @@
   }
   .toast {
     position: absolute;
-    top: 64px;
+    top: calc(var(--wm-rim-top) + var(--wm-hit) + var(--wm-space-md));
     left: 50%;
     z-index: var(--wm-z-toast);
     display: flex;

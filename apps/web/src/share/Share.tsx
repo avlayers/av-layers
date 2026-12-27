@@ -3,7 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
 import { dataVersion } from '../core/feed.ts';
-import { act, define, toastError } from '../core/run.ts';
+import { act, define, toast } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { PageHead } from '../parts/Head.tsx';
 import { linkTo, sendLink, sendPicture } from './send.ts';
@@ -58,10 +58,10 @@ export function Share() {
 const sharedLink = (): string => linkTo({ sent: Date.now() });
 define({
   send: () => sendLink(sharedLink(), async () => (await shotNow())?.text),
-  'send-link': () => act(`copy:${sharedLink()}`),
+  'send-link': () => act(`copy-link:${sharedLink()}`),
   async 'send-picture'() {
     const shot = await shotNow();
     if (shot) await sendPicture(await pngOf(shot));
-    else toastError('camera', 'Image not ready yet');
+    else toast('camera', 'Image not ready yet');
   }
 });

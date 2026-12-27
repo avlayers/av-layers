@@ -3,7 +3,7 @@ import { clockNow } from '../core/clock.ts';
 import { invalidate } from '../core/feed.ts';
 import { render } from '../core/frames.ts';
 import { writeLink } from '../core/link/index.ts';
-import { toastError, watch } from '../core/run.ts';
+import { toast, watch } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { save, syncWindows, type Store } from '../core/store/index.ts';
 
@@ -12,7 +12,7 @@ export function writeBack(root: HTMLElement, store: Store | null): void {
   let waiting: ReturnType<typeof setTimeout> | undefined;
   const write = (): void => {
     waiting = undefined;
-    if (!save(store)) toastError('save', 'Saving failed on this device');
+    if (!save(store)) toast('save', 'Saving failed on this device');
     /* the address of an opened link stays as it is */
     if (S.full !== 'shared' && S.full !== 'pickup')
       history.replaceState(history.state, '', `${location.pathname}${writeLink(S, clockNow())}`);

@@ -177,11 +177,8 @@ export interface Opener {
 export interface Message {
   readonly icon: IconName;
   readonly words: string;
-  /** Visible text beside the icon. */
-  readonly text?: string;
   /** Command that undoes the change. */
-  readonly undo?: string;
-  readonly done: boolean;
+  readonly undo?: string | undefined;
 }
 
 export interface State {

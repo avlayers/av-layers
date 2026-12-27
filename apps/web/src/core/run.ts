@@ -97,8 +97,10 @@ function loadThenAct(name: string, text: string): void {
 
 /* ---- messages ---- */
 /** Duration of a message, ms; longer with an undo button. */
-const DURATION_MS = { plain: 1700, undo: 5000 };
-function show(message: Message): void {
+const DURATION_MS = { plain: 2200, undo: 5000 };
+/** `undo` is the command of its undo button. */
+export function toast(icon: IconName, words: string, undo?: string): void {
+  const message: Message = { icon, words, undo };
   S.message = message;
   render();
   setTimeout(
@@ -107,11 +109,8 @@ function show(message: Message): void {
       S.message = null;
       render();
     },
-    message.undo ? DURATION_MS.undo : DURATION_MS.plain
+    undo ? DURATION_MS.undo : DURATION_MS.plain
   );
 }
-export const toast = (icon: IconName, words: string, more: Pick<Message, 'text' | 'undo'> = {}): void =>
-  show({ icon, words, done: true, ...more });
-export const toastError = (icon: IconName, words: string): void => show({ icon, words, done: false });
 /** A part of the app could not be loaded. */
-export const toastNotLoaded = (): void => toastError('off', 'Not loaded');
+export const toastNotLoaded = (): void => toast('off', 'Not loaded');

@@ -112,7 +112,7 @@ describe('the time of a link', () => {
       await go(`${ELFER}&t=2026-08-${day}T12:00Z`);
       tellMissed();
       await settle();
-      expect([S.t, said.map(({ text }) => text)]).toEqual([Math.floor(nowT()), [words]]);
+      expect([S.t, said.map(message => message.words)]).toEqual([Math.floor(nowT()), [words]]);
     }
     await go(`${ELFER}&t=2026-08-10T12:00Z&sent=2026-08-09T18:00Z`);
     expect(textOf('.shared .pickup-note')).toBe('Mon 10 is over. Showing today');

@@ -31,8 +31,8 @@ export const spaces = { '2xs': 2, xs: 4, sm: 6, md: 8, lg: 10, xl: 12, '2xl': 16
 /** Free space left and right of the hours in every chart, px: for icons and heights, and for the thumb. */
 export const chart = { gutter: 44, edge: 8 } as const;
 
-/** Heights that also the layout of a pane needs, px. */
-export const heights = { hit: 44, head: 50, values: 32 } as const;
+/** Heights that also the layout of a pane needs, px. `rim`: from the edge of the map to its buttons. */
+export const heights = { hit: 44, head: 50, values: 32, rim: 10 } as const;
 export const sizes = {
   font: fontFamily,
   tracking: '-.015em',
@@ -41,6 +41,9 @@ export const sizes = {
   hit: `${heights.hit}px`,
   head: `${heights.head}px`,
   values: `${heights.values}px`,
+  rim: `${heights.rim}px`,
+  /** The same at the top, where a notch can be. */
+  'rim-top': `max(${heights.rim}px, env(safe-area-inset-top))`,
   'radius-xs': '3px',
   'radius-sm': '6px',
   'radius-md': '10px',

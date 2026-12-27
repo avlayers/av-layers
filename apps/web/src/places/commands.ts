@@ -1,7 +1,7 @@
 /** Commands for places. */
 import type { Spot } from '@av/pilot';
 import { feed } from '../core/feed.ts';
-import { define, positionIn, toast, toastError } from '../core/run.ts';
+import { define, positionIn, toast } from '../core/run.ts';
 import { isIn3d, openPlace, S } from '../core/state.ts';
 import { isInView } from '../core/view.ts';
 import { flyTo, inSight, lookAt } from '../map/camera.ts';
@@ -28,12 +28,14 @@ function save(spot: Spot): void {
   if (spot.kind === 'pin') startNaming();
   else toast('star', 'Saved');
 }
-function copy(text: string): void {
-  const { clipboard } = navigator as { readonly clipboard?: Clipboard };
-  const fail = (): void => toastError('copy', 'Copy failed');
-  if (clipboard) clipboard.writeText(text).then(() => toast('copy', 'Copied'), fail);
-  else fail();
-}
+const copy =
+  (what: string) =>
+  (text: string): void => {
+    const { clipboard } = navigator as { readonly clipboard?: Clipboard };
+    const fail = (): void => toast('copy', 'Copy failed');
+    if (clipboard) clipboard.writeText(text).then(() => toast('copy', `${what} copied`), fail);
+    else fail();
+  };
 
 define({
   open(id) {
@@ -91,5 +93,6 @@ define({
     locate(showPosition);
   },
   retry: () => feed().retry(),
-  copy
+  'copy-link': copy('Link'),
+  'copy-gps': copy('Coordinates')
 });

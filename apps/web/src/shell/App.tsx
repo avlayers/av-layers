@@ -22,23 +22,17 @@ function WideLayout() {
   });
   return Wide && <Wide />;
 }
-function Toast({ of: { icon, words, text, undo, done } }: { readonly of: Message }) {
-  const content = (
+function Toast({ of: { icon, words, undo } }: { readonly of: Message }) {
+  const text = (
     <>
       <Icon id={icon} />
-      {text ?? (!undo && <Icon id={done ? 'check' : 'close'} bold />)}
+      {words}
     </>
   );
-  if (!undo)
-    return (
-      <div class="toast">
-        {content}
-        {words !== text && <span class="sr-only">{words}</span>}
-      </div>
-    );
+  if (!undo) return <div class="toast">{text}</div>;
   return (
     <button class="toast" data-act={undo} aria-label={`${words}. Undo`}>
-      {content}
+      {text}
       <Icon id="undo" />
     </button>
   );

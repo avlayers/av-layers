@@ -356,7 +356,7 @@ it('every button of the map and of a pane has its name with labels on', async ()
   expect(names()).toEqual(expect.arrayContaining(['Export', 'Legs', 'Undo', 'Return', 'Reverse', 'Clear']));
 });
 
-it('a message has words for screen readers, and an undo button if possible', async () => {
+it('a message has words, and an undo button if possible', async () => {
   await open('route', 'route-load:stubai');
   const count = S.routes.length;
   await go('route-forget:stubai');

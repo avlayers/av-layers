@@ -3,8 +3,7 @@
   .wide {
     /* visible width of the pane (parts/pane), distance of the buttons from the edges, and the space below them */
     --in: var(--beside, 0px);
-    --rim: 12px;
-    --second: calc(var(--rim) + var(--wm-hit) + var(--wm-space-md));
+    --second: calc(var(--wm-rim) + var(--wm-hit) + var(--wm-space-md));
     /* the legend with the space above and below it */
     --legend: 78px;
 
@@ -106,8 +105,8 @@
 
   .wide-tools {
     position: absolute;
-    top: var(--rim);
-    right: calc(var(--rim) + var(--in));
+    top: var(--wm-rim);
+    right: calc(var(--wm-rim) + var(--in));
     z-index: var(--wm-z-buttons);
     display: grid;
     justify-items: end;
@@ -120,7 +119,7 @@
   .wide-layers {
     position: absolute;
     top: var(--second);
-    right: calc(var(--rim) + var(--in));
+    right: calc(var(--wm-rim) + var(--in));
     z-index: var(--wm-z-buttons);
     width: var(--layers);
     max-height: calc(100% - var(--second) - var(--legend));
@@ -132,13 +131,13 @@
   }
   .wide-key {
     position: absolute;
-    right: calc(var(--rim) + var(--in));
-    bottom: 10px;
+    right: calc(var(--wm-rim) + var(--in));
+    bottom: var(--wm-rim);
     z-index: var(--wm-z-buttons);
   }
   .wide main > .corner {
-    top: var(--rim);
-    left: var(--rim);
+    top: var(--wm-rim);
+    left: var(--wm-rim);
     display: flex;
     gap: var(--wm-space-md);
   }
@@ -163,13 +162,13 @@
     top: var(--second);
   }
   .wide main > .wind-altitude {
-    left: var(--rim);
+    left: var(--wm-rim);
   }
   .wide main > .signal {
     left: calc((100% - var(--in)) / 2);
   }
   .wide main > .credit {
-    left: 10px;
+    left: var(--wm-rim);
     bottom: 8px;
     z-index: var(--wm-z-buttons);
   }

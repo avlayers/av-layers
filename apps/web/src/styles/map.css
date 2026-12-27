@@ -246,7 +246,7 @@
   .floats > .key {
     position: absolute;
     display: flex;
-    bottom: 10px;
+    bottom: var(--wm-rim);
     left: 50%;
     transform: translateX(-50%);
   }
@@ -310,8 +310,8 @@
   /* on the left, because the other corner has a varying number of buttons */
   .wind-altitude {
     position: absolute;
-    top: calc(max(10px, env(safe-area-inset-top)) + var(--wm-hit) + var(--wm-space-lg));
-    left: calc(10px + env(safe-area-inset-left));
+    top: calc(var(--wm-rim-top) + var(--wm-hit) + var(--wm-space-lg));
+    left: calc(var(--wm-rim) + env(safe-area-inset-left));
     z-index: var(--wm-z-buttons);
     display: grid;
     gap: var(--wm-space-sm);
@@ -476,7 +476,7 @@
   /* below the status of the forecast */
   .relief-lack {
     position: absolute;
-    top: calc(max(10px, env(safe-area-inset-top)) + var(--wm-hit) + var(--wm-space-sm));
+    top: calc(var(--wm-rim-top) + var(--wm-hit) + var(--wm-space-sm));
     left: 50%;
     display: flex;
     align-items: center;

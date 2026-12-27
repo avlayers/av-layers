@@ -58,7 +58,7 @@ describe('opens and closes', () => {
     ]);
     use(changed({ relief: () => blank('failed') }));
     await settle();
-    expect([S.relief, said.map(({ done }) => done)]).toEqual([null, [false]]);
+    expect([S.relief, said.length]).toEqual([null, 1]);
   });
   it('with the wide ground, and adds terrain that loads later', async () => {
     const pins = (): string =>
