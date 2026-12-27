@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { PointSeriesController, type GeoPoint, type PointSeriesLoader } from '@av/client';
 import { SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
@@ -2008,5 +2009,148 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     expect(window.location.search).toBe('?lat=45.85&lon=6.22&z=12');
 
     window.history.replaceState(null, '', prevHref);
+  });
+
+  it('selecting a new point in 3D view never mutually aborts PointSeriesController, updates DEM ground elevation immediately, and preserves weather context & climb rungs', async () => {
+    const fakeGl = makeFakeWebGL2();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((ctxId: string) => (ctxId === 'webgl2' ? fakeGl : null) as never);
+    vi.spyOn(SnowglobeRenderer.prototype, 'start').mockImplementation(() => {});
+    const terrain = makeSyntheticTerrain({ lat: 45.853, lon: 6.223 }, 960, 480);
+    vi.spyOn(snowglobeTiles, 'loadSnowglobeTerrain').mockResolvedValue(terrain);
+    vi.spyOn(snowglobeTiles, 'loadSnowglobeLaunchPois').mockResolvedValue([
+      { name: 'Col des Frêtes', shortName: 'Col des Frêtes', lat: 45.8564, lon: 6.2467, eastM: 1_840, northM: 380, elevM: 1_640 }
+    ]);
+
+    const base = fixtureBuild();
+    const build = {
+      ...base,
+      manifest: {
+        ...base.manifest,
+        layers: ['usable-lift-msl', 'thermal-velocity', 'surface-lcl-msl', 'cloud-cover-low', 'wind-10m-u', 'wind-10m-v', 'wind-gust-10m', 'sfc-temp-c', 'star-rating', 'star-rating-reason'] as never,
+        surfaces: [{ ...base.manifest.surfaces[0]!, kind: 'native' as const, layers: ['wind-10m-u', 'sfc-temp-c'] as never, profiles: {} as never }]
+      }
+    };
+    const frame0 = build.manifest.frames[0]!;
+    const cell = (value: number, support = 0) => ({ value, status: 'valid' as const, support, interpolated: false, surfaceId: 's0' });
+
+    const samples = vi.fn().mockImplementation(async (_b, req: { points: unknown[] }) => ({
+      points: req.points.map((_, index) => ({
+        index,
+        sample: { frames: [{ id: frame0.id, layers: { 'usable-lift-msl': cell(2400, 32), 'thermal-velocity': cell(2.4, 32), 'surface-lcl-msl': cell(2500, 32), 'cloud-cover-low': cell(25), 'wind-10m-u': cell(2.0), 'wind-10m-v': cell(1.0) } }] }
+      }))
+    }));
+    const profile = vi.fn().mockResolvedValue({ frames: [] });
+
+    // Real single-active-load PointSeriesLoader behavior: calling `.load()` while active aborts the prior `.load()`!
+    let abortedLoads = 0;
+    const makeSingleFlightLoader = (_b: unknown, pt: GeoPoint): PointSeriesLoader => {
+      let activeAc: AbortController | null = null;
+      return {
+        load(_horizon, signal, opts) {
+          if (activeAc && !activeAc.signal.aborted) { abortedLoads++; activeAc.abort(); }
+          const ac = new AbortController();
+          activeAc = ac;
+          const onAbort = () => { abortedLoads++; ac.abort(); };
+          signal?.addEventListener('abort', onAbort, { once: true });
+          return new Promise((resolve, reject) => {
+            setTimeout(() => {
+              signal?.removeEventListener('abort', onAbort);
+              if (ac.signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return; }
+              const series = {
+                siteTerrain: { status: 'valid' as const, elevationM: pt.lon > 6.24 ? 1_640 : 540, interpolated: false, surfaceId: 's0', surface: null, verticalDatum: null },
+                frames: [{
+                  id: frame0.id, validTime: frame0.validTime, intervalStart: frame0.intervalStart, intervalEnd: frame0.intervalEnd,
+                  layers: {
+                    'usable-lift-msl': cell(2450, 32), 'thermal-velocity': cell(2.6, 32), 'surface-lcl-msl': cell(2550, 32),
+                    'wind-10m-u': cell(3.2), 'wind-10m-v': cell(0.5), 'wind-gust-10m': cell(4.8),
+                    'star-rating': cell(4), 'star-rating-reason': cell(0)
+                  },
+                  profile: {
+                    status: 'valid', modelTerrainM: 540, surfacePressureHpa: 950,
+                    levels: [
+                      { pressureHpa: 880, heightM: 1200, temperatureC: 10, dewPointC: 2, uWindMps: 3.5, vWindMps: 1.0, omegaPaS: 0 },
+                      { pressureHpa: 800, heightM: 1980, temperatureC: 4, dewPointC: -2, uWindMps: 5.0, vWindMps: 1.5, omegaPaS: 0 },
+                      { pressureHpa: 750, heightM: 2480, temperatureC: 0, dewPointC: -4, uWindMps: 6.0, vWindMps: 2.0, omegaPaS: 0 }
+                    ]
+                  }
+                }]
+              };
+              opts?.onProgress?.(series as never, 1, false);
+              if (activeAc === ac) activeAc = null;
+              resolve(series as never);
+            }, 15);
+          });
+        },
+        dispose: vi.fn()
+      };
+    };
+
+    const pointSeriesCtrl = new PointSeriesController({ pointSeries: makeSingleFlightLoader as never });
+    const apiPointSeries = vi.fn(makeSingleFlightLoader);
+    const setFocusSpy = vi.spyOn(SnowglobeRenderer.prototype, 'setPointFocus');
+
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    store.writer.intent({ units: 'metric' });
+    store.writer.forecast({ build, selectedFrame: frame0.id, timeZone: 'Europe/Paris' });
+    store.writer.point({
+      open: true, at: { lat: 45.853, lon: 6.223 }, location: 'Annecy - Planfait', elevationM: 960, validMs: Date.parse(frame0.validTime)
+    });
+
+    // Simulate real `commands.pickPoint` opening the new point through `PointSeriesController` (`PointSession`)
+    const pickPoint = vi.fn((geo: GeoPoint, siteName?: string) => {
+      pointSeriesCtrl.open(build, geo);
+      store.writer.point({
+        open: true, at: geo, location: siteName ?? `${geo.lat.toFixed(3)}°, ${geo.lon.toFixed(3)}°`,
+        site: null, elevationM: null, elevationModel: false, card: null, series: null, failed: false, outside: false, busy: true
+      });
+      void pointSeriesCtrl.load('day', frame0.id, {
+        onLoading() { store.writer.point({ busy: true }); },
+        onProgress(series) {
+          store.writer.point({
+            busy: false, failed: false, series, seriesBuild: build,
+            elevationM: series.siteTerrain?.status === 'valid' ? series.siteTerrain.elevationM : null
+          });
+        },
+        onError() { store.writer.point({ busy: false, failed: true }); }
+      });
+    });
+
+    const commands = {
+      selectLayer: vi.fn(), selectRidge: vi.fn(), prepareLayer: vi.fn(), hint: vi.fn(), setWind: vi.fn(),
+      showReticle: vi.fn(), toggleWeatherLayer: vi.fn(), prepareWeatherChannel: vi.fn(), selectReference: vi.fn(),
+      selectFrameId: vi.fn(), pickPoint, pointElsewhere: () => null, closePoint: vi.fn(), toggleSaved: vi.fn(),
+      retryPacks: vi.fn(), pointAction: vi.fn(), revealPoint: vi.fn()
+    } as unknown as PreviewCommands;
+
+    snowglobeOpen.value = true;
+    await act(async () => {
+      render(
+        <App store={store} commands={commands} services={{ api: { samples, profile, pointSeries: apiPointSeries } as never, pointSeries: pointSeriesCtrl, mapSource: { baseUrl: 'http://localhost:8787', request: vi.fn() } as never }} />,
+        host
+      );
+    });
+    await vi.waitFor(() => { expect(host.querySelector('#snowglobe-view')).not.toBeNull(); });
+
+    // Hop 1: Click terrain ~3.5 km away (`elevationM` was 960 m at Planfait; DEM at 3.5 km away is 480 m, series siteTerrain is 540 m)
+    abortedLoads = 0;
+    apiPointSeries.mockClear();
+    await act(async () => { pickPoint({ lat: 45.865, lon: 6.179 }); });
+
+    // Immediately while loading: shows new DEM elevation (480 m MSL, never stale 960 m!) and does NOT spawn a competing api.pointSeries load
+    expect(host.querySelector('#snowglobe-view')?.textContent).not.toContain('960 m MSL');
+    expect(host.querySelector('#snowglobe-view')?.textContent).toContain('480 m MSL');
+    expect(apiPointSeries).not.toHaveBeenCalled();
+
+    // Once PointSeriesController settles: 0 aborted loads, zero `No forecast`, refined 540 m elevation, TOL/gusts/verdict, and 3 sounding levels passed to renderer!
+    await vi.waitFor(() => {
+      const txt = host.querySelector('#snowglobe-view')?.textContent ?? '';
+      expect(txt).toContain('540 m MSL');
+      expect(txt).not.toContain('No forecast');
+      expect(txt).toContain('TOL 2,450 m MSL');
+    });
+    expect(abortedLoads).toBe(0);
+    expect(setFocusSpy).toHaveBeenLastCalledWith(expect.objectContaining({
+      pointLevels: expect.arrayContaining([expect.objectContaining({ heightM: 1200 })])
+    }));
   });
 });

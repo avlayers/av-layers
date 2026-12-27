@@ -523,23 +523,30 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     pickPoint(at, siteName) {
       if (!live.map || ctx.mapFailed() || !live.point) return;
       history.cancelRestore();
+      const keepWind = Boolean(ctx.store.view.point.value.windOpen);
       state.pendingSite = null;
       state.pendingPointView = null;
       state.pendingGlide = null;
       state.arriving = false;
       const pt = normalizePoint(at.lat, at.lon);
       ops.syncTimeZone(pt);
-      live.map.jumpTo({ center: [pt.lon, pt.lat] });
       const named = live.sites?.launchAt(pt) ?? (siteName ? { ...pt, name: siteName } : pt);
-      if (commands.autoAfterJump(pt)) {
+      const curBuild = ctx.build();
+      const inCurrentBounds = Boolean(curBuild && withinGeographicBounds(pt.lat, pt.lon, curBuild.manifest.descriptors.bounds));
+      const pendingView = keepWind ? { mode: 'card' as const, windOpen: true } : null;
+      if (ctx.intent().model === AUTO_MODEL_ID && !inCurrentBounds) {
+        live.point.close();
         state.pendingSite = named;
+        state.pendingPointView = pendingView;
+        live.map.jumpTo({ center: [pt.lon, pt.lat] });
         return;
       }
-      if (ctx.intent().model === AUTO_MODEL_ID) {
-        const curBuild = ctx.build();
-        if (!curBuild || ctx.forecast().resolving || !withinGeographicBounds(pt.lat, pt.lon, curBuild.manifest.descriptors.bounds)) {
-          state.pendingSite = named;
-        }
+      live.map.jumpTo({ center: [pt.lon, pt.lat] }, inCurrentBounds ? { pointCamera: true } : undefined);
+      if (commands.autoAfterJump(pt)) {
+        live.point.close();
+        state.pendingSite = named;
+        state.pendingPointView = pendingView;
+        return;
       }
       void live.point.open(named, undefined, undefined, { push: false });
     },
