@@ -132,18 +132,16 @@ interface RouteState {
   /** Earlier versions for undo, newest last. */
   history: readonly RouteStep[];
 }
-interface RouteStep {
+export interface RouteStep {
   readonly points: readonly Pos[];
   readonly name: string;
   /** The saved route that this step deleted. */
   readonly removed?: SavedRoute;
 }
-/** What the map shows of a pane: points, the space around them, px, and the greatest scale, px per unit. */
+/** What the map shows of a pane that opens: points, the space around them, px, and the greatest scale, px per unit. */
 export interface Frame {
   /** Null while they are loading. */
   readonly points: () => readonly Pos[] | null;
-  /** The map moves again only if a pane with another height covers one of these; by default one of `points`. */
-  readonly keep?: () => readonly Pos[];
   readonly pad: number;
   readonly max: number;
 }
@@ -160,11 +158,16 @@ export type Span = (typeof SPANS)[number];
 /** What a pane shows. */
 type Shown = Pick<State, 'page' | 'tall' | 'folded' | 'span' | 'site' | 'glide' | 'zone'>;
 /** A pane under the open one, and how it was left. */
+/** A section of the map to return to. */
+export interface Section extends Readonly<View> {
+  /** The pilot has moved the map since: it stays, unless the pane that opens again has a place out of sight. */
+  readonly isLeft?: boolean;
+}
 export interface Opener {
   readonly pane: Pane;
   readonly shown: Shown;
   /** The section of the map. */
-  readonly view: Readonly<View>;
+  readonly view: Section;
   /** Its time, if the open pane started with another one. */
   readonly t: number | null;
 }
@@ -238,12 +241,12 @@ export interface State {
   isPeeking: boolean;
   /** Heights AGL. Else they are MSL. */
   above: boolean;
-  /** Kept in view while the pane changes its height, until the map is moved. */
+  /** Until the pilot moves the map. */
   frame: Frame | null;
   /** The map moves to this section with the next draw. */
-  returnsTo: Readonly<View> | null;
+  returnsTo: Section | null;
   /** The section before the first pane opened, until the pilot moves the map. */
-  cameFrom: Readonly<View> | null;
+  cameFrom: Section | null;
   glide: GlideState;
   route: RouteState;
   routes: readonly SavedRoute[];

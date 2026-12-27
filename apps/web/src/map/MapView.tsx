@@ -4,8 +4,9 @@ import { Stage, type Ground, type Photo } from '@av/map';
 import type { LandTheme } from '@av/tokens';
 import { onBeat, render } from '../core/frames.ts';
 import { isStill } from '../core/motion.ts';
+import { leaveSections } from '../core/navigation.ts';
 import { act, define, positionIn } from '../core/run.ts';
-import { assign, isDarkMap, landNow, S, shownLayer } from '../core/state.ts';
+import { isDarkMap, landNow, S, shownLayer } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
 import { covered, leavesNoMap, onCover, type Cover } from '../parts/pane/index.ts';
 import { handOver, setScreen } from './camera.ts';
@@ -51,7 +52,7 @@ function create(): Stage {
       startDrag: (mark, at) => openTool()?.take?.(mark?.dataset['id'] ?? null, at) ?? null,
       moved() {
         handOver();
-        assign(S, { frame: null, cameFrom: null });
+        leaveSections();
       },
       settled: render,
       isStill

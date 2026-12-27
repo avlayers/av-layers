@@ -11,11 +11,12 @@ import {
   type Field,
   type FieldId
 } from '@av/feed';
-import { Stage } from '@av/map';
+import { Stage, type MapDrag } from '@av/map';
 import { kmh, xy, type Pos } from '@av/pilot';
 import { compass, polar } from '@av/sky/math';
 import { drawn, land, landNames, mapStyle } from '@av/tokens';
 import { clockNow } from '../src/core/clock.ts';
+import { leaveSections } from '../src/core/navigation.ts';
 import { S } from '../src/core/state.ts';
 import { inSight } from '../src/map/camera.ts';
 import { drawnColours } from '../src/map/colours.ts';
@@ -24,6 +25,7 @@ import { launchesInView } from '../src/map/launches.ts';
 import { COLOURS } from '../src/map/layers.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { drawShade } from '../src/map/shade.ts';
+import { openTool } from '../src/map/tools.ts';
 import { drawBarbs } from '../src/map/windmarks.ts';
 import {
   changed,
@@ -337,7 +339,7 @@ describe('the view', () => {
     expect(await isMoved(() => {})).toBe(true);
     const drag = (): void => {
       S.map.x += 20;
-      S.frame = null;
+      leaveSections();
     };
     expect(await isMoved(drag)).toBe(false);
   });
@@ -357,6 +359,38 @@ describe('the view', () => {
       await settle();
       expect([mapStage()!.size.w, inSight(at)]).toEqual([size.w, true]);
     }
+  });
+  it('stays on the way back where the pilot has moved it, as long as the places of the pane are in sight', async () => {
+    const back = async (east: number): Promise<readonly [boolean, boolean]> => {
+      await open('route', 'route-load:stubai', 'open:elfer');
+      const before = view();
+      S.map.x += east;
+      leaveSections();
+      const moved = view();
+      await go('leave');
+      return [view().join() === moved.join(), view().join() === before.join()];
+    };
+    expect(await back(1)).toEqual([true, false]);
+    expect(await back(900)).toEqual([false, true]);
+  });
+  it('has the whole route in sight when its pane grows, also after the pilot has moved the map', async () => {
+    await open('route', 'route-load:stubai');
+    leaveSections();
+    await go('route-page:legs');
+    expect(S.route.points.filter(at => !inSight(at))).toEqual([]);
+  });
+  it('stays in place when a turnpoint is dropped', async () => {
+    await open('route', 'route-load:stubai');
+    S.map.k *= 3;
+    leaveSections();
+    await settle();
+    const before = view();
+    const [x, y] = S.route.points[1]!;
+    const drag = openTool()!.take!('turn-1', [x, y])! as Required<MapDrag>;
+    drag.move([x + 4, y]);
+    drag.end();
+    await settle();
+    expect([S.route.points[1], view()]).toEqual([[x + 4, y], before]);
   });
   it('has an arrow to the open launch while that is outside', async () => {
     await open('open:elfer');

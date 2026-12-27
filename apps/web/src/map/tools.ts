@@ -34,6 +34,8 @@ interface Tool {
   take?(mark: string | null, at: Pos): MapDrag | null;
   /** The time of the map, if it is not the one of the time bar; else null. */
   time?(): number | null;
+  /** Its places that stay in sight when the pane grows. */
+  keeps?(): readonly Pos[];
   /** Draws below the wind, and above everything else, where there is room. */
   under?(stage: Stage): void;
   over?(stage: Stage, c: CanvasRenderingContext2D, room: Room): void;

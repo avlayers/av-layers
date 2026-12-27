@@ -17,7 +17,7 @@ export const onCover = (listener: (cover: Cover) => void): void => {
 export const covered = (): Cover => covers;
 export function cover(next: Cover): void {
   const { below, beside, behind } = covers;
-  const isSame = next.behind.left === behind.left && next.behind.right === behind.right;
+  const isSame = (['left', 'right', 'down'] as const).every(side => next.behind[side] === behind[side]);
   if (isSame && next.below === below && next.beside === beside) return;
   covers = next;
   for (const listener of listeners) listener(next);

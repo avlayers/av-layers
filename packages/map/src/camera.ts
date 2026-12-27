@@ -20,6 +20,8 @@ export interface Size {
 export interface Sides {
   readonly left: number;
   readonly right: number;
+  /** Lower end of the right one, px from the top. Without it the column is as high as the map. */
+  readonly down?: number;
 }
 export const NO_SIDES: Sides = { left: 0, right: 0 };
 /** Right and lower edge of the free part of the map. When the screen turns, the pane can be higher than the map for a moment. */
@@ -27,6 +29,12 @@ export const edges = ({ w, h, below, beside = 0 }: Size): readonly [right: numbe
   Math.max(0, w - beside),
   Math.max(0, h - below)
 ];
+/** The left and the right end of the free part of the map at a height, px. */
+export function freeAt(size: Size, py: number): readonly [left: number, right: number] {
+  const { left, right, down = Infinity } = size.behind ?? NO_SIDES;
+  const [end] = edges(size);
+  return [left, py < down ? end - right : end];
+}
 /** The box a map stays in, and its smallest and largest scale. */
 export interface Range {
   readonly box: readonly [x0: number, y0: number, x1: number, y1: number];
@@ -88,7 +96,7 @@ export interface Insets {
 }
 /** On a small map the points may lie under the insets, or they would be too close together: they get this share of it. */
 const LEAST = 0.5;
-const NO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
+export const NO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
 /** The view that shows all points, with room around them for names. */
 export function fitView(
   points: readonly Pos[],

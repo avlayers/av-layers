@@ -92,6 +92,11 @@ export function openPane(pane: Pane, opening: Opening = {}): void {
 export const hasBelow = (): boolean => S.paneHistory.length > (isPicker(S.pane) ? 1 : 0);
 /** The time of a pane, also while another one with its own time is open over it. */
 export const timeOf = (pane: Pane): number => S.paneHistory.findLast(opener => opener.pane === pane)?.t ?? S.t;
+/** The pilot moves the map: it is not in a section of the app any more. */
+export function leaveSections(): void {
+  assign(S, { frame: null, cameFrom: null });
+  S.paneHistory = S.paneHistory.map(opener => ({ ...opener, view: { ...opener.view, isLeft: true } }));
+}
 /** Closes the pane and returns to the one below, or to the place that was open before. */
 export function closePane(): void {
   const { pane, paneHistory } = S;

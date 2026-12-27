@@ -69,6 +69,7 @@ function wingMark(): readonly Extra[] {
 
 tool('glide', {
   tap: setGoal,
+  keeps: () => [S.glide.from?.at, S.glide.goal].filter(at => at != null),
   offer: { icon: 'pin', label: 'Set as goal', take: setGoal },
   take(mark) {
     const spot = glideStart()?.spot;

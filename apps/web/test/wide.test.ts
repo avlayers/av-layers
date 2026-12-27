@@ -27,7 +27,11 @@ import {
   use
 } from './app.ts';
 
+/** Height of the pane, px. A test has no layout. */
+let high = DESKTOP.h;
 beforeEach(async () => {
+  high = DESKTOP.h;
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(() => high);
   resize(DESKTOP);
   await open();
 });
@@ -94,6 +98,16 @@ describe('a pane', () => {
     await go(`open:${fromWest[2]!.id}`);
     expect([S.map.x < x, inSight(fromWest[2]!.at)]).toEqual([true, true]);
   });
+});
+
+it('has the launches below a low pane on the map', async () => {
+  const onMap = (): number => launchesInView().length;
+  const all = onMap();
+  await go('route');
+  const beside = onMap();
+  high = 58;
+  await settle();
+  expect([beside < all, onMap() > beside]).toEqual([true, true]);
 });
 
 describe('the list', () => {

@@ -2,6 +2,8 @@
 export {
   edges,
   fitView,
+  freeAt,
+  NO_INSETS,
   NO_SIDES,
   scaleOf,
   toScreen,

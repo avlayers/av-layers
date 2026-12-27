@@ -128,7 +128,7 @@ export function restAt(stop: number): void {
 /** The part of the map under a pane beside it at a width, px. In the wide layout the time bar is below the map. */
 export function coverBeside(width: number): Cover {
   const wide = Math.round(width);
-  if (isWide()) return { ...NOTHING, behind: { left: listWidth(), right: wide } };
+  if (isWide()) return { ...NOTHING, behind: { left: listWidth(), right: wide, down: paneBody()?.offsetHeight ?? 0 } };
   return { ...NOTHING, below: barHeight(), beside: wide };
 }
 /** The covered part of the map in the current state. */

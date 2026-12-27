@@ -2,7 +2,8 @@
 import {
   edges,
   fitView,
-  NO_SIDES,
+  freeAt,
+  NO_INSETS,
   toScreen,
   WHOLE_WORLD,
   type Insets,
@@ -16,8 +17,9 @@ import { durations } from '@av/tokens';
 import { render } from '../core/frames.ts';
 import { animate, isAnimating, isStill, stopAnimation } from '../core/motion.ts';
 import { frame } from '../core/size.ts';
-import { assign, S, shownLayer, type Frame } from '../core/state.ts';
+import { assign, isPicker, S, shownLayer, type Frame } from '../core/state.ts';
 import { rests } from '../parts/pane/index.ts';
+import { openTool } from './tools.ts';
 
 interface Screen {
   readonly size: Size;
@@ -49,14 +51,18 @@ const insets = (): Insets => ({
 
 /** The size of the map once the pane has its next one. */
 const settled = (): Size => ({ ...screen.size, ...rests() });
-export function inSight([x, y]: Pos): boolean {
+/** Whether a place is on the free part of the map, this far from its edges. */
+function isFree([x, y]: Pos, { top, right, bottom, left }: Insets): boolean {
   const size = settled();
   const [px, py] = toScreen(S.map, size, x, y);
-  const [right, floor] = edges(size);
-  const { behind = NO_SIDES } = size;
+  const [from, to] = freeAt(size, py - right);
+  const [, floor] = edges(size);
+  return px > from + left && px < to - right && py > top && py < floor - bottom;
+}
+/** Whether the mark of a place has room between what lies over the map. */
+export function inSight(at: Pos): boolean {
   const { top, bottom, left } = insets();
-  const isBetween = px > behind.left + left + SIDE && px < right - behind.right - SIDE;
-  return isBetween && py > top + 8 && py < floor - Math.max(bottom, SIDE);
+  return isFree(at, { top: top + 8, right: SIDE, bottom: Math.max(bottom, SIDE), left: left + SIDE });
 }
 
 function move({ x, y, k }: View, ms: number): void {
@@ -104,48 +110,61 @@ function fitTo(points: readonly Pos[], { pad, max }: Pick<Frame, 'pad' | 'max'>)
   if (Math.hypot(to.x - x, to.y - y) * to.k < 2 && Math.abs(to.k / k - 1) < 0.01) return;
   move(to, durations.fit);
 }
-/** What the pane covers at its next height, and the width of the screen. */
-interface Free {
-  readonly covered: number;
-  readonly w: number;
+/** The places of the open pane that stay in sight when it grows. A picker works on the map as it is. */
+function kept(): readonly Pos[] {
+  const { pane, site } = S;
+  if (isPicker(pane)) return [];
+  if (pane === 'launch') return site ? [site.at] : [];
+  return openTool()?.keeps?.() ?? [];
 }
-const isSame = (a: Free, b: Free): boolean => Math.abs(a.covered - b.covered) < 2 && a.w === b.w;
-/** The subject of the last render, and the free part of the map then. */
-let framed: (Free & { readonly frame: Frame }) | null = null;
-let seen: (Free & { readonly id: string }) | null = null;
+/** What the last render showed. */
+interface Shown {
+  /** What the pane covers, and the size of the screen: another one when either changes. */
+  readonly free: string;
+  readonly frame: Frame | null;
+  /** The pane, and its launch. */
+  readonly of: string;
+  readonly isInSight: boolean;
+}
+let last: Shown | null = null;
 /** The next render shows the subject of the pane again, also if nothing has changed. */
 export const frameAgain = (): void => {
-  framed = null;
+  last = null;
 };
-/** Runs after every render: shows the subject of the pane, and again when the pane has a new height and covers it. */
-export function keepFrame(): void {
+const freeNow = (): string => {
   const { below, beside, behind } = rests();
-  const free: Free = { covered: below + beside + behind.left + behind.right, w: frame.w };
+  return [below, beside, behind.left, behind.right, behind.down, frame.w].map(px => Math.round((px ?? 0) / 2)).join();
+};
+/** Space around the places that come into sight again, px. */
+const PAD = 44;
+function bringBack(places: readonly Pos[]): void {
+  if (places.length === 1) flyTo(places[0]!);
+  else fitTo(places, { pad: PAD, max: S.map.k });
+}
+/** Runs after every render: shows the subject of a pane that has opened, and its places again when the pane covers them. */
+export function keepFrame(): void {
   goBack();
-  keepLaunch(free);
-  const { frame: now } = S;
-  if (!now) {
-    framed = null;
+  const { frame: now, pane, site } = S;
+  const points = now && now.points();
+  /* they are still loading */
+  if (now && !points) return;
+  const places = kept();
+  const isInSight = places.length > 0 && places.every(inSight);
+  const next: Shown = { free: freeNow(), frame: now, of: `${pane} ${pane === 'launch' ? site?.id : ''}`, isInSight };
+  const before = last;
+  last = next;
+  if (points && before?.frame !== now) {
+    fitTo(points, now!);
     return;
   }
-  const isShown = framed?.frame === now;
-  if (isShown && isSame(framed!, free)) return;
-  const points = now.points();
-  if (!points) return;
-  framed = { ...free, frame: now };
-  if (!isShown || !(now.keep?.() ?? points).every(inSight)) fitTo(points, now);
+  if (!places.length || isInSight || !before || before.free === next.free) return;
+  if (points) fitTo(points, now!);
+  else if (before.isInSight && before.of === next.of) bringBack(places);
 }
 /** Back to the section of a pane that is open again, or to the one from before all panes. */
 function goBack(): void {
   const { returnsTo: to } = S;
   if (!to) return;
   S.returnsTo = null;
-  move(to, durations.fit);
-}
-function keepLaunch(free: Free): void {
-  const { site, pane } = S;
-  const open = pane === 'launch' ? site : null;
-  const isIn = open !== null && inSight(open.at);
-  if (open && !isIn && seen?.id === open.id && !isSame(seen, free)) flyTo(open.at);
-  seen = open && isIn ? { ...free, id: open.id } : null;
+  if (!to.isLeft || !kept().every(at => isFree(at, NO_INSETS))) move(to, durations.fit);
 }

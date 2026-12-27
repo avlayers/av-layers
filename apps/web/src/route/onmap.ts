@@ -203,6 +203,7 @@ tool('route', {
   },
   offer: { icon: 'route', label: 'Add turnpoint', take: addPlace },
   time: () => placeNow()?.t ?? null,
+  keeps: () => S.route.points,
   take(mark, at) {
     if (S.route.drawing) return draw(at);
     if (mark === 'wing') return dragWing;

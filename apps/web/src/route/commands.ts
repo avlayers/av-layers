@@ -7,7 +7,7 @@ import { closeRelief, openPane } from '../core/navigation.ts';
 import { isKept, isSameLine, keepRoute } from '../core/routes.ts';
 import { act, define, named, positionIn, toast, toastError } from '../core/run.ts';
 import { isWide } from '../core/size.ts';
-import { assign, ROUTE_PAGES, S, type Frame, type SavedRoute } from '../core/state.ts';
+import { assign, ROUTE_PAGES, S, type RouteStep, type SavedRoute } from '../core/state.ts';
 import { flyTo, inSight } from '../map/camera.ts';
 import { launchesInView } from '../map/launches.ts';
 import { nameAround } from '../map/near.ts';
@@ -20,8 +20,10 @@ import { moveWing } from './wing.ts';
 /** Scale of the map at the start of a glide, px per unit. */
 const AT_GLIDE = 1.5;
 
-const framed = (points: readonly Pos[]): Frame | null =>
-  points.length ? { points: () => points, pad: 44, max: 7 } : null;
+/** The map shows the whole line. */
+const showLine = (): void => {
+  S.frame = S.route.points.length ? { points: () => S.route.points, pad: 44, max: 7 } : null;
+};
 
 /* ---- the line ---- */
 /** A new line has another length, so the wing goes back to its place at rest. */
@@ -32,15 +34,20 @@ export function remember(removed?: SavedRoute): void {
   const { points, name, history } = S.route;
   S.route.history = [...history, { points, name, ...(removed ? { removed } : {}) }].slice(-MAX_UNDO);
 }
-function undo(): void {
+/** Takes the last step back. */
+function restore(): RouteStep | undefined {
   const { history } = S.route;
   const before = history.at(-1);
-  if (!before) return;
-  const { points, name, removed } = before;
-  lay(points, name);
-  assign(S.route, { history: history.slice(0, -1), selected: null });
+  if (before) {
+    lay(before.points, before.name);
+    assign(S.route, { history: history.slice(0, -1), selected: null });
+  }
+  return before;
+}
+function undo(): void {
+  const { removed } = restore() ?? {};
   if (removed) S.routes = [removed, ...S.routes];
-  else if (!points.every(inSight)) S.frame = framed(points);
+  else if (!S.route.points.every(inSight)) showLine();
 }
 /** Replaces the line, unless the new one is too long to be saved and sent. */
 function change(points: readonly Pos[], name = ''): void {
@@ -57,7 +64,7 @@ function change(points: readonly Pos[], name = ''): void {
 export const pull = (points: readonly Pos[]): void => lay(withoutRepeats(points), '');
 /** Ends a drag that began with `remember`: one step for undo. */
 export function settle(points: readonly Pos[]): void {
-  undo();
+  restore();
   change(points);
 }
 export const halfway = (from: Pos, to: Pos): Pos => [mix(from[0], to[0], 0.5), mix(from[1], to[1], 0.5)];
@@ -96,7 +103,7 @@ function heightAt(at: Pos, z: number | null): number {
 function openRoute(): void {
   openPane('route');
   select(null);
-  S.frame = framed(S.route.points);
+  showLine();
 }
 /** The speed of a link ends with its route. */
 function endLinked(): void {

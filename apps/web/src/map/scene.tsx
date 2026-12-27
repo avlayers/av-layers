@@ -2,7 +2,7 @@
 import { render as renderInto } from 'preact';
 import {
   edges,
-  NO_SIDES,
+  freeAt,
   placeLabel,
   placeMarks,
   Room,
@@ -139,9 +139,9 @@ function placeLaunches(
 /** Whether a place is on the free part of the map. */
 function isOn(stage: Stage, at: Pos): boolean {
   const [x, y] = stage.at(...at);
-  const [right, floor] = edges(stage.size);
-  const { left, right: covered } = stage.size.behind ?? NO_SIDES;
-  return x > left - RIM && y > 4 && x < right - covered + RIM && y < floor + RIM;
+  const [from, to] = freeAt(stage.size, y);
+  const [, floor] = edges(stage.size);
+  return x > from - RIM && x < to + RIM && y > 4 && y < floor + RIM;
 }
 export function paint(stage: Stage): void {
   const { w, h } = stage.size;

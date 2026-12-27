@@ -38,7 +38,6 @@ interface Start {
   /** The time there, if it is not the open one. */
   readonly t?: number;
 }
-const ends = (): readonly Pos[] => [S.glide.from?.at, S.glide.goal].filter(at => at != null);
 /** Opens the range from a start. The pane below keeps its own glide. */
 function openGlide({ at, spot, height, t }: Start): void {
   const { glide } = S;
@@ -46,7 +45,7 @@ function openGlide({ at, spot, height, t }: Start): void {
   /* the settings of a link end with its glide */
   const last = glide.wing ? NEW_GLIDE : glide;
   S.glide = { ...last, from: { at, spot }, startHeight: height, goal: null, along: null, still: false };
-  S.frame = { points: () => edgeOf(reachNow()), keep: ends, pad: 26, max: 2.6 };
+  S.frame = { points: () => edgeOf(reachNow()), pad: 26, max: 2.6 };
 }
 /** Two starts this close together are the same, m. */
 const SAME_M = 20;
