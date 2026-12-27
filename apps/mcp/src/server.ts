@@ -24,10 +24,28 @@ const LON = z.number().min(-180).max(180).describe('Longitude, decimal degrees, 
 const RUN = z.string().regex(/^[A-Za-z0-9._-]{1,128}$/).describe('A run id from an earlier answer (a day\'s run, or a key of runs) to read that exact run; give its model too');
 const DATE = z.iso.date().refine(date => date < '9000', 'not a forecast date').describe('First local day at the place, YYYY-MM-DD; today there by default');
 const COUNTRY = z.string().regex(/^[A-Za-z]{2}$/, 'two letters, ISO 3166-1, such as CH');
-/** A tool's arguments. An unknown one is refused by name: dropped, the answer would read as if it had been applied. */
-const strictArgs = <T extends z.ZodRawShape>(shape: T) => z.strictObject(shape, {
-  error: issue => issue.code === 'unrecognized_keys' ? `Unknown argument ${issue.keys.join(', ')}: this tool takes ${Object.keys(shape).join(', ')}` : undefined
+/** A tool's arguments, or those of one of its objects. An unknown one is refused by name: dropped, the answer would read as if it had been applied. */
+const strictArgs = <T extends z.ZodRawShape>(shape: T, owner = 'this tool') => z.strictObject(shape, {
+  error: issue => issue.code === 'unrecognized_keys' ? `Unknown argument ${issue.keys.join(', ')}: ${owner} takes ${Object.keys(shape).join(', ')}` : undefined
 });
+const DEGREES = z.number().min(0).max(360), CLOCK = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'HH:MM, such as 09:00');
+/** How point and find decide which hours count: one rule, one shape. */
+const RULES = {
+  goal: z.enum(['soaring', 'mellow']).optional().describe('soaring (default): hours with thermal stars and lift above launch. mellow: calm air for students, tandems and sled rides, with wind under 15 km/h, gusts under 20 km/h and climb under 1.2 m/s'),
+  limits: strictArgs({
+    max_wind_kmh: z.number().min(0).max(100).optional().describe('Mean 10 m wind, at most'),
+    max_gust_kmh: z.number().min(0).max(150).optional().describe('Gust, at most'),
+    max_climb_mps: z.number().min(0).max(10).optional().describe('Peak climb in the core, at most, for someone who wants gentle air'),
+    min_lift_above_launch_m: z.number().min(0).max(5000).optional().describe('Top of lift this far above launch, at least'),
+    wind_from_deg: DEGREES.optional().describe('Wind direction from here, clockwise to wind_to_deg. West: 225 to 315. North: 315 to 45'),
+    wind_to_deg: DEGREES.optional()
+  }, 'limits').refine(given => Object.keys(given).length > 0, 'give at least one limit or leave limits out')
+    .refine(given => (given.wind_from_deg === undefined) === (given.wind_to_deg === undefined), 'give wind_from_deg and wind_to_deg together')
+    .refine(given => given.wind_from_deg === undefined || given.wind_from_deg % 360 !== given.wind_to_deg! % 360, 'wind_from_deg and wind_to_deg are the same direction: give a sector')
+    .optional().describe('The pilot\'s own numbers. With goal mellow, a number here replaces mellow\'s. An hour whose value was not read never passes'),
+  between: strictArgs({ from: CLOCK, to: CLOCK }, 'between').refine(({ from, to }) => from < to, 'from must be before to on the same day').optional()
+    .describe('Only hours that start in this local span count, such as {"from":"17:00","to":"21:00"} for after work. Hazards of the rest of the day are still listed')
+};
 const READ_ONLY = { readOnlyHint: true, idempotentHint: true, openWorldHint: false, destructiveHint: false } as const;
 
 /** Output schemas: loose, so new facts can land without breaking clients. */
@@ -94,13 +112,15 @@ export function createServer(deps: ToolDeps): McpServer {
 
   server.registerTool('point', {
     title: 'Forecast at a place',
-    description: 'The flying forecast at one place for 1-7 local days: per day its stars, a summary (stars by hour, clear, unchecked, warning and low-cloud hours, each hazard\'s and advisory\'s hours, strongest wind and gust, highest top of lift, best climb), sunrise and sunset, the run it came from and a link for mapped hours; per hour (one day, detail hours or include_night) stars, temperature, the checked verdict, hazards, 10 m and 750 m wind, top of lift (and whether cloudbase caps it), climb, rain, cloud bands, Cu or OD, cloud capping, CAPE and convergence. Report every hazard, storm-risk and unknown hour; clear means no hazard fired, not flyable; never say safe. Use it for "can I fly at X", "which day at X" and "when is the window". Several days come as summaries, to choose the day: they have no wind direction and no wind by hour, so before you name a window or advise on a launch, ask for that day alone (date, days 1). To choose among launches or for "where", use find; to compare a few named places, call it for each with detail day.',
+    description: 'The flying forecast at one place for 1-7 local days: per day its stars, the flying windows (hours with every check clear that meet the goal and the pilot\'s limits, and suit the launch\'s facing when it is a catalogued launch) or what kept the day out, a summary (stars by hour, clear, unchecked, warning and low-cloud hours, each hazard\'s and advisory\'s hours, strongest wind and gust, highest top of lift, best climb), sunrise and sunset, the run it came from and a link for mapped hours; per hour (one day, detail hours or include_night) stars, temperature, the checked verdict, hazards, 10 m and 750 m wind, top of lift (and whether cloudbase caps it), climb, rain, cloud bands, Cu or OD, cloud capping, CAPE and convergence. Report every hazard, storm-risk and unknown hour; clear means no hazard fired, not flyable; never say safe. Use it for "can I fly at X", "which day at X", "when is the window" and "is it within my limits". Several days come as summaries, to choose the day: before you advise on one, ask for that day alone (date, days 1) and read its hours. To choose among launches or for "where", use find; to compare a few named places, call it for each with detail day.',
     inputSchema: strictArgs({
       lat: LAT, lon: LON,
       date: DATE.optional(),
       days: z.number().int().min(1).max(7).optional().describe('How many days, 1-7; default 3, or 2 with include_night'),
       detail: z.enum(['hours', 'day']).optional().describe('hours lists each daytime hour (default for one day); day gives the summaries only (default for more)'),
       include_night: z.boolean().optional().describe('true lists every hour the run has for each date, for a camp, a dawn start or a pick-up after dark. A night runs into the next date: give the evening\'s date and days 2. The summary still covers the day only: night_warning_hours and night_unchecked_hours name the hours of the night with a warning or not checked; an hour not listed is not in that day\'s run: a model that reaches further (catalog) may have it'),
+      ...RULES,
+      launch_altitude_msl_m: z.number().min(-450).max(8900).optional().describe('Height of the launch, summit or field, when it is not in the catalogue or differs: lift and cloudbase are compared with it'),
       model: MODEL.optional(), run: RUN.optional()
     }).refine(pinned, PINNED).refine(given => !(given.include_night && given.detail === 'day'), { message: 'include_night lists hours: leave out detail', path: ['include_night'] }),
     outputSchema: POINT_OUT,
@@ -109,12 +129,12 @@ export function createServer(deps: ToolDeps): McpServer {
 
   server.registerTool('find', {
     title: 'Where to fly',
-    description: 'Ranks the named launches around a place for 1-7 local days: for each day the best five with their flying window (hours when every check was clear, the wind suits the launch\'s facing and, for soaring, lift reaches above launch), wind and gusts, climb, top of lift above launch, what ends the window, cautions, and a map link; and how many other launches were kept out and by what. Use it for "where should I fly this weekend", "is anything flyable near X" and "which day is best around here"; radius_km is a straight line, not a drive. Then read the pick with point (same lat, lon, model and run, its date, days 1) before advising. Pass on every hazard, caution, advisory and unchecked hour; never say "safe". A day of kind not_ready or unread has no ranking: use point.',
+    description: 'Ranks the named launches around a place for 1-7 local days: for each day the best five with their flying window (hours when every check was clear, the wind suits the launch\'s facing and, for soaring, lift reaches above launch), wind and gusts, climb, top of lift above launch, what ends the window, cautions, and a map link; and how many other launches were kept out and by what. Use it for "where should I fly this weekend", "is anything flyable near X" and "which day is best around here", with the pilot\'s own limits and hours when they give them; radius_km is a straight line, not a drive. Then read the pick with point (same lat, lon, model and run, its date, days 1) before advising. Pass on every hazard, caution, advisory and unchecked hour; never say "safe". A day of kind not_ready or unread has no ranking: use point.',
     inputSchema: strictArgs({
       lat: LAT.describe('Latitude, decimal degrees, of where the pilot starts from'), lon: LON.describe('Longitude, decimal degrees, of where the pilot starts from'),
       radius_km: z.number().min(5).max(300).optional().describe('Straight-line distance to look within; default 200. An hour\'s drive is roughly 50-70 km'),
       date: DATE.optional(), days: z.number().int().min(1).max(7).optional().describe('How many days, 1-7; default 3. For a weekend: date its Saturday, days 2'),
-      goal: z.enum(['soaring', 'mellow']).optional().describe('soaring (default) ranks by thermal stars; mellow keeps only hours with wind under 15 km/h, gusts under 20 km/h and climb under 1.2 m/s, for students, tandems and calm air; an early_look day names in missing_checks what it could not check'),
+      ...RULES,
       country: COUNTRY.optional().describe('Only launches in this country, ISO 3166-1 two-letter code')
     }),
     outputSchema: FIND_OUT,

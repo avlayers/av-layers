@@ -116,6 +116,8 @@ it('ranks launches facing the wind, and each window is the point forecast\'s own
   // Every listed launch: the same hours, from the point tool and the app's own launch check.
   for (const launch of launches) {
     const point = await pointForecast(client, { lat: launch.lat, lon: launch.lon, model: 'gfs', date: near.date, days: 1 }, options), series = await client.pointSeries(build, launch, { terrain: false }).load('forecast', signal);
+    // One rule: the point tool's windows are find's.
+    expect((point.days[0] as { windows?: unknown }).windows).toEqual((launch as unknown as { windows: unknown }).windows);
     const forecast = point.days[0]!, site = (await nearbyLaunches(options.appOrigin, launch, 5, undefined, signal)).launches[0]!;
     const usable = (forecast.kind === 'map' ? forecast.hours! : []).filter(hour => {
       const frame = series.frames.find(row => row.validTime === hour.valid_utc)!, card = pointCardValues(frame, build);
@@ -404,4 +406,101 @@ it('answers through the server, small and without nulls', async () => {
   expect(result.isError, result.content[0]!.text).toBeFalsy();
   expect(result.content[0]!.text).not.toContain('null');
   expect(result.content[0]!.text.length).toBeLessThan(12_000);
+});
+
+/** A launch that faces south-west; the wind there is 5 m/s (18 km/h) from 217 degrees. */
+const languard = async () => (await nearbyLaunches(options.appOrigin, place, 20, undefined, signal)).launches.find(launch => launch.name === 'Alp Languard-2550')!;
+const pointAt = async (edit: Edit, request: Partial<Parameters<typeof pointForecast>[1]> = {}, at = now) => {
+  const { lat, lon } = await languard();
+  const answer = await pointForecast(api(edit).client, { lat, lon, model: 'gfs', date: near.date, days: 1, ...request }, { ...options, now: () => at });
+  return { answer, day: answer.days[0] as Extract<(typeof answer.days)[number], { kind: 'map' | 'outlook' }> };
+};
+const reasonsOf = ({ day }: Awaited<ReturnType<typeof pointAt>>) => [...new Set(day.hours!.flatMap(hour => (hour as { reasons?: string[] }).reasons ?? []))];
+const spans = ({ day }: Awaited<ReturnType<typeof pointAt>>) => (day.windows as { from: string; to: string }[]).map(({ from, to }) => `${from}-${to}`);
+
+it('gives point the same windows as find in fog, late in the day and under the same limits', async () => {
+  const foggy = and(frame => {
+    if (utcHour(frame) < 11 && frame.layers.visibility) frame.layers.visibility.value = 800;
+    if (utcHour(frame) === 13 && frame.layers['wind-gust-10m']) frame.layers['wind-gust-10m'].value = 9;
+  });
+  const rules = { goal: 'soaring', limits: { max_gust_kmh: 30, wind_from_deg: 180, wind_to_deg: 270 }, between: { from: '09:00', to: '16:00' } } as const;
+  for (const at of [now, Date.parse(`${near.date}T10:30:00Z`)]) for (const request of [{}, rules]) {
+    const { day, answer } = await find(foggy, request, undefined, at), launch = day.groups[0]!.launches[0]! as unknown as { lat: number; lon: number; windows: unknown[] };
+    expect(launch.windows.length).toBeGreaterThan(0);
+    const point = await pointAt(foggy, { lat: launch.lat, lon: launch.lon, ...request }, at);
+    expect(point.day.windows).toEqual(launch.windows);
+    for (const { applied } of [answer, point.answer] as { applied?: unknown }[]) expect(applied).toEqual(request === rules ? { limits: rules.limits, between: rules.between } : undefined);
+  }
+});
+
+it('keeps hours outside the pilot\'s limits out, by name and never as a hazard', async () => {
+  // A 28.8 km/h gust from 14:00 local, wind from 217 degrees at 18 km/h, 3500 m of lift over a 2550 m launch.
+  const gusty = and(frame => { if (utcHour(frame) >= 13 && frame.layers['wind-gust-10m']) frame.layers['wind-gust-10m'].value = 8; });
+  const base = await pointAt(gusty);
+  expect(base.answer).toMatchObject({ launch: { name: 'Alp Languard-2550', wind_directions: { good: ['SW'] } }, launch_wind_direction: 'checked' });
+  expect(base.answer.not_assessed).not.toContain('launch-fit');
+  const gust = await pointAt(gusty, { limits: { max_gust_kmh: 25 } });
+  expect(spans(gust)[0]!.split('-')[1]).toBe('13:00');
+  expect(gust.day.hours!.find(hour => hour.local_time === '14:00')).toMatchObject({ checked: 'clear', hazards: [], reasons: ['over-your-gust'] });
+  expect(gust.day.windows).toMatchObject([{ hour_after: 'over-your-gust' }]);
+  for (const [limits, reason] of [
+    [{ max_wind_kmh: 15 }, 'over-your-wind'], [{ max_climb_mps: 0 }, 'over-your-climb'], [{ min_lift_above_launch_m: 1000 }, 'lift-under-your-minimum'],
+    [{ wind_from_deg: 315, wind_to_deg: 45 }, 'wind-outside-your-directions']
+  ] as const) {
+    const none = await pointAt(gusty, { limits });
+    expect(none.day.windows, reason).toEqual([]);
+    expect(none.day).toMatchObject({ kept_out: reason });
+  }
+  // A sector through north that holds the wind, and numbers it just meets.
+  for (const limits of [{ wind_from_deg: 200, wind_to_deg: 20 }, { min_lift_above_launch_m: 900 }]) expect(spans(await pointAt(gusty, { limits })), JSON.stringify(limits)).toEqual(spans(base));
+});
+
+it('never passes a limit it could not read, and gives calm air no direction', async () => {
+  const unread = await pointAt(and(frame => { if (frame.layers['wind-gust-10m']) Object.assign(frame.layers['wind-gust-10m'], { value: null, status: 'unavailable' }); }), { limits: { max_gust_kmh: 40 } });
+  expect(unread.day.windows).toEqual([]);
+  expect(unread.day).toMatchObject({ kept_out: 'unchecked' });
+  const calm = await pointAt(and(frame => { for (const layer of ['wind-10m-u', 'wind-10m-v'] as const) if (frame.layers[layer]) frame.layers[layer].value = 0.5; }), { limits: { wind_from_deg: 0, wind_to_deg: 90 } });
+  expect(calm.day.windows).toHaveLength(1);
+});
+
+it('tests the wind 750 m up where the launch stands clear of the model\'s ground', async () => {
+  const day = (await pointAt(good, { limits: { max_wind_kmh: 20 } })), aloft = day.day.hours!.find(hour => hour.local_time === '12:00')!.wind_750m_above_model_ground!.mps! * 3.6;
+  expect(day.day).toMatchObject({ launch_wind_uncertain: true });
+  expect(reasonsOf(day).includes('wind-aloft-over-your-wind')).toBe(aloft > 20);
+  // On the model's ground the 10 m wind is the launch's, and a limit it just meets is kept.
+  const level = await pointAt(good, { limits: { max_wind_kmh: 18.1 }, launch_altitude_msl_m: 1500 });
+  expect(reasonsOf(level)).not.toContain('wind-aloft-over-your-wind');
+  expect(level.day.windows).toHaveLength(1);
+});
+
+it('keeps to the asked hours, and still says what comes after them', async () => {
+  const storm = and(frame => { if (utcHour(frame) === 15 && frame.layers['wind-gust-10m']) frame.layers['wind-gust-10m'].value = 16; });
+  expect(await pointAt(storm, { between: { from: '10:00', to: '13:00' } })).toMatchObject({ day: { windows: [{ from: '10:00', to: '12:00', hour_before: 'outside-your-hours', hour_after: 'outside-your-hours' }] } });
+  const late = await pointAt(storm, { between: { from: '14:00', to: '16:00' } });
+  expect(late.day).toMatchObject({ windows: [{ from: '14:00', to: '15:00', hour_after: 'gusts' }], summary: { hazard_hours: { gusts: ['16:00'] } } });
+  expect((await pointAt(storm, { between: { from: '03:00', to: '05:00' } })).day).toMatchObject({ windows: [], kept_out: 'no-daylight-in-your-hours' });
+});
+
+it('replaces one mellow number with the pilot\'s', async () => {
+  const breezy = and(frame => { if (frame.layers['thermal-velocity']) frame.layers['thermal-velocity'].value = 0.8; });
+  expect((await pointAt(breezy, { goal: 'mellow', launch_altitude_msl_m: 1500 })).day).toMatchObject({ windows: [], kept_out: 'above-mellow-limits' });
+  const own = await pointAt(breezy, { goal: 'mellow', launch_altitude_msl_m: 1500, limits: { max_wind_kmh: 20, max_gust_kmh: 25 } });
+  expect(own.day.windows).toHaveLength(1);
+});
+
+it('judges a place of no known launch by the wind\'s strength, and says what it did not check', async () => {
+  const away = { lat: 46.2, lon: 10.35 }, quiet = await pointAt(good, away);
+  expect(quiet.answer).toMatchObject({ launch: { none_within_100_m: true, nearest: { name: expect.any(String), distance_km: expect.any(Number) } }, launch_wind_direction: 'not_checked' });
+  expect(quiet.answer.not_assessed).toContain('launch-fit');
+  expect(quiet.day).toMatchObject({ launch_height: 'model_ground', windows: [{ launch_fit: 'not_checked' }] });
+  const windy = await pointAt(and(frame => { if (frame.layers['wind-10m-u']) frame.layers['wind-10m-u'].value = 8.5; }), away);
+  expect(windy.day).toMatchObject({ windows: [], kept_out: 'wind-over-launch-limit' });
+  expect((await pointAt(good, { ...away, launch_altitude_msl_m: 4200 })).day).toMatchObject({ launch_height: 'given', windows: [], kept_out: expect.stringMatching(/below-launch$/) });
+});
+
+it('answers without the site catalogue', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 503 })));
+  // Another release of the app, so nothing is held from an earlier call.
+  const answer = await pointForecast(api(good).client, { lat: 46.2, lon: 10.35, model: 'gfs', date: near.date, days: 1 }, { ...options, appOrigin: 'https://other.test' });
+  expect(answer).toMatchObject({ launch: { lookup_failed: true }, launch_wind_direction: 'not_checked', days: [{ windows: [{ launch_fit: 'not_checked' }] }] });
 });

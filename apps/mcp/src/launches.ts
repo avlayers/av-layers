@@ -1,5 +1,6 @@
 import { readBoundedBody } from '@av/client';
 import { eachRow, paraglidingExcludedName, validSection, type Site, type SiteIndex } from '@av/client/sites';
+import { sectorLevel } from '@av/client/launch-fit';
 import { SITE_TILES } from '@av/client/site-version';
 import { launchTileAt } from '@av/contracts/launch-file';
 import { catalogue, SiteIndexUnavailable } from './resolve.ts';
@@ -62,4 +63,30 @@ export async function nearbyLaunches(appOrigin: string, place: { lat: number; lo
   } catch (error) {
     throw new SiteIndexUnavailable('Site catalogue unavailable', { cause: error });
   }
+}
+
+const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+/** The winds a launch faces, by name. */
+export const directions = ({ wind = 0, windEstimated }: Pick<Site, 'wind' | 'windEstimated'>) => {
+  const level = (wanted: number) => COMPASS.filter((_, sector) => sectorLevel(wind, sector) === wanted);
+  return { good: level(2), possible: level(1), ...(windEstimated ? { estimated_from_terrain: true } : {}) };
+};
+
+/** Coordinates this near a catalogued launch are that launch: point, find and the tools built on them read its height and facing alike. */
+const SAME_LAUNCH_KM = 0.1;
+export interface LaunchAt {
+  /** The launch at the place: the one with these very coordinates, or the nearest. */
+  readonly launch: NearLaunch | null;
+  /** Others as near, which may face elsewhere. */
+  readonly also: readonly NearLaunch[];
+  /** The nearest named launch when none is at the place. */
+  readonly nearest: NearLaunch | null;
+}
+/** The catalogued launch at a place, if any. */
+export async function launchAt(appOrigin: string, place: { lat: number; lon: number }, signal: AbortSignal): Promise<LaunchAt> {
+  const near = (await catalogue(appOrigin, signal)).sites.map(site => ({ ...site, distanceKm: distanceKm(place, site) })).sort((a, b) => a.distanceKm - b.distanceKm);
+  const at = near.filter(site => site.distanceKm <= SAME_LAUNCH_KM);
+  const faced = await Promise.all(at.map(async site => ({ ...site, ...(await sectors(appOrigin, keyOf(site), signal)).get(spotOf(site)) })));
+  const exact = faced.find(site => spotOf(site) === spotOf(place)), launch = exact ?? faced[0] ?? null;
+  return { launch, also: faced.filter(site => site !== launch), nearest: launch ? null : near[0] ?? null };
 }

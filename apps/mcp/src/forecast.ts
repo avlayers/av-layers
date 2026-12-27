@@ -1,6 +1,6 @@
 import {
-  ApiClient, checkedHour, classifyForecastDays, dayStars, daytime, expectedDaylight, lateRun, localMs, nativeCloud, nextDay, pointCardValues, pointHourStars,
-  resolveAutoBuild, runCycle, siteDay, wholeStars, zoneClock, type PinnedBuild, type PointFrame
+  ApiClient, classifyForecastDays, dayStars, daytime, expectedDaylight, lateRun, localMs, nextDay, pointHourStars,
+  resolveAutoBuild, runCycle, siteDay, wholeStars, zoneClock, type PinnedBuild
 } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { withinGeographicBounds } from '@av/contracts/geometry';
@@ -9,6 +9,9 @@ import { PRODUCTS } from '@av/contracts/models';
 import { DEFAULT_MODEL } from '@av/contracts/model-options';
 import { renderedFrames, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
 import { windFromComponents } from '@av/soaring';
+import { applied, cause, dayWindows, degrees, GROUND_GAP_M, hourOf, judgeHour, localTime, reading, round, withReason, type Hour, type LaunchSite, type Rules } from './hours.ts';
+import { directions, launchAt, type LaunchAt, type NearLaunch } from './launches.ts';
+import { ATTRIBUTION } from './resolve.ts';
 
 /** What the app shows as its Lift field: Auto ranks models by these, so a tool picks the model the app would. */
 const LIFT_LAYERS: readonly LayerId[] = ['usable-lift-agl', 'usable-lift-msl'];
@@ -54,66 +57,6 @@ export function appLink(origin: string, build: PinnedBuild, place: Place, validT
   return { app_url: `${origin}/?${params}` };
 }
 
-const value = (frame: PointFrame, layer: LayerId): number | null => {
-  const cell = frame.layers[layer];
-  return cell?.status === 'valid' && typeof cell.value === 'number' && Number.isFinite(cell.value) ? cell.value : null;
-};
-export const round = (n: number | null | undefined, digits = 0): number | null => n == null || !Number.isFinite(n) ? null : Math.round(n * 10 ** digits) / 10 ** digits;
-const reading = <K extends string>(key: K, n: number | null): Partial<Record<K, number>> =>
-  n === null ? {} : { [key]: n } as Record<K, number>;
-const degrees = (deg: number | null | undefined): number | null => deg == null ? null : Math.round(deg) % 360;
-
-/**
- * One hour as the point card reads it (`pointCardValues`, without the map's 750 m override), plus the app's hour verdict.
- * An outlook hour skips the launch gust check, so it reads clear only as unknown.
- */
-export function hourOf(frame: PointFrame, build: PinnedBuild, timeZone: string, mapFrame: boolean, now: number, card = pointCardValues(frame, build), dark = false) {
-  const stars = card.stars, cloud = nativeCloud(frame);
-  // A storm search cut short at a grid edge leaves the hour unchecked, though the app's verdict ignores it.
-  const edge = !!stars?.boundaryIncomplete, verdict = stars ? checkedHour(stars) : 'unknown' as const;
-  const storm = stars?.hazards.find(hazard => hazard.id === 'storm');
-  return {
-    local_time: localTime(Date.parse(frame.validTime), timeZone),
-    valid_utc: frame.validTime,
-    // The hour the pilot is in stays current until it ends.
-    ...(Date.parse(frame.validTime) + 3_600_000 <= now ? { past: true } : {}),
-    ...(mapFrame ? {} : { outlook: true }),
-    ...(dark ? { dark: true } : {}),
-    checked: (!mapFrame || edge) && verdict === 'clear' ? 'unknown' as const : verdict,
-    stars: stars?.status === 'valid' ? stars.stars : null,
-    limit: stars?.limit ?? null,
-    hazards: stars?.hazards.map(hazard => hazard.id) ?? [],
-    ...(stars?.cautions?.length ? { cautions: stars.cautions } : {}),
-    ...(storm && 'level' in storm && storm.level ? { storm_level: storm.level } : {}),
-    advisories: stars?.advisories ?? [],
-    ...(stars?.lowCloud ? { low_cloud: true } : {}),
-    missing_checks: [...stars ? stars.missing : [], ...stars?.status === 'valid' || stars?.status === 'hazard' ? [] : ['rating'], ...edge ? ['storm-neighbourhood'] : [], ...mapFrame ? [] : ['launch-gust']],
-    wind_10m: { from_deg: degrees(card.windFromDeg), mps: round(card.windMps, 1), gust_mps: round(card.gustMps, 1), gust_window_h: card.gustWindowH ?? null },
-    wind_750m_above_model_ground: card.aloft ? { from_deg: degrees(card.aloft.fromDeg), mps: round(card.aloft.mps, 1) } : null,
-    ...card.lowBandWind ? { wind_low_band_peak: peak(card.lowBandWind) } : {},
-    ...card.aloftBandWind ? { wind_climb_band_peak: peak(card.aloftBandWind) } : {},
-    lift_top_msl_m: round(card.liftMslM),
-    lift_top_above_model_ground_m: round(card.liftAglM),
-    ceiling_is_cloudbase: card.cloudBase,
-    ...(card.dryTopMslM !== undefined ? { dry_top_msl_m: round(card.dryTopMslM) } : {}),
-    climb_mps: round(card.climbMps, 1),
-    ...(card.noLift ? { no_lift: true } : {}),
-    ...(card.sheared ? { sheared: true } : {}),
-    rain_mm_h: round(value(frame, 'precip-rate'), 1),
-    rain_window_h: card.precipWindowH ?? null,
-    cloud_total_pct: round(value(frame, 'cloud-cover-total')),
-    ...reading('cloud_low_pct', round(value(frame, 'cloud-cover-low'))),
-    ...reading('cloud_mid_pct', round(value(frame, 'cloud-cover-mid'))),
-    ...reading('cloud_high_pct', round(value(frame, 'cloud-cover-high'))),
-    ...(cloud.regime ? { cloud_regime: cloud.regime } : {}),
-    ...(cloud.capped ? { cloud_capped: true } : {}),
-    ...reading('cape_jkg', round(value(frame, 'cape-jkg'))),
-    ...reading('bl_convergence_mps', round(value(frame, 'bl-convergence'), 2)),
-    ...reading('temp_c', round(value(frame, 'sfc-temp-c'), 1))
-  };
-}
-type Hour = ReturnType<typeof hourOf>;
-
 /** A day in one line per fact, to compare places before reading hours. Hours already past are left out. */
 function summary(listed: readonly Hour[], outlookDay: boolean) {
   const hours = listed.filter(hour => !hour.past);
@@ -152,16 +95,6 @@ function summary(listed: readonly Hour[], outlookDay: boolean) {
     max_climb_mps: max(hour => hour.climb_mps),
     max_temp_c: max(hour => hour.temp_c)
   };
-}
-
-/** A band's strongest wind, as the hour lists it. */
-const peak = (band: { readonly mps: number; readonly fromDeg: number | null; readonly aglM: number }) =>
-  ({ from_deg: degrees(band.fromDeg), mps: round(band.mps, 1), above_model_ground_m: round(band.aglM) });
-
-/** HH:MM at the place, or null when its zone can't be read. */
-export function localTime(ms: number, timeZone: string): string | null {
-  const clock = zoneClock(ms, timeZone);
-  return clock ? `${String(Math.floor(clock.minute / 60)).padStart(2, '0')}:${String(clock.minute % 60).padStart(2, '0')}` : null;
 }
 
 export const today = (now: number, timeZone: string) => zoneClock(now, timeZone)?.day ?? new Date(now).toISOString().slice(0, 10);
@@ -216,6 +149,27 @@ interface PointRequest extends Place {
   readonly include_night?: boolean;
   readonly model?: ModelId | 'auto';
   readonly run?: string;
+  readonly goal?: Rules['goal'];
+  readonly limits?: Rules['limits'];
+  readonly between?: Rules['between'];
+  /** The height of a launch, summit or field; the catalogue's, else the model's ground, when absent. */
+  readonly launch_altitude_msl_m?: number;
+}
+
+/** Windows a day lists, best ones kept. */
+const WINDOWS = 2;
+/** The site catalogue is static and usually warm: once the forecast is in hand, an answer waits this long for it. */
+const LOOKUP_MS = 1_500;
+/** What several days show of a window. */
+const BRIEF = ['from', 'to', 'best_hour', 'stars', 'launch_fit', 'wind_10m', 'max_lift_above_launch_m', 'cautions', 'advisories', 'hour_after'];
+
+/** The launch check's facts at a place: a catalogued launch, or the place itself on the model's ground. */
+function siteAt(found: LaunchAt | null, given: number | undefined, groundM: number | null) {
+  const launch = found?.launch ?? null, altitude = given ?? (launch ? launch.altitude : groundM ?? undefined);
+  const site: LaunchSite = { ...(launch?.wind ? { name: launch.name, wind: launch.wind, ...(launch.windEstimated ? { windEstimated: true } : {}) } : {}), ...(altitude === undefined ? {} : { altitude }) };
+  // At a place of no known launch the model's ground is the place: what a higher launch would have is not known, and said.
+  return { site, uncertain: altitude === undefined || groundM === null || Math.abs(groundM - altitude) > GROUND_GAP_M,
+    height: given !== undefined ? 'given' : altitude === undefined ? 'not_checked' : launch ? 'catalogue' : 'model_ground' };
 }
 
 /** The `point` tool: each asked day at a place, from Auto's model for that day or the one asked for. */
@@ -226,6 +180,8 @@ export async function pointForecast(api: Api, request: PointRequest, options: Op
   const dates: string[] = [first];
   while (dates.length < count) dates.push(nextDay(dates.at(-1)!));
 
+  const rules: Rules = { goal: request.goal ?? 'soaring', limits: request.limits, between: request.between };
+  const lookup: Promise<LaunchAt | null> = launchAt(options.appOrigin, place, options.signal).catch(() => null);
   const future = dates.at(-1)! >= localToday;
   const asked = request.model && request.model !== 'auto' ? request.model : null, outside = !!asked && !covers(asked, place);
   const fixed = future && asked && !outside ? await pinnedBuild(api, asked, request.run, options.signal) : null;
@@ -237,11 +193,14 @@ export async function pointForecast(api: Api, request: PointRequest, options: Op
     byDate.set(dates[index]!, build);
   }
   const series = new Map(await Promise.all([...builds].map(async ([id, build]) => {
-    const loader = api.pointSeries(build, place, { terrain: false });
+    const loader = api.pointSeries(build, place, { terrain: false, visibility: true });
     try { return [id, (await loader.load('forecast', options.signal)).frames] as const; } finally { loader.dispose(); }
   })));
-  const runs = Object.fromEntries([...builds].map(([id, build]) => [id,
-    basis(build, now, series.get(id)?.find(frame => frame.profile?.modelTerrainM != null)?.profile?.modelTerrainM ?? null)]));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const found = await Promise.race([lookup, new Promise<null>(done => { timer = setTimeout(done, LOOKUP_MS, null); })]);
+  clearTimeout(timer);
+  const groundOf = (id: string) => series.get(id)?.find(frame => frame.profile?.modelTerrainM != null)?.profile?.modelTerrainM ?? null;
+  const runs = Object.fromEntries([...builds].map(([id, build]) => [id, basis(build, now, groundOf(id))]));
 
   const days = dates.map(date => {
     const head = { date, weekday: weekday(date) }, build = byDate.get(date) ?? null;
@@ -260,6 +219,19 @@ export async function pointForecast(api: Api, request: PointRequest, options: Op
     const light = siteDay(date, timeZone, place);
     const listed = indices.filter(index => { const ms = Date.parse(frames[index]!.validTime); return light.daylight(ms) || daytime(ms, timeZone); });
     const read = (index: number) => hourOf(frames[index]!, build, timeZone, mapIds.has(frames[index]!.id), now, undefined, !light.daylight(Date.parse(frames[index]!.validTime)));
+    const { site, uncertain, height } = siteAt(found, request.launch_altitude_msl_m, groundOf(build.manifest.buildId)), mapped = classified.kind === 'map';
+    const lastMapped = Math.max(...classified.map.map(index => Date.parse(frames[index]!.validTime))), over = light.sun !== null && light.sun.sunset <= now;
+    // The hours find judges: in daylight and not over. One past the hourly map opens no window.
+    const judged = !mapped || over ? [] : indices.flatMap(index => {
+      const frame = frames[index]!, ms = Date.parse(frame.validTime), tail = !mapIds.has(frame.id);
+      if (!light.daylight(ms) || ms + 3_600_000 <= now) return [];
+      const hour = judgeHour({ frame }, build, { timeZone, now, mapped: !tail, rules, launch: site, uncertain });
+      return [tail ? withReason(hour, { id: 'unchecked', kind: 'unchecked', about: 'time' }) : hour];
+    });
+    const windows = dayWindows(judged, { rules, uncertain, mapped, cutMs: light.daylight(lastMapped + 3_600_000) ? lastMapped : null });
+    const reasons = new Map(judged.map(hour => [hour.validTime, [...new Set(hour.reasons.map(({ id }) => id))]]));
+    const withHours = (request.detail ?? (count === 1 || request.include_night ? 'hours' : 'day')) === 'hours';
+    const listing = (index: number) => { const ids = reasons.get(frames[index]!.validTime); return { ...read(index), ...(ids?.length ? { reasons: ids } : {}) }; };
     const hours = listed.map(read), night = request.include_night ? indices.filter(index => !listed.includes(index)).map(read) : null;
     const nightly = (checked: Hour['checked']) => night!.flatMap(hour => hour.checked === checked && !hour.past ? hour.local_time ?? [] : []);
     // Today, the stars of the hours not yet over, beside the whole day's.
@@ -276,9 +248,15 @@ export async function pointForecast(api: Api, request: PointRequest, options: Op
       ...(remaining === undefined ? {} : { stars_rest_of_day: remaining === 'none' ? remaining : whole(remaining) }),
       partial: indices.filter(index => light.daylight(Date.parse(frames[index]!.validTime))).length < expectedDaylight(light, build),
       ...(light.sun ? { sunrise: localTime(light.sun.sunrise, timeZone), sunset: localTime(light.sun.sunset, timeZone) } : {}),
+      ...(mapped ? {
+        windows: windows.slice(0, WINDOWS).sort((a, b) => a.ms - b.ms).map(({ shown }) => withHours ? shown : Object.fromEntries(Object.entries(shown).filter(([key]) => BRIEF.includes(key)))),
+        ...(windows.length > WINDOWS ? { more_windows: windows.length - WINDOWS } : {}),
+        ...(windows.length ? {} : { kept_out: cause(judged, over || !light.sun) }),
+        launch_height: height, ...(uncertain ? { launch_wind_uncertain: true } : {})
+      } : {}),
       summary: summary(hours, classified.kind === 'outlook'),
       ...(night ? { night_warning_hours: nightly('warning'), night_unchecked_hours: nightly('unknown') } : {}),
-      ...((request.detail ?? (count === 1 || request.include_night ? 'hours' : 'day')) === 'day' ? {} : { hours: request.include_night ? indices.map(read) : hours }),
+      ...(withHours ? { hours: (request.include_night ? indices : listed).map(listing) } : {}),
       ...appLink(options.appOrigin, build, place, linkHour.validTime)
     };
   });
@@ -286,11 +264,17 @@ export async function pointForecast(api: Api, request: PointRequest, options: Op
   return {
     now_utc: new Date(now).toISOString(),
     place: { lat: place.lat, lon: place.lon, time_zone: timeZone, time_zone_is_utc_fallback: zone.isUtcFallback, today: localToday },
+    goal: rules.goal, ...applied(rules),
+    launch: !found ? { lookup_failed: true } : found.launch ? { ...named(found.launch), altitude_msl_m: found.launch.altitude ?? null, wind_directions: found.launch.wind ? directions(found.launch) : null, also_here: found.also.map(launch => ({ name: launch.name, ...(launch.wind ? { good: directions(launch).good } : {}) })) }
+      : { none_within_100_m: true, ...(found.nearest ? { nearest: { ...named(found.nearest), distance_km: round(found.nearest.distanceKm, 1) } } : {}) },
+    launch_wind_direction: found?.launch?.wind ? 'checked' : request.limits?.wind_from_deg !== undefined ? 'your_directions' : 'not_checked',
     runs,
-    not_assessed: NOT_ASSESSED,
+    not_assessed: found?.launch?.wind ? NOT_ASSESSED.filter(item => item !== 'launch-fit') : NOT_ASSESSED,
+    ...(found ? { attribution: ATTRIBUTION } : {}),
     days
   };
 }
+const named = ({ name, region, country, lat, lon }: NearLaunch) => ({ name, region, country, lat, lon });
 
 interface ColumnRequest extends Place { readonly time: string; readonly model?: ModelId | 'auto'; readonly run?: string }
 
@@ -343,6 +327,8 @@ const GLOSSARY = {
   stars: '0-5 in half stars: how good the hour is for thermal soaring (climb, top of lift, wind, cloud). Ridge soaring and calm student air need the wind, gust and climb figures instead.',
   day_stars: 'The best hour from 06:00 to 21:00 local, or "hazard" when any of those hours is a hazard hour: summary.stars_by_hour shows the window around it. A number can still have warning or caution hours (storm-ring and wind/gust cautions cap an hour without making it a hazard hour): always read summary.warning_hours, hazard_hours and caution_hours. An outlook day\'s stars are rounded to whole stars.',
   checked: 'clear: every check the star rating makes was made and no hazard fired; it is not "flyable" (that needs stars, wind and climb), advisories such as storm-risk can still apply, and the not_assessed items are outside it. warning: a hazard fired. unknown: a check could not be made (missing_checks), or the hour is an outlook hour.',
+  windows: 'The day\'s best two runs of usable hours, in time order; more_windows counts the rest. from and to are the first and last hour that count, so a window runs until the end of its last hour. An hour counts in daylight, with every check made, no hazard, wind the launch takes, cloudbase above it, the goal met and the pilot\'s limits kept. hour_before and hour_after say what ends it. launch_fit: on, cross, gusty, calm; any-direction or estimated where the catalogue says no more; not_checked where no facing is known (launch_wind_direction), when only the wind\'s strength was judged and the lee was not. launch_height says what lift and cloudbase were compared with: given, catalogue, model_ground (the place itself, wrong for a summit or a launch on a slope) or not_checked. launch_wind_uncertain: the launch stands well above or below the model\'s ground, or its height is unknown, so its wind can differ. An outlook day has no windows.',
+  reasons: 'Why an hour does not count; kept_out is the day\'s commonest. A hazard\'s or caution\'s own name; *-over-launch-limit, tailwind, light-tailwind and wind-aloft-from-behind from the launch check (28 km/h wind, 36 km/h gust, 35 km/h at 750 m); no-soarable-lift (no thermals to stay up in: not a verdict on a sled ride or ridge lift, try goal mellow); lift-below-launch; cloudbase-below-launch; above-mellow-limits; unchecked (something was not read). over-your-*, wind-aloft-over-your-wind, wind-outside-your-directions, lift-under-your-minimum and outside-your-hours are the pilot\'s own limits, not hazards.',
   summary: 'Over the day\'s hours in daylight or from 06:00 to 21:00, not yet past: stars_by_hour (each rated hour\'s stars; hours rated hazard have none, warning hours such as storm-ring keep capped stars), clear_hours (checked clear in daylight, 0-star calm hours too), unchecked_hours, warning_hours, low_cloud_hours; hazard_hours, caution_hours and advisory_hours (each hazard, wind/gust caution or advisory and its hours); max_storm_level and the strongest or highest values (max_wind_750m_mps for a launch well above the model\'s ground).',
   dark: 'The sun is down at that clock time (present only when true): not for flying, whatever checked says, except from sunrise in the hour the sun rises in; clear_hours leaves it out. sunrise and sunset are the place\'s, left out when the local day does not hold a sunrise and then a sunset (far north or south, or a UTC fallback zone): go by dark. The summary covers daylight and 06:00-21:00; with include_night, night_warning_hours and night_unchecked_hours list the other hours a hazard fired in or a check could not be made; an hour not listed is not in that day\'s run, and a model that reaches further may have it.',
   temp_c: 'Air temperature near the model\'s ground (runs[].model_ground_m), without wind chill. A launch well above that is usually colder, or warmer above an inversion: read column at its height.',

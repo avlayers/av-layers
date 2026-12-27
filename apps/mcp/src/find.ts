@@ -1,14 +1,12 @@
-import { classifyForecastDays, expectedDaylight, isGoneRun, launchTileHours, localMs, nextDay, pointCardValues, siteDay, timeZoneOffsetMinutesAt, wholeStars, type PinnedBuild } from '@av/client';
-import { assessLaunchFit, FIT_CROSS, FIT_OFF, FIT_ON, GUST_CROSS_KMH, sectorLevel } from '@av/client/launch-fit';
+import { classifyForecastDays, expectedDaylight, isGoneRun, launchTileHours, localMs, nextDay, siteDay, timeZoneOffsetMinutesAt, type PinnedBuild } from '@av/client';
 import { paraglidingExcludedName } from '@av/client/sites';
 import { resolveSiteTimeZone } from '@av/client/timezone';
-import { CLOUD_SUPPORT_MASK } from '@av/contracts/layers';
 import { launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
 import { DEFAULT_MODEL } from '@av/contracts/model-options';
 import { renderedFrames } from '@av/contracts/publication';
-import { cloudBaseM } from '@av/contracts/units';
-import { appLink, autoPicker, basis, covers, hourOf, localTime, NOT_ASSESSED, round, today, weekday, type Api, type Options, type Place } from './forecast.ts';
-import { distanceKm, nearbyLaunches, spot, spotOf, type NearLaunch } from './launches.ts';
+import { appLink, autoPicker, basis, covers, NOT_ASSESSED, today, weekday, type Api, type Options, type Place } from './forecast.ts';
+import { applied, cause, dayWindows, GROUND_GAP_M, judgeHour, localTime, lowVisibility, nearness, round, union, withReason, type JudgedHour, type Rules } from './hours.ts';
+import { directions, distanceKm, nearbyLaunches, spot, spotOf, type NearLaunch } from './launches.ts';
 import { ATTRIBUTION } from './resolve.ts';
 import type { LaunchClient } from './upstream.ts';
 
@@ -17,7 +15,9 @@ interface FindRequest extends Place {
   readonly radius_km?: number;
   readonly date?: string;
   readonly days?: number;
-  readonly goal?: 'soaring' | 'mellow';
+  readonly goal?: Rules['goal'];
+  readonly limits?: Rules['limits'];
+  readonly between?: Rules['between'];
   readonly country?: string;
 }
 
@@ -25,25 +25,11 @@ interface FindRequest extends Place {
 const LISTED = 5, TILE_BUDGET = 130, TILE_READS = 4;
 /** Launches this close share their weather: the best one is listed. */
 const SAME_PLACE_KM = 3;
-/** The model's ground this far from the launch leaves its wind uncertain. */
-const GROUND_GAP_M = 300;
-/** Less lift than this above launch leaves little room to soar. */
-const LOW_LIFT_M = 300;
 /** Runs tried for a launch file, newest first. */
 const RUNS_TRIED = 3;
 /** No further tile is asked for after this long: a chat client gives up on a slow answer. */
 const READ_MS = 25_000;
-/** What "mellow" means here: the limits students, tandem pilots and calm-air pilots often fly by. */
-const MELLOW = { windKmh: 15, gustKmh: 20, climbMps: 1.2 };
 const FIND_NOT_ASSESSED = [...NOT_ASSESSED.filter(item => item !== 'launch-fit'), 'sheared-climb', 'ridge-lift'];
-/** Below this the app's visibility map marks the air as reduced. */
-const LOW_VISIBILITY_M = 5_000;
-/** Below this fog, or heavy rain or snow, hides the ground: such an hour never speaks for a window that has a clearer one. */
-const FOG_M = 1_500;
-/** The launch check's reasons whose names a hazard or `not_assessed` already uses, with its own lower limits. */
-const LAUNCH_LIMIT: Readonly<Record<string, string>> = { 'strong-wind': 'wind-over-launch-limit', gusts: 'gusts-over-launch-limit', 'wind-aloft': 'wind-aloft-over-launch-limit', lee: 'wind-aloft-from-behind' };
-const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-
 /** Runs `work` over `items`, `TILE_READS` at a time: a full tile takes megabytes to unpack. */
 async function eachOf<T>(items: readonly T[], work: (item: T) => Promise<void>): Promise<void> {
   const queue = [...items];
@@ -98,129 +84,33 @@ function dayFrames({ manifest }: PinnedBuild, date: string, timeZone: string) {
 type DayFrames = NonNullable<ReturnType<typeof dayFrames>>;
 const lastFrame = (day: DayFrames) => Math.max(...day.frames.values());
 
-/** One launch hour: `point`'s hour, the launch fit, and why the hour is out (null: it counts towards a window). */
-function launchHour(launch: NearLaunch, { frame, aloft }: ReturnType<typeof launchTileHours>[number], build: PinnedBuild, timeZone: string, mapped: boolean, mellow: boolean, uncertain: boolean, now: number) {
-  const card = pointCardValues(frame, build, { aloft }), hour = hourOf(frame, build, timeZone, mapped, now, card);
-  const ground = card.windMps !== null && card.windFromDeg !== null ? { mps: card.windMps, fromDeg: card.windFromDeg } : null;
-  // An outlook hour has neither launch gust nor top of lift: its fit is direction and mean wind alone, and `checked` stays unknown.
-  const { fit, reason } = assessLaunchFit(launch, ground, aloft, mapped ? card.launchGustKmh : 0);
-  // The check calls an estimated facing cross whatever the wind: only a wind off the good sectors comes from the side.
-  const fromSide = fit === FIT_CROSS && sectorLevel(launch.wind!, Math.round(ground!.fromDeg / 45) % 8) !== 2;
-  const gusty = mapped && (card.launchGustKmh ?? 0) >= GUST_CROSS_KMH;
-  // Calm air still needs the wind aloft read.
-  const suits = fromSide ? 'cross' as const : fit === FIT_ON || fit === FIT_CROSS ? reason
-    : (reason === 'calm' || reason === 'any-direction') && aloft ? reason : null;
-  const liftAboveM = launch.altitude === undefined || card.liftMslM === null ? null : card.liftMslM - launch.altitude;
-  const offWind = fit === FIT_OFF || reason === 'light-tailwind' ? LAUNCH_LIMIT[reason] ?? reason : reason === 'estimated' ? 'tailwind' as const : 'unchecked' as const;
-  // Weak air has no usable lift, yet cumulus can still stand on the hill: its base is read apart from the lift.
-  const { 'surface-lcl-msl': lcl, 'thermal-velocity': thermal, visibility } = frame.layers, baseM = cloudBaseM(lcl?.status === 'valid' ? lcl.value : null, thermal?.support ?? 0);
-  const inCloud = launch.altitude !== undefined && baseM !== null && baseM <= launch.altitude;
-  /** No lift is a reading; a lift, or a cumulus base, that was not read is not. */
-  const liftUnread = mapped && (thermal?.status !== 'valid' && thermal?.status !== 'no-usable-lift' || !card.noLift && card.liftMslM === null || !!(thermal.support & CLOUD_SUPPORT_MASK) && baseM === null);
-  /** Mellow air is under every limit, and where the launch stands clear of the model's ground so is the wind 750 m up. */
-  const mellowOut = () => {
-    const warned = hour.advisories.find(id => id === 'storm-risk' || id === 'wet') ?? hour.cautions?.[0];
-    if (warned) return warned;
-    return card.windMps! * 3.6 < MELLOW.windKmh && (card.gustMps ?? card.windMps!) * 3.6 < MELLOW.gustKmh && (card.climbMps ?? 0) < MELLOW.climbMps
-      && !(uncertain && aloft!.mps * 3.6 >= MELLOW.windKmh) ? null : 'above-mellow-limits';
-  };
-  const out = hour.checked === 'warning' ? hour.hazards[0] ?? 'warning'
-    : suits === null ? offWind : mapped && hour.checked === 'unknown' || liftUnread ? 'unchecked' : inCloud ? 'cloudbase-below-launch' : mellow ? mellowOut()
-      : hour.stars === null ? 'unchecked' : !hour.stars || mapped && card.noLift ? 'no-soarable-lift' : liftAboveM !== null && liftAboveM <= 0 ? 'lift-below-launch' : null;
-  return { hour, ms: Date.parse(frame.validTime), validTime: frame.validTime, suits, crossing: fit === FIT_CROSS || gusty, fromSide, gusty, out, liftAboveM,
-    baseAboveM: launch.altitude === undefined || baseM === null ? null : baseM - launch.altitude, visibilityM: visibility?.status === 'valid' ? visibility.value : null,
-    /** An outlook hour counts without its climb and top of lift, so it says when they were not read. */
-    unread: mapped || card.noLift ? [] : [...thermal?.status !== 'valid' && thermal?.status !== 'no-usable-lift' ? ['climb'] : [], ...card.liftMslM === null ? ['lift-top'] : []] };
-}
-type LaunchHour = ReturnType<typeof launchHour>;
-
-const most = (values: readonly (number | null | undefined)[]) => values.reduce<number | null>((best, value) => value != null && (best === null || value > best) ? value : best, null);
-const least = (values: readonly (number | null)[]) => { const read = values.filter(value => value !== null); return read.length ? Math.min(...read) : null; };
-const lowVisibility = ({ visibilityM }: LaunchHour) => visibilityM !== null && visibilityM < LOW_VISIBILITY_M;
-const union = <T>(hours: readonly LaunchHour[], pick: (hour: LaunchHour['hour']) => readonly T[] | undefined) => [...new Set(hours.flatMap(({ hour }) => pick(hour) ?? []))];
-
-/** A run of usable hours, as one fact each, and its place in the ranking. */
-function windowOf(hours: readonly LaunchHour[], before: LaunchHour | undefined, after: LaunchHour | undefined, uncertain: boolean, mellow: boolean, mapped: boolean, cut: boolean) {
-  const facts = hours.map(({ hour }) => hour), seeing = hours.filter(({ visibilityM }) => visibilityM === null || visibilityM >= FOG_M), ranked = seeing.length ? seeing : hours;
-  const stars = ranked.map(({ hour }) => hour.stars ?? 0).sort((a, b) => b - a), calmness = ({ hour }: LaunchHour) => hour.wind_10m.gust_mps ?? hour.wind_10m.mps ?? Infinity;
-  const best = ranked.reduce((a, b) => (mellow ? calmness(b) < calmness(a) : ((b.hour.stars ?? 0) - (a.hour.stars ?? 0) || (b.hour.climb_mps ?? 0) - (a.hour.climb_mps ?? 0)) > 0) ? b : a);
-  const at = (keep: (hour: LaunchHour) => boolean) => hours.filter(keep).flatMap(({ hour }) => hour.local_time ?? []), visibility = least(hours.map(hour => hour.visibilityM));
-  const seen = visibility !== null && visibility < LOW_VISIBILITY_M ? { min_visibility_m: round(visibility, -1) } : {};
-  const rated = facts.some(hour => hour.stars !== null);
-  const cautions = union(hours, hour => hour.cautions), advisories = union(hours, hour => hour.advisories), lowCloud = facts.some(hour => hour.low_cloud);
-  const wind = most(facts.map(hour => hour.wind_10m.mps)), liftAboveM = most(hours.map(hour => hour.liftAboveM)), baseAboveM = least(hours.map(hour => hour.baseAboveM));
-  const demerits = [best.crossing || hours.filter(hour => hour.crossing).length * 2 >= hours.length, uncertain, cautions.length > 0, advisories.length > 0, lowCloud, hours.some(lowVisibility), before?.hour.checked === 'warning' || after?.hour.checked === 'warning',
-    // Calm air needs no lift, but room under the cloud.
-    (mellow ? baseAboveM : liftAboveM) !== null && (mellow ? baseAboveM : liftAboveM)! < LOW_LIFT_M].filter(Boolean).length / 2;
-  return {
-    score: (mellow ? Math.min(seeing.length, 4) / 2 + 1 - (wind ?? 0) * 3.6 / MELLOW.windKmh : mapped ? (stars[0]! + (stars[1] ?? 0)) / 2 : stars[0]!) - demerits,
-    ms: best.ms, validTime: best.validTime, hours: hours.length,
-    shown: mapped ? {
-      from: facts[0]!.local_time, to: facts.at(-1)!.local_time, hours: hours.length, best_hour: best.hour.local_time, stars: rated ? stars[0]! : null, launch_fit: best.suits, cross_hours: at(hour => hour.fromSide), gusty_hours: at(hour => hour.gusty),
-      wind_10m: { from_deg: best.hour.wind_10m.from_deg, max_mps: wind, max_gust_mps: most(facts.map(hour => hour.wind_10m.gust_mps)) },
-      max_wind_750m_mps: most(facts.map(hour => hour.wind_750m_above_model_ground?.mps)),
-      max_climb_mps: most(facts.map(hour => hour.climb_mps)),
-      max_lift_top_msl_m: most(facts.map(hour => hour.lift_top_msl_m)), max_lift_above_launch_m: round(liftAboveM), min_cloudbase_above_launch_m: round(baseAboveM),
-      cautions, advisories, ...(lowCloud ? { low_cloud: true } : {}), ...seen,
-      ...(before?.out ? { hour_before: before.out } : {}), ...(cut ? { hour_after: 'hourly-forecast-ends' } : after?.out ? { hour_after: after.out } : {})
-    } : {
-      // Three-hourly outlook points make no window: the best one stands for the day.
-      local_time: best.hour.local_time, stars: rated ? wholeStars(stars[0]!) : null, launch_fit: best.suits, wind_10m: { from_deg: best.hour.wind_10m.from_deg, mps: best.hour.wind_10m.mps },
-      cautions, advisories, ...(lowCloud ? { low_cloud: true } : {}), ...seen, missing_checks: [...best.hour.missing_checks, ...best.unread]
-    }
-  };
-}
-
-/** What kept a launch out: the cause of most of its hours from 11:00 to 17:00, or of those left. */
-function cause(hours: readonly LaunchHour[], over: boolean): string {
-  const midday = hours.filter(({ hour }) => (hour.local_time ?? '') >= '11:00' && (hour.local_time ?? '') <= '17:00'), counts = new Map<string, number>();
-  for (const { out } of midday.length ? midday : hours) if (out) counts.set(out, (counts.get(out) ?? 0) + 1);
-  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? (over ? 'no-daylight-left' : 'unchecked');
-}
-
-/** How far an hour is past the mellow limits: its worst share of one. */
-const strain = ({ hour }: LaunchHour) => Math.max((hour.wind_10m.mps ?? Infinity) * 3.6 / MELLOW.windKmh, (hour.wind_10m.gust_mps ?? 0) * 3.6 / MELLOW.gustKmh, (hour.climb_mps ?? 0) / MELLOW.climbMps);
-/** How near an hour without a window is to one: no hazard, then wind that suits, then the gentlest for mellow, or stars and the least gust. */
-const nearness = (a: LaunchHour, b: LaunchHour, mellow: boolean) => Number(a.hour.checked === 'warning') - Number(b.hour.checked === 'warning') || Number(a.suits === null) - Number(b.suits === null)
-  || (mellow ? strain(a) - strain(b) : (b.hour.stars ?? 0) - (a.hour.stars ?? 0) || (a.hour.wind_10m.gust_mps ?? Infinity) - (b.hour.wind_10m.gust_mps ?? Infinity));
-
 /** One launch on one day, cut down to what an answer may show: a large radius judges thousands. */
-function judge(launch: NearLaunch, tile: LaunchTile, index: number, build: PinnedBuild, day: DayFrames, timeZone: string, light: ReturnType<typeof siteDay>, mellow: boolean, now: number) {
+function judge(launch: NearLaunch, tile: LaunchTile, index: number, build: PinnedBuild, day: DayFrames, timeZone: string, light: ReturnType<typeof siteDay>, rules: Rules, now: number) {
   const mapped = day.kind === 'map', lastMapped = lastFrame(day), dark = light.sun !== null && light.sun.sunset <= now;
   const groundM = Number.isNaN(tile.groundM[index]!) ? null : tile.groundM[index]!;
   const uncertain = groundM === null || launch.altitude === undefined || Math.abs(groundM - launch.altitude) > GROUND_GAP_M;
   const hours = launchTileHours(tile, index, build, at => { const ms = day.frames.get(at) ?? day.tail.get(at); return ms !== undefined && !dark && light.daylight(ms) && ms + 3_600_000 > now; })
     .map(hour => {
-      const tail = day.tail.size > 0 && Date.parse(hour.frame.validTime) > lastMapped, judged = launchHour(launch, hour, build, timeZone, mapped && !tail, mellow, uncertain, now);
+      const tail = day.tail.size > 0 && Date.parse(hour.frame.validTime) > lastMapped, judged = judgeHour(hour, build, { timeZone, now, mapped: mapped && !tail, rules, launch, uncertain });
       // A point past the hourly map opens no window, yet its storm is the pilot's to know.
-      return tail ? { ...judged, out: judged.out ?? 'unchecked' } : judged;
+      return tail ? withReason(judged, { id: 'unchecked', kind: 'unchecked', about: 'time' }) : judged;
     });
-  const windows: ReturnType<typeof windowOf>[] = [];
-  for (let from = 0, to = 0; from < hours.length; from = to + 1) {
-    to = from;
-    if (hours[from]!.out !== null) continue;
-    while (mapped && hours[to + 1]?.out === null && hours[to + 1]!.ms - hours[to]!.ms <= 3_600_000) to++;
-    windows.push(windowOf(hours.slice(from, to + 1), hours[from - 1], hours[to + 1], uncertain, mellow, mapped, hours[to]!.ms === lastMapped && light.daylight(lastMapped + 3_600_000)));
-  }
-  const times = (keep: (hour: LaunchHour) => boolean) => hours.filter(keep).flatMap(({ hour }) => hour.local_time ?? []);
+  const windows = dayWindows(hours, { rules, uncertain, mapped, cutMs: light.daylight(lastMapped + 3_600_000) ? lastMapped : null });
+  const times = (keep: (hour: JudgedHour) => boolean) => hours.filter(keep).flatMap(({ hour }) => hour.local_time ?? []);
   // The whole day's, in a window or not: what stands an hour past the window is still the pilot's to know.
-  const byId = (pick: (hour: LaunchHour['hour']) => readonly string[] | undefined) => Object.fromEntries(union(hours, pick).map(id => [id, times(({ hour }) => !!pick(hour)?.includes(id))]));
+  const byId = (pick: (hour: JudgedHour['hour']) => readonly string[] | undefined) => Object.fromEntries(union(hours, pick).map(id => [id, times(({ hour }) => !!pick(hour)?.includes(id))]));
   return {
     launch, groundM: round(groundM), uncertain, sunset: light.sun && localTime(light.sun.sunset, timeZone),
     /** Nothing of the day could be checked, as past the edge of a regional model's stars: the global model may. */
-    unread: hours.length > 0 && hours.every(({ out }) => out === 'unchecked'), windows: windows.sort((a, b) => b.score - a.score || b.hours - a.hours).slice(0, 2), keptOut: windows.length ? null : cause(hours, dark || !light.sun),
+    unread: hours.some(hour => hour.inHours) && hours.every(({ out, inHours }) => !inHours || out === 'unchecked'), windows: windows.slice(0, 2), keptOut: windows.length ? null : cause(hours, dark || !light.sun),
     hazardHours: byId(hour => hour.hazards), cautionHours: byId(hour => hour.cautions), advisoryHours: byId(hour => hour.advisories), lowCloudHours: times(({ hour }) => !!hour.low_cloud),
     lowVisibilityHours: times(lowVisibility), visibilityRead: hours.length ? hours.some(({ visibilityM }) => visibilityM !== null) : null,
     uncheckedHours: times(({ hour, out }) => hour.checked === 'unknown' || out === 'unchecked'),
-    nearest: windows.length ? undefined : [...hours].sort((a, b) => nearness(a, b, mellow))[0]
+    nearest: windows.length ? undefined : hours.filter(hour => hour.inHours).sort((a, b) => nearness(a, b, rules))[0]
   };
 }
 type Judged = ReturnType<typeof judge>;
 
-const directions = ({ wind = 0, windEstimated }: NearLaunch) => {
-  const level = (wanted: number) => COMPASS.filter((_, sector) => sectorLevel(wind, sector) === wanted);
-  return { good: level(2), possible: level(1), ...(windEstimated ? { estimated_from_terrain: true } : {}) };
-};
 const launchFacts = ({ launch, groundM, uncertain, sunset }: Judged, timeZone: string, ms: number) => {
   const own = resolveSiteTimeZone(launch.lat, launch.lon).timeZone;
   return {
@@ -237,7 +127,7 @@ function tally(ids: readonly string[]): Record<string, number> {
 }
 
 /** One run's launches on one day, best first. */
-function group(build: PinnedBuild, date: string, day: DayFrames, judged: readonly Judged[], place: Place, timeZone: string, mellow: boolean, appOrigin: string) {
+function group(build: PinnedBuild, date: string, day: DayFrames, judged: readonly Judged[], place: Place, timeZone: string, rules: Rules, appOrigin: string) {
   const usable = judged.filter(item => item.windows.length).sort((a, b) => b.windows[0]!.score - a.windows[0]!.score || b.windows[0]!.hours - a.windows[0]!.hours || a.launch.distanceKm - b.launch.distanceKm);
   const listed: { item: Judged; also: NearLaunch[] }[] = [];
   for (const item of usable) {
@@ -246,7 +136,7 @@ function group(build: PinnedBuild, date: string, day: DayFrames, judged: readonl
   }
   const outlook = day.kind === 'outlook', light = siteDay(date, timeZone, place), last = lastFrame(day), short = !outlook && light.daylight(last + 3_600_000), lit = [...day.frames.values()].filter(light.daylight).length;
   // Nothing usable anywhere: the hour nearest to it says how bad the day is.
-  const closest = usable.length ? undefined : judged.reduce<Judged | undefined>((best, item) => item.nearest && (!best || nearness(item.nearest, best.nearest!, mellow) < 0) ? item : best, undefined), hour = closest?.nearest?.hour;
+  const closest = usable.length ? undefined : judged.reduce<Judged | undefined>((best, item) => item.nearest && (!best || nearness(item.nearest, best.nearest!, rules) < 0) ? item : best, undefined), hour = closest?.nearest?.hour;
   return {
     run: build.manifest.buildId, model: build.manifest.model, kind: outlook ? 'early_look' : 'map', ...(short || lit < expectedDaylight(light, build) ? { partial_day: true } : {}), ...(short ? { hourly_until: localTime(last, timeZone) } : {}), ...(judged.some(item => item.visibilityRead === false) && !judged.some(item => item.visibilityRead) ? { visibility_unread: true } : {}),
     launches_read: judged.length, launches_with_window: usable.length,
@@ -268,7 +158,7 @@ interface DayRead { readonly build: PinnedBuild; readonly date: string; readonly
 /** The `find` tool: the named launches around a place, ranked for each asked day by the window the forecast gives them. */
 export async function findLaunches(api: FindApi, request: FindRequest, { appOrigin, now: clock, signal }: Options) {
   const place = { lat: request.lat, lon: request.lon }, now = clock(), zone = resolveSiteTimeZone(place.lat, place.lon), timeZone = zone.timeZone, localToday = today(now, timeZone);
-  const radius = request.radius_km ?? 200, mellow = request.goal === 'mellow', dates = [request.date ?? localToday];
+  const radius = request.radius_km ?? 200, rules: Rules = { goal: request.goal ?? 'soaring', limits: request.limits, between: request.between }, dates = [request.date ?? localToday];
   while (dates.length < (request.days ?? 3)) dates.push(nextDay(dates.at(-1)!));
   const { launches: near, nearest } = await nearbyLaunches(appOrigin, place, radius, request.country?.toUpperCase(), signal);
   // A closed launch has no direction either, so one without is counted and never suggested.
@@ -276,7 +166,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
   const head = {
     now_utc: new Date(now).toISOString(),
     place: { ...place, time_zone: timeZone, time_zone_is_utc_fallback: zone.isUtcFallback, today: localToday },
-    goal: mellow ? 'mellow' : 'soaring', radius_km: radius, country: request.country?.toUpperCase() ?? null, launches_in_radius: near.length, launches_without_direction: near.length - known.length, attribution: ATTRIBUTION
+    goal: rules.goal, ...applied(rules), radius_km: radius, country: request.country?.toUpperCase() ?? null, launches_in_radius: near.length, launches_without_direction: near.length - known.length, attribution: ATTRIBUTION
   };
   if (!first) {
     return { ...head, days: [], runs: {} as Record<string, never>, not_assessed: [], reason: near.length ? 'no_launch_with_known_direction' : 'no_launches_in_radius',
@@ -347,7 +237,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
         if (row === undefined) { miss([launch]); continue; }
         for (const { date, day, only, judged, missing } of days) {
           if (only && !only.has(launch)) continue;
-          const item = judge(launch, tile, row, build, day, timeZone, daylight(date, launch), mellow, now);
+          const item = judge(launch, tile, row, build, day, timeZone, daylight(date, launch), rules, now);
           if (item.unread && build.manifest.model !== DEFAULT_MODEL) missing.add(launch); else judged.push(item);
         }
       }
@@ -393,7 +283,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
     const groups = [own, ...rest ? [rest] : []].filter(({ judged }) => judged.length), unread = (rest ?? own).missing.size;
     if (!groups.length) return { ...base, kind: 'unread', launches_unread: unread };
     return { ...base, kind: groups[0]!.day.kind === 'map' ? 'map' : 'early_look', ...(unread ? { launches_unread: unread } : {}),
-      groups: groups.map(({ build, day, judged }) => group(build, date, day, judged, place, timeZone, mellow, appOrigin)) };
+      groups: groups.map(({ build, day, judged }) => group(build, date, day, judged, place, timeZone, rules, appOrigin)) };
   });
   return {
     ...head,
