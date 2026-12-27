@@ -114,6 +114,8 @@ pnpm verify
 - `pnpm live:web`: opens v2 with the forecast of production in several regions and
   fails if launches, layers or a forecast are missing (`--url` for a running
   server, `--place` for one region).
+- `pnpm live:marks`: compares launches on the map of v2 with their pages, with
+  the forecast of the API in `AV_API_BASE`. Fails if verdict or wind differ.
 - `pnpm smoke:screens`: opens every screen of v2 with the sample week on four
   screen sizes. It fails on an error or a button that is out of reach.
 - `pnpm smoke:resume`: on the fixture at phone size, an hour whose reads fail

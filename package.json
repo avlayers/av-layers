@@ -63,6 +63,7 @@
     "smoke:screens": "node --import tsx scripts/screens-smoke.ts",
     "speed:web": "node --import tsx scripts/web-speed.ts",
     "live:web": "node --import tsx scripts/web-live.ts",
+    "live:marks": "node --import tsx scripts/live-marks.ts",
     "health": "node --import tsx scripts/monitor-health.ts",
     "sites:build": "node --import tsx scripts/sites.ts",
     "airspace:build": "node --import tsx scripts/airspace.ts",

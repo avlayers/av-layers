@@ -1,0 +1,124 @@
+/**
+ * `pnpm live:marks [--url <site>] [--place <name>]…`: compares the launches of the map with their pages, with the forecasts of the API in
+ * `AV_API_BASE`. A mark has the verdict and the wind of the page. Marks of a wide view are read from averages, have a dashed edge and are only
+ * counted. Fails if another one differs.
+ */
+import { appendFileSync } from 'node:fs';
+import { parseArgs } from 'node:util';
+import { valueOf, type Reading } from '@av/feed';
+import { createLiveFeed } from '@av/feed/live';
+import { call, DEFAULT_LIMITS, facts, isOnlyNamed, WORLD, xy, type Box, type Spot } from '@av/pilot';
+import type { Hour } from '@av/sky';
+import { by, KMH } from '@av/sky/math';
+import { openSite } from './built-site.js';
+
+interface Place {
+  readonly lat: number;
+  readonly lon: number;
+  /** Zoom of the map. */
+  readonly z: number;
+}
+const PLACES: Readonly<Record<string, Place>> = {
+  'Stubai, close': { lat: 47.12, lon: 11.33, z: 10.6 },
+  Stubai: { lat: 47.12, lon: 11.33, z: 9.6 },
+  Annecy: { lat: 45.8, lon: 6.25, z: 9.6 },
+  'Annecy, wide': { lat: 45.8, lon: 6.25, z: 8.4 },
+  Utah: { lat: 40.48, lon: -111.9, z: 9.6 },
+  Valle: { lat: 19.1, lon: -100.1, z: 9.6 }
+};
+/** Half of a phone, px. */
+const HALF = { across: 195, down: 422 };
+const HOUR_MS = 3_600_000;
+/** Hours of tomorrow, in the time of the sun. */
+const HOURS = [9, 12, 15];
+/** Greatest number of launches at a place, and of lines about it. */
+const MOST = 24;
+const LINES = 10;
+const TIMEOUT_MS = 60_000;
+const BEST = { model: null };
+
+/** Reads until the answer is complete. */
+async function complete<T>(read: () => Reading<T>): Promise<T | null> {
+  const end = Date.now() + TIMEOUT_MS;
+  for (;;) {
+    const answer = read();
+    const isLoading = answer.state === 'loading' || (answer.state === 'ready' && answer.rest?.state === 'loading');
+    if (!isLoading || Date.now() > end) return valueOf(answer);
+    await new Promise(done => setTimeout(done, 20));
+  }
+}
+function boxOf({ lat, lon, z }: Place): Box {
+  const [x, y] = xy(lat, lon);
+  const perPx = WORLD / (512 * 2 ** z);
+  const [across, down] = [HALF.across * perPx, HALF.down * perPx];
+  return [x - across, y - down, x + across, y + down];
+}
+function hoursOf({ lon }: Place): readonly number[] {
+  const ahead = Math.round(lon / 15);
+  const tomorrow = Math.floor((Date.now() / HOUR_MS + ahead) / 24 + 1) * 24;
+  return HOURS.map(hour => (tomorrow + hour - ahead) * HOUR_MS);
+}
+/** What a mark shows, and the wind at the launch, km/h. */
+function shownIn(hour: Hour, spot: Spot): string {
+  const values = facts(hour, spot);
+  const { verdict, reason } = call(values, spot, DEFAULT_LIMITS, { airspace: null });
+  return `${verdict} ${reason ?? ''} ${((values.wind?.speed ?? NaN) * KMH).toFixed(1)}`;
+}
+
+const { values: options } = parseArgs({
+  options: { url: { type: 'string' }, place: { type: 'string', multiple: true, default: Object.keys(PLACES) } }
+});
+const site = await openSite(options.url);
+let sent = 0;
+const feed = createLiveFeed({
+  api: process.env['AV_API_BASE'] ?? '',
+  files: site.url,
+  fetch(...how) {
+    sent++;
+    return fetch(...how);
+  }
+});
+const lines: string[] = [];
+const say = (line: string): void => {
+  lines.push(line);
+  console.log(line);
+};
+let faults = 0;
+async function compare(name: string): Promise<void> {
+  const place = PLACES[name]!;
+  const view = boxOf(place);
+  const [x, y] = xy(place.lat, place.lon);
+  const listed = ((await complete(() => feed.launches(view))) ?? []).filter(spot => !isOnlyNamed(spot));
+  const spots = listed.toSorted(by(({ at }) => Math.hypot(at[0] - x, at[1] - y))).slice(0, MOST);
+  const requests: number[] = [];
+  const times: number[] = [];
+  const count = { exact: 0, averaged: 0 };
+  const wrong = { exact: [] as string[], averaged: [] as string[] };
+  for (const ms of hoursOf(place)) {
+    const start = performance.now();
+    sent = 0;
+    const hours = await complete(() => feed.launchHours(view, ms, BEST));
+    requests.push(sent);
+    times.push(Math.round(performance.now() - start));
+    for (const spot of spots) {
+      const page = (await complete(() => feed.week(spot, BEST, ms)))?.at(ms);
+      const hour = hours?.get(spot.id);
+      const kind = hour?.rough ? 'averaged' : 'exact';
+      const [mark, own] = [hour, page].map(one => (one ? shownIn(one, spot) : 'no data')) as [string, string];
+      count[kind]++;
+      if (mark !== own) wrong[kind].push(`${new Date(ms).toISOString().slice(5, 16)} ${spot.name}: ${mark}, page ${own}`);
+    }
+  }
+  const counted = (['exact', 'averaged'] as const).map(kind => `${wrong[kind].length} of ${count[kind]} ${kind}`);
+  say(
+    `${name}: ${listed.length} launches; differ from the page: ${counted.join(', ')}; requests for an hour ${requests.join(' ')}, ms ${times.join(' ')}`
+  );
+  for (const one of [...wrong.exact, ...wrong.averaged].slice(0, LINES)) say(`  ${one}`);
+  faults += wrong.exact.length;
+}
+for (const name of options.place) await compare(name);
+if (process.env.GITHUB_STEP_SUMMARY)
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY, ['', '```', ...lines, '```', ''].join('\n'));
+await site.close();
+/* the feed keeps timers */
+process.exit(faults ? 1 : 0);

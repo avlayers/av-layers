@@ -47,5 +47,7 @@ jobs:
         run: node --import tsx scripts/airspace-release.ts fetch --repo "$GITHUB_REPOSITORY" --dest apps/preview/public/airspace
       - run: pnpm build:site
       - run: pnpm live:web
+      - run: pnpm live:marks
+        if: always()
       - run: pnpm speed:web --requests
         if: always()
