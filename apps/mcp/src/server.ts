@@ -100,7 +100,7 @@ export function createServer(deps: ToolDeps): McpServer {
       date: DATE.optional(),
       days: z.number().int().min(1).max(7).optional().describe('How many days, 1-7; default 3, or 2 with include_night'),
       detail: z.enum(['hours', 'day']).optional().describe('hours lists each daytime hour (default for one day); day gives the summaries only (default for more)'),
-      include_night: z.boolean().optional().describe('true lists every hour the run has for each date, for a camp, a dawn start or a pick-up after dark. The summary still covers the day only: night_warning_hours names the hours of the night with a warning; the hours hold their wind, rain and cautions'),
+      include_night: z.boolean().optional().describe('true lists every hour the run has for each date, for a camp, a dawn start or a pick-up after dark. A night runs into the next date: give the evening\'s date and days 2. The summary still covers the day only: night_warning_hours and night_unchecked_hours name the hours of the night with a warning or not checked; an hour not listed was not forecast'),
       model: MODEL.optional(), run: RUN.optional()
     }).refine(pinned, PINNED).refine(given => !(given.include_night && given.detail === 'day'), { message: 'include_night lists hours: leave out detail', path: ['include_night'] }),
     outputSchema: POINT_OUT,

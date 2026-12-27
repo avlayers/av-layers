@@ -254,6 +254,11 @@ describe('point', () => {
     expect(night.summary).toEqual(day.summary);
     // The summary is the day's: the night's own warnings stand beside it.
     expect(night.night_warning_hours).toEqual(['23:00']);
+    expect(night.night_unchecked_hours).toEqual([]);
+    const early = (await pointForecast(client(), { ...request, date: '2026-11-02', include_night: true }, options)).days[0]!;
+    if (early.kind !== 'outlook') throw new Error('no outlook day');
+    // An outlook night is not checked, and says so; 06:00-21:00 stays the summary's.
+    expect(early.night_unchecked_hours).toEqual(['01:00', '04:00', '22:00']);
     expect(day).not.toHaveProperty('night_warning_hours');
   });
 });
