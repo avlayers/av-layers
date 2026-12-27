@@ -6,6 +6,7 @@ import { World, type FrameContext, type Vec3 } from '@av/map/relief';
 import { facts, isUnder, kmh, type Bound, type Pos } from '@av/pilot';
 import { read, stormCloud, type Hour } from '@av/sky';
 import { noon, slope } from '../../../packages/pilot/test/noon.ts';
+import { S } from '../src/core/state.ts';
 import { createColours } from '../src/map/colours.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { areaOf } from '../src/relief/ground.ts';
@@ -18,7 +19,7 @@ import { rain } from '../src/relief/objects/rain.ts';
 import type { SceneObjects } from '../src/relief/objects/shared.ts';
 import { weatherFrom, type Weather } from '../src/relief/weather/index.ts';
 import { showers } from '../src/relief/weather/showers.ts';
-import { changed, feed, FROM, NOON, open, use, withHours } from './app.ts';
+import { changed, feed, FROM, go, NOON, open, use, withHours } from './app.ts';
 import { inkOn } from './pens.ts';
 
 const GROUND = 1000;
@@ -187,8 +188,9 @@ describe('a zone', () => {
     hours: unserved('airspace-hours')
   });
   /** The corners of everything that is drawn for it, in world units and m. */
-  function drawn(zone: Airspace): readonly Vec3[] {
+  function drawn(zone: Airspace, isOn = true): readonly Vec3[] {
     use(changed({ airspace: () => ready([zone]) }));
+    S.map.airspace = isOn;
     return cornersOf(objects(out => airspace(out, context)).flat).map(corner => world.fromPoint(corner));
   }
   it('has walls from its floor to its ceiling, and none below the ground or far above the picture', () => {
@@ -201,6 +203,14 @@ describe('a zone', () => {
     expect(heights({ metres: 300, overGround: true }, { metres: 800, overGround: true })).toEqual([1300, 1800]);
     expect(heights(sea(0), sea(2000))).toEqual([GROUND, 2000]);
     expect([drawn(zoneOf(sea(0), sea(GROUND - 100))), drawn(zoneOf(sea(5900), sea(7600)))]).toEqual([[], []]);
+  });
+  it('is there without the layer only for its side view', async () => {
+    const zone = zoneOf(sea(1500), sea(3000));
+    const isDrawn = (): boolean => drawn(zone, false).length > 0;
+    await open('open:elfer');
+    expect(isDrawn()).toBe(false);
+    await go('zone:');
+    expect(isDrawn()).toBe(true);
   });
   it('has a floor below it and nowhere else, also with a hole', () => {
     const zone = zoneOf(sea(2000), sea(4000), [square(100), square(40)]);
