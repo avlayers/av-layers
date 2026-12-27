@@ -160,6 +160,8 @@ describe('the windgram', () => {
   });
 });
 it('has every height at a tow field above the field', async () => {
+  /* a QNH reads like a height */
+  use(eachHour(hour => ({ ...hour, pressure: null })));
   for (const page of [[], ['page:windgram'], ['page:meteogram'], ['span:3']]) {
     await open(TOW_FIELD, ...page);
     const heights = textsOf('svg :is(.number, .axis-number, .on-zone, .on-plate)').flatMap(

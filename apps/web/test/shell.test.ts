@@ -315,7 +315,7 @@ it('every button of the map and of a pane has its name with labels on', async ()
   await go('open:elfer');
   expect(names()).toEqual(expect.arrayContaining(['Save', 'Glide', 'Share', 'Charts']));
   await open('words', 'route', 'route-load:stubai');
-  expect(names()).toEqual(expect.arrayContaining(['Export', 'Legs', 'Undo', 'Close', 'Reverse', 'Clear']));
+  expect(names()).toEqual(expect.arrayContaining(['Export', 'Legs', 'Undo', 'Return', 'Reverse', 'Clear']));
 });
 
 it('a message has words for screen readers, and an undo button if possible', async () => {
