@@ -28,6 +28,7 @@ Adopted:
 | Airspace vector tiles: decode for the charts | `@mapbox/vector-tile`, `pbf` (MapLibre's own) | `apps/preview/src/features/airspace/airspace-query.ts` (lazy); build tests |
 | IndexedDB transactions for held builds and offline packs | `idb` 8 | `apps/preview/src/sw/held.ts`, `apps/preview/src/features/packs/` |
 | Service-worker shell precaching | `workbox-core`, `workbox-precaching` 7 | `apps/preview/src/sw/sw.ts` (ADR 0006) |
+| Claude API calls for the MCP question set | `@anthropic-ai/sdk` | `apps/mcp/eval/` (dev only) |
 
 Kept, with the gap that blocks the library:
 

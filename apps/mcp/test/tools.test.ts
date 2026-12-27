@@ -9,7 +9,8 @@ import type { PointFrame } from '@av/client';
 import { reasonCode } from '~tests/hour-fixture';
 import { fixtureLatest, fixtureManifestV5 } from '~tests/forecast-fixture';
 import { fixturePointFetch, retainedPointBuild, retainedProfileBuild } from '~tests/client-point-fixture';
-import { catalogAnswer, columnForecast, pointForecast } from '../src/forecast.ts';
+import { catalogAnswer, pointForecast } from '../src/forecast.ts';
+import { hourColumn } from '../src/column.ts';
 import { resolveName, SiteIndexUnavailable } from '../src/resolve.ts';
 import { LedgerUnavailableError, spendGate } from '../src/gate.ts';
 import { createServer } from '../src/server.ts';
@@ -276,7 +277,7 @@ describe('catalog', () => {
 
 describe('column', () => {
   it('reads a local time without an offset as wall time at the place', async () => {
-    const answer = await columnForecast(client(), { ...place, model: 'gfs', time: '2026-10-30T04:00' }, options);
+    const answer = await hourColumn(client(), { ...place, model: 'gfs', time: '2026-10-30T04:00' }, options);
     if (!answer.available) throw new Error(answer.reason);
     expect(answer.valid_utc).toBe('2026-10-30T03:00:00.000Z');
     expect(new URL(answer.app_url!).searchParams.get('t')).toBe(answer.valid_utc);
@@ -284,22 +285,24 @@ describe('column', () => {
 
   it('keeps an outlook sounding without linking to a different map hour', async () => {
     const time = build.manifest.frames.at(-1)!.validTime;
-    const answer = await columnForecast(client(), { ...place, model: 'gfs', time }, options);
+    const answer = await hourColumn(client(), { ...place, model: 'gfs', time }, options);
     expect(answer).toMatchObject({ available: true, valid_utc: time });
     expect(answer).not.toHaveProperty('app_url');
   });
 
   it('refuses a time past the run\'s last hour', async () => {
     const last = Date.parse(build.manifest.frames.at(-1)!.validTime);
-    const answer = await columnForecast(client(), { ...place, model: 'gfs', time: new Date(last + 2 * 3_600_000).toISOString() }, options);
+    const answer = await hourColumn(client(), { ...place, model: 'gfs', time: new Date(last + 2 * 3_600_000).toISOString() }, options);
     expect(answer).toMatchObject({ available: false, reason: 'that time is outside this run' });
   });
 
   it('returns the sounding with wind from u and v', async () => {
-    const answer = await columnForecast(client(), { ...place, model: 'gfs', time: build.manifest.frames[3]!.validTime }, options);
+    const time = build.manifest.frames[3]!.validTime;
+    expect(await hourColumn(client(), { ...place, model: 'gfs', time }, options)).not.toHaveProperty('levels');
+    const answer = await hourColumn(client(), { ...place, model: 'gfs', time, levels: true }, options);
     if (!answer.available) throw new Error(answer.reason);
     expect(answer.basis.model_ground_m).toBe(1500);
-    expect(answer.levels[0]).toMatchObject({ pressure_hpa: 900, wind_mps: 5, wind_from_deg: 217 });
+    expect(answer.levels![0]).toMatchObject({ pressure_hpa: 900, wind_mps: 5, wind_from_deg: 217 });
   });
 });
 

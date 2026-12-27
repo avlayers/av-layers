@@ -14,6 +14,8 @@ const LOW_VISIBILITY_M = 5_000;
 const FOG_M = 1_500;
 /** What "mellow" means here: under the limits students, tandem pilots and calm-air pilots often fly by. */
 const MELLOW = { wind: 15, gust: 20, climb: 1.2 };
+/** Windows an answer lists a day, best ones kept. */
+export const WINDOWS = 2;
 /** The launch check's reasons whose names a hazard or `not_assessed` already uses, with its own lower limits. */
 const LAUNCH_LIMIT: Readonly<Record<string, string>> = { 'strong-wind': 'wind-over-launch-limit', gusts: 'gusts-over-launch-limit', 'wind-aloft': 'wind-aloft-over-launch-limit', lee: 'wind-aloft-from-behind' };
 
@@ -53,7 +55,7 @@ export const degrees = (deg: number | null | undefined): number | null => deg ==
  * An outlook hour skips the launch gust check, so it reads clear only as unknown.
  */
 export function hourOf(frame: PointFrame, build: PinnedBuild, timeZone: string, mapFrame: boolean, now: number, card = pointCardValues(frame, build), dark = false) {
-  const stars = card.stars, cloud = nativeCloud(frame);
+  const stars = card.stars, cloud = nativeCloud(frame), visibility = value(frame, 'visibility');
   // A storm search cut short at a grid edge leaves the hour unchecked, though the app's verdict ignores it.
   const edge = !!stars?.boundaryIncomplete, verdict = stars ? checkedHour(stars) : 'unknown' as const;
   const storm = stars?.hazards.find(hazard => hazard.id === 'storm');
@@ -72,6 +74,7 @@ export function hourOf(frame: PointFrame, build: PinnedBuild, timeZone: string, 
     ...(storm && 'level' in storm && storm.level ? { storm_level: storm.level } : {}),
     advisories: stars?.advisories ?? [],
     ...(stars?.lowCloud ? { low_cloud: true } : {}),
+    ...(visibility !== null && visibility < LOW_VISIBILITY_M ? { visibility_m: round(visibility, -1) } : {}),
     missing_checks: [...stars ? stars.missing : [], ...stars?.status === 'valid' || stars?.status === 'hazard' ? [] : ['rating'], ...edge ? ['storm-neighbourhood'] : [], ...mapFrame ? [] : ['launch-gust']],
     wind_10m: { from_deg: degrees(card.windFromDeg), mps: round(card.windMps, 1), gust_mps: round(card.gustMps, 1), gust_window_h: card.gustWindowH ?? null },
     wind_750m_above_model_ground: card.aloft ? { from_deg: degrees(card.aloft.fromDeg), mps: round(card.aloft.mps, 1) } : null,
@@ -147,7 +150,9 @@ export function judgeHour({ frame, aloft: given }: { readonly frame: PointFrame;
   /** No lift is a reading; a lift, or a cumulus base, that was not read is not. */
   const liftUnread = mapped && (!climbRead || !card.noLift && card.liftMslM === null || !!(thermal.support & CLOUD_SUPPORT_MASK) && baseM === null);
   const kmh = (mps: number | null | undefined) => mps == null ? null : mps * 3.6;
-  const readings = { wind: kmh(card.windMps), gust: kmh(card.gustMps), climb: card.climbMps ?? (climbRead ? 0 : null) };
+  // No climb is a reading only beside a lift that was read.
+  const climb = card.climbMps ?? (climbRead && (card.noLift || card.liftMslM !== null) ? 0 : null);
+  const readings = { wind: kmh(card.windMps), gust: kmh(card.gustMps), climb };
 
   const reasons: Reason[] = [], out = (id: string, kind: Reason['kind'], about: About) => { reasons.push({ id, kind, about }); }, unread = (about: About) => { out('unchecked', 'unchecked', about); };
   if (hour.checked === 'warning') { if (hour.hazards.length) for (const id of hour.hazards) out(id, 'hazard', aboutOf(id)); else out('warning', 'hazard', 'weather'); }
@@ -185,7 +190,7 @@ export function judgeHour({ frame, aloft: given }: { readonly frame: PointFrame;
   return { hour, ms: Date.parse(frame.validTime), validTime: frame.validTime, suits, launchFit: faced || suits === null ? suits : 'not_checked' as const, crossing: fit === FIT_CROSS || gusty, fromSide, gusty, reasons, out: reasons[0]?.id ?? null, inHours, readings, liftAboveM,
     baseAboveM: launch.altitude === undefined || baseM === null ? null : baseM - launch.altitude, visibilityM: visibility?.status === 'valid' ? visibility.value : null,
     /** An outlook hour counts without its climb and top of lift, so it says when they were not read. */
-    unread: mapped || card.noLift ? [] : [...climbRead ? [] : ['climb'], ...card.liftMslM === null ? ['lift-top'] : []] };
+    unread: mapped || card.noLift ? [] : [...climb === null ? ['climb'] : [], ...card.liftMslM === null ? ['lift-top'] : []] };
 }
 export type JudgedHour = ReturnType<typeof judgeHour>;
 /** Degrees clockwise from `from` to `to`. */
@@ -209,7 +214,7 @@ interface WindowOptions {
 
 /** A run of usable hours, as one fact each, and its place in the ranking. */
 function windowOf(hours: readonly JudgedHour[], before: JudgedHour | undefined, after: JudgedHour | undefined, { uncertain, rules, mapped }: WindowOptions, cut: boolean) {
-  const mellow = rules.goal === 'mellow', mostWind = rules.limits?.max_wind_kmh ?? MELLOW.wind;
+  const mellow = rules.goal === 'mellow', mostWind = Math.max(rules.limits?.max_wind_kmh ?? MELLOW.wind, 0.1);
   const facts = hours.map(({ hour }) => hour), seeing = hours.filter(({ visibilityM }) => visibilityM === null || visibilityM >= FOG_M), ranked = seeing.length ? seeing : hours;
   const stars = ranked.map(({ hour }) => hour.stars ?? 0).sort((a, b) => b - a), calmness = ({ hour }: JudgedHour) => hour.wind_10m.gust_mps ?? hour.wind_10m.mps ?? Infinity;
   const best = ranked.reduce((a, b) => (mellow ? calmness(b) < calmness(a) : ((b.hour.stars ?? 0) - (a.hour.stars ?? 0) || (b.hour.climb_mps ?? 0) - (a.hour.climb_mps ?? 0)) > 0) ? b : a);
@@ -240,7 +245,6 @@ function windowOf(hours: readonly JudgedHour[], before: JudgedHour | undefined, 
   };
 }
 
-
 /** `hours` in runs of consecutive usable ones, as first and last index. Points that are not hourly each stand alone. */
 function runsOf(hours: readonly JudgedHour[], hourly = true): (readonly [first: number, last: number])[] {
   const runs: (readonly [number, number])[] = [];
@@ -261,7 +265,7 @@ export const dayWindows = (hours: readonly JudgedHour[], options: WindowOptions)
 /** What kept a launch out: the cause of most of the asked hours from 11:00 to 17:00, or of those left. */
 export function cause(all: readonly JudgedHour[], over: boolean): string {
   const hours = all.filter(hour => hour.inHours);
-  if (all.length && !hours.length) return 'no-daylight-in-your-hours';
+  if (all.length && !hours.length) return 'none-of-your-hours-left';
   const midday = hours.filter(({ hour }) => (hour.local_time ?? '') >= '11:00' && (hour.local_time ?? '') <= '17:00'), counts = new Map<string, number>();
   for (const { out } of midday.length ? midday : hours) if (out) counts.set(out, (counts.get(out) ?? 0) + 1);
   return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? (over ? 'no-daylight-left' : 'unchecked');

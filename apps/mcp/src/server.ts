@@ -2,7 +2,8 @@ import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { ApiError, isGoneRun } from '@av/client';
 import { PRODUCTS } from '@av/contracts/models';
-import { catalogAnswer, columnForecast, pointForecast } from './forecast.ts';
+import { catalogAnswer, pointForecast } from './forecast.ts';
+import { columnForecast, MAX_SPAN_HOURS } from './column.ts';
 import { findLaunches } from './find.ts';
 import { LedgerUnavailableError } from './gate.ts';
 import { resolveName, SiteIndexUnavailable } from './resolve.ts';
@@ -28,17 +29,17 @@ const COUNTRY = z.string().regex(/^[A-Za-z]{2}$/, 'two letters, ISO 3166-1, such
 const strictArgs = <T extends z.ZodRawShape>(shape: T, owner = 'this tool') => z.strictObject(shape, {
   error: issue => issue.code === 'unrecognized_keys' ? `Unknown argument ${issue.keys.join(', ')}: ${owner} takes ${Object.keys(shape).join(', ')}` : undefined
 });
-const DEGREES = z.number().min(0).max(360), CLOCK = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'HH:MM, such as 09:00');
+const DEGREES = z.number().min(0).max(360), CLOCK = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'HH:MM, such as 09:00', abort: true });
 /** How point and find decide which hours count: one rule, one shape. */
 const RULES = {
   goal: z.enum(['soaring', 'mellow']).optional().describe('soaring (default): hours with thermal stars and lift above launch. mellow: calm air for students, tandems and sled rides, with wind under 15 km/h, gusts under 20 km/h and climb under 1.2 m/s'),
   limits: strictArgs({
-    max_wind_kmh: z.number().min(0).max(100).optional().describe('Mean 10 m wind, at most'),
-    max_gust_kmh: z.number().min(0).max(150).optional().describe('Gust, at most'),
+    max_wind_kmh: z.number().min(0).max(100).optional().describe('Mean 10 m wind, at most. It can only tighten: the launch check keeps out wind from 28 km/h'),
+    max_gust_kmh: z.number().min(0).max(150).optional().describe('Gust, at most. It can only tighten: the launch check keeps out gusts from 36 km/h'),
     max_climb_mps: z.number().min(0).max(10).optional().describe('Peak climb in the core, at most, for someone who wants gentle air'),
     min_lift_above_launch_m: z.number().min(0).max(5000).optional().describe('Top of lift this far above launch, at least'),
     wind_from_deg: DEGREES.optional().describe('Wind direction from here, clockwise to wind_to_deg. West: 225 to 315. North: 315 to 45'),
-    wind_to_deg: DEGREES.optional()
+    wind_to_deg: DEGREES.optional().describe('The clockwise end of that sector')
   }, 'limits').refine(given => Object.keys(given).length > 0, 'give at least one limit or leave limits out')
     .refine(given => (given.wind_from_deg === undefined) === (given.wind_to_deg === undefined), 'give wind_from_deg and wind_to_deg together')
     .refine(given => given.wind_from_deg === undefined || given.wind_from_deg % 360 !== given.wind_to_deg! % 360, 'wind_from_deg and wind_to_deg are the same direction: give a sector')
@@ -51,7 +52,13 @@ const READ_ONLY = { readOnlyHint: true, idempotentHint: true, openWorldHint: fal
 /** Output schemas: loose, so new facts can land without breaking clients. */
 const POINT_OUT = z.looseObject({ now_utc: z.string(), place: z.looseObject({ time_zone: z.string(), today: z.string() }), runs: z.record(z.string(), z.looseObject({ model: z.string() })), not_assessed: z.array(z.string()), days: z.array(z.looseObject({ date: z.string(), weekday: z.string(), kind: z.string() })) });
 const FIND_OUT = z.looseObject({ now_utc: z.string(), place: z.looseObject({ time_zone: z.string(), today: z.string() }), launches_in_radius: z.number(), attribution: z.string(), days: z.array(z.looseObject({ date: z.string(), kind: z.string() })).optional() });
-const COLUMN_OUT = z.looseObject({ now_utc: z.string(), available: z.boolean() });
+const ROW = z.array(z.number().nullable()).nullable(), NONE = z.literal(0);
+const COLUMN_HOUR = { profile_status: z.string().optional(), wind: z.array(ROW).optional(), inversions: z.union([z.array(z.array(z.number())), NONE]).optional(),
+  freezing_msl_m: z.array(z.number()).optional(), no_freezing_crossing: z.boolean().optional(), thermal_top_msl_m: z.number().optional() };
+const COLUMN_OUT = z.looseObject({ now_utc: z.string(), available: z.boolean(), kind: z.string().optional(), ...COLUMN_HOUR,
+  inversion_breaks: z.union([z.array(z.tuple([z.number(), z.number(), z.string(), z.string().nullable(), z.string()])), NONE]).optional(),
+  hours: z.array(z.looseObject({ local_time: z.string(), ...COLUMN_HOUR })).optional() });
+const HOUR = z.number().int().min(0).max(23);
 const CATALOG_OUT = z.looseObject({ now_utc: z.string(), models: z.array(z.looseObject({ model: z.string() })), auto_pick_now: z.string().optional() });
 /** A run belongs to one model: `run` needs `model`. */
 const pinned = (args: { model?: string; run?: string }) => args.run === undefined || (args.model !== undefined && args.model !== 'auto');
@@ -142,16 +149,30 @@ export function createServer(deps: ToolDeps): McpServer {
   }, (args, ctx) => run(api => findLaunches(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal })));
 
   server.registerTool('column', {
-    title: 'Sounding at a place',
-    description: 'The air column above one place at one hour: temperature, dew point and wind by height, and the model ground height. Use it for inversions, wind shear with height, cloudbase detail or an expert who asks for the sounding; top of lift and climb come from point.',
+    title: 'Air above a place',
+    description: 'The air above one place through a day (date) or at one hour (time): wind and free-air temperature at heights above the model\'s ground and at a launch, summit or camp elevation (launch_msl_m); inversions and, through a day, when each strong one goes; every freezing-level crossing; wind shear between two heights (give shear_agl_m). Use it for inversions, freezing level, shear, summit or launch-height wind, and an expert\'s sounding (levels with time). Not for launch wind, gusts aloft, stars or flying windows (point), icing, or a tow verdict. A day defaults to sunrise to sunset; night or evening hours: set from_local_hour and to_local_hour, at most 18 hours; overnight takes two calls. To explain a point day or hour, pass its run and model.',
     inputSchema: strictArgs({
       lat: LAT, lon: LON,
       time: z.string().regex(/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/)
         .refine(time => !Number.isNaN(Date.parse(`${time.slice(0, 10)}T00:00:00Z`)) && new Date(`${time.slice(0, 10)}T00:00:00Z`).toISOString().startsWith(time.slice(0, 10)), 'not a calendar date')
         .refine(time => !/[+-]\d{2}:\d{2}$/.test(time) || !Number.isNaN(Date.parse(time)), 'not a valid offset')
-        .describe('The hour: an hour\'s valid_utc from point, or local time at the place such as 2026-06-14T13:00. To explain a point hour, pass that day\'s run and its model too'),
+        .optional().describe('One hour: an hour\'s valid_utc from point, or local time at the place such as 2026-06-14T13:00. Give time or date'),
+      date: DATE.optional().describe('A local day at the place, YYYY-MM-DD, for its hours from one run. Give time or date'),
+      from_local_hour: HOUR.optional().describe('First local hour of the day, 0-23; default the sunrise hour'),
+      to_local_hour: HOUR.optional().describe('Last local hour of the day, 0-23; default the sunset hour'),
+      heights_agl_m: z.array(z.number().min(50).max(6000)).min(1).max(6).optional().describe('Up to 6 heights above the model\'s ground (not the launch) for wind and temperature; default 500, 1000, 1500, 2000'),
+      launch_msl_m: z.number().min(-500).max(9000).optional().describe('Real elevation above sea level of a launch, summit or camp: adds its free-air wind and temperature'),
+      shear_agl_m: z.tuple([z.number().min(10).max(3000), z.number().min(10).max(3000)]).refine(([low, high]) => low < high, 'low below high')
+        .optional().describe('[low, high] above the model\'s ground for wind shear; 10 is the model\'s 10 m wind'),
+      levels: z.boolean().optional().describe('true returns the raw levels; with time only'),
       model: MODEL.optional(), run: RUN.optional()
-    }).refine(pinned, PINNED),
+    }).refine(pinned, PINNED)
+      .refine(args => args.time !== undefined || args.date !== undefined, { message: 'give time for one hour or date for a day', path: ['date'] })
+      .refine(args => args.time === undefined || args.date === undefined, { message: 'give time or date, not both', path: ['date'] })
+      .refine(args => !args.levels || args.time !== undefined, { message: 'levels need time: call once per hour with time', path: ['levels'] })
+      .refine(args => args.time === undefined || (args.from_local_hour === undefined && args.to_local_hour === undefined), { message: 'hours go with date', path: ['from_local_hour'] })
+      .refine(args => args.from_local_hour === undefined || args.to_local_hour === undefined || (args.to_local_hour >= args.from_local_hour && args.to_local_hour - args.from_local_hour < MAX_SPAN_HOURS),
+        { message: `to_local_hour must be at or after from_local_hour, at most ${MAX_SPAN_HOURS} hours: split longer spans`, path: ['to_local_hour'] }),
     outputSchema: COLUMN_OUT,
     annotations: READ_ONLY
   }, (args, ctx) => run(api => columnForecast(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal }), !!args.run));

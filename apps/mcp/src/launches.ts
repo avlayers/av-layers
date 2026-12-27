@@ -77,6 +77,8 @@ const SAME_LAUNCH_KM = 0.1;
 export interface LaunchAt {
   /** The launch at the place: the one with these very coordinates, or the nearest. */
   readonly launch: NearLaunch | null;
+  /** The launch's facing could not be read, which is not the same as having none. */
+  readonly facingUnread: boolean;
   /** Others as near, which may face elsewhere. */
   readonly also: readonly NearLaunch[];
   /** The nearest named launch when none is at the place. */
@@ -84,9 +86,17 @@ export interface LaunchAt {
 }
 /** The catalogued launch at a place, if any. */
 export async function launchAt(appOrigin: string, place: { lat: number; lon: number }, signal: AbortSignal): Promise<LaunchAt> {
-  const near = (await catalogue(appOrigin, signal)).sites.map(site => ({ ...site, distanceKm: distanceKm(place, site) })).sort((a, b) => a.distanceKm - b.distanceKm);
-  const at = near.filter(site => site.distanceKm <= SAME_LAUNCH_KM);
-  const faced = await Promise.all(at.map(async site => ({ ...site, ...(await sectors(appOrigin, keyOf(site), signal)).get(spotOf(site)) })));
-  const exact = faced.find(site => spotOf(site) === spotOf(place)), launch = exact ?? faced[0] ?? null;
-  return { launch, also: faced.filter(site => site !== launch), nearest: launch ? null : near[0] ?? null };
+  let nearest: NearLaunch | null = null;
+  const at: NearLaunch[] = [];
+  for (const site of (await catalogue(appOrigin, signal)).sites) {
+    const km = distanceKm(place, site);
+    if (km <= SAME_LAUNCH_KM) at.push({ ...site, distanceKm: km });
+    if (!nearest || km < nearest.distanceKm) nearest = { ...site, distanceKm: km };
+  }
+  const faced = await Promise.all(at.sort((a, b) => a.distanceKm - b.distanceKm).map(async site => {
+    const winds = await sectors(appOrigin, keyOf(site), signal).catch(() => null);
+    return { launch: { ...site, ...winds?.get(spotOf(site)) }, facingUnread: !winds };
+  }));
+  const own = faced.find(({ launch }) => spotOf(launch) === spotOf(place)) ?? faced[0];
+  return own ? { ...own, also: faced.flatMap(item => item === own ? [] : item.launch), nearest: null } : { launch: null, facingUnread: false, also: [], nearest };
 }

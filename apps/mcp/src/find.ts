@@ -5,7 +5,7 @@ import { launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
 import { DEFAULT_MODEL } from '@av/contracts/model-options';
 import { renderedFrames } from '@av/contracts/publication';
 import { appLink, autoPicker, basis, covers, NOT_ASSESSED, today, weekday, type Api, type Options, type Place } from './forecast.ts';
-import { applied, cause, dayWindows, GROUND_GAP_M, judgeHour, localTime, lowVisibility, nearness, round, union, withReason, type JudgedHour, type Rules } from './hours.ts';
+import { applied, cause, dayWindows, GROUND_GAP_M, judgeHour, localTime, lowVisibility, nearness, round, union, WINDOWS, withReason, type JudgedHour, type Rules } from './hours.ts';
 import { directions, distanceKm, nearbyLaunches, spot, spotOf, type NearLaunch } from './launches.ts';
 import { ATTRIBUTION } from './resolve.ts';
 import type { LaunchClient } from './upstream.ts';
@@ -30,6 +30,7 @@ const RUNS_TRIED = 3;
 /** No further tile is asked for after this long: a chat client gives up on a slow answer. */
 const READ_MS = 25_000;
 const FIND_NOT_ASSESSED = [...NOT_ASSESSED.filter(item => item !== 'launch-fit'), 'sheared-climb', 'ridge-lift'];
+
 /** Runs `work` over `items`, `TILE_READS` at a time: a full tile takes megabytes to unpack. */
 async function eachOf<T>(items: readonly T[], work: (item: T) => Promise<void>): Promise<void> {
   const queue = [...items];
@@ -102,7 +103,7 @@ function judge(launch: NearLaunch, tile: LaunchTile, index: number, build: Pinne
   return {
     launch, groundM: round(groundM), uncertain, sunset: light.sun && localTime(light.sun.sunset, timeZone),
     /** Nothing of the day could be checked, as past the edge of a regional model's stars: the global model may. */
-    unread: hours.some(hour => hour.inHours) && hours.every(({ out, inHours }) => !inHours || out === 'unchecked'), windows: windows.slice(0, 2), keptOut: windows.length ? null : cause(hours, dark || !light.sun),
+    unread: hours.some(hour => hour.inHours) && hours.every(({ out, inHours }) => !inHours || out === 'unchecked'), windows: windows.slice(0, WINDOWS), more: Math.max(0, windows.length - WINDOWS), keptOut: windows.length ? null : cause(hours, dark || !light.sun),
     hazardHours: byId(hour => hour.hazards), cautionHours: byId(hour => hour.cautions), advisoryHours: byId(hour => hour.advisories), lowCloudHours: times(({ hour }) => !!hour.low_cloud),
     lowVisibilityHours: times(lowVisibility), visibilityRead: hours.length ? hours.some(({ visibilityM }) => visibilityM !== null) : null,
     uncheckedHours: times(({ hour, out }) => hour.checked === 'unknown' || out === 'unchecked'),
@@ -143,7 +144,7 @@ function group(build: PinnedBuild, date: string, day: DayFrames, judged: readonl
     kept_out: tally(judged.flatMap(({ keptOut }) => keptOut ?? [])), launches_with_hazard_hours: tally(judged.flatMap(({ hazardHours, advisoryHours }) => [...Object.keys(hazardHours), ...'storm-risk' in advisoryHours ? ['storm-risk'] : []])),
     launches: listed.map(({ item, also }) => ({
       ...launchFacts(item, timeZone, light.start), wind_directions: directions(item.launch), also_within_3_km: also.slice(0, 5).map(launch => ({ name: launch.name, good: directions(launch).good, ...(launch.windEstimated ? { estimated_from_terrain: true } : {}) })),
-      ...(outlook ? { early_look: item.windows[0]!.shown } : { windows: [...item.windows].sort((a, b) => a.ms - b.ms).map(window => window.shown) }),
+      ...(outlook ? { early_look: item.windows[0]!.shown } : { windows: [...item.windows].sort((a, b) => a.ms - b.ms).map(window => window.shown), ...(item.more ? { more_windows: item.more } : {}) }),
       hazard_hours: item.hazardHours, caution_hours: item.cautionHours, advisory_hours: item.advisoryHours, low_cloud_hours: item.lowCloudHours, low_visibility_hours: item.lowVisibilityHours, unchecked_hours: item.uncheckedHours,
       ...appLink(appOrigin, build, item.launch, item.windows[0]!.validTime)
     })),
