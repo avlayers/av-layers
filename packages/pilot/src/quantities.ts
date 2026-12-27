@@ -14,12 +14,26 @@ function kindsIn({ height, distance, wind, climb, temp }: Units): Readonly<Recor
     temperature: [factor, temp, offset]
   };
 }
-/** Writes the quantities of a text in SI units, such as `{height 300}` or `{wind 4}`, with two digits in the units of the pilot. */
+/** The rules have metric quantities. In other units a round number has this step. */
+const STEPS: Readonly<Record<string, (value: number) => number>> = {
+  ft: value => (value < 1000 ? 50 : 100),
+  mi: value => (value < 2 ? 0.1 : 1),
+  mph: () => 1,
+  'ft/min': () => 10,
+  '°F': value => (value < 2 ? 0.1 : 1)
+};
+function rounded(value: number, unit: string): number {
+  const step = STEPS[unit]?.(Math.abs(value));
+  /* a small height, such as 10 m, is less than two steps */
+  if (!step || Math.abs(value) < 2 * step) return Number(value.toPrecision(2));
+  return Number((Math.round(value / step) * step).toFixed(1));
+}
+/** Writes the quantities of a text in SI units, such as `{height 300}` or `{wind 4}`, as round numbers in the units of the pilot. */
 export function fillQuantities(text: string, units: Units): string {
   const kinds = kindsIn(units);
   return text.replace(/\{(\w+) (-?[\d.]+)\}/g, (_, kind: string, given: string) => {
     const [factor, unit, offset = 0] = kinds[kind]!;
-    const value = Number((Number(given) * factor + offset).toPrecision(2));
+    const value = rounded(Number(given) * factor + offset, unit);
     return `${value < 100 ? String(value).replace('-', '−') : whole(value)} ${unit}`;
   });
 }
