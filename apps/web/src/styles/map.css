@@ -118,6 +118,11 @@
   .mark-pin b {
     font-weight: var(--wm-weight-strong);
   }
+  .mark-pin[data-bars] > i {
+    box-shadow:
+      0 0 0 2px var(--wm-time),
+      var(--wm-shadow-mark);
+  }
   .mark-pin[aria-current] {
     z-index: 3;
   }

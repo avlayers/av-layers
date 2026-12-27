@@ -28,9 +28,10 @@ const Label = ({ at: { from, max }, children }: { readonly at: LabelPlace; reado
 
 interface LaunchProps extends LaunchMark {
   readonly isOpen: boolean;
+  readonly hasBars: boolean;
   readonly isStop: boolean;
 }
-function Launch({ shown, placed, value, isOpen, isStop }: LaunchProps) {
+function Launch({ shown, placed, value, isOpen, hasBars, isStop }: LaunchProps) {
   const { spot, assessment } = shown;
   const { form, label } = placed;
   const { call } = assessment;
@@ -42,6 +43,7 @@ function Launch({ shown, placed, value, isOpen, isStop }: LaunchProps) {
       data-form={form}
       data-side={label?.side}
       tabIndex={isStop ? undefined : -1}
+      data-bars={hasBars ? '' : undefined}
       aria-current={isOpen ? 'true' : undefined}
       aria-label={`${spot.name}, ${callText(call)}${value ? `, ${value}` : ''}`}
       style={{ '--x': px(placed.x), '--y': px(placed.y) }}
@@ -76,14 +78,16 @@ function Other({ extra: { id, act, kind, on, name, art, text, label: words }, x,
 interface MarksProps {
   readonly launches: readonly LaunchMark[];
   readonly extras: readonly PlacedExtra[];
-  /** The launch of the open pane. */
+  /** The launch of the open pane, and without one the launch whose hours the time bar has. */
   readonly open: string | undefined;
+  readonly bars: string | undefined;
 }
-export const Marks = ({ launches, extras, open }: MarksProps) => (
+export const Marks = ({ launches, extras, open, bars }: MarksProps) => (
   <>
-    {launches.map((mark, i) => (
-      <Launch key={mark.shown.spot.id} {...mark} isOpen={mark.shown.spot.id === open} isStop={i < TAB_STOPS} />
-    ))}
+    {launches.map((mark, i) => {
+      const { id } = mark.shown.spot;
+      return <Launch key={id} {...mark} isOpen={id === open} hasBars={id === bars} isStop={i < TAB_STOPS} />;
+    })}
     {extras.map(one => (
       <Other key={one.extra.id} {...one} />
     ))}

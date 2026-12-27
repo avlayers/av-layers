@@ -127,7 +127,7 @@ export const CALLS = {
   unknown: ['No forecast for this location or time', 'Offline: area not downloaded']
 } as const satisfies Record<string, Entry>;
 export const BAR = {
-  hill: ['Height: top of lift AGL. Colour: climb rate', 'Flat: night, rain, storm or strong wind aloft'],
+  hill: ['Height: top of lift AGL. Colour: climb rate', 'Flat: night, rain or storm'],
   line: ['In limits, marginal, no-go', 'Dashed: some data missing. Dotted: no data'],
   turned: ['Change since the previous run', `From ${MIN_CHANGE} flyable hours. Marginal hours count half`]
 } as const satisfies Record<string, Entry>;
@@ -135,7 +135,7 @@ export const BAR = {
 /** Whose hours they are while no launch is open. */
 export const ON_MAP = {
   all: `Without an open launch: hours flyable at ${FLYABLE * 100}% or more of the launches in view`,
-  one: 'Without an open launch: launch nearest to the map centre, or the centre itself'
+  one: 'Without an open launch: launch with the orange ring, nearest to the map centre, or the centre itself'
 } as const;
 
 export type NumberId =

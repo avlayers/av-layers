@@ -15,6 +15,7 @@ import { Stage, type MapDrag } from '@av/map';
 import { kmh, xy, type Pos } from '@av/pilot';
 import { compass, polar } from '@av/sky/math';
 import { drawn, land, landNames, mapStyle } from '@av/tokens';
+import { barsName } from '../src/core/bars.ts';
 import { clockNow } from '../src/core/clock.ts';
 import { leaveSections } from '../src/core/navigation.ts';
 import { S } from '../src/core/state.ts';
@@ -323,6 +324,13 @@ describe('the launches', () => {
   });
 });
 
+it('marks the launch whose hours the time bar has, while none is open', async () => {
+  const marked = (): readonly (string | null)[] => findAll('.mark-pin[data-bars]').map(({ dataset }) => dataset['id']!);
+  await open();
+  expect(marked()).toEqual([launchesInView().find(({ spot }) => spot.name === barsName('main'))!.spot.id]);
+  await go('open:elfer');
+  expect(marked()).toEqual([]);
+});
 describe('the view', () => {
   const view = (): readonly number[] => [S.map.x, S.map.y, S.map.k];
   it('shows the range of a glide once the terrain has loaded, unless the pilot has moved the map', async () => {

@@ -103,20 +103,19 @@ function placeExtras(stage: Stage, room: Room, extras: readonly Extra[]): readon
     return { extra, x, y, label: placeLabel({ x, y, wide, ring }, size, room) };
   });
 }
-function placeLaunches(
-  stage: Stage,
-  room: Room,
-  all: readonly Shown[],
-  open: string | undefined
-): readonly LaunchMark[] {
+/** The launch of the open pane, and the one whose hours the time bar has. */
+interface Marked {
+  readonly open: string | undefined;
+  readonly bars: string | undefined;
+}
+function placeLaunches(stage: Stage, room: Room, all: readonly Shown[], { open, bars }: Marked): readonly LaunchMark[] {
   const { view, size } = stage;
   const shown = S.map.launches ? all : all.filter(({ spot }) => spot.id === openPlace(S)?.id);
   const layer = shownLayer();
   const valueAt = layer && textReader(layer);
-  const representativeId = representative()?.id;
   const saved = new Set(S.saved.map(({ id }) => id));
   const isNamed = ({ id }: Spot): boolean =>
-    S.words || id === representativeId || view.k > NAMES_FROM || (view.k > SAVED_FROM && saved.has(id));
+    S.words || id === bars || view.k > NAMES_FROM || (view.k > SAVED_FROM && saved.has(id));
   const marks = new Map(
     shown.map(one => [one.spot.id, { shown: one, value: valueAt?.(one.assessment, one.spot) ?? null }])
   );
@@ -170,10 +169,10 @@ export function paint(stage: Stage): void {
   const isWaiting = inView.some(({ assessment }) => assessment.call.waiting);
   if (S.map.launches) lookAhead(!isWaiting && launchHoursReading(mapHour()).state === 'ready');
   const used = usedPane(S);
-  const open = used === 'launch' ? S.site?.id : undefined;
-  const launches = placeLaunches(stage, room, inView, open);
+  const marked = { open: used === 'launch' ? S.site?.id : undefined, bars: representative()?.id };
+  const launches = placeLaunches(stage, room, inView, marked);
   const others = placeExtras(stage, room, standingMarks());
-  const marks = <Marks launches={launches} extras={[...others, ...added]} open={open} />;
+  const marks = <Marks launches={launches} extras={[...others, ...added]} {...marked} />;
   keepFocus(() => renderInto(marks, stage.marks));
 
   stage.clear('top');
