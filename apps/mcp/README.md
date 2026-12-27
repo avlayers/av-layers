@@ -24,12 +24,12 @@ where applicable and a `_meta` envelope.
 ## Tools
 
 [server.ts](src/server.ts) registers the read-only tools. [Forecasts](src/forecast.ts)
-and [name lookup](src/resolve.ts) use the app's [`@av/client`](../../packages/client/README.md).
+and [place lookup](src/resolve.ts) (by name or near a point) use the app's [`@av/client`](../../packages/client/README.md).
 
 | Tool | Answers |
 |---|---|
-| `catalog` | Models, coverage, run times and horizons; which model Auto uses at a place; the glossary of every field and verdict |
-| `resolve` | A launch or town `name`, optionally filtered by two-letter `country`, to candidates with coordinates, available region and country, and attribution |
+| `catalog` | Models, coverage, run times and horizons; which model Auto uses at a place; the glossary's keys. `words` explains the fields and verdicts asked; `model` lists that model's runs still readable |
+| `resolve` | A launch or town `name`, or the launches within `radius_km` of `lat`/`lon`, optionally filtered by two-letter `country`, to candidates with coordinates, region and country, each launch's height and wind directions, and attribution |
 | `point` | 1-7 local days at a place: day stars, summary, sunrise and sunset, app link for mapped hours; for one day or on request each hour's verdict, hazards, wind, gust, top of lift, cloudbase, climb, rain, temperature |
 | `find` | The named launches within a radius, ranked for 1-7 days by their flying window, with what kept the others out |
 | `column` | The sounding at a place and hour |
@@ -44,6 +44,10 @@ Each isolate reads the [versioned site index](../preview/src/features/sites/READ
 from `AV_APP_ORIGIN` on demand. One verified index stays warm. Missing or
 mismatched releases during deploy or rollback make only `resolve` and `find` unavailable.
 The next lookup retries. A cold or warm lookup costs one unit.
+A name lookup also reads its launches' z6 site tiles from there, 4 at a time
+under a 1.5 s deadline; a failed or late tile answers `wind_directions:
+"not_read"`. Near mode reads its tiles under the same deadline, and a failure
+there is the catalogue-unavailable error. Tiles cost nothing more.
 
 [`find`](src/find.ts) reads the run's [launch file](../../docs/operations.md#launch-file),
 one zoom 8 tile at a time, and falls back to the newest earlier run that has

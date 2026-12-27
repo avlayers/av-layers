@@ -7,7 +7,7 @@ import { columnForecast, MAX_SPAN_HOURS } from './column.ts';
 import { findLaunches } from './find.ts';
 import { LedgerUnavailableError } from './gate.ts';
 import { pointPlaces } from './places.ts';
-import { resolveName, SiteIndexUnavailable } from './resolve.ts';
+import { resolveName, resolveNear, SiteIndexUnavailable } from './resolve.ts';
 import { INSTRUCTIONS } from './instructions.ts';
 import { type LaunchClient, UpstreamLimitError, UpstreamUnreachableError } from './upstream.ts';
 
@@ -23,7 +23,7 @@ const MODEL = z.enum(['auto', ...PRODUCTS.map(product => product.modelId)])
   .describe('auto (default) picks the model the app would for each day; name one only when asked');
 const LAT = z.number().min(-90).max(90).describe('Latitude, decimal degrees, of the launch or place itself');
 const LON = z.number().min(-180).max(180).describe('Longitude, decimal degrees, of the launch or place itself');
-const RUN = z.string().regex(/^[A-Za-z0-9._-]{1,128}$/).describe('A run id from an earlier answer (a day\'s run, or a key of runs) to read that exact run; give its model too');
+const RUN = z.string().regex(/^[A-Za-z0-9._-]{1,128}$/).describe('A run id from an earlier answer (a day\'s run, a key of runs, or catalog\'s runs) to read that exact run; give its model too');
 const DATE = z.iso.date().refine(date => date < '9000', 'not a forecast date').describe('First local day at the place, YYYY-MM-DD; today there by default');
 const COUNTRY = z.string().regex(/^[A-Za-z]{2}$/, 'two letters, ISO 3166-1, such as CH');
 /** A tool's arguments, or those of one of its objects. An unknown one is refused by name: dropped, the answer would read as if it had been applied. */
@@ -83,7 +83,7 @@ const COLUMN_OUT = z.looseObject({ now_utc: z.string(), available: z.boolean(), 
   inversion_breaks: z.union([z.array(z.tuple([z.number(), z.number(), z.string(), z.string().nullable(), z.string()])), NONE]).optional(),
   hours: z.array(z.looseObject({ local_time: z.string(), ...COLUMN_HOUR })).optional() });
 const HOUR = z.number().int().min(0).max(23);
-const CATALOG_OUT = z.looseObject({ now_utc: z.string(), models: z.array(z.looseObject({ model: z.string() })), auto_pick_now: z.string().optional() });
+const CATALOG_OUT = z.looseObject({ now_utc: z.string(), models: z.array(z.looseObject({ model: z.string() })).optional(), auto_pick_now: z.string().nullable().optional() });
 /** A run belongs to one model: `run` needs `model`. */
 const pinned = (args: { model?: string; run?: string }) => args.run === undefined || (args.model !== undefined && args.model !== 'auto');
 const PINNED = { message: 'run needs model: name the model the run belongs to', path: ['run'] };
@@ -120,26 +120,37 @@ export function createServer(deps: ToolDeps): McpServer {
   };
 
   server.registerTool('catalog', {
-    title: 'Models and fields',
-    description: 'Lists the forecast models (coverage, grid, run times, hourly and total horizon, latest run), the glossary of every field and verdict the tools return, and, given a place, which models cover it and which one Auto uses there now. Call it once when you need to explain a model or a field.',
-    inputSchema: strictArgs({ lat: LAT.optional(), lon: LON.optional() }).refine(args => (args.lat === undefined) === (args.lon === undefined), 'give lat and lon together'),
+    title: 'Models, runs and words',
+    description: 'Lists the forecast models (coverage, grid, run times, hourly and total horizon, latest run) and, given a place, which cover it and which one Auto uses there now. words explains just the fields and verdicts asked; model lists that model\'s runs still readable, for point\'s and column\'s run.',
+    inputSchema: strictArgs({
+      lat: LAT.optional(), lon: LON.optional(),
+      words: z.array(z.string().trim().min(1).max(64)).min(1).max(12).optional().describe('Field or verdict names as the answers give them, such as cross_hours, storm-risk or cross'),
+      model: z.enum(PRODUCTS.map(product => product.modelId)).optional().describe('A model whose kept runs to list')
+    }).refine(args => (args.lat === undefined) === (args.lon === undefined), 'give lat and lon together')
+      .refine(args => args.lat === undefined || !args.words, 'lat and lon go with the models, not with words: make two calls')
+      .refine(args => !args.words || args.model === undefined, 'words and model: make two calls'),
     outputSchema: CATALOG_OUT,
     annotations: READ_ONLY
-  }, (args, ctx) => run(api => catalogAnswer(api, args.lat !== undefined && args.lon !== undefined ? { lat: args.lat, lon: args.lon } : null, { now: deps.now, signal: ctx.mcpReq.signal })));
+  }, (args, ctx) => run(api => catalogAnswer(api, { place: args.lat !== undefined && args.lon !== undefined ? { lat: args.lat, lon: args.lon } : null, words: args.words, model: args.model }, { now: deps.now, signal: ctx.mcpReq.signal })));
 
   server.registerTool('resolve', {
     title: 'Launches and towns',
-    description: 'Find named launches and towns near flying sites. Ask the pilot to choose when ambiguous, truncated or similar in spelling. Never substitute a town for a launch. Include attribution.',
+    description: 'Which place: named launches and towns (by name), or the launches near a point (lat, lon, radius_km), each launch with its height (altitude_msl_m) and where the wind may blow from (wind_directions). No weather: point and find give it. Ask the pilot to choose when ambiguous, truncated or similar in spelling. Never substitute a town for a launch. Include attribution.',
     inputSchema: strictArgs({
-      name: z.string().trim().max(128).regex(/\p{L}/u, 'Give a place name'),
+      name: z.string().trim().max(128).regex(/\p{L}/u, 'Give a place name').optional(),
+      lat: LAT.optional(), lon: LON.optional(),
+      radius_km: z.number().min(1).max(50).optional().describe('With lat and lon: how far to look for launches, 1-50 km; default 10'),
       country: COUNTRY.optional().describe('ISO 3166-1 two-letter country code')
-    }),
+    }).refine(args => (args.name === undefined) === (args.lat !== undefined && args.lon !== undefined) && (args.lat === undefined) === (args.lon === undefined), 'give name, or lat and lon')
+      .refine(args => args.radius_km === undefined || args.lat !== undefined, 'radius_km goes with lat and lon'),
     outputSchema: z.looseObject({
       candidates: z.array(z.looseObject({ kind: z.enum(['launch', 'town']), name: z.string(), lat: LAT, lon: LON, country: z.string().optional(), region: z.string().optional() })),
-      truncated: z.boolean(), similar: z.boolean(), attribution: z.string()
+      truncated: z.boolean(), attribution: z.string()
     }),
     annotations: READ_ONLY
-  }, (args, ctx) => run(() => resolveName(deps.appOrigin, args, ctx.mcpReq.signal)));
+  }, (args, ctx) => run(() => args.name !== undefined
+    ? resolveName(deps.appOrigin, { name: args.name, country: args.country }, ctx.mcpReq.signal)
+    : resolveNear(deps.appOrigin, { lat: args.lat!, lon: args.lon!, radius_km: args.radius_km, country: args.country }, ctx.mcpReq.signal)));
 
   server.registerTool('point', {
     title: 'Forecast at a place',

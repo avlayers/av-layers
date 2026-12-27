@@ -11,7 +11,7 @@ import { fixtureLatest, fixtureManifestV5 } from '~tests/forecast-fixture';
 import { fixturePointFetch, retainedPointBuild, retainedProfileBuild } from '~tests/client-point-fixture';
 import { catalogAnswer, pointForecast } from '../src/forecast.ts';
 import { hourColumn } from '../src/column.ts';
-import { resolveName, SiteIndexUnavailable } from '../src/resolve.ts';
+import { resolveName, resolveNear, SiteIndexUnavailable } from '../src/resolve.ts';
 import { LedgerUnavailableError, spendGate } from '../src/gate.ts';
 import { createServer } from '../src/server.ts';
 import { LaunchClient, UpstreamLimitError, UpstreamUnreachableError } from '../src/upstream.ts';
@@ -265,13 +265,61 @@ describe('point', () => {
 });
 
 describe('catalog', () => {
-  it('names the models covering a place and Auto\'s pick there now', async () => {
-    const answer = await catalogAnswer(client(), place, options);
-    expect(answer).toMatchObject({ auto_pick_now: 'gfs' });
-    expect(answer.glossary).toMatchObject({ cloud_regime: expect.stringContaining('OD'), cloud_total_pct: expect.stringContaining('cloud_mid_pct'),
-      cape_jkg: expect.stringContaining('J/kg'), bl_convergence_mps: expect.stringContaining('negative down') });
-    expect(answer.models.find(row => row.model === 'gfs')).toMatchObject({ covers_place: true });
-    expect(answer.models.find(row => row.model === 'icon')).toMatchObject({ covers_place: false });
+  it('names the models covering a place, Auto\'s pick there now and the glossary\'s keys, small', async () => {
+    const answer = await catalogAnswer(client(), { place }, options);
+    expect(answer).toMatchObject({ auto_pick_now: 'gfs', glossary_keys: expect.arrayContaining(['launch_fit', 'windows', 'cloud_regime']) });
+    expect(answer).not.toHaveProperty('glossary');
+    expect(answer).not.toHaveProperty('fields');
+    expect(answer.models!.find(row => row.model === 'gfs')).toMatchObject({ covers_place: true });
+    expect(answer.models!.find(row => row.model === 'icon')).toMatchObject({ covers_place: false });
+    expect(JSON.stringify(answer).length).toBeLessThan(4096);
+  });
+
+  it('explains only the words asked, by key or by a name an entry gives', async () => {
+    const answer = await catalogAnswer(client(), { place: null, words: ['cloud_regime', 'cross_hours', 'Storm risk', 'not_read', 'flux'] }, options);
+    expect(Object.keys(answer)).toEqual(['now_utc', 'glossary', 'unknown_words']);
+    expect(answer.glossary).toMatchObject({ cloud_regime: expect.stringContaining('OD'), windows: expect.stringContaining('cross_hours'),
+      advisories: expect.stringContaining('storm-risk'), launch_fit: expect.stringContaining('not_read') });
+    expect(answer.unknown_words).toEqual(['flux']);
+    expect(JSON.stringify(answer).length).toBeLessThan(4096);
+  });
+
+  it('explains single-word verdicts, keeps a long list of words under 4 kB and ignores object internals', async () => {
+    const verdicts = await catalogAnswer(client(), { place: null, words: ['cross', 'storm', 'Calm'] }, options);
+    expect(Object.keys((await catalogAnswer(client(), { place: null, words: ['window'] }, options)).glossary!)).toEqual(['windows']);
+    expect(Object.keys(verdicts.glossary!).sort()).toEqual(['hazards', 'launch_fit']);
+    const many = await catalogAnswer(client(), { place: null, words: ['from_deg', 'storm_level', 'wind_10m', 'hazard_hours', 'windows', 'find', 'kept_out', 'hourly-forecast-ends', 'column', 'not_assessed', 'summary', 'dark'] }, options);
+    expect(JSON.stringify(many).length).toBeLessThan(4096);
+    expect(many.ask_again!.length).toBeGreaterThan(0);
+    const values = await catalogAnswer(client(), { place: null, words: ['lee', 'unchecked', 'airspace'] }, options);
+    expect(values).toMatchObject({ glossary: { not_assessed: expect.stringContaining('lee') } });
+    expect(values).not.toHaveProperty('unknown_words');
+        const internals = await catalogAnswer(client(), { place: null, words: ['constructor', '__proto__'] }, options);
+    expect(internals).toMatchObject({ glossary: {}, unknown_words: ['constructor', '__proto__'] });
+    expect(Object.getPrototypeOf(internals.glossary)).toBe(Object.prototype);
+  });
+
+  it('lists a model\'s runs still readable, newest first, without rolled-back or nearly expired ones', async () => {
+    const run = retainedProfileBuild(), m = run.manifest, hour = 3_600_000, at = (ms: number) => new Date(ms).toISOString();
+    const cycle = Date.parse(m.cycle), entry = (id: string, cycleMs: number, expiresMs: number) => ({ buildId: id, manifestKey: `builds/gfs/${id}/manifest.json`, cycle: at(cycleMs), expiresAt: at(expiresMs) });
+    const older = Array.from({ length: 14 }, (_, i) => entry(`${m.buildId}-old${String(i).padStart(2, '0')}`, cycle - (i + 1) * 6 * hour, now + (20 - i) * hour));
+    const pointer = { retained: [entry(m.buildId, cycle, Date.parse(m.expiresAt)), entry(`${m.buildId}-twin`, cycle, now + 9 * 60_000), entry(`${m.buildId}-undone`, cycle + 6 * hour, now + 40 * hour), ...older],
+      rolledBackFrom: [`${m.buildId}-undone`] };
+    const api = new LaunchClient({ baseUrl: 'https://api.test', now: () => now, fetchImpl: async input => {
+      const url = new URL(String(input));
+      const body = url.pathname.endsWith('/catalog') ? { models: [{ model: 'gfs', available: true, cycle: m.cycle }] } : (() => { const latest = fixtureLatest(m); Object.assign(latest.pointer!, pointer); return latest; })();
+      return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+    } });
+    const answer = await catalogAnswer(api, { place: null, model: 'gfs' }, options);
+    expect(answer.models).toHaveLength(1);
+    expect(answer.runs![0]).toEqual({ run: m.buildId, cycle_utc: m.cycle, expires_utc: m.expiresAt, latest: true });
+    expect(answer.runs!.map(row => row.run)).not.toContain(`${m.buildId}-undone`);
+    expect(answer.runs!.map(row => row.run)).not.toContain(`${m.buildId}-twin`);
+    expect(answer.runs).toHaveLength(12);
+    expect(answer.truncated).toBe(true);
+    expect(answer.runs![1]!.run).toBe(`${m.buildId}-old00`);
+    expect(await catalogAnswer(client(), { place: null, model: 'icon' }, options)).toMatchObject({ models: [{ model: 'icon', available: false }], runs: [], truncated: false });
+    expect(JSON.stringify(answer).length).toBeLessThan(4096);
   });
 });
 
@@ -326,10 +374,12 @@ describe('server', () => {
     const path = `/sites/${SITE_TILES.version}/index.json`;
     const index = readFileSync(new URL(`../../preview/public${path}`, import.meta.url), 'utf8');
     const lookup = (args: object) => rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'resolve', arguments: args } });
+    /** The app's site files: the index and its z6 tiles. */
+    const files = async (url: string) => new Response(readFileSync(new URL(`../../preview/public${new URL(url).pathname}`, import.meta.url)));
     afterEach(() => { vi.unstubAllGlobals(); });
 
     it('meters cold and warm calls alike and keeps town and launch coordinates distinct', async () => {
-      const get = vi.fn(async () => new Response(index));
+      const get = vi.fn(files);
       vi.stubGlobal('fetch', get);
       const calls: string[] = [], settle = vi.fn(async () => {});
       const gate = spendGate({ appOrigin: options.appOrigin, caller: 'pilot', caps: { month: 1000, day: 500, ipShare: 1 },
@@ -338,19 +388,19 @@ describe('server', () => {
       const { result } = await read(await metered.fetch(lookup({ name: 'Queenstown', country: 'nz' })));
       expect(result.structuredContent).toMatchObject({ candidates: [
         { name: 'Queenstown', kind: 'town', region: 'Otago', country: 'NZ', lat: -45.02267, lon: 168.72508 },
-        { name: 'Queenstown - Crown Terrace', kind: 'launch', region: 'Otago', country: 'NZ', lat: -44.9806, lon: 168.861 }
+        { name: 'Queenstown - Crown Terrace', kind: 'launch', region: 'Otago', country: 'NZ', lat: -44.9806, lon: 168.861, altitude_msl_m: 600, wind_directions: { good: ['W'], possible: ['SW', 'NW'] } }
       ], truncated: false, similar: false, attribution: expect.stringMatching(/ParaglidingEarth.*CC BY-SA 3.0.*OpenStreetMap.*ODbL.*Natural Earth/) });
       const empty = (await read(await metered.fetch(lookup({ name: 'NeverNeverLandZZ' })))).result;
       expect(empty.structuredContent).toMatchObject({ candidates: [], truncated: false, similar: false });
       expect(JSON.parse(empty.content[0].text)).toEqual(empty.structuredContent);
-      expect(get).toHaveBeenCalledExactlyOnceWith(options.appOrigin + path, { signal: expect.any(AbortSignal), redirect: 'manual' });
+      expect(get.mock.calls.filter(([url]) => url === options.appOrigin + path)).toEqual([[options.appOrigin + path, { signal: expect.any(AbortSignal), redirect: 'manual' }]]);
       expect(calls).toEqual([]);
       expect(settle).toHaveBeenCalledTimes(2);
       expect(settle).toHaveBeenCalledWith('pilot', 1, 'call', expect.any(Number));
     });
 
     it('filters before capping launches and towns, folds accents, and leaves unknown areas absent', async () => {
-      vi.stubGlobal('fetch', vi.fn(async () => new Response(index)));
+      vi.stubGlobal('fetch', vi.fn(files));
       const find = async (name: string, country?: string) => (await read(await handler().fetch(lookup({ name, country })))).result.structuredContent;
       const broad = await find('Mont');
       expect(broad.truncated).toBe(true);
@@ -358,17 +408,21 @@ describe('server', () => {
       expect(await find('Mont', 'MX')).toMatchObject({ candidates: [{ name: 'Monterrey', kind: 'town' }, { name: 'Montemorelos', kind: 'town' }], truncated: false });
       expect((await find('Mont', 'NZ')).candidates.map((site: { country: string }) => site.country)).toEqual(Array(8).fill('NZ'));
       expect((await find('Zurich')).candidates[0]).toMatchObject({ name: 'Zürich', kind: 'town', country: 'CH' });
-      expect((await find('Karpaz golden beach')).candidates[0]).toEqual({ name: 'karpaz golden beach', kind: 'launch', lat: 35.644, lon: 34.56 });
+      expect((await find('Karpaz golden beach')).candidates[0]).toEqual({ name: 'karpaz golden beach', kind: 'launch', lat: 35.644, lon: 34.56,
+        altitude_msl_m: 60, wind_directions: { good: ['S', 'SW'], possible: ['SE'] } });
       expect(await find('Coront Peak')).toMatchObject({ candidates: [{ name: 'Coronet Peak' }], similar: true });
     });
 
     it('rejects invalid inputs and respects refusals before fetching', async () => {
       const get = vi.fn();
       vi.stubGlobal('fetch', get);
-      for (const args of [{}, { name: '  ' }, { name: 'a'.repeat(129) }, { name: 'Sion', country: 'Swiss' }, { name: 'Sion', url: 'https://other.test' }]) {
+      for (const args of [{}, { name: '  ' }, { name: 'a'.repeat(129) }, { name: 'Sion', country: 'Swiss' }, { name: 'Sion', url: 'https://other.test' },
+        { lat: 46 }, { radius_km: 5, name: 'Sion' }, { name: 'Sion', lat: 46, lon: 7 }, { lat: 46, lon: 7, radius_km: 51 }]) {
         const { result } = await read(await handler().fetch(lookup(args)));
-        expect(result.isError).toBe(true);
+        expect(result.isError, JSON.stringify(args)).toBe(true);
       }
+      expect((await read(await handler().fetch(lookup({ lat: 46 })))).result.content[0].text).toContain('give name, or lat and lon');
+      expect((await read(await handler().fetch(lookup({ name: 'Sion', radius_km: 5 })))).result.content[0].text).toContain('radius_km goes with lat and lon');
       const { result } = await read(await handler(true).fetch(lookup({ name: 'Sion' })));
       expect(result).toMatchObject({ isError: true, content: [{ text: 'allowance used up' }] });
       expect(get).not.toHaveBeenCalled();
@@ -376,7 +430,7 @@ describe('server', () => {
 
     it('isolates failures, rejects stale index bytes and retries the next cold call', async () => {
       const server = createMcpHandler(() => createServer({ ...options, appOrigin: 'https://rollback.test', gate: async work => ({ value: await work(client()) }) }));
-      const get = vi.fn(async () => new Response(index))
+      const get = vi.fn(files)
         .mockResolvedValueOnce(new Response(null, { status: 503 }))
         .mockResolvedValueOnce(Response.redirect('https://other.test'))
         .mockResolvedValueOnce(new Response('{'))
@@ -391,7 +445,60 @@ describe('server', () => {
       expect(forecast.result.structuredContent.days[0].kind).toBe('map');
       const { result } = await read(await server.fetch(lookup({ name: 'Queenstown' })));
       expect(result.structuredContent.candidates).toHaveLength(2);
-      expect(get).toHaveBeenCalledTimes(6);
+      expect(get.mock.calls.filter(([url]) => url.endsWith('/index.json'))).toHaveLength(6);
+    });
+
+    it('answers a launch without its wind directions when its tile fails or is late, and the lookup still succeeds', async () => {
+      const tile = (url: string) => /\/sites\/[^/]+\/\d+\.json$/.test(url);
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => tile(url) ? new Response(null, { status: 503 }) : files(url)));
+      const failed = await resolveName('https://tile-fail.test', { name: 'Niesen' }, new AbortController().signal);
+      expect(failed.candidates.map(launch => launch.kind === 'launch' && launch.wind_directions)).toEqual(['not_read', 'not_read', 'not_read']);
+      expect(failed.candidates[0]).toMatchObject({ altitude_msl_m: 2250 });
+      vi.stubGlobal('fetch', vi.fn((url: string, init: RequestInit) => tile(url)
+        ? new Promise<Response>((_, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason)))
+        : files(url)));
+      const started = Date.now(), late = await resolveName('https://tile-late.test', { name: 'Niesen' }, new AbortController().signal);
+      expect(late.candidates[0]).toMatchObject({ wind_directions: 'not_read' });
+      // The 1.5 s deadline, not the tile's own 5 s timeout.
+      expect(Date.now() - started).toBeLessThan(2500);
+      const caller = new AbortController();
+      const cut = resolveName('https://tile-late.test', { name: 'Niesen' }, caller.signal);
+      const asked = Date.now();
+      setTimeout(() => caller.abort(), 50);
+      await expect(cut).rejects.toThrow();
+      expect(Date.now() - asked).toBeLessThan(1000);
+    });
+
+    it('lists the launches near a point, nearest first, and the nearest one beyond an empty radius', async () => {
+      vi.stubGlobal('fetch', vi.fn(files));
+      const { result } = await read(await handler().fetch(lookup({ lat: 46.65, lon: 7.65, radius_km: 50 })));
+      const near = result.structuredContent;
+      expect(near).toMatchObject({ radius_km: 50, launches_in_radius: expect.any(Number), truncated: true, candidates: expect.any(Array) });
+      expect(near.launches_in_radius).toBeGreaterThan(8);
+      expect(near.candidates).toHaveLength(8);
+      expect(near.candidates[0]).toMatchObject({ kind: 'launch', name: 'Startplatz Niesen SO-SW', altitude_msl_m: 2270, distance_km: 0.7, wind_directions: { good: ['SE', 'S', 'SW'] } });
+      const distances = near.candidates.map((launch: { distance_km: number }) => launch.distance_km);
+      expect(distances).toEqual([...distances].sort((a, b) => a - b));
+      expect(result.content[0].text.length).toBeLessThan(2500);
+      const sea = await resolveNear(options.appOrigin, { lat: 0, lon: -30 }, new AbortController().signal);
+      expect(sea).toMatchObject({ radius_km: 10, candidates: [], truncated: false, nearest_launch: { name: 'Natal', country: 'BR' } });
+      expect((await resolveNear(options.appOrigin, { lat: 46.65, lon: 7.65, country: 'it' }, new AbortController().signal)).candidates).toEqual([]);
+    });
+
+    it('gives a cold site index the caller\'s time in near mode, not the tiles\' deadline', async () => {
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+        if (url.endsWith('/index.json')) await new Promise(done => setTimeout(done, 1700));
+        return files(url);
+      }));
+      const near = await resolveNear('https://cold-index.test', { lat: 46.65, lon: 7.65 }, new AbortController().signal);
+      expect(near.candidates[0]).toMatchObject({ name: 'Startplatz Niesen SO-SW', wind_directions: { good: ['SE', 'S', 'SW'] } });
+    });
+
+    it('keeps 8 named candidates with heights and directions small', async () => {
+      vi.stubGlobal('fetch', vi.fn(files));
+      const { result } = await read(await handler().fetch(lookup({ name: 'Mont' })));
+      expect(result.structuredContent.candidates).toHaveLength(8);
+      expect(result.content[0].text.length).toBeLessThan(2500);
     });
 
     it('cancels a stalled body on caller abort', async () => {
@@ -442,6 +549,8 @@ describe('server', () => {
       expect(result.isError, name).toBe(true);
       expect(result.content[0].text).toMatch(/Unknown argument (max_gust|height|place|limit|near): this tool takes /);
     }
+    const both = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'catalog', arguments: { words: ['window'], model: 'gfs' } } })));
+    expect(both.result.content[0].text).toContain('words and model: make two calls');
     const { result } = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'point', arguments: { ...place, include_night: true, detail: 'day' } } })));
     expect(result.content[0].text).toContain('leave out detail');
   });
