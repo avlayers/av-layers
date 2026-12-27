@@ -1,6 +1,16 @@
 /** The start of a glide. */
-import { valueOf, type Reading } from '@av/feed';
-import { boxAround, GROUND_CELL, isBare, isOnlyNamed, type Pos, type Relief, type Spot } from '@av/pilot';
+import { missing, ready, valueOf, type Reading } from '@av/feed';
+import {
+  boxAround,
+  GROUND_CELL,
+  isBare,
+  isOnlyNamed,
+  latLon,
+  placeId,
+  type Pos,
+  type Relief,
+  type Spot
+} from '@av/pilot';
 import { feed } from '../core/feed.ts';
 import { S } from '../core/state.ts';
 import { launchAt } from '../core/placeat.ts';
@@ -20,29 +30,38 @@ export interface Start {
   /** Too high above the ground for a launch. */
   readonly isInAir: boolean;
 }
-/** The ground around the start; null without a start. */
+/** From this height above the ground the start is in the air, m. */
+const IN_THE_AIR = 100;
+/** A saved name can warn of a closure. A pilot may have renamed it, so it cannot rule one out. */
+function launchUnder({ at, spot }: NonNullable<typeof S.glide.from>): Reading<Spot | null> {
+  if (spot && !isBare(spot)) return ready(spot);
+  const found = launchAt(at);
+  if (valueOf(found)) return found;
+  const id = placeId(latLon(at));
+  const closed = S.saved.find(one => one.closed && one.kind === 'launch' && one.id === id);
+  if (closed) return ready(closed);
+  if (spot && (spot.closed || found.state === 'ready')) return ready(spot);
+  return found.state === 'blank' && S.glide.startHeight >= IN_THE_AIR ? ready(null) : found;
+}
+/** The launch or ground the glide is waiting for; null without a start. */
 export function glideGround(): Reading<unknown> | null {
   const { from } = S.glide;
-  return from && reliefAround(from.at);
+  return from && (missing(launchUnder(from)) ?? reliefAround(from.at));
 }
 /** The launch or the slope at a place. Null while loading. */
-function placeUnder(at: Pos, opened: Spot | null): Spot | null {
-  if (opened && !isBare(opened)) return opened;
-  const found = launchAt(at);
-  if (!opened && found.state === 'loading') return null;
-  const launch = valueOf(found) ?? opened;
+function placeUnder(at: Pos, launch: Spot | null): Spot | null {
   if (launch && !isOnlyNamed(launch)) return launch;
   const relief = valueOf(reliefAround(at));
   const slope = relief && slopeAt(at, relief);
   return launch && slope ? { ...launch, alt: slope.alt } : slope;
 }
-/** From this height above the ground the start is in the air, m. */
-const IN_THE_AIR = 100;
 export function glideStart(): Start | null {
   const { from, startHeight } = S.glide;
   if (!from) return null;
-  const { at, spot } = from;
-  const place = placeUnder(at, spot);
+  const { at } = from;
+  const launch = launchUnder(from);
+  if (launch.state !== 'ready') return null;
+  const place = placeUnder(at, launch.value);
   if (!place || isOnlyNamed(place)) return null;
   const { alt: ground, kind } = place;
   const isInAir = startHeight >= IN_THE_AIR;

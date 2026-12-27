@@ -10,6 +10,7 @@ import { dayBars, launchBars, viewBars } from '../src/core/bars.ts';
 import { hourAt } from '../src/core/forecast.ts';
 import { S } from '../src/core/state.ts';
 import { dayHours } from '../src/core/time.ts';
+import { glideNow } from '../src/glide/model.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { momentOf, windBetween } from '../src/paint/moment.ts';
 import { placeOf } from '../src/paint/place.ts';
@@ -33,7 +34,7 @@ import {
   use,
   withHours
 } from './app.ts';
-import { calm, type Weather } from './weather.ts';
+import { calm, calmWeek, type Weather } from './weather.ts';
 
 const change = async (doors: Partial<Feed>): Promise<void> => {
   use(changed(doors));
@@ -245,8 +246,52 @@ describe('the page for the driver', () => {
   });
 });
 
+const elfer = { id: '47.09860,11.32430', name: 'Elfer', area: '', lat: 47.0986, lon: 11.3243 };
+
+describe('a glide link without a listed launch', () => {
+  const link = `?glide=${elfer.id}`;
+  it('keeps a saved launch closed when its list fails or no longer includes it', async () => {
+    await open();
+    S.saved = [bareSpot({ ...elfer, kind: 'launch', name: 'Elfer (Closed)' })];
+    for (const list of [blank('failed'), ready([])]) {
+      use(changed({ launches: () => list }, calmWeek()));
+      await go(link);
+      expect(glideNow()).toMatchObject({
+        start: { spot: { id: elfer.id, kind: 'launch', closed: true } },
+        verdict: 'no',
+        reason: 'closed',
+        soft: false
+      });
+    }
+  });
+  it('offers retry for a failed launch list and uses the slope once the list is known empty', async () => {
+    use(changed({ launches: () => blank('failed') }, calmWeek()));
+    await open(link);
+    expect(glideNow()).toBeNull();
+    expect(has('.nothing [data-act=retry]')).toBe(true);
+    await change({ launches: () => ready([]) });
+    expect(glideNow()?.start.spot?.kind).toBe('pin');
+  });
+  it('cannot rule out a closure from a renamed launch alone', async () => {
+    use(changed({ launches: () => blank('failed') }, calmWeek()));
+    await open();
+    const renamed = bareSpot({ ...elfer, kind: 'launch', name: 'Private' });
+    S.saved = [renamed];
+    await go(link);
+    expect(glideNow()).toBeNull();
+    S.saved = [];
+    S.glide.from = { at: renamed.at, spot: renamed };
+    await settle();
+    expect(glideNow()).toBeNull();
+  });
+  it('allows a start in the air when the list fails', async () => {
+    use(changed({ launches: () => blank('failed') }, calmWeek()));
+    await open(`${link}&glidePolar=8,36,300,0,0`);
+    expect(glideNow()?.start).toMatchObject({ isInAir: true, spot: null });
+  });
+});
+
 it('launches need a height for a verdict, and wind directions for a complete one', async () => {
-  const elfer = { id: '47.09860,11.32430', name: 'Elfer', area: '', lat: 47.0986, lon: 11.3243 };
   const without = (part: Partial<Spot>): Feed =>
     changed({
       launches: view => mapReading(feed.launches(view), all => all.map(spot => bareSpot({ ...spot, ...part }))),
