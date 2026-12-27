@@ -9,11 +9,12 @@ export const ZOOM = 7;
 export const SIDE = WORLD / 2 ** ZOOM;
 const EXTENT = 8192;
 
-/** A part of an airspace in a tile: its kind, its class, its name and its published limits. */
+/** A part of an airspace in a tile: its kind, its class, its name, short with the code of its type and in full, and its published limits. */
 interface Props {
   readonly id: string;
   readonly k: AirZone['kind'];
   readonly c: string;
+  readonly s: string;
   readonly n: string;
   readonly f: string;
   readonly t: string;
@@ -38,11 +39,15 @@ const floorOf = ({ f, lo }: Props): Bound => {
   const floor = boundOf(f);
   return floor.overGround ? floor : { ...floor, metres: lo };
 };
+/** The code of an area in its short name: `R Halltal`, `LF-R 45`, `EBD17`. */
+const CODE = /(?:^|[ /-])(?:[A-Z]{2}-?)?(TRA|TSA|TMZ|RMZ|P|R|D)(?=[ \d/-]|$)/;
+/** Danger areas have the Q of airspace files, because D is a class. */
+const codeOf = (short: string): string => CODE.exec(short)?.[1]?.replace(/^D$/, 'Q') ?? '';
 /** The kind of an airspace, or null if it has no meaning for a glider. In data from New Zealand open radio zones have the letters of controlled classes. */
-function kindOf({ k, c, n }: Props): Pick<Part, 'kind' | 'cls'> | null {
+function kindOf({ k, c, s, n }: Props): Pick<Part, 'kind' | 'cls'> | null {
   if (k === 'ctl' && c === 'B' && /^NZC\d.*\bCFZ\b/i.test(n)) return null;
   if (k === 'ctl' && c === 'A' && /^NZB\d.*\bMBZ\b/i.test(n)) return { kind: 'radio', cls: 'G' };
-  return { kind: k, cls: c };
+  return { kind: k, cls: k === 'ctl' ? c : codeOf(s) || c };
 }
 
 interface Dot {

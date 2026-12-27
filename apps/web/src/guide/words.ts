@@ -140,12 +140,12 @@ export const TALL: Readonly<Record<string, number>> = {
 export const CALLS = {
   ok: ['Wind, gusts and weather within limits'],
   care: [
-    `Wind or gusts up to ${Math.round((FAR_OVER - 1) * 100)}% over limit, light rain, thunderstorm within {distance ${R.stormAround}}`,
+    `Wind or gusts over limit, light rain, thunderstorm within {distance ${R.stormAround}}`,
     'Symbol: limiting factor'
   ],
   no: [
-    `Limits clearly exceeded, rain, cloud, lee, thunderstorm within {distance ${R.stormNear}}`,
-    `Maximum: wind {wind ${HARD_LIMITS.wind}}, gusts {wind ${HARD_LIMITS.gust}}`
+    `Far over limit, rain, cloud, lee, thunderstorm within {distance ${R.stormNear}}`,
+    `Far over limit: by ${Math.round((FAR_OVER - 1) * 100)}%, or over it and above {wind ${HARD_LIMITS.wind}}, gusts {wind ${HARD_LIMITS.gust}}`
   ],
   soft: ['Some data missing, or day 4 and later', 'Also with an estimated launch sector'],
   unknown: ['No forecast for this location or time, or no signal']
@@ -301,14 +301,14 @@ export const WIND = {
   peaks: 'Maximum and minimum in view'
 } as const;
 export const ZONES = {
-  roof: ['Class and lower limit', 'Below it: no clearance required. Tap: vertical section'],
+  roof: ['Class and lower limit, MSL', 'Below it: no clearance required. Tap: vertical section'],
   ground: ['From GND', 'Clearance required']
 } as const satisfies Record<string, Entry>;
 export const ZONE_KINDS = [
   ['ctl', 'Clearance required'],
   ['radio', 'Radio or transponder mandatory'],
-  ['nogo', 'Prohibited'],
-  ['danger', 'Restricted or danger area', 'Activation times: NOTAM'],
+  ['nogo', 'Prohibited: P. Restricted: R, TRA, TSA', 'Activation times: NOTAM'],
+  ['danger', 'Danger area: Q', 'Activation times: NOTAM'],
   ['notice', 'Unrestricted', 'Gliding sectors, for example']
 ] as const;
 export const RELIEF = {

@@ -3,15 +3,22 @@ import type { Airspace } from '@av/feed';
 import { isRestrictive, isUnder, limitsOver, meetsGround, type Heights, type Pos, type Spot } from '@av/pilot';
 import { clamp, f } from '@av/sky/math';
 import { group, path, rect, widthOf, words } from '@av/sky/svg';
-import { format } from '../core/format.ts';
+import { format, isAbove } from '../core/format.ts';
 
-/** Class and height of a zone: `D to 2,900` from the ground up, `D 2,900` for its floor. */
-export const zoneWords = (
+/**
+ * Class and height of a zone, always above the sea as on charts and instruments: `D to 2900` from the ground up, `D 2900` for its floor. In the
+ * pictures of a place with heights above it `D 2900 MSL`.
+ */
+export function zoneWords(
   { cls }: Pick<Airspace, 'cls'>,
   [low, high]: Heights,
   isOnGround: boolean,
-  height = format().height
-): string => (cls ? `${cls} ` : '') + (isOnGround ? `to ${height(high)}` : height(low));
+  spot: Spot | null = null
+): string {
+  const { height } = format();
+  const limit = isOnGround ? `to ${height(high)}` : height(low);
+  return [cls, limit, spot && isAbove(spot) ? 'MSL' : ''].filter(Boolean).join(' ');
+}
 /** The label of a zone in a drawing. A tap opens its vertical section. */
 export function zoneChip({ id, name }: Airspace, [low, high]: Heights, isOnGround: boolean, art: string): string {
   const { altitude } = format();

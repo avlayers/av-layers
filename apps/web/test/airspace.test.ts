@@ -9,6 +9,7 @@ import { assess } from '../src/core/assessment.ts';
 import { S } from '../src/core/state.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { finger } from './hand.ts';
+import { inkOn } from './pens.ts';
 import { calm, calmWeek, STORM } from './weather.ts';
 import { changed, eachHour, feed, find, go, has, headMark, headText, NOON, open, settle, textOf, use } from './app.ts';
 
@@ -100,6 +101,36 @@ describe('the limits of a zone', () => {
     const said = { text: 'D to 3000', label: 'Stubai, GND–3000 m MSL' };
     expect([ground, sea, above]).toMatchObject([said, said, { text: 'D 2190' }]);
     expect([ground, sea].map(({ foot }) => foot > above.foot + 40)).toEqual([true, true]);
+  });
+  it('are above the sea, also in pictures with heights above the launch', async () => {
+    inZones([zone({ floor: fromSea(3000) })]);
+    const texts: (string | undefined)[] = [];
+    for (const acts of [[], ['above']]) {
+      await open('open:elfer', 'page:windgram', ...acts);
+      texts.push(textOf('.pane-page .zone-chip'));
+    }
+    expect(texts).toEqual(['D 3000', 'D 3000 MSL']);
+  });
+  it('are written in it on the map with its class, if the whole text has room and covers nothing', async () => {
+    const written = async (...zones: readonly Airspace[]): Promise<readonly string[]> => {
+      inZones(zones);
+      await open('over:airspace');
+      Object.assign(S.map, { x: ELFER[0], y: ELFER[1], launches: false });
+      await settle();
+      const { canvas } = mapStage()!.sheet('top');
+      return inkOn(canvas).flatMap(({ kind, text = '' }) => (kind === 'text' && /^[DR] /.test(text) ? [text] : []));
+    };
+    const area = zone({ floor: fromGround(300), cls: 'R', id: 'two' });
+    expect(await written(zone({ ceiling: fromSea(2100) }), area)).toEqual(['D to 2100', 'R 300 AGL']);
+    const [x, y] = ELFER;
+    const narrow = [
+      [x - 60, y - 60],
+      [x - 50, y - 60],
+      [x + 60, y + 60],
+      [x + 50, y + 60]
+    ] as const;
+    expect(await written(zone({ rings: [narrow] }))).toEqual([]);
+    expect(await written(zone({ kind: 'notice' }))).toEqual([]);
   });
 });
 

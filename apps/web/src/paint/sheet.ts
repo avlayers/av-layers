@@ -20,8 +20,8 @@ const GRIP = 20;
 /** The ring at the values above a chart. It can be pulled in every direction. */
 export const ring = (x: number, y: number): string =>
   group('', circle('touch', x, y, GRIP) + circle('cursor', x, y, 5), { grip: true });
-/** The line of the current time, from the top of a drawing to `y`. */
-export function timeLine(x: number, y: number): string {
-  const d = `M${f(x)} 0V${f(y)}`;
+/** The line of the current time, down to `y`. */
+export function timeLine(x: number, y: number, from = 0): string {
+  const d = `M${f(x)} ${f(from)}V${f(y)}`;
   return path('time-line halo', d) + path('time-line', d);
 }

@@ -146,6 +146,35 @@ describe('the windgram', () => {
     ]);
     setDayHours(first, last);
   });
+  it('covers no number of three days with an airspace or with the time line', async () => {
+    await open('day:2', SEEGRUBE, 'span:3');
+    const story = (query: string): readonly Element[] => findAll(`.story ${query}`);
+    const numbers = (el: Element, ...names: readonly string[]): readonly number[] =>
+      names.map(name => Number(el.getAttribute(name)));
+    /* 11 px high, and here 24 px of its width */
+    const tops = story('.sky-names .number[data-lift]').map(top => {
+      const [x, y] = numbers(top, 'x', 'y') as [number, number];
+      const at = x + Number(/\(([\d.-]+)/.exec(top.parentElement!.getAttribute('transform')!)![1]);
+      return [at - 12, y - 11, at + 12, y] as const;
+    });
+    const isOn = (one: readonly number[], other: readonly number[]): boolean =>
+      one[0]! < other[2]! && one[2]! > other[0]! && one[1]! < other[3]! && one[3]! > other[1]!;
+    const plates = story('.zone-plate').map(plate => {
+      const [x, y, w, h] = numbers(plate, 'x', 'y', 'width', 'height') as [number, number, number, number];
+      return [x, y, x + w, y + h];
+    });
+    const lines: (readonly number[])[] = [];
+    for (const hour of [12, 13, 14, 15, 16]) {
+      S.t = 48 + hour;
+      await settle();
+      const parts = story('.time-line:not(.halo)').map(line =>
+        /M([\d.]+) ([\d.]+)V([\d.]+)/.exec(line.getAttribute('d')!)!
+      );
+      lines.push(...parts.map(([, x, from, to]) => [Number(x), Number(from), Number(x), Number(to)]));
+    }
+    expect([tops.length, plates.length > 0, lines.length > 5]).toEqual([3, true, true]);
+    expect([...plates, ...lines].filter(area => tops.some(top => isOn(top, area)))).toEqual([]);
+  });
   it('keeps its three days while the open one is among them', async () => {
     const days = (): readonly string[] => textsOf('.story .day-name');
     await open('day:3', 'open:elfer', 'page:windgram', 'span:3');

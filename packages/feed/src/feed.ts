@@ -100,7 +100,7 @@ export interface WindField extends FromRun {
 export interface Airspace extends AirZone {
   /** Unique, also for zones with the same name. */
   readonly id: string;
-  /** ICAO class, or empty. */
+  /** ICAO class, or the code of another area: `P`, `R`, `Q` for danger, `TMZ`. Empty if there is none. */
   readonly cls: string;
   /** The borders to draw. The rings also follow the edges of map tiles. */
   readonly edges?: readonly (readonly Pos[])[];

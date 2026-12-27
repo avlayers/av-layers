@@ -26,7 +26,7 @@ function closedAirspace(spot: Spot, w: number, h: number): string {
   const zone = airspaceAt(spot);
   if (!zone) return '';
   const room = limitsOver(zone, spot.alt);
-  const text = zoneWords(zone, room, true, z => heightText(z, spot));
+  const text = zoneWords(zone, room, true, spot);
   const wide = shapes.widthOf(text, 'md') + 34;
   const [x, y] = [w / 2 - wide / 2, h - 29];
   const is = { zone: zone.kind };

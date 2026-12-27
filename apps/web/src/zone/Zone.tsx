@@ -18,6 +18,15 @@ import { cutPicture } from './picture.ts';
 /** Height of the picture, px. */
 const HIGH = 196;
 const WIDE_HIGH = 320;
+const CODES: Readonly<Record<string, string>> = {
+  P: 'Prohibited area',
+  R: 'Restricted area',
+  Q: 'Danger area',
+  TRA: 'Temporary reserved area',
+  TSA: 'Temporary segregated area',
+  TMZ: 'Transponder mandatory zone',
+  RMZ: 'Radio mandatory zone'
+};
 interface ZoneRowProps {
   readonly zone: Airspace;
   readonly children: ComponentChildren;
@@ -28,7 +37,7 @@ function ZoneRow({ zone: { cls, name, hours }, children }: ZoneRowProps) {
   return (
     <div class="zone-row">
       {cls && (
-        <b class="zone-class" data-hold={`Class ${cls}`}>
+        <b class="zone-class" data-hold={CODES[cls] ?? `Class ${cls}`}>
           {cls}
         </b>
       )}

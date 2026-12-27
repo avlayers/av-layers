@@ -29,12 +29,15 @@ const index = new GeoJSONVT(
       zone('across', {}, square(11.1, 47.2, 11.4, 47.3)),
       zone(
         'ring',
-        { k: 'nogo', c: '', t: '1000 ft GND' },
+        { k: 'nogo', c: '', s: 'LF-R 45', t: '1000 ft GND' },
         square(11.5, 47.3, 11.9, 47.6),
         square(11.6, 47.4, 11.8, 47.5)
       ),
       zone('NZC123 Somewhere CFZ', { c: 'B' }, square(11.5, 47.0, 11.6, 47.1)),
-      zone('NZB456 Elsewhere MBZ', { c: 'A' }, square(11.7, 47.0, 11.8, 47.1))
+      zone('NZB456 Elsewhere MBZ', { c: 'A' }, square(11.7, 47.0, 11.8, 47.1)),
+      ...['P Schloss', 'EBD17', 'D Halltal', 'TMZ/RMZ Horta', 'Parkland'].map((s, i) =>
+        zone(`area ${i}`, { k: i ? 'danger' : 'nogo', c: '', s }, square(11.9, 47.0 + i / 50, 11.95, 47.01 + i / 50))
+      )
     ]
   } as never,
   { maxZoom: 7, indexMaxZoom: 7, indexMaxPoints: 0, tolerance: 1, extent: 8192, buffer: 64 }
@@ -101,6 +104,11 @@ describe('airspace from the tiles of the site', () => {
     const list = await read();
     expect(list.some(({ name }) => name.startsWith('NZC'))).toBe(false);
     expect(list.find(({ name }) => name.startsWith('NZB'))).toMatchObject({ kind: 'radio', cls: 'G' });
+  });
+  it('has the code of an area without a class', async () => {
+    const list = await read();
+    const codes = ['ring', 0, 1, 2, 3, 4].map(id => list.find(({ name }) => name === id || name === `area ${id}`)!.cls);
+    expect(codes).toEqual(['R', 'P', 'Q', 'Q', 'TMZ', '']);
   });
   it('is not empty for a build without airspace, or for a view that is too large', () => {
     const over = (release: string) =>

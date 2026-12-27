@@ -21,9 +21,9 @@ import { cameraAt, stripAt, type Camera, type Change, type Shot, type Strip } fr
 import { daysIn, weatherOn, type Field } from './days.ts';
 import { hill, hillSigns } from './hill.ts';
 import { ladder } from './ladder.ts';
-import { cursor, dayRows, dayWinds, lineAt, marksOn, sideAt } from './marks.ts';
+import { cursor, dayRows, dayWinds, lineAt, marksOn, sideAt, textsOn } from './marks.ts';
 import { paperOf, type Paper } from './paper.ts';
-import { roofs } from './roofs.ts';
+import { roofsArt, roofsOver, type Area } from './roofs.ts';
 
 export { climbChip, climbRow, coverRow, warmthRow } from './edges.ts';
 export { winds } from './ladder.ts';
@@ -83,21 +83,39 @@ function fading({ spot, w, h }: Paper, t: number, open: number): string {
   const art = pictureArt(spot, t, assess(spot, t), { w, h: PICTURE_H, id: `o${spot.id}` });
   return fade(1 - smoothstep(0, 0.3, open), placed({ y: h - PICTURE_H }, art));
 }
+/** The names and numbers of three days, and the airspace, whose chips are beside them. */
+function textsIn({ paper, shot, camera, days }: Scene): {
+  readonly texts: readonly Area[];
+  readonly roofs: ReturnType<typeof roofsOver>;
+} {
+  const { w } = paper;
+  if (shot.shown.span === 1) return { texts: [], roofs: roofsOver(paper, [w]) };
+  const texts = textsOn(paper, camera, days);
+  const ends = days.map(day => camera.leftOf(day) + camera.wide).filter(end => end > w / 3 && end < w - EDGE - 1);
+  return { texts, roofs: roofsOver(paper, [w, ...ends.toReversed()], texts) };
+}
 /** The lines and numbers show when the picture is nearly open. */
 const openedAt = (open: number): number => smoothstep(0.4, 0.85, open);
 /** Lines, numbers and marks on the weather. A day that comes in has no marks yet. */
-function marks({ paper, shot, camera, before, days }: Scene): string {
+function marks(scene: Scene): string {
+  const { paper, shot, camera, before, days } = scene;
+  const { roofs } = textsIn(scene);
   const { open, shown } = shot;
   const ofDay = (): string => (before ? '' : dayWinds(paper, camera, shot));
   return (
     faded([
       [smoothstep(0.35, 0.95, open), axis(paper, GUTTER) + launchLine(paper, GUTTER + 2)],
-      [openedAt(open), (shown.span === 1 ? ofDay() : inField('sky-names', marksOn(paper, camera, days))) + roofs(paper)]
+      [
+        openedAt(open),
+        (shown.span === 1 ? ofDay() : inField('sky-names', marksOn(paper, camera, days))) + roofsArt(paper, roofs)
+      ]
     ]) + (open > 0.98 && !paper.spot.flat ? axisButton(paper, GUTTER - 3) : '')
   );
 }
 /** The time line, and what is above it: the rows of the day, and the values of the hour. From day to day the line keeps its place. */
-function lineOfNow({ paper, shot, camera, before }: Scene, t: number, change: Change | null): string {
+function lineOfNow(scene: Scene, t: number, change: Change | null): string {
+  const { paper, shot, camera, before } = scene;
+  const { texts, roofs } = textsIn(scene);
   const { open, shown, day, hour } = shot;
   const moment = momentOf(paper.spot, t);
   const goal = camera.xOf(day)(hour);
@@ -106,7 +124,10 @@ function lineOfNow({ paper, shot, camera, before }: Scene, t: number, change: Ch
   const values = (): string => dayRows(paper, camera, day) + ladder(paper, { x, side: sideAt(hour), t, now: moment });
   return fade(
     openedAt(open),
-    lineAt(paper, x) + (shown.span === 1 && !before ? values() : '') + hillSigns(paper, moment.wind) + cursor(paper, x)
+    lineAt(paper, x, [...texts, ...roofs.map(({ chip }) => chip)]) +
+      (shown.span === 1 && !before ? values() : '') +
+      hillSigns(paper, moment.wind) +
+      cursor(paper, x)
   );
 }
 
@@ -149,7 +170,7 @@ export function emptySky(paper: Paper, t: number, id: string, right: number) {
   return {
     behind: skySheet(`${id}b`, paper.w, paper.h),
     before:
-      roofs(paper, right) +
+      roofsArt(paper, roofsOver(paper, [right])) +
       hill(paper) +
       axis(paper, GUTTER) +
       launchLine(paper, GUTTER + 2) +

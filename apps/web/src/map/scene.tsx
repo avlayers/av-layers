@@ -52,11 +52,15 @@ const RIM = 10;
 
 const square = (x: number, y: number, half: number): Rect => [x - half, y - half, x + half, y + half];
 
-/** The numbers of a layer, which are off at first. */
-const numbers = lazyUntilLoaded(() =>
-  import('./numbers.ts').then(({ drawNumbers, drawPeaks }) => ({ drawNumbers, drawPeaks }))
-);
-const numbersNow = () => loaded(numbers);
+/** Texts that are off at first: the numbers of a layer, and the names of the airspace. */
+const texts = lazyUntilLoaded(async () => {
+  const [{ drawNumbers, drawPeaks }, { drawZoneNames }] = await Promise.all([
+    import('./numbers.ts'),
+    import('./zonenames.ts')
+  ]);
+  return { drawNumbers, drawPeaks, drawZoneNames };
+});
+const textsNow = () => loaded(texts);
 
 /** Styles for what is on the land, and for what is on the coloured layer. */
 function stylesNow(): { readonly onLand: MapStyle; readonly onColours: MapStyle } {
@@ -189,13 +193,14 @@ function drawAll(stage: Stage, parts: Parts, inView: readonly Shown[]): void {
   const top = stage.sheet('top');
   if (isFlowing()) drawBarbs(stage, 'top', onColours);
   drawPressure(stage, top, onLand, room);
-  if (S.map.peaks) numbersNow()?.drawPeaks(stage, top, room);
+  if (S.map.airspace) textsNow()?.drawZoneNames(stage, top, onLand, room);
+  if (S.map.peaks) textsNow()?.drawPeaks(stage, top, room);
   writeNames(top, stage.land?.names() ?? [], stage, room, {
     style: onLand.names,
     wordy: S.words,
     height: metres => format().height(metres)
   });
-  if (S.map.numbers) numbersNow()?.drawNumbers(stage, top, onLand, room);
+  if (S.map.numbers) textsNow()?.drawNumbers(stage, top, onLand, room);
   for (const one of [...toolsBelow(), tool]) one?.over?.(stage, top, room);
 }
 export function paint(stage: Stage, parts: Parts): void {

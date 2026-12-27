@@ -1,41 +1,63 @@
 /** Airspace in the sky of a day, and in the sounding. Its chip is inside the zone, at the edge one would reach, and opens the cut through it. */
 import { valueOf, type Airspace } from '@av/feed';
+import type { Heights } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { rect, words } from '@av/sky/svg';
 import { zonesOver } from '../../core/airspace.ts';
-import { heightText } from '../../core/format.ts';
 import { GUTTER } from '../sheet.ts';
 import { limitsAround, zoneChip, zoneWords } from '../zones.ts';
 import type { Paper } from './paper.ts';
 
 /** A zone has to reach at least this far above the lower edge and below the upper one, m. */
 const MIN = { over: 80, under: 60 };
-function roof({ spot, scale: { lo, hi }, w, y }: Paper, zone: Airspace, right: number): string {
-  const room = limitsAround(zone, spot);
-  const [low, high] = room;
-  if (low >= hi - MIN.under || high <= lo + MIN.over) return '';
-  /* from above for a zone on the ground, from below for every other one */
-  const isOnGround = low <= lo + MIN.over;
-  const top = Math.max(0, y(Math.min(high, hi)));
-  const bottom = y(isOnGround ? lo : low);
-  const edge = isOnGround ? top : bottom;
-  const is = { zone: zone.kind };
-  const text = zoneWords(zone, room, isOnGround, z => heightText(z, spot));
-  const wide = shapes.widthOf(text, 'sm') + 14;
-  const chip = isOnGround ? Math.min(edge + 5, bottom - 26) : edge - 25;
-  const limit = isOnGround ? 'top' : 'foot';
-  const box = {
-    x: GUTTER,
-    width: w - GUTTER,
-    top,
-    foot: bottom,
-    edge: isOnGround && high >= hi ? null : limit
-  } as const;
-  const name =
-    rect('zone-plate', { x: right - wide - 5, y: chip, width: wide, height: 21, round: 6 }, is) +
-    words('on-zone', right - 5 - wide / 2, chip + 15.5, text, { size: 'sm', anchor: 'middle' });
-  return shapes.zoneArt(zone.kind, box) + zoneChip(zone, room, isOnGround, name);
+/** An area of a picture, px. */
+export type Area = readonly [left: number, top: number, right: number, bottom: number];
+const isOver = (one: Area, other: Area): boolean =>
+  one[0] < other[2] && one[2] > other[0] && one[1] < other[3] && one[3] > other[1];
+/** Size of a chip, its text in it, and its distance from its end, px. */
+const CHIP = { high: 21, base: 15.5, beside: 5, around: 14 };
+/** An airspace in a picture, px. */
+interface Roof {
+  readonly zone: Airspace;
+  readonly limits: Heights;
+  readonly isOnGround: boolean;
+  readonly top: number;
+  readonly foot: number;
+  readonly text: string;
+  readonly chip: Area;
 }
-/** The chips end at `right`. */
-export const roofs = (paper: Paper, right = paper.w): string =>
-  (valueOf(zonesOver(paper.spot.at)) ?? []).map(zone => roof(paper, zone, right)).join('');
+/** The airspace over a place. A chip ends at the first of `ends` where it covers none of the `texts` and no other chip. */
+export function roofsOver(paper: Paper, ends: readonly number[], texts: readonly Area[] = []): readonly Roof[] {
+  const { spot, scale, y } = paper;
+  const { lo, hi } = scale;
+  const taken = [...texts];
+  return (valueOf(zonesOver(spot.at)) ?? []).flatMap((zone): readonly Roof[] => {
+    const limits = limitsAround(zone, spot);
+    const [low, high] = limits;
+    if (low >= hi - MIN.under || high <= lo + MIN.over) return [];
+    /* from above for a zone on the ground, from below for every other one */
+    const isOnGround = low <= lo + MIN.over;
+    const top = Math.max(0, y(Math.min(high, hi)));
+    const foot = y(isOnGround ? lo : low);
+    const text = zoneWords(zone, limits, isOnGround, spot);
+    const wide = shapes.widthOf(text, 'sm') + CHIP.around;
+    const up = isOnGround ? Math.min(top + 5, foot - 26) : foot - 25;
+    const areas = ends.map((end): Area => [end - CHIP.beside - wide, up, end - CHIP.beside, up + CHIP.high]);
+    const chip = areas.find(area => !taken.some(other => isOver(area, other))) ?? areas[0]!;
+    taken.push(chip);
+    return [{ zone, limits, isOnGround, top, foot, text, chip }];
+  });
+}
+function roofArt({ scale: { hi }, w }: Paper, { zone, limits, isOnGround, top, foot, text, chip }: Roof): string {
+  const [left, up, right] = chip;
+  const is = { zone: zone.kind };
+  const limit = isOnGround ? 'top' : 'foot';
+  const edge = isOnGround && limits[1] >= hi ? null : limit;
+  const name =
+    rect('zone-plate', { x: left, y: up, width: right - left, height: CHIP.high, round: 6 }, is) +
+    words('on-zone', (left + right) / 2, up + CHIP.base, text, { size: 'sm', anchor: 'middle' });
+  const box = { x: GUTTER, width: w - GUTTER, top, foot, edge } as const;
+  return shapes.zoneArt(zone.kind, box) + zoneChip(zone, limits, isOnGround, name);
+}
+export const roofsArt = (paper: Paper, roofs: readonly Roof[]): string =>
+  roofs.map(roof => roofArt(paper, roof)).join('');

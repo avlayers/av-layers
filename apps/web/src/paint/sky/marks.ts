@@ -4,7 +4,7 @@
  */
 import type { Spot } from '@av/pilot';
 import { paintWind, rises, shapes } from '@av/sky';
-import { clamp, minBy } from '@av/sky/math';
+import { by, clamp, minBy } from '@av/sky/math';
 import { placed, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
 import { assess } from '../../core/assessment.ts';
@@ -20,9 +20,14 @@ import type { Camera, Shot } from './camera.ts';
 import { climbChip, climbRow, coverRow, groundNumber, warmthRow } from './edges.ts';
 import { isInLift } from './ladder.ts';
 import { hourStep, windHeights, type Paper } from './paper.ts';
+import type { Area } from './roofs.ts';
 
-/** The line of the current time. */
-export const lineAt = ({ h }: Paper, x: number): string => timeLine(x, h);
+/** The line of the current time, with a gap at every text that it crosses. */
+export function lineAt({ h }: Paper, x: number, texts: readonly Area[]): string {
+  const crossed = texts.filter(([left, , right]) => x > left && x < right).toSorted(by(([, top]) => top));
+  const starts = [0, ...crossed.map(([, , , bottom]) => bottom)];
+  return starts.map((from, i) => timeLine(x, crossed[i]?.[1] ?? h, from)).join('');
+}
 /** The place of the values above the chart: the current time, and the height of the last touch or of the launch. */
 export const cursor = ({ spot, y }: Paper, x: number): string => ring(x, y(cursorOver(spot)));
 
@@ -86,13 +91,31 @@ const WIND_BESIDE = 16;
 const NAME = { y: 18, beside: 4 };
 /** Baseline of the highest top of the lift: above the clouds on it, and below the name of the day, px. */
 const topAt = ({ y }: Paper, { top }: Best): number => Math.max(NAME.y + 16, y(top) - 11);
-function topNumber(paper: Paper, { within, wide }: Camera, best: Best): string {
+/** The number of the highest top, and its place in the day. */
+function topOf(paper: Paper, { within, wide }: Camera, best: Best) {
   const text = heightText(best.top, paper.spot);
   const half = shapes.widthOf(text, 'sm') / 2;
-  const at = clamp(within(best.hour), half, wide - half);
-  const look = { size: 'sm', anchor: 'middle', lift: liftStep(best.climb) } as const;
-  return words('number', at, topAt(paper, best), text, look);
+  return { text, half, x: clamp(within(best.hour), half, wide - half), y: topAt(paper, best) };
 }
+/** Height of a text above its baseline, and the free space around it, px. */
+const TEXT = { high: 11, around: 3 };
+const areaOf = (left: number, right: number, y: number): Area => [
+  left - TEXT.around,
+  y - TEXT.high - TEXT.around,
+  right + TEXT.around,
+  y + TEXT.around
+];
+/** The areas of the names and of the highest tops of some days. */
+export const textsOn = (paper: Paper, camera: Camera, days: readonly number[]): readonly Area[] =>
+  days.flatMap(day => {
+    const left = camera.leftOf(day);
+    const start = left + NAME.beside;
+    const name = areaOf(start, start + shapes.widthOf(dayText(day), 'sm'), NAME.y);
+    const best = bestOf(paper.spot, day);
+    if (!best) return [name];
+    const { half, x, y } = topOf(paper, camera, best);
+    return [name, areaOf(left + x - half, left + x + half, y)];
+  });
 function dayBeside(paper: Paper, camera: Camera, day: number): string {
   const { spot, y } = paper;
   const { within, wide } = camera;
@@ -114,7 +137,9 @@ function dayBeside(paper: Paper, camera: Camera, day: number): string {
   if (!best) return winds + name + hours;
   const climb = format().climb(best.climb);
   const chip = climbChip(wide - NAME.beside - shapes.widthOf(climb, 'xs') / 2 - 4, climb, best.climb, wide);
-  return winds + name + hours + chip + topNumber(paper, camera, best);
+  const { text, x, y: base } = topOf(paper, camera, best);
+  const look = { size: 'sm', anchor: 'middle', lift: liftStep(best.climb) } as const;
+  return winds + name + hours + chip + words('number', x, base, text, look);
 }
 export const marksOn = (paper: Paper, camera: Camera, days: readonly number[]): string =>
   days.map(day => placed({ x: camera.leftOf(day) }, dayBeside(paper, camera, day))).join('');
