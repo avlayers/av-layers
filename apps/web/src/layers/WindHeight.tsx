@@ -16,13 +16,13 @@ import { heightAbove, heightBeside, RANGE, reference, setHeight } from './height
 /** Size of the column, and of its two ends, which select the top of the lift and the surface, px. */
 const WIDE = 44;
 const HIGH = 236;
-const SHORT = 150;
+const SHORT = 146;
 const END = 44;
 /** A number is under the line of the slider up to this distance, px. */
 const UNDER = 9;
 /** The space above it and the button below it, and the scale of the map, which is above the list button beside a legend, px. */
 const AROUND = 90;
-const SCALE = 28;
+const SCALE = 48;
 /** As high as there is room on the map; null if there is none. */
 function columnHeight(): number | null {
   if (isLandscape()) return SHORT;
