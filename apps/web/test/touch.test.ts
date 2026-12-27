@@ -249,6 +249,13 @@ describe('a tap', () => {
     click();
     expect(S.page).toBe('windgram');
   });
+  it('on the map only closes the list of layers, and the glide below it keeps its goal', async () => {
+    await open('open:elfer', 'glide', 'tap:195912,129480', 'layers');
+    const { goal } = S.glide;
+    finger(find('[data-map]')).down(100, 300).up();
+    await pass(LATE_MS);
+    expect([S.pane, S.glide.goal]).toEqual(['glide', goal]);
+  });
   it('ends the naming of a place, and opens no other one', async () => {
     await open();
     const { x, y } = S.map;
