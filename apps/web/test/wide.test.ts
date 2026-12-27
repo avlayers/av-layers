@@ -4,6 +4,7 @@ import { unserved } from '@av/feed';
 import { NO_DATA } from '@av/sky';
 import { barsName } from '../src/core/bars.ts';
 import { S } from '../src/core/state.ts';
+import { dayOf } from '../src/core/time.ts';
 import { inSight } from '../src/map/camera.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { mapStage } from '../src/map/MapView.tsx';
@@ -12,6 +13,7 @@ import {
   DESKTOP,
   feed,
   find,
+  findAll,
   go,
   has,
   namesOf,
@@ -132,6 +134,14 @@ describe('the list', () => {
     const days = namesOf('.wide-list .seven button');
     expect(days.length).toBeGreaterThan(50);
     expect(days.filter(day => day!.endsWith(NO_DATA))).toEqual([]);
+  });
+  it('keeps its order while a launch is open, also with a click on another day', async () => {
+    await go('board');
+    const all = names();
+    await go(findAll('.wide-list .seven')[2]!.children[1]!.getAttribute('data-act')!);
+    expect([dayOf(S.t), S.site?.name, names()]).toEqual([1, all[2], all]);
+    await go('close');
+    expect(names()).not.toEqual(all);
   });
   it('keeps its rows when the app moves the map, and while the pilot does', async () => {
     await go('board', 'open:elfer');

@@ -6,7 +6,7 @@ import type { Bars } from '../core/bar.ts';
 import { localBars } from '../core/bars.ts';
 import { weekOf } from '../core/forecast.ts';
 import { isWide, listWidth } from '../core/size.ts';
-import { S } from '../core/state.ts';
+import { openPlace, S } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
 import { isMapCovered, isMapMoving, viewScale, wholeBox } from '../core/view.ts';
 import { isOwnSection } from '../map/camera.ts';
@@ -42,10 +42,13 @@ function sectionNow(): Box {
 let order: ReadonlyMap<string, number> = new Map();
 /** The hour that stands for a day: the middle of the lift. */
 const PEAK = 14;
-/** The best first at the peak of the open day, so no row moves when the hour changes, and none while days are dragged or played. */
+/**
+ * The best first at the peak of the open day, so no row moves when the hour changes, and none while days are dragged or played, or while a launch
+ * is open beside the list.
+ */
 function inOrder(all: readonly Row[]): readonly Row[] {
   const last = ({ spot }: Row): number => order.get(spot.id) ?? all.length;
-  if (S.scrub || S.play) return all.toSorted((a, b) => last(a) - last(b));
+  if (S.scrub || S.play || openPlace(S)) return all.toSorted((a, b) => last(a) - last(b));
   const spots = all.map(({ spot }) => spot);
   const atPeak = assessAll(spots, dayOf(S.t) * 24 + PEAK).map((assessment, i) => ({ assessment, row: all[i]! }));
   const sorted = atPeak.toSorted(bestFirst).map(({ row }) => row);
