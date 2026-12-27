@@ -60,7 +60,8 @@ const PLACE_DAYS = 14, PLACE_HOURS = 24;
 const PLACES = z.array(strictArgs({
   lat: LAT, lon: LON, label: z.string().trim().min(1).max(60).optional().describe('Your name for it, given back in the answer'),
   launch_altitude_msl_m: ALTITUDE.optional().describe('As for one place'), ...SECTOR
-}, 'a place').refine(...BOTH_ENDS).refine(...A_SECTOR)).min(2).max(6);
+}, 'a place').refine(...BOTH_ENDS).refine(...A_SECTOR)).min(2).max(6)
+  .refine(places => { const labels = places.flatMap(({ label }) => label ?? []); return new Set(labels).size === labels.length; }, 'give each place its own label');
 const minutes = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
 const READ_ONLY = { readOnlyHint: true, idempotentHint: true, openWorldHint: false, destructiveHint: false } as const;
 

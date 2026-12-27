@@ -60,6 +60,7 @@ export async function pointPlaces(api: Api, { places, days = 1, detail = 'day', 
       catch (error) {
         if (options.signal.aborted) throw error;
         failed ??= error;
+        console.error('MCP place failed', String(error));
         unread.set(place, error instanceof UpstreamLimitError ? 'request_limit' : 'failed');
       }
     }

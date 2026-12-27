@@ -52,9 +52,26 @@ it('gives each place its own forecast, in the order asked, from one read of the 
   expect(calls.filter(path => path.endsWith('/latest'))).toHaveLength(3);
 });
 
+it('leaves the launch fit unassessed while any place has no known facing', async () => {
+  const known = { lat: 46.4917, lon: 9.92156 };
+  expect((await ask({ places: [known, { ...known }] })).not_assessed).not.toContain('launch-fit');
+  expect((await ask({ places: [known, south] })).not_assessed).toContain('launch-fit');
+});
+
+it('reads the hours of the asked local day, far from UTC too', async () => {
+  for (const [place, offset] of [[{ lat: -45, lon: 168.7 }, 13], [{ lat: 38.9, lon: -78.5 }, -4]] as const) {
+    const { days } = await pointForecast(api().client, { ...place, date, model: 'gfs', days: 1, include_night: true }, options);
+    const wanted = build.manifest.frames.map(frame => frame.validTime).filter(time => new Date(Date.parse(time) + offset * 3_600_000).toISOString().startsWith(date));
+    expect((days[0] as { hours: { valid_utc: string }[] }).hours.map(hour => hour.valid_utc)).toEqual(wanted);
+  }
+});
+
 it('says which places the model cannot tell apart', async () => {
   const [first, second, third] = rows(await ask()).map(({ days }) => days[0]!.same_model_cell_as);
   expect([first, second, third]).toEqual([undefined, 'Languard', undefined]);
+  // The nearest cell counts, not the square: 10.05 and 9.95 both read the cell at 10, 10.2 the one at 10.25.
+  const at = (lon: number) => ({ lat: 46.5, lon, label: String(lon) }), marks = rows(await ask({ places: [at(10.05), at(10.2), at(9.95)], days: 2 })).map(({ days }) => days.map(day => day.same_model_cell_as));
+  expect(marks).toEqual([[undefined, undefined], [undefined, undefined], ['10.05', '10.05']]);
 });
 
 it('holds each place to its own wind, and lists only the asked hours', async () => {
@@ -68,6 +85,10 @@ it('keeps the places it could read, and says why another is missing', async () =
   const at = (lat: number, failure: () => Response | Error) => ({ fail: (url: URL) => Number(url.searchParams.get('lat')) === lat ? failure() : null });
   expect(rows(await ask({}, at(south.lat, () => new Response('{"title":"broken"}', { status: 400, headers: { 'content-type': 'application/json' } }))))).toMatchObject([{ label: 'Languard', days: [{}] }, { label: 'Field' }, { unread: 'failed' }]);
   expect(rows(await ask({}, at(south.lat, () => new UpstreamLimitError())))[2]).toMatchObject({ unread: 'request_limit' });
+  // A failed read of the run is asked for again, for the places not yet started.
+  let runs = 0;
+  const again = rows(await ask({ places: [languard, field, south, { ...south, label: 'Last' }] }, { fail: url => url.pathname.endsWith('/latest') && runs++ === 0 ? new Response('{"title":"broken"}', { status: 400, headers: { 'content-type': 'application/json' } }) : null }));
+  expect(again.map(({ unread }) => unread)).toEqual(['failed', 'failed', 'failed', undefined]);
   let clock = now;
   const late = await ask({ places: [languard, field, south, { ...south, label: 'Last' }] }, undefined, { ...options, now: () => { const at = clock; clock += 5_000; return at; } });
   expect(rows(late).at(-1)).toMatchObject({ unread: 'time' });
@@ -82,7 +103,7 @@ it('takes one place or several, never a mix or too many, and answers in its own 
   for (const [args, said] of [
     [{}, 'or places for 2 to 6'], [{ places, lat: 46, lon: 9 }, 'or places for 2 to 6'], [{ places, limits: { wind_from_deg: 0, wind_to_deg: 90 } }, 'places face different ways'], [{ places, include_night: true }, 'include_night takes one place'],
     [{ places: [...places, ...places, languard], days: 3 }, 'at most 14 place-days'], [{ places, detail: 'hours' }, 'at most 24 hours'], [{ places: [...places, languard], detail: 'hours', between }, 'at most 24 hours'],
-    [{ places: [languard, { ...south, wind_from_deg: 90 }] }, 'together'], [{ places: [languard, { ...south, name: 'x' }] }, 'Unknown argument name']
+    [{ places: [languard, { ...south, wind_from_deg: 90 }] }, 'together'], [{ places: [languard, { ...south, name: 'x' }] }, 'Unknown argument name'], [{ places: [languard, { ...south, label: 'Languard' }] }, 'its own label']
   ] as const) expect(await call(args), said).toContain(said);
   const answer = await call({ places, date, model: 'gfs' });
   expect(answer).not.toContain('"isError":true');
