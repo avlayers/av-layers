@@ -19,6 +19,7 @@ import { EDGE, GUTTER } from '../paint/sheet.ts';
 import { markerArt } from './art.ts';
 import { FLOOR, NIGHT, tall } from './measures.ts';
 import { Pages } from './pages.ts';
+import { hourWords } from './words.ts';
 
 /** A drag that ends this close to an edge scrolls the days after this time, px and ms. */
 const RIM = 9;
@@ -178,6 +179,11 @@ export class Rail {
       mark: verdict === 'unknown' ? '' : markSvg(verdict, 'md', { soft })
     };
     beat();
+  }
+  /** An hour on the bar in words. `share` is its position, 0 to 1. */
+  wordsAt(share: number): string {
+    const [page, hour] = this.timeAt(clamp(share) * this.dayW);
+    return hourWords(hour, this.pages.bars(page));
   }
   /** The end of a drag. If the row is between two days, it scrolls to the open one, and the marker moves with it. */
   drop(): void {

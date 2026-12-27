@@ -188,3 +188,5 @@ export function withUnit(id: Colour, text: string): string {
   const { unit, hasUnit } = LAYERS[id];
   return hasUnit || text === NOTHING ? text : `${text} ${unit()}`;
 }
+/** The same on the map, where a height has its reference only if it is not the selected one. */
+export const noteOf = (id: Colour, text: string): string => withUnit(id, text).replace(S.above ? ' AGL' : ' MSL', '');

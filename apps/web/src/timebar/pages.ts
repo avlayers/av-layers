@@ -1,7 +1,7 @@
 /** Drawings of the days, cached until their hours change. The open day animates from its old shape to the new one. */
 import { mix } from '@av/sky/math';
 import { durations } from '@av/tokens';
-import { barsOf, dayVerdictText, NO_BAR, noBars, type Bar, type Bars } from '../core/bar.ts';
+import { barsOf, NO_BAR, noBars, type Bar, type Bars } from '../core/bar.ts';
 import { dayBars } from '../core/bars.ts';
 import { beat } from '../core/frames.ts';
 import { whyMissing, type Lack } from '../core/lack.ts';
@@ -97,9 +97,6 @@ export class Pages {
 
   bars(i: number): Bars {
     return this.pages[i]?.bars ?? noBars();
-  }
-  words(i: number): string {
-    return this.pages[i]?.why?.name ?? dayVerdictText(this.bars(i));
   }
   /** The bars of a page, also during an animation. */
   shape(i: number): Bars {

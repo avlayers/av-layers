@@ -3,27 +3,36 @@ import { TAP_PX } from '@av/map';
 import { clamp, f } from '@av/sky/math';
 import { asSlider, drawing } from '@av/sky/svg';
 import { Svg } from '@av/ui';
-import { openHourText, passingT } from '../core/bars.ts';
+import { passingT } from '../core/bars.ts';
 import { dayLabel, dayText } from '../core/clock.ts';
 import { endScrub, firstBarDay, holdDays, moveHours, pickDay, startScrub, stopPlay } from '../core/clockwork.ts';
 import { render } from '../core/frames.ts';
-import { named } from '../core/run.ts';
+import { named, splitCommand } from '../core/run.ts';
 import { frame } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { dayHours, dayOf, DAYS, firstHour, hourOf, lastHour, offsetOf } from '../core/time.ts';
-import { slider, type Touch } from '../core/touch.ts';
+import { explain, slider, type Touch } from '../core/touch.ts';
 import { trendOf } from '../core/trend.ts';
 import { useBeat, useWidth } from '../parts/hooks.ts';
 import { passingArt } from './art.ts';
 import { FLOOR, HIGH, NIGHT } from './measures.ts';
 import { PlayButton } from './PlayButton.tsx';
 import { Rail } from './rail.ts';
+import { dayWords, openWords } from './words.ts';
 
 /** The bar below the pane, and the one on the page of a shared forecast over it. */
 const NAMES = ['main', 'shared'] as const;
 type Name = (typeof NAMES)[number];
 const rails: Readonly<Record<Name, Rail>> = { main: new Rail('main'), shared: new Rail('shared') };
-const railOf = ({ arg }: Touch): Rail => rails[named(NAMES, arg)];
+const railOf = ({ arg }: Pick<Touch, 'arg'>): Rail => rails[named(NAMES, arg)];
+/** The words of a position on a part of the bar, with its share of the width. */
+const explainOn = (part: string, textAt: (rail: Rail, share: number) => string): void =>
+  explain(part, (clientX, _, el) => {
+    const { left, width } = el.getBoundingClientRect();
+    return textAt(railOf({ arg: splitCommand(el.dataset['slide']!)[1] }), (clientX - left) / width);
+  });
+explainOn('bar', (rail, share) => rail.wordsAt(share));
+explainOn('days', (_, share) => dayWords(firstBarDay() + Math.floor(clamp(share, 0, 0.999) * DAYS)));
 
 slider('bar', {
   sideways: true,
@@ -87,16 +96,14 @@ function HoursOfDays({ rail }: RailProps) {
 function DayTab({ rail, i }: RailProps & { readonly i: number }) {
   const { open, pages } = rail;
   const day = firstBarDay() + i;
-  const { long, number, isWeekend } = dayLabel(day);
   const turn = trendOf(day);
-  const change = turn && (turn > 0 ? '. Better than in the last run' : '. Worse than in the last run');
   return (
     <button
       role="tab"
       aria-selected={i === open}
-      data-weekend={isWeekend ? '' : undefined}
+      data-weekend={dayLabel(day).isWeekend ? '' : undefined}
       data-key-act={`day:${day}`}
-      aria-label={`${long} ${number}: ${pages.words(i)}${change || ''}`}
+      aria-label={dayWords(day)}
     >
       <Svg of={pages.tab(i)} />
       <b>
@@ -112,7 +119,7 @@ function Days({ rail, name }: RailProps & { readonly name: Name }) {
   const left = off * tabW;
   const dot = left + 3.5 + (offsetOf(mark) * (tabW - 7)) / dayHours().length;
   return (
-    <div class="days" data-slide={`days:${name}`} role="tablist" aria-label="Day">
+    <div class="days" data-slide={`days:${name}`} data-explain="days" role="tablist" aria-label="Day">
       <i class="open" style={{ '--x': `${f(left)}px`, '--w': `${f(tabW)}px` }} />
       {PAGES.map(i => (
         <DayTab key={first + i} rail={rail} i={i} />
@@ -143,11 +150,12 @@ export function TimeBar({ name = 'main' }: { readonly name?: Name }) {
       <div
         class="hours"
         data-slide={`bar:${name}`}
+        data-explain="bar"
         {...asSlider({
           label: 'Hour',
           now: hourOf(S.t),
           range: [firstHour(), lastHour()],
-          text: openHourText(rail.bar)
+          text: openWords(rail.bar)
         })}
         style={{ '--w': `${f(rail.dayW)}px` }}
       >

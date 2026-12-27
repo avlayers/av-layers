@@ -126,7 +126,7 @@ export function unfoldPages(): void {
 export const timeOf = (pane: Pane): number => S.paneHistory.findLast(opener => opener.pane === pane)?.t ?? S.t;
 /** The pilot moves the map: it is not in a section of the app any more. */
 export function leaveSections(): void {
-  assign(S, { extent: null, cameFrom: null, lastSite: null });
+  assign(S, { extent: null, cameFrom: null });
   S.paneHistory = S.paneHistory.map(opener => ({ ...opener, view: { ...opener.view, isLeft: true } }));
 }
 /** A glide and a cut are restored with their own pane only. Below another pane the last ones stay, for when they open again. */

@@ -1,4 +1,4 @@
-/** The legend of the layer on the map, with the run that it is from. A tap opens the layer picker, an arrow or a swipe the next layer. */
+/** The legend of the layer on the map. A tap opens the layer picker, a swipe the next layer. A model that the pilot has chosen is named. */
 import { useRef } from 'preact/hooks';
 import { lackOf, valueOf } from '@av/feed';
 import { emsOf } from '@av/sky/svg';
@@ -66,35 +66,30 @@ export function Key() {
     .filter(Boolean)
     .join(', ');
   return (
-    <div class="key" data-slide="key" data-wait={lack?.state === 'loading' ? '' : undefined}>
-      <button data-act="next-layer:-1" aria-label="Previous layer">
-        <Icon id="back" size="sm" />
-      </button>
-      <button data-act="layers" aria-label={`${about}. Tap: all layers`}>
-        <b>
-          {short}
-          {note && <small>{note}</small>}
-          <small>{missing ? <Icon id={missing.icon} size="xs" /> : unit()}</small>
-        </b>
-        <span class="key-colours" style={{ '--fade': String(S.map.opacity * drawn.layer.opacity) }}>
-          {cells.map(({ color }, i) => (
-            <i key={i} data-clear={color ? undefined : ''} style={{ '--c': color ?? 'transparent' }} />
-          ))}
-        </span>
-        <span class="key-steps">
-          {cells.map(({ text }, i) => (
-            <u key={i}>{text}</u>
-          ))}
-        </span>
-        {source.current && (
-          <small class="key-source" data-chosen={from && from.model === S.model ? '' : undefined}>
-            {source.current}
-          </small>
-        )}
-      </button>
-      <button data-act="next-layer:1" aria-label="Next layer">
-        <Icon id="next" size="sm" />
-      </button>
-    </div>
+    <button
+      class="key"
+      data-act="layers"
+      data-slide="key"
+      data-hold={about}
+      data-wait={lack?.state === 'loading' ? '' : undefined}
+      aria-label={`${about}. Tap: all layers`}
+    >
+      <b>
+        {short}
+        {note && <small>{note}</small>}
+        <small>{missing ? <Icon id={missing.icon} size="xs" /> : unit()}</small>
+      </b>
+      <span class="key-colours" style={{ '--fade': String(S.map.opacity * drawn.layer.opacity) }}>
+        {cells.map(({ color }, i) => (
+          <i key={i} data-clear={color ? undefined : ''} style={{ '--c': color ?? 'transparent' }} />
+        ))}
+      </span>
+      <span class="key-steps">
+        {cells.map(({ text }, i) => (
+          <u key={i}>{text}</u>
+        ))}
+      </span>
+      {S.model && source.current && <small class="key-source">{source.current}</small>}
+    </button>
   );
 }

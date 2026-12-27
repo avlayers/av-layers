@@ -20,11 +20,11 @@ export const isSaved = ({ id }: Spot): boolean => S.saved.some(one => one.id ===
 
 /** A touch this close to a launch selects it, px. */
 const TOUCH_PX = 23;
-export function launchNear([x, y]: Pos, px = TOUCH_PX): Spot | null {
+export function launchNear([x, y]: Pos): Spot | null {
   const away = ({ at }: Spot): number => Math.hypot(at[0] - x, at[1] - y);
   const nearest = minBy(
     launchesInView().map(({ spot }) => spot),
     away
   );
-  return nearest && away(nearest) < px / viewScale() ? nearest : null;
+  return nearest && away(nearest) < TOUCH_PX / viewScale() ? nearest : null;
 }

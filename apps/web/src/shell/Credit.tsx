@@ -8,7 +8,7 @@ import { photoCredits } from '../map/photo.ts';
 
 /** Greatest width of the scale, px. */
 const SCALE_W = 92;
-/** A round distance at the centre of the map. */
+/** A round distance at the centre of the map. It shows for a moment after every zoom. */
 function Scale() {
   const { y, k } = S.map;
   const perPixel = metresPerUnit(y) / k;
@@ -19,10 +19,10 @@ function Scale() {
     </i>
   );
 }
-/** Attribution of the map and its data, and the scale, which the 3D view does not have: it differs from place to place. */
+/** Attribution of the map and its data, and the scale. The 3D view has none, because it differs from place to place. */
 export const Credit = () => (
   <button class="credit" data-look={isViewDark() ? 'dark' : 'light'} data-act="show:sources">
-    {!isIn3d() && <Scale />}
+    {!isIn3d() && <Scale key={S.map.k.toFixed(2)} />}
     <span class="sr-only">Sources: </span>© OSM
     {photoCredits().map(name => (
       <span key={name}>{name}</span>

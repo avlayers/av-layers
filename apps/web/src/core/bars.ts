@@ -1,16 +1,16 @@
 /** The bars of the time bar: of the open launch, of the open pane, or of the launches in view. */
 import { LOADING, mapReading, ready, valueOf, type Choice, type Reading } from '@av/feed';
-import { latLon, type LatLon, type Pos, type Spot } from '@av/pilot';
+import { isInBox, latLon, type LatLon, type Pos, type Spot } from '@av/pilot';
 import { minBy } from '@av/sky/math';
 import { assessAt, assessDay, type Assessment } from './assessment.ts';
-import { barOf, barText, hillsOf, NO_BAR, soonBars, type Bar, type Bars } from './bar.ts';
-import { dayLabel, hoursThere, msOf } from './clock.ts';
+import { barOf, hillsOf, NO_BAR, soonBars, type Bar, type Bars } from './bar.ts';
+import { hoursThere, msOf } from './clock.ts';
 import { chosen, feed, isHeld, viewFeed } from './feed.ts';
 import { weekOf } from './forecast.ts';
-import { format } from './format.ts';
 import { siteNow } from './placeat.ts';
+import { isWide } from './size.ts';
 import { middle, S, type Pane } from './state.ts';
-import { dayOf, hourIndex, noonOf } from './time.ts';
+import { hourIndex, noonOf } from './time.ts';
 import { isInView, isMapMoving, wholeBox } from './view.ts';
 
 const barsFrom = (assessments: readonly Assessment[], { alt }: Spot): Bars =>
@@ -24,24 +24,27 @@ export const localBars = (spot: Spot, day: number, assess = (ms: number): Assess
 let near: Reading<Spot> | null = null;
 /** The start of a route that has no goal yet. */
 const startOnly = (): Pos | undefined => (S.pane === 'route' ? S.route.points[0] : undefined);
+/** On the map, or under a pane of a phone. */
+const isStillThere = ({ at }: Spot): boolean => isInView(at) || (!isWide() && isInBox(wholeBox(), at));
 /**
  * The place that stands for the view: the launch nearest to the start of a new route, else the one that was open last, else the one nearest to
- * the centre of the map. Without launches it is the start or the centre itself. It stays the same while the map moves, or every place on the way
- * would load.
+ * the centre of the map. Without launches it is the start or the centre itself. A launch stands for the view as long as it is there.
  */
 function nearest(): Reading<Spot> {
-  const { lastSite } = S;
   const start = startOnly();
-  if (!start && lastSite && isInView(lastSite.at)) {
+  const { lastSite } = S;
+  if (!start && lastSite && isStillThere(lastSite)) {
     if (!near || valueOf(near) !== lastSite) near = ready(lastSite);
     return near;
   }
+  /* or every place on the way would load */
   if (near && isMapMoving()) return near;
   const [x, y] = start ?? [S.map.x, S.map.y];
   const launches = viewFeed().launches(wholeBox());
   const launch = minBy(valueOf(launches) ?? [], ({ at }) => Math.hypot(at[0] - x, at[1] - y));
   const centre = (): Reading<Spot> => (launches.state === 'loading' ? launches : feed().spot(latLon([x, y])));
   near = launch ? ready(launch) : centre();
+  if (launch && !start) S.lastSite = launch;
   return near;
 }
 /** The bars of a launch, or why they are missing. */
@@ -121,8 +124,3 @@ export function forecastPlace(): LatLon | null {
 export const passingT = (): number | null => paneProvider()?.passing?.() ?? null;
 /** The bar of the open time. `bars` are those of its day. */
 export const openBar = (bars: Bars): Bar => paneProvider()?.now?.() ?? bars[hourIndex(S.t)] ?? NO_BAR;
-/** The open hour in words, for the sliders of the time. */
-export function openHourText(bar: Bar): string {
-  const { long, number } = dayLabel(dayOf(S.t));
-  return `${long} ${number}, ${format().clock(S.t)}, ${barText(bar)}`;
-}

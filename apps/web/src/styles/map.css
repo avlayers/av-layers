@@ -68,6 +68,8 @@
     font-size: var(--wm-drawn-md);
     font-weight: var(--wm-weight-strong);
     letter-spacing: var(--wm-tracking);
+    line-height: 1.15;
+    text-align: left;
     text-shadow:
       0 0 3px var(--wm-halo),
       0 0 3px var(--wm-halo),
@@ -84,6 +86,11 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .mark-pin > span > small {
+    display: block;
+    font-size: var(--wm-drawn-sm);
+    font-weight: var(--wm-weight-text);
+  }
   .mark-pin[data-side='below'] > span {
     top: calc(50% + var(--from));
     left: 50%;
@@ -92,6 +99,7 @@
   .mark-pin[data-side='left'] > span {
     right: calc(50% + var(--from));
     left: auto;
+    text-align: right;
   }
   .mark-pin[data-form='dot'] > i {
     inset: 11px;
@@ -120,7 +128,7 @@
   }
   .mark-pin[data-bars] > i {
     box-shadow:
-      0 0 0 2px var(--wm-time),
+      0 0 0 3px var(--wm-time),
       var(--wm-shadow-mark);
   }
   .mark-pin:is([aria-current], [data-kind='place']) {
@@ -131,11 +139,6 @@
     box-shadow:
       0 0 0 4px var(--wm-time),
       var(--wm-shadow-mark);
-  }
-  .mark-pin[aria-current][data-form='value'] > i {
-    inset: auto;
-    top: 50%;
-    left: 50%;
   }
   /* a cross without a ground */
   .mark-pin[data-kind='centre'] > i {
@@ -203,28 +206,21 @@
   }
 
   .key {
-    position: relative;
-    display: flex;
+    display: grid;
+    align-content: center;
+    gap: var(--wm-space-2xs);
+    box-sizing: border-box;
+    width: clamp(148px, 100vw - 180px, 186px);
+    height: var(--wm-hit);
     margin: 0 auto;
+    padding: 0 var(--wm-space-lg);
     border-radius: var(--wm-radius-lg);
     background: var(--wm-paper);
     color: var(--wm-ink);
     pointer-events: auto;
     touch-action: pan-y;
     box-shadow: var(--wm-shadow);
-  }
-  .key > button {
-    display: grid;
-    align-content: center;
-    gap: var(--wm-space-2xs);
-    min-width: 24px;
-    height: 58px;
-    justify-items: center;
-  }
-  .key > [data-act='layers'] {
     container-type: inline-size;
-    width: clamp(132px, 100vw - 208px, 166px);
-    justify-items: stretch;
   }
   .key[data-wait] .key-colours {
     animation: wait var(--wm-motion-loop) infinite alternate ease-in-out;
@@ -236,7 +232,6 @@
   }
   .floats > .key {
     position: absolute;
-    display: flex;
     bottom: var(--wm-rim);
     left: 50%;
     transform: translateX(-50%);
@@ -255,14 +250,15 @@
     font-size: var(--wm-text-xs);
     font-weight: var(--wm-weight-text);
   }
-  .key > button > .key-source {
+  .key:has(> .key-source) {
+    height: 58px;
+  }
+  .key > .key-source {
+    color: var(--wm-plan);
     font-size: var(--wm-text-2xs);
+    font-weight: var(--wm-weight-heavy);
     line-height: 1;
     text-align: left;
-  }
-  .key-source[data-chosen] {
-    color: var(--wm-plan);
-    font-weight: var(--wm-weight-heavy);
   }
   .key-colours,
   .key-steps {
@@ -304,18 +300,7 @@
     top: calc(var(--wm-rim-top) + var(--wm-hit) + var(--wm-space-lg));
     left: calc(var(--wm-rim) + env(safe-area-inset-left));
     z-index: var(--wm-z-buttons);
-    display: grid;
-    gap: var(--wm-space-sm);
     width: var(--wm-hit);
-  }
-  .wind-altitude > button {
-    height: 28px;
-    border-radius: var(--wm-radius-xl);
-    background: var(--wm-paper);
-    color: var(--wm-ink);
-    font-size: var(--wm-text-xs);
-    font-weight: var(--wm-weight-strong);
-    box-shadow: var(--wm-shadow);
   }
   .wind-height {
     position: relative;
@@ -341,6 +326,7 @@
     background: var(--wm-ink);
     transform: translateY(-50%);
   }
+  .wind-altitude > button,
   .wind-height > em {
     position: absolute;
     top: var(--y);
@@ -355,7 +341,7 @@
     box-shadow: var(--wm-shadow-mark);
     transform: translateY(-50%);
   }
-  .wind-height:not(:active) > em[data-end] {
+  .wind-height:not(:active) > em {
     display: none;
   }
 }

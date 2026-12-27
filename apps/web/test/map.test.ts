@@ -312,7 +312,11 @@ describe('the colours', () => {
     const strongAloft: Feed['wind'] = height =>
       ready({ at: () => [kmh('metres' in height && height.metres === 3000 ? 60 : 10), 0], from: FROM });
     const speeds = (): ReadonlySet<string> => new Set(textsOf('.mark-pin[data-form=value] b'));
-    await show(changed({ wind: strongAloft }), { layer: 'speed', height: { kind: 'sea', metres: 3000 } });
+    await show(changed({ wind: strongAloft }), {
+      layer: 'speed',
+      numbers: true,
+      height: { kind: 'sea', metres: 3000 }
+    });
     expect(speeds()).toEqual(new Set(['60']));
     await go('layers');
     expect(textOf('[data-act="layer:speed"] .thumb-value')).toBe('60');
@@ -324,7 +328,7 @@ describe('the colours', () => {
     };
     expect([await colourAt({ kind: 'surface' }), await colourAt({ kind: 'sea', metres: 3000 })]).toEqual(['no', 'ok']);
     /* at the surface every launch has its own wind */
-    await show(changed({ wind: strongAloft }), { layer: 'speed', height: { kind: 'surface' } });
+    await show(changed({ wind: strongAloft }), { layer: 'speed', numbers: true, height: { kind: 'surface' } });
     expect(speeds().size).toBeGreaterThan(1);
   });
 });

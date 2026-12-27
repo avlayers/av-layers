@@ -1,7 +1,7 @@
 /** The altitude of the wind on the map, as a column of air from the surface to the top of the lift. */
 import type { WindHeight as Height } from '@av/feed';
 import { clamp, f } from '@av/sky/math';
-import { asSlider, drawing, path, placed, rect, words } from '@av/sky/svg';
+import { asSlider, drawing, path, placed, words } from '@av/sky/svg';
 import { Svg } from '@av/ui';
 import { format } from '../core/format.ts';
 import { render } from '../core/frames.ts';
@@ -55,12 +55,13 @@ slider('height', {
 });
 
 const REFERENCE = { ground: 'AGL', sea: 'MSL' } as const;
+const other = (): keyof typeof REFERENCE => (reference() === 'sea' ? 'ground' : 'sea');
 function nameOf(height: Height): string {
   if (height.kind === 'top') return 'Top of lift';
   if (height.kind === 'surface') return 'Surface';
   return `${format().altitude(height.metres)} ${REFERENCE[height.kind]}`;
 }
-/** Lift that rises from the hills, with a wing at its top. `line` is the position of the selected altitude, which covers a number there, px. */
+/** The altitudes between a hill and a wing. `line` is the position of the selected altitude, which covers a number there, px. */
 function column(h: number, line: number): string {
   const kind = reference();
   const { from, to } = RANGE[kind];
@@ -71,7 +72,6 @@ function column(h: number, line: number): string {
     return isFree ? words('height-number', WIDE / 2, y + 4, axis(metres), { size: 'xs', anchor: 'middle' }) : '';
   });
   return (
-    rect('height-lift', { x: 7, y: END - 10, width: WIDE - 14, height: h - END, round: 15 }) +
     path('height-ground', `M0 ${h - 22}l11-14 9 9 9-13 15 16V${h}H0z`) +
     placed({ x: WIDE / 2, y: 24 }, wing(1.35)) +
     numbers.join('')
@@ -85,26 +85,28 @@ export function WindHeight() {
   const { from, to } = RANGE[reference()];
   const now = { surface: from, top: to };
   const line = positionOf(height, h);
+  const isEnd = !('metres' in height);
   return (
-    <div class="wind-altitude">
+    <div class="wind-altitude" style={{ '--h': `${h}px`, '--y': `${f(line)}px` }}>
       <div
         class="wind-height"
         data-slide="height"
         {...asSlider({
           label: 'Wind altitude',
-          now: 'metres' in height ? height.metres : now[height.kind],
+          now: isEnd ? now[height.kind] : height.metres,
           range: [from, to],
           text: nameOf(height)
         })}
-        style={{ '--h': `${h}px`, '--y': `${f(line)}px` }}
       >
         <Svg of={drawing('', { width: WIDE, height: h }, column(h, line))} />
         {/* the ends are drawn, so they have a name during a drag only */}
-        <em data-end={'metres' in height ? undefined : ''}>{nameOf(height)}</em>
+        {isEnd && <em>{nameOf(height)}</em>}
       </div>
-      <button data-act="above" aria-label={`${REFERENCE[reference()]}, altitude reference`}>
-        {REFERENCE[reference()]}
-      </button>
+      {!isEnd && (
+        <button data-act="above" aria-label={`${nameOf(height)}. Tap: ${REFERENCE[other()]}`}>
+          {nameOf(height)}
+        </button>
+      )}
     </div>
   );
 }

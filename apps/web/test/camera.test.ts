@@ -284,13 +284,14 @@ it('marks the launch whose hours the time bar has, while none is open', async ()
   const last = barsName();
   await go('route', `tap:${other.at.join()}`);
   expect([last, S.route.points.length, barsName()]).toEqual(['Elfer', 1, other.name]);
-  /* it stays the one of the closed route, also if the map was moved for it, until the pilot moves the map again */
+  /* it stays the one of the closed route, also if the pilot moves the map, until it is off the map */
   const [x, y] = other.at;
   await go(`tap:${x + 60},${y}`);
   leaveSections();
   await go('close');
   const ofRoute = barsName();
-  leaveSections();
+  const [nearX, nearY] = named.spot.at;
+  Object.assign(S.map, { x: nearX, y: nearY, k: 8 });
   await settle();
   expect([ofRoute, barsName()]).toEqual([other.name, named.spot.name]);
   /* the button for the position moves it too */
@@ -300,5 +301,5 @@ it('marks the launch whose hours the time bar has, while none is open', async ()
   expect(barsName()).toBe(other.name);
   /* the map has returned from the launch of this route */
   await open('route', 'route-load:rofan', 'close');
-  expect([S.lastSite!.name, barsName()]).toEqual(['Rofan', named.spot.name]);
+  expect(barsName()).toBe(named.spot.name);
 });

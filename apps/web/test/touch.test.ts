@@ -284,7 +284,7 @@ describe('a slider', () => {
 describe('a tap', () => {
   it('may move by a few pixels', async () => {
     await open('layer:climb');
-    finger(find('.key [data-act=layers]')).down(80, 700).to(86, 704).up();
+    finger(find('.key')).down(80, 700).to(86, 704).up();
     expect(S.isPicking).toBe(true);
   });
   it('is not the click after a drag, also not a late one', async () => {

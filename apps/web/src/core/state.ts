@@ -180,7 +180,7 @@ export interface State {
   requested: RequestedPlace | null;
   /** The launches that have been open, the last one first. */
   visited: readonly Spot[];
-  /** The one whose hours the time bar keeps after it was closed, until the pilot moves the map. */
+  /** The launch whose hours the time bar has while none is open, for as long as it is on the map: the one that was open last, or was in the middle. */
   lastSite: Spot | null;
   /** The open pane, and the ones it was opened from. */
   pane: Pane | null;

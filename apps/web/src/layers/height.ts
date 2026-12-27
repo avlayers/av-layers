@@ -31,11 +31,14 @@ export function setHeight(height: WindHeight): void {
   S.map.height = height;
   S.probe = null;
 }
-/** Switches between altitudes above the ground and above the sea. The wind on the map stays the same. */
+/** The altitudes before and after the last switch. */
+let turned: { readonly from: WindHeight; readonly to: WindHeight } | null = null;
+/** Switches between altitudes above the ground and above the sea. The wind on the map stays the same. A second switch undoes the first one. */
 export function turnHeights(): void {
   S.above = !S.above;
-  const { height } = S.map;
-  if (height.kind === 'top' || height.kind === 'surface') return;
+  const from = S.map.height;
+  if (from.kind === 'top' || from.kind === 'surface') return;
   const ground = valueOf(placeNow())?.alt ?? 0;
-  setHeight(heightAbove(height.metres + (S.above ? -ground : ground)));
+  setHeight(turned?.to === from ? turned.from : heightAbove(from.metres + (S.above ? -ground : ground)));
+  turned = { from, to: S.map.height };
 }

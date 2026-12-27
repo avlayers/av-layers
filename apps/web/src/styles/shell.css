@@ -81,16 +81,26 @@
     left: var(--wm-rim);
   }
   .scale {
-    display: inline-block;
+    position: absolute;
+    bottom: calc(100% + var(--wm-space-sm));
+    left: var(--wm-space-xs);
     box-sizing: border-box;
     width: var(--w);
-    margin-right: var(--wm-space-sm);
     border: solid currentcolor;
     border-width: 0 1.5px 1.5px;
     font-style: normal;
     line-height: 1.15;
     text-align: center;
     white-space: nowrap;
+    animation: scale calc(3 * var(--wm-motion-loop)) ease-in forwards;
+  }
+  @keyframes scale {
+    80% {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
   }
   .credit > b {
     margin-left: var(--wm-space-sm);
@@ -242,22 +252,10 @@
   .app[data-landscape] .floats > .key {
     position: relative;
     left: auto;
-    flex: 0 1 auto;
+    flex: 0 1 186px;
     order: 1;
-    min-width: 0;
+    min-width: 140px;
     transform: none;
-  }
-  .app[data-landscape] .key > [data-act='layers'] {
-    flex: 0 1 166px;
-    min-width: 122px;
-  }
-  @container floats (max-width: 430px) {
-    .app[data-landscape] .key > :not([data-act='layers']) {
-      display: none;
-    }
-    .app[data-landscape] .key {
-      padding: 0 var(--wm-space-md);
-    }
   }
   /* beside as many buttons as the 3D view has there is no room for it */
   @container floats (max-width: 390px) {
@@ -545,6 +543,9 @@
       max(var(--edge), var(--y) - 100%)
     );
     box-shadow: var(--wm-shadow);
+  }
+  .callout[data-below] {
+    transform: translate(clamp(var(--edge), var(--x) - 50%, 100vw - 100% - var(--edge)), var(--y));
   }
   .tip {
     max-width: 260px;

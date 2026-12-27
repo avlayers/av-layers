@@ -166,7 +166,7 @@ it('is a missing signal in the same words everywhere, and no missing forecast', 
   expect(has('[data-section=meteogram] [data-hold="Airspace, no signal"]')).toBe(true);
   use(changed({ online: false, ...lost }));
   for (const page of ['meteogram', 'models', 'runs', 'info', 'windgram']) await look('open:elfer', `page:${page}`);
-  expect([textOf('.signal'), nameOf('.key [data-act=layers]')]).toEqual(['2 h', expect.stringContaining('no signal')]);
+  expect([textOf('.signal'), nameOf('.key')]).toEqual(['2 h', expect.stringContaining('no signal')]);
   for (const acts of [['layers'], ['route', 'route-load:stubai'], ['route', 'route-page:saved'], ['glide', GOAL]])
     await look(...acts);
   for (const size of [undefined, DESKTOP]) {

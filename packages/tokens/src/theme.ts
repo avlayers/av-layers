@@ -60,7 +60,7 @@ const meaning = {
   'airspace-line': ['#5a3e9b', '#b9a2f2'],
   notam: both('#2b7a78'),
   'notam-line': ['#2b7a78', '#6fc3bf'],
-  convergence: both('#b5397f'),
+  convergence: both('#5a0f2a'),
   here: [BLUE, PALE_BLUE],
   'here-glow': [fade(BLUE, 0.22), fade(PALE_BLUE, 0.25)]
 } as const satisfies Record<string, Pair>;

@@ -97,6 +97,7 @@ export type MapStyle = (typeof mapStyle)['light' | 'dark'];
 /** Fonts for measuring names and values beside marks. They match the stylesheet of the marks. */
 export const markFonts = {
   name: font('strong', 'md'),
+  note: font('text', 'sm'),
   value: font('strong', 'sm'),
   label: font('strong', 'md')
 } as const;
@@ -123,7 +124,7 @@ export const drawn = {
     boltEdge: NAVY,
     boltWidth: 1.6
   },
-  convergence: { color: light.convergence, width: 3.6, halo: fade(WHITE, 0.75), haloWidth: 6.4, opacity: 0.85 },
+  convergence: { color: light.convergence, width: 1.6, halo: fade(WHITE, 0.75), haloWidth: 4 } satisfies Stroke,
   /** Airspace close to the ground is stronger, high airspace is weaker. On a coloured layer its borders have pale edges. */
   zone: {
     low: { fill: 0.15, line: 1, width: 2.2 },

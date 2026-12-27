@@ -208,16 +208,6 @@ it('from a turnpoint starts at the height and the time of the route there', asyn
   await go('back');
   expect([S.pane, S.t]).toEqual(['route', 11.25]);
 });
-it('starts at the launch that was open last, until the pilot moves the map', async () => {
-  const startOf = async (move: () => void): Promise<string | undefined> => {
-    await open('open:bergeralm', 'close');
-    move();
-    await settle();
-    await go('glide');
-    return S.glide.from?.spot?.id;
-  };
-  expect([await startOf(() => {}), await startOf(leaveSections)]).toEqual(['bergeralm', 'seegrube']);
-});
 it('starts 10 m above a slope and 400 m above a tow field, and has a mark at any other start', async () => {
   const heights = [];
   for (const launch of ['open:elfer', TOW_FIELD]) {
@@ -229,13 +219,14 @@ it('starts 10 m above a slope and 400 m above a tow field, and has a mark at any
   await startFrom([x + 3, y], 10);
   expect(has('[data-id="glide-start"]')).toBe(true);
 });
-it('starts at the launch that was open last, at one near the middle of the map, or at the middle, but in view', async () => {
+it('starts at the launch with the ring, or without a launch on the map in its middle', async () => {
   const startNow = async (): Promise<string | undefined> => {
     await go('glide');
     return S.glide.from!.spot?.id;
   };
   const middle = await launchInMiddle();
   await go('open:elfer', 'close');
+  leaveSections();
   expect(await startNow()).toBe('elfer');
   /* from another place than the open launch */
   await go('open:elfer', `glide-from:${GOAL.join()}`);
@@ -248,7 +239,7 @@ it('starts at the launch that was open last, at one near the middle of the map, 
     Object.assign(S.map, { x: middle.at[0] + px / 8, y: middle.at[1], k: 8 });
     return startNow();
   };
-  expect([await startBeside(140), await startBeside(160)]).toEqual([middle.id, undefined]);
+  expect([await startBeside(100), await startBeside(4000)]).toEqual([middle.id, undefined]);
 });
 it('starts at the height of a launch whose ground is still loading', async () => {
   const { id } = await launchInMiddle();

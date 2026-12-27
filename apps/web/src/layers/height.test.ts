@@ -41,3 +41,12 @@ it('stays at the same wind over the open place when the reference changes', () =
   expect([turned(sea(2500)), turned(ground(1500))]).toEqual([ground(1500), sea(2500)]);
   expect([turned(SURFACE), turned(TOP)]).toEqual([SURFACE, TOP]);
 });
+it('is the same altitude after two switches, also at another place', () => {
+  Object.assign(S, { pane: 'launch', site: slope({ alt: 1000 }) });
+  S.map.height = sea(1700);
+  turnHeights();
+  const above = S.map.height;
+  S.site = slope({ alt: 2200 });
+  turnHeights();
+  expect([above, S.map.height]).toEqual([ground(700), sea(1700)]);
+});

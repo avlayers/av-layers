@@ -117,7 +117,7 @@ describe('marks of launches', () => {
     x,
     y,
     name: 'Name',
-    open: false,
+    chosen: false,
     named: true,
     ...more
   });
@@ -129,15 +129,27 @@ describe('marks of launches', () => {
     ).toEqual(['a full']);
     expect(place([wish('a', 100, 100), wish('b', 100, 134)]).map(({ form }) => form)).toEqual(['full', 'dot']);
   });
-  it('always include the open launch', () => {
-    expect(place([wish('a', 100, 100), wish('b', 101, 100, { open: true })]).at(-1)).toMatchObject({
-      id: 'b',
-      form: 'full'
+  it('give the chosen launch its room before the others, with its name', () => {
+    const [first, ...others] = place([wish('a', 100, 100), wish('b', 101, 100, { chosen: true, blank: true })]);
+    expect([first, others]).toEqual([
+      { id: 'b', x: 101, y: 100, form: 'full', label: { side: 'right', from: 28 } },
+      []
+    ]);
+    expect(place([wish('a', 100, 100, { chosen: true, named: false })], true)[0]).toMatchObject({
+      form: 'full',
+      label: null
     });
+  });
+  it('have two lines beside the chosen launch, if there is room for both', () => {
+    const below: Rect = [110, 112, 200, 130];
+    const sideWith = (note?: string) =>
+      place([wish('a', 100, 100, { chosen: true, ...(note && { note }) })], false, new Room([[below], []]))[0]!.label!
+        .side;
+    expect([sideWith(), sideWith('2010 m')]).toEqual(['right', 'left']);
   });
   it('shorten a name that fits on neither side', () => {
     const name = 'x'.repeat(40);
-    expect(place([wish('a', 250, 100, { name, open: true })])[0]).toMatchObject({
+    expect(place([wish('a', 250, 100, { name, chosen: true })])[0]).toMatchObject({
       label: { side: 'left', from: 28, max: 216 }
     });
     expect(place([wish('a', 250, 100, { name })])[0]).toEqual({
@@ -174,12 +186,8 @@ describe('marks of launches', () => {
     ).toEqual(['value', 'dot']);
   });
   it('have the name below the value', () => {
-    expect(
-      place([
-        wish('a', 100, 100, { value: '2.4' }),
-        wish('b', 8, 300, { value: '2.4', open: true, name: 'A long name' })
-      ]).map(({ label }) => label)
-    ).toEqual([{ side: 'below', from: 14 }, null]);
+    const values = [wish('a', 100, 100, { value: '2.4' }), wish('b', 30, 300, { value: '2.4', name: 'A long name' })];
+    expect(place(values).map(({ label }) => label)).toEqual([{ side: 'below', from: 14 }, null]);
   });
   const label = { x: 100, y: 100, wide: 40 };
   it('have labels that do not overlap', () => {

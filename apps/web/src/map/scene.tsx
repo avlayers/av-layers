@@ -4,7 +4,6 @@ import {
   edges,
   freeAt,
   placeLabel,
-  placeMarks,
   Room,
   textWidth,
   viewBounds,
@@ -13,14 +12,13 @@ import {
   type Rect,
   type Stage
 } from '@av/map';
-import type { Pos, Spot } from '@av/pilot';
+import type { Pos } from '@av/pilot';
 import { mapStyle, markFonts, type MapStyle } from '@av/tokens';
-import { representative } from '../core/bars.ts';
 import { endDraw } from '../core/feed.ts';
 import { format } from '../core/format.ts';
 import { lazyUntilLoaded, loaded } from '../core/lazy.ts';
 import { isWide } from '../core/size.ts';
-import { isDarkMap, openPlace, S, shownLayer } from '../core/state.ts';
+import { isDarkMap, S, shownLayer } from '../core/state.ts';
 import { isMapCovered, setView } from '../core/view.ts';
 import { keepFocus } from '../parts/keepFocus.ts';
 import { barHeight, isMapHidden } from '../parts/pane/index.ts';
@@ -28,21 +26,18 @@ import { lookAhead } from './ahead.ts';
 import { isFlying } from './camera.ts';
 import { drawColours } from './colours.ts';
 import { coversNow } from './covers.ts';
-import { fieldAt, sampleStep, textReader } from './fields.ts';
+import { fieldAt, sampleStep } from './fields.ts';
 import { drawFlow } from './flow.ts';
+import { placeLaunches } from './launchmarks.ts';
 import { updateLaunches, type Shown } from './launches.ts';
 import { drawAirspace, drawConvergence } from './lines.ts';
-import { Marks, type LaunchMark, type PlacedExtra } from './Marks.tsx';
+import { Marks, type PlacedExtra } from './Marks.tsx';
 import { drawNoData } from './nodata.ts';
 import { drawShade } from './shade.ts';
 import { standingMarks } from './standing.ts';
 import { mapHour, openTool, toolsBelow, type Extra } from './tools.ts';
 import { drawClouds, drawRain } from './weather.ts';
 
-/** Pixels per unit: up to the first one marks are dots, from the second one on saved launches have names, from the third one on all. */
-const DOTS_TO = 0.5;
-const SAVED_FROM = 0.7;
-const NAMES_FROM = 2.1;
 /** Room for a mark other than a launch, and how far outside the screen it is still drawn, px. */
 const EXTRA = 16;
 const OUTSIDE = 40;
@@ -102,38 +97,6 @@ function placeExtras(stage: Stage, room: Room, extras: readonly Extra[]): readon
     return { extra, x, y, label: placeLabel({ x, y, wide, ring }, size, room) };
   });
 }
-/** The launch of the open pane, and the one whose hours the time bar has. */
-interface Marked {
-  readonly open: string | undefined;
-  readonly bars: string | undefined;
-}
-function placeLaunches(stage: Stage, room: Room, all: readonly Shown[], { open, bars }: Marked): readonly LaunchMark[] {
-  const { view, size } = stage;
-  const shown = S.map.launches ? all : all.filter(({ spot }) => spot.id === openPlace(S)?.id);
-  const layer = shownLayer();
-  const valueAt = layer && textReader(layer);
-  const saved = new Set(S.saved.map(({ id }) => id));
-  const isNamed = ({ id }: Spot): boolean =>
-    S.words || id === bars || view.k > NAMES_FROM || (view.k > SAVED_FROM && saved.has(id));
-  const marks = new Map(
-    shown.map(one => [one.spot.id, { shown: one, value: valueAt?.(one.assessment, one.spot) ?? null }])
-  );
-  const requests = [...marks.values()].map(({ shown: { spot, assessment }, value }) => {
-    const [x, y] = stage.at(...spot.at);
-    return {
-      ...{ id: spot.id, x, y, name: spot.name },
-      open: spot.id === open,
-      named: isNamed(spot),
-      blank: assessment.facts === null && !assessment.call.waiting,
-      ...(value === null ? {} : { value })
-    };
-  });
-  const measure = (words: string, kind: 'name' | 'value') => textWidth(stage.sheet('top'), words, markFonts[kind]);
-  return placeMarks(requests, size, room, { isFar: view.k <= DOTS_TO, measure }).map(placed => ({
-    placed,
-    ...marks.get(placed.id)!
-  }));
-}
 /** Whether a place is on the free part of the map. */
 function isOn(stage: Stage, at: Pos): boolean {
   const [x, y] = stage.at(...at);
@@ -175,11 +138,9 @@ function drawAll(stage: Stage, parts: Parts, inView: readonly Shown[]): void {
   const room = new Room(coversNow());
   const below = toolsBelow().flatMap(one => one.marks?.() ?? []);
   const added = placeExtras(stage, room, [...below.map(still), ...(tool?.marks?.() ?? [])]);
-  const used = S.pane;
-  const marked = { open: used === 'launch' ? S.site?.id : undefined, bars: representative()?.id };
-  const launches = placeLaunches(stage, room, inView, marked);
+  const launches = placeLaunches(stage, room, inView);
   const others = placeExtras(stage, room, standingMarks());
-  const marks = <Marks launches={launches} extras={[...others, ...added]} {...marked} />;
+  const marks = <Marks launches={launches} extras={[...others, ...added]} />;
   keepFocus(() => renderInto(marks, stage.marks));
 
   stage.clear('top');

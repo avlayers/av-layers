@@ -76,7 +76,6 @@ export function drawConvergence(stage: Stage): void {
   const c = stage.sheet('lines');
   c.save();
   c.lineCap = 'round';
-  c.globalAlpha = drawn.convergence.opacity;
   for (const { points } of lines) {
     if (!points.length) continue;
     traceSmooth(

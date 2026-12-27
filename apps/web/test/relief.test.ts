@@ -137,12 +137,9 @@ describe('the camera', () => {
       expect([compass(), distance(middle(), before) < 50], opens).toEqual([north, true]);
     }
   });
-  it('has the launch that was open last until it moves on, as the map', async () => {
+  it('has the launch that was open last, as the map', async () => {
     await open('open:elfer', 'relief', 'close');
-    const ofLast = representative()?.name;
-    await go('relief-step:0,-200');
-    await rest();
-    expect([ofLast, S.lastSite]).toEqual(['Elfer', null]);
+    expect(representative()?.name).toBe('Elfer');
   });
   it('gives the map its section back, unless it has moved on', async () => {
     const section = { x: 195_800, y: 129_400, k: 1.4 };
