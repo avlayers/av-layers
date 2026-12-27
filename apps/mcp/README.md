@@ -66,8 +66,8 @@ own `limits` and the local hours `between`. `point` reads a launch's height and
 facing from the site catalogue within 100 m; `launch_altitude_msl_m` gives a
 height. Goal `wind` finds wind that fits a slope, not whether it can be soared.
 Goal `xc` keeps soaring's launch hours and ranks days and launches by the stars
-above 1 summed over the hours a flight could then stay up; its days come from
-one model, so that they compare.
+above 1 summed over the good hours a flight from there can reach; its days come
+from one model, so that they compare.
 Two to six `places` answer in one call ([places.ts](src/places.ts)), at most 14
 place-days or 24 listed hours. `point` reads only the asked days' hours of a
 run. Auto tries 18:00 then 13:00 local for each day, then the GFS outlook.
