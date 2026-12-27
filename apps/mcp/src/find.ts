@@ -1,11 +1,10 @@
-import { classifyForecastDays, expectedDaylight, isGoneRun, launchTileHours, localMs, nextDay, siteDay, timeZoneOffsetMinutesAt, type PinnedBuild } from '@av/client';
+import { expectedDaylight, isGoneRun, launchTileHours, localMs, nextDay, siteDay, timeZoneOffsetMinutesAt, type PinnedBuild } from '@av/client';
 import { ALL_GOOD } from '@av/client/launch-fit';
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
 import { DEFAULT_MODEL } from '@av/contracts/model-options';
-import { renderedFrames } from '@av/contracts/publication';
-import { appLink, autoPicker, basis, covers, NOT_ASSESSED, today, weekday, type Api, type Options, type Place } from './forecast.ts';
-import { applied, cause, dayWindows, GROUND_GAP_M, judgeHour, localTime, lowVisibility, nearness, round, union, WINDOWS, withReason, type JudgedHour, type Rules } from './hours.ts';
+import { appLink, autoPicker, basis, covers, dayFrames, NOT_ASSESSED, today, weekday, type Api, type Options, type Place } from './forecast.ts';
+import { applied, cause, daysRanked, dayWindows, GROUND_GAP_M, judgeHour, localTime, lowVisibility, nearness, round, rulesOf, union, WINDOWS, withReason, type Goal, type JudgedHour, type Rules } from './hours.ts';
 import { directions, distanceKm, nearbyLaunches, spot, spotOf, type NearLaunch } from './launches.ts';
 import { ATTRIBUTION } from './resolve.ts';
 import type { LaunchClient } from './upstream.ts';
@@ -15,7 +14,7 @@ interface FindRequest extends Place {
   readonly radius_km?: number;
   readonly date?: string;
   readonly days?: number;
-  readonly goal?: Rules['goal'];
+  readonly goal?: Goal;
   readonly limits?: Rules['limits'];
   readonly between?: Rules['between'];
   readonly country?: string;
@@ -74,14 +73,6 @@ async function runWithLaunches(api: FindApi, latest: PinnedBuild, tile: Tile, re
   return null;
 }
 
-/** The frames of `date` a run maps hourly or has as outlook points, as the `point` tool sorts them, with their times; `tail` holds a map day's three-hourly points past the hourly map. */
-function dayFrames({ manifest }: PinnedBuild, date: string, timeZone: string) {
-  const mapped = new Set(renderedFrames(manifest).map(frame => frame.id));
-  const day = classifyForecastDays(manifest.frames, index => mapped.has(manifest.frames[index]!.id), timeZone).find(row => row.day === date);
-  const timed = (list: readonly number[]) => new Map(list.map(at => [at, Date.parse(manifest.frames[at]!.validTime)]));
-  if (!day || day.kind === 'dropped') return null;
-  return day.kind === 'map' ? { kind: day.kind, frames: timed(day.map), tail: timed(day.tail) } : { kind: day.kind, frames: timed([...day.map, ...day.tail]), tail: timed([]) };
-}
 type DayFrames = NonNullable<ReturnType<typeof dayFrames>>;
 const lastFrame = (day: DayFrames) => Math.max(...day.frames.values());
 
@@ -127,9 +118,12 @@ function tally(ids: readonly string[]): Record<string, number> {
   return Object.fromEntries([...counts].sort((a, b) => b[1] - a[1]));
 }
 
+/** The launches with a window, best first, and of equal ones the nearest. */
+const byWindow = (judged: readonly Judged[]) => judged.filter(item => item.windows.length).sort((a, b) => b.windows[0]!.score - a.windows[0]!.score || b.windows[0]!.hours - a.windows[0]!.hours || a.launch.distanceKm - b.launch.distanceKm);
+
 /** One run's launches on one day, best first. */
 function group(build: PinnedBuild, date: string, day: DayFrames, judged: readonly Judged[], place: Place, timeZone: string, rules: Rules, appOrigin: string) {
-  const usable = judged.filter(item => item.windows.length).sort((a, b) => b.windows[0]!.score - a.windows[0]!.score || b.windows[0]!.hours - a.windows[0]!.hours || a.launch.distanceKm - b.launch.distanceKm);
+  const usable = byWindow(judged);
   const listed: { item: Judged; also: NearLaunch[] }[] = [];
   for (const item of usable) {
     const near = listed.find(other => distanceKm(other.item.launch, item.launch) <= SAME_PLACE_KM);
@@ -144,7 +138,7 @@ function group(build: PinnedBuild, date: string, day: DayFrames, judged: readonl
     kept_out: tally(judged.flatMap(({ keptOut }) => keptOut ?? [])), launches_with_hazard_hours: tally(judged.flatMap(({ hazardHours, advisoryHours }) => [...Object.keys(hazardHours), ...'storm-risk' in advisoryHours ? ['storm-risk'] : []])),
     launches: listed.map(({ item, also }) => ({
       ...launchFacts(item, timeZone, light.start), wind_directions: directions(item.launch), also_within_3_km: also.slice(0, 5).map(launch => ({ name: launch.name, good: directions(launch).good, ...(launch.windEstimated ? { estimated_from_terrain: true } : {}) })),
-      ...(outlook ? { early_look: item.windows[0]!.shown } : { windows: [...item.windows].sort((a, b) => a.ms - b.ms).map(window => window.shown), ...(item.more ? { more_windows: item.more } : {}) }),
+      ...(outlook ? { early_look: item.windows[0]!.shown } : { windows: [...item.windows].sort((a, b) => a.ms - b.ms).map(window => window.shown), ...(item.more ? { more_windows: item.more } : {}), ...(item.windows[0]!.xc ? { xc: item.windows[0]!.xc } : {}) }),
       hazard_hours: item.hazardHours, caution_hours: item.cautionHours, advisory_hours: item.advisoryHours, low_cloud_hours: item.lowCloudHours, low_visibility_hours: item.lowVisibilityHours, unchecked_hours: item.uncheckedHours,
       ...appLink(appOrigin, build, item.launch, item.windows[0]!.validTime)
     })),
@@ -159,7 +153,7 @@ interface DayRead { readonly build: PinnedBuild; readonly date: string; readonly
 /** The `find` tool: the named launches around a place, ranked for each asked day by the window the forecast gives them. */
 export async function findLaunches(api: FindApi, request: FindRequest, { appOrigin, now: clock, signal }: Options) {
   const place = { lat: request.lat, lon: request.lon }, now = clock(), zone = resolveSiteTimeZone(place.lat, place.lon), timeZone = zone.timeZone, localToday = today(now, timeZone);
-  const radius = request.radius_km ?? 200, rules: Rules = { goal: request.goal ?? 'soaring', limits: request.limits, between: request.between }, dates = [request.date ?? localToday];
+  const radius = request.radius_km ?? 200, rules = rulesOf(request), dates = [request.date ?? localToday];
   while (dates.length < (request.days ?? 3)) dates.push(nextDay(dates.at(-1)!));
   const { launches: near, nearest } = await nearbyLaunches(appOrigin, place, radius, request.country?.toUpperCase(), signal);
   // A closed launch has no direction either, so one without is counted and never suggested. One that takes any wind is no slope.
@@ -167,7 +161,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
   const head = {
     now_utc: new Date(now).toISOString(),
     place: { ...place, time_zone: timeZone, time_zone_is_utc_fallback: zone.isUtcFallback, today: localToday },
-    goal: rules.goal, ...applied(rules), radius_km: radius, country: request.country?.toUpperCase() ?? null, launches_in_radius: near.length, launches_without_direction: near.length - known.length, attribution: ATTRIBUTION
+    goal: request.goal ?? 'soaring', ...applied(rules), radius_km: radius, country: request.country?.toUpperCase() ?? null, launches_in_radius: near.length, launches_without_direction: near.length - known.length, attribution: ATTRIBUTION
   };
   if (!first) {
     return { ...head, days: [], runs: {} as Record<string, never>, not_assessed: [], reason: near.length ? 'no_launch_with_known_direction' : 'no_launches_in_radius',
@@ -184,7 +178,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
     if (!light) lights.set(key, light = siteDay(date, timeZone, { lat, lon }));
     return light;
   };
-  const pick = autoPicker(api, place, signal, clock), tried = new Map<string, PinnedBuild | null>(), runs = new Map<string, { build: PinnedBuild; superseded: boolean }>();
+  const pick = autoPicker(api, place, signal, clock, rules.xc ? dates : []), tried = new Map<string, PinnedBuild | null>(), runs = new Map<string, { build: PinnedBuild; superseded: boolean }>();
   /** `date` from `latest`, or from the newest run before it with a launch file; null when the run does not reach the day. */
   const plan = async (latest: PinnedBuild, date: string, only?: ReadonlySet<NearLaunch>): Promise<DayRead | 'not_ready' | null> => {
     const wanted = dayFrames(latest, date, timeZone);
@@ -291,6 +285,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
     ...head,
     runs: Object.fromEntries([...runs].map(([id, { build, superseded }]) => [id, { ...basis(build, now), ...(superseded ? { newer_run_available: true } : {}) }])),
     not_assessed: FIND_NOT_ASSESSED,
+    ...(rules.xc ? daysRanked(plans.flatMap(({ date, own }) => own?.judged.length && own.day.kind === 'map' ? [{ date, model: own.build.manifest.model, xc: byWindow(own.judged)[0]?.windows[0]!.xc }] : [])) : {}),
     days
   };
 }

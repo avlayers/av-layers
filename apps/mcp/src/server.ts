@@ -42,7 +42,7 @@ const BOTH_ENDS = [(given: Sector) => (given.wind_from_deg === undefined) === (g
 const A_SECTOR = [(given: Sector) => given.wind_from_deg === undefined || given.wind_from_deg % 360 !== given.wind_to_deg! % 360, 'wind_from_deg and wind_to_deg are the same direction: give a sector'] as const;
 /** How point and find decide which hours count: one rule, one shape. */
 const RULES = {
-  goal: z.enum(['soaring', 'mellow', 'wind']).optional().describe('soaring (default): hours with thermal stars and lift above launch. mellow: calm air for students, tandems and sled rides, with wind under 15 km/h, gusts under 20 km/h and climb under 1.2 m/s. wind: enough steady wind on the face of a ridge, dune or coast, thermals not needed; needs limits.min_wind_kmh and a known facing'),
+  goal: z.enum(['soaring', 'xc', 'mellow', 'wind']).optional().describe('soaring (default): hours with thermal stars and lift above launch. xc: the same launch hours, days and launches ranked by how long and how strong the lift stays afterwards (which day, or from where, to go far). mellow: calm air for students, tandems and sled rides, with wind under 15 km/h, gusts under 20 km/h and climb under 1.2 m/s. wind: enough steady wind on the face of a ridge, dune or coast, thermals not needed; needs limits.min_wind_kmh and a known facing'),
   limits: strictArgs({
     min_wind_kmh: z.number().min(6).max(27).optional().describe('Mean 10 m wind, at least: what a ridge or coast site needs, often 15 for a paraglider. Ask the pilot'),
     max_wind_kmh: z.number().min(0).max(100).optional().describe('Mean 10 m wind, at most. The launch check still keeps out wind from 28 km/h'),

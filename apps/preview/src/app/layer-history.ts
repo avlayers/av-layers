@@ -1,6 +1,7 @@
 import type { DismissStack } from './dismiss-stack';
 import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
+import { syncSnowglobeBrowserUrl } from './snowglobe-state';
 
 type History = PreviewContext['history'];
 
@@ -20,6 +21,7 @@ export const layerPop = (history: History, popovers: Pick<DismissStack, 'closeTo
   if (kind === 'stale') return;
   if (kind === 'layer') popovers.closeTop(document.activeElement);
   ops.writeUrl('replace');
+  syncSnowglobeBrowserUrl();
   // Any layer still open holds again, after the entry below took the URL.
   if (kind === 'layer' && popovers.depth > 0) history.holdLayer();
 });

@@ -59,6 +59,7 @@ apply across all grids touched by a request.
 | Numeric wind & gusts | 32 MiB / 4,096-entry wind cache, 8 MiB GPU display lease, up to 12 foreground / 4 background requests per load (64-tile stripes <= 1 MiB); 2 MiB / 256-entry launch-gust cache | [client-wind-transport.ts](../packages/client/src/client-wind-transport.ts), [wind-deck.ts](../apps/preview/src/features/wind/wind-deck.ts), [launch-gust.ts](../apps/preview/src/features/sites/launch-gust.ts) |
 | Ridge | Up to 64 decoded terrain tiles (36.25 MiB) across both levels, a 1 MiB index on first refinement, one hour preparing at a time. Optional z11 reads cover up to 16 visible tiles after the selected view settles. Up to 32 indexed images including pending wind grids (14 B per sample) within 32 MiB or 20% of the background budget, whichever is smaller. One active RGBA image, ≤ 4096 px per edge. | [ridge-field.ts](../apps/preview/src/features/ridge/ridge-field.ts) |
 | Sky bitmaps (LRU) | Clouds <= 16.5 MiB (48 × 352×256 RGBA8); rain cuffs <= 9.19 MiB (48 × 224×224 RGBA8) | [cloud-layer.ts](../apps/preview/src/features/sky/cloud-layer.ts), [rain-cuff-layer.ts](../apps/preview/src/features/sky/rain-cuff-layer.ts) |
+| 3D basin (Snowglobe) | <= 16 Mercator tiles per pass across DEM, satellite, and ridge; <= 16 cached DEM tiles (<= 8 MiB), <= 16 cached site tiles, and <= 16 cached 3D frames (<= 17.5 MiB), freed on close; `MAX_WARM_DAYLIGHT_FRAMES = 8` (1 foreground frame on constrained links) | [snowglobe-view.tsx](../apps/preview/src/features/snowglobe/snowglobe-view.tsx), [snowglobe-tiles.ts](../apps/preview/src/features/snowglobe/snowglobe-tiles.ts), [snowglobe-data.ts](../apps/preview/src/features/snowglobe/snowglobe-data.ts) |
 
 Under memory pressure, lift mosaics evict parked views, then previews, then
 pending-release, then retained, keeping the active frame.
@@ -88,9 +89,8 @@ checks a small working set. Production coverage sizing remains in #401.
 `pnpm --filter @av/api build` fails above 785,000 B unminified `dist/index.js`
 or if classic zod enters the bundle.
 `pnpm --filter @av/mcp build` fails above 760,000 B minified `dist/index.js`
-(the MCP SDK brings classic zod; about 715,000 B with five tools; planned:
-`route` about 31 kB, `area` 12-15 kB, `compare` about 8 kB, the rest for
-smaller changes to the five).
+(the MCP SDK brings classic zod; about 753,000 B with six tools; planned:
+`route` and `compare`, which need a higher limit).
 `pnpm --filter @av/tiles build` fails above 32,000 B minified `dist/index.js`;
 [apps/tiles](../apps/tiles/src/index.ts) caps upstream tile bodies at 1 MiB,
 concurrent cold-miss leases at 96 per isolate under per-request `IoContext`
