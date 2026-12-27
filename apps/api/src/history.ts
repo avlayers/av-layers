@@ -18,6 +18,8 @@ interface KeptRuns {
   readonly complete: boolean;
 }
 
+/** A build ID's creation time, or undefined for a key publication never writes. */
+const createdAt = (id: string): string | undefined => { try { return new Date(buildIdTime(id)).toISOString(); } catch { return undefined; } };
 const notKept = (): never => fail(404, 'not-kept', 'This run is not kept');
 const invalid = (detail: string): never => fail(503, 'publication-invalid', detail);
 
@@ -36,12 +38,12 @@ export async function keptRuns(bucket: R2Bucket, model: ModelId, ctx: WaitContex
       .catch((error: unknown) => { throw storageFailure(error); });
     for (const { key } of listed.objects) {
       const name = key.slice(prefix.length), id = name.slice(0, name.indexOf('.')), suffix = name.slice(id.length);
-      if (!safeId(id) || !Number.isFinite(Date.parse(`${id.slice(0, 4)}-${id.slice(4, 6)}-${id.slice(6, 8)}`))) continue;
+      if (!createdAt(id)) continue;
       if (suffix === '.json.gz') manifested.add(id); else if (suffix === '.withdrawn') withdrawn.add(id);
     }
     if (listed.truncated) cursor = listed.cursor; else complete = true;
   }
-  const runs = [...manifested].filter(id => !withdrawn.has(id)).sort().map(buildId => ({ buildId, created: new Date(buildIdTime(buildId)).toISOString() }));
+  const runs = [...manifested].filter(id => !withdrawn.has(id)).sort().map(buildId => ({ buildId, created: createdAt(buildId)! }));
   return { model, from, runs, complete };
 }
 
