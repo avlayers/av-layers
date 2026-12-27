@@ -17,6 +17,11 @@ const foundFrom = (kind: Found['kind'], { name, region, lat, lon }: Site): Found
 });
 
 type Index = ReturnType<typeof decodeIndex>;
+/** Without the names that have the text only in the middle of a word, unless there are no others: `elf` is not for `Segelflugplatz`. */
+function goodOnes(ranked: readonly (readonly Site[])[]): readonly (readonly Site[])[] {
+  const better = ranked.slice(0, -1);
+  return better.some(({ length }) => length > 0) ? better : ranked;
+}
 function search({ sites, places }: Index, text: string, near: LatLon): readonly Found[] {
   const [x, y] = xy(near.lat, near.lon);
   const far = ({ lat, lon }: LatLon): number => {
@@ -29,7 +34,7 @@ function search({ sites, places }: Index, text: string, near: LatLon): readonly 
       .sort((a, b) => a.away - b.away)
       .map(({ site }) => site);
   const match = matchSites(sites, places, text, { priority: far });
-  const launches = match ? match.ranked.flatMap(nearest) : nearest(sites);
+  const launches = match ? goodOnes(match.ranked).flatMap(nearest) : nearest(sites);
   const towns = match?.towns.slice(0, MAX_TOWNS) ?? [];
   return [
     ...launches.slice(0, MAX - towns.length).map(site => foundFrom('launch', site)),

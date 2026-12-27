@@ -3,7 +3,7 @@ import { clamp, mix } from '@av/sky/math';
 import { drawing } from '@av/sky/svg';
 import { drawnScale } from '@av/tokens';
 import { blankAt, hatch } from '@av/ui';
-import { liftIn, type Bars } from '../core/bar.ts';
+import { liftIn, soonBars, type Bars } from '../core/bar.ts';
 import { barNumbers, hills, NUMBERS, signs, verdicts, type Row } from './hills.ts';
 import { weather } from './weather.ts';
 
@@ -23,7 +23,10 @@ interface StripStyle {
   readonly label?: number;
   readonly tail?: number;
 }
-export function strip(bars: Bars, w: number, h: number, style: StripStyle = {}): string {
+/** A day is empty while some of its hours are loading: the others would read as the only good ones. */
+const wholeDay = (bars: Bars): Bars => (bars.some(({ soon, height }) => soon && !height) ? soonBars() : bars);
+export function strip(day: Bars, w: number, h: number, style: StripStyle = {}): string {
+  const bars = wholeDay(day);
   const { left = 0, right = 0, top = 4, bottom = 0.5, sky = 0.5 } = style;
   const hour = (w - left - right) / bars.length;
   const floor = h - bottom - LINE.list;

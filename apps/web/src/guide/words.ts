@@ -270,8 +270,8 @@ export const NUMBERS: readonly (readonly [title: string, rows: readonly Row[]])[
 
 /* ---- map ---- */
 export const LAYER: Readonly<Record<Colour, Entry>> = {
-  climb: [CLIMB_RATE, 'Average core. Strongest cores: higher'],
-  top: [`${TOP_OF_LIFT}. MSL`],
+  climb: [`${CLIMB_RATE}. No colour: no lift`, 'Average core. Strongest cores: higher'],
+  top: [`${TOP_OF_LIFT}. MSL. No colour: no lift`],
   base: ['Cumulus base, MSL. No colour: no cumulus', BASE_ERROR],
   stars: ['Climb rate, top of lift and wind, 0 to 5', 'For comparing regions'],
   ridge: [
@@ -279,7 +279,10 @@ export const LAYER: Readonly<Record<Colour, Entry>> = {
     `Wind {height ${RIDGE.above}} AGL, {climb ${RIDGE.sink}} sink rate subtracted. No colour: lee, strong wind, stable air, night. Validated at one site`
   ],
   vertical: ['Warm: rising. Brown: sinking', 'Grid-cell mean: convergence, terrain, wave. Thermals not resolved'],
-  speed: ['At the altitude of the slider', 'Amber: marginal. Red: no-go'],
+  speed: [
+    'At the altitude of the slider',
+    `Amber and red: at the surface by your limits, above it from {wind ${ALOFT.care}} and {wind ${ALOFT.no}}`
+  ],
   gust: ['{height 10} AGL', 'Underestimated at exposed launches'],
   cape: [
     'Convective available potential energy, J/kg',

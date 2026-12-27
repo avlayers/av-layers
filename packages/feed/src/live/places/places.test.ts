@@ -222,6 +222,11 @@ describe('any other place', () => {
       ])
     );
     expect(valueOf(places.find('elf', near))?.map(({ kind, name }) => [kind, name])).toEqual([['launch', 'Elfer']]);
+    /* inside of a word only if there is nothing better */
+    expect(['e', 'zjoch'].map(text => valueOf(places.find(text, near))?.map(({ name }) => name))).toEqual([
+      ['Elfer'],
+      ['Kreuzjoch']
+    ]);
     expect(valueOf(places.find(' ', { lat: 47.15, lon: 11.3 }))?.map(({ name }) => name)).toEqual([
       'Kreuzjoch',
       'Elfer'

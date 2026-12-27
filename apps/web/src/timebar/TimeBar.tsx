@@ -16,7 +16,7 @@ import { slider, type Touch } from '../core/touch.ts';
 import { trendOf } from '../core/trend.ts';
 import { useBeat, useWidth } from '../parts/hooks.ts';
 import { passingArt } from './art.ts';
-import { Whose } from './Whose.tsx';
+import { nameRoom, Whose } from './Whose.tsx';
 import { FLOOR, HIGH, NIGHT } from './measures.ts';
 import { PlayButton } from './PlayButton.tsx';
 import { Rail } from './rail.ts';
@@ -154,7 +154,7 @@ export function TimeBar({ name = 'main' }: { readonly name?: Name }) {
         style={{ '--w': `${f(rail.dayW)}px` }}
       >
         <HoursOfDays rail={rail} />
-        <Whose x={0} y={1} width={rail.dayW * 0.4} />
+        <Whose x={0} y={1} width={nameRoom(rail.dayW)} />
         <Passing rail={rail} />
         <span class="marker" style={{ '--x': `${f(rail.x - 30)}px` }}>
           <Svg of={drawing('', { width: 60, height: HIGH, view: [-30, 0, 60, HIGH] }, rail.marker())} />

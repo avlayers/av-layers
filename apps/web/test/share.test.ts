@@ -198,6 +198,10 @@ describe('a shared forecast', () => {
       expect(words(), link).toBe('Your limits: wind 25, gusts 32 km/h');
     }
   });
+  it('opens on the page of the sender', async () => {
+    await open(`${shared('28,20')}&view=sounding`, 'shared-open');
+    expect([S.pane, S.page, S.full]).toEqual(['launch', 'sounding', null]);
+  });
   it('leaves a reader without own limits with the stricter ones, also after a reload, until there are own ones', async () => {
     const reload = async (): Promise<void> => {
       const address = writeLink(S, clockNow());

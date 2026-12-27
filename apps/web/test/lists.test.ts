@@ -87,6 +87,17 @@ describe('the launches', () => {
     await settle();
     expect(order()).toEqual(['copy-1', 'copy-0']);
   });
+  it('have no hills until their whole day is there', async () => {
+    const hills = (): number => findAll('.board-row .hill').length;
+    S.saved = [elfer];
+    /* the map has the open hour of the launch */
+    use(changed({ week: () => LOADING }));
+    await go('board', 'list:saved');
+    const before = [find('.board-row .mark').dataset['verdict'], hills()];
+    use(feed);
+    await settle();
+    expect([before, hills() > 0]).toEqual([['ok', 0], true]);
+  });
   it('with a warning are below those without, whatever their climb rate', async () => {
     use(climbing(() => [3, 1], { rain: 1 }));
     S.saved = copies(2);

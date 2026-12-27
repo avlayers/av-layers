@@ -1,26 +1,16 @@
 /** Installing the app: a button if the browser offers it, else the steps in its menu. */
-import type { ComponentChildren } from 'preact';
 import { Button, Icon } from '@av/ui';
 import { canSaveAreas } from '../../core/feed.ts';
 import { canInstall, install } from '../../core/install.ts';
 import { define } from '../../core/run.ts';
 import { PageHead } from '../../parts/Head.tsx';
 
-/** A button of the browser, as an illustration. */
-const BrowserButton = ({ children }: { readonly children: ComponentChildren }) => (
-  <span class="button">{children}</span>
-);
-const Then = () => <Icon id="next" bold />;
+const Then = () => <Icon id="next" size="sm" bold />;
 const OnApple = () => (
   <>
-    <BrowserButton>
-      <Icon id="share" size="lg" />
-    </BrowserButton>
+    Safari <Icon id="share" size="lg" />
     <Then />
-    <BrowserButton>
-      <Icon id="plus" size="lg" />
-      Add to Home Screen
-    </BrowserButton>
+    <Icon id="plus" size="lg" /> Add to Home Screen
   </>
 );
 const OneTap = () => (
@@ -31,11 +21,9 @@ const OneTap = () => (
 );
 const InMenu = () => (
   <>
-    <BrowserButton>
-      <Icon id="more" size="lg" bold />
-    </BrowserButton>
+    Browser menu <Icon id="more" size="lg" bold />
     <Then />
-    <BrowserButton>Install app</BrowserButton>
+    Install app
   </>
 );
 /** An iPad identifies itself as a Mac, but no Mac has a touch screen. */
@@ -53,7 +41,7 @@ export function Install() {
       <PageHead />
       <div class="install" data-scroll>
         <img src="/icons/icon-192.png" width="104" height="104" alt="" />
-        <b>{canSaveAreas() ? 'Works offline' : 'Opens in its own window'}</b>
+        <b>{canSaveAreas() ? 'Works offline' : 'Full screen, with its own icon'}</b>
         <p>
           <Steps />
         </p>

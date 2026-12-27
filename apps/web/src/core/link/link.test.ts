@@ -49,9 +49,10 @@ describe('a link', () => {
     expect(there({ site: { ...elfer, aloft: 2650.4 }, pane: 'launch' }).aloft).toBe(2650);
     expect(['', 'high', '-5', '12000'].map(aloft => readLink(`?aloft=${aloft}`).aloft)).toEqual(Array(4).fill(null));
   });
-  it('keeps the name of a place that is not listed', () => {
-    expect(there({ site: { ...elfer, kind: 'pin', name: 'Über dem See & Co' }, pane: 'launch' }).name).toBe(
-      'Über dem See & Co'
+  it('keeps the name of a launch and of any other place', () => {
+    const nameOf = (site: Partial<Spot>): string => there({ site: { ...elfer, ...site }, pane: 'launch' }).name;
+    expect([nameOf({}), nameOf({ kind: 'pin', name: 'Über dem See & Co' }), nameOf({ kind: 'pin', name: '' })]).toEqual(
+      ['Elfer', 'Über dem See & Co', '']
     );
   });
   it('keeps the layer, the overlays and the style of the wind', () => {

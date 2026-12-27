@@ -67,7 +67,8 @@ function placeParts(state: State): Parts {
   return {
     view: page ?? undefined,
     full: flag(page !== null && tall),
-    name: site.kind === 'pin' && site.name ? site.name : undefined,
+    /* also of a listed launch: it is shown while the launches load */
+    name: site.name || undefined,
     aloft: site.aloft === undefined ? undefined : String(Math.round(site.aloft)),
     site: placeId(site)
   };

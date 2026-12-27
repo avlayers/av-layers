@@ -1,5 +1,5 @@
 /** The coloured layers of the map: names, colours and number formats, for the picker, the key, the map and the marks. */
-import { launchBounds, signed, type Spot } from '@av/pilot';
+import { aloftBounds, launchBounds, signed, type Spot } from '@av/pilot';
 import { UNKNOWN, rises, RULES } from '@av/sky';
 import { overLimit, scales, type Scale } from '@av/tokens';
 import type { Assessment } from '../core/assessment.ts';
@@ -30,9 +30,10 @@ export type Colour = Exclude<LayerId, 'call'>;
 
 /** A scale in shares of a value, for this value. */
 const upTo = (value: number, scale: Scale): Scale => ({ ...scale, steps: scale.steps.map(share => share * value) });
-/** A scale of wind: blue up to the limit of the pilot, then the colours of a care and of a no at launch. */
+/** A scale of wind: blue up to a care, then the colours of a care and of a no: at launch for the surface, else in the air. */
 function windColours(what: 'wind' | 'gust'): Scale {
-  const [care, no] = launchBounds(limitsNow(), what);
+  const isAloft = what === 'wind' && S.map.height.kind !== 'surface';
+  const [care, no] = isAloft ? aloftBounds(limitsNow()) : launchBounds(limitsNow(), what);
   const { steps, colors } = upTo(care, scales[what]);
   return { steps: [...steps, care, no], colors: [...colors, overLimit.care, overLimit.no] };
 }

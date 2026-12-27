@@ -338,7 +338,8 @@
   .install > p {
     display: flex;
     align-items: center;
-    gap: var(--wm-space-xl);
+    gap: var(--wm-space-md);
+    font-size: var(--wm-text-lg);
   }
   .install > img {
     border-radius: var(--wm-radius-2xl);

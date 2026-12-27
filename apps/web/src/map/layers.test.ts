@@ -1,9 +1,10 @@
 import { beforeEach, expect, it } from 'vitest';
 import { DEFAULT_LIMITS, IMPERIAL, kmh, METRIC, windVerdict, type Spot, type Verdict } from '@av/pilot';
+import { verdictOf } from '@av/sky';
 import { overLimit, stepOf } from '@av/tokens';
 import { LOOSE, STRICT } from '../../../../packages/pilot/test/limits.ts';
 import type { Assessment } from '../core/assessment.ts';
-import { limitsNow } from '../core/limits.ts';
+import { limitsNow, strainNow } from '../core/limits.ts';
 import { reset, S } from '../core/state.ts';
 import { LAYERS } from './layers.ts';
 
@@ -39,4 +40,9 @@ it.each([METRIC, IMPERIAL])('colours wind and gusts like their verdict at launch
     expect(SPEEDS.filter(speed => shown('speed', speed) !== windVerdict(limitsNow(), speed))).toEqual([]);
     expect(SPEEDS.filter(speed => shown('gust', speed) !== windVerdict(limitsNow(), 0, speed))).toEqual([]);
   }
+});
+it('colours the wind at an altitude like the winds of a windgram', () => {
+  Object.assign(S, { limits: STRICT });
+  S.map.height = { kind: 'sea', metres: 2500 };
+  expect(SPEEDS.filter(speed => shown('speed', speed) !== verdictOf(strainNow()(speed)))).toEqual([]);
 });

@@ -6,7 +6,7 @@ import { missedMoment, missedText, momentText } from '../core/clock.ts';
 import { openPane } from '../core/navigation.ts';
 import { siteNow } from '../core/placeat.ts';
 import { define } from '../core/run.ts';
-import { S } from '../core/state.ts';
+import { launchPage, S } from '../core/state.ts';
 import { flyTo } from '../map/camera.ts';
 import { PageHead } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
@@ -65,8 +65,9 @@ export function Shared() {
   );
 }
 
+/** The launch on the page of the sender. */
 function open(): void {
-  openPane('launch');
+  openPane('launch', { page: launchPage(S) });
   if (S.site) flyTo(S.site.at, Math.max(S.map.k, PLACE_SCALE));
 }
 define({ 'shared-open': open });

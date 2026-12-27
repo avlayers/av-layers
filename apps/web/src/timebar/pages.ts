@@ -17,8 +17,9 @@ interface Page {
   readonly all: readonly number[];
   /** Why it has no data; null if it has. */
   readonly why: string | null;
-  /** Width of the hours, and for today the time it was drawn for. */
+  /** Width of the hours, and of the name over them, and for today the time it was drawn for. */
   readonly w: number;
+  readonly label: number;
   readonly now: number;
   readonly hours: string;
   readonly tab: string;
@@ -43,17 +44,19 @@ export class Pages {
   private open = 0;
   private first = 0;
   private w = 0;
+  private label = 0;
   private growth: { readonly from: Bars; readonly to: Bars; share: number } | null = null;
   /** `name` is that of the time bar. */
   constructor(name: string) {
     this.name = name;
   }
 
-  /** Draws what changed. `first` is the day of the first page, `w` the width of a day, `tabW` that of a tab. */
-  update(first: number, open: number, w: number, tabW: number): void {
+  /** Draws what changed. `first` is the day of the first page, `w` the width of a day, `tabW` that of a tab, `label` that of the name over a day. */
+  update(first: number, open: number, { w, tabW, label }: Readonly<Record<'w' | 'tabW' | 'label', number>>): void {
     this.first = first;
     this.open = open;
     this.w = w;
+    this.label = label;
     for (let i = 0; i < DAYS; i++) {
       const old = this.pages[i];
       const page = this.pageFor(i, old, tabW);
@@ -65,7 +68,7 @@ export class Pages {
     }
   }
   private pageFor(i: number, old: Page | undefined, tabW: number): Page {
-    const { w } = this;
+    const { w, label } = this;
     const day = this.first + i;
     const reading = dayBars(day);
     const bars = barsOf(reading);
@@ -74,6 +77,7 @@ export class Pages {
     const all = dayHours();
     if (
       old?.w === w &&
+      old.label === label &&
       old.day === day &&
       old.all === all &&
       old.why === why &&
@@ -82,7 +86,8 @@ export class Pages {
     )
       return old;
     const missing = why === null ? null : { id: `hours-${this.name}-${i}`, why };
-    return { day, bars, all, why, w, now, hours: dayArt(bars, w, day, missing), tab: tabArt(bars, tabW, missing) };
+    const hours = dayArt(bars, w, day, label, missing);
+    return { day, bars, all, why, w, label, now, hours, tab: tabArt(bars, tabW, missing) };
   }
   private grow(from: Bars, to: Bars): void {
     const growth = { from, to, share: 0 };
@@ -110,7 +115,8 @@ export class Pages {
   }
   hours(i: number): string {
     const isGrowing = this.growth !== null && i === this.open;
-    return isGrowing ? dayArt(this.shape(i), this.w, this.first + i, null) : (this.pages[i]?.hours ?? '');
+    if (!isGrowing) return this.pages[i]?.hours ?? '';
+    return dayArt(this.shape(i), this.w, this.first + i, this.label, null);
   }
   tab(i: number): string {
     return this.pages[i]?.tab ?? '';

@@ -19,6 +19,7 @@ import { EDGE, GUTTER } from '../paint/sheet.ts';
 import { markerArt } from './art.ts';
 import { FLOOR, NIGHT, tall } from './measures.ts';
 import { Pages } from './pages.ts';
+import { nameWidth } from './Whose.tsx';
 
 /** A drag that ends this close to an edge scrolls the days after this time, px and ms. */
 const RIM = 9;
@@ -97,7 +98,7 @@ export class Rail {
     const isNew = w !== this.w;
     const { open } = this;
     this.w = w;
-    this.pages.update(firstBarDay(), open, this.dayW, this.tabW);
+    this.pages.update(firstBarDay(), open, { w: this.dayW, tabW: this.tabW, label: nameWidth(this.dayW) });
     if (this.drag) return;
     const hour = shownHour();
     if (isNew || isStill()) {

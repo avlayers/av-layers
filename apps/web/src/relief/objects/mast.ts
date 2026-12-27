@@ -1,10 +1,10 @@
 /** The wind over the open launch: a mast with an arrow at every height, or in the view from launch one arrow ahead. */
 import { arrow, line, type FrameContext, type Vec3 } from '@av/map/relief';
-import { isLifting, windVerdict, type Spot } from '@av/pilot';
-import { isCalm, isLight, type Wind } from '@av/sky';
+import { isLifting, windVerdict, type Spot, type Verdict } from '@av/pilot';
+import { isCalm, isLight, verdictOf, type Wind } from '@av/sky';
 import { KMH, vector } from '@av/sky/math';
 import { liftColor, objects3d } from '@av/tokens';
-import { limitsNow } from '../../core/limits.ts';
+import { limitsNow, strainNow } from '../../core/limits.ts';
 import { momentOf, windBetween } from '../../paint/moment.ts';
 import type { Weather } from '../weather/index.ts';
 import { inked, windInk, type SceneObjects } from './shared.ts';
@@ -28,10 +28,15 @@ function heightsOf(foot: number, top: number): readonly number[] {
 }
 /** Length of an arrow, km at 1 km distance: without wind, for each km/h, and up to this many km/h. */
 const ARROW = { min: 0.07, perKmh: 0.0024, max: 60 };
+/** The wind at a height of the mast. */
+interface Blowing {
+  readonly z: number;
+  readonly wind: Wind;
+  readonly verdict: Verdict;
+}
 /** An arrow that starts on the mast, and its number. A calm wind has only the number. */
-function blow({ flat, marks }: SceneObjects, context: FrameContext, at: Vec3, z: number, wind: Wind): void {
+function blow({ flat, marks }: SceneObjects, context: FrameContext, at: Vec3, { z, wind, verdict }: Blowing): void {
   const { speed } = wind;
-  const verdict = windVerdict(limitsNow(), speed);
   const long = isCalm(speed) ? 0 : context.zoom * (ARROW.min + ARROW.perKmh * Math.min(speed * KMH, ARROW.max));
   const [east, north] = vector({ ...wind, speed: 1 });
   if (long) arrow(flat, at, [east, north], long, windInk(verdict), context);
@@ -47,9 +52,13 @@ export function mast(out: SceneObjects, context: FrameContext, spot: Spot, t: nu
   const top = Math.max(foot + MIN, lifts ? liftTop + OVER_LIFT : 0);
   const put = (z: number): Vec3 => world.toPoint(...spot.at, z);
   for (const ink of [INK.halo, INK.line]) line(flat, put(foot), put(top), ink, context);
-  for (const [i, z] of heightsOf(foot, top).entries()) {
-    const wind = i ? windBetween(spot, z, t) : moment.wind;
-    if (wind) blow(out, context, put(z), z, wind);
+  const [lowest, ...others] = heightsOf(foot, top);
+  const { wind: own, gust } = moment;
+  if (own)
+    blow(out, context, put(lowest!), { z: lowest!, wind: own, verdict: windVerdict(limitsNow(), own.speed, gust) });
+  for (const z of others) {
+    const wind = windBetween(spot, z, t);
+    if (wind) blow(out, context, put(z), { z, wind, verdict: verdictOf(strainNow()(wind.speed)) });
   }
   if (lifts) {
     marks.push({ kind: 'top', at: put(liftTop), z: liftTop, climb });

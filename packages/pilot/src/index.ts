@@ -65,6 +65,7 @@ export {
   ALOFT,
   FAR_OVER,
   airCall,
+  aloftBounds,
   call,
   checkOf,
   isFlyable,

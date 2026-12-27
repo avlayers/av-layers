@@ -42,11 +42,15 @@ export const windVerdict = (limits: Limits, speed: number, gust: number | null =
 /** The speeds from which wind or gusts at launch are a care, and a no, m/s. */
 export const launchBounds = (limits: Limits, what: keyof typeof HARD_LIMITS): readonly [care: number, no: number] =>
   overAndFar(limits[what], limits, HARD_LIMITS[what]);
-/** A wind in the air relative to the speeds of `ALOFT`, the same at every height. */
+/** The same for a wind in the air: the speeds of `ALOFT` as they are displayed, at every height. */
+export const aloftBounds = (limits: Limits): readonly [care: number, no: number] => [
+  shownFrom(ALOFT.care, limits),
+  shownFrom(ALOFT.no, limits)
+];
 export const strainAloft =
   (limits: Limits): Strain =>
   speed =>
-    strainIn(speed, [shownFrom(ALOFT.care, limits), shownFrom(ALOFT.no, limits)]);
+    strainIn(speed, aloftBounds(limits));
 
 /** Whether the wind direction suits the launch. */
 function direction({ wind, fit }: Facts): Known {

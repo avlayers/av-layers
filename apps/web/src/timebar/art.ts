@@ -16,8 +16,8 @@ interface Missing {
   readonly id: string;
   readonly why: string;
 }
-/** The hours of one day. */
-export function dayArt(bars: Bars, w: number, day: number, missing: Missing | null): string {
+/** The hours of one day. A name covers the first `label` px of its sky. */
+export function dayArt(bars: Bars, w: number, day: number, label: number, missing: Missing | null): string {
   const hour = w / bars.length;
   const row: Row = { x0: 0, w: hour, floor: FLOOR, tall };
   const hours = missing
@@ -26,7 +26,7 @@ export function dayArt(bars: Bars, w: number, day: number, missing: Missing | nu
     : weather(bars, 0, hour, 0, FLOOR) +
       hills(bars, row) +
       verdicts(bars, row, LINE) +
-      signs(bars, row, { foot: NUMBERS }) +
+      signs(bars, row, { foot: NUMBERS, label }) +
       barNumbers(bars, hour, { y: FLOOR - 4, size: 'xs' });
   const now = nowT();
   const over = clamp(offsetOf(hourOf(now)) * hour, 0, w);
