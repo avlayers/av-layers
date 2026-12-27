@@ -10,7 +10,8 @@ interface WindMarks {
   readonly hours: readonly number[];
   readonly heights: readonly number[];
 }
-export function paintWind({ airs }: Day, place: Place, { x, y, strain }: Frame, marks: WindMarks): string {
+type Scales = Pick<Frame, 'x' | 'y' | 'strain'>;
+export function paintWind({ airs }: Day, place: Place, { x, y, strain }: Scales, marks: WindMarks): string {
   const { hours, heights } = marks;
   const mark = ({ hour }: Air, t: number, z: number): string => {
     const wind = windAt(hour, z);

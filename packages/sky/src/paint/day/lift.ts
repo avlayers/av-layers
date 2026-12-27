@@ -3,7 +3,6 @@ import { dryTopOf, type Mixed } from '../../climb.ts';
 import type { Feature } from '../../day/index.ts';
 import { f, mix, smoothstep } from '../../math.ts';
 import type { Air } from '../../read/index.ts';
-import { drawnShare } from '../../rules.ts';
 import { climbArrows, through, type Pt } from '../../shapes/index.ts';
 import { circle, path } from '../../svg.ts';
 import { paintLift, type LiftColumn } from '../lift.ts';
@@ -45,9 +44,9 @@ function columnsOf({ start, end, at, detail }: Paper, feature: Feature<'lift'>):
   });
 }
 
-/** The top of the lift through the hours. It is lower where little rises, so the line has no steps. */
+/** The top of the lift through the hours. */
 const topsOf = ({ y, at }: Paper, feature: Feature): readonly Pt[] =>
-  feature.hours.map((hour, i): Pt => [at(hour), y(mix(feature.lo[i], feature.hi[i], drawnShare(feature.values[i])))]);
+  feature.hours.map((hour, i): Pt => [at(hour), y(feature.hi[i])]);
 /** An arrow at the edge of the sheet where the top of the lift is above it. */
 function beyond({ at, hi, big }: Paper, feature: Feature): string {
   const peak = feature.hi.indexOf(Math.max(...feature.hi));

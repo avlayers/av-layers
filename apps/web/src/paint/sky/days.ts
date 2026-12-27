@@ -18,7 +18,7 @@ import type { Paper } from './paper.ts';
 /** Three days have only what tells them apart. */
 const DETAILS: Readonly<Record<Span, Frame['detail']>> = { 1: 'full', 3: 'days' };
 /** The frame of a day, by the position of its hours. */
-export function frameOf({ spot, scale, y }: Paper, x: (hour: number) => number, id: string, span: Span): Frame {
+function frameOf({ spot, scale, y }: Paper, x: (hour: number) => number, id: string, span: Span): Frame {
   const { lo, hi } = scale;
   const edges = { from: firstHour() - 0.5, to: lastHour() + 0.5 };
   const { isotherms } = format();

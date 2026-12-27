@@ -88,14 +88,11 @@ const openedAt = (open: number): number => smoothstep(0.4, 0.85, open);
 /** Lines, numbers and marks on the weather. A day that comes in has no marks yet. */
 function marks({ paper, shot, camera, before, days }: Scene): string {
   const { open, shown } = shot;
-  const ofDay = (): string => (before ? '' : dayWinds(paper, camera, ID, shot));
+  const ofDay = (): string => (before ? '' : dayWinds(paper, camera, shot));
   return (
     faded([
       [smoothstep(0.35, 0.95, open), axis(paper, GUTTER) + launchLine(paper, GUTTER + 2)],
-      [
-        openedAt(open),
-        roofs(paper) + (shown.span === 1 ? ofDay() : inField('sky-names', marksOn(paper, camera, days, ID)))
-      ]
+      [openedAt(open), roofs(paper) + (shown.span === 1 ? ofDay() : inField('sky-names', marksOn(paper, camera, days)))]
     ]) + (open > 0.98 && !paper.spot.flat ? axisButton(paper, GUTTER - 3) : '')
   );
 }

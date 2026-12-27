@@ -12,10 +12,9 @@ import { dayLabel } from '../../core/clock.ts';
 import { cursorOver } from '../../core/cursor.ts';
 import { format, heightText } from '../../core/format.ts';
 import { dayHours } from '../../core/time.ts';
-import { airOfDay, placeOf } from '../place.ts';
+import { airOfDay, placeOf, strainAt } from '../place.ts';
 import { ring, timeLine } from '../sheet.ts';
 import type { Camera, Shot } from './camera.ts';
-import { frameOf } from './days.ts';
 import { climbChip, climbRow, coverRow, groundNumber, warmthRow } from './edges.ts';
 import { hourStep, windHeights, type Paper } from './paper.ts';
 
@@ -30,7 +29,7 @@ export const sideAt = (hour: number): 1 | -1 => (hour > TURNS_AT ? -1 : 1);
 /** Columns this close to the time line are left out, on the free side and on the side with the wind of the hour, px. */
 const FREE = { beside: 26, ladder: 70 };
 /** The wind of a day, at every hour and height that has room. The first hours have the labels of the isotherms. */
-export function dayWinds(paper: Paper, camera: Camera, id: string, { day, hour }: Pick<Shot, 'day' | 'hour'>): string {
+export function dayWinds(paper: Paper, camera: Camera, { day, hour }: Pick<Shot, 'day' | 'hour'>): string {
   const { spot } = paper;
   const x = camera.xOf(day);
   const isFree = (at: number): boolean => {
@@ -39,10 +38,15 @@ export function dayWinds(paper: Paper, camera: Camera, id: string, { day, hour }
   };
   const every = hourStep(x(1) - x(0));
   const hours = dayHours().filter((at, i) => i > 1 && i % every === 0 && isFree(at));
-  return paintWind(airOfDay(spot, day), placeOf(spot), frameOf(paper, x, id, 1), {
-    hours,
-    heights: windHeights(paper)
-  });
+  return paintWind(
+    airOfDay(spot, day),
+    placeOf(spot),
+    { x, y: paper.y, strain: strainAt(spot) },
+    {
+      hours,
+      heights: windHeights(paper)
+    }
+  );
 }
 /** Clouds and climb rates above the hours of a day, and temperatures below them. */
 export function dayRows({ spot, h }: Paper, { xOf }: Camera, day: number): string {
@@ -82,16 +86,21 @@ function topNumber(paper: Paper, { within, wide }: Camera, best: Best): string {
   const look = { size: 'sm', anchor: 'middle', lift: liftStep(best.climb) } as const;
   return words('number', at, topAt(paper, best), text, look);
 }
-function dayBeside(paper: Paper, camera: Camera, id: string, day: number): string {
+function dayBeside(paper: Paper, camera: Camera, day: number): string {
   const { spot, y } = paper;
   const { within, wide } = camera;
   const { short, number } = dayLabel(day);
   const best = bestOf(spot, day);
   const isFree = (z: number): boolean => !best || Math.abs(y(z) - topAt(paper, best)) > WIND_BESIDE;
-  const winds = paintWind(airOfDay(spot, day), placeOf(spot), frameOf(paper, within, id, 3), {
-    hours: [MIDDAY],
-    heights: windHeights(paper).filter(isFree)
-  });
+  const winds = paintWind(
+    airOfDay(spot, day),
+    placeOf(spot),
+    { x: within, y, strain: strainAt(spot) },
+    {
+      hours: [MIDDAY],
+      heights: windHeights(paper).filter(isFree)
+    }
+  );
   const name = words('day-name', NAME.beside, NAME.y, `${short} ${number}`, { size: 'sm' });
   const shown = HOURS.filter(hour => dayHours().includes(hour));
   const hours = shown.map(hour => groundNumber(within(hour), paper.h, String(hour))).join('');
@@ -100,5 +109,5 @@ function dayBeside(paper: Paper, camera: Camera, id: string, day: number): strin
   const chip = climbChip(wide - NAME.beside - shapes.widthOf(climb, 'xs') / 2 - 4, climb, best.climb, wide);
   return winds + name + hours + chip + topNumber(paper, camera, best);
 }
-export const marksOn = (paper: Paper, camera: Camera, days: readonly number[], id: string): string =>
-  days.map(day => placed({ x: camera.leftOf(day) }, dayBeside(paper, camera, `${id}${day}`, day))).join('');
+export const marksOn = (paper: Paper, camera: Camera, days: readonly number[]): string =>
+  days.map(day => placed({ x: camera.leftOf(day) }, dayBeside(paper, camera, day))).join('');

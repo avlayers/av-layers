@@ -33,7 +33,7 @@ export { paintField } from './paint/field.ts';
 export { paintLift, type LiftColumn } from './paint/lift.ts';
 export { paintColumn, type Column } from './paint/column.ts';
 export { featuresAt, probe, type Found } from './probe.ts';
-export { drawnShare, isCalm, isCeiling, isStormy, isWet, rises, RULES } from './rules.ts';
+export { isCalm, isCeiling, isStormy, isWet, rises, RULES } from './rules.ts';
 export type { Wind } from './math.ts';
 export { sideOf, type Fit } from './slope.ts';
 export { verdictOf, type Strain } from './strain.ts';

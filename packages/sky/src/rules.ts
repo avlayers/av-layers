@@ -4,7 +4,6 @@
  */
 import { SINK_RATE_MPS } from '@av/soaring/velocity';
 import { scales } from '@av/tokens';
-import { smoothstep } from './math.ts';
 
 export const RULES = {
   /** Least net climb rate in which a glider climbs, m/s: the first colour. (av: without the sink rate) */
@@ -101,7 +100,5 @@ export const isCalm = (speed: number): boolean => speed < CALM;
 export const isCeiling = (cover: number): boolean => cover > RULES.coverBroken;
 /** Whether lift is strong enough to climb. */
 export const rises = (climb: number | null | undefined): climb is number => (climb ?? 0) >= RULES.climbMin;
-/** The share of its height at which the top of the lift is drawn. It is lower only where nothing rises, so its line has no steps. */
-export const drawnShare = (climb: number): number => smoothstep(0.1, RULES.climbMin, climb);
 export const isWet = (rain: number | null | undefined): rain is number => (rain ?? 0) > RULES.rainMin;
 export const isStormy = (storm: number | null | undefined): boolean => (storm ?? 0) >= RULES.storm;

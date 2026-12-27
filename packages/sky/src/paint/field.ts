@@ -29,9 +29,7 @@ import type { NowFrame } from './now/index.ts';
 import { launchWindOf, liftNumber, lightOf, part, windNumber, type LaunchWind, type Light } from './now/scene.ts';
 
 interface FieldFrame extends NowFrame {
-  /** Heights above the ground with a line and a number, m. */
-  readonly rungs?: readonly number[];
-  /** The number of a rung. `height` takes metres above the sea, this one metres above the ground. */
+  /** The number of a height above the ground. `height` takes metres above the sea, this one metres above the ground. */
   readonly rung?: (metres: number) => string;
   /** With a winch, a tow line and a wing on it. */
   readonly tow?: boolean;
@@ -46,6 +44,7 @@ interface Field extends Light {
   readonly foot: number;
   /** Upper edge of the picture, m above the ground. */
   readonly roof: number;
+  /** Heights above the ground with a line and a number, m. */
   readonly rungs: readonly number[];
   /** Tows are into the wind, so in the picture it blows from the winch on the right. */
   readonly wind: LaunchWind;
@@ -64,7 +63,7 @@ function fieldOf(air: Air, place: Place, frame: FieldFrame): Field {
     ground: place.launch,
     foot,
     roof,
-    rungs: frame.rungs ?? (tall ? [1000, 700, 500, 300, 150, 50] : [500, 300, 150, 50]),
+    rungs: tall ? [1000, 700, 500, 300, 150, 50] : [500, 300, 150, 50],
     wind: launchWindOf(air, place, frame),
     y: metres => foot - 2 - clamp(metres / roof, 0, 1.4) ** 0.82 * (foot - 14)
   };
