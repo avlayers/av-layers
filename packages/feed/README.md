@@ -16,9 +16,9 @@ Every method returns a [`Reading`](src/reading.ts) at once: `ready` with a
 value, `loading`, or `blank` with a reason. Call it again after each
 notification. It returns the same object until the data change.
 
-Call `beginDraw()` before every draw of the page. The feed keeps what was read
-since the last one, loads it from a newer run before it uses that run, and
-cancels the rest.
+Call `beginDraw()` before every draw of the page. The feed loads what a draw has
+read from a newer run before it uses that run, and cancels requests that the
+draw has not read. So read data in every draw, not only in a timer.
 
 - [feed.ts](src/feed.ts): the interface. Heights are in m, speeds in m/s, times
   in epoch ms. `clock` converts them to the hours of a place.
@@ -27,8 +27,10 @@ cancels the rest.
   requests.
 - [live/server.ts](src/live/server.ts): limits for parallel requests and memory.
 - [live/air.ts](src/live/air.ts): converts a profile of the API to an `Hour`.
+- [live/launches.ts](src/live/launches.ts): one hour at the launches of a view. A
+  few are read like their pages, many from the tiles of the map.
 - [live/maps/](src/live/maps/index.ts): map layers, wind, contours and hours from
-  tiles. Only these files know the names of the layers in the API.
+  tiles.
 - [`@av/sample`](../sample/README.md) implements the same interface with invented
   data.
 

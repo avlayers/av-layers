@@ -20,7 +20,7 @@ import {
 import type { Moment } from '../frames.ts';
 import { NoResponse } from '../network.ts';
 import { DELAY_MS, type Load, type RequestCache } from '../requests.ts';
-import { runsWith, type LiveRun, type RunAtMoment, type Runs } from '../runs/index.ts';
+import { nameOf, runsWith, type LiveRun, type RunAtMoment, type Runs } from '../runs/index.ts';
 import { viewOf, type View } from '../view.ts';
 import { createLoaders, type TileServer } from './loaders.ts';
 import { loadRetained, type Hold, type Retained } from './retained.ts';
@@ -125,11 +125,7 @@ async function loadAnswer<T>(
 
 export function createMapSource(options: MapSourceOptions) {
   const { api, requests, runs, clockOf, source } = options;
-  const frameOf = ({ run, moment }: RunAtMoment, ms: number): MapFrame => {
-    /* the phone can lack tiles of the same run, so its answers are not used for those of the server */
-    const name = [run.build.manifest.buildId, run.isStored ? 'stored' : '', moment.now.id, moment.next.id].join('|');
-    return { run, moment, at: ms, name };
-  };
+  const frameOf = (at: RunAtMoment, ms: number): MapFrame => ({ ...at, at: ms, name: nameOf(at) });
   /** The finest run with maps for a moment. Runs that have the whole day come first. If it lacks the layer, another one that has it. */
   function frameAt(
     place: LatLon,

@@ -1,0 +1,153 @@
+import { beforeEach, expect, it, vi } from 'vitest';
+import { ApiClient, type PinnedBuild } from '@av/client';
+import { LAYERS, type LayerId } from '@av/contracts/layers';
+import type { LatLon } from '@av/pilot';
+import type { Hour } from '@av/sky';
+import { buildOf, CYCLE, firstHours, frameOf, HOUR, NOW, PLACE, valid } from '../../test/served.ts';
+import { until } from '../../test/until.ts';
+import { clockAt } from '../clock.ts';
+import { blank, lackOf, ready, unserved, valueOf } from '../reading.ts';
+import { createPlaceHours, type PlacesAt } from './placehours.ts';
+import { RequestCache } from './requests.ts';
+import type { Runs } from './runs/index.ts';
+import { runFrom, type LiveRun } from './runs/run.ts';
+import { createSeries } from './series.ts';
+import { createWeeks, type Weeks } from './weeks.ts';
+
+const VIENNA = clockAt('Europe/Vienna', NOW);
+const LIFT: readonly LayerId[] = ['usable-lift-msl', 'usable-lift-agl'];
+/** Cells of a quarter degree, and maps of the lift for the first three days. */
+const { manifest, ...pinned } = buildOf({
+  ...{ model: 'gfs', id: 'gfs', cycle: CYCLE },
+  ...{ hours: firstHours(150), shown: 72 }
+});
+const [native] = manifest.surfaces;
+const BUILD = {
+  ...pinned,
+  manifest: {
+    ...manifest,
+    surfaces: [
+      { ...native, profiles: { levelCount: 3, groups: [] } },
+      { ...native, kind: 'fine', layers: LIFT }
+    ],
+    descriptors: { ...manifest.descriptors, layers: LAYERS, maxSampleValues: 256 }
+  }
+} as unknown as PinnedBuild;
+const RUN = runFrom(BUILD, () => NOW);
+/** An hour with maps, and one after the last of them. */
+const [NOON, LATER] = [CYCLE + 11 * HOUR, CYCLE + 100 * HOUR];
+const EXCLUDED = { status: 'outside-domain', value: null };
+
+/** The wind at the place itself is stronger than the one of its cell. */
+const atPlace = (id: string, { lat }: LatLon) => {
+  const { layers } = frameOf(id, { 'wind-10m-u': valid(lat - 50), 'usable-lift-msl': valid(2400) });
+  return { id, layers: Object.fromEntries(['wind-10m-u', 'usable-lift-msl'].map(layer => [layer, layers[layer]])) };
+};
+type Frames = readonly string[];
+let isOutside = false;
+const client = new ApiClient({ baseUrl: 'https://api.test', now: () => NOW });
+const profile = vi.fn(async (_: unknown, { frames }: LatLon & { readonly frames: Frames }) => ({
+  frames: frames.map(id => (isOutside ? { ...frameOf(id), layers: { 'sfc-temp-c': EXCLUDED } } : frameOf(id)))
+}));
+const samples = vi.fn(async (_: unknown, { points, frames }: { points: readonly LatLon[]; frames: Frames }) => ({
+  points: points.map((place, index) => ({ index, sample: { frames: frames.map(id => atPlace(id, place)) } }))
+}));
+const sample = async (_: unknown, { frames, ...place }: LatLon & { frames: Frames }) => ({
+  frames: frames.map(id => atPlace(id, place))
+});
+Object.assign(client, { profile, samples, sample });
+beforeEach(() => {
+  isOutside = false;
+  for (const calls of [profile, samples]) calls.mockClear();
+});
+
+interface World {
+  readonly run?: LiveRun;
+  readonly day?: Weeks['day'];
+}
+function start({ run = RUN, day = vi.fn() }: World = {}) {
+  const requests = new RequestCache();
+  const runs = { chain: () => ready([run]), leaveOut: vi.fn() } as unknown as Runs;
+  const { areFew, hoursAt } = createPlaceHours({ api: client, requests, runs, weeks: { day }, clockOf: () => VIENNA });
+  const asked = (places: readonly LatLon[], ms: number): PlacesAt => ({
+    ...{ places, ms, choice: { model: null } },
+    ...{ reader: 'map', repeat() {} }
+  });
+  const read = (ms: number, ...places: readonly LatLon[]) => hoursAt(asked(places, ms));
+  /** The hours once they have loaded. */
+  const loaded = (ms: number, ...places: readonly LatLon[]): Promise<readonly Hour[]> =>
+    until(() => {
+      const hours = read(ms, ...places);
+      expect(hours.map(hour => valueOf(hour)?.validAt)).toEqual(places.map(() => ms));
+      return hours.map(hour => valueOf(hour)!);
+    });
+  const weeks = createWeeks(createSeries(client, requests, runs.leaveOut), runs, () => VIENNA);
+  return { read, loaded, weeks, areFew: (places: readonly LatLon[]) => areFew(asked(places, NOON)), runs };
+}
+const row = (count: number) => Array.from({ length: count }, (_, i) => ({ lat: 47, lon: i / 4 }));
+
+it('is the hour of the page of the place, with and without a map of the lift', async () => {
+  const { loaded, weeks } = start();
+  for (const ms of [NOON, LATER]) {
+    const page = await until(() => {
+      const hour = valueOf(weeks.week(PLACE, { model: null }))?.at(ms);
+      expect(hour).toBeTruthy();
+      return hour;
+    });
+    expect((await loaded(ms, PLACE))[0]).toEqual(page);
+  }
+});
+it('loads a cell of the model once for all places in it, and the values of all places in one request', async () => {
+  const { loaded } = start();
+  const places = [PLACE, { lat: 47.05, lon: 11.2 }, { lat: 47.3, lon: 11.3 }];
+  const hours = await loaded(NOON, ...places);
+  expect(hours.map(({ u }) => u)).toEqual(places.map(({ lat }) => lat - 50));
+  expect(profile.mock.calls.map(([, { lat, lon, frames }]) => [lat, lon, frames])).toEqual([
+    [47, 11.25, ['f11']],
+    [47.25, 11.25, ['f11']]
+  ]);
+  /* another view needs only what is new in it */
+  const beside = { lat: 47.31, lon: 11.31 };
+  await loaded(NOON, places[2]!, beside);
+  expect([samples.mock.calls.map(([, { points }]) => points), profile.mock.calls.length]).toEqual([
+    [places, [beside]],
+    2
+  ]);
+});
+it('is missing if the values of the places cannot be loaded', async () => {
+  samples.mockRejectedValueOnce(new Error('503'));
+  const { read } = start();
+  read(NOON, PLACE);
+  await until(() => {
+    expect(read(NOON, PLACE)).toEqual([blank('failed')]);
+  });
+});
+it('leaves out the last places if they are in too many cells', () => {
+  const { read } = start();
+  const states = read(LATER, ...row(130)).map(({ state }) => state);
+  expect(states.lastIndexOf('loading') + 1).toBe(states.indexOf('blank'));
+  expect(read(LATER, ...row(130)).at(-1)).toEqual(unserved('map-days'));
+  expect(profile.mock.calls.length).toBeLessThanOrEqual(states.indexOf('blank'));
+});
+it('is for few cells, however many places are in them, and not for the tiles of a saved area', () => {
+  const { areFew } = start();
+  const near = Array.from({ length: 200 }, (_, i) => ({ lat: 47, lon: 11 + i / 1000 }));
+  expect([areFew([]), areFew(near), areFew(row(130))]).toEqual([true, true, false]);
+  expect(start({ run: { ...RUN, isStored: true } }).areFew([PLACE])).toBe(false);
+});
+it('has the forecast of a saved area without a request', () => {
+  const saved = { gust: 4 } as Hour;
+  const day = vi.fn(() => ready({ at: () => saved, run: () => null }));
+  const { read } = start({ run: { ...RUN, isStored: true }, day });
+  expect([read(LATER, PLACE), profile.mock.calls.length]).toEqual([[ready(saved)], 0]);
+});
+it('is blank after the end of the run, and reports a place that the model excludes', async () => {
+  const short = buildOf({ model: 'gfs', id: 'short', cycle: CYCLE, hours: [1, 2] });
+  expect(start({ run: { ...RUN, build: short } }).read(LATER, PLACE)).toEqual([blank('outside')]);
+  isOutside = true;
+  const { read, runs } = start();
+  expect(read(LATER, PLACE).map(lackOf)).toEqual([{ state: 'loading' }]);
+  await until(() => {
+    expect(runs.leaveOut).toHaveBeenCalledWith(RUN, PLACE);
+  });
+});

@@ -45,6 +45,9 @@ export interface RunAtMoment {
   readonly run: LiveRun;
   readonly moment: Moment;
 }
+/** Key of a run and its frames. The phone can lack parts of the same run, so its answers are not used for those of the server. */
+export const nameOf = ({ run: { build, isStored }, moment: { now, next } }: RunAtMoment): string =>
+  [build.manifest.buildId, isStored ? 'stored' : '', now.id, next.id].join('|');
 /** The runs that have a moment. Those with the whole day come before those that end within it. */
 export function runsWith(chain: readonly LiveRun[], ms: number, clock: Clock): readonly RunAtMoment[] {
   const midnight = Math.floor(clock.t(ms) / 24) * 24;

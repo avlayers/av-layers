@@ -4,9 +4,9 @@ import type { Hour } from '@av/sky';
 import { slope } from '../../../pilot/test/noon.ts';
 import type { Standing } from '../feed.ts';
 import { blank, lackOf, LOADING, ready, unserved, type Reading } from '../reading.ts';
-import type { CellHours } from './cellhours.ts';
 import { createLaunchHours } from './launches.ts';
 import type { Maps } from './maps/index.ts';
+import type { PlaceHours } from './placehours.ts';
 import type { Places } from './places/index.ts';
 
 const BEST = { model: null };
@@ -22,18 +22,15 @@ interface World {
   /** The response of a run for a group of places. */
   readonly answer?: (run: string) => Reading<(place: Standing) => Hour | null | undefined>;
   readonly frame?: (place: Standing) => Reading<{ readonly name: string }>;
-  /** After the last hour of the maps. */
-  readonly beyond?: CellHours;
+  /** The hours like on the page of a place. */
+  readonly single?: Partial<PlaceHours>;
 }
-const NOTHING: CellHours = () => () => blank('outside');
-function hoursOver(
-  all: readonly Spot[],
-  { answer = run => ready(() => hourOf(run)), frame, beyond = NOTHING }: World = {}
-) {
+const MANY: PlaceHours = { areFew: () => false, hoursAt: ({ places }) => places.map(() => blank('outside')) };
+function hoursOver(all: readonly Spot[], { answer = run => ready(() => hourOf(run)), frame, single }: World = {}) {
   const hours = vi.fn(({ frame: { name } }: Parameters<Maps['hours']>[0]) => answer(name));
   const maps = { frameAt: frame ?? ((place: Standing) => ready({ name: runAt(place) })), hours } as unknown as Maps;
   const places = { launches: () => ready(all), isLost: ({ id }: Spot) => id === 'lost' } as unknown as Places;
-  return { ...createLaunchHours(places, () => maps, beyond), hours };
+  return { ...createLaunchHours(places, { maps: () => maps, single: { ...MANY, ...single } }), hours };
 }
 const byId = (reading: Reading<ReadonlyMap<string, Hour | null>>) =>
   reading.state === 'ready' ? Object.fromEntries(reading.value) : reading;
@@ -60,19 +57,35 @@ it('returns loaded launches while another run is loading, and null without a for
   expect(byId(none.launchHours(VIEW, 7, BEST))).toEqual({ low: null });
   expect(byId(hoursOver([]).launchHours(VIEW, 7, BEST))).toEqual({});
 });
-it('reads the hours after the last map from the cells of the model, the middle of the map first', () => {
+it('reads the hours after the last map like on the pages, the middle of the map first', () => {
   const frame = (place: Standing) => (place.lat < 47 ? ready({ name: 'arome' }) : unserved('map-days'));
-  const beyond = vi.fn<CellHours>(
-    () =>
-      ({ lat }) =>
-        ready(lat === high.lat ? null : hourOf('cell'))
+  const page = vi.fn<PlaceHours['hoursAt']>(({ places }) =>
+    places.map(({ lat }) => ready(lat === high.lat ? null : hourOf('page')))
   );
-  const { launchHours, hoursAt } = hoursOver([low, high, fine], { frame, beyond });
-  expect(byId(launchHours(VIEW, 7, BEST))).toEqual({ low: hourOf('cell'), high: null, fine: hourOf('arome') });
-  expect(hoursAt([high, fine, low], 7, BEST)).toEqual(ready([null, hourOf('arome'), hourOf('cell')]));
+  const { launchHours, hoursAt } = hoursOver([low, high, fine], { frame, single: { hoursAt: page } });
+  expect(byId(launchHours(VIEW, 7, BEST))).toEqual({ low: hourOf('page'), high: null, fine: hourOf('arome') });
+  expect(hoursAt([high, fine, low], 7, BEST)).toEqual(ready([null, hourOf('arome'), hourOf('page')]));
   const away = ({ at: [x, y] }: Spot): number => Math.hypot(x - 195_500, y - 129_500);
   const nearestFirst = [low, high].toSorted((a, b) => away(a) - away(b));
-  expect(beyond.mock.calls.map(([places]) => places)).toEqual([nearestFirst, [high, low]]);
+  expect(page.mock.calls.map(([{ places }]) => places)).toEqual([nearestFirst, [high, low]]);
+});
+it('reads a few launches like their pages, without tiles', () => {
+  const single: PlaceHours = { areFew: () => true, hoursAt: ({ places }) => places.map(() => ready(hourOf('page'))) };
+  const { launchHours, hours } = hoursOver([low, fine], { single });
+  expect(byId(launchHours(VIEW, 7, BEST))).toEqual({ low: hourOf('page'), fine: hourOf('page') });
+  expect(hours).not.toHaveBeenCalled();
+});
+it('has the last known hour of a launch until the one for another view has loaded', () => {
+  let isLoaded = true;
+  const { launchHours, hoursAt } = hoursOver([low], {
+    answer: run => (isLoaded ? ready(() => hourOf(run)) : LOADING)
+  });
+  launchHours(VIEW, 7, BEST);
+  isLoaded = false;
+  const beside = launchHours([194_000, 129_000, 196_000, 130_000], 7, BEST);
+  expect([byId(beside), lackOf(beside)]).toEqual([{ low: hourOf('icon-eu') }, LOADING]);
+  expect(hoursAt([low], 7, BEST)).toEqual(ready([hourOf('icon-eu')], LOADING));
+  expect(launchHours(VIEW, 8, BEST)).toBe(LOADING);
 });
 it('has the state of missing hours, but not of places outside of every model', () => {
   const lackOver = (all: readonly Spot[], world: World) => {
@@ -97,7 +110,7 @@ it('needs the height of a launch, but not its wind directions', () => {
   });
   expect(byId(hoursOver([soon, lost]).launchHours(VIEW, 7, BEST))).toEqual({ lost: null });
 });
-it('reads a list in squares of 75 km, because a wide view has averaged winds', () => {
+it('reads a long list in squares of 75 km, because a wide view has averaged values', () => {
   const { hoursAt, hours } = hoursOver([]);
   hoursAt(
     [12.1, 12.2, 13.1].map(lon => spotAt(`at ${lon}`, 47.1, { lon })),

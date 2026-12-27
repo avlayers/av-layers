@@ -60,8 +60,6 @@ interface Air {
   readonly samples?: ApiClient['samples'];
   /** Height of the ground, m. */
   readonly ground?: number;
-  /** The tiles are those of a wide view. */
-  readonly isWide?: boolean;
   /** Response for a request of winds. */
   readonly state?: string;
   /** The moment, epoch ms. */
@@ -93,7 +91,6 @@ export function mapSourceWith(air: Air) {
     lift = null,
     samples,
     ground,
-    isWide = false,
     state = 'ready',
     at = 0,
     missedTiles = () => 0
@@ -114,7 +111,6 @@ export function mapSourceWith(air: Air) {
     load: async () => state,
     loadHeight,
     loadHeights: async () => true,
-    overviewStride: isWide ? 4 : null,
     sample(_lat: number, _lon: number, height: Height) {
       const [u, v] = wind(height, 'agl') ?? [null, null];
       return { status: u === null ? 'unavailable' : 'valid', u, v };

@@ -1,15 +1,15 @@
 /**
- * The hour at the places of a view, for the marks of launches and for lists. It is read from the same tiles as the colours of the map, and
- * from the column of the model that the page of a launch shows.
+ * The hour at many places of a view, for the marks of launches and for lists. It is read from the same tiles as the colours of the map, and from
+ * the column of the model that the page of a launch shows. The winds are averages, so an hour is rough.
  */
 import type { LayerId } from '@av/contracts/layers';
 import { PRECIP_STORM_MASK, PRECIP_STORM_SHIFT } from '@av/contracts/wind-data';
 import type { Box } from '@av/pilot';
 import { RULES, type Hour, type Level, type Storm } from '@av/sky';
+import { Cache } from '@av/sky/cache';
 import type { Standing } from '../../feed.ts';
 import { blank, lackOf, ready, worstLack, type Blank, type Reading } from '../../reading.ts';
 import { bandsFrom, baseOver, shareOf } from '../air.ts';
-import { createPairCache } from '../paircache.ts';
 import { viewOf } from '../view.ts';
 import type { Column } from './column.ts';
 import type { Columns } from './columns.ts';
@@ -27,8 +27,6 @@ const HEIGHTS = COLUMN_HEIGHTS.slice(0, -1);
 
 /** The values of the tiles at a place. */
 export interface Readers {
-  /** The winds are averages, so the wind at a launch can be stronger. */
-  readonly isAveraged: boolean;
   readonly winds: WindsAt;
   /** Tops of the low and the middle clouds over a ground, m above the sea. */
   readonly bands: (ground: number) => Hour['bands'];
@@ -67,7 +65,7 @@ export function hourAt(
   const lift = read.lift(lat, lon);
   return {
     ...when,
-    rough: read.isAveraged || known === null,
+    rough: true,
     ground,
     pressure: null,
     temp: null,
@@ -87,18 +85,14 @@ export function hourAt(
   };
 }
 
-/** The tiles of a view as they were loaded, their time, and the key of the view. */
-interface Loaded extends Pick<Hour, 'validAt'> {
-  readonly read: Readers;
-  readonly key: string;
-}
-/** A value whose tiles failed is not known. Without winds there is no assessment. The winds are those of the places only. */
+/** A value whose tiles failed is not known. Without winds there is no assessment. */
 async function loadReaders(
   maps: MapSource,
   mapView: MapView,
-  places: readonly Standing[],
-  [signal, hold, optional]: readonly [AbortSignal, Hold, Optional]
-): Promise<Loaded | Blank> {
+  signal: AbortSignal,
+  hold: Hold,
+  optional: Optional
+): Promise<Readers | Blank> {
   const { build } = mapView.frame.run;
   const layer = (id: LayerId): Promise<LayerTiles | null> => optional(maps.layer(id, mapView, signal, hold));
   const [rain, gust, cover, lowCover, lift, winds] = await Promise.all([
@@ -107,32 +101,23 @@ async function loadReaders(
     layer('cloud-cover-total'),
     layer('cloud-cover-low'),
     loadLift(maps, mapView, signal, hold, optional),
-    maps.surfaceWinds(mapView, { heights: HEIGHTS, withGround: true, places }, signal, hold)
+    maps.surfaceWinds(mapView, { heights: HEIGHTS, withGround: true, isAveraged: true }, signal, hold)
   ]);
   if (!winds) return blank('failed');
   return {
-    key: mapView.view.key,
-    validAt: mapView.frame.moment.now.at,
-    read: {
-      /* the winds of a wide view, and most winds that are stored on the phone */
-      isAveraged: winds.overviewStride !== null,
-      winds: windsFrom(winds, HEIGHTS),
-      bands: ground => bandsFrom(build, ground),
-      gust: numbers(gust),
-      rain: numbers(rain),
-      storm: bits(rain, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT),
-      cover: converted(numbers(cover), shareOf),
-      lowCover: converted(numbers(lowCover), shareOf),
-      lift
-    }
+    winds: windsFrom(winds, HEIGHTS),
+    bands: ground => bandsFrom(build, ground),
+    gust: numbers(gust),
+    rain: numbers(rain),
+    storm: bits(rain, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT),
+    cover: converted(numbers(cover), shareOf),
+    lowCover: converted(numbers(lowCover), shareOf),
+    lift
   };
 }
 
-const placesKey = (places: readonly Standing[]): string =>
-  places
-    .map(({ lat, lon }) => `${lat},${lon}`)
-    .toSorted()
-    .join(' ');
+/** Greatest number of cached hours. */
+const MAX = 4000;
 /** A request for the hour at `places` in a box, from one run. */
 interface HoursRequest {
   readonly box: Box;
@@ -142,41 +127,30 @@ interface HoursRequest {
   readonly repeat: () => unknown;
 }
 export function createHours(maps: MapSource, columns: Columns) {
-  /* returns the same hour for the same tiles and columns, so its assessment stays cached */
-  const once = createPairCache();
-  const readerOf = ({ read, validAt }: Loaded, of: ReturnType<Columns>['of']) => {
-    const made = new Map<string, Hour | null | undefined>();
-    const make = (place: Standing, ms: number): Hour | null | undefined => {
-      const column = of(place);
-      if (column === undefined) return undefined;
-      return hourAt(read, { at: ms, hour: maps.hourOf(place, ms), validAt }, place, column);
-    };
-    return (place: Standing, ms: number): Hour | null | undefined => {
-      const key = `${ms},${place.lat},${place.lon},${place.alt}`;
-      if (!made.has(key)) made.set(key, make(place, ms));
-      return made.get(key);
-    };
-  };
+  /* returns the same hour for the same tiles and column, so its assessment stays cached */
+  const hours = new Cache<string, Hour>(MAX);
   return ({ box, frame, places, repeat }: HoursRequest): Reading<HourAt> => {
-    const area = viewOf(box);
-    const view = { ...area, key: `${area.key}/${placesKey(places)}` };
-    const { of, since, lack } = columns(frame, places, area.key);
-    const answer = maps.read<Loaded>({
+    const view = viewOf(box);
+    const { at: columnAt, lack } = columns(frame, places, view.key);
+    const answer = maps.read<Readers>({
       kind: 'hours',
       frame,
       view,
-      load: (...how) => loadReaders(maps, { frame, view }, places, how),
+      load: (...how) => loadReaders(maps, { frame, view }, ...how),
       max: 10,
       repeat
     });
     if (answer.state !== 'ready') return answer;
-    const loaded = answer.value;
-    const at = once(loaded, since, () => readerOf(loaded, of));
-    /* other places than those of an answer that is used in place of this one */
-    const beyond = lackOf(answer)?.state === 'loading' ? undefined : null;
+    const read = answer.value;
+    /* the tiles of another view, which are used in place of this one, do not have all of its places */
+    const outside = lackOf(answer)?.state === 'loading' ? undefined : null;
     const hourOver: HourAt = place => {
-      const hour = at(place, frame.at);
-      return hour === null && loaded.key !== view.key ? beyond : hour;
+      const column = columnAt(place);
+      if (column === undefined) return undefined;
+      const { lat, lon, alt } = place;
+      const when = { at: frame.at, hour: maps.hourOf(place, frame.at), validAt: frame.moment.now.at };
+      const key = [frame.name, when.at, when.hour, lat, lon, alt].join('|');
+      return hours.of(key, () => hourAt(read, when, place, column), [read, column]) ?? outside;
     };
     return ready(hourOver, worstLack([lackOf(answer), lack]));
   };
