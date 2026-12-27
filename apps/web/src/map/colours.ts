@@ -3,12 +3,13 @@
  * are blended.
  */
 import { valueOf, type Field } from '@av/feed';
-import { isCovering, paintGrid, sampleGrid, type Stage, type ValueGrid } from '@av/map';
+import { isCovering, paintGrid, placesOver, sampleGrid, type Places, type Stage, type ValueGrid } from '@av/map';
 import type { Box } from '@av/pilot';
+import { Cache } from '@av/sky/cache';
 import { S } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
 import { viewArea, type Area } from '../core/view.ts';
-import { dataKey, heightKey, layerAt, scalesOf } from './fields.ts';
+import { heightKey, layerAt, scalesOf } from './fields.ts';
 import { toned, type Colour } from './layers.ts';
 import { mapMoment } from './tools.ts';
 
@@ -20,35 +21,17 @@ const BLENDS = 24;
 /** While an hour loads, the colours of another hour of its day stay for this long, ms. */
 const OUTDATED_MS = 300;
 
+/** The samples on the map. The hour and the view can be older than the requested ones. */
 interface Sampled {
-  /** Layer, height and forecast. The hour and the view can be older than the requested ones. */
+  /** Layer, height and model. */
   readonly kind: string;
   readonly hour: number;
-  readonly key: string;
   readonly grid: ValueGrid;
 }
-const isWithin = (a: ValueGrid, b: ValueGrid): boolean =>
-  a.x0 === b.x0 && a.y0 === b.y0 && a.cols === b.cols && a.rows === b.rows;
-/** Values in the units of the colour scale. */
-const tonedAt =
-  (id: Colour, { at }: Field): Field['at'] =>
-  (x, y) => {
-    const value = at(x, y);
-    return value == null ? null : toned(id, value);
-  };
-/** Samples at the places of another grid. */
-const resample = (read: Field['at'], like: ValueGrid): ValueGrid => ({
-  ...like,
-  v: Float32Array.from(
-    { length: like.cols * like.rows },
-    (_, n) => read(like.x0 + (n % like.cols) * like.step, like.y0 + Math.floor(n / like.cols) * like.step) ?? NaN
-  )
-});
-
-/** A picture and the area of the map it covers. */
+/** A picture and the area of the map it covers. Each picture is another object. */
 interface Drawn {
-  /** Changes with the picture. */
-  readonly key: string;
+  /** The moment that it shows. */
+  readonly at: number;
   readonly picture: HTMLCanvasElement;
   readonly x: number;
   readonly y: number;
@@ -63,67 +46,85 @@ interface Canvas {
   readonly sampled: Box;
   redraw(): void;
 }
-/** Keeps the last picture of an area. */
+/** The samples of fields at some places, in the units of the colour scale. */
+interface Samples {
+  readonly places: Places;
+  of(id: Colour, field: Field): ValueGrid;
+}
+function samplesAt(places: Places): Samples {
+  const grids = new WeakMap<Field, ValueGrid>();
+  const read = (id: Colour, field: Field): ValueGrid =>
+    sampleGrid((x, y) => {
+      const value = field.at(x, y);
+      return value == null ? null : toned(id, value);
+    }, places);
+  return {
+    places,
+    of(id, field) {
+      const grid = grids.get(field) ?? read(id, field);
+      grids.set(field, grid);
+      return grid;
+    }
+  };
+}
+/** Keeps the samples of every hour, as long as they cover the view, and the last picture. */
 export function createColours() {
-  let from: Sampled | null = null;
-  let to: Sampled | null = null;
-  let drawn: Drawn | null = null;
+  const drawings = new Cache<'last', Drawn>(1);
+  let picture: HTMLCanvasElement | null = null;
+  let samples: Samples | null = null;
+  let shown: Sampled | null = null;
   /** Since when the colours are those of another hour, ms. */
   let outdatedSince: number | null = null;
 
-  /** Updates the samples of the hour, and between two hours those of the next one. */
-  function sample({ area, needed, sampled }: Canvas, id: Colour, hour: number, share: number): void {
-    const { step } = area;
-    const kind = [id, id === 'speed' ? heightKey() : '', S.model].join('|');
-    const keyOf = (at: number) => [kind, at, dataKey(), step].join('|');
-    if (from?.kind !== kind) from = null;
-    const field = valueOf(layerAt(id, hour, area));
-    if (field && !(from?.key === keyOf(hour) && isCovering(from.grid, needed))) {
-      from = { kind, hour, key: keyOf(hour), grid: sampleGrid(tonedAt(id, field), sampled, step) };
-      to = null;
-    }
-    if (!from || !share) return;
-    if (to?.key === keyOf(hour + 1) && isWithin(to.grid, from.grid)) return;
-    const next = valueOf(layerAt(id, hour + 1, area));
-    to = next && { kind, hour: hour + 1, key: keyOf(hour + 1), grid: resample(tonedAt(id, next), from.grid) };
+  function samplesOn({ area: { step }, needed, sampled }: Canvas): Samples {
+    if (samples?.places.step !== step || !isCovering(samples.places, needed))
+      samples = samplesAt(placesOver(sampled, step));
+    return samples;
   }
-  function isOutdated(shown: number, hour: number, redraw: () => void): boolean {
-    if (shown === hour) {
+  function isOutdated(shownHour: number, hour: number, redraw: () => void): boolean {
+    if (shownHour === hour) {
       outdatedSince = null;
       return false;
     }
-    if (dayOf(shown) !== dayOf(hour)) return true;
+    if (dayOf(shownHour) !== dayOf(hour)) return true;
     if (outdatedSince === null) {
       outdatedSince = performance.now();
       setTimeout(redraw, OUTDATED_MS);
     }
     return performance.now() - outdatedSince >= OUTDATED_MS;
   }
-  function paint(id: Colour, { key, grid }: Sampled, next: ValueGrid | null, share: number): Drawn {
+  function paint(id: Colour, { hour, grid }: Sampled, next: ValueGrid | null, share: number): Drawn {
     const { up: scale, down: below } = scalesOf(id);
-    const { x0, y0, cols, rows, step } = grid;
-    const now = [key, x0, y0, cols, rows, next ? share : 0, scale.steps.join()].join();
-    if (drawn?.key === now) return drawn;
-    const { w, h, pixels } = paintGrid(grid, SIZE, {
-      scale,
-      ...(below ? { below } : {}),
-      ...(next ? { next: { v: next.v, share } } : {})
-    });
-    const picture = drawn?.picture ?? document.createElement('canvas');
-    Object.assign(picture, { width: w, height: h });
-    picture.getContext('2d')!.putImageData(new ImageData(pixels, w, h), 0, 0);
-    return { key: now, picture, x: x0, y: y0, w: (w * step) / SIZE, h: (h * step) / SIZE };
+    const make = (): Drawn => {
+      const { w, h, pixels } = paintGrid(grid, SIZE, {
+        scale,
+        ...(below && { below }),
+        ...(next && { next: { v: next.v, share } })
+      });
+      picture ??= document.createElement('canvas');
+      if (picture.width !== w || picture.height !== h) Object.assign(picture, { width: w, height: h });
+      picture.getContext('2d')!.putImageData(new ImageData(pixels, w, h), 0, 0);
+      const pixel = grid.step / SIZE;
+      return { at: next ? hour + share : hour, picture, x: grid.x0, y: grid.y0, w: w * pixel, h: h * pixel };
+    };
+    return drawings.of('last', make, [grid, next, next && share, scale.steps.join()]);
   }
   /** The colours of a layer at the current time; null without values. */
   return (id: Colour, canvas: Canvas): Drawn | null => {
     const t = mapMoment();
     const hour = Math.floor(t);
     const share = Math.round((t - hour) * BLENDS) / BLENDS;
-    if (layerAt(id, hour, canvas.area).state === 'blank') from = null;
-    else sample(canvas, id, hour, share);
-    if (from && isOutdated(from.hour, hour, canvas.redraw)) from = null;
-    drawn = from && paint(id, from, share && to ? to.grid : null, share);
-    return drawn;
+    const kind = [id, S.above, heightKey(), S.model].join('|');
+    const reading = layerAt(id, hour, canvas.area);
+    const field = valueOf(reading);
+    if (field) shown = { kind, hour, grid: samplesOn(canvas).of(id, field) };
+    else if (reading.state === 'blank' || shown?.kind !== kind) shown = null;
+    if (!shown || isOutdated(shown.hour, hour, canvas.redraw)) {
+      shown = null;
+      return null;
+    }
+    const next = field && share ? valueOf(layerAt(id, hour + 1, canvas.area)) : null;
+    return paint(id, shown, next && samplesOn(canvas).of(id, next), share);
   };
 }
 const coloursOfMap = createColours();

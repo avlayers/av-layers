@@ -13,18 +13,17 @@ import {
   type Stage,
   type Value
 } from '@av/map';
+import { Cache } from '@av/sky/cache';
 import { clamp, polar, towards } from '@av/sky/math';
 import { drawn, type MapStyle } from '@av/tokens';
 import { format } from '../core/format.ts';
 import { S, shownLayer } from '../core/state.ts';
 import { isFlying } from './camera.ts';
-import { dataKey, heightKey, scalesOf, valueReader, windNow } from './fields.ts';
+import { scalesOf, valueReader, windNow } from './fields.ts';
 import { LAYERS } from './layers.ts';
-import { mapHour } from './tools.ts';
 import { GAP } from './windmarks.ts';
 
 interface Metric {
-  readonly key: string;
   readonly at: Field['at'];
   readonly format: (value: number) => string;
   /** Values from `least` and those down from `sinking` get a number. */
@@ -37,7 +36,7 @@ function metricNow(): Metric | null {
   const layer = shownLayer();
   if (!layer) {
     const at = S.map.wind ? valueReader('speed') : null;
-    return at && { key: 'wind', at, format: format().wind, least: 0, sinking: -Infinity, hasLows: true };
+    return at && { at, format: format().wind, least: 0, sinking: -Infinity, hasLows: true };
   }
   const { step, tone, lows, ...info } = LAYERS[layer];
   const { up, down } = scalesOf(layer);
@@ -46,7 +45,7 @@ function metricNow(): Metric | null {
   const shown = down
     ? { least: first, sinking: -down.steps[0]! }
     : { least: tone ? 0 : first * 0.5, sinking: -Infinity };
-  return at && { key: layer, at, format: info.format ?? step, ...shown, hasLows: lows };
+  return at && { at, format: info.format ?? step, ...shown, hasLows: lows };
 }
 
 export function drawNumbers(stage: Stage, c: CanvasRenderingContext2D, style: MapStyle, room: Room): void {
@@ -82,11 +81,11 @@ const EVERY = 13;
 const APART = 105;
 const HIGHS = 3;
 const LOWS = 2;
-let found: { readonly key: string; readonly highs: readonly Value[]; readonly lows: readonly Value[] } = {
-  key: '',
-  highs: [],
-  lows: []
-};
+interface Peaks {
+  readonly highs: readonly Value[];
+  readonly lows: readonly Value[];
+}
+const found = new Cache<'last', Peaks>(1);
 function samplesOf(stage: Stage, { at }: Metric, room: Room): readonly Value[] {
   const [right, floor] = edges(stage.size);
   const samples: Value[] = [];
@@ -98,7 +97,10 @@ function samplesOf(stage: Stage, { at }: Metric, room: Room): readonly Value[] {
     }
   return samples;
 }
-function findPeaks(stage: Stage, metric: Metric, room: Room): void {
+/** While the map or the time moves they are the last ones. */
+function peaksIn(stage: Stage, metric: Metric, room: Room): Peaks {
+  const last = found.get('last');
+  if (last && (stage.busy || isFlying() || S.scrub)) return last;
   const { view, size } = stage;
   const place = [
     view.x.toFixed(0),
@@ -109,15 +111,15 @@ function findPeaks(stage: Stage, metric: Metric, room: Room): void {
     size.behind?.right,
     size.behind?.down
   ];
-  const key = [metric.key, mapHour(), heightKey(), dataKey(), ...place].join();
-  if (key === found.key || stage.busy || isFlying() || S.scrub) return;
-  const samples = samplesOf(stage, metric, room);
-  const apart = APART / view.k;
-  found = {
-    key,
-    highs: peaks(samples, true, apart, HIGHS, metric.least),
-    lows: metric.hasLows ? peaks(samples, false, apart, LOWS) : []
+  const find = (): Peaks => {
+    const samples = samplesOf(stage, metric, room);
+    const apart = APART / view.k;
+    return {
+      highs: peaks(samples, true, apart, HIGHS, metric.least),
+      lows: metric.hasLows ? peaks(samples, false, apart, LOWS) : []
+    };
   };
+  return found.of('last', find, [metric.at, metric.least, ...place]);
 }
 /** Between a place and its tag, around a tag, and between a tag and the edge of the map, px. */
 const BESIDE = 9;
@@ -145,7 +147,7 @@ function cornerOf(stage: Stage, [x, y]: readonly [number, number], width: number
 export function drawPeaks(stage: Stage, c: CanvasRenderingContext2D, room: Room): void {
   const metric = S.map.peaks ? metricNow() : null;
   if (!metric) return;
-  findPeaks(stage, metric, room);
+  const { highs, lows } = peaksIn(stage, metric, room);
   const write = ({ x, y, v }: Value, isHigh: boolean): void => {
     const at = stage.at(x, y);
     const words = metric.format(v);
@@ -153,6 +155,6 @@ export function drawPeaks(stage: Stage, c: CanvasRenderingContext2D, room: Room)
     const corner = cornerOf(stage, at, width, room);
     if (corner) writePeak(c, { at, words, isHigh, corner, width });
   };
-  for (const high of found.highs) write(high, true);
-  for (const low of found.lows) write(low, false);
+  for (const high of highs) write(high, true);
+  for (const low of lows) write(low, false);
 }

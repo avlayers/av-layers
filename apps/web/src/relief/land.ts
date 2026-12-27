@@ -5,7 +5,7 @@ import { metresPerUnit, type Box } from '@av/pilot';
 import { land, landUnderLayer, plainLand, type LandTheme } from '@av/tokens';
 import { landNow, S, shownLayer } from '../core/state.ts';
 import { mapStage } from '../map/MapView.tsx';
-import { hatchLost } from './lost.ts';
+import { hatchLost, lostParts } from './lost.ts';
 
 /** A picture of the ground from the map, if it offers one; the sample does. */
 const pictureOf = (box: Box, size: number): HTMLCanvasElement | null => mapStage()?.land?.picture?.(box, size) ?? null;
@@ -35,7 +35,12 @@ function painted(world: World, box: Box, size: number): HTMLCanvasElement {
   const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
   const pen = canvas.getContext('2d')!;
   pen.drawImage(drawnLand, 0, 0, size, size);
-  hatchLost(pen, box, size, (x, y) => world.ground(x, y) === null);
+  hatchLost(
+    pen,
+    box,
+    size,
+    lostParts(box, (x, y) => world.ground(x, y) === null)
+  );
   return canvas;
 }
 /** Without the colours of a layer. */

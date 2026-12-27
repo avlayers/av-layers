@@ -157,7 +157,10 @@ export type Standing = LatLon & Partial<Pick<Spot, 'alt'>>;
 export interface Feed {
   /** Whether the data are invented. Views and exported pictures are then marked as a sample. */
   readonly invented?: true;
-  /** Calls back after every change of an answer. Returns a function that stops it. */
+  /**
+   * Calls back after every change of an answer. Until then the same question has the same object as its answer, so what is made from it can stay.
+   * Returns a function that stops it.
+   */
   subscribe(listener: () => void): () => void;
   /** Call them before and after every draw of the whole screen. A request that a complete draw has not read is cancelled. */
   beginDraw(): void;

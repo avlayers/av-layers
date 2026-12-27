@@ -119,12 +119,12 @@ describe('the wing', () => {
   it('takes the map and the list with it: they have the hour at its place', async () => {
     await open('route', 'route-load:rofan');
     await go('layer:top');
-    expect(drawnColours()!.key).toContain(`|${NOON}|`);
+    expect(drawnColours()!.at).toBe(NOON);
     S.route.along = routeNow()!.metres;
     await settle();
     const hour = Math.floor(wingNow()!.t);
     expect(hour).toBeGreaterThan(NOON);
-    expect(drawnColours()!.key).toContain(`|${hour}|`);
+    expect(drawnColours()!.at).toBeCloseTo(wingNow()!.t, 1);
     const [{ spot, assessment }] = rows(false).shown as [Row];
     expect(assessment).toEqual(assessNow(spot, hour));
   });

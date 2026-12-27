@@ -13,10 +13,12 @@ import {
 } from '@av/feed';
 import { Stage } from '@av/map';
 import { kmh, xy } from '@av/pilot';
+import { perObject } from '@av/sky/cache';
 import { compass, polar } from '@av/sky/math';
 import { drawn, land, landNames, mapStyle } from '@av/tokens';
 import { barsName } from '../src/core/bars.ts';
 import { clockNow } from '../src/core/clock.ts';
+import { invalidate } from '../src/core/feed.ts';
 import { S } from '../src/core/state.ts';
 import { drawnColours } from '../src/map/colours.ts';
 import { windNow } from '../src/map/fields.ts';
@@ -148,10 +150,33 @@ describe('the weather signs', () => {
 describe('the colours', () => {
   it('are those of the current hour, and between two hours a mix', async () => {
     await show(feed, { layer: 'climb' });
-    expect(drawnColours()!.key).toContain(`|${NOON}|`);
+    expect(drawnColours()!.at).toBe(NOON);
     S.t = NOON + 0.5;
     await settle();
-    expect(drawnColours()!.key).toMatch(new RegExp(`\\|${NOON}\\|.*,0\\.5,`));
+    expect(drawnColours()!.at).toBe(NOON + 0.5);
+  });
+  it('read each hour once, whatever else loads', async () => {
+    let reads = 0;
+    const counted = perObject((field: Field) => ({
+      ...field,
+      at(...at: Parameters<Field['at']>) {
+        reads++;
+        return field.at(...at);
+      }
+    }));
+    await show(changed({ field: (...how) => mapReading(feed.field(...how), counted) }), { layer: 'top' });
+    const readsAt = async (t: number): Promise<number> => {
+      const before = reads;
+      S.t = t;
+      invalidate();
+      await settle();
+      return reads - before;
+    };
+    expect(await readsAt(NOON)).toBe(0);
+    const first = await readsAt(NOON + 1);
+    /* only the hatching, whose places are farther apart */
+    expect(await readsAt(NOON)).toBeLessThan(first / 4);
+    expect(await readsAt(NOON + 0.5)).toBeLessThan(first / 4);
   });
   it('of another hour stay only for a moment while an hour loads, and those of another day do not', async () => {
     const onlyNoon = changed({

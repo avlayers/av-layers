@@ -1,12 +1,14 @@
 /** The picture over the ground of the 3D view: the colours of the layer, the reach of a glide, and hatching where the map has no data. */
+import type { Rect } from '@av/map';
 import type { Tint, World } from '@av/map/relief';
 import type { Pos } from '@av/pilot';
+import { Cache } from '@av/sky/cache';
 import { S, shownLayer } from '../core/state.ts';
 import { createColours } from '../map/colours.ts';
-import { lostIn, lostKey, readValues } from '../map/nodata.ts';
+import { lostIn } from '../map/nodata.ts';
 import { areaOf, type Part } from './ground.ts';
 import { isLandDark } from './land.ts';
-import { hatchLost } from './lost.ts';
+import { hatchLost, lostParts } from './lost.ts';
 import { reachOver } from './open.ts';
 
 /** Side of the picture, px: of colours, and with the edge of a reach. */
@@ -16,6 +18,13 @@ const coloursOn: Readonly<Record<Part, ReturnType<typeof createColours>>> = {
   wide: createColours()
 };
 type Overlay = ReturnType<(typeof coloursOn)[Part]>;
+/** The parts of the ground without data. They stay while the hour does. */
+const lostOn = new Cache<Part, readonly Rect[]>(2);
+function lostOver(world: World, part: Part): readonly Rect[] {
+  const area = areaOf(world, part);
+  const lost = lostIn(area);
+  return lostOn.of(part, () => lostParts(area.box, lost.at), [...area.box, ...lost.fields]);
+}
 
 export function tintOver(world: World, redraw: () => void): Tint {
   const layer = shownLayer();
@@ -25,10 +34,10 @@ export function tintOver(world: World, redraw: () => void): Tint {
     return layer && coloursOn[part](layer, { area, needed: area.box, sampled: area.box, redraw });
   };
   const overlays = { fine: colours('fine'), wide: colours('wide') };
-  const ids = readValues();
+  const lost = { fine: lostOver(world, 'fine'), wide: lostOver(world, 'wide') };
   const size = SIZE[reach ? 'reach' : 'colours'];
   return {
-    key: [overlays.fine?.key, overlays.wide?.key, S.map.opacity, reach?.key, lostKey(ids)],
+    key: [overlays.fine, overlays.wide, S.map.opacity, reach?.key, lost.fine, lost.wide],
     paint(part) {
       const area = areaOf(world, part);
       const [x0, y0, x1] = area.box;
@@ -41,7 +50,7 @@ export function tintOver(world: World, redraw: () => void): Tint {
       if (overlay) pen.drawImage(overlay.picture, ...at(overlay.x, overlay.y), overlay.w * k, overlay.h * k);
       pen.globalAlpha = 1;
       reach?.paint(pen, { w: size, h: size, k, at });
-      hatchLost(pen, area.box, size, lostIn(ids, area));
+      hatchLost(pen, area.box, size, lost[part]);
       return canvas;
     },
     /* the blue of a reach without a layer covers the land */

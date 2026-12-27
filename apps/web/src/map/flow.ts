@@ -4,8 +4,7 @@ import type { MapStyle } from '@av/tokens';
 import { isStill } from '../core/motion.ts';
 import { S } from '../core/state.ts';
 import { isMapHidden } from '../parts/pane/index.ts';
-import { dataKey, heightKey, windNow, windReading } from './fields.ts';
-import { mapMoment } from './tools.ts';
+import { windNow, windReading } from './fields.ts';
 
 /** Pixels between two samples of the wind. */
 const CELL = 36;
@@ -18,7 +17,7 @@ interface Seen {
   readonly x: number;
   readonly y: number;
   readonly k: number;
-  readonly wind: string;
+  readonly wind: WindAt | null;
 }
 let flow: Flow | null = null;
 /** Size and style the trails were made for. */
@@ -116,11 +115,10 @@ export function drawFlow(stage: Stage, style: MapStyle): void {
   }
   flow = flowFor(stage, style);
   const [x, y] = stage.at(0, 0);
-  const key = wind ? [heightKey(), mapMoment().toFixed(2), dataKey()].join() : '';
-  const now: Seen = { x, y, k: stage.view.k, wind: key };
+  const now: Seen = { x, y, k: stage.view.k, wind };
   const isMoved = follow(stage, flow, now);
   const c = stage.sheet('flow');
-  if (wind && (isMoved || seen?.wind !== key)) {
+  if (wind && (isMoved || seen?.wind !== wind)) {
     flow.setGrid(gridOf(stage, wind));
     if (isStill()) flow.still(c);
   }
