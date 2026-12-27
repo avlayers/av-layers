@@ -29,9 +29,11 @@ const Field = () => (
     {!isWide() && <IconButton act="show:settings" icon="settings" label="Settings" />}
   </header>
 );
+/** What the search does not have is named only here. */
 const NoneFound = () => (
   <div class="empty">
     <p>Nothing found</p>
+    {!feed().finds.includes('summit') && <Blank icon="pyramid" label="Summits: no data" />}
     <Button act="search:" label="Clear">
       <Icon id="close" bold />
     </Button>
@@ -47,12 +49,10 @@ const Position = ({ at }: { readonly at: { readonly lat: number; readonly lon: n
 );
 function Found() {
   const found = foundNow();
-  const hasSummits = feed().finds.includes('summit');
   return (
     <>
       {found.state === 'ready' && (found.value.length ? <Results found={found.value} /> : <NoneFound />)}
       {lackOf(found)?.state === 'blank' && <Blank icon="search" label="Search not available" act="retry" size="pane" />}
-      {S.query && !hasSummits && <Blank icon="pyramid" label="Summits not included yet" />}
     </>
   );
 }

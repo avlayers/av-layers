@@ -1,4 +1,4 @@
-/** Search results. Nearby launches show their verdict for the current hour. */
+/** Search results. Nearby launches show their verdict for the hour of the map, at which they open. */
 import { valueOf, type Found } from '@av/feed';
 import { isWarning, REASONS, WAITING, xy, type Spot } from '@av/pilot';
 import type { IconName } from '@av/tokens/icons';
@@ -7,6 +7,7 @@ import { assessAll, markOf, type Assessment } from '../../core/assessment.ts';
 import { format } from '../../core/format.ts';
 import { launchAt } from '../../core/placeat.ts';
 import { S } from '../../core/state.ts';
+import { mapHour } from '../../map/tools.ts';
 import { Climb } from '../../parts/Climb.tsx';
 import type { Result } from './found.ts';
 
@@ -72,7 +73,8 @@ export function Results({ found }: { readonly found: readonly Result[] }) {
     const spot = launchOf(item);
     return spot ? [{ item, spot }] : [];
   });
-  const assessments = assessAll(launches.map(({ spot }) => spot));
+  const spots = launches.map(({ spot }) => spot);
+  const assessments = assessAll(spots, mapHour());
   return (
     <>
       {found.map(item => {
