@@ -45,6 +45,7 @@ Reading the facts
 - Inversions and when they go, freezing level, shear and wind or temperature at a height: column with date; levels only for one hour with time.
 - Lift below launch: if lift_top_msl_m is at or below the launch's elevation, thermals do not reach launch and the hour's stars and climb do not apply there (expect a sled ride, or ridge lift only); if ceiling_is_cloudbase too, launch is likely in cloud; a top of lift only a few hundred metres above launch leaves little soaring height. Say so.
 - Today: hours marked past are over and the summary leaves them out; plan from the rest, and use stars_rest_of_day for what is left of today. If time_zone_is_utc_fallback is true, local times are UTC: say so.
-- Each day names its run; runs gives that run's model, age and next cycle. A new run appears some hours after its cycle time: suggest looking again then.
+- Each day names its run; runs gives that run's model, age and next cycle. A new run appears some hours after its cycle time: suggest looking again then (coming days only).
+- Past days (basis forecast_not_observed) are what a kept run forecast, never what happened: say "the forecast gave", never "it was" or "it was flyable", and never suggest looking again. A day of kind not_kept, no_run or unread was not read: never "not soarable". On past point days the fields in not_kept_fields are unknown. Runs are kept from kept_since on (left out: none kept there yet); older days cannot be read.
 - Model agreement and run-to-run change are not computed yet: never claim the models agree or that the forecast held steady.
 - A field left out had no value; a list left out was empty (none). catalog explains any field or verdict: pass them as words (ask_again: call again with those).`;

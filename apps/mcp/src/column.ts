@@ -277,7 +277,7 @@ export async function dayColumn(api: Api, request: ColumnRequest, options: Optio
   const span = spanHours(request, date, timeZone, place);
   const head = { ...ctx.head, date, applied: { from_local_hour: span.from, to_local_hour: span.to, ...(span.clamped ? { clamped: true } : {}),
     heights_agl_m: shape.heights, ...(shape.launchMslM === undefined ? {} : { launch_msl_m: shape.launchMslM }), ...(shape.shearAglM ? { shear_agl_m: shape.shearAglM } : {}) } };
-  if (date < today(now, timeZone)) return { ...head, available: false as const, kind: 'past', reason: 'that day is over at the place' };
+  if (date < today(now, timeZone)) return { ...head, available: false as const, kind: 'past', reason: 'no past soundings are kept: point gives a past day at a named launch' };
   if (pinned && !covers(pinned, place)) return { ...head, available: false as const, kind: 'not_covered', reason: 'that model does not cover this place' };
   const build = await pick(api, request, place, timeZone, localMs(date, 13 * 60, timeZone), options);
   if (!build) return { ...head, available: false as const, kind: 'out_of_horizon', reason: 'no run reaches that day' };

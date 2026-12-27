@@ -25,7 +25,8 @@ function fallen(frames: readonly RainFrame[], build: PinnedBuild, from: number, 
 export async function overnightRain(api: Api, build: PinnedBuild, frames: readonly RainFrame[], place: Place, { from, to, timeZone, now, signal }: { from: number; to: number; timeZone: string; now: number; signal: AbortSignal }) {
   const own = fallen(frames, build, from, to);
   let mm = own.mm, coveredMs = own.coveredMs, earlierRun: string | undefined;
-  if (Date.parse(build.manifest.cycle) > from) {
+  // A kept run's earlier runs are not read: the hours before it stay unread, and said.
+  if (Date.parse(build.manifest.cycle) > from && !('kept' in build)) {
     const reads = AbortSignal.any([signal, AbortSignal.timeout(EARLIER_MS)]);
     try {
       const { model } = build.manifest, retained = build.retained ?? (await api.latest(model, { signal: reads })).retained ?? [];

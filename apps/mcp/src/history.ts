@@ -1,7 +1,17 @@
-import { localMs } from '@av/client';
+import { localMs, nextDay } from '@av/client';
+import { PRODUCTS } from '@av/contracts/models';
+import type { ModelId } from '@av/contracts/publication';
+import { covers, type Place } from './forecast.ts';
 import type { KeptBuild, KeptRuns, LaunchClient } from './upstream.ts';
 
-export const back = (date: string, days: number): string => new Date(Date.parse(`${date}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
+/** A request the tool can answer another way: the message says how to ask. */
+export class AskError extends Error {}
+
+/** Past days a call may reach back, and read at once. */
+export const PAST_DAYS = 14;
+const PAST_REACH_DAYS = 21;
+
+const back = (date: string, days: number): string => new Date(Date.parse(`${date}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
 
 /**
  * Which kept run speaks for each past local day of one model, from the launch history (`@av/contracts/history`). A day's
@@ -97,3 +107,42 @@ function hourly({ manifest }: KeptBuild, from: number, until: number): boolean {
 }
 
 const localDay = (ms: number, timeZone: string): string => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms);
+
+/**
+ * The local days a call asks, and whether they are read from kept runs: days before today, or any day asked as issued
+ * `issued_days_before` earlier. Without `days`, a past date stops at yesterday, and one asked as issued at the last day that
+ * run can be made for; otherwise `days` defaults to `fallback`. Refuses, with how to ask, what one call cannot answer.
+ */
+export function askedDates(request: { readonly date?: string | undefined; readonly days?: number | undefined; readonly issued_days_before?: number | undefined }, localToday: string, fallback: number) {
+  const issuedBy = request.issued_days_before, dates = [request.date ?? localToday], endBefore = issuedBy === undefined ? localToday : back(localToday, -issuedBy);
+  const wanted = request.days ?? (dates[0]! < endBefore ? Math.min(3, Math.round((Date.parse(endBefore) - Date.parse(dates[0]!)) / 86_400_000)) : fallback);
+  while (dates.length < wanted) dates.push(nextDay(dates.at(-1)!));
+  const past = issuedBy !== undefined || dates[0]! < localToday;
+  if (issuedBy !== undefined && back(dates.at(-1)!, issuedBy) >= localToday) {
+    throw new AskError(`The run issued ${issuedBy} days before ${dates.at(-1)} is not kept yet: ask dates up to ${back(localToday, 1 - issuedBy)}, or without issued_days_before for the latest forecast`);
+  }
+  if (issuedBy === undefined && past && dates.at(-1)! >= localToday) {
+    const before = dates.filter(date => date < localToday).length;
+    throw new AskError(`Past and coming days take two calls: date ${dates[0]}, days ${before}, then date ${localToday}, days ${Math.min(dates.length - before, 7)}`);
+  }
+  if (!past && (request.days ?? 0) > 7) throw new AskError('Up to 7 coming days: days over 7 reach only past days');
+  if (past && dates[0]! < back(localToday, PAST_REACH_DAYS)) throw new AskError(`Past days reach back ${PAST_REACH_DAYS} days there, to ${back(localToday, PAST_REACH_DAYS)}`);
+  return { dates, past };
+}
+
+/**
+ * One model for every past day of a call: among those covering at least 90% of the `launches` the widest-covering model
+ * covers (a small domain would answer "where" for part of the circle only), the finest with a run each day, else the one
+ * with the most days. A model whose list could not be read is chosen only when none could: its days are then unread.
+ */
+export async function pastModel(api: Pick<LaunchClient, 'keptRuns'>, place: Place, launches: readonly Place[], dates: readonly string[], timeZone: string, issued: number, signal: AbortSignal) {
+  const models = PRODUCTS.filter(product => covers(product.modelId, place)).sort((a, b) => a.nominalDxMeters - b.nominalDxMeters);
+  const lists = await Promise.all(models.map(async product => {
+    const list = await keptList(api, product.modelId, signal);
+    return { model: product.modelId as ModelId, list, days: daysWithRuns(list, dates, timeZone, Math.max(...product.frameHours), issued), covered: launches.filter(launch => covers(product.modelId, launch)).length };
+  }));
+  const listed = lists.filter(row => row.list), widest = Math.max(...lists.map(row => row.covered)), from = (listed.length ? listed : lists).filter(row => row.covered >= 0.9 * widest);
+  const chosen = from.find(row => row.days === dates.length) ?? from.reduce<(typeof lists)[number] | undefined>((best, row) => !best || row.days > best.days ? row : best, undefined);
+  if (!chosen) throw new AskError('No forecast model covers this place');
+  return { ...chosen, reason: !listed.length ? 'history_unread' : chosen.days === dates.length ? 'finest_with_every_day' : 'most_days' };
+}
