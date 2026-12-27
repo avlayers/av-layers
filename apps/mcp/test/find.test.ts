@@ -748,7 +748,7 @@ describe('past days', () => {
   it('reads a coming day as the run made days before gave it, once that run is made', async () => {
     const tomorrow = now + 86_400_000, { answer } = await find(good, { date: '2026-10-31', issued_days_before: 1 }, { kept: [build] }, tomorrow);
     expect(answer).toMatchObject({ issued_days_before: 1, days: [{ date: '2026-10-31', run: build.manifest.buildId }] });
-    await expect(find(good, { date: '2026-11-01', issued_days_before: 1 }, { kept: [build] }, tomorrow)).rejects.toThrow('is not made yet: end the days by 2026-10-31');
+    await expect(find(good, { date: '2026-11-01', issued_days_before: 1 }, { kept: [build] }, tomorrow)).rejects.toThrow('is not kept yet: ask dates up to 2026-10-31');
     // Asked without days, the range stops at the last day that run can speak for.
     expect((await find(good, { date: '2026-10-31', issued_days_before: 1, days: undefined }, { kept: [build] }, tomorrow)).answer.days.map(day => day.date)).toEqual(['2026-10-31']);
   });
@@ -778,7 +778,7 @@ describe('past days', () => {
   it('says how to ask what it cannot answer', async () => {
     await expect(find(good, { date: '2026-10-10' }, { kept: [build] }, later)).rejects.toThrow('Past days reach back 21 days there, to 2026-10-11');
     await expect(find(good, { days: 8 })).rejects.toThrow('Up to 7 coming days');
-    await expect(find(good, { issued_days_before: 2, days: 3 })).rejects.toThrow('is not made yet: end the days by 2026-10-31');
+    await expect(find(good, { issued_days_before: 2, days: 3 })).rejects.toThrow('is not kept yet: ask dates up to 2026-10-31');
     // No run kept yet, and an API without the history routes.
     expect((await find(good, {}, { kept: [] }, later)).answer.days).toEqual([expect.objectContaining({ kind: 'not_kept' })]);
     expect((await find(good, {}, { kept: undefined }, later)).answer.days).toEqual([expect.objectContaining({ kind: 'unread' })]);

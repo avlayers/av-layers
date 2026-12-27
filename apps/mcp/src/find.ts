@@ -217,7 +217,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
   // As issued days before, a coming day too reads the kept run that gave it, once that run was made.
   const past = issuedBy !== undefined || dates[0]! < localToday;
   if (issuedBy !== undefined && back(dates.at(-1)!, issuedBy) >= localToday) {
-    throw new AskError(`The run issued ${issuedBy} days before ${dates.at(-1)} is not made yet: end the days by ${back(localToday, 1 - issuedBy)}, or ask a larger issued_days_before`);
+    throw new AskError(`The run issued ${issuedBy} days before ${dates.at(-1)} is not kept yet: ask dates up to ${back(localToday, 1 - issuedBy)}, or without issued_days_before for the latest forecast`);
   }
   if (issuedBy === undefined && past && dates.at(-1)! >= localToday) {
     const before = dates.filter(date => date < localToday).length;
