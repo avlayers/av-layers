@@ -708,7 +708,7 @@ describe('past days', () => {
   it('answers a past day from the run kept for it, as that run gave it', async () => {
     const { answer, calls } = await find(good, {}, { kept: [build] }, later), live = await find(good);
     expect(answer).toMatchObject({ basis: 'forecast_not_observed', model: 'gfs', model_reason: 'finest_with_every_day', radius_km: 13, kept_since: '2026-10-30',
-      runs: { [build.manifest.buildId]: { model: 'gfs', cycle: build.manifest.cycle, basis: 'forecast_not_observed' } } });
+      runs: { [build.manifest.buildId]: { cycle: build.manifest.cycle, created: build.manifest.createdAt } } });
     expect(answer.days[0]).toMatchObject({ date: '2026-10-30', kind: 'map', basis: 'forecast_not_observed', run: build.manifest.buildId, lead_hours: 12 });
     // The same judgement as on the day, without a map link to a run the app no longer opens.
     expect(names(answer.days[0])).toEqual(names(live.day));
@@ -738,8 +738,17 @@ describe('past days', () => {
     const daily = Array.from({ length: 14 }, (_, i) => { const at = new Date(Date.parse('2026-10-17T04:00:00Z') + i * 86_400_000).toISOString(); return copy({ buildId: `${at.slice(0, 10).replaceAll('-', '')}T040000Z-00000000-0000-4000-8000-000000000000`, createdAt: at }); });
     const runs = [build, ...daily.reverse()], { answer } = await find(good, { date: '2026-10-18', days: 14, radius_km: 20 }, { runs, kept: runs }, later);
     expect(answer.days).toHaveLength(14);
-    expect(JSON.stringify(answer).length).toBeLessThan(7000);
+    // About 11 kB for 14 map days: each under 650 bytes, the rest under 2.5 kB.
+    const day = answer.days.find(row => row.kind === 'map')!, { days: _days, ...rest } = answer;
+    expect(JSON.stringify(day).length).toBeLessThan(650);
+    expect(JSON.stringify(rest).length).toBeLessThan(2500);
     expect((await find(good, { date: '2026-10-31', days: undefined }, { kept: [build] }, later)).answer.days.map(day => day.date)).toEqual(['2026-10-31']);
+  });
+
+  it('reads a coming day as the run made days before gave it, once that run is made', async () => {
+    const tomorrow = now + 86_400_000, { answer } = await find(good, { date: '2026-10-31', issued_days_before: 1 }, { kept: [build] }, tomorrow);
+    expect(answer).toMatchObject({ issued_days_before: 1, days: [{ date: '2026-10-31', run: build.manifest.buildId }] });
+    await expect(find(good, { date: '2026-11-01', issued_days_before: 1 }, { kept: [build] }, tomorrow)).rejects.toThrow('is not made yet: end the days by 2026-10-31');
   });
 
   it('judges a run made during the day only from its first hour', async () => {
@@ -767,7 +776,7 @@ describe('past days', () => {
   it('says how to ask what it cannot answer', async () => {
     await expect(find(good, { date: '2026-10-10' }, { kept: [build] }, later)).rejects.toThrow('Past days reach back 21 days there, to 2026-10-11');
     await expect(find(good, { days: 8 })).rejects.toThrow('Up to 7 coming days');
-    await expect(find(good, { issued_days_before: 2 })).rejects.toThrow('issued_days_before reads past days');
+    await expect(find(good, { issued_days_before: 2, days: 3 })).rejects.toThrow('is not made yet: end the days by 2026-10-31');
     // No run kept yet, and an API without the history routes.
     expect((await find(good, {}, { kept: [] }, later)).answer.days).toEqual([expect.objectContaining({ kind: 'not_kept' })]);
     expect((await find(good, {}, { kept: undefined }, later)).answer.days).toEqual([expect.objectContaining({ kind: 'unread' })]);

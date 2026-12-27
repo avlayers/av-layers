@@ -10,7 +10,7 @@ import { applied, cause, daysRanked, dayWindows, GROUND_GAP_M, judgeHour, localT
 import { back, daysWithRuns, keptList, pastDays } from './history.ts';
 import { directions, distanceKm, nearbyLaunches, spot, spotOf, type NearLaunch } from './launches.ts';
 import { ATTRIBUTION } from './resolve.ts';
-import type { LaunchClient } from './upstream.ts';
+import { UpstreamLimitError, type LaunchClient } from './upstream.ts';
 
 type FindApi = Api & Pick<LaunchClient, 'launchTile' | 'keptRuns' | 'keptRun'>;
 interface FindRequest extends Place {
@@ -165,7 +165,7 @@ function group(build: PinnedBuild, date: string, day: DayFrames, judged: readonl
 const prune = (row: Record<string, unknown>) => Object.fromEntries(Object.entries(row).filter(([, value]) => value !== undefined && !(Array.isArray(value) ? !value.length : value !== null && typeof value === 'object' && !Object.keys(value).length)));
 
 /** A day of a long past range: its flags and counts, and its best launch's first window with every hazard, caution, advisory and unchecked hour. */
-function compact({ run: _run, model: _model, kind: _kind, kept_out: _out, launches_with_hazard_hours: _hazards, launches, closest_hour: closest, ...day }: ReturnType<typeof group>) {
+function compact({ run: _run, model: _model, kind: _kind, kept_out: _out, launches, closest_hour: closest, ...day }: ReturnType<typeof group>) {
   const best = launches[0] as (typeof launches)[number] & { windows?: Record<string, unknown>[]; early_look?: unknown; more_windows?: number };
   const window = best?.windows?.[0];
   return prune({ ...day,
@@ -213,13 +213,16 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
   // A past date without days stops at yesterday: "how was it yesterday" is one day.
   const wanted = request.days ?? (dates[0]! < localToday ? Math.min(3, Math.round((Date.parse(localToday) - Date.parse(dates[0]!)) / 86_400_000)) : 3);
   while (dates.length < wanted) dates.push(nextDay(dates.at(-1)!));
-  const past = dates[0]! < localToday;
-  if (past && dates.at(-1)! >= localToday) {
+  // As issued days before, a coming day too reads the kept run that gave it, once that run was made.
+  const issuedBy = request.issued_days_before, past = issuedBy !== undefined || dates[0]! < localToday;
+  if (issuedBy !== undefined && back(dates.at(-1)!, issuedBy) >= localToday) {
+    throw new AskError(`The run issued ${issuedBy} days before ${dates.at(-1)} is not made yet: end the days by ${back(localToday, 1 - issuedBy)}, or ask a larger issued_days_before`);
+  }
+  if (issuedBy === undefined && past && dates.at(-1)! >= localToday) {
     const before = dates.filter(date => date < localToday).length;
     throw new AskError(`Past and coming days take two calls: date ${dates[0]}, days ${before}, then date ${localToday}, days ${Math.min(dates.length - before, 7)}`);
   }
   if (!past && (request.days ?? 0) > 7) throw new AskError('Up to 7 coming days: days over 7 reach only past days');
-  if (!past && request.issued_days_before !== undefined) throw new AskError('issued_days_before reads past days: give a date before today there');
   if (past && dates[0]! < back(localToday, PAST_REACH_DAYS)) throw new AskError(`Past days reach back ${PAST_REACH_DAYS} days there, to ${back(localToday, PAST_REACH_DAYS)}`);
   const { launches: near, nearest } = await nearbyLaunches(appOrigin, place, radius, request.country?.toUpperCase(), signal);
   // A closed launch has no direction either, so one without is counted and never suggested. One that takes any wind is no slope.
@@ -356,7 +359,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
       const runFacts = { basis: 'forecast_not_observed', run: build.manifest.buildId, ...dates.length > FULL_DAYS ? {} : { created }, lead_hours: Math.round((localMs(row.date, 13 * 60, timeZone) - Date.parse(build.manifest.cycle)) / 3_600_000),
         ...facts!.hourlyFrom === undefined ? {} : { partial_day: true, hourly_from: localTime(facts!.hourlyFrom, timeZone) } };
       // Nothing judged: unread when a read failed or ran out of time or budget, else the run's file kept none of them.
-      if (!judged.length) return { ...base, kind: missing.size ? 'unread' : 'not_kept', ...missing.size ? { unread_reason: late() || failed === undefined ? 'budget' : 'read_failed' } : {}, ...runFacts, ...counts };
+      if (!judged.length) return { ...base, kind: missing.size ? 'unread' : 'not_kept', ...missing.size ? { unread_reason: late() || failed === undefined || failed instanceof UpstreamLimitError ? 'budget' : 'read_failed' } : {}, ...runFacts, ...counts };
       const ranked = group(build, row.date, kept.day, judged, place, timeZone, rules, appOrigin, most);
       return { ...base, kind: kept.day.kind === 'map' ? 'map' : 'early_look', ...runFacts, ...counts, ...dates.length > FULL_DAYS ? compact(ranked) : { groups: [ranked] } };
     });
@@ -367,7 +370,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
       ...issued ? { issued_days_before: issued } : {},
       basis: 'forecast_not_observed', model: chosen.model, model_reason: modelReason,
       kept_since: keptSince,
-      runs: Object.fromEntries([...runIds].map(([id, build]) => [id, { model: build.manifest.model, cycle: build.manifest.cycle, created: build.manifest.createdAt, basis: 'forecast_not_observed' }])),
+      runs: Object.fromEntries([...runIds].map(([id, build]) => [id, { cycle: build.manifest.cycle, created: build.manifest.createdAt }])),
       not_assessed: FIND_NOT_ASSESSED,
       days,
       ...rules.xc ? daysRanked(reads.flatMap(({ date, build, judged, day }) => judged.length && day.kind === 'map' ? [{ date, model: build.manifest.model, xc: byWindow(judged)[0]?.windows[0]!.xc }] : [])) : {},

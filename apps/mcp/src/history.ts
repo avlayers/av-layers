@@ -42,7 +42,7 @@ export function daysWithRuns(list: KeptRuns | null, dates: readonly string[], ti
   }).length;
 }
 
-/** The runs of `model` for each of `dates` (local days in `timeZone`, every one before today), from its kept runs `list`. Reads at most `RUNS_TRIED` manifests a day, each once. */
+/** The runs of `model` for each of `dates` (local days in `timeZone`: before today, or with `issuedDaysBefore` any whose issue day is), from its kept runs `list`. Reads at most `RUNS_TRIED` manifests a day, each once. */
 export async function pastDays(api: Pick<LaunchClient, 'keptRun'>, model: string, list: KeptRuns | null, dates: readonly string[], timeZone: string, signal: AbortSignal, issuedDaysBefore = 0): Promise<PastDays> {
   if (!list) return { keptSince: null, days: dates.map(date => ({ date, kind: 'unread' })) };
   const runs = list.runs.map(run => ({ ...run, ms: Date.parse(run.created) })).filter(run => Number.isFinite(run.ms)).sort((a, b) => a.ms - b.ms);
