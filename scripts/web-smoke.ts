@@ -201,7 +201,8 @@ async function checkSwitch(page: Page): Promise<void> {
 /** Reloads until the element appears. Both apps activate a new worker within three seconds of a reload, which a slow machine can miss once. */
 async function reloadUntil(page: Page, ready: string, max = 4): Promise<number> {
   for (let reload = 1; reload <= max; reload++) {
-    await page.reload();
+    /* the app can reload itself at the same moment, which stops this one */
+    await page.reload({ waitUntil: 'commit', timeout: 10_000 }).catch(() => null);
     const isReady = await page
       .locator(ready)
       .first()
