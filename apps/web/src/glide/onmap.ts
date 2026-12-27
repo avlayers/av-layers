@@ -15,6 +15,8 @@ import { heightOf, ride, wingOn } from './wing.ts';
 
 function setGoal(at: Pos): void {
   assign(S.glide, { goal: at, along: null });
+  /* a reach that is still loading does not move the map any more */
+  S.extent = null;
 }
 function release(): void {
   setDragged(null);

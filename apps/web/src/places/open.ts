@@ -42,14 +42,14 @@ export function openSpot(spot: Spot, opening: Opening = {}): void {
 }
 interface Request extends Opening {
   readonly name?: string | undefined;
-  /** A wing over the place, m above the sea. */
+  /** A wing over the place, m above the sea. The values of its pane are at this height. */
   readonly aloft?: number;
 }
 /** Opens a place by its position. The pane shows it once the feed has loaded it. */
 export function requestPlace({ lat, lon }: LatLon, { name, aloft, ...opening }: Request = {}): void {
   openLaunch(opening);
   S.requested = { lat, lon, ...(name ? { name } : {}), ...(aloft === undefined ? {} : { aloft }) };
-  S.site = null;
+  assign(S, { site: null, probe: aloft ?? null });
   const at = xy(lat, lon);
   if (!inSight(at)) flyTo(at, S.map.k);
   updatePlace();

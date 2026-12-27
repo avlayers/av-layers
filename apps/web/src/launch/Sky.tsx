@@ -102,7 +102,8 @@ slider('turn', {
 
 /** The slider of the drawing. */
 function actionOf(w: number) {
-  if (!isOnDays()) return { 'data-slide': 'turn', 'data-act': 'page:windgram', role: 'button', tabIndex: 0 } as const;
+  if (!isOnDays())
+    return { 'data-slide': 'turn', 'data-act': `page:${S.lastPage}`, role: 'button', tabIndex: 0 } as const;
   return { 'data-slide': `sky:${w}`, 'data-gutter': GUTTER, role: 'group' } as const;
 }
 /** Up to here only the picture of the hour is drawn. */

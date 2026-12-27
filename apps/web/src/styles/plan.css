@@ -17,6 +17,7 @@
     line-height: 0;
   }
   .glide-hint {
+    position: relative;
     padding: var(--wm-space-lg) var(--wm-space-lg) var(--wm-space-sm);
     color: var(--wm-ink-soft);
     text-align: center;

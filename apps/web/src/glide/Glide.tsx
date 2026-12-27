@@ -1,13 +1,13 @@
 /** The glide pane: the path over the ground from the side, the needed and the available glide ratio, and the settings. */
 import { UNKNOWN } from '@av/sky';
 import { signed, type Glide as Line } from '@av/pilot';
-import { IconButton, Svg } from '@av/ui';
+import { IconButton, Loading, Svg } from '@av/ui';
 import { format } from '../core/format.ts';
 import { isShort, isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { Head, judged } from '../parts/Head.tsx';
 import { useBeat } from '../parts/hooks.ts';
-import { Nothing } from '../parts/Nothing.tsx';
+import { NoPicture } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
 import './commands.ts';
 import './days.ts';
@@ -69,13 +69,30 @@ function Pictures({ line, now, w }: { readonly line: Line; readonly now: GlideNo
 }
 /** The glide starts at a place on the route below it. */
 const hasRoute = (): boolean => S.paneHistory.some(({ pane }) => pane === 'route');
-/** While the start or its ground is loading. */
-const Waiting = () => (
-  <>
-    <Head />
-    <Nothing of={glideGround()} />
-  </>
-);
+const HINT = 'Tap the map: goal';
+/** While the start or its ground is loading. The goal and the wing can be set already. */
+function Waiting() {
+  const { from, goal } = S.glide;
+  const ground = glideGround();
+  return (
+    <>
+      <Head title={from?.spot?.name || 'Glide'}>
+        {from && goal && <output class="numbers">{lengthText({ start: from, goal, line: null })}</output>}
+      </Head>
+      {goal || ground?.state === 'blank' ? (
+        <NoPicture of={ground} />
+      ) : (
+        <p class="glide-hint">
+          {HINT}
+          <Loading label="Loading" />
+        </p>
+      )}
+      <div class="dials">
+        <Dials />
+      </div>
+    </>
+  );
+}
 function Glide({ w }: { readonly w: number }) {
   const now = glideNow();
   if (!now) return <Waiting />;
@@ -90,7 +107,7 @@ function Glide({ w }: { readonly w: number }) {
         <IconButton act="show:share" icon="share" label="Share" />
       </Head>
       {line && <Pictures line={line} now={now} w={w} />}
-      {!goal && <p class="glide-hint">Tap the map: goal</p>}
+      {!goal && <p class="glide-hint">{HINT}</p>}
       <div class="dials">
         <Dials />
         <WindButton now={now} />

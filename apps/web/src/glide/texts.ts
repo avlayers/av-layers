@@ -16,6 +16,9 @@ export function arrivalText(line: Glide): string {
   if (verdict === 'no') return nameOf(reason).toLowerCase();
   return `arrival ${format().altitude(line.arrivalHeight)} AGL`;
 }
+interface Way extends Pick<GlideNow, 'line' | 'goal'> {
+  readonly start: Pick<GlideNow['start'], 'at'>;
+}
 /** Distance to the goal, null without one. */
-export const lengthText = ({ line, goal, start }: GlideNow): string | null =>
+export const lengthText = ({ line, goal, start }: Way): string | null =>
   goal && format().distance(line?.metres ?? distance(start.at, goal));

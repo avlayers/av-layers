@@ -195,7 +195,9 @@ describe('the pages', () => {
   });
   it('open the forecast at a turnpoint for the time of arrival, and then have their own start again', async () => {
     use(calmWeek());
-    await open('route', 'route-load:rofan');
+    await open('open:elfer');
+    S.probe = 2400;
+    await go('route', 'route-load:rofan');
     S.t = 11.25;
     await settle();
     const arrival = routeNow()!.times[2]!;
@@ -204,6 +206,9 @@ describe('the pages', () => {
     expect([S.pane, S.t, S.probe]).toEqual(['launch', Math.round(arrival), z]);
     await go('back');
     expect([S.pane, S.t]).toEqual(['route', 11.25]);
+    await go('leave');
+    expect([S.pane, S.probe]).toEqual(['launch', 2400]);
+    await go('route');
     /* after the last hour of the time bar */
     S.t = lastHour();
     await settle();

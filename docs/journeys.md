@@ -83,7 +83,7 @@ pnpm vitest run --project web-app journeys -u
 | How does the group get it? | Share | 2 | 2 |
 | What does somebody see who gets my link? | Launch | 2 | 1 |
 | What works without signal? | Offline area | 3 | 1 |
-| How does the task get on my instrument? | Route: Export | 5 | 1 |
+| How does the task get on my instrument? | Route: Export | 6 | 1 |
 | Where does the driver meet me? | Pickup | 6 | 3 |
 
 ## Screens
@@ -143,7 +143,7 @@ flowchart LR
   s0 -->|Settings| s19
   s19 -->|Offline areas| s20
   s20 -->|Add area| s21
-  s13 -->|Export| s22
+  s14 -->|Export| s22
   s13 -->|Share| s17
   s17 -->|Pickup| s23
 ```
@@ -486,9 +486,10 @@ flowchart LR
 | Start on the map | Map › Route |  |  |
 | Turnpoint on the map | Map › Route | Side view, time at every turnpoint, reasons on the line |  |
 | Turnpoint on the map | Map › Route |  |  |
+| Legs | Map › Route: Legs |  |  |
 | Export | Map › Route: Export | QR code for XCTrack, files for all others |  |
 
-5 taps, 1 tap back: Map.
+6 taps, 1 tap back: Map.
 
 ### Where does the driver meet me?
 

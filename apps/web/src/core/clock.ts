@@ -83,16 +83,16 @@ export function hoursThere(place: LatLon, day: number): readonly number[] {
 
 export const dayLabel = (day: number) => dayName(clockNow().date(day));
 /** `Thu 13` */
-function dayText(t: number): string {
-  const { short, number } = dayLabel(dayOf(t));
+export function dayText(day: number): string {
+  const { short, number } = dayLabel(day);
   return `${short} ${number}`;
 }
 /** `Thu 13, 13:00` */
-export const timeText = (t: number): string => `${dayText(t)}, ${format().clock(t)}`;
+export const timeText = (t: number): string => `${dayText(dayOf(t))}, ${format().clock(t)}`;
 /** Why the day of a moment is not shown. */
 export function missedText(ms: number): string {
   const t = clockNow().t(ms);
-  return `${dayText(t)} ${t < 0 ? 'is over' : 'is not in the forecast yet'}`;
+  return `${dayText(dayOf(t))} ${t < 0 ? 'is over' : 'is not in the forecast yet'}`;
 }
 /** The day of a moment, empty for today, and its time. */
 export function momentParts(ms: number): readonly [day: string, time: string] {

@@ -61,9 +61,12 @@ export function numberedStrip(bars: Bars, w: number, h: number, marked?: number)
 interface BlankStyle {
   readonly top?: number;
   readonly isLabelled?: boolean;
+  /** In place of `No data`. */
+  readonly words?: string;
 }
 /** A strip without data. In a column of them only one has a label. */
-export function blankStrip(id: string, w: number, h: number, { top = 1, isLabelled = true }: BlankStyle = {}): string {
+export function blankStrip(id: string, w: number, h: number, style: BlankStyle = {}): string {
+  const { top = 1, isLabelled = true, words } = style;
   const box = { x: 0, y: top, width: w, height: h - top - 1 };
-  return drawing('strip', { width: w, height: h }, isLabelled ? blankAt(id, box) : hatch(id, box));
+  return drawing('strip', { width: w, height: h }, isLabelled ? blankAt(id, box, words) : hatch(id, box));
 }

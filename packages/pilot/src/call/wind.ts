@@ -3,6 +3,7 @@ import { isLight, LIGHT, RULES, sideOf, verdictOf, type Strain, type Wind } from
 import { isBare } from '../bare.ts';
 import type { Facts, Spot } from '../facts.ts';
 import { kmh, type Limits } from '../limits.ts';
+import type { Reason } from './reasons.ts';
 import {
   care,
   compare,
@@ -66,6 +67,7 @@ function direction({ wind, fit }: Facts): Known {
 }
 /** The reason for a wrong direction, as the picture of the launch draws the wind. */
 const WRONG = { front: 'sector-edge', side: 'across', behind: 'behind' } as const;
+export const isDirection = (reason: Reason | null): boolean => Object.values(WRONG).some(one => one === reason);
 export function windCheck(facts: Facts, spot: Spot, limits: Limits): Judgement {
   const { wind } = facts;
   if (!wind) return MISSING;

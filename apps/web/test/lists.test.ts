@@ -75,6 +75,18 @@ describe('the launches', () => {
     await settle();
     expect(order()).toEqual(first.toReversed());
   });
+  it('are in their own order until the last one has its hour', async () => {
+    const best = climbing(() => [1, 3]);
+    let loaded = 1;
+    const some: Feed['hoursAt'] = (places, ...how) => (places.length > loaded ? LOADING : best.hoursAt(places, ...how));
+    use(changed({ hoursAt: some, week: (place, ...how) => (loaded < 2 ? LOADING : best.week(place, ...how)) }, best));
+    S.saved = copies(2);
+    await go('board', 'list:saved');
+    expect(order()).toEqual(['copy-0', 'copy-1']);
+    loaded = 2;
+    await settle();
+    expect(order()).toEqual(['copy-1', 'copy-0']);
+  });
   it('with a warning are below those without, whatever their climb rate', async () => {
     use(climbing(() => [3, 1], { rain: 1 }));
     S.saved = copies(2);

@@ -225,6 +225,7 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
     ],
     'How does the task get on my instrument?': [
       ...DRAW,
+      press('Legs'),
       press('Export', 'QR code for XCTrack, files for all others', /^QR code for XCTrack/)
     ],
     'Where does the driver meet me?': [

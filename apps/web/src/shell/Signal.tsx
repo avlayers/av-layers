@@ -4,7 +4,7 @@ import type { LatLon } from '@av/pilot';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Loading } from '@av/ui';
 import { forecastPlace } from '../core/bars.ts';
-import { clockNow, dayLabel, momentText } from '../core/clock.ts';
+import { clockNow, dayText, momentText } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { extentAt, runAt, weekOf } from '../core/forecast.ts';
 import { S } from '../core/state.ts';
@@ -14,17 +14,18 @@ import { drawnOverlays, OVERLAY_INFO, overlayLack } from '../map/overlays.ts';
 
 interface Status {
   readonly icon: IconName;
-  /** Source of the data on screen: a model, or the time of its run. */
+  /** Source of the data on screen: a model, or its run. */
   readonly from: string;
   readonly label: string;
-  /** Command and its name; retries by default. */
+  /** Command and its name. By default it says what is wrong and loads again. */
   readonly act?: string;
   readonly action?: string;
 }
 const madeAt = (run: Run | null | undefined): string => (run ? momentText(run.cycle) : '');
+const runText = (run: Run | null | undefined): string => (run ? `Run ${madeAt(run)}` : '');
 function offline(run: Run | null | undefined): Status {
   const made = madeAt(run);
-  return { icon: 'nosignal', from: made, label: made ? `Offline. Forecast from ${made}` : 'Offline' };
+  return { icon: 'nosignal', from: runText(run), label: made ? `Offline. Forecast from ${made}` : 'Offline' };
 }
 /** The time is before the first hour of the forecasts, or after their last one. */
 const outOf = (what: 'starts' | 'ends', ms: number): Status => ({
@@ -55,8 +56,9 @@ function doubt(run: Run, lack: Reading<never> | null): Status | null {
     const label = `Selected model has no forecast here at this time. Showing ${name}`;
     return { icon: 'models', from: name, label, act: 'model:', action: 'Best model' };
   }
-  if (run.isBehind) return { icon: 'off', from: made, label: `Newer forecast not loaded. Showing ${made}` };
-  return run.late ? { icon: 'clock', from: made, label: `New forecast late. Showing ${made}` } : null;
+  const from = runText(run);
+  if (run.isBehind) return { icon: 'off', from, label: `Newer forecast not loaded. Showing ${made}` };
+  return run.late ? { icon: 'clock', from, label: `New forecast late. Showing ${made}` } : null;
 }
 const WRONG_TIMES: Status = {
   icon: 'clock',
@@ -69,8 +71,7 @@ function lastMapDay(at: LatLon): number | null {
   return until === undefined || clockNow().ms(S.t) <= until ? null : dayOf(clockNow().t(until) - hourOf(S.t));
 }
 function mapOver(day: number): Status {
-  const { short, number } = dayLabel(day);
-  const from = `No map after ${short} ${number}`;
+  const from = `No map after ${dayText(day)}`;
   return {
     icon: 'layers',
     from,
@@ -88,7 +89,7 @@ function statusOf(at: LatLon | null, lack: Reading<never> | null, zone: Reading<
   if (!feed().online) return offline(run ?? (at && valueOf(feed().runs(at))?.[0]));
   if (!at || !run) return at && noForecast(at, lack);
   /* the server did not answer in time, although other requests get through */
-  if (run.isStored) return { icon: 'nosignal', from: madeAt(run), label: `Saved forecast from ${madeAt(run)}` };
+  if (run.isStored) return { icon: 'nosignal', from: runText(run), label: `Saved forecast from ${madeAt(run)}` };
   const lastDay = lastMapDay(at);
   return lastDay === null ? doubt(run, lack) : mapOver(lastDay);
 }
@@ -111,17 +112,18 @@ interface ChipProps {
   readonly of: Status;
   readonly lost: readonly Lost[];
 }
-function Chip({ of: { icon, from, label, act = 'retry', action = 'Retry' }, lost }: ChipProps) {
+function Chip({ of: { icon, from, label, act, action = 'Retry' }, lost }: ChipProps) {
   if (!label && !lost.length) return null;
   const names = lost.flatMap(({ name, hint }) => (hint ? [] : [name]));
   const hints = lost.flatMap(({ hint }) => hint ?? []);
   const isHint = !label && !names.length;
   const missing = names.length ? `Missing on the map: ${names.join(', ')}` : '';
+  const wrong = [label, missing, ...hints].filter(Boolean).join('. ');
   return (
     <div class="signal" role="status" data-late={icon === 'clock' ? '' : undefined}>
       <button
-        data-act={isHint ? CLOSER : act}
-        aria-label={[label, missing, ...hints, isHint ? '' : action].filter(Boolean).join('. ')}
+        data-act={isHint ? CLOSER : (act ?? `retry:${wrong}`)}
+        aria-label={isHint ? wrong : `${wrong}. ${action}`}
       >
         <Icon id={isHint ? 'plus' : icon} size="sm" />
         {from}

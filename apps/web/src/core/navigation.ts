@@ -54,13 +54,14 @@ function show(pane: Pane | null, paneHistory: readonly Opener[], at: number): vo
   /* on the map alone, the hours are those of its centre */
   if (!pane) S.site = null;
 }
-const openPanes = (): number => S.paneHistory.length + (S.pane ? 1 : 0);
-/** For the 3D view that opens now. */
+/** For the 3D view that opens now: it is over the open panes. */
 export function putOverPanes(): void {
-  S.reliefOver = openPanes();
+  const isOverRelief = false;
+  const paneHistory = S.paneHistory.map(opener => ({ ...opener, shown: { ...opener.shown, isOverRelief } }));
+  assign(S, { isOverRelief, paneHistory });
 }
-/** Whether a step back closes the 3D view: it opened after the panes that are open. */
-export const isReliefLast = (): boolean => isIn3d() && openPanes() <= S.reliefOver;
+/** Whether a step back closes the 3D view: no pane has opened in it. */
+export const isReliefLast = (): boolean => isIn3d() && !(S.pane && S.isOverRelief);
 /** Closes the 3D view at once. */
 export const closeRelief = (): void => {
   assign(S, { relief: null, fromLaunch: false, looksAt: null });
@@ -96,7 +97,7 @@ export function openPane(pane: Pane, opening: Opening = {}): void {
   if (S.full === 'search') S.cameFrom = null;
   else if (!S.pane) S.cameFrom = section();
   show(pane, under(pane, opening), opening.t ?? S.t);
-  S.page = opening.page ?? null;
+  assign(S, { page: opening.page ?? null, isOverRelief: isIn3d() });
 }
 /** The pane of a launch shows only the picture of the hour, and with `unfoldPages` the page from before again. */
 export const foldPages = (): void => assign(S, { lastPage: launchPage(S) ?? S.lastPage, page: null, tall: false });

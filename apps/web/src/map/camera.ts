@@ -44,7 +44,7 @@ const SIDE = 42;
 /** What lies over the map: the buttons at the top and at the lower right, the altitude of the wind on the left, and the legend, px. */
 const insets = (): Insets => ({
   top: belowButtons(),
-  right: 26,
+  right: 34,
   bottom: shownLayer() && hasLegend() ? 78 : 24,
   left: S.map.wind ? 58 : 0
 });

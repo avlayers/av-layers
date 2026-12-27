@@ -1,4 +1,18 @@
 /** Pointer events for tests. */
+import { afterAll, beforeAll } from 'vitest';
+
+/** Every element has the size of the screen, 390 × 844 at the top left, in all tests of a file. */
+export function fillScreen(): void {
+  const { getBoundingClientRect } = Element.prototype;
+  beforeAll(() => {
+    Element.prototype.getBoundingClientRect = function () {
+      return this.isConnected ? new DOMRect(0, 0, 390, 844) : new DOMRect();
+    };
+  });
+  afterAll(() => {
+    Element.prototype.getBoundingClientRect = getBoundingClientRect;
+  });
+}
 export function pointer(
   on: Element,
   type: string,

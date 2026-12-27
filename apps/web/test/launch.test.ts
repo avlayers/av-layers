@@ -131,6 +131,15 @@ describe('the windgram', () => {
     await open('open:elfer', 'page:windgram');
     expect(has('.values [data-verdict="no"]')).toBe(true);
   });
+  it('has the arrow of the wind in the colour of its direction', async () => {
+    const colours = new Map<number, string | undefined>();
+    for (const from of [0, 45, 90, 135, 180, 225, 270, 315]) {
+      use(eachHour(hour => calm(hour, { from, speed: 14, gust: 4 })));
+      await open('open:elfer');
+      colours.set(S.site!.sectors[from / 45]!, find('.sky .needle').dataset['verdict']);
+    }
+    expect(Object.fromEntries(colours)).toEqual({ 0: 'no', 1: 'care', 2: undefined });
+  });
   it('has the values at launch for another launch, whatever height was touched before', async () => {
     await open('open:elfer', 'page:windgram');
     S.probe = 3500;
@@ -370,6 +379,7 @@ describe('the comparison', () => {
     const isOld = ({ before }: Choice): boolean => before === 2;
     expect(await said(weekFor(isOld, LOADING))).toBe('Older run, Loading');
     expect(await said(weekFor(isOld, unserved('archive')))).toBe('Older run, No data');
+    expect(await said(weekFor(isOld, blank('offline')))).toBe('Older run, No signal');
     expect(hillsIn()[2]).toBe(false);
   });
 });

@@ -19,7 +19,7 @@ import { closeRelief, openPane } from '../core/navigation.ts';
 import { isSameLine, keepRoute, keptRoute } from '../core/routes.ts';
 import { act, define, named, positionIn, toast } from '../core/run.ts';
 import { isWide } from '../core/size.ts';
-import { assign, ROUTE_PAGES, S, type RouteStep, type SavedRoute } from '../core/state.ts';
+import { assign, ownSpeed, ROUTE_PAGES, S, type RouteStep, type SavedRoute } from '../core/state.ts';
 import { flyTo, inSight } from '../map/camera.ts';
 import { launchesInView } from '../map/launches.ts';
 import { nameOfLine } from '../map/near.ts';
@@ -125,7 +125,7 @@ function openRoute(): void {
 }
 /** The speed of a link ends with its route. */
 function endLinked(): void {
-  assign(S.route, { ...S.route.own, own: null });
+  assign(S.route, { ...ownSpeed(S), own: null });
 }
 function setRoute(points: readonly Pos[]): void {
   const isLost = S.route.points.length > 1 && !keptRoute(S.route.points) && !isSameLine(points, S.route.points);
@@ -226,6 +226,5 @@ define({
     if (!place) return;
     const { at, t, z } = place;
     requestPlace(latLon(at), { t, page: 'windgram', ...(z === null ? {} : { aloft: z }) });
-    S.probe = z;
   }
 });

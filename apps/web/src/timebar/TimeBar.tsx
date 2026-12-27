@@ -5,7 +5,7 @@ import { asSlider, drawing } from '@av/sky/svg';
 import { Svg } from '@av/ui';
 import { dayVerdictText } from '../core/bar.ts';
 import { openHourText, passingT } from '../core/bars.ts';
-import { dayLabel } from '../core/clock.ts';
+import { dayLabel, dayText } from '../core/clock.ts';
 import { endScrub, firstBarDay, holdDays, moveHours, pickDay, startScrub, stopPlay } from '../core/clockwork.ts';
 import { render } from '../core/frames.ts';
 import { named } from '../core/run.ts';
@@ -89,7 +89,7 @@ function HoursOfDays({ rail }: RailProps) {
 function DayTab({ rail, i }: RailProps & { readonly i: number }) {
   const { open, pages } = rail;
   const day = firstBarDay() + i;
-  const { short, long, number, isWeekend } = dayLabel(day);
+  const { long, number, isWeekend } = dayLabel(day);
   const turn = trendOf(day);
   const change = turn && (turn > 0 ? '. Better than in the last run' : '. Worse than in the last run');
   return (
@@ -102,7 +102,7 @@ function DayTab({ rail, i }: RailProps & { readonly i: number }) {
     >
       <Svg of={pages.tab(i)} />
       <b>
-        {short} {number}
+        {dayText(day)}
         {turn !== 0 && <i data-turn={turn > 0 ? 'up' : 'down'} />}
       </b>
     </button>

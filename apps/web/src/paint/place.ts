@@ -8,16 +8,17 @@ import { msOf } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { hourAt, weekOf } from '../core/forecast.ts';
 import { limitsNow } from '../core/limits.ts';
+import { S } from '../core/state.ts';
 import { dayHours, hourOf } from '../core/time.ts';
 import { limitsAround } from './zones.ts';
 
 /* ---- the ground ---- */
 /** How far around a launch the ground is read, m. */
 const AROUND = 6500;
-/** Level ground, until the heights have loaded. */
-const level = (alt: number): Pick<Place, 'front' | 'back'> => ({
+/** A launch over a valley at this height, until the heights of its ground have loaded. */
+const slopeOver = (valley: number, alt: number): Pick<Place, 'front' | 'back'> => ({
   front: [
-    [-2500, alt],
+    [-2500, Math.min(valley, alt)],
     [0, alt]
   ],
   back: [
@@ -30,11 +31,13 @@ export function placeOf(spot: Spot): Place {
   const relief = valueOf(feed().relief(boxAround(spot.at, AROUND), GROUND_CELL));
   const zones = valueOf(zonesOver(spot.at)) ?? [];
   const { name, alt, faces, flat, sectors, guessed } = spot;
+  /* the ground of the forecast is about as low as the valley */
+  const valley = relief || flat ? alt : (hourAt(spot, S.t)?.ground ?? alt);
   const airspace = zones.map(zone => {
     const [from, to] = limitsAround(zone, spot);
     return { name: zone.name, kind: zone.kind, from, to };
   });
-  const key = [name, alt, faces, flat, sectors, guessed, JSON.stringify(airspace)].join('|');
+  const key = [name, alt, faces, flat, sectors, guessed, valley, JSON.stringify(airspace)].join('|');
   const make = (): Place => ({
     name,
     ...latLon(spot.at),
@@ -42,7 +45,7 @@ export function placeOf(spot: Spot): Place {
     launch: alt,
     faces,
     ...(flat ? {} : { sectors, guessed }),
-    ...((relief && !flat && groundCut(relief, spot)) || level(alt)),
+    ...((relief && !flat && groundCut(relief, spot)) || slopeOver(valley, alt)),
     airspace
   });
   return places.of(spot.id, make, [key, relief]);

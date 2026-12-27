@@ -5,7 +5,7 @@ import { asSlider, drawing, path, placed, rect, widthOf, words } from '@av/sky/s
 import { blankAt, hatch, Svg } from '@av/ui';
 import { barsOf, GLIDE_DOWN, liftIn, noBars, type Bars } from '../core/bar.ts';
 import { dayBars, openBar, openHourText, passingT } from '../core/bars.ts';
-import { dayLabel, nowT } from '../core/clock.ts';
+import { dayLabel, dayText, nowT } from '../core/clock.ts';
 import {
   endScrub,
   firstBarDay,
@@ -57,13 +57,9 @@ interface DayView {
 /** An arrow after the name of a day that got better or worse. */
 const turnArt = (x: number, turn: Trend): string =>
   placed({ x, y: TOP - 12 }, path('day-turn', turn > 0 ? 'M-4.5 3.5h9L0 -3.5z' : 'M-4.5 -3.5h9L0 3.5z'));
-function nameOf(day: number): string {
-  const { short, number } = dayLabel(day);
-  return `${short} ${number}`;
-}
 function nameArt(x: number, day: number, isOpen: boolean, turn: Trend): string {
   const { isWeekend } = dayLabel(day);
-  const text = nameOf(day);
+  const text = dayText(day);
   const name = words('day-name', x + 2, TOP - 7, text, { size: 'sm', open: isOpen, weekend: isWeekend });
   return turn ? name + turnArt(x + 11 + widthOf(text, 'sm'), turn) : name;
 }
@@ -124,7 +120,7 @@ export function WeekLine() {
   const first = firstBarDay();
   const { days, art } = daysNow(w, first, open);
   const { day: dayW, hour, left } = measuresOf(w);
-  const nameW = widthOf(nameOf(open), 'sm') + 10;
+  const nameW = widthOf(dayText(open), 'sm') + 10;
   const pageOf = (at: number): number => clamp(dayOf(at) - first, 0, DAYS - 1);
   const xAt = (at: number): number => left(pageOf(at)) + offsetOf(hourOf(at)) * hour;
   const t = shownT();

@@ -90,6 +90,7 @@ export {
   VERDICTS,
   WAITING,
   wayReason,
+  isDirection,
   isWarning,
   windVerdict,
   type Call,

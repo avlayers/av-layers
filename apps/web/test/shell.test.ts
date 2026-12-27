@@ -1,6 +1,7 @@
 /** The keyboard, the back button, panes over panes, messages, and parts that fail. */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
+import { blank } from '@av/feed';
 import { endScrub, scrubTo, shownT, startScrub } from '../src/core/clockwork.ts';
 import { onBeat } from '../src/core/frames.ts';
 import { watch } from '../src/core/run.ts';
@@ -256,6 +257,23 @@ describe('the search', () => {
     await press('Enter');
     expect([S.full, S.site?.lat.toFixed(1)]).toEqual([null, '47.1']);
   });
+  it('has the focus again when its text is cleared', async () => {
+    await open('show:search');
+    await type('zzzz');
+    focus('.empty [data-act="search:"]');
+    await tap('.empty [data-act="search:"]');
+    expect([S.query, focused()]).toEqual(['', find('input[data-type=search]')]);
+  });
+  it('says why it finds nothing', async () => {
+    for (const [online, words] of [
+      [true, 'Search not available'],
+      [false, 'No signal']
+    ] as const) {
+      use(changed({ find: () => blank('failed'), online }));
+      await open('show:search');
+      expect(textOf('.page .blank')).toBe(words);
+    }
+  });
   it('has its results below the arrow keys', async () => {
     await open('show:search');
     const lines = findAll('.page .line');
@@ -373,7 +391,7 @@ it('every button of the map and of a pane has its name with labels on', async ()
   await go('open:elfer');
   expect(names()).toEqual(expect.arrayContaining(['Save', 'Glide', 'Share', 'Charts']));
   await open('words', 'route', 'route-load:stubai');
-  expect(names()).toEqual(expect.arrayContaining(['Export', 'Legs', 'Undo', 'Return', 'Reverse', 'Clear']));
+  expect(names()).toEqual(expect.arrayContaining(['Saved', 'Legs', 'Undo', 'Return', 'Reverse', 'Clear']));
 });
 
 it('a message has words, and an undo button if possible', async () => {

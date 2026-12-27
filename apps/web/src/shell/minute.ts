@@ -1,4 +1,4 @@
-/** Updates the time every minute, when the app becomes visible, and when the device is online again. */
+/** Updates the time every minute and when the app becomes visible, and shows at once when the signal goes or comes back. */
 import { hasMissingParts } from '@av/feed';
 import type { LiveFeed } from '@av/feed/live';
 import { MINUTE_MS } from '@av/sky/math';
@@ -16,6 +16,7 @@ export function keepTime(live: Promise<LiveFeed>): void {
   };
   document.addEventListener('visibilitychange', minute);
   setInterval(minute, MINUTE_MS);
+  addEventListener('offline', render);
   addEventListener('online', () => {
     /* some browsers do not request a failed module again */
     if (hasMissingParts()) void reloadIfServed();

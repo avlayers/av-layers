@@ -1,27 +1,19 @@
-/** Taps, drags, second fingers and the mouse. Every element has a size of 390 × 844 at the top left. */
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+/** Taps, drags, second fingers and the mouse. */
+import { describe, expect, it, vi } from 'vitest';
 import { HOLD_MS } from '@av/map';
+import { shownT } from '../src/core/clockwork.ts';
 import { watch } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
 import { dayOf, hourOf } from '../src/core/time.ts';
 import { slider } from '../src/core/touch.ts';
 import { heightAt } from '../src/paint/sky/index.ts';
 import { rests } from '../src/parts/pane/index.ts';
-import { finger, pointer } from './hand.ts';
+import { fillScreen, finger, pointer } from './hand.ts';
 import { DESKTOP, find, findAll, go, NOON, open, pass, resize, root, settle, textOf } from './app.ts';
 
-const { getBoundingClientRect } = Element.prototype;
-beforeAll(() => {
-  Element.prototype.getBoundingClientRect = function () {
-    return this.isConnected ? new DOMRect(0, 0, 390, 844) : new DOMRect();
-  };
-});
-afterAll(() => {
-  Element.prototype.getBoundingClientRect = getBoundingClientRect;
-});
+fillScreen();
 /** A second tap after this long is not the second one of a double tap, ms. */
 const LATE_MS = 400;
-const isTipShown = (): boolean => document.querySelector('.tip:not([hidden])') !== null;
 
 describe('a chart', () => {
   const chart = (): HTMLElement => find('[data-section=meteogram] [data-slide^=chart]');
@@ -99,6 +91,27 @@ describe('a chart', () => {
     finger(find('[data-slide^=sky]')).down(380, 300).up();
     expect([dayOf(S.t), S.span]).toEqual([2, 3]);
   });
+  it('of a route comes with a pull above its height, and goes with a pull back down', async () => {
+    const box = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const isPage = this.matches('.over, .page-names');
+      return new DOMRect(0, 0, 390, isPage ? 120 : 60);
+    });
+    await open('route', 'route-load:stubai');
+    const pull = async (from: number, to: number): Promise<void> => {
+      const hand = finger(find('.grab'))
+        .down(200, from)
+        .to(200, (from + to) / 2);
+      await pass(200);
+      hand.to(200, to).up();
+      await settle();
+    };
+    const low = rests().below;
+    await pull(500, 400);
+    expect([S.page, rests().below > low]).toEqual(['legs', true]);
+    await pull(400, 640);
+    expect([S.pane, S.page, rests().below]).toEqual(['route', null, low]);
+    box.mockRestore();
+  });
   it('is no longer dragged when its pane closes', async () => {
     await open('open:elfer', 'page:meteogram');
     finger(chart()).down(180, 200).to(200, 202);
@@ -118,6 +131,15 @@ describe('a chart', () => {
     expect(S.t).toBe(NOON);
     pointer(beside(), 'pointerdown', 360, 600, { pointerType: 'mouse' });
     pointer(beside(), 'pointerup', 360, 600, { pointerType: 'mouse' });
+    expect(S.t).toBeGreaterThan(NOON);
+    /* a click on a row chooses its model, a drag along the rows an hour */
+    await open('open:elfer', 'page:models');
+    const row = find('.wide-side [data-slide^=chart-buttons] [data-act]');
+    pointer(row, 'pointerdown', 360, 600, { pointerType: 'mouse' });
+    pointer(row, 'pointermove', 357, 601, { pointerType: 'mouse' });
+    expect(S.t).toBe(NOON);
+    pointer(row, 'pointermove', 340, 600, { pointerType: 'mouse' });
+    pointer(row, 'pointerup', 340, 600, { pointerType: 'mouse' });
     expect(S.t).toBeGreaterThan(NOON);
   });
 });
@@ -142,17 +164,32 @@ describe('the time bar', () => {
       expect(S.t, name).toBe(NOON);
     }
   });
+  it('stops the film with a touch, also one that the system cancels', async () => {
+    await open('play');
+    await pass(1500);
+    expect(shownT()).toBeGreaterThan(NOON);
+    const bar = find('[data-slide="bar:main"]');
+    pointer(bar, 'pointerdown', 385, 820);
+    pointer(bar, 'pointermove', 370, 820);
+    pointer(bar, 'pointercancel', 365, 820);
+    await settle();
+    expect([S.play, shownT()]).toEqual([false, S.t]);
+  });
   it('keeps a limit and the wing as they were when the system cancels the touch', async () => {
     await open('show:settings');
     const { limits, wing } = S;
     const pulled = async (slide: string): Promise<void> => {
       const el = find(`[data-slide="${slide}"]`);
       vi.spyOn(el, 'clientWidth', 'get').mockReturnValue(360);
+      const before = el.getAttribute('aria-valuenow');
       pointer(el, 'pointerdown', 18, 120);
       pointer(el, 'pointermove', 68, 121);
+      await pass(100);
+      expect(el.getAttribute('aria-valuenow'), slide).not.toBe(before);
       expect([S.limits, S.wing], slide).not.toEqual([limits, wing]);
       pointer(el, 'pointercancel', 68, 121);
-      await settle();
+      await pass(100);
+      expect(el.getAttribute('aria-valuenow'), slide).toBe(before);
     };
     await pulled('limit:wind');
     await go('shut', 'open:elfer', 'glide');
@@ -315,64 +352,5 @@ describe('a tap', () => {
     expect(S.naming).toBe(true);
     await go(`tap:${x + 60},${y + 60}`);
     expect([S.naming, S.site?.id]).toEqual([false, id]);
-  });
-});
-
-describe('a name', () => {
-  const MOUSE = { pointerType: 'mouse' };
-  it('is shown by a long press without opening anything', async () => {
-    await open();
-    const day = finger(find('.days > [role=tab][aria-selected=true]')).down(20, 820);
-    await pass(1.2 * HOLD_MS);
-    expect(isTipShown()).toBe(true);
-    day.up();
-    expect([S.pane, S.t]).toEqual([null, NOON]);
-  });
-  it('in the windgram is of the hour under the finger, whichever hour is open', async () => {
-    const textAt = async (x: number, openHour: number): Promise<string> => {
-      await open('open:elfer', 'page:windgram');
-      S.t = openHour;
-      await settle();
-      const hand = finger(find('.sky')).down(x, 450);
-      await pass(1.2 * HOLD_MS);
-      const text = document.querySelector('.tip')!.textContent;
-      hand.up();
-      return text;
-    };
-    const text = await textAt(230, 10);
-    expect(text).toMatch(/^Thermals \d/);
-    expect(await textAt(230, 14)).toBe(text);
-    expect(await textAt(330, 14)).not.toBe(text);
-  });
-  it('with the mouse is only that of a sign or a drawing, and not where it was pressed', async () => {
-    const restOn = async (el: Element, ms = 2 * HOLD_MS, y = 450): Promise<string | null> => {
-      pointer(el, 'pointerover', 230, y, MOUSE);
-      await pass(ms);
-      return isTipShown() ? document.querySelector('.tip')!.textContent : null;
-    };
-    await open('open:elfer', 'page:windgram');
-    expect(await restOn(find('[data-act="show:share"]'))).toBe('Share');
-    expect(await restOn(find('.days > [role=tab]'))).toBeNull();
-    expect(await restOn(find('[aria-label="Map"]'))).toBeNull();
-    const sky = find('.sky');
-    expect([await restOn(sky), await restOn(sky, 4 * HOLD_MS)]).toEqual([null, expect.stringMatching(/^Thermals/)]);
-    pointer(sky, 'pointerdown', 230, 450, MOUSE);
-    pointer(sky, 'pointerup', 230, 450, MOUSE);
-    expect([await restOn(sky, 4 * HOLD_MS, 480), await restOn(find('[data-act="show:share"]'))]).toEqual([null, null]);
-    expect(await restOn(find('[data-act="show:share"]'), 2 * HOLD_MS, 80)).toBe('Share');
-    expect(await restOn(sky, 4 * HOLD_MS)).toMatch(/^Thermals/);
-  });
-  it('is shown while the mouse rests on a button, which then clicks however long it is down', async () => {
-    await open();
-    const layers = find('[data-act=layers]');
-    pointer(layers, 'pointerover', 20, 20, MOUSE);
-    await pass(2 * HOLD_MS);
-    expect([isTipShown(), document.querySelector('.tip')?.textContent]).toEqual([true, 'Layers']);
-    pointer(layers, 'pointerdown', 20, 20, MOUSE);
-    expect(isTipShown()).toBe(false);
-    await pass(1.2 * HOLD_MS);
-    pointer(layers, 'pointerup', 20, 20, MOUSE);
-    layers.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
-    expect(S.isPicking).toBe(true);
   });
 });

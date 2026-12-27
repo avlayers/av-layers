@@ -1,5 +1,5 @@
 /** The picture of an hour at a place, with the units, limits and verdict of the pilot. */
-import { callText, isWarning, limitsOver, signed, windVerdict, type CheckId, type Spot } from '@av/pilot';
+import { callText, isDirection, isWarning, limitsOver, signed, windVerdict, type CheckId, type Spot } from '@av/pilot';
 import { paintField, paintNow, shapes, type NowFrame } from '@av/sky';
 import { drawing, rect, words } from '@av/sky/svg';
 import { iconAt } from '@av/ui';
@@ -46,7 +46,7 @@ function marksOf({ call: { checks }, facts }: Assessment): Marks {
   );
   /* at launch the number is about the speed, and the arrow about the direction */
   const speed = facts?.wind ? windVerdict(limitsNow(), facts.wind.speed, facts.gust) : 'ok';
-  const direction = checks.find(({ reason }) => reason === 'behind' || reason === 'across')?.verdict;
+  const direction = checks.find(({ reason }) => isDirection(reason))?.verdict;
   return {
     ...(Object.fromEntries(failed) as Marks),
     ...(isWarning(speed) ? { wind: { verdict: speed } } : {}),

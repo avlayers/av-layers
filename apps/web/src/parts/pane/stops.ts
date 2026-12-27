@@ -1,6 +1,7 @@
 /**
  * The heights at which the pane rests. A launch has four: closed, the current hour, one page, and all pages. Other panes are as high as their
- * content, and some of them also rest with their head only. The list has half of the screen whatever is in it, so its tabs stay in place.
+ * content, and some of them also rest with their head only, or without their open page. The list has half of the screen whatever is in it, so its
+ * tabs stay in place.
  */
 import { clamp } from '@av/sky/math';
 import { heights } from '@av/tokens';
@@ -53,6 +54,8 @@ export const findIn = (query: string): HTMLElement | null => page()?.querySelect
 let bar = BAR;
 /** Height of the open page, px. Rows of a list are added up, because the list itself scrolls. */
 let content = 0;
+/** The same without one of its pages, px. */
+let contentAlone = 0;
 /** Measures the time bar and the page once per draw: reading a size while the pane moves would force a layout in every frame. */
 export function measure(): void {
   if (isWide()) bar = BIG.days;
@@ -61,6 +64,7 @@ export function measure(): void {
     child instanceof HTMLElement && 'list' in child.dataset ? [...child.children] : [child]
   );
   content = Math.round(parts.reduce((sum, part) => sum + part.getBoundingClientRect().height, 0));
+  if (!S.page) contentAlone = content;
 }
 export const barHeight = (): number => (view()?.isAlone ? 0 : bar);
 /** What covers the map with the pane at a height, px. */
@@ -105,7 +109,8 @@ export function stops(): readonly number[] {
   if (unrolls()) return launchStops();
   const max = Math.min(content, fullHeight());
   const { half, folds } = view() ?? {};
-  if (folds && content > HEAD + 40) return [0, HEAD, max];
+  const isBelowPage = S.page !== null && contentAlone > HEAD && contentAlone < max;
+  if (folds && content > HEAD + 40) return [0, HEAD, ...(isBelowPage ? [contentAlone] : []), max];
   if (!half) return [0, max];
   const middle = Math.round(frame.h * HALF);
   return max > middle + 40 ? [0, middle, max] : [0, middle];
@@ -121,13 +126,17 @@ export function goal(): number {
   if (view()?.folds && !isPaneBeside()) return S.folded ? all[1]! : all.at(-1)!;
   return all[Math.min(stopNow(), all.length - 1)]!;
 }
-/** Sets the state for a stop above 0 where a drag has ended. */
+/** Sets the state for a stop above 0 where a drag has ended. One stop above the last is a pull for more. */
 export function restAt(stop: number): void {
   if (S.isPicking) return;
-  if (unrolls() && stop === 1) foldPages();
-  const { folds } = view() ?? {};
-  S.folded = folds === true && stop === 1 && stops().length > 2;
-  S.tall = !folds && stop === (unrolls() ? 3 : 2);
+  const { length } = stops();
+  const at = Math.min(stop, length - 1);
+  const { folds, firstPage = null } = view() ?? {};
+  const isBelowPage = unrolls() ? at === 1 : at === 2 && length > 3;
+  if (isBelowPage) foldPages();
+  S.tall = !folds && at === (unrolls() ? 3 : 2);
+  S.folded = folds === true && at === 1 && length > 2;
+  if (stop > at) S.page ??= firstPage;
 }
 /** The part of the map under a pane beside it at a width, px. In the wide layout the time bar is below the map. */
 export function coverBeside(width: number): Cover {

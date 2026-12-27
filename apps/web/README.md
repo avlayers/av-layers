@@ -86,7 +86,7 @@ suite takes less than a minute.
 
 ## Add a pane or a page
 
-1. Add its name in [core/state.ts](src/core/state.ts): to `Pane` and `PANES`, to
+1. Add its name in [core/state.ts](src/core/state.ts): to `Pane`, to
    `FULL_PAGES` for a page over the whole screen, or to `LAUNCH_PAGES`,
    `ROUTE_PAGES` or `GUIDE_PAGES` for a tab.
 2. A pane exports a `PaneView` ([parts/panes.ts](src/parts/panes.ts)), a page a

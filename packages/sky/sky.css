@@ -234,9 +234,6 @@
   .overcast-low {
     stop-color: var(--wm-overcast-low);
   }
-  .overcast-low[data-thick] {
-    stop-color: var(--wm-overcast-edge);
-  }
   .cloud-layer {
     fill-opacity: calc(0.55 + 0.42 * var(--cover));
     stroke: var(--wm-overcast-edge);

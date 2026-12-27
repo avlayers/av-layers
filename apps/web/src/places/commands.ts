@@ -70,7 +70,7 @@ define({
   lower() {
     if (S.isPicking) S.isPicking = false;
     else if (S.tall) S.tall = false;
-    else if (S.pane === 'launch' && S.page) foldPages();
+    else if (S.page) foldPages();
     else if (paneView(S.pane)?.folds) S.folded = !S.folded;
     else leave();
   },
@@ -94,7 +94,11 @@ define({
     showPosition();
     locate(showPosition);
   },
-  retry: () => feed().retry(),
+  /** Loads again what has failed, and says what that was. */
+  retry(what) {
+    feed().retry();
+    if (what) toast('refresh', what);
+  },
   'copy-link': copy('Link'),
   'copy-gps': copy('Coordinates')
 });

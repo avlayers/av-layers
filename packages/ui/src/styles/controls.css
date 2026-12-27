@@ -336,6 +336,13 @@
     height: 4px;
     overflow: hidden;
   }
+  .loading::before {
+    position: absolute;
+    inset: 0;
+    background: var(--wm-plan);
+    opacity: 0.24;
+    content: '';
+  }
   .loading > i {
     position: absolute;
     inset: 0;

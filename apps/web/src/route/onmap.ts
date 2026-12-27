@@ -101,7 +101,7 @@ function drawRoute(stage: Stage, points: readonly Pos[], flown: Flight | null): 
 }
 
 /* ---- the marks ---- */
-/** Turnpoints have times from this scale on, px per unit, unless the wing with its own time is this close, px. */
+/** Turnpoints on the way have times from this scale on, px per unit. None has one if the wing with its own time is this close, px. */
 const TIMES_FROM = 0.5;
 const AT_WING = 48;
 /** Legs longer than this have a handle in the middle, px. */
@@ -113,19 +113,18 @@ const CLOSED = 2;
 /** Distance of the warning from a turnpoint, px. */
 const BESIDE = 34;
 
-function turnMark(i: number, flown: Flight | null): Extra {
+function turnMark(i: number, flown: Flight | null, wing: Pos | null): Extra {
   const { points, selected } = S.route;
   const time = flown?.times[i];
   const clock = time === undefined ? null : format().clock(time);
   const base = { id: `turn-${i}`, at: points[i]!, kind: 'turn', act: `route-pick:${i}`, on: selected === i } as const;
   if (i === 0) return { ...base, art: iconSvg('glide', 'sm'), name: 'Start' };
   const isLast = i === points.length - 1;
-  const wing = wingNow();
-  const isFree = !wing || pixels(wing.at, base.at) > AT_WING;
+  const isFree = !wing || pixels(wing, base.at) > AT_WING;
   return {
     ...base,
     ...(isLast ? { art: iconSvg('flag', 'xs') } : { text: String(i) }),
-    ...(clock !== null && isFree && S.map.k > TIMES_FROM ? { label: clock } : {}),
+    ...(clock !== null && isFree && (isLast || S.map.k > TIMES_FROM) ? { label: clock } : {}),
     name: `Turnpoint ${i}${clock === null ? '' : `, ${clock}`}`
   };
 }
@@ -134,7 +133,8 @@ function turnMarks(flown: Flight | null): readonly Extra[] {
   const last = points.length - 1;
   const [start, end] = [points[0], points[last]];
   const isClosed = last > 0 && Math.hypot(end![0] - start![0], end![1] - start![1]) < CLOSED;
-  return points.slice(0, isClosed ? last : undefined).map((_, i) => turnMark(i, flown));
+  const wing = wingNow()?.at ?? null;
+  return points.slice(0, isClosed ? last : undefined).map((_, i) => turnMark(i, flown, wing));
 }
 function middleMarks(): readonly Extra[] {
   const { points } = S.route;

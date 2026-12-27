@@ -72,12 +72,12 @@ export const seededRandom = (seed: number): number => {
   const s = Math.sin(seed * 127.1 + 11.7) * 43758.5453;
   return s - Math.floor(s);
 };
-/** The item with the least value; the first of equals; null for an empty list. */
 /** The mean of the known values; null without any. */
 export function mean(values: readonly (number | null)[]): number | null {
   const known = values.filter(isNum);
   return known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : null;
 }
+/** The item with the least value; the first of equals; null for an empty list. */
 export function minBy<T>(items: readonly T[], valueOf: (item: T) => number): T | null {
   let best: T | null = null;
   let min = Infinity;

@@ -3,6 +3,7 @@ import type { MapDrag, Room, Stage } from '@av/map';
 import type { Pos } from '@av/pilot';
 import type { IconName } from '@av/tokens/icons';
 import { shownT } from '../core/clockwork.ts';
+import { isWide } from '../core/size.ts';
 import { S, type Pane } from '../core/state.ts';
 import { nearestHour } from '../core/time.ts';
 
@@ -66,8 +67,8 @@ export const offerBelow = (): Tool['offer'] | null => toolsNow().at(-2)?.offer ?
 export const opening = (at: Pos, otherwise = `here:${at.join()}`): string =>
   openTool()?.tap ? `tap:${at.join()}` : otherwise;
 
-/** What a tap on the map or on a mark does. The layer picker covers the pane that would show it, so the first tap only closes the picker. */
-export const tapFor = (command: string): string => (S.isPicking ? 'layers' : command);
+/** What a tap on the map or on a mark does. On a phone the layer picker covers the pane that would show it, so the first tap only closes it. */
+export const tapFor = (command: string): string => (S.isPicking && !isWide() ? 'layers' : command);
 
 const ownTime = (): number | null => openTool()?.time?.() ?? null;
 /** The moment of the map, and the hour of its data. */

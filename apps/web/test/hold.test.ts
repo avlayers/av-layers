@@ -1,0 +1,68 @@
+/** The name or the explanation of what is under a finger that is held, or under the mouse. */
+import { describe, expect, it } from 'vitest';
+import { HOLD_MS } from '@av/map';
+import { S } from '../src/core/state.ts';
+import { find, NOON, open, pass, settle } from './app.ts';
+import { fillScreen, finger, pointer } from './hand.ts';
+
+fillScreen();
+const isTipShown = (): boolean => document.querySelector('.tip:not([hidden])') !== null;
+
+describe('a name', () => {
+  const MOUSE = { pointerType: 'mouse' };
+  it('is shown by a long press without opening anything', async () => {
+    await open();
+    const day = finger(find('.days > [role=tab][aria-selected=true]')).down(20, 820);
+    await pass(1.2 * HOLD_MS);
+    expect(isTipShown()).toBe(true);
+    day.up();
+    expect([S.pane, S.t]).toEqual([null, NOON]);
+  });
+  it('in the windgram is of the hour under the finger, whichever hour is open', async () => {
+    const textAt = async (x: number, openHour: number): Promise<string> => {
+      await open('open:elfer', 'page:windgram');
+      S.t = openHour;
+      await settle();
+      const hand = finger(find('.sky')).down(x, 450);
+      await pass(1.2 * HOLD_MS);
+      const text = document.querySelector('.tip')!.textContent;
+      hand.up();
+      return text;
+    };
+    const text = await textAt(230, 10);
+    expect(text).toMatch(/^Thermals \d/);
+    expect(await textAt(230, 14)).toBe(text);
+    expect(await textAt(330, 14)).not.toBe(text);
+  });
+  it('with the mouse is only that of a sign or a drawing, and not where it was pressed', async () => {
+    const restOn = async (el: Element, ms = 2 * HOLD_MS, y = 450): Promise<string | null> => {
+      pointer(el, 'pointerover', 230, y, MOUSE);
+      await pass(ms);
+      return isTipShown() ? document.querySelector('.tip')!.textContent : null;
+    };
+    await open('open:elfer', 'page:windgram');
+    expect(await restOn(find('[data-act="show:share"]'))).toBe('Share');
+    expect(await restOn(find('.days > [role=tab]'))).toBeNull();
+    expect(await restOn(find('[aria-label="Map"]'))).toBeNull();
+    const sky = find('.sky');
+    expect([await restOn(sky), await restOn(sky, 4 * HOLD_MS)]).toEqual([null, expect.stringMatching(/^Thermals/)]);
+    pointer(sky, 'pointerdown', 230, 450, MOUSE);
+    pointer(sky, 'pointerup', 230, 450, MOUSE);
+    expect([await restOn(sky, 4 * HOLD_MS, 480), await restOn(find('[data-act="show:share"]'))]).toEqual([null, null]);
+    expect(await restOn(find('[data-act="show:share"]'), 2 * HOLD_MS, 80)).toBe('Share');
+    expect(await restOn(sky, 4 * HOLD_MS)).toMatch(/^Thermals/);
+  });
+  it('is shown while the mouse rests on a button, which then clicks however long it is down', async () => {
+    await open();
+    const layers = find('[data-act=layers]');
+    pointer(layers, 'pointerover', 20, 20, MOUSE);
+    await pass(2 * HOLD_MS);
+    expect([isTipShown(), document.querySelector('.tip')?.textContent]).toEqual([true, 'Layers']);
+    pointer(layers, 'pointerdown', 20, 20, MOUSE);
+    expect(isTipShown()).toBe(false);
+    await pass(1.2 * HOLD_MS);
+    pointer(layers, 'pointerup', 20, 20, MOUSE);
+    layers.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    expect(S.isPicking).toBe(true);
+  });
+});

@@ -13,16 +13,18 @@ import {
   type Run
 } from '@av/feed';
 import { bareSpot, kmh, type Spot } from '@av/pilot';
-import type { Hour } from '@av/sky';
+import { valleyOf, type Hour } from '@av/sky';
 import { QUIET } from '../../../packages/pilot/test/noon.ts';
 import { assess } from '../src/core/assessment.ts';
 import { barsOf, dayVerdictText } from '../src/core/bar.ts';
 import { dayBars, launchBars, viewBars } from '../src/core/bars.ts';
 import { clockNow } from '../src/core/clock.ts';
+import { hourAt } from '../src/core/forecast.ts';
 import { S } from '../src/core/state.ts';
 import { dayHours } from '../src/core/time.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { momentOf, windBetween } from '../src/paint/moment.ts';
+import { placeOf } from '../src/paint/place.ts';
 import { launchShot } from '../src/share/shot/index.ts';
 import {
   changed,
@@ -128,7 +130,9 @@ describe('the status chip', () => {
     await open();
     const [YESTERDAY, TODAY] = [Date.UTC(2026, 7, 12, 12), Date.UTC(2026, 7, 13, 6)];
     await change(runIs({ late: true, cycle: YESTERDAY }));
-    expect([textOf('.signal'), chip()]).toEqual(['Wed 14:00', 'New forecast late. Showing Wed 14:00. Retry']);
+    expect([textOf('.signal'), chip()]).toEqual(['Run Wed 14:00', 'New forecast late. Showing Wed 14:00. Retry']);
+    await tap('.signal button');
+    expect(textOf('.toast')).toBe('New forecast late. Showing Wed 14:00');
     await change({ ...runIs({ cycle: TODAY }), online: false });
     expect(chip()).toBe('Offline. Forecast from 08:00. Retry');
     await change(runIs({ cycle: TODAY, isStored: true }));
@@ -209,6 +213,15 @@ describe('while data are loading', () => {
     expect(isWaiting()).toBe(false);
     const known = valueOf(dayBars(0))!.filter(bar => !bar.soon);
     expect(known.map(bar => bar.verdict)).toEqual(['ok']);
+  });
+  it('a launch stands above the ground of the forecast until the terrain has loaded', async () => {
+    const valley = async (relief: Feed['relief']): Promise<number> => {
+      use(changed({ relief }));
+      await open('open:elfer');
+      return valleyOf(placeOf(S.site!));
+    };
+    expect(await valley(() => LOADING)).toBe(hourAt(S.site!, NOON)!.ground);
+    expect(await valley(feed.relief)).toBeLessThan(S.site!.alt - 300);
   });
   it('the time bar waits for the launches, and a route for the forecast along it', async () => {
     const weeks = { launchWeeks: () => unserved('launch-weeks') };

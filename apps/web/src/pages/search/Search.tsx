@@ -35,7 +35,7 @@ const NoneFound = () => (
     <p>Nothing found</p>
     {!feed().finds.includes('summit') && <Blank icon="pyramid" label="Summits: no data" />}
     <Button act="search:" label="Clear">
-      <Icon id="close" bold />
+      Clear
     </Button>
   </div>
 );
@@ -47,13 +47,16 @@ const Position = ({ at }: { readonly at: { readonly lat: number; readonly lon: n
     </b>
   </button>
 );
+const OFFLINE = { icon: 'nosignal', label: 'No signal' } as const;
+const BROKEN = { icon: 'search', label: 'Search not available' } as const;
 function Found() {
   const found = foundNow();
+  const lack = lackOf(found);
   return (
     <>
       {found.state === 'ready' && (found.value.length ? <Results found={found.value} /> : <NoneFound />)}
-      {lackOf(found)?.state === 'loading' && <Loading label="Loading" />}
-      {lackOf(found)?.state === 'blank' && <Blank icon="search" label="Search not available" act="retry" size="pane" />}
+      {lack?.state === 'loading' && <Loading label="Loading" />}
+      {lack?.state === 'blank' && <Blank {...(feed().online ? BROKEN : OFFLINE)} act="retry" size="pane" />}
     </>
   );
 }

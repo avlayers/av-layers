@@ -18,6 +18,7 @@ import { here } from '../src/layers/here.ts';
 import { airOfDay } from '../src/paint/place.ts';
 import {
   assets,
+  barNow,
   barsNow,
   changed,
   feed,
@@ -113,6 +114,19 @@ it('has no hours where there is no forecast', async () => {
   use(changed({ week: () => blank('outside') }));
   await open('open:elfer');
   expect(dayBars(0).state).toBe('blank');
+});
+it('has the hours of the chosen model in every pane', async () => {
+  use(withHours((hour, { choice }) => hour && { ...CALM, at: hour.at, hour: hour.hour, rain: choice.model ? 6 : 0 }));
+  for (const pane of ['close', 'open:elfer', 'glide', 'zone:', 'route-load:stubai']) {
+    await open('open:elfer', pane);
+    const { verdict } = barNow();
+    expect(verdict, pane).not.toBe('no');
+    for (const model of ['gfs', null]) {
+      S.model = model;
+      await settle();
+      expect(barNow().verdict, pane).toBe(model ? 'no' : verdict);
+    }
+  }
 });
 it('names the hours of a day in limits, and what they lack', async () => {
   use(rain(t => (t < 24 && (t < 10 || t > 13) ? 6 : 0)));

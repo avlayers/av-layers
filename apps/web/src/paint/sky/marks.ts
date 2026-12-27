@@ -8,7 +8,7 @@ import { clamp, minBy } from '@av/sky/math';
 import { placed, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
 import { assess } from '../../core/assessment.ts';
-import { dayLabel } from '../../core/clock.ts';
+import { dayText } from '../../core/clock.ts';
 import { cursorOver } from '../../core/cursor.ts';
 import { format, heightText } from '../../core/format.ts';
 import { dayHours, MIDDAY } from '../../core/time.ts';
@@ -92,7 +92,6 @@ function topNumber(paper: Paper, { within, wide }: Camera, best: Best): string {
 function dayBeside(paper: Paper, camera: Camera, day: number): string {
   const { spot, y } = paper;
   const { within, wide } = camera;
-  const { short, number } = dayLabel(day);
   const best = bestOf(spot, day);
   const isFree = (z: number): boolean => !best || Math.abs(y(z) - topAt(paper, best)) > WIND_BESIDE;
   const winds = paintWind(
@@ -104,7 +103,7 @@ function dayBeside(paper: Paper, camera: Camera, day: number): string {
       heights: windHeights(paper).filter(isFree)
     }
   );
-  const name = words('day-name', NAME.beside, NAME.y, `${short} ${number}`, { size: 'sm' });
+  const name = words('day-name', NAME.beside, NAME.y, dayText(day), { size: 'sm' });
   const shown = HOURS.filter(hour => dayHours().includes(hour));
   const hours = shown.map(hour => groundNumber(within(hour), paper.h, String(hour))).join('');
   if (!best) return winds + name + hours;

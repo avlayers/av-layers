@@ -43,7 +43,7 @@ const days = new Cache<number, Bars>(DAYS);
 function barsOn(day: number): Reading<Bars> {
   return mapReading(cutNow(), cut => {
     const make = (): Bars => dayHours().map(hour => barAt(cut, day * 24 + hour));
-    return days.of(day, make, [cut, S.zone?.id, limitsKey(), dayHours()]);
+    return days.of(day, make, [cut, S.zone?.id, S.model, limitsKey(), dayHours()]);
   });
 }
 provideBars('zone', { bars: barsOn, name: () => 'Airspace', place: () => S.zone && latLon(S.zone.at) });

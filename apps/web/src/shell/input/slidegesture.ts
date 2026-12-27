@@ -1,5 +1,6 @@
 /** A touch or the mouse on a slider. */
 import { TAP_PX } from '@av/map';
+import { render } from '../../core/frames.ts';
 import { remembered } from '../../core/state.ts';
 import { sliderOf, type Slider, type Touch } from '../../core/touch.ts';
 import type { Gesture } from './gesture.ts';
@@ -75,7 +76,10 @@ export class SlideGesture implements Gesture {
   }
   end(event: PointerEvent | null): void {
     /* Android cancels the touch when it becomes a back swipe */
-    if (event?.type === 'pointercancel') this.restore();
+    if (event?.type === 'pointercancel') {
+      this.restore();
+      render();
+    }
     const isTap = event?.type === 'pointerup' && !this.isDrag && !isTipShown();
     this.slider.end?.(this.touch(event ?? this.last), isTap);
   }

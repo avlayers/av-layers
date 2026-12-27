@@ -42,13 +42,14 @@ function sectionNow(): Box {
 }
 /** The order of the rows by launch; null for a new list. */
 let order: ReadonlyMap<string, number> | null = null;
-/** The best first at the open hour. No row moves while days are dragged or played, while an hour loads, or while a launch is open beside the list. */
+/** The best first at the open hour. No row moves while an hour loads, while days are dragged or played, or while a launch is open beside the list. */
 function inOrder(all: readonly Row[]): readonly Row[] {
   const last = ({ spot }: Row): number => order?.get(spot.id) ?? all.length;
   const isWaiting = all.some(({ assessment }) => assessment.call.waiting);
-  if (order && (S.scrub || S.play || openPlace(S) || isWaiting)) return all.toSorted((a, b) => last(a) - last(b));
+  const isHeld = order !== null && (S.scrub || S.play || openPlace(S) !== null);
+  if (isWaiting || isHeld) return all.toSorted((a, b) => last(a) - last(b));
   const sorted = all.toSorted(bestFirst);
-  if (!isWaiting) order = new Map(sorted.map(({ spot }, i) => [spot.id, i]));
+  order = new Map(sorted.map(({ spot }, i) => [spot.id, i]));
   return sorted;
 }
 /** What is known of the launches on the map. */

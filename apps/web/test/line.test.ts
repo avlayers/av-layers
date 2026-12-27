@@ -148,13 +148,14 @@ describe('the line', () => {
     resize(DESKTOP);
     expect([onPhone, await load()]).toEqual([null, 'saved']);
   });
-  it('is saved and removed with the same star', async () => {
+  it('is saved and removed with the same star, in its head and in the list', async () => {
     await open('route', setLine(A, B), 'route-page:saved');
     const kept = S.routes.length;
-    const star = '.route-row[data-here] [aria-pressed]';
-    await tap(star);
-    expect([has(`${star}[aria-pressed=true]`), S.routes.length]).toEqual([true, kept + 1]);
-    await tap(star);
-    expect([has(`${star}[aria-pressed=false]`), S.routes.length]).toEqual([true, kept]);
+    for (const star of ['.route-row[data-here] [aria-pressed]', '.head [aria-pressed]']) {
+      await tap(star);
+      expect([has(`${star}[aria-pressed=true]`), S.routes.length]).toEqual([true, kept + 1]);
+      await tap(star);
+      expect([has(`${star}[aria-pressed=false]`), S.routes.length]).toEqual([true, kept]);
+    }
   });
 });

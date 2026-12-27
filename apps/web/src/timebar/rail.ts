@@ -5,7 +5,7 @@ import { durations } from '@av/tokens';
 import { markSvg } from '@av/ui';
 import { bestOf, type Bar, type Bars } from '../core/bar.ts';
 import { barsName, openBar } from '../core/bars.ts';
-import { dayLabel } from '../core/clock.ts';
+import { dayLabel, dayText } from '../core/clock.ts';
 import { firstBarDay, scrubTo, shownHour } from '../core/clockwork.ts';
 import { format } from '../core/format.ts';
 import { beat, nextFrame } from '../core/frames.ts';
@@ -210,10 +210,9 @@ export class Rail {
   /** A summary of the open day above its tab. */
   sayDay(): void {
     const { open } = this;
-    const { short, number } = dayLabel(dayOf(S.t));
     const [span, mark] = markOf(this.pages.bars(open));
     const x = (open + 0.5) * this.tabW + 4;
-    this.bubble = { x, name: barsName(), words: `${short} ${number}${span}`, mark };
+    this.bubble = { x, name: barsName(), words: `${dayText(dayOf(S.t))}${span}`, mark };
     beat('page');
   }
 }

@@ -1,4 +1,5 @@
 /** What the charts share: the scale of hours, the line of the current time, the icon of a row, and values beside the line. */
+import { TAP_PX } from '@av/map';
 import { checkOf, isWarning, type Call, type CheckId, type Verdict } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { f } from '@av/sky/math';
@@ -154,5 +155,12 @@ const scrub: Slider = {
   end: endScrub
 };
 slider('chart', scrub);
-/** Rows that are buttons. */
-slider('chart-buttons', { ...scrub, pullOnly: true });
+/** Rows that are buttons: only a drag changes the hour. */
+slider('chart-buttons', {
+  ...scrub,
+  pullOnly: true,
+  start: startScrub,
+  move(touch) {
+    if (Math.abs(touch.dx) > TAP_PX) pick(touch);
+  }
+});

@@ -10,6 +10,7 @@ import { LayersButton, ReliefButton, ReliefTools, Starts, WayOut } from '../part
 import { attachPane, buttonRows, hasLegend } from '../parts/pane/index.ts';
 import { paneView, type PaneView } from '../parts/panes.ts';
 import { Safe } from '../parts/Safe.tsx';
+import { Waiting } from '../parts/Waiting.tsx';
 import { TimeBar } from '../timebar/TimeBar.tsx';
 import { Credit } from './Credit.tsx';
 import { Signal } from './Signal.tsx';
@@ -85,7 +86,7 @@ function Panel() {
       )}
       <div class="pane-body" data-pane ref={body}>
         <div class="pane-page" key={pane ?? 'none'} data-pane-page={pane ?? 'none'}>
-          <Safe>{view && <view.Body w={paneWidth()} />}</Safe>
+          <Safe>{view ? <view.Body w={paneWidth()} /> : pane && <Waiting />}</Safe>
         </div>
       </div>
       <Safe>{!view?.isAlone && <TimeBar />}</Safe>

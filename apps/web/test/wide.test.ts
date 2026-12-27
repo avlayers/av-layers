@@ -14,6 +14,7 @@ import { inSight } from '../src/map/camera.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { shotNow } from '../src/share/shot/index.ts';
+import { pointer } from './hand.ts';
 import {
   changed,
   DESKTOP,
@@ -85,6 +86,14 @@ describe('a pane', () => {
     expect((await shotNow())!.text).toBe(text);
     await go('show:pickup');
     expect(textsOf('.pickup .button')).not.toContain('Choose a landing');
+  });
+  it('opens with the first click on the map, also from the layer picker', async () => {
+    await go('layers');
+    const map = find('[data-map]');
+    pointer(map, 'pointerdown', 900, 400, { pointerType: 'mouse' });
+    pointer(map, 'pointerup', 900, 400, { pointerType: 'mouse' });
+    await pass(400);
+    expect([S.pane, S.isPicking]).toEqual(['launch', false]);
   });
   it('with all charts covers the map as long as it is on top, and has its buttons in place', async () => {
     await go('open:elfer');

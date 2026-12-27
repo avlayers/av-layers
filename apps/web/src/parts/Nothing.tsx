@@ -2,12 +2,22 @@
 import type { Reading } from '@av/feed';
 import { Blank, Button, Icon, Loading } from '@av/ui';
 
+interface NothingProps {
+  readonly of: Reading<unknown> | null;
+}
 const WORDS = {
   outside: 'No forecast for this location',
   offline: 'Offline, location not saved',
   unserved: 'No data yet'
 } as const;
-export function Nothing({ of }: { readonly of: Reading<unknown> | null }) {
+/** In place of a picture that has a line of values above it. It is as high, so nothing moves once it is there. */
+export const NoPicture = (props: NothingProps) => (
+  <>
+    <div class="values" />
+    <Nothing {...props} />
+  </>
+);
+export function Nothing({ of }: NothingProps) {
   if (of?.state !== 'blank')
     return (
       <div class="picture-wait">

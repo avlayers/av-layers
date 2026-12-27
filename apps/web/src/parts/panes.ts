@@ -3,7 +3,7 @@ import type { ComponentType } from 'preact';
 import { lazy, loaded, type Lazy } from '../core/lazy.ts';
 import { act } from '../core/run.ts';
 import { inPane, type InPane } from '../core/size.ts';
-import { S, type FullPage } from '../core/state.ts';
+import { S, type FullPage, type RoutePage } from '../core/state.ts';
 
 export interface PaneView {
   readonly Body: ComponentType<{ readonly w: number }>;
@@ -17,6 +17,8 @@ export interface PaneView {
   /** It also rests at half height, or with its head only. */
   readonly half?: true;
   readonly folds?: true;
+  /** The page that opens when it is pulled above its height. */
+  readonly firstPage?: RoutePage;
   /** Command of Ctrl+Z. */
   readonly undo?: string;
   /** A step back ends the selection first. False if nothing is selected. */

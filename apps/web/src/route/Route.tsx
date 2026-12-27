@@ -9,7 +9,7 @@ import { isWide } from '../core/size.ts';
 import { ROUTE_PAGES, S, type RoutePage } from '../core/state.ts';
 import { Head, judged } from '../parts/Head.tsx';
 import { useBeat } from '../parts/hooks.ts';
-import { Nothing } from '../parts/Nothing.tsx';
+import { NoPicture } from '../parts/Nothing.tsx';
 import type { PaneView } from '../parts/panes.ts';
 import { Tabs } from '../parts/Tabs.tsx';
 import { hasSelection, select } from './commands.ts';
@@ -62,7 +62,8 @@ function NoLine() {
 function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly isOpen: boolean }) {
   const { distance, clock } = format();
   const { points } = S.route;
-  const name = keptRoute(points)?.name;
+  const { id, name } = keptRoute(points) ?? {};
+  const isSaved = id !== undefined;
   const length = distance(flown?.metres ?? lengthOf(points));
   const times = flown && `${clock(S.t)}–${clock(landsAt(flown))}`;
   const more = isOpen ? 'route-page:' : 'route-page:legs';
@@ -75,7 +76,13 @@ function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly 
       act={isWide() ? undefined : more}
       name={`Route, ${name || length}`}
     >
-      <IconButton act="route-page:send" icon="export" label="Export" />
+      <IconButton
+        act={isSaved ? `route-forget:${id}` : 'route-keep'}
+        icon="star"
+        label={isSaved ? 'Saved' : 'Save'}
+        pressed={isSaved}
+        filled={isSaved}
+      />
       <IconButton act="show:share" icon="share" label="Share" />
       {!isWide() && (
         <IconButton act={more} icon={isOpen ? 'down' : 'chart'} label={isOpen ? 'Collapse' : 'Legs'} bold={isOpen} />
@@ -87,7 +94,7 @@ function Picture({ flown, w }: PageProps) {
   useBeat();
   const { points } = S.route;
   const relief = valueOf(reliefOf(points));
-  if (!flown || !relief) return <Nothing of={awaited(points)} />;
+  if (!flown || !relief) return <NoPicture of={awaited(points)} />;
   const land = { points, relief, zones: zonesOf(points).zones };
   const h = isWide() ? WIDE_H : undefined;
   return (
@@ -131,4 +138,11 @@ function deselect(): boolean {
   select(null);
   return true;
 }
-export const routePane: PaneView = { Body: Route, Corner, folds: true, undo: 'route-undo', deselect };
+export const routePane: PaneView = {
+  Body: Route,
+  Corner,
+  folds: true,
+  firstPage: 'legs',
+  undo: 'route-undo',
+  deselect
+};

@@ -8,6 +8,7 @@ import { PICTURE_H } from '../../paint/sheet.ts';
 import { Nothing } from '../../parts/Nothing.tsx';
 import { paneView } from '../../parts/panes.ts';
 import { Tabs } from '../../parts/Tabs.tsx';
+import { Waiting } from '../../parts/Waiting.tsx';
 import { Column, Everything, Picture, WideHead } from './Everything.tsx';
 
 /** The picture of the hour, and one page. */
@@ -35,13 +36,12 @@ function LaunchSide() {
 }
 export function Side() {
   const pane = S.pane;
+  if (!pane) return null;
   if (pane === 'launch') return <LaunchSide />;
   const view = paneView(pane);
   return (
-    view && (
-      <div class="wide-tool" data-scroll>
-        <view.Body w={paneWidth()} />
-      </div>
-    )
+    <div class="wide-tool" data-scroll>
+      {view ? <view.Body w={paneWidth()} /> : <Waiting />}
+    </div>
   );
 }

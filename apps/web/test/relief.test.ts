@@ -41,6 +41,9 @@ describe('opens and closes', () => {
     expect([S.relief, S.pane]).toEqual(['open', null]);
     await go('back');
     expect([S.relief, isMapCovered()]).toEqual([null, false]);
+    /* the launch of before is closed, and another one opens */
+    await open('open:elfer', 'relief', 'leave', 'open:seegrube', 'back');
+    expect([S.relief, S.pane]).toEqual(['open', null]);
   });
   it('is not stopped by a finger while it closes', async () => {
     await openMoving('open:elfer');

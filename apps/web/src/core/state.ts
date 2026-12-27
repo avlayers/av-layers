@@ -141,7 +141,10 @@ export const SPANS = [1, 3] as const;
 export type Span = (typeof SPANS)[number];
 
 /** What a pane shows, and returns to. */
-const SHOWN = ['page', 'tall', 'folded', 'span', 'fromLaunch', 'site', 'requested', 'glide', 'zone'] as const;
+const SHOWN = [
+  ...(['page', 'tall', 'folded', 'span', 'probe', 'site', 'requested', 'glide', 'zone'] as const),
+  ...(['fromLaunch', 'isOverRelief'] as const)
+] as const;
 type Shown = Pick<State, (typeof SHOWN)[number]>;
 export const shownNow = (): Shown => Object.fromEntries(SHOWN.map(key => [key, S[key]])) as Shown;
 /** A section of the map to return to. */
@@ -208,8 +211,8 @@ export interface State {
   areaSize: number;
   /** The 3D view. While it closes it tilts back to the map. */
   relief: 'open' | 'closing' | null;
-  /** The number of panes that were open when it opened. A step back closes it before them. */
-  reliefOver: number;
+  /** The open pane was opened in the 3D view. A step back closes what was opened last. */
+  isOverRelief: boolean;
   /** The 3D view is the view from launch. */
   fromLaunch: boolean;
   /** Where a command has moved the 3D view, away from what is open. */
@@ -315,7 +318,7 @@ const initial = (): State => ({
   guide: { page: 'symbols', part: null, topic: null, probe: null },
   areaSize: 0,
   relief: null,
-  reliefOver: 0,
+  isOverRelief: false,
   fromLaunch: false,
   looksAt: null,
   naming: false,
@@ -370,7 +373,9 @@ export function remembered(): () => void {
   const { map, glide, route } = S;
   const before = { all: { ...S }, map: { ...map }, glide: { ...glide }, route: { ...route } };
   return () => {
-    assign(S, before.all);
+    /* the film has stopped, and a message may be over by now */
+    const { play, message } = S;
+    assign(S, { ...before.all, play, message });
     /* these are changed in place */
     assign(S.map, before.map);
     assign(S.glide, before.glide);
@@ -397,6 +402,11 @@ export const openPlace = ({ pane, site }: State): Spot | null => (pane === 'laun
 export const launchPage = ({ pane, page }: State): LaunchPage | null =>
   (pane === 'launch' && LAUNCH_PAGES.find(id => id === page)) || null;
 
+/** The speed of the pilot for routes. The route of a link can have another one. */
+export const ownSpeed = ({ route }: State): Pick<RouteState, 'speed' | 'overGround'> => {
+  const { speed, overGround } = route.own ?? route;
+  return { speed, overGround };
+};
 /** The settings of the open glide. */
 export const glideWing = ({ glide, wing }: State): GlideSettings => glide.wing ?? wing;
 

@@ -5,7 +5,7 @@ import type { Linked } from '../core/link/index.ts';
 import { openPage, openPane } from '../core/navigation.ts';
 import { isSameLine, keepRoute, keptRoute } from '../core/routes.ts';
 import { act, toast } from '../core/run.ts';
-import { assign, S, type GlideSettings } from '../core/state.ts';
+import { assign, ownSpeed, S, type GlideSettings } from '../core/state.ts';
 import { PLACE_SCALE, requestPlace } from './open.ts';
 
 function followMap({ camera, theme, model, layer, height, map }: Linked): void {
@@ -20,22 +20,26 @@ function followMap({ camera, theme, model, layer, height, map }: Linked): void {
   if (height && 'metres' in height) S.above = height.kind === 'ground';
   assign(S.map, map);
 }
+/** Whether a value of a link is the one of the pilot. The address of the page has them too, in round numbers. */
+const isNear = (a: number, b: number): boolean => Math.abs(a - b) < 0.05;
 /** The name of an own route that a link has replaced before it was saved. */
 const REPLACED = 'Unnamed route';
-function followRoute({ points, overGround, speed }: NonNullable<Linked['route']>): void {
+function followRoute({ points, ...linked }: NonNullable<Linked['route']>): void {
   const { points: before } = S.route;
   if (before.length > 1 && !isSameLine(before, points) && !keptRoute(before)) keepRoute(before, REPLACED);
-  const own = { speed: S.route.speed, overGround: S.route.overGround };
-  S.route = { ...S.route, points, overGround, speed: speed ?? own.speed, own };
+  const own = ownSpeed(S);
+  const { overGround } = linked;
+  const speed = linked.speed ?? own.speed;
+  const isOwn = overGround === own.overGround && isNear(speed, own.speed);
+  S.route = { ...S.route, points, overGround, speed, own: isOwn ? null : own };
   act('route');
 }
 function centreOn({ lat, lon }: LatLon): void {
   [S.map.x, S.map.y] = xy(lat, lon);
   S.map.k = PLACE_SCALE;
 }
-/** Whether the settings of a glide are those of the pilot, which the address of the page has too, in round numbers. */
-const isOwn = (wing: GlideSettings): boolean =>
-  (Object.keys(wing) as (keyof GlideSettings)[]).every(key => Math.abs(wing[key] - S.wing[key]) < 0.05);
+const isOwnWing = (wing: GlideSettings): boolean =>
+  (Object.keys(wing) as (keyof GlideSettings)[]).every(key => isNear(wing[key], S.wing[key]));
 function followGlide({ from, to, still, polar }: NonNullable<Linked['glide']>, camera: Linked['camera']): void {
   const wing = polar && { ...polar.wing, goalHeight: polar.goalHeight };
   S.glide = {
@@ -44,14 +48,13 @@ function followGlide({ from, to, still, polar }: NonNullable<Linked['glide']>, c
     startHeight: polar?.startHeight ?? S.glide.startHeight,
     along: null,
     still,
-    wing: wing && !isOwn(wing) ? wing : null
+    wing: wing && !isOwnWing(wing) ? wing : null
   };
   openPane('glide');
   if (!camera) centreOn(from);
 }
 function followPlace(site: LatLon, { name, aloft, page, tall, camera }: Linked): void {
   requestPlace(site, { name, page, ...(aloft === null ? {} : { aloft }) });
-  S.probe = aloft;
   S.tall = tall && page !== null;
   if (!camera) centreOn(site);
 }

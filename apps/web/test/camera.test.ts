@@ -4,6 +4,7 @@ import { LOADING } from '@av/feed';
 import type { MapDrag } from '@av/map';
 import type { Pos } from '@av/pilot';
 import { leaveSections } from '../src/core/navigation.ts';
+import { act } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
 import { inSight } from '../src/map/camera.ts';
 import { mapStage } from '../src/map/MapView.tsx';
@@ -12,7 +13,7 @@ import { changed, feed, find, findAll, go, has, open, pass, resize, settle, use 
 
 describe('the map', () => {
   const view = (): readonly number[] => [S.map.x, S.map.y, S.map.k];
-  it('shows the range of a glide once the terrain has loaded, unless the pilot has moved the map', async () => {
+  it('shows the range of a glide once the terrain has loaded, unless the pilot has gone on', async () => {
     const isMoved = async (move: () => void): Promise<boolean> => {
       await open('open:elfer');
       use(changed({ relief: () => LOADING }));
@@ -29,6 +30,7 @@ describe('the map', () => {
       leaveSections();
     };
     expect(await isMoved(drag)).toBe(false);
+    expect(await isMoved(() => act('tap:195912,129480'))).toBe(false);
   });
   it('keeps the open launch free when its pane grows and when the phone is turned', async () => {
     await open('open:elfer');

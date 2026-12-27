@@ -46,7 +46,8 @@ export function HourRow({ label, name, bars, w, act, pressed, isDim, signs = fal
   /* a model without this day is not a failure, so its row is empty and not hatched */
   const isOver = bars.state === 'blank' && bars.why === 'outside';
   const isBlank = bars.state === 'blank' && !isOver;
-  const art = isBlank ? blankStrip(`row-${id}`, wide, HIGH) : strip(barsOf(bars), wide, HIGH, { signs });
+  const words = isBlank && bars.why === 'offline' ? 'No signal' : dayVerdictText(barsOf(bars));
+  const art = isBlank ? blankStrip(`row-${id}`, wide, HIGH, { words }) : strip(barsOf(bars), wide, HIGH, { signs });
   const inside = (
     <>
       <span>{label}</span>
@@ -54,7 +55,7 @@ export function HourRow({ label, name, bars, w, act, pressed, isDim, signs = fal
     </>
   );
   const look = { class: 'hour-row', 'data-dim': isDim ? '' : undefined, 'data-hold': name };
-  const said = isOver ? name : `${name}, ${dayVerdictText(barsOf(bars))}`;
+  const said = isOver ? name : `${name}, ${words}`;
   return act ? (
     <button {...look} data-act={act} aria-label={said} aria-pressed={pressed}>
       {inside}

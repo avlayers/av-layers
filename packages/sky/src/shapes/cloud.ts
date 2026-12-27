@@ -112,11 +112,9 @@ interface Layer {
   /** Width of a bump, px. */
   readonly bump: number;
   readonly cover: number;
-  /** Hides the sun. */
-  readonly thick?: boolean;
 }
 /** A closed layer of cloud between two curves. */
-export function layer(top: readonly Pt[], base: readonly Pt[], { id, bump, cover, thick = false }: Layer): string {
+export function layer(top: readonly Pt[], base: readonly Pt[], { id, bump, cover }: Layer): string {
   const deepest = Math.max(...base.map((point, i) => point[1] - (top[i] ?? top.at(-1)!)[1]));
   const size = Math.min(bump, Math.max(7, deepest * 1.5));
   const back = [...base].reverse();
@@ -127,7 +125,7 @@ export function layer(top: readonly Pt[], base: readonly Pt[], { id, bump, cover
     `${bumps(back, -0.55, size)}Q${f(a[0] - 4)} ${f((a[1] + e[1]) / 2)} ${f(a[0])} ${f(a[1])}Z`;
   const shading = gradient(id, [
     ['overcast', 0],
-    ['overcast-low', 1, { thick }]
+    ['overcast-low', 1]
   ]);
   return shading + path('cloud-layer', d, { fill: id, cover });
 }

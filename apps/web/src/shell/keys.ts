@@ -65,7 +65,7 @@ const KEYS: Commands = {
 define({
   /** Opens and closes the pages of the open launch. */
   charts() {
-    if (inPane() === 'launch') act(S.page ? 'page:' : 'page:meteogram');
+    if (inPane() === 'launch') act(`page:${S.page ? '' : S.lastPage}`);
   },
   /** Opens and closes all pages of the open launch at full height. */
   whole() {

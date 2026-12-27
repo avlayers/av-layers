@@ -145,6 +145,11 @@ describe('the settings of a link', () => {
     await open(writeLink(S, clockNow()));
     await go('dial:ratio,2');
     expect([S.glide.wing, S.wing.ratio]).toEqual([null, 9]);
+    await open('route', 'route-load:stubai');
+    const { speed } = S.route;
+    await open(writeLink(S, clockNow()));
+    await go('route-speed:2', 'route-load:stubai');
+    expect(S.route.speed).toBeCloseTo(speed + kmh(2));
   });
   it('are used by its route only', async () => {
     const speed = () => [S.route.speed, S.route.overGround];

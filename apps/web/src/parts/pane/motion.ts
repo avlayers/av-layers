@@ -27,6 +27,8 @@ import {
 /** A pane that was dragged overshoots a little; one that opens by a tap does not. */
 const bouncy = new Spring(0);
 const soft = new Spring(0, 1, 420);
+/** A pane that is stretched by more than this is pulled for more, px. */
+const PULL = 16;
 /** The pane rests when it is closer to its goal, px, and slower, px/s, than this. */
 const THERE = 0.5;
 const STILL = 5;
@@ -170,11 +172,12 @@ export function drop(): void {
   const to = rest(height, speed, all);
   held = null;
   const at = all.indexOf(to);
-  act(`rest:${at}`);
+  const isPulled = height > all.at(-1)! + PULL;
+  act(`rest:${isPulled ? all.length : at}`);
   go(to, speed, at ? bouncy : soft);
 }
 define({
-  /** The pane rests at a stop, counted from below. At the lowest one it is closed. */
+  /** The pane rests at a stop, counted from below. At the lowest one it is closed, and one above the last opens its first page. */
   rest(at) {
     if (at === '0') act('leave');
     else restAt(Number(at));
