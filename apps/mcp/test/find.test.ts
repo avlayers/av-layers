@@ -14,7 +14,7 @@ import { findLaunches } from '../src/find.ts';
 import { pointForecast } from '../src/forecast.ts';
 import { nearbyLaunches, type NearLaunch } from '../src/launches.ts';
 import { createServer } from '../src/server.ts';
-import { LaunchClient } from '../src/upstream.ts';
+import { LaunchClient, UpstreamLimitError } from '../src/upstream.ts';
 
 /** The Engadin: 16 launches within 13 km, UTC+1. The fixture's wind is 5 m/s from the south-west, its model ground 1500 m. */
 const place = { lat: 46.5, lon: 10 }, near = { ...place, radius_km: 13, date: '2026-10-30' };
@@ -274,6 +274,24 @@ it('reads the global model where the regional run has no launch file, or cannot 
   // The global model failing costs only its own launches.
   const alone = await find(good, {}, { runs, leaveOut: (run, launch) => run === regional && launch.lat > 46.525, failLatest: 'gfs' });
   expect(alone.day).toMatchObject({ launches_unread: expect.any(Number), groups: [{ model: 'icon-eu' }] });
+  const days = await find(good, { days: 3 }, { runs, failLatest: 'gfs' });
+  expect(days.answer.days[0]).toMatchObject({ kind: 'map' });
+});
+
+it('answers with what it has when time or requests run out', async () => {
+  const wide = { radius_km: 20 }, all = (await find(good, wide)).day.groups[0]!.launches_read;
+  const { client } = api(good), read = client.launchTile.bind(client);
+  let asked = 0;
+  // The first tile opens the run and is read again; the next ones find the limit spent.
+  client.launchTile = async (...args) => { if (++asked > 2) throw new UpstreamLimitError(); return read(...args); };
+  const spent = (await findLaunches(client, { ...near, ...wide, days: 1 }, options)).days[0] as { launches_unread?: number; groups: { launches_read: number }[] };
+  expect(spent.groups[0]!.launches_read + spent.launches_unread!).toBe(all);
+  expect(spent.launches_unread).toBeGreaterThan(0);
+  // The clock passes the deadline once the run is open: no tile is asked for after it.
+  const slow = api(good);
+  const answer = await findLaunches(slow.client, { ...near, ...wide, days: 1 }, { ...options, now: () => slow.calls.some(path => path.includes('/launches/')) ? now + 26_000 : now });
+  expect(slow.calls.filter(path => path.includes('/launches/'))).toHaveLength(1);
+  expect(answer.days).toEqual([expect.objectContaining({ kind: 'unread', launches_unread: all })]);
 });
 
 it('offers nothing after sunset', async () => {
@@ -293,7 +311,12 @@ it('names the hours a window turns cross, and low visibility', async () => {
   }));
   const [launch] = day.groups[0]!.launches.filter(({ wind_directions }) => wind_directions.good.join() === 'SW' && wind_directions.possible.includes('W'));
   expect(launch).toMatchObject({ windows: [{ cross_hours: expect.arrayContaining(['13:00', '14:00']) }] });
-  expect((launch as unknown as { windows: { cross_hours: string[] }[] }).windows[0]!.cross_hours).not.toContain('12:00');
+  const [window] = (launch as unknown as { windows: { cross_hours: string[]; gusty_hours: string[] }[] }).windows;
+  expect(window).toMatchObject({ min_visibility_m: 900, gusty_hours: [] });
+  expect(window!.cross_hours).not.toContain('12:00');
+  // Gusts rising in a steady wind are not a wind from the side.
+  const gusty = (await find(and((frame) => { if (utcHour(frame) >= 12 && frame.layers['wind-gust-10m']) frame.layers['wind-gust-10m'].value = 9; }))).day.groups[0]!.launches[0];
+  expect(gusty).toMatchObject({ windows: [{ cross_hours: [], gusty_hours: expect.arrayContaining(['13:00']) }] });
 });
 
 it('counts the launches it could not read, and one failed tile does not cost the answer', async () => {
