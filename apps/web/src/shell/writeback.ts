@@ -30,7 +30,9 @@ export function writeBack(root: HTMLElement, store: Store | null): void {
   watch(soon);
   addEventListener('storage', follow);
   document.addEventListener('visibilitychange', follow);
+  /* gestures and sliders change the state without a command */
   root.addEventListener('pointerup', soon);
+  root.addEventListener('keyup', soon);
   root.addEventListener('wheel', soon, { passive: true });
   addEventListener('pagehide', () => {
     if (waiting === undefined) return;

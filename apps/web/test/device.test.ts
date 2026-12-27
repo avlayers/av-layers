@@ -5,7 +5,23 @@ import type { Box } from '@av/pilot';
 import { S } from '../src/core/state.ts';
 import type { Store } from '../src/core/store/index.ts';
 import { writeBack } from '../src/shell/writeback.ts';
-import { changed, feed, findAll, fullFeed, go, open, pass, root, said, settle, tap, textsOf, use } from './app.ts';
+import {
+  changed,
+  feed,
+  find,
+  findAll,
+  fullFeed,
+  go,
+  open,
+  pass,
+  press,
+  root,
+  said,
+  settle,
+  tap,
+  textsOf,
+  use
+} from './app.ts';
 
 let isFull = false;
 const store: Store = {
@@ -36,6 +52,16 @@ describe('the storage', () => {
     dispatchEvent(new Event('storage'));
     await settle();
     expect(S.saved.map(({ name }) => name)).toEqual(['Theirs']);
+  });
+  it('receives a limit that was set with the arrow keys', async () => {
+    const limits = (): unknown => JSON.parse(localStorage.getItem('wm.pilot.v1') ?? '{}').limits;
+    await go('show:settings');
+    await pass(REST_MS);
+    find('[aria-label="Max wind"]').focus();
+    await press('ArrowRight');
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowRight', bubbles: true }));
+    await pass(REST_MS);
+    expect(limits()).toEqual(S.limits);
   });
   it('without room is reported, and gets everything once there is room', async () => {
     isFull = true;
