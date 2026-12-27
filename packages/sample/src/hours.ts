@@ -1,7 +1,7 @@
 /** The sample weather as hours of a point forecast: levels with temperature, dew point and wind, and surface values. */
-import { rises, RULES, type Hour, type Level, type WindColumn } from '@av/sky';
+import { air as physics, rises, RULES, type Hour, type Level, type WindColumn } from '@av/sky';
 import { KMH, smoothstep } from '@av/sky/math';
-import { dayAt, hourOfDay } from './weather/days.ts';
+import { dayAt, hourOfDay, pressureAt } from './weather/days.ts';
 import type { Weather } from './weather/index.ts';
 
 /** Heights of the levels above the ground, m. */
@@ -48,6 +48,9 @@ function lowWind(weather: Weather, place: Place) {
   const { u, v } = windsOver(weather, place)(groundOf(weather, place) + 10);
   return { u: u * 0.8, v: v * 0.8 };
 }
+/** The pressure at the ground, hPa. */
+const pressureOn = (ground: number, t: number): number =>
+  (pressureAt(t) * physics.pressureAt(ground)) / physics.pressureAt(0);
 /** The winds over a place without the rest of its weather. */
 export function sampleWinds(weather: Weather, place: Place): WindColumn {
   const ground = groundOf(weather, place);
@@ -165,7 +168,7 @@ export function sampleHour(weather: Weather, { x, y, t, at, rough }: Moment): Ho
     validAt: at,
     rough,
     ground,
-    pressure: null,
+    pressure: pressureOn(ground, t),
     temp: temp2,
     dew: dew2,
     u,
