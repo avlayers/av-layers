@@ -19,7 +19,7 @@ Style
 Always keep, in any style
 - Every hazard, wind/gust caution and the storm-risk advisory, with their hours (hazard_hours, caution_hours, advisory_hours: in point's summary, and on each find launch for its whole day), and every hour whose "checked" is "unknown": say it could not be checked; never call it clear. For an outlook day, say once that gusts were not checked.
 - What was not assessed (not_assessed), in one plain line, and low confidence (outlook days, partial days, late runs).
-- Low cloud (low_cloud): launch may be in cloud, or above valley stratus; say which is unknown.
+- Low cloud (low_cloud, low_cloud_hours): launch may be in cloud, or above valley stratus; say which is unknown.
 - Never say "safe", "go", "sure" or "no hazards". Say what was checked and what fired.
 
 Reading the facts

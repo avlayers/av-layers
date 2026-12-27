@@ -97,18 +97,20 @@ function launchHour(launch: NearLaunch, { frame, aloft }: ReturnType<typeof laun
     : (reason === 'calm' || reason === 'any-direction') && aloft ? reason : null;
   const liftAboveM = launch.altitude === undefined || card.liftMslM === null ? null : card.liftMslM - launch.altitude;
   const offWind = fit === FIT_OFF || reason === 'light-tailwind' ? reason : reason === 'estimated' ? 'tailwind' as const : 'unchecked' as const;
+  const belowLaunch = liftAboveM === null || liftAboveM > 0 ? null : card.cloudBase ? 'cloudbase-below-launch' as const : 'lift-below-launch' as const;
   /** No lift is a reading; a lift that was not read is not. */
   const liftUnread = mapped && !card.noLift && (card.liftMslM === null || frame.layers['thermal-velocity']?.status !== 'valid');
   /** Mellow air is under every limit, and where the launch stands clear of the model's ground so is the wind 750 m up. */
   const mellowOut = () => {
     const warned = hour.advisories.find(id => id === 'storm-risk') ?? hour.cautions?.[0];
     if (warned) return warned;
+    if (belowLaunch === 'cloudbase-below-launch') return belowLaunch;
     return card.windMps! * 3.6 < MELLOW.windKmh && (card.gustMps ?? card.windMps!) * 3.6 < MELLOW.gustKmh && (card.climbMps ?? 0) < MELLOW.climbMps
       && !(uncertain && aloft!.mps * 3.6 >= MELLOW.windKmh) ? null : 'above-mellow-limits';
   };
   const out = hour.checked === 'warning' ? hour.hazards[0] ?? 'warning'
     : suits === null ? offWind : mapped && hour.checked === 'unknown' || liftUnread ? 'unchecked' : mellow ? mellowOut()
-      : hour.stars === null ? 'unchecked' : !hour.stars || mapped && card.noLift ? 'no-soarable-lift' : liftAboveM !== null && liftAboveM <= 0 ? 'lift-below-launch' : null;
+      : hour.stars === null ? 'unchecked' : !hour.stars || mapped && card.noLift ? 'no-soarable-lift' : belowLaunch;
   return { hour, ms: Date.parse(frame.validTime), validTime: frame.validTime, suits, crossing: fit === FIT_CROSS, out, liftAboveM };
 }
 type LaunchHour = ReturnType<typeof launchHour>;
@@ -173,7 +175,7 @@ function judge(launch: NearLaunch, tile: LaunchTile, index: number, build: Pinne
   const byId = (pick: (hour: LaunchHour['hour']) => readonly string[] | undefined) => Object.fromEntries(union(hours, pick).map(id => [id, times(({ hour }) => !!pick(hour)?.includes(id))]));
   return {
     launch, groundM: round(groundM), uncertain, windows: windows.sort((a, b) => b.score - a.score || b.hours - a.hours).slice(0, 2), keptOut: windows.length ? null : cause(hours),
-    hazardHours: byId(hour => hour.hazards), cautionHours: byId(hour => hour.cautions), advisoryHours: byId(hour => hour.advisories),
+    hazardHours: byId(hour => hour.hazards), cautionHours: byId(hour => hour.cautions), advisoryHours: byId(hour => hour.advisories), lowCloudHours: times(({ hour }) => !!hour.low_cloud),
     uncheckedHours: mapped ? times(({ hour, out }) => hour.checked === 'unknown' || out === 'unchecked') : [],
     nearest: windows.length ? undefined : [...hours].sort(nearness)[0]
   };
@@ -213,11 +215,11 @@ function group(build: PinnedBuild, date: string, day: DayFrames, judged: readonl
     launches: listed.map(({ item, also }) => ({
       ...launchFacts(item), wind_directions: directions(item.launch), also_within_3_km: also.slice(0, 5).map(launch => ({ name: launch.name, good: directions(launch).good })),
       ...(outlook ? { early_look: item.windows[0]!.shown } : { windows: [...item.windows].sort((a, b) => a.ms - b.ms).map(window => window.shown) }),
-      hazard_hours: item.hazardHours, caution_hours: item.cautionHours, advisory_hours: item.advisoryHours, unchecked_hours: item.uncheckedHours,
+      hazard_hours: item.hazardHours, caution_hours: item.cautionHours, advisory_hours: item.advisoryHours, low_cloud_hours: item.lowCloudHours, unchecked_hours: item.uncheckedHours,
       ...appLink(appOrigin, build, item.launch, item.windows[0]!.validTime)
     })),
     ...(closest && hour ? { closest_hour: { ...launchFacts(closest), local_time: hour.local_time, kept_out: closest.nearest!.out, stars: hour.stars, wind_10m: hour.wind_10m, wind_750m_above_model_ground: hour.wind_750m_above_model_ground,
-      hazards: hour.hazards, cautions: hour.cautions ?? [], advisories: hour.advisories, missing_checks: hour.missing_checks } } : {})
+      hazards: hour.hazards, cautions: hour.cautions ?? [], advisories: hour.advisories, ...(hour.low_cloud ? { low_cloud: true } : {}), missing_checks: hour.missing_checks } } : {})
   };
 }
 

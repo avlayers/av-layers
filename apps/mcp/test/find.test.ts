@@ -4,8 +4,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { launchGustKmh, pointCardValues, profileWindAtAgl, type PinnedBuild, type PointFrame } from '@av/client';
 import { assessLaunchFit, FIT_CROSS, FIT_ON } from '@av/client/launch-fit';
-import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
+import { SUPPORT_CUMULUS, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { encodeLaunchTile, LAUNCH_INTERPOLATED, LAUNCH_LAYERS, LAUNCH_READ, launchTileAt } from '@av/contracts/launch-weeks';
+import { STAR_CHECK_LOW_CLOUD } from '@av/soaring';
 import { fixtureLatest, fixtureManifestV5 } from '~tests/forecast-fixture';
 import { fixturePointFetch, retainedProfileBuild } from '~tests/client-point-fixture';
 import { reasonCode } from '~tests/hour-fixture';
@@ -171,6 +172,12 @@ it('names storm-risk after a mellow window, and reads missing lift as unchecked'
   const stormy = await find((frame, at) => { calm(frame, at); if (utcHour(frame) >= 12 && frame.layers['star-rating-reason']) frame.layers['star-rating-reason'].value = reasonCode('storms', 0); }, { goal: 'mellow' });
   expect(stormy.day.groups[0]!.launches[0]).toMatchObject({ windows: [{ to: '12:00', hour_after: 'storm-risk' }], advisory_hours: { 'storm-risk': expect.arrayContaining(['13:00']) } });
   expect(stormy.day.groups[0]!.launches_with_hazard_hours).toEqual({ 'storm-risk': 11 });
+  // Cloud base at 1800 m is under every launch here above it: they stand in cloud, however calm.
+  const cloudy = (await find((frame, at) => { calm(frame, at); if (frame.layers['surface-lcl-msl']) frame.layers['surface-lcl-msl'].value = 1800; if (frame.layers['thermal-velocity']) frame.layers['thermal-velocity'].support |= SUPPORT_CUMULUS; }, { goal: 'mellow' })).day.groups[0]!;
+  expect(cloudy.kept_out).toHaveProperty('cloudbase-below-launch');
+  expect(cloudy.launches.every(launch => launch.altitude_msl_m! < 1800)).toBe(true);
+  const deck = (await find((frame, at) => { good(frame, at); if (utcHour(frame) >= 13 && frame.layers['star-rating-reason'] && frame.layers['star-rating']) { frame.layers['star-rating'].value = 0; frame.layers['star-rating-reason'].value = reasonCode('low-cloud', 0, STAR_CHECK_LOW_CLOUD); } })).day.groups[0]!;
+  expect(deck.launches[0]).toMatchObject({ windows: [{ to: '13:00' }], low_cloud_hours: expect.arrayContaining(['14:00']) });
   const noLift: Edit = (frame, at) => { calm(frame, at); for (const layer of ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity'] as const) if (frame.layers[layer]) Object.assign(frame.layers[layer], { value: null, status: 'unavailable' }); };
   for (const goal of ['mellow', 'soaring'] as const) {
     const [group] = (await find(noLift, { goal })).day.groups;
