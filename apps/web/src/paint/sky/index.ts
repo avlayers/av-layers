@@ -27,7 +27,7 @@ import { roofs } from './roofs.ts';
 
 export { climbChip, climbRow, coverRow, warmthRow } from './edges.ts';
 export { winds } from './ladder.ts';
-export { heightAt, paperOf, peakOf, scaleOf } from './paper.ts';
+export { heightAt, paperOf, peakOf, scaleOf, touchedAt } from './paper.ts';
 export { axisButton } from './axis.ts';
 export { cameraAt, type Change, type Shown, type Strip } from './camera.ts';
 
@@ -92,7 +92,7 @@ function marks({ paper, shot, camera, before, days }: Scene): string {
   return (
     faded([
       [smoothstep(0.35, 0.95, open), axis(paper, GUTTER) + launchLine(paper, GUTTER + 2)],
-      [openedAt(open), roofs(paper) + (shown.span === 1 ? ofDay() : inField('sky-names', marksOn(paper, camera, days)))]
+      [openedAt(open), (shown.span === 1 ? ofDay() : inField('sky-names', marksOn(paper, camera, days))) + roofs(paper)]
     ]) + (open > 0.98 && !paper.spot.flat ? axisButton(paper, GUTTER - 3) : '')
   );
 }

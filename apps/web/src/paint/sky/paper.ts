@@ -63,6 +63,13 @@ export function heightAt(spot: Spot, y: number, h: number): number {
   const share = Math.max(0, (h - FOOT - clamp(y, 2, h - FOOT)) / (h - FOOT - HEAD));
   return lo + (hi - lo) * share ** (flat ? 1 / FLAT_POWER : 1);
 }
+/** A finger this close to the launch means its height, px. */
+const AT_LAUNCH = 8;
+/** The height that a finger means, m above the sea. */
+export function touchedAt(spot: Spot, y: number, h: number): number {
+  const isAtLaunch = heightAt(spot, y + AT_LAUNCH, h) <= spot.alt && heightAt(spot, y - AT_LAUNCH, h) >= spot.alt;
+  return isAtLaunch ? spot.alt : heightAt(spot, y, h);
+}
 
 /** Heights above flat ground with a wind mark, m. */
 const TOW = [50, 150, 300, 500, 900, 1400] as const;

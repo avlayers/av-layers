@@ -4,7 +4,7 @@ import type { ThermalCloud } from '../../read/model.ts';
 import { RULES as R } from '../../rules.ts';
 import { cirrus, climbArrows, cloud, flat, inversion, lens, updraft, waves, type Pt } from '../../shapes/index.ts';
 import { circle, gradient, path, rect } from '../../svg.ts';
-import { climbsAt, freePlace } from './rooms.ts';
+import { freePlace, liftNumberAt, liftTop, windPlace } from './rooms.ts';
 import { cloudVerdict, hidesLift, isLee, liftNumber, number, type Scene } from './scene.ts';
 
 const STARS = [
@@ -117,29 +117,20 @@ interface Climb {
   /** Where it ends, and where its number is, px. */
   readonly top: number;
   readonly x: number;
-  /** The smallest `x` beside the compass in the corner. */
-  readonly edge: number;
 }
 function climbOf(scene: Scene): Climb | null {
-  const { air, storm, inCloud, geo, place } = scene;
+  const { air, storm, inCloud } = scene;
   const { lift } = air;
   if (!lift || storm || inCloud) return null;
-  const top = Math.max(24, geo.y(lift.top));
-  const edge = place.sectors && top < 74 ? 86 : 30;
-  return {
-    climb: lift.climb,
-    height: lift.top,
-    torn: lift.torn,
-    top,
-    edge,
-    x: Math.max(edge, climbsAt(scene))
-  };
+  const { climb, top: height, torn } = lift;
+  return { climb, height, torn, top: liftTop(scene, lift), x: liftNumberAt(scene, lift) };
 }
 export function climbs(scene: Scene): string {
   const it = climbOf(scene);
   if (!it) return '';
   const { geo, frame } = scene;
-  const x = Math.max(Math.min(it.edge, 70), Math.min(it.x, geo.launchX - 106));
+  /* clear of the wind on launch */
+  const x = Math.max(Math.min(it.x, 70), Math.min(it.x, windPlace(scene).left - 12));
   const foot = Math.min(geo.ground(it.x) - 8, frame.h - 30);
   return climbArrows(x, it.top + 13, Math.max(it.top + 13, foot), it.climb, it.torn);
 }

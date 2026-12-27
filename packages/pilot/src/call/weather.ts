@@ -28,16 +28,17 @@ export function rainCheck({ rain, risks }: Pick<Hour, 'rain' | 'risks'>): Judgem
   if (shownRain(rain) >= RAIN) return no('rain');
   return isWet(rain) || risks?.showers ? care('light-rain') : FINE;
 }
-/** Least visibility for flying by sight: in most airspace, and in all of it, m. */
-export const SIGHT = { care: 5000, no: 1500 };
-/** The visibility of the forecast is the one at its ground. Up to this far above it a pilot has it too, m. */
-const NEAR_GROUND = 300;
+/**
+ * Least visibility for flying by sight: in most airspace, and in all of it, m. The visibility of the forecast is the one at its ground, so up to
+ * `near` above it a pilot has it too.
+ */
+export const SIGHT = { care: 5000, no: 1500, near: 300 };
 /** Fog is checked as cloud. Most models have no visibility, which is no reason for a mark. */
 export function sightCheck({ sight, ground }: Pick<Hour, 'sight' | 'ground'>, z: number): Judgement {
   if (sight === null) return FINE;
   const far = seen(sight);
   if (sight < RULES.fogSight || far >= SIGHT.care) return { ...FINE, value: sight };
-  return { ...(far < SIGHT.no && z <= ground + NEAR_GROUND ? no('sight') : care('sight')), value: sight };
+  return { ...(far < SIGHT.no && z <= ground + SIGHT.near ? no('sight') : care('sight')), value: sight };
 }
 /** Storms and rain alone, for a driver on the ground. */
 export const rainCall = (hour: Pick<Hour, 'rain' | 'storm' | 'risks' | 'rough'>): Settled =>

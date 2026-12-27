@@ -37,6 +37,6 @@ export { isCalm, isCeiling, isLight, isStormy, isWet, LIGHT, rises, RULES } from
 export type { Wind } from './math.ts';
 export { sideOf, type Fit } from './slope.ts';
 export { verdictOf, type Strain } from './strain.ts';
-export { CHECKED, topicOf, WORDS, type Topic } from './words.ts';
+export { BASE_ERROR, CHECKED, topicOf, WORDS, type Topic } from './words.ts';
 export * as shapes from './shapes/index.ts';
 export * as air from './air.ts';

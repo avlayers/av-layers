@@ -181,4 +181,11 @@ describe('numbers', () => {
         expect(svgs.flatMap(covered), `base ${base}, ${h} px`).toEqual([]);
       }
   });
+  it('leave the sky behind the launch to a strong wind above it', () => {
+    const launchWind = { speed: 13.6, from: place.faces! + 180, gust: null };
+    const leftOf = (marks: NowFrame['marks']) =>
+      spans(draw(dry(), { launchWind, marks })).find(([words]) => words.startsWith('49'))![1];
+    expect(leftOf({})).toBeGreaterThan(W / 2);
+    expect(leftOf({ aloft: { verdict: 'no', value: 17 } })).toBeLessThan(W / 2);
+  });
 });

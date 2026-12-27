@@ -21,7 +21,7 @@ import { hourStep, windHeights, type Paper } from './paper.ts';
 /** The line of the current time. */
 export const lineAt = ({ h }: Paper, x: number): string => timeLine(x, h);
 /** The place of the values above the chart: the current time, and the height of the last touch or of the launch. */
-export const cursor = ({ spot, y }: Paper, x: number): string => ring(x, y(cursorOver(spot) ?? spot.alt));
+export const cursor = ({ spot, y }: Paper, x: number): string => ring(x, y(cursorOver(spot)));
 
 /** Up to this hour the wind is on the right of the time line, later on the left. */
 const TURNS_AT = 13.2;

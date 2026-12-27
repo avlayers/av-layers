@@ -160,7 +160,7 @@ export function number({ w }: NowFrame, at: number, y: number, text: string, loo
   if (verdict) return plate(x, y, text, { verdict, size });
   return words('number', x + wide / 2, y, text, { size, on, lift, anchor: 'middle' }, small);
 }
-type Climbs = Pick<Lift, 'climb' | 'top'>;
+export type Climbs = Pick<Lift, 'climb' | 'top'>;
 export const liftWidth = (frame: NowFrame, { climb, top }: Climbs): number =>
   numberWidth(frame.height(top), 'md', frame.climb(climb));
 /** The top of the lift, with the climb rate beside it, around `x`. */

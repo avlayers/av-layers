@@ -23,6 +23,9 @@ export const CHECKED = {
   storms: 'Lightning near 1 in 5 forecast thunderstorms. 2 in 3 thunderstorms not forecast'
 } as const;
 
+/** The error of the forecast cloud base. */
+export const BASE_ERROR = `Typical error {height ${CHECKED.base.half}}, on average {height ${CHECKED.base.tooHigh}} too high`;
+
 export const WORDS: Readonly<Record<Topic, Explanation>> = {
   lift: {
     name: 'Thermals',
@@ -58,7 +61,7 @@ export const WORDS: Readonly<Record<Topic, Explanation>> = {
     name: 'Cumulus',
     see: 'White, flat base',
     means: 'Ceiling at the base. Cloud suck below deep cumulus',
-    how: `GFS at ${CHECKED.airports} US airports: mean error +{height ${CHECKED.base.tooHigh}}, 50% within {height ${CHECKED.base.half}}`
+    how: `GFS at ${CHECKED.airports} US airports: ${BASE_ERROR.toLowerCase()}`
   },
   spread: {
     name: 'Spreading cumulus',
@@ -181,7 +184,7 @@ export const WORDS: Readonly<Record<Topic, Explanation>> = {
     how: 'Cloud heights, visibility or gusts missing in some models'
   },
   outlook: {
-    name: 'Outlook',
+    name: 'Day 4 and later',
     see: 'Pale from day 4',
     means: 'For selecting a day. Timing uncertain',
     how: 'Global model, 3-hour steps. Short showers smoothed, thermals slightly weak and 1.5 h late'

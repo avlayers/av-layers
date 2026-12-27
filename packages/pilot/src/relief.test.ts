@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { groundCut } from './cut.ts';
 import type { Fit } from '@av/sky';
+import type { Spot } from './facts.ts';
 import { metresPerUnit, xy } from './geo.ts';
 import { along, footOf, gridRelief, range, slope, type Relief } from './relief.ts';
 import { facing, spotOn } from './spot.ts';
@@ -86,15 +87,20 @@ describe('a place on the terrain', () => {
     /* an empty list would mean that no wind is suitable, so the terrain is used */
     expect(listed(0, 0, 0, 0, 0, 0, 0, 0)).toMatchObject({ guessed: true, faces: expect.closeTo(180) as number });
   });
-  it('is flat if its surroundings are flat as well', () => {
-    /* rises to the north, with a step 500 m away */
-    const isField = (grade: number, step: number) => {
+  describe('on ground that rises to the north, with a step 500 m away', () => {
+    const on = (grade: number, step: number, kind: Spot['kind'] = 'pin') => {
       const north = (y: number): number => (at[1] - y) * m;
       const ground: Relief = { at: (_x, y) => 500 + north(y) * grade + (north(y) > 500 ? step : 0) };
-      return spotOn(ground, { ...place, kind: 'pin' })!.flat;
+      return spotOn(ground, { ...place, kind })!;
     };
-    expect([isField(0.06, 0), isField(0.08, 0)]).toEqual([true, false]);
-    expect([isField(0, 120), isField(0, 140), isField(0, -140)]).toEqual([true, false, false]);
+    it('is flat if its surroundings are flat as well', () => {
+      expect([on(0.06, 0).flat, on(0.08, 0).flat]).toEqual([true, false]);
+      expect([on(0, 120).flat, on(0, 140).flat, on(0, -140).flat]).toEqual([true, false, false]);
+    });
+    it('takes any wind on level ground, unless it is a launch', () => {
+      const faces = [on(0.02, 300), on(0.08, 300), on(0.02, 300, 'launch')].map(spot => spot.faces);
+      expect(faces).toEqual([null, expect.closeTo(180), expect.closeTo(180)]);
+    });
   });
   it('is null while the terrain or its surroundings are unknown', () => {
     const near: Relief = { at: (x, y) => (Math.hypot(x - at[0], y - at[1]) * m < 350 ? 500 : null) };

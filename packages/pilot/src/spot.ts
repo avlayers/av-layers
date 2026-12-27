@@ -84,7 +84,9 @@ export function spotOn(relief: Relief | null, place: Listed): Spot | null {
   /* the surroundings matter only for places that are not listed */
   const flat = place.flat ?? (listed ? false : isField(relief!, at, lie!));
   if (flat === null) return null;
-  const winds = listed ?? { sectors: guess(lie!.faces), guessed, faces: lie!.faces };
+  const slopeWinds = (): Winds => ({ sectors: guess(lie!.faces), guessed, faces: lie!.faces });
+  /* level ground between mountains has no direction of its own */
+  const isLevel = flat || (!listed && kind !== 'launch' && lie!.grade < FLAT_GRADE);
   return {
     id,
     name,
@@ -97,7 +99,7 @@ export function spotOn(relief: Relief | null, place: Listed): Spot | null {
     alt,
     closed: isClosedByName(name) || closed,
     ...(page ? { page } : {}),
-    ...(flat ? ANY_WIND : winds)
+    ...(isLevel ? ANY_WIND : (listed ?? slopeWinds()))
   };
 }
 /** Radius of the ground that `spotOn` needs, units. */

@@ -89,6 +89,8 @@ export const RULES = {
   /** Visibility that counts as haze, and as fog, m. (av) */
   haze: 10000,
   fogSight: 1000,
+  /** Relative humidity from which clear air is drawn as humid. (new) */
+  humid: 0.8,
   /** Least density of haze that is drawn, 0 to 1. (new) */
   hazeMin: 0.25
 } as const;

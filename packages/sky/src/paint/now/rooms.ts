@@ -3,7 +3,7 @@ import { UNKNOWN } from '../../hour.ts';
 import { clamp } from '../../math.ts';
 import { isLight } from '../../rules.ts';
 import { plateWidth, type Pt } from '../../shapes/index.ts';
-import { hidesLift, isLee, liftWidth, type Mark, type Scene } from './scene.ts';
+import { hidesLift, isLee, liftWidth, type Climbs, type Mark, type Scene } from './scene.ts';
 
 interface WindPlace {
   /** 1 behind the launch, -1 in front of it. */
@@ -20,20 +20,31 @@ const CLOTH = 20;
 const FROM_ARROW = 3;
 /** Least length of an arrow, px. */
 const SHORT = 13;
+/** The compass in the upper left corner: its middle and its radius, px. */
+export const COMPASS = { at: 27, r: 19 };
 /** The climbs are this far in front of the launch, px. */
-export const climbsAt = ({ geo, tall }: Scene): number => geo.launchX - (tall ? 118 : 122);
-/** Right edge of their number, px. */
+const climbsAt = ({ geo, tall }: Scene): number => geo.launchX - (tall ? 118 : 122);
+/** The top of the lift in the picture, and the middle of its number, which is above the climbs or beside the compass, px. */
+export const liftTop = ({ geo }: Scene, { top }: Climbs): number => Math.max(24, geo.y(top));
+export function liftNumberAt(scene: Scene, lift: Climbs): number {
+  const isBesideCompass = scene.place.sectors && liftTop(scene, lift) < 74;
+  const least = isBesideCompass ? COMPASS.at + COMPASS.r + 3 + liftWidth(scene.frame, lift) / 2 : 30;
+  return Math.max(least, climbsAt(scene));
+}
+/** The right edge of their number, px. */
 function climbsEnd(scene: Scene): number {
   const { air, storm, frame } = scene;
   const { lift } = air;
-  return !lift || storm || hidesLift(scene) ? 6 : climbsAt(scene) + liftWidth(frame, lift) / 2;
+  return !lift || storm || hidesLift(scene) ? 6 : liftNumberAt(scene, lift) + liftWidth(frame, lift) / 2;
 }
+/** The wind over the ridge that failed a check: one that falls onto launch, or a strong one above. */
+const highMark = (scene: Scene): Mark | undefined => (isLee(scene) ? scene.frame.marks.lee : scene.frame.marks.aloft);
 /**
- * Beside the windsock, or above the ground behind it. A light wind, one across the picture, and one from behind below the arrow of a lee have no
- * arrow.
+ * The arrow is beside the windsock, or above the ground behind it. Its numbers are beside it, or in front of the launch if those of the wind
+ * over the ridge are behind it. A light wind, one across the picture, and one from behind below the arrow of a lee have no arrow.
  */
 export function windPlace(scene: Scene): WindPlace {
-  const { wind, geo, launchY } = scene;
+  const { air, wind, geo, launchY } = scene;
   const { launchX } = geo;
   const y = launchY - 17;
   const beside = { way: -1, arrow: null, left: launchX - FROM_SOCK + 2 - wind.width, y } as const;
@@ -47,9 +58,12 @@ export function windPlace(scene: Scene): WindPlace {
   }
   const tip = launchX + FROM_SOCK;
   const tail = tip + wind.arrowLength;
-  const left = tail + FROM_ARROW;
+  const inFront = beside.left - CLOTH;
+  const hasRoom = inFront > climbsEnd(scene) + 4 && !air.unplaced.length;
+  const left = highMark(scene) && hasRoom ? inFront : tail + FROM_ARROW;
+  const end = Math.max(tail, left + wind.width) + 10;
   let high = y;
-  for (let x = tip; x < left + wind.width + 10; x += 7) high = Math.min(high, geo.ground(x) - 15);
+  for (let x = tip; x < end; x += 7) high = Math.min(high, geo.ground(x) - 15);
   return { way: 1, arrow: { tail, tip }, left, y: Math.max(15, high) };
 }
 /** The number of a wind over the ridge: its right edge and its baseline, px. */
@@ -70,8 +84,6 @@ export function leeLine(scene: Scene): { readonly top: number; readonly bend: Pt
 }
 /** Width of the sign beside the number of a strong wind above, px. */
 export const SIGN = 30;
-/** The wind over the ridge that failed a check: one that falls onto launch, or a strong one above. */
-const highMark = (scene: Scene): Mark | undefined => (isLee(scene) ? scene.frame.marks.lee : scene.frame.marks.aloft);
 
 type Room = readonly [left: number, right: number, top: number, bottom: number];
 /** Height of a number above and below its baseline, px. */

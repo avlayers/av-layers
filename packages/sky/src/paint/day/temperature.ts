@@ -3,12 +3,11 @@ import { perObject } from '../../cache.ts';
 import { area } from '../../contour.ts';
 import { clamp, mix } from '../../math.ts';
 import { airAt } from '../../read/index.ts';
+import { RULES } from '../../rules.ts';
 import { dots, path, words } from '../../svg.ts';
 import type { Paper } from './paper.ts';
 
 const ROWS = 32;
-/** From this relative humidity on air is humid, 0 to 1. */
-const HUMID = 0.8;
 /** The areas end this far outside of the sheet, so their edges do not show, px. */
 const OUT = 6;
 type Value = 'temp' | 'rh';
@@ -40,7 +39,7 @@ function reaching(paper: Paper, value: Value, level: number): string {
 export function humid(paper: Paper): string {
   if (!paper.big) return '';
   const name = `${paper.id}u`;
-  const d = reaching(paper, 'rh', HUMID);
+  const d = reaching(paper, 'rh', RULES.humid);
   return d && dots(name, 5) + path('', d, { fill: name });
 }
 

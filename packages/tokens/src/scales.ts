@@ -43,6 +43,8 @@ function shades(from: number, step: number, count: number, deep: number): Scale 
 const METRES = [500, 1000, 1500, 2000, 2500, 3000, 3500, 4500] as const;
 const FOOT = 0.3048;
 const FEET = [2000, 4000, 6000, 8000, 10_000, 12_000, 14_000, 16_000].map(feet => feet * FOOT);
+/** Pale for one star, dark for four. Red is for what is over a limit. */
+const GOLD = ['#fcf1c5', '#f8db7e', '#f0b92f', '#db8a06'] as const;
 /** Blue within the limit of the pilot. */
 const WITHIN = ['#d7e4ec', '#b5cddc', '#8cafc7', '#6590b0'] as const;
 /** Pale for a small height, dark for a large one. */
@@ -57,7 +59,7 @@ export const scales = {
   riseMetres: shades(250, 250, 12, 6),
   riseFeet: shades(1000 * FOOT, 1000 * FOOT, 10, 5),
   /** Soaring rating, stars. */
-  stars: { steps: [1, 2, 3, 4], colors: WARM.slice(0, 4) },
+  stars: { steps: [1, 2, 3, 4], colors: GOLD },
   /** Ridge lift, m/s. */
   ridge: { steps: [0.4, 0.8, 1.3, 1.9, 2.6], colors: WARM },
   /** Rising and sinking air relative to the strongest mean motion that the grid of the model can show. */

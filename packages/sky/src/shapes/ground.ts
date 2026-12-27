@@ -67,9 +67,9 @@ interface SockStyle {
   readonly pole?: number;
   readonly data?: Data;
 }
-/** A windsock seen from its end: the sign of a wind across the picture. */
+/** A windsock that blows towards the viewer: the sign of a wind across the picture. */
 export const sockFromEnd = (x: number, y: number): string =>
-  circle('sock', x, y, 6) + circle('sock-ring', x, y, 4.2) + circle('sock', x, y, 2.4);
+  circle('sock', x, y, 6.4) + circle('sock-ring', x + 2.4, y + 1.8, 4.9) + circle('sock', x + 4.2, y + 3.2, 3.8);
 /** A windsock on its pole. It hangs down in calm air. Without a known wind there is only the pole. */
 export function windsock(
   x: number,

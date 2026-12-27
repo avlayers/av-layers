@@ -31,6 +31,7 @@ import {
 } from './behind.ts';
 import { rose } from './dial.ts';
 import { aloft, chimney, launch, lee } from './ground.ts';
+import { COMPASS } from './rooms.ts';
 import { part, sceneOf, type NowFrame, type Scene } from './scene.ts';
 
 export { rose } from './dial.ts';
@@ -39,7 +40,9 @@ export type { NowFrame, PartName } from './scene.ts';
 
 const zones = ({ place, geo, frame }: Scene): string => airspace(place.airspace, geo.y, frame.w, geo.lo, geo.hi);
 const compass = ({ place: { sectors, guessed = false }, frame: { marks }, wind }: Scene): string =>
-  sectors ? rose(27, 27, 19, { sectors, guessed, wind: wind.own, verdict: marks.from?.verdict }) : '';
+  sectors
+    ? rose(COMPASS.at, COMPASS.at, COMPASS.r, { sectors, guessed, wind: wind.own, verdict: marks.from?.verdict })
+    : '';
 
 /** From the back to the front. Numbers are above lines and clouds. */
 const LAYERS: readonly ((scene: Scene) => string)[] = [

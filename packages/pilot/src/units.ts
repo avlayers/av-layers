@@ -84,8 +84,9 @@ export function formatter(units: Units) {
   const climb = (ms: number): string => stepped(ms * CLIMB_PER_MS[units.climb], climbStep);
   const { factor: perDegree, offset: atZero } = DEGREES[units.temp];
   const degrees = (c: number): string => `${Math.round(c * perDegree + atZero)}°`;
-  const clock = (hour: number): string => {
-    const minutes = Math.round((((hour % 24) + 24) % 24) * 60) % 1440;
+  /** The time of day, from hours since any midnight. */
+  const clock = (hours: number): string => {
+    const minutes = Math.round((((hours % 24) + 24) % 24) * 60) % 1440;
     return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
   };
   return {
