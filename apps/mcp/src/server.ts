@@ -45,7 +45,7 @@ const failure = (text: string) => ({ content: [{ type: 'text' as const, text }],
 /** An error as the assistant can act on it; every one is logged. A latest run gone means publishing stalls: busy. */
 function explain(error: unknown, pinnedRun: boolean): string {
   console.error('MCP tool failed', String(error));
-  if (error instanceof SiteIndexUnavailable) return 'The site catalogue is unavailable. Try again or ask the pilot for coordinates';
+  if (error instanceof SiteIndexUnavailable) return 'The site catalogue is unavailable. Try again; point needs only coordinates';
   if (error instanceof UpstreamLimitError) return error.message;
   if (pinnedRun && isGoneRun(error)) return 'That run is no longer kept. Call again without run to read the latest one';
   if (isGoneRun(error) || error instanceof UpstreamUnreachableError || error instanceof LedgerUnavailableError || (error instanceof ApiError && (error.status === 408 || error.status === 429 || error.status >= 500))) {

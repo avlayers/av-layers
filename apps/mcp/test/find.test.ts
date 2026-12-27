@@ -49,7 +49,7 @@ function api(edit: Edit, { runs = [build], without = [], gone = [], leaveOut = (
     if (tile) {
       if (failTile(Number(tile[1]))) return json({ title: 'broken' }, 500);
       if (without.includes(run)) return json({ title: 'launches-not-ready' }, 404);
-      const { launches } = await nearbyLaunches(options.appOrigin, place, 13, undefined, signal);
+      const { launches } = await nearbyLaunches(options.appOrigin, place, 20, undefined, signal);
       const members = launches.filter(launch => { const { x, y } = launchTileAt(launch.lat, launch.lon); return x === Number(tile[1]) && y === Number(tile[2]) && !leaveOut(run, launch); });
       return members.length ? new Response(await tileOf(run, members) as Uint8Array<ArrayBuffer>) : json({ title: 'no-launches' }, 404);
     }
@@ -161,6 +161,24 @@ it('reads calm air without the wind aloft as unchecked, never as calm', async ()
   expect(day.groups[0]).toMatchObject({ launches: [], kept_out: { unchecked: day.groups[0]!.launches_read } });
 });
 
+it('names storm-risk after a mellow window, and reads missing lift as unchecked', async () => {
+  const calm: Edit = and((frame) => {
+    for (const layer of ['wind-10m-u', 'wind-10m-v'] as const) if (frame.layers[layer]) frame.layers[layer].value! *= 0.5;
+    if (frame.layers['wind-gust-10m']) frame.layers['wind-gust-10m'].value = 4;
+    if (frame.layers['thermal-velocity']) frame.layers['thermal-velocity'].value = 0.5;
+    for (const level of frame.profile?.levels ?? []) { level.uWindMps! *= 0.5; level.vWindMps! *= 0.5; }
+  });
+  const stormy = await find((frame, at) => { calm(frame, at); if (utcHour(frame) >= 12 && frame.layers['star-rating-reason']) frame.layers['star-rating-reason'].value = reasonCode('storms', 0); }, { goal: 'mellow' });
+  expect(stormy.day.groups[0]!.launches[0]).toMatchObject({ windows: [{ to: '12:00', hour_after: 'storm-risk' }], advisory_hours: { 'storm-risk': expect.arrayContaining(['13:00']) } });
+  expect(stormy.day.groups[0]!.launches_with_hazard_hours).toEqual({ 'storm-risk': 11 });
+  const noLift: Edit = (frame, at) => { calm(frame, at); for (const layer of ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity'] as const) if (frame.layers[layer]) Object.assign(frame.layers[layer], { value: null, status: 'unavailable' }); };
+  for (const goal of ['mellow', 'soaring'] as const) {
+    const [group] = (await find(noLift, { goal })).day.groups;
+    expect(group).toMatchObject({ launches: [], kept_out: { unchecked: expect.any(Number) } });
+    expect(group!.kept_out).not.toHaveProperty('no-soarable-lift');
+  }
+});
+
 it('counts launches without a direction, closed ones among them, and suggests none', async () => {
   // Around Llangorse, "Mynydd Llangorse [closed]" is on record with no direction.
   const wales = await nearbyLaunches(options.appOrigin, { lat: 51.93, lon: -3.24 }, 15, undefined, signal), closed = wales.launches.find(({ name }) => name.includes('closed'))!;
@@ -208,8 +226,11 @@ it('ranks launches past a regional model\'s edge on their own, from the global m
 it('counts the launches it could not read, and one failed tile does not cost the answer', async () => {
   const { day } = await find(good, {}, { leaveOut: (_, launch) => launch.lat > 46.525 });
   expect(day).toMatchObject({ launches_unread: expect.any(Number) });
-  // 30 km reaches a second z8 tile, which fails.
-  const wide = await find(good, { radius_km: 60 }, { failTile: x => x !== launchTileAt(place.lat, place.lon).x });
+  // 20 km reaches a second column of tiles, which fails.
+  const wide = await find(good, { radius_km: 20 }, { failTile: x => x !== launchTileAt(place.lat, place.lon).x });
+  // The nearest tile is the one that tells a run has its launch file: its failure costs no more than another's.
+  const nearest = await find(good, { radius_km: 20 }, { failTile: x => x === launchTileAt(place.lat, place.lon).x });
+  expect(nearest.day.groups[0]!.launches_read).toBeGreaterThan(0);
   const { launches_in_radius, launches_without_direction } = wide.answer;
   expect(wide.day.groups[0]!.launches_read + (wide.day as { launches_unread?: number }).launches_unread!).toBe(launches_in_radius - launches_without_direction);
   expect(wide.day.groups[0]!.launches.length).toBeGreaterThan(0);
