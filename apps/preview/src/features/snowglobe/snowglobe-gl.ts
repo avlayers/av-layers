@@ -203,6 +203,8 @@ export class SnowglobeRenderer {
   private hoverActive = false;
   private heroTolWorld: [number, number, number] | null = null;
   private headClearancePx = 98;
+  private creditLeftPx = Infinity;
+  private creditTopPx = Infinity;
   private lastWakeInteractionMs = 0;
   private activePointLiftMsl: number | null = null;
   private activePointLclMsl: number | null = null;
@@ -536,6 +538,13 @@ export class SnowglobeRenderer {
   setHeadClearancePx(px: number): void {
     if (Number.isFinite(px) && px > 40 && Math.abs(px - this.headClearancePx) > 2) {
       this.headClearancePx = px;
+      this.wake();
+    }
+  }
+
+  setCreditCutout(leftPx: number, topPx: number): void {
+    if (Number.isFinite(leftPx) && Number.isFinite(topPx) && (Math.abs(leftPx - this.creditLeftPx) > 2 || Math.abs(topPx - this.creditTopPx) > 2)) {
+      this.creditLeftPx = leftPx; this.creditTopPx = topPx;
       this.wake();
     }
   }
@@ -1014,9 +1023,11 @@ export class SnowglobeRenderer {
       const tolZ = this.heroTolWorld ? this.heroTolWorld[2] : pz;
       const topSafeY = Math.max(this.headClearancePx + 14, cssW < 520 ? 116 : 98);
       const botSafeY = cssH - (cssW < 1160 ? 104 : 82), rightSafeX = cssW - 68;
+      const hitsCredit = (x: number, cy: number, halfW = 72, halfH = 24): boolean =>
+        x + halfW > this.creditLeftPx && cy + halfH > this.creditTopPx;
       const inSafeBox = (p: ScreenAnchor | null, minX = 56): ScreenAnchor | null => {
         if (!p || !p.visible) return null;
-        return p.y < topSafeY || p.y > botSafeY || p.x < minX || p.x > rightSafeX ? { x: p.x, y: p.y, visible: false } : p;
+        return p.y < topSafeY || p.y > botSafeY || p.x < minX || p.x > rightSafeX || hitsCredit(p.x, p.y, 72, 16) ? { x: p.x, y: p.y, visible: false } : p;
       };
 
       const liftAnchor = inSafeBox(this.layers.lift && liftM !== null ? projectToCss(vp, tolX - rightX * 480, tolY, tolZ - rightZ * 480, cssW, cssH) : null, 64);
@@ -1030,7 +1041,7 @@ export class SnowglobeRenderer {
       if (this.layers.wind) {
         for (const spec of this.climbRungSpecs) {
           const p = projectToCss(vp, spec.wx, spec.wy, spec.wz, cssW, cssH);
-          if (!p.visible || p.y < topSafeY || p.y > botSafeY || p.x < 64 || p.x > rightSafeX) continue;
+          if (!p.visible || p.y < topSafeY || p.y > botSafeY || p.x < 64 || p.x > rightSafeX || hitsCredit(p.x, p.y, 76, 16)) continue;
           if ((liftAnchor?.visible && Math.abs(p.x - liftAnchor.x) < 152 && Math.abs(p.y - liftAnchor.y) < 30) || (lclAnchor?.visible && Math.abs(p.x - lclAnchor.x) < 140 && Math.abs(p.y - lclAnchor.y) < 30)) continue;
           if (windRungs.some(prev => Math.abs(prev.y - p.y) < 28 && Math.abs(prev.x - p.x) < 110)) continue;
           windRungs.push({ key: spec.key, x: p.x, y: p.y, altitudeM: spec.altitudeM, u: spec.u, v: spec.v, speedMps: spec.speedMps, tier: spec.tier });
@@ -1040,7 +1051,7 @@ export class SnowglobeRenderer {
       const rLab = SNOWGLOBE_RADIUS_M * 0.78;
       const compass = ([['N', 0, rLab], ['E', rLab, 0], ['S', 0, -rLab], ['W', -rLab, 0]] as const).map(([label, east, north]) => {
         const p = projectToCss(vp, east, this.mslToWorldY(t.elevAt(east, north)) + 160, -north, cssW, cssH);
-        return { label, x: p.x, y: p.y, visible: p.visible && p.y >= topSafeY && p.y <= botSafeY && p.x >= 28 && p.x <= rightSafeX };
+        return { label, x: p.x, y: p.y, visible: p.visible && p.y >= topSafeY && p.y <= botSafeY && p.x >= 28 && p.x <= rightSafeX && !hitsCredit(p.x, p.y, 18, 14) };
       });
       const glideArrival = inSafeBox(this.glideArrivalWorld ? projectToCss(vp, this.glideArrivalWorld[0], this.glideArrivalWorld[1], this.glideArrivalWorld[2], cssW, cssH) : null, 64);
 
@@ -1050,7 +1061,7 @@ export class SnowglobeRenderer {
         let shiftY = glideArrival?.visible && Math.abs(p.x - glideArrival.x) < 140 && Math.abs((p.y - 11) - glideArrival.y) < 32 ? glideArrival.y - 24 : p.y;
         const hitRung = windRungs.find(wr => Math.abs(p.x - wr.x) < 168 && Math.abs((shiftY - 11) - wr.y) < 26);
         if (hitRung) shiftY = hitRung.y - 18;
-        if (p.visible && shiftY >= topSafeY + 12 && shiftY <= botSafeY && p.x >= 60 && p.x <= rightSafeX) {
+        if (p.visible && shiftY >= topSafeY + 12 && shiftY <= botSafeY && p.x >= 60 && p.x <= rightSafeX && !hitsCredit(p.x, shiftY - 11, 72, 16)) {
           valleyLz = { x: p.x, y: shiftY, u: this.valleyLzSpec.u, v: this.valleyLzSpec.v, speedMps: this.valleyLzSpec.speedMps, tier: this.valleyLzSpec.tier, strong: this.valleyLzSpec.strong };
         }
       }
@@ -1059,7 +1070,7 @@ export class SnowglobeRenderer {
       if (this.layers.airspace) {
         for (const spec of this.airspaceLabelSpecs) {
           const p = projectToCss(vp, spec.wx, spec.wy, spec.wz, cssW, cssH);
-          if (!p.visible || p.y < topSafeY || p.y > botSafeY || p.x < 68 || p.x > rightSafeX) continue;
+          if (!p.visible || p.y < topSafeY || p.y > botSafeY || p.x < 68 || p.x > rightSafeX || hitsCredit(p.x, p.y, 124, 16)) continue;
           if (airspaces.some(prev => Math.abs(prev.x - p.x) < 150 && Math.abs(prev.y - p.y) < 28)) continue;
           airspaces.push({ label: spec.label, kind: spec.kind, clips: spec.clips, x: p.x, y: p.y });
         }
@@ -1069,7 +1080,7 @@ export class SnowglobeRenderer {
       for (const spec of this.turnpointSpecs) {
         if (turnpoints.length >= 6) break;
         const p = projectToCss(vp, spec.wx, spec.wy, spec.wz, cssW, cssH);
-        if (!p.visible || p.y < topSafeY + 10 || p.y > botSafeY - 8 || p.x < 56 || p.x > rightSafeX) continue;
+        if (!p.visible || p.y < topSafeY + 10 || p.y > botSafeY - 8 || p.x < 56 || p.x > rightSafeX || hitsCredit(p.x, p.y, 56, 24)) continue;
         if (turnpoints.some(prev => Math.abs(prev.x - p.x) < 104 && Math.abs(prev.y - p.y) < 48)) continue;
         turnpoints.push({ idx: spec.idx, label: spec.label, active: spec.active, x: p.x, y: p.y });
       }
@@ -1080,7 +1091,7 @@ export class SnowglobeRenderer {
         if (Math.hypot(poi.eastM - this.focus.eastM, poi.northM - this.focus.northM) < 260) continue;
         const p = projectToCss(vp, poi.eastM, this.mslToWorldY(poi.elevM) + 64, -poi.northM, cssW, cssH);
         const cy = p.y - 11;
-        if (!p.visible || cy < topSafeY + 14 || cy > botSafeY - 10 || p.x < 64 || p.x > rightSafeX) continue;
+        if (!p.visible || cy < topSafeY + 14 || cy > botSafeY - 10 || p.x < 64 || p.x > rightSafeX || hitsCredit(p.x, cy, 72, 24)) continue;
         const hitsHud = (liftAnchor?.visible && Math.abs(p.x - liftAnchor.x) < 145 && Math.abs(cy - liftAnchor.y) < 34)
           || (lclAnchor?.visible && Math.abs(p.x - lclAnchor.x) < 135 && Math.abs(cy - lclAnchor.y) < 34)
           || (glideArrival?.visible && Math.abs(p.x - glideArrival.x) < 135 && Math.abs(cy - glideArrival.y) < 34)

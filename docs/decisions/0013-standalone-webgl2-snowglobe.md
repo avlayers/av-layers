@@ -51,7 +51,7 @@ loaded on demand as a single lazy chunk behind
   [airspace-query.ts](../../apps/preview/src/features/airspace/airspace-query.ts).
 - **On-demand single-frame loading & bounded WebGL2 lifecycle:** each selected
   Clock hour loads on demand (`100 ms` scrub debounce, `<= 16` cached
-  `64 × 64 × 48` `RG8` frames within `<= 6.5 MiB`), while mobile and cellular
+  `64 × 64 × 48` `RG8` frames + `64 × 64` lift/climb/LCL grids within `<= 8 MiB`), while mobile and cellular
   links use a single `z11` satellite pass. While 3D is open, `.map` hides above
   the live `#clock-foot`; the renderer rests at 0 fps when stationary, hidden,
   idle, or under `prefers-reduced-motion`, handles `webglcontextlost` /

@@ -5,7 +5,7 @@ import { constrainedNetwork, offWifi } from '../../platform/connection';
 import { lruSet } from '../../platform/lru';
 import { canDetectWifi, online } from '../../platform/network';
 import {
-  ensureSatelliteMeta, resolveSatelliteMode, SATELLITE_CREDIT, SATELLITE_TILES,
+  ensureSatelliteMeta, resolveSatelliteMode, sanitizeAttributionHtml, SATELLITE_CREDIT, SATELLITE_TILES,
   satelliteCreditsForView, satelliteMaxZoom, satelliteTileUrl, type SatelliteChoice
 } from '../map/basemap';
 import { DEM_TILE_SIZE, DEM_TILES } from '../map/dem';
@@ -199,7 +199,7 @@ export async function loadSnowglobeSatellite(
         finish();
         if (canvasReady && !signal.aborted) {
           const refreshed = satelliteCreditsForView(bounds, activeZoom, resolveSatelliteMode(satelliteChoice, validTime));
-          onUpdate(canvas, refreshed.length ? refreshed : [SATELLITE_CREDIT]);
+          onUpdate(canvas, refreshed.length ? refreshed : [sanitizeAttributionHtml(SATELLITE_CREDIT)]);
         }
       });
       queueMicrotask(() => { if (!SATELLITE_TILES.includes('/v1/satellite')) finish(); });
@@ -250,7 +250,7 @@ export async function loadSnowglobeSatellite(
   if (await paintRegion(ctx, wideZoom, uWest, uEast, vNorth, vSouth, size) && !signal.aborted) {
     canvasReady = true; activeZoom = wideZoom;
     const credits = satelliteCreditsForView(bounds, wideZoom, mode);
-    onUpdate(canvas, credits.length ? credits : [SATELLITE_CREDIT]);
+    onUpdate(canvas, credits.length ? credits : [sanitizeAttributionHtml(SATELLITE_CREDIT)]);
   }
   if (singlePass || signal.aborted) return;
 
@@ -273,17 +273,18 @@ export async function loadSnowglobeSatellite(
     ctx.drawImage(innerCanvas, ((iuW - uWest) / uSpan) * size, ((ivN - vNorth) / vSpan) * size, ((iuE - iuW) / uSpan) * size, ((ivS - ivN) / vSpan) * size);
     canvasReady = true; activeZoom = coreZoom;
     const credits = satelliteCreditsForView(bounds, coreZoom, mode);
-    onUpdate(canvas, credits.length ? credits : [SATELLITE_CREDIT]);
+    onUpdate(canvas, credits.length ? credits : [sanitizeAttributionHtml(SATELLITE_CREDIT)]);
   }
 }
 
 async function requestRidgeBytes(tileSource: TileRequestSource | undefined, baseUrl: string, buildId: string, path: string, signal: AbortSignal): Promise<Uint8Array | null> {
   if (!buildId) return null;
   const url = `${baseUrl.replace(/\/+$/, '')}/v1/terrain/ridge/${buildId}/${path}`;
+  const reqSignal = typeof AbortSignal.any === 'function' ? AbortSignal.any([signal, AbortSignal.timeout(10_000)]) : signal;
   try {
     const res = tileSource
-      ? await tileSource.request({ url, priority: 'foreground', init: { signal }, kind: 'raster', maxResponseBytes: 1 << 20 }).response
-      : await fetch(url, { signal });
+      ? await tileSource.request({ url, priority: 'foreground', init: { signal: reqSignal }, kind: 'raster', maxResponseBytes: 1 << 20 }).response
+      : await fetch(url, { signal: reqSignal });
     if (!res.ok) { await res.body?.cancel(); return null; }
     return new Uint8Array(await res.arrayBuffer());
   } catch { return null; }

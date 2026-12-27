@@ -351,7 +351,7 @@ vec2 sampleCloudField(vec3 worldPos) {
   if (cg.r <= 0.012) return vec2(0.0);
 
   float lclMsl = texture(uLiftTex, uv).a, cuBaseClip = 1.0;
-  if (cg.g > 0.25 && cg.g < 0.55 && lclMsl > 40.0) {
+  if (cg.g > 0.25 && cg.g < 0.60 && lclMsl > 40.0) {
     if (altM < lclMsl - 8.0) return vec2(0.0);
     cuBaseClip = smoothstep(lclMsl - 8.0, lclMsl + 18.0, altM);
   }

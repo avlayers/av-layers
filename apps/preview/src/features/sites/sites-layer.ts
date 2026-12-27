@@ -5,7 +5,7 @@ import type { ChannelView, MapChannel } from '../../channels/channel';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { removeStyle, sitesBeforeId, SITE_DOT_LAYER_ID } from '../sky/sky-layer-order';
 import { paraglidingExcludedName } from '@av/client/sites';
-import { shortenSiteLabel, tilesFor, type Site, type SiteCatalog } from './site-catalog';
+import { shortenSiteLabel, tileKey, tilesFor, type Site, type SiteCatalog } from './site-catalog';
 import { hazardDotIcon, starIcon, weatherIcon, wingIcon } from './site-icon';
 import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, LAUNCH_GREEN, LAUNCH_INK, UNKNOWN_RING, launchFit, siteMarksVersion, type LaunchFit, type LaunchWind } from './launch-fit';
 import { metresPerPixel } from '../map/mercator';
@@ -266,7 +266,9 @@ export class SitesChannel implements MapChannel {
     for (const site of sites) {
       const id = this.idOf(site);
       if (seen.has(id)) continue;
-      seen.add(id); out.push(this.feature(site, id));
+      seen.add(id);
+      if (this.catalog.hasLoadedTile(tileKey(site.lat, site.lon)) && this.catalog.launchAt(site)) this.fromTile.add(id);
+      out.push(this.feature(site, id));
     }
     return out;
   }

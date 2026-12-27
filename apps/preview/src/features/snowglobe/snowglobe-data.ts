@@ -35,7 +35,7 @@ export interface SpatialWindGrid {
 
 export interface SnowglobeFrameData {
   readonly frameId: string; readonly validMs: number;
-  readonly spatialReady: boolean; readonly hasForecastData: boolean;
+  readonly spatialReady: boolean; readonly hasForecastData: boolean; readonly profileResolved: boolean;
   readonly liftMsl64: Float32Array; readonly dryLiftMsl64: Float32Array; readonly liftMask64: Float32Array;
   readonly climb64: Float32Array; readonly cappedClimb64: Float32Array; readonly lclMsl64: Float32Array;
   readonly cloudVolume: Uint8Array; readonly cloudMinAltM: number; readonly cloudMaxAltM: number; readonly hasClouds: boolean;
@@ -45,6 +45,7 @@ export interface SnowglobeFrameData {
   readonly profileGaps: ReadonlyArray<readonly [number, number]>;
   readonly profileTerrainM: number | null; readonly profileSfcTempC: number | null; readonly surfacePressureHpa: number | null;
   readonly spatialWind: SpatialWindGrid | null;
+  readonly pendingLiftBatch?: MultiPointSampleResponse | null;
 }
 
 /** Sun unit vector `[x=east, y=up, z=-north, elDeg]` in WebGL world space. */
@@ -378,13 +379,16 @@ export function buildSnowglobeFrameData(
     : Math.max(cloudMinAltM + 800, maxLiftM + 600);
 
   const [upperU, upperV] = windAtHeight(levels, cloudMaxAltM - 200);
-  const upperSpd = Math.hypot(upperU, upperV) || 1, cirDirX = upperU / upperSpd, cirDirZ = upperV / upperSpd;
+  const upperSpd = Math.hypot(upperU, upperV);
+  const cirDirX = upperSpd > 0.05 ? upperU / upperSpd : 0.866, cirDirZ = upperSpd > 0.05 ? upperV / upperSpd : 0.5;
   const sliceStepM = Math.max(1, cloudMaxAltM - cloudMinAltM) / (CLOUD_VOL_Y - 1), halfSliceM = sliceStepM * 0.5;
   const slabOverlap = (vLo: number, vHi: number, lLo: number, lHi: number): readonly [number, number] | null => {
     const oLo = Math.max(vLo, lLo), oHi = Math.min(vHi, lHi);
     return oHi > oLo ? [Math.min(1, (oHi - oLo) / Math.max(1, Math.min(sliceStepM, lHi - lLo))), (oLo + oHi) * 0.5] : null;
   };
-  const cloudVolume = new Uint8Array(CLOUD_VOL_XZ * CLOUD_VOL_XZ * CLOUD_VOL_Y * 2);
+  const totalVoxels = CLOUD_VOL_XZ * CLOUD_VOL_XZ * CLOUD_VOL_Y;
+  const cloudVolume = new Uint8Array(totalVoxels * 2);
+  for (let i = 1; i < cloudVolume.length; i += 2) cloudVolume[i] = 97;
   let nonZeroVoxels = 0;
 
   for (let iz = 0; iz < CLOUD_VOL_XZ; iz++) {
@@ -489,7 +493,7 @@ export function buildSnowglobeFrameData(
             const coreDensity = cellEnv * taper * (0.62 + 0.56 * billow);
             if (coreDensity > 0.24) {
               const dCu = Math.min(1, ((coreDensity - 0.24) / 0.52) * flatBase * Math.max(0.25, Math.min(1, (1 - hNorm) / 0.20)) * 1.22 * ov);
-              if (dCu > bestD) { bestD = dCu; bestRegime = isOd ? 0.62 : 0.38; }
+              if (dCu > bestD) { bestD = dCu; bestRegime = isOd ? 0.55 : 0.38; }
             }
           }
         } else if (stratusColFactor > 0.01) {
@@ -497,7 +501,7 @@ export function buildSnowglobeFrameData(
           if (hit) {
             const sh = Math.max(0, Math.min(1, (hit[1] - stratusBaseM) / Math.max(90, stratusTopM - stratusBaseM)));
             const dSt = Math.min(1, stratusColFactor * Math.max(0.35, Math.sin(sh * Math.PI)) * hit[0]);
-            if (dSt > bestD) { bestD = dSt; bestRegime = 0.62; }
+            if (dSt > bestD) { bestD = dSt; bestRegime = 0.66; }
           }
         }
         if (midColFactor > 0.01) {
@@ -528,24 +532,59 @@ export function buildSnowglobeFrameData(
     }
   }
 
-  if (nonZeroVoxels > 16) {
-    const rowScratch = new Uint8Array(CLOUD_VOL_XZ), sliceStride = CLOUD_VOL_XZ * CLOUD_VOL_XZ;
-    for (let iy = 0; iy < CLOUD_VOL_Y; iy++) {
-      const yBase = iy * sliceStride;
-      for (let iz = 0; iz < CLOUD_VOL_XZ; iz++) {
-        const zBase = yBase + iz * CLOUD_VOL_XZ;
-        for (let ix = 0; ix < CLOUD_VOL_XZ; ix++) {
-          rowScratch[ix] = (cloudVolume[(zBase + Math.max(0, ix - 1)) * 2]! + (cloudVolume[(zBase + ix) * 2]! << 1) + cloudVolume[(zBase + Math.min(CLOUD_VOL_XZ - 1, ix + 1)) * 2]! + 2) >> 2;
+  if (nonZeroVoxels > 0) {
+    const sliceStride = CLOUD_VOL_XZ * CLOUD_VOL_XZ;
+    const hasRegime = new Uint8Array(totalVoxels);
+    for (let v = 0; v < totalVoxels; v++) if (cloudVolume[v * 2]! > 0) hasRegime[v] = 1;
+    const gScratch = new Uint8Array(CLOUD_VOL_XZ), hScratch = new Uint8Array(CLOUD_VOL_XZ);
+    const dilateAxis = (outerA: number, stepA: number, outerB: number, stepB: number, len: number, stride: number) => {
+      for (let a = 0; a < outerA; a++) {
+        for (let b = 0; b < outerB; b++) {
+          const base = a * stepA + b * stepB;
+          for (let k = 0; k < len; k++) {
+            const v = base + k * stride;
+            if (hasRegime[v]) { gScratch[k] = cloudVolume[v * 2 + 1]!; hScratch[k] = 1; continue; }
+            const lOk = k > 0 && hasRegime[v - stride] === 1, rOk = k + 1 < len && hasRegime[v + stride] === 1;
+            if (!lOk && !rOk) { hScratch[k] = 0; continue; }
+            const pickL = lOk && (!rOk || cloudVolume[(v - stride) * 2]! >= cloudVolume[(v + stride) * 2]!);
+            gScratch[k] = cloudVolume[(pickL ? v - stride : v + stride) * 2 + 1]!;
+            hScratch[k] = 1;
+          }
+          for (let k = 0; k < len; k++) if (hScratch[k]) { const v = base + k * stride; cloudVolume[v * 2 + 1] = gScratch[k]!; hasRegime[v] = 1; }
         }
-        for (let ix = 0; ix < CLOUD_VOL_XZ; ix++) cloudVolume[(zBase + ix) * 2] = rowScratch[ix]!;
       }
-      for (let ix = 0; ix < CLOUD_VOL_XZ; ix++) {
+    };
+    const dilateX = () => dilateAxis(CLOUD_VOL_Y, sliceStride, CLOUD_VOL_XZ, CLOUD_VOL_XZ, CLOUD_VOL_XZ, 1);
+    const dilateZ = () => dilateAxis(CLOUD_VOL_Y, sliceStride, CLOUD_VOL_XZ, 1, CLOUD_VOL_XZ, CLOUD_VOL_XZ);
+    const dilateY = () => dilateAxis(CLOUD_VOL_XZ, CLOUD_VOL_XZ, CLOUD_VOL_XZ, 1, CLOUD_VOL_Y, sliceStride);
+    const rowScratch = new Uint8Array(CLOUD_VOL_XZ);
+    dilateX();
+    if (nonZeroVoxels > 16) {
+      for (let iy = 0; iy < CLOUD_VOL_Y; iy++) {
+        const yBase = iy * sliceStride;
         for (let iz = 0; iz < CLOUD_VOL_XZ; iz++) {
-          rowScratch[iz] = (cloudVolume[(yBase + Math.max(0, iz - 1) * CLOUD_VOL_XZ + ix) * 2]! + (cloudVolume[(yBase + iz * CLOUD_VOL_XZ + ix) * 2]! << 1) + cloudVolume[(yBase + Math.min(CLOUD_VOL_XZ - 1, iz + 1) * CLOUD_VOL_XZ + ix) * 2]! + 2) >> 2;
+          const zBase = yBase + iz * CLOUD_VOL_XZ;
+          for (let ix = 0; ix < CLOUD_VOL_XZ; ix++) {
+            rowScratch[ix] = (cloudVolume[(zBase + Math.max(0, ix - 1)) * 2]! + (cloudVolume[(zBase + ix) * 2]! << 1) + cloudVolume[(zBase + Math.min(CLOUD_VOL_XZ - 1, ix + 1)) * 2]! + 2) >> 2;
+          }
+          for (let ix = 0; ix < CLOUD_VOL_XZ; ix++) cloudVolume[(zBase + ix) * 2] = rowScratch[ix]!;
         }
-        for (let iz = 0; iz < CLOUD_VOL_XZ; iz++) cloudVolume[(yBase + iz * CLOUD_VOL_XZ + ix) * 2] = rowScratch[iz]!;
       }
     }
+    dilateZ();
+    if (nonZeroVoxels > 16) {
+      for (let iy = 0; iy < CLOUD_VOL_Y; iy++) {
+        const yBase = iy * sliceStride;
+        for (let ix = 0; ix < CLOUD_VOL_XZ; ix++) {
+          for (let iz = 0; iz < CLOUD_VOL_XZ; iz++) {
+            rowScratch[iz] = (cloudVolume[(yBase + Math.max(0, iz - 1) * CLOUD_VOL_XZ + ix) * 2]! + (cloudVolume[(yBase + iz * CLOUD_VOL_XZ + ix) * 2]! << 1) + cloudVolume[(yBase + Math.min(CLOUD_VOL_XZ - 1, iz + 1) * CLOUD_VOL_XZ + ix) * 2]! + 2) >> 2;
+          }
+          for (let iz = 0; iz < CLOUD_VOL_XZ; iz++) cloudVolume[(yBase + iz * CLOUD_VOL_XZ + ix) * 2] = rowScratch[iz]!;
+        }
+      }
+      dilateX(); dilateZ();
+    }
+    dilateY();
   }
 
   const centerMask = bilerpGrid(mask8, LIFT_SAMPLE_SIDE, 0.5, 0.5);
@@ -559,7 +598,7 @@ export function buildSnowglobeFrameData(
     : null;
 
   return {
-    frameId, validMs, spatialReady: batch !== null,
+    frameId, validMs, spatialReady: batch !== null, profileResolved: levels.length > 0,
     hasForecastData: anyValidSample || Boolean(effSpatialWind?.windValid) || levels.length > 0,
     liftMsl64, dryLiftMsl64, liftMask64, climb64, cappedClimb64, lclMsl64,
     cloudVolume, cloudMinAltM, cloudMaxAltM, hasClouds: nonZeroVoxels > 16,
@@ -589,6 +628,14 @@ interface LoadSnowglobeFrameOptions {
   readonly signal: AbortSignal;
 }
 
+function resolveProfileProbeLayer(build: PinnedBuild): LayerId | undefined {
+  const nativeSurface = build.manifest.surfaces.find(s => s.kind === 'native' && s.profiles);
+  if (!nativeSurface) return undefined;
+  return nativeSurface.layers.includes('sfc-temp-c')
+    ? 'sfc-temp-c'
+    : nativeSurface.layers.includes('wind-10m-u') ? 'wind-10m-u' : nativeSurface.layers[0];
+}
+
 /** Loads a single hour's 3D spatial frame on demand (`2` `/samples` calls + `0–1` canonical `terrain.center` `/profile` call). */
 export async function loadSnowglobeFrame(options: LoadSnowglobeFrameOptions): Promise<SnowglobeFrameData | null> {
   const { api, build, frameId, validMs, terrain, pointFrame, profileAtCenter = false, skipProfileFetch = false, offlineProfileAt, signal } = options;
@@ -602,10 +649,7 @@ export async function loadSnowglobeFrame(options: LoadSnowglobeFrameOptions): Pr
   ] as const).filter(id => available.has(id));
 
   const isOffline = online.peek() === false;
-  const nativeSurface = build.manifest.surfaces.find(s => s.kind === 'native' && s.profiles);
-  const profileProbeLayer = nativeSurface?.layers.includes('sfc-temp-c')
-    ? 'sfc-temp-c'
-    : nativeSurface?.layers.includes('wind-10m-u') ? 'wind-10m-u' : nativeSurface?.layers[0];
+  const profileProbeLayer = resolveProfileProbeLayer(build);
 
   const usableProvided = Boolean(pointFrame?.profile?.levels?.length) && (profileAtCenter || isOffline);
   const shouldFetchProfile = Boolean(profileProbeLayer) && !usableProvided && !skipProfileFetch && (!isOffline || Boolean(build.fromDevice));
@@ -669,7 +713,30 @@ export async function loadSnowglobeFrame(options: LoadSnowglobeFrameOptions): Pr
 
   const built = buildSnowglobeFrameData(frameId, validMs, terrain, liftBatch, resolvedPointFrame, spatialWind, effectiveAtCenter);
   const spatialComplete = !isOffline && (!liftLayers.length || liftBatch !== null) && (!mesoLayers.length || spatialWind !== null);
-  return spatialComplete === built.spatialReady ? built : { ...built, spatialReady: spatialComplete };
+  const profileResolved = built.levels.length > 0 || !skipProfileFetch;
+  return {
+    ...built,
+    spatialReady: spatialComplete,
+    profileResolved,
+    ...(!profileResolved && liftBatch ? { pendingLiftBatch: liftBatch } : {})
+  };
+}
+
+/** Fetches only canonical `terrain.center` `/profile` (`0` `/samples` calls) when a `skipProfileFetch` frame still needs levels. */
+export async function upgradeSnowglobeFrameProfile(options: {
+  readonly api: ForecastApiSeam; readonly build: PinnedBuild; readonly hit: SnowglobeFrameData;
+  readonly terrain: SnowglobeTerrain; readonly signal: AbortSignal;
+}): Promise<SnowglobeFrameData | null> {
+  const { api, build, hit, terrain, signal } = options;
+  if (signal.aborted) return null;
+  const probe = resolveProfileProbeLayer(build);
+  const fetched = probe && online.peek() !== false
+    ? await api.profile(build, { lat: terrain.center.lat, lon: terrain.center.lon, frames: [hit.frameId], layers: [probe], signal, priority: 'foreground' })
+      .then(res => res?.frames?.find(f => f.id === hit.frameId) ?? res?.frames?.[0] ?? null).catch(() => null)
+    : null;
+  if (signal.aborted) return null;
+  const rebuilt = buildSnowglobeFrameData(hit.frameId, hit.validMs, terrain, hit.pendingLiftBatch ?? null, fetched ?? undefined, hit.spatialWind, Boolean(fetched));
+  return { ...rebuilt, spatialReady: hit.spatialReady, profileResolved: true };
 }
 
 export function sampleLocalSpatial(activeSpatial: SnowglobeFrameData | null, eastM: number, northM: number) {

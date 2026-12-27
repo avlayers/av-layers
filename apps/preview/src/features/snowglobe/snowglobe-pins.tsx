@@ -12,16 +12,17 @@ import type { SnowglobeLaunchPoi } from './snowglobe-tiles';
 
 interface CreditSegment { readonly text: string; readonly href?: string }
 
-const SAFE_HTTPS_ANCHOR_RE = /<a\s+[^>]*href="(https:\/\/[^"<>\s]+)"[^>]*>([^<]{1,120})<\/a>/gi;
-const ENTITY_RE = /&(?:#(\d+)|#x([0-9a-fA-F]+)|([a-zA-Z0-9]+));/g;
+const SAFE_ANCHOR_RE = /<a\s+[^>]*href="([^"<>\s]+)"[^>]*>([^<]{1,120})<\/a>/gi;
+const ENTITY_RE = /&(?:#(\d{1,7})|#x([0-9a-fA-F]{1,6})|([a-zA-Z0-9]+));/g;
 const NAMED_ENTITIES: Readonly<Record<string, string>> = {
   amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", copy: '©', ndash: '–', mdash: '—', nbsp: ' '
 };
+const validCodePoint = (cp: number): boolean => cp >= 32 && cp <= 0x10ffff && (cp < 0xd800 || cp > 0xdfff);
 
 function decodeHtmlEntities(input: string): string {
   return input.replace(ENTITY_RE, (full, dec?: string, hex?: string, named?: string) => {
-    if (dec) { const cp = Number.parseInt(dec, 10); return cp >= 32 && cp <= 0x10ffff ? String.fromCodePoint(cp) : full; }
-    if (hex) { const cp = Number.parseInt(hex, 16); return cp >= 32 && cp <= 0x10ffff ? String.fromCodePoint(cp) : full; }
+    if (dec) { const cp = Number.parseInt(dec, 10); return validCodePoint(cp) ? String.fromCodePoint(cp) : full; }
+    if (hex) { const cp = Number.parseInt(hex, 16); return validCodePoint(cp) ? String.fromCodePoint(cp) : full; }
     return named ? (NAMED_ENTITIES[named.toLowerCase()] ?? full) : full;
   });
 }
@@ -39,7 +40,7 @@ export function parseCreditSegments(rawHtml: string): readonly CreditSegment[] {
   if (!creditHtml) return [];
   const out: CreditSegment[] = [];
   let last = 0;
-  for (const match of creditHtml.matchAll(SAFE_HTTPS_ANCHOR_RE)) {
+  for (const match of creditHtml.matchAll(SAFE_ANCHOR_RE)) {
     const idx = match.index ?? 0;
     if (idx > last) { const text = decodeHtmlEntities(creditHtml.slice(last, idx)); if (text) out.push({ text }); }
     const label = decodeHtmlEntities(match[2]!), href = safeHttpsHref(match[1]!);
@@ -384,13 +385,14 @@ export function SnowglobeHeader(props: {
 }
 
 export function SnowglobeCredits(props: {
+  readonly creditRef?: RefObject<HTMLParagraphElement>;
   readonly modelCredit: string | undefined;
   readonly credits: readonly string[];
   readonly hasCatalogSite: boolean;
   readonly showOpenAip: boolean;
 }) {
   return (
-    <p class="sg-credit">
+    <p ref={props.creditRef} class="sg-credit">
       <a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener noreferrer">© Mapterhorn</a>
       {props.modelCredit ? <span> · {renderCreditNodes(props.modelCredit)}</span> : null}
       {props.credits.map((c, idx) => <span key={idx}> · {renderCreditNodes(c)}</span>)}

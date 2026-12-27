@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +14,7 @@ import {
   snowglobe3D,
   snowglobeGlide,
   snowglobeOpen,
+  syncSnowglobeFromSearch,
   withoutSnowglobeSearch,
   withSnowglobeUrl
 } from '../../app/snowglobe-state';
@@ -26,7 +28,8 @@ import {
   CLOUD_VOL_XZ,
   CLOUD_VOL_Y,
   loadSnowglobeFrame,
-  sunDirectionWorld
+  sunDirectionWorld,
+  upgradeSnowglobeFrameProfile
 } from './snowglobe-data';
 import { SnowglobeRenderer } from './snowglobe-gl';
 import { parseCreditSegments } from './snowglobe-pins';
@@ -1039,13 +1042,218 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     expect(tileFetcher).toHaveBeenCalled();
     expect(allPois.map(p => p.name).sort()).toEqual(['Valley Field', 'Verbier']);
 
-    // 3. `parseCreditSegments` entity decoding and `https:` validation
-    expect(parseCreditSegments('&copy; ECCC &amp; Co &#39;26 <a href="https://example.com/lic?a=1&amp;b=2">Licence &#169;</a> <a href="javascript:alert(1)">Bad</a>'))
+    // 3. `parseCreditSegments` entity decoding and `https:` validation (degrades rejected schemes to plain text, no double-unescaping)
+    expect(parseCreditSegments('&copy; ECCC &amp; Co &#39;26 &amp;#169; &ndash; &#7; &#xD800; <a href="https://example.com/lic?a=1&amp;b=2">Licence &#169;</a> <a href="javascript:alert(1)">Bad</a>'))
       .toEqual([
-        { text: '© ECCC & Co \'26 ' },
+        { text: '© ECCC & Co \'26 &#169; – &#7; &#xD800; ' },
         { text: 'Licence ©', href: 'https://example.com/lic?a=1&b=2' },
-        { text: ' <a href="javascript:alert(1)">Bad</a>' }
+        { text: ' ' },
+        { text: 'Bad' }
       ]);
+  });
+
+  it('preserves RG8 cloud halo regimes across OD Cumulus and Fog, scatters calm-wind Cirrus, upgrades skipProfileFetch frames with 0 duplicate /samples, and preserves user edits across Clock scrubs', async () => {
+    const terrain = makeSyntheticTerrain({ lat: 47.503, lon: -121.983 }, 880, 120);
+    const cell = (value: number, support = 0) => ({
+      value, status: 'valid' as const, support, interpolated: false, surfaceId: 's0'
+    });
+
+    // 1. Overdeveloped Cumulus (`SUPPORT_OVERDEVELOPED`, `G = 140` / `0.55` inside `0.25 < cg.g < 0.60` LCL clip & `> 0.52` dark belly):
+    // zero voxels anywhere in `cloudVolume` hold `G = 0` (Fog), and every `(±1, ±1, ±1)` halo neighbor around `R > 0` holds `G = 140`.
+    const odSup = 32 | SUPPORT_OVERDEVELOPED;
+    const odFrame = buildSnowglobeFrameData('f-od', Date.UTC(2026, 11, 22, 21), terrain, null, {
+      id: 'f-od', validTime: '2026-12-22T21:00:00Z', intervalStart: '2026-12-22T21:00:00Z', intervalEnd: '2026-12-22T21:00:00Z',
+      layers: {
+        'usable-lift-msl': cell(2500, odSup),
+        'thermal-velocity': cell(3.4, odSup),
+        'surface-lcl-msl': cell(2200, odSup),
+        'cloud-cover-low': cell(55),
+        'sfc-temp-c': cell(22),
+        'sfc-dewpoint-c': cell(8)
+      }
+    }, null);
+    let odActive = 0, zeroGCount = 0, odHaloMismatches = 0;
+    const sliceStride = CLOUD_VOL_XZ * CLOUD_VOL_XZ;
+    for (let iy = 0; iy < CLOUD_VOL_Y; iy++) {
+      for (let iz = 0; iz < CLOUD_VOL_XZ; iz++) {
+        for (let ix = 0; ix < CLOUD_VOL_XZ; ix++) {
+          const v = ix + iz * CLOUD_VOL_XZ + iy * sliceStride;
+          const r = odFrame.cloudVolume[v * 2]!, g = odFrame.cloudVolume[v * 2 + 1]!;
+          if (g === 0) zeroGCount++;
+          if (r > 0) {
+            expect(g).toBe(140);
+            odActive++;
+            for (let dy = -1; dy <= 1; dy++) {
+              const ny = iy + dy;
+              if (ny < 0 || ny >= CLOUD_VOL_Y) continue;
+              for (let dz = -1; dz <= 1; dz++) {
+                const nz = iz + dz;
+                if (nz < 0 || nz >= CLOUD_VOL_XZ) continue;
+                for (let dx = -1; dx <= 1; dx++) {
+                  const nx = ix + dx;
+                  if (nx < 0 || nx >= CLOUD_VOL_XZ) continue;
+                  if (odFrame.cloudVolume[(nx + nz * CLOUD_VOL_XZ + ny * sliceStride) * 2 + 1] !== 140) odHaloMismatches++;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(odActive).toBeGreaterThan(100);
+    expect(zeroGCount).toBe(0);
+    expect(odHaloMismatches).toBe(0);
+
+    // 2. Calm upper wind (`levels = []`, `upperSpd === 0`) still scatters High Cirrus (`G = 240`) with clear sky lanes.
+    const calmCirrus = buildSnowglobeFrameData('f-cir', Date.UTC(2026, 11, 22, 18), terrain, null, {
+      id: 'f-cir', validTime: '2026-12-22T18:00:00Z', intervalStart: '2026-12-22T18:00:00Z', intervalEnd: '2026-12-22T18:00:00Z',
+      layers: {
+        'cloud-cover-low': cell(0),
+        'cloud-cover-high': cell(45),
+        'cloud-cover-total': cell(45),
+        'sfc-temp-c': cell(18),
+        'sfc-dewpoint-c': cell(2)
+      }
+    }, null);
+    let cirCloudyCols = 0, cirClearCols = 0;
+    for (let iz = 12; iz < CLOUD_VOL_XZ - 12; iz++) {
+      for (let ix = 12; ix < CLOUD_VOL_XZ - 12; ix++) {
+        let maxD = 0;
+        for (let iy = 0; iy < CLOUD_VOL_Y; iy++) {
+          const d = calmCirrus.cloudVolume[(ix + iz * CLOUD_VOL_XZ + iy * sliceStride) * 2]!;
+          if (d > maxD) maxD = d;
+        }
+        if (maxD > 15) cirCloudyCols++; else cirClearCols++;
+      }
+    }
+    expect(cirCloudyCols).toBeGreaterThan(40);
+    expect(cirClearCols).toBeGreaterThan(150);
+
+    // 3. Cold-open `skipProfileFetch: true` on an RRFS-style build without `cloud-cover-mid`:
+    // upgrades `cloudVolume` when `/profile` arrives (`upgradeSnowglobeFrameProfile` fires `0` `/samples` and `1` `/profile`).
+    const base = fixtureBuild();
+    const rrfsBuild = {
+      ...base,
+      manifest: {
+        ...base.manifest,
+        layers: ['usable-lift-msl', 'thermal-velocity', 'surface-lcl-msl', 'cloud-cover-low', 'cloud-cover-total', 'wind-10m-u', 'wind-10m-v', 'sfc-temp-c'] as never,
+        surfaces: [{ ...base.manifest.surfaces[0]!, kind: 'native' as const, layers: ['wind-10m-u', 'sfc-temp-c'] as never, profiles: {} as never }]
+      }
+    };
+    const fId = rrfsBuild.manifest.frames[0]!.id;
+    const samples = vi.fn().mockImplementation(async (_b, req: { points: unknown[] }) => ({
+      points: req.points.map((_, index) => ({
+        index,
+        sample: {
+          frames: [{
+            id: fId,
+            layers: {
+              'cloud-cover-low': cell(0),
+              'cloud-cover-total': cell(95),
+              'wind-10m-u': cell(2.5),
+              'wind-10m-v': cell(1.0),
+              'sfc-temp-c': cell(14)
+            }
+          }]
+        }
+      }))
+    }));
+    const profile = vi.fn().mockResolvedValue({
+      frames: [{
+        id: fId,
+        validTime: rrfsBuild.manifest.frames[0]!.validTime,
+        intervalStart: rrfsBuild.manifest.frames[0]!.intervalStart,
+        intervalEnd: rrfsBuild.manifest.frames[0]!.intervalEnd,
+        layers: {},
+        profile: {
+          status: 'valid',
+          modelTerrainM: 500,
+          surfacePressureHpa: 950,
+          levels: [
+            { pressureHpa: 850, heightM: 1450, temperatureC: 6, dewPointC: -4, uWindMps: 3, vWindMps: 1, omegaPaS: 0 },
+            { pressureHpa: 700, heightM: 3050, temperatureC: -2, dewPointC: -2.8, uWindMps: 8, vWindMps: 2, omegaPaS: 0 }
+          ]
+        }
+      }]
+    });
+    const ac = new AbortController();
+    const initial = await loadSnowglobeFrame({
+      api: { samples, profile }, build: rrfsBuild, frameId: fId, validMs: Date.now(), terrain, skipProfileFetch: true, signal: ac.signal
+    });
+    expect(samples).toHaveBeenCalledTimes(2);
+    expect(profile).not.toHaveBeenCalled();
+    expect(initial?.spatialReady).toBe(true);
+    expect(initial?.profileResolved).toBe(false);
+    expect(initial?.hasClouds).toBe(false);
+
+    samples.mockClear();
+    const upgraded = await upgradeSnowglobeFrameProfile({
+      api: { samples, profile }, build: rrfsBuild, hit: initial!, terrain, signal: ac.signal
+    });
+    expect(samples).not.toHaveBeenCalled();
+    expect(profile).toHaveBeenCalledTimes(1);
+    expect(upgraded?.profileResolved).toBe(true);
+    expect(upgraded?.hasClouds).toBe(true);
+    expect(upgraded?.pendingLiftBatch).toBeUndefined();
+
+    // 4. Scrubbing `#clock-foot` (`glideState` change) after entering via `&3d=1&3dg=8&3dr=0` preserves user layer & glide-ratio edits.
+    const fakeGl = new Proxy({}, {
+      get(_t, prop) {
+        if (prop === 'createShader' || prop === 'createProgram' || prop === 'createTexture' || prop === 'createBuffer' || prop === 'createVertexArray') return () => ({});
+        if (prop === 'getShaderParameter' || prop === 'getProgramParameter') return () => true;
+        if (prop === 'getUniformLocation') return () => ({});
+        if (prop === 'getAttribLocation') return () => 0;
+        if (prop === 'getExtension') return () => ({ MAX_TEXTURE_MAX_ANISOTROPY_EXT: 1, loseContext: () => {} });
+        if (prop === 'getParameter') return () => 4;
+        return () => {};
+      }
+    }) as unknown as WebGL2RenderingContext;
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((ctxId: string) => (ctxId === 'webgl2' ? fakeGl : null) as never);
+    vi.spyOn(SnowglobeRenderer.prototype, 'start').mockImplementation(() => {});
+    vi.spyOn(snowglobeTiles, 'loadSnowglobeTerrain').mockResolvedValue(terrain);
+    vi.spyOn(snowglobeTiles, 'loadSnowglobeRidge').mockResolvedValue({ side: 16, rgba: new Uint8Array(16 * 16 * 4), unknown: false });
+
+    const prevHref = window.location.href;
+    window.history.replaceState(null, '', '/?lat=47.503&lon=-121.983&z=12&3d=1&3dg=8&3dr=0');
+    syncSnowglobeFromSearch(window.location.search);
+    const startup = createStartup(window.location.search, null, false);
+    const store = createPreviewStore(startup.initial);
+    const f1Id = rrfsBuild.manifest.frames[1]?.id ?? fId;
+    store.writer.forecast({ build: rrfsBuild, selectedFrame: fId, timeZone: 'America/Los_Angeles' });
+    snowglobeGlide.value = {
+      from: { lat: 47.503, lon: -121.983, name: 'Tiger' }, groundM: 880, startM: 890, ratio: 8,
+      settings: { extraM: 10, ratio: 8, speedKmh: 36, extraSinkMs: 0, minArrival: 0 }, mode: 'Forecast',
+      to: null, arrivalM: null, distanceM: null, missing: null, path: [], frameId: fId
+    };
+    const commands = {
+      selectLayer: vi.fn(), selectRidge: vi.fn(), prepareLayer: vi.fn(), hint: vi.fn(), setWind: vi.fn(),
+      showReticle: vi.fn(), toggleWeatherLayer: vi.fn(), prepareWeatherChannel: vi.fn(), selectReference: vi.fn(),
+      selectFrameId: vi.fn(), pointElsewhere: () => null, closePoint: vi.fn(), toggleSaved: vi.fn(),
+      retryPacks: vi.fn(), pointAction: vi.fn(), revealPoint: vi.fn()
+    } as unknown as PreviewCommands;
+
+    await act(async () => {
+      render(<App store={store} commands={commands} services={{ api: { samples, profile } as never, mapSource: { baseUrl: 'http://localhost:8787', request: vi.fn() } as never }} />, host);
+    });
+    await vi.waitFor(() => { expect(host.querySelector('#snowglobe-view')).not.toBeNull(); });
+
+    const ratioBtn = host.querySelector<HTMLButtonElement>('#snowglobe-view button[title="Glide ratio"]')!;
+    const ridgeBtn = host.querySelector<HTMLButtonElement>('#snowglobe-view button[aria-label="Ridge lift"]')!;
+    expect(ratioBtn.textContent).toContain('8:1');
+    expect(ridgeBtn.getAttribute('aria-pressed')).toBe('false');
+
+    await act(async () => { ratioBtn.click(); ridgeBtn.click(); });
+    expect(ratioBtn.textContent).toContain('10:1');
+    expect(ridgeBtn.getAttribute('aria-pressed')).toBe('true');
+
+    // Simulate Clock scrub updating `selectedFrame` and `snowglobeGlide.value`: user's `10:1` and `Ridge = on` remain intact!
+    await act(async () => {
+      store.writer.forecast({ selectedFrame: f1Id });
+      snowglobeGlide.value = { ...snowglobeGlide.peek()!, ratio: 10, frameId: f1Id };
+    });
+    expect(ratioBtn.textContent).toContain('10:1');
+    expect(ridgeBtn.getAttribute('aria-pressed')).toBe('true');
+    window.history.replaceState(null, '', prevHref);
   });
 
   it('renders the 3D view button next to Share in GlidePanel and promotes latest snapshot on open', async () => {

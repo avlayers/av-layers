@@ -79,6 +79,7 @@
 
   .sg-metrics { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 5px; min-width: 0; font-size: var(--av-type-1); }
   .sg-metrics:has(button, summary) { row-gap: 24px; }
+  :where(.sg-metrics) :is(button, summary) { min-width: 40px; justify-content: center; }
   :where(.sg-metrics) :is(button, summary)::before { inset-inline: -3px; }
 
   .sg-chip {
@@ -98,7 +99,7 @@
   .sg-chip-route { background: color-mix(in srgb, var(--av-warn) 22%, var(--av-surface-hover)); }
   .sg-chip-warn { border: 1px solid var(--av-text-warn); background: color-mix(in srgb, var(--av-warn) 18%, var(--av-surface-hover)); }
 
-  .sg-chip-btn { position: relative; min-width: 32px; justify-content: center; border: 1px solid var(--av-border-subtle); cursor: pointer; font: inherit; }
+  .sg-chip-btn { position: relative; min-width: 40px; justify-content: center; border: 1px solid var(--av-border-subtle); cursor: pointer; font: inherit; }
   .sg-chip-btn[aria-pressed="true"] { border-color: var(--av-accent); background: var(--av-accent); color: var(--av-accent-on); }
   .sg-chip-clear { padding: 0 7px; color: var(--av-text-muted); }
   .sg-next-glyph { transform: rotate(180deg); }

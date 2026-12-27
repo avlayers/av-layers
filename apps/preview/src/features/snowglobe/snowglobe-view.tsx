@@ -31,7 +31,7 @@ import type { SiteCatalog } from '../sites/site-catalog';
 import { hourLaunchHazard } from '../sites/site-hazards';
 import {
   buildSnowglobeFrameData, extractLevels, loadSnowglobeFrame, resolveSnowglobeRoutePlan,
-  sampleLocalSpatial, sunDirectionWorld, type ForecastApiSeam, type SnowglobeFrameData
+  sampleLocalSpatial, sunDirectionWorld, upgradeSnowglobeFrameProfile, type ForecastApiSeam, type SnowglobeFrameData
 } from './snowglobe-data';
 import { createSnowglobeGestures, SnowglobeRenderer, type SnowglobeAnchors, type SnowglobeGestureCallbacks } from './snowglobe-gl';
 import { createSnowglobePinDom, SnowglobeCredits, SnowglobeDock, SnowglobeHeader, SnowglobePins, syncSnowglobePins } from './snowglobe-pins';
@@ -82,11 +82,12 @@ export function SnowglobeView({ store, commands, services, onClose }: {
   const baseUrl = services?.mapSource.baseUrl ?? apiBaseUrl;
   const siteCatalog = services?.sites?.() ?? null;
 
-  const rootRef = useRef<HTMLElement>(null), headRef = useRef<HTMLElement>(null);
+  const rootRef = useRef<HTMLElement>(null), headRef = useRef<HTMLElement>(null), creditRef = useRef<HTMLParagraphElement>(null);
   const backBtnRef = useRef<HTMLButtonElement>(null), canvasRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef<SnowglobeRenderer | null>(null);
   const framesCacheRef = useRef<Map<string, SnowglobeFrameData>>(new Map());
   const firstFrameLoadedRef = useRef(false);
+  const appliedUrlCfgRef = useRef(initUrlCfg);
   const cameraMovedRef = useRef(initUrlCfg?.azimuthDeg !== undefined || initUrlCfg?.elevDeg !== undefined);
 
   const [reducedMotion, setReducedMotion] = useState(() => prefersReducedMotion());
@@ -135,6 +136,15 @@ export function SnowglobeView({ store, commands, services, onClose }: {
     syncSnowglobePins(pinDom, a, unitsRef.current, launchPoisRef.current);
   }, [pinDom]);
 
+  const syncRendererBoxes = useCallback(() => {
+    const rootRect = rootRef.current?.getBoundingClientRect(), rLeft = rootRect?.left ?? 0, rTop = rootRect?.top ?? 0;
+    if (headRef.current) { const hb = Math.round(headRef.current.getBoundingClientRect().bottom - rTop); if (hb > 40) rendererRef.current?.setHeadClearancePx(hb); }
+    if (creditRef.current) {
+      const cr = creditRef.current.getBoundingClientRect();
+      if (cr.width > 0) rendererRef.current?.setCreditCutout(Math.round(cr.left - rLeft), Math.round(cr.top - rTop));
+    }
+  }, []);
+
   useLayoutEffect(() => {
     const appEl = rootRef.current?.closest<HTMLElement>('.app') ?? document.getElementById('app');
     if (appEl) appEl.dataset.snowglobe = '';
@@ -147,15 +157,16 @@ export function SnowglobeView({ store, commands, services, onClose }: {
     const onMotion = () => { if (mql) setReducedMotion(mql.matches); };
     mql?.addEventListener?.('change', onMotion);
 
-    const clockFoot = document.getElementById('clock-foot'), headEl = headRef.current;
+    const clockFoot = document.getElementById('clock-foot'), headEl = headRef.current, creditEl = creditRef.current;
     const measure = () => {
       if (clockFoot) { const h = Math.round(clockFoot.getBoundingClientRect().height); if (h > 40) setFootPx(h); }
-      if (headEl) { const hb = Math.round(headEl.getBoundingClientRect().bottom); if (hb > 40) rendererRef.current?.setHeadClearancePx(hb); }
+      syncRendererBoxes();
     };
     measure();
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
     if (ro && clockFoot) ro.observe(clockFoot);
     if (ro && headEl) ro.observe(headEl);
+    if (ro && creditEl) ro.observe(creditEl);
 
     return () => {
       if (appEl) delete appEl.dataset.snowglobe;
@@ -166,10 +177,12 @@ export function SnowglobeView({ store, commands, services, onClose }: {
       framesCache.clear();
       clearSnowglobeTileCaches();
     };
-  }, [commands]);
+  }, [commands, syncRendererBoxes]);
 
   useEffect(() => {
-    if (liveUrlCfg) {
+    if (!liveUrlCfg) appliedUrlCfgRef.current = null;
+    else if (liveUrlCfg !== appliedUrlCfgRef.current) {
+      appliedUrlCfgRef.current = liveUrlCfg;
       if (liveUrlCfg.azimuthDeg !== undefined || liveUrlCfg.elevDeg !== undefined) {
         cameraMovedRef.current = true;
         rendererRef.current?.setCameraAngles(liveUrlCfg.azimuthDeg, liveUrlCfg.elevDeg);
@@ -292,10 +305,10 @@ export function SnowglobeView({ store, commands, services, onClose }: {
     catch { commands.hint('3D unavailable', 'warn'); onClose(); return; }
     rendererRef.current = renderer;
     if (initUrlCfg?.azimuthDeg !== undefined || initUrlCfg?.elevDeg !== undefined) renderer.setCameraAngles(initUrlCfg.azimuthDeg, initUrlCfg.elevDeg);
-    if (headRef.current) { const hb = Math.round(headRef.current.getBoundingClientRect().bottom); if (hb > 40) renderer.setHeadClearancePx(hb); }
+    syncRendererBoxes();
     renderer.start();
     return () => { renderer.destroy(); rendererRef.current = null; };
-  }, [syncAnchorDom, initUrlCfg, commands, onClose]);
+  }, [syncAnchorDom, syncRendererBoxes, initUrlCfg, commands, onClose]);
 
   const ridgeLoadedForRef = useRef(''), airspaceLoadedForRef = useRef('');
   useEffect(() => {
@@ -357,35 +370,33 @@ export function SnowglobeView({ store, commands, services, onClose }: {
   }, [selectedSeriesFrame, pointMatchesSelected, point.levels, activeSpatial]);
 
   useEffect(() => {
-    rendererRef.current?.setRoute(routePlan?.turnpoints ?? [], routeIdx);
+    if (!showRidge || !terrain) { setRidgeUnknown(false); return; }
+    const rKey = `${terrain.center.lat},${terrain.center.lon}`;
+    if (ridgeLoadedForRef.current === rKey) return;
     const ac = new AbortController();
-    if (!showRidge || !terrain) setRidgeUnknown(false);
-    else {
-      const rKey = `${terrain.center.lat},${terrain.center.lon}`;
-      if (ridgeLoadedForRef.current !== rKey) {
-        void loadSnowglobeRidge(terrain, tileSource, baseUrl, ac.signal).then(ridge => {
-          if (ac.signal.aborted) return;
-          if (ridge) { ridgeLoadedForRef.current = ridge.unknown ? '' : rKey; setRidgeUnknown(ridge.unknown); rendererRef.current?.setRidgeGrid(ridge.side, ridge.rgba); }
-          else { ridgeLoadedForRef.current = ''; setRidgeUnknown(true); }
-        });
-      }
-    }
-    if (!showAirspace || AIRSPACE_TAG === '' || !terrain) setAirspaceUnknown(false);
-    else {
-      const flKey = activePressureLevels?.length ? `${selectedFrameId ?? ''}:${Math.round(activePressureLevels[0]?.heightM ?? 0)}` : 'std';
-      const aKey = `${terrain.center.lat.toFixed(4)},${terrain.center.lon.toFixed(4)},${flKey}`;
-      if (airspaceLoadedForRef.current !== aKey) {
-        void loadSnowglobeAirspace3D(terrain, activePressureLevels, ac.signal).then(res => {
-          if (!ac.signal.aborted) {
-            airspaceLoadedForRef.current = res.unknown ? '' : aKey;
-            setAirspaceCount(res.volumes.length); setAirspaceUnknown(res.unknown);
-            rendererRef.current?.setAirspaceVolumes(res.volumes);
-          }
-        });
-      }
-    }
+    void loadSnowglobeRidge(terrain, tileSource, baseUrl, ac.signal).then(ridge => {
+      if (ac.signal.aborted) return;
+      if (ridge) { ridgeLoadedForRef.current = ridge.unknown ? '' : rKey; setRidgeUnknown(ridge.unknown); rendererRef.current?.setRidgeGrid(ridge.side, ridge.rgba); }
+      else { ridgeLoadedForRef.current = ''; setRidgeUnknown(true); }
+    });
     return () => ac.abort();
-  }, [showRidge, showAirspace, terrain, tileSource, baseUrl, activePressureLevels, selectedFrameId, isOnline, routePlan, routeIdx]);
+  }, [showRidge, terrain, tileSource, baseUrl, isOnline]);
+
+  useEffect(() => {
+    if (!showAirspace || AIRSPACE_TAG === '' || !terrain) { setAirspaceUnknown(false); return; }
+    const flKey = activePressureLevels?.length ? `${selectedFrameId ?? ''}:${Math.round(activePressureLevels[0]?.heightM ?? 0)}` : 'std';
+    const aKey = `${terrain.center.lat.toFixed(4)},${terrain.center.lon.toFixed(4)},${flKey}`;
+    if (airspaceLoadedForRef.current === aKey) return;
+    const ac = new AbortController();
+    void loadSnowglobeAirspace3D(terrain, activePressureLevels, ac.signal).then(res => {
+      if (!ac.signal.aborted) {
+        airspaceLoadedForRef.current = res.unknown ? '' : aKey;
+        setAirspaceCount(res.volumes.length); setAirspaceUnknown(res.unknown);
+        rendererRef.current?.setAirspaceVolumes(res.volumes);
+      }
+    });
+    return () => ac.abort();
+  }, [showAirspace, terrain, activePressureLevels, selectedFrameId, isOnline]);
 
   const terrainKey = terrain ? `${terrain.center.lat.toFixed(4)},${terrain.center.lon.toFixed(4)}` : '';
 
@@ -398,14 +409,10 @@ export function SnowglobeView({ store, commands, services, onClose }: {
     const cKey = `${buildId}:${terrainKey}:${selectedFrameId}`;
     let hit = framesCacheRef.current.get(cKey);
     if (hit?.spatialReady) {
-      if (hit.levels.length === 0 && colocatedWithCenter && selectedSeriesFrame?.profile?.levels?.length) {
-        const { levels, gaps, modelTerrainM, surfacePressureHpa } = extractLevels(selectedSeriesFrame);
-        if (levels.length > 0) {
-          const tempCell = selectedSeriesFrame.layers['sfc-temp-c'];
-          const sfcTemp = tempCell?.status === 'valid' && tempCell.value !== null && Number.isFinite(tempCell.value) ? tempCell.value : hit.profileSfcTempC;
-          hit = { ...hit, hasForecastData: true, levels, profileGaps: gaps, profileTerrainM: modelTerrainM, profileSfcTempC: sfcTemp, surfacePressureHpa };
-          framesCacheRef.current.set(cKey, hit);
-        }
+      if (!hit.profileResolved && colocatedWithCenter && selectedSeriesFrame?.profile?.levels?.length) {
+        const rebuilt = buildSnowglobeFrameData(hit.frameId, hit.validMs, terrain, hit.pendingLiftBatch ?? null, selectedSeriesFrame, hit.spatialWind, true);
+        hit = { ...rebuilt, spatialReady: true, profileResolved: true };
+        framesCacheRef.current.set(cKey, hit);
       }
       rendererRef.current?.setFrame(hit, sun); setActiveSpatial(hit); setGlideSolveTick(n => n + 1);
       return;
@@ -436,7 +443,8 @@ export function SnowglobeView({ store, commands, services, onClose }: {
   const validMsRef = useRef(validMs); validMsRef.current = validMs;
 
   const cachedForCurrent = terrain && selectedFrameId ? framesCacheRef.current.get(`${buildId}:${terrainKey}:${selectedFrameId}`) : undefined;
-  const needsCenterProfileFallback = Boolean(cachedForCurrent?.spatialReady && cachedForCurrent.levels.length === 0 && (!colocatedWithCenter || !loadingSeries));
+  const waitingForColocatedSeries = colocatedWithCenter && (loadingSeries || Boolean(selectedSeriesFrame?.profile?.levels?.length));
+  const needsCenterProfileFallback = Boolean(cachedForCurrent?.spatialReady && !cachedForCurrent.profileResolved && !waitingForColocatedSeries);
 
   useEffect(() => {
     if (!build || !terrain || !selectedFrameId || routeTpUnreached) { setLoadingForecast(false); return; }
@@ -461,7 +469,20 @@ export function SnowglobeView({ store, commands, services, onClose }: {
 
     setLoadingForecast(true);
     const ac = new AbortController();
-    const timer = window.setTimeout(() => {
+    if (hit?.spatialReady && !hit.profileResolved) {
+      void upgradeSnowglobeFrameProfile({ api, build, hit, terrain, signal: ac.signal }).then(upgraded => {
+        if (ac.signal.aborted) return;
+        if (upgraded) {
+          lruSet(framesCacheRef.current, cKey, upgraded, MAX_CACHED_3D_FRAMES);
+          rendererRef.current?.setFrame(upgraded, sunDirectionWorld(terrain.center, upgraded.validMs));
+          setActiveSpatial(upgraded); setGlideSolveTick(n => n + 1);
+        }
+        setLoadingForecast(false);
+      }, () => { if (!ac.signal.aborted) setLoadingForecast(false); });
+      return () => { ac.abort(); setLoadingForecast(false); };
+    }
+
+    const run = () => {
       if (ac.signal.aborted) return;
       const pf = colocatedRef.current ? selectedSeriesFrameRef.current : undefined;
       void loadSnowglobeFrame({
@@ -471,16 +492,23 @@ export function SnowglobeView({ store, commands, services, onClose }: {
         signal: ac.signal
       }).then(frameData => {
         if (ac.signal.aborted) return;
-        firstFrameLoadedRef.current = true;
-        if (frameData) {
-          if (frameData.spatialReady) lruSet(framesCacheRef.current, cKey, frameData, MAX_CACHED_3D_FRAMES);
+        if (frameData?.spatialReady) {
+          firstFrameLoadedRef.current = true;
+          lruSet(framesCacheRef.current, cKey, frameData, MAX_CACHED_3D_FRAMES);
+        }
+        const keepSeriesPreview = Boolean(
+          frameData && !frameData.spatialReady && !frameData.hasForecastData &&
+          selectedSeriesFrameRef.current && frameHasUsableData(selectedSeriesFrameRef.current)
+        );
+        if (frameData && !keepSeriesPreview) {
           rendererRef.current?.setFrame(frameData, sunDirectionWorld(terrain.center, frameData.validMs));
           setActiveSpatial(frameData); setGlideSolveTick(n => n + 1);
         }
         setLoadingForecast(false);
       }, () => { if (!ac.signal.aborted) setLoadingForecast(false); });
-    }, firstFrameLoadedRef.current ? 100 : 0);
-    return () => { window.clearTimeout(timer); ac.abort(); setLoadingForecast(false); };
+    };
+    const timer = firstFrameLoadedRef.current ? window.setTimeout(run, 100) : (run(), 0);
+    return () => { if (timer) window.clearTimeout(timer); ac.abort(); setLoadingForecast(false); };
   }, [api, build, buildId, terrain, terrainKey, selectedFrameId, routeTpUnreached, forecastRetryTick, isOnline, needsCenterProfileFallback]);
 
   const jumpLaunchTo = useCallback((geo: GeoPoint, siteName = '') => {
@@ -626,6 +654,7 @@ export function SnowglobeView({ store, commands, services, onClose }: {
   useEffect(() => {
     const renderer = rendererRef.current;
     if (!renderer) return;
+    renderer.setRoute(routePlan?.turnpoints ?? [], routeIdx);
     const verdict = hourLaunchHazard(hour.stars), weatherHazard = verdict.mark !== 'clear';
     renderer.setPointFocus({
       eastM: pointOffset[0], northM: pointOffset[1],
@@ -647,11 +676,7 @@ export function SnowglobeView({ store, commands, services, onClose }: {
       glideRatio, glideSettings: baseGlideSettings, glideMode: activeGlideMode, glideStartMsl,
       airspace: showAirspace, reducedMotion, imperial: altitudeFeet
     });
-    const ang = renderer.getCameraAngles();
-    setSnowglobeLiveUrlConfig({
-      ...(cameraMovedRef.current ? { azimuthDeg: ang.azimuthDeg, elevDeg: ang.elevDeg } : {}),
-      glide: showGlide, glideRatio, glideFromTol, glideTo: glideTarget, ridge: showRidge, airspace: showAirspace
-    });
+    syncCameraUrl();
     if (!showGlide || !selectedAt || forecast.expired || routeTpUnreached) {
       setBasinGlide(null); renderer.setGlideFlight(null);
       return;
@@ -689,7 +714,7 @@ export function SnowglobeView({ store, commands, services, onClose }: {
     cardValues, localSpatial, hour.stars, activeSite?.wind, activeSite?.windEstimated, routeTpUnreached, windDir, windSpd,
     selectedPointLevels, showLift, showClouds, showWind, showRidge, showGlide, glideRatio, glideStartMsl, glideFromTol,
     glideTarget, showAirspace, reducedMotion, glideState, baseGlideSettings, activeGlideMode, forecast.expired,
-    selectedAt, selectedFrameId, placeTitle, groundM, terrain, loadingTerrain, loadingForecast, activeSpatial, altitudeFeet, glideSolveTick
+    selectedAt, selectedFrameId, placeTitle, groundM, terrain, loadingTerrain, loadingForecast, activeSpatial, altitudeFeet, glideSolveTick, routePlan, routeIdx, syncCameraUrl
   ]);
 
   const valid2DGlideFallback = glideState && !glideState.pending && (!glideState.frameId || glideState.frameId === selectedFrameId) ? glideState : null;
@@ -727,7 +752,7 @@ export function SnowglobeView({ store, commands, services, onClose }: {
         placeTitle={placeTitle} groundText={groundText} modelLabel={modelLabel} modelId={forecast.build?.manifest.model}
         isOffline={isOffline} runAge={runAge} isLateRun={isLateRun} busy={(loadingTerrain || loadingForecast) && !terrainError}
         expired={forecast.expired} outsideHere={outsideHere} forecastMissing={forecastMissing}
-        onRetryForecast={() => { framesCacheRef.current.clear(); setForecastRetryTick(n => n + 1); }}
+        onRetryForecast={() => { framesCacheRef.current.clear(); firstFrameLoadedRef.current = false; setForecastRetryTick(n => n + 1); }}
         routePlan={routePlan} activeTp={activeTp} routeIdx={routeIdx} routeTpUnreached={routeTpUnreached}
         onStepTurnpoint={d => stepTurnpoint(d)} stars={hour.stars} rough={hour.rough} visibility={visibility}
         cueText={cueText} assessmentPending={assessmentPending} sheared={Boolean(cardValues?.sheared)}
@@ -769,7 +794,7 @@ export function SnowglobeView({ store, commands, services, onClose }: {
         showAirspace={showAirspace} onToggleAirspace={() => setShowAirspace(v => !v)}
       />
 
-      <SnowglobeCredits modelCredit={modelCredit} credits={credits} hasCatalogSite={hasCatalogSite} showOpenAip={showAirspace && airspaceCount > 0} />
+      <SnowglobeCredits creditRef={creditRef} modelCredit={modelCredit} credits={credits} hasCatalogSite={hasCatalogSite} showOpenAip={showAirspace && airspaceCount > 0} />
     </section>
   );
 }
