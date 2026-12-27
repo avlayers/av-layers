@@ -28,7 +28,7 @@ loaded on demand behind [snowglobe-view.tsx](../../apps/preview/src/features/sno
 
 - **Lazy Gate 0–1 boundary:** the WebGL2 renderer, tile loaders, forecast loader,
   and stylesheet load only when the pilot opens `3D view` or visits a `&3d=1`
-  link (`Entry JS: 68,960 / 74,000 B`, `First-forecast JS: 783,279 / 794,600 B`,
+  link (`Entry JS: 68,961 / 74,000 B`, `First-forecast JS: 783,292 / 794,600 B`,
   within existing caps).
 - **Single-owner domain math:** thermal profiles come from `@av/soaring` and
   `@av/contracts/units`, glide reach and paths from

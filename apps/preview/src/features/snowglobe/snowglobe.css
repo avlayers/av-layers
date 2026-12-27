@@ -680,13 +680,22 @@
     visibility: hidden;
   }
 
+  .app[data-snowglobe][data-snowglobe] .sh-bottom,
+  .app[data-snowglobe][data-snowglobe] .sh-stack {
+    display: flex;
+  }
+
+  .app[data-snowglobe][data-snowglobe] .sh-clock {
+    display: block;
+  }
+
   :where(.app)[data-snowglobe] .sh-bottom {
     z-index: var(--av-z-toast);
   }
 
-  :where(.app)[data-snowglobe] .toasts {
+  .app[data-snowglobe][data-snowglobe][data-snowglobe] .toasts {
     top: auto;
-    bottom: calc(var(--av-clock-height, 95px) + 64px);
+    bottom: calc(var(--sg-foot, var(--av-clock-height, 95px)) + 64px);
     left: 50%;
     transform: translateX(-50%);
     width: min(360px, calc(100% - 32px));

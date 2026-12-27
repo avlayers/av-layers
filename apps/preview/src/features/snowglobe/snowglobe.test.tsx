@@ -525,6 +525,63 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     // Cloudy east column stays at ~2,600 m MSL; blue west column stays at 0 (unmasked).
     expect(boundaryFrame.lclMsl64[32 * 64 + 48]!).toBeCloseTo(2600, 0);
     expect(boundaryFrame.lclMsl64[32 * 64 + 12]!).toBe(0);
+
+    // 8. RRFS/WRF mid-level overcast (`cloud-cover-low = 0`, `cloud-cover-mid` absent, high relief) & matched-column `profileSfcTempC`.
+    const alpineTerrain = {
+      ...terrain,
+      minElevM: 600,
+      maxElevM: 2800,
+      centerElevM: 1200
+    };
+    const midOvercastFrame = buildSnowglobeFrameData(
+      'f8',
+      Date.UTC(2026, 11, 22, 21),
+      alpineTerrain,
+      null,
+      {
+        id: 'f8',
+        validTime: '2026-12-22T21:00:00Z',
+        intervalStart: '2026-12-22T21:00:00Z',
+        intervalEnd: '2026-12-22T21:00:00Z',
+        layers: {
+          'usable-lift-msl': cell(1200, 0),
+          'thermal-velocity': cell(0, 0),
+          'surface-lcl-msl': cell(2900, 0),
+          'cloud-cover-low': cell(0),
+          'cloud-cover-total': cell(95)
+        },
+        profile: {
+          surfaceId: 's0',
+          interpolated: false,
+          modelTerrainM: 1200,
+          surfacePressureHpa: 877,
+          levels: [
+            { level: 1, heightM: 1300, uWindMps: 3, vWindMps: 1, omegaPaS: 0, temperatureC: 6, dewPointC: -4, pressureHpa: 866 },
+            { level: 2, heightM: 2950, uWindMps: 7, vWindMps: 2, omegaPaS: 0, temperatureC: -3, dewPointC: -3.5, pressureHpa: 705 }
+          ]
+        } as never
+      },
+      {
+        windValid: true,
+        u10: new Float32Array(16).fill(2),
+        v10: new Float32Array(16).fill(1),
+        gust10: new Float32Array(16).fill(4),
+        hasGustLayer: true,
+        uBl: new Float32Array(16).fill(4),
+        vBl: new Float32Array(16).fill(2),
+        coverTotal: new Float32Array(16).fill(0.95),
+        coverMid: new Float32Array(16).fill(0),
+        coverHigh: new Float32Array(16).fill(0),
+        hasMidLayer: false,
+        hasHighLayer: false,
+        tempC: new Float32Array(16).fill(18),
+        dewC: new Float32Array(16).fill(4)
+      },
+      false
+    );
+    expect(midOvercastFrame.hasClouds).toBe(true);
+    // Off-center profile omits `sfc-temp-c` in `layers`: `profileSfcTempC` stays `null` (no cross-elevation grid substitution).
+    expect(midOvercastFrame.profileSfcTempC).toBeNull();
   });
 
   it('re-emits the priority frame with vertical wind levels when /profile resolves after 320 ms', async () => {
@@ -1294,10 +1351,10 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
       expect(host.querySelector('#snowglobe-view .sg-credit')?.textContent).toContain('openAIP (CC BY-NC 4.0)');
     }
 
-    // Blocked XC turnpoint withholds previous turnpoint's weather and shows `Not reached`
-    const { syncRouteSnowglobe } = await import('../../app/snowglobe-state');
+    // Blocked XC turnpoint via `openRouteSnowglobe` withholds previous turnpoint's weather, shows `Not reached`, and clears busy status
+    const { openRouteSnowglobe, syncRouteSnowglobe } = await import('../../app/snowglobe-state');
     await act(async () => {
-      syncRouteSnowglobe({
+      openRouteSnowglobe({
         points: [
           { lat: 45.85, lon: 6.22, name: 'Planfait' },
           { lat: 45.92, lon: 6.30, name: 'Parmelan' }
@@ -1315,6 +1372,23 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     expect(blockedText).toContain('Parmelan 2/2 · —');
     expect(blockedText).toContain('Not reached');
     expect(blockedText).not.toContain('· Tailwind');
+    expect(host.querySelector('#snowglobe-view .sg-status')).toBeNull();
+
+    // Post-horizon unblocked XC turnpoint renders `Outside coverage`
+    await act(async () => {
+      syncRouteSnowglobe({
+        points: [
+          { lat: 45.85, lon: 6.22, name: 'Planfait' },
+          { lat: 45.92, lon: 6.30, name: 'Parmelan' }
+        ],
+        cumulative: [0, 900_000],
+        startMs: Date.parse(frame0.validTime),
+        speedMps: 1,
+        blockedAtM: null,
+        scrub: () => {}
+      });
+    });
+    expect(host.querySelector('#snowglobe-view')?.textContent ?? '').toContain('Outside coverage');
 
     // Closing via `Back to map` strips `3d=1` cleanly from the 2D browser URL
     const backBtn = host.querySelector<HTMLButtonElement>('#snowglobe-view button[aria-label="Back to map"]')!;

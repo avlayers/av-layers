@@ -92,6 +92,7 @@ export interface SnowglobeFrameData {
   readonly levels: readonly VerticalWindLevel[];
   readonly profileGaps: ReadonlyArray<readonly [number, number]>;
   readonly profileTerrainM: number | null;
+  readonly profileSfcTempC: number | null;
   readonly surfacePressureHpa: number | null;
   readonly spatialWind: SpatialWindGrid | null;
 }
@@ -386,7 +387,8 @@ export function buildSnowglobeFrameData(
   terrain: SnowglobeTerrain,
   batch: MultiPointSampleResponse | null,
   pointFrame: PointFrame | undefined,
-  spatialWind: SpatialWindGrid | null
+  spatialWind: SpatialWindGrid | null,
+  profileAtCenter = false
 ): SnowglobeFrameData {
   const lift8 = new Float32Array(LIFT_SAMPLE_SIDE * LIFT_SAMPLE_SIDE);
   const dryLift8 = new Float32Array(LIFT_SAMPLE_SIDE * LIFT_SAMPLE_SIDE);
@@ -532,21 +534,28 @@ export function buildSnowglobeFrameData(
   }
 
   const { levels, gaps: profileGaps, modelTerrainM: profileTerrainM, surfacePressureHpa } = extractLevels(pointFrame);
+  const centerGridTemp = spatialWind ? bilerpGrid(spatialWind.tempC, WIND_GRID_SIDE, 0.5, 0.5) : NaN;
+  const profileSfcTempC = fallbackTempC ?? (profileAtCenter && Number.isFinite(centerGridTemp) ? centerGridTemp : null);
   const elevRange = Math.max(200, terrain.maxElevM - terrain.minElevM);
 
+  const lowBandTopM = Math.max(terrain.minElevM + 1_600, terrain.centerElevM + 1_200);
   let lowMoistAltM = terrain.minElevM + 620;
   let bestLowRh = 0;
   let midPeakAltM = Math.max(terrain.maxElevM + 1350, 3100);
   let bestMidRh = 0;
   let bestHighRh = 0;
   for (const lv of levels) {
-    if (lv.heightM >= terrain.minElevM + 160 && lv.heightM < terrain.maxElevM + 1400 && lv.rh > bestLowRh) {
-      bestLowRh = lv.rh;
-      lowMoistAltM = lv.heightM;
-    } else if (lv.heightM >= terrain.minElevM + 1200 && lv.heightM <= terrain.maxElevM + 4200 && lv.rh > bestMidRh) {
-      bestMidRh = lv.rh;
-      midPeakAltM = lv.heightM;
-    } else if (lv.heightM > terrain.maxElevM + 4200 && lv.rh > bestHighRh) {
+    if (lv.heightM >= terrain.minElevM + 160 && lv.heightM < lowBandTopM) {
+      if (lv.rh > bestLowRh) {
+        bestLowRh = lv.rh;
+        lowMoistAltM = lv.heightM;
+      }
+    } else if (lv.heightM >= lowBandTopM && lv.heightM <= terrain.maxElevM + 4_200) {
+      if (lv.rh > bestMidRh) {
+        bestMidRh = lv.rh;
+        midPeakAltM = lv.heightM;
+      }
+    } else if (lv.heightM > terrain.maxElevM + 4_200 && lv.rh > bestHighRh) {
       bestHighRh = lv.rh;
     }
   }
@@ -883,6 +892,7 @@ export function buildSnowglobeFrameData(
     levels,
     profileGaps,
     profileTerrainM,
+    profileSfcTempC,
     surfacePressureHpa,
     spatialWind: effSpatialWind
   };
@@ -936,7 +946,10 @@ export async function loadSnowglobeDayFrames(options: {
   }
 
   const nativeSurface = build.manifest.surfaces.find(s => s.kind === 'native' && s.profiles);
-  const profileProbeLayer = nativeSurface?.layers[0];
+  const profileProbeLayer = nativeSurface?.layers.includes('sfc-temp-c')
+    ? 'sfc-temp-c'
+    : nativeSurface?.layers[0];
+  const centerProfileFrames = new Set<string>();
   const isOffline = online.peek() === false;
   const canReadProfiles = !isOffline || Boolean(build.fromDevice);
   const canReadSamples = !isOffline;
@@ -971,7 +984,8 @@ export async function loadSnowglobeDayFrames(options: {
       terrain,
       saved.batch,
       pf,
-      windByFrame.get(fid) ?? null
+      windByFrame.get(fid) ?? null,
+      centerProfileFrames.has(fid)
     );
     onFrame(updated);
   };
@@ -991,6 +1005,7 @@ export async function loadSnowglobeDayFrames(options: {
       }).catch(() => null);
       if (res?.frames) {
         for (const f of res.frames) {
+          centerProfileFrames.add(f.id);
           profileByFrame.set(f.id, f);
           rebuildIfProfileArrived(f.id);
         }
@@ -1094,7 +1109,8 @@ export async function loadSnowglobeDayFrames(options: {
       terrain,
       batch,
       pf,
-      windByFrame.get(info.id) ?? null
+      windByFrame.get(info.id) ?? null,
+      centerProfileFrames.has(info.id)
     );
   };
 

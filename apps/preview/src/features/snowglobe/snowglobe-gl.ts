@@ -3024,17 +3024,24 @@ export class SnowglobeRenderer {
       const stabDenom = stabLevel
         ? Math.min(stabLevel.heightM - profGroundM, SURFACE_STABILITY.deepAglM) - 2
         : NaN;
-
-      const evalStabilityClass = (u01: number, v01: number): number => {
-        if (!stabLevel || !Number.isFinite(thetaLvl) || !Number.isFinite(sfcP) || !(stabDenom > 0)) return STABLE_UNKNOWN;
-        const sfcT = sp ? bilerpGrid(sp.tempC, WIND_GRID_SIDE, u01, v01) : NaN;
-        if (!Number.isFinite(sfcT)) return STABLE_UNKNOWN;
-        const thetaSfc = potentialTemperatureK(sfcT + KELVIN_OFFSET, sfcP);
-        if (!Number.isFinite(thetaSfc)) return STABLE_UNKNOWN;
-        const riseK = ((thetaLvl - thetaSfc) * SURFACE_STABILITY.scaleM) / stabDenom;
-        if (!Number.isFinite(riseK)) return STABLE_UNKNOWN;
-        return riseK <= STABLE_SLIGHT_K ? STABLE_NONE : riseK <= STABLE_STRONG_K ? STABLE_SLIGHT : STABLE_STRONG;
-      };
+      const sfcT = f.profileSfcTempC ?? NaN;
+      const thetaSfc = Number.isFinite(sfcT) && Number.isFinite(sfcP)
+        ? potentialTemperatureK(sfcT + KELVIN_OFFSET, sfcP)
+        : NaN;
+      const riseK = stabLevel && Number.isFinite(thetaLvl) && Number.isFinite(thetaSfc) && stabDenom > 0
+        ? ((thetaLvl - thetaSfc) * SURFACE_STABILITY.scaleM) / stabDenom
+        : NaN;
+      const stClass = !Number.isFinite(riseK)
+        ? STABLE_UNKNOWN
+        : riseK <= STABLE_SLIGHT_K
+          ? STABLE_NONE
+          : riseK <= STABLE_STRONG_K
+            ? STABLE_SLIGHT
+            : STABLE_STRONG;
+      // `STABLE_UNKNOWN` withholds ridge lift below `STABLE_MAX_MPS[STABLE_STRONG]` (`8.1 m/s`), matching `ridge-render.ts:90`
+      const minStableWindMps = stClass === STABLE_UNKNOWN
+        ? STABLE_MAX_MPS[STABLE_STRONG]!
+        : (STABLE_MAX_MPS[stClass] ?? -1);
 
       const candidates: Array<{ eastM: number; northM: number; netRidge: number }> = [];
       const maxDemR = SNOWGLOBE_RADIUS_M * 0.96;
@@ -3078,11 +3085,6 @@ export class SnowglobeRenderer {
           vW = prof50Direct[1];
         }
         const spd50 = Math.hypot(uW, vW);
-        const stClass = evalStabilityClass(u01, v01);
-        // `STABLE_UNKNOWN` withholds ridge lift below `STABLE_MAX_MPS[STABLE_STRONG]` (`8.1 m/s`), matching `ridge-render.ts:90`
-        const minStableWindMps = stClass === STABLE_UNKNOWN
-          ? STABLE_MAX_MPS[STABLE_STRONG]!
-          : (STABLE_MAX_MPS[stClass] ?? -1);
         if (!Number.isFinite(spd50) || spd50 <= minStableWindMps || spd50 < 1.2 || spd50 >= TOO_STRONG_MPS) return null;
 
         const rgE = (rgba[idx]! - 128) / 110;
@@ -4091,7 +4093,7 @@ export class SnowglobeRenderer {
         let shiftY = glideArrival?.visible && Math.abs(p.x - glideArrival.x) < 140 && Math.abs((p.y - 11) - glideArrival.y) < 32
           ? glideArrival.y - 24
           : p.y;
-        const hitRung = windRungs.find(wr => Math.abs(p.x - wr.x) < 145 && Math.abs((shiftY - 11) - wr.y) < 26);
+        const hitRung = windRungs.find(wr => Math.abs(p.x - wr.x) < 168 && Math.abs((shiftY - 11) - wr.y) < 26);
         if (hitRung) shiftY = hitRung.y - 18;
         if (p.visible && shiftY >= topSafeY + 12 && shiftY <= botSafeY && p.x >= 60 && p.x <= rightSafeX && !hitsTopTools(p.x, shiftY)) {
           valleyLz = {
