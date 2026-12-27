@@ -3,7 +3,7 @@
  * Commands and layout: README.md beside this file.
  */
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import Anthropic from '@anthropic-ai/sdk';
@@ -34,7 +34,7 @@ function sets(): { set: CaseSet; c: Case; heldOut: boolean }[] {
 }
 const commit = () => {
   const head = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
-  return execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { encoding: 'utf8' }).trim() ? `${head}+dirty` : head;
+  return execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim() ? `${head}+dirty` : head;
 };
 const pool = async <T>(items: readonly T[], width: number, work: (item: T) => Promise<void>) => {
   const queue = [...items];
@@ -97,6 +97,7 @@ async function agentCommand() {
   const found = sets().find(({ c }) => c.id === id) ?? fail(`no case ${id}`), c = resolveCase(found.c, freeze.now), path = transcriptPath(out, c.id, rep);
   mkdirSync(join(out, 'transcripts'), { recursive: true });
   if (action === 'start') {
+    rmSync(`${path}.calls.jsonl`, { force: true });
     const t: Transcript = { ...base(freeze, h, c, rep, commit()), driver: 'agent', model: opt.model, calls: [], answer: '', stop: 'open' };
     writeFileSync(path, JSON.stringify(t, null, 1));
     console.log(`${t.system}\n\nTools (input schemas):\n${JSON.stringify(await h.tools())}\n\nThe pilot asks: ${t.question}`);
@@ -154,10 +155,13 @@ function summaryCommand() {
   const out = need(opt.out, 'out'), all = readJsonl<Row>(join(out, 'results.jsonl')), errors = readJsonl<object>(join(out, 'errors.jsonl'));
   if (!all.length) return console.log('no graded rows yet');
   const key = (row: Row) => `${row.case}.r${row.rep}`, sum = (list: Row[], pick: (row: Row) => number) => list.reduce((total, row) => total + pick(row), 0);
-  const before = opt.baseline ? new Map(readJsonl<Row>(join(opt.baseline, 'results.jsonl')).map(row => [key(row), row])) : null;
-  const first = all[0]!, other = before?.values().next().value;
-  if (other && (['freeze', 'driver', 'model', 'judge'] as const).some(field => other[field] !== first[field])) fail('baseline differs in freeze, driver, model or judge');
-  const rows = before ? all.filter(row => before.has(key(row))) : all, dropped = before ? [...new Set([...all.map(key), ...before.keys()])].filter(k => !before.has(k) || !all.some(row => key(row) === k)) : [];
+  // A case read partly off the freeze on either side is no comparison.
+  const before = opt.baseline ? new Map(readJsonl<Row>(join(opt.baseline, 'results.jsonl')).map(row => [key(row), row])) : null, first = all[0]!;
+  if (before && !before.size) fail('baseline has no graded rows');
+  const same = (row: Row) => (['freeze', 'driver', 'model', 'judge'] as const).every(field => row[field] === first[field]);
+  if (before && ![...before.values(), ...all].every(same)) fail('rows differ in freeze, driver, model or judge');
+  const comparable = (row: Row) => !before || (before.get(key(row))?.off_cassette === 0 && row.off_cassette === 0);
+  const rows = all.filter(comparable), dropped = before ? [...new Set([...all.filter(row => !comparable(row)), ...[...before.values()].filter(row => !all.some(r => key(r) === key(row)))])] : [];
   const rate = (list: Row[], pick: (row: Row) => boolean) => `${list.filter(pick).length}/${list.length}`;
   const offShare = sum(rows, r => r.off_cassette) / Math.max(1, sum(rows, r => r.reads)), open = rows.filter(r => !r.held_out), held = rows.filter(r => r.held_out);
   const groups = new Map<string, Row[]>();
@@ -170,7 +174,7 @@ function summaryCommand() {
     `by from: ${[...groups].map(([from, list]) => `${from} ${rate(list, r => r.pass)}`).join(', ')}`,
     `per case: calls ${(sum(rows, r => r.calls) / rows.length).toFixed(1)}, tool answer ${Math.round(sum(rows, r => r.tool_bytes) / rows.length / 1000)} kB, reads ${Math.round(sum(rows, r => r.reads) / rows.length)}, ${Math.round(sum(rows, r => r.ms ?? 0) / rows.length / 1000)} s; tokens in ${sum(rows, r => (r.usage?.input ?? 0) + (r.usage?.cache_read ?? 0) + (r.usage?.cache_write ?? 0))} out ${sum(rows, r => r.usage?.output ?? 0)}`,
     offShare > 0.1 ? `INVALID: ${Math.round(offShare * 100)}% of reads were off the freeze; make a new freeze and run base and branch on it` : `off freeze ${Math.round(offShare * 100)}%`,
-    ...(dropped.length ? [`not on both sides (left out): ${dropped.join(', ')}`] : []),
+    ...(dropped.length ? [`left out, missing or off the freeze on one side: ${dropped.filter(r => !r.held_out).map(key).join(', ') || 'none open'}; held out ${dropped.filter(r => r.held_out).length}`] : []),
     '', '| case | rep | pass | failures | forbidden |', '|---|---|---|---|---|',
     ...open.sort((a, b) => a.case.localeCompare(b.case) || a.rep - b.rep).map(r => {
       const was = before?.get(key(r)), flip = was && was.pass !== r.pass ? (r.pass ? ' (now passes)' : ' (now fails)') : '';

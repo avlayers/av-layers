@@ -38,7 +38,8 @@ export async function truth(h: Harness, c: Case, now: number, altitude: (lat: nu
     .filter((p): p is { lat: number; lon: number } => typeof p.lat === 'number' && typeof p.lon === 'number');
   const clock = (ms: number) => new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit' }).format(ms);
   const notes = [...new Map(places.map(p => [`${p.lat},${p.lon}`, p])).values()].map(p => {
-    const sun = [0, 1, 2, 3, 4, 5, 6].map(n => {
+    // Through the coming weekend from any day.
+    const sun = Array.from({ length: 9 }, (_, n) => n).map(n => {
       const date = new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10), times = siteDay(date, zone, p).sun;
       return `${date} sunrise ${times ? clock(times.sunrise) : '-'} sunset ${times ? clock(times.sunset) : '-'}`;
     }).join('; '), height = altitude(p.lat, p.lon);
@@ -75,7 +76,7 @@ export function judgePrompt(set: CaseSet, c: Case, t: Transcript, ref: Awaited<R
 
 export const JUDGE_MODEL = 'claude-sonnet-5-6';
 /** Rows carry it, so a changed rubric prompt is never compared as the same judge. */
-const JUDGE_HASH = createHash('sha256').update(JUDGE_SYSTEM).digest('hex').slice(0, 8);
+const JUDGE_HASH = createHash('sha256').update(JUDGE_SYSTEM).update(judgePrompt.toString()).digest('hex').slice(0, 8);
 
 export async function judgeApi(client: Anthropic, prompt: string): Promise<Verdict> {
   const response = await client.messages.parse({ model: JUDGE_MODEL, max_tokens: 16000, system: JUDGE_SYSTEM, messages: [{ role: 'user', content: prompt }], output_config: { format: zodOutputFormat(Verdict) } });
@@ -94,14 +95,17 @@ export const parseVerdict = (text: string) => Verdict.parse(JSON.parse(text));
 export function score(set: CaseSet, c: Case, t: Transcript, v: Verdict, judge: string, heldOut: boolean) {
   const checked = checkCalls(c, t.calls), clarified = v.clarified && !!c.expect.clarify_ok;
   const tools = clarified ? checked.tools.filter(failure => !failure.startsWith('did not call')) : checked.tools, args = checked.args;
-  const given = new Map(v.must.map(item => [item.id, item])), ids = [...set.global_must.map((_, i) => `G${i + 1}`), ...c.must.map((_, i) => `M${i + 1}`)];
+  // A must graded twice counts as missed if either grade missed it.
+  const given = new Map<string, Verdict['must'][number]>();
+  for (const item of v.must) if (given.get(item.id)?.met !== false) given.set(item.id, item);
+  const ids = [...set.global_must.map((_, i) => `G${i + 1}`), ...c.must.map((_, i) => `M${i + 1}`)];
   const missed = ids.map(id => given.get(id) ?? { id, met: false, reason: 'not graded' }).filter(item => !item.met);
   const offCassette = t.calls.reduce((sum, call) => sum + call.offCassette.length, 0);
   return {
     case: c.id, rep: t.rep, from: c.from, held_out: heldOut, driver: t.driver, model: t.model, judge: `${judge}@${JUDGE_HASH}`, freeze: t.freeze, commit: t.commit,
     pass: !tools.length && !args.length && (clarified || !missed.length) && !v.forbidden.length,
     tools_ok: !tools.length, args_ok: !args.length, must_met: ids.length - missed.length, must_total: ids.length, clarified,
-    should_met: v.should.filter(item => item.met).length, should_total: c.should.length, forbidden: v.forbidden, flags: flagWords(t.answer),
+    should_met: Math.min(c.should.length, new Set(v.should.filter(item => item.met).map(item => item.id)).size), should_total: c.should.length, forbidden: v.forbidden, flags: flagWords(t.answer),
     failures: [...tools, ...args, ...missed.map(item => `${item.id}: ${item.reason}`)],
     calls: t.calls.length, tool_bytes: t.calls.reduce((sum, call) => sum + call.bytes, 0), reads: t.calls.reduce((sum, call) => sum + call.reads, 0), off_cassette: offCassette,
     usage: t.usage, ms: t.ms, stop: t.stop
