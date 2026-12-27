@@ -213,7 +213,7 @@ export function HelpSheet({ onClose }: Pick<Props, 'onClose'>) {
 /** One home for how the app looks and behaves: units, map and chart themes, offline areas, help, about. */
 export function SettingsSheet({ store, commands, versions, onClose, onHelp }: Props & { readonly versions: readonly AppVersion[]; readonly onHelp: () => void }) {
   const intent = store.view.intent.value, u = intent.units;
-  const [About, setAbout] = useState<typeof import('../features/controls/about').About | null>(null);
+  const [about, setAbout] = useState<typeof import('../features/controls/about') | null>(null);
   const progress = packsProgress.value, failed = packsFailed.value, held = packsHeld.value && progress === null;
   const packState = progress !== null ? `${Math.floor(progress * 100)}%` : failed ? <Glyph id="retry" width={16} height={16} /> : held ? <Glyph id="check" width={16} height={16} /> : null;
   const wind = resolvedWindUnit(u), climb = resolvedClimbUnit(u), setU = (p: Partial<typeof u>) => () => commands.setUnits({ ...u, ...p });
@@ -239,14 +239,10 @@ export function SettingsSheet({ store, commands, versions, onClose, onHelp }: Pr
         if (!details.open) return;
         // Its rows grow below the scrolled sheet: bring them into view once drawn.
         const reveal = () => requestAnimationFrame(() => details.scrollIntoView({ block: 'nearest' }));
-        if (About) reveal(); else void import('../features/controls/about').then(module => { setAbout(() => module.About); reveal(); }, () => {});
+        if (about) reveal(); else void import('../features/controls/about').then(({ About, reportView }) => { setAbout({ About, reportView }); reveal(); }, () => {});
       }}>
         <summary class="more-row">{rowLabel('About', 'model')}</summary>
-        {About ? <About view={() => {
-          const { build, selectedFrame } = store.view.forecast.value, point = store.view.point.value;
-          return { model: build?.manifest.model ?? null, run: build?.manifest.buildId ?? null, point: point.open ? point.at : null,
-            time: build?.manifest.frames.find(frame => frame.id === selectedFrame)?.validTime ?? null };
-        }} onClearLocation={commands.clearLocationData} /> : null}
+        {about ? <about.About view={() => about.reportView(store.view)} onClearLocation={commands.clearLocationData} /> : null}
       </details>
     </Sheet>
   );
