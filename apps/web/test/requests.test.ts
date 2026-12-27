@@ -183,6 +183,17 @@ describe('the next hour of the map', () => {
   });
 });
 
+it('the open layer list loads what is on the map before the other layers', async () => {
+  const asked = new Set<string>();
+  const field: Feed['field'] = (id, ...how) => {
+    asked.add(id);
+    return feed.field(id, ...how);
+  };
+  await open('layer:climb', 'over:rain', 'layers');
+  use(changed({ field }));
+  await settle();
+  expect([[...asked].slice(0, 3).toSorted(), asked.size > 8]).toEqual([['climb', 'rain', 'storm'], true]);
+});
 it('a draw asks once for the launches in view, and at once for another model', async () => {
   await open('open:elfer');
   const spot = S.site!;

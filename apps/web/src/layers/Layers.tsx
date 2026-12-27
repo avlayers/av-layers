@@ -10,6 +10,7 @@ import { middle, OPACITY, OVERLAYS, S, type LayerId, type Overlay } from '../cor
 import { slider } from '../core/touch.ts';
 import { layerReading } from '../map/fields.ts';
 import { LAYERS, MAIN, type LayerInfo } from '../map/layers.ts';
+import { readMap } from '../map/loading.ts';
 import { canDraw, OVERLAY_INFO, overlayLack } from '../map/overlays.ts';
 import { mapStyles } from '../map/photo.ts';
 import { pickerHeight } from '../parts/pane/index.ts';
@@ -125,6 +126,8 @@ const MapStyles = () => (
   </div>
 );
 function Layers({ w }: { readonly w: number }) {
+  /* what is on the map loads before the other layers */
+  readMap();
   const now = here();
   const open = S.map.hidesLayer ? 'call' : S.map.layer;
   return (
