@@ -153,6 +153,16 @@ describe('the map', () => {
     });
     expect(launchTile.mock.calls.map(([build]) => build)).toEqual([FINE.build, FINE.build]);
   });
+  it('loads no whole forecast for a run without a file, and has no hour from a file that failed', async () => {
+    late = [COARSE];
+    const files = start();
+    await until(() => expect(valueOf(files.hoursAt(asked(LAUNCHES))[0]!)?.gust).toBe(6));
+    expect(wholeDay).not.toHaveBeenCalled();
+    launchTile.mockRejectedValue(new Error('down'));
+    const failing = start();
+    await until(() => expect(failing.hoursAt(asked(LAUNCHES))).toEqual(LAUNCHES.map(() => null)));
+    launchTile.mockReset();
+  });
   it('does not read the files of a very wide view', () => {
     const places = Array.from({ length: 7 }, (_, i) => ({ lat: 47, lon: 2 * i }));
     expect(start().hoursAt(asked(places))).toEqual(places.map(() => null));

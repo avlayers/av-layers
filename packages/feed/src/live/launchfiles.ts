@@ -11,7 +11,7 @@ import { perObject } from '@av/sky/cache';
 import { vector } from '@av/sky/math';
 import type { Clock } from '../clock.ts';
 import type { Choice, Week } from '../feed.ts';
-import { mapReading, ready, type Reading } from '../reading.ts';
+import { mapReading, ready, valueOf, type Reading } from '../reading.ts';
 import { shareOf, valueIn } from './air.ts';
 import type { DayFrames, DayOf } from './days.ts';
 import type { PlacesAt } from './placehours.ts';
@@ -59,6 +59,7 @@ function hasLowCloud(frame: PointFrame | undefined): boolean {
   return cover !== null && isCeiling(shareOf(cover));
 }
 
+const NO_FRAMES: DayFrames = new Map();
 type HourThere = Reading<Hour | null | undefined>;
 interface Sources {
   readonly api: Pick<ForecastClient, 'launchTile'>;
@@ -97,19 +98,22 @@ export function createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDa
     const i = tile ? indexIn(tile, place) : undefined;
     return i === undefined ? null : framesOf(tile!, i, run);
   };
-  /** From the whole forecast if the run has no file yet, or if that does not have the launch, or not enough for the day. */
+  /**
+   * The frames of a file, or those of `otherwise` if the run has no file yet, if its file failed to load, or if that does not have the launch or
+   * not enough for the day.
+   */
   const daysWith =
-    (isEnough: (frames: DayFrames, ids: readonly string[]) => boolean): DayOf =>
+    (otherwise: DayOf, isEnough: (frames: DayFrames, ids: readonly string[]) => boolean = () => true): DayOf =>
     (run, place, ids, repeat) => {
       const tile = tileFor(run, place, repeat);
-      if (tile.state !== 'ready') return tile;
-      const frames = framesIn(tile.value, run, place);
-      return frames && isEnough(frames, ids) ? ready(frames) : wholeDay(run, place, ids, repeat);
+      if (tile.state === 'loading') return tile;
+      const frames = framesIn(valueOf(tile) ?? null, run, place);
+      return frames && isEnough(frames, ids) ? ready(frames) : otherwise(run, place, ids, repeat);
     };
   const weeksWith = (dayOf: DayOf): Weeks => createWeeks({ requests, runs, dayOf, clockOf });
-  /* a wide map has too many launches for whole forecasts */
-  const forMarks = weeksWith(daysWith(() => true));
-  const forLists = weeksWith(daysWith((frames, ids) => !ids.some(id => hasLowCloud(frames.get(id)))));
+  /* a wide map has too many launches for whole forecasts: hours of a run without a file stay unknown */
+  const forMarks = weeksWith(daysWith(() => ready(NO_FRAMES)));
+  const forLists = weeksWith(daysWith(wholeDay, (frames, ids) => !ids.some(id => hasLowCloud(frames.get(id)))));
   return {
     /** One hour at many launches; null for those that are not in the file of their run, and for all of them if they are in many tiles. */
     hoursAt({ places, ms, choice, repeat }: PlacesAt): readonly (HourThere | null)[] {
@@ -119,7 +123,7 @@ export function createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDa
         if (chain.state !== 'ready') return chain;
         const [first] = runsWith(chain.value, ms, clockOf(place));
         const tile = first && tileFor(first.run, place, repeat);
-        if (!tile || (tile.state === 'ready' && !framesIn(tile.value, first.run, place))) return null;
+        if (!tile || (tile.state !== 'loading' && !framesIn(valueOf(tile) ?? null, first.run, place))) return null;
         return mapReading(forMarks.day(place, choice, ms), week => week.at(ms));
       });
     },
