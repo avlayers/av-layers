@@ -87,6 +87,12 @@ export function leaveSections(): void {
   assign(S, { frame: null, cameFrom: null });
   S.paneHistory = S.paneHistory.map(opener => ({ ...opener, view: { ...opener.view, isLeft: true } }));
 }
+/** A glide and a cut are restored with their own pane only. Below another pane the last ones stay, for when they open again. */
+function restore({ pane, shown: { glide, zone, ...shown } }: Opener): void {
+  assign(S, shown);
+  if (pane === 'glide') S.glide = glide;
+  if (pane === 'zone') S.zone = zone;
+}
 /** Closes the pane and returns to the one below. */
 export function closePane(): void {
   const { pane, paneHistory } = S;
@@ -96,7 +102,7 @@ export function closePane(): void {
     return;
   }
   show(opener.pane, paneHistory.slice(0, -1), opener.t ?? S.t);
-  assign(S, opener.shown);
+  restore(opener);
   /* a picker works on the map as it is */
   if (!isPicker(pane)) S.returnsTo = opener.view;
 }

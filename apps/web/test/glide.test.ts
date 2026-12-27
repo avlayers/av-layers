@@ -149,6 +149,24 @@ it('says that it is calculated in still air, and the next one has wind again', a
   await go('leave', 'glide');
   expect(headText()).toBe('In limits');
 });
+it('opens again from the same place with its goal and its height, also over a route', async () => {
+  await glideIn();
+  await go(`tap:${GOAL.join()}`, 'dial:startHeight,8');
+  const { goal, startHeight } = S.glide;
+  expect(startHeight).toBeGreaterThan(50);
+  await go('leave', 'glide');
+  expect([S.glide.goal, S.glide.startHeight]).toEqual([goal, startHeight]);
+  await open(
+    'route',
+    'route-load:stubai',
+    'route-at:3000',
+    'route-glide',
+    `tap:${GOAL.join()}`,
+    'leave',
+    'route-glide'
+  );
+  expect(S.glide.goal).toEqual(GOAL);
+});
 it('has the same result after its link is opened', async () => {
   for (const weather of [{}, { from: 225, speed: 20 }]) {
     await glideIn(weather);

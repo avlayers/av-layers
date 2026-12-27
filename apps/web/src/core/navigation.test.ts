@@ -31,6 +31,20 @@ it('returns to the pane below as it was left', () => {
   closePane();
   expect([S.pane, S.paneHistory]).toEqual([null, []]);
 });
+it('keeps the last glide and the last cut when another pane returns, for the next time', () => {
+  openPane('launch');
+  const [glide, zone] = [
+    { ...NEW_GLIDE, goal: [1, 2] as const },
+    { at: [1, 2] as const, azimuth: 45, id: 'ctr' }
+  ];
+  openPane('glide');
+  S.glide = glide;
+  closePane();
+  openPane('zone');
+  S.zone = zone;
+  closePane();
+  expect([S.pane, S.glide, S.zone]).toEqual(['launch', glide, zone]);
+});
 it('returns to the first section of the map when everything is closed, unless the pilot moved the map', () => {
   const [first, fitted] = [
     { x: 10, y: 20, k: 3 },

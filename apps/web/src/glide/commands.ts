@@ -38,25 +38,30 @@ interface Start {
   /** The time there, if it is not the open one. */
   readonly t?: number;
 }
-/** Opens the range from a start. The pane below keeps its own glide. */
-function openGlide({ at, spot, height, t }: Start): void {
-  const { glide } = S;
-  openPane('glide', { t });
-  /* the settings of a link end with its glide */
-  const last = glide.wing ? NEW_GLIDE : glide;
-  S.glide = { ...last, from: { at, spot }, startHeight: height, goal: null, along: null, still: false };
-  S.frame = { points: () => edgeOf(reachNow()), pad: 26, max: 2.6 };
-}
 /** Two starts this close together are the same, m. */
 const SAME_M = 20;
+/** Whether the last glide was from this start. The settings of a link end with its glide. */
+function isAgain(at: Pos): boolean {
+  const { from, wing } = S.glide;
+  return from !== null && !wing && distance(from.at, at) < SAME_M;
+}
+/** Opens the range from a start, with the goal of the last glide from there. The pane below keeps its own glide. */
+function openGlide({ at, spot, height, t }: Start): void {
+  const { glide } = S;
+  const goal = isAgain(at) ? glide.goal : null;
+  openPane('glide', { t });
+  const last = glide.wing ? NEW_GLIDE : glide;
+  S.glide = { ...last, from: { at, spot }, startHeight: height, goal, along: null, still: false };
+  S.frame = { points: () => edgeOf(reachNow()), pad: 26, max: 2.6 };
+}
 function open(): void {
   const { map, glide } = S;
   const spot = openPlace(S) ?? launchInMiddle();
   const at: Pos = spot?.at ?? [map.x, map.y];
-  /* the same glide again, with its goal and its settings */
-  const isAgain = glide.from !== null && !glide.wing && distance(glide.from.at, at) < SAME_M;
+  const isSame = isAgain(at);
   openGlide({ at, spot, height: heightAt(spot) });
-  if (isAgain) S.glide = glide;
+  /* also with its height, but always with the wind of the forecast */
+  if (isSame) S.glide = { ...glide, still: false };
 }
 
 /** Every so many cells of the reach are enough for its extent. */

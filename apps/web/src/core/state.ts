@@ -157,12 +157,12 @@ export type Span = (typeof SPANS)[number];
 
 /** What a pane shows. */
 type Shown = Pick<State, 'page' | 'tall' | 'folded' | 'span' | 'site' | 'glide' | 'zone'>;
-/** A pane under the open one, and how it was left. */
 /** A section of the map to return to. */
 interface Section extends Readonly<View> {
   /** The pilot has moved the map since: it stays, unless the pane that opens again has a place out of sight. */
   readonly isLeft?: boolean;
 }
+/** A pane under the open one, and how it was left. */
 export interface Opener {
   readonly pane: Pane;
   readonly shown: Shown;
