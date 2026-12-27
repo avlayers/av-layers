@@ -1,79 +1,79 @@
-/** Positions of the days while the view zooms out: from one hour across the screen to one day, and to three days. */
+/** Positions of the days: one hour across the sheet, which opens into one day or three. */
 import { clamp, mix } from '@av/sky/math';
 import { firstBarDay } from '../../core/clockwork.ts';
+import type { Span } from '../../core/state.ts';
 import { dayHours, DAYS, hourAtOffset, offsetOf } from '../../core/time.ts';
 import { EDGE, GUTTER } from '../sheet.ts';
 
-/** A zoom level, px: width of a day, left edge of the first day of the bar, and the gap between two days. */
-interface Stop {
-  readonly wide: number;
-  readonly start: number;
-  readonly night: number;
+/** The days beside each other: the first one, and their number. The first one has decimals while others come in. */
+export interface Shown {
+  readonly from: number;
+  readonly span: Span;
+}
+export interface Shot {
+  /** 0: the picture of the hour, 1: the days. */
+  readonly open: number;
+  readonly shown: Shown;
+  readonly w: number;
+  readonly day: number;
+  readonly hour: number;
 }
 export interface Camera {
-  /** Between the hour and the day it is below 1, and between two other levels it has decimals too. */
-  readonly zoom: number;
+  /** Width of a day, and of the gap before it, px. */
   readonly wide: number;
   readonly night: number;
-  /** First day of the time bar. */
-  readonly first: number;
+  /** Left edge of a day, px. */
+  leftOf(day: number): number;
+  /** Position of an hour in its day, px. */
+  within(hour: number): number;
   /** Position of an hour of a day, px. */
   xOf(day: number): (hour: number) => number;
   /** The day and the hour at a position. */
   whenAt(x: number): { readonly day: number; readonly hour: number };
 }
-export interface Shot {
-  readonly zoom: number;
-  readonly w: number;
-  readonly day: number;
-  readonly hour: number;
-  /** The first of three days. */
-  readonly from: number;
-  /** Offset in days while another day slides in. */
-  readonly pan: number;
-}
 /** Position of the hour in its picture, as a share of the width: beside the launch. */
 const HOUR_AT = 0.66;
-/** The gaps between days, px. */
-const NIGHTS = { day: 26, days: 6 } as const;
+/** The gap before a day, for each number of days, px. */
+const NIGHTS: Readonly<Record<Span, number>> = { 1: 26, 3: 6 };
 
-/** Zoom levels, with the days counted from the first one of the bar. */
-function stopsOf({ w, day, hour, from }: Shot, first: number): readonly Stop[] {
-  /** Some days, of which `shown` is the first. */
-  const level = (count: number, shown: number, night: number): Stop => {
-    const wide = (w - GUTTER - EDGE - (count - 1) * night) / count;
-    return { wide, night, start: GUTTER - (shown - first) * (wide + night) };
-  };
+export function cameraAt({ open, shown: { from, span }, w, day, hour }: Shot): Camera {
+  const night = NIGHTS[span];
+  const hours = dayHours().length;
   /* one hour is as wide as the sheet */
-  const wide = dayHours().length * w;
-  const start = w * (HOUR_AT - offsetOf(hour)) - (day - first) * (wide + NIGHTS.day);
-  return [{ wide, night: NIGHTS.day, start }, level(1, day, NIGHTS.day), level(3, from, NIGHTS.days)];
-}
-export function cameraAt(shot: Shot): Camera {
-  const { zoom, pan } = shot;
-  const first = firstBarDay();
-  const stops = stopsOf(shot, first);
-  const level = Math.min(stops.length - 2, Math.floor(zoom));
-  const [a, b] = [stops[level]!, stops[level + 1]!];
-  /* an even zoom changes the width by equal factors */
-  const wide = a.wide * (b.wide / a.wide) ** (zoom - level);
-  const way = (a.wide - wide) / (a.wide - b.wide);
-  const night = mix(a.night, b.night, way);
-  const start = mix(a.start, b.start, way) - pan * (wide + night);
-  const hourWide = wide / dayHours().length;
-  const leftOf = (which: number): number => start + (which - first) * (wide + night);
+  const closed = { wide: hours * w, left: w * (HOUR_AT - offsetOf(hour)) };
+  const opened = (w - GUTTER - EDGE - (span - 1) * night) / span;
+  /* an even movement changes the width by equal factors */
+  const wide = closed.wide * (opened / closed.wide) ** open;
+  const way = (closed.wide - wide) / (closed.wide - opened);
+  const left = mix(closed.left, GUTTER + (day - from) * (opened + night), way);
+  const leftOf = (which: number): number => left + (which - day) * (wide + night);
+  const within = (at: number): number => (offsetOf(at) * wide) / hours;
   return {
-    zoom,
     wide,
     night,
-    first,
-    xOf(day) {
-      const left = leftOf(day);
-      return hour => left + offsetOf(hour) * hourWide;
-    },
+    leftOf,
+    within,
+    xOf: which => at => leftOf(which) + within(at),
     whenAt(x) {
-      const day = first + clamp(Math.floor((x - start + night / 2) / (wide + night)), 0, DAYS - 1);
-      return { day, hour: hourAtOffset((x - leftOf(day)) / hourWide) };
+      const first = firstBarDay();
+      const which = first + clamp(Math.floor((x - leftOf(first) + night / 2) / (wide + night)), 0, DAYS - 1);
+      return { day: which, hour: hourAtOffset(((x - leftOf(which)) / wide) * hours) };
     }
   };
+}
+
+/** Days that move to their places: `share` of the way, 0 to 1. */
+export interface Change {
+  readonly before: Shown;
+  readonly share: number;
+}
+/** Where the drawing of the days is while they move, px, and its width as a share of its own. */
+export interface Strip {
+  readonly x: number;
+  readonly scale: number;
+}
+/** The drawing of `after` covers the places of `before` at first. */
+export function stripAt(before: Camera, after: Camera, day: number, share: number): Strip {
+  const scale = before.wide / after.wide;
+  return { x: (before.leftOf(day) - scale * after.leftOf(day)) * (1 - share), scale: mix(scale, 1, share) };
 }

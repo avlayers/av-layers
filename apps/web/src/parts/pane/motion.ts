@@ -1,13 +1,11 @@
-/** Movement of the pane: a spring, the drag with its resistance past the ends, and the zoom of the sky that follows its height. */
+/** Movement of the pane: a spring, the drag with its resistance past the ends, and the sky that opens with its height. */
 import { clamp, mix } from '@av/sky/math';
-import { durations } from '@av/tokens';
 import { follow, rest, Speed, Spring } from '@av/ui';
 import { beat, nextFrame, render } from '../../core/frames.ts';
-import { animate, isStill } from '../../core/motion.ts';
+import { isStill } from '../../core/motion.ts';
 import { act } from '../../core/run.ts';
 import { isLandscape, isPaneBeside, isWide, paneWidth } from '../../core/size.ts';
-import { S, type Span } from '../../core/state.ts';
-import { ZOOM } from '../../paint/sky/zoom.ts';
+import { S } from '../../core/state.ts';
 import { cover, NOTHING } from './cover.ts';
 import {
   coverBeside,
@@ -40,10 +38,6 @@ let spring = soft;
 /** The running movement; null at rest. */
 let swinging: object | null = null;
 let held: { readonly y: number; readonly height: number; readonly speed: Speed } | null = null;
-/** Zoom of the sky for each number of days. */
-const ZOOMS: Readonly<Record<Span, number>> = { 1: ZOOM.day, 3: ZOOM.days };
-let zoom = 1;
-let zoomedTo: Span = 1;
 let deep = false;
 
 export const isMoving = (): boolean => swinging !== null || held !== null;
@@ -54,15 +48,15 @@ function setDeep(is: boolean): void {
   deep = is;
   render();
 }
-/** Zoom of the sky and its height, px, at the current height of the pane. */
-export function unrolled(): { readonly zoom: number; readonly h: number } {
+/** How far the picture of the hour is open, 0 to 1, and the height of the days, px, at the current height of the pane. */
+export function unrolled(): { readonly open: number; readonly h: number } {
   const day = dayHeight();
-  if (isWide()) return { zoom, h: day };
-  if (isLandscape() || !unrolls()) return { zoom: S.page ? zoom : 0, h: day };
+  if (isWide()) return { open: 1, h: day };
+  if (isLandscape() || !unrolls()) return { open: S.page ? 1 : 0, h: day };
   const [, picture, middle, all] = launchStops();
   const open = clamp((height - picture) / (middle - picture));
   const above = clamp((height - middle) / Math.max(1, all - middle));
-  return { zoom: open < 1 ? open : zoom, h: Math.round(mix(day, tallHeight(), above)) };
+  return { open, h: Math.round(mix(day, tallHeight(), above)) };
 }
 
 /** Writes the height to the page. */
@@ -132,25 +126,9 @@ function go(to: number, speed = 0, by = soft): void {
   swing(swinging, performance.now());
 }
 
-function zoomTo(span: Span): void {
-  zoomedTo = span;
-  const from = zoom;
-  animate(
-    'days',
-    durations.days,
-    share => {
-      zoom = mix(from, ZOOMS[span], share);
-      beat('page');
-    },
-    undefined,
-    share => 1 - (1 - share) ** 2.2
-  );
-}
 /** After every draw: moves the pane to the height of the state. Not while a finger holds the pane, or a point on the map, which would move. */
 export function settle(): void {
   measure();
-  const span = S.pane === 'launch' || isWide() ? S.span : 1;
-  if (span !== zoomedTo) zoomTo(span);
   put();
   if (!isWide()) scrollIfTall();
   if (held || S.route.isDragged) return;

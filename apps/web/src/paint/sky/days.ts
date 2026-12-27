@@ -3,41 +3,34 @@ import type { Spot } from '@av/pilot';
 import { paintDay, type Frame } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import { f } from '@av/sky/math';
-import { circle, group, rect } from '@av/sky/svg';
+import { circle, placed, rect } from '@av/sky/svg';
 import { noDataAt } from '@av/ui';
+import { firstBarDay } from '../../core/clockwork.ts';
 import { hourAt } from '../../core/forecast.ts';
 import { format } from '../../core/format.ts';
 import { limitsKey } from '../../core/limits.ts';
-import { S } from '../../core/state.ts';
-import { dayHours, DAYS, firstHour, lastHour, noonOf } from '../../core/time.ts';
+import { S, type Span } from '../../core/state.ts';
+import { dayHours, firstHour, lastHour, noonOf, weekDays } from '../../core/time.ts';
 import { airOfDay, placeOf, strainAt } from '../place.ts';
-import { type Camera } from './camera.ts';
+import type { Camera } from './camera.ts';
 import type { Paper } from './paper.ts';
-import { ZOOM } from './zoom.ts';
 
-/** The edges of a day, h. */
-const edges = () => ({ from: firstHour() - 0.5, to: lastHour() + 0.5 });
-export function edgesOf(x: (hour: number) => number): readonly [left: number, right: number] {
-  const { from, to } = edges();
-  return [x(from), x(to)];
-}
-
-export function frameOf(
-  { spot, scale, y }: Paper,
-  day: number,
-  x: (hour: number) => number,
-  { id, detail }: Pick<Frame, 'id' | 'detail'>
-): Frame {
+/** Three days have only what tells them apart. */
+const DETAILS: Readonly<Record<Span, Frame['detail']>> = { 1: 'full', 3: 'days' };
+/** The frame of a day, by the position of its hours. */
+export function frameOf({ spot, scale, y }: Paper, x: (hour: number) => number, id: string, span: Span): Frame {
   const { lo, hi } = scale;
+  const edges = { from: firstHour() - 0.5, to: lastHour() + 0.5 };
   const { isotherms } = format();
-  return { id, detail, x, y, ...edges(), lo, hi, floor: y(lo), strain: strainAt(spot), isotherms };
+  return { id, detail: DETAILS[span], x, y, ...edges, lo, hi, floor: y(lo), strain: strainAt(spot), isotherms };
 }
 
-/** Days painted at rest, cached for scrubbing. */
+/** Painted days. A day has its own coordinates, so it is painted once, wherever it is in the picture. */
 const painted = new Cache<string, string>(30);
 /** Everything the picture of a frame depends on. */
 const keyOf = ({ id, detail, x, y, from, to, lo, hi }: Frame): string =>
   [id, detail, f(x(from)), f(x(to)), f(y(lo)), f(y(hi)), lo, hi, limitsKey(), S.units.temp].join('|');
+/** `isStill`: its size stays, so the painting is kept. */
 function weatherOf(spot: Spot, day: number, frame: Frame, isStill: boolean): string {
   const air = airOfDay(spot, day);
   const place = placeOf(spot);
@@ -45,38 +38,46 @@ function weatherOf(spot: Spot, day: number, frame: Frame, isStill: boolean): str
   return isStill ? painted.of(keyOf(frame), paint, [air, place]) : paint();
 }
 
-/** From this zoom on the days have only what tells them apart. */
-const DAYS_FROM = (ZOOM.day + ZOOM.days) / 2;
-/** Days farther outside than this are not painted, px. */
-const OUT = 30;
-/** The night between two days. Beside each other days have only a gap. */
-function night({ h }: Paper, { night: wide, zoom }: Camera, left: number): string {
-  const sheet = { x: left - wide, width: wide + 0.3, height: h };
-  const dark = rect('night', sheet) + circle('moon', left - wide / 2, 26, 6);
-  return rect('day-break', sheet) + (zoom < ZOOM.days ? group('shown', dark, { shown: ZOOM.days - zoom }) : '');
+/** The night before a day. Beside each other days have only a gap. */
+function nightBefore({ h }: Paper, { night }: Camera, span: Span): string {
+  const sheet = { x: -night, width: night + 0.3, height: h };
+  return rect('day-break', sheet) + (span === 1 ? rect('night', sheet) + circle('moon', -night / 2, 26, 6) : '');
 }
 const isRough = (spot: Spot, day: number): boolean => hourAt(spot, noonOf(day))?.rough === 'outlook';
-/** Days with a rough forecast are paler, more so the farther ahead they are. */
-const pale = ({ h }: Paper, day: number, left: number, right: number): string =>
-  rect('far-ahead', { x: left, width: right - left, height: h }, { ahead: day - 1 });
 /** Whether the forecast of a day has loaded and has no hour. */
 const isEmpty = (spot: Spot, day: number): boolean => dayHours().every(hour => hourAt(spot, day * 24 + hour) === null);
-/** `isStill`: nothing moves, so the paintings can be cached. */
-export function days(paper: Paper, camera: Camera, id: string, isStill: boolean): string {
-  const { spot, w, h } = paper;
-  const { first, zoom, xOf } = camera;
-  const detail = zoom > DAYS_FROM ? 'days' : 'full';
-  return Array.from({ length: DAYS }, (_, i) => {
-    const day = first + i;
-    const x = xOf(day);
-    const [left, right] = edgesOf(x);
-    if (right < -OUT || left > w + OUT) return '';
-    const frame = frameOf(paper, day, x, { id: `${id}${day + 1}`, detail });
-    return (
-      (i > 0 ? night(paper, camera, left) : '') +
-      weatherOf(spot, day, frame, isStill) +
-      (isEmpty(spot, day) ? noDataAt((left + right) / 2, h / 2, right - left) : '') +
-      (isRough(spot, day) ? pale(paper, day, left, right) : '')
-    );
-  }).join('');
+/** The part of the sheet with the days, px. */
+export interface Field {
+  readonly left: number;
+  readonly right: number;
+}
+/** The days in the field at one of the positions, or between two of them. */
+export const daysIn = ({ left, right }: Field, cameras: readonly Camera[]): readonly number[] =>
+  weekDays(firstBarDay()).filter(
+    day =>
+      cameras.some(({ leftOf, wide }) => leftOf(day) + wide > left) && cameras.some(({ leftOf }) => leftOf(day) < right)
+  );
+interface DaysStyle {
+  readonly id: string;
+  readonly span: Span;
+  readonly isStill: boolean;
+}
+export function weatherOn(paper: Paper, camera: Camera, days: readonly number[], style: DaysStyle): string {
+  const { spot, h } = paper;
+  const { wide, within, leftOf } = camera;
+  const { id, span, isStill } = style;
+  return days
+    .map(day => {
+      const frame = frameOf(paper, within, `${id}${day}`, span);
+      /* a rough forecast is paler, more so the farther ahead it is */
+      const pale = rect('far-ahead', { width: wide, height: h }, { ahead: day - 1 });
+      const parts = [
+        day > firstBarDay() ? nightBefore(paper, camera, span) : '',
+        weatherOf(spot, day, frame, isStill),
+        isEmpty(spot, day) ? noDataAt(wide / 2, h / 2, wide) : '',
+        isRough(spot, day) ? pale : ''
+      ];
+      return placed({ x: leftOf(day) }, parts.join(''));
+    })
+    .join('');
 }

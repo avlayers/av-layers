@@ -1,7 +1,8 @@
 /** The sky of a launch: an hour, the day by height, or three days. It zooms with the height of the pane. */
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { Spot } from '@av/pilot';
 import { NO_DATA, nowGeo, WORDS, type Air } from '@av/sky';
-import { clamp } from '@av/sky/math';
+import { clamp, mix } from '@av/sky/math';
 import { durations } from '@av/tokens';
 import { IconButton, Segments, Svg } from '@av/ui';
 import { assess } from '../core/assessment.ts';
@@ -10,13 +11,13 @@ import { beat } from '../core/frames.ts';
 import { animate, isStill } from '../core/motion.ts';
 import { beforeDraw } from '../core/run.ts';
 import { isWide, paneWidth } from '../core/size.ts';
-import { S, SPANS, type Span } from '../core/state.ts';
+import { S, SPANS } from '../core/state.ts';
 import { dayOf, DAYS, hourOf, wholeHour } from '../core/time.ts';
 import { explain, slider, type Touch } from '../core/touch.ts';
 import { picture } from '../paint/picture.ts';
 import { airOf, airOfDay, placeOf } from '../paint/place.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
-import { cameraAt, heightAt, sky } from '../paint/sky/index.ts';
+import { cameraAt, heightAt, sky, type Change, type Shown, type Strip } from '../paint/sky/index.ts';
 import { daysOptions } from '../parts/daysOptions.ts';
 import { useBeat } from '../parts/hooks.ts';
 import { pictureHeight, unrolled } from '../parts/pane/index.ts';
@@ -25,41 +26,46 @@ import { partAt, partText } from './parts.ts';
 import { ValuesAt } from './reading.tsx';
 
 /* ---- the days in the picture ---- */
-/** The first of the days in the picture, and their number. The days stay during a drag, and while the open one is among them. */
-let from = 0;
-let span: Span = 1;
-function firstShown(): number {
+let shown: Shown = { from: 0, span: 1 };
+/** The days of the state. They stay during a drag, and while the open one is among them. */
+function daysNow(): Shown {
+  const { span } = S;
   const day = dayOf(S.t);
-  const isNew = S.span !== span;
-  span = S.span;
-  if (span === 1) from = day;
-  else if (isNew) from = clamp(day - 1, firstBarDay(), firstBarDay() + DAYS - span);
-  else if (!S.scrub) from = clamp(from, day - span + 1, day);
-  return from;
+  if (span === 1) return { from: day, span };
+  if (span !== shown.span) return { from: clamp(day - 1, firstBarDay(), firstBarDay() + DAYS - span), span };
+  return S.scrub ? shown : { from: clamp(shown.from, day - span + 1, day), span };
 }
-/** Remaining offset of the picture while other days slide in, in days. */
-let pan = 0;
-let lastShown: number | null = null;
-const isOnDays = (): boolean => S.pane === 'launch' && (S.page !== null || isWide()) && !S.play;
+/** While other days come in. */
+let change: Change | null = null;
+const isOnDays = (): boolean => S.page !== null || isWide();
+/** Whether the days were in the picture at the last draw. */
+let wereShown = false;
 beforeDraw(() => {
-  const shown = firstShown();
-  const moved = shown - (lastShown ?? shown);
-  lastShown = shown;
-  if (moved === 0 || !isOnDays() || isStill()) return;
-  const start = pan - moved;
-  pan = start;
-  animate('spin', durations.day + durations.perDay * Math.min(3, Math.abs(moved)), share => {
-    pan = start * (1 - share);
+  const last = shown;
+  shown = daysNow();
+  const canMove = wereShown;
+  wereShown = S.pane === 'launch' && isOnDays() && !S.play;
+  if (!canMove || !wereShown || isStill() || (last.from === shown.from && last.span === shown.span)) return;
+  const from = change ? mix(change.before.from, last.from, change.share) : last.from;
+  const before = { ...last, from };
+  change = { before, share: 0 };
+  animate('spin', durations.day + durations.perDay * Math.min(3, Math.abs(shown.from - from)), share => {
+    change = share < 1 ? { before, share } : null;
     beat('page');
   });
 });
+/** Moves the days of a drawing, which stays the same meanwhile. Their names appear when they have their width. */
+function moveDays(el: HTMLElement, strip: Strip | null): void {
+  for (const days of el.querySelectorAll<SVGGElement>('.sky-days, .sky-names')) {
+    days.style.transform = strip ? `translateX(${strip.x}px) scaleX(${strip.scale})` : '';
+    if (days.matches('.sky-names')) days.style.opacity = strip ? String(1 - 2 * Math.abs(strip.scale - 1)) : '';
+  }
+}
 
 /* ---- a touch on the days picks the hour, and the height of the values above the picture ---- */
 /** The time at a position in the picture, px. */
 const whenAt = (x: number, w: number) =>
-  cameraAt({ zoom: unrolled().zoom, w, day: dayOf(S.t), hour: hourOf(S.t), from, pan: 0 }).whenAt(
-    clamp(x, GUTTER, w - EDGE)
-  );
+  cameraAt({ open: unrolled().open, shown, w, day: dayOf(S.t), hour: hourOf(S.t) }).whenAt(clamp(x, GUTTER, w - EDGE));
 function pick({ x, y, el, arg }: Touch): void {
   const spot = S.site;
   if (!spot) return;
@@ -95,34 +101,35 @@ slider('turn', {
   end: endScrub
 });
 
-/** The slider of the drawing at its current zoom. */
-function actionOf(isDay: boolean, w: number) {
-  if (!isDay) return { 'data-slide': 'turn', 'data-act': 'page:windgram', role: 'button', tabIndex: 0 } as const;
+/** The slider of the drawing. */
+function actionOf(w: number) {
+  if (!isOnDays()) return { 'data-slide': 'turn', 'data-act': 'page:windgram', role: 'button', tabIndex: 0 } as const;
   return { 'data-slide': `sky:${w}`, 'data-gutter': GUTTER, role: 'group' } as const;
 }
 const SPAN_OPTIONS = daysOptions(SPANS);
-/** Below this zoom only the picture of the hour is drawn. */
+/** Up to here only the picture of the hour is drawn. */
 const CLOSED = 0.004;
-const isClosed = (): boolean => unrolled().zoom <= CLOSED;
+const isClosed = (): boolean => unrolled().open <= CLOSED;
 export function Sky({ spot, w }: { readonly spot: Spot; readonly w: number }) {
   useBeat();
-  const { zoom, h } = unrolled();
+  const el = useRef<HTMLDivElement>(null);
+  const { open, h } = unrolled();
   const t = shownT();
   const low = pictureHeight();
   const whole = wholeHour(t);
-  const { still, now = '' } = isClosed()
-    ? { still: picture(spot, whole, assess(spot, whole), { w, h: low }) }
-    : sky(spot, { zoom, t, w, h, from: firstShown(), pan });
-  const isDay = S.page !== null || isWide();
+  const art = isClosed()
+    ? { still: picture(spot, whole, assess(spot, whole), { w, h: low }), now: '', strip: null }
+    : sky(spot, { open, t, w, h, shown, change });
+  useLayoutEffect(() => moveDays(el.current!, art.strip));
   return (
     <>
       <ValuesAt spot={spot}>
         <Segments act="span:" value={String(S.span)} options={SPAN_OPTIONS} label="Days" />
         <IconButton act="guide:windgram" icon="help" label="Symbols" word="" />
       </ValuesAt>
-      <div class="sky" data-explain="sky" data-w={w} aria-label={spot.name} {...actionOf(isDay, w)}>
-        <Svg of={still} />
-        <Svg of={now} />
+      <div class="sky" ref={el} data-explain="sky" data-w={w} aria-label={spot.name} {...actionOf(w)}>
+        <Svg of={art.still} />
+        <Svg of={art.now} />
       </div>
     </>
   );

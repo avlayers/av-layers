@@ -9,9 +9,11 @@ import { assess, assessAll, assessDay, assessSeen } from '../src/core/assessment
 import { viewBars } from '../src/core/bars.ts';
 import { hourAt } from '../src/core/forecast.ts';
 import { limitsNow } from '../src/core/limits.ts';
+import { act } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
 import { dayHours, firstHour } from '../src/core/time.ts';
 import { momentOf } from '../src/paint/moment.ts';
+import { cameraAt, stripAt } from '../src/paint/sky/camera.ts';
 import {
   changed,
   eachHour,
@@ -25,6 +27,7 @@ import {
   namesOf,
   NOON,
   open,
+  pass,
   settle,
   textOf,
   textsOf,
@@ -185,6 +188,37 @@ describe('the windgram', () => {
     }
     await go('day:5');
     expect(days().slice(0, 2)).toEqual(three.slice(1));
+  });
+  it('has the days at the places of the ones before while they move', () => {
+    const [one, three] = ([1, 3] as const).map(span =>
+      cameraAt({ open: 1, w: 390, day: 3, hour: 13, shown: { from: span === 1 ? 3 : 2, span } })
+    );
+    const at = (share: number, hour: number): number => {
+      const { x, scale } = stripAt(one!, three!, 3, share);
+      return x + scale * three!.xOf(3)(hour);
+    };
+    for (const hour of [9, 18]) {
+      expect(at(0, hour)).toBeCloseTo(one!.xOf(3)(hour), 6);
+      expect(at(1, hour)).toBeCloseTo(three!.xOf(3)(hour), 6);
+    }
+  });
+  it('opens one day into three from its place, without another drawing on the way', async () => {
+    const line = (): number => Number(/^M([\d.]+)/.exec(find('.time-line').getAttribute('d')!)![1]);
+    await open('day:3', 'open:elfer', 'page:windgram');
+    const one = line();
+    S.still = false;
+    act('span:3');
+    await pass(20);
+    const days = find('.sky-days');
+    const [first, start] = [line(), days.style.transform];
+    await pass(100);
+    const [second, next] = [line(), days.style.transform];
+    expect(find('.sky-days')).toBe(days);
+    expect(new Set([start, next, '']).size).toBe(3);
+    await pass(1000);
+    expect(find('.sky-days').style.transform).toBe('');
+    const all = [one, first, second, line()];
+    expect(all).toEqual(all.toSorted((a, b) => a - b));
   });
 });
 it('has every height at a tow field above the field', async () => {
