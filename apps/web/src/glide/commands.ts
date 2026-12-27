@@ -1,7 +1,8 @@
 /** Commands of the glide pane. */
+import { valueOf } from '@av/feed';
 import { isReached, latLon, type GlideMap, type Pos, type Spot } from '@av/pilot';
 import { openPane } from '../core/navigation.ts';
-import { completeAt, isSamePlace } from '../core/placeat.ts';
+import { completeAt, isSamePlace, launchAt } from '../core/placeat.ts';
 import { act, define, positionIn } from '../core/run.ts';
 import { NEW_GLIDE, OFF_SLOPE, openPlace, S } from '../core/state.ts';
 import { requestPlace } from '../places/open.ts';
@@ -45,7 +46,8 @@ function openAt(at: Pos): void {
   const site = openPlace(S);
   const spot = site && isSamePlace(site.at, at) ? site : completeAt(at);
   const isSame = isAgain(at);
-  openGlide({ at, spot, height: heightAt(spot) });
+  /* also from a launch whose ground is still loading */
+  openGlide({ at, spot, height: heightAt(spot ?? valueOf(launchAt(at))) });
   /* also with its height, but always with the wind of the forecast */
   if (isSame) S.glide = { ...glide, still: false };
 }

@@ -1,5 +1,5 @@
 /** Lift below the line of its tops, over the hours of a day or along a route: the climb rate by height in bands of colour. */
-import { liftStep, scales } from '@av/tokens';
+import { liftFrom, liftStep, scales } from '@av/tokens';
 import { climbIn, type Mixed } from '../climb.ts';
 import { area } from '../contour.ts';
 import { f, mix } from '../math.ts';
@@ -18,8 +18,6 @@ interface LiftFrame {
   readonly rows: number;
   readonly y: (height: number) => number;
 }
-/** A climb has the colour of its number, which is rounded to tenths, m/s. */
-const ROUNDED = 0.05;
 /** The areas with at least the climb rate of each step above the first one. */
 function bands(columns: readonly LiftColumn[], { lo, hi, rows, y }: LiftFrame): string {
   const height = (row: number): number => mix(lo, hi, row / (rows - 1));
@@ -36,7 +34,7 @@ function bands(columns: readonly LiftColumn[], { lo, hi, rows, y }: LiftFrame): 
         rows,
         column => columns[column].x,
         row => y(height(row)),
-        from - ROUNDED
+        liftFrom(from)
       );
       return d && path('climb-band', d, { lift: liftStep(from) });
     })

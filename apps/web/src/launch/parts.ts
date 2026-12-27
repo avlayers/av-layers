@@ -1,5 +1,5 @@
 /** The numbers in the picture of an hour as sentences, for a long press. */
-import { pointName, type Spot } from '@av/pilot';
+import { pointName, quantity, type Spot } from '@av/pilot';
 import { isLight, RULES, sideOf, type PartName } from '@av/sky';
 import { minBy } from '@av/sky/math';
 import { assess } from '../core/assessment.ts';
@@ -21,10 +21,9 @@ const SAYS: Readonly<Record<PartName, (spot: Spot, t: number, drawn: string) => 
   },
   aloft(spot, t) {
     const { above } = assess(spot, t).facts ?? {};
-    const { wind, up, units } = format();
-    return above == null
-      ? null
-      : `Maximum wind up to ${up(RULES.aloft)} ${units.height} AGL ${wind(above)} ${units.wind}`;
+    const { wind, units } = format();
+    const high = quantity('height', RULES.aloft, units).join(' ');
+    return above == null ? null : `Maximum wind up to ${high} AGL ${wind(above)} ${units.wind}`;
   },
   lift(spot, t) {
     const { climb = null, top = null } = assess(spot, t).facts ?? {};

@@ -39,7 +39,7 @@ export { areasOf } from './zoneparts.ts';
 export { GROUND_CELL, gridRelief, type Relief } from './relief.ts';
 export { groundCut } from './cut.ts';
 export { homeOf } from './homes.ts';
-export { fillQuantities } from './quantities.ts';
+export { fillQuantities, quantity } from './quantities.ts';
 export { compact, formatter, IMPERIAL, METRIC, signed, UNITS, type Format, type Units } from './units.ts';
 export {
   DEFAULT_LIMITS,
@@ -75,6 +75,7 @@ export {
   spansOf,
   HARD_LIMITS,
   NO_CALL,
+  NO_SIGNAL,
   rainCall,
   RANK,
   reachCheck,
@@ -87,6 +88,7 @@ export {
   settle,
   SIGHT,
   strainAloft,
+  strainIn,
   openCall,
   VERDICTS,
   WAITING,

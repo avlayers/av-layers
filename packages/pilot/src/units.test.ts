@@ -86,6 +86,18 @@ describe('numbers in the units of the pilot', () => {
     expect([metric.up(3 * metric.turns.height), imperial.up(3 * imperial.turns.height)]).toEqual(['150', '300']);
     expect(formatter({ ...METRIC, wind: 'm/s' }).turns.wind).toBe(0.5);
   });
+  it('have finer steps for small differences in height only', () => {
+    expect([18, 204, 1043].map(metric.up)).toEqual(['20', '205', '1040']);
+    expect([18, 204, 1043].map(imperial.up)).toEqual(['60', '670', '3400']);
+  });
+  it('have lines at round temperatures, but none beside the freezing level', () => {
+    const [celsius, fahrenheit] = [metric, imperial].map(({ isotherms }) =>
+      isotherms.slice(6, 12).map(({ text }) => text)
+    );
+    expect(celsius).toEqual(['-10°', '-5°', '5°', '10°', '15°', '20°']);
+    expect(fahrenheit).toEqual(['20°', '40°', '50°', '60°', '70°', '80°']);
+    expect(imperial.isotherms.find(({ isMain }) => isMain)).toMatchObject({ text: '-40°', level: -40 });
+  });
   it('have ticks at round heights', () => {
     expect([400, 700, 1500].map(apart => metric.ticks(900, 3100, apart))).toEqual([
       [1000, 1500, 2000, 2500, 3000],

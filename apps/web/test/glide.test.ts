@@ -1,7 +1,8 @@
 /** Glides: the same weather as on the page of a launch, in the pane, on the time bar and after a link. */
 import { describe, expect, it } from 'vitest';
-import { LOADING, ready, type Airspace } from '@av/feed';
-import { distance, glidingAt, kmh, lengthOf, passingAt, type Pos } from '@av/pilot';
+import { LOADING, mapReading, ready, type Airspace, type Feed } from '@av/feed';
+import { bareSpot, distance, glidingAt, IMPERIAL, kmh, lengthOf, passingAt, xy, type Pos, type Spot } from '@av/pilot';
+import { minBy } from '@av/sky/math';
 import { blow } from '../../../packages/pilot/test/noon.ts';
 import { sea, square, zoneOn } from '../../../packages/pilot/test/zones.ts';
 import { clockNow } from '../src/core/clock.ts';
@@ -10,6 +11,7 @@ import { writeLink } from '../src/core/link/index.ts';
 import { leaveSections } from '../src/core/navigation.ts';
 import { S } from '../src/core/state.ts';
 import { dayHours } from '../src/core/time.ts';
+import { launchesInView } from '../src/map/launches.ts';
 import { glideNow, lowPlace } from '../src/glide/model.ts';
 import { arrivalText } from '../src/glide/texts.ts';
 import { routeNow } from '../src/route/flight.ts';
@@ -19,6 +21,7 @@ import {
   barsNow,
   changed,
   eachHour,
+  feed,
   find,
   go,
   has,
@@ -34,6 +37,7 @@ import { finger } from './hand.ts';
 import { TOW_FIELD } from './screens.ts';
 import { calm, calmWeek, STORM, type Weather } from './weather.ts';
 
+const FOOT = 0.3048;
 const isGreen = (): boolean => barsNow().some(({ verdict }) => verdict === 'ok');
 /** A goal in the valley that a glide from Elfer reaches. */
 const GOAL: Pos = [195_912, 129_480];
@@ -42,6 +46,15 @@ async function glideIn(weather: Weather = {}): Promise<Pos> {
   use(calmWeek(weather));
   await open('open:elfer', 'glide');
   return S.site!.at;
+}
+/** The launch closest to the middle of the first map. */
+async function launchInMiddle(): Promise<Spot> {
+  await open();
+  const away = ({ at }: Spot): number => Math.hypot(at[0] - S.map.x, at[1] - S.map.y);
+  return minBy(
+    launchesInView().map(({ spot }) => spot),
+    away
+  )!;
 }
 async function startFrom([x, y]: Pos, startHeight: number): Promise<void> {
   Object.assign(S.glide, { from: { at: [x, y], spot: null }, startHeight });
@@ -214,6 +227,42 @@ it('starts 10 m above a slope and 400 m above a tow field, and has a mark at any
   const [x, y] = S.site!.at;
   await startFrom([x + 3, y], 10);
   expect(has('[data-id="glide-start"]')).toBe(true);
+});
+it('starts at the height of a launch whose ground is still loading', async () => {
+  const { id } = await launchInMiddle();
+  const heightWith = async (isKnown: boolean): Promise<number> => {
+    const spots: Feed['launches'] = box =>
+      mapReading(feed.launches(box), all => all.map(spot => (spot.id === id && !isKnown ? bareSpot(spot) : spot)));
+    use(changed({ launches: spots }));
+    await open('glide');
+    return S.glide.startHeight;
+  };
+  expect([await heightWith(true), await heightWith(false)]).toEqual([10, 10]);
+});
+it('has a start above the ground until the altitude of the ground is known', async () => {
+  const [x, y] = xy(47.2, 11.5);
+  const start = (): string => textOf('[data-slide="dial:startHeight"] b')!;
+  use(changed({ relief: () => LOADING, launches: () => ready([]) }));
+  await open(`glide-from:${x},${y}`);
+  expect(start()).toBe('+300m');
+  use(changed({ launches: () => ready([]) }));
+  await settle();
+  expect(start()).toMatch(/^\d{4}m$/);
+});
+it('goes to the next round value in the direction of a tap', async () => {
+  await glideIn();
+  S.units = IMPERIAL;
+  const after = async (id: string, feet: number, by: 1 | -1): Promise<string> => {
+    Object.assign(S.glide, { startHeight: feet * FOOT - S.site!.alt });
+    S.wing = { ...S.wing, goalHeight: 50 };
+    await settle();
+    await go(`dial:${id},${by}`);
+    return textOf(`[data-slide="dial:${id}"] b`)!;
+  };
+  expect([await after('startHeight', 8650, -1), await after('startHeight', 8650, 1)]).toEqual(['8600ft', '8800ft']);
+  /* 8620 is shown as 8600 */
+  expect([await after('startHeight', 8620, -1), await after('startHeight', 8620, 1)]).toEqual(['8400ft', '8800ft']);
+  expect([await after('goalHeight', 8650, -1), await after('goalHeight', 8650, 1)]).toEqual(['+100ft', '+200ft']);
 });
 it('has the values at the wing, which a drag on the side view moves', async () => {
   await glideIn();

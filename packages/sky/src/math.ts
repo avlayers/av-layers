@@ -25,8 +25,17 @@ export const smoothstep = (a: number, b: number, v: number): number => {
   const k = clamp((v - a) / (b - a));
   return k * k * (3 - 2 * k);
 };
-/** The value `by` steps from the step nearest to `value`. */
-export const stepped = (value: number, step: number, by: number): number => (Math.round(value / step) + by) * step;
+/**
+ * The multiple of `step` that is `by` steps on from `value`, or without steps the nearest one. `value` counts as it is shown, in steps of
+ * `shown`, so every step changes the text: up from 8650 the next multiples of 200 are 8800 and 9000, down 8600 and 8400.
+ */
+export function stepped(value: number, step: number, by = 0, shown = step): number {
+  const at = (Math.round(value / shown) * shown) / step;
+  const nearest = Math.round(at);
+  /* on a multiple, apart from the error of the division */
+  if (!by || Math.abs(at - nearest) < 1e-6) return (nearest + by) * step;
+  return ((by > 0 ? Math.floor(at) : Math.ceil(at)) + by) * step;
+}
 /** Easing with a slow start and end. */
 export const easeInOut = (u: number): number => (u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2);
 export const isNum = (v: number | null | undefined): v is number => v !== null && v !== undefined && Number.isFinite(v);

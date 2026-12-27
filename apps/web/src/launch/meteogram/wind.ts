@@ -1,5 +1,5 @@
 /** Wind on launch and above, and its change along a tow line. */
-import { checkOf, isWarning, type CheckId } from '@av/pilot';
+import { checkOf, isWarning, quantity, type CheckId } from '@av/pilot';
 import { RULES, shapes, UNKNOWN } from '@av/sky';
 import { rect } from '@av/sky/svg';
 import { format } from '../../core/format.ts';
@@ -9,6 +9,7 @@ import { hourBoxes, hourNumbers, middleOf, type Day, type MakeRow } from './row.
 import { LINE, NOT_KNOWN, signOf, type Value } from './value.ts';
 
 const speed = (ms: number | null | undefined): string => (ms == null ? UNKNOWN : format().wind(ms));
+const heightOf = (metres: number): string => quantity('height', metres, format().units).join(' ');
 /** The sign of a warning for the area, which no number of the launch explains; null without one. */
 function warningOf({ here }: Day, ids: readonly CheckId[]): Value | null {
   const check = checkOf(here.call, ids);
@@ -52,7 +53,7 @@ export const shearRow: MakeRow = (day, ids) =>
         high: 38,
         icon: 'shear',
         ids,
-        name: `Wind shear, ${format().up(RULES.towLow)} to ${format().rise(RULES.towHigh)}`,
+        name: `Wind shear, ${heightOf(RULES.towLow)} to ${heightOf(RULES.towHigh)}`,
         legend: 'Dotted: tow limit',
         limit: RULES.towJump,
         windOf: ({ facts }) => (facts?.jump == null ? null : { mean: facts.jump, gust: facts.jump }),
@@ -75,7 +76,7 @@ export const aboveRow: MakeRow = (day, ids) => {
   return {
     high,
     ...(spot.flat ? { icon: 'aloft', name: 'Wind aloft' } : { icon: 'lee', name: 'Wind aloft or lee' }),
-    legend: `Maximum up to ${format().rise(RULES.aloft)} AGL`,
+    legend: `Maximum up to ${heightOf(RULES.aloft)} AGL`,
     value: shown,
     base: middleOf(high),
     draw: y =>

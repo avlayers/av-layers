@@ -1,4 +1,4 @@
-/** Quantities in the texts of the guide. */
+/** Quantities of rules, as in the texts of the guide. */
 import { CLIMB_PER_MS, DEGREES, FT, MILE, PER_MS, whole, type Units } from './units.ts';
 
 type Kind = readonly [factor: number, unit: string, offset?: number];
@@ -28,12 +28,14 @@ function rounded(value: number, unit: string): number {
   if (!step || Math.abs(value) < 2 * step) return Number(value.toPrecision(2));
   return Number((Math.round(value / step) * step).toFixed(1));
 }
-/** Writes the quantities of a text in SI units, such as `{height 300}` or `{wind 4}`, as round numbers in the units of the pilot. */
-export function fillQuantities(text: string, units: Units): string {
-  const kinds = kindsIn(units);
-  return text.replace(/\{(\w+) (-?[\d.]+)\}/g, (_, kind: string, given: string) => {
-    const [factor, unit, offset = 0] = kinds[kind]!;
-    const value = rounded(Number(given) * factor + offset, unit);
-    return `${value < 100 ? String(value).replace('-', '−') : whole(value)} ${unit}`;
-  });
+/** A quantity of a rule in SI units as a round number in the units of the pilot, and the unit. */
+export function quantity(kind: string, given: number, units: Units): readonly [text: string, unit: string] {
+  const [factor, unit, offset = 0] = kindsIn(units)[kind]!;
+  const value = rounded(given * factor + offset, unit);
+  return [value < 100 ? String(value).replace('-', '−') : whole(value), unit];
 }
+/** Writes the quantities of a text, such as `{height 300}` or `{wind 4}`. */
+export const fillQuantities = (text: string, units: Units): string =>
+  text.replace(/\{(\w+) (-?[\d.]+)\}/g, (_, kind: string, given: string) =>
+    quantity(kind, Number(given), units).join(' ')
+  );

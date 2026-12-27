@@ -94,6 +94,8 @@ export function stepOf({ steps }: Scale, value: number): number {
 /** The step of a climb rate, `1` to `6`, for `data-lift`: of the rounded value, so equal numbers have equal colours. */
 export const liftStep = (climb: number): string =>
   String(Math.max(1, stepOf(scales.climb, Math.round(climb * 10) / 10)));
+/** The least climb rate with the colour of a step: the one that is rounded to the first tenth at or above it. */
+export const liftFrom = (step: number): number => (Math.ceil(step * 10) - 0.5) / 10;
 /** The number of arrows of a climb: one for each m/s, as far as there is room. */
 export const liftArrows = (climb: number, most: number): number => Math.min(most, Math.max(1, Math.round(climb)));
 export const liftColor = (climb: number): string => CLIMB[Number(liftStep(climb)) - 1]!;

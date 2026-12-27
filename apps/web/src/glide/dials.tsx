@@ -26,18 +26,19 @@ function refit(change: Partial<GlideSettings>): void {
   const holder = S.glide.wing ? S.glide : S;
   holder.wing = { ...glideWing(S), ...change };
 }
-/** Zero of the altitude at the start: the ground, or with altitudes above the sea the sea, m above the sea. */
-const zero = (): number => (S.above ? 0 : (glideStart()?.ground ?? 0));
+/** The ground at the start, m above the sea, from where on the start has an altitude. Null while heights are AGL, or while it is not known. */
+const groundBelow = (): number | null => (S.above ? null : (glideStart()?.ground ?? null));
 /** Steps of the height at the start, m: larger ones higher up. */
-const smallStep = (): number => format().turns.height / 5;
 function stepAt(metres: number): number {
-  const { height } = format().turns;
-  if (metres < 100) return smallStep();
+  const { low, height } = format().turns;
+  if (metres < 100) return low;
   return metres < 500 ? height : 2 * height;
 }
 /** Sets the height above the ground, in round numbers of the altitude. */
-function startAt(metres: number, step = smallStep(), by = 0): void {
-  S.glide.startHeight = clamp(stepped(zero() + metres, step, by) - zero(), ...GLIDE_RANGES.start);
+function startAt(metres: number, step?: number, by?: number): void {
+  const { low } = format().turns;
+  const ground = groundBelow() ?? 0;
+  S.glide.startHeight = clamp(stepped(ground + metres, step ?? low, by, low) - ground, ...GLIDE_RANGES.start);
 }
 function climbSteps(steps: number): void {
   const by = Math.sign(steps);
@@ -81,7 +82,8 @@ const DIALS: Readonly<Record<DialId, Dial>> = {
     say() {
       const { startHeight } = S.glide;
       const { height, up, units } = format();
-      return [compact(S.above ? `+${up(startHeight)}` : height(zero() + startHeight)), units.height];
+      const ground = groundBelow();
+      return [compact(ground === null ? `+${up(startHeight)}` : height(ground + startHeight)), units.height];
     }
   },
   goalHeight: {
@@ -90,7 +92,8 @@ const DIALS: Readonly<Record<DialId, Dial>> = {
     range: GLIDE_RANGES.goal,
     value: () => glideWing(S).goalHeight,
     turn(steps) {
-      const goalHeight = stepped(glideWing(S).goalHeight, format().turns.height, steps);
+      const { height, low } = format().turns;
+      const goalHeight = stepped(glideWing(S).goalHeight, height, steps, low);
       refit({ goalHeight: clamp(goalHeight, ...GLIDE_RANGES.goal) });
     },
     say: () => [`+${format().up(glideWing(S).goalHeight)}`, format().units.height]

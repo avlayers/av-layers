@@ -56,6 +56,8 @@ export function signed(value: number, format: (value: number) => string): string
   return (value < 0 ? '−' : '+') + text;
 }
 const to = (value: number, step: number): number => Math.round(value / step) * step;
+/** Smaller differences in height are displayed in finer steps than heights, m. */
+const FINE_TO = 300;
 
 /** The greatest of 1, 2 and 5 times a power of ten up to `most`. */
 function roundBelow(most: number): number {
@@ -77,7 +79,10 @@ function scaleIn({ distance }: Units): (most: number) => { readonly metres: numb
 export function formatter(units: Units) {
   const feet = units.height === 'ft';
   const height = (m: number): string => whole(feet ? to(m * FT, 50) : to(m, 10));
-  const up = (m: number): string => whole(feet ? to(m * FT, 10) : to(m, 5));
+  const up = (m: number): string => {
+    if (Math.abs(m) >= FINE_TO) return height(m);
+    return whole(feet ? to(m * FT, 10) : to(m, 5));
+  };
   const [windStep, climbStep] = [WIND_STEP[units.wind], CLIMB_STEP[units.climb]];
   const stepped = (value: number, step: number): string => (step < 1 ? value.toFixed(1) : String(to(value, step)));
   const wind = (ms: number): string => stepped(ms * PER_MS[units.wind], windStep);
@@ -98,12 +103,14 @@ export function formatter(units: Units) {
     turns: {
       wind: (windStep < 1 ? 0.5 : windStep) / PER_MS[units.wind],
       climb: ((units.climb === 'm/s' ? 1 : 2) * climbStep) / CLIMB_PER_MS[units.climb],
-      height: feet ? 100 / FT : 50
+      height: feet ? 100 / FT : 50,
+      /** The step in which heights are displayed. */
+      low: feet ? 50 / FT : 10
     },
     /** Height above the sea, without and with its unit. */
     height,
     altitude: (m: number): string => `${height(m)} ${units.height}`,
-    /** Difference in height in finer steps, without and with its unit. */
+    /** Difference in height, in finer steps up to 300 m, without and with its unit. */
     up,
     rise: (m: number): string => `${up(m)} ${units.height}`,
     /** Short label for a narrow axis. */
@@ -143,11 +150,11 @@ export function formatter(units: Units) {
     /** Without and with the letter of the unit. */
     degrees,
     temp: (c: number): string => `${degrees(c)}${units.temp.slice(1)}`,
-    /** Round temperatures for the lines of a chart without the freezing level, °C, and their labels. `isMain`: every second one. */
+    /** Round temperatures for the lines of a chart, °C, and their labels. The freezing level has a line of its own. `isMain`: every second one. */
     isotherms: Array.from({ length: 17 }, (_, i) => {
-      const value = (i - 8) * (units.temp === '°F' ? 10 : 5) + (units.temp === '°F' ? 32 : 0);
+      const value = units.temp === '°F' ? (i - 4) * 10 : (i - 8) * 5;
       return { level: (value - atZero) / perDegree, text: `${value}°`, isMain: i % 2 === 0 };
-    }).filter(({ level }) => level !== 0),
+    }).filter(({ level }) => Math.abs(level) > 2),
     /** A difference in temperature, with a decimal for small values. */
     warmer(c: number): string {
       const gain = c * perDegree;

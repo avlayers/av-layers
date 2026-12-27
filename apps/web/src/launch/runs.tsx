@@ -1,6 +1,6 @@
 /** Comparison of the last runs of a forecast for one day. */
 import type { Choice, Run } from '@av/feed';
-import type { Spot } from '@av/pilot';
+import { quantity, type Spot } from '@av/pilot';
 import { RULES, UNKNOWN } from '@av/sky';
 import { f } from '@av/sky/math';
 import { circle, path, words } from '@av/sky/svg';
@@ -42,7 +42,7 @@ const HIGH = 86;
 const BESIDE = 28;
 /** The wind above launch in each run, the newest one on the right. */
 function windChart(w: number, told: readonly RunRow[]): string {
-  const { units, wind, rise, up } = format();
+  const { units, wind } = format();
   const speeds = told.map(({ aloft }) => aloft);
   const max = windScale(0, speeds);
   const apart = (w - GUTTER - EDGE - 2 * BESIDE) / (BACK.length - 1);
@@ -59,9 +59,10 @@ function windChart(w: number, told: readonly RunRow[]): string {
     return [{ at, art }];
   });
   const line = dots.map(({ at }) => at.map(f).join(' ')).join('L');
-  const label = `Wind ${rise(RULES.aloft)} AGL in each run`;
+  const [high, unit] = quantity('height', RULES.aloft, units);
+  const label = `Wind ${high} ${unit} AGL in each run`;
   const draw = (): string =>
-    rowIcon('aloft', 0, HIGH, { name: label, under: [`+${up(RULES.aloft)}`, units.height] }) +
+    rowIcon('aloft', 0, HIGH, { name: label, under: [`+${high}`, unit] }) +
     (dots.length > 1 ? path('model-line', `M${line}`) : '') +
     (dots.length ? '' : blankAt('runs-wind', { x: GUTTER, y: 6, width: w - GUTTER - EDGE, height: HIGH - 12 })) +
     dots.map(({ art }) => art).join('');

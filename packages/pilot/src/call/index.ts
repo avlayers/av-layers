@@ -8,7 +8,17 @@ import { isWarning, settle, type Settled, type Verdict } from './judge.ts';
 import { nameOf } from './reasons.ts';
 
 export { isGrounded, type Around, type CheckId } from './checks.ts';
-export { FAR_OVER, isFlyable, RANK, settle, isWarning, openCall, type Settled, type Verdict } from './judge.ts';
+export {
+  FAR_OVER,
+  isFlyable,
+  RANK,
+  settle,
+  isWarning,
+  openCall,
+  strainIn,
+  type Settled,
+  type Verdict
+} from './judge.ts';
 export { nameOf, REASONS, wayReason, type Reason } from './reasons.ts';
 export { rainCall, SIGHT } from './weather.ts';
 export {
@@ -46,9 +56,10 @@ export function checkOf({ checks }: Call, ids: readonly CheckId[]): Check | unde
   return minBy(own, ({ verdict }) => WORST.indexOf(verdict)) ?? undefined;
 }
 
-/** Without a forecast, and while it is loading. */
+/** Without a forecast, without a signal to load it, and while it is loading. */
 const NOTHING = { verdict: 'unknown', soft: true, checks: [] } as const;
 export const NO_CALL: Call = { ...NOTHING, reason: 'missing' };
+export const NO_SIGNAL: Call = { ...NOTHING, reason: 'offline' };
 export const WAITING: Call = { ...NOTHING, reason: null, waiting: true };
 
 export const VERDICTS: Readonly<Record<Verdict, string>> = {
