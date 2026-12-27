@@ -8,6 +8,7 @@ import { viewScale } from '../core/view.ts';
 import { launchesInView } from '../map/launches.ts';
 import { glideGoal, reachNow } from './search.ts';
 import { glideStart } from './start.ts';
+import { moveWing } from './wing.ts';
 
 /** Without an open launch a glide starts at one this close to the centre of the map, px. */
 const NEAR = 150;
@@ -85,6 +86,8 @@ define({
   'glide-wind'() {
     S.glide.still = !S.glide.still;
   },
+  /** Puts the wing at a distance from the start, m. */
+  'glide-at': metres => moveWing(Number(metres)),
   /** Puts the wing back to the start. */
   'glide-rest'() {
     S.glide.along = null;

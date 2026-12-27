@@ -82,7 +82,9 @@ describe('the verdict', () => {
       })
     );
     await settle();
-    expect([headText(), isGreen()]).toEqual(['No-go, Wind over limit', false]);
+    expect([headText(), isGreen()]).toEqual(['Elfer, No-go, Wind over limit', false]);
+    await go(find('.head .title').dataset['act']!);
+    expect(S.glide.along).toBe(Math.round(glideNow()!.line!.metres));
   });
   it('depends on the cloud and on the airspace at a start in the air', async () => {
     const launch = await glideIn({ lift: { top: 2600, climb: 2, base: 2600, cloudTop: null, clouds: 'cumulus' } });

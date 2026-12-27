@@ -76,10 +76,12 @@ const Waiting = () => (
 function Glide({ w }: { readonly w: number }) {
   const now = glideNow();
   if (!now) return <Waiting />;
-  const { goal, line, start } = now;
+  const { goal, line, start, metres } = now;
+  /* to where the reason is, as in a route */
+  const act = metres === null ? undefined : `glide-at:${Math.round(metres)}`;
   return (
     <>
-      <Head {...judged(now, wayReason(now))} title={start.spot?.name ?? 'Glide'}>
+      <Head {...judged(now, wayReason(now))} title={start.spot?.name ?? 'Glide'} act={act}>
         {goal && <Numbers now={now} />}
         {!hasRoute() && <IconButton act="glide-route" icon="route" label="Create route" word="Route" />}
         <IconButton act="show:share" icon="share" label="Share" />

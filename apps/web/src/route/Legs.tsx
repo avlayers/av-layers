@@ -1,5 +1,5 @@
 /** The legs of a route: length, wind along the leg, climb rate and arrival time. */
-import { distance, lengthOf, passingAt, REASONS, settle, type Flight } from '@av/pilot';
+import { distance, isWarning, lengthOf, passingAt, REASONS, settle, type Flight } from '@av/pilot';
 import { Icon, Mark } from '@av/ui';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
@@ -45,6 +45,11 @@ function Leg({ i, flown, isOpen }: { readonly i: number; readonly flown: Flight;
       <b>
         {i === points.length - 1 ? <Icon id="flag" size="sm" /> : i}
         <small>{metres}</small>
+        {reason && (
+          <span data-verdict={isWarning(verdict) ? verdict : undefined}>
+            <Icon id={REASONS[reason].icon} size="sm" />
+          </span>
+        )}
       </b>
       <Push of={push} />
       <Climb rate={climb} />

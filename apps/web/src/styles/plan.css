@@ -173,13 +173,13 @@
   }
   .leg > b {
     display: grid;
-    grid-template-columns: 18px 1fr;
+    grid-template-columns: 18px auto 1fr;
     align-items: baseline;
     gap: var(--wm-space-md);
     font-size: var(--wm-text-base);
     font-weight: var(--wm-weight-text);
   }
-  .leg > b > svg {
+  .leg > b > :is(svg, span) {
     align-self: center;
   }
   .leg small {
@@ -199,7 +199,7 @@
   .leg[aria-current] {
     background: var(--wm-tile);
   }
-  .leg > span[data-verdict] {
+  .leg span[data-verdict] {
     color: var(--verdict-text);
   }
   .leg > time {

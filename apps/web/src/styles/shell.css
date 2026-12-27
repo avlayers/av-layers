@@ -575,7 +575,7 @@
   .values b {
     font-weight: var(--wm-weight-heavy);
   }
-  .values span {
+  .values :is(span, em) {
     display: inline-flex;
     align-items: center;
     gap: var(--wm-space-2xs);

@@ -11,6 +11,7 @@ import {
   WAITING,
   windOver,
   type Glide,
+  type GlideCall,
   type GlideMap,
   type Pos,
   type Settled,
@@ -58,13 +59,13 @@ function airTo({ at }: Start, goal: Pos): Reading<Along> {
   return forecast;
 }
 
-interface Judged extends Settled {
+interface Judged extends GlideCall<Airspace> {
   readonly goal: Pos | null;
   /** The best path to the goal at that time. */
   readonly line: Glide | null;
-  /** The airspace on the path. */
-  readonly zone: Airspace | null;
 }
+/** Without airspace on the way, or a reason at one place. */
+const NOWHERE = { zone: null, metres: null };
 /** The glide at a time. Without a goal it has the verdict of the start. Null while the start or its ground is loading. */
 export function glideAt(t: number): Judged | null {
   const start = glideStart();
@@ -72,12 +73,12 @@ export function glideAt(t: number): Judged | null {
   if (!start || !relief) return null;
   const goal = glideGoal();
   const ownCall = startCall(start, t);
-  if (!goal) return { ...ownCall, goal, line: null, zone: null };
+  if (!goal) return { ...ownCall, ...NOWHERE, goal, line: null };
   const air = airTo(start, goal);
   const along = valueOf(air);
   if (!along) {
     const call = air.state === 'loading' ? WAITING : settle([ownCall, NO_CALL]);
-    return { ...call, goal, line: lineTo(goal), zone: null };
+    return { ...call, ...NOWHERE, goal, line: lineTo(goal) };
   }
   const country = countryOf(relief, along);
   const input = {
@@ -87,8 +88,8 @@ export function glideAt(t: number): Judged | null {
     ...zonesAround(start)
   };
   const line = lineAt(goal, t, along);
-  const { zone, ...call } = glideCall(line, input, limitsNow());
-  return { ...(country.isLoading() ? WAITING : call), goal, line, zone };
+  const call = glideCall(line, input, limitsNow());
+  return { ...call, ...(country.isLoading() && WAITING), goal, line };
 }
 /** What a glide depends on, apart from the time and the data. */
 export function glideKey(): string {

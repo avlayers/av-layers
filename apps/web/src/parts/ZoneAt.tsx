@@ -28,7 +28,9 @@ export function ZoneAt({ at, z, ground, zones }: ZoneAtProps) {
   const side = z < limits[0] ? 'below' : 'above';
   return (
     <em data-verdict={inside > 0 ? 'care' : undefined}>
-      {zoneWords(zone, limits, limits[0] <= ground)}, {format().rise(Math.abs(inside))} {inside > 0 ? 'inside' : side}
+      <button data-act={`zone:${zone.id};${at.join()}`} data-hold={zone.name}>
+        {zoneWords(zone, limits, limits[0] <= ground)}, {format().rise(Math.abs(inside))} {inside > 0 ? 'inside' : side}
+      </button>
     </em>
   );
 }
