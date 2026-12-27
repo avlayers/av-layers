@@ -40,6 +40,19 @@ describe('compare', () => {
     expect(calls.filter(path => /\/(sample|profile)$/.test(path)).length).toBeLessThan(20);
   });
 
+  it('after dark today reads nothing and says no daylight is left', async () => {
+    const night = Date.parse(`${new Date(now).toISOString().slice(0, 10)}T21:30:00Z`), calls: string[] = [];
+    const day = (await compareForecast(client(calls), place, { ...options, now: () => night })).days[0]!;
+    expect(day.kind === 'compared' && day.agreement).toMatchObject({ verdict: 'not_judged', reason: 'no_daylight_left' });
+    expect(calls.filter(path => /\/(sample|profile)$/.test(path))).toEqual([]);
+  });
+
+  it('a day past the run\'s hourly map is not called over', async () => {
+    const later = new Date(now + 2 * 86_400_000).toISOString().slice(0, 10);
+    const day = (await compareForecast(client(), { ...place, date: later }, options)).days[0]!;
+    expect(day.kind === 'compared' && day.agreement.reason).toBe('reference_unread');
+  });
+
   it('refuses a past date and more than three days ahead', async () => {
     const today = new Date(now).toISOString().slice(0, 10);
     await expect(compareForecast(client(), { ...place, date: '2000-01-01' }, options)).rejects.toThrow(CompareDateError);
