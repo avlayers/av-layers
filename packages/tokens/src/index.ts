@@ -9,7 +9,7 @@ export {
   type IconSize,
   type MarkSize
 } from './sizes.ts';
-export { fade, rgb } from './color.ts';
+export { rgb } from './color.ts';
 export {
   colorAt,
   liftArrows,
