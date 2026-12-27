@@ -74,7 +74,7 @@ export const cloudRow: MakeRow = (day, ids) => {
           day,
           y + base,
           bases.map(z => (z === null ? null : heightText(z, spot))),
-          { value: shown }
+          { value: shown, ids }
         )
       );
     }

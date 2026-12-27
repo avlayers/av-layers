@@ -43,7 +43,8 @@ export const windRow: MakeRow = (day, ids) => {
   const gusts = assessments.map(({ facts }) => (facts?.gust == null ? null : speed(facts.gust)));
   const { value } = bars;
   const numbers = (y: number): string =>
-    hourNumbers(day, y + base, means, { value }) + hourNumbers(day, y + base + LINE, gusts, { value, isSecond: true });
+    hourNumbers(day, y + base, means, { value, ids }) +
+    hourNumbers(day, y + base + LINE, gusts, { value, ids, isSecond: true });
   return { ...bars, base, draw: y => arrows(y) + bars.draw(y) + numbers(y) };
 };
 /** Only over flat ground, for a tow line through the lowest air. */
@@ -86,7 +87,7 @@ export const aboveRow: MakeRow = (day, ids) => {
         day,
         y + middleOf(high),
         values.map(one => (one === null ? null : speed(one))),
-        { value: shown }
+        { value: shown, ids }
       )
   };
 };

@@ -25,6 +25,7 @@ import {
   namesOf,
   NOON,
   open,
+  resize,
   settle,
   textOf,
   textsOf,
@@ -86,6 +87,15 @@ describe('the meteogram', () => {
       findAll(`[data-section=meteogram] ${kind}`)
     );
     expect([gusts.length > 10, beside!.length, onLine!.length]).toEqual([true, gusts.length - 1, 1]);
+  });
+  it('has the gusts of the worst hour, also where only every second hour has a number', async () => {
+    resize({ w: 340, h: 700 });
+    for (const worst of [15, 16]) {
+      use(withHours((hour, { t }) => hour && calm(hour, t % 24 === worst ? { gust: kmh(37) } : {})));
+      await open('open:elfer', 'page:meteogram');
+      const gusts = textsOf('[data-section=meteogram] .number[data-second]');
+      expect([gusts.includes('37'), gusts.length < 10], String(worst)).toEqual([true, true]);
+    }
   });
   it('has the value that decided a check in its row', async () => {
     expect(await rowsIn({ speed: 12, gust: kmh(18) })).toMatchObject({ [LAUNCH]: '12, gusts 18, in limits' });

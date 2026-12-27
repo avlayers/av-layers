@@ -68,17 +68,20 @@ const BESIDE = 2;
 interface NumbersStyle {
   /** The value of the current hour in this line. */
   readonly value: Value | null;
+  /** The checks of the row. Their worst hour is among those with a number. */
+  readonly ids?: readonly CheckId[];
   /** The numbers are less important than those of the line above. */
   readonly isSecond?: boolean;
 }
 /** A number for every hour that has room beside the others and beside the value, with its baseline at `y`. */
 export function hourNumbers(
-  { hours, now }: Day,
+  day: Day,
   y: number,
   texts: readonly (string | null)[],
-  { value, isSecond = false }: NumbersStyle
+  { value, ids = [], isSecond = false }: NumbersStyle
 ): string {
-  const shown = spread(texts, hours.wide);
+  const { hours, now } = day;
+  const shown = spread(texts, hours.wide, worstHour(day, ids));
   const half = value ? valueWidth(value) / 2 + BESIDE : 0;
   const isBeside = (text: string, i: number): boolean =>
     Math.abs(i - now) * hours.wide >= half + shapes.widthOf(text, 'xs') / 2;
@@ -105,6 +108,12 @@ export const unknownHours = (
     })
     .join('');
 export const verdictAt = (day: Day, i: number, ids: readonly CheckId[]) => failed(day.assessments[i]!.call, ids);
+/** The first hour with the worst verdict of some checks, -1 if they passed all day. */
+function worstHour(day: Day, ids: readonly CheckId[]): number {
+  const verdicts = day.assessments.map((_, i) => verdictAt(day, i, ids));
+  const no = verdicts.indexOf('no');
+  return no < 0 ? verdicts.indexOf('care') : no;
+}
 /** Height of a row without a scale, px. */
 export const HIGH = 23;
 /** The row of a check only for a day on which it fails: a box for every hour that does. */
