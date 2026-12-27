@@ -91,12 +91,11 @@ describe('a link', () => {
     const link = there({
       pane: 'glide',
       site: elfer,
-      wing: { ratio: 8, speed: 10, sink: 0 },
+      wing: { ratio: 8, speed: 10, sink: 0, goalHeight: 100 },
       glide: {
         from: { at: elfer.at, spot: elfer },
         goal: xy(47.13, 11.36),
         startHeight: 40,
-        goalHeight: 100,
         along: null,
         still: true,
         wing: null

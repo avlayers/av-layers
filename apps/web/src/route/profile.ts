@@ -56,13 +56,13 @@ function groundUnder(points: readonly Pos[], relief: Relief, metres: number): re
     });
   });
 }
-/** The picture reaches at least this high, and with high lift this far over it, but no higher than `max`, m. */
-const CEILING = { min: 3300, over: 420, max: 4400 };
+/** The picture reaches at least this high, and with high lift this far over it, m. */
+const CEILING = { min: 3300, over: 420 };
 const CELLAR = 90;
 function paperOf(flight: Flight, points: readonly Pos[], relief: Relief, w: number, h: number): Paper {
   const { stretches, metres } = flight;
   const under = groundUnder(points, relief, metres);
-  const tops = stretches.map(({ top }) => Math.min((top ?? 0) + CEILING.over, CEILING.max));
+  const tops = stretches.map(({ top }) => (top ?? 0) + CEILING.over);
   const hi = Math.max(CEILING.min, ...tops);
   const lo = Math.min(...under.map(({ ground }) => ground)) - CELLAR;
   const wide = lineIn(w);

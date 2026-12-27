@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { bareSpot, DEFAULT_LIMITS, encodePoints, IMPERIAL, kmh, METRIC, xy } from '@av/pilot';
+import { bareSpot, DEFAULT_LIMITS, encodePoints, IMPERIAL, kmh, METRIC, toKmh, xy } from '@av/pilot';
 import { LOOSE, STRICT } from '../../../../../packages/pilot/test/limits.ts';
 import { UNNAMED } from '../placename.ts';
 import { reset, S } from '../state.ts';
@@ -49,7 +49,7 @@ describe('stored data', () => {
       words: true,
       theme: 'slate',
       model: 'gfs',
-      wing: { ratio: 10, speed: 12, sink: 0.2 }
+      wing: { ratio: 10, speed: 12, sink: 0.2, goalHeight: 150 }
     };
     const limits = { ...LOOSE, gust: kmh(23) };
     const map = { layer: 'climb', wind: true, marks: true, height: { kind: 'sea', metres: 2000 } };
@@ -61,6 +61,16 @@ describe('stored data', () => {
     expect(S.map.x).toBeCloseTo(196_100, 0);
     expect(S.map.y).toBeCloseTo(130_900, 0);
     expect(S.map.k).toBeCloseTo(2, 1);
+  });
+  it('have the speed of routes under the keys of v1, and that of a link only for its route', () => {
+    const { store, own } = phoneWith({ 'av.route.speed': '31', 'av.route.speedMode': 'ground' });
+    open(store);
+    expect([toKmh(S.route.speed), S.route.overGround]).toEqual([expect.closeTo(31), true]);
+    S.route = { ...S.route, speed: kmh(60), overGround: false, own: { speed: kmh(27), overGround: true } };
+    save(store);
+    expect([own.get('av.route.speed'), own.get('av.route.speedMode')]).toEqual(['27', 'ground']);
+    open(phoneWith({ 'av.route.speed': '900' }).store);
+    expect([S.route.speed, S.route.overGround]).toEqual([kmh(24), false]);
   });
   it('are not written without a change', () => {
     const places = JSON.stringify([

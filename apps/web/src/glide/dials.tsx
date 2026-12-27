@@ -1,12 +1,12 @@
 /** The settings of a glide as dials, dragged sideways or tapped at the ends, and the height at the start, dragged on the picture. */
-import { compact, GLIDE_RANGES, WING_RANGES, type ValueRange, type Wing } from '@av/pilot';
+import { compact, GLIDE_RANGES, WING_RANGES, type ValueRange } from '@av/pilot';
 import { clamp, stepped } from '@av/sky/math';
 import { asSlider } from '@av/sky/svg';
 import { Icon } from '@av/ui';
 import { format } from '../core/format.ts';
 import { render } from '../core/frames.ts';
 import { define, named } from '../core/run.ts';
-import { glideWing, S } from '../core/state.ts';
+import { glideWing, S, type GlideSettings } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { glideStart } from './start.ts';
 
@@ -21,8 +21,8 @@ interface Dial {
   readonly turn: (steps: number) => void;
   readonly say: () => readonly [value: string, unit: string];
 }
-/** Changes the wing of the glide. The one of a link does not replace the wing of the pilot. */
-function refit(change: Partial<Wing>): void {
+/** Changes the settings of the glide. Those of a link do not replace the ones of the pilot. */
+function refit(change: Partial<GlideSettings>): void {
   const holder = S.glide.wing ? S.glide : S;
   holder.wing = { ...glideWing(S), ...change };
 }
@@ -88,11 +88,12 @@ const DIALS: Readonly<Record<DialId, Dial>> = {
     short: 'Arrival',
     name: 'Minimum arrival height',
     range: GLIDE_RANGES.goal,
-    value: () => S.glide.goalHeight,
+    value: () => glideWing(S).goalHeight,
     turn(steps) {
-      S.glide.goalHeight = clamp(stepped(S.glide.goalHeight, format().turns.height, steps), ...GLIDE_RANGES.goal);
+      const goalHeight = stepped(glideWing(S).goalHeight, format().turns.height, steps);
+      refit({ goalHeight: clamp(goalHeight, ...GLIDE_RANGES.goal) });
     },
-    say: () => [`+${format().up(S.glide.goalHeight)}`, format().units.height]
+    say: () => [`+${format().up(glideWing(S).goalHeight)}`, format().units.height]
   }
 };
 

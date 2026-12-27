@@ -1,6 +1,6 @@
 /** The glide pane: the path over the ground from the side, the needed and the available glide ratio, and the settings. */
 import { UNKNOWN } from '@av/sky';
-import { signed, wayReason, type Glide as Line } from '@av/pilot';
+import { signed, type Glide as Line } from '@av/pilot';
 import { IconButton, Svg } from '@av/ui';
 import { format } from '../core/format.ts';
 import { isShort, isWide } from '../core/size.ts';
@@ -16,7 +16,7 @@ import { glideNow, type GlideNow } from './model.ts';
 import './onmap.ts';
 import { glideProfile } from './profile.ts';
 import { glideGround } from './start.ts';
-import { lengthText } from './texts.ts';
+import { glideReason, lengthText } from './texts.ts';
 import { GlideValues } from './Values.tsx';
 import { asWing } from './wing.ts';
 
@@ -84,7 +84,7 @@ function Glide({ w }: { readonly w: number }) {
   const act = metres === null ? undefined : `glide-at:${Math.round(metres)}`;
   return (
     <>
-      <Head {...judged(now, wayReason(now))} title={start.spot?.name ?? 'Glide'} act={act}>
+      <Head {...judged(now, glideReason(now))} title={start.spot?.name || 'Glide'} act={act}>
         {goal && <Numbers now={now} />}
         {!hasRoute() && <IconButton act="glide-route" icon="route" label="Create route" word="Route" />}
         <IconButton act="show:share" icon="share" label="Share" />

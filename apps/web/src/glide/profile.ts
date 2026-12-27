@@ -17,7 +17,7 @@ import { control, drawing, path, placed, rect } from '@av/sky/svg';
 import { markAt } from '@av/ui';
 import { assess } from '../core/assessment.ts';
 import { format } from '../core/format.ts';
-import { S } from '../core/state.ts';
+import { glideWing, S } from '../core/state.ts';
 import { heightLines } from '../paint/heights.ts';
 import { skySheet } from '../paint/sheet.ts';
 import { wing } from '../paint/wing.ts';
@@ -109,7 +109,10 @@ function skyArt({ start: { spot }, w, h, hi, y }: Paper): string {
 }
 /** The straight line to the goal. */
 const directArt = ({ line, first, end, x, y }: Paper): string =>
-  path('direct-line', `M${f(x(0))} ${f(y(first.z))}L${f(x(line.metres))} ${f(y(end.ground + S.glide.goalHeight))}`);
+  path(
+    'direct-line',
+    `M${f(x(0))} ${f(y(first.z))}L${f(x(line.metres))} ${f(y(end.ground + glideWing(S).goalHeight))}`
+  );
 /** The ground, and the air between it and the path. */
 function groundArt({ line: { steps }, ground, air, w, h, x, y }: Paper): string {
   const last = air.at(-1)!;

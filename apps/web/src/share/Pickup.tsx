@@ -9,10 +9,12 @@ import { format } from '../core/format.ts';
 import { openPage } from '../core/navigation.ts';
 import { act, beforeDraw, define } from '../core/run.ts';
 import { S } from '../core/state.ts';
-import { dayHours, dayOf, hourOf } from '../core/time.ts';
+import { dayHours, dayOf } from '../core/time.ts';
 import { glideNow } from '../glide/model.ts';
+import { glideGround } from '../glide/start.ts';
 import { miniMap } from '../map/mini.ts';
 import { PageHead } from '../parts/Head.tsx';
+import { Nothing } from '../parts/Nothing.tsx';
 import { directions } from '../places/elsewhere.ts';
 import { landsAt, routeNow } from '../route/flight.ts';
 import { endName } from './names.ts';
@@ -97,21 +99,20 @@ const When = ({ t }: { readonly t: number }) => {
   const [from, to] = [inTens(t - EARLY, Math.floor), inTens(t + LATE, Math.ceil)];
   return (
     <p class="pickup-when">
-      <b>{timeText(inTens(t))}</b> {clock(hourOf(from))} to {clock(hourOf(to))}
+      <b>{timeText(inTens(t))}</b> {clock(from)} to {clock(to)}
     </p>
   );
 };
-const NoEnd = () => (
-  <>
-    <p class="pickup-note">
-      <Icon id="flag" />
+function NoEnd() {
+  /* the glide has a goal, but its ground is still loading or could not be loaded */
+  if (S.pane === 'glide' && S.glide.goal && !glideNow()) return <Nothing of={glideGround()} />;
+  return (
+    <Button act="choose-landing" label="Choose a landing" tone="strong" wide>
+      <Icon id="flag" size="lg" />
       Choose a landing
-    </p>
-    <Button act="choose-landing" label="Choose the landing on the map" tone="strong" wide>
-      Choose on the map
     </Button>
-  </>
-);
+  );
+}
 const MAP = { width: 358, height: 250 };
 function Meeting({ at, t, source }: End) {
   const note = weatherNote(at, t);

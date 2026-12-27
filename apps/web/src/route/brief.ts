@@ -63,4 +63,4 @@ function judge(points: readonly Pos[]): Settled {
 }
 const calls = new Cache<string, Settled>(60);
 export const briefCall = (points: readonly Pos[]): Settled =>
-  calls.of(`${flightKey(points, S.route.speed)}|${S.t.toFixed(2)}`, () => judge(points));
+  calls.of(`${flightKey(points)}|${S.t.toFixed(2)}`, () => judge(points));

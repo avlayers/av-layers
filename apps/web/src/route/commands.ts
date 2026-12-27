@@ -4,7 +4,6 @@ import {
   between,
   distance,
   isSendable,
-  kmh,
   latLon,
   MAX_LENGTH_M,
   MAX_POINTS,
@@ -14,7 +13,7 @@ import {
   withoutRepeats,
   type Pos
 } from '@av/pilot';
-import { clamp, minBy } from '@av/sky/math';
+import { clamp, minBy, stepped } from '@av/sky/math';
 import { format } from '../core/format.ts';
 import { closeRelief, openPane } from '../core/navigation.ts';
 import { isSameLine, keepRoute, keptRoute } from '../core/routes.ts';
@@ -46,8 +45,11 @@ function lay(points: readonly Pos[], from: Pick<RouteStep, 'points' | 'along'>):
   assign(S.route, { points, along: wing });
 }
 const MAX_UNDO = 30;
-/** Stores the current route for undo. */
+/** The undo of a message about a route. */
+const UNDO = 'route-undo';
+/** Stores the current route for undo. A message that offers to undo the step before it goes. */
 export function remember(removed?: SavedRoute): void {
+  if (S.message?.undo === UNDO) S.message = null;
   const { points, along, history } = S.route;
   S.route.history = [...history, { points, along, ...(removed ? { removed } : {}) }].slice(-MAX_UNDO);
 }
@@ -129,7 +131,7 @@ function setRoute(points: readonly Pos[]): void {
   const isLost = S.route.points.length > 1 && !keptRoute(S.route.points) && !isSameLine(points, S.route.points);
   endLinked();
   change(points);
-  if (isLost) toast('route', 'Route replaced', 'route-undo');
+  if (isLost) toast('route', 'Route replaced', UNDO);
   S.route.drawing = false;
   forgetDays();
   openRoute();
@@ -164,7 +166,7 @@ define({
     if (!route) return;
     remember(route);
     S.routes = S.routes.filter(one => one !== route);
-    toast('trash', 'Route removed', 'route-undo');
+    toast('trash', 'Route removed', UNDO);
   },
   /** The pencil needs the flat map. */
   'route-draw'() {
@@ -187,7 +189,7 @@ define({
     S.route.overGround = !S.route.overGround;
   },
   'route-speed'(by) {
-    S.route.speed = clamp(S.route.speed + kmh(Number(by)), ...ROUTE_SPEEDS);
+    S.route.speed = clamp(stepped(S.route.speed, format().turns.wind, Number(by)), ...ROUTE_SPEEDS);
   },
   'route-pick'(index) {
     const isSame = index === '' || S.route.selected === Number(index);

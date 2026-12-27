@@ -112,11 +112,10 @@ describe('a link from v2 in v1', () => {
         from: { at: xy(47.1451, 11.3078), spot: null },
         goal: xy(47.0608, 11.247),
         startHeight: 50,
-        goalHeight: 100,
         still: true,
         wing: null
       },
-      wing: { ratio: 9.5, speed: kmh(38), sink: 0.2 }
+      wing: { ratio: 9.5, speed: kmh(38), sink: 0.2, goalHeight: 100 }
     });
     expect(v1().glide).toEqual({
       from: TURNS[0],

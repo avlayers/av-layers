@@ -1,17 +1,12 @@
 /** The legs of a route: length, wind along the leg, climb rate and arrival time. */
 import { distance, isWarning, lengthOf, passingAt, REASONS, settle, type Flight } from '@av/pilot';
+import { mean } from '@av/sky/math';
 import { Icon, Mark } from '@av/ui';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
-import { hourOf } from '../core/time.ts';
 import { Climb, Push } from './cells.tsx';
-import { metresNow, reasonAt } from './flight.ts';
+import { climbOn, metresNow, reasonAt } from './flight.ts';
 
-/** Mean of the known values; null without any. */
-function mean(values: readonly (number | null)[]): number | null {
-  const known = values.filter(value => value !== null);
-  return known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : null;
-}
 const windText = (push: number | null, wind: (speed: number) => string): string => {
   if (push === null) return 'no wind data';
   return `${push < 0 ? 'headwind' : 'tailwind'} ${wind(Math.abs(push))}`;
@@ -23,12 +18,12 @@ function Leg({ i, flown, isOpen }: { readonly i: number; readonly flown: Flight;
   const { distance: far, wind, climb: rate, clock } = format();
   const own = flown.stretches.filter(({ leg }) => leg === i);
   const push = mean(own.map(one => (one.wind ? one.tailwind : null)));
-  const climb = mean(own.map(({ air }) => air?.hour.lift.climb ?? null));
+  const climb = mean(own.map(climbOn));
   const { verdict, reason, soft } = settle(own);
   const warning = isWarning(verdict) && own.find(one => one.verdict === verdict && one.reason === reason);
   const end = lengthOf(points.slice(0, i + 1));
   const metres = far(distance(points[i - 1]!, points[i]!));
-  const arrive = clock(hourOf(flown.times[i]!));
+  const arrive = clock(flown.times[i]!);
   const words = [
     `Leg ${i}: ${metres}`,
     `arrive ${arrive}`,

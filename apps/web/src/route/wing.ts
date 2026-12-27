@@ -3,7 +3,6 @@ import { passingAt, type Flight } from '@av/pilot';
 import { asSlider } from '@av/sky/svg';
 import { format } from '../core/format.ts';
 import { assign, S } from '../core/state.ts';
-import { hourOf } from '../core/time.ts';
 import { followWing, rides } from '../map/ride.ts';
 import { metresNow, routeNow, wingNow } from './flight.ts';
 import { metresUnder } from './profile.ts';
@@ -19,7 +18,7 @@ const alongNow = (): number => metresNow() ?? 0;
 export function asWing(flown: Flight) {
   const { clock, distance } = format();
   const metres = alongNow();
-  const time = clock(hourOf(passingAt(flown, metres).t));
+  const time = clock(passingAt(flown, metres).t);
   const range = [0, Math.round(flown.metres)] as const;
   return asSlider({ label: 'Position', now: Math.round(metres), range, text: `${distance(metres)}, ${time}` });
 }

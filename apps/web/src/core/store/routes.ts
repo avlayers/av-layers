@@ -1,5 +1,5 @@
-/** Routes: the open one, in the format of v1, and the saved ones. */
-import { decodeLine, encodePoints } from '@av/pilot';
+/** Routes: the open one and its speed, in the format of v1, and the saved ones. */
+import { decodeLine, encodePoints, isWithin, kmh, ROUTE_SPEEDS, toKmh } from '@av/pilot';
 import { S, type SavedRoute } from '../state.ts';
 import { ownValue } from './borrowed.ts';
 import { fieldsOf, Rows, type Entry } from './storage.ts';
@@ -9,6 +9,8 @@ function openRoute(): string | null {
   const { points } = S.route;
   return points.length > 1 ? encodePoints(points) : null;
 }
+/** The speed of the pilot. The route of a link can have another one. */
+const ownSpeed = () => S.route.own ?? S.route;
 const OPEN = 'route';
 export const routesNow = () => ({ [OPEN]: openRoute() });
 
@@ -25,6 +27,21 @@ export const ROUTES: readonly Entry[] = [
     write: () => ownValue(OPEN, openRoute()),
     read(text) {
       S.route.points = decodeLine(text ?? '') ?? S.route.points;
+    }
+  },
+  {
+    key: 'av.route.speed',
+    write: () => String(Math.round(toKmh(ownSpeed().speed) * 10) / 10),
+    read(text) {
+      const speed = kmh(Number(text));
+      if (isWithin(speed, ROUTE_SPEEDS)) S.route.speed = speed;
+    }
+  },
+  {
+    key: 'av.route.speedMode',
+    write: () => (ownSpeed().overGround ? 'ground' : 'air'),
+    read(text) {
+      S.route.overGround = text === 'ground';
     }
   },
   {

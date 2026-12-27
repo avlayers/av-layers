@@ -64,28 +64,30 @@ function startCall(at: Pos, t: number, relief: Relief): Settled | undefined {
 }
 
 /** What a flight depends on apart from its start. The weather between the profiles is loaded for the open day only. */
-export const flightKey = (points: readonly Pos[], speed: number): string => {
-  const { overGround, isDragged } = S.route;
+export const flightKey = (points: readonly Pos[]): string => {
+  const { speed, overGround, isDragged } = S.route;
   const { ratio, speed: own } = S.wing;
   const settings = [speed.toFixed(2), overGround, isDragged, ratio, own.toFixed(2), S.model, limitsKey()];
   return [lineKey(points), ...settings, dataVersion(), dayOf(startNow())].join('|');
 };
 const flights = new Cache<string, Flight>(300);
 /** The flight along a line from a start time. Null while the ground or the forecast is loading or missing. */
-export function flight(points: readonly Pos[], start: number, speed = S.route.speed): Flight | null {
+export function flight(points: readonly Pos[], start: number): Flight | null {
   if (points.length < 2) return null;
-  return flights.of(`${flightKey(points, speed)}|${start.toFixed(2)}`, () => {
+  return flights.of(`${flightKey(points)}|${start.toFixed(2)}`, () => {
     const relief = valueOf(reliefOf(points));
     const air = valueOf(airOf(points));
     const launch = relief && startCall(points[0]!, start, relief);
     if (!relief || !air || !launch) return null;
     const country = countryOf(relief, air);
-    const { overGround } = S.route;
+    const { speed, overGround } = S.route;
     const options = { speed, overGround, wing: S.wing, limits: limitsNow(), launch, ...zonesOf(points) };
     const flown = flyRoute(points, start, options, country);
     return country.isLoading() ? null : flown;
   });
 }
+/** The climb rate on a part of a flight, m/s; null if it is not known. */
+export const climbOn = ({ air }: Flight['stretches'][number]): number | null => air?.hour.lift.climb ?? null;
 /** The open route from its start. */
 export const routeNow = (): Flight | null => flight(S.route.points, startNow());
 /** The verdict of a line from that time, also while it is loading and without data. */

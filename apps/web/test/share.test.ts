@@ -8,7 +8,7 @@ import { limitsNow } from '../src/core/limits.ts';
 import { writeLink } from '../src/core/link/index.ts';
 import { glideWing, S } from '../src/core/state.ts';
 import { tellMissed } from '../src/places/follow.ts';
-import { linkTo } from '../src/share/send.ts';
+import { linkTo, sendLink } from '../src/share/send.ts';
 import { glideShot } from '../src/share/shot/glide.ts';
 import { launchShot } from '../src/share/shot/launch.ts';
 import { routeShot } from '../src/share/shot/route.ts';
@@ -124,7 +124,7 @@ describe('the settings of a link', () => {
   const GLIDE = '?glide=47.09860,11.32430&glideMode=still&glidePolar=13,48,20,0.4,90';
   const ROUTE = `?route=${encodePoints([xy(47.0986, 11.3243), xy(47.12, 11.35), xy(47.15, 11.4)])}&routeSpeed=60&routeMode=ground`;
   it('are used by its glide only', async () => {
-    const wing = () => ({ ...glideWing(S), still: S.glide.still, goalHeight: S.glide.goalHeight });
+    const wing = () => ({ ...glideWing(S), still: S.glide.still });
     await open('open:elfer', 'glide');
     const own = wing();
     await open(GLIDE);
@@ -139,6 +139,12 @@ describe('the settings of a link', () => {
     expect([glideWing(S).ratio, S.wing.ratio]).toEqual([12, own.ratio]);
     await go('leave', 'open:elfer', 'glide');
     expect(wing()).toEqual(own);
+  });
+  it('are those of the pilot after a reload', async () => {
+    await open('open:elfer', 'glide');
+    await open(writeLink(S, clockNow()));
+    await go('dial:ratio,2');
+    expect([S.glide.wing, S.wing.ratio]).toEqual([null, 9]);
   });
   it('are used by its route only', async () => {
     const speed = () => [S.route.speed, S.route.overGround];
@@ -259,6 +265,13 @@ describe('the driver', () => {
   });
 });
 
+it('sends a link without its words if they cannot be made', async () => {
+  const share = vi.fn(async () => {});
+  vi.stubGlobal('navigator', { share });
+  const url = 'https://windmark.app/';
+  await sendLink(url, () => Promise.reject(new Error('part not loaded')));
+  expect(share).toHaveBeenCalledWith({ title: 'Windmark', text: 'Windmark', url });
+});
 describe('a shared picture', () => {
   it('says in words what it shows and what it was checked against', async () => {
     const one = await elfer();

@@ -37,8 +37,8 @@ function startNow(): GlideStart | null {
   const relief = start && valueOf(reliefAround(start.at));
   if (!start || !relief) return null;
   const { at, alt } = start;
-  const { goalHeight } = S.glide;
-  return { relief, at, alt, goalHeight, wing: glideWing(S), wind: null, isRough: dragged === 'start' };
+  const wing = glideWing(S);
+  return { relief, at, alt, goalHeight: wing.goalHeight, wing, wind: null, isRough: dragged === 'start' };
 }
 const maps = new Cache<string, GlideMap>(15);
 function searched(start: GlideStart): GlideMap | null {

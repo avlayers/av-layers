@@ -82,7 +82,7 @@ describe('the verdict', () => {
       })
     );
     await settle();
-    expect([headText(), isGreen()]).toEqual(['Elfer, No-go, Wind over limit', false]);
+    expect([headText(), isGreen()]).toEqual(['Elfer, No-go, Goal: Wind over limit', false]);
     await go(find('.head .title').dataset['act']!);
     expect(S.glide.along).toBe(Math.round(glideNow()!.line!.metres));
   });
@@ -101,7 +101,7 @@ describe('the verdict', () => {
     use(eachHour((hour, t) => calm(hour, { from: (t % 24) * 40, speed: 12 })));
     await open('open:elfer', 'glide');
     const from = { at: [196284, 129589], spot: null } as const;
-    Object.assign(S.glide, { from, goal: [196329, 129659], goalHeight: 50, startHeight: 180 });
+    Object.assign(S.glide, { from, goal: [196329, 129659], startHeight: 180 });
     await settle();
     const before = barsNow();
     for (const [i, hour] of dayHours().entries()) {
@@ -242,7 +242,6 @@ describe('the result', () => {
   type Flown = Parameters<typeof lowPlace>[0];
   it('is the height at the goal, or why that is not reached', async () => {
     await open();
-    S.glide.goalHeight = 50;
     const result = (ok: boolean, arrivalHeight: number) => arrivalText({ ok, arrivalHeight, lowest: null } as Flown);
     expect([result(true, 304), result(false, 304), result(false, -20)]).toEqual([
       'arrival 300 m AGL',
@@ -252,7 +251,7 @@ describe('the result', () => {
   });
   it('marks the lowest place if it is less than 250 m above the ground, with the colour that it gives the glide', async () => {
     await open();
-    S.glide.goalHeight = 100;
+    S.wing = { ...S.wing, goalHeight: 100 };
     const marked = (height: number, more: Partial<Flown> = {}) => {
       const lowest = { height, metres: 900, at: [0, 0] as const };
       return lowPlace({ ok: true, arrivalHeight: 600, lowest, ...more } as Flown)?.verdict;
@@ -262,6 +261,11 @@ describe('the result', () => {
     /* the glide is too short, so this place is not the reason */
     expect(marked(20, { ok: false, arrivalHeight: 60 })).toBe('care');
   });
+});
+it('has a title and the reason without a listed launch at its start', async () => {
+  await open('here:196000,129000', 'glide', 'tap:195980,129040');
+  await open(writeLink(S, clockNow()));
+  expect([textOf('.head h1'), textOf('.head .why')]).toEqual(['Glide', 'Goal out of reach']);
 });
 it('names the wind along the way', async () => {
   const [x, y] = await glideIn({ from: 270, speed: 12, gust: kmh(14) });

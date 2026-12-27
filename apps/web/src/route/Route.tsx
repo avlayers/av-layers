@@ -7,7 +7,6 @@ import { format } from '../core/format.ts';
 import { keptRoute } from '../core/routes.ts';
 import { isWide } from '../core/size.ts';
 import { ROUTE_PAGES, S, type RoutePage } from '../core/state.ts';
-import { hourOf } from '../core/time.ts';
 import { Head, judged } from '../parts/Head.tsx';
 import { useBeat } from '../parts/hooks.ts';
 import { Nothing } from '../parts/Nothing.tsx';
@@ -65,7 +64,7 @@ function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly 
   const { points } = S.route;
   const name = keptRoute(points)?.name;
   const length = distance(flown?.metres ?? lengthOf(points));
-  const times = flown && `${clock(hourOf(S.t))}–${clock(hourOf(landsAt(flown)))}`;
+  const times = flown && `${clock(S.t)}–${clock(landsAt(flown))}`;
   const more = isOpen ? 'route-page:' : 'route-page:legs';
   return (
     <Head

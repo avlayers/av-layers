@@ -24,7 +24,7 @@ const days = flightBars({
 });
 provideBars('glide', {
   bars: days.on,
-  name: () => glideStart()?.spot?.name ?? 'Glide',
+  name: () => glideStart()?.spot?.name || 'Glide',
   place: () => {
     const start = glideStart();
     return start && latLon(start.at);

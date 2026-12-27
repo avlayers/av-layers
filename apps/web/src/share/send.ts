@@ -17,7 +17,9 @@ const offer = (data: ShareData): Promise<boolean> =>
 const TITLE = 'Windmark';
 /** The text goes with the link in a message. */
 export async function sendLink(url: string, textOf: () => Promise<string | undefined>): Promise<void> {
-  const isSent = 'share' in navigator && (await offer({ title: TITLE, text: (await textOf()) ?? TITLE, url }));
+  /* a link without its text is better than none */
+  const text = async (): Promise<string> => (await textOf().catch(() => undefined)) ?? TITLE;
+  const isSent = 'share' in navigator && (await offer({ title: TITLE, text: await text(), url }));
   if (!isSent) act(`copy-link:${url}`);
 }
 export async function sendPicture(picture: Blob): Promise<void> {

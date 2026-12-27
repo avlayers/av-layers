@@ -7,7 +7,6 @@ import { format } from '../core/format.ts';
 import { render } from '../core/frames.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
-import { hourOf } from '../core/time.ts';
 import { tool, type Extra } from '../map/tools.ts';
 import { runsOf } from '../paint/runs.ts';
 import { WING_MARK } from '../paint/wing.ts';
@@ -128,7 +127,7 @@ const BESIDE = 34;
 function turnMark(i: number, flown: Flight | null): Extra {
   const { points, selected } = S.route;
   const time = flown?.times[i];
-  const clock = time === undefined ? null : format().clock(hourOf(time));
+  const clock = time === undefined ? null : format().clock(time);
   const base = { id: `turn-${i}`, at: points[i]!, kind: 'turn', act: `route-pick:${i}`, on: selected === i } as const;
   if (i === 0) return { ...base, art: iconSvg('glide', 'sm'), name: 'Start' };
   const isLast = i === points.length - 1;
@@ -184,7 +183,7 @@ function worstMark(flown: Flight): readonly Extra[] {
 function wingMark(): readonly Extra[] {
   const place = wingNow();
   if (!place) return [];
-  const clock = format().clock(hourOf(place.t));
+  const clock = format().clock(place.t);
   return [
     {
       id: 'wing',

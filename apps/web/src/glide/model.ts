@@ -30,7 +30,8 @@ import { glideWing, S } from '../core/state.ts';
 import { glideGoal, isDragged, lineAt, lineTo, reachNow } from './search.ts';
 import { AROUND, glideStart, reliefAround, type Start } from './start.ts';
 
-export const lineTone = (line: Glide | null): Exclude<Verdict, 'unknown'> => arrivalVerdict(line, S.glide.goalHeight);
+export const lineTone = (line: Glide | null): Exclude<Verdict, 'unknown'> =>
+  arrivalVerdict(line, glideWing(S).goalHeight);
 
 /** The lowest place on the way has a mark if it is lower than this above the ground, m. */
 const LOW_M = 250;
@@ -38,7 +39,7 @@ const LOW_M = 250;
 export function lowPlace(glide: Glide) {
   const { ok, lowest, arrivalHeight } = glide;
   if (!lowest || lowest.height >= Math.min(LOW_M, arrivalHeight)) return null;
-  if (!ok && arrivalHeight >= S.glide.goalHeight) return { ...lowest, verdict: 'no' } as const;
+  if (!ok && arrivalHeight >= glideWing(S).goalHeight) return { ...lowest, verdict: 'no' } as const;
   return { ...lowest, verdict: isLow(glide) ? 'care' : null } as const;
 }
 
@@ -83,7 +84,7 @@ export function glideAt(t: number): Judged | null {
   const country = countryOf(relief, along);
   const input = {
     airAt: (at: Pos, minutes: number) => country.airAt(at, t + minutes / 60),
-    goalHeight: S.glide.goalHeight,
+    goalHeight: glideWing(S).goalHeight,
     start: ownCall,
     ...zonesAround(start)
   };
@@ -94,8 +95,8 @@ export function glideAt(t: number): Judged | null {
 /** What a glide depends on, apart from the time and the data. */
 export function glideKey(): string {
   const start = glideStart();
-  const { still, goalHeight } = S.glide;
-  const { ratio, speed, sink } = glideWing(S);
+  const { still } = S.glide;
+  const { ratio, speed, sink, goalHeight } = glideWing(S);
   const ends = [start?.at, start?.alt, start?.isInAir, glideGoal(), goalHeight];
   return [...ends, still, ratio, speed, sink, limitsKey(), S.model].join('|');
 }

@@ -1,11 +1,11 @@
-/** A cut through the air along the wind over the start of the route, with its rotors and lens clouds. */
+/** A cut through the air along the wind over the selected place of the route, at its hour, with its rotors and lens clouds. */
 import { blank, mapReading, type AirColumn, type Reading } from '@av/feed';
 import { bearing, latLon, step, type Pos } from '@av/pilot';
 import { windAt, type Wind } from '@av/sky';
 import { fullHour } from '../../core/clock.ts';
 import { chosen, feed } from '../../core/feed.ts';
 import { hourAt, weekOf } from '../../core/forecast.ts';
-import { S } from '../../core/state.ts';
+import { mapHour } from '../../map/tools.ts';
 
 export interface Wave {
   readonly at: Pos;
@@ -16,9 +16,9 @@ export interface Wave {
 /** Length of the cut, and the height of the wind it follows, m. */
 const LENGTH = 26_000;
 const STEER = 3200;
-/** Wind at the current hour. */
+/** Wind at the hour of the map: that of the wing. */
 export function windNear(at: Pos, z: number): Wind | null {
-  const hour = hourAt(latLon(at), S.t);
+  const hour = hourAt(latLon(at), mapHour());
   return hour ? windAt(hour, z) : null;
 }
 export function waveThrough(at: Pos): Reading<Wave> {
@@ -28,7 +28,7 @@ export function waveThrough(at: Pos): Reading<Wave> {
   if (!wind) return blank('outside');
   const start = step(at, wind.from, LENGTH / 2);
   const end = step(at, wind.from + 180, LENGTH / 2);
-  return mapReading(feed().cut(start, end, fullHour(S.t), chosen()), columns => ({
+  return mapReading(feed().cut(start, end, fullHour(mapHour()), chosen()), columns => ({
     at,
     from: bearing(at, start),
     columns

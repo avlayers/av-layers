@@ -1,9 +1,9 @@
 /** Settings of the pilot, which all windows share, and settings of the map in this window. */
 import { windHeight, type WindHeight } from '@av/feed';
-import { DEFAULT_LIMITS, LIMIT_RANGES, WING_RANGES, type Limits, type Wing } from '@av/pilot';
+import { DEFAULT_LIMITS, GLIDE_RANGES, LIMIT_RANGES, WING_RANGES, type Limits } from '@av/pilot';
 import { landNames } from '@av/tokens';
 import { isLayer } from '../link/index.ts';
-import { assign, OPACITY, OVERLAYS, S, type State } from '../state.ts';
+import { assign, OPACITY, OVERLAYS, S, type GlideSettings, type State } from '../state.ts';
 import { ownValue } from './borrowed.ts';
 import { each, flag, oneOf, within, type Reader } from './readers.ts';
 import { fieldsIn, fieldsOf, type Entry } from './storage.ts';
@@ -12,10 +12,11 @@ const limits = each<Omit<Limits, 'step'>>({
   wind: within(LIMIT_RANGES.wind),
   gust: within(LIMIT_RANGES.gust)
 });
-const wing = each<Wing>({
+const wing = each<GlideSettings>({
   ratio: within(WING_RANGES.ratio),
   speed: within(WING_RANGES.speed),
-  sink: within(WING_RANGES.sink)
+  sink: within(WING_RANGES.sink),
+  goalHeight: within(GLIDE_RANGES.goal)
 });
 const height: Reader<WindHeight> = (value, now) => {
   const { kind, metres } = fieldsOf(value);
@@ -47,8 +48,8 @@ const mapReader = each<Omit<Map, 'x' | 'y' | 'k' | 'hidesLayer'>>({
 });
 
 type Settings = Readonly<Record<string, unknown>>;
-/** Whether all limits are stored and valid. */
 const NO_LIMITS: Limits = { wind: NaN, gust: NaN };
+/** Whether all limits are stored and valid. */
 const isComplete = (stored: unknown): boolean => Object.values(limits(stored, NO_LIMITS)).every(Number.isFinite);
 const pilotNow = (): Settings => ({ limits: S.limits, ...pilotReader(S, S) });
 const mapNow = (): Settings => ({ ...lookReader(S, S), ...mapReader(S.map, S.map) });

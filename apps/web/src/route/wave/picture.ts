@@ -106,7 +106,7 @@ function windArt({ wave: { at }, y }: Paper): string {
     return wind ? windChip(GUTTER, y(z), 1, wind, verdictOf(strain(z, wind.speed))) : '';
   }).join('');
 }
-/** The start of the route in the middle of the cut, the directions of its ends, and its length. */
+/** The selected place in the middle of the cut, the directions of its ends, and its length. */
 function placeArt({ wave: { from, columns }, wide, x, y }: Paper): string {
   const length = columns.at(-1)!.metres;
   const { ground } = minBy(columns, ({ metres }) => Math.abs(metres - length / 2))!;

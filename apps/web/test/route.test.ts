@@ -11,6 +11,7 @@ import {
   pointName,
   WAITING,
   type Pos,
+  IMPERIAL,
   type Settled
 } from '@av/pilot';
 import { blow } from '../../../packages/pilot/test/noon.ts';
@@ -30,6 +31,7 @@ import {
   find,
   fullFeed,
   go,
+  has,
   headText,
   nameOf,
   NOON,
@@ -87,7 +89,8 @@ describe('the verdict', () => {
     await settle();
     expect([barNow().verdict, routeNow()!.verdict]).toEqual(['ok', 'ok']);
     /* it takes an hour, and ends after the twilight */
-    const late = flight(line(), 20, kmh(6))!.stretches;
+    S.route.speed = kmh(6);
+    const late = flight(line(), 20)!.stretches;
     const isLate = late.map(({ reason }) => reason === 'dark');
     expect(isLate).toEqual(late.map(({ middle, t }) => isDark(latLon(middle), msOf(t))));
     expect(new Set(isLate).size).toBe(2);
@@ -210,6 +213,29 @@ describe('the pages', () => {
   });
 });
 
+it('has its whole line in the side view, also with lift to 5,600 m', async () => {
+  await fly({ lift: { top: 5600, climb: 3, base: null, cloudTop: null, clouds: 'none' } });
+  const drawn = find('.route-side path.route-line:not(.halo)').getAttribute('d')!;
+  const heights = [...drawn.matchAll(/[ML][\d.-]+ ([\d.-]+)/g)].map(([, y]) => Number(y));
+  expect(Math.min(...heights)).toBeGreaterThanOrEqual(0);
+});
+it('changes its speed with every tap in the unit of the pilot', async () => {
+  await open('route', 'route-load:stubai');
+  S.units = IMPERIAL;
+  const speeds = new Set<string | null>();
+  for (let i = 0; i < 4; i++) {
+    await go('route-speed:1');
+    speeds.add(nameOf('.speed'));
+  }
+  expect(speeds.size).toBe(4);
+});
+it('offers to take back a deletion until the next change', async () => {
+  await open('route', 'route-load:stubai', 'route-page:saved', 'route-forget:rofan');
+  const offer = (): boolean => has('[role=status] [data-act="route-undo"]');
+  const before = offer();
+  await go('route-turn');
+  expect([before, offer()]).toEqual([true, false]);
+});
 it('has the wind at a landing from above the ground there, not the one at 10 m', async () => {
   const { reason } = await fly(
     eachHour(hour => ({ ...calm(hour), levels: calm(hour).levels.map(level => ({ ...level, ...blow(45, 60) })) }))

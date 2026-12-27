@@ -7,7 +7,6 @@ import { runAt } from '../../core/forecast.ts';
 import { format } from '../../core/format.ts';
 import { keptRoute } from '../../core/routes.ts';
 import { S } from '../../core/state.ts';
-import { hourOf } from '../../core/time.ts';
 import { miniLine } from '../../map/mini.ts';
 import { nameOfLine } from '../../map/near.ts';
 import { landsAt, reliefOf, routeNow, speedName, zonesOf } from '../../route/flight.ts';
@@ -28,7 +27,7 @@ export function routeShot(): Shot | null {
     call: flown,
     why: flown.worst ? wayReason(flown.worst) : '',
     place: `${keptRoute(points)?.name ?? nameOfLine(points)}, ${distance(flown.metres)}`,
-    time: `${timeText(S.t)}–${clock(hourOf(landsAt(flown)))}`,
+    time: `${timeText(S.t)}–${clock(landsAt(flown))}`,
     art: [
       [drawing('', { width: SHOT_W, height: MAP_H }, miniLine(points, SHOT_W, MAP_H)), MAP_H],
       [routeProfile(flown, { points, relief, zones: zonesOf(points).zones }, SHOT_W, SIDE_H), SIDE_H]

@@ -5,7 +5,6 @@ import { climbAt } from '@av/sky';
 import { Icon } from '@av/ui';
 import { format } from '../core/format.ts';
 import { S } from '../core/state.ts';
-import { hourOf } from '../core/time.ts';
 import { useBeat } from '../parts/hooks.ts';
 import { WindValue } from '../parts/Values.tsx';
 import { ZoneAt } from '../parts/ZoneAt.tsx';
@@ -40,7 +39,7 @@ function AtPlace({ place, metres }: { readonly place: Place; readonly metres: nu
   const reason = <Reason place={place} ground={ground} />;
   return (
     <>
-      <b>{clock(hourOf(t))}</b>
+      <b>{clock(t)}</b>
       <span>{distance(metres)}</span>
       {z !== null && (
         <span>
@@ -71,7 +70,7 @@ function Worst({ flown }: { readonly flown: Flight }) {
       <em data-verdict={isWarning(verdict) ? verdict : undefined}>
         <Icon id={REASONS[worst.reason].icon} size="xs" /> {wayReason(worst)}
       </em>
-      <span>{clock(hourOf(passingAt(flown, metres).t))}</span>
+      <span>{clock(passingAt(flown, metres).t)}</span>
       <span>{distance(metres)}</span>
     </button>
   );

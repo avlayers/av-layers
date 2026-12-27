@@ -1,12 +1,12 @@
 /** The open glide as a shared picture. */
-import { latLon, wayReason } from '@av/pilot';
+import { latLon } from '@av/pilot';
 import { timeText } from '../../core/clock.ts';
 import { runAt } from '../../core/forecast.ts';
 import { format } from '../../core/format.ts';
 import { glideWing, S } from '../../core/state.ts';
 import { glideNow, type GlideNow } from '../../glide/model.ts';
 import { glideProfile } from '../../glide/profile.ts';
-import { arrivalText, lengthText } from '../../glide/texts.ts';
+import { arrivalText, glideReason, lengthText } from '../../glide/texts.ts';
 import { limitsText } from '../limits.ts';
 import { shot, SHOT_W, type Shot } from './card.ts';
 
@@ -35,7 +35,7 @@ export function glideShot(): Shot | null {
   const still = S.glide.still ? ', still air' : '';
   return shot({
     call: now,
-    why: wayReason(now),
+    why: glideReason(now),
     place: start.spot?.name || 'Glide',
     time: timeText(S.t),
     art: sideOf(now),

@@ -3,7 +3,7 @@ import { distance, isBare, isReached, latLon, type GlideMap, type Pos, type Spot
 import { minBy } from '@av/sky/math';
 import { openPane } from '../core/navigation.ts';
 import { act, define, positionIn } from '../core/run.ts';
-import { NEW_GLIDE, openPlace, S } from '../core/state.ts';
+import { NEW_GLIDE, OFF_SLOPE, openPlace, S } from '../core/state.ts';
 import { viewScale } from '../core/view.ts';
 import { launchesInView } from '../map/launches.ts';
 import { requestPlace } from '../places/open.ts';
@@ -13,8 +13,7 @@ import { moveWing } from './wing.ts';
 
 /** Without an open launch a glide starts at one this close to the centre of the map, px. */
 const NEAR = 150;
-/** Heights above the ground at the start, m: from a slope, after a winch launch, and over any other place. */
-const OFF_SLOPE = 10;
+/** Heights above the ground at the start, m: after a winch launch, and over a place that is no launch. */
 const OFF_WINCH = 400;
 const OVER_GROUND = 300;
 function launchInMiddle(): Spot | null {

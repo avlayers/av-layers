@@ -27,11 +27,10 @@ const Tool = ({ act, icon, label, beside, word = beside ? '' : label, disabled }
 function SpeedButton() {
   const { speed, overGround } = S.route;
   const { wind, units } = format();
-  const value = wind(speed);
-  const label = `${speedName()} ${value}. Tap: ${overGround ? 'in still air' : 'over ground'}`;
+  const label = `${speedName()} ${wind(speed)} ${units.wind}. Tap: ${overGround ? 'in still air' : 'over ground'}`;
   return (
     <button class="speed" data-act="route-ground" aria-label={label}>
-      {value}
+      {wind(speed)}
       <span>
         <small>{units.wind}</small>
         <small>{overGround ? 'avg GS' : 'avg'}</small>

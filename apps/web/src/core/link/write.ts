@@ -1,7 +1,7 @@
 /** Writes the link to the current view. */
 import type { Clock } from '@av/feed';
 import { zoomOf } from '@av/map';
-import { encodePoints, latLon, toKmh, type LatLon } from '@av/pilot';
+import { encodePoints, latLon, placeId, toKmh, type LatLon } from '@av/pilot';
 import { HOUR_MS } from '@av/sky/math';
 import { limitsOf } from '../limits.ts';
 import { glideWing, launchPage, NEW_MAP, OVERLAYS, type State } from '../state.ts';
@@ -10,7 +10,6 @@ import { layerName, OVERLAY_NAMES, windStyleName } from './names.ts';
 
 /** Parameters in the order of the link. Undefined ones are left out. */
 type Parts = Readonly<Record<string, string | undefined>>;
-const placeText = ({ lat, lon }: LatLon): string => `${lat.toFixed(5)},${lon.toFixed(5)}`;
 const timeText = (ms: number): string => new Date(ms).toISOString().replace('.000Z', 'Z');
 /** The nearest full UTC hour, the later one at half past in time zones with half hours. Forecasts have full UTC hours. */
 const hourText = (clock: Clock, t: number): string =>
@@ -50,14 +49,14 @@ function routeParts(state: State, clock: Clock): Parts | null {
 const glideStart = ({ glide: { from } }: State): LatLon | null => from && (from.spot ?? latLon(from.at));
 function glideParts(state: State): Parts | null {
   const { glide } = state;
-  const { ratio, speed, sink } = glideWing(state);
+  const { ratio, speed, sink, goalHeight } = glideWing(state);
   const from = state.pane === 'glide' ? glideStart(state) : null;
   return (
     from && {
       glideMode: glide.still ? 'still' : undefined,
-      glidePolar: [rounded(ratio), kmhText(speed), ...[glide.startHeight, sink, glide.goalHeight].map(rounded)].join(),
-      glide: placeText(from),
-      glideTo: glide.goal ? placeText(latLon(glide.goal)) : undefined
+      glidePolar: [rounded(ratio), kmhText(speed), ...[glide.startHeight, sink, goalHeight].map(rounded)].join(),
+      glide: placeId(from),
+      glideTo: glide.goal ? placeId(latLon(glide.goal)) : undefined
     }
   );
 }
@@ -70,7 +69,7 @@ function placeParts(state: State): Parts {
     full: flag(page !== null && tall),
     name: site.kind === 'pin' && site.name ? site.name : undefined,
     aloft: site.aloft === undefined ? undefined : String(Math.round(site.aloft)),
-    site: placeText(site)
+    site: placeId(site)
   };
 }
 /** A shared link has the limits of the sender. The address keeps them for a reader without own limits, so that they survive a reload. */

@@ -34,14 +34,12 @@ function drawLowPlace(line: Glide, stage: Stage, c: CanvasRenderingContext2D): v
   c.strokeStyle = low.rim;
   c.stroke();
 }
-/** A canvas with a part of the map: its size in px, px for each world unit, and where a world position is on it. */
+/** A canvas with a part of the map: px for each world unit, and where a world position is on it. */
 interface Sheet {
-  readonly w: number;
-  readonly h: number;
   readonly k: number;
   at(x: number, y: number): Place;
 }
-const sheetOf = (stage: Stage): Sheet => ({ ...stage.size, k: stage.view.k, at: (x, y) => stage.at(x, y) });
+const sheetOf = (stage: Stage): Sheet => ({ k: stage.view.k, at: (x, y) => stage.at(x, y) });
 /** Where the picture is on a canvas, and the middle of a cell in it, px. */
 function placeOn({ k, at }: Sheet, map: GlideMap) {
   const half = (map.side + 0.5) * map.cell;
