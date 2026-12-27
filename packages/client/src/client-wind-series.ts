@@ -142,7 +142,7 @@ async function seriesLayout(source: SeriesWarmTarget, build: PinnedBuild, key: s
 }
 
 /** Whether a series copy holds exactly the build's map frames, in order. */
-function seriesMatchesBuild(layout: Pick<WindSeriesLayout, 'frames'>, build: PinnedBuild): boolean {
+export function seriesMatchesBuild(layout: Pick<WindSeriesLayout, 'frames'>, build: PinnedBuild): boolean {
   const expected = build.manifest.frames.slice(0, build.manifest.mapFrameCount ?? build.manifest.frames.length);
   return layout.frames.length === expected.length && layout.frames.every((frame, i) => frame === expected[i]?.id);
 }
