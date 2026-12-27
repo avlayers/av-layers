@@ -25,8 +25,8 @@ function model(name: string, core: ModelCore, gridKm: number, window: [number, n
   }
   return { model: name as CompareModel['model'], core, gridKm, stale: options.stale ?? false, windChecked: options.windChecked ?? true, lastMs, hours: map };
 }
-const judge = (models: CompareModel[], extra: { heightUnknown?: boolean; reference?: string } = {}) =>
-  agreement({ hours, coverTo, reference: (extra.reference ?? models[0]!.model) as CompareModel['model'], models, soaring: true, heightUnknown: extra.heightUnknown ?? false });
+const judge = (models: CompareModel[], extra: { heightUnknown?: boolean; reference?: string; over?: boolean } = {}) =>
+  agreement({ hours, coverTo, reference: (extra.reference ?? models[0]!.model) as CompareModel['model'], models, soaring: true, heightUnknown: extra.heightUnknown ?? false, over: extra.over ?? false });
 
 describe('agreement', () => {
   const swiss = (edit: Partial<Record<string, Parameters<typeof model>[4]>> = {}, windows: Partial<Record<string, [number, number] | null>> = {}) => [
@@ -136,6 +136,12 @@ describe('agreement', () => {
   it('a day with no daylight left is not judged', () => {
     const dark = (name: string, core: ModelCore) => model(name, core, 2, null, { edit: () => ({ daylight: false } as Shape) });
     expect(judge([dark('icon-ch2', 'icon'), dark('gfs', 'fv3')])).toMatchObject({ verdict: 'not_judged', reason: 'no_daylight_left' });
+  });
+
+  it('a day already over, with no hour asked of any model, is no daylight left', () => {
+    const empty = (name: string, core: ModelCore) => model(name, core, 2, null, { held: () => false });
+    expect(judge([empty('icon-ch2', 'icon'), empty('gfs', 'fv3')], { over: true })).toMatchObject({ verdict: 'not_judged', reason: 'no_daylight_left' });
+    expect(judge([empty('icon-ch2', 'icon'), empty('gfs', 'fv3')])).toMatchObject({ verdict: 'not_judged', reason: 'reference_unread' });
   });
 
   it('a late model\'s storm inside the window stops agreement', () => {

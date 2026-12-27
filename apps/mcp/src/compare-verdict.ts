@@ -84,10 +84,12 @@ interface Input {
   readonly soaring: boolean;
   /** No launch height and no fine model read: wind is judged at no known height. */
   readonly heightUnknown: boolean;
+  /** The reference was read and the day's daylight is past by the clock. */
+  readonly over?: boolean;
 }
 
 /** The agreement between independent cores over one day: verdict, why, the agreed and differing hours. */
-export function agreement({ hours, coverTo, reference, models, soaring, heightUnknown }: Input) {
+export function agreement({ hours, coverTo, reference, models, soaring, heightUnknown, over }: Input) {
   const local = (ms: number) => models.find(model => model.hours.has(ms))?.hours.get(ms)?.local ?? new Date(ms).toISOString().slice(11, 16);
   const refModel = models.find(model => model.model === reference);
   const cores = new Map<ModelCore, CompareModel[]>();
@@ -102,6 +104,7 @@ export function agreement({ hours, coverTo, reference, models, soaring, heightUn
   const base = { cores: Object.fromEntries([...cores].map(([core, members]) => [core, members.map(model => model.model)])), shared_hours: shared.map(local) };
   const notJudged = (reason: NotJudged) => ({ ...base, verdict: 'not_judged' as Agreement, reason, agreed_hours: [] as string[], differ: [] as Differ[],
     ...reason === 'unchecked_hours' ? { unchecked_hours: shared.filter(ms => !checkedShared.includes(ms)).map(local) } : {} });
+  if (over) return notJudged('no_daylight_left');
   if (!refModel || !refModel.hours.size) return notJudged('reference_unread');
   if (!daylight.length) return notJudged('no_daylight_left');
   if (!shared.length) {

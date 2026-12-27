@@ -235,7 +235,10 @@ export async function compareForecast(api: CompareApi, request: CompareRequest, 
     const hours = [...new Set(compared.flatMap(row => [...row.hours.keys()]))].filter(ms => ms >= light.start && ms < light.end + 3 * HOUR).sort((a, b) => a - b);
     const left = hours.filter(ms => light.daylight(ms));
     const coverTo = Math.min(localMs(date, 18 * 60, timeZone), light.sun?.sunset ?? Infinity);
-    const voted = agreement({ hours, coverTo, reference: refModel, models: voters, soaring: rules.goal === 'soaring', heightUnknown: !heightKnown && !fine });
+    // Over by the clock, as `wants` counts an hour: a day past a model's map is not over.
+    let over = compared.some(row => row.model === refModel);
+    for (let ms = Math.max(Math.floor(now / HOUR) * HOUR, Math.ceil(light.start / HOUR) * HOUR); over && ms < light.end; ms += HOUR) over = !light.daylight(ms);
+    const voted = agreement({ hours, coverTo, reference: refModel, models: voters, soaring: rules.goal === 'soaring', heightUnknown: !heightKnown && !fine, over });
     const cover = hours.filter(ms => light.daylight(ms) && ms <= coverTo), chain = trends.get(refModel);
     const none = (reason: string) => ({ verdict: 'not_compared' as const, reason, changes: [], runs: [], span_hours: null });
     const chained = chain && !chain.reason ? trend(chain.runs, cover, !!request.since_run, rules.goal === 'soaring') : null;
