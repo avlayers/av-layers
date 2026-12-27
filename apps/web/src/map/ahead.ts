@@ -1,9 +1,11 @@
 /** Loads the hour next to the current one in advance, on the side time was last moved to. */
 import { msOf } from '../core/clock.ts';
 import { chosen, viewFeed } from '../core/feed.ts';
+import { launchHoursReading } from '../core/launchhours.ts';
 import { isSavingData } from '../core/net.ts';
 import { barHour, dayOf, firstHour, lastHour } from '../core/time.ts';
 import { viewBox } from '../core/view.ts';
+import { isScreenLoading } from './loading.ts';
 import { mapHour } from './tools.ts';
 
 type Step = 1 | -1;
@@ -16,12 +18,13 @@ export function nextHour(t: number, step: Step): number {
 }
 let before = NaN;
 let step: Step = 1;
-/** Runs in every frame of the map. `isLoaded`: the marks of the current hour are complete. */
-export function lookAhead(isLoaded: boolean): void {
+/** Runs in every frame of the map. Waits for everything on the screen, and does not go on after a failure. */
+export function lookAhead(): void {
   const t = mapHour();
   if (t !== before) {
     step = t < before ? -1 : 1;
     before = t;
   }
-  if (isLoaded && !isSavingData()) viewFeed().launchHours(viewBox(), msOf(nextHour(t, step)), chosen());
+  if (isSavingData() || launchHoursReading(t).state !== 'ready' || isScreenLoading()) return;
+  viewFeed().launchHours(viewBox(), msOf(nextHour(t, step)), chosen());
 }

@@ -16,7 +16,6 @@ import {
 import type { Pos, Spot } from '@av/pilot';
 import { mapStyle, markFonts, type MapStyle } from '@av/tokens';
 import { representative } from '../core/bars.ts';
-import { launchHoursReading } from '../core/launchhours.ts';
 import { format } from '../core/format.ts';
 import { isWide } from '../core/size.ts';
 import { isDarkMap, openPlace, S, shownLayer, usedPane } from '../core/state.ts';
@@ -166,8 +165,7 @@ export function paint(stage: Stage): void {
   const below = toolsBelow().flatMap(one => one.marks?.() ?? []);
   const added = placeExtras(stage, room, [...below.map(still), ...(tool?.marks?.() ?? [])]);
   const inView = updateLaunches(at => isOn(stage, at));
-  const isWaiting = inView.some(({ assessment }) => assessment.call.waiting);
-  if (S.map.launches) lookAhead(!isWaiting && launchHoursReading(mapHour()).state === 'ready');
+  if (S.map.launches) lookAhead();
   const used = usedPane(S);
   const marked = { open: used === 'launch' ? S.site?.id : undefined, bars: representative()?.id };
   const launches = placeLaunches(stage, room, inView, marked);

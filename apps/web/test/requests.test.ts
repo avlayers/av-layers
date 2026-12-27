@@ -110,19 +110,23 @@ describe('the first look', () => {
 
 describe('the next hour of the map', () => {
   /** The hours that the map requests at noon, after an earlier one. */
-  async function requested(launchHours: Feed['launchHours'] = feed.launchHours): Promise<ReadonlySet<number>> {
+  async function requested(doors: Partial<Feed> = {}): Promise<ReadonlySet<number>> {
     const hours = new Set<number>();
-    await open();
+    const source = changed(doors);
+    await open('layer:climb');
     S.t = NOON - 1;
     await settle();
     S.t = NOON;
     use(
-      changed({
-        launchHours(view, ms, choice) {
-          hours.add(clockNow().t(ms));
-          return launchHours(view, ms, choice);
-        }
-      })
+      changed(
+        {
+          launchHours(view, ms, choice) {
+            hours.add(clockNow().t(ms));
+            return source.launchHours(view, ms, choice);
+          }
+        },
+        source
+      )
     );
     await settle();
     use(feed);
@@ -136,8 +140,13 @@ describe('the next hour of the map', () => {
   });
   it('is requested once the current one is complete, and not after a failure or with data saver', async () => {
     expect(await requested()).toEqual(new Set([NOON, NOON + 1]));
-    expect(await requested(() => LOADING)).toEqual(new Set([NOON]));
-    expect(await requested(() => blank('offline'))).toEqual(new Set([NOON]));
+    const lacks: readonly Partial<Feed>[] = [
+      { launchHours: () => LOADING },
+      { field: () => LOADING },
+      { week: () => LOADING },
+      { launchHours: () => blank('offline') }
+    ];
+    for (const doors of lacks) expect(await requested(doors)).toEqual(new Set([NOON]));
     Object.assign(navigator, { connection: { saveData: true } });
     expect(await requested()).toEqual(new Set([NOON]));
     Reflect.deleteProperty(navigator, 'connection');

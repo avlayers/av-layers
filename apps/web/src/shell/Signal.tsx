@@ -7,9 +7,9 @@ import { forecastPlace } from '../core/bars.ts';
 import { clockNow, dayLabel, momentText } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { extentAt, runAt, weekOf } from '../core/forecast.ts';
-import { S, shownLayer } from '../core/state.ts';
+import { S } from '../core/state.ts';
 import { dayOf, hourOf } from '../core/time.ts';
-import { layerReading } from '../map/fields.ts';
+import { isScreenLoading } from '../map/loading.ts';
 import { drawnOverlays, OVERLAY_INFO, overlayLack } from '../map/overlays.ts';
 
 interface Status {
@@ -78,13 +78,6 @@ function mapOver(day: number): Status {
     action: 'Go there'
   };
 }
-const isWaiting = (lack: Reading<never> | null | undefined): boolean => lack?.state === 'loading';
-function isMapLoading(): boolean {
-  const layer = shownLayer();
-  return (
-    (layer !== null && isWaiting(lackOf(layerReading(layer)))) || drawnOverlays().some(id => isWaiting(overlayLack(id)))
-  );
-}
 
 /** What is wrong with the forecast of the place; null if nothing is. */
 function statusOf(at: LatLon | null, lack: Reading<never> | null, zone: Reading<never> | null): Status | null {
@@ -144,7 +137,7 @@ export function Signal() {
   const at = forecastPlace();
   const lack = at && lackOf(weekOf(at));
   const { lack: zone } = clockNow();
-  const waits = !at || isWaiting(zone) || isWaiting(lack) || isMapLoading();
+  const waits = zone?.state === 'loading' || isScreenLoading();
   const isMapOver = at !== null && lastMapDay(at) !== null;
   return (
     <>
