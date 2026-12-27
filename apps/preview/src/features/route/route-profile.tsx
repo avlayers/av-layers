@@ -19,6 +19,7 @@ export interface RouteProfile extends FlownRoute {
   readonly buildId: string;
   /** Reached distance timed without wind data, in metres. */
   readonly unforecastM?: number;
+  /** The forcing model's readings once read: no undefined entries, unlike FlownRoute's. */
   readonly parent?: readonly ParentReading[];
   /** After wind blocks progress, the chart samples at nominal speed. Arrival remains unknown. */
   readonly unreached?: readonly (RouteSampleValues | null)[];

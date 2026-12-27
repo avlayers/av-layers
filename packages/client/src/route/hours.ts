@@ -117,8 +117,9 @@ interface Flight {
   readonly legs: readonly LegWind[];
   /** Average ground speed (m/s) over the reached part of each leg, null for a blocked or unreached leg. */
   readonly legSpeedMps: readonly (number | null)[];
-  /** Distance along the route (m) where wind blocks progress mid-leg. */
+  /** Distance along the route (m) where wind blocks progress mid-leg. A blocked leg start uses a null `legSpeedMps` entry. */
   readonly blockedAtM?: number | null;
+  /** Reached native-cell hazard and missing-data spans traversed independently of chart column spacing. */
   readonly hazardSpans?: readonly RouteHazardSpan[];
   readonly crossedChecksIncomplete?: boolean;
   /** The forcing model's reading at each sample, for nested runs. */
