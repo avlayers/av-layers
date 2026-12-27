@@ -30,7 +30,7 @@ and [name lookup](src/resolve.ts) use the app's [`@av/client`](../../packages/cl
 |---|---|
 | `catalog` | Models, coverage, run times and horizons; which model Auto uses at a place; the glossary of every field and verdict |
 | `resolve` | A launch or town `name`, optionally filtered by two-letter `country`, to candidates with coordinates, available region and country, and attribution |
-| `point` | 1-7 local days at a place: day stars and summary, each daytime hour's verdict, hazards, wind, gust, top of lift, cloudbase, climb, rain, app link for mapped hours |
+| `point` | 1-7 local days at a place: day stars, summary, sunrise and sunset, app link for mapped hours; for one day or on request each hour's verdict, hazards, wind, gust, top of lift, cloudbase, climb, rain, temperature |
 | `find` | The named launches within a radius, ranked for 1-7 days by their flying window, with what kept the others out |
 | `column` | The sounding at a place and hour |
 
@@ -52,10 +52,11 @@ Launches and days it could not read are marked in the answer. The worst search i
 spend cap does not count.
 
 The tools read heights above sea level or model ground. `point` defaults to
-three local days with hours. Ask for `detail: "day"` for summaries alone.
-Auto tries 18:00 then 13:00 local for each day, then the GFS outlook.
-Three-hourly outlook points lack the launch gust check and can only return
-`warning` or `unknown`.
+three local days of summaries; one day, or `detail: "hours"`, lists hours, and
+`include_night: true` lists every hour the run has (two days by default). An
+argument a tool does not take is refused by name. Auto tries 18:00 then 13:00
+local for each day, then the GFS outlook. Three-hourly outlook points lack the
+launch gust check and can only return `warning` or `unknown`.
 
 A forecast day's `run` identifies its entry in `runs`, including the model,
 data age, next cycle and model ground height. Pass both `model` and `run` to

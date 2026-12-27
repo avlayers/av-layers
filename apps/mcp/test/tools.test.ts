@@ -35,7 +35,7 @@ const options = { appOrigin: 'https://windmark.app', now: () => now, signal: new
 describe('point', () => {
   it('answers each local day with its basis, hours and app links, and skips the terrain read', async () => {
     const calls: string[] = [];
-    const answer = await pointForecast(client(calls), { ...place, model: 'gfs', date: '2026-10-30', days: 7 }, options);
+    const answer = await pointForecast(client(calls), { ...place, model: 'gfs', date: '2026-10-30', days: 7, detail: 'hours' }, options);
     expect(answer.place).toMatchObject({ time_zone: 'Europe/Zurich', today: '2026-10-30' });
     expect(answer.not_assessed).toContain('model-agreement');
     expect(calls.some(path => path.includes('/data/'))).toBe(false);
@@ -50,7 +50,7 @@ describe('point', () => {
     expect(hours[0]).not.toHaveProperty('outlook');
     expect(first.summary).toMatchObject({ max_wind_10m_mps: 5, max_lift_top_msl_m: hours[0]!.lift_top_msl_m });
     expect(first.summary.unchecked_hours).toEqual(hours.filter(hour => hour.checked === 'unknown').map(hour => hour.local_time));
-    expect(first.summary.clear_hours).toEqual(hours.filter(hour => hour.checked === 'clear').map(hour => hour.local_time));
+    expect(first.summary.clear_hours).toEqual(hours.filter(hour => hour.checked === 'clear' && !hour.dark).map(hour => hour.local_time));
     expect(first.summary.low_cloud_hours).toEqual(hours.filter(hour => hour.low_cloud).map(hour => hour.local_time));
     if (!first.app_url) throw new Error('missing mapped hour link');
     const link = new URL(first.app_url);
@@ -145,7 +145,7 @@ describe('point', () => {
       layers['cloud-cover-mid']!.value = hour === 8 ? 0.12 : 25;
       layers['cloud-cover-high']!.value = 70;
     };
-    const request = { ...place, model: 'gfs' as const, date: '2026-10-30', days: 7 };
+    const request = { ...place, model: 'gfs' as const, date: '2026-10-30', days: 7, detail: 'hours' as const };
     const later = { ...options, now: () => Date.parse('2026-10-30T06:00:00Z') };
     const calls: string[] = [], dayCalls: string[] = [];
     const full = await pointForecast(client(calls, build, edit), request, later);
@@ -158,7 +158,7 @@ describe('point', () => {
     expect(past).toMatchObject({ past: true, cloud_regime: 'OD', cape_jkg: 3000 });
     expect(od).toMatchObject({ limit: 'gusts', checked: 'warning', cloud_regime: 'OD', cloud_low_pct: 0, cloud_mid_pct: 25, cloud_high_pct: 70, cape_jkg: 0, bl_convergence_mps: -0.03 });
     expect(od).not.toHaveProperty('cloud_capped');
-    expect(cu).toMatchObject({ cloud_regime: 'Cu', cloud_capped: true, cloud_mid_pct: 0.12, cape_jkg: 950 });
+    expect(cu).toMatchObject({ cloud_regime: 'Cu', cloud_capped: true, cloud_mid_pct: 0, cape_jkg: 950 });
     expect(first.summary).toMatchObject({ od_hours: ['07:00'], cu_hours: ['08:00'], cloud_capped_hours: ['08:00'], low_cloud_hours: [],
       max_cloud_low_pct: 0, max_cloud_mid_pct: 25, max_cloud_high_pct: 70, max_cape_jkg: 950, max_bl_convergence_mps: -0.03 });
     expect(daily.days[0]).toMatchObject({ summary: first.summary });
@@ -166,7 +166,7 @@ describe('point', () => {
   });
 
   it('leaves unsupported bands and convergence absent, including a run without profiles', async () => {
-    const request = { ...place, model: 'gfs' as const, date: '2026-10-30', days: 3 };
+    const request = { ...place, model: 'gfs' as const, date: '2026-10-30', days: 3, detail: 'hours' as const };
     const missing = ({ layers }: PointFrame) => {
       for (const id of ['cloud-cover-mid', 'cloud-cover-high', 'bl-convergence', 'cape-jkg']) {
         if (layers[id]) Object.assign(layers[id], { status: 'unavailable', value: null });
@@ -198,7 +198,9 @@ describe('point', () => {
   });
 
   it('reads Auto\'s days past the hourly map from the global model\'s outlook', async () => {
-    const answer = await pointForecast(client(), { ...place, date: '2026-10-30', days: 7 }, options);
+    const calls: string[] = [], answer = await pointForecast(client(calls), { ...place, date: '2026-10-30', days: 7 }, options);
+    // The days are picked together, from one catalogue and one read of the run.
+    for (const path of ['/catalog', '/latest']) expect(calls.filter(call => call.endsWith(path)), path).toHaveLength(1);
     expect(answer.days[0]).toMatchObject({ kind: 'map' });
     expect(answer.days.some(day => day.kind === 'outlook')).toBe(true);
   });
@@ -220,9 +222,44 @@ describe('point', () => {
     expect([...day.summary.clear_hours, ...day.summary.unchecked_hours, ...day.summary.warning_hours].some(time => past.includes(time))).toBe(false);
   });
 
-  it('gives summaries without hours for detail day', async () => {
-    const answer = await pointForecast(client(), { ...place, model: 'gfs', date: '2026-10-30', days: 2, detail: 'day' }, options);
-    expect(answer.days.every(day => !('hours' in day) && 'summary' in day)).toBe(true);
+  it('lists hours for one day, and summaries for more unless asked', async () => {
+    const listed = async (request: object) => (await pointForecast(client(), { ...place, model: 'gfs', date: '2026-10-30', ...request }, options)).days.map(day => 'hours' in day);
+    expect(await listed({ days: 1 })).toEqual([true]);
+    expect(await listed({ days: 1, detail: 'day' })).toEqual([false]);
+    expect(await listed({ days: 2 })).toEqual([false, false]);
+    expect(await listed({ days: 2, detail: 'hours' })).toEqual([true, true]);
+  });
+
+  it('marks dark hours, never calls one clear in the summary, and lists the night when asked', async () => {
+    const stormyNight = ({ layers, validTime }: PointFrame) => {
+      if (layers['sfc-temp-c']) layers['sfc-temp-c'].value = 3.46;
+      if (new Date(validTime).getUTCHours() !== 22 || !layers['star-rating']) return;
+      Object.assign(layers['star-rating'], { status: 'hazard', value: null });
+      layers['star-rating-reason']!.value = reasonCode('storms', 0);
+    };
+    const request = { ...place, model: 'gfs' as const, date: '2026-10-30', days: 1 };
+    const [day, night] = await Promise.all([request, { ...request, include_night: true }].map(async asked => (await pointForecast(client([], build, stormyNight), asked, options)).days[0]!));
+    if (day?.kind !== 'map' || night?.kind !== 'map') throw new Error('no map day');
+    expect(day).toMatchObject({ sunrise: expect.stringMatching(/^0[67]:/), sunset: expect.stringMatching(/^17:/) });
+    const lit = (time: string | null) => time! >= day.sunrise! && time! <= day.sunset!;
+    expect(day.hours!.length).toBe(16);
+    // The run's first hour is 02:00 here.
+    expect(night.hours!.length).toBe(22);
+    for (const hour of night.hours!) expect(!!hour.dark, hour.local_time!).toBe(!lit(hour.local_time));
+    expect(night.hours!.every(hour => hour.temp_c === 3.5)).toBe(true);
+    expect(day.hours!.some(hour => hour.dark && hour.checked === 'clear')).toBe(true);
+    expect(day.summary.clear_hours.length).toBeGreaterThan(0);
+    expect(day.summary.clear_hours.every(lit)).toBe(true);
+    expect(day.summary.max_temp_c).toBe(3.5);
+    expect(night.summary).toEqual(day.summary);
+    // The summary is the day's: the night's own warnings stand beside it.
+    expect(night.night_warning_hours).toEqual(['23:00']);
+    expect(night.night_unchecked_hours).toEqual([]);
+    const early = (await pointForecast(client(), { ...request, date: '2026-11-02', include_night: true }, options)).days[0]!;
+    if (early.kind !== 'outlook') throw new Error('no outlook day');
+    // An outlook night is not checked, and says so; 06:00-21:00 stays the summary's.
+    expect(early.night_unchecked_hours).toEqual(['01:00', '04:00', '22:00']);
+    expect(day).not.toHaveProperty('night_warning_hours');
   });
 });
 
@@ -373,7 +410,7 @@ describe('server', () => {
   });
 
   it('keeps a 7-day answer small enough to compare several places', async () => {
-    const call = { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'point', arguments: { ...place, model: 'gfs', date: '2026-10-30', days: 7 } } };
+    const call = { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'point', arguments: { ...place, model: 'gfs', date: '2026-10-30', days: 7, detail: 'hours' } } };
     const { result } = await read(await handler().fetch(rpc(call)));
     // Bounded per listed hour, so summer days with more hourly-map days stay in proportion.
     const hours = result.structuredContent.days.reduce((sum: number, day: { hours?: unknown[] }) => sum + (day.hours?.length ?? 0), 0);
@@ -393,6 +430,17 @@ describe('server', () => {
       const { result } = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'point', arguments: args } })));
       expect(result.isError).toBe(true);
     }
+  });
+
+  it('refuses an argument a tool does not take by name, with the ones it does', async () => {
+    const cases = { point: { ...place, max_gust: 20 }, column: { ...place, time: '2026-10-30T13:00', height: 2000 }, catalog: { place: 'Woodstock' }, find: { ...place, limit: 3 }, resolve: { name: 'Annecy', near: 5 } };
+    for (const [name, args] of Object.entries(cases)) {
+      const { result } = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name, arguments: args } })));
+      expect(result.isError, name).toBe(true);
+      expect(result.content[0].text).toMatch(/Unknown argument (max_gust|height|place|limit|near): this tool takes /);
+    }
+    const { result } = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'point', arguments: { ...place, include_night: true, detail: 'day' } } })));
+    expect(result.content[0].text).toContain('leave out detail');
   });
 
   it('turns failures into words the assistant can act on, never internals', async () => {

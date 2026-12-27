@@ -67,7 +67,7 @@ const degrees = (deg: number | null | undefined): number | null => deg == null ?
  * One hour as the point card reads it (`pointCardValues`, without the map's 750 m override), plus the app's hour verdict.
  * An outlook hour skips the launch gust check, so it reads clear only as unknown.
  */
-export function hourOf(frame: PointFrame, build: PinnedBuild, timeZone: string, mapFrame: boolean, now: number, card = pointCardValues(frame, build)) {
+export function hourOf(frame: PointFrame, build: PinnedBuild, timeZone: string, mapFrame: boolean, now: number, card = pointCardValues(frame, build), dark = false) {
   const stars = card.stars, cloud = nativeCloud(frame);
   // A storm search cut short at a grid edge leaves the hour unchecked, though the app's verdict ignores it.
   const edge = !!stars?.boundaryIncomplete, verdict = stars ? checkedHour(stars) : 'unknown' as const;
@@ -78,6 +78,7 @@ export function hourOf(frame: PointFrame, build: PinnedBuild, timeZone: string, 
     // The hour the pilot is in stays current until it ends.
     ...(Date.parse(frame.validTime) + 3_600_000 <= now ? { past: true } : {}),
     ...(mapFrame ? {} : { outlook: true }),
+    ...(dark ? { dark: true } : {}),
     checked: (!mapFrame || edge) && verdict === 'clear' ? 'unknown' as const : verdict,
     stars: stars?.status === 'valid' ? stars.stars : null,
     limit: stars?.limit ?? null,
@@ -101,13 +102,14 @@ export function hourOf(frame: PointFrame, build: PinnedBuild, timeZone: string, 
     rain_mm_h: round(value(frame, 'precip-rate'), 1),
     rain_window_h: card.precipWindowH ?? null,
     cloud_total_pct: round(value(frame, 'cloud-cover-total')),
-    ...reading('cloud_low_pct', value(frame, 'cloud-cover-low')),
-    ...reading('cloud_mid_pct', value(frame, 'cloud-cover-mid')),
-    ...reading('cloud_high_pct', value(frame, 'cloud-cover-high')),
+    ...reading('cloud_low_pct', round(value(frame, 'cloud-cover-low'))),
+    ...reading('cloud_mid_pct', round(value(frame, 'cloud-cover-mid'))),
+    ...reading('cloud_high_pct', round(value(frame, 'cloud-cover-high'))),
     ...(cloud.regime ? { cloud_regime: cloud.regime } : {}),
     ...(cloud.capped ? { cloud_capped: true } : {}),
-    ...reading('cape_jkg', value(frame, 'cape-jkg')),
-    ...reading('bl_convergence_mps', value(frame, 'bl-convergence'))
+    ...reading('cape_jkg', round(value(frame, 'cape-jkg'))),
+    ...reading('bl_convergence_mps', round(value(frame, 'bl-convergence'), 2)),
+    ...reading('temp_c', round(value(frame, 'sfc-temp-c'), 1))
   };
 }
 type Hour = ReturnType<typeof hourOf>;
@@ -126,7 +128,7 @@ function summary(listed: readonly Hour[], outlookDay: boolean) {
   return {
     // Hours rated hazard have no stars, so a "hazard" day still shows its window here; rounded like the day's stars.
     stars_by_hour: Object.fromEntries(hours.flatMap(hour => hour.stars === null || hour.local_time === null ? [] : [[hour.local_time, outlookDay ? wholeStars(hour.stars) : hour.stars]])),
-    clear_hours: times(hour => hour.checked === 'clear'),
+    clear_hours: times(hour => hour.checked === 'clear' && !hour.dark),
     unchecked_hours: times(hour => hour.checked === 'unknown'),
     warning_hours: times(hour => hour.checked === 'warning'),
     low_cloud_hours: times(hour => hour.low_cloud === true),
@@ -147,7 +149,8 @@ function summary(listed: readonly Hour[], outlookDay: boolean) {
     max_gust_mps: max(hour => hour.wind_10m.gust_mps),
     max_wind_750m_mps: max(hour => hour.wind_750m_above_model_ground?.mps ?? null),
     max_lift_top_msl_m: max(hour => hour.lift_top_msl_m),
-    max_climb_mps: max(hour => hour.climb_mps)
+    max_climb_mps: max(hour => hour.climb_mps),
+    max_temp_c: max(hour => hour.temp_c)
   };
 }
 
@@ -207,7 +210,10 @@ interface PointRequest extends Place {
   /** Site-local first day, YYYY-MM-DD; today there when absent. */
   readonly date?: string;
   readonly days?: number;
+  /** Hours for one day or with the night, summaries for more, unless said. */
   readonly detail?: 'hours' | 'day';
+  /** Lists the hours of the night too. */
+  readonly include_night?: boolean;
   readonly model?: ModelId | 'auto';
   readonly run?: string;
 }
@@ -216,7 +222,7 @@ interface PointRequest extends Place {
 export async function pointForecast(api: Api, request: PointRequest, options: Options) {
   const place = { lat: request.lat, lon: request.lon }, now = options.now();
   const zone = resolveSiteTimeZone(place.lat, place.lon), timeZone = zone.timeZone, localToday = today(now, timeZone);
-  const first = request.date ?? localToday, count = Math.min(7, Math.max(1, request.days ?? 3));
+  const first = request.date ?? localToday, count = Math.min(7, Math.max(1, request.days ?? (request.include_night ? 2 : 3)));
   const dates: string[] = [first];
   while (dates.length < count) dates.push(nextDay(dates.at(-1)!));
 
@@ -225,10 +231,10 @@ export async function pointForecast(api: Api, request: PointRequest, options: Op
   const fixed = future && asked && !outside ? await pinnedBuild(api, asked, request.run, options.signal) : null;
   const pick = asked ? null : autoPicker(api, place, options.signal, options.now);
   const builds = new Map<string, PinnedBuild>(), byDate = new Map<string, PinnedBuild | null>();
-  for (const date of dates) {
-    const build = date < localToday || outside ? null : fixed ?? await pick!(date, timeZone);
+  const picked = await Promise.all(dates.map(date => date < localToday || outside ? null : fixed ?? pick!(date, timeZone)));
+  for (const [index, build] of picked.entries()) {
     if (build) builds.set(build.manifest.buildId, build);
-    byDate.set(date, build);
+    byDate.set(dates[index]!, build);
   }
   const series = new Map(await Promise.all([...builds].map(async ([id, build]) => {
     const loader = api.pointSeries(build, place, { terrain: false });
@@ -250,10 +256,12 @@ export async function pointForecast(api: Api, request: PointRequest, options: Op
     if (classified.kind === 'dropped') return { ...base, kind: 'dropped' as const };
     const indices = [...classified.map, ...classified.tail].sort((a, b) => a - b);
     const figure = dayStars(indices.map(index => ({ validMs: Date.parse(frames[index]!.validTime), stars: pointHourStars(frames[index]!, build) })), timeZone);
-    // Night hours decide nothing and would triple the answer: listed are daylight and the 06:00-21:00 the day's stars cover.
+    // Night hours decide nothing and would triple the answer: unless asked for, listed are daylight and the 06:00-21:00 the day's stars cover.
     const light = siteDay(date, timeZone, place);
     const listed = indices.filter(index => { const ms = Date.parse(frames[index]!.validTime); return light.daylight(ms) || daytime(ms, timeZone); });
-    const hours = listed.map(index => hourOf(frames[index]!, build, timeZone, mapIds.has(frames[index]!.id), now));
+    const read = (index: number) => hourOf(frames[index]!, build, timeZone, mapIds.has(frames[index]!.id), now, undefined, !light.daylight(Date.parse(frames[index]!.validTime)));
+    const hours = listed.map(read), night = request.include_night ? indices.filter(index => !listed.includes(index)).map(read) : null;
+    const nightly = (checked: Hour['checked']) => night!.flatMap(hour => hour.checked === checked && !hour.past ? hour.local_time ?? [] : []);
     // Today, the stars of the hours not yet over, beside the whole day's.
     const ahead = indices.filter(index => Date.parse(frames[index]!.validTime) + 3_600_000 > now);
     const rated = ahead.some(index => daytime(Date.parse(frames[index]!.validTime), timeZone));
@@ -267,8 +275,10 @@ export async function pointForecast(api: Api, request: PointRequest, options: Op
       stars: whole(figure),
       ...(remaining === undefined ? {} : { stars_rest_of_day: remaining === 'none' ? remaining : whole(remaining) }),
       partial: indices.filter(index => light.daylight(Date.parse(frames[index]!.validTime))).length < expectedDaylight(light, build),
+      ...(light.sun ? { sunrise: localTime(light.sun.sunrise, timeZone), sunset: localTime(light.sun.sunset, timeZone) } : {}),
       summary: summary(hours, classified.kind === 'outlook'),
-      ...(request.detail === 'day' ? {} : { hours }),
+      ...(night ? { night_warning_hours: nightly('warning'), night_unchecked_hours: nightly('unknown') } : {}),
+      ...((request.detail ?? (count === 1 || request.include_night ? 'hours' : 'day')) === 'day' ? {} : { hours: request.include_night ? indices.map(read) : hours }),
       ...appLink(options.appOrigin, build, place, linkHour.validTime)
     };
   });
@@ -333,7 +343,9 @@ const GLOSSARY = {
   stars: '0-5 in half stars: how good the hour is for thermal soaring (climb, top of lift, wind, cloud). Ridge soaring and calm student air need the wind, gust and climb figures instead.',
   day_stars: 'The best hour from 06:00 to 21:00 local, or "hazard" when any of those hours is a hazard hour: summary.stars_by_hour shows the window around it. A number can still have warning or caution hours (storm-ring and wind/gust cautions cap an hour without making it a hazard hour): always read summary.warning_hours, hazard_hours and caution_hours. An outlook day\'s stars are rounded to whole stars.',
   checked: 'clear: every check the star rating makes was made and no hazard fired; it is not "flyable" (that needs stars, wind and climb), advisories such as storm-risk can still apply, and the not_assessed items are outside it. warning: a hazard fired. unknown: a check could not be made (missing_checks), or the hour is an outlook hour.',
-  summary: 'Over the day\'s listed hours not yet past: stars_by_hour (each rated hour\'s stars; hours rated hazard have none, warning hours such as storm-ring keep capped stars), clear_hours (checked clear, 0-star calm hours too), unchecked_hours, warning_hours, low_cloud_hours; hazard_hours, caution_hours and advisory_hours (each hazard, wind/gust caution or advisory and its hours); max_storm_level and the strongest or highest values (max_wind_750m_mps for a launch well above the model\'s ground).',
+  summary: 'Over the day\'s hours in daylight or from 06:00 to 21:00, not yet past: stars_by_hour (each rated hour\'s stars; hours rated hazard have none, warning hours such as storm-ring keep capped stars), clear_hours (checked clear in daylight, 0-star calm hours too), unchecked_hours, warning_hours, low_cloud_hours; hazard_hours, caution_hours and advisory_hours (each hazard, wind/gust caution or advisory and its hours); max_storm_level and the strongest or highest values (max_wind_750m_mps for a launch well above the model\'s ground).',
+  dark: 'The sun is down at that clock time (present only when true): not for flying, whatever checked says, except from sunrise in the hour the sun rises in; clear_hours leaves it out. sunrise and sunset are the place\'s, left out when the local day does not hold a sunrise and then a sunset (far north or south, or a UTC fallback zone): go by dark. The summary covers daylight and 06:00-21:00; with include_night, night_warning_hours and night_unchecked_hours list the other hours a hazard fired in or a check could not be made; an hour not listed is not in that day\'s run, and a model that reaches further may have it.',
+  temp_c: 'Air temperature near the model\'s ground (runs[].model_ground_m), without wind chill. A launch well above that is usually colder, or warmer above an inversion: read column at its height.',
   past: 'The hour is over (present only when true); the summary leaves it out. Today\'s stars cover the whole day; stars_rest_of_day covers the hours not yet over ("none" once 06:00-21:00 is over).',
   time_zone_is_utc_fallback: 'true: the place\'s time zone is unknown, so local_time and the 06:00-21:00 day are UTC; say so.',
   hazards: 'storm (storm_level 1 dry lightning, 2 thunderstorm, 3 thunderstorm with lightning), storm-nearby (a storm or showers within 15 km), storm-ring (a storm or showers within the 30 km ring), showers, rain (1 mm/h or more), gusts (50 km/h or more on v19 runs; 44 km/h on legacy runs), wind-low (38 km/h at 10 m or 50 km/h in the lowest 500 m, 60 km/h when shielded below a capping inversion), wind-aloft (50 km/h unshielded in the near-terrain band up to min(ridge + 500 m, max(usable top, ridge + 300 m)) or in the lower 1000 m above ridge, 45 km/h through the whole column, or 60 km/h when shielded below a capping inversion or at least 1000 m above both terrain and ridge in a deep climb). wind_low_band_peak and wind_climb_band_peak show supporting profile readings in the lowest 500 m or up to the shown lift top. The exact trigger height is unknown. Any one makes the hour a warning; softer wind and gust exceedances appear in cautions.',
