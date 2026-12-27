@@ -3,6 +3,7 @@ import { LOADING, missing, valueOf, type Along, type Reading } from '@av/feed';
 import {
   boxOf,
   flyRoute,
+  GROUND_CELL,
   lengthOf,
   NO_CALL,
   passingAt,
@@ -30,10 +31,9 @@ import { slopeAt } from '../places/slope.ts';
 
 /** The start of the open route. */
 const startNow = (): number => timeOf('route');
-/** Margin around a line that is loaded, world units, and resolution of the ground, m. */
+/** Margin around a line that is loaded, world units. */
 const MARGIN = 60;
-const GRID = 90;
-export const reliefOf = (points: readonly Pos[], grid = GRID): Reading<Relief> =>
+export const reliefOf = (points: readonly Pos[], grid = GROUND_CELL): Reading<Relief> =>
   feed().relief(boxOf(points, MARGIN), grid);
 /** While the line is dragged the forecast stays the one of the line before, so the movement needs no requests. */
 function airOf(points: readonly Pos[]): Reading<Along> {

@@ -2,7 +2,7 @@
  * The 3D view with the sun of the hour. One finger turns, two fingers zoom and move, as does the right mouse button; a tap selects a place. The host supplies a scene; this
  * file connects camera, input and painter.
  */
-import { squareAround, type Box, type Pos, type Relief } from '@av/pilot';
+import { GROUND_CELL, squareAround, type Box, type Pos, type Relief } from '@av/pilot';
 import { clamp, RAD } from '@av/sky/math';
 import type { View } from '../camera.ts';
 import { Gestures, type Point } from '../gestures.ts';
@@ -42,8 +42,7 @@ interface ReliefHost {
   /** After every frame in which the picture covers the flat map. Null when it does not any more: then the flat map takes the input. */
   shows(sight: Sight | null): void;
 }
-/** Metres between heights of the fine and of the wide ground. */
-const FINE_CELL = 110;
+/** Metres between two heights of the wide ground. */
 const WIDE_CELL = 600;
 /** A smaller element has no size yet, px. */
 const MIN_PX = 40;
@@ -210,11 +209,11 @@ export class ReliefView {
   }
 
   /* ---- the picture ---- */
-  /** The wide ground loads first and stands in for the fine one, so there is a picture after half of the tiles. */
+  /** The wide ground loads first and stands in for the fine one, so there is a picture after a third of the tiles. */
   private groundAround(at: Pos): readonly [fine: Relief, wide: Relief] | 'coming' | 'lost' {
     const wide = this.host.relief(squareAround(at, WIDE / 2), WIDE_CELL);
     if (typeof wide === 'string') return wide;
-    const fine = this.host.relief(squareAround(at, FINE / 2), FINE_CELL);
+    const fine = this.host.relief(squareAround(at, FINE / 2), GROUND_CELL);
     return [typeof fine === 'string' ? wide : fine, wide];
   }
   /** The ground of the subject, null while it loads. */

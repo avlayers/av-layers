@@ -1,6 +1,7 @@
 /** Listed launches, any place on the map, and the search. */
 import {
   bareSpot,
+  GROUND_CELL,
   isBare,
   placeId,
   spotOn,
@@ -28,15 +29,13 @@ interface PlacesOptions {
   /** The launches of a view load their terrain after this. */
   readonly landAfter: Promise<unknown>;
 }
-/** Resolution of the terrain at a place, m. */
-const FINE = 30;
 /** Largest view, units, that loads terrain for launches without listed directions, one in eight. The map shows the same tiles there. */
 const NEAR = 700;
 
 export function createPlaces({ requests, base, fetchImpl, relief, landAfter }: PlacesOptions) {
   const load = sitesFrom(base, fetchImpl);
   const rowsIn = createSquares(requests, load);
-  const terrainAt = (at: Pos): Reading<Relief> => relief(squareAround(at, spotReach(at)), FINE);
+  const terrainAt = (at: Pos): Reading<Relief> => relief(squareAround(at, spotReach(at)), GROUND_CELL);
   let isHeld = true;
   void landAfter.then(() => {
     isHeld = false;

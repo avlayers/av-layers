@@ -1,6 +1,6 @@
 /** Commands that go to a search result. */
 import { valueOf } from '@av/feed';
-import { latLon, squareAround, xy, type LatLon, type Pos } from '@av/pilot';
+import { GROUND_CELL, latLon, squareAround, xy, type LatLon, type Pos } from '@av/pilot';
 import { minBy } from '@av/sky/math';
 import { feed } from '../../core/feed.ts';
 import { showMap } from '../../core/navigation.ts';
@@ -21,11 +21,10 @@ function goalIn(text: string): Goal {
   const place = { lat: Number(lat), lon: Number(lon) };
   return { ...place, at: xy(place.lat, place.lon), name: name.join(',') };
 }
-/** The highest ground is searched within this distance of the name of a summit, world units, at this resolution, m. */
+/** The highest ground is searched within this distance of the name of a summit, world units. */
 const BESIDE = 4;
-const GRID = 40;
 function highestNear(at: Pos): Pos {
-  const relief = valueOf(feed().relief(squareAround(at, BESIDE * 2), GRID));
+  const relief = valueOf(feed().relief(squareAround(at, BESIDE * 2), GROUND_CELL));
   const side = 2 * BESIDE + 1;
   const around = Array.from({ length: side * side }, (_, i): Pos => [
     at[0] + (i % side) - BESIDE,

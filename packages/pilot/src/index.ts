@@ -32,7 +32,7 @@ export {
   type Heights
 } from './airspace.ts';
 export { areasOf } from './zoneparts.ts';
-export { gridRelief, type Relief } from './relief.ts';
+export { GROUND_CELL, gridRelief, type Relief } from './relief.ts';
 export { groundCut } from './cut.ts';
 export { homeOf } from './homes.ts';
 export { fillQuantities } from './quantities.ts';

@@ -1,6 +1,6 @@
 /** The ground and the air for the pictures of a place, cached. */
 import { valueOf } from '@av/feed';
-import { boxAround, groundCut, latLon, strainOver, type Spot } from '@av/pilot';
+import { boxAround, GROUND_CELL, groundCut, latLon, strainOver, type Spot } from '@av/pilot';
 import { read, readDay, valleyOf, type Air, type Day, type Hour, type Place, type Strain } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import { zonesOver } from '../core/airspace.ts';
@@ -12,9 +12,8 @@ import { dayHours, hourOf } from '../core/time.ts';
 import { limitsAround } from './zones.ts';
 
 /* ---- the ground ---- */
-/** How far around a launch the ground is read, m, and how fine, m. */
+/** How far around a launch the ground is read, m. */
 const AROUND = 6500;
-const GRID = 75;
 /** Level ground, until the heights have loaded. */
 const level = (alt: number): Pick<Place, 'front' | 'back'> => ({
   front: [
@@ -28,7 +27,7 @@ const level = (alt: number): Pick<Place, 'front' | 'back'> => ({
 });
 const places = new Cache<string, Place>(60);
 export function placeOf(spot: Spot): Place {
-  const relief = valueOf(feed().relief(boxAround(spot.at, AROUND), GRID));
+  const relief = valueOf(feed().relief(boxAround(spot.at, AROUND), GROUND_CELL));
   const zones = valueOf(zonesOver(spot.at)) ?? [];
   const { name, alt, faces, flat, sectors, guessed } = spot;
   const airspace = zones.map(zone => {

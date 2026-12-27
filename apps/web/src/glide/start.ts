@@ -1,15 +1,14 @@
 /** The start of a glide. */
 import { known, valueOf, type Reading } from '@av/feed';
-import { boxAround, isBare, type Pos, type Relief, type Spot } from '@av/pilot';
+import { boxAround, GROUND_CELL, isBare, type Pos, type Relief, type Spot } from '@av/pilot';
 import { feed } from '../core/feed.ts';
 import { S } from '../core/state.ts';
 import { launchAt } from '../core/placeat.ts';
 import { slopeAt } from '../places/slope.ts';
 
-/** Radius and resolution of the ground that is loaded around the start, m. */
+/** Radius of the ground that is loaded around the start, m. */
 export const AROUND = 26_000;
-const GRID = 75;
-export const reliefAround = (at: Pos): Reading<Relief> => feed().relief(boxAround(at, AROUND), GRID);
+export const reliefAround = (at: Pos): Reading<Relief> => feed().relief(boxAround(at, AROUND), GROUND_CELL);
 
 export interface Start {
   readonly at: Pos;

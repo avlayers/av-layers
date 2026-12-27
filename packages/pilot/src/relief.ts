@@ -7,6 +7,9 @@ export interface Relief {
   at(x: number, y: number): number | null;
 }
 
+/** Distance between two heights that is enough for launches, glides and routes, m. The map has the same tiles at its usual scale. */
+export const GROUND_CELL = 80;
+
 /** A regular grid of heights: `cols` by `rows` cells of `size` units. The centre of the first cell is half a cell inside of (`x0`, `y0`). @internal */
 export function gridRelief(grid: {
   readonly x0: number;
