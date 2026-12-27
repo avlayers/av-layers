@@ -53,6 +53,8 @@ export interface Ground {
 /** Canvases from the bottom up. Names and numbers are above the wind trails. */
 const SHEETS = ['colours', 'lines', 'flow', 'top'] as const;
 type Sheet = (typeof SHEETS)[number];
+/** What a frame draws: everything, or only what keeps clear of the panes: marks, names and numbers. */
+export type Parts = 'all' | 'labels';
 /** Something on the map that can be dragged. */
 export type MapDrag = Drag<Pos>;
 interface MapHandlers {
@@ -101,12 +103,14 @@ export class Stage {
   private readonly densities = {} as Record<Sheet, number>;
   private ground: Ground | null = null;
   private frame = 0;
+  /** What the next frame has to draw. */
+  private parts: Parts = 'labels';
   private glide = 0;
   private restTimer: ReturnType<typeof setTimeout> | undefined;
-  private readonly paint: (stage: Stage) => void;
+  private readonly paint: (stage: Stage, parts: Parts) => void;
   private readonly handlers: MapHandlers;
 
-  constructor(view: View, handlers: MapHandlers, paint: (stage: Stage) => void) {
+  constructor(view: View, handlers: MapHandlers, paint: (stage: Stage, parts: Parts) => void) {
     this.view = view;
     this.handlers = handlers;
     this.paint = paint;
@@ -222,8 +226,9 @@ export class Stage {
   }
   /** Pixels a pane covers. */
   cover(by: Pick<Size, 'below' | 'beside' | 'behind'>): void {
+    const { below, beside } = this.size;
     this.size = { ...this.size, ...by };
-    this.redraw();
+    this.request(by.below === below && by.beside === beside ? 'labels' : 'all');
   }
 
   /** Below another view its marks cannot get the focus, and it follows that view also out of its range. */
@@ -233,17 +238,29 @@ export class Stage {
   }
 
   redraw(): void {
+    this.request('all');
+  }
+  private request(parts: Parts): void {
+    if (parts === 'all') this.parts = parts;
     this.frame ||= requestAnimationFrame(() => {
       this.frame = 0;
-      this.draw();
+      this.draw(this.parts);
     });
   }
-  draw(): void {
+  draw(asked: Parts = 'all'): void {
     if (!this.size.w || !this.el.isConnected) return;
-    if (!this.marks.inert) clampView(this.view, this.size, this.range);
-    this.ground?.draw(this.view, this.size);
-    this.paint(this);
+    this.parts = 'labels';
+    const parts = this.clamp() ? 'all' : asked;
+    if (parts === 'all') this.ground?.draw(this.view, this.size);
+    this.paint(this, parts);
     for (const name of SHEETS) this.sheets[name].canvas.hidden = this.blank.has(name);
+  }
+  /** Keeps the view in its range. Returns whether that has moved the map. */
+  private clamp(): boolean {
+    if (this.marks.inert) return false;
+    const { x, y, k } = this.view;
+    clampView(this.view, this.size, this.range);
+    return x !== this.view.x || y !== this.view.y || k !== this.view.k;
   }
   /** Cross-fades a canvas from what it shows now to what it shows next. */
   crossFade(name: Sheet): void {

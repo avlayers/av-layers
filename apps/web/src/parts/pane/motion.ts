@@ -75,7 +75,7 @@ function put(): void {
 function moveTo(to: number): void {
   height = to;
   put();
-  beat();
+  beat('page');
 }
 const px = (value: number): string => `${Math.max(0, value).toFixed(1)}px`;
 function putBeside(body: HTMLElement): void {
@@ -140,7 +140,7 @@ function zoomTo(span: Span): void {
     durations.days,
     share => {
       zoom = mix(from, ZOOMS[span], share);
-      beat();
+      beat('page');
     },
     undefined,
     share => 1 - (1 - share) ** 2.2

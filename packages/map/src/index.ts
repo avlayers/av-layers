@@ -25,6 +25,6 @@ export { strokeOn, textWidth, trace, writeOn } from './pen.ts';
 export { Room, type Covers, type Rect } from './room.ts';
 export { landPicture } from './land.ts';
 export { createSheet } from './sheet.ts';
-export { Stage, type Credit, type Ground, type MapDrag, type Photo } from './stage.ts';
+export { Stage, type Credit, type Ground, type MapDrag, type Parts, type Photo } from './stage.ts';
 export { peaks, spread, type Value } from './values.ts';
 export { drawBarb } from './winds.ts';

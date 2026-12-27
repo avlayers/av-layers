@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { Stage, type Ground } from './stage.ts';
+import { Stage, type Ground, type Parts } from './stage.ts';
 
 /** A pen that draws nothing. */
 const penOn = (canvas: HTMLCanvasElement) =>
@@ -17,7 +17,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 /** A map of 400 by 400 px, and a finger on it. */
-function openMap({ isStill = false, paint = (_: Stage): void => {} } = {}) {
+function openMap({ isStill = false, paint = (_: Stage, _parts: Parts): void => {} } = {}) {
   const handlers = {
     tap: vi.fn(),
     longPress: vi.fn(),
@@ -66,6 +66,28 @@ it('shows only the canvases that have a drawing', () => {
     ['colours', 'top'],
     []
   ]);
+});
+it('draws only the labels again for a pane beside the map, which stays in place', () => {
+  const drawn: Parts[] = [];
+  const { stage } = openMap({ paint: (_, parts) => void drawn.push(parts) });
+  const partsAfter = (change: () => void): readonly Parts[] => {
+    drawn.length = 0;
+    change();
+    vi.advanceTimersByTime(20);
+    return [...drawn];
+  };
+  const pane = (right: number, below = 0): void => stage.cover({ below, beside: 0, behind: { left: 0, right } });
+  pane(0);
+  vi.advanceTimersByTime(20);
+  expect(partsAfter(() => pane(100))).toEqual(['labels']);
+  expect(partsAfter(() => pane(200, 80))).toEqual(['all']);
+  expect(
+    partsAfter(() => {
+      pane(100, 80);
+      stage.redraw();
+      pane(50, 80);
+    })
+  ).toEqual(['all']);
 });
 it('sets the scale of a canvas that nobody clears again when the land arrives, which resets it', () => {
   const scaled: (string | undefined)[] = [];

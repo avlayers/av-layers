@@ -79,7 +79,7 @@ export class Pages {
     animate(`grow-${this.bar}`, durations.page, share => {
       growth.share = share;
       if (share === 1 && this.growth === growth) this.growth = null;
-      beat();
+      beat('page');
     });
   }
 

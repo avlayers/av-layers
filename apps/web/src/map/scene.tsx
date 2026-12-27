@@ -10,6 +10,7 @@ import {
   viewBounds,
   writeNames,
   type Covers,
+  type Parts,
   type Rect,
   type Stage
 } from '@av/map';
@@ -141,7 +142,7 @@ function isOn(stage: Stage, at: Pos): boolean {
   const [, floor] = edges(stage.size);
   return x > from - RIM && x < to + RIM && y > 4 && y < floor + RIM;
 }
-export function paint(stage: Stage): void {
+export function paint(stage: Stage, parts: Parts): void {
   const { w, h } = stage.size;
   setView('map', {
     box: stage.bounds(OUTSIDE),
@@ -158,7 +159,7 @@ export function paint(stage: Stage): void {
   if (isMapCovered()) return;
   const { onLand, onColours } = stylesNow();
   const tool = openTool();
-  paintSheets(stage);
+  if (parts === 'all') paintSheets(stage);
 
   /* room is given to the marks of the open pane first, then to launches, other marks, names and numbers */
   const room = new Room(covers);

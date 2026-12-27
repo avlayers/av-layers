@@ -3,21 +3,24 @@
  * or only the parts that follow a movement (`beat`).
  */
 type Step = (now: number) => void;
+/** Where something moves: only on the page, such as the pane, or also on the map. */
+type Place = 'page' | 'map';
+type Follow = (place: Place) => void;
 let steps: Step[] = [];
 let isScheduled = false;
 let needsDraw = false;
-let needsBeat = false;
+let beats: Place | null = null;
 let draw: () => void = () => {};
-const followers = new Set<() => void>();
+const followers = new Set<Follow>();
 
 const hasFrames = (): boolean => typeof requestAnimationFrame === 'function';
 /** Draws without waiting for the frame. iOS opens the keyboard only for a field that gets the focus within the event of the tap. */
 export function drawNow(): void {
-  const [whole, parts] = [needsDraw, needsBeat];
+  const [whole, place] = [needsDraw, beats];
   needsDraw = false;
-  needsBeat = false;
+  beats = null;
   if (whole) draw();
-  else if (parts) for (const follow of followers) follow();
+  else if (place) for (const follow of followers) follow(place);
 }
 function frame(now: number): void {
   const due = steps;
@@ -27,7 +30,7 @@ function frame(now: number): void {
     drawNow();
   } finally {
     isScheduled = false;
-    if (steps.length || needsDraw || needsBeat) schedule();
+    if (steps.length || needsDraw || beats) schedule();
   }
 }
 function schedule(): void {
@@ -44,12 +47,12 @@ export function render(): void {
   needsDraw = true;
   schedule();
 }
-export function beat(): void {
-  needsBeat = true;
+export function beat(place: Place = 'map'): void {
+  if (beats !== 'map') beats = place;
   schedule();
 }
 /** Calls back for every `beat`. Returns a function that stops it. */
-export function onBeat(follow: () => void): () => void {
+export function onBeat(follow: Follow): () => void {
   followers.add(follow);
   return () => {
     followers.delete(follow);

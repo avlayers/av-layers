@@ -73,7 +73,9 @@ function create(): Stage {
     redraw: () => made.redraw()
   });
   onCover(follow);
-  onBeat(() => made.redraw());
+  onBeat(place => {
+    if (place === 'map') made.redraw();
+  });
   void createGround?.(landNow()).then(ground => {
     made.use(ground);
     shown = null;

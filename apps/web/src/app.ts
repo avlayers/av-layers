@@ -73,7 +73,7 @@ export function start({ root, feed, ground, begin, settled = Promise.resolve() }
   S.t = startHour(false);
   begin?.();
   setDraw(() => drawApp(root));
-  onTrend(beat);
+  onTrend(() => beat('page'));
   listen(root);
   listenBack();
   whenIdle(() => void import('./shell/keys.ts').then(({ listenKeys }) => listenKeys(root)));

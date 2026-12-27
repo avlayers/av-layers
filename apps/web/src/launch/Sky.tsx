@@ -50,7 +50,7 @@ beforeDraw(() => {
   pan = start;
   animate('spin', durations.day + durations.perDay * Math.min(3, Math.abs(moved)), share => {
     pan = start * (1 - share);
-    beat();
+    beat('page');
   });
 });
 

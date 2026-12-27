@@ -114,7 +114,7 @@ export class Rail {
     this.goal = page;
     animate(this.pan, durations.day + durations.perDay * Math.min(3, Math.abs(from - page)), share => {
       this.off = mix(from, page, share);
-      beat();
+      beat('page');
     });
   }
   marker(): string {
@@ -199,12 +199,12 @@ export class Rail {
         this.off = mix(off, open, share);
         this.mark = mix(mark, hour, share);
         last.x = mix(from, goal, share);
-        beat();
+        beat('page');
       },
       () => {
         this.drag = null;
         this.mark = hour;
-        beat();
+        beat('page');
       }
     );
   }
@@ -215,7 +215,7 @@ export class Rail {
     const [span, mark] = markOf(this.pages.bars(open));
     const x = (open + 0.5) * this.tabW + 4;
     this.bubble = { x, name: barsName(this.id), words: `${short} ${number}${span}`, mark };
-    beat();
+    beat('page');
   }
 }
 /** The best hours of a day, and their verdict. */
