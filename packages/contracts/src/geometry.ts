@@ -9,6 +9,7 @@ export const ROTATED_GRID_FIELDS = ['kind', 'width', 'height', 'earthRadiusM', '
 export type GeographicBounds = readonly [west: number, south: number, east: number, north: number];
 interface GridPoint { x: number; y: number }
 export interface GeographicPoint { lat: number; lon: number }
+
 const RAD = Math.PI / 180;
 
 /** MapLibre's Earth radius (`LngLat.distanceTo`), the one radius every route and map distance uses. */

@@ -142,6 +142,10 @@ export const CONVERGENCE_SWATCH_TOP = 1.46, CONVERGENCE_SWATCH_NEUTRAL = 0.1;
 export const CONVERGENCE_LINE_MAX_SPACING_M = 12_000;
 /** The swatch's top in m/s on a grid of `spacingM` metres: what a line at that resolution reaches. */
 export const convergenceTopMps = (spacingM: number): number => spacingM <= 4500 ? CONVERGENCE_SWATCH_TOP : spacingM <= CONVERGENCE_LINE_MAX_SPACING_M ? 0.5 : 0.2;
+/** m/s of `bl-convergence` per swatch unit on a grid of `spacingM` metres: the swatch and its lines scale to what a line there reaches. */
+export const convergenceScale = (spacingM: number): number => convergenceTopMps(spacingM) / CONVERGENCE_SWATCH_TOP;
+/** `bl-convergence` levels, in swatch units (`convergenceScale`), traced as Convergence lines: thin, then bold. */
+export const CONVERGENCE_LINE_LEVELS = [0.49, 0.87] as const;
 export const isConvergenceLayer = (layer: string): layer is (typeof CONVERGENCE_LAYER_IDS)[number] => (CONVERGENCE_LAYER_IDS as readonly string[]).includes(layer);
 /** Star rating layers: stars, and the limiting factor with weather flags (`decodeStarReason` in `@av/soaring`). */
 export const STAR_RATING_LAYER_IDS = ['star-rating', 'star-rating-reason'] as const;

@@ -1,6 +1,6 @@
 import { gridSpacingM, type Grid } from '@av/contracts/geometry';
 import type { PinnedBuild } from '@av/client';
-import { CONVERGENCE_SWATCH_TOP, convergenceTopMps, type LayerId } from '@av/contracts/layers';
+import { CONVERGENCE_LINE_LEVELS, convergenceScale, type LayerId } from '@av/contracts/layers';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { FIELD_ENCODINGS } from '@av/contracts/wind-data';
 import { themeOption, type MapTheme } from '../themes/registry';
@@ -105,7 +105,6 @@ const CONVERGENCE_BANDS: readonly Band[] = [
   { from: 1.46, color: '#5A0A22', alpha: 245 }
 ];
 const CONVERGENCE_RANGE = [-0.6, 1.6] as const, CONVERGENCE = bandStops(CONVERGENCE_BANDS, CONVERGENCE_RANGE);
-const convergenceScale = (spacingM: number) => convergenceTopMps(spacingM) / CONVERGENCE_SWATCH_TOP;
 
 const CONVERGENCE_VEIL = [120, 130, 145, 30] as const;
 
@@ -216,7 +215,7 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   // A Field; its lines also draw over any Field as Convergence lines.
   'bl-convergence': { shortName: 'Convergence', scalar: {
     range: CONVERGENCE_RANGE, stops: { stone: CONVERGENCE, chart: CONVERGENCE, classic: CONVERGENCE, slate: CONVERGENCE }, bands: CONVERGENCE_BANDS,
-    scale: convergenceScale, veil: { stone: CONVERGENCE_VEIL, chart: CONVERGENCE_VEIL, classic: CONVERGENCE_VEIL, slate: CONVERGENCE_VEIL }, positiveWhenCoarse: true, lines: [0.49, 0.87],
+    scale: convergenceScale, veil: { stone: CONVERGENCE_VEIL, chart: CONVERGENCE_VEIL, classic: CONVERGENCE_VEIL, slate: CONVERGENCE_VEIL }, positiveWhenCoarse: true, lines: CONVERGENCE_LINE_LEVELS,
     help: 'Rising and sinking air, terrain flow and wave removed'
   }, sky: { cloud: 0.5, rainFill: 0 } },
   'bl-terrain-w': {},
