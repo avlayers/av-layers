@@ -572,6 +572,12 @@
     overflow: hidden;
     line-height: var(--wm-values);
   }
+  /* it stays while its chart scrolls */
+  [data-scroll] .values {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
   .values b {
     font-weight: var(--wm-weight-heavy);
   }

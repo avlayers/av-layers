@@ -11,7 +11,8 @@ import { SlideGesture } from './slidegesture.ts';
 /** What the touch moves. A list is scrolled by the browser. */
 type Target = 'unknown' | 'pane' | 'list' | 'none';
 
-const scrollerOf = (el: Element): HTMLElement | null => {
+/** The list around an element, if it has more than it shows. */
+export const scrollerOf = (el: Element): HTMLElement | null => {
   const list = el.closest<HTMLElement>('[data-scroll]');
   return list && list.scrollHeight > list.clientHeight + 2 ? list : null;
 };

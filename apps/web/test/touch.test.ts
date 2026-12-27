@@ -51,6 +51,15 @@ describe('a chart', () => {
     expect(during).not.toBe(first);
     expect([values(), height() > S.site!.alt, S.t > NOON]).toEqual([during, true, true]);
   });
+  it('in a page that scrolls takes a tap, but not the finger that scrolls', async () => {
+    await open('open:elfer', 'page:sounding', 'step');
+    Object.defineProperty(find('.story'), 'scrollHeight', { value: 3000 });
+    const sounding = find('[data-slide^=column]');
+    finger(sounding).down(200, 600).to(200, 580).to(200, 400).up();
+    expect(S.probe).toBeNull();
+    finger(sounding).down(200, 400).up();
+    expect(S.probe).toBeGreaterThan(S.site!.alt);
+  });
   it('of three days has the hour that is touched', async () => {
     await open('open:elfer', 'page:windgram', 'span:3');
     finger(find('[data-slide^=sky]')).down(380, 300).up();

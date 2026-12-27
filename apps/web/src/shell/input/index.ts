@@ -10,7 +10,7 @@ import { onStoryScroll } from '../../parts/pane/index.ts';
 import { isOnMap, isStray, rememberTap } from './doubletap.ts';
 import type { Gesture } from './gesture.ts';
 import { endHold, hideSoon, hover, leaveHold, moveHold, startHold, wasHold } from './hold.ts';
-import { PaneGesture } from './panegesture.ts';
+import { PaneGesture, scrollerOf } from './panegesture.ts';
 import { SlideGesture } from './slidegesture.ts';
 
 let gesture: Gesture | null = null;
@@ -34,6 +34,11 @@ function slideAt(event: PointerEvent): HTMLElement | null {
   const isOnButton = button !== null && button !== slide && slide.contains(button);
   return isOnButton && !slider.pullOnly ? null : slide;
 }
+/** Vertical movements scroll the list around the slider, or move the pane. */
+function needsDirection({ pointerType }: PointerEvent, slide: HTMLElement, isOnPane: boolean): boolean {
+  const isFinger = pointerType !== 'mouse';
+  return (isFinger && scrollerOf(slide) !== null) || ((isFinger || isOnPane) && !!sliderOf(slide)?.[0].sideways);
+}
 function finish(event: PointerEvent | null): void {
   const last = gesture;
   gesture = null;
@@ -50,9 +55,7 @@ function down(event: PointerEvent): void {
   startHold(event);
   const slide = slideAt(event);
   const isOnPane = !isWide() && (event.target as Element).closest('[data-pane]') !== null;
-  /* vertical movements scroll or move the pane */
-  const needsDirection = isOnPane || event.pointerType !== 'mouse';
-  if (slide && !(needsDirection && sliderOf(slide)![0].sideways)) gesture = SlideGesture.start(slide, event);
+  if (slide && !needsDirection(event, slide, isOnPane)) gesture = SlideGesture.start(slide, event);
   else if (slide || isOnPane) gesture = new PaneGesture(event, slide);
 }
 function move(event: PointerEvent): void {
