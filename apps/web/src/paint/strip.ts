@@ -4,7 +4,7 @@ import { drawing } from '@av/sky/svg';
 import { drawnScale } from '@av/tokens';
 import { blankAt, hatch } from '@av/ui';
 import { liftIn, type Bars } from '../core/bar.ts';
-import { hills, hourNumbers, NUMBERS, signs, verdicts, type Row } from './hills.ts';
+import { barNumbers, hills, NUMBERS, signs, verdicts, type Row } from './hills.ts';
 import { weather } from './weather.ts';
 
 /** Width of the line of the verdict in a list, and in a shared picture, px. */
@@ -55,7 +55,7 @@ export function numberedStrip(bars: Bars, w: number, h: number, marked?: number)
     hills(bars, row) +
     verdicts(bars, row, LINE.shared / 2) +
     signs(bars, row, { label: letters + 2, foot: NUMBERS }) +
-    hourNumbers(bars, hour, row.floor - 4, 'xs', marked);
+    barNumbers(bars, hour, { y: row.floor - 4, size: 'xs', now: marked });
   return drawing('strip', { width: w, height: h }, art);
 }
 interface BlankStyle {

@@ -77,7 +77,7 @@ function Panel() {
   }, []);
   return (
     <div class="panel">
-      {pane && !view?.fixed && (
+      {pane && !view?.isAlone && (
         <button class="grab" data-pane data-act="lower" aria-label={grabName(view)}>
           <i />
         </button>
@@ -87,7 +87,7 @@ function Panel() {
           <Safe>{view && <view.Body w={paneWidth()} />}</Safe>
         </div>
       </div>
-      <Safe>{!view?.timeless && <TimeBar />}</Safe>
+      <Safe>{!view?.isAlone && <TimeBar />}</Safe>
     </div>
   );
 }

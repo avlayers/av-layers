@@ -127,24 +127,38 @@ export function signs(bars: Bars, row: Row, { label = 0, tail = 0, foot = 0 }: S
 }
 
 /** What the number of an hour is on: a solid hill, a pale one, or the ground. */
-export function groundOf(bar: Bar) {
+function groundOf(bar: Bar) {
   if (!isHill(bar)) return { on: 'ground' };
   return bar.isRough || bar.climb === null ? { on: 'pale' } : { lift: bandOf(bar), on: 'hill' };
 }
-/** The number of each hour, on the hill or on the ground. `marked` is the current one. */
-export function hourNumbers(bars: Bars, w: number, y: number, size: DrawnSize, marked?: number): string {
+interface HourNumber {
+  readonly hour: number;
+  readonly x: number;
+  /** The hour that it is on. Without one it is on paper. */
+  readonly bar?: Bar | undefined;
+}
+interface NumbersStyle {
+  /** Their baseline, px. */
+  readonly y: number;
+  readonly size: DrawnSize;
+  /** The current hour, which is on a chip. */
+  readonly now?: number | undefined;
+}
+export function hourNumbers(numbers: readonly HourNumber[], { y, size, now }: NumbersStyle): string {
   const high = drawnScale[size];
-  return bars
-    .map((bar, i) => {
-      const x = (i + 0.5) * w;
-      const now = marked === firstHour() + i;
-      const box = { x: x - high, y: y - high - 1, width: high * 2, height: high + 5, round: 5 };
-      const number = words('hour-number', x, y, String(firstHour() + i), {
-        size,
-        anchor: 'middle',
-        ...(now ? { now } : groundOf(bar))
-      });
-      return (now ? rect('time-chip', box) : '') + number;
+  return numbers
+    .map(({ hour, x, bar }) => {
+      const isNow = hour === now;
+      const chip = { x: x - high, y: y - high - 1, width: high * 2, height: high + 5, round: 5 };
+      const look = isNow ? { now: true } : bar && groundOf(bar);
+      const number = words('hour-number', x, y, String(hour), { size, anchor: 'middle', ...look });
+      return (isNow ? rect('time-chip', chip) : '') + number;
     })
     .join('');
 }
+/** The numbers of all hours of a day, each `w` px wide. */
+export const barNumbers = (bars: Bars, w: number, style: NumbersStyle): string =>
+  hourNumbers(
+    bars.map((bar, i) => ({ hour: firstHour() + i, x: (i + 0.5) * w, bar })),
+    style
+  );

@@ -9,6 +9,7 @@ import { endScrub, scrubTo, startScrub } from '../core/clockwork.ts';
 import { S } from '../core/state.ts';
 import { barHour, dayHours, dayOf, hourAtOffset, hourIndex, hourOf, offsetOf } from '../core/time.ts';
 import { slider, type Slider, type Touch } from '../core/touch.ts';
+import { hourNumbers } from './hills.ts';
 import { runsOf, type Run } from './runs.ts';
 import { EDGE, GUTTER, SCALE_H } from './sheet.ts';
 
@@ -87,15 +88,9 @@ export function chart(w: number, h: number, draw: (hours: Hours) => string, styl
 /** The hours below a chart, for a wide screen, where the time bar is elsewhere. */
 export function hourScale(w: number): string {
   const { at } = hoursOn(w);
-  const now = barHour(S.t);
-  const number = (hour: number): string => {
-    const x = at(hour);
-    const isNow = hour === now;
-    const chip = isNow ? rect('time-chip', { x: x - 14, y: 4, width: 28, height: 19, round: 6 }) : '';
-    return chip + words('hour-number', x, 18.5, String(hour), { size: 'sm', anchor: 'middle', now: isNow });
-  };
-  const sheet = { width: w, height: SCALE_H, label: 'Hours' };
-  return drawing('chart', sheet, dayHours().map(number).join(''), { slide: `chart:${w}` });
+  const numbers = dayHours().map(hour => ({ hour, x: at(hour) }));
+  const art = hourNumbers(numbers, { y: 18.5, size: 'sm', now: barHour(S.t) });
+  return drawing('chart', { width: w, height: SCALE_H, label: 'Hours' }, art, { slide: `chart:${w}` });
 }
 
 /* ---- lines ---- */

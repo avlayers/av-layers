@@ -12,7 +12,7 @@ const HEAD = 30;
 /** On flat ground the lowest hundred metres get more room. */
 const FLAT_POWER = 0.56;
 /** Hours that decide how high the lift of a day goes. */
-const MIDDAY = [12, 14, 16] as const;
+const HIGHEST = [12, 14, 16] as const;
 /** Free space above the lift and above a cumulus, of which this much is in the picture, m. */
 const OVER = { lift: 420, cloud: 100 };
 const CLOUD = 700;
@@ -41,7 +41,7 @@ export function scaleOf(spot: Spot): Scale {
   const place = placeOf(spot);
   const lo = spot.flat ? spot.alt : Math.min(valleyOf(place), spot.alt - 150);
   const days = Array.from({ length: DAYS }, (_, day) => day * 24);
-  const hours = days.flatMap(midnight => MIDDAY.flatMap(hour => hourAt(spot, midnight + hour) ?? []));
+  const hours = days.flatMap(midnight => HIGHEST.flatMap(hour => hourAt(spot, midnight + hour) ?? []));
   const hi = Math.max(spot.alt + 1250, lo + 2300, ...hours.map(peakOf));
   return { lo, hi: Math.ceil(hi / 100) * 100, flat: isTowField(spot) };
 }

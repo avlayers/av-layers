@@ -53,9 +53,9 @@ function rowText({ call }: Day['here'], { name, ids, value }: OwnRow): string {
 export function meteogram(spot: Spot, w: number): string {
   const day = dayOf(S.t);
   const assessments = assessDay(spot, day);
-  const now = nowOn(w);
-  const here = assessments[now.i]!;
-  const input = { spot, midnight: day * 24, assessments, here, w, hours: hoursOn(w) };
+  const { i: now, x } = nowOn(w);
+  const here = assessments[now]!;
+  const input = { spot, midnight: day * 24, assessments, here, now, w, hours: hoursOn(w) };
   const rows = MAKERS.flatMap(({ make, ids }): OwnRow[] => {
     const row = make(input, ids);
     return row ? [{ ...row, ids }] : [];
@@ -71,7 +71,7 @@ export function meteogram(spot: Spot, w: number): string {
       row.draw(top) +
       path('row-line', `M${GUTTER} ${f(top + high + TO_LINE)}H${w - EDGE}`);
     const style = { verdict: checkOf(here.call, ids)?.verdict, w };
-    return { art, number: value ? valueAt(now.x, top + base, value, style) : '' };
+    return { art, number: value ? valueAt(x, top + base, value, style) : '' };
   });
   return chart(w, y - 2, () => drawn.map(({ art }) => art).join(''), {
     label: `Meteogram at ${format().clock(S.t)}: ${rows.map(row => rowText(here, row)).join('; ')}`,

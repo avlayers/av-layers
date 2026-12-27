@@ -11,7 +11,7 @@ import { assess } from '../../core/assessment.ts';
 import { dayLabel } from '../../core/clock.ts';
 import { cursorOver } from '../../core/cursor.ts';
 import { format, heightText } from '../../core/format.ts';
-import { dayHours } from '../../core/time.ts';
+import { dayHours, MIDDAY } from '../../core/time.ts';
 import { airOfDay, placeOf, strainAt } from '../place.ts';
 import { ring, timeLine } from '../sheet.ts';
 import type { Camera, Shot } from './camera.ts';
@@ -72,8 +72,7 @@ function bestOf(spot: Spot, day: number): Best | null {
 }
 /** The hours with a number on three days, if the days have them. */
 const HOURS = [9, 12, 15, 18];
-/** The hour of the wind on three days, and the least distance of its marks from the number, px. */
-const MIDDAY = 13;
+/** Least distance of the wind at midday from the number of the highest top, px. */
 const WIND_BESIDE = 16;
 /** Baseline of the name of a day, and its distance and that of the climb rate from the edges of the day, px. */
 const NAME = { y: 15, beside: 4 };

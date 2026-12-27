@@ -28,11 +28,10 @@ interface Lines {
   readonly value: (here: readonly (number | null)[]) => Value;
 }
 function linesRow(day: Day, { icon, name, high, least, lines, textOf, value }: Lines) {
-  const { hours, assessments, here } = day;
+  const { hours, now } = day;
   const known = lines.flatMap(({ values }) => values).filter(one => one !== null);
   if (!known.length) return blankRow(day, icon, name);
   const [lo, hi] = [Math.min(...known), Math.max(...known)];
-  const now = assessments.indexOf(here);
   const shown = value(lines.map(({ values }) => values[now] ?? null));
   const base = high - 2;
   return {

@@ -21,7 +21,7 @@ import { S } from '../core/state.ts';
 import { dayHours, dayOf, DAYS, firstHour, hourAtOffset, hourOf, lastHour, offsetOf } from '../core/time.ts';
 import { slider, type Touch } from '../core/touch.ts';
 import { trendOf, type Trend } from '../core/trend.ts';
-import { groundOf, hillAt, hills, NUMBERS, signs, verdicts, type Tall } from '../paint/hills.ts';
+import { hillAt, hills, hourNumbers, NUMBERS, signs, verdicts, type Tall } from '../paint/hills.ts';
 import { weather } from '../paint/weather.ts';
 import { useBeat, useWidth } from '../parts/hooks.ts';
 import { goneArt, markerArt, nowStep, passingArt } from './art.ts';
@@ -66,14 +66,12 @@ function nameArt(x: number, day: number, isOpen: boolean, turn: Trend): string {
 const numbered = (hour: number): readonly number[] =>
   (hour < WIDE_HOUR ? FEW : MANY).filter(at => Math.abs(at - hourOf(S.t)) * hour > COVERED);
 const numbersArt = (bars: Bars, x: number, hour: number): string =>
-  numbered(hour)
-    .flatMap(at => {
-      const bar = bars[dayHours().indexOf(at)];
-      if (!bar) return [];
-      const look = { size: 'xs', anchor: 'middle', ...groundOf(bar) } as const;
-      return words('hour-number', x + offsetOf(at) * hour, FLOOR - 4, String(at), look);
-    })
-    .join('');
+  hourNumbers(
+    numbered(hour)
+      .filter(at => dayHours().includes(at))
+      .map(at => ({ hour: at, x: x + offsetOf(at) * hour, bar: bars[at - firstHour()] })),
+    { y: FLOOR - 4, size: 'xs' }
+  );
 
 function daysArt(days: readonly DayView[], w: number, first: number, open: number): string {
   const { day: dayW, hour, left } = measuresOf(w);

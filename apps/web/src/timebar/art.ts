@@ -6,7 +6,7 @@ import type { Bars } from '../core/bar.ts';
 import { nowT } from '../core/clock.ts';
 import { format } from '../core/format.ts';
 import { dayOf, hourOf, offsetOf } from '../core/time.ts';
-import { hills, hourNumbers, NUMBERS, signs, verdicts, type Row } from '../paint/hills.ts';
+import { barNumbers, hills, NUMBERS, signs, verdicts, type Row } from '../paint/hills.ts';
 import { weather } from '../paint/weather.ts';
 import { wing } from '../paint/wing.ts';
 import { FLOOR, HIGH, LINE, small, TAB_FLOOR, TAB_H, tall } from './measures.ts';
@@ -16,12 +16,12 @@ export function dayArt(bars: Bars, w: number, day: number, blank: string | null)
   const hour = w / bars.length;
   const row: Row = { x0: 0, w: hour, floor: FLOOR, tall };
   const hours = blank
-    ? blankAt(blank, { x: 0, y: 2, width: w, height: 24 }) + hourNumbers(bars, hour, FLOOR - 2, 'xs')
+    ? blankAt(blank, { x: 0, y: 2, width: w, height: 24 }) + barNumbers(bars, hour, { y: FLOOR - 2, size: 'xs' })
     : weather(bars, 0, hour, 0, FLOOR) +
       hills(bars, row) +
       verdicts(bars, row, LINE) +
       signs(bars, row, { foot: NUMBERS }) +
-      hourNumbers(bars, hour, FLOOR - 4, 'xs');
+      barNumbers(bars, hour, { y: FLOOR - 4, size: 'xs' });
   const now = nowT();
   const over = clamp(offsetOf(hourOf(now)) * hour, 0, w);
   return hours + (day === dayOf(now) ? goneArt({ width: over, height: HIGH }) : '');

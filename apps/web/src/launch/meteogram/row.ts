@@ -1,4 +1,4 @@
-/** The rows of the checks chart. */
+/** The rows of the meteogram. */
 import type { CheckId, Spot } from '@av/pilot';
 import { NO_DATA, shapes } from '@av/sky';
 import { circle, rect, words } from '@av/sky/svg';
@@ -16,8 +16,9 @@ export interface Day {
   /** Midnight in hours of the app's clock. */
   readonly midnight: number;
   readonly assessments: readonly Assessment[];
-  /** The current hour. */
+  /** The current hour, and its index in the day. */
   readonly here: Assessment;
+  readonly now: number;
   readonly w: number;
   readonly hours: Hours;
 }
@@ -68,13 +69,12 @@ interface NumbersStyle {
 }
 /** A number for every hour that has room beside the others and beside the value, with its baseline at `y`. */
 export function hourNumbers(
-  { hours, assessments, here }: Day,
+  { hours, now }: Day,
   y: number,
   texts: readonly (string | null)[],
   { value, isSecond = false }: NumbersStyle
 ): string {
   const shown = spread(texts, hours.wide);
-  const now = assessments.indexOf(here);
   const half = value ? valueWidth(value) / 2 + BESIDE : 0;
   const isBeside = (text: string, i: number): boolean =>
     Math.abs(i - now) * hours.wide >= half + shapes.widthOf(text, 'xs') / 2;

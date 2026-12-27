@@ -10,12 +10,8 @@ export interface PaneView {
   /** Further buttons over the map: below the search, and above the pane on the left. */
   readonly Corner?: ComponentType;
   readonly Left?: ComponentType;
-  /** The map has no other buttons and no legend. */
+  /** Nothing else is on the screen: no other buttons, no legend and no time bar. It has one height. */
   readonly isAlone?: true;
-  /** Without the time bar. */
-  readonly timeless?: true;
-  /** Its height cannot be changed. */
-  readonly fixed?: true;
   /** A part of it scrolls, not the whole pane. */
   readonly scrolls?: true;
   /** It also rests at half height, or with its head only. */

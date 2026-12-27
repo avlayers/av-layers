@@ -24,7 +24,7 @@ interface BarsStyle extends Pick<Row, 'high' | 'icon' | 'name' | 'legend'> {
   readonly foot?: number;
 }
 export function barsRow(day: Day, { limit, windOf, textOf, ids, head = 0, foot: below = 0, ...row }: BarsStyle): Row {
-  const { assessments, here, w, hours } = day;
+  const { assessments, now, w, hours } = day;
   const { high } = row;
   const winds = assessments.map((assessment, i) => windOf(assessment, dayHours()[i]!));
   const max = windScale(
@@ -35,7 +35,7 @@ export function barsRow(day: Day, { limit, windOf, textOf, ids, head = 0, foot: 
   const width = hours.wide - 4;
   return {
     ...row,
-    value: textOf(winds[assessments.indexOf(here)] ?? null),
+    value: textOf(winds[now] ?? null),
     base: middleOf(high),
     draw(y) {
       const foot = y + high - below;

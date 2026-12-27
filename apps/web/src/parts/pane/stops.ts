@@ -58,7 +58,7 @@ export function measure(): void {
   );
   content = Math.round(parts.reduce((sum, part) => sum + part.getBoundingClientRect().height, 0));
 }
-export const barHeight = (): number => (paneView(S.pane)?.timeless ? 0 : bar);
+export const barHeight = (): number => (paneView(S.pane)?.isAlone ? 0 : bar);
 /** What covers the map with the pane at a height, px. */
 export const coverOf = (height: number): number => Math.round(height) + barHeight();
 function fullHeight(): number {

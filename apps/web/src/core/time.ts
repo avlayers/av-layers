@@ -22,7 +22,8 @@ export const weekDays = (open: number): readonly number[] => Array.from({ length
 
 export const dayOf = (t: number): number => Math.floor(t / 24);
 /** The hour that represents a whole day. */
-export const noonOf = (day: number): number => day * 24 + 13;
+export const MIDDAY = 13;
+export const noonOf = (day: number): number => day * 24 + MIDDAY;
 export const hourOf = (t: number): number => ((t % 24) + 24) % 24;
 export const heldToDay = (hour: number): number => clamp(hour, firstHour(), lastHour());
 /** The nearest full hour, the later one at half past. */

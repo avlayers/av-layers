@@ -55,8 +55,6 @@ function Frame() {
 }
 export const framePane: PaneView = {
   Body: Frame,
-  timeless: true,
-  fixed: true,
   isAlone: true
 };
 
