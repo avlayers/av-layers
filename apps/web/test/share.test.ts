@@ -40,6 +40,10 @@ describe('the place of a link', () => {
       expect(S.site).toMatchObject({ id: spot.id, sectors: spot.sectors });
     }
   });
+  it('is open at the height of the sender', async () => {
+    await open(`${ELFER}&aloft=2650&view=windgram`);
+    expect(textOf('.values b')).toMatch(/^2650/);
+  });
   it('waits for the launches around it, and does not close another pane when it has loaded', async () => {
     const one = await elfer();
     await open();
@@ -246,6 +250,15 @@ describe('the driver', () => {
     expect(way()).toBe(`https://www.google.com/maps/dir/?api=1&destination=${lat.toFixed(5)}%2C${lon.toFixed(5)}`);
     await go('shut', `tap:${x - 700},${y}`, 'show:pickup');
     expect(way()).toBeNull();
+  });
+  it('is not asked for a landing while the ground of a glide loads', async () => {
+    const [x, y] = (await elfer()).at;
+    use(changed({ relief: () => LOADING }));
+    const isAsked = async (...acts: readonly string[]): Promise<boolean> => {
+      await open('open:elfer', ...acts, 'show:pickup');
+      return has('[data-act=choose-landing]');
+    };
+    expect([await isAsked(), await isAsked('glide', `tap:${x + 8},${y - 8}`)]).toEqual([true, false]);
   });
   it('is sent to a field that is chosen on the map from the page of a launch', async () => {
     await open('open:elfer', 'show:pickup');

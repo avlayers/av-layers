@@ -368,10 +368,11 @@ describe('the launches', () => {
   });
 });
 
-it('marks the launch whose hours the time bar has, while none is open', async () => {
+it('marks the launch whose hours and name the time bar has, while none is open', async () => {
   const marked = (): readonly (string | null)[] => findAll('.mark-pin[data-bars]').map(({ dataset }) => dataset['id']!);
   await open();
-  expect(marked()).toEqual([launchesInView().find(({ spot }) => spot.name === barsName())!.spot.id]);
+  const named = launchesInView().find(({ spot }) => spot.name === textOf('.whose'))!;
+  expect([marked(), barsName()]).toEqual([[named.spot.id], named.spot.name]);
   await go('open:elfer');
-  expect(marked()).toEqual([]);
+  expect([marked(), textOf('.whose')]).toEqual([[], undefined]);
 });

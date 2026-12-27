@@ -61,6 +61,15 @@ describe('the verdict', () => {
   });
 });
 
+it('has its good hours in the head once the whole day is known', async () => {
+  use(withHours((hour, { t }) => (t % 24 > 15 ? undefined : hour && calm(hour))));
+  await open('open:elfer');
+  const early = textOf('.head small');
+  use(calmWeek());
+  await settle();
+  expect([early, textOf('.head small')]).toEqual([undefined, expect.stringMatching(/^In limits \d+–\d+$/)]);
+});
+
 describe('the meteogram', () => {
   const [LAUNCH, ALOFT, RAIN] = ['Wind at launch', 'Wind aloft or lee', 'Rain and thunderstorms'] as const;
   it('has the gusts of every hour, the ones of the open hour on the time line', async () => {
@@ -160,6 +169,24 @@ describe('the comparison', () => {
       'no',
       undefined
     ]);
+  });
+  it('of models has the lift of one that is too weak on the ground', async () => {
+    await open('open:elfer');
+    const [, coarse] = twoRuns();
+    const climbOf = (model: string | null): number => (model === coarse!.model ? 0.1 : 1.5);
+    const lift = { top: 2700, base: null, cloudTop: null, clouds: 'none' } as const;
+    use(withHours((hour, { choice: { model } }) => hour && calm(hour, { lift: { ...lift, climb: climbOf(model) } })));
+    await go('page:models');
+    expect(textsIn('Top of lift').filter(text => /\d|–/.test(text))).toEqual(['2700', '–']);
+    const [fine, weak] = findAll('[aria-label^="Top of lift"] .lift-line').map(line => {
+      const heights = line
+        .getAttribute('d')!
+        .match(/(?<=[ML ][\d.]+ )[\d.]+/g)!
+        .map(Number);
+      return Math.max(...heights);
+    });
+    const ground = Number(find('[aria-label^="Top of lift"] .chart-ground').getAttribute('y'));
+    expect([fine! < ground - 20, weak]).toEqual([true, ground]);
   });
   it('of more models than fit has the one in use and the range of the others', async () => {
     await open('open:elfer');

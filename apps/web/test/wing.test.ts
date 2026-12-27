@@ -1,5 +1,6 @@
 /** The wing on a route: where it is, what the app shows for its place and time, and how it moves. */
 import { describe, expect, it } from 'vitest';
+import { valueOf } from '@av/feed';
 import { distance, passingAt, wayReason, xy, type Pos } from '@av/pilot';
 import { climbAt } from '@av/sky';
 import { rows, type Row } from '../src/board/rows.ts';
@@ -14,8 +15,24 @@ import { mapStage } from '../src/map/MapView.tsx';
 import { mapHour } from '../src/map/tools.ts';
 import { landsAt, routeNow, wingNow } from '../src/route/flight.ts';
 import { metresUnder } from '../src/route/profile.ts';
+import { waveThrough } from '../src/route/wave/cut.ts';
 import { shotNow } from '../src/share/shot/index.ts';
-import { find, go, has, NOON, open, pass, setLine, settle, textOf, use, withHours } from './app.ts';
+import {
+  changed,
+  eachHour,
+  find,
+  fullFeed,
+  go,
+  has,
+  NOON,
+  open,
+  pass,
+  setLine,
+  settle,
+  textOf,
+  use,
+  withHours
+} from './app.ts';
 import { finger } from './hand.ts';
 import { calm, calmWeek, fly, STORM } from './weather.ts';
 
@@ -132,6 +149,15 @@ describe('the wing', () => {
     expect(drawnColours()!.at).toBeCloseTo(wingNow()!.t, 1);
     const [{ spot, assessment }] = rows(false).shown as [Row];
     expect(assessment).toEqual(assessNow(spot, hour));
+  });
+  it('gives its hour to the cut through the wave', async () => {
+    /* the wind turns by 10 degrees in every hour */
+    const windAt = (t: number): number => (t % 24) * 10;
+    const turning = eachHour((hour, t) => calm(hour, { from: windAt(t), speed: 40 }));
+    use(changed({ cut: (...how) => fullFeed.cut(...how) }, turning));
+    await open('route', 'route-load:stubai', 'route-at:20000');
+    expect(mapHour()).toBeGreaterThan(NOON);
+    expect(valueOf(waveThrough(line()[0]!))!.from).toBeCloseTo(windAt(mapHour()), 0);
   });
   it('gives its hour to the map behind a page, and to a launch that is found by name', async () => {
     await open('route', 'route-load:stubai', 'route-at:20000');

@@ -137,12 +137,19 @@ describe('the wind', () => {
       east(corners.filter(([, up]) => up >= ground)) + 0.1
     );
   });
-  it('is judged with its gusts in the view from launch', () => {
-    const verdictFor = (gust: number) => {
-      blows(noon({ speed: 10, gust: kmh(gust) }));
-      return objects(out => launchWind(out, context, elfer, NOON)).marks[0]!.verdict;
+  it('is judged with its gusts at launch, but not above it', () => {
+    const verdictsFor = (gust: number) => {
+      const hour = noon({ speed: 10, gust: kmh(gust) });
+      blows(hour);
+      const { marks } = objects(out => mast(out, context, elfer, NOON, weatherOf(hour)));
+      const [lowest, ...others] = marks.filter(({ kind }) => kind === 'wind').map(({ verdict }) => verdict);
+      const [fromLaunch] = objects(out => launchWind(out, context, elfer, NOON)).marks;
+      return [fromLaunch!.verdict, lowest, ...new Set(others)];
     };
-    expect([verdictFor(15), verdictFor(80)]).toEqual(['ok', 'no']);
+    expect([verdictsFor(15), verdictsFor(80)]).toEqual([
+      ['ok', 'ok', 'ok'],
+      ['no', 'no', 'ok']
+    ]);
   });
   it('has the lift beside it, but not in a thunderstorm', () => {
     const kindsFor = (hour: Hour): ReadonlySet<string> => {

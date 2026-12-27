@@ -1,6 +1,6 @@
 /** Routes: the weather at every place on the way at the hour it is reached. */
 import { describe, expect, it, vi } from 'vitest';
-import { blank, LOADING, mapReading, valueOf, type Feed } from '@av/feed';
+import { blank, LOADING, mapReading, ready, valueOf, type Feed } from '@av/feed';
 import {
   distance,
   isDark,
@@ -94,6 +94,24 @@ describe('the verdict', () => {
     const isLate = late.map(({ reason }) => reason === 'dark');
     expect(isLate).toEqual(late.map(({ middle, t }) => isDark(latLon(middle), msOf(t))));
     expect(new Set(isLate).size).toBe(2);
+  });
+  it('has beside it on the time bar the mean lift of the places where that is known', async () => {
+    const { metres } = await fly();
+    const [start] = line();
+    const lift = { top: 1800, climb: 2, base: null, cloudTop: null, clouds: 'none' } as const;
+    const knownWithin = async (reach: number) => {
+      const some = withHours((hour, { at }) => {
+        const isKnown = distance(at, start!) < reach;
+        return hour && calm(hour, { lift: isKnown ? lift : { ...lift, top: null, climb: null } });
+      });
+      use(changed({ relief: () => ready({ at: () => 1000 }) }, some));
+      await settle();
+      const { climb, height } = barNow();
+      return { climb, height, tops: new Set(routeNow()!.stretches.map(({ top }) => top)).size };
+    };
+    const everywhere = await knownWithin(Infinity);
+    expect(everywhere).toMatchObject({ climb: 2, tops: 1 });
+    expect(await knownWithin(metres / 4)).toEqual({ ...everywhere, tops: 2 });
   });
   it('in the list of saved routes is the one that the route has once it is open', async () => {
     for (const t of [NOON - 1, 24 + NOON, 48 + NOON + 2]) {

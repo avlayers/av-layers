@@ -213,6 +213,16 @@ describe('the search', () => {
     await go('show:search');
     const saved = [elfer.name + elfer.area, 'My meadow'];
     expect(names()).toEqual([...saved, 'Nearby']);
+    /* the nearest first: from the pilot, or from the middle of the map if the position is old */
+    for (const [age, first] of [
+      [0, 'My meadow'],
+      [3, saved[0]]
+    ] as const) {
+      S.me = { at: xy(48.3, 11.5), ms: Date.now() - age * HOUR_MS };
+      await settle();
+      expect(names()[0], String(age)).toBe(first);
+    }
+    S.me = null;
     await go('search:near');
     expect(names()).toEqual(['Nearby']);
     use(changed({ find: () => blank('offline') }));
