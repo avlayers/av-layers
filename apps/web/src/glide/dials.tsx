@@ -76,7 +76,7 @@ const DIALS: Readonly<Record<DialId, Dial>> = {
     range: WING_RANGES.sink,
     value: () => glideWing(S).sink,
     turn: steps => refit({ sink: clamp(stepped(glideWing(S).sink, format().turns.climb, steps), ...WING_RANGES.sink) }),
-    say: () => [glideWing(S).sink ? `+${format().climb(glideWing(S).sink)}` : '0', format().units.climb]
+    say: () => [glideWing(S).sink ? `−${format().climb(glideWing(S).sink)}` : '0', format().units.climb]
   },
   startHeight: {
     icon: 'glide',
