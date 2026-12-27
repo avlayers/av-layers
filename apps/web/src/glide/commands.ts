@@ -1,11 +1,12 @@
 /** Commands of the glide pane. */
-import { distance, isBare, isReached, type GlideMap, type Pos, type Spot } from '@av/pilot';
+import { distance, isBare, isReached, latLon, type GlideMap, type Pos, type Spot } from '@av/pilot';
 import { minBy } from '@av/sky/math';
 import { openPane } from '../core/navigation.ts';
 import { act, define, positionIn } from '../core/run.ts';
 import { NEW_GLIDE, openPlace, S } from '../core/state.ts';
 import { viewScale } from '../core/view.ts';
 import { launchesInView } from '../map/launches.ts';
+import { requestPlace } from '../places/open.ts';
 import { glideGoal, reachNow } from './search.ts';
 import { glideStart } from './start.ts';
 import { moveWing } from './wing.ts';
@@ -86,6 +87,11 @@ define({
     const [place = '', height, t] = text.split(';');
     const at = positionIn(place);
     if (at) openGlide({ at, spot: null, height: Number(height), t: Number(t) });
+  },
+  /** The forecast at the goal itself, also with a launch close to it. */
+  'glide-goal'() {
+    const { goal } = S.glide;
+    if (goal) requestPlace(latLon(goal));
   },
   'glide-wind'() {
     S.glide.still = !S.glide.still;

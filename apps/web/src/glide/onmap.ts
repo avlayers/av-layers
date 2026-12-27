@@ -47,7 +47,7 @@ function startMark(): readonly Extra[] {
 function goalMark(): readonly Extra[] {
   const at = S.glide.goal;
   if (!at || at !== glideGoal()) return [];
-  return [{ id: 'glide-goal', at, kind: 'goal', art: iconSvg('pin', 'sm'), act: `here:${at.join()}`, name: 'Goal' }];
+  return [{ id: 'glide-goal', at, kind: 'goal', art: iconSvg('pin', 'sm'), act: 'glide-goal', name: 'Goal' }];
 }
 /** Places on the path that are this close together are equally near to a finger, px. */
 const EQUAL = 16;

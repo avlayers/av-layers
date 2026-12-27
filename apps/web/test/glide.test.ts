@@ -227,6 +227,10 @@ it('has the forecast at the goal, and comes back with the goal', async () => {
   expect([S.pane, S.site!.id]).toEqual(['launch', expect.not.stringMatching('elfer')]);
   await go('leave');
   expect([S.pane, S.glide.goal, S.glide.from!.spot?.id]).toEqual(['glide', GOAL, 'elfer']);
+  /* a launch beside it has a mark of its own */
+  const [x, y] = await glideIn();
+  await go(`tap:${x + 8},${y}`, 'glide-goal');
+  expect(S.site!.id).not.toBe('elfer');
 });
 it('has empty bars for hours that are still loading', async () => {
   use(withHours((hour, { t }) => (t < 16 ? hour && calm(hour) : undefined)));
