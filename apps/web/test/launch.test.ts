@@ -139,6 +139,18 @@ describe('the windgram', () => {
     await go(SEEGRUBE);
     expect([touched, textOf('.values')]).toEqual([expect.stringMatching(/^3500/), expect.not.stringMatching(/^3500/)]);
   });
+  it('names what is at the touched height, with its depth or its rate', async () => {
+    const valuesAt = async (z: number, weather: Weather): Promise<string | undefined> => {
+      use(eachHour(hour => calm(hour, weather)));
+      await open('open:elfer', 'page:windgram');
+      S.probe = z;
+      await settle();
+      return textOf('.values > div');
+    };
+    const lift = { top: 2600, climb: 2, base: 2600, cloudTop: 3400, clouds: 'cumulus' } as const;
+    expect(await valuesAt(2800, { lift })).toMatch(/Cumulus \d+ m deep$/);
+    expect(await valuesAt(1800, { rain: 2 })).toMatch(/Rain 2\.0 mm\/h$/);
+  });
   it('has the climb rate of every height as bands of colour', async () => {
     await open('open:elfer', 'page:windgram');
     const colours = new Set(findAll('[data-section=windgram] [data-lift]').map(({ dataset }) => dataset['lift']));

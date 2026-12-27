@@ -9,12 +9,21 @@ export interface Finding {
 /** In tenths of the sky. */
 const coverText = (cover: number): string => `${Math.round(cover * 10) * 10}%`;
 function amountOf({ kind, layer }: Found, z: number): string {
-  const { climbRate, warmer } = format();
+  const { climbRate, rain, rise, warmer } = format();
   switch (kind) {
     case 'inversion':
       return warmer(layer.gain);
     case 'deck':
       return coverText(layer.cover);
+    case 'high-cloud':
+      return coverText(layer.value);
+    case 'cumulus':
+      return `${rise(layer.hi - layer.lo)} deep`;
+    case 'rain':
+    case 'sleet':
+    case 'snow':
+    case 'freezing-rain':
+      return `${rain(layer.value)} mm/h`;
     case 'lift':
       return climbRate(climbAt(layer, z));
     case 'wave':
