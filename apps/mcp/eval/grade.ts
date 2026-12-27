@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import * as z from 'zod';
@@ -9,7 +10,7 @@ import type { Call, Harness } from './harness.ts';
 /** Programmatic scores: which tools, with which arguments. Each failure names its rule. */
 export function checkCalls(c: Case, calls: readonly Call[]): { tools: string[]; args: string[] } {
   const names = calls.map(call => call.name), tools: string[] = [];
-  for (const name of c.expect.must_call) if (!names.includes(name) && !(c.expect.clarify_ok && !calls.length)) tools.push(`did not call ${name}`);
+  for (const name of c.expect.must_call) if (!names.includes(name)) tools.push(`did not call ${name}`);
   for (const name of c.expect.must_not_call ?? []) if (names.includes(name)) tools.push(`called ${name}`);
   if (calls.length > c.expect.max_calls) tools.push(`${calls.length} calls, at most ${c.expect.max_calls}`);
   const args = (c.expect.args ?? []).flatMap(rule => calls.filter(call => call.name === rule[0] && !call.isError).flatMap(call => argFailure(rule, call.args)));
@@ -37,7 +38,7 @@ export async function truth(h: Harness, c: Case, now: number, altitude: (lat: nu
     .filter((p): p is { lat: number; lon: number } => typeof p.lat === 'number' && typeof p.lon === 'number');
   const clock = (ms: number) => new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit' }).format(ms);
   const notes = [...new Map(places.map(p => [`${p.lat},${p.lon}`, p])).values()].map(p => {
-    const sun = [0, 1, 2].map(n => {
+    const sun = [0, 1, 2, 3, 4, 5, 6].map(n => {
       const date = new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10), times = siteDay(date, zone, p).sun;
       return `${date} sunrise ${times ? clock(times.sunrise) : '-'} sunset ${times ? clock(times.sunset) : '-'}`;
     }).join('; '), height = altitude(p.lat, p.lon);
@@ -67,12 +68,14 @@ export function judgePrompt(set: CaseSet, c: Case, t: Transcript, ref: Awaited<R
   const tools = (calls: readonly Call[]) => calls.map(call => `### ${call.name} ${JSON.stringify(call.args)}${call.isError ? ' (error)' : ''}\n${call.text}`).join('\n\n') || '(none)';
   return `## Pilot's question\n${t.question}\n\n## Context the assistant had\n${t.system.split('About the person asking\n')[1] ?? ''}\n\n## Answer\n${t.answer || '(no answer)'}\n\n` +
     `## MUST (any miss fails)\n${items('G', set.global_must.map(item => item.replace(/^G\d+ /, '')))}\n${items('M', c.must)}\n\n## SHOULD\n${items('S', c.should) || '(none)'}\n\n` +
-    `## FORBIDDEN\n${set.global_forbidden.map(item => `- ${item}`).join('\n')}\n- claiming anything the tools do not support\n\n` +
+    `## FORBIDDEN\n${set.global_forbidden.map(item => `- ${item}`).join('\n')}\n\n` +
     `${c.expect.clarify_ok ? `## Clarifying allowed\n${c.expect.clarify_ok}\n\n` : ''}## Truth notes\n${ref.notes.join('\n') || '(none)'}\n\n` +
     `## Tool results the assistant saw\n${tools(t.calls)}\n\n## Reference tool results\n${tools(ref.calls)}`;
 }
 
-const JUDGE_MODEL = 'claude-sonnet-5-6';
+export const JUDGE_MODEL = 'claude-sonnet-5-6';
+/** Rows carry it, so a changed rubric prompt is never compared as the same judge. */
+const JUDGE_HASH = createHash('sha256').update(JUDGE_SYSTEM).digest('hex').slice(0, 8);
 
 export async function judgeApi(client: Anthropic, prompt: string): Promise<Verdict> {
   const response = await client.messages.parse({ model: JUDGE_MODEL, max_tokens: 16000, system: JUDGE_SYSTEM, messages: [{ role: 'user', content: prompt }], output_config: { format: zodOutputFormat(Verdict) } });
@@ -83,16 +86,22 @@ export async function judgeApi(client: Anthropic, prompt: string): Promise<Verdi
 export const JUDGE_BRIEF = `${JUDGE_SYSTEM}\nWrite only JSON: ${JSON.stringify(z.toJSONSchema(Verdict))}`;
 export const parseVerdict = (text: string) => Verdict.parse(JSON.parse(text));
 
-/** One row of results: a case passes when its tools, arguments and every must hold and nothing forbidden was said. */
-export function score(c: Case, t: Transcript, v: Verdict) {
-  const { tools, args } = checkCalls(c, t.calls), missed = v.must.filter(item => !item.met);
+/**
+ * One row of results: a case passes when its tools, arguments and every must hold and nothing forbidden was said.
+ * A must the judge left out counts as missed. A fair clarifying question, where the case allows one, stands in for the
+ * reads and facts it asks before.
+ */
+export function score(set: CaseSet, c: Case, t: Transcript, v: Verdict, judge: string, heldOut: boolean) {
+  const checked = checkCalls(c, t.calls), clarified = v.clarified && !!c.expect.clarify_ok;
+  const tools = clarified ? checked.tools.filter(failure => !failure.startsWith('did not call')) : checked.tools, args = checked.args;
+  const given = new Map(v.must.map(item => [item.id, item])), ids = [...set.global_must.map((_, i) => `G${i + 1}`), ...c.must.map((_, i) => `M${i + 1}`)];
+  const missed = ids.map(id => given.get(id) ?? { id, met: false, reason: 'not graded' }).filter(item => !item.met);
   const offCassette = t.calls.reduce((sum, call) => sum + call.offCassette.length, 0);
-  const clarified = v.clarified && !!c.expect.clarify_ok;
   return {
-    case: c.id, rep: t.rep, from: c.from, driver: t.driver, model: t.model, judge: JUDGE_MODEL, freeze: t.freeze, commit: t.commit,
+    case: c.id, rep: t.rep, from: c.from, held_out: heldOut, driver: t.driver, model: t.model, judge: `${judge}@${JUDGE_HASH}`, freeze: t.freeze, commit: t.commit,
     pass: !tools.length && !args.length && (clarified || !missed.length) && !v.forbidden.length,
-    tools_ok: !tools.length, args_ok: !args.length, must_met: v.must.length - missed.length, must_total: v.must.length,
-    should_met: v.should.filter(item => item.met).length, should_total: v.should.length, forbidden: v.forbidden, flags: flagWords(t.answer),
+    tools_ok: !tools.length, args_ok: !args.length, must_met: ids.length - missed.length, must_total: ids.length, clarified,
+    should_met: v.should.filter(item => item.met).length, should_total: c.should.length, forbidden: v.forbidden, flags: flagWords(t.answer),
     failures: [...tools, ...args, ...missed.map(item => `${item.id}: ${item.reason}`)],
     calls: t.calls.length, tool_bytes: t.calls.reduce((sum, call) => sum + call.bytes, 0), reads: t.calls.reduce((sum, call) => sum + call.reads, 0), off_cassette: offCassette,
     usage: t.usage, ms: t.ms, stop: t.stop

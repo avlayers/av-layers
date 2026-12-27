@@ -11,14 +11,15 @@ import { catalogue } from '../src/resolve.ts';
 import { distanceKm } from '../src/launches.ts';
 import { askApi, systemPrompt, type Transcript } from './assistant.ts';
 import { loadCases, resolveCase, type Case, type CaseSet } from './cases.ts';
-import { createFreeze, openFreeze, type Freeze } from './freeze.ts';
-import { JUDGE_BRIEF, judgeApi, judgePrompt, parseVerdict, score, truth, type Row, type Verdict } from './grade.ts';
+import { createFreeze, freezeFetch, openFreeze, type Freeze } from './freeze.ts';
+import { LaunchClient } from '../src/upstream.ts';
+import { JUDGE_BRIEF, JUDGE_MODEL, judgeApi, judgePrompt, parseVerdict, score, truth, type Row, type Verdict } from './grade.ts';
 import { harness, type Harness } from './harness.ts';
 
 const OPEN = new URL('questions.json', import.meta.url).pathname;
 const { positionals, values: opt } = parseArgs({ allowPositionals: true, options: {
   freeze: { type: 'string' }, out: { type: 'string' }, cases: { type: 'string', multiple: true }, model: { type: 'string', default: 'claude-opus-5-6' },
-  reps: { type: 'string', default: '1' }, only: { type: 'string' }, judge: { type: 'string', default: 'api' }, baseline: { type: 'string' },
+  reps: { type: 'string', default: '1' }, only: { type: 'string' }, judge: { type: 'string', default: 'api' }, baseline: { type: 'string' }, force: { type: 'boolean', default: false },
   api: { type: 'string', default: 'https://windy-av-api-production.jdorrance.workers.dev' }, app: { type: 'string', default: 'https://www.windmark.app' }, concurrency: { type: 'string', default: '4' }
 } });
 const [command, ...rest] = positionals;
@@ -26,14 +27,14 @@ const need = (value: string | undefined, name: string) => value ?? fail(`--${nam
 function fail(message: string): never { console.error(message); process.exit(2); }
 
 /** Every case file asked for, open set first; ids are unique across them. */
-function sets(): { set: CaseSet; c: Case }[] {
-  const all = [OPEN, ...(opt.cases ?? [])].map(loadCases).flatMap(set => set.cases.map(c => ({ set, c })));
+function sets(): { set: CaseSet; c: Case; heldOut: boolean }[] {
+  const all = [OPEN, ...(opt.cases ?? [])].flatMap(path => { const set = loadCases(path); return set.cases.map(c => ({ set, c, heldOut: path !== OPEN })); });
   const only = opt.only?.split(',');
   return only ? all.filter(({ c }) => only.includes(c.id)) : all;
 }
 const commit = () => {
   const head = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
-  return execFileSync('git', ['status', '--porcelain', '--', '.'], { encoding: 'utf8', cwd: new URL('..', import.meta.url).pathname }).trim() ? `${head}+dirty` : head;
+  return execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { encoding: 'utf8' }).trim() ? `${head}+dirty` : head;
 };
 const pool = async <T>(items: readonly T[], width: number, work: (item: T) => Promise<void>) => {
   const queue = [...items];
@@ -42,9 +43,16 @@ const pool = async <T>(items: readonly T[], width: number, work: (item: T) => Pr
 const transcriptPath = (out: string, id: string, rep: number) => join(out, 'transcripts', `${id}.r${rep}.json`);
 const readJsonl = <T>(path: string): T[] => existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as T) : [];
 
-/** Freeze now: the reference reads of every case, and a 3-day point at each launch resolve offers, so the usual paths are cached. */
+/**
+ * Freeze now: every model's latest, the reference reads of every case, and a 3-day point at each launch resolve offers.
+ * The cases' local times (Otago at 1 pm today, an Interlaken evening) hold for a freeze between 11:00 and 15:00 UTC.
+ */
 async function freezeCommand() {
+  const hour = new Date().getUTCHours();
+  if ((hour < 11 || hour >= 15) && !opt.force) fail(`freeze between 11:00 and 15:00 UTC, or pass --force (now ${hour}:xx UTC)`);
   const out = need(opt.out, 'out'), freeze = createFreeze(out, Date.now(), opt.api, opt.app), h = harness(freeze, 'record');
+  const client = new LaunchClient({ baseUrl: opt.api, now: () => freeze.now, fetchImpl: freezeFetch(freeze, 'record', { count: 0, offCassette: [] }) });
+  for (const { model, available } of await client.catalog()) if (available) await client.latest(model).catch((error: unknown) => console.error('no latest', model, String(error)));
   await h.tools();
   await h.call('catalog', {});
   await pool(sets(), Number(opt.concurrency), async ({ c }) => {
@@ -73,7 +81,9 @@ async function runCommand() {
       writeFileSync(transcriptPath(out, c.id, rep), JSON.stringify(t, null, 1));
       console.log('answered', c.id, rep, t.stop);
     } catch (error) {
-      appendFileSync(join(out, 'errors.jsonl'), `${JSON.stringify({ case: c.id, rep, class: error instanceof Anthropic.APIError ? 'api' : (error as Error).name === 'TimeoutError' ? 'timeout' : 'harness', error: String(error) })}\n`);
+      // The SDK's abort error is an APIError too: the case's wall clock ran out.
+      const kind = error instanceof Anthropic.APIUserAbortError || (error as Error).name === 'TimeoutError' ? 'timeout' : error instanceof Anthropic.APIError ? 'api' : 'harness';
+      appendFileSync(join(out, 'errors.jsonl'), `${JSON.stringify({ case: c.id, rep, class: kind, error: String(error) })}\n`);
       console.error('failed', c.id, rep, String(error));
     }
   });
@@ -92,28 +102,28 @@ async function agentCommand() {
     console.log(`${t.system}\n\nTools (input schemas):\n${JSON.stringify(await h.tools())}\n\nThe pilot asks: ${t.question}`);
     return;
   }
-  const t = JSON.parse(readFileSync(path, 'utf8')) as Transcript;
+  // Calls append to a side file, so an agent's parallel calls all land; the answer folds them into the transcript.
+  const calls = `${path}.calls.jsonl`;
   if (action === 'call') {
     const call = await h.call(need(tool, 'tool'), JSON.parse(json ?? '{}'));
-    t.calls.push(call);
+    appendFileSync(calls, `${JSON.stringify(call)}\n`);
     console.log(call.isError ? `ERROR: ${call.text}` : call.text);
   } else if (action === 'answer') {
-    t.answer = readFileSync(0, 'utf8').trim();
-    t.stop = 'end_turn';
+    const t = JSON.parse(readFileSync(path, 'utf8')) as Transcript;
+    writeFileSync(path, JSON.stringify({ ...t, calls: readJsonl(calls), answer: readFileSync(0, 'utf8').trim(), stop: 'end_turn' }, null, 1));
   } else fail('agent start|call|answer <case> <rep> [tool json]');
-  writeFileSync(path, JSON.stringify(t, null, 1));
 }
 
 /** Grades every transcript without a row. With --judge agent, writes prompts first, then reads the verdicts written beside them. */
 async function gradeCommand() {
   const freeze = openFreeze(need(opt.freeze, 'freeze')), out = need(opt.out, 'out'), h = harness(freeze, 'replay');
   const rowsPath = join(out, 'results.jsonl'), done = new Set(readJsonl<Row>(rowsPath).map(row => `${row.case}.r${row.rep}`));
-  const byId = new Map(sets().map(({ set, c }) => [c.id, { set, c: resolveCase(c, freeze.now) }]));
+  const byId = new Map(sets().map(({ set, c, heldOut }) => [c.id, { set, heldOut, c: resolveCase(c, freeze.now) }]));
   const sites = (await catalogue(freeze.meta.app_origin, AbortSignal.timeout(10_000))).sites;
   const altitude = (lat: number, lon: number) => sites.find(site => distanceKm(site, { lat, lon }) < 0.2)?.altitude;
   const client = opt.judge === 'api' ? new Anthropic() : null, judgeDir = join(out, 'judge');
   mkdirSync(judgeDir, { recursive: true });
-  const pending = readdirSync(join(out, 'transcripts')).filter(name => !done.has(name.replace(/\.json$/, '')));
+  const pending = readdirSync(join(out, 'transcripts')).filter(name => name.endsWith('.json') && !done.has(name.replace(/\.json$/, '')));
   await pool(pending, Number(opt.concurrency), async name => {
     const t = JSON.parse(readFileSync(join(out, 'transcripts', name), 'utf8')) as Transcript, entry = byId.get(t.case);
     if (!entry || t.stop === 'open') return;
@@ -131,34 +141,44 @@ async function gradeCommand() {
       appendFileSync(join(out, 'errors.jsonl'), `${JSON.stringify({ case: t.case, rep: t.rep, class: 'judge', error: String(error) })}\n`);
       return;
     }
-    appendFileSync(rowsPath, `${JSON.stringify(score(entry.c, t, verdict))}\n`);
+    appendFileSync(rowsPath, `${JSON.stringify(score(entry.set, entry.c, t, verdict, client ? JUDGE_MODEL : 'agent', entry.heldOut))}\n`);
   });
   summaryCommand();
 }
 
-/** Pass rates by `from`, per-case outcomes, flips against a baseline run, and cost. */
+/**
+ * Pass rates by `from`, cost, and the open cases one by one; held-out cases only as a count. Against a baseline run, only
+ * cases graded on both sides are compared, and both must share freeze, driver, model and judge.
+ */
 function summaryCommand() {
-  const out = need(opt.out, 'out'), rows = readJsonl<Row>(join(out, 'results.jsonl')), errors = readJsonl<object>(join(out, 'errors.jsonl'));
-  if (!rows.length) return console.log('no graded rows yet');
+  const out = need(opt.out, 'out'), all = readJsonl<Row>(join(out, 'results.jsonl')), errors = readJsonl<object>(join(out, 'errors.jsonl'));
+  if (!all.length) return console.log('no graded rows yet');
+  const key = (row: Row) => `${row.case}.r${row.rep}`, sum = (list: Row[], pick: (row: Row) => number) => list.reduce((total, row) => total + pick(row), 0);
+  const before = opt.baseline ? new Map(readJsonl<Row>(join(opt.baseline, 'results.jsonl')).map(row => [key(row), row])) : null;
+  const first = all[0]!, other = before?.values().next().value;
+  if (other && (['freeze', 'driver', 'model', 'judge'] as const).some(field => other[field] !== first[field])) fail('baseline differs in freeze, driver, model or judge');
+  const rows = before ? all.filter(row => before.has(key(row))) : all, dropped = before ? [...new Set([...all.map(key), ...before.keys()])].filter(k => !before.has(k) || !all.some(row => key(row) === k)) : [];
   const rate = (list: Row[], pick: (row: Row) => boolean) => `${list.filter(pick).length}/${list.length}`;
-  const offShare = rows.reduce((s, r) => s + r.off_cassette, 0) / Math.max(1, rows.reduce((s, r) => s + r.reads, 0));
-  const baseline = opt.baseline ? new Map(readJsonl<Row>(join(opt.baseline, 'results.jsonl')).map(row => [`${row.case}.r${row.rep}`, row])) : null;
+  const offShare = sum(rows, r => r.off_cassette) / Math.max(1, sum(rows, r => r.reads)), open = rows.filter(r => !r.held_out), held = rows.filter(r => r.held_out);
   const groups = new Map<string, Row[]>();
-  for (const row of rows) { const from = row.from.startsWith('now') ? 'now' : row.from; groups.set(from, [...groups.get(from) ?? [], row]); }
+  for (const row of open) { const from = row.from.startsWith('now') ? 'now' : row.from; groups.set(from, [...groups.get(from) ?? [], row]); }
+  const line = (list: Row[]) => `pass ${rate(list, r => r.pass)}  tools ${rate(list, r => r.tools_ok)}  args ${rate(list, r => r.args_ok)}  must ${sum(list, r => r.must_met)}/${sum(list, r => r.must_total)}  forbidden ${rate(list, r => r.forbidden.length > 0)}`;
   const lines = [
-    `# ${out}: ${rows[0]!.model} (${rows[0]!.driver}), judge ${rows[0]!.judge}, freeze ${rows[0]!.freeze}, commit ${[...new Set(rows.map(r => r.commit))].join(' ')}`,
-    `pass ${rate(rows, r => r.pass)}  tools ${rate(rows, r => r.tools_ok)}  args ${rate(rows, r => r.args_ok)}  must ${rows.reduce((s, r) => s + r.must_met, 0)}/${rows.reduce((s, r) => s + r.must_total, 0)}  forbidden ${rate(rows, r => r.forbidden.length > 0)}  errors ${errors.length}`,
+    `# ${out}: ${first.model} (${first.driver}), judge ${first.judge}, freeze ${first.freeze}, commit ${[...new Set(rows.map(r => r.commit))].join(' ')}`,
+    `open: ${line(open)}  errors ${errors.length}`,
+    ...(held.length ? [`held out: ${line(held)}`] : []),
     `by from: ${[...groups].map(([from, list]) => `${from} ${rate(list, r => r.pass)}`).join(', ')}`,
-    `per case: calls ${(rows.reduce((s, r) => s + r.calls, 0) / rows.length).toFixed(1)}, tool answer ${Math.round(rows.reduce((s, r) => s + r.tool_bytes, 0) / rows.length / 1000)} kB, reads ${Math.round(rows.reduce((s, r) => s + r.reads, 0) / rows.length)}, ${Math.round(rows.reduce((s, r) => s + (r.ms ?? 0), 0) / rows.length / 1000)} s; tokens in ${rows.reduce((s, r) => s + (r.usage?.input ?? 0) + (r.usage?.cache_read ?? 0) + (r.usage?.cache_write ?? 0), 0)} out ${rows.reduce((s, r) => s + (r.usage?.output ?? 0), 0)}`,
+    `per case: calls ${(sum(rows, r => r.calls) / rows.length).toFixed(1)}, tool answer ${Math.round(sum(rows, r => r.tool_bytes) / rows.length / 1000)} kB, reads ${Math.round(sum(rows, r => r.reads) / rows.length)}, ${Math.round(sum(rows, r => r.ms ?? 0) / rows.length / 1000)} s; tokens in ${sum(rows, r => (r.usage?.input ?? 0) + (r.usage?.cache_read ?? 0) + (r.usage?.cache_write ?? 0))} out ${sum(rows, r => r.usage?.output ?? 0)}`,
     offShare > 0.1 ? `INVALID: ${Math.round(offShare * 100)}% of reads were off the freeze; make a new freeze and run base and branch on it` : `off freeze ${Math.round(offShare * 100)}%`,
+    ...(dropped.length ? [`not on both sides (left out): ${dropped.join(', ')}`] : []),
     '', '| case | rep | pass | failures | forbidden |', '|---|---|---|---|---|',
-    ...rows.sort((a, b) => a.case.localeCompare(b.case) || a.rep - b.rep).map(r => {
-      const before = baseline?.get(`${r.case}.r${r.rep}`), flip = before && before.pass !== r.pass ? (r.pass ? ' (now passes)' : ' (now fails)') : '';
+    ...open.sort((a, b) => a.case.localeCompare(b.case) || a.rep - b.rep).map(r => {
+      const was = before?.get(key(r)), flip = was && was.pass !== r.pass ? (r.pass ? ' (now passes)' : ' (now fails)') : '';
       return `| ${r.case} | ${r.rep} | ${r.pass ? 'yes' : 'no'}${flip} | ${r.failures.join('; ').replaceAll('|', '/')} | ${r.forbidden.map(f => f.claim).join('; ')} |`;
     })
   ];
   writeFileSync(join(out, 'summary.md'), `${lines.join('\n')}\n`);
-  console.log(lines.slice(0, 5).join('\n'));
+  console.log(lines.slice(0, 7).join('\n'));
 }
 
 const commands: Record<string, () => unknown> = { freeze: freezeCommand, run: runCommand, agent: agentCommand, grade: gradeCommand, summary: summaryCommand };

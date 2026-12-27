@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { calendar, loadCases, resolveCase } from '../eval/cases.ts';
 import { createFreeze, freezeFetch, OffCassette, openFreeze } from '../eval/freeze.ts';
-import { checkCalls, flagWords } from '../eval/grade.ts';
+import { checkCalls, flagWords, score } from '../eval/grade.ts';
 import type { Call } from '../eval/harness.ts';
 
 const open = loadCases(new URL('../eval/questions.json', import.meta.url).pathname);
@@ -40,8 +40,6 @@ describe('question set', () => {
     expect(checkCalls(c, [call('find', { radius_km: 300, date: '2027-01-02', days: 2 }), call('find', { radius_km: 1 }, true)]).args).toEqual(['find.radius_km=300, want 100-200']);
     expect(checkCalls(c, []).tools).toEqual(['did not call find']);
     expect(checkCalls(resolveCase(byId('glossary'), monday), [call('point', {})]).tools).toEqual(['called point']);
-    // A clarifying question is a fair answer where the case allows one.
-    expect(checkCalls(resolveCase(byId('niesen-first-light'), monday), []).tools).toEqual([]);
   });
 
   it('only flags verdict words, so cautious answers reach the judge unchanged', () => {
@@ -84,3 +82,21 @@ describe('freeze', () => {
   });
 });
 
+
+describe('score', () => {
+  const c = resolveCase(byId('niesen-first-light'), monday);
+  const t = { case: c.id, rep: 0, driver: 'agent' as const, model: 'm', freeze: 'f', commit: 'x', system: '', question: '', calls: [call('resolve', { name: 'Niesen' })], answer: 'Which Niesen launch?', stop: 'end_turn' };
+  const met = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => ({ id: `${prefix}${i + 1}`, met: true, reason: '' }));
+  const all = [...met('G', open.global_must.length), ...met('M', c.must.length)];
+
+  it('counts a must the judge left out as missed', () => {
+    const row = score(open, c, { ...t, calls: [call('point', {})] }, { must: all.slice(0, -1), should: [], forbidden: [], clarified: false }, 'agent', false);
+    expect(row).toMatchObject({ pass: false, must_met: all.length - 1, must_total: all.length });
+    expect(row.failures).toEqual([`M${c.must.length}: not graded`]);
+  });
+
+  it('passes a fair clarifying question in place of the reads it asks before', () => {
+    expect(score(open, c, t, { must: [], should: [], forbidden: [], clarified: true }, 'agent', false)).toMatchObject({ pass: true, clarified: true });
+    expect(score(open, c, t, { must: [], should: [], forbidden: [], clarified: false }, 'agent', false).pass).toBe(false);
+  });
+});

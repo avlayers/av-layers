@@ -6,7 +6,7 @@ import type { Call, Harness } from './harness.ts';
 export interface Transcript {
   readonly case: string; readonly rep: number; readonly driver: 'api' | 'agent'; readonly model: string; readonly freeze: string; readonly commit: string;
   readonly system: string; readonly question: string;
-  calls: Call[]; answer: string; stop: string; usage?: { input: number; output: number; cache_read: number; cache_write: number }; ms?: number;
+  calls: Call[]; answer: string; stop: string; settings?: string; usage?: { input: number; output: number; cache_read: number; cache_write: number }; ms?: number;
 }
 
 /** The system prompt a client builds: the server's instructions, then what the app knows about the pilot. */
@@ -18,7 +18,7 @@ const MAX_TURNS = 12, CASE_MS = 180_000;
 export async function askApi(client: Anthropic, model: string, h: Harness, c: Case, base: Omit<Transcript, 'calls' | 'answer' | 'stop' | 'driver' | 'model'>): Promise<Transcript> {
   const tools: Anthropic.Tool[] = (await h.tools()).map(tool => ({ name: tool.name, description: tool.description, input_schema: tool.inputSchema as Anthropic.Tool.InputSchema }));
   const messages: Anthropic.MessageParam[] = [{ role: 'user', content: base.question }];
-  const out: Transcript = { ...base, driver: 'api', model, calls: [], answer: '', stop: '', usage: { input: 0, output: 0, cache_read: 0, cache_write: 0 } };
+  const out: Transcript = { ...base, driver: 'api', model, settings: 'thinking adaptive, default effort, max_tokens 16000', calls: [], answer: '', stop: '', usage: { input: 0, output: 0, cache_read: 0, cache_write: 0 } };
   const started = performance.now(), signal = AbortSignal.timeout(CASE_MS);
   for (let turn = 0; turn < MAX_TURNS; turn++) {
     const message = await client.messages.create({ model, max_tokens: 16000, thinking: { type: 'adaptive' }, system: base.system, tools, messages, cache_control: { type: 'ephemeral' } }, { signal });

@@ -5,7 +5,7 @@ import { SITE_TILES } from '@av/client/site-version';
 
 /**
  * A frozen moment: `now`, the API's `catalog` and each model's `latest` as they were, and a cache of every read pinned to
- * a run. Pinned reads never change while the run is kept (48 h from its creation), so a miss is filled live until then;
+ * a run. Pinned reads never change until the run's `expiresAt`, so a miss is filled live until then;
  * `catalog` and `latest` are only ever served frozen, so base and branch code read the same runs.
  */
 interface FreezeMeta { readonly id: string; readonly now_utc: string; readonly api_origin: string; readonly app_origin: string; readonly site_version: string }
@@ -51,8 +51,9 @@ export function freezeFetch(freeze: Freeze, mode: Mode, reads: Reads): typeof fe
     const code = live.status === 404 ? (JSON.parse(bytes.toString() || '{}') as { title?: unknown }).title : null;
     const entry = { key, status: live.status, headers, body: bytes.toString('base64') };
     if (keep(live.status, code)) {
-      writeFileSync(`${path}.tmp`, JSON.stringify(entry));
-      renameSync(`${path}.tmp`, path);
+      const tmp = `${path}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+      writeFileSync(tmp, JSON.stringify(entry));
+      renameSync(tmp, path);
     } else if (live.status === 404) return miss(reads, key);
     return response(entry);
   };
