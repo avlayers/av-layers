@@ -90,10 +90,17 @@ async function autoBuild(api: LaunchClient, points: readonly Turnpoint[], startM
 const frameList = (build: PinnedBuild) => renderedFrames(build.manifest)
   .flatMap(item => item.id ? [{ id: item.id, validMs: Date.parse(item.validTime), stepMs: frameStepMs(build.manifest, item) }] : []);
 
-/** The packs a line plans to read: its still-air samples' blocks and days. */
+/** Samples the forcing model's check reads: those arrived at in daylight; from the first after dark nothing more is judged. */
+const daylit = (samples: readonly RouteSample[]) => {
+  const dusk = samples.findIndex(sample => darkAt(sample));
+  return (_: RouteSample, i: number) => dusk < 0 || i < dusk;
+};
+const litHours = (samples: readonly RouteSample[]) => new Set(samples.filter(daylit(samples)).flatMap(sample => sample.frame ? [sample.frame] : [])).size;
+
+/** The packs a line plans to read, its still-air samples' blocks and days, and the hours the forcing model's check reads. */
 const planned = (build: PinnedBuild, points: readonly Turnpoint[], startMs: number, speedMps: number, mode: SpeedMode) => {
   const { samples } = planFlight(build, points, frameList(build), startMs, speedMps, mode);
-  return { packs: routePackReads(build, samples).packs.length, frames: new Set(samples.map(sample => sample.frame)).size };
+  return { packs: routePackReads(build, samples).packs.length, frames: litHours(samples) };
 };
 
 /** The `route` tool: a line flown at the pilot's speed, each sample read at the hour they arrive. */
@@ -154,8 +161,10 @@ export async function routeForecast(api: LaunchClient, request: RouteRequest, op
     const forcing = async (flown: Flight) => {
       if (!parentReads) return undefined;
       const unread = flown.samples.map(() => undefined);
-      if (meter.units + PARENT_BASE_READS + new Set(flown.samples.map(sample => sample.frame)).size > MAX_ROUTE_READS) return unread;
-      const reachedAt = flown.samples.map(({ lat, lon, frame, etaMs }) => ({ lat, lon, validMs: frame && Number.isFinite(etaMs) ? frames.find(f => f.id === frame)?.validMs ?? NaN : NaN }));
+      if (meter.units + PARENT_BASE_READS + litHours(flown.samples) > MAX_ROUTE_READS) return unread;
+      const lit = daylit(flown.samples), valid = new Map(frames.map(frame => [frame.id, frame.validMs]));
+      const reachedAt = flown.samples.map((sample, i) => ({ lat: sample.lat, lon: sample.lon,
+        validMs: sample.frame && Number.isFinite(sample.etaMs) && lit(sample, i) ? valid.get(sample.frame) ?? NaN : NaN }));
       return readParent(api, build, reachedAt, cut).catch(() => unread);
     };
     const parent = await forcing(read);

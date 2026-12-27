@@ -121,6 +121,15 @@ describe('route through the tool', () => {
     expect(samples.mock.calls.map(([, { frames: [frame] }]) => frame)).toEqual(expect.arrayContaining(['f006', 'f007']));
   });
 
+  it('reads the forcing model for no hour after dark', async () => {
+    const nested = fixtureBuild({ model: 'av-wrf', frames, layers: [...layers], source: { model: 'av-wrf', provider: 'AV', forcingModel: 'gfs' } as never });
+    const parent = { ...fixtureBuild({ model: 'gfs', frames, layers: ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg', 'storm-level'] }), expiresAtMs: Infinity };
+    // Sunset in Yerevan on 30 October is about 17:40 local (13:40Z): from 17:00 local the line flies into the dark.
+    const { answer, samples } = call(nested, { parent, start: '2026-10-30T17:00' });
+    await answer;
+    expect(samples.mock.calls.map(([, { frames: [frame] }]) => frame).every(frame => frame! <= 'f014')).toBe(true);
+  });
+
   it('refuses a line past the read budget before reading anything', async () => {
     const { answer, routePack } = call(plain, { units: 44 });
     await expect(answer).rejects.toBeInstanceOf(RouteRefusal);
