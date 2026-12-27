@@ -3,7 +3,7 @@ import type { MapDrag, Room, Stage } from '@av/map';
 import type { Pos } from '@av/pilot';
 import type { IconName } from '@av/tokens/icons';
 import { shownT } from '../core/clockwork.ts';
-import { isPicker, S, type Pane } from '../core/state.ts';
+import { S, type Pane } from '../core/state.ts';
 import { nearestHour } from '../core/time.ts';
 
 /** A mark other than a launch: your position, a turnpoint, a goal. */
@@ -47,9 +47,9 @@ const tools = new Map<Pane, Tool>();
 export const tool = (pane: Pane, is: Tool): void => {
   tools.set(pane, is);
 };
-/** Tools of the panes on the map, from the bottom up. A picker leaves the map to the pane below it, and a route replaces the glide it was made of. */
+/** Tools of the panes on the map, from the bottom up. A route replaces the glide it was made of. */
 function toolsNow(): readonly (Tool | null)[] {
-  const panes = [...S.paneHistory.map(({ pane }) => pane), S.pane].filter(pane => !isPicker(pane));
+  const panes = [...S.paneHistory.map(({ pane }) => pane), S.pane];
   const seen = panes.filter((pane, i) => pane !== 'glide' || !panes.includes('route', i));
   return seen.map(pane => (pane && tools.get(pane)) ?? null);
 }
@@ -66,8 +66,8 @@ export const offerBelow = (): Tool['offer'] | null => toolsNow().at(-2)?.offer ?
 export const opening = (at: Pos, otherwise = `here:${at.join()}`): string =>
   openTool()?.tap ? `tap:${at.join()}` : otherwise;
 
-/** What a tap on the map or on a mark does. A picker covers the pane that would show it, so the first tap only closes the picker. */
-export const tapFor = (command: string): string => (isPicker(S.pane) ? 'leave' : command);
+/** What a tap on the map or on a mark does. The layer picker covers the pane that would show it, so the first tap only closes the picker. */
+export const tapFor = (command: string): string => (S.isPicking ? 'layers' : command);
 
 const ownTime = (): number | null => openTool()?.time?.() ?? null;
 /** The moment of the map, and the hour of its data. */

@@ -5,7 +5,8 @@ import { feed } from '../core/feed.ts';
 import { closeAll, closePane, openPane, type Opening } from '../core/navigation.ts';
 import { launchAt, requestedPlace } from '../core/placeat.ts';
 import { act } from '../core/run.ts';
-import { assign, isIn3d, launchPage, S, usedPane, type RequestedPlace } from '../core/state.ts';
+import { inPane } from '../core/size.ts';
+import { assign, isIn3d, launchPage, S, type RequestedPlace } from '../core/state.ts';
 import { isInView } from '../core/view.ts';
 import { flyTo, inSight } from '../map/camera.ts';
 import { nameAround } from '../map/near.ts';
@@ -17,12 +18,13 @@ import { endNaming } from './naming.ts';
 export const PLACE_SCALE = 1.3;
 const FAR = 0.6;
 
-/** Opens the pane of a place on the open page. Over a route it has the hour of the map, and the route keeps its start. */
-function openLaunch(opening: Opening): void {
-  const here: Opening = { page: launchPage(S), ...opening };
-  const tall = S.tall && here.page !== null;
+/** Opens the pane of a place on the open page. Over a route it has its own time, the hour of the map, and the route keeps its start. */
+function openLaunch({ page = launchPage(S), t }: Opening): void {
+  const isOverRoute = S.pane === 'route';
+  const tall = S.tall && page !== null;
   endNaming();
-  openPane('launch', usedPane(S) === 'route' ? { t: mapHour(), ...here } : here);
+  if (t !== undefined && !isOverRoute) S.t = t;
+  openPane('launch', isOverRoute ? { page, t: t ?? mapHour() } : { page });
   assign(S, { tall, fromLaunch: false, probe: null });
 }
 export function openSpot(spot: Spot, opening: Opening = {}): void {
@@ -98,8 +100,9 @@ export function close(): void {
   endNaming();
   closeAll();
 }
-/** One step back: to the pane below, or to the map. */
+/** One step back: from the layer picker over a pane, to the pane below, or to the map. */
 export function leave(): void {
   endNaming();
-  closePane();
+  if (inPane() === 'layers') S.isPicking = false;
+  else closePane();
 }

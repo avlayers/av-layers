@@ -6,7 +6,7 @@ import { Cache } from '@av/sky/cache';
 import { mix } from '@av/sky/math';
 import { objects3d } from '@av/tokens';
 import { feed } from '../../core/feed.ts';
-import { S, usedPane } from '../../core/state.ts';
+import { S } from '../../core/state.ts';
 import { airspaceInks } from '../../map/lines.ts';
 import { cutNow, zoneIn } from '../../zone/cut.ts';
 import { inked, type SceneObjects } from './shared.ts';
@@ -19,7 +19,7 @@ const FLOATS = 1000;
 const PIECE = 14;
 /** The zone of the open side view. */
 function openZone(): Airspace | null {
-  const cut = usedPane(S) === 'zone' ? valueOf(cutNow()) : null;
+  const cut = S.pane === 'zone' ? valueOf(cutNow()) : null;
   return (cut && zoneIn(cut)?.zone) ?? null;
 }
 function inksOf({ kind }: Airspace, isOpen: boolean) {

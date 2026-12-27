@@ -8,6 +8,7 @@ import { findPresent } from '../../core/present.ts';
 import {
   BIG,
   frame,
+  inPane,
   isLandscape,
   isPaneBeside,
   isPaneFull,
@@ -17,9 +18,9 @@ import {
   paneWidth,
   safeTop
 } from '../../core/size.ts';
-import { S, usedPane } from '../../core/state.ts';
+import { S } from '../../core/state.ts';
 import { PICTURE_H, SCALE_H } from '../../paint/sheet.ts';
-import { paneView } from '../panes.ts';
+import { paneView, type PaneView } from '../panes.ts';
 import { covered, leavesNoMap, NOTHING, type Cover } from './cover.ts';
 
 /** Height of the head of a launch, of its tabs and of the values above a chart, px. */
@@ -38,6 +39,7 @@ const PICKER_ROWS = 3;
 /** Height of a pane at half height, as a share of the screen. */
 const HALF = 0.56;
 
+const view = (): PaneView | null => paneView(inPane());
 let body: HTMLElement | null = null;
 export const paneBody = (): HTMLElement | null => body;
 export function setBody(el: HTMLElement | null): void {
@@ -59,7 +61,7 @@ export function measure(): void {
   );
   content = Math.round(parts.reduce((sum, part) => sum + part.getBoundingClientRect().height, 0));
 }
-export const barHeight = (): number => (paneView(S.pane)?.isAlone ? 0 : bar);
+export const barHeight = (): number => (view()?.isAlone ? 0 : bar);
 /** What covers the map with the pane at a height, px. */
 export const coverOf = (height: number): number => Math.round(height) + barHeight();
 function fullHeight(): number {
@@ -83,12 +85,12 @@ export const pictureHeight = (): number => (isLandscape() ? Math.max(MIN_PICTURE
 
 /** After every draw: lets a page that is higher than the screen scroll, unless a part of it scrolls. */
 export function scrollIfTall(): void {
-  const scrolls = !paneView(S.pane)?.scrolls && content > fullHeight() + 1;
+  const scrolls = !view()?.scrolls && content > fullHeight() + 1;
   page()?.toggleAttribute('data-scroll', scrolls);
 }
 
 /** A launch has fixed stops. While it is being named only its head shows, so the map stays visible above the keyboard. */
-export const unrolls = (): boolean => S.pane === 'launch' && !S.naming;
+export const unrolls = (): boolean => inPane() === 'launch' && !S.naming;
 export const launchStops = (): readonly [gone: number, picture: number, day: number, all: number] => [
   0,
   HEAD + PICTURE_H,
@@ -97,11 +99,11 @@ export const launchStops = (): readonly [gone: number, picture: number, day: num
 ];
 export function stops(): readonly number[] {
   /* a pane beside the map comes from the right and has one width; the picker of the wide layout is on the map */
-  if (isPaneBeside()) return (isWide() ? usedPane(S) : S.pane) ? [0, paneWidth()] : [0];
-  if (!S.pane) return [0];
+  if (!inPane()) return [0];
+  if (isPaneBeside()) return [0, paneWidth()];
   if (unrolls()) return launchStops();
   const max = Math.min(content, fullHeight());
-  const { half, folds } = paneView(S.pane) ?? {};
+  const { half, folds } = view() ?? {};
   if (folds && content > HEAD + 40) return [0, HEAD, max];
   if (!half) return [0, max];
   const middle = Math.round(frame.h * HALF);
@@ -115,13 +117,14 @@ function stopNow(): number {
 /** Height of the pane in the current state. */
 export function goal(): number {
   const all = stops();
-  if (paneView(S.pane)?.folds && !isPaneBeside()) return S.folded ? all[1]! : all.at(-1)!;
+  if (view()?.folds && !isPaneBeside()) return S.folded ? all[1]! : all.at(-1)!;
   return all[Math.min(stopNow(), all.length - 1)]!;
 }
 /** Sets the state for a stop above 0 where a drag has ended. */
 export function restAt(stop: number): void {
+  if (S.isPicking) return;
   if (unrolls() && stop === 1) S.page = null;
-  const { folds } = paneView(S.pane) ?? {};
+  const { folds } = view() ?? {};
   S.folded = folds === true && stop === 1 && stops().length > 2;
   S.tall = !folds && stop === (unrolls() ? 3 : 2);
 }

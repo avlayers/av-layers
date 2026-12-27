@@ -1,7 +1,7 @@
 /** The line of a route: drawing it, changing it, and undo. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { blank, type Feed } from '@av/feed';
-import type { Pos } from '@av/pilot';
+import { encodePoints, type Pos } from '@av/pilot';
 import { S } from '../src/core/state.ts';
 import { nameAround } from '../src/map/near.ts';
 import {
@@ -18,6 +18,7 @@ import {
   setLine,
   settle,
   tap,
+  textOf,
   textsOf,
   use
 } from './app.ts';
@@ -44,13 +45,22 @@ describe('the line', () => {
     expect(line()).toHaveLength(5);
     const kept = S.routes.length;
     await go('route-clear', 'route-load:stubai', 'route-forget:stubai');
-    expect([S.route.name === '', S.routes.length]).toEqual([false, kept - 1]);
+    expect(S.routes).toHaveLength(kept - 1);
     await go('route-undo');
     expect(S.routes).toHaveLength(kept);
     await go(...Array<string>(5).fill('route-undo'));
     expect(line()).toEqual([A, B, C]);
     await go(...Array<string>(4).fill('route-undo'));
     expect(line()).toEqual([]);
+  });
+  it('has the name of the saved route with the same turnpoints, however it was opened', async () => {
+    const title = (): string | undefined => textOf('.head h1');
+    await open('route', 'route-load:stubai');
+    const [{ points }, name] = [S.route, title()];
+    await go('route-turn');
+    expect(title()).not.toBe(name);
+    await go(`?route=${encodePoints(points)}`);
+    expect(title()).toBe(name);
   });
   it('grows with every tap on the map, also from the saved routes, except beside a page on a phone', async () => {
     const [first, second] = [A, B].map(at => `tap:${at.join()}`) as [string, string];

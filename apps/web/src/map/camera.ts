@@ -17,7 +17,7 @@ import { durations } from '@av/tokens';
 import { render } from '../core/frames.ts';
 import { animate, isAnimating, isStill, stopAnimation } from '../core/motion.ts';
 import { belowButtons, frame } from '../core/size.ts';
-import { assign, isPicker, S, shownLayer, type Extent } from '../core/state.ts';
+import { assign, S, shownLayer, type Extent } from '../core/state.ts';
 import { hasLegend, hidesMap, rests } from '../parts/pane/index.ts';
 import { openTool } from './tools.ts';
 
@@ -111,10 +111,10 @@ function fitTo(points: readonly Pos[], { pad, max }: Pick<Extent, 'pad' | 'max'>
   if (Math.hypot(to.x - x, to.y - y) * to.k < 2 && Math.abs(to.k / k - 1) < 0.01) return;
   move(to, durations.fit);
 }
-/** The places of the open pane that stay in sight when it grows. A picker works on the map as it is. */
+/** The places of the open pane that stay in sight when it grows. The layers are picked for the map as it is. */
 function kept(): readonly Pos[] {
-  const { pane, site } = S;
-  if (isPicker(pane)) return [];
+  const { pane, site, isPicking } = S;
+  if (isPicking) return [];
   if (pane === 'launch') return site ? [site.at] : [];
   return openTool()?.keeps?.() ?? [];
 }

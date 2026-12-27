@@ -5,6 +5,7 @@ import { drawing } from '@av/sky/svg';
 import { timeText } from '../../core/clock.ts';
 import { runAt } from '../../core/forecast.ts';
 import { format } from '../../core/format.ts';
+import { keptRoute } from '../../core/routes.ts';
 import { S } from '../../core/state.ts';
 import { hourOf } from '../../core/time.ts';
 import { miniLine } from '../../map/mini.ts';
@@ -18,7 +19,7 @@ const MAP_H = 214;
 const SIDE_H = 104;
 /** Null while the ground or the forecast is loading. */
 export function routeShot(): Shot | null {
-  const { points, name, speed } = S.route;
+  const { points, speed } = S.route;
   const flown = routeNow();
   const relief = valueOf(reliefOf(points));
   if (!flown || !relief) return null;
@@ -26,7 +27,7 @@ export function routeShot(): Shot | null {
   return shot({
     call: flown,
     why: flown.worst ? wayReason(flown.worst) : '',
-    place: `${name || nameOfLine(points)}, ${distance(flown.metres)}`,
+    place: `${keptRoute(points)?.name ?? nameOfLine(points)}, ${distance(flown.metres)}`,
     time: `${timeText(S.t)}–${clock(hourOf(landsAt(flown)))}`,
     art: [
       [drawing('', { width: SHOT_W, height: MAP_H }, miniLine(points, SHOT_W, MAP_H)), MAP_H],

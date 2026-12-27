@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import type { Spot } from '@av/pilot';
 import { IconButton, Svg } from '@av/ui';
 import { assess } from '../../core/assessment.ts';
-import { frame, listWidth } from '../../core/size.ts';
+import { frame, isPaneFull, listWidth } from '../../core/size.ts';
 import { S, type LaunchPage } from '../../core/state.ts';
 import { LaunchHead, SaveButton, ShareButton } from '../../launch/LaunchHead.tsx';
 import { Page } from '../../launch/pages.tsx';
@@ -29,12 +29,11 @@ export const WideHead = ({ spot }: { readonly spot: Spot }) => (
   <LaunchHead spot={spot}>
     <SaveButton spot={spot} />
     <ShareButton />
-    <IconButton
-      act="whole"
-      icon={S.tall ? 'shrink' : 'grow'}
-      label={S.tall ? 'Back to the map' : 'All charts'}
-      word={S.tall ? 'Map' : 'Charts'}
-    />
+    {isPaneFull() ? (
+      <IconButton act="whole" icon="shrink" label="Back to the map" word="Map" />
+    ) : (
+      <IconButton act="whole" icon="grow" label="All charts" word="Charts" />
+    )}
   </LaunchHead>
 );
 export const Picture = ({ spot, w, h }: { readonly spot: Spot; readonly w: number; readonly h: number }) => (

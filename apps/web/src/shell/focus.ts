@@ -61,8 +61,11 @@ function focusOnField(root: HTMLElement): boolean {
   field.select();
   return true;
 }
-/** The open pane and its place. */
-const paneNow = (): string => (S.pane === null ? '' : `${S.pane}|${S.site?.id ?? ''}`);
+/** What has opened last: the layer picker, or a pane and its place. */
+function paneNow(): string {
+  if (S.isPicking) return 'layers';
+  return S.pane === null ? '' : `${S.pane}|${S.site?.id ?? ''}`;
+}
 
 /** Without a page: into a pane that opens, back to the opener of one that closes, or to an element that the draw has replaced. */
 function focusInPane(root: HTMLElement, before: Target, lastPane: string): void {

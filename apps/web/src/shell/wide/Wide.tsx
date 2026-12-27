@@ -5,7 +5,7 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { Fab } from '@av/ui';
 import { BIG, isPaneFull } from '../../core/size.ts';
-import { S, usedPane } from '../../core/state.ts';
+import { S } from '../../core/state.ts';
 import { Key } from '../../layers/Key.tsx';
 import { layersPane } from '../../layers/Layers.tsx';
 import { WindHeight } from '../../layers/WindHeight.tsx';
@@ -42,9 +42,8 @@ const Corner = () => (
   </div>
 );
 export function Wide() {
-  const { pane, hasList } = S;
-  const used = usedPane(S);
-  const view = paneView(used);
+  const { pane, hasList, isPicking } = S;
+  const view = paneView(pane);
   const side = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     attachPane(side.current);
@@ -63,8 +62,8 @@ export function Wide() {
         <Signal />
         <Corner />
         {!view?.isAlone && <Tools view={view} />}
-        {pane === 'layers' && (
-          <div class="wide-layers" data-pane-page={pane}>
+        {isPicking && (
+          <div class="wide-layers" data-pane-page="layers">
             <layersPane.Body w={BIG.layers} />
           </div>
         )}
@@ -74,7 +73,7 @@ export function Wide() {
         </div>
         <Credit />
       </main>
-      <aside class="wide-side" data-pane-page={used ?? 'none'} ref={side}>
+      <aside class="wide-side" data-pane-page={pane ?? 'none'} ref={side}>
         <Safe>
           <Side />
         </Safe>

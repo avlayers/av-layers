@@ -48,7 +48,7 @@ function useStatusBar(): void {
   }, [color]);
 }
 export function App() {
-  const { showsNames, pane, full } = S;
+  const { showsNames, isPicking, pane, full } = S;
   useStatusBar();
   const isBig = isWide();
   return (
@@ -59,7 +59,7 @@ export function App() {
       data-landscape={flag(isLandscape())}
       data-short={flag(isShort())}
       /* in landscape the buttons are in a row, without room for names beside them */
-      data-hello={flag(showsNames && !S.words && !pane && !full && !isLandscape())}
+      data-hello={flag(showsNames && !S.words && !isPicking && !pane && !full && !isLandscape())}
       data-words={flag(S.words)}
       data-still={flag(isStill())}
       /* sizes that drawings and stylesheets share */

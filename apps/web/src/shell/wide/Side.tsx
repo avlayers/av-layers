@@ -1,7 +1,7 @@
 /** The column of the wide layout: the open launch, glide, route or airspace. */
 import { stillLoading } from '../../core/assessment.ts';
-import { paneWidth } from '../../core/size.ts';
-import { launchPage, S, usedPane } from '../../core/state.ts';
+import { isPaneFull, paneWidth } from '../../core/size.ts';
+import { launchPage, S } from '../../core/state.ts';
 import { LoadingPlace } from '../../launch/LoadingPlace.tsx';
 import { pageTabs } from '../../launch/pages.tsx';
 import { PICTURE_H } from '../../paint/sheet.ts';
@@ -14,7 +14,7 @@ import { Column, Everything, Picture, WideHead } from './Everything.tsx';
 function LaunchSide() {
   const { site: spot } = S;
   if (!spot) return <LoadingPlace />;
-  if (S.tall) return <Everything spot={spot} />;
+  if (isPaneFull()) return <Everything spot={spot} />;
   const w = paneWidth();
   const page = launchPage(S) ?? 'windgram';
   const wait = stillLoading(spot, true);
@@ -34,7 +34,7 @@ function LaunchSide() {
   );
 }
 export function Side() {
-  const pane = usedPane(S);
+  const pane = S.pane;
   if (pane === 'launch') return <LaunchSide />;
   const view = paneView(pane);
   return (

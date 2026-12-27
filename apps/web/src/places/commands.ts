@@ -67,7 +67,8 @@ define({
   },
   /** One step smaller, for a tap on the handle of the pane. A pane that has only its head left gets its content back. */
   lower() {
-    if (S.tall) S.tall = false;
+    if (S.isPicking) S.isPicking = false;
+    else if (S.tall) S.tall = false;
     else if (S.pane === 'launch' && S.page) S.page = null;
     else if (paneView(S.pane)?.folds) S.folded = !S.folded;
     else leave();

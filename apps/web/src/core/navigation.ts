@@ -3,7 +3,7 @@
  * height, place, time and section of the map.
  */
 import { isWide } from './size.ts';
-import { assign, drawsOnMap, isPicker, S, type FullPage, type LaunchPage, type Opener, type Pane } from './state.ts';
+import { assign, S, type FullPage, type LaunchPage, type Opener, type Pane } from './state.ts';
 import { wholeHour } from './time.ts';
 
 export function openPage(page: FullPage): void {
@@ -32,13 +32,14 @@ const showsRoute = (pane: Pane | null, history: readonly Opener[]): boolean =>
   pane === 'route' || history.some(opener => opener.pane === 'route' && opener.t === null);
 /** How a pane opens. */
 const NEW = {
-  ...{ page: null, tall: false, folded: false, more: null },
+  ...{ page: null, tall: false, folded: false, isPicking: false },
   ...{ extent: null, requested: null, looksAt: null }
 };
 /** Shows a pane in its initial state, or none. */
 function show(pane: Pane | null, paneHistory: readonly Opener[], at: number): void {
   showMap();
-  if (drawsOnMap(pane)) closeRelief();
+  /* the frame is drawn on the flat map */
+  if (pane === 'frame') closeRelief();
   assign(S, { ...NEW, pane, paneHistory, t: showsRoute(pane, paneHistory) ? at : wholeHour(at) });
   /* on the map alone, the hours are those of its centre */
   if (!pane) S.site = null;
@@ -51,15 +52,15 @@ export const closeRelief = (): void => {
 const section = ({ map: { x, y, k } } = S): Opener['view'] => ({ x, y, k });
 /** How the open pane is left. `t` is its time if it keeps it. */
 function openerOf(pane: Pane, t: number | null): Opener {
-  const { page, tall, folded, span, site, glide, zone } = S;
-  return { pane, shown: { page, tall, folded, span, site, glide, zone }, view: section(), t };
+  const { page, tall, folded, span, site, requested, glide, zone } = S;
+  return { pane, shown: { page, tall, folded, span, site, requested, glide, zone }, view: section(), t };
 }
 /** There is one list and one route, so opening them again returns to the open one. */
 const SINGLE: readonly Pane[] = ['board', 'route'];
 /** The panes that stay below a new one. */
 function under(pane: Pane, { t }: Opening): readonly Opener[] {
   const { pane: open, paneHistory } = S;
-  const all = open && !isPicker(open) ? [...paneHistory, openerOf(open, t === undefined ? null : S.t)] : paneHistory;
+  const all = open ? [...paneHistory, openerOf(open, t === undefined ? null : S.t)] : paneHistory;
   const same = SINGLE.includes(pane) ? all.findIndex(opener => opener.pane === pane) : -1;
   if (same >= 0) return all.slice(0, same);
   /* a pane replaces its like, so one step leads from the last of many launches to the map */
@@ -78,8 +79,6 @@ export function openPane(pane: Pane, opening: Opening = {}): void {
   show(pane, under(pane, opening), opening.t ?? S.t);
   S.page = opening.page ?? null;
 }
-/** Whether a pane is below the used one. */
-export const hasBelow = (): boolean => S.paneHistory.length > (isPicker(S.pane) ? 1 : 0);
 /** The time of a pane, also while another one with its own time is open over it. */
 export const timeOf = (pane: Pane): number => S.paneHistory.findLast(opener => opener.pane === pane)?.t ?? S.t;
 /** The pilot moves the map: it is not in a section of the app any more. */
@@ -95,7 +94,7 @@ function restore({ pane, shown: { glide, zone, ...shown } }: Opener): void {
 }
 /** Closes the pane and returns to the one below. */
 export function closePane(): void {
-  const { pane, paneHistory } = S;
+  const { paneHistory } = S;
   const opener = paneHistory.at(-1);
   if (!opener) {
     closeAll();
@@ -103,8 +102,7 @@ export function closePane(): void {
   }
   show(opener.pane, paneHistory.slice(0, -1), opener.t ?? S.t);
   restore(opener);
-  /* a picker works on the map as it is */
-  if (!isPicker(pane)) S.returnsTo = opener.view;
+  S.returnsTo = opener.view;
 }
 /** In the wide layout the list is beside the map, so its pane closes. */
 export function moveList(): void {

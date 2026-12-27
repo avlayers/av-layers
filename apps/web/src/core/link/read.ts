@@ -13,6 +13,7 @@ import {
   type LatLon,
   type Limits,
   type Pos,
+  type ValueRange,
   type Wing
 } from '@av/pilot';
 import { clamp } from '@av/sky/math';
@@ -43,6 +44,8 @@ export interface Linked {
   /** Epoch ms. */
   readonly at: number | null;
   readonly site: LatLon | null;
+  /** A wing over the place, m above the sea. */
+  readonly aloft: number | null;
   readonly name: string;
   readonly page: LaunchPage | null;
   readonly tall: boolean;
@@ -68,6 +71,12 @@ const numberOf = (text: string | null): number | null => {
 const numbersOf = (text: string | null, count: number): readonly number[] | null => {
   const numbers = (text ?? '').split(',').map(numberOf);
   return numbers.length === count && numbers.every(value => value !== null) ? numbers : null;
+};
+/** Height of a wing, m above the sea. */
+const FLYING: ValueRange = [0, 9000];
+const heightOf = (text: string | null): number | null => {
+  const metres = numberOf(text);
+  return metres !== null && isWithin(metres, FLYING) ? metres : null;
 };
 const placeIn = (text: string | null): LatLon | null => {
   const [lat, lon] = numbersOf(text, 2) ?? [];
@@ -166,6 +175,7 @@ export function readLink(search: string): Linked {
     camera: cameraIn(query),
     at: msIn(query.get('t')),
     site: placeIn(query.get('site')),
+    aloft: heightOf(query.get('aloft')),
     name: placeName(query.get('name') ?? ''),
     page: pageFrom(query.get('view')),
     tall: query.get('full') === '1',

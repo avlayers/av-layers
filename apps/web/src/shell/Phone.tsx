@@ -2,7 +2,7 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { Fab } from '@av/ui';
 import { feed } from '../core/feed.ts';
-import { paneWidth } from '../core/size.ts';
+import { inPane, paneWidth } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { Key } from '../layers/Key.tsx';
 import { WindHeight } from '../layers/WindHeight.tsx';
@@ -26,7 +26,7 @@ const Corners = ({ view }: { readonly view: View }) => {
   return (
     <>
       <div class="corner" data-side="left">
-        {S.pane || S.relief ? <WayOut /> : <SettingsButton word="Settings" />}
+        {inPane() || S.relief ? <WayOut /> : <SettingsButton word="Settings" />}
       </div>
       {!view?.isAlone && rows >= ROWS.search && (
         <div class="corner" data-side="right">
@@ -38,7 +38,7 @@ const Corners = ({ view }: { readonly view: View }) => {
   );
 };
 function Floats({ view }: { readonly view: View }) {
-  const { pane } = S;
+  const pane = inPane();
   const rows = buttonRows();
   if (view?.isAlone || rows < 1) return null;
   return (
@@ -63,12 +63,13 @@ function Floats({ view }: { readonly view: View }) {
 }
 /** What a tap on the handle of the pane does. */
 function grabName(view: View): string {
-  const { pane, page, tall, folded } = S;
+  const { page, tall, folded } = S;
   if (view?.folds) return folded ? 'Expand' : 'Collapse';
-  return tall || (pane === 'launch' && page) ? 'Collapse' : 'Close';
+  if (inPane() === 'layers') return 'Close';
+  return tall || (S.pane === 'launch' && page) ? 'Collapse' : 'Close';
 }
 function Panel() {
-  const { pane } = S;
+  const pane = inPane();
   const view = paneView(pane);
   const body = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -92,7 +93,7 @@ function Panel() {
   );
 }
 export function Phone() {
-  const view = paneView(S.pane);
+  const view = paneView(inPane());
   return (
     <>
       <Signal />

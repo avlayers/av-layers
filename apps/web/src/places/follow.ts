@@ -3,7 +3,7 @@ import { latLon, xy, type LatLon } from '@av/pilot';
 import { missedMoment, missedText, showMoment } from '../core/clock.ts';
 import type { Linked } from '../core/link/index.ts';
 import { openPage, openPane } from '../core/navigation.ts';
-import { isKept, isSameLine, keepRoute } from '../core/routes.ts';
+import { isSameLine, keepRoute, keptRoute } from '../core/routes.ts';
 import { act, toast } from '../core/run.ts';
 import { assign, S } from '../core/state.ts';
 import { PLACE_SCALE, requestPlace } from './open.ts';
@@ -20,11 +20,11 @@ function followMap({ camera, theme, model, layer, height, map }: Linked): void {
   if (height && 'metres' in height) S.above = height.kind === 'ground';
   assign(S.map, map);
 }
-/** The name of an own route that the route of a link has replaced. */
+/** The name of an own route that a link has replaced before it was saved. */
 const REPLACED = 'Unnamed route';
 function followRoute({ points, overGround, speed }: NonNullable<Linked['route']>): void {
   const { points: before } = S.route;
-  if (before.length > 1 && !isSameLine(before, points) && !isKept(before)) keepRoute(before, S.route.name || REPLACED);
+  if (before.length > 1 && !isSameLine(before, points) && !keptRoute(before)) keepRoute(before, REPLACED);
   const own = { speed: S.route.speed, overGround: S.route.overGround };
   S.route = { ...S.route, points, overGround, speed: speed ?? own.speed, own };
   act('route');
@@ -46,8 +46,9 @@ function followGlide({ from, to, still, polar }: NonNullable<Linked['glide']>, c
   openPane('glide');
   if (!camera) centreOn(from);
 }
-function followPlace(site: LatLon, { name, page, tall, camera }: Linked): void {
-  requestPlace(site, { name, page });
+function followPlace(site: LatLon, { name, aloft, page, tall, camera }: Linked): void {
+  requestPlace(site, { name, page, ...(aloft === null ? {} : { aloft }) });
+  S.probe = aloft;
   S.tall = tall && page !== null;
   if (!camera) centreOn(site);
 }

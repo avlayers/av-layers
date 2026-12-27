@@ -4,7 +4,7 @@ import { zoomOf } from '@av/map';
 import { encodePoints, latLon, toKmh, type LatLon } from '@av/pilot';
 import { HOUR_MS } from '@av/sky/math';
 import { limitsOf } from '../limits.ts';
-import { glideWing, launchPage, NEW_MAP, OVERLAYS, usedPane, type State } from '../state.ts';
+import { glideWing, launchPage, NEW_MAP, OVERLAYS, type State } from '../state.ts';
 import { nearestHour } from '../time.ts';
 import { layerName, OVERLAY_NAMES, windStyleName } from './names.ts';
 
@@ -39,7 +39,7 @@ function windParts({ map }: State): Parts {
 }
 function routeParts(state: State, clock: Clock): Parts | null {
   const { route, t } = state;
-  if (usedPane(state) !== 'route' || route.points.length < 2) return null;
+  if (state.pane !== 'route' || route.points.length < 2) return null;
   return {
     routeAt: timeText(clock.ms(t)),
     routeSpeed: kmhText(route.speed),
@@ -51,7 +51,7 @@ const glideStart = ({ glide: { from } }: State): LatLon | null => from && (from.
 function glideParts(state: State): Parts | null {
   const { glide } = state;
   const { ratio, speed, sink } = glideWing(state);
-  const from = usedPane(state) === 'glide' ? glideStart(state) : null;
+  const from = state.pane === 'glide' ? glideStart(state) : null;
   return (
     from && {
       glideMode: glide.still ? 'still' : undefined,
@@ -63,12 +63,13 @@ function glideParts(state: State): Parts | null {
 }
 function placeParts(state: State): Parts {
   const { site, tall } = state;
-  if (!site || usedPane(state) !== 'launch') return {};
+  if (!site || state.pane !== 'launch') return {};
   const page = launchPage(state);
   return {
     view: page ?? undefined,
     full: flag(page !== null && tall),
     name: site.kind === 'pin' && site.name ? site.name : undefined,
+    aloft: site.aloft === undefined ? undefined : String(Math.round(site.aloft)),
     site: placeText(site)
   };
 }

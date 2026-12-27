@@ -5,7 +5,6 @@ import { emsOf } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, IconButton, Mark, type MarkKind } from '@av/ui';
 import { markOf } from '../core/assessment.ts';
-import { hasBelow } from '../core/navigation.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { nameOfPage } from './panes.ts';
@@ -78,7 +77,7 @@ export function Head({ mark, soft = false, title, tools, sub, why, children, ...
   );
   /* in the wide layout the way out is here, on a phone it is over the map */
   const isColumn = isWide();
-  const isBack = hasBelow();
+  const isBack = S.paneHistory.length > 0;
   return (
     <header class="head" tabIndex={-1}>
       {isColumn && isBack && <IconButton act="leave" icon="back" label="Back" word="" />}

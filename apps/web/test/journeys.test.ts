@@ -2,7 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { momentText, msOf } from '../src/core/clock.ts';
-import { FULL_PAGES, LAUNCH_PAGES, NEW_MAP, ROUTE_PAGES, S, type Pane } from '../src/core/state.ts';
+import { inPane, type InPane } from '../src/core/size.ts';
+import { FULL_PAGES, LAUNCH_PAGES, NEW_MAP, ROUTE_PAGES, S } from '../src/core/state.ts';
 import { find, findAll, fullFeed, go, open, settle, textOf, use } from './app.ts';
 import { JOURNEYS, type Step } from './journeys.ts';
 
@@ -29,7 +30,7 @@ const isOnScreen = (pattern: RegExp): boolean =>
   findAll('*').some(el => pattern.test((el.getAttribute('aria-label') ?? ownText(el)).trim()));
 
 /* ---- what is on the screen ---- */
-const PANES: Readonly<Record<Pane, string>> = {
+const PANES: Readonly<Record<InPane, string>> = {
   launch: 'Launch',
   board: 'Launches',
   layers: 'Layers',
@@ -42,7 +43,8 @@ const PANES: Readonly<Record<Pane, string>> = {
 function screenName(): string {
   if (S.full) return S.full[0]!.toUpperCase() + S.full.slice(1);
   const page = textOf('.page-names [aria-selected=true]');
-  const panes = S.pane ? [...S.paneHistory, S].map(({ pane }) => PANES[pane!]) : [];
+  const all = [...S.paneHistory.map(({ pane }) => pane), S.pane, S.isPicking ? ('layers' as const) : null];
+  const panes = all.flatMap(pane => (pane ? PANES[pane] : []));
   return `${[S.relief ? '3D' : 'Map', ...panes].join(' › ')}${page && S.page ? `: ${page}` : ''}`;
 }
 /** Panes and pages that a journey led to. */
@@ -104,7 +106,7 @@ for (const [gate, questions] of Object.entries(JOURNEYS)) {
       const { says, answer } = step;
       const [screen, before] = [topOf(screenName()), context()];
       await make(step);
-      for (const view of [S.pane, S.page, S.full]) visited.add(view);
+      for (const view of [inPane(), S.page, S.full]) visited.add(view);
       if (answer) {
         expect(isOnScreen(answer[1]), `${says}: ${answer[1]}`).toBe(true);
         answered = topOf(screenName());
@@ -115,7 +117,7 @@ for (const [gate, questions] of Object.entries(JOURNEYS)) {
     }
     const shown = context();
     const back: string[] = [];
-    while (S.full || S.pane || S.relief) {
+    while (S.full || inPane() || S.relief) {
       find(S.full ? '[data-act=shut]' : '.corner[data-side=left] button').click();
       await settle();
       back.push(topOf(screenName()));

@@ -4,7 +4,9 @@ import { distance, passingAt, wayReason, xy, type Pos } from '@av/pilot';
 import { climbAt } from '@av/sky';
 import { rows, type Row } from '../src/board/rows.ts';
 import { assessNow } from '../src/core/assessment.ts';
+import { clockNow } from '../src/core/clock.ts';
 import { format } from '../src/core/format.ts';
+import { readLink, writeLink } from '../src/core/link/index.ts';
 import { S } from '../src/core/state.ts';
 import { hourOf } from '../src/core/time.ts';
 import { drawnColours } from '../src/map/colours.ts';
@@ -12,6 +14,7 @@ import { mapStage } from '../src/map/MapView.tsx';
 import { mapHour } from '../src/map/tools.ts';
 import { landsAt, routeNow, wingNow } from '../src/route/flight.ts';
 import { metresUnder } from '../src/route/profile.ts';
+import { shotNow } from '../src/share/shot/index.ts';
 import { find, go, has, NOON, open, pass, setLine, settle, textOf, use, withHours } from './app.ts';
 import { finger } from './hand.ts';
 import { calm, calmWeek, fly, STORM } from './weather.ts';
@@ -46,7 +49,7 @@ describe('the wing', () => {
     await go('back', 'route-pick:');
     expect([S.route.along, has('[data-id=wing]'), S.t]).toEqual([null, false, NOON]);
   });
-  it('has the verdict of the air at its height in the forecast there, not that of a launch', async () => {
+  it('has the verdict of the air at its height in the forecast there and in its link, not that of a launch', async () => {
     const { metres } = await fly({ from: 90, speed: 20 });
     const verdicts = [];
     for (const share of [0.3, 0.7]) {
@@ -55,6 +58,8 @@ describe('the wing', () => {
       await go('route-here');
       const { call } = assessNow(S.site!);
       expect(S.site!.aloft).toBe(z);
+      expect(readLink(writeLink(S, clockNow())).aloft).toBe(Math.round(z!));
+      expect((await shotNow())!.text).toContain(format().height(z!));
       await go('back', `here:${at.join()}`);
       verdicts.push([call.verdict, assessNow(S.site!).call.verdict]);
       await go('back', 'route-pick:');

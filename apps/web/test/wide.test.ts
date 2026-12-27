@@ -11,6 +11,7 @@ import { dayOf } from '../src/core/time.ts';
 import { inSight } from '../src/map/camera.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { mapStage } from '../src/map/MapView.tsx';
+import { shotNow } from '../src/share/shot/index.ts';
 import {
   changed,
   DESKTOP,
@@ -66,6 +67,23 @@ describe('a pane', () => {
       expect([has(`${button}[aria-pressed=true]`), S.pane]).toEqual([false, 'launch']);
     }
   });
+  it('stays in use beside the layer picker, with its pages, its changes and its picture to share', async () => {
+    await go('open:elfer', 'layers');
+    await tap('.wide-side [data-act="page:sounding"]');
+    await go('span:3');
+    expect([S.isPicking, textsOf('.wide-side [aria-selected=true]')]).toEqual([true, ['Sounding']]);
+    await go('layers');
+    expect([S.page, S.span]).toEqual(['sounding', 3]);
+    await go('layers');
+    await tap('.wide-side [aria-label="All charts"]');
+    expect([S.isPicking, has('.wide[data-big]')]).toEqual([false, true]);
+    await open('route', 'route-load:stubai');
+    const { text } = (await shotNow())!;
+    await go('layers');
+    expect((await shotNow())!.text).toBe(text);
+    await go('show:pickup');
+    expect(textsOf('.pickup .button')).not.toContain('Choose on the map');
+  });
   it('with all charts covers the map as long as it is on top, and has its buttons in place', async () => {
     await go('open:elfer');
     const isWhole = (): boolean => has('.wide[data-big]');
@@ -105,6 +123,14 @@ describe('a pane', () => {
   });
 });
 
+it('opens a launch on another day from the list, and the route below it keeps its start', async () => {
+  await open('board', 'route', 'route-load:stubai');
+  S.t = 11.25;
+  await go('list:view', find('.wide-list [data-act^="cell:"][data-act$=",2"]').dataset['act']!);
+  expect([S.pane, dayOf(S.t)]).toEqual(['launch', 2]);
+  await go('leave');
+  expect([S.pane, S.t]).toEqual(['route', 11.25]);
+});
 describe('the charts of a launch', () => {
   it('slide to another day, also before one of their tabs was selected', async () => {
     await go('open:elfer');

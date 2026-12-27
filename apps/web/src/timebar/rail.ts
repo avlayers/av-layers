@@ -10,7 +10,7 @@ import { firstBarDay, scrubTo, shownHour } from '../core/clockwork.ts';
 import { format } from '../core/format.ts';
 import { beat, nextFrame } from '../core/frames.ts';
 import { animate, isStill, stopAnimation } from '../core/motion.ts';
-import { isPaneBeside } from '../core/size.ts';
+import { inPane, isPaneBeside } from '../core/size.ts';
 import { S } from '../core/state.ts';
 import { dayHours, dayOf, DAYS, firstHour, heldToDay, hourAtOffset, hourOf, offsetOf } from '../core/time.ts';
 import type { Touch } from '../core/touch.ts';
@@ -126,7 +126,7 @@ export class Rail {
       floor: FLOOR,
       lean: this.lean,
       apart: this.hourW,
-      joined: S.pane === 'launch' && S.page === 'windgram' && S.span === 1 && !isPaneBeside()
+      joined: inPane() === 'launch' && S.page === 'windgram' && S.span === 1 && !isPaneBeside()
     });
   }
 

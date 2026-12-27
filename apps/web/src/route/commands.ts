@@ -17,7 +17,7 @@ import {
 import { clamp, minBy } from '@av/sky/math';
 import { format } from '../core/format.ts';
 import { closeRelief, openPane } from '../core/navigation.ts';
-import { isKept, isSameLine, keepRoute } from '../core/routes.ts';
+import { isSameLine, keepRoute, keptRoute } from '../core/routes.ts';
 import { act, define, named, positionIn, toast } from '../core/run.ts';
 import { isWide } from '../core/size.ts';
 import { assign, ROUTE_PAGES, S, type RouteStep, type SavedRoute } from '../core/state.ts';
@@ -39,25 +39,25 @@ const showLine = (): void => {
 
 /* ---- the line ---- */
 /** Replaces the line `from`. The wing goes to the nearest place on the new one. */
-function lay(points: readonly Pos[], name: string, from: Pick<RouteStep, 'points' | 'along'>): void {
+function lay(points: readonly Pos[], from: Pick<RouteStep, 'points' | 'along'>): void {
   const { along } = from;
   const hasWing = along !== null && points.length > 1;
   const wing = hasWing ? metresTo(points, placeOn(from.points, along), { metres: along, within: 0 }) : null;
-  assign(S.route, { points, name, along: wing });
+  assign(S.route, { points, along: wing });
 }
 const MAX_UNDO = 30;
 /** Stores the current route for undo. */
 export function remember(removed?: SavedRoute): void {
-  const { points, name, along, history } = S.route;
-  S.route.history = [...history, { points, name, along, ...(removed ? { removed } : {}) }].slice(-MAX_UNDO);
+  const { points, along, history } = S.route;
+  S.route.history = [...history, { points, along, ...(removed ? { removed } : {}) }].slice(-MAX_UNDO);
 }
 /** Takes the last step back. */
 function restore(): RouteStep | undefined {
   const { history } = S.route;
   const before = history.at(-1);
   if (before) {
-    const { points, name, along } = before;
-    assign(S.route, { points, name, along, history: history.slice(0, -1), selected: null });
+    const { points, along } = before;
+    assign(S.route, { points, along, history: history.slice(0, -1), selected: null });
   }
   return before;
 }
@@ -67,7 +67,7 @@ function undo(): void {
   else if (!S.route.points.every(inSight)) showLine();
 }
 /** Replaces the line, unless the new one is too long to be saved and sent. */
-function change(points: readonly Pos[], name = ''): void {
+function change(points: readonly Pos[]): void {
   const line = withoutRepeats(points);
   if (!isSendable(line)) {
     toast('route', `At most ${MAX_POINTS} turnpoints, ${format().distance(MAX_LENGTH_M)}`);
@@ -75,10 +75,10 @@ function change(points: readonly Pos[], name = ''): void {
   }
   if (isSameLine(line, S.route.points)) return;
   remember();
-  lay(line, name, S.route);
+  lay(line, S.route);
 }
 /** Shows a line while it is dragged, which began with `remember`. */
-export const pull = (points: readonly Pos[]): void => lay(withoutRepeats(points), '', S.route.history.at(-1)!);
+export const pull = (points: readonly Pos[]): void => lay(withoutRepeats(points), S.route.history.at(-1)!);
 /** Ends a drag that began with `remember`: one step for undo. */
 export function settle(points: readonly Pos[]): void {
   restore();
@@ -125,10 +125,10 @@ function openRoute(): void {
 function endLinked(): void {
   assign(S.route, { ...S.route.own, own: null });
 }
-function setRoute(points: readonly Pos[], name = ''): void {
-  const isLost = S.route.points.length > 1 && !isKept(S.route.points) && !isSameLine(points, S.route.points);
+function setRoute(points: readonly Pos[]): void {
+  const isLost = S.route.points.length > 1 && !keptRoute(S.route.points) && !isSameLine(points, S.route.points);
   endLinked();
-  change(points, name);
+  change(points);
   if (isLost) toast('route', 'Route replaced', 'route-undo');
   S.route.drawing = false;
   forgetDays();
@@ -151,15 +151,13 @@ define({
     const route = S.routes.find(one => one.id === id);
     if (!route) return;
     const { page } = S;
-    setRoute(route.points, route.name);
+    setRoute(route.points);
     /* the wide layout has room for the list too, so the next one is a click away */
     if (isWide()) S.page = page;
   },
   'route-keep'() {
     const { points } = S.route;
-    if (points.length < 2) return;
-    S.route.name ||= nameOfLine(points);
-    keepRoute(points, S.route.name);
+    if (points.length > 1) keepRoute(points, nameOfLine(points));
   },
   'route-forget'(id) {
     const route = S.routes.find(one => one.id === id);

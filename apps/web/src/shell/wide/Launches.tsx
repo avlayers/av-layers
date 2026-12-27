@@ -8,7 +8,7 @@ import { hasRegion } from '../../core/bars.ts';
 import { dayLabel } from '../../core/clock.ts';
 import { regionBars } from '../../core/region.ts';
 import { BIG } from '../../core/size.ts';
-import { S, usedPane } from '../../core/state.ts';
+import { S } from '../../core/state.ts';
 import { dayOf, weekDays } from '../../core/time.ts';
 import { useLoadedRows } from '../../parts/loadedRows.ts';
 
@@ -58,7 +58,7 @@ export function Launches() {
       <div data-scroll ref={list}>
         {!isSaved && hasRegion() && <MapWeek day={day} />}
         {all.shown.map(({ spot, assessment }, i) => {
-          const isOpen = spot.id === site?.id && usedPane(S) === 'launch';
+          const isOpen = spot.id === site?.id && S.pane === 'launch';
           const bars = (one: number) => (isLoaded(i) ? barsFor(spot, one) : soonBars());
           return (
             <div key={spot.id} data-open={isOpen ? '' : undefined}>

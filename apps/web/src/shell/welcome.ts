@@ -6,7 +6,7 @@ const VISITS = 3;
 const LASTS_MS = 5200;
 const AFTER_TOUCH_MS = 400;
 export function welcome(root: HTMLElement, before: number): void {
-  if (before >= VISITS || S.pane || S.full) return;
+  if (before >= VISITS || S.isPicking || S.pane || S.full) return;
   S.showsNames = true;
   const hide = (): void => {
     if (S.showsNames) {

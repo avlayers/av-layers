@@ -19,6 +19,7 @@ const SOURCES: readonly Credit[] = [
   { name: 'ParaglidingEarth', what: 'Launches, CC BY-SA 3.0', url: 'https://www.paragliding.earth/' },
   { name: 'openAIP', what: 'Airspace, CC BY-NC 4.0', url: 'https://www.openaip.net' },
   { name: 'DWD', what: 'ICON and ICON-EU, CC BY 4.0', url: 'https://opendata.dwd.de/' },
+  { name: 'MeteoSwiss', what: 'ICON-CH1 and ICON-CH2, CC BY 4.0', url: 'https://opendata.meteoswiss.ch/' },
   { name: 'NOAA', what: 'GFS and RRFS', url: 'https://www.noaa.gov/' },
   { name: 'ECCC', what: 'HRDPS', url: 'https://eccc-msc.github.io/open-data/' },
   { name: 'WRF', what: 'Regional models', url: 'https://www2.mmm.ucar.edu/wrf/users/' }

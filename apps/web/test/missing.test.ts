@@ -311,6 +311,12 @@ describe('an hour that is not known', () => {
       expect(headMark(), S.glide.from!.spot?.name).toBe('unknown');
     }
   });
+  it('of the ground under a glide is on the time bar too, and not loading for ever', async () => {
+    await open('open:elfer');
+    use(changed({ relief: () => blank('failed') }));
+    await go('glide');
+    expect(dayBars('main', 0)).toEqual(blank('failed'));
+  });
   it('is named in the text of a day and in a message', async () => {
     const said = async (more: Weather): Promise<readonly (string | undefined)[]> => {
       use(eachHour(hour => calm(hour, more)));

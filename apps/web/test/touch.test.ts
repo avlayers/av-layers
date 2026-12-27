@@ -1,5 +1,5 @@
 /** Taps, drags, second fingers and the mouse. Every element has a size of 390 × 844 at the top left. */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { HOLD_MS } from '@av/map';
 import { watch } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
@@ -121,6 +121,23 @@ describe('the time bar', () => {
       expect(S.t, name).toBe(NOON);
     }
   });
+  it('keeps a limit and the wing as they were when the system cancels the touch', async () => {
+    await open('show:settings');
+    const { limits, wing } = S;
+    const pulled = async (slide: string): Promise<void> => {
+      const el = find(`[data-slide="${slide}"]`);
+      vi.spyOn(el, 'clientWidth', 'get').mockReturnValue(360);
+      pointer(el, 'pointerdown', 18, 120);
+      pointer(el, 'pointermove', 68, 121);
+      expect([S.limits, S.wing], slide).not.toEqual([limits, wing]);
+      pointer(el, 'pointercancel', 68, 121);
+      await settle();
+    };
+    await pulled('limit:wind');
+    await go('shut', 'open:elfer', 'glide');
+    await pulled('dial:ratio');
+    expect([S.limits, S.hasLimits, S.wing]).toEqual([limits, false, wing]);
+  });
   it('keeps its days in place during a drag that starts on a past day', async () => {
     await open();
     S.t = NOON - 24;
@@ -190,7 +207,7 @@ describe('a tap', () => {
   it('may move by a few pixels', async () => {
     await open('layer:climb');
     finger(find('.key [data-act=layers]')).down(80, 700).to(86, 704).up();
-    expect(S.pane).toBe('layers');
+    expect(S.isPicking).toBe(true);
   });
   it('is not the click after a drag, also not a late one', async () => {
     await open('open:elfer');
@@ -267,7 +284,7 @@ describe('a tap', () => {
     const { goal } = S.glide;
     finger(find('[data-map]')).down(100, 300).up();
     await pass(LATE_MS);
-    expect([S.pane, S.glide.goal]).toEqual(['glide', goal]);
+    expect([S.isPicking, S.pane, S.glide.goal]).toEqual([false, 'glide', goal]);
   });
   it('ends the naming of a place, and opens no other one', async () => {
     await open();
@@ -335,6 +352,6 @@ describe('a name', () => {
     await pass(1.2 * HOLD_MS);
     pointer(layers, 'pointerup', 20, 20, MOUSE);
     layers.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
-    expect(S.pane).toBe('layers');
+    expect(S.isPicking).toBe(true);
   });
 });

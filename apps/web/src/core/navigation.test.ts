@@ -31,6 +31,15 @@ it('returns to the pane below as it was left', () => {
   closePane();
   expect([S.pane, S.paneHistory]).toEqual([null, []]);
 });
+it('returns to a place that is still loading', () => {
+  openPane('launch');
+  const requested = { lat: 47, lon: 11 };
+  S.requested = requested;
+  openPane('glide');
+  expect(S.requested).toBeNull();
+  closePane();
+  expect([S.pane, S.requested]).toEqual(['launch', requested]);
+});
 it('keeps the last glide and the last cut when another pane returns, for the next time', () => {
   openPane('launch');
   const [glide, zone] = [
@@ -78,26 +87,13 @@ it('gives a pane its own time, and the pane below keeps the one it had', () => {
   closePane();
   expect([S.pane, S.t]).toEqual([null, 13]);
 });
-it('leaves the map where a picker was used, and the picker does not stay below another pane', () => {
-  openPane('route');
-  openPane('layers');
-  Object.assign(S.map, { x: 90, y: 90 });
-  closePane();
-  expect([S.pane, S.returnsTo]).toEqual(['route', null]);
-  openPane('layers');
-  openPane('launch');
-  expect(S.paneHistory.map(({ pane }) => pane)).toEqual(['route']);
-});
 it('replaces a launch by the next one, and has no open place on the map alone', () => {
   openPane('route');
   for (const id of ['first', 'second', 'third']) {
     openPane('launch');
     S.site = launch(id);
-    openPane('layers');
   }
-  expect(S.paneHistory.map(({ pane }) => pane)).toEqual(['route', 'launch']);
-  closePane();
-  expect(S.site?.id).toBe('third');
+  expect(S.paneHistory.map(({ pane }) => pane)).toEqual(['route']);
   closePane();
   expect(S.pane).toBe('route');
   closePane();

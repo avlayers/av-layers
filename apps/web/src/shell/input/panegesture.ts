@@ -1,7 +1,6 @@
 /** A touch on the pane: horizontal movements change the time, vertical ones move the pane or scroll, and no movement is a tap. */
 import { TAP_PX } from '@av/map';
-import { isPaneBeside } from '../../core/size.ts';
-import { S } from '../../core/state.ts';
+import { inPane, isPaneBeside } from '../../core/size.ts';
 import { sliderOf } from '../../core/touch.ts';
 import { drag, drop, grab } from '../../parts/pane/index.ts';
 import type { Gesture } from './gesture.ts';
@@ -48,7 +47,7 @@ export class PaneGesture implements Gesture {
   }
   private targetFor(dy: number): Target {
     if (this.list && (this.list.scrollTop > 0 || dy < 0)) return 'list';
-    return isPaneBeside() || !S.pane ? 'none' : 'pane';
+    return isPaneBeside() || !inPane() ? 'none' : 'pane';
   }
   end(event: PointerEvent | null): void {
     if (this.target === 'pane') {

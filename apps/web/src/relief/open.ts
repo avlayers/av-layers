@@ -32,7 +32,7 @@ export const isInFlight = ({ wing }: OpenView): boolean => S.play && wing !== nu
 export const showsLaunches = ({ kind }: OpenView): boolean =>
   S.map.launches && (kind === 'map' || (kind === 'launch' && isWide()));
 
-/** The pane with the subject: the open one, or the one that it was opened from, such as a launch below the layers. */
+/** The pane with the subject: the open one, or the one that it was opened from, such as a route below the airspace. */
 function paneBelow(): 'launch' | 'glide' | 'route' | null {
   const panes = [...S.paneHistory.map(({ pane }) => pane), S.pane];
   return panes.findLast(pane => pane === 'launch' || pane === 'glide' || pane === 'route') ?? null;

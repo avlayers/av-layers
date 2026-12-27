@@ -45,6 +45,10 @@ describe('a link', () => {
       tall: true
     });
   });
+  it('opens the forecast at the height of a wing, and ignores a height that no wing has', () => {
+    expect(there({ site: { ...elfer, aloft: 2650.4 }, pane: 'launch' }).aloft).toBe(2650);
+    expect(['', 'high', '-5', '12000'].map(aloft => readLink(`?aloft=${aloft}`).aloft)).toEqual(Array(4).fill(null));
+  });
   it('keeps the name of a place that is not listed', () => {
     expect(there({ site: { ...elfer, kind: 'pin', name: 'Über dem See & Co' }, pane: 'launch' }).name).toBe(
       'Über dem See & Co'

@@ -1,9 +1,9 @@
 /** The register of panes and full pages. Each loads on first use. */
 import type { ComponentType } from 'preact';
 import { lazy, loaded, type Lazy } from '../core/lazy.ts';
-import { closePane } from '../core/navigation.ts';
 import { act } from '../core/run.ts';
-import { S, type FullPage, type Pane } from '../core/state.ts';
+import { inPane, type InPane } from '../core/size.ts';
+import { S, type FullPage } from '../core/state.ts';
 
 export interface PaneView {
   readonly Body: ComponentType<{ readonly w: number }>;
@@ -27,21 +27,21 @@ interface PagePart {
   readonly name: string;
   readonly load: () => Promise<ComponentType>;
 }
-const panes = new Map<Pane, Lazy<PaneView>>();
+const panes = new Map<InPane, Lazy<PaneView>>();
 const pages = new Map<FullPage, Lazy<ComponentType> & PagePart>();
-export function registerPanes(parts: Readonly<Record<Pane, () => Promise<PaneView>>>): void {
-  for (const [name, load] of Object.entries(parts)) panes.set(name as Pane, lazy(load));
+export function registerPanes(parts: Readonly<Record<InPane, () => Promise<PaneView>>>): void {
+  for (const [name, load] of Object.entries(parts)) panes.set(name as InPane, lazy(load));
 }
 export function registerPages(parts: Readonly<Record<FullPage, PagePart>>): void {
   for (const [id, { name, load }] of Object.entries(parts)) pages.set(id as FullPage, { ...lazy(load), name });
 }
 export const nameOfPage = (id: FullPage): string | undefined => pages.get(id)?.name;
 /** Null while it loads. If loading fails the pane closes. */
-export function paneView(name: Pane | null): PaneView | null {
+export function paneView(name: InPane | null): PaneView | null {
   const part = name && panes.get(name);
   if (!part) return null;
   return loaded(part, () => {
-    if (S.pane === name) closePane();
+    if (inPane() === name) act('leave');
   });
 }
 export function pageView(name: FullPage | null): ComponentType | null {

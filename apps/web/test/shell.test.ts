@@ -1,8 +1,10 @@
 /** The keyboard, the back button, panes over panes, messages, and parts that fail. */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { endScrub, scrubTo, shownT, startScrub } from '../src/core/clockwork.ts';
 import { onBeat } from '../src/core/frames.ts';
 import { watch } from '../src/core/run.ts';
+import { inPane } from '../src/core/size.ts';
 import { S } from '../src/core/state.ts';
 import { KEYS } from '../src/pages/more/Keys.tsx';
 import { stops } from '../src/parts/pane/stops.ts';
@@ -122,6 +124,16 @@ it('a page is scrolled as it was left when the one opened from it closes', async
   expect(list().scrollTop).toBe(0);
 });
 
+it('every forecast model has its source on the page of the sources', async () => {
+  await open('show:sources');
+  const sources = findAll('a.line b').map(({ firstChild }) => firstChild!.textContent!);
+  const { models } = JSON.parse(readFileSync('packages/contracts/config/models.json', 'utf8')) as {
+    readonly models: readonly { readonly attribution: string }[];
+  };
+  const isNamed = (text: string): boolean => sources.some(name => text.includes(name));
+  expect(models.map(({ attribution }) => attribution).filter(text => !isNamed(text))).toEqual([]);
+});
+
 describe('a key', () => {
   /** Keys in the list, and as events of the browser. */
   const NAMES: Readonly<Record<string, string>> = {
@@ -155,7 +167,7 @@ describe('a key', () => {
     for (const repeat of [false, true, true]) await press('ArrowRight', { repeat });
     expect(S.t).toBe(t + 3);
     for (const repeat of [false, true, true]) await press('l', { repeat });
-    expect(S.pane).toBe('layers');
+    expect(S.isPicking).toBe(true);
   });
   it('is left to a page for scrolling, and to a text field', async () => {
     await open('show:guide');
@@ -270,13 +282,13 @@ describe('a pane', () => {
     const closing = async (...acts: readonly string[]): Promise<readonly unknown[]> => {
       await open(...acts);
       const seen: unknown[] = [];
-      for (; S.pane; await go('leave')) seen.push(S.pane);
+      for (; inPane(); await go('leave')) seen.push(inPane());
       return seen;
     };
     expect(await closing('open:elfer', 'glide', 'layers')).toEqual(['layers', 'glide', 'launch']);
     expect(await closing('open:elfer', 'route', 'layers', 'glide')).toEqual(['glide', 'route', 'launch']);
     await open('open:elfer', 'glide', 'layers', 'close');
-    expect([S.pane, S.paneHistory]).toEqual([null, []]);
+    expect([inPane(), S.paneHistory]).toEqual([null, []]);
   });
   it('draws nothing while a finger rests in a drag of the time', async () => {
     await open('open:elfer');

@@ -19,25 +19,7 @@ import { MINUTE_MS } from '@av/sky/math';
 import { land, landUnderLayer, plainLand, type LandName, type LandTheme } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
 
-export type Pane = 'launch' | 'board' | 'layers' | 'glide' | 'route' | 'zone' | 'frame';
-interface PanePlace {
-  /** It draws on the flat map, so the 3D view closes. */
-  readonly drawsOnMap?: true;
-  /** It changes the map of the pane below, which stays on it and gets its taps. */
-  readonly isPicker?: true;
-}
-const PANES: Readonly<Record<Pane, PanePlace>> = {
-  launch: {},
-  board: {},
-  layers: { isPicker: true },
-  glide: {},
-  route: {},
-  zone: {},
-  frame: { drawsOnMap: true }
-};
-const isPane = (pane: Pane | null, is: keyof PanePlace): boolean => pane !== null && PANES[pane][is] === true;
-export const drawsOnMap = (pane: Pane | null): boolean => isPane(pane, 'drawsOnMap');
-export const isPicker = (pane: Pane | null): boolean => isPane(pane, 'isPicker');
+export type Pane = 'launch' | 'board' | 'glide' | 'route' | 'zone' | 'frame';
 /** Pages of a launch, in the order of its tabs. */
 export const LAUNCH_PAGES = ['windgram', 'meteogram', 'sounding', 'models', 'runs', 'info'] as const;
 export type LaunchPage = (typeof LAUNCH_PAGES)[number];
@@ -116,7 +98,6 @@ interface GlideState {
 /** The open route. Distances and times are calculated from it (route/flight.ts). */
 interface RouteState {
   points: readonly Pos[];
-  name: string;
   /** Average speed with the climbs, m/s: in still air, or over the ground with `overGround`. */
   speed: number;
   overGround: boolean;
@@ -135,7 +116,6 @@ interface RouteState {
 }
 export interface RouteStep {
   readonly points: readonly Pos[];
-  readonly name: string;
   readonly along: number | null;
   /** The saved route that this step deleted. */
   readonly removed?: SavedRoute;
@@ -158,7 +138,7 @@ export const SPANS = [1, 3] as const;
 export type Span = (typeof SPANS)[number];
 
 /** What a pane shows. */
-type Shown = Pick<State, 'page' | 'tall' | 'folded' | 'span' | 'site' | 'glide' | 'zone'>;
+type Shown = Pick<State, 'page' | 'tall' | 'folded' | 'span' | 'site' | 'requested' | 'glide' | 'zone'>;
 /** A section of the map to return to. */
 interface Section extends Readonly<View> {
   /** The pilot has moved the map since: it stays, unless the pane that opens again has a place out of sight. */
@@ -230,7 +210,9 @@ export interface State {
   board: 'saved' | 'view' | null;
   /** Wide layout: the list of launches is open beside the map. */
   hasList: boolean;
-  /** The part of the layer picker that is unfolded. */
+  /** The layer picker is open: over the pane on a phone, beside it in the wide layout. The pane stays as it is, and keeps the map. */
+  isPicking: boolean;
+  /** The part of the picker that is unfolded. */
   more: 'models' | 'land' | null;
   /** The cut through the airspace: its place, its direction, degrees, and the selected zone. */
   zone: { readonly at: Pos; readonly azimuth: number; readonly id: string } | null;
@@ -327,6 +309,7 @@ const initial = (): State => ({
   naming: false,
   board: null,
   hasList: false,
+  isPicking: false,
   more: null,
   zone: null,
   query: '',
@@ -340,7 +323,6 @@ const initial = (): State => ({
   glide: { ...NEW_GLIDE },
   route: {
     points: [],
-    name: '',
     speed: kmh(24),
     overGround: false,
     own: null,
@@ -371,6 +353,18 @@ export const S: State = initial();
 export const assign = <T extends object>(target: T, values: Partial<T>): void => {
   Object.assign(target, values);
 };
+/** Remembers the state. The returned function puts it back, after a touch that the system has cancelled. */
+export function remembered(): () => void {
+  const { map, glide, route } = S;
+  const before = { all: { ...S }, map: { ...map }, glide: { ...glide }, route: { ...route } };
+  return () => {
+    assign(S, before.all);
+    /* these are changed in place */
+    assign(S.map, before.map);
+    assign(S.glide, before.glide);
+    assign(S.route, before.route);
+  };
+}
 /** Puts everything back to how a first visit starts, then applies `change`. @internal */
 export function reset(change: Partial<State> = {}): void {
   /* the map on the page reads this object, so it is not replaced */
@@ -385,17 +379,11 @@ export const landNow = (): LandTheme => (shownLayer() ? landUnderLayer : land)[S
 /** Whether the pages of the app are dark, and whether the land on the map is. */
 export const isDarkPage = (): boolean => land[S.theme].pages === 'dark';
 export const isDarkMap = (): boolean => landNow().isDark;
-/** The open pane, or the one below a picker, which is still in use. */
-export const usedPane = ({ pane, paneHistory }: State): Pane | null =>
-  isPicker(pane) ? (paneHistory.at(-1)?.pane ?? null) : pane;
-/** Its page. */
-export const usedPage = ({ pane, page, paneHistory }: State): State['page'] =>
-  isPicker(pane) ? (paneHistory.at(-1)?.shown.page ?? null) : page;
 /** The place with an open pane. */
-export const openPlace = (state: State): Spot | null => (usedPane(state) === 'launch' ? state.site : null);
+export const openPlace = ({ pane, site }: State): Spot | null => (pane === 'launch' ? site : null);
 /** The open page of the launch, null while its first one or another pane is open. */
-export const launchPage = (state: State): LaunchPage | null =>
-  (usedPane(state) === 'launch' && LAUNCH_PAGES.find(id => id === usedPage(state))) || null;
+export const launchPage = ({ pane, page }: State): LaunchPage | null =>
+  (pane === 'launch' && LAUNCH_PAGES.find(id => id === page)) || null;
 
 /** The wing of the open glide. */
 export const glideWing = ({ glide, wing }: State): Wing => glide.wing ?? wing;

@@ -56,22 +56,23 @@ function setLimits(limits: Limits): void {
   S.limits = limits;
   S.hasLimits = true;
 }
-/** Rounds to a step in the units of the pilot, and moves it `by` steps. */
-function setLimit(id: LimitId, value: number, by = 0): void {
-  const next = stepped(value, format().turns.wind, by);
-  setLimits({ ...limitsOf(S), [id]: clamp(next, ...LIMIT_RANGES[id]) });
+/** Rounds to a step in the units of the pilot, and moves it `by` steps. Gusts are never below the wind, so one limit can take the other along. */
+function setLimit(id: LimitId, value: number, { from = limitsOf(S), by = 0 } = {}): void {
+  const next = clamp(stepped(value, format().turns.wind, by), ...LIMIT_RANGES[id]);
+  if (id === 'wind') setLimits({ wind: next, gust: Math.max(next, from.gust) });
+  else setLimits({ wind: Math.min(next, from.wind), gust: next });
 }
-/** The value at the start of a drag. */
-let from = 0;
+/** The limits at the start of a drag. */
+let from = DEFAULT_LIMITS;
 slider('limit', {
   sideways: true,
-  start({ arg }) {
-    from = limitsOf(S)[named(LIMIT_IDS, arg)];
+  start() {
+    from = limitsOf(S);
   },
   move({ el, arg, dx }) {
     const id = named(LIMIT_IDS, arg);
     const [least, most] = LIMIT_RANGES[id];
-    setLimit(id, from + (dx / el.clientWidth) * (most - least));
+    setLimit(id, from[id] + (dx / el.clientWidth) * (most - least), { from });
     render();
   },
   end({ arg, x }, isTap) {
@@ -83,7 +84,7 @@ slider('limit', {
   },
   step(by, arg) {
     const id = named(LIMIT_IDS, arg);
-    setLimit(id, limitsOf(S)[id], by);
+    setLimit(id, limitsOf(S)[id], { by });
   }
 });
 define({ 'default-limits': () => setLimits(DEFAULT_LIMITS) });

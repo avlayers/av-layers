@@ -3,7 +3,6 @@ import { valueOf } from '@av/feed';
 import { clamp } from '@av/sky/math';
 import { land, plainLand } from '@av/tokens';
 import { feed } from '../core/feed.ts';
-import { closePane, openPane } from '../core/navigation.ts';
 import { define, named } from '../core/run.ts';
 import { assign, middle, OPACITY, OVERLAYS, S, type LayerId } from '../core/state.ts';
 import { choose } from '../core/store/borrowed.ts';
@@ -32,10 +31,8 @@ function show(id: LayerId): void {
 /** The last map style without pictures. */
 let drawnLand = plainLand;
 define({
-  layers() {
-    if (S.pane === 'layers') closePane();
-    else openPane('layers');
-  },
+  /** Opens and closes the picker. */
+  layers: () => assign(S, { isPicking: !S.isPicking, more: null }),
   layer: id => show(named(MAIN, id)),
   'next-layer'(by) {
     /* without a layer it starts at the first or the last one */

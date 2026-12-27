@@ -76,8 +76,7 @@ define({
   cell(text) {
     const at = text.lastIndexOf(',');
     const spot = spotById(text.slice(0, at));
-    S.t = Number(text.slice(at + 1)) * 24 + hourOf(S.t);
-    if (spot) openSpot(spot);
+    if (spot) openSpot(spot, { t: Number(text.slice(at + 1)) * 24 + hourOf(S.t) });
   }
 });
 export const boardPane: PaneView = { Body: Board, Left, scrolls: true, half: true };

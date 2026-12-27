@@ -10,7 +10,7 @@ import { weekOf } from './forecast.ts';
 import { format } from './format.ts';
 import { siteNow } from './placeat.ts';
 import { regionBars } from './region.ts';
-import { middle, S, usedPane, type Pane } from './state.ts';
+import { middle, S, type Pane } from './state.ts';
 import { dayOf, hourIndex, noonOf } from './time.ts';
 import { isMapMoving, wholeBox } from './view.ts';
 
@@ -27,7 +27,7 @@ export const localBars = (spot: Spot, day: number): Bars =>
 
 let near: Reading<Spot> | null = null;
 /** The centre of the map, or the start of a route that has no goal yet. */
-const anchor = (): Pos => (usedPane(S) === 'route' && S.route.points[0]) || [S.map.x, S.map.y];
+const anchor = (): Pos => (S.pane === 'route' && S.route.points[0]) || [S.map.x, S.map.y];
 /**
  * The place that stands for the view: the launch nearest to its anchor, or the anchor itself if there are no launches. It stays the same while
  * the map moves, or every place on the way would load.
@@ -79,7 +79,7 @@ function siteBars(day: number, choice: Choice = chosen()): Reading<Bars> {
 const siteName = (): string => S.site?.name ?? '';
 provideBars('launch', { bars: siteBars, name: siteName, place: middle });
 function paneProvider(): Provider | null {
-  const pane = usedPane(S);
+  const pane = S.pane;
   const provider = pane && providers.get(pane);
   return provider && (provider.has?.() ?? true) ? provider : null;
 }
@@ -107,7 +107,7 @@ export function representative(): Spot | null {
   return paneProvider() || hasRegion() ? null : valueOf(nearest());
 }
 const viewName = (): string => representative()?.name ?? 'In view';
-const isLaunchOpen = (): boolean => usedPane(S) === 'launch';
+const isLaunchOpen = (): boolean => S.pane === 'launch';
 /** The place that the screen is about: the open one, or the one that stands for the view, also during a flight. */
 export const placeNow = (): Reading<Spot> => (isLaunchOpen() ? siteNow() : nearest());
 /** Its bars from one model. */

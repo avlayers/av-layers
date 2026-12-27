@@ -1,6 +1,6 @@
 /** The objects in the 3D view: wind and lift over a launch, airspace and its side view, the flight path, and rain. */
 import type { FrameContext } from '@av/map/relief';
-import { S, usedPane } from '../../core/state.ts';
+import { S } from '../../core/state.ts';
 import { showsLaunches, type OpenView } from '../open.ts';
 import type { Weather } from '../weather/index.ts';
 import { airspace } from './airspace.ts';
@@ -24,7 +24,7 @@ export function objects(context: FrameContext, { t, weather, open }: Shown): Sce
   const out: SceneObjects = { flat: [], free: [], marks: [] };
   const { kind, spot, path } = open;
   if (S.map.rain || kind !== 'map') rain(out, context, weather);
-  const isCut = usedPane(S) === 'zone';
+  const isCut = S.pane === 'zone';
   if (S.map.airspace || isCut) airspace(out, context);
   if (isCut) cutLine(out, context);
   if (path.length > 1) flight(out, context, path);

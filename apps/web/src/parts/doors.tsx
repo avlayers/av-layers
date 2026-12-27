@@ -4,7 +4,7 @@ import type { IconName } from '@av/tokens/icons';
 import { Fab } from '@av/ui';
 import { lazy, loaded, type Lazy } from '../core/lazy.ts';
 import { closeRelief } from '../core/navigation.ts';
-import { hasPosition, isIn3d, openPlace, S, usedPane } from '../core/state.ts';
+import { hasPosition, isIn3d, openPlace, S } from '../core/state.ts';
 
 interface ToolProps {
   readonly pane: 'glide' | 'route';
@@ -14,7 +14,7 @@ interface ToolProps {
 }
 /** Opens a tool, and leaves it while it is open. */
 const ToolButton = ({ pane, ...look }: ToolProps) => {
-  const isOpen = usedPane(S) === pane;
+  const isOpen = S.pane === pane;
   return <Fab act={isOpen ? 'leave' : pane} on={isOpen} {...look} />;
 };
 /** What can be opened from the map. */
@@ -25,9 +25,7 @@ export const Starts = () => (
     <ToolButton pane="route" icon="route" label="Route planner" word="Route" />
   </>
 );
-export const LayersButton = () => (
-  <Fab act="layers" icon="layers" label="Layers" on={S.pane === 'layers'} word="Layers" />
-);
+export const LayersButton = () => <Fab act="layers" icon="layers" label="Layers" on={S.isPicking} word="Layers" />;
 export const ReliefButton = () => <Fab act="relief" icon="cube" label="3D view" on={isIn3d()} word="3D" />;
 
 interface ReliefParts {
@@ -56,8 +54,10 @@ export function ReliefTools() {
   );
 }
 
-/** The way out of the open pane, back to the one below or to the map, or out of the 3D view. */
+/** The way out of what is in the pane, back to what is below it or to the map, or out of the 3D view. */
 export function WayOut() {
-  if (S.paneHistory.length) return <Fab act="leave" icon="back" label="Back" />;
-  return <Fab act={S.pane ? 'close' : 'relief'} icon="close" label={S.pane ? 'Close' : 'Close 3D view'} />;
+  const { pane, isPicking } = S;
+  if (S.paneHistory.length || (pane && isPicking)) return <Fab act="leave" icon="back" label="Back" />;
+  const isOpen = pane !== null || isPicking;
+  return <Fab act={isOpen ? 'close' : 'relief'} icon="close" label={isOpen ? 'Close' : 'Close 3D view'} />;
 }

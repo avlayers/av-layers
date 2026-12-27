@@ -5,7 +5,7 @@ import { drawing, path } from '@av/sky/svg';
 import { Icon, IconButton, Mark, Svg } from '@av/ui';
 import { markOf } from '../core/assessment.ts';
 import { format } from '../core/format.ts';
-import { isKept, isSameLine } from '../core/routes.ts';
+import { isSameLine, keptRoute } from '../core/routes.ts';
 import { S, type SavedRoute } from '../core/state.ts';
 import { useLoadedRows } from '../parts/loadedRows.ts';
 import { briefCall } from './brief.ts';
@@ -20,10 +20,10 @@ function thumb(points: readonly Pos[]): string {
   const line = points.map(([x, y]): shapes.Pt => [RIM + (x - left) * scale, RIM + (y - top) * scale]);
   return drawing('', { width: SIZE, height: SIZE }, path('route-thumb', shapes.polyline(line)));
 }
-const NewRoute = ({ name, points }: Pick<SavedRoute, 'name' | 'points'>) => (
+const NewRoute = ({ points }: Pick<SavedRoute, 'points'>) => (
   <div class="route-row" data-here>
     <Svg of={thumb(points)} />
-    <b>{name || format().distance(lengthOf(points))}</b>
+    <b>{format().distance(lengthOf(points))}</b>
     <IconButton act="route-keep" icon="star" label="Save" size="sm" pressed={false} />
   </div>
 );
@@ -59,12 +59,13 @@ const Empty = () => (
 /** Least height of a row, px. */
 const ROW_H = 54;
 export function Saved() {
-  const { route, routes } = S;
-  const isNew = route.points.length > 1 && !isKept(route.points);
+  const { routes } = S;
+  const { points } = S.route;
+  const isNew = points.length > 1 && !keptRoute(points);
   const { list, isLoaded } = useLoadedRows(ROW_H);
   return (
     <div class="rows" data-scroll ref={list} style={{ '--row': `${ROW_H}px` }}>
-      {isNew && <NewRoute {...route} />}
+      {isNew && <NewRoute points={points} />}
       {routes.map((one, i) => (
         <SavedRow key={one.id} route={one} isLoaded={isLoaded(i)} />
       ))}

@@ -3,8 +3,8 @@
  */
 import { drawNow, render } from '../core/frames.ts';
 import { act, define } from '../core/run.ts';
-import { isWide } from '../core/size.ts';
-import { isIn3d, S } from '../core/state.ts';
+import { inPane, isPaneFull, isWide } from '../core/size.ts';
+import { assign, isIn3d, S } from '../core/state.ts';
 import { sliderOf } from '../core/touch.ts';
 import { mapStage } from '../map/MapView.tsx';
 import { paneView } from '../parts/panes.ts';
@@ -65,12 +65,12 @@ const KEYS: Commands = {
 define({
   /** Opens and closes the pages of the open launch. */
   charts() {
-    if (S.pane === 'launch') act(S.page ? 'page:' : 'page:meteogram');
+    if (inPane() === 'launch') act(S.page ? 'page:' : 'page:meteogram');
   },
   /** Opens and closes all pages of the open launch at full height. */
   whole() {
     if (S.pane !== 'launch') return;
-    S.tall = !S.tall;
+    assign(S, { tall: !isPaneFull(), isPicking: false });
     S.page ??= 'windgram';
   },
   zoom(steps) {

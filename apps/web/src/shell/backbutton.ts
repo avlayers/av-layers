@@ -10,6 +10,7 @@ define({
   back() {
     if (S.naming) return act('named');
     if (S.full) return act('shut');
+    if (S.isPicking) return act('layers');
     if (paneView(S.pane)?.deselect?.()) return;
     if (S.tall) S.tall = false;
     else if (S.page && !S.paneHistory.length && !isWide()) S.page = null;
@@ -17,7 +18,7 @@ define({
   }
 });
 
-const isOpen = (): boolean => S.full !== null || isIn3d() || S.pane !== null;
+const isOpen = (): boolean => S.full !== null || isIn3d() || S.isPicking || S.pane !== null;
 
 type Entry = 'none' | 'open' | 'leaving';
 const OPEN = 'open';

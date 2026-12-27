@@ -20,7 +20,7 @@ import { representative } from '../core/bars.ts';
 import { endDraw } from '../core/feed.ts';
 import { format } from '../core/format.ts';
 import { isWide } from '../core/size.ts';
-import { isDarkMap, openPlace, S, shownLayer, usedPane } from '../core/state.ts';
+import { isDarkMap, openPlace, S, shownLayer } from '../core/state.ts';
 import { isMapCovered, setView } from '../core/view.ts';
 import { keepFocus } from '../parts/keepFocus.ts';
 import { barHeight, isMapHidden } from '../parts/pane/index.ts';
@@ -177,7 +177,7 @@ function drawAll(stage: Stage, parts: Parts, inView: readonly Shown[]): void {
   const room = new Room(covers);
   const below = toolsBelow().flatMap(one => one.marks?.() ?? []);
   const added = placeExtras(stage, room, [...below.map(still), ...(tool?.marks?.() ?? [])]);
-  const used = usedPane(S);
+  const used = S.pane;
   const marked = { open: used === 'launch' ? S.site?.id : undefined, bars: representative()?.id };
   const launches = placeLaunches(stage, room, inView, marked);
   const others = placeExtras(stage, room, standingMarks());
