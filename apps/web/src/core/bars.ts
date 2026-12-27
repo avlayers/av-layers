@@ -3,7 +3,7 @@ import { mapReading, ready, valueOf, type Choice, type Reading } from '@av/feed'
 import { latLon, type LatLon, type Spot } from '@av/pilot';
 import { minBy } from '@av/sky/math';
 import { assessAt, assessDay, type Assessment } from './assessment.ts';
-import { barOf, barText, NO_BAR, type Bar, type Bars } from './bar.ts';
+import { barOf, barText, hillsOf, NO_BAR, soonBars, type Bar, type Bars } from './bar.ts';
 import { dayLabel, hoursThere } from './clock.ts';
 import { chosen, feed, viewFeed } from './feed.ts';
 import { weekOf } from './forecast.ts';
@@ -81,8 +81,20 @@ function paneProvider(): Provider | null {
 /** `main` follows the open pane, `launch` always has the open launch. */
 export const BAR_IDS = ['main', 'launch'] as const;
 export type BarId = (typeof BAR_IDS)[number];
-export const dayBars = (id: BarId, day: number): Reading<Bars> =>
-  (id === 'launch' ? siteBars : (paneProvider()?.bars ?? viewBars))(day);
+export function dayBars(id: BarId, day: number): Reading<Bars> {
+  if (id === 'launch') return siteBars(day);
+  const reading = (paneProvider()?.bars ?? viewBars)(day);
+  const bars = valueOf(reading);
+  if (bars && !bars[0]?.soon) last.set(day, bars);
+  return reading;
+}
+/** The last known bars of each day. */
+const last = new Map<number, Bars>();
+/** The hills that were shown before. They stay while those of a flight are calculated. */
+export function hillsBefore(day: number): Bars {
+  const bars = last.get(day);
+  return bars ? hillsOf(bars) : soonBars();
+}
 /** Whether the feed has the hours of all launches in view. */
 export const hasRegion = (): boolean => viewFeed().launchWeeks(wholeBox(), chosen()).state !== 'blank';
 /** The place whose bars stand for the view; null if the bars are those of all launches or of a pane. */

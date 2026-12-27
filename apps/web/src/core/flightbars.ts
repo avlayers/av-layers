@@ -4,7 +4,8 @@
  */
 import { ready, type Reading } from '@av/feed';
 import { Cache } from '@av/sky/cache';
-import { soonBars, type Bar, type Bars } from './bar.ts';
+import type { Bar, Bars } from './bar.ts';
+import { hillsBefore } from './bars.ts';
 import { clockNow } from './clock.ts';
 import { dataVersion } from './feed.ts';
 import { render } from './frames.ts';
@@ -90,7 +91,7 @@ export function flightBars({ keyOf, barAt, awaited, isDragged }: Flights) {
       const known = days.get(`${keyNow(day)}|${dataVersion()}`);
       if (known) return ready(known);
       if (!isDragged()) calculateSoon(day);
-      return ready(shown.get(dateOf(day)) ?? soonBars());
+      return ready(shown.get(dateOf(day)) ?? hillsBefore(day));
     },
     /** For a new flight, whose hours have nothing to do with the last ones. */
     forget(): void {

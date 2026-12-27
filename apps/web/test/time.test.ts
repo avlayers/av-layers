@@ -11,6 +11,7 @@ import type { Bar, Bars } from '../src/core/bar.ts';
 import { barsName, dayBars, launchBars, viewBars } from '../src/core/bars.ts';
 import { dayLabel, msOf, tick } from '../src/core/clock.ts';
 import { drawNow, render } from '../src/core/frames.ts';
+import { act } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
 import { dayHours, firstHour, lastHour } from '../src/core/time.ts';
 import { airOfDay } from '../src/paint/place.ts';
@@ -115,6 +116,16 @@ it('has the seven days from the open one if that is over', async () => {
     const days = findAll('.days [role=tab]').map(({ dataset }) => dataset['keyAct']);
     expect(days).toEqual(Array.from({ length: 7 }, (_, i) => `day:${day + i}`));
   }
+});
+
+it('keeps the hills while those of a route are calculated, and has no verdict until then', async () => {
+  await open('route', 'open:elfer');
+  const before = valueOf(dayBars('main', 1))!;
+  act('route-load:stubai');
+  const meanwhile = valueOf(dayBars('main', 1))!;
+  expect(meanwhile.map(({ height, soon }) => [height, soon])).toEqual(before.map(({ height }) => [height, true]));
+  await settle();
+  expect(valueOf(dayBars('main', 1))!.some(({ soon }) => soon)).toBe(false);
 });
 
 it('names whose hours they are during a drag', async () => {

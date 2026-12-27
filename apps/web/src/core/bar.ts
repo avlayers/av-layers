@@ -37,7 +37,7 @@ export interface Bar extends Offer {
   /** Icon and name of the reason. */
   readonly sign: IconName | null;
   readonly name: string;
-  /** Loading. Shown empty; an hour without data is dotted. */
+  /** Loading. Shown without a verdict; an hour without data is dotted. */
   readonly soon?: true;
 }
 export type Bars = readonly Bar[];
@@ -55,6 +55,9 @@ function dayOfBars(bar: Bar): () => Bars {
 }
 export const noBars = dayOfBars(NO_BAR);
 export const soonBars = dayOfBars(SOON_BAR);
+/** The hills of a day, without its verdicts. */
+export const hillsOf = (bars: Bars): Bars =>
+  bars.map(({ climb, height, sky, isRough }) => ({ ...SOON_BAR, climb, height, sky, isRough }));
 
 /** Height of a bar without lift, and the lift above the place of a full bar, m. */
 export const GLIDE_DOWN = 0.3;
