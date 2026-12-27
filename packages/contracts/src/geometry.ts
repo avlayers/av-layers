@@ -9,6 +9,21 @@ export const ROTATED_GRID_FIELDS = ['kind', 'width', 'height', 'earthRadiusM', '
 export type GeographicBounds = readonly [west: number, south: number, east: number, north: number];
 interface GridPoint { x: number; y: number }
 export interface GeographicPoint { lat: number; lon: number }
+
+/** MapLibre's Earth radius (`LngLat.distanceTo`), the one radius every ground distance and map scale uses. */
+export const EARTH_RADIUS_M = 6_371_008.8;
+/** Ground metres per degree of latitude (and of longitude at the equator). */
+export const METRES_PER_DEGREE = EARTH_RADIUS_M * Math.PI / 180;
+
+/** Great-circle distance in metres. */
+export function distanceM(a: GeographicPoint, b: GeographicPoint): number {
+  const rad = Math.PI / 180, dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/** `lon` moved by whole turns to within 180° of `near`: the world copy under the camera, or a short leg across ±180°. `lonNear(lon, 0)` wraps it. */
+export const lonNear = (lon: number, near: number): number => lon - 360 * Math.round((lon - near) / 360);
 const RAD = Math.PI / 180;
 const wrapRadians = (value: number) => ((value + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
 const wrapDegrees = (value: number) => ((value + 180) % 360 + 360) % 360 - 180;

@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
-import type { FieldMosaic } from '@av/client';
+import type { FieldMosaic } from './client-field-map.ts';
 import { prepareGridGeometry, type Grid } from '@av/contracts/geometry';
 import { STATUS_NO_LIFT } from '@av/contracts/layers';
-import { convergenceLines, halve } from './convergence-lines';
+import { convergenceLines, halve } from './client-convergence-lines.ts';
 
 // 15 × 15 cells of 0.01° (about 1.1 km, 16.7 km north to south): the fine scale class, 1 m/s per ramp unit.
 const size = 15, mid = 7;

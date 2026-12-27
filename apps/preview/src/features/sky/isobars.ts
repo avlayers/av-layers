@@ -1,4 +1,4 @@
-import { contourLines, type GeoPt } from './contours';
+import { contourLines, type GeoPt } from '@av/client/contours';
 
 interface IsobarViewportBox {
   readonly west: number;

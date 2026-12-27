@@ -208,7 +208,7 @@ vertical motion, so it omits convergence):
   bounded by `bl-w` so sign never flips. Colour scales follow grid spacing
   ([`convergenceTopMps`](../packages/contracts/src/layers.ts)); grids > 12 km
   omit contour lines. Preview draws lines spanning >= 6 km and >= 3 texels
-  ([`convergenceLines`](../apps/preview/src/features/lift-map/convergence-lines.ts)).
+  ([`convergenceLines`](../packages/client/src/client-convergence-lines.ts)).
 - **Vertical velocity.** GFS supplies $\omega$ in Pa/s. [WRF](../apps/batch/src/wrf-zarr/provider.ts)
   supplies the hydrostatic proxy $-\rho g w$ in Pa/s. The GRIB adapters convert
   RRFS `DZDT` and averaged ICON-EU / ICON half-level `W` to $\omega$.

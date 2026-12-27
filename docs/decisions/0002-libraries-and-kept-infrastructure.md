@@ -47,7 +47,7 @@ Kept, with the gap that blocks the library:
 | Small browser `Map` caches through `apps/preview/src/platform/lru.ts` (`lruGet`, `lruSet`) | `lru-cache` | 4 to 256 entries whose evicted values need no release; the library costs about 6 KB gzip per bundle. Caches that release data on eviction (`rain-field-source.ts`, the client's raster and wind caches) evict by hand, and `@av/client` and `@av/windgram` keep their own small caches. The Node-only caches in `apps/batch/src/validate.ts` and `terrain/local-store.ts` use it |
 | `apps/preview/src/app/dismiss-stack.ts`, one stack for Escape and tap-away over `<details>` popovers | Popover API (`popover`, light dismiss) | Placing a popover beside its button needs CSS anchor positioning, which is newer than the preview's browser floor; `<details>` keeps the popovers in flow |
 | `apps/preview/src/features/packs/pack-pool.ts`, download lanes that widen while throughput rises | `p-limit`, `p-queue` | Both run a fixed concurrency; offline packs need the count to follow the connection and stop on the first failure |
-| `features/sky/contours.ts`, one marching-squares routine for map isobars, cloud and rain edges | `d3-contour` | `d3-contour` emits closed polygons with border artefacts for lines and has no validity mask or centre-based saddle choice |
+| `packages/client/src/client-contours.ts`, one marching-squares routine for map isobars, cloud and rain edges and Convergence lines | `d3-contour` | `d3-contour` emits closed polygons with border artefacts for lines and has no validity mask or centre-based saddle choice |
 
 ## Consequences
 
