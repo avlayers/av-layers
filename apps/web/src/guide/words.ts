@@ -3,7 +3,7 @@
  * @av/sky (WORDS), because the readout of a touched picture uses them too.
  */
 import { RIDGE } from '@av/feed';
-import { ALOFT, CLEARANCE, FAR_OVER, HARD_LIMITS, OFF_SECTOR, SIGHT, type Limits, type Reason } from '@av/pilot';
+import { ALOFT, CLEARANCE, FAR_OVER, HARD_LIMITS, OFF_SECTOR, SIGHT, type Reason } from '@av/pilot';
 import { BASE_ERROR, CHECKED, RULES as R, WORDS, type shapes, type Topic } from '@av/sky';
 import { slopeLines } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';
@@ -19,7 +19,6 @@ const CLIMB_RATE = `As on the vario in the core: updraft minus {climb ${R.sink}}
 const TOP_OF_LIFT = 'Vario at zero, or cloud base';
 
 /* ---- sky: every topic with an example ---- */
-const WINDY: Partial<Limits> = { wind: 7, gust: 11 };
 export type SkyTopic = readonly [topic: Topic, sky: string, view: View];
 export const SKY_TOPICS: readonly (readonly [title: string, topics: readonly SkyTopic[]])[] = [
   [
@@ -68,7 +67,7 @@ export const SKY_TOPICS: readonly (readonly [title: string, topics: readonly Sky
   [
     'Wind',
     [
-      ['limit', 'ridge-wind', { from: 6.5, to: 20.5, up: 3200, limits: WINDY }],
+      ['limit', 'ridge-wind', { from: 6.5, to: 20.5, up: 3200, isWindy: true }],
       ['wave', 'mountain-wave', { from: 7.5, to: 19.5, up: 6200 }]
     ]
   ],
@@ -82,7 +81,7 @@ export const SKY_TOPICS: readonly (readonly [title: string, topics: readonly Sky
 ];
 
 /* ---- the chart ---- */
-export const CHART_COLOUR: Entry = [CLIMB_RATE, 'Pale: no climb rate'];
+export const CHART_COLOUR: Entry = [CLIMB_RATE];
 /** The lines of the windgram, by their class in sky.css. */
 export const CHART_LINES: readonly (readonly [name: string, title: string, ...entry: Entry])[] = [
   ['lift-edge', 'Top of lift', TOP_OF_LIFT],
@@ -106,7 +105,7 @@ export const CHART_ROWS: readonly (readonly [id: ChartRow, title: string, ...ent
   ['cover', 'Cloud cover', 'Dark: overcast'],
   ['ground', 'Ground temperature', '{height 2} above the ground'],
   ['humid', 'Humid air', `Relative humidity from ${R.humid * 100}%`],
-  ['barb', 'Wind', 'Amber or red: strong wind']
+  ['barb', 'Wind', `Amber from {wind ${ALOFT.care}}, red from {wind ${ALOFT.no}}`]
 ];
 
 /** The looks of the clouds, from hour to hour. */

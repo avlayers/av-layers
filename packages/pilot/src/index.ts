@@ -85,7 +85,7 @@ export {
   reasonText,
   settle,
   SIGHT,
-  strainOver,
+  strainAloft,
   openCall,
   VERDICTS,
   WAITING,

@@ -18,6 +18,8 @@ interface LiftFrame {
   readonly rows: number;
   readonly y: (height: number) => number;
 }
+/** A climb has the colour of its number, which is rounded to tenths, m/s. */
+const ROUNDED = 0.05;
 /** The areas with at least the climb rate of each step above the first one. */
 function bands(columns: readonly LiftColumn[], { lo, hi, rows, y }: LiftFrame): string {
   const height = (row: number): number => mix(lo, hi, row / (rows - 1));
@@ -34,7 +36,7 @@ function bands(columns: readonly LiftColumn[], { lo, hi, rows, y }: LiftFrame): 
         rows,
         column => columns[column].x,
         row => y(height(row)),
-        from
+        from - ROUNDED
       );
       return d && path('climb-band', d, { lift: liftStep(from) });
     })
@@ -42,7 +44,7 @@ function bands(columns: readonly LiftColumn[], { lo, hi, rows, y }: LiftFrame): 
 }
 /**
  * `tops` is the path of the top of the lift, from the first column to the last. The climb rate is known down to the foot of the mixed air. Below
- * it, as under a launch above a valley, the colour is pale.
+ * it, as in a valley that is deeper than the one of the forecast, thermals have the lowest colour.
  */
 export function paintLift(columns: readonly LiftColumn[], tops: string, frame: LiftFrame): string {
   const { id, lo, y } = frame;
@@ -50,9 +52,8 @@ export function paintLift(columns: readonly LiftColumn[], tops: string, frame: L
   const known = `${tops}${foot.join('')}Z`;
   const all = `${tops}V${f(y(lo))}H${f(columns[0].x)}Z`;
   return (
-    path('climb-foot', all, { lift: '1' }) +
     clipShape(id, path('', known)) +
-    path('climb-band', known, { lift: '1' }) +
+    path('climb-band', all, { lift: '1' }) +
     group('', bands(columns, frame), { clip: id })
   );
 }

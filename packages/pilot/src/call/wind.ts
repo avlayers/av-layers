@@ -15,7 +15,6 @@ import {
   overAndFar,
   RANK,
   shownFrom,
-  strain,
   strainIn,
   unchecked,
   worse,
@@ -43,20 +42,11 @@ export const windVerdict = (limits: Limits, speed: number, gust: number | null =
 /** The speeds from which wind or gusts at launch are a care, and a no, m/s. */
 export const launchBounds = (limits: Limits, what: keyof typeof HARD_LIMITS): readonly [care: number, no: number] =>
   overAndFar(limits[what], limits, HARD_LIMITS[what]);
-/** Up to this far above launch the wind counts as wind at launch, m. */
-const AT_LAUNCH = 150;
-/** A wind at any height relative to what applies there: the limit of the pilot up to launch, above it the strong winds of `ALOFT`. */
-export const strainOver =
-  (limits: Limits, launch: number): Strain =>
-  (z, speed) =>
-    z <= launch + AT_LAUNCH
-      ? strain(speed, limits.wind, limits, HARD_LIMITS.wind)
-      : strainIn(speed, aloftBounds(limits));
-/** The speeds above launch from which the wind is a care, and a no, m/s. */
-const aloftBounds = (limits: Limits): readonly [care: number, no: number] => [
-  shownFrom(ALOFT.care, limits),
-  shownFrom(ALOFT.no, limits)
-];
+/** A wind in the air relative to the speeds of `ALOFT`, the same at every height. */
+export const strainAloft =
+  (limits: Limits): Strain =>
+  speed =>
+    strainIn(speed, [shownFrom(ALOFT.care, limits), shownFrom(ALOFT.no, limits)]);
 
 /** Whether the wind direction suits the launch. */
 function direction({ wind, fit }: Facts): Known {
@@ -110,7 +100,7 @@ export function aloftCheck(
   limits: Limits
 ): Judgement {
   const value = above ?? 0;
-  const own = verdictOf(strainIn(value, aloftBounds(limits)));
+  const own = verdictOf(strainAloft(limits)(value));
   const strong = own === 'ok' ? FINE : { verdict: own, reason: 'aloft' as const };
   const warned = WARNED[risks?.wind ?? 0]!;
   if (RANK[warned] > RANK[strong.verdict]) return { verdict: warned, reason: 'aloft' };

@@ -1,5 +1,5 @@
 /** The sample weather as hours of a point forecast: levels with temperature, dew point and wind, and surface values. */
-import { air as physics, rises, RULES, type Hour, type Level, type WindColumn } from '@av/sky';
+import { air as physics, rises, type Hour, type Level, type WindColumn } from '@av/sky';
 import { KMH, smoothstep } from '@av/sky/math';
 import { dayAt, hourOfDay, pressureAt } from './weather/days.ts';
 import type { Weather } from './weather/index.ts';
@@ -124,6 +124,8 @@ function heightsOf({ ground, day, deck }: Air): readonly number[] {
     ...inversion.filter(z => z > ground + 300)
   ].sort((a, b) => a - b);
 }
+/** Least climb rate below a cumulus, m/s. */
+const UNDER_CUMULUS = 0.2;
 function liftOf({ ground, climb, cumulus, base, isRising, isStormy, top }: Air): Hour['lift'] {
   const hasCumulus = cumulus > SOME_CUMULUS;
   const tall = isStormy ? 6000 : 160 + 900 * cumulus;
@@ -133,7 +135,7 @@ function liftOf({ ground, climb, cumulus, base, isRising, isStormy, top }: Air):
     climb,
     base,
     cloudTop: hasCumulus ? base + tall : null,
-    clouds: climb >= RULES.climbCloud && hasCumulus ? kind : 'none'
+    clouds: climb >= UNDER_CUMULUS && hasCumulus ? kind : 'none'
   };
 }
 

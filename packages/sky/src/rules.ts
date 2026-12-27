@@ -8,8 +8,6 @@ import { scales } from '@av/tokens';
 export const RULES = {
   /** Least net climb rate in which a glider climbs, m/s: the first colour. (av: without the sink rate) */
   climbMin: scales.climb.steps[0]!,
-  /** The same for thermals below a cumulus. (new) */
-  climbCloud: 0.2,
   /** Sink rate of a glider, which the climb rate of the forecast already leaves out, m/s. (av) */
   sink: SINK_RATE_MPS,
   /** Least increase in temperature of an inversion, and the increase that is drawn with the greatest strength, °C. (av: any increase; values are new) */
@@ -18,8 +16,7 @@ export const RULES = {
   /** Humidity from which a layer counts as cloud, and as saturated. (av) */
   cloudRh: 0.83,
   cloudFull: 0.95,
-  /** Humidity at the edge of a saturated layer, and of saturated air at the ground. (new) */
-  cloudEdge: 0.92,
+  /** Humidity of saturated air at the ground. (new) */
   groundFull: 0.95,
   /** Least cover of a cloud layer. (av) */
   coverMin: 0.05,

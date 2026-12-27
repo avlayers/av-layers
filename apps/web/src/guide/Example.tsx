@@ -1,6 +1,5 @@
 /** An example sky as a card. The open card has a readout for a touched place, like the real picture. */
 import type { ComponentChildren } from 'preact';
-import type { Limits } from '@av/pilot';
 import type { Topic } from '@av/sky';
 import { clamp } from '@av/sky/math';
 import { asSlider, circle, drawing } from '@av/sky/svg';
@@ -16,7 +15,7 @@ import { pointAt } from './skies/point.ts';
 
 const SMALL = { w: 172, h: 104, detail: 'card' } as const;
 const LARGE = { w: 366, h: 250, detail: 'full' } as const;
-/** Hours with wind barbs in the open picture, except near its edges, and on the card about the limits. */
+/** Hours with wind barbs in the open picture, except near its edges, and on the card about the wind. */
 const BARBS = [8, 10, 12, 14, 16, 18, 20] as const;
 const ON_CARD = [8, 11, 14, 17] as const;
 const RIM = 0.4;
@@ -28,13 +27,11 @@ interface PictureProps {
   readonly view: View;
   /** The marker starts at this topic, or in the middle. */
   readonly topic?: Topic;
-  /** Compared with the wind in the open picture. */
-  readonly limits?: Limits | undefined;
 }
-function OpenPicture({ sky, view, topic, limits }: PictureProps) {
+function OpenPicture({ sky, view, topic }: PictureProps) {
   const { from = WHOLE.from, to = WHOLE.to, key = sky } = view;
   const barbs = BARBS.filter(hour => hour > from + RIM && hour < to - RIM);
-  const paper: Paper = { ...view, ...LARGE, barbs, key: `${key}-open`, ...(limits ? { limits } : {}) };
+  const paper: Paper = { ...view, ...LARGE, barbs, key: `${key}-open` };
   const { probe } = S.guide;
   const isMoved = probe?.id === key;
   const point = isMoved ? probe : pointAt(sky, paper, topic);
@@ -59,7 +56,7 @@ function OpenPicture({ sky, view, topic, limits }: PictureProps) {
   );
 }
 function SmallPicture({ sky, view }: Pick<PictureProps, 'sky' | 'view'>) {
-  const paper: Paper = { ...view, ...SMALL, ...(view.limits && { barbs: ON_CARD }) };
+  const paper: Paper = { ...view, ...SMALL, ...(view.isWindy && { barbs: ON_CARD }) };
   return <Svg of={drawing('sky-art', { width: SMALL.w, height: SMALL.h }, paintSky(sky, paper))} />;
 }
 interface ExampleProps extends PictureProps {

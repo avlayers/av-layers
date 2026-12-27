@@ -4,15 +4,26 @@ import { clamp, f } from '../math.ts';
 /** A point in px. */
 export type Pt = readonly [x: number, y: number];
 
-/** A smooth curve through points, to append to a path that ends at the first one. `from` and `to` limit it to a part of the points. */
+const slopeOf = ([x0, y0]: Pt, [x1, y1]: Pt): number => (y1 - y0) / (x1 - x0 || 1);
+/** The slope of the curve at a point: the harmonic mean of the ones beside it, and level at a highest or lowest point (Fritsch and Butland, 1984). */
+function slopeAt(points: readonly Pt[], i: number): number {
+  const [before, at, after] = [points[i - 1], points[i], points[i + 1]];
+  if (!before) return after ? slopeOf(at, after) : 0;
+  if (!after) return slopeOf(before, at);
+  const [a, b] = [slopeOf(before, at), slopeOf(at, after)];
+  return a * b > 0 ? (2 * a * b) / (a + b) : 0;
+}
+/**
+ * A smooth curve through points, to append to a path that ends at the first one. Between two points it is never higher or lower than both.
+ * `from` and `to` limit it to a part of the points.
+ */
 export function smooth(points: readonly Pt[], from = 0, to = points.length - 1): string {
   let d = '';
   for (let i = from; i < to; i++) {
-    const a = points[i - 1] ?? points[i];
-    const b = points[i];
-    const c = points[i + 1];
-    const e = points[i + 2] ?? c;
-    d += `C${f(b[0] + (c[0] - a[0]) / 6)} ${f(b[1] + (c[1] - a[1]) / 6)} ${f(c[0] - (e[0] - b[0]) / 6)} ${f(c[1] - (e[1] - b[1]) / 6)} ${f(c[0])} ${f(c[1])}`;
+    const [x0, y0] = points[i];
+    const [x1, y1] = points[i + 1];
+    const third = (x1 - x0) / 3;
+    d += `C${f(x0 + third)} ${f(y0 + slopeAt(points, i) * third)} ${f(x1 - third)} ${f(y1 - slopeAt(points, i + 1) * third)} ${f(x1)} ${f(y1)}`;
   }
   return d;
 }

@@ -66,43 +66,33 @@ function joined(parts: readonly Deck[]): Deck[] {
   }
   return out;
 }
-/** Least drawn depth of a cumulus. It belongs to a layer that starts at most this far above its base or ends at most this far below it, m. */
+/** Least drawn depth of a cumulus. It belongs to a layer that starts at most this far above its base or ends at most this far below it, m. (av) */
 const CUMULUS = { min: 80, over: 180, under: 80 };
 /** The base of the cumulus of the forecast, null without any. */
 export const cumulusOf = ({ lift: { clouds, base } }: Hour): number | null =>
   clouds === 'cumulus' || clouds === 'spread' ? base : null;
-/**
- * Up to the base of the cumulus the humidity rises. It has the one at the edge of a saturated layer, and of a humid one, up to this far below
- * that base, m.
- */
-const HUMID_BELOW = { saturated: 200, humid: 400 };
+/** Up to the base of the cumulus the humidity rises. It is enough for a cloud up to this far below that base, m. */
+const HUMID_BELOW = 400;
 /** A broken layer around the base of the cumulus is the cumulus, so it starts there. */
-function fromBase({ saturated, ...deck }: Part, base: number | null): Deck {
+function fromBase({ saturated: _, ...deck }: Part, base: number | null): Deck {
   if (base === null || deck.cover >= R.coverFull || deck.lo >= base || deck.hi < base - CUMULUS.under) return deck;
-  const isMixedAir = deck.lo > base - HUMID_BELOW[saturated ? 'saturated' : 'humid'];
+  const isMixedAir = deck.lo > base - HUMID_BELOW;
   return isMixedAir ? { ...deck, lo: base, hi: Math.max(deck.hi, base + CUMULUS.min) } : deck;
 }
-/** Humid air from a humidity on. */
-function humidOver(levels: readonly Level[], least: number): readonly Band[] {
+/** Air humid enough for cloud. Its hour never changes. */
+const humidAir = perObject((levels: readonly Level[]): readonly Band[] => {
   const humidity = (z: number) => {
     const temp = at(levels, 'temp', z);
     const dew = at(levels, 'dew', z);
     return temp === null || dew === null ? null : cloudRh(temp, Math.min(temp, dew));
   };
-  return bandsOver(levels, humidity, least);
-}
-/** Air humid enough for cloud. Its hour never changes. */
-const humidAir = perObject((levels: readonly Level[]) => humidOver(levels, R.cloudRh));
+  return bandsOver(levels, humidity, R.cloudRh);
+});
 /** The mixed air is humid up to this height above its top, m. */
 const HUMID_TOP = 150;
 /** Saturated layers, and humid ones that do not saturate but still have broken cloud. `mixed` is the top of the mixed air. */
 export function decksOf(hour: Hour, levels: readonly Level[], mixed: number): Deck[] {
-  const solid = humidOver(levels, R.cloudEdge).filter(({ value }) => value >= R.cloudFull);
-  const damp = humidAir(levels).filter(({ value }) => value < R.cloudFull);
-  const parts = [
-    ...solid.flatMap(band => partsOf(hour, levels, band, true)),
-    ...damp.flatMap(band => partsOf(hour, levels, band, false))
-  ].sort((a, b) => a.lo - b.lo);
+  const parts = humidAir(levels).flatMap(band => partsOf(hour, levels, band, band.value >= R.cloudFull));
   /* the humid top of the mixed air is not a cloud, and neither is humid air beside a real layer in the same band */
   const top = Math.max(mixed, hour.lift.base ?? 0) + HUMID_TOP;
   const beside = ({ level }: Part) => parts.some(part => part.saturated && part.level === level);
@@ -160,8 +150,8 @@ export function areOneCloud(one: AnyCloud, other: AnyCloud): boolean {
   const common = Math.min(one.hi, other.hi) - Math.max(one.lo, other.lo);
   return !isSudden && common > (spreads(one) === spreads(other) ? 0 : depthOf(low) / 2);
 }
-/** Height range for the base of a storm cloud, and least height for the base of a cumulus above the ground, m. */
-const BASE = { storm: 300, stormMax: 3000, min: 150 };
+/** Height range for the base of a storm cloud above the ground, m. */
+const BASE = { storm: 300, stormMax: 3000 };
 /** The clouds above the thermals, or a storm cloud without thermals. */
 export function thermalCloudOf(hour: Hour, levels: readonly Level[], decks: readonly Deck[]): ThermalCloud | null {
   const { base, cloudTop, clouds, climb } = hour.lift;
@@ -176,8 +166,8 @@ export function thermalCloudOf(hour: Hour, levels: readonly Level[], decks: read
       ice: isIce(levels, deep.hi),
       cloudSuck: true
     };
+  /* also where the thermals below are too weak to climb (av) */
   if (!clouds || clouds === 'none' || base === null) return null;
-  if ((climb ?? 0) < R.climbCloud || base - hour.ground < BASE.min) return null;
   const isAround = ({ lo, hi }: Band): boolean => lo <= base + CUMULUS.over && hi >= base - CUMULUS.under;
   const inside = decks.find(isAround);
   const storm = isStormy(hour.storm) || (!!inside && isDeep(inside) && hasEnergy(hour));

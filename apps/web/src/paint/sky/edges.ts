@@ -6,8 +6,8 @@ import { format } from '../../core/format.ts';
 import { spread } from '../texts.ts';
 
 /** The rows above the weather, px from the top, and the space beside the text of a chip. */
-const CHIP = { y: 3, height: 15, beside: 3 };
-const COVER = { y: 21, height: 4 };
+const COVER = { y: 0, height: 4 };
+const CHIP = { y: 7, height: 15, beside: 3 };
 /** The hours of a day, and the position of an hour. */
 interface Hours {
   readonly airs: readonly Air[];

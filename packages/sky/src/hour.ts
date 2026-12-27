@@ -10,6 +10,8 @@ import type { Slope } from './slope.ts';
 
 /** Shown in place of a value that the source does not have, and in place of several. */
 export const UNKNOWN = '?';
+/** In place of the gusts beside a known wind. */
+export const NO_GUSTS = '(?)';
 export const NO_DATA = 'No data';
 
 /** The air at one height. Levels are in ascending order. */
@@ -88,6 +90,8 @@ export interface Hour {
     readonly clouds: 'none' | 'cumulus' | 'spread' | null;
     /** The air that carries the thermals. Without it their profile follows from the top and the climb rate. */
     readonly mixed?: Mixed;
+    /** Top of the thermals, also where they are too weak to climb. Without it, the top of the mixed air. */
+    readonly thermals?: number;
     /** The wind tears the thermals. Without it the shear between the levels decides. */
     readonly torn?: boolean;
   };

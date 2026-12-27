@@ -18,7 +18,7 @@ export function paintWind({ airs }: Day, place: Place, { x, y, strain }: Scales,
   const mark = ({ hour }: Air, t: number, z: number): string => {
     const wind = windAt(hour, z);
     if (!wind || z < hour.ground - 50 || !hasRoom(x(t), y(z))) return '';
-    const verdict = verdictOf(strain(z, wind.speed));
+    const verdict = verdictOf(strain(wind.speed));
     return barb(x(t), y(z), wind, { halo: true, verdict: verdict !== 'ok' && verdict, south: place.lat < 0 });
   };
   if (!airs.length) return '';

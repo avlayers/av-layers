@@ -16,6 +16,9 @@ const HIGHEST = [12, 14, 16] as const;
 /** Free space above the lift and above a cumulus, of which this much is in the picture, m. */
 const OVER = { lift: 420, cloud: 100 };
 const CLOUD = 700;
+/** Free space above the freezing level, m. The picture gets this much higher for it, as a share. */
+const OVER_FREEZING = 150;
+const HIGHER = 0.25;
 /** The height that a picture of an hour has to reach. */
 export function peakOf(hour: Hour): number {
   const cloud = read(hour).thermalCloud;
@@ -42,8 +45,10 @@ export function scaleOf(spot: Spot): Scale {
   const lo = spot.flat ? spot.alt : Math.min(valleyOf(place), spot.alt - 150);
   const days = Array.from({ length: DAYS }, (_, day) => day * 24);
   const hours = days.flatMap(midnight => HIGHEST.flatMap(hour => hourAt(spot, midnight + hour) ?? []));
-  const hi = Math.max(spot.alt + 1250, lo + 2300, ...hours.map(peakOf));
-  return { lo, hi: Math.ceil(hi / 100) * 100, flat: isTowField(spot) };
+  const highest = Math.max(spot.alt + 1250, lo + 2300, ...hours.map(peakOf));
+  const limit = highest + (highest - lo) * HIGHER;
+  const cold = hours.map(hour => (read(hour).freezingLevel ?? 0) + OVER_FREEZING).filter(z => z <= limit);
+  return { lo, hi: Math.ceil(Math.max(highest, ...cold) / 100) * 100, flat: isTowField(spot) };
 }
 export function paperOf(spot: Spot, w: number, h: number): Paper {
   const scale = scaleOf(spot);
@@ -74,9 +79,9 @@ export function touchedAt(spot: Spot, y: number, h: number): number {
 /** Heights above flat ground with a wind mark, m. */
 const TOW = [50, 150, 300, 500, 900, 1400] as const;
 /** Round distances between two heights, m. */
-const STEPS = [100, 200, 500, 1000] as const;
+const STEPS = [100, 250, 500, 1000] as const;
 /** Least distance between two wind marks, across and up, px. */
-const APART = { hours: 30, heights: 40 };
+const APART = { hours: 30, heights: 34 };
 /** Every so many hours have marks and numbers. `wide` is the width of an hour, px. */
 export const hourStep = (wide: number): number => Math.ceil(APART.hours / wide);
 /** Heights with a wind mark. */

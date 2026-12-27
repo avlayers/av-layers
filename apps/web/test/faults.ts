@@ -31,9 +31,9 @@ function misnamed(root: ParentNode): string[] {
     const words = [...el.querySelectorAll('*'), el]
       .filter(part => !part.closest('svg,.sr-only,small'))
       .flatMap(({ childNodes }) => [...childNodes].filter(({ nodeType }) => nodeType === Node.TEXT_NODE))
-      .map(({ textContent }) => textContent!.trim().toLowerCase())
-      .filter(text => /[a-z]{2}/.test(text));
-    return words.every(text => label.includes(text)) ? [] : [`shows ${words.join(' ')}, named ${label}`];
+      .flatMap(({ textContent }) => textContent!.toLowerCase().split(/\s+/))
+      .filter(word => /[a-z]{2}/.test(word));
+    return words.every(word => label.includes(word)) ? [] : [`shows ${words.join(' ')}, named ${label}`];
   });
 }
 const outOfRange = (root: ParentNode): string[] =>

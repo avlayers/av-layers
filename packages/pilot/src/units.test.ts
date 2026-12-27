@@ -104,7 +104,7 @@ describe('numbers in the units of the pilot', () => {
     ]);
     expect([300, 400].map(apart => imperial.ticks(900, 3100, apart).map(imperial.axis))).toEqual([
       ['3k', '4k', '5k', '6k', '7k', '8k', '9k', '10k'],
-      ['3k', '6k', '9k']
+      ['4k', '6k', '8k', '10k']
     ]);
     expect(metric.lowTicks.map(metric.up)).toEqual(['100', '300', '500', '1000', '2000']);
     expect(imperial.lowTicks.map(imperial.up)).toEqual(['300', '1000', '1500', '3000', '6000']);

@@ -6,8 +6,8 @@ import { iconAt } from '@av/ui';
 import { airspaceAt } from '../core/airspace.ts';
 import type { Assessment } from '../core/assessment.ts';
 import { format, heightText } from '../core/format.ts';
-import { limitsNow } from '../core/limits.ts';
-import { airOf, placeOf, strainAt } from './place.ts';
+import { limitsNow, strainNow } from '../core/limits.ts';
+import { airOf, placeOf } from './place.ts';
 import { PICTURE_H } from './sheet.ts';
 import { wing } from './wing.ts';
 import { zoneChip, zoneWords } from './zones.ts';
@@ -57,7 +57,7 @@ function frameOf(spot: Spot, assessment: Assessment, hasUnits: boolean): Omit<No
   const { facts } = assessment;
   const { units, wind, climb, climbRate } = format();
   return {
-    strain: strainAt(spot),
+    strain: strainNow(),
     height: z => heightText(z, spot) + (hasUnits ? ` ${units.height}` : ''),
     speed: wind,
     ...(hasUnits ? { speedUnit: units.wind } : {}),

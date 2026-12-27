@@ -83,24 +83,21 @@ function guide({ airs, at, y }: Paper, name: string, heightOf: (air: Air) => num
 }
 /** Least distance of a line from the top of the lift, m. */
 const APART = 60;
-/** A height of the mixed air, where it is above the top of the lift. */
-const above =
-  (heightOf: (mixed: Mixed) => number) =>
-  ({ lift: own }: Air): number | null => {
-    if (!own) return null;
-    const z = heightOf(own.mixed);
-    return z > own.top + APART ? z : null;
-  };
-/** The height at which thermals condense, where a glider would stop climbing without clouds, and the top of the thermals. */
+const over = (z: number, least: number): number | null => (z > least + APART ? z : null);
+/** Where a glider would stop climbing without clouds. */
+const dryTop = ({ lift: own }: Air): number | null => own && over(dryTopOf(own.mixed), own.top);
+/** The top of the thermals, also in hours in which they are too weak to climb. A cumulus shows it itself. */
+function thermalTop({ hour, lift: own, thermalCloud }: Air): number | null {
+  if (thermalCloud) return null;
+  const z = hour.lift.thermals ?? (own && own.mixed.foot + own.mixed.depth);
+  return z === null ? null : over(z, own?.top ?? hour.ground);
+}
+/** The height at which thermals condense, and the tops above the one of the lift. */
 export const guides = (paper: Paper): string =>
   paper.big
     ? guide(paper, 'condensation', ({ hour }) => hour.lift.base) +
-      guide(paper, 'dry-top', above(dryTopOf)) +
-      guide(
-        paper,
-        'mixed-top',
-        above(({ foot, depth }) => foot + depth)
-      )
+      guide(paper, 'dry-top', dryTop) +
+      guide(paper, 'mixed-top', thermalTop)
     : '';
 
 /** A dot on the top of the lift for every hour. */

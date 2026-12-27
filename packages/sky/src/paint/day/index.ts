@@ -26,9 +26,9 @@ const LAYERS: readonly ((paper: Paper) => string)[] = [
   highCloud,
   wave,
   sink,
-  humid,
   modelGround,
   lift,
+  humid,
   isotherms,
   haze,
   inversions,
@@ -47,8 +47,8 @@ const LAYERS: readonly ((paper: Paper) => string)[] = [
   gaps,
   degrees
 ];
-/** What tells days apart that are side by side: the lift, the clouds and what falls from them. */
-const FEW: readonly ((paper: Paper) => string)[] = [lift, falling, clouds, towers, storms, gaps];
+/** What tells days apart that are side by side: the lift, the clouds and what falls from them, and the freezing level. */
+const FEW: readonly ((paper: Paper) => string)[] = [lift, falling, clouds, towers, storms, freezing, gaps];
 export function paintDay(day: Day, place: Place, frame: Frame): string {
   if (!day.airs.length) return '';
   const paper = paperOf(day, place, frame);

@@ -4,6 +4,7 @@
  */
 export {
   NO_DATA,
+  NO_GUSTS,
   UNKNOWN,
   valleyOf,
   type Hour,

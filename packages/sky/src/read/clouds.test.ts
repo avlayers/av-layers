@@ -70,14 +70,13 @@ describe('clouds of thermals', () => {
     });
     expect(cloudOf({ cloudTop: null })).toMatchObject({ lo: 1500, hi: 1580 });
   });
-  it('need thermals, and a base above the ground', () => {
-    expect([
-      cloudOf({ climb: 0.19 }),
-      cloudOf({ base: 749 }),
-      cloudOf({ clouds: 'none' }),
-      cloudOf({ clouds: null })
-    ]).toEqual([null, null, null, null]);
-    expect([cloudOf({ climb: 0.2 }), cloudOf({ base: 750 })].every(Boolean)).toBe(true);
+  it('are there if the forecast has them, also over thermals too weak to climb, and from the ground up', () => {
+    expect([cloudOf({ clouds: 'none' }), cloudOf({ clouds: null }), cloudOf({ base: null })]).toEqual([
+      null,
+      null,
+      null
+    ]);
+    expect([cloudOf({ climb: 0 }), cloudOf({ base: 600 })]).toMatchObject([{ lo: 1500 }, { lo: 600 }]);
   });
   it('fill the humid air around their base', () => {
     const topIn = (lo: number, hi: number) => thermalCloudOf(hour(12, { lift: LIFT }), airWith([[lo, hi, 2]]), [])!.hi;

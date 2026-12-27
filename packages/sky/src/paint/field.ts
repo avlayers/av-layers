@@ -195,7 +195,7 @@ function winds({ air, ground, y, frame, rungs: heights }: Field): string {
       const at = y(metres);
       const wind = windAt(air.hour, ground + metres);
       if (!wind) return words('number', w - 34, at + 5, UNKNOWN, { size: 'md', anchor: 'middle' });
-      const judged = verdictOf(strain(ground + metres, wind.speed));
+      const judged = verdictOf(strain(wind.speed));
       const verdict = judged === 'ok' ? null : judged;
       return (
         rect('plate', { x: w - 59, y: at - 10.5, width: 49, height: 21, round: 10.5 }, { verdict }) +

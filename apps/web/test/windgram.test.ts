@@ -1,0 +1,182 @@
+/** The windgram against forecasts with known values. */
+import { describe, expect, it } from 'vitest';
+import { IMPERIAL, kmh, METRIC } from '@av/pilot';
+import { act } from '../src/core/run.ts';
+import { S } from '../src/core/state.ts';
+import { cameraAt, stripAt } from '../src/paint/sky/camera.ts';
+import { eachHour, find, findAll, go, has, open, pass, settle, textOf, textsOf, use } from './app.ts';
+import { SEEGRUBE, TOW_FIELD } from './screens.ts';
+import { calm, calmWeek, type Weather } from './weather.ts';
+
+describe('the windgram', () => {
+  it('has one colour for one speed at every height, and the wind at launch in that of the limits', async () => {
+    /* over the limits for a launch, and below what is strong in the air */
+    use(calmWeek({ speed: 34, gust: kmh(34) }));
+    await open('open:elfer', 'page:windgram');
+    const verdicts = (query: string): readonly (string | undefined)[] => [
+      ...new Set(findAll(`[data-section=windgram] .sky ${query}`).map(({ dataset }) => dataset['verdict']))
+    ];
+    expect(verdicts('.barb:not(.halo)')).toEqual([undefined]);
+    expect(verdicts('.on-plate')).toEqual(expect.arrayContaining(['no', undefined]));
+  });
+  it('has the values at launch in the colour of the gusts', async () => {
+    use(calmWeek({ speed: 10, gust: kmh(60) }));
+    await open('open:elfer', 'page:windgram');
+    expect(has('.values [data-verdict="no"]')).toBe(true);
+  });
+  it('has the arrow of the wind in the colour of its direction', async () => {
+    const colours = new Map<number, string | undefined>();
+    for (const from of [0, 45, 90, 135, 180, 225, 270, 315]) {
+      use(eachHour(hour => calm(hour, { from, speed: 14, gust: 4 })));
+      await open('open:elfer');
+      colours.set(S.site!.sectors[from / 45]!, find('.sky .needle').dataset['verdict']);
+    }
+    expect(Object.fromEntries(colours)).toEqual({ 0: 'no', 1: 'care', 2: undefined });
+  });
+  it('has the values at launch for another launch, whatever height was touched before', async () => {
+    await open('open:elfer', 'page:windgram');
+    S.probe = 3500;
+    await settle();
+    const touched = textOf('.values');
+    await go(SEEGRUBE);
+    expect([touched, textOf('.values')]).toEqual([expect.stringMatching(/^3500/), expect.not.stringMatching(/^3500/)]);
+  });
+  it('names what is at the touched height, with its depth or its rate', async () => {
+    const valuesAt = async (z: number, weather: Weather): Promise<string | undefined> => {
+      use(eachHour(hour => calm(hour, weather)));
+      await open('open:elfer', 'page:windgram');
+      S.probe = z;
+      await settle();
+      return textOf('.values > div');
+    };
+    const lift = { top: 2600, climb: 2, base: 2600, cloudTop: 3400, clouds: 'cumulus' } as const;
+    expect(await valuesAt(2800, { lift })).toMatch(/Cumulus \d+ m deep$/);
+    expect(await valuesAt(1800, { rain: 2 })).toMatch(/Rain 2\.0 mm\/h$/);
+  });
+  it('has the climb rate of every height as bands of colour', async () => {
+    await open('open:elfer', 'page:windgram');
+    const colours = new Set(findAll('[data-section=windgram] [data-lift]').map(({ dataset }) => dataset['lift']));
+    expect(colours.size).toBeGreaterThan(2);
+  });
+  it('has no wind behind the numbers of the lift', async () => {
+    await open(SEEGRUBE, 'page:windgram');
+    const covered: string[] = [];
+    for (const hour of [11, 12, 13, 14, 15, 16]) {
+      S.t = 48 + hour;
+      await settle();
+      const [top] = findAll('[data-section=windgram] .number[data-lift]');
+      const [x, y] = [Number(top!.getAttribute('x')), Number(top!.getAttribute('y'))];
+      for (const barb of findAll('[data-section=windgram] .barb:not(.halo)')) {
+        const [right, down] = /translate\(([\d.-]+) ([\d.-]+)/
+          .exec(barb.parentElement!.getAttribute('transform')!)!
+          .slice(1)
+          .map(Number);
+        const beside = (right! - x) * (top!.getAttribute('text-anchor') === 'end' ? -1 : 1);
+        if (beside > 0 && beside < 36 && down! > y - 14 && down! < y + 20) covered.push(`${hour}:00`);
+      }
+    }
+    expect(covered).toEqual([]);
+  });
+  it('has round heights AGL, in metres and in feet', async () => {
+    const numbersIn = async (units: typeof S.units): Promise<readonly string[]> => {
+      await open('open:elfer', 'page:windgram', 'above');
+      S.units = units;
+      await settle();
+      return textsOf('.story .axis-number').filter(text => text.startsWith('+'));
+    };
+    expect([await numbersIn(METRIC), await numbersIn(IMPERIAL)]).toEqual([
+      ['+500', '+1000', '+1500', '+2000', '+2500'],
+      ['+2k', '+4k', '+6k', '+8k']
+    ]);
+  });
+  it('reaches the freezing level, unless that makes the weather below it small', async () => {
+    const hasLevelAt = async (freezing: number): Promise<boolean> => {
+      use(
+        eachHour(hour => {
+          const levels = hour.levels.map(level => ({ ...level, temp: (freezing - level.z) / 150 }));
+          return calm({ ...hour, levels });
+        })
+      );
+      await open('open:elfer', 'page:windgram');
+      return has('[data-section=windgram] .freezing-level');
+    };
+    /* the lift ends at 3600 m */
+    expect([await hasLevelAt(3300), await hasLevelAt(4400), await hasLevelAt(6000)]).toEqual([true, true, false]);
+  });
+  it('has the highest and the strongest lift of each of three days, and their airspace', async () => {
+    const lifts: Readonly<Record<number, readonly [top: number, climb: number]>> = { 13: [2300, 3.4], 15: [3600, 3] };
+    use(
+      eachHour((hour, t) => {
+        const [top, climb] = t < 48 ? (lifts[t % 24] ?? [2500, 2]) : [2900, 4];
+        return calm(hour, { lift: { ...hour.lift, top, climb } });
+      })
+    );
+    await open('open:elfer', 'span:3');
+    const tops = textsOf('.story .number[data-lift]');
+    expect([tops, textsOf('.story .climb-number')]).toEqual([
+      ['3600', '3600', '2900'],
+      ['3.4', '3.4', '4.0']
+    ]);
+    await go('back', SEEGRUBE, 'span:3');
+    const zones = (): readonly string[] => textsOf('.story .on-zone');
+    const three = zones();
+    await go('span:1');
+    expect(three.length).toBeGreaterThan(0);
+    expect(zones()).toEqual(three);
+  });
+  it('keeps its three days while the open one is among them', async () => {
+    const days = (): readonly string[] => textsOf('.story .day-name');
+    await open('day:3', 'open:elfer', 'page:windgram', 'span:3');
+    const three = days();
+    expect(three).toHaveLength(3);
+    for (const day of [2, 4]) {
+      await go(`day:${day}`);
+      expect(days()).toEqual(three);
+    }
+    await go('day:5');
+    expect(days().slice(0, 2)).toEqual(three.slice(1));
+  });
+  it('has the days at the places of the ones before while they move', () => {
+    const [one, three] = ([1, 3] as const).map(span =>
+      cameraAt({ open: 1, w: 390, day: 3, hour: 13, shown: { from: span === 1 ? 3 : 2, span } })
+    );
+    const at = (share: number, hour: number): number => {
+      const { x, scale } = stripAt(one!, three!, 3, share);
+      return x + scale * three!.xOf(3)(hour);
+    };
+    for (const hour of [9, 18]) {
+      expect(at(0, hour)).toBeCloseTo(one!.xOf(3)(hour), 6);
+      expect(at(1, hour)).toBeCloseTo(three!.xOf(3)(hour), 6);
+    }
+  });
+  it('opens one day into three from its place, without another drawing on the way', async () => {
+    const line = (): number => Number(/^M([\d.]+)/.exec(find('.time-line').getAttribute('d')!)![1]);
+    await open('day:3', 'open:elfer', 'page:windgram');
+    const one = line();
+    S.still = false;
+    act('span:3');
+    await pass(20);
+    const days = find('.sky-days');
+    const [first, start] = [line(), days.style.transform];
+    await pass(100);
+    const [second, next] = [line(), days.style.transform];
+    expect(find('.sky-days')).toBe(days);
+    expect(new Set([start, next, '']).size).toBe(3);
+    await pass(1000);
+    expect(find('.sky-days').style.transform).toBe('');
+    const all = [one, first, second, line()];
+    expect(all).toEqual(all.toSorted((a, b) => a - b));
+  });
+});
+it('has every height at a tow field above the field', async () => {
+  /* a QNH reads like a height */
+  use(eachHour(hour => ({ ...hour, pressure: null })));
+  for (const page of [[], ['page:windgram'], ['page:meteogram'], ['span:3']]) {
+    await open(TOW_FIELD, ...page);
+    const heights = textsOf('svg :is(.number, .axis-number, .on-zone, .on-plate)').flatMap(
+      text => /[+−]?[\d,]{3,}$/.exec(text) ?? []
+    );
+    expect(heights.length, page.join()).toBeGreaterThan(1);
+    expect(heights.filter(text => !text.startsWith('+'))).toEqual([]);
+  }
+});

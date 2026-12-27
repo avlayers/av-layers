@@ -119,15 +119,17 @@ function cloudyLift(frame: PointFrame, build: PinnedBuild, ground: number, read:
   const lcl = condensation(frame, read);
   const base = lcl === null ? null : baseOver(lcl, ground);
   const mixed = read('thermal-top-msl');
+  const above = velocity && mixed !== null ? { thermals: mixed } : {};
   const reach = Math.max(mixed ?? -Infinity, top ?? -Infinity);
   const isCloudy = overdeveloped || cloudCapped || (base !== null && reach >= base - ALMOST_M);
   if (base === null || !velocity || !isCloudy) {
     /* without the condensation level thermals can have clouds */
     const clouds = velocity === null || (velocity > 0 && base === null) ? null : 'none';
-    return { ...usable({ ...thermals, base: null }), base, cloudTop: null, clouds };
+    return { ...usable({ ...thermals, base: null }), ...above, base, cloudTop: null, clouds };
   }
   return {
     ...usable({ ...thermals, base }),
+    ...above,
     base,
     cloudTop: Math.max(mixed ?? base, base + Math.max(0, cuPotentialM ?? 0)),
     clouds: overdeveloped ? 'spread' : 'cumulus'

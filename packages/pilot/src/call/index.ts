@@ -11,7 +11,7 @@ export { isGrounded, type Around, type CheckId } from './checks.ts';
 export { FAR_OVER, isFlyable, RANK, settle, isWarning, openCall, type Settled, type Verdict } from './judge.ts';
 export { nameOf, REASONS, wayReason, type Reason } from './reasons.ts';
 export { rainCall, SIGHT } from './weather.ts';
-export { ALOFT, HARD_LIMITS, isDirection, launchBounds, OFF_SECTOR, strainOver, windVerdict } from './wind.ts';
+export { ALOFT, HARD_LIMITS, isDirection, launchBounds, OFF_SECTOR, strainAloft, windVerdict } from './wind.ts';
 export { reachCheck } from './zone.ts';
 
 export interface Call extends Settled {

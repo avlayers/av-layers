@@ -11,9 +11,10 @@ import { assess } from '../../core/assessment.ts';
 import { dayText } from '../../core/clock.ts';
 import { cursorOver } from '../../core/cursor.ts';
 import { format, heightText } from '../../core/format.ts';
+import { strainNow } from '../../core/limits.ts';
 import { dayHours, MIDDAY } from '../../core/time.ts';
 import { momentOf } from '../moment.ts';
-import { airOfDay, placeOf, strainAt } from '../place.ts';
+import { airOfDay, placeOf } from '../place.ts';
 import { ring, timeLine } from '../sheet.ts';
 import type { Camera, Shot } from './camera.ts';
 import { climbChip, climbRow, coverRow, groundNumber, warmthRow } from './edges.ts';
@@ -44,7 +45,7 @@ export function dayWinds(paper: Paper, camera: Camera, { day, hour }: Pick<Shot,
   return paintWind(
     airOfDay(spot, day),
     placeOf(spot),
-    { x, y: paper.y, strain: strainAt(spot) },
+    { x, y: paper.y, strain: strainNow() },
     {
       hours,
       heights: windHeights(paper),
@@ -76,10 +77,12 @@ function bestOf(spot: Spot, day: number): Best | null {
 }
 /** The hours with a number on three days, if the days have them. */
 const HOURS = [9, 12, 15, 18];
+/** Hours with wind: on a wide day, px, before and after midday too. */
+const WINDY = { wide: 200, hours: [MIDDAY - 3, MIDDAY, MIDDAY + 3] };
 /** Least distance of the wind at midday from the number of the highest top, px. */
 const WIND_BESIDE = 16;
 /** Baseline of the name of a day, and its distance and that of the climb rate from the edges of the day, px. */
-const NAME = { y: 15, beside: 4 };
+const NAME = { y: 18, beside: 4 };
 /** Baseline of the highest top of the lift: above the clouds on it, and below the name of the day, px. */
 const topAt = ({ y }: Paper, { top }: Best): number => Math.max(NAME.y + 16, y(top) - 11);
 function topNumber(paper: Paper, { within, wide }: Camera, best: Best): string {
@@ -97,9 +100,9 @@ function dayBeside(paper: Paper, camera: Camera, day: number): string {
   const winds = paintWind(
     airOfDay(spot, day),
     placeOf(spot),
-    { x: within, y, strain: strainAt(spot) },
+    { x: within, y, strain: strainNow() },
     {
-      hours: [MIDDAY],
+      hours: wide < WINDY.wide ? [MIDDAY] : WINDY.hours,
       heights: windHeights(paper).filter(isFree)
     }
   );

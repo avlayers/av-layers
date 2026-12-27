@@ -37,6 +37,8 @@ interface Sample {
   readonly temp: number;
   readonly dew: number | null;
 }
+/** The dew point is in the picture up to this far below the lowest temperature, °C. Drier air would make everything else too narrow. */
+const DRIEST = 20;
 interface Sounding {
   readonly air: Air;
   readonly frame: ColumnFrame;
@@ -64,9 +66,8 @@ function soundingOf(air: Air, frame: ColumnFrame): Sounding | null {
   const lean = (temp: number, z: number) => temp + (DRY * (z - foot)) / 1000;
   const temps = samples.map(({ temp, z }) => lean(temp, z));
   const dews = samples.flatMap(({ dew, z }) => (dew === null ? [] : [lean(dew, z)]));
-  /* the dew point of very dry air is cut off on the left, or everything else would be too narrow */
   const coldest = Math.min(...temps);
-  const left = Math.min(coldest, Math.max(Math.min(...dews, coldest), coldest - 14)) - 1.5;
+  const left = Math.max(Math.min(...dews, coldest), coldest - DRIEST) - 1.5;
   const right = Math.max(...temps) + 1.5;
   const x = (temp: number, z: number) => x0 + ((lean(temp, z) - left) / (right - left)) * (x1 - x0);
   return { air, frame, foot, step, samples, lean, x };
@@ -147,18 +148,17 @@ function thermalX({ air, frame, x }: Sounding): number | null {
 }
 /** Heights at which the colour of a thermal is read. */
 const BANDS = 40;
-/** The bands of the climb rate from the top of a thermal to its foot, with sharp edges. Below the mixed air the colour is pale. */
+/** The bands of the climb rate from the top of a thermal to its foot, with sharp edges. */
 function bandsOf(lift: Lift, top: number, foot: number): readonly Stop[] {
   const height = (i: number): number => mix(top, foot, (i + 0.5) / BANDS);
-  const step = (i: number): string | null => (height(i) < lift.mixed.foot ? null : liftStep(climbAt(lift, height(i))));
+  const step = (i: number): string => liftStep(climbAt(lift, height(i)));
   return Array.from({ length: BANDS }, (_, i) => i)
     .filter(i => i === 0 || step(i) !== step(i - 1))
     .flatMap((from, n, all): Stop[] => {
-      const known = step(from);
-      const [name, is] = [known ? 'lift' : 'lift-foot', { lift: known ?? '1' }];
+      const is = { lift: step(from) };
       return [
-        [name, from / BANDS, is],
-        [name, (all[n + 1] ?? BANDS) / BANDS, is]
+        ['lift', from / BANDS, is],
+        ['lift', (all[n + 1] ?? BANDS) / BANDS, is]
       ];
     });
 }
@@ -194,14 +194,16 @@ function triggerOf({ air, frame, foot, lean, x }: Sounding, place: Slope): Colum
   return { temp: inValley, at: [inside(frame, x(need, foot)), frame.y(foot)] };
 }
 
-/** One curve, with a gap where data is missing. */
+/** One curve, with a gap where data is missing or outside of the picture. */
 function curve(name: string, { samples, step, frame, x }: Sounding, pick: (sample: Sample) => number | null): string {
   const runs: Pt[][] = [[]];
   let last = -Infinity;
   for (const sample of samples) {
     const temp = pick(sample);
-    if (temp === null || sample.z - last > step * 1.5) runs.push([]);
-    if (temp !== null) runs.at(-1)!.push([inside(frame, x(temp, sample.z)), frame.y(sample.z)]);
+    const at = temp === null ? NaN : x(temp, sample.z);
+    const isShown = at >= frame.x0 && at <= frame.x1;
+    if (!isShown || sample.z - last > step * 1.5) runs.push([]);
+    if (isShown) runs.at(-1)!.push([at, frame.y(sample.z)]);
     last = sample.z;
   }
   const d = runs

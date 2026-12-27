@@ -4,9 +4,8 @@ import { verdictOf, type Wind } from '@av/sky';
 import { placed, widthOf, words } from '@av/sky/svg';
 import { liftStep } from '@av/tokens';
 import { format, heightText } from '../../core/format.ts';
-import { limitsNow } from '../../core/limits.ts';
+import { limitsNow, strainNow } from '../../core/limits.ts';
 import { windBetween, type Moment } from '../moment.ts';
-import { strainAt } from '../place.ts';
 import { windChip } from '../windchip.ts';
 import { wing } from '../wing.ts';
 import { windHeights, type Paper } from './paper.ts';
@@ -29,11 +28,11 @@ const ROWS: Margin = { top: 38, bottom: 24 };
 const FROM_LAUNCH = 23;
 export function winds(paper: Paper, { x, side, t, now }: Line, margin: Margin): string {
   const { spot, scale, h, y } = paper;
-  const strain = strainAt(spot);
+  const strain = strainNow();
   const chip = (z: number, wind: Wind | null, gust?: number | null): string => {
     const at = y(z);
     if (!wind || at < margin.top || at > h - margin.bottom) return '';
-    const judged = gust === undefined ? verdictOf(strain(z, wind.speed)) : windVerdict(limitsNow(), wind.speed, gust);
+    const judged = gust === undefined ? verdictOf(strain(wind.speed)) : windVerdict(limitsNow(), wind.speed, gust);
     return windChip(x, at, side, wind, judged, gust);
   };
   const isFree = (z: number): boolean => scale.flat || Math.abs(y(z) - y(spot.alt)) > FROM_LAUNCH;

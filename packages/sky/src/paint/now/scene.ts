@@ -1,7 +1,7 @@
 /** One hour at one place: what every part of the picture is drawn from. */
 import { solarPosition } from '@av/solar';
 import { liftStep, type DrawnSize } from '@av/tokens';
-import { UNKNOWN, type Place } from '../../hour.ts';
+import { NO_GUSTS, type Place } from '../../hour.ts';
 import { by, clamp, type Wind } from '../../math.ts';
 import { windAt, type Air, type Lift } from '../../read/index.ts';
 import { isCeiling, isStormy, RULES } from '../../rules.ts';
@@ -88,7 +88,7 @@ export function launchWindOf({ hour }: Air, place: Place, { launchWind, speed, s
   const given = launchWind ? launchWind.gust : hour.gust;
   const speedText = speed(strength);
   const gustsOf = (gust: number) => (gust - strength < 0.7 ? '' : speed(gust));
-  const gusts = given === null ? UNKNOWN : gustsOf(Math.max(given, strength));
+  const gusts = given === null ? NO_GUSTS : gustsOf(Math.max(given, strength));
   const gustText = [gusts, speedUnit].filter(Boolean).join(' ');
   return {
     own,

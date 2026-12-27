@@ -7,7 +7,7 @@ import { RULES } from '../rules.ts';
 import type { Frame } from './day/index.ts';
 import { paintLift } from './lift.ts';
 
-const strain = (_: number, speed: number): number => speed / 7;
+const strain = (speed: number): number => speed / 7;
 const W = 380;
 const H = 280;
 const HOLE = /NaN|undefined|Infinity|null|\[object/;
@@ -84,12 +84,12 @@ it('every day can be drawn at every size with valid numbers', () => {
     }
   }
 });
-it('lift has a climb rate only down to the foot of the mixed air, and is pale below it', () => {
+it('lift has a climb rate only down to the foot of the mixed air, and the lowest colour from there to the ground', () => {
   const columns = [0, 100].map(x => ({ x, mixed: { foot: 1500, depth: 900, velocity: 2 } }));
   const y = (z: number): number => (2400 - z) / 10;
   const svg = paintLift(columns, 'M0 40L100 40', { id: 'l', lo: 600, hi: 2400, rows: 10, y });
-  expect(svg).toMatch(/class="climb-band"[^>]* d="M0 40L100 40L100 90L0 90Z"/);
-  expect(svg).toMatch(/class="climb-foot"[^>]* d="M0 40L100 40V180H0Z"/);
+  expect(svg).toMatch(/<clipPath id="l"><path d="M0 40L100 40L100 90L0 90Z"/);
+  expect(svg).toMatch(/class="climb-band" data-lift="1" d="M0 40L100 40V180H0Z"/);
 });
 it('a cumulus that can pull a glider in has arrows below it, at its hour', () => {
   const pulled = (hours: readonly number[]) => {
@@ -164,6 +164,20 @@ it('the trigger temperature is that of the valley, whatever ground the model has
   };
   expect(trigger(VALLEY)).toBeGreaterThan(12);
   expect(trigger(1000)).toBeCloseTo(trigger(VALLEY), 0);
+});
+it('a dew point outside of the sounding is not drawn along its edge', () => {
+  const [ground, edge] = [600, 44];
+  /* below 2000 m much drier than above */
+  const levels = levelsAt([ground, 14, -30], [2000, 4, -30], [2100, 4, 0], [3000, -4, -8], [4000, -12, -16]);
+  const frame = { id: 'c', x0: edge, x1: 300, y: (z: number) => 300 - z / 20, lo: ground, hi: 4000, isotherms: [] };
+  const { art } = paintColumn(read(fairHour(12, { ground, levels, temp: 14, dew: -30 })), hill(ground), frame);
+  const [, d = ''] = /class="curve dew" d="([^"]*)"/.exec(art)!;
+  const points = d
+    .split(/[ML]/)
+    .filter(Boolean)
+    .map(point => point.trim().split(' ').map(Number));
+  expect(points.length).toBeGreaterThan(5);
+  expect(points.filter(([x = 0]) => x <= edge)).toEqual([]);
 });
 it('the wind over a field is against the tow, with its gusts', () => {
   for (const from of [0, 90, 180, 270]) {

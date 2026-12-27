@@ -8,21 +8,21 @@ import { noDataAt } from '@av/ui';
 import { firstBarDay } from '../../core/clockwork.ts';
 import { hourAt } from '../../core/forecast.ts';
 import { format } from '../../core/format.ts';
-import { limitsKey } from '../../core/limits.ts';
+import { limitsKey, strainNow } from '../../core/limits.ts';
 import { S, type Span } from '../../core/state.ts';
 import { dayHours, firstHour, lastHour, noonOf, weekDays } from '../../core/time.ts';
-import { airOfDay, placeOf, strainAt } from '../place.ts';
+import { airOfDay, placeOf } from '../place.ts';
 import type { Camera } from './camera.ts';
 import type { Paper } from './paper.ts';
 
 /** Three days have only what tells them apart. */
 const DETAILS: Readonly<Record<Span, Frame['detail']>> = { 1: 'full', 3: 'days' };
 /** The frame of a day, by the position of its hours. */
-function frameOf({ spot, scale, y }: Paper, x: (hour: number) => number, id: string, span: Span): Frame {
+function frameOf({ scale, y }: Paper, x: (hour: number) => number, id: string, span: Span): Frame {
   const { lo, hi } = scale;
   const edges = { from: firstHour() - 0.5, to: lastHour() + 0.5 };
   const { isotherms } = format();
-  return { id, detail: DETAILS[span], x, y, ...edges, lo, hi, floor: y(lo), strain: strainAt(spot), isotherms };
+  return { id, detail: DETAILS[span], x, y, ...edges, lo, hi, floor: y(lo), strain: strainNow(), isotherms };
 }
 
 /** Painted days. A day has its own coordinates, so it is painted once, wherever it is in the picture. */

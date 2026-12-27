@@ -36,14 +36,38 @@ function cut(line: readonly Pt[], size: number, seed: number): readonly Pt[] {
     return [between(away, xs, at), between(away, ys, at)];
   });
 }
+/** An arc to the right of its centre, from the end of the one before. */
+interface Arc {
+  readonly from: Pt;
+  readonly to: Pt;
+  readonly r: number;
+}
 /** Arcs from point to point. `out` is how far each one stands out, as a share of its width. */
-function bumps(points: readonly Pt[], out: number): string {
+function arcsOf(points: readonly Pt[], out: number): readonly Arc[] {
   const round = (0.25 + out * out) / (2 * out);
-  const arc = ([x, y]: Pt, i: number): string => {
-    const r = f(round * Math.hypot(x - points[i]![0], y - points[i]![1]));
-    return `A${r} ${r} 0 0 1 ${f(x)} ${f(y)}`;
-  };
-  return points.slice(1).map(arc).join('');
+  return points.slice(1).map((to, i) => {
+    const from = points[i]!;
+    return { from, to, r: round * Math.hypot(to[0] - from[0], to[1] - from[1]) };
+  });
+}
+const pathOf = (arcs: readonly Arc[]): string =>
+  arcs.map(({ to: [x, y], r }) => `A${f(r)} ${f(r)} 0 0 1 ${f(x)} ${f(y)}`).join('');
+const bumps = (points: readonly Pt[], out: number): string => pathOf(arcsOf(points, out));
+function centreOf({ from: [x0, y0], to: [x1, y1], r }: Arc): Pt {
+  const [dx, dy] = [x1 - x0, y1 - y0];
+  const away = Math.sqrt(Math.max(0, r * r - (dx * dx + dy * dy) / 4)) / (Math.hypot(dx, dy) || 1);
+  return [(x0 + x1) / 2 - dy * away, (y0 + y1) / 2 + dx * away];
+}
+/** Whether a point of its circle is on an arc. */
+const isOn = ([x, y]: Pt, { from: [x0, y0], to: [x1, y1] }: Arc): boolean =>
+  (x1 - x0) * (y - y0) - (y1 - y0) * (x - x0) < 0;
+/** Where two arcs that meet at a point cross a second time: that point, mirrored at the line through their centres. Null if they do not. */
+function crossingOf(last: Arc, next: Arc): Pt | null {
+  const [[ax, ay], [bx, by], [x, y]] = [centreOf(last), centreOf(next), last.to];
+  const [dx, dy] = [bx - ax, by - ay];
+  const share = ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1);
+  const at: Pt = [2 * (ax + share * dx) - x, 2 * (ay + share * dy) - y];
+  return isOn(at, last) && isOn(at, next) ? at : null;
 }
 const straight = (points: readonly Pt[]): string => points.map(([x, y]) => `L${f(x)} ${f(y)}`).join('');
 
@@ -107,10 +131,16 @@ function dome(left: Pt, right: Pt, crestAt: Body['crestAt']): readonly Pt[] {
   });
 }
 const startOf = ({ base: [[x, y]] }: Body): string => `M${f(x)} ${f(y)}`;
+/** The puffs one after the other. Where two of them overlap, the outline goes from one to the other where they cross. */
 function outlineOf(body: Body): string {
   const { gaps, crestAt, bump, out, seed, foot } = body;
-  const puffs = gaps.slice(1).map((gap, i) => bumps(cut(dome(gaps[i]!, gap, crestAt), bump, seed + i * 13), out));
-  return `${startOf(body)}${puffs.join('')}${foot}Z`;
+  const puffs = gaps.slice(1).map((gap, i) => arcsOf(cut(dome(gaps[i]!, gap, crestAt), bump, seed + i * 13), out));
+  const edge = puffs.flatMap((arcs, i) => {
+    const [last, next] = [arcs.at(-1)!, puffs[i + 1]?.[0]];
+    const to = next && crossingOf(last, next);
+    return to ? [...arcs.slice(0, -1), { ...last, to }] : arcs;
+  });
+  return `${startOf(body)}${pathOf(edge)}${foot}Z`;
 }
 
 /** Two shades of the underside: their share of the depth, and their greatest height, px. */

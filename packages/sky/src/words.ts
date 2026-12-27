@@ -172,10 +172,10 @@ export const WORDS: Readonly<Record<Topic, Explanation>> = {
     how: 'Breeze criteria with a thunderstorm within hours'
   },
   limit: {
-    name: 'Wind over limit',
+    name: 'Strong wind',
     see: 'Amber or red barbs',
-    means: 'Up to launch: over your limit. Above: strong for a paraglider',
-    how: 'Your limits up to launch, fixed thresholds above'
+    means: 'Strong for a paraglider',
+    how: 'The same thresholds at every height'
   },
   missing: {
     name: NO_DATA,

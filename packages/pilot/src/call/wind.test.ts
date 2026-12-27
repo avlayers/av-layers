@@ -6,7 +6,7 @@ import { facts } from '../facts.ts';
 import { DEFAULT_LIMITS, kmh } from '../limits.ts';
 import { formatter, IMPERIAL, METRIC } from '../units.ts';
 import { strain } from './judge.ts';
-import { flyingWindCheck, gustCheck, strainOver, windVerdict } from './wind.ts';
+import { flyingWindCheck, gustCheck, strainAloft, windVerdict } from './wind.ts';
 
 /** A different wind from this height on, km/h. */
 const windFrom = (z: number, from: number, speed: number, hour: Hour = noon()): Hour => ({
@@ -79,22 +79,11 @@ describe('a wind that is not at launch', () => {
     ]);
   });
   it('has the colour of its check above launch', () => {
-    const colour = (speed: number) => verdictOf(strainOver(DEFAULT_LIMITS, slope().alt)(2450, kmh(speed)));
+    const colour = (speed: number) => verdictOf(strainAloft(DEFAULT_LIMITS)(kmh(speed)));
     const check = (speed: number) => say(noon({ aloft: speed })).split(' ')[0];
     const speeds = [34.4, 34.6, 47, 49.4, 49.6];
     expect(speeds.map(colour)).toEqual(['ok', 'care', 'care', 'care', 'no']);
     expect(speeds.map(check)).toEqual(speeds.map(colour));
-  });
-  it('is compared with the limit of the pilot up to launch, and with fixed speeds above', () => {
-    const launch = 1780;
-    const verdicts = (speed: number) =>
-      [launch - 700, launch + 150, launch + 151].map(z => verdictOf(strainOver(limits, launch)(z, kmh(speed))));
-    expect([30, 34, 40, 51].map(verdicts)).toEqual([
-      ['care', 'care', 'ok'],
-      ['no', 'no', 'ok'],
-      ['no', 'no', 'care'],
-      ['no', 'no', 'no']
-    ]);
   });
 });
 

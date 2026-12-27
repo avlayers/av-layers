@@ -423,17 +423,8 @@
   .lift {
     stop-color: var(--lift);
   }
-  .climb-band,
-  .climb-foot {
+  .climb-band {
     fill: var(--lift);
-  }
-  /* below the mixed air */
-  .climb-foot {
-    fill-opacity: 0.3;
-  }
-  .lift-foot {
-    stop-color: var(--lift);
-    stop-opacity: 0.3;
   }
   .lift-edge {
     stroke: var(--wm-lift-top);

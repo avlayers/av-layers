@@ -25,7 +25,7 @@ export const DEGREES: Record<Units['temp'], { readonly factor: number; readonly 
 const WIND_STEP: Record<Units['wind'], number> = { 'km/h': 1, mph: 1, kt: 1, 'm/s': 0.1 };
 const CLIMB_STEP: Record<Units['climb'], number> = { 'm/s': 0.1, 'ft/min': 10, kt: 0.1 };
 /** Distances between round heights on an axis, in the units. */
-const TICKS: Record<Units['height'], readonly number[]> = { m: [500, 1000, 2000], ft: [1000, 3000, 6000] };
+const TICKS: Record<Units['height'], readonly number[]> = { m: [500, 1000, 2000], ft: [1000, 2000, 5000] };
 /** Round heights above a tow field, denser near the ground. */
 const LOW_HEIGHTS: Record<Units['height'], readonly number[]> = {
   m: [100, 300, 500, 1000, 2000],

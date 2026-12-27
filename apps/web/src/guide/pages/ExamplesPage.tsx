@@ -1,7 +1,6 @@
-/** Example days, checked against the limits of the pilot. */
+/** Example days. */
 import { valueOf } from '@av/feed';
 import { topicOf, WORDS, type Found } from '@av/sky';
-import { limitsNow } from '../../core/limits.ts';
 import { Example } from '../Example.tsx';
 import { Line } from '../parts.tsx';
 import { dayOf, skies } from '../skies/library.ts';
@@ -21,7 +20,7 @@ function DayCard({ of: { id, name: title } }: { readonly of: Sky }) {
   const [name = '', model] = title.split(' · ');
   const view = { up: TALL[id], key: `day${id}` };
   return (
-    <Example id={`day-${id}`} name={name} sky={id} view={view} limits={limitsNow()}>
+    <Example id={`day-${id}`} name={name} sky={id} view={view}>
       {model && <p class="how">{model}</p>}
       <Meanings id={id} />
     </Example>

@@ -1,13 +1,12 @@
 /** The ground and the air for the pictures of a place, cached. */
 import { valueOf } from '@av/feed';
-import { boxAround, GROUND_CELL, groundCut, latLon, strainOver, type Spot } from '@av/pilot';
-import { read, readDay, valleyOf, type Air, type Day, type Hour, type Place, type Strain } from '@av/sky';
+import { boxAround, GROUND_CELL, groundCut, latLon, type Spot } from '@av/pilot';
+import { read, readDay, valleyOf, type Air, type Day, type Hour, type Place } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import { zonesOver } from '../core/airspace.ts';
 import { msOf } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { hourAt, weekOf } from '../core/forecast.ts';
-import { limitsNow } from '../core/limits.ts';
 import { S } from '../core/state.ts';
 import { dayHours, hourOf } from '../core/time.ts';
 import { limitsAround } from './zones.ts';
@@ -89,6 +88,3 @@ export function airOfDay(spot: Spot, day: number): Day {
   /* by date, because the number of a day changes at midnight */
   return days.of(`${spot.id}|${msOf(midnight)}`, make, [valueOf(weekOf(spot)), dayHours()]);
 }
-
-/** Wind at any height over a place beside the pilot's limits. */
-export const strainAt = ({ alt }: Spot): Strain => strainOver(limitsNow(), alt);

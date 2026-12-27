@@ -7,7 +7,7 @@ import { heightText } from '../../core/format.ts';
 import { EDGE, GUTTER } from '../../paint/sheet.ts';
 import { zoneChip, zoneWords } from '../../paint/zones.ts';
 import { blankRow, failedRow, HIGH, type Day, type MakeRow, type Row } from './row.ts';
-import { PASSED, signOf } from './value.ts';
+import { signOf } from './value.ts';
 
 /** Only for a launch that is closed, or whose status is not listed. */
 export const siteRow: MakeRow = ({ here, w }, ids) => {
@@ -34,7 +34,8 @@ export const siteRow: MakeRow = ({ here, w }, ids) => {
 /** Only for a day with dark hours on the time bar. */
 export const lightRow: MakeRow = (day, ids) => {
   const reason = checkOf(day.here.call, ids)?.reason;
-  return failedRow(day, ids, { icon: 'moon', name: 'Daylight', value: reason ? signOf(reason) : PASSED });
+  /* no tick beside the moon: it would read as a good night */
+  return failedRow(day, ids, { icon: 'moon', name: 'Daylight', value: reason ? signOf(reason) : null });
 };
 
 function chipRow({ w, spot }: Day, zone: Airspace): Row {
