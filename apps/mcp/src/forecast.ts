@@ -8,7 +8,7 @@ import { LAYERS, type LayerId } from '@av/contracts/layers';
 import { PRODUCTS } from '@av/contracts/models';
 import { DEFAULT_MODEL } from '@av/contracts/model-options';
 import { renderedFrames, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
-import { applied, cause, dayWindows, degrees, GROUND_GAP_M, hourOf, judgeHour, localTime, reading, round, lowVisibility, WINDOWS, withReason, type Hour, type LaunchSite, type Rules } from './hours.ts';
+import { applied, cause, dayWindows, GROUND_GAP_M, hourOf, judgeHour, localTime, reading, round, lowVisibility, WINDOWS, withReason, type Hour, type LaunchSite, type Rules } from './hours.ts';
 import { directions, launchAt, type LaunchAt, type NearLaunch } from './launches.ts';
 import { ATTRIBUTION } from './resolve.ts';
 
