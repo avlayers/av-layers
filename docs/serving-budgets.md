@@ -90,11 +90,11 @@ checks a small working set. Production coverage sizing remains in #401.
 or if classic zod enters the bundle.
 `pnpm --filter @av/mcp build` fails above 900,000 B minified `dist/index.js`,
 our own budget (the MCP SDK brings classic zod). Main with `compare` is
-800,825 B; `route` brings it to 873,755 B (+72.9 kB). By esbuild metafile:
+800,825 B; `route` brings it to 873,904 B (+73.1 kB). By esbuild metafile:
 `src/route.ts` about 16 kB, and of the app's route method `reading` 10.7,
 `hazards` 9.8, `client-route` 5.6, `parent` 3.8, `model` 3.7,
 `sample-reduction` 3.0, `hours` 2.6, `forecast` 2.3, `route-pack` 2.0 and
-`stop` 0.9 kB. The 26.2 kB left is for `reach` and `area`'s lift part.
+`stop` 0.9 kB. The 26.1 kB left is for `reach` and `area`'s lift part.
 Worker startup, `wrangler check startup` sampled time: 83-86 ms with
 `route`, 78-83 ms without (measured before `compare`).
 `pnpm --filter @av/tiles build` fails above 32,000 B minified `dist/index.js`;

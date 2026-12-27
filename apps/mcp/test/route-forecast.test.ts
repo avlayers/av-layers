@@ -197,7 +197,7 @@ describe('route through the tool', () => {
   it('flies no earlier start that has passed, and refuses a date the calendar lacks or a line with no length', async () => {
     const result = await call(plain, { now: cycleMs + 6 * HOUR }).answer;
     expect(result.alternatives).toMatchObject({ start_minus_60_min: 'not_available', start_plus_60_min: { goal: { local_time: '12:05' } } });
-    await expect(call(plain, { start: '2026-11-31T10:00' }).answer).rejects.toThrow('start is not a valid time');
+    for (const start of ['2026-11-31T10:00', '2026-13-10T10:00', '2026-02-00T10:00Z']) await expect(call(plain, { start }).answer).rejects.toThrow('start is not a date on the calendar');
     const api = { latest: async () => plain, meter: { units: 0, closed: false, limit: 50 } } as unknown as LaunchClient;
     await expect(routeForecast(api, { ...request, points: [points[0]!, points[0]!] }, { appOrigin: 'https://windmark.app', now: () => cycleMs, signal: new AbortController().signal }))
       .rejects.toThrow('under 1 km');

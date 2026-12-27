@@ -4,7 +4,7 @@ import { routeSampleValues, type RouteSampleValues } from '@av/client';
 import { cumulativeM, type RouteSample } from '@av/client/route/model';
 import { legWinds } from '@av/client/route/reading';
 import { darkAt } from '@av/client/route/stop';
-import { defaultStart, judge, modelGround, routeSlot } from '../src/route.ts';
+import { defaultStart, judge, modelGround, routeSlot, stretches } from '../src/route.ts';
 import { createServer } from '../src/server.ts';
 import { LaunchClient } from '../src/upstream.ts';
 
@@ -23,7 +23,8 @@ function flown(value: (km: number) => Partial<RouteSampleValues> | null, startMs
   });
   const values = samples.map(sample => { const edit = value(sample.atM / 1000); return edit === null ? null : { ...clear, ...edit }; });
   const flight = { samples, values, legs: legWinds(points, samples, values), legSpeedMps: [speed], speedSpans: [{ startM: 0, endM: length, speedMps: speed }], blockedAtM: null, hazardSpans: [] };
-  return judge(points, modelGround(points, samples, values), flight, startMs, speed, 'air', frames, 'Europe/Zurich');
+  const judged = judge(points, modelGround(points, samples, values), flight, startMs, speed, 'air', frames, 'Europe/Zurich');
+  return { ...judged, stretches: () => stretches(flight, judged, length, () => null) };
 }
 
 describe('route verdict', () => {
@@ -51,6 +52,17 @@ describe('route verdict', () => {
   it('gives a low lift top its height over the model ground, under 500 m, and where', () => {
     const judged = flown(km => km >= 8 && km < 12 ? { liftMslM: 1340, liftAglM: 345 } : {});
     expect(judged.verdict.verdict).toEqual({ kind: 'low_lift_top', lift_top_above_model_ground_m: 340, km: 8 });
+  });
+
+  it('gives each stretch its own lowest top and middle climb, and names what makes it weak, advisory or a hazard', () => {
+    const lifted = (km: number) => ({ liftMslM: 2500 + km * 10, climbMps: 1 + km / 10 });
+    const list = flown(km => km < 8 ? lifted(km) : km < 14 ? { ...lifted(km), overdeveloped: true } : km < 18 ? { ...lifted(km), weatherCap: 'gusts' as const } : { hazard: 'storm' as const }).stretches();
+    expect(list).toEqual([
+      { kind: 'good', from_km: 0, to_km: 8, local_time: null, lift_top_msl_m: 2500, climb_mps: 1.3 },
+      { kind: 'weak', factor: 'overdeveloped', from_km: 8, to_km: 14, local_time: null, lift_top_msl_m: 2580, climb_mps: 2 },
+      { kind: 'advisory', factor: 'gusts', from_km: 14, to_km: 18, local_time: null, lift_top_msl_m: 2640, climb_mps: 2.5 },
+      { kind: 'hazard', factor: 'storm', from_km: 18, to_km: 20, local_time: null, lift_top_msl_m: 2500, climb_mps: 2 }
+    ]);
   });
 
   it('keeps advisory past a short gap of no reads, and stops a weak line at an unknown stretch as partial', () => {
@@ -199,8 +211,15 @@ describe('route arguments and limits', () => {
     expect(await call({ ...line, run: 'x' })).toContain('run needs model');
     expect(await call({ ...line, toward_deg: 90 })).toContain('Unknown argument toward_deg');
     expect(reads).toBe(0);
+    // With the isolate's three slots held, a valid line is told so; once they are free it reaches the API and gives its own slot back.
+    const held = [routeSlot(), routeSlot(), routeSlot()];
+    expect(await call({ ...line, model: 'gfs' })).toContain('route tool is busy');
+    for (const release of held) release!();
     // A valid line reaches the gate, asking for route's 50 units.
-    expect(await call({ ...line, model: 'gfs' })).toContain('isError');
+    expect(await call({ ...line, model: 'gfs' })).not.toContain('busy');
     expect([reserved, reads > 0]).toEqual([50, true]);
+    const free = [routeSlot(), routeSlot(), routeSlot()];
+    expect(free.every(Boolean)).toBe(true);
+    for (const release of free) release!();
   });
 });

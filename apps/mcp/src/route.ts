@@ -62,8 +62,8 @@ export function defaultStart(now: number, timeZone: string): number {
 
 /** The asked start as an instant; NaN for a date the calendar does not hold (30 February), which the parser would roll over. */
 function instant(time: string, timeZone: string): number {
-  const [day, clock] = time.split('T') as [string, string];
-  if (new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day) return NaN;
+  const [day, clock] = time.split('T') as [string, string], date = new Date(`${day}T00:00:00Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== day) return NaN;
   if (time.endsWith('Z')) return Date.parse(`${time.slice(0, 16)}:00Z`);
   const [hour, minute] = clock.split(':').map(Number) as [number, number];
   return localMs(day, hour * 60 + minute, timeZone);
@@ -117,7 +117,7 @@ export async function routeForecast(api: LaunchClient, request: RouteRequest, op
   const began = Date.now(), points: Turnpoint[] = request.points.map(({ lat, lon }) => ({ lat, lon }));
   const { timeZone, isUtcFallback } = resolveSiteTimeZone(points[0]!.lat, points[0]!.lon), now = options.now();
   const startMs = request.start ? instant(request.start, timeZone) : defaultStart(now, timeZone);
-  if (!Number.isFinite(startMs)) throw new RouteRefusal('start is not a valid time');
+  if (!Number.isFinite(startMs)) throw new RouteRefusal('start is not a date on the calendar');
   const speedMps = request.speed_kmh / 3.6, mode: SpeedMode = request.speed_basis === 'ground_average' ? 'ground' : 'air';
   const asked = request.model && request.model !== 'auto' ? request.model : null;
   if ((cumulativeM(points).at(-1) ?? 0) < 1000) throw new RouteRefusal('The line is under 1 km: give at least two different points');
@@ -188,10 +188,9 @@ export async function routeForecast(api: LaunchClient, request: RouteRequest, op
       if (!flown || routePackReads(build, flown.samples).packs.some(({ block, day }) => refused.has(packKey(block, day)))) return null;
       return { at, mps, flown: { ...flown, parent: await forcing(flown) } };
     };
-    const cases = {
-      start_minus_60_min: await fly(startMs - HOUR_MS, speedMps), start_plus_30_min: await fly(startMs + 1_800_000, speedMps),
-      start_plus_60_min: await fly(startMs + HOUR_MS, speedMps), speed_minus_5_kmh: await fly(startMs, speedMps - 5 / 3.6)
-    };
+    // The earlier start is flown last, so it takes no read the others had before it was added; the answer lists it first.
+    const later = { start_plus_30_min: await fly(startMs + 1_800_000, speedMps), start_plus_60_min: await fly(startMs + HOUR_MS, speedMps), speed_minus_5_kmh: await fly(startMs, speedMps - 5 / 3.6) };
+    const cases = { start_minus_60_min: await fly(startMs - HOUR_MS, speedMps), ...later };
     // The ground holds at every hour: it comes from every reading of the call, so all flights stand on the same one.
     const flights = [read, ...Object.values(cases).flatMap(item => item ? [item.flown] : [])];
     const line = modelGround(points, flights.flatMap(item => item.samples), flights.flatMap(item => item.values));
@@ -253,9 +252,12 @@ const lowestTop = (values: readonly (RouteSampleValues | null)[], within: (i: nu
     return top !== null && (low === null || top < low) ? top : low;
   }, null);
 
+/** The last sample sits a rounding error past the line's length: comparisons with a stretch's or the line's end allow it. */
+const EDGE_M = 1e-3;
+
 /** Unforecast metres up to `end`, counting only the samples reached. */
 const unforecastFor = (flight: Flown, end: number) => {
-  const past = flight.samples.findIndex(sample => sample.atM > end), n = past < 0 ? flight.samples.length : past;
+  const past = flight.samples.findIndex(sample => sample.atM > end + EDGE_M), n = past < 0 ? flight.samples.length : past;
   return unforecastM(flight.samples.slice(0, n), flight.values.slice(0, n), end);
 };
 
@@ -463,7 +465,7 @@ function listed<T>(name: string, items: readonly T[]) {
 }
 
 /** Runs of one condition along the reached line, short ones merged into a neighbour unless they matter. */
-function stretches({ samples, values }: Flown, judged: ReturnType<typeof judge>, length: number, when: When) {
+export function stretches({ samples, values }: Flown, judged: ReturnType<typeof judge>, length: number, when: When) {
   const { stop } = judged, end = stop?.atM ?? length;
   // Past the stop only its own no-lift or unknown stretch goes on; what follows is dropped.
   const kinds = judged.conditions.map((kind, i): Kind => {
@@ -494,12 +496,13 @@ function stretches({ samples, values }: Flown, judged: ReturnType<typeof judge>,
   }
   return runs.map(run => {
     // What the pilot meets on the stretch: its lowest top, its middle climb and, for a hazard or advisory, which one.
-    const within = samples.flatMap((sample, i) => sample.atM >= run.from && sample.atM <= run.to && sample.atM <= end && values[i] ? [values[i]!] : []);
+    const within = samples.flatMap((sample, i) => sample.atM >= run.from && sample.atM <= Math.min(run.to, end) + EDGE_M && sample.atM < judged.nightM && values[i] ? [values[i]!] : []);
     const top = lowestTop(within, () => true), climbs = within.flatMap(value => value.climbMps === null ? [] : [value.climbMps]).sort((a, b) => a - b);
     const factor = run.kind === 'hazard' ? within.find(isHazard)?.hazard
       : run.kind === 'unstable' ? within.some(value => value.advisories.includes('storm-risk')) ? 'storm-risk' : 'unstable'
-      : run.kind === 'advisory' ? within.map(weatherAdvisory).find(Boolean) : undefined;
-    const lift = run.kind === 'none' || run.kind === 'nolift' ? {} : { ...(top === null ? {} : { lift_top_msl_m: round(top, -1) }), ...(climbs.length ? { climb_mps: round(climbs[climbs.length >> 1]!, 1) } : {}) };
+      : run.kind === 'advisory' ? within.map(weatherAdvisory).find(Boolean)
+      : run.kind === 'weak' && within.some(value => value.overdeveloped) ? 'overdeveloped' : undefined;
+    const lift = run.kind === 'none' || run.kind === 'nolift' ? {} : { ...(top === null ? {} : { lift_top_msl_m: round(top, -1) }), ...(climbs.length ? { climb_mps: round(climbs[(climbs.length - 1) >> 1]!, 1) } : {}) };
     return { kind: STRETCH[run.kind as Exclude<Kind, 'past'>], ...(factor ? { factor } : {}), from_km: km(run.from), to_km: km(run.to), local_time: when(run.from), ...lift };
   });
 }
