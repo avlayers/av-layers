@@ -33,7 +33,7 @@ and [place lookup](src/resolve.ts) (by name or near a point) use the app's [`@av
 | `point` | 1-7 local days at a place: day stars, summary, sunrise and sunset, app link for mapped hours; for one day or on request each hour's verdict, hazards, wind, gust, top of lift, cloudbase, climb, rain, temperature; past days (up to 14) at a named launch from the kept run's launch file |
 | `find` | The named launches within a radius, ranked for 1-7 days by their flying window, with what kept the others out; past days (up to 21 days back, 14 a call) from the runs kept for them, as the forecast gave them |
 | `column` | The sounding at a place and hour |
-| `route` | A line of 2-30 points flown at the pilot's speed, each sample read at its arrival hour: one verdict, where the flight stops and why, arrivals, hazards on arrival, a later start and a slower wing |
+| `route` | A line of 2-30 points flown at the pilot's speed, each sample read at its arrival hour: one verdict, where the flight stops and why, arrivals, hazards on arrival, an earlier or later start and a slower wing |
 
 The [question set](eval/README.md) scores answers given with these tools.
 
