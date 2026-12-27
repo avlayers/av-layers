@@ -124,7 +124,10 @@ describe('route through the tool', () => {
   });
 
   it('lists storm risk on course whatever the verdict', async () => {
-    const result = await call(plain, { stormy: new Set(['f007']) }).answer as Awaited<ReturnType<typeof call>['answer']> & { hazards_on_arrival: object[] };
+    const nested = fixtureBuild({ model: 'av-wrf', frames, layers: [...layers], source: { model: 'av-wrf', provider: 'AV', forcingModel: 'gfs' } as never });
+    const parent = { ...fixtureBuild({ model: 'gfs', frames, layers: ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg', 'storm-level'] }), expiresAtMs: Infinity };
+    const result = await call(nested, { parent, gusty: new Set(['f006']), stormy: new Set(['f006']), speed: 60 }).answer as Awaited<ReturnType<typeof call>['answer']> & { hazards_on_arrival: object[] };
+    expect(result).toMatchObject({ verdict: { kind: 'parent_hazard' } });
     expect(result.hazards_on_arrival).toContainEqual(expect.objectContaining({ factor: 'storm-risk', advisory: true }));
   });
 

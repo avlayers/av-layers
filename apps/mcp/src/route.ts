@@ -283,8 +283,8 @@ export function judge(points: readonly Turnpoint[], line: GroundLine, flight: Fl
   const named = (verdict: Verdict) => verdict.kind === 'hazard' || verdict.kind === 'parent-hazard';
   const beyond = gap && named(whole) && !named(shown);
   if (beyond) { shown = whole; extra.beyond_stop = true; }
-  // After dark the forcing model is not read: rule (c) already holds those arrivals.
-  const parentGap = (i: number) => !!flight.parent && !values[i]?.night && !['clear', 'warning'].includes(flight.parent[i]?.state ?? 'unknown');
+  // After dark the forcing model is not read (read or not, the pack's): rule (c) already holds those arrivals.
+  const parentGap = (i: number) => !!flight.parent && !darkAt(flight.samples[i]!) && !['clear', 'warning'].includes(flight.parent[i]?.state ?? 'unknown');
   const sampleIncomplete = (i: number) => !!(values[i]?.hazardChecksIncomplete || values[i]?.boundaryIncomplete || values[i]?.trailingChecksIncomplete);
   const steps = new Map(frames.map(frame => [frame.id, frame.stepMs ?? HOUR_MS]));
   const sampleCoarse = (i: number) => (steps.get(flight.samples[i]!.frame ?? '') ?? HOUR_MS) > HOUR_MS;

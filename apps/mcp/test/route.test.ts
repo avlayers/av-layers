@@ -3,6 +3,7 @@ import { createMcpHandler } from '@modelcontextprotocol/server';
 import { routeSampleValues, type RouteSampleValues } from '@av/client';
 import { cumulativeM, type RouteSample } from '@av/client/route/model';
 import { legWinds } from '@av/client/route/reading';
+import { darkAt } from '@av/client/route/stop';
 import { defaultStart, judge, modelGround, routeSlot } from '../src/route.ts';
 import { createServer } from '../src/server.ts';
 import { LaunchClient } from '../src/upstream.ts';
@@ -109,6 +110,17 @@ describe('route verdict', () => {
       speedSpans: [{ startM: 0, endM: length, speedMps: speed }], blockedAtM: null, hazardSpans: [], parent: samples.map(() => undefined) }, start, speed, 'air', frames, 'Europe/Zurich');
     expect(judged).toMatchObject({ verdict: { verdict: { kind: 'unchecked' } }, parent_unread: true });
     expect(judged.unchecked(3)).toBe(true);
+  });
+
+  it('misses no forcing reading after dark, where the pack is unread too', () => {
+    const samples = Array.from({ length: 21 }, (_, i) => ({ atM: length * i / 20, lat: 46 + 0.009 * i, lon: 8, leg: 0, etaMs: Date.parse('2026-06-14T19:05:00Z') + length * i / 20 / speed * 1000, frame: 'f0' }));
+    // Sunset is about 19:27 UTC: neither model is read after dark.
+    const dark = (i: number) => darkAt(samples[i]!);
+    const values = samples.map((_, i) => dark(i) ? null : clear);
+    const judged = judge(points, modelGround(points, samples, values), { samples, values, legs: legWinds(points, samples, values), legSpeedMps: [speed],
+      speedSpans: [{ startM: 0, endM: length, speedMps: speed }], blockedAtM: null, hazardSpans: [], parent: samples.map((_, i) => dark(i) ? undefined : { state: 'clear' } as never) }, start, speed, 'air', frames, 'Europe/Zurich');
+    expect(judged.end).toMatchObject({ stop: { why: 'night' } });
+    expect(judged.parent_unread).toBe(false);
   });
 
   it('has no lift once the pilot arrives after dark', () => {
