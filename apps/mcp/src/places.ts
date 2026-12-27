@@ -71,7 +71,7 @@ export async function pointPlaces(api: Api, { places, days = 1, detail = 'day', 
   const cells = new Map<string, NamedPlace>();
   const nameOf = ({ label, lat, lon }: NamedPlace) => label ?? `${lat},${lon}`;
   return {
-    now_utc: new Date(now).toISOString(), goal: read[0]!.goal, ...applied({ goal: read[0]!.goal, limits, between }),
+    now_utc: new Date(now).toISOString(), goal: read[0]!.goal, ...applied({ limits, between }),
     runs: Object.assign({}, ...read.map(({ runs }) => Object.fromEntries(Object.entries(runs).map(([id, { model_ground_m: _, ...run }]) => [id, run])))) as Record<string, Omit<Answer['runs'][string], 'model_ground_m'>>,
     // The launch fit is assessed only when every place's facing is known.
     not_assessed: [...new Set(read.flatMap(({ not_assessed }) => not_assessed))],
@@ -82,7 +82,7 @@ export async function pointPlaces(api: Api, { places, days = 1, detail = 'day', 
       const { time_zone, time_zone_is_utc_fallback, today } = answer.place;
       return {
         ...head, time_zone, ...(time_zone_is_utc_fallback ? { time_zone_is_utc_fallback } : {}), today, ...(wind_from_deg === undefined ? {} : { wind_from_deg, wind_to_deg }),
-        launch: answer.launch, launch_wind_direction: answer.launch_wind_direction,
+        ...('days_ranked' in answer ? { days_ranked: answer.days_ranked } : {}), launch: answer.launch, launch_wind_direction: answer.launch_wind_direction,
         days: answer.days.map(day => {
           if (!('run' in day)) return day;
           const cell = cellOf(builds.get(day.run)!, place), key = `${day.date}/${cell}`, same = cell === null ? undefined : cells.get(key);
