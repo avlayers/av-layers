@@ -37,6 +37,13 @@ const deck = (isLens: boolean): Rule =>
 const HIGH_CLOUD = 0.3;
 /** Assumed depth of high cloud, and of haze without lift, m. */
 const DEPTH = { highCloud: 2000, haze: 800 };
+const CLOUDS: readonly Rule[] = [
+  deck(false),
+  deck(true),
+  rule('cumulus', { layers: ({ thermalCloud }) => (thermalCloud ? [thermalCloud] : []), areOne: areOneCloud })
+];
+/** The clouds from one air to the next. */
+export const cloudsOf = (airs: readonly Air[]): readonly Feature[] => CLOUDS.flatMap(find => find(airs));
 /** The features that are followed through the day. */
 const FOLLOWED: readonly Rule[] = [
   rule('high-cloud', {
@@ -51,9 +58,7 @@ const FOLLOWED: readonly Rule[] = [
     layers: ({ lift }) => (lift ? [{ ...lift, lo: lift.mixed.foot, hi: lift.top, value: lift.climb }] : [])
   }),
   rule('shear', { layers: ({ shear }) => shear }),
-  deck(false),
-  deck(true),
-  rule('cumulus', { layers: ({ thermalCloud }) => (thermalCloud ? [thermalCloud] : []), areOne: areOneCloud }),
+  ...CLOUDS,
   rule('icing', { layers: ({ icing }) => icing }),
   falling('rain'),
   falling('sleet'),

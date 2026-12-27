@@ -1,7 +1,7 @@
 /** Route profile: ground, lift, clouds, the flight path with its climbs, and the turnpoints. */
 import type { Airspace } from '@av/feed';
 import { distance, isWarning, passingAt, SAME, type Flight, type Pos, type Relief, type Way } from '@av/pilot';
-import { paintLift, shapes, type LiftColumn } from '@av/sky';
+import { paintClouds, paintLift, shapes, type LiftColumn } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import { clamp, f, mix } from '@av/sky/math';
 import { circle, drawing, path, placed, rect, words } from '@av/sky/svg';
@@ -132,23 +132,21 @@ function liftArt({ flight: { stretches }, w, h, lo, hi, x, y }: Paper, own: stri
 }
 /** Width of a piece of rain, px. */
 const WET_CELL = 12;
-/** Cumulus at their base where it is dry, and rain and storms. */
-function cloudArt(paper: Paper): string {
-  const { w, h, hi, y } = paper;
-  const count = Math.ceil((w - 54) / 47);
-  const clouds = Array.from({ length: count }, (_, i) => {
-    const x = 34 + i * 47;
-    const { air } = stretchAt(paper, x);
-    if (!air?.cumulus || air.cumulus >= hi - 60 || wetOf(air.hour)) return '';
-    return shapes.cloud(x, y(air.cumulus), 27, 12, { grey: !!air.hour.storm, seed: x });
-  });
+/** Clouds where it is dry, and rain and storms. */
+function cloudArt(paper: Paper, own: string): string {
+  const { w, h, lo, hi, x, y } = paper;
+  const columns = paper.flight.stretches.map(one => ({
+    x: x(middleOf(one)),
+    air: one.air && !wetOf(one.air.hour) ? one.air : null
+  }));
+  const frame = { id: `route-cloud-${own}`, left: 0, right: w, y, lo, hi, floor: h, detail: 'card' } as const;
   const cells = Math.round(lineIn(w) / WET_CELL);
   const cell = lineIn(w) / cells;
   const wet = Array.from({ length: cells }, (_, i) => {
     const { air } = stretchAt(paper, LEFT + (i + 0.5) * cell);
     return { ...NO_BAR, sky: wetOf(air?.hour ?? null) };
   });
-  return clouds.join('') + weather(wet, LEFT, cell, 0, h - 10);
+  return paintClouds(columns, frame) + weather(wet, LEFT, cell, 0, h - 10);
 }
 /** Stretches with a warning. */
 const warnings = (paper: Paper): string =>
@@ -243,7 +241,7 @@ function sceneArt(paper: Paper, zones: readonly Airspace[]): string {
     liftArt(paper, own),
     blanks(paper, own),
     areas,
-    cloudArt(paper),
+    cloudArt(paper, own),
     warnings(paper),
     shapes.ground(
       under.map(({ metres, ground }): shapes.Pt => [x(metres), y(ground)]),

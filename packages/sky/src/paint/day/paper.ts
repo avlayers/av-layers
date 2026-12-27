@@ -21,10 +21,11 @@ export interface Frame {
   /** Lines of equal temperature, °C, with their labels. */
   readonly isotherms?: readonly { readonly level: number; readonly text: string }[];
 }
-export interface Paper extends Frame {
+/** What a sheet of clouds needs of a frame. */
+type Scale = Omit<Frame, 'strain' | 'isotherms'>;
+export interface Sheet extends Scale {
   readonly airs: readonly Air[];
   readonly features: readonly Feature[];
-  readonly place: Place;
   /** `detail` is `days`, or `full`. */
   readonly small: boolean;
   readonly big: boolean;
@@ -44,6 +45,8 @@ export interface Paper extends Frame {
   /** A line of heights through the hours of a feature, extended to its edges. */
   along(feature: Feature, heights: readonly number[]): Pt[];
 }
+/** The sheet of a day at a place. */
+export type Paper = Sheet & Frame & { readonly place: Place };
 
 /** The smallest step of a day, at most three hours. */
 function stepOf(airs: Day['airs']): number {
@@ -51,7 +54,7 @@ function stepOf(airs: Day['airs']): number {
   const known = steps.filter(step => step > 0);
   return known.length ? Math.min(3, ...known) : 1;
 }
-export function paperOf({ airs, features }: Day, place: Place, frame: Frame): Paper {
+export function sheetOf({ airs, features }: Day, frame: Scale): Sheet {
   const { x, y, from, to, detail } = frame;
   const step = stepOf(airs);
   const half = step / 2;
@@ -64,7 +67,6 @@ export function paperOf({ airs, features }: Day, place: Place, frame: Frame): Pa
     ...frame,
     airs,
     features,
-    place,
     small: detail === 'days',
     big: detail === 'full',
     left,
@@ -86,6 +88,7 @@ export function paperOf({ airs, features }: Day, place: Place, frame: Frame): Pa
     }
   };
 }
+export const paperOf = (day: Day, place: Place, frame: Frame): Paper => ({ ...frame, ...sheetOf(day, frame), place });
 /** Parts of a feature: runs of hours with the same look. */
 export function runsOf<K extends Kind>(
   feature: Feature<K>,

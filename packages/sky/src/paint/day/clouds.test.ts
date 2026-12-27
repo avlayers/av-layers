@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { airWith, hill, hour } from '../../../test/make.ts';
-import { paintDay, readDay, type Hour } from '../../index.ts';
+import { paintClouds, paintDay, read, readDay, type Air, type Hour } from '../../index.ts';
 import type { Frame } from './index.ts';
 
 /** 20 px per hour, and 20 m per px. */
@@ -82,6 +82,30 @@ describe('clouds of neighbouring hours', () => {
     expect(others).toEqual([]);
     expect(body!.looks).toEqual(['white', 'grey', 'broken']);
   });
+});
+it('clouds along a line are joined from place to place, with a gap where there is no forecast', () => {
+  const cloudy = heaped([
+    [1800, 2400],
+    [1900, 2500],
+    [1900, 2500],
+    [2000, 2600]
+  ]).map(read);
+  const { id, y, lo, hi, floor, detail } = FRAME;
+  const row = (airs: readonly (Air | null)[]) =>
+    bodiesIn(
+      paintClouds(
+        airs.map((air, i) => ({ x: 50 + i * 100, air })),
+        { ...{ id, y, lo, hi, floor, detail }, left: 0, right: 400 }
+      )
+    );
+  const spans = (airs: readonly (Air | null)[]) =>
+    row(airs).map(({ ends }) => [Math.min(...ends.map(([x]) => x)), Math.max(...ends.map(([x]) => x))]);
+  expect(spans(cloudy)).toEqual([[0, 400]]);
+  expect(spans(cloudy.map((air, i) => (i === 1 ? null : air)))).toEqual([
+    [0, 100],
+    [200, 400]
+  ]);
+  expect(row([null, null])).toEqual([]);
 });
 it('ice clouds are streaks', () => {
   const icy = hour(12, { ...layered(12, [8000, 8600], 0), cover: { all: 0.7, low: 0, mid: 0, high: 0.7 } });

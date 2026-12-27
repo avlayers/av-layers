@@ -3,16 +3,16 @@ import type { Feature } from '../../day/index.ts';
 import { areOneCloud, isTower, type ThermalCloud } from '../../read/index.ts';
 import { RULES as R } from '../../rules.ts';
 import { cirrus, cloudBody, lens, updraft, type CloudLook, type Slice } from '../../shapes/index.ts';
-import type { Paper } from './paper.ts';
+import type { Paper, Sheet } from './paper.ts';
 
-function lenses({ start, end, y, small }: Paper, feature: Feature<'deck'>): string {
+function lenses({ start, end, y, small }: Sheet, feature: Feature<'deck'>): string {
   const size = small ? 16 : 46;
   let out = '';
   for (let x = start(feature) + size * 0.8; x < end(feature); x += size * 1.9)
     out += lens(x, y(feature.hi[0]) + 4, size);
   return out;
 }
-function streaks({ start, end, y, hi }: Paper, feature: Feature<'deck'>): string {
+function streaks({ start, end, y, hi }: Sheet, feature: Feature<'deck'>): string {
   const cover = feature.values.reduce((a, b) => a + b, 0) / feature.values.length;
   const head = Math.max(3, y(Math.min(hi, feature.hi[0])));
   return cirrus(start(feature), end(feature), head, Math.max(12, y(feature.lo[0]) - head), cover);
@@ -53,8 +53,8 @@ function looksOf(cloud: Cloud): readonly CloudLook[] {
 /** Usual width of a puff, as a share of an hour and its limits, and least depth of a cloud, px. */
 const PUFF = { hour: 0.8, days: 12, card: 22, full: 32, max: 60 };
 const LEAST = { days: 4.5, card: 7, full: 9 };
-function bodyArt(paper: Paper, parts: readonly Cloud[], n: number): string {
-  const { id, at, y, start, end, top: edge, floor, small, detail, hourWide } = paper;
+function bodyArt(sheet: Sheet, parts: readonly Cloud[], n: number): string {
+  const { id, at, y, start, end, top: edge, floor, small, detail, hourWide } = sheet;
   const slices = parts.flatMap(cloud => {
     const looks = looksOf(cloud);
     return cloud.hours.map((hour, i): Slice => {
@@ -71,8 +71,8 @@ function bodyArt(paper: Paper, parts: readonly Cloud[], n: number): string {
     seed: n * 11
   });
 }
-export function clouds(paper: Paper): string {
-  const { all, hi, step } = paper;
+export function clouds(sheet: Sheet): string {
+  const { all, hi, step } = sheet;
   const isInView = ({ lo }: Feature): boolean => lo.some(z => z <= hi);
   const layers = all('deck').filter(isInView);
   const heaps = all('cumulus').filter(isInView);
@@ -81,9 +81,9 @@ export function clouds(paper: Paper): string {
     ...heaps.filter(heap => !isTower(heap.layers[0]))
   ];
   return [
-    ...layers.filter(isCirrus).map(layer => streaks(paper, layer)),
-    ...layers.filter(isLens).map(layer => lenses(paper, layer)),
-    ...bodiesOf(parts, step).map((body, n) => bodyArt(paper, body, n))
+    ...layers.filter(isCirrus).map(layer => streaks(sheet, layer)),
+    ...layers.filter(isLens).map(layer => lenses(sheet, layer)),
+    ...bodiesOf(parts, step).map((body, n) => bodyArt(sheet, body, n))
   ].join('');
 }
 
