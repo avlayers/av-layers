@@ -6,6 +6,7 @@ import { PRODUCTS } from '@av/contracts/models';
 import { catalogAnswer, pointForecast } from './forecast.ts';
 import { columnForecast, MAX_SPAN_HOURS } from './column.ts';
 import { AREA_PARTS, AreaBusyError, areaForecast } from './area.ts';
+import { CompareDateError, compareForecast } from './compare.ts';
 import { findLaunches } from './find.ts';
 import { AskError, PAST_DAYS } from './history.ts';
 import { LedgerUnavailableError } from './gate.ts';
@@ -90,6 +91,9 @@ const COLUMN_OUT = z.looseObject({ now_utc: z.string(), available: z.boolean(), 
 const HOUR = z.number().int().min(0).max(23);
 const ROUTE_OUT = z.looseObject({ now_utc: z.string(), basis: z.looseObject({ model: z.string() }), length_km: z.number(), verdict: z.looseObject({ kind: z.string() }),
   turnpoints: z.array(z.looseObject({ km: z.number() })), not_assessed: z.array(z.string()) });
+const VERDICT = z.enum(['agree_window', 'agree_no_window', 'split', 'one_core', 'not_judged']), MOVED = z.enum(['steady', 'better', 'worse', 'shifting', 'not_compared']);
+const COMPARE_OUT = z.looseObject({ now_utc: z.string(), place: z.looseObject({ time_zone: z.string(), today: z.string() }), not_assessed: z.array(z.string()),
+  days: z.array(z.looseObject({ date: z.string(), kind: z.string(), meaning: z.string().optional(), agreement: z.looseObject({ verdict: VERDICT, reason: z.string().optional() }).optional(), trend: z.looseObject({ verdict: MOVED, reason: z.string().optional() }).optional() })) });
 const CATALOG_OUT = z.looseObject({ now_utc: z.string(), models: z.array(z.looseObject({ model: z.string() })).optional(), auto_pick_now: z.string().nullable().optional() });
 /** A run belongs to one model: `run` needs `model`. */
 const pinned = (args: { model?: string; run?: string }) => args.run === undefined || (args.model !== undefined && args.model !== 'auto');
@@ -107,6 +111,7 @@ function explain(error: unknown, pinnedRun: boolean): string {
   console.error('MCP tool failed', String(error));
   if (error instanceof SiteIndexUnavailable) return 'The site catalogue is unavailable. Try again; point needs only coordinates';
   if (error instanceof UpstreamLimitError || error instanceof AreaBusyError || error instanceof AskError || error instanceof RouteRefusal) return error.message;
+  if (error instanceof CompareDateError) return error.message;
   if (pinnedRun && isGoneRun(error)) return 'That run is no longer kept. Call again without run to read the latest one';
   if (isGoneRun(error) || error instanceof UpstreamUnreachableError || error instanceof LedgerUnavailableError || (error instanceof ApiError && (error.status === 408 || error.status === 429 || error.status >= 500))) {
     return 'The forecast service is busy or unreachable. Try again in a minute';
@@ -218,6 +223,22 @@ export function createServer(deps: ToolDeps): McpServer {
     outputSchema: AREA_OUT,
     annotations: READ_ONLY
   }, (args, ctx) => run(api => areaForecast(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal }), !!args.run));
+  server.registerTool('compare', {
+    title: 'How sure is it',
+    description: 'Every model at one place for 1-3 local days from today: whether independent model families agree on a flying window (by the same hour rule as point), what splits them, and how the forecast moved over the last runs. Each day has meaning, one sentence to pass on; agreement.verdict agree_window or agree_no_window is the only agreement, and trend.verdict steady the only "it held". Use it when the pilot asks how sure, whether the models agree, or what changed since a run, or the day is marginal; for one or two places from find or point, not every candidate. Give the same goal, limits and hours as the point call it follows. Never say sure: models can share an error.',
+    inputSchema: strictArgs({
+      lat: LAT, lon: LON,
+      date: DATE.optional().describe('First local day at the place, YYYY-MM-DD, today to two days ahead; today there by default'),
+      days: z.number().int().min(1).max(3).optional().describe('How many days, 1-3; default 1'),
+      ...RULES,
+      // Wind days judge ridge lift no model splits on yet: compare weighs thermal and calm-air days only.
+      goal: z.enum(['soaring', 'xc', 'mellow'], { error: 'compare does not judge goal wind: agreement for a ridge, dune or coast wind day is not assessed; say so, and use point for that day' }).optional().describe('soaring (default), xc or mellow, as point; compare does not judge goal wind'),
+      launch_altitude_msl_m: z.number().min(-450).max(8900).optional().describe('Height of the launch, summit or field, when it is not in the catalogue or differs: wind, lift and cloudbase are judged at it'),
+      since_run: RUN.optional().describe('A run id from an earlier answer: what changed since then, against the newest run of that day\'s model')
+    }).refine(...GOAL_FITS),
+    outputSchema: COMPARE_OUT,
+    annotations: READ_ONLY
+  }, (args, ctx) => run(api => compareForecast(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal })));
 
   server.registerTool('column', {
     title: 'Air above a place',

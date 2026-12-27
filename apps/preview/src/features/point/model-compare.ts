@@ -1,5 +1,5 @@
 import {
-  buildGustHazardKmh, comparisonInstant, compareModelDays, forcingLineage, formatAltitude, formatClimbRate, formatRunAge, gustWindowHours, hourSampleAt, isCleanPeak, isPeakHazard, runCycle, strongestClimb, strongestHourClimb, unitsKey, zoneClock,
+  buildGustHazardKmh, circularSpreadDeg, comparisonInstant, compareModelDays, forcingLineage, formatAltitude, formatClimbRate, formatRunAge, gustWindowHours, hourSampleAt, isCleanPeak, isPeakHazard, runCycle, SPLIT, strongestClimb, strongestHourClimb, unitsKey, zoneClock,
   type ApiClient, type DisplayUnits, type GeoPoint, type ModelDayPeak, type ModelDaysRow, type ModelHourSample, type PinnedBuild
 } from '@av/client';
 import { solarPosition } from '@av/solar';
@@ -39,11 +39,6 @@ export interface ModelComparison {
 }
 
 const NO_VALUE = '—';
-const CALM_WIND_KMH = 9;
-const GUST_SPLIT_KMH = 10;
-const DIR_SPLIT_DEG = 45;
-const TOP_SPLIT_M = 300;
-const STAR_SPLIT = 1.5;
 const starText = (stars: number): string => String(stars).replace(/^0(?=\.)/, '').replace('.5', '½');
 const kmText = (metres: number | null) => metres === null ? '' : metres >= 10_000 ? `${Math.round(metres / 1000)} km` : `${(metres / 1000).toFixed(1)} km`;
 const STATE_TEXT = { loading: 'Loading…', unavailable: 'Unavailable' } as const;
@@ -59,18 +54,6 @@ interface DisagreementSummary {
   readonly badge: string;
   readonly meta: string;
   readonly spreads: readonly string[];
-}
-
-/** Smallest circular arc (0–360°) spanning `angles`, or null with fewer than two directions. */
-function circularSpreadDeg(angles: readonly number[]): number | null {
-  if (angles.length < 2) return null;
-  const sorted = [...angles].sort((a, b) => a - b);
-  let maxGap = sorted[0]! + 360 - sorted[sorted.length - 1]!;
-  for (let i = 1; i < sorted.length; i++) {
-    const gap = sorted[i]! - sorted[i - 1]!;
-    if (gap > maxGap) maxGap = gap;
-  }
-  return Math.round(360 - maxGap);
 }
 
 /**
@@ -93,7 +76,7 @@ function computeDisagreement(
   const hazardSplit = hasHazard && ratedStars.length > 0;
   const ratingRange = hazardSplit
     ? `${starText(Math.max(...ratedStars))}★–Haz`
-    : !hasHazard && ratedStars.length >= 2 && Math.max(...ratedStars) - Math.min(...ratedStars) >= STAR_SPLIT
+    : !hasHazard && ratedStars.length >= 2 && Math.max(...ratedStars) - Math.min(...ratedStars) >= SPLIT.stars
       ? `${starText(Math.min(...ratedStars))}–${starText(Math.max(...ratedStars))}★`
       : null;
 
@@ -114,26 +97,26 @@ function computeDisagreement(
     gustCount++;
   }
   const gustSplit = gustCount >= 2
-    && (maxComp - minComp >= GUST_SPLIT_KMH || (gustBelowHazard && gustAtHazard));
+    && (maxComp - minComp >= SPLIT.gustKmh || (gustBelowHazard && gustAtHazard));
   if (gustSplit) {
     const lo = displayedGustSpeed(minGust / KPH_PER_MPS, units), hi = displayedGustSpeed(maxGust / KPH_PER_MPS, units);
     if (lo !== null && hi !== null) spreads.push(`Gusts ${lo === hi ? lo : `${lo}–${hi}`} ${windSpeedUnitLabel(units)}`);
   }
 
   const dirs = samples.flatMap(({ sample }) =>
-    sample.windSpeedMps !== null && sample.windDirectionDeg !== null && sample.windSpeedMps * KPH_PER_MPS >= CALM_WIND_KMH
+    sample.windSpeedMps !== null && sample.windDirectionDeg !== null && sample.windSpeedMps * KPH_PER_MPS >= SPLIT.calmWindKmh
       ? [((sample.windDirectionDeg % 360) + 360) % 360]
       : []
   );
   const dirSpreadDeg = circularSpreadDeg(dirs);
-  const dirSplit = dirSpreadDeg !== null && dirSpreadDeg >= DIR_SPLIT_DEG;
+  const dirSplit = dirSpreadDeg !== null && dirSpreadDeg >= SPLIT.directionDeg;
   if (dirSplit) spreads.push(`Dir Δ${dirSpreadDeg}°`);
 
   const tops = samples.flatMap(({ sample }) => !sample.noLift && sample.liftTopMslM !== null ? [sample.liftTopMslM] : []);
   const hasNoLift = samples.some(({ sample }) => sample.noLift);
   const liftSplit = hasNoLift && tops.length > 0;
   const minTopM = tops.length >= 2 ? Math.min(...tops) : null;
-  const topSplit = !liftSplit && minTopM !== null && Math.max(...tops) - minTopM >= TOP_SPLIT_M;
+  const topSplit = !liftSplit && minTopM !== null && Math.max(...tops) - minTopM >= SPLIT.liftTopM;
   if (liftSplit) spreads.push('No lift');
   else if (topSplit) spreads.push(`Min top ${formatAltitude(minTopM!, units)}`);
 

@@ -28,4 +28,5 @@ export { tileCellsForBounds } from './client-wind-sampling.ts';
 export { sampleFieldAt } from './client-field-sample.ts';
 export type { MosaicBox, SeriesWarmTarget } from './client-numeric-mosaic.ts';
 export { siteDay, comparisonInstant, expectedDaylight } from './site-day.ts';
+export { circularSpreadDeg, isFineModel, modelCore, SPLIT, type ModelCore } from './model-cores.ts';
 export { compareModelDays, forcingLineage, hourSampleAt, isCleanPeak, isPeakHazard, strongestClimb, strongestHourClimb, type ModelDayPeak, type ModelDaysRow, type ModelHourSample } from './client-compare.ts';
