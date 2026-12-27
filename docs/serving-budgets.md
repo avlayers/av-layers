@@ -87,9 +87,12 @@ checks a small working set. Production coverage sizing remains in #401.
 
 `pnpm --filter @av/api build` fails above 785,000 B unminified `dist/index.js`
 or if classic zod enters the bundle.
-`pnpm --filter @av/mcp build` fails above 760,000 B minified `dist/index.js`
-(the MCP SDK brings classic zod; about 753,000 B with six tools; planned:
-`route` and `compare`, which need a higher limit).
+`pnpm --filter @av/mcp build` fails above 860,000 B minified `dist/index.js`
+(the MCP SDK brings classic zod; 752,728 B with six tools; `route` adds
+69.7 kB, about 42 kB of it the app's route method in `@av/client/route`;
+planned: `reach` 10-15 kB, `compare` about 8 kB). Worker startup,
+`wrangler check startup` sampled time: 83-86 ms with `route`, 78-83 ms
+without.
 `pnpm --filter @av/tiles build` fails above 32,000 B minified `dist/index.js`;
 [apps/tiles](../apps/tiles/src/index.ts) caps upstream tile bodies at 1 MiB,
 concurrent cold-miss leases at 96 per isolate under per-request `IoContext`

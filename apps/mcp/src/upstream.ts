@@ -7,7 +7,7 @@ import { SERIES_INDEX_LIMIT, windSeriesLayoutSchema, type WindSeriesLayout } fro
 export const MAX_UPSTREAM_REQUESTS = 200;
 
 export class UpstreamLimitError extends Error {
-  constructor() { super(`A tool call may make at most ${MAX_UPSTREAM_REQUESTS} forecast requests`); }
+  constructor(limit = MAX_UPSTREAM_REQUESTS) { super(`A tool call may make at most ${limit} forecast requests`); }
 }
 
 const runPath = ({ manifest: { model, buildId } }: PinnedBuild) => `/v1/models/${model}/runs/${encodeURIComponent(buildId)}`;
@@ -64,8 +64,8 @@ export class LaunchClient extends ApiClient {
   }
 }
 
-/** Counts every request a tool call makes, retries included: the units the budget charges. Closed once the call is settled. */
-export interface Meter { units: number; closed: boolean }
+/** Counts every request a tool call makes, retries included: the units the budget charges, at most `limit`. Closed once the call is settled. */
+export interface Meter { units: number; closed: boolean; readonly limit: number }
 
 /** The service binding failed before the API answered: a `TypeError`, so the client retries it as a network failure. */
 export class UpstreamUnreachableError extends TypeError {}
@@ -77,7 +77,7 @@ export class UpstreamUnreachableError extends TypeError {}
  */
 export function upstreamClient(api: Fetcher, callerIp: string, meter: Meter, origin = 'https://api.internal'): LaunchClient {
   const fetchImpl: typeof fetch = (input, init) => {
-    if (meter.closed || meter.units >= MAX_UPSTREAM_REQUESTS) return Promise.reject(new UpstreamLimitError());
+    if (meter.closed || meter.units >= meter.limit) return Promise.reject(new UpstreamLimitError(meter.limit));
     meter.units++;
     const request = new Request(input, init);
     request.headers.set('cf-connecting-ip', callerIp);

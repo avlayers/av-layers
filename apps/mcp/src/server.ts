@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { ApiError, isGoneRun } from '@av/client';
+import { cumulativeM, MAX_ROUTE_M, MAX_TURNPOINTS } from '@av/client/route/model';
 import { PRODUCTS } from '@av/contracts/models';
 import { catalogAnswer, pointForecast } from './forecast.ts';
 import { columnForecast, MAX_SPAN_HOURS } from './column.ts';
@@ -9,15 +10,16 @@ import { findLaunches } from './find.ts';
 import { LedgerUnavailableError } from './gate.ts';
 import { pointPlaces } from './places.ts';
 import { resolveName, resolveNear, SiteIndexUnavailable } from './resolve.ts';
+import { ROUTE_UNITS, RouteRefusal, routeForecast, routeSlot } from './route.ts';
 import { INSTRUCTIONS } from './instructions.ts';
-import { type LaunchClient, UpstreamLimitError, UpstreamUnreachableError } from './upstream.ts';
+import { type LaunchClient, type Meter, UpstreamLimitError, UpstreamUnreachableError } from './upstream.ts';
 
 /** What tool calls share: the app's origin, the clock, and the spend gate. */
 interface ToolDeps {
   readonly appOrigin: string;
   readonly now: () => number;
-  /** Runs `work` with a fresh metered client when the budget allows and charges what it spent; returns the refusal text otherwise. */
-  readonly gate: <T>(work: (api: LaunchClient) => Promise<T>) => Promise<{ value: T } | { refused: string }>;
+  /** Runs `work` with a fresh metered client when the budget allows (at most `units` requests, default 200) and charges what it spent; returns the refusal text otherwise. */
+  readonly gate: <T>(work: (api: LaunchClient, meter: Meter) => Promise<T>, units?: number) => Promise<{ value: T } | { refused: string }>;
 }
 
 const MODEL = z.enum(['auto', ...PRODUCTS.map(product => product.modelId)])
@@ -85,6 +87,8 @@ const COLUMN_OUT = z.looseObject({ now_utc: z.string(), available: z.boolean(), 
   inversion_breaks: z.union([z.array(z.tuple([z.number(), z.number(), z.string(), z.string().nullable(), z.string()])), NONE]).optional(),
   hours: z.array(z.looseObject({ local_time: z.string(), ...COLUMN_HOUR })).optional() });
 const HOUR = z.number().int().min(0).max(23);
+const ROUTE_OUT = z.looseObject({ now_utc: z.string(), basis: z.looseObject({ model: z.string() }), length_km: z.number(), verdict: z.looseObject({ kind: z.string() }),
+  turnpoints: z.array(z.looseObject({ km: z.number() })), not_assessed: z.array(z.string()) });
 const CATALOG_OUT = z.looseObject({ now_utc: z.string(), models: z.array(z.looseObject({ model: z.string() })).optional(), auto_pick_now: z.string().nullable().optional() });
 /** A run belongs to one model: `run` needs `model`. */
 const pinned = (args: { model?: string; run?: string }) => args.run === undefined || (args.model !== undefined && args.model !== 'auto');
@@ -101,7 +105,7 @@ const failure = (text: string) => ({ content: [{ type: 'text' as const, text }],
 function explain(error: unknown, pinnedRun: boolean): string {
   console.error('MCP tool failed', String(error));
   if (error instanceof SiteIndexUnavailable) return 'The site catalogue is unavailable. Try again; point needs only coordinates';
-  if (error instanceof UpstreamLimitError || error instanceof AreaBusyError) return error.message;
+  if (error instanceof UpstreamLimitError || error instanceof AreaBusyError || error instanceof RouteRefusal) return error.message;
   if (pinnedRun && isGoneRun(error)) return 'That run is no longer kept. Call again without run to read the latest one';
   if (isGoneRun(error) || error instanceof UpstreamUnreachableError || error instanceof LedgerUnavailableError || (error instanceof ApiError && (error.status === 408 || error.status === 429 || error.status >= 500))) {
     return 'The forecast service is busy or unreachable. Try again in a minute';
@@ -112,9 +116,9 @@ function explain(error: unknown, pinnedRun: boolean): string {
 /** The MCP server for one request. Every tool is read-only, so retries and parallel calls are harmless. */
 export function createServer(deps: ToolDeps): McpServer {
   const server = new McpServer({ name: 'av-layers', title: 'AV Layers forecast', version: '1.0.0' }, { instructions: INSTRUCTIONS, capabilities: { tools: { listChanged: false } } });
-  const run = async (work: (api: LaunchClient) => Promise<object>, pinnedRun = false) => {
+  const run = async (work: (api: LaunchClient, meter: Meter) => Promise<object>, pinnedRun = false, units?: number) => {
     try {
-      const outcome = await deps.gate(work);
+      const outcome = await deps.gate(work, units);
       return 'refused' in outcome ? failure(outcome.refused) : result(outcome.value);
     } catch (error) {
       return failure(explain(error, pinnedRun));
@@ -240,6 +244,31 @@ export function createServer(deps: ToolDeps): McpServer {
     outputSchema: COLUMN_OUT,
     annotations: READ_ONLY
   }, (args, ctx) => run(api => columnForecast(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal }), !!args.run));
+
+  server.registerTool('route', {
+    title: 'A line at your speed',
+    description: 'A line flown at the pilot\'s cross-country average, each point read at the hour they arrive: one verdict, arrivals, where lift ends, storms on arrival, and a later start and slower wing. Times are in the first point\'s time zone. Not for choosing where (find), one place (point), glide, terrain, airspace or landing.',
+    inputSchema: strictArgs({
+      points: z.array(strictArgs({ lat: LAT.describe('Latitude, decimal degrees'), lon: LON.describe('Longitude, decimal degrees') })).min(2).max(MAX_TURNPOINTS)
+        .refine(points => (cumulativeM(points).at(-1) ?? 0) <= MAX_ROUTE_M, `the line is longer than ${MAX_ROUTE_M / 1000} km: split it at a turnpoint`)
+        .describe(`2-${MAX_TURNPOINTS} turnpoints in flying order, launch first; at most ${MAX_ROUTE_M / 1000} km. For a triangle or out and return, repeat the start as the last point`),
+      start: z.string().regex(/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\dZ?$/, 'YYYY-MM-DDTHH:MM, local at the first point, or with Z for UTC').optional()
+        .describe('Take-off time, local at the first point (2026-06-14T11:00) or UTC with Z; default the later of the next whole hour and 11:00 there, before 15:00, else 11:00 tomorrow'),
+      speed_kmh: z.number().min(10).max(60).describe('The pilot\'s cross-country average, km/h; ask if unknown, or call twice for a slow and a fast case'),
+      speed_basis: z.enum(['still_air', 'ground_average']).describe('still_air: average in calm air, the wind is applied; ground_average: what tracklogs show on similar days, the wind is already in it'),
+      model: MODEL.optional(), run: RUN.optional()
+    }).refine(pinned, PINNED),
+    outputSchema: ROUTE_OUT,
+    annotations: READ_ONLY
+  }, async (args, ctx) => {
+    const release = routeSlot();
+    if (!release) return failure('The route tool is busy: try again in a few seconds');
+    try {
+      return await run((api, meter) => routeForecast(api, meter, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal }), !!args.run, ROUTE_UNITS);
+    } finally {
+      release();
+    }
+  });
 
   return server;
 }

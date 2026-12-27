@@ -33,6 +33,7 @@ and [place lookup](src/resolve.ts) (by name or near a point) use the app's [`@av
 | `point` | 1-7 local days at a place: day stars, summary, sunrise and sunset, app link for mapped hours; for one day or on request each hour's verdict, hazards, wind, gust, top of lift, cloudbase, climb, rain, temperature |
 | `find` | The named launches within a radius, ranked for 1-7 days by their flying window, with what kept the others out |
 | `column` | The sounding at a place and hour |
+| `route` | A line of 2-30 points flown at the pilot's speed, each sample read at its arrival hour: one verdict, where the flight stops and why, arrivals, hazards on arrival, a later start and a slower wing |
 
 The [question set](eval/README.md) scores answers given with these tools.
 
@@ -56,6 +57,12 @@ for 200 km, at most 130 ranked tiles a call, and asks for no more after 25 secon
 Launches and days it could not read are marked in the answer. The worst search in the Alps
 (300 km, 1,972 launches, 7 days) takes about 2 s of CPU in Node, which the
 spend cap does not count.
+
+[`route`](src/route.ts) flies the app's [route method](../../packages/client/src/route/hours.ts)
+on route packs: 6-20 pack reads a line (up to 44), plus 2 and one per forecast hour flown for each flight's forcing-model check on a nested run.
+It refuses a line planned past 44 reads, reserves 50 units, reads each pack for at
+most 15 s and the whole line for 20 s, and runs at most 3 calls at once per isolate.
+Ground is the model's: lift MSL minus lift AGL.
 
 The tools read heights above sea level or model ground. `point` defaults to
 three local days of summaries; one day, or `detail: "hours"`, lists hours, and
@@ -121,7 +128,7 @@ domains to intercept floods before the Worker.
 The [deploy](../../docs/operations.md#deploy-the-api-and-clients) workflow
 deploys this Worker after the API and Pages. It passes `AV_APP_ORIGIN`,
 `AV_API_ORIGIN` and `AV_DEPLOYMENT_ID` and checks `/healthz`, `tools/list`,
-`point`, `resolve` and `find`. A failure triggers rollback when possible and leaves
+`point`, `resolve`, `find` and `route`. A failure triggers rollback when possible and leaves
 the release green. A production failure opens an issue that closes after a
 successful MCP deploy. A first deploy may still be waiting for a certificate.
 

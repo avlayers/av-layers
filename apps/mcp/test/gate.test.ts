@@ -25,6 +25,12 @@ describe('spendGate', () => {
     expect(calls.settle.mock.calls.map(call => call[1])).toEqual([3, 2, 1]);
   });
 
+  it('reserves what a tool asks for and stops its meter there', async () => {
+    const { calls, gate } = setup();
+    expect(await gate('a')(async meter => meter.limit, 50)).toEqual({ value: 50 });
+    expect(calls.reserve.mock.calls[0]![2]).toBe(50);
+  });
+
   it('asks the ledger again a minute after its refusal, however often it is called meanwhile', async () => {
     let now = at, release = () => {};
     const { calls, gate } = setup(() => now), running = new Promise<void>(resolve => { release = resolve; });
@@ -149,7 +155,7 @@ describe('upstreamClient', () => {
       if (attempts++ === 0) throw new Error('internal error; reference = abc');
       return Response.json({ models: [] });
     } } as unknown as Fetcher;
-    const meter = { units: 0, closed: false };
+    const meter = { units: 0, closed: false, limit: 200 };
     vi.useFakeTimers();
     try {
       const result = upstreamClient(api, '203.0.113.7', meter, 'https://api.example').catalog();
@@ -161,8 +167,9 @@ describe('upstreamClient', () => {
 
   it('makes no request once the call is settled or past its limit', async () => {
     const api = { fetch: vi.fn(async () => Response.json({ models: [] })) } as unknown as Fetcher;
-    await expect(upstreamClient(api, '203.0.113.7', { units: 0, closed: true }).catalog()).rejects.toThrow('at most 200');
-    await expect(upstreamClient(api, '203.0.113.7', { units: 200, closed: false }).catalog()).rejects.toThrow('at most 200');
+    await expect(upstreamClient(api, '203.0.113.7', { units: 0, closed: true, limit: 200 }).catalog()).rejects.toThrow('at most 200');
+    await expect(upstreamClient(api, '203.0.113.7', { units: 200, closed: false, limit: 200 }).catalog()).rejects.toThrow('at most 200');
+    await expect(upstreamClient(api, '203.0.113.7', { units: 50, closed: false, limit: 50 }).catalog()).rejects.toThrow('at most 50');
     expect(api.fetch).not.toHaveBeenCalled();
   });
 });

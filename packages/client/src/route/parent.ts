@@ -24,6 +24,8 @@ export interface ParentReading {
 export const parentLayers = ['star-rating', 'star-rating-reason', 'storm-level', 'wind-gust-10m', 'precip-rate', 'cape-jkg'] as const;
 const pinned = new WeakMap<PinnedBuild, PinnedBuild[]>();
 const held = new WeakMap<PinnedBuild, Map<string, ParentReading>>();
+/** The browser says it is offline; a server has no `navigator.onLine`. */
+const offlineNow = () => (globalThis as { navigator?: { onLine?: boolean } }).navigator?.onLine === false;
 const option = (model: unknown) => MODEL_OPTIONS.find(o => o.modelId === model);
 
 async function parents(api: ParentReader, child: PinnedBuild, model: ModelId, forcing: string | null, signal: AbortSignal, withdrawn: (id: string) => boolean) {
@@ -55,7 +57,7 @@ export async function parentLookup(api: ParentReader, child: PinnedBuild, signal
   const forcing = isForcingCycle(source.forcingCycle, cycle) ? source.forcingCycle : null;
   const unknown: ParentReading = { model: parent.label, child: option(child.manifest.model)!.label, forcing, cycle: null, exactForcing: false, assessment: null, gustType: '', state: 'unknown' };
   signal.throwIfAborted();
-  const offline = globalThis.navigator?.onLine === false;
+  const offline = offlineNow();
   const withdrawn = (id: string) => !!(blocked?.has(id) || api.isWithdrawn?.(parent.modelId, id));
   const builds = offline ? pinned.get(child) ?? [] : await parents(api, child, parent.modelId, forcing, signal, withdrawn).catch(() => []);
   signal.throwIfAborted();
@@ -119,7 +121,7 @@ export async function readParent(api: ParentReader, child: PinnedBuild, location
   const parent = await parentLookup(api, child, signal);
   if (!parent) return [];
   const checks = locations.map(parent.lookup), readings = checks.map(c => c.reading);
-  if (savedPack && globalThis.navigator?.onLine === false && readings.some(r => !r.assessment)) {
+  if (savedPack && offlineNow() && readings.some(r => !r.assessment)) {
     const saved = await savedPack(child, locations, readings, signal).catch(() => readings);
     return parent.finish(saved, invalidate);
   }

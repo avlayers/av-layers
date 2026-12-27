@@ -564,11 +564,12 @@ describe('raster-free publication smoke checks', () => {
 
 describe('MCP deployment', () => {
   const town = { content: [], structuredContent: { candidates: [{ name: 'Queenstown', kind: 'town' }] } };
-  const fake = (point: object, deploymentId = 'rev', lookup: object = town, find: object = { content: [] }) => vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+  const line = { content: [], structuredContent: { verdict: { kind: 'ceiling' }, length_km: 22 } };
+  const fake = (point: object, deploymentId = 'rev', lookup: object = town, find: object = { content: [] }, route: object = line) => vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     if (String(input).endsWith('/healthz')) return Response.json({ ok: true, deploymentId });
     const { method, params } = JSON.parse(String(init?.body)) as { method: string; params: { name: string } };
-    const result = method === 'tools/list' ? { tools: [{ name: 'catalog' }, { name: 'point' }, { name: 'column' }, { name: 'find' }, { name: 'resolve' }] }
-      : params.name === 'resolve' ? lookup : params.name === 'find' ? find : point;
+    const result = method === 'tools/list' ? { tools: [{ name: 'catalog' }, { name: 'point' }, { name: 'column' }, { name: 'find' }, { name: 'resolve' }, { name: 'route' }] }
+      : params.name === 'resolve' ? lookup : params.name === 'find' ? find : params.name === 'route' ? route : point;
     return new Response(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: 1, result })}\n\n`, { headers: { 'content-type': 'text/event-stream' } });
   });
   const check = (fetchImpl: typeof fetch) => verifyMcpDeployment({ origin: 'https://mcp.test', expectedDeploymentId: 'rev', fetchImpl, retries: 0 });
@@ -582,6 +583,10 @@ describe('MCP deployment', () => {
     const probe = (lookup: object) => check(fake({ content: [] }, 'rev', lookup));
     await expect(probe({ isError: true, content: [{ text: 'catalogue unavailable' }] })).rejects.toThrow('resolve failed');
     await expect(probe({ content: [], structuredContent: { candidates: [] } })).rejects.toThrow('resolve missed Queenstown');
+  });
+
+  it('rejects a route answer without a verdict', async () => {
+    await expect(check(fake({ content: [] }, 'rev', town, { content: [] }, { content: [] }))).rejects.toThrow('route returned no verdict');
   });
 
   it('rejects a listed ranking that fails', async () => {

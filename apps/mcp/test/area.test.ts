@@ -37,7 +37,7 @@ const FIELDS = { 'precip-rate': { scale: 100, offset: 0 }, 'bl-convergence': { s
  * The forecast API's map fields over `pinned`, from `weather`: a frame layout, a series copy (unless `series` is false) and both pack
  * routes. A coarse node reads the native cell at its centre. `failSeries` answers series packs with that status; `hold` delays every answer.
  */
-function api(pinned: PinnedBuild, weather: Weather, { series = true, failSeries, hold, masked = [], meter = { units: 0, closed: false } }: { series?: boolean; failSeries?: number; hold?: Promise<void>; masked?: number[]; meter?: Meter } = {}) {
+function api(pinned: PinnedBuild, weather: Weather, { series = true, failSeries, hold, masked = [], meter = { units: 0, closed: false, limit: 200 } }: { series?: boolean; failSeries?: number; hold?: Promise<void>; masked?: number[]; meter?: Meter } = {}) {
   const grid = pinned.manifest.surfaces.find(surface => surface.kind === 'native')!.grid, native = fieldLayout(grid, 1).total;
   // `masked` native tiles are not stored: the level-1 mask leaves them out and the stored tiles' slots close up.
   const stored = Array.from({ length: native }, (_, tile) => tile).filter(tile => !masked.includes(tile)), present = new Uint8Array(Math.ceil(native / 8));

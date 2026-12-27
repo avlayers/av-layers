@@ -129,7 +129,7 @@ describe('column day', () => {
 
 describe('column arguments', () => {
   const handler = createMcpHandler(() => createServer({ appOrigin: 'https://windmark.app', now: () => now,
-    gate: async work => ({ value: await work(client()) }) }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0 });
+    gate: async work => ({ value: await work(client(), { units: 0, closed: false, limit: 200 }) }) }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0 });
   const call = async (args: object) => {
     const response = await handler.fetch(new Request('https://mcp.test/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'column', arguments: { ...place, model: 'gfs', ...args } } }) }));

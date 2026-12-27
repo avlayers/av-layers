@@ -20,10 +20,11 @@ export function harness(freeze: Freeze, mode: Mode) {
     const handler = createMcpHandler(() => createServer({
       appOrigin: freeze.meta.app_origin,
       now: () => freeze.now,
-      gate: async work => {
+      gate: async (work, units = MAX_UPSTREAM_REQUESTS) => {
         const fetchImpl = freezeFetch(freeze, mode, reads);
-        const metered: typeof fetch = (input, init) => reads.count >= MAX_UPSTREAM_REQUESTS ? Promise.reject(new UpstreamLimitError()) : fetchImpl(input, init);
-        return { value: await work(new LaunchClient({ baseUrl: freeze.meta.api_origin, now: () => freeze.now, fetchImpl: metered })) };
+        const metered: typeof fetch = (input, init) => reads.count >= units ? Promise.reject(new UpstreamLimitError(units)) : fetchImpl(input, init);
+        const meter = { get units() { return reads.count; }, closed: false, limit: units };
+        return { value: await work(new LaunchClient({ baseUrl: freeze.meta.api_origin, now: () => freeze.now, fetchImpl: metered }), meter) };
       }
     }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0, logger: { warn: () => {}, debug: () => {} } });
     const response = await handler.fetch(new Request('https://mcp.eval/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },

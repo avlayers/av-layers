@@ -56,7 +56,7 @@ export default {
     const handler = createMcpHandler(() => createServer({
       appOrigin,
       now: Date.now,
-      gate: work => spend(meter => work(upstreamClient(env.API, ip, meter, env.AV_API_ORIGIN && URL.canParse(env.AV_API_ORIGIN) ? new URL(env.AV_API_ORIGIN).origin : undefined)))
+      gate: (work, units) => spend(meter => work(upstreamClient(env.API, ip, meter, env.AV_API_ORIGIN && URL.canParse(env.AV_API_ORIGIN) ? new URL(env.AV_API_ORIGIN).origin : undefined), meter), units)
     }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0, maxRequestBodySize: MAX_BODY_BYTES,
       // The SDK warns on every request that json mode drops mid-call notifications (none are sent); its errors are logged.
       logger: { warn: () => {}, debug: () => {} }, onerror: error => console.error('MCP handler', String(error)) });

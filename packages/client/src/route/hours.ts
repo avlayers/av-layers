@@ -111,7 +111,7 @@ export async function readFlight(
 export const profileStart = (frames: readonly Frame[], starts: readonly string[], startMs: number) => starts.findIndex(id => frames.find(frame => frame.id === id)?.validMs === startMs);
 
 /** What one flown departure gives: the samples at their arrival hours, each leg's wind and speed, and the hazards crossed. */
-interface Flight {
+export interface Flight {
   readonly samples: readonly RouteSample[];
   readonly values: readonly (RouteSampleValues | null)[];
   readonly legs: readonly LegWind[];

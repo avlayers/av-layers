@@ -551,8 +551,10 @@ export function warnedParentByFrame(
   return byFrame;
 }
 
-/** A no-lift stretch shorter than this share of the route (and 2 km) is a valley or a lake, too short to name. */
-const NAMED_SHARE = 0.1, NAMED_MIN_M = 2000;
+/** A no-lift stretch shorter than this share of the route (and `NAMED_MIN_M`) is a valley or a lake, too short to name. */
+export const NAMED_SHARE = 0.1;
+/** The shortest no-lift stretch a route names, and the shortest joined gap that ends a flight (`firstStop`): shorter is crossed on glide, not assessed. */
+export const NAMED_MIN_M = 2000;
 
 /**
  * Pick one verdict for the route. A known hazard in a reached sample, crossed cell or parent model

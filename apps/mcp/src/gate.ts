@@ -29,10 +29,11 @@ export function spendGate(options: { ledger: LedgerClient; caps: Caps; caller: s
     const reset = refusal === 'month' ? Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + 1) : Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() + 1);
     refused.set(refusal === 'caller' ? `caller:${caller}` : refusal, { refusal, until: Math.min(at + RECHECK_MS, reset) });
   };
-  return async <T>(work: (meter: Meter) => Promise<T>): Promise<{ value: T } | { refused: string }> => {
+  /** `units`: the most this call may spend, reserved up front and enforced by its meter. */
+  return async <T>(work: (meter: Meter) => Promise<T>, units = MAX_UPSTREAM_REQUESTS): Promise<{ value: T } | { refused: string }> => {
     const at = now();
     const seen = [refused.get('month'), refused.get('day'), refused.get(`caller:${caller}`)].find(entry => entry && entry.until > at);
-    const hold = seen ? { refused: seen.refusal } : await ledger.reserve(caller, caps, MAX_UPSTREAM_REQUESTS, at)
+    const hold = seen ? { refused: seen.refusal } : await ledger.reserve(caller, caps, units, at)
       .catch((error: unknown) => { throw new LedgerUnavailableError('Spend ledger unavailable', { cause: error }); });
     if ('refused' in hold) {
       const refusal = hold.refused;
@@ -40,7 +41,7 @@ export function spendGate(options: { ledger: LedgerClient; caps: Caps; caller: s
       if (!seen) remember(refusal, at);
       return { refused: `${REFUSAL_TEXT[refusal]}. The app has every forecast: ${options.appOrigin}` };
     }
-    const meter: Meter = { units: 0, closed: false };
+    const meter: Meter = { units: 0, closed: false, limit: units };
     // The call and its settle are kept alive past a client that hangs up, so the hold is returned.
     const call = (async () => {
       try {
