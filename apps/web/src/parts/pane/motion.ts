@@ -3,7 +3,7 @@ import { clamp, mix } from '@av/sky/math';
 import { follow, rest, Speed, Spring } from '@av/ui';
 import { beat, nextFrame, render } from '../../core/frames.ts';
 import { isStill } from '../../core/motion.ts';
-import { act } from '../../core/run.ts';
+import { act, define } from '../../core/run.ts';
 import { isLandscape, isPaneBeside, isWide, paneWidth } from '../../core/size.ts';
 import { S } from '../../core/state.ts';
 import { cover, NOTHING } from './cover.ts';
@@ -169,8 +169,13 @@ export function drop(): void {
   const to = rest(height, speed, all);
   held = null;
   const at = all.indexOf(to);
-  if (at === 0) act('leave');
-  else restAt(at);
+  act(`rest:${at}`);
   go(to, speed, at ? bouncy : soft);
-  render();
 }
+define({
+  /** The pane rests at a stop, counted from below. At the lowest one it is closed. */
+  rest(at) {
+    if (at === '0') act('leave');
+    else restAt(Number(at));
+  }
+});

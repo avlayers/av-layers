@@ -25,8 +25,9 @@ import { covered, leavesNoMap, NOTHING, type Cover } from './cover.ts';
 /** Height of the time bar before it is measured, of the head of a launch, of its tabs and of the values above a chart, px. */
 const BAR = 88;
 const { head: HEAD, hit: TABS, values: VALUES } = heights;
-/** Least height of a picture beside the map in landscape, and least and greatest height of a day in the wide layout, px. */
+/** Least height of a day, its height on a low screen, and its least and greatest height in the wide layout, px. */
 const MIN_PICTURE = 120;
+const SHORT_DAY = 218;
 const WIDE_DAY = { min: 240, max: 540 };
 /** Height of a button on the map with the space to the next one, and the space above and below all of them, px. */
 const BUTTON = 52;
@@ -66,10 +67,10 @@ function fullHeight(): number {
 }
 /** Height of the picture of a day at the middle stop, or beside the map in the room that is left. */
 export function dayHeight(): number {
-  const room = fullHeight() - HEAD - TABS - VALUES;
-  if (isLandscape()) return Math.max(MIN_PICTURE, room);
+  const room = Math.max(MIN_PICTURE, fullHeight() - HEAD - TABS - VALUES);
+  if (isLandscape()) return room;
   if (isWide()) return clamp(room - PICTURE_H - SCALE_H, WIDE_DAY.min, WIDE_DAY.max);
-  return isShort() ? 218 : Math.round(clamp(frame.h * 0.345, 250, 300));
+  return Math.min(room, isShort() ? SHORT_DAY : Math.round(clamp(frame.h * 0.345, 250, 300)));
 }
 /** Greatest height of the picture of a day, and of the start of the next chart below it, px. */
 const TALLEST = 560;

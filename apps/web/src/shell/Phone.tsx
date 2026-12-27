@@ -18,9 +18,9 @@ import { SettingsButton } from './SettingsButton.tsx';
 type View = PaneView | null;
 /**
  * The buttons are at the same places in every pane: the way out and the search at the top, the 3D view and the layers above the pane. On a map
- * without room for all of them the layers come first, then the search and the 3D view.
+ * without room for all of them the layers come first, then the search and the 3D view. Without a pane there are three more.
  */
-const ROWS = { search: 2, relief: 3, own: 4 };
+const ROWS = { search: 2, relief: 3, own: 4, all: 6 };
 const Corners = ({ view }: { readonly view: View }) => {
   const rows = buttonRows();
   return (
@@ -48,7 +48,7 @@ function Floats({ view }: { readonly view: View }) {
       </div>
       <div>
         {!pane && <Starts />}
-        {rows >= ROWS.relief && (
+        {rows >= (pane ? ROWS.relief : ROWS.all) && (
           <>
             <ReliefTools />
             <ReliefButton />

@@ -5,6 +5,7 @@ import { onBeat } from '../src/core/frames.ts';
 import { watch } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
 import { KEYS } from '../src/pages/more/Keys.tsx';
+import { stops } from '../src/parts/pane/stops.ts';
 import { SCREENS } from './screens.ts';
 import {
   changed,
@@ -18,6 +19,7 @@ import {
   open,
   pass,
   press,
+  resize,
   settle,
   tap,
   textOf,
@@ -255,6 +257,14 @@ describe('the search', () => {
 });
 
 describe('a pane', () => {
+  it('rests higher at each stop, also on half a screen', async () => {
+    for (const h of [330, 400, 700, 844]) {
+      resize({ w: 412, h });
+      await open('open:elfer', 'page:windgram');
+      const heights = stops();
+      expect(heights, String(h)).toEqual(heights.toSorted((a, b) => a - b));
+    }
+  });
   it('returns to the one it was opened from', async () => {
     /** The panes that open one after another while the current one is closed. */
     const closing = async (...acts: readonly string[]): Promise<readonly unknown[]> => {

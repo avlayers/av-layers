@@ -10,7 +10,7 @@ import { S } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { windReading } from '../map/fields.ts';
 import { wing } from '../paint/wing.ts';
-import { rests } from '../parts/pane/index.ts';
+import { hasLegend, rests } from '../parts/pane/index.ts';
 import { heightAbove, heightBeside, RANGE, reference, setHeight } from './height.ts';
 
 /** Size of the column, and of its two ends, which select the top of the lift and the surface, px. */
@@ -20,12 +20,13 @@ const SHORT = 150;
 const END = 44;
 /** A number is under the line of the slider up to this distance, px. */
 const UNDER = 9;
-/** The space above it, and the button and the scale below it, px. */
+/** The space above it and the button below it, and the scale of the map, which is above the list button beside a legend, px. */
 const AROUND = 90;
+const SCALE = 28;
 /** As high as there is room on the map; null if there is none. */
 function columnHeight(): number | null {
   if (isLandscape()) return SHORT;
-  const room = frame.h - rests().below - belowButtons() - AROUND;
+  const room = frame.h - rests().below - belowButtons() - AROUND - (hasLegend() ? SCALE : 0);
   return [HIGH, SHORT].find(h => h <= room) ?? null;
 }
 /** The position of an altitude, px, and the altitude at a position. */
