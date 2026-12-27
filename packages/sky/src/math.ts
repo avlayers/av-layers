@@ -44,9 +44,8 @@ export const f = (v: number): string => {
   const r = Math.round(v * 10) / 10;
   return Object.is(r, -0) ? '0' : String(r);
 };
-/** Km/h and knots in 1 m/s, and metres in a foot. */
+/** Km/h in 1 m/s, and metres in a foot. */
 export const KMH = 3.6;
-export const KNOTS = 1.943844;
 export const FOOT = 0.3048;
 export const MINUTE_MS = 60_000;
 export const HOUR_MS = 60 * MINUTE_MS;

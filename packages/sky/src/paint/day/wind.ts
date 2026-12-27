@@ -8,6 +8,8 @@ import type { Column, Frame } from './paper.ts';
 
 interface Rows {
   readonly heights: readonly number[];
+  /** What half a feather of a barb stands for, m/s. */
+  readonly half: number;
   /** Whether nothing else is at a place of the picture, px. */
   readonly hasRoom?: (x: number, y: number) => boolean;
 }
@@ -16,14 +18,14 @@ type Scale = Pick<Frame, 'y' | 'strain'>;
 export function paintWinds(
   columns: readonly Column[],
   { y, strain }: Scale,
-  { heights, hasRoom = () => true }: Rows,
+  { heights, half, hasRoom = () => true }: Rows,
   south = false
 ): string {
   const mark = (x: number, air: Air, z: number): string => {
     const wind = windAt(air.hour, z);
     if (!wind || z < air.hour.ground - 50 || !hasRoom(x, y(z))) return '';
     const verdict = verdictOf(strain(wind.speed));
-    return barb(x, y(z), wind, { halo: true, verdict: verdict !== 'ok' && verdict, south });
+    return barb(x, y(z), wind, { half, halo: true, verdict: verdict !== 'ok' && verdict, south });
   };
   return columns.map(({ x, air }) => (air ? heights.map(z => mark(x, air, z)).join('') : '')).join('');
 }

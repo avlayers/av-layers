@@ -175,7 +175,11 @@ function windArt({ flight: { stretches }, points, under, w, h, lo, hi, x, y }: P
   return paintWinds(
     columns,
     { y, strain: strainNow() },
-    { heights: ticksOn(lo, y, lo, hi), hasRoom: (at, down) => down < y(groundAt(at)) - MARK_R },
+    {
+      heights: ticksOn(lo, y, lo, hi),
+      half: format().halfFeather,
+      hasRoom: (at, down) => down < y(groundAt(at)) - MARK_R
+    },
     latLon(points[0]!).lat < 0
   );
 }

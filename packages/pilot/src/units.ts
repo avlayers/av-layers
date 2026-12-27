@@ -24,6 +24,8 @@ export const DEGREES: Record<Units['temp'], { readonly factor: number; readonly 
 /** Displayed steps, in the units: of 1 or more, or of 0.1. */
 const WIND_STEP: Record<Units['wind'], number> = { 'km/h': 1, mph: 1, 'm/s': 0.1 };
 const CLIMB_STEP: Record<Units['climb'], number> = { 'm/s': 0.1, 'ft/min': 10 };
+/** Half a feather of a wind barb, in the units. */
+const HALF_FEATHER: Record<Units['wind'], number> = { 'km/h': 10, mph: 5, 'm/s': 2.5 };
 /** Distances between round heights on an axis, in the units. */
 const TICKS: Record<Units['height'], readonly number[]> = { m: [500, 1000, 2000], ft: [1000, 2000, 5000] };
 /** Round heights above a tow field, denser near the ground. */
@@ -99,6 +101,8 @@ export function formatter(units: Units) {
     scale: scaleIn(units),
     /** The step in which speeds are displayed, m/s. */
     step: windStep / PER_MS[units.wind],
+    /** What half a feather of a wind barb stands for, m/s. */
+    halfFeather: HALF_FEATHER[units.wind] / PER_MS[units.wind],
     /** Steps of a dial: round numbers in the units of the pilot, m/s and m. */
     turns: {
       wind: (windStep < 1 ? 0.5 : windStep) / PER_MS[units.wind],

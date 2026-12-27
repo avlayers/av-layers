@@ -1,5 +1,5 @@
 /** Wind as arrows and barbs, in the text colour of the drawing. */
-import { clamp, f, KMH, KNOTS, type Wind } from '../math.ts';
+import { clamp, f, KMH, type Wind } from '../math.ts';
 import { isCalm } from '../rules.ts';
 import { circle, path, placed, type Data } from '../svg.ts';
 
@@ -19,46 +19,48 @@ export function arrow(x: number, y: number, wind: Wind, size = 1, data: Data = {
   return placed({ x, y, turn: wind.from + 180, scale: size }, path('wind-arrow', d, { ...data, force }));
 }
 
-/** The speed that a barb shows, kt. */
-export const barbKnots = (speed: number): number => Math.round((speed * KNOTS) / 5) * 5;
-/**
- * A wind barb with the place at its tip and the shaft towards where the wind comes from. Half a feather is 5 kt, a full one 10, a flag 50.
- * Null is calm.
- */
+/** The half feathers of a barb for a speed. `half` is what one of them stands for, m/s. */
+export const halfFeathers = (speed: number, half: number): number => Math.round(speed / half);
+/** Half feathers in a full one, and in a flag. */
+const FULL = 2;
+const FLAG = 10;
+/** A wind barb with the place at its tip and the shaft towards where the wind comes from. Null is calm. */
 export function barbPath(
-  knots: number,
+  halves: number,
   size: number,
   isSouth = false
 ): { readonly line: string; readonly flag: string } | null {
-  let left = knots;
-  if (left < 5) return null;
+  let left = halves;
+  if (left < 1) return null;
   const out = size * 0.42 * (isSouth ? -1 : 1);
   const gap = size * 0.17;
   let line = `M0 0V${f(-size)}`;
   let flag = '';
   let at = -size;
-  for (; left >= 50; left -= 50) {
+  for (; left >= FLAG; left -= FLAG) {
     flag += `M0 ${f(at)}L${f(out)} ${f(at + gap * 0.4)}L0 ${f(at + gap * 1.5)}Z`;
     at += gap * 1.8;
   }
   /* a lone half feather sits in from the end */
-  if (left === 5 && at === -size) at += gap;
-  for (; left >= 10; left -= 10) {
+  if (left === 1 && at === -size) at += gap;
+  for (; left >= FULL; left -= FULL) {
     line += `M0 ${f(at)}l${f(out)} ${f(-size * 0.17)}`;
     at += gap;
   }
-  if (left >= 5) line += `M0 ${f(at)}l${f(out * 0.52)} ${f(-size * 0.09)}`;
+  if (left) line += `M0 ${f(at)}l${f(out * 0.52)} ${f(-size * 0.09)}`;
   return { line, flag };
 }
 interface BarbLook extends WindLook {
+  /** What half a feather stands for, m/s. */
+  readonly half: number;
   /** Length of the shaft, px. */
   readonly size?: number;
   /** South of the equator the feathers are on the other side. */
   readonly south?: boolean;
 }
-export function barb(x: number, y: number, wind: Wind, look: BarbLook = {}): string {
-  const { size = 19, south = false, halo, ...data } = look;
-  const shape = barbPath(barbKnots(wind.speed), size, south);
+export function barb(x: number, y: number, wind: Wind, look: BarbLook): string {
+  const { half, size = 19, south = false, halo, ...data } = look;
+  const shape = barbPath(halfFeathers(wind.speed, half), size, south);
   if (!shape) return circle('wind-calm', x, y, size * 0.13, data);
   const d = shape.line + shape.flag;
   const art = (halo ? path('barb halo', d) : '') + path('barb', d, data) + circle('barb-foot', 0, 0, 1.5, data);

@@ -54,7 +54,7 @@ const ROWS: Readonly<Record<ChartRow, () => string>> = {
     rect('thumb-ground', { y: 2, width: 40, height: 16 }) +
     words('ground-number', 20, 14, format().degrees(18), { size: 'xs', anchor: 'middle' }),
   humid: () => dots('guide-humid', 5) + rect('', { width: 40, height: 20 }, { fill: 'guide-humid' }),
-  barb: () => shapes.barb(28, 7, STRONG)
+  barb: () => shapes.barb(28, 7, STRONG, { half: format().halfFeather })
 };
 const Chart = () => (
   <section>

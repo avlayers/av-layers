@@ -86,6 +86,17 @@ describe('numbers in the units of the pilot', () => {
     expect([metric.up(3 * metric.turns.height), imperial.up(3 * imperial.turns.height)]).toEqual(['150', '300']);
     expect(formatter({ ...METRIC, wind: 'm/s' }).turns.wind).toBe(0.5);
   });
+  it('have round speeds for half a feather, a full one and a flag of a barb', () => {
+    const speeds = UNITS.wind.map(unit => {
+      const { wind, halfFeather } = formatter({ ...METRIC, wind: unit });
+      return [1, 2, 10].map(count => wind(count * halfFeather));
+    });
+    expect(speeds).toEqual([
+      ['10', '20', '100'],
+      ['5', '10', '50'],
+      ['2.5', '5.0', '25.0']
+    ]);
+  });
   it('have finer steps for small differences in height only', () => {
     expect([18, 204, 1043].map(metric.up)).toEqual(['20', '205', '1040']);
     expect([18, 204, 1043].map(imperial.up)).toEqual(['60', '670', '3400']);

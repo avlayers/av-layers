@@ -2,7 +2,6 @@
 import type { ComponentChildren } from 'preact';
 import { fillQuantities } from '@av/pilot';
 import { shapes } from '@av/sky';
-import { KNOTS } from '@av/sky/math';
 import { drawing } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Svg } from '@av/ui';
@@ -35,25 +34,26 @@ export const Line = ({ sign, of: [text, how], title }: LineProps) => (
     </p>
   </div>
 );
-/** Speeds of barbs, in the knots in which they are defined. */
-const SPEEDS = [0, 5, 10, 15, 50, 65] as const;
-/** Barbs with their speeds in the unit of the pilot. */
+/** Barbs by their half feathers. */
+const BARBS = [0, 1, 2, 3, 10, 13] as const;
+/** Barbs with their speeds. */
 export function Barbs() {
-  const { wind, units } = format();
+  const { wind, units, halfFeather: half } = format();
   return (
     <>
       <Text of={`Shaft: into the wind. Barbs: speed, ${units.wind}`} />
       <div class="guide-row">
-        {SPEEDS.map(knots => {
-          const speed = knots / KNOTS;
-          const barb = shapes.barb(11, 8, { from: 300, speed }, { size: 27 });
-          return (
-            <span key={knots}>
-              <Art w={44} h={44} from={[-22, -22]} of={barb} />
-              <b>{knots ? wind(speed) : `<${wind(SPEEDS[1] / KNOTS)}`}</b>
-            </span>
-          );
-        })}
+        {BARBS.map(count => (
+          <span key={count}>
+            <Art
+              w={44}
+              h={44}
+              from={[-22, -22]}
+              of={shapes.barb(11, 8, { from: 300, speed: count * half }, { size: 27, half })}
+            />
+            <b>{count ? wind(count * half) : `<${wind(half / 2)}`}</b>
+          </span>
+        ))}
       </div>
     </>
   );

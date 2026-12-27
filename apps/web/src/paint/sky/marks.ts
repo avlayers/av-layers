@@ -54,6 +54,7 @@ export function dayWinds(paper: Paper, camera: Camera, { day, hour }: Pick<Shot,
     {
       hours,
       heights: windHeights(paper),
+      half: format().halfFeather,
       hasRoom: (...at) => !isInLift(paper, now, at)
     }
   );
@@ -127,7 +128,8 @@ function dayBeside(paper: Paper, camera: Camera, day: number): string {
     { x: within, y, strain: strainNow() },
     {
       hours: wide < WINDY.wide ? [MIDDAY] : inDay(WINDY.hours),
-      heights: windHeights(paper).filter(isFree)
+      heights: windHeights(paper).filter(isFree),
+      half: format().halfFeather
     }
   );
   const name = words('day-name', NAME.beside, NAME.y, dayText(day), { size: 'sm' });

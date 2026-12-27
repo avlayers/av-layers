@@ -73,7 +73,7 @@ function paint(id: string, paper: Paper): string {
   return (
     skySheet(`${frame.id}-sky`, w, h) +
     paintDay(day, place, frame) +
-    (barbs ? paintWind(day, place, frame, { hours: barbs, heights }) : '') +
+    (barbs ? paintWind(day, place, frame, { hours: barbs, heights, half: format().halfFeather }) : '') +
     (pale ? rect('far-ahead', { width: w, height: h }, { ahead: 1 }) : '') +
     rect('thumb-ground', { y: frame.floor, width: w, height: h - frame.floor + 1 }) +
     (frame.detail === 'full' ? coverRow(about) + climbRow(about) + warmthRow(h, about) : '')

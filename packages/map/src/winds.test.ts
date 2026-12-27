@@ -9,7 +9,7 @@ const AT = [100, 200] as const;
 /** The points of a barb, relative to its place, with north up. */
 function barb(from: number, speed = 10, isSouth = false) {
   const { c, ink } = recordingCanvas();
-  drawBarb(c, ...AT, { speed, from }, mapStyle.light.barb, isSouth);
+  drawBarb(c, AT, { speed, from }, { stroke: mapStyle.light.barb, half: 2.5, isSouth });
   return ink[0]!.points.map(([x, y]) => [x - AT[0], AT[1] - y] as const);
 }
 
