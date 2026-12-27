@@ -1,4 +1,5 @@
-import { ApiClient, ApiError, readBoundedBody, type PinnedBuild } from '@av/client';
+import { ApiClient, ApiError, InvalidApiResponseError, readBoundedBody, type PinnedBuild } from '@av/client';
+import { projectClientManifest } from '@av/contracts/manifest-client';
 import { decodeLaunchTile, LAUNCH_TILE_BYTES, LAUNCH_ZOOM, type LaunchTile } from '@av/contracts/launch-file';
 import { frameLayoutSchema, type FrameLayout } from '@av/contracts/wind-data';
 import { SERIES_INDEX_LIMIT, windSeriesLayoutSchema, type WindSeriesLayout } from '@av/contracts/wind-series';
@@ -17,6 +18,11 @@ const exactly = (bytes: number) => async (response: Response, aborted: AbortSign
   if (body.length !== bytes) throw new ApiError(502, 'short-pack', 'Pack is not the size asked for');
   return body;
 };
+
+/** A model's kept runs, oldest first, from the first UTC day `from`; `complete` false when the list stopped short of the newest. */
+export interface KeptRuns { readonly runs: readonly { readonly buildId: string; readonly created: string }[]; readonly from: string; readonly complete: boolean }
+/** A kept run's build: never expires, and its tiles come from the launch history. */
+export type KeptBuild = PinnedBuild & { readonly kept: true };
 
 /** The forecast API's client, with the launch file's tiles and the map's numeric fields. */
 export class LaunchClient extends ApiClient {
@@ -50,15 +56,53 @@ export class LaunchClient extends ApiClient {
     return this.get('fields', `${runPath(build)}/data/${encodeURIComponent(frame)}/pack?${new URLSearchParams({ spans })}`, signal, 'application/octet-stream', exactly(bytes), 'foreground');
   }
 
-  /** The named launches of a z8 tile and their forecast; `none` where it holds none of the model's, `not-ready` when the run has no launch file. */
-  async launchTile({ manifest: { model, buildId } }: PinnedBuild, x: number, y: number, signal: AbortSignal): Promise<LaunchTile | 'none' | 'not-ready'> {
+  /**
+   * The named launches of a z8 tile and their forecast; `none` where it holds none of the model's, `not-ready` when the run has no launch file,
+   * `not-kept` when a kept run (`kept: true`, read from the launch history) was withdrawn.
+   */
+  async launchTile(build: PinnedBuild | KeptBuild, x: number, y: number, signal: AbortSignal): Promise<LaunchTile | 'none' | 'not-ready' | 'not-kept'> {
+    const { model, buildId } = build.manifest, kept = 'kept' in build;
     try {
-      return await this.get('launches', `/v1/models/${model}/runs/${encodeURIComponent(buildId)}/launches/${LAUNCH_ZOOM}/${x}/${y}`, signal, 'application/octet-stream',
+      return await this.get('launches', `/v1/${kept ? 'history' : 'models'}/${model}/runs/${encodeURIComponent(buildId)}/launches/${LAUNCH_ZOOM}/${x}/${y}`, signal, 'application/octet-stream',
         async (response, aborted) => decodeLaunchTile((await readBoundedBody(response, LAUNCH_TILE_BYTES, aborted)).bytes), 'foreground');
     } catch (error) {
       if (error instanceof ApiError && error.status === 404 && error.code === 'no-launches') return 'none';
+      if (error instanceof ApiError && error.status === 404 && error.code === 'not-kept') return 'not-kept';
       // An API from before the route, such as after a rollback, has no launch files either.
       if (error instanceof ApiError && error.status === 404 && (error.code === 'launches-not-ready' || error.code === 'not-found')) return 'not-ready';
+      throw error;
+    }
+  }
+
+  /** A model's kept runs of the last 30 UTC days, oldest first (`GET /v1/history/{model}/runs`); null from an API without the route, which leaves past days unread. */
+  async keptRuns(model: string, signal: AbortSignal): Promise<KeptRuns | null> {
+    try {
+      return await this.getJson('run', `/v1/history/${encodeURIComponent(model)}/runs`, signal, value => {
+        const list = value as { from?: unknown; complete?: unknown; runs?: unknown };
+        if (typeof list?.from !== 'string' || typeof list.complete !== 'boolean' || !Array.isArray(list.runs)
+          || !list.runs.every(run => typeof run?.buildId === 'string' && typeof run.created === 'string' && Number.isFinite(Date.parse(run.created)))) {
+          throw new InvalidApiResponseError('kept runs do not match contract schema');
+        }
+        return list as KeptRuns;
+      });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404 && error.code === 'not-found') return null;
+      throw error;
+    }
+  }
+
+  /** A kept run as a build its launch tiles are read with (`kept: true`); null when it is not kept or was withdrawn. Never expires. */
+  async keptRun(model: string, buildId: string, signal: AbortSignal): Promise<KeptBuild | null> {
+    try {
+      return await this.getJson('run', `/v1/history/${encodeURIComponent(model)}/runs/${encodeURIComponent(buildId)}`, signal, value => {
+        let projected: ReturnType<typeof projectClientManifest>;
+        try { projected = projectClientManifest(value); } catch { throw new InvalidApiResponseError('kept run does not match contract schema'); }
+        const { manifest } = projected;
+        if (manifest.model !== model || manifest.buildId !== buildId) throw new InvalidApiResponseError('kept run does not match requested model and build');
+        return { manifest, templates: {}, expiresAtMs: Infinity, kept: true as const };
+      });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404 && (error.code === 'not-kept' || error.code === 'not-found')) return null;
       throw error;
     }
   }
