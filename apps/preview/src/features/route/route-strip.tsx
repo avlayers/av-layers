@@ -239,6 +239,7 @@ export function RouteStrip(props: StripProps) {
       speedMps: fresh?.speedMps ?? props.speedKmh / 3.6,
       legSpeedMps: fresh?.legSpeedMps,
       speedSpans: fresh?.speedSpans,
+      blockedAtM: fresh?.blockedAtM ?? null,
       scrub: actions.scrub
     });
   }, [props.points, props.speedKmh, fresh, actions.scrub]);

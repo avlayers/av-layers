@@ -58,7 +58,7 @@ import { installMapReticle, reticleParts, visibleCentre, type MapReticle } from 
 import { COARSE_MEDIA } from '../platform/layout';
 import type { GlideUrlMode, GlideUrlSettings } from '../features/navigation/url-state';
 import { createPointWiring } from './point-wiring';
-import { closeSnowglobe, resetSnowglobeState, snowglobeOpen } from './snowglobe-state';
+import { closeSnowglobe, flushSnowglobeBrowserUrl, resetSnowglobeState, snowglobeOpen } from './snowglobe-state';
 import type { PreviewCommands } from './preview-commands';
 import { installShortcuts } from './shortcuts';
 import { singleKeysEnabled } from '../features/controls/single-keys';
@@ -80,7 +80,7 @@ export interface PreviewApp {
   readonly Example?: FirstVisitArea['Example'];
   readonly store: PreviewStore;
   readonly commands: PreviewCommands;
-  readonly services?: Pick<Services, 'api' | 'mapSource'> & { readonly sites?: () => SiteCatalog | null };
+  readonly services?: Pick<Services, 'api' | 'mapSource'> & Partial<Pick<Services, 'pointSeries'>> & { readonly sites?: () => SiteCatalog | null };
   start(root: HTMLElement): void;
   dispose(): void;
 }
@@ -542,7 +542,10 @@ export function createPreviewApp(options: {
       if (open === wasSnowglobe) return;
       wasSnowglobe = open;
       queueMicrotask(() => {
-        if (!signal.aborted) syncLayerDepth(popovers.depth + (snowglobeOpen.peek() ? 1 : 0));
+        if (!signal.aborted) {
+          syncLayerDepth(popovers.depth + (snowglobeOpen.peek() ? 1 : 0));
+          flushSnowglobeBrowserUrl();
+        }
       });
     }), { once: true });
     publishClearances(root, signal);

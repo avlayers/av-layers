@@ -7,10 +7,24 @@
     position: fixed;
     inset: 0 0 var(--sg-foot, var(--av-clock-height, 95px));
     z-index: var(--av-z-card);
-    overflow: hidden;
     user-select: none;
     color: var(--av-text);
     font-variant-numeric: tabular-nums;
+  }
+
+  .sg-root:has([open]) {
+    z-index: var(--av-z-open);
+  }
+
+  .sg-hud-pins {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  :is(.sg-poi, .sg-tp) {
+    pointer-events: auto;
   }
 
   .sg-canvas {
@@ -35,6 +49,7 @@
 
   .sg-head {
     position: absolute;
+    z-index: var(--av-z-chrome);
     top: max(10px, env(safe-area-inset-top));
     left: max(var(--av-edge), env(safe-area-inset-left));
     right: calc(max(var(--av-edge), env(safe-area-inset-right)) + 54px);
@@ -107,6 +122,17 @@
     font-weight: 600;
   }
 
+  .sg-offline {
+    display: inline-flex;
+    align-items: center;
+    color: var(--av-text-warn);
+  }
+
+  .sg-run-age[data-late] {
+    color: var(--av-text-warn);
+    font-weight: 700;
+  }
+
   .sg-metrics {
     display: flex;
     flex-wrap: wrap;
@@ -114,6 +140,14 @@
     gap: 6px 5px;
     min-width: 0;
     font-size: var(--av-type-1);
+  }
+
+  .sg-metrics:has(button, summary) {
+    row-gap: 24px;
+  }
+
+  :where(.sg-metrics) :is(button, summary)::before {
+    inset-inline: -3px;
   }
 
   .sg-chip {
@@ -142,13 +176,13 @@
   }
 
   .sg-chip-warn {
-    border: 1px solid var(--av-warn);
+    border: 1px solid var(--av-text-warn);
     background: color-mix(in srgb, var(--av-warn) 18%, var(--av-surface-hover));
   }
 
   .sg-chip-btn {
     position: relative;
-    min-width: 28px;
+    min-width: 32px;
     justify-content: center;
     border: 1px solid var(--av-border-subtle);
     cursor: pointer;
@@ -170,8 +204,8 @@
     transform: rotate(180deg);
   }
 
-  /* 44 px touch target cushions on compact interactive pills (`scripts/touch-targets.ts`) */
-  :is(.sg-chip-btn, .sg-poi, .sg-tp)::before {
+  /* 44 px touch target cushions on standalone 3D projected pills (`scripts/touch-targets.ts`) */
+  :is(.sg-poi, .sg-tp)::before {
     content: "";
     position: absolute;
     inset: 50% auto auto 50%;
@@ -182,6 +216,7 @@
 
   .sg-top-tools {
     position: absolute;
+    z-index: var(--av-z-chrome);
     top: max(10px, env(safe-area-inset-top));
     right: max(var(--av-edge), env(safe-area-inset-right));
     display: flex;
@@ -210,6 +245,7 @@
 
   .sg-status {
     position: absolute;
+    z-index: var(--av-z-chrome);
     top: calc(max(10px, env(safe-area-inset-top)) + 154px);
     right: max(var(--av-edge), env(safe-area-inset-right));
     display: grid;
@@ -234,6 +270,7 @@
 
   .sg-error {
     position: absolute;
+    z-index: var(--av-z-chrome);
     inset: 50% auto auto 50%;
     transform: translate(-50%, -50%);
     display: inline-flex;
@@ -249,6 +286,7 @@
 
   .sg-dock {
     position: absolute;
+    z-index: var(--av-z-chrome);
     bottom: 10px;
     left: 50%;
     transform: translateX(-50%);
@@ -468,7 +506,7 @@
     color: var(--av-error);
   }
 
-  :where(.sg-airspace):is([data-kind="danger"], [data-clip]:not([data-kind="nogo"])) .sg-as-warn {
+  :where(.sg-airspace):where([data-kind="danger"], [data-clip]:not([data-kind="nogo"])) .sg-as-warn {
     display: block;
     color: var(--av-warn);
   }
@@ -504,11 +542,10 @@
     max-width: 140px;
     padding: 0 8px 0 6px;
     border: 1px solid var(--av-swatch-edge);
-    background: color-mix(in srgb, var(--av-surface-inverse) 78%, transparent);
+    background: color-mix(in srgb, var(--av-surface-inverse) 94%, transparent);
     color: var(--av-text-inverse);
     font-size: var(--av-type-1);
     font-weight: 650;
-    opacity: 0.86;
     cursor: pointer;
   }
 
@@ -523,7 +560,6 @@
     }
 
     .sg-poi:hover {
-      opacity: 1;
       border-color: var(--av-accent-inverse);
       background: var(--av-surface-inverse);
     }
@@ -531,6 +567,7 @@
 
   .sg-credit {
     position: absolute;
+    z-index: var(--av-z-chrome);
     right: max(8px, env(safe-area-inset-right));
     bottom: clamp(6px, (1160px - 100vw) * 1000, 62px);
     max-width: min(68vw, 320px);
@@ -622,12 +659,6 @@
     }
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .sg-status .glyph {
-      animation: none;
-    }
-  }
-
   @media (forced-colors: active) {
     :is(.sg-head, .sg-tool, .sg-dock, .sg-pin, .sg-poi, .sg-tp, .sg-airspace, .sg-lz) {
       outline: 1px solid currentcolor;
@@ -651,5 +682,14 @@
 
   :where(.app)[data-snowglobe] .sh-bottom {
     z-index: var(--av-z-toast);
+  }
+
+  :where(.app)[data-snowglobe] .toasts {
+    top: auto;
+    bottom: calc(var(--av-clock-height, 95px) + 64px);
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(360px, calc(100% - 32px));
+    align-items: center;
   }
 }

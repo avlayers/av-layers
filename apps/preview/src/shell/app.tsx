@@ -340,7 +340,7 @@ function useSheets(store: PreviewStore, wanted: boolean, onFail: () => void): Sh
 export function App({ store, commands, services, Example }: {
   store: PreviewStore;
   commands: PreviewCommands;
-  services?: Pick<Services, 'api' | 'mapSource'> & { readonly sites?: () => SiteCatalog | null };
+  services?: Pick<Services, 'api' | 'mapSource'> & Partial<Pick<Services, 'pointSeries'>> & { readonly sites?: () => SiteCatalog | null };
   Example?: FirstVisitArea['Example'];
 }) {
   const [sheet, setSheet] = useState<SheetId | null>(null);

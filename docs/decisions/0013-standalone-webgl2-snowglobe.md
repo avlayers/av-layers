@@ -26,8 +26,10 @@ Render the 30 km 3D basin in a purpose-built lazy WebGL2 module,
 [snowglobe-gl.ts](../../apps/preview/src/features/snowglobe/snowglobe-gl.ts),
 loaded on demand behind [snowglobe-view.tsx](../../apps/preview/src/features/snowglobe/snowglobe-view.tsx):
 
-- **Zero Gate 0–1 cost:** the chunk loads only when the pilot opens `3D view` or
-  visits a `&3d=1` link, adding 0 B to `Entry JS` and `First-forecast JS`.
+- **Lazy Gate 0–1 boundary:** the WebGL2 renderer, tile loaders, forecast loader,
+  and stylesheet load only when the pilot opens `3D view` or visits a `&3d=1`
+  link (`Entry JS: 68,960 / 74,000 B`, `First-forecast JS: 783,279 / 794,600 B`,
+  within existing caps).
 - **Single-owner domain math:** thermal profiles come from `@av/soaring` and
   `@av/contracts/units`, glide reach and paths from
   [glide-model.ts](../../apps/preview/src/features/glide/glide-model.ts), ridge
@@ -44,12 +46,13 @@ loaded on demand behind [snowglobe-view.tsx](../../apps/preview/src/features/sno
   under `prefers-reduced-motion`, handles `webglcontextlost` /
   `webglcontextrestored`, deletes all programs/textures/buffers/VAOs, calls
   `WEBGL_lose_context` on close so mobile browsers never accumulate contexts,
-  and releases DEM and 3D cloud frame caches on unmount.
+  and releases DEM, site, ridge, and 3D frame caches on unmount.
 
 ## Consequences
 
-- The entire 3D view (renderer, data loader, tile loader, and HUD) ships in a
-  ~53 KB gzip lazy chunk with zero new runtime dependencies.
+- The 3D view (renderer, data loader, tile loader, and HUD) ships in a ~58 KB
+  gzip lazy JS chunk and ~2.7 KB gzip CSS chunk with zero new runtime
+  dependencies.
 - Custom GLSL `#version 300 es` shaders and orbit/touch controls are maintained
   and tested in-repo.
 - The 3D view covers a 30 km local Cartesian disc (`1.24×` vertical scale);

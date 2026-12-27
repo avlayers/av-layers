@@ -86,6 +86,7 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
   });
 
   afterEach(() => {
+    window.history.replaceState(null, '', '/');
     resetSnowglobeState();
     render(null, host);
     host.remove();
@@ -189,7 +190,7 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     vi.spyOn(snowglobeTiles, 'loadSnowglobeTerrain').mockResolvedValue(makeSyntheticTerrain({ lat: -44.67, lon: 169.19 }, 1180, 320));
 
     const build = fixtureBuild();
-    const nightIso = '2026-12-22T12:00:00Z'; // 01:00 NZDT (night!)
+    const nightIso = '2026-12-22T12:00:00Z'; // 01:00 NZDT
     const nightBuild = {
       ...build,
       manifest: {
@@ -265,11 +266,16 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
       expect(host.querySelector('#snowglobe-view')).not.toBeNull();
     }, { timeout: 4000 });
 
-    // Opening 3D view must never silently snap or mutate the pilot's selected Clock hour!
+    // Opening 3D view preserves the selected Clock hour.
     expect(selectFrameId).not.toHaveBeenCalled();
 
     const sg = host.querySelector('#snowglobe-view');
     expect(sg).not.toBeNull();
+    // Header precedes canvas in DOM order for screen readers and keyboard navigation.
+    const children = [...sg!.children];
+    expect(children.findIndex(el => el.classList.contains('sg-head'))).toBeLessThan(
+      children.findIndex(el => el.classList.contains('sg-canvas'))
+    );
     expect(host.dataset.snowglobe).toBe('');
     expect(sg?.querySelector('button[aria-label="Ridge lift"]')?.getAttribute('aria-pressed')).toBe('false');
     expect(sg?.querySelector('button[aria-label="Glide"]')?.getAttribute('aria-pressed')).toBe('false');
@@ -290,7 +296,7 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     });
     expect(host.querySelector('#snowglobe-view')).not.toBeNull();
 
-    // Pressing Escape via `installShortcuts` closes SnowglobeView first without closing the underlying PointCard!
+    // Escape closes SnowglobeView first while keeping PointCard open.
     installShortcuts({
       root: host,
       signal: ac.signal,
@@ -362,7 +368,7 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     expect(summitFogCount).toBe(0);
 
     // 2. Sunny alpine Cumulus day (`cloud-cover-low = 40%`, high LCL = 2,420 m, dry 14 K dewpoint spread in valley):
-    // builds discrete Cu above LCL with blue-sky lanes AND zero valley fog (`G === 20`)!
+    // builds discrete Cu above LCL with blue-sky lanes and zero valley fog (`G === 20`).
     const cuFrame = buildSnowglobeFrameData('f1', Date.UTC(2026, 11, 22, 21), terrain, null, {
       id: 'f1',
       validTime: '2026-12-22T21:00:00Z',
@@ -383,7 +389,7 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
 
     expect(cuFrame.hasClouds).toBe(true);
     expect(cuFrame.centerLclMslM).toBe(2420);
-    // Missing `/profile` leaves `levels` empty (zero synthetic `1.15 * uBl` levels!)
+    // Missing `/profile` leaves `levels` empty without fabricating synthetic upper-air levels.
     expect(cuFrame.levels).toEqual([]);
 
     let cloudyColumns = 0;
@@ -405,7 +411,7 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     expect(cloudyColumns).toBeGreaterThan(100);
     expect(clearSkyColumns).toBeGreaterThan(400);
 
-    // 3. Pure cloudless blue thermal day (`CLOUD_SUPPORT_MASK === 0`, high dry LCL): withholds `centerLclMslM` and clouds!
+    // 3. Pure cloudless blue thermal day (`CLOUD_SUPPORT_MASK === 0`, high dry LCL): withholds `centerLclMslM` and clouds.
     const blueFrame = buildSnowglobeFrameData('f2', Date.UTC(2026, 11, 22, 20), terrain, null, {
       id: 'f2',
       validTime: '2026-12-22T20:00:00Z',
@@ -425,7 +431,7 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     expect(blueFrame.centerLclMslM).toBeNull();
     expect(blueFrame.hasClouds).toBe(false);
 
-    // 4. Dry wildfire smoke (`visibility = 4,000 m`, bone-dry 21 K dewpoint spread): zero fabricated valley fog!
+    // 4. Dry wildfire smoke (`visibility = 4,000 m`, 21 K dewpoint spread): withholds valley fog.
     const smokeFrame = buildSnowglobeFrameData('f3', Date.UTC(2026, 11, 22, 21), terrain, null, {
       id: 'f3',
       validTime: '2026-12-22T21:00:00Z',
@@ -446,7 +452,7 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     expect(smokeFrame.hasClouds).toBe(false);
 
     // 5. Cloud-capped Cumulus (`dry usable-lift-msl = 3,101 m`, `surface-lcl-msl = 2,493 m`, `SUPPORT_CUMULUS = 32`):
-    // `pilotCeiling` caps `centerLiftMslM` and `liftMsl64` at `2,493 m` (`<= LCL`), and cloud-on-launch (`LCL <= ground`) zeroes lift!
+    // `pilotCeiling` caps `centerLiftMslM` and `liftMsl64` at `2,493 m`, and cloud-on-launch (`LCL <= ground`) zeroes lift.
     const cappedFrame = buildSnowglobeFrameData('f4', Date.UTC(2026, 11, 22, 20), terrain, null, {
       id: 'f4',
       validTime: '2026-12-22T20:00:00Z',
@@ -474,9 +480,51 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
         'cloud-cover-low': cell(85)
       }
     }, null);
-    // Center summit is 1,350 m (> 1,250 m LCL), so center usable lift is zeroed (`null`)!
+    // Center summit is 1,350 m (> 1,250 m LCL), so center usable lift is zeroed (`null`).
     expect(sockedInFrame.centerLiftMslM).toBeNull();
     expect(sockedInFrame.centerClimbMps).toBeNull();
+
+    // 6. Non-convective overcast stratus (`STATUS_NO_LIFT`, `cloud-cover-low = 92%`, 3.5 K dewpoint spread) builds an overcast deck.
+    const overcastFrame = buildSnowglobeFrameData('f6', Date.UTC(2026, 11, 22, 17), terrain, null, {
+      id: 'f6',
+      validTime: '2026-12-22T17:00:00Z',
+      intervalStart: '2026-12-22T17:00:00Z',
+      intervalEnd: '2026-12-22T17:00:00Z',
+      layers: {
+        'usable-lift-msl': cell(null),
+        'surface-lcl-msl': cell(1780),
+        'cloud-cover-low': cell(92),
+        'sfc-temp-c': cell(9.5),
+        'sfc-dewpoint-c': cell(6.0)
+      }
+    }, null);
+    expect(overcastFrame.hasClouds).toBe(true);
+
+    // 7. Cloud/blue boundary in an 8x8 spatial batch diffuses `supportedLcl8` without blending `0 m MSL` sentinels.
+    const boundaryBatch = {
+      points: Array.from({ length: 64 }, (_, index) => {
+        const cloudy = (index % 8) >= 4;
+        return {
+          index,
+          sample: {
+            frames: [{
+              id: 'f7',
+              layers: {
+                'usable-lift-msl': cell(2500, cloudy ? 32 : 0),
+                'thermal-velocity': cell(2.2, cloudy ? 32 : 0),
+                'surface-lcl-msl': cell(cloudy ? 2600 : 3400, cloudy ? 32 : 0),
+                'cloud-cover-low': cell(cloudy ? 48 : 0)
+              }
+            }]
+          }
+        };
+      })
+    } as never;
+    const boundaryFrame = buildSnowglobeFrameData('f7', Date.UTC(2026, 11, 22, 20), terrain, boundaryBatch, undefined, null);
+    expect(boundaryFrame.centerLclMslM).toBeCloseTo(2600, 0);
+    // Cloudy east column stays at ~2,600 m MSL; blue west column stays at 0 (unmasked).
+    expect(boundaryFrame.lclMsl64[32 * 64 + 48]!).toBeCloseTo(2600, 0);
+    expect(boundaryFrame.lclMsl64[32 * 64 + 12]!).toBe(0);
   });
 
   it('re-emits the priority frame with vertical wind levels when /profile resolves after 320 ms', async () => {
@@ -611,7 +659,7 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     expect(labels).toContain('Share');
     expect(labels.indexOf('3D view')).toBe(labels.indexOf('Share') - 1);
 
-    // While 3D is closed, 2D Glide updates do not churn `snowglobeGlide` signal until 3D opens!
+    // While 3D is closed, 2D Glide updates keep `snowglobeGlide` idle until 3D opens.
     snowglobe3D?.([
       { lat: 47.503, lon: -121.983, name: 'Tiger Mountain' },
       880,
@@ -736,7 +784,7 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
       expect(setTerrainSpy).toHaveBeenCalledTimes(1);
     }, { timeout: 4000 });
 
-    // Before upper-air `/profile` + spatial wind arrive, Forecast glide ring is withheld (even if single-point 10 m wind exists!)
+    // Before upper-air `/profile` + spatial wind arrive, Forecast glide ring is withheld.
     const glideBtn = host.querySelector<HTMLButtonElement>('#snowglobe-view button[aria-label="Glide"]')!;
     await act(async () => {
       glideBtn.click();
@@ -746,7 +794,7 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     const canvas = host.querySelector<HTMLCanvasElement>('#snowglobe-view .sg-canvas')!;
     canvas.setPointerCapture = vi.fn();
 
-    // Clicking terrain while upper-air `/profile` wind is missing does NOT pin a false Forecast arrival; it hops launch!
+    // Clicking terrain while upper-air `/profile` wind is missing hops launch without pinning a Forecast arrival.
     await act(async () => {
       canvas.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, clientX: 240, clientY: 200, bubbles: true }));
       canvas.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, clientX: 241, clientY: 200, bubbles: true }));
@@ -759,7 +807,7 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     expect(setTerrainSpy).toHaveBeenCalledTimes(1);
 
     // When synced with 2D GlidePanel (`snowglobe3D`) in Still air mode, clicking inside the glide ring solves via `solveGlide`
-    // and forwards to `glidePick`; `Clear arrival` calls `glidePick(null)`; and clicking outside calls `moveLaunch`!
+    // and forwards to `glidePick`; `Clear arrival` calls `glidePick(null)`; and clicking outside calls `moveLaunch`.
     const glidePick = vi.fn();
     const moveLaunch = vi.fn();
     const setRatio = vi.fn();
@@ -784,7 +832,10 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
       canvas.dispatchEvent(new PointerEvent('pointerup', { pointerId: 4, clientX: 270, clientY: 205, bubbles: true }));
     });
     expect(glidePick).toHaveBeenCalledTimes(1);
-    expect(host.querySelector('#snowglobe-view')?.textContent).toContain('AGL');
+    const sgTextAfterGlide = host.querySelector('#snowglobe-view')?.textContent ?? '';
+    expect(sgTextAfterGlide).toContain('AGL');
+    expect(sgTextAfterGlide).not.toContain('+<1');
+    expect(sgTextAfterGlide).not.toMatch(/\+\d+\s*(?:m|ft)\s+AGL/);
 
     const clearBtn = host.querySelector<HTMLButtonElement>('#snowglobe-view button[aria-label="Clear arrival"]')!;
     await act(async () => {
@@ -792,7 +843,8 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     });
     expect(glidePick).toHaveBeenLastCalledWith(null);
 
-    const ratioBtn = host.querySelector<HTMLButtonElement>('#snowglobe-view button[aria-label="Glide ratio"]')!;
+    const ratioBtn = host.querySelector<HTMLButtonElement>('#snowglobe-view button[aria-label^="Glide ratio"]')!;
+    expect(ratioBtn.getAttribute('aria-label')).toContain('Still air');
     await act(async () => {
       ratioBtn.click();
     });
@@ -942,6 +994,7 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
 
     expect(setFocusSpy).toHaveBeenCalledWith(expect.objectContaining({
       windSectors: 0b00_10_10_00_00_00_00_00,
+      weatherHazard: true,
       surfaceWindFromDeg: 45,
       surfaceWindMps: 9.2,
       aloftWind: { mps: 10.5, fromDeg: 45 }
@@ -1001,7 +1054,7 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
       manifest: {
         ...buildA.manifest,
         buildId: `${buildA.manifest.buildId}-next`,
-        model: 'hrrr' as const
+        model: 'av-wrf' as never
       }
     };
 
@@ -1050,7 +1103,7 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     });
 
     const store = createPreviewStore(createStartup('', null, false).initial);
-    // PointCard is closed (`point.open === false`), simulating entering 3D directly from Glide 3D!
+    // PointCard is closed (`point.open === false`), simulating entering 3D directly from Glide 3D.
     store.writer.forecast({ build: buildA, selectedFrame: frame0.id, timeZone: 'America/Los_Angeles' });
 
     snowglobeOpen.value = true;
@@ -1099,19 +1152,176 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
 
     await vi.waitFor(() => {
       expect(pointSeries).toHaveBeenCalledTimes(1);
-      // Gusts (`G...`) and safety Verdict load even with PointCard closed!
+      // Gusts (`G...`) load even with PointCard closed.
       expect(host.querySelector('#snowglobe-view')?.textContent).toMatch(/G\d+/);
     }, { timeout: 4000 });
     const callsBeforeSwitch = samples.mock.calls.length;
     expect(callsBeforeSwitch).toBeGreaterThan(0);
 
-    // Switching to `buildB` with the same `frame0.id` (`f000`) must invalidate `framesCacheRef` and fetch `buildB`!
+    // Switching to `buildB` with the same `frame0.id` (`f000`) invalidates `framesCacheRef`, renders configured model label & licence credit.
     await act(async () => {
       store.writer.forecast({ build: buildB, selectedFrame: frame0.id });
     });
     await vi.waitFor(() => {
       expect(samples.mock.calls.length).toBeGreaterThan(callsBeforeSwitch);
-      expect(host.querySelector('#snowglobe-view')?.textContent).toContain('HRRR');
+      expect(host.querySelector('#snowglobe-view')?.textContent).toContain('WRF Caucasus');
+      expect(host.querySelector('#snowglobe-view')?.textContent).not.toContain('AV-WRF');
+      expect(host.querySelector('#snowglobe-view .sg-credit')?.textContent).toContain('DWD');
+      expect(host.querySelector('#snowglobe-view .sg-credit')?.textContent).toContain('CC BY 4.0');
     }, { timeout: 4000 });
+  });
+
+  it('retries unknown airspace loads on toggle, preserves openAIP attribution, marks tailwind & unreached turnpoints, and keeps 2D URL clean on close', async () => {
+    const fakeGl = makeFakeWebGL2();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((contextId: string) => (
+      contextId === 'webgl2' ? fakeGl : null
+    ) as never);
+    vi.spyOn(SnowglobeRenderer.prototype, 'start').mockImplementation(() => {});
+    vi.spyOn(snowglobeTiles, 'loadSnowglobeTerrain').mockResolvedValue(makeSyntheticTerrain({ lat: 45.85, lon: 6.22 }, 1250, 460));
+    vi.spyOn(snowglobeTiles, 'loadSnowglobeLaunchPois').mockResolvedValue([]);
+
+    const airspaceSpy = vi.spyOn(snowglobeTiles, 'loadSnowglobeAirspace3D')
+      .mockResolvedValueOnce({ volumes: [], unknown: true })
+      .mockResolvedValueOnce({
+        volumes: [{
+          id: 'tma-1',
+          kind: 'ctl',
+          cls: 'C',
+          label: 'GENEVA TMA · 4500 FT–FL195',
+          floorM: 1372,
+          ceilingM: 5944,
+          floorAglM: null,
+          ceilingAglM: null,
+          surfaceFloor: false,
+          limitsFlight: true,
+          parts: [[{ points: [[-1000, -1000], [1000, -1000], [1000, 1000]], clipEdge: [false, false, false] }]]
+        }],
+        unknown: false
+      });
+
+    const prevHref = window.location.href;
+    window.history.replaceState(null, '', '/?lat=45.85&lon=6.22&z=12');
+
+    const build = fixtureBuild();
+    const frame0 = build.manifest.frames[0]!;
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    store.writer.intent({ airspaceVisible: true });
+    store.writer.notices({ runAge: '4h old' });
+    store.writer.forecast({ build, selectedFrame: frame0.id, timeZone: 'Europe/Paris' });
+    store.writer.point({
+      open: true,
+      at: { lat: 45.85, lon: 6.22 },
+      location: 'Planfait',
+      elevationM: 950,
+      // West-only launch (`oct = 6`) hit by 18 km/h East wind (`90 deg`) -> tailwind (`!lee && isTail`)
+      site: { lat: 45.85, lon: 6.22, altitude: 950, wind: 2 << (2 * 6) },
+      validMs: Date.parse(frame0.validTime),
+      card: {
+        liftMslM: 2100,
+        liftAglM: 1150,
+        dryTopMslM: 2100,
+        climbMps: 2.0,
+        windMps: 5.0,
+        windFromDeg: 90,
+        gustMps: 5.0,
+        launchGustKmh: 18,
+        aloft: { mps: 3.0, fromDeg: 270 },
+        cloudBase: false,
+        noLift: false,
+        sheared: false,
+        stars: null
+      }
+    });
+
+    const commands = {
+      selectLayer: vi.fn(),
+      selectRidge: vi.fn(),
+      prepareLayer: vi.fn(),
+      hint: vi.fn(),
+      setWind: vi.fn(),
+      showReticle: vi.fn(),
+      toggleWeatherLayer: vi.fn(),
+      prepareWeatherChannel: vi.fn(),
+      selectReference: vi.fn(),
+      selectFrameId: vi.fn(),
+      pointElsewhere: () => null,
+      closePoint: vi.fn(),
+      toggleSaved: vi.fn(),
+      retryPacks: vi.fn(),
+      pointAction: vi.fn(),
+      revealPoint: vi.fn()
+    } as unknown as PreviewCommands;
+
+    // Synchronously opening 3D defers browser URL mutation until history layer flush
+    snowglobeOpen.value = true;
+    expect(window.location.search).toBe('?lat=45.85&lon=6.22&z=12');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(window.location.search).toContain('3d=1');
+
+    await act(async () => {
+      render(<App store={store} commands={commands} />, host);
+    });
+
+    await vi.waitFor(() => {
+      expect(host.querySelector('#snowglobe-view')).not.toBeNull();
+    }, { timeout: 4000 });
+
+    // Run age, Tailwind non-colour text suffix, zero-spread gust (`G...`), and catalogued activeSite PGE attribution render
+    const text = host.querySelector('#snowglobe-view')?.textContent ?? '';
+    expect(text).toContain('4h old');
+    expect(text).toContain('· Tailwind');
+    expect(text).toMatch(/G\d+/);
+    expect(host.querySelector('#snowglobe-view .sg-credit')?.textContent).toContain('ParaglidingEarth (CC BY-SA 3.0)');
+
+    const airspaceBtn = host.querySelector<HTMLButtonElement>('#snowglobe-view button[aria-label="Airspace"]');
+    if (airspaceBtn) {
+      await vi.waitFor(() => {
+        expect(airspaceSpy).toHaveBeenCalledTimes(1);
+        expect(host.querySelector('#snowglobe-view [aria-label="Airspace didn\'t load"]')).not.toBeNull();
+      });
+      // Toggle Airspace off and back on: retries because first load was `unknown: true`
+      await act(async () => { airspaceBtn.click(); });
+      await act(async () => { airspaceBtn.click(); });
+      await vi.waitFor(() => {
+        expect(airspaceSpy).toHaveBeenCalledTimes(2);
+        expect(host.querySelector('#snowglobe-view .sg-credit')?.textContent).toContain('openAIP (CC BY-NC 4.0)');
+      });
+      // Toggle Airspace off and back on again after valid load: preserves `openAIP (CC BY-NC 4.0)` credit on cached volumes
+      await act(async () => { airspaceBtn.click(); });
+      expect(host.querySelector('#snowglobe-view .sg-credit')?.textContent).not.toContain('openAIP (CC BY-NC 4.0)');
+      await act(async () => { airspaceBtn.click(); });
+      expect(host.querySelector('#snowglobe-view .sg-credit')?.textContent).toContain('openAIP (CC BY-NC 4.0)');
+    }
+
+    // Blocked XC turnpoint withholds previous turnpoint's weather and shows `Not reached`
+    const { syncRouteSnowglobe } = await import('../../app/snowglobe-state');
+    await act(async () => {
+      syncRouteSnowglobe({
+        points: [
+          { lat: 45.85, lon: 6.22, name: 'Planfait' },
+          { lat: 45.92, lon: 6.30, name: 'Parmelan' }
+        ],
+        cumulative: [0, 9_500],
+        startMs: Date.parse(frame0.validTime),
+        speedMps: 8,
+        blockedAtM: 4_200,
+        scrub: () => {}
+      });
+    });
+    const nextTp = host.querySelector<HTMLButtonElement>('#snowglobe-view button[aria-label="Next turnpoint"]')!;
+    await act(async () => { nextTp.click(); });
+    const blockedText = host.querySelector('#snowglobe-view')?.textContent ?? '';
+    expect(blockedText).toContain('Parmelan 2/2 · —');
+    expect(blockedText).toContain('Not reached');
+    expect(blockedText).not.toContain('· Tailwind');
+
+    // Closing via `Back to map` strips `3d=1` cleanly from the 2D browser URL
+    const backBtn = host.querySelector<HTMLButtonElement>('#snowglobe-view button[aria-label="Back to map"]')!;
+    await act(async () => { backBtn.click(); });
+    expect(snowglobeOpen.value).toBe(false);
+    expect(window.location.search).toBe('?lat=45.85&lon=6.22&z=12');
+
+    window.history.replaceState(null, '', prevHref);
   });
 });

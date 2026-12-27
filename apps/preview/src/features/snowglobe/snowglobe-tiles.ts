@@ -120,6 +120,7 @@ const rawSiteTileCache = new Map<number, Promise<readonly Site[]>>();
 export function clearSnowglobeTileCaches(): void {
   demTileCache.clear();
   rawSiteTileCache.clear();
+  ridgeManifestCache = null;
 }
 
 setSnowglobeCacheTeardown(clearSnowglobeTileCaches);
@@ -389,9 +390,11 @@ export async function loadSnowglobeSatellite(
   const innerR = 7_500;
   const innerSw = localToLatLon(terrain.center, terrain.metresPerLon, -innerR, -innerR);
   const innerNe = localToLatLon(terrain.center, terrain.metresPerLon, innerR, innerR);
-  const [iuW, ivS] = latLonToMercatorNorm(innerSw.lat, innerSw.lon);
+  const [rawIuW, ivS] = latLonToMercatorNorm(innerSw.lat, innerSw.lon);
   const [rawIuE, ivN] = latLonToMercatorNorm(innerNe.lat, innerNe.lon);
-  const iuE = rawIuE < iuW ? rawIuE + 1 : rawIuE;
+  const wrap = rawIuW < uWest ? 1 : 0;
+  const iuW = rawIuW + wrap;
+  const iuE = (rawIuE < rawIuW ? rawIuE + 1 : rawIuE) + wrap;
   const coreZoom = pickBoundedZoom(iuW, iuE, ivN, ivS, Math.min(maxCatalogZoom, isMobile ? 12 : 13), wideZoom);
   if (coreZoom <= wideZoom) return;
 

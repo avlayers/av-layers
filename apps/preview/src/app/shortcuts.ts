@@ -154,7 +154,8 @@ export function installShortcuts(options: ShortcutOptions): void {
     }
     if (snowglobeOpen.peek()) {
       const target = event.target as HTMLElement | null;
-      if (event.defaultPrevented || event.metaKey || event.altKey || event.ctrlKey || isTyping(target)) return;
+      const altGr = event.ctrlKey && event.altKey && key.length === 1 && !/^[a-z]$/i.test(key);
+      if (event.defaultPrevented || event.metaKey || ((event.altKey || event.ctrlKey) && !altGr) || isTyping(target)) return;
       if ((key === 'ArrowLeft' || key === 'ArrowRight') && !event.shiftKey && target?.tagName !== 'CANVAS') {
         if (stepX(key)) event.preventDefault();
         return;

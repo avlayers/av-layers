@@ -25,6 +25,18 @@ export const SATELLITE_SOURCE_ID = 'satellite-imagery';
 export const SATELLITE_LAYER_ID = 'satellite-raster';
 export const SATELLITE_TILES = import.meta.env.VITE_SATELLITE_TILES ?? '';
 export const SATELLITE_CREDIT = import.meta.env.VITE_SATELLITE_CREDIT ?? 'Satellite imagery';
+const CC_BY_CREDIT = '<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank">CC BY 4.0</a>, modified';
+const NOAA_CREDIT = 'NOAA', DWD_CREDIT = `DWD (${CC_BY_CREDIT})`, METEOSWISS_CREDIT = `Source: MeteoSwiss (${CC_BY_CREDIT})`;
+const MODEL_CREDITS: Readonly<Record<string, string>> = {
+  gfs: NOAA_CREDIT, rrfs: NOAA_CREDIT, 'icon-eu': DWD_CREDIT, icon: DWD_CREDIT, 'icon-ch1': METEOSWISS_CREDIT, 'icon-ch2': METEOSWISS_CREDIT,
+  hrdps: 'ECCC (<a href="https://eccc-msc.github.io/open-data/en/licence/" target="_blank">Data Servers End-use Licence</a>)',
+  'av-wrf': `WRF · ${DWD_CREDIT}`, 'wrf-va-1km': `WRF · ${NOAA_CREDIT}`, 'wrf-nz-alps-1p5km': `WRF · ${DWD_CREDIT}`
+};
+
+/** Forecast data attribution HTML required by `model`'s licence. */
+export function modelCreditHtml(model: string | null | undefined): string | undefined {
+  return model ? MODEL_CREDITS[model] : undefined;
+}
 const DEFAULT_SATELLITE_MAX_ZOOM = 19;
 const DEFAULT_SEASONAL_MAX_ZOOM = 14;
 const WATER_FILL_ID = 'water';
