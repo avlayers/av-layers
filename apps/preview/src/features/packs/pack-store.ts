@@ -12,6 +12,16 @@ type PackMissingClass = 'lift' | 'fine' | 'overview' | 'field' | 'wind' | 'route
 /** Unresolved keys by class on a stored build; omitted when complete. */
 export type PackBuildMissing = Readonly<Partial<Record<PackMissingClass, readonly string[]>>>;
 
+/** Capped route-pack day horizon when a run's planned packs stop before its last local day. */
+export interface RouteDays {
+  readonly held: number;
+  readonly total: number;
+  /** Valid time of the first frame covered by held route packs when an overnight stub day was skipped. */
+  readonly fromMs?: number;
+  /** Valid time of the last frame covered by held route packs; omitted when `held === 0`. */
+  readonly throughMs?: number;
+}
+
 /** A held run can have gaps (`missing`) when the pack has no complete fallback. */
 export interface PackBuild {
   readonly model: string;
@@ -26,6 +36,8 @@ export interface PackBuild {
   readonly missing?: PackBuildMissing;
   /** Set when the catalog listed this model unavailable and the device kept its last held run. */
   readonly retained?: boolean;
+  /** Set when planned route packs were capped below the run's full local days. */
+  readonly routeDays?: RouteDays;
 }
 
 export const buildMissing = (build: Pick<PackBuild, 'missing'>): boolean =>

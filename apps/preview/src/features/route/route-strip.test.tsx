@@ -694,6 +694,48 @@ it('withholds the green offline check when route blocks are missing and shows it
   expect(completeHtml).not.toContain('Retry offline download');
 });
 
+it('discloses missing offline route days tersely instead of a misleading load-failure retry (#1692)', () => {
+  const points = [{ lat: 46.2, lon: 7.5 }, { lat: 46.5, lon: 8.1 }];
+  const emptyProfile: RouteProfile = {
+    points,
+    cumulative: [0, 55_000],
+    startMs: Date.parse('2026-12-30T11:00:00Z'),
+    speedMps: 10,
+    buildId: 'ch2-12z',
+    legSpeedMps: [10],
+    legs: [],
+    samples: [{ atM: 0, lat: 46.2, lon: 7.5, leg: 0, etaMs: Date.parse('2026-12-30T11:00:00Z'), frame: 'f048' }],
+    values: [null],
+    groundAt: [0, 55_000],
+    ground: new Float32Array([1000, 1200]),
+    groundLow: new Float32Array([1000, 1200]),
+    groundMid: new Float32Array([1000, 1200]),
+    turnpointGround: [1000, 1200]
+  };
+  const draw = (extra: { fromDevice?: boolean; offlineRouteDays?: number | null }) =>
+    renderToString(<RouteStrip
+      points={points} profile={emptyProfile} verdict={null} current taskBlocked={false} loading={false}
+      speedKmh={36} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!}
+      airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="half"
+      selectedFrame="f048" hours={{ day: '2026-12-30', days: [], hours: [] }} hourConditions={null}
+      hoursStale={false} failed="forecast" actions={{} as RouteActions} {...extra}
+    />);
+
+  // Offline past a held pack's 1-day route horizon: honest terse label, no misleading retry wording.
+  const cappedOffline = draw({ fromDevice: true, offlineRouteDays: 1 });
+  expect(cappedOffline).toContain('Offline · Route 1 d');
+  expect(cappedOffline).toContain('route-ooh-label');
+  expect(cappedOffline).not.toContain("Forecast didn't load: retry");
+
+  // Offline with 0 route days held or outside any held pack: terse "Not stored offline" (never "Route 0 d").
+  for (const offlineRouteDays of [0, null] as const) {
+    const unstoredOffline = draw({ fromDevice: true, offlineRouteDays });
+    expect(unstoredOffline).toContain('Not stored offline');
+    expect(unstoredOffline).not.toContain('Route 0 d');
+    expect(unstoredOffline).not.toContain("Forecast didn't load: retry");
+  }
+});
+
 it('renders warn-tier rain and wind/gust star-cap advisories with cockpit badges while keeping direct hazards red (#697)', () => {
   const instantModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 };
   const hourlyModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 1, lowCloudTopHpa: 642 };
