@@ -71,6 +71,12 @@ const TIME_UNIT_HOURS: Readonly<Record<number, number>> = {
   13: 1 / 3600 // seconds
 };
 
+/** Decodes a GRIB2 fixed surface value (`scaledValue * 10^-scaleFactor`), or `null` when either octet is missing. */
+export function fixedSurfaceValue(scale: number | undefined, value: number | undefined): number | null {
+  if (scale === undefined || value === undefined) return null;
+  return scale >= 0 ? value / 10 ** scale : value * 10 ** -scale;
+}
+
 function parseSection4Metadata(
   section4: Uint8Array,
   referenceTimeIso: string
@@ -103,12 +109,10 @@ function parseSection4Metadata(
     throw new Error('Invalid Split GRIB forecast time');
   }
 
-  const surfaceValue = (scale: number | undefined, value: number | undefined) =>
-    scale === undefined || value === undefined ? null : value * 10 ** -scale;
   const firstFixedSurfaceType = parsed.typeOfFirstFixedSurface ?? 255;
-  const firstFixedSurfaceValue = surfaceValue(parsed.scaleFactorOfFirstFixedSurface, parsed.scaledValueOfFirstFixedSurface);
+  const firstFixedSurfaceValue = fixedSurfaceValue(parsed.scaleFactorOfFirstFixedSurface, parsed.scaledValueOfFirstFixedSurface);
   const secondFixedSurfaceType = parsed.typeOfSecondFixedSurface ?? 255;
-  const secondFixedSurfaceValue = surfaceValue(parsed.scaleFactorOfSecondFixedSurface, parsed.scaledValueOfSecondFixedSurface);
+  const secondFixedSurfaceValue = fixedSurfaceValue(parsed.scaleFactorOfSecondFixedSurface, parsed.scaledValueOfSecondFixedSurface);
 
   const refMs = Date.parse(referenceTimeIso);
   if (templateNumber === 0) {

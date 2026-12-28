@@ -3,7 +3,7 @@ import * as z from 'zod';
 import { readBoundedBody } from '../http-body.js';
 import { runConcurrent } from '../concurrent.js';
 import { retriable } from '../retriable.js';
-import { SPLIT_GRIB_USER_AGENT, type SplitSource } from './source.js';
+import { SPLIT_GRIB_USER_AGENT, splitGribCompanionFields, splitGribCompanionHour, type SplitSource } from './source.js';
 
 /**
  * MeteoSwiss Open Data (STAC on data.geo.admin.ch) lookups. Each object's only readable URL is a pre-signed one from a
@@ -16,6 +16,7 @@ const MAX_PAGES = 4;
 const MAX_STAC_BYTES = 4 * 1024 * 1024;
 const STAC_TIMEOUT_MS = 30_000;
 const STAC_ATTEMPTS = 4;
+const STAC_MISSING_CONCURRENCY = 4;
 
 /** A STAC read that kept failing on its transport (timeouts, 5xx, 429): the cycle may still arrive. */
 export class StacUnavailableError extends Error {}
@@ -78,8 +79,9 @@ async function stacJson(url: string, init: RequestInit, options: StacOptions): P
     try { return JSON.parse(body.toString('utf8')) as unknown; } catch (error) { throw new AbortError(new StacPermanentError(`STAC response from ${url} is not JSON`, { cause: error })); }
   } catch (error) { throw error instanceof AbortError ? error : retriable(error); } },
   { retries: STAC_ATTEMPTS - 1, minTimeout: 1_000, randomize: true, signal: options.signal }).catch((error: unknown) => {
+    if (error instanceof StacPermanentError) throw error;
     options.signal?.throwIfAborted();
-    throw error instanceof StacPermanentError ? error : new StacUnavailableError(`STAC ${url} unavailable: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    throw new StacUnavailableError(`STAC ${url} unavailable: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   });
 }
 
@@ -127,15 +129,52 @@ function stacSearchFields(source: SplitSource): string[] {
   return Object.values(source.specs).filter(spec => spec.kind !== 'time-invariant').map(spec => spec.field).sort();
 }
 
-/** `field fNNN` for every needed step not yet published, so admission and discovery read the same answer. */
-export async function stacCycleMissing(source: SplitSource, cycleIso: string, options: StacOptions = {}): Promise<string[]> {
-  const stac = source.upstream.stac!;
-  const missing: string[] = [];
-  for (const field of stacSearchFields(source)) {
-    const steps = await searchStacVariable(stac, field, cycleIso, options);
-    for (const hour of source.model.forecast.hours) if (!steps.has(hour)) missing.push(`${field} f${String(hour).padStart(3, '0')}`);
+function stacCompanionHours(source: SplitSource): number[] {
+  const hours = new Set(source.model.forecast.hours);
+  for (const hour of source.model.forecast.hours) {
+    const companion = splitGribCompanionHour(source, hour);
+    if (companion !== null) hours.add(companion);
   }
-  return missing;
+  return [...hours].sort((a, b) => a - b);
+}
+
+/** `field fNNN` for every needed step not yet published, so admission and discovery read the same answer. */
+export async function stacCycleMissing(
+  source: SplitSource,
+  cycleIso: string,
+  options: StacOptions & { readonly stopOnMissing?: boolean } = {}
+): Promise<string[]> {
+  options.signal?.throwIfAborted();
+  const stac = source.upstream.stac!;
+  const fields = stacSearchFields(source);
+  const companionFields = new Set(splitGribCompanionFields(source).fields);
+  const companionHours = companionFields.size ? stacCompanionHours(source) : source.model.forecast.hours;
+  const internalAbort = new AbortController();
+  const stopReason = new Error('STAC cycle incomplete');
+  const failReason = new Error('STAC search failed');
+  const searchSignal = options.signal ? AbortSignal.any([options.signal, internalAbort.signal]) : internalAbort.signal;
+  const searchOptions: StacOptions = { ...options, signal: searchSignal };
+  const results = await runConcurrent(fields, STAC_MISSING_CONCURRENCY, async field => {
+    options.signal?.throwIfAborted();
+    if (internalAbort.signal.aborted) return [];
+    let steps: Map<number, string>;
+    try {
+      steps = await searchStacVariable(stac, field, cycleIso, searchOptions);
+    } catch (error) {
+      options.signal?.throwIfAborted();
+      if (internalAbort.signal.aborted && (error === stopReason || error === failReason)) return [];
+      if (!internalAbort.signal.aborted) internalAbort.abort(failReason);
+      throw error;
+    }
+    const requiredHours = companionFields.has(field) ? companionHours : source.model.forecast.hours;
+    const missing = requiredHours
+      .filter(hour => !steps.has(hour))
+      .map(hour => `${field} f${String(hour).padStart(3, '0')}`);
+    if (options.stopOnMissing && missing.length && !internalAbort.signal.aborted) internalAbort.abort(stopReason);
+    return missing;
+  });
+  options.signal?.throwIfAborted();
+  return results.flat();
 }
 
 /** One session's URL lookups: one search per variable and one asset listing, each shared by every reader. */

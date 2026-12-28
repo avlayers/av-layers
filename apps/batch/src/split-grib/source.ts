@@ -1,6 +1,7 @@
 import * as z from 'zod';
-import { isConvergenceLayer, MAX_GRID_CELLS, regularLatLonGridSchema, rotatedLatLonGridSchema, type ModelDefinition } from '@av/contracts';
+import { isConvergenceLayer, MAX_GRID_CELLS, regularLatLonGridSchema, rotatedLatLonGridSchema, sourceIntervalHours, type ModelDefinition } from '@av/contracts';
 import { AUX_SURFACE_UNITS, AUX_LEVEL_UNITS } from '@av/forecast/inputs';
+import { sourceWindowStart } from '../source.js';
 import { DEFAULT_NATIVE_MAPPING_DISTANCE_M } from './native-grid.js';
 import { assertSplitWeatherBindings, requiredAuxiliaryFields, selectConfiguredFields, type AuxiliaryRequirements } from '@av/forecast/direct-scalars';
 
@@ -164,3 +165,28 @@ export type SplitSource = ReturnType<typeof splitSource>;
 export const MAX_SPLIT_OBJECT_BYTES = 8 * 1024 * 1024;
 /** Identifies systematic reads to upstream operators, as ECCC's usage policy asks. */
 export const SPLIT_GRIB_USER_AGENT = 'av-layers-forecast (+https://github.com/avlayers/av-layers)';
+
+/** Preceding step needed to difference a trailing statistical window at `hour`, or `null` at a window start. */
+export function splitGribCompanionHour(source: SplitSource, hour: number): number | null {
+  const previousHour = hour - sourceIntervalHours(source.model.forecast, hour);
+  return previousHour > sourceWindowStart(source.model.forecast, hour) ? previousHour : null;
+}
+
+/** Fields whose trailing-window recovery also reads `splitGribCompanionHour`. */
+export function splitGribCompanionFields(source: SplitSource): {
+  readonly instantaneousFluxes: boolean;
+  readonly precipitationField: string | undefined;
+  readonly fields: readonly string[];
+} {
+  const instantaneousFluxes = source.specs[source.fields.sensibleHeatFlux]!.templateNumber === 0
+    && source.specs[source.fields.latentHeatFlux]!.templateNumber === 0;
+  const precipitationField = source.model.layers.includes('precip-rate') ? source.fields.precipitation : undefined;
+  return {
+    instantaneousFluxes,
+    precipitationField,
+    fields: [
+      ...(instantaneousFluxes ? [] : [source.fields.sensibleHeatFlux, source.fields.latentHeatFlux]),
+      ...(precipitationField ? [precipitationField] : [])
+    ]
+  };
+}

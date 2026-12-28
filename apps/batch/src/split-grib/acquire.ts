@@ -1,4 +1,4 @@
-import { MAX_SPLIT_OBJECT_BYTES, SPLIT_GRIB_USER_AGENT, type SplitGribNormalization, type SplitSource } from './source.js';
+import { MAX_SPLIT_OBJECT_BYTES, SPLIT_GRIB_USER_AGENT, splitGribCompanionFields, splitGribCompanionHour, type SplitGribNormalization, type SplitSource } from './source.js';
 import { copySourceIndices, sourceWindowStart } from '../source.js';
 import { recoverTrailingWindow } from '@av/forecast/intervals';
 import { createHash } from 'node:crypto';
@@ -557,22 +557,24 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
     hour: number,
     level: number | null = null,
     target?: { values: Float32Array; missing: Uint8Array },
-    indices?: Uint32Array
+    indices?: Uint32Array,
+    stageSignal?: AbortSignal
   ): Promise<{ readonly decoded: DecodedSplitGribField; readonly receipt: SplitGribObjectReceipt }> => {
     const selected = indices ?? (source.upstream.nativeGrid ? (await getNativeMapping()).indices : activeIndices);
     const url = splitGribFieldUrl(source, field, cycle, { hour, level, baseUrl });
-    await stager?.stage(field, hour, url);
+    await stager?.stage(field, hour, url, stageSignal);
     const location: SplitGribObjectLocation = { url, mirrors: mirrors.map(({ template, health }) => ({
       url: splitGribFieldUrl(source, field, cycle, { hour, level, urlTemplate: template }), mirror: health })) };
     const spec = source.specs[field]!;
     const normalization = spec.normalization;
     const native = source.upstream.nativeGrid;
     const coordinateLimit = native ? (field === native.latitude.field ? 90 : field === native.longitude.field ? 180 : null) : null;
+    const readSignal = stageSignal ? AbortSignal.any([signal, stageSignal]) : signal;
     const { decoded, compressedBytes, sha256, cacheHit } = await loadSplitGribField(
       location,
       options.cacheDir,
       stats,
-      { fetchImpl: options.fetchImpl, signal, readOnlyCache: options.readOnlyCache || Boolean(source.upstream.stac), offline: options.offline, timing: options.transferTiming, connection,
+      { fetchImpl: options.fetchImpl, signal: readSignal, readOnlyCache: options.readOnlyCache || Boolean(source.upstream.stac), offline: options.offline, timing: options.transferTiming, connection,
         countCacheHit: !stager?.fetched(url) },
       async bytes => {
         const decoded = await decodeSplitGribFieldAsync(source, bytes, selected, target, {
@@ -617,14 +619,15 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
 
   const getFluxField = (
     field: string,
-    hour: number
+    hour: number,
+    stageSignal?: AbortSignal
   ): Promise<{ readonly decoded: DecodedSplitGribField; readonly receipt: SplitGribObjectReceipt }> => {
     const key = `${field}:${hour}`;
     const existing = fluxCache.get(key);
     if (existing) {
       return existing;
     }
-    const pending = loadDecodedField(field, hour, null).catch(error => {
+    const pending = loadDecodedField(field, hour, null, undefined, undefined, stageSignal).catch(error => {
       fluxCache.delete(key);
       throw error;
     });
@@ -697,9 +700,8 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
     for (const key of fluxCache.keys()) if (!key.endsWith(`:${previousHour}`)) fluxCache.delete(key);
     const staticGeom = await getStaticGeometry();
     const levels = source.levels;
-    const instantaneousFluxes = source.specs[source.fields.sensibleHeatFlux]!.templateNumber === 0 &&
-      source.specs[source.fields.latentHeatFlux]!.templateNumber === 0;
-    const windowNeedsCompanion = previousHour > sourceWindowStart(source.model.forecast, hour);
+    const { instantaneousFluxes, precipitationField } = splitGribCompanionFields(source);
+    const windowNeedsCompanion = splitGribCompanionHour(source, hour) !== null;
     const fluxNeedsCompanion = !instantaneousFluxes && windowNeedsCompanion;
     const resetHours = source.model.forecast.statisticsResetHours;
     const retainCompanion = resetHours === null || hour % resetHours !== 0;
@@ -722,7 +724,6 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
     const halfLevelRequests = halfLevelW ? source.halfLevels.map(level => ({ field: halfLevelW.field, hour, level })) : [];
 
     const surfaceFields = [source.fields.surfacePressure, source.fields.temperature2m, source.fields.specificHumidity2m, source.fields.sensibleHeatFlux, source.fields.latentHeatFlux];
-    const precipitationField = source.model.layers.includes('precip-rate') ? source.fields.precipitation : undefined;
     const precipitationNeedsCompanion = Boolean(precipitationField) && windowNeedsCompanion;
     const precipitationRequests = precipitationField ? [
       { field: precipitationField, hour, level: null },
@@ -740,26 +741,33 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
       ...halfLevelRequests
     ];
     // MeteoSwiss: start every object of the frame at once, so the read slots fetch different objects while the queue
-    // below waits on one. The frame waits for its prefetch even when a load fails, so no write outlives it.
+    // below waits on one. On failure abort the frame's prefetch before awaiting it, so no write outlives the frame.
+    const frameAbort = stager ? new AbortController() : undefined;
     const staged = stager && Promise.allSettled(requests.map(({ field, hour, level }) =>
-      stager.stage(field, hour, splitGribFieldUrl(source, field, cycle, { hour, level, baseUrl }))));
-    const fields = await runConcurrent(requests, concurrency, request => {
-      const isStatisticalWindow = ((request.field === source.fields.sensibleHeatFlux || request.field === source.fields.latentHeatFlux) && !instantaneousFluxes) || request.field === precipitationField;
-      if (isStatisticalWindow && (request.hour === previousHour || retainCompanion)) {
-        return getFluxField(request.field, request.hour);
+      stager.stage(field, hour, splitGribFieldUrl(source, field, cycle, { hour, level, baseUrl }), frameAbort!.signal)
+        .catch(error => { frameAbort!.abort(error); throw error; })));
+    const fields = await runConcurrent(requests, concurrency, async request => {
+      try {
+        const isStatisticalWindow = ((request.field === source.fields.sensibleHeatFlux || request.field === source.fields.latentHeatFlux) && !instantaneousFluxes) || request.field === precipitationField;
+        if (isStatisticalWindow && (request.hour === previousHour || retainCompanion)) {
+          return await getFluxField(request.field, request.hour, frameAbort?.signal);
+        }
+        return await loadDecodedField(request.field, request.hour, request.level, auxiliaryTargets.get(`${request.field}:${request.level}`) ?? (target ? (() => {
+          if (request.field === source.fields.surfacePressure) return { values: target.surfacePressurePa, missing: target.missing.surfacePressure };
+          if (request.field === source.fields.temperature2m) return { values: target.temp2mK, missing: target.missing.temp2m };
+          if (request.field === source.fields.specificHumidity2m) return { values: target.specificHumidity2mKgKg, missing: target.missing.humidity2m };
+          if (request.field === source.fields.sensibleHeatFlux) return instantaneousFluxes ? { values: target.sensibleHeatFluxWm2, missing: target.missing.sensibleHeatFlux } : undefined;
+          if (request.field === source.fields.latentHeatFlux) return instantaneousFluxes ? { values: target.latentHeatFluxWm2, missing: target.missing.latentHeatFlux } : undefined;
+          if (request.field === precipitationField || request.field === halfLevelW?.field) return undefined;
+          const index = levels.indexOf(request.level!);
+          if (request.field === source.fields.height) return { values: target.hgtM[index]!, missing: target.missing.hgt[index]! };
+          return request.field === source.fields.temperature ? { values: target.tempK[index]!, missing: target.missing.temp[index]! }
+            : { values: target.pressurePa![index]!, missing: target.missing.pressure![index]! };
+        })() : undefined), undefined, frameAbort?.signal);
+      } catch (error) {
+        frameAbort?.abort(error);
+        throw error;
       }
-      return loadDecodedField(request.field, request.hour, request.level, auxiliaryTargets.get(`${request.field}:${request.level}`) ?? (target ? (() => {
-        if (request.field === source.fields.surfacePressure) return { values: target.surfacePressurePa, missing: target.missing.surfacePressure };
-        if (request.field === source.fields.temperature2m) return { values: target.temp2mK, missing: target.missing.temp2m };
-        if (request.field === source.fields.specificHumidity2m) return { values: target.specificHumidity2mKgKg, missing: target.missing.humidity2m };
-        if (request.field === source.fields.sensibleHeatFlux) return instantaneousFluxes ? { values: target.sensibleHeatFluxWm2, missing: target.missing.sensibleHeatFlux } : undefined;
-        if (request.field === source.fields.latentHeatFlux) return instantaneousFluxes ? { values: target.latentHeatFluxWm2, missing: target.missing.latentHeatFlux } : undefined;
-        if (request.field === precipitationField || request.field === halfLevelW?.field) return undefined;
-        const index = levels.indexOf(request.level!);
-        if (request.field === source.fields.height) return { values: target.hgtM[index]!, missing: target.missing.hgt[index]! };
-        return request.field === source.fields.temperature ? { values: target.tempK[index]!, missing: target.missing.temp[index]! }
-          : { values: target.pressurePa![index]!, missing: target.missing.pressure![index]! };
-      })() : undefined));
     }).finally(() => staged);
     const [psRes, t2mRes, qv2mRes, ashflCurr, alhflCurr] = fields;
     if (source.upstream.fields.specificHumidity2m.conversion === 'dewpoint-to-specific-humidity') {
