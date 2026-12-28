@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { chromium, type BrowserContext, type Page } from 'playwright';
+import { chromium, type BrowserContext, type Page, type Route } from 'playwright';
 import { DEM_PACK_ZOOM, DEM_TILES, isTerrain } from '../apps/preview/src/features/map/dem.js';
 import { groundPixels } from '../apps/preview/src/features/route/route-ground.js';
 import { encodeRoute } from '@av/client/route/model';
@@ -85,7 +85,7 @@ async function stubHosts(context: BrowserContext, own: readonly string[]): Promi
 // Two consecutive daylight hours on each of two days in Jalisco (UTC−6).
 const start = (17 + 24 - new Date().getUTCHours()) % 24 || 24;
 const data = await prepareFixtureData({ frameHours: [start, start + 1, start + 24, start + 25] });
-const stack = await startFixtureStack(data, undefined, true);
+const stack = await startFixtureStack(data, undefined, true, false);
 const args = process.platform === 'linux' ? ['--no-sandbox'] : undefined;
 // Playwright's Chromium, else installed Chrome, as `smoke:wind` does.
 const browser = values.chrome ? await chromium.launch({ executablePath: values.chrome, args })
@@ -93,6 +93,140 @@ const browser = values.chrome ? await chromium.launch({ executablePath: values.c
 /** A launch inside the framed area, and a route beside it. */
 const LAUNCH = { name: 'Launch', lat: 40, lon: -100 }, ROUTE = encodeRoute([{ lat: 40, lon: -100 }, { lat: 40.03, lon: -99.97 }]);
 const VIEW = 'lat=40&lon=-100&z=9.5';
+// Center of z12 tile (910, 1550) inside held z10 tile (227, 387) covering LAUNCH:
+// at z=14.9 on 1280×800, 2.5× tile span is 0.837 < 1.0 so firstParent(map) genuinely returns 12 (>= 11).
+const TERRAIN_3D_LON = (910.5 / 4096) * 360 - 180;
+const TERRAIN_3D_LAT = Math.atan(Math.sinh(Math.PI * (1 - (2 * 1550.5) / 4096))) * 180 / Math.PI;
+const TERRAIN_3D_VIEW = `lat=${TERRAIN_3D_LAT.toFixed(5)}&lon=${TERRAIN_3D_LON.toFixed(5)}&z=14.9&field=0&clouds=0&rain=0`;
+/** Deterministic North American timezone so bare opens land inside OFFLINE_PRODUCT.bounds on any host. */
+const TZ = 'America/Denver';
+
+const DEM_ORIGIN = DEM_TILES[0]!.slice(0, DEM_TILES[0]!.indexOf('{'));
+
+/** Waits until no new terrain resource entry arrives for `quietMs`, bounded by `maxMs`. */
+async function waitDemQuiet(page: Page, quietMs = 500, maxMs = 5_000): Promise<void> {
+  const deadline = Date.now() + maxMs;
+  const count = () => page.evaluate(prefix =>
+    performance.getEntriesByType('resource').filter(entry => entry.name.startsWith(prefix)).length,
+    DEM_ORIGIN
+  );
+  let last = await count(), stableAt = Date.now();
+  while (Date.now() < deadline) {
+    await page.waitForTimeout(150);
+    const next = await count();
+    if (next !== last) { last = next; stableAt = Date.now(); }
+    else if (Date.now() - stableAt >= quietMs) return;
+  }
+}
+
+/** Raises 3D terrain via `#terrain-toggle`, confirms it stays raised without `"3D unavailable"`, then returns to 2D. */
+async function check3DTerrainRaised(page: Page, beforeClick?: () => void): Promise<{ ok: boolean; z12Requested: boolean; detail: string }> {
+  const toggle = page.locator('#terrain-toggle');
+  await toggle.waitFor({ state: 'visible', timeout: 15_000 });
+  await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('#terrain-toggle')?.disabled, undefined, { timeout: 15_000 });
+  // Wait for initial 2D relief to finish climbing down to the held z10 tile before toggling 3D.
+  await page.waitForFunction(
+    url => performance.getEntriesByType('resource').some(entry => entry.name === url),
+    `${DEM_ORIGIN}10/227/387.webp`,
+    { timeout: 30_000 }
+  ).catch(() => {});
+  await waitDemQuiet(page);
+  beforeClick?.();
+  await page.evaluate(`(() => {
+    performance.clearResourceTimings();
+    const t0 = performance.now();
+    const log = [];
+    window.__terrain3dLog = log;
+    const record = () => {
+      const btn = document.querySelector('#terrain-toggle');
+      const hint = document.querySelector('#shortcut-hint');
+      const entry = '+' + Math.round(performance.now() - t0) + 'ms p=' + btn?.getAttribute('aria-pressed') + ' b=' + btn?.getAttribute('aria-busy') + ' h=' + (hint && !hint.hidden ? hint.textContent?.trim() : '');
+      if (log[log.length - 1] !== entry) log.push(entry);
+    };
+    const obs = new MutationObserver(record);
+    const btn = document.querySelector('#terrain-toggle');
+    const hint = document.querySelector('#shortcut-hint');
+    if (btn) obs.observe(btn, { attributes: true, childList: true, characterData: true, subtree: true });
+    if (hint) obs.observe(hint, { attributes: true, childList: true, characterData: true, subtree: true });
+    window.__terrain3dStop = () => obs.disconnect();
+    record();
+  })()`);
+  await toggle.click();
+  const raised = await page.locator('#terrain-toggle[aria-pressed="true"]:not([aria-busy])').waitFor({ timeout: 30_000 }).then(() => true, () => false);
+  const z12Requested = await page.evaluate(() =>
+    performance.getEntriesByType('resource').some(entry => entry.name.endsWith('/12/910/1550.webp'))
+  );
+  // Hold past any post-raise idle/moveend checks so a late failure would flatten the mesh.
+  await page.waitForTimeout(1_500);
+  const state = await page.evaluate(() => {
+    const win = window as unknown as { __terrain3dLog?: string[]; __terrain3dStop?: () => void };
+    win.__terrain3dStop?.();
+    const btn = document.querySelector<HTMLButtonElement>('#terrain-toggle');
+    const hint = document.querySelector<HTMLElement>('#shortcut-hint');
+    const trace = win.__terrain3dLog ?? [];
+    return {
+      pressed: btn?.getAttribute('aria-pressed') ?? null,
+      busy: btn?.getAttribute('aria-busy') ?? null,
+      label: btn?.textContent?.trim() ?? '',
+      hint: hint && !hint.hidden ? hint.textContent?.trim() ?? '' : '',
+      sawUnavailable: trace.some(entry => entry.includes('3D unavailable')),
+      trace
+    };
+  });
+  const ok = raised && state.pressed === 'true' && state.busy === null && !state.hint.includes('3D unavailable') && !state.sawUnavailable;
+  if (state.pressed === 'true') {
+    await toggle.click();
+    await page.locator('#terrain-toggle[aria-pressed="false"]').waitFor({ timeout: 10_000 }).catch(() => {});
+  }
+  return { ok, z12Requested, detail: JSON.stringify({ z12Requested, ...state }) };
+}
+
+/** Switches to a field in the Layers sheet offline and verifies non-empty rendered state and hover readout. */
+async function checkOfflineField(page: Page, field: string, label: string, pattern: RegExp): Promise<{ ok: boolean; detail: string }> {
+  await page.locator('#layers-open').click();
+  const tile = page.locator(`#layers-sheet button.layers-tile[data-field="${field}"]`);
+  await tile.waitFor({ state: 'visible', timeout: 10_000 });
+  const elsewhere = await tile.getAttribute('data-elsewhere');
+  await tile.click();
+  await page.locator('#layers-sheet').waitFor({ state: 'detached', timeout: 10_000 }).catch(() => {});
+  await page.waitForFunction(
+    expected => {
+      const btn = document.querySelector('#layers-open');
+      const status = document.querySelector('#frame-status');
+      const text = status?.textContent ?? '';
+      return btn?.getAttribute('aria-pressed') === 'true'
+        && (btn.getAttribute('aria-label') ?? '').includes(expected)
+        && status?.getAttribute('data-quality') !== 'none'
+        && !/Loading|unavailable|No forecast shown/i.test(text);
+    },
+    label,
+    { timeout: 20_000 }
+  ).catch(() => {});
+  await page.mouse.move(620, 380);
+  await page.mouse.move(640, 400);
+  const readoutMatched = await page.waitForFunction(
+    source => {
+      const el = document.querySelector<HTMLElement>('.map-readout:not([hidden]) .sh-hover-field');
+      return !!el && new RegExp(source).test(el.textContent?.trim() ?? '');
+    },
+    pattern.source,
+    { timeout: 10_000 }
+  ).then(() => true, () => false);
+  const snapshot = await page.evaluate(() => ({
+    buttonLabel: document.querySelector('#layers-open')?.getAttribute('aria-label') ?? '',
+    quality: document.querySelector('#frame-status')?.getAttribute('data-quality') ?? '',
+    frameStatus: document.querySelector('#frame-status')?.textContent?.trim() ?? '',
+    tileError: (() => { const el = document.querySelector<HTMLElement>('#tile-error'); return el && !el.hidden ? el.textContent?.trim() ?? '' : ''; })(),
+    readout: document.querySelector<HTMLElement>('.map-readout:not([hidden]) .sh-hover-field')?.textContent?.trim() ?? ''
+  }));
+  const ok = elsewhere === null
+    && snapshot.buttonLabel.includes(label)
+    && snapshot.quality !== 'none'
+    && !/Loading|unavailable|No forecast shown/i.test(snapshot.frameStatus)
+    && snapshot.tileError === ''
+    && readoutMatched;
+  return { ok, detail: JSON.stringify(snapshot) };
+}
 
 /** The turnpoint heights of the route's .xctsk download, opened at `url`. */
 async function xctskHeights(page: Page, url: string): Promise<number[]> {
@@ -135,7 +269,7 @@ try {
     await context.close();
   }
 
-  const plain = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
+  const plain = await browser.newContext({ viewport: { width: 1280, height: 800 }, timezoneId: TZ, serviceWorkers: 'block' });
   await stubHosts(plain, [stack.baseUrl, stack.apiUrl]);
   const plainPage = await plain.newPage();
   await plainPage.goto(stack.baseUrl);
@@ -189,7 +323,7 @@ try {
   await launches.close();
 
   // An iPhone-profile first visit (no navigator.connection): registers no worker and downloads no lazy precache.
-  const iphone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const iphone = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: TZ, hasTouch: true, isMobile: true });
   await stubHosts(iphone, [stack.baseUrl, stack.apiUrl]);
   await iphone.addInitScript('Object.defineProperty(navigator, "connection", { configurable: true, value: undefined });');
   const iphoneRequests: string[] = [];
@@ -226,7 +360,7 @@ try {
   // A browser tab without a pack on Wi-Fi. Each open is a new page after the last one closed, as a pilot's morning open is.
   const index = join(stack.outDir!, 'index.html'), sw = join(stack.outDir!, 'sw.js');
   const shipped = { index: await readFile(index, 'utf8'), sw: await readFile(sw, 'utf8') };
-  const tab = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const tab = await browser.newContext({ viewport: { width: 1280, height: 800 }, timezoneId: TZ });
   await stubHosts(tab, [stack.baseUrl, stack.apiUrl]);
   await tab.addInitScript(() => {
     Object.defineProperty(navigator, 'connection', { configurable: true, value: { type: 'wifi' } });
@@ -270,7 +404,7 @@ try {
   await writeFile(index, shipped.index);
   await writeFile(sw, shipped.sw);
 
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, timezoneId: TZ });
   await stubHosts(context, [stack.baseUrl, stack.apiUrl]);
   const page = await context.newPage();
   const errors: string[] = [];
@@ -381,8 +515,45 @@ try {
   const online = await xctskHeights(page, `${stack.baseUrl}/?${VIEW}&route=${ROUTE}`);
   check('a route downloads with its ground heights', online.length === 2 && online.every(height => height === GROUND_M), JSON.stringify(online));
 
-  // Playwright can serve a routed fixture even offline. Reject terrain network misses through the export.
+  // Degraded online 3D terrain (1-bar / z11+ 404): firstParent >= 11 requests z12, hits 404, recovers cleanly via z10.
   const terrainUrl = (url: URL) => isTerrain(url.href);
+  const highDemZooms: number[] = [];
+  const degradedTerrain = (route: Route) => {
+    const match = /\/(\d+)\/\d+\/\d+\.webp$/.exec(route.request().url());
+    const z = match ? Number(match[1]) : 0;
+    const headers = { 'access-control-allow-origin': '*', 'cache-control': 'no-store' };
+    if (z >= 11) {
+      highDemZooms.push(z);
+      return route.fulfill({ status: 404, headers, body: '' });
+    }
+    return route.fulfill({ headers, contentType: 'image/webp', body: TERRAIN });
+  };
+  await context.route(terrainUrl, degradedTerrain);
+  try {
+    await page.goto(`${stack.baseUrl}/?${TERRAIN_3D_VIEW}`);
+    // Warm this page's WebGL2 terrain shaders and cpu-lift-host module once (flat() removes MESH completely)
+    // so cold SwiftShader shader compilation on CPU-only CI runners does not trip terrain-view's 5 s prepare timer.
+    const warmTerrain = page.locator('#terrain-toggle');
+    await warmTerrain.waitFor({ state: 'visible', timeout: 15_000 });
+    await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('#terrain-toggle')?.disabled, undefined, { timeout: 15_000 });
+    await warmTerrain.click();
+    await page.waitForFunction(() => document.querySelector('#terrain-toggle')?.getAttribute('aria-busy') !== 'true', undefined, { timeout: 20_000 }).catch(() => {});
+    if (await warmTerrain.getAttribute('aria-pressed') === 'true') {
+      await warmTerrain.click();
+      await page.locator('#terrain-toggle[aria-pressed="false"]').waitFor({ timeout: 10_000 }).catch(() => {});
+    }
+    const degraded3d = await check3DTerrainRaised(page, () => { highDemZooms.length = 0; });
+    const hitZ12First = highDemZooms[0] === 12 && degraded3d.z12Requested;
+    check('3D terrain stays raised online when z11+ DEM returns 404 (firstParent >= 11)', degraded3d.ok && hitZ12First, `z11+=[${highDemZooms.join(',')}] ${degraded3d.detail}`);
+  } finally {
+    await context.unroute(terrainUrl, degradedTerrain);
+  }
+
+  // Return to the framed view before going offline so reload starts on the held area.
+  await page.goto(`${stack.baseUrl}/?${VIEW}`);
+  await presented(page);
+
+  // Playwright can serve a routed fixture even offline. Reject terrain network misses through the export.
   await context.route(terrainUrl, route => route.abort('internetdisconnected'));
   await context.setOffline(true);
   const worker = context.serviceWorkers()[0];
@@ -395,17 +566,62 @@ try {
   check('Settings opens offline', await page.locator('#settings-sheet').waitFor({ timeout: 10_000 }).then(() => true, () => false));
   await page.keyboard.press('Escape');
   await page.locator('#settings-sheet').waitFor({ state: 'detached', timeout: 5_000 }).catch(() => {});
+  // Offline Cloud cover and Visibility render real stored chunks with valid hover readouts.
+  const cloudOffline = await checkOfflineField(page, 'cloud-cover-total', 'Cloud cover', /\d+\s*%/);
+  check('Cloud cover renders non-empty offline', cloudOffline.ok, cloudOffline.detail);
+  const visOffline = await checkOfflineField(page, 'visibility', 'Visibility', /\d+(?:\.\d+)?\s*(?:km|m|mi)/);
+  check('Visibility renders non-empty offline', visOffline.ok, visOffline.detail);
+  // XC Reach offline honesty: selectable on stored builds (#1693) and surfaces visible offline notice when XC tiles are absent.
+  await page.locator('#layers-open').click();
+  const xcTile = page.locator('#layers-sheet button.layers-tile[data-field="xc-distance"]');
+  await xcTile.waitFor({ state: 'visible', timeout: 10_000 });
+  const xcElsewhere = await xcTile.getAttribute('data-elsewhere') !== null;
+  await xcTile.click();
+  await page.locator('#tile-error:not([hidden])').waitFor({ timeout: 10_000 }).catch(() => {});
+  const xcOfflineState = await page.evaluate(() => ({
+    tileError: (() => { const el = document.querySelector<HTMLElement>('#tile-error'); return el && !el.hidden ? el.textContent?.trim() ?? '' : ''; })(),
+    frameStatus: document.querySelector('#frame-status')?.textContent?.trim() ?? ''
+  }));
+  check('XC Reach shows honest offline state', !xcElsewhere && xcOfflineState.tileError === 'Offline: XC reach unavailable' && xcOfflineState.frameStatus.includes('Offline: XC reach unavailable'), JSON.stringify({ xcElsewhere, ...xcOfflineState }));
+  // Restore Lift before subsequent checks.
+  await page.locator('#layer-picker button[data-field="lift"]').click();
+  await page.locator('#tile-error[hidden]').waitFor({ state: 'attached', timeout: 10_000 }).catch(() => {});
   // Terrain finer than the area holds reads as missing, so the map climbs to the held tile under it; elsewhere the failure stands.
   const terrain = await page.evaluate(async ({ template, points }) => Promise.all(points.map(async ([z, lat, lon]) => {
     const n = 2 ** z, x = Math.floor((lon + 180) / 360 * n), y = Math.floor((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * n);
     return (await fetch(template.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y))).catch(() => null))?.status ?? 0;
   })), { template: DEM_TILES[0]!, points: [[DEM_PACK_ZOOM, LAUNCH.lat, LAUNCH.lon], [DEM_PACK_ZOOM + 2, LAUNCH.lat, LAUNCH.lon], [18, LAUNCH.lat, LAUNCH.lon], [DEM_PACK_ZOOM, 0, 0], [DEM_PACK_ZOOM + 2, 0, 0]] });
   check('terrain past the held zoom reads as missing offline', JSON.stringify(terrain) === '[200,404,404,0,0]', JSON.stringify(terrain));
-  // The saved launch's point card and Windgram, from the device.
+  // Non-vacuous z13+ 3D terrain offline under real firstParent >= 11 geometry:
+  // clamps offline firstParent to DEM_PACK_ZOOM (no z12 404 request) and stays raised without "3D unavailable".
+  await page.goto(`${stack.baseUrl}/?${TERRAIN_3D_VIEW}`);
+  const offline3d = await check3DTerrainRaised(page);
+  check('3D terrain stays raised offline at z14.9 (firstParent >= 11)', offline3d.ok && !offline3d.z12Requested, offline3d.detail);
+  // The saved launch's point card, Snowglobe 3D, and Windgram, from the device.
   await page.goto(`${stack.baseUrl}/?${VIEW}&site=${LAUNCH.lat.toFixed(5)},${LAUNCH.lon.toFixed(5)}`);
   await presented(page);
   const card = await page.locator('#point-summary .point-line').first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
   check('a saved launch\'s point card opens offline', launchHeld && card && await page.locator('.point-summary-failed').count() === 0);
+  // Open Snowglobe 3D offline from the point card, verify DEM canvas renders with no terrain error, and close cleanly.
+  await page.locator('#point-summary .point-more > summary').click();
+  await page.locator('#point-summary [data-point-action="snowglobe"]').click();
+  const sgCanvas = page.locator('#snowglobe-view canvas.sg-canvas');
+  const sgOpen = await sgCanvas.waitFor({ state: 'visible', timeout: 15_000 }).then(() => true, () => false);
+  const sgSettled = await page.locator('#snowglobe-view .sg-status').waitFor({ state: 'detached', timeout: 30_000 }).then(() => true, () => false);
+  const sgTerrainDrawn = await page.locator('#snowglobe-view .sg-compass:not([hidden])').first().waitFor({ state: 'visible', timeout: 45_000 }).then(() => true, () => false);
+  const sgState = await page.evaluate(() => {
+    const canvas = document.querySelector<HTMLCanvasElement>('#snowglobe-view canvas.sg-canvas');
+    const box = canvas?.getBoundingClientRect();
+    return {
+      width: Math.round(box?.width ?? 0),
+      height: Math.round(box?.height ?? 0),
+      terrainError: document.querySelector('#snowglobe-view .sg-error')?.textContent?.trim() ?? '',
+      offlineBadge: !!document.querySelector('#snowglobe-view .sg-offline')
+    };
+  });
+  await page.locator('#snowglobe-view .sg-back').click();
+  const sgClosed = await page.locator('#snowglobe-view').waitFor({ state: 'detached', timeout: 10_000 }).then(() => true, () => false);
+  check('Snowglobe 3D renders DEM terrain offline and closes cleanly', sgOpen && sgSettled && sgTerrainDrawn && sgState.width > 100 && sgState.height > 100 && sgState.terrainError === '' && sgState.offlineBadge && sgClosed, JSON.stringify({ sgOpen, sgSettled, sgTerrainDrawn, sgClosed, ...sgState }));
   await page.locator('#point-summary [data-point-action="windgram"]').first().click().catch(() => {});
   const windgram = await page.locator('#point-body .av-point-series').first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
   check('its Windgram draws offline', launchHeld && windgram && await page.locator('#point-card .point-status').isHidden(), await page.locator('#point-card .point-status').textContent() ?? '');
@@ -413,6 +629,24 @@ try {
   // The route's .xctsk offline: the ground under it comes from the terrain the area holds.
   const offline = await xctskHeights(page, `${stack.baseUrl}/?${VIEW}&route=${ROUTE}`).catch((error: unknown) => [String(error)]);
   check('a route inside the area downloads offline with its ground heights', offline.length === 2 && offline.every(height => height === GROUND_M), JSON.stringify(offline));
+  // Online-only route actions offline: Suggest (/route-estimate) is disabled and Wave (/transect) shows visible Offline status.
+  const routeReady = await page.locator('#route-more > summary').waitFor({ state: 'visible', timeout: 30_000 }).then(() => true, () => false);
+  let suggestDisabled = false;
+  let waveText: string | null = '';
+  if (routeReady) {
+    await page.locator('#route-more > summary').click();
+    const suggestBtn = page.locator('#route-more button[title="Suggest XC route"]');
+    await suggestBtn.waitFor({ state: 'visible', timeout: 5_000 });
+    suggestDisabled = await suggestBtn.isDisabled();
+    await page.locator('#route-more > summary').click();
+    await page.locator('#route-more:not([open])').waitFor({ state: 'attached', timeout: 5_000 }).catch(() => {});
+    await page.locator('.route-mode button', { hasText: 'Wave' }).click();
+    const waveOffline = page.locator('.route-profile.wave-empty[role="status"]');
+    waveText = await waveOffline.waitFor({ state: 'visible', timeout: 10_000 }).then(() => waveOffline.textContent(), () => '');
+    await page.locator('.route-mode button', { hasText: 'XC' }).click();
+  }
+  check('Route Suggest (/route-estimate) is honestly disabled offline', routeReady && suggestDisabled);
+  check('Wave transect (/transect) shows visible Offline status', routeReady && waveText?.trim() === 'Offline', JSON.stringify(waveText?.trim() ?? ''));
   if (process.env.SMOKE_SHOTS) await page.screenshot({ path: join(process.env.SMOKE_SHOTS, 'packs-offline.png') });
   // A download that stopped half way: the run is not whole and lacks its last hour, and what is stored of it still draws.
   // A string: the bundler's helpers do not exist in the page.
