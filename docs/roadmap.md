@@ -12,12 +12,10 @@ should help.
 | [P0 · Launch blockers](https://github.com/avlayers/av-layers/issues?q=is%3Aissue+is%3Aopen+label%3A%22P0%3Alaunch-blocker%22) | Correct XC estimates, airspace limits and hazard flags. Reach the app from the bare domain. |
 | [P1 · Pre-launch](https://github.com/avlayers/av-layers/issues?q=is%3Aissue+is%3Aopen+label%3A%22P1%3Apre-launch%22) | Keep routes, offline packs, shared links and MCP answers on the right forecast and hazard rules. Compare both web apps. |
 
-The public entry point is [www.windmark.app](https://www.windmark.app/), with v1
-at `/` and the redesign, v2, at `/v2/`.
 [The comparison](https://github.com/avlayers/av-layers/issues/1583) informs the
-owner's choice of default; [the swap](swap.md#before-the-swap) lists what v2 still needs.
-[Apex routing](https://github.com/avlayers/av-layers/issues/691) tracks bare-domain
-links.
+owner's choice of default; [the swap](swap.md#before-the-swap) lists what v2
+still needs. [Apex routing](https://github.com/avlayers/av-layers/issues/691)
+tracks bare-domain links.
 
 ## Next
 

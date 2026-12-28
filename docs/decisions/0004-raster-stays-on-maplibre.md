@@ -10,13 +10,12 @@ numeric fields on the GPU and CPU.
 
 ## Context
 
-The lift and rain rasters run through a home-grown pipeline: the
-`features/raster/` overlay and overview, the palette remap worker
-(`tile-remap*`), the raster budget and crop, and `@av/client`'s raster tile
-transport with its request scheduler and preparation budget. deck.gl's
-`TileLayer` offers caching, request throttling and parent-tile fallback, and
-the plan proposed moving the raster onto it, ideally drawing value-encoded tiles
-so one shader colours them per theme.
+The lift and rain rasters run through a home-grown pipeline: an overlay and
+overview, a palette remap worker, the raster budget and crop, and `@av/client`'s
+raster tile transport with its request scheduler and preparation budget.
+deck.gl's `TileLayer` offers caching, request throttling and parent-tile
+fallback, and the plan proposed moving the raster onto it, ideally drawing
+value-encoded tiles so one shader colours them per theme.
 
 The owner chose one pull request with no new published files. Without value
 tiles a deck.gl layer would still need the palette lookup on the GPU, and it

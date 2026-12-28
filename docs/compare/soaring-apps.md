@@ -25,7 +25,7 @@ Sources: [skysight.io](https://skysight.io/),
 
 A web map for soaring pilots since 2005: top of usable lift, thermal strength, cloud base, a three-colour
 XC Potential, time-height charts (PointCast), Skew-T, a table that compares models, and cross-sections
-along a route. The next hours open without an account.
+along a route.
 
 **Choose XC Skies** for HRRR every hour in the US, ICON-D2 and AROME in Europe, radiosondes, and earlier
 runs over the PointCast.
@@ -39,9 +39,9 @@ Sources: [xcskies.com](https://xcskies.com/),
 
 ## Airmass
 
-A web app for soaring and general aviation, public since October 2026: ridge lift on 30 m terrain, its
-own lee-wave model, convergence, rough air, XC speed and distance for your glider, a 3D view of thermals,
-and launches coloured by the wind of the hour. Pro adds days, ridge, wave, convergence and XC.
+A web app for soaring and general aviation, public since October 2026: ridge lift on 30 m terrain, its own
+lee-wave model, convergence, rough air, XC speed and distance for your glider, a 3D view of thermals, and
+launches coloured by the wind of the hour.
 
 **Choose Airmass** for ridge and wave maps, XC speed from your polar, ECMWF 9 km, live glider traffic, and
 task files for SeeYou, XCSoar, LXNAV and FLARM as well as XCTrack.

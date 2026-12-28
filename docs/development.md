@@ -28,16 +28,12 @@ broken, stop the servers and delete `output/offline-fixture` and `.wrangler/fixt
 
 ## Build a real forecast
 
-[Import terrain](../apps/batch/src/terrain/README.md#import-a-dataset) once, then:
+[Import terrain](../apps/batch/src/terrain/README.md#import-a-dataset) once and run
+[`pnpm forecast`](../apps/batch/README.md). Then open the result:
 
 ```sh
-AV_NUMERIC_WIND=true pnpm forecast --model gfs --out output --cache-dir .cache/gfs \
-  --terrain-catalog-ref output/terrain-catalog-ref.json --terrain-store-dir .cache/terrain
 pnpm sample-preview --manifest output/builds/gfs/BUILD_ID/manifest.json
 ```
-
-The map needs `AV_NUMERIC_WIND=true`, which hosted builds always set. Without
-`--terrain-store-dir`, terrain comes from R2. [`--cycle`](reference.md#batch-cli) picks a run.
 
 Before a long build, estimate its storage and memory, or fetch and check a single frame:
 
@@ -46,14 +42,7 @@ pnpm capacity --model icon-eu
 pnpm input:proof --model icon-eu --cache-dir .cache/icon-eu
 ```
 
-A WRF model reads the store of an av-wrf run:
-
-```sh
-pnpm input:proof --model av-wrf --cycle 2026-11-13T00:00:00Z \
-  --source-store-dir ../av-wrf/output/forecast-20261113/store
-```
-
-Without `--source-store-dir`, it reads the [published runs](../apps/batch/src/wrf-zarr/README.md).
+A WRF model [reads the store of an av-wrf run](../apps/batch/src/wrf-zarr/README.md).
 
 ## Tests and builds
 
@@ -76,8 +65,9 @@ Without `--source-store-dir`, it reads the [published runs](../apps/batch/src/wr
 `pnpm format` fixes formatting. `pnpm docs:generate` rewrites the [reference](reference.md)
 after a change to an API schema, a model or a CLI option.
 
-CI runs these for a pull request, with the [scrub benchmark](preview-performance.md) and the
-Python tests. The checks of v2 [hold nothing up](swap.md) while v1 is in front.
+For a pull request CI runs all but `smoke:lift-map` and `health`, with the [scrub
+benchmark](preview-performance.md) and the Python tests. The checks of v2 [hold nothing
+up](swap.md) while v1 is in front.
 
 For a change of structure, compare with a checkout of `main`:
 

@@ -44,8 +44,8 @@ zod gets in: import contract schemas from `@av/contracts/zod`.
 
 The layers of v1 lease memory from one `PreparationBudget`, halved on devices that report
 4 GiB or less. The hour on screen has a part reserved, and gives way last. One scheduler
-runs the requests and keeps lanes free for what the pilot looks at. The limits of v2 are in
-its [feed](../packages/feed/README.md).
+runs the requests and keeps lanes free for what the pilot looks at. v2 sets its limits in
+`connectServer`.
 
 ## Measure
 

@@ -10,11 +10,9 @@ Without `--source-store-dir` it reads the private R2 bucket. A named `--cycle` r
 that run's receipt, even one withheld from the latest pointer; without it the newest
 run counts.
 
-The [store schema](../../../../packages/contracts/schemas/wrf-zarr-v3.schema.json) sets
-field names, units and codecs. The receipt of a run lists every object with its
-checksum and names the parent run. Winds are already relative to true north. Fluxes and
-rain are averaged over each output interval, and a missing part leaves the interval
-missing.
+The [store schema](../../../../packages/contracts/schemas/wrf-zarr-v3.schema.json)
+sets field names, units and codecs. The receipt of a run lists every object with its
+checksum and names the parent run. Winds are already relative to true north.
 
 `av-wrf` [announces its runs](../../../../docs/extensions.md#publish-an-external-cycle)
 to the hosted build. To stage one by hand, give the `publish_origin_utc` of its

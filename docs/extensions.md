@@ -33,8 +33,7 @@ Nothing asks for these:
 - **Archive:** a land point in `MODEL_LAND_PROBES`, unless the middle of the grid is on
   land.
 
-All coverage masks stay in the memory of the API, whose cache budget is full. A new region
-needs [room there](serving-budgets.md#memory) first.
+A new region needs [room for its masks](serving-budgets.md#memory) in the API.
 
 Turn on monitoring once the model publishes cleanly in production.
 
@@ -56,9 +55,9 @@ Turn on monitoring once the model publishes cleanly in production.
    [rename its capability](#change-an-on-disk-format-or-descriptor).
 2. Declare inputs and parameters with the methods in `@av/contracts`, and write the
    calculation in its domain package. `@av/forecast` feeds it the native fields.
-3. For a map layer, give it an encoding in `FIELD_ENCODINGS`. In v1 add it to
-   `EXTRA_LAYERS` and `FIELD_GLYPHS`. In v2 follow
-   [Add a map layer](../apps/web/README.md#add-a-map-layer).
+3. For a map layer, give it an encoding in `FIELD_ENCODINGS`, then follow the steps of
+   [v1](../apps/preview/README.md#add-a-map-layer) and
+   [v2](../apps/web/README.md#add-a-map-layer).
 4. Enable it in the model configuration. The digest of each changed model moves, and a
    build publishes only while the deployed API has the same one.
 5. Check [serving budgets](serving-budgets.md), then run `pnpm capacity`,

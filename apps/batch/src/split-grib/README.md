@@ -7,9 +7,6 @@ variable, and returns model-level or pressure-level columns.
 pnpm input:proof --model icon-eu    # reads every configured field at one cell
 ```
 
-Without `--cycle` the newest complete run counts. A named one waits up to 40 min for
-late files.
-
 Each message has to match the configured parameter, level and time window before its
 values count. Winds come back relative to true north, and rain as the rate over the
 last interval of the run.

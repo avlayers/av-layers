@@ -21,10 +21,8 @@ composites stop at `z14` (`z8` for MODIS) and return `404` over open water.
   (`2,400 req / 60 s` per client IPv4 or IPv6 `/64`). The forecast API bundle,
   routes, and memory pools stay isolated from external tile traffic.
 - The Worker compiles a priority-ordered table of `SatelliteRule` entries (`mode
-  × zoom × GeoBBox`), configured through environment presets
-  (`MAPTILER_API_KEY`, `MAPBOX_ACCESS_TOKEN`, `LINZ_API_KEY`,
-  `CDSE_WMTS_INSTANCE_ID`, `SATELLITE_TILE_URL`, `SATELLITE_SEASONAL_URL`,
-  `AV_REGIONAL_ORTHO`, `AV_SEASONAL_PRESET`) or a schema-validated
+  × zoom × GeoBBox`), configured through [environment
+  presets](../../apps/tiles/README.md#environment-presets) or a schema-validated
   `SATELLITE_CONFIG` JSON object referencing Worker secrets via `keyEnv`.
   Upstream URLs and redirects (`<= 2` hops) are validated against HTTPS and
   public-host rules.

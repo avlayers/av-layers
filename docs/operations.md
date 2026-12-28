@@ -124,7 +124,8 @@ deploys, unless production already serves its commit or a later one.
 5. The live app is checked against the new API.
 6. Pages is promoted and checked. A failure restores Pages, then the API. If Pages cannot be
    restored, the new API stays.
-7. The [MCP Worker](../apps/mcp/README.md#deploy) deploys. A failure leaves the rest in place.
+7. The [MCP Worker](../apps/mcp/README.md#deploy) deploys and answers test calls. A failure
+   rolls it back where possible and leaves the rest in place.
 
 In production a fault opens an issue for the pusher, and the next good deploy closes it:
 

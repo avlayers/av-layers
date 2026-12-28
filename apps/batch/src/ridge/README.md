@@ -17,10 +17,10 @@ the client's decoder test reads. After a change of the terrain pin, rerun
 
 ## File format
 
-A tile is a 64-byte little-endian header (`ridge.HEADER`), then one deflate-raw stream of
-four planes in order, each row-major at its own size: E50 and N50 at 512², relief at 128²
-and RIX at 32². A coarser plane's pixel is the block mean of the full-resolution pixels it
-covers.
+A tile (`AVRG`, format 2) is a 64-byte little-endian header (`ridge.HEADER`), then one
+deflate-raw stream of four planes in order, each row-major at its own size: E50 and N50
+at 512², relief at 128² and RIX at 32². A coarser plane's pixel is the block mean of the
+full-resolution pixels it covers.
 
 Each byte is an int8 code minus the prediction left + up − upper-left, wrapping mod 256,
 where outside the plane reads 0. `ridge._unpredict` inverts it. A `w/U` code is

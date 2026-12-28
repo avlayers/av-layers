@@ -1,7 +1,7 @@
 # AV Layers and Windy
 
 Windy maps the world's weather, with a free thermal-top layer and soundings. AV Layers maps
-soaring. Checked 2026-12-28; [all tools](README.md).
+soaring. Checked 2026-12-28; [all tools](README.md), [prices](README.md#cost).
 
 **Choose AV Layers** for climb strength, stars through the day, your launch's wind fit, a route with
 XCTrack export, and forecasts that work offline.
@@ -43,7 +43,6 @@ and [Windy](https://www.windy.com/?ccl,-44.850,168.950,10).
 
 - **Fine models:** AROME-HD 1.3 km, UKV 2 km, ICON-D2 2.2 km, ALADIN 2.3 km, HRDPS and AROME 2.5 km,
   RRFS and HRRR 3 km. None finer than ECMWF 9 km over New Zealand
-- **Free:** 5 days, 3-hourly. **Premium:** 15 days, hourly
 - **Launches:** 12,100+ paragliding spots
 - **Route:** an elevation profile, and with Premium VFR, IFR and Airgram
 - **Plugins:** airspace, on web and mobile after login, and SoarCalc, SoarCast, flyXC soundings and

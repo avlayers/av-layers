@@ -54,9 +54,5 @@ charges, so use zone rate limiting on both domains against floods.
 
 ## Deploy
 
-The [deploy workflow](../../docs/operations.md#deploy-the-api-and-clients) releases
-this Worker after the API and the app, then calls its tools. A failure rolls it
-back where possible and leaves the rest of the release in place. In production it
-also opens an issue, which the next good deploy closes.
-
+[Operations](../../docs/operations.md#deploy-the-api-and-clients) releases it last.
 Production is `mcp.windmark.app`, staging `mcp-staging.windmark.app`.

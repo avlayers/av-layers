@@ -42,12 +42,12 @@ Test centres: Alps (Interlaken `46.65, 8.00`), Northern Virginia (Woodstock
 
 ## Regional pack totals
 
-Actual stored bytes sum per-chunk `deflate-raw` map tiles (IndexedDB),
-uncapped uncompressed route packs (Cache Storage), and one centre point
-forecast (uncompressed JSON in IndexedDB). Current estimates come from
-the estimator (`STORED_RATIO = 0.3`, `POINT_FRAME_BYTES = 5_600`,
-`MAX_ROUTE_PACKS = 240`). XC and z8 launch tiles are listed separately as
-prospective additions.
+Actual stored bytes sum per-chunk `deflate-raw` map tiles (IndexedDB), uncapped
+uncompressed route packs (Cache Storage), and one centre point forecast
+(uncompressed JSON in IndexedDB). Estimates are those before
+[#1717](https://github.com/avlayers/av-layers/pull/1717) (`STORED_RATIO = 0.3`,
+`POINT_FRAME_BYTES = 5_600`, `MAX_ROUTE_PACKS = 240`). XC and z8 launch tiles
+are listed separately as prospective additions.
 
 | Pack | Models | Tile wire MB | Tile IDB MB | Route raw MB | Route `deflate` MB | Point MB | Actual MB | Est. MB | Est. delta | XC MB | Launch MB |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -148,8 +148,9 @@ per-frame chunks.
 
 ## Route packs (`#1692`)
 
-`route-pack?version=2` responses are stored uncompressed in Cache Storage.
-Eight of fourteen model×150 km combinations exceed `MAX_ROUTE_PACKS = 240`,
+`route-pack?version=2` responses were stored uncompressed in Cache Storage
+before [#1717](https://github.com/avlayers/av-layers/pull/1717). Eight of
+fourteen model×150 km combinations exceeded `MAX_ROUTE_PACKS = 240`,
 omitting days and causing the estimator to report `0` bytes for every
 omitted day while withholding `whole: true`.
 
@@ -331,16 +332,14 @@ coverage-completion and safety-layer scoring**:
 
 - **Global slot**: always retain the finest global model (`gfs`) for 168 h
   outlook and global `visibility`.
-- **Safety-layer priority**: rank overlapping regional models with
-  `visibility`, `cloud-cover-low`, and `bl-convergence` ahead of finer
-  continental models that omit them. In CONUS/NOVA this places `rrfs` ahead of
-  `hrdps`, dropping `hrdps` (−28.7% on NOVA 150 km) while retaining regional
-  `visibility`, `storm-level` lightning (`LIGHTNING_MODELS`,
-  `packages/contracts/src/model-options.ts:137`), `cloud-cover-low`, and
-  `bl-convergence` even if another sub-3 km WRF domain is added. Trade-off:
-  `wrf-va-1km` has `"forcingModel": "rrfs"` (`model-options.ts:109`) and runs
-  1×/day (12Z), so dropping `hrdps` removes the only independent ECCC GEM
-  mesoscale core in NOVA and leaves `wrf-va-1km + rrfs + gfs` 100%
+- **Safety-layer priority**: rank overlapping regional models with `visibility`,
+  `cloud-cover-low`, and `bl-convergence` ahead of finer continental models that
+  omit them. In CONUS/NOVA this places `rrfs` ahead of `hrdps`, dropping `hrdps`
+  (−28.7% on NOVA 150 km) while retaining regional `visibility`, `storm-level`
+  lightning (`LIGHTNING_MODELS`), `cloud-cover-low`, and `bl-convergence` even
+  if another sub-3 km WRF domain is added. Trade-off: `wrf-va-1km` is forced by
+  `rrfs` and runs 1×/day (12Z), so dropping `hrdps` removes the only independent
+  ECCC GEM mesoscale core in NOVA and leaves `wrf-va-1km + rrfs + gfs` 100%
   NOAA/NCEP-forced. Outside the curved CONUS Lambert footprint of `rrfs` (whose
   northern edge drops below ~`50.5°N` in BC and ~`48.8°N` in Quebec, leaving
   sites such as Gaspé outside `rrfs`), `hrdps` remains the sole regional pick.

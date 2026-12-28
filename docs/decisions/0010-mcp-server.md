@@ -29,10 +29,6 @@ anyone can spend the owner's Cloudflare bill.
   charged at least one unit for them.
 - Cloudflare has no hard spend cap: requests that reach no tool need a WAF
   rate-limiting rule and a billing alert on the account.
-- Hosted assistants share their platform's addresses, so their users share one
-  address's day share and rate limit.
-- A call holds its most units before it runs, so a caller near its share is
-  refused a little early.
 - Answers use model ground; terrain-corrected heights wait for a server DEM
   decoder.
 

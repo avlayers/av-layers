@@ -192,7 +192,7 @@ Only RRFS forecasts lightning, so only RRFS has levels 1 and 3. CAPE is that of 
 parcel where the model publishes it.
 
 Bolts are [scored against lightning](research/storm-bolts.md) for GFS and RRFS over the eastern US
-in summer. About 1 in 5 has a flash nearby.
+in summer.
 
 ## Glide reach
 

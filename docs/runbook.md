@@ -7,7 +7,7 @@ What to do when production breaks. [Operations](operations.md) has the details.
 1. Revert the bad commit on `main`. That redeploys the app and the API together.
 2. If the app can't wait, open Cloudflare **Workers & Pages → the Pages project → Deployments**
    and choose **Rollback** on the last good one. The next Deploy run replaces it, from a push, by
-   hand, or by an airspace release (Mondays, from 2027-01-13), so merge the revert first.
+   hand, or by an [airspace release](operations.md#airspace-data), so merge the revert first.
 3. If only the API is bad and its deploy has not
    [rolled it back](operations.md#deploy-the-api-and-clients), do that from `apps/api`, with
    `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set:
@@ -75,11 +75,7 @@ once the fault is fixed.
 
 If the model is current but its launch list, XC reach or multi-hour downloads are missing, the
 job for the [files after publication](operations.md#files-after-publication) failed or is still
-running. Start it again:
-
-```sh
-gh workflow run forecast-series.yml --ref main -f environment=production -f model=gfs
-```
+running. Start it again.
 
 ## A forecast refuses the deployed API
 

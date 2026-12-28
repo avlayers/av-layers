@@ -55,9 +55,7 @@ import each other.
 
 ## Build and storage
 
-The [model configuration](../packages/contracts/config/models.json) owns each model's
-source, grid, coverage, fields, forecast window and parallelism. Frame hours, shard counts
-and map ends follow from it.
+[Contracts](../packages/contracts/README.md) hold the configuration of every model.
 
 ```mermaid
 flowchart TB

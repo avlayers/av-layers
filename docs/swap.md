@@ -21,10 +21,10 @@ the whole repository, so those errors in v2 do stop a deploy.
 
 ## Home screen
 
-v2 installs from `/v2/` as an app of its own, `Windmark v2`, beside v1. The service worker at
-`/` keeps a copy of v2 from the first visit, so it opens offline too. Where v1 is installed,
-Chrome has the installation of v2 only in its menu. On an iPhone each icon has its own
-storage, so they do not share saved places.
+v2 installs from `/v2/` as an app of its own, `Windmark v2`, beside v1. The [service
+worker](decisions/0006-service-worker.md#shell-precaching-and-registration) opens it
+offline too. Where v1 is installed, Chrome has the installation of v2 only in its menu.
+On an iPhone each icon has its own storage, so they do not share saved places.
 
 ## Comparing
 
