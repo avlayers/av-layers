@@ -129,8 +129,10 @@ function tally(ids: readonly string[]): Record<string, number> {
 /** The launches with a window, best first, and of equal ones the nearest. */
 const byWindow = (judged: readonly Judged[]) => judged.filter(item => item.windows.length).sort((a, b) => b.windows[0]!.score - a.windows[0]!.score || b.windows[0]!.hours - a.windows[0]!.hours || a.launch.distanceKm - b.launch.distanceKm);
 
-/** One run's launches on one day, best first. */
-function group(build: PinnedBuild, date: string, day: DayFrames, judged: readonly Judged[], place: Place, timeZone: string, rules: Rules, appOrigin: string, most = LISTED) {
+type MappedWindow = Extract<Judged['windows'][number]['shown'], { from: unknown }>;
+
+/** One run's launches on one day, best first, alongside the winning launch's highest-scoring mapped window. */
+function rankDay(build: PinnedBuild, date: string, day: DayFrames, judged: readonly Judged[], place: Place, timeZone: string, rules: Rules, appOrigin: string, most = LISTED) {
   const usable = byWindow(judged);
   const listed: { item: Judged; also: NearLaunch[] }[] = [];
   for (const item of usable) {
@@ -140,33 +142,36 @@ function group(build: PinnedBuild, date: string, day: DayFrames, judged: readonl
   const outlook = day.kind === 'outlook', light = siteDay(date, timeZone, place), last = lastFrame(day), short = !outlook && light.daylight(last + 3_600_000), lit = [...day.frames.values()].filter(light.daylight).length;
   // Nothing usable anywhere: the hour nearest to it says how bad the day is.
   const closest = usable.length ? undefined : judged.reduce<Judged | undefined>((best, item) => item.nearest && (!best || nearness(item.nearest, best.nearest!, rules) < 0) ? item : best, undefined), hour = closest?.nearest?.hour;
+  const bestWindow = !outlook ? listed[0]?.item.windows[0]!.shown as MappedWindow | undefined : undefined;
   return {
-    run: build.manifest.buildId, model: build.manifest.model, kind: outlook ? 'early_look' : 'map', ...(short || lit < expectedDaylight(light, build) ? { partial_day: true } : {}), ...(short ? { hourly_until: localTime(last, timeZone) } : {}), ...(judged.some(item => item.visibilityRead === false) && !judged.some(item => item.visibilityRead) ? { visibility_unread: true } : {}),
-    launches_read: judged.length, launches_with_window: usable.length,
-    kept_out: tally(judged.flatMap(({ keptOut }) => keptOut ?? [])), launches_with_hazard_hours: tally(judged.flatMap(({ hazardHours, advisoryHours }) => [...Object.keys(hazardHours), ...'storm-risk' in advisoryHours ? ['storm-risk'] : []])),
-    launches: listed.map(({ item, also }) => ({
-      ...launchFacts(item, timeZone, light.start), wind_directions: directions(item.launch), also_within_3_km: also.slice(0, 5).map(launch => ({ name: launch.name, good: directions(launch).good, ...(launch.windEstimated ? { estimated_from_terrain: true } : {}) })),
-      ...(outlook ? { early_look: item.windows[0]!.shown } : { windows: [...item.windows].sort((a, b) => a.ms - b.ms).map(window => window.shown), ...(item.more ? { more_windows: item.more } : {}), ...(item.windows[0]!.xc ? { xc: item.windows[0]!.xc } : {}) }),
-      hazard_hours: item.hazardHours, caution_hours: item.cautionHours, advisory_hours: item.advisoryHours, low_cloud_hours: item.lowCloudHours, low_visibility_hours: item.lowVisibilityHours, unchecked_hours: item.uncheckedHours,
-      ...'kept' in build ? {} : appLink(appOrigin, build, item.launch, item.windows[0]!.validTime)
-    })),
-    ...(closest && hour ? { closest_hour: { ...launchFacts(closest, timeZone, light.start), local_time: hour.local_time, kept_out: closest.nearest!.out, stars: hour.stars, climb_mps: hour.climb_mps, wind_10m: hour.wind_10m, wind_750m_above_model_ground: hour.wind_750m_above_model_ground,
-      hazards: hour.hazards, cautions: hour.cautions ?? [], advisories: hour.advisories, ...(hour.low_cloud ? { low_cloud: true } : {}), missing_checks: hour.missing_checks } } : {})
+    bestWindow,
+    group: {
+      run: build.manifest.buildId, model: build.manifest.model, kind: outlook ? 'early_look' : 'map', ...(short || lit < expectedDaylight(light, build) ? { partial_day: true } : {}), ...(short ? { hourly_until: localTime(last, timeZone) } : {}), ...(judged.some(item => item.visibilityRead === false) && !judged.some(item => item.visibilityRead) ? { visibility_unread: true } : {}),
+      launches_read: judged.length, launches_with_window: usable.length,
+      kept_out: tally(judged.flatMap(({ keptOut }) => keptOut ?? [])), launches_with_hazard_hours: tally(judged.flatMap(({ hazardHours, advisoryHours }) => [...Object.keys(hazardHours), ...'storm-risk' in advisoryHours ? ['storm-risk'] : []])),
+      launches: listed.map(({ item, also }) => ({
+        ...launchFacts(item, timeZone, light.start), wind_directions: directions(item.launch), also_within_3_km: also.slice(0, 5).map(launch => ({ name: launch.name, good: directions(launch).good, ...(launch.windEstimated ? { estimated_from_terrain: true } : {}) })),
+        ...(outlook ? { early_look: item.windows[0]!.shown } : { windows: [...item.windows].sort((a, b) => a.ms - b.ms).map(window => window.shown), ...(item.more ? { more_windows: item.more } : {}), ...(item.windows[0]!.xc ? { xc: item.windows[0]!.xc } : {}) }),
+        hazard_hours: item.hazardHours, caution_hours: item.cautionHours, advisory_hours: item.advisoryHours, low_cloud_hours: item.lowCloudHours, low_visibility_hours: item.lowVisibilityHours, unchecked_hours: item.uncheckedHours,
+        ...'kept' in build ? {} : appLink(appOrigin, build, item.launch, item.windows[0]!.validTime)
+      })),
+      ...(closest && hour ? { closest_hour: { ...launchFacts(closest, timeZone, light.start), local_time: hour.local_time, kept_out: closest.nearest!.out, stars: hour.stars, climb_mps: hour.climb_mps, wind_10m: hour.wind_10m, wind_750m_above_model_ground: hour.wind_750m_above_model_ground,
+        hazards: hour.hazards, cautions: hour.cautions ?? [], advisories: hour.advisories, ...(hour.low_cloud ? { low_cloud: true } : {}), missing_checks: hour.missing_checks } } : {})
+    }
   };
 }
 
 /** Drops what is empty: an answer of many days says only what each holds. */
 const prune = (row: Record<string, unknown>) => Object.fromEntries(Object.entries(row).filter(([, value]) => value !== undefined && !(Array.isArray(value) ? !value.length : value !== null && typeof value === 'object' && !Object.keys(value).length)));
 
-/** A day of a long past range: its flags and counts, and its best launch's first window with every hazard, caution, advisory and unchecked hour. */
-function compact({ run: _run, model: _model, kind: _kind, kept_out: _out, launches, closest_hour: closest, ...day }: ReturnType<typeof group>) {
-  const best = launches[0] as (typeof launches)[number] & { windows?: Record<string, unknown>[]; early_look?: unknown; more_windows?: number };
-  const window = best?.windows?.[0];
+/** A day of a long past range: its flags and counts, and its best launch's winning window with every hazard, caution, advisory and unchecked hour. */
+function compact({ group: { run: _run, model: _model, kind: _kind, kept_out: _out, launches, closest_hour: closest, ...day }, bestWindow: window }: ReturnType<typeof rankDay>) {
+  const best = launches[0] as (typeof launches)[number] & { windows?: unknown[]; early_look?: unknown; more_windows?: number; xc?: Judged['windows'][number]['xc'] };
   return prune({ ...day,
-    best_launch: best && prune({ name: best.name, distance_km: best.distance_km, ...best.launch_wind_uncertain ? { launch_wind_uncertain: true } : {},
-      window: window && prune({ from: window.from, to: window.to, hours: window.hours, stars: window.stars, launch_fit: window.launch_fit, max_gust_mps: (window.wind_10m as { max_gust_mps?: number } | undefined)?.max_gust_mps,
-        max_lift_above_launch_m: window.max_lift_above_launch_m, cautions: window.cautions, advisories: window.advisories, xc: window.xc }),
-      early_look: best.early_look, other_windows: (best.windows?.length ?? 1) - 1 + (best.more_windows ?? 0) || undefined,
+    best_launch: best && prune({ name: best.name, lat: best.lat, lon: best.lon, distance_km: best.distance_km, ...best.launch_wind_uncertain ? { launch_wind_uncertain: true } : {},
+      window: window && prune({ from: window.from, to: window.to, hours: window.hours, stars: window.stars, launch_fit: window.launch_fit, max_gust_mps: window.wind_10m.max_gust_mps,
+        max_lift_above_launch_m: window.max_lift_above_launch_m, cautions: window.cautions, advisories: window.advisories }),
+      xc: best.xc, early_look: best.early_look, other_windows: (best.windows?.length ?? 1) - 1 + (best.more_windows ?? 0) || undefined,
       hazard_hours: best.hazard_hours, caution_hours: best.caution_hours, advisory_hours: best.advisory_hours, low_cloud_hours: best.low_cloud_hours, low_visibility_hours: best.low_visibility_hours, unchecked_hours: best.unchecked_hours }),
     closest_hour: closest && prune({ name: closest.name, local_time: closest.local_time, kept_out: closest.kept_out, stars: closest.stars, hazards: closest.hazards, cautions: closest.cautions, advisories: closest.advisories,
       ...'low_cloud' in closest ? { low_cloud: true } : {}, missing_checks: closest.missing_checks }) });
@@ -328,8 +333,8 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
         ...facts!.hourlyFrom === undefined ? {} : { partial_day: true, hourly_from: localTime(facts!.hourlyFrom, timeZone) } };
       // Nothing judged: unread when a read failed or ran out of time or budget, else the run's file kept none of them.
       if (!judged.length) return { ...base, kind: missing.size ? 'unread' : 'not_kept', ...missing.size ? { unread_reason: late() || failed === undefined || failed instanceof UpstreamLimitError ? 'budget' : 'read_failed' } : {}, ...runFacts, ...counts };
-      const ranked = group(build, row.date, kept.day, judged, place, timeZone, rules, appOrigin, most);
-      return { ...base, kind: kept.day.kind === 'map' ? 'map' : 'early_look', ...runFacts, ...counts, ...dates.length > FULL_DAYS ? compact(ranked) : { groups: [ranked] } };
+      const ranked = rankDay(build, row.date, kept.day, judged, place, timeZone, rules, appOrigin, most);
+      return { ...base, kind: kept.day.kind === 'map' ? 'map' : 'early_look', ...runFacts, ...counts, ...dates.length > FULL_DAYS ? compact(ranked) : { groups: [ranked.group] } };
     });
     const runIds = new Map(reads.map(({ build }) => [build.manifest.buildId, build]));
     return {
@@ -385,7 +390,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
     const groups = [own, ...rest ? [rest] : []].filter(({ judged }) => judged.length), unread = (rest ?? own).missing.size;
     if (!groups.length) return { ...base, kind: 'unread', launches_unread: unread };
     return { ...base, kind: groups[0]!.day.kind === 'map' ? 'map' : 'early_look', ...(unread ? { launches_unread: unread } : {}),
-      groups: groups.map(({ build, day, judged }) => group(build, date, day, judged, place, timeZone, rules, appOrigin)) };
+      groups: groups.map(({ build, day, judged }) => rankDay(build, date, day, judged, place, timeZone, rules, appOrigin).group) };
   });
   return {
     ...head,
