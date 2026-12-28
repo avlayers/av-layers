@@ -60,12 +60,10 @@ export function createAirspace({
       async signal => partsOf(await (await load(`${ZOOM}/${x}/${y}.pbf`, signal)).arrayBuffer(), x, y),
       { max: KEPT_TILES }
     );
-  /* returns the same list for the same tiles, so drawings can compare it by identity */
+  /* returns the same list for the same loaded tiles, so drawings can compare it by identity */
   const lists = new Cache<string, readonly Airspace[]>(12);
-  const listOf = (view: string, answers: readonly Reading<readonly Part[]>[]): readonly Airspace[] =>
-    lists.of(`${view}|${answers.map(({ state }) => Number(state === 'ready')).join('')}`, () =>
-      zonesOf(answers.flatMap(answer => valueOf(answer) ?? []))
-    );
+  const listOf = (key: string, parts: readonly (readonly Part[] | null)[]): readonly Airspace[] =>
+    lists.of(key, () => zonesOf(parts.flatMap(part => part ?? [])), parts);
   return view => {
     /* a build without a release has no airspace data, which is not the same as no airspace */
     if (!release) return blank('failed');
@@ -73,8 +71,8 @@ export function createAirspace({
     if (!block) return blank('outside');
     const known = filled();
     if (known.state !== 'ready') return known;
-    const { left, top, tiles } = block;
-    const answers = tiles.filter(([x, y]) => known.value.has(x * ACROSS + y)).map(at => tile(...at));
-    return joined(answers, () => listOf([left, top, tiles.length].join(), answers));
+    const present = block.tiles.filter(([x, y]) => known.value.has(x * ACROSS + y));
+    const answers = present.map(at => tile(...at));
+    return joined(answers, () => listOf(present.map(([x, y]) => `${x},${y}`).join(';'), answers.map(valueOf)));
   };
 }

@@ -1,13 +1,13 @@
 import { GeoJSONVT } from '@maplibre/geojson-vt';
 import { fromGeojsonVt } from '@maplibre/vt-pbf';
 import { describe, expect, it } from 'vitest';
-import { inRing, isUnder, limitsOver, xy, type Box } from '@av/pilot';
+import { boxAround, boxOf, inRing, isUnder, latLon, limitsOver, xy, zoneOnGround, type Box, type Pos } from '@av/pilot';
 import { until } from '../../../test/until.ts';
 import type { Airspace } from '../../feed.ts';
-import { blank, ready, valueOf } from '../../reading.ts';
+import { blank, lackOf, LOADING, ready, valueOf } from '../../reading.ts';
 import { RequestCache } from '../requests.ts';
 import { createAirspace } from './index.ts';
-import { boundOf } from './tile.ts';
+import { boundOf, SIDE } from './tile.ts';
 
 /* a zone across the border of two tiles (11.25° E), one with a hole, and one with a class of New Zealand */
 const zone = (id: string, change: Record<string, string | number>, ...rings: number[][][]) => ({
@@ -167,5 +167,232 @@ describe('airspace from the tiles of the site', () => {
     expect(boundOf('95 FL STD')).toEqual({ metres: expect.closeTo(3451, 0) as number, overGround: false, level: 95 });
     expect(boundOf('1000 ft GND')).toEqual({ metres: 304.8, overGround: true });
     expect(boundOf('300 m MSL')).toEqual({ metres: 300, overGround: false });
+  });
+});
+
+/** Central 60% rectangle and surface nogo polygon for z7 tile `(tx, ty)`. */
+const centerRect = (tx: number, ty: number) => {
+  const nw = latLon([(tx + 0.2) * SIDE, (ty + 0.2) * SIDE]);
+  const se = latLon([(tx + 0.8) * SIDE, (ty + 0.8) * SIDE]);
+  return square(nw.lon, se.lat, se.lon, nw.lat);
+};
+const centerNogo = (id: string, tx: number, ty: number) =>
+  zone(id, { k: 'nogo', c: '', s: `P ${id}`, f: '0 ft GND', t: '5000 ft MSL', lo: 0 }, centerRect(tx, ty));
+const tileCenter = (tx: number, ty: number): Pos => [(tx + 0.5) * SIDE, (ty + 0.5) * SIDE];
+const tileBox = (w: number, n: number, e: number, s: number): Box => [w * SIDE, n * SIDE, e * SIDE, s * SIDE];
+const namesOf = (zones: readonly Airspace[]) => zones.map(({ name }) => name).sort();
+const readComplete = (over: ReturnType<typeof createAirspace>, box: Box): Promise<readonly Airspace[]> => {
+  over(box);
+  return until(() => {
+    const reading = over(box);
+    expect(lackOf(reading)).toBeNull();
+    return valueOf(reading)!;
+  });
+};
+
+function tileServer(features: ReturnType<typeof zone>[]) {
+  const vt = new GeoJSONVT({ type: 'FeatureCollection', features } as never, {
+    maxZoom: 7,
+    indexMaxZoom: 7,
+    indexMaxPoints: 0,
+    tolerance: 1,
+    extent: 8192,
+    buffer: 64
+  });
+  const coords = [67, 68].flatMap(col =>
+    [44, 45].filter(row => vt.getTile(7, col, row)?.features.length).map(row => col * 128 + row)
+  );
+  const asked: string[] = [];
+  const serve = (url: string | URL | Request): Response => {
+    const text = String(url);
+    asked.push(text);
+    if (text.endsWith('tiles.json')) return Response.json(coords);
+    const [x, y] = (/7\/(\d+)\/(\d+)\.pbf/.exec(text) ?? []).slice(1).map(Number);
+    const tile = x === undefined ? null : vt.getTile(7, x, y!);
+    return tile
+      ? new Response(fromGeojsonVt({ area: tile } as never, { version: 2, extent: 8192 }).slice().buffer as ArrayBuffer)
+      : new Response(null, { status: 404 });
+  };
+  return { asked, serve };
+}
+
+describe('airspace list cache tile identity', () => {
+  const BOX_2X1 = tileBox(67.1, 44.1, 68.9, 44.9);
+  const BOX_1X2 = tileBox(67.1, 44.1, 67.9, 45.9);
+  const [NW, EAST, SOUTH] = [tileCenter(67, 44), tileCenter(68, 44), tileCenter(67, 45)];
+  const nwFeatures = {
+    absent: [] as ReturnType<typeof zone>[],
+    empty: [zone('NZC999 Ignored CFZ', { c: 'B' }, centerRect(67, 44))],
+    filled: [centerNogo('nw-nogo', 67, 44)]
+  };
+  const baseTiles = () => [
+    centerNogo('nw-nogo', 67, 44),
+    centerNogo('east-nogo', 68, 44),
+    centerNogo('south-nogo', 67, 45)
+  ];
+
+  for (const nwState of ['absent', 'empty', 'filled'] as const) {
+    for (const order of ['2x1-then-1x2', '1x2-then-2x1'] as const) {
+      it(`keeps 2x1 and 1x2 views distinct (${order}, common tile ${nwState})`, async () => {
+        const { asked, serve } = tileServer([
+          ...nwFeatures[nwState],
+          centerNogo('east-nogo', 68, 44),
+          centerNogo('south-nogo', 67, 45)
+        ]);
+        const over = airspaceFrom(async url => serve(url));
+        const expectedNw = nwState === 'filled' ? 'nw-nogo' : null;
+        const east = {
+          box: BOX_2X1,
+          expected: nwState === 'filled' ? ['east-nogo', 'nw-nogo'] : ['east-nogo'],
+          own: EAST,
+          ownName: 'east-nogo',
+          other: SOUTH
+        };
+        const south = {
+          box: BOX_1X2,
+          expected: nwState === 'filled' ? ['nw-nogo', 'south-nogo'] : ['south-nogo'],
+          own: SOUTH,
+          ownName: 'south-nogo',
+          other: EAST
+        };
+        const [first, second] = order === '2x1-then-1x2' ? [east, south] : [south, east];
+
+        const firstCold = await readComplete(over, first.box);
+        expect(namesOf(firstCold)).toEqual(first.expected);
+        expect(zoneOnGround(first.own, 500, firstCold)?.name).toBe(first.ownName);
+        expect(zoneOnGround(first.other, 500, firstCold)).toBeNull();
+        expect(zoneOnGround(NW, 500, firstCold)?.name ?? null).toBe(expectedNw);
+
+        const afterFirst = asked.length;
+        expect(valueOf(over(first.box))).toBe(firstCold);
+        expect(asked).toHaveLength(afterFirst);
+
+        const secondCold = await readComplete(over, second.box);
+        expect(secondCold).not.toBe(firstCold);
+        expect(namesOf(secondCold)).toEqual(second.expected);
+        expect(zoneOnGround(second.own, 500, secondCold)?.name).toBe(second.ownName);
+        expect(zoneOnGround(second.other, 500, secondCold)).toBeNull();
+        expect(zoneOnGround(NW, 500, secondCold)?.name ?? null).toBe(expectedNw);
+
+        const afterSecond = asked.length;
+        expect(valueOf(over(second.box))).toBe(secondCold);
+        expect(valueOf(over(first.box))).toBe(firstCold);
+        expect(asked).toHaveLength(afterSecond);
+      });
+    }
+  }
+
+  it('preserves lack and list identity while a tile is delayed, then invalidates once complete', async () => {
+    const { asked, serve } = tileServer(baseTiles());
+    let releaseEast!: () => void;
+    const eastGate = new Promise<void>(resolve => {
+      releaseEast = resolve;
+    });
+    const over = airspaceFrom(async url => {
+      if (String(url).includes('/68/44.pbf')) await eastGate;
+      return serve(url);
+    });
+
+    over(BOX_2X1);
+    const partial = await until(() => {
+      const reading = over(BOX_2X1);
+      expect(reading).toMatchObject({ state: 'ready', rest: LOADING });
+      return valueOf(reading)!;
+    });
+    expect(namesOf(partial)).toEqual(['nw-nogo']);
+    expect(zoneOnGround(EAST, 500, partial)).toBeNull();
+
+    const beforeWarm = asked.length;
+    expect(over(BOX_2X1)).toMatchObject({ state: 'ready', rest: LOADING });
+    expect(valueOf(over(BOX_2X1))).toBe(partial);
+    expect(asked).toHaveLength(beforeWarm);
+
+    /* Reading the perpendicular 1x2 view while 2x1 is partial does not collide */
+    const southList = await readComplete(over, BOX_1X2);
+    expect(namesOf(southList)).toEqual(['nw-nogo', 'south-nogo']);
+    expect(valueOf(over(BOX_2X1))).toBe(partial);
+
+    releaseEast();
+    const complete = await readComplete(over, BOX_2X1);
+    expect(complete).not.toBe(partial);
+    expect(namesOf(complete)).toEqual(['east-nogo', 'nw-nogo']);
+    expect(zoneOnGround(EAST, 500, complete)?.name).toBe('east-nogo');
+    expect(zoneOnGround(SOUTH, 500, complete)).toBeNull();
+
+    const afterComplete = asked.length;
+    expect(valueOf(over(BOX_2X1))).toBe(complete);
+    expect(valueOf(over(BOX_1X2))).toBe(southList);
+    expect(asked).toHaveLength(afterComplete);
+  });
+
+  it('preserves failed lack until retry succeeds, then invalidates and retains identity', async () => {
+    const { asked, serve } = tileServer(baseTiles());
+    let eastDown = true;
+    const requests = new RequestCache();
+    const over = airspaceFrom(async url => {
+      if (eastDown && String(url).includes('/68/44.pbf')) {
+        asked.push(String(url));
+        return new Response('down', { status: 503 });
+      }
+      return serve(url);
+    }, requests);
+
+    over(BOX_2X1);
+    const partial = await until(() => {
+      const reading = over(BOX_2X1);
+      expect(reading).toMatchObject({ state: 'ready', rest: blank('failed') });
+      return valueOf(reading)!;
+    });
+    expect(namesOf(partial)).toEqual(['nw-nogo']);
+    expect(zoneOnGround(EAST, 500, partial)).toBeNull();
+
+    const beforeWarm = asked.length;
+    expect(valueOf(over(BOX_2X1))).toBe(partial);
+    expect(asked).toHaveLength(beforeWarm);
+
+    const southList = await readComplete(over, BOX_1X2);
+    expect(namesOf(southList)).toEqual(['nw-nogo', 'south-nogo']);
+    expect(valueOf(over(BOX_2X1))).toBe(partial);
+
+    eastDown = false;
+    requests.retry();
+    const retrying = over(BOX_2X1);
+    expect(retrying).toMatchObject({ state: 'ready', rest: LOADING });
+    expect(valueOf(retrying)).toBe(partial);
+
+    const complete = await readComplete(over, BOX_2X1);
+    expect(complete).not.toBe(partial);
+    expect(namesOf(complete)).toEqual(['east-nogo', 'nw-nogo']);
+    expect(zoneOnGround(EAST, 500, complete)?.name).toBe('east-nogo');
+    expect(zoneOnGround(SOUTH, 500, complete)).toBeNull();
+
+    const afterRetry = asked.length;
+    expect(valueOf(over(BOX_2X1))).toBe(complete);
+    expect(valueOf(over(BOX_1X2))).toBe(southList);
+    expect(asked).toHaveLength(afterRetry);
+  });
+
+  it('returns exact tile selection for route and glide boxes after a wider map read', async () => {
+    const { asked, serve } = tileServer([...baseTiles(), centerNogo('se-nogo', 68, 45)]);
+    const over = airspaceFrom(async url => serve(url));
+
+    const wideBox = tileBox(67.1, 44.1, 68.9, 45.9);
+    const wideList = await readComplete(over, wideBox);
+    expect(namesOf(wideList)).toEqual(['east-nogo', 'nw-nogo', 'se-nogo', 'south-nogo']);
+    const afterWide = asked.length;
+
+    const eastReading = over(boxOf([NW, EAST], 10));
+    const southReading = over(boxOf([NW, SOUTH], 10));
+    const glideReading = over(boxAround(SOUTH, 5000));
+    expect([lackOf(eastReading), lackOf(southReading), lackOf(glideReading)]).toEqual([null, null, null]);
+    expect(namesOf(valueOf(eastReading)!)).toEqual(['east-nogo', 'nw-nogo']);
+    expect(namesOf(valueOf(southReading)!)).toEqual(['nw-nogo', 'south-nogo']);
+    expect(namesOf(valueOf(glideReading)!)).toEqual(['south-nogo']);
+    expect(zoneOnGround(SOUTH, 500, valueOf(glideReading)!)?.name).toBe('south-nogo');
+    expect(zoneOnGround(EAST, 500, valueOf(southReading)!)).toBeNull();
+    expect(zoneOnGround(SOUTH, 500, valueOf(eastReading)!)).toBeNull();
+
+    expect(valueOf(over(wideBox))).toBe(wideList);
+    expect(asked).toHaveLength(afterWide);
   });
 });
