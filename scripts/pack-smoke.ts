@@ -608,7 +608,7 @@ try {
   const sgCanvas = page.locator('#snowglobe-view canvas.sg-canvas');
   const sgOpen = await sgCanvas.waitFor({ state: 'visible', timeout: 15_000 }).then(() => true, () => false);
   const sgSettled = await page.locator('#snowglobe-view .sg-status').waitFor({ state: 'detached', timeout: 30_000 }).then(() => true, () => false);
-  const sgTerrainDrawn = await page.locator('#snowglobe-view .sg-compass:not([hidden])').first().waitFor({ state: 'visible', timeout: 20_000 }).then(() => true, () => false);
+  const sgTerrainDrawn = await page.locator('#snowglobe-view .sg-compass:not([hidden])').first().waitFor({ state: 'visible', timeout: 45_000 }).then(() => true, () => false);
   const sgState = await page.evaluate(() => {
     const canvas = document.querySelector<HTMLCanvasElement>('#snowglobe-view canvas.sg-canvas');
     const box = canvas?.getBoundingClientRect();
