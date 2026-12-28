@@ -8,7 +8,7 @@ Four soaring forecasts, each beside AV Layers. Checked 2026-12-28; back to
 Paid soaring forecast from its own 1–2 km model, with a 100 m ridge and sink
 model since September 2026, and GFS where its own model stops. Built around
 sailplanes, with hang glider and paraglider settings, launch suitability, email
-alerts, and a Claude and ChatGPT connection.
+alerts, and a connection for Claude, ChatGPT and other MCP clients.
 
 **Choose AV Layers** for a free forecast, stars through the day, `.cup` and
 XCTrack export, and offline use on iPhone.
@@ -75,7 +75,7 @@ ICON-CH2, ICON-D2 and AROME among them), 5 days, an XC planner with league
 scoring and XCTrack export, ParaglidingEarth launches and openAIP airspace, in
 17 languages.
 
-**Choose AV Layers** in the US, Canada and New Zealand's Southern Alps for
+**Choose AV Layers** in the contiguous US, Canada and New Zealand's Southern Alps for
 1–3 km models, and anywhere for stars through the day, launch wind fit, the
 forecast at arrival along a route, and offline use.
 

@@ -7,6 +7,8 @@ on phone or desktop. No account required. The redesign, v2, runs beside it at
 
 ## For pilots
 
+The steps below are for v1.
+
 | [Explore the map](https://www.windmark.app/?lat=-44.7&lon=169.2&z=9.5) | [Check a launch](https://www.windmark.app/?lat=-44.7155&lon=169.2180&z=9.5&site=-44.62020,169.21800) |
 |---|---|
 | ![Dry top and surface wind around Wānaka with the Clock below](docs/img/map.webp) | ![Mt Maude launch card showing wind, gust, lift and a Windgram button](docs/img/launch.webp) |
@@ -49,9 +51,10 @@ need a connection.
 
 ### Reports and privacy
 
-**Settings → About** opens a [forecast report](https://github.com/avlayers/av-layers/issues/new?template=forecast.yml)
+In v1, **Settings → About** opens a [forecast report](https://github.com/avlayers/av-layers/issues/new?template=forecast.yml)
 with the place, time and model, or a [bug report](https://github.com/avlayers/av-layers/issues/new?template=bug.yml)
 without map coordinates. Check the link before posting publicly.
+In v2, **Settings → Report a problem** opens an email.
 You can also email [contact@windmark.app](mailto:contact@windmark.app).
 
 Point forecasts send coordinates to the forecast API. The app uses
@@ -61,7 +64,8 @@ pages include coordinates and open without visit analytics.
 In v1, **Clear location data** in About removes the saved location fix, last map
 view and recent launches from this browser. Saved places and offline areas stay.
 In v2, **Settings → Privacy → Delete all data** also deletes saved places, routes
-and offline areas, in both versions.
+and offline areas, in both versions. On iPhone, each Home Screen app keeps its own
+data.
 
 ## For developers
 

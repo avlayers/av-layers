@@ -181,4 +181,5 @@ pnpm docs:check
 - **Expired local build**: rerun `pnpm dev` or `pnpm forecast`.
 - **Corrupt local state**: stop servers and delete `output/offline-fixture` and
   `.wrangler/fixture-state`.
-- **Regenerate coverage masks**: install `uv` and run `pnpm masks:build`.
+- **Regenerate coverage masks**: install `uv` and run both mask commands in
+  [Configure a model](extensions.md#configure-a-model).

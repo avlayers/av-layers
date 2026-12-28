@@ -40,7 +40,7 @@ launches ParaglidingEarth.
 |---|---|---|---|
 | Soaring maps | [33–84 h by model](README.md#models-and-horizon) | Current hour | 7 days |
 | Thermal diagram | Windgram, 3 days at a time, to 7 days on GFS | – | 3 days, with a conditions band |
-| Sounding | Every forecast hour, 7 days on GFS | Sample | About 6 days |
+| Sounding | Every forecast hour, 7 days on GFS | Sample | 6 days |
 | Models | [Ten](../reference.md#configured-models) | MultiModel, about 24, with ECMWF | MultiModel options |
 | Launches | Wind sectors against the forecast wind | – | – |
 | Route | Forecast at arrival, XCTrack | – | – |
@@ -59,6 +59,7 @@ accounts from 24 December to 1 January.
   [trial](https://community.meteoblue.com/topic/69/),
   [free week](https://www.meteoblue.com/en/blog/article/show/40723_Our+Christmas+Gift+to+You%3A+A+Week+of+point%2B+and+a+Month+of+App+Premium).
 - Thermal diagram: [help](https://content.meteoblue.com/en/private-customers/website-help/aviation/thermal-forecast/).
+- Sounding: [help](https://content.meteoblue.com/en/private-customers/website-help/aviation/stueve-sounding).
 - Models: [meteoblue models](https://content.meteoblue.com/en/research-education/specifications/data-sources/weather-simulation-data/meteoblue-models/);
   MultiModel at Annecy, logged out, 2026-12-28.
 - App offline: [App Store listing](https://apps.apple.com/us/app/meteoblue-weather-maps/id994459137).

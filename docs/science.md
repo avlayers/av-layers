@@ -471,7 +471,7 @@ in each cell.
 
 `cloud-cover-total` (unit `%`, surface, instantaneous `valid-time`) publishes total sky cover (`0–100%`) on every [configured model](reference.md#configured-models):
 
-- **Sources**: GFS (`noaa-gfs-tcdc-total-v1`, instant `TCDC:entire atmosphere`), RRFS (`noaa-rrfs-tcdc-total-v1`, explicit-hydrometeor CAM canopy, often bimodal near `0%` or `100%` under anvil cirrus), ICON-EU (`dwd-icon-eu-clct-v1`), ICON (`dwd-icon-clct-v1`) and ICON-CH1/CH2 (`meteoswiss-icon-ch1-clct-v1`, `meteoswiss-icon-ch2-clct-v1`; all subgrid `CLCT`), HRDPS (`eccc-hrdps-tcdc-total-v1`, `TCDC_Sfc`), and all three WRF domains (`av-wrf-cloud-total-pct-v1`, max-random overlap `cloud_total_pct`). `cloud-cover-low` (`0–100%`) is also published in `map-data` on the models that carry it (all except HRDPS) to supply soaring-weighted optical depth (`lo + highOnly × 0.42`) for the dock `Clouds` veil, while remaining omitted as a standalone Field because upstream vertical bounds differ across models (`≥ 642 hPa` on GFS/RRFS vs `p ≥ 0.8 × PSFC` on ICON/WRF).
+- **Sources**: GFS (`noaa-gfs-tcdc-total-v1`, instant `TCDC:entire atmosphere`), RRFS (`noaa-rrfs-tcdc-total-v1`, explicit-hydrometeor CAM canopy, often bimodal near `0%` or `100%` under anvil cirrus), ICON-EU (`dwd-icon-eu-clct-v1`), ICON (`dwd-icon-clct-v1`) and ICON-CH1/CH2 (`meteoswiss-icon-ch1-clct-v1`, `meteoswiss-icon-ch2-clct-v1`; all subgrid `CLCT`), HRDPS (`eccc-hrdps-tcdc-total-v1`, `TCDC_Sfc`), and all three WRF domains (`av-wrf-cloud-total-pct-v1`, max-random overlap `cloud_total_pct`). `cloud-cover-low` (`0–100%`) is also published in `map-data` on the models that carry it (all except HRDPS) to supply optical depth for the dock `Clouds` veil (`lo + highOnly × 0.42`; `lo × 0.88 + highOnly × 0.92` on `Slate`), while remaining omitted as a standalone Field because upstream vertical bounds differ across models (`≥ 642 hPa` on GFS/RRFS vs `p ≥ 0.8 × PSFC` on ICON/WRF).
 - **Optical-depth caveat**: total cloud fraction weights thin high cirrus and thick low stratus equally (`0–100%`); pilots check **Cloud base** or the **Sounding** to distinguish high wave/cirrus canopies from boundary-layer overcast.
 - **Encoding & display**: clamped to `[0, 100]%` (`±1e-4` GRIB quantization tolerance) and aggregated from native cells per pyramid stride (`aggregate: 'cover'`), packing area-mean `%` in the low byte, peak `%` in the high byte, and 6-bit valid share (`0..63`) in `flags` bits `2..7`. The **Cloud cover** Field unpacks mean `%`, masks coarse edge blocks below `50%` valid share (`< 32/63`), leaves `< 10%` transparent, precludes the dock `Clouds` overlay, and renders cool slate-cobalt overcast shade on daylight themes (`0.9×` alpha on `Classic` for its `1.0` default Field opacity) and luminous ice-silver on `Slate`.
 
@@ -508,9 +508,9 @@ precipitation from 0.1 mm/h, then cloud:
 - **Cloud** by total cover: clear below 12 %, mostly clear below 35 %, partly
   cloudy below 65 %, mostly cloudy below 85 %, then overcast. Low cloud or
   overdevelopment lifts mostly clear to partly cloudy. High clouds needs total
-  cover of at least 50 %, no low cloud, cumulus or overdevelopment, low cover
-  below 25 % and mid cover below 28 % where known, and high cover of at least
-  50 %. Where high cover is unknown, a profile without a moist layer below the
+  cover of at least 50 %, no low cloud or overdevelopment, low cover below 25 %
+  and mid cover below 28 % where known, and high cover of at least 50 %. Where
+  high cover is unknown, a profile without cumulus or a moist layer below the
   high band stands in.
 
 A Meteogram symbol covering several hours shows any storm in them, or

@@ -28,16 +28,16 @@ OpenFreeMap; terrain Mapterhorn; launches ParaglidingEarth.
 | Club pilot: which hours at my launch | AV Layers; Burnair in Switzerland | AV Layers: stars by the hour and the forecast wind against the launch's sectors, on one card. Burnair: today's launch forecast free, with live wind and webcams |
 | Which of my sites this week | Fickle Sports, GlideOrNot; AV Layers v2 | Fickle Sports: sites within a drive, ranked by day. GlideOrNot: sites within 320 km that fit your limits, with email alerts. [AV Layers v2](https://www.windmark.app/v2/): launches in view, best first, against your limits |
 | Local flying, North America | AV Layers; SkySight, XC Skies, Airmass | AV Layers: RRFS 3 km and HRDPS 2.5 km, free. SkySight: its own 1–2 km model (paid). XC Skies: HRRR and RRFS 3 km. Airmass: HRRR 3 km and HRDPS 2.5 km |
-| Local flying, Alps | AV Layers, Meteo-Parapente, Soaringmeteo, Airmass, SkySight, Burnair | AV Layers: ICON-CH1 1 km for 33 h, then ICON-CH2 2 km. Meteo-Parapente: ICON-CH1, ICON-CH2, ICON-D2 and AROME. Soaringmeteo: WRF 2 km, free. Airmass: ICON-CH1, ICON-D2 and AROME. SkySight: 1–2 km (paid). Burnair: valley winds (paid) |
+| Local flying, Alps | AV Layers, Meteo-Parapente, Soaringmeteo, Airmass, XC Skies, SkySight, Burnair | AV Layers: ICON-CH1 1 km for 33 h, then ICON-CH2 2 km. Meteo-Parapente: ICON-CH1, ICON-CH2, ICON-D2 and AROME. Soaringmeteo: WRF 2 km, free. Airmass: ICON-CH1, ICON-D2 and AROME. XC Skies: ICON-D2 and AROME. SkySight: 1–2 km (paid). Burnair: valley winds (paid) |
 | Local flying, rest of Europe | Meteo-Parapente, SkySight, RASP UK | 1–2.5 km models. AV Layers runs ICON-EU 7 km here |
 | XC, next 3 days | AV Layers, SkySight, Airmass | AV Layers: XC reach for four wing classes, suggested tasks, and the forecast at arrival along a route. SkySight and Airmass Pro: XC speed and distance for your glider, and suggested tasks |
-| XC, next week | meteoblue, SkySight, Windy | meteoblue: 14-day point forecast. SkySight: soaring maps to 5 days. Windy: free maps to 5 days. AV Layers: GFS points to 7 days |
+| XC, next week | meteoblue, Airmass, SkySight, Windy | meteoblue: 14-day point forecast. Airmass Pro: soaring maps up to 16 days. SkySight: soaring maps to 5 days. Windy: free maps to 5 days. AV Layers: GFS points to 7 days |
 | Hike and fly, no signal | AV Layers | Points, routes and map areas, free. Airmass keeps one task; SkySight Inflight (Android, paid) works offline |
 | Sailplane task, flight computer | SkySight, Airmass, TopMeteo | Forecasts for sailplanes, with LXNAV and SeeYou links |
-| Ridge or wave | SkySight, Airmass; AV Layers | SkySight and Airmass Pro: ridge and wave maps. AV Layers: an experimental ridge map, and a wave section along a route where a [1–3 km model](#models-and-horizon) runs, free |
+| Ridge or wave | SkySight, Airmass; AV Layers | SkySight and Airmass Pro: ridge and wave maps. AV Layers: an experimental ridge map, and a wave section along a route where a [1–3 km model](#models-and-horizon) other than HRDPS runs, free |
 | Travelling | AV Layers, Windy, Soaringmeteo | AV Layers: GFS 28 km from 55°S to 65°N, except China, Russia, Greenland and [most of Africa](../reference.md#gfs-gfs-soaring). Windy: ECMWF 9 km worldwide. Soaringmeteo: six world regions at 25 km |
 | Reading the sky yourself | Windy, meteoblue | Windy: radiosondes beside model soundings. meteoblue: about 24 models side by side |
-| Asking an AI assistant | AV Layers, SkySight | AV Layers: [forecast tools](../../apps/mcp/README.md) for any MCP client, free. SkySight: [Claude and ChatGPT](https://skysight.io/api/assistants), with a subscription or trial |
+| Asking an AI assistant | AV Layers, SkySight | AV Layers: [forecast tools](../../apps/mcp/README.md) for any MCP client, free. SkySight: [Claude, ChatGPT and other MCP clients](https://skysight.io/api/assistants), with a subscription or trial |
 
 ## What AV Layers does
 
@@ -76,7 +76,7 @@ downloads are in v1.
 | 55°S–65°N | GFS 28 km | 72 h; points to 7 days |
 | Alps | ICON-CH1 1 km, ICON-CH2 2 km | 33 h, 72 h; ICON-CH2 points to 5 days |
 | Europe | ICON-EU 7 km | 72 h |
-| United States | RRFS 3 km | 84 h |
+| Contiguous United States | RRFS 3 km | 84 h |
 | Canada | HRDPS 2.5 km | 48 h |
 | New Zealand | WRF 1.5 km (central Southern Alps), ICON 13 km | 72 h |
 | Northern Virginia, Caucasus | WRF 1 km, WRF 3 km | 72 h |
@@ -87,7 +87,7 @@ Hours count from the model run. GFS and ICON-CH2 points continue
 
 ## Feature by feature
 
-● yes · ◐ partly or experimental · $ paid plan · – not found · ? not verified. Prices: [cost](#cost).
+● yes · ◐ partly or experimental · $ paid plan, some with [free hours](#cost) · – not found · ? not verified. Prices: [cost](#cost).
 
 **Forecast**
 
@@ -99,7 +99,7 @@ Hours count from the model run. GFS and ICON-CH2 points continue
 | XC potential map | ● stars, ◐ reach | – | ● $ distance | ● $ distance, speed | ● $ 3 colours | ● $ speed, distance | – |
 | Convergence | ◐ experimental | – | ● $ | ● $ | – | ● $ | ◐ |
 | Ridge lift | ◐ experimental | – | – | ● $ | – | ● $ | – |
-| Wave | ◐ route section | – | – | ● $ | – | ● $ | – |
+| Wave | ◐ route section | – | – | ● $ | – | ◐ $ beta | – |
 | Storms | ● | ● | ● | ● $ | ● $ | ● | – |
 | Time-height chart | ● | ● | ● | ● $ | ● $ | ● | ● |
 | Sounding | ● | ● | ● $ | ● $ | ● $ | ● | ● |
@@ -117,7 +117,7 @@ Hours count from the model run. GFS and ICON-CH2 points continue
 | Forecast alerts | – | ● | ◐ meteoMail | ● $ | – | – | – |
 | Airspace | ● | ● plugin | – | ● $ | – | ● | ● |
 | Offline | ● | – | ◐ app | ◐ $ Android | – | ◐ one task | – |
-| Store app | – | ● | ● | ◐ Android | – | – | ◐ Android |
+| Store app | – | ● | ● | ◐ Android | – | – | ◐ Android; iOS from 2019 |
 
 ## Cost
 

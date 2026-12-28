@@ -60,7 +60,7 @@ and [Windy](https://www.windy.com/-18.887/-41.915/airgram?-18.887,-41.915,9).
 | Airspace | Map, point and XC profile | Plugin, on web and mobile after login |
 | Free-flight plugins | – | SoarCalc, SoarCast, flyXC soundings and others |
 | Live data | – | Stations, webcams, radar, satellite |
-| Alerts | – | By email; unlimited with Premium |
+| Alerts | – | Forecast alerts by email, unlimited with Premium; storm and heavy-rain alerts in the app |
 | Offline | Points, routes and areas | None |
 | Apps | Web app, Home Screen install | iOS, Android, web |
 

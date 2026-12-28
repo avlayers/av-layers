@@ -19,14 +19,6 @@ uv run --python 3.12 --with shapely==2.1.2 --with pyproj==3.7.2 --with pyshp==2.
   python scripts/masks/build_fine_masks.py --model MODEL
 ```
 
-Then:
-
-```sh
-pnpm docs:generate
-pnpm capacity --model MODEL
-pnpm verify
-```
-
 Record source attribution in [THIRD_PARTY_NOTICES.txt](../THIRD_PARTY_NOTICES.txt)
 and verify live acquisition:
 
@@ -58,6 +50,14 @@ Add the per-model facts that live outside `models.json`:
   up to their 32 MiB ceiling.
 - **Reader digest**: pin the model in
   [reader-digest.test.ts](../packages/contracts/src/reader-digest.test.ts).
+
+Then generate the reference and run the checks:
+
+```sh
+pnpm docs:generate
+pnpm capacity --model MODEL
+pnpm verify
+```
 
 Keep `monitoring.environments` empty until the model publishes cleanly in
 production.
@@ -116,7 +116,9 @@ Physical constants live in [`@av/solar`](../packages/solar/README.md),
    `DEFAULT_OVERLAYS` in
    [field-overlays.ts](../apps/preview/src/features/controls/field-overlays.ts).
    For the web app, follow [Add a map layer](../apps/web/README.md#add-a-map-layer).
-5. Enable the layer in `models.json`, check
+5. Enable the layer in `models.json` and update the digest of each changed model in
+   [reader-digest.test.ts](../packages/contracts/src/reader-digest.test.ts). Builds
+   in flight publish only while the deployed API has the same digest. Check
    [capacity](../apps/batch/src/capacity.ts) and
    [serving budgets](serving-budgets.md), then run `pnpm docs:generate` and
    `pnpm verify`.

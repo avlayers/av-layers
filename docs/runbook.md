@@ -61,7 +61,8 @@ Redeploy with `{"off": false}` once fixed.
    `gh run view RUN_ID --log-failed` ([check a failure](operations.md#check-a-failure)).
 2. If the run's `failure.json` says `unconfirmed` (it can't tell whether the
    pointer moved), resume it with the same environment and model
-   ([resume a build](operations.md#resume-a-build)):
+   ([resume a build](operations.md#resume-a-build)). Add
+   `-f allow-same-cycle=true` if the run had it:
 
    ```sh
    gh workflow run forecast.yml --ref main -f environment=production -f model=gfs \
