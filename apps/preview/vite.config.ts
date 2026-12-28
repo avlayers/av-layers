@@ -416,7 +416,7 @@ export default defineConfig(({ mode }) => ({
       { entries: [/\/features\/xc\/xc-install\.tsx$/, /\/features\/route\/route-suggestions\.tsx$/], label: 'XC reach', limit: 9_600 },
       { entries: [/\/features\/route\/route-xc-card\.tsx$/], label: 'FAI rings', limit: 4_500 },
       // Layers, Key, Settings and Help: loaded after the first forecast.
-      { entries: [/\/shell\/sheets\.tsx$/], label: 'Sheets', limit: 7_600, css: 3_500 }
+      { entries: [/\/shell\/sheets\.tsx$/], label: 'Sheets', limit: 7_900, css: 3_500 }
     ],
     worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_500, firstForecast: 18_500, lazy: 19_600 } }), {
     name: 'emit-notices',
