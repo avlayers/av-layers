@@ -7,8 +7,8 @@ import { decodePackedWindChunk, type PackedWindChunk } from '@av/forecast/wind';
 export const MAX_CHUNKS = 64;
 
 // Scratch shared by every sample on the main thread; callers reset lengths after use.
-const plans = [sampleScratch(), sampleScratch()];
-export const chunks: (PackedWindChunk | undefined)[] = [], offsets: number[] = [], values = new Float64Array(4), flags = new Uint8Array(4);
+const plans = [/* @__PURE__ */ sampleScratch(), /* @__PURE__ */ sampleScratch()];
+export const chunks: (PackedWindChunk | undefined)[] = [], offsets: number[] = [], values = /* @__PURE__ */ new Float64Array(4), flags = /* @__PURE__ */ new Uint8Array(4);
 
 export function samplingPlan(grid: Grid, geometry: GridGeometry, lat: number, lon: number, slot: number): SamplePlan | null {
   return planPreparedSample(grid, geometry, lat, lon, plans[slot]);

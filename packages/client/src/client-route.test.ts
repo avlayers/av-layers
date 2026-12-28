@@ -743,6 +743,8 @@ it('maps donor order into partial route blocks and rejects invalid prepared geom
   expect(reads[0]!.nativeCell).toBe(303);
   expect(reads[1]!.neighbours).toEqual([{ pack: '1,1,0', row: 16, column: 17, index: 1, weight: 1 }]);
   expect(reads[2]).toBeNull();
+  grid.dx = 2;
+  expect(routePackReads(build, points).reads[0]!.neighbours).toEqual(reads[0]!.neighbours);
   for (const invalid of [{ earthRadiusM: 0 }, { width: 0x80000000 }, { width: 65536, height: 65536 }]) {
     routePackSurface(build.manifest.surfaces)!.grid = { ...grid, ...invalid };
     expect(routePackReads(build, points)).toEqual({ reads: [null, null, null], packs: [] });

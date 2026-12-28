@@ -1,7 +1,7 @@
 import { sampleStatusName, SUPPORT_OVERDEVELOPED, type LayerId } from '@av/contracts/layers';
 import { cappedPeakNetClimbMps, cloudBaseM, pilotCeiling } from '@av/contracts/units';
 import { windFromComponents, type StarFactor } from '@av/soaring';
-import { gridSpacingM, nearerContributor, prepareGridGeometry, type GridGeometry } from '@av/contracts/geometry';
+import { gridSpacingM, nearerContributor, prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { planPreparedSample, planSample, publishedReduction, sampleCells, sampleScratch, type Cell } from '@av/contracts/sample-reduction';
 import { renderedFrames } from '@av/contracts/publication';
 import { routePackDays, routePackSurface, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
@@ -130,7 +130,7 @@ interface Neighbour { readonly pack: string; readonly index: number; readonly ro
 /** Where one point reads: the grid cells around it in the packs of its hour, or null off the grid. */
 type RoutePackRead = { readonly neighbours: readonly Neighbour[]; readonly frame: number; readonly frameId: string; readonly nativeCell: number | null } | null;
 
-const geometries = new WeakMap<object, GridGeometry | null>();
+const geometries = new WeakMap<Grid, { grid: Grid; geometry: GridGeometry } | null>();
 const dayPlans = new WeakMap<object, Map<string, { day: number; frame: number }>>();
 const offsets = new WeakMap<readonly (string | number)[], Map<string | number, number>>();
 
@@ -146,11 +146,17 @@ function offset(items: readonly (string | number)[], item: string | number) {
 
 /** The packs `points` need and where each point reads in them; a point with a null frame or off the grid reads nothing. */
 export function routePackReads(build: PinnedBuild, points: readonly { lat: number; lon: number; frame: string | null }[]): { reads: RoutePackRead[]; packs: RoutePackKey[] } {
-  const grid = routePackSurface(build.manifest.surfaces)?.grid, packs = new Map<string, RoutePackKey>();
-  if (!grid) return { reads: points.map(() => null), packs: [] };
-  let geometry = geometries.get(grid);
-  if (geometry === undefined) { try { geometry = prepareGridGeometry(grid); } catch { geometry = null; } geometries.set(grid, geometry); }
-  const { width } = grid, scratch = sampleScratch();
+  const source = routePackSurface(build.manifest.surfaces)?.grid;
+  if (!source) return { reads: points.map(() => null), packs: [] };
+  let prepared = geometries.get(source);
+  if (prepared === undefined) {
+    // The regular fast path also reads the grid directly. Pin it with its prepared projection.
+    const grid = { ...source };
+    try { prepared = { grid, geometry: prepareGridGeometry(grid) }; } catch { prepared = null; }
+    geometries.set(source, prepared);
+  }
+  if (!prepared) return { reads: points.map(() => null), packs: [] };
+  const { grid, geometry } = prepared, { width } = grid, scratch = sampleScratch(), packs = new Map<string, RoutePackKey>();
   let days = dayPlans.get(build.manifest);
   if (!days) {
     const frames = renderedFrames(build.manifest);
@@ -166,7 +172,7 @@ export function routePackReads(build: PinnedBuild, points: readonly { lat: numbe
     const slot = days.get(point.frame);
     if (!slot) return null;
     const { day, frame } = slot;
-    const plan = geometry && planPreparedSample(grid, geometry, point.lat, point.lon, scratch);
+    const plan = planPreparedSample(grid, geometry, point.lat, point.lon, scratch);
     if (!plan) return null;
     const neighbours: Neighbour[] = [];
     for (const { row, column, weight } of plan.contributors) {
