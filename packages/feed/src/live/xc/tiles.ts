@@ -5,6 +5,7 @@
  */
 import {
   ApiError,
+  ForecastCapacityError,
   type ForecastRequestHandle,
   type ForecastRequestSpec,
   type PinnedBuild,
@@ -137,6 +138,30 @@ interface TileReq {
   readonly max: number;
 }
 
+/** Minimum budget headroom needed to admit a scheduler request without stalling (`client-request-scheduler` reserves 16 KiB). */
+const ADMIT_BYTES = 64 * 1024;
+const isCapacity = (error: unknown): boolean => error instanceof ForecastCapacityError && error.code === 'capacity';
+function evictXcRoom(server: XcServer, requests: RequestCache): void {
+  requests.clearHidden(EVICTABLE_KINDS);
+  server.evictCache?.();
+}
+/** Evicts unreferenced wind/request entries before scheduler admission and once on mid-stream capacity exhaustion. */
+export async function withXcRoom<T>(
+  server: XcServer,
+  requests: RequestCache,
+  priority: 'foreground' | 'background',
+  load: () => Promise<T>
+): Promise<T> {
+  if (!server.budget.canReserve(ADMIT_BYTES, priority)) evictXcRoom(server, requests);
+  try {
+    return await load();
+  } catch (error) {
+    if (!isCapacity(error)) throw error;
+    evictXcRoom(server, requests);
+    return load();
+  }
+}
+
 function reserveTile(
   server: XcServer,
   requests: RequestCache,
@@ -145,8 +170,7 @@ function reserveTile(
 ): PreparationLease | null {
   const first = server.budget.reserve('xc-tiles', bytes, priority);
   if (first) return first;
-  requests.clearHidden(EVICTABLE_KINDS);
-  server.evictCache?.();
+  evictXcRoom(server, requests);
   return server.budget.reserve('xc-tiles', bytes, priority);
 }
 
@@ -178,7 +202,9 @@ export function createXcTiles({ server, requests, runs, clockOf, isOnline }: XcT
     const load = async (signal: AbortSignal): Promise<PreparedTile | Blank> => {
       if (!isOnline()) return blank('offline');
       try {
-        const tile = await fetchXcTile(clientOpts, build, { z, x, y, priority, signal });
+        const tile = await withXcRoom(server, requests, priority, () =>
+          fetchXcTile(clientOpts, build, { z, x, y, priority, signal })
+        );
         if (signal.aborted) return blank('failed');
         const lease = reserveTile(server, requests, tileBytes(tile), priority);
         return lease ? prepareTile(tile, build, lease) : blank('failed');

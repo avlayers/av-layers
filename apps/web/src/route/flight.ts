@@ -40,7 +40,12 @@ import { slopeAt } from '../places/slope.ts';
 export const startNow = (): number => timeOf('route');
 /** Effective route speed and wind mode at `start` (reverts to pilot's own speed when an XC schedule is viewed at another time/run). */
 export const routeSpeedNow = (points = S.route.points, start = startNow()) =>
-  effectiveRouteSpeed(S.route, msOf(start), points[0] ? runAt(latLon(points[0]), start) : null, S.model);
+  effectiveRouteSpeed(
+    S.route,
+    msOf(start),
+    S.route.scheduledRun !== null && points[0] ? runAt(latLon(points[0]), start) : null,
+    S.model
+  );
 export const overGroundNow = (points = S.route.points, start = startNow()): boolean =>
   routeSpeedNow(points, start).overGround;
 export const speedNow = (points = S.route.points, start = startNow()): number => routeSpeedNow(points, start).speed;

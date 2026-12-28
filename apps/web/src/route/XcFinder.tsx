@@ -59,7 +59,7 @@ function withGround(at: Pos): OriginResult {
   return { ready: true, origin: alt !== undefined ? { ...pos, alt } : pos };
 }
 function xcOrigin(): OriginResult {
-  const first = S.route.points[0];
+  const first = S.route.isDragged ? (S.route.history.at(-1)?.points[0] ?? S.route.points[0]) : S.route.points[0];
   if (first) {
     const launch = launchOfTurnpoint(first);
     if (launch.state === 'loading') return { ready: false };

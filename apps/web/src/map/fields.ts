@@ -20,7 +20,7 @@ import { chosen, dataVersion, viewFeed } from '../core/feed.ts';
 import { extentAt } from '../core/forecast.ts';
 import { beforeDraw } from '../core/run.ts';
 import { middle, S, shownLayer } from '../core/state.ts';
-import { dayOf, firstHour, hourOf, nearestHour, noonOf } from '../core/time.ts';
+import { dayOf, nearestHour, noonOf } from '../core/time.ts';
 import { isSurfaceDark, viewArea, viewBox, viewScale, type Area } from '../core/view.ts';
 import { LAYERS, xcHazardText, type Colour } from './layers.ts';
 import { mapHour, mapMoment } from './tools.ts';
@@ -35,6 +35,9 @@ export const xcKey = (): string => `${S.xc.shape}|${S.xc.window}|${S.xc.polar}`;
 /** Local 03:00-rollover solar day index matching `packages/feed/src/live/xc/eval.ts`. */
 const solarDay = (ms: number, lonDeg: number): number =>
   Math.floor((ms + (lonDeg / 15) * HOUR_MS - 3 * HOUR_MS) / DAY_MS);
+/** Start timestamp (ms) of the 03:00-rollover solar day containing `ms` at `lonDeg`. */
+const solarDayStart = (ms: number, lonDeg: number): number =>
+  solarDay(ms, lonDeg) * DAY_MS - (lonDeg / 15) * HOUR_MS + 3 * HOUR_MS;
 /** True when `aMs` and `bMs` share the same 03:00 solar day across both the centre zone and the zone to its west. */
 function sameSolarDay(aMs: number, bMs: number, lonDeg: number): boolean {
   const zone = Math.round(lonDeg / 15);
@@ -43,7 +46,7 @@ function sameSolarDay(aMs: number, bMs: number, lonDeg: number): boolean {
     solarDay(aMs, (zone - 1) * 15) === solarDay(bMs, (zone - 1) * 15)
   );
 }
-/** Single integer hour used everywhere for XC evaluation (anchored to midday in Day mode; clamps only within the same solar & calendar day). */
+/** Single integer hour used everywhere for XC evaluation (anchored to midday in Day mode; clamps only within the same solar & calendar day at 12:00+ solar). */
 export function xcHour(): number {
   if (S.xc.window !== 'day') return nearestHour(mapMoment());
   const day = dayOf(mapHour());
@@ -60,9 +63,9 @@ export function xcHour(): number {
   const limit = Math.min(extent.end, extent.mapUntil);
   if (ms > limit) {
     const end = Math.floor(clock.t(limit));
-    return dayOf(end) === day && hourOf(end) >= Math.max(6, firstHour()) && sameSolarDay(msOf(end), ms, place.lon)
-      ? end
-      : noon;
+    const endMs = msOf(end);
+    const middayMs = solarDayStart(ms, Math.round(place.lon / 15) * 15) + 9 * HOUR_MS;
+    return dayOf(end) === day && endMs >= middayMs && sameSolarDay(endMs, ms, place.lon) ? end : noon;
   }
   return noon;
 }

@@ -41,6 +41,8 @@ interface LiveOptions {
   readonly landAfter?: Promise<unknown>;
   /** Greatest number of cells of the model for which the marks are read like pages. Tests of the tiles set it to 0. */
   readonly fewCells?: number;
+  /** Override for loading the lazy XC readers chunk (used by tests). */
+  readonly loadXc?: () => Promise<typeof import('./xc/index.ts')>;
 }
 export interface LiveFeed extends Feed {
   /** Resolves once the time zones have loaded. Until then all places have the time zone of the device. */
@@ -69,7 +71,11 @@ function laterReaders(options: Parameters<typeof createTileReaders>[0], onLoad: 
 }
 
 /** The code for XC tiles and route suggestions, loaded only on first online XC use. */
-function laterXc(options: Parameters<typeof createXcReaders>[0], onChange: () => void) {
+function laterXc(
+  options: Parameters<typeof createXcReaders>[0],
+  onChange: () => void,
+  load: () => Promise<typeof import('./xc/index.ts')> = () => import('./xc/index.ts')
+) {
   let readers: XcReaders | null = null;
   let state: 'idle' | 'loading' | 'failed' | 'ready' = 'idle';
   let disposed = false;
@@ -81,7 +87,7 @@ function laterXc(options: Parameters<typeof createXcReaders>[0], onChange: () =>
       if (state === 'failed') return 'failed';
       if (state === 'idle' && !disposed) {
         state = 'loading';
-        void import('./xc/index.ts').then(
+        void load().then(
           ({ createXcReaders }) => {
             if (disposed) return;
             clearMissingPart(token);
@@ -101,7 +107,6 @@ function laterXc(options: Parameters<typeof createXcReaders>[0], onChange: () =>
     },
     retry: () => {
       if (state === 'failed') {
-        clearMissingPart(token);
         state = 'idle';
         onChange();
       }
@@ -169,7 +174,7 @@ export function createLiveFeed(opts: LiveOptions): LiveFeed {
     },
     notify
   );
-  const xc = laterXc({ server: server.xc, requests, runs, clockOf, isOnline: network.isOnline }, notify);
+  const xc = laterXc({ server: server.xc, requests, runs, clockOf, isOnline: network.isOnline }, notify, opts.loadXc);
   const zoned = clocks.load(async () => (await import('@av/client/timezone')).mapClockTimeZone, notify);
   const launches = createLaunchHours(places, {
     maps: () => readers()?.maps ?? null,

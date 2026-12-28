@@ -36,7 +36,12 @@ function routeEnd(): End | null {
   const at = points.at(-1)!;
   const flown = routeNow();
   if (!flown) {
-    const { speed, schedule } = effectiveRouteSpeed(S.route, msOf(S.t), runAt(latLon(points[0]!), S.t), S.model);
+    const { speed, schedule } = effectiveRouteSpeed(
+      S.route,
+      msOf(S.t),
+      S.route.scheduledRun !== null ? runAt(latLon(points[0]!), S.t) : null,
+      S.model
+    );
     if (schedule) {
       let hours = schedule.launchDwellS / 3600;
       for (let i = 0; i < schedule.legSpeeds.length; i++)

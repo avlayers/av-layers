@@ -10,7 +10,7 @@ import { blank, unserved, type Blank, type Reading } from '../../reading.ts';
 import { isShown } from '../mapframe.ts';
 import { DELAY_MS, type RequestCache } from '../requests.ts';
 import { runsWith, type LiveRun, type Runs } from '../runs/index.ts';
-import type { XcServer } from './tiles.ts';
+import { withXcRoom, type XcServer } from './tiles.ts';
 
 interface XcRoutesOptions {
   readonly server: XcServer;
@@ -103,15 +103,17 @@ export function createXcRoutes({ server, requests, runs, clockOf, isOnline }: Xc
       async (signal): Promise<XcEstimate | Blank> => {
         if (!isOnline()) return blank('offline');
         try {
-          const res = await fetchRouteEstimate(clientOpts, run.build, {
-            lat: place.lat,
-            lon,
-            time: new Date(ms).toISOString(),
-            polar,
-            ...(ground !== undefined ? { ground } : {}),
-            priority: 'foreground',
-            signal
-          });
+          const res = await withXcRoom(server, requests, 'foreground', () =>
+            fetchRouteEstimate(clientOpts, run.build, {
+              lat: place.lat,
+              lon,
+              time: new Date(ms).toISOString(),
+              polar,
+              ...(ground !== undefined ? { ground } : {}),
+              priority: 'foreground',
+              signal
+            })
+          );
           return toEstimate(res, run, place, polar);
         } catch (error) {
           if (signal.aborted) throw error;

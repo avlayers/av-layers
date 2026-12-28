@@ -61,7 +61,7 @@ describe('XC reach layer and picker', () => {
     expect(textOf('.key-source')).toContain('Hazard');
     expect(document.querySelector('.key')?.getAttribute('aria-label')).toContain('hazard areas');
 
-    /* Day mode xcHour stays anchored to midday, clamps within same calendar day >= 03:00, and never leaks across days */
+    /* Day mode xcHour stays anchored to midday, clamps only within the same solar & calendar day at 12:00+ solar, and never leaks across days */
     S.t = 6;
     expect(xcHour()).toBe(13);
     const day0Ms = msOf(0);
@@ -77,9 +77,15 @@ describe('XC reach layer and picker', () => {
     };
     use(changed({ runs: () => ready([partialRun]) }));
     await settle();
-    /* Partial last mapped day (Day 3 mapUntil at 10:00) clamps to 10 on Day 3 */
+    /* Pre-midday cutoff (Day 3 mapUntil at 10:00, before 12:00 solar) stays at noon (13) so viewAt reports outside */
     S.t = 3 * 24 + 8;
-    expect(xcHour()).toBe(3 * 24 + 10);
+    expect(xcHour()).toBe(3 * 24 + 13);
+    /* Post-midday cutoff (12:00 local at lon 30° / zone +2 in UTC+2 = 12:00 solar) clamps to 12 on Day 3 */
+    const prevRequested = S.requested;
+    S.requested = { lat: 47, lon: 30 };
+    use(changed({ runs: () => ready([{ ...partialRun, mapUntil: day0Ms + 3 * 24 * 3_600_000 + 12 * 3_600_000 }]) }));
+    await settle();
+    expect(xcHour()).toBe(3 * 24 + 12);
     /* Uncovered Day 6 (beyond mapUntil/end) does NOT clamp back to Day 3/5 */
     S.t = 6 * 24 + 10;
     expect(xcHour()).toBe(6 * 24 + 13);
@@ -87,11 +93,12 @@ describe('XC reach layer and picker', () => {
     S.t = -24 + 12;
     expect(xcHour()).toBe(-24 + 13);
     /* Run ending at 04:00 CEST (02:00 UTC) on Day 4 at Annecy (lon 6.1°, zone 0) must NOT clamp onto Day 3's solar day */
-    [S.map.x, S.map.y] = xy(45.9, 6.1);
+    S.requested = { lat: 45.9, lon: 6.1 };
     use(changed({ runs: () => ready([{ ...partialRun, mapUntil: day0Ms + 4 * 24 * 3_600_000 + 4 * 3_600_000 }]) }));
     await settle();
     S.t = 4 * 24 + 10;
     expect(xcHour()).toBe(4 * 24 + 13);
+    S.requested = prevRequested;
     use(changed({}));
     S.t = 12;
 

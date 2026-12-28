@@ -91,8 +91,8 @@ function solarDayIndices(prep: PreparedTile, lonDeg: number, refMs: number): Sol
       const ms = prep.frameValidMs[a]!;
       if (ms >= startMs && ms < endMs) list.push(a);
     }
-    /* Without active daylight frames, require coverage at/after solar midday (12:00+) so pre-dawn truncated horizons hatch as no-data while polar night stays valid. */
-    const covered = list.length > 0 || hasFrameInWindow(prep.allFrameValidMs, startMs + 9 * HOUR_MS, endMs);
+    /* Require coverage at/after solar midday (12:00+) so pre-dawn or morning-only truncated horizons hatch as no-data even on global tiles while polar night stays valid. */
+    const covered = hasFrameInWindow(prep.allFrameValidMs, startMs + 9 * HOUR_MS, endMs);
     day = { active: Int32Array.from(list), covered };
     prep.dayByZone.set(zone, day);
   }

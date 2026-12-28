@@ -350,11 +350,11 @@ describe('live XC tiles', () => {
     const tNextDay = Date.parse(h.build.manifest.frames[36]!.validTime);
     const dayOpts = { shape: 'open', window: 'day', polar: 'pg-sport' } as const;
     expect(valueOf(h.tiles(dayOpts, tNextDay, wide, { model: null }))!.at(...xy(47, 12))).toBeUndefined();
-    /* Pre-dawn-only night frames (< 12:00 solar) report unavailable; full-day polar night reports valid (null) */
+    /* Pre-dawn/morning-only horizons (< 12:00 solar) report unavailable even when global activeFrames is non-empty; full-day polar night reports valid (null) */
     const tMorning = Date.parse(h.build.manifest.frames[4]!.validTime);
     const hNight = harness();
     fetchXcTile.mockResolvedValueOnce({
-      ...makeTile(hNight.build, { activeFrames: [] }),
+      ...makeTile(hNight.build, { activeFrames: [0, 1, 2, 3, 4, 5] }),
       frames: partial.frames.slice(0, 6)
     });
     expect(valueOf(await hNight.settle(dayOpts, tMorning, wide))!.at(...xy(47, 12))).toBeUndefined();
