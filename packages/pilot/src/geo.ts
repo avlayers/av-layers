@@ -86,9 +86,14 @@ export function inRing([x, y]: Pos, ring: readonly Pos[]): boolean {
 
 /** The side of the line from `a` to `b` that a position is on: positive, negative, or 0 on the line. */
 const sideOf = (a: Pos, b: Pos, at: Pos): number => (b[0] - a[0]) * (at[1] - a[1]) - (b[1] - a[1]) * (at[0] - a[0]);
+const boxesMeet = (a: Pos, b: Pos, c: Pos, d: Pos): boolean =>
+  Math.max(a[0], b[0]) >= Math.min(c[0], d[0]) &&
+  Math.max(c[0], d[0]) >= Math.min(a[0], b[0]) &&
+  Math.max(a[1], b[1]) >= Math.min(c[1], d[1]) &&
+  Math.max(c[1], d[1]) >= Math.min(a[1], b[1]);
 /** Whether the straight lines from `a` to `b` and from `c` to `d` cross. */
 export const doMeet = (a: Pos, b: Pos, c: Pos, d: Pos): boolean =>
-  sideOf(a, b, c) * sideOf(a, b, d) <= 0 && sideOf(c, d, a) * sideOf(c, d, b) <= 0;
+  boxesMeet(a, b, c, d) && sideOf(a, b, c) * sideOf(a, b, d) <= 0 && sideOf(c, d, a) * sideOf(c, d, b) <= 0;
 
 const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
 export const pointName = (degrees: number): string => POINTS[octant(degrees)]!;

@@ -243,14 +243,16 @@ export const reach = (ground: Ground, setup: GlideSetup): Reach => new Search(gr
 /** The corners of the best path to a cell in metres east and north, start first. Null out of range. */
 export function pathTo(r: Reach, k: number): [number, number][] | null {
   const { n, cell } = r.ground;
+  const max = n * n;
   const mid = n >> 1;
   if (!isReached(r.height[k] ?? OUT_OF_RANGE)) return null;
   const out: [number, number][] = [];
   const at = (q: number): [number, number] => [((q % n) - mid) * cell, (mid - ((q / n) | 0)) * cell];
-  for (let q = k, i = 0; i < 80; i++) {
+  for (let q = k, i = 0; i < max; i++) {
+    if (q < 0 || q >= max) return null;
     out.push(at(q));
-    if (r.from[q] === q) break;
+    if (r.from[q] === q) return out.reverse();
     q = r.from[q];
   }
-  return out.reverse();
+  return null;
 }

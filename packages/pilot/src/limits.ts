@@ -18,10 +18,14 @@ export type LimitId = Exclude<keyof Limits, 'step'>;
 /** The limits until the pilot changes one. */
 export const DEFAULT_LIMITS: Limits = { wind: kmh(25), gust: kmh(32) };
 /** The lower one of each limit. */
-export const strictest = (a: Limits, b: Limits): Limits => ({
-  wind: Math.min(a.wind, b.wind),
-  gust: Math.min(a.gust, b.gust)
-});
+export function strictest(a: Limits, b: Limits): Limits {
+  const step = a.step !== undefined && b.step !== undefined ? Math.min(a.step, b.step) : (a.step ?? b.step);
+  return {
+    wind: Math.min(a.wind, b.wind),
+    gust: Math.min(a.gust, b.gust),
+    ...(step !== undefined ? { step } : {})
+  };
+}
 
 /** The wing until the pilot changes it. */
 export const DEFAULT_WING: Wing = { ratio: 8, speed: kmh(36), sink: 0 };

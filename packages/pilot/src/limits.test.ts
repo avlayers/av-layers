@@ -3,9 +3,11 @@ import {
   DEFAULT_LIMITS,
   DEFAULT_WING,
   isWithin,
+  kmh,
   LIMIT_COLOURS,
   LIMIT_IDS,
   LIMIT_RANGES,
+  strictest,
   WING_RANGES,
   type ValueRange
 } from './limits.ts';
@@ -26,4 +28,27 @@ it.each(LIMIT_IDS)('the colours of %s are in order, and its default is before am
     amber,
     red
   ]);
+});
+it('strictest takes the lower limits and preserves step without adding an undefined key', () => {
+  const plain = strictest({ wind: kmh(25), gust: kmh(32) }, { wind: kmh(20), gust: kmh(35) });
+  expect(plain).toEqual({ wind: kmh(20), gust: kmh(32) });
+  expect('step' in plain).toBe(false);
+
+  expect(strictest({ wind: kmh(25), gust: kmh(32), step: 0.5 }, { wind: kmh(20), gust: kmh(35) })).toEqual({
+    wind: kmh(20),
+    gust: kmh(32),
+    step: 0.5
+  });
+  expect(strictest({ wind: kmh(25), gust: kmh(32) }, { wind: kmh(20), gust: kmh(35), step: 0.5 })).toEqual({
+    wind: kmh(20),
+    gust: kmh(32),
+    step: 0.5
+  });
+  expect(
+    strictest({ wind: kmh(25), gust: kmh(32), step: 0.514444 }, { wind: kmh(20), gust: kmh(35), step: kmh(1) })
+  ).toEqual({
+    wind: kmh(20),
+    gust: kmh(32),
+    step: kmh(1)
+  });
 });
