@@ -39,7 +39,8 @@ export async function readBuildCandidate<T extends BuildStore>(source: BuildSour
   if (!object) return null;
   const { bytes } = object, manifest = manifestV5Schema.parse(parseBoundedJson(bytes, MAX_MANIFEST_JSON_TOKENS));
   const sha256 = sha256Hex(bytes), mismatch = manifest.model !== model || manifest.buildId !== buildId;
-  return { manifest, sha256, source: { ...source, [loaded]: { source, manifest, bytes, sha256, mismatch } } };
+  const identity = { liveStore, model, buildId };
+  return { manifest, sha256, source: { ...identity, signal, [loaded]: { source: identity, manifest, bytes, sha256, mismatch } } };
 }
 
 export async function writerBuild(source: BuildSource<BuildStore>) {

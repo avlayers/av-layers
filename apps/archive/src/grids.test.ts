@@ -25,6 +25,7 @@ import {
   SAMPLE_SHARD_TARGET_BYTES,
   sampleCells
 } from '@av/forecast';
+import { readBuildCandidate } from './build-reader.js';
 import { archiveBuildGrid, gridArchiveKey, planarTransposeCells, planarUntransposeCells, restoreGridSample } from './grids.js';
 import { createMemoryArchiveStore, sha256Hex } from './storage.js';
 
@@ -227,6 +228,19 @@ describe('standalone regional full-grid archive & clean-room restore', () => {
     const restored = planarUntransposeCells(planar);
     expect(restored).toEqual(raw);
     expect(() => planarTransposeCells(new Uint8Array(7))).toThrow('CELL_BYTES');
+  });
+
+  it('pins the requested identity before the first read and rejects a different write target', async () => {
+    const { live, buildId } = buildSyntheticRegionalGridFixture();
+    const archiveStore = createMemoryArchiveStore();
+    const request = { liveStore: live, model: 'wrf-va-1km' as const, buildId };
+    const pending = readBuildCandidate(request);
+    request.buildId = buildId.replace('11111111', '22222222');
+    const candidate = await pending;
+    expect(candidate!.source.buildId).toBe(buildId);
+    await expect(archiveBuildGrid({ ...candidate!.source, archiveStore, environment: 'production', buildId: request.buildId }))
+      .rejects.toThrow('Archive candidate changed');
+    expect(archiveStore.raw.size).toBe(0);
   });
 
   it('archives complete grid bundle and reproduces arbitrary off-roster coordinates from a disposable copy', async () => {
