@@ -14,7 +14,7 @@ apply across all grids touched by a request.
 | Manifest cache | 64 entries, 4 MiB | 4 cold loads; build expiry | Cache API stores verified bytes; digest and retained binding recheck on read |
 | Coverage cache | 48 entries, 22 MiB | 2 cold loads | Verifies SHA-256; [point reads](../apps/api/src/coverage.ts) use up to 4 pages or the full directory; Cache API `/__av-storage/v1/` (1 s timeout) |
 | Wind metadata cache ([wind-data.ts](../apps/api/src/wind-data.ts)) | 1.5 MiB raw, 256 KiB roots, 512 KiB frames, 256 KiB layouts | Shared binary-read queue | Series copy indexes: 16 entries, 1.5 MiB ([wind-series.ts](../apps/api/src/wind-series.ts)) |
-| [Route airspace](../apps/api/src/xc-estimate.ts) | 128 KiB tile keys, 384 KiB decoded tiles | Per airspace release | Two concurrent fetches |
+| [Route airspace](../apps/api/src/xc-estimate.ts) | 128 KiB tile keys, 384 KiB decoded tiles | 1 h TTL; per airspace release | Two concurrent fetches; unknown-length bodies grow from 16 KiB up to 512 KiB |
 | Launch & XC file indexes ([launches.ts](../apps/api/src/launches.ts), [xc.ts](../apps/api/src/xc.ts)) | 384 KiB + 128 KiB | Shared binary-read queue | A tile is one more range read, at most 2 MiB |
 | Binary sample & provenance reads | Shared stream pool | 32 active, 128 queued FIFO, 192 waiters; <= 8/request | Coalesces identical range reads; 15 s deadline including queue time |
 | Ridge terrain tiles ([ridge.ts](../apps/api/src/ridge.ts)) | <= 1 MiB per object | One R2 read per miss; immutable for a day, build id in the path | z10 base or z11 response tiles and their build manifest under `terrain/ridge/<build>/`; an unstored tile is 404 `no-tile` |
@@ -47,8 +47,8 @@ apply across all grids touched by a request.
   frames and trailing hour. A timed request starts at the preceding
   daylight frame if it falls between frames. No weather reads after
   sunset. Weather and airspace share eight I/O slots and 768 operations
-  per cold estimate. The 12 s deadline covers reads and solver
-  checkpoints (503 on timeout).
+  per cold estimate. The 12 s deadline and deterministic solver step cap cover
+  reads and solver checkpoints (503 on timeout or budget overrun).
   - All configured models use [compact inputs](operations.md#xc-file).
     The [reader](../apps/api/src/xc-weather.ts) shares the 1.5 MiB wind
     object cache for the directory (512 KiB maximum) and reads four
@@ -78,9 +78,10 @@ apply across all grids touched by a request.
     the result (1 MiB JSON limit). Browser and CDN responses use
     `no-store` because the public URL omits the airspace release.
     After sunset the Worker can still warm the configured index
-    and tiles (512 KiB each, two concurrent). Unencoded
+    and tiles (512 KiB each, two concurrent, 1 h isolate TTL). Unencoded
     airspace bodies with a declared length and verified bucket ranges
-    reserve only their exact bytes. A daylight
+    reserve only their exact bytes; compressed or unknown-length bodies grow
+    from 16 KiB under the 512 KiB ceiling. A daylight
     request with missing or malformed required airspace returns an
     uncached 503. An index with no tiles in the window is valid.
 - **Profile paging** ([point-products.ts](../packages/contracts/src/point-products.ts)):

@@ -24,6 +24,7 @@ interface SuggestXcOptions extends Pick<SolveXcGridOptions, 'checkpoint' | 'onAl
   readonly speedKmh?: number;
   readonly preferredStartMs?: number | null;
   readonly solved?: SolvedXcFields;
+  readonly maxEvaluations?: number;
 }
 
 function rankRoute(r: SuggestedXcRoute, lastDaylightMs: number, robust = r.robustLate30m, windHazShare = 0): number {
@@ -163,8 +164,12 @@ export function suggestXcRoutes(
   const { vertices, triVertexLimit, oarVertexLimit, pairDistM } = graph;
   const V = vertices.length;
 
+  let evals = 0;
+  const maxEvals = options.maxEvaluations ?? 36_000;
   const best = new Map<XcRouteMode, SuggestedXcRoute>(), bestRank = new Map<XcRouteMode, number>(), bestWh = new Map<XcRouteMode, number>();
   const consider = (chain: readonly number[], f0: number, mode: XcRouteMode) => {
+    if (evals >= maxEvals) return;
+    evals++;
     options.checkpoint?.();
     const base = evalChain(chain, f0, mode, 0);
     if (!base) return;
@@ -177,7 +182,7 @@ export function suggestXcRoutes(
   };
 
   const want = options.mode ?? 'auto';
-  for (let u = 1; u < V; u++) {
+  for (let u = 1; u < V && evals < maxEvals; u++) {
     const dM = pairDistM[u]!;
     for (const f0 of activeStarts) {
       if ((want === 'auto' || want === 'oar') && u < oarVertexLimit && dM * 2 <= MAX_SUGGESTED_ROUTE_M) consider([0, u, 0], f0, 'oar');
@@ -214,6 +219,7 @@ export function suggestXcRoutes(
 
   openPairs.sort((a, b) => b.distM - a.distM);
   for (const { mid, far, distM } of openPairs) {
+    if (evals >= maxEvals) break;
     const cut = bestRank.get('open') ?? -1;
     if (cut > 0 && (distM / 1000) * XC_MULTIPLIERS.open * 1.2305 + 0.1 <= cut) break;
     for (const f0 of activeStarts) consider([0, mid, far], f0, 'open');
@@ -221,6 +227,7 @@ export function suggestXcRoutes(
 
   triPairs.sort((a, b) => b.perimM * b.mult - a.perimM * a.mult);
   for (const { u, v, perimM, mult, mode: tMode } of triPairs) {
+    if (evals >= maxEvals) break;
     const cut = bestRank.get(tMode) ?? -1;
     if (cut > 0 && (perimM / 1000) * mult * 1.2305 + 0.1 <= cut) continue;
     for (const f0 of activeStarts) { consider([0, u, v, 0], f0, tMode); consider([0, v, u, 0], f0, tMode); }
