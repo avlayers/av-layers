@@ -45,12 +45,17 @@ apply across all grids touched by a request.
   `/route-estimate` checks a 250 km radius for the selected daylight
   frames and trailing hour. No weather reads after sunset. All readers
   share a 12 s deadline (503 on timeout).
-  - `AV_ROUTE_WEATHER` enables [compact inputs](operations.md#xc-file)
-    for GFS windows of at least three frames. The [reader](../apps/api/src/xc-weather.ts)
-    shares the 2 MiB wind object cache for the directory (512 KiB maximum)
-    and reads four ranges at a time (256 KiB each, 240 KiB inflated).
-    Selected cells share the 8 MiB optional pool with the hourly copy.
-    Missing or pruned data and full pools fall through. Invalid digests
+  - All configured models use [compact inputs](operations.md#xc-file).
+    The [reader](../apps/api/src/xc-weather.ts) shares the 2 MiB wind
+    object cache for the directory (512 KiB maximum) and reads four
+    ranges at a time. Global tiles cover 16×16 cells and 24 hours (256 KiB
+    per range). Regional tiles cover 32×32 cells and 6 native or 4 pooled
+    hours. Adjacent records share a range up to 512 KiB. Each record
+    inflates to at most 320 KiB. Only one selected time window occupies
+    the 8 MiB optional pool shared with the hourly copy. On current
+    grids the largest such selection is under 3.8 MiB.
+    Missing data or a full pool uses the previous readers. Pruning
+    mid-request restarts at the first hour within the same deadline. Invalid digests
     or source identity fail the request. `Server-Timing` names the
     selected copy (`route-weather` or `series`).
   - `AV_ROUTE_SERIES` lists models eligible for the [existing hourly

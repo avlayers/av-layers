@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LAYER_IDS, layerSurface, renderedFrames, STATUS_VALID, type LayerId, type ManifestV5 } from '@av/contracts';
+import { PRODUCTS } from '@av/contracts/models';
+import deployment from '../wrangler.json' with { type: 'json' };
+import { gridToGeographic, LAYER_IDS, layerSurface, renderedFrames, STATUS_VALID, type LayerId, type ManifestV5 } from '@av/contracts';
 import {
   encodeLift, encodeOverviewMode, FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_ENCODINGS,
   FIELD_TILE_SIZE, fieldKind, fieldLevelOffsets, fieldStrides, LIFT_OVERVIEW_CELL_BYTES,
@@ -8,7 +10,7 @@ import {
   overviewStrides, toBytePlanes, WIND_FINE_CELL_BYTES, WIND_OVERVIEW_MODES, windLayout, windOverviewLayout
 } from '@av/contracts/wind-data';
 import { decodeXcKm, XC_OVERVIEW_ZOOM, XC_POLARS, xcFileKey } from '@av/contracts/xc-file';
-import { routeWeatherPrefix } from '@av/contracts/route-weather';
+import { parseRouteWeatherIndex, routeWeatherKey, routeWeatherPrefix } from '@av/contracts/route-weather';
 import { inFlightAllocationBytes, reserveOptionalAllocation } from '../src/resources';
 import { airspaceTilesAround } from '@av/xc';
 import { fetchRouteEstimate, fetchXcTile } from '@av/client/xc';
@@ -52,12 +54,13 @@ function nativeValue(layer: LayerId, frame: number, x: number, y: number): numbe
   }
 }
 
-function makeFixtureWithMapData(opts?: { readonly nativeWidth?: number; readonly nativeHeight?: number }) {
+function makeFixtureWithMapData(opts?: { readonly nativeWidth?: number; readonly nativeHeight?: number; model?: Parameters<typeof createV5Fixture>[0] }) {
   const f = createV5Fixture({
     nativeLayers,
     nativeValue,
     frameHours: [10, 12, 14, 16, 18],
-    mapFrameCount: 5
+    mapFrameCount: 5,
+    ...opts?.model
   });
   if (opts?.nativeWidth || opts?.nativeHeight) {
     f.manifest = {
@@ -187,6 +190,24 @@ function estimateBucket(f: ReturnType<typeof makeFixtureWithMapData>['f']) {
   };
 }
 
+async function publishRoutes(f: ReturnType<typeof makeFixtureWithMapData>['f']) {
+  const storePath = '../../../tests/memory-storage.js', publishPath = '../../../scripts/xc-file.js';
+  type CopyStore = { set(key: string, value: Uint8Array): void; objects: Map<string, { bytes: Uint8Array; metadata?: Record<string, string> }> };
+  const { MemoryStorage } = await import(storePath) as { MemoryStorage: new () => CopyStore };
+  const { writeXcFile } = await import(publishPath) as {
+    writeXcFile(store: CopyStore, model: string, options: { airspaceDir: string }): Promise<{ routeWeather?: { objects: number } }>
+  };
+  const store = new MemoryStorage();
+  for (const [key, bytes] of f.objects) store.set(key, bytes);
+  const model = f.manifest.model, prefix = routeWeatherPrefix(model, f.buildId);
+  const publication = await writeXcFile(store, model, { airspaceDir: '' });
+  expect(publication.routeWeather?.objects).toBeGreaterThan(1);
+  for (const [key, obj] of store.objects) if (key.startsWith(prefix + '/')) {
+    f.objects.set(key, obj.bytes);
+    f.shardSha.set(key, obj.metadata!.sha256!);
+  }
+}
+
 describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', () => {
   it('builds a 4-polar XC file, serves verified overview tiles with ETag caching, and handles missing/invalid states', async () => {
     const { f, mapDataRef } = makeFixtureWithMapData();
@@ -278,16 +299,57 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
     expect(xcOffsets[1]).toBeGreaterThan(0);
   });
 
+  it.each(PRODUCTS)('serves compact $modelId inputs with the original ordered answer', async product => {
+    // Crop each configured projection and keep its native spacing. Nine hours cross a regional record boundary.
+    const grid = { ...product.grid, width: 35, height: 21, wrapLongitude: false as const,
+      ...product.grid.wrapLongitude && { lat0: 12, lon0: 0 } };
+    const { lat, lon } = gridToGeographic(grid, 17, 10)!;
+    const start = Math.round(8 - lon / 15 + 24);
+    const frameHours = Array.from({ length: 9 }, (_, i) => start + i);
+    const { f, mapDataRef } = makeFixtureWithMapData({ model: { product, grid, frameHours, mapFrameCount: frameHours.length, sampleGroupFrames: 3 } });
+    const path = `/v1/models/${product.modelId}/runs/${f.buildId}/route-estimate?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}&time=${f.manifest.frames[4]!.id}`;
+    const read = (weather: string, storage = estimateBucket(f)) => fetchApi(f.app, path,
+      workerEnv(storage, { AV_RESPONSE_CACHE: 'off', AV_ROUTE_WEATHER: weather }));
+    const baseline = await read('off');
+    expect(baseline.status).toBe(200);
+    const expected = await baseline.text();
+    await publishRoutes(f);
+    const enabled = deployment.env.production.vars.AV_ROUTE_WEATHER;
+    expect(deployment.env.staging.vars.AV_ROUTE_WEATHER).toBe(enabled);
+    const fast = await read(enabled);
+    expect(fast.headers.get('server-timing')).toContain('route-weather');
+    expect(await fast.text()).toBe(expected);
+    expect(Number(fast.headers.get('x-av-r2-reads'))).toBeLessThan(Number(baseline.headers.get('x-av-r2-reads')));
+    // The second tile in a joined range still needs its own digest check.
+    if (product.modelId === 'icon-eu') {
+      const source = estimateBucket(f), prefix = routeWeatherPrefix(product.modelId, f.buildId);
+      const second = parseRouteWeatherIndex(f.objects.get(routeWeatherKey(prefix))!, f.manifest, mapDataRef)(1, 0);
+      const part = routeWeatherKey(prefix, second.part), bytes = f.objects.get(part)!;
+      bytes[second.offset] = bytes[second.offset]! ^ 1;
+      const bad = await read(enabled, { ...source, async get(key, options) {
+        if (key === part) expect(options?.range).toEqual({ offset: 0, length: second.offset + second.bytes });
+        return source.get(key, options);
+      } });
+      expect(bad.status).toBe(503);
+      expect(await bad.json()).toMatchObject({ title: 'publication-invalid' });
+    }
+    // Drop the second time window after the first has been folded into the lattice.
+    if (product.modelId === 'icon-ch1') {
+      const source = estimateBucket(f);
+      let ranges = 0;
+      const fallback = await read(enabled, { ...source, async get(key, options) {
+        if (key.startsWith(routeWeatherPrefix(product.modelId, f.buildId)) && options?.range && ++ranges === 2) return null;
+        return source.get(key, options);
+      } });
+      expect(ranges).toBe(2);
+      expect(fallback.headers.get('server-timing')).not.toContain('route-weather');
+      expect(await fallback.text()).toBe(expected);
+    }
+    expect(inFlightAllocationBytes()).toBe(0);
+  });
+
   it('serves the same canonical answers from published route inputs, including pruning and pressure', async () => {
     const { f } = makeFixtureWithMapData();
-    const storePath = '../../../tests/memory-storage.js', publishPath = '../../../scripts/xc-file.js';
-    type CopyStore = { set(key: string, value: Uint8Array): void; objects: Map<string, { bytes: Uint8Array; metadata?: Record<string, string> }> };
-    const { MemoryStorage } = await import(storePath) as { MemoryStorage: new () => CopyStore };
-    const { writeXcFile } = await import(publishPath) as {
-      writeXcFile(store: CopyStore, model: string, options: { airspaceDir: string }): Promise<{ routeWeather?: { objects: number } }>
-    };
-    const store = new MemoryStorage();
-    for (const [key, bytes] of f.objects) store.set(key, bytes);
     const model = f.manifest.model, prefix = routeWeatherPrefix(model, f.buildId);
     const bucket = estimateBucket(f);
     const read = (weather: string, storage = bucket) => fetchApi(f.app, `/v1/models/${model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`,
@@ -296,12 +358,7 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
     expect(baseline.status).toBe(200);
     const expected = await baseline.text();
     expect(await (await read(model)).text()).toBe(expected);
-    const publication = await writeXcFile(store, model, { airspaceDir: '' });
-    expect(publication.routeWeather?.objects).toBe(2);
-    for (const [key, obj] of store.objects) if (key.startsWith(prefix + '/')) {
-      f.objects.set(key, obj.bytes);
-      f.shardSha.set(key, obj.metadata!.sha256!);
-    }
+    await publishRoutes(f);
     const before = await read(model);
     expect(before.headers.get('server-timing')).not.toContain('route-weather');
     expect(await before.text()).toBe(expected);

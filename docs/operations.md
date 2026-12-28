@@ -199,22 +199,28 @@ pointer no longer retains. Until the file lands, the route answers 404
 `xc-not-ready`. Re-run via `forecast-series.yml` dispatch above if a run is
 missed; delete `xc/v1/{model}/` after retiring a model.
 
-For GFS the [same job](../scripts/xc-file.ts) also writes
+For every configured model the [same job](../scripts/xc-file.ts) writes
 `route-weather/v1/{model}/{buildId}/` from its verified map reads.
-[Inputs](../packages/contracts/src/route-weather.ts) retain the lift
-footprint, terrain, wind and scalar codes. XC still evaluates daylight,
-crests, nearby hazards and airspace for each request. The job skips the
-copy when the selected fields, terrain or sampling strides disagree.
+[Inputs](../packages/contracts/src/route-weather.ts) follow the XC grid.
+At native spacing each cell stores the original scalar codes. Finer grids
+also need the interior and coverage-edge hazard inputs for each XC cell.
+The writer reads the additional three field levels once per frame. The
+route search chooses the resolution for each requested window and still
+evaluates daylight, crests, nearby hazards and airspace. A job reporting
+`unsupported layout` or `unsupported inputs` did not publish a copy. Check
+the grid, horizon, fields, terrain and strides against the contract.
 
 [Publication](../scripts/route-weather.ts) stages one forecast frame at
-a time on disk (about 3.05 GB for 72 GFS hours). Immutable parts precede
+a time on disk (up to 3.40 GB on current grids). Immutable parts precede
 `index.bin`. The XC file and inputs resume independently. A retry of
 `forecast-series.yml` for a retained build can complete a missing copy.
 Pruning removes the index first and follows the series retention policy.
-After retiring GFS, remove the prefix with the other optional files.
+The maintenance report counts unfinished parts. After retiring a model,
+remove its prefix with the other optional files.
 
-Clear `AV_ROUTE_WEATHER` in the API deployment to restore the hourly and
-frame readers on cache misses. If an answer was wrong, also bump the
+The API uses `AV_ROUTE_WEATHER=*` for all models. Set a comma-separated
+list for a partial rollout or clear it to restore the hourly and frame
+readers on cache misses. If an answer was wrong, also bump the
 [route estimate cache version](../apps/api/src/xc-estimate.ts) in that
 deployment to retire cached answers. See [route estimate budgets](serving-budgets.md#serving-resource-budgets).
 

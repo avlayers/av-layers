@@ -186,7 +186,8 @@ pocket. Owns bytes, speed, and offline behaviour.
 
 - **Starts from:** What does it add to first paint, download size, work on
   the phone, and request count? What does the pilot see when a request
-  stalls?
+  stalls? For a shared feature, which configured models actually use the
+  faster path on a cold request, and which fall back or time out?
 - **Blocks:** a [budget](serving-budgets.md) or
   [cap](preview-performance.md#bundle-caps) moved outside its owner's
   process; a Gate 0–1 answer that waits on the network with no fallback; an

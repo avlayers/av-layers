@@ -60,7 +60,7 @@
         "AV_PROBE_ENV": "staging",
         "AV_REQUEST_METRICS": "true",
         "AV_ROUTE_SERIES": "gfs,icon-eu",
-        "AV_ROUTE_WEATHER": "gfs",
+        "AV_ROUTE_WEATHER": "*",
         "AV_RESPONSE_CACHE": "on"
       },
       "observability": {
@@ -99,7 +99,7 @@
         "AV_PROBE_ENV": "production",
         "AV_REQUEST_METRICS": "true",
         "AV_ROUTE_SERIES": "gfs,icon-eu",
-        "AV_ROUTE_WEATHER": "gfs",
+        "AV_ROUTE_WEATHER": "*",
         "AV_RESPONSE_CACHE": "on"
       }
     }

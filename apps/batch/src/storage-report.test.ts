@@ -158,6 +158,13 @@ it('reports an empty bucket cleanly with no unreferenced series bucket', async (
   expect(storageSummary(report)).not.toContain('Unreferenced series copies');
 });
 
+it('counts unfinished regional weather without including other models', async () => {
+  const store = new Store();
+  store.set(`route-weather/v1/icon-ch1/${STALLED}/0.bin`, new Uint8Array(7));
+  store.set(`route-weather/v1/gfs/${LATEST}/0.bin`, new Uint8Array(9));
+  expect((await storageReport(store, 'icon-ch1', NOW)).routeWeather).toEqual({ objects: 1, bytes: 7, unknownSizes: 0 });
+});
+
 it('matches seriesKept parity when latestBuildId is rolled back to an older retained build', async () => {
   const store = new Store(), bytes = (n: number) => new Uint8Array(n);
   const entry = (buildId: string) => ({ buildId, manifestKey: `builds/gfs/${buildId}/manifest.json`, cycle: '2026-12-06T00:00:00.000Z', expiresAt: '2026-12-08T00:00:00.000Z' });

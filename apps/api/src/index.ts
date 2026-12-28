@@ -486,7 +486,8 @@ get(
   async (c, url) => {
     const { manifest: m, entry } = await pinnedBuild(c);
     const answer = await serveRouteEstimate(c.req.raw, c.env.BUCKET, c.executionCtx, m, entry, url, c.env.AV_AIRSPACE_URL, {
-      series: c.env.AV_ROUTE_SERIES?.split(',').includes(m.model), weather: c.env.AV_ROUTE_WEATHER?.split(',').includes(m.model)
+      series: c.env.AV_ROUTE_SERIES?.split(',').includes(m.model),
+      weather: c.env.AV_ROUTE_WEATHER === '*' || c.env.AV_ROUTE_WEATHER?.split(',').includes(m.model)
     });
     // Only the Worker cache key includes the airspace release.
     answer.headers.set('cache-control', 'no-store');

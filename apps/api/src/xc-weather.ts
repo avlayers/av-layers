@@ -1,6 +1,6 @@
 import { renderedFrames, ResourceLimitError, sha256Hex, type ManifestV5, type StoredModelPointer } from '@av/contracts';
 import {
-  parseRouteWeatherIndex, routeWeatherKey, routeWeatherLayout, routeWeatherPrefix, ROUTE_CELL_BYTES, ROUTE_HOURS, ROUTE_INDEX_LIMIT, ROUTE_RECORD_BYTES, ROUTE_TILE
+  parseRouteWeatherIndex, routeWeatherKey, routeWeatherLayout, routeWeatherPrefix, ROUTE_INDEX_LIMIT, ROUTE_RANGE_LIMIT
 } from '@av/contracts/route-weather';
 import { runBounded, type XcFrameMeta } from '@av/xc';
 import { ensureLive } from './http';
@@ -11,7 +11,7 @@ import { windObjects } from './wind-data';
 
 type Entry = StoredModelPointer['retained'][number];
 const invalid = (): never => fail(503, 'publication-invalid', 'Invalid route weather');
-class Pruned extends Error {}
+export class PrunedRouteWeather extends Error {}
 
 /** The directory is published last, outside the locked build. Cache its verified bytes with the other map objects. */
 async function directory(bucket: R2Bucket, key: string, id: string, m: ManifestV5, entry: Entry, ctx: WaitContext, signal: AbortSignal) {
@@ -34,82 +34,109 @@ async function directory(bucket: R2Bucket, key: string, id: string, m: ManifestV
   catch { cache.delete(id); return invalid(); }
 }
 
+type Row = { from: number; to: number; length: number };
+type RecordRef = ReturnType<ReturnType<typeof parseRouteWeatherIndex>>;
+
+/** Join only touching ranges within the same part. Verify each member separately before decoding it. */
+function ranges(tiles: Map<number, Row[]>, index: ReturnType<typeof parseRouteWeatherIndex>, window: number, limit: number) {
+  const groups: { first: RecordRef; bytes: number; records: { ref: RecordRef; rows: Row[] }[] }[] = [];
+  for (const [slot, rows] of tiles) {
+    const ref = index(slot, window), last = groups.at(-1);
+    if (last && last.first.part === ref.part && last.first.offset + last.bytes === ref.offset && last.bytes + ref.bytes <= limit) {
+      last.records.push({ ref, rows });
+      last.bytes += ref.bytes;
+    } else groups.push({ first: ref, bytes: ref.bytes, records: [{ ref, rows }] });
+  }
+  return groups;
+}
+
+async function unpack(bytes: Uint8Array, recordBytes: number, signal: AbortSignal) {
+  try {
+    const stream = new Blob([bytes as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return await readBoundedStream(stream, recordBytes, undefined, { exactLength: true, signal });
+  } catch (error) {
+    signal.throwIfAborted();
+    if (error instanceof ResourceLimitError) throw error;
+    return invalid();
+  }
+}
+
 /** Scatter only the selected cells and hours into the existing XC reducer. A pruned copy falls back as a whole. */
 export function routeWeather(bucket: R2Bucket, m: ManifestV5, entry: Entry, frames: readonly XcFrameMeta[], ctx: WaitContext, signal: AbortSignal) {
   const layout = routeWeatherLayout(m);
-  if (!layout || !entry.mapData || frames.length < 3) return;
+  if (!layout || !entry.mapData || !frames.length) return;
   const prefix = routeWeatherPrefix(m.model, m.buildId);
   const key = routeWeatherKey(prefix), id = `${key}:${entry.mapData.sha256}`;
+  const { tile, hours, cellBytes, recordBytes } = layout;
   let release: (() => void) | undefined;
+
   const read = async (xs: Int32Array, ys: Int32Array) => {
     ensureLive(entry.expiresAt);
-    const frameBytes = xs.length * ys.length * ROUTE_CELL_BYTES;
-    release = reserveOptionalAllocation(frameBytes * frames.length);
+    const all = renderedFrames(m);
+    const indices = frames.map(f => all.findIndex(frame => frame.id === f.id));
+    if (indices.some((h, i) => h < 0 || (i && h <= indices[i - 1]!))) return invalid();
+    const frameBytes = xs.length * ys.length * cellBytes;
+    const capacity = Math.min(hours, frames.length);
+    release = reserveOptionalAllocation(frameBytes * capacity);
     if (!release) return;
-    let complete = false;
-    try {
-      const index = await directory(bucket, key, id, m, entry, ctx, signal);
-      if (!index) return;
-      const tiles = new Map<number, number[]>(), windows = new Map<number, number[]>();
-      const all = renderedFrames(m);
-      const indices = frames.map(f => all.findIndex(frame => frame.id === f.id));
-      for (let f = 0; f < frames.length; f++) {
-        const hour = indices[f]!;
-        if (hour < 0) return invalid();
-        const window = Math.floor(hour / ROUTE_HOURS);
-        if (!windows.has(window)) windows.set(window, []);
-        windows.get(window)!.push(f);
-      }
-      for (let y = 0; y < ys.length; y++) for (let x = 0; x < xs.length; x++) {
-        const tile = Math.floor(ys[y]! / ROUTE_TILE) * layout.columns + Math.floor(xs[x]! / ROUTE_TILE);
-        if (!tiles.has(tile)) tiles.set(tile, []);
-        tiles.get(tile)!.push(y * xs.length + x);
-      }
-      const result = frames.map(() => new Uint8Array(frameBytes));
-      const jobs = [...tiles].flatMap(([tile, cells]) => [...windows].map(([window, hours]) => ({ ref: index(tile, window), cells, hours })));
+    const index = await directory(bucket, key, id, m, entry, ctx, signal);
+    if (!index) { release(); release = undefined; return; }
+
+    // One copy per contiguous tile row. A wrapped or clipped row can start anywhere in the tile.
+    const tiles = new Map<number, Row[]>();
+    for (let y = 0; y < ys.length; y++) for (let x = 0; x < xs.length;) {
+      const col = xs[x]!, row = ys[y]!;
+      const slot = Math.floor(row / tile) * layout.columns + Math.floor(col / tile);
+      const from = (row % tile * tile + col % tile) * cellBytes;
+      const to = (y * xs.length + x) * cellBytes;
+      let count = 1;
+      while (col % tile + count < tile && xs[x + count] === col + count) count++;
+      if (!tiles.has(slot)) tiles.set(slot, []);
+      tiles.get(slot)!.push({ from, to, length: count * cellBytes });
+      x += count;
+    }
+    // The reducer consumes frames in order. Reuse the same bounded storage for every time window.
+    const result = Array.from({ length: capacity }, () => new Uint8Array(frameBytes));
+    let end = 0, start = 0;
+    return async (frame: number) => {
+      if (frame < end) return result[frame - start]!;
+      start = frame;
+      const window = Math.floor(indices[frame]! / hours);
+      while (end < indices.length && Math.floor(indices[end]! / hours) === window) end++;
       // Drain started ranges before fallback. A missing part must not mask a concurrent integrity error.
       let pruned = false;
-      await runBounded(jobs, 4, signal, async ({ ref, cells, hours }, work) => {
+      const jobs = ranges(tiles, index, window, layout.spatial ? ROUTE_RANGE_LIMIT : 0);
+      await runBounded(jobs, 4, signal, async ({ first, bytes, records }, work) => {
         if (pruned) return;
-        const part = routeWeatherKey(prefix, ref.part);
-        const bytes = await binaryRead(bucket, `${part}:${ref.offset}:${ref.sha256}`, async owner => {
-          const raw = await readVerifiedRange(bucket, part, ref.stored, ref.offset, ref.bytes, ctx, owner, () => { throw new Pruned(); });
-          if (await sha256Hex(raw) !== ref.sha256) return invalid();
-          return raw;
-        }, ctx, work).catch(error => {
-          if (!(error instanceof Pruned)) throw error;
+        const part = routeWeatherKey(prefix, first.part);
+        const raw = await binaryRead(bucket, `${part}:${first.stored.sha256}:${first.offset}:${bytes}`, owner =>
+          readVerifiedRange(bucket, part, first.stored, first.offset, bytes, ctx, owner, () => { throw new PrunedRouteWeather(); }), ctx, work
+        ).catch(error => {
+          if (!(error instanceof PrunedRouteWeather)) throw error;
           pruned = true;
         });
-        if (!bytes) return;
-        let block;
-        try {
-          const stream = new Blob([bytes as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new DecompressionStream('gzip'));
-          block = await readBoundedStream(stream, ROUTE_RECORD_BYTES, undefined, { exactLength: true, signal: work });
-        } catch (error) {
+        if (!raw) return;
+        for (const { ref, rows } of records) {
           work.throwIfAborted();
-          if (error instanceof ResourceLimitError) throw error;
-          return invalid();
-        }
-        for (const f of hours) {
-          const h = indices[f]! % ROUTE_HOURS;
-          for (const cell of cells) {
-            const row = ys[Math.floor(cell / xs.length)]! % ROUTE_TILE, col = xs[cell % xs.length]! % ROUTE_TILE;
-            const from = ((h * ROUTE_TILE + row) * ROUTE_TILE + col) * ROUTE_CELL_BYTES;
-            result[f]!.set(block.subarray(from, from + ROUTE_CELL_BYTES), cell * ROUTE_CELL_BYTES);
+          const offset = ref.offset - first.offset, member = raw.subarray(offset, offset + ref.bytes);
+          if (await sha256Hex(member) !== ref.sha256) return invalid();
+          const block = await unpack(member, recordBytes, work);
+          for (let f = start; f < end; f++) {
+            const base = (indices[f]! % hours) * tile * tile * cellBytes;
+            for (const { from, to, length } of rows) {
+              result[f - start]!.set(block.subarray(base + from, base + from + length), to);
+            }
           }
         }
       });
       ensureLive(entry.expiresAt);
       if (pruned) {
         windObjects(bucket).set(id, new Uint8Array(0), 64, Date.now() + ABSENT_MS);
-        return;
+        throw new PrunedRouteWeather();
       }
-      if (ctx.metrics) ctx.metrics.routeWeather = true;
-      complete = true;
-      return result;
-    } finally {
-      if (!complete) { release(); release = undefined; }
-    }
+      if (ctx.metrics && end === frames.length) ctx.metrics.routeWeather = true;
+      return result[0]!;
+    };
   };
-  return { read, release() { release?.(); } };
+  return { read, release() { release?.(); release = undefined; } };
 }

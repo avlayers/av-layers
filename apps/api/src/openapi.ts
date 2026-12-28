@@ -1,3 +1,4 @@
+import { layerIdSchema } from '@av/contracts';
 import { timestampSchema } from '@av/contracts/publication';
 import * as z from '@av/contracts/zod';
 import { ROUTES, type Route } from './routes';
@@ -5,6 +6,7 @@ import { ROUTES, type Route } from './routes';
 /** The OpenAPI 3.1 document for `ROUTES`, built in Node by `scripts/generate-reference.ts`; the Worker serves the generated copy. */
 export function openApiDocument() {
   const schemas: Record<string, unknown> = {};
+  layerIdSchema.register(z.globalRegistry, { id: 'LayerId' });
   timestampSchema.register(z.globalRegistry, { id: 'Timestamp' });
   const problem = z.object({ type: z.string(), title: z.string(), status: z.number(), detail: z.string() }).register(z.globalRegistry, { id: 'Problem' });
   // Schemas registered with an `id` become components; every reference to one points there.

@@ -1,19 +1,40 @@
 import { expect, it } from 'vitest';
 import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
+import { mapFrameCount, PRODUCTS } from './products.js';
 import {
-  encodeRouteWeatherIndex, parseRouteWeatherIndex, routeWeatherLayout, ROUTE_INDEX_LIMIT, ROUTE_TILES_PER_PART
+  encodeRouteWeatherIndex, parseRouteWeatherIndex, routeWeatherLayout, ROUTE_INDEX_LIMIT
 } from './route-weather.ts';
+
+it.each(PRODUCTS)('fits every rendered hour of $modelId in bounded route records and one index', product => {
+  const base = fixtureManifestV5({ model: product.modelId });
+  const frames = Array.from({ length: mapFrameCount(product) }, (_, i) => ({ ...base.frames[0]!, id: `f${i}` }));
+  const m = { ...base, frames, mapFrameCount: frames.length };
+  const layout = routeWeatherLayout(m)!;
+  expect(layout).toBeDefined();
+  const { columns, rows, windows, parts, tilesPerPart, recordBytes, maxRecord } = layout;
+  expect(recordBytes).toBeLessThan(maxRecord);
+  expect(maxRecord).toBeLessThanOrEqual(512 * 1024);
+  const count = columns * rows * windows, perPart = tilesPerPart * windows;
+  const ref = { bytes: maxRecord, sha256: 'a'.repeat(64) };
+  const shards = Array.from({ length: parts }, (_, i) => ({
+    ...ref, bytes: Math.min(perPart, count - i * perPart) * maxRecord
+  }));
+  const bytes = encodeRouteWeatherIndex(m, base.mapData!, shards, Array.from({ length: count }, () => ref));
+  expect(bytes.byteLength).toBeLessThanOrEqual(ROUTE_INDEX_LIMIT);
+  const last = parseRouteWeatherIndex(bytes, m, base.mapData!)(columns * rows - 1, windows - 1);
+  expect(last.offset + last.bytes).toBe(shards.at(-1)!.bytes);
+});
 
 it('addresses every GFS record across part boundaries and binds the window to the published source', () => {
   const base = fixtureManifestV5(), map = base.mapData!;
   const frames = Array.from({ length: 72 }, (_, i) => ({ ...base.frames[0]!, id: `f${i}` }));
   const m = { ...base, frames, mapFrameCount: frames.length };
   expect(routeWeatherLayout({ ...m, mapData: undefined, surfaces: m.surfaces.filter(s => s.kind === 'native') })).toBeUndefined();
-  const { columns, rows, windows, parts } = routeWeatherLayout(m)!;
+  const { columns, rows, windows, parts, tilesPerPart } = routeWeatherLayout(m)!;
   expect([columns, rows, windows, parts]).toEqual([90, 46, 3, 130]);
   const records = Array.from({ length: rows * columns * windows }, (_, i) =>
     ({ bytes: 100 + i, sha256: i.toString(16).padStart(64, '0') }));
-  const perPart = ROUTE_TILES_PER_PART * windows;
+  const perPart = tilesPerPart * windows;
   const shards = Array.from({ length: parts }, (_, i) => ({
     bytes: records.slice(i * perPart, (i + 1) * perPart).reduce((sum, record) => sum + record.bytes, 0),
     sha256: 'a'.repeat(64)

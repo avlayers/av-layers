@@ -20,7 +20,7 @@ import {
 import { cached, canonicalRequest, finish, taggedJson } from './http';
 import { fail } from './problem';
 import { readBoundedStream, reserveAllocation, ResourceLimitError, type WaitContext } from './resources';
-import { routeWeather } from './xc-weather';
+import { PrunedRouteWeather, routeWeather } from './xc-weather';
 import { estimateSeries } from './xc-series';
 import { windFrame, windSpans } from './wind-data';
 
@@ -269,7 +269,7 @@ export async function serveRouteEstimate(
     let latticeRelease: (() => void) | undefined;
     try {
       let coverage: Promise<XcAirspaceIndex | undefined> | undefined;
-      const weather = buildMapDataXcLattice({
+      const build = (compact: boolean) => buildMapDataXcLattice({
         model: m.model,
         buildId: m.buildId,
         localSolarDate: date,
@@ -277,13 +277,13 @@ export async function serveRouteEstimate(
         fineGrid: fine.grid,
         frames: keyframes,
         provider,
-        readRouteWindow: blocks?.read,
+        readRouteWindow: compact ? blocks?.read : undefined,
         ...xcHazardInputs(m.descriptors),
         frameConcurrency: FRAME_CONCURRENCY,
         fieldConcurrency: FIELD_CONCURRENCY,
         window: { lat, lon, radiusM: WINDOW_RADIUS_M },
         onWindow(grid) {
-          if (!airspaceUrl) return;
+          if (!airspaceUrl || coverage) return;
           const tiles = airspaceTilesAround(lat, lon, WINDOW_RADIUS_M, grid);
           coverage = loadWindowAirspace(airspaceUrl, tiles, execSignal).catch(() => {
             execSignal.throwIfAborted();
@@ -292,8 +292,15 @@ export async function serveRouteEstimate(
             return undefined;
           }).finally(() => { if (metrics) metrics.airspaceMs = performance.now() - miss; });
         },
-        onAllocateBytes: bytes => { latticeRelease = reserveAllocation(Math.max(4096, bytes * 2)); },
+        onAllocateBytes: bytes => { latticeRelease ??= reserveAllocation(Math.max(4096, bytes * 2)); },
         signal: execSignal
+      });
+      const weather = build(true).catch(error => {
+        if (!(error instanceof PrunedRouteWeather)) throw error;
+        // A later window disappeared. Rebuild from the first hour so no partial crests survive.
+        execSignal.throwIfAborted();
+        blocks?.release();
+        return build(false);
       }).finally(() => {
         blocks?.release();
         series?.release();
