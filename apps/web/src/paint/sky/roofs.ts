@@ -60,6 +60,9 @@ function chipArt({ zone, limits, isOnGround, text, chip: [left, top, right] }: R
     words('on-zone', (left + right) / 2, top + CHIP.base, text, { size: 'sm', anchor: 'middle' });
   return zoneChip(zone, limits, isOnGround, art);
 }
+export const roofAreas = (paper: Paper, roofs: readonly Roof[]): string =>
+  roofs.map(roof => areaArt(paper, roof)).join('');
+export const roofChips = (roofs: readonly Roof[]): string => roofs.map(chipArt).join('');
 /** `marks` are on the areas and below the chips. */
 export const roofsArt = (paper: Paper, roofs: readonly Roof[], marks = ''): string =>
-  roofs.map(roof => areaArt(paper, roof)).join('') + marks + roofs.map(chipArt).join('');
+  roofAreas(paper, roofs) + marks + roofChips(roofs);

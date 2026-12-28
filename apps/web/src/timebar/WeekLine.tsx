@@ -1,12 +1,11 @@
 /** The time bar of a wide screen: all seven days in one row. */
-import { Cache } from '@av/sky/cache';
 import { clamp, f } from '@av/sky/math';
 import { asSlider, drawing, path, placed, rect, widthOf, words } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { blankAt, hatch, Svg } from '@av/ui';
 import { barsOf, GLIDE_DOWN, liftIn, noBars, type Bars } from '../core/bar.ts';
 import { dayBars, openBar, passingT } from '../core/bars.ts';
-import { dayLabel, dayText, nowT } from '../core/clock.ts';
+import { clockNow, dayLabel, dayText, nowT } from '../core/clock.ts';
 import {
   endScrub,
   firstBarDay,
@@ -27,6 +26,7 @@ import { hillAt, hills, hourNumbers, NUMBERS, signs, verdicts, type Tall } from 
 import { weather } from '../paint/weather.ts';
 import { useBeat, useWidth } from '../parts/hooks.ts';
 import { goneArt, markerArt, nowStep, passingArt } from './art.ts';
+import { same } from './pages.ts';
 import { PlayButton } from './PlayButton.tsx';
 import { dayWords, hourWords, openWords } from './words.ts';
 
@@ -105,17 +105,45 @@ function daysArt(days: readonly DayView[], w: number, first: number, open: numbe
     .join('');
 }
 
+interface CachedWeek {
+  readonly w: number;
+  readonly first: number;
+  readonly open: number;
+  readonly numbers: string;
+  readonly now: number;
+  readonly date: string;
+  readonly hours: readonly number[];
+  readonly days: readonly DayView[];
+  readonly art: string;
+}
+const sameDays = (a: readonly DayView[], b: readonly DayView[]): boolean =>
+  a.length === b.length &&
+  a.every((day, i) => day.turn === b[i]!.turn && day.why?.icon === b[i]!.why?.icon && same(day.bars, b[i]!.bars));
 /** The days, drawn again only when one of them changes. While the hour changes mostly the marker moves alone. */
-const drawn = new Cache<'week', string>(1);
+let drawn: CachedWeek | null = null;
 function daysNow(w: number, first: number, open: number): { readonly days: readonly DayView[]; readonly art: string } {
   const days = Array.from({ length: DAYS }, (_, i): DayView => {
     const reading = dayBars(first + i);
     return { bars: barsOf(reading), why: whyMissing(reading), turn: trendOf(first + i) };
   });
   const numbers = numbered(measuresOf(w).hour).join();
-  const inputs = [w, first, open, numbers, nowStep(), dayHours()];
-  const shown = days.flatMap(({ bars, why, turn }) => [bars, why, turn]);
-  return { days, art: drawn.of('week', () => daysArt(days, w, first, open), [...inputs, ...shown]) };
+  const now = nowStep();
+  const date = clockNow().date(first);
+  const hours = dayHours();
+  if (
+    drawn?.w === w &&
+    drawn.first === first &&
+    drawn.open === open &&
+    drawn.numbers === numbers &&
+    drawn.now === now &&
+    drawn.date === date &&
+    drawn.hours === hours &&
+    sameDays(drawn.days, days)
+  )
+    return { days, art: drawn.art };
+  const art = drawing('strip', { width: w, height: HIGH }, daysArt(days, w, first, open));
+  drawn = { w, first, open, numbers, now, date, hours, days, art };
+  return { days, art };
 }
 export function WeekLine() {
   useBeat();
@@ -149,7 +177,8 @@ export function WeekLine() {
         })}
         style={{ '--marker': f(x) }}
       >
-        <Svg of={drawing('strip', { width: w, height: HIGH }, art + markers)} />
+        <Svg of={art} />
+        <Svg of={drawing('wing-over', { width: w, height: HIGH }, markers)} />
       </div>
     </div>
   );

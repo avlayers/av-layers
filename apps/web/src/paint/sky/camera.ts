@@ -43,10 +43,11 @@ export function cameraAt({ open, shown: { from, span }, w, day, hour }: Shot): C
   const closed = { wide: hours * w, left: w * (HOUR_AT - offsetOf(hour)) };
   const opened = (w - GUTTER - EDGE - (span - 1) * night) / span;
   /* an even movement changes the width by equal factors */
-  const wide = closed.wide * (opened / closed.wide) ** open;
-  const way = (closed.wide - wide) / (closed.wide - opened);
-  const left = mix(closed.left, GUTTER + (day - from) * (opened + night), way);
-  const leftOf = (which: number): number => left + (which - day) * (wide + night);
+  const wide = open === 1 ? opened : closed.wide * (opened / closed.wide) ** open;
+  const way = open === 1 ? 1 : (closed.wide - wide) / (closed.wide - opened);
+  const left = open === 1 ? 0 : mix(closed.left, GUTTER + (day - from) * (opened + night), way);
+  const leftOf = (which: number): number =>
+    open === 1 ? GUTTER + (which - from) * (opened + night) : left + (which - day) * (wide + night);
   const within = (at: number): number => (offsetOf(at) * wide) / hours;
   return {
     wide,

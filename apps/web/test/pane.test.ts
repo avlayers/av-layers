@@ -1,11 +1,11 @@
 /** The panes: their heights, the way back from one to another, and one that fails. */
 import { describe, expect, it, vi } from 'vitest';
 import { endScrub, scrubTo, shownT, startScrub } from '../src/core/clockwork.ts';
-import { onBeat } from '../src/core/frames.ts';
+import { drawNow, onBeat, render } from '../src/core/frames.ts';
 import { inPane } from '../src/core/size.ts';
 import { S } from '../src/core/state.ts';
 import { stops } from '../src/parts/pane/stops.ts';
-import { changed, feed, findAll, go, has, nameOf, open, pass, resize, settle, use } from './app.ts';
+import { changed, DESKTOP, feed, find, findAll, go, has, nameOf, open, pass, resize, settle, use } from './app.ts';
 
 describe('a pane', () => {
   it('rests higher at each stop, also on half a screen', async () => {
@@ -95,5 +95,28 @@ describe('a pane', () => {
     await settle();
     expect(has('.page .nothing')).toBe(false);
     complaints.mockClear();
+  });
+  it('avoids cloning launch pages on desktop and steady-state mobile renders, and fades on section changes', async () => {
+    const clone = vi.spyOn(Node.prototype, 'cloneNode');
+    resize(DESKTOP);
+    await open('open:elfer', 'page:meteogram');
+    S.still = false;
+    clone.mockClear();
+    render();
+    drawNow();
+    expect(clone).not.toHaveBeenCalled();
+
+    resize({ w: 412, h: 844 });
+    await open('open:elfer', 'page:meteogram');
+    S.still = false;
+    clone.mockClear();
+    render();
+    drawNow();
+    expect(clone).not.toHaveBeenCalled();
+
+    clone.mockClear();
+    await go('page:sounding');
+    expect(clone).toHaveBeenCalled();
+    expect(find('.story > .over[data-leaving]').dataset['section']).toBe('meteogram');
   });
 });

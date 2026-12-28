@@ -56,6 +56,7 @@
   }
   [data-grip] {
     cursor: grab;
+    pointer-events: auto;
   }
   .shown {
     opacity: var(--shown);
@@ -222,6 +223,7 @@
   }
   .zone-chip {
     color: var(--wm-on-strong);
+    pointer-events: auto;
   }
   .airspace-cut,
   .zone-cut {

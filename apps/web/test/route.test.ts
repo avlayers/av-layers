@@ -17,6 +17,7 @@ import {
 } from '@av/pilot';
 import { blow, noon } from '../../../packages/pilot/test/noon.ts';
 import { clockNow, msOf, timeText } from '../src/core/clock.ts';
+import { beat, drawNow, render } from '../src/core/frames.ts';
 import { S } from '../src/core/state.ts';
 import { lastHour } from '../src/core/time.ts';
 import { mapStage } from '../src/map/MapView.tsx';
@@ -293,6 +294,24 @@ it('offers to take back a deletion until the next change', async () => {
   const before = offer();
   await go('route-turn');
   expect([before, offer()]).toEqual([true, false]);
+});
+it('caches the route profile when airspace is offline or loading', async () => {
+  await fly();
+  use(changed({ airspace: () => blank('offline') }, calmWeek()));
+  await settle();
+  const profileSvg = (): Element => find('.route-side > svg:first-child');
+  const firstChild = profileSvg().firstChild;
+  const wingBefore = find('.route-side > svg.wing-over').innerHTML;
+
+  S.route.along = routeNow()!.metres * 0.5;
+  beat();
+  await settle();
+  expect(profileSvg().firstChild).toBe(firstChild);
+  expect(find('.route-side > svg.wing-over').innerHTML).not.toBe(wingBefore);
+
+  render();
+  drawNow();
+  expect(profileSvg().firstChild).toBe(firstChild);
 });
 it('has the wind at a landing from above the ground there, not the one at 10 m', async () => {
   const { reason } = await fly(
