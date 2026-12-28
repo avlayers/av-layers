@@ -20,15 +20,42 @@ export function useMouse(elementNow: () => HTMLElement | null, isFree?: (target:
     if (!el) return;
     const gone = new AbortController();
     const { signal } = gone;
-    const follow = ({ pointerType, buttons, target, clientX, clientY }: PointerEvent): void => {
-      const isOver = pointerType === 'mouse' && !buttons && (isFree?.(target as Element) ?? true);
+    let frame: number | null = null;
+    let next: readonly [x: number, y: number] | null = null;
+    const cancel = (): void => {
+      if (frame !== null) {
+        cancelAnimationFrame(frame);
+        frame = null;
+      }
+      next = null;
+    };
+    const flush = (): void => {
+      frame = null;
+      if (!next) return;
+      const [clientX, clientY] = next;
+      next = null;
       const { left, top, width, height } = el.getBoundingClientRect();
-      setAt(isOver ? { x: (clientX - left) / width, y: (clientY - top) / height } : null);
+      setAt({ x: (clientX - left) / width, y: (clientY - top) / height });
+    };
+    const clear = (): void => {
+      cancel();
+      setAt(null);
+    };
+    const follow = ({ pointerType, buttons, target, clientX, clientY }: PointerEvent): void => {
+      if (pointerType !== 'mouse' || buttons || !(isFree?.(target as Element) ?? true)) {
+        clear();
+        return;
+      }
+      next = [clientX, clientY];
+      if (frame === null) frame = requestAnimationFrame(flush);
     };
     el.addEventListener('pointermove', follow, { signal });
     for (const type of ['pointerdown', 'pointerleave', 'wheel'])
-      el.addEventListener(type, () => setAt(null), { signal, passive: true });
-    return () => gone.abort();
+      el.addEventListener(type, clear, { signal, passive: true });
+    return () => {
+      cancel();
+      gone.abort();
+    };
   }, []);
   return at;
 }

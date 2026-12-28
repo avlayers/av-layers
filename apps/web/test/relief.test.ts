@@ -7,9 +7,11 @@ import { drawn } from '@av/tokens';
 import { representative } from '../src/core/bars.ts';
 import { clockNow } from '../src/core/clock.ts';
 import { act as run } from '../src/core/run.ts';
+import { frame, watchSize } from '../src/core/size.ts';
 import { S } from '../src/core/state.ts';
 import { isInView, isMapCovered, viewScale } from '../src/core/view.ts';
 import { mapStage } from '../src/map/MapView.tsx';
+import { cover, NOTHING } from '../src/parts/pane/cover.ts';
 import { launchNear, spotById } from '../src/places/known.ts';
 import { reliefView } from '../src/relief/host.tsx';
 import { isInFlight, openView } from '../src/relief/open.ts';
@@ -169,6 +171,58 @@ describe('opens and closes', () => {
       canvas.dispatchEvent(new Event('webglcontextrestored'));
       await settle();
     }
+  });
+  it('unsubscribes its cover and resize listeners when closed', async () => {
+    let measure: (() => void) | undefined;
+    const RealResizeObserver = globalThis.ResizeObserver;
+    const realViewport = window.visualViewport;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(cb: () => void) {
+          measure = cb;
+        }
+        observe(): void {}
+        disconnect(): void {}
+      }
+    );
+    vi.stubGlobal('visualViewport', undefined);
+    const probe = document.createElement('div');
+    let size = { w: frame.w, h: frame.h };
+    Object.defineProperties(probe, {
+      clientWidth: { get: () => size.w },
+      clientHeight: { get: () => size.h }
+    });
+    watchSize(probe);
+    vi.stubGlobal('ResizeObserver', RealResizeObserver);
+    vi.stubGlobal('visualViewport', realViewport);
+
+    await open('relief');
+    const redraw = vi.spyOn(reliefView()!, 'redraw');
+
+    /* while mounted, cover and resize trigger redraw */
+    cover({ ...NOTHING, below: 140 });
+    expect(redraw).toHaveBeenCalledTimes(1);
+    size = { w: 410, h: 860 };
+    measure!();
+    expect(redraw).toHaveBeenCalledTimes(2);
+
+    /* after closing 3D, cover and resize no longer trigger redraw */
+    await go('relief');
+    redraw.mockClear();
+    cover({ ...NOTHING, below: 200 });
+    cover(NOTHING);
+    size = { w: 390, h: 844 };
+    measure!();
+    expect(redraw).not.toHaveBeenCalled();
+
+    /* reopening does not duplicate listeners either */
+    await go('relief');
+    redraw.mockClear();
+    cover({ ...NOTHING, below: 140 });
+    expect(redraw).toHaveBeenCalledTimes(1);
+    await go('relief');
+    cover(NOTHING);
   });
 });
 

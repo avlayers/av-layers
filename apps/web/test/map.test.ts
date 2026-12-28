@@ -83,6 +83,13 @@ it('has its values at the mouse in the wide layout, but not over a mark or durin
   expect(await valuesAfter('pointermove', find('[data-mark]'))).toBeUndefined();
   for (const type of ['pointerdown', 'wheel'])
     expect([await valuesAfter('pointermove'), await valuesAfter(type)], type).toEqual(['2.4 m/s', undefined]);
+  /* a press, leave or wheel in the same frame cancels the queued hover update */
+  for (const type of ['pointerdown', 'pointerleave', 'wheel']) {
+    pointer(mapStage()!.el, 'pointermove', 400, 300, { pointerType: 'mouse', buttons: 0 });
+    pointer(mapStage()!.el, type, 400, 300, { pointerType: 'mouse', buttons: 0 });
+    await settle();
+    expect(textOf('.pointed'), `same-frame ${type}`).toBeUndefined();
+  }
   expect(await valuesAfter('pointermove', mapStage()!.el, 1)).toBeUndefined();
   await show(inWind([5, 0]), { wind: true });
   expect(await valuesAfter('pointermove')).toBe('18 km/h');

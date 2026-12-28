@@ -69,6 +69,12 @@ interface Grip {
   readonly span: number;
   readonly middle: Point;
 }
+/** Position and CSS scale of the element, cached while pointers are down. */
+interface BoxFrame {
+  readonly left: number;
+  readonly top: number;
+  readonly scale: number;
+}
 const NO_GRIP: Grip = { span: 1, middle: [0, 0] };
 const distance = (a: Point, b: Point): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
@@ -95,6 +101,8 @@ export class Gestures<T> {
   private holding: { readonly since: number; press(): void } | null = null;
   /** A tap that waits for a second one. */
   private firstTap: (Moment & { readonly timer: ReturnType<typeof setTimeout> }) | null = null;
+  /** Element rect cached only for active pointers; cleared when touches become empty. */
+  private boxFrame: BoxFrame | null = null;
 
   constructor(el: HTMLElement, handlers: GestureHandlers<T>, options: GestureOptions = {}) {
     this.el = el;
@@ -114,10 +122,12 @@ export class Gestures<T> {
   private closest(event: Event, selector: string | undefined): HTMLElement | null {
     return selector ? (event.target as Element).closest<HTMLElement>(selector) : null;
   }
-  private pointOf({ clientX, clientY }: PointerEvent | WheelEvent): Point {
+  private measure(): BoxFrame {
     const box = this.el.getBoundingClientRect();
-    const scale = box.width / this.el.clientWidth || 1;
-    return [(clientX - box.left) / scale, (clientY - box.top) / scale];
+    return { left: box.left, top: box.top, scale: box.width / this.el.clientWidth || 1 };
+  }
+  private pointOf({ clientX, clientY }: PointerEvent | WheelEvent, frame = this.boxFrame ?? this.measure()): Point {
+    return [(clientX - frame.left) / frame.scale, (clientY - frame.top) / frame.scale];
   }
 
   /* ---- touch down ---- */
@@ -125,6 +135,7 @@ export class Gestures<T> {
     const isCarrying = this.touches.size > 0 && this.mode === 'object' && !this.isStill;
     if ((event.button > 0 && event.button !== RIGHT) || isCarrying) return;
     const hasStopped = this.handlers.touchStart();
+    if (this.touches.size === 0) this.boxFrame = this.measure();
     const at = this.pointOf(event);
     this.touches.set(event.pointerId, at);
     if (this.touches.size === 1) {
@@ -247,10 +258,11 @@ export class Gestures<T> {
     const at = this.touches.get(event.pointerId);
     if (!at) return;
     this.touches.delete(event.pointerId);
+    const others = this.touches.size;
+    if (others === 0) this.boxFrame = null;
     /* on a busy page the end of a long press can come before its timer */
     if (this.holding && event.timeStamp - this.holding.since >= HOLD_MS) this.holding.press();
     this.holding = null;
-    const others = this.touches.size;
     if (others > 1) this.pinch();
     else if (others === 1) {
       this.mode = 'pan';
@@ -291,6 +303,9 @@ export class Gestures<T> {
   private wheel(event: WheelEvent): void {
     event.preventDefault();
     this.handlers.touchStart();
-    this.handlers.zoom(Math.exp(-event.deltaY * (event.ctrlKey ? TRACKPAD_ZOOM : WHEEL_ZOOM)), this.pointOf(event));
+    this.handlers.zoom(
+      Math.exp(-event.deltaY * (event.ctrlKey ? TRACKPAD_ZOOM : WHEEL_ZOOM)),
+      this.pointOf(event, this.measure())
+    );
   }
 }

@@ -55,8 +55,11 @@ let texts = 1;
 export const textScale = (): number => texts;
 
 const resized = new Set<() => void>();
-export const onResize = (listener: () => void): void => {
+export const onResize = (listener: () => void): (() => void) => {
   resized.add(listener);
+  return () => {
+    resized.delete(listener);
+  };
 };
 
 export function watchSize(root: HTMLElement): void {

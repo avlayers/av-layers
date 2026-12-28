@@ -1,0 +1,124 @@
+// @vitest-environment happy-dom
+import { render } from 'preact';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { useMouse, type Within } from './hooks.ts';
+
+let host: HTMLDivElement;
+let target: HTMLDivElement;
+let mark: HTMLButtonElement;
+let rect: ReturnType<typeof vi.fn<() => DOMRect>>;
+let seen: (Within | null)[];
+
+function Probe({ isFree }: { readonly isFree?: (el: Element) => boolean }) {
+  const at = useMouse(() => target, isFree);
+  seen.push(at);
+  return <div data-at={at ? `${at.x},${at.y}` : ''} />;
+}
+
+const send = (on: Element, type: string, init: PointerEventInit | WheelEventInit = {}): void => {
+  const event =
+    type === 'wheel'
+      ? new WheelEvent('wheel', { bubbles: true, ...init })
+      : new PointerEvent(type, { pointerType: 'mouse', buttons: 0, bubbles: true, ...init });
+  on.dispatchEvent(event);
+};
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'] });
+  host = document.createElement('div');
+  target = document.createElement('div');
+  mark = document.createElement('button');
+  mark.dataset['mark'] = '';
+  target.append(mark);
+  rect = vi.fn(() => new DOMRect(10, 20, 200, 100));
+  target.getBoundingClientRect = rect;
+  document.body.append(host, target);
+  seen = [];
+});
+
+afterEach(() => {
+  render(null, host);
+  host.remove();
+  target.remove();
+  vi.useRealTimers();
+});
+
+const flush = async (): Promise<void> => {
+  vi.advanceTimersByTime(17);
+  await Promise.resolve();
+};
+
+const mount = async (isFree?: (el: Element) => boolean): Promise<void> => {
+  render(<Probe {...(isFree ? { isFree } : {})} />, host);
+  await flush();
+  seen.length = 0;
+  rect.mockClear();
+};
+
+it('coalesces pointermove updates into one rAF and one layout read per frame', async () => {
+  await mount();
+
+  send(target, 'pointermove', { clientX: 30, clientY: 40 });
+  send(target, 'pointermove', { clientX: 70, clientY: 60 });
+  send(target, 'pointermove', { clientX: 110, clientY: 70 });
+
+  expect(rect).not.toHaveBeenCalled();
+  expect(seen).toEqual([]);
+
+  await flush();
+
+  expect(rect).toHaveBeenCalledTimes(1);
+  expect(seen).toEqual([{ x: 0.5, y: 0.5 }]);
+});
+
+it('skips getBoundingClientRect when not over a free mouse target and cancels any queued frame', async () => {
+  await mount(el => !el.closest('[data-mark]'));
+
+  send(target, 'pointermove', { pointerType: 'touch', clientX: 50, clientY: 50 });
+  send(target, 'pointermove', { buttons: 1, clientX: 50, clientY: 50 });
+  send(mark, 'pointermove', { clientX: 50, clientY: 50 });
+  await flush();
+
+  expect(rect).not.toHaveBeenCalled();
+  expect(seen).toEqual([]);
+
+  /* a valid move followed in the same frame by moving onto a mark cancels the queued rAF */
+  send(target, 'pointermove', { clientX: 110, clientY: 70 });
+  send(mark, 'pointermove', { clientX: 110, clientY: 70 });
+  await flush();
+
+  expect(rect).not.toHaveBeenCalled();
+  expect(seen).toEqual([]);
+});
+
+it.each(['pointerdown', 'pointerleave', 'wheel'] as const)(
+  'cancels a pending pointermove rAF on %s so hover does not resurrect',
+  async type => {
+    await mount();
+    send(target, 'pointermove', { clientX: 110, clientY: 70 });
+    await flush();
+    expect(seen.at(-1)).toEqual({ x: 0.5, y: 0.5 });
+
+    rect.mockClear();
+    seen.length = 0;
+
+    /* queue a new move, then cancel in the same frame before the rAF runs */
+    send(target, 'pointermove', { clientX: 150, clientY: 90 });
+    send(target, type, { clientX: 150, clientY: 90 });
+    await flush();
+
+    expect(rect).not.toHaveBeenCalled();
+    expect(seen).toEqual([null]);
+  }
+);
+
+it('cancels a pending pointermove rAF on unmount', async () => {
+  await mount();
+
+  send(target, 'pointermove', { clientX: 110, clientY: 70 });
+  render(null, host);
+  await flush();
+
+  expect(rect).not.toHaveBeenCalled();
+  expect(seen).toEqual([]);
+});
