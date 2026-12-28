@@ -2,7 +2,14 @@
 import { VectorTile, type VectorTileFeature } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { WORLD, type AirZone, type Bound, type Pos } from '@av/pilot';
-import { ceilingHighM, nzLegacy, parseLimitKey, TILE_EXTENT as EXTENT, TILE_ZOOM, type AreaProps } from '@av/contracts/airspace';
+import {
+  ceilingHighM,
+  nzLegacy,
+  parseLimitKey,
+  TILE_EXTENT as EXTENT,
+  TILE_ZOOM,
+  type AreaProps
+} from '@av/contracts/airspace';
 
 export const SIDE = WORLD / 2 ** TILE_ZOOM;
 type Props = Omit<AreaProps, 'e' | 'r'>;

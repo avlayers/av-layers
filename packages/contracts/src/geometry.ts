@@ -13,10 +13,10 @@ export interface GeographicPoint { lat: number; lon: number }
 const RAD = Math.PI / 180;
 
 /** Web Mercator's latitude limit: `atan(sinh(π))` in degrees. */
-export const MAX_LAT = 85.0511287798066;
+export const MERCATOR_MAX_LAT = 85.0511287798066;
 
 export function mercY(lat: number): number {
-  const clamped = Math.max(-MAX_LAT, Math.min(MAX_LAT, lat));
+  const clamped = Math.max(-MERCATOR_MAX_LAT, Math.min(MERCATOR_MAX_LAT, lat));
   return Math.asinh(Math.tan(clamped * RAD));
 }
 

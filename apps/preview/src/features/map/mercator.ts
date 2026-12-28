@@ -1,8 +1,8 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { EARTH_RADIUS_M, MAX_LAT, mercY, invMercY } from '@av/contracts/geometry';
+import { EARTH_RADIUS_M, MERCATOR_MAX_LAT as MAX_LAT, mercY, invMercY } from '@av/contracts/geometry';
 
 // The distance helpers' owner is contracts' geometry; this map module keeps its importers' path.
-export { MAX_LAT, mercY, invMercY, tileLat, worldY, distanceM, EARTH_RADIUS_M, lonNear, METRES_PER_DEGREE } from '@av/contracts/geometry';
+export { MERCATOR_MAX_LAT as MAX_LAT, mercY, invMercY, tileLat, worldY, distanceM, EARTH_RADIUS_M, lonNear, METRES_PER_DEGREE } from '@av/contracts/geometry';
 
 const DEG = Math.PI / 180;
 
