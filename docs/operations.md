@@ -61,8 +61,8 @@ skips those that exist. Launch and XC files stay while the pointer retains their
 Series copies and route inputs stay only for the latest build and the one before.
 
 Until a file lands, its route answers 404. A run that fails, runs out of time, or gives way
-to newer runs leaves files missing. Start it again, after a rollback to an older build with
-`-f build-id=BUILD_ID`:
+to newer runs leaves files missing, and so can a rollback. Start it again for the build that
+is live, or name another with `-f build-id=BUILD_ID`:
 
 ```sh
 gh workflow run forecast-series.yml --ref main -f environment=production -f model=gfs
