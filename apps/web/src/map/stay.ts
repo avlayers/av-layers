@@ -10,16 +10,22 @@ interface Stay {
 }
 export function createStay(): Stay {
   let until: number | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const clear = (): void => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    until = null;
+  };
   return {
     mayGoOn(redraw) {
       if (until === null) {
         until = performance.now() + LONGEST;
-        setTimeout(redraw, LONGEST);
+        timer = setTimeout(redraw, LONGEST);
       }
-      return performance.now() < until;
+      if (performance.now() < until) return true;
+      clear();
+      return false;
     },
-    end() {
-      until = null;
-    }
+    end: clear
   };
 }

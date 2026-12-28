@@ -46,6 +46,7 @@ const stay = createStay();
 const mayStay = (stage: Stage): boolean =>
   !!flow && isWanted() && windReading().state === 'loading' && stay.mayGoOn(() => stage.redraw());
 function stop(): void {
+  stay.end();
   cancelAnimationFrame(frame);
   frame = 0;
   flow = null;

@@ -39,7 +39,7 @@ export const isCalculating = (): boolean => busy.size > 0;
 export function flightBars({ keyOf, barAt, awaited, isDragged }: Flights) {
   const days = new Cache<string, Bars>(40);
   /** The last bars of each date with the same hours, shown until new ones are ready. */
-  const shown = new Map<string, Bars>();
+  const shown = new Cache<string, Bars>(40);
   const dateOf = (day: number): string => [clockNow().date(day), firstHour(), lastHour()].join();
   const keyNow = (day: number): string => `${keyOf()}|${dateOf(day)}`;
   const waiting = new Set<number>();
@@ -62,11 +62,17 @@ export function flightBars({ keyOf, barAt, awaited, isDragged }: Flights) {
     bars.push(barAt(day * 24 + dayHours()[bars.length]!));
     if (bars.length < dayHours().length) return;
     days.put(`${key}|${version}`, bars);
-    shown.set(dateOf(day), bars);
+    shown.put(dateOf(day), bars);
     part = null;
     render();
   }
   function work(): void {
+    if (isDragged()) {
+      part = null;
+      waiting.clear();
+      busy.delete(waiting);
+      return;
+    }
     const end = performance.now() + TASK_MS;
     do {
       part ??= nextPart();

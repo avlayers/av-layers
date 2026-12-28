@@ -114,6 +114,7 @@ export function createColours() {
     if (field) shown = { kind, hour, grid: samplesOn(canvas).of(id, field) };
     else if (reading.state === 'blank' || shown?.kind !== kind) shown = null;
     if (!shown || isOutdated(shown.hour, hour, canvas.redraw)) {
+      stay.end();
       shown = null;
       return null;
     }

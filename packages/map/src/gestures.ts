@@ -284,6 +284,7 @@ export class Gestures<T> {
     else if (mode === 'slide') this.clickRight(at);
     else if (mark) {
       clearTimeout(this.firstTap?.timer);
+      this.firstTap = null;
       handlers.pressMark?.(mark);
     } else this.tap(at);
   }

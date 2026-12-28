@@ -32,33 +32,42 @@ export async function fetchBuildBytes(
   const m = build.manifest, now = o.now ?? Date.now, started = now();
   assertNotExpired(m.expiresAt, reqNow ?? started);
   const url = `${o.baseUrl.replace(/\/+$/, '')}${runPath(m)}/${suffix}`;
-  const timer = AbortSignal.timeout(o.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
-  const signal = callerSignal ? AbortSignal.any([callerSignal, timer]) : timer;
-  const init: RequestInit = { signal, headers: { Accept: accept } };
-  // The run URL does not pin airspace. Even an old immutable answer must recheck the current release.
-  if (kind === 'json') init.cache = 'no-store';
-  let res: Response;
-  const retry = (delay: number) => !signal.aborted && (kind === 'raster' || now() - started + delay < ESTIMATE_DEADLINE_MS);
-  for (let i = 0; ; i++) {
-    try {
-      res = await (o.request ? o.request({ url, priority, kind, maxResponseBytes, init }).response : (o.fetchImpl ?? fetch)(url, init));
-    } catch (e) {
-      if (i || !retry(RETRY_BACKOFF_MS)) throw e;
-      await waitForRetry(RETRY_BACKOFF_MS, signal);
-      continue;
+  const deadline = new AbortController();
+  const timer = setTimeout(
+    () => deadline.abort(new DOMException('The operation timed out.', 'TimeoutError')),
+    o.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
+  );
+  const signal = callerSignal ? AbortSignal.any([callerSignal, deadline.signal]) : deadline.signal;
+  try {
+    const init: RequestInit = { signal, headers: { Accept: accept } };
+    // The run URL does not pin airspace. Even an old immutable answer must recheck the current release.
+    if (kind === 'json') init.cache = 'no-store';
+    let res: Response;
+    const retry = (delay: number) => !signal.aborted && (kind === 'raster' || now() - started + delay < ESTIMATE_DEADLINE_MS);
+    for (let i = 0; ; i++) {
+      try {
+        res = await (o.request ? o.request({ url, priority, kind, maxResponseBytes, init }).response : (o.fetchImpl ?? fetch)(url, init));
+      } catch (e) {
+        if (i || !retry(RETRY_BACKOFF_MS)) throw e;
+        await waitForRetry(RETRY_BACKOFF_MS, signal);
+        continue;
+      }
+      if (i || !isTransientStatus(res.status)) break;
+      const d = Math.min(MAX_RETRY_WAIT_MS, retryDelayMs(res.headers.get('retry-after'), RETRY_BACKOFF_MS, now()));
+      if (!retry(d)) break;
+      await res.body?.cancel().catch(() => undefined);
+      await waitForRetry(d, signal);
     }
-    if (i || !isTransientStatus(res.status)) break;
-    const d = Math.min(MAX_RETRY_WAIT_MS, retryDelayMs(res.headers.get('retry-after'), RETRY_BACKOFF_MS, now()));
-    if (!retry(d)) break;
-    await res.body?.cancel().catch(() => undefined);
-    await waitForRetry(d, signal);
+    if (!res.ok) {
+      const { title, detail } = await readProblem(res, signal);
+      const code = title ?? `http-${res.status}`;
+      throw new ApiError(res.status, code, detail ?? (res.statusText || code));
+    }
+    const { bytes } = await readBoundedBody(res, maxResponseBytes, signal);
+    assertNotExpired(m.expiresAt, now());
+    return bytes;
+  } finally {
+    clearTimeout(timer);
+    deadline.abort(); // Releases the combined signal from a caller signal that outlives the request.
   }
-  if (!res.ok) {
-    const { title, detail } = await readProblem(res, signal);
-    const code = title ?? `http-${res.status}`;
-    throw new ApiError(res.status, code, detail ?? (res.statusText || code));
-  }
-  const { bytes } = await readBoundedBody(res, maxResponseBytes, signal);
-  assertNotExpired(m.expiresAt, now());
-  return bytes;
 }

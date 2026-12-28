@@ -131,6 +131,7 @@ function detachNow(): void {
   detachSchedule(msOf(start), first ? runAt(latLon(first), start) : null, S.model);
 }
 function undo(): void {
+  if (S.route.isDragged) return;
   const { removed } = restore() ?? {};
   if (removed) S.routes = [removed, ...S.routes];
   else if (!S.route.points.every(inSight)) showLine();
@@ -151,7 +152,7 @@ function change(points: readonly Pos[]): void {
   lay(line, S.route);
 }
 /** Shows a line while it is dragged, which began with `remember`. */
-export const pull = (points: readonly Pos[]): void => lay(withoutRepeats(points), S.route.history.at(-1)!);
+export const pull = (points: readonly Pos[]): void => lay(withoutRepeats(points), S.route.history.at(-1) ?? S.route);
 /** Ends a drag that began with `remember`: one step for undo. */
 export function settle(points: readonly Pos[]): void {
   restore();

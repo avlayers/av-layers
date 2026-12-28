@@ -1,14 +1,15 @@
 /** Finds places by id, or by a touch on the map. */
 import type { Pos, Spot } from '@av/pilot';
+import { Cache } from '@av/sky/cache';
 import { minBy } from '@av/sky/math';
 import { S } from '../core/state.ts';
 import { viewScale } from '../core/view.ts';
 import { launchesInView } from '../map/launches.ts';
 
 /** Places that were opened, for commands with an id. */
-const opened = new Map<string, Spot>();
+const opened = new Cache<string, Spot>(100);
 export function register(spot: Spot): Spot {
-  opened.set(spot.id, spot);
+  opened.put(spot.id, spot);
   return spot;
 }
 export const spotById = (id: string): Spot | null =>

@@ -11,7 +11,7 @@ import { readLink } from '../src/core/link/index.ts';
 import { S } from '../src/core/state.ts';
 import { firstHour, lastHour } from '../src/core/time.ts';
 import { glideStart } from '../src/glide/start.ts';
-import { nextHour } from '../src/map/ahead.ts';
+import { lookAhead, nextHour } from '../src/map/ahead.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { hidesMap, isMapHidden } from '../src/parts/pane/index.ts';
@@ -288,6 +288,27 @@ describe('the next hour of the map', () => {
     for (const doors of lacks) expect((await requested(doors))(NOON + 1)).toEqual([]);
     saveData();
     expect((await requested())(NOON + 1)).toEqual([]);
+  });
+  it('is skipped while the map is moving', async () => {
+    const asked = new Set<number>();
+    await open('layer:climb');
+    S.t = NOON - 1;
+    await settle();
+    S.t = NOON;
+    use(
+      changed({
+        field(id, ms, ...how) {
+          asked.add(clockNow().t(ms));
+          return feed.field(id, ms, ...how);
+        }
+      })
+    );
+    S.returnsTo = { x: S.map.x + 10, y: S.map.y, k: S.map.k };
+    lookAhead();
+    expect(asked.has(NOON + 1)).toBe(false);
+    S.returnsTo = null;
+    lookAhead();
+    expect(asked.has(NOON + 1)).toBe(true);
   });
 });
 

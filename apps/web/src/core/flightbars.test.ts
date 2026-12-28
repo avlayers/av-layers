@@ -103,3 +103,31 @@ it('are dropped with their flight, and finished if only the data are new', async
   await idle();
   barAt.mockImplementation(t => ({ ...NO_BAR, name: `${key} ${t}` }));
 });
+it('stops scheduled work cleanly when a drag starts and resumes after drag ends', async () => {
+  vi.useFakeTimers();
+  try {
+    const { on } = make();
+    on(2);
+    expect(isCalculating()).toBe(true);
+    isDragged = true;
+    vi.advanceTimersByTime(10);
+    expect([isCalculating(), vi.getTimerCount(), barAt.mock.calls.length]).toEqual([false, 0, 0]);
+    isDragged = false;
+    on(2);
+    vi.runAllTimers();
+    expect([isCalculating(), firstBar(on(2))?.name]).toEqual([false, `a ${2 * 24 + FIRST!}`]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+it('bounds the shown fallback cache across many days', async () => {
+  const { on } = make();
+  for (let day = 0; day < 85; day++) {
+    on(day);
+    await idle();
+  }
+  key = 'b';
+  expect(firstBar(on(0))?.soon).toBe(true);
+  expect(firstBar(on(84))?.name).toMatch(/^a/);
+  await idle();
+});
