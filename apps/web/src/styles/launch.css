@@ -81,16 +81,6 @@
     width: 100%;
     line-height: 0;
   }
-  /* only its ring and airspace chips are for a finger */
-  .sky-now {
-    position: absolute;
-    top: 0;
-    left: 0;
-    pointer-events: none;
-  }
-  .sky-now :is([data-grip], .zone-chip) {
-    pointer-events: auto;
-  }
   .sky[data-act] {
     cursor: pointer;
   }

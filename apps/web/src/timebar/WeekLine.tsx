@@ -5,7 +5,7 @@ import type { IconName } from '@av/tokens/icons';
 import { blankAt, hatch, Svg } from '@av/ui';
 import { barsOf, GLIDE_DOWN, liftIn, noBars, type Bars } from '../core/bar.ts';
 import { dayBars, openBar, passingT } from '../core/bars.ts';
-import { dayLabel, dayText, nowT } from '../core/clock.ts';
+import { clockNow, dayLabel, dayText, nowT } from '../core/clock.ts';
 import {
   endScrub,
   firstBarDay,
@@ -128,7 +128,7 @@ function daysNow(w: number, first: number, open: number): { readonly days: reado
   });
   const numbers = numbered(measuresOf(w).hour).join();
   const now = nowStep();
-  const date = dayText(first);
+  const date = clockNow().date(first);
   const hours = dayHours();
   if (
     drawn?.w === w &&

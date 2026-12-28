@@ -253,6 +253,7 @@
     font-size: var(--wm-text-base);
     font-weight: var(--wm-weight-strong);
   }
+  .sky-now,
   .wing-over {
     position: absolute;
     inset: 0;

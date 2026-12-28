@@ -25,7 +25,7 @@ export function partsNow(root: HTMLElement): Parts {
   if (isStill() || isPaneBeside()) return NO_PARTS;
   const story = findPresent(root, '.story');
   const launchPage = story?.dataset['deep'] === undefined ? findPresent(root, '.story > .over') : null;
-  const isChanging = launchPage !== null && (S.pane !== 'launch' || launchPage.dataset['section'] !== S.page);
+  const isChanging = launchPage !== null && S.pane === 'launch' && launchPage.dataset['section'] !== S.page;
   return {
     pane: partOf(findPresent(root, '.pane-page')),
     launchPage: isChanging ? partOf(launchPage, launchPage.cloneNode(true) as HTMLElement) : null,

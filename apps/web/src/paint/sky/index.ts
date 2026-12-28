@@ -161,7 +161,7 @@ export function sky(spot: Spot, { t, h: height, change, ...view }: SkyView): Sky
   const nowLabel = `${when}: ${callText(assess(spot, whole).call)}`;
   return {
     still: drawing('sky-art', { width: w, height: h, label }, parts.join('')),
-    now: drawing('sky-now', { width: w, height: h, label: nowLabel }, texts ? lineOfNow(scene, texts, t, change) : ''),
+    now: texts ? drawing('sky-now', { width: w, height: h, label: nowLabel }, lineOfNow(scene, texts, t, change)) : '',
     strip: before && change && stripAt(before, camera, day, change.share)
   };
 }

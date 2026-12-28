@@ -45,9 +45,9 @@ export function cameraAt({ open, shown: { from, span }, w, day, hour }: Shot): C
   /* an even movement changes the width by equal factors */
   const wide = open === 1 ? opened : closed.wide * (opened / closed.wide) ** open;
   const way = open === 1 ? 1 : (closed.wide - wide) / (closed.wide - opened);
-  const openLeft = GUTTER + (day - from) * (opened + night);
-  const left = open === 1 ? openLeft : mix(closed.left, openLeft, way);
-  const leftOf = (which: number): number => left + (which - day) * (wide + night);
+  const left = open === 1 ? 0 : mix(closed.left, GUTTER + (day - from) * (opened + night), way);
+  const leftOf = (which: number): number =>
+    open === 1 ? GUTTER + (which - from) * (opened + night) : left + (which - day) * (wide + night);
   const within = (at: number): number => (offsetOf(at) * wide) / hours;
   return {
     wide,

@@ -249,11 +249,9 @@ const sceneOf = (line: Glide, { start, relief, zones }: Land, w: number, h: numb
       format(),
       S.glide.startHeight,
       glideWing(S).goalHeight,
-      hasHandle,
       dataVersion(),
       fullHour(S.t),
-      S.model,
-      S.above
+      S.model
     ]
   );
 export function glideProfile(
