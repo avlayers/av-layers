@@ -2,12 +2,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, createPreparationBudget, type ApiClient } from '@av/client';
 import type { RouteEstimateResponse } from '@av/contracts/xc-route';
-import { xy } from '@av/pilot';
+import { lengthOf, xy } from '@av/pilot';
 import { buildOf, CYCLE, firstHours, HOUR, NO_STORAGE, NOW, PLACE } from '../../../test/served.ts';
 import { clockAt } from '../../clock.ts';
 import { valueOf } from '../../reading.ts';
 import { RequestCache } from '../requests.ts';
 import { createRuns } from '../runs/index.ts';
+import { createLiveFeed } from '../index.ts';
 import { createXcRoutes } from './routes.ts';
 import type { XcServer } from './tiles.ts';
 
@@ -117,7 +118,7 @@ describe('live XC route estimates', () => {
     expect(fetchRouteEstimate).toHaveBeenCalledTimes(1);
     expect(est.polar).toBe('pg-sport');
     const task = est.routes[0]!;
-    expect(task.metres).toBeCloseTo(72_400, 1);
+    expect(task.metres).toBeCloseTo(lengthOf(task.turnpoints.map(tp => tp.at)), 1);
     expect(task.launchDwellS).toBe(600);
     expect(task.legSpeeds?.map(v => Math.round(v * 100) / 100)).toEqual([6, 8, 7]);
     expect(task.turnpoints[0]!.at).toEqual(xy(origin.lat, origin.lon));
@@ -159,11 +160,11 @@ describe('live XC route estimates', () => {
     });
   });
 
-  it('normalizes wrapped longitudes before calling /route-estimate', async () => {
+  it('normalizes wrapped longitudes and drops out-of-range ground elevations before calling /route-estimate', async () => {
     const h = harness();
     const t0 = Date.parse(h.build.manifest.frames[0]!.validTime);
     fetchRouteEstimate.mockResolvedValue(sampleResponse(t0));
-    const wrapped = { lat: PLACE.lat, lon: PLACE.lon + 360, alt: 1200 };
+    const wrapped = { lat: PLACE.lat, lon: PLACE.lon + 360, alt: 12_000 };
 
     for (let i = 0; i < 3; i++) {
       h.routes(wrapped, t0, 'pg-sport', { model: null });
@@ -171,7 +172,35 @@ describe('live XC route estimates', () => {
     }
     await vi.advanceTimersByTimeAsync(500);
     expect(fetchRouteEstimate).toHaveBeenCalledTimes(1);
-    const req = fetchRouteEstimate.mock.calls[0]![2] as { lon: number };
+    const req = fetchRouteEstimate.mock.calls[0]![2] as { lon: number; ground?: number };
     expect(req.lon).toBeCloseTo(PLACE.lon, 5);
+    expect(req.ground).toBeUndefined();
+  });
+
+  it('returns blank(offline) immediately when createLiveFeed is offline before lazy XC chunk loads', () => {
+    const original = Object.getOwnPropertyDescriptor(navigator, 'onLine');
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
+    const live = createLiveFeed({ api: 'https://example.test', fetch: vi.fn() as unknown as typeof fetch });
+    try {
+      const [cx, cy] = xy(47, 12);
+      expect(
+        live.xc(
+          { shape: 'open', window: 'hour', polar: 'pg-sport' },
+          NOW,
+          [cx - 5000, cy - 5000, cx + 5000, cy + 5000],
+          {
+            model: null
+          }
+        )
+      ).toEqual({ state: 'blank', why: 'offline' });
+      expect(live.xcRoutes({ lat: 47, lon: 12 }, NOW, 'pg-sport', { model: null })).toEqual({
+        state: 'blank',
+        why: 'offline'
+      });
+    } finally {
+      live.dispose();
+      if (original) Object.defineProperty(navigator, 'onLine', original);
+      else Reflect.deleteProperty(navigator, 'onLine');
+    }
   });
 });

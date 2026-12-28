@@ -24,8 +24,7 @@ export const icons = {
   share: '<path d="M12 14.5V3.5M7.7 7.5L12 3.3l4.3 4.2M5 12.5v7.7h14v-7.7"/>',
   route:
     '<circle cx="5.5" cy="18.5" r="2.3"/><circle cx="18.5" cy="5.5" r="2.3"/><path d="M7.8 18c7.7-.6 2-11.4 8.4-12.3"/>',
-  xc: '<path d="M12 4.6L19.8 18.2H4.2Z"/><circle cx="12" cy="4.6" r="1.7" fill="currentColor"/><circle cx="19.8" cy="18.2" r="1.7" fill="currentColor"/><circle cx="4.2" cy="18.2" r="1.7" fill="currentColor"/>',
-  hazard: '<path d="M12 3.5L21 19.5H3Z"/><path d="M12 9.5v4.5M12 16.8h.01"/>',
+  hazard: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9l6 6M15 9l-6 6"/>',
   shear: '<path d="M3 6.5h17M15.5 2l4.5 4.5-4.5 4.5M3 17.5h8M8 14.5l3 3-3 3"/>',
   sock: '<path d="M5 21V3.5M5 5l14 2.7v4.2L5 14.5zM10 6v7.5M14.5 6.9v5.9"/>',
   cloud: '<path d="M7 18.5a4.3 4.3 0 0 1-.5-8.6 5.8 5.8 0 0 1 11.2 1.2A3.8 3.8 0 0 1 17.2 18.5z"/>',

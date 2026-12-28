@@ -36,7 +36,7 @@ import { launchesInView } from '../map/launches.ts';
 import { nameOfLine } from '../map/near.ts';
 import { requestPlace } from '../places/open.ts';
 import { forgetDays } from './days.ts';
-import { overGroundNow, reliefOf, selectedPlace, startNow, wingNow } from './flight.ts';
+import { overGroundNow, reliefOf, selectedPlace, speedNow, startNow, wingNow } from './flight.ts';
 import { moveWing } from './wing.ts';
 
 /** Scale of the map at the start of a glide, px per unit. */
@@ -212,11 +212,12 @@ function setRoute(points: readonly Pos[]): void {
   openRoute();
 }
 export function changeSpeed(steps: number): void {
+  const current = speedNow();
   if (S.route.legSpeeds !== null || S.route.suggestedMode !== null) {
     remember();
     detachNow();
   }
-  S.route.speed = clamp(stepped(S.route.speed, format().turns.wind, steps), ...ROUTE_SPEEDS);
+  S.route.speed = clamp(stepped(current, format().turns.wind, steps), ...ROUTE_SPEEDS);
 }
 /** The line in a command: `x,y;x,y`. */
 const pointsIn = (line: string): readonly Pos[] =>

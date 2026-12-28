@@ -11,8 +11,7 @@ import {
   type Stage,
   type ValueGrid
 } from '@av/map';
-import { Cache } from '@av/sky/cache';
-import { drawn } from '@av/tokens';
+import { drawn, type MapStyle } from '@av/tokens';
 import { S } from '../core/state.ts';
 import { sampleStep } from './fields.ts';
 
@@ -23,15 +22,19 @@ const ARROW_GAP = 74;
 /** Minimum reachable open distance (m) before showing an optimal course arrow. */
 const ARROW_MIN_M = 25_000;
 
-const grids = new Cache<'hazard', ValueGrid>(1);
+const grids = new WeakMap<Field, { readonly over: Places; readonly grid: ValueGrid }>();
 let places: Places | null = null;
 
 function hazardGrid(stage: Stage, field: Field): ValueGrid {
   const step = sampleStep(stage);
   if (places?.step !== step || !isCovering(places, stage.bounds())) places = placesOver(stage.bounds(MARGIN), step);
   const over = places;
+  const cached = grids.get(field);
+  if (cached?.over === over) return cached.grid;
   const check = field.hazardAt!;
-  return grids.of('hazard', () => sampleGrid((x, y) => (check(x, y) ? 1 : null), over), [over, field]);
+  const grid = sampleGrid((x, y) => (check(x, y) ? 1 : null), over);
+  grids.set(field, { over, grid });
+  return grid;
 }
 
 function drawArrows(stage: Stage, c: CanvasRenderingContext2D, field: Field): void {
@@ -78,11 +81,11 @@ function drawArrows(stage: Stage, c: CanvasRenderingContext2D, field: Field): vo
   c.restore();
 }
 
-function drawXcHazard(stage: Stage, field: Field | null): void {
+function drawXcHazard(stage: Stage, field: Field | null, style: MapStyle): void {
   if (!field?.hazardAt) return;
   const cells = cellsWhere(hazardGrid(stage, field), v => v === 1);
   const areas = cells.map(([x0, y0, x1, y1]) => [...stage.at(x0, y0), ...stage.at(x1, y1)] as const);
-  if (areas.length) hatch(stage.sheet('lines'), areas, drawn.xcHazard);
+  if (areas.length) hatch(stage.sheet('lines'), areas, style.xcHazard);
 }
 
 function drawXcArrows(stage: Stage, field: Field | null): void {

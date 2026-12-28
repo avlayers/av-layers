@@ -563,7 +563,7 @@
     stroke-width: 1.6;
   }
   .hatch[data-hazard] {
-    stroke: var(--wm-no);
+    stroke: var(--wm-no-text);
     stroke-opacity: 0.85;
   }
 

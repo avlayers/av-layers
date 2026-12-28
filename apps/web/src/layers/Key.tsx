@@ -87,7 +87,7 @@ function keyAbout(
   unitOrMissing: string,
   source: string | null
 ): string {
-  const hazard = id === 'xc' && xc ? 'red cross-hatch hazard' : null;
+  const hazard = id === 'xc' && xc ? 'hazard areas' : null;
   return [name, note?.toLowerCase(), id === 'xc' ? xc?.mode : null, unitOrMissing, hazard, source]
     .filter(Boolean)
     .join(', ');
@@ -158,7 +158,7 @@ export function Key() {
               <svg width="9" height="9" viewBox="0 0 9 9">
                 <path class="hatch" data-hazard="" d="M0 4 4 0M1 9 9 1M5 0 9 4M0 1 8 9" />
               </svg>
-              Hazard
+              {!S.model && width > 145 && <span>Hazard</span>}
             </em>
           )}
         </small>

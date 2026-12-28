@@ -2,7 +2,7 @@
  * The interface between the app and its data. Every method returns what is loaded, starts loading what is missing, and
  * notifies subscribers when an answer changes. `live/` implements it with the servers, @av/sample with a fixed week for tests.
  */
-import type { AirZone, AreaWind, Box, LatLon, Pos, Relief, Spot } from '@av/pilot';
+import type { AirZone, AreaWind, Box, LatLon, Pos, Relief, Spot, Wing } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { DAY_MS } from '@av/sky/math';
 import type { Areas } from './areas.ts';
@@ -99,12 +99,16 @@ export type XcPolar = 'pg-club' | 'pg-sport' | 'pg-comp' | 'hang-glider';
 export type XcMode = 'fai' | 'flat' | 'oar' | 'open';
 export const XC_POLARS_LIST = ['pg-club', 'pg-sport', 'pg-comp', 'hang-glider'] as const satisfies readonly XcPolar[];
 export const XC_MODES_LIST = ['fai', 'flat', 'oar', 'open'] as const satisfies readonly XcMode[];
-/** Speed-bar / cruise cap airspeeds (m/s) aligned with `packages/xc/src/polar.ts` (`47, 53, 60, 82 km/h`). */
-export const XC_POLAR_CAP_MPS: Readonly<Record<XcPolar, number>> = {
-  'pg-club': 47 / 3.6,
-  'pg-sport': 53 / 3.6,
-  'pg-comp': 60 / 3.6,
-  'hang-glider': 82 / 3.6
+/** Full speed-bar wing polars aligned with `packages/xc/src/polar.ts` (`47/53/60/82 km/h` at `2.05/2.10/2.20/2.85 m/s` sink). */
+const barWing = (kmhSpeed: number, sinkMps: number): Wing => {
+  const speed = kmhSpeed / 3.6;
+  return { speed, ratio: speed / sinkMps, sink: 0 };
+};
+export const XC_POLAR_WINGS: Readonly<Record<XcPolar, Wing>> = {
+  'pg-club': barWing(47, 2.05),
+  'pg-sport': barWing(53, 2.1),
+  'pg-comp': barWing(60, 2.2),
+  'hang-glider': barWing(82, 2.85)
 };
 export interface XcOptions {
   readonly shape: XcShape;

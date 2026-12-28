@@ -54,6 +54,7 @@ interface LinkedRoute {
   readonly overGround: boolean;
   readonly legSpeeds: readonly number[] | null;
   readonly launchDwellS: number;
+  readonly polar: XcPolar | null;
 }
 interface LinkedGlide {
   readonly from: LatLon;
@@ -144,7 +145,9 @@ function routeIn(query: URLSearchParams): LinkedRoute | null {
   const legSpeeds = hasSchedule ? legSpeedsIn(query.get('routeLegs'), points.length - 1) : null;
   const rawDwell = hasSchedule && legSpeeds ? numberOf(query.get('routeDwell')) : null;
   const launchDwellS = rawDwell !== null && rawDwell > 0 && rawDwell <= MAX_DWELL_S ? Math.round(rawDwell) : 0;
-  return { points, start, speed, overGround, legSpeeds, launchDwellS };
+  const polar =
+    hasSchedule && legSpeeds ? (XC_POLARS_LIST.find((v): v is XcPolar => v === query.get('routePolar')) ?? null) : null;
+  return { points, start, speed, overGround, legSpeeds, launchDwellS, polar };
 }
 function polarIn(query: URLSearchParams): LinkedGlide['polar'] {
   const numbers = numbersOf(query.get('glidePolar'), 5) ?? GLIDE_DEFAULT_POLAR;

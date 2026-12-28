@@ -36,8 +36,9 @@ interface LayerInfo {
 export type Colour = Exclude<LayerId, 'call'>;
 /** The text where a layer has no lift or no cloud. */
 export const NOTHING = '–';
-/** Sentinel text for an XC hazard cell (no unit appended). */
-export const HAZARD = 'Hazard';
+/** Sentinel text for an XC hazard cell on launch marks (qualified so it never contradicts an hourly launch verdict). */
+export const xcHazardText = (): string => (S.xc.window === 'day' ? 'Day hazard' : 'XC hazard');
+export const isXcHazard = (text: string): boolean => text === 'XC hazard' || text === 'Day hazard';
 const MILE = 1609.344;
 
 /** A scale in shares of a value, for this value. */
@@ -202,7 +203,7 @@ export const toned = (id: Colour, v: number): number => LAYERS[id].tone?.(v) ?? 
 /** A value with its unit, for a place without the legend. */
 export function withUnit(id: Colour, text: string): string {
   const { unit, hasUnit } = LAYERS[id];
-  return hasUnit || text === NOTHING || text === HAZARD ? text : `${text} ${unit()}`;
+  return hasUnit || text === NOTHING || isXcHazard(text) ? text : `${text} ${unit()}`;
 }
 /** The same on the map, where a height has its reference only if it is not the selected one. */
 export const noteOf = (id: Colour, text: string): string => withUnit(id, text).replace(S.above ? ' AGL' : ' MSL', '');

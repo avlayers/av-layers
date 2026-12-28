@@ -7,7 +7,7 @@ import { msOf, timeText } from '../core/clock.ts';
 import { hourAt, runAt } from '../core/forecast.ts';
 import { format } from '../core/format.ts';
 import { openPage } from '../core/navigation.ts';
-import { activeSchedule } from '../core/routes.ts';
+import { effectiveRouteSpeed } from '../core/routes.ts';
 import { act, beforeDraw, define } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { dayHours, dayOf } from '../core/time.ts';
@@ -31,12 +31,12 @@ const FORECAST = 'Landing, with forecast wind';
 const NO_WIND = 'Landing, without wind';
 /** The end of a route. Without a forecast its time is from the mean speed. */
 function routeEnd(): End | null {
-  const { points, speed } = S.route;
+  const { points } = S.route;
   if (S.pane !== 'route' || points.length < 2) return null;
   const at = points.at(-1)!;
   const flown = routeNow();
   if (!flown) {
-    const schedule = activeSchedule(S.route, msOf(S.t), runAt(latLon(points[0]!), S.t), S.model);
+    const { speed, schedule } = effectiveRouteSpeed(S.route, msOf(S.t), runAt(latLon(points[0]!), S.t), S.model);
     if (schedule) {
       let hours = schedule.launchDwellS / 3600;
       for (let i = 0; i < schedule.legSpeeds.length; i++)

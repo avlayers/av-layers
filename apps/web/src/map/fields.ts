@@ -15,13 +15,14 @@ import { Cache, perObject } from '@av/sky/cache';
 import { mix } from '@av/sky/math';
 import type { Scale } from '@av/tokens';
 import type { Assessment } from '../core/assessment.ts';
-import { fullHour, msOf } from '../core/clock.ts';
+import { clockNow, fullHour, msOf } from '../core/clock.ts';
 import { chosen, dataVersion, viewFeed } from '../core/feed.ts';
+import { extentAt } from '../core/forecast.ts';
 import { beforeDraw } from '../core/run.ts';
-import { S, shownLayer } from '../core/state.ts';
-import { nearestHour } from '../core/time.ts';
+import { middle, S, shownLayer } from '../core/state.ts';
+import { dayOf, nearestHour, noonOf } from '../core/time.ts';
 import { isSurfaceDark, viewArea, viewBox, viewScale, type Area } from '../core/view.ts';
-import { HAZARD, LAYERS, type Colour } from './layers.ts';
+import { LAYERS, xcHazardText, type Colour } from './layers.ts';
 import { mapHour, mapMoment } from './tools.ts';
 
 /** Distance between two samples of the colours and of the storms, px. The feed gets it, so that nothing is lost between them. */
@@ -31,8 +32,17 @@ export const sampleStep = ({ view }: Stage): number => gridStep(view.k, SAMPLES)
 const dataKey = (): string => `${S.model ?? ''}|${S.above}|${dataVersion()}`;
 /** Active XC options as part of a cache key. */
 export const xcKey = (): string => `${S.xc.shape}|${S.xc.window}|${S.xc.polar}`;
-/** Single integer hour used everywhere for XC evaluation (no cross-hour blending). */
-export const xcHour = (): number => (S.xc.window === 'day' ? Math.floor(mapHour()) : nearestHour(mapMoment()));
+/** Single integer hour used everywhere for XC evaluation (anchored to midday in Day mode to prevent solar-day rollover & cache thrash). */
+export function xcHour(): number {
+  if (S.xc.window !== 'day') return nearestHour(mapMoment());
+  const noon = noonOf(dayOf(mapHour()));
+  const extent = extentAt(middle());
+  if (!extent) return noon;
+  const ms = msOf(noon);
+  if (ms < extent.start) return Math.ceil(clockNow().t(extent.start));
+  if (ms > extent.end) return Math.floor(clockNow().t(extent.end));
+  return noon;
+}
 /** The height of the wind, as part of a key. */
 export function heightKey(): string {
   const { height } = S.map;
@@ -140,7 +150,7 @@ export function textReader(id: Colour): (assessment: Assessment, spot: Spot) => 
     const field = valueOf(layerAt('xc', xcHour()));
     return (_, spot) => {
       if (!field) return null;
-      if (field.hazardAt?.(...spot.at)) return HAZARD;
+      if (field.hazardAt?.(...spot.at)) return xcHazardText();
       const value = field.at(...spot.at);
       return value == null ? null : (info.format ?? step)(value);
     };

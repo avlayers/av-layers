@@ -341,6 +341,12 @@ describe('live XC tiles', () => {
     }
     const fOut = valueOf(h.tiles(DEFAULT_OPTS, tOut, wide, { model: null }))!;
     expect(fOut.at(...xy(47, 12))).toBeUndefined();
+    /* Day mode on a solar day with zero tile frames also reports unavailable (undefined), not valid 0 km */
+    const tNextDay = Date.parse(h.build.manifest.frames[36]!.validTime);
+    const fDayOut = valueOf(
+      h.tiles({ shape: 'open', window: 'day', polar: 'pg-sport' }, tNextDay, wide, { model: null })
+    )!;
+    expect(fDayOut.at(...xy(47, 12))).toBeUndefined();
 
     /* 404 no-xc maps to blank('outside') */
     const h2 = harness();

@@ -3,15 +3,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { blank, LOADING, preparing, ready, type Field, type XcEstimate } from '@av/feed';
 import { distance, kmh, passingAt, xy } from '@av/pilot';
 import { clockNow, msOf } from '../src/core/clock.ts';
-import { writeLink } from '../src/core/link/index.ts';
-import { activeSchedule, effectiveOverGround } from '../src/core/routes.ts';
+import { readLink, writeLink } from '../src/core/link/index.ts';
+import { activeSchedule, effectiveRouteSpeed } from '../src/core/routes.ts';
 import { S } from '../src/core/state.ts';
 import { restore, save } from '../src/core/store/index.ts';
-import { scalesOf } from '../src/map/fields.ts';
-import { COLOURS, HAZARD } from '../src/map/layers.ts';
+import { scalesOf, xcHour } from '../src/map/fields.ts';
+import { COLOURS } from '../src/map/layers.ts';
+import { follow } from '../src/places/follow.ts';
 import { tintOver } from '../src/relief/tint.ts';
 import { briefCall } from '../src/route/brief.ts';
-import { routeNow, speedName } from '../src/route/flight.ts';
+import { routeNow, speedName, speedNow } from '../src/route/flight.ts';
 import { routeShot } from '../src/share/shot/route.ts';
 import {
   changed,
@@ -57,7 +58,12 @@ describe('XC reach layer and picker', () => {
     expect(S.xc).toEqual({ shape: 'triangle', window: 'day', polar: 'pg-comp' });
     expect(textOf('.key-source')).toContain('Δ Day · Comp');
     expect(textOf('.key-source')).toContain('Hazard');
-    expect(document.querySelector('.key')?.getAttribute('aria-label')).toContain('red cross-hatch hazard');
+    expect(document.querySelector('.key')?.getAttribute('aria-label')).toContain('hazard areas');
+
+    /* Day mode xcHour stays anchored to midday across early morning hours */
+    S.t = 6;
+    expect(xcHour()).toBe(13);
+    S.t = 12;
 
     /* XC options persist across store save/restore */
     const map = new Map<string, string>();
@@ -133,7 +139,7 @@ describe('XC reach layer and picker', () => {
     S.map.numbers = true;
     await settle();
     const markTexts = [...document.querySelectorAll('.mark-pin')].map(el => el.getAttribute('aria-label') ?? '');
-    expect(markTexts.some(label => label.includes('XC reach hazard') && !label.includes(`${HAZARD} km`))).toBe(true);
+    expect(markTexts.some(label => label.includes('XC reach hazard') && !label.includes('hazard km'))).toBe(true);
   });
 });
 
@@ -183,15 +189,17 @@ describe('XC route finder in Route pane', () => {
     expect(speedName()).toBe('Average ground speed');
     expect(writeLink(S, clockNow())).toContain('routeLegs=');
 
-    /* Shifting time by 2 hours invalidates schedule consistently across flyRoute, Tools, routeShot, and writeLink */
+    /* Shifting time by 2 hours invalidates schedule and reverts BOTH overGround AND speed to pilot's own speed */
     const origRun = S.route.scheduledRun!;
-    expect(writeLink(S, clockNow(), { run: origRun })).toContain('routeLegs=');
-    expect(writeLink(S, clockNow(), { run: { model: origRun.model, cycle: origRun.cycle + 3_600_000 } })).not.toContain(
-      'routeLegs='
-    );
-    expect(writeLink(S, clockNow(), { run: { model: origRun.model, cycle: origRun.cycle + 3_600_000 } })).not.toContain(
-      'routeMode=ground'
-    );
+    const activeLink = writeLink(S, clockNow(), { run: origRun });
+    expect(activeLink).toContain('routeLegs=');
+    expect(activeLink).toContain('routePolar=pg-sport');
+    const parsed = readLink(activeLink);
+    expect(parsed.route?.polar).toBe('pg-sport');
+    const staleLink = writeLink(S, clockNow(), { run: { model: origRun.model, cycle: origRun.cycle + 3_600_000 } });
+    expect(staleLink).not.toContain('routeLegs=');
+    expect(staleLink).not.toContain('routePolar=');
+    expect(staleLink).not.toContain('routeMode=ground');
 
     /* Unrelated saved route briefCall keeps pilot ownSpeed rather than XC scheduled speed */
     expect(briefCall([xy(47.1, 11.2), xy(47.2, 11.4)]).verdict).toBeDefined();
@@ -199,12 +207,22 @@ describe('XC route finder in Route pane', () => {
     S.t += 2;
     await settle();
     expect(activeSchedule(S.route, msOf(S.t), undefined, S.model)).toBeNull();
-    expect(effectiveOverGround(S.route, msOf(S.t), undefined, S.model)).toBe(false);
+    expect(effectiveRouteSpeed(S.route, msOf(S.t), undefined, S.model)).toEqual({
+      speed: ownBefore.speed,
+      overGround: ownBefore.overGround,
+      schedule: null
+    });
+    expect(speedNow()).toBeCloseTo(ownBefore.speed, 3);
     expect(speedName()).toBe('Average speed');
     expect(writeLink(S, clockNow())).not.toContain('routeMode=ground');
     expect(writeLink(S, clockNow())).not.toContain('routeLegs=');
+    expect(writeLink(S, clockNow())).not.toContain('routePolar=');
     const shot = routeShot();
     expect(shot?.svg).toContain('Average speed ');
+
+    /* Round-tripping activeLink restores scheduledPolar cleanly */
+    follow(parsed);
+    expect(S.route.scheduledPolar).toBe('pg-sport');
 
     /* Changing XC polar then undoing the applied task preserves the user's polar choice */
     await go('xc-polar:hang-glider');
@@ -241,7 +259,7 @@ describe('XC route finder in Route pane', () => {
     expect(S.route.own).toBeNull();
   });
 
-  it('keeps 3D tintOver().key referentially stable for non-XC layers', async () => {
+  it('keeps 3D tintOver().key referentially stable for non-XC layers and releases XC hazard on deactivation', async () => {
     await open();
     S.map.layer = 'top';
     await settle();
@@ -253,16 +271,39 @@ describe('XC route finder in Route pane', () => {
     const k2 = tintOver(world, () => {}).key;
     expect(k1.length).toBe(k2.length);
     for (let i = 0; i < k1.length; i++) expect(k1[i]).toBe(k2[i]);
+
+    /* Activating XC with a hazard field computes hazard rects; deactivating returns to NO_HAZARD reference */
+    const hazField: Field = {
+      from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0 },
+      at: () => null,
+      hazardAt: () => true
+    };
+    use(changed({ xc: () => ready(hazField) }));
+    S.map.layer = 'xc';
+    await settle();
+    const kXc = tintOver(world, () => {}).key;
+    expect(kXc[6]).not.toBe(k1[6]);
+    S.map.layer = 'top';
+    await settle();
+    const kBack = tintOver(world, () => {}).key;
+    expect(kBack[6]).toBe(k1[6]);
+    expect(kBack[7]).toBe(k1[7]);
   });
 
-  it('keeps XC page open on desktop so pilots can compare modes in one click', async () => {
+  it('keeps XC page open on desktop, enables touch scrolling, and clears aria-pressed when switching wing class', async () => {
     resize(DESKTOP);
     await open();
     await go('route');
     await go('route-page:xc');
+    expect(document.querySelector('[data-pane-page="route"] .rows[data-scroll]')).not.toBeNull();
     await go('route-xc:fai');
     expect(S.page).toBe('xc');
     expect(S.route.suggestedMode).toBe('fai');
+    expect(find('[data-act="route-xc:fai"]').getAttribute('aria-pressed')).toBe('true');
+
+    /* Switching wing class clears aria-pressed because the map still flies the Sport task */
+    await go('xc-polar:hang-glider');
+    expect(find('[data-act="route-xc:fai"]').getAttribute('aria-pressed')).toBe('false');
 
     await go('route-xc:oar');
     expect(S.page).toBe('xc');

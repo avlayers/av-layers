@@ -1,5 +1,5 @@
 /** The layer picker: one coloured layer, any number of overlays, and the map style. */
-import { XC_POLARS_LIST, type XcPolar, type XcShape, type XcWindow } from '@av/feed';
+import type { XcPolar, XcShape, XcWindow } from '@av/feed';
 import { REASONS } from '@av/pilot';
 import { mix } from '@av/sky/math';
 import { land, type LandName } from '@av/tokens';
@@ -9,9 +9,7 @@ import { feed } from '../core/feed.ts';
 import { runAt } from '../core/forecast.ts';
 import { render } from '../core/frames.ts';
 import { whyMissing, type Lack } from '../core/lack.ts';
-import { define, named } from '../core/run.ts';
 import { middle, OPACITY, OVERLAYS, S, type Overlay } from '../core/state.ts';
-import { choose } from '../core/store/borrowed.ts';
 import { slider } from '../core/touch.ts';
 import { layerReading } from '../map/fields.ts';
 import { COLOURS, LAYERS, type Colour } from '../map/layers.ts';
@@ -79,23 +77,6 @@ const XC_WINGS: readonly { readonly value: XcPolar; readonly show: string }[] = 
   { value: 'pg-comp', show: 'Comp' },
   { value: 'hang-glider', show: 'HG' }
 ];
-define({
-  'xc-shape'(value) {
-    const shape = named(['open', 'triangle'], value);
-    S.xc = { ...S.xc, shape };
-    choose('xcShape');
-  },
-  'xc-win'(value) {
-    const window = named(['hour', 'day'], value);
-    S.xc = { ...S.xc, window };
-    choose('xcWindow');
-  },
-  'xc-polar'(value) {
-    const polar = named(XC_POLARS_LIST, value);
-    S.xc = { ...S.xc, polar };
-    choose('xcPolar');
-  }
-});
 const XcOptions = () => (
   <div class="xc-options" role="group" aria-label="XC reach options">
     <div>

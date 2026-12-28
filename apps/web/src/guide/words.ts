@@ -293,7 +293,7 @@ export const LAYER: Readonly<Record<Colour, Entry>> = {
   ]
 };
 export const HATCHED: Entry = ['No data, or wind altitude below the ground'];
-export const XC_HAZARD: Entry = ['XC hazard: strong wind, gusts, rain or storm'];
+export const XC_HAZARD: Entry = ['XC hazard: strong wind, gusts, rain, storm or low cloud'];
 export const MEETING: Entry = ['Winds meet near the ground: rising air', 'Not with GFS'];
 export const WIND = {
   numbers: 'Value at that point',

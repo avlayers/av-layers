@@ -7,7 +7,7 @@ import { S } from '../core/state.ts';
 import { DIAL_PX, inSteps, slider } from '../core/touch.ts';
 import { useBeat } from '../parts/hooks.ts';
 import { changeSpeed, hasSelection } from './commands.ts';
-import { overGroundNow } from './flight.ts';
+import { routeSpeedNow } from './flight.ts';
 
 interface ToolProps {
   readonly act: string;
@@ -33,8 +33,7 @@ slider('route-speed', {
   })
 });
 function SpeedButton() {
-  const { speed } = S.route;
-  const overGround = overGroundNow();
+  const { speed, overGround } = routeSpeedNow();
   const { wind, units } = format();
   const [now, other] = overGround ? ['wind included', 'in still air'] : ['plus forecast wind', 'over ground'];
   const label = `Average speed ${wind(speed)} ${units.wind}, ${now}. Tap: ${other}`;

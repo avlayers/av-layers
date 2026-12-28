@@ -51,10 +51,13 @@
     gap: var(--wm-space-xs);
     margin-top: var(--wm-space-sm);
   }
-  .xc-options > div {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
+  .xc-options > :first-child {
+    display: flex;
+    flex-wrap: wrap;
     gap: var(--wm-space-sm);
+  }
+  .xc-options > :first-child > * {
+    flex: 1 1 130px;
   }
   .overlay-row {
     container-type: inline-size;

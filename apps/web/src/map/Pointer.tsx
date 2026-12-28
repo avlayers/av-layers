@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { valueOf } from '@av/feed';
 import type { Pos } from '@av/pilot';
 import { polar } from '@av/sky/math';
-import { Icon } from '@av/ui';
+import { Mark } from '@av/ui';
 import { clockNow } from '../core/clock.ts';
 import { format } from '../core/format.ts';
 import { S, shownLayer } from '../core/state.ts';
@@ -22,7 +22,7 @@ function xcContent(at: Pos): ComponentChildren {
   if (field.hazardAt?.(...at))
     return (
       <span>
-        <Icon id="hazard" size="xs" /> Hazard
+        <Mark kind="no" size="sm" /> Hazard
       </span>
     );
   const value = field.at(...at);

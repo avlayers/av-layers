@@ -1,6 +1,6 @@
 /** The feed with live data: the forecast API, the files of the site, and the height tiles. */
 import type { Feed } from '../feed.ts';
-import { LOADING, unserved } from '../reading.ts';
+import { blank, LOADING, unserved } from '../reading.ts';
 import { loadWithRetry } from '../retry.ts';
 import { HEIGHT_TILES } from '../terrain.ts';
 import { createAlong } from './along/index.ts';
@@ -68,30 +68,40 @@ function laterReaders(options: Parameters<typeof createTileReaders>[0], onLoad: 
   return () => readers;
 }
 
-/** The code for XC tiles and route suggestions, loaded only on first XC use. */
-function laterXc(options: Parameters<typeof createXcReaders>[0], onLoad: () => void): () => XcReaders | null {
+/** The code for XC tiles and route suggestions, loaded only on first online XC use. */
+function laterXc(options: Parameters<typeof createXcReaders>[0], onLoad: () => void) {
   let readers: XcReaders | null = null;
   let started = false;
-  return () => {
-    if (!started) {
-      started = true;
-      void loadWithRetry(async () => (await import('./xc/index.ts')).createXcReaders).then(create => {
-        readers = create(options);
-        onLoad();
-      });
+  let disposed = false;
+  return {
+    read: (): XcReaders | null => {
+      if (!readers && !started && options.isOnline() && !disposed) {
+        started = true;
+        void loadWithRetry(async () => (await import('./xc/index.ts')).createXcReaders).then(create => {
+          if (disposed) return;
+          readers = create(options);
+          onLoad();
+        });
+      }
+      return readers;
+    },
+    dispose: () => {
+      disposed = true;
     }
-    return readers;
   };
 }
 
 function mapReaders(
   readers: ReturnType<typeof laterReaders>,
-  xcReaders: ReturnType<typeof laterXc>
+  xcReaders: () => XcReaders | null,
+  isOnline: () => boolean
 ): Pick<LiveFeed, 'field' | 'xc' | 'xcRoutes' | 'wind' | 'winds' | 'lines' | 'airspace'> {
   return {
     field: (id, ms, view, choice, step) => readers()?.maps.field(id, ms, view, choice, step) ?? LOADING,
-    xc: (options, ms, view, choice) => xcReaders()?.xc(options, ms, view, choice) ?? LOADING,
-    xcRoutes: (origin, ms, polar, choice) => xcReaders()?.xcRoutes(origin, ms, polar, choice) ?? LOADING,
+    xc: (options, ms, view, choice) =>
+      xcReaders()?.xc(options, ms, view, choice) ?? (isOnline() ? LOADING : blank('offline')),
+    xcRoutes: (origin, ms, polar, choice) =>
+      xcReaders()?.xcRoutes(origin, ms, polar, choice) ?? (isOnline() ? LOADING : blank('offline')),
     wind: (height, ms, view, choice, step) => readers()?.maps.wind(height, ms, view, choice, step) ?? LOADING,
     winds: (ms, view, choice) => readers()?.maps.winds(ms, view, choice) ?? LOADING,
     lines: (id, ms, view, choice) => readers()?.maps.lines(id, ms, view, choice) ?? LOADING,
@@ -133,7 +143,7 @@ export function createLiveFeed(opts: LiveOptions): LiveFeed {
     },
     notify
   );
-  const xcReaders = laterXc({ server: server.xc, requests, runs, clockOf, isOnline: network.isOnline }, notify);
+  const xc = laterXc({ server: server.xc, requests, runs, clockOf, isOnline: network.isOnline }, notify);
   const zoned = clocks.load(async () => (await import('@av/client/timezone')).mapClockTimeZone, notify);
   const launches = createLaunchHours(places, {
     maps: () => readers()?.maps ?? null,
@@ -165,11 +175,12 @@ export function createLiveFeed(opts: LiveOptions): LiveFeed {
     find: places.find,
     finds: ['launch', 'town'],
     relief,
-    ...mapReaders(readers, xcReaders),
+    ...mapReaders(readers, xc.read, network.isOnline),
     ...UNSERVED,
     zoned,
     renew: renewal.renewIfDue,
     dispose: () => {
+      xc.dispose();
       renewal.stop();
       requests.dispose();
       readers()?.maps.dispose();

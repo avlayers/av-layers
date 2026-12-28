@@ -29,7 +29,7 @@ import { chosen, dataVersion, feed } from '../core/feed.ts';
 import { runAt } from '../core/forecast.ts';
 import { callWithout, isOffline } from '../core/lack.ts';
 import { limitsKey, limitsNow } from '../core/limits.ts';
-import { activeSchedule, effectiveOverGround, lineKey } from '../core/routes.ts';
+import { effectiveRouteSpeed, lineKey } from '../core/routes.ts';
 import { timeOf } from '../core/navigation.ts';
 import { S } from '../core/state.ts';
 import { dayOf, weatherTime } from '../core/time.ts';
@@ -38,9 +38,12 @@ import { slopeAt } from '../places/slope.ts';
 
 /** The start of the open route. */
 export const startNow = (): number => timeOf('route');
-/** Whether ground speed applies to the current route at `start` (falls back to airspeed if a scheduled XC route is viewed at another time/run). */
+/** Effective route speed and wind mode at `start` (reverts to pilot's own speed when an XC schedule is viewed at another time/run). */
+export const routeSpeedNow = (points = S.route.points, start = startNow()) =>
+  effectiveRouteSpeed(S.route, msOf(start), points[0] ? runAt(latLon(points[0]), start) : null, S.model);
 export const overGroundNow = (points = S.route.points, start = startNow()): boolean =>
-  effectiveOverGround(S.route, msOf(start), points[0] ? runAt(latLon(points[0]), start) : null, S.model);
+  routeSpeedNow(points, start).overGround;
+export const speedNow = (points = S.route.points, start = startNow()): number => routeSpeedNow(points, start).speed;
 /** Margin around a line that is loaded, world units. */
 const MARGIN = 60;
 export const reliefOf = (points: readonly Pos[], grid = GROUND_CELL): Reading<Relief> =>
@@ -106,11 +109,8 @@ export function flight(points: readonly Pos[], start: number): Flight | null {
     const launch = relief && startCall(points[0]!, start, relief);
     if (!relief || !air || !launch) return null;
     const country = countryOf(relief, air);
-    const { speed } = S.route;
     const run = runAt(latLon(points[0]!), start);
-    const startMs = msOf(start);
-    const schedule = activeSchedule(S.route, startMs, run, S.model);
-    const overGround = effectiveOverGround(S.route, startMs, run, S.model);
+    const { speed, overGround, schedule } = effectiveRouteSpeed(S.route, msOf(start), run, S.model);
     const options = {
       speed,
       overGround,
@@ -118,7 +118,7 @@ export function flight(points: readonly Pos[], start: number): Flight | null {
         ? {
             legSpeeds: schedule.legSpeeds,
             launchDwellS: schedule.launchDwellS,
-            polarSpeed: schedule.polarSpeed
+            polarWing: schedule.polarWing
           }
         : {}),
       wing: S.wing,

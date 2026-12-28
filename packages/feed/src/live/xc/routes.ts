@@ -3,7 +3,7 @@ import { ApiError } from '@av/client';
 import { fetchRouteEstimate } from '@av/client/xc';
 import { normalizeLon } from '@av/contracts/geometry';
 import type { RouteEstimateResponse } from '@av/contracts/xc-route';
-import { xy, type LatLon } from '@av/pilot';
+import { lengthOf, xy, type LatLon } from '@av/pilot';
 import type { Clock } from '../../clock.ts';
 import type { Choice, Standing, XcEstimate, XcPolar, XcTask } from '../../feed.ts';
 import { blank, unserved, type Blank, type Reading } from '../../reading.ts';
@@ -41,10 +41,11 @@ function toEstimate(res: RouteEstimateResponse, run: LiveRun, origin: Standing, 
         : undefined;
     const launchDwellS =
       route.launchDwellSeconds && route.launchDwellSeconds > 0 ? Math.round(route.launchDwellSeconds) : undefined;
+    const metres = turnpoints.length > 1 ? lengthOf(turnpoints.map(tp => tp.at)) : route.distanceKm * 1000;
     return {
       mode: route.mode,
       closed: route.closed,
-      metres: route.distanceKm * 1000,
+      metres,
       xcMultiplier: route.xcMultiplier,
       xcPoints: route.xcPoints,
       legShares: route.legShares,
@@ -89,7 +90,8 @@ export function createXcRoutes({ server, requests, runs, clockOf, isOnline }: Xc
     if (!finest) return unserved('map-days');
     const { run } = finest;
     if (run.isStored) return blank('offline');
-    const ground = place.alt !== undefined && Number.isFinite(place.alt) ? Math.round(place.alt) : undefined;
+    const rawGround = place.alt !== undefined && Number.isFinite(place.alt) ? Math.round(place.alt) : undefined;
+    const ground = rawGround !== undefined && rawGround >= -500 && rawGround <= 9000 ? rawGround : undefined;
     const minute = Math.ceil(ms / 60_000);
     const key = [run.build.manifest.buildId, place.lat.toFixed(4), lon.toFixed(4), ground ?? '', minute, polar].join(
       '|'

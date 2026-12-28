@@ -28,7 +28,7 @@ export {
   SURFACE_M,
   windHeight,
   XC_MODES_LIST,
-  XC_POLAR_CAP_MPS,
+  XC_POLAR_WINGS,
   XC_POLARS_LIST
 } from './feed.ts';
 export type {

@@ -88,8 +88,8 @@ export interface RouteOptions {
   readonly legSpeeds?: readonly number[] | undefined;
   /** Stationary thermal climb-out dwell at launch before Leg 1 cruise begins, s. */
   readonly launchDwellS?: number | undefined;
-  /** Speed-bar/cruise airspeed cap of the scheduled XC polar, m/s, so glide sink reflects the scheduled polar. */
-  readonly polarSpeed?: number | undefined;
+  /** Full speed-bar wing polar of the scheduled XC class (with realistic full-bar sink), used when penetrating headwinds. */
+  readonly polarWing?: Wing | undefined;
   /** For the glides between the climbs. */
   readonly wing: Wing;
   readonly limits: Limits;
@@ -128,16 +128,17 @@ function progressOn(
     speed,
     overGround,
     legSpeeds,
-    polarSpeed,
+    polarWing,
     wing
-  }: Pick<RouteOptions, 'speed' | 'overGround' | 'legSpeeds' | 'polarSpeed' | 'wing'>
+  }: Pick<RouteOptions, 'speed' | 'overGround' | 'legSpeeds' | 'polarWing' | 'wing'>
 ): { readonly made: number; readonly sinks: number; readonly isStuck: boolean } {
   const { leg, length, east, north } = piece;
   const rawLeg = overGround ? legSpeeds?.[leg - 1] : undefined;
   const scheduled = rawLeg !== undefined && Number.isFinite(rawLeg) && rawLeg > 0 ? rawLeg : undefined;
   const made = scheduled ?? (overGround ? speed : speedOver(speed, u, v, east, north));
-  const effectiveWing = polarSpeed !== undefined ? { ...wing, speed: Math.max(wing.speed, polarSpeed) } : wing;
-  const sinks = length * loss(effectiveWing, u, v, east, north);
+  const trimLoss = loss(wing, u, v, east, north);
+  const barLoss = polarWing ? loss(polarWing, u, v, east, north) : Infinity;
+  const sinks = length * Math.min(trimLoss, barLoss);
   const isStuck = made === 0 || !Number.isFinite(sinks);
   return { made, sinks, isStuck };
 }

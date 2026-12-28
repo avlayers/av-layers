@@ -66,7 +66,7 @@ function paintSheets(stage: Stage): void {
   stage.clear('lines');
   drawNoData(stage);
   const xcField = layer === 'xc' ? valueOf(layerAt('xc', xcHour())) : null;
-  if (xcField) loaded(xcOverlays)?.drawXcHazard(stage, xcField);
+  if (xcField) loaded(xcOverlays)?.drawXcHazard(stage, xcField, onLand);
   drawAirspace(stage);
   for (const tool of [...toolsBelow(), openTool()]) tool?.under?.(stage);
   drawConvergence(stage);

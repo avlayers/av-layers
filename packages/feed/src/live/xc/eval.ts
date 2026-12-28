@@ -18,16 +18,21 @@ const XC_MIN_KM = 10;
 /** 03:00 local solar day rollover, matching `packages/xc/src/solar-day.ts`. */
 const SOLAR_ROLLOVER_MS = 3 * HOUR_MS;
 
+interface SolarDay {
+  readonly active: Int32Array;
+  readonly covered: boolean;
+}
 export interface PreparedTile {
   readonly tile: XcTile;
   readonly lease: PreparationLease;
   readonly frameSet: ReadonlySet<string>;
   readonly frameToActive: ReadonlyMap<string, number>;
   readonly frameValidMs: Float64Array;
+  readonly allFrameValidMs: Float64Array;
   readonly detailSet: ReadonlySet<number>;
   /** Per-15°-solar-zone active frame indices (covers all 25 zones -12..+12 without thrash), cleared when `dayHour` changes. */
   dayHour: number;
-  readonly dayByZone: Map<number, Int32Array>;
+  readonly dayByZone: Map<number, SolarDay>;
 }
 
 export function tileBytes(tile: XcTile): number {
@@ -41,12 +46,14 @@ export function prepareTile(tile: XcTile, build: PinnedBuild, lease: Preparation
   );
   const msById = new Map(build.manifest.frames.map(f => [f.id, Date.parse(f.validTime)]));
   const frameValidMs = Float64Array.from(tile.activeFrames, f => msById.get(tile.frames[f]!) ?? 0);
+  const allFrameValidMs = Float64Array.from(tile.frames, id => msById.get(id) ?? 0);
   return {
     tile,
     lease,
     frameSet: new Set(tile.frames),
     frameToActive,
     frameValidMs,
+    allFrameValidMs,
     detailSet: new Set(tile.detailTiles ?? []),
     dayHour: NaN,
     dayByZone: new Map()
@@ -61,25 +68,34 @@ function localSolarDayWindow(lonDeg: number, refMs: number): readonly [number, n
   return [startMs, startMs + DAY_MS];
 }
 
-function solarDayIndices(prep: PreparedTile, lonDeg: number, refMs: number): Int32Array {
+function hasFrameInWindow(times: Float64Array, startMs: number, endMs: number): boolean {
+  for (let f = 0; f < times.length; f++) {
+    const ms = times[f]!;
+    if (ms >= startMs && ms < endMs) return true;
+  }
+  return false;
+}
+
+function solarDayIndices(prep: PreparedTile, lonDeg: number, refMs: number): SolarDay {
   const hour = Math.floor(refMs / HOUR_MS);
   if (prep.dayHour !== hour) {
     prep.dayHour = hour;
     prep.dayByZone.clear();
   }
   const zone = Math.round(lonDeg / 15);
-  let indices = prep.dayByZone.get(zone);
-  if (!indices) {
+  let day = prep.dayByZone.get(zone);
+  if (!day) {
     const [startMs, endMs] = localSolarDayWindow(zone * 15, refMs);
     const list: number[] = [];
     for (let a = 0; a < prep.frameValidMs.length; a++) {
       const ms = prep.frameValidMs[a]!;
       if (ms >= startMs && ms < endMs) list.push(a);
     }
-    indices = Int32Array.from(list);
-    prep.dayByZone.set(zone, indices);
+    const covered = list.length > 0 || hasFrameInWindow(prep.allFrameValidMs, startMs, endMs);
+    day = { active: Int32Array.from(list), covered };
+    prep.dayByZone.set(zone, day);
   }
-  return indices;
+  return day;
 }
 
 export interface Sampled {
@@ -160,7 +176,11 @@ function evalDay(
 ): Sampled {
   const { tile, frameValidMs } = prep;
   const { out } = ctx;
-  const dayIdx = solarDayIndices(prep, ctx.lon, ctx.refMs);
+  const { active: dayIdx, covered } = solarDayIndices(prep, ctx.lon, ctx.refMs);
+  if (!covered) {
+    out.status = 'unavailable';
+    return out;
+  }
   let validCnt = 0;
   let hazCnt = 0;
   let unavCnt = 0;

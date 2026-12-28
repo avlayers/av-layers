@@ -42,7 +42,8 @@ function followRoute({ points, ...linked }: NonNullable<Linked['route']>): void 
     assign(S.route, {
       legSpeeds: linked.legSpeeds,
       launchDwellS: linked.launchDwellS,
-      scheduledStartMs: linked.start
+      scheduledStartMs: linked.start,
+      scheduledPolar: linked.polar
     });
   }
   openRoute();

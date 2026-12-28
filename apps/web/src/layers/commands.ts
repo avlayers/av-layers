@@ -1,5 +1,5 @@
 /** Commands for layers, overlays, the wind, map styles and models. */
-import { valueOf } from '@av/feed';
+import { valueOf, XC_POLARS_LIST } from '@av/feed';
 import { clamp } from '@av/sky/math';
 import { land, plainLand } from '@av/tokens';
 import { feed } from '../core/feed.ts';
@@ -86,5 +86,17 @@ define({
   'next-model'() {
     const runs = valueOf(feed().runs(middle())) ?? [];
     S.model = next([null, ...runs.map(({ model }) => model)], S.model, 1);
+  },
+  'xc-shape'(value) {
+    S.xc = { ...S.xc, shape: named(['open', 'triangle'], value) };
+    choose('xcShape');
+  },
+  'xc-win'(value) {
+    S.xc = { ...S.xc, window: named(['hour', 'day'], value) };
+    choose('xcWindow');
+  },
+  'xc-polar'(value) {
+    S.xc = { ...S.xc, polar: named(XC_POLARS_LIST, value) };
+    choose('xcPolar');
   }
 });

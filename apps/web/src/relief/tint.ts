@@ -1,10 +1,10 @@
 /** The picture over the ground of the 3D view: the colours of the layer, the reach of a glide, and hatching where the map has no data. */
-import { valueOf } from '@av/feed';
+import { valueOf, type Field } from '@av/feed';
 import type { Rect } from '@av/map';
 import type { Tint, World } from '@av/map/relief';
 import type { Pos } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
-import { drawn } from '@av/tokens';
+import { mapStyle } from '@av/tokens';
 import { S, shownLayer } from '../core/state.ts';
 import { createColours, type Drawn } from '../map/colours.ts';
 import { layerAt, xcHour } from '../map/fields.ts';
@@ -22,7 +22,7 @@ const coloursOn: Readonly<Record<Part, ReturnType<typeof createColours>>> = {
 };
 /** The parts of the ground without data. They stay while the hour does. */
 const lostOn = new Cache<Part, readonly Rect[]>(2);
-const hazardOn = new Cache<Part, readonly Rect[]>(2);
+const hazardOn = new WeakMap<Field, Map<string, readonly Rect[]>>();
 const NO_HAZARD: readonly Rect[] = [];
 function lostOver(world: World, part: Part, colours: Drawn | null): readonly Rect[] {
   const area = areaOf(world, part);
@@ -35,8 +35,19 @@ function hazardOver(world: World, part: Part): readonly Rect[] {
   const area = areaOf(world, part);
   const field = valueOf(layerAt('xc', xcHour(), area));
   const check = field?.hazardAt;
-  if (!check) return NO_HAZARD;
-  return hazardOn.of(part, () => lostParts(area.box, check), [...area.box, field]);
+  if (!field || !check) return NO_HAZARD;
+  let byBox = hazardOn.get(field);
+  if (!byBox) {
+    byBox = new Map();
+    hazardOn.set(field, byBox);
+  }
+  const key = `${part}|${area.box.join(',')}`;
+  let rects = byBox.get(key);
+  if (!rects) {
+    rects = lostParts(area.box, check);
+    byBox.set(key, rects);
+  }
+  return rects;
 }
 
 export function tintOver(world: World, redraw: () => void): Tint {
@@ -66,7 +77,8 @@ export function tintOver(world: World, redraw: () => void): Tint {
       pen.globalAlpha = 1;
       reach?.paint(pen, { k, at });
       hatchLost(pen, area.box, size, lost[part]);
-      if (hazard[part].length) hatchLost(pen, area.box, size, hazard[part], drawn.xcHazard);
+      if (hazard[part].length)
+        hatchLost(pen, area.box, size, hazard[part], (isDark ? mapStyle.dark : mapStyle.light).xcHazard);
       return canvas;
     },
     /* the blue of a reach without a layer covers the land */

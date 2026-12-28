@@ -2,7 +2,8 @@
 import type { ComponentType } from 'preact';
 import { valueOf } from '@av/feed';
 import { lengthOf, type Flight } from '@av/pilot';
-import { Fab, IconButton, Loading, Sign, Svg } from '@av/ui';
+import { Blank, Fab, IconButton, Loading, Sign, Svg } from '@av/ui';
+import { feed } from '../core/feed.ts';
 import { format } from '../core/format.ts';
 import { lazyUntilLoaded, loaded } from '../core/lazy.ts';
 import { keptRoute, selectTurn } from '../core/routes.ts';
@@ -33,6 +34,13 @@ interface PageProps {
 }
 const xcFinder = lazyUntilLoaded(() => import('./XcFinder.tsx').then(({ XcFinder }) => XcFinder));
 const XcPage = () => {
+  if (!xcFinder.value && !feed().online) {
+    return (
+      <div class="wave-blank">
+        <Blank size="tile" icon="nosignal" label="No signal" retry="retry" />
+      </div>
+    );
+  }
   const Comp = loaded(xcFinder);
   return Comp ? (
     <Comp />

@@ -83,7 +83,15 @@ export const mapStyle = {
     names: lettering('#43566a', PALE, '#5b5148'),
     number: { font: font('strong', 'xs'), color: NAVY, halo: PALE, haloWidth: 3.4 },
     ...isobar('#33475c', '#eff1ea'),
-    shade: '#41536a'
+    shade: '#41536a',
+    xcHazard: {
+      color: fade(light.no, 0.58),
+      width: 1.15,
+      gap: 20,
+      cross: true,
+      halo: fade(WHITE, 0.45),
+      haloWidth: 2.2
+    } satisfies Hatching
   },
   dark: {
     ...airspaceIn(dark),
@@ -92,7 +100,15 @@ export const mapStyle = {
     names: lettering('#c9d6e3', DEEP, '#afc0d1'),
     number: { font: font('strong', 'xs'), color: WHITE, halo: DEEP, haloWidth: 3.4 },
     ...isobar('#dce6f0', '#1b2b3c'),
-    shade: MIDNIGHT
+    shade: MIDNIGHT,
+    xcHazard: {
+      color: fade(dark['no-text'], 0.65),
+      width: 1.2,
+      gap: 20,
+      cross: true,
+      halo: fade(MIDNIGHT, 0.55),
+      haloWidth: 2.4
+    } satisfies Hatching
   }
 } as const;
 export type MapStyle = (typeof mapStyle)['light' | 'dark'];
@@ -111,14 +127,6 @@ export const drawn = {
   /** The coloured layer. A scale can set its own. */
   layer: { opacity: 0.8 },
   noData: { color: fade(light['no-data'], 0.6), width: 1.6, gap: 8 } satisfies Hatching,
-  xcHazard: {
-    color: fade(light.no, 0.48),
-    width: 1.1,
-    gap: 20,
-    cross: true,
-    halo: fade(WHITE, 0.45),
-    haloWidth: 2.2
-  } satisfies Hatching,
   xcCourse: { color: NAVY, width: 2.1, halo: fade(WHITE, 0.92), haloWidth: 4.6 } satisfies Stroke,
   verdict: { ok: light.plan, care: light.care, no: light.no, unknown: '#8494a8' },
   cloud: { fill: fade(WHITE, 0.96), edge: '#8fa3b8', width: 1.3, shadow: fade(NAVY, 0.16) },

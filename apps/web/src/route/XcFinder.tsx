@@ -162,8 +162,9 @@ interface TaskRowProps {
   readonly task: XcTask | undefined;
   readonly mode: XcMode;
   readonly from: XcEstimate['from'];
+  readonly polar: XcPolar;
 }
-function TaskRow({ task, mode, from }: TaskRowProps) {
+function TaskRow({ task, mode, from, polar }: TaskRowProps) {
   const { glyph, name } = MODE_META[mode];
   if (!task) {
     return (
@@ -182,11 +183,20 @@ function TaskRow({ task, mode, from }: TaskRowProps) {
   const dist = distance(task.metres);
   const sub = `${clock(c.t(task.startMs))}–${clock(c.t(task.arrivalMs))} · ${wind(task.averageSpeedMps)} ${units.wind}`;
   const note = taskNote(task);
-  const isApplied =
+  const sameRun =
     S.route.suggestedMode === mode &&
+    S.route.scheduledPolar === polar &&
     S.route.scheduledRun?.model === from.model &&
     S.route.scheduledRun?.cycle === from.cycle &&
-    activeSchedule(S.route, msOf(S.t), from, S.model) !== null;
+    isSameLine(
+      S.route.points,
+      task.turnpoints.map(tp => tp.at)
+    );
+  const activeTime =
+    S.route.legSpeeds !== null
+      ? activeSchedule(S.route, msOf(S.t), from, S.model) !== null
+      : S.route.scheduledStartMs !== null && Math.abs(msOf(S.t) - S.route.scheduledStartMs) < 60_000;
+  const isApplied = sameRun && activeTime;
   const label = [name, dist, sub, note?.text].filter(Boolean).join(', ');
   return (
     <button class="xc-task" data-act={`route-xc:${mode}`} aria-pressed={isApplied} aria-label={label}>
@@ -235,7 +245,7 @@ function FinderBody({ reading }: { readonly reading: Reading<XcEstimate> }) {
       </div>
     );
   }
-  const { from, routes, unflyableReason } = reading.value;
+  const { from, polar, routes, unflyableReason } = reading.value;
   if (!routes.length) {
     const empty = (unflyableReason && UNFLYABLE[unflyableReason]) ?? { icon: 'help' as const, label: 'No XC task' };
     return (
@@ -246,22 +256,22 @@ function FinderBody({ reading }: { readonly reading: Reading<XcEstimate> }) {
   }
   const byMode = new Map(routes.map(route => [route.mode, route]));
   return (
-    <div class="rows">
+    <>
       {XC_MODES_LIST.map(mode => (
-        <TaskRow key={mode} mode={mode} from={from} task={byMode.get(mode)} />
+        <TaskRow key={mode} mode={mode} from={from} polar={polar} task={byMode.get(mode)} />
       ))}
-    </div>
+    </>
   );
 }
 
 export function XcFinder() {
   const reading = xcEstimateNow();
   return (
-    <>
+    <div class="rows" data-scroll>
       <div class="xc-wing">
         <Segments act="xc-polar:" label="Wing class" value={S.xc.polar} options={XC_WINGS} />
       </div>
       <FinderBody reading={reading} />
-    </>
+    </div>
   );
 }
