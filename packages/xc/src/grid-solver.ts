@@ -99,15 +99,16 @@ function traceAdvectionRay(
   orig: number, x0: number, y0: number, fx1: number, fy1: number, totM: number,
   alt0: number, sinkPerM: number, gs: number, minClr: number,
   cov: Uint8Array, land: Uint8Array, crestM: Float32Array, ceilM: Float32Array, clMps: Float32Array,
-  haz: Uint8Array, unav: Uint8Array, cOff: number, nOff: number, glideOnly = false
+  haz: Uint8Array, unav: Uint8Array, cOff: number, nOff: number, glideOnly = false, requireLandEnd = false
 ): number | null {
   if (totM <= 1) return null;
   const C = grid.width;
-  let lastLandOtherM = 0, altM = alt0, rem = totM;
+  let lastLandOtherM = 0, endIdx = orig, altM = alt0, rem = totM;
   const clear = ddaGridSegment(grid, x0, y0, fx1, fy1, 0, totM, (col, row, sM, eM) => {
     if (col < 0 || row < 0) return false;
     const idx = row * C + col, seg = eM - sM, req = crestM[idx]! + minClr;
     if (idx !== orig && (!cov[idx] || haz[cOff + idx] || unav[cOff + idx] || haz[nOff + idx] || unav[nOff + idx] || altM < req)) return false;
+    endIdx = idx;
     if (seg <= 1e-3) return true;
     const fc = cOff + idx, cl = glideOnly ? 0 : clMps[fc]!, ceil = ceilM[fc]!;
     if (!(cl > 0.15 && Number.isFinite(ceil) && ceil >= req)) {
@@ -134,7 +135,7 @@ function traceAdvectionRay(
     return true;
   }, SOLVER_DDA_OPTS);
 
-  return clear ? null : lastLandOtherM;
+  return clear && (!requireLandEnd || land[endIdx] === 1) ? null : lastLandOtherM;
 }
 
 function stepOpenReachSubframe(
@@ -144,6 +145,7 @@ function stepOpenReachSubframe(
   vAirField: Float32Array,
   f: number,
   subDt: number,
+  contFOff: number,
   dpNext: Float32Array,
   dpCur: Float32Array,
   cellPassableNext: Uint8Array,
@@ -208,7 +210,7 @@ function stepOpenReachSubframe(
         const dx = Math.fround(rawDx * frac), dy = Math.fround(rawDy * frac);
         const endFx = Math.fround(targetFx), endFy = Math.fround(targetFy);
         const canContinue = stoppedM === null && prepareContinuation(
-          at, cellPassableNext, vAirField, nextFOff, crestM, ceil, polar.minClearanceM, C, R, wrapLongitude, cell, endFx, endFy
+          at, cellPassableNext, vAirField, contFOff, crestM, ceil, polar.minClearanceM, C, R, wrapLongitude, cell, endFx, endFy
         );
 
         // Each of the 16 directions takes the max of its three nearest headings.
@@ -233,7 +235,7 @@ function stepOpenReachSubframe(
                 total += traceAdvectionRay(
                   gridSpec, dest, endFx, endFy, bFx1, bFy1, rawBonusM,
                   ceil, trimSinkMps / bGs, bGs, 150,
-                  covered, land, crestM, ceilingM, climbMps, hazard, unavailable, curFOff, nextFOff, true
+                  covered, land, crestM, ceilingM, climbMps, hazard, unavailable, curFOff, nextFOff, true, true
                 ) ?? rawBonusM;
               }
             }
@@ -266,8 +268,8 @@ function stepOpenReachSubframe(
       const landDest = dest === cell ? fwdIdx : dest;
       let best = isLand && land[landDest] ? gain : 0;
       const endGlideAlt = ceil - glideSec * trimSinkMps;
-      if (workM >= 600 && climbMps[nextFOff + landDest]! > 0.25 && endGlideAlt - Math.max(groundM[landDest]!, crestM[landDest]!) >= polar.minClearanceM) {
-        if (prepareContinuation(at, cellPassableNext, vAirField, nextFOff, crestM, endGlideAlt, 150, C, R, wrapLongitude, cell, targetFx, targetFy)) {
+      if (workM >= 600 && climbMps[contFOff + landDest]! > 0.25 && endGlideAlt - Math.max(groundM[landDest]!, crestM[landDest]!) >= polar.minClearanceM) {
+        if (prepareContinuation(at, cellPassableNext, vAirField, contFOff, crestM, endGlideAlt, 150, C, R, wrapLongitude, cell, targetFx, targetFy)) {
           const cont = continuationM(dpNext, at, m);
           if (cont > 0) best = gain + cont;
         }
@@ -383,13 +385,14 @@ export function solveXcOpenGrid(
       }
     }
 
+    const curFOff = f * cells, nextFOff = (f + 1 < F ? f + 1 : f) * cells;
     const dtSec = frameDtSec[f]!;
     const subSteps = dtSec >= 5400 ? 2 : 1, subDt = dtSec / subSteps;
     for (let sub = subSteps - 1; sub >= 0; sub--) {
-      stepOpenReachSubframe(lattice, basis, polar, vAirField, f, subDt, dpNext, dpCur, cellPassableNext, at);
+      const contFOff = sub === subSteps - 1 ? nextFOff : curFOff;
+      stepOpenReachSubframe(lattice, basis, polar, vAirField, f, subDt, contFOff, dpNext, dpCur, cellPassableNext, at);
     }
 
-    const curFOff = f * cells;
     for (let cell = 0; cell < cells; cell++) {
       const fc = curFOff + cell;
       if (!covered[cell] || !land[cell] || hazard[fc] || unavailable[fc] || !daylight[fc]) continue;

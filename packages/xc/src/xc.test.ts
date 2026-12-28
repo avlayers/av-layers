@@ -1486,5 +1486,50 @@ describe('@av/xc space-time solver & task optimizer', () => {
       return 0;
     });
     expect(contEastM).toBeGreaterThan(stepGainM + 20_000);
+
+    // 5. Final-glide bonus terminating over covered coastal ocean credits 0 m past the coastline
+    const coastBase = sliceFrames(makeSyntheticLattice({ columns: 14, rows: 20, windU: 0, windV: 0, climbMps: 1.8, ceilingM: 2600 }), 1);
+    const kCols = coastBase.columns, kCells = kCols * coastBase.rows, kCenter = 10 * kCols + 3;
+    coastBase.covered.fill(1);
+    coastBase.land.fill(1);
+    coastBase.groundM.fill(600);
+    coastBase.crestM.fill(750);
+    // Columns 10..13 are covered coastal ocean; east step from col 3 reaches coastal land col 9 (~8.67),
+    // and its +5.89 km bonus ray extends seaward into col 10 (ocean).
+    for (let r = 0; r < coastBase.rows; r++) {
+      for (let c = 10; c < kCols; c++) {
+        const idx = r * kCols + c;
+        coastBase.land[idx] = 0;
+        coastBase.groundM[idx] = 0;
+        coastBase.crestM[idx] = 0;
+      }
+    }
+    const coastLat: XcLattice = { ...coastBase, dxM: gSpacing, dyM: gSpacing, metricBasis: uniformBasis(kCells, gSpacing) };
+    let coastEastM = -1, coastSouthM = -1;
+    solveXcOpenGrid(coastLat, polar, undefined, ({ dpNext }, f, cell) => {
+      if (f === 0 && cell === kCenter) {
+        coastEastM = dpNext[cell * DIRS + eastM]!;
+        coastSouthM = dpNext[cell * DIRS + 8]!;
+      }
+      return 0;
+    });
+    expect(coastEastM).toBeCloseTo(stepGainM, 0);
+    expect(coastSouthM - stepGainM).toBeCloseTo(expectedBonusM, 0);
+
+    // 6. 3-hourly (`dtSec = 10_800`, `subSteps = 2`) dead-air frame 0 -> thermal frame 1 does not chain phantom double-glides
+    const baseMs = glideToThermal.frames[0]!.validMs;
+    const threeHourFrames: XcFrameMeta[] = [
+      { id: 'f000', validTime: new Date(baseMs).toISOString(), validMs: baseMs },
+      { id: 'f003', validTime: new Date(baseMs + 10_800_000).toISOString(), validMs: baseMs + 10_800_000 }
+    ];
+    const threeHourLat: XcLattice = { ...glideToThermal, frames: threeHourFrames };
+    let threeHourF0EastM = -1;
+    const threeHourSolved = solveXcOpenGrid(threeHourLat, polar, undefined, ({ dpNext }, f, cell) => {
+      if (f === 0 && cell === gCenter) threeHourF0EastM = dpNext[cell * DIRS + eastM]!;
+      return 0;
+    });
+    expect(threeHourF0EastM).toBeCloseTo(launchGlideM, -1);
+    expect(threeHourSolved.openM[gCenter]!).toBeCloseTo(launchGlideM, -1);
+    expect(threeHourSolved.openM[gCells + 7 * gCols + 5]!).toBeGreaterThan(25_000);
   });
 });
