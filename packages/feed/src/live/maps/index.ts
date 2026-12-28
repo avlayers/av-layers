@@ -1,7 +1,7 @@
 /** The forecast over a view at one hour: colours, winds, lines, and the hour at every launch of the map. */
 import type { AreaWind, Box, LatLon } from '@av/pilot';
 import type { Choice, Field, FieldId, LineId, Lines, WindField, WindHeight } from '../../feed.ts';
-import { blank, type Reading } from '../../reading.ts';
+import { blank, LOADING, type Reading } from '../../reading.ts';
 import { createColumns } from './columns.ts';
 import { fieldAt } from './fields.ts';
 import { createHours } from './hours.ts';
@@ -33,7 +33,8 @@ export function createMaps({ fetchFile, ...options }: MapOptions) {
       const seen = maps.viewAt(box, ms, choice);
       if (seen.state !== 'ready') return seen;
       const { run } = seen.value.frame;
-      return run.isStored ? blank('offline') : requests.read('xc-overview', run.build.manifest.buildId, NEVER_LOAD);
+      if (run.isStored) return requests.known('xc-overview', run.build.manifest.buildId) ?? LOADING;
+      return requests.read('xc-overview', run.build.manifest.buildId, NEVER_LOAD);
     },
     hours: createHours(maps, createColumns({ api, requests, leaveOut: runs.leaveOut })),
     dispose: () => maps.dispose()

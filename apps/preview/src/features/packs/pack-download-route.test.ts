@@ -337,6 +337,7 @@ it('completes 150 km fine-grid boxes with full route horizon across icon-ch1, ic
       const together = /\/route-packs\?blocks=([\d,;]+)&day=(\d+)(?:&version=2)?$/.exec(url);
       if (url.startsWith(root) && together) return new Response(joinRoutePacks(together[1]!.split(';').map(block => routePackBytes(buildId, block, together[2]!))));
       if (url === VECTOR_TILEJSON_URL) return Response.json({ tiles: ['https://tiles.test/v1/{z}/{x}/{y}.pbf'], maxzoom: 14 });
+      if (url.startsWith(API)) return new Response(null, { status: 404 });
       return new Response('asset');
     }) as unknown as typeof fetch;
 
@@ -467,6 +468,7 @@ it('caps 250 km icon-ch2 cleanly across live 06Z/12Z/18Z/00Z cycles, skips overn
         return new Response(joinRoutePacks(list.map(block => routePackBytes(manifest.buildId, block, together[2]!))));
       }
       if (url === VECTOR_TILEJSON_URL) return Response.json({ tiles: ['https://tiles.test/v1/{z}/{x}/{y}.pbf'], maxzoom: 14 });
+      if (url.startsWith(API)) return new Response(null, { status: 404 });
       return new Response('asset');
     }) as typeof fetch;
     return { fetchImpl, seen };
@@ -724,12 +726,13 @@ it('estimates incremental weather deltas (tiles, route extras, points, headroom)
   const pointB = { lat: 45.6, lon: 6.6 };
   const estimate = createEstimator({ api: API, fetch: net.fetchImpl, caches, store: db, now: () => NOW });
 
-  // Fresh estimate includes map tiles, route extras, deduplicated points, and overlapping-run headroom.
+  // Fresh estimate includes map tiles, route extras, deduplicated points, XC tiles, and overlapping-run headroom.
   const fresh = await estimate({ bounds: BOUNDS, detail: [], points: [pointA, pointA] }, live);
   expect(fresh.tiles).toBeGreaterThan(0);
   expect(fresh.route).toBeGreaterThan(0);
   expect(fresh.points).toBeGreaterThan(0);
-  expect(fresh.weather).toBe(fresh.tiles + fresh.route + fresh.points);
+  expect(fresh.xc).toBe(600_000);
+  expect(fresh.weather).toBe(fresh.tiles + fresh.route + fresh.points + fresh.xc);
   expect(fresh.headroom).toBe(fresh.weather);
 
   // Route line packs also include route extras and points.
@@ -750,14 +753,22 @@ it('estimates incremental weather deltas (tiles, route extras, points, headroom)
   expect(fresh.builds).toHaveLength(1);
   expect(synced.builds[0]).toMatchObject({ ...fresh.builds[0], held: true });
 
+  // Without cached XC tiles, only the uncached XC estimate remains; once XC tiles are cached, delta drops to 0.
   const afterSync = await estimate({ bounds: BOUNDS, detail: [], points: [pointA] }, live);
-  expect(afterSync).toEqual({ builds: fresh.builds, tiles: 0, route: 0, points: 0, weather: 0, headroom: 0 });
+  expect(afterSync).toEqual({ builds: fresh.builds, tiles: 0, route: 0, points: 0, xc: fresh.xc, weather: fresh.xc, headroom: fresh.xc });
+
+  const buildStore = await caches.open(buildCache(A));
+  await buildStore.put(`${API}/v1/models/gfs/runs/${A}/xc/0/0/0`, new Response(new Uint8Array(1)));
+  await buildStore.put(`${API}/v1/models/gfs/runs/${A}/xc/5/16/11`, new Response(new Uint8Array(1)));
+  const afterXcCached = await estimate({ bounds: BOUNDS, detail: [], points: [pointA] }, live);
+  expect(afterXcCached).toEqual({ builds: fresh.builds, tiles: 0, route: 0, points: 0, xc: 0, weather: 0, headroom: 0 });
 
   // Adding an uncached point reports only the incremental point delta and its headroom.
   const withNewPoint = await estimate({ bounds: BOUNDS, detail: [], points: [pointA, pointB] }, live);
   expect(withNewPoint.tiles).toBe(0);
   expect(withNewPoint.route).toBe(0);
   expect(withNewPoint.points).toBe(fresh.points);
+  expect(withNewPoint.xc).toBe(0);
   expect(withNewPoint.weather).toBe(fresh.points);
   expect(withNewPoint.headroom).toBe(fresh.points);
 });

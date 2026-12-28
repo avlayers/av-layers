@@ -22,6 +22,11 @@ export interface RouteDays {
   readonly throughMs?: number;
 }
 
+/** Optional best-effort artifacts waiting for a later online top-up; never withholds `whole` or build promotion. */
+interface PackOptionalPending {
+  readonly xc?: boolean;
+}
+
 /** A held run can have gaps (`missing`) when the pack has no complete fallback. */
 export interface PackBuild {
   readonly model: string;
@@ -38,6 +43,8 @@ export interface PackBuild {
   readonly retained?: boolean;
   /** Set when planned route packs were capped below the run's full local days. */
   readonly routeDays?: RouteDays;
+  /** Optional best-effort artifacts still to top up when online. */
+  readonly pendingOptional?: PackOptionalPending;
 }
 
 export const buildMissing = (build: Pick<PackBuild, 'missing'>): boolean =>

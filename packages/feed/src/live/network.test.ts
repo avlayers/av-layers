@@ -128,3 +128,21 @@ it('is offline if the browser says so', () => {
   vi.stubGlobal('navigator', { onLine: false });
   expect(connect().isOnline()).toBe(false);
 });
+it('treats /xc/ x-av-miss and stored PATIENCE_MS aborts as 404 device misses without incrementing lostInARow', async () => {
+  vi.useFakeTimers();
+  const { ask, isOnline, setStored, missedTiles } = connect();
+  setStored('b', true);
+  const xcDetail = `${RUN}/xc/5/16/11`;
+  for (let i = 0; i < 5; i++) {
+    const res = await ask(NOWHERE, xcDetail);
+    expect(res).toMatchObject({ status: 404 });
+    expect((res as Response).headers.get('x-av-miss')).toBe('1');
+  }
+  const timedOut = ask(NEVER, xcDetail);
+  await vi.advanceTimersByTimeAsync(2000);
+  const res = await timedOut;
+  expect(res).toMatchObject({ status: 404 });
+  expect((res as Response).headers.get('x-av-miss')).toBe('1');
+  expect(isOnline()).toBe(true);
+  expect(missedTiles()).toBe(0);
+});

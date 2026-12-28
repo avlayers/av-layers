@@ -74,6 +74,7 @@ async function setupFeed(opts: { airspace?: string; iconLayers?: readonly LayerI
       });
     }
     if (url.endsWith('/airspace/r1/tiles.json')) return Response.json([]);
+    if (opts.stored && url.includes('/xc/')) return new Response(null, { status: 404, headers: { 'x-av-miss': '1' } });
     return new Response(null, { status: 404 });
   });
   const live = createLiveFeed({
@@ -151,16 +152,29 @@ describe('live Feed.layerLack', () => {
     }
   });
 
-  it('reports missing airspace release, missing ridge gusts, and stored-run XC offline without fetching', async () => {
+  it('reports missing airspace release and missing ridge gusts, and leaves stored-run XC unread offline until a device-miss', async () => {
     const { live, fetched, shownMs } = await setupFeed({
       airspace: '',
       iconLayers: ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'sfc-temp-c'],
       stored: true
     });
     try {
+      const offline = new Proxy(live, { get: (o, k) => (k === 'online' ? false : Reflect.get(o, k)) });
       expect(live.layerLack('airspace', shownMs, VIEW, { model: null })).toEqual(blank('failed'));
       expect(live.layerLack('ridge', shownMs, VIEW, { model: 'icon-eu' })).toEqual(unserved('layer'));
-      expect(live.layerLack('xc', shownMs, VIEW, { model: null })).toEqual(blank('offline'));
+      /* Offline on a stored run, XC Reach is NOT badged offline before an actual read */
+      expect(live.layerLack('xc', shownMs, VIEW, { model: null })).toBe(LOADING);
+      expect(offline.layerLack('xc', shownMs, VIEW, { model: null })).toBe(LOADING);
+      expect(fetched).toEqual([]);
+
+      /* Once an actual read hits 404 x-av-miss (device-miss), offline layerLack surfaces blank('offline') */
+      await until(() => {
+        expect(live.xc({ shape: 'open', window: 'hour', polar: 'pg-sport' }, shownMs, VIEW, { model: null })).toEqual(
+          blank('offline')
+        );
+      });
+      fetched.length = 0;
+      expect(offline.layerLack('xc', shownMs, VIEW, { model: null })).toEqual(blank('offline'));
       expect(fetched).toEqual([]);
     } finally {
       live.dispose();
