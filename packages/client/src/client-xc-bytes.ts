@@ -14,6 +14,7 @@ export interface XcClientOptions {
   readonly baseUrl: string;
   readonly fetchImpl?: typeof fetch;
   readonly request?: (spec: ForecastRequestSpec) => ForecastRequestHandle;
+  readonly retry?: boolean;
   readonly requestTimeoutMs?: number;
   readonly now?: () => number;
 }
@@ -43,7 +44,7 @@ export async function fetchBuildBytes(
     // The run URL does not pin airspace. Even an old immutable answer must recheck the current release.
     if (kind === 'json') init.cache = 'no-store';
     let res: Response;
-    const retry = (delay: number) => !signal.aborted && (kind === 'raster' || now() - started + delay < ESTIMATE_DEADLINE_MS);
+    const retry = (delay: number) => o.retry !== false && !signal.aborted && (kind === 'raster' || now() - started + delay < ESTIMATE_DEADLINE_MS);
     for (let i = 0; ; i++) {
       try {
         res = await (o.request ? o.request({ url, priority, kind, maxResponseBytes, init }).response : (o.fetchImpl ?? fetch)(url, init));

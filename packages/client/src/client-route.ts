@@ -3,10 +3,9 @@ import { cappedPeakNetClimbMps, cloudBaseM, pilotCeiling } from '@av/contracts/u
 import { windFromComponents, type StarFactor } from '@av/soaring';
 import { gridSpacingM, nearerContributor, prepareGridGeometry, type GridGeometry } from '@av/contracts/geometry';
 import { planSample, publishedReduction, sampleCells, type Cell } from '@av/contracts/sample-reduction';
-import { renderedFrames } from '@av/contracts/publication';
-import { routePackDays, routePackSurface, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
+import { routePackLayout, routePackSurface, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
 import type { FrameSample, FrameSampleLayer, PinnedBuild } from './client-types.ts';
-import { assessHour, completeHourChecks, type Advisory, type Hazard } from './client-assessment.ts';
+import { assessHour, completeHourChecks, type Advisory, type CautionId, type Hazard } from './client-assessment.ts';
 
 // Kept apart from client-view.ts so the route planner's reader loads with the planner, not at startup.
 
@@ -47,6 +46,8 @@ export interface RouteSampleValues {
   readonly otherHazards?: readonly StarFactor[];
   /** Non-hazard advisories from `assessHour` (`unstable`, `storm-risk`, `wet`). */
   readonly advisories: readonly Advisory[];
+  readonly cautions?: readonly CautionId[];
+  readonly stormLevel?: 1 | 2 | 3;
   /** Sub-hazard rain or wind/gust star cap from `assessHour` (`rain`, or `gusts` / `wind-low` / `wind-aloft` at `<= 2★`), else null. */
   readonly weatherCap?: RouteWeatherCap | null;
   /** The snapshot or its trailing weather could not be fully checked. */
@@ -107,6 +108,8 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>, build: Pin
     lowCloud: hour.lowCloud,
     thermalTopM: noLift ? null : read('thermal-top-msl'), lclM: read('surface-lcl-msl'),
     windFromDeg: wind.directionDeg, windMps: wind.speedMps, hazard, advisories: hour.advisories, weatherCap,
+    ...(hour.cautions?.length ? { cautions: hour.cautions } : {}),
+    ...(first?.id === 'storm' && first.level ? { stormLevel: first.level } : {}),
     ...(hour.hazards.length > 1 ? { otherHazards: hour.hazards.slice(1).map(routeHazard) } : {}),
     ...(trailingChecksIncomplete ? { trailingChecksIncomplete: true } : {}),
     ...(hazardChecksIncomplete ? { hazardChecksIncomplete: true } : {}),
@@ -131,7 +134,6 @@ interface Neighbour { readonly pack: string; readonly index: number; readonly ro
 type RoutePackRead = { readonly neighbours: readonly Neighbour[]; readonly frame: number; readonly frameId: string; readonly nativeCell: number | null } | null;
 
 const geometries = new WeakMap<object, GridGeometry | null>();
-const dayPlans = new WeakMap<object, Map<string, { day: number; frame: number }>>();
 const offsets = new WeakMap<readonly (string | number)[], Map<string | number, number>>();
 
 function offset(items: readonly (string | number)[], item: string | number) {
@@ -146,20 +148,12 @@ function offset(items: readonly (string | number)[], item: string | number) {
 
 /** The packs `points` need and where each point reads in them; a point with a null frame or off the grid reads nothing. */
 export function routePackReads(build: PinnedBuild, points: readonly { lat: number; lon: number; frame: string | null }[]): { reads: RoutePackRead[]; packs: RoutePackKey[] } {
-  const grid = routePackSurface(build.manifest.surfaces)?.grid, packs = new Map<string, RoutePackKey>();
-  if (!grid) return { reads: points.map(() => null), packs: [] };
+  const layout = routePackLayout(build.manifest), packs = new Map<string, RoutePackKey>();
+  if (!layout) return { reads: points.map(() => null), packs: [] };
+  const { grid, slots: days } = layout;
   let geometry = geometries.get(grid);
   if (geometry === undefined) { try { geometry = prepareGridGeometry(grid); } catch { geometry = null; } geometries.set(grid, geometry); }
   const { width, height } = grid;
-  let days = dayPlans.get(build.manifest);
-  if (!days) {
-    const frames = renderedFrames(build.manifest);
-    days = new Map();
-    for (const [day, [first, count]] of routePackDays(frames, grid).entries()) {
-      for (let frame = 0; frame < count; frame++) days.set(frames[first + frame]!.id, { day, frame });
-    }
-    dayPlans.set(build.manifest, days);
-  }
   const native = build.manifest.surfaces.find(surface => surface.kind === 'native');
   const reads = points.map(point => {
     if (point.frame === null) return null;

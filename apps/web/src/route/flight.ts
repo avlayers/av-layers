@@ -98,7 +98,7 @@ export const flightKey = (points: readonly Pos[]): string => {
     legSpeeds?.map(v => v.toFixed(2)).join(',') ?? '',
     launchDwellS,
     scheduledStartMs ?? '',
-    scheduledRun ? `${scheduledRun.model}:${scheduledRun.cycle}` : '',
+    scheduledRun ? `${scheduledRun.model}:${scheduledRun.cycle}:${scheduledRun.buildId}` : '',
     scheduledPolar ?? ''
   ];
   const settings = [

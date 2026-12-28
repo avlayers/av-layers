@@ -1,15 +1,10 @@
+import { finiteParam } from '@av/client/route/link';
+export { finiteParam };
 import { AUTO_MODEL_ID } from '@av/client';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 
 // URL parameters the entry chunk reads. Kept apart from `previewQuery` so the entry leaves the
 // layer and theme registries to the app chunk.
-
-/** A URL parameter as a finite number, or null. */
-export function finiteParam(value: string | null): number | null {
-  if (value === null || value.trim() === '') return null;
-  const number = Number(value);
-  return Number.isFinite(number) ? number : null;
-}
 
 /** The `model` URL parameter when it names a model this page serves, else null. */
 export function queryModel(params: URLSearchParams, offline: boolean): string | null {

@@ -1,6 +1,8 @@
 /** Values and wind of the view, cached between frames. */
 import {
   mapReading,
+  solarDayIndex,
+  solarDayWindow,
   valueOf,
   type Field,
   type FieldId,
@@ -12,7 +14,7 @@ import {
 import { gridStep, type Stage } from '@av/map';
 import type { Spot } from '@av/pilot';
 import { Cache, perObject } from '@av/sky/cache';
-import { DAY_MS, HOUR_MS, mix } from '@av/sky/math';
+import { mix } from '@av/sky/math';
 import type { Scale } from '@av/tokens';
 import type { Assessment } from '../core/assessment.ts';
 import { clockNow, fullHour, msOf } from '../core/clock.ts';
@@ -32,18 +34,12 @@ export const sampleStep = ({ view }: Stage): number => gridStep(view.k, SAMPLES)
 const dataKey = (): string => `${S.model ?? ''}|${S.above}|${dataVersion()}`;
 /** Active XC options as part of a cache key. */
 export const xcKey = (): string => `${S.xc.shape}|${S.xc.window}|${S.xc.polar}`;
-/** Local 03:00-rollover solar day index matching `packages/feed/src/live/xc/eval.ts`. */
-const solarDay = (ms: number, lonDeg: number): number =>
-  Math.floor((ms + (lonDeg / 15) * HOUR_MS - 3 * HOUR_MS) / DAY_MS);
-/** Start timestamp (ms) of the 03:00-rollover solar day containing `ms` at `lonDeg`. */
-const solarDayStart = (ms: number, lonDeg: number): number =>
-  solarDay(ms, lonDeg) * DAY_MS - (lonDeg / 15) * HOUR_MS + 3 * HOUR_MS;
 /** True when `aMs` and `bMs` share the same 03:00 solar day across both the centre zone and the zone to its west. */
 function sameSolarDay(aMs: number, bMs: number, lonDeg: number): boolean {
   const zone = Math.round(lonDeg / 15);
   return (
-    solarDay(aMs, zone * 15) === solarDay(bMs, zone * 15) &&
-    solarDay(aMs, (zone - 1) * 15) === solarDay(bMs, (zone - 1) * 15)
+    solarDayIndex(zone * 15, aMs) === solarDayIndex(zone * 15, bMs) &&
+    solarDayIndex((zone - 1) * 15, aMs) === solarDayIndex((zone - 1) * 15, bMs)
   );
 }
 /** Single integer hour used everywhere for XC evaluation (anchored to midday in Day mode; clamps only within the same solar & calendar day at 12:00+ solar). */
@@ -64,7 +60,7 @@ export function xcHour(): number {
   if (ms > limit) {
     const end = Math.floor(clock.t(limit));
     const endMs = msOf(end);
-    const middayMs = solarDayStart(ms, Math.round(place.lon / 15) * 15) + 9 * HOUR_MS;
+    const middayMs = solarDayWindow(Math.round(place.lon / 15) * 15, ms).noonMs;
     return dayOf(end) === day && endMs >= middayMs && sameSolarDay(endMs, ms, place.lon) ? end : noon;
   }
   return noon;

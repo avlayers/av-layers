@@ -13,6 +13,7 @@ import {
   type PreparationLease
 } from '@av/client';
 import { fetchXcTile } from '@av/client/xc';
+import { sampleXc, xcTileBytes } from '@av/client/xc-sample';
 import { normalizeLon } from '@av/contracts/geometry';
 import { XC_DETAIL_ZOOM, XC_OVERVIEW_ZOOM, xcTileAddr, xcTileBounds } from '@av/contracts/xc-file';
 import { latLon, WORLD, type Box, type LatLon } from '@av/pilot';
@@ -24,13 +25,12 @@ import { blank, preparing, ready, worstLack, type Blank, type Reading } from '..
 import { createFrameResolver, EVICTABLE_KINDS } from '../mapframe.ts';
 import type { RequestCache } from '../requests.ts';
 import type { Runs } from '../runs/index.ts';
-import { evalTileAt, prepareTile, tileBytes, type PreparedTile, type Sampled } from './eval.ts';
+import { prepareTile, solarDayIndices, type PreparedTile } from './eval.ts';
 
 const MAX_DETAIL_TILES = 6;
 /** Mercator viewport span (deg) at or below which `z=5` detail tiles load (~zoom 5.5+). */
 const DETAIL_MAX_SPAN_DEG = 45;
 const DETAIL_SIDE = 1 << XC_DETAIL_ZOOM;
-const SCRATCH: Sampled = { status: 'outside', km: 0, bearingDeg: null, peakMs: null };
 
 export interface XcServer {
   readonly baseUrl: string;
@@ -95,10 +95,12 @@ interface FieldSpec {
 }
 
 function buildField({ from, overview, details, approximate, frameId, ms, options }: FieldSpec): Field {
-  const sample = (x: number, y: number, needMeta: boolean): Sampled => {
-    const { lat, lon } = latLon([x, y]);
-    const src = details.get(xcTileAddr(lat, normalizeLon(lon))) ?? overview;
-    return evalTileAt(src, lat, lon, { frameId, refMs: ms, options, needMeta }, SCRATCH);
+  const sample = (x: number, y: number, needMeta: boolean) => {
+    const point = latLon([x, y]);
+    const lon = normalizeLon(point.lon);
+    const src = details.get(xcTileAddr(point.lat, lon)) ?? overview;
+    const time = options.window === 'day' ? solarDayIndices(src, lon, ms) : src.byFrame.get(frameId);
+    return sampleXc(src, point.lat, lon, time, options.shape, src.tile.polars.indexOf(options.polar), needMeta);
   };
   return {
     from,
@@ -206,7 +208,7 @@ async function loadXcTile(
       fetchXcTile(clientOpts, build, { z, x, y, priority, signal })
     );
     signal.throwIfAborted();
-    const lease = reserveTile(server, requests, tileBytes(tile), priority);
+    const lease = reserveTile(server, requests, xcTileBytes(tile), priority);
     return lease ? prepareTile(tile, build, lease) : blank('failed');
   } catch (error) {
     if (signal.aborted) throw error;

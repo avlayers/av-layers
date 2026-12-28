@@ -7,12 +7,13 @@ import { LIGHTNING_MODELS } from '@av/contracts/model-options';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { boltLevel } from '@av/contracts/wind-data';
 import { boxCells, readFields, type FieldMissing, type FieldRead } from './fields.ts';
-import { autoPicker, basis, covers, today, type Options, type Place } from './runs.ts';
+import { autoPicker, basis, covers, pinnedBuild, today, type Options, type Place } from './runs.ts';
 import { localTime } from './hours.ts';
 import type { LaunchClient } from './upstream.ts';
 
-type AreaPart = 'storms' | 'rain' | 'convergence';
-export const AREA_PARTS = ['storms', 'rain', 'convergence'] as const satisfies readonly AreaPart[];
+const DEFAULT_PARTS = ['storms', 'rain', 'convergence'] as const;
+export const AREA_PARTS = [...DEFAULT_PARTS, 'lift'] as const;
+type AreaPart = (typeof AREA_PARTS)[number];
 
 interface AreaRequest extends Place {
   readonly radius_km?: number;
@@ -26,8 +27,8 @@ interface AreaRequest extends Place {
 
 /** Requests one call may make, retries included, and how long it may read before answering with what arrived. */
 const AREA_REQUESTS = 40, AREA_MS = 20_000;
-/** Padded box sides, in cells: rain at the finest level that fits 60 (≤ 2×2 tiles), Convergence lines on native cells within 120 (≤ 3×3). */
-const RAIN_CELLS = 60, LINE_CELLS = 120;
+/** Padded box sides, in cells: rain and lift at the finest level that fits 60 (≤ 2×2 tiles), Convergence lines on native cells within 120 (≤ 3×3). */
+const AREA_CELLS = 60, LINE_CELLS = 120;
 /** Calls working at once per isolate, each holding up to about 4 MB; the next polls up to this long for a self-expiring lease. */
 const AREA_CALLS = 4, AREA_WAIT_MS = 2_000, AREA_LEASE_MS = AREA_MS + 1_000, AREA_POLL_MS = 25;
 const RINGS_KM = [10, 25, 50, 100];
@@ -41,7 +42,7 @@ const LEVELS_MEANING = { dry_lightning: 'model lightning with CAPE nearby and li
 const SCORED = new Set(['gfs', 'rrfs']);
 const HOUR = 3_600_000;
 
-export class AreaBusyError extends Error { constructor() { super('Too many area reads at once. Try again in a few seconds'); } }
+export class AreaBusyError extends Error { constructor() { super('Too many map reads at once. Try again in a few seconds'); } }
 
 // Self-expiring per-request leases ensure cancelled Worker IoContexts release capacity even when `finally` skips.
 const leases = new Map<symbol, number>();
@@ -60,12 +61,12 @@ function pollWait(signal: AbortSignal, ms: number): Promise<void> {
 }
 
 /** Holds one of `AREA_CALLS` self-expiring leases for `work`, polling up to `AREA_WAIT_MS` (or until `signal` aborts) for one. */
-async function slot<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
+export async function slot<T>(signal: AbortSignal, work: () => Promise<T>, exclusive = false): Promise<T> {
   signal.throwIfAborted();
   const startMs = Date.now(), deadline = startMs + AREA_WAIT_MS;
   let nowMs = startMs, waited = 0;
   pruneLeases(nowMs);
-  while (leases.size >= AREA_CALLS) {
+  while (leases.size >= (exclusive ? 1 : AREA_CALLS)) {
     const remaining = Math.min(deadline - nowMs, AREA_WAIT_MS - waited);
     if (remaining <= 0) throw new AreaBusyError();
     const step = Math.min(AREA_POLL_MS, remaining);
@@ -75,9 +76,9 @@ async function slot<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> 
     nowMs = Math.max(Date.now(), startMs + waited);
     pruneLeases(nowMs);
   }
-  const token = Symbol();
-  leases.set(token, nowMs + AREA_LEASE_MS);
-  const release = () => { leases.delete(token); };
+  const tokens = Array.from({ length: exclusive ? AREA_CALLS : 1 }, () => Symbol());
+  for (const token of tokens) leases.set(token, nowMs + AREA_LEASE_MS);
+  const release = () => { for (const token of tokens) leases.delete(token); };
   signal.addEventListener('abort', release, { once: true });
   try { return await work(); } finally { signal.removeEventListener('abort', release); release(); }
 }
@@ -170,17 +171,17 @@ interface Hour { readonly id: string; readonly index: number; readonly ms: numbe
 /** The hours ahead, whether hours ahead fall outside the run (`holes`: `early` before it starts, `late` after it ends; `lineGaps`: the daylight ones), and the answer's depth. */
 interface Day { readonly ahead: readonly Hour[]; readonly holes: boolean; readonly early: boolean; readonly late: boolean; readonly lineGaps: readonly Hour[]; readonly detail: boolean }
 
-/** The `area` tool: storm bolts, rain and Convergence lines within a radius of a place on one local day, from the map's own fields. */
+/** The `area` tool: storm bolts, rain, Convergence lines and lift within a radius of a place on one local day, from the map's own fields. */
 export async function areaForecast(api: LaunchClient, request: AreaRequest, options: Options) {
   const place = { lat: request.lat, lon: request.lon }, now = options.now(), radiusKm = request.radius_km ?? 50;
   const zone = resolveSiteTimeZone(place.lat, place.lon), timeZone = zone.timeZone, localToday = today(now, timeZone), date = request.date ?? localToday;
-  const parts = new Set<AreaPart>(request.parts ?? AREA_PARTS);
+  const parts = new Set<AreaPart>(request.parts ?? DEFAULT_PARTS);
   const head = { now_utc: new Date(now).toISOString(), place: { lat: place.lat, lon: place.lon, time_zone: timeZone, today: localToday }, date, radius_km: radiusKm };
   if (date < localToday) return { ...head, kind: 'past' as const, reason: 'map fields are not kept for past days' };
   const asked = request.model && request.model !== 'auto' ? request.model : null;
   if (asked && !covers(asked, place)) return { ...head, kind: 'not_covered' as const };
   const build: PinnedBuild | null = asked
-    ? await (request.run ? api.run(asked, request.run, { signal: options.signal }) : api.latest(asked, { signal: options.signal }))
+    ? await pinnedBuild(api, asked, request.run, options.signal)
     : await autoPicker(api, place, options.signal, options.now)(date, timeZone);
   if (!build) return { ...head, kind: 'not_mapped' as const, reason: 'no model maps this day here' };
 
@@ -221,25 +222,33 @@ export async function areaForecast(api: LaunchClient, request: AreaRequest, opti
     box = boxCells(grid, geometry, circleBox(place, lineRadiusKm), 1);
   }
   const wantRain = parts.has('storms') || parts.has('rain'), lineHours = ahead.filter(hour => hour.daylight);
+  const liftHours = parts.has('lift') ? lineHours.filter(hour => light.daylight(hour.ms)) : [];
   const signal = AbortSignal.any([options.signal, AbortSignal.timeout(AREA_MS)]);
   const asks = [
-    ...wantRain && ahead.length ? [{ layer: 'precip-rate' as const, bounds: circleBox(place, radiusKm), frames: ahead.map(hour => hour.id), maxCells: RAIN_CELLS }] : [],
+    ...wantRain && ahead.length ? [{ layer: 'precip-rate' as const, bounds: circleBox(place, radiusKm), frames: ahead.map(hour => hour.id), maxCells: AREA_CELLS }] : [],
+    ...parts.has('lift') && liftHours.length ? [{ layer: 'thermal-velocity' as const, bounds: circleBox(place, radiusKm), frames: liftHours.map(hour => hour.id), maxCells: AREA_CELLS }] : [],
     ...lines && lineHours.length ? [{ layer: 'bl-convergence' as const, bounds: circleBox(place, lineRadiusKm), frames: lineHours.map(hour => hour.id), maxCells: LINE_CELLS, native: true }] : []
   ];
   return slot(options.signal, async () => {
     const results = asks.length ? await readFields(api, build, asks, AREA_REQUESTS, signal) : [];
-    const rain = results.find(item => item.layer === 'precip-rate'), lift = results.find(item => item.layer === 'bl-convergence');
-    const rainRead = rain && 'frames' in rain ? rain : null, liftRead = lift && 'frames' in lift ? lift : null;
+    const rain = results.find(item => item.layer === 'precip-rate'), line = results.find(item => item.layer === 'bl-convergence');
+    const lift = results.find(item => item.layer === 'thermal-velocity'), liftRead = lift && 'frames' in lift ? lift : null;
+    const rainRead = rain && 'frames' in rain ? rain : null, lineRead = line && 'frames' in line ? line : null;
     const cellKm = rainRead ? Math.round(Math.max(sides.x, sides.y) * rainRead.stride * 10) / 10 : null;
     const rainCircle = rainRead ? lattice(rainRead, grid, geometry, place, radiusKm, sides) : null;
-    const liftCircle = liftRead ? lattice(liftRead, grid, geometry, place, lineRadiusKm, sides) : null;
+    const lineCircle = lineRead ? lattice(lineRead, grid, geometry, place, lineRadiusKm, sides) : null;
+    const liftCircle = liftRead ? lattice(liftRead, grid, geometry, place, radiusKm, sides) : null;
     const unread = (read: FieldRead, circle: Lattice, list: readonly Hour[]) => list.filter(hour => {
       const frame = read.frames.get(hour.id);
       if (!frame) return true;
       for (let p = 0; p < circle.count; p++) if (circle.texels[p]! >= 0 && !frame.read[circle.texels[p]!]) return true;
       return false;
     });
-    const hoursUnread = [...new Set([...rainRead && rainCircle ? unread(rainRead, rainCircle, ahead) : [], ...liftRead && liftCircle ? unread(liftRead, liftCircle, lineHours) : []])].sort((a, b) => a.ms - b.ms);
+    const hoursUnread = [...new Set([
+      ...rainRead && rainCircle ? unread(rainRead, rainCircle, ahead) : [],
+      ...lineRead && lineCircle ? unread(lineRead, lineCircle, lineHours) : [],
+      ...liftRead && liftCircle ? unread(liftRead, liftCircle, liftHours) : []
+    ])].sort((a, b) => a.ms - b.ms);
     let covered = 0;
     if (rainCircle) for (let p = 0; p < rainCircle.count; p++) if (rainCircle.texels[p]! >= 0) covered++;
     const day: Day = { ahead, holes: afterAhead.length > 0 || beforeRun.length > 0, early: beforeRun.length > 0, late: afterAhead.length > 0,
@@ -266,7 +275,8 @@ export async function areaForecast(api: LaunchClient, request: AreaRequest, opti
       },
       ...parts.has('storms') ? { storms: storms(rainRead, rain, rainCircle, build, day, cellKm) } : {},
       ...parts.has('rain') ? { rain: rainPart(rainRead, rain, rainCircle, day, cellKm) } : {},
-      ...parts.has('convergence') ? { convergence: convergencePart(liftRead, lift, liftCircle, place, grid, geometry, spacingM, lineHours, day) } : {},
+      ...parts.has('convergence') ? { convergence: convergencePart(lineRead, line, lineCircle, place, grid, geometry, spacingM, lineHours, day) } : {},
+      ...parts.has('lift') ? { lift: liftPart(liftRead, lift, liftCircle, sides, liftHours, day.lineGaps.filter(hour => light.daylight(hour.ms))) } : {},
       not_assessed: [
         ...afterRun.length ? [`after ${hours.at(-1)!.label}: the run ends`] : request.include_night ? [] : [`after ${hours.at(-1)!.label}: pass include_night for the night`],
         'rainy cells with no model CAPE (no bolt, as on the map)', 'storm motion and tracks: never call a storm approaching',
@@ -282,6 +292,39 @@ const whyMissing = (field: Missing) => !field || !('missing' in field) ? 'unread
 const NO_HOURS = 'no_hours_left' as const;
 /** Nothing ahead in the run: `no_hours_left`, or not known while steps after the run are still ahead. */
 const nothingAhead = (late: boolean) => late ? 'not_known' as const : NO_HOURS;
+
+/* The median over equally spaced points gives equal area to each sample. Reuse sector storage across hours. */
+function liftPart(read: FieldRead | null, field: Missing, circle: Lattice | null, sides: { x: number; y: number }, hours: readonly Hour[], gaps: readonly Hour[]) {
+  if (!hours.length) return { available: true as const, bands: nothingAhead(!!gaps.length) };
+  if (!read?.frames.size || !circle) return { available: false as const, reason: whyMissing(field) };
+  const totals = new Uint32Array(COMPASS.length), counts = new Uint32Array(COMPASS.length);
+  for (let p = 0; p < circle.count; p++) totals[circle.sectors[p]!]!++;
+  const values = COMPASS.map((_, s) => new Uint16Array(totals[s]!)), unknown = [...gaps];
+  const bands = hours.map(hour => {
+    counts.fill(0);
+    const frame = read.frames.get(hour.id);
+    if (frame) for (let p = 0; p < circle.count; p++) {
+      const t = circle.texels[p]!, s = circle.sectors[p]!;
+      if (t < 0 || !frame.read[t]) continue;
+      if ((frame.mosaic.flags[t]! & STATUS_MASK) === STATUS_VALID) values[s]![counts[s]!++] = frame.mosaic.values[t]!;
+    }
+    const medians = values.map((sector, s) => {
+      const n = counts[s]!;
+      if (!frame || !n) return 'not_known' as const;
+      const sorted = sector.subarray(0, n).sort(), median = (sorted[(n - 1) >> 1]! + sorted[n >> 1]!) / 2;
+      return Math.round((median - frame.mosaic.offset) / frame.mosaic.scale * 10) / 10;
+    });
+    if (!counts.some(n => n > 0)) unknown.push(hour);
+    return { local_time: hour.label, median_w_star_mps: medians, read_share: values.map((_, s) => share(counts[s]!, totals[s]!)) };
+  });
+  return {
+    available: true as const,
+    cell_km: Math.round(Math.max(sides.x, sides.y) * read.stride * 10) / 10,
+    measure: 'thermal velocity w* by direction from the place, including valid zeroes',
+    sectors: COMPASS, bands,
+    not_known_hours: unknown.length ? spans(unknown.sort((a, b) => a.index - b.index)) : 'none'
+  };
+}
 
 /** Storm bolts in the circle per hour ahead, rings and the closest, as the map's bolt rule reads the rain field. */
 function storms(read: FieldRead | null, field: Missing, circle: Lattice | null, build: PinnedBuild, { ahead, holes, early, late, detail }: Day, cellKm: number | null) {

@@ -27,6 +27,7 @@ import {
 } from '@av/pilot';
 import { clamp } from '@av/sky/math';
 import type { LandName } from '@av/tokens';
+import { readSchedule } from '@av/versions/schedule';
 import { GLIDE_DEFAULT_POLAR } from '@av/versions';
 import { placeName } from '../placename.ts';
 import {
@@ -52,9 +53,7 @@ interface LinkedRoute {
   /** m/s. */
   readonly speed: number | null;
   readonly overGround: boolean;
-  readonly legSpeeds: readonly number[] | null;
-  readonly launchDwellS: number;
-  readonly polar: XcPolar | null;
+  readonly schedule: ReturnType<typeof readSchedule<XcPolar>>;
 }
 interface LinkedGlide {
   readonly from: LatLon;
@@ -126,14 +125,6 @@ function modelIn(query: URLSearchParams): Linked['model'] {
   if (model === 'auto') return null;
   return /^[a-z0-9-]{2,24}$/.test(model) ? model : undefined;
 }
-const ROUTE_LEG_KMH: ValueRange = [1.8, 150];
-const MAX_DWELL_S = 43_200;
-function legSpeedsIn(text: string | null, legs: number): readonly number[] | null {
-  if (!text || legs < 1 || legs > 12) return null;
-  const parts = numbersOf(text, legs);
-  if (!parts || parts.some(v => !isWithin(v, ROUTE_LEG_KMH))) return null;
-  return parts.map(kmh);
-}
 function routeIn(query: URLSearchParams): LinkedRoute | null {
   const points = decodeLine(query.get('route') ?? '');
   if (!points) return null;
@@ -141,13 +132,11 @@ function routeIn(query: URLSearchParams): LinkedRoute | null {
   const rawSpeed = kmh(numberOf(query.get('routeSpeed')) ?? NaN);
   const speed = isWithin(rawSpeed, ROUTE_SPEEDS) ? rawSpeed : null;
   const overGround = query.get('routeMode') === 'ground';
-  const hasSchedule = overGround && speed !== null && start !== null;
-  const legSpeeds = hasSchedule ? legSpeedsIn(query.get('routeLegs'), points.length - 1) : null;
-  const rawDwell = hasSchedule && legSpeeds ? numberOf(query.get('routeDwell')) : null;
-  const launchDwellS = rawDwell !== null && rawDwell > 0 && rawDwell <= MAX_DWELL_S ? Math.round(rawDwell) : 0;
-  const polar =
-    hasSchedule && legSpeeds ? (XC_POLARS_LIST.find((v): v is XcPolar => v === query.get('routePolar')) ?? null) : null;
-  return { points, start, speed, overGround, legSpeeds, launchDwellS, polar };
+  const schedule =
+    speed !== null && start !== null
+      ? readSchedule(query.get('routeSchedule'), start, points.length - 1, XC_POLARS_LIST)
+      : null;
+  return { points, start, speed, overGround, schedule };
 }
 function polarIn(query: URLSearchParams): LinkedGlide['polar'] {
   const numbers = numbersOf(query.get('glidePolar'), 5) ?? GLIDE_DEFAULT_POLAR;

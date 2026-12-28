@@ -23,7 +23,9 @@ export const ISOLATE_CACHE_BUDGETS = {
   // Every configured fine and native mask stays resident (worker.test.ts): ~21.8 MiB with ICON-CH, and the budgets now
   // fill MAX_ISOLATE_CACHE_BYTES, so the next regional model needs masks that don't all stay resident, not another bump.
   coverage: 22 * 1024 * 1024,
-  windObjects: 2 * 1024 * 1024,
+  windObjects: 1536 * 1024,
+  airspaceIndex: 128 * 1024,
+  airspaceTiles: 384 * 1024,
   windRoots: 256 * 1024,
   windFrames: 512 * 1024,
   windLayouts: 256 * 1024,
@@ -81,7 +83,13 @@ export interface RequestMetrics {
   buildId?: string;
   problemCode?: string;
 }
-export interface WaitContext { waitUntil(promise: Promise<unknown>): void; metrics?: RequestMetrics; responseCacheEnabled?: boolean; cacheOrigin?: string }
+export interface WaitContext {
+  waitUntil(promise: Promise<unknown>): void;
+  metrics?: RequestMetrics;
+  responseCacheEnabled?: boolean;
+  cacheOrigin?: string;
+  limitIO?<T>(read: () => Promise<T>): Promise<T>;
+}
 export function countCacheHit(ctx?: WaitContext): void { if (ctx?.metrics) ctx.metrics.cacheHits++; }
 
 const activeR2Waits = new WeakMap<RequestMetrics, { started: number; count: number }>();
@@ -519,5 +527,6 @@ const MAX_BINARY_READ_WAITERS = 192;
 const MAX_BINARY_READ_QUEUED = 128;
 export function binaryRead(bucket: R2Bucket, key: string, load: (signal: AbortSignal) => Promise<Uint8Array>, ctx: WaitContext, waiterSignal?: AbortSignal): Promise<Uint8Array> {
   const reads = perBucket(binaryReads, bucket, () => new MaterializedReads(MAX_BINARY_READ_CONCURRENCY, DEFAULT_REQUEST_TIMEOUT_MS, MAX_BINARY_READ_WAITERS, MAX_BINARY_READ_QUEUED));
-  return reads.run(key, load, ctx, waiterSignal);
+  const { limitIO } = ctx;
+  return reads.run(key, limitIO ? signal => limitIO(() => load(signal)) : load, ctx, waiterSignal);
 }

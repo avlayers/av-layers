@@ -21,6 +21,7 @@
     "./contours": "./src/client-contours.ts",
     "./convergence-lines": "./src/client-convergence-lines.ts",
     "./route/*": "./src/route/*.ts",
+    "./xc-sample": "./src/xc-sample.ts",
     "./xc": "./src/client-xc.ts"
   },
   "dependencies": {
@@ -28,7 +29,9 @@
     "@av/forecast": "workspace:*",
     "@av/soaring": "workspace:*",
     "@av/solar": "workspace:*",
+    "@mapbox/vector-tile": "3.0.0",
     "@photostructure/tz-lookup": "11.8.0",
-    "p-retry": "9.0.0"
+    "p-retry": "9.0.0",
+    "pbf": "5.1.2"
   }
 }

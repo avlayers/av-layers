@@ -10,6 +10,8 @@ import type { Clock } from './clock.ts';
 import type { Reading } from './reading.ts';
 
 export interface Run {
+  /** Stable publication identity for matching an XC schedule after a reload. */
+  readonly buildId?: string;
   readonly model: string;
   /** Display name, such as `ICON-EU`. */
   readonly name: string;
@@ -72,7 +74,7 @@ export type FieldId =
 export const RIDGE = { above: 50, sink: 1 } as const;
 /** The run that an answer over a view is from: that of the finest model here that has these values. */
 interface FromRun {
-  readonly from: Pick<Run, 'model' | 'name' | 'cycle'>;
+  readonly from: Pick<Run, 'model' | 'name' | 'cycle' | 'buildId'>;
 }
 /** Values over a view, in SI units. */
 export interface Field extends FromRun {

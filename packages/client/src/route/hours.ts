@@ -5,8 +5,8 @@ import { nearestFrame, planSamples, type RouteFrame as Frame, type RouteSample, 
 import { flightHazards, traverseRouteHazardCells } from './hazards.ts';
 import { PER_FRAME, RouteForecast } from './forecast.ts';
 import type { ParentReading } from './parent.ts';
-import type { RouteHazardSpan } from './hazards.ts';
-import { clearedGround, condition, CONDITIONS, crux, integrateRoute, verdict, type Condition, type GroundLine, type LegWind, type Verdict } from './reading.ts';
+import type { RouteHazardSpan, RouteIssueSink } from './hazards.ts';
+import { clearedGround, condition, CONDITIONS, crux, integrateRoute, legWinds, verdict, type Condition, type GroundLine, type LegWind, type Verdict } from './reading.ts';
 
 /** An hour takes the worst condition over at least this share of its route. */
 const HOUR_SHARE = 0.25;
@@ -110,7 +110,8 @@ export function planFlight(
 /** Only the selected departure streams partial results. Each flight scans the reached cells at its integrated ETAs. */
 export async function readFlight(
   forecast: RouteForecast, build: PinnedBuild, points: readonly Turnpoint[], plan: ReturnType<typeof planFlight>, signal: AbortSignal,
-  lost: Set<string>, progress?: Parameters<RouteForecast['read']>[4], held?: Set<string>
+  lost: Set<string>, progress?: Parameters<RouteForecast['read']>[4], held?: Set<string>,
+  report?: { readonly emit: RouteIssueSink; readonly fixed?: boolean }
 ) {
   const priority = held ? 'background' : 'foreground';
   const retained = held ?? new Set<string>();
@@ -122,14 +123,18 @@ export async function readFlight(
   };
   try {
     signal.throwIfAborted();
-    const ahead = !held && plan.speedMode === 'ground' ? () => traverseRouteHazardCells(build, points, plan).samples : undefined;
-    const samples = plan.samples;
+    const fixed = report?.fixed;
+    const ahead = !fixed && !held && plan.speedMode === 'ground' ? () => traverseRouteHazardCells(build, points, plan).samples : undefined;
+    const samples = fixed ? plan.samples.map(s => ({ ...s, frame: plan.samples[0]!.frame, etaMs: plan.startMs })) : plan.samples;
     const values = await forecast.read(build, samples, signal, priority, progress, lost, retained, undefined, ahead);
-    const flight = await integrateRoute(points, plan, { samples, values }, read, sample => forecast.readIfLoaded(build, sample, lost));
+    const flight = fixed ? {
+      samples, values, legs: legWinds(points, samples, values), legSpeedMps: [], speedSpans: [],
+      blockedAtM: null, blockedFrame: null, unforecastM: 0, unforecastFromM: null, unreached: []
+    } : await integrateRoute(points, plan, { samples, values }, read, sample => forecast.readIfLoaded(build, sample, lost));
     signal.throwIfAborted();
-    const traversal = traverseRouteHazardCells(build, points, { ...plan, ...flight });
+    const traversal = traverseRouteHazardCells(build, points, { ...plan, ...flight, fixed });
     const crossed = traversal.samples.length ? await forecast.read(build, traversal.samples, signal, priority, undefined, lost, retained, routePackHazardValues) : [];
-    return { ...flight, ...flightHazards(traversal, flight, crossed) };
+    return { ...flight, ...flightHazards(traversal, flight, crossed, report?.emit) };
   } finally {
     if (!held) {
       signal.removeEventListener('abort', release);
@@ -157,8 +162,7 @@ interface Flight {
   readonly parent?: readonly (ParentReading | undefined)[];
 }
 
-/** A flown route over its ground: what the alternatives re-fly from. */
-export interface FlownRoute extends GroundLine, Flight {
+interface TimedFlight extends Flight {
   readonly points: readonly Turnpoint[];
   readonly startMs: number;
   readonly speedMps: number;
@@ -167,11 +171,17 @@ export interface FlownRoute extends GroundLine, Flight {
   readonly launchDwellMs?: number;
 }
 
+/** A flown route over its ground: what the alternatives re-fly from. */
+export interface FlownRoute extends GroundLine, TimedFlight {}
+
+interface WeatherLine { readonly cumulative: readonly number[]; readonly weatherOnly: true }
+export type WeatherFlight = TimedFlight & WeatherLine;
+
 /** Sensitivity previews need the same verdict, crux and wind blocking as the departure chips. */
-export function flightVerdict(line: GroundLine, { samples, values, legs, legSpeedMps, blockedAtM, hazardSpans, crossedChecksIncomplete, parent }: Flight, speedMps: number, speedMode: SpeedMode = 'air') {
-  const along = samples.map(s => s.atM), ground = clearedGround(line, along);
-  const least = crux(line, samples, values);
-  const shown = verdict(samples, values, ground, legs, line.cumulative.at(-1) ?? 0, speedMps, least, hazardSpans, parent, speedMode, crossedChecksIncomplete);
+export function flightVerdict(line: GroundLine | WeatherLine, { samples, values, legs, legSpeedMps, blockedAtM, hazardSpans, crossedChecksIncomplete, parent }: Flight, speedMps: number, speedMode: SpeedMode = 'air') {
+  const along = samples.map(s => s.atM), ground = 'weatherOnly' in line ? [] : clearedGround(line, along);
+  const least = 'weatherOnly' in line ? null : crux(line, samples, values);
+  const shown = verdict(samples, values, 'weatherOnly' in line ? null : ground, legs, line.cumulative.at(-1) ?? 0, speedMps, least, hazardSpans, parent, speedMode, crossedChecksIncomplete);
   const blocked = blockedAtM != null || legSpeedMps.includes(null);
   return { shown, least, blocked, ground, along };
 }

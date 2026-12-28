@@ -51,7 +51,8 @@ export async function verified(bucket: R2Bucket, key: string, ref: { bytes: numb
       invalid: () => fail(503, 'publication-invalid', 'Wind data digest mismatch')
     });
     if (remember) cache.set(cacheKey, bytes, bytes.byteLength, until);
-    ctx.waitUntil(storeStorageBytes(sharedKey, { bytes, until }, ctx));
+    // A stalled optional cache fill would hold a route estimate's read slot indefinitely.
+    if (!ctx.limitIO) ctx.waitUntil(storeStorageBytes(sharedKey, { bytes, until }, ctx));
     return bytes;
   }, ctx, signal);
   // A remembering caller may have joined a read a layout build started.

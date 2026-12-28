@@ -91,8 +91,8 @@ describe('a link from v1 in v2', () => {
     });
     expect(v2({ reference: 'msl', windHeight: 3000 }).height).toEqual({ kind: 'sea', metres: 3000 });
   });
-  it('parses scheduled routeLegs and routeDwell only when ground + speed + routeAt are present', () => {
-    const withSched = v2({
+  it('opens legacy ground routes without applying leg times of unknown origin', () => {
+    const linked = v2({
       route: encodeRoute(TURNS),
       routeAt: HOUR,
       routeSpeed: 27,
@@ -100,15 +100,7 @@ describe('a link from v1 in v2', () => {
       routeLegSpeeds: [21.6, 32.4],
       routeLaunchDwellS: 600
     });
-    expect(withSched.route).toMatchObject({
-      overGround: true,
-      launchDwellS: 600,
-      legSpeeds: [expect.closeTo(6, 2), expect.closeTo(9, 2)]
-    });
-    const withoutStart = readLink(
-      `?route=${encodeRoute(TURNS)}&routeSpeed=27&routeMode=ground&routeLegs=21.6,32.4&routeDwell=600`
-    );
-    expect(withoutStart.route).toMatchObject({ legSpeeds: null, launchDwellS: 0 });
+    expect(linked.route).toMatchObject({ overGround: true, speed: kmh(27), start: Date.parse(HOUR), schedule: null });
   });
 });
 describe('a link from v2 in v1', () => {
@@ -188,7 +180,12 @@ describe('a link from v2 in v1', () => {
       xcPolar: 'hang-glider'
     });
   });
-  it('writes routeLegs and routeDwell only while the XC schedule matches current time and model', () => {
+  it('keeps schedule origin, polar and times together while older readers get the pilot speed', () => {
+    const run = {
+      model: 'gfs',
+      cycle: Date.parse(HOUR) - 3_600_000,
+      buildId: '20260814T110000Z-00000000-0000-4000-8000-000000000000'
+    };
     Object.assign(S, {
       pane: 'route',
       route: {
@@ -196,24 +193,38 @@ describe('a link from v2 in v1', () => {
         points: TURNS.map(({ lat, lon }) => xy(lat, lon)),
         speed: kmh(27),
         overGround: true,
+        own: { speed: kmh(25), overGround: false },
         legSpeeds: [6, 9],
         launchDwellS: 600,
         scheduledStartMs: clock.ms(38),
-        scheduledRun: { model: 'gfs', cycle: 1 },
+        scheduledRun: run,
         scheduledPolar: 'pg-sport'
       }
     });
-    expect(v1()).toMatchObject({
-      routeSpeedMode: 'ground',
-      routeLegSpeeds: [21.6, 32.4],
-      routeLaunchDwellS: 600
+    const text = writeLink(S, clock, { run });
+    expect(text).not.toMatch(/route(?:Legs|Dwell|Polar)=/);
+    expect(previewQuery(text, false)).toMatchObject({
+      routeSpeed: 25,
+      routeSpeedMode: 'air',
+      routeLegSpeeds: null,
+      routeLaunchDwellS: null
     });
-    /* Shifting time invalidates the schedule and omits routeMode=ground, routeLegs, and routeDwell */
+    expect(readLink(text).route?.schedule).toMatchObject({
+      ...run,
+      polar: 'pg-sport',
+      launchDwellS: 600,
+      legSpeeds: [6, 9]
+    });
+    for (const broken of [
+      text.replace(run.buildId, ''),
+      text.replace('routeSchedule=1,', 'routeSchedule=2,'),
+      text.replace('pg-sport', 'unlisted'),
+      text.replace('600,21.6', '600,0'),
+      text.replace(HOUR, '2026-08-14T13:00:00Z').replace(HOUR, '2026-08-14T13:00:00Z')
+    ])
+      expect(readLink(broken).route?.schedule).toBeNull();
     S.t = 40;
-    const shifted = v1();
-    expect(shifted.routeSpeedMode).toBe('air');
-    expect(shifted.routeLegSpeeds).toBeNull();
-    expect(shifted.routeLaunchDwellS).toBeNull();
+    expect(writeLink(S, clock, { run })).not.toContain('routeSchedule=');
   });
 });
 

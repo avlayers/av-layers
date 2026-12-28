@@ -7,7 +7,7 @@ import { gridToGeographic } from '@av/contracts/geometry';
 import { isConvergenceLayer, SUPPORT_MASK, type LayerId } from '@av/contracts/layers';
 import { catalogSchema, clientLatestSchema, getProvenanceReference, sampleResponseV5Schema, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
 import { projectClientManifest, projectKnownResponse } from '@av/contracts/manifest-client';
-import { decodeRoutePack, MAX_ROUTE_PACK_BYTES, type RoutePack } from '@av/contracts/route-pack';
+import { decodeRoutePack, routePackMatches, MAX_ROUTE_PACK_BYTES, type RoutePack } from '@av/contracts/route-pack';
 import { estimateProfileResponseBytes, MAX_POINT_RESPONSE_BYTES, MAX_SAMPLE_POINTS, multiPointSampleResponseSchema, sampleEchoMatches,
   profileResponseSchema, type MultiPointSampleResponse, type ProfileResponse } from '@av/contracts/point-products';
 import type { GeoPoint, PinnedBuild, SamplePayload, PointSeriesLoader, PointTerrain } from './client-types.ts';
@@ -507,16 +507,19 @@ export class ApiClient extends ForecastClient {
     const url = `${pointPath(build, 'route-pack')}?block=${block[0]},${block[1]}&day=${day}`;
     const read = (url: string) => this.get('route-pack', url, signal, 'application/octet-stream', async (response, aborted) => {
       const { bytes } = await readBoundedBody(response, MAX_ROUTE_PACK_BYTES, aborted);
-      return admit(() => decodeRoutePack(bytes), 'route pack does not match its layout');
+      const pack = admit(() => decodeRoutePack(bytes), 'route pack does not match its layout');
+      if (!routePackMatches(pack, build.manifest, block, day)
+        || (url.endsWith('&version=2') && pack.version !== 2 && !response.headers.has(DEVICE_HEADER))) {
+        throw new InvalidApiResponseError('route pack does not match pinned build or block, day or version');
+      }
+      assertNotExpired(build.manifest.expiresAt, this.now());
+      return pack;
     }, priority);
-    let pack;
-    try { pack = await read(`${url}&version=2`); }
+    try { return await read(`${url}&version=2`); }
     catch (error) {
       if (!(error instanceof ApiError) || error.status !== 400 || error.code !== 'invalid-query' || !error.message.includes('version')) throw error;
-      pack = await read(url);
+      return read(url);
     }
-    if (pack.buildId !== build.manifest.buildId || pack.block[0] !== block[0] || pack.block[1] !== block[1]) throw new InvalidApiResponseError('route pack does not match pinned build or block');
-    return pack;
   }
 
   async samples(build: PinnedBuild, request: MultiPointSampleRequest): Promise<MultiPointSampleResponse> {

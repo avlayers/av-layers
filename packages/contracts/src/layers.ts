@@ -313,6 +313,7 @@ export function validateSampleCell(view: DataView, offset: number, spec: LayerSp
   if (active !== undefined && (status === STATUS_OUTSIDE) === active) throw new Error(`Sample coverage mismatch in ${key}`);
 }
 
+export const XC_MIN_KM = 10;
 export const XC_POLARS = ['pg-club', 'pg-sport', 'pg-comp', 'hang-glider'] as const;
 export type XcPolarId = (typeof XC_POLARS)[number];
 export const DEFAULT_XC_POLAR = 'pg-sport' satisfies XcPolarId;

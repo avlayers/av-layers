@@ -58,37 +58,16 @@ function boxAround(lat: number, lon: number, degSpan: number): Box {
   return [cx - half, cy - half, cx + half, cy + half];
 }
 
-function makeTile(
-  build: PinnedBuild,
-  {
-    z = 0,
-    x = 0,
-    y = 0,
-    bounds = [-180, -60, 180, 60] as readonly [number, number, number, number],
-    columns = 4,
-    rows = 4,
-    activeFrames = [0, 1, 2],
-    detailTiles,
-    fill
-  }: {
-    z?: number;
-    x?: number;
-    y?: number;
-    bounds?: readonly [number, number, number, number];
-    columns?: number;
-    rows?: number;
-    activeFrames?: readonly number[];
-    detailTiles?: readonly number[];
-    fill?: (args: {
-      cellFlags: Uint8Array;
-      frameFlags: Uint8Array;
-      openCodes: Uint8Array[];
-      closedCodes: Uint8Array[];
-      dirCodes: Uint8Array[];
-      cells: number;
-    }) => void;
-  } = {}
-): XcTile {
+type Planes = Required<Pick<XcTile, 'cellFlags' | 'frameFlags' | 'openCodes' | 'closedCodes' | 'dirCodes'>>;
+type TestTile = Partial<
+  Pick<XcTile, 'z' | 'x' | 'y' | 'bounds' | 'columns' | 'rows' | 'activeFrames' | 'detailTiles'>
+> & {
+  fill?: (args: Planes & { cells: number }) => void;
+};
+function makeTile(build: PinnedBuild, options: TestTile = {}): XcTile {
+  const { z = 0, x = 0, y = 0, columns = 4, rows = 4 } = options;
+  const { activeFrames = [0, 1, 2], detailTiles, fill } = options;
+  const bounds = options.bounds ?? ([-180, -60, 180, 60] as const);
   const frames = build.manifest.frames.map(f => f.id);
   const cells = columns * rows;
   const cellFlags = new Uint8Array(cells).fill(XC_CELL_COVERED | XC_CELL_LAND);
@@ -455,4 +434,26 @@ describe('live XC tiles', () => {
     const fAfter = valueOf(await h.settle(DEFAULT_OPTS, t0, wide))!;
     expect(fAfter).not.toBe(fBefore);
   });
+});
+
+it('suppresses old night flags and distinguishes isolated hourly, sustained and three-hour hazards', async () => {
+  for (const step of [1, 3]) {
+    const build = buildOf({ model: 'gfs', id: 'sun', cycle: CYCLE, hours: [2, 12 - step, 12, 12 + step] });
+    const h = harness({ builds: [build] });
+    const tile = makeTile(build, { bounds: [0, 42, 15, 52], columns: 2, rows: 2, activeFrames: [0, 1, 2, 3] });
+    tile.openCodes[1]!.fill(0);
+    tile.frameFlags.fill(XC_FRAME_DAYLIGHT | XC_FRAME_HAZARD, 0, 6);
+    tile.frameFlags[9] = XC_FRAME_DAYLIGHT | XC_FRAME_HAZARD;
+    tile.frameFlags[10] = XC_FRAME_DAYLIGHT | XC_FRAME_UNAVAILABLE;
+    fetchXcTile.mockResolvedValue(tile);
+    const wide = boxAround(47, 8, 80);
+    const night = valueOf(await h.settle(DEFAULT_OPTS, CYCLE + 2 * HOUR, wide))!;
+    const day = valueOf(await h.settle({ ...DEFAULT_OPTS, window: 'day' }, CYCLE + 12 * HOUR, wide))!;
+    expect(night.hazardAt?.(...xy(51, 1))).toBe(false);
+    expect(day.hazardAt?.(...xy(51, 1))).toBe(step === 3);
+    expect(day.hazardAt?.(...xy(51, 14))).toBe(true);
+    expect(day.at(...xy(43, 1))).toBeUndefined();
+    expect(day.at(...xy(43, 14))).toBeNull();
+    expect(fetchXcTile).toHaveBeenCalledTimes(step === 1 ? 1 : 2);
+  }
 });

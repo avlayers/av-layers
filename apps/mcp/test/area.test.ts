@@ -18,6 +18,7 @@ const signal = new AbortController().signal;
 /** A cell's rain (mm/h) and flags at native (x, y) and hour `h` (UTC): what the fake API serves, before any level joins cells. */
 interface Weather {
   rain?: (x: number, y: number, h: number) => { mmh: number; status?: number; bolt?: number };
+  lift?: (x: number, y: number, h: number) => { mps: number; status?: number };
   convergence?: (x: number, y: number, h: number) => { mps: number; status?: number };
 }
 
@@ -31,7 +32,7 @@ function build(grid: Grid = native, frames: number | number[] = 24, first = 0): 
   return pinned;
 }
 
-const FIELDS = { 'precip-rate': { scale: 100, offset: 0 }, 'bl-convergence': { scale: 1000, offset: 32768 } } as const;
+const FIELDS = { 'thermal-velocity': { scale: 100, offset: 1000 }, 'precip-rate': { scale: 100, offset: 0 }, 'bl-convergence': { scale: 1000, offset: 32768 } } as const;
 
 /**
  * The forecast API's map fields over `pinned`, from `weather`: a frame layout, a series copy (unless `series` is false) and both pack
@@ -54,7 +55,7 @@ function api(pinned: PinnedBuild, weather: Weather, { series = true, failSeries,
         const cell = weather.rain?.(x, y, h) ?? { mmh: 0 };
         view.setUint16(pos, Math.round(cell.mmh * scale) + offset, true); view.setUint8(pos + 2, (cell.status ?? STATUS_VALID) | ((cell.bolt ?? 0) << 2));
       } else {
-        const cell = weather.convergence?.(x, y, h) ?? { mps: 0 };
+        const cell = (layer === 'thermal-velocity' ? weather.lift : weather.convergence)?.(x, y, h) ?? { mps: 0 };
         view.setUint16(pos, Math.round(cell.mps * scale) + offset, true); view.setUint8(pos + 2, cell.status ?? STATUS_VALID);
       }
     }
@@ -538,4 +539,41 @@ it('clamps polar circleBox to [-90, 90] and [-180, 180] and reads near the pole 
     expect(answer.storms).toMatchObject({ storm_bolts: 'none' });
     expect(answer.rain).toMatchObject({ available: true, wet_hours: 'none' });
   }
+});
+
+it('reads thermal velocity only on request, by compass sector and daylight hour, within the area budget', async () => {
+  const pinned = build(), here = cellOf(place.lat, place.lon);
+  const { client, calls } = api(pinned, { lift: (x, y, h) => {
+    if (h === 13 || (h === 14 && y < here.y)) return { mps: 3, status: STATUS_UNAVAILABLE };
+    if (x < here.x) return { mps: 0 };
+    return { mps: 1.23 };
+  } });
+  const defaults = await areaForecast(client, ask({ radius_km: 20 }), options());
+  expect(defaults).not.toHaveProperty('lift');
+  expect(calls.some(path => path.includes('thermal-velocity'))).toBe(false);
+  calls.length = 0;
+  const result = await areaForecast(client, ask({ parts: ['lift'], radius_km: 20, include_night: true }), options(start + HOUR * 11));
+  expect(calls.length).toBeLessThanOrEqual(40);
+  expect(calls.some(path => path.includes('thermal-velocity'))).toBe(true);
+  expect(calls.some(path => path.includes('precip-rate') || path.includes('bl-convergence'))).toBe(false);
+  if (result.kind !== 'ok' || !result.lift?.available || !Array.isArray(result.lift.bands)) throw new Error('lift missing');
+  expect(result.lift).toMatchObject({ sectors: ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'], cell_km: 1.1, not_known_hours: ['15:00'] });
+  const bands = result.lift.bands;
+  expect(bands[0]!.local_time).toBe('14:00');
+  expect(bands[0]!.median_w_star_mps[2]).toBe(1.2);
+  expect(bands[0]!.median_w_star_mps[6]).toBe(0);
+  expect(bands[1]!.median_w_star_mps).toEqual(Array(8).fill('not_known'));
+  expect(bands[1]!.read_share).toEqual(Array(8).fill(0));
+  expect(bands[2]!.read_share[2]).toBeGreaterThan(0);
+  expect(bands[2]!.read_share[2]).toBeLessThan(1);
+  expect(bands.at(-1)!.local_time).toBe('21:00');
+});
+
+it('reports missing lift fields and unread daylight without substituting a zero', async () => {
+  const pinned = build(), req = ask({ parts: ['lift'], radius_km: 20 });
+  const failed = await areaForecast(api(pinned, {}, { failSeries: 503 }).client, req, options());
+  expect(failed).toMatchObject({ kind: 'ok', lift: { available: false, reason: 'unread' } });
+  delete pinned.manifest.mapData;
+  const absent = await areaForecast(api(pinned, {}).client, req, options());
+  expect(absent).toMatchObject({ kind: 'ok', lift: { available: false, reason: 'no_map_data' } });
 });

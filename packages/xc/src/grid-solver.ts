@@ -45,6 +45,7 @@ function stepNeighbors(c: number, r: number, endFx: number, endFy: number, C: nu
 export const SOLVER_DDA_OPTS = { unwrappedX: true, pinchCorners: true } as const;
 
 interface Continuation {
+  endAltM: number;
   readonly cells: Int32Array;
   readonly weights: Float64Array;
   count: number;
@@ -101,7 +102,7 @@ function traceAdvectionRay(
   orig: number, x0: number, y0: number, fx1: number, fy1: number, totM: number,
   alt0: number, sinkPerM: number, gs: number, minClr: number,
   cov: Uint8Array, land: Uint8Array, crestM: Float32Array, ceilM: Float32Array, clMps: Float32Array,
-  haz: Uint8Array, unav: Uint8Array, cOff: number, nOff: number, glideOnly = false, requireLandEnd = false
+  haz: Uint8Array, unav: Uint8Array, cOff: number, nOff: number, glideOnly = false, requireLandEnd = false, at?: Continuation
 ): number | null {
   if (totM <= 1) return null;
   const C = grid.width;
@@ -137,6 +138,7 @@ function traceAdvectionRay(
     return true;
   }, SOLVER_DDA_OPTS);
 
+  if (at) at.endAltM = altM;
   return clear && (!requireLandEnd || land[endIdx] === 1) ? null : lastLandOtherM;
 }
 
@@ -203,7 +205,7 @@ function stepOpenReachSubframe(
         const stoppedM = traceAdvectionRay(
           gridSpec, cell, c, r, targetFx, targetFy, totalM,
           ceil, sinkPerM, gsK, polar.minClearanceM,
-          covered, land, crestM, ceilingM, climbMps, hazard, unavailable, curFOff, nextFOff
+          covered, land, crestM, ceilingM, climbMps, hazard, unavailable, curFOff, nextFOff, false, false, at
         );
 
         if (stoppedM !== null && stoppedM < minCellStepM) continue;
@@ -212,7 +214,7 @@ function stepOpenReachSubframe(
         const dx = Math.fround(rawDx * frac), dy = Math.fround(rawDy * frac);
         const endFx = Math.fround(targetFx), endFy = Math.fround(targetFy);
         const canContinue = stoppedM === null && prepareContinuation(
-          at, cellPassableNext, vAirField, contFOff, crestM, ceil, polar.minClearanceM, C, R, wrapLongitude, cell, endFx, endFy
+          at, cellPassableNext, vAirField, contFOff, crestM, at.endAltM, polar.minClearanceM, C, R, wrapLongitude, cell, endFx, endFy
         );
 
         // Each of the 16 directions takes the max of its three nearest headings.
@@ -231,7 +233,7 @@ function stepOpenReachSubframe(
                 stepNeighbors(c, r, endFx, endFy, C, R, wrapLongitude);
                 dest = STEP_NB[0]!;
                 const fwd = STEP_NB[1]!;
-                stepOk = Boolean(dest !== cell && land[dest]) || (fwd !== cell && land[fwd] === 1 && cellPassableNext[fwd] === 1 && ceil - crestM[fwd]! >= polar.minClearanceM);
+                stepOk = Boolean(dest !== cell && land[dest]) || (fwd !== cell && land[fwd] === 1 && cellPassableNext[fwd] === 1 && at.endAltM - crestM[fwd]! >= polar.minClearanceM);
                 canBonus = stepOk && rawBonusM > 100 && climbMps[curFOff + dest]! > 0.15;
               }
               if (!stepOk) continue;
@@ -242,7 +244,7 @@ function stepOpenReachSubframe(
                 const bGs = Math.max(1.5, Math.hypot(trimAirMps * ux + wu, trimAirMps * uy + wv));
                 total += traceAdvectionRay(
                   gridSpec, dest, endFx, endFy, bFx1, bFy1, rawBonusM,
-                  ceil, trimSinkMps / bGs, bGs, 150,
+                  at.endAltM, trimSinkMps / bGs, bGs, 150,
                   covered, land, crestM, ceilingM, climbMps, hazard, unavailable, curFOff, nextFOff, true, true
                 ) ?? rawBonusM;
               }
@@ -290,6 +292,8 @@ function stepOpenReachSubframe(
 }
 
 export interface SolveXcGridOptions {
+  readonly checkpoint?: () => void;
+  readonly onAllocateBytes?: (bytes: number) => void;
   readonly triangleCell?: number;
   readonly triangleCellCrestM?: number;
   readonly triangleCellAirMaxM?: number;
@@ -300,6 +304,7 @@ interface OpenReachFrameContext {
   readonly lattice: XcLattice;
   readonly basis: GridMetricBasis;
   readonly maxLatticeVAir: number;
+  readonly maxWindMps: number;
   readonly vAirField: Float32Array;
   readonly frameDtSec: Float32Array;
   readonly dpNext: Float32Array;
@@ -342,6 +347,11 @@ export function solveXcOpenGrid(
   options?: SolveXcGridOptions,
   evalTriangle?: (ctx: OpenReachFrameContext, f: number, cell: number, openMaxM: number) => number
 ): SolvedXcFields {
+  // Two direction buffers, daily fields, longitude and passability, plus the optional launch and airspace copies.
+  const staticBytes = 8 * DIRS + 12 + 8 + 1 + 4 + (rawLattice.airspace ? 1 : 0);
+  const frameBytes = 10 + 8 + (options?.allowWindHazard ? 1 : 0) + (rawLattice.airspace ? 4 : 0);
+  options?.onAllocateBytes?.(rawLattice.columns * rawLattice.rows * (staticBytes + rawLattice.frames.length * frameBytes)
+    + 4 * rawLattice.frames.length + 48);
   const lattice = prepareSolvedLattice(rawLattice, polar, options);
   const { columns: C, rows: R, frames, covered, land, hazard, unavailable, daylight, ceilingM, climbMps, crestM, lons } = lattice;
   const cells = C * R, F = frames.length;
@@ -359,7 +369,7 @@ export function solveXcOpenGrid(
   const normLons = Float64Array.from({ length: cells }, (_, i) => lonNear(lons[i]!, 0));
   const dayIds = new Int32Array(F * cells);
   const vAirField = new Float32Array(F * cells);
-  let maxLatticeVAir = 0.1;
+  let maxLatticeVAir = 0.1, maxWindSq = 0;
   for (let f = 0; f < F; f++) {
     const ms = frames[f]!.validMs, fOff = f * cells;
     for (let cell = 0; cell < cells; cell++) {
@@ -371,6 +381,7 @@ export function solveXcOpenGrid(
         const va = effectiveXcAirspeedMps(polar, cl);
         vAirField[fc] = va;
         if (va > maxLatticeVAir) maxLatticeVAir = va;
+        if (evalTriangle) maxWindSq = Math.max(maxWindSq, lattice.windU[fc]! ** 2 + lattice.windV[fc]! ** 2);
       }
     }
   }
@@ -380,11 +391,12 @@ export function solveXcOpenGrid(
   const cellPassableNext = new Uint8Array(cells);
   const at: Continuation = {
     cells: new Int32Array(4), weights: new Float64Array(4),
-    count: 0, origin: -1, originWeight: 0, otherWeight: 0
+    endAltM: 0, count: 0, origin: -1, originWeight: 0, otherWeight: 0
   };
-  const ctx: OpenReachFrameContext = { lattice, basis, maxLatticeVAir, vAirField, frameDtSec, dpNext, dayIds };
+  const ctx: OpenReachFrameContext = { lattice, basis, maxLatticeVAir, maxWindMps: Math.sqrt(maxWindSq), vAirField, frameDtSec, dpNext, dayIds };
 
   for (let f = F - 1; f >= 0; f--) {
+    options?.checkpoint?.();
     if (f + 1 < F) {
       const curOff = f * cells, nextOff = (f + 1) * cells;
       for (let cell = 0; cell < cells; cell++) {

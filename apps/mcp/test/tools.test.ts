@@ -386,8 +386,34 @@ describe('server', () => {
 
   it('lists read-only tools to a 2025-era client without a handshake', async () => {
     const { result } = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })));
-    expect(result.tools.map((tool: { name: string }) => tool.name).sort()).toEqual(['area', 'catalog', 'column', 'compare', 'find', 'point', 'resolve']);
+    expect(result.tools.map((tool: { name: string }) => tool.name).sort()).toEqual(['area', 'catalog', 'column', 'compare', 'find', 'point', 'reach', 'resolve', 'route', 'suggest']);
     expect(result.tools.every((tool: { annotations: { readOnlyHint: boolean } }) => tool.annotations.readOnlyHint)).toBe(true);
+  });
+
+  it.each([false, true])('serves XC tools with the modern protocol %s', async modern => {
+    const version = '2026-07-28';
+    const _meta = modern ? { 'io.modelcontextprotocol/protocolVersion': version, 'io.modelcontextprotocol/clientCapabilities': {},
+      'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1' } } : undefined;
+    for (const [name, args] of Object.entries({
+      reach: { ...place, date: '2099-10-30' }, suggest: { ...place, start: '2099-10-30T12:00' },
+      route: { points: [place, { ...place, lon: 10.1 }], start: '2099-10-30T12:00Z', speed_basis: 'ground', speed_kmh: 25 }
+    })) {
+      const body = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: { ...args, model: 'gfs' }, _meta } };
+      const response = await read(await handler().fetch(rpc(body, modern ? {
+        'mcp-protocol-version': version, 'mcp-method': 'tools/call', 'mcp-name': name, accept: 'application/json'
+      } : {})));
+      expect(response, JSON.stringify(response)).toMatchObject({ result: { structuredContent: { kind: 'not_mapped', model: 'gfs' } } });
+    }
+  });
+
+  it('refuses partial pace, fixed-hour deadlines and ambiguous XC inputs', async () => {
+    for (const [name, args] of [
+      ['reach', { ...place, speed_kmh: 25 }], ['suggest', { ...place, wing: 'pg-club', solver_speed_kmh: 45 }],
+      ['route', { url: 'https://windmark.app', fixed_hour: true, land_by: '2026-10-30T17:00' }]
+    ]) {
+      const { result } = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })));
+      expect(result.isError).toBe(true);
+    }
   });
 
   describe('resolve', () => {

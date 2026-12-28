@@ -1,0 +1,156 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { routeSampleValues } from '@av/client';
+import { RouteForecast } from '@av/client/route/forecast';
+import { routeParams, parseLinkedUnits } from '@av/client/route/link';
+import { encodeRoute } from '@av/client/route/model';
+import type { RouteEstimateResponse } from '@av/contracts/xc-route';
+import type { PointFrame } from '@av/client';
+import { fixturePointFetch, retainedProfileBuild } from '~tests/client-point-fixture';
+import { fixtureBuild, fixtureLatest, fixtureManifestV5 } from '~tests/forecast-fixture';
+import { launchAt } from '../src/launches.ts';
+import { instant } from '../src/plan.ts';
+import { task } from '../src/task.ts';
+import { taskInput } from '../src/task-link.ts';
+import { reach, suggest } from '../src/xc.ts';
+import { LaunchClient } from '../src/upstream.ts';
+
+vi.mock('../src/launches.ts', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/launches.ts')>(), launchAt: vi.fn(async () => null)
+}));
+
+const build = fixtureBuild({ model: 'gfs' }), { model, buildId, frames } = build.manifest;
+const origin = { lat: 46.4048, lon: 8.09598 }, points = [origin, { lat: 46.6, lon: 8.1 }];
+const start = frames[3]!.validTime;
+const options = { appOrigin: 'https://www.windmark.app', now: () => Date.parse(frames[1]!.validTime), signal: new AbortController().signal };
+const units = { system: 'imperial', wind: 'km/h', climb: 'ft/min' } as const;
+const estimate: RouteEstimateResponse = {
+  version: 1, model, buildId, origin: { ...origin, groundM: 1480 }, polar: 'pg-sport', trimSpeedKmh: 39, localSolarDate: '2026-10-30',
+  summary: { maxOpenKm: 22, maxFaiTriangleKm: 0, maxFlatTriangleKm: 0, maxOutAndReturnKm: 0,
+    recommendedMode: 'open', bestStartFrame: 'f012', bestBearingDeg: 1, unflyableReason: null },
+  routes: [{ mode: 'open', closed: false, distanceKm: 22, xcMultiplier: 1, xcPoints: 21.7, legShares: [1], legSpeedsKmh: [25.25],
+    launchDwellSeconds: 300, startFrame: 'f012', startTime: start, arrivalTime: '2026-10-30T12:56:35.000Z', durationMinutes: 57,
+    averageSpeedKmh: 23, cruxClearanceM: 300, meanClimbMps: 1.7, robustLate30m: false, domainClipped: true, turnpoints: points }]
+};
+
+function client(response: () => Response, calls: URL[] = []) {
+  return new LaunchClient({ baseUrl: 'https://api.test', now: options.now, fetchImpl: async input => {
+    const url = new URL(String(input));
+    calls.push(url);
+    if (url.pathname.endsWith('/latest')) return Response.json(fixtureLatest(build.manifest));
+    return response();
+  } });
+}
+function clearLine() {
+  const clear = { ...routeSampleValues({ layers: {} }), covered: true, hazard: null, liftMslM: 2500, climbMps: 2, windFromDeg: 0, windMps: 0 };
+  vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_build, samples) => samples.map(() => clear));
+  vi.spyOn(RouteForecast.prototype, 'readIfLoaded').mockReturnValue({ hit: true, value: clear });
+}
+afterEach(() => { vi.restoreAllMocks(); });
+
+it('hands an actual optimizer departure and scheduled ground speeds to the planner, retaining mixed units', async () => {
+  const calls: URL[] = [], api = client(() => Response.json(estimate), calls);
+  const answer = await suggest(api, { ...origin, start: '2026-10-30T12:30', model, units }, options);
+  expect(answer).toMatchObject({ kind: 'proposals', tasks: [{ start_utc: start, robust_late_30m: false, domain_clipped: true }] });
+  expect(calls.filter(u => u.pathname.endsWith('/route-estimate')).map(u => u.searchParams.get('time'))).toEqual(['2026-10-30T11:30:00.000Z']);
+  if (!('tasks' in answer)) throw new Error('missing tasks');
+  const url = answer.tasks[0]!.app_url, params = new URL(url).searchParams;
+  expect(routeParams(params)).toMatchObject({ routeLegSpeeds: [25.25], routeAt: start, routeLaunchDwellS: 300 });
+  expect(parseLinkedUnits(params)).toEqual({ system: 'imperial', wind: 'km/h' });
+  expect(taskInput({ url }, options.appOrigin)).toMatchObject({ model, run: buildId, points, speed_basis: 'ground' });
+  expect(() => taskInput({ url, start }, options.appOrigin)).toThrow('fresh calculation');
+  clearLine();
+  const result = await task(api, { url, detail: 'legs', land_by: '2026-10-30T14:00' }, options);
+  expect(result).toMatchObject({ supported: true, timing_basis: 'ground_schedule', land_by_margin_min: 3, geometry: { kind: 'open' } });
+  expect(result).toHaveProperty('pickup', undefined);
+  for (const speed_kmh of [30, 55]) for (const minute of ['00', '45']) {
+    const departure = '2026-10-30T12:' + minute + 'Z';
+    const fresh = await task(api, { url, start: departure, speed_kmh, speed_basis: 'ground', land_by: '2026-10-30T14:00Z' }, options);
+    expect(fresh).toMatchObject({ speed_kmh, timing_basis: 'ground', start_utc: new Date(departure).toISOString() });
+    expect(fresh).not.toHaveProperty('schedule_source', 'link');
+  }
+  const picked = await task(api, { url, pickup: true }, options);
+  expect(picked).toMatchObject({ pickup: { available: true, driver_forecast: 'latest', directions_url: expect.stringContaining('46.6,8.1') } });
+  if (!('pickup' in picked) || !picked.pickup || !('driver_url' in picked.pickup)) throw new Error('missing driver link');
+  const driver = new URL(picked.pickup.driver_url!);
+  expect(driver.searchParams.has('run')).toBe(false);
+  expect(taskInput({ url: driver.href }, options.appOrigin)).toMatchObject({ legSpeeds: [25.25], dwellS: 300 });
+});
+
+it('uses a matching launch height for the optimizer and preserves attribution', async () => {
+  const calls: URL[] = [];
+  vi.mocked(launchAt).mockResolvedValueOnce({ launch: { name: 'Fiesch', altitude: 2160 } } as Awaited<ReturnType<typeof launchAt>>);
+  const api = client(() => Response.json({ ...estimate, origin: { ...estimate.origin, groundM: 2160 } }), calls);
+  const answer = await suggest(api, { ...origin, start, model }, options);
+  expect(calls.at(-1)?.searchParams.get('ground')).toBe('2160');
+  expect(answer).toMatchObject({ launch_height: 'catalogue', launch: { attribution: expect.stringContaining('ParaglidingEarth') } });
+});
+
+it('uses the rain interval containing pickup even when the wind snapshot is earlier', async () => {
+  const run = retainedProfileBuild();
+  run.manifest.mapData = fixtureManifestV5().mapData;
+  const api = new LaunchClient({ baseUrl: 'https://api.test', now: options.now, fetchImpl: async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/latest')) return Response.json(fixtureLatest(run.manifest));
+    const data = fixturePointFetch(run, url.href) as { frames: PointFrame[] };
+    for (const f of data.frames) {
+      const rain = f.layers['precip-rate'];
+      if (rain) Object.assign(rain, { value: f.id === 'f013' ? 1.5 : 0 });
+    }
+    return Response.json(data);
+  } });
+  clearLine();
+  const answer = await task(api, { model, points: [origin, { ...origin, lat: 46.46 }], start, speed_kmh: 25, speed_basis: 'ground', pickup: true }, options);
+  expect(answer).toMatchObject({ pickup: { available: true, weather: { valid_utc: start, rain_mm_h: 1.5, rain_valid_utc: '2026-10-30T13:00:00.000Z' } } });
+});
+
+it('rejects schedule, day and launch mismatches, and never retries a cold optimizer failure', async () => {
+  for (const wrong of [{ localSolarDate: '2026-10-31' }, { origin: { ...estimate.origin, lon: 9 } },
+    { routes: [{ ...estimate.routes[0], legSpeedsKmh: [] }] }]) {
+    await expect(suggest(client(() => Response.json({ ...estimate, ...wrong })), { ...origin, model, start }, options)).rejects.toThrow();
+  }
+  const calls: URL[] = [];
+  await expect(suggest(client(() => Response.json({ title: 'busy' }, { status: 503 }), calls), { ...origin, model, start }, options)).rejects.toThrow();
+  expect(calls).toHaveLength(2);
+  const none = { ...estimate, summary: { ...estimate.summary, unflyableReason: 'hazard', recommendedMode: null, bestBearingDeg: null, bestStartFrame: null }, routes: [] };
+  expect(await suggest(client(() => Response.json(none)), { ...origin, model, start }, options)).toMatchObject({ kind: 'no_task', reason: 'hazard' });
+});
+
+it('keeps a negative XC result and the exact frame, and refuses a withdrawn run before any tile read', async () => {
+  const api = client(() => Response.json({ title: 'xc-not-ready' }, { status: 404 }));
+  const result = await reach(api, { ...origin, model, start, wing: 'hang-glider', shape: 'triangle' }, options);
+  expect(result).toMatchObject({ map: { status: 'not_ready' }, valid_utc: start, run: buildId });
+  if (!('app_url' in result)) throw new Error('missing link');
+  expect(Object.fromEntries(new URL(result.app_url).searchParams)).toMatchObject({ t: start, run: buildId, xc: '1', xcWing: 'hang-glider', xcShape: 'triangle', xcWin: 'hour' });
+  const run = buildId.slice(0, -1) + '1';
+  api.rollbacks.observe({ model, latestBuildId: buildId, rolledBackFrom: [run] }, options.now());
+  await expect(reach(api, { ...origin, model, run, start }, options)).rejects.toThrow('withdrawn');
+});
+
+it.each([[20, 35.2], [35, 36], [36, 36], [45, 45]])('reports solver speed %i separately from actual trim', async (speed, trim) => {
+  const data = { ...estimate, polar: trim === 36 ? 'pg-club' : undefined, trimSpeedKmh: trim };
+  const result = await suggest(client(() => Response.json(data)), { ...origin, start, model, solver_speed_kmh: speed }, options);
+  expect(result).toMatchObject({ solver_speed_kmh: speed, trim_kmh: trim });
+});
+
+it('uses the optimizer longitude at the date line, including five-decimal client rounding', async () => {
+  const request = { ...origin, lon: 179.99999, start, model };
+  const response = { ...estimate, localSolarDate: '2026-10-29', origin: { ...estimate.origin, lon: -180 },
+    routes: [], summary: { ...estimate.summary, unflyableReason: 'no-daylight', recommendedMode: null, bestStartFrame: null, bestBearingDeg: null } };
+  expect(await suggest(client(() => Response.json(response)), request, options)).toMatchObject({ kind: 'no_task', solar_date: '2026-10-29' });
+});
+
+it('handles DST gaps, repeated hours, half-hour offsets and the date line', () => {
+  for (const time of ['2026-03-08T02:30', '2026-11-01T01:30']) expect(() => instant(time, 'America/New_York')).toThrow('offset');
+  expect(instant('2026-11-01T01:30-04:00', 'America/New_York')).toBe(Date.parse('2026-11-01T05:30Z'));
+  expect(instant('2026-01-01T09:00', 'Australia/Darwin')).toBe(Date.parse('2025-12-31T23:30Z'));
+  const line = [{ lat: 0, lon: 179.9 }, { lat: 0, lon: -179.9 }];
+  const link = new URL(options.appOrigin);
+  link.searchParams.set('route', encodeRoute(line));
+  const read = (url: string) => taskInput({ url, start, speed_kmh: 25, speed_basis: 'ground' }, options.appOrigin);
+  expect(read(link.href).points).toEqual(line);
+  expect(() => read(link.href.replace('www.windmark.app', 'foreign.test'))).toThrow();
+  expect(() => read(link.href + '&routeLegs=10')).toThrow();
+  expect(() => read(link.href + '&route=x')).toThrow();
+  expect(() => read(link.href + '&routeAt=2026-02-30T12:00Z')).toThrow();
+  expect(() => taskInput({ start, points: [origin, { ...origin, lat: origin.lat + 0.000001 }] }, options.appOrigin)).toThrow('distinct');
+});

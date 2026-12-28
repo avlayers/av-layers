@@ -119,9 +119,9 @@ export interface RouteState {
   launchDwellS: number;
   /** Departure epoch ms for which `legSpeeds` and `launchDwellS` were computed; null if none. */
   scheduledStartMs: number | null;
-  /** Forecast run for which an XC suggestion was computed; null for linked routes or manual lines. */
-  scheduledRun: Pick<Run, 'model' | 'cycle'> | null;
-  /** Wing polar used for an XC suggestion; null for linked routes or manual lines. */
+  /** Forecast run for which an XC suggestion was computed; null for manual lines. */
+  scheduledRun: Pick<Run, 'model' | 'cycle' | 'buildId'> | null;
+  /** Wing polar used for an XC suggestion; null for manual lines. */
   scheduledPolar: XcPolar | null;
   /** Suggested XC mode currently applied (`fai`, `flat`, `oar`, `open`), or null. */
   suggestedMode: XcMode | null;
@@ -145,7 +145,7 @@ export interface RouteStep {
   readonly legSpeeds: readonly number[] | null;
   readonly launchDwellS: number;
   readonly scheduledStartMs: number | null;
-  readonly scheduledRun: Pick<Run, 'model' | 'cycle'> | null;
+  readonly scheduledRun: Pick<Run, 'model' | 'cycle' | 'buildId'> | null;
   readonly scheduledPolar: XcPolar | null;
   readonly suggestedMode: XcMode | null;
   /** Restored only when the step changed time (e.g. applying a suggested XC task). */

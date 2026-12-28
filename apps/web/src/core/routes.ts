@@ -7,7 +7,11 @@ import { assign, S, type RouteState, type SavedRoute } from './state.ts';
 interface ActiveSchedule {
   readonly legSpeeds: readonly number[];
   readonly launchDwellS: number;
-  readonly polarWing: Wing | undefined;
+  readonly polarWing: Wing;
+  readonly polar: NonNullable<RouteState['scheduledPolar']>;
+  readonly model: string;
+  readonly cycle: number;
+  readonly buildId: string;
 }
 type ScheduledRoute = Pick<
   RouteState,
@@ -21,33 +25,35 @@ type ScheduledRoute = Pick<
   | 'scheduledRun'
   | 'scheduledPolar'
 >;
-/** Valid per-leg XC schedule at `startMs` for `run` (or `selectedModel` when `run` is unavailable), else null. */
+/** Only the forecast at departure can confirm a schedule, including one restored from a link. */
 export function activeSchedule(
   route: ScheduledRoute,
   startMs: number,
-  run?: Pick<Run, 'model' | 'cycle'> | null,
+  run?: Pick<Run, 'model' | 'cycle' | 'buildId'> | null,
   selectedModel?: string | null
 ): ActiveSchedule | null {
   if (!route.overGround || !route.legSpeeds || route.legSpeeds.length !== route.points.length - 1) return null;
   if (route.scheduledStartMs === null || Math.abs(startMs - route.scheduledStartMs) >= 60_000) return null;
-  if (route.scheduledRun) {
-    if (run) {
-      if (run.model !== route.scheduledRun.model || run.cycle !== route.scheduledRun.cycle) return null;
-    } else if (selectedModel && selectedModel !== route.scheduledRun.model) {
-      return null;
-    }
-  }
+  const origin = route.scheduledRun;
+  const polar = route.scheduledPolar;
+  if (!polar || !origin?.buildId || !run || run.buildId !== origin.buildId) return null;
+  if (run.model !== origin.model || run.cycle !== origin.cycle || (selectedModel && selectedModel !== origin.model))
+    return null;
   return {
+    model: origin.model,
+    cycle: origin.cycle,
+    buildId: origin.buildId,
+    polar,
     legSpeeds: route.legSpeeds,
     launchDwellS: route.launchDwellS,
-    polarWing: route.scheduledPolar ? XC_POLAR_WINGS[route.scheduledPolar] : undefined
+    polarWing: XC_POLAR_WINGS[polar]
   };
 }
 /** Effective route speed and wind mode: reverts to `route.own` (or airspeed) when a scheduled XC route is viewed at another time/run. */
 export function effectiveRouteSpeed(
   route: ScheduledRoute,
   startMs: number,
-  run?: Pick<Run, 'model' | 'cycle'> | null,
+  run?: Pick<Run, 'model' | 'cycle' | 'buildId'> | null,
   selectedModel?: string | null
 ): { readonly speed: number; readonly overGround: boolean; readonly schedule: ActiveSchedule | null } {
   const schedule = activeSchedule(route, startMs, run, selectedModel);
@@ -72,7 +78,7 @@ export const clearSchedule = (route: RouteState = S.route): void =>
 /** Detaches a schedule on manual edits while preserving the currently effective speed and wind mode. */
 export function detachSchedule(
   startMs: number,
-  run?: Pick<Run, 'model' | 'cycle'> | null,
+  run?: Pick<Run, 'model' | 'cycle' | 'buildId'> | null,
   selectedModel?: string | null
 ): void {
   if (S.route.legSpeeds === null && S.route.suggestedMode === null) return;

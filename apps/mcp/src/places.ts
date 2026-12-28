@@ -30,6 +30,7 @@ function remembering(api: Api) {
   };
   const kept = async (build: Promise<PinnedBuild>) => { const read = await build; builds.set(read.manifest.buildId, read); return read; };
   const shared: Api = {
+    isWithdrawn: api.isWithdrawn?.bind(api),
     catalog: options => once('catalog', () => api.catalog(options)),
     latest: (model, options) => once(model, () => kept(api.latest(model, options))),
     run: (model, run, options) => once(`${model}/${run}`, () => kept(api.run(model, run, options))),

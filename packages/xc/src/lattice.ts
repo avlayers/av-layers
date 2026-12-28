@@ -644,7 +644,10 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
   };
 
   const cells = columns * rows;
-  const estBytes = cells * (16 + 26) + F * cells * (16 + 6);
+  // Coordinates and metric basis, ground and masks, then four fields and six flags per frame.
+  const active = Math.min(F, opts.frameConcurrency ?? 4);
+  const estBytes = cells * (32 + 19 + 2 * active + F * (16 + 6))
+    + (columns + rows) * (20 + 12 * active) + 4 * (rows + Math.min(columns, 120) * Math.min(rows, 60));
   const releaseAlloc = opts.onAllocateBytes?.(estBytes);
   try {
     const axisBounds = (n: number, o: number, max: number, wrap: boolean) => {

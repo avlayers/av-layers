@@ -7,6 +7,9 @@ import { SERIES_INDEX_LIMIT, windSeriesLayoutSchema, type WindSeriesLayout } fro
 
 /** Most API requests one tool call may make; past this the call stops. A 7-day `point` on one model makes a few, Auto adds a catalog and each covering model's latest; `find` keeps its own tile budget under it. */
 export const MAX_UPSTREAM_REQUESTS = 200;
+// The optimizer runs once per call, including a cold search.
+const ESTIMATE_UNITS = 1000;
+export const PLANNING_UNITS = MAX_UPSTREAM_REQUESTS + ESTIMATE_UNITS;
 
 export class UpstreamLimitError extends Error {
   constructor() { super(`A tool call may make at most ${MAX_UPSTREAM_REQUESTS} forecast requests`); }
@@ -27,7 +30,23 @@ export type KeptBuild = PinnedBuild & { readonly kept: true };
 /** The forecast API's client, with the launch file's tiles and the map's numeric fields. */
 export class LaunchClient extends ApiClient {
   /** The requests this client has made, retries included, when it is metered. */
-  constructor(options: ConstructorParameters<typeof ApiClient>[0], readonly meter?: Meter) { super(options); }
+  readonly xcOptions: ConstructorParameters<typeof ApiClient>[0];
+
+  constructor(options: ConstructorParameters<typeof ApiClient>[0], readonly meter?: Meter, private readonly assetFetch: typeof fetch = fetch) {
+    super(options);
+    this.xcOptions = options;
+  }
+
+  /** Only versioned airspace assets use this transport. Never forward the caller's IP to Pages. */
+  airspaceSource(baseUrl: string) {
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const request = new Request(input, { ...init, redirect: 'manual' });
+      if (!request.url.startsWith(baseUrl + '/')) throw new RangeError('Unexpected airspace origin');
+      if (this.meter) charge(this.meter, 1);
+      return this.assetFetch(request);
+    };
+    return { baseUrl, fetchImpl };
+  }
 
   /** The map-data layout every frame of the run shares (`/data-layout`). */
   dataLayout(build: PinnedBuild, signal: AbortSignal): Promise<FrameLayout> {
@@ -108,7 +127,14 @@ export class LaunchClient extends ApiClient {
 }
 
 /** Counts every request a tool call makes, retries included: the units the budget charges. Closed once the call is settled. */
-export interface Meter { units: number; closed: boolean }
+export interface Meter { units: number; closed: boolean; attempts?: number; held?: number }
+
+function charge(meter: Meter, cost: number) {
+  const attempts = meter.attempts ?? meter.units;
+  if (meter.closed || attempts >= MAX_UPSTREAM_REQUESTS || meter.units + cost > (meter.held ?? MAX_UPSTREAM_REQUESTS)) throw new UpstreamLimitError();
+  meter.attempts = attempts + 1;
+  meter.units += cost;
+}
 
 /** The service binding failed before the API answered: a `TypeError`, so the client retries it as a network failure. */
 export class UpstreamUnreachableError extends TypeError {}
@@ -120,9 +146,11 @@ export class UpstreamUnreachableError extends TypeError {}
  */
 export function upstreamClient(api: Fetcher, callerIp: string, meter: Meter, origin = 'https://api.internal'): LaunchClient {
   const fetchImpl: typeof fetch = (input, init) => {
-    if (meter.closed || meter.units >= MAX_UPSTREAM_REQUESTS) return Promise.reject(new UpstreamLimitError());
-    meter.units++;
     const request = new Request(input, init);
+    const path = new URL(request.url).pathname;
+    try {
+      charge(meter, path.endsWith('/route-estimate') ? ESTIMATE_UNITS : path.endsWith('/route-pack') ? 8 : 1);
+    } catch (error) { return Promise.reject(error); }
     request.headers.set('cf-connecting-ip', callerIp);
     return api.fetch(request).catch((error: unknown) => {
       if ((error as Error)?.name === 'AbortError') throw error;

@@ -6,11 +6,11 @@ import { resolveSiteTimeZone } from '@av/client/timezone';
 import { launchTileAt } from '@av/contracts/launch-file';
 import { PRODUCTS } from '@av/contracts/models';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
-import { AskError, askedDates, keptList, pastDays, pastModel } from './history.ts';
+import { askedDates, keptList, pastDays, pastModel } from './history.ts';
 import { applied, cause, daysRanked, dayWindows, hourOf, judgeHour, localTime, reading, round, lowVisibility, MELLOW, NOT_ASSESSED, rulesOf, WINDOWS, withReason, type Goal, type Hour, type Rules } from './hours.ts';
 import { launchByDeadline, directions, launchAt, siteAt, spot, spotOf, type LaunchAt, type NearLaunch } from './launches.ts';
 import { overnightRain } from './rain.ts';
-import { appLink, autoPicker, basis, covers, LIFT_LAYERS, pinnedBuild, today, weekday, type Api, type Options, type Place } from './runs.ts';
+import { AskError, appLink, autoPicker, basis, covers, LIFT_LAYERS, pinnedBuild, today, weekday, type Api, type Options, type Place } from './runs.ts';
 import { ATTRIBUTION } from './site-catalogue.ts';
 import { UpstreamLimitError, type KeptBuild, type LaunchClient } from './upstream.ts';
 
@@ -262,6 +262,11 @@ function launchHead(found: LaunchAt | null) {
 
 /** What every field and verdict of the answers means; the instructions point here. */
 const GLOSSARY = {
+  reach: 'XC map distance_km on a wing preset at the selected hour or civil day peak. bearing_deg points along the best open direction. checked_km follows one line at the supplied pace up to the first issue or scan limit.',
+  suggest: 'Ranked tasks on a solar day from 03:00. optimizer_margin_m uses the search grid. robust_late_30m means the solver also found the task possible 30 minutes later. Check wind warnings with route.',
+  route: 'still_air applies forecast wind to average pace. ground uses achieved speeds. A linked schedule includes any launch climb and leg speeds. A positive land_by_margin_min is time left. assumed_arrival_utc lacks a supported timing check. Geometry scores the supplied line.',
+  median_w_star_mps: 'Median convective velocity scale in each compass sector. Larger values indicate stronger thermal development. The pilot’s climb depends on the wing and the core.',
+
   xc: 'Goal xc: the hours a flight could stay up, from a listed window on. The window says when to launch; good is the time to go far in: hours above 1 star that a flight from the window gets to, so weak air of two hours or more ends it; start and end also hold the weak hours. The run goes on when the wind at launch turns or drops, or the wind aloft only rules out taking off (see max_wind_750m), and ended_by says what ends it: daylight, a hazard, a limit, no lift, or hourly-forecast-ends (the data stops: the score is then a lower bound). score: the stars above 1, summed over the good hours, to compare days and launches; not a distance, and 0 is soarable but no day to go far. median_climb_mps is over the good hours. od_hours: hours of the run in which cumulus overdevelop. days_ranked: the best cross-country day first, on one model; today by what is left of it; days that score 0, are cut off, on an early look or on another model are left out: say why. A day cut off that already scores more than the first ranked is the better one so far: name it, and that its end is not read. No days_ranked: fewer than two mapped days to compare (always so for one asked day), or none of them whole and above 0: read each day\'s own xc. It is for the air at one place, not along the way.',
   stars: '0-5 in half stars: how good the hour is for thermal soaring (climb, top of lift, wind, cloud). Ridge soaring and calm student air need the wind, gust and climb figures instead.',
   day_stars: 'The best hour from 06:00 to 21:00 local, or "hazard" when any of those hours is a hazard hour: summary.stars_by_hour shows the window around it. A number can still have warning or caution hours (storm-ring and wind/gust cautions cap an hour without making it a hazard hour): always read summary.warning_hours, hazard_hours and caution_hours. An outlook day\'s stars are rounded to whole stars.',

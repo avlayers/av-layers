@@ -38,8 +38,19 @@ describe('question set', () => {
     const c = resolveCase(byId('dc-weekend'), monday);
     expect(checkCalls(c, [call('find', { lat: 38.9, lon: -77.04, radius_km: 160, date: '2027-01-02', days: 2 })])).toEqual({ tools: [], args: [] });
     expect(checkCalls(c, [call('find', { radius_km: 300, date: '2027-01-02', days: 2 }), call('find', { radius_km: 1 }, true)]).args).toEqual(['find.radius_km=300, want 100-200']);
+    expect(checkCalls(c, [call('find', {}, true)]).tools).toEqual(['no successful find']);
     expect(checkCalls(c, []).tools).toEqual(['did not call find']);
     expect(checkCalls(resolveCase(byId('glossary'), monday), [call('point', {})]).tools).toEqual(['called point']);
+  });
+
+  it('requires both locations and all four speed and time combinations even with extra calls', () => {
+    for (const id of ['plan-tour', 'plan-deadline']) {
+      const c = resolveCase(byId(id), monday);
+      const calls = c.reference_calls.map(([name, args]) => call(name, args));
+      expect(checkCalls(c, calls)).toEqual({ tools: [], args: [] });
+      const missing = calls.pop()!;
+      expect(checkCalls(c, [...calls, { ...missing, offCassette: ['miss'] }, { ...calls[0]!, args: { ...c.reference_calls[0]![1], model: 'auto' } }]).tools).toHaveLength(1);
+    }
   });
 
   it('only flags verdict words, so cautious answers reach the judge unchanged', () => {
@@ -73,6 +84,21 @@ describe('freeze', () => {
     await expect(freezeFetch(freeze, 'replay', reads)(`${api}/v1/models/gfs/runs/a/launches/8/1/9`)).rejects.toBeInstanceOf(OffCassette);
     expect(reads).toMatchObject({ count: 5, offCassette: ['/v1/models/icon/latest', '/v1/models/gfs/runs/a/launches/8/1/9'] });
     vi.unstubAllGlobals();
+  });
+
+  it('keeps negative XC responses and never backfills an optimizer or tile on replay', async () => {
+    const freeze = createFreeze(dir(), monday, api, 'https://app.test');
+    const reads = { count: 0, offCassette: [] as string[] };
+    const live = vi.fn(async () => Response.json({ title: 'xc-not-ready' }, { status: 404 }));
+    vi.stubGlobal('fetch', live);
+    try {
+      const root = api + '/v1/models/gfs/runs/a/';
+      const replay = freezeFetch(freeze, 'replay', reads);
+      await freezeFetch(freeze, 'record', reads)(root + 'xc/0/0/0');
+      expect((await replay(root + 'xc/0/0/0')).status).toBe(404);
+      for (const key of ['route-estimate?mode=auto', 'xc/3/1/1']) await expect(replay(root + key)).rejects.toBeInstanceOf(OffCassette);
+      expect(live).toHaveBeenCalledOnce();
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it('refuses a freeze made on another site release', () => {

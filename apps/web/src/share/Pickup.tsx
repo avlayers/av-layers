@@ -40,7 +40,7 @@ function routeEnd(): End | null {
       let hours = schedule.launchDwellS / 3600;
       for (let i = 0; i < schedule.legSpeeds.length; i++)
         hours += distance(points[i]!, points[i + 1]!) / schedule.legSpeeds[i]! / 3600;
-      return { at, t: S.t + hours, source: FORECAST };
+      return { at, t: S.t + hours, source: 'Landing, XC schedule' };
     }
     return { at, t: S.t + lengthOf(points) / speed / 3600, source: NO_WIND };
   }
