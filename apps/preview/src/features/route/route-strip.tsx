@@ -269,6 +269,7 @@ export function RouteStrip(props: StripProps) {
       }
     });
   }, [actions]);
+  const drawLabel = props.drawing ? 'Stop drawing' : 'Draw', drawGlyph = props.drawing ? 'close' : 'draw', drawSize = props.drawing ? 14 : 18;
   return (
     <section ref={stripRef} id="route-strip" class="route-strip glass" aria-label="Route" data-sheet={sheet}>
       <Grip sheet={sheet} opened={opened.current} onSheet={actions.sheet} />
@@ -326,7 +327,6 @@ export function RouteStrip(props: StripProps) {
           )
           : props.expired ? <div class="route-profile route-out-of-horizon" data-empty role="status">Forecast expired</div>
           : <div class="route-profile" data-empty aria-busy={props.loading}>{props.loading ? <span class="route-progress" data-run /> : null}</div>}
-        {props.drawing ? <button type="button" class="route-note" aria-label="Stop drawing" title="Stop drawing" onClick={actions.draw}><Glyph id="draw" width={28} height={28} /><Glyph id="close" width={12} height={12} /></button> : null}
         {mode !== 'wave' && shownSensitivity ? (
           <SensitivityRow
             profile={shownSensitivity} open={sheet !== 'peek'} scenarios={liveSensitivity ? props.sensitivity ?? null : null} stale={!liveSensitivity}
@@ -344,7 +344,7 @@ export function RouteStrip(props: StripProps) {
         </span>
         <span class="route-tools">
           <button type="button" class="route-tool route-touch" aria-label="Add turnpoints" title="Add turnpoints" aria-pressed={props.adding} data-highlight={props.firstRun && !props.adding ? '' : undefined} onClick={actions.add}><Glyph id="add-point" width={20} height={20} /></button>
-          <button type="button" class="route-tool route-wide" aria-label="Draw" title="Draw the route" aria-pressed={props.drawing} onClick={actions.draw}><Glyph id="draw" width={18} height={18} /></button>
+          <button type="button" class="route-tool route-wide" aria-label={drawLabel} title={drawLabel} aria-pressed={props.drawing} onClick={actions.draw}><Glyph id={drawGlyph} width={drawSize} height={drawSize} /></button>
           {!offlineFixture && <button type="button" class="route-tool" aria-label="3D view" title="3D view" disabled={!globeSpec} onClick={() => { if (globeSpec) openRouteSnowglobe(globeSpec); }}><Glyph id="snowglobe" width={19} height={19} /></button>}
           <Download start={start && `${start} ${tzAbbr}`} distance={length !== null ? distanceText(length, units) : ''} points={props.points} taskHeights={props.taskHeights} actions={actions} taskBlocked={props.taskBlocked} offlineSupported={props.offlineSupported ?? false} offline={props.offline ?? false} packable={props.packable ?? true} offlinePack={props.offlinePack ?? null} />
           <details id="route-more" class="pop route-menu" onToggle={event => setMenuOpen((event.currentTarget as HTMLDetailsElement).open)}>
@@ -357,7 +357,7 @@ export function RouteStrip(props: StripProps) {
                 <Tool glyph="loop" label="Loop" title="Close the loop" disabled={props.points.length < 2 || closed(props.points)} onClick={actions.closeLoop} />
                 <Tool glyph="reverse" label="Reverse" disabled={props.points.length < 2} onClick={actions.reverse} />
                 <Tool glyph="copy" label="Copy" title="Copy coordinates" onClick={() => copyCoordinates(props.points, actions)} />
-                <Tool glyph="draw" label="Draw" narrow onClick={actions.draw} />
+                <Tool glyph={drawGlyph} label={props.drawing ? 'Stop' : 'Draw'} title={drawLabel} pressed={props.drawing} narrow onClick={actions.draw} />
                 <Tool glyph="trash" label="Clear" danger onClick={actions.clear} />
               </div>
               {menuOpen ? <Recent actions={actions} units={units} /> : null}
@@ -716,9 +716,9 @@ function SensitivityRow({ profile, open, scenarios, stale, units, timeZone, coar
 }
 
 /** One route tool: its glyph over a one-word label. */
-function Tool({ glyph, label, title, disabled, narrow, danger, spin, onClick }: { glyph: GlyphId; label: string; title?: string; disabled?: boolean; narrow?: boolean; danger?: boolean; spin?: boolean; onClick(): void }) {
+function Tool({ glyph, label, title, disabled, narrow, danger, spin, pressed, onClick }: { glyph: GlyphId; label: string; title?: string; disabled?: boolean; narrow?: boolean; danger?: boolean; spin?: boolean; pressed?: boolean; onClick(): void }) {
   return (
-    <button type="button" class={narrow ? 'route-narrow' : undefined} data-danger={danger ? '' : undefined} aria-busy={spin ? 'true' : undefined} title={title ?? label} disabled={disabled} data-dismiss onClick={onClick}>
+    <button type="button" class={narrow ? 'route-narrow' : undefined} data-danger={danger ? '' : undefined} aria-pressed={pressed ? 'true' : undefined} aria-busy={spin ? 'true' : undefined} title={title ?? label} disabled={disabled} data-dismiss onClick={onClick}>
       <Glyph id={glyph} width={22} height={22} class={spin ? 'xc-spin' : undefined} /><span>{label}</span>
     </button>
   );

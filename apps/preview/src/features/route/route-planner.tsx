@@ -92,7 +92,7 @@ const parseSchedule = (pts: readonly Turnpoint[], b: RouteBriefing, fallbackRun:
 /** Opens the planner on `points` (at least two), drawing the route on the map and its strip into `host.root`. */
 function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fresh = false, briefing: RouteBriefing = {}, edits?: Edits, autoSuggestOnOpen = false): RoutePlanner & { edits(): Edits; seed(line: readonly Turnpoint[], launched: readonly Turnpoint[] | null): void } {
   const { view } = host.store;
-  const points = signal<readonly Turnpoint[]>(initial), speedKmh = signal(briefing.routeSpeed ?? readSpeed()), speedMode = signal<SpeedMode>(briefing.routeSpeed != null ? (briefing.routeSpeedMode ?? 'air') : readSpeedMode());
+  const points = signal<readonly Turnpoint[]>(initial), previewPoints = signal<readonly Turnpoint[] | null>(null), xcOpen = signal(false), speedKmh = signal(briefing.routeSpeed ?? readSpeed()), speedMode = signal<SpeedMode>(briefing.routeSpeed != null ? (briefing.routeSpeedMode ?? 'air') : readSpeedMode());
   const schedule = signal(parseSchedule(initial, briefing, view.intent.peek().requestedRun ?? null));
   const firstRun = signal(edits?.firstRun ?? (fresh && readStored(EDITED_KEY) !== '1'));
   const drawing = signal(false), adding = signal(false), profile = signal<RouteProfile | null>(null), loading = signal(false);
@@ -232,6 +232,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     map: host.map, theme: view.intent.value.theme, snap: host.snap,
     onPickup: () => { pendingAutoApply = false; },
     onEdit: next => commit(next),
+    onPreview: next => { previewPoints.value = next; },
     onForecast(index) {
       const point = points.peek()[index];
       if (!point) return;
@@ -263,6 +264,13 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     canUndo.value = true;
   }
 
+  const stepDown = (flag: typeof drawing, run: (done: () => void) => void) => {
+    if (adding.value) editor.aim(false);
+    if (drawing.value) editor.draw(false);
+    stepped = sheet.value;
+    flag.value = true; sheet.value = 'peek';
+    run(() => { flag.value = false; if (stepped !== null) sheet.value = stepped; stepped = null; });
+  };
   function commit(next: readonly Turnpoint[], edited = true, seed = false): void {
     if (next.length < 2) return;
     const kept = next.slice(0, MAX_TURNPOINTS);
@@ -380,17 +388,14 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       pendingAutoApply = false;
       if (adding.value) { editor.aim(false); return; }
       // The aim needs the map: the sheet steps down while adding and comes back after.
-      stepped = sheet.value;
-      adding.value = true; sheet.value = 'peek';
-      editor.aim(true, () => { adding.value = false; if (stepped !== null) sheet.value = stepped; stepped = null; });
+      stepDown(adding, done => editor.aim(true, done));
     },
     draw() {
       pendingAutoApply = false;
       if (drawing.value) { editor.draw(false); return; }
-      // The way out sits over the profile: it must show.
-      if (sheet.value === 'peek') sheet.value = 'half';
-      drawing.value = true;
-      editor.draw(true, () => { drawing.value = false; });
+      // Drawing needs the map: collapse the sheet and XC card while drawing and restore the sheet once done.
+      xcOpen.value = false;
+      stepDown(drawing, done => editor.draw(true, done));
     },
     closeLoop() { const p = points.value; if (p.length >= MAX_TURNPOINTS) full(); else if (p.length >= 2) commit([...p, p[0]!]); },
     reverse() { commit([...points.value].reverse()); },
@@ -793,25 +798,32 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
 
   // A restored route still offers Wing before its first estimate.
   if (!suggesting.peek()) void loadSuggestions().catch(() => {});
+  const fai = signal<ReturnType<typeof import('./route-xc-card').installXc> | null>(null);
+  void import('./route-xc-card').then(mod => {
+    if (!disposed) fai.value = mod.installXc(editor, points, previewPoints, complete, failed, view, flown, loading, speedKmh, stepHours, xcOpen, etaAt, arrivalCoverage);
+  }, () => {});
 
   const Strip = () => {
-    const offline = routeOffline.value, intent = view.intent.value;
+    const offline = routeOffline.value, intent = view.intent.value, Xc = fai.value;
     return (
-      <RouteStrip
-        points={points.value} profile={chart.value} verdict={score.value?.shown ?? null} current={!!profile.value} taskBlocked={taskBlocked.value} loading={loading.value} speedKmh={speedKmh.value} speedMode={activeSchedule.value.mode} sheet={sheet.value}
-        units={unitSystem.value} theme={intent.windgramTheme} airspace={AIRSPACE_TAG !== '' && intent.airspaceVisible} timeZone={timeZone.value} timeZoneFallback={routeZone.value.fallback}
-        drawing={drawing.value} adding={adding.value} firstRun={firstRun.value} canUndo={canUndo.value} actions={actions}
-        xc={suggestions.value} estimate={estimate.value} suggesting={suggesting.value} suggestedMode={pick.value?.applied === queryKey.value ? pick.value?.mode : null} xcPolar={xcPolar.value}
-        taskHeights={taskGround.value?.points === points.value ? taskGround.value.turnpointGround : undefined}
-        hours={hours.value} selectedFrame={msOf(start.value) === departureMs.value ? start.value : null} hourConditions={shownHourConditions.value}
-        sensitivity={sensitivity.value} canStepEarlier={canStep(-15)} canStepLater={canStep(15)}
-        hoursStale={!complete.value} expired={view.forecast.value.expired}
-        outOfHorizon={flown.value && !flown.value.covered ? flown.value : null}
-        mode={waveAvailable.value ? mode.value : 'xc'} waveAvailable={waveAvailable.value}
-        wave={waveAvailable.value ? { build: build.value, frameId: frame.value ?? start.value, baseUrl: apiBaseUrl } : undefined}
-        offline={offline} offlineSupported={packsSupported()} packable={routePackBounds(points.value) !== null}
-        offlinePack={offline ? packStates.value.get(ROUTE_PACK) ?? null : null} failed={failed.value} stepHours={stepHours.value}
-      />
+      <>
+        <RouteStrip
+          points={points.value} profile={chart.value} verdict={score.value?.shown ?? null} current={!!profile.value} taskBlocked={taskBlocked.value} loading={loading.value} speedKmh={speedKmh.value} speedMode={activeSchedule.value.mode} sheet={sheet.value}
+          units={unitSystem.value} theme={intent.windgramTheme} airspace={AIRSPACE_TAG !== '' && intent.airspaceVisible} timeZone={timeZone.value} timeZoneFallback={routeZone.value.fallback}
+          drawing={drawing.value} adding={adding.value} firstRun={firstRun.value} canUndo={canUndo.value} actions={actions}
+          xc={suggestions.value} estimate={estimate.value} suggesting={suggesting.value} suggestedMode={pick.value?.applied === queryKey.value ? pick.value?.mode : null} xcPolar={xcPolar.value}
+          taskHeights={taskGround.value?.points === points.value ? taskGround.value.turnpointGround : undefined}
+          hours={hours.value} selectedFrame={msOf(start.value) === departureMs.value ? start.value : null} hourConditions={shownHourConditions.value}
+          sensitivity={sensitivity.value} canStepEarlier={canStep(-15)} canStepLater={canStep(15)}
+          hoursStale={!complete.value} expired={view.forecast.value.expired}
+          outOfHorizon={flown.value && !flown.value.covered ? flown.value : null}
+          mode={waveAvailable.value ? mode.value : 'xc'} waveAvailable={waveAvailable.value}
+          wave={waveAvailable.value ? { build: build.value, frameId: frame.value ?? start.value, baseUrl: apiBaseUrl } : undefined}
+          offline={offline} offlineSupported={packsSupported()} packable={routePackBounds(points.value) !== null}
+          offlinePack={offline ? packStates.value.get(ROUTE_PACK) ?? null : null} failed={failed.value} stepHours={stepHours.value}
+        />
+        {Xc ? <Xc /> : null}
+      </>
     );
   };
   render(<Strip />, host.root);
@@ -877,6 +889,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     escape() {
       if (editor.cancel()) return true;
       if (editor.selected !== null) { editor.select(null); return true; }
+      if (xcOpen.value) { xcOpen.value = false; return true; }
       return false;
     },
     key(event) {
