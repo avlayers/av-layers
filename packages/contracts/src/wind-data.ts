@@ -1,7 +1,8 @@
 import * as z from './zod.ts';
 import { parseBoundedJson, ResourceLimitError } from './json.ts';
-import type { Grid } from './geometry.ts';
-import { STATUS_MASK, STATUS_NO_LIFT, type LayerId } from './layers.ts';
+import { nearerContributor, type Grid } from './geometry.ts';
+import type { SamplePlan } from './sample-reduction.ts';
+import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_VALID, type LayerId } from './layers.ts';
 
 export const WIND_HEIGHTS = [20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000] as const;
 export const WIND_MSL_HEIGHTS = [100, 250, 500, 750, 1000, 1500, 2000, 2500, 3000, 3500, 4500, 5500] as const;
@@ -163,6 +164,55 @@ export const fineCellOffset = (item: GridCell): number =>
 export function validFineTerrain(view: DataView, pos: number): boolean {
   const packed = view.getUint8(pos + FINE_CELL.packed);
   return (packed & ~(STATUS_MASK | FINE_CELL_OUTPUT)) === 0 && (packed & STATUS_MASK) !== STATUS_NO_LIFT && view.getUint8(pos + 9) === 0;
+}
+
+/** Distinct fine DEM tiles a point needs, in contributor order. */
+export function fineTerrainSlots(grid: Grid, plan: SamplePlan, mask: TileMask | null): number[] {
+  const slots: number[] = [];
+  for (const cell of plan.contributors) {
+    const slot = windSlot(grid, WIND_FINE_TILE_SIZE, mask, cell);
+    if (slot >= 0 && !slots.includes(slot)) slots.push(slot);
+  }
+  return slots;
+}
+
+interface FineTerrain {
+  readonly elevationM: number | null;
+  readonly status: 'valid' | 'outside-domain' | 'unavailable';
+  readonly interpolated: boolean;
+}
+
+/** Static fine DEM in m MSL. A masked donor permits nearest fallback. A missing tile withholds the sample. */
+export function sampleFineTerrain(
+  grid: Grid, plan: SamplePlan, mask: TileMask | null, tiles: ReadonlyMap<number, DataView>,
+  validCell: (view: DataView, pos: number) => boolean
+): FineTerrain | 'invalid' {
+  let nearest = plan.contributors[0]!, nearestPacked = STATUS_OUTSIDE, nearestM = 0;
+  let missing = false, blended = 0;
+  for (const cell of plan.contributors) {
+    const slot = windSlot(grid, WIND_FINE_TILE_SIZE, mask, cell);
+    let packed = STATUS_OUTSIDE, elevationM = 0;
+    if (slot >= 0) {
+      const view = tiles.get(slot);
+      if (!view) return { elevationM: null, status: 'unavailable', interpolated: false };
+      const pos = fineCellOffset(cell);
+      if (!validCell(view, pos)) return 'invalid';
+      packed = view.getUint8(pos + FINE_CELL.packed);
+      elevationM = view.getInt16(pos + FINE_CELL.terrain, true);
+    }
+    missing ||= (packed & STATUS_MASK) !== STATUS_VALID;
+    blended += elevationM * cell.weight;
+    if (cell === nearest || nearerContributor(cell.weight, cell.row, cell.column, nearest.weight, nearest.row, nearest.column)) {
+      nearest = cell;
+      nearestPacked = packed;
+      nearestM = elevationM;
+    }
+  }
+  const status = nearestPacked & STATUS_MASK;
+  if (!(nearestPacked & FINE_CELL_OUTPUT) || status === STATUS_OUTSIDE) return { elevationM: null, status: 'outside-domain', interpolated: false };
+  if (status !== STATUS_VALID) return { elevationM: null, status: 'unavailable', interpolated: false };
+  const interpolated = !missing && plan.contributors.length > 1;
+  return { elevationM: interpolated ? blended : nearestM, status: 'valid', interpolated };
 }
 
 /** True when a descriptor's fine and lift chunks are stored as byte planes. */

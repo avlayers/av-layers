@@ -44,7 +44,8 @@ Browser clients consume these contracts through
 - [sample-reduction.ts](src/sample-reduction.ts): interpolation, nearest-cell
   selection and sample flags.
 - [wind-data.ts](src/wind-data.ts) and [wind-series.ts](src/wind-series.ts)
-  cover binary map data and multi-hour downloads.
+  cover binary map data and multi-hour downloads. The API and point client
+  use the same fine terrain sample from verified map tiles in `wind-data.ts`.
 - [route-pack.ts](src/route-pack.ts) serves route previews.
   [route-weather.ts](src/route-weather.ts) groups the weather inputs for route searches.
 
