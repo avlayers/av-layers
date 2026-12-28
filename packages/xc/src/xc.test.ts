@@ -10,7 +10,7 @@ import { createChainEvaluator } from './leg-evaluator.ts';
 import {
   airspaceTilesAround, airspaceTilesForBox, buildMapDataXcLattice, computeRowInvDx, createXcAirspaceIndex, decodeAirspaceMvtTile,
   getLatticeMetricBasis, locateLatticePoint, selectSolarDayFrames, xcHazardInputs,
-  DIRS, solveXcGrid, solveXcOpenGrid, suggestXcRoutes, wingFromSpeedKmh, XC_POLAR_PRESETS, XC_SEVERE_ROUTE, XC_SEVERE_STORM,
+  DIRS, effectiveXcAirspeedMps, solveXcGrid, solveXcOpenGrid, suggestXcRoutes, wingFromSpeedKmh, XC_POLAR_PRESETS, XC_SEVERE_ROUTE, XC_SEVERE_STORM,
   type DecodedAirspaceTile, type MapDataChunkProvider, type XcFrameMeta, type XcLattice
 } from './index.ts';
 import {
@@ -143,8 +143,8 @@ describe('@av/xc space-time solver & task optimizer', () => {
     });
     // Metres clockwise from north. Both heading ties and the origin weight matter near the wall.
     expect(reach).toEqual([
-      149103, 75316, 90842, 93435, 98781, 149725, 176521, 198655,
-      206054, 184129, 173076, 135544, 132188, 116073, 136596, 136240
+      153430, 75316, 90842, 93435, 104674, 152837, 179633, 203327,
+      211700, 189937, 178925, 141305, 137254, 121948, 142381, 142037
     ]);
   });
 
@@ -1341,5 +1341,195 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const lowAirRes = suggestXcRoutes({ ...coarseLat, airspace: { maxAltitudeM: () => 1950 } }, { lat: -44.85, lon: 168.75, groundM: 1700 });
     expect(lowAirRes.routes).toHaveLength(0);
     expect(lowAirRes.summary.unflyableReason).toBe('hazard');
+  });
+
+  it('preserves pure-glide reach, in-cell final-glide bonuses, dead-air DP continuation, and blocked-ray truncation', () => {
+    const polar = XC_POLAR_PRESETS['pg-sport'];
+    const eastM = 4, westM = 12;
+    const uniformBasis = (cells: number, spacing: number) => ({
+      dFxEast: new Float32Array(cells).fill(1 / spacing),
+      dFyNorth: new Float32Array(cells).fill(1 / spacing),
+      dFyEast: new Float32Array(cells),
+      dFxNorth: new Float32Array(cells)
+    });
+    const sliceFrames = (lat: XcLattice, count: number): XcLattice => {
+      const cells = lat.columns * lat.rows;
+      return {
+        ...lat,
+        frames: lat.frames.slice(0, count),
+        ceilingM: lat.ceilingM.slice(0, count * cells),
+        climbMps: lat.climbMps.slice(0, count * cells),
+        windU: lat.windU.slice(0, count * cells),
+        windV: lat.windV.slice(0, count * cells),
+        hazard: lat.hazard.slice(0, count * cells),
+        unavailable: lat.unavailable.slice(0, count * cells),
+        daylight: lat.daylight.slice(0, count * cells)
+      };
+    };
+
+    // 1. Pure-glide (`glideOnly`) reach from dead-air high ground executes standalone glide and next-frame thermal continuation
+    const glideBase = sliceFrames(makeSyntheticLattice({ columns: 20, rows: 14, windU: 0, windV: 0, climbMps: 0, ceilingM: 2000 }), 2);
+    const gCols = glideBase.columns, gCells = gCols * glideBase.rows, gCenter = 7 * gCols + 4;
+    glideBase.covered.fill(1);
+    glideBase.land.fill(1);
+    glideBase.groundM.fill(600);
+    glideBase.crestM.fill(750);
+    const gSpacing = 4300;
+    const pureGlideLat: XcLattice = { ...glideBase, dxM: gSpacing, dyM: gSpacing, metricBasis: uniformBasis(gCells, gSpacing) };
+    const expectedPureGlideM = (1100 / polar.trimSinkMps) * (polar.trimSpeedKmh / 3.6);
+    const pureSolved = solveXcOpenGrid(pureGlideLat, polar);
+    expect(pureSolved.openM[gCenter]!).toBeCloseTo(expectedPureGlideM, -1);
+
+    // Dead-air high launch gliding east into lower-valley thermals on frame 1 picks up DP continuation
+    const glideToThermal: XcLattice = {
+      ...pureGlideLat,
+      groundM: pureGlideLat.groundM.slice(),
+      crestM: pureGlideLat.crestM.slice(),
+      ceilingM: pureGlideLat.ceilingM.slice().fill(2400),
+      climbMps: pureGlideLat.climbMps.slice()
+    };
+    for (let r = 0; r < glideBase.rows; r++) {
+      for (let c = 5; c < gCols; c++) {
+        const idx = r * gCols + c;
+        glideToThermal.groundM[idx] = 200;
+        glideToThermal.crestM[idx] = 250;
+        glideToThermal.climbMps[gCells + idx] = 2.0;
+      }
+    }
+    const launchGlideM = (1500 / polar.trimSinkMps) * (polar.trimSpeedKmh / 3.6);
+    let glideEastContM = 0;
+    solveXcOpenGrid(glideToThermal, polar, undefined, ({ dpNext }, f, cell) => {
+      if (f === 0 && cell === gCenter) glideEastContM = dpNext[cell * DIRS + eastM]!;
+      return 0;
+    });
+    expect(glideEastContM).toBeGreaterThan(launchGlideM + 15_000);
+
+    // 2. In-cell final-glide bonus returns `rawBonusM` (not `0`) when clear and stays strictly inside `dest`
+    const bonusBase = sliceFrames(makeSyntheticLattice({ columns: 8, rows: 8, windU: 0, windV: 0, climbMps: 1.8, ceilingM: 2600 }), 1);
+    const bCols = bonusBase.columns, bCells = bCols * bonusBase.rows, bCenter = 4 * bCols + 4;
+    bonusBase.covered.fill(1);
+    bonusBase.land.fill(1);
+    bonusBase.groundM.fill(600);
+    bonusBase.crestM.fill(750);
+    const bSpacing = 80_000;
+    const bonusLat: XcLattice = { ...bonusBase, dxM: bSpacing, dyM: bSpacing, metricBasis: uniformBasis(bCells, bSpacing) };
+    const stepGainM = Math.fround(effectiveXcAirspeedMps(polar, 1.8) * 3600);
+    const expectedBonusM = Math.min(8000, (2600 - 750 - 150 - 350) * polar.glideRatio * 0.45);
+    const bonusSolved = solveXcOpenGrid(bonusLat, polar);
+    expect(bonusSolved.openM[bCenter]! - stepGainM).toBeCloseTo(expectedBonusM, 0);
+
+    // 3. Terrain-blocked (mid-cell clearance loss) and hazard-blocked rays still return `lastLandOtherM` (never `null`)
+    const terrainGlide: XcLattice = { ...pureGlideLat, crestM: pureGlideLat.crestM.slice() };
+    terrainGlide.crestM[7 * gCols + 5] = 1500;
+    let terrainEastM = -1, terrainWestM = -1;
+    solveXcOpenGrid(terrainGlide, polar, undefined, ({ dpNext }, f, cell) => {
+      if (f === 0 && cell === gCenter) {
+        terrainEastM = dpNext[cell * DIRS + eastM]!;
+        terrainWestM = dpNext[cell * DIRS + westM]!;
+      }
+      return 0;
+    });
+    expect(terrainEastM).toBe(0);
+    expect(terrainWestM).toBeCloseTo(expectedPureGlideM, -1);
+
+    const hazardGlide: XcLattice = { ...pureGlideLat, hazard: pureGlideLat.hazard.slice() };
+    for (let f = 0; f < 2; f++) hazardGlide.hazard[f * gCells + 7 * gCols + 5] = 1;
+    let hazardEastM = -1, hazardWestM = -1;
+    solveXcOpenGrid(hazardGlide, polar, undefined, ({ dpNext }, f, cell) => {
+      if (f === 0 && cell === gCenter) {
+        hazardEastM = dpNext[cell * DIRS + eastM]!;
+        hazardWestM = dpNext[cell * DIRS + westM]!;
+      }
+      return 0;
+    });
+    expect(hazardEastM).toBe(0);
+    expect(hazardWestM).toBeCloseTo(expectedPureGlideM, -1);
+
+    // Thermal ray crossing dead-air column 5 into hazard/terrain wall along column 6 truncates to `lastLandOtherM` (~1.5 cells)
+    for (const blocker of ['terrain', 'hazard'] as const) {
+      const truncLat = sliceFrames(makeSyntheticLattice({ columns: 20, rows: 14, windU: 0, windV: 0, climbMps: 1.8, ceilingM: 2600 }), 1);
+      truncLat.covered.fill(1);
+      truncLat.land.fill(1);
+      truncLat.groundM.fill(600);
+      truncLat.crestM.fill(750);
+      for (let r = 0; r < truncLat.rows; r++) {
+        for (let c = 5; c <= 7; c++) truncLat.climbMps[r * gCols + c] = 0;
+        if (blocker === 'terrain') truncLat.crestM[r * gCols + 6] = 3000;
+        else truncLat.hazard[r * gCols + 6] = 1;
+      }
+      const metricTrunc: XcLattice = { ...truncLat, dxM: gSpacing, dyM: gSpacing, metricBasis: uniformBasis(gCells, gSpacing) };
+      let truncEastM = -1;
+      solveXcOpenGrid(metricTrunc, polar, undefined, ({ dpNext }, f, cell) => {
+        if (f === 0 && cell === gCenter) truncEastM = dpNext[cell * DIRS + eastM]!;
+        return 0;
+      });
+      expect(truncEastM).toBeGreaterThan(gSpacing);
+      expect(truncEastM).toBeLessThan(gSpacing * 2);
+    }
+
+    // 4. Thermal ray ending in a non-thermal cell on frame 0 retains `canContinue` DP continuation into frame 1
+    const contBase = sliceFrames(makeSyntheticLattice({ columns: 20, rows: 12, windU: 0, windV: 0, climbMps: 1.8, ceilingM: 2800 }), 2);
+    const cCols = contBase.columns, cCells = cCols * contBase.rows, cCenter = 6 * cCols + 4;
+    contBase.covered.fill(1);
+    contBase.land.fill(1);
+    contBase.groundM.fill(600);
+    contBase.crestM.fill(750);
+    // Frame 0 has dead air from col 8 onward (ray from col 4 glides ~5.7 cells and terminates in non-thermal col 10);
+    // Frame 1 turns thermals on across the entire grid.
+    for (let r = 0; r < contBase.rows; r++) {
+      for (let c = 8; c < cCols; c++) contBase.climbMps[r * cCols + c] = 0;
+    }
+    const contLat: XcLattice = { ...contBase, dxM: gSpacing, dyM: gSpacing, metricBasis: uniformBasis(cCells, gSpacing) };
+    let contEastM = 0;
+    solveXcOpenGrid(contLat, polar, undefined, ({ dpNext }, f, cell) => {
+      if (f === 0 && cell === cCenter) contEastM = dpNext[cell * DIRS + eastM]!;
+      return 0;
+    });
+    expect(contEastM).toBeGreaterThan(stepGainM + 20_000);
+
+    // 5. Final-glide bonus terminating over covered coastal ocean credits 0 m past the coastline
+    const coastBase = sliceFrames(makeSyntheticLattice({ columns: 14, rows: 20, windU: 0, windV: 0, climbMps: 1.8, ceilingM: 2600 }), 1);
+    const kCols = coastBase.columns, kCells = kCols * coastBase.rows, kCenter = 10 * kCols + 3;
+    coastBase.covered.fill(1);
+    coastBase.land.fill(1);
+    coastBase.groundM.fill(600);
+    coastBase.crestM.fill(750);
+    // Columns 10..13 are covered coastal ocean; east step from col 3 reaches coastal land col 9 (~8.67),
+    // and its +5.89 km bonus ray extends seaward into col 10 (ocean).
+    for (let r = 0; r < coastBase.rows; r++) {
+      for (let c = 10; c < kCols; c++) {
+        const idx = r * kCols + c;
+        coastBase.land[idx] = 0;
+        coastBase.groundM[idx] = 0;
+        coastBase.crestM[idx] = 0;
+      }
+    }
+    const coastLat: XcLattice = { ...coastBase, dxM: gSpacing, dyM: gSpacing, metricBasis: uniformBasis(kCells, gSpacing) };
+    let coastEastM = -1, coastSouthM = -1;
+    solveXcOpenGrid(coastLat, polar, undefined, ({ dpNext }, f, cell) => {
+      if (f === 0 && cell === kCenter) {
+        coastEastM = dpNext[cell * DIRS + eastM]!;
+        coastSouthM = dpNext[cell * DIRS + 8]!;
+      }
+      return 0;
+    });
+    expect(coastEastM).toBeCloseTo(stepGainM, 0);
+    expect(coastSouthM - stepGainM).toBeCloseTo(expectedBonusM, 0);
+
+    // 6. 3-hourly (`dtSec = 10_800`, `subSteps = 2`) dead-air frame 0 -> thermal frame 1 does not chain phantom double-glides
+    const baseMs = glideToThermal.frames[0]!.validMs;
+    const threeHourFrames: XcFrameMeta[] = [
+      { id: 'f000', validTime: new Date(baseMs).toISOString(), validMs: baseMs },
+      { id: 'f003', validTime: new Date(baseMs + 10_800_000).toISOString(), validMs: baseMs + 10_800_000 }
+    ];
+    const threeHourLat: XcLattice = { ...glideToThermal, frames: threeHourFrames };
+    let threeHourF0EastM = -1;
+    const threeHourSolved = solveXcOpenGrid(threeHourLat, polar, undefined, ({ dpNext }, f, cell) => {
+      if (f === 0 && cell === gCenter) threeHourF0EastM = dpNext[cell * DIRS + eastM]!;
+      return 0;
+    });
+    expect(threeHourF0EastM).toBeCloseTo(launchGlideM, -1);
+    expect(threeHourSolved.openM[gCenter]!).toBeCloseTo(launchGlideM, -1);
+    expect(threeHourSolved.openM[gCells + 7 * gCols + 5]!).toBeGreaterThan(25_000);
   });
 });
