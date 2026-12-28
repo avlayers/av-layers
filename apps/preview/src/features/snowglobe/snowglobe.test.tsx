@@ -12,6 +12,7 @@ import {
   parseSnowglobeSearch,
   resetSnowglobeState,
   setSnowglobeLiveUrlConfig,
+  setSnowglobeUrlFlushHook,
   snowglobe3D,
   snowglobeGlide,
   snowglobeOpen,
@@ -32,9 +33,9 @@ import {
   sunDirectionWorld,
   upgradeSnowglobeFrameProfile
 } from './snowglobe-data';
-import { SnowglobeRenderer } from './snowglobe-gl';
-import { parseCreditSegments } from './snowglobe-pins';
-import { buildSnowglobeSceneGeometry } from './snowglobe-scene';
+import { createSnowglobeGestures, SnowglobeRenderer, type SnowglobeAnchors } from './snowglobe-gl';
+import { createSnowglobePinDom, parseCreditSegments, syncSnowglobePins } from './snowglobe-pins';
+import { buildSnowglobeSceneGeometry, sampleWind3D } from './snowglobe-scene';
 import * as snowglobeTiles from './snowglobe-tiles';
 import { TERRAIN_GRID, type SnowglobeTerrain } from './snowglobe-tiles';
 
@@ -2300,5 +2301,433 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
       expect(txt).toContain('5★');
     });
     snowglobeGlide.value = null;
+  });
+
+  it('toggling satelliteVisible, satelliteSeason, or sitesVisible runs split effects with clearSatellite() without reloading DEM terrain or clearing framesCacheRef', async () => {
+    const terrain = makeSyntheticTerrain({ lat: 45.85, lon: 6.22 }, 1550, 480);
+    const loadTerrainSpy = vi.spyOn(snowglobeTiles, 'loadSnowglobeTerrain').mockResolvedValue(terrain);
+    const satCanvas1 = document.createElement('canvas');
+    satCanvas1.width = 64; satCanvas1.height = 64;
+    const satCanvas2 = document.createElement('canvas');
+    satCanvas2.width = 64; satCanvas2.height = 64;
+    const loadSatSpy = vi.spyOn(snowglobeTiles, 'loadSnowglobeSatellite').mockImplementation(async (_t, season, _iso, _mob, _sig, onUpdate) => {
+      onUpdate(season === 'q1' ? satCanvas2 : satCanvas1, [`Satellite ${season}`]);
+    });
+    const loadPoisSpy = vi.spyOn(snowglobeTiles, 'loadSnowglobeLaunchPois').mockImplementation(async (_t, _sig, _cat, sitesVisible) =>
+      sitesVisible
+        ? [{ name: 'Col de la Forclaz', shortName: 'Forclaz', lat: 45.84, lon: 6.21, eastM: -700, northM: -900, elevM: 1260 }]
+        : []
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(makeFakeWebGL2() as never);
+    const clearSatSpy = vi.spyOn(SnowglobeRenderer.prototype, 'clearSatellite');
+    const setSatSpy = vi.spyOn(SnowglobeRenderer.prototype, 'setSatelliteCanvas');
+
+    const base = fixtureBuild();
+    const build = {
+      ...base,
+      manifest: {
+        ...base.manifest,
+        layers: ['usable-lift-msl', 'thermal-velocity', 'surface-lcl-msl', 'wind-10m-u', 'wind-10m-v', 'sfc-temp-c'] as never
+      }
+    };
+    const frame0 = build.manifest.frames[0]!;
+    const cell = (value: number, support = 0) => ({ value, status: 'valid' as const, support, interpolated: false, surfaceId: 's0' });
+    const samples = vi.fn().mockImplementation(async (_b, req: { points: unknown[] }) => ({
+      points: req.points.map((_, index) => ({
+        index,
+        sample: {
+          frames: [{
+            id: frame0.id,
+            layers: {
+              'usable-lift-msl': cell(2100, 32), 'thermal-velocity': cell(2.1, 32),
+              'surface-lcl-msl': cell(2300, 32), 'wind-10m-u': cell(3.5), 'wind-10m-v': cell(1.2), 'sfc-temp-c': cell(15)
+            }
+          }]
+        }
+      }))
+    }));
+    const profile = vi.fn().mockResolvedValue({
+      frames: [{
+        id: frame0.id, validTime: frame0.validTime, intervalStart: frame0.intervalStart, intervalEnd: frame0.intervalEnd,
+        layers: { 'sfc-temp-c': cell(15) },
+        profile: {
+          status: 'valid', modelTerrainM: 1200, surfacePressureHpa: 880,
+          levels: [{ pressureHpa: 850, heightM: 1500, temperatureC: 9, dewPointC: 2, uWindMps: 4, vWindMps: 1, omegaPaS: 0 }]
+        }
+      }]
+    });
+
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    store.writer.intent({ units: 'metric', satelliteVisible: true, satelliteSeason: 'q3', sitesVisible: true });
+    store.writer.forecast({ build, selectedFrame: frame0.id, timeZone: 'Europe/Paris' });
+    store.writer.point({ open: true, at: { lat: 45.85, lon: 6.22 }, location: 'Montmin' });
+    const commands = {
+      selectLayer: vi.fn(), selectRidge: vi.fn(), prepareLayer: vi.fn(), hint: vi.fn(), setWind: vi.fn(),
+      showReticle: vi.fn(), toggleWeatherLayer: vi.fn(), prepareWeatherChannel: vi.fn(), selectReference: vi.fn(),
+      selectFrameId: vi.fn(), pointElsewhere: () => null, closePoint: vi.fn(), toggleSaved: vi.fn(),
+      retryPacks: vi.fn(), pointAction: vi.fn(), revealPoint: vi.fn()
+    } as unknown as PreviewCommands;
+
+    snowglobeOpen.value = true;
+    await act(async () => {
+      render(
+        <App store={store} commands={commands} services={{ api: { samples, profile } as never, mapSource: { baseUrl: 'http://localhost:8787', request: vi.fn() } as never }} />,
+        host
+      );
+    });
+    await vi.waitFor(() => {
+      expect(loadTerrainSpy).toHaveBeenCalledTimes(1);
+      expect(loadSatSpy).toHaveBeenCalledTimes(1);
+      expect(loadPoisSpy).toHaveBeenCalledTimes(1);
+      expect(samples).toHaveBeenCalledTimes(2);
+      expect(host.querySelector('#snowglobe-view .sg-credit')?.textContent).toContain('Satellite q3');
+    });
+
+    // 1. Disabling satellite calls clearSatellite(), clears credits, and does NOT reload terrain or clear framesCacheRef.
+    clearSatSpy.mockClear();
+    await act(async () => { store.writer.intent({ satelliteVisible: false }); });
+    await vi.waitFor(() => {
+      expect(clearSatSpy).toHaveBeenCalledTimes(1);
+      expect(host.querySelector('#snowglobe-view .sg-credit')?.textContent).not.toContain('Satellite q3');
+    });
+    expect(loadTerrainSpy).toHaveBeenCalledTimes(1);
+    expect(samples).toHaveBeenCalledTimes(2);
+    expect(satCanvas1.width).toBe(0);
+    expect(satCanvas1.height).toBe(0);
+
+    // 2. Re-enabling satellite with a new season loads satellite only (no terrain/forecast reload).
+    await act(async () => { store.writer.intent({ satelliteVisible: true, satelliteSeason: 'q1' }); });
+    await vi.waitFor(() => {
+      expect(loadSatSpy).toHaveBeenCalledTimes(2);
+      expect(setSatSpy).toHaveBeenLastCalledWith(satCanvas2);
+      expect(host.querySelector('#snowglobe-view .sg-credit')?.textContent).toContain('Satellite q1');
+    });
+    expect(loadTerrainSpy).toHaveBeenCalledTimes(1);
+    expect(samples).toHaveBeenCalledTimes(2);
+
+    // 3. Toggling sitesVisible reloads launch POIs only (no terrain/satellite/forecast reload).
+    await act(async () => { store.writer.intent({ sitesVisible: false }); });
+    await vi.waitFor(() => {
+      expect(loadPoisSpy).toHaveBeenCalledTimes(2);
+      expect(loadPoisSpy).toHaveBeenLastCalledWith(terrain, expect.any(AbortSignal), null, false);
+    });
+    expect(loadTerrainSpy).toHaveBeenCalledTimes(1);
+    expect(loadSatSpy).toHaveBeenCalledTimes(2);
+    expect(samples).toHaveBeenCalledTimes(2);
+  });
+
+  it('caches uniform locations in initGlResources(), rebuilds them on WebGL context restore, and releases buffers in clearSatellite() and destroy()', () => {
+    let progSeq = 0;
+    const getUniformCalls: Array<{ prog: { id: number }; name: string }> = [];
+    const uniform1fCalls: Array<{ loc: { progId: number; name: string }; val: number }> = [];
+    const uniformM4Calls: Array<{ loc: { progId: number; name: string } }> = [];
+
+    const gl = new Proxy({}, {
+      get: (_target, prop) => {
+        if (prop === 'createProgram') return () => ({ id: ++progSeq });
+        if (prop === 'getUniformLocation') {
+          return (prog: { id: number }, name: string) => {
+            getUniformCalls.push({ prog, name });
+            return { progId: prog.id, name };
+          };
+        }
+        if (prop === 'uniform1f') return (loc: { progId: number; name: string } | null, val: number) => { if (loc) uniform1fCalls.push({ loc, val }); };
+        if (prop === 'uniformMatrix4fv') return (loc: { progId: number; name: string } | null) => { if (loc) uniformM4Calls.push({ loc }); };
+        if (prop === 'getShaderParameter' || prop === 'getProgramParameter') return () => true;
+        if (prop === 'getExtension') return () => null;
+        if (typeof prop === 'string' && prop.startsWith('create')) return () => ({});
+        if (typeof prop === 'string' && prop === prop.toUpperCase()) return 1;
+        return () => {};
+      }
+    }) as unknown as WebGL2RenderingContext;
+
+    const canvas = document.createElement('canvas');
+    Object.defineProperty(canvas, 'clientWidth', { value: 640, configurable: true });
+    Object.defineProperty(canvas, 'clientHeight', { value: 480, configurable: true });
+    vi.spyOn(canvas, 'getContext').mockReturnValue(gl as never);
+
+    let rafQueue: FrameRequestCallback[] = [];
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(cb => { rafQueue.push(cb); return rafQueue.length; });
+    vi.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation(() => {});
+    const flushRaf = (now: number) => {
+      const cbs = rafQueue;
+      rafQueue = [];
+      for (const cb of cbs) cb(now);
+    };
+
+    const terrain = makeSyntheticTerrain();
+    const renderer = new SnowglobeRenderer(canvas, false);
+    const initCount = getUniformCalls.length;
+    expect(initCount).toBeGreaterThan(30);
+
+    const sat = document.createElement('canvas');
+    sat.width = 1280; sat.height = 1280;
+    renderer.setTerrain(terrain);
+    renderer.setSatelliteCanvas(sat);
+    renderer.start();
+
+    // Multiple render frames make ZERO additional gl.getUniformLocation() calls.
+    getUniformCalls.length = 0;
+    uniform1fCalls.length = 0;
+    flushRaf(100);
+    renderer.wake();
+    flushRaf(116);
+    expect(getUniformCalls).toHaveLength(0);
+    expect(uniform1fCalls.some(c => c.loc.name === 'uSatReady' && c.val === 1)).toBe(true);
+    const preRestoreProgIds = new Set(uniformM4Calls.map(c => c.loc.progId));
+    expect(Math.max(...preRestoreProgIds)).toBeLessThanOrEqual(6);
+
+    // WebGL context lost + restored rebuilds programs and uniform location cache with fresh post-restore locations.
+    const lostEv = new Event('webglcontextlost', { cancelable: true });
+    canvas.dispatchEvent(lostEv);
+    expect(lostEv.defaultPrevented).toBe(true);
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    expect(getUniformCalls.length).toBe(initCount);
+
+    uniform1fCalls.length = 0;
+    uniformM4Calls.length = 0;
+    flushRaf(150);
+    expect(uniformM4Calls.length).toBeGreaterThan(0);
+    for (const call of uniformM4Calls) expect(call.loc.progId).toBeGreaterThan(6);
+    expect(uniform1fCalls.some(c => c.loc.name === 'uSatReady' && c.val === 1)).toBe(true);
+
+    // clearSatellite() resets uSatReady to 0 and shrinks/releases satSource.
+    renderer.clearSatellite();
+    expect(sat.width).toBe(0);
+    expect(sat.height).toBe(0);
+    uniform1fCalls.length = 0;
+    flushRaf(170);
+    expect(uniform1fCalls.some(c => c.loc.name === 'uSatReady' && c.val === 0)).toBe(true);
+
+    // destroy() shrinks/releases satSource and zeroes large typed-array scratch buffers.
+    const sat2 = document.createElement('canvas');
+    sat2.width = 1280; sat2.height = 1280;
+    renderer.setSatelliteCanvas(sat2);
+    renderer.destroy();
+    expect(sat2.width).toBe(0);
+    expect(sat2.height).toBe(0);
+    expect(canvas.width).toBe(1);
+    expect(canvas.height).toBe(1);
+    expect((renderer as unknown as { streamScratch: Float32Array }).streamScratch.length).toBe(0);
+  });
+
+  it('skips onAnchors() on idle camera wind frames, invalidates on anchor inputs, and avoids redundant DOM mutations in syncSnowglobePins()', () => {
+    const canvas = document.createElement('canvas');
+    let cssW = 800;
+    const cssH = 600;
+    Object.defineProperty(canvas, 'clientWidth', { get: () => cssW, configurable: true });
+    Object.defineProperty(canvas, 'clientHeight', { get: () => cssH, configurable: true });
+    vi.spyOn(canvas, 'getContext').mockReturnValue(makeFakeWebGL2() as never);
+
+    let rafQueue: FrameRequestCallback[] = [];
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(cb => { rafQueue.push(cb); return rafQueue.length; });
+    vi.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation(() => {});
+    const flushRaf = (now: number) => {
+      const cbs = rafQueue;
+      rafQueue = [];
+      for (const cb of cbs) cb(now);
+    };
+
+    const onAnchors = vi.fn<(a: SnowglobeAnchors) => void>();
+    const terrain = makeSyntheticTerrain();
+    const frame = buildSnowglobeFrameData('f00', Date.UTC(2026, 5, 20, 12, 0), terrain, null, {
+      id: 'f00', validTime: '2026-06-20T12:00:00Z', intervalStart: '2026-06-20T12:00:00Z', intervalEnd: '2026-06-20T13:00:00Z',
+      layers: {},
+      profile: {
+        status: 'valid', modelTerrainM: 880, surfacePressureHpa: 910,
+        levels: [
+          { pressureHpa: 900, heightM: 920, temperatureC: 15, dewPointC: 6, uWindMps: 4.5, vWindMps: 1.5, omegaPaS: 0 },
+          { pressureHpa: 820, heightM: 1750, temperatureC: 8, dewPointC: 2, uWindMps: 6.5, vWindMps: 2.0, omegaPaS: 0 }
+        ]
+      }
+    } as never, null, true);
+    const spatialFrame = { ...frame, spatialReady: true };
+
+    const renderer = new SnowglobeRenderer(canvas, false, onAnchors);
+    renderer.setTerrain(terrain);
+    renderer.setFrame(spatialFrame, [0.3, 0.7, -0.5, 45]);
+    renderer.start();
+
+    // Frame 1 emits anchors; subsequent idle wind-animation frames skip onAnchors().
+    flushRaf(100);
+    expect(onAnchors).toHaveBeenCalledTimes(1);
+    flushRaf(116);
+    flushRaf(132);
+    flushRaf(148);
+    expect(onAnchors).toHaveBeenCalledTimes(1);
+
+    // Camera orbit invalidates and re-emits anchors.
+    renderer.orbitBy(0.1, 0);
+    flushRaf(164);
+    expect(onAnchors).toHaveBeenCalledTimes(2);
+    flushRaf(180);
+    expect(onAnchors).toHaveBeenCalledTimes(2);
+
+    // Viewport resize invalidates.
+    cssW = 900;
+    renderer.wake();
+    flushRaf(196);
+    expect(onAnchors).toHaveBeenCalledTimes(3);
+
+    // Head clearance, credit cutout, and layer toggles each invalidate.
+    renderer.setHeadClearancePx(130);
+    flushRaf(212);
+    expect(onAnchors).toHaveBeenCalledTimes(4);
+
+    renderer.setCreditCutout(420, 560);
+    flushRaf(228);
+    expect(onAnchors).toHaveBeenCalledTimes(5);
+
+    renderer.setLayers({ lift: true, clouds: true, wind: false, ridge: false, imperial: false });
+    flushRaf(244);
+    expect(onAnchors).toHaveBeenCalledTimes(6);
+
+    // syncSnowglobePins() performs zero redundant DOM writes when called again with identical anchors.
+    const pinDom = createSnowglobePinDom();
+    const rungEl = document.createElement('div');
+    rungEl.append(document.createElement('i'), document.createElement('span'));
+    pinDom.rungs[0] = rungEl;
+    const tpEl = document.createElement('button');
+    pinDom.turnpoints[0] = tpEl;
+    const sampleAnchors: SnowglobeAnchors = {
+      lift: null, lcl: null, glideArrival: null, valleyLz: null, airspaces: [], pois: [],
+      turnpoints: [{ idx: 0, label: 'TP1', active: true, x: 240, y: 180 }],
+      windRungs: [{ key: 'r0', x: 310, y: 220, altitudeM: 1500, u: 5, v: 2, speedMps: 5.4, tier: 'white' }],
+      compass: [
+        { label: 'N', x: 100, y: 100, visible: true },
+        { label: 'E', x: 200, y: 100, visible: false },
+        { label: 'S', x: 300, y: 100, visible: false },
+        { label: 'W', x: 400, y: 100, visible: false }
+      ]
+    };
+    syncSnowglobePins(pinDom, sampleAnchors, 'metric', []);
+    const rungStyleSpy = vi.spyOn(rungEl.style, 'setProperty');
+    const tpAttrSpy = vi.spyOn(tpEl, 'setAttribute');
+    syncSnowglobePins(pinDom, sampleAnchors, 'metric', []);
+    expect(rungStyleSpy).not.toHaveBeenCalled();
+    expect(tpAttrSpy).not.toHaveBeenCalled();
+
+    renderer.destroy();
+  });
+
+  it('sameFocusMeta() detects per-level pointLevels value updates with identical length and rebuilds 3D wind rungs', () => {
+    const bufferDataSpy = vi.fn();
+    const gl = new Proxy({}, {
+      get: (_target, prop) => {
+        if (prop === 'bufferData') return bufferDataSpy;
+        if (prop === 'getShaderParameter' || prop === 'getProgramParameter') return () => true;
+        if (prop === 'getExtension') return () => null;
+        if (typeof prop === 'string' && prop.startsWith('create')) return () => ({});
+        if (typeof prop === 'string' && prop === prop.toUpperCase()) return 1;
+        return () => {};
+      }
+    }) as unknown as WebGL2RenderingContext;
+
+    const canvas = document.createElement('canvas');
+    Object.defineProperty(canvas, 'clientWidth', { value: 800, configurable: true });
+    Object.defineProperty(canvas, 'clientHeight', { value: 600, configurable: true });
+    vi.spyOn(canvas, 'getContext').mockReturnValue(gl as never);
+    const rafQueue: FrameRequestCallback[] = [];
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(cb => { rafQueue.push(cb); return rafQueue.length; });
+    vi.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation(() => {});
+    const flushRaf = (now: number) => { for (const cb of rafQueue.splice(0)) cb(now); };
+
+    let lastAnchors: SnowglobeAnchors | null = null;
+    const terrain = makeSyntheticTerrain();
+    const frame = buildSnowglobeFrameData('f00', Date.UTC(2026, 5, 20, 12, 0), terrain, null, undefined, null, true);
+    const renderer = new SnowglobeRenderer(canvas, false, a => { lastAnchors = a; });
+    renderer.setTerrain(terrain);
+    renderer.setFrame(frame, [0.3, 0.7, -0.5, 45]);
+    renderer.start();
+
+    const baseLevels = [
+      { heightM: 920, u: 3.0, v: 1.0, w: 0, rh: 40, tempC: 14, pressureHpa: 900 },
+      { heightM: 1850, u: 4.0, v: 1.5, w: 0, rh: 50, tempC: 8, pressureHpa: 820 }
+    ];
+    renderer.setPointFocus({ eastM: 0, northM: 0, liftMslM: 1850, pointLevels: baseLevels, animate: false });
+    flushRaf(100);
+    const initialRungs = (lastAnchors as SnowglobeAnchors | null)?.windRungs ?? [];
+    expect(initialRungs.length).toBeGreaterThan(0);
+
+    // Passing a fresh array with identical level values skips rebuildBeaconLines().
+    bufferDataSpy.mockClear();
+    renderer.setPointFocus({
+      eastM: 0, northM: 0, liftMslM: 1850,
+      pointLevels: baseLevels.map(l => ({ ...l })),
+      animate: false
+    });
+    expect(bufferDataSpy).not.toHaveBeenCalled();
+
+    // Passing the SAME length (2) with updated wind values triggers rebuildBeaconLines() and updates wind rungs!
+    const updatedLevels = [
+      { heightM: 920, u: 11.0, v: -4.0, w: 0, rh: 40, tempC: 14, pressureHpa: 900 },
+      { heightM: 1850, u: 13.0, v: -5.0, w: 0, rh: 50, tempC: 8, pressureHpa: 820 }
+    ];
+    renderer.setPointFocus({ eastM: 0, northM: 0, liftMslM: 1850, pointLevels: updatedLevels, animate: false });
+    expect(bufferDataSpy).toHaveBeenCalled();
+    flushRaf(116);
+    const updatedRungs = (lastAnchors as SnowglobeAnchors | null)?.windRungs ?? [];
+    expect(updatedRungs.length).toBeGreaterThan(0);
+    expect(updatedRungs[0]!.speedMps).toBeGreaterThan(10);
+
+    renderer.destroy();
+  });
+
+  it('guards setPointerCapture failures, matches sampleWind3D scratch parity, and supports explicit setSnowglobeUrlFlushHook()', () => {
+    // 1. setPointerCapture throwing NotFoundError must not abort pointer tracking / orbit / settle.
+    const canvas = document.createElement('canvas');
+    canvas.setPointerCapture = vi.fn(() => { throw new DOMException('Invalid pointer', 'NotFoundError'); });
+    const rendererStub = {
+      orbitBy: vi.fn(), zoomBy: vi.fn(), clearHover: vi.fn(), updateHover: vi.fn(), pickTerrain: vi.fn()
+    } as unknown as SnowglobeRenderer;
+    const onCameraSettled = vi.fn();
+    const onTerrainTap = vi.fn();
+    const gestures = createSnowglobeGestures(() => canvas, () => rendererStub, () => ({ onCameraSettled, onTerrainTap }));
+
+    expect(() => {
+      gestures.onPointerDown({ pointerId: 7, clientX: 100, clientY: 100 } as PointerEvent);
+      gestures.onPointerMove({ pointerId: 7, clientX: 140, clientY: 115, pointerType: 'mouse' } as PointerEvent);
+      gestures.onPointerUp({ pointerId: 7, clientX: 140, clientY: 115, type: 'pointerup' } as PointerEvent);
+    }).not.toThrow();
+    expect(rendererStub.orbitBy).toHaveBeenCalled();
+    expect(onCameraSettled).toHaveBeenCalledTimes(1);
+
+    // 2. sampleWind3D scratch output parameter reuses target tuple and matches allocating call.
+    const terrain = makeSyntheticTerrain();
+    const frame = buildSnowglobeFrameData('f00', Date.UTC(2026, 5, 20, 12, 0), terrain, null, {
+      id: 'f00', validTime: '2026-06-20T12:00:00Z', intervalStart: '2026-06-20T12:00:00Z', intervalEnd: '2026-06-20T13:00:00Z',
+      layers: {},
+      profile: {
+        status: 'valid', modelTerrainM: 880, surfacePressureHpa: 910,
+        levels: [
+          { pressureHpa: 900, heightM: 920, temperatureC: 15, dewPointC: 6, uWindMps: 4.5, vWindMps: 1.5, omegaPaS: -0.2 },
+          { pressureHpa: 800, heightM: 1950, temperatureC: 7, dewPointC: 1, uWindMps: 8.5, vWindMps: -2.0, omegaPaS: 0.1 }
+        ]
+      }
+    } as never, {
+      windValid: true,
+      u10: new Float32Array(16).fill(3.2), v10: new Float32Array(16).fill(1.1),
+      gust10: new Float32Array(16).fill(5.0), hasGustLayer: true,
+      uBl: new Float32Array(16).fill(5.4), vBl: new Float32Array(16).fill(-0.8),
+      coverTotal: new Float32Array(16), coverMid: new Float32Array(16), coverHigh: new Float32Array(16),
+      hasMidLayer: false, hasHighLayer: false, tempC: new Float32Array(16).fill(14), dewC: new Float32Array(16).fill(6)
+    }, true);
+    const scratch: [number, number, number] = [0, 0, 0];
+    for (const mslM of [900, 1400, 2600]) {
+      const alloc = sampleWind3D(frame, 1200, -800, mslM, 880);
+      const reused = sampleWind3D(frame, 1200, -800, mslM, 880, scratch);
+      expect(reused).toBe(scratch);
+      expect(reused).toEqual(alloc);
+    }
+
+    // 3. Explicit setSnowglobeUrlFlushHook() controls when &3d=1 is flushed to window.location.
+    window.history.replaceState(null, '', '/?lat=45.85&lon=6.22&z=12');
+    let deferredFlush: (() => void) | null = null;
+    setSnowglobeUrlFlushHook(flush => { deferredFlush = flush; });
+    snowglobeOpen.value = true;
+    expect(deferredFlush).not.toBeNull();
+    expect(window.location.search).toBe('?lat=45.85&lon=6.22&z=12');
+    deferredFlush!();
+    expect(window.location.search).toContain('3d=1');
   });
 });
