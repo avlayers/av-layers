@@ -2,7 +2,7 @@ import { ApiError, copyFieldChunk, placeTiles, tileCellsForBounds, validateField
 import { seriesMatchesBuild } from '@av/client/series';
 import { prepareGridGeometry, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { STATUS_OUTSIDE, type LayerId } from '@av/contracts/layers';
-import { decodeTileMask, FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, fieldKind, fieldLayout, fieldLevelOffsets, type FrameLayout } from '@av/contracts/wind-data';
+import { decodeTileMask, FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, WIND_INDEX_ENTRIES, WIND_SPAN_MAX_TILES, fieldKind, fieldLayout, fieldLevelOffsets, type FrameLayout } from '@av/contracts/wind-data';
 import { untransposeSeriesWindow, type WindSeriesLayout } from '@av/contracts/wind-series';
 import type { LaunchClient } from './upstream.ts';
 
@@ -118,6 +118,25 @@ async function pool(tasks: ReadonlyArray<() => Promise<void>>): Promise<void> {
   await Promise.all(Array.from({ length: Math.min(PARALLEL, tasks.length) }, async () => { while (next < tasks.length) await tasks[next++]!(); }));
 }
 
+/**
+ * Groups each item's tile `slots` into contiguous `framePack` spans that stay inside one `WIND_INDEX_ENTRIES`-tile
+ * shard page and at most `WIND_SPAN_MAX_TILES` tiles each. @internal
+ */
+export function framePackSpans<T extends { readonly first: number }>(items: Iterable<readonly [T, Iterable<number>]>): Array<{ plan: T; slots: number[] }> {
+  const spans: Array<{ plan: T; slots: number[] }> = [];
+  for (const [item, wanted] of items) {
+    const sorted = [...wanted].sort((a, b) => a - b);
+    for (const slot of sorted) {
+      const last = spans.at(-1);
+      if (last && last.plan === item && last.slots.at(-1) === slot - 1
+        && Math.floor((item.first + slot) / WIND_INDEX_ENTRIES) === Math.floor((item.first + last.slots[0]!) / WIND_INDEX_ENTRIES)
+        && last.slots.length < WIND_SPAN_MAX_TILES) last.slots.push(slot);
+      else spans.push({ plan: item, slots: [slot] });
+    }
+  }
+  return spans;
+}
+
 /** 404 or 400: this copy or this API lacks the pack, so the frame packs may still hold it. Anything else leaves the hours unread. */
 const absent = (error: unknown) => error instanceof ApiError && (error.status === 404 || error.status === 400);
 
@@ -204,15 +223,7 @@ export async function readFields(api: LaunchClient, build: PinnedBuild, asks: re
     }
   }));
   await pool([...fallback].map(([frame, items]) => async () => {
-    const spans: Array<{ plan: Plan; slots: number[] }> = [];
-    for (const [item, wanted] of items) {
-      const sorted = [...wanted].sort((a, b) => a - b);
-      for (const slot of sorted) {
-        const last = spans.at(-1);
-        if (last && last.plan === item && last.slots.at(-1) === slot - 1) last.slots.push(slot);
-        else spans.push({ plan: item, slots: [slot] });
-      }
-    }
+    const spans = framePackSpans(items);
     const tiles = spans.reduce((sum, span) => sum + span.slots.length, 0);
     let body: Uint8Array | null;
     try {
