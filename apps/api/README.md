@@ -55,7 +55,7 @@ Errors are `application/problem+json`. `title` holds a stable code.
 |---|---|---|
 | 400 | `invalid-parameter`, `invalid-query`, `invalid-tile` | Correct the request. `detail` names the fault |
 | 404 | `not-retained` | Ask for the latest build |
-| 404 | `launches-not-ready`, `xc-not-ready` | Try again later |
+| 404 | `launches-not-ready`, `xc-not-ready`, `unknown-resource` from `/series` | Try again later |
 | 404 | `no-launches`, `no-xc`, `no-tile`, `outside-domain` | There is nothing at this place |
 | 404 | `not-kept` | The history has no such build |
 | 404 | `not-found`, `unknown-*` | Correct the path |

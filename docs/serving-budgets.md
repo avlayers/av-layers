@@ -24,8 +24,9 @@ The [replay](research/worker-memory.md) measured a small working set.
 ## At the limit
 
 - **Full pool or queue, or a missed deadline:** 503, uncached. Clients retry.
-- **Rate limit per address:** 429. Every request that reaches the Worker counts, also one
-  that its cache answers. The Worker settings hold the numbers.
+- **Rate limit per address:** 429, on every route for forecast data, also when the Worker's
+  cache answers. Catalog, manifests and ridge tiles have none. The Worker settings hold the
+  numbers.
 - **Large answers:** JSON stops at 1 MiB. Profiles come in pages; `maxProfileFrames` gives
   their size.
 - **Suggested tasks** read the [compact XC inputs](operations.md#xc-file), then the

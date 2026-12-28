@@ -17,14 +17,15 @@ pnpm --filter @av/tiles dev
 
 ## Environment presets
 
-A tile comes from the first row that is configured and covers it. Within a row the
-first variable that is set decides, and MapTiler also backs up Mapbox.
+The whole-world row is required; without it the others stay off. A tile comes from the
+first row that is configured and covers it. Within a row the first variable that is set
+decides, and MapTiler also backs up Mapbox.
 
 | Source | Variables |
 |---|---|
 | Seasons, when the mode asks for one | `SATELLITE_SEASONAL_URL` with `SATELLITE_SEASONAL_KEY`, `CDSE_WMTS_INSTANCE_ID`, `AV_SEASONAL_PRESET=open` |
 | New Zealand | `LINZ_API_KEY` |
-| Switzerland, France, United States | `AV_REGIONAL_ORTHO`: `on` (the default beside a LINZ key), `linz-only` or `off` |
+| Switzerland, France, United States | `AV_REGIONAL_ORTHO`: `on` (the default beside a LINZ key), `linz-only`, or `off`, which drops New Zealand too |
 | Whole world | `SATELLITE_TILE_URL` with `SATELLITE_API_KEY`, `MAPBOX_ACCESS_TOKEN`, `MAPTILER_API_KEY`. Local development ends at ArcGIS World Imagery |
 
 `AV_ALLOWED_ORIGINS` lists the sites that may load tiles. The deploy workflow passes

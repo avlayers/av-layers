@@ -90,12 +90,12 @@ change one, follow [the cutover](extensions.md#change-an-on-disk-format-or-descr
 ### Historical archive format (`windy-av-archive`)
 
 [`@av/archive`](../apps/archive/README.md) writes each object once into a bucket of its own, as
-JSON, most of it compressed with Zstandard. The manifest in a folder describes its files.
+JSON, most of it compressed with Zstandard; the WRF grids are binary. The manifest in a folder describes its files.
 
 | Objects | Key |
 |---|---|
 | Ledger of publications | `ledger/v1/{env}/{model}/segments/{epoch}-{firstSeq}-{lastSeq}.json` |
-| Builds archived, builds lost | `ledger/v1/{env}/{model}/confirmed/{epoch}-{seq}-{buildId}.json`, `…/lost/{buildId}.json` |
+| Activations checked live, builds lost | `ledger/v1/{env}/{model}/confirmed/{epoch}-{seq}-{buildId}.json`, `…/lost/{buildId}.json` |
 | Points of a build | `runs/{env}/{model}/{buildId}/{generationHash}/` |
 | Native profiles | `profiles/v1/{env}/{model}/{buildId}/gen-{generationHash}/` |
 | Regional WRF grids | `grids/v1/{env}/{model}/{buildId}/`, `assets/{coverage,terrain}/{hash}/` |

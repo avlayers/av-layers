@@ -15,5 +15,6 @@ The [scheduled workflow](../../docs/operations.md#forecast-archive) serializes r
 by environment; do the same by hand.
 
 [Data](../../docs/data.md#historical-archive-format-windy-av-archive) describes the
-format. The package sits outside the producer hash, so a change here leaves the
-identity of forecasts alone.
+format. The package sits outside the producer hash, so a source change here leaves
+the identity of forecasts alone. A new dependency does not, because the recipe
+includes the lockfile.

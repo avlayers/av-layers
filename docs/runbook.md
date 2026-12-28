@@ -4,6 +4,8 @@ What to do when production breaks. [Operations](operations.md) has the details.
 
 ## The app is broken after a deploy
 
+The summary of the deploy run names the Worker and Pages versions `before` and `after` it.
+
 1. Revert the bad commit on `main`. That redeploys the app and the API together.
 2. If the app can't wait, open Cloudflare **Workers & Pages → the Pages project → Deployments**
    and choose **Rollback** on the last good one. The next Deploy run replaces it, from a push, by
@@ -48,11 +50,12 @@ once the fault is fixed.
    gh run view RUN_ID --log-failed
    ```
 
-2. If its `failure.json` says `unconfirmed`, [resume it](operations.md#resume-a-build):
+2. If its `failure.json` says `unconfirmed`, [resume it](operations.md#resume-a-build), with
+   `-f allow-same-cycle=true` if the run had it:
 
    ```sh
    gh workflow run forecast.yml --ref main -f environment=production -f model=gfs \
-     -f resume-run-id=RUN_ID    # and -f allow-same-cycle=true if the run had it
+     -f resume-run-id=RUN_ID
    ```
 
 3. Otherwise start a new build, also for a WRF model that av-wrf has published. Without `cycle` it
@@ -135,8 +138,8 @@ gh workflow run maintenance.yml --ref main -f environment=production -f model=gf
 ```
 
 The next newer cycle publishes over it, so if code caused the fault, revert that before then. To
-build the withdrawn cycle again after the fix, add `-f allow-same-cycle=true`. Without it the run
-skips and stays green.
+build the withdrawn cycle again after the fix, [start a new build](#a-model-is-stale-or-missing)
+with `-f cycle=CYCLE -f allow-same-cycle=true`. Without the flag the run skips and stays green.
 
 ## Launch weeks
 

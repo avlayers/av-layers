@@ -34,11 +34,12 @@ source is ready, and av-wrf [announces its own runs](extensions.md#publish-an-ex
   files differ from those served.
 - **Publication:** after every receipt checks out, the job probes the API with the new
   build, swaps the model's pointer and checks the live answer. If two fresh reads then find
-  the same fault, it puts the previous build back. The run stays failed, and `serving.json`
-  shows both.
+  the same damaged content, it puts the previous build back. After any other failure, such
+  as a missing file, the new build stays live: [roll back](#roll-back-or-clean-up) by hand.
+  The run fails either way, and `recovery` in `serving.json` shows what was put back.
 - **Retry:** `gh run rerun RUN_ID --failed` keeps finished shards for 3 hours after the plan.
-- **Retention:** a build serves for 2 days and is deleted after 3. Terrain, coverage and
-  pointers stay.
+- **Retention:** a build serves for 2 days. The model's next publication then deletes it,
+  and R2 whatever is left after 3. Terrain, coverage and pointers stay.
 
 ### Resume a build
 
@@ -55,14 +56,16 @@ otherwise start a new build. If publication stopped on a reader digest, deploy t
 
 ## Files after publication
 
-A published forecast starts `forecast-series.yml`, which derives the files below from it. A
-file that exists is skipped, and files of builds that the pointer no longer retains are
-removed. Until a file lands, its route answers 404. A run that fails, passes 90 min, or gives
-way to newer runs leaves files missing. Start it again:
+A published forecast starts `forecast-series.yml`, which derives the files below from it and
+skips those that exist. Launch and XC files stay while the pointer retains their build.
+Series copies and route inputs stay only for the latest build and the one before.
+
+Until a file lands, its route answers 404. A run that fails, runs out of time, or gives way
+to newer runs leaves files missing. Start it again, after a rollback to an older build with
+`-f build-id=BUILD_ID`:
 
 ```sh
-gh workflow run forecast-series.yml --ref main -f environment=production -f model=gfs \
-  -f build-id=BUILD_ID    # without it, the latest build
+gh workflow run forecast-series.yml --ref main -f environment=production -f model=gfs
 ```
 
 After you retire a model, delete its folder under each of `series/v1/`, `launches/v1/`,
@@ -98,7 +101,7 @@ The same job writes compact inputs for suggested tasks to `route-weather/v1/`. I
 `unsupported layout` or `unsupported inputs`, it wrote no copy: check the model's grid,
 horizon, fields and terrain. `AV_ROUTE_WEATHER` lists the models whose copies the API reads,
 `*` for all. Clear it to go back to the slower readers. After a wrong answer, also raise the
-version of the route estimate cache in that deployment.
+number in `route-estimate-v7`, the cache key of the API.
 
 ### Lift map delivery
 
@@ -154,7 +157,7 @@ gh workflow run maintenance.yml --ref main -f environment=staging -f model=gfs \
   build is missing, publish or roll back first.
 - **`report`** measures storage by build and kind of file.
   [Cost allocation](research/costs.md) tests how to split the bill;
-  [#1032](https://github.com/avlayers/av-layers/issues/1032) has the real costs.
+  the real costs are open in [#1032](https://github.com/avlayers/av-layers/issues/1032).
 
 ## Check a failure
 
@@ -189,7 +192,7 @@ which GitHub often skips.
 
 Each run records new publications, then archives builds within 35 min, those closest to
 expiry first. `summary.json` lists the builds it put off or lost. Days are compacted by the
-runs that start during 06 or 18 UTC. To repeat one day:
+hourly runs that start during 06 or 18 UTC, and a missed day waits for the next. To repeat one:
 
 ```sh
 gh workflow run forecast-archive.yml --ref main -f environment=production \
@@ -222,8 +225,8 @@ none qualifies, so publish a release in the new format before you deploy a chang
 
 ## Set up an environment
 
-Give the repository `CLOUDFLARE_ACCOUNT_ID` and `OPENAIP_API_KEY`, and create protected
-GitHub environments `staging` and `production` with:
+Give the repository the secrets `CLOUDFLARE_ACCOUNT_ID` and `OPENAIP_API_KEY`, and create
+protected GitHub environments `staging` and `production` with:
 
 | Secret | Access |
 | --- | --- |
@@ -232,8 +235,8 @@ GitHub environments `staging` and `production` with:
 | `R2_ARCHIVE_ACCESS_KEY_ID`, `R2_ARCHIVE_SECRET_ACCESS_KEY` | Read Only on its bucket, Read & Write on its archive bucket |
 | `FORECAST_SHARD_CREDENTIAL_KEY` | 32 bytes in hex, its own per environment |
 
-The variables are `API_BASE_URL`, `PAGES_PROJECT_NAME`, and optionally `TERRAIN_CATALOG_REF`
-and `VITE_SATELLITE_TILES`. The [imagery Worker](../apps/tiles/README.md#environment-presets)
+The variables are `API_BASE_URL`, `PAGES_PROJECT_NAME` and optionally `VITE_SATELLITE_TILES`.
+Staging also needs `TERRAIN_CATALOG_REF`, from its own [import](#terrain-data). The [imagery Worker](../apps/tiles/README.md#environment-presets)
 has more secrets.
 
 Then create the storage and the Pages project. Production has the same with its own names:
