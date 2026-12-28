@@ -54,10 +54,10 @@ async function deploy(front: 'v1' | 'v2'): Promise<void> {
     site,
     web,
     buildWeb: async () => {},
-    buildWorker(files) {
+    buildWorker(files, options) {
       process.env['AV_API_BASE'] = apiUrl;
       const root = join(ROOT, 'apps/preview');
-      return buildWorker({ root, mode: 'production', envPrefix: ['VITE_', 'AV_API_BASE'] }, site, files);
+      return buildWorker({ root, mode: 'production', envPrefix: ['VITE_', 'AV_API_BASE'] }, site, files, options);
     }
   });
   if (!isJoined) throw new Error('The site has no v2');
@@ -229,6 +229,25 @@ async function reloadUntil(page: Page, ready: string, max = 4): Promise<number> 
   }
   throw new Error(`No ${ready} after ${max} reloads`);
 }
+/** With v1 in front, opening `/v2/` registers `/sw.js`, caches `/v2/precache.json`, and reloads `/v2/` offline. */
+async function checkV2Offline(): Promise<void> {
+  const context = await newDevice();
+  /* v1 sets this on phones that store forecasts, so the worker registers in a browser tab too */
+  await context.addInitScript(() => localStorage.setItem('av.packs', '1'));
+  const { page, errors } = await openTab(context, `/v2/?${PLACE}`, V2);
+  await until(() =>
+    page.evaluate(async () => {
+      if (!navigator.serviceWorker.controller) return false;
+      const names = await caches.keys();
+      const name = names.find(key => key.startsWith('av-v2-'));
+      return Boolean(name && (await (await caches.open(name)).match('/v2/index.html')));
+    })
+  );
+  await checkOffline(context, page);
+  check(!errors.length, `v2 at /v2/ reloads offline with v1 in front ${errors.join(' | ')}`);
+  await context.close();
+}
+
 /** A phone with v1 and its worker gets v2 as an update. */
 async function checkSwap(context: BrowserContext, page: Page): Promise<void> {
   await page.evaluate(async () => {
@@ -244,6 +263,10 @@ async function checkSwap(context: BrowserContext, page: Page): Promise<void> {
   check(true, 'v1 opens at /v1/');
   await checkOffline(context, page);
   check(true, 'v2 opens without a signal');
+  const home = await openTab(context, `/v2/?${PLACE}`, V2);
+  await checkOffline(context, home.page);
+  check(!home.errors.length, `v2 at /v2/ opens without a signal after the swap ${home.errors.join(' | ')}`);
+  await home.page.close();
 }
 /** v2 installs its own worker, and an open v2 becomes v1 again if the swap is undone. */
 async function checkWayBack(name: string, renew: (page: Page) => Promise<unknown>): Promise<void> {
@@ -269,6 +292,7 @@ try {
   await cp(site, plain, { recursive: true });
   await deploy('v1');
   await checkWideRoute();
+  await checkV2Offline();
   const context = await newDevice();
   await checkSwap(context, await checkSideBySide(context));
   await context.close();

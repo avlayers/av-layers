@@ -1,5 +1,5 @@
 /**
- * The service worker of the app at `/`, which serves it offline (docs/decisions/0006-service-worker.md). A new version is installed beside the old
+ * The service worker at `/`, which serves `/` and `/v2/` offline (docs/decisions/0006-service-worker.md). A new version is installed beside the old
  * one. It waits until the page is reloaded, or in an installed app until that is hidden.
  */
 import { PACKS_KEY } from '@av/versions';
@@ -22,9 +22,11 @@ async function isTurnedOff(): Promise<boolean> {
     return false;
   }
 }
-/** Null for the app at another address, which has no worker, and in development. */
+/** Null for an address without a worker (such as `/v1/`), and in development. */
 function container(): ServiceWorkerContainer | null {
-  const hasWorker = import.meta.env.PROD && location.pathname === '/' && 'serviceWorker' in navigator;
+  const { pathname } = location;
+  const hasPath = pathname === '/' || pathname === '/v2' || pathname.startsWith('/v2/');
+  const hasWorker = import.meta.env.PROD && hasPath && 'serviceWorker' in navigator;
   return hasWorker ? navigator.serviceWorker : null;
 }
 /** The new version replaces the old one, unless another window shows the old one. */
@@ -86,7 +88,7 @@ function replaceWhileHidden(registration: ServiceWorkerRegistration): void {
 export async function keepWorker(): Promise<void> {
   const serviceWorker = container();
   if (!serviceWorker || (await isTurnedOff()) || (!serviceWorker.controller && !mayDownload())) return;
-  const registration = await serviceWorker.register('/sw.js');
+  const registration = await serviceWorker.register('/sw.js', { scope: '/' });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && !isReplaced) void registration.update().catch(() => {});
   });

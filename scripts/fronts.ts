@@ -3,9 +3,11 @@
  * airspace, icons and `_headers` are shared. `versions.json` lists the versions for the switch in their settings.
  */
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { appendFile, copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { WorkerOptions } from '../apps/preview/vite.config.js';
 import { VERSIONS_FILE, type AppVersion } from '../packages/versions/src/index.js';
 
 type Front = 'v1' | 'v2';
@@ -51,11 +53,14 @@ function pageForV2(page: string): string {
 const versionsWith = (front: Front): readonly AppVersion[] =>
   (['v1', 'v2'] as const).map(name => ({ name, path: name === front ? '/' : `/${name}/` }));
 
+/** Files that `/v2/` needs offline when v2 is at `/`. */
+const V2_PAGES = ['v2/index.html', 'v2/manifest.webmanifest'] as const;
+
 interface Joining {
   /** Builds v2. */
   readonly buildWeb?: () => Promise<unknown>;
-  /** Writes the service worker for the pages at `/` and `/launches`. */
-  readonly buildWorker?: (files: ReadonlySet<string>) => Promise<void>;
+  /** Writes the service worker for the pages at `/`, `/launches`, and `/v2/`. */
+  readonly buildWorker?: (files: ReadonlySet<string>, options?: WorkerOptions) => Promise<void>;
   readonly front?: Front;
   readonly site?: string;
   readonly web?: string;
@@ -99,6 +104,20 @@ async function checkSite(site: string): Promise<void> {
   if (!isBuilt || (await exists(join(site, 'v1/index.html'))) || /^\/v[12] /m.test(redirects))
     throw new Error('Not a new build of v1: build it again first');
 }
+/** Writes `/v2/precache.json` and returns its short revision hash. */
+async function writeV2Precache(site: string): Promise<string> {
+  const assets = [...(await assetsOf(site, 'v2/index.html'))].sort();
+  const urls = ['/v2/index.html', '/v2/manifest.webmanifest', ...assets.map(file => `/${file}`)];
+  const hash = createHash('sha256');
+  for (const page of V2_PAGES) hash.update(await readFile(join(site, page)));
+  for (const file of assets) hash.update(file).update('\n');
+  const revision = hash.digest('hex').slice(0, 8);
+  await writeFile(join(site, 'v2/precache.json'), JSON.stringify({ revision, urls }));
+  return revision;
+}
+const frontAssets = async (site: string): Promise<ReadonlySet<string>> =>
+  new Set([...(await assetsOf(site, 'index.html')), ...(await assetsOf(site, 'launches.html'))]);
+
 /** Adds v2 to the built site of v1. With v1 in front an error in v2 leaves v2 out, and the result is false. */
 export async function joinFronts({
   buildWeb = build,
@@ -109,33 +128,40 @@ export async function joinFronts({
 }: Joining): Promise<boolean> {
   await checkSite(site);
   if (front === 'v1') await redirectToFront(site, 'v1');
+  let v2Revision: string | null = null;
   try {
     await buildWeb();
     await copyAssets(web, site);
     await writeV2(web, site);
+    if (front === 'v1') v2Revision = await writeV2Precache(site);
   } catch (error) {
     if (front === 'v2') throw error;
     console.warn(`::warning title=Deploy without v2::${(error as Error).message}`);
     await rm(join(site, 'v2'), { recursive: true, force: true });
     await redirectToFront(site, 'v2');
+    await buildWorker(await frontAssets(site), { v2Revision: null });
     return false;
   }
   await writeFile(join(site, VERSIONS_FILE), JSON.stringify(versionsWith(front)));
-  if (front === 'v1') return true;
+  if (front === 'v1') {
+    await buildWorker(await frontAssets(site), { v2Revision });
+    return true;
+  }
   await mkdir(join(site, 'v1'), { recursive: true });
   await rename(join(site, 'index.html'), join(site, 'v1/index.html'));
   await copyFile(join(web, 'index.html'), join(site, 'index.html'));
-  await buildWorker(new Set([...(await assetsOf(site, 'index.html')), ...(await assetsOf(site, 'launches.html'))]));
+  await buildWorker(await frontAssets(site), { pages: V2_PAGES, v2Revision: null });
   return true;
 }
 const workerFor =
   (site: string) =>
-  async (files: ReadonlySet<string>): Promise<void> => {
+  async (files: ReadonlySet<string>, options?: WorkerOptions): Promise<void> => {
     const { buildWorker } = await import('../apps/preview/vite.config.js');
     await buildWorker(
       { root: join(ROOT, 'apps/preview'), mode: 'production', envPrefix: ['VITE_', 'AV_API_BASE'] },
       site,
-      files
+      files,
+      options
     );
   };
 

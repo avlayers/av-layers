@@ -203,10 +203,23 @@ function serviceWorker(base: string | undefined): Plugin {
   };
 }
 
-/** Builds `/sw.js` with the pages and the hashed `files` in `dist`. `scripts/fronts.ts` builds it again if v2 is at `/`. */
-export async function buildWorker(config: Pick<ResolvedConfig, 'root' | 'mode' | 'envPrefix'>, dist: string, files: ReadonlySet<string>): Promise<void> {
+export interface WorkerOptions {
+  /** Extra precached files relative to `dist` (such as `v2/index.html` and `v2/manifest.webmanifest` when v2 is at `/`). */
+  readonly pages?: readonly string[];
+  /** Revision hash for the secondary `/v2/` cache (`av-v2-<rev>`), or null/empty when absent or already in `__WB_MANIFEST`. */
+  readonly v2Revision?: string | null;
+}
+
+/** Builds `/sw.js` with the pages and the hashed `files` in `dist`. `scripts/fronts.ts` builds it again for both fronts. */
+export async function buildWorker(
+  config: Pick<ResolvedConfig, 'root' | 'mode' | 'envPrefix'>,
+  dist: string,
+  files: ReadonlySet<string>,
+  options: WorkerOptions = {}
+): Promise<void> {
   const revised = async (file: string) => ({ url: `/${file}`, revision: createHash('sha256').update(await readFile(join(dist, file))).digest('hex').slice(0, 16) });
-  const precache = await Promise.all(['index.html', 'launches.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'].map(revised));
+  const pages = ['index.html', 'launches.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', ...(options.pages ?? [])];
+  const precache = await Promise.all(pages.map(revised));
   const sortedFiles = [...files].sort();
   const assets = sortedFiles.map(file => `/${file}`);
   const packedAssets = sortedFiles.map(file => file.startsWith('assets/') ? file.slice(7) : `/${file}`).join(' ');
@@ -221,11 +234,17 @@ export async function buildWorker(config: Pick<ResolvedConfig, 'root' | 'mode' |
   }
   await build({
     configFile: false, root: config.root, mode: config.mode, envPrefix: config.envPrefix, publicDir: false, logLevel: 'warn',
-    define: { 'self.__WB_MANIFEST': JSON.stringify(precache), 'self.__WB_ASSETS': JSON.stringify(packedAssets), 'process.env.NODE_ENV': JSON.stringify('production') },
+    define: {
+      'self.__WB_MANIFEST': JSON.stringify(precache),
+      'self.__WB_ASSETS': JSON.stringify(packedAssets),
+      'process.env.NODE_ENV': JSON.stringify('production')
+    },
     plugins: [swBudget(SW_BUDGET_BYTES)],
     build: { outDir: dist, emptyOutDir: false, minify: 'terser', target: BROWSER_FLOOR, sourcemap: true,
-      // Workbox's private fields stay inside this one bundle. Keep quoted keys and the __WB_* manifest names.
-      terserOptions: { ...terserOptions, mangle: { properties: { regex: /^_[a-zA-Z]/, keep_quoted: true } } },
+      // Workbox's private fields stay inside this one bundle; pure console.warn drops Workbox's unreachable precache warning. Keep quoted keys and __WB_* names.
+      terserOptions: { ...terserOptions, compress: { ...terserOptions.compress, pure_funcs: ['console.warn'] }, mangle: { properties: { regex: /^_[a-zA-Z]/, keep_quoted: true } } },
+      // Inject __WB_V2_REV via banner (not define) so standalone @av/preview builds never dead-code-strip the /v2/ cache path before deploy.
+      rollupOptions: { output: { banner: `self.__WB_V2_REV=${JSON.stringify(options.v2Revision ?? '')};` } },
       lib: { entry: resolve(config.root, 'src/sw/sw.ts'), formats: ['iife'], name: 'sw', fileName: () => 'sw.js' } }
   });
 }

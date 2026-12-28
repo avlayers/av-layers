@@ -90,15 +90,27 @@ describe('the service worker', () => {
       }
     };
   }
-  it('is only for the app at the root of the site, installed or on a device that stores forecasts, unless it is off', async () => {
+  it('registers on / and /v2* when installed or storing forecasts, skips other paths and when turned off', async () => {
     const isRegistered = async (): Promise<boolean> => {
       const { keepWorker, register } = await page(null);
       await keepWorker();
-      return register.mock.calls.length > 0;
+      if (!register.mock.calls.length) return false;
+      expect(register).toHaveBeenCalledWith('/sw.js', { scope: '/' });
+      return true;
     };
     expect(await isRegistered()).toBe(true);
-    happyDOM.setURL('https://windmark.test/v2/');
-    expect(await isRegistered()).toBe(false);
+    for (const url of [
+      'https://windmark.test/v2',
+      'https://windmark.test/v2/',
+      'https://windmark.test/v2/index.html'
+    ]) {
+      happyDOM.setURL(url);
+      expect(await isRegistered()).toBe(true);
+    }
+    for (const url of ['https://windmark.test/v1/', 'https://windmark.test/v20/', 'https://windmark.test/other']) {
+      happyDOM.setURL(url);
+      expect(await isRegistered()).toBe(false);
+    }
     happyDOM.setURL('https://windmark.test/');
     display('browser');
     expect(await isRegistered()).toBe(false);
@@ -106,6 +118,18 @@ describe('the service worker', () => {
     expect(await isRegistered()).toBe(true);
     answer = () => Response.json({ off: true });
     expect(await isRegistered()).toBe(false);
+  });
+  it('runs the update and reload lifecycle on /v2/', async () => {
+    happyDOM.setURL('https://windmark.test/v2/');
+    const { keepWorker, isTold, change } = await page('old');
+    await keepWorker();
+    now = MINUTE_MS;
+    await show(false);
+    expect(isTold()).toBe(true);
+    await change();
+    expect(reload).not.toHaveBeenCalled();
+    await show(true);
+    expect(reload).toHaveBeenCalledOnce();
   });
   it('replaces the old one while the app is hidden, and the app reloads when it is shown again', async () => {
     const { keepWorker, isTold, change } = await page('old');
