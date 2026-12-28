@@ -28,8 +28,8 @@ interface AreaRequest extends Place {
 const AREA_REQUESTS = 40, AREA_MS = 20_000;
 /** Padded box sides, in cells: rain at the finest level that fits 60 (≤ 2×2 tiles), Convergence lines on native cells within 120 (≤ 3×3). */
 const RAIN_CELLS = 60, LINE_CELLS = 120;
-/** Calls working at once per isolate, each holding up to about 4 MB; the next waits this long for a slot. */
-const AREA_CALLS = 4, AREA_WAIT_MS = 2_000;
+/** Calls working at once per isolate, each holding up to about 4 MB; the next polls up to this long for a self-expiring lease. */
+const AREA_CALLS = 4, AREA_WAIT_MS = 2_000, AREA_LEASE_MS = AREA_MS + 1_000, AREA_POLL_MS = 25;
 const RINGS_KM = [10, 25, 50, 100];
 /** Rain shares count cells at ≥ 0.1 mm/h (drawn) and ≥ 1 mm/h (the star rule's wet hours). */
 const WET_MMH = 0.1, HEAVY_MMH = 1;
@@ -43,22 +43,41 @@ const HOUR = 3_600_000;
 
 export class AreaBusyError extends Error { constructor() { super('Too many area reads at once. Try again in a few seconds'); } }
 
-let active = 0;
-const waiting: Array<() => void> = [];
-/** Holds one of `AREA_CALLS` slots for `work`, waiting up to `AREA_WAIT_MS` (or until `signal` aborts) for one. A finishing call hands its slot to the next waiter. */
+// Self-expiring per-request leases ensure cancelled Worker IoContexts release capacity even when `finally` skips.
+const leases = new Map<symbol, number>();
+
+function pruneLeases(nowMs: number): void {
+  for (const [token, expiresAt] of leases) if (expiresAt <= nowMs) leases.delete(token);
+}
+
+function pollWait(signal: AbortSignal, ms: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const done = () => { signal.removeEventListener('abort', aborted); resolve(); };
+    const aborted = () => { clearTimeout(timer); reject(signal.reason); };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', aborted, { once: true });
+  });
+}
+
+/** Holds one of `AREA_CALLS` self-expiring leases for `work`, polling up to `AREA_WAIT_MS` (or until `signal` aborts) for one. */
 async function slot<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
   signal.throwIfAborted();
-  if (active >= AREA_CALLS) {
-    await new Promise<void>((resolve, reject) => {
-      const leave = (error: unknown) => { clearTimeout(timer); signal.removeEventListener('abort', aborted); waiting.splice(waiting.indexOf(go), 1); reject(error); };
-      const aborted = () => leave(signal.reason);
-      const timer = setTimeout(() => leave(new AreaBusyError()), AREA_WAIT_MS);
-      const go = () => { clearTimeout(timer); signal.removeEventListener('abort', aborted); resolve(); };
-      signal.addEventListener('abort', aborted, { once: true });
-      waiting.push(go);
-    });
-  } else active++;
-  try { return await work(); } finally { const next = waiting.shift(); if (next) next(); else active--; }
+  const deadline = Date.now() + AREA_WAIT_MS;
+  let nowMs = Date.now();
+  pruneLeases(nowMs);
+  while (leases.size >= AREA_CALLS) {
+    const remaining = deadline - nowMs;
+    if (remaining <= 0) throw new AreaBusyError();
+    await pollWait(signal, Math.min(AREA_POLL_MS, remaining));
+    signal.throwIfAborted();
+    nowMs = Date.now();
+    pruneLeases(nowMs);
+  }
+  const token = Symbol();
+  leases.set(token, nowMs + AREA_LEASE_MS);
+  const release = () => { leases.delete(token); };
+  signal.addEventListener('abort', release, { once: true });
+  try { return await work(); } finally { signal.removeEventListener('abort', release); release(); }
 }
 
 const RAD = Math.PI / 180;
@@ -89,10 +108,14 @@ function cellSides(geometry: GridGeometry, place: Place, spacingM: number): { x:
   return { x: kmEast / Math.max(1e-6, Math.hypot(east.x - at.x, east.y - at.y)), y: kmNorth / Math.max(1e-6, Math.hypot(up.x - at.x, up.y - at.y)) };
 }
 
-/** The lon/lat box around the circle (every model's domain ends short of 66°, so the box never reaches a pole). */
-function circleBox(place: Place, km: number): GeographicBounds {
-  const dLat = km * 1000 / METRES_PER_DEGREE, dLon = dLat / Math.cos(place.lat * RAD);
-  return [normalizeLon(place.lon - dLon), place.lat - dLat, normalizeLon(place.lon + dLon), place.lat + dLat];
+/** The lon/lat box around the circle, clamped at the poles and full longitude when it reaches a pole or spans 360°. @internal */
+export function circleBox(place: Place, km: number): GeographicBounds {
+  const dLat = km * 1000 / METRES_PER_DEGREE;
+  const south = Math.max(-90, place.lat - dLat), north = Math.min(90, place.lat + dLat);
+  if (south <= -90 || north >= 90) return [-180, south, 180, north];
+  const dLon = dLat / Math.cos(Math.max(Math.abs(south), Math.abs(north)) * RAD);
+  if (dLon >= 180) return [-180, south, 180, north];
+  return [normalizeLon(place.lon - dLon), south, normalizeLon(place.lon + dLon), north];
 }
 
 /**
@@ -319,7 +342,7 @@ function rainPart(read: FieldRead | null, field: Missing, circle: Lattice | null
   if (!ahead.length) return { available: true as const, wet_hours: nothingAhead(late) };
   if (!read || !circle) return { available: false as const, reason: whyMissing(field) };
   const heavyKm = Math.min(25, Math.floor(circle.radiusKm));
-  let wettest: { hour: string; share: number } | null = null, gaps = holes;
+  let wettest: { hour: string; wet: number; valid: number } | null = null, gaps = holes;
   // Per sector: the first and last wet hour, whether the first and last hours read were wet, and whether an hour went unread before the first or after the last.
   const firstWet: Array<string | null> = Array(8).fill(null), lastWet: Array<string | null> = Array(8).fill(null), wetAtStart = Array<boolean>(8).fill(false), wetAtEnd = Array<boolean>(8).fill(false);
   const unknownBefore = Array<boolean>(8).fill(false), unknownSince = Array<boolean>(8).fill(false), wetHours: Hour[] = [], heavyNear: Hour[] = [], rows: object[] = [];
@@ -345,7 +368,7 @@ function rainPart(read: FieldRead | null, field: Missing, circle: Lattice | null
       wetAtEnd[s] = !!sectorWet[s];
     }
     if (wet) wetHours.push(hour);
-    if (wet && (!wettest || wet / valid > wettest.share)) wettest = { hour: hour.label, share: wet / valid };
+    if (wet && (!wettest || wet / valid > wettest.wet / wettest.valid)) wettest = { hour: hour.label, wet, valid };
     if (nearest <= heavyKm) heavyNear.push(hour);
     const shares = valid ? { share_wet: share(wet, valid), share_heavy: share(heavy, valid) } : { share_wet: 'not_known', share_heavy: 'not_known' };
     rows.push({ local_time: hour.label, read_share: share(valid, circle.count), ...shares, heaviest_cell_mmh: valid ? Math.round(top * 10) / 10 : 'not_known',
@@ -358,7 +381,7 @@ function rainPart(read: FieldRead | null, field: Missing, circle: Lattice | null
     available: true as const,
     measure: 'mean rain over each cell (cell_km); showers inside a cell are heavier; wet ≥ 0.1 mm/h, heavy ≥ 1 mm/h',
     wet_hours: wetHours.length ? spans(wetHours) : open,
-    wettest_hour: wettest ? { hour: wettest.hour, share_wet: share(Math.round(wettest.share * 100), 100) } : open,
+    wettest_hour: wettest ? { hour: wettest.hour, share_wet: share(wettest.wet, wettest.valid) } : open,
     heavy_within_km: { km: heavyKm, hours: heavyNear.length ? spans(heavyNear) : open },
     ...cellKm && cellKm > 10 ? { ring_resolution_km: Math.round(cellKm) } : {},
     first_wet_hour_by_sector: Object.fromEntries(COMPASS.map((name, s) => [name,
