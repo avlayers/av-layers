@@ -6,7 +6,7 @@ import {
   distanceM, gridSpacingM, lonNear, METRES_PER_DEGREE, prepareGridGeometry, type Grid
 } from '@av/contracts/geometry';
 import {
-  STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID,
+  CLOUD_SUPPORT_MASK, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID,
   SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED
 } from '@av/contracts/layers';
 import type { ManifestV5 } from '@av/contracts/publication';
@@ -27,7 +27,7 @@ import {
   decodeStarReason, STAR_CHECK_HAZARD_INPUT_MISSING, STAR_CHECK_LOW_CLOUD,
   STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_RATING_PARAMETERS
 } from '@av/soaring';
-import { solarPosition } from '@av/solar';
+import { createGridDaylightTester, DEFAULT_HORIZON_DEG, solarPosition } from '@av/solar';
 import type { XcAirspaceIndex } from './airspace.ts';
 import {
   EMPTY_SAMPLE, routeInputs, routeTerrain, writeHazards, writeNativeScalar, writePooledScalars, writeRouteCell, ROUTE_FIELDS,
@@ -586,6 +586,61 @@ function poolFootprint(f: FieldDecodedLevel | RouteScalar | PooledScalar | undef
   return { val, max, crest, min, st, cFl, orFl, tier, haz15, storm, noLift };
 }
 
+/** Populates per-frame daylight via exact separable `@av/solar` on regular lat/lon grids and edge-spanning `sin(elevation)` bilinear interpolation on projected grids. */
+function fillLatticeDaylight(
+  { columns, rows, wrapLongitude, lats, lons, frames, daylight }: XcLattice,
+  nativeGrid: Grid, xcStride: number, colNx: Float64Array, rowNy: Float64Array
+): void {
+  const F = frames.length, cells = columns * rows;
+  if (nativeGrid.kind === 'regular-latlon') {
+    const lat0 = nativeGrid.lat0 + rowNy[0]! * nativeGrid.dy, lon0 = nativeGrid.lon0 + colNx[0]! * nativeGrid.dx;
+    const dx = nativeGrid.dx * xcStride, dy = nativeGrid.dy * xcStride;
+    const rOk = rowNy.map((_, r) => Math.abs((lat0 + r * dy) - lats[r * columns]!) <= 1e-9 ? 1 : 0);
+    const cOk = colNx.map((_, c) => Math.abs(lonNear((lon0 + c * dx) - lons[c]!, 0)) <= 1e-9 ? 1 : 0);
+    const grid = { kind: 'regular-latlon' as const, width: columns, height: rows, lat0, lon0, dx, dy };
+    for (let f = 0; f < F; f++) {
+      const ms = frames[f]!.validMs;
+      if (!Number.isFinite(ms)) continue;
+      const isDay = createGridDaylightTester(grid, [ms]), off = f * cells;
+      for (let r = 0; r < rows; r++) {
+        const okR = rOk[r]!, rOff = r * columns;
+        for (let c = 0; c < columns; c++) {
+          const i = rOff + c;
+          daylight[off + i] = (okR && cOk[c] ? isDay(i) : solarPosition(lats[i]!, lonNear(lons[i]!, 0), ms).isDaylight) ? 1 : 0;
+        }
+      }
+    }
+    return;
+  }
+
+  const sunC = Math.min(columns, 120), sunR = Math.min(rows, 60), sun = new Float32Array(sunC * sunR);
+  const span = (len: number, n: number, wrap: boolean) => Int32Array.from({ length: n }, (_, s) =>
+    wrap ? Math.min(len - 1, Math.round((s * len) / n)) : n > 1 ? Math.round((s * (len - 1)) / (n - 1)) : 0
+  );
+  const sR = span(rows, sunR, false), sC = span(columns, sunC, wrapLongitude);
+  const sinH = Math.sin(DEFAULT_HORIZON_DEG * RAD);
+  for (let f = 0; f < F; f++) {
+    const ms = frames[f]!.validMs, off = f * cells;
+    for (let sr = 0; sr < sunR; sr++) for (let sc = 0; sc < sunC; sc++) {
+      const i = sR[sr]! * columns + sC[sc]!;
+      sun[sr * sunC + sc] = Math.sin(solarPosition(lats[i]!, lonNear(lons[i]!, 0), ms).elevationDeg * RAD);
+    }
+    for (let r = 0, sr = 0; r < rows; r++) {
+      while (sr + 1 < sunR - 1 && sR[sr + 1]! <= r) sr++;
+      const sr1 = Math.min(sunR - 1, sr + 1), wy = sR[sr1]! > sR[sr]! ? (r - sR[sr]!) / (sR[sr1]! - sR[sr]!) : 0;
+      const r0 = sr * sunC, r1 = sr1 * sunC, base = off + r * columns;
+      for (let c = 0, sc = 0; c < columns; c++) {
+        while (sc + 1 < (wrapLongitude ? sunC : sunC - 1) && sC[sc + 1]! <= c) sc++;
+        const sc1 = wrapLongitude ? (sc + 1) % sunC : Math.min(sunC - 1, sc + 1);
+        const a = sC[sc]!, b = wrapLongitude && sc + 1 >= sunC ? columns : sC[sc1]!, wx = b > a ? (c - a) / (b - a) : 0;
+        const v0 = sun[r0 + sc]! + wx * (sun[r0 + sc1]! - sun[r0 + sc]!);
+        const v1 = sun[r1 + sc]! + wx * (sun[r1 + sc1]! - sun[r1 + sc]!);
+        daylight[base + c] = v0 + wy * (v1 - v0) > sinH ? 1 : 0;
+      }
+    }
+  }
+}
+
 /**
  * Streams whole-domain or windowed `map-data` pyramids into a uniform `XcLattice`:
  * - Pre-reads static `overview-terrain-m` once at `stride = 1` and max-pools `stride = 2` fine-lift terrain into `crestM` deterministically.
@@ -716,21 +771,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
       return { ...baseLattice, metricBasis };
     }
 
-    const sunCols = Math.min(columns, 120), sunRows = Math.min(rows, 60), sunGrid = new Uint8Array(sunCols * sunRows);
-    for (let f = 0; f < F; f++) {
-      const validMs = frames[f]!.validMs, fOff = f * cells;
-      for (let sr = 0; sr < sunRows; sr++) {
-        const r = Math.min(rows - 1, Math.floor(((sr + 0.5) / sunRows) * rows));
-        for (let sc = 0; sc < sunCols; sc++) {
-          const idx = r * columns + Math.min(columns - 1, Math.floor(((sc + 0.5) / sunCols) * columns));
-          sunGrid[sr * sunCols + sc] = solarPosition(lats[idx]!, lonNear(lons[idx]!, 0), validMs).isDaylight ? 1 : 0;
-        }
-      }
-      for (let r = 0; r < rows; r++) {
-        const srRow = Math.min(sunRows - 1, Math.floor((r / rows) * sunRows)) * sunCols, rowBase = fOff + r * columns;
-        for (let c = 0; c < columns; c++) daylight[rowBase + c] = sunGrid[srRow + Math.min(sunCols - 1, Math.floor((c / columns) * sunCols))]!;
-      }
-    }
+    fillLatticeDaylight(baseLattice, nativeGrid, xcStride, colNx, rowNy);
 
     const wholeDomain = !opts.window;
     const capture = wholeDomain && targetStepM === ROUTE_STEP_M ? opts.capture : undefined;
@@ -789,7 +830,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
     // Pre-read static `overview-terrain-m` once at `stride = 1` before concurrent frame workers run:
     // eliminates `(F - 1)` redundant R2 reads, avoids `2x2`/`4x4` pyramid mean-flattening, and removes async `groundM` races.
     const staticGroundM = new Float32Array(cells).fill(NaN);
-    const frame0LiftGroundM = new Float32Array(cells).fill(NaN);
+    const firstLiftGroundM = new Float32Array(cells).fill(NaN);
     const lclLandHint = new Uint8Array(cells);
     const terrFd = firstFrame && terrainField(firstFrame);
     const staticTerr = firstFrame && terrFd ? await loadFieldLevel(firstFrame, terrFd, true, signal) : undefined;
@@ -901,8 +942,9 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
       const activeFields = (frame.fields ?? []).filter((fd): fd is NonNullable<WindFrame['fields']>[number] & { layer: RouteField } =>
         (ROUTE_FIELDS as readonly string[]).includes(fd.layer)
       );
-      const edge = (c: number, r: number) => getLiftCell(cellLx0[c]!, cellLy0[r]!)[2] === STATUS_OUTSIDE
-        || getLiftCell(cellLx1[c]!, cellLy1[r]!)[2] === STATUS_OUTSIDE;
+      const out = (x: number, y: number) => getLiftCell(x, y)[2] === STATUS_OUTSIDE;
+      const edge = (c: number, r: number) => out(cellLx0[c]!, cellLy0[r]!) || out(cellLx1[c]!, cellLy0[r]!)
+        || out(cellLx0[c]!, cellLy1[r]!) || out(cellLx1[c]!, cellLy1[r]!);
       let atEdge = wholeDomain;
       for (let r = 0; r < rows && !atEdge; r++) {
         for (let c = 0; c < columns; c++) if (edge(c, r)) { atEdge = true; break; }
@@ -996,7 +1038,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
           const lift = inputs.lift(cell, c, r);
           if (!lift) continue;
           const [mslVal, cAgl, cLiftSt, maxFineGround, missing] = lift;
-          if (f === 0 && isKnown(cLiftSt)) frame0LiftGroundM[cell] = mslVal - cAgl;
+          if (!Number.isFinite(firstLiftGroundM[cell]!) && isKnown(cLiftSt)) firstLiftGroundM[cell] = mslVal - cAgl;
           const aglVal = cLiftSt === STATUS_VALID ? cAgl : 0;
           const mslStatus = missing ? STATUS_UNAVAILABLE : cLiftSt;
           archive?.write?.(cell, lift, nx, ny, c, r);
@@ -1011,7 +1053,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
           const cape = requireCape ? poolFootprint(capeReader, cell, nx0, nx1, ny0, ny1, nx, ny) : null;
           archive?.pooled?.(cell, lcl, star, gust, wStar, precip, cape!, field => poolFootprint(field, cell, nx0, nx1, ny0, ny1, nx, ny));
 
-          if (f === 0 && isKnown(lcl.cFl & STATUS_MASK) && (lcl.cFl & CLOUD_LAND) !== 0) lclLandHint[cell] = 1;
+          if (!lclLandHint[cell] && isKnown(lcl.cFl & STATUS_MASK) && (lcl.cFl & CLOUD_LAND) !== 0) lclLandHint[cell] = 1;
 
           const starSt = star.noLift ? STATUS_NO_LIFT : star.st;
           const lowHills = (lcl.orFl & CLOUD_HILLS) !== 0 && (lcl.tier >= CLOUD_CUMULUS || (wStar.orFl & SUPPORT_CLOUD_CAPPED) !== 0);
@@ -1054,7 +1096,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
           }
 
           const cloudSup = lcl.tier === CLOUD_SPREADS ? SUPPORT_OVERDEVELOPED : lcl.tier === CLOUD_CUMULUS ? SUPPORT_CUMULUS : 0;
-          const wSup = (wStar.orFl & (SUPPORT_CUMULUS | SUPPORT_OVERDEVELOPED)) | cloudSup;
+          const wSup = (wStar.orFl & CLOUD_SUPPORT_MASK) | cloudSup;
 
           const met = evaluateXcCellHour({
             day: daylight[fc] === 1,
@@ -1131,8 +1173,8 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
       }
       const gCenter = Number.isFinite(staticGroundM[i]!)
         ? staticGroundM[i]!
-        : Number.isFinite(frame0LiftGroundM[i]!)
-          ? frame0LiftGroundM[i]!
+        : Number.isFinite(firstLiftGroundM[i]!)
+          ? firstLiftGroundM[i]!
           : 0;
       groundM[i] = gCenter;
       if (!Number.isFinite(crestM[i]!) || crestM[i]! < gCenter) crestM[i] = gCenter;

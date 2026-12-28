@@ -294,6 +294,71 @@ it('preserves native surface-lcl-msl cumulus tier parity between whole-domain re
   expect(data(compactInterior, origin)).toEqual(data(rawInterior, origin));
 });
 
+it('detects diagonal domain boundaries on top-right and bottom-left footprint corners in both live windows and archived route weather', async () => {
+  const grid = projected[0]!; // Lambert conformal, stride 4 -> 4x4 lift-2 texels per lattice cell
+  const { stride } = routeGrid(grid);
+  const localFrames = frames.slice(0, 1).map(fr => ({ ...fr, validMs: Date.UTC(2026, 2, 20, 16), validTime: '2026-03-20T16:00:00.000Z' }));
+  const base = source();
+  const fineGrid = { ...grid, width: 2 * grid.width, height: 2 * grid.height };
+  // Target cell (c=12, r=6) has native footprint x=[48..51], y=[24..27] and lift-2 texels lx=[48..51], ly=[24..27].
+  // Place STATUS_OUTSIDE only at top-right (51, 24) or bottom-left (48, 27) — leaving (48, 24) and (51, 27) valid.
+  for (const corner of ['top-right', 'bottom-left', 'none'] as const) {
+    const outX = corner === 'top-right' ? 12 * stride + stride - 1 : corner === 'bottom-left' ? 12 * stride : -1;
+    const outY = corner === 'top-right' ? 6 * stride : corner === 'bottom-left' ? 6 * stride + stride - 1 : -1;
+    const provider: MapDataChunkProvider = {
+      async readFrame(id) {
+        const frame = await base.readFrame(id);
+        return { ...frame, fields: frame.fields!.map(fd => ({ ...fd, levels: [{ stride: 1 }, { stride: 2 }, { stride: 4 }] })) };
+      },
+      async readSpans(frame, kind, shards, size, spans, signal) {
+        if (kind.startsWith('overview-')) return base.readSpans(frame, kind, shards, size, spans, signal);
+        const map = new Map<number, Uint8Array>();
+        for (const { start, count } of spans) for (let id = start; id < start + count; id++) {
+          const bytes = new Uint8Array(size), view = new DataView(bytes.buffer);
+          if (kind === 'lift-2') {
+            const tileCols = Math.ceil(grid.width / LIFT_OVERVIEW_TILE_SIZE);
+            const tileX = (id % tileCols) * LIFT_OVERVIEW_TILE_SIZE;
+            const tileY = Math.floor(id / tileCols) * LIFT_OVERVIEW_TILE_SIZE;
+            for (let i = 0; i < LIFT_OVERVIEW_TILE_SIZE ** 2; i++) {
+              const x = tileX + (i % LIFT_OVERVIEW_TILE_SIZE);
+              const y = tileY + Math.floor(i / LIFT_OVERVIEW_TILE_SIZE);
+              const outside = x === outX && y === outY;
+              view.setUint16(i * 6, encodeLift(2700), true);
+              view.setUint16(i * 6 + 2, encodeLift(2000), true);
+              view.setUint8(i * 6 + 4, outside ? STATUS_OUTSIDE : STATUS_VALID);
+            }
+            map.set(id, toBytePlanes(bytes, 6));
+          } else {
+            const fd = frame.fields!.find(f => kind === 'field-' + f.layer)!;
+            const coarse = id >= fieldLayout(grid, 1).total;
+            for (let i = 0; i < FIELD_TILE_SIZE ** 2; i++) {
+              // Severe gust exists only at native stride 1; coarse stride 4 is benign so hazard proves edge detection.
+              const value = fd.layer === 'wind-gust-10m' && !coarse ? 20.25 : values[fd.layer as keyof typeof values];
+              view.setUint16(i * 3, Math.round(value * fd.scale) + fd.offset, true);
+              view.setUint8(i * 3 + 2, STATUS_VALID);
+            }
+            map.set(id, toBytePlanes(bytes, 3));
+          }
+        }
+        return map;
+      }
+    };
+
+    const params = { ...common, nativeGrid: grid, fineGrid, frames: localFrames };
+    const encoded: Uint8Array[] = [];
+    const capture = captureRouteFrames(async (_, bytes) => { encoded.push(bytes!); });
+    await buildMapDataXcLattice({ ...params, provider, capture });
+    const origin = { ...gridToGeographic(grid, 12 * stride + 1.5, 6 * stride + 1.5)!, radiusM: 5000 };
+    const raw = await buildMapDataXcLattice({ ...params, window: origin, provider });
+    const copy = await buildMapDataXcLattice({ ...params, window: origin, provider: unread, readRouteWindow: select(encoded, grid, 0) });
+    const center = Math.floor(raw.covered.length / 2);
+    const expectedHazard = corner === 'none' ? 0 : 1;
+    expect(raw.hazard[center]).toBe(expectedHazard);
+    expect(copy.hazard[center]).toBe(expectedHazard);
+    expect(data(copy, origin)).toEqual(data(raw, origin));
+  }
+});
+
 it('withdraws the optional copy on a failed interior read and completes the native reach solve', async () => {
   const grid = projected[0]!, params = { ...common, nativeGrid: grid, fineGrid: grid };
   const failures: unknown[] = [];
