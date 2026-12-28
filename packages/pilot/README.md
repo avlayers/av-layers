@@ -22,7 +22,6 @@ forecast a call is `unknown`; `soft` means that one check had no data.
 - [route/](src/route/index.ts): flight time and checks along a route, stretch by
   stretch.
 - [airspace.ts](src/airspace.ts): limits of a zone above the ground or the sea.
-- [homes.ts](src/homes.ts): the first view of the map by time zone.
 - [geo.ts](src/geo.ts): world units, 1/1024° of longitude on a Mercator map.
 - [units.ts](src/units.ts): converts SI values to text, and
   [quantities.ts](src/quantities.ts) those in the texts of the guide.

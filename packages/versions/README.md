@@ -2,7 +2,7 @@
 
 The version switch, shared storage keys and link defaults for v1 and v2.
 [Both apps](../../docs/swap.md) read the same keys. Each app owns its value
-validation and migration.
+validation and migration. [`@av/versions/homes`](src/homes.ts) matches the browser time zone to a first-visit area.
 
 ```ts
 import { loadVersions } from '@av/versions';

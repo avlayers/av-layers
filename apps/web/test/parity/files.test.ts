@@ -1,6 +1,6 @@
 /** Routes, limits of airspace and the storage are the same in v1 and v2. */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { decodeLine, distance, encodeLine, homeOf, IMPERIAL, METRIC, xy } from '@av/pilot';
+import { decodeLine, distance, encodeLine, IMPERIAL, METRIC, xy } from '@av/pilot';
 import { decodeRoute, encodeRoute } from '../../../../packages/client/src/route/model.ts';
 import { boundOf } from '../../../../packages/feed/src/live/airspace/tile.ts';
 import { firstVisitArea } from '../../../preview/src/app/first-visit';
@@ -8,6 +8,7 @@ import { ceilingHighM, limitKey, type AirspaceLimit } from '../../../../packages
 import { readStoredView } from '../../../preview/src/features/navigation/stored-view';
 import { createSavedPlaces } from '../../../preview/src/features/sites/saved-places';
 import { readSavedUnitPreferences, writeUnitPreferences } from '../../../preview/src/platform/units';
+import { firstPlace } from '../../src/core/first.ts';
 import { reset, S } from '../../src/core/state.ts';
 import { restore, save, syncWindows } from '../../src/core/store/index.ts';
 
@@ -53,21 +54,16 @@ it('has ceilings at the same height', () => {
     expect(metres + (overGround ? 1200 : 0), limitKey(limit)).toBeCloseTo(ceilingHighM(limit, 1200), 6);
   }
 });
-it('a first visit starts in the same area', () => {
-  const zones = [
-    ...Intl.supportedValuesOf('timeZone'),
-    'Asia/Calcutta',
-    'Europe/Kiev',
-    'America/Buenos_Aires',
-    'Mars/Base'
-  ];
-  const there = zones.filter(homeOf);
-  expect(there.length).toBeGreaterThan(50);
-  for (const zone of zones) {
-    const area = firstVisitArea(zone);
-    expect(homeOf(zone), zone).toEqual(area && { lat: area.lat, lon: area.lon });
-  }
+it.each([
+  ['Europe/Kiev', 'Europe/Bucharest', 45.45, 25.55, 'Bucegi'],
+  ['America/Buenos_Aires', 'America/Argentina/Buenos_Aires', -30.97, -64.5, 'Córdoba'],
+  ['Australia/ACT', 'Australia/Sydney', -32.5, 150.8, 'Hunter Valley']
+] as const)('opens the example for %s', (zone, canonical, lat, lon, name) => {
+  firstPlace(zone);
+  expect([S.map.x, S.map.y]).toEqual(xy(lat, lon));
+  expect(firstVisitArea(zone)).toMatchObject({ zone: canonical, lat, lon, name });
 });
+
 describe('stored data', () => {
   const own = new Map<string, string>();
   const store = {

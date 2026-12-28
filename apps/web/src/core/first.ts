@@ -1,5 +1,6 @@
 /** The place and the hour that the app shows at the start, without a link. */
-import { homeOf, xy } from '@av/pilot';
+import { xy } from '@av/pilot';
+import { homeOf } from '@av/versions/homes';
 import { solarPosition } from '@av/solar';
 import { msOf, nowT, syncClock } from './clock.ts';
 import { scaleOfZoom } from './link/index.ts';
