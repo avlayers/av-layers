@@ -15,7 +15,7 @@ const ABSENT_MS = 60_000;
  * The longest range one read covers, as a frame pack's: a range read is charged twice its length against the isolate's
  * read budget, which map loads share. A longer run is read in pieces; a chunk longer than this is one piece.
  */
-const SERIES_RANGE_BYTES = 256 * 1024;
+export const SERIES_RANGE_BYTES = 256 * 1024;
 /** R2 reads one request keeps in flight, as a frame pack does. */
 const SERIES_READS = 6;
 const copies = new WeakMap<R2Bucket, ByteCache<string, Copy | { absent: true }>>();
@@ -57,8 +57,9 @@ export async function seriesIndex(bucket: R2Bucket, m: ManifestV5, entry: Entry,
  * digest of it. `order` `plane` then lays each planar chunk as `[plane][frame][cells]`; `frame` is the stored order.
  * 404 when the build has no copy, the copy lacks a chunk, or the copy has been removed: the caller reads frame by frame.
  */
-export async function seriesChunks(bucket: R2Bucket, m: ManifestV5, entry: Entry, runs: ReadonlyArray<{ kind: string; window: number; start: number; count: number }>, ctx: WaitContext, signal: AbortSignal, order: 'frame' | 'plane' = 'frame'): Promise<Uint8Array<ArrayBuffer>> {
-  const { index, kinds } = await seriesIndex(bucket, m, entry, ctx, signal), root = seriesPrefix(m.model, m.buildId);
+export async function seriesChunks(bucket: R2Bucket, m: ManifestV5, entry: Entry, runs: ReadonlyArray<{ kind: string; window: number; start: number; count: number }>, ctx: WaitContext, signal: AbortSignal, order: 'frame' | 'plane' = 'frame',
+  request?: { copy: Copy; concurrency: number }): Promise<Uint8Array<ArrayBuffer>> {
+  const { index, kinds } = request?.copy ?? await seriesIndex(bucket, m, entry, ctx, signal), root = seriesPrefix(m.model, m.buildId);
   // Each run in pieces that lie inside one part object, with where its bytes go.
   const pieces: Array<{ layout: WindSeries['kinds'][number]; window: number; cellBytes: number; page: number; part: number; from: number; count: number; at: number }> = [];
   let total = 0;
@@ -77,7 +78,7 @@ export async function seriesChunks(bucket: R2Bucket, m: ManifestV5, entry: Entry
     }
   }
   const body = new Uint8Array(total);
-  await mapBounded(pieces, SERIES_READS, signal, async ({ layout, window, cellBytes, page, part, from, count, at }, reads) => {
+  await mapBounded(pieces, request?.concurrency ?? SERIES_READS, signal, async ({ layout, window, cellBytes, page, part, from, count, at }, reads) => {
     const stored = layout.pages[page]!, described = stored.windows[window], ref = described?.parts[part];
     const prefix = `${root}/${layout.kind}/${window}`;
     if (!described || !ref) return fail(503, 'publication-invalid', 'Series index lacks a part');

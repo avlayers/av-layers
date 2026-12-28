@@ -2,7 +2,7 @@
 
 import { baseUnitSystem, formatNumber } from '@av/client';
 import { shearedLift } from '@av/soaring';
-import type { WindgramReading } from './scene-types.ts';
+import type { TileReading } from './scene-types.ts';
 import { SUBSIDENCE_MIN_MPS } from './windgram-atmosphere.ts';
 import { CLEAR_SKY_MAX_PERCENT, skyCoverageCode } from './windgram-clouds.ts';
 import {
@@ -67,7 +67,7 @@ function formatClearance(metres: number, system: DisplayUnits, outlook: boolean 
 }
 
 /** Cloud, inversion, rain, and shear state at the inspected height. */
-export function tileConditions(reading: WindgramReading, useTol: boolean) {
+export function tileConditions(reading: TileReading, useTol: boolean) {
   const rawLiquidRh = reading.relativeHumidityPercent !== null && Number.isFinite(reading.relativeHumidityPercent)
     ? clamp(reading.relativeHumidityPercent, 0, 100)
     : null;
@@ -112,7 +112,7 @@ export type TileConditions = ReturnType<typeof tileConditions>;
 /** Quadrant 1 also sets the tile border alert tier. */
 export function paintWindCell(
   el: TileElements,
-  reading: WindgramReading,
+  reading: TileReading,
   unitSystem: DisplayUnits,
 ): { readonly effectiveAlert: ParagliderWindLevel; readonly nearSurface: boolean } {
   const { back, windBg, dial, gustRing, windArrow, windCalm, windSpeed, windDir } = el;
@@ -174,7 +174,7 @@ export function paintWindCell(
 /** Returns the climb rate shown in quadrant 2 and whether it represents convective thermal lift. */
 export function paintClimbCell(
   el: TileElements,
-  reading: WindgramReading,
+  reading: TileReading,
   conditions: TileConditions,
   useTol: boolean,
   unitSystem: DisplayUnits,
@@ -256,7 +256,7 @@ export function paintClimbCell(
 
 export function paintSkyCell(
   el: TileElements,
-  reading: WindgramReading,
+  reading: TileReading,
   conditions: TileConditions,
   useTol: boolean,
   unitSystem: DisplayUnits,

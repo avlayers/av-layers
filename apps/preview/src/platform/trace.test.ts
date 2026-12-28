@@ -12,7 +12,8 @@ async function marker(search: string) {
 
 it('bounds retained marks outside the bench', async () => {
   const { marks, mark } = await marker('?model=gfs');
-  for (let i = 0; i < 1500; i++) mark();
+  const { traceRoute } = await import('./trace');
+  for (let i = 0; i < 1500; i++) { mark(); traceRoute('edit'); }
   expect(marks.length).toBeLessThanOrEqual(600);
   expect(marks.length).toBeGreaterThan(0);
 });

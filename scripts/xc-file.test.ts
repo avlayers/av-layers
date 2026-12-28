@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { xcFileKey } from '@av/contracts/xc-file';
 import { MemoryStorage } from '~tests/memory-storage.js';
@@ -7,7 +10,7 @@ import { writeXcFile } from './xc-file.js';
 
 vi.mock('../apps/archive/src/build-reader.js', async original => ({ ...await original<typeof BuildReader>(), readBuildManifest: async () => ({ manifest: {} }) }));
 vi.mock('../apps/archive/src/xc-file.js', () => ({ buildXcFile: vi.fn(async () => ({ bytes: Uint8Array.of(7, 8, 9), tiles: 2, detailTiles: 1, frames: 24, largestTile: 3 })) }));
-afterEach(() => { vi.clearAllMocks(); });
+afterEach(() => { vi.clearAllMocks(); vi.unstubAllEnvs(); });
 
 const [older, latest, gone] = ['20261227T000000Z-aaaaaaaa', '20261227T060000Z-bbbbbbbb', '20261226T000000Z-cccccccc'] as const;
 const mapData = { sha256: 'a'.repeat(64), bytes: 128 };
@@ -26,6 +29,7 @@ function published(withMapData = true) {
 const files = (store: MemoryStorage) => [...store.objects.keys()].filter(key => key.startsWith('xc/')).sort();
 
 it('writes each retained build once and removes expired XC files', async () => {
+  vi.stubEnv('VITE_AIRSPACE', '');
   const store = published(), other = xcFileKey('icon-eu', gone);
   store.set(xcFileKey('gfs', gone), Uint8Array.of(0));
   store.set(other, Uint8Array.of(0));
@@ -44,4 +48,19 @@ it('rejects unretained builds and reports unavailable without pointer or mapData
   await expect(writeXcFile(store, 'gfs', { buildId: gone })).rejects.toThrow('not retained');
   expect(await writeXcFile(new MemoryStorage(), 'gfs')).toEqual({ status: 'unavailable', reason: 'no pointer' });
   expect(await writeXcFile(published(false), 'gfs')).toEqual({ status: 'unavailable', buildId: latest, reason: 'no map data' });
+});
+
+it('withholds the immutable XC file if configured airspace is incomplete', async () => {
+  const store = published(), airspaceDir = await mkdtemp(join(tmpdir(), 'xc-airspace-'));
+  const write = () => writeXcFile(store, 'gfs', { airspaceDir });
+  try {
+    await writeFile(join(airspaceDir, 'tiles.json'), '[0]');
+    await expect(write()).rejects.toThrow('0.pbf');
+    await mkdir(join(airspaceDir, '7', '0'), { recursive: true });
+    await writeFile(join(airspaceDir, '7', '0', '0.pbf'), '');
+    await expect(write()).rejects.toThrow('Invalid airspace tile');
+    expect(files(store)).toEqual([]);
+  } finally {
+    await rm(airspaceDir, { recursive: true, force: true });
+  }
 });

@@ -61,31 +61,24 @@ export interface WindgramCloudLayerSummary {
   readonly glaciated?: boolean;
 }
 
-export interface WindgramReading {
-  hourIndex: number;
-  validAt: string;
+/** Weather and height inputs shared by the point and route hover tiles. */
+export interface TileReading {
   heightM: number;
   heightAglM: number | null;
-  heightAglReference: 'terrain' | 'model' | null;
   temperatureF: number | null;
   speedKt: number | null;
   directionDeg: number | null;
   gustKt: number | null;
   cloud: 'humidity' | 'potential' | null;
-  /** Moisture and omega at the inspected height; omega < 0 is ascent. */
+  /** Moisture at the inspected height. */
   dewPointC: number | null;
   relativeHumidityPercent: number | null;
   cloudHumidityPercent?: number | null;
-  verticalVelocityPaS: number | null;
-  windSource: 'surface-10m' | 'model-level' | 'interpolated' | null;
   /** Vector wind change between surrounding native nodes. Bounds: metres MSL;
    * gradient: m/s per km. Missing or duplicate nodes yield null. */
   windShear: { lowerM: number; upperM: number; vectorChangeMps: number; perKmMps: number } | null;
-  verticalVelocitySource: 'model-level' | 'interpolated' | null;
-  verticalVelocityUnavailableReason: string | null;
   /** Surface weather is available independently of lift. */
   surfaceWindSpeedMps: number | null;
-  surfaceWindDirectionDeg: number | null;
   precipitationMmHr: number | null;
   /** Precipitation time support in hours: interval span for interval-mean (e.g. 1 or 3), 0 for valid-time, null/absent when unknown. */
   precipWindowH?: number | null;
@@ -93,7 +86,6 @@ export interface WindgramReading {
   /** Multiplies source CAPE before comparing against instability thresholds (1.5 for mixed-layer CAPE, 1 otherwise). */
   capeFactor?: number;
   cloudCoverTotalPercent: number | null;
-  cloudCoverLowPercent: number | null;
   estimatedClimbMps: number | null;
   peakClimbMps: number | null;
   /** The hour is an outlook hour: climb rounds to 0.5 m/s and spans to 250 m. */
@@ -127,10 +119,24 @@ export interface WindgramReading {
   overdeveloped?: boolean | null;
   cloudCapped?: boolean | null;
   modelTerrainM: number | null;
+  nativeThermalTopM: number | null;
+}
+
+/** The point inspector also carries time, provenance and layer diagnostics. */
+export interface WindgramReading extends TileReading {
+  hourIndex: number;
+  validAt: string;
+  heightAglReference: 'terrain' | 'model' | null;
+  /** Omega at the inspected height. Negative values mean ascent. */
+  verticalVelocityPaS: number | null;
+  windSource: 'surface-10m' | 'model-level' | 'interpolated' | null;
+  verticalVelocitySource: 'model-level' | 'interpolated' | null;
+  verticalVelocityUnavailableReason: string | null;
+  surfaceWindDirectionDeg: number | null;
+  cloudCoverLowPercent: number | null;
   fineTerrainM?: number | null;
   terrainDeltaM?: number | null;
   belowGroundBridgeExceeded?: boolean;
-  nativeThermalTopM: number | null;
   modelPblTopM: number | null;
   /** Published V2 layer diagnostics, independent of inspected height.
    * Speeds and surface-to-layer-top vector shear are m/s; bearings are wind-from

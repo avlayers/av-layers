@@ -3,7 +3,7 @@
 import { formatNumber, resolvedWindUnit } from '@av/client';
 import { MPH_PER_MPS } from '@av/contracts/units';
 import { shearedLift } from '@av/soaring';
-import type { WindgramReading } from './scene-types.ts';
+import type { TileReading } from './scene-types.ts';
 import type { paintSkyCell, paintWindCell, TileConditions, TileElements } from './windgram-callout-tile-cells.ts';
 import { HIGH_INSTABILITY_CAPE_JKG } from './windgram-clouds.ts';
 import { convertQuantity, formatQuantity, METRES_PER_THOUSAND_FEET, precipIntervalDetail, unitLabel, type DisplayUnits } from './windgram-format.ts';
@@ -12,7 +12,7 @@ import { setAttr, setText } from './windgram-svg-dom.ts';
 
 export function paintWeatherCell(
   el: TileElements,
-  reading: WindgramReading,
+  reading: TileReading,
   conditions: TileConditions,
   useTol: boolean,
   unitSystem: DisplayUnits,

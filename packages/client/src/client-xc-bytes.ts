@@ -1,5 +1,5 @@
 /** Run-pinned transport shared by the XC Field and Route suggestions. */
-import { DEFAULT_REQUEST_TIMEOUT_MS, isTransientStatus } from '@av/contracts/format';
+import { DEFAULT_REQUEST_TIMEOUT_MS, ESTIMATE_DEADLINE_MS, isTransientStatus } from '@av/contracts/format';
 import { runPath } from '@av/contracts/paths';
 import { ApiError, assertNotExpired, readProblem } from './client-api.ts';
 import { readBoundedBody } from './client-body.ts';
@@ -29,27 +29,29 @@ export async function fetchBuildBytes(
   priority: RequestPriority,
   callerSignal?: AbortSignal
 ): Promise<Uint8Array> {
-  const m = build.manifest, now = o.now ?? Date.now;
-  assertNotExpired(m.expiresAt, reqNow ?? now());
+  const m = build.manifest, now = o.now ?? Date.now, started = now();
+  assertNotExpired(m.expiresAt, reqNow ?? started);
   const url = `${o.baseUrl.replace(/\/+$/, '')}${runPath(m)}/${suffix}`;
   const timer = AbortSignal.timeout(o.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
   const signal = callerSignal ? AbortSignal.any([callerSignal, timer]) : timer;
   const init: RequestInit = { signal, headers: { Accept: accept } };
+  // The run URL does not pin airspace. Even an old immutable answer must recheck the current release.
+  if (kind === 'json') init.cache = 'no-store';
   let res: Response;
+  const retry = (delay: number) => !signal.aborted && (kind === 'raster' || now() - started + delay < ESTIMATE_DEADLINE_MS);
   for (let i = 0; ; i++) {
     try {
       res = await (o.request ? o.request({ url, priority, kind, maxResponseBytes, init }).response : (o.fetchImpl ?? fetch)(url, init));
-      if (!res.ok && !i && isTransientStatus(res.status) && !signal.aborted) {
-        const d = Math.min(MAX_RETRY_WAIT_MS, retryDelayMs(res.headers.get('retry-after'), RETRY_BACKOFF_MS, now()));
-        await res.body?.cancel().catch(() => undefined);
-        await waitForRetry(d, signal);
-        continue;
-      }
-      break;
     } catch (e) {
-      if (!i && !signal.aborted) { await waitForRetry(RETRY_BACKOFF_MS, signal); continue; }
-      throw e;
+      if (i || !retry(RETRY_BACKOFF_MS)) throw e;
+      await waitForRetry(RETRY_BACKOFF_MS, signal);
+      continue;
     }
+    if (i || !isTransientStatus(res.status)) break;
+    const d = Math.min(MAX_RETRY_WAIT_MS, retryDelayMs(res.headers.get('retry-after'), RETRY_BACKOFF_MS, now()));
+    if (!retry(d)) break;
+    await res.body?.cancel().catch(() => undefined);
+    await waitForRetry(d, signal);
   }
   if (!res.ok) {
     const { title, detail } = await readProblem(res, signal);

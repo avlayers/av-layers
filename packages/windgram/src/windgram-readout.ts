@@ -202,7 +202,7 @@ export function outlookSpan(metres: number, system: DisplayUnits, clearance: boo
 }
 
 /** The tile and live readout use the full interval even when its top is off scale. */
-export function cloudDepthText(reading: WindgramReading, system: DisplayUnits): string | null {
+export function cloudDepthText(reading: Pick<WindgramReading, 'activeCloudLayer' | 'cloudGap' | 'outlook'>, system: DisplayUnits): string | null {
   const span = reading.activeCloudLayer ?? reading.cloudGap;
   if (!span || !(span.topM > span.baseM)) return null;
   const depth = span.topM - span.baseM;

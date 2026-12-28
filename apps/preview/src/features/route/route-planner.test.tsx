@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
 import { ROUTE_KEY } from '@av/versions';
 import { northbound, departureBuild, delayedStorm } from '~tests/route-flight-fixture';
+import { mockMap } from '~tests/route-map-fixture';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { createStartup } from '../../app/startup';
 import { createUrlWiring } from '../../app/url-wiring';
@@ -18,13 +19,13 @@ import { createPreviewStore } from '../../stores/app-store';
 import type { PreviewContext } from '../../app/context';
 import { cumulativeM, distanceAt, encodeRoute, etaAt, planSamples } from '@av/client/route/model';
 import { traverseRouteHazardCells } from '@av/client/route/hazards';
-import { evaluateSensitivity } from '@av/client/route/sensitivity';
+import * as sensitivity from '@av/client/route/sensitivity';
+import * as chart from './route-profile';
 import { RouteForecast } from '@av/client/route/forecast';
 import { CONDITION_COLOUR } from './route-colour';
 import * as routeExport from './route-export';
 import * as routeGround from './route-ground';
 import * as routeParents from '@av/client/route/parent';
-import * as xcClient from '@av/client/xc';
 import { integrateRoute } from '@av/client/route/reading';
 import { createRouteSession } from './route-planner';
 import type { RouteHost, RoutePlanner } from './route-types';
@@ -68,32 +69,6 @@ function makeBuild(model: 'gfs' | 'icon-eu', fromIso: string, hours: number, bui
     return { id: `h${h}`, validTime, intervalStart: new Date(start + (h - 1) * HOUR).toISOString(), intervalEnd: validTime };
   });
   return fixtureBuild({ model, buildId, frames, layers: ['usable-lift-msl'] });
-}
-
-function mockMap(container: HTMLElement) {
-  const noop = () => {};
-  const toggle = () => ({ isEnabled: () => false, enable: noop, disable: noop, disableRotation: noop, enableRotation: noop });
-  return {
-    getContainer: () => container,
-    getCanvasContainer: () => container,
-    getCanvas: () => ({ style: { cursor: '' } }),
-    dragPan: toggle(),
-    dragRotate: toggle(),
-    touchZoomRotate: toggle(),
-    touchPitch: toggle(),
-    keyboard: toggle(),
-    on: noop, off: noop, once: noop,
-    getBearing: () => 0, getPitch: () => 0, getZoom: () => 9,
-    easeTo: noop, fitBounds: noop,
-    getBounds: () => ({ contains: () => true }),
-    getLayersOrder: () => [] as string[],
-    getSource: () => undefined,
-    getLayer: () => undefined,
-    addSource: noop, removeSource: noop, addLayer: noop, removeLayer: noop,
-    hasImage: () => true, addImage: noop, removeImage: noop,
-    project: ([lon, lat]: [number, number]) => ({ x: lon * 10, y: lat * 10 }),
-    unproject: ([x, y]: [number, number]) => ({ lat: y / 10, lng: x / 10, wrap: () => ({ lat: y / 10, lng: x / 10 }) })
-  };
 }
 
 it('links only the selected finish to Maps and follows a moved pin', () => {
@@ -776,6 +751,73 @@ it.each(['flown', 'blocked', 'blocked origin', 'missing wind', 'past horizon', '
   }
 });
 
+it('streams the edited line before terrain and keeps checks busy after the last column arrives', async () => {
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  store.writer.forecast({ build: departureBuild, selectedFrame: 'f2', timeZone: 'UTC' });
+  const cursor = { setData: vi.fn<(fc: GeoJSON.FeatureCollection) => void>() };
+  const map = { ...mockMap(root), getSource: (id: string) => id === 'av-route-cursor' ? cursor : undefined };
+  const session = createRouteSession(routeContext(store, map), { writeUrl: vi.fn() }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null, selectFrame: vi.fn(),
+    openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+  });
+  const draw = vi.spyOn(chart, 'RouteProfileChart');
+  const latest = () => draw.mock.calls.at(-1)?.[0];
+  let release!: () => void, finish!: () => void;
+  const terrain = new Promise<void>(resolve => { release = resolve; });
+  const checks = new Promise<void>(resolve => { finish = resolve; });
+  let edited = false;
+  const read = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_, samples, signal, priority, part) => {
+    const values = samples.map(delayedStorm);
+    if (edited && part) {
+      part(values, new Set(values.keys()));
+      await checks;
+      signal.throwIfAborted();
+    }
+    return values;
+  });
+  const ground = vi.spyOn(routeGround, 'groundEnvelope').mockImplementation(async (points, _, groundAt) => {
+    if (edited) await terrain;
+    const high = new Float32Array(groundAt.length).fill(500);
+    return { high, low: high, mid: high, turnpoints: new Float32Array(points.length).fill(500), failed: false };
+  });
+  try {
+    session.restore(encodeRoute(northbound), false);
+    await waitFor(() => expect(latest()?.loading).toBe(false));
+    const previous = latest()!.profile.points;
+    // A timeline change puts a cursor on the map without a chart scrub.
+    store.writer.forecast({ selectedFrame: 'f3' });
+    store.writer.intent({ requestedTime: departureBuild.manifest.frames[3]!.validTime });
+    expect(cursor.setData.mock.lastCall?.[0].features).toHaveLength(1);
+    edited = true;
+    session.fromPoint({ lat: 41, lon: 44.7 });
+    expect(cursor.setData.mock.lastCall?.[0].features).toHaveLength(0);
+    await waitFor(() => {
+      const current = latest()!.profile;
+      expect(current.points).not.toBe(previous);
+      expect(current.values.some(Boolean)).toBe(true);
+      expect(current.pending?.size).toBe(0);
+      expect(current.ground.every(Number.isNaN)).toBe(true);
+      expect(root.querySelector('.route-profile')?.getAttribute('aria-busy')).toBe('true');
+      expect(root.querySelector('.route-progress')).not.toBeNull();
+      expect(root.querySelector<HTMLButtonElement>('[aria-label="3D view"]')?.disabled).toBe(true);
+      expect(root.querySelector('.route-times')?.textContent).toContain('…');
+      expect(root.querySelector('.route-verdict')).toBeNull();
+    });
+    finish();
+    await waitFor(() => expect(latest()?.profile.hazardSpans).toBeDefined());
+    expect(latest()?.loading).toBe(true);
+    release();
+    await waitFor(() => expect(latest()?.loading).toBe(false));
+    expect(latest()?.profile.ground.every(Number.isFinite)).toBe(true);
+    expect(root.querySelector<HTMLButtonElement>('[aria-label="3D view"]')?.disabled).toBe(false);
+    expect(root.querySelector('.route-profile')?.getAttribute('aria-busy')).toBe('false');
+  } finally {
+    finish(); release();
+    session.restore(null, false);
+    draw.mockRestore(); read.mockRestore(); ground.mockRestore();
+  }
+});
+
 it('maps the latest scenario tap at its storm hour without moving departure', async () => {
   const selectFrame = vi.fn();
   const store = createPreviewStore(createStartup('', null, false).initial);
@@ -959,6 +1001,7 @@ describe('route planner parent warnings and known hazards across pack failures (
     });
 
     let scenario: 'parent-gust' | 'storm-pack-fail' = 'parent-gust';
+    let timedOut = false;
     const readSpy = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_build, samples, _signal, _priority, _part, lost) => {
       if (scenario === 'storm-pack-fail') {
         lost?.add('unrelated-pack');
@@ -973,8 +1016,9 @@ describe('route planner parent warnings and known hazards across pack failures (
       turnpoints: new Float32Array(points.length).fill(500),
       failed: false
     }));
-    const parentSpy = vi.spyOn(routeParents, 'readParent').mockImplementation(async (_api, _child, locations) => {
+    const parentSpy = vi.spyOn(routeParents, 'readParent').mockImplementation(async (_api, _child, locations, _signal, _invalidate, _pack, onTimeout) => {
       if (scenario !== 'parent-gust') return [];
+      if (timedOut) onTimeout?.();
       const f2Ms = Date.parse(frames[2]!.validTime);
       return locations.map(loc => loc.validMs === f2Ms ? ({
         model: 'RRFS', child: 'WRF', forcing: '2026-03-30T06:00:00Z', cycle: '2026-03-30T06:00:00Z', exactForcing: true,
@@ -1019,6 +1063,21 @@ describe('route planner parent warnings and known hazards across pack failures (
         expect(chips()[f2Index + 1]!.getAttribute('aria-pressed')).toBe('true');
         expect(chips()[f2Index + 1]!.dataset.condition).toBe('good');
         expect(chips()[f2Index]!.dataset.condition).toBe('hazard');
+      });
+
+      // A late parent page cannot erase the warning from an earlier page. A retry can recover it.
+      timedOut = true;
+      chips()[f2Index]!.click();
+      await waitFor(() => {
+        expect(root.querySelector('.route-verdict')?.getAttribute('title')).toBe('RRFS Gusts');
+        expect(chips()[f2Index]!.dataset.condition).toBe('hazard');
+        expect(root.querySelector('.route-retry')).not.toBeNull();
+      });
+      timedOut = false;
+      root.querySelector<HTMLButtonElement>('.route-retry')!.click();
+      await waitFor(() => {
+        expect(root.querySelector('.route-retry')).toBeNull();
+        expect(root.querySelector('.route-verdict')?.getAttribute('title')).toBe('RRFS Gusts');
       });
 
       // 2. Known child storm + unrelated failed pack -> Storm headline survives alongside retry button.
@@ -1096,7 +1155,7 @@ describe('route planner parent warnings and known hazards across pack failures (
     }
   });
 
-  it('caps background hour chips crossing a parent-warned frame once parent arrives after chips settle, leaving earlier chips good (#931)', async () => {
+  it('withholds favorable chips while parent checks run, then caps only those crossing the warning (#931)', async () => {
 
     const baseValue = (over: Partial<RouteSampleValues> = {}): RouteSampleValues => ({
       covered: true, noLift: false, night: false, liftMslM: 2400, liftAglM: 1900, climbMps: 2.0, cloudBaseM: null,
@@ -1161,21 +1220,40 @@ describe('route planner parent warnings and known hazards across pack failures (
       })
     );
 
+    parentSpy.mockImplementationOnce((_api, _child, _locations, _signal, _invalidate, _pack, onTimeout) =>
+      new Promise(resolve => {
+        resolveParent = () => { onTimeout?.(); resolve([]); };
+      }));
     try {
       session.restore(encodeRoute([{ lat: 40.4, lon: 44.7 }, { lat: 40.5, lon: 44.7 }]), false);
       const chips = () => [...root.querySelectorAll<HTMLButtonElement>('.route-hour-chip')];
 
-      // 1. Background chips finish first while parent is still pending: every in-horizon chip is good.
+      // A child-only answer cannot declare a good hour while a parent warning is outstanding.
       await waitFor(() => {
-        expect(chips().map(c => c.dataset.condition)).toEqual(['good', 'good', 'good', 'good', 'good', 'none']);
+        expect(root.querySelector('.route-profile')?.getAttribute('aria-busy')).toBe('true');
+        expect(root.querySelector('.route-verdict')).toBeNull();
+        expect(chips().every(c => !c.dataset.condition)).toBe(true);
         expect(resolveParent).not.toBeNull();
       });
 
-      // 2. Parent arrives with a storm on f3 (11:00Z).
+      // A timeout still cannot turn a child-only reading into a favorable chip or preview.
+      resolveParent!([]);
+      await waitFor(() => {
+        expect(root.querySelector('.route-retry')).not.toBeNull();
+        expect(root.querySelector('.route-verdict')).toBeNull();
+        expect(chips()[2]!.dataset.condition).toBe('none');
+        expect(chips()[3]!.dataset.condition).toBe('none');
+        expect(root.querySelector<HTMLButtonElement>('[data-scenario="delay30"]')?.disabled).toBe(true);
+      });
+      // Retry finds a storm on f3 (11:00Z).
+      resolveParent = null;
+      root.querySelector<HTMLButtonElement>('.route-retry')!.click();
+      await waitFor(() => expect(resolveParent).not.toBeNull());
       resolveParent!([]);
 
       // 3. Selected f2 chip, background f3 chip (crosses f3), and +30m pill turn hazard; earlier f0 chip stays good.
       await waitFor(() => {
+        expect(root.querySelector('.route-profile')?.getAttribute('aria-busy')).toBe('false');
         expect(chips()[2]!.getAttribute('aria-pressed')).toBe('true');
         expect(chips()[2]!.dataset.condition).toBe('hazard');
         expect(chips()[3]!.dataset.condition).toBe('hazard');
@@ -1407,6 +1485,8 @@ describe('route planner parent warnings and known hazards across pack failures (
       hazard: null, advisories: [], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null
     };
     const readSpy = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_build, samples) => samples.map(() => sampleValue));
+    // Integration also consults readIfLoaded. Count scenario work independently.
+    const scenarios = vi.spyOn(sensitivity, 'evaluateSensitivity');
     const readIfLoadedSpy = vi.spyOn(RouteForecast.prototype, 'readIfLoaded').mockImplementation(() => ({ hit: true, value: sampleValue }));
     const groundSpy = vi.spyOn(routeGround, 'groundEnvelope').mockImplementation(async (pts, _cum, groundAt) => ({
       high: new Float32Array(groundAt.length).fill(1000),
@@ -1430,26 +1510,27 @@ describe('route planner parent warnings and known hazards across pack failures (
     const encoded = encodeRoute([{ lat: 45, lon: 8 }, { lat: 45.2, lon: 8.2 }]);
     try {
       session.restore(encoded, false, {});
-      await waitFor(() => expect(readIfLoadedSpy).toHaveBeenCalled());
+      await waitFor(() => expect(scenarios).toHaveBeenCalled());
 
       // Switch to Wave mode on a native-profile build: sensitivity must stop evaluating on hour/profile updates.
       const waveBtn = [...root.querySelectorAll<HTMLButtonElement>('.route-mode button')].find(b => b.textContent === 'Wave')!;
       waveBtn.click();
-      readIfLoadedSpy.mockClear();
+      scenarios.mockClear();
 
       // Trigger a new profile + hourScores publish while in Wave mode.
       const beforeReads = readSpy.mock.calls.length;
       const chip = root.querySelectorAll<HTMLButtonElement>('.route-hour-chip')[3];
       chip?.click();
       await waitFor(() => expect(readSpy.mock.calls.length).toBeGreaterThan(beforeReads));
-      expect(readIfLoadedSpy).not.toHaveBeenCalled();
+      expect(scenarios).not.toHaveBeenCalled();
 
       // Switch to a build without native profiles: mode is still 'wave', but waveAvailable is false so strip falls back to XC and evaluates sensitivity.
       store.writer.forecast({ build: plainBuild, selectedFrame: 'h2' });
-      await waitFor(() => expect(readIfLoadedSpy).toHaveBeenCalled());
+      await waitFor(() => expect(scenarios).toHaveBeenCalled());
       expect(root.querySelector('.route-sensitivity')).not.toBeNull();
     } finally {
       session.restore(null, false);
+      scenarios.mockRestore();
       readIfLoadedSpy.mockRestore();
       readSpy.mockRestore();
       groundSpy.mockRestore();
@@ -1606,6 +1687,106 @@ describe('XC route suggestions', () => {
     } finally { session.restore(null, false); }
   });
 
+  it('lets a picked-up handle keep the route when a pending explicit Suggest replies before first movement', async () => {
+    const { planner, session, suggest, finish, settled, selectFrame } = suggestionSession();
+    const drag = (type: string, x: number) => root.dispatchEvent(new win.PointerEvent(type, {
+      pointerType: 'mouse', bubbles: true, clientX: x, clientY: 450
+    }) as unknown as Event);
+    try {
+      planner.edit([planner.points()[0]!, ...[9, 10, 11].map(lon => ({ lat: 45, lon }))]);
+      const before = planner.points();
+      await suggest();
+      drag('pointerdown', 110);
+      expect(root.style.cursor).toBe('grabbing');
+      finish();
+      await settled(222);
+      expect(planner.points()).toBe(before);
+      expect(selectFrame).not.toHaveBeenCalled();
+      drag('pointermove', 120);
+      drag('pointerup', 120);
+      expect(planner.points()).toEqual([...before.slice(0, -1), { lat: 45, lon: 12 }]);
+    } finally { session.restore(null, false); }
+  });
+
+  it.each(['departure', 'wing'] as const)('rejects stale choices and aborts even when returning to the held %s', async which => {
+    const { planner, session, store, button, settled, request, build } = suggestionSession();
+    try {
+      await settled(111);
+      const initial = planner.points();
+      let reply!: (r: Response) => void;
+      const response = new Promise<Response>(accept => { reply = accept; });
+      request.mockImplementationOnce(() => ({ response, settled: response.then(() => {}), promote() {}, cancel() {} }));
+      const change = (back: boolean) => {
+        if (which === 'wing') store.writer.intent({ xcPolar: back ? 'pg-sport' : 'hang-glider' });
+        else planner.restoreBriefing({ routeAt: `2026-03-30T${back ? 15 : 16}:00:00.000Z` });
+      };
+      const count = request.mock.calls.length;
+      const option = button('.route-suggest-pill[data-mode=open]');
+      change(false);
+      // A click before the next render must fail even if the old button has not yet been disabled.
+      option.click();
+      expect(planner.points()).toBe(initial);
+      await waitFor(() => {
+        expect(request).toHaveBeenCalledTimes(count + 1);
+        expect(button('.route-suggest-pill[data-mode=open]').disabled).toBe(true);
+      });
+      const late = request.mock.calls.at(-1)![0].init!.signal!;
+      change(true);
+      expect(late.aborted).toBe(true);
+      reply(Response.json(openEstimate(build.manifest.buildId, 222)));
+      await settled(111);
+      expect(request).toHaveBeenCalledTimes(count + 1);
+      expect(planner.points()).toBe(initial);
+    } finally { session.restore(null, false); }
+  });
+
+  it('accepts a second choice from the original recommendation set after moving the start and stops at expiry', async () => {
+    const { session, planner, button, settled, suggest, request, respond, build, selectFrame } = suggestionSession();
+    try {
+      await suggest();
+      const answer = openEstimate(build.manifest.buildId, 222);
+      const first = answer.routes[0]!;
+      const other = { ...first, mode: 'oar', turnpoints: [answer.origin, openEstimate(build.manifest.buildId).routes[0]!.turnpoints[1], answer.origin],
+        legShares: [0.5, 0.5], legSpeedsKmh: [25, 30], closed: true };
+      respond(Response.json({ ...answer, routes: [first, other], summary: { ...answer.summary, maxOutAndReturnKm: 222 } }));
+      await settled(222);
+      expect(selectFrame).toHaveBeenCalledWith('h10');
+      const count = request.mock.calls.length;
+      button('[aria-label="Faster"]').click();
+      await waitFor(() => expect(button('.route-suggest-pill[data-mode=open]').getAttribute('aria-pressed')).toBe('false'));
+      button('.route-suggest-pill[data-mode=oar]').click();
+      expect(planner.points()).toHaveLength(3);
+      await waitFor(() => expect(button('.route-suggest-pill[data-mode=oar]').getAttribute('aria-pressed')).toBe('true'));
+      expect(request).toHaveBeenCalledTimes(count);
+      const before = planner.points();
+      build.manifest.expiresAt = '2000-01-01T00:00:00Z';
+      button('.route-suggest-pill[data-mode=open]').click();
+      expect(planner.points()).toBe(before);
+      await waitFor(() => expect(host.querySelector('.route-suggest-pill')).toBeNull());
+    } finally { session.restore(null, false); }
+  });
+
+  it('starts exactly one profile for each pick, Undo and scheduled speed burst', async () => {
+    const { session, button, settled } = suggestionSession();
+    const starts = vi.spyOn(routeGround, 'groundEnvelope');
+    try {
+      await settled(111);
+      starts.mockClear();
+      button('.route-suggest-pill[data-mode=open]').click();
+      expect(starts).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(button('[aria-label="Undo"]').disabled).toBe(false));
+      button('[aria-label="Undo"]').click();
+      expect(starts).toHaveBeenCalledTimes(2);
+      await settled(111);
+      button('.route-suggest-pill[data-mode=open]').click();
+      expect(starts).toHaveBeenCalledTimes(3);
+      button('[aria-label="Faster"]').click();
+      button('[aria-label="Faster"]').click();
+      expect(starts).toHaveBeenCalledTimes(3);
+      await waitFor(() => expect(starts).toHaveBeenCalledTimes(4));
+    } finally { session.restore(null, false); starts.mockRestore(); }
+  });
+
   it('keeps the explicit Suggest pending when Ground is already selected without a schedule', async () => {
     const { session, planner, selectFrame, button, settled, suggest, finish } = suggestionSession();
     try {
@@ -1631,8 +1812,9 @@ describe('XC route suggestions', () => {
       expect(selectFrame).not.toHaveBeenCalled();
       expect(request).not.toHaveBeenCalled();
     } finally {
-      vi.doUnmock('./route-suggestions');
       session.restore(null, false);
+      vi.doUnmock('./route-suggestions');
+      await import('./route-suggestions');
     }
   });
 
@@ -1704,7 +1886,7 @@ describe('XC route suggestions', () => {
   });
 
   it('keeps the precise launch and closed goal, including a zero altitude, and floors slow legs', async () => {
-    const { unpackSuggestedRoute } = await import('./route-suggestions');
+    const { unpackSuggestedRoute } = (await import('./route-suggestions')).routeSuggestions;
     const launch = { name: 'Launch', lat: 45.000004, lon: 8.000003, launchAltM: 0 };
     const route = openEstimate('test').routes[0]!;
     const restored = unpackSuggestedRoute({
@@ -1719,6 +1901,7 @@ describe('XC route suggestions', () => {
 
   it('holds auto-apply on open, clears stale suggestions on launch move, isolates wing vs speed overrides, and restores full state on Undo', async () => {
     const initial = makeBuild('gfs', '2026-03-30T00:00:00Z', 24, '20260330T000000Z-00000000-0000-4000-8000-000000000001');
+    initial.manifest.expiresAt = '2099-01-01T00:00:00.000Z';
     const store = createPreviewStore(createStartup('', null, false).initial);
     store.writer.forecast({ build: initial, selectedFrame: 'h15', timeZone: 'Europe/Paris' });
     const map = { ...mockMap(root), getCenter: () => ({ lat: 45, lng: 8 }) };
@@ -1729,7 +1912,7 @@ describe('XC route suggestions', () => {
       selectFrame, openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
     });
     const A = { lat: 45, lon: 8, name: 'A' }, B = { lat: 45, lon: 10, name: 'B' }, finish = { lat: 46, lon: 8 };
-    const api = vi.spyOn(xcClient, 'fetchRouteEstimate').mockImplementation(async (_opts, _b, q) => {
+    const api = vi.spyOn((await import('./route-suggestions')).routeSuggestions, 'fetchRouteEstimate').mockImplementation(async (_opts, _b, q) => {
       if (q.lon === 8) return openEstimate(initial.manifest.buildId);
       throw new Error('unavailable');
     });
@@ -1792,6 +1975,7 @@ describe('XC route suggestions', () => {
 
   it('Preserves multi-leg `routeLegSpeeds` across suspend/resume, close/toggle, and URL restore, and clears them on manual start change', async () => {
     const initial = makeBuild('gfs', '2026-03-30T00:00:00Z', 24, '20260330T000000Z-00000000-0000-4000-8000-000000000003');
+    initial.manifest.expiresAt = '2099-01-01T00:00:00.000Z';
     const store = createPreviewStore(createStartup('', null, false).initial);
     store.writer.forecast({ build: initial, selectedFrame: 'h10', timeZone: 'UTC' });
     const map = { ...mockMap(root), getCenter: () => ({ lat: 45, lng: 8 }) };
@@ -1801,7 +1985,7 @@ describe('XC route suggestions', () => {
       selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
     });
     const A = { lat: 45, lon: 8, name: 'A' }, TP1 = { lat: 45, lon: 8.64 };
-    const api = vi.spyOn(xcClient, 'fetchRouteEstimate').mockResolvedValue({
+    const api = vi.spyOn((await import('./route-suggestions')).routeSuggestions, 'fetchRouteEstimate').mockResolvedValue({
       version: 1,
       model: 'gfs', buildId: initial.manifest.buildId, localSolarDate: '2026-03-30',
       origin: { lat: 45, lon: 8, name: 'A', groundM: 600 },
@@ -1952,7 +2136,7 @@ describe('XC route suggestions', () => {
     expect(distanceAt(res.samples, startMs + HOUR, res.speedSpans, startMs, launchDwellMs)).toBeCloseTo(22_500, 2);
     const hazards = traverseRouteHazardCells(build, pts, { ...plan, ...res });
     expect(hazards.samples.some(s => s.frame === 'h16' && s.leg === 1)).toBe(true);
-    const [later] = evaluateSensitivity({ readIfLoaded: (_, sample) => ({
+    const [later] = sensitivity.evaluateSensitivity({ readIfLoaded: (_, sample) => ({
       hit: true, value: sample.frame === 'h16' ? { ...windyVal, hazard: 'storm' } : windyVal
     }) }, build, {
       ...plan, ...res, points: pts, cumulative, scheduledLegSpeedsMps: legSpeedsMps,

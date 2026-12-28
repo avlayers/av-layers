@@ -1,5 +1,5 @@
 import type { ExpressionSpecification, FilterSpecification, GeoJSONSource, Map, MapMouseEvent } from 'maplibre-gl';
-import type { ChannelView, MapChannel } from '../../channels/channel';
+import type { ChannelView } from '../../channels/channel';
 import { COARSE_MEDIA } from '../../platform/layout';
 import { glyphHtml } from '../../ui/glyphs';
 import { themeOption, type MapTheme } from '../../themes/registry';
@@ -26,10 +26,10 @@ interface EditorOptions {
   readonly theme: MapTheme;
   /** The launch a drop at `at` lands on, or null. */
   snap(at: { lat: number; lon: number }, zoom: number): (Turnpoint & { readonly altitude?: number }) | null;
+  /** The pilot has picked up a handle, before its first move. */
+  onPickup(): void;
   /** A finished edit: the whole new route. */
   onEdit(points: Turnpoint[]): void;
-  /** A tap selected a turnpoint, or cleared the selection. */
-  onSelect(index: number | null): void;
   /** The selected turnpoint's forecast: the point card there. */
   onForecast(index: number): void;
   onGlide?(from: Turnpoint, to: Turnpoint): void;
@@ -41,7 +41,7 @@ interface EditorOptions {
 
 type Hit = { kind: 'tp'; index: number } | { kind: 'mid'; index: number; lat: number; lon: number };
 type Gesture =
-  | { kind: 'drag'; pointerId: number; index: number; startX: number; startY: number; moved: boolean; inserted: boolean; before: Turnpoint[] }
+  | { kind: 'drag'; pointerId: number; index: number; startX: number; startY: number; moved: boolean; before: Turnpoint[] }
   | { kind: 'press'; pointerId: number; startX: number; startY: number; timer: ReturnType<typeof setTimeout> };
 
 /** The line and its halo; `fill` the ends and the labels on the white turnpoints; `hazard` the chrome's `--av-hazard`. */
@@ -54,187 +54,175 @@ const colours = (theme: MapTheme) => themeOption(theme).darkChrome
  * right-click or long-press the map to append, right-click or double-click a turnpoint to delete it, tap one to
  * select it. `Draw` takes one stroke and replaces the route. Handles win over map gestures under the pointer.
  */
-export class RouteEditor implements MapChannel {
-  private points: Turnpoint[] = [];
-  private selectedIndex: number | null = null;
-  private cursor: { lat: number; lon: number } | null = null;
-  private reading: GeoJSON.Feature[] = [];
-  private gesture: Gesture | null = null;
-  private consumedUntil = 0;
-  private theme: MapTheme;
-  private units: DisplayUnits = 'metric';
-  private stopDraw: (() => void) | null = null;
-  private drawDone: (() => void) | null = null;
-  private destroyed = false;
-  private frame = 0;
-  private rightDown: { x: number; y: number } | null = null;
-  private lastPointer = 'mouse';
-  private bubble: HTMLElement | null = null;
-  private aimer: HTMLButtonElement | null = null;
-  private aimDone: (() => void) | null = null;
-  private readonly container: HTMLElement;
+export function createRouteEditor(options: EditorOptions) {
+  const { map } = options, container = map.getCanvasContainer(), doc = container.ownerDocument;
+  let theme = options.theme;
+  let points: Turnpoint[] = [];
+  let selectedIndex: number | null = null;
+  let cursor: { lat: number; lon: number } | null = null;
+  let reading: GeoJSON.Feature[] = [];
+  let gesture: Gesture | null = null;
+  let consumedUntil = 0;
+  let units: DisplayUnits = 'metric';
+  let stopDraw: (() => void) | null = null;
+  let drawDone: (() => void) | null = null;
+  let destroyed = false;
+  let frame = 0;
+  let rightDown: { x: number; y: number } | null = null;
+  let lastPointer = 'mouse';
+  let activeBubble: HTMLElement | null = null;
+  let aimer: HTMLButtonElement | null = null;
+  let aimDone: (() => void) | null = null;
+
   /** Rotation and pitch as the planner found them; the planner keeps the map north-up and flat to read the route. */
-  private readonly rotation: { drag: boolean; touch: boolean; pitch: boolean; keyboard: boolean };
+  const rotation = { drag: map.dragRotate.isEnabled(), touch: map.touchZoomRotate.isEnabled(), pitch: map.touchPitch.isEnabled(), keyboard: map.keyboard.isEnabled() };
 
-  constructor(private readonly options: EditorOptions) {
-    this.theme = options.theme;
-    const { map } = options;
-    this.container = map.getCanvasContainer();
-    this.rotation = { drag: map.dragRotate.isEnabled(), touch: map.touchZoomRotate.isEnabled(), pitch: map.touchPitch.isEnabled(), keyboard: map.keyboard.isEnabled() };
-    map.dragRotate.disable(); map.touchZoomRotate.disableRotation(); map.touchPitch.disable(); map.keyboard.disableRotation();
-    this.container.addEventListener('pointerdown', this.down, true);
-    this.container.addEventListener('mousedown', this.rightPress, true);
-    map.on('contextmenu', this.context);
-    map.on('dblclick', this.double);
-    map.on('movestart', this.cancelPress);
-    map.on('mousemove', this.hover);
-    map.on('zoomend', this.repaint);
-    map.on('move', this.placeBubble);
-    map.on('click', this.tap);
-    // The route reads north-up and flat; rotation stays off while planning.
-    if (map.getBearing() !== 0 || map.getPitch() !== 0) map.easeTo({ bearing: 0, pitch: 0 });
-    this.install();
-  }
-
-  /** Shows `points`; ends a drag in progress. */
-  setPoints(points: readonly Turnpoint[]): void {
-    this.points = [...points];
-    if (this.selectedIndex !== null && this.selectedIndex >= this.points.length) this.select(null);
-    else if (this.bubble) this.showBubble();
-    this.render();
+  /** Shows the supplied points. */
+  function setPoints(next: readonly Turnpoint[]): void {
+    // A replacement (Undo, history) supersedes the gesture and its index.
+    endGesture();
+    points = [...next];
+    if (selectedIndex !== null && selectedIndex >= points.length) select(null);
+    else if (activeBubble) showBubble();
+    render();
   }
 
   /** The profile's scrub position on the line, or null. */
-  setCursor(at: { lat: number; lon: number } | null): void {
-    this.cursor = at;
+  function setCursor(at: { lat: number; lon: number } | null): void {
+    if (cursor === at) return;
+    cursor = at;
     // Its own one-point source: scrubbing the profile never re-tiles the route.
-    (this.options.map.getSource(CURSOR_SOURCE) as GeoJSONSource | undefined)?.setData(this.cursorFeatures());
+    (map.getSource(CURSOR_SOURCE) as GeoJSONSource | undefined)?.setData(cursorFeatures());
   }
 
   /**
    * The forecast along the line: stretches (LineStrings with `colour`) drawn over it, and per-leg wind (Points with
    * `toward` degrees and a `label`); empty while the forecast is loading or stale.
    */
-  setReading(features: GeoJSON.Feature[]): void {
-    this.reading = features;
-    this.addBarbs();
-    this.showReading(true);
+  function setReading(features: GeoJSON.Feature[]): void {
+    // Repeated pending reads already have an empty source. Avoid another GeoJSON worker update.
+    if (!reading.length && !features.length) return;
+    reading = features;
+    addBarbs();
+    if (!moving()) showReading(true);
   }
 
-  private addBarbs(): void {
-    const { map } = this.options;
-    for (const { properties } of this.reading) {
+  const moving = () => gesture?.kind === 'drag' && gesture.moved;
+
+  function addBarbs(): void {
+    for (const { properties } of reading) {
       const id = properties?.['barb'] as string | undefined;
       if (id && !map.hasImage(id)) map.addImage(id, barbMark(properties!['kt'] as number, properties!['south'] as boolean), { pixelRatio: 2 });
     }
   }
 
   /** A moving handle hides the reading, which fits the old line; a cancelled drag brings it back. */
-  private showReading(on: boolean): void {
-    (this.options.map.getSource(READING_SOURCE) as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: on ? this.reading : [] });
+  function showReading(on: boolean): void {
+    (map.getSource(READING_SOURCE) as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: on ? reading : [] });
   }
 
-  private cursorFeatures(): GeoJSON.FeatureCollection {
-    const at = this.cursor;
+  function cursorFeatures(): GeoJSON.FeatureCollection {
+    const at = cursor;
     return { type: 'FeatureCollection', features: at ? [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [at.lon, at.lat] } }] : [] };
   }
 
-  select(index: number | null): void {
-    if (index === this.selectedIndex) return;
-    this.selectedIndex = index;
-    this.render();
-    this.showBubble();
-    this.options.onSelect(index);
+  function select(index: number | null): void {
+    if (index === selectedIndex) return;
+    selectedIndex = index;
+    render();
+    showBubble();
   }
 
   /** The selected turnpoint's tools above it on the map. */
-  private showBubble(): void {
-    this.bubble?.remove();
-    this.bubble = null;
-    if (this.selectedIndex === null) return;
-    const doc = this.container.ownerDocument, bubble = doc.createElement('div');
+  function showBubble(): void {
+    activeBubble?.remove();
+    activeBubble = null;
+    if (selectedIndex === null) return;
+    const bubble = doc.createElement('div');
     bubble.className = 'route-bubble';
     bubble.setAttribute('role', 'group');
     bubble.setAttribute('aria-label', 'Turnpoint');
-    const goal = this.points.length > 1 && this.selectedIndex === this.points.length - 1 ? this.points[this.selectedIndex] : null;
+    const goal = points.length > 1 && selectedIndex === points.length - 1 ? points[selectedIndex] : null;
     bubble.innerHTML = `<button type="button" data-act="forecast" aria-label="Forecast here" title="Forecast here">${glyphHtml('windgram', { width: 18, height: 18 })}</button>`
-      + (this.options.onGlide ? `<button type="button" data-act="glide" aria-label="Glide leg" title="Glide leg">${glyphHtml('launch', { width: 20, height: 20 })}</button>` : '')
+      + (options.onGlide ? `<button type="button" data-act="glide" aria-label="Glide leg" title="Glide leg">${glyphHtml('launch', { width: 20, height: 20 })}</button>` : '')
       + (goal ? `<a href="${googleMapsLink(goal).url}" target="_blank" rel="noopener noreferrer" aria-label="Google Maps" title="Google Maps">Maps ${glyphHtml('external', { width: 12, height: 12 })}</a>` : '')
-      + (this.points.length > 2 ? `<button type="button" data-act="delete" aria-label="Delete turnpoint" title="Delete">${glyphHtml('trash', { width: 18, height: 18 })}</button>` : '');
+      + (points.length > 2 ? `<button type="button" data-act="delete" aria-label="Delete turnpoint" title="Delete">${glyphHtml('trash', { width: 18, height: 18 })}</button>` : '');
     bubble.addEventListener('pointerdown', event => event.stopPropagation());
     bubble.addEventListener('click', event => {
       event.stopPropagation();
-      const act = (event.target as Element).closest('button')?.dataset.act, index = this.selectedIndex;
+      const act = (event.target as Element).closest('button')?.dataset.act, index = selectedIndex;
       if (index === null) return;
-      if (act === 'delete') this.remove(index);
+      if (act === 'delete') remove(index);
       else if (act === 'glide') {
-        const leg = Math.min(index, this.points.length - 2);
-        this.options.onGlide?.(this.points[leg]!, this.points[leg + 1]!);
-      } else if (act === 'forecast') { this.select(null); this.options.onForecast(index); }
+        const leg = Math.min(index, points.length - 2);
+        options.onGlide?.(points[leg]!, points[leg + 1]!);
+      } else if (act === 'forecast') { select(null); options.onForecast(index); }
     });
-    this.container.appendChild(bubble);
-    this.bubble = bubble;
-    this.placeBubble();
+    container.appendChild(bubble);
+    activeBubble = bubble;
+    placeBubble();
   }
 
-  private readonly placeBubble = (): void => {
-    const point = this.selectedIndex === null ? null : this.points[this.selectedIndex];
-    if (!this.bubble || !point) return;
+  function placeBubble(): void {
+    const point = selectedIndex === null ? null : points[selectedIndex];
+    if (!activeBubble || !point) return;
     // Leave the map rails and the model picker clear, including above the short phone sheet.
-    const at = this.options.map.project([point.lon, point.lat]), width = this.container.clientWidth;
-    const visible = at.x >= 0 && at.x < width && at.y >= 0 && at.y < this.options.map.getContainer().clientHeight;
-    this.bubble.style.visibility = visible ? '' : 'hidden';
+    const at = map.project([point.lon, point.lat]), width = container.clientWidth;
+    const visible = at.x >= 0 && at.x < width && at.y >= 0 && at.y < map.getContainer().clientHeight;
+    activeBubble.style.visibility = visible ? '' : 'hidden';
     if (!visible) return;
-    const margin = Math.min(width / 2, this.bubble.offsetWidth / 2 + 62);
+    const margin = Math.min(width / 2, activeBubble.offsetWidth / 2 + 62);
     const x = Math.min(width - margin, Math.max(margin, at.x));
-    const below = at.y < 62 + this.bubble.offsetHeight + 22;
+    const below = at.y < 62 + activeBubble.offsetHeight + 22;
     const y = below ? Math.max(62, at.y + 22) : at.y - 22;
-    this.bubble.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, ${below ? '0' : '-100%'})`;
-  };
-
-  private readonly repaint = (): void => this.render();
+    activeBubble.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, ${below ? '0' : '-100%'})`;
+  }
 
   /** A finger's tap on the open map clears the selection; a tap on a handle, or ending a gesture, is the route's own. */
-  private readonly tap = (event: MapMouseEvent): void => {
-    if (this.lastPointer === 'mouse' || this.isDrawing || performance.now() < this.consumedUntil || this.hitAt(event.point.x, event.point.y, HIT_TOUCH)) return;
-    this.select(null);
-    this.options.onMapTap();
-  };
+  function tap(event: MapMouseEvent): void {
+    if (lastPointer === 'mouse' || stopDraw || performance.now() < consumedUntil || hitAt(event.point.x, event.point.y, HIT_TOUCH)) return;
+    select(null);
+    options.onMapTap();
+  }
 
   /** One stroke on the map becomes the route; `done` runs when the stroke ends or is cancelled. */
-  draw(on: boolean, done?: () => void): void {
-    this.stopDraw?.();
-    this.stopDraw = null;
-    const finished = this.drawDone;
-    this.drawDone = null;
+  function draw(on: boolean, done?: () => void): void {
+    stopDraw?.();
+    stopDraw = null;
+    const finished = drawDone;
+    drawDone = null;
     if (!on) { finished?.(); return; }
-    if (this.aimer) this.aim(false);
-    this.drawDone = done ?? null;
+    if (aimer) aim(false);
+    drawDone = done ?? null;
     // One finger (or the mouse) draws; two fingers still pan and zoom, and a second finger landing mid-stroke
     // drops the stroke and hands the map the pinch. The layer only shows the ink: the map keeps its events.
-    const { map } = this.options, container = this.container, doc = container.ownerDocument, layer = doc.createElement('div');
+    const layer = doc.createElement('div');
     layer.className = 'route-draw';
     layer.innerHTML = '<svg width="100%" height="100%"><path /></svg>';
     const path = layer.querySelector('path')!, stroke: [number, number][] = [], down = new Set<number>();
     const panning = map.dragPan.isEnabled();
     map.dragPan.disable();
-    let active: number | null = null;
+    let active: number | null = null, ink = '';
     const drop = () => { active = null; stroke.length = 0; path.removeAttribute('d'); };
-    const start = (event: PointerEvent) => {
+    // Format only the new sample on each move, even for long strokes.
+    function sample(event: PointerEvent): void {
+      const { x, y } = local(event);
+      ink = `${stroke.length ? ink + 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`;
+      stroke.push([x, y]);
+    }
+    function start(event: PointerEvent): void {
       down.add(event.pointerId);
       if (down.size > 1) { drop(); return; }
       if (event.button !== 0) return;
       active = event.pointerId; stroke.length = 0;
-      const at = this.local(event);
-      stroke.push([at.x, at.y]);
-    };
-    const move = (event: PointerEvent) => {
+      sample(event);
+    }
+    function move(event: PointerEvent): void {
       if (event.pointerId !== active) return;
-      const at = this.local(event);
-      stroke.push([at.x, at.y]);
-      path.setAttribute('d', `M${stroke.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join('L')}`);
-    };
-    const end = (event: PointerEvent) => {
+      sample(event);
+      path.setAttribute('d', ink);
+    }
+    function end(event: PointerEvent): void {
       down.delete(event.pointerId);
       if (event.pointerId !== active) return;
       if (event.type === 'pointercancel') { drop(); return; }
@@ -247,17 +235,17 @@ export class RouteEditor implements MapChannel {
       path.removeAttribute('d');
       // A tap or a short scribble keeps the mode; a stroke draws the route and ends it.
       if (kept.length < 2 || (extent < DRAW_MIN_PX && kept.length <= 2)) return;
-      this.options.onEdit(kept.map(([x, y]) => { const at = map.unproject([x, y]).wrap(); return { lat: at.lat, lon: at.lng }; }));
-      this.consumedUntil = performance.now() + 400;
-      this.draw(false);
-    };
+      options.onEdit(kept.map(unproject));
+      consumedUntil = performance.now() + 400;
+      draw(false);
+    }
     container.addEventListener('pointerdown', start, true);
     doc.addEventListener('pointermove', move, true);
     doc.addEventListener('pointerup', end, true);
     doc.addEventListener('pointercancel', end, true);
     container.appendChild(layer);
     container.style.cursor = 'crosshair';
-    this.stopDraw = () => {
+    stopDraw = () => {
       container.removeEventListener('pointerdown', start, true);
       doc.removeEventListener('pointermove', move, true);
       doc.removeEventListener('pointerup', end, true);
@@ -268,21 +256,19 @@ export class RouteEditor implements MapChannel {
     };
   }
 
-  get isDrawing(): boolean { return this.stopDraw !== null; }
-
   /**
    * Add mode: a fixed aim over the map. The map pans under it; a tap on the aim appends a turnpoint there and the mode
    * stays for the next. `done` runs when the mode ends.
    */
-  aim(on: boolean, done?: () => void): void {
-    this.aimer?.remove();
-    this.aimer = null;
-    const finished = this.aimDone;
-    this.aimDone = null;
+  function aim(on: boolean, done?: () => void): void {
+    aimer?.remove();
+    aimer = null;
+    const finished = aimDone;
+    aimDone = null;
     if (!on) { finished?.(); return; }
-    if (this.isDrawing) this.draw(false);
-    this.aimDone = done ?? null;
-    const doc = this.container.ownerDocument, button = doc.createElement('button');
+    if (stopDraw) draw(false);
+    aimDone = done ?? null;
+    const button = doc.createElement('button');
     button.type = 'button';
     button.className = 'route-aim';
     button.setAttribute('aria-label', 'Add a turnpoint here');
@@ -291,82 +277,76 @@ export class RouteEditor implements MapChannel {
     button.addEventListener('pointerdown', event => event.stopPropagation());
     button.addEventListener('click', event => {
       event.stopPropagation();
-      if (this.points.length >= MAX_TURNPOINTS) { this.options.onFull(); return; }
-      const box = button.getBoundingClientRect(), at = this.local({ clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 });
+      if (points.length >= MAX_TURNPOINTS) { options.onFull(); return; }
+      const box = button.getBoundingClientRect(), at = local({ clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 });
       // A second tap without moving the map would stack a turnpoint on the last.
-      const last = this.points.at(-1), lastAt = last && this.options.map.project([last.lon, last.lat]);
+      const last = points.at(-1), lastAt = last && map.project([last.lon, last.lat]);
       if (lastAt && Math.hypot(lastAt.x - at.x, lastAt.y - at.y) < HIT_TOUCH) return;
-      const ll = this.options.map.unproject([at.x, at.y]).wrap();
-      this.options.onEdit([...this.points, this.snapped({ lat: ll.lat, lon: ll.lng })]);
+      append(unproject([at.x, at.y]));
     });
-    this.container.appendChild(button);
-    this.aimer = button;
+    container.appendChild(button);
+    aimer = button;
   }
 
   /** Cancels a drag (restoring the point), a long-press or a stroke; false when none was in progress. */
-  cancel(): boolean {
-    const gesture = this.gesture;
+  function cancel(): boolean {
     if (gesture) {
-      this.endGesture();
-      if (gesture.kind === 'drag') { this.points = gesture.before; this.render(); this.showReading(true); }
+      const active = gesture;
+      endGesture();
+      if (active.kind === 'drag') { points = active.before; render(); showReading(true); }
       return true;
     }
-    if (this.isDrawing) { this.draw(false); return true; }
-    if (this.aimer) { this.aim(false); return true; }
+    if (stopDraw) { draw(false); return true; }
+    if (aimer) { aim(false); return true; }
     return false;
   }
 
-  update(view: ChannelView): void {
-    if (!sameDisplayUnits(view.units, this.units)) { this.units = view.units; this.render(); }
-    if (view.theme === this.theme) return;
-    this.theme = view.theme;
+  function update(view: ChannelView): void {
+    if (!sameDisplayUnits(view.units, units)) { units = view.units; render(); }
+    if (view.theme === theme) return;
+    theme = view.theme;
     // The colours live in `install`: a new theme draws the route again.
-    if (this.options.map.getSource(SOURCE)) { this.uninstall(); this.install(); }
+    if (map.getSource(SOURCE)) { uninstall(); install(); }
   }
 
-  clear(): void {}
-
-  destroy(): void {
-    const { map } = this.options;
-    this.destroyed = true;
-    while (this.cancel()) { /* a gesture, then a stroke or the aim */ }
-    map.off('style.load', this.install);
-    cancelAnimationFrame(this.frame);
-    this.container.removeEventListener('pointerdown', this.down, true);
-    this.container.removeEventListener('mousedown', this.rightPress, true);
-    map.off('contextmenu', this.context); map.off('dblclick', this.double); map.off('movestart', this.cancelPress);
-    map.off('mousemove', this.hover); map.off('zoomend', this.repaint); map.off('move', this.placeBubble); map.off('click', this.tap);
-    this.bubble?.remove();
-    this.aimer?.remove();
-    this.container.style.cursor = '';
-    const { drag, touch, pitch, keyboard } = this.rotation;
+  function destroy(): void {
+    destroyed = true;
+    while (cancel()) { /* a gesture, then a stroke or the aim */ }
+    map.off('style.load', install);
+    cancelAnimationFrame(frame);
+    container.removeEventListener('pointerdown', down, true);
+    container.removeEventListener('mousedown', rightPress, true);
+    map.off('contextmenu', context); map.off('dblclick', double); map.off('movestart', cancelPress);
+    map.off('mousemove', hover); map.off('zoomend', render); map.off('move', placeBubble); map.off('click', tap);
+    activeBubble?.remove();
+    aimer?.remove();
+    container.style.cursor = '';
+    const { drag, touch, pitch, keyboard } = rotation;
     if (drag) map.dragRotate.enable();
     if (touch) map.touchZoomRotate.enableRotation();
     if (pitch) map.touchPitch.enable();
     if (keyboard) map.keyboard.enableRotation();
-    try { this.uninstall(); } catch { /* the style is already gone */ }
+    try { uninstall(); } catch { /* the style is already gone */ }
   }
 
-  private uninstall(): void {
-    const { map } = this.options;
+  function uninstall(): void {
     for (const id of [...LAYERS].reverse()) if (map.getLayer(id)) map.removeLayer(id);
     for (const id of [SOURCE, CURSOR_SOURCE, READING_SOURCE]) if (map.getSource(id)) map.removeSource(id);
     for (const id of map.listImages()) if (id.startsWith('av-route-')) map.removeImage(id);
   }
 
-  private readonly install = (): void => {
-    const { map } = this.options;
-    if (this.destroyed || map.getSource(SOURCE)) return;
+  function install(): void {
+    if (destroyed || map.getSource(SOURCE)) return;
     // The style can accept layers while a finer terrain tile is still loading.
-    if (!map.getLayersOrder().length) { map.once('style.load', this.install); return; }
-    const c = colours(this.theme), finger = matchMedia(COARSE_MEDIA).matches;
-    map.addSource(SOURCE, { type: 'geojson', data: this.features() });
-    map.addSource(READING_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: this.reading } });
+    if (!map.getLayersOrder().length) { map.once('style.load', install); return; }
+    const c = colours(theme), finger = matchMedia(COARSE_MEDIA).matches;
+    map.addSource(SOURCE, { type: 'geojson', data: features() });
+    map.addSource(READING_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: moving() ? [] : reading } });
     if (!map.hasImage(CHEVRON)) map.addImage(CHEVRON, chevron(c.line), { pixelRatio: 2 });
     if (!map.hasImage(WIND_ARROW)) map.addImage(WIND_ARROW, windArrow(c.line, c.casing), { pixelRatio: 2 });
     if (!map.hasImage(START)) map.addImage(START, startMark(), { pixelRatio: 2 });
     if (!map.hasImage(GOAL)) map.addImage(GOAL, goalMark(), { pixelRatio: 2 });
-    this.addBarbs();
+    addBarbs();
     const line: FilterSpecification = ['==', ['geometry-type'], 'LineString'], route: FilterSpecification = ['==', ['get', 'kind'], 'route'];
     // Thicker on a phone, to read in sunlight and take a finger.
     map.addLayer({ id: CASING, type: 'line', source: SOURCE, filter: route, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c.casing, 'line-width': finger ? 9 : 7, 'line-opacity': 0.9 } });
@@ -401,44 +381,43 @@ export class RouteEditor implements MapChannel {
       'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': finger ? 15 : 13, 'text-allow-overlap': true, 'text-ignore-placement': true,
       'icon-image': ['match', ['get', 'role'], 'start', START, 'goal', GOAL, ''], 'icon-allow-overlap': true, 'icon-ignore-placement': true
     }, paint: { 'text-color': ['case', ['get', 'selected'], '#ffffff', c.fill] } });
-    map.addSource(CURSOR_SOURCE, { type: 'geojson', data: this.cursorFeatures() });
+    map.addSource(CURSOR_SOURCE, { type: 'geojson', data: cursorFeatures() });
     map.addLayer({ id: CURSOR, type: 'circle', source: CURSOR_SOURCE, paint: { 'circle-radius': 6, 'circle-color': SELECTED, 'circle-stroke-width': 2, 'circle-stroke-color': c.line } });
-  };
+  }
 
-  private features(): GeoJSON.FeatureCollection {
-    const pts = this.points, line = unwrapped(pts).map(p => [p.lon, p.lat]), features: GeoJSON.Feature[] = [];
+  function features(): GeoJSON.FeatureCollection {
+    const pts = points, line = unwrapped(pts).map(p => [p.lon, p.lat]), features: GeoJSON.Feature[] = [];
     if (pts.length >= 2) features.push({ type: 'Feature', properties: { kind: 'route' }, geometry: { type: 'LineString', coordinates: line } });
     const along = cumulativeM(pts);
     for (let i = 0; i + 1 < pts.length; i++) {
-      features.push({ type: 'Feature', properties: { kind: 'leg', label: distanceText(along[i + 1]! - along[i]!, this.units) }, geometry: { type: 'LineString', coordinates: line.slice(i, i + 2) } });
+      features.push({ type: 'Feature', properties: { kind: 'leg', label: distanceText(along[i + 1]! - along[i]!, units) }, geometry: { type: 'LineString', coordinates: line.slice(i, i + 2) } });
     }
-    for (const mid of this.mids()) features.push({ type: 'Feature', properties: { kind: 'mid' }, geometry: { type: 'Point', coordinates: [mid.lon, mid.lat] } });
+    for (const mid of mids()) features.push({ type: 'Feature', properties: { kind: 'mid' }, geometry: { type: 'Point', coordinates: [mid.lon, mid.lat] } });
     // Start and goal wear their own marks; turnpoints between them their number.
     const role = (i: number) => i === 0 ? 'start' : i === pts.length - 1 ? 'goal' : 'tp';
-    pts.forEach((p, i) => features.push({ type: 'Feature', properties: { kind: 'tp', role: role(i), label: role(i) === 'tp' ? String(i) : '', selected: i === this.selectedIndex }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }));
+    pts.forEach((p, i) => features.push({ type: 'Feature', properties: { kind: 'tp', role: role(i), label: role(i) === 'tp' ? String(i) : '', selected: i === selectedIndex }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }));
     return { type: 'FeatureCollection', features };
   }
 
   /** Repaints on the next frame; drags call it per pointer move. */
-  private render(): void {
-    if (this.frame) return;
-    this.frame = requestAnimationFrame(() => {
-      this.frame = 0;
-      (this.options.map.getSource(SOURCE) as GeoJSONSource | undefined)?.setData(this.features());
-      this.placeBubble();
+  function render(): void {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      (map.getSource(SOURCE) as GeoJSONSource | undefined)?.setData(features());
+      placeBubble();
     });
   }
 
   /** The handle under a container point, turnpoints first. */
-  private hitAt(x: number, y: number, radius: number): Hit | null {
-    const map = this.options.map;
+  function hitAt(x: number, y: number, radius: number): Hit | null {
     let best: Hit | null = null, bestD = radius;
-    this.points.forEach((p, i) => {
+    points.forEach((p, i) => {
       const at = map.project([p.lon, p.lat]), d = Math.hypot(at.x - x, at.y - y);
       if (d <= bestD) { best = { kind: 'tp', index: i }; bestD = d; }
     });
     if (best) return best;
-    for (const mid of this.mids()) {
+    for (const mid of mids()) {
       const at = map.project([mid.lon, mid.lat]), d = Math.hypot(at.x - x, at.y - y);
       if (d <= bestD) { best = { kind: 'mid', ...mid }; bestD = d; }
     }
@@ -446,8 +425,8 @@ export class RouteEditor implements MapChannel {
   }
 
   /** Insert handles bisect the drawn Mercator line, in the camera's copy of the world. */
-  private mids() {
-    const map = this.options.map, pts = this.points, minLeg = this.lastPointer === 'mouse' ? MID_MIN_MOUSE : MID_MIN_TOUCH;
+  function mids() {
+    const pts = points, minLeg = lastPointer === 'mouse' ? MID_MIN_MOUSE : MID_MIN_TOUCH;
     if (pts.length >= MAX_TURNPOINTS) return [];
     const center = map.getCenter().lng;
     return pts.slice(1).flatMap((to, i) => {
@@ -459,119 +438,124 @@ export class RouteEditor implements MapChannel {
     });
   }
 
-  private local(event: { clientX: number; clientY: number }) {
-    const box = this.container.getBoundingClientRect();
+  function local(event: { clientX: number; clientY: number }) {
+    const box = container.getBoundingClientRect();
     return { x: event.clientX - box.left, y: event.clientY - box.top };
   }
 
-  private readonly down = (event: PointerEvent): void => {
+  function down(event: PointerEvent): void {
     // The aim and the toolbar are buttons: a press on them is never a handle drag or a long press.
-    if (event.target instanceof Node && (this.aimer?.contains(event.target) || this.bubble?.contains(event.target))) return;
-    this.lastPointer = event.pointerType;
+    if (event.target instanceof Node && (aimer?.contains(event.target) || activeBubble?.contains(event.target))) return;
+    lastPointer = event.pointerType;
     // A pen barrel's right button sets this again from its mousedown, which follows.
-    if (event.pointerType !== 'mouse') this.rightDown = null;
-    if (this.isDrawing) return;
-    if (this.gesture) { this.cancel(); return; } // A second finger: the map's pinch wins.
+    if (event.pointerType !== 'mouse') rightDown = null;
+    if (stopDraw) return;
+    if (gesture) { cancel(); return; } // A second finger: the map's pinch wins.
     if (event.button !== 0) return;
-    const at = this.local(event), hit = this.hitAt(at.x, at.y, event.pointerType === 'mouse' ? HIT_MOUSE : HIT_TOUCH);
+    const at = local(event), hit = hitAt(at.x, at.y, event.pointerType === 'mouse' ? HIT_MOUSE : HIT_TOUCH);
     if (!hit) {
-      if (event.pointerType !== 'mouse') this.startPress(event, at);
+      if (event.pointerType !== 'mouse') startPress(event, at);
       return;
     }
-    if (hit.kind === 'mid' && this.points.length >= MAX_TURNPOINTS) return;
     event.stopPropagation();
-    const before = [...this.points];
+    options.onPickup();
+    const before = [...points];
     let index = hit.index;
     if (hit.kind === 'mid') {
-      this.points.splice(index + 1, 0, { lat: hit.lat, lon: lonNear(hit.lon, 0) });
       index += 1;
+      points.splice(index, 0, { lat: hit.lat, lon: lonNear(hit.lon, 0) });
+      showReading(false);
     }
-    this.lockMap(true);
-    if (hit.kind === 'mid') this.showReading(false);
-    this.container.style.cursor = 'grabbing';
-    this.gesture = { kind: 'drag', pointerId: event.pointerId, index, startX: at.x, startY: at.y, moved: hit.kind === 'mid', inserted: hit.kind === 'mid', before };
-    this.listen(true);
-    this.render();
-  };
-
-  private startPress(event: PointerEvent, at: { x: number; y: number }): void {
-    const timer = setTimeout(() => {
-      const gesture = this.gesture;
-      if (gesture?.kind !== 'press') return;
-      this.endGesture();
-      if (this.points.length >= MAX_TURNPOINTS) return;
-      const ll = this.options.map.unproject([gesture.startX, gesture.startY]).wrap();
-      this.consumedUntil = performance.now() + 800;
-      this.options.onEdit([...this.points, this.snapped({ lat: ll.lat, lon: ll.lng })]);
-    }, LONG_PRESS_MS);
-    this.gesture = { kind: 'press', pointerId: event.pointerId, startX: at.x, startY: at.y, timer };
-    this.listen(true, true);
+    lockMap(true);
+    container.style.cursor = 'grabbing';
+    gesture = { kind: 'drag', pointerId: event.pointerId, index, startX: at.x, startY: at.y, moved: hit.kind === 'mid', before };
+    listen(true);
+    render();
   }
 
-  private readonly move = (event: PointerEvent): void => {
-    const gesture = this.gesture;
+  function startPress(event: PointerEvent, at: { x: number; y: number }): void {
+    const timer = setTimeout(() => {
+      if (gesture?.kind !== 'press') return;
+      const { startX, startY } = gesture;
+      endGesture();
+      if (points.length >= MAX_TURNPOINTS) return;
+      consumedUntil = performance.now() + 800;
+      append(unproject([startX, startY]));
+    }, LONG_PRESS_MS);
+    gesture = { kind: 'press', pointerId: event.pointerId, startX: at.x, startY: at.y, timer };
+    listen(true, true);
+  }
+
+  function move(event: PointerEvent): void {
     if (!gesture || event.pointerId !== gesture.pointerId) return;
-    const at = this.local(event);
+    const at = local(event);
     if (gesture.kind === 'press') {
-      if (Math.hypot(at.x - gesture.startX, at.y - gesture.startY) > SLOP_PX) this.endGesture();
+      if (Math.hypot(at.x - gesture.startX, at.y - gesture.startY) > SLOP_PX) endGesture();
       return;
     }
     if (!gesture.moved && Math.hypot(at.x - gesture.startX, at.y - gesture.startY) <= SLOP_PX / 2) return;
-    if (!gesture.moved) this.showReading(false);
+    if (!gesture.moved) showReading(false);
     gesture.moved = true;
     event.preventDefault();
-    const ll = this.options.map.unproject([at.x, at.y]).wrap();
-    this.points[gesture.index] = { lat: ll.lat, lon: ll.lng };
-    this.render();
-  };
+    points[gesture.index] = unproject([at.x, at.y]);
+    render();
+  }
 
-  private readonly up = (event: PointerEvent): void => {
-    const gesture = this.gesture;
+  function up(event: PointerEvent): void {
     if (!gesture || event.pointerId !== gesture.pointerId) return;
-    this.endGesture();
-    if (gesture.kind !== 'drag') return;
-    this.consumedUntil = performance.now() + 400;
-    if (!gesture.moved) { this.select(gesture.index === this.selectedIndex ? null : gesture.index); return; }
-    this.points[gesture.index] = this.snapped(this.points[gesture.index]!);
-    this.options.onEdit([...this.points]);
-  };
+    const active = gesture;
+    endGesture();
+    if (active.kind !== 'drag') return;
+    consumedUntil = performance.now() + 400;
+    if (!active.moved) { select(active.index === selectedIndex ? null : active.index); return; }
+    points[active.index] = snapped(points[active.index]!);
+    options.onEdit([...points]);
+  }
 
-  private readonly cancelPress = (): void => {
-    if (this.gesture?.kind === 'press') this.endGesture();
-  };
+  function cancelPress(): void {
+    if (gesture?.kind === 'press') endGesture();
+  }
 
-  private endGesture(): void {
-    const gesture = this.gesture;
+  function endGesture(): void {
     if (!gesture) return;
     if (gesture.kind === 'press') clearTimeout(gesture.timer);
-    else this.lockMap(false);
-    this.gesture = null;
-    this.listen(false);
-    this.container.style.cursor = '';
+    else lockMap(false);
+    gesture = null;
+    listen(false);
+    container.style.cursor = '';
   }
 
   /** Window listeners for a gesture; a press stays passive so it never holds up the map's pan. */
-  private listen(on: boolean, passive = false): void {
-    const win = this.container.ownerDocument.defaultView;
+  function listen(on: boolean, passive = false): void {
+    const win = doc.defaultView;
     if (!win) return;
-    if (!on) { win.removeEventListener('pointermove', this.move as EventListener); win.removeEventListener('pointerup', this.up as EventListener); win.removeEventListener('pointercancel', this.cancelGesture as EventListener); return; }
-    win.addEventListener('pointermove', this.move as EventListener, { passive });
-    win.addEventListener('pointerup', this.up as EventListener);
-    win.addEventListener('pointercancel', this.cancelGesture as EventListener);
+    if (!on) { win.removeEventListener('pointermove', move as EventListener); win.removeEventListener('pointerup', up as EventListener); win.removeEventListener('pointercancel', cancelGesture as EventListener); return; }
+    win.addEventListener('pointermove', move as EventListener, { passive });
+    win.addEventListener('pointerup', up as EventListener);
+    win.addEventListener('pointercancel', cancelGesture as EventListener);
   }
 
-  private readonly cancelGesture = (event: PointerEvent): void => {
-    if (event.pointerId === this.gesture?.pointerId) this.cancel();
-  };
+  function cancelGesture(event: PointerEvent): void {
+    if (event.pointerId === gesture?.pointerId) cancel();
+  }
 
   /** While a handle moves, one finger or the mouse drags it and the map stays still. */
-  private lockMap(lock: boolean): void {
-    const { dragPan, touchZoomRotate } = this.options.map;
+  function lockMap(lock: boolean): void {
+    const { dragPan, touchZoomRotate } = map;
     for (const handler of [dragPan, touchZoomRotate]) if (lock) handler.disable(); else handler.enable();
   }
 
-  private snapped(point: Turnpoint): Turnpoint {
-    const site = this.options.snap(point, this.options.map.getZoom());
+  function unproject([x, y]: readonly [number, number]): Turnpoint {
+    const { lat, lng } = map.unproject([x, y]).wrap();
+    return { lat, lon: lng };
+  }
+
+  function append(point: Turnpoint): void {
+    options.onEdit([...points, snapped(point)]);
+  }
+
+  function snapped(point: Turnpoint): Turnpoint {
+    const site = options.snap(point, map.getZoom());
     return site ? {
       lat: site.lat, lon: site.lon,
       ...(site.name ? { name: site.name } : {}),
@@ -579,45 +563,60 @@ export class RouteEditor implements MapChannel {
     } : { lat: point.lat, lon: point.lon };
   }
 
-  private readonly rightPress = (event: MouseEvent): void => {
-    if (event.button === 2) this.rightDown = this.local(event);
-  };
+  function rightPress(event: MouseEvent): void {
+    if (event.button === 2) rightDown = local(event);
+  }
 
   /** Right-click: delete the turnpoint under the pointer, else append; a right-drag rotated the map instead. */
-  private readonly context = (event: MapMouseEvent): void => {
-    const start = this.rightDown;
-    this.rightDown = null;
+  function context(event: MapMouseEvent): void {
+    const start = rightDown;
+    rightDown = null;
     event.originalEvent.preventDefault();
     // A finger's or pen's long press fires contextmenu too, with no right button down; the press timer owns that gesture.
-    if ((!start && this.lastPointer !== 'mouse') || this.isDrawing || (start && Math.hypot(start.x - event.point.x, start.y - event.point.y) > SLOP_PX)) return;
+    if ((!start && lastPointer !== 'mouse') || stopDraw || (start && Math.hypot(start.x - event.point.x, start.y - event.point.y) > SLOP_PX)) return;
     event.preventDefault();
-    const hit = this.hitAt(event.point.x, event.point.y, HIT_MOUSE);
-    if (hit?.kind === 'tp') { this.remove(hit.index); return; }
-    if (this.points.length >= MAX_TURNPOINTS) return;
+    const hit = hitAt(event.point.x, event.point.y, HIT_MOUSE);
+    if (hit?.kind === 'tp') { remove(hit.index); return; }
+    if (points.length >= MAX_TURNPOINTS) return;
     const at = event.lngLat.wrap();
-    this.options.onEdit([...this.points, this.snapped({ lat: at.lat, lon: at.lng })]);
-  };
+    append({ lat: at.lat, lon: at.lng });
+  }
 
-  private readonly double = (event: MapMouseEvent): void => {
-    const hit = this.hitAt(event.point.x, event.point.y, this.lastPointer === 'mouse' ? HIT_MOUSE : HIT_TOUCH);
+  function double(event: MapMouseEvent): void {
+    const hit = hitAt(event.point.x, event.point.y, lastPointer === 'mouse' ? HIT_MOUSE : HIT_TOUCH);
     if (!hit) return;
     event.preventDefault();
     // A finger's double tap zooms nothing here and deletes nothing: touch deletes through the bubble.
-    if (hit.kind === 'tp' && this.lastPointer === 'mouse') this.remove(hit.index);
-  };
-
-  /** Deletes turnpoint `index`, keeping at least two. */
-  remove(index: number): void {
-    if (this.points.length <= 2) return;
-    this.select(null);
-    this.options.onEdit(this.points.filter((_, i) => i !== index));
+    if (hit.kind === 'tp' && lastPointer === 'mouse') remove(hit.index);
   }
 
-  private readonly hover = (event: MapMouseEvent): void => {
-    if (this.gesture || this.isDrawing) return;
-    const hit = this.hitAt(event.point.x, event.point.y, HIT_MOUSE);
-    this.container.style.cursor = hit ? (hit.kind === 'tp' ? 'grab' : 'copy') : '';
-  };
+  /** Deletes turnpoint `index`, keeping at least two. */
+  function remove(index: number): void {
+    if (points.length <= 2) return;
+    select(null);
+    options.onEdit(points.filter((_, i) => i !== index));
+  }
+
+  function hover(event: MapMouseEvent): void {
+    if (gesture || stopDraw) return;
+    const hit = hitAt(event.point.x, event.point.y, HIT_MOUSE);
+    container.style.cursor = hit ? (hit.kind === 'tp' ? 'grab' : 'copy') : '';
+  }
+
+  map.dragRotate.disable(); map.touchZoomRotate.disableRotation(); map.touchPitch.disable(); map.keyboard.disableRotation();
+  container.addEventListener('pointerdown', down, true);
+  container.addEventListener('mousedown', rightPress, true);
+  map.on('contextmenu', context);
+  map.on('dblclick', double);
+  map.on('movestart', cancelPress);
+  map.on('mousemove', hover);
+  map.on('zoomend', render);
+  map.on('move', placeBubble);
+  map.on('click', tap);
+  // The route reads north-up and flat; rotation stays off while planning.
+  if (map.getBearing() !== 0 || map.getPitch() !== 0) map.easeTo({ bearing: 0, pitch: 0 });
+  install();
+  return { get selected() { return selectedIndex; }, setPoints, setCursor, setReading, select, draw, aim, cancel, update, destroy, remove };
 }
 
 /** How far a leg's wind mark sits off the line, px: the arrow, then its figure beyond it. */

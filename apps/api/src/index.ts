@@ -49,6 +49,7 @@ type Env = {
     AV_RESPONSE_CACHE?: string;
     AV_PROBE_ENV?: string;
     AV_AIRSPACE_URL?: string;
+    AV_ROUTE_SERIES?: string;
   };
 };
 
@@ -483,7 +484,10 @@ get(
   ROUTES.routeEstimate,
   async (c, url) => {
     const { manifest: m, entry } = await pinnedBuild(c);
-    return serveRouteEstimate(c.req.raw, c.env.BUCKET, c.executionCtx, m, entry, url, c.env.AV_AIRSPACE_URL);
+    const answer = await serveRouteEstimate(c.req.raw, c.env.BUCKET, c.executionCtx, m, entry, url, c.env.AV_AIRSPACE_URL, c.env.AV_ROUTE_SERIES?.split(',').includes(m.model));
+    // Only the Worker cache key includes the airspace release.
+    answer.headers.set('cache-control', 'no-store');
+    return answer;
   }
 );
 
@@ -551,6 +555,13 @@ return {
       const timing = [`worker;dur=${elapsed.toFixed(2)}`];
       if (metrics.admitMs !== undefined) timing.push(`admit;dur=${metrics.admitMs.toFixed(2)}`);
       if (r2WaitMs !== undefined) timing.push(`r2;dur=${r2WaitMs.toFixed(2)}`);
+      if (metrics.estimateLookupMs !== undefined) {
+        timing.push(`estimate-cache;dur=${metrics.estimateLookupMs.toFixed(2)}`);
+        if (metrics.latticeMs !== undefined) timing.push(`lattice;dur=${metrics.latticeMs.toFixed(2)}`);
+        if (metrics.airspaceMs !== undefined) timing.push(`airspace;dur=${metrics.airspaceMs.toFixed(2)}`);
+        if (metrics.solveMs !== undefined) timing.push(`solve;dur=${metrics.solveMs.toFixed(2)}`);
+        if (metrics.seriesSelections) timing.push('series');
+      }
       result.headers.set('server-timing', timing.join(', '));
       for (const [name, value] of Object.entries({
         'r2-reads': metrics.r2Reads, 'r2-bytes': metrics.r2Bytes, 'cache-hits': metrics.cacheHits, coalesced: metrics.coalesced,

@@ -1,6 +1,6 @@
 import { DEM_PACK_ZOOM, DEM_TILE_SIZE as SIZE, DEM_TILES } from '../map/dem';
 import { decodeTerrarium } from '../map/dem-decode';
-import { lruSet } from '../../platform/lru';
+import { lruGet, lruSet } from '../../platform/lru';
 import { lonNear } from '../map/mercator';
 import { pointAlong } from '@av/client/route/model';
 
@@ -10,9 +10,10 @@ const MAX_TILES = 8;
 const MAX_MISSING_ATTEMPTS = 2;
 /** Bounded negative cache of 404 attempt counts, separate from `tiles` so missing tiles never evict decoded ones. */
 const MAX_MISSING_KEYS = 64;
-const tiles = new Map<string, Promise<Int16Array | null>>();
+const tiles = new Map<string, ReturnType<typeof loadTile>>();
 const missingAttempts = new Map<string, number>();
-let generation = 0;
+/** Limit the profile wait separately from Glide and task exports sharing these tiles. */
+const TERRAIN_WAIT_MS = 3000;
 
 /**
  * Ground height (m MSL, NaN where unknown) at each point, from Terrarium tiles at the finest zoom a pack holds
@@ -68,7 +69,9 @@ export async function groundEnvelope(points: readonly { lat: number; lon: number
   const midPixels = groundAt.map(atM => read(pointAlong(points, cumulative, atM))), turnpointPixels = points.map(read);
   const visits: { key: string; x: number; y: number; atM: number }[] = [];
   walk(points, cumulative, n, (px, py, atM) => { const at = pixelIn(px, py, n); keys.add(at.key); visits.push({ ...at, atM }); });
-  const decoded = new Map(await Promise.all([...keys].map(async key => [key, await groundTile(key, signal)] as const)));
+  const wait = AbortSignal.any([signal, AbortSignal.timeout(TERRAIN_WAIT_MS)]);
+  const decoded = new Map(await Promise.all([...keys].map(async key => [key, await groundTile(key, wait)] as const)));
+  signal.throwIfAborted();
   let failed = false;
   const height = ({ key, x, y }: { key: string; x: number; y: number }) => {
     const data = decoded.get(key);
@@ -148,45 +151,46 @@ function pixelIn(px: number, py: number, n: number) {
 
 /** Frees decoded tiles and missing-tile retry state when the planner closes. */
 export function releaseGround(): void {
-  generation += 1;
   tiles.clear();
   missingAttempts.clear();
 }
 
 function pixelAt({ lat, lon }: { lat: number; lon: number }, zoom: number) {
-  const n = 2 ** zoom * SIZE, sin = Math.sin(Math.max(-85.05, Math.min(85.05, lat)) * Math.PI / 180);
-  const px = Math.min(n - 1, Math.max(0, Math.floor(((lon + 180) / 360 - Math.floor((lon + 180) / 360)) * n)));
-  const py = Math.min(n - 1, Math.max(0, Math.floor((0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * n)));
-  return { key: `${zoom}/${Math.floor(px / SIZE)}/${Math.floor(py / SIZE)}`, x: px % SIZE, y: py % SIZE };
+  const n = 2 ** zoom * SIZE;
+  return pixelIn(Math.floor(worldX(lon, n)), Math.floor(worldY(lat, n)), n);
 }
 
-/** Shared Terrarium z/x/y tile in whole metres MSL, or null where unavailable. */
-export function groundTile(key: string, signal: AbortSignal): Promise<Int16Array | null> {
-  const cached = tiles.get(key);
-  if (cached) { lruSet(tiles, key, cached, MAX_TILES); return cached; }
-  const misses = missingAttempts.get(key) ?? 0;
-  if (misses >= MAX_MISSING_ATTEMPTS) {
-    lruSet(missingAttempts, key, misses, MAX_MISSING_KEYS);
-    return Promise.resolve(null);
-  }
-  if (signal.aborted) return Promise.resolve(null);
+function loadTile(key: string) {
+  const owner = new AbortController();
   const [z, x, y] = key.split('/');
   const url = DEM_TILES[0]!.replace('{z}', z!).replace('{x}', x!).replace('{y}', y!);
-  const gen = generation;
-  // A shared tile outlives the edit that asked for it, so it is not tied to that edit's signal.
-  const load = fetch(url, { mode: 'cors', priority: 'low' } as RequestInit).then(async response => {
-    if (response.status === 404) {
-      if (tiles.get(key) === load) tiles.delete(key);
-      // Bound retries for genuinely absent open-ocean tiles while letting transient 404s recover.
-      if (gen === generation) lruSet(missingAttempts, key, (missingAttempts.get(key) ?? 0) + 1, MAX_MISSING_KEYS);
-      return null;
+  const load = fetch(url, { mode: 'cors', priority: 'low', signal: owner.signal } as RequestInit).then(async response => {
+    if (response.status === 404 && tiles.get(key)?.owner === owner) {
+      lruSet(missingAttempts, key, (missingAttempts.get(key) ?? 0) + 1, MAX_MISSING_KEYS);
     }
-    if (!response.ok) { if (tiles.get(key) === load) tiles.delete(key); return null; }
-    const heights = await decodeTerrarium(await response.blob());
-    if (!heights) { if (tiles.get(key) === load) tiles.delete(key); return null; }
-    if (gen === generation) missingAttempts.delete(key);
-    return heights;
-  }).catch(() => { if (tiles.get(key) === load) tiles.delete(key); return null; });
-  lruSet(tiles, key, load, MAX_TILES);
-  return load;
+    return response.ok ? decodeTerrarium(await response.blob()) : null;
+  }).catch(() => null).then(data => {
+    if (tiles.get(key)?.owner === owner) {
+      if (data) missingAttempts.delete(key);
+      else tiles.delete(key);
+    }
+    return data;
+  });
+  return { owner, load, readers: 0 };
+}
+
+/** A caller can stop waiting through fetch, body or decode without interrupting another reader. */
+export async function groundTile(key: string, signal: AbortSignal): Promise<Int16Array | null> {
+  if (signal.aborted || (missingAttempts.get(key) ?? 0) >= MAX_MISSING_ATTEMPTS) return null;
+  const tile = lruGet(tiles, key, MAX_TILES, () => loadTile(key));
+  tile.readers++;
+  let stop!: () => void;
+  const aborted = new Promise<null>(resolve => { stop = () => resolve(null); signal.addEventListener('abort', stop, { once: true }); });
+  const data = await Promise.race([tile.load, aborted]);
+  signal.removeEventListener('abort', stop);
+  if (!--tile.readers && !data && signal.aborted) {
+    if (tiles.get(key) === tile) tiles.delete(key);
+    tile.owner.abort();
+  }
+  return data;
 }

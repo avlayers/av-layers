@@ -49,6 +49,67 @@ it('reprojects airspace when one terrain gap fills and another remains', async (
   }
 });
 
+it('hatches unmatched airspace and retains matching warnings through rechecks and reopening', async () => {
+  const win = new Window();
+  vi.stubGlobal('document', win.document);
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(private resize: () => void) {}
+    observe(node: HTMLElement) {
+      Object.defineProperties(node, { clientWidth: { value: 420 }, clientHeight: { value: 250 } });
+      this.resize();
+    }
+    disconnect() {}
+  });
+  const host = document.createElement('div');
+  const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
+  const held = { zones: [{ kind: 'nogo' as const, boxed: true, tag: 'R', fromM: 0, toM: 9000, floorM: null, ceilingM: 1800 }], unknown: [] };
+  let release!: () => void;
+  const wait = new Promise<typeof held>(resolve => { release = () => resolve(held); });
+  const read = vi.spyOn(airspace, 'airspaceAlong').mockImplementationOnce(() => wait).mockImplementation(() => new Promise(() => {}));
+  const draw = (height: number, enabled = true, loading = true) => act(() => {
+    const ground = Float32Array.of(height, height);
+    const profile: RouteProfile = {
+      points, cumulative: [0, 9000], startMs: 0, speedMps: 10, buildId: 'b', legSpeedMps: [10],
+      legs: [], samples: [], values: [], groundAt: [0, 9000], ground, groundLow: ground, groundMid: ground, turnpointGround: [height, height]
+    };
+    render(<RouteProfileChart profile={profile} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!}
+      timeZone="UTC" airspace={enabled} loading={loading} onScrub={() => {}} />, host);
+  });
+  const warning = () => host.querySelector('.wg-as-shade');
+  const unknown = () => host.querySelector('.route-section-airspace-unknown');
+  try {
+    draw(NaN);
+    await waitFor(() => expect(unknown()).not.toBeNull());
+    expect(read).not.toHaveBeenCalled();
+    draw(NaN, false, false);
+    expect(unknown()).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+    draw(NaN, true, false);
+    await waitFor(() => expect(read).toHaveBeenCalledOnce());
+    expect(unknown()).not.toBeNull();
+    release();
+    await waitFor(() => expect(warning()).not.toBeNull());
+    expect(unknown()).toBeNull();
+    // Parent rechecks and reopening keep the known surface restriction after a DEM outage.
+    draw(NaN, true, true);
+    expect(warning()).not.toBeNull();
+    expect(read).toHaveBeenCalledOnce();
+    draw(NaN, false, false);
+    expect(warning()).toBeNull();
+    draw(NaN, true, false);
+    expect(warning()).not.toBeNull();
+    draw(900);
+    expect(warning()).toBeNull();
+    expect(unknown()).not.toBeNull();
+  } finally {
+    release();
+    render(null, host);
+    read.mockRestore();
+    vi.unstubAllGlobals();
+    void win.happyDOM.close();
+  }
+});
+
 it('removes stale times, verdict and hour scores from visible and accessible summaries', () => {
   const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
   const profile: RouteProfile = {
@@ -269,6 +330,7 @@ it('marks an arrival timed over a long stretch without forecast, and offers a re
   // …and in place of the verdict, which a failed read does not have.
   expect(draw('forecast')).not.toContain('route-verdict');
   expect(draw('terrain')).toContain('route-verdict');
+  expect(draw('terrain')).toContain('Incomplete');
   expect(draw('terrain')).toContain("Terrain didn't load: retry");
   expect(draw('terrain')).toContain('≈15:47');
 });
@@ -988,19 +1050,23 @@ it('keeps the sensitivity row mounted with aria-busy and disabled controls while
     act(() => { d30()!.click(); });
     expect(host.querySelector('.route-sensitivity > .route-sens-preview')).not.toBeNull();
 
-    // 2. Re-read starts (current=false, sensitivity=null): row stays mounted, aria-busy="true", steps & pills disabled, tone preserved, preview cleared.
+    // 2. Re-read starts (current=false, sensitivity=null): row stays mounted, aria-busy="true", steps & pills disabled, verdicts and preview cleared.
     drawStrip({ current: false, loading: true, sensitivity: null });
     expect(row()).not.toBeNull();
     expect(row()?.getAttribute('aria-busy')).toBe('true');
     expect(earlier()?.disabled).toBe(true);
     expect(later()?.disabled).toBe(true);
     expect(d30()?.disabled).toBe(true);
-    expect(d30()?.getAttribute('data-tone')).toBe('warn');
-    expect(d30()?.getAttribute('aria-pressed')).toBe('false');
+    expect(row()?.querySelector('[data-tone]')).toBeNull();
+    expect(d30()?.getAttribute('aria-label')).toContain('unavailable');
+    expect(row()?.querySelector('.route-sens-val')).toBeNull();
     expect(host.querySelector('.route-sens-preview')).toBeNull();
     expect(actions.scrub).toHaveBeenLastCalledWith(null);
 
-    // 3. Pending profile during load: row stays mounted and busy.
+    // 3. Both speed debounce and pending columns keep the same disabled row.
+    drawStrip({ current: false, loading: true, profile: null, sensitivity: null });
+    expect(row()?.getAttribute('aria-busy')).toBe('true');
+    expect(d30()?.disabled).toBe(true);
     drawStrip({ current: true, loading: true, profile: { ...profile, pending: new Set([0]) }, sensitivity: null });
     expect(row()).not.toBeNull();
     expect(row()?.getAttribute('aria-busy')).toBe('true');
@@ -1028,10 +1094,11 @@ it('keeps the sensitivity row mounted with aria-busy and disabled controls while
     drawStrip({ current: false, loading: false, sensitivity: null });
     expect(row()).toBeNull();
 
-    // 8. Re-establish fresh state, then out-of-horizon (profile=null) unmounts the row.
+    // 8. A departure outside coverage unmounts the row immediately.
     drawStrip({ current: true, loading: false, sensitivity: scenarios });
     expect(row()).not.toBeNull();
-    drawStrip({ current: false, loading: true, profile: null, sensitivity: null });
+    drawStrip({ current: false, loading: true, profile: null, sensitivity: null,
+      outOfHorizon: { askedMs: startMs - 86_400_000, suggested: { frame: 'f12', ms: startMs } } });
     expect(row()).toBeNull();
   } finally {
     render(null, host);
@@ -1046,7 +1113,7 @@ it('shows expand chevron and unpressed Profile button when collapsed, and render
   const host = document.createElement('div');
   document.body.appendChild(host);
   const points = [{ lat: -44.9289, lon: 168.735 }, { lat: -44.8, lon: 168.9 }];
-  const xc = await import('./route-suggestions');
+  const xc = (await import('./route-suggestions')).routeSuggestions;
   const onSheet = vi.fn(), onMode = vi.fn(), onSuggest = vi.fn();
   const actions = { sheet: onSheet, mode: onMode, suggestNow: onSuggest, polar: vi.fn(), scrub: vi.fn() } as unknown as RouteActions;
   const draw = (sheet: 'peek' | 'half', suggesting: boolean) => act(() => {

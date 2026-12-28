@@ -31,55 +31,46 @@ interface WaypointOptions {
   readonly launch?: LaunchLookup;
 }
 
-/** Catalog altitude (m MSL) only when `point` IS that launch (explicitly selected or coinciding within `EXACT_LAUNCH_M`). */
+function finite(value: number | null | undefined): number | undefined {
+  return value != null && Number.isFinite(value) ? value : undefined;
+}
+
+/** Catalog altitude (m MSL) only when `point` coincides with a launch within `EXACT_LAUNCH_M`. */
 function exactLaunchAltitude(point: Turnpoint, launch?: LaunchLookup): number | undefined {
-  if (point.launchAltM !== undefined && Number.isFinite(point.launchAltM)) return point.launchAltM;
   const site = launch?.(point, EXACT_LAUNCH_M);
-  if (!site || site.altitude === undefined || !Number.isFinite(site.altitude)) return undefined;
+  if (!site || !Number.isFinite(site.altitude)) return undefined;
   return distanceM(point, site) <= EXACT_LAUNCH_M ? site.altitude : undefined;
 }
 
 /** Each turnpoint named after its launch (12 characters, unique ignoring case) or an unused `TP01`…, with its ground height rounded. @internal */
-export function waypoints(points: readonly Turnpoint[], groundM: readonly number[], options?: WaypointOptions): Waypoint[] {
+export function waypoints(points: readonly Turnpoint[], groundM: readonly number[], options: WaypointOptions = {}): Waypoint[] {
   const used = new Set<string>();
-  const isClosedLoop = points.length > 2 && points[0]!.lat === points.at(-1)!.lat && points[0]!.lon === points.at(-1)!.lon;
-  // Launch names claim theirs first, so a fallback never repeats one.
-  // In a closed loop, the closing turnpoint shares the start launch's name rather than getting a TP fallback.
-  const named = points.map((point, i) => {
-    if (isClosedLoop && i === points.length - 1) return '';
-    const label = point.name || options?.launchName?.(point);
-    const name = label ? label.replace(/[^\p{L}\p{N} .'-]/gu, '').trim().slice(0, 12).trim() : '';
-    if (!name || used.has(name.toLowerCase())) return '';
-    used.add(name.toLowerCase());
+  const reserve = (name: string) => {
+    const key = name.toLowerCase();
+    if (!name || used.has(key)) return '';
+    used.add(key);
     return name;
+  };
+  const last = points.length - 1;
+  const closing = last >= 2 && points[0]!.lat === points[last]!.lat && points[0]!.lon === points[last]!.lon ? last : -1;
+  // Reserve launch names first. A closed loop reuses its start name, even if it is a fallback.
+  const names = points.map((point, i) => {
+    if (i === closing) return '';
+    const label = point.name || options.launchName?.(point);
+    return label ? reserve(label.replace(/[^\p{L}\p{N} .'-]/gu, '').trim().slice(0, 12).trim()) : '';
   });
-  const out: Waypoint[] = [];
-  for (let i = 0; i < points.length; i++) {
-    const point = points[i]!;
-    let name = isClosedLoop && i === points.length - 1 ? out[0]!.name : named[i]!;
-    for (let n = i + 1; !name; n++) {
-      const fallback = `TP${String(n).padStart(2, '0')}`;
-      if (!used.has(fallback.toLowerCase())) { name = fallback; used.add(fallback.toLowerCase()); }
-    }
-    const alt = groundM[i];
-    let altM: number | null = null;
-    let altSource: ElevationSource = 'unknown';
-    if (alt !== undefined && Number.isFinite(alt)) {
-      altM = Math.round(alt);
-      altSource = 'dem';
-    } else {
-      const confirmed = options?.launchAltM?.[i];
-      const launch = confirmed !== undefined && confirmed !== null && Number.isFinite(confirmed)
-        ? confirmed
-        : exactLaunchAltitude(point, options?.launch);
-      if (launch !== undefined) {
-        altM = Math.round(launch);
-        altSource = 'launch';
-      }
-    }
-    out.push({ name, lat: point.lat, lon: point.lon, altM, altSource });
-  }
-  return out;
+  return points.map((point, i) => {
+    let name = i === closing ? names[0]! : names[i]!;
+    for (let n = i + 1; !name; n++) name = reserve(`TP${String(n).padStart(2, '0')}`);
+    names[i] = name;
+    const dem = finite(groundM[i]);
+    const alt = dem ?? finite(options.launchAltM?.[i]) ?? finite(point.launchAltM) ?? exactLaunchAltitude(point, options.launch);
+    return {
+      name, lat: point.lat, lon: point.lon,
+      altM: alt === undefined ? null : Math.round(alt),
+      altSource: dem !== undefined ? 'dem' : alt !== undefined ? 'launch' : 'unknown'
+    };
+  });
 }
 
 /** The XCTrack task a QR code carries (task format 2); null without every turnpoint's height, which it needs. */

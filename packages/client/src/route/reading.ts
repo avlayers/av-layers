@@ -273,7 +273,7 @@ interface SpatialSegment { readonly startM: number; readonly endM: number; reado
 
 function createCausalState(
   points: readonly Turnpoint[],
-  plan: { readonly startMs: number; readonly speedMps: number; readonly frames: readonly RouteFrame[]; readonly speedMode?: SpeedMode; readonly launchDwellMs?: number },
+  plan: FlightPlan,
   stillSamples: readonly RouteSample[]
 ) {
   const cumulative = cumulativeM(points), length = cumulative.at(-1) ?? 0;
@@ -367,7 +367,7 @@ type CausalQuery = readonly [index: number, frame: string | null, etaMs: number]
 
 function* marchCausal(
   state: CausalState,
-  plan: { readonly startMs: number; readonly speedMps: number; readonly frames: readonly RouteFrame[]; readonly legSpeedsMps?: readonly number[] },
+  plan: FlightPlan,
   stillSamples: readonly RouteSample[]
 ): Generator<CausalQuery, void, RouteSampleValues | null> {
   const frame0 = nearestFrame(plan.frames, plan.startMs);
@@ -392,103 +392,89 @@ function* marchCausal(
   }
 }
 
-/**
- * Integrates a route causally forward from `(atM = 0, etaMs = startMs)` to `length`, marching monotonically across
- * sample span boundaries, leg turnpoints, and forecast frame support boundaries (`validMs ± frameHalfStepMs`).
- * Each `(span, frame)` sub-interval advances `dx = min(spanEnd - x, (frameEndMs - t) * v)` using that interval's wind
- * (or `plan.speedMps` directly in `'ground'` mode). Timing stops when `groundSpeedMps` returns null.
- * Record `blockedAtM` mid-leg or a null `legSpeedMps[leg]` at the leg start.
- * Shifted frames read synchronously via `readSync` when their packs are already in memory, issuing `again` only for
- * unloaded solar-day packs (bounded). `legs`, `legSpeedMps`, and `speedSpans` derive directly from the settled traverse.
- */
-export async function integrateRoute(
-  points: readonly Turnpoint[],
-  plan: { readonly startMs: number; readonly speedMps: number; readonly frames: readonly RouteFrame[]; readonly speedMode?: SpeedMode; readonly legSpeedsMps?: readonly number[]; readonly launchDwellMs?: number },
-  still: { readonly samples: readonly RouteSample[]; readonly values: readonly (RouteSampleValues | null)[] },
-  again: (samples: RouteSample[]) => Promise<readonly (RouteSampleValues | null)[]>,
-  readSync?: (sample: RouteSample) => { readonly hit: true; readonly value: RouteSampleValues | null } | { readonly hit: false }
-): Promise<CausalRouteResult> {
-  if (points.length < 2 || !still.samples.length) return EMPTY_CAUSAL;
-  const state = createCausalState(points, plan, still.samples);
+type FlightPlan = {
+  readonly startMs: number;
+  readonly speedMps: number;
+  readonly frames: readonly RouteFrame[];
+  readonly speedMode?: SpeedMode;
+  readonly legSpeedsMps?: readonly number[];
+  readonly launchDwellMs?: number;
+};
+
+type Column = RouteSampleValues | null;
+type CachedReading = (sample: RouteSample) => { readonly hit: true; readonly value: Column } | { readonly hit: false };
+
+/** Walk cached columns synchronously. Yield only missing packs, in the order the wind makes them necessary. */
+function* fly(
+  points: readonly Turnpoint[], plan: FlightPlan, samples: readonly RouteSample[], readSync?: CachedReading, initial?: readonly Column[]
+): Generator<RouteSample[], CausalRouteResult, readonly Column[]> {
+  if (points.length < 2 || !samples.length) return EMPTY_CAUSAL;
+  const state = createCausalState(points, plan, samples);
   if (state.length <= 0) return EMPTY_CAUSAL;
 
-  const cache = new Map<string, RouteSampleValues | null>();
-  still.samples.forEach((sample, i) => { if (sample.frame) cache.set(`${i}|${sample.frame}`, still.values[i] ?? null); });
-  let fetches = 0;
-  const maxFetches = readSync ? MAX_CAUSAL_PACK_FETCHES : still.samples.length + state.intervals.length + 16;
-
-  const valueAt = async (i: number, frame: string | null, etaMs: number): Promise<RouteSampleValues | null> => {
+  const cache = new Map<string, Column>();
+  if (initial) samples.forEach((s, i) => { if (s.frame) cache.set(`${i}|${s.frame}`, initial[i] ?? null); });
+  let remaining = readSync ? MAX_CAUSAL_PACK_FETCHES : samples.length + state.intervals.length + 16;
+  const lookup = (i: number, frame: string | null, etaMs: number) => {
     if (!frame) return null;
     const key = `${i}|${frame}`;
-    if (cache.has(key)) return cache.get(key) ?? null;
-    const candidate: RouteSample = { ...still.samples[i]!, etaMs, frame };
-    if (readSync) {
-      const hit = readSync(candidate);
-      if (hit.hit) { cache.set(key, hit.value); return hit.value; }
-    }
-    if (fetches >= maxFetches) { cache.set(key, null); return null; }
-    fetches++;
-    const [val = null] = await again([candidate]);
-    cache.set(key, val);
-    return val;
+    const cached = cache.get(key);
+    if (cached !== undefined) return cached;
+    const sample = { ...samples[i]!, etaMs, frame };
+    const hit = readSync?.(sample);
+    if (!hit?.hit) return { key, sample };
+    cache.set(key, hit.value);
+    return hit.value;
   };
 
-  const gen = marchCausal(state, plan, still.samples);
-  let next = gen.next();
-  while (!next.done) next = gen.next(await valueAt(...next.value));
+  const march = marchCausal(state, plan, samples);
+  let next = march.next();
+  while (!next.done) {
+    const found = lookup(...next.value);
+    if (found && 'sample' in found) {
+      const [value = null] = remaining-- > 0 ? yield [found.sample] : [];
+      cache.set(found.key, value);
+      next = march.next(value);
+    } else next = march.next(found);
+  }
 
-  const unreached: (RouteSampleValues | null)[] = state.samples.map(() => null);
-  if (state.blocked) {
-    const missingIdx: number[] = [], missingSamples: RouteSample[] = [];
-    for (let i = 0; i < state.samples.length; i++) {
+  // The selected flight also draws unreached columns at their still-air times.
+  const unreached: Column[] = samples.map(() => null);
+  if (initial && state.blocked) {
+    const indices: number[] = [], missing: RouteSample[] = [];
+    for (const [i, sample] of samples.entries()) {
       if (Number.isFinite(state.samples[i]!.etaMs)) continue;
-      const rawEtaMs = state.blockedMs + Math.max(0, still.samples[i]!.atM - state.blockedX) / plan.speedMps * 1000;
-      const stillEta = still.samples[i]!.etaMs, etaMs = Math.abs(rawEtaMs - stillEta) < 1 ? stillEta : rawEtaMs;
-      const frame = nearestFrame(plan.frames, etaMs);
-      if (!frame) continue;
-      const key = `${i}|${frame}`;
-      if (cache.has(key)) { unreached[i] = cache.get(key) ?? null; continue; }
-      const candidate: RouteSample = { ...still.samples[i]!, etaMs, frame };
-      if (readSync) { const hit = readSync(candidate); if (hit.hit) { cache.set(key, hit.value); unreached[i] = hit.value; continue; } }
-      missingIdx.push(i); missingSamples.push(candidate);
+      const raw = state.blockedMs + Math.max(0, sample.atM - state.blockedX) / plan.speedMps * 1000;
+      const eta = Math.abs(raw - sample.etaMs) < 1 ? sample.etaMs : raw;
+      const found = lookup(i, nearestFrame(plan.frames, eta), eta);
+      if (found && 'sample' in found) { indices.push(i); missing.push(found.sample); }
+      else unreached[i] = found;
     }
-    if (missingSamples.length && fetches < maxFetches) {
-      fetches++;
-      const fresh = await again(missingSamples);
-      missingIdx.forEach((idx, k) => { const val = fresh[k] ?? null; cache.set(`${idx}|${missingSamples[k]!.frame}`, val); unreached[idx] = val; });
+    if (missing.length && remaining > 0) {
+      const fresh = yield missing;
+      indices.forEach((i, k) => { unreached[i] = fresh[k] ?? null; });
     }
   }
   return finishCausal(state, plan.speedMps, unreached);
 }
 
-/**
- * Strictly synchronous causal integration backed exclusively by in-memory `readSync` lookups (zero network requests).
- * Returns `null` immediately if any required sample crosses an unloaded pack.
- */
-export function integrateRouteSync(
-  points: readonly Turnpoint[],
-  plan: { readonly startMs: number; readonly speedMps: number; readonly frames: readonly RouteFrame[]; readonly speedMode?: SpeedMode; readonly legSpeedsMps?: readonly number[]; readonly launchDwellMs?: number },
-  stillSamples: readonly RouteSample[],
-  readSync: (sample: RouteSample) => { readonly hit: true; readonly value: RouteSampleValues | null } | { readonly hit: false }
-): CausalRouteResult | null {
-  if (points.length < 2 || !stillSamples.length) return EMPTY_CAUSAL;
-  const state = createCausalState(points, plan, stillSamples);
-  if (state.length <= 0) return EMPTY_CAUSAL;
+/** Integrate across sample, turnpoint and frame boundaries, fetching only unloaded shifted frames. */
+export async function integrateRoute(
+  points: readonly Turnpoint[], plan: FlightPlan, still: { readonly samples: readonly RouteSample[]; readonly values: readonly Column[] },
+  again: (samples: RouteSample[]) => Promise<readonly Column[]>, readSync?: CachedReading
+): Promise<CausalRouteResult> {
+  const flight = fly(points, plan, still.samples, readSync, still.values);
+  let next = flight.next();
+  while (!next.done) next = flight.next(await again(next.value));
+  return next.value;
+}
 
-  const cache = new Map<string, RouteSampleValues | null>();
-  const gen = marchCausal(state, plan, stillSamples);
-  let next = gen.next();
-  while (!next.done) {
-    const [i, frame, etaMs] = next.value;
-    if (!frame) { next = gen.next(null); continue; }
-    const key = `${i}|${frame}`;
-    if (cache.has(key)) { next = gen.next(cache.get(key) ?? null); continue; }
-    const hit = readSync({ ...stillSamples[i]!, etaMs, frame });
-    if (!hit.hit) return null;
-    cache.set(key, hit.value);
-    next = gen.next(hit.value);
-  }
-  return finishCausal(state, plan.speedMps, state.samples.map(() => null));
+/** A sensitivity preview stops at the first missing pack. */
+export function integrateRouteSync(
+  points: readonly Turnpoint[], plan: FlightPlan, stillSamples: readonly RouteSample[], readSync: CachedReading
+): CausalRouteResult | null {
+  const next = fly(points, plan, stillSamples, readSync).next();
+  return next.done ? next.value : null;
 }
 
 /** The one thing the head says about a route, worst first. */

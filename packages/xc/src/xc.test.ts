@@ -8,9 +8,9 @@ import { FAI_MIN_LEG_SHARE, routeEstimateResponseSchema } from '@av/contracts/xc
 import { buildCandidateGraph } from './candidate-graph.ts';
 import { createChainEvaluator } from './leg-evaluator.ts';
 import {
-  airspaceTilesForBox, buildMapDataXcLattice, computeRowInvDx, createXcAirspaceIndex, decodeAirspaceMvtTile,
+  airspaceTilesAround, airspaceTilesForBox, buildMapDataXcLattice, computeRowInvDx, createXcAirspaceIndex, decodeAirspaceMvtTile,
   getLatticeMetricBasis, locateLatticePoint, selectSolarDayFrames, xcHazardInputs,
-  solveXcGrid, suggestXcRoutes, wingFromSpeedKmh, XC_POLAR_PRESETS, type DecodedAirspaceTile, type XcFrameMeta, type XcLattice
+  DIRS, solveXcGrid, solveXcOpenGrid, suggestXcRoutes, wingFromSpeedKmh, XC_POLAR_PRESETS, type DecodedAirspaceTile, type XcFrameMeta, type XcLattice
 } from './index.ts';
 import {
   CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_MAYBE, CLOUD_TIER_SHIFT,
@@ -93,6 +93,14 @@ function makeSyntheticLattice(opts: {
   };
 }
 
+it('checks airspace out to the rounded grid across the equator and antimeridian', () => {
+  const grid = { lats: Float64Array.of(0, 4.5), lons: Float64Array.of(177, 182.5) };
+  const tiles = airspaceTilesAround(2.251, 179.75, 250_000, grid);
+  expect(tiles).toContainEqual({ x: 0, y: 64, key: 64 });
+  expect(tiles).toContainEqual({ x: 126, y: 64, key: 126 * 128 + 64 });
+  expect(tiles.length).toBeLessThan(12);
+});
+
 describe('@av/xc space-time solver & task optimizer', () => {
   it('reads the published gust limit only for a finite parameter and checks CAPE availability independently', () => {
     const descriptors = createProductDescriptors(getProduct('gfs')!);
@@ -120,6 +128,23 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const both = solveXcGrid(lattice);
     expect(calls).toBe(lattice.covered.length);
     expect(both).toEqual(solveXcGrid({ ...lattice, airspace: undefined }));
+  });
+
+  it('preserves all 16 bearings on sub-cell steps beside an advancing storm', () => {
+    const grid = makeSyntheticLattice({ columns: 12, rows: 12, windU: 2.2, windV: -0.9, stormAfterFrame: 4, stormColStart: 7 });
+    const center = 6 * grid.columns + 6, spacing = 55_000;
+    const axis = new Float32Array(grid.land.length).fill(1 / spacing), zero = new Float32Array(grid.land.length);
+    const metricBasis = { dFxEast: axis, dFyNorth: axis, dFyEast: zero, dFxNorth: zero };
+    let reach: number[] = [];
+    solveXcOpenGrid({ ...grid, dxM: spacing, dyM: spacing, metricBasis }, XC_POLAR_PRESETS['pg-sport'], undefined, ({ dpNext }, f, cell) => {
+      if (f === 0 && cell === center) reach = Array.from(dpNext.subarray(cell * DIRS, (cell + 1) * DIRS), Math.round);
+      return 0;
+    });
+    // Metres clockwise from north. Both heading ties and the origin weight matter near the wall.
+    expect(reach).toEqual([
+      149103, 75316, 90842, 93435, 98781, 149725, 176521, 198655,
+      206054, 184129, 173076, 135544, 132188, 116073, 136596, 136240
+    ]);
   });
 
   it('recommends a valid closed FAI triangle (>= 28.5% shortest leg) on a light-wind booming thermal day', () => {
@@ -652,6 +677,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const frames: XcFrameMeta[] = [{ id: 'f001', validTime: '2026-07-15T12:00:00.000Z', validMs: Date.parse('2026-07-15T12:00:00.000Z') }];
 
     const buildTestLattice = async (cfg: {
+      crestOrder?: 'serial' | 'reversed';
       omitLcl?: boolean;
       expectCape?: boolean;
       includeCape?: boolean;
@@ -676,21 +702,24 @@ describe('@av/xc space-time solver & task optimizer', () => {
         const enc = FIELD_ENCODINGS[layer as keyof typeof FIELD_ENCODINGS] ?? OVERVIEW_TERRAIN_ENCODING;
         return { layer, scale: enc.scale, offset: enc.offset, value: val, levels: [{ stride: 1 }], shards: [] };
       });
+      let secondReady!: () => void;
+      const second = new Promise<void>(resolve => { secondReady = resolve; });
       const provider = {
-        async readFrame() {
-          return { version: 6, frame: 'f001', levels: 1, tileSize: 16, fineTileSize: 64, wind: [], fine: [], lift: [{ stride: 2, shards: [] }], overview: [{ stride: 2, shards: [] }], fields } as never;
+        async readFrame(frame: string) {
+          return { version: 6, frame, levels: 1, tileSize: 16, fineTileSize: 64, wind: [], fine: [], lift: [{ stride: 2, shards: [] }], overview: [{ stride: 2, shards: [] }], fields } as never;
         },
-        async readSpans(_fr: unknown, kind: string, _sh: unknown, chunkBytes: number, spans: readonly { start: number; count: number }[]) {
+        async readSpans(fr: { frame: string }, kind: string, _sh: unknown, chunkBytes: number, spans: readonly { start: number; count: number }[]) {
           const map = new Map<number, Uint8Array>();
           for (const { start, count } of spans) {
             for (let id = start; id < start + count; id++) {
               if (kind === 'lift-2') {
+                if (cfg.crestOrder === 'reversed' && fr.frame === 'f001') await second;
                 const raw = new Uint8Array(chunkBytes), dv = new DataView(raw.buffer);
                 for (let i = 0; i < 1024; i++) {
                   const ly = (i / 32) | 0, lx = i % 32;
                   const isOut = cfg.outsidePerimeterCenter && lx >= 1 && ly >= 1;
                   dv.setUint16(i * 6, encodeLift(isOut ? 0 : 2600), true);
-                  dv.setUint16(i * 6 + 2, encodeLift(isOut ? 0 : 2000), true);
+                  dv.setUint16(i * 6 + 2, encodeLift(isOut ? 0 : fr.frame === 'f002' ? 1400 : 2000), true);
                   dv.setUint8(i * 6 + 4, isOut ? STATUS_OUTSIDE : STATUS_VALID);
                   dv.setUint8(i * 6 + 5, isOut ? STATUS_OUTSIDE : STATUS_VALID);
                 }
@@ -703,6 +732,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
                 for (let i = 0; i < 4096; i++) {
                   let val = fd.value;
                   let fl = STATUS_VALID;
+                  if (cfg.crestOrder && fd.layer === 'surface-lcl-msl') { val = 1400; fl |= CLOUD_HILLS; }
                   if (cfg.capeUnavailable && fd.layer === 'cape-jkg') fl = STATUS_UNAVAILABLE;
                   if (cfg.mixedGustHazardAndUnavailable && fd.layer === 'wind-gust-10m') {
                     if (i % 2 === 0) { val = 20; fl = STATUS_VALID; } // 72 km/h hazard
@@ -729,14 +759,24 @@ describe('@av/xc space-time solver & task optimizer', () => {
               }
             }
           }
+          if (fr.frame === 'f002' && kind === 'field-wind-gust-10m') secondReady();
           return map;
         }
       };
       return buildMapDataXcLattice({
         model: 'test', buildId: 'b1', localSolarDate: '2026-07-15',
-        nativeGrid, fineGrid, frames, provider, expectCape: cfg.expectCape
+        nativeGrid, fineGrid, provider, expectCape: cfg.expectCape,
+        frames: cfg.crestOrder ? [...frames, { id: 'f002', validTime: '2026-07-15T13:00:00.000Z', validMs: frames[0]!.validMs + 3_600_000 }] : frames,
+        frameConcurrency: cfg.crestOrder === 'serial' ? 1 : 2
       });
     };
+
+    // The later frame reveals a taller crest. Its I/O finishing first must not change earlier clearance.
+    const serial = await buildTestLattice({ crestOrder: 'serial' });
+    expect(serial.hazard[0]).toBe(0);
+    expect(serial.hazard[serial.columns * serial.rows]).toBe(1);
+    const data = (lattice: XcLattice) => ({ ...lattice, projectToLattice: lattice.projectToLattice?.(45.5, 6) });
+    expect(data(await buildTestLattice({ crestOrder: 'reversed' }))).toEqual(data(serial));
 
     // R1#1: Missing `surface-lcl-msl` marks cells `unavailable` instead of dry flyable air
     const noLcl = await buildTestLattice({ omitLcl: true });
@@ -934,10 +974,14 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const zones: BoxZone[] = [
       { k: 'ctl', c: 'C', n: 'NZA756, QUEENSTOWN, CTR', f: '0 ft GND', t: '7500 ft MSL', s: -45.10, nLat: -44.91, w: 168.64, e: 168.86 },
       { k: 'notice', c: 'G', n: 'NZG755, CORONET PEAK', f: '0 ft GND', t: '5500 ft MSL', s: -44.95, nLat: -44.90, w: 168.70, e: 168.77 },
-      { k: 'ctl', c: 'D', n: 'NZA731, QUEENSTOWN, CTA', f: '9500 ft MSL', t: 'FL 135', s: -45.30, nLat: -44.60, w: 168.30, e: 169.30 },
+      { k: 'ctl', c: 'D', n: 'NZA731, QUEENSTOWN, CTA', f: '9500 ft MSL', t: '135 FL STD', s: -45.30, nLat: -44.60, w: 168.30, e: 169.30 },
       { k: 'ctl', c: 'B', n: 'NZC999, OTAGO CFZ', f: '0 ft GND', t: '9500 ft MSL', s: -45.30, nLat: -44.60, w: 168.30, e: 169.30 },
       { k: 'ctl', c: 'A', n: 'NZB999, WANAKA MBZ', f: '0 ft GND', t: '6500 ft MSL', s: -45.30, nLat: -44.60, w: 168.30, e: 169.30 }
     ];
+    for (const bad of [{ f: 'UNL' }, { t: '-1 ft MSL' }, { t: '0 ft GND' }, { t: '7500 ft' }, { f: 'bad' }, { n: '' }, { k: 'unknown' }]) {
+      const tile = encodeMvtTile(123, 81, [{ ...zones[0]!, ...bad }]);
+      expect(() => decodeAirspaceMvtTile(tile)).toThrow('Invalid airspace tile');
+    }
     const tiles = new Map<number, DecodedAirspaceTile>();
     for (const t of airspaceTilesForBox(-45.4, -44.5, 168.2, 169.4)) {
       tiles.set(t.key, decodeAirspaceMvtTile(encodeMvtTile(t.x, t.y, zones)));

@@ -20,6 +20,9 @@ export const MAX_NATIVE_ZOOM = 10;
 export const RASTER_TILE_SIZE = 256;
 export const MAX_TILE_BYTES = 1024 * 1024;
 export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
+
+/** A second cold solve after this deadline would outlive the client request. */
+export const ESTIMATE_DEADLINE_MS = 12_000;
 /** Gateway statuses a client retries. */
 export const isTransientStatus = (status: number): boolean => status === 502 || status === 503 || status === 504;
 export const DEFAULT_PROBE_TIMEOUT_MS = 30_000;

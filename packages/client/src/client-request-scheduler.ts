@@ -58,8 +58,10 @@ export class ForecastCapacityError extends Error {
   }
 }
 
-const fetchBudgets = new WeakMap<typeof fetch, PreparationBudget>();
-export function schedulerFetchBudget(fetchImpl: typeof fetch): PreparationBudget | undefined { return fetchBudgets.get(fetchImpl); }
+type FetchTransport = { budget?: PreparationBudget; schedule: (url: string, init: RequestInit) => ForecastRequestHandle };
+const transports = new WeakMap<typeof fetch, FetchTransport>();
+export const schedulerTransport = (fetchImpl: typeof fetch) => transports.get(fetchImpl);
+export function schedulerFetchBudget(fetchImpl: typeof fetch): PreparationBudget | undefined { return transports.get(fetchImpl)?.budget; }
 
 /** Schedule fetch-only consumers. */
 export function createForecastFetch(options: SchedulerOptions = {}) {
@@ -233,7 +235,7 @@ function createScheduler(options: SchedulerOptions) {
       void (async () => {
         try {
           const request = { ...init, signal: controller.signal };
-          if (spec) request.priority = foreground ? 'high' : 'low';
+          if (spec || init?.priority === 'low') request.priority = foreground ? 'high' : 'low';
           const fetched = await fetchImpl(input, request);
           if (controller.signal.aborted) {
             await fetched.body?.cancel(controller.signal.reason).catch(() => {});
@@ -353,7 +355,7 @@ function createScheduler(options: SchedulerOptions) {
     if (!admits(foreground, taskReserve, !!lease) && queued.length >= maxQueued) {
       const evict = foreground ? queued.findIndex(item => !item.isForeground()) : -1;
       if (evict < 0) {
-        const error = new Error('Forecast request queue is full');
+        const error = new ForecastCapacityError('capacity', 'Forecast request queue is full');
         signal?.removeEventListener('abort', externalAbort);
         controller.signal.removeEventListener('abort', abort);
         releaseCharge();
@@ -372,7 +374,7 @@ function createScheduler(options: SchedulerOptions) {
   }
 
   const scheduledFetch: typeof fetch = (input, init) => schedule(input, init).response;
-  if (options.budget) fetchBudgets.set(scheduledFetch, options.budget);
+  transports.set(scheduledFetch, { budget: options.budget, schedule });
   const unsubscribe = options.budget?.onRelease(pump);
 
   return {

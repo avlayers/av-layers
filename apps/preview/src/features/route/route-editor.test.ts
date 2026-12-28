@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { Window } from 'happy-dom';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import type { Map } from 'maplibre-gl';
+import { mockMap } from '~tests/route-map-fixture';
 import { lonNear, mercY } from '../map/mercator';
-import { RouteEditor, windMarkPlacement } from './route-editor';
+import { createRouteEditor, windMarkPlacement } from './route-editor';
 
 describe('windMarkPlacement', () => {
   it('puts the mark below an eastbound leg and right of a northbound one', () => {
@@ -20,6 +23,36 @@ describe('windMarkPlacement', () => {
   });
 });
 
+function mountedEditor(projection = {}) {
+  const win = new Window(), root = win.document.createElement('div');
+  win.document.body.appendChild(root);
+  vi.stubGlobal('Node', win.Node);
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb));
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  const route = vi.fn<(fc: GeoJSON.FeatureCollection) => void>(), reading = vi.fn();
+  const map = {
+    ...mockMap(root as unknown as HTMLElement),
+    getCenter: () => ({ lng: 0 }),
+    getSource: (id: string) => ({ setData: id === 'av-route' ? route : reading }),
+    listImages: () => [],
+    ...projection
+  };
+  const onEdit = vi.fn();
+  const editor = createRouteEditor({
+    map: map as unknown as Map, theme: 'stone', snap: () => null,
+    onEdit, onPickup: vi.fn(), onForecast: vi.fn(), onFull: vi.fn(), onMapTap: vi.fn()
+  });
+  const pointer = (type: string, x: number, y: number) => root.dispatchEvent(new win.PointerEvent(type, {
+    pointerType: 'mouse', bubbles: true, clientX: x, clientY: y
+  }));
+  onTestFinished(() => { editor.destroy(); vi.unstubAllGlobals(); return win.happyDOM.close(); });
+  return {
+    root, editor, onEdit, pointer, reading,
+    render() { frames.shift()!(0); return route.mock.lastCall![0].features; }
+  };
+}
+
 it.each([
   [46, 7, 47, 8.5, 7, 0],
   [77, 20, 79, 22, 21, 0],
@@ -33,14 +66,67 @@ it.each([
     const scale = 1000 / (1 + pitch * y);
     return { x: (lng! - center) * scale, y: y * scale };
   };
-  const map = { project, getCenter: () => ({ lng: center }) };
-  const editor: RouteEditor = Object.assign(Object.create(RouteEditor.prototype), { options: { map }, points, units: 'metric', lastPointer: 'mouse' });
-  const mid = editor['features']().features.find(feature => feature.properties?.kind === 'mid')!.geometry;
+  const { editor, onEdit, pointer, render } = mountedEditor({ project, getCenter: () => ({ lng: center }) });
+  editor.setPoints(points);
+  const mid = render().find(feature => feature.properties?.kind === 'mid')!.geometry;
   if (mid.type !== 'Point') throw new Error('Missing handle');
   const [lng, phi] = mid.coordinates;
   const start = lonNear(lon, center);
   expect(lng).toBe((start + lonNear(lon2, start)) / 2);
   expect(mercY(phi!)).toBeCloseTo((mercY(lat) + mercY(lat2)) / 2, 12);
   const { x, y } = project(mid.coordinates);
-  expect(editor['hitAt'](x, y, 0)).toEqual({ kind: 'mid', index: 0, lat: phi, lon: lng });
+  pointer('pointerdown', x, y);
+  pointer('pointerup', x, y);
+  expect(onEdit).toHaveBeenCalledWith([points[0], { lat: phi, lon: lonNear(lng!, 0) }, points[1]]);
+});
+
+it('restores a cancelled insert and avoids redundant empty reading updates', () => {
+  const { editor, pointer, onEdit, reading, render } = mountedEditor();
+  const points = [{ lat: 10, lon: 0 }, { lat: 10, lon: 20 }];
+  editor.setPoints(points);
+  const original = render();
+  editor.setReading([]);
+  expect(reading).not.toHaveBeenCalled();
+  editor.setReading(original);
+  pointer('pointerdown', 100, 100);
+  expect(reading.mock.lastCall![0].features).toEqual([]);
+  const late = original.slice(0, 1);
+  editor.setReading(late);
+  expect(reading.mock.lastCall![0].features).toEqual([]);
+  pointer('pointercancel', 100, 100);
+  expect(render()).toEqual(original);
+  expect(reading.mock.lastCall![0].features).toEqual(late);
+  expect(onEdit).not.toHaveBeenCalled();
+  editor.setReading([]);
+  editor.setReading([]);
+  expect(reading).toHaveBeenCalledTimes(4);
+});
+
+it('ends an old handle gesture when history replaces it with a shorter route', () => {
+  const { editor, pointer, onEdit, render, root } = mountedEditor();
+  const short = [{ lat: 10, lon: 0 }, { lat: 10, lon: 10 }];
+  editor.setPoints([...short, { lat: 10, lon: 20 }, { lat: 10, lon: 30 }]);
+  pointer('pointerdown', 300, 100);
+  pointer('pointermove', 310, 100);
+  expect(root.style.cursor).toBe('grabbing');
+  editor.setPoints(short);
+  pointer('pointermove', 330, 100);
+  pointer('pointerup', 330, 100);
+  expect(root.style.cursor).toBe('');
+  expect(render().filter(feature => feature.properties?.kind === 'tp')).toHaveLength(2);
+  expect(onEdit).not.toHaveBeenCalled();
+});
+
+it('starts a new ink path after cancelling a stroke', () => {
+  const { root, editor, pointer, onEdit } = mountedEditor();
+  editor.draw(true);
+  pointer('pointerdown', 10, 20);
+  pointer('pointermove', 70, 40);
+  pointer('pointercancel', 70, 40);
+  pointer('pointerdown', 80, 60);
+  pointer('pointermove', 80, 160);
+  pointer('pointermove', 140, 160);
+  expect(root.querySelector('.route-draw path')?.getAttribute('d')).toBe('M80.0,60.0L80.0,160.0L140.0,160.0');
+  pointer('pointerup', 140, 160);
+  expect(onEdit).toHaveBeenCalledWith([{ lat: 6, lon: 8 }, { lat: 16, lon: 8 }, { lat: 16, lon: 14 }]);
 });

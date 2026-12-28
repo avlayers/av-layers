@@ -173,6 +173,18 @@ function makeFixtureWithMapData(opts?: { readonly nativeWidth?: number; readonly
   return { f, mapDataRef };
 }
 
+function estimateBucket(f: ReturnType<typeof makeFixtureWithMapData>['f']) {
+  return {
+    get: async (key: string, opts?: { range?: Range }) => {
+      const whole = f.objects.get(key);
+      if (!whole) return null;
+      const part = opts?.range ? whole.slice(opts.range.offset, opts.range.offset + opts.range.length) : whole;
+      return { size: whole.length, ...(opts?.range ? { range: opts.range } : {}), customMetadata: { sha256: f.shardSha.get(key) }, body: new Blob([part as Uint8Array<ArrayBuffer>]).stream() };
+    },
+    head: async (key: string) => f.objects.has(key) ? { size: f.objects.get(key)!.length } : null
+  };
+}
+
 describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', () => {
   it('builds a 4-polar XC file, serves verified overview tiles with ETag caching, and handles missing/invalid states', async () => {
     const { f, mapDataRef } = makeFixtureWithMapData();
@@ -264,17 +276,45 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
     expect(xcOffsets[1]).toBeGreaterThan(0);
   });
 
+  it('shares verified hours, matches the original ordered tasks and falls back on a pruned copy', async () => {
+    const { f } = makeFixtureWithMapData();
+    const storePath = '../../../tests/memory-storage.js', seriesPath = '../../batch/src/wind-series.js';
+    type Store = { set(key: string, value: Uint8Array): void; objects: Map<string, { bytes: Uint8Array }> };
+    const { MemoryStorage } = await import(storePath) as { MemoryStorage: new () => Store };
+    const { writeWindSeries } = await import(seriesPath) as { writeWindSeries(store: Store, model: string): Promise<{ status: string }> };
+    const store = new MemoryStorage();
+    for (const [key, bytes] of f.objects) store.set(key, bytes);
+    expect(await writeWindSeries(store, f.manifest.model)).toMatchObject({ status: 'written' });
+    const read = (series: string) => fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`,
+      workerEnv(estimateBucket(f), { AV_RESPONSE_CACHE: 'off', AV_ROUTE_SERIES: series }));
+    const baseline = await read('off');
+    expect(baseline.status).toBe(200);
+    const task = await baseline.text();
+    const absent = await read(f.manifest.model);
+    expect(await absent.text()).toBe(task);
+    for (const [key, { bytes }] of store.objects) if (key.startsWith('series/')) {
+      f.objects.set(key, bytes);
+      f.shardSha.set(key, sha(bytes));
+    }
+    const fast = await read(f.manifest.model);
+    expect(await fast.text()).toBe(task);
+    expect(fast.headers.get('server-timing')).toContain('series');
+    expect(Number(fast.headers.get('x-av-r2-reads'))).toBeLessThan(Number(baseline.headers.get('x-av-r2-reads')) / 2);
+    const key = [...f.objects.keys()].find(k => k.startsWith('series/') && k.includes('/lift-2/') && k.endsWith('.bin'))!;
+    const changed = f.objects.get(key)!.slice();
+    changed.fill(0);
+    f.objects.set(key, changed);
+    const invalid = await read(f.manifest.model);
+    expect(invalid.status).toBe(503);
+    expect(await invalid.json()).toMatchObject({ title: 'publication-invalid' });
+    f.objects.delete(key);
+    const pruned = await read(f.manifest.model);
+    expect(await pruned.text()).toBe(task);
+  });
+
   it('serves camera-invariant GET /route-estimate with valid turnpoints and parameter validation', async () => {
     const { f } = makeFixtureWithMapData();
-    const bucket = {
-      get: async (key: string, opts?: { range?: Range }) => {
-        const whole = f.objects.get(key);
-        if (!whole) return null;
-        const part = opts?.range ? whole.slice(opts.range.offset, opts.range.offset + opts.range.length) : whole;
-        return { size: whole.length, ...(opts?.range ? { range: opts.range } : {}), customMetadata: { sha256: f.shardSha.get(key) }, body: new Blob([part as Uint8Array<ArrayBuffer>]).stream() };
-      },
-      head: async (key: string) => f.objects.has(key) ? { size: f.objects.get(key)!.length } : null
-    };
+    const bucket = estimateBucket(f);
     const env = workerEnv(bucket, { NUMERIC_RATE_LIMITER: limiter(), SAMPLE_RATE_LIMITER: limiter() });
     const pinned = { manifest: f.manifest, publication: f.manifest, expiresAtMs: Date.parse(f.manifest.expiresAt) } as unknown as PinnedBuild;
 
@@ -346,8 +386,9 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
     } finally {
       vi.unstubAllGlobals();
     }
+  });
 
-    // Partial-range corruption without updating .idx digest is rejected during archive XC publication:
+  it('rejects partial-range corruption during archive XC publication', async () => {
     // Use a 128x64 native grid so `fieldStrides` has `[1, 2]` (3 chunks total), forcing `buildXcFile` to read
     // partial 2-chunk `stride = 1` slices (`whole === false`) and genuinely execute `.idx` chunk SHA-256 verification.
     const multi = makeFixtureWithMapData({ nativeWidth: 128, nativeHeight: 64 });
@@ -375,8 +416,11 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
     tampered[0] ^= 0xff;
     multi.f.objects.set(gustKey, tampered);
     await expect(buildXcFile(partialOnlyStore, multi.f.manifest, multi.mapDataRef)).rejects.toThrow(/Map-data chunk digest mismatch/);
+  });
 
-    // `AV_AIRSPACE_URL` blocks `/route-estimate` launches inside a surface CTR (`0 ft GND -> 7500 ft MSL`) while allowing launches clear of it
+  it('requires complete configured airspace and rechecks restrictions on a release change', async () => {
+    const { f } = makeFixtureWithMapData();
+    const bucket = estimateBucket(f);
     const pushV = (out: number[], v: number) => { let n = v >>> 0; while (n >= 0x80) { out.push((n & 0x7f) | 0x80); n >>>= 7; } out.push(n); };
     const wrapMsg = (tag: number, body: readonly number[]) => { const o: number[] = []; pushV(o, tag); pushV(o, body.length); o.push(...body); return o; };
     const encS = (s: string) => [...new TextEncoder().encode(s)];
@@ -405,14 +449,24 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       return Uint8Array.from(wrapMsg(26, layer));
     };
     const origFetch = globalThis.fetch;
+    const cache = new MemoryCache();
+    vi.stubGlobal('caches', { default: cache });
+    let fault = '';
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
       const u = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (u === 'https://next.test/tiles.json') return new Response(JSON.stringify([1]));
       if (u === 'https://airspace.test/tiles.json') {
+        if (fault === 'index') return new Response(null, { status: 503 });
+        if (fault === 'keys') return new Response('[3,null]');
         return new Response(JSON.stringify(ctrTiles.map(t => t.key)), { status: 200 });
       }
       const m = /^https:\/\/airspace\.test\/7\/(\d+)\/(\d+)\.pbf$/.exec(u);
       if (m) {
-        return new Response(makeCtrPbf(Number(m[1]), Number(m[2])), { status: 200 });
+        if (fault === 'tile') return new Response(null, { status: 404 });
+        const bytes = makeCtrPbf(Number(m[1]), Number(m[2]));
+        if (fault === 'truncated') return new Response(bytes.slice(0, -1));
+        if (fault === 'empty') return new Response('');
+        return new Response(bytes);
       }
       return origFetch(input, init);
     });
@@ -420,11 +474,29 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       const airEnv = workerEnv(bucket, {
         NUMERIC_RATE_LIMITER: limiter(), SAMPLE_RATE_LIMITER: limiter(), AV_AIRSPACE_URL: 'https://airspace.test'
       });
-      const insideCtr = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`, airEnv);
+      const inside = () => fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`, airEnv);
+      for (fault of ['index', 'keys', 'tile', 'truncated', 'empty']) {
+        const failed = await inside();
+        expect(failed.status, fault).toBe(503);
+        expect(failed.headers.get('cache-control')).toContain('no-store');
+        expect(await failed.json()).toMatchObject({ title: 'airspace-unavailable' });
+      }
+      fault = '';
+      const insideCtr = await inside();
+      expect(insideCtr.headers.get('x-av-response-cache')).toBe('miss');
+      expect(insideCtr.headers.get('cache-control')).toBe('no-store');
       expect(insideCtr.status).toBe(200);
       const insideBody = await insideCtr.json() as { routes: unknown[]; summary: { unflyableReason: string | null } };
       expect(insideBody.routes).toHaveLength(0);
       expect(insideBody.summary.unflyableReason).toBe('hazard');
+      const repeat = await inside();
+      expect(repeat.headers.get('x-av-response-cache')).toBe('hit');
+      expect(await repeat.json()).toEqual(insideBody);
+
+      const next = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`,
+        { ...airEnv, AV_AIRSPACE_URL: 'https://next.test' });
+      expect(next.headers.get('x-av-response-cache')).toBe('miss');
+      expect((await next.json() as { routes: unknown[] }).routes.length).toBeGreaterThan(0);
 
       const outsideCtr = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=11.25`, airEnv);
       expect(outsideCtr.status).toBe(200);
