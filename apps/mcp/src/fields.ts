@@ -199,7 +199,7 @@ export async function readFields(api: LaunchClient, build: PinnedBuild, asks: re
       decoded(() => {
         const major = untransposeSeriesWindow(window, run.frames.length, FIELD_CELL_BYTES);
         run.frames.forEach((frame, index) => {
-          if (run.plan.ask.frames.includes(frame)) place(run.plan, build, frame, run.slot, validateFieldChunk(major.subarray(index * FIELD_CHUNK_BYTES, (index + 1) * FIELD_CHUNK_BYTES)));
+          if (run.take.includes(frame)) place(run.plan, build, frame, run.slot, validateFieldChunk(major.subarray(index * FIELD_CHUNK_BYTES, (index + 1) * FIELD_CHUNK_BYTES)));
         });
       });
     }

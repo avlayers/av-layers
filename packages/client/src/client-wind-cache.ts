@@ -1,6 +1,7 @@
 import { frameChunkPath, framePath, runSuffix } from '@av/contracts/paths';
 import { WIND_FRAME_LIMIT, type FrameLayout } from '@av/contracts/wind-data';
 import type { PackedWindChunk } from '@av/forecast/wind';
+import { lruSet } from './client-lru.ts';
 import type { PreparationBudget, PreparationLease } from './client-preparation-budget.ts';
 import type { ForecastRequestHandle } from './client-request-scheduler.ts';
 
@@ -203,12 +204,7 @@ export class WindDataCache {
   }
 
   markBuildUnavailable(buildId: string, now = Date.now()): void {
-    if (!this.unavailableBuilds.has(buildId) && this.unavailableBuilds.size >= 64) {
-      const oldest = this.unavailableBuilds.keys().next().value;
-      if (oldest !== undefined) this.unavailableBuilds.delete(oldest);
-    }
-    this.unavailableBuilds.delete(buildId);
-    this.unavailableBuilds.set(buildId, now + UNAVAILABLE_BUILD_TTL_MS);
+    lruSet(this.unavailableBuilds, buildId, now + UNAVAILABLE_BUILD_TTL_MS, 64);
   }
 
   failureRemaining(url: string, now = Date.now()): number {

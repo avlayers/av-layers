@@ -4,6 +4,7 @@ import type { PinnedBuild } from './client-types.ts';
 import type { MosaicViewRequest, SeriesWarmTarget } from './client-numeric-mosaic.ts';
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@av/contracts/format';
 import { coalescedFetch, type InFlightTask } from './client-inflight.ts';
+import { lruSet } from './client-lru.ts';
 import { readBoundedBody } from './client-body.ts';
 import { ForecastCapacityError, schedulerFetchBudget } from './client-request-scheduler.ts';
 import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_QUERY_CHARS, WIND_PACK_MAX_SPANS } from '@av/contracts/wind-data';
@@ -11,6 +12,7 @@ import { SERIES_INDEX_LIMIT, seriesPlaneBytes, untransposeSeriesWindow, windSeri
 
 /** How long a build with no series copy stays unasked. Matches the API's absence cache. */
 const ABSENT_MS = 60_000;
+const MAX_SERIES_BUILDS = 64;
 const layouts = new Map<string, { layout: WindSeriesLayout; until: number }>();
 const absentUntil = new Map<string, number>();
 const pending = new Map<string, InFlightTask<WindSeriesLayout | null>>();
@@ -39,15 +41,6 @@ interface SeriesWarmRequest {
 type Kind = WindSeriesLayout['kinds'][number];
 export type SeriesRun = ReturnType<typeof seriesWindows>[number] & { first: number; last: number };
 type Run = SeriesRun & { planeBytes: number };
-
-function remember<T>(map: Map<string, T>, key: string, value: T): void {
-  if (!map.has(key) && map.size >= 64) {
-    const oldest = map.keys().next().value;
-    if (oldest !== undefined) map.delete(oldest);
-  }
-  map.delete(key);
-  map.set(key, value);
-}
 
 /**
  * Fills the shared chunk cache from plane-major series windows within one request deadline.
@@ -139,13 +132,12 @@ async function readLayout(source: SeriesWarmTarget, build: PinnedBuild, key: str
   const { status, body } = await readSeries(source, url, 'application/json', SERIES_INDEX_LIMIT, signal);
   try {
     signal.throwIfAborted();
-    if (status === 404) { remember(absentUntil, key, Date.now() + ABSENT_MS); return null; }
-    if (!body) return null;
-    const parsed = windSeriesLayoutSchema.safeParse(JSON.parse(new TextDecoder().decode(body.bytes)));
-    if (!parsed.success || !seriesMatchesFrames(parsed.data, renderedFrames(build.manifest))) {
-      remember(absentUntil, key, Date.now() + ABSENT_MS); return null;
+    if (status !== 404 && !body) return null;
+    const parsed = body && windSeriesLayoutSchema.safeParse(JSON.parse(new TextDecoder().decode(body.bytes)));
+    if (!parsed?.success || !seriesMatchesFrames(parsed.data, renderedFrames(build.manifest))) {
+      lruSet(absentUntil, key, Date.now() + ABSENT_MS, MAX_SERIES_BUILDS); return null;
     }
-    remember(layouts, key, { layout: parsed.data, until: build.expiresAtMs });
+    lruSet(layouts, key, { layout: parsed.data, until: build.expiresAtMs }, MAX_SERIES_BUILDS);
     return parsed.data;
   } finally { body?.release(); }
 }
