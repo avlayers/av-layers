@@ -1,6 +1,7 @@
 import { online } from '../../platform/network';
 import { hasPacks } from '../packs/pack-flag';
 import { baseUnitSystem, type DisplayUnits, type GeoPoint, formatAltitude, formatClimbRate, outsideCoverageLabel, zoneDateKey } from '@av/client';
+import { METRES_PER_FOOT, METRES_PER_MILE } from '@av/contracts/units';
 import { useComputed } from '@preact/signals';
 import { type ComponentType } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -139,8 +140,8 @@ function Nearest({ at, model, build, frame, units, open, list }: {
   if (!offer) return <button type="button" class="point-action" onClick={list}>Saved Windgrams</button>;
   const { metres, name } = offer;
   const distance = metres < 1000
-    ? baseUnitSystem(units) === 'imperial' ? `${Math.round(metres / 0.3048)} ft` : `${Math.round(metres)} m`
-    : baseUnitSystem(units) === 'imperial' ? `${(metres / 1609.344).toFixed(1)} mi` : `${(metres / 1000).toFixed(1)} km`;
+    ? baseUnitSystem(units) === 'imperial' ? `${Math.round(metres / METRES_PER_FOOT)} ft` : `${Math.round(metres)} m`
+    : baseUnitSystem(units) === 'imperial' ? `${(metres / METRES_PER_MILE).toFixed(1)} mi` : `${(metres / 1000).toFixed(1)} km`;
   return (
     <button type="button" class="point-action" aria-label={`Open nearest · ${name} · ${distance}`}
       onClick={() => open({ ...offer.point, name })}><span class="point-summary-place">{name}</span> · {distance} →</button>

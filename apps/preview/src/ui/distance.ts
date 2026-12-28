@@ -1,10 +1,10 @@
 import { baseUnitSystem, formatAltitude, type DisplayUnits } from '@av/client';
-import { METRES_PER_FOOT } from '@av/contracts/units';
+import { METRES_PER_FOOT, METRES_PER_MILE } from '@av/contracts/units';
 
 /** A distance as the planner shows it: one decimal under 100, whole above. */
 export function distanceText(m: number, units: DisplayUnits): string {
   const imperial = baseUnitSystem(units) === 'imperial';
-  const value = imperial ? m / 1609.344 : m / 1000;
+  const value = imperial ? m / METRES_PER_MILE : m / 1000;
   return `${value < 100 ? value.toFixed(1) : Math.round(value)} ${imperial ? 'mi' : 'km'}`;
 }
 

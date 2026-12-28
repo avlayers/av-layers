@@ -2,6 +2,7 @@ import * as maplibregl from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import './maplibre.css';
 import { baseUnitSystem, formatNumber, type DisplayUnits } from '@av/client';
+import { METRES_PER_MILE } from '@av/contracts/units';
 import { constrainedNetwork } from '../../platform/connection';
 import { compositeBasemapStyle, DEM_BASE_ZOOM, modelCreditHtml, SATELLITE_CREDIT, TERRAIN_SOURCE_ID } from './basemap';
 import { DEFAULT_THEME, type MapTheme } from '../../themes/registry';
@@ -220,7 +221,7 @@ export function createMapCamera(map: maplibregl.Map, options: MapCameraOptions):
     scale(units) {
       const imperial = baseUnitSystem(units) === 'imperial';
       const metres = 80 * metresPerPixel(map.getCenter().lat, map.getZoom());
-      const distance = metres / (imperial ? 1609.344 : 1000);
+      const distance = metres / (imperial ? METRES_PER_MILE : 1000);
       const magnitude = 10 ** Math.floor(Math.log10(distance)), value = ([10, 5, 2, 1].find(candidate => candidate * magnitude <= distance) ?? 1) * magnitude;
       return { width: Math.max(1, 80 * value / distance), text: `${formatNumber(value, Math.max(0, -Math.log10(magnitude)))} ${imperial ? 'mi' : 'km'}` };
     }

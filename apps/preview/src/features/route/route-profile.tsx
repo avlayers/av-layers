@@ -1,5 +1,6 @@
 import { traceRoute } from '../../platform/trace';
 import { baseUnitSystem, routeSampleValues, type DisplayUnits, type RouteSampleValues } from '@av/client';
+import { METRES_PER_FOOT } from '@av/contracts/units';
 import type { WindgramTheme } from '@av/windgram';
 import type { RouteAirspace } from '@av/windgram/route-section';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -313,6 +314,6 @@ export function turnpointEtaMs(profile: RouteProfile, i: number): number {
 
 /** `m` rounded to 100 m or 500 ft as shown, so axis labels read as round figures. */
 export function roundShown(m: number, units: DisplayUnits): number {
-  const step = baseUnitSystem(units) === 'imperial' ? 500 * 0.3048 : 100;
+  const step = baseUnitSystem(units) === 'imperial' ? 500 * METRES_PER_FOOT : 100;
   return Math.round(m / step) * step;
 }

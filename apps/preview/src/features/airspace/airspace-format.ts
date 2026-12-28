@@ -1,6 +1,7 @@
 // Airspace rules and the tile contract shared by the data build (`scripts/airspace.ts`) and the map and charts.
 // Source: openAIP airspace records (https://www.openaip.net, CC BY-NC 4.0). Codes are the OpenAIP API's enums.
 
+import { METRES_PER_FOOT } from '@av/contracts/units';
 import type { ChartAirspace } from '@av/windgram/airspace';
 
 /** How an airspace draws: controlled (`ctl`, solid blue; `radio`, dashed blue), hard no-go (`nogo`, solid magenta), conditional/caution (`danger`, open dashed violet), `notice` (thin dashed, no tint or label). */
@@ -91,7 +92,6 @@ export type AirspaceLimit =
   | { readonly v: number; readonly u: 'FL'; readonly d: 'STD' }
   | { readonly u: 'UNL' };
 
-const FOOT_M = 0.3048;
 /** OpenAIP limit units and datums. */
 const UNIT: Readonly<Record<number, 'm' | 'ft' | 'FL'>> = { 0: 'm', 1: 'ft', 6: 'FL' };
 const DATUM: Readonly<Record<number, 'GND' | 'MSL' | 'STD'>> = { 0: 'GND', 1: 'MSL', 2: 'STD' };
@@ -108,7 +108,7 @@ export function airspaceLimit(raw: { value: number; unit: number; referenceDatum
   if (!u) throw new Error(`unknown limit unit ${raw.unit}`);
   if (!d) throw new Error(`unknown limit datum ${raw.referenceDatum}`);
   if (!Number.isFinite(raw.value) || raw.value < 0) throw new Error(`bad limit value ${raw.value}`);
-  const fl = u === 'FL' ? raw.value : d === 'STD' ? (u === 'ft' ? raw.value : raw.value / FOOT_M) / 100 : null;
+  const fl = u === 'FL' ? raw.value : d === 'STD' ? (u === 'ft' ? raw.value : raw.value / METRES_PER_FOOT) / 100 : null;
   if (fl !== null) return fl >= UNLIMITED_FL ? { u: 'UNL' } : { v: Math.round(fl), u: 'FL', d: 'STD' };
   return { v: raw.value, u: u as 'm' | 'ft', d: d as 'GND' | 'MSL' };
 }
@@ -116,7 +116,7 @@ export function airspaceLimit(raw: { value: number; unit: number; referenceDatum
 /** A limit's published number in metres (a flight level at standard pressure), for comparing like datums. */
 export function limitMetres(limit: AirspaceLimit): number {
   if (limit.u === 'UNL') return Infinity;
-  return limit.u === 'FL' ? limit.v * 100 * FOOT_M : limit.u === 'ft' ? limit.v * FOOT_M : limit.v;
+  return limit.u === 'FL' ? limit.v * 100 * METRES_PER_FOOT : limit.u === 'ft' ? limit.v * METRES_PER_FOOT : limit.v;
 }
 
 /** True for a limit at the surface: zero above ground, or zero above sea level. */
