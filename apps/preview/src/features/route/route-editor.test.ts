@@ -130,3 +130,37 @@ it('starts a new ink path after cancelling a stroke', () => {
   pointer('pointerup', 140, 160);
   expect(onEdit).toHaveBeenCalledWith([{ lat: 6, lon: 8 }, { lat: 16, lon: 8 }, { lat: 16, lon: 14 }]);
 });
+
+it('normalizes raw light theme to slate dark-chrome colours when satelliteActive is true in update()', () => {
+  const win = new Window(), root = win.document.createElement('div');
+  win.document.body.appendChild(root);
+  vi.stubGlobal('Node', win.Node);
+  vi.stubGlobal('matchMedia', win.matchMedia.bind(win));
+  vi.stubGlobal('requestAnimationFrame', vi.fn());
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  const sources = new Set<string>(), layers = new globalThis.Map<string, { paint?: Record<string, unknown> }>();
+  const map = {
+    ...mockMap(root as unknown as HTMLElement),
+    getCenter: () => ({ lat: 45, lng: 8 }),
+    getLayersOrder: () => ['terrain-relief'],
+    getSource: (id: string) => sources.has(id) ? { setData: vi.fn() } : undefined,
+    addSource: (id: string) => { sources.add(id); },
+    removeSource: (id: string) => { sources.delete(id); },
+    getLayer: (id: string) => layers.get(id),
+    addLayer: (spec: { id: string; paint?: Record<string, unknown> }) => { layers.set(spec.id, spec); },
+    removeLayer: (id: string) => { layers.delete(id); },
+    listImages: () => []
+  };
+  const editor = createRouteEditor({
+    map: map as unknown as Map, theme: 'stone', snap: () => null,
+    onEdit: vi.fn(), onPickup: vi.fn(), onForecast: vi.fn(), onFull: vi.fn(), onMapTap: vi.fn()
+  });
+  onTestFinished(() => { editor.destroy(); vi.unstubAllGlobals(); return win.happyDOM.close(); });
+  expect(layers.get('av-route-line')?.paint?.['line-color']).toBe('#16324f');
+  editor.update({ theme: 'stone', satelliteActive: true, units: 'metric' } as never);
+  expect(layers.get('av-route-line')?.paint?.['line-color']).toBe('#f8fafc');
+  expect(layers.get('av-route-casing')?.paint?.['line-color']).toBe('#0b1b28');
+  editor.update({ theme: 'stone', satelliteActive: false, units: 'metric' } as never);
+  expect(layers.get('av-route-line')?.paint?.['line-color']).toBe('#16324f');
+  expect(layers.get('av-route-casing')?.paint?.['line-color']).toBe('#ffffff');
+});

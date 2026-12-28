@@ -180,6 +180,34 @@ it('keeps a scene its own field\'s opacity until the other field draws', async (
   expect(f.last()!.opacity).toBe(0.4);
 });
 
+it('caps Lift and numeric Fields at SATELLITE_OPACITY_CAP and follows sat:* overrides and base theme changes under Satellite', async () => {
+  const f = fixture();
+  await f.start();
+  // Satellite active on light base theme 'stone' passes theme 'slate' and opacityTheme 'stone'.
+  f.overlay.update({ liftVisible: true, peeking: false, theme: 'slate', opacityTheme: 'stone', satelliteActive: true, opacity: 0.55, opacityChoices: {} } as never);
+  expect(f.last()!.opacity).toBe(0.55);
+  // Slider / '[' / ']' override written under sat:stone:lift repaints immediately, including above 55%.
+  f.overlay.update({ liftVisible: true, peeking: false, theme: 'slate', opacityTheme: 'stone', satelliteActive: true, opacity: 0.35, opacityChoices: { 'sat:stone:lift': 0.35 } } as never);
+  expect(f.last()!.opacity).toBe(0.35);
+  const choices = { 'sat:stone:lift': 0.75, 'sat:classic:lift': 0.4, 'sat:stone:thermal-velocity': 0.3 };
+  f.overlay.update({ liftVisible: true, peeking: false, theme: 'slate', opacityTheme: 'stone', satelliteActive: true, opacity: 0.75, opacityChoices: choices } as never);
+  expect(f.last()!.opacity).toBe(0.75);
+  // Changing base theme while Satellite stays active repaints using the new opacityTheme even with identical opacity/choices refs.
+  f.overlay.update({ liftVisible: true, peeking: false, theme: 'slate', opacityTheme: 'classic', satelliteActive: true, opacity: 0.75, opacityChoices: choices } as never);
+  expect(f.last()!.opacity).toBe(0.4);
+  // Turning Satellite off restores uncapped non-satellite opacity for the base theme.
+  f.overlay.update({ liftVisible: true, peeking: false, theme: 'stone', satelliteActive: false, opacity: 0.9, opacityChoices: choices } as never);
+  expect(f.last()!.opacity).toBe(0.9);
+  // Numeric Field under Satellite also caps at 55% and follows sat:* overrides.
+  f.overlay.select(build, 'thermal-velocity', frames[0]!);
+  f.of(frames[0]!).resolve(field(frames[0]!));
+  await f.settle(); await f.draw();
+  f.overlay.update({ liftVisible: true, peeking: false, theme: 'slate', opacityTheme: 'stone', satelliteActive: true, opacity: 0.55, opacityChoices: {} } as never);
+  expect(f.last()!.opacity).toBe(0.55);
+  f.overlay.update({ liftVisible: true, peeking: false, theme: 'slate', opacityTheme: 'stone', satelliteActive: true, opacity: 0.3, opacityChoices: choices } as never);
+  expect(f.last()!.opacity).toBe(0.3);
+});
+
 it('changes theme, opacity and MSL/AGL without loading', async () => {
   const f = fixture();
   const shown = await f.start();

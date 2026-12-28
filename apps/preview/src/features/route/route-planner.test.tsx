@@ -2162,4 +2162,37 @@ describe('XC route suggestions', () => {
     expect(later).toMatchObject({ available: true, focusFrame: 'h16', limitingLeg: 1, verdict: { kind: 'hazard' } });
     expect(later?.available && later.arrivalMs).toBeCloseTo(expected + HOUR / 2, -1);
   });
+
+  it('initializes RouteEditor with slate dark-chrome colours when Satellite is active on a light base theme', () => {
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    store.writer.intent({ theme: 'stone', satelliteVisible: true, satelliteActive: true });
+    const layers = new Map<string, { paint?: Record<string, unknown> }>();
+    const sources = new Set<string>();
+    const map = {
+      ...mockMap(root),
+      getCenter: () => ({ lat: 45, lng: 8 }),
+      getLayersOrder: () => ['terrain-relief'],
+      getSource: (id: string) => sources.has(id) ? { setData: vi.fn() } : undefined,
+      addSource: (id: string) => { sources.add(id); },
+      removeSource: (id: string) => { sources.delete(id); },
+      getLayer: (id: string) => layers.get(id),
+      addLayer: (spec: { id: string; paint?: Record<string, unknown> }) => { layers.set(spec.id, spec); },
+      removeLayer: (id: string) => { layers.delete(id); },
+      listImages: () => []
+    };
+    const ctx = routeContext(store, map);
+    const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+      root, hint: vi.fn(), snap: () => null, launch: () => null, selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+    });
+    try {
+      session.restore(encodeRoute([{ lat: 45, lon: 8 }, { lat: 45.5, lon: 8.5 }]), false);
+      expect(layers.get('av-route-line')?.paint?.['line-color']).toBe('#f8fafc');
+      expect(layers.get('av-route-casing')?.paint?.['line-color']).toBe('#0b1b28');
+      ctx.live.channels[0]!.update({ ...store.view.intent.peek(), theme: 'stone', satelliteActive: false });
+      expect(layers.get('av-route-line')?.paint?.['line-color']).toBe('#16324f');
+      expect(layers.get('av-route-casing')?.paint?.['line-color']).toBe('#ffffff');
+    } finally {
+      session.restore(null, false);
+    }
+  });
 });
