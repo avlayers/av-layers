@@ -61,7 +61,10 @@ export const sitesFrom =
     const answer = await fetchImpl(`${base}/sites/${SITE_TILES.version}/${file}.json`, { signal });
     /* only existing files are requested, so a text page comes from a captive portal or from a site without the files */
     const isFile = answer.ok && answer.headers.get('content-type')?.includes('json');
-    if (!isFile) throw new Error(`launches ${answer.status}`);
+    if (!isFile) {
+      void answer.body?.cancel().catch(() => {});
+      throw new Error(`launches ${answer.status}`);
+    }
     return (await answer.json()) as T;
   };
 

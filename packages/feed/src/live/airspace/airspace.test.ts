@@ -145,6 +145,23 @@ describe('airspace from the tiles of the site', () => {
     const across = valueOf(over(view))!.find(({ name }) => name === 'across')!;
     expect(isUnder(across, xy(47.25, 11.2))).toBe(true);
   });
+  it('cancels discarded non-OK response bodies', async () => {
+    let cancelled = 0;
+    const over = airspaceFrom(
+      async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            cancel() {
+              cancelled++;
+            }
+          }),
+          { status: 503 }
+        )
+    );
+    over(view);
+    await until(() => expect(over(view)).toEqual(blank('failed')));
+    expect(cancelled).toBe(1);
+  });
   it('uses the reference of each limit, and the greatest height of a flight level', () => {
     expect(boundOf('UNL').metres).toBe(Infinity);
     expect(boundOf('95 FL STD')).toEqual({ metres: expect.closeTo(3451, 0) as number, overGround: false, level: 95 });

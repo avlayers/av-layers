@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { Limiter } from './limiter.ts';
 
 const STAY = new AbortController().signal;
@@ -57,4 +57,39 @@ it('skips cancelled loads', async () => {
   await back('c');
   await ask(3000, ['d']);
   expect(got.at(-1)).toBe('d');
+});
+it('rejects pre-aborted signals immediately without holding a slot or wedging waiters', async () => {
+  const turns = new Limiter(1);
+  const preAborted = new AbortController();
+  const reason = new Error('already cancelled');
+  preAborted.abort(reason);
+
+  /* When a slot is free */
+  await expect(turns.take(preAborted.signal, () => 0)).rejects.toBe(reason);
+  /* Slot must still be free */
+  const release = await turns.take(STAY, () => 1);
+  /* When slots are full */
+  await expect(turns.take(preAborted.signal, () => 2)).rejects.toBe(reason);
+  /* Next valid waiter still proceeds cleanly */
+  const next = turns.take(STAY, () => 3);
+  release();
+  const releaseNext = await next;
+  releaseNext();
+});
+it('removes abort listeners once a waiting caller receives a slot', async () => {
+  const turns = new Limiter(1);
+  const hold = await turns.take(STAY, () => 0);
+  const controller = new AbortController();
+  const addSpy = vi.spyOn(controller.signal, 'addEventListener');
+  const removeSpy = vi.spyOn(controller.signal, 'removeEventListener');
+
+  const waiter = turns.take(controller.signal, () => 1);
+  expect(addSpy).toHaveBeenCalledTimes(1);
+  const [, listener, options] = addSpy.mock.calls[0]!;
+  expect(options).toEqual({ once: true });
+
+  hold();
+  const release = await waiter;
+  expect(removeSpy).toHaveBeenCalledWith('abort', listener);
+  release();
 });

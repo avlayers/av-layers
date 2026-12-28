@@ -1,6 +1,10 @@
 /** Live `/route-estimate` XC task reader tests. */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, createPreparationBudget, type ApiClient } from '@av/client';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type {
+  ApiClient,
+  ApiError as ApiErrorCtor,
+  createPreparationBudget as CreatePreparationBudget
+} from '@av/client';
 import type { RouteEstimateResponse } from '@av/contracts/xc-route';
 import { lengthOf, xy } from '@av/pilot';
 import { buildOf, CYCLE, firstHours, HOUR, NO_STORAGE, NOW, PLACE } from '../../../test/served.ts';
@@ -9,20 +13,32 @@ import { valueOf } from '../../reading.ts';
 import { RequestCache } from '../requests.ts';
 import { createRuns } from '../runs/index.ts';
 import { createLiveFeed } from '../index.ts';
-import { createXcRoutes } from './routes.ts';
+import type { createXcRoutes as CreateXcRoutes } from './routes.ts';
 import type { XcServer } from './tiles.ts';
 
 const fetchRouteEstimate = vi.fn();
-vi.mock('@av/client/xc', () => ({
-  fetchRouteEstimate: (...args: unknown[]) => fetchRouteEstimate(...args) as unknown
-}));
+let ApiError: typeof ApiErrorCtor;
+let createPreparationBudget: typeof CreatePreparationBudget;
+let createXcRoutes: typeof CreateXcRoutes;
 
+beforeAll(async () => {
+  vi.resetModules();
+  vi.doMock('@av/client/xc', () => ({
+    fetchRouteEstimate: (...args: unknown[]) => fetchRouteEstimate(...args) as unknown
+  }));
+  ({ ApiError, createPreparationBudget } = await import('@av/client'));
+  ({ createXcRoutes } = await import('./routes.ts'));
+});
 beforeEach(() => {
   vi.useFakeTimers();
   fetchRouteEstimate.mockReset();
 });
 afterEach(() => {
   vi.useRealTimers();
+});
+afterAll(() => {
+  vi.doUnmock('@av/client/xc');
+  vi.resetModules();
 });
 
 const CLOCK = clockAt('Europe/Vienna', NOW);
@@ -204,5 +220,67 @@ describe('live XC route estimates', () => {
       if (original) Object.defineProperty(navigator, 'onLine', original);
       else Reflect.deleteProperty(navigator, 'onLine');
     }
+  });
+
+  it('prefetches route estimates for a newer run via repeat so renewal does not flash blank', async () => {
+    const build1 = buildOf({ model: 'icon-d2', id: 'd2-1', cycle: CYCLE, hours: firstHours(48) });
+    const build2 = buildOf({ model: 'icon-d2', id: 'd2-2', cycle: CYCLE + 6 * HOUR, hours: firstHours(48) });
+    let current = build1;
+    const api = {
+      catalog: async () => [
+        {
+          model: 'icon-d2',
+          cycle: current.manifest.cycle,
+          latestBuildId: current.manifest.buildId,
+          expiresAt: current.manifest.expiresAt,
+          available: true,
+          bounds: [-180, -90, 180, 90],
+          nominalDxMeters: 2200
+        }
+      ],
+      latest: async () => current,
+      sample: async () => ({ frames: [{ layers: { 'sfc-temp-c': { status: 'ok', value: 20 } } }] }),
+      isWithdrawn: () => false
+    } as unknown as ApiClient;
+    const requests = new RequestCache();
+    const runs = createRuns(api, requests, () => NOW, NO_STORAGE);
+    const server: XcServer = {
+      baseUrl: 'https://example.test',
+      request: vi.fn() as unknown as XcServer['request'],
+      budget: createPreparationBudget(16 * 1024 * 1024),
+      now: () => Date.now(),
+      requestTimeoutMs: 10_000
+    };
+    const routes = createXcRoutes({ server, requests, runs, clockOf: () => CLOCK, isOnline: () => true });
+    const t0 = Date.parse(build2.manifest.frames[4]!.validTime);
+    const origin = { ...PLACE, alt: 1200 };
+    fetchRouteEstimate.mockImplementation(async (_opts: unknown, b: typeof build1) => ({
+      ...sampleResponse(t0),
+      buildId: b.manifest.buildId
+    }));
+
+    const draw = () => {
+      requests.beginDraw();
+      const reading = routes(origin, t0, 'pg-sport', { model: null });
+      requests.endDraw();
+      return reading;
+    };
+    for (let i = 0; i < 4; i++) {
+      draw();
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    expect(valueOf(draw())?.from.cycle).toBe(CYCLE);
+
+    /* Publish build2: renew() prefetches d2-2 route estimate before switching */
+    current = build2;
+    const renewing = runs.renew();
+    await vi.advanceTimersByTimeAsync(200);
+    await renewing;
+
+    /* Immediately ready on the next draw with zero blank flash */
+    const after = draw();
+    expect(after.state).toBe('ready');
+    expect(valueOf(after)!.from.cycle).toBe(CYCLE + 6 * HOUR);
+    expect(fetchRouteEstimate).toHaveBeenCalledTimes(2);
   });
 });

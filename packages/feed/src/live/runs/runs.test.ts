@@ -312,6 +312,50 @@ describe('over time', () => {
       ['gfs-100', false]
     ]);
   });
+  it('forwards the lifecycle AbortSignal to catalog/latest and aborts mid-renewal without mutating state', async () => {
+    const controller = new AbortController();
+    const builds = [buildAt('gfs')];
+    let rows = builds.map(build => rowOf(build));
+    const receivedSignals: (AbortSignal | undefined)[] = [];
+    const api = {
+      catalog: vi.fn(async (opts?: { signal?: AbortSignal }) => {
+        receivedSignals.push(opts?.signal);
+        return rows;
+      }),
+      latest: vi.fn(async (_model: string, opts?: { signal?: AbortSignal }) => {
+        receivedSignals.push(opts?.signal);
+        return new Promise<PinnedBuild>((resolve, reject) => {
+          if (!opts?.signal) {
+            resolve(builds[0]!);
+            return;
+          }
+          if (opts.signal === controller.signal) {
+            opts.signal.addEventListener('abort', () => reject(opts.signal!.reason as Error), { once: true });
+            return;
+          }
+          resolve(builds[0]!);
+        });
+      }),
+      isWithdrawn: () => false,
+      sample: vi.fn()
+    };
+    const requests = new RequestCache();
+    const storage = { setStored: vi.fn(), isListStored: () => false };
+    const runs = createRuns(api as unknown as ApiClient, requests, () => NOW, storage, controller.signal);
+    await until(() => expect(valueOf(runs.chain(PLACE, { model: null }))?.[0]?.build.manifest.buildId).toBe('gfs-100'));
+
+    rows = [rowOf(buildAt('gfs', 6))];
+    receivedSignals.length = 0;
+    const renewing = runs.renew();
+    await until(() => expect(receivedSignals).toHaveLength(2));
+    expect(receivedSignals).toEqual([controller.signal, controller.signal]);
+
+    const reason = new Error('disposed');
+    controller.abort(reason);
+    await expect(renewing).rejects.toBe(reason);
+    /* Must NOT mark the run as behind on abort */
+    expect(valueOf(runs.chain(PLACE, { model: null }))![0]!.isBehind).toBe(false);
+  });
 });
 
 describe('comparison of runs', () => {

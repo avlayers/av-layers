@@ -79,7 +79,7 @@ export function createXcRoutes({ server, requests, runs, clockOf, isOnline }: Xc
     now: server.now,
     requestTimeoutMs: server.requestTimeoutMs
   };
-  return (origin: Standing, ms: number, polar: XcPolar, choice: Choice): Reading<XcEstimate> => {
+  const read = (origin: Standing, ms: number, polar: XcPolar, choice: Choice): Reading<XcEstimate> => {
     const lon = wrapLon(origin.lon);
     const place = lon === origin.lon ? origin : { ...origin, lon };
     const chain = runs.chain(place, choice, true);
@@ -114,6 +114,7 @@ export function createXcRoutes({ server, requests, runs, clockOf, isOnline }: Xc
               signal
             })
           );
+          signal.throwIfAborted();
           return toEstimate(res, run, place, polar);
         } catch (error) {
           if (signal.aborted) throw error;
@@ -125,7 +126,8 @@ export function createXcRoutes({ server, requests, runs, clockOf, isOnline }: Xc
           throw error;
         }
       },
-      { max: 12, wait: DELAY_MS }
+      { max: 12, wait: DELAY_MS, repeat: () => read(origin, ms, polar, choice) }
     );
   };
+  return read;
 }

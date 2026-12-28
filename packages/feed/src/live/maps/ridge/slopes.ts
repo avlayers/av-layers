@@ -55,7 +55,10 @@ export type SlopesOver = (box: Box) => Reading<Slopes>;
 export function createSlopes({ requests, base, fetchImpl }: SlopesOptions): SlopesOver {
   const load = async (file: string, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> => {
     const answer = await fetchImpl(`${base}/v1/terrain/ridge/${RELEASE}/${file}`, { signal });
-    if (!answer.ok) throw new Error(`ridge ${answer.status}`);
+    if (!answer.ok) {
+      void answer.body?.cancel().catch(() => {});
+      throw new Error(`ridge ${answer.status}`);
+    }
     return new Uint8Array(await answer.arrayBuffer());
   };
   const index = (): Reading<TileIndex> =>

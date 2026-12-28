@@ -4,6 +4,7 @@ import { until } from '../../test/until.ts';
 import { blank, ready, valueOf } from '../reading.ts';
 import { createGround, heightsOf, readPicture, TILE, tilesFor } from './ground.ts';
 import { RequestCache } from './requests.ts';
+import { createStallTimeout } from './timeout.ts';
 
 const at = xy(47, 11);
 const around = (reach: number): Box => squareAround(at, reach);
@@ -203,6 +204,83 @@ describe('terrain from height tiles', () => {
       })
     );
     await expect(readPicture(new Blob(['tile']))).rejects.toBe(failure);
+  });
+  it('cancels discarded non-OK and 404 response bodies', async () => {
+    const cancelled: string[] = [];
+    const fetchImpl: typeof fetch = async url => {
+      const path = String(url);
+      const body = new ReadableStream<Uint8Array>({
+        cancel() {
+          cancelled.push(path);
+        }
+      });
+      return new Response(body, { status: 404, headers: { 'content-type': 'text/plain' } });
+    };
+    const wrapped = createStallTimeout()(fetchImpl);
+    const ground = createGround(
+      new RequestCache(),
+      (z, x, y) => `${z}/${x}/${y}`,
+      async () => new Int16Array(TILE * TILE),
+      wrapped
+    );
+    await until(() => expect(ground(around(20), 100)).toEqual(blank('failed')));
+    expect(cancelled.length).toBeGreaterThan(0);
+  });
+  it('reuses a single 512x512 scratch canvas with globalCompositeOperation = copy and recreates on context loss', async () => {
+    const ops: string[] = [];
+    let activeFill = [130, 0, 0, 255];
+    let lost = false;
+    const pixels = new Uint8ClampedArray(TILE * TILE * 4);
+    const makeCtx = () => {
+      const ctx = {
+        globalCompositeOperation: 'source-over',
+        isContextLost: () => lost,
+        drawImage: vi.fn(() => {
+          ops.push(ctx.globalCompositeOperation);
+          /* Simulate copy vs source-over: with 'copy' even alpha=0 overwrites previous pixels */
+          for (let i = 0; i < TILE * TILE; i++) {
+            if (ctx.globalCompositeOperation === 'copy' || activeFill[3]! > 0) {
+              pixels[i * 4] = activeFill[0]!;
+              pixels[i * 4 + 1] = activeFill[1]!;
+              pixels[i * 4 + 2] = activeFill[2]!;
+              pixels[i * 4 + 3] = activeFill[3]!;
+            }
+          }
+        }),
+        getImageData: vi.fn(() => ({ data: pixels }))
+      };
+      return ctx;
+    };
+    let lastCtx = makeCtx();
+    const canvasCtor = vi.fn(function (this: { getContext: ReturnType<typeof vi.fn> }) {
+      lastCtx = makeCtx();
+      this.getContext = vi.fn(() => lastCtx);
+    });
+    const closed = vi.fn();
+    const createBitmap = vi.fn(async () => ({ width: TILE, height: TILE, close: closed }));
+    vi.stubGlobal('OffscreenCanvas', canvasCtor);
+    vi.stubGlobal('createImageBitmap', createBitmap);
+    try {
+      const first = await readPicture(new Blob(['a']));
+      expect(first?.[0]).toBe(512);
+      /* Second tile has transparent pixels (0,0,0,0) — must overwrite, not bleed 512 m */
+      activeFill = [0, 0, 0, 0];
+      lastCtx.globalCompositeOperation = 'source-over';
+      const second = await readPicture(new Blob(['b']));
+      expect(second?.[0]).toBe(0);
+      expect(canvasCtor).toHaveBeenCalledTimes(1);
+
+      /* Lost context forces recreation */
+      lost = true;
+      activeFill = [130, 0, 0, 255];
+      const third = await readPicture(new Blob(['c']));
+      expect(third?.[0]).toBe(512);
+      expect(canvasCtor).toHaveBeenCalledTimes(2);
+      expect(ops).toEqual(['copy', 'copy', 'copy']);
+      expect(closed).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
   it('rejects when createImageBitmap or 2D canvas context is unavailable', async () => {
     vi.stubGlobal('createImageBitmap', undefined);

@@ -24,20 +24,12 @@ const KEPT_TILES = 32;
 function zonesOf(parts: readonly Part[]): Airspace[] {
   const whole = new Map<string, Part[]>();
   for (const part of parts) whole.set(part.id, [...(whole.get(part.id) ?? []), part]);
-  return [...whole.values()].map((pieces): Airspace => {
-    const { id, name, kind, cls, floor, ceiling } = pieces[0]!;
-    return {
-      id,
-      name,
-      kind,
-      cls,
-      floor,
-      ceiling,
-      rings: pieces.flatMap(({ rings }) => rings),
-      edges: pieces.flatMap(({ edges }) => edges),
-      hours: unserved('airspace-hours')
-    };
-  });
+  return [...whole.values()].map((pieces): Airspace => ({
+    ...pieces[0]!,
+    rings: pieces.flatMap(({ rings }) => rings),
+    edges: pieces.flatMap(({ edges }) => edges),
+    hours: unserved('airspace-hours')
+  }));
 }
 
 export function createAirspace({
@@ -48,7 +40,10 @@ export function createAirspace({
 }: AirspaceOptions): (view: Box) => Reading<readonly Airspace[]> {
   const load = async (file: string, signal: AbortSignal): Promise<Response> => {
     const answer = await fetchImpl(`${base}/airspace/${release}/${file}`, { signal });
-    if (!answer.ok) throw new Error(`airspace ${answer.status}`);
+    if (!answer.ok) {
+      void answer.body?.cancel().catch(() => {});
+      throw new Error(`airspace ${answer.status}`);
+    }
     return answer;
   };
   /** Tiles that have airspace. */

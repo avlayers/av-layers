@@ -13,27 +13,72 @@ export function createStallTimeout() {
   return (outside: typeof fetch): typeof fetch =>
     async (input, init = {}) => {
       const stall = new AbortController();
+      const signal = init.signal ? AbortSignal.any([init.signal, stall.signal]) : stall.signal;
       const check = (): void => {
         const rest = lastByte + STALL_MS - performance.now();
         if (rest > 0) timer = setTimeout(check, rest);
         else stall.abort(new DOMException('Download stalled', 'TimeoutError'));
       };
       let timer = setTimeout(check, STALL_MS);
-      const stopTimer = (): void => clearTimeout(timer);
-      const counted = new TransformStream<Uint8Array, Uint8Array>({
-        transform(bytes, body) {
-          lastByte = performance.now();
-          body.enqueue(bytes);
-        },
-        flush: stopTimer
-      });
-      const signal = init.signal ? AbortSignal.any([init.signal, stall.signal]) : stall.signal;
-      signal.addEventListener('abort', stopTimer, { once: true });
+      let streamAbort = (): void => {};
+      const onAbort = (): void => {
+        clearTimeout(timer);
+        streamAbort();
+      };
+      const stopTimer = (): void => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', onAbort);
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
       const answer = await outside(input, { ...init, signal }).catch((error: unknown) => {
         stopTimer();
         throw error;
       });
-      if (!answer.body) stopTimer();
-      return new Response(answer.body?.pipeThrough(counted) ?? null, answer);
+      const reader = answer.body?.getReader();
+      if (!reader) {
+        stopTimer();
+        return answer;
+      }
+      let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
+      let finished = false;
+      streamAbort = () => {
+        stopTimer();
+        if (finished) return;
+        finished = true;
+        void reader.cancel(signal.reason).catch(() => {});
+        streamController?.error(signal.reason);
+      };
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          streamController = controller;
+          if (signal.aborted) streamAbort();
+        },
+        pull: controller =>
+          reader.read().then(
+            ({ done, value }) => {
+              if (finished) return;
+              if (done) {
+                finished = true;
+                stopTimer();
+                controller.close();
+              } else {
+                lastByte = performance.now();
+                controller.enqueue(value);
+              }
+            },
+            error => {
+              stopTimer();
+              if (finished) return;
+              finished = true;
+              controller.error(error);
+            }
+          ),
+        cancel(reason) {
+          finished = true;
+          stopTimer();
+          return reader.cancel(reason).catch(() => {});
+        }
+      });
+      return new Response(body, answer);
     };
 }

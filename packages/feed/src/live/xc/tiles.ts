@@ -136,6 +136,7 @@ interface TileReq {
   readonly kind: 'xc-overview' | 'xc-detail';
   readonly key: string;
   readonly max: number;
+  readonly repeat: () => unknown;
 }
 
 /** Minimum budget headroom needed to admit a scheduler request without stalling (`client-request-scheduler` reserves 16 KiB). */
@@ -153,12 +154,14 @@ export async function withXcRoom<T>(
   signal: AbortSignal,
   load: () => Promise<T>
 ): Promise<T> {
+  signal.throwIfAborted();
   if (!server.budget.canReserve(ADMIT_BYTES, priority)) evictXcRoom(server, requests);
   try {
     return await load();
   } catch (error) {
     if (signal.aborted || !isCapacity(error)) throw error;
     evictXcRoom(server, requests);
+    signal.throwIfAborted();
     return load();
   }
 }
@@ -188,6 +191,33 @@ function tileFieldKey(
   return [buildId, keys, approximate ? 1 : 0, options.shape, options.window, options.polar, timeKey].join('|');
 }
 
+async function loadXcTile(
+  server: XcServer,
+  requests: RequestCache,
+  isOnline: () => boolean,
+  clientOpts: Pick<XcServer, 'baseUrl' | 'request' | 'now' | 'requestTimeoutMs'>,
+  { build, z, x, y, kind }: Pick<TileReq, 'build' | 'z' | 'x' | 'y' | 'kind'>,
+  signal: AbortSignal
+): Promise<PreparedTile | Blank> {
+  if (!isOnline()) return blank('offline');
+  const priority = kind === 'xc-overview' ? 'foreground' : 'background';
+  try {
+    const tile = await withXcRoom(server, requests, priority, signal, () =>
+      fetchXcTile(clientOpts, build, { z, x, y, priority, signal })
+    );
+    signal.throwIfAborted();
+    const lease = reserveTile(server, requests, tileBytes(tile), priority);
+    return lease ? prepareTile(tile, build, lease) : blank('failed');
+  } catch (error) {
+    if (signal.aborted) throw error;
+    if (error instanceof ApiError && error.status === 404) {
+      if (error.code === 'xc-not-ready') return preparing();
+      if (error.code === 'no-xc') return blank('outside');
+    }
+    throw error;
+  }
+}
+
 export function createXcTiles({ server, requests, runs, clockOf, isOnline }: XcTilesOptions) {
   const { viewAt } = createFrameResolver({ runs, clockOf });
   const clientOpts = {
@@ -198,44 +228,40 @@ export function createXcTiles({ server, requests, runs, clockOf, isOnline }: XcT
   };
   const fields = new Cache<string, Field>(24);
 
-  function readTile({ build, z, x, y, kind, key, max }: TileReq): Reading<PreparedTile> {
-    const priority = kind === 'xc-overview' ? 'foreground' : 'background';
-    const load = async (signal: AbortSignal): Promise<PreparedTile | Blank> => {
-      if (!isOnline()) return blank('offline');
-      try {
-        const tile = await withXcRoom(server, requests, priority, signal, () =>
-          fetchXcTile(clientOpts, build, { z, x, y, priority, signal })
-        );
-        if (signal.aborted) return blank('failed');
-        const lease = reserveTile(server, requests, tileBytes(tile), priority);
-        return lease ? prepareTile(tile, build, lease) : blank('failed');
-      } catch (error) {
-        if (signal.aborted) throw error;
-        if (error instanceof ApiError && error.status === 404) {
-          if (error.code === 'xc-not-ready') return preparing();
-          if (error.code === 'no-xc') return blank('outside');
+  const readTile = (req: TileReq): Reading<PreparedTile> =>
+    requests.read<PreparedTile>(
+      req.kind,
+      req.key,
+      signal => loadXcTile(server, requests, isOnline, clientOpts, req, signal),
+      {
+        max: req.max,
+        repeat: req.repeat,
+        release: ({ lease }) => {
+          lease.release();
+          fields.clear();
         }
-        throw error;
       }
-    };
-    return requests.read<PreparedTile>(kind, key, load, {
-      max,
-      release: ({ lease }) => {
-        lease.release();
-        fields.clear();
-      }
-    });
-  }
+    );
 
-  return (options: XcOptions, ms: number, box: Box, choice: Choice): Reading<Field> => {
+  const read = (options: XcOptions, ms: number, box: Box, choice: Choice): Reading<Field> => {
     const seen = viewAt(box, ms, choice);
     if (seen.state !== 'ready') return seen;
     const { frame } = seen.value;
     if (frame.run.isStored) return blank('offline');
     const { build } = frame.run;
     const { buildId } = build.manifest;
+    const repeat = () => read(options, ms, box, choice);
 
-    const ovReading = readTile({ build, z: XC_OVERVIEW_ZOOM, x: 0, y: 0, kind: 'xc-overview', key: buildId, max: 4 });
+    const ovReading = readTile({
+      build,
+      z: XC_OVERVIEW_ZOOM,
+      x: 0,
+      y: 0,
+      kind: 'xc-overview',
+      key: buildId,
+      max: 4,
+      repeat
+    });
     if (ovReading.state !== 'ready') return ovReading;
     const overview = ovReading.value;
 
@@ -250,7 +276,8 @@ export function createXcTiles({ server, requests, runs, clockOf, isOnline }: XcT
         y: addr & 255,
         kind: 'xc-detail',
         key: `${buildId}|${addr}`,
-        max: MAX_DETAIL_TILES
+        max: MAX_DETAIL_TILES,
+        repeat
       });
       if (r.state === 'ready') details.set(addr, r.value);
       else lacks.push(r);
@@ -263,4 +290,5 @@ export function createXcTiles({ server, requests, runs, clockOf, isOnline }: XcT
     );
     return ready(field, worstLack(lacks));
   };
+  return read;
 }
