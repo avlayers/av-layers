@@ -397,7 +397,7 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
               const run = batch.runs.at(-1);
               return run?.kind === kind && run.last + 1 === tile && validFrameSpan(run.first, tile);
             };
-            last = last && fits(last) && joins(last) ? last : batches.find(batch => fits(batch) && (joins(batch) || batch.runs.length < PACK_SPANS));
+            last = last && fits(last) && joins(last) ? last : batches.find(batch => fits(batch) && (batch.runs.length < PACK_SPANS || joins(batch)));
             if (!last) batches.push(last = { at, steps: 0, bytes: 0, runs: [] });
             if (joins(last)) last.runs.at(-1)!.last = tile;
             else last.runs.push({ ...window, first: tile, last: tile });
@@ -428,7 +428,7 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
       // An API still busy after `ask`'s tries says nothing of the copy: only these chunks go frame by frame.
       discard(response);
       if (response?.status !== 503 && response?.status !== 429) copy = false;
-      for (const frame of plan.frames) for (const item of packs(frame, runs.filter(run => run.frames.includes(frame)))) await item.run(lane);
+      for (const frame of plan.frames) for (const item of packs(frame, runs.filter(run => run.take.includes(frame)))) await item.run(lane);
     } });
     const rest = plan.spans.filter(span => !kinds.some(kind => kind.kind === span.kind && kind.chunkBytes === span.bytes));
     for (const [at, { id: frame }] of plan.rendered.entries()) {

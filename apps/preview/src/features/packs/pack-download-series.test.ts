@@ -112,7 +112,7 @@ it('reads a run with a series copy window by window, each chunk stored under its
 });
 
 it.each([0, 508])('bounds frame retries when a one-frame series tail disappears at overview chunk %i', async first => {
-  // Three slots at 24 heights fit one series request (368,640 B), even across the 511/512 page boundary.
+  // 72 consecutive overview chunks fit one series request (368,640 B), even across the 511/512 page boundary.
   const chunks = Array.from({ length: 72 }, (_, i) => ({ kind: 'overview-2', tile: first + i, bytes: WIND_OVERVIEW_CHUNK_BYTES }));
   const planned = vi.spyOn(plan, 'packTiles').mockReturnValue(chunks);
   const retries: number[] = [], refused: string[] = [];
