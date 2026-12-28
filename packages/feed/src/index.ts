@@ -19,6 +19,7 @@ export { solarDayIndex, solarDayWindow } from '@av/contracts/xc-day';
 export { clockAt, dayName, type Clock } from './clock.ts';
 export { hasMissingParts, loadWithRetry } from './retry.ts';
 export { HEIGHT_TILES } from './terrain.ts';
+export { XC_POLAR_WINGS } from './xc-wings.ts';
 export { waitingFeed } from './waiting.ts';
 export {
   bordersOf,
@@ -29,7 +30,6 @@ export {
   SURFACE_M,
   windHeight,
   XC_MODES_LIST,
-  XC_POLAR_WINGS,
   XC_POLARS_LIST
 } from './feed.ts';
 export type {

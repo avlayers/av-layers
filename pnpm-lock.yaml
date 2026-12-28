@@ -281,6 +281,9 @@ importers:
       '@av/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@av/pilot':
+        specifier: workspace:*
+        version: link:../../packages/pilot
       '@av/soaring':
         specifier: workspace:*
         version: link:../../packages/soaring

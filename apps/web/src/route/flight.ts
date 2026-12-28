@@ -1,5 +1,5 @@
 /** The open route: calculates it with @av/pilot from the state, the forecast, the ground and the airspace, and caches the result. */
-import { LOADING, missing, valueOf, type Along, type Reading } from '@av/feed';
+import { LOADING, missing, valueOf, XC_POLAR_WINGS, type Along, type Reading } from '@av/feed';
 import {
   boxOf,
   flyRoute,
@@ -26,10 +26,10 @@ import { assessAt } from '../core/assessment.ts';
 import { fullHour, msOf } from '../core/clock.ts';
 import { countryOf } from '../core/country.ts';
 import { chosen, dataVersion, feed } from '../core/feed.ts';
-import { runAt } from '../core/forecast.ts';
+import { runAt, stableOrigin } from '../core/forecast.ts';
 import { callWithout, isOffline } from '../core/lack.ts';
 import { limitsKey, limitsNow } from '../core/limits.ts';
-import { effectiveRouteSpeed, lineKey } from '../core/routes.ts';
+import { activeSchedule, lineKey, unscheduledSpeed } from '../core/routes.ts';
 import { timeOf } from '../core/navigation.ts';
 import { S } from '../core/state.ts';
 import { dayOf, weatherTime } from '../core/time.ts';
@@ -38,13 +38,12 @@ import { slopeAt } from '../places/slope.ts';
 
 /** The start of the open route. */
 export const startNow = (): number => timeOf('route');
-/** Route origin frozen to the pre-drag position while turnpoint 0 is being dragged. */
-export const stableOrigin = (points: readonly Pos[]): Pos | undefined =>
-  S.route.isDragged && points === S.route.points ? (S.route.history.at(-1)?.points[0] ?? points[0]) : points[0];
 /** Effective route speed and wind mode at `start` (reverts to pilot's own speed when an XC schedule is viewed at another time/run). */
 export const routeSpeedNow = (points = S.route.points, start = startNow()) => {
   const first = S.route.scheduledRun !== null ? stableOrigin(points) : undefined;
-  return effectiveRouteSpeed(S.route, msOf(start), first ? runAt(latLon(first), start) : null, S.model);
+  const schedule = activeSchedule(S.route, msOf(start), first ? runAt(latLon(first), start) : null, S.model);
+  const { speed, overGround } = schedule ? S.route : unscheduledSpeed(S.route);
+  return { speed, overGround, schedule };
 };
 export const overGroundNow = (points = S.route.points, start = startNow()): boolean =>
   routeSpeedNow(points, start).overGround;
@@ -132,7 +131,7 @@ export function flight(points: readonly Pos[], start: number): Flight | null {
         ? {
             legSpeeds: schedule.legSpeeds,
             launchDwellS: schedule.launchDwellS,
-            polarWing: schedule.polarWing
+            polarWing: XC_POLAR_WINGS[schedule.polar]
           }
         : {}),
       wing: S.wing,

@@ -3,7 +3,9 @@ import { routeSampleValues, type RouteSampleValues } from '@av/client';
 import { RouteForecast } from '@av/client/route/forecast';
 import type { RouteSample } from '@av/client/route/model';
 import { destinationPoint } from '@av/contracts/geometry';
+import { STAR_CHECK_HAZARD_INPUT_MISSING } from '@av/soaring';
 import { fixtureBuild } from '~tests/forecast-fixture';
+import { starHour } from '~tests/hour-fixture';
 import { departureBuild, northbound } from '~tests/route-flight-fixture';
 import { readCorridor, readRoute } from '../src/route.ts';
 import { LaunchClient } from '../src/upstream.ts';
@@ -138,6 +140,43 @@ it('retains the child warning and withholds support if the forcing run cannot be
   expect(res.supported).toBe(false);
   expect(res.hazards[0]?.factor).toBe('wind-aloft');
   expect(res.unchecked).toContainEqual(expect.objectContaining({ factor: 'parent' }));
+});
+
+it.each([
+  ['dry', 'rain'], ['rain', 'dry'], ['storm', 'rain'], ['dry', 'missing'], ['dry', 'gap'],
+  ['dry', 'unreadable'], ['dry', 'incomplete'], ['expired-incomplete', 'dry'], ['incomplete', 'dry']
+] as const)('checks the parent snapshot (%s) and trailing interval (%s) at ETA', async (current, next) => {
+  weather(() => ({}));
+  const child = structuredClone(build), parent = fixtureBuild({
+    model: 'gfs', frames: build.manifest.frames.slice(0, next === 'gap' ? 1 : 2),
+    layers: ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'storm-level', 'cape-jkg']
+  });
+  child.manifest.source.forcingModel = 'gfs';
+  child.manifest.source.forcingCycle = parent.manifest.cycle;
+  vi.spyOn(api, 'latest').mockResolvedValue(parent);
+  const samples = vi.spyOn(api, 'samples').mockImplementation(async (_, request) => {
+    const frame = parent.manifest.frames.find(f => f.id === request.frames![0])!;
+    if (frame.id === 'f1' && next === 'missing') throw new Error('unread');
+    const state = frame.id === 'f0' ? current : next;
+    const wet = state === 'rain' || state === 'expired-incomplete';
+    const storm = state === 'storm', unreadable = state === 'unreadable';
+    const checks = state.endsWith('incomplete') ? STAR_CHECK_HAZARD_INPUT_MISSING : 0;
+    const hour = starHour(wet || storm || unreadable ? 'hazard' : 4, unreadable ? null : wet ? 'rain' : storm ? 'storm' : 'climb', 0,
+      { 'precip-rate': wet ? 2 : 0, 'wind-gust-10m': 1, 'storm-level': storm ? 3 : 0, 'cape-jkg': 120 }, checks);
+    return { points: request.points.map((_, index) => ({ index, sample: { frames: [{ ...hour, ...frame }] } })) } as Awaited<ReturnType<LaunchClient['samples']>>;
+  });
+  const result = await readRoute(api, child, { ...input, startMs: startMs + 300000, points: [origin, destinationPoint(origin, 0, 5000)] }, options);
+  expect(samples).toHaveBeenCalledTimes(next === 'gap' ? 1 : 2);
+  const supported = current === 'rain' && next === 'dry';
+  expect(result.supported).toBe(supported);
+  if (!supported) expect(result.arrival_utc).toBeUndefined();
+  const rain = expect.objectContaining({ source: 'GFS', factor: 'rain', first_valid_utc: parent.manifest.frames[1]?.validTime });
+  const storm = expect.objectContaining({ source: 'GFS', factor: 'storm', first_valid_utc: parent.manifest.frames[0]!.validTime });
+  expect(result.hazards).toEqual(current === 'storm' ? [storm, rain] : next === 'rain' ? [rain] : []);
+  if (next === 'rain') expect(result.verdict).toMatchObject({ kind: 'parent-hazard', factor: current === 'storm' ? 'storm' : 'rain' });
+  const unchecked = current === 'expired-incomplete' ? 'hazard-checks' : current === 'incomplete' ? 'parent'
+    : next === 'rain' || next === 'dry' ? null : 'parent-interval';
+  expect(result.unchecked.map(i => i.factor)).toEqual(unchecked ? [unchecked] : []);
 });
 
 it('declines to pick a downwind bearing in calm air', async () => {

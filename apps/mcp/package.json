@@ -10,6 +10,7 @@
   "dependencies": {
     "@av/client": "workspace:*",
     "@av/contracts": "workspace:*",
+    "@av/pilot": "workspace:*",
     "@av/soaring": "workspace:*",
     "@av/solar": "workspace:*",
     "@av/versions": "workspace:*",

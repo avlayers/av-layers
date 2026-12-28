@@ -51,10 +51,16 @@ export async function suggest(api: LaunchClient, args: Launch & { mode?: XcQuery
   const solar_date = iso(day.index * 86400000).slice(0, 10);
   const context = { ...head, mode, solar_date, earliest_utc: iso(earliest), not_assessed: unchecked };
   if (earliest >= day.endMs) return { ...context, kind: 'past' };
+  const frames = renderedFrames(build.manifest);
+  const first = frames.find(f => Date.parse(f.validTime) >= earliest);
+  if (!first || Date.parse(first.validTime) >= day.endMs) return { ...context, kind: 'not_mapped' };
   const site = given === undefined ? await launchByDeadline(launchAt(options.appOrigin, origin, options.signal).catch(() => null)) : null;
   options.signal.throwIfAborted();
   const ground = given ?? site?.launch?.altitude;
-  const time = earliest === day.startMs ? solar_date : iso(earliest);
+  // A date asks the API for solar noon, which can fall outside a partial map day.
+  const ref = earliest === day.startMs ? day.noonMs : earliest;
+  const time = ref < Date.parse(frames[0]!.validTime) || ref > Date.parse(frames.at(-1)!.validTime)
+    ? first.id : earliest === day.startMs ? solar_date : iso(earliest);
   let estimate;
   try {
     estimate = await fetchRouteEstimate({ ...api.xcOptions, retry: false }, build,
@@ -72,7 +78,6 @@ export async function suggest(api: LaunchClient, args: Launch & { mode?: XcQuery
     || estimate.trimSpeedKmh !== (polar ? XC_POLAR_SPEEDS_KMH[polar] : Math.round(solverTrimKmh(speed!) * 10) / 10)
     || (ground !== undefined && estimate.origin.groundM !== Math.round(ground))
     || routes.length !== new Set(routes.map(r => r.mode)).size || (routes.length && summary.unflyableReason)) throw mismatch();
-  const frames = renderedFrames(build.manifest);
   const tasks = routes.map((r, i) => {
     const { points, taskSpeed, dwellS, startMs } = unpackSuggestedRoute(r, origin);
     const frame = frames.find(f => f.id === r.startFrame);

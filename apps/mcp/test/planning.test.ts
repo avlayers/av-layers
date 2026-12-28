@@ -76,6 +76,21 @@ it('hands an actual optimizer departure and scheduled ground speeds to the plann
   expect(taskInput({ url: driver.href }, options.appOrigin)).toMatchObject({ legSpeeds: [25.25], dwellS: 300 });
 });
 
+it('skips the optimizer when the only frame on the next civil day precedes the solar day', async () => {
+  const calls: URL[] = [];
+  const api = client(() => Response.json(estimate), calls);
+  expect(await suggest(api, { ...origin, model, date: '2026-10-31' }, options)).toMatchObject({ kind: 'not_mapped' });
+  expect(calls.map(url => url.pathname)).toEqual([expect.stringMatching(/latest$/)]);
+});
+
+it('uses the first eligible frame when a partial solar day ends before noon', async () => {
+  const calls: URL[] = [], place = { lat: 0, lon: 125 };
+  const api = client(() => Response.json({ ...estimate, localSolarDate: '2026-10-31', origin: { ...place, groundM: 0 },
+    routes: [], summary: { ...estimate.summary, unflyableReason: 'no-daylight', recommendedMode: null, bestStartFrame: null, bestBearingDeg: null } }), calls);
+  expect(await suggest(api, { ...place, model, date: '2026-10-31' }, options)).toMatchObject({ kind: 'no_task' });
+  expect(calls.at(-1)?.searchParams.get('time')).toBe('f021');
+});
+
 it('uses a matching launch height for the optimizer and preserves attribution', async () => {
   const calls: URL[] = [];
   vi.mocked(launchAt).mockResolvedValueOnce({ launch: { name: 'Fiesch', altitude: 2160 } } as Awaited<ReturnType<typeof launchAt>>);

@@ -26,12 +26,34 @@ it('opens a latest-forecast driver page with one schedule and no legacy timing f
   expect(manual).toMatchObject({ speed_kmh: 30, speed_basis: 'still_air', schedule: undefined, dwellS: undefined, legSpeeds: undefined });
 });
 
+it('preserves the other linked units when a pilot changes climb units', () => {
+  const url = scheduled + '&units=imperial&wunit=kmh';
+  const input = taskInput({ url, units: { climb: 'm/s' } }, appOrigin);
+  const updated = taskLink(options, build, valid, points, input, start, input.legSpeeds, input.dwellS, input.wing);
+  const expected = { system: 'imperial', wind: 'km/h', climb: 'm/s' };
+  expect(taskInput({ url: updated }, appOrigin).units).toEqual(expected);
+  expect(taskInput({ url: driverLink(updated, build)!.driver_url }, appOrigin).units).toEqual(expected);
+  expect(taskInput({ url: scheduled }, appOrigin).units).toBeUndefined();
+});
+
 it('requires a new pace after build replacement before reading route fields', async () => {
   const api = new LaunchClient({ baseUrl: 'https://api.test', fetchImpl: async () => { throw new Error('unexpected network'); } });
   vi.spyOn(api, 'latest').mockResolvedValue(fixtureBuild({ buildId: build.manifest.buildId.slice(0, -1) + '1' }));
   const run = vi.spyOn(api, 'run');
   await expect(task(api, { url: driverLink(scheduled, build)!.driver_url }, options)).rejects.toThrow('forecast changed');
   expect(run).not.toHaveBeenCalled();
+});
+
+it('omits a driver link when the v2 route would disappear or lose a leg', () => {
+  for (const route of [
+    [{ lat: 0, lon: 179.9 }, { lat: 0, lon: -179.9 }],
+    [{ lat: 0, lon: 0 }, { lat: 0, lon: 4.495 }],
+    [{ lat: 70, lon: 1 }, { lat: 70, lon: 1.00001 }, { lat: 70, lon: 1.3 }]
+  ]) {
+    const url = taskLink(options, build, valid, route, pace, start);
+    expect(taskInput({ url }, appOrigin).points).toEqual(route);
+    expect(driverLink(url, build)).toBeUndefined();
+  }
 });
 
 it('shares a manual driver page, and omits the page for a schedule without a reproducible wing', () => {

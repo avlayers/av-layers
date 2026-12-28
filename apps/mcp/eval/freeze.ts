@@ -34,8 +34,10 @@ export function createFreeze(dir: string, now: number, apiOrigin: string, appOri
 interface Entry { readonly key: string; readonly status: number; readonly headers: Record<string, string>; readonly body: string }
 const pinned = (key: string) => key.includes('/runs/') && !/\/(?:xc\/|route-estimate\?)/.test(key);
 const file = (freeze: Freeze, key: string) => join(freeze.dir, 'cache', `${createHash('sha256').update(key).digest('hex').slice(0, 32)}.json`);
-/** Missing launch files are answers too; a run past its retention is not. */
-const keep = (status: number, code: unknown) => status === 200 || (status === 404 && ['launches-not-ready', 'no-launches', 'xc-not-ready', 'no-xc', 'outside-domain'].includes(String(code)));
+/** Product absence is a forecast answer. An expired run stays off the freeze. */
+const keep = (status: number, code: unknown) => status === 200
+  || (status === 404 && ['launches-not-ready', 'no-launches', 'xc-not-ready', 'no-xc', 'outside-domain'].includes(String(code)))
+  || (status === 409 && code === 'product-unavailable') || (status === 503 && code === 'airspace-unavailable');
 
 /** The forecast API as the freeze saw it. Counts every request into `reads`. */
 export function freezeFetch(freeze: Freeze, mode: Mode, reads: Reads): typeof fetch {
@@ -53,7 +55,10 @@ export function freezeFetch(freeze: Freeze, mode: Mode, reads: Reads): typeof fe
     // fetch has decoded the body already.
     const bytes = Buffer.from(await live.arrayBuffer()), headers = Object.fromEntries([...live.headers].filter(([name]) => name !== 'content-encoding' && name !== 'content-length'));
     // Errors are problem details: `title` holds the code.
-    const code = live.status === 404 && !asset ? (JSON.parse(bytes.toString() || '{}') as { title?: unknown }).title : null;
+    let code: unknown;
+    if (!asset && [404, 409, 503].includes(live.status)) {
+      try { code = (JSON.parse(bytes.toString()) as { title?: unknown }).title; } catch { /* An intermediary may send HTML. */ }
+    }
     const entry = { key, status: live.status, headers, body: bytes.toString('base64') };
     if (keep(live.status, code) || (asset && live.status === 404)) {
       const tmp = `${path}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;

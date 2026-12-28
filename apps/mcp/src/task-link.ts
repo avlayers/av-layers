@@ -4,6 +4,7 @@ import { cumulativeM, decodeRoute, encodeRoute, type Turnpoint } from '@av/clien
 import { scoreRoute } from '@av/client/route/score';
 import type { ModelId } from '@av/contracts/publication';
 import { isXcPolar, XC_POLARS, type XcPolarId } from '@av/contracts/layers';
+import { decodeLine, encodePoints } from '@av/pilot';
 import { encodeSchedule, readSchedule } from '@av/versions/schedule';
 import { MODEL_IDS } from '@av/contracts/models';
 import { iso, mapLink, TIMESTAMP, type Selection } from './plan.ts';
@@ -49,8 +50,9 @@ export function taskLink(options: Options, build: PinnedBuild, valid: string, po
 // V2 opens the latest forecast and checks the schedule's identity before using its timings.
 export function driverLink(appUrl: string, build: PinnedBuild) {
   const url = new URL(appUrl), params = url.searchParams;
-  const { routeLegSpeeds, routeLaunchDwellS, routeAt, routeSpeed } = routeParams(params);
-  if (!routeSpeed || !routeAt) return;
+  const { route, routeLegSpeeds, routeLaunchDwellS, routeAt, routeSpeed } = routeParams(params);
+  const line = route && decodeLine(route);
+  if (!routeSpeed || !routeAt || !line || encodePoints(line) !== route) return;
   if (routeLegSpeeds || routeLaunchDwellS) {
     const polar = params.get('xcWing');
     if (!routeLegSpeeds || !isXcPolar(polar)) return;
@@ -114,7 +116,7 @@ export function taskInput(args: Task, origin: string) {
   const speed_kmh = schedule ? kmh(schedule.speed) : args.speed_kmh ?? link?.routeSpeed ?? undefined;
   const speed_basis = args.speed_basis ?? (schedule || link?.routeSpeedMode === 'ground' ? 'ground' : 'still_air');
   if (!speed_kmh && !args.fixed_hour) throw new AskError('Give speed_kmh and speed_basis');
-  return { start, points, speed_kmh, speed_basis, model, run, units: args.units ?? link?.units,
+  return { start, points, speed_kmh, speed_basis, model, run, units: args.units ? { ...link?.units, ...args.units } : link?.units,
     schedule, wing: changed ? undefined : link?.wing,
     legSpeeds: changed ? undefined : schedule?.legSpeeds.map(kmh) ?? link?.routeLegSpeeds ?? undefined,
     dwellS: changed ? undefined : schedule?.launchDwellS || link?.routeLaunchDwellS || undefined };

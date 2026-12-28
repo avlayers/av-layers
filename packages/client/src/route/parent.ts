@@ -1,4 +1,4 @@
-import { assessHour, checkedHour, type HourAssessment } from '../client-assessment.ts';
+import { assessHour, checkedHour, completeHourChecks, type HourAssessment } from '../client-assessment.ts';
 import type { RequestPriority } from '../client-request-scheduler.ts';
 import type { ApiClient } from '../client-api.ts';
 import type { FrameSample, GeoPoint, PinnedBuild } from '../client-types.ts';
@@ -7,6 +7,7 @@ import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { MAX_SAMPLE_POINTS } from '@av/contracts/point-products';
 import { isForcingCycle, type ModelId } from '@av/contracts/publication';
 import { lruSet } from '../client-lru.ts';
+import { intervalFields } from './hazards.ts';
 
 export type ParentReader = Partial<Pick<ApiClient, 'latest' | 'sample' | 'run' | 'samples' | 'isWithdrawn' | 'onWithdrawal'>>;
 export interface ParentReading {
@@ -20,6 +21,8 @@ export interface ParentReading {
   assessment: HourAssessment | null;
   gustType: string;
   state: ReturnType<typeof checkedHour>;
+  /** A different trailing rain/gust interval at the pilot's ETA, or missing coverage. */
+  interval?: ReturnType<typeof intervalFields> & { validMs: number | null; assessment: HourAssessment | null; snapshotComplete: boolean };
 }
 
 export const parentLayers = ['star-rating', 'star-rating-reason', 'storm-level', 'wind-gust-10m', 'precip-rate', 'cape-jkg'] as const;
@@ -68,14 +71,15 @@ export async function parentLookup(api: ParentReader, child: PinnedBuild, signal
     build, wanted: parentLayers.filter(layer => build.manifest.layers.includes(layer)),
     frames: new Map(build.manifest.frames.map(frame => [Date.parse(frame.validTime), frame.id])),
   }));
-  const lookup = ({ lat, lon, validMs }: GeoPoint & { validMs: number }) => {
+  const lookup = ({ lat, lon, validMs, pinnedTo }: GeoPoint & { validMs: number; pinnedTo?: PinnedBuild }) => {
     const key = `${lat},${lon}/${validMs}`;
     for (const { build, frames, wanted } of runs) {
+      if (pinnedTo && pinnedTo !== build) continue;
       const frame = frames.get(validMs);
       if (build.expiresAtMs <= now() || withdrawn(build.manifest.buildId) || !frame || !wanted.length || !withinGeographicBounds(lat, lon, build.manifest.descriptors.bounds)) continue;
       const saved = held.get(build) ?? new Map<string, ParentReading>();
       const reading = saved.get(key);
-      if (reading || offline) return { reading: reading ?? unknown };
+      if (reading || offline) return { reading: reading ?? unknown, cached: build };
       held.set(build, saved);
       const accept = (hit?: FrameSample): ParentReading => {
         if (!hit || hit.id !== frame || io.aborted || build.expiresAtMs <= now() || withdrawn(build.manifest.buildId)) return unknown;
@@ -120,7 +124,7 @@ interface RoutePoint extends GeoPoint { indices: number[] }
 export type HeldParent = (child: PinnedBuild, locations: readonly (GeoPoint & { validMs: number })[], readings: ParentReading[], signal: AbortSignal) => Promise<ParentReading[]>;
 
 /** Batch route locations by pinned parent and exact hour, preserving the order of the profile. */
-export async function readParent(api: ParentReader, child: PinnedBuild, locations: readonly (GeoPoint & { validMs: number })[], signal: AbortSignal, invalidate?: (next: ParentReading[]) => void, savedPack?: HeldParent, onIncomplete?: () => void, now: () => number = Date.now) {
+export async function readParent(api: ParentReader, child: PinnedBuild, locations: readonly (GeoPoint & { validMs: number; etaMs?: number })[], signal: AbortSignal, invalidate?: (next: ParentReading[]) => void, savedPack?: HeldParent, onIncomplete?: () => void, now: () => number = Date.now) {
   const io = AbortSignal.any([signal, AbortSignal.timeout(3_000)]);
   // A route has one I/O deadline. Withdrawal watches live until its caller leaves.
   const stopped = new Promise<null>(resolve => { io.addEventListener('abort', () => resolve(null), { once: true }); });
@@ -128,12 +132,37 @@ export async function readParent(api: ParentReader, child: PinnedBuild, location
   const wait = <T>(request: Promise<T>) => Promise.race([request, stopped]).catch(() => { failed = true; return null; });
   const parent = await parentLookup(api, child, signal, undefined, { io, wait, now });
   if (!parent) return [];
+  const checks = locations.map(location => ({ ...parent.lookup(location), location }));
+  const intervals = new Map<number, { index: number; support: ReturnType<typeof intervalFields>; validMs: number | null }>();
+  locations.forEach(({ lat, lon, validMs, etaMs }, i) => {
+    if (etaMs === undefined || !Number.isFinite(etaMs)) return;
+    const build = checks[i]!.build ?? checks[i]!.cached;
+    if (!build) return;
+    const support = intervalFields(build);
+    if (!support.precipTrailing && !support.gustTrailing) return;
+    const frame = build.manifest.frames.find(f => Date.parse(f.intervalStart) < etaMs && etaMs <= Date.parse(f.intervalEnd));
+    const time = frame ? Date.parse(frame.validTime) : null;
+    if (time === validMs) return;
+    if (time === null && etaMs === validMs && build.manifest.frames.some(f => Date.parse(f.validTime) === validMs && f.intervalStart === f.intervalEnd)) return;
+    const index = time === null ? -1 : checks.length;
+    if (time !== null) {
+      checks.push({ ...parent.lookup({ lat, lon, validMs: time, pinnedTo: build }), location: locations[i]! });
+    }
+    intervals.set(i, { index, support, validMs: time });
+  });
   const finish = (result: ParentReading[]) => {
+    for (const [i, { index, support, validMs }] of intervals) {
+      const assessment = result[index]?.assessment ?? null;
+      const snapshot = result[i]!.assessment;
+      const snapshotComplete = !!snapshot && completeHourChecks(snapshot);
+      result[i] = { ...result[i]!, interval: { ...support, validMs, assessment, snapshotComplete } };
+    }
+    result.length = locations.length;
     parent.finish(result, invalidate);
     if (failed || io.aborted) onIncomplete?.();
     return result;
   };
-  const checks = locations.map(parent.lookup), readings = checks.map(c => c.reading);
+  const readings = checks.map(c => c.reading);
   if (savedPack && isOffline() && readings.some(r => !r.assessment)) {
     const saved = await wait(savedPack(child, locations, readings, io));
     return finish(saved ?? readings.slice());
@@ -141,7 +170,7 @@ export async function readParent(api: ParentReader, child: PinnedBuild, location
   const groups = new Map<string, Map<string, RoutePoint>>();
   for (const [index, { build, request }] of checks.entries()) {
     if (!build) continue;
-    const { lat, lon } = locations[index]!;
+    const { lat, lon } = checks[index]!.location;
     const group = build.manifest.buildId + '/' + request.frames[0];
     const points = groups.get(group) ?? new Map<string, RoutePoint>();
     const key = lat + ',' + lon;

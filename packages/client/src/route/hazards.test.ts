@@ -124,6 +124,15 @@ describe('route-hazards (#863)', () => {
     expect(flightScore(line, flight, speed)).toMatchObject({ shown: { kind: 'headwind' }, chip: { condition: 'none' } });
   });
 
+  it.each([[0, 'rain', 'f013'], [5, 'gusts', 'f014']] as const)('limits a 13:0%i snapshot to the interval containing that instant', (minute, hazard, startFrame) => {
+    const { build, routeFrames, cycleMs } = hourlyBuild('icon-eu', [13, 14]);
+    const route = [{ lat: 46.5, lon: 8 }, { lat: 46.56, lon: 8 }];
+    const startMs = cycleMs + 13 * HOUR + minute * 60_000;
+    const traversal = traverseRouteHazardCells(build, route, { fixed: true, startMs, speedMps: 20 / 3.6, frames: routeFrames });
+    const values = traversal.samples.map(s => sampleValue({ hazard: s.frame === 'f013' ? 'rain' : 'gusts' }));
+    expect(collectHazardSpans(traversal, values)).toEqual([{ startM: 0, endM: cumulativeM(route).at(-1), hazard, startFrame }]);
+  });
+
   it('intersects trailing rain intervals on a 20-minute flight from f013, keeping an interval ending at takeoff', () => {
     const { build, routeFrames } = hourlyBuild('gfs', [12, 13, 14, 15]);
     const startMs = routeFrames.find(f => f.id === 'f013')!.validMs;

@@ -19,7 +19,7 @@ import { Blank, Icon, Loading, Segments } from '@av/ui';
 import { placeNow } from '../core/bars.ts';
 import { clockNow, msOf } from '../core/clock.ts';
 import { chosen, feed } from '../core/feed.ts';
-import { routeRun } from '../core/forecast.ts';
+import { routeRun, stableOrigin } from '../core/forecast.ts';
 import { format } from '../core/format.ts';
 import { launchOfTurnpoint } from '../core/placeat.ts';
 import { activeSchedule, isSameLine, keptRoute, showLine } from '../core/routes.ts';
@@ -29,7 +29,7 @@ import { assign, ownSpeed, S } from '../core/state.ts';
 import { dayOf, exactHour } from '../core/time.ts';
 import { remember, UNDO } from './commands.ts';
 import { forgetDays } from './days.ts';
-import { reliefOf, stableOrigin } from './flight.ts';
+import { reliefOf } from './flight.ts';
 
 const XC_WINGS: readonly { readonly value: XcPolar; readonly show: string }[] = [
   { value: 'pg-club', show: 'Club' },

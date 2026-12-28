@@ -1,6 +1,6 @@
 /** Forecasts of places. An hour is null if no forecast has it, and undefined while it is loading. */
 import { choiceKey, known, valueOf, type Choice, type Reading, type Run, type Week } from '@av/feed';
-import { latLon, type LatLon, type Spot } from '@av/pilot';
+import { latLon, type LatLon, type Pos, type Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { fullHour, momentText, msOf } from './clock.ts';
 import { chosen, feed } from './feed.ts';
@@ -54,13 +54,16 @@ export function runAt(place: LatLon, t: number, choice: Choice = chosen()): Run 
   const ms = fullHour(t);
   return valueOf(weekOf(place, choice, ms))?.run(ms) ?? null;
 }
+/** Route origin frozen to the pre-drag position while turnpoint 0 is being dragged. */
+export const stableOrigin = (points: readonly Pos[]): Pos | undefined =>
+  S.route.isDragged && points === S.route.points ? (S.route.history.at(-1)?.points[0] ?? points[0]) : points[0];
 /** The active run at the route start only when a scheduled route is open in the Route pane (frozen during drags). */
 export const routeRun = (): Run | null | undefined => {
   if (S.pane !== 'route' || S.route.points.length < 2 || S.route.scheduledRun === null) return null;
-  const first = S.route.isDragged ? (S.route.history.at(-1)?.points[0] ?? S.route.points[0]!) : S.route.points[0]!;
+  const first = stableOrigin(S.route.points)!;
   const ms = fullHour(S.t);
-  const week = known(weekOf(latLon(first), chosen(), ms));
-  return week === undefined ? undefined : (week?.run(ms) ?? null);
+  const week = known(weekOf(latLon(first)));
+  return week && week.run(ms);
 };
 /** A run in words: `ICON-EU run 08:00`. */
 export const runText = ({ name, cycle }: Pick<Run, 'name' | 'cycle'>): string => `${name} run ${momentText(cycle)}`;

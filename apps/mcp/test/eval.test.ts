@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { calendar, loadCases, resolveCase } from '../eval/cases.ts';
 import { createFreeze, freezeFetch, OffCassette, openFreeze } from '../eval/freeze.ts';
 import { checkCalls, compare, flagWords, score, type Row } from '../eval/grade.ts';
+import { LaunchClient, meteredForecast, PLANNING_UNITS, UpstreamLimitError } from '../src/upstream.ts';
 import type { Call } from '../eval/harness.ts';
 
 const open = loadCases(new URL('../eval/questions.json', import.meta.url).pathname);
@@ -99,6 +100,40 @@ describe('freeze', () => {
       for (const key of ['route-estimate?mode=auto', 'xc/3/1/1']) await expect(replay(root + key)).rejects.toBeInstanceOf(OffCassette);
       expect(live).toHaveBeenCalledOnce();
     } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('replays unavailable products and leaves transient failures off the freeze', async () => {
+    const freeze = createFreeze(dir(), monday, api, 'https://app.test');
+    const reads = { count: 0, offCassette: [] as string[] };
+    const record = freezeFetch(freeze, 'record', reads), replay = freezeFetch(freeze, 'cache', reads);
+    const url = api + '/v1/models/gfs/runs/a/route-estimate?mode=';
+    const live = vi.fn()
+      .mockResolvedValueOnce(Response.json({ title: 'product-unavailable' }, { status: 409 }))
+      .mockResolvedValueOnce(Response.json({ title: 'airspace-unavailable' }, { status: 503 }))
+      .mockResolvedValueOnce(new Response('busy', { status: 503 }));
+    vi.stubGlobal('fetch', live);
+    try {
+      for (const mode of ['auto', 'open', 'oar']) await record(url + mode);
+      expect((await replay(url + 'auto')).status).toBe(409);
+      expect((await replay(url + 'open')).status).toBe(503);
+      await expect(replay(url + 'oar')).rejects.toBeInstanceOf(OffCassette);
+      expect(live).toHaveBeenCalledTimes(3);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('stops frozen route and airspace reads at the same shared spend limit as the Worker', async () => {
+    const freeze = createFreeze(dir(), monday, api, 'https://app.test');
+    const reads = { count: 0, offCassette: [] as string[] };
+    const read = freezeFetch(freeze, 'cache', reads), meter = { units: 0, closed: false, held: PLANNING_UNITS };
+    const get = meteredForecast(meter, read);
+    const client = new LaunchClient({ baseUrl: api, fetchImpl: get }, meter, read);
+    const pack = api + '/v1/models/gfs/runs/a/route-pack?block=0,0&day=0';
+    for (let i = 0; i < 150; i++) await expect(get(pack)).rejects.toBeInstanceOf(OffCassette);
+    expect(meter.units).toBe(PLANNING_UNITS);
+    await expect(get(pack)).rejects.toBeInstanceOf(UpstreamLimitError);
+    const { fetchImpl, baseUrl } = client.airspaceSource('https://app.test/airspace/one');
+    await expect(fetchImpl(baseUrl + '/tiles.json')).rejects.toBeInstanceOf(UpstreamLimitError);
+    expect(reads.count).toBe(150);
   });
 
   it('refuses a freeze made on another site release', () => {

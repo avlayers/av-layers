@@ -220,7 +220,10 @@ export function traverseRouteHazardCells(
   const spans: NativeCellSpan[] = [], trailingSpans: NativeCellSpan[] = [];
   const { precipTrailing, gustTrailing } = intervalFields(build);
   const trailingInfo = precipTrailing || gustTrailing ? trailingIntervals(build, options.frames) : { intervals: [], zeroDuration: new Set<string>() };
-  const trailing = trailingInfo.intervals;
+  // A fixed snapshot never enters the interval starting at the selected instant.
+  const trailing = options.fixed
+    ? trailingInfo.intervals.filter(iv => iv.startMs < options.startMs && options.startMs <= iv.endMs)
+    : trailingInfo.intervals;
   const zeroDurationFrames = trailingInfo.zeroDuration;
   if (points.length < 2 || length <= 0 || !options.frames.length) {
     return { samples, spans, trailingSpans, precipTrailing, gustTrailing, zeroDurationFrames, truncated: false, truncatedFromM: null, reachedEndM: 0 };

@@ -5,13 +5,28 @@ import { distance, kmh, passingAt, xy } from '@av/pilot';
 import { clockNow, msOf } from '../src/core/clock.ts';
 import { routeRun } from '../src/core/forecast.ts';
 import { readLink, writeLink } from '../src/core/link/index.ts';
-import { activeSchedule, effectiveRouteSpeed } from '../src/core/routes.ts';
+import { activeSchedule } from '../src/core/routes.ts';
 import { S } from '../src/core/state.ts';
 import { follow } from '../src/places/follow.ts';
 import { briefCall } from '../src/route/brief.ts';
 import { routeNow, routeSpeedNow, speedName, speedNow } from '../src/route/flight.ts';
 import { routeShot } from '../src/share/shot/route.ts';
-import { changed, DESKTOP, feed, find, go, NOON, open, PHONE, resize, settle, textOf, textsOf, use } from './app.ts';
+import {
+  changed,
+  DESKTOP,
+  feed,
+  find,
+  go,
+  has,
+  NOON,
+  open,
+  PHONE,
+  resize,
+  settle,
+  textOf,
+  textsOf,
+  use
+} from './app.ts';
 
 describe('XC route finder in Route pane', () => {
   it('renders NoLine with Freehand + Tabs (XC & Saved) cleanly at 320 px with S.words = true', async () => {
@@ -76,7 +91,7 @@ describe('XC route finder in Route pane', () => {
     S.t += 2;
     await settle();
     expect(activeSchedule(S.route, msOf(S.t), undefined, S.model)).toBeNull();
-    expect(effectiveRouteSpeed(S.route, msOf(S.t), undefined, S.model)).toEqual({
+    expect(routeSpeedNow()).toEqual({
       speed: ownBefore.speed,
       overGround: ownBefore.overGround,
       schedule: null
@@ -264,16 +279,24 @@ describe('XC route finder in Route pane', () => {
     await go('route-undo');
     expect(routeSpeedNow().schedule).toBeTruthy();
 
-    const changedRun = (run: Run | null) =>
+    const changedRun = (run: Run | null | undefined) =>
       use(
         changed({
-          week: (...args) => mapReading(feed.week(...args), week => ({ ...week, run: () => run })),
+          week: (...args) =>
+            run === undefined ? LOADING : mapReading(feed.week(...args), week => ({ ...week, run: () => run })),
           along: () => blank('offline')
         })
       );
     S.model = null;
-    await go('show:pickup');
+    const driver = writeLink(S, clockNow(), { run: original, toDriver: true });
+    resize(PHONE);
+    await open(driver);
+    const directions = () => find('.pickup-doors a').getAttribute('href');
+    const destination = directions();
+    const arrival = textOf('.pickup-when b');
+    expect(arrival).toBeTruthy();
     for (const run of [
+      undefined,
       null,
       { ...original, model: 'other' },
       { ...original, cycle: original.cycle + 3_600_000 },
@@ -283,11 +306,15 @@ describe('XC route finder in Route pane', () => {
       await settle();
       expect(routeSpeedNow()).toEqual({ ...own, schedule: null });
       expect(link()).not.toContain('routeSchedule=');
-      expect(find('.pickup-when').dataset['hold']).toBe('Landing, without wind');
+      expect(directions()).toBe(destination);
+      expect(textOf('.pickup-when')).toBe('Arrival unavailable');
+      expect(has('.pickup-note, [data-act="send-driver"]')).toBe(false);
     }
     changedRun(original);
     await settle();
     expect(find('.pickup-when').dataset['hold']).toBe('Landing, XC schedule');
+    expect(textOf('.pickup-when b')).toBe(arrival);
+    expect(has('[data-act="send-driver"]')).toBe(true);
     S.model = 'other';
     expect(routeSpeedNow().schedule).toBeNull();
     expect(link()).not.toContain('routeSchedule=');

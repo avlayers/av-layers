@@ -136,6 +136,15 @@ function charge(meter: Meter, cost: number) {
   meter.units += cost;
 }
 
+/** Charge live and frozen API reads before starting the fetch. */
+export function meteredForecast(meter: Meter, send: (request: Request) => Promise<Response>): typeof fetch {
+  return async (input, init) => {
+    const request = new Request(input, init), path = new URL(request.url).pathname;
+    charge(meter, path.endsWith('/route-estimate') ? ESTIMATE_UNITS : path.endsWith('/route-pack') ? 8 : 1);
+    return send(request);
+  };
+}
+
 /** The service binding failed before the API answered: a `TypeError`, so the client retries it as a network failure. */
 export class UpstreamUnreachableError extends TypeError {}
 
@@ -145,19 +154,14 @@ export class UpstreamUnreachableError extends TypeError {}
  * caller's address on, which keeps the API's per-address limits in force for assistant traffic.
  */
 export function upstreamClient(api: Fetcher, callerIp: string, meter: Meter, origin = 'https://api.internal'): LaunchClient {
-  const fetchImpl: typeof fetch = (input, init) => {
-    const request = new Request(input, init);
-    const path = new URL(request.url).pathname;
-    try {
-      charge(meter, path.endsWith('/route-estimate') ? ESTIMATE_UNITS : path.endsWith('/route-pack') ? 8 : 1);
-    } catch (error) { return Promise.reject(error); }
+  const fetchImpl = meteredForecast(meter, request => {
     request.headers.set('cf-connecting-ip', callerIp);
     return api.fetch(request).catch((error: unknown) => {
       if ((error as Error)?.name === 'AbortError') throw error;
       // p-retry retries a TypeError only with a known network message.
       throw new UpstreamUnreachableError('Network connection lost', { cause: error });
     });
-  };
+  });
   // The binding ignores the host; the API's public origin keeps its cache keys shared with the app's reads.
   return new LaunchClient({ baseUrl: origin, fetchImpl }, meter);
 }

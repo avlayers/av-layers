@@ -5,7 +5,7 @@ import { encodePoints, latLon, METRIC, placeId, toKmh, type LatLon } from '@av/p
 import { encodeSchedule } from '@av/versions/schedule';
 import { HOUR_MS } from '@av/sky/math';
 import { limitsOf, limitUnit } from '../limits.ts';
-import { effectiveRouteSpeed } from '../routes.ts';
+import { activeSchedule, unscheduledSpeed } from '../routes.ts';
 import { glideWing, launchPage, NEW_MAP, OVERLAYS, type State } from '../state.ts';
 import { nearestHour } from '../time.ts';
 import { layerName, OVERLAY_NAMES, windStyleName } from './names.ts';
@@ -51,14 +51,13 @@ function routeParts(state: State, clock: Clock, run?: Pick<Run, 'model' | 'cycle
   const { route, t } = state;
   if (state.pane !== 'route' || route.points.length < 2) return null;
   const startMs = clock.ms(t);
-  const effective = effectiveRouteSpeed(route, startMs, run, state.model);
-  const { schedule } = effective;
-  const { speed, overGround } = schedule ? (route.own ?? { speed: route.speed, overGround: false }) : effective;
+  const schedule = activeSchedule(route, startMs, run, state.model);
+  const { speed, overGround } = unscheduledSpeed(route);
   return {
     routeAt: timeText(startMs),
     routeSpeed: kmhText(speed),
     routeMode: overGround ? 'ground' : undefined,
-    routeSchedule: schedule ? encodeSchedule({ ...schedule, speed: effective.speed, startMs }) : undefined,
+    routeSchedule: schedule ? encodeSchedule({ ...schedule, speed: route.speed, startMs }) : undefined,
     route: encodePoints(route.points)
   };
 }

@@ -1,7 +1,7 @@
 /** Weather along one pinned route, with the same timing and crossed-cell checks as the planner. */
 import { frameStepMs, type PinnedBuild, type RouteSampleValues } from '@av/client';
 import { RouteForecast } from '@av/client/route/forecast';
-import type { RouteIssueSink } from '@av/client/route/hazards';
+import { isTrailingHazard, type RouteIssueSink } from '@av/client/route/hazards';
 import { flightVerdict, planFlight, readFlight } from '@av/client/route/hours';
 import { cumulativeM, etaAt, nearestFrame, type Turnpoint } from '@av/client/route/model';
 import { readParent, type ParentReading } from '@av/client/route/parent';
@@ -80,13 +80,13 @@ interface Issue {
   level?: number;
   start: number;
   end: number;
-  frame: string | null;
+  frame: string | number | null;
 }
 
 // Keep the first evidence and the last affected distance per warning, bounded independently of route length.
 function warnings(validTime: (frame: string | null) => string | null) {
   const issues = new Map<string, Issue>();
-  function add(group: Group, factor: string, frame: string | null, start: number, end = start, level?: number, source = 'route') {
+  function add(group: Group, factor: string, frame: string | number | null, start: number, end = start, level?: number, source = 'route') {
     const key = [group, factor, level, source].join('/');
     const issue = issues.get(key);
     if (!issue) issues.set(key, { group, factor, source, level, start, end, frame });
@@ -96,23 +96,44 @@ function warnings(validTime: (frame: string | null) => string | null) {
     }
   }
   function forcing(reading: ParentReading, frame: string, atM: number) {
-    const check = (group: Group, id: string, level?: number) => add(group, id, frame, atM, atM, level, reading.model);
-    const hour = reading.assessment;
+    const { assessment: hour, interval } = reading;
+    const period = interval?.assessment;
+    const check = (group: Group, id: string, level?: number, time: string | number | null = frame) =>
+      add(group, id, time, atM, atM, level, reading.model);
     if (reading.state === 'unknown' || !hour) check('unchecked', 'parent');
+    else if (hour.missing.length || hour.boundaryIncomplete || interval?.snapshotComplete === false) check('unchecked', 'hazard-checks');
     if (reading.cycle && !reading.exactForcing) check('unchecked', 'forcing-cycle');
-    if (!hour) return;
-    if (!hour.hazards.length && reading.state === 'warning') check('hazards', parentHazard(reading) ?? 'unknown');
-    for (const h of hour.hazards) check('hazards', h.id === 'storm-ring' ? 'storm-nearby' : h.id, h.id === 'storm' ? h.level ?? undefined : undefined);
-    for (const id of hour.cautions ?? []) check('cautions', id);
-    for (const id of hour.advisories) check('advisories', id);
+    const intervalMissing = interval && (!period || period.factor === null || period.factor === 'hazard-data-missing'
+      || period.hazardInputs === 'missing' || (period.status === 'hazard' && !period.hazards.length)
+      || (interval.gustTrailing && period.gust.state !== 'value') || (interval.precipTrailing && period.rain.state !== 'value'));
+    if (intervalMissing) check('unchecked', 'parent-interval', undefined, interval.validMs);
+    const hazards = [];
+    for (const sample of [hour, period]) {
+      if (!sample) continue;
+      const trailing = sample === period;
+      const time = trailing ? interval!.validMs : frame;
+      const applies = (h: Parameters<typeof isTrailingHazard>[0]) => !interval || isTrailingHazard(h, interval) === trailing;
+      for (const h of sample.hazards) if (applies(h.id)) {
+        hazards.push(h);
+        check('hazards', h.id === 'storm-ring' ? 'storm-nearby' : h.id, h.id === 'storm' ? h.level ?? undefined : undefined, time);
+      }
+      for (const id of sample.cautions ?? []) if (applies(id)) check('cautions', id, undefined, time);
+      for (const id of sample.advisories) if (applies(id === 'wet' ? 'rain' : null)) check('advisories', id, undefined, time);
+    }
+    if (!hour) return reading;
+    const unnamed = !hour.hazards.length && reading.state === 'warning';
+    if (unnamed) check('hazards', parentHazard(reading) ?? 'unknown');
     if (hour.lowCloud) check('cautions', 'low-cloud');
-    if (hour.missing.length || hour.boundaryIncomplete) check('unchecked', 'hazard-checks');
+    if (!interval) return reading;
+    const state: ParentReading['state'] = hazards.length || unnamed ? 'warning'
+      : intervalMissing || !interval.snapshotComplete || hour.boundaryIncomplete ? 'unknown' : 'clear';
+    return { ...reading, state, assessment: { ...hour, hazards } };
   }
   function result() {
     const ordered = [...issues.values()].sort((a, b) => a.start - b.start);
     const first = ordered.find(i => i.group === 'hazards' || i.group === 'unchecked' || i.factor === 'night' || i.factor === 'no-lift');
     const format = (i: Issue) => ({
-      factor: i.factor, source: i.source, level: i.level, first_km: km(i.start), last_km: km(i.end), first_valid_utc: validTime(i.frame)
+      factor: i.factor, source: i.source, level: i.level, first_km: km(i.start), last_km: km(i.end), first_valid_utc: typeof i.frame === 'number' ? iso(i.frame) : validTime(i.frame)
     });
     const group = (g: Group) => ordered.filter(i => i.group === g).map(format);
     return {
@@ -145,7 +166,7 @@ async function analyze(
     : etaAt(samples, m, speedSpans, startMs, flight.blockedAtM, plan.launchDwellMs);
   if (unforecastFromM !== null) issues.add('unchecked', 'wind', nearestFrame(frames, eta(unforecastFromM) ?? startMs), unforecastFromM);
   const parent = build.manifest.source?.forcingModel ? await readParent(api, build, samples.map(s => ({
-    lat: s.lat, lon: s.lon, validMs: s.frame && Number.isFinite(s.etaMs) ? byId.get(s.frame)! : NaN
+    lat: s.lat, lon: s.lon, etaMs: s.etaMs, validMs: s.frame && Number.isFinite(s.etaMs) ? byId.get(s.frame)! : NaN
   })), signal, undefined, undefined, undefined, now) : undefined;
   const comparisons = new Map<string, Pick<ParentReading, 'model'> & { cycle_utc: string | null; run?: string; exact_forcing: boolean }>();
   samples.forEach((s, i) => {
@@ -158,7 +179,7 @@ async function analyze(
     else if (parent) {
       if (!reading) issues.add('unchecked', 'parent', s.frame, s.atM);
       else {
-        issues.forcing(reading, s.frame, s.atM);
+        parent[i] = issues.forcing(reading, s.frame, s.atM);
         comparisons.set(reading.buildId ?? '', { model: reading.model, cycle_utc: reading.cycle, run: reading.buildId, exact_forcing: reading.exactForcing });
       }
     }
