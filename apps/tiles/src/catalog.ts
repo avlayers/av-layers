@@ -65,6 +65,20 @@ interface SatelliteSourceMeta {
 }
 
 /** @internal */
+export type TileCache = Pick<Cache, 'match' | 'put'>;
+
+/** @internal */
+export interface TilesWaitContext {
+  waitUntil(promise: Promise<unknown>): void;
+}
+
+/** @internal */
+export interface MosaicSearchCacheEntry {
+  readonly searchId: string;
+  readonly expiresAt: number;
+}
+
+/** @internal */
 export interface SatelliteRule extends SatelliteSourceMeta {
   readonly priority: number;
   readonly fallback: boolean;
@@ -76,7 +90,10 @@ export interface SatelliteRule extends SatelliteSourceMeta {
     y: number,
     fetchImpl: typeof fetch,
     signal: AbortSignal,
-    nowMs?: number
+    nowMs?: number,
+    cache?: TileCache | null,
+    ctx?: TilesWaitContext,
+    pcSearchCache?: Map<string, MosaicSearchCacheEntry>
   ): Promise<string>;
   isMissingTile(response: Response, byteLength?: number): boolean;
 }
@@ -110,7 +127,10 @@ const LINZ_EMPTY_ETAG = 'HN2F15LHPwQz47oodeENHj4QFvEUrg6zTCsJfLwNNuCF';
 const LINZ_BASEMAPS_KEY_RE = /^[cd][0-9a-hjkmnp-tv-z]{26}$/i;
 const CROCKFORD_BASE32 = '0123456789abcdefghjkmnpqrstvwxyz';
 const PC_REGISTER_URL = 'https://planetarycomputer.microsoft.com/api/data/v1/mosaic/register';
+const PC_CACHE_URL_PREFIX = 'https://tiles.windmark.internal/v1/internal/pc-mosaic/v1';
+const PC_SEARCH_ID_RE = /^[a-z0-9._-]{8,96}$/i;
 const PC_TTL_MS = 6 * 3600_000;
+const PC_CACHE_CONTROL = 'public, max-age=21600';
 const PC_TIMEOUT_MS = 8_000;
 const PC_MAX_JSON_BYTES = 16_384;
 
@@ -426,12 +446,20 @@ function compileStaticRule(
   };
 }
 
-interface MosaicSearchCacheEntry {
-  readonly searchId: string;
-  readonly expiresAt: number;
-}
+const defaultPcSearchCache = new Map<string, MosaicSearchCacheEntry>();
 
-const pcSearchCache = new Map<string, MosaicSearchCacheEntry>();
+function storeLocalPcSearch(
+  localCache: Map<string, MosaicSearchCacheEntry>,
+  cacheKey: string,
+  searchId: string,
+  expiresAt: number
+): void {
+  if (!localCache.has(cacheKey) && localCache.size >= 16) {
+    const oldest = localCache.keys().next().value;
+    if (oldest !== undefined) localCache.delete(oldest);
+  }
+  localCache.set(cacheKey, { searchId, expiresAt });
+}
 
 function seasonWindow(season: SatelliteSeason, year: number): { readonly interval: readonly [string, string]; readonly maxCloud: number } {
   switch (season) {
@@ -470,14 +498,34 @@ async function resolvePlanetaryComputerSearchId(
   season: SatelliteSeason,
   fetchImpl: typeof fetch,
   callerSignal: AbortSignal,
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  cache: TileCache | null = null,
+  ctx?: TilesWaitContext,
+  localCache: Map<string, MosaicSearchCacheEntry> = defaultPcSearchCache
 ): Promise<string> {
   const year = completedSeasonYear(season, nowMs);
   const cacheKey = `${year}:${season}`;
-  const existing = pcSearchCache.get(cacheKey);
+  const existing = localCache.get(cacheKey);
   if (existing) {
     if (existing.expiresAt > nowMs) return existing.searchId;
-    pcSearchCache.delete(cacheKey);
+    localCache.delete(cacheKey);
+  }
+  const edgeCacheKey = cache ? new Request(`${PC_CACHE_URL_PREFIX}/${year}/${season}`) : null;
+  if (cache && edgeCacheKey) {
+    const hit = await cache.match(edgeCacheKey).catch(() => undefined);
+    if (hit) {
+      if (hit.ok) {
+        const cachedId = (await hit.text().catch(() => '')).trim();
+        if (PC_SEARCH_ID_RE.test(cachedId)) {
+          const age = Number(hit.headers.get('age'));
+          const remainingMs = Number.isFinite(age) && age > 0 ? Math.max(0, PC_TTL_MS - age * 1000) : PC_TTL_MS;
+          if (remainingMs > 0) storeLocalPcSearch(localCache, cacheKey, cachedId, nowMs + remainingMs);
+          return cachedId;
+        }
+      } else {
+        void hit.body?.cancel?.().catch(() => {});
+      }
+    }
   }
   const { interval, maxCloud } = seasonWindow(season, year);
   // Perform registration inside the current request's own IoContext and cache only the plain resolved searchId value.
@@ -505,17 +553,26 @@ async function resolvePlanetaryComputerSearchId(
   });
   if (!response.ok) {
     void response.body?.cancel?.().catch(() => {});
-    throw new Error(`Mosaic register status ${response.status}`);
+    throw Object.assign(new Error(`Mosaic register status ${response.status}`), { status: response.status });
   }
   const payload = await readSmallJson(response, PC_MAX_JSON_BYTES) as { searchid?: unknown };
-  if (typeof payload.searchid !== 'string' || !/^[a-z0-9._-]{8,96}$/i.test(payload.searchid)) {
+  if (typeof payload.searchid !== 'string' || !PC_SEARCH_ID_RE.test(payload.searchid)) {
     throw new Error('Invalid mosaic searchid');
   }
-  if (!pcSearchCache.has(cacheKey) && pcSearchCache.size >= 16) {
-    const oldest = pcSearchCache.keys().next().value;
-    if (oldest !== undefined) pcSearchCache.delete(oldest);
+  storeLocalPcSearch(localCache, cacheKey, payload.searchid, nowMs + PC_TTL_MS);
+  if (cache && edgeCacheKey) {
+    const put = cache.put(
+      edgeCacheKey,
+      new Response(payload.searchid, {
+        status: 200,
+        headers: {
+          'content-type': 'text/plain; charset=utf-8',
+          'cache-control': PC_CACHE_CONTROL
+        }
+      })
+    ).catch(() => {});
+    ctx?.waitUntil(put);
   }
-  pcSearchCache.set(cacheKey, { searchId: payload.searchid, expiresAt: nowMs + PC_TTL_MS });
   return payload.searchid;
 }
 
@@ -533,9 +590,9 @@ function createOpenSentinelSeasonalRule(): SatelliteRule {
     matches(mode, z) {
       return z >= 9 && z <= 14 && seasonSet.has(mode);
     },
-    async resolveUrl(mode, z, x, y, fetchImpl, signal, nowMs) {
+    async resolveUrl(mode, z, x, y, fetchImpl, signal, nowMs, cache, ctx, localCache) {
       const season: SatelliteSeason = mode === 'base' ? 'q3' : mode;
-      const searchId = await resolvePlanetaryComputerSearchId(season, fetchImpl, signal, nowMs);
+      const searchId = await resolvePlanetaryComputerSearchId(season, fetchImpl, signal, nowMs, cache, ctx, localCache);
       return `https://planetarycomputer.microsoft.com/api/data/v1/mosaic/${searchId}/tiles/WebMercatorQuad/${z}/${x}/${y}@1x?collection=sentinel-2-l2a&assets=visual&format=webp`;
     },
     isMissingTile() {

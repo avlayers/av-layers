@@ -466,4 +466,319 @@ describe('@av/tiles multi-source & seasonal router', () => {
     expect(metaText).not.toContain('12345678-1234');
     expect(JSON.parse(metaText)).toMatchObject({ seasons: true, seasonalMaxZoom: 14, maxZoom: 20 });
   });
+
+  it('routes Planetary Computer 429/403 registration failures to 5-min auth/quota cooldown while keeping 503 on transient breaker', async () => {
+    const tile = latLonToTile(40.15, 44.80, 11);
+    const env: TilesEnv = { AV_LOCAL_DEVELOPMENT: 'true' };
+
+    for (const authStatus of [429, 403, 401] as const) {
+      let nowMs = Date.parse('2026-12-22T12:00:00Z');
+      let registerCalls = 0;
+      const cache = memoryCache();
+      const pending: Promise<unknown>[] = [];
+      const ctx = { waitUntil: (p: Promise<unknown>) => { pending.push(p); } };
+      const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+        const url = String(input);
+        if (url.endsWith('/mosaic/register')) {
+          registerCalls += 1;
+          return new Response('rate limited', { status: authStatus });
+        }
+        return new Response(WEBP_STUB, { status: 200, headers: { 'content-type': 'image/jpeg' } });
+      });
+      const worker = createTilesWorker({ fetchImpl, cache, now: () => nowMs });
+
+      // 1st failure trips 5-minute auth/quota cooldown immediately and cascades as degraded without caching.
+      const res1 = await worker.fetch(new Request(`http://localhost:5173/v1/satellite/q1/${tile.z}/${tile.x}/${tile.y}`, {
+        headers: { origin: 'http://localhost:5173' }
+      }), env, ctx);
+      await Promise.all(pending);
+      expect(res1.status).toBe(200);
+      expect(res1.headers.get('x-av-tile-source')).toBe('local-world-imagery');
+      expect(res1.headers.get('x-av-tile-degraded')).toBe('1');
+      expect(registerCalls).toBe(1);
+      expect(cache.map.size).toBe(0);
+
+      // Still cooling down at +4m59.999s -> skips PC registration without calling /mosaic/register again.
+      nowMs += 5 * 60_000 - 1;
+      const res2 = await worker.fetch(new Request(`http://localhost:5173/v1/satellite/q1/${tile.z}/${tile.x + 1}/${tile.y}`, {
+        headers: { origin: 'http://localhost:5173' }
+      }), env, ctx);
+      expect(res2.status).toBe(200);
+      expect(res2.headers.get('x-av-tile-degraded')).toBe('1');
+      expect(registerCalls).toBe(1);
+
+      // At +5m00s, cooldown expires and PC registration is retried.
+      nowMs += 1;
+      const res3 = await worker.fetch(new Request(`http://localhost:5173/v1/satellite/q1/${tile.z}/${tile.x + 2}/${tile.y}`, {
+        headers: { origin: 'http://localhost:5173' }
+      }), env, ctx);
+      expect(res3.status).toBe(200);
+      expect(registerCalls).toBe(2);
+    }
+
+    // Transient 503 registration errors require 3 consecutive failures and use the 15 s transient cooldown, not 5 min.
+    let nowMs = Date.parse('2026-12-22T12:00:00Z');
+    let register503Calls = 0;
+    const fetch503 = vi.fn<typeof fetch>(async (input) => {
+      if (String(input).endsWith('/mosaic/register')) {
+        register503Calls += 1;
+        return new Response('unavailable', { status: 503 });
+      }
+      return new Response(WEBP_STUB, { status: 200, headers: { 'content-type': 'image/jpeg' } });
+    });
+    const worker503 = createTilesWorker({ fetchImpl: fetch503, cache: null, now: () => nowMs });
+    for (let i = 0; i < 3; i++) {
+      const r = await worker503.fetch(new Request(`http://localhost:5173/v1/satellite/q2/${tile.z}/${tile.x + i}/${tile.y}`, {
+        headers: { origin: 'http://localhost:5173' }
+      }), env);
+      expect(r.status).toBe(200);
+      expect(r.headers.get('x-av-tile-degraded')).toBe('1');
+    }
+    expect(register503Calls).toBe(3);
+
+    // 4th call at +14.999s is skipped by transient cooldown; +15s retries.
+    nowMs += 14_999;
+    await worker503.fetch(new Request(`http://localhost:5173/v1/satellite/q2/${tile.z}/${tile.x + 3}/${tile.y}`, {
+      headers: { origin: 'http://localhost:5173' }
+    }), env);
+    expect(register503Calls).toBe(3);
+
+    nowMs += 1;
+    await worker503.fetch(new Request(`http://localhost:5173/v1/satellite/q2/${tile.z}/${tile.x + 4}/${tile.y}`, {
+      headers: { origin: 'http://localhost:5173' }
+    }), env);
+    expect(register503Calls).toBe(4);
+  });
+
+  it('caches Planetary Computer searchId in Cloudflare Cache API via synthetic GET Request across cold isolates and validates/guards edge cache', async () => {
+    const tile = latLonToTile(40.15, 44.80, 11);
+    const fixedNow = Date.parse('2026-12-22T12:00:00Z');
+    const env: TilesEnv = { AV_LOCAL_DEVELOPMENT: 'true' };
+    const store = new Map<string, Response>();
+    const seenMethods: string[] = [];
+    const strictGetCache = {
+      async match(req: RequestInfo | URL) {
+        if (!(req instanceof Request) || req.method !== 'GET') {
+          throw new Error('Cloudflare Cache API only accepts GET Requests');
+        }
+        seenMethods.push(`match:${req.method}`);
+        const hit = store.get(req.url);
+        return hit ? hit.clone() : undefined;
+      },
+      async put(req: RequestInfo | URL, res: Response) {
+        if (!(req instanceof Request) || req.method !== 'GET') {
+          throw new Error('Cloudflare Cache API only accepts GET Requests');
+        }
+        seenMethods.push(`put:${req.method}`);
+        store.set(req.url, res.clone());
+      }
+    };
+
+    let registerCalls = 0;
+    const seenTileUrls: string[] = [];
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/mosaic/register')) {
+        registerCalls += 1;
+        return new Response(JSON.stringify({ searchid: `pcsearch0${registerCalls}` }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        });
+      }
+      seenTileUrls.push(url);
+      return new Response(WEBP_STUB, { status: 200, headers: { 'content-type': 'image/webp' } });
+    });
+
+    // Isolate 1 populates Cloudflare Cache API with synthetic GET key and 6h max-age.
+    const pending: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (p: Promise<unknown>) => { pending.push(p); } };
+    const isolate1 = createTilesWorker({ fetchImpl, cache: strictGetCache, now: () => fixedNow });
+    const res1 = await isolate1.fetch(new Request(`http://localhost:5173/v1/satellite/q1/${tile.z}/${tile.x}/${tile.y}`, {
+      headers: { origin: 'http://localhost:5173' }
+    }), env, ctx);
+    await Promise.all(pending);
+    expect(res1.status).toBe(200);
+    expect(res1.headers.get('x-av-tile-source')).toBe('sentinel2-seasonal');
+    expect(registerCalls).toBe(1);
+
+    const pcCacheUrl = 'https://tiles.windmark.internal/v1/internal/pc-mosaic/v1/2026/q1';
+    const cachedPcEntry = store.get(pcCacheUrl);
+    expect(cachedPcEntry?.status).toBe(200);
+    expect(cachedPcEntry?.headers.get('cache-control')).toBe('public, max-age=21600');
+    expect(await cachedPcEntry?.clone().text()).toBe('pcsearch01');
+    expect(seenMethods.every(m => m.endsWith(':GET'))).toBe(true);
+
+    // Cold Isolate 2 (fresh worker with empty in-memory pcSearchCache) reuses edge-cached searchId for another tile with 0 POSTs.
+    const isolate2 = createTilesWorker({ fetchImpl, cache: strictGetCache, now: () => fixedNow });
+    const res2 = await isolate2.fetch(new Request(`http://localhost:5173/v1/satellite/q1/${tile.z}/${tile.x + 1}/${tile.y}`, {
+      headers: { origin: 'http://localhost:5173' }
+    }), env, ctx);
+    await Promise.all(pending);
+    expect(res2.status).toBe(200);
+    expect(res2.headers.get('x-av-tile-source')).toBe('sentinel2-seasonal');
+    expect(registerCalls).toBe(1);
+    expect(seenTileUrls[1]).toContain('/mosaic/pcsearch01/tiles/');
+
+    // Cold Isolate 3 rejects invalid/corrupted cached searchId and falls back to POST /mosaic/register.
+    store.set(pcCacheUrl, new Response('../bad-id', { status: 200, headers: { 'cache-control': 'public, max-age=21600' } }));
+    const isolate3 = createTilesWorker({ fetchImpl, cache: strictGetCache, now: () => fixedNow });
+    const res3 = await isolate3.fetch(new Request(`http://localhost:5173/v1/satellite/q1/${tile.z}/${tile.x + 2}/${tile.y}`, {
+      headers: { origin: 'http://localhost:5173' }
+    }), env, ctx);
+    await Promise.all(pending);
+    expect(res3.status).toBe(200);
+    expect(registerCalls).toBe(2);
+    expect(seenTileUrls[2]).toContain('/mosaic/pcsearch02/tiles/');
+
+    // Cold Isolate 4 survives failing cache.match / cache.put gracefully.
+    const brokenCache = {
+      match: vi.fn(async () => { throw new Error('cache read failed'); }),
+      put: vi.fn(async () => { throw new Error('cache write failed'); })
+    };
+    const isolate4 = createTilesWorker({ fetchImpl, cache: brokenCache, now: () => fixedNow });
+    const res4 = await isolate4.fetch(new Request(`http://localhost:5173/v1/satellite/q1/${tile.z}/${tile.x + 3}/${tile.y}`, {
+      headers: { origin: 'http://localhost:5173' }
+    }), env, ctx);
+    await Promise.all(pending);
+    expect(res4.status).toBe(200);
+    expect(registerCalls).toBe(3);
+
+    // AV_TILE_CACHE='off' skips Cache API completely (neither match nor put called).
+    const spyCache = { match: vi.fn(strictGetCache.match), put: vi.fn(strictGetCache.put) };
+    const isolate5 = createTilesWorker({ fetchImpl, cache: spyCache, now: () => fixedNow });
+    const res5 = await isolate5.fetch(new Request(`http://localhost:5173/v1/satellite/q1/${tile.z}/${tile.x + 4}/${tile.y}`, {
+      headers: { origin: 'http://localhost:5173' }
+    }), { ...env, AV_TILE_CACHE: 'off' }, ctx);
+    await Promise.all(pending);
+    expect(res5.status).toBe(200);
+    expect(spyCache.match).not.toHaveBeenCalled();
+    expect(spyCache.put).not.toHaveBeenCalled();
+    expect(registerCalls).toBe(4);
+  });
+
+  it('measures timeout cooldowns from timeout completion via injectable now() while keeping entry nowMs for season year', async () => {
+    const border = latLonToTile(46.02, 6.95, 15);
+    const env: TilesEnv = { AV_LOCAL_DEVELOPMENT: 'true' };
+    let nowMs = 1_000_000;
+    let swissCalls = 0;
+
+    const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.includes('swisstopo')) {
+        swissCalls += 1;
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            // Simulate an 8 s upstream timeout elapsing before the failure completes.
+            nowMs += 8_000;
+            reject(init.signal?.reason ?? new DOMException('Timeout', 'TimeoutError'));
+          }, { once: true });
+        });
+      }
+      return new Response(WEBP_STUB, { status: 200, headers: { 'content-type': 'image/jpeg' } });
+    });
+
+    const worker = createTilesWorker({ fetchImpl, cache: null, upstreamTimeoutMs: 15, now: () => nowMs });
+
+    // 3 consecutive timeouts finish at 1_008_000, 1_016_000, and 1_024_000 -> cooldownUntil = 1_024_000 + 15_000 = 1_039_000.
+    for (let i = 0; i < 3; i++) {
+      const res = await worker.fetch(new Request(`http://localhost:5173/v1/satellite/base/${border.z}/${border.x}/${border.y}`, {
+        headers: { origin: 'http://localhost:5173' }
+      }), env);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('x-av-tile-source')).toBe('ign-fr');
+      expect(res.headers.get('x-av-tile-degraded')).toBe('1');
+    }
+    expect(swissCalls).toBe(3);
+    expect(nowMs).toBe(1_024_000);
+
+    // At +7 s (1_031_000, where stale request-start nowMs of 1_016_000 + 15_000 would have expired!) and +14.999 s, breaker must still be open.
+    nowMs = 1_031_000;
+    await worker.fetch(new Request(`http://localhost:5173/v1/satellite/base/${border.z}/${border.x}/${border.y}`, {
+      headers: { origin: 'http://localhost:5173' }
+    }), env);
+    expect(swissCalls).toBe(3);
+
+    nowMs = 1_038_999;
+    await worker.fetch(new Request(`http://localhost:5173/v1/satellite/base/${border.z}/${border.x}/${border.y}`, {
+      headers: { origin: 'http://localhost:5173' }
+    }), env);
+    expect(swissCalls).toBe(3);
+
+    // At +15 s from timeout completion (1_039_000), cooldown expires and Swisstopo is retried.
+    nowMs = 1_039_000;
+    await worker.fetch(new Request(`http://localhost:5173/v1/satellite/base/${border.z}/${border.x}/${border.y}`, {
+      headers: { origin: 'http://localhost:5173' }
+    }), env);
+    expect(swissCalls).toBe(4);
+
+    // Verify completedSeasonYear / modeKey remain pinned to entry nowMs even if clock crosses Jan 1 UTC mid-request.
+    const armenia = latLonToTile(40.15, 44.80, 11);
+    let seasonalClock = Date.parse('2026-12-31T23:59:59Z');
+    const seenIntervals: string[] = [];
+    const cache = memoryCache();
+    const pending: Promise<unknown>[] = [];
+    const seasonalFetch = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/mosaic/register')) {
+        const body = JSON.parse(String(init?.body)) as { filter: { args: Array<{ args?: Array<{ interval?: string[] }> }> } };
+        seenIntervals.push(body.filter.args[1]?.args?.[1]?.interval?.[0] ?? '');
+        seasonalClock = Date.parse('2027-01-01T00:00:05Z');
+        return new Response(JSON.stringify({ searchid: 'q4rollover1' }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response(WEBP_STUB, { status: 200, headers: { 'content-type': 'image/webp' } });
+    });
+    const seasonalWorker = createTilesWorker({ fetchImpl: seasonalFetch, cache, now: () => seasonalClock });
+    const q4Res = await seasonalWorker.fetch(new Request(`http://localhost:5173/v1/satellite/q4/${armenia.z}/${armenia.x}/${armenia.y}`, {
+      headers: { origin: 'http://localhost:5173' }
+    }), env, { waitUntil: p => { pending.push(p); } });
+    await Promise.all(pending);
+    expect(q4Res.status).toBe(200);
+    expect(seenIntervals).toEqual(['2025-10-01T00:00:00Z']);
+    expect([...cache.map.keys()].some(k => k.includes('/q4-2025/'))).toBe(true);
+  });
+
+  it('normalizes IPv4-mapped IPv6 addresses to distinct embedded IPv4 rate-limit keys', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response(WEBP_STUB, {
+      status: 200,
+      headers: { 'content-type': 'image/webp' }
+    }));
+    const seenRateKeys: string[] = [];
+    const env: TilesEnv = {
+      AV_ALLOWED_ORIGINS: 'https://www.windmark.app',
+      MAPTILER_API_KEY: 'key-v1',
+      AV_REGIONAL_ORTHO: 'off',
+      TILE_RATE_LIMITER: {
+        limit: async ({ key }) => {
+          seenRateKeys.push(key);
+          return { success: true };
+        }
+      }
+    };
+    const worker = createTilesWorker({ fetchImpl, cache: null });
+
+    for (const ip of [
+      '::ffff:203.0.113.7',
+      '::ffff:203.0.113.8',
+      '::FFFF:203.0.113.7',
+      '0:0:0:0:0:ffff:203.0.113.7',
+      '203.0.113.7',
+      '2001:db8:abcd:0012::1',
+      '2001:db8:abcd:12::99'
+    ]) {
+      const res = await worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/3/4/5', {
+        headers: { origin: 'https://www.windmark.app', 'cf-connecting-ip': ip }
+      }), env);
+      expect(res.status).toBe(200);
+    }
+
+    expect(seenRateKeys).toEqual([
+      '203.0.113.7',
+      '203.0.113.8',
+      '203.0.113.7',
+      '203.0.113.7',
+      '203.0.113.7',
+      '2001:0db8:abcd:0012::/64',
+      '2001:0db8:abcd:0012::/64'
+    ]);
+  });
 });

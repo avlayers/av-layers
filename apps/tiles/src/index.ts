@@ -4,17 +4,15 @@ import {
   parseSatelliteMode,
   resolveCatalog,
   validateUpstreamUrl,
+  type MosaicSearchCacheEntry,
   type SatelliteMode,
   type SatelliteRule,
-  type TilesEnv
+  type TileCache,
+  type TilesEnv,
+  type TilesWaitContext
 } from './catalog';
 
-export { resolveCatalog, type TilesEnv };
-
-/** @internal */
-export interface TilesWaitContext {
-  waitUntil(promise: Promise<unknown>): void;
-}
+export { resolveCatalog, type TilesEnv, type TilesWaitContext };
 
 const TILE_CACHE_CONTROL = 'public, max-age=604800, stale-while-revalidate=86400';
 const DEGRADED_CACHE_CONTROL = 'public, max-age=300';
@@ -56,9 +54,10 @@ function isLocalhostOrigin(origin: string): boolean {
   }
 }
 
-/** Normalizes IPv6 addresses to `/64` (first 4 hextets) so dual-stack privacy rotation shares one rate-limit key. */
+/** Normalizes IPv4/IPv4-mapped IPv6 to the embedded IPv4 address, and IPv6 addresses to `/64` (first 4 hextets). */
 function rateLimitClientKey(ip: string): string {
   const trimmed = ip.trim().toLowerCase();
+  if (trimmed.includes('.')) return trimmed.slice(trimmed.lastIndexOf(':') + 1);
   if (!trimmed.includes(':')) return trimmed;
   const [left = '', right = ''] = trimmed.split('::');
   const head = left ? left.split(':') : [];
@@ -276,8 +275,12 @@ async function fetchCascade(
   callerSignal: AbortSignal,
   timeoutMs: number,
   maxBytes: number,
-  nowMs: number,
-  breaker: BreakerHooks
+  entryNowMs: number,
+  now: () => number,
+  breaker: BreakerHooks,
+  cache: TileCache | null,
+  ctx: TilesWaitContext,
+  pcSearchCache: Map<string, MosaicSearchCacheEntry>
 ): Promise<CascadeOutcome> {
   let degraded = false;
   let lastError: { code: string; message: string } | null = null;
@@ -287,7 +290,7 @@ async function fetchCascade(
     const hasNext = rule.fallback && i + 1 < candidates.length;
     const specialized = isSpecializedRule(rule);
 
-    if (hasNext && breaker.isCoolingDown(rule.id, nowMs)) {
+    if (hasNext && breaker.isCoolingDown(rule.id, now())) {
       if (specialized) degraded = true;
       continue;
     }
@@ -296,12 +299,17 @@ async function fetchCascade(
 
     let targetUrl: string;
     try {
-      targetUrl = await rule.resolveUrl(mode, z, x, y, upstreamFetch, attemptSignal, nowMs);
+      targetUrl = await rule.resolveUrl(mode, z, x, y, upstreamFetch, attemptSignal, entryNowMs, cache, ctx, pcSearchCache);
     } catch (error) {
       if (callerSignal.aborted) throw error;
-      lastError = { code: 'upstream-unreachable', message: `Failed to resolve ${rule.id}` };
+      const status = (error as { status?: unknown } | null)?.status;
+      const isAuthOrQuota = status === 401 || status === 403 || status === 429;
+      lastError = isAuthOrQuota
+        ? { code: 'upstream-error', message: `Upstream status ${status}` }
+        : { code: 'upstream-unreachable', message: `Failed to resolve ${rule.id}` };
       if (hasNext) {
-        breaker.recordTransientFailure(rule.id, nowMs);
+        if (isAuthOrQuota) breaker.recordAuthOrQuotaFailure(rule.id, now());
+        else breaker.recordTransientFailure(rule.id, now());
         if (specialized) degraded = true;
         continue;
       }
@@ -314,7 +322,7 @@ async function fetchCascade(
       if (!fetched.ok) {
         lastError = { code: fetched.code, message: fetched.message };
         if (hasNext) {
-          breaker.recordTransientFailure(rule.id, nowMs);
+          breaker.recordTransientFailure(rule.id, now());
           if (specialized) degraded = true;
           continue;
         }
@@ -325,7 +333,7 @@ async function fetchCascade(
       if (callerSignal.aborted) throw error;
       lastError = { code: 'upstream-unreachable', message: 'Satellite upstream unreachable' };
       if (hasNext) {
-        breaker.recordTransientFailure(rule.id, nowMs);
+        breaker.recordTransientFailure(rule.id, now());
         if (specialized) degraded = true;
         continue;
       }
@@ -343,7 +351,7 @@ async function fetchCascade(
       void upstream.body?.cancel?.().catch(() => {});
       lastError = { code: 'upstream-error', message: `Upstream status ${upstream.status}` };
       if (hasNext) {
-        breaker.recordAuthOrQuotaFailure(rule.id, nowMs);
+        breaker.recordAuthOrQuotaFailure(rule.id, now());
         if (specialized) degraded = true;
         continue;
       }
@@ -354,7 +362,7 @@ async function fetchCascade(
       void upstream.body?.cancel?.().catch(() => {});
       lastError = { code: 'upstream-error', message: `Upstream status ${upstream.status}` };
       if (hasNext) {
-        breaker.recordTransientFailure(rule.id, nowMs);
+        breaker.recordTransientFailure(rule.id, now());
         if (specialized) degraded = true;
         continue;
       }
@@ -367,7 +375,7 @@ async function fetchCascade(
       void upstream.body?.cancel?.().catch(() => {});
       lastError = { code: 'upstream-invalid-type', message: 'Upstream returned non-image payload' };
       if (hasNext) {
-        breaker.recordTransientFailure(rule.id, nowMs);
+        breaker.recordTransientFailure(rule.id, now());
         if (specialized) degraded = true;
         continue;
       }
@@ -381,7 +389,7 @@ async function fetchCascade(
         ? { code: 'upstream-too-large', message: 'Upstream tile exceeded size budget' }
         : { code: 'upstream-unreachable', message: 'Upstream body stream failed' };
       if (hasNext) {
-        breaker.recordTransientFailure(rule.id, nowMs);
+        breaker.recordTransientFailure(rule.id, now());
         if (specialized) degraded = true;
         continue;
       }
@@ -411,7 +419,7 @@ async function fetchCascade(
 /** @internal */
 export interface WorkerOptions {
   readonly fetchImpl?: typeof fetch;
-  readonly cache?: Pick<Cache, 'match' | 'put'> | null;
+  readonly cache?: TileCache | null;
   readonly upstreamTimeoutMs?: number;
   readonly maxTileBytes?: number;
   readonly maxInflightMisses?: number;
@@ -427,8 +435,9 @@ export function createTilesWorker(options: WorkerOptions = {}) {
   // Self-expiring per-request leases ensure cancelled Cloudflare Worker IoContexts release capacity even when `finally` skips.
   const activeLeases = new Map<symbol, number>();
   const breakers = new Map<string, BreakerState>();
+  const pcSearchCache = new Map<string, MosaicSearchCacheEntry>();
 
-  const resolveCache = (env: TilesEnv): Pick<Cache, 'match' | 'put'> | null => {
+  const resolveCache = (env: TilesEnv): TileCache | null => {
     if (env.AV_TILE_CACHE === 'off') return null;
     if (options.cache !== undefined) return options.cache;
     const storage = (globalThis as { caches?: CacheStorage & { default?: Cache } }).caches;
@@ -646,7 +655,7 @@ export function createTilesWorker(options: WorkerOptions = {}) {
       }
 
       const leaseMs = Math.min(30_000, Math.max(1_000, timeoutMs * Math.min(candidates.length, 3) + 1_000));
-      const releaseLease = acquireLease(nowMs, leaseMs, request.signal);
+      const releaseLease = acquireLease(now(), leaseMs, request.signal);
       if (!releaseLease) {
         return finish(jsonResponse(503, { code: 'tile-busy', message: 'Tile proxy at concurrency cap' }, { 'retry-after': '1', ...cors }));
       }
@@ -666,7 +675,11 @@ export function createTilesWorker(options: WorkerOptions = {}) {
           timeoutMs,
           maxBytes,
           nowMs,
-          breakerFor(catalog.cacheFingerprint)
+          now,
+          breakerFor(catalog.cacheFingerprint),
+          cache,
+          ctx,
+          pcSearchCache
         );
       } catch (error) {
         if (request.signal.aborted) throw error;
