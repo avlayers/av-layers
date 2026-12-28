@@ -57,8 +57,8 @@ it('writes each retained build once and removes expired XC files', async () => {
   store.set(xcFileKey('gfs', gone), Uint8Array.of(0));
   store.set(other, Uint8Array.of(0));
 
-  expect(await writeXcFile(store, 'gfs')).toMatchObject({ status: 'written', buildId: latest, tiles: 2, bytes: 3, deleted: 1 });
-  expect(await writeXcFile(store, 'gfs', { buildId: older })).toMatchObject({ status: 'written', buildId: older, deleted: 0 });
+  expect(await writeXcFile(store, 'gfs', { allowNoAirspace: true })).toMatchObject({ status: 'written', buildId: latest, tiles: 2, bytes: 3, deleted: 1 });
+  expect(await writeXcFile(store, 'gfs', { buildId: older, allowNoAirspace: true })).toMatchObject({ status: 'written', buildId: older, deleted: 0 });
   expect(files(store)).toEqual([other, xcFileKey('gfs', older), xcFileKey('gfs', latest)].sort());
 
   store.set(xcFileKey('gfs', gone), Uint8Array.of(0));
@@ -73,16 +73,30 @@ it('rejects unretained builds and reports unavailable without pointer or mapData
   expect(await writeXcFile(published(false), 'gfs')).toEqual({ status: 'unavailable', buildId: latest, reason: 'no map data' });
 });
 
-it('withholds the immutable XC file if configured airspace is incomplete', async () => {
+it('requires valid airspace tiles by default and succeeds without airspace only when allowNoAirspace is true', async () => {
+  vi.stubEnv('VITE_AIRSPACE', '');
   const store = published(), airspaceDir = await mkdtemp(join(tmpdir(), 'xc-airspace-'));
   const write = () => writeXcFile(store, 'gfs', { airspaceDir });
   try {
+    // Missing airspaceDir / unset VITE_AIRSPACE rejects by default.
+    await expect(writeXcFile(store, 'gfs')).rejects.toThrow('Missing airspace directory');
+    await expect(writeXcFile(store, 'gfs', { airspaceDir: '' })).rejects.toThrow('Missing airspace directory');
+    await expect(writeXcFile(store, 'gfs', { airspaceDir: join(airspaceDir, 'missing') })).rejects.toThrow(/ENOENT|no such file/);
+    // Missing tiles.json rejects.
+    await expect(write()).rejects.toThrow('tiles.json');
+    // Listed tile missing rejects.
     await writeFile(join(airspaceDir, 'tiles.json'), '[0]');
     await expect(write()).rejects.toThrow('0.pbf');
+    // Unreadable / corrupt listed tile rejects.
     await mkdir(join(airspaceDir, '7', '0'), { recursive: true });
     await writeFile(join(airspaceDir, '7', '0', '0.pbf'), '');
     await expect(write()).rejects.toThrow('Invalid airspace tile');
     expect(files(store)).toEqual([]);
+
+    // Explicit opt-out succeeds for synthetic tests even if VITE_AIRSPACE is set in env.
+    vi.stubEnv('VITE_AIRSPACE', 'airspace-nonexistent');
+    expect(await writeXcFile(store, 'gfs', { allowNoAirspace: true })).toMatchObject({ status: 'written', buildId: latest });
+    expect(files(store)).toEqual([xcFileKey('gfs', latest)]);
   } finally {
     await rm(airspaceDir, { recursive: true, force: true });
   }
@@ -102,7 +116,7 @@ it.each(MODEL_IDS)('publishes and backfills route weather for %s without repeati
   const { store, index, part } = routeCopy(model);
   const stale = routeWeatherKey(routeWeatherPrefix(model, gone), 0);
   store.set(stale, Uint8Array.of(1));
-  expect(await writeXcFile(store, model)).toMatchObject({ status: 'written', routeWeather: { objects: 2 }, deleted: 1 });
+  expect(await writeXcFile(store, model, { allowNoAirspace: true })).toMatchObject({ status: 'written', routeWeather: { objects: 2 }, deleted: 1 });
   expect(store.bytes(stale)).toBeUndefined();
   await store.delete([index, part]);
   expect(await writeXcFile(store, model)).toMatchObject({ status: 'present', routeWeather: { objects: 2 } });
@@ -118,7 +132,7 @@ it('reports unsupported inputs and leaves reach available for a later backfill',
     await args[5]!(0, undefined);
     return reach;
   });
-  expect(await writeXcFile(store, 'icon-ch1')).toMatchObject({ status: 'written', routeWeather: 'unsupported inputs' });
+  expect(await writeXcFile(store, 'icon-ch1', { allowNoAirspace: true })).toMatchObject({ status: 'written', routeWeather: 'unsupported inputs' });
   expect(store.bytes(index)).toBeUndefined();
   expect(await writeXcFile(store, 'icon-ch1')).toMatchObject({ status: 'present', routeWeather: { objects: 2 } });
 });
@@ -132,7 +146,7 @@ it.each(['head', 'mkdtemp', 'append', 'read'])('publishes reach despite a route 
     await args[5]!(0, undefined, error);
     return reach;
   });
-  await expect(writeXcFile(store, 'gfs')).rejects.toBe(error);
+  await expect(writeXcFile(store, 'gfs', { allowNoAirspace: true })).rejects.toBe(error);
   expect(files(store)).toEqual([xcFileKey('gfs', latest)]);
   expect(store.bytes(part)).toBeUndefined();
   expect(store.bytes(index)).toBeUndefined();
@@ -147,7 +161,7 @@ it.each(['head', 'mkdtemp', 'append', 'read'])('publishes reach despite a route 
 it('resumes an interrupted route copy without solving reach twice, then skips both and prunes the directory first', async () => {
   const { store, index, part } = routeCopy();
   store.failKey = index;
-  await expect(writeXcFile(store, 'gfs')).rejects.toThrow('injected failure');
+  await expect(writeXcFile(store, 'gfs', { allowNoAirspace: true })).rejects.toThrow('injected failure');
   expect(store.bytes(part)).toBeDefined();
   expect(store.bytes(index)).toBeUndefined();
   expect(store.bytes(xcFileKey('gfs', latest))).toBeDefined();

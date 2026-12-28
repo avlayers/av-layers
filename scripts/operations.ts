@@ -188,6 +188,22 @@ export async function verifyPagesRevision(options: RetryOptions & {
   }, options);
 }
 
+/** Checks that `${url}/tiles.json` serves a valid non-empty airspace tile index (not 404 or HTML fallback). */
+export async function isAirspaceLive(url: string, fetchImpl: typeof fetch = fetch, timeoutMs = 30_000): Promise<boolean> {
+  const tilesUrl = `${url.replace(/\/+$/, '')}/tiles.json`;
+  try {
+    const response = await fetchImpl(tilesUrl, { cache: 'no-store', headers: { accept: 'application/json' }, signal: AbortSignal.timeout(timeoutMs) });
+    if (response.status !== 200 || response.headers.get('content-type')?.includes('text/html')) {
+      await response.body?.cancel();
+      return false;
+    }
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(await readResponseBytes(response, 512 * 1024)));
+    return Array.isArray(parsed) && parsed.length > 0 && parsed.every(key => typeof key === 'number' && Number.isInteger(key) && key >= 0 && key < 16384);
+  } catch {
+    return false;
+  }
+}
+
 /** Wrangler's text for a Worker with no deployment yet, or one not created yet (Cloudflare error 10007). */
 const FIRST_DEPLOY = /has no deployments|\[code: 10007\]|does not exist on your account/;
 
@@ -300,10 +316,24 @@ export async function deployMcp(environment: Environment, steps: Omit<ApiDeployS
   }
 }
 
+function parseWorkerVersion(output: string, expectedId: string) {
+  const version = workerVersionSchema.safeParse(wranglerJson(output)).data;
+  return version?.id === expectedId ? version : null;
+}
+
+function plainTextBinding(version: z.infer<typeof workerVersionSchema>, name: string): string | undefined {
+  const bindings = version.resources.bindings.filter(binding => binding.name === name);
+  return bindings.length === 1 && bindings[0]!.type === 'plain_text' ? bindings[0]!.text : undefined;
+}
+
 type Pages = Awaited<ReturnType<typeof verifyPagesProduction>>;
 
 interface PairSteps extends Omit<ApiDeploySteps, 'deploy'> {
-  deploy(): Promise<string>;
+  deploy(airspaceUrl?: string): Promise<string>;
+  /** Target `AV_AIRSPACE_URL` for this release; deferred until Pages serves it live. */
+  airspaceUrl?: string;
+  /** Checks whether `${url}/tiles.json` is already live on Pages. */
+  airspaceReady?(url: string): Promise<boolean>;
   pages(): Promise<Pages>;
   revision(): Promise<string>;
   workerVersion(version: string): Promise<string>;
@@ -348,18 +378,47 @@ export async function deployPair(environment: Environment, revision: string, ste
   };
   const isReplaced = (error: unknown) =>
     error === replaced || (error instanceof AggregateError && error.errors.includes(replaced));
-  const rollback = async (version: string) => {
-    if (!candidate) throw new Error('Unknown candidate Worker');
+  const rollbackFrom = async (expectedVersion: string | undefined, targetVersion: string, checkCompatibility: boolean) => {
+    if (!expectedVersion) throw new Error('Unknown candidate Worker');
     const live = await steps.live();
-    if (!sameWorker({ version: candidate }, live)) {
-      throw newerWorker(live, { version: candidate }) ? replaced : new Error('Deployment ownership changed');
+    if (!sameWorker({ version: expectedVersion }, live)) {
+      throw newerWorker(live, { version: expectedVersion }) ? replaced : new Error('Deployment ownership changed');
     }
-    await steps.rollback(version);
+    await steps.rollback(targetVersion);
     await retryProbe('Restore Worker', async () => {
       const restored = await steps.live();
-      if (typeof restored !== 'object' || restored.version !== version) throw new Error('Previous Worker is not active');
+      if (typeof restored !== 'object' || restored.version !== targetVersion) throw new Error('Previous Worker is not active');
     }, steps.retry);
-    if (old && (await steps.pages()).id === prior.id) await steps.compatible(old, false);
+    if (checkCompatibility && old && (await steps.pages()).id === prior.id) await steps.compatible(old, false);
+  };
+  const rollback = (version: string) => rollbackFrom(candidate, version, true);
+  const deployWorkerVersion = async (
+    expectedPagesId: string | null,
+    fromWorker: LiveWorker,
+    airspaceUrl: string | undefined,
+    requireAirspaceBinding: boolean,
+    checkSuperseded: boolean
+  ): Promise<string> => {
+    if (checkSuperseded) await owned(expectedPagesId, fromWorker);
+    else await checkLive(expectedPagesId, fromWorker);
+    try { return await steps.deploy(airspaceUrl); }
+    catch (error) {
+      // An edge can still serve our /healthz after a successor takes traffic. Check the version's own marker.
+      const live = await steps.live();
+      if (sameWorker(fromWorker, live)) throw error;
+      if (typeof live !== 'object') throw new Error('Cannot confirm promoted Worker version', { cause: error });
+      await retryProbe('Reconcile Worker', async () => {
+        const version = parseWorkerVersion(await steps.workerVersion(live.version), live.version);
+        const marker = version ? plainTextBinding(version, 'AV_DEPLOYMENT_ID') : undefined;
+        const airspace = version ? plainTextBinding(version, 'AV_AIRSPACE_URL') : undefined;
+        if (!version || marker !== revision || (requireAirspaceBinding && airspace !== airspaceUrl)) {
+          throw new Error('Cannot confirm Worker deployment marker', { cause: error });
+        }
+      }, steps.retry);
+      await checkLive(expectedPagesId, live);
+      console.warn(`Deployment: confirmed Worker version ${live.version} after ambiguous Wrangler output`);
+      return live.version;
+    }
   };
   const readCandidate = async (reconcile = false) => {
     const current = await steps.pages();
@@ -395,31 +454,30 @@ export async function deployPair(environment: Environment, revision: string, ste
   };
   try {
     if (typeof worker === 'object') await steps.compatible(revision, true);
+    const targetAirspace = steps.airspaceUrl;
+    const airspaceLiveBefore = targetAirspace
+      ? (steps.airspaceReady ? await steps.airspaceReady(targetAirspace) : false)
+      : true;
+    let initialAirspace: string | undefined = targetAirspace;
+    if (!airspaceLiveBefore) {
+      if (typeof worker === 'object') {
+        const priorVersion = parseWorkerVersion(await steps.workerVersion(worker.version), worker.version);
+        if (!priorVersion) throw new Error('Cannot read prior Worker bindings');
+        initialAirspace = plainTextBinding(priorVersion, 'AV_AIRSPACE_URL');
+      } else {
+        initialAirspace = undefined;
+      }
+    }
+    const needsAirspaceCutover = Boolean(targetAirspace && !airspaceLiveBefore && initialAirspace !== targetAirspace);
     await deployApi(environment, {
       ...steps, live: async () => worker, rollback,
       deploy: async () => {
-        await owned(prior.id, worker);
-        try { candidate = await steps.deploy(); }
-        catch (error) {
-          // An edge can still serve our /healthz after a successor takes traffic. Check the version's own marker.
-          const live = await steps.live();
-          if (sameWorker(worker, live)) throw error;
-          if (typeof live !== 'object') throw new Error('Cannot confirm promoted Worker version', { cause: error });
-          await retryProbe('Reconcile Worker', async () => {
-            const version = workerVersionSchema.safeParse(wranglerJson(await steps.workerVersion(live.version))).data;
-            const markers = version?.resources.bindings.filter(binding => binding.name === 'AV_DEPLOYMENT_ID');
-            if (version?.id !== live.version || markers?.length !== 1 || markers[0]!.type !== 'plain_text' || markers[0]!.text !== revision) {
-              throw new Error('Cannot confirm Worker deployment marker', { cause: error });
-            }
-          }, steps.retry);
-          await checkLive(prior.id, live);
-          candidate = live.version;
-          console.warn(`Deployment: confirmed Worker version ${candidate} after ambiguous Wrangler output`);
-        }
+        candidate = await deployWorkerVersion(prior.id, worker, initialAirspace, false, true);
       }
     });
     if (!candidate) throw new Error('Unknown candidate Worker');
     let attempted = false;
+    let cutoverStuck = false;
     try {
       if (old) await steps.compatible(old, false);
       await checkLive(prior.id, { version: candidate });
@@ -427,10 +485,41 @@ export async function deployPair(environment: Environment, revision: string, ste
       await steps.promote();
       await retryProbe('Candidate Pages', readCandidate, steps.retry);
       await steps.verifyPages(revision);
+      if (targetAirspace && !airspaceLiveBefore && steps.airspaceReady) {
+        await retryProbe('Airspace assets', async () => {
+          if (!await steps.airspaceReady!(targetAirspace)) throw new Error('Airspace assets are not live');
+        }, steps.retry);
+      }
+      if (needsAirspaceCutover) {
+        const previousCandidate = candidate;
+        let cutover: string | undefined;
+        await deployApi(environment, {
+          ...steps,
+          live: async () => ({ version: previousCandidate }),
+          rollback: async version => {
+            try { await rollbackFrom(cutover, version, false); }
+            catch (rollbackError) {
+              if (!isReplaced(rollbackError)) cutoverStuck = true;
+              throw rollbackError;
+            }
+          },
+          deploy: async () => {
+            try {
+              cutover = await deployWorkerVersion(pagesId!, { version: previousCandidate }, targetAirspace, true, false);
+            } catch (err) {
+              const live = await steps.live().catch(() => 'unknown' as const);
+              if (!sameWorker({ version: previousCandidate }, live) && !isReplaced(err)) cutoverStuck = true;
+              throw err;
+            }
+          }
+        });
+        if (!cutover) throw new Error('Unknown candidate Worker');
+        candidate = cutover;
+      }
       await checkLive(pagesId!, { version: candidate });
       return true;
     } catch (error) {
-      if (error === replaced) throw error;
+      if (isReplaced(error) || cutoverStuck) throw error;
       try {
         await recover(attempted);
       } catch (recovery) {
@@ -666,7 +755,12 @@ export async function runOperation(command: string): Promise<void> {
   // Every wrangler call names the Worker by the same package, working directory and environment as the deploy.
   const wrangler = (args: string[], capture = false) => pnpm(['--filter', '@av/api', 'exec', 'wrangler', ...args, '--env', cloud.targetEnv], process.env, capture);
   const pagesUrls = pagesVerificationUrls(cloud.targetEnv, pages.url);
+  const targetAirspaceUrl = process.env.VITE_AIRSPACE
+    ? new URL(`/airspace/${process.env.VITE_AIRSPACE}`, pagesUrls.at(-1) ?? pages.url).href
+    : undefined;
   const deployed = await deployPair(cloud.targetEnv, deploymentId, {
+    airspaceUrl: targetAirspaceUrl,
+    airspaceReady: url => isAirspaceLive(url),
     pages: () => verifyPagesProduction(cloud),
     workerVersion: version => wrangler(['versions', 'view', version, '--json'], true),
     revision: async () => {
@@ -686,8 +780,16 @@ export async function runOperation(command: string): Promise<void> {
         '--branch', 'main', '--commit-hash', GITHUB_SHA, '--commit-message', deploymentId]);
     },
     verifyPages: async revision => {
-      for (const origin of pagesUrls) for (const path of PAGES_VERIFICATION_PATHS) {
-        await verifyPagesRevision({ url: new URL(path, origin).href, expectedDeploymentId: revision, apiBaseUrl: cloud.apiBaseUrl });
+      for (const origin of pagesUrls) {
+        for (const path of PAGES_VERIFICATION_PATHS) {
+          await verifyPagesRevision({ url: new URL(path, origin).href, expectedDeploymentId: revision, apiBaseUrl: cloud.apiBaseUrl });
+        }
+        if (revision === deploymentId && process.env.VITE_AIRSPACE) {
+          const originAirspaceUrl = new URL(`/airspace/${process.env.VITE_AIRSPACE}`, origin).href;
+          await retryProbe('Pages airspace', async () => {
+            if (!await isAirspaceLive(originAirspaceUrl)) throw new Error(`${originAirspaceUrl}/tiles.json is not live`);
+          });
+        }
       }
     },
     restore: async id => {
@@ -704,10 +806,7 @@ export async function runOperation(command: string): Promise<void> {
       return 'unknown' as const;
     }),
     available: required => availableModels({ baseUrl: cloud.apiBaseUrl, required }),
-    deploy: async () => {
-      const airspaceUrl = process.env.VITE_AIRSPACE
-        ? new URL(`/airspace/${process.env.VITE_AIRSPACE}`, pagesUrls.at(-1) ?? pages.url).href
-        : '';
+    deploy: async airspaceUrl => {
       const output = await wrangler([
         'deploy', '--var', `AV_DEPLOYMENT_ID:${deploymentId}`,
         ...(airspaceUrl ? ['--var', `AV_AIRSPACE_URL:${airspaceUrl}`] : [])
