@@ -1,5 +1,6 @@
 import { waitFor } from '~tests/wait-for.js';
-import { routeSampleValues, type RouteSampleValues } from '@av/client';
+import { routeSampleValues, type ForecastRequestSpec, type RouteSampleValues } from '@av/client';
+import type { RouteEstimateResponse } from '@av/contracts/xc-route';
 import { SUPPORT_CUMULUS } from '@av/contracts/layers';
 import { CLIMB_BANDS, climbBandForNet, thermalVelocityForNetClimb } from '@av/contracts/units';
 import { starReasonCode } from '@av/soaring';
@@ -24,7 +25,7 @@ import * as routeParents from '@av/client/route/parent';
 import * as xcClient from '@av/client/xc';
 import { integrateRoute } from '@av/client/route/reading';
 import { createRouteSession } from './route-planner';
-import type { RoutePlanner } from './route-types';
+import type { RouteHost, RoutePlanner } from './route-types';
 
 const HOUR = 3_600_000;
 let win: Window;
@@ -47,10 +48,10 @@ beforeEach(() => {
 });
 afterEach(() => win.happyDOM.close());
 
-function routeContext(store: ReturnType<typeof createPreviewStore>, map: object) {
+function routeContext(store: ReturnType<typeof createPreviewStore>, map: object, request?: RouteHost['request']) {
   return {
     store, aborted: () => false, intent: () => store.view.intent.peek(), state: { routeRun: false },
-    services: { api: { routePack: () => new Promise(() => {}) }, windCache: {}, forecastScheduler: { fetch: () => new Promise(() => {}) } },
+    services: { api: { routePack: () => new Promise(() => {}) }, mapSource: { request }, windCache: {}, forecastScheduler: { fetch: () => new Promise(() => {}) } },
     live: { map, channels: [], camera: { zoneAt: () => ({ timeZone: 'Europe/Paris', fallback: false }) } }
   } as unknown as PreviewContext;
 }
@@ -1495,6 +1496,115 @@ describe('route planner parent warnings and known hazards across pack failures (
       vi.unstubAllGlobals();
     }
   });
+});
+
+describe('XC route suggestions', () => {
+  function openEstimate(buildId: string, distanceKm = 111): RouteEstimateResponse {
+    const origin = { lat: 45, lon: 8, name: 'A', groundM: 600 };
+    const startTime = '2026-03-30T10:00:00.000Z', durationMinutes = Math.round(distanceKm / 28 * 60);
+    return {
+      version: 1, model: 'gfs', buildId, localSolarDate: '2026-03-30', origin,
+      polar: 'pg-sport', trimSpeedKmh: 39,
+      routes: [{
+        mode: 'open', turnpoints: [origin, { lat: 45 + distanceKm / 111, lon: 8, groundM: 600 }],
+        closed: false, distanceKm, xcMultiplier: 1, xcPoints: distanceKm,
+        legShares: [1], legSpeedsKmh: [28],
+        startFrame: 'h10', startTime, durationMinutes, arrivalTime: new Date(Date.parse(startTime) + durationMinutes * 60_000).toISOString(),
+        averageSpeedKmh: 28, cruxClearanceM: 1200, meanClimbMps: 1.8,
+        robustLate30m: true, domainClipped: false
+      }],
+      summary: {
+        recommendedMode: 'open', bestStartFrame: 'h10', bestBearingDeg: 0, unflyableReason: null,
+        maxOpenKm: distanceKm, maxFaiTriangleKm: 0, maxFlatTriangleKm: 0, maxOutAndReturnKm: 0
+      }
+    };
+  }
+
+  function suggestionSession(fromDevice = false) {
+    const build = makeBuild('gfs', '2026-03-30T00:00:00Z', 24, '20260330T000000Z-00000000-0000-4000-8000-000000000001');
+    build.manifest.expiresAt = '2099-01-01T00:00:00.000Z';
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    store.writer.forecast({ build: { ...build, fromDevice }, selectedFrame: 'h15', timeZone: 'Europe/Paris' });
+    const map = { ...mockMap(root), getCenter: () => ({ lat: 45, lng: 8 }) };
+    let respond!: (r: Response) => void;
+    const pending = new Promise<Response>(resolve => { respond = resolve; });
+    const request = vi.fn((spec: ForecastRequestSpec) => ({
+      response: spec.priority === 'foreground' ? pending : Promise.resolve(Response.json(openEstimate(build.manifest.buildId))),
+      settled: Promise.resolve(), promote() {}, cancel() {}
+    }));
+    const ctx = routeContext(store, map, request);
+    const selectFrame = vi.fn(), hint = vi.fn();
+    const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+      root, hint, snap: () => null, launch: () => null,
+      selectFrame, openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+    });
+    session.fromPoint({ lat: 45, lon: 8, name: 'A', altitude: 0 });
+    const planner = ctx.live.channels[0] as unknown as RoutePlanner;
+    const button = (selector: string) => host.querySelector<HTMLButtonElement>(selector)!;
+    const settled = (km: number) => waitFor(() => {
+      expect(button('.route-suggest-pill[data-mode=open]')?.textContent).toContain(`${km} km`);
+      expect(host.querySelector('.route-suggest-bar')?.hasAttribute('aria-busy')).toBe(false);
+      expect(button('[title="Suggest XC route"]').disabled).toBe(false);
+    });
+    const suggest = async () => {
+      await settled(111);
+      button('.route-suggest-btn').click();
+      await waitFor(() => expect(host.querySelector('.route-suggest-bar[aria-busy=true]')).not.toBeNull());
+      const spec = request.mock.calls.find(([r]) => r.priority === 'foreground')![0];
+      expect(spec.url).toContain(`/runs/${build.manifest.buildId}/route-estimate?`);
+      expect(Object.fromEntries(new URL(spec.url).searchParams)).toEqual({
+        lat: '45.00000', lon: '8.00000', time: '2026-03-30T15:00:00.000Z', polar: 'pg-sport', ground: '0'
+      });
+      return spec.init!.signal!;
+    };
+    const finish = () => respond(Response.json(openEstimate(build.manifest.buildId, 222)));
+    return { build, store, session, planner, selectFrame, hint, request, button, settled, suggest, respond, finish };
+  }
+
+  it.each([
+    ['Air', {}], ['Ground', { routeLegSpeeds: [18] }], ['Ground', { routeLaunchDwellS: 1800 }]
+  ] as const)('keeps an effective %s edit during a delayed Suggest with %j, then allows a manual pick and Undo', async (mode, schedule) => {
+    const { session, planner, selectFrame, button, settled, suggest, finish } = suggestionSession();
+    const routeAt = '2026-03-30T15:00:00.000Z', routeSpeed = 33;
+    try {
+      session.restore(session.encoded(), false, { routeAt, routeSpeed, routeSpeedMode: 'ground', ...schedule });
+      const before = planner.points();
+      const signal = await suggest();
+      button(`[aria-label="Speed mode"] button:${mode === 'Air' ? 'first' : 'last'}-child`).click();
+      const edited = { routeAt, routeSpeed, routeSpeedMode: mode.toLowerCase() };
+      expect(session.briefing()).toEqual(edited);
+      expect(signal.aborted).toBe(false);
+      finish();
+      await settled(222);
+      expect(session.briefing()).toEqual(edited);
+      expect(planner.points()).toEqual(before);
+      expect(selectFrame).not.toHaveBeenCalled();
+      expect(host.querySelector('#route-strip')?.getAttribute('data-sheet')).toBe('half');
+      expect(button('[aria-label="Undo"]').disabled).toBe(true);
+
+      button('.route-suggest-pill[data-mode=open]').click();
+      expect(planner.points().at(-1)).toMatchObject({ lat: 47, lon: 8 });
+      expect(selectFrame).toHaveBeenCalledWith('h10');
+      await waitFor(() => expect(button('[aria-label="Undo"]').disabled).toBe(false));
+      button('[aria-label="Undo"]').click();
+      expect(session.briefing()).toEqual(edited);
+      expect(planner.points()).toEqual(before);
+      expect(selectFrame).toHaveBeenLastCalledWith('h15');
+    } finally { session.restore(null, false); }
+  });
+
+  it('keeps the explicit Suggest pending when Ground is already selected without a schedule', async () => {
+    const { session, planner, selectFrame, button, settled, suggest, finish } = suggestionSession();
+    try {
+      session.restore(session.encoded(), false, { routeSpeed: 33, routeSpeedMode: 'ground' });
+      await suggest();
+      button('[aria-label="Speed mode"] button:last-child').click();
+      finish();
+      await settled(222);
+      expect(planner.points().at(-1)).toMatchObject({ lat: 47, lon: 8 });
+      expect(selectFrame).toHaveBeenCalledWith('h10');
+    } finally { session.restore(null, false); }
+  });
 
   it('holds auto-apply on open, clears stale suggestions on launch move, isolates wing vs speed overrides, and restores full state on Undo', async () => {
     const initial = makeBuild('gfs', '2026-03-30T00:00:00Z', 24, '20260330T000000Z-00000000-0000-4000-8000-000000000001');
@@ -1509,27 +1619,7 @@ describe('route planner parent warnings and known hazards across pack failures (
     });
     const A = { lat: 45, lon: 8, name: 'A' }, B = { lat: 45, lon: 10, name: 'B' }, finish = { lat: 46, lon: 8 };
     const api = vi.spyOn(xcClient, 'fetchRouteEstimate').mockImplementation(async (_opts, _b, q) => {
-      if (q.lon === 8) {
-        return {
-          version: 1,
-          model: 'gfs', buildId: initial.manifest.buildId, localSolarDate: '2026-03-30',
-          origin: { lat: 45, lon: 8, name: 'A', groundM: 600 },
-          polar: 'pg-sport', trimSpeedKmh: 39,
-          routes: [{
-            mode: 'open', turnpoints: [{ lat: 45, lon: 8, name: 'A', groundM: 600 }, { lat: 46, lon: 8, groundM: 600 }],
-            closed: false, distanceKm: 111, xcMultiplier: 1, xcPoints: 111,
-            legShares: [1], legSpeedsKmh: [28],
-            startFrame: 'h10', startTime: '2026-03-30T10:00:00.000Z',
-            arrivalTime: '2026-03-30T13:58:00.000Z', durationMinutes: 238,
-            averageSpeedKmh: 28, cruxClearanceM: 1200, meanClimbMps: 1.8,
-            robustLate30m: true, domainClipped: false
-          }],
-          summary: {
-            recommendedMode: 'open', bestStartFrame: 'h10', bestBearingDeg: 0, unflyableReason: null,
-            maxOpenKm: 111, maxFaiTriangleKm: 0, maxFlatTriangleKm: 0, maxOutAndReturnKm: 0
-          }
-        };
-      }
+      if (q.lon === 8) return openEstimate(initial.manifest.buildId);
       throw new Error('unavailable');
     });
 

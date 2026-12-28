@@ -463,6 +463,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     },
     speedMode(nextMode: SpeedMode) {
       if (nextMode === speedMode.peek() && scheduledLegSpeedsMps.peek() === null && scheduledLaunchDwellS.peek() === 0) return;
+      pendingAutoApply = false;
       clearSchedule();
       speedMode.value = nextMode;
       writeStored(SPEED_MODE_KEY, nextMode);
