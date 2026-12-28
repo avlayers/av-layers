@@ -77,9 +77,30 @@ owns paths, rate limits and OpenAPI metadata. The
 tiles and places field tiles for the map and MCP. Each caller owns its cache
 and how it handles missing data.
 
-The API and archive share point sampling in [forecast](../packages/forecast/README.md).
-Route suggestions load [client/xc](../packages/client/src/client-xc.ts) on demand.
-[XC](../packages/xc/README.md) owns the reach solver and task search.
+### Choosing weather inputs
+
+Start with the pinned build and the information the caller needs. Match
+the grid, hours, units, status flags and sampling rule before reusing a
+copy. [Contracts](../packages/contracts/README.md) own shared formats and
+grid rules. Keep forecast decisions in the domain package and storage I/O
+in the app that serves or publishes the data.
+
+| Caller needs | Entry point | Source and limits |
+| --- | --- | --- |
+| Map tiles or a multi-hour download | [Map reads](../apps/api/src/wind-data.ts) and [series](../apps/api/src/wind-series.ts) | The series copy rearranges published map chunks by hour. Native wind still comes from frames. |
+| Point values, profiles or launch weather | [Forecast](../packages/forecast/README.md) and [sampling rules](../packages/contracts/src/sample-reduction.ts) | Sample and profile shards preserve their own grids and levels. [Profiles](../apps/api/src/profile.ts) also consult fine terrain. The [launch file](operations.md#launch-file) precomputes a subset for named sites. |
+| Weather along a route | [Route packs](../packages/contracts/src/route-pack.ts) via [the client](../packages/client/src/client-api.ts) | The [API](../apps/api/src/route-pack.ts) reads sample shards by block and day. Version 2 preserves native categorical donors on a fine grid. |
+| XC reach or suggested tasks | [Client XC](../packages/client/src/client-xc.ts) on demand and [XC lattice](../packages/xc/src/lattice.ts) | Reach and suggestions use the same weather reduction. The [estimate](../apps/api/src/xc-estimate.ts) can use compact inputs, eligible series chunks or frames. |
+
+The [compact XC cells](../packages/xc/src/route-inputs.ts) preserve the
+inputs to that reduction. Pooled extrema and two wind levels cannot recover
+individual sample cells or a vertical profile. Both front ends can draw
+the suggested task from one estimate. Detailed preview weather still needs
+the route packs.
+
+The [weather ownership review](https://github.com/avlayers/av-layers/issues/1606)
+tracks differences in build admission, route pack validation, donor choice
+and copy retention.
 
 ## Configuration and calculations
 
@@ -129,10 +150,11 @@ in each build manifest. See [science](science.md) for equations.
 - **Publication**: [apps/batch](../apps/batch/README.md) verifies all objects
   and receipts, commits the model's latest-build pointer with compare-and-swap
   under per-environment/model concurrency locks, and verifies live API serving
-  ([operations](operations.md)). After publication, separate workflows build
-  the [download series](operations.md#series-copy) and
-  [launch file](operations.md#launch-file) and drain the
-  [archive](operations.md#forecast-archive).
+  ([operations](operations.md)). After publication, the
+  [series workflow](../.github/workflows/forecast-series.yml) builds the
+  [download series](operations.md#series-copy), [launch file](operations.md#launch-file),
+  [XC reach and compact inputs](operations.md#xc-file). A separate workflow
+  drains the [archive](operations.md#forecast-archive).
 
 ## Terrain preparation
 

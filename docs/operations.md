@@ -148,10 +148,15 @@ After a committed forecast uploads `forecast-published-{model}`,
 read up to 12 hours per tile in one range
 ([wind-series.ts](../packages/contracts/src/wind-series.ts);
 `GET .../series/pack?order=plane` streams one plane across the window). It
-verifies digests, writes `index.json` last, and prunes older copies beyond the
-copied build and the newest other retained ID. `series/` sits outside the
-`builds/` bucket lock and has no R2 lifecycle expiry, so this workflow is what
-removes old copies.
+verifies digests and writes `index.json` last.
+
+The [series job](../apps/batch/src/wind-series.ts) rereads the pointer before
+pruning. When latest stays the same, the ending pointer protects the copied
+build, latest and the newest retained ID other than the copied build.
+If latest changes, the job protects the starting set plus the new latest
+and its newest other retained ID. If the pointer disappears, it skips
+pruning. `series/` sits outside the `builds/` bucket lock and has no R2
+lifecycle expiry.
 
 ```sh
 gh workflow run forecast-series.yml --ref main -f environment=production -f model=gfs
@@ -214,9 +219,12 @@ the grid, horizon, fields, terrain and strides against the contract.
 a time on disk (up to 3.40 GB on current grids). Immutable parts precede
 `index.bin`. The XC file and inputs resume independently. A retry of
 `forecast-series.yml` for a retained build can complete a missing copy.
-Pruning removes the index first and follows the series retention policy.
-The maintenance report counts unfinished parts. After retiring a model,
-remove its prefix with the other optional files.
+Pruning removes the index first. The XC job protects the requested build,
+the latest and the newest other retained build at both pointer reads.
+When the pointer changes, the [series job](#series-copy) can keep a
+different set. The maintenance total includes unfinished parts without
+distinguishing them from indexed copies. See the [open retention work](architecture.md#choosing-weather-inputs).
+After retiring a model, remove its prefix with the other optional files.
 
 The API uses `AV_ROUTE_WEATHER=*` for all models. Set a comma-separated
 list for a partial rollout or clear it to restore the hourly and frame
