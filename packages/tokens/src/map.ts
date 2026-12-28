@@ -14,11 +14,14 @@ export interface Stroke {
   readonly halo: string;
   readonly haloWidth: number;
 }
-/** Diagonal lines over an area without data. */
+/** Diagonal lines over an area without data, or cross-hatched with a halo for XC hazards. */
 export interface Hatching {
   readonly color: string;
   readonly width: number;
   readonly gap: number;
+  readonly cross?: true;
+  readonly halo?: string;
+  readonly haloWidth?: number;
 }
 /** Text with a halo. */
 export interface Lettering {
@@ -108,6 +111,15 @@ export const drawn = {
   /** The coloured layer. A scale can set its own. */
   layer: { opacity: 0.8 },
   noData: { color: fade(light['no-data'], 0.6), width: 1.6, gap: 8 } satisfies Hatching,
+  xcHazard: {
+    color: fade(light.no, 0.78),
+    width: 1.3,
+    gap: 14,
+    cross: true,
+    halo: fade(WHITE, 0.65),
+    haloWidth: 2.6
+  } satisfies Hatching,
+  xcCourse: { color: WHITE, width: 2.1, halo: fade(NAVY, 0.85), haloWidth: 4.4 } satisfies Stroke,
   verdict: { ok: light.plan, care: light.care, no: light.no, unknown: '#8494a8' },
   cloud: { fill: fade(WHITE, 0.96), edge: '#8fa3b8', width: 1.3, shadow: fade(NAVY, 0.16) },
   rain: {

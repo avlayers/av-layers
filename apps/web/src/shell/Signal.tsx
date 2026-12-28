@@ -8,8 +8,9 @@ import { forecastPlace } from '../core/bars.ts';
 import { clockNow, dayText, momentText, msOf, nowT } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
 import { extentAt, runAt, weekOf } from '../core/forecast.ts';
-import { S } from '../core/state.ts';
+import { S, shownLayer } from '../core/state.ts';
 import { dayOf, hourOf } from '../core/time.ts';
+import { layerReading } from '../map/fields.ts';
 import { isScreenLoading } from '../map/loading.ts';
 import { drawnOverlays, OVERLAY_INFO, overlayLack } from '../map/overlays.ts';
 
@@ -80,6 +81,21 @@ const mapOver = (day: number): Status => ({
   label: `No map after ${dayText(day)}`
 });
 
+/** Honest XC status when the main forecast is fine: preparing, unavailable offline, failed, or coarse overview. */
+function xcStatus(): Status | null {
+  if (shownLayer() !== 'xc') return null;
+  const reading = layerReading('xc');
+  if (reading.state === 'blank') {
+    if (reading.preparing) return { icon: 'clock', from: 'XC', label: 'Preparing XC for this run' };
+    if (reading.why === 'offline') return { icon: 'nosignal', from: 'XC', label: 'XC unavailable offline' };
+    if (reading.why === 'failed') return { icon: 'off', from: 'XC', label: 'XC not loaded' };
+    return null;
+  }
+  if (reading.state === 'ready' && reading.value.approximate && reading.rest?.state === 'blank')
+    return { icon: 'off', from: '≈ XC', label: 'Showing coarse XC overview' };
+  return null;
+}
+
 /** What is wrong with the forecast of the place; null if nothing is. */
 function statusOf(at: LatLon | null, lack: Reading<never> | null, zone: Reading<never> | null): Status | null {
   if (zone?.state === 'blank') return WRONG_TIMES;
@@ -91,7 +107,7 @@ function statusOf(at: LatLon | null, lack: Reading<never> | null, zone: Reading<
   if (run.isStored)
     return { icon: 'nosignal', from: ageText(run), label: `Saved forecast from ${momentText(run.cycle)}` };
   const lastDay = lastMapDay(at);
-  return lastDay === null ? doubt(run, lack) : mapOver(lastDay);
+  return (lastDay === null ? doubt(run, lack) : mapOver(lastDay)) ?? xcStatus();
 }
 interface Lost {
   readonly icon: IconName;

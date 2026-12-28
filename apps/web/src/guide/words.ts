@@ -276,6 +276,7 @@ export const LAYER: Readonly<Record<Colour, Entry>> = {
     `Wind {height ${RIDGE.above}} AGL, {climb ${RIDGE.sink}} sink rate subtracted. No colour: lee, strong wind, stable air, night. Validated at one site`
   ],
   vertical: ['Warm: rising. Brown: sinking', 'Grid-cell mean: convergence, terrain, wave. Thermals not resolved'],
+  xc: ['Reachable XC distance from launch, open or closed triangle', 'Arrows: best open course'],
   speed: [
     'At the altitude of the slider',
     `Amber and red: at the surface by your limits, above it from {wind ${ALOFT.care}} and {wind ${ALOFT.no}}`
@@ -292,6 +293,7 @@ export const LAYER: Readonly<Record<Colour, Entry>> = {
   ]
 };
 export const HATCHED: Entry = ['No data, or wind altitude below the ground'];
+export const XC_HAZARD: Entry = ['XC hazard: strong wind, gusts, rain or storm'];
 export const MEETING: Entry = ['Winds meet near the ground: rising air', 'Not with GFS'];
 export const WIND = {
   numbers: 'Value at that point',

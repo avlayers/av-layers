@@ -3,18 +3,19 @@ import { latLon, xy, type LatLon } from '@av/pilot';
 import { missedMoment, missedText, showMoment } from '../core/clock.ts';
 import type { Linked } from '../core/link/index.ts';
 import { openPage, openPane } from '../core/navigation.ts';
-import { isSameLine, keepRoute, keptRoute, openRoute } from '../core/routes.ts';
+import { clearSchedule, isSameLine, keepRoute, keptRoute, openRoute } from '../core/routes.ts';
 import { toast } from '../core/run.ts';
 import { assign, NEW_MAP, ownSpeed, S, type GlideSettings } from '../core/state.ts';
 import { PLACE_SCALE, requestPlace } from './open.ts';
 
-function followMap({ camera, theme, model, layer, height, above, map }: Linked): void {
+function followMap({ camera, theme, model, layer, xc, height, above, map }: Linked): void {
   if (camera) {
     [S.map.x, S.map.y] = camera.at;
     S.map.k = camera.k;
   }
   if (theme) S.theme = theme;
   if (model !== undefined) S.model = model;
+  if (xc) S.xc = { ...S.xc, ...xc };
   if (layer) assign(S.map, { layer, hidesLayer: false });
   if (height) S.map.height = height;
   if (above !== null) {
@@ -34,8 +35,16 @@ function followRoute({ points, ...linked }: NonNullable<Linked['route']>): void 
   const own = ownSpeed(S);
   const { overGround } = linked;
   const speed = linked.speed ?? own.speed;
-  const isOwn = overGround === own.overGround && isNear(speed, own.speed);
+  const isOwn = overGround === own.overGround && isNear(speed, own.speed) && !linked.legSpeeds;
   S.route = { ...S.route, points, overGround, speed, own: isOwn ? null : own };
+  clearSchedule(S.route);
+  if (linked.legSpeeds && linked.start !== null) {
+    assign(S.route, {
+      legSpeeds: linked.legSpeeds,
+      launchDwellS: linked.launchDwellS,
+      scheduledStartMs: linked.start
+    });
+  }
   openRoute();
 }
 function centreOn({ lat, lon }: LatLon): void {

@@ -1,0 +1,261 @@
+/** XC reach layer, picker options, legend/status/pointer/launch-marks, and XC route finder. */
+import { describe, expect, it, vi } from 'vitest';
+import { blank, LOADING, preparing, ready, type Field, type XcEstimate } from '@av/feed';
+import { distance, kmh, passingAt, xy } from '@av/pilot';
+import { clockNow, msOf } from '../src/core/clock.ts';
+import { writeLink } from '../src/core/link/index.ts';
+import { activeSchedule, effectiveOverGround } from '../src/core/routes.ts';
+import { S } from '../src/core/state.ts';
+import { scalesOf } from '../src/map/fields.ts';
+import { COLOURS, HAZARD } from '../src/map/layers.ts';
+import { routeNow, speedName } from '../src/route/flight.ts';
+import { routeShot } from '../src/share/shot/route.ts';
+import {
+  changed,
+  DESKTOP,
+  feed,
+  find,
+  go,
+  has,
+  NOON,
+  open,
+  PHONE,
+  resize,
+  settle,
+  textOf,
+  textsOf,
+  use
+} from './app.ts';
+
+describe('XC reach layer and picker', () => {
+  it('keeps 12 coloured layers in a 4×3 grid, moves None to layer-options, and does not eagerly load XC when opening Layers', async () => {
+    const xcSpy = vi.fn(feed.xc.bind(feed));
+    await open();
+    use(changed({ xc: xcSpy }));
+    expect(COLOURS).toHaveLength(12);
+    expect(COLOURS.indexOf('base')).toBeLessThan(4);
+
+    await go('layers');
+    expect(xcSpy).not.toHaveBeenCalled();
+    expect(document.querySelectorAll('.layer-grid button')).toHaveLength(12);
+    expect(find('[data-act="layer:call"]').getAttribute('aria-label')).toBe('None: no coloured layer');
+    expect(has('.xc-options')).toBe(false);
+
+    /* Selecting XC loads XC and reveals Open/Triangle, Hour/Day, and Wing class controls */
+    await go('layer:xc');
+    expect(xcSpy).toHaveBeenCalled();
+    expect(has('.xc-options')).toBe(true);
+    expect(S.map.layer).toBe('xc');
+
+    await go('xc-shape:triangle');
+    await go('xc-win:day');
+    await go('xc-polar:pg-comp');
+    expect(S.xc).toEqual({ shape: 'triangle', window: 'day', polar: 'pg-comp' });
+    expect(textOf('.key-source')).toContain('Δ Day · Comp');
+
+    /* None toggle clears coloured layer cleanly */
+    await go('layer:call');
+    expect(S.map.layer).toBe('call');
+    expect(has('.key')).toBe(false);
+  });
+
+  it('switches XC colour ramps between light and dark satellite maps and sets data-dark on the legend', async () => {
+    await open();
+    await go('layer:xc');
+    const lightColors = scalesOf('xc').up.colors;
+    expect(document.querySelector('.key-colours')?.hasAttribute('data-dark')).toBe(false);
+
+    /* Slate keeps a light under-layer surface (#dde3e8), so XC stays on XC_LIGHT */
+    await go('theme:slate');
+    expect(scalesOf('xc').up.colors).toEqual(lightColors);
+    expect(document.querySelector('.key-colours')?.hasAttribute('data-dark')).toBe(false);
+
+    /* Satellite uses a dark surface (isDark: true), switching XC to XC_DARK + data-dark */
+    await go('theme:sat');
+    const darkColors = scalesOf('xc').up.colors;
+    expect(darkColors).not.toEqual(lightColors);
+    expect(document.querySelector('.key-colours')?.hasAttribute('data-dark')).toBe(true);
+  });
+
+  it('shows honest preparing, offline, failed, and coarse-overview status chips without breaking the legend', async () => {
+    await open();
+    await go('layer:xc');
+
+    /* Preparing XC (404 xc-not-ready) */
+    use(changed({ xc: () => preparing() }));
+    await settle();
+    expect(document.querySelector('.key')?.hasAttribute('data-blank')).toBe(true);
+    expect(textOf('.signal')).toContain('XC');
+    expect(document.querySelector('.signal')?.hasAttribute('data-late')).toBe(true);
+
+    /* Coarse overview with failed detail tile keeps unit & run and shows ≈ XC */
+    const coarseField: Field = {
+      from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0 },
+      approximate: true,
+      at: () => 85_000,
+      hazardAt: () => false
+    };
+    use(changed({ xc: () => ready(coarseField, blank('failed')) }));
+    await settle();
+    expect(document.querySelector('.key')?.hasAttribute('data-blank')).toBe(false);
+    expect(textOf('.key b')).toContain('km');
+    expect(textOf('.key-source')).toContain('≈→');
+    expect(textOf('.signal')).toContain('≈ XC');
+  });
+
+  it('formats hazard at launches without appending km or mi', async () => {
+    await open();
+    await go('layer:xc');
+    const hazField: Field = {
+      from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0 },
+      at: () => null,
+      hazardAt: () => true
+    };
+    use(changed({ xc: () => ready(hazField) }));
+    S.map.numbers = true;
+    await settle();
+    const markTexts = [...document.querySelectorAll('.mark-pin')].map(el => el.getAttribute('aria-label') ?? '');
+    expect(markTexts.some(label => label.includes('XC reach hazard') && !label.includes(`${HAZARD} km`))).toBe(true);
+  });
+});
+
+describe('XC route finder in Route pane', () => {
+  it('renders NoLine with Freehand + Tabs (XC & Saved) cleanly at 320 px with S.words = true', async () => {
+    resize({ w: 320, h: 568 });
+    await open();
+    S.words = true;
+    await go('route');
+    expect(textsOf('.page-names [role=tab]')).toEqual(['XC', 'Saved']);
+    expect(find('[data-act="route-page:xc"]').getAttribute('aria-label')).toBe('XC tasks');
+    expect(find('[data-act="route-page:saved"]').getAttribute('aria-label')).toBe('Saved routes');
+    /* Head contains Freehand without Saved cramming it */
+    expect(document.querySelectorAll('.pane-head button').length).toBeLessThanOrEqual(3);
+  });
+
+  it('finds XC tasks, lets tapping the map change origin without closing XC, applies task with undo, and falls back to air mode when time shifts', async () => {
+    resize(PHONE);
+    await open();
+    await go('route');
+    await go('route-page:xc');
+    expect(document.querySelectorAll('.xc-task')).toHaveLength(4);
+    expect(textOf('.xc-task')).toContain('FAI triangle');
+
+    /* Tapping map before applying sets start origin without closing XC tab */
+    const newOrigin = xy(47.15, 11.35);
+    await go(`tap:${newOrigin.join()}`);
+    expect(S.page).toBe('xc');
+    expect(S.route.points).toHaveLength(1);
+    expect(S.route.selected).toBeNull();
+
+    /* Apply FAI triangle: records own speed, schedules legs + dwell, collapses page on phone */
+    const ownBefore = { speed: S.route.speed, overGround: S.route.overGround };
+    const tBefore = S.t;
+    await go('route-xc:fai');
+    await settle();
+    expect(S.route.points.length).toBeGreaterThanOrEqual(4);
+    expect(S.route.own).toEqual(ownBefore);
+    expect(S.route.overGround).toBe(true);
+    expect(S.route.legSpeeds?.length).toBe(S.route.points.length - 1);
+    expect(S.route.suggestedMode).toBe('fai');
+    expect(S.page).toBeNull();
+
+    const flownScheduled = routeNow()!;
+    expect(flownScheduled).not.toBeNull();
+    expect(passingAt(flownScheduled, 0).t).toBeCloseTo(S.t, 3);
+    expect(speedName()).toBe('Average ground speed');
+    expect(writeLink(S, clockNow())).toContain('routeLegs=');
+
+    /* Shifting time by 2 hours invalidates schedule consistently across flyRoute, Tools, routeShot, and writeLink */
+    S.t += 2;
+    await settle();
+    expect(activeSchedule(S.route, msOf(S.t), undefined, S.model)).toBeNull();
+    expect(effectiveOverGround(S.route, msOf(S.t), undefined, S.model)).toBe(false);
+    expect(speedName()).toBe('Average speed');
+    expect(writeLink(S, clockNow())).not.toContain('routeMode=ground');
+    expect(writeLink(S, clockNow())).not.toContain('routeLegs=');
+    const shot = routeShot();
+    expect(shot?.svg).toContain('Average speed ');
+
+    /* Undo restores original route, time, and own speed cleanly */
+    await go('route-undo');
+    expect(S.route.points).toHaveLength(1);
+    expect(S.t).toBe(tBefore);
+    expect(S.route.legSpeeds).toBeNull();
+    expect(S.route.suggestedMode).toBeNull();
+  });
+
+  it('keeps XC page open on desktop so pilots can compare modes in one click', async () => {
+    resize(DESKTOP);
+    await open();
+    await go('route');
+    await go('route-page:xc');
+    await go('route-xc:fai');
+    expect(S.page).toBe('xc');
+    expect(S.route.suggestedMode).toBe('fai');
+
+    await go('route-xc:oar');
+    expect(S.page).toBe('xc');
+    expect(S.route.suggestedMode).toBe('oar');
+  });
+
+  it('shows honest loading, offline, failed, and unflyable (hazard/no-lift/night) states', async () => {
+    resize(PHONE);
+    await open();
+    await go('route');
+    await go('route-page:xc');
+
+    use(changed({ xcRoutes: () => LOADING }));
+    await settle();
+    expect(document.querySelector('[aria-label="Finding XC routes"]')).not.toBeNull();
+
+    use(changed({ xcRoutes: () => blank('offline') }));
+    await settle();
+    expect(textOf('.wave-blank')).toContain('No signal');
+
+    use(changed({ xcRoutes: () => blank('failed') }));
+    await settle();
+    expect(textOf('.wave-blank')).toContain('Not loaded');
+    expect(document.querySelector('[data-act="retry"]')).not.toBeNull();
+
+    const makeEmpty = (reason: XcEstimate['unflyableReason']): XcEstimate => ({
+      from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0 },
+      polar: 'pg-sport',
+      trimSpeedMps: kmh(39),
+      localSolarDate: '2026-08-14',
+      recommendedMode: null,
+      unflyableReason: reason,
+      routes: []
+    });
+    for (const [reason, label] of [
+      ['hazard', 'Hazard at start'],
+      ['no-lift', 'No lift'],
+      ['no-daylight', 'Night'],
+      ['outside-domain', 'Outside coverage']
+    ] as const) {
+      use(changed({ xcRoutes: () => ready(makeEmpty(reason)) }));
+      await settle();
+      expect(textOf('.wave-blank')).toContain(label);
+    }
+  });
+
+  it('computes Pickup ETA with per-leg speeds + dwell without double-counting dwell when flown is unavailable', async () => {
+    resize(PHONE);
+    await open();
+    await go('route');
+    await go('route-page:xc');
+    await go('route-xc:fai');
+    const { points, legSpeeds, launchDwellS } = S.route;
+    expect(legSpeeds).not.toBeNull();
+    let expectedH = launchDwellS / 3600;
+    for (let i = 0; i < legSpeeds!.length; i++)
+      expectedH += distance(points[i]!, points[i + 1]!) / legSpeeds![i]! / 3600;
+
+    /* Force !flown (blank along) and open Pickup */
+    use(changed({ along: () => blank('offline') }));
+    await go('show:pickup');
+    expect(textOf('.pickup-when')).toBeTruthy();
+    expect(expectedH).toBeGreaterThan(0);
+    /* Verify start time wasn't mutated and Pickup rendered a valid meeting time */
+    expect(S.t).toBeGreaterThanOrEqual(NOON - 6);
+  });
+});

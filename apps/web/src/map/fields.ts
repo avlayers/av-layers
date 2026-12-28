@@ -19,8 +19,9 @@ import { fullHour, msOf } from '../core/clock.ts';
 import { chosen, dataVersion, viewFeed } from '../core/feed.ts';
 import { beforeDraw } from '../core/run.ts';
 import { S, shownLayer } from '../core/state.ts';
-import { viewArea, viewBox, viewScale, type Area } from '../core/view.ts';
-import { LAYERS, type Colour } from './layers.ts';
+import { nearestHour } from '../core/time.ts';
+import { isSurfaceDark, viewArea, viewBox, viewScale, type Area } from '../core/view.ts';
+import { HAZARD, LAYERS, type Colour } from './layers.ts';
 import { mapHour, mapMoment } from './tools.ts';
 
 /** Distance between two samples of the colours and of the storms, px. The feed gets it, so that nothing is lost between them. */
@@ -28,6 +29,10 @@ const SAMPLES = 12;
 export const sampleStep = ({ view }: Stage): number => gridStep(view.k, SAMPLES);
 /** Changes when data arrives, or with another model or reference of altitudes. */
 const dataKey = (): string => `${S.model ?? ''}|${S.above}|${dataVersion()}`;
+/** Active XC options as part of a cache key. */
+export const xcKey = (): string => `${S.xc.shape}|${S.xc.window}|${S.xc.polar}`;
+/** Single integer hour used everywhere for XC evaluation (no cross-hour blending). */
+export const xcHour = (): number => (S.xc.window === 'day' ? Math.floor(mapHour()) : nearestHour(mapMoment()));
 /** The height of the wind, as part of a key. */
 export function heightKey(): string {
   const { height } = S.map;
@@ -64,23 +69,25 @@ const speedOf = perObject((wind: WindAt): ValueAt => (x, y) => {
   return blow && Math.hypot(...blow);
 });
 const speedField = perObject(({ at, from }: WindField): Field => ({ at: speedOf(at), from }));
-/** A field of the feed, or the wind speed. */
-type Values = 'speed' | FieldId;
+/** A field of the feed, XC reach, or the wind speed. */
+type Values = 'speed' | 'xc' | FieldId;
 /** Values at a full hour. The top of the lift is above the ground while altitudes are AGL. */
 export function layerAt(id: Values, t: number, area = viewArea()): Reading<Field> {
   if (id === 'speed') return mapReading(windField(t, area), speedField);
+  if (id === 'xc')
+    return fields.of(`xc|${xcKey()}|${t}|${keyOf(area)}`, () => viewFeed().xc(S.xc, msOf(t), area.box, chosen()));
   return fieldAt(id === 'top' && S.above ? 'rise' : id, t, area);
 }
 /** The scale of `vertical` stays the one of the last field while another hour loads, m/s. */
 let strongest = 1;
 /** The colours of a layer, and those for values below zero. */
-export function scalesOf(id: Colour): { readonly up: Scale; readonly down: Scale | null } {
-  strongest = valueOf(layerAt(id, mapHour()))?.strongest ?? strongest;
+export function scalesOf(id: Colour, isDark = isSurfaceDark()): { readonly up: Scale; readonly down: Scale | null } {
+  strongest = valueOf(layerReading(id))?.strongest ?? strongest;
   const { scale, below } = LAYERS[id];
-  return { up: scale(strongest), down: below?.(strongest) ?? null };
+  return { up: scale(strongest, isDark), down: below?.(strongest) ?? null };
 }
 /** The values of a layer at the current time, or why it has none. */
-export const layerReading = (id: Colour): Reading<Field> => layerAt(id, mapHour());
+export const layerReading = (id: Colour): Reading<Field> => layerAt(id, id === 'xc' ? xcHour() : mapHour());
 export const windReading = (t = mapHour()): Reading<WindField> => windField(t);
 export const linesReading = (id: LineId, t = mapHour()): Reading<Lines> =>
   viewFeed().lines(id, fullHour(t), viewBox(), chosen());
@@ -117,6 +124,7 @@ export const windNow = (): WindAt | null =>
 const values = new Cache<Colour, ValueAt>(Object.keys(LAYERS).length);
 /** The values of a layer at the current moment, SI units. The same function for the same values. */
 export function valueReader(id: Colour): ValueAt | null {
+  if (id === 'xc') return valueOf(layerAt('xc', xcHour()))?.at ?? null;
   if (id !== 'speed') return atMoment(values, id, hour => layerAt(id, hour), mix);
   const wind = windNow();
   return wind && speedOf(wind);
@@ -128,6 +136,15 @@ export function textReader(id: Colour): (assessment: Assessment, spot: Spot) => 
   /* the wind at a launch is not the one 10 m above the ground of the model */
   if (id === 'speed' && S.map.height.kind === 'surface')
     return ({ facts }) => (facts?.wind ? step(facts.wind.speed) : null);
+  if (id === 'xc') {
+    const field = valueOf(layerAt('xc', xcHour()));
+    return (_, spot) => {
+      if (!field) return null;
+      if (field.hazardAt?.(...spot.at)) return HAZARD;
+      const value = field.at(...spot.at);
+      return value == null ? null : (info.format ?? step)(value);
+    };
+  }
   const read = valueReader(id);
   return (_, spot) => {
     const value = read?.(...spot.at) ?? null;

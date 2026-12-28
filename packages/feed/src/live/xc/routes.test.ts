@@ -1,0 +1,161 @@
+/** Live `/route-estimate` XC task reader tests. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, createPreparationBudget, type ApiClient } from '@av/client';
+import type { RouteEstimateResponse } from '@av/contracts/xc-route';
+import { xy } from '@av/pilot';
+import { buildOf, CYCLE, firstHours, HOUR, NO_STORAGE, NOW, PLACE } from '../../../test/served.ts';
+import { clockAt } from '../../clock.ts';
+import { valueOf } from '../../reading.ts';
+import { RequestCache } from '../requests.ts';
+import { createRuns } from '../runs/index.ts';
+import { createXcRoutes } from './routes.ts';
+import type { XcServer } from './tiles.ts';
+
+const fetchRouteEstimate = vi.fn();
+vi.mock('@av/client/xc', () => ({
+  fetchRouteEstimate: (...args: unknown[]) => fetchRouteEstimate(...args) as unknown
+}));
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  fetchRouteEstimate.mockReset();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const CLOCK = clockAt('Europe/Vienna', NOW);
+
+function harness(online = true) {
+  const build = buildOf({ model: 'icon-d2', id: 'd2-1', cycle: CYCLE, hours: firstHours(48) });
+  const api = {
+    catalog: async () => [{ model: 'icon-d2', available: true, bounds: [-180, -90, 180, 90], nominalDxMeters: 2200 }],
+    latest: async () => build,
+    sample: async () => ({ frames: [{ layers: { 'sfc-temp-c': { status: 'ok', value: 20 } } }] }),
+    isWithdrawn: () => false
+  } as unknown as ApiClient;
+  const requests = new RequestCache();
+  const runs = createRuns(api, requests, () => NOW, NO_STORAGE);
+  const server: XcServer = {
+    baseUrl: 'https://example.test',
+    request: vi.fn() as unknown as XcServer['request'],
+    budget: createPreparationBudget(16 * 1024 * 1024),
+    now: () => Date.now(),
+    requestTimeoutMs: 10_000
+  };
+  let isOnline = online;
+  const routes = createXcRoutes({ server, requests, runs, clockOf: () => CLOCK, isOnline: () => isOnline });
+  return {
+    build,
+    routes,
+    requests,
+    setOnline: (v: boolean) => {
+      isOnline = v;
+    }
+  };
+}
+
+const sampleResponse = (t0: number): RouteEstimateResponse => ({
+  version: 1,
+  model: 'icon-d2',
+  buildId: 'd2-1',
+  origin: { lat: PLACE.lat, lon: PLACE.lon, groundM: 1200 },
+  localSolarDate: '2026-07-15',
+  polar: 'pg-sport',
+  trimSpeedKmh: 39,
+  routes: [
+    {
+      mode: 'fai',
+      closed: true,
+      startFrame: 'f001',
+      durationMinutes: 180,
+      distanceKm: 72.4,
+      xcMultiplier: 1.4,
+      xcPoints: 101.4,
+      legShares: [0.34, 0.33, 0.33],
+      legSpeedsKmh: [21.6, 28.8, 25.2],
+      launchDwellSeconds: 600,
+      startTime: new Date(t0).toISOString(),
+      arrivalTime: new Date(t0 + 3 * HOUR).toISOString(),
+      averageSpeedKmh: 24.1,
+      cruxClearanceM: 500,
+      meanClimbMps: 2.1,
+      robustLate30m: true,
+      domainClipped: false,
+      turnpoints: [
+        { lat: PLACE.lat + 0.001, lon: PLACE.lon + 0.001, name: 'Launch' },
+        { lat: PLACE.lat + 0.1, lon: PLACE.lon + 0.1 },
+        { lat: PLACE.lat + 0.1, lon: PLACE.lon - 0.1 },
+        { lat: PLACE.lat + 0.001, lon: PLACE.lon + 0.001, name: 'Launch' }
+      ]
+    }
+  ],
+  summary: {
+    maxOpenKm: 90,
+    maxFaiTriangleKm: 72.4,
+    maxFlatTriangleKm: 64,
+    maxOutAndReturnKm: 58,
+    recommendedMode: 'fai',
+    bestStartFrame: 'f001',
+    bestBearingDeg: 90,
+    unflyableReason: null
+  }
+});
+
+describe('live XC route estimates', () => {
+  it('debounces with DELAY_MS, converts to SI units, and anchors origin/closing turnpoints', async () => {
+    const h = harness();
+    const t0 = Date.parse(h.build.manifest.frames[0]!.validTime);
+    fetchRouteEstimate.mockResolvedValue(sampleResponse(t0));
+    const origin = { ...PLACE, alt: 1200 };
+
+    for (let i = 0; i < 3; i++) {
+      h.routes(origin, t0, 'pg-sport', { model: null });
+      await vi.advanceTimersByTimeAsync(50);
+    }
+    const est = valueOf(h.routes(origin, t0, 'pg-sport', { model: null }))!;
+    expect(fetchRouteEstimate).toHaveBeenCalledTimes(1);
+    expect(est.polar).toBe('pg-sport');
+    const task = est.routes[0]!;
+    expect(task.metres).toBeCloseTo(72_400, 1);
+    expect(task.launchDwellS).toBe(600);
+    expect(task.legSpeeds?.map(v => Math.round(v * 100) / 100)).toEqual([6, 8, 7]);
+    expect(task.turnpoints[0]!.at).toEqual(xy(origin.lat, origin.lon));
+    expect(task.turnpoints[3]!.at).toEqual(xy(origin.lat, origin.lon));
+
+    h.routes(origin, t0 + HOUR, 'pg-sport', { model: null });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(fetchRouteEstimate).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(fetchRouteEstimate).toHaveBeenCalledTimes(2);
+  });
+
+  it('maps 404 outside-domain and 409 product-unavailable cleanly and recovers offline on retry', async () => {
+    const h = harness(false);
+    const t0 = Date.parse(h.build.manifest.frames[0]!.validTime);
+    const origin = { ...PLACE, alt: 1200 };
+
+    for (let i = 0; i < 3; i++) {
+      h.routes(origin, t0, 'pg-sport', { model: null });
+      await vi.advanceTimersByTimeAsync(50);
+    }
+    await vi.advanceTimersByTimeAsync(500);
+    expect(h.routes(origin, t0, 'pg-sport', { model: null })).toEqual({ state: 'blank', why: 'offline' });
+
+    h.setOnline(true);
+    fetchRouteEstimate.mockRejectedValueOnce(new ApiError(404, 'outside-domain', 'outside'));
+    h.requests.retry();
+    h.routes(origin, t0, 'pg-sport', { model: null });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(h.routes(origin, t0, 'pg-sport', { model: null })).toEqual({ state: 'blank', why: 'outside' });
+
+    fetchRouteEstimate.mockRejectedValueOnce(new ApiError(409, 'product-unavailable', 'no-xc'));
+    h.routes(origin, t0 + HOUR, 'pg-sport', { model: null });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(h.routes(origin, t0 + HOUR, 'pg-sport', { model: null })).toEqual({
+      state: 'blank',
+      why: 'unserved',
+      gap: 'layer'
+    });
+  });
+});

@@ -6,7 +6,7 @@ import { representative } from '../core/bars.ts';
 import { openPlace, S, shownLayer } from '../core/state.ts';
 import { textReader } from './fields.ts';
 import type { Shown } from './launches.ts';
-import { LAYERS, NOTHING, noteOf, withUnit } from './layers.ts';
+import { HAZARD, LAYERS, NOTHING, noteOf, withUnit } from './layers.ts';
 
 /** Pixels per unit: up to the first one marks are dots, from the second one on saved launches have names, from the third one on all. */
 const DOTS_TO = 0.5;
@@ -39,7 +39,10 @@ function valueReader(): (shown: Shown) => string | null {
 const isBlank = ({ assessment: { facts, call } }: Shown): boolean => facts === null && !call.waiting;
 function textsOf({ spot, assessment: { call } }: Shown, value: string | null, isChosen: boolean) {
   const layer = shownLayer();
-  const ofLayer = layer && value !== null ? [`${LAYERS[layer].name} ${withUnit(layer, value)}`] : [];
+  const ofLayer =
+    layer && value !== null
+      ? [value === HAZARD ? `${LAYERS[layer].name} hazard` : `${LAYERS[layer].name} ${withUnit(layer, value)}`]
+      : [];
   return {
     value: S.map.numbers ? value : null,
     note: isChosen && layer && value !== null && value !== NOTHING ? noteOf(layer, value) : null,

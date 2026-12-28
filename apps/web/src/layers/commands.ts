@@ -6,7 +6,7 @@ import { feed } from '../core/feed.ts';
 import { define, named } from '../core/run.ts';
 import { assign, middle, OPACITY, OVERLAYS, S, type LayerId } from '../core/state.ts';
 import { choose } from '../core/store/borrowed.ts';
-import { MAIN, COLOURS, type Colour } from '../map/layers.ts';
+import { COLOURS, type Colour } from '../map/layers.ts';
 import { mapStyles } from '../map/photo.ts';
 import { turnHeights } from './height.ts';
 
@@ -33,7 +33,7 @@ let drawnLand = plainLand;
 define({
   /** Opens and closes the picker. */
   layers: () => assign(S, { isPicking: !S.isPicking, more: null }),
-  layer: id => show(named(MAIN, id)),
+  layer: id => show(named([...COLOURS, 'call'], id)),
   'next-layer'(by) {
     /* without a layer it starts at the first or the last one */
     const from = S.map.layer === 'call' ? COLOURS.at(Number(by) > 0 ? -1 : 0)! : S.map.layer;

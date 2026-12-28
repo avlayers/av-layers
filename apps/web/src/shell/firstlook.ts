@@ -26,7 +26,7 @@ function hasLaunch(): boolean {
 }
 function hasMap(): boolean {
   const layer = shownLayer();
-  if (layer && layerReading(layer).state === 'loading') return false;
+  if (layer && layer !== 'xc' && layerReading(layer).state === 'loading') return false;
   const all = viewFeed().launches(viewBox());
   const shown = launchesInView();
   /* a launch that waits for its terrain does not count: the land loads after this and needs the same tiles */

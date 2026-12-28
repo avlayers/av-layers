@@ -24,3 +24,13 @@ it('draws lines at the same places for neighbours', () => {
   expect(new Set([...endsOver([3, 5, 43, 45]), ...endsOver([43, 5, 71, 45], [17, 45, 71, 61])])).toEqual(new Set([0]));
   expect(endsOver()).toEqual([]);
 });
+it('draws cross-hatching with a halo when configured', () => {
+  const { c, ink } = recordingCanvas();
+  hatch(c, [[0, 0, 30, 30]], { color: '#b3261e', width: 1.6, gap: 10, cross: true, halo: '#ffffff', haloWidth: 3.6 });
+  expect(ink.length).toBeGreaterThanOrEqual(2);
+  expect(ink.some(({ color, width }) => color === '#ffffff' && width === 3.6)).toBe(true);
+  expect(ink.some(({ color, width }) => color === '#b3261e' && width === 1.6)).toBe(true);
+  const segs = ink.at(-1)!.points;
+  /* both +45° (x + y constant) and -45° (x - y constant) diagonals present */
+  expect(segs.length).toBeGreaterThan(12);
+});

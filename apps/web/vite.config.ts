@@ -71,9 +71,14 @@ export default defineConfig(({ command, mode }) => ({
     preloadFirstLook(loadEnv(mode, process.cwd(), 'AV_API_BASE')['AV_API_BASE']),
     /* slightly above the current size: enough for a fix, too little for another library */
     browserBundleBudget({
-      entry: 96_000,
-      firstForecast: 516_000,
-      lazy: 169_500,
+      entry: 99_500,
+      firstForecast: 519_000,
+      lazy: 173_000,
+      features: [
+        { entry: /\/packages\/feed\/src\/live\/xc\/index\.ts$/, label: 'XC feed', limit: 7_500 },
+        { entry: /\/apps\/web\/src\/map\/xc\.ts$/, label: 'XC map', limit: 1_500 },
+        { entry: /\/apps\/web\/src\/route\/XcFinder\.tsx$/, label: 'XC finder', limit: 3_000 }
+      ],
       firstForecastModules: new RegExp(`/(?:${[...FIRST_LOOK, LAND].join('|').replaceAll('.', '\\.')})$`),
       worker: { file: MAP_WORKER, limit: 150_000 },
       css: { entry: 18_000, firstForecast: 18_000, lazy: 0 }

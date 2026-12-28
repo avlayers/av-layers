@@ -203,6 +203,14 @@
     overflow: hidden;
     border-radius: var(--wm-radius-md);
   }
+  .guide-hazard-box {
+    fill: var(--wm-under-layer);
+  }
+  .guide-hazard-lines {
+    fill: none;
+    stroke: var(--wm-no);
+    stroke-width: 1.6;
+  }
   .guide-number {
     display: inline-flex;
     align-items: baseline;

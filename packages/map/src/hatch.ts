@@ -19,7 +19,11 @@ export function cellsWhere(
   return cells;
 }
 /** Diagonal lines over some rectangles, in px. Their places do not depend on the rectangles, so neighbours have the same lines. */
-export function hatch(c: CanvasRenderingContext2D, areas: readonly Rect[], { color, width, gap }: Hatching): void {
+export function hatch(
+  c: CanvasRenderingContext2D,
+  areas: readonly Rect[],
+  { color, width, gap, cross, halo, haloWidth }: Hatching
+): void {
   if (!areas.length) return;
   const [left, top] = [0, 1].map(i => Math.min(...areas.map(area => area[i]!))) as [number, number];
   const [right, bottom] = [2, 3].map(i => Math.max(...areas.map(area => area[i]!))) as [number, number];
@@ -31,6 +35,17 @@ export function hatch(c: CanvasRenderingContext2D, areas: readonly Rect[], { col
   for (let sum = Math.ceil((left + top) / gap) * gap; sum < right + bottom; sum += gap) {
     c.moveTo(sum - top, top);
     c.lineTo(sum - bottom, bottom);
+  }
+  if (cross) {
+    for (let diff = Math.ceil((left - bottom) / gap) * gap; diff < right - top; diff += gap) {
+      c.moveTo(diff + top, top);
+      c.lineTo(diff + bottom, bottom);
+    }
+  }
+  if (halo && haloWidth) {
+    c.strokeStyle = halo;
+    c.lineWidth = haloWidth;
+    c.stroke();
   }
   c.strokeStyle = color;
   c.lineWidth = width;

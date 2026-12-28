@@ -16,5 +16,6 @@ export const NOTHING_THERE: Lack = { icon: 'help', name: NO_DATA };
 /** Null for data that are there or loading. */
 export const whyMissing = (of: Reading<unknown> | null): Lack | null => {
   if (of?.state !== 'blank') return null;
+  if (of.preparing) return { icon: 'clock', name: 'Preparing XC' };
   return isOffline(of) ? REASONS.offline : NOTHING_THERE;
 };

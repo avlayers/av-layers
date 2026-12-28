@@ -1,0 +1,221 @@
+/**
+ * Precomputed 4-polar XC reach tiles (`0/0/0` overview + `5/x/y` detail) over `@av/client/xc`:
+ * - Zero HTTP requests when scrubbing hours or toggling `Open / Triangle`, `Hour / Day`, or `Club / Sport / Comp / HG`.
+ * - Progressive coarse-to-fine compositing bounded to 6 detail tiles under `PreparationBudget`, with 30 s `xc-not-ready` retry.
+ */
+import {
+  ApiError,
+  type ForecastRequestHandle,
+  type ForecastRequestSpec,
+  type PinnedBuild,
+  type PreparationBudget,
+  type PreparationLease
+} from '@av/client';
+import { fetchXcTile } from '@av/client/xc';
+import { normalizeLon } from '@av/contracts/geometry';
+import { XC_DETAIL_ZOOM, XC_OVERVIEW_ZOOM, xcTileAddr, xcTileBounds } from '@av/contracts/xc-file';
+import { latLon, WORLD, type Box, type LatLon } from '@av/pilot';
+import { Cache } from '@av/sky/cache';
+import { clamp, HOUR_MS } from '@av/sky/math';
+import type { Clock } from '../../clock.ts';
+import type { Choice, Field, Run, XcOptions } from '../../feed.ts';
+import { blank, preparing, ready, worstLack, type Blank, type Reading } from '../../reading.ts';
+import { createFrameResolver, EVICTABLE_KINDS } from '../mapframe.ts';
+import type { RequestCache } from '../requests.ts';
+import type { Runs } from '../runs/index.ts';
+import { evalTileAt, prepareTile, tileBytes, type PreparedTile, type Sampled } from './eval.ts';
+
+const MAX_DETAIL_TILES = 6;
+/** Mercator viewport span (deg) at or below which `z=5` detail tiles load (~zoom 5.5+). */
+const DETAIL_MAX_SPAN_DEG = 45;
+const DETAIL_SIDE = 1 << XC_DETAIL_ZOOM;
+const SCRATCH: Sampled = { status: 'outside', km: 0, bearingDeg: null, peakMs: null };
+
+export interface XcServer {
+  readonly baseUrl: string;
+  readonly request: (spec: ForecastRequestSpec) => ForecastRequestHandle;
+  readonly budget: PreparationBudget;
+  readonly now: () => number;
+  readonly requestTimeoutMs: number;
+}
+export interface XcTilesOptions {
+  readonly server: XcServer;
+  readonly requests: RequestCache;
+  readonly runs: Runs;
+  readonly clockOf: (place: LatLon) => Clock;
+  readonly isOnline: () => boolean;
+}
+
+/** Detail tile addresses (`(x << 8) | y` at `z=5`) overlapping Mercator `box`, closest to viewport center first. */
+function visibleDetailAddrs(box: Box, available: ReadonlySet<number>): readonly number[] {
+  if (!available.size) return [];
+  const [x0, y0, x1, y1] = box;
+  if (Math.min(x1 - x0, y1 - y0) / 1024 > DETAIL_MAX_SPAN_DEG) return [];
+  const tileUnits = WORLD / DETAIL_SIDE;
+  const ty0 = clamp(Math.floor(y0 / tileUnits), 0, DETAIL_SIDE - 1);
+  const ty1 = clamp(Math.floor(y1 / tileUnits), 0, DETAIL_SIDE - 1);
+  const txStart = Math.floor(x0 / tileUnits);
+  const txEnd = Math.min(txStart + DETAIL_SIDE - 1, Math.floor(x1 / tileUnits));
+  const mid = latLon([(x0 + x1) / 2, (y0 + y1) / 2]);
+  const cosLat = Math.max(0.15, Math.cos((mid.lat * Math.PI) / 180));
+  const found: [number, number][] = [];
+  for (let ty = ty0; ty <= ty1; ty++) {
+    for (let txRaw = txStart; txRaw <= txEnd; txRaw++) {
+      const tx = ((txRaw % DETAIL_SIDE) + DETAIL_SIDE) % DETAIL_SIDE;
+      const addr = (tx << 8) | ty;
+      if (!available.has(addr)) continue;
+      const [w, s, e, n] = xcTileBounds(XC_DETAIL_ZOOM, tx, ty);
+      let dLon = normalizeLon((w + e) * 0.5 - mid.lon);
+      if (dLon > 180) dLon -= 360;
+      const dx = dLon * cosLat;
+      const dy = (s + n) * 0.5 - mid.lat;
+      found.push([addr, dx * dx + dy * dy]);
+    }
+  }
+  return found
+    .sort((a, b) => a[1] - b[1] || a[0] - b[0])
+    .slice(0, MAX_DETAIL_TILES)
+    .map(([addr]) => addr);
+}
+
+interface FieldSpec {
+  readonly from: Run;
+  readonly overview: PreparedTile;
+  readonly details: ReadonlyMap<number, PreparedTile>;
+  readonly approximate: boolean;
+  readonly frameId: string;
+  readonly ms: number;
+  readonly options: XcOptions;
+}
+
+function buildField({ from, overview, details, approximate, frameId, ms, options }: FieldSpec): Field {
+  const sample = (x: number, y: number, needMeta: boolean): Sampled => {
+    const { lat, lon } = latLon([x, y]);
+    const src = details.get(xcTileAddr(lat, normalizeLon(lon))) ?? overview;
+    return evalTileAt(src, lat, lon, { frameId, refMs: ms, options, needMeta }, SCRATCH);
+  };
+  return {
+    from,
+    approximate,
+    at(x, y) {
+      const s = sample(x, y, false);
+      if (s.status === 'outside' || s.status === 'unavailable') return undefined;
+      if (s.status !== 'valid' || s.km <= 0) return null;
+      return s.km * 1000;
+    },
+    hazardAt: (x, y) => sample(x, y, false).status === 'hazard',
+    bearingAt(x, y) {
+      const s = sample(x, y, true);
+      return s.status === 'valid' ? s.bearingDeg : null;
+    },
+    peakAt(x, y) {
+      if (options.window !== 'day') return null;
+      const s = sample(x, y, true);
+      return s.status === 'valid' ? s.peakMs : null;
+    }
+  };
+}
+
+interface TileReq {
+  readonly build: PinnedBuild;
+  readonly z: number;
+  readonly x: number;
+  readonly y: number;
+  readonly kind: 'xc-overview' | 'xc-detail';
+  readonly key: string;
+  readonly max: number;
+}
+
+function reserveTile(
+  server: XcServer,
+  requests: RequestCache,
+  bytes: number,
+  priority: 'foreground' | 'background'
+): PreparationLease | null {
+  const first = server.budget.reserve('xc-tiles', bytes, priority);
+  if (first) return first;
+  requests.clearHidden(EVICTABLE_KINDS);
+  return server.budget.reserve('xc-tiles', bytes, priority);
+}
+
+export function createXcTiles({ server, requests, runs, clockOf, isOnline }: XcTilesOptions) {
+  const { viewAt } = createFrameResolver({ runs, clockOf });
+  const clientOpts = {
+    baseUrl: server.baseUrl,
+    request: server.request,
+    now: server.now,
+    requestTimeoutMs: server.requestTimeoutMs
+  };
+  const fields = new Cache<string, Field>(24);
+
+  function readTile({ build, z, x, y, kind, key, max }: TileReq): Reading<PreparedTile> {
+    const priority = kind === 'xc-overview' ? 'foreground' : 'background';
+    return requests.read<PreparedTile>(
+      kind,
+      key,
+      async (signal): Promise<PreparedTile | Blank> => {
+        if (!isOnline()) return blank('offline');
+        try {
+          const tile = await fetchXcTile(clientOpts, build, { z, x, y, priority, signal });
+          if (signal.aborted) return blank('failed');
+          const lease = reserveTile(server, requests, tileBytes(tile), priority);
+          return lease ? prepareTile(tile, build, lease) : blank('failed');
+        } catch (error) {
+          if (signal.aborted) throw error;
+          if (error instanceof ApiError && error.status === 404) {
+            if (error.code === 'xc-not-ready') return preparing();
+            if (error.code === 'no-xc') return blank('outside');
+          }
+          throw error;
+        }
+      },
+      { max, release: ({ lease }) => lease.release() }
+    );
+  }
+
+  return (options: XcOptions, ms: number, box: Box, choice: Choice): Reading<Field> => {
+    const seen = viewAt(box, ms, choice);
+    if (seen.state !== 'ready') return seen;
+    const { frame } = seen.value;
+    if (frame.run.isStored) return blank('offline');
+    const { build } = frame.run;
+    const { buildId } = build.manifest;
+
+    const ovReading = readTile({ build, z: XC_OVERVIEW_ZOOM, x: 0, y: 0, kind: 'xc-overview', key: buildId, max: 4 });
+    if (ovReading.state !== 'ready') return ovReading;
+    const overview = ovReading.value;
+
+    const wanted = visibleDetailAddrs(box, overview.detailSet);
+    const details = new Map<number, PreparedTile>();
+    const lacks: (Reading<never> | null)[] = [];
+    for (const addr of wanted) {
+      const r = readTile({
+        build,
+        z: XC_DETAIL_ZOOM,
+        x: addr >> 8,
+        y: addr & 255,
+        kind: 'xc-detail',
+        key: `${buildId}|${addr}`,
+        max: MAX_DETAIL_TILES
+      });
+      if (r.state === 'ready') details.set(addr, r.value);
+      else lacks.push(r);
+    }
+    const approximate = wanted.length > 0 && details.size < wanted.length;
+    const frameId = frame.moment.now.id;
+    const timeKey = options.window === 'day' ? `d:${Math.floor(ms / HOUR_MS)}` : `h:${frameId}`;
+    const fieldKey = [
+      buildId,
+      [...details.keys()].sort((a, b) => a - b).join(','),
+      approximate ? 1 : 0,
+      options.shape,
+      options.window,
+      options.polar,
+      timeKey
+    ].join('|');
+    const field = fields.of(fieldKey, () =>
+      buildField({ from: frame.run, overview, details, approximate, frameId, ms, options })
+    );
+    return ready(field, worstLack(lacks));
+  };
+}

@@ -4,6 +4,7 @@ import {
   boxOf,
   flyRoute,
   GROUND_CELL,
+  latLon,
   lengthOf,
   NO_CALL,
   passingAt,
@@ -25,9 +26,10 @@ import { assessAt } from '../core/assessment.ts';
 import { fullHour, msOf } from '../core/clock.ts';
 import { countryOf } from '../core/country.ts';
 import { chosen, dataVersion, feed } from '../core/feed.ts';
+import { runAt } from '../core/forecast.ts';
 import { callWithout, isOffline } from '../core/lack.ts';
 import { limitsKey, limitsNow } from '../core/limits.ts';
-import { lineKey } from '../core/routes.ts';
+import { activeSchedule, effectiveOverGround, lineKey } from '../core/routes.ts';
 import { timeOf } from '../core/navigation.ts';
 import { S } from '../core/state.ts';
 import { dayOf, weatherTime } from '../core/time.ts';
@@ -35,7 +37,10 @@ import { launchOfTurnpoint } from '../core/placeat.ts';
 import { slopeAt } from '../places/slope.ts';
 
 /** The start of the open route. */
-const startNow = (): number => timeOf('route');
+export const startNow = (): number => timeOf('route');
+/** Whether ground speed applies to the current route at `start` (falls back to airspeed if a scheduled XC route is viewed at another time/run). */
+export const overGroundNow = (points = S.route.points, start = startNow()): boolean =>
+  effectiveOverGround(S.route, msOf(start), points[0] ? runAt(latLon(points[0]), start) : null, S.model);
 /** Margin around a line that is loaded, world units. */
 const MARGIN = 60;
 export const reliefOf = (points: readonly Pos[], grid = GROUND_CELL): Reading<Relief> =>
@@ -68,9 +73,27 @@ function startCall(at: Pos, t: number, relief: Relief): Settled | undefined {
 
 /** What a flight depends on apart from its start and the data. The weather between the profiles is loaded for the open day only. */
 export const flightKey = (points: readonly Pos[]): string => {
-  const { speed, overGround, isDragged } = S.route;
+  const { speed, overGround, isDragged, legSpeeds, launchDwellS, scheduledStartMs, scheduledRun, scheduledPolar } =
+    S.route;
   const { ratio, speed: own, sink } = S.wing;
-  const settings = [speed.toFixed(2), overGround, isDragged, ratio, own.toFixed(2), sink, S.model, limitsKey()];
+  const sched = [
+    legSpeeds?.map(v => v.toFixed(2)).join(',') ?? '',
+    launchDwellS,
+    scheduledStartMs ?? '',
+    scheduledRun ? `${scheduledRun.model}:${scheduledRun.cycle}` : '',
+    scheduledPolar ?? ''
+  ];
+  const settings = [
+    speed.toFixed(2),
+    overGround,
+    isDragged,
+    ...sched,
+    ratio,
+    own.toFixed(2),
+    sink,
+    S.model,
+    limitsKey()
+  ];
   return [lineKey(points), ...settings, dayOf(startNow())].join('|');
 };
 const flights = new Cache<string, Flight>(300);
@@ -83,8 +106,26 @@ export function flight(points: readonly Pos[], start: number): Flight | null {
     const launch = relief && startCall(points[0]!, start, relief);
     if (!relief || !air || !launch) return null;
     const country = countryOf(relief, air);
-    const { speed, overGround } = S.route;
-    const options = { speed, overGround, wing: S.wing, limits: limitsNow(), launch, ...zonesOf(points) };
+    const { speed } = S.route;
+    const run = runAt(latLon(points[0]!), start);
+    const startMs = msOf(start);
+    const schedule = activeSchedule(S.route, startMs, run, S.model);
+    const overGround = effectiveOverGround(S.route, startMs, run, S.model);
+    const options = {
+      speed,
+      overGround,
+      ...(schedule
+        ? {
+            legSpeeds: schedule.legSpeeds,
+            launchDwellS: schedule.launchDwellS,
+            polarSpeed: schedule.polarSpeed
+          }
+        : {}),
+      wing: S.wing,
+      limits: limitsNow(),
+      launch,
+      ...zonesOf(points)
+    };
     const flown = flyRoute(points, start, options, country);
     return country.isLoading() ? null : flown;
   });
@@ -143,6 +184,6 @@ export function warningsOn({ worst, stretches }: Flight): readonly RoutePart[] {
   return all.filter((part, i) => all.findIndex(one => wayReason(one) === wayReason(part)) === i);
 }
 /** The name of the speed that is set. */
-export const speedName = (): string => (S.route.overGround ? 'Average ground speed' : 'Average speed');
+export const speedName = (): string => (overGroundNow() ? 'Average ground speed' : 'Average speed');
 /** Time of the landing. */
 export const landsAt = ({ times }: Flight): number => times.at(-1)!;

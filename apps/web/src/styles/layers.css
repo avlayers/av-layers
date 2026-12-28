@@ -46,6 +46,21 @@
     place-items: center;
     font-style: normal;
   }
+  .xc-options {
+    display: grid;
+    gap: var(--wm-space-sm);
+    margin-top: var(--wm-space-md);
+  }
+  .xc-options-row {
+    display: flex;
+    gap: var(--wm-space-sm);
+  }
+  .xc-options-row > :first-child {
+    flex: 1.15;
+  }
+  .xc-options-row > :last-child {
+    flex: 1;
+  }
   .overlay-row {
     container-type: inline-size;
     display: flex;
@@ -104,6 +119,11 @@
     align-items: center;
     gap: var(--wm-space-sm);
     height: 46px;
+  }
+  .layer-options > :first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .layer-options > span {
     flex: 1;

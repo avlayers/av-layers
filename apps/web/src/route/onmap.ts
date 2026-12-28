@@ -1,8 +1,10 @@
 /** The route on the map: its line in the colours of its verdicts, turnpoints to drag, and drawing by hand. */
+import { valueOf } from '@av/feed';
 import { trace, type MapDrag, type Stage } from '@av/map';
 import { between, passingAt, simplified, wayReason, type Flight, type Pos } from '@av/pilot';
 import { drawn } from '@av/tokens';
 import { iconSvg, markSvg } from '@av/ui';
+import { placeNow } from '../core/bars.ts';
 import { format } from '../core/format.ts';
 import { render } from '../core/frames.ts';
 import { selectTurn } from '../core/routes.ts';
@@ -11,7 +13,7 @@ import { S } from '../core/state.ts';
 import { dragWing, wingMark } from '../map/ride.ts';
 import { tool, type Extra } from '../map/tools.ts';
 import { runsOf } from '../paint/runs.ts';
-import { addPlace, addPoint, fromLaunch, hasSelection, pull, remember, settle } from './commands.ts';
+import { addPlace, addPoint, fromLaunch, hasSelection, pull, remember, setStart, settle } from './commands.ts';
 import { selectedPlace, reasonAt, routeNow, wingNow } from './flight.ts';
 import { ride } from './wing.ts';
 
@@ -118,7 +120,8 @@ function turnMark(i: number, flown: Flight | null, wing: Pos | null): Extra {
   const { points, selected } = S.route;
   const time = flown?.times[i];
   const clock = time === undefined ? null : format().clock(time);
-  const base = { id: `turn-${i}`, at: points[i]!, kind: 'turn', act: `route-pick:${i}`, on: selected === i } as const;
+  const act = points.length <= 1 && i === 0 ? null : `route-pick:${i}`;
+  const base = { id: `turn-${i}`, at: points[i]!, kind: 'turn', act, on: selected === i } as const;
   if (i === 0) return { ...base, art: iconSvg('glide', 'sm'), name: 'Start' };
   const isLast = i === points.length - 1;
   const isFree = !wing || pixels(wing, base.at) > AT_WING;
@@ -131,6 +134,22 @@ function turnMark(i: number, flown: Flight | null, wing: Pos | null): Extra {
 }
 function turnMarks(flown: Flight | null): readonly Extra[] {
   const { points } = S.route;
+  if (!points.length && S.page === 'xc') {
+    const place = valueOf(placeNow());
+    return place
+      ? [
+          {
+            id: 'xc-start',
+            at: place.at,
+            kind: 'turn',
+            act: null,
+            on: false,
+            art: iconSvg('glide', 'sm'),
+            name: 'Start'
+          }
+        ]
+      : [];
+  }
   const last = points.length - 1;
   const [start, end] = [points[0], points[last]];
   const isClosed = last > 0 && Math.hypot(end![0] - start![0], end![1] - start![1]) < CLOSED;
@@ -182,6 +201,7 @@ tool('route', {
     /* on a phone a page covers a part of the map, and a tap beside it only closes it; without a line the head asks for the tap */
     if (S.page && hasLine && !isWide()) S.page = null;
     else if (hasSelection()) selectTurn(null);
+    else if (!hasLine && S.page === 'xc') setStart(at);
     else {
       if (!hasLine) S.page = null;
       addPoint(at);

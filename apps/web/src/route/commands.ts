@@ -14,9 +14,20 @@ import {
   type Pos
 } from '@av/pilot';
 import { clamp, minBy, stepped } from '@av/sky/math';
+import { msOf } from '../core/clock.ts';
+import { runAt } from '../core/forecast.ts';
 import { format } from '../core/format.ts';
 import { closeRelief } from '../core/navigation.ts';
-import { isSameLine, keepRoute, keptRoute, openRoute, selectTurn, showLine } from '../core/routes.ts';
+import {
+  clearSchedule,
+  detachSchedule,
+  isSameLine,
+  keepRoute,
+  keptRoute,
+  openRoute,
+  selectTurn,
+  showLine
+} from '../core/routes.ts';
 import { act, define, named, positionIn, toast } from '../core/run.ts';
 import { isWide } from '../core/size.ts';
 import { assign, ownSpeed, ROUTE_PAGES, S, type RouteStep, type SavedRoute } from '../core/state.ts';
@@ -25,7 +36,7 @@ import { launchesInView } from '../map/launches.ts';
 import { nameOfLine } from '../map/near.ts';
 import { requestPlace } from '../places/open.ts';
 import { forgetDays } from './days.ts';
-import { selectedPlace, reliefOf, wingNow } from './flight.ts';
+import { overGroundNow, reliefOf, selectedPlace, startNow, wingNow } from './flight.ts';
 import { moveWing } from './wing.ts';
 
 /** Scale of the map at the start of a glide, px per unit. */
@@ -41,22 +52,86 @@ function lay(points: readonly Pos[], from: Pick<RouteStep, 'points' | 'along'>):
 }
 const MAX_UNDO = 30;
 /** The undo of a message about a route. */
-const UNDO = 'route-undo';
+export const UNDO = 'route-undo';
 /** Stores the current route for undo. A message that offers to undo the step before it goes. */
-export function remember(removed?: SavedRoute): void {
+export function remember(removed?: SavedRoute, extra?: Pick<RouteStep, 't' | 'polar'>): void {
   if (S.message?.undo === UNDO) S.message = null;
-  const { points, along, history } = S.route;
-  S.route.history = [...history, { points, along, ...(removed ? { removed } : {}) }].slice(-MAX_UNDO);
+  const {
+    points,
+    along,
+    speed,
+    overGround,
+    own,
+    legSpeeds,
+    launchDwellS,
+    scheduledStartMs,
+    scheduledRun,
+    scheduledPolar,
+    suggestedMode,
+    history
+  } = S.route;
+  const step: RouteStep = {
+    points,
+    along,
+    speed,
+    overGround,
+    own,
+    legSpeeds,
+    launchDwellS,
+    scheduledStartMs,
+    scheduledRun,
+    scheduledPolar,
+    suggestedMode,
+    ...(extra?.t !== undefined ? { t: extra.t } : {}),
+    ...(extra?.polar !== undefined ? { polar: extra.polar } : {}),
+    ...(removed ? { removed } : {})
+  };
+  S.route.history = [...history, step].slice(-MAX_UNDO);
 }
 /** Takes the last step back. */
 function restore(): RouteStep | undefined {
   const { history } = S.route;
   const before = history.at(-1);
   if (before) {
-    const { points, along } = before;
-    assign(S.route, { points, along, history: history.slice(0, -1), selected: null });
+    const {
+      points,
+      along,
+      speed,
+      overGround,
+      own,
+      legSpeeds,
+      launchDwellS,
+      scheduledStartMs,
+      scheduledRun,
+      scheduledPolar,
+      suggestedMode,
+      t,
+      polar
+    } = before;
+    assign(S.route, {
+      points,
+      along,
+      speed,
+      overGround,
+      own,
+      legSpeeds,
+      launchDwellS,
+      scheduledStartMs,
+      scheduledRun,
+      scheduledPolar,
+      suggestedMode,
+      history: history.slice(0, -1),
+      selected: null
+    });
+    if (t !== undefined) S.t = t;
+    if (polar !== undefined) S.xc = { ...S.xc, polar };
   }
   return before;
+}
+function detachNow(): void {
+  const start = startNow();
+  const run = S.route.points[0] ? runAt(latLon(S.route.points[0]), start) : null;
+  detachSchedule(msOf(start), run, S.model);
 }
 function undo(): void {
   const { removed } = restore() ?? {};
@@ -72,6 +147,7 @@ function change(points: readonly Pos[]): void {
   }
   if (isSameLine(line, S.route.points)) return;
   remember();
+  detachNow();
   lay(line, S.route);
 }
 /** Shows a line while it is dragged, which began with `remember`. */
@@ -92,6 +168,11 @@ export const fromLaunch = ([start, ...rest]: readonly Pos[]): readonly Pos[] =>
   start ? [snapped(start), ...rest] : [];
 export function addPoint(at: Pos): void {
   change([...S.route.points, snapped(at)]);
+  S.route.drawing = false;
+}
+/** Sets the start origin while browsing XC tasks before a full route is laid. */
+export function setStart(at: Pos): void {
+  change([snapped(at)]);
   S.route.drawing = false;
 }
 /** Makes a place a turnpoint: on the leg of the wing, or else at the end. */
@@ -116,15 +197,28 @@ function endLinked(): void {
   assign(S.route, { ...ownSpeed(S), own: null });
 }
 function setRoute(points: readonly Pos[]): void {
-  const isLost = S.route.points.length > 1 && !keptRoute(S.route.points) && !isSameLine(points, S.route.points);
-  endLinked();
-  change(points);
+  const line = withoutRepeats(points);
+  if (!isSendable(line)) {
+    toast('route', `At most ${MAX_POINTS} turnpoints, ${format().distance(MAX_LENGTH_M)}`);
+    return;
+  }
+  const isLost = S.route.points.length > 1 && !keptRoute(S.route.points) && !isSameLine(line, S.route.points);
+  if (!isSameLine(line, S.route.points) || S.route.own || S.route.legSpeeds) {
+    remember();
+    endLinked();
+    clearSchedule();
+    lay(line, S.route);
+  }
   if (isLost) toast('route', 'Route replaced', UNDO);
   S.route.drawing = false;
   forgetDays();
   openRoute();
 }
 export function changeSpeed(steps: number): void {
+  if (S.route.legSpeeds !== null || S.route.suggestedMode !== null) {
+    remember();
+    detachNow();
+  }
   S.route.speed = clamp(stepped(S.route.speed, format().turns.wind, steps), ...ROUTE_SPEEDS);
 }
 /** The line in a command: `x,y;x,y`. */
@@ -171,13 +265,22 @@ define({
   },
   'route-turn': () => change([...S.route.points].reverse()),
   'route-clear'() {
-    endLinked();
-    change([]);
+    if (S.route.points.length || S.route.own || S.route.legSpeeds) {
+      remember();
+      endLinked();
+      clearSchedule();
+      lay([], S.route);
+    }
     selectTurn(null);
     S.page = null;
   },
   'route-ground'() {
-    S.route.overGround = !S.route.overGround;
+    const next = !overGroundNow();
+    if (S.route.legSpeeds !== null || S.route.suggestedMode !== null) {
+      remember();
+      clearSchedule();
+    }
+    S.route.overGround = next;
   },
   'route-speed': by => changeSpeed(Number(by)),
   'route-pick'(index) {

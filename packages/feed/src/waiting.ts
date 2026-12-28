@@ -25,6 +25,8 @@ export const waitingFeed = (): Feed => ({
   finds: ['launch'],
   relief: wait,
   field: wait,
+  xc: wait,
+  xcRoutes: wait,
   wind: wait,
   winds: wait,
   lines: wait,

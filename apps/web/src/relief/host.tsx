@@ -134,6 +134,9 @@ function takeView(world: World): void {
     get isDark() {
       return isDusk || isLandDark();
     },
+    get isSurfaceDark() {
+      return isLandDark();
+    },
     has: at => sight?.has(at) ?? true
   });
   updateLaunches(at => world.ground(...at) !== null);

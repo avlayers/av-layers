@@ -55,3 +55,7 @@ export const verticalThumb: Draw = ({ facts }) => {
   const up = line('rising', 'M20 23V3M13.5 9L20 2.5l6.5 6.5', { faint: !rises(facts?.climb) });
   return HILL + up + line('sinking', 'M41 2V21M34.5 15l6.5 6.5 6.5-6.5');
 };
+export const xcThumb: Draw = ({ facts }) => {
+  const faint = !rises(facts?.climb);
+  return HILL + line('xc', 'M14 27L30 8L46 27Z', { faint });
+};

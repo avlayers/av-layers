@@ -4,7 +4,7 @@ import { isSavingData } from '../core/net.ts';
 import { S, shownLayer } from '../core/state.ts';
 import { barHour, dayOf, firstHour, lastHour, weekDays } from '../core/time.ts';
 import { viewBox } from '../core/view.ts';
-import { heightKey } from './fields.ts';
+import { heightKey, xcKey } from './fields.ts';
 import { isScreenLoading, readMap } from './loading.ts';
 import { drawnOverlays } from './overlays.ts';
 import { mapHour } from './tools.ts';
@@ -33,7 +33,16 @@ export function lookAhead(): void {
   if (isSavingData()) return;
   const next = nextHour(t, step);
   if (next === null) return;
-  const wanted = [...viewBox(), next, S.model, shownLayer(), heightKey(), ...drawnOverlays()].join();
+  const layer = shownLayer();
+  const wanted = [
+    ...viewBox(),
+    next,
+    S.model,
+    layer,
+    layer === 'xc' ? xcKey() : '',
+    heightKey(),
+    ...drawnOverlays()
+  ].join();
   if (wanted !== ahead && (isScreenLoading() || readMap().some(hasFailed))) return;
   ahead = wanted;
   readMap(next);

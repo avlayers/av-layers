@@ -2,8 +2,9 @@
 import type { ComponentType } from 'preact';
 import { valueOf } from '@av/feed';
 import { lengthOf, type Flight } from '@av/pilot';
-import { Fab, IconButton, Sign, Svg } from '@av/ui';
+import { Fab, IconButton, Loading, Sign, Svg } from '@av/ui';
 import { format } from '../core/format.ts';
+import { lazyUntilLoaded, loaded } from '../core/lazy.ts';
 import { keptRoute, selectTurn } from '../core/routes.ts';
 import { isWide } from '../core/size.ts';
 import { ROUTE_PAGES, S, type RoutePage } from '../core/state.ts';
@@ -30,33 +31,55 @@ interface PageProps {
   readonly flown: Flight | null;
   readonly w: number;
 }
+const xcFinder = lazyUntilLoaded(() => import('./XcFinder.tsx').then(({ XcFinder }) => XcFinder));
+const XcPage = () => {
+  const Comp = loaded(xcFinder);
+  return Comp ? (
+    <Comp />
+  ) : (
+    <div class="picture-wait">
+      <Loading label="Finding XC routes" />
+    </div>
+  );
+};
 const LegsPage = ({ flown }: PageProps) => flown && <Legs flown={flown} />;
 const PAGES: Readonly<Record<RoutePage, { readonly name: string; readonly Body: ComponentType<PageProps> }>> = {
   legs: { name: 'Legs', Body: LegsPage },
+  xc: { name: 'XC', Body: XcPage },
   wave: { name: 'Wave', Body: WavePage },
   send: { name: 'Export', Body: Send },
   saved: { name: 'Saved', Body: Saved }
 };
 const TABS = ROUTE_PAGES.map(id => ({ id, name: PAGES[id].name }));
+const NO_LINE_TABS = [
+  { id: 'xc', name: 'XC', label: 'XC tasks' },
+  { id: 'saved', name: 'Saved', label: 'Saved routes' }
+] as const;
 /** Height of the picture where it has room: beside the map, and above a page, px. */
 const HIGH = 220;
 
 function Hint() {
   const { drawing, points } = S.route;
   if (drawing) return <Sign icon="edit" name="Draw the line on the map" />;
-  return <TapHint {...(points.length ? GOAL_HINT : { icon: 'glide', name: 'Tap the map: start' })} />;
+  return (
+    <TapHint {...(points.length && S.page !== 'xc' ? GOAL_HINT : { icon: 'glide', name: 'Tap the map: start' })} />
+  );
 }
-/** Before there is a route: draw one, or open a saved one. */
+/** Before there is a route: find an XC task, draw one, or open a saved one. */
 function NoLine() {
-  const isOpen = S.page === 'saved';
+  const open = S.page === 'xc' || S.page === 'saved' ? S.page : '';
   return (
     <>
       <Head title="Route" sub={<Hint />}>
-        <IconButton act="route-page:saved" icon="star" label="Saved routes" word="Saved" pressed={isOpen} />
         <IconButton act="route-draw" icon="edit" label="Freehand" pressed={S.route.drawing} />
         {S.route.history.length > 0 && <IconButton act="route-undo" icon="undo" label="Undo" />}
       </Head>
-      {isOpen && <Saved />}
+      <Tabs of={NO_LINE_TABS} open={open} act="route-page" />
+      {open && (
+        <section key={open} class="over">
+          {open === 'xc' ? <XcPage /> : <Saved />}
+        </section>
+      )}
     </>
   );
 }

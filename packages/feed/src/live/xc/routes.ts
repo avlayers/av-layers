@@ -1,0 +1,128 @@
+/** On-demand XC task suggestions (`fai`, `flat`, `oar`, `open`) from `/route-estimate`. */
+import { ApiError } from '@av/client';
+import { fetchRouteEstimate } from '@av/client/xc';
+import type { RouteEstimateResponse } from '@av/contracts/xc-route';
+import { xy, type LatLon } from '@av/pilot';
+import type { Clock } from '../../clock.ts';
+import type { Choice, Standing, XcEstimate, XcPolar, XcTask } from '../../feed.ts';
+import { blank, unserved, type Blank, type Reading } from '../../reading.ts';
+import { isShown } from '../mapframe.ts';
+import { DELAY_MS, type RequestCache } from '../requests.ts';
+import { runsWith, type LiveRun, type Runs } from '../runs/index.ts';
+import type { XcServer } from './tiles.ts';
+
+interface XcRoutesOptions {
+  readonly server: XcServer;
+  readonly requests: RequestCache;
+  readonly runs: Runs;
+  readonly clockOf: (place: LatLon) => Clock;
+  readonly isOnline: () => boolean;
+}
+
+const KMH_TO_MPS = 1 / 3.6;
+
+function toEstimate(res: RouteEstimateResponse, run: LiveRun, origin: Standing, polar: XcPolar): XcEstimate {
+  const originPos = xy(origin.lat, origin.lon);
+  const routes: XcTask[] = res.routes.map(route => {
+    const last = route.turnpoints.length - 1;
+    const turnpoints = route.turnpoints.map((tp, i) => {
+      const isOrigin = i === 0 || (route.closed && i === last);
+      return {
+        at: isOrigin ? originPos : xy(tp.lat, tp.lon),
+        ...(tp.name ? { name: tp.name } : {}),
+        ...(tp.groundM !== undefined ? { groundM: tp.groundM } : {})
+      };
+    });
+    const legSpeeds =
+      route.legSpeedsKmh?.length === turnpoints.length - 1
+        ? route.legSpeedsKmh.map(v => Math.max(0.5, v * KMH_TO_MPS))
+        : undefined;
+    const launchDwellS =
+      route.launchDwellSeconds && route.launchDwellSeconds > 0 ? Math.round(route.launchDwellSeconds) : undefined;
+    return {
+      mode: route.mode,
+      closed: route.closed,
+      metres: route.distanceKm * 1000,
+      xcMultiplier: route.xcMultiplier,
+      xcPoints: route.xcPoints,
+      legShares: route.legShares,
+      ...(legSpeeds ? { legSpeeds } : {}),
+      ...(launchDwellS ? { launchDwellS } : {}),
+      startMs: Date.parse(route.startTime),
+      arrivalMs: Date.parse(route.arrivalTime),
+      averageSpeedMps: route.averageSpeedKmh * KMH_TO_MPS,
+      cruxClearanceM: route.cruxClearanceM,
+      meanClimbMps: route.meanClimbMps,
+      robustLate30m: route.robustLate30m,
+      domainClipped: route.domainClipped,
+      turnpoints
+    };
+  });
+  return {
+    from: run,
+    polar: res.polar ?? polar,
+    trimSpeedMps: res.trimSpeedKmh * KMH_TO_MPS,
+    localSolarDate: res.localSolarDate,
+    recommendedMode: res.summary.recommendedMode,
+    unflyableReason: res.summary.unflyableReason,
+    routes
+  };
+}
+
+export function createXcRoutes({ server, requests, runs, clockOf, isOnline }: XcRoutesOptions) {
+  const clientOpts = {
+    baseUrl: server.baseUrl,
+    request: server.request,
+    now: server.now,
+    requestTimeoutMs: server.requestTimeoutMs
+  };
+  return (origin: Standing, ms: number, polar: XcPolar, choice: Choice): Reading<XcEstimate> => {
+    const chain = runs.chain(origin, choice, true);
+    if (chain.state !== 'ready') return chain;
+    const candidates = runsWith(chain.value, ms, clockOf(origin));
+    if (!candidates.length) return blank('outside');
+    const finest = candidates.find(isShown);
+    if (!finest) return unserved('map-days');
+    const { run } = finest;
+    if (run.isStored) return blank('offline');
+    const ground = origin.alt !== undefined && Number.isFinite(origin.alt) ? Math.round(origin.alt) : undefined;
+    const minute = Math.ceil(ms / 60_000);
+    const key = [
+      run.build.manifest.buildId,
+      origin.lat.toFixed(4),
+      origin.lon.toFixed(4),
+      ground ?? '',
+      minute,
+      polar
+    ].join('|');
+
+    return requests.read<XcEstimate>(
+      'xc-routes',
+      key,
+      async (signal): Promise<XcEstimate | Blank> => {
+        if (!isOnline()) return blank('offline');
+        try {
+          const res = await fetchRouteEstimate(clientOpts, run.build, {
+            lat: origin.lat,
+            lon: origin.lon,
+            time: new Date(ms).toISOString(),
+            polar,
+            ...(ground !== undefined ? { ground } : {}),
+            priority: 'foreground',
+            signal
+          });
+          return toEstimate(res, run, origin, polar);
+        } catch (error) {
+          if (signal.aborted) throw error;
+          if (error instanceof ApiError) {
+            if (error.status === 404 && error.code === 'outside-domain') return blank('outside');
+            if (error.status === 400 && error.code === 'invalid-parameter') return blank('outside');
+            if (error.status === 409 && error.code === 'product-unavailable') return unserved('layer');
+          }
+          throw error;
+        }
+      },
+      { max: 12, wait: DELAY_MS }
+    );
+  };
+}

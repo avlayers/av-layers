@@ -1,5 +1,6 @@
 /** One frame of the map, from the bottom up. The open pane adds to it with its tool (tools.ts). */
 import { render as renderInto } from 'preact';
+import { valueOf } from '@av/feed';
 import {
   edges,
   freeAt,
@@ -26,7 +27,7 @@ import { lookAhead } from './ahead.ts';
 import { isFlying } from './camera.ts';
 import { drawColours } from './colours.ts';
 import { coversNow } from './covers.ts';
-import { fieldAt, sampleStep } from './fields.ts';
+import { fieldAt, layerAt, sampleStep, xcHour } from './fields.ts';
 import { drawFlow } from './flow.ts';
 import { placeLaunches } from './launchmarks.ts';
 import { updateLaunches, type Shown } from './launches.ts';
@@ -47,6 +48,7 @@ const RIM = 10;
 const square = (x: number, y: number, half: number): Rect => [x - half, y - half, x + half, y + half];
 
 const onDemand = lazyUntilLoaded(() => import('./ondemand.ts').then(({ ON_DEMAND }) => ON_DEMAND));
+const xcOverlays = lazyUntilLoaded(() => import('./xc.ts').then(({ drawXcOverlays }) => drawXcOverlays));
 const drawingsIf = (isWanted: boolean) => (isWanted ? loaded(onDemand) : null);
 
 /** Styles for what is on the land, and for what is on the coloured layer. */
@@ -63,6 +65,7 @@ function paintSheets(stage: Stage): void {
 
   stage.clear('lines');
   drawNoData(stage);
+  if (layer === 'xc') loaded(xcOverlays)?.(stage, valueOf(layerAt('xc', xcHour())));
   drawAirspace(stage);
   for (const tool of [...toolsBelow(), openTool()]) tool?.under?.(stage);
   drawConvergence(stage);
@@ -125,6 +128,9 @@ export const publishView = (stage: Stage): void =>
       return stage.busy || isFlying();
     },
     get isDark() {
+      return isDarkMap();
+    },
+    get isSurfaceDark() {
       return isDarkMap();
     },
     has: at => isOn(stage, at)

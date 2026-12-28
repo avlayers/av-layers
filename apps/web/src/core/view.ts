@@ -17,6 +17,8 @@ interface Seen extends Area {
   readonly isMoving: boolean;
   /** The land is dark, so texts on it are light. */
   readonly isDark: boolean;
+  /** The painted terrain surface (excluding dusk tint) is dark, for selecting dark/light colour ramps. */
+  readonly isSurfaceDark?: boolean;
   /** Whether a place is on the screen. */
   has(at: Pos): boolean;
 }
@@ -32,6 +34,7 @@ export const isMapCovered = (): boolean => seen.relief !== null;
 export const isMapMoving = (): boolean => S.returnsTo !== null || (now()?.isMoving ?? false);
 export const viewScale = (): number => now()?.scale ?? S.map.k;
 export const isViewDark = (): boolean => now()?.isDark ?? isDarkMap();
+export const isSurfaceDark = (): boolean => now()?.isSurfaceDark ?? now()?.isDark ?? isDarkMap();
 export const viewNorth = (): number => now()?.north ?? 0;
 export const isInView = (at: Pos): boolean => now()?.has(at) ?? false;
 /** Half of the assumed extent before the map is drawn, world units. */

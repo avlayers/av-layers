@@ -222,9 +222,9 @@ function turnpoints({ points, h, x }: Paper): string {
 }
 const SOCK = 0.65;
 /** The launch with its windsock, and the flag at the end. */
-function endsArt({ flight: { stretches }, under, w, y }: Paper): string {
+function endsArt({ flight, under, w, y }: Paper): string {
   const start = y(under[0]!.ground);
-  const { wind } = stretches[0]!;
+  const { wind } = passingAt(flight, 0).stretch;
   return (
     shapes.windsock(LEFT, start, wind && { speed: wind.speed, side: 'front' }, { scale: SOCK }) +
     shapes.launchDot(LEFT, start, 4.2) +

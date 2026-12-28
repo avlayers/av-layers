@@ -80,6 +80,71 @@ export interface Field extends FromRun {
   at(x: number, y: number): number | null | undefined;
   /** The strongest value that the grid of the model can show, if it depends on the grid: for `vertical`. */
   readonly strongest?: number | undefined;
+  /** True where XC reach is blocked by a forecast hazard (strong wind, gusts, rain or storm). */
+  readonly hazardAt?: (x: number, y: number) => boolean;
+  /** Optimal open-distance heading, degrees clockwise from north (0..360); null without one. */
+  readonly bearingAt?: (x: number, y: number) => number | null;
+  /** Epoch ms of the day-peak launch hour at `(x, y)`; null outside day-peak mode. */
+  readonly peakAt?: (x: number, y: number) => number | null;
+  /** True while showing the coarse XC overview over a zoomed-in area whose detail tiles are missing or loading. */
+  readonly approximate?: boolean;
+}
+
+/** XC reach options shared between the XC map layer and the Route XC finder. */
+export type XcShape = 'open' | 'triangle';
+export type XcWindow = 'hour' | 'day';
+export type XcPolar = 'pg-club' | 'pg-sport' | 'pg-comp' | 'hang-glider';
+export type XcMode = 'fai' | 'flat' | 'oar' | 'open';
+export const XC_POLARS_LIST = ['pg-club', 'pg-sport', 'pg-comp', 'hang-glider'] as const satisfies readonly XcPolar[];
+export const XC_MODES_LIST = ['fai', 'flat', 'oar', 'open'] as const satisfies readonly XcMode[];
+/** Speed-bar / cruise cap airspeeds (m/s) aligned with `packages/xc/src/polar.ts` (`47, 53, 60, 82 km/h`). */
+export const XC_POLAR_CAP_MPS: Readonly<Record<XcPolar, number>> = {
+  'pg-club': 47 / 3.6,
+  'pg-sport': 53 / 3.6,
+  'pg-comp': 60 / 3.6,
+  'hang-glider': 82 / 3.6
+};
+export interface XcOptions {
+  readonly shape: XcShape;
+  readonly window: XcWindow;
+  readonly polar: XcPolar;
+}
+interface XcTurnpoint {
+  readonly at: Pos;
+  readonly name?: string | undefined;
+  readonly groundM?: number | null | undefined;
+}
+export interface XcTask {
+  readonly mode: XcMode;
+  readonly closed: boolean;
+  /** Task distance, m. */
+  readonly metres: number;
+  readonly xcMultiplier: number;
+  readonly xcPoints: number;
+  readonly legShares: readonly number[];
+  /** Per-leg achieved ground speeds, m/s (length = turnpoints.length - 1). */
+  readonly legSpeeds?: readonly number[] | undefined;
+  /** Stationary thermal climb-out dwell at launch before Leg 1 cruise begins, s. */
+  readonly launchDwellS?: number | undefined;
+  /** Epoch ms of task start and arrival. */
+  readonly startMs: number;
+  readonly arrivalMs: number;
+  /** Overall average speed including climb-out dwell, m/s. */
+  readonly averageSpeedMps: number;
+  readonly cruxClearanceM: number;
+  readonly meanClimbMps: number;
+  readonly robustLate30m: boolean;
+  readonly domainClipped: boolean;
+  readonly turnpoints: readonly XcTurnpoint[];
+}
+export type XcUnflyable = 'hazard' | 'unavailable' | 'no-lift' | 'outside-domain' | 'no-daylight';
+export interface XcEstimate extends FromRun {
+  readonly polar: XcPolar;
+  readonly trimSpeedMps: number;
+  readonly localSolarDate: string;
+  readonly recommendedMode: XcMode | null;
+  readonly unflyableReason: XcUnflyable | null;
+  readonly routes: readonly XcTask[];
 }
 /** Height of the wind on the map: at the surface, at the top of the lift, or in metres above the sea or the ground. */
 export type WindHeight =
@@ -199,6 +264,10 @@ export interface Feed {
   relief(view: Box, cell: number): Reading<Relief>;
   /** For a map that reads it at places `step` world units apart, 0 for any place. A value stands for the cells around such a place. */
   field(id: FieldId, ms: number, view: Box, choice: Choice, step: number): Reading<Field>;
+  /** Precomputed 4-polar XC reach over a view, in m (with optional hazard/bearing/peak metadata). */
+  xc(options: XcOptions, ms: number, view: Box, choice: Choice): Reading<Field>;
+  /** Suggested XC tasks (`fai`, `flat`, `oar`, `open`) from `origin` starting at or after `ms`. */
+  xcRoutes(origin: Standing, ms: number, polar: XcPolar, choice: Choice): Reading<XcEstimate>;
   /** The same. For places farther apart than the cells of the model it can be the mean of some cells. */
   wind(height: WindHeight, ms: number, view: Box, choice: Choice, step: number): Reading<WindField>;
   winds(ms: number, view: Box, choice: Choice): Reading<AreaWind>;

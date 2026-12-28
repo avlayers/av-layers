@@ -78,7 +78,9 @@ pnpm vitest run --project web-app journeys -u
 | Cloud base over the range? | Glide | 5 | 2 |
 | Which line, and when am I where? | Route | 5 | 1 |
 | How is the air where I will be? | Route | 8 | 1 |
-| Which of my routes works today? | Route | 3 | 1 |
+| Which of my routes works today? | Route: Saved | 3 | 1 |
+| How far can I fly cross-country today? | Layers | 2 | 1 |
+| Which XC task works from here? | Route | 3 | 1 |
 | Is there wave above the route? | Route: Wave | 6 | 1 |
 | How high may I fly here? | Airspace | 3 | 2 |
 | Is there airspace on the way? | Route | 5 | 1 |
@@ -108,16 +110,18 @@ flowchart LR
   s11["Launch: Info"]
   s12["Glide"]
   s13["Route"]
-  s14["Route: Legs"]
-  s15["Route: Wave"]
-  s16["Airspace"]
-  s17["Share"]
-  s18["Shared"]
-  s19["Settings"]
-  s20["Offline"]
-  s21["Offline area"]
-  s22["Route: Export"]
-  s23["Pickup"]
+  s14["Route: Saved"]
+  s15["Route: XC"]
+  s16["Route: Legs"]
+  s17["Route: Wave"]
+  s18["Airspace"]
+  s19["Share"]
+  s20["Shared"]
+  s21["Settings"]
+  s22["Offline"]
+  s23["Offline area"]
+  s24["Route: Export"]
+  s25["Pickup"]
   s0 -->|Launches| s1
   s1 -->|Seegrube| s2
   s0 -->|Elfer on the map| s2
@@ -137,18 +141,22 @@ flowchart LR
   s0 -->|Route planner| s13
   s13 -->|Forecast here| s3
   s9 -->|Back| s13
-  s13 -->|Legs| s14
-  s14 -->|Wave| s15
-  s3 -->|Munich TMA| s16
-  s2 -->|Share| s17
-  s0 -->|Link in a chat| s18
-  s18 -->|Open the map| s2
-  s0 -->|Settings| s19
-  s19 -->|Offline areas| s20
-  s20 -->|Add area| s21
-  s14 -->|Export| s22
-  s13 -->|Share| s17
-  s17 -->|Pickup| s23
+  s13 -->|Saved routes| s14
+  s14 -->|Stubai and back| s13
+  s13 -->|XC tasks| s15
+  s15 -->|FAI triangle| s13
+  s13 -->|Legs| s16
+  s16 -->|Wave| s17
+  s3 -->|Munich TMA| s18
+  s2 -->|Share| s19
+  s0 -->|Link in a chat| s20
+  s20 -->|Open the map| s2
+  s0 -->|Settings| s21
+  s21 -->|Offline areas| s22
+  s22 -->|Add area| s23
+  s16 -->|Export| s24
+  s13 -->|Share| s19
+  s19 -->|Pickup| s25
 ```
 
 ## Outlook
@@ -397,8 +405,27 @@ flowchart LR
 | Tap | Screen | Answer | Changes |
 |---|---|---|---|
 | Route planner | Map › Route |  |  |
-| Saved routes | Map › Route | Every saved route with its length and its verdict |  |
+| Saved routes | Map › Route: Saved | Every saved route with its length and its verdict |  |
 | Stubai and back | Map › Route |  |  |
+
+3 taps, 1 tap back: Map.
+
+### How far can I fly cross-country today?
+
+| Tap | Screen | Answer | Changes |
+|---|---|---|---|
+| Layers | Map › Layers |  |  |
+| XC reach | Map › Layers | Reachable XC distance in colour, with task and wing options | layer xc |
+
+2 taps, 1 tap back: Map.
+
+### Which XC task works from here?
+
+| Tap | Screen | Answer | Changes |
+|---|---|---|---|
+| Route planner | Map › Route |  |  |
+| XC tasks | Map › Route: XC | Suggested FAI, flat, out & return and open tasks |  |
+| FAI triangle | Map › Route | Route profile and per-leg times on the map |  |
 
 3 taps, 1 tap back: Map.
 

@@ -6,15 +6,16 @@ import type { Assessment } from '../core/assessment.ts';
 import { format, heightText } from '../core/format.ts';
 import { limitsNow } from '../core/limits.ts';
 import { S, type LayerId } from '../core/state.ts';
+import { isSurfaceDark } from '../core/view.ts';
 
-export interface LayerInfo {
+interface LayerInfo {
   readonly name: string;
   /** For the picker and the legend, where `name` does not fit. A part of it. */
   readonly short?: string;
   /** Its method is not calibrated yet. */
   readonly isBeta?: true;
   /** `strongest` is that of the field on the map. */
-  readonly scale: (strongest: number) => Scale;
+  readonly scale: (strongest: number, isDark?: boolean) => Scale;
   /** For values below zero. */
   readonly below?: (strongest: number) => Scale;
   readonly unit: () => string;
@@ -35,6 +36,9 @@ export interface LayerInfo {
 export type Colour = Exclude<LayerId, 'call'>;
 /** The text where a layer has no lift or no cloud. */
 export const NOTHING = '–';
+/** Sentinel text for an XC hazard cell (no unit appended). */
+export const HAZARD = 'Hazard';
+const MILE = 1609.344;
 
 /** A scale in shares of a value, for this value. */
 const upTo = (value: number, scale: Scale): Scale => ({ ...scale, steps: scale.steps.map(share => share * value) });
@@ -122,6 +126,20 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     step: v => format().drift(v),
     format: v => signed(v, format().drift)
   },
+  xc: {
+    name: 'XC reach',
+    short: 'XC',
+    isBeta: true,
+    lows: false,
+    scale: (_strongest, isDark = isSurfaceDark()) => {
+      const mi = format().units.distance === 'mi';
+      if (isDark) return mi ? scales.xcMilesDark : scales.xcMetresDark;
+      return mi ? scales.xcMilesLight : scales.xcMetresLight;
+    },
+    unit: () => format().units.distance,
+    step: v => String(Math.round(v / (format().units.distance === 'mi' ? MILE : 1000))),
+    format: v => (v < 1000 ? NOTHING : String(Math.round(v / (format().units.distance === 'mi' ? MILE : 1000))))
+  },
   speed: {
     name: 'Wind speed',
     lows: true,
@@ -165,28 +183,26 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     format: v => format().sight(v)
   }
 };
-/** Order in the picker. */
-export const MAIN = [
+/** Coloured layers in the order of the 4×3 picker and legend. */
+export const COLOURS = [
   'top',
   'climb',
   'stars',
   'base',
   'ridge',
   'vertical',
+  'xc',
   'speed',
   'gust',
   'cape',
   'cover',
-  'sight',
-  'call'
-] as const satisfies readonly LayerId[];
-/** Those with colours and a legend. */
-export const COLOURS: readonly Colour[] = MAIN.filter(id => id !== 'call');
+  'sight'
+] as const satisfies readonly Colour[];
 export const toned = (id: Colour, v: number): number => LAYERS[id].tone?.(v) ?? v;
 /** A value with its unit, for a place without the legend. */
 export function withUnit(id: Colour, text: string): string {
   const { unit, hasUnit } = LAYERS[id];
-  return hasUnit || text === NOTHING ? text : `${text} ${unit()}`;
+  return hasUnit || text === NOTHING || text === HAZARD ? text : `${text} ${unit()}`;
 }
 /** The same on the map, where a height has its reference only if it is not the selected one. */
 export const noteOf = (id: Colour, text: string): string => withUnit(id, text).replace(S.above ? ' AGL' : ' MSL', '');

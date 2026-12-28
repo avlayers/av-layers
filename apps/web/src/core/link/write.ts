@@ -4,6 +4,7 @@ import { zoomOf } from '@av/map';
 import { encodePoints, latLon, METRIC, placeId, toKmh, type LatLon } from '@av/pilot';
 import { HOUR_MS } from '@av/sky/math';
 import { limitsOf, limitUnit } from '../limits.ts';
+import { activeSchedule, effectiveOverGround } from '../routes.ts';
 import { glideWing, launchPage, NEW_MAP, OVERLAYS, type State } from '../state.ts';
 import { nearestHour } from '../time.ts';
 import { layerName, OVERLAY_NAMES, windStyleName } from './names.ts';
@@ -19,13 +20,20 @@ const kmhText = (metresPerSecond: number): string => rounded(toKmh(metresPerSeco
 const flag = (is: boolean): string | undefined => (is ? '1' : undefined);
 
 /** Every overlay is in the link, so it looks the same whatever the reader has selected. Without a layer it has the one of a new map. */
-function mapParts({ map, model, above }: State): Parts {
+function mapParts({ map, model, above, xc }: State): Parts {
+  const isXc = map.layer === 'xc';
   return {
     model: model ?? 'auto',
     field: map.layer === 'call' ? '0' : undefined,
     ridge: flag(map.layer === 'ridge'),
+    xc: flag(isXc),
+    xcShape: isXc ? xc.shape : undefined,
+    xcWin: isXc ? xc.window : undefined,
+    xcWing: isXc ? xc.polar : undefined,
     layer:
-      map.layer === 'call' || map.layer === 'ridge' || map.layer === NEW_MAP.layer ? undefined : layerName(map.layer),
+      map.layer === 'call' || map.layer === 'ridge' || isXc || map.layer === NEW_MAP.layer
+        ? undefined
+        : layerName(map.layer),
     ref: above ? 'agl' : 'msl',
     ...Object.fromEntries(OVERLAYS.map(id => [OVERLAY_NAMES[id], map[id] ? '1' : '0']))
   };
@@ -41,10 +49,15 @@ function windParts({ map }: State): Parts {
 function routeParts(state: State, clock: Clock): Parts | null {
   const { route, t } = state;
   if (state.pane !== 'route' || route.points.length < 2) return null;
+  const startMs = clock.ms(t);
+  const schedule = activeSchedule(route, startMs, undefined, state.model);
+  const overGround = effectiveOverGround(route, startMs, undefined, state.model);
   return {
-    routeAt: timeText(clock.ms(t)),
+    routeAt: timeText(startMs),
     routeSpeed: kmhText(route.speed),
-    routeMode: route.overGround ? 'ground' : undefined,
+    routeMode: overGround ? 'ground' : undefined,
+    routeLegs: schedule ? schedule.legSpeeds.map(kmhText).join(',') : undefined,
+    routeDwell: schedule && schedule.launchDwellS > 0 ? String(Math.round(schedule.launchDwellS)) : undefined,
     route: encodePoints(route.points)
   };
 }

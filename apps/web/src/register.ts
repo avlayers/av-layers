@@ -38,8 +38,10 @@ registerRelief(relief);
 /* commands that may run before their part is loaded. Without an entry a command loads every part. */
 defineLazy(['page', 'span'], launch);
 defineLazy(['board', 'list', 'list-week', 'cell'], board);
+defineLazy(['xc-shape', 'xc-win', 'xc-polar'], layers);
 defineLazy(['glide-from'], glide);
 defineLazy(['route', 'route-set', 'route-load'], route);
+defineLazy(['route-xc'], () => import('./route/XcFinder.tsx'));
 defineLazy(['zone'], zone);
 defineLazy(['frame'], frame);
 defineLazy(['relief', 'stand', 'north', 'relief-aim', 'relief-zoom', 'relief-step', 'relief-tap'], relief);
