@@ -10,6 +10,7 @@ import { invMercY, lonNear, mercY } from '../map/mercator';
 import { googleMapsLink } from '../point/elsewhere';
 import { cumulativeM, MAX_TURNPOINTS, simplify, unwrapped, type Turnpoint } from '@av/client/route/model';
 import { distanceText } from '../../ui/distance';
+import type { FaiMapOverlay } from './route-fai';
 
 const SOURCE = 'av-route', CURSOR_SOURCE = 'av-route-cursor', READING_SOURCE = 'av-route-reading', READING = 'av-route-reading-line', READING_DASH = 'av-route-reading-dash', BARBS = 'av-route-barbs', WIND = 'av-route-wind', CASING = 'av-route-casing', LINE = 'av-route-line', ARROWS = 'av-route-arrows', MID = 'av-route-mid';
 const TP = 'av-route-tp', LABEL = 'av-route-tp-label', CURSOR = 'av-route-cursor-dot', CHEVRON = 'av-route-chevron', WIND_ARROW = 'av-route-wind-arrow', START = 'av-route-start', GOAL = 'av-route-goal';
@@ -30,6 +31,8 @@ interface EditorOptions {
   onPickup(): void;
   /** A finished edit: the whole new route. */
   onEdit(points: Turnpoint[]): void;
+  /** Live points while a handle is being dragged, or null once the drag ends. */
+  onPreview?(points: readonly Turnpoint[] | null): void;
   /** The selected turnpoint's forecast: the point card there. */
   onForecast(index: number): void;
   onGlide?(from: Turnpoint, to: Turnpoint): void;
@@ -67,6 +70,7 @@ export function createRouteEditor(options: EditorOptions) {
   let stopDraw: (() => void) | null = null;
   let drawDone: (() => void) | null = null;
   let destroyed = false;
+  let faiOverlay: FaiMapOverlay | null = null;
   let frame = 0;
   let rightDown: { x: number; y: number } | null = null;
   let lastPointer = 'mouse';
@@ -330,9 +334,16 @@ export function createRouteEditor(options: EditorOptions) {
   }
 
   function uninstall(): void {
+    faiOverlay?.remove(map);
     for (const id of [...LAYERS].reverse()) if (map.getLayer(id)) map.removeLayer(id);
     for (const id of [SOURCE, CURSOR_SOURCE, READING_SOURCE]) if (map.getSource(id)) map.removeSource(id);
     for (const id of map.listImages()) if (id.startsWith('av-route-')) map.removeImage(id);
+  }
+
+  /** Registers the lazy-loaded FAI overlay controller and installs sectors/closing rings beneath the track. */
+  function setFai(overlay: FaiMapOverlay): void {
+    faiOverlay = overlay;
+    if (!destroyed && map.getLayer(CASING)) overlay.install(map, themeOption(theme).darkChrome, CASING, points);
   }
 
   function install(): void {
@@ -350,6 +361,7 @@ export function createRouteEditor(options: EditorOptions) {
     const line: FilterSpecification = ['==', ['geometry-type'], 'LineString'], route: FilterSpecification = ['==', ['get', 'kind'], 'route'];
     // Thicker on a phone, to read in sunlight and take a finger.
     map.addLayer({ id: CASING, type: 'line', source: SOURCE, filter: route, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c.casing, 'line-width': finger ? 9 : 7, 'line-opacity': 0.9 } });
+    faiOverlay?.install(map, themeOption(theme).darkChrome, CASING, points);
     map.addLayer({ id: LINE, type: 'line', source: SOURCE, filter: route, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c.line, 'line-width': finger ? 4 : 3 } });
     // The climb colours solid; no lift and hazards dashed over them, so they read apart without their colour.
     const width = finger ? 4 : 3;
@@ -404,6 +416,8 @@ export function createRouteEditor(options: EditorOptions) {
     if (frame) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
+      faiOverlay?.update(map, points);
+      if (gesture?.kind === 'drag' && gesture.moved) options.onPreview?.([...points]);
       (map.getSource(SOURCE) as GeoJSONSource | undefined)?.setData(features());
       placeBubble();
     });
@@ -519,7 +533,7 @@ export function createRouteEditor(options: EditorOptions) {
   function endGesture(): void {
     if (!gesture) return;
     if (gesture.kind === 'press') clearTimeout(gesture.timer);
-    else lockMap(false);
+    else { lockMap(false); options.onPreview?.(null); }
     gesture = null;
     listen(false);
     container.style.cursor = '';
@@ -616,7 +630,7 @@ export function createRouteEditor(options: EditorOptions) {
   // The route reads north-up and flat; rotation stays off while planning.
   if (map.getBearing() !== 0 || map.getPitch() !== 0) map.easeTo({ bearing: 0, pitch: 0 });
   install();
-  return { get selected() { return selectedIndex; }, setPoints, setCursor, setReading, select, draw, aim, cancel, update, destroy, remove };
+  return { get selected() { return selectedIndex; }, setPoints, setCursor, setReading, setFai, select, draw, aim, cancel, update, destroy, remove };
 }
 
 /** How far a leg's wind mark sits off the line, px: the arrow, then its figure beyond it. */

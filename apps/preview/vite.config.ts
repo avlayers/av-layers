@@ -395,6 +395,7 @@ export default defineConfig(({ mode }) => ({
       { entries: [/\/features\/route\/wave-transect\.tsx$/], label: 'Wave transect', limit: 6_500 },
       { entries: [/\/features\/ridge\/ridge-install\.ts$/], label: 'Ridge', limit: 4_800 },
       { entries: [/\/features\/xc\/xc-install\.tsx$/, /\/features\/route\/route-suggestions\.tsx$/], label: 'XC reach', limit: 9_400 },
+      { entries: [/\/features\/route\/route-xc-card\.tsx$/], label: 'FAI rings', limit: 4_500 },
       // Layers, Key, Settings and Help: loaded after the first forecast.
       { entries: [/\/shell\/sheets\.tsx$/], label: 'Sheets', limit: 7_600, css: 3_500 }
     ],

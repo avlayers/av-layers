@@ -394,6 +394,23 @@ it('discards cancelled or two-finger strokes while keeping the route and Undo', 
     undo.click();
     expect(session.encoded()).toBe(initial);
     await waitFor(() => expect(undo.disabled).toBe(true));
+
+    // Starting Draw collapses the sheet to peek with a Stop drawing affordance, and cancelling restores the sheet.
+    const strip = host.querySelector('.route-strip')!;
+    expect(strip.getAttribute('data-sheet')).toBe('half');
+    host.querySelector<HTMLButtonElement>('[aria-label="Draw"]')!.click();
+    await waitFor(() => expect(strip.getAttribute('data-sheet')).toBe('peek'));
+    const stopBtn = host.querySelector<HTMLButtonElement>('[aria-label="Stop drawing"]')!;
+    expect(stopBtn.getAttribute('aria-pressed')).toBe('true');
+    stopBtn.click();
+    await waitFor(() => expect(strip.getAttribute('data-sheet')).toBe('half'));
+    expect(enable).toHaveBeenCalledTimes(2);
+    // Escape also exits Draw and restores the sheet.
+    host.querySelector<HTMLButtonElement>('[aria-label="Draw"]')!.click();
+    await waitFor(() => expect(strip.getAttribute('data-sheet')).toBe('peek'));
+    expect(session.escape()).toBe(true);
+    await waitFor(() => expect(strip.getAttribute('data-sheet')).toBe('half'));
+    expect(enable).toHaveBeenCalledTimes(3);
   } finally {
     session.restore(null, false);
   }
