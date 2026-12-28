@@ -64,6 +64,7 @@ and [Airmass](https://airmass.app/#45.860,6.210,10/wstar/icon).
 
 Sources: [about](https://airmass.app/about),
 [plans](https://airmass.app/plans.html),
+[prices](https://airmass.app/api/prices),
 [layer guide](https://airmass.app/guides/Airmass-Wx-Forecast-Layers.pdf),
 [changelog](https://airmass.app/changelog).
 

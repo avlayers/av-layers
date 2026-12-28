@@ -74,6 +74,9 @@ production.
 2. Keep metadata checks, downloads, decoding, interval recovery, and resource
    accounting inside the adapter.
 3. Test with real encoded fixtures, normalization, and session cleanup.
+4. For a source that [av-clock](https://github.com/avlayers/av-clock) dispatches,
+   add its readiness probe there and deploy it before the `models.json` row
+   merges. av-clock skips a row whose protocol it cannot read.
 
 ### Adapter output
 

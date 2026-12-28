@@ -349,8 +349,9 @@ gh workflow run maintenance.yml --ref main -f environment=staging -f model=gfs \
 
 - **Storage report**: measures retained/unreferenced builds by part, series
   copies, launch files and history, XC files and compact route inputs
-  (`report-<env>-<model>` lock). [Cost allocation](research/costs.md) splits
-  monthly spend by provider.
+  (`report-<env>-<model>` lock). [Cost allocation](research/costs.md) tests
+  a way to split monthly spend on synthetic bills; real costs are open in
+  [#1032](https://github.com/avlayers/av-layers/issues/1032).
 
 ```sh
 gh workflow run maintenance.yml --ref main -f environment=production -f model=rrfs \
