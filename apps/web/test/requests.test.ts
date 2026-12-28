@@ -1,19 +1,24 @@
 /** What is requested, and when: first what the pilot looks at, then the rest. */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { blank, LOADING, mapReading, ready, type Feed } from '@av/feed';
 import { bareSpot, type Box } from '@av/pilot';
 import { assessHour } from '../src/core/assessment.ts';
 import { clockNow, msOf } from '../src/core/clock.ts';
 import { dayBars } from '../src/core/bars.ts';
+import { render } from '../src/core/frames.ts';
 import { launchHour } from '../src/core/launchhours.ts';
+import { readLink } from '../src/core/link/index.ts';
 import { S } from '../src/core/state.ts';
 import { firstHour, lastHour } from '../src/core/time.ts';
 import { glideStart } from '../src/glide/start.ts';
 import { nextHour } from '../src/map/ahead.ts';
+import { launchesInView } from '../src/map/launches.ts';
 import { mapStage } from '../src/map/MapView.tsx';
+import { hidesMap, isMapHidden } from '../src/parts/pane/index.ts';
+import { follow as followLink } from '../src/places/follow.ts';
 import { requestPlace } from '../src/places/open.ts';
 import { firstLook } from '../src/shell/firstlook.ts';
-import { changed, feed, NOON, open, pass, saveData, settle, use } from './app.ts';
+import { changed, DESKTOP, feed, go, NOON, open, pass, PHONE, resize, saveData, settle, use } from './app.ts';
 
 describe('the first look', () => {
   /** Starts to wait. Returns whether the wait is over. */
@@ -136,6 +141,89 @@ describe('the first look', () => {
       const { asked } = await follow({ launches, spot: () => blank('failed') });
       await settle();
       expect(asked()).toContain('field');
+    }
+  });
+  /** Records 5 s / 120 s `until()` timers scheduled during a check, and returns how many were scheduled and left uncleared. */
+  function watchFirstLookTimers(): () => { readonly scheduled: number; readonly pending: number } {
+    const setSpy = vi.spyOn(globalThis, 'setTimeout');
+    const clearSpy = vi.spyOn(globalThis, 'clearTimeout');
+    return () => {
+      const ids = new Set<unknown>();
+      for (let i = 0; i < setSpy.mock.calls.length; i++) {
+        const ms = setSpy.mock.calls[i]?.[1];
+        if (ms === 5000 || ms === 120_000) ids.add(setSpy.mock.results[i]?.value);
+      }
+      const scheduled = ids.size;
+      for (const [id] of clearSpy.mock.calls) ids.delete(id);
+      setSpy.mockRestore();
+      clearSpy.mockRestore();
+      return { scheduled, pending: ids.size };
+    };
+  }
+  it.each([
+    ['phone ?sent=', PHONE, '?site=47.09860,11.32430&sent=2026-08-13T06:00:00Z', true],
+    ['phone ?driver=1', PHONE, '?driver=1', false],
+    ['phone ?site=&full=1', PHONE, '?site=47.09860,11.32430&view=windgram&full=1', true],
+    ['desktop ?site=&full=1', DESKTOP, '?site=47.09860,11.32430&view=windgram&full=1', true]
+  ] as const)('does not stall or fetch the map when hidden (%s)', async (_label, size, link, isLaunchLinked) => {
+    resize(size);
+    await open('layer:climb');
+    use(changed({ launches: () => ready([]) }));
+    await settle();
+    expect(launchesInView()).toEqual([]);
+
+    await go(link);
+    const asked = new Set<string>();
+    let isDone = () => false;
+    use(
+      changed({
+        launches(view, ...rest) {
+          if (!isDone() && isWide(view)) asked.add('launches');
+          return feed.launches(view, ...rest);
+        },
+        field: () => LOADING
+      })
+    );
+    const timers = watchFirstLookTimers();
+    isDone = look(isLaunchLinked);
+    await settle();
+    expect([isDone(), [...asked], timers()]).toEqual([true, [], { scheduled: isLaunchLinked ? 2 : 1, pending: 0 }]);
+  });
+  it('resolves during the spring animation on phone ?site=&full=1 via hidesMap', async () => {
+    resize(PHONE);
+    await open('layer:climb');
+    use(changed({ launches: () => ready([]) }));
+    await settle();
+    expect(launchesInView()).toEqual([]);
+
+    S.still = false;
+    use(changed({ field: () => LOADING, launchHours: () => LOADING }));
+    const timers = watchFirstLookTimers();
+    const isDone = look(true);
+    followLink(readLink('?site=47.09860,11.32430&view=windgram&full=1'));
+    render();
+    await pass(100);
+    expect([isMapHidden(), hidesMap(), isDone(), timers()]).toEqual([false, true, true, { scheduled: 2, pending: 0 }]);
+  });
+  it('still waits on normal map-visible cold loads and non-full site links', async () => {
+    for (const [size, link, isLaunchLinked] of [
+      [PHONE, null, false],
+      [PHONE, '?site=47.09860,11.32430&view=windgram', true],
+      [DESKTOP, '?site=47.09860,11.32430&view=windgram', true]
+    ] as const) {
+      resize(size);
+      await open('layer:climb');
+      use(changed({ launches: () => ready([]) }));
+      await settle();
+      use(changed({ launchHours: () => LOADING, field: () => LOADING }));
+      if (link) await go(link);
+      const timers = watchFirstLookTimers();
+      const isDone = look(isLaunchLinked);
+      await settle();
+      expect([isMapHidden(), hidesMap(), isDone()]).toEqual([false, false, false]);
+      use(feed);
+      await settle();
+      expect([isDone(), timers()]).toEqual([true, { scheduled: isLaunchLinked ? 2 : 1, pending: 0 }]);
     }
   });
 });
