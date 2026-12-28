@@ -11,15 +11,15 @@ pnpm exec tsx scripts/star-wind-study.ts "$model" "$cycle" "$hour" "$source" "$t
 ```
 
 `source` is the local forecast cache or a WRF store, and `terrainManifest` the sparse manifest
-under `terrain/prepared/{hash}/`. An old WRF receipt also needs the ID of its parent model, if
-that has changed since.
+under `terrain/prepared/{hash}/`. For an old WRF receipt, append the ID of its
+parent model if that has changed since.
 
-The script first checks that it reproduces the published stars. Then it changes one rule at a
+The script first checks that its v19 stars equal those of `deriveFrame`. Then it changes one rule at a
 time and repeats the weather and neighbour passes. Cells in the dark or with missing data keep
 their stars.
 
-- `v18Limits`: the hazards before v19, from gusts of 44 km/h, wind of 45 km/h in one band or
-  38 km/h in two
+- `v18Limits`: the speeds before v19 on the heights of v19: gusts of 44 km/h, wind of 45 km/h in
+  one band or 38 km/h in two
 - `gust55`, `low55`, `ridge60`, `noPair`, `C`: other hazard limits above the caution
 - `gained`, `lost`: hazards more and fewer than v19. Of the lost ones, `noLift` have 0 stars and
   `cautions` at most ½. `maxCell` is the grid index of the most stars won back.
@@ -37,5 +37,5 @@ The first run downloads the terrain of their builds. Those expire, so keep the c
 out the address to replay without the API.
 
 Each line compares hazards and wind checks on the rounded profile. Zero means that the check
-cleared. Cases that depend on their neighbours are skipped: storms nearby, neighbour changes
-and stars won back need the whole frame.
+cleared. Profiles with missing data or no lift are skipped. Storms nearby, neighbour changes and
+stars won back need the whole frame.

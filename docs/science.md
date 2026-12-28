@@ -7,7 +7,7 @@ of each method. Where this page says what the map draws, it means v1.
 
 ## Input fields
 
-Every model is brought to the same columns: heights above ground, wind relative to true north,
+Every model is brought to the same columns: heights above sea level, wind relative to true north,
 no levels below ground, and a mark where a value is missing. ICON-CH leaves out every second
 level higher up, to stay within 37.
 
@@ -24,8 +24,9 @@ Lift needs daylight, a sun above −0.833°, at the start, the middle or the end
 Heat fluxes and rain are means over the interval before the hour. The temperatures they are
 paired with are those of the hour.
 
-- **GFS, ICON, ICON-EU and ICON-CH** publish means since a start $a$, which for GFS moves on at
-  each reset. Two of them give the interval:
+- **GFS, ICON, ICON-EU and ICON-CH** publish fluxes as a mean and rain as a sum since a start
+  $a$, which for GFS moves on at each reset. Two sums differ by the rain of the interval. Two means
+  give its flux:
   $\frac{(t_2 - a)\,\overline{X}_{[a,t_2]} - (t_1 - a)\,\overline{X}_{[a,t_1]}}{t_2 - t_1}$.
 - **RRFS** publishes the last hour.
 - **WRF** is averaged over each interval, and a missing part leaves the interval missing.
@@ -120,8 +121,8 @@ column then loses the larger of two parts, but never more than it has:
   is strong enough and the [terrain around](research/convergence-relief.md) high enough to raise
   a wave
 
-What is left is smoothed over about one cell. The map traces lines of at least 6 km, on grids up
-to 12 km.
+What is left is smoothed over about one cell. The map traces lines at least 6 km
+and three cells long, on grids up to 12 km.
 
 ## Star rating
 
@@ -144,7 +145,8 @@ the quality, and the lowest of several caps limits it. The app names what decide
   Strong thermals ease the limits over flat land, and not near mountain ridges.
 - **Gusts.** The maximum of an interval counts for less than a gust at the hour, and thermals
   explain part of a gust. Both allowances run out at 36 km/h.
-- **Storms:** CAPE, by how far thermals rise above the cloud base of surface air.
+- **Storms:** CAPE, by how far thermals rise above the cloud base of surface air, and above
+  600 J/kg even where they stay below it.
 - **Spreading cloud:** how far they rise above that of mixed air, and the humidity at their top.
 - **Low cloud**, mostly in blue or weak hours.
 - **Rain.** On grids up to 4.5 km, that of the wettest cell within 5 km.
@@ -170,8 +172,8 @@ A **caution** leaves at most ½:
   (bulk Richardson number from 0.25), and has its lid above the ridges and at least 200 m above
   the ground. The usable lift ends under it, with no gale on the way.
 
-A **storm** spreads: within 15 km it is a hazard, within 30 km it leaves at most 1. A bolt alone
-does not spread. A deck of low cloud below the top of the lift is flagged.
+A **storm** or a shower spreads: within 15 km it is a hazard, within 30 km it leaves at most 1. A
+bolt alone does not spread. A deck of low cloud below the top of the lift is flagged.
 
 At **night** the hazards of rain, storm and wind remain, and any other hour has 0.
 
@@ -207,9 +209,9 @@ sinking air.
 - A pinned arrival is checked against the full terrain.
 - Each hour carries the [hazards](#hazards-cautions-night-and-bit-encoding) of the launch.
 
-Half was chosen on ten launches. With the full height lost, gentle ones keep less than half of
-their nearest 2 km. With half of it, four in the mountains keep 83–95 % of what they reach without
-clearance, and Mystic 45 %.
+Half was chosen on ten launches, in still air at 5.7:1. With the full height lost, gentle ones keep
+less than half of their nearest 2 km. With half of it, four in the mountains keep 83–95 % of what
+they reach without clearance, and Mystic 45 %.
 
 ## XC reach
 
@@ -227,9 +229,9 @@ suggests tasks from one launch. Both use the cells of the model, on fine grids m
 - **Open** is the farthest of 16 directions before dark, **Closed** the longest equilateral
   triangle.
 - **Blocked** cells: a star hazard, a storm bolt, rain from 1 mm/h, wind or gusts from 60 km/h,
-  cumulus or a base set by cloud less than 350 m above a crest, missing data, no-go airspace, and
-  control zones from the ground. A published sector for free flight opens its zone, and airspace above
-  lowers the ceiling.
+  cumulus or a base set by cloud less than 350 m above a crest with [hilltops in
+  cloud](#cloud-base), missing data, no-go airspace, and control zones from the ground. A
+  published sector for free flight opens its zone, and airspace above lowers the ceiling.
 - **Suggestions** may cross wind below 60 km/h at a lower rank, unless a shower or storm is within
   21 km. That spans the 5 km for rain and the 15 km for storms of the
   [stars](#hazards-cautions-night-and-bit-encoding). Tasks go up to 495 km by the rules of XContest,
@@ -251,8 +253,8 @@ The condensation level of surface air, and the cloud to expect there:
 **Hilltops in cloud** marks thermals under a base less than 400 m above the ridges around, where
 those stand at least 300 m above the model's ground.
 
-Against 220 US airports in July 2025 (GFS 12Z at 18 and 21 UTC, bases up to 12,000 ft), cumulus
-bases were 242 m too high on average, because the air at 2 m was 1.7 °C too dry. The median miss
+Against 220 US airports in July 2025 (GFS 12Z at 18 and 21 UTC, bases up to 12,000 ft), the
+median cumulus base was 242 m too high, because the air at 2 m was 1.7 °C too dry. The median miss
 was 378 m, and 39 % missed by more than 500 m. There was cloud in 33 % of blue hours, 50 % of
 maybe, 57 % of cumulus and 73 % of spreads out. In the dry West, 24 % of the cloud was forecast.
 
@@ -282,7 +284,8 @@ unknown.
 - Snow turns to sleet at a wet-bulb temperature of 0.75 °C and to rain at 1.65 °C. Warm air above
   freezing ground also makes sleet, which is how freezing rain shows.
 - High clouds needs at least 50 % of cover, and little lower down.
-- Over several hours, any storm shows, and precipitation if a third of the hours are wet.
+- Over several hours, any storm shows. Precipitation shows if a third of the hours are wet, one has
+  1 mm/h, or all have 1.5 mm together.
 
 ## Visibility
 
