@@ -469,6 +469,56 @@ describe('Windgram interaction', () => {
       host.remove();
     }
   });
+
+  it('reads screen geometry once per pointermove (hover and drag) and tap without double forced reflow', () => {
+    const fix = fixture([12, 13, 14]);
+    const scene = dayView(fix.forecast(merged(fix)), { widthPx: 480 });
+    const { host, pointer, attr } = svgHost(scene);
+    const chart = mountWindgram(host, { view: scene, idPrefix: 'single-geo', selectedValidAt: scene.hours[0].validAt });
+    const svg = host.querySelector<SVGSVGElement>('svg.windgram')!;
+    const rectSpy = vi.spyOn(host, 'getBoundingClientRect');
+    const ctmSpy = vi.spyOn(svg, 'getScreenCTM');
+    const y0 = heightToY(scene, scene.floorM + 400);
+    const y1 = heightToY(scene, scene.floorM + 700);
+    try {
+      // Mouse hover over plot: readGeometry() runs once (reused across hoverCue, resolvePointer, and cursorPainter.paint).
+      rectSpy.mockClear();
+      ctmSpy.mockClear();
+      pointer('pointermove', scene.hours[1].x, y0);
+      expect(attr('windgram-cursor', 'visibility')).toBe('visible');
+      expect(rectSpy).toHaveBeenCalledTimes(1);
+      expect(ctmSpy).toHaveBeenCalledTimes(1);
+
+      // Subsequent mouse hover move also reads geometry once.
+      rectSpy.mockClear();
+      ctmSpy.mockClear();
+      pointer('pointermove', scene.hours[2].x, y1);
+      expect(rectSpy).toHaveBeenCalledTimes(1);
+      expect(ctmSpy).toHaveBeenCalledTimes(1);
+
+      // Touch drag across hours (triggering onSelectHour) reads geometry once per pointermove.
+      const touch = { pointerType: 'touch', pointerId: 5, isPrimary: true };
+      pointer('pointerdown', scene.hours[2].x, y0, touch);
+      rectSpy.mockClear();
+      ctmSpy.mockClear();
+      pointer('pointermove', scene.hours[0].x, y1, touch);
+      expect(rectSpy).toHaveBeenCalledTimes(1);
+      expect(ctmSpy).toHaveBeenCalledTimes(1);
+      pointer('pointerup', scene.hours[0].x, y1, touch);
+
+      // Tap to pin reads geometry once on pointerup.
+      host.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      pointer('pointerdown', scene.hours[1].x, y0, touch);
+      rectSpy.mockClear();
+      ctmSpy.mockClear();
+      pointer('pointerup', scene.hours[1].x, y0, touch);
+      expect(attr('windgram-cursor', 'visibility')).toBe('visible');
+      expect(rectSpy).toHaveBeenCalledTimes(1);
+      expect(ctmSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      chart.dispose();
+    }
+  });
 });
 
 describe('Windgram selected-hour pill', () => {

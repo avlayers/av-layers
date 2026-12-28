@@ -74,6 +74,12 @@ export function mountWindgramInspector(
   const liveReadout = createLiveReadout(host, readout, ownerDocument, interactionLabel, instructions);
   const { write: writeReadout, publish: publishReadout, cancel: cancelPendingReadout, flush: flushPendingReadout } = liveReadout;
   let disposed = false;
+  let notifyingSelect = false;
+  const notifySelect = (validAt: string) => {
+    notifyingSelect = true;
+    try { onSelectHour?.(validAt); }
+    finally { notifyingSelect = false; }
+  };
 
   // Mouse cues that a click picks an hour: a chip on the time track at the hovered hour, and a pointer over the
   // rows above and below the plot. The drawn crosshair is the cue inside the plot.
@@ -120,6 +126,7 @@ export function mountWindgramInspector(
     inspectedHeightM?: number,
     forceTolSnap?: boolean,
     deferAriaReadout = false,
+    geometry?: ScreenGeometry | null,
   ) => {
     const hour = view.hours[hourIndex];
     const sourceHour = view.sourceHours[hourIndex];
@@ -189,7 +196,7 @@ export function mountWindgramInspector(
     }
 
     const compactTime = formatWindgramHourTag(view, hourIndex, hour.validAt);
-    cursorPainter.paint({ hourIndex, x, heightM, tolM, useTol, aglText, mslText, compactTime, reading, touchActive, readGeometry });
+    cursorPainter.paint({ hourIndex, x, heightM, tolM, useTol, aglText, mslText, compactTime, reading, touchActive, geometry, readGeometry });
   };
 
   const resolvePointer = (event: PointerEvent, geo = readGeometry()): { hourIndex: number; heightM?: number; snapTol: boolean } | null => {
@@ -263,7 +270,8 @@ export function mountWindgramInspector(
       }
     }
     if (dragging && pointerStart!.moved) {
-      const p = resolvePointer(event, geo);
+      const moveGeo = geo !== undefined ? geo : readGeometry();
+      const p = resolvePointer(event, moveGeo);
       if (p) {
         hovering = true;
         if (!p.snapTol && p.hourIndex === activeHour && !snappedToTol && p.heightM !== undefined && p.heightM === activeHeightM) {
@@ -271,8 +279,8 @@ export function mountWindgramInspector(
         }
         pinned = true;
         const prevHour = activeHour;
-        update(p.hourIndex, false, p.heightM, p.snapTol, true);
-        if (p.hourIndex !== prevHour) onSelectHour?.(view.hours[p.hourIndex].validAt);
+        update(p.hourIndex, false, p.heightM, p.snapTol, true, moveGeo);
+        if (p.hourIndex !== prevHour) notifySelect(view.hours[p.hourIndex].validAt);
       }
       return;
     }
@@ -285,7 +293,7 @@ export function mountWindgramInspector(
         return;
       }
       const prevHour = activeHour;
-      update(p.hourIndex, false, p.heightM, p.snapTol, wasHovering && p.hourIndex === prevHour);
+      update(p.hourIndex, false, p.heightM, p.snapTol, wasHovering && p.hourIndex === prevHour, geo);
     } else {
       endHover();
     }
@@ -337,12 +345,13 @@ export function mountWindgramInspector(
       return;
     }
     if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) return;
-    const p = resolvePointer(event);
+    const geo = readGeometry();
+    const p = resolvePointer(event, geo);
     if (!p) return;
     hovering = true;
     pinned = true;
-    update(p.hourIndex, false, p.heightM, p.snapTol, false);
-    onSelectHour?.(view.hours[p.hourIndex].validAt);
+    update(p.hourIndex, false, p.heightM, p.snapTol, false, geo);
+    notifySelect(view.hours[p.hourIndex].validAt);
   };
 
   const onDblClick = (event: MouseEvent) => {
@@ -476,6 +485,7 @@ export function mountWindgramInspector(
     select: (index: number | null) => {
       if (disposed) return;
       paintHoverChip();
+      if (notifyingSelect && index === activeHour) return;
       if (index === null || !visibleHours.includes(index)) clear();
       else update(index, false, snappedToTol ? undefined : activeHeightM ?? undefined, snappedToTol);
     },

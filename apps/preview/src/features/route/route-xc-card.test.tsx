@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
+import { signal } from '@preact/signals';
 import { render } from 'preact';
 import { useState } from 'preact/hooks';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Turnpoint } from '@av/client/route/model';
-import { destination } from './route-fai';
-import { dragDurationReadout, RouteXcCard, xcDurationReadout, type XcDurationInput, type XcDurationReadout } from './route-xc-card';
+import * as routeFai from './route-fai';
+import { destination, scoreRoute, type FaiMapOverlay } from './route-fai';
+import { dragDurationReadout, installXc, RouteXcCard, xcDurationReadout, type XcDurationInput, type XcDurationReadout } from './route-xc-card';
 
 let container: HTMLDivElement | null = null;
 
@@ -98,5 +100,71 @@ describe('xcDurationReadout', () => {
     expect(xcDurationReadout(baseDuration({ approximate: true }))).toEqual({ text: '≈1:00' });
     expect(xcDurationReadout(baseDuration({ groundSpeed: true }))).toEqual({ text: '0:50–1:15' });
     expect(xcDurationReadout(baseDuration({ approximate: true, groundSpeed: true }))).toEqual({ text: '≈0:50–1:15' });
+  });
+});
+
+describe('installXc drag performance and FAI score reuse', () => {
+  it('reuses faiOverlay score for both dragDistanceM and RouteXcCard without redundant scoreRoute calls', () => {
+    const origin: Turnpoint = { lat: 46.5, lon: 7.9 };
+    const [lon1, lat1] = destination(origin, 0, 20_000);
+    const [lon2, lat2] = destination(origin, Math.PI / 3, 20_000);
+    const basePts: Turnpoint[] = [origin, { lat: lat1, lon: lon1 }, { lat: lat2, lon: lon2 }, origin];
+    const [lon2b, lat2b] = destination(origin, Math.PI / 3, 25_000);
+    const dragPts: Turnpoint[] = [origin, { lat: lat1, lon: lon1 }, { lat: lat2b, lon: lon2b }, origin];
+    const expectedDragDistanceM = scoreRoute(dragPts).totalDistanceM;
+
+    let overlay: FaiMapOverlay | null = null;
+    const setData = vi.fn();
+    const fakeMap = {
+      getSource: (id: string) => id === 'av-route-fai' ? { setData } : undefined,
+      getLayer: () => undefined,
+      addSource: vi.fn(),
+      addLayer: vi.fn(),
+      removeLayer: vi.fn(),
+      removeSource: vi.fn()
+    };
+    const points = signal<readonly Turnpoint[]>(basePts);
+    const preview = signal<readonly Turnpoint[] | null>(null);
+    const complete = signal(null);
+    const failed = signal<'forecast' | 'terrain' | null>(null);
+    const view = { forecast: signal({ expired: false }), intent: signal({ units: 'metric' as const }) };
+    const flown = signal(null);
+    const loading = signal(false);
+    const speedKmh = signal(20);
+    const stepHours = signal<number | undefined>(1);
+    const open = signal(true);
+
+    const scoreSpy = vi.spyOn(routeFai, 'scoreRoute');
+    try {
+      const Overlay = installXc(
+        { setFai: o => { overlay = o; } },
+        points, preview, complete, failed, view, flown, loading, speedKmh, stepHours, open,
+        () => null,
+        () => ({ unforecast: 0, unknownEnd: false })
+      );
+
+      // Initial render caches basePts score; subsequent map update still writes GeoJSON and keeps the same cached score.
+      const root = mount(<Overlay />);
+      const baseScore = overlay!.score(basePts);
+      overlay!.update(fakeMap as never, basePts);
+      expect(setData).toHaveBeenCalledTimes(1);
+      expect(overlay!.score(basePts)).toBe(baseScore);
+      expect(scoreSpy).not.toHaveBeenCalled();
+
+      // Simulating a drag frame: route-editor calls faiOverlay.update(map, dragPts) then sets preview signal.
+      // RouteXcOverlay reuses the cached score for both dragDistanceM and RouteXcCard (zero scoreRoute calls in route-xc-card).
+      scoreSpy.mockClear();
+      overlay!.update(fakeMap as never, dragPts);
+      const dragScore = overlay!.score(dragPts);
+      preview.value = [...dragPts];
+      render(<Overlay />, root);
+      expect(setData).toHaveBeenCalledTimes(2);
+      expect(overlay!.score(dragPts)).toBe(dragScore);
+      expect(scoreSpy).not.toHaveBeenCalled();
+      expect(root.querySelectorAll('.route-xc-body .route-xc-lbl')[1]?.textContent).toContain('Still air');
+      expect(root.querySelectorAll('.route-xc-body .route-xc-val')[1]?.textContent).toBe(dragDurationReadout(expectedDragDistanceM, 20).text);
+    } finally {
+      scoreSpy.mockRestore();
+    }
   });
 });
