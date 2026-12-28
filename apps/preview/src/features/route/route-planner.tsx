@@ -798,11 +798,9 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       suggesting.value = false;
       const autoNow = pendingAutoApply, explicitNow = pendingExplicitHint;
       pendingAutoApply = pendingExplicitHint = false;
-      if (autoNow) {
-        const best = res.routes[0];
-        if (best) applySuggested(best);
-        else if (explicitNow) host.hint(res.summary.unflyableReason === 'hazard' ? 'Hazard at start' : 'No XC task found');
-      }
+      const best = res.routes[0];
+      if (best && autoNow) applySuggested(best);
+      if (!best && explicitNow) host.hint(res.summary.unflyableReason === 'hazard' ? 'Hazard at start' : 'No XC task found');
     }, () => {
       if (ctrl.signal.aborted) return;
       clearStaleEstimate();

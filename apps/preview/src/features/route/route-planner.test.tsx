@@ -1636,6 +1636,28 @@ describe('XC route suggestions', () => {
     }
   });
 
+  it.each([['hazard', 'Hazard at start'], ['no-lift', 'No XC task found']] as const)(
+    'shows an explicit %s result after a mode edit without replacing the route', async (unflyableReason, message) => {
+      const { session, planner, build, button, suggest, respond, hint, selectFrame } = suggestionSession();
+      try {
+        session.restore(session.encoded(), false, { routeSpeed: 33, routeSpeedMode: 'ground' });
+        expect(session.briefing().routeSpeedMode).toBe('ground');
+        const before = planner.points();
+        await suggest();
+        button('[aria-label="Speed mode"] button:first-child').click();
+        const estimate = openEstimate(build.manifest.buildId, 0);
+        respond(Response.json({
+          ...estimate, routes: [],
+          summary: { ...estimate.summary, recommendedMode: null, bestStartFrame: null, bestBearingDeg: null, unflyableReason }
+        }));
+        await waitFor(() => expect(hint).toHaveBeenCalledWith(message));
+        expect(session.briefing().routeSpeedMode).toBe('air');
+        expect(planner.points()).toEqual(before);
+        expect(selectFrame).not.toHaveBeenCalled();
+      } finally { session.restore(null, false); }
+    }
+  );
+
   it('keeps the explicit failure hint after a mode edit', async () => {
     const { session, button, suggest, respond, hint, selectFrame } = suggestionSession();
     try {
