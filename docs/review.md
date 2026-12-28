@@ -95,7 +95,10 @@ reaches.
 
 - **Starts from:** Does the change reach the impact it was opened for? Is it
   the smallest change that does? Does it fit the whole app and leave the next
-  step in [the roadmap](roadmap.md) easier?
+  step in [the roadmap](roadmap.md) easier? Which other features make the
+  same decision? Trace a second caller to the [owner](architecture.md)
+  where one exists. If a feature needs its own representation, what does it
+  omit and what check keeps it consistent with the source?
 - **Blocks:** missing intent; scope beyond the intent; cost moved elsewhere
   (code, bytes, pilot attention, spend); something built with no current
   need; a second way to do an existing job; a feature that works but reads as
@@ -221,8 +224,8 @@ comments need no review.
 2. **Plan review.** Deep work gets a plan, written in the issue or umbrella
    issue; work split over several pull requests takes its depth once, at the
    umbrella. The Steward blocks here on fit with the whole app and the
-   roadmap. Each pull request keeps `main` shippable and cites the umbrella
-   intent.
+   roadmap. Check the proposed owner against current callers. Each pull
+   request keeps `main` shippable and cites the umbrella intent.
 3. **Change review.** Run the repository's verify command and attach what the
    chosen lenses need to judge without rerunning it: before and after
    pictures for anything a pilot sees, at the sizes and conditions the walked
@@ -234,6 +237,12 @@ comments need no review.
    missing data, offline, imperial units, night, and a stale cycle? It records
    `Balance: pass`, `Balance: pass, trade-off: <one line>`, or
    `Balance: stop, <owner decision>`.
+
+   Include the ownership check in that verdict at every depth. At Small
+   the author does it. Name the shared decision, its owner and the callers
+   checked, or say what keeps the change local. For a justified separate
+   path, cite the parity check. Track any remaining gap in an issue or the
+   owning doc with a concrete test for closing it.
 
 ### Redesign
 

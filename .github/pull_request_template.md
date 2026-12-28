@@ -12,6 +12,8 @@ The intent lines from [review lenses](https://github.com/avlayers/av-layers/blob
 
 Balance: pass | pass, trade-off: … | stop, …
 
+For every depth, include the [ownership check](https://github.com/avlayers/av-layers/blob/main/docs/review.md#stages) in the verdict. Name the owner and callers checked or explain why the change is local. Link any remaining gap.
+
 ## Checks
 
 - [ ] `pnpm verify`
