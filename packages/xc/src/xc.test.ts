@@ -2104,4 +2104,287 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const expectedSink = sport.trimSinkMps + (sport.maxSpeedSinkMps - sport.trimSinkMps) * barFrac * barFrac * 0.65;
     expect(effectiveXcAirspeedMps(sport, 2.7)).toBeCloseTo((expectedAir * 2.7) / (2.7 + expectedSink), 6);
   });
+
+  it('matches brute-force linear airspace scan across CSR 16x16 bins, bin edges, and multi-polygon stacks (#1681)', () => {
+    const pushVar = (out: number[], v: number) => {
+      let n = v >>> 0;
+      while (n >= 0x80) { out.push((n & 0x7f) | 0x80); n >>>= 7; }
+      out.push(n);
+    };
+    const zz = (n: number) => ((n << 1) ^ (n >> 31)) >>> 0;
+    const msg = (tag: number, body: readonly number[]) => {
+      const out: number[] = []; pushVar(out, tag); pushVar(out, body.length);
+      for (const b of body) out.push(b);
+      return out;
+    };
+    const strBytes = (s: string) => [...new TextEncoder().encode(s)];
+    interface RawPoly { k: string; c: string; n: string; f: string; t: string; x0: number; y0: number; x1: number; y1: number }
+    const rawZones: RawPoly[] = [
+      // Spans negative MVT buffer into bin 0 and crosses bin boundary x=512, y=512
+      { k: 'ctl', c: 'C', n: 'EDGE CTR', f: '0 ft GND', t: '5000 ft MSL', x0: -200, y0: -128, x1: 512, y1: 512 },
+      // Free-flight carve-out inside EDGE CTR
+      { k: 'notice', c: 'G', n: 'CARVE OUT', f: '0 ft GND', t: '4000 ft MSL', x0: 100, y0: 100, x1: 450, y1: 450 },
+      // Overhanging CTA shelf spanning multiple bins and past extent=8192
+      { k: 'ctl', c: 'D', n: 'HIGH CTA', f: '2200 m MSL', t: '135 FL STD', x0: 512, y0: 1024, x1: 8400, y1: 5600 },
+      // Surface nogo right on a bin boundary (x=2048..2560)
+      { k: 'nogo', c: 'R', n: 'R-BOUNDARY', f: '0 ft GND', t: '6000 ft MSL', x0: 2048, y0: 2048, x1: 2560, y1: 2560 },
+      // Elevated nogo shelf (AGL floor) overlapping HIGH CTA
+      { k: 'nogo', c: 'R', n: 'R-SHELF', f: '800 m GND', t: '3500 m MSL', x0: 2300, y0: 1800, x1: 4200, y1: 3700 },
+      // Strictly outside tile extent (negative x1) — must contribute 0 bin entries
+      { k: 'nogo', c: 'P', n: 'OFF-TILE', f: '0 ft GND', t: '9000 ft MSL', x0: -400, y0: 0, x1: -10, y1: 500 },
+      // Small polygon straddling bin 15 corner
+      { k: 'ctl', c: 'D', n: 'CORNER TMA', f: '1500 m MSL', t: '4000 m MSL', x0: 7600, y0: 7600, x1: 8192, y1: 8192 }
+    ];
+    const keys = ['k', 'c', 'n', 'f', 't'];
+    const vals: string[] = [];
+    const valIdx = (s: string) => { const i = vals.indexOf(s); if (i >= 0) return i; vals.push(s); return vals.length - 1; };
+    const feats = rawZones.map(z => {
+      const tags: number[] = [];
+      for (const [ki, sv] of [[0, z.k], [1, z.c], [2, z.n], [3, z.f], [4, z.t]] as const) {
+        pushVar(tags, ki); pushVar(tags, valIdx(sv));
+      }
+      const geom: number[] = [];
+      pushVar(geom, (1 << 3) | 1); pushVar(geom, zz(z.x0)); pushVar(geom, zz(z.y0));
+      pushVar(geom, (3 << 3) | 2);
+      pushVar(geom, zz(z.x1 - z.x0)); pushVar(geom, zz(0));
+      pushVar(geom, zz(0)); pushVar(geom, zz(z.y1 - z.y0));
+      pushVar(geom, zz(z.x0 - z.x1)); pushVar(geom, zz(0));
+      pushVar(geom, (1 << 3) | 7);
+      return [...msg(18, tags), 24, 3, ...msg(34, geom)];
+    });
+    const layer = [
+      120, 2, ...msg(10, strBytes('area')), 40, 128, 64,
+      ...keys.flatMap(k => msg(26, strBytes(k))),
+      ...vals.flatMap(v => msg(34, msg(10, strBytes(v)))),
+      ...feats.flatMap(f => msg(18, f))
+    ];
+    const tx = 66, ty = 45, tileKey = tx * 128 + ty;
+    const decoded = decodeAirspaceMvtTile(Uint8Array.from(msg(26, layer)));
+    expect(decoded.offsets).toBeInstanceOf(Uint32Array);
+    expect(decoded.offsets).toHaveLength(257);
+    expect(decoded.indices).toBeInstanceOf(Uint16Array);
+    expect(decoded.offsets[0]).toBe(0);
+    expect(decoded.offsets[256]).toBe(decoded.indices.length);
+    for (let b = 1; b < 257; b++) expect(decoded.offsets[b]!).toBeGreaterThanOrEqual(decoded.offsets[b - 1]!);
+
+    // Brute-force tile whose every bin lists all polygons 0..N-1 (identical to linear scan)
+    const nP = decoded.polys.length;
+    const bruteOffsets = Uint32Array.from({ length: 257 }, (_, b) => b * nP);
+    const bruteIndices = new Uint16Array(256 * nP);
+    for (let b = 0; b < 256; b++) for (let i = 0; i < nP; i++) bruteIndices[b * nP + i] = i;
+    const indexed = createXcAirspaceIndex(new Map([[tileKey, decoded]]));
+    const linear = createXcAirspaceIndex(new Map([[tileKey, { polys: decoded.polys, offsets: bruteOffsets, indices: bruteIndices }]]));
+
+    const tileToGeo = (px: number, py: number) => {
+      const fx = tx + px / 8192, fy = ty + py / 8192;
+      const lon = (fx / 128) * 360 - 180;
+      const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * fy) / 128))) * 180) / Math.PI;
+      return [lat, lon] as const;
+    };
+    const samples = Array.from({ length: 33 }, (_, i) => i === 32 ? 8191.5 : i * 256);
+    let hitFinite = 0, hitZero = 0, hitInf = 0;
+    for (const py of samples) {
+      for (const px of samples) {
+        const [lat, lon] = tileToGeo(px, py);
+        for (const g of [400, 1100]) {
+          const got = indexed.maxAltitudeM(lat, lon, g);
+          const want = linear.maxAltitudeM(lat, lon, g);
+          expect(got).toBe(want);
+          if (got === 0) hitZero++;
+          else if (Number.isFinite(got)) hitFinite++;
+          else hitInf++;
+        }
+      }
+    }
+    expect(hitZero).toBeGreaterThan(10);
+    expect(hitFinite).toBeGreaterThan(50);
+    expect(hitInf).toBeGreaterThan(50);
+  });
+
+  it('keeps both midF/endF airspace probes and matches exact frame timing with O(1) frame cursor (#1681)', () => {
+    // 1. Multi-frame leg with non-uniform frame spacing (1h + 3h) + mid-leg trailing hazard at frame 3
+    const cols = 12, rows = 5, cells = cols * rows, F = 5;
+    const dxM = 12_000, dyM = 12_000;
+    const baseMs = Date.UTC(2026, 6, 15, 9, 0);
+    const frameOffsetsH = [0, 1, 2, 5, 8];
+    const frames: XcFrameMeta[] = frameOffsetsH.map((h, i) => {
+      const validMs = baseMs + h * 3_600_000;
+      return { id: `f${i}`, validTime: new Date(validMs).toISOString(), validMs };
+    });
+    const lats = Float64Array.from({ length: cells }, (_, i) => 45.0 + (2 - Math.floor(i / cols)) * (dyM / 111_195));
+    const lons = Float64Array.from({ length: cells }, (_, i) => 6.0 + (i % cols) * (dxM / (111_195 * Math.cos(45 * Math.PI / 180))));
+    const lat: XcLattice = {
+      model: 'test', buildId: 'cursor', localSolarDate: '2026-07-15',
+      columns: cols, rows, dxM, dyM, rowInvDx: computeRowInvDx(cols, rows, lats, lons, dxM),
+      wrapLongitude: false, frames, lats, lons,
+      groundM: new Float32Array(cells).fill(500), crestM: new Float32Array(cells).fill(700),
+      covered: new Uint8Array(cells).fill(1), land: new Uint8Array(cells).fill(1),
+      ceilingM: new Float32Array(F * cells).fill(2600), climbMps: new Float32Array(F * cells).fill(2.0),
+      windU: new Float32Array(F * cells).fill(0), windV: new Float32Array(F * cells).fill(0),
+      hazard: new Uint8Array(F * cells), unavailable: new Uint8Array(F * cells),
+      daylight: new Uint8Array(F * cells).fill(1)
+    };
+    const uCell = 2 * cols + 1, vCell = 2 * cols + 9;
+    const uTp = { lat: lats[uCell]!, lon: lons[uCell]!, groundM: 500 };
+    const vTp = { lat: lats[vCell]!, lon: lons[vCell]!, groundM: 500 };
+    const dM = distanceM(uTp, vTp);
+    const graph = {
+      vertices: [
+        { tp: uTp, fx: 1, fy: 2, clipped: false, distM: 0, azDeg: 0, score: 0 },
+        { tp: vTp, fx: 9, fy: 2, clipped: false, distM: dM, azDeg: 90, score: 1 }
+      ],
+      triVertexLimit: 2, oarVertexLimit: 2,
+      pairDistM: Float64Array.of(0, dM, dM, 0),
+      pairUx: Float32Array.of(0, 1, -1, 0),
+      pairUy: Float32Array.of(0, 0, 0, 0)
+    };
+    const evClear = createChainEvaluator(lat, XC_POLAR_PRESETS['pg-sport'], graph, uCell, 500, [0, 1, 2, 3, 4]);
+    const clearRoute = evClear.evalChain([0, 1], 0, 'open');
+    expect(clearRoute).not.toBeNull();
+    // Leg takes ~2.7-3.5h, crossing from frame 0 -> 1 -> 2 -> trailing interval (f2, f3]
+    expect(Date.parse(clearRoute!.arrivalTime)).toBeGreaterThan(frames[2]!.validMs);
+
+    // Put a hazard on goal cell ONLY in frame 3 (trailing interval (f2, f3]): cursor MUST catch it!
+    const hazAtF3 = lat.hazard.slice();
+    hazAtF3[3 * cells + vCell] = 1;
+    const evHaz = createChainEvaluator({ ...lat, hazard: hazAtF3 }, XC_POLAR_PRESETS['pg-sport'], graph, uCell, 500, [0, 1, 2, 3, 4]);
+    expect(evHaz.evalChain([0, 1], 0, 'open')).toBeNull();
+
+    // 2. Thin barrier centered strictly on a `midF` probe (between 500 m `endF` probes) MUST still block the leg!
+    // Cell 1 spans 0..6000 m with 500 m substeps -> `endF` at 500, 1000, ... and `midF` at 250, 750, 1250, ...
+    const midBarrierM = 2750; // strictly between endF=2500 m and endF=3000 m!
+    const barrierLon = uTp.lon + (vTp.lon - uTp.lon) * (midBarrierM / dM);
+    const halfBandDeg = 80 / (111_195 * Math.cos(45 * Math.PI / 180)); // ±80 m wide -> misses 2500 m & 3000 m, hits 2750 m!
+    const midOnlyAir = {
+      maxAltitudeM: (_la: number, lo: number) => Math.abs(lo - barrierLon) <= halfBandDeg ? 0 : Infinity
+    };
+    const evAir = createChainEvaluator({ ...lat, airspace: midOnlyAir }, XC_POLAR_PRESETS['pg-sport'], graph, uCell, 500, [0, 1, 2, 3, 4]);
+    expect(evAir.evalChain([0, 1], 0, 'open')).toBeNull();
+  });
+
+  it('matches analytical regular-latlon metric basis, continuous polar rowInvDx, and exact 2D separable convective dilation (#1681)', async () => {
+    // 1. Polar continuity of computeRowInvDx at ±90° (no discontinuous jump to fallbackDxM)
+    const pCols = 16, pRows = 7;
+    const pLatVals = [90, 89.75, 89.5, 45, 0, -89.75, -90];
+    const pLats = new Float64Array(pCols * pRows), pLons = new Float64Array(pCols * pRows);
+    for (let r = 0; r < pRows; r++) {
+      for (let c = 0; c < pCols; c++) {
+        pLats[r * pCols + c] = pLatVals[r]!;
+        pLons[r * pCols + c] = -180 + c * (360 / pCols);
+      }
+    }
+    const rInv = computeRowInvDx(pCols, pRows, pLats, pLons, 27_798);
+    expect(Math.abs(rInv[0]!)).toBeCloseTo(1 / 50, 6);
+    expect(Math.abs(rInv[pRows - 1]!)).toBeCloseTo(1 / 50, 6);
+    expect(Math.abs(rInv[0]!)).toBeGreaterThanOrEqual(Math.abs(rInv[1]!));
+    expect(Math.abs(rInv[1]!)).toBeGreaterThan(Math.abs(rInv[2]!));
+    expect(Math.abs(rInv[2]!)).toBeGreaterThan(Math.abs(rInv[3]!));
+
+    // 2. Analytical regular-latlon basis + separable convective dilation parity vs brute-force 2D box
+    // Test both GFS-like 0.25° non-wrapping grid at 45°N (verifying Math.round reduces ±39.3 km overshoot to ±19.7 km)
+    // AND wrapping high-latitude/polar grid (verifying dateline wrap + full-row polar radC).
+    const buildDilated = async (opts: {
+      cols: number; rows: number; lat0: number; lon0: number; dx: number; dy: number;
+      wrapLongitude: boolean; stormCells: readonly (readonly [number, number])[];
+    }) => {
+      const nativeGrid = {
+        kind: 'regular-latlon' as const, width: opts.cols, height: opts.rows,
+        lat0: opts.lat0, lon0: opts.lon0, dx: opts.dx, dy: opts.dy,
+        earthRadiusM: 6_371_008.8, wrapLongitude: opts.wrapLongitude
+      };
+      const stormSet = new Set(opts.stormCells.map(([c, r]) => `${c},${r}`));
+      const frameMeta: XcFrameMeta[] = [{ id: 'f001', validTime: '2026-07-15T12:00:00.000Z', validMs: Date.parse('2026-07-15T12:00:00.000Z') }];
+      const fields = [
+        ['overview-terrain-m', 600], ['thermal-velocity', 2.0], ['surface-lcl-msl', 2800],
+        ['star-rating', 4], ['precip-rate', 0], ['wind-gust-10m', 15.3], ['cape-jkg', 250]
+      ].map(([layer, value]) => {
+        const enc = FIELD_ENCODINGS[layer as keyof typeof FIELD_ENCODINGS] ?? OVERVIEW_TERRAIN_ENCODING;
+        return { layer: layer as string, value: value as number, scale: enc.scale, offset: enc.offset };
+      });
+      const provider: MapDataChunkProvider = {
+        async readFrame(frameId) {
+          return {
+            version: 5, frame: frameId, levels: 1, tileSize: 64, fineTileSize: 64 as const,
+            wind: [], fine: [],
+            overview: [{ stride: 1, shards: [{ count: 1, bytes: 1, sha256: 'a', indexSha256: 'b' }] }],
+            lift: [{ stride: 1, shards: [{ count: 1, bytes: 1, sha256: 'a', indexSha256: 'b' }] }],
+            fields: fields.map(f => ({ layer: f.layer, scale: f.scale, offset: f.offset, levels: [{ stride: 1 }], shards: [{ count: 1, bytes: 1, sha256: 'a', indexSha256: 'b' }] }))
+          };
+        },
+        async readSpans(_fr, kind, _s, chunkBytes, spans) {
+          const map = new Map<number, Uint8Array>();
+          for (const sp of spans) for (let id = sp.start; id < sp.start + sp.count; id++) {
+            if (kind === 'lift-1') {
+              const raw = new Uint8Array(chunkBytes), dv = new DataView(raw.buffer);
+              for (let i = 0; i < 1024; i++) {
+                dv.setUint16(i * 6, encodeLift(2600), true);
+                dv.setUint16(i * 6 + 2, encodeLift(2000), true);
+                dv.setUint8(i * 6 + 4, STATUS_VALID);
+              }
+              map.set(id, toBytePlanes(raw, 6));
+            } else if (kind === 'overview-1') {
+              map.set(id, encodeOverviewMode(new Float32Array(1024).fill(3), new Float32Array(1024), new Uint8Array(1024).fill(STATUS_VALID)));
+            } else {
+              const fd = fields.find(f => `field-${f.layer}` === kind)!;
+              const raw = new Uint8Array(chunkBytes), dv = new DataView(raw.buffer);
+              for (let i = 0; i < 4096; i++) {
+                const x = i % 64, y = (i / 64) | 0;
+                const isStorm = fd.layer === 'precip-rate' && stormSet.has(`${x},${y}`);
+                const val = isStorm ? 5 : fd.value;
+                const fl = isStorm ? (STATUS_VALID | (1 << PRECIP_STORM_SHIFT)) : STATUS_VALID;
+                dv.setUint16(i * 3, Math.round(val * fd.scale) + fd.offset, true);
+                dv.setUint8(i * 3 + 2, fl);
+              }
+              map.set(id, toBytePlanes(raw, 3));
+            }
+          }
+          return map;
+        }
+      };
+      return buildMapDataXcLattice({ model: 'gfs', buildId: 'dil', localSolarDate: '2026-07-15', nativeGrid, fineGrid: nativeGrid, frames: frameMeta, provider, targetStepM: 1000 });
+    };
+
+    // 2a. GFS 0.25° at 45°N (dx ≈ 19.66 km, dy ≈ 27.8 km -> radC = Math.round(21/19.66) = 1, radR = Math.round(21/27.8) = 1)
+    const gfsLat = await buildDilated({ cols: 9, rows: 7, lat0: 45.75, lon0: 5.0, dx: 0.25, dy: -0.25, wrapLongitude: false, stormCells: [[4, 3]] });
+    // Analytical regular-latlon metricBasis matches projected getLatticeMetricBasis within 1e-6
+    const projectedBasis = getLatticeMetricBasis({ ...gfsLat, metricBasis: undefined });
+    for (let i = 0; i < gfsLat.columns * gfsLat.rows; i++) {
+      expect(Math.abs(gfsLat.metricBasis!.dFxEast[i]! - projectedBasis.dFxEast[i]!)).toBeLessThan(1e-10);
+      expect(Math.abs(gfsLat.metricBasis!.dFyNorth[i]! - projectedBasis.dFyNorth[i]!)).toBeLessThan(1e-10);
+      expect(gfsLat.metricBasis!.dFyEast[i]).toBe(0);
+      expect(gfsLat.metricBasis!.dFxNorth[i]).toBe(0);
+    }
+    // Cell (5,3) is 19.7 km east -> stays hard (`windOnlyHazard = 0`); cell (6,3) is 39.3 km east -> relaxed (`windOnlyHazard = 1`)!
+    expect(gfsLat.windOnlyHazard![3 * 9 + 5]).toBe(0);
+    expect(gfsLat.windOnlyHazard![3 * 9 + 6]).toBe(1);
+    expect(gfsLat.windOnlyHazard![4 * 9 + 4]).toBe(0);
+    expect(gfsLat.windOnlyHazard![5 * 9 + 4]).toBe(1);
+
+    // 2b. Wrapping grid spanning pole (90°N) down to 85°N with storm at col 0 (dateline wrap + full-row polar radC)
+    const wrapLat = await buildDilated({ cols: 16, rows: 5, lat0: 90, lon0: -180, dx: 22.5, dy: -0.25, wrapLongitude: true, stormCells: [[0, 1], [15, 4]] });
+    const checkParity = (L: XcLattice, storms: readonly (readonly [number, number])[]) => {
+      const C = L.columns, R = L.rows;
+      const conv = new Uint8Array(C * R);
+      for (const [c, r] of storms) conv[r * C + c] = 1;
+      const radR = Math.max(1, Math.round(21_000 / Math.max(500, L.dyM)));
+      const maxRadC = L.wrapLongitude ? C >> 1 : Math.max(0, C - 1);
+      for (let r = 0; r < R; r++) {
+        const radC = Math.min(maxRadC, Math.max(1, Math.round(21_000 * Math.abs(L.rowInvDx[r]!))));
+        for (let c = 0; c < C; c++) {
+          let near = false;
+          for (let nr = Math.max(0, r - radR); nr <= Math.min(R - 1, r + radR) && !near; nr++) {
+            for (let dc = -radC; dc <= radC; dc++) {
+              const nc = L.wrapLongitude ? ((c + dc) % C + C) % C : c + dc;
+              if (nc >= 0 && nc < C && conv[nr * C + nc]) { near = true; break; }
+            }
+          }
+          expect(L.windOnlyHazard![r * C + c]).toBe(near ? 0 : 1);
+        }
+      }
+    };
+    checkParity(gfsLat, [[4, 3]]);
+    checkParity(wrapLat, [[0, 1], [15, 4]]);
+    // Polar row 0 (lat = 90°) has radC = maxRadC -> storm at (0,1) dilates across the entire polar row!
+    for (let c = 0; c < 16; c++) expect(wrapLat.windOnlyHazard![c]).toBe(0);
+  });
 });

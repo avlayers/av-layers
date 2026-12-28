@@ -24,7 +24,11 @@ interface AirspacePoly {
   readonly rings: readonly Int16Array[];
 }
 
-export interface DecodedAirspaceTile { readonly polys: readonly AirspacePoly[]; }
+export interface DecodedAirspaceTile {
+  readonly polys: readonly AirspacePoly[];
+  readonly offsets: Uint32Array;
+  readonly indices: Uint16Array | Uint32Array;
+}
 export interface XcAirspaceIndex { maxAltitudeM(lat: number, lon: number, groundM: number): number; }
 
 const airspaceTileKey = (x: number, y: number): number => x * TILES + y;
@@ -217,7 +221,26 @@ export function decodeAirspaceMvtTile(bytes: Uint8Array): DecodedAirspaceTile {
     else skip(t & 7);
   }
   if (!layers || pos !== len) malformed();
-  return { polys };
+  const offsets = new Uint32Array(257);
+  let indices: Uint16Array | Uint32Array = new Uint16Array(0);
+  for (let pass = 0; pass < 2; pass++) {
+    if (pass) {
+      for (let b = 1; b < 257; b++) offsets[b]! += offsets[b - 1]!;
+      indices = polys.length > 0xffff ? new Uint32Array(offsets[256]!) : new Uint16Array(offsets[256]!);
+    }
+    const cur = pass ? offsets.slice(0, 256) : offsets;
+    for (let i = 0; i < polys.length; i++) {
+      const p = polys[i]!;
+      for (let y = Math.max(0, p.y0 >> 9), y1 = Math.min(15, p.y1 >> 9); y <= y1; y++) {
+        for (let x = Math.max(0, p.x0 >> 9), x1 = Math.min(15, p.x1 >> 9); x <= x1; x++) {
+          const b = y * 16 + x;
+          if (pass) indices[cur[b]!++] = i;
+          else offsets[b + 1]!++;
+        }
+      }
+    }
+  }
+  return { polys, offsets, indices };
 }
 
 function containsPt(p: AirspacePoly, px: number, py: number): boolean {
@@ -239,16 +262,23 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
       const ty = Math.min(TILES - 1, Math.max(0, Math.floor(fy)));
       const tile = tiles.get(airspaceTileKey(tx, ty));
       if (!tile?.polys.length) return Infinity;
-      const px = (fx - gx) * EXTENT, py = (fy - ty) * EXTENT, g = Number.isFinite(groundM) ? Math.max(0, groundM) : 0;
+      const px = (fx - gx) * EXTENT, py = (fy - ty) * EXTENT;
+      const bin = Math.min(15, Math.max(0, py >> 9)) * 16 + Math.min(15, Math.max(0, px >> 9));
+      const i0 = tile.offsets[bin]!, i1 = tile.offsets[bin + 1]!;
+      if (i0 === i1) return Infinity;
+      const { polys, indices } = tile;
+      const g = Number.isFinite(groundM) ? Math.max(0, groundM) : 0;
       let freeTop = -Infinity;
-      for (const p of tile.polys) {
+      for (let k = i0; k < i1; k++) {
+        const p = polys[indices[k]!]!;
         if (p.kind === 'free' && containsPt(p, px, py)) {
           const cM = evalLim(p.ceil, g);
           if (cM > g && cM > freeTop) freeTop = cM;
         }
       }
       let cap = Infinity;
-      for (const p of tile.polys) {
+      for (let k = i0; k < i1; k++) {
+        const p = polys[indices[k]!]!;
         if (p.kind === 'free' || !containsPt(p, px, py)) continue;
         const fM = evalLim(p.floor, g), cM = evalLim(p.ceil, g);
         if (cM <= g) continue;

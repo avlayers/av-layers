@@ -360,4 +360,55 @@ describe('buildXcFile hazard refinement, corridor gating, and daylight invariant
     // Isolated 1-cell gust at lon +45° (x = 210) stays localized (does not smear across a wide swath).
     expect(gustHits).toBeLessThanOrEqual(2);
   });
+
+  it('aborts promptly on AbortSignal before reads, between polar solves, and across detail tiles (#1681)', async () => {
+    const { store, manifest, mapDataRef } = buildSyntheticStore({
+      width: 12, height: 6, lat0: 46.5, lon0: 6.0, dLat: -0.15, dLon: 0.2,
+      frameTimes: ['2026-07-15T12:00:00Z'],
+      cellAt: () => ({ wStar: 2.2, liftMsl: 2600, liftAgl: 2000 })
+    });
+
+    // 1. Pre-aborted signal fails immediately with zero store reads
+    let reads = 0;
+    const countingStore: BuildStore = {
+      async get(key, range, maxBytes, sig) { reads++; return store.get(key, range, maxBytes, sig); },
+      async head(key, sig) { return store.head(key, sig); }
+    };
+    const preAborted = new AbortController();
+    preAborted.abort(new Error('pre-aborted'));
+    await expect(buildXcFile(countingStore, manifest, mapDataRef, preAborted.signal)).rejects.toThrow('pre-aborted');
+    expect(reads).toBe(0);
+
+    // 2. Abort triggered during polar 0 solve stops before subsequent polars finish
+    const midPolar = new AbortController();
+    let airProbes = 0;
+    const abortingAirspace = {
+      maxAltitudeM() {
+        airProbes++;
+        if (airProbes === 1) midPolar.abort(new Error('abort-mid-polars'));
+        return Infinity;
+      }
+    };
+    await expect(buildXcFile(store, manifest, mapDataRef, midPolar.signal, abortingAirspace)).rejects.toThrow('abort-mid-polars');
+    // Only polar 0 ran (1 lattice grid pass of 72 cells), not all 4 polars (288 calls)
+    expect(airProbes).toBeLessThan(12 * 6 * 2);
+
+    // 3. Bullet 4b dropped: a single unavailable fringe cell in overview pooling STILL marks XC_FRAME_UNAVAILABLE
+    const { store: poolStore, manifest: poolManifest, mapDataRef: poolRef } = buildSyntheticStore({
+      width: 240, height: 4, lat0: 46.0, lon0: 0.0, dLat: -0.2, dLon: 0.2,
+      frameTimes: ['2026-07-15T12:00:00Z'],
+      cellAt: (_f, x) => x === 120
+        ? { wStar: 2.2, liftMsl: 2600, liftAgl: 2000, gustStatus: STATUS_UNAVAILABLE }
+        : { wStar: 2.2, liftMsl: 2600, liftAgl: 2000 }
+    });
+    const built = await buildXcFile(poolStore, poolManifest, poolRef);
+    const idx = parseXcFile(built.bytes);
+    const ov = idx.tile(XC_OVERVIEW_ZOOM, 0, 0)!;
+    const tile = await decodeXcTile(built.bytes.subarray(ov.offset, ov.offset + ov.bytes));
+    let unavPixels = 0;
+    for (let i = 0; i < tile.frameFlags.length; i++) {
+      if ((tile.frameFlags[i]! & XC_FRAME_UNAVAILABLE) !== 0) unavPixels++;
+    }
+    expect(unavPixels).toBeGreaterThan(0);
+  });
 });
