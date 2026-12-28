@@ -5,6 +5,7 @@ import { createMcpHandler } from '@modelcontextprotocol/server';
 import { launchGustKmh, pointCardValues, profileWindAtAgl, type PinnedBuild, type PointFrame } from '@av/client';
 import { assessLaunchFit, FIT_CROSS, FIT_ON } from '@av/client/launch-fit';
 import { SUPPORT_CUMULUS, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, type LayerId } from '@av/contracts/layers';
+import * as launchFile from '@av/contracts/launch-file';
 import { encodeLaunchTile, LAUNCH_INTERPOLATED, LAUNCH_LAYERS, LAUNCH_READ, launchTileAt } from '@av/contracts/launch-file';
 import { STAR_CHECK_LOW_CLOUD, STAR_FLAG_WET } from '@av/soaring';
 import { fixtureLatest, fixtureManifestV5 } from '~tests/forecast-fixture';
@@ -258,9 +259,32 @@ it('reads outlook days as an early look without a window, and asks past and comi
   expect(stormy).toMatchObject({ early_look: { advisories: ['storm-risk'], missing_checks: expect.arrayContaining(['rain']) } });
 });
 
+it.each([1, 3])('opens and ranks a live run with one tile read and decode for %i days', async days => {
+  const decode = vi.spyOn(launchFile, 'decodeLaunchTile');
+  const { answer, calls } = await find(good, { days });
+  expect(calls.filter(path => path.includes('/launches/'))).toEqual([`/v1/models/gfs/runs/${build.manifest.buildId}/launches/8/135/90`]);
+  expect(decode).toHaveBeenCalledTimes(1);
+  // One upstream unit per request, including the three run-selection requests.
+  expect(calls).toHaveLength(4);
+  // A failed probe still leaves the normal tile read. Compare every ranked field and day.
+  const retry = api(good);
+  const read = vi.spyOn(retry.client, 'launchTile').mockRejectedValueOnce(new Error('probe failed'));
+  expect(await findLaunches(retry.client, { ...near, days }, options)).toEqual(answer);
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+it('does not rank a probe after cancellation or mistake a missing tile for a missing run', async () => {
+  const cancelled = new AbortController(), { client } = api(good), read = client.launchTile.bind(client);
+  client.launchTile = async (...args) => { const tile = await read(...args); cancelled.abort(); return tile; };
+  await expect(findLaunches(client, { ...near, days: 1 }, { ...options, signal: cancelled.signal })).rejects.toMatchObject({ name: 'AbortError' });
+  const missing = await find(good, {}, { leaveOut: () => true });
+  expect(missing.day).toMatchObject({ kind: 'unread', launches_unread: missing.answer.launches_in_radius - missing.answer.launches_without_direction });
+});
+
 it('reads the newest run that has its launch file, and says so when none has', async () => {
   const older = copy({ buildId: '20261029T180000Z-00000000-0000-0000-0000-000000000000' });
-  const { answer, day } = await find(good, {}, { runs: [build, older], without: [build] });
+  const { answer, day, calls } = await find(good, {}, { runs: [build, older], without: [build] });
+  expect(calls.filter(path => path.includes('/launches/'))).toHaveLength(2);
   expect(day.groups[0]!.run).toBe(older.manifest.buildId);
   expect(answer.runs).toMatchObject({ [older.manifest.buildId]: { newer_run_available: true } });
   // An older run that is no longer kept is passed over, not an error.
@@ -270,11 +294,24 @@ it('reads the newest run that has its launch file, and says so when none has', a
 
 it('ranks launches past a regional model\'s edge on their own, from the global model', async () => {
   const regional = copy({ model: 'icon-eu', buildId: build.manifest.buildId.replace(/.$/, '1') });
-  const { answer, day } = await find(good, {}, { runs: [regional, build], leaveOut: (run, launch) => run === regional && launch.lat > 46.525 });
+  const { answer, day, calls } = await find(good, {}, { runs: [regional, build], leaveOut: (run, launch) => run === regional && launch.lat > 46.525 });
+  expect(calls.filter(path => path.includes('/launches/'))).toHaveLength(2);
   expect(day.groups.map(group => group.model)).toEqual(['icon-eu', 'gfs']);
   expect(day.groups[1]!.launches.every(launch => launch.lat > 46.525)).toBe(true);
   expect(Object.values(answer.runs).map(run => run.model).sort()).toEqual(['gfs', 'icon-eu']);
   expect(Object.values(answer.runs).some(run => 'newer_run_available' in run)).toBe(false);
+  expect(day).not.toHaveProperty('launches_unread');
+});
+
+it('discards the global probe when only a different tile needs the fallback', async () => {
+  const regional = copy({ model: 'icon-eu', buildId: build.manifest.buildId.replace(/.$/, '1') });
+  const { day, calls } = await find(good, { radius_km: 20 }, {
+    runs: [regional, build], leaveOut: (run, { lat, lon }) => run === regional && launchTileAt(lat, lon).x !== 135
+  });
+  const global = calls.filter(path => path.includes('/gfs/') && path.includes('/launches/'));
+  expect(global[0]).toMatch(/8\/135\/90$/);
+  expect(global[1]).not.toBe(global[0]);
+  expect(day.groups.map(group => group.model)).toEqual(['icon-eu', 'gfs']);
   expect(day).not.toHaveProperty('launches_unread');
 });
 
@@ -354,11 +391,16 @@ it('passes over an earlier run that stops before the afternoon, and marks daylig
 
 it('answers with what it has when time or requests run out', async () => {
   const wide = { radius_km: 20 }, all = (await find(good, wide)).day.groups[0]!.launches_read;
-  const { client } = api(good), read = client.launchTile.bind(client);
-  let asked = 0;
-  // The first tile opens the run and is read again; the next ones find the limit spent.
-  client.launchTile = async (...args) => { if (++asked > 2) throw new UpstreamLimitError(); return read(...args); };
-  const spent = (await findLaunches(client, { ...near, ...wide, days: 1 }, options)).days[0] as { launches_unread?: number; groups: { launches_read: number }[] };
+  const capped = async (limit: number) => {
+    const { client, calls } = api(good), read = client.launchTile.bind(client);
+    client.launchTile = async (...args) => limit-- > 0 ? read(...args) : Promise.reject(new UpstreamLimitError());
+    const day = (await findLaunches(client, { ...near, ...wide, days: 1 }, options)).days[0] as { launches_unread?: number; groups: { launches_read: number }[] };
+    const paths = calls.filter(path => path.includes('/launches/'));
+    expect(new Set(paths).size).toBe(paths.length);
+    return day;
+  };
+  const spent = await capped(1);
+  expect((await capped(2)).groups[0]!.launches_read).toBeGreaterThan(spent.groups[0]!.launches_read);
   expect(spent.groups[0]!.launches_read + spent.launches_unread!).toBe(all);
   expect(spent.launches_unread).toBeGreaterThan(0);
   // Nor is an older run opened after it.

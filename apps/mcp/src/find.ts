@@ -57,17 +57,19 @@ const tilesOf = (launches: readonly NearLaunch[]): Tile[] =>
   [...new Map(launches.map(launch => { const { x, y } = launchTileAt(launch.lat, launch.lon); return [tileOf(launch), [x, y] as const]; })).values()];
 
 /** The newest run of `latest`'s model that has its launch file and still reaches the day, or null. `tried` keeps each run it opened, null for one without a file, no longer kept, or (told to `lost`) unreadable. `stop` says that time is up. */
-async function runWithLaunches(api: FindApi, latest: PinnedBuild, tile: Tile, reaches: (build: PinnedBuild) => boolean, tried: Map<string, PinnedBuild | null>, lost: (error: unknown) => void, stop: () => boolean, signal: AbortSignal): Promise<PinnedBuild | null> {
+async function runWithLaunches(api: FindApi, latest: PinnedBuild, tile: Tile, reaches: (build: PinnedBuild) => boolean, tried: Map<string, PinnedBuild | null>, lost: (error: unknown) => void, stop: () => boolean, signal: AbortSignal) {
   const { model, buildId } = latest.manifest;
   const older = (latest.retained ?? []).map(row => row.buildId).filter(id => id < buildId).sort().reverse().slice(0, RUNS_TRIED - 1);
   for (const id of [buildId, ...older]) {
-    let build = tried.get(id);
+    let build = tried.get(id), probe: LaunchTile | undefined;
     if (build === undefined) {
       if (stop()) return null;
       let opened: PinnedBuild | null = null;
       try {
         opened = id === buildId ? latest : await api.run(model, id, { signal });
-        build = await api.launchTile(opened, ...tile, signal) === 'not-ready' ? null : opened;
+        const result = await api.launchTile(opened, ...tile, signal);
+        build = result === 'not-ready' ? null : opened;
+        if (typeof result !== 'string') probe = result;
       } catch (error) {
         if (signal.aborted) throw error;
         // The run's other tiles may still read: `readRun` counts what does not.
@@ -76,7 +78,7 @@ async function runWithLaunches(api: FindApi, latest: PinnedBuild, tile: Tile, re
       }
       tried.set(id, build);
     }
-    if (build && reaches(build)) return build;
+    if (build && reaches(build)) return { build, probe };
   }
   return null;
 }
@@ -229,6 +231,8 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
     return light;
   };
   const pick = autoPicker(api, place, signal, clock, rules.xc ? dates : []), tried = new Map<string, PinnedBuild | null>(), runs = new Map<string, { build: PinnedBuild; superseded: boolean }>();
+  // One decoded tile for the next run to rank. All live probes use `first`.
+  let probe: { build: PinnedBuild; tile: LaunchTile } | undefined;
   /** `date` from `latest`, or from the newest run before it with a launch file; null when the run does not reach the day. */
   const plan = async (latest: PinnedBuild, date: string, only?: ReadonlySet<NearLaunch>): Promise<DayRead | 'not_ready' | null> => {
     const wanted = dayFrames(latest, date, timeZone);
@@ -236,8 +240,10 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
     // An earlier run may stop short of the day's flying hours: one that has no afternoon, or is over by now, cannot stand for the latest.
     const until = Math.min(lastFrame(wanted), Math.max(localMs(date, 13 * 60, timeZone), date === localToday ? now : 0));
     const reaches = (candidate: PinnedBuild) => { const day = dayFrames(candidate, date, timeZone); return day !== null && (day.kind === 'outlook' ? wanted.kind === 'outlook' || latest.manifest.model === DEFAULT_MODEL : lastFrame(day) >= until); };
-    const build = await runWithLaunches(api, latest, first, reaches, tried, error => { failed = error; lostRun = true; }, () => late() && (lostRun = true), signal);
-    if (!build) return 'not_ready';
+    const ready = await runWithLaunches(api, latest, first, reaches, tried, error => { failed = error; lostRun = true; }, () => late() && (lostRun = true), signal);
+    if (!ready) return 'not_ready';
+    const { build } = ready;
+    if (ready.probe) probe ??= { build, tile: ready.probe };
     runs.set(build.manifest.buildId, { build, superseded: build.manifest.buildId !== latest.manifest.buildId });
     return { build, date, day: dayFrames(build, date, timeZone)!, ...(only ? { only } : {}), judged: [], missing: new Set() };
   };
@@ -265,12 +271,17 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
     miss(wanted.filter(launch => !covers(build.manifest.model, launch)), 'notCovered');
     for (const [x, y] of tiles.splice(budget)) miss(members.get(`${x}/${y}`)!);
     budget -= tiles.length;
+    // Release a mismatch before admitting four readers, including when coverage or the budget skipped the probe.
+    if (probe && (probe.build !== build || tiles[0]?.[0] !== first[0] || tiles[0]?.[1] !== first[1])) probe = undefined;
     await eachOf(tiles, async ([x, y]) => {
       const here = members.get(`${x}/${y}`)!;
-      if (late()) { miss(here); return; }
+      signal.throwIfAborted();
+      if (late()) { probe = undefined; miss(here); return; }
       let tile: Awaited<ReturnType<FindApi['launchTile']>>;
-      try { tile = await api.launchTile(build, x, y, signal); }
-      catch (error) {
+      try {
+        if (probe) { tile = probe.tile; probe = undefined; }
+        else tile = await api.launchTile(build, x, y, signal);
+      } catch (error) {
         if (signal.aborted) throw error;
         // One lost tile, or a spent request limit, leaves its launches unread, not the pilot without an answer.
         failed = error; miss(here);
