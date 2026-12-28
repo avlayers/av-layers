@@ -48,7 +48,7 @@ interface XcTileRequest {
 }
 
 async function fetchBuildBytes(
-  options: XcClientOptions,
+  o: XcClientOptions,
   build: PinnedBuild,
   reqNow: number | undefined,
   suffix: string,
@@ -58,89 +58,67 @@ async function fetchBuildBytes(
   priority: RequestPriority,
   callerSignal?: AbortSignal
 ): Promise<Uint8Array> {
-  const now = options.now ?? Date.now;
-  assertNotExpired(build.manifest.expiresAt, reqNow ?? now());
-  const url = `${options.baseUrl.replace(/\/+$/, '')}/v1/models/${encodeURIComponent(build.manifest.model)}/runs/${encodeURIComponent(build.manifest.buildId)}/${suffix}`;
-  const timer = AbortSignal.timeout(options.requestTimeoutMs ?? DEFAULT_XC_TIMEOUT_MS);
+  const m = build.manifest, now = o.now ?? Date.now;
+  assertNotExpired(m.expiresAt, reqNow ?? now());
+  const url = `${o.baseUrl.replace(/\/+$/, '')}/v1/models/${encodeURIComponent(m.model)}/runs/${encodeURIComponent(m.buildId)}/${suffix}`;
+  const timer = AbortSignal.timeout(o.requestTimeoutMs ?? DEFAULT_XC_TIMEOUT_MS);
   const signal = callerSignal ? AbortSignal.any([callerSignal, timer]) : timer;
-  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const init: RequestInit = { signal, headers: { Accept: accept } };
-  let response: Response;
-  for (let attempt = 0; ; attempt++) {
+  let res: Response;
+  for (let i = 0; ; i++) {
     try {
-      response = await (options.request ? options.request({ url, priority, kind, maxResponseBytes, init }).response : fetchImpl(url, init));
-      if (!response.ok && attempt === 0 && isTransientStatus(response.status) && !signal.aborted) {
-        const delay = Math.min(MAX_RETRY_WAIT_MS, retryDelayMs(response.headers.get('retry-after'), RETRY_BACKOFF_MS, now()));
-        await response.body?.cancel().catch(() => undefined);
-        await waitForRetry(delay, signal);
+      res = await (o.request ? o.request({ url, priority, kind, maxResponseBytes, init }).response : (o.fetchImpl ?? fetch)(url, init));
+      if (!res.ok && !i && isTransientStatus(res.status) && !signal.aborted) {
+        const d = Math.min(MAX_RETRY_WAIT_MS, retryDelayMs(res.headers.get('retry-after'), RETRY_BACKOFF_MS, now()));
+        await res.body?.cancel().catch(() => undefined);
+        await waitForRetry(d, signal);
         continue;
       }
       break;
-    } catch (error) {
-      if (attempt === 0 && !signal.aborted) { await waitForRetry(RETRY_BACKOFF_MS, signal); continue; }
-      throw error;
+    } catch (e) {
+      if (!i && !signal.aborted) { await waitForRetry(RETRY_BACKOFF_MS, signal); continue; }
+      throw e;
     }
   }
-  if (!response.ok) {
-    const b = await response.json().catch(() => null) as { title?: unknown; detail?: unknown } | null;
-    const c = typeof b?.title === 'string' ? b.title : `http-${response.status}`;
-    throw new ApiError(response.status, c, typeof b?.detail === 'string' ? b.detail : (response.statusText || c));
+  if (!res.ok) {
+    const b = await res.json().catch(() => null) as { title?: unknown; detail?: unknown } | null;
+    const c = typeof b?.title === 'string' ? b.title : `http-${res.status}`;
+    throw new ApiError(res.status, c, typeof b?.detail === 'string' ? b.detail : (res.statusText || c));
   }
-  const { bytes } = await readBoundedBody(response, maxResponseBytes, signal);
-  assertNotExpired(build.manifest.expiresAt, now());
+  const { bytes } = await readBoundedBody(res, maxResponseBytes, signal);
+  assertNotExpired(m.expiresAt, now());
   return bytes;
 }
 
-const sanitizeQueryName = (raw?: string) => raw ? [...raw.trim().replace(/[\u0000-\u001f\u007f]/g, '')].slice(0, 64).join('') || undefined : undefined;
+const cleanName = (s?: string) => s ? [...s.trim().replace(/[\u0000-\u001f\u007f]/g, '')].slice(0, 64).join('') || undefined : undefined;
+const roundInt = (n?: number) => Number.isFinite(n) ? String(Math.round(n!)) : undefined;
 
-export async function fetchXcTile(
-  options: XcClientOptions,
-  build: PinnedBuild,
-  request: XcTileRequest
-): Promise<XcTile> {
-  const bytes = await fetchBuildBytes(
-    options, build, request.now, `xc/${request.z}/${request.x}/${request.y}`,
-    'application/octet-stream', 'raster', XC_TILE_BYTES, request.priority ?? 'foreground', request.signal
-  );
-  let tile: XcTile;
-  try { tile = await decodeXcTile(bytes); }
-  catch { throw new InvalidApiResponseError('Invalid XC tile'); }
-  if (tile.model !== build.manifest.model || tile.buildId !== build.manifest.buildId
-    || tile.z !== request.z || tile.x !== request.x || tile.y !== request.y
-    || !XC_POLARS.every(p => tile.polars.includes(p))) {
-    throw new InvalidApiResponseError('XC tile mismatch for build or tile address');
+export async function fetchXcTile(o: XcClientOptions, build: PinnedBuild, r: XcTileRequest): Promise<XcTile> {
+  const bytes = await fetchBuildBytes(o, build, r.now, `xc/${r.z}/${r.x}/${r.y}`, 'application/octet-stream', 'raster', XC_TILE_BYTES, r.priority ?? 'foreground', r.signal);
+  const tile = await decodeXcTile(bytes).catch(() => { throw new InvalidApiResponseError('Invalid XC tile'); });
+  const m = build.manifest;
+  if (tile.model !== m.model || tile.buildId !== m.buildId || tile.z !== r.z || tile.x !== r.x || tile.y !== r.y || !XC_POLARS.every(p => tile.polars.includes(p))) {
+    throw new InvalidApiResponseError('XC tile address mismatch');
   }
   return tile;
 }
 
-export async function fetchRouteEstimate(
-  options: XcClientOptions,
-  build: PinnedBuild,
-  request: RouteEstimateRequest
-): Promise<RouteEstimateResponse> {
-  if (!Number.isFinite(request.lat) || Math.abs(request.lat) > 90 || !Number.isFinite(request.lon) || Math.abs(request.lon) > 180
-    || (request.mode !== undefined && !(XC_QUERY_MODES as readonly string[]).includes(request.mode))
-    || (request.polar !== undefined && !(XC_POLARS as readonly string[]).includes(request.polar))) {
+export async function fetchRouteEstimate(o: XcClientOptions, build: PinnedBuild, r: RouteEstimateRequest): Promise<RouteEstimateResponse> {
+  if (!Number.isFinite(r.lat) || Math.abs(r.lat) > 90 || !Number.isFinite(r.lon) || Math.abs(r.lon) > 180
+    || (r.mode !== undefined && !(XC_QUERY_MODES as readonly string[]).includes(r.mode))
+    || (r.polar !== undefined && !(XC_POLARS as readonly string[]).includes(r.polar))) {
     throw new RangeError('Invalid XC query');
   }
-
-  const params = new URLSearchParams({ lat: request.lat.toFixed(5), lon: request.lon.toFixed(5) });
-  for (const [k, v] of [['time', request.time], ['mode', request.mode], ['polar', request.polar], ['name', sanitizeQueryName(request.name)]] as const) {
-    if (v) params.set(k, v);
+  const p = new URLSearchParams({ lat: r.lat.toFixed(5), lon: r.lon.toFixed(5) });
+  for (const [k, v] of [['time', r.time], ['mode', r.mode], ['polar', r.polar], ['name', cleanName(r.name)], ['speed', roundInt(r.speed)], ['ground', roundInt(r.ground)]] as const) {
+    if (v) p.set(k, v);
   }
-  if (request.speed !== undefined && Number.isFinite(request.speed)) params.set('speed', String(Math.round(request.speed)));
-  if (request.ground !== undefined && Number.isFinite(request.ground)) params.set('ground', String(Math.round(request.ground)));
-
-  const bytes = await fetchBuildBytes(
-    options, build, request.now, `route-estimate?${params}`,
-    'application/json', 'json', MAX_XC_RESPONSE_BYTES, request.priority ?? 'background', request.signal
-  );
+  const bytes = await fetchBuildBytes(o, build, r.now, `route-estimate?${p}`, 'application/json', 'json', MAX_XC_RESPONSE_BYTES, r.priority ?? 'background', r.signal);
   let json: unknown;
-  try { json = JSON.parse(new TextDecoder().decode(bytes)); }
-  catch { throw new InvalidApiResponseError('Invalid route-estimate JSON'); }
-  const parsed = routeEstimateResponseSchema.safeParse(json);
-  if (!parsed.success || parsed.data.model !== build.manifest.model || parsed.data.buildId !== build.manifest.buildId) {
-    throw new InvalidApiResponseError('route-estimate build mismatch');
+  try { json = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new InvalidApiResponseError('Invalid JSON'); }
+  const parsed = routeEstimateResponseSchema.safeParse(json), m = build.manifest;
+  if (!parsed.success || parsed.data.model !== m.model || parsed.data.buildId !== m.buildId) {
+    throw new InvalidApiResponseError('route-estimate mismatch');
   }
   return parsed.data;
 }

@@ -1556,8 +1556,18 @@ describe('route planner parent warnings and known hazards across pack failures (
       await new Promise(resolve => setTimeout(resolve, 25));
       expect(api.mock.calls.length).toBe(callsBeforeTheme);
 
-      // Clicking the suggestion pill applies route, ground speed mode, and synchronized departure frame; Undo restores all
+      // Mode button folds the sheet to peek and raises it back; picking a suggested task while collapsed also auto-raises the sheet
+      const modeBtn = host.querySelector<HTMLButtonElement>('.route-mode button')!;
+      expect(host.querySelector('#route-strip')?.getAttribute('data-sheet')).toBe('half');
+      modeBtn.click();
+      await waitFor(() => expect(host.querySelector('#route-strip')?.getAttribute('data-sheet')).toBe('peek'));
+      modeBtn.click();
+      await waitFor(() => expect(host.querySelector('#route-strip')?.getAttribute('data-sheet')).toBe('half'));
+      modeBtn.click();
+      await waitFor(() => expect(host.querySelector('#route-strip')?.getAttribute('data-sheet')).toBe('peek'));
+
       host.querySelector<HTMLButtonElement>('.route-suggest-pill[data-mode=open]')!.click();
+      await waitFor(() => expect(host.querySelector('#route-strip')?.getAttribute('data-sheet')).toBe('half'));
       expect(session.briefing()).toEqual({ routeAt: '2026-03-30T10:00:00.000Z', routeSpeed: 28, routeSpeedMode: 'ground' });
       expect(selectFrame).toHaveBeenCalledWith('h10');
 

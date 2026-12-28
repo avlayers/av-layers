@@ -6,8 +6,9 @@ import { FAI_MIN_LEG_SHARE, routeEstimateResponseSchema } from '@av/contracts/xc
 import { buildCandidateGraph } from './candidate-graph.ts';
 import { createChainEvaluator } from './leg-evaluator.ts';
 import {
-  buildMapDataXcLattice, computeRowInvDx, getLatticeMetricBasis, locateLatticePoint, selectSolarDayFrames,
-  solveXcGrid, suggestXcRoutes, wingFromSpeedKmh, XC_POLAR_PRESETS, type XcFrameMeta, type XcLattice
+  airspaceTilesForBox, buildMapDataXcLattice, computeRowInvDx, createXcAirspaceIndex, decodeAirspaceMvtTile,
+  getLatticeMetricBasis, locateLatticePoint, selectSolarDayFrames,
+  solveXcGrid, suggestXcRoutes, wingFromSpeedKmh, XC_POLAR_PRESETS, type DecodedAirspaceTile, type XcFrameMeta, type XcLattice
 } from './index.ts';
 import {
   CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_MAYBE, CLOUD_TIER_SHIFT,
@@ -823,5 +824,125 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(weakOpen.launchDwellSeconds).toBeGreaterThanOrEqual(3900);
     expect(weakOpen.legSpeedsKmh![0]!).toBeGreaterThan(24);
     void STATUS_NO_LIFT;
+  });
+
+  it('permits launch and cruise through model wind-only hazards while still vetoing convective hazards', () => {
+    const windy = makeSyntheticLattice({ windU: 4.5, windV: 1.5, climbMps: 2.3, ceilingM: 2600 });
+    const cells = windy.columns * windy.rows, F = windy.frames.length;
+    const wh = new Uint8Array(F * cells);
+    // Mark every cell-hour as a persnickety model strong-wind/gust hazard (`hazard = 1, windOnlyHazard = 1`)
+    windy.hazard.fill(1);
+    wh.fill(1);
+    const windyLattice: XcLattice = { ...windy, windOnlyHazard: wh };
+
+    const relaxed = suggestXcRoutes(windyLattice, { lat: 45.8, lon: 6.2, groundM: 600 });
+    expect(relaxed.summary.unflyableReason).toBeNull();
+    expect(relaxed.routes.length).toBeGreaterThan(0);
+
+    // Convective storm hazard (`hazard = 1, windOnlyHazard = 0`) at launch still blocks strictly with `'hazard'`
+    const stormWh = wh.slice();
+    const oCell = locateLatticePoint(windyLattice, 45.8, 6.2).cell;
+    for (let f = 0; f < F; f++) stormWh[f * cells + oCell] = 0;
+    const blocked = suggestXcRoutes({ ...windyLattice, windOnlyHazard: stormWh }, { lat: 45.8, lon: 6.2, groundM: 600 });
+    expect(blocked.routes).toHaveLength(0);
+    expect(blocked.summary.unflyableReason).toBe('hazard');
+  });
+
+  it('decodes OpenAIP MVT v2 airspace tiles and routes Coronet Peak around Queenstown Airport CTR while honoring NZG755 gliding box', () => {
+    interface BoxZone {
+      readonly k: string; readonly c: string; readonly n: string; readonly f: string; readonly t: string;
+      readonly s: number; readonly nLat: number; readonly w: number; readonly e: number;
+    }
+    const pushVar = (out: number[], v: number) => {
+      let n = v >>> 0;
+      while (n >= 0x80) { out.push((n & 0x7f) | 0x80); n >>>= 7; }
+      out.push(n);
+    };
+    const zz = (n: number) => ((n << 1) ^ (n >> 31)) >>> 0;
+    const msg = (tag: number, body: readonly number[]) => {
+      const out: number[] = []; pushVar(out, tag); pushVar(out, body.length);
+      for (const b of body) out.push(b);
+      return out;
+    };
+    const strBytes = (s: string) => [...new TextEncoder().encode(s)];
+    const mercPt = (lat: number, lon: number, tx: number, ty: number) => {
+      const rad = (lat * Math.PI) / 180, sin = Math.sin(rad);
+      const fx = ((lon + 180) / 360) * 128;
+      const fy = (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * 128;
+      return [Math.round((fx - tx) * 8192), Math.round((fy - ty) * 8192)] as const;
+    };
+    const encodeMvtTile = (tx: number, ty: number, zones: readonly BoxZone[]): Uint8Array => {
+      const keys = ['k', 'c', 'n', 'f', 't'];
+      const vals: string[] = [];
+      const valIdx = (s: string) => { const i = vals.indexOf(s); if (i >= 0) return i; vals.push(s); return vals.length - 1; };
+      const feats: number[][] = [];
+      for (const z of zones) {
+        const [x0, y0] = mercPt(z.nLat, z.w, tx, ty), [x1, y1] = mercPt(z.s, z.e, tx, ty);
+        const tags: number[] = [];
+        for (const [ki, sv] of [[0, z.k], [1, z.c], [2, z.n], [3, z.f], [4, z.t]] as const) {
+          pushVar(tags, ki); pushVar(tags, valIdx(sv));
+        }
+        const geom: number[] = [];
+        pushVar(geom, (1 << 3) | 1); pushVar(geom, zz(x0)); pushVar(geom, zz(y0));
+        pushVar(geom, (3 << 3) | 2);
+        pushVar(geom, zz(x1 - x0)); pushVar(geom, zz(0));
+        pushVar(geom, zz(0)); pushVar(geom, zz(y1 - y0));
+        pushVar(geom, zz(x0 - x1)); pushVar(geom, zz(0));
+        pushVar(geom, (1 << 3) | 7);
+        feats.push([...msg(18, tags), 24, 3, ...msg(34, geom)]);
+      }
+      const layer = [
+        120, 2, ...msg(10, strBytes('area')), 40, 128, 64,
+        ...keys.flatMap(k => msg(26, strBytes(k))),
+        ...vals.flatMap(v => msg(34, msg(10, strBytes(v)))),
+        ...feats.flatMap(f => msg(18, f))
+      ];
+      return Uint8Array.from(msg(26, layer));
+    };
+
+    // Real Queenstown / Coronet Peak OpenAIP airspace stack (spanning the 168.75°E z7 tile seam 123/81 <-> 124/81)
+    const zones: BoxZone[] = [
+      { k: 'ctl', c: 'C', n: 'NZA756, QUEENSTOWN, CTR', f: '0 ft GND', t: '7500 ft MSL', s: -45.10, nLat: -44.91, w: 168.64, e: 168.86 },
+      { k: 'notice', c: 'G', n: 'NZG755, CORONET PEAK', f: '0 ft GND', t: '5500 ft MSL', s: -44.95, nLat: -44.90, w: 168.70, e: 168.77 },
+      { k: 'ctl', c: 'D', n: 'NZA731, QUEENSTOWN, CTA', f: '9500 ft MSL', t: 'FL 135', s: -45.30, nLat: -44.60, w: 168.30, e: 169.30 },
+      { k: 'ctl', c: 'B', n: 'NZC999, OTAGO CFZ', f: '0 ft GND', t: '9500 ft MSL', s: -45.30, nLat: -44.60, w: 168.30, e: 169.30 },
+      { k: 'ctl', c: 'A', n: 'NZB999, WANAKA MBZ', f: '0 ft GND', t: '6500 ft MSL', s: -45.30, nLat: -44.60, w: 168.30, e: 169.30 }
+    ];
+    const tiles = new Map<number, DecodedAirspaceTile>();
+    for (const t of airspaceTilesForBox(-45.4, -44.5, 168.2, 169.4)) {
+      tiles.set(t.key, decodeAirspaceMvtTile(encodeMvtTile(t.x, t.y, zones)));
+    }
+    const airspace = createXcAirspaceIndex(tiles);
+
+    // Queenstown Airport (NZQN) is blocked from the surface; Coronet Peak launch is permitted up to 5500 ft MSL minus 30 m buffer
+    expect(airspace.maxAltitudeM(-45.0211, 168.7392, 357)).toBe(0);
+    expect(airspace.maxAltitudeM(-44.9289, 168.735, 1130)).toBeCloseTo(5500 * 0.3048 - 30, 1);
+
+    // Build a Queenstown regional lattice with northerly wind (`windV = -4.0 m/s`) pushing straight toward NZQN CTR
+    const qtRaw = makeSyntheticLattice({ lat0: -44.93, lon0: 168.74, windU: 0.5, windV: -4.0, climbMps: 2.3, ceilingM: 2550 });
+    for (let i = 0; i < qtRaw.groundM.length; i++) {
+      if (qtRaw.land[i]) { qtRaw.groundM[i] = 950; qtRaw.crestM[i] = 1150; }
+    }
+    const qt: XcLattice = { ...qtRaw, airspace };
+
+    // 1. Launching on Queenstown Airport runway returns 0 routes (`'hazard'`)
+    const atAirport = suggestXcRoutes(qt, { lat: -45.0211, lon: 168.7392, name: 'NZQN', groundM: 357 });
+    expect(atAirport.routes).toHaveLength(0);
+    expect(atAirport.summary.unflyableReason).toBe('hazard');
+
+    // 2. Launching at Coronet Peak produces valid XC tasks that route north/east/west around NZA756 CTR with zero CTR violations
+    const fromCoronet = suggestXcRoutes(qt, { lat: -44.9289, lon: 168.735, name: 'Coronet Peak', groundM: 1130 });
+    expect(fromCoronet.routes.length).toBeGreaterThan(0);
+    for (const r of fromCoronet.routes) {
+      for (let i = 0; i < r.turnpoints.length - 1; i++) {
+        const a = r.turnpoints[i]!, b = r.turnpoints[i + 1]!;
+        const steps = Math.max(4, Math.ceil(distanceM(a, b) / 250));
+        for (let s = 0; s <= steps; s++) {
+          const frac = s / steps;
+          const lat = a.lat + (b.lat - a.lat) * frac, lon = a.lon + (b.lon - a.lon) * frac;
+          expect(airspace.maxAltitudeM(lat, lon, 1130)).toBeGreaterThan(0);
+        }
+      }
+    }
   });
 });

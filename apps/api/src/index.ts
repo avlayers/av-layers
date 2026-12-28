@@ -47,6 +47,7 @@ type Env = {
     AV_REQUEST_METRICS?: string;
     AV_RESPONSE_CACHE?: string;
     AV_PROBE_ENV?: string;
+    AV_AIRSPACE_URL?: string;
   };
 };
 
@@ -489,7 +490,7 @@ get(
   ROUTES.routeEstimate,
   async (c, url) => {
     const { manifest: m, entry } = await pinnedBuild(c);
-    return serveRouteEstimate(c.req.raw, c.env.BUCKET, c.executionCtx, m, entry, url);
+    return serveRouteEstimate(c.req.raw, c.env.BUCKET, c.executionCtx, m, entry, url, c.env.AV_AIRSPACE_URL);
   }
 );
 

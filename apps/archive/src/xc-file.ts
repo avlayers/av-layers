@@ -13,7 +13,7 @@ import {
 } from '@av/contracts/xc-file';
 import {
   buildMapDataXcLattice, locateLatticePoint, solveXcGrid, XC_POLAR_PRESETS,
-  type ChunkSpan, type MapDataChunkProvider, type XcFrameMeta
+  type ChunkSpan, type MapDataChunkProvider, type XcAirspaceIndex, type XcFrameMeta
 } from '@av/xc';
 import type { BuildStore } from './build-reader.ts';
 import { sha256Hex } from './storage.ts';
@@ -58,7 +58,8 @@ export async function buildXcFile(
   store: BuildStore,
   manifest: ManifestV5,
   mapDataRef: { readonly bytes: number; readonly sha256: string },
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  airspace?: XcAirspaceIndex
 ): Promise<BuildXcFileOutcome> {
   if (manifest.mapData && (manifest.mapData.bytes !== mapDataRef.bytes || manifest.mapData.sha256 !== mapDataRef.sha256)) {
     throw new Error(`Manifest mapData reference mismatch for ${manifest.model}/${manifest.buildId}`);
@@ -181,6 +182,7 @@ export async function buildXcFile(
     expectCape,
     targetStepM: TARGET_STEP_M,
     frameConcurrency: 6,
+    airspace,
     signal
   });
 

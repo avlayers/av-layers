@@ -43,7 +43,6 @@ interface SheetDragOptions {
 
 interface ActiveDrag {
   readonly id: number;
-  readonly pointerType: string;
   readonly x0: number;
   readonly y0: number;
   lastY: number;
@@ -111,7 +110,7 @@ export function attachSheetDrag(sheet: HTMLElement, options: SheetDragOptions): 
     if (!start.ok) return;
     clearSettle();
     drag = {
-      id: event.pointerId, pointerType: event.pointerType || 'touch',
+      id: event.pointerId,
       x0: event.clientX || 0, y0: event.clientY || 0,
       lastY: event.clientY || 0, lastT: event.timeStamp, v: 0,
       locked: null, fromScroll: start.fromScroll, dy: 0
@@ -161,8 +160,11 @@ export function attachSheetDrag(sheet: HTMLElement, options: SheetDragOptions): 
 
     if (active.locked !== 'v') return;
 
-    // Drop trailing synthetic click on touch/pen drags so the press never leaks to what moved underneath.
-    if (active.pointerType !== 'mouse') suppressNextClick(GHOST_CLICK_MS);
+    // Drop trailing synthetic click after any locked vertical drag (mouse, pen, or touch) so grip/header buttons never re-toggle on release.
+    suppressNextClick(GHOST_CLICK_MS);
+    const swallow = (ev: Event) => { ev.preventDefault(); ev.stopPropagation(); };
+    doc.addEventListener('click', swallow, { capture: true, once: true });
+    setTimeout(() => doc.removeEventListener('click', swallow, true), GHOST_CLICK_MS);
     if (cancelled) { resetTransform(true); return; }
 
     const stale = event.timeStamp - active.lastT > VELOCITY_STALE_MS;

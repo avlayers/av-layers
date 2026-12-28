@@ -1039,3 +1039,48 @@ it('keeps the sensitivity row mounted with aria-busy and disabled controls while
     void win.happyDOM.close();
   }
 });
+
+it('shows expand chevron and unpressed Profile button when collapsed, and renders active Suggest progress indicators while searching', async () => {
+  const win = new Window(), prevDoc = globalThis.document;
+  globalThis.document = win.document as unknown as Document;
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const points = [{ lat: -44.9289, lon: 168.735 }, { lat: -44.8, lon: 168.9 }];
+  const onSheet = vi.fn(), onMode = vi.fn(), onSuggest = vi.fn();
+  const actions = { sheet: onSheet, mode: onMode, suggestNow: onSuggest, polar: vi.fn(), scrub: vi.fn() } as unknown as RouteActions;
+  const draw = (sheet: 'peek' | 'half', suggesting: boolean) => act(() => {
+    render(<RouteStrip
+      points={points} profile={null} verdict={null} current={false} taskBlocked={false} loading={false}
+      speedKmh={39} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
+      timeZone="Pacific/Auckland" drawing={false} adding={false} canUndo={false} sheet={sheet} selectedFrame="f01"
+      hours={{ day: '2026-12-28', days: [], hours: [] }} hourConditions={null} hoursStale={false}
+      suggesting={suggesting} showSuggestBar={suggesting} estimate={null} actions={actions}
+    />, host);
+  });
+  try {
+    draw('peek', true);
+    expect(host.querySelector('.route-stat > .route-chevron')).not.toBeNull();
+    const profileBtn = host.querySelector<HTMLButtonElement>('.route-mode button')!;
+    expect(profileBtn.textContent).toBe('Profile');
+    expect(profileBtn.getAttribute('aria-pressed')).toBe('false');
+    act(() => { profileBtn.click(); });
+    expect(onMode).toHaveBeenCalledWith('xc');
+
+    await waitFor(() => expect(host.querySelector('.route-suggest-bar')).not.toBeNull());
+    const bar = host.querySelector('.route-suggest-bar')!;
+    expect(bar.getAttribute('aria-busy')).toBe('true');
+    expect(bar.querySelector('.route-progress[data-run]')).not.toBeNull();
+    expect(bar.querySelector('.route-suggest-btn .xc-spin')).not.toBeNull();
+    expect([...bar.querySelectorAll('.route-suggest-pill')].every(b => b.textContent?.includes('…'))).toBe(true);
+    const menuSuggest = [...host.querySelectorAll<HTMLButtonElement>('.route-grid button')].find(b => b.title === 'Suggest XC route')!;
+    expect(menuSuggest.textContent).toContain('Finding…');
+    expect(menuSuggest.disabled).toBe(true);
+
+    draw('half', false);
+    expect(host.querySelector<HTMLButtonElement>('.route-mode button')!.getAttribute('aria-pressed')).toBe('true');
+  } finally {
+    render(null, host);
+    globalThis.document = prevDoc;
+    void win.happyDOM.close();
+  }
+});

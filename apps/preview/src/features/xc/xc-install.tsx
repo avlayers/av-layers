@@ -51,8 +51,8 @@ const WING_CHOICES: readonly (readonly [XcPolarId, string, string])[] = [
 ];
 const dispDist = (km: number, imp: boolean) => Math.round(imp ? (km * 1000) / METRES_PER_MILE : km);
 
-const HAZARD_CROSS_HATCH =
-  'repeating-linear-gradient(45deg,#dc2626e0 0 1.6px,#0000 0 6px),repeating-linear-gradient(-45deg,#dc2626e0 0 1.6px,#fff4 1.6px 2.8px,#0000 0 6px)';
+const HATCH_RED = '#dc2626e0 0 1.6px';
+const HAZARD_CROSS_HATCH = `repeating-linear-gradient(45deg,${HATCH_RED},#0000 0 6px),repeating-linear-gradient(-45deg,${HATCH_RED},#fff4 1.6px 2.8px,#0000 0 6px)`;
 
 export function xcLegend(
   intent: Pick<PreviewIntent, 'units' | 'xcShape' | 'xcWindow' | 'xcPolar'>
@@ -132,18 +132,15 @@ export function XcWingRow({ xcPolar, onPolar }: {
   );
 }
 
-export function unpackSuggestedRoute(route: SuggestedXcRoute, startOrigin: Turnpoint) {
+export function unpackSuggestedRoute(route: SuggestedXcRoute, o: Turnpoint) {
   const last = route.turnpoints.length - 1;
-  const points: Turnpoint[] = route.turnpoints.map((tp, idx) => {
-    if (idx === 0 || (route.closed && idx === last)) {
-      const name = tp.name ?? startOrigin.name;
-      return {
-        lat: startOrigin.lat, lon: startOrigin.lon,
-        ...(name ? { name } : {}),
-        ...(startOrigin.launchAltM !== undefined ? { launchAltM: startOrigin.launchAltM } : {})
-      };
-    }
-    return { lat: tp.lat, lon: tp.lon, ...(tp.name ? { name: tp.name } : {}) };
+  const points: Turnpoint[] = route.turnpoints.map((tp, i) => {
+    const orig = i === 0 || (route.closed && i === last), name = tp.name ?? (orig ? o.name : undefined);
+    return {
+      lat: orig ? o.lat : tp.lat, lon: orig ? o.lon : tp.lon,
+      ...(name ? { name } : {}),
+      ...(orig && o.launchAltM !== undefined ? { launchAltM: o.launchAltM } : {})
+    };
   });
   return {
     points,
@@ -163,41 +160,28 @@ export function XcSuggestBar({ estimate, suggesting, activeMode, units, onPick, 
   readonly onRefresh?: () => void;
 }) {
   const imperial = baseUnitSystem(units) === 'imperial', unit = imperial ? 'mi' : 'km';
+  const btnTip = suggesting ? 'Finding routes…' : 'Suggest route';
   return (
     <div class="route-suggest-bar" aria-busy={suggesting ? 'true' : undefined}>
       <div class="route-suggest-modes" role="group" aria-label="Suggested tasks">
         {XC_ROUTE_MODES.map(m => {
           const [icon, label] = MODE_META[m];
           const found = estimate?.routes.find(r => r.mode === m);
-          const dist = found ? `${dispDist(found.distanceKm, imperial)} ${unit}` : '—';
+          const dist = found ? `${dispDist(found.distanceKm, imperial)} ${unit}` : suggesting ? '…' : '—';
+          const tip = `${label}, ${found ? dist : suggesting ? 'loading' : 'unavailable'}`;
           return (
-            <button
-              key={m}
-              type="button"
-              class="route-suggest-pill"
-              data-mode={m}
-              disabled={!found}
-              aria-pressed={!!found && activeMode === m}
-              aria-label={found ? `${label}, ${dist}` : `${label}, unavailable`}
-              title={found ? `${label} · ${dist}` : label}
-              onClick={() => onPick?.(m)}
-            >
-              <span aria-hidden="true">{icon}</span>
-              <span>{dist}</span>
+            <button key={m} type="button" class="route-suggest-pill" data-mode={m} disabled={!found}
+              aria-pressed={!!found && activeMode === m} aria-label={tip} title={tip} onClick={() => onPick?.(m)}>
+              <span aria-hidden="true">{icon}</span><span>{dist}</span>
             </button>
           );
         })}
       </div>
-      <button
-        type="button"
-        class="route-tool route-suggest-btn"
-        aria-label="Suggest route"
-        title="Suggest route"
-        disabled={suggesting}
-        onClick={() => onRefresh?.()}
-      >
-        <Glyph id="xc-distance" width={16} height={16} />
+      <button type="button" class="route-tool route-suggest-btn" aria-label={btnTip} title={btnTip}
+        aria-busy={suggesting ? 'true' : undefined} disabled={suggesting} onClick={() => onRefresh?.()}>
+        <Glyph id={suggesting ? 'busy' : 'xc-distance'} width={16} height={16} class={suggesting ? 'xc-spin' : undefined} />
       </button>
+      {suggesting ? <span class="route-progress" data-run /> : null}
     </div>
   );
 }

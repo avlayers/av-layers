@@ -39,26 +39,10 @@ const XC_RGBA32_LUT = (() => {
   for (let i = 0; i < XC_LUT_SIZE; i++) bytes.set(sampleXcRgba(i * 0.25), i * 4);
   return new Uint32Array(bytes.buffer);
 })();
-const pack32 = (r: number, g: number, b: number, a: number) => new Uint32Array(new Uint8Array([r, g, b, a]).buffer)[0]!;
+const pack32 = (r: number, g: number, b: number, a: number) => ((a << 24) | (b << 16) | (g << 8) | r) >>> 0;
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const XC_HAZARD_CORE_32 = pack32(220, 38, 38, 224), XC_HAZARD_HALO_32 = pack32(255, 255, 255, 175);
 const GLYPH_HALO_32 = pack32(15, 23, 42, 185), GLYPH_CORE_32 = pack32(255, 255, 255, 242);
-
-const CHEVRON_SPRITES: readonly Uint8Array[] = Array.from({ length: 16 }, (_, dir) => {
-  const mask = new Uint8Array(SPRITE_SIDE * SPRITE_SIDE);
-  const rad = (dir * Math.PI) / 8, cos = Math.cos(rad), sin = Math.sin(rad);
-  for (let sy = 0; sy < SPRITE_SIDE; sy++) {
-    for (let sx = 0; sx < SPRITE_SIDE; sx++) {
-      const dx = sx - SPRITE_HALF, dy = sy - SPRITE_HALF;
-      const lx = Math.abs(dx * cos + dy * sin), ly = -dx * sin + dy * cos;
-      const dStem = Math.hypot(lx, ly - clamp(ly, -5.5, 5.2));
-      const tArm = clamp(((lx * 3.7 + (ly + 5.5) * 4) / 29.69), 0, 1);
-      const d = Math.min(dStem, Math.hypot(lx - 3.7 * tArm, ly + 5.5 - 4 * tArm));
-      mask[sy * SPRITE_SIDE + sx] = d <= 0.95 ? 2 : d <= 2.05 ? 1 : 0;
-    }
-  }
-  return mask;
-});
 
 interface PreparedTile {
   readonly tile: XcTile;
@@ -188,10 +172,7 @@ function evalTileAt(
       else if (v === -2) unavCnt++;
       else if (v >= 0) { validCnt++; if (v > bestKm) { bestKm = v; bestAIdx = aIdx; } }
     }
-    if (bestKm < XC_MIN_KM && (hazCnt > 0 || unavCnt > 0)) {
-      out.status = hazCnt > 0 ? 'hazard' : 'unavailable';
-      return out;
-    }
+    if (bestKm < XC_MIN_KM && (hazCnt > 0 || unavCnt > 0)) { out.status = hazCnt > 0 ? 'hazard' : 'unavailable'; return out; }
     if (validCnt === 0 || (unavCnt > 0 && unavCnt >= validCnt)) {
       out.status = unavCnt > 0 ? 'unavailable' : hazCnt > 0 ? 'hazard' : 'valid';
       return out;
@@ -208,9 +189,7 @@ function evalTileAt(
   const aIdx = frameToActive.get(frameId);
   if (aIdx === undefined) { out.status = 'valid'; return out; }
   const v = sampleTileHourKm(tile, codes, aIdx, c0, c1, r0, r1, tx, ty, near);
-  if (v === -2) { out.status = 'unavailable'; return out; }
-  if (v === -3) { out.status = 'hazard'; return out; }
-  out.status = 'valid';
+  out.status = v === -2 ? 'unavailable' : v === -3 ? 'hazard' : 'valid';
   if (v >= 0) {
     out.km = v;
     if (dirPlane) out.bearingDeg = decodeXcBearing(dirPlane[aIdx * cells + near]!);
@@ -274,13 +253,15 @@ function paintViewportImage(
       for (let px = stepPx >> 1; px < outW - SPRITE_HALF - 4; px += stepPx) {
         const s = evalPx(px, py, true);
         if (s.status !== 'valid' || s.km < 25 || s.bearingDeg === null) continue;
-        const sprite = CHEVRON_SPRITES[Math.round(s.bearingDeg / 22.5) & 15]!;
-        for (let sy = 0; sy < SPRITE_SIDE; sy++) {
-          const dstRow = (py + sy - SPRITE_HALF) * outW + (px - SPRITE_HALF), srcRow = sy * SPRITE_SIDE;
-          for (let sx = 0; sx < SPRITE_SIDE; sx++) {
-            const code = sprite[srcRow + sx]!;
-            if (code === 2) out32[dstRow + sx] = GLYPH_CORE_32;
-            else if (code === 1 && out32[dstRow + sx] !== GLYPH_CORE_32) out32[dstRow + sx] = GLYPH_HALO_32;
+        const rad = ((Math.round(s.bearingDeg / 22.5) & 15) * Math.PI) / 8, cos = Math.cos(rad), sin = Math.sin(rad);
+        for (let dy = -SPRITE_HALF; dy <= SPRITE_HALF; dy++) {
+          const dstRow = (py + dy) * outW + px;
+          for (let dx = -SPRITE_HALF; dx <= SPRITE_HALF; dx++) {
+            const lx = Math.abs(dx * cos + dy * sin), ly = -dx * sin + dy * cos;
+            const tArm = clamp((lx * 3.7 + (ly + 5.5) * 4) / 29.69, 0, 1);
+            const d = Math.min(Math.hypot(lx, ly - clamp(ly, -5.5, 5.2)), Math.hypot(lx - 3.7 * tArm, ly + 5.5 - 4 * tArm));
+            if (d <= 0.95) out32[dstRow + dx] = GLYPH_CORE_32;
+            else if (d <= 2.05 && out32[dstRow + dx] !== GLYPH_CORE_32) out32[dstRow + dx] = GLYPH_HALO_32;
           }
         }
       }
@@ -398,17 +379,18 @@ export function installXcField(options: XcFieldOptions): () => void {
 
   const paintCurrent = () => {
     if (!options.active.peek()) { clearLayer(); return; }
-    const build = options.build.peek(), frame = options.frame.peek();
-    if (!build || !frame || tileSet?.buildId !== build.manifest.buildId || !tileSet.overview || !map.getStyle()) return;
+    const build = options.build.peek(), frame = options.frame.peek(), bid = build?.manifest.buildId;
+    if (!build || !frame || !bid || tileSet?.buildId !== bid || !tileSet.overview || !map.getStyle()) return;
 
     const { overview, details, detailSet } = tileSet;
     const shape = options.shape.peek(), windowMode = options.windowMode.peek(), polar = options.polar.peek(), tz = options.timeZone.peek();
     const frameMeta = build.manifest.frames.find(f => f.id === frame);
     const dayBounds = dayWindowMs(frameMeta ? Date.parse(frameMeta.validTime) : Date.now(), tz);
     const renderBounds = computeRenderBounds();
-    const paintKey = `${build.manifest.buildId}|${tileSet.revision}|${renderBounds.map(v => v.toFixed(4)).join()}|${shape}|${polar}|${windowMode === 'day' ? `d:${dayBounds[0]}:${dayBounds[1]}` : frame}`;
+    const paintKey = `${bid}|${tileSet.revision}|${renderBounds.map(v => v.toFixed(4)).join()}|${shape}|${polar}|${windowMode === 'day' ? `d:${dayBounds[0]}:${dayBounds[1]}` : frame}`;
 
-    const hasLayer = Boolean(map.getSource(SOURCE_ID) && map.getLayer(SOURCE_ID));
+    let src = map.getSource<ImageSource>(SOURCE_ID);
+    const hasLayer = Boolean(src && map.getLayer(SOURCE_ID));
     const op = options.opacity.peek();
     if (uploadedPaintKey !== paintKey || !hasLayer) {
       let image = cachedPaintKey === paintKey ? scratchImage : null;
@@ -418,23 +400,18 @@ export function installXcField(options: XcFieldOptions): () => void {
         scratchImage = image;
         cachedPaintKey = paintKey;
       }
-      const [west, south, east, north] = renderBounds;
-      const coordinates: [[number, number], [number, number], [number, number], [number, number]] = [
-        [west, north], [east, north], [east, south], [west, south]
-      ];
+      const [w, s, e, n] = renderBounds;
+      const coordinates: [[number, number], [number, number], [number, number], [number, number]] = [[w, n], [e, n], [e, s], [w, s]];
       try {
-        if (!map.getSource(SOURCE_ID)) map.addSource(SOURCE_ID, { type: 'image', coordinates });
+        if (!src) { map.addSource(SOURCE_ID, { type: 'image', coordinates }); src = map.getSource<ImageSource>(SOURCE_ID); }
         if (!map.getLayer(SOURCE_ID)) {
-          map.addLayer({
-            id: SOURCE_ID, type: 'raster', source: SOURCE_ID,
-            paint: { 'raster-opacity': op, 'raster-fade-duration': 0, 'raster-resampling': 'linear' }
-          }, ridgeBeforeId(map));
+          map.addLayer({ id: SOURCE_ID, type: 'raster', source: SOURCE_ID, paint: { 'raster-opacity': op, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, ridgeBeforeId(map));
         } else {
           map.setPaintProperty(SOURCE_ID, 'raster-opacity', op);
         }
-        map.getSource<ImageSource>(SOURCE_ID)!.updateImage({ image, coordinates });
+        src!.updateImage({ image, coordinates });
         uploadedPaintKey = paintKey;
-        traceMark('av:uploaded', { buildId: build.manifest.buildId, frame, layer: 'xc-distance' });
+        traceMark('av:uploaded', { buildId: bid, frame, layer: 'xc-distance' });
       } catch {
         return;
       }

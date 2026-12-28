@@ -1,0 +1,235 @@
+/**
+ * Zero-dependency OpenAIP `z7` Mapbox Vector Tile (`area` layer) decoder and fast spatial ceiling index (`XcAirspaceIndex`).
+ * Enforces identical classification rules to `apps/preview/src/features/airspace/{airspace-format,airspace-query}.ts`:
+ * - Hard blocks surface `nogo` (Prohibited, Restricted, TRA/TSA) and un-exempted surface `ctl` (airport CTR/ATZ, Class A–D).
+ * - Honors official free-flight / gliding carve-out sectors (`k === 'notice'`, surface floor, finite ceiling, non-MATZ,
+ *   such as `NZG755, CORONET PEAK` `SFC–5500 ft` inside `NZA756, QUEENSTOWN, CTR` `SFC–7500 ft`) up to their published ceiling.
+ * - Caps flight ceilings beneath overhanging controlled/no-go shelves (`CTA`, `TMA`, `LTA`, `UTA`, restricted shelves) and
+ *   normalizes legacy OpenAIP New Zealand Class B `CFZ` (dropped) and Class A `MBZ` (`radio`, non-limiting).
+ */
+export const AIRSPACE_TILE_ZOOM = 7;
+const EXTENT = 8192, TILES = 1 << AIRSPACE_TILE_ZOOM, FOOT_M = 0.3048, BUF_M = 30, RAD = Math.PI / 180;
+
+type ZoneKind = 'nogo' | 'ctl' | 'free';
+
+interface ParsedLimit { readonly mode: 0 | 1 | 2 | 3; readonly m: number; }
+interface AirspacePoly {
+  readonly kind: ZoneKind;
+  readonly floor: ParsedLimit;
+  readonly ceil: ParsedLimit;
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+  readonly rings: readonly Int16Array[];
+}
+
+export interface DecodedAirspaceTile { readonly polys: readonly AirspacePoly[]; }
+export interface XcAirspaceIndex { maxAltitudeM(lat: number, lon: number, groundM: number): number; }
+
+const airspaceTileKey = (x: number, y: number): number => x * TILES + y;
+
+function worldTile(lat: number, lon: number) {
+  const cLat = Math.max(-85.05, Math.min(85.05, lat)), s = Math.sin(cLat * RAD);
+  const wLon = ((((lon + 180) % 360) + 360) % 360) - 180;
+  return { fx: ((wLon + 180) / 360) * TILES, fy: (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * TILES };
+}
+
+export function airspaceTilesForBox(minLat: number, maxLat: number, minLon: number, maxLon: number) {
+  const nw = worldTile(Math.min(85, maxLat), -180), se = worldTile(Math.max(-85, minLat), 179.9999);
+  const y0 = Math.max(0, Math.floor(Math.min(nw.fy, se.fy))), y1 = Math.min(TILES - 1, Math.floor(Math.max(nw.fy, se.fy)));
+  const wrap = maxLon - minLon >= 360;
+  const x0 = wrap ? 0 : Math.floor(((minLon + 180) / 360) * TILES), x1 = wrap ? TILES - 1 : Math.floor(((maxLon + 180) / 360) * TILES);
+  const out: { x: number; y: number; key: number }[] = [], seen = new Set<number>();
+  for (let gx = x0; gx <= x1; gx++) {
+    const x = ((gx % TILES) + TILES) % TILES;
+    for (let y = y0; y <= y1; y++) {
+      const key = airspaceTileKey(x, y);
+      if (!seen.has(key)) { seen.add(key); out.push({ x, y, key }); }
+    }
+  }
+  return out;
+}
+
+export function airspaceTilesAround(lat: number, lon: number, radiusM: number) {
+  const dLat = radiusM / 111_195, dLon = dLat / Math.max(0.05, Math.cos(lat * RAD));
+  return airspaceTilesForBox(lat - dLat, lat + dLat, lon - dLon, lon + dLon);
+}
+
+function parseLim(raw: string, isCeil: boolean): ParsedLimit {
+  if (!raw || raw === 'UNL') return { mode: 3, m: Infinity };
+  const [vStr, u, d] = raw.split(' '), v = Number(vStr);
+  if (!Number.isFinite(v)) return isCeil ? { mode: 3, m: Infinity } : { mode: 0, m: 0 };
+  if (u === 'FL') {
+    const std = v * 100 * FOOT_M;
+    return { mode: 1, m: isCeil ? (std + 300) * 1.08 : Math.max(0, (std - 460) * 0.92) };
+  }
+  return v === 0 ? { mode: 0, m: 0 } : { mode: d === 'GND' ? 2 : 1, m: u === 'ft' ? v * FOOT_M : v };
+}
+
+const evalLim = (lim: ParsedLimit, g: number) => lim.mode === 0 ? 0 : lim.mode === 2 ? lim.m + g : lim.m;
+const utf8 = new TextDecoder();
+
+/** Minimal protobuf wire reader for Mapbox Vector Tile v2 `area` polygons. */
+export function decodeAirspaceMvtTile(bytes: Uint8Array): DecodedAirspaceTile {
+  const len = bytes.byteLength;
+  let pos = 0;
+  const varint = (): number => {
+    let lo = 0, sh = 0;
+    while (pos < len && sh < 28) {
+      const b = bytes[pos++]!; lo |= (b & 0x7f) << sh;
+      if ((b & 0x80) === 0) return lo >>> 0;
+      sh += 7;
+    }
+    let res = lo >>> 0, mult = 268435456;
+    while (pos < len) {
+      const b = bytes[pos++]!; res += (b & 0x7f) * mult;
+      if ((b & 0x80) === 0) return res;
+      mult *= 128;
+    }
+    return res;
+  };
+  const skip = (w: number) => {
+    if (w === 0) varint();
+    else if (w === 1) pos = Math.min(len, pos + 8);
+    else if (w === 2) pos = Math.min(len, pos + varint());
+    else if (w === 5) pos = Math.min(len, pos + 4);
+    else pos = len;
+  };
+  const str = () => { const n = varint(), s = utf8.decode(bytes.subarray(pos, Math.min(len, pos + n))); pos += n; return s; };
+  const polys: AirspacePoly[] = [];
+
+  const readVal = (end: number): string | number | boolean => {
+    let out: string | number | boolean = '';
+    while (pos < end) {
+      const t = varint(), f = t >>> 3, w = t & 7;
+      if (f === 1 && w === 2) out = str();
+      else if ((f === 4 || f === 5) && w === 0) out = varint();
+      else if (f === 6 && w === 0) { const n = varint(); out = (n >>> 1) ^ -(n & 1); }
+      else if (f === 3 && w === 1 && pos + 8 <= len) { out = new DataView(bytes.buffer, bytes.byteOffset + pos, 8).getFloat64(0, true); pos += 8; }
+      else if (f === 2 && w === 5 && pos + 4 <= len) { out = new DataView(bytes.buffer, bytes.byteOffset + pos, 4).getFloat32(0, true); pos += 4; }
+      else if (f === 7 && w === 0) out = varint() !== 0;
+      else skip(w);
+    }
+    pos = end;
+    return out;
+  };
+
+  const readLayer = (end: number) => {
+    let name = '', ext = EXTENT;
+    const feats: [number, number][] = [], keys: string[] = [], vals: (string | number | boolean)[] = [];
+    while (pos < end) {
+      const t = varint(), f = t >>> 3, w = t & 7;
+      if (f === 1 && w === 2) { name = str(); if (name !== 'area') { pos = end; return; } }
+      else if (f === 2 && w === 2) { const n = varint(); feats.push([pos, Math.min(end, pos + n)]); pos += n; }
+      else if (f === 3 && w === 2) keys.push(str());
+      else if (f === 4 && w === 2) { const n = varint(); vals.push(readVal(Math.min(end, pos + n))); }
+      else if (f === 5 && w === 0) ext = varint() || EXTENT;
+      else skip(w);
+    }
+    if (name !== 'area') return;
+    const sc = ext === EXTENT ? 1 : EXTENT / ext;
+    for (const [f0, f1] of feats) {
+      pos = f0;
+      let gt = 0, ts0 = 0, ts1 = 0, gs0 = 0, gs1 = 0;
+      while (pos < f1) {
+        const t = varint(), f = t >>> 3, w = t & 7;
+        if (f === 2 && w === 2) { const n = varint(); ts0 = pos; ts1 = Math.min(f1, pos + n); pos += n; }
+        else if (f === 3 && w === 0) gt = varint();
+        else if (f === 4 && w === 2) { const n = varint(); gs0 = pos; gs1 = Math.min(f1, pos + n); pos += n; }
+        else skip(w);
+      }
+      if (gt !== 3 || !gs1) continue;
+      let k = '', c = '', n = '', fStr = '', tStr = '';
+      pos = ts0;
+      while (pos < ts1) {
+        const key = keys[varint()], val = String(vals[varint()]);
+        if (key === 'k') k = val; else if (key === 'c') c = val; else if (key === 'n') n = val;
+        else if (key === 'f') fStr = val; else if (key === 't') tStr = val;
+      }
+      if (k === 'ctl' && ((c === 'B' && /^NZC\d.*\bCFZ\b/i.test(n)) || (c === 'A' && /^NZB\d.*\bMBZ\b/i.test(n)))) continue;
+      const floor = parseLim(fStr, false), ceil = parseLim(tStr, true);
+      const kind: ZoneKind | null = k === 'nogo' ? 'nogo'
+        : k === 'ctl' ? (!((c === 'F' || c === 'G') && ceil.mode === 3) ? 'ctl' : null)
+        : (k === 'notice' && floor.mode === 0 && ceil.mode !== 3 && !/\bMATZ\b/i.test(n) ? 'free' : null);
+      if (!kind) continue;
+
+      pos = gs0;
+      const rings: Int16Array[] = [];
+      let cur: number[] = [], cx = 0, cy = 0, x0 = 32767, y0 = 32767, x1 = -32768, y1 = -32768;
+      const flush = () => { if (cur.length >= 6) rings.push(Int16Array.from(cur)); cur = []; };
+      while (pos < gs1) {
+        const ci = varint(), cmd = ci & 7, cnt = ci >>> 3;
+        if (cmd === 1 || cmd === 2) {
+          if (cmd === 1 && cur.length) flush();
+          for (let i = 0; i < cnt && pos < gs1; i++) {
+            const dx = varint(), dy = varint();
+            cx += (dx >>> 1) ^ -(dx & 1); cy += (dy >>> 1) ^ -(dy & 1);
+            const sx = Math.round(cx * sc), sy = Math.round(cy * sc);
+            if (sx < x0) x0 = sx; if (sx > x1) x1 = sx;
+            if (sy < y0) y0 = sy; if (sy > y1) y1 = sy;
+            cur.push(sx, sy);
+          }
+        } else if (cmd === 7) flush();
+        else break;
+      }
+      if (cur.length) flush();
+      if (rings.length) polys.push({ kind, floor, ceil, x0, y0, x1, y1, rings });
+    }
+    pos = end;
+  };
+
+  while (pos < len) {
+    const t = varint();
+    if ((t >>> 3) === 3 && (t & 7) === 2) { const n = varint(); readLayer(Math.min(len, pos + n)); }
+    else skip(t & 7);
+  }
+  return { polys };
+}
+
+function containsPt(p: AirspacePoly, px: number, py: number): boolean {
+  if (px < p.x0 || py < p.y0 || px > p.x1 || py > p.y1) return false;
+  let inside = false;
+  for (const ring of p.rings) {
+    for (let i = 0, n = ring.length, j = n - 2; i < n; j = i, i += 2) {
+      const ax = ring[i]!, ay = ring[i + 1]!, bx = ring[j]!, by = ring[j + 1]!;
+      if ((ay > py) !== (by > py) && px < ((bx - ax) * (py - ay)) / (by - ay) + ax) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspaceTile>): XcAirspaceIndex {
+  return {
+    maxAltitudeM(lat: number, lon: number, groundM: number): number {
+      const { fx, fy } = worldTile(lat, lon), gx = Math.floor(fx), tx = ((gx % TILES) + TILES) % TILES;
+      const ty = Math.min(TILES - 1, Math.max(0, Math.floor(fy)));
+      const tile = tiles.get(airspaceTileKey(tx, ty));
+      if (!tile?.polys.length) return Infinity;
+      const px = (fx - gx) * EXTENT, py = (fy - ty) * EXTENT, g = Number.isFinite(groundM) ? Math.max(0, groundM) : 0;
+      let freeTop = -Infinity;
+      for (const p of tile.polys) {
+        if (p.kind === 'free' && containsPt(p, px, py)) {
+          const cM = evalLim(p.ceil, g);
+          if (cM > g && cM > freeTop) freeTop = cM;
+        }
+      }
+      let cap = Infinity;
+      for (const p of tile.polys) {
+        if (p.kind === 'free' || !containsPt(p, px, py)) continue;
+        const fM = evalLim(p.floor, g), cM = evalLim(p.ceil, g);
+        if (cM <= g) continue;
+        if (p.kind === 'nogo') {
+          if (fM <= g + 1) return 0;
+          cap = Math.min(cap, fM - BUF_M);
+        } else if (fM <= g + 1) {
+          if (freeTop > g && freeTop <= cM + 1) cap = Math.min(cap, freeTop - BUF_M);
+          else return 0;
+        } else {
+          cap = Math.min(cap, fM - BUF_M);
+        }
+      }
+      return Math.max(0, cap);
+    }
+  };
+}
