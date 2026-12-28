@@ -15,7 +15,7 @@ const NAME_LETTERS = 12;
 /** Unique names of at most 12 letters; `TP01` for a point without one. The end of a closed route has the name of its start. */
 export function waypoints<T extends Turnpoint & { readonly altM: number | null }>(
   points: readonly T[], fallbackName?: (point: Turnpoint) => string | undefined
-): (T & Waypoint)[] {
+): (Omit<T, 'name' | 'altM'> & Waypoint)[] {
   const used = new Set<string>();
   const last = points.length - 1;
   const closing = last >= 2 && points[0]!.lat === points[last]!.lat && points[0]!.lon === points[last]!.lon ? last : -1;

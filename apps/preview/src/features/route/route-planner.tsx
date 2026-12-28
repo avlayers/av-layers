@@ -490,7 +490,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       const p = points.peek(), saved = taskGround.peek();
       const held = saved?.points === p ? saved.turnpointGround : null;
       const waitMs = task && online.peek() ? TASK_GROUND_WAIT_MS : GROUND_WAIT_MS;
-      const [module, read] = await Promise.all([
+      const [{ waypoints }, read] = await Promise.all([
         import('./route-export'),
         held && (!task || held.every(Number.isFinite)) ? null : groundAlong(p, AbortSignal.timeout(waitMs)).catch(() => null)
       ]);
@@ -498,7 +498,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       const latest = taskGround.peek();
       const ground = latest?.points === p ? latest.turnpointGround : held;
       const heights = p.map((_, i) => Number.isFinite(ground?.[i]) ? ground![i]! : read?.[i] ?? NaN);
-      const out = module.waypoints(p, heights, { launch: host.launch, launchName: host.launchName });
+      const out = waypoints(p, heights, { launch: host.launch, launchName: host.launchName });
       if (task && out.some(point => point.altM === null)) { heightless.value = p; return null; }
       return out;
     }
