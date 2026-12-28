@@ -1046,6 +1046,7 @@ it('shows expand chevron and unpressed Profile button when collapsed, and render
   const host = document.createElement('div');
   document.body.appendChild(host);
   const points = [{ lat: -44.9289, lon: 168.735 }, { lat: -44.8, lon: 168.9 }];
+  const xc = await import('./route-suggestions');
   const onSheet = vi.fn(), onMode = vi.fn(), onSuggest = vi.fn();
   const actions = { sheet: onSheet, mode: onMode, suggestNow: onSuggest, polar: vi.fn(), scrub: vi.fn() } as unknown as RouteActions;
   const draw = (sheet: 'peek' | 'half', suggesting: boolean) => act(() => {
@@ -1054,7 +1055,7 @@ it('shows expand chevron and unpressed Profile button when collapsed, and render
       speedKmh={39} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
       timeZone="Pacific/Auckland" drawing={false} adding={false} canUndo={false} sheet={sheet} selectedFrame="f01"
       hours={{ day: '2026-12-28', days: [], hours: [] }} hourConditions={null} hoursStale={false}
-      suggesting={suggesting} showSuggestBar={suggesting} estimate={null} actions={actions}
+      suggesting={suggesting} xc={xc} estimate={null} actions={actions}
     />, host);
   });
   try {

@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { assessHour, checkedHour, launchTileHours, pointCardValues, profileWindAtAgl, pointSelection, type PinnedBuild, type PointFrame } from '@av/client';
 import { LAYER_IDS, layerSurface, type LayerId, type ManifestV5 } from '@av/contracts';
 import { historyKeys } from '@av/contracts/history';
-import { decodeLaunchTile, LAUNCH_LAYERS, launchFileKey, launchTileAt } from '@av/contracts/launch-file';
+import { encodeXcFile, XC_POLARS, xcFileKey } from '@av/contracts/xc-file';
+import { decodeLaunchTile, encodeLaunchFile, LAUNCH_LAYERS, launchFileKey, launchTileAt } from '@av/contracts/launch-file';
 import { createPointSeriesLoader } from '../../../packages/client/src/client-point';
 import { attachNativeProfiles, createV5Fixture, NOW } from './v5-fixture';
 import { fetchApi, limiter, workerEnv } from './api-env';
@@ -129,6 +130,21 @@ it('holds each launch as its point forecast reads, hour by hour', async () => {
   expect(pointSelection(pinned, true).sample.frames!.size).toBe(3);
 });
 
+it('uses a donor beyond the pole for the launch and transect, while a profile needs its coordinates', async () => {
+  const grid = { kind: 'regular-latlon' as const, width: 32, height: 18, lon0: -180, lat0: -81.25, dx: 11.25, dy: -1, wrapLongitude: true, earthRadiusM: 6371229 };
+  const f = attachNativeProfiles(createV5Fixture({ ...options, grid, bounds: [-180, -90, 180, -81] }));
+  // The nearest row is 9 at -90.25 degrees. Its index is usable, but its latitude is invalid.
+  const launch = at(-89.99, -112.5), base = `/v1/models/${f.manifest.model}/runs/${f.buildId}`;
+  const profile = await request(f, `${base}/profile?lat=-89.99&lon=-112.5`);
+  expect(await profile.json()).toMatchObject({ cell: null });
+  const transect = await request(f, `${base}/transect?points=-89.99,-112.5;-89.25,-112.5&columns=2`);
+  expect(await transect.json()).toMatchObject({ columns: [{ status: 'valid', terrainM: 106 }, { status: 'valid', terrainM: 106 }] });
+  const file = await buildLaunchFile(storeOf(f), f.manifest, { sites, pge: [launch], osm: [] });
+  f.objects.set(launchFileKey(f.manifest.model, f.buildId), file.bytes);
+  const tile = await decodeLaunchTile(new Uint8Array(await (await request(f, tilePath(f, launch))).arrayBuffer()));
+  expect(tile.groundM[0]).toBe(106);
+});
+
 it('keeps a launch at the edge that only the fine surface covers', async () => {
   const f = attachNativeProfiles(createV5Fixture({ ...options, nativeActive: (_x, y) => y === 14 })), edge = at(8.8, -115.3125), inland = at(3, 3);
   const file = await buildLaunchFile(storeOf(f), f.manifest, { sites, pge: [edge, inland, at(-1.5, 3)], osm: [] });
@@ -169,6 +185,26 @@ it('tells a run without a file from a tile without launches', async () => {
   // Withdrawn after its index was read.
   f.objects.delete(launchFileKey(f.manifest.model, f.buildId));
   expect(await code(path)).toEqual([404, 'launches-not-ready']);
+});
+
+it('requires every frame for launches and only mapped frames for XC in the same bucket', async () => {
+  const f = build(), { model, buildId } = f.manifest;
+  const bytes = Uint8Array.of(1, 2), sha256 = sha(bytes);
+  const tile = { ...launchTileAt(8.8, -115.3125), bytes, sha256 };
+  const launch = tilePath(f, pge[0]!), xc = `/v1/models/${model}/runs/${buildId}/xc/0/0/0`;
+  const write = (launchFrames: string[], xcFrames: string[]) => {
+    f.objects.set(launchFileKey(model, buildId), encodeLaunchFile({ model, buildId, sites, frames: launchFrames }, [tile]));
+    f.objects.set(xcFileKey(model, buildId), encodeXcFile({ model, buildId, polars: XC_POLARS, frames: xcFrames }, [{ z: 0, x: 0, y: 0, bytes, sha256 }]));
+  };
+  const all = f.manifest.frames.map(frame => frame.id), mapped = all.slice(0, 3);
+  write(mapped, all);
+  for (const path of [launch, xc]) {
+    const response = await request(f, path);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ title: 'publication-invalid' });
+  }
+  write(all, mapped);
+  for (const path of [launch, xc]) expect((await request(f, path)).status).toBe(200);
 });
 
 it('reads the index again after a tile read that failed', async () => {
@@ -249,6 +285,17 @@ describe('the launch history', () => {
       expect((await (await request(f, base, objects)).json() as { runs: unknown[] }).runs).toEqual([]);
       for (const path of [`${base}/${f.buildId}`, tile]) expect(await answer(path, objects)).toEqual({ status: 404, body: expect.objectContaining({ title: 'not-kept' }) });
     }
+  });
+
+  it('rechecks withdrawal on the next UTC hour with the same bucket and warm index', async () => {
+    const { f, keys, tile, answer } = await keptRun();
+    vi.setSystemTime(Date.parse('2026-11-09T14:59:30Z'));
+    expect((await answer(tile)).status).toBe(200);
+    f.objects.set(keys.withdrawn, new Uint8Array(0));
+    vi.setSystemTime(Date.parse('2026-11-09T14:59:59Z'));
+    expect((await answer(tile)).status).toBe(200);
+    vi.setSystemTime(Date.parse('2026-11-09T15:00:00Z'));
+    expect(await answer(tile)).toEqual({ status: 404, body: expect.objectContaining({ title: 'not-kept' }) });
   });
 
   it('answers not-kept for a deleted launch file, before or after its index was read', async () => {

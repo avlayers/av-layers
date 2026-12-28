@@ -1,4 +1,5 @@
 /** Routes: the open one and its speed, in the format of v1, and the saved ones. */
+import { ROUTE_KEY, ROUTE_MODE_KEY, ROUTE_SPEED_KEY } from '@av/versions';
 import { decodeLine, encodePoints, isWithin, kmh, ROUTE_SPEEDS, toKmh } from '@av/pilot';
 import { ownSpeed, S, type SavedRoute } from '../state.ts';
 import { ownValue } from './borrowed.ts';
@@ -21,14 +22,14 @@ function routeIn(row: unknown): SavedRoute | null {
 const saved = new Rows(routeIn);
 export const ROUTES: readonly Entry[] = [
   {
-    key: 'av.route.v1',
+    key: ROUTE_KEY,
     write: () => ownValue(OPEN, openRoute()),
     read(text) {
       S.route.points = decodeLine(text ?? '') ?? S.route.points;
     }
   },
   {
-    key: 'av.route.speed',
+    key: ROUTE_SPEED_KEY,
     write: () => String(Math.round(toKmh(ownSpeed(S).speed) * 10) / 10),
     read(text) {
       const speed = kmh(Number(text));
@@ -36,7 +37,7 @@ export const ROUTES: readonly Entry[] = [
     }
   },
   {
-    key: 'av.route.speedMode',
+    key: ROUTE_MODE_KEY,
     write: () => (ownSpeed(S).overGround ? 'ground' : 'air'),
     read(text) {
       S.route.overGround = text === 'ground';

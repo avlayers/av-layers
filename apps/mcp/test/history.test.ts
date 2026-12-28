@@ -91,6 +91,10 @@ it('reads kept runs and tiles from the history routes, and maps a withdrawn run 
   expect(await api.keptRun('gfs', 'b', signal)).toBeNull();
   answers['/v1/history/gfs/runs/b/launches/8/1/2'] = () => problem('not-kept');
   const kept = { kept: true, templates: {}, expiresAtMs: Infinity, manifest: { model: 'gfs', buildId: 'b' } } as unknown as KeptBuild;
+  const { kept: _, ...pinned } = kept;
+  expect(await api.launchTile(pinned, 1, 2, signal)).toBe('not-ready');
+  answers['/v1/models/gfs/runs/b/launches/8/1/2'] = () => problem('no-launches');
+  expect(await api.launchTile(pinned, 1, 2, signal)).toBe('none');
   expect(await api.launchTile(kept, 1, 2, signal)).toBe('not-kept');
   answers['/v1/history/gfs/runs/b/launches/8/1/2'] = () => problem('no-launches');
   expect(await api.launchTile(kept, 1, 2, signal)).toBe('none');

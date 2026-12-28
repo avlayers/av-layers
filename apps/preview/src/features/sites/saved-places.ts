@@ -1,12 +1,10 @@
 import type { GeoPoint } from '@av/client';
-import { WIPE_KEY } from '@av/versions';
+import { LEGACY_PLACES_KEY, SAVED_PLACES_KEY, WIPE_KEY } from '@av/versions';
 import { signal, type ReadonlySignal } from '@preact/signals';
 import { lonNear } from '../map/mercator';
 import type { StorageLike } from '../navigation/stored-view';
 
 export const UNSAVED_PLACES = 'Places · unsaved';
-export const SAVED_PLACES_KEY = 'av.places.v1';
-const LEGACY_KEY = 'preview-favorite-sites';
 /** Half a 5-decimal grid step plus float slack: matches a raw click against its rounded saved coordinates. */
 const SPOT_EPS = 5.5e-6;
 const MAX_NAME = 60;
@@ -105,12 +103,12 @@ export function createSavedPlaces(storage: StorageLike | null): SavedPlaces {
   let durable = (() => {
     const current = safeGet(storage, SAVED_PLACES_KEY);
     if (current !== null) return parseList(current);
-    const legacy = safeGet(storage, LEGACY_KEY);
+    const legacy = safeGet(storage, LEGACY_PLACES_KEY);
     if (legacy === null) return [];
     const migrated = parseList(legacy);
     // A failed write keeps the old key: it is the only copy once this page is gone.
     if (safeSet(storage, SAVED_PLACES_KEY, JSON.stringify(migrated))) {
-      try { storage?.removeItem?.(LEGACY_KEY); } catch { /* ignore */ }
+      try { storage?.removeItem?.(LEGACY_PLACES_KEY); } catch { /* ignore */ }
     }
     return migrated;
   })();
@@ -138,7 +136,7 @@ export function createSavedPlaces(storage: StorageLike | null): SavedPlaces {
       const raw = storage?.getItem(SAVED_PLACES_KEY);
       if (raw != null) durable = parseList(raw);
       // A write can beat the storage event. Keep a failed migration until the legacy copy goes too.
-      else if (durable.length && storage?.getItem(LEGACY_KEY) === null) forget();
+      else if (durable.length && storage?.getItem(LEGACY_PLACES_KEY) === null) forget();
     } catch { /* a blocked read keeps the last readable list */ }
     if (!pending.size) return durable;
     const stored = new Map(durable.map(place => [spotKey(place), place]));

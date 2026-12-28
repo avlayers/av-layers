@@ -1,7 +1,7 @@
 import './styles/index.css';
 import './features/launches/launches.css';
 
-import { createForecastFetch, setNumberLanguage, type UnitPreferences } from '@av/client';
+import { browserTimeZone, createForecastFetch, setNumberLanguage, type UnitPreferences } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
 import { render, type ComponentType } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -15,14 +15,11 @@ import { LaunchCatalog } from './features/sites/site-slug';
 import { reloadOnDeploy } from './platform/deploy-reload';
 import { readStored, safeStorage, writeStored } from './platform/storage';
 import { resolveUnits, toUnitPreferences, writeUnitPreferences, type LinkedUnits } from './platform/units';
-import { DEFAULT_THEME, parseMapTheme, themeChrome, type MapTheme } from './themes/registry';
-import { DEFAULT_CHART_THEME, parseChartTheme } from './themes/windgram';
+import { THEME_STORAGE_KEY, DEFAULT_THEME, parseMapTheme, themeChrome, type MapTheme } from './themes/registry';
+import { WG_THEME_STORAGE_KEY, DEFAULT_CHART_THEME, parseChartTheme } from './themes/windgram';
 
 const offlineFixture = import.meta.env.VITE_OFFLINE_FIXTURE === 'true';
 const apiBaseUrl = import.meta.env.AV_API_BASE ?? 'http://localhost:8787';
-
-const THEME_STORAGE_KEY = 'preview-theme';
-const WG_THEME_STORAGE_KEY = 'preview-windgram-theme';
 
 function readRoute(): LaunchRoute {
   return parseLaunchRoute(window.location.pathname, window.location.search, offlineFixture);
@@ -38,9 +35,7 @@ function resolveRouteWgTheme(routeWgTheme: WindgramTheme | null): WindgramTheme 
 
 function resolveRouteUnits(routeUnits: LinkedUnits | null): UnitPreferences {
   const language = typeof navigator === 'object' ? navigator.language ?? '' : '';
-  let zone = 'UTC';
-  try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { /* default UTC */ }
-  return resolveUnits(routeUnits, safeStorage(), language, zone);
+  return resolveUnits(routeUnits, safeStorage(), language, browserTimeZone());
 }
 
 const fetchJson = async (url: string): Promise<unknown> => {

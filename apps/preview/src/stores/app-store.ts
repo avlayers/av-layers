@@ -1,7 +1,6 @@
 import { signal, type ReadonlySignal, type Signal } from '@preact/signals';
 import type { LayerId } from '@av/contracts/layers';
-import type { XcPolarId } from '@av/contracts/xc-file';
-import type { XcShapeMode, XcWindowMode } from '@av/contracts/xc-route';
+import { XC_DEFAULTS, type XcSettings } from '../features/xc/xc-settings';
 import type { ModelId } from '@av/contracts/publication';
 import type { DisplayUnits, GeoPoint, PinnedBuild, PointCardValues, PointHorizon, PointSeries, UnitPreferences } from '@av/client';
 import { toUnitPreferences, type LinkedUnits } from '../platform/units';
@@ -19,7 +18,7 @@ import type { SatelliteChoice } from '../features/map/basemap';
 import { layerOpacity, type OpacityChoices } from './layer-opacity';
 import type { OverlayState } from '../channels/overlay-state';
 
-export interface PreviewIntent {
+export interface PreviewIntent extends Partial<XcSettings> {
   readonly model: ModelId;
   readonly reference: AltitudeReference;
   /** The field drawn: a field layer, or null for Lift. */
@@ -39,9 +38,6 @@ export interface PreviewIntent {
   readonly ridgeHatches: boolean;
   /** XC distance (features/xc) draws reachable Open or Triangle distance over the map. */
   readonly xcDistance?: boolean;
-  readonly xcShape?: XcShapeMode;
-  readonly xcWindow?: XcWindowMode;
-  readonly xcPolar?: XcPolarId;
   readonly cloudsVisible: boolean;
   readonly rainVisible: boolean;
   readonly isobarsVisible: boolean;
@@ -76,7 +72,7 @@ export interface PreviewIntent {
   readonly requestedRun?: string | null;
 }
 
-type CompositeIntentDefaults = Pick<PreviewIntent, 'theme' | 'liftVisible' | 'ridge' | 'ridgeHatches' | 'xcDistance' | 'xcShape' | 'xcWindow' | 'xcPolar' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'terrainWave' | 'airspaceVisible' | 'sitesVisible' | 'satelliteVisible' | 'satelliteActive' | 'satelliteSeason' | 'peeking' | 'pointViewMode' | 'windgramTheme'>;
+type CompositeIntentDefaults = Pick<PreviewIntent, 'theme' | 'liftVisible' | 'ridge' | 'ridgeHatches' | 'xcDistance' | keyof XcSettings | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'terrainWave' | 'airspaceVisible' | 'sitesVisible' | 'satelliteVisible' | 'satelliteActive' | 'satelliteSeason' | 'peeking' | 'pointViewMode' | 'windgramTheme'>;
 type PreviewInitialIntent = Omit<PreviewIntent, keyof CompositeIntentDefaults | 'opacity' | 'requestedLayer' | 'units'>
   & { readonly units: DisplayUnits }
   & Partial<CompositeIntentDefaults & Pick<PreviewIntent, 'requestedLayer'>>;
@@ -273,9 +269,7 @@ export function createPreviewStore(initial: PreviewInitialState): PreviewStore {
     ridge: false,
     ridgeHatches: false,
     xcDistance: false,
-    xcShape: 'open' as XcShapeMode,
-    xcWindow: 'hour' as XcWindowMode,
-    xcPolar: 'pg-sport' as XcPolarId,
+    ...XC_DEFAULTS,
     cloudsVisible: true,
     rainVisible: true,
     isobarsVisible: false,

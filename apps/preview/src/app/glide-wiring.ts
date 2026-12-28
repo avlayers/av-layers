@@ -4,7 +4,8 @@ import { WindDataSource } from '@av/client/wind';
 import type { Map } from 'maplibre-gl';
 import { installGlide } from '../features/glide/glide';
 import { clearanceM } from '../features/glide/glide-model';
-import type { GlideFlight, Launch, Mode, Settings } from '../features/glide/glide-view';
+import type { GlideOpenOptions } from '../features/glide/glide-settings';
+import type { GlideFlight, Launch } from '../features/glide/glide-view';
 import { closeCredits } from '../features/map/map-controller';
 import { lonNear, METRES_PER_DEGREE } from '../features/map/mercator';
 import { groundTile, releaseGround } from '../features/route/route-ground';
@@ -114,7 +115,7 @@ export function createGlideWiring(
   signal.addEventListener('abort', () => { stop(); glideOpen.value = false; if (visible) releaseGround(); }, { once: true });
   return {
     ...glide,
-    open(from: Launch, to?: GeoPoint, openOptions?: { readonly push?: boolean; readonly mode?: Mode; readonly settings?: Settings }) {
+    open(from: Launch, to?: GeoPoint, openOptions?: GlideOpenOptions) {
       // Suppress URL rewrites during teardown and Glide's initial camera move so the prior view (e.g. PointCard) stays on the history stack underneath Glide.
       const suppressed = ctx.history && !ctx.history.restoring() ? ctx.history.beginRestore() : null;
       try {

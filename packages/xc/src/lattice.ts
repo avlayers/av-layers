@@ -10,6 +10,7 @@ import {
   STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID,
   SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED
 } from '@av/contracts/layers';
+import type { ManifestV5 } from '@av/contracts/publication';
 import { cappedPeakNetClimbMps, cloudBaseM, pilotCeiling } from '@av/contracts/units';
 import {
   CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_LAND_MIN_M, CLOUD_SPREADS,
@@ -312,6 +313,16 @@ export interface MapDataChunkProvider {
     spans: readonly ChunkSpan[],
     signal?: AbortSignal
   ): Promise<ReadonlyMap<number, Uint8Array>>;
+}
+
+/** Both archived reach and live suggestions use the published build's hazard inputs. */
+export function xcHazardInputs({ layers, methods }: ManifestV5['descriptors']) {
+  const star = layers['star-rating']?.methodId;
+  const gust = star ? methods[star]?.parameters?.gustHazardKmh : undefined;
+  return {
+    gustHazardKmh: typeof gust === 'number' && Number.isFinite(gust) ? gust : undefined,
+    expectCape: Boolean(layers['cape-jkg'])
+  };
 }
 
 interface BuildMapDataXcLatticeOptions {

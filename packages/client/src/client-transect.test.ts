@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ApiError, ExpiredBuildError, InvalidApiResponseError, type PinnedBuild } from './index.ts';
+import { ExpiredBuildError, InvalidApiResponseError, type PinnedBuild } from './index.ts';
 import { fetchTransect } from './client-transect.ts';
 import type { TransectResponse } from '@av/contracts/transect';
 
@@ -76,9 +76,9 @@ describe('client transect reader', () => {
     await expect(fetchTransect({ baseUrl: 'https://api.example.com', now: () => NOW }, build, { points: pts, frame: 'h999' }))
       .rejects.toThrow('Unknown transect frame');
 
-    const errFetch = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ title: 'sample-limit', detail: 'Too many reads' }), { status: 429 }));
+    const errFetch = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ title: 'sample-limit', detail: 'Too many reads' }), { status: 429, headers: { 'Retry-After': '1' } }));
     await expect(fetchTransect({ baseUrl: 'https://api.example.com', fetchImpl: errFetch, now: () => NOW }, build, { points: pts, frame: 'h001', columns: 2 }))
-      .rejects.toBeInstanceOf(ApiError);
+      .rejects.toMatchObject({ status: 429, code: 'sample-limit', message: 'Too many reads', retryAfterMs: 0 });
 
     const badFetch = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify(sampleResponse({ buildId: 'other' })), { status: 200 }));
     await expect(fetchTransect({ baseUrl: 'https://api.example.com', fetchImpl: badFetch, now: () => NOW }, build, { points: pts, frame: 'h001', columns: 2 }))

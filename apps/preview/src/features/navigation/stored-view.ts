@@ -1,12 +1,10 @@
+import { VIEW_KEY } from '@av/versions';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import type { ModelId } from '@av/contracts/publication';
 import { safeStorage, type StorageLike } from '../../platform/storage';
 import { queryCamera, queryModel } from './query-model';
 
 export { safeStorage, type StorageLike };
-
-/** The view the pilot last looked at, as the URL wrote it, and the model Auto had on screen there. */
-const VIEW_KEY = 'av.view.v1';
 
 interface StoredView {
   readonly camera: { center: [number, number]; zoom: number };

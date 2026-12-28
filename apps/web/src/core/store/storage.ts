@@ -54,8 +54,15 @@ export class Rows<T> {
     const list = parsed(text);
     const all: readonly unknown[] = Array.isArray(list) ? list : [];
     this.isStored = text !== null;
-    this.unknown = all.filter(row => !this.rowIn(row));
-    return all.flatMap(row => this.rowIn(row) ?? []);
+    const rows: T[] = [];
+    const unknown: unknown[] = [];
+    for (const row of all) {
+      const value = this.rowIn(row);
+      if (value === null) unknown.push(row);
+      else rows.push(value);
+    }
+    this.unknown = unknown;
+    return rows;
   }
   /** Null while there was never a row. */
   write(rows: readonly object[]): string | null {

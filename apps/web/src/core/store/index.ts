@@ -5,7 +5,7 @@
 import { zoomOf } from '@av/map';
 import { latLon, validPosition, xy } from '@av/pilot';
 import { DAY_MS, MINUTE_MS } from '@av/sky/math';
-import { WIPE_KEY } from '@av/versions';
+import { FIX_KEY, VIEW_KEY, WIPE_KEY } from '@av/versions';
 import { scaleOfZoom } from '../link/index.ts';
 import { S } from '../state.ts';
 import { borrow } from './borrowed.ts';
@@ -18,7 +18,7 @@ import { defaultUnits, UNIT_ENTRIES, useDefaultUnits } from './units.ts';
 export { localStore, type Store } from './storage.ts';
 
 const VIEW: Entry = {
-  key: 'av.view.v1',
+  key: VIEW_KEY,
   write() {
     const { lat, lon } = latLon([S.map.x, S.map.y]);
     return JSON.stringify({ lat: lat.toFixed(4), lon: lon.toFixed(4), z: zoomOf(S.map.k).toFixed(2) });
@@ -45,12 +45,11 @@ const isChanged = (entry: Entry): boolean => entry.write() !== synced.get(entry.
 const lost = new Map<string, string | null>();
 
 /** The last position of the device, written by v1, and its greatest age, ms. */
-const POSITION = 'av.fix.v1';
 const POSITION_MS = DAY_MS;
 /** A position from later than this is from a wrong clock, ms. */
 const CLOCK_MS = MINUTE_MS;
 function restorePosition(store: Store | null, now: number): void {
-  const { lat, lon, atMs } = fieldsIn(read(store, POSITION));
+  const { lat, lon, atMs } = fieldsIn(read(store, FIX_KEY));
   if (typeof lat !== 'number' || typeof lon !== 'number' || typeof atMs !== 'number') return;
   const at = validPosition(lat, lon);
   const age = now - atMs;
@@ -83,9 +82,10 @@ let isStopped = false;
 export function save(store: Store | null): boolean {
   if (isStopped || read(store, WIPE_KEY) !== wipe) return true;
   let isSafe = true;
-  for (const entry of ENTRIES.filter(isChanged)) {
+  for (const entry of ENTRIES) {
     const { key, isUserData } = entry;
     const own = entry.write();
+    if (own === synced.get(key)?.own) continue;
     if (write(store, key, own)) {
       synced.set(key, { stored: own, own });
       lost.delete(key);

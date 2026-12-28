@@ -119,6 +119,24 @@ it('copies coordinates as decimal degrees, latitude first, the way other map app
   expect(pointCoordsText({ lat: 10, lon: 190 })).toBe('10.00000, -170.00000');
 });
 
+it('persists each XC choice and keeps it out of Ridge links', () => {
+  const { commands, store, startup, writes, location } = setupFieldSwitch();
+  commands.selectXcDistance();
+  commands.setXcShape('triangle');
+  commands.setXcWindow('day');
+  commands.setXcPolar('pg-club');
+  const choices = { xcShape: 'triangle', xcWindow: 'day', xcPolar: 'pg-club' };
+  expect(store.view.intent.peek()).toMatchObject({ ...choices, xcDistance: true, ridge: false });
+  expect(startup.preferences.fields()).toMatchObject(choices);
+  expect(writes.slice(-3).map(w => w.mode)).toEqual(['replace', 'replace', 'replace']);
+  expect(Object.fromEntries(new URLSearchParams(location.search))).toMatchObject({
+    xc: '1', xcShape: 'triangle', xcWin: 'day', xcWing: 'pg-club'
+  });
+  commands.selectRidge();
+  expect(store.view.intent.peek()).toMatchObject({ ...choices, xcDistance: false, ridge: true });
+  expect(location.search).not.toContain('xc');
+});
+
 it('syncs field overlays atomically on lift -> star-rating -> lift when wind is unchanged', () => {
   const test = setupFieldSwitch();
   const params = () => new URLSearchParams(test.location.search);

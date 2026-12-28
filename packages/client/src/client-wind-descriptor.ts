@@ -1,3 +1,4 @@
+import { framePath, runPath } from '@av/contracts/paths';
 import type { Grid } from '@av/contracts/geometry';
 import { WIND_FRAME_LIMIT, assertWindFrameLayout, decodeTileMask, parseWindFrame, parseFrameLayout, windLayout, type TileMask, type WindFrame, type FrameLayout } from '@av/contracts/wind-data';
 import type { PreparationBudget } from './client-preparation-budget.ts';
@@ -63,7 +64,7 @@ async function readDescriptor(transport: WindTransport, cache: WindDataCache, ur
 
 /** The URL of `frame`'s descriptor: every numeric load of the frame reads and caches it here. */
 export const frameRoot = (baseUrl: string, manifest: { model: string; buildId: string }, frame: string): string =>
-  `${baseUrl.replace(/\/+$/, '')}/v1/models/${encodeURIComponent(manifest.model)}/runs/${encodeURIComponent(manifest.buildId)}/data/${encodeURIComponent(frame)}`;
+  `${baseUrl.replace(/\/+$/, '')}${framePath(runPath(manifest), frame)}`;
 
 /**
  * Starts reading `frame`'s descriptor into `source.cache` so a later `loadWindFrame` of that frame joins it.

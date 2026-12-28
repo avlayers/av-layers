@@ -315,6 +315,8 @@ export function validateSampleCell(view: DataView, offset: number, spec: LayerSp
 
 export const XC_POLARS = ['pg-club', 'pg-sport', 'pg-comp', 'hang-glider'] as const;
 export type XcPolarId = (typeof XC_POLARS)[number];
+export const DEFAULT_XC_POLAR = 'pg-sport' satisfies XcPolarId;
+export const isXcPolar = (value: unknown): value is XcPolarId => (XC_POLARS as readonly unknown[]).includes(value);
 export const XC_ROUTE_MODES = ['fai', 'flat', 'oar', 'open'] as const;
 export type XcRouteMode = (typeof XC_ROUTE_MODES)[number];
 export type XcShapeMode = 'open' | 'triangle';

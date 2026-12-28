@@ -1,3 +1,4 @@
+import { GLIDE_DEFAULT_SETTINGS, DEFAULT_GLIDE_MODE } from '../glide/glide-settings';
 import {
   ApiClient, baseUnitSystem, formatAltitude, formatClimbRate, lateRun,
   pointCardValues, PointSeriesController, type DisplayUnits, type GeoPoint, type PointFrame, type PointSeries
@@ -96,7 +97,7 @@ export function SnowglobeView({ store, commands, services, onClose }: {
   const [showLift, setShowLift] = useState(() => intent.liftVisible), [showClouds, setShowClouds] = useState(() => intent.cloudsVisible);
   const [showWind, setShowWind] = useState(() => intent.windVisible), [showRidge, setShowRidge] = useState(() => initUrlCfg?.ridge ?? intent.ridge);
   const [showGlide, setShowGlide] = useState(() => snowglobeGlide.peek() !== null || Boolean(initUrlCfg?.glide));
-  const [glideRatio, setGlideRatio] = useState(() => initUrlCfg?.glideRatio ?? snowglobeGlide.peek()?.ratio ?? 8);
+  const [glideRatio, setGlideRatio] = useState(() => initUrlCfg?.glideRatio ?? snowglobeGlide.peek()?.ratio ?? GLIDE_DEFAULT_SETTINGS.ratio);
   const [glideFromTol, setGlideFromTol] = useState(() => Boolean(initUrlCfg?.glideFromTol));
   const [glideTarget, setGlideTarget] = useState<GeoPoint | null>(() => initUrlCfg?.glideTo ?? snowglobeGlide.peek()?.to ?? null);
   const [showAirspace, setShowAirspace] = useState(() => AIRSPACE_TAG !== '' && Boolean(initUrlCfg?.airspace ?? (intent.airspaceVisible || point.airspace || point.airspaceNearby)));
@@ -648,11 +649,11 @@ export function SnowglobeView({ store, commands, services, onClose }: {
   const glideStartMsl = useMemo(() => {
     if (glideFromTol && canGlideFromTol && liftMsl !== null) return liftMsl;
     if (glideState?.startM != null) return glideState.startM;
-    return groundM !== null && Number.isFinite(groundM) ? groundM + (coldUrlQuery?.glide?.settings?.extraM ?? 10) : null;
+    return groundM !== null && Number.isFinite(groundM) ? groundM + (coldUrlQuery?.glide?.settings?.extraM ?? GLIDE_DEFAULT_SETTINGS.extraM) : null;
   }, [glideFromTol, canGlideFromTol, liftMsl, glideState?.startM, groundM, coldUrlQuery]);
 
-  const activeGlideMode = glideState?.mode ?? coldUrlQuery?.glide?.mode ?? 'Forecast';
-  const baseGlideSettings = useMemo(() => glideState?.settings ?? coldUrlQuery?.glide?.settings ?? { extraM: 10, ratio: glideRatio, speedKmh: 36, extraSinkMs: 0, minArrival: 0 }, [glideState?.settings, coldUrlQuery, glideRatio]);
+  const activeGlideMode = glideState?.mode ?? coldUrlQuery?.glide?.mode ?? DEFAULT_GLIDE_MODE;
+  const baseGlideSettings = useMemo(() => glideState?.settings ?? coldUrlQuery?.glide?.settings ?? { ...GLIDE_DEFAULT_SETTINGS, ratio: glideRatio }, [glideState?.settings, coldUrlQuery, glideRatio]);
 
   useEffect(() => {
     const renderer = rendererRef.current;

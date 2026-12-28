@@ -2,6 +2,7 @@
  * The units. v1 stores a system, and separate units of climb and wind. v2 also stores all of its units in an entry of its own. Nothing is
  * stored until the pilot selects a unit; until then both versions use the language of the device.
  */
+import { LEGACY_UNITS_KEY, UNIT_KEYS } from '@av/versions';
 import { IMPERIAL, METRIC, UNITS, type Units } from '@av/pilot';
 import { S } from '../state.ts';
 import { each, oneOf } from './readers.ts';
@@ -22,8 +23,7 @@ const reader = each<Units>({
 });
 
 /** The entries of v1. Null is a unit that is not selected or that v1 does not have. */
-const V1 = { system: 'av.units', climb: 'av.climbUnit', wind: 'av.windUnit' } as const;
-type V1Name = keyof typeof V1;
+type V1Name = keyof typeof UNIT_KEYS;
 type V1Texts = Record<V1Name, string | null>;
 /** v1 removes overrides for the defaults of the selected system. Wind in m/s is specific to v2. */
 function v1Texts({ height, climb, wind }: Units): V1Texts {
@@ -36,7 +36,6 @@ function v1Texts({ height, climb, wind }: Units): V1Texts {
 }
 const stored: V1Texts = { system: null, climb: null, wind: null };
 /** Early versions of v1 wrote this entry at every start, so only `imperial` was a choice of the pilot. */
-const EARLY = 'preview-units';
 let early: string | null = null;
 let defaults: Units = METRIC;
 function v1Units(): Units {
@@ -45,7 +44,7 @@ function v1Units(): Units {
   return { ...system, climb, wind };
 }
 const earlyEntry: Entry = {
-  key: EARLY,
+  key: LEGACY_UNITS_KEY,
   /* never written, because it never changes */
   write: () => null,
   read(text) {
@@ -53,7 +52,7 @@ const earlyEntry: Entry = {
   }
 };
 const v1Entry = (name: V1Name): Entry => ({
-  key: V1[name],
+  key: UNIT_KEYS[name],
   isShared: true,
   write: () => v1Texts(S.units)[name],
   read(text) {

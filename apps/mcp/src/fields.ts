@@ -1,7 +1,7 @@
-import { ApiError, placeTiles, tileCellsForBounds, validateFieldChunk, type FieldMosaic, type PinnedBuild } from '@av/client';
+import { ApiError, copyFieldChunk, placeTiles, tileCellsForBounds, validateFieldChunk, type FieldMosaic, type PinnedBuild } from '@av/client';
 import { seriesMatchesBuild } from '@av/client/series';
 import { prepareGridGeometry, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
-import { STATUS_MASK, STATUS_OUTSIDE, type LayerId } from '@av/contracts/layers';
+import { STATUS_OUTSIDE, type LayerId } from '@av/contracts/layers';
 import { decodeTileMask, FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, fieldKind, fieldLayout, fieldLevelOffsets, type FrameLayout } from '@av/contracts/wind-data';
 import { untransposeSeriesWindow, type WindSeriesLayout } from '@av/contracts/wind-series';
 import type { LaunchClient } from './upstream.ts';
@@ -101,19 +101,10 @@ function place(plan: Plan, build: PinnedBuild, frame: string, slot: number, view
     const texels = box.width * box.height;
     const mosaic: FieldMosaic = { buildId: build.manifest.buildId, frame, layer: plan.ask.layer, stride: plan.stride, originX: box.x, originY: box.y,
       width: box.width, height: box.height, scale: plan.scale, offset: plan.offset, values: new Uint16Array(texels),
-      flags: new Uint8Array(texels).fill(STATUS_OUTSIDE), bytes: texels * 3, release() {} };
+      flags: new Uint8Array(texels).fill(STATUS_OUTSIDE), bytes: texels * FIELD_CELL_BYTES, release() {} };
     plan.out.set(frame, entry = { mosaic, read: new Uint8Array(texels) });
   }
-  const { mosaic, read } = entry;
-  for (let row = 0; row < tile.rows; row++) {
-    const target = (tile.y - box.y + row) * box.width + tile.x - box.x;
-    for (let column = 0; column < tile.columns; column++) {
-      const pos = (row * FIELD_TILE_SIZE + column) * FIELD_CELL_BYTES, status = view.getUint8(pos + 2);
-      mosaic.flags[target + column] = status;
-      mosaic.values[target + column] = (status & STATUS_MASK) === STATUS_OUTSIDE ? 0 : view.getUint16(pos, true);
-      read[target + column] = 1;
-    }
-  }
+  copyFieldChunk(entry.mosaic, tile, view, entry.read);
 }
 
 /** Runs `decode`; a malformed chunk leaves its texels unread. */

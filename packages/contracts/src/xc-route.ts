@@ -3,6 +3,12 @@ import * as z from './zod.ts';
 
 export { type XcRouteMode, type XcShapeMode, type XcWindowMode };
 
+export function cleanOriginName(raw: string | null | undefined): string | undefined {
+  if (!raw) return undefined;
+  const cleaned = [...raw.trim().replace(/[\u0000-\u001f\u007f]/g, '')].slice(0, 64).join('');
+  return cleaned || undefined;
+}
+
 export const XC_QUERY_MODES = ['auto', ...XC_ROUTE_MODES] as const;
 export type XcQueryMode = (typeof XC_QUERY_MODES)[number];
 

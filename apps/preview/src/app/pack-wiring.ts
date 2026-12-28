@@ -6,7 +6,7 @@ import { hasPacks } from '../features/packs/pack-flag';
 import { iosBrowserTab, KEEP_TEXT, keepToasted } from '../features/packs/ios-keep';
 import { launchPack, ROUTE_PACK, routePackBounds } from '../features/packs/pack-ids';
 import { autoDownload, online, onNetworkChange } from '../platform/network';
-import { ROUTE_KEY } from '../features/route/route-key';
+import { ROUTE_KEY } from '@av/versions';
 import { readStored, writeStored } from '../platform/storage';
 import { PRESENTED_WAIT_MS, whenPresented } from '../platform/trace';
 

@@ -18,7 +18,7 @@ const API_ORIGIN = new URL(import.meta.env.AV_API_BASE ?? 'http://localhost:8787
 let store: Promise<PackStore> | undefined;
 const open = () => store ??= openPackStore(() => { store = undefined; }).catch(error => { store = undefined; throw error; });
 const channel = new BroadcastChannel(PACK_CHANNEL);
-const held = createHeldResponder({ store: open, caches, channel, fetch: (input, init) => fetch(input, init) });
+const held = createHeldResponder({ store: open, caches, channel, fetch });
 channel.onmessage = held.refresh;
 
 self.addEventListener('activate', event => {

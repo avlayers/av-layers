@@ -10,4 +10,5 @@ export const CHART_THEMES: readonly { id: WindgramTheme; label: string; swatch: 
 export const parseChartTheme = (value: string | null | undefined): WindgramTheme | null =>
   CHART_THEMES.some(theme => theme.id === value) ? value as WindgramTheme : null;
 
+export const WG_THEME_STORAGE_KEY = 'preview-windgram-theme';
 export const DEFAULT_CHART_THEME: WindgramTheme = CHART_THEMES[0].id;

@@ -2,7 +2,7 @@ import type { Grid, GridGeometry } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_OUTSIDE, STATUS_VALID } from '@av/contracts/layers';
 import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, decodeTileMask, fieldKind, fieldLayout, fieldLevelOffsets, interleaveBytePlanesInPlace, type FrameLayout } from '@av/contracts/wind-data';
 import type { PinnedBuild } from './client-types.ts';
-import { NumericMosaicSource, type MosaicBox, type NumericMosaicOptions, type MosaicLevel, type MosaicPlan, type MosaicViewRequest } from './client-numeric-mosaic.ts';
+import { NumericMosaicSource, type MosaicBox, type NumericMosaicOptions, type MosaicLevel, type MosaicPlan, type MosaicViewRequest, type Placement } from './client-numeric-mosaic.ts';
 import { overviewCoordinate } from './client-wind-sampling.ts';
 
 /** One scalar-field mosaic: stored values and flag bytes for a box of level nodes, with the field's encoding. */
@@ -92,6 +92,20 @@ export function validateFieldChunk(bytes: Uint8Array): DataView {
   return view;
 }
 
+/** Copy a validated chunk into its mosaic. Mark every received texel in `read`, including outside and unavailable cells. */
+export function copyFieldChunk(mosaic: FieldMosaic, tile: Placement, view: DataView, read?: Uint8Array): void {
+  const { values, flags, originX, originY, width } = mosaic;
+  for (let row = 0; row < tile.rows; row++) {
+    const target = (tile.y - originY + row) * width + tile.x - originX;
+    for (let column = 0; column < tile.columns; column++) {
+      const pos = (row * FIELD_TILE_SIZE + column) * FIELD_CELL_BYTES, status = view.getUint8(pos + 2);
+      flags[target + column] = status;
+      values[target + column] = (status & STATUS_MASK) === STATUS_OUTSIDE ? 0 : view.getUint16(pos, true);
+    }
+    read?.fill(1, target, target + tile.columns);
+  }
+}
+
 /**
  * Loads mosaics of a native-grid scalar field (version 5 `fields`): the native cells, or a
  * coarser level of the field's pyramid when zoomed out. Each layer keeps its own level hysteresis.
@@ -137,25 +151,20 @@ export class FieldMapSource extends NumericMosaicSource<FieldViewRequest, FieldM
 
   protected decode(_plan: MosaicPlan, _kind: string, bytes: Uint8Array): DataView { return validateFieldChunk(bytes); }
 
-  protected texelBytes(texels: number): number { return texels * 3; }
+  protected texelBytes(texels: number): number { return texels * FIELD_CELL_BYTES; }
 
   protected assemble(plan: MosaicPlan, request: FieldViewRequest, chunks: Map<number, DataView>, lease: { bytes: number; release(): void }): FieldMosaic {
-    const { box, level } = plan, { width, height } = box, texels = width * height, size = level.tileNodes;
+    const { box, level } = plan, { width, height } = box, texels = width * height;
     const field = plan.descriptor.fields!.find(item => item.layer === request.layer)!;
-    const values = new Uint16Array(texels), flags = new Uint8Array(texels).fill(STATUS_OUTSIDE);
+    const mosaic: FieldMosaic = {
+      buildId: request.build.manifest.buildId, frame: request.frame, layer: request.layer, stride: level.stride,
+      originX: box.x, originY: box.y, width, height, scale: field.scale, offset: field.offset,
+      values: new Uint16Array(texels), flags: new Uint8Array(texels).fill(STATUS_OUTSIDE), bytes: lease.bytes, release: lease.release
+    };
     for (const tile of plan.placements) {
       const view = chunks.get(tile.slot);
-      if (!view) continue;
-      for (let row = 0; row < tile.rows; row++) {
-        const target = (tile.y - box.y + row) * box.width + tile.x - box.x;
-        for (let column = 0; column < tile.columns; column++) {
-          const pos = (row * size + column) * FIELD_CELL_BYTES, status = view.getUint8(pos + 2);
-          flags[target + column] = status;
-          values[target + column] = (status & STATUS_MASK) === STATUS_OUTSIDE ? 0 : view.getUint16(pos, true);
-        }
-      }
+      if (view) copyFieldChunk(mosaic, tile, view);
     }
-    return { buildId: request.build.manifest.buildId, frame: request.frame, layer: request.layer, stride: level.stride, originX: box.x, originY: box.y, width, height,
-      scale: field.scale, offset: field.offset, values, flags, bytes: lease.bytes, release: lease.release };
+    return mosaic;
   }
 }

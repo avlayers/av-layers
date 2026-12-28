@@ -2,10 +2,23 @@ import { expect, it } from 'vitest';
 import { getProduct } from '@av/contracts/models';
 import { CELL_BYTES, MAX_PACK_CHANNELS, MAX_SAMPLE_RANGE_BYTES, MAX_SAMPLE_VALUES, layerSurface, type LayerId } from '@av/contracts';
 import { latlon } from '~tests/science-fixtures.js';
+import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
 import { planSample, type SamplePlan } from './sampler.js';
-import { packedCellsFromRange, packedRecordsFromRange, planShardedPackedSample, prepareShardedSamplePackLayout, SAMPLE_SHARD_TARGET_BYTES } from './sample-pack.js';
+import { packedCellsFromRange, packedRecordsFromRange, planShardedPackedSample, prepareShardedSamplePackLayout, sampleGroups, SAMPLE_SHARD_TARGET_BYTES } from './sample-pack.js';
 
 const grid = (width: number, height: number, wrapLongitude: boolean) => latlon({ width, height, wrapLongitude, lat0: height - 1 });
+
+it('orders frame groups and block shards numerically without reordering the manifest', () => {
+  const surface = fixtureManifestV5().surfaces.find(surface => surface.kind === 'fine')!;
+  const shard = surface.samples.shards[0]!;
+  const a = { ...shard, frameCount: 6 }, b = { ...a, blockShard: 1 }, c = { ...shard, group: 1, firstFrame: 6, frameCount: 2 };
+  surface.samples.shards = [c, b, a];
+  expect(sampleGroups(surface)).toEqual([
+    { group: 0, firstFrame: 0, frameCount: 6, channelCount: 12, shards: [a, b] },
+    { group: 1, firstFrame: 6, frameCount: 2, channelCount: 4, shards: [c] }
+  ]);
+  expect(surface.samples.shards).toEqual([c, b, a]);
+});
 
 it('handles one-column longitude wrap and exact shard limits', () => {
   const g = grid(1, 1, true);

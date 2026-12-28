@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./paths": "./src/paths.ts",
     "./format": "./src/format.ts",
     "./units": "./src/units.ts",
     "./geometry": "./src/geometry.ts",

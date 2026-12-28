@@ -1,6 +1,7 @@
-import { ApiClient, ApiError, InvalidApiResponseError, readBoundedBody, type PinnedBuild } from '@av/client';
+import { framePath, historyRunPath, historyRunsPath, runPath } from '@av/contracts/paths';
+import { ApiClient, ApiError, InvalidApiResponseError, launchTilePath, readBoundedBody, readLaunchTile, type PinnedBuild } from '@av/client';
 import { projectClientManifest } from '@av/contracts/manifest-client';
-import { decodeLaunchTile, LAUNCH_TILE_BYTES, LAUNCH_ZOOM, type LaunchTile } from '@av/contracts/launch-file';
+import type { LaunchTile } from '@av/contracts/launch-file';
 import { frameLayoutSchema, type FrameLayout } from '@av/contracts/wind-data';
 import { SERIES_INDEX_LIMIT, windSeriesLayoutSchema, type WindSeriesLayout } from '@av/contracts/wind-series';
 
@@ -11,7 +12,6 @@ export class UpstreamLimitError extends Error {
   constructor() { super(`A tool call may make at most ${MAX_UPSTREAM_REQUESTS} forecast requests`); }
 }
 
-const runPath = ({ manifest: { model, buildId } }: PinnedBuild) => `/v1/models/${model}/runs/${encodeURIComponent(buildId)}`;
 /** A binary read of exactly `bytes`; anything else is a malformed answer. */
 const exactly = (bytes: number) => async (response: Response, aborted: AbortSignal) => {
   const body = (await readBoundedBody(response, bytes, aborted)).bytes;
@@ -31,13 +31,13 @@ export class LaunchClient extends ApiClient {
 
   /** The map-data layout every frame of the run shares (`/data-layout`). */
   dataLayout(build: PinnedBuild, signal: AbortSignal): Promise<FrameLayout> {
-    return this.getJson('fields', `${runPath(build)}/data-layout`, signal, value => frameLayoutSchema.parse(value));
+    return this.getJson('fields', `${runPath(build.manifest)}/data-layout`, signal, value => frameLayoutSchema.parse(value));
   }
 
   /** The run's series copy layout, or null before the run has one (404). */
   async seriesLayout(build: PinnedBuild, signal: AbortSignal): Promise<WindSeriesLayout | null> {
     try {
-      return await this.get('fields', `${runPath(build)}/series`, signal, 'application/json', async (response, aborted) =>
+      return await this.get('fields', `${runPath(build.manifest)}/series`, signal, 'application/json', async (response, aborted) =>
         windSeriesLayoutSchema.parse(JSON.parse(new TextDecoder().decode((await readBoundedBody(response, SERIES_INDEX_LIMIT, aborted)).bytes))), 'foreground');
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) return null;
@@ -48,12 +48,12 @@ export class LaunchClient extends ApiClient {
   /** `runs` (`kind:window:first-last`, comma separated) of the series copy, plane order, exactly `bytes` long. */
   seriesPack(build: PinnedBuild, runs: string, bytes: number, signal: AbortSignal): Promise<Uint8Array> {
     const query = new URLSearchParams({ runs, order: 'plane' });
-    return this.get('fields', `${runPath(build)}/series/pack?${query}`, signal, 'application/octet-stream', exactly(bytes), 'foreground');
+    return this.get('fields', `${runPath(build.manifest)}/series/pack?${query}`, signal, 'application/octet-stream', exactly(bytes), 'foreground');
   }
 
   /** `spans` (`kind:first-last`, comma separated) of one frame, exactly `bytes` long. */
   framePack(build: PinnedBuild, frame: string, spans: string, bytes: number, signal: AbortSignal): Promise<Uint8Array> {
-    return this.get('fields', `${runPath(build)}/data/${encodeURIComponent(frame)}/pack?${new URLSearchParams({ spans })}`, signal, 'application/octet-stream', exactly(bytes), 'foreground');
+    return this.get('fields', `${framePath(runPath(build.manifest), frame)}/pack?${new URLSearchParams({ spans })}`, signal, 'application/octet-stream', exactly(bytes), 'foreground');
   }
 
   /**
@@ -61,10 +61,9 @@ export class LaunchClient extends ApiClient {
    * `not-kept` when a kept run (`kept: true`, read from the launch history) was withdrawn.
    */
   async launchTile(build: PinnedBuild | KeptBuild, x: number, y: number, signal: AbortSignal): Promise<LaunchTile | 'none' | 'not-ready' | 'not-kept'> {
-    const { model, buildId } = build.manifest, kept = 'kept' in build;
+    const run = 'kept' in build ? historyRunPath(build.manifest) : runPath(build.manifest);
     try {
-      return await this.get('launches', `/v1/${kept ? 'history' : 'models'}/${model}/runs/${encodeURIComponent(buildId)}/launches/${LAUNCH_ZOOM}/${x}/${y}`, signal, 'application/octet-stream',
-        async (response, aborted) => decodeLaunchTile((await readBoundedBody(response, LAUNCH_TILE_BYTES, aborted)).bytes), 'foreground');
+      return await this.get('launches', launchTilePath(run, x, y), signal, 'application/octet-stream', readLaunchTile, 'foreground');
     } catch (error) {
       if (error instanceof ApiError && error.status === 404 && error.code === 'no-launches') return 'none';
       if (error instanceof ApiError && error.status === 404 && error.code === 'not-kept') return 'not-kept';
@@ -77,7 +76,7 @@ export class LaunchClient extends ApiClient {
   /** A model's kept runs of the last 30 UTC days, oldest first (`GET /v1/history/{model}/runs`); null from an API without the route, which leaves past days unread. */
   async keptRuns(model: string, signal: AbortSignal): Promise<KeptRuns | null> {
     try {
-      return await this.getJson('run', `/v1/history/${encodeURIComponent(model)}/runs`, signal, value => {
+      return await this.getJson('run', historyRunsPath(model), signal, value => {
         const list = value as { from?: unknown; complete?: unknown; runs?: unknown };
         if (typeof list?.from !== 'string' || typeof list.complete !== 'boolean' || !Array.isArray(list.runs)
           || !list.runs.every(run => typeof run?.buildId === 'string' && typeof run.created === 'string' && Number.isFinite(Date.parse(run.created)))) {
@@ -94,7 +93,7 @@ export class LaunchClient extends ApiClient {
   /** A kept run as a build its launch tiles are read with (`kept: true`); null when it is not kept or was withdrawn. Never expires. */
   async keptRun(model: string, buildId: string, signal: AbortSignal): Promise<KeptBuild | null> {
     try {
-      return await this.getJson('run', `/v1/history/${encodeURIComponent(model)}/runs/${encodeURIComponent(buildId)}`, signal, value => {
+      return await this.getJson('run', historyRunPath({ model, buildId }), signal, value => {
         let projected: ReturnType<typeof projectClientManifest>;
         try { projected = projectClientManifest(value); } catch { throw new InvalidApiResponseError('kept run does not match contract schema'); }
         const { manifest } = projected;

@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import type { PinnedBuild } from '@av/client';
-import { autoPicker, type Api } from '../src/forecast.ts';
+import { autoPicker, type Api } from '../src/runs.ts';
 import { daysRanked, type XcRun } from '../src/hours.ts';
 
 /** Auto's answer by time: which run is the finest to map it. */

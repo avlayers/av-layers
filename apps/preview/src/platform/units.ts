@@ -1,12 +1,8 @@
+import { LEGACY_UNITS_KEY, UNIT_KEYS } from '@av/versions';
 import {
   type ClimbUnit, type DisplayUnits, type UnitPreferences, type UnitSystem, type WindSpeedUnit,
 } from '@av/client';
 import type { StorageLike } from './storage';
-
-const UNITS_STORAGE_KEY = 'av.units';
-const CLIMB_UNIT_STORAGE_KEY = 'av.climbUnit';
-const WIND_UNIT_STORAGE_KEY = 'av.windUnit';
-const LEGACY_UNITS_STORAGE_KEY = 'preview-units';
 
 /** The 50 states' zones: a US language tag (phones report the device language) opens in miles and feet only in one of these. */
 const US_ZONE = /^(America\/(New_York|Detroit|Chicago|Denver|Phoenix|Boise|Los_Angeles|Anchorage|Juneau|Sitka|Metlakatla|Yakutat|Nome|Adak|Indiana|Kentucky|Louisville|Menominee|North_Dakota)|Pacific\/Honolulu|US\/)/;
@@ -94,7 +90,7 @@ export function withBaseSystem(current: UnitPreferences, system: UnitSystem): Un
  */
 export function readSavedUnits(storage: StorageLike | null): UnitSystem | null {
   try {
-    const value = storage?.getItem(UNITS_STORAGE_KEY) ?? (storage?.getItem(LEGACY_UNITS_STORAGE_KEY) === 'imperial' ? 'imperial' : null);
+    const value = storage?.getItem(UNIT_KEYS.system) ?? (storage?.getItem(LEGACY_UNITS_KEY) === 'imperial' ? 'imperial' : null);
     return value === 'imperial' || value === 'metric' ? value : null;
   } catch {
     return null;
@@ -102,11 +98,11 @@ export function readSavedUnits(storage: StorageLike | null): UnitSystem | null {
 }
 
 function readSavedClimbUnit(storage: StorageLike | null): ClimbUnit | null {
-  try { return parseClimbUnit(storage?.getItem(CLIMB_UNIT_STORAGE_KEY) ?? null); } catch { return null; }
+  try { return parseClimbUnit(storage?.getItem(UNIT_KEYS.climb) ?? null); } catch { return null; }
 }
 
 function readSavedWindUnit(storage: StorageLike | null): WindSpeedUnit | null {
-  try { return parseWindUnit(storage?.getItem(WIND_UNIT_STORAGE_KEY) ?? null); } catch { return null; }
+  try { return parseWindUnit(storage?.getItem(UNIT_KEYS.wind) ?? null); } catch { return null; }
 }
 
 export function readSavedUnitPreferences(storage: StorageLike | null): LinkedUnits | null {
@@ -120,11 +116,11 @@ export function readSavedUnitPreferences(storage: StorageLike | null): LinkedUni
 export function writeUnitPreferences(storage: StorageLike | null, rawUnits: UnitPreferences): void {
   const units = toUnitPreferences(rawUnits);
   try {
-    storage?.setItem(UNITS_STORAGE_KEY, units.system);
-    if (units.climb) storage?.setItem(CLIMB_UNIT_STORAGE_KEY, units.climb);
-    else storage?.removeItem?.(CLIMB_UNIT_STORAGE_KEY);
-    if (units.wind) storage?.setItem(WIND_UNIT_STORAGE_KEY, units.wind);
-    else storage?.removeItem?.(WIND_UNIT_STORAGE_KEY);
+    storage?.setItem(UNIT_KEYS.system, units.system);
+    if (units.climb) storage?.setItem(UNIT_KEYS.climb, units.climb);
+    else storage?.removeItem?.(UNIT_KEYS.climb);
+    if (units.wind) storage?.setItem(UNIT_KEYS.wind, units.wind);
+    else storage?.removeItem?.(UNIT_KEYS.wind);
   } catch { /* ignore */ }
 }
 

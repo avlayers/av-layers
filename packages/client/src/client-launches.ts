@@ -1,6 +1,14 @@
 import { sampleStatusName, STATUS_MASK, SUPPORT_MASK } from '@av/contracts/layers';
-import { LAUNCH_INTERPOLATED, LAUNCH_READ, type LaunchTile } from '@av/contracts/launch-file';
+import { decodeLaunchTile, LAUNCH_INTERPOLATED, LAUNCH_READ, LAUNCH_TILE_BYTES, LAUNCH_ZOOM, type LaunchTile } from '@av/contracts/launch-file';
 import type { FrameSampleLayer, PinnedBuild, PointFrame } from './client-types.ts';
+import { readBoundedBody } from './client-body.ts';
+
+export const launchTilePath = (run: string, x: number, y: number) => `${run}/launches/${LAUNCH_ZOOM}/${x}/${y}`;
+
+export async function readLaunchTile(response: Response, signal: AbortSignal): Promise<LaunchTile> {
+  const { bytes } = await readBoundedBody(response, LAUNCH_TILE_BYTES, signal);
+  return decodeLaunchTile(bytes);
+}
 
 interface LaunchHour {
   /**

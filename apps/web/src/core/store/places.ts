@@ -1,4 +1,5 @@
 /** Saved places, in the format of v1. */
+import { LEGACY_PLACES_KEY, SAVED_PLACES_KEY } from '@av/versions';
 import { bareSpot, placeId, validPosition, type Spot } from '@av/pilot';
 import { placeName, UNNAMED } from '../placename.ts';
 import { S } from '../state.ts';
@@ -38,8 +39,8 @@ const rows = new Rows(placeIn);
 /** Stored places with all their fields, which are written back unchanged. */
 let stored = new Map<string, Place>();
 export const PLACES: Entry = {
-  key: 'av.places.v1',
-  formerKey: 'preview-favorite-sites',
+  key: SAVED_PLACES_KEY,
+  formerKey: LEGACY_PLACES_KEY,
   isShared: true,
   isUserData: true,
   write: () => rows.write(S.saved.map(spot => ({ ...stored.get(placeId(spot)), ...rowOf(spot) }))),

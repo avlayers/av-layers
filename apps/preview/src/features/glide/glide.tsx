@@ -3,14 +3,14 @@ import { render } from 'preact';
 import type { Map, MapMouseEvent } from 'maplibre-gl';
 import { samePoint, type DisplayUnits, type GeoPoint, type PinnedBuild, type PointSeriesLoader } from '@av/client';
 import { judgeHours, launchHours, markHours, paintHours, type HourJudgement } from './glide-hours';
-import { GLIDE_DEFAULT_SETTINGS } from '../navigation/url-state';
+import { GLIDE_DEFAULT_SETTINGS, DEFAULT_GLIDE_MODE, type GlideMode, type GlideOpenOptions, type GlideSettings } from './glide-settings';
 import { lonNear } from '../map/mercator';
 import { glideMap } from './glide-map';
 import { solveGlide } from './glide-model';
 import { GlidePanel } from './glide-panel';
 import { createReach } from './glide-reach';
 import { loadTerrain, maxRadiusM, radiusM } from './glide-terrain';
-import { type GlideFlight, footprint, inspectGlide, windAt, type Launch, type Mode, type Settings, type Wind } from './glide-view';
+import { type GlideFlight, footprint, inspectGlide, windAt, type Launch, type Glide3DPayload, type Wind } from './glide-view';
 import type { WindField } from './glide-wind';
 import './glide.css';
 
@@ -31,7 +31,7 @@ interface GlideHost {
   forecast(at: GeoPoint): void;
   close(at: GeoPoint): void;
   changed?(): void;
-  on3D?(payload?: readonly [Launch, number | null, Settings, 'Forecast' | 'Still air', GeoPoint | null, ReturnType<typeof inspectGlide> | null, (pt: GeoPoint | null) => unknown, (pt: GeoPoint) => void, (ratio: number) => void, (string | null)?, boolean?] | null): void;
+  on3D?(payload?: Glide3DPayload | null): void;
   share?(): void;
   plan?(flight: GlideFlight, speedKmh: number, current: () => boolean, height?: (point: GeoPoint) => number, minArrival?: number): void;
 }
@@ -45,9 +45,9 @@ export function installGlide(options: GlideHost, initial: Launch) {
   let returnRoute: (() => void) | undefined;
   const open = signal(false), pinned = signal(false);
   const launch = signal<Launch>(initial), target = signal<GeoPoint | null>(null);
-  const mode = signal<Mode>('Forecast');
-  const settings = signal<Settings>(GLIDE_DEFAULT_SETTINGS);
-  const minArrival = computed(() => settings.value.minArrival ?? 0);
+  const mode = signal<GlideMode>(DEFAULT_GLIDE_MODE);
+  const settings = signal<GlideSettings>(GLIDE_DEFAULT_SETTINGS);
+  const minArrival = computed(() => settings.value.minArrival);
   const spanM = signal(radiusM);
   const surface = signal<Awaited<ReturnType<typeof loadTerrain>> | null | undefined>(undefined);
   const field = signal<WindField | null | undefined>(undefined);
@@ -453,14 +453,14 @@ export function installGlide(options: GlideHost, initial: Launch) {
     active,
     launch,
     isOpen: open,
-    viewState(): { readonly kind: 'glide'; readonly from: Launch; readonly to?: GeoPoint; readonly mode: Mode; readonly settings: Required<Settings> } | null {
+    viewState(): { readonly kind: 'glide'; readonly from: Launch; readonly to?: GeoPoint; readonly mode: GlideMode; readonly settings: GlideSettings } | null {
       if (!open.peek()) return null;
       const to = pinned.peek() ? target.peek() : null;
-      return { kind: 'glide', from: launch.peek(), ...(to && { to }), mode: mode.peek(), settings: settings.peek() as Required<Settings> };
+      return { kind: 'glide', from: launch.peek(), ...(to && { to }), mode: mode.peek(), settings: settings.peek() };
     },
     dismiss,
     dismissLeg() { if (returnRoute) dismiss(); },
-    open(at: Launch, destination?: GeoPoint, back?: () => void, config?: { readonly mode?: Mode; readonly settings?: Settings }) {
+    open(at: Launch, destination?: GeoPoint, back?: () => void, config?: GlideOpenOptions) {
       returnRoute = back ?? returnRoute;
       const to = destination ?? (!back && samePoint(launch.peek(), at) && pinned.peek() ? target.peek() : null);
       cancelPlan();

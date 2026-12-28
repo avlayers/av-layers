@@ -1,6 +1,4 @@
-import type { LayerId } from '@av/contracts/layers';
-import type { XcPolarId } from '@av/contracts/xc-file';
-import type { XcShapeMode, XcWindowMode } from '@av/contracts/xc-route';
+import type { LayerId, XcPolarId, XcShapeMode, XcWindowMode } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
 import type { DisplayUnits, GeoPoint, PointHorizon } from '@av/client';
 import type { PointViewMode, WindgramTheme } from '@av/windgram';

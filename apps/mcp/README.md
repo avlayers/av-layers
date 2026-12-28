@@ -23,8 +23,8 @@ where applicable and a `_meta` envelope.
 
 ## Tools
 
-[server.ts](src/server.ts) registers the read-only tools. [Forecasts](src/forecast.ts)
-and [place lookup](src/resolve.ts) (by name or near a point) use the app's [`@av/client`](../../packages/client/README.md).
+[server.ts](src/server.ts) registers the read-only tools. [Run selection](src/runs.ts)
+and the [site catalogue](src/site-catalogue.ts) use the app's [`@av/client`](../../packages/client/README.md).
 
 | Tool | Answers |
 |---|---|
@@ -33,7 +33,8 @@ and [place lookup](src/resolve.ts) (by name or near a point) use the app's [`@av
 | `point` | 1-7 local days at a place: day stars, summary, sunrise and sunset, app link for mapped hours; for one day or on request each hour's verdict, hazards, wind, gust, top of lift, cloudbase, climb, rain, temperature; past days (up to 14) at a named launch from the kept run's launch file |
 | `find` | The named launches within a radius, ranked for 1-7 days by their flying window, with what kept the others out; past days (up to 21 days back, 14 a call) from the runs kept for them, as the forecast gave them |
 | `compare` | Every model at one place for 1-3 days from today: whether independent model families agree on a flying window, what splits them, and how the last runs moved |
-| `column` | The sounding at a place and hour |
+| `area` | Storm bolts, rain and convergence lines around a place for one forecast day |
+| `column` | The sounding at a place and hour, or through a day |
 
 The [question set](eval/README.md) scores answers given with these tools.
 

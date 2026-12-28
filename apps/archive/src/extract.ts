@@ -5,9 +5,9 @@ import {
   surfaceFrameCount, type ForecastSurfaceV5, type LayerId, type ModelId
 } from '@av/contracts';
 import type { Environment } from '@av/contracts/models';
-import { packedChannelCellsFromRange, planSample, planShardedPackedSample, prepareShardedSamplePackLayout, publishedReduction, sampleCells, samplingCovered, type Cell, type SamplePlan } from '@av/forecast';
+import { packedChannelCellsFromRange, planSample, planShardedPackedSample, prepareShardedSamplePackLayout, profileDonorFromPlan, publishedReduction, sampleCells, sampleGroups, samplingCovered, type Cell, type SamplePlan } from '@av/forecast';
 import * as z from 'zod';
-import { profileDonor, readBuildManifest, readShard, readSurfaceMask, sampleGroups } from './build-reader.js';
+import { readBuildManifest, readShard, readSurfaceMask } from './build-reader.js';
 import { putImmutableVerified, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
 const EXTRACTOR_VERSION = '1';
@@ -217,8 +217,8 @@ export async function extractBuildPoints(options: {
         coveredPoints++;
         anyCovered[p] = 1;
       }
-      if (surface.kind === 'native') {
-        pointDonors[p] = profileDonor(mask, lat, lon)?.index ?? -1;
+      if (surface.kind === 'native' && plan) {
+        pointDonors[p] = profileDonorFromPlan(mask.coverage, plan)?.index ?? -1;
       }
       plans[p] = plan;
     }
@@ -274,12 +274,9 @@ export async function extractBuildPoints(options: {
   for (const prep of preparedSurfaces) {
     const { surface, blockIds, availFrames, plans, layerGlobalIndices } = prep;
     const reductions = surface.layers.map(layer => publishedReduction(layer, manifest.descriptors.layers[layer]!));
-    const groups = sampleGroups(surface);
-
-    for (const group of groups) {
-      const channelCount = group.frameCount * surface.layers.length;
-      const layout = prepareShardedSamplePackLayout(surface.grid, blockIds, channelCount, undefined, CELL_BYTES);
-      const allChannels = Array.from({ length: channelCount }, (_, i) => i);
+    for (const group of sampleGroups(surface)) {
+      const layout = prepareShardedSamplePackLayout(surface.grid, blockIds, group.channelCount, undefined, CELL_BYTES);
+      const allChannels = Array.from({ length: group.channelCount }, (_, i) => i);
       type ShardWorkItem = {
         readonly slot: number;
         readonly plan: SamplePlan;

@@ -11,7 +11,8 @@ import { fixtureLatest, fixtureManifestV5 } from '~tests/forecast-fixture';
 import { fixturePointFetch, retainedPointBuild, retainedProfileBuild } from '~tests/client-point-fixture';
 import { catalogAnswer, pointForecast } from '../src/forecast.ts';
 import { hourColumn } from '../src/column.ts';
-import { resolveName, resolveNear, SiteIndexUnavailable } from '../src/resolve.ts';
+import { resolveName, resolveNear } from '../src/resolve.ts';
+import { catalogue, SiteIndexUnavailable } from '../src/site-catalogue.ts';
 import { LedgerUnavailableError, spendGate } from '../src/gate.ts';
 import { createServer } from '../src/server.ts';
 import { LaunchClient, UpstreamLimitError, UpstreamUnreachableError } from '../src/upstream.ts';
@@ -267,8 +268,21 @@ describe('point', () => {
 });
 
 describe('catalog', () => {
+  it('uses the same snapshot for Auto and the model list if availability changes between reads', async () => {
+    const api = client();
+    const catalog = vi.spyOn(api, 'catalog')
+      .mockResolvedValueOnce([{ model: 'gfs', available: true, cycle: build.manifest.cycle }])
+      .mockResolvedValue([{ model: 'gfs', available: false }]);
+    const answer = await catalogAnswer(api, { place }, options);
+    expect(answer.models!.find(row => row.model === 'gfs')).toMatchObject({ available: true, latest_cycle_utc: build.manifest.cycle });
+    expect(answer.auto_pick_now).toBe('gfs');
+    expect(catalog).toHaveBeenCalledOnce();
+  });
+
   it('names the models covering a place, Auto\'s pick there now and the glossary\'s keys, small', async () => {
-    const answer = await catalogAnswer(client(), { place }, options);
+    const calls: string[] = [];
+    const answer = await catalogAnswer(client(calls), { place }, options);
+    expect(calls.filter(path => path === '/v1/catalog')).toHaveLength(1);
     expect(answer).toMatchObject({ auto_pick_now: 'gfs', glossary_keys: expect.arrayContaining(['launch_fit', 'windows', 'cloud_regime']) });
     expect(answer).not.toHaveProperty('glossary');
     expect(answer).not.toHaveProperty('fields');
@@ -278,7 +292,9 @@ describe('catalog', () => {
   });
 
   it('explains only the words asked, by key or by a name an entry gives', async () => {
-    const answer = await catalogAnswer(client(), { place: null, words: ['cloud_regime', 'cross_hours', 'Storm risk', 'not_read', 'flux'] }, options);
+    const calls: string[] = [];
+    const answer = await catalogAnswer(client(calls), { place: null, words: ['cloud_regime', 'cross_hours', 'Storm risk', 'not_read', 'flux'] }, options);
+    expect(calls).toEqual([]);
     expect(Object.keys(answer)).toEqual(['now_utc', 'glossary', 'unknown_words']);
     expect(answer.glossary).toMatchObject({ cloud_regime: expect.stringContaining('OD'), windows: expect.stringContaining('cross_hours'),
       advisories: expect.stringContaining('storm-risk'), launch_fit: expect.stringContaining('not_read') });
@@ -320,7 +336,9 @@ describe('catalog', () => {
     expect(answer.runs).toHaveLength(12);
     expect(answer.truncated).toBe(true);
     expect(answer.runs![1]!.run).toBe(`${m.buildId}-old00`);
-    expect(await catalogAnswer(client(), { place: null, model: 'icon' }, options)).toMatchObject({ models: [{ model: 'icon', available: false }], runs: [], truncated: false });
+    const calls: string[] = [];
+    expect(await catalogAnswer(client(calls), { place: null, model: 'icon' }, options)).toMatchObject({ models: [{ model: 'icon', available: false }], runs: [], truncated: false });
+    expect(calls).toEqual(['/v1/catalog']);
     expect(JSON.stringify(answer).length).toBeLessThan(4096);
   });
 });
@@ -430,6 +448,22 @@ describe('server', () => {
       expect(get).not.toHaveBeenCalled();
     });
 
+    it('keeps cold catalogue requests independent and shares only the verified result', async () => {
+      const origin = 'https://concurrent.test', first = new AbortController();
+      const get = vi.fn(async (url: string, init: RequestInit) => {
+        if (get.mock.calls.length > 1) return files(url);
+        return new Promise<Response>((_, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason)));
+      });
+      vi.stubGlobal('fetch', get);
+      const stalled = catalogue(origin, first.signal), second = catalogue(origin, options.signal);
+      first.abort();
+      await expect(stalled).rejects.toThrow();
+      const verified = await second;
+      expect(verified.sites.length).toBeGreaterThan(0);
+      expect(await catalogue(origin, options.signal)).toBe(verified);
+      expect(get).toHaveBeenCalledTimes(2);
+    });
+
     it('isolates failures, rejects stale index bytes and retries the next cold call', async () => {
       const server = createMcpHandler(() => createServer({ ...options, appOrigin: 'https://rollback.test', gate: async work => ({ value: await work(client()) }) }));
       const get = vi.fn(files)
@@ -456,6 +490,7 @@ describe('server', () => {
       const failed = await resolveName('https://tile-fail.test', { name: 'Niesen' }, new AbortController().signal);
       expect(failed.candidates.map(launch => launch.kind === 'launch' && launch.wind_directions)).toEqual(['not_read', 'not_read', 'not_read']);
       expect(failed.candidates[0]).toMatchObject({ altitude_msl_m: 2250 });
+      await expect(resolveNear('https://tile-fail.test', { lat: 46.65, lon: 7.65 }, options.signal)).rejects.toThrow(SiteIndexUnavailable);
       vi.stubGlobal('fetch', vi.fn((url: string, init: RequestInit) => tile(url)
         ? new Promise<Response>((_, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason)))
         : files(url)));

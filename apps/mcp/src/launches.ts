@@ -1,18 +1,20 @@
 import { readBoundedBody } from '@av/client';
 import { eachRow, paraglidingExcludedName, validSection, type Site, type SiteIndex } from '@av/client/sites';
-import { sectorLevel } from '@av/client/launch-fit';
+import { ALL_GOOD, sectorLevel } from '@av/client/launch-fit';
 import { SITE_TILES } from '@av/client/site-version';
 import { distanceM } from '@av/contracts/geometry';
 import { launchTileAt } from '@av/contracts/launch-file';
-import { catalogue, SiteIndexUnavailable } from './resolve.ts';
+import { GROUND_GAP_M, type LaunchSite, type Rules } from './hours.ts';
+import type { Place } from './runs.ts';
+import { catalogue, SiteIndexUnavailable } from './site-catalogue.ts';
 
 /** A named launch near a place, with its wind sectors where the catalogue has them. */
 export interface NearLaunch extends Site { readonly distanceKm: number }
 
-export const distanceKm = (a: { lat: number; lon: number }, b: { lat: number; lon: number }): number => distanceM(a, b) / 1000;
+export const distanceKm = (a: Place, b: Place): number => distanceM(a, b) / 1000;
 /** One key for a launch in the site index, its site tile and the launch file. */
 export const spot = (latE5: number, lonE5: number) => `${latE5},${lonE5}`;
-export const spotOf = ({ lat, lon }: { lat: number; lon: number }) => spot(Math.round(lat * 1e5), Math.round(lon * 1e5));
+export const spotOf = ({ lat, lon }: Place) => spot(Math.round(lat * 1e5), Math.round(lon * 1e5));
 
 type Winds = ReadonlyMap<string, Pick<Site, 'wind' | 'windEstimated'>>;
 /** Site tiles of this release already read: a few regions stay warm. */
@@ -37,46 +39,51 @@ async function sectors(appOrigin: string, key: number, caller: AbortSignal): Pro
   return winds;
 }
 
-/**
- * Each launch's wind sectors by `spotOf`, from the site tiles they are in, four tiles at a time; a tile that fails or is
- * cut off by `signal` leaves its launches out of `read`. Never throws: the caller checks its own abort.
- */
+const keyOf = (site: Site) => { const { x, y } = launchTileAt(site.lat, site.lon); return (x >> 2) * 64 + (y >> 2); };
+
+/** Best effort for point and name lookups. Keep a failed tile distinct from a launch without wind directions. */
 export async function launchWinds(appOrigin: string, sites: readonly Site[], signal: AbortSignal) {
-  const keys = [...new Set(sites.map(keyOf))], read = new Set<number>(), winds = new Map<string, Pick<Site, 'wind' | 'windEstimated'>>();
-  // Four at a time, as find reads them: a full tile takes megabytes to unpack.
-  await Promise.all(Array.from({ length: 4 }, async () => {
+  const keys = [...new Set(sites.map(keyOf))], loaded = new Map<number, Winds>();
+  await Promise.all(Array.from({ length: Math.min(4, keys.length) }, async () => {
     for (let key = keys.shift(); key !== undefined; key = keys.shift()) {
-      try {
-        const tile = await sectors(appOrigin, key, signal);
-        read.add(key);
-        for (const site of sites) if (keyOf(site) === key) { const wind = tile.get(spotOf(site)); if (wind) winds.set(spotOf(site), wind); }
-      } catch (error) {
-        // Its launches answer not_read; a deadline cut is expected, anything else is worth a log line.
+      try { loaded.set(key, await sectors(appOrigin, key, signal)); }
+      catch (error) {
         if (!signal.aborted) console.error('site tile', key, String(error));
       }
     }
   }));
-  return { winds, read: (site: Site) => read.has(keyOf(site)) };
+  return {
+    get: (site: Site) => loaded.get(keyOf(site))?.get(spotOf(site)),
+    read: (site: Site) => loaded.has(keyOf(site))
+  };
 }
 
-/** The z6 site tile a launch is in: every launch of the index is in the one its place falls in. */
-const keyOf = (site: Site) => { const { x, y } = launchTileAt(site.lat, site.lon); return (x >> 2) * 64 + (y >> 2); };
 /** Site tiles opened to name the nearest launch when the radius holds none. */
 const NEAREST_TILES = 3;
 
 /** Named launches within `radiusKm`, nearest first; when there are none, the nearest with a known direction (a closed launch has none). */
-export async function nearbyLaunches(appOrigin: string, place: { lat: number; lon: number }, radiusKm: number, country: string | undefined, signal: AbortSignal): Promise<{ launches: NearLaunch[]; nearest: NearLaunch | null }> {
+export async function nearbyLaunches(appOrigin: string, place: Place, radiusKm: number, country: string | undefined, signal: AbortSignal): Promise<{ launches: NearLaunch[]; nearest: NearLaunch | null }> {
   try {
-    const sites = (await catalogue(appOrigin, signal)).sites.filter(site => !country || site.country === country).map(site => ({ ...site, distanceKm: distanceKm(place, site) })).sort((a, b) => a.distanceKm - b.distanceKm);
-    const near = sites.filter(site => site.distanceKm <= radiusKm), winds = new Map(await Promise.all([...new Set(near.map(keyOf))].map(async key => [key, await sectors(appOrigin, key, signal)] as const)));
-    if (near.length) return { nearest: null, launches: near.map(site => ({ ...site, ...winds.get(keyOf(site))!.get(spotOf(site)) })) };
-    for (const site of sites) {
+    const { sites } = await catalogue(appOrigin, signal);
+    const eligible = country ? sites.filter(site => site.country === country) : sites;
+    const distances = eligible.map(site => ({ site, km: distanceKm(place, site) }));
+    const near = distances.filter(({ km }) => km <= radiusKm);
+    const ordered = near.length ? near : distances;
+    ordered.sort((a, b) => a.km - b.km);
+    if (near.length) {
+      // A radius search needs every tile to know which launches it could recommend.
+      const keys = [...new Set(ordered.map(({ site }) => keyOf(site)))];
+      const winds = new Map(await Promise.all(keys.map(async key => [key, await sectors(appOrigin, key, signal)] as const)));
+      return { nearest: null, launches: ordered.map(({ site, km }) => ({ ...site, distanceKm: km, ...winds.get(keyOf(site))!.get(spotOf(site)) })) };
+    }
+    const winds = new Map<number, Winds>();
+    for (const { site, km } of ordered) {
       const key = keyOf(site);
       if (!winds.has(key) && winds.size === NEAREST_TILES) break;
       const known = winds.get(key) ?? await sectors(appOrigin, key, signal);
       winds.set(key, known);
       const wind = known.get(spotOf(site));
-      if (wind) return { nearest: { ...site, ...wind }, launches: [] };
+      if (wind) return { nearest: { ...site, distanceKm: km, ...wind }, launches: [] };
     }
     return { nearest: null, launches: [] };
   } catch (error) {
@@ -104,7 +111,7 @@ export interface LaunchAt {
   readonly nearest: NearLaunch | null;
 }
 /** The catalogued launch at a place, if any. */
-export async function launchAt(appOrigin: string, place: { lat: number; lon: number }, signal: AbortSignal): Promise<LaunchAt> {
+export async function launchAt(appOrigin: string, place: Place, signal: AbortSignal): Promise<LaunchAt> {
   let nearest: NearLaunch | null = null;
   const at: NearLaunch[] = [];
   for (const site of (await catalogue(appOrigin, signal)).sites) {
@@ -112,10 +119,30 @@ export async function launchAt(appOrigin: string, place: { lat: number; lon: num
     if (km <= SAME_LAUNCH_KM) at.push({ ...site, distanceKm: km });
     if (!nearest || km < nearest.distanceKm) nearest = { ...site, distanceKm: km };
   }
-  const faced = await Promise.all(at.sort((a, b) => a.distanceKm - b.distanceKm).map(async site => {
-    const winds = await sectors(appOrigin, keyOf(site), signal).catch(() => null);
-    return { launch: { ...site, ...winds?.get(spotOf(site)) }, facingUnread: !winds };
-  }));
-  const own = faced.find(({ launch }) => spotOf(launch) === spotOf(place)) ?? faced[0];
-  return own ? { ...own, also: faced.flatMap(item => item === own ? [] : item.launch), nearest: null } : { launch: null, facingUnread: false, also: [], nearest };
+  if (!at.length) return { launch: null, facingUnread: false, also: [], nearest };
+  at.sort((a, b) => a.distanceKm - b.distanceKm);
+  const winds = await launchWinds(appOrigin, at, signal), key = spotOf(place);
+  const own = at.find(site => spotOf(site) === key) ?? at[0]!;
+  const faced = (site: NearLaunch) => ({ ...site, ...winds.get(site) });
+  return { launch: faced(own), facingUnread: !winds.read(own), also: at.filter(site => site !== own).map(faced), nearest: null };
+}
+
+/** The site catalogue is static and usually warm: once the forecast is in hand, an answer waits this long for it. */
+const LOOKUP_MS = 1_500;
+export async function launchByDeadline(lookup: Promise<LaunchAt | null>): Promise<LaunchAt | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try { return await Promise.race([lookup, new Promise<null>(done => { timer = setTimeout(done, LOOKUP_MS, null); })]); }
+  finally { clearTimeout(timer); }
+}
+
+/** The launch check's facts at a place: a catalogued launch, or the place itself on the model's ground. */
+export function siteAt(found: LaunchAt | null, { launch_altitude_msl_m: given, limits }: { readonly launch_altitude_msl_m?: number; readonly limits?: Rules['limits'] }, groundM: number | null) {
+  const launch = found?.launch ?? null, altitude = given ?? (launch ? launch.altitude : found ? groundM ?? undefined : undefined);
+  // Asked about one launch, the pilot's own directions outrank its facing guessed from the terrain, or none at all where it takes any wind. Over find's many launches they are only a filter.
+  const wind = (launch?.windEstimated || launch?.wind === ALL_GOOD) && limits?.wind_from_deg !== undefined ? undefined : launch?.wind;
+  const site: LaunchSite = { ...(wind ? { wind, ...(launch!.windEstimated ? { windEstimated: true } : {}) } : {}), ...(altitude === undefined ? {} : { altitude }) };
+  // At a place of no known launch the model's ground is the place: what a higher launch would have is not known, and said.
+  return { site, uncertain: altitude === undefined || groundM === null || Math.abs(groundM - altitude) > GROUND_GAP_M,
+    height: given !== undefined ? 'given' : altitude === undefined ? 'not_checked' : launch ? 'catalogue' : 'model_ground',
+    direction: wind ? launch!.windEstimated ? 'estimated_from_terrain' : 'checked' : limits?.wind_from_deg !== undefined ? 'your_directions' : 'not_checked' };
 }

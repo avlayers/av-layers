@@ -12,7 +12,7 @@ import {
   XC_POLARS, xcTileBounds, type XcTile
 } from '@av/contracts/xc-file';
 import {
-  buildMapDataXcLattice, locateLatticePoint, solveXcGrid, XC_POLAR_PRESETS,
+  buildMapDataXcLattice, xcHazardInputs, locateLatticePoint, solveXcGrid, XC_POLAR_PRESETS,
   type ChunkSpan, type MapDataChunkProvider, type XcAirspaceIndex, type XcFrameMeta
 } from '@av/xc';
 import type { BuildStore } from './build-reader.ts';
@@ -165,10 +165,6 @@ export async function buildXcFile(
     }
   };
 
-  const starMethod = manifest.descriptors.layers['star-rating']?.methodId;
-  const rawGustParam = starMethod ? manifest.descriptors.methods[starMethod]?.parameters?.gustHazardKmh : undefined;
-  const gustHazardKmh = typeof rawGustParam === 'number' && Number.isFinite(rawGustParam) ? rawGustParam : undefined;
-  const expectCape = Boolean(manifest.descriptors.layers['cape-jkg']);
 
   const lattice = await buildMapDataXcLattice({
     model: manifest.model,
@@ -178,8 +174,7 @@ export async function buildXcFile(
     fineGrid: fine.grid,
     frames,
     provider,
-    gustHazardKmh,
-    expectCape,
+    ...xcHazardInputs(manifest.descriptors),
     targetStepM: TARGET_STEP_M,
     frameConcurrency: 6,
     airspace,

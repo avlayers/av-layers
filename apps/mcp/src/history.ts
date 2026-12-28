@@ -1,7 +1,7 @@
 import { localMs, nextDay } from '@av/client';
 import { PRODUCTS } from '@av/contracts/models';
 import type { ModelId } from '@av/contracts/publication';
-import { covers, type Place } from './forecast.ts';
+import { covers, type Place } from './runs.ts';
 import type { KeptBuild, KeptRuns, LaunchClient } from './upstream.ts';
 
 /** A request the tool can answer another way: the message says how to ask. */

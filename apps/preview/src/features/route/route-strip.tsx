@@ -22,7 +22,7 @@ import { arrivalCoverage, clockText, coarseClockText, RouteProfileChart, type Ro
 import type { RouteFormat, Waypoint } from './route-export';
 import type { RecentRoute } from './route-types';
 import type { WaveTransect } from './wave-transect';
-import type { XcSuggestBar, XcWingRow } from '../xc/xc-install';
+import type { XcWingRow } from './route-suggestions';
 import { verdictBadge } from './route-verdict';
 
 /** Route cross-section mode: XC thermal/flight profile or fixed-hour Wave transect. */
@@ -131,7 +131,7 @@ interface StripProps {
   readonly wave?: { readonly build: PinnedBuild | null; readonly frameId: string | null; readonly baseUrl: string };
   readonly estimate?: RouteEstimateResponse | null;
   readonly suggesting?: boolean;
-  readonly showSuggestBar?: boolean;
+  readonly xc?: typeof import('./route-suggestions') | null;
   readonly suggestedMode?: XcRouteMode | null;
   readonly xcPolar?: XcPolarId;
   readonly actions: RouteActions;
@@ -224,18 +224,10 @@ export function RouteStrip(props: StripProps) {
   const mode: RouteMode = props.mode === 'wave' && props.waveAvailable ? 'wave' : 'xc';
   const showWave = mode === 'wave' && sheet !== 'peek';
   const [WaveComp, setWaveComp] = useState<typeof WaveTransect | null>(null);
-  const [xcUi, setXcUi] = useState<{ Bar: typeof XcSuggestBar; Wing: typeof XcWingRow } | null>(null);
+  const { xc } = props;
   const [waveLoadFailed, setWaveLoadFailed] = useState(false);
   const [waveRetry, setWaveRetry] = useState(0);
   const loadWave = showWave && !WaveComp && online.value;
-  const needXcUi = Boolean(props.showSuggestBar || props.actions.polar);
-  useEffect(() => {
-    if (!needXcUi || xcUi) return;
-    let active = true;
-    void import('../xc/xc-install')
-      .then(m => { if (active) setXcUi({ Bar: m.XcSuggestBar, Wing: m.XcWingRow }); }, () => {});
-    return () => { active = false; };
-  }, [needXcUi, xcUi]);
   useEffect(() => {
     if (!loadWave) return;
     let active = true;
@@ -306,8 +298,8 @@ export function RouteStrip(props: StripProps) {
         <button type="button" class="route-close" aria-label="Undo" title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z" disabled={!props.canUndo} onClick={actions.undo}><Glyph id="undo" width={16} height={16} /></button>
         <button type="button" class="route-close" aria-label="Close the route" title="Close" onClick={actions.close}><Glyph id="close" width={12} height={12} /></button>
       </header>
-      {props.showSuggestBar && xcUi ? (
-        <xcUi.Bar
+      {xc && (props.suggesting || props.estimate?.routes.length) ? (
+        <xc.XcSuggestBar
           estimate={props.estimate ?? null}
           suggesting={props.suggesting ?? false}
           activeMode={props.suggestedMode ?? null}
@@ -360,7 +352,7 @@ export function RouteStrip(props: StripProps) {
           <details id="route-more" class="pop route-menu" onToggle={event => setMenuOpen((event.currentTarget as HTMLDetailsElement).open)}>
             <summary class="route-tool" aria-label="More route tools" title="More"><Glyph id="ellipsis" width={18} height={18} /></summary>
             <div class="route-pop pop-body">
-              <Speed kmh={props.speedKmh} mode={props.speedMode ?? 'air'} units={units} xcPolar={props.xcPolar} WingComp={xcUi?.Wing} onSpeed={actions.speed} onMode={m => actions.speedMode?.(m)} onPolar={actions.polar} />
+              <Speed kmh={props.speedKmh} mode={props.speedMode ?? 'air'} units={units} xcPolar={props.xcPolar} WingComp={xc?.XcWingRow} onSpeed={actions.speed} onMode={m => actions.speedMode?.(m)} onPolar={actions.polar} />
               <div class="route-grid" role="group" aria-label="Route tools">
                 <Tool glyph="fit" label="Fit" onClick={actions.fit} />
                 <Tool glyph={props.suggesting ? 'busy' : 'xc-distance'} spin={props.suggesting} label={props.suggesting ? 'Finding…' : 'Suggest'} title="Suggest XC route" disabled={!online.value || props.suggesting} onClick={() => actions.suggestNow?.()} />

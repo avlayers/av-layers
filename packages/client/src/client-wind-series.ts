@@ -1,3 +1,4 @@
+import { runPath } from '@av/contracts/paths';
 import type { PinnedBuild } from './client-types.ts';
 import type { MosaicViewRequest, SeriesWarmTarget } from './client-numeric-mosaic.ts';
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@av/contracts/format';
@@ -148,8 +149,7 @@ export function seriesMatchesBuild(layout: Pick<WindSeriesLayout, 'frames'>, bui
 }
 
 async function readLayout(source: SeriesWarmTarget, build: PinnedBuild, key: string, signal: AbortSignal): Promise<WindSeriesLayout | null> {
-  const { model, buildId } = build.manifest;
-  const url = `${source.seriesBase()}/v1/models/${encodeURIComponent(model)}/runs/${encodeURIComponent(buildId)}/series`;
+  const url = `${source.seriesBase()}${runPath(build.manifest)}/series`;
   const { status, body } = await readSeries(source, url, 'application/json', SERIES_INDEX_LIMIT, signal);
   if (status === 404) { remember(absentUntil, key, Date.now() + ABSENT_MS); return null; }
   if (!body) return null;
@@ -203,8 +203,7 @@ function packRuns(layout: WindSeriesLayout, tasks: readonly { kind: string; tile
 }
 
 async function readPack(source: SeriesWarmTarget, build: PinnedBuild, runs: readonly Run[], signal: AbortSignal | undefined) {
-  const { model, buildId } = build.manifest;
-  const url = new URL(`${source.seriesBase()}/v1/models/${encodeURIComponent(model)}/runs/${encodeURIComponent(buildId)}/series/pack`);
+  const url = new URL(`${source.seriesBase()}${runPath(build.manifest)}/series/pack`);
   url.searchParams.set('runs', runs.map(run => `${run.kind}:${run.window}:${run.count === 1 ? run.start : `${run.start}-${run.start + run.count - 1}`}`).join(','));
   url.searchParams.set('order', 'plane');
   const expected = runs.reduce((sum, run) => sum + run.count * run.frames * run.chunkBytes, 0);

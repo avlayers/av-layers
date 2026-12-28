@@ -257,7 +257,7 @@ async function launchesBundle(base: string | undefined, config: ResolvedConfig, 
     plugins: [
       preact(), apiPreconnect(base),
       browserBundleBudget({ entry: 66_200, firstForecast: 66_200, lazy: 159_300,
-        feature: { entry: /\/features\/packs\/launch-offline\.tsx$/, label: 'Launch downloads', limit: 19_200 },
+        features: [{ entries: [/\/features\/packs\/launch-offline\.tsx$/], label: 'Launch downloads', limit: 19_200 }],
         css: { entry: 5_800, firstForecast: 5_800, lazy: 13_000 } }),
       {
         name: 'launch-precache',
@@ -389,14 +389,14 @@ export default defineConfig(({ mode }) => ({
   // prefetched beside it.
   plugins: [preact(), localTilesProxy(mode), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), basemapPreconnect(), contentSecurityPolicy(apiBase(mode), satelliteTilesEnv(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 794_600, lazy: 262_500,
     features: [
-      { entry: /\/app\/glide-wiring\.ts$/, label: 'Glide', limit: 16_100, css: 2_800 },
-      { entry: /\/features\/snowglobe\/snowglobe-view\.tsx$/, label: 'Snowglobe', limit: 58_500, css: 2_800 },
-      { entry: /\/features\/airspace\/airspace-inspector\.tsx$/, label: 'Airspace inspector', limit: 12_000, css: 1_000 },
-      { entry: /\/features\/route\/wave-transect\.tsx$/, label: 'Wave transect', limit: 6_500 },
-      { entry: /\/features\/ridge\/ridge-install\.ts$/, label: 'Ridge', limit: 4_800 },
-      { entry: /\/features\/xc\/xc-install\.tsx$/, label: 'XC reach', limit: 9_400 },
+      { entries: [/\/app\/glide-wiring\.ts$/], label: 'Glide', limit: 16_100, css: 2_800 },
+      { entries: [/\/features\/snowglobe\/snowglobe-view\.tsx$/], label: 'Snowglobe', limit: 58_500, css: 2_800 },
+      { entries: [/\/features\/airspace\/airspace-inspector\.tsx$/], label: 'Airspace inspector', limit: 12_000, css: 1_000 },
+      { entries: [/\/features\/route\/wave-transect\.tsx$/], label: 'Wave transect', limit: 6_500 },
+      { entries: [/\/features\/ridge\/ridge-install\.ts$/], label: 'Ridge', limit: 4_800 },
+      { entries: [/\/features\/xc\/xc-install\.tsx$/, /\/features\/route\/route-suggestions\.tsx$/], label: 'XC reach', limit: 9_400 },
       // Layers, Key, Settings and Help: loaded after the first forecast.
-      { entry: /\/shell\/sheets\.tsx$/, label: 'Sheets', limit: 7_600, css: 3_500 }
+      { entries: [/\/shell\/sheets\.tsx$/], label: 'Sheets', limit: 7_600, css: 3_500 }
     ],
     worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_500, firstForecast: 18_500, lazy: 19_600 } }), {
     name: 'emit-notices',

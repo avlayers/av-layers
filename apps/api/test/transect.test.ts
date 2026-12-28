@@ -40,6 +40,14 @@ function assertReleased(f: ReturnType<typeof makeFixture>) {
 }
 
 describe('bounded /transect API', () => {
+  it('takes the first output column on a seam tie and skips a halo-only column', async () => {
+    const f = makeFixture({ nativeActive: (x, y) => y === 8 && (x === 0 || x === 31) });
+    const result = await readTransect(await f.request(path(f, 'points=9,174.375;9,-168.75&columns=2')));
+    expect(result.columns.map(column => [column.status, column.terrainM])).toEqual([['valid', 131], ['outside-domain', null]]);
+    expect(profileReads(f)).toHaveLength(1);
+    assertReleased(f);
+  });
+
   it('computes theta, signed w, rh, uAlong, and vCross from native profile columns', async () => {
     const f = makeFixture({}, {
       levels: 3,

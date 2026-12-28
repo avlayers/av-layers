@@ -1,3 +1,4 @@
+import { latestManifestPath } from '@av/contracts/paths';
 import { distanceM } from '../map/mercator';
 import { launchPack } from './pack-ids';
 import { buildCache, hasPoint, keptUntil, openPackStore, pointKey, readPacks, servedBuilds, type Pack, type PackBuild, type PackPoint, type PackStore } from './pack-store';
@@ -11,7 +12,7 @@ export function servedRuns(pack: Pack, packs: readonly Pack[], now: number) {
 
 export async function heldFrames(storage: CacheStorage, api: string, build: PackBuild) {
   const cache = await storage.open(buildCache(build.buildId));
-  const latest = await cache.match(`${api}/v1/models/${encodeURIComponent(build.model)}/latest?expand=manifest`);
+  const latest = await cache.match(`${api}${latestManifestPath(build.model)}`);
   const body = await latest?.json() as { manifest: { frames: { id: string; validTime: string }[] } } | undefined;
   return body?.manifest.frames ?? [];
 }

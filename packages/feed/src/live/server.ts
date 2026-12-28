@@ -4,12 +4,14 @@ import {
   ApiError,
   createForecastRequestScheduler,
   createPreparationBudget,
-  readBoundedBody,
+  launchTilePath,
+  readLaunchTile,
   WindDataCache,
   type ForecastRequestSpec,
   type PinnedBuild
 } from '@av/client';
-import { decodeLaunchTile, LAUNCH_TILE_BYTES, LAUNCH_ZOOM, type LaunchTile } from '@av/contracts/launch-file';
+import { runPath } from '@av/contracts/paths';
+import type { LaunchTile } from '@av/contracts/launch-file';
 
 const MB = 1024 * 1024;
 /** Simultaneous requests, as many as the client allows. The first look at a map has about 50 small ones. */
@@ -31,11 +33,9 @@ function roomFor(memory: number): Room {
 export class ForecastClient extends ApiClient {
   /** All launches of a tile with all hours of a run. Null if the run has no file, which is written some minutes after it, or no launch there. */
   async launchTile({ manifest }: PinnedBuild, x: number, y: number, signal: AbortSignal): Promise<LaunchTile | null> {
-    const path = `/v1/models/${manifest.model}/runs/${encodeURIComponent(manifest.buildId)}/launches/${LAUNCH_ZOOM}/${x}/${y}`;
-    const read = async (response: Response, aborted: AbortSignal): Promise<LaunchTile> =>
-      decodeLaunchTile((await readBoundedBody(response, LAUNCH_TILE_BYTES, aborted)).bytes);
+    const path = launchTilePath(runPath(manifest), x, y);
     try {
-      return await this.get('launches', path, signal, 'application/octet-stream', read, 'foreground');
+      return await this.get('launches', path, signal, 'application/octet-stream', readLaunchTile, 'foreground');
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) return null;
       throw error;

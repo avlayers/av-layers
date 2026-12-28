@@ -1,5 +1,6 @@
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { routePath } from 'hono/route';
+import { latestPath } from '@av/contracts/paths';
 import { nominalGridSpacingMeters, PRODUCTS } from '@av/contracts/models';
 import {
   type ProductDefinition,
@@ -81,7 +82,7 @@ app.use('*', (c, next) => {
   return next();
 });
 
-const rateLimit = (kind: 'Sample' | 'Numeric'): MiddlewareHandler<Env> => async (c, next) => {
+const rateLimit = (kind: NonNullable<Route['limiter']>): MiddlewareHandler<Env> => async (c, next) => {
   const { signal } = c.req.raw;
   signal.throwIfAborted();
   const ip = c.req.header('CF-Connecting-IP');
@@ -101,9 +102,9 @@ const rateLimit = (kind: 'Sample' | 'Numeric'): MiddlewareHandler<Env> => async 
   if (!allowed.success) fail(429, 'rate-limit-exceeded', `${kind} request rate exceeded`);
   await next();
 };
-for (const path of ['sample', 'samples', 'profile', 'transect', 'route-pack', 'route-packs', 'route-estimate']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Sample'));
-for (const path of ['runs', 'runs/:buildId', 'runs/:buildId/launches/:z/:x/:y']) app.use(`/v1/history/:model/${path}`, rateLimit('Numeric'));
-for (const path of ['data-layout', 'data/:frame', 'data/:frame/pack', 'data/:frame/:kind/:tile', 'series', 'series/pack', 'launches/:z/:x/:y', 'xc/:z/:x/:y']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Numeric'));
+for (const { path, limiter } of Object.values(ROUTES)) {
+  if (limiter) app.use(path, rateLimit(limiter));
+}
 
 function requiredParam(c: Context<Env>, name: string): string {
   const value = c.req.param(name);
@@ -129,7 +130,6 @@ get(ROUTES.health, async c =>
     readers: await (readers ??= Promise.all(Object.entries(products).map(async ([model, product]) => [model, await readerDigest(product)] as const)).then(Object.fromEntries)) }));
 
 // Log each lift fallback report, including CPU drawing on devices without shader support.
-app.use(ROUTES.liftFallback.path, rateLimit('Sample'));
 app.get(ROUTES.liftFallback.path, c => {
   const url = new URL(c.req.url);
   query(url, ['model', 'layer', 'scope', 'raster']);
@@ -188,7 +188,7 @@ get(
           return { observed: ptr, row: {
             ...catalogMetadata.get(model)!,
             available: true,
-            latest: `/v1/models/${model}/latest`,
+            latest: latestPath(model),
             latestBuildId: m.buildId,
             ...rollbackFields(ptr),
             cycle: m.cycle,
@@ -418,23 +418,16 @@ app.get(ROUTES.seriesPack.path, async c => {
     return response(bytes, 'application/octet-stream', m.expiresAt, order === 'plane' ? `series-plane-${tag}` : `series-${tag}`);
   })));
 });
-/** `GET …/launches/8/{x}/{y}`: a tile of the build's launch file. The file lands minutes after the build publishes. */
-get(ROUTES.launches, async c => {
-  const { manifest: m } = await pinnedBuild(c), tile = { z: requiredParam(c, 'z'), x: requiredParam(c, 'x'), y: requiredParam(c, 'y') };
+async function liveTile(c: Context<Env>, read: typeof launchTile, version: string) {
+  const { manifest: m } = await pinnedBuild(c);
+  const tile = { z: requiredParam(c, 'z'), x: requiredParam(c, 'x'), y: requiredParam(c, 'y') };
   return edgeRevalidate(await cached(c.req.raw, m.expiresAt, c.executionCtx, async () => {
-    const { bytes, sha256 } = await launchTile(c.env.BUCKET, m, tile, c.executionCtx, c.req.raw.signal);
+    const { bytes, sha256 } = await read(c.env.BUCKET, m, tile, c.executionCtx, c.req.raw.signal);
     return response(bytes, 'application/octet-stream', m.expiresAt, sha256);
-  }, 'launches-v1'));
-});
-
-/** `GET …/xc/{z}/{x}/{y}`: a 4-polar precomputed XC tile (`0/0/0` overview or `5/{x}/{y}` detail). */
-get(ROUTES.xc, async c => {
-  const { manifest: m } = await pinnedBuild(c), tile = { z: requiredParam(c, 'z'), x: requiredParam(c, 'x'), y: requiredParam(c, 'y') };
-  return edgeRevalidate(await cached(c.req.raw, m.expiresAt, c.executionCtx, async () => {
-    const { bytes, sha256 } = await xcTile(c.env.BUCKET, m, tile, c.executionCtx, c.req.raw.signal);
-    return response(bytes, 'application/octet-stream', m.expiresAt, sha256);
-  }, 'xc-v1'));
-});
+  }, version));
+}
+get(ROUTES.launches, c => liveTile(c, launchTile, 'launches-v1'));
+get(ROUTES.xc, c => liveTile(c, xcTile, 'xc-v1'));
 
 /**
  * The launch history (`@av/contracts/history`): kept runs, a kept run's manifest and its launch tiles, after the build expires.

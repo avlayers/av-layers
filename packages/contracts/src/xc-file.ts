@@ -1,7 +1,7 @@
 import { XC_POLARS, type XcPolarId } from './layers.ts';
 import * as z from './zod.ts';
 import { normalizeLon, type GeographicBounds } from './geometry.ts';
-import { parseBoundedJson } from './json.ts';
+import { encodeTileFile, inflateTile, parseTileFile, ROW_BYTES, tileRange, type TileRange } from './tile-file.ts';
 
 export { XC_POLARS, type XcPolarId };
 
@@ -19,7 +19,7 @@ export const XC_HEAD_BYTES = 128 * 1024;
 export const XC_TILE_BYTES = 2 * 1024 * 1024;
 const XC_TILE_RAW_BYTES = 16 * 1024 * 1024;
 const MAGIC = 0x31_43_58_41; // "AXC1"
-const ROW_BYTES = 44, PREFIX_BYTES = 12, JSON_LIMIT = 16 * 1024, JSON_TOKENS = 2048;
+const FORMAT = { name: 'XC', magic: MAGIC, headBytes: XC_HEAD_BYTES, tileBytes: XC_TILE_BYTES, rawBytes: XC_TILE_RAW_BYTES } as const;
 
 /** Canonical horizontal bar/cruise speeds (km/h) corresponding to `XC_POLARS`, used for continuous bracket interpolation. */
 export const XC_POLAR_SPEEDS_KMH: Readonly<Record<XcPolarId, number>> = {
@@ -151,7 +151,7 @@ interface XcFileHeader {
   readonly frames: readonly string[];
   readonly polars: readonly XcPolarId[];
 }
-interface XcTileRow { readonly z: number; readonly x: number; readonly y: number; readonly offset: number; readonly bytes: number; readonly sha256: string }
+interface XcTileRow extends TileRange { readonly z: number; readonly x: number; readonly y: number }
 export interface XcFileIndex {
   readonly header: XcFileHeader;
   readonly bytes: number;
@@ -186,62 +186,26 @@ export interface XcTile {
   readonly dirCodes?: readonly Uint8Array[];
 }
 
-const hex = (bytes: Uint8Array): string => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
-
 export function encodeXcFile(
   header: XcFileHeader,
   tiles: readonly { readonly z: number; readonly x: number; readonly y: number; readonly bytes: Uint8Array; readonly sha256: string }[]
 ): Uint8Array {
   const parsedHeader = getHeaderSchema().parse({ ...header, frames: [...header.frames], polars: [...header.polars] });
   validateLists(parsedHeader);
-  const json = new TextEncoder().encode(JSON.stringify(parsedHeader));
-  const head = PREFIX_BYTES + json.length + tiles.length * ROW_BYTES;
-  if (json.length > JSON_LIMIT || head > XC_HEAD_BYTES) throw new RangeError('XC file index exceeds its budget');
-  const out = new Uint8Array(tiles.reduce((sum, tile) => sum + tile.bytes.length, head)), view = new DataView(out.buffer);
-  view.setUint32(0, MAGIC, true); view.setUint32(4, json.length, true); view.setUint32(8, tiles.length, true);
-  out.set(json, PREFIX_BYTES);
-  let row = PREFIX_BYTES + json.length, offset = head;
-  for (const { z, x, y, bytes, sha256 } of tiles) {
-    if (!bytes.length || bytes.length > XC_TILE_BYTES) throw new RangeError(`XC tile ${z}/${x}/${y} exceeds its budget: ${bytes.length} B`);
-    view.setUint8(row, z); view.setUint8(row + 1, x); view.setUint8(row + 2, y);
-    view.setUint32(row + 4, offset, true); view.setUint32(row + 8, bytes.length, true);
-    for (let i = 0; i < 32; i++) out[row + 12 + i] = parseInt(sha256.slice(i * 2, i * 2 + 2), 16);
-    out.set(bytes, offset);
-    row += ROW_BYTES; offset += bytes.length;
-  }
-  return out;
+  return encodeTileFile(FORMAT, parsedHeader, tiles, tile => [tile.z, tile.x, tile.y]);
 }
 
 export function parseXcFile(head: Uint8Array): XcFileIndex {
-  const prefix = new DataView(head.buffer, head.byteOffset, head.byteLength);
-  if (head.length < PREFIX_BYTES || prefix.getUint32(0, true) !== MAGIC) throw new RangeError('Not an XC file');
-  const json = prefix.getUint32(4, true), count = prefix.getUint32(8, true), start = PREFIX_BYTES + json, end = start + count * ROW_BYTES;
-  if (json > JSON_LIMIT || end > head.length) throw new RangeError('XC file index is cut short');
-  const header = getHeaderSchema().parse(parseBoundedJson(head.subarray(PREFIX_BYTES, start), JSON_TOKENS));
-  validateLists(header);
-  const rows = head.slice(start, end), view = new DataView(rows.buffer, rows.byteOffset, rows.byteLength);
-  for (let row = 0, offset = end; row < rows.length; row += ROW_BYTES) {
-    const bytes = view.getUint32(row + 8, true);
-    if (view.getUint32(row + 4, true) !== offset || !bytes || bytes > XC_TILE_BYTES) throw new RangeError('Invalid XC file index');
-    offset += bytes;
-  }
-  return {
-    header,
-    bytes: rows.length,
-    tile(z, x, y) {
-      for (let row = 0; row < rows.length; row += ROW_BYTES) {
-        if (rows[row] === z && rows[row + 1] === x && rows[row + 2] === y) {
-          return {
-            z, x, y,
-            offset: view.getUint32(row + 4, true),
-            bytes: view.getUint32(row + 8, true),
-            sha256: hex(rows.subarray(row + 12, row + ROW_BYTES))
-          };
-        }
-      }
-      return undefined;
-    }
-  };
+  const { header, rows, view } = parseTileFile(FORMAT, head, value => {
+    const parsed = getHeaderSchema().parse(value);
+    validateLists(parsed);
+    return parsed;
+  });
+  return { header, bytes: rows.length, tile(z, x, y) {
+    let row = 0;
+    while (row < rows.length && (rows[row] !== z || rows[row + 1] !== x || rows[row + 2] !== y)) row += ROW_BYTES;
+    return row === rows.length ? undefined : { z, x, y, ...tileRange(view, row) };
+  } };
 }
 
 function deltaEncodePlane(plane: Uint8Array, ref: Uint8Array): Uint8Array {
@@ -304,17 +268,15 @@ export function encodeXcTile(tile: XcTile): Uint8Array {
 
 /** Inflates and validates one stored `deflate-raw` XC tile. */
 export async function decodeXcTile(stored: Uint8Array): Promise<XcTile> {
-  const raw = await inflateBounded(stored), view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
-  const jsonBytes = raw.length < 4 ? Infinity : view.getUint32(0, true);
-  if (jsonBytes > JSON_LIMIT || 4 + jsonBytes > raw.length) throw new RangeError('Short XC tile');
-  const header = getTileHeaderSchema().parse(parseBoundedJson(raw.subarray(4, 4 + jsonBytes), JSON_TOKENS));
+  const { header: json, body: raw } = await inflateTile(FORMAT, stored);
+  const header = getTileHeaderSchema().parse(json);
   validateTileHeader(header);
   const cells = header.columns * header.rows, slots = header.activeFrames.length * cells, P = header.polars.length;
   const hasDirPlanes = header.hasDirPlanes === true;
-  if (raw.length !== 4 + jsonBytes + cells + slots * (1 + P * (hasDirPlanes ? 3 : 2))) {
+  if (raw.length !== cells + slots * (1 + P * (hasDirPlanes ? 3 : 2))) {
     throw new RangeError('Invalid XC tile');
   }
-  let at = 4 + jsonBytes;
+  let at = 0;
   const slice = (len: number) => { const s = raw.subarray(at, at + len); at += len; return s; };
   const cellFlags = slice(cells), frameFlags = slice(slots), refIdx = Math.min(REFERENCE_POLAR_INDEX, P - 1);
   const readGroup = () => {
@@ -332,19 +294,4 @@ export async function decodeXcTile(stored: Uint8Array): Promise<XcTile> {
     closedCodes,
     ...(dirCodes ? { dirCodes } : {})
   };
-}
-
-async function inflateBounded(stored: Uint8Array): Promise<Uint8Array> {
-  const reader = new Blob([stored as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (let next = await reader.read(); !next.done; next = await reader.read()) {
-    total += next.value.length;
-    if (total > XC_TILE_RAW_BYTES) { await reader.cancel(); throw new RangeError('XC tile too large'); }
-    chunks.push(next.value);
-  }
-  const out = new Uint8Array(total);
-  let at = 0;
-  for (const chunk of chunks) { out.set(chunk, at); at += chunk.length; }
-  return out;
 }

@@ -1,5 +1,11 @@
 /** Fixed-width native columns; model terrain and all heights use metres MSL. */
-import { MAX_PROFILE_LEVELS, PROFILE_HEADER_BYTES, PROFILE_LEVEL_BYTES, PROFILE_OMEGA_UNITS_PER_PA_S, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts';
+import { MAX_PROFILE_LEVELS, PROFILE_HEADER_BYTES, PROFILE_LEVEL_BYTES, PROFILE_OMEGA_UNITS_PER_PA_S, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, type LayerId } from '@av/contracts';
+
+/** Scalar inputs to the soaring diagnostics for a native column. */
+export const PROFILE_DERIVED_LAYERS: readonly LayerId[] = [
+  'sfc-temp-c', 'sfc-dewpoint-c', 'pbl-height-agl', 'wind-10m-u', 'wind-10m-v',
+  'thermal-top-msl', 'thermal-velocity', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v'
+];
 
 const MISSING = -32768;
 const VERSION = 1;

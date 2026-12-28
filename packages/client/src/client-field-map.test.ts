@@ -1,9 +1,9 @@
 import { expect, it, vi } from 'vitest';
 import type { Grid } from '@av/contracts/geometry';
 import { STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
-import { FIELD_CHUNK_BYTES, WIND_FINE_CELL_BYTES, fieldLevelOffsets, fieldStrides, liftOverviewLayout, liftOverviewStrides, toBytePlanes, windLayout } from '@av/contracts/wind-data';
+import { FIELD_CHUNK_BYTES, OVERVIEW_TERRAIN_CREST_SHIFT, STAR_HAZARD_MISSING, WIND_FINE_CELL_BYTES, fieldLevelOffsets, fieldStrides, liftOverviewLayout, liftOverviewStrides, toBytePlanes, windLayout } from '@av/contracts/wind-data';
 import { fixtureBuild } from '~tests/forecast-fixture.ts';
-import { FieldMapSource, fieldValue } from './client-field-map.ts';
+import { copyFieldChunk, FieldMapSource, fieldValue, validateFieldChunk } from './client-field-map.ts';
 import { WindDataCache } from './client-wind.ts';
 
 
@@ -55,6 +55,20 @@ function mapData(withFields = true) {
 
 const view = (fixture: ReturnType<typeof mapData>, layer: string, bounds: readonly [number, number, number, number], metresPerPixel: number) =>
   ({ build: fixture.pinned, frame: fixture.frame, layer, bounds, metresPerPixel, priority: 'foreground' as const, signal: new AbortController().signal });
+
+it('distinguishes received outside cells from unread cells at a clipped tile edge', () => {
+  const values = new Uint16Array(9), flags = new Uint8Array(9).fill(STATUS_OUTSIDE), read = new Uint8Array(9);
+  const mosaic = { buildId: 'b', frame: 'f', layer: 'precip-rate', stride: 1, originX: 63, originY: 63,
+    width: 3, height: 3, scale: 100, offset: 0, values, flags, bytes: 27, release() {} };
+  const cells = new Uint8Array(FIELD_CHUNK_BYTES);
+  cells.set([1, 2, STATUS_VALID | STAR_HAZARD_MISSING, 99, 0, STATUS_OUTSIDE]);
+  cells.set([3, 0, STATUS_UNAVAILABLE, 4, 0, STATUS_VALID | (63 << OVERVIEW_TERRAIN_CREST_SHIFT)], 64 * 3);
+  const view = validateFieldChunk(toBytePlanes(cells, 3));
+  copyFieldChunk(mosaic, { x: 64, y: 64, columns: 2, rows: 2, slot: 1 }, view, read);
+  expect([...values]).toEqual([0, 0, 0, 0, 513, 0, 0, 3, 4]);
+  expect([...flags.slice(4)]).toEqual([0x40, STATUS_OUTSIDE, STATUS_OUTSIDE, STATUS_UNAVAILABLE, 0xfc]);
+  expect([...read]).toEqual([0, 0, 0, 0, 1, 1, 0, 1, 1]);
+});
 
 it('reads a scalar field at native cells and at a coarser level, with its own encoding and statuses', async () => {
   const fixture = mapData(), source = new FieldMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl });

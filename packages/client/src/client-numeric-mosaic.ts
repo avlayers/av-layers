@@ -184,8 +184,7 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
   }
 
   private chunkUrl(build: PinnedBuild, frame: string, kind: string, tile: number): string {
-    const { model, buildId } = build.manifest;
-    return `${this.seriesBase()}/v1/models/${encodeURIComponent(model)}/runs/${encodeURIComponent(buildId)}/data/${encodeURIComponent(frame)}/${kind}/${tile}`;
+    return `${frameRoot(this.options.baseUrl, build.manifest, frame)}/${kind}/${tile}`;
   }
 
   /**

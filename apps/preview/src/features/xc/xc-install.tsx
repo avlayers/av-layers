@@ -1,55 +1,19 @@
-/** Lazy installer, Key controls, legend, and Route Planner suggestion bar for XC reach. */
+/** Lazy XC reach Field, Key controls and legend. */
 import type { ComponentType } from 'preact';
 import { computed, signal } from '@preact/signals';
-import { baseUnitSystem, type DisplayUnits, type ForecastRequestHandle, type ForecastRequestSpec, type PinnedBuild } from '@av/client';
-import type { Turnpoint } from '@av/client/route/model';
-import * as xcClient from '@av/client/xc';
-import { XC_ROUTE_MODES, type XcRouteMode } from '@av/contracts/layers';
-import { displayedWindSpeed, KPH_PER_MPS, METRES_PER_MILE, windSpeedUnitLabel } from '@av/contracts/units';
-import { XC_POLAR_SPEEDS_KMH, type XcPolarId } from '@av/contracts/xc-file';
-import type { RouteEstimateResponse, SuggestedXcRoute, XcShapeMode, XcWindowMode } from '@av/contracts/xc-route';
+import { baseUnitSystem } from '@av/client';
+import { displayedWindSpeed, KPH_PER_MPS, windSpeedUnitLabel } from '@av/contracts/units';
+import { XC_POLAR_SPEEDS_KMH } from '@av/contracts/xc-file';
 import type { PreviewContext } from '../../app/context';
 import type { PreviewCommands } from '../../app/preview-commands';
 import { apiBaseUrl } from '../../app/services';
 import { rgba } from '../../layers/bands';
 import type { PreviewIntent } from '../../stores/app-store';
-import { Glyph } from '../../ui/glyphs';
 import type { LegendModel } from '../controls/legend-model';
+import { dispDist, WING_CHOICES } from './xc-choices';
+import { resolveXcSettings, XC_DEFAULTS } from './xc-settings';
 import { installXcField } from './xc-field';
 import { sampleXcRgba, XC_MIN_KM, xcStatusFor, type XcDisplay, type XcFailureState } from './xc-status';
-
-export function requestOriginEstimate(
-  baseUrl: string,
-  request: ((spec: ForecastRequestSpec) => ForecastRequestHandle) | undefined,
-  pinned: PinnedBuild,
-  first: Turnpoint,
-  queryDepMs: number | null,
-  polar: XcPolarId,
-  foreground: boolean,
-  signal: AbortSignal
-) {
-  return xcClient.fetchRouteEstimate(
-    { baseUrl, ...(request ? { request } : {}) },
-    pinned,
-    {
-      lat: first.lat,
-      lon: first.lon,
-      ...(queryDepMs !== null ? { time: new Date(queryDepMs).toISOString() } : {}),
-      polar,
-      ...(first.launchAltM !== undefined ? { ground: first.launchAltM } : {}),
-      priority: foreground ? 'foreground' : 'background',
-      signal
-    }
-  );
-}
-
-const WING_CHOICES: readonly (readonly [XcPolarId, string, string])[] = [
-  ['pg-club', 'Club', 'Club paraglider'],
-  ['pg-sport', 'Sport', 'Sport paraglider'],
-  ['pg-comp', 'Comp', 'Comp paraglider'],
-  ['hang-glider', 'HG', 'Hang glider']
-];
-const dispDist = (km: number, imp: boolean) => Math.round(imp ? (km * 1000) / METRES_PER_MILE : km);
 
 const HATCH_RED = '#dc2626e0 0 1.6px';
 const HAZARD_CROSS_HATCH = `repeating-linear-gradient(45deg,${HATCH_RED},#0000 0 6px),repeating-linear-gradient(-45deg,${HATCH_RED},#fff4 1.6px 2.8px,#0000 0 6px)`;
@@ -57,7 +21,8 @@ const HAZARD_CROSS_HATCH = `repeating-linear-gradient(45deg,${HATCH_RED},#0000 0
 export function xcLegend(
   intent: Pick<PreviewIntent, 'units' | 'xcShape' | 'xcWindow' | 'xcPolar'>
 ): LegendModel {
-  const { units, xcShape: shape = 'open', xcWindow: windowMode = 'hour', xcPolar: polar = 'pg-sport' } = intent;
+  const { units } = intent;
+  const { xcShape: shape, xcWindow: windowMode, xcPolar: polar } = resolveXcSettings(intent);
   const imperial = baseUnitSystem(units) === 'imperial', unit = imperial ? 'mi' : 'km';
   const stops = [XC_MIN_KM, 35, 65, 105, 155, 220].map(km => ({
     color: rgba(sampleXcRgba(Math.max(18, km))),
@@ -80,6 +45,7 @@ export function xcLegend(
 }
 
 function XcKeyControls({ intent, commands }: { readonly intent: PreviewIntent; readonly commands: PreviewCommands }) {
+  const xc = resolveXcSettings(intent);
   const row = <T extends string>(
     label: string,
     cur: T,
@@ -99,90 +65,16 @@ function XcKeyControls({ intent, commands }: { readonly intent: PreviewIntent; r
   );
   return (
     <>
-      {row('Task', intent.xcShape ?? 'open', [
+      {row('Task', xc.xcShape, [
         ['open', 'Open', 'Open distance', '→'],
         ['triangle', 'Triangle', 'Closed triangle', 'Δ']
       ], v => commands.setXcShape(v))}
-      {row('Wing', intent.xcPolar ?? 'pg-sport', WING_CHOICES, v => commands.setXcPolar(v))}
-      {row('Window', intent.xcWindow ?? 'hour', [
+      {row('Wing', xc.xcPolar, WING_CHOICES, v => commands.setXcPolar(v))}
+      {row('Window', xc.xcWindow, [
         ['hour', 'From hour'],
         ['day', 'Day peak']
       ], v => commands.setXcWindow(v))}
     </>
-  );
-}
-
-const MODE_META: Readonly<Record<XcRouteMode, readonly [string, string]>> = {
-  fai: ['Δ', 'FAI triangle'], flat: ['▽', 'Flat triangle'], oar: ['⇄', 'Out & return'], open: ['→', 'Open distance']
-};
-
-export function XcWingRow({ xcPolar, onPolar }: {
-  readonly xcPolar?: XcPolarId;
-  readonly onPolar: (id: XcPolarId) => void;
-}) {
-  return (
-    <div class="route-speed-head" role="group" aria-label="Wing">
-      <span class="route-pop-label">Wing</span>
-      <span class="route-wing-choices route-speed-mode">
-        {WING_CHOICES.map(([id, label, tip]) => (
-          <button key={id} type="button" aria-pressed={(xcPolar ?? 'pg-sport') === id} aria-label={tip} title={tip} onClick={() => onPolar(id)}>{label}</button>
-        ))}
-      </span>
-    </div>
-  );
-}
-
-export function unpackSuggestedRoute(route: SuggestedXcRoute, o: Turnpoint) {
-  const last = route.turnpoints.length - 1;
-  const points: Turnpoint[] = route.turnpoints.map((tp, i) => {
-    const orig = i === 0 || (route.closed && i === last), name = tp.name ?? (orig ? o.name : undefined);
-    return {
-      lat: orig ? o.lat : tp.lat, lon: orig ? o.lon : tp.lon,
-      ...(name ? { name } : {}),
-      ...(orig && o.launchAltM !== undefined ? { launchAltM: o.launchAltM } : {})
-    };
-  });
-  return {
-    points,
-    taskSpeed: Math.max(5, Math.min(80, Math.round(route.averageSpeedKmh))),
-    legSpeeds: route.legSpeedsKmh?.length === points.length - 1 ? route.legSpeedsKmh.map(v => Math.max(0.5, v / 3.6)) : null,
-    dwellS: route.launchDwellSeconds && route.launchDwellSeconds > 0 ? Math.round(route.launchDwellSeconds) : 0,
-    startMs: Date.parse(route.startTime)
-  };
-}
-
-export function XcSuggestBar({ estimate, suggesting, activeMode, units, onPick, onRefresh }: {
-  readonly estimate: RouteEstimateResponse | null;
-  readonly suggesting: boolean;
-  readonly activeMode: XcRouteMode | null;
-  readonly units: DisplayUnits;
-  readonly onPick?: (mode: XcRouteMode) => void;
-  readonly onRefresh?: () => void;
-}) {
-  const imperial = baseUnitSystem(units) === 'imperial', unit = imperial ? 'mi' : 'km';
-  const btnTip = suggesting ? 'Finding routes…' : 'Suggest route';
-  return (
-    <div class="route-suggest-bar" aria-busy={suggesting ? 'true' : undefined}>
-      <div class="route-suggest-modes" role="group" aria-label="Suggested tasks">
-        {XC_ROUTE_MODES.map(m => {
-          const [icon, label] = MODE_META[m];
-          const found = estimate?.routes.find(r => r.mode === m);
-          const dist = found ? `${dispDist(found.distanceKm, imperial)} ${unit}` : suggesting ? '…' : '—';
-          const tip = `${label}, ${found ? dist : suggesting ? 'loading' : 'unavailable'}`;
-          return (
-            <button key={m} type="button" class="route-suggest-pill" data-mode={m} disabled={!found}
-              aria-pressed={!!found && activeMode === m} aria-label={tip} title={tip} onClick={() => onPick?.(m)}>
-              <span aria-hidden="true">{icon}</span><span>{dist}</span>
-            </button>
-          );
-        })}
-      </div>
-      <button type="button" class="route-tool route-suggest-btn" aria-label={btnTip} title={btnTip}
-        aria-busy={suggesting ? 'true' : undefined} disabled={suggesting} onClick={() => onRefresh?.()}>
-        <Glyph id={suggesting ? 'busy' : 'xc-distance'} width={16} height={16} class={suggesting ? 'xc-spin' : undefined} />
-      </button>
-      {suggesting ? <span class="route-progress" data-run /> : null}
-    </div>
   );
 }
 
@@ -200,7 +92,7 @@ export function installXcDistance(
   onDisplay: (display: XcDisplay | null) => void
 ) {
   const active = signal(false), frame = signal<string | null>(null);
-  const shape = signal<XcShapeMode>('open'), windowMode = signal<XcWindowMode>('hour'), polar = signal<XcPolarId>('pg-sport');
+  const shape = signal(XC_DEFAULTS.xcShape), windowMode = signal(XC_DEFAULTS.xcWindow), polar = signal(XC_DEFAULTS.xcPolar);
   const stop = installXcField({
     map: live.map!,
     baseUrl: apiBaseUrl,
@@ -218,9 +110,10 @@ export function installXcDistance(
   const update = () => {
     const intent = view.intent.peek();
     frame.value = view.forecast.peek().selectedFrame;
-    shape.value = intent.xcShape ?? 'open';
-    windowMode.value = intent.xcWindow ?? 'hour';
-    polar.value = intent.xcPolar ?? 'pg-sport';
+    const xc = resolveXcSettings(intent);
+    shape.value = xc.xcShape;
+    windowMode.value = xc.xcWindow;
+    polar.value = xc.xcPolar;
     active.value = !!intent.xcDistance && intent.liftVisible && !intent.peeking && !live.glide?.active.peek();
   };
   update();

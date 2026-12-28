@@ -1,8 +1,8 @@
-import { locateSampleCell, withinGeographicBounds, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
+import { locateSampleCell, withinGeographicBounds, type GridGeometry } from '@av/contracts/geometry';
 export { nearerContributor } from '@av/contracts/geometry';
-import { projectedGeometry } from '@av/contracts/sample-reduction';
+import { planSample, projectedGeometry, type SamplePlan } from '@av/contracts/sample-reduction';
 export { planSample, publishedReduction, sampleCells, type Cell, type Sample, type SamplePlan } from '@av/contracts/sample-reduction';
-import { isCovered, type CoverageMask } from '@av/contracts/coverage-query';
+import { isCovered, type CoverageMask, type SparseCoverageMask } from '@av/contracts/coverage-query';
 import { sparseCoverageLookup, type SparseCoverage } from '@av/contracts/sparse-coverage';
 
 /**
@@ -11,7 +11,7 @@ import { sparseCoverageLookup, type SparseCoverage } from '@av/contracts/sparse-
  */
 export interface GridField { values: Float32Array; flags: Uint8Array; storm?: Uint8Array; cloud?: Uint8Array }
 export interface PackedGridField extends GridField { coverage: SparseCoverage }
-export interface SparseSamplingMask { grid: Grid; bounds?: GeographicBounds; tiles: Uint8Array; maxZoom: number; coverage: SparseCoverage }
+export type SparseSamplingMask = SparseCoverageMask;
 export type SamplingMask = CoverageMask | SparseSamplingMask;
 
 /** Where grid cell `index` sits in `field`'s values: undefined outside a packed field's coverage. */
@@ -37,4 +37,26 @@ export function samplingCovered(mask: SamplingMask, lat: number, lon: number): b
   const x = fx < 0.5 ? column : fx > 0.5 ? next : Math.min(column, next);
   const y = fy <= 0.5 ? row : Math.min(mask.grid.height - 1, row + 1);
   return sparseCoverageLookup(mask.coverage, x, y)?.output === true;
+}
+
+type Contributor = SamplePlan['contributors'][number];
+
+/** The first heaviest output cell in a covered sample. Across the seam the last column comes first. */
+export function profileDonorFromPlan(coverage: SparseCoverage, plan: SamplePlan): Contributor | null {
+  let donor: Contributor | null = null;
+  for (const cell of plan.contributors) {
+    if (donor && cell.weight <= donor.weight) continue;
+    if (sparseCoverageLookup(coverage, cell.column, cell.row)?.output) donor = cell;
+  }
+  return donor;
+}
+
+export function profileDonor(mask: SparseSamplingMask, lat: number, lon: number): Contributor | null {
+  const plan = samplingCovered(mask, lat, lon) ? planSample(mask.grid, lat, lon) : null;
+  return plan && profileDonorFromPlan(mask.coverage, plan);
+}
+
+/** The pack layout supplies the byte range for a native profile and its same-cell scalars. */
+export function donorPlan(donor: Contributor): SamplePlan {
+  return { contributors: [{ ...donor, weight: 1 }], byteRange: { offset: 0, length: 0 } };
 }

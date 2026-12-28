@@ -4,7 +4,7 @@
  */
 import { ddaGridSegment } from '@av/contracts/geometry';
 import {
-  DIRS, prepareSolvedLattice, SOLVER_DDA_OPTS, solveXcOpenGrid,
+  DIRS, SOLVER_DDA_OPTS, solveXcOpenGrid,
   type SolvedXcFields, type SolveXcGridOptions
 } from './grid-solver.ts';
 import type { GridMetricBasis, XcLattice } from './lattice.ts';
@@ -283,7 +283,6 @@ export function solveXcGrid(
   polar: XcWingPolar = wingFromSpeedKmh(),
   options?: SolveXcGridOptions
 ): SolvedXcFields {
-  const lattice = prepareSolvedLattice(rawLattice, polar, options);
   const onlyTriCell = options?.triangleCell;
   let landRayCaps: Float32Array | null = null;
   const sc: TriScratch = {
@@ -296,6 +295,7 @@ export function solveXcGrid(
   };
   return solveXcOpenGrid(rawLattice, polar, options, (ctx, f, cell, maxD) => {
     if (maxD < 3000 || (onlyTriCell !== undefined && cell !== onlyTriCell)) return 0;
+    const { lattice } = ctx;
     landRayCaps ??= precomputeLandRayCaps(lattice, ctx.basis, onlyTriCell);
     return evalCellClosedTriangleAtFrame(
       lattice, ctx.basis, polar, ctx.maxLatticeVAir, ctx.vAirField, landRayCaps,

@@ -1,11 +1,7 @@
-import {
-  outsideCoverageLabel, baseUnitSystem, type DisplayUnits, type GeoPoint, type PinnedBuild, type PointHorizon, type PointSeriesContext, type PointSeriesController
-} from '@av/client';
-import type { PointCompareView, PointViewMode, WindgramTheme } from '@av/windgram';
-import type { ChartAirspace } from '@av/windgram/airspace';
+import { outsideCoverageLabel, baseUnitSystem, type GeoPoint, type PinnedBuild, type PointSeriesContext } from '@av/client';
 import { displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { windStopLabel } from '../wind/wind-model';
-import type { PointCardState, PointSession, PointSessionOptions } from './point-session';
+import type { PointSession, PointSessionOptions } from './point-session';
 
 export interface PointWind {
   readonly build: PinnedBuild;
@@ -18,40 +14,10 @@ export interface PointWind {
   aloft?(lat: number, lon: number): { mps: number; fromDeg: number } | null;
 }
 
-interface PointFeatureOptions {
+interface PointFeatureOptions extends Omit<PointSessionOptions, 'body' | 'barHost' | 'getAloft' | 'idle' | 'publish'> {
   readonly root: () => HTMLElement | null;
-  readonly series: PointSeriesController;
-  readonly getBuild: () => PinnedBuild | null;
-  readonly getSelectedFrame: () => string | null;
-  readonly getUnits: () => DisplayUnits;
-  readonly getTheme?: () => WindgramTheme;
-  readonly getHorizon: () => PointHorizon;
-  readonly getViewMode?: () => PointViewMode;
-  readonly getExpanded?: () => boolean;
-  readonly getMapOffset: () => number;
-  readonly getDisplayedFrame: () => string | null;
-  readonly getLaunchM?: () => number | undefined;
-  readonly getAirspace?: () => readonly ChartAirspace[] | undefined;
-  readonly getDemElevation?: PointSessionOptions['getDemElevation'];
   readonly getWind: () => PointWind | null;
-  readonly ensureLive: () => boolean;
-  readonly selectFrameById: (id: string) => void;
-  readonly onViewModeChange?: (mode: PointViewMode) => void;
-  readonly onPanelViewChange?: (view: 'windgram' | 'sounding' | 'meteogram' | 'models') => void;
-  readonly onRequestFullHorizon?: () => Promise<void> | void;
-  readonly onVisibleDaysChange?: (days: readonly string[] | null) => void;
-  /** Adds the Models view to the windgram. */
-  readonly compare?: PointCompareView;
-  readonly previous?: PointSessionOptions['previous'];
-  readonly publish: {
-    open(point: GeoPoint): void;
-    close(): void;
-    status(text: string): void;
-    busy(busy: boolean): void;
-    wind(text: string): void;
-    elevation?(elevationM: number | null, reference: 'terrain' | 'model' | null): void;
-    card?(card: PointCardState): void;
-  };
+  readonly publish: Omit<PointSessionOptions['publish'], 'changed'>;
 }
 
 export interface PointFeature {
@@ -79,12 +45,11 @@ export interface PointFeature {
 }
 
 /** Point presentation, lazy Windgram lifetime and dependent map-wind readout. */
-export function createPointFeature(options: PointFeatureOptions): PointFeature {
+export function createPointFeature({ root, getWind, publish, ...options }: PointFeatureOptions): PointFeature {
   let session: PointSession | null = null, creating: Promise<void> | null = null;
   let disposed = false, openIntent: object | null = null;
-  const body = (): HTMLElement | null => options.root()?.querySelector('#point-body') ?? null;
-  const meta = (): HTMLElement | null => options.root()?.querySelector('#meta') ?? null;
-  const status = (text = ''): void => options.publish.status(text);
+  const body = (): HTMLElement | null => root()?.querySelector('#point-body') ?? null;
+  const meta = (): HTMLElement | null => root()?.querySelector('#meta') ?? null;
 
   async function ensure(): Promise<void> {
     if (session || disposed) return;
@@ -92,42 +57,17 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
       const { createPointSession } = await import('../lazy');
       if (disposed) return;
       session = createPointSession({
-        series: options.series,
+        ...options,
         body,
-        barHost: () => options.root()?.querySelector<HTMLElement>('#windgram-bar') ?? null,
-        getBuild: options.getBuild,
-        getSelectedFrame: options.getSelectedFrame,
-        getUnits: options.getUnits,
-        getTheme: options.getTheme,
-        getHorizon: options.getHorizon,
-        getViewMode: options.getViewMode,
-        getExpanded: options.getExpanded,
-        getMapOffset: options.getMapOffset,
-        getDisplayedFrame: options.getDisplayedFrame,
-        getLaunchM: options.getLaunchM,
-        getAirspace: options.getAirspace,
-        getDemElevation: options.getDemElevation,
+        barHost: () => root()?.querySelector<HTMLElement>('#windgram-bar') ?? null,
         getAloft: (build, frameId, point) => {
-          const wind = options.getWind();
+          const wind = getWind();
           return !wind?.overview && wind?.aloft && wind.build === build && wind.frame === frameId ? wind.aloft(point.lat, point.lon) : undefined;
         },
-        ensureLive: options.ensureLive,
-        selectFrameById: options.selectFrameById,
-        onViewModeChange: options.onViewModeChange,
-        onPanelViewChange: options.onPanelViewChange,
-        onRequestFullHorizon: options.onRequestFullHorizon,
-        onVisibleDaysChange: options.onVisibleDaysChange,
-        compare: options.compare,
-        previous: options.previous,
         publish: {
-          open: point => { meta()?.replaceChildren(); options.publish.open(point); },
-          close: () => { options.publish.close(); },
-          status,
-          busy: options.publish.busy,
-          wind: options.publish.wind,
-          elevation: options.publish.elevation,
-          card: options.publish.card,
-          changed: () => syncWind()
+          ...publish,
+          open: point => { meta()?.replaceChildren(); publish.open(point); },
+          changed: syncWind
         }
       });
     })();
@@ -139,10 +79,10 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
   function syncWind(): void {
     if (disposed) return;
     session?.syncAloft?.();
-    const wind = options.getWind(), activeSession = session, context = activeSession?.current;
-    if (!wind || !activeSession || !context || context.build !== wind.build || activeSession.frameId !== wind.frame) { options.publish.wind(''); return; }
+    const wind = getWind(), activeSession = session, context = activeSession?.current;
+    if (!wind || !activeSession || !context || context.build !== wind.build || activeSession.frameId !== wind.frame) { publish.wind(''); return; }
     const validTime = wind.build.manifest.frames.find(frame => frame.id === wind.frame)?.validTime;
-    if (!validTime) { options.publish.wind(''); return; }
+    if (!validTime) { publish.wind(''); return; }
     const sample = wind.sample(context.point.lat, context.point.lon), units = options.getUnits();
     const speed = sample.status === 'valid' && sample.u !== null && sample.v !== null ? displayedWindSpeed(Math.hypot(sample.u, sample.v), units) : null;
     const noLiftLabel = typeof wind.height === 'number' ? 'Below terrain' : 'No lift';
@@ -155,7 +95,7 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
         : '';
     const base = wind.overview ? 'Map wind overview' : 'Map wind';
     const label = heightLabel ? `${base} (${heightLabel})` : base;
-    options.publish.wind(`${label} · ${activeSession.formatWindTime(Date.parse(validTime))} · ${value}`);
+    publish.wind(`${label} · ${activeSession.formatWindTime(Date.parse(validTime))} · ${value}`);
   }
 
   return {
@@ -174,9 +114,9 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
       if (disposed) return;
       openIntent = null;
       if (session) session.close();
-      else { options.onVisibleDaysChange?.(null); options.publish.close(); }
+      else { options.onVisibleDaysChange?.(null); publish.close(); }
       meta()?.replaceChildren();
-      for (const id of ['#point-settings', '#point-build-details']) { const node = options.root()?.querySelector<HTMLDetailsElement>(id); if (node) node.open = false; }
+      for (const id of ['#point-settings', '#point-build-details']) { const node = root()?.querySelector<HTMLDetailsElement>(id); if (node) node.open = false; }
     },
     syncSelection() { session?.updateSelection(); syncWind(); },
     syncViewMode() { session?.syncViewMode?.(); },

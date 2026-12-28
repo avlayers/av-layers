@@ -1,3 +1,4 @@
+import { latestManifestPath } from '@av/contracts/paths';
 import { ForecastClient, hasNativeProfiles, type GeoPoint, type PinnedBuild } from '@av/client';
 import { projectClientManifest } from '@av/contracts/manifest-client';
 import { apiBaseUrl } from '../../app/services';
@@ -20,7 +21,7 @@ export async function fromPack(child: PinnedBuild, locations: readonly (GeoPoint
     if (!run?.held) return readings;
     const baseUrl = apiBaseUrl.replace(/\/+$/, '');
     const cache = await caches.open(buildCache(run.buildId));
-    const latest = await cache.match(`${baseUrl}/v1/models/${model}/latest?expand=manifest`);
+    const latest = await cache.match(`${baseUrl}${latestManifestPath(model)}`);
     if (!latest?.ok || signal.aborted) return readings;
     const { manifest, publication } = projectClientManifest((await latest.json()).manifest);
     if (manifest.model !== model || manifest.buildId !== run.buildId) return readings;

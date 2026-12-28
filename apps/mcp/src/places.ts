@@ -1,6 +1,7 @@
 import type { PinnedBuild } from '@av/client';
 import { locateSampleCell } from '@av/contracts/geometry';
-import { pointForecast, type Api, type Options, type Place, type PointRequest } from './forecast.ts';
+import { pointForecast, type PointRequest } from './forecast.ts';
+import type { Api, Options, Place } from './runs.ts';
 import { applied } from './hours.ts';
 import { UpstreamLimitError } from './upstream.ts';
 

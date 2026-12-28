@@ -1,4 +1,5 @@
 import { locateSampleCell, nearerContributor, normalizeLon, prepareGridGeometry, withinGeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
+import { frameRoot } from './client-wind-descriptor.ts';
 import { validFineCell } from './client-wind-sampling.ts';
 import { STATUS_MASK, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { FINE_CELL, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, assertWindFrameLayout, decodeTileMask, interleaveBytePlanesInPlace, parseWindFrame, planarChunks, windLayout } from '@av/contracts/wind-data';
@@ -269,7 +270,7 @@ export class PointTerrainCache {
     const signal = callerSignal ? AbortSignal.any([callerSignal, deadlineController.signal]) : deadlineController.signal;
 
     try {
-      const root = `${baseUrl.replace(/\/+$/, '')}/v1/models/${encodeURIComponent(build.manifest.model)}/runs/${encodeURIComponent(build.manifest.buildId)}/data/${encodeURIComponent(firstFrame)}`;
+      const root = frameRoot(baseUrl, build.manifest, firstFrame);
       let descriptor = this.descriptors.get(build.manifest.buildId);
       if (!descriptor) {
         descriptor = await coalescedFetch(

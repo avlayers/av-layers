@@ -1,3 +1,4 @@
+import { framePath, latestManifestPath, runPath } from '@av/contracts/paths';
 import { boundsOverlap, type GeographicBounds } from '@av/contracts/geometry';
 import { projectClientManifest } from '@av/contracts/manifest-client';
 import { renderedFrames } from '@av/contracts/publication';
@@ -108,7 +109,7 @@ async function storedManifest(response: Response | undefined, model: string, bui
 }
 
 export async function loadRun(deps: EstimateDeps, entry: CatalogEntry, signal: AbortSignal): Promise<Run> {
-  const latestUrl = `${deps.api}/v1/models/${encodeURIComponent(entry.model)}/latest?expand=manifest`;
+  const latestUrl = `${deps.api}${latestManifestPath(entry.model)}`;
   const cached = deps.caches && entry.latestBuildId ? await deps.caches.open(buildCache(entry.latestBuildId)) : null;
   let latest = await cached?.match(latestUrl);
   let manifest = await storedManifest(latest?.clone(), entry.model, entry.latestBuildId);
@@ -124,7 +125,7 @@ export async function loadRun(deps: EstimateDeps, entry: CatalogEntry, signal: A
     if (!latest.headers.has(DEVICE_HEADER)) await recordWithdrawals(deps, [pointer]);
     if (db && withdrawn(await db.get('meta', 'withdrawn')).has(manifest.buildId)) throw new PackChangedError('Run withdrawn');
   }
-  const root = `${deps.api}/v1/models/${encodeURIComponent(entry.model)}/runs/${encodeURIComponent(manifest.buildId)}`;
+  const root = `${deps.api}${runPath({ model: entry.model, buildId: manifest.buildId })}`;
   if (!manifest.mapData) return { entry, root, latestUrl, latest, manifest, layout: null };
   const layoutUrl = `${root}/data-layout`;
   const storedLayout = cached && manifest.buildId === entry.latestBuildId ? await cached.match(layoutUrl) : undefined;
@@ -198,7 +199,7 @@ export function planRun(run: Run, pack: Pick<Pack, 'bounds' | 'detail' | 'line'>
   return {
     build: { model: run.entry.model, buildId: manifest.buildId, cycle: manifest.cycle, throughMs: Date.parse(shown.at(-1)!.validTime), held: false },
     root, frames, pointFrames: manifest.frames.length, spans: packSpans(tiles), latest: run.latest, latestUrl: run.latestUrl,
-    documents: [`${root}/data-layout`, ...frames.map(frame => `${root}/data/${encodeURIComponent(frame)}`)],
+    documents: [`${root}/data-layout`, ...frames.map(frame => framePath(root, frame))],
     extras: route.reads,
     omittedRouteBlocks: route.omitted,
     rawBytes: tiles.reduce((sum, tile) => sum + tile.bytes, 0) * frames.length
@@ -305,7 +306,7 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
   };
   /** Fetches and stores the chunks `first`…`last`; false when the API has none of them under that URL. */
   const store = async (frame: string, span: PackSpan, lane: AbortSignal): Promise<boolean> => {
-    const response = await ask(deps, `${plan.root}/data/${encodeURIComponent(frame)}/${spanPath(span)}`, lane);
+    const response = await ask(deps, `${framePath(plan.root, frame)}/${spanPath(span)}`, lane);
     if (response.status === 404) { absent = true; return false; }
     if (!response.ok) throw new Error(`${response.status} ${response.url}`);
     const bytes = new Uint8Array(await response.arrayBuffer());
@@ -332,7 +333,7 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
       from += batch.length;
       items.push({ steps: weights ? batch.reduce((sum, span) => sum + (weights.get(span) ?? 1), 0) : batch.length, run: async lane => {
         if (packed && batch.length > 1) {
-          const response = await ask(deps, `${plan.root}/data/${encodeURIComponent(frame)}/pack?spans=${batch.map(span => spanPath(span).replace('/', ':')).join()}`, lane);
+          const response = await ask(deps, `${framePath(plan.root, frame)}/pack?spans=${batch.map(span => spanPath(span).replace('/', ':')).join()}`, lane);
           if (response.ok) {
             const all = new Uint8Array(await response.arrayBuffer());
             if (all.length !== batch.reduce((sum, span) => sum + spanBytes(span), 0)) throw new Error(`Short pack ${response.url}`);
@@ -623,13 +624,13 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
     const heldBuild = pack.builds.find(build => build.held && build.buildId === buildId && keptUntil(build) > now());
     if (!heldBuild || buildMissing(heldBuild)) return false;
     const cache = await deps.caches.open(buildCache(buildId));
-    const stored = await cache.match(`${deps.api}/v1/models/${encodeURIComponent(model)}/latest?expand=manifest`);
+    const stored = await cache.match(`${deps.api}${latestManifestPath(model)}`);
     const resolved = await storedManifest(stored, model, buildId);
     if (!resolved) return false;
-    const root = `${deps.api}/v1/models/${encodeURIComponent(model)}/runs/${encodeURIComponent(buildId)}`;
+    const root = `${deps.api}${runPath({ model, buildId })}`;
     const cachedUrls = new Set((await cache.keys()).map(({ url }) => url));
     const frames = plannedFrames(resolved, now()).map(frame => frame.id);
-    for (const frame of frames) if (!cachedUrls.has(`${root}/data/${encodeURIComponent(frame)}`)) return false;
+    for (const frame of frames) if (!cachedUrls.has(framePath(root, frame))) return false;
     if (resolved.mapData) {
       const layoutRes = await cache.match(`${root}/data-layout`);
       if (!layoutRes?.ok) return false;

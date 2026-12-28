@@ -226,7 +226,7 @@ describe('generation-scoped archive extraction', () => {
     const outsideF0 = rows.find(r => r.coordId === '2' && r.frameIndex === 0)!;
     const outsideF1 = rows.find(r => r.coordId === '2' && r.frameIndex === 1)!;
 
-    expect(coveredF0.donorCellIndex).not.toBeNull();
+    expect(coveredF0.donorCellIndex).toBe(0);
     expect(decodeLayerState(coveredF0.states['wind-10m-u']!)).toMatchObject({ status: STATUS_VALID, interpolated: true });
     expect(decodeLayerState(coveredF0.states['star-rating']!)).toMatchObject({ status: STATUS_VALID, interpolated: false });
     expect(decodeLayerState(coveredF0.states['usable-lift-agl']!)).toMatchObject({ status: STATUS_VALID, support: SUPPORT_PARCEL_CROSSING, interpolated: true });

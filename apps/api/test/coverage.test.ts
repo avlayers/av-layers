@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { encodeJson, MemoryCache, r2Object, requestMetrics, sha256Hex } from './api-env';
 import * as contracts from '@av/contracts';
 import { canonicalGridJson, gridSchema, sparseCoverageFromDense, type ForecastSurfaceV5, type Grid } from '@av/contracts';
-import { openPointCoverage, resolveSparseCoverage } from '../src/coverage';
+import { CoverageError, openPointCoverage, resolveSparseCoverage } from '../src/coverage';
 import { describeSparseCoverage } from '../../batch/src/coverage';
 import { CACHE_MATCH_TIMEOUT_MS, inFlightAllocationBytes, reserveOptionalAllocation, type WaitContext } from '../src/resources';
 
@@ -76,6 +76,17 @@ it('bounds a stalled paged read and cancels its late body', async () => {
   await Promise.allSettled(owners);
   expect(cancel).toHaveBeenCalledOnce();
   expect(inFlightAllocationBytes()).toBe(0);
+});
+
+it('rejects inconsistent frame groups before caching them or loading the mask', async () => {
+  const { surface, bucket, get } = sparseBlobFixture();
+  surface.samples.shards.push({ ...surface.samples.shards[0]!, blockShard: 1, firstFrame: 1 });
+  await expect(resolveSparseCoverage(bucket, surface)).rejects.toThrow(new CoverageError('Inconsistent frame group shard'));
+  expect(get.mock.calls.some(([key]) => key.endsWith('sparse.bin'))).toBe(false);
+  surface.samples.shards.pop();
+  const lease = await resolveSparseCoverage(bucket, surface);
+  expect(lease.coverage.groups[0]!.shards).toHaveLength(1);
+  lease.release();
 });
 
 it('lazily verifies sparse coverage and binds its canonical sample layout', async () => {

@@ -55,10 +55,6 @@ export function suggestXcRoutes(
   const effCrest = flank
     ? Math.min(crestM[oCell]!, Math.max(lGnd, Number.isFinite(groundM[oCell]!) ? groundM[oCell]! : lGnd))
     : crestM[oCell]!;
-  const solved = options.solved ?? solveXcOpenGrid(lattice, polar, {
-    triangleCell: oCell, triangleCellCrestM: effCrest, triangleCellAirMaxM: oAirMax, allowWindHazard: true
-  });
-
   const diagnose = (elig: readonly number[]): UnflyableReason => {
     if (!elig.length) return 'no-daylight';
     let oHaz = false, oUnav = false;
@@ -132,6 +128,10 @@ export function suggestXcRoutes(
     return !hardHaz(fc) && !unavailable[fc] && climbMps[fc]! > 0.15 && Math.min(ceilingM[fc]!, oAirMax) >= reqAlt;
   });
   if (!validStarts.length) return reply(diagnose(elig));
+
+  const solved = options.solved ?? solveXcOpenGrid(lattice, polar, {
+    triangleCell: oCell, triangleCellCrestM: effCrest, triangleCellAirMaxM: oAirMax, allowWindHazard: true
+  });
 
   const ranked = [...validStarts].sort((a, b) => {
     const wa = windOnlyHazard?.[a * cells + oCell] ? 0.88 : 1, wb = windOnlyHazard?.[b * cells + oCell] ? 0.88 : 1;

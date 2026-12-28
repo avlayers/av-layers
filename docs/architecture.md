@@ -50,8 +50,8 @@ flowchart LR
   solver and multi-mode task turnpoint optimizer.
 - [packages/windgram](../packages/windgram/README.md): Windgram, Sounding,
   Meteogram, and route profile charts.
-- [packages/versions](../packages/versions/README.md): the list of deployed
-  versions of the web app.
+- [packages/versions](../packages/versions/README.md): deployed apps, shared
+  storage keys and link defaults.
 
 Packages of `apps/web`. Each imports only from those above it:
 
@@ -67,6 +67,19 @@ Packages of `apps/web`. Each imports only from those above it:
 - [packages/ui](../packages/ui/README.md): buttons, sliders, marks and panes.
 - [packages/sample](../packages/sample/README.md): an invented week for tests and
   the demo.
+
+## Following a forecast request
+
+Use [contracts/paths](../packages/contracts/src/paths.ts) for model, run and
+frame paths, including offline lookups. The [API route table](../apps/api/src/routes.ts)
+owns paths, rate limits and OpenAPI metadata. The
+[client](../packages/client/README.md) reads pinned forecasts, decodes launch
+tiles and places field tiles for the map and MCP. Each caller owns its cache
+and how it handles missing data.
+
+The API and archive share point sampling in [forecast](../packages/forecast/README.md).
+Route suggestions load [client/xc](../packages/client/src/client-xc.ts) on demand.
+[XC](../packages/xc/README.md) owns the reach solver and task search.
 
 ## Configuration and calculations
 

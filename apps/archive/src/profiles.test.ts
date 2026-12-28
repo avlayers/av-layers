@@ -30,7 +30,7 @@ function writeCell(buf: Uint8Array, offset: number, value: number, status = STAT
   view.setUint8(4, status);
 }
 
-function buildSyntheticProfileFixture() {
+function buildSyntheticProfileFixture(lat0 = 47) {
   const live = createMemoryArchiveStore();
   const product = getProduct('gfs')!;
   const grid: Grid = {
@@ -39,7 +39,7 @@ function buildSyntheticProfileFixture() {
     height: 4,
     earthRadiusM: 6371229,
     lon0: 10.0,
-    lat0: 47.0,
+    lat0,
     dx: 0.25,
     dy: -0.25,
     wrapLongitude: false
@@ -73,7 +73,7 @@ function buildSyntheticProfileFixture() {
     id: 'gfs-prof-cov',
     grid,
     gridHash: gHash,
-    bounds: [10, 46.25, 10.75, 47] as [number, number, number, number],
+    bounds: [10, Math.max(-90, lat0 - 0.75), 10.75, lat0] as [number, number, number, number],
     policy: 'test-policy',
     maxZoom: 2,
     supportHaloCells: 1,
@@ -157,7 +157,7 @@ function buildSyntheticProfileFixture() {
     tool: { useStoredMslNoLift: true, profileDewpointReference: 'liquid-vapor-pressure' },
     palettes: ['lift'],
     metrics: {},
-    descriptors: { ...allDescriptors, bounds: [10, 46, 11, 47] },
+    descriptors: { ...allDescriptors, bounds: [10, Math.max(-90, lat0 - 1), 11, lat0] },
     surfaces: [
       {
         id: 'native', kind: 'native', grid, gridHash: gHash,
@@ -197,11 +197,19 @@ function buildSyntheticProfileFixture() {
 }
 
 describe('native profile donor extraction & benchmark harness', () => {
+  it('omits a covered donor whose inverse projection falls beyond the pole', async () => {
+    const { live, buildId } = buildSyntheticProfileFixture(-89.55);
+    const archiveStore = createMemoryArchiveStore();
+    const roster = [{ coordId: 'beyond', latE5: -8999000, lonE5: 1050000 }, { coordId: 'inside', latE5: -8980000, lonE5: 1050000 }];
+    const manifest = await extractBuildProfiles({
+      liveStore: live, archiveStore, environment: 'production', model: 'gfs', buildId, roster, rosterHash: 'b'.repeat(64), readMode: 'whole'
+    });
+    const payload = decodeProfilesZst(archiveStore.raw.get(manifest.files.profiles.key)!.bytes);
+    expect(payload.rosterDonors).toEqual([{ coordId: 'beyond', donorIndex: null }, { coordId: 'inside', donorIndex: 6 }]);
+  });
+
   it('applies output-filtered donor selection, deduplicates donors, and matches whole vs range outputs', async () => {
     const { live, buildId } = buildSyntheticProfileFixture();
-    // Point 1 is closest to halo-only cell (0,0) (lat=47, lon=10), so it MUST skip (0,0) and pick an output cell!
-    // Point 2 and Point 3 map to the same interior output donor.
-    // Point 4 is outside domain -> donorIndex null.
     const roster = [
       { coordId: 'near-halo', latE5: 4680000, lonE5: 1020000 },
       { coordId: 'interior-a', latE5: 4652000, lonE5: 1052000 },
@@ -219,10 +227,12 @@ describe('native profile donor extraction & benchmark harness', () => {
     expect(wholeMan.donorCount).toBe(2); // deduplicated!
 
     const payload = decodeProfilesZst(wholeStore.raw.get(wholeMan.files.profiles.key)!.bytes);
-    // Halo-only cell index 0 must NOT be selected as a donor.
-    expect(payload.rosterDonors.find(r => r.coordId === 'near-halo')!.donorIndex).not.toBe(0);
-    expect(payload.rosterDonors.find(r => r.coordId === 'near-halo')!.donorIndex).not.toBeNull();
-    expect(payload.rosterDonors.find(r => r.coordId === 'outside')!.donorIndex).toBeNull();
+    expect(payload.rosterDonors).toEqual([
+      { coordId: 'near-halo', donorIndex: 5 },
+      { coordId: 'interior-a', donorIndex: 10 },
+      { coordId: 'interior-b', donorIndex: 10 },
+      { coordId: 'outside', donorIndex: null }
+    ]);
     expect(payload.rows).toHaveLength(4); // 2 unique donors * 2 frames
     expect(payload.rows[0]!.profile.levels).toHaveLength(2);
     expect(payload.rows[0]!.derived['sfc-temp-c']!.status).toBe('valid');

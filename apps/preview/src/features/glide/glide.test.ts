@@ -639,9 +639,13 @@ it('writes replace on settled moves, queues plan while pending, and cancels queu
     expect(changed).toHaveBeenCalledTimes(beforeClear + 1);
     expect(glide.viewState()).toMatchObject({ kind: 'glide', from: movedLaunch });
 
-    // Restoring a default-polar Forecast link resets prior custom Still air / mini-wing settings.
-    glide.open(movedLaunch, undefined, undefined, { mode: 'Still air', settings: { ratio: 6.5, speedKmh: 32, extraM: 200, extraSinkMs: 1.5, minArrival: 120 } });
-    expect(glide.viewState()).toMatchObject({ mode: 'Still air', settings: { ratio: 6.5, speedKmh: 32, extraM: 200, extraSinkMs: 1.5, minArrival: 120 } });
+    const custom = { mode: 'Still air', settings: { ratio: 6.5, speedKmh: 32, extraM: 200, extraSinkMs: 1.5, minArrival: 120 } } as const;
+    glide.open(movedLaunch, undefined, undefined, custom);
+    glide.dismiss();
+    glide.open(movedLaunch);
+    expect(glide.viewState()).toMatchObject(custom);
+
+    // Explicitly restoring the default-polar Forecast link must reset those picks.
     glide.open(movedLaunch, undefined, undefined, { mode: 'Forecast', settings: { ratio: 8, speedKmh: 36, extraM: 10, extraSinkMs: 0, minArrival: 0 } });
     expect(glide.viewState()).toMatchObject({ mode: 'Forecast', settings: { ratio: 8, speedKmh: 36, extraM: 10, extraSinkMs: 0, minArrival: 0 } });
   } finally {

@@ -1,3 +1,4 @@
+import { latestManifestPath } from '@av/contracts/paths';
 import { expireDecisions, latestPointer, mergeDecision, rollbackDecisions, type Decisions, type Rollback } from '@av/client/rollback';
 import { retryDelayMs } from '@av/client/retry';
 import { packTileUnder } from '../features/map/dem';
@@ -9,13 +10,19 @@ type Target =
   | { readonly type: 'tiles'; readonly model: string; readonly buildId: string; readonly frame: string; readonly kind: string; readonly first: number; readonly last: number }
   | { readonly type: 'point'; readonly model: string; readonly buildId: string; readonly route: PointRoute; readonly lat: number; readonly lon: number; readonly frames: readonly string[]; readonly layers: readonly string[] }
   | { readonly type: 'build' | 'run'; readonly model: string; readonly buildId: string }
-  | { readonly type: 'latest'; readonly model: string }
-  | { readonly type: 'catalog'; readonly model?: never };
+  | Discovery;
+
+type Discovery = { readonly type: 'catalog'; readonly model?: never } | { readonly type: 'latest'; readonly model: string };
 
 const MODEL = /^\/v1\/models\/([^/]+)\/(latest|runs\/([^/]+)(?:\/(.+))?)$/, TILES = /^data\/([^/]+)\/([a-z0-9-]+)\/(\d+)(?:-(\d+))?$/, dec = decodeURIComponent;
 
-const tileReply = (bytes: Uint8Array): Response =>
-  new Response(bytes as BodyInit, { headers: { 'content-type': 'application/octet-stream', 'content-length': String(bytes.length), [DEVICE_HEADER]: '1' } });
+const heldExpiry = (build: PackBuild) => new Date(keptUntil(build)).toISOString();
+const matchPack = (cache: Cache, url: string) => cache.match(url, { ignoreVary: true });
+
+const deviceReply = (body: string | Uint8Array): Response =>
+  new Response(body as BodyInit, { headers: typeof body === 'string'
+    ? { 'content-type': 'application/json', [DEVICE_HEADER]: '1' }
+    : { 'content-type': 'application/octet-stream', 'content-length': String(body.length), [DEVICE_HEADER]: '1' } });
 
 const markDevice = (response: Response): Response => {
   if (response.headers.has(DEVICE_HEADER)) return response;
@@ -91,11 +98,12 @@ interface HeldResponder {
  * copies answer when it fails, errors or takes longer than `DISCOVERY_WAIT_MS`.
  */
 export function createHeldResponder(deps: { store: () => Promise<PackStore>; caches: Pick<CacheStorage, 'open'>; fetch: typeof fetch; now?: () => number; channel?: BroadcastChannel }): HeldResponder {
-  const now = deps.now ?? Date.now;
+  const { fetch, now = Date.now } = deps;
   type Held = ReturnType<typeof selectHeldBuilds>;
   let held: Held | null = null, nextExpiry = Infinity;
   /** Hosts that failed lately, and until when their stored copies answer first. */
   const down = new Map<string, number>();
+  const backoff = (host: string, until: number) => down.set(host, Math.max(down.get(host) ?? 0, until));
   let decisions: Decisions = new Map();
   const pending: Decisions = new Map();
   /** Stored map files by `assetKey`, each with the address it is stored under: a build before keys stored tiles under their dated one. */
@@ -155,44 +163,42 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       track(held!.packs);
       await reload().catch(() => {});
     }
-    const id = model && rows[0]?.latestBuildId;
-    return id && pending.has(id) && pending.get(id)![4] !== id;
+    const id = model && rows[0]?.latestBuildId, decision = id && pending.get(id);
+    return decision && decision[4] !== id;
   }
 
   /**
-   * `request` from the network within `wait`; `stored` when it fails, takes longer, answers 429 or 5xx
-   * (or any non-2xx when `okOnly`), or its host failed within the last `NETWORK_DOWN_MS` (or `Retry-After` on 429).
-   * When `discovery` is set, 2xx bodies are buffered and validated as a JSON object before the timeout is cleared.
-   * A timeout marks the host down when `downOnTimeout`.
+   * Fall back to the stored copy on failure, timeout, 429 or 5xx. Legacy route packs also cover other non-2xx
+   * responses. Discovery waits through JSON validation, with more time for a run still downloading.
+   * Network errors, 429s and long or terrain timeouts put the host on cooldown.
    */
   async function network(
     request: Request,
     stored: (() => Promise<Response>) | undefined,
-    { wait = DISCOVERY_WAIT_MS, okOnly, downOnTimeout = wait > DISCOVERY_WAIT_MS, discovery }: {
-      wait?: number; okOnly?: boolean; downOnTimeout?: boolean; discovery?: Extract<Target, { type: 'catalog' | 'latest' }>;
-    } = {}
+    policy?: 'terrain' | 'legacy' | Discovery,
+    begun?: boolean
   ): Promise<Response> {
     request.signal.throwIfAborted();
     const host = new URL(request.url).origin;
     if (stored && now() < (down.get(host) ?? 0)) return stored();
-    const deadline = new AbortController(), timer = stored && setTimeout(() => deadline.abort(), wait);
+    const deadline = new AbortController(), timer = stored && setTimeout(() => deadline.abort(), begun ? BEGUN_WAIT_MS : DISCOVERY_WAIT_MS);
     const signal = AbortSignal.any([request.signal, deadline.signal]);
     try {
-      const response = await deps.fetch(request, { signal });
+      const response = await fetch(request, { signal });
       if (!stored && !response.ok) return response;
-      if (response.status === 429 || (okOnly ? !response.ok : response.status >= 500)) {
+      if (response.status === 429 || (policy === 'legacy' ? !response.ok : response.status >= 500)) {
         void response.body?.cancel().catch(() => {});
         if (response.status === 429) {
           const at = now(), retry = retryDelayMs(response.headers.get('retry-after'), 0, at);
-          down.set(host, Math.max(down.get(host) ?? 0, at + (retry || NETWORK_DOWN_MS)));
+          backoff(host, at + (retry || NETWORK_DOWN_MS));
         }
       } else {
         down.delete(host);
-        if (discovery && response.ok) {
+        if (typeof policy === 'object' && response.ok) {
           const text = await readText(response, signal);
           const parsed: unknown = JSON.parse(text);
           if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new SyntaxError();
-          if (!response.headers.has(DEVICE_HEADER) && await discover(parsed, discovery.model)) return stored ? stored() : deviceMiss();
+          if (!response.headers.has(DEVICE_HEADER) && await discover(parsed, policy.model)) return stored ? stored() : deviceMiss();
           request.signal.throwIfAborted();
           return decodedResponse(text, response);
         }
@@ -202,7 +208,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       if (!stored) throw error;
       request.signal.throwIfAborted();
       // A long wait, or a terrain stall, is paid once: after it the stored copies answer first for a while, as after a failure.
-      if (!deadline.signal.aborted || downOnTimeout) down.set(host, Math.max(down.get(host) ?? 0, now() + NETWORK_DOWN_MS));
+      if (!deadline.signal.aborted || begun || policy === 'terrain') backoff(host, now() + NETWORK_DOWN_MS);
     } finally { clearTimeout(timer); }
     return stored!();
   }
@@ -211,13 +217,13 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
 
   /** A pin can use any active run. Discovery follows a replacement once if it changed during the read. */
   async function heldLatest(build: PackBuild, url: string, pinned?: Cache, retry = true): Promise<Response | undefined> {
-    const response = await (pinned ?? await openBuild(build)).match(url, { ignoreVary: true });
+    const response = await matchPack(pinned ?? await openBuild(build), url);
     const body = response?.ok && await response.json() as { pointer: { latestBuildId: string; retained: Array<{ buildId: string; expiresAt: string }>; rolledBackFrom?: unknown; activation?: unknown }; manifest: { buildId: string; expiresAt: string } };
     const live = pinned ? activeBuild(build) : current()!.latest.get(build.model);
     if (!live) return;
     if (live.buildId !== build.buildId) return retry ? heldLatest(live, url, undefined, false) : undefined;
     if (!body || body.manifest?.buildId !== build.buildId || body.pointer?.latestBuildId !== build.buildId) return;
-    const expiresAt = body.manifest.expiresAt = new Date(keptUntil(live)).toISOString();
+    const expiresAt = body.manifest.expiresAt = heldExpiry(live);
     if (pinned) return fromDevice(body.manifest);
     delete body.pointer.rolledBackFrom;
     delete body.pointer.activation;
@@ -233,7 +239,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     const models = body.models.flatMap(entry => {
       const build = state.latest.get(entry.model);
       // The stored entry's freshness, error and rollback provenance describe the run the API had, which may be another.
-      return build ? [{ ...entry, freshness: undefined, error: undefined, rolledBackFrom: undefined, activation: undefined, available: true, latestBuildId: build.buildId, cycle: build.cycle, expiresAt: new Date(keptUntil(build)).toISOString() }] : [];
+      return build ? [{ ...entry, freshness: undefined, error: undefined, rolledBackFrom: undefined, activation: undefined, available: true, latestBuildId: build.buildId, cycle: build.cycle, expiresAt: heldExpiry(build) }] : [];
     });
     return fromDevice({ ...body, models });
   }
@@ -257,51 +263,53 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     async respond(request, url) {
       await loading;
       const item = target(url), at = now(), state = current(at)!;
-      if (item?.type === 'catalog' && observing(state)) {
-        return network(request, state.latest.size ? catalog : undefined, { wait: [...state.latest.values()].every(build => build.held) ? undefined : BEGUN_WAIT_MS, discovery: item });
-      }
-      if (item?.type === 'latest') {
+      if (!item) return fetch(request);
+      if (!('buildId' in item)) {
+        if (!observing(state, item.model)) return fetch(request);
+        if (item.type === 'catalog') {
+          return network(request, state.latest.size ? catalog : undefined, item, [...state.latest.values()].some(build => !build.held));
+        }
         const build = state.latest.get(item.model);
-        if (observing(state, item.model)) return network(request, build && (async () => {
+        return network(request, build && (async () => {
           const live = current()!.latest.get(item.model);
           return live && await heldLatest(live, url.href) || deviceMiss();
-        }), { wait: build && !build.held ? BEGUN_WAIT_MS : undefined, discovery: item });
+        }), item, build && !build.held);
       }
-      const build = item && 'buildId' in item ? activeBuild(item, at) : undefined;
-      if (!build || !item) return deps.fetch(request);
+      const build = activeBuild(item, at);
+      if (!build) return fetch(request);
       // A stored copy that cannot be read is a miss: the network answers.
       try {
         if (item.type === 'tiles') {
           const bytes = await readTiles(await deps.store(), item.buildId, item.frame, item.kind, item.first, item.last);
-          if (bytes) return tileReply(bytes);
+          if (bytes) return deviceReply(bytes);
         } else if (item.type === 'point') {
           const body = await readPoint(await deps.store(), item.buildId, item.route, item, item.frames, item.layers);
-          if (body) return new Response(body, { headers: { 'content-type': 'application/json', [DEVICE_HEADER]: '1' } });
+          if (body) return deviceReply(body);
         } else {
-          const cache = await openBuild(build), hit = await cache.match(url.href, { ignoreVary: true });
+          const cache = await openBuild(build), hit = await matchPack(cache, url.href);
           if (hit) return markDevice(hit);
           if (item.type === 'run') {
-            const manifest = await heldLatest(build, `${url.origin}/v1/models/${encodeURIComponent(build.model)}/latest?expand=manifest`, cache);
+            const manifest = await heldLatest(build, `${url.origin}${latestManifestPath(build.model)}`, cache);
             if (manifest) return manifest;
           }
           if (url.pathname.endsWith('/route-pack') && url.searchParams.get('version') === '2') {
             const legacy = new URL(url); legacy.searchParams.delete('version');
-            const stored = await cache.match(legacy.href, { ignoreVary: true });
-            if (stored) return network(request, async () => markDevice(stored), { okOnly: true });
+            const stored = await matchPack(cache, legacy.href);
+            if (stored) return network(request, async () => markDevice(stored), 'legacy');
           }
         }
       } catch { /* fall through */ }
       // What the device lacks is the network's to answer, however slowly; its failure reads as the API's 404, which the loaders draw as no data.
-      try { return await deps.fetch(request); }
+      try { return await fetch(request); }
       catch (error) { if (request.signal.aborted) throw error; return deviceMiss(); }
     },
     holdsAsset: url => !assets || assets.has(assetKey(url)) || heldUnder(url),
     async asset(request) {
       await loading;
-      const stored = assets!.get(assetKey(request.url)), hit = stored ? await (await deps.caches.open(ASSET_CACHE)).match(stored, { ignoreVary: true }).catch(() => undefined) : undefined;
+      const stored = assets!.get(assetKey(request.url)), hit = stored ? await matchPack(await deps.caches.open(ASSET_CACHE), stored).catch(() => undefined) : undefined;
       // Terrain over a held tile reads as missing when the network fails or stalls, so the map climbs to the held one;
       // a stall marks the host down, or each finer zoom pays the wait in turn.
-      if (!hit) return heldUnder(request.url) ? network(request, async () => new Response(null, { status: 404 }), { downOnTimeout: true }) : deps.fetch(request);
+      if (!hit) return heldUnder(request.url) ? network(request, async () => new Response(null, { status: 404 }), 'terrain') : fetch(request);
       return hit.headers.has(REVALIDATE_HEADER) ? network(request, async () => hit) : hit;
     },
     refresh: () => loading = load().catch(() => {})

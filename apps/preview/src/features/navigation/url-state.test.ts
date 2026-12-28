@@ -296,20 +296,21 @@ describe('share link contract extensions (#1040)', () => {
     expect(parsed.xcWindow).toBe('day');
     expect(parsed.xcPolar).toBe('hang-glider');
 
-    // Default Open / Hour / Sport PG values are explicitly serialized so a recipient's saved preferences cannot override them
-    const defaultXcUrl = previewUrl('/', {
-      model: 'icon-eu', reference: 'agl', lat: 46.41, lon: 8.13, zoom: 9,
-      xcDistance: true, xcShape: 'open', xcWindow: 'hour', xcPolar: 'pg-sport'
-    });
-    const recipientFields = JSON.stringify({ xcShape: 'triangle', xcWindow: 'day', xcPolar: 'hang-glider' });
-    const startup = createStartup(
-      defaultXcUrl.slice(1),
-      { getItem: k => (k === 'av.fields.v1' ? recipientFields : null), setItem: () => {} },
-      false
-    );
-    expect(startup.initial.intent.xcShape).toBe('open');
-    expect(startup.initial.intent.xcWindow).toBe('hour');
-    expect(startup.initial.intent.xcPolar).toBe('pg-sport');
+    const base = { model: 'icon-eu', reference: 'agl', lat: 46.41, lon: 8.13, zoom: 9, xcDistance: true } as const;
+    const defaults = { xcShape: 'open', xcWindow: 'hour', xcPolar: 'pg-sport' } as const;
+    const defaultXcUrl = previewUrl('/', base);
+    expect(defaultXcUrl).toEqual(previewUrl('/', { ...base, ...defaults }));
+    expect(previewQuery(defaultXcUrl.slice(1), false)).toMatchObject(defaults);
+    expect(previewUrl('/', { ...base, ...defaults, ridge: true })).not.toContain('xc');
+
+    const saved = { xcShape: 'triangle', xcWindow: 'day', xcPolar: 'hang-glider' };
+    const storage = { getItem: (key: string) => key === 'av.fields.v1' ? JSON.stringify(saved) : null, setItem: () => {} };
+    const startup = (search: string) => createStartup(search, storage, false).initial.intent;
+    expect(startup('')).toMatchObject(saved);
+    expect(startup(defaultXcUrl.slice(1))).toMatchObject(defaults);
+    expect(startup('?xc=1')).toMatchObject(defaults);
+    expect(startup('?xc=1&xcShape=flat&xcWin=week&xcWing=jet')).toMatchObject(defaults);
+    expect(startup('?xc=1&xcShape=triangle')).toMatchObject({ ...defaults, xcShape: 'triangle' });
 
     // Per-leg ground schedule (`routeLegs=`) and launch climb dwell (`routeDwell=`) round-trip cleanly
     const windyRouteUrl = previewUrl('/', {

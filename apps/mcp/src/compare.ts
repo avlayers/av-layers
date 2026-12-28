@@ -1,12 +1,12 @@
 import { ApiError, buildGustHazardKmh, comparableRuns, isFineModel, isGoneRun, lateRun, localMs, modelCore, nextDay, previousRun, siteDay, type PinnedBuild, type PointFrame } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
-import { MODEL_OPTIONS } from '@av/contracts/model-options';
+import { getProduct, MODEL_IDS } from '@av/contracts/models';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { gustWindowExcessKmh, windFromComponents } from '@av/soaring';
 import { agreement, trend, type CompareHour, type CompareModel, type TrendRun } from './compare-verdict.ts';
-import { autoPicker, basis, covers, LOOKUP_MS, NOT_ASSESSED, siteAt, today, weekday, type Api, type Options, type Place } from './forecast.ts';
-import { GROUND_GAP_M, judgeHour, round, rulesOf, type Rules } from './hours.ts';
-import { launchAt, type LaunchAt } from './launches.ts';
+import { autoPicker, basis, covers, today, weekday, type Api, type Options, type Place } from './runs.ts';
+import { GROUND_GAP_M, judgeHour, MELLOW, NOT_ASSESSED, round, rulesOf, type Rules } from './hours.ts';
+import { launchByDeadline, launchAt, siteAt, type LaunchAt } from './launches.ts';
 import { UpstreamLimitError } from './upstream.ts';
 
 interface CompareRequest extends Place {
@@ -29,8 +29,6 @@ const TREND_MODELS = 2;
 const WIND_HAZARDS = new Set(['gusts', 'wind-low', 'wind-aloft']);
 /** Reasons of the wind, dropped for such a model, which is judged on lift, stars and the rest. */
 const WIND_REASONS = new Set(['under-your-wind', 'over-your-wind', 'over-your-gust', 'wind-aloft-over-your-wind', 'wind-aloft-over-your-gust', 'wind-outside-your-directions', 'above-mellow-limits']);
-/** Mellow's climb limit, m/s, which `above-mellow-limits` also stands for: kept off the launch's height. */
-const MELLOW_CLIMB_MPS = 1.2;
 type Unread = 'budget' | 'cut_off' | 'expired' | 'failed';
 
 /** Requests a run's read costs: its manifest, then sample and profile pages for `frames` (about 36 a page, the first frame alone). */
@@ -119,7 +117,7 @@ export async function compareForecast(api: CompareApi, request: CompareRequest, 
   for (const date of dates) references.set(date, await pick(date, timeZone).catch((error: unknown) => { if (options.signal.aborted) throw error; return why(error); }));
   const picked = (date: string) => { const build = references.get(date); return build && typeof build === 'object' ? build : null; };
   const refModels = [...new Set(dates.flatMap(date => picked(date)?.manifest.model ?? []))];
-  const models = MODEL_OPTIONS.map(option => option.modelId).filter(model => covers(model, place)).sort((a, b) => Number(refModels.includes(b)) - Number(refModels.includes(a)));
+  const models = MODEL_IDS.filter(model => covers(model, place)).sort((a, b) => Number(refModels.includes(b)) - Number(refModels.includes(a)));
   const unread: Record<string, string> = {}, absentRun = new Set<ModelId>();
   const latest = await Promise.all(models.map(async model => {
     const known = dates.map(picked).find(build => build?.manifest.model === model);
@@ -133,12 +131,10 @@ export async function compareForecast(api: CompareApi, request: CompareRequest, 
   }));
   const builds = latest.flatMap((build, i) => build && !api.isWithdrawn?.(models[i]!, build.manifest.buildId) ? [build] : []);
   const reads = await pool(builds.map(build => () => read(build)));
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const found = await Promise.race([lookup, new Promise<null>(done => { timer = setTimeout(done, LOOKUP_MS, null); })]);
-  clearTimeout(timer);
+  const found = await launchByDeadline(lookup);
 
   // The height wind is judged at: the launch's or the pilot's, else the finest read model's ground.
-  const dx = (model: ModelId) => MODEL_OPTIONS.find(option => option.modelId === model)?.nominalDxMeters ?? Infinity;
+  const dx = (model: ModelId) => getProduct(model)?.nominalDxMeters ?? Infinity;
   const fine = builds.flatMap((build, i) => { const row = reads[i]!; return row.frames && row.groundM !== null && isFineModel(build.manifest.model) ? [{ model: build.manifest.model, groundM: row.groundM }] : []; })
     .sort((a, b) => dx(a.model) - dx(b.model))[0] ?? null;
   const { site, height, direction } = siteAt(found, request, fine?.groundM ?? null);
@@ -148,7 +144,7 @@ export async function compareForecast(api: CompareApi, request: CompareRequest, 
   const weigh = (frame: PointFrame, build: PinnedBuild, groundM: number | null, windChecked: boolean): CompareHour => {
     const ms = Date.parse(frame.validTime), daylight = days.some(({ light }) => light.daylight(ms));
     const judged = judgeHour({ frame }, build, { timeZone, now, mapped: true, rules, launch: site, uncertain: groundM === null || !heightKnown || Math.abs(groundM - site.altitude!) > GROUND_GAP_M });
-    const { hour } = judged, climbOver = rules.goal === 'mellow' && rules.limits?.max_climb_mps === undefined && (hour.climb_mps ?? 0) >= MELLOW_CLIMB_MPS;
+    const { hour } = judged, climbOver = rules.goal === 'mellow' && rules.limits?.max_climb_mps === undefined && (hour.climb_mps ?? 0) >= MELLOW.climb;
     const kept = judged.reasons.filter(reason => windChecked || reason.kind !== 'launch_fit' && !WIND_HAZARDS.has(reason.id) && !(WIND_REASONS.has(reason.id) && !(reason.id === 'above-mellow-limits' && climbOver)));
     const raw = hour.wind_10m.gust_mps === null ? null : hour.wind_10m.gust_mps * 3.6, gust = raw === null ? null : Math.max(0, raw - gustWindowExcessKmh(hour.wind_10m.gust_window_h ?? 0));
     // For mellow a wind caution keeps an hour out as a hazard does.

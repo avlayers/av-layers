@@ -1,5 +1,6 @@
 import { samePoint, type GeoPoint } from '@av/client';
-import { previewQuery, previewUrl, type GlideUrlMode, type GlideUrlSettings, type PointChartView } from './url-state';
+import { DEFAULT_GLIDE_MODE, sameGlideSettings, type GlideSettings } from '../glide/glide-settings';
+import { previewQuery, previewUrl, type GlideUrlState, type PointChartView } from './url-state';
 
 type PreviewUrlState = Parameters<typeof previewUrl>[1];
 
@@ -15,13 +16,7 @@ export type PreviewViewState =
       readonly windOpen?: boolean;
     }
   | { readonly kind: 'route'; readonly encoded: string }
-  | {
-      readonly kind: 'glide';
-      readonly from: GeoPoint & { readonly name?: string };
-      readonly to?: GeoPoint | null;
-      readonly mode?: GlideUrlMode;
-      readonly settings?: GlideUrlSettings;
-    }
+  | ({ readonly kind: 'glide' } & GlideUrlState)
   | { readonly kind: 'packs' };
 
 function isPoint(value: unknown): value is GeoPoint {
@@ -34,7 +29,7 @@ function isChartView(value: unknown): value is PointChartView {
   return value === 'windgram' || value === 'sounding' || value === 'meteogram' || value === 'models';
 }
 
-function isGlideSettings(value: unknown): value is GlideUrlSettings {
+function isGlideSettings(value: unknown): value is GlideSettings {
   if (typeof value !== 'object' || value === null) return false;
   const s = value as Record<string, unknown>;
   return typeof s.ratio === 'number' && Number.isFinite(s.ratio)
@@ -84,12 +79,6 @@ export function readPreviewView(raw: unknown): PreviewViewState | null {
   return null;
 }
 
-function sameGlideSettings(a?: GlideUrlSettings, b?: GlideUrlSettings): boolean {
-  if (a === b) return true;
-  if (!a || !b) return false;
-  return a.ratio === b.ratio && a.speedKmh === b.speedKmh && a.extraM === b.extraM && a.extraSinkMs === b.extraSinkMs && a.minArrival === b.minArrival;
-}
-
 function sameView(a: PreviewViewState | null, b: PreviewViewState | null): boolean {
   if (a === b) return true;
   if (!a || !b || a.kind !== b.kind) return false;
@@ -101,7 +90,7 @@ function sameView(a: PreviewViewState | null, b: PreviewViewState | null): boole
   }
   if (a.kind === 'glide' && b.kind === 'glide') {
     return samePoint(a.from, b.from) && (a.from.name ?? '') === (b.from.name ?? '') && samePoint(a.to ?? null, b.to ?? null)
-      && (a.mode ?? 'Forecast') === (b.mode ?? 'Forecast') && sameGlideSettings(a.settings, b.settings);
+      && (a.mode ?? DEFAULT_GLIDE_MODE) === (b.mode ?? DEFAULT_GLIDE_MODE) && sameGlideSettings(a.settings, b.settings);
   }
   return false;
 }

@@ -3,7 +3,8 @@ import type { ModelId } from '@av/contracts/publication';
 import { keptRequest, restoredCustomLayer, visibleCustomLayer } from '../features/forecast/forecast-model';
 import { committedFrame } from '../features/timeline/timeline-model';
 import type { PreviewViewState } from '../features/navigation/history-controller';
-import { GLIDE_DEFAULT_SETTINGS, previewUrl, type GlideUrlState, type PointChartView } from '../features/navigation/url-state';
+import { GLIDE_DEFAULT_SETTINGS, DEFAULT_GLIDE_MODE } from '../features/glide/glide-settings';
+import { previewUrl, type GlideUrlState, type PointChartView } from '../features/navigation/url-state';
 import { formatShareText, shareLink, type ShareSubject } from '../features/navigation/share-link';
 import { OUTLOOK_MODEL, type PreviewContext } from './context';
 import { pinShownHour, type PreviewOps } from './display-ops';
@@ -14,6 +15,11 @@ import { packsOpen } from './pack-wiring';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 import { spotCameraTarget } from '../features/map/spot-camera';
 import { syncSnowglobeFromSearch, withSnowglobeUrl } from './snowglobe-state';
+
+/** A link with omitted options explicitly restores defaults. Ordinary opens keep the pilot's last settings. */
+function restoredGlide({ mode, settings }: GlideUrlState) {
+  return { push: false, mode: mode ?? DEFAULT_GLIDE_MODE, settings: settings ?? { ...GLIDE_DEFAULT_SETTINGS } };
+}
 
 /** Writes the view into the URL and restores it on back/forward, with the same precedence as startup for all but the Layers and Settings choices. */
 export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<PreviewOps, 'writeUrl' | 'shareUrl' | 'shareView' | 'applyHistory' | 'openPendingSite' | 'openPendingGlide'> {
@@ -90,7 +96,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         : undefined,
       lat: center.lat, lon: center.lng, zoom, validTime, theme: cur.theme, units: cur.linkedUnits ?? null,
       liftVisible: cur.liftVisible, ridge: cur.ridge, ridgeHatches: cur.ridge ? cur.ridgeHatches : undefined,
-      xcDistance: cur.xcDistance, xcShape: cur.xcDistance ? cur.xcShape : undefined, xcWindow: cur.xcDistance ? cur.xcWindow : undefined, xcPolar: cur.xcDistance ? cur.xcPolar : undefined,
+      xcDistance: cur.xcDistance, xcShape: cur.xcShape, xcWindow: cur.xcWindow, xcPolar: cur.xcPolar,
       cloudsVisible: !cloudsPrecluded(cur) && cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible, convergenceLinesVisible: cur.convergenceLinesVisible, ascentOnly: cur.ascentOnly, airspaceVisible: cur.airspaceVisible && AIRSPACE_TAG !== '', satelliteVisible: cur.satelliteActive, satelliteSeason: cur.satelliteSeason,
       windVisible: cur.windVisible,
       // A search pick sets arriving: the camera replace leaves site= out so siteChanged can push it and Back closes it.
@@ -154,7 +160,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
       const pending = state.pendingGlide;
       if (!pending || !live.openGlide || !live.map || !ctx.forecast().mapReady || ctx.aborted() || packsOpen.peek() || live.route?.encoded() || state.pendingSite) return Promise.resolve();
       if (openingGlide?.pending === pending) return openingGlide.promise;
-      const promise = live.openGlide(pending.from, pending.to ?? undefined, { push: false, mode: pending.mode ?? 'Forecast', settings: pending.settings ?? { ...GLIDE_DEFAULT_SETTINGS } })
+      const promise = live.openGlide(pending.from, pending.to ?? undefined, restoredGlide(pending))
         .finally(() => {
           if (state.pendingGlide === pending) state.pendingGlide = null;
           if (openingGlide?.promise === promise) openingGlide = null;
@@ -312,11 +318,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
           const pending = live.packs?.toggle();
           if (pending) await pending;
         } else if (targetKind === 'glide' && targetGlide) {
-          await live.openGlide?.(targetGlide.from, targetGlide.to ?? undefined, {
-            push: false,
-            mode: targetGlide.mode ?? 'Forecast',
-            settings: targetGlide.settings ?? { ...GLIDE_DEFAULT_SETTINGS }
-          });
+          await live.openGlide?.(targetGlide.from, targetGlide.to ?? undefined, restoredGlide(targetGlide));
         }
 
         if (!urlState.run || !targetRoute || sameLiveRoute) state.routeRun = false;

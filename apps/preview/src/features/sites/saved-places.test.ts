@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { WIPE_KEY } from '@av/versions';
-import { createSavedPlaces, defaultName, sameSavedSpot, SAVED_PLACES_KEY } from './saved-places';
+import { createSavedPlaces, defaultName, sameSavedSpot } from './saved-places';
+
+const SAVED_PLACES_KEY = 'av.places.v1';
 
 function memoryStorage(entries: Record<string, string> = {}) {
   const map = new Map(Object.entries(entries));

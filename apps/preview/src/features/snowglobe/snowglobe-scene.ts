@@ -3,6 +3,7 @@ import { STABLE_NONE, STABLE_SLIGHT, STABLE_SLIGHT_K, STABLE_STRONG, STABLE_STRO
 import { LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, usableLiftDepthM } from '@av/soaring';
 import { potentialTemperatureK, THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics';
 import type { SnowglobeGlideState } from '../../app/snowglobe-state';
+import { GLIDE_DEFAULT_SETTINGS, DEFAULT_GLIDE_MODE, type GlideMode } from '../glide/glide-settings';
 import { glidePath, moveLoss, sinkMs, solveGlide, type Settings as GlideSettings } from '../glide/glide-model';
 import type { WindField } from '../glide/glide-wind';
 import {
@@ -19,7 +20,6 @@ import {
 export const GLIDE_TEX_SIDE = 129;
 const GLIDE_STEP_M = (2 * SNOWGLOBE_RADIUS_M) / (GLIDE_TEX_SIDE - 1);
 const GLIDE_WIND_LEVELS: readonly number[] = [10, 80, 200, 400, 750, 1200, 1800, 2500, 3300, 4200, 5200];
-const DEFAULT_GLIDE_SETTINGS: GlideSettings = { extraM: 10, ratio: 8, speedKmh: 36, extraSinkMs: 0, minArrival: 0 };
 const WIND_50M_T = Math.log(50 / 10) / Math.log(100 / 10);
 const KELVIN_OFFSET = THERMODYNAMIC_CONSTANTS.kelvinOffset;
 const THERMAL_SIDES = 18;
@@ -30,7 +30,7 @@ export type WindSpeedTier = 'green' | 'white' | 'amber' | 'red';
 export interface SnowglobeLayersState {
   readonly lift: boolean; readonly clouds: boolean; readonly wind: boolean; readonly ridge: boolean;
   readonly glide?: boolean; readonly glideRatio?: number; readonly glideSettings?: GlideSettings;
-  readonly glideMode?: 'Forecast' | 'Still air'; readonly glideStartMsl?: number | null;
+  readonly glideMode?: GlideMode; readonly glideStartMsl?: number | null;
   readonly airspace?: boolean; readonly reducedMotion?: boolean; readonly imperial: boolean;
 }
 
@@ -279,9 +279,9 @@ export function solveBasinGlide(
   terrain: SnowglobeTerrain, frame: SnowglobeFrameData | null, layers: SnowglobeLayersState,
   launchE: number, launchN: number, prevKey: string
 ): { readonly status: 'unchanged' } | { readonly status: 'missing-wind' } | { readonly status: 'ready'; readonly solution: BasinGlideSolution } {
-  const mode = layers.glideMode ?? 'Forecast';
+  const mode = layers.glideMode ?? DEFAULT_GLIDE_MODE;
   if (mode !== 'Still air' && !hasValidGlideWind(frame)) return { status: 'missing-wind' };
-  const baseCfg = layers.glideSettings ?? DEFAULT_GLIDE_SETTINGS;
+  const baseCfg = layers.glideSettings ?? GLIDE_DEFAULT_SETTINGS;
   const ratio = Math.max(3, Math.min(18, layers.glideRatio ?? baseCfg.ratio));
   const speedKmh = Math.max(18, Math.min(120, baseCfg.speedKmh));
   const extraSinkMs = baseCfg.extraSinkMs ?? 0, minArrival = Math.max(0, baseCfg.minArrival ?? 0);
@@ -402,12 +402,12 @@ export function solveGlideTarget(
   const usePrevAnchor = prevNode !== null && distFromPrev <= GLIDE_STEP_M * 1.45 && distFromPrev > 1e-3;
   const anchor = usePrevAnchor ? prevNode! : lastNode;
   const dE = toEastM - anchor.eastM, dN = toNorthM - anchor.northM, tailDist = Math.hypot(dE, dN);
-  const baseCfg = layers.glideSettings ?? DEFAULT_GLIDE_SETTINGS;
+  const baseCfg = layers.glideSettings ?? GLIDE_DEFAULT_SETTINGS;
   const cfg: GlideSettings = { ...baseCfg, ratio: Math.max(3, Math.min(18, layers.glideRatio ?? baseCfg.ratio)) };
   const sink = sinkMs(cfg), speedMs = Math.max(5, cfg.speedKmh / 3.6);
   let tailDrop = 0;
   if (tailDist > 1e-3) {
-    if ((layers.glideMode ?? 'Forecast') === 'Still air') {
+    if ((layers.glideMode ?? DEFAULT_GLIDE_MODE) === 'Still air') {
       tailDrop = (tailDist * sink) / speedMs;
     } else {
       const midE = (anchor.eastM + toEastM) * 0.5, midN = (anchor.northM + toNorthM) * 0.5, midG = (anchor.gndM + endGround) * 0.5;

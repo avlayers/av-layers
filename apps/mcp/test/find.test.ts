@@ -12,8 +12,8 @@ import { fixturePointFetch, fixtureProfileBuild, retainedProfileBuild } from '~t
 import { reasonCode } from '~tests/hour-fixture';
 import { findLaunches } from '../src/find.ts';
 import { pointForecast } from '../src/forecast.ts';
-import { distanceKm, launchAt, nearbyLaunches, type NearLaunch } from '../src/launches.ts';
-import { catalogue } from '../src/resolve.ts';
+import { distanceKm, launchAt, launchWinds, nearbyLaunches, type NearLaunch } from '../src/launches.ts';
+import { catalogue } from '../src/site-catalogue.ts';
 import { createServer } from '../src/server.ts';
 import { LaunchClient, UpstreamLimitError } from '../src/upstream.ts';
 
@@ -676,6 +676,47 @@ it('says when a launch has no direction, could not be read, or is only guessed',
   // Over find's many launches they only filter: the guess still counts.
   expect((await findLaunches(api(good).client, { ...near, days: 1, limits: { wind_from_deg: 180, wind_to_deg: 270 } }, { ...options, appOrigin: release() })).days[0]).toMatchObject({ groups: [{ launches_with_window: 0 }] });
   expect(await ask({ limits: { wind_from_deg: 180, wind_to_deg: 270 } })).toMatchObject({ launch_wind_direction: 'your_directions', days: [{ windows: [{ launch_fit: 'not_checked' }] }] });
+});
+
+it.each([false, true])('reads one cold tile for four colocated launches, even on failure (%s)', async fail => {
+  const get = siteFiles(() => {}, fail);
+  vi.stubGlobal('fetch', get);
+  const place = { lat: 26.9355, lon: 54.3869 };
+  const found = await launchAt(release(), place, signal);
+  expect(found).toMatchObject({ launch: { name: 'Kuh Sefid', ...place }, facingUnread: fail });
+  expect(found.also.map(site => site.lat)).toEqual([26.93554, 26.93559, 26.93563]);
+  expect([found.launch!, ...found.also].map(site => site.wind)).toEqual(fail ? Array(4).fill(undefined) : [6800, 27300, 27300, 27300]);
+  expect(get.mock.calls.filter(([url]) => !url.endsWith('/index.json'))).toHaveLength(1);
+});
+
+it('prefers surveyed sectors at a shared spot and distinguishes no direction from a failed neighbouring tile', async () => {
+  const site = { name: 'Launch', lat: 0, lon: 0 }, blank = { ...site, lon: 0.1 }, failed = { ...site, lon: -0.1 };
+  const same = { name: [site.name], lat: [0], lon: [0] };
+  const get = vi.fn(async (url: string) => url.endsWith('/2080.json')
+    ? Response.json({ osm: { ...same, wind: [8], est: [1] }, pge: { ...same, wind: [2] } })
+    : new Response(null, { status: 503 }));
+  vi.stubGlobal('fetch', get);
+  const winds = await launchWinds(release(), [site, blank, failed], signal);
+  expect(winds.get(site)).toEqual({ wind: 2 });
+  expect([winds.get(blank), winds.read(blank)]).toEqual([undefined, true]);
+  expect([winds.get(failed), winds.read(failed)]).toEqual([undefined, false]);
+  expect(get).toHaveBeenCalledTimes(2);
+});
+
+it('keeps catalogue order at equal distances in point and radius searches', async () => {
+  const middle = { lat: 40.2754, lon: 9.59492 };
+  const { launches } = await nearbyLaunches(options.appOrigin, middle, 0.1, 'IT', signal);
+  expect(launches[0]!.distanceKm).toBe(launches[1]!.distanceKm);
+  expect(launches.map(site => site.name)).toEqual(['Cala Gonone', 'Monte Bardia Paragliding Take-Off']);
+  const { launch, also } = await launchAt(options.appOrigin, middle, signal);
+  expect([launch, ...also]).toEqual(launches);
+});
+
+it('stops looking for the nearest launch after three tiles without a direction', async () => {
+  const get = siteFiles(section => { delete section.wind; });
+  vi.stubGlobal('fetch', get);
+  expect(await nearbyLaunches(release(), place, 0, undefined, signal)).toEqual({ launches: [], nearest: null });
+  expect(get.mock.calls.filter(([url]) => !url.endsWith('/index.json'))).toHaveLength(3);
 });
 
 it('takes a place for a launch within 100 m only, and the one with its very coordinates first', async () => {
