@@ -1,3 +1,4 @@
+export { paraglidingExcludedName } from '@av/contracts/site-name';
 import type { GeoPoint } from './client-types.ts';
 
 /** One source's launches in a file written by `pnpm sites:build` (see README); the optional columns are absent where no row has a value. */
@@ -206,7 +207,3 @@ export function countryName(code: string): string {
   if (regions === undefined) { try { regions = new Intl.DisplayNames(undefined, { type: 'region' }); } catch { regions = null; } }
   try { return regions?.of(code) ?? code; } catch { return code; }
 }
-
-const PARAGLIDING_EXCLUDED_NAME = /\b(?:no[\s-]*(?:pg|paragliding|paragliders?)|(?:hg|hang[\s-]*gliding|hang[\s-]*gliders?)[\s-]*only|(?:pg|paragliding|paragliders?)[\s-]*(?:prohibited|banned|forbidden|not[\s-]+allowed))\b/i;
-/** Whether a launch title explicitly excludes paragliding (e.g. "(no PG)"). */
-export const paraglidingExcludedName = (name: string | null | undefined): boolean => PARAGLIDING_EXCLUDED_NAME.test(name ?? '');
