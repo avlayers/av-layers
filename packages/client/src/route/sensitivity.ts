@@ -75,7 +75,9 @@ export function evaluateSensitivity(
     const arrivalMs = blocked ? Infinity : startMs + flightMs(profile.cumulative, length, speedMps, flight.legSpeedMps, flight.speedSpans, profile.launchDwellMs);
     const maxStep = Math.max(HOUR_MS, ...flight.samples.map(s => frames.find(f => f.id === s.frame)?.stepMs ?? 0));
     const atM = focusAtM(profile, flight.samples, values, hazardSpans, shown, least, flight.blockedAtM, flight.legSpeedMps, parent);
-    const eta = atM === null ? null : etaAt(flight.samples, atM, flight.speedSpans, startMs, flight.blockedAtM, profile.launchDwellMs);
+    const eta = atM === null ? null
+      : atM === flight.blockedAtM ? flight.blockedMs
+      : etaAt(flight.samples, atM, flight.speedSpans, startMs, flight.blockedAtM, profile.launchDwellMs);
     const span = shown.kind === 'hazard' && hazardSpans.find(h => h.startM === atM && h.hazard === shown.factor);
     const focusFrame = eta === null ? null : span ? span.startFrame ?? null : nearestFrame(frames, eta);
     const limitingLeg = shown.kind === 'headwind' || shown.kind === 'crosswind'

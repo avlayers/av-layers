@@ -106,7 +106,33 @@ describe('route sensitivity & ground-average speed', () => {
         hazard: storm && s.atM < 10_000 ? 'storm' : null } : null
     }));
     const [, delayed] = evaluateSensitivity(forecast, departureBuild, makeProfile(), frames);
-    expect(delayed).toMatchObject({ available: true, blocked: true, focusFrame: storm ? 'f1' : null });
+    expect(delayed).toMatchObject({ available: true, blocked: true, focusFrame: storm ? 'f1' : 'f2' });
+  });
+
+  it('resolves the blocking focusFrame on mid-leg wind-blocked scenarios including launch dwell (#1673)', () => {
+    const forecast = new RouteForecast({ routePack: vi.fn() });
+    const frames = departureBuild.manifest.frames.map(f => ({ id: f.id, validMs: Date.parse(f.validTime) }));
+    vi.spyOn(forecast, 'readIfLoaded').mockImplementation((_, s) => ({
+      hit: true,
+      value: s.frame ? { ...delayedStorm(s)!, windMps: s.atM > 15_000 ? 20 : 0, hazard: null } : null
+    }));
+
+    const base = evaluateSensitivity(forecast, departureBuild, makeProfile(), frames);
+    expect(base.map(s => (s.available ? [s.id, s.blocked, s.verdict.kind, s.focusFrame] : null))).toEqual([
+      ['delay30', true, 'headwind', 'f1'],
+      ['delay60', true, 'headwind', 'f2'],
+      ['slower', true, 'headwind', 'f1']
+    ]);
+    for (const s of base) {
+      expect(s.available && s.focusAtM !== null && s.focusAtM > 0 && s.focusAtM < 60_000).toBe(true);
+    }
+
+    const withDwell = evaluateSensitivity(forecast, departureBuild, makeProfile({ launchDwellMs: HOUR }), frames);
+    expect(withDwell.map(s => (s.available ? [s.id, s.blocked, s.focusFrame] : null))).toEqual([
+      ['delay30', true, 'f2'],
+      ['delay60', true, 'f3'],
+      ['slower', true, 'f2']
+    ]);
   });
 
   it('returns unavailable (muted —) when a shifted scenario crosses an unloaded pack boundary, without fetching', () => {

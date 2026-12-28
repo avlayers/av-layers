@@ -130,6 +130,7 @@ export function crux(line: GroundLine, samples: readonly RouteSample[], values: 
     if (top != null && (!least || top - groundM < least.clearanceM)) least = { atM, groundM, clearanceM: top - groundM, drawn };
   };
   line.groundAt.forEach((atM, i) => take(atM, line.ground[i]));
+  b = 0;
   if (line.approach) take(line.approach.atM, line.approach.m);
   b = 0;
   line.cumulative.forEach((atM, i) => take(atM, line.turnpointGround[i]));
@@ -264,6 +265,7 @@ interface CausalRouteResult {
   readonly legSpeedMps: (number | null)[];
   readonly speedSpans: SpeedSpan[];
   readonly blockedAtM: number | null;
+  readonly blockedMs: number | null;
   readonly samples: RouteSample[];
   readonly values: (RouteSampleValues | null)[];
   readonly unreached: (RouteSampleValues | null)[];
@@ -357,11 +359,12 @@ function finishCausal(state: CausalState, speedMps: number, unreached: (RouteSam
   });
   return {
     legs, legSpeedMps, speedSpans: state.speedSpans, blockedAtM: state.blocked && !wholeLegBlocked ? state.blockedX : null,
+    blockedMs: state.blocked ? state.blockedMs : null,
     samples: state.samples, values: state.values, unreached, unforecastM: state.unforecastM
   };
 }
 
-const EMPTY_CAUSAL: CausalRouteResult = { unforecastM: 0, legs: [], legSpeedMps: [], speedSpans: [], blockedAtM: null, samples: [], values: [], unreached: [] };
+const EMPTY_CAUSAL: CausalRouteResult = { unforecastM: 0, legs: [], legSpeedMps: [], speedSpans: [], blockedAtM: null, blockedMs: null, samples: [], values: [], unreached: [] };
 
 type CausalQuery = readonly [index: number, frame: string | null, etaMs: number];
 
