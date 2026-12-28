@@ -349,6 +349,11 @@ describe('generation-scoped archive extraction', () => {
       liveStore: live, archiveStore: archive, environment: 'production', model: 'gfs', buildId, roster,
       rosterHash: 'a'.repeat(64), readMode: 'range', omitUncoveredPoints: true, maxPartUncompressedBytes: 420, now: 0
     } as const;
+    for (const failed of ['points.json.zst', 'descriptors.json']) {
+      const archiveStore = { ...archive, head: (key: string) => key.endsWith(failed) ? Promise.resolve(null) : archive.head(key) };
+      await expect(extractBuildPoints({ ...options, archiveStore })).rejects.toThrow(failed);
+      expect([...archive.raw.keys()].some(k => k.endsWith('/manifest.json'))).toBe(false);
+    }
     const man = await extractBuildPoints(options);
     const prefix = `runs/production/gfs/${buildId}/${man.generationHash}`;
     expect([...archive.raw.keys()]).toEqual(['points.json.zst', 'points-part-0001.json.zst', 'points-part-0002.json.zst',

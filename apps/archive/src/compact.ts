@@ -16,7 +16,7 @@ import {
   type ArchiveGenerationManifest,
   type PointSampleRow
 } from './extract.js';
-import { putImmutableVerified, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
+import { putImmutableVerified, sha256Hex, verifyArchiveSiblings, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
 const MAX_COMPACTED_PART_BYTES = 128 * 1024 * 1024;
 const DEFAULT_MAX_PART_ROWS = 250_000;
@@ -24,7 +24,6 @@ const MAX_DECOMPRESSED_PART_BYTES = 128 * 1024 * 1024;
 const RUN_BLOCK_TARGET_BYTES = 1024 * 1024;
 const COMPACT_MANIFEST_JSON_TOKENS = Math.max(MAX_MANIFEST_JSON_TOKENS, 131_072);
 const COMPACT_MANIFEST_MAX_CONTAINER_ENTRIES = 8_192;
-const HEAD_CONCURRENCY = 8;
 
 const sha256Schema = z.string().regex(/^[a-f0-9]{64}$/);
 const environmentSchema = z.enum(['production', 'staging']);
@@ -520,13 +519,7 @@ export async function compactPointGenerations(options: CompactPointGenerationsOp
   }
   await flushPart();
 
-  for (let i = 0; i < committedKeys.length; i += HEAD_CONCURRENCY) {
-    const batch = committedKeys.slice(i, i + HEAD_CONCURRENCY);
-    const heads = await Promise.all(batch.map(key => archiveStore.head(key, signal)));
-    for (let j = 0; j < heads.length; j++) {
-      if (!heads[j]) throw new Error(`Compacted part missing prior to manifest commit: ${batch[j]}`);
-    }
-  }
+  await verifyArchiveSiblings(archiveStore, committedKeys, signal);
 
   const nowIso = now().toISOString();
   // Keep content-addressed manifest body 100% deterministic (timestamp stored in object metadata only).

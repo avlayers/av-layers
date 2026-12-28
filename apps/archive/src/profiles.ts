@@ -32,7 +32,7 @@ import {
 import { readShard, readSurfaceMask, writerBuild, type BuildSource } from './build-reader.js';
 import { generationPartKey, readGenerationParts } from './generation-parts.js';
 import { computeGenerationHash, type RosterCoordinate } from './extract.js';
-import { createMemoryArchiveStore, putImmutableVerified, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
+import { createMemoryArchiveStore, putImmutableVerified, sha256Hex, verifyArchiveSiblings, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
 const MAX_DECOMPRESSED_PROFILES_BYTES = 128 * 1024 * 1024;
 const DEFAULT_MAX_PROFILE_PART_UNCOMPRESSED_BYTES = 48 * 1024 * 1024;
@@ -401,13 +401,7 @@ export async function extractBuildProfiles(options: ExtractBuildProfilesOptions)
   }
   await flushProfilePart(partDigests.length === 0);
 
-  const heads = await Promise.all(partDigests.map(p => archiveStore.head(p.key, signal)));
-  for (let i = 0; i < partDigests.length; i++) {
-    const h = heads[i];
-    if (!h || (h.size >= 0 && h.size !== partDigests[i]!.bytes)) {
-      throw new Error(`Archived profiles payload missing prior to manifest commit: ${partDigests[i]!.key}`);
-    }
-  }
+  await verifyArchiveSiblings(archiveStore, partDigests, signal);
 
   const primaryProfiles = partDigests[0]!;
   const additionalProfiles = partDigests.length > 1 ? partDigests.slice(1) : undefined;

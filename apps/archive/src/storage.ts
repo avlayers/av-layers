@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import pMap from 'p-map';
 
 interface ArchiveListedObject {
   readonly key: string;
@@ -30,6 +31,22 @@ function isPreconditionConflict(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
   const value = error as { name?: string; Code?: string; $metadata?: { httpStatusCode?: number } };
   return value.$metadata?.httpStatusCode === 412 || value.name === 'PreconditionFailed' || value.Code === 'PreconditionFailed';
+}
+
+const HEAD_CONCURRENCY = 8;
+
+/** Require all siblings before committing the manifest. R2 reports -1 for an omitted length. */
+export async function verifyArchiveSiblings(
+  store: Pick<ArchiveReadStore, 'head'>, targets: readonly (string | { key: string; bytes: number })[], signal?: AbortSignal
+): Promise<void> {
+  await pMap(targets, async target => {
+    const key = typeof target === 'string' ? target : target.key;
+    const head = await store.head(key, signal);
+    if (!head) throw new Error(`Archive sibling missing prior to manifest commit: ${key}`);
+    if (typeof target !== 'string' && head.size !== -1 && head.size !== target.bytes) {
+      throw new Error(`Archive sibling size mismatch prior to manifest commit: ${key}`);
+    }
+  }, { concurrency: HEAD_CONCURRENCY, signal });
 }
 
 /** Write once under `If-None-Match: "*"`; returns `false` when an identical (or semantically equivalent) object already exists. */

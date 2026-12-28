@@ -232,6 +232,10 @@ describe('standalone regional full-grid archive & clean-room restore', () => {
   it('archives complete grid bundle and reproduces arbitrary off-roster coordinates from a disposable copy', async () => {
     const { live, buildId, manifest, sparseCov, fineBytes, nativeBytes } = buildSyntheticRegionalGridFixture();
     const archive = createMemoryArchiveStore();
+    const archiveStore = { ...archive, head: (key: string) => key.endsWith('/manifest.json') ? Promise.resolve(null) : archive.head(key) };
+    await expect(archiveBuildGrid({ liveStore: live, archiveStore, environment: 'production', model: 'wrf-va-1km', buildId }))
+      .rejects.toThrow('sibling missing');
+    expect(archive.raw.has(gridArchiveKey('production', 'wrf-va-1km', buildId))).toBe(false);
     const get = vi.spyOn(live, 'get');
     const gridManifest = await archiveBuildGrid({
       liveStore: live,

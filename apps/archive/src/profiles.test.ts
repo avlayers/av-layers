@@ -308,7 +308,12 @@ describe('native profile donor extraction & benchmark harness', () => {
       liveStore: live, archiveStore: multiStore, environment: 'production', model: 'gfs', buildId, roster: multiRoster,
       rosterHash: 'b'.repeat(64), maxPartUncompressedBytes: 1400, now: () => new Date(0)
     } as const;
-    const multiMan = await extractBuildProfiles(options);
+    for (const size of [0, -2]) {
+      const archiveStore = { ...multiStore, head: async () => ({ size, etag: 'wrong' }) };
+      await expect(extractBuildProfiles({ ...options, archiveStore })).rejects.toThrow('size mismatch');
+      expect([...multiStore.raw.keys()].some(k => k.endsWith('/manifest.json'))).toBe(false);
+    }
+    const multiMan = await extractBuildProfiles({ ...options, archiveStore: { ...multiStore, head: async () => ({ size: -1, etag: 'omitted' }) } });
     const prefix = `profiles/v1/production/gfs/${buildId}/gen-${multiMan.generationHash}`;
     expect([...multiStore.raw.keys()]).toEqual(['profiles.json.zst', 'profiles-part-0001.json.zst',
       'profiles-part-0002.json.zst', 'manifest.json'].map(file => `${prefix}/${file}`));

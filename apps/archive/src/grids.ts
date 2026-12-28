@@ -35,12 +35,11 @@ import {
   samplingCovered
 } from '@av/forecast';
 import { readBuildProvenance, writerBuild, type BuildSource } from './build-reader.js';
-import { putImmutableVerified, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
+import { putImmutableVerified, sha256Hex, verifyArchiveSiblings, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
 const MAX_TERRAIN_ARRAY_BYTES = 256 * 1024 * 1024;
 const MAX_ZSTD_FRAME_OVERHEAD_BYTES = 65_536;
 const MAX_SHARD_COMPRESSED_BYTES = SAMPLE_SHARD_TARGET_BYTES + MAX_ZSTD_FRAME_OVERHEAD_BYTES;
-const HEAD_CONCURRENCY = 8;
 
 const sha256Schema = z.string().regex(/^[a-f0-9]{64}$/);
 const environmentSchema = z.enum(['production', 'staging']);
@@ -371,14 +370,7 @@ export async function archiveBuildGrid(options: ArchiveBuildGridOptions): Promis
     archivedSurfaces.push({ surfaceId: surface.id, shards: surfaceShards });
   }
 
-  // Verify every sibling object exists in bounded batches before committing grid-archive.json last.
-  for (let i = 0; i < committedKeys.length; i += HEAD_CONCURRENCY) {
-    const batch = committedKeys.slice(i, i + HEAD_CONCURRENCY);
-    const heads = await Promise.all(batch.map(key => archiveStore.head(key, signal)));
-    for (let j = 0; j < heads.length; j++) {
-      if (!heads[j]) throw new Error(`Archived grid sibling missing prior to manifest commit: ${batch[j]}`);
-    }
-  }
+  await verifyArchiveSiblings(archiveStore, committedKeys, signal);
 
   const forcingCycle = isForcingCycle(manifest.source.forcingCycle, manifest.cycle) ? manifest.source.forcingCycle : undefined;
   const gridManifest: GridArchiveManifest = gridArchiveManifestSchema.parse({

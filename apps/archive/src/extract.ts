@@ -8,7 +8,7 @@ import { packedChannelCellsFromRange, planSample, planShardedPackedSample, prepa
 import * as z from 'zod';
 import { readBuildProvenance, readShard, readSurfaceMask, writerBuild, type BuildSource } from './build-reader.js';
 import { generationPartKey, readGenerationParts } from './generation-parts.js';
-import { putImmutableVerified, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
+import { putImmutableVerified, sha256Hex, verifyArchiveSiblings, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
 const EXTRACTOR_VERSION = '1';
 const SCHEMA_VERSION = '1';
@@ -411,15 +411,8 @@ export async function extractBuildPoints(options: BuildSource & {
   const descriptorsKey = `${prefix}/descriptors.json`;
   const descRes = await putImmutableVerified(archiveStore, descriptorsKey, descriptorsPayload, 'application/json', signal);
 
-  // Verify sibling existence before committing manifest last.
-  const siblingTargets = [...partDigests, { key: descriptorsKey, bytes: descRes.bytes, sha256: descRes.sha256 }];
-  const heads = await Promise.all(siblingTargets.map(t => archiveStore.head(t.key, signal)));
-  for (let i = 0; i < siblingTargets.length; i++) {
-    const h = heads[i];
-    if (!h || (h.size >= 0 && h.size !== siblingTargets[i]!.bytes)) {
-      throw new Error('Archive sibling verification failed prior to manifest commit');
-    }
-  }
+  const descriptors = { key: descriptorsKey, sha256: descRes.sha256, bytes: descRes.bytes };
+  await verifyArchiveSiblings(archiveStore, [...partDigests, descriptors], signal);
 
   const primaryPoints = partDigests[0]!;
   const additionalPoints = partDigests.length > 1 ? partDigests.slice(1) : undefined;
@@ -443,7 +436,7 @@ export async function extractBuildPoints(options: BuildSource & {
     files: {
       points: primaryPoints,
       ...(additionalPoints ? { additionalPoints } : {}),
-      descriptors: { key: descriptorsKey, sha256: descRes.sha256, bytes: descRes.bytes }
+      descriptors
     }
   });
   await putImmutableVerified(
