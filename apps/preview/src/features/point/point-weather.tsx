@@ -41,7 +41,7 @@ export function pointSky(frame: PointFrame | undefined, stars: HourAssessment | 
     tempC,
     dewPointC: readScalar(frame, 'sfc-dewpoint-c'),
     surfacePressureHpa: profile?.surfacePressureHpa ?? null,
-    warmLayerAloft: (rainMmHr ?? 0) >= RAIN_MIN_MM && hasWarmMeltingLayerAloft(profile?.levels),
+    warmLayerAloft: (rainMmHr ?? 0) >= RAIN_MIN_MM && hasWarmMeltingLayerAloft(profile?.levels, tempC, profile?.modelTerrainM),
     totalCover,
     lowCover,
     midCover,

@@ -10,6 +10,8 @@ const DRY_LIGHTNING_MAX_MM = 0.3;
 const LIGHT_RAIN_MAX_MM = 0.5;
 const LIGHT_SNOW_MAX_MM = 1.0;
 const HEAVY_MM = 2.5;
+const SLOT_PEAK_RAIN_MM = 1.0;
+const SLOT_MASS_RAIN_MM = 1.5;
 
 const CLEAR_PERCENT = 12;
 const FAIR_PERCENT = 35;
@@ -17,7 +19,7 @@ const HIGH_MIN_PERCENT = 50;
 const BROKEN_PERCENT = SKY_COVER_TIERS.broken;
 const OVERCAST_PERCENT = SKY_COVER_TIERS.overcast;
 const SHOWER_CONVECTIVE_MAX_PERCENT = 75;
-const HIGH_LOW_MAX_PERCENT = 25;
+export const HIGH_LOW_MAX_PERCENT = 25;
 const HIGH_MID_MAX_PERCENT = 28;
 const SNOW_C = 1;
 
@@ -91,24 +93,33 @@ export interface SkySampleInput {
 const fin = (v: number | null | undefined): number | null =>
   v != null && Number.isFinite(v) ? v : null;
 
-/** Detects a moist (`>= 80%` cloud RH) `> +0.5 °C` melting nose within `3.5 km` above a `<= -0.5 °C` sub-freezing lower level. */
-export function hasWarmMeltingLayerAloft(levels: readonly SkyProfileLevel[] | null | undefined): boolean {
+/** Detects a moist (`>= 80%` cloud RH) `> +0.5 °C` melting nose within `3.5 km` above a `<= -0.5 °C` sub-freezing surface or lower level. */
+export function hasWarmMeltingLayerAloft(
+  levels: readonly SkyProfileLevel[] | null | undefined,
+  surfaceTempC?: number | null,
+  modelTerrainM?: number | null,
+): boolean {
   if (!levels?.length) return false;
-  let coldFloorM: number | null = null;
-  for (const level of levels) {
-    const z = fin(level.heightM), t = fin(level.temperatureC);
-    if (z === null || t === null) continue;
-    if (t <= -0.5 && (coldFloorM === null || z < coldFloorM)) coldFloorM = z;
-    if (coldFloorM !== null && z > coldFloorM && z <= coldFloorM + 3500 && t > 0.5) {
-      const td = fin(level.dewPointC);
-      if (td === null || effectiveCloudHumidityPercent(t, Math.min(t, td)) >= 80) return true;
+  const terrainM = fin(modelTerrainM), sfcCold = (fin(surfaceTempC) ?? 0) <= -0.5, inclusive = terrainM === null && sfcCold;
+  let floorM: number | null = terrainM !== null && sfcCold ? terrainM : null;
+  for (const l of levels) {
+    const z = fin(l.heightM), t = fin(l.temperatureC);
+    if (z !== null && t !== null && (terrainM === null || z > terrainM) && (inclusive || t <= -0.5) && (floorM === null || z < floorM)) floorM = z;
+  }
+  if (floorM !== null) {
+    for (const l of levels) {
+      const z = fin(l.heightM), t = fin(l.temperatureC);
+      if (z !== null && t !== null && t > 0.5 && (inclusive ? z >= floorM : z > floorM) && z <= floorM + 3500) {
+        const td = fin(l.dewPointC);
+        if (td === null || effectiveCloudHumidityPercent(t, Math.min(t, td)) >= 80) return true;
+      }
     }
   }
   return false;
 }
 
 /**
- * Single-owner check for whether significant total cloud (`>= 35%`) resides above the soaring/mid domain
+ * Single-owner check for whether significant total cloud (`>= 50%`) resides above the soaring/mid domain
  * without convective Cu/OD, substantial low/mid fractions, or moist mixed-phase liquid/ice decks below.
  */
 export function isProfileHighCloudOnly(input: {
@@ -203,7 +214,7 @@ function isHighCloudSky(input: Pick<SkySampleInput, 'totalCover' | 'lowCover' | 
   if (input.lowOrOd || total === null || total < HIGH_MIN_PERCENT) return false;
   if (low !== null && low >= HIGH_LOW_MAX_PERCENT) return false;
   if (mid !== null && mid >= HIGH_MID_MAX_PERCENT) return false;
-  if (input.highCloudOnly) return true;
+  if (input.highCloudOnly !== undefined) return input.highCloudOnly;
   return high !== null && high >= HIGH_MIN_PERCENT && low !== null;
 }
 
@@ -279,13 +290,14 @@ export function classifySlotSky(samples: readonly (SkySampleInput | null)[]): Sk
   const wet = loaded.filter(s => (s.rainMmHr ?? 0) >= RAIN_MIN_MM);
   const covers = loaded.flatMap(s => s.totalCover ?? []);
   const meanCover = meanOf(covers);
-  if (wet.length && wet.length * 3 >= loaded.length) {
-    const showery = wet.some(s => s.showery) || (wet.length < loaded.length && meanCover !== null && meanCover < OVERCAST_PERCENT);
-    const partial = isPartialCover(meanCover, showery) || (wet.length < loaded.length && meanCover !== null && meanCover < OVERCAST_PERCENT);
-    let totalMass = 0, snowMass = 0, sleetMass = 0;
+  const totalMass = wet.reduce((a, s) => a + s.rainMmHr!, 0);
+  if (wet.length && (wet.length * 3 >= loaded.length || totalMass >= SLOT_MASS_RAIN_MM || wet.some(s => s.rainMmHr! >= SLOT_PEAK_RAIN_MM))) {
+    const intermittent = wet.length < loaded.length && meanCover !== null && meanCover < OVERCAST_PERCENT;
+    const showery = wet.some(s => s.showery) || intermittent;
+    const partial = isPartialCover(meanCover, showery) || intermittent;
+    let snowMass = 0, sleetMass = 0;
     for (const s of wet) {
       const m = s.rainMmHr!;
-      totalMass += m;
       const ph = precipPhase(s.tempC, s.dewPointC, s.surfacePressureHpa, s.warmLayerAloft);
       if (ph === 'snow') snowMass += m;
       else if (ph === 'sleet') sleetMass += m;
