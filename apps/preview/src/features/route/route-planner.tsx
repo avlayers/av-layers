@@ -82,22 +82,28 @@ interface Edits {
 }
 
 const originCoordKey = (pt?: Turnpoint) => pt ? `${pt.lat.toFixed(4)},${pt.lon.toFixed(4)}|${pt.launchAltM ?? ''}` : '';
-const legSpeedsFromBriefing = (pts: readonly Turnpoint[], b: RouteBriefing) =>
-  b.routeSpeedMode === 'ground' && b.routeLegSpeeds?.length === pts.length - 1 ? b.routeLegSpeeds.map(v => Math.max(0.5, v / 3.6)) : null;
-const dwellFromBriefing = (b: RouteBriefing) =>
-  b.routeSpeedMode === 'ground' && (b.routeLaunchDwellS ?? 0) > 0 ? Math.round(b.routeLaunchDwellS!) : 0;
+const sitePoint = (s: { readonly lat: number; readonly lon: number; readonly name?: string | null; readonly altitude?: number | null }): Turnpoint => ({
+  lat: s.lat, lon: s.lon,
+  ...(s.name ? { name: s.name } : {}),
+  ...(s.altitude != null && Number.isFinite(s.altitude) ? { launchAltM: s.altitude } : {})
+});
+const parseSchedule = (pts: readonly Turnpoint[], b: RouteBriefing, fallbackRun: string | null) => {
+  const legs = b.routeSpeedMode === 'ground' && b.routeLegSpeeds?.length === pts.length - 1 ? b.routeLegSpeeds.map(v => Math.max(0.5, v / 3.6)) : null;
+  const dwell = b.routeSpeedMode === 'ground' && (b.routeLaunchDwellS ?? 0) > 0 ? Math.round(b.routeLaunchDwellS!) : 0;
+  return { legs, dwell, buildId: b.routeScheduleBuildId ?? (legs || dwell ? fallbackRun : null) };
+};
 
 /** Opens the planner on `points` (at least two), drawing the route on the map and its strip into `host.root`. */
 function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fresh = false, briefing: RouteBriefing = {}, edits?: Edits, autoSuggestOnOpen = false): RoutePlanner & { edits(): Edits; seed(points: readonly Turnpoint[], asEdit?: boolean): void } {
   const { view } = host.store;
   const points = signal<readonly Turnpoint[]>(initial), speedKmh = signal(briefing.routeSpeed ?? readSpeed()), speedMode = signal<SpeedMode>(briefing.routeSpeed != null ? (briefing.routeSpeedMode ?? 'air') : readSpeedMode()), selected = signal<number | null>(null);
-  const initLegs = legSpeedsFromBriefing(initial, briefing), initDwell = dwellFromBriefing(briefing);
-  const scheduledLegSpeedsMps = signal<readonly number[] | null>(initLegs);
-  const scheduledLaunchDwellS = signal<number>(initDwell);
-  const scheduledBuildId = signal<string | null>(briefing.routeScheduleBuildId ?? (initLegs || initDwell ? view.intent.peek().requestedRun ?? null : null));
+  const initSched = parseSchedule(initial, briefing, view.intent.peek().requestedRun ?? null);
+  const scheduledLegSpeedsMps = signal<readonly number[] | null>(initSched.legs);
+  const scheduledLaunchDwellS = signal<number>(initSched.dwell);
+  const scheduledBuildId = signal<string | null>(initSched.buildId);
   const firstRun = signal(edits?.firstRun ?? (fresh && readStored(EDITED_KEY) !== '1'));
   const drawing = signal(false), adding = signal(false), profile = signal<RouteProfile | null>(null), loading = signal(false);
-  const estimate = signal<RouteEstimateResponse | null>(null), suggesting = signal(false), explicitSuggesting = signal(false), suggestedMode = signal<XcRouteMode | null>(null);
+  const estimate = signal<RouteEstimateResponse | null>(null), suggesting = signal(false), suggestedMode = signal<XcRouteMode | null>(null);
   const suggestEnabled = signal(autoSuggestOnOpen);
   // Automatic route selection on open is held: background estimates populate SuggestBar pills without mutating the pilot's route or clock.
   let pendingAutoApply = false, pendingExplicitHint = false;
@@ -120,10 +126,9 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const undo = edits?.undo ?? [], canUndo = signal(undo.length > 0);
   let forecast = new RouteForecast(host.api);
   // Narrow reads: a pan rewrites the forecast state's map centre, which must not reload the profile.
-  const expired = computed(() => view.forecast.value.expired);
-  const build = computed(() => expired.value ? null : view.forecast.value.build), frame = computed(() => view.forecast.value.selectedFrame);
+  const build = computed(() => view.forecast.value.expired ? null : view.forecast.value.build), frame = computed(() => view.forecast.value.selectedFrame);
   const waveAvailable = computed(() => { const b = build.value; return !!b && hasNativeProfiles(b); });
-  // Anchor route time formatting to the route start coordinate's TZ rather than map.getCenter().
+  // Anchor route time formatting to the route start coordinate's time zone.
   const zoneLoaded = signal(0);
   let disposed = false;
   void host.zoneReady?.then(() => { if (!disposed) zoneLoaded.value++; });
@@ -137,11 +142,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     return { timeZone: view.forecast.value.timeZone, fallback: view.forecast.value.timeZoneFallback ?? false };
   });
   const timeZone = computed(() => routeZone.value.timeZone);
-  const timeZoneFallback = computed(() => routeZone.value.fallback);
   const unitSystem = computed<DisplayUnits>(() => view.intent.value.units);
-  const chartTheme = computed(() => view.intent.value.windgramTheme);
   const xcPolar = computed(() => view.intent.value.xcPolar ?? 'pg-sport');
-  const airspaceShown = computed(() => AIRSPACE_TAG !== '' && view.intent.value.airspaceVisible);
   const runFrames = computed(() => {
     const pinned = build.value;
     return pinned ? renderedFrames(pinned.manifest).flatMap(item => item.id ? [{ id: item.id, validMs: Date.parse(item.validTime), stepMs: frameStepMs(pinned.manifest, item) }] : []) : [];
@@ -156,7 +158,6 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const flown = computed(() => startMs.value === null ? null : departure(runFrames.value, startMs.value, timeZone.value));
   const start = computed(() => flown.value?.covered ? flown.value.frame : null);
   const departureMs = computed(() => flown.value?.covered ? flown.value.ms : null);
-  const outOfHorizon = computed(() => flown.value && !flown.value.covered ? { askedMs: flown.value.askedMs, suggested: flown.value.suggested } : null);
   // A linked departure stays fixed until the pilot selects another start.
   let followedMs: number | null = null, shownMs = msOf(frame.peek()), shownBuild = build.peek()?.manifest.buildId, shownRequested = briefing.validTime ?? view.intent.peek().requestedTime;
   // The first turnpoint sets daylight and XC suggestion origin identity.
@@ -195,6 +196,13 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const p = profile.value;
     return p && !p.pending ? flightScore(p, p, p.speedMps, p.speedMode ?? 'air') : null;
   });
+  const withChip = (list: ReturnType<typeof flightScore>['chip'][], idx: number, chip: ReturnType<typeof flightScore>['chip']) => {
+    const prev = list[idx];
+    if (idx < 0 || (prev && prev.condition === chip.condition && prev.hazard === chip.hazard)) return null;
+    const copy = list.slice();
+    copy[idx] = chip;
+    return copy;
+  };
   const shownHourConditions = computed(() => {
     const hs = hourScores.value;
     if (!hs || hs.run !== hourRun.value) return null;
@@ -202,14 +210,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     if (!s || !p || !current.value) return hs.conditions;
     const own = profileStart(runFrames.value, hs.run.key.split(','), p.startMs);
     const warned = warnedParentByFrame(p.samples, p.parent);
-    let next: ReturnType<typeof flightScore>['chip'][] | null = null;
-    if (own >= 0) {
-      const prev = hs.conditions[own];
-      if (!prev || prev.condition !== s.chip.condition || prev.hazard !== s.chip.hazard) {
-        next = hs.conditions.slice();
-        next[own] = s.chip;
-      }
-    }
+    let next = withChip(hs.conditions, own, s.chip);
     if (warned.size) {
       for (let i = 0; i < hs.conditions.length; i++) {
         if (i === own) continue;
@@ -242,8 +243,6 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const at = departureMs.value;
     return at !== null && !!departure(runFrames.value, at + deltaMin * 60_000, timeZone.value)?.covered;
   };
-  const canStepEarlier = computed(() => canStep(-15));
-  const canStepLater = computed(() => canStep(15));
   const sensitivity = computed(() => {
     // Re-evaluate synchronously as background hour packs settle, without issuing any network requests.
     void hourScores.value;
@@ -280,36 +279,29 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   }
 
   function resetEstimateData(): void {
-    estimate.value = null;
-    estimateOriginKey = null;
-    settledQueryKey = null;
-    suggestedMode.value = null;
+    estimateOriginKey = settledQueryKey = estimate.value = suggestedMode.value = null;
   }
 
   function clearStaleEstimate(): void {
     estimateCtrl?.abort();
     resetEstimateData();
     suggesting.value = false;
-    explicitSuggesting.value = false;
   }
 
   function clearSchedule(): void {
-    scheduledLegSpeedsMps.value = null;
+    scheduledLegSpeedsMps.value = scheduledBuildId.value = suggestedMode.value = null;
     scheduledLaunchDwellS.value = 0;
-    scheduledBuildId.value = null;
-    suggestedMode.value = null;
   }
 
-  const baseUndo = (): UndoSnapshot => ({
-    points: points.peek(),
-    scheduledLegSpeedsMps: scheduledLegSpeedsMps.peek(),
-    scheduledLaunchDwellS: scheduledLaunchDwellS.peek(),
-    scheduledBuildId: scheduledBuildId.peek(),
-    suggestedMode: suggestedMode.peek()
-  });
-
-  function pushUndo(snap: UndoSnapshot): void {
-    undo.push(snap);
+  function pushUndo(extra?: Partial<UndoSnapshot>): void {
+    undo.push({
+      points: points.peek(),
+      scheduledLegSpeedsMps: scheduledLegSpeedsMps.peek(),
+      scheduledLaunchDwellS: scheduledLaunchDwellS.peek(),
+      scheduledBuildId: scheduledBuildId.peek(),
+      suggestedMode: suggestedMode.peek(),
+      ...extra
+    });
     if (undo.length > STEPS) undo.shift();
     canUndo.value = true;
   }
@@ -319,7 +311,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const kept = next.slice(0, MAX_TURNPOINTS);
     if ((cumulativeM(kept).at(-1) ?? 0) > MAX_ROUTE_M) { host.hint('Routes stop at 500 km'); editor.setPoints(points.value); return; }
     const originMoved = originCoordKey(kept[0]) !== originCoordKey(points.peek()[0]);
-    pushUndo(baseUndo());
+    pushUndo();
     if (!seed) {
       pendingAutoApply = false;
       clearSchedule();
@@ -331,6 +323,11 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     host.changed(edited);
   }
 
+  const raiseFromPeek = () => {
+    if (sheet.peek() !== 'peek') return;
+    const saved = readSheet();
+    actions.sheet(saved === 'peek' ? 'half' : saved);
+  };
   let applyingSuggestion = false;
   let unpackRoute: typeof import('../xc/xc-install').unpackSuggestedRoute | null = null;
   function applySuggested(route: SuggestedXcRoute): void {
@@ -344,7 +341,6 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       return;
     }
     pushUndo({
-      ...baseUndo(),
       speedKmh: speedKmh.peek(),
       speedMode: speedMode.peek(),
       xcPolar: xcPolar.peek(),
@@ -369,6 +365,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     } finally {
       applyingSuggestion = false;
     }
+    raiseFromPeek();
     fitRoute(host.map, nextPts);
     host.changed(true);
   }
@@ -445,8 +442,10 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       writeStored(SHEET_KEY, next);
     },
     mode(next: RouteMode) {
+      const openNow = sheet.peek() !== 'peek', same = mode.peek() === next;
       mode.value = next;
-      if (next === 'wave' && sheet.peek() === 'peek') { sheet.value = 'half'; stepped = null; writeStored(SHEET_KEY, 'half'); }
+      if (!openNow) raiseFromPeek();
+      else if (same) actions.sheet('peek');
     },
     speed(kmh: number) {
       pendingAutoApply = false;
@@ -525,7 +524,6 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     suggestNow() {
       pendingAutoApply = true;
       pendingExplicitHint = true;
-      explicitSuggesting.value = true;
       suggestEnabled.value = true;
       suggestTrigger.value++;
     },
@@ -562,25 +560,25 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const lineValues = p.pending ? p.values : applyHazardSpans(p.samples, p.values, length, p.hazardSpans);
     const climb = conditionRuns(p.samples, lineValues.map((value, i) => segmentColour(value, condition(value, ground[i]!))), length);
     const hazard = hazardRuns(p.samples, p.values, length, p.hazardSpans, p.parent);
-    const line = (start: number, end: number) => ({ type: 'LineString' as const, coordinates: pathBetween(p.points, p.cumulative, start, end) });
+    const lineFeat = (s: number, e: number, properties: GeoJSON.GeoJsonProperties): GeoJSON.Feature => ({
+      type: 'Feature', properties, geometry: { type: 'LineString', coordinates: pathBetween(p.points, p.cumulative, s, e) }
+    });
+    const ptFeat = (lon: number, lat: number, properties: GeoJSON.GeoJsonProperties): GeoJSON.Feature => ({
+      type: 'Feature', properties, geometry: { type: 'Point', coordinates: [lon, lat] }
+    });
     const features: GeoJSON.Feature[] = [
-      ...climb.flatMap(([start, end, colour]) => colour === 'none' ? [] : [{ type: 'Feature' as const, properties: { colour, dash: colour === CONDITION_COLOUR.nolift }, geometry: line(start, end) }]),
-      ...hazard.map(([start, end]) => ({ type: 'Feature' as const, properties: { dash: true, over: true }, geometry: line(start, end) }))
+      ...climb.flatMap(([start, end, colour]) => colour === 'none' ? [] : [lineFeat(start, end, { colour, dash: colour === CONDITION_COLOUR.nolift })]),
+      ...hazard.map(([start, end]) => lineFeat(start, end, { dash: true, over: true }))
     ];
     p.legs.forEach((leg, i) => {
-      // Calm legs stay bare; the arrow shows where the wind blows, the figure its speed.
       if (leg.towardDeg === null || leg.speedMps === null || leg.speedMps < CALM_MPS) return;
       const at = pointAlong(p.points, p.cumulative, p.cumulative[i]! + (p.cumulative[i + 1]! - p.cumulative[i]!) / 4);
-      features.push({
-        type: 'Feature', geometry: { type: 'Point', coordinates: [at.lon, at.lat] },
-        properties: { ...windMarkPlacement(p.points[i]!, p.points[i + 1]!, leg.towardDeg), label: `${displayedWindSpeed(leg.speedMps, units) ?? 0} ${windSpeedUnitLabel(units)}` }
-      });
+      features.push(ptFeat(at.lon, at.lat, { ...windMarkPlacement(p.points[i]!, p.points[i + 1]!, leg.towardDeg), label: `${displayedWindSpeed(leg.speedMps, units) ?? 0} ${windSpeedUnitLabel(units)}` }));
     });
-    // Barbs at the samples, every few where they crowd; the map thins them further as it zooms out.
     p.samples.forEach((sample, i) => {
       const value = p.values[i], kt = value?.windMps == null ? NaN : quantizedBarbSpeed(value.windMps * KNOTS_PER_MPS), south = sample.lat < 0;
       if (!value || value.windFromDeg === null || !(kt > 0)) return;
-      features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [sample.lon, sample.lat] }, properties: { barb: barbImage(kt, south), kt, south, from: value.windFromDeg } });
+      features.push(ptFeat(sample.lon, sample.lat, { barb: barbImage(kt, south), kt, south, from: value.windFromDeg }));
     });
     editor.setReading(features);
   });
@@ -745,15 +743,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       const hs = hourScores.peek(), run = hourRun.peek();
       if (hs && hs.run === run) {
         const own = profileStart(runFrames.peek(), run.key.split(','), updated.startMs);
-        if (own >= 0) {
-          const chip = flightScore(updated, updated, updated.speedMps, updated.speedMode ?? 'air').chip;
-          const prev = hs.conditions[own];
-          if (!prev || prev.condition !== chip.condition || prev.hazard !== chip.hazard) {
-            const conditions = hs.conditions.slice();
-            conditions[own] = chip;
-            hourScores.value = { ...hs, conditions };
-          }
-        }
+        const conditions = withChip(hs.conditions, own, flightScore(updated, updated, updated.speedMps, updated.speedMode ?? 'air').chip);
+        if (conditions) hourScores.value = { ...hs, conditions };
       }
     }
   }
@@ -808,7 +799,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       estimateOriginKey = reqOriginKey;
       settledQueryKey = reqQueryKey;
       estimate.value = res;
-      suggesting.value = explicitSuggesting.value = false;
+      suggesting.value = false;
       const autoNow = pendingAutoApply, explicitNow = pendingExplicitHint;
       pendingAutoApply = pendingExplicitHint = false;
       if (autoNow) {
@@ -825,23 +816,22 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     });
   });
 
-  const offlineSupported = packsSupported();
   const Strip = () => {
-    const offline = routeOffline.value;
+    const offline = routeOffline.value, intent = view.intent.value;
     return (
       <RouteStrip
         points={points.value} profile={profile.value} verdict={score.value?.shown ?? null} current={current.value} taskBlocked={taskBlocked.value} loading={loading.value} speedKmh={speedKmh.value} speedMode={activeSchedule.value.mode} sheet={sheet.value}
-        units={unitSystem.value} theme={chartTheme.value} airspace={airspaceShown.value} timeZone={timeZone.value} timeZoneFallback={timeZoneFallback.value}
+        units={unitSystem.value} theme={intent.windgramTheme} airspace={AIRSPACE_TAG !== '' && intent.airspaceVisible} timeZone={timeZone.value} timeZoneFallback={routeZone.value.fallback}
         drawing={drawing.value} adding={adding.value} firstRun={firstRun.value} canUndo={canUndo.value} actions={actions}
-        estimate={estimate.value} suggesting={suggesting.value} showSuggestBar={Boolean(estimate.value?.routes.length) || explicitSuggesting.value} suggestedMode={suggestedMode.value} xcPolar={xcPolar.value}
+        estimate={estimate.value} suggesting={suggesting.value} showSuggestBar={Boolean(estimate.value?.routes.length || suggesting.value)} suggestedMode={suggestedMode.value} xcPolar={xcPolar.value}
         taskHeights={taskGround.value?.points === points.value ? taskGround.value.turnpointGround : undefined}
         hours={hours.value} selectedFrame={msOf(start.value) === departureMs.value ? start.value : null} hourConditions={shownHourConditions.value}
-        sensitivity={sensitivity.value} canStepEarlier={canStepEarlier.value} canStepLater={canStepLater.value}
-        hoursStale={!current.value || loading.value} expired={expired.value}
-        outOfHorizon={outOfHorizon.value}
+        sensitivity={sensitivity.value} canStepEarlier={canStep(-15)} canStepLater={canStep(15)}
+        hoursStale={!current.value || loading.value} expired={view.forecast.value.expired}
+        outOfHorizon={flown.value && !flown.value.covered ? flown.value : null}
         mode={waveAvailable.value ? mode.value : 'xc'} waveAvailable={waveAvailable.value}
         wave={waveAvailable.value ? { build: build.value, frameId: frame.value ?? start.value, baseUrl: apiBaseUrl } : undefined}
-        offline={offline} offlineSupported={offlineSupported} packable={routePackBounds(points.value) !== null}
+        offline={offline} offlineSupported={packsSupported()} packable={routePackBounds(points.value) !== null}
         offlinePack={offline ? packStates.value.get(ROUTE_PACK) ?? null : null} failed={failed.value} stepHours={stepHours.value}
       />
     );
@@ -858,18 +848,23 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const shown = () => { if (document.visibilityState === 'visible' && navigator.onLine !== false) retryMissing(); };
   document.addEventListener('visibilitychange', shown);
 
+  const resetPoints = (next: readonly Turnpoint[], clearFirstRun: boolean) => {
+    if (next.length < 2) return;
+    const originMoved = originCoordKey(next[0]) !== originCoordKey(points.peek()[0]);
+    pendingAutoApply = false;
+    undo.length = 0; canUndo.value = false;
+    if (clearFirstRun) firstRun.value = false;
+    clearSchedule();
+    if (originMoved) clearStaleEstimate();
+    editor.select(null);
+    points.value = next;
+  };
   return {
     points: () => points.value,
     edits: () => ({ undo, sheet: stepped ?? sheet.peek(), firstRun: firstRun.peek() }),
     seed(next, asEdit = false) {
-      if (asEdit) { commit(next, true, true); return; }
-      if (next.length < 2) return;
-      const originMoved = originCoordKey(next[0]) !== originCoordKey(points.peek()[0]);
-      undo.length = 0; canUndo.value = false;
-      clearSchedule();
-      if (originMoved) clearStaleEstimate();
-      editor.select(null);
-      points.value = next;
+      if (asEdit) commit(next, true, true);
+      else resetPoints(next, false);
     },
     briefing: () => {
       const at = startMs.peek(), spd = speedKmh.peek(), sched = activeSchedule.peek(), sBuild = scheduledBuildId.peek();
@@ -891,27 +886,16 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         speedKmh.value = briefing.routeSpeed;
         speedMode.value = briefing.routeSpeedMode ?? 'air';
       }
-      const legs = legSpeedsFromBriefing(points.peek(), briefing), dwell = dwellFromBriefing(briefing);
-      scheduledLegSpeedsMps.value = legs;
-      scheduledLaunchDwellS.value = dwell;
-      scheduledBuildId.value = briefing.routeScheduleBuildId ?? (legs || dwell ? view.intent.peek().requestedRun ?? null : null);
+      const sched = parseSchedule(points.peek(), briefing, view.intent.peek().requestedRun ?? null);
+      scheduledLegSpeedsMps.value = sched.legs;
+      scheduledLaunchDwellS.value = sched.dwell;
+      scheduledBuildId.value = sched.buildId;
     },
     add(point) {
       if (points.value.length >= MAX_TURNPOINTS) { full(); return; }
       commit([...points.value, point]);
     },
-    replace(next) {
-      if (next.length < 2) return;
-      const originMoved = originCoordKey(next[0]) !== originCoordKey(points.peek()[0]);
-      pendingAutoApply = false;
-      clearSchedule();
-      if (originMoved) clearStaleEstimate();
-      // A link or Back: undo never reaches into another history entry.
-      undo.length = 0; canUndo.value = false;
-      firstRun.value = false;
-      editor.select(null);
-      points.value = next;
-    },
+    replace(next) { resetPoints(next, true); },
     edit: next => commit(next),
     escape() {
       if (editor.cancel()) return true;
@@ -926,7 +910,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     },
     update: viewState => editor.update(viewState),
     clear() {
-      if (!expired.peek()) return;
+      if (!view.forecast.peek().expired) return;
       forecast.dispose();
       forecast = new RouteForecast(host.api);
       hourScores.value = null;
@@ -971,11 +955,7 @@ function atLaunch(map: Map, line: readonly Turnpoint[], launch: (at: Turnpoint, 
   const site = radiusM > 0 ? launch(middle, radiusM) : null;
   if (!site) return null;
   const [a, b] = [line[0]!, line[1]!], toward = site.lon > middle.lon ? -1 : 1, dLon = Math.abs(b.lon - a.lon) * toward;
-  return [{
-    lat: site.lat, lon: site.lon,
-    ...(site.name ? { name: site.name } : {}),
-    ...(site.altitude !== undefined && Number.isFinite(site.altitude) ? { launchAltM: site.altitude } : {})
-  }, shortened(site, { lat: site.lat + (b.lat - a.lat), lon: site.lon + dLon })];
+  return [sitePoint(site), shortened(site, { lat: site.lat + (b.lat - a.lat), lon: site.lon + dLon })];
 }
 
 /** `to`, or the point toward it at most `FIRST_LEG_MAX_M` from `from`, so a zoomed-out map opens a short leg. */
@@ -1052,7 +1032,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     if (push) ops.writeUrl('push');
     if (!given) {
       // Zoomed in on a hill, there's no room for a cross-country line: the map steps out, and the line is placed
-      // where it lands once the ease ends, so it grows with the map rather than moving.
+      // where it lands once the ease ends, so it grows in place with the map.
       const [left, right] = [0, map.getContainer().clientWidth].map(x => map.unproject([x, 0])), widthM = distanceM({ lat: left!.lat, lon: left!.lng }, { lat: right!.lat, lon: right!.lng });
       const scale = widthM > 0 && widthM < MIN_VIEW_M ? OPEN_VIEW_M / widthM : 1;
       if (scale > 1) map.easeTo({ zoom: map.getZoom() - Math.log2(scale), bearing: 0, pitch: 0, duration: 450 });
@@ -1111,11 +1091,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     fromPoint(at) {
       const map = ctx.live.map;
       if (!map) return;
-      const point: Turnpoint = {
-        lat: at.lat, lon: at.lon,
-        ...(at.name ? { name: at.name } : {}),
-        ...(at.altitude !== undefined && Number.isFinite(at.altitude) ? { launchAltM: at.altitude } : {})
-      };
+      const point = sitePoint(at);
       if (planner && inView(map, planner.points())) { planner.add(point); return; }
       if (!planner && suspended && inView(map, suspended.points)) {
         const draft = suspended;
@@ -1151,15 +1127,9 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       if (encoded === encodedNow) { planner?.restoreBriefing(briefing); return; }
       if (encoded === null) { close(); return; }
       if (encoded === suspended?.encoded) {
-        const mergedBriefing: RouteBriefing = {
-          ...suspended.briefing,
-          ...briefing,
-          ...(briefing.routeSpeed != null ? {
-            routeSpeedMode: briefing.routeSpeedMode ?? 'air',
-            routeLegSpeeds: briefing.routeLegSpeeds ?? null,
-            routeLaunchDwellS: briefing.routeLaunchDwellS ?? null
-          } : {})
-        };
+        const mergedBriefing: RouteBriefing = briefing.routeSpeed != null
+          ? { ...suspended.briefing, routeSpeedMode: 'air', routeLegSpeeds: null, routeLaunchDwellS: null, ...briefing }
+          : { ...suspended.briefing, ...briefing };
         open(suspended.points, { fit, briefing: mergedBriefing, edits: suspended.edits, push });
         return;
       }
@@ -1188,13 +1158,17 @@ function publishStripHeight(root: HTMLElement): () => void {
 /** How long a route opened from a link keeps refitting while the strip fills in. */
 const SETTLE_MS = 4000;
 
+function routePad(map: Map) {
+  const box = map.getContainer().getBoundingClientRect(), f = freeArea(map);
+  return { box, top: f.top + 40, left: f.left + 40, bottom: Math.max(60, box.height - f.bottom + 24), right: Math.max(72, box.width - f.right + 40) };
+}
+
 /** Whether every turnpoint of `points` already sits inside the padded free area. */
 function inFreeArea(map: Map, points: readonly Turnpoint[]): boolean {
   if (!inView(map, points)) return false;
-  const box = map.getContainer().getBoundingClientRect(), free = freeArea(map);
-  const left = free.left + 40, top = free.top + 40, right = Math.min(free.right - 40, box.width - 72), bottom = Math.min(free.bottom - 24, box.height - 60);
-  if (left >= right || top >= bottom) return false;
-  return points.every(point => {
+  const { box, left, top, right: padR, bottom: padB } = routePad(map);
+  const right = box.width - padR, bottom = box.height - padB;
+  return left < right && top < bottom && points.every(point => {
     const p = map.project([point.lon, point.lat]);
     return p.x >= left && p.x <= right && p.y >= top && p.y <= bottom;
   });
@@ -1227,10 +1201,9 @@ function fitSettled(map: Map, points: readonly Turnpoint[], host: HTMLElement, h
 function fitRoute(map: Map, points: readonly Turnpoint[], maxZoom = 12): void {
   if (points.length < 2) return;
   const lats = points.map(p => p.lat), lons = unwrapped(points).map(p => p.lon);
-  const box = map.getContainer().getBoundingClientRect(), free = freeArea(map);
+  const { top, bottom, left, right } = routePad(map);
   map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], {
-    padding: { top: free.top + 40, bottom: Math.max(60, box.height - free.bottom + 24), left: free.left + 40, right: Math.max(72, box.width - free.right + 40) },
-    maxZoom, duration: 0
+    padding: { top, bottom, left, right }, maxZoom, duration: 0
   });
 }
 

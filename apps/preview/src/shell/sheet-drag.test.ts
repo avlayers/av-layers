@@ -102,4 +102,25 @@ describe('attachSheetDrag', () => {
     expect(onStep).not.toHaveBeenCalled();
     offDisabled();
   });
+
+  it('steps upward on a mouse drag from peek and swallows the trailing synthetic click on the grip button', () => {
+    const onStep = vi.fn();
+    const onGripClick = vi.fn();
+    grip.addEventListener('click', onGripClick);
+    const off = attachSheetDrag(sheet, {
+      handleSelector: '.sh-grip',
+      canStepUp: () => true,
+      canStepDown: () => false,
+      onStep
+    });
+    fire(grip, 'pointerdown', 320, { pointerType: 'mouse' });
+    fire(grip, 'pointermove', 236, { pointerType: 'mouse' });
+    fire(grip, 'pointerup', 236, { pointerType: 'mouse' });
+    expect(onStep).toHaveBeenCalledExactlyOnceWith('up', 1);
+
+    const ghostClick = new win.Event('click', { bubbles: true, cancelable: true });
+    grip.dispatchEvent(ghostClick as unknown as Event);
+    expect(onGripClick).not.toHaveBeenCalled();
+    off();
+  });
 });

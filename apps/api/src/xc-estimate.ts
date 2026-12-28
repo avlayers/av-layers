@@ -8,9 +8,11 @@ import {
   type RouteEstimateResponse, type XcQueryMode
 } from '@av/contracts/xc-route';
 import { solarPosition } from '@av/solar';
+import { LRUCache } from 'lru-cache';
 import {
-  buildMapDataXcLattice, resolveXcPolar, runBounded, selectSolarDayFrames, suggestXcRoutes,
-  type ChunkSpan, type MapDataChunkProvider, type XcFrameMeta
+  AIRSPACE_TILE_ZOOM, airspaceTilesAround, buildMapDataXcLattice, createXcAirspaceIndex, decodeAirspaceMvtTile,
+  resolveXcPolar, runBounded, selectSolarDayFrames, suggestXcRoutes,
+  type ChunkSpan, type DecodedAirspaceTile, type MapDataChunkProvider, type XcAirspaceIndex, type XcFrameMeta
 } from '@av/xc';
 import { cached, canonicalRequest, finish, taggedJson } from './http';
 import { fail } from './problem';
@@ -22,6 +24,44 @@ const FRAME_CONCURRENCY = 2, FIELD_CONCURRENCY = 2, BATCH_CONCURRENCY = 2;
 const MAX_BATCH_GAP_BYTES = 64 * 1024, ESTIMATE_DEADLINE_MS = 12_000;
 const BARE_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const STRICT_ISO_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+const airIdxCache = new LRUCache<string, ReadonlySet<number>>({ max: 4 });
+const airTileCache = new LRUCache<string, DecodedAirspaceTile>({ max: 128 });
+
+async function loadWindowAirspace(rawUrl: string | undefined, lat: number, lon: number, radiusM: number, signal: AbortSignal): Promise<XcAirspaceIndex | undefined> {
+  if (!rawUrl) return undefined;
+  const base = rawUrl.replace(/\/+$/, '');
+  let present = airIdxCache.get(base);
+  if (!present) {
+    try {
+      const res = await fetch(`${base}/tiles.json`, { signal });
+      if (!res.ok || !res.body) return undefined;
+      const arr: unknown = JSON.parse(new TextDecoder().decode(await readBoundedStream(res.body, 512 * 1024, undefined, { signal })));
+      if (!Array.isArray(arr)) return undefined;
+      present = new Set(arr.filter((k): k is number => typeof k === 'number' && Number.isInteger(k) && k >= 0));
+      airIdxCache.set(base, present);
+    } catch { return undefined; }
+  }
+  const wanted = airspaceTilesAround(lat, lon, radiusM).filter(t => present.has(t.key));
+  if (!wanted.length) return undefined;
+  const tiles = new Map<number, DecodedAirspaceTile>(), miss: typeof wanted = [];
+  for (const t of wanted) {
+    const hit = airTileCache.get(`${base}:${t.key}`);
+    if (hit) tiles.set(t.key, hit); else miss.push(t);
+  }
+  if (miss.length) {
+    await runBounded(miss, 4, signal, async (t, sig) => {
+      try {
+        const res = await fetch(`${base}/${AIRSPACE_TILE_ZOOM}/${t.x}/${t.y}.pbf`, { signal: sig });
+        if (!res.ok || !res.body) return;
+        const dec = decodeAirspaceMvtTile(await readBoundedStream(res.body, 2 * 1024 * 1024, undefined, { signal: sig }));
+        airTileCache.set(`${base}:${t.key}`, dec);
+        tiles.set(t.key, dec);
+      } catch { /* degrade cleanly */ }
+    });
+  }
+  return tiles.size ? createXcAirspaceIndex(tiles) : undefined;
+}
 
 type Entry = StoredModelPointer['retained'][number];
 
@@ -108,7 +148,8 @@ export async function serveRouteEstimate(
   ctx: WaitContext,
   m: ManifestV5,
   entry: Entry,
-  url: URL
+  url: URL,
+  airspaceUrl?: string
 ): Promise<Response> {
   const rawLat = numParam(url, 'lat', -90, 90), rawLon = numParam(url, 'lon', -180, 180);
   const lat = cleanCoord(rawLat, 4);
@@ -227,24 +268,28 @@ export async function serveRouteEstimate(
     const expectCape = Boolean(m.descriptors.layers['cape-jkg']);
     let latticeRelease: (() => void) | undefined;
     try {
-      const lattice = await buildMapDataXcLattice({
-        model: m.model,
-        buildId: m.buildId,
-        localSolarDate: date,
-        nativeGrid: native.grid,
-        fineGrid: fine.grid,
-        frames: keyframes,
-        provider,
-        gustHazardKmh,
-        expectCape,
-        frameConcurrency: FRAME_CONCURRENCY,
-        fieldConcurrency: FIELD_CONCURRENCY,
-        window: { lat, lon, radiusM: WINDOW_RADIUS_M },
-        onAllocateBytes: bytes => { latticeRelease = reserveAllocation(Math.max(4096, bytes * 2)); },
-        signal: execSignal
-      });
+      const [airspace, lattice] = await Promise.all([
+        loadWindowAirspace(airspaceUrl, lat, lon, WINDOW_RADIUS_M, execSignal),
+        buildMapDataXcLattice({
+          model: m.model,
+          buildId: m.buildId,
+          localSolarDate: date,
+          nativeGrid: native.grid,
+          fineGrid: fine.grid,
+          frames: keyframes,
+          provider,
+          gustHazardKmh,
+          expectCape,
+          frameConcurrency: FRAME_CONCURRENCY,
+          fieldConcurrency: FIELD_CONCURRENCY,
+          window: { lat, lon, radiusM: WINDOW_RADIUS_M },
+          onAllocateBytes: bytes => { latticeRelease = reserveAllocation(Math.max(4096, bytes * 2)); },
+          signal: execSignal
+        })
+      ]);
       execSignal.throwIfAborted();
-      const est = suggestXcRoutes(lattice, { lat, lon, groundM: ground }, {
+      const fullLattice = airspace ? { ...lattice, airspace } : lattice;
+      const est = suggestXcRoutes(fullLattice, { lat, lon, groundM: ground }, {
         mode,
         ...(resolvedPolar.id !== 'custom' ? { polar: resolvedPolar.id } : { speedKmh: speed }),
         preferredStartMs
@@ -259,7 +304,7 @@ export async function serveRouteEstimate(
       reqScope.abort();
       latticeRelease?.();
     }
-  }, `route-estimate-v4-${m.buildId}`);
+  }, `route-estimate-v5-${m.buildId}-${airspaceUrl?.replace(/\/+$/, '').split('/').pop() ?? 'none'}`);
 
   if (!name || baseRes.status !== 200 || !baseRes.body) return baseRes;
   const rawBytes = await readBoundedStream(baseRes.body, MAX_XC_RESPONSE_BYTES, undefined, { signal: req.signal });

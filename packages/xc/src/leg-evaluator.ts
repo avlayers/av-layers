@@ -6,7 +6,7 @@
  * - Replays every candidate from exact `(tMs, altM)` state (caching only exact Leg-1 departures from origin, zero bucketing),
  *   guaranteeing 100% replay determinism independent of cache warmth or candidate evaluation order.
  */
-import { ddaGridSegment } from '@av/contracts/geometry';
+import { ddaGridSegment, lonNear } from '@av/contracts/geometry';
 import {
   FAI_MIN_LEG_SHARE, FAI_SCORE_MIN_LEG_SHARE, FLAT_MIN_LEG_SHARE,
   MAX_SUGGESTED_ROUTE_M, XC_MULTIPLIERS, type SuggestedXcRoute, type XcRouteMode
@@ -22,16 +22,18 @@ const round1 = (v: number) => Math.round(v * 10) / 10;
 
 interface ChainEvaluator {
   evalChain(chain: readonly number[], startFrameIdx: number, mode: XcRouteMode, departOffsetMs?: number): SuggestedXcRoute | null;
+  windHazardShare(route: SuggestedXcRoute): number;
   frameAtMs(ms: number): number;
 }
 
 interface LegOutcome {
-  readonly arrMs: number;
-  readonly endAltM: number;
-  readonly minClearM: number;
-  readonly climbWeightedSum: number;
-  readonly distM: number;
-  readonly clipped: boolean;
+  readonly arr: number;
+  readonly alt: number;
+  readonly clr: number;
+  readonly clW: number;
+  readonly whM: number;
+  readonly dist: number;
+  readonly clip: boolean;
 }
 
 export function createChainEvaluator(
@@ -43,13 +45,24 @@ export function createChainEvaluator(
   daylightFrames: readonly number[]
 ): ChainEvaluator {
   const {
-    columns: C, rows: R, frames, covered, land, hazard, unavailable, daylight,
-    ceilingM, climbMps, crestM, groundM, windU, windV, wrapLongitude
+    columns: C, rows: R, frames, covered, land, hazard, windOnlyHazard, unavailable, daylight,
+    ceilingM, climbMps, crestM, groundM, windU, windV, wrapLongitude, airspace
   } = lattice;
   const cells = C * R, F = frames.length;
   const { vertices, pairDistM, pairUx, pairUy } = graph;
   const V = vertices.length;
   const gridSpec = { width: C, height: R, wrapLongitude };
+  const hardHaz = (fc: number): boolean => Boolean(hazard[fc] && !windOnlyHazard?.[fc]);
+  const originTp = vertices[0]!.tp;
+  const defLaunchGnd = originGroundM ?? (Number.isFinite(groundM[originCell]!) ? groundM[originCell]! : 500);
+  const originAirMax = airspace ? airspace.maxAltitudeM(originTp.lat, originTp.lon, defLaunchGnd) : Infinity;
+  const minDepClear = Math.max(250, polar.minClearanceM);
+  const flankGlidingLaunch = Number.isFinite(originAirMax) && originAirMax >= defLaunchGnd + minDepClear
+    && originAirMax < crestM[originCell]! + minDepClear;
+  const effOriginCrest = flankGlidingLaunch
+    ? Math.min(crestM[originCell]!, Math.max(defLaunchGnd, Number.isFinite(groundM[originCell]!) ? groundM[originCell]! : defLaunchGnd))
+    : crestM[originCell]!;
+  const routeWindShares = new WeakMap<SuggestedXcRoute, number>();
 
   const lastDayIdx = daylightFrames.at(-1)!;
   const lastDaylightMs = frames[lastDayIdx]!.validMs;
@@ -98,7 +111,7 @@ export function createChainEvaluator(
     }
     for (let fi = fLo; fi <= fHi; fi++) {
       const fc = fi * cells + cell;
-      if (unavailable[fc] || hazard[fc]) return false;
+      if (unavailable[fc] || hardHaz(fc)) return false;
       if (!daylight[fc] && !(isGoalEnd && fi === fHi && fi > fLo)) return false;
     }
     return true;
@@ -108,18 +121,20 @@ export function createChainEvaluator(
    * Simulates initial thermal climb from `launchGnd` at `departMs` up to working top in `originCell`,
    * stepping across frame boundaries when climbs take longer than one forecast interval.
    */
-  const simulateLaunchClimb = (departMs: number, launchGnd: number): { readyMs: number; topAltM: number; minClearM: number } | null => {
-    if (!covered[originCell] || !land[originCell] || departMs > lastDaylightMs) return null;
-    const crest0 = crestM[originCell]!;
-    const reqSafeAlt = Math.max(launchGnd + 250, crest0 + Math.max(250, polar.minClearanceM));
-    const done = (readyMs: number, topAltM: number) => ({ readyMs, topAltM, minClearM: topAltM - crest0 });
+  const simulateLaunchClimb = (departMs: number, launchGnd: number): { readyMs: number; topAltM: number; minClearM: number; windHaz: boolean } | null => {
+    if (!covered[originCell] || !land[originCell] || departMs > lastDaylightMs || originAirMax < launchGnd + 200) return null;
+    const crest0 = effOriginCrest;
+    const reqSafeAlt = Math.max(launchGnd + 250, crest0 + minDepClear);
+    let windHaz = false;
+    const done = (readyMs: number, topAltM: number) => ({ readyMs, topAltM, minClearM: topAltM - crest0, windHaz });
     let tMs = departMs, altM = launchGnd;
 
     for (let guard = 0; guard < 16; guard++) {
       if (tMs > lastDaylightMs) return null;
       const fi = frameAtMs(tMs), fc = fi * cells + originCell;
-      if (!daylight[fc] || hazard[fc] || unavailable[fc]) return null;
-      const cl = climbMps[fc]!, ceil = ceilingM[fc]!;
+      if (!daylight[fc] || hardHaz(fc) || unavailable[fc]) return null;
+      if (windOnlyHazard?.[fc]) windHaz = true;
+      const cl = climbMps[fc]!, ceil = Math.min(ceilingM[fc]!, originAirMax);
       if (!(cl > 0.15) || !Number.isFinite(ceil) || ceil < reqSafeAlt) {
         return altM >= reqSafeAlt ? done(tMs, altM) : null;
       }
@@ -152,8 +167,10 @@ export function createChainEvaluator(
     const endCell = endRow * C + endCol;
     if (!covered[endCell] || !land[endCell]) return null;
 
-    let tMs = departMs, altM = startAltM, minClear = 32_000, climbWeightedSum = 0, aborted = false;
+    let tMs = departMs, altM = startAltM, minClear = 32_000, climbWeightedSum = 0, windHazDistM = 0, aborted = false;
     const clipped = vu.clipped || vv.clipped;
+    const latA = vu.tp.lat, lonA = vu.tp.lon, dLat = vv.tp.lat - latA, dLon = lonNear(vv.tp.lon, lonA) - lonA;
+    const stepCapM = airspace ? 500 : SUBSTEP_MAX_M;
     const stop = () => { aborted = true; return false; };
 
     const ok = ddaGridSegment(gridSpec, vu.fx, vu.fy, vv.fx, vv.fy, 0, distM, (col, row, startM, endM) => {
@@ -162,18 +179,32 @@ export function createChainEvaluator(
       if (!covered[cell]) return stop();
       const atCornerGoal = isGoal && distM - startM <= 1;
       if (!intervalFramesSafe(cell, tMs, tMs, isGoal)) return stop();
-      const crest = crestM[cell]!, spanM = endM - startM;
+      const crest = ((u === 0 || (isGoal && v === 0)) && cell === originCell && flankGlidingLaunch) ? effOriginCrest : crestM[cell]!;
+      const spanM = endM - startM;
       if (spanM <= 1e-3) return altM - crest < (atCornerGoal ? 120 : 180) ? stop() : true;
 
-      const subCount = Math.max(1, Math.ceil(spanM / SUBSTEP_MAX_M)), ds = spanM / subCount;
+      const subCount = Math.max(1, Math.ceil(spanM / stepCapM)), ds = spanM / subCount;
 
       for (let s = 0; s < subCount; s++) {
         if (tMs > maxArrivalMs) return stop();
-        const atFinalArrival = isGoal && distM - (startM + ds * (s + 1)) <= 1;
+        const segEndPos = startM + ds * (s + 1);
+        const atFinalArrival = isGoal && distM - segEndPos <= 1;
         const fi0 = frameAtMs(tMs), fc = fi0 * cells + cell;
-        if (!daylight[fc] || unavailable[fc] || hazard[fc] || (!isGoal && tMs > lastDaylightMs)) return stop();
+        if (!daylight[fc] || unavailable[fc] || hardHaz(fc) || (!isGoal && tMs > lastDaylightMs)) return stop();
+        if (windOnlyHazard?.[fc]) windHazDistM += ds;
 
-        const cl = climbMps[fc]!, ceil = ceilingM[fc]!;
+        let airMax = Infinity;
+        if (airspace) {
+          const midF = (segEndPos - 0.5 * ds) / distM, endF = segEndPos / distM;
+          airMax = Math.min(
+            airspace.maxAltitudeM(latA + dLat * midF, lonA + dLon * midF, crest),
+            airspace.maxAltitudeM(latA + dLat * endF, lonA + dLon * endF, crest)
+          );
+          if (airMax < crest + (atFinalArrival ? 120 : 180)) return stop();
+          if (altM > airMax) altM = airMax;
+        }
+
+        const cl = climbMps[fc]!, ceil = Math.min(ceilingM[fc]!, airMax);
         const canThermal = cl > 0.15 && Number.isFinite(ceil) && ceil - crest >= polar.minClearanceM;
 
         // 1. Check pre-climb entry clearance against `crest` BEFORE crediting any thermal gain
@@ -231,124 +262,99 @@ export function createChainEvaluator(
 
     if (!ok || aborted) return null;
     return {
-      arrMs: tMs,
-      endAltM: altM,
-      minClearM: minClear < 32_000 ? Math.round(minClear) : 400,
-      climbWeightedSum,
-      distM,
-      clipped
+      arr: tMs, alt: altM, clr: minClear < 32_000 ? Math.round(minClear) : 400,
+      clW: climbWeightedSum, whM: windHazDistM, dist: distM, clip: clipped
     };
   };
 
-  // Exact (zero-bucket) caches for initial launch climb and Leg-1 (`0 -> v`) from origin at `(f0, offsetKey)`
-  const launchClimbCache = new Map<number, { readyMs: number; topAltM: number; minClearM: number } | null>();
-  const firstLegCache = new Map<number, LegOutcome | null>();
+  const launchCache = new Map<number, { readyMs: number; topAltM: number; minClearM: number; windHaz: boolean } | null>();
+  const leg1Cache = new Map<number, LegOutcome | null>();
 
   const evalChain = (chain: readonly number[], f0: number, mode: XcRouteMode, departOffsetMs = 0): SuggestedXcRoute | null => {
     if (chain.length < 2) return null;
-    const sf = frames[f0]!;
-    const departMs = sf.validMs + departOffsetMs;
+    const departMs = frames[f0]!.validMs + departOffsetMs;
     const depFrameIdx = departOffsetMs ? frameAtMs(departMs) : f0;
     const launchGnd = originGroundM ?? (Number.isFinite(groundM[originCell]!) ? groundM[originCell]! : 500);
 
-    const offsetSlot = departOffsetMs === 0 ? 0 : departOffsetMs === 1_800_000 ? 1 : -1;
-    const launchKey = offsetSlot >= 0 ? f0 * 2 + offsetSlot : -1;
-    let climbOut = launchKey >= 0 ? launchClimbCache.get(launchKey) : undefined;
+    const slot = departOffsetMs === 0 ? 0 : departOffsetMs === 1_800_000 ? 1 : -1;
+    const lKey = slot >= 0 ? f0 * 2 + slot : -1;
+    let climbOut = lKey >= 0 ? launchCache.get(lKey) : undefined;
     if (climbOut === undefined) {
       climbOut = simulateLaunchClimb(departMs, launchGnd);
-      if (launchKey >= 0) launchClimbCache.set(launchKey, climbOut);
+      if (lKey >= 0) launchCache.set(lKey, climbOut);
     }
     if (!climbOut) return null;
 
     const launchDwellSeconds = Math.max(0, Math.round((climbOut.readyMs - departMs) / 1000));
-    const maxArrivalMs = departOffsetMs > 0 ? delayedMaxArrivalMs : nominalMaxArrivalMs;
+    const maxArr = departOffsetMs > 0 ? delayedMaxArrivalMs : nominalMaxArrivalMs;
     let tMs = departMs + launchDwellSeconds * 1000;
     const numLegs = chain.length - 1;
-    let remDistM = 0;
-    for (let i = 0; i < numLegs; i++) remDistM += pairDistM[chain[i]! * V + chain[i + 1]!]!;
-    if (remDistM < 5000 || remDistM > MAX_SUGGESTED_ROUTE_M) return null;
-    if (remDistM > Math.max(0, (maxArrivalMs - tMs) / 1000) * maxPossibleGsMps) return null;
+    let remM = 0;
+    for (let i = 0; i < numLegs; i++) remM += pairDistM[chain[i]! * V + chain[i + 1]!]!;
+    if (remM < 5000 || remM > MAX_SUGGESTED_ROUTE_M || remM > Math.max(0, (maxArr - tMs) / 1000) * maxPossibleGsMps) return null;
 
-    let altM = climbOut.topAltM;
-    let minClear = Math.round(climbOut.minClearM);
-    let climbWeightedSum = 0;
-    let clipped = false;
-    let totalM = 0;
-    const legDists = new Array<number>(numLegs);
-    const legSpeedsKmh = new Array<number>(numLegs);
+    let altM = climbOut.topAltM, minClear = Math.round(climbOut.minClearM);
+    let clW = 0, whM = climbOut.windHaz ? 4000 : 0, clipped = false, totalM = 0;
+    const legDists = new Array<number>(numLegs), legSpeedsKmh = new Array<number>(numLegs);
 
     for (let i = 0; i < numLegs; i++) {
-      const u = chain[i]!, v = chain[i + 1]!;
-      const isGoal = i === numLegs - 1;
-      let outcome: LegOutcome | null | undefined;
-      if (i === 0 && u === 0 && launchKey >= 0) {
-        const leg1Key = (launchKey * V + v) * 2 + (isGoal ? 1 : 0);
-        outcome = firstLegCache.get(leg1Key);
-        if (outcome === undefined) {
-          outcome = integrateLegExact(0, v, tMs, altM, isGoal, maxArrivalMs);
-          firstLegCache.set(leg1Key, outcome);
-        }
+      const u = chain[i]!, v = chain[i + 1]!, isGoal = i === numLegs - 1;
+      let out: LegOutcome | null | undefined;
+      if (i === 0 && u === 0 && lKey >= 0) {
+        const k1 = (lKey * V + v) * 2 + (isGoal ? 1 : 0);
+        out = leg1Cache.get(k1);
+        if (out === undefined) { out = integrateLegExact(0, v, tMs, altM, isGoal, maxArr); leg1Cache.set(k1, out); }
       } else {
-        outcome = integrateLegExact(u, v, tMs, altM, isGoal, maxArrivalMs);
+        out = integrateLegExact(u, v, tMs, altM, isGoal, maxArr);
       }
-      if (!outcome) return null;
+      if (!out) return null;
 
-      // Each leg's speed is pure horizontal cruise ground speed (`tMs -> outcome.arrMs`); stationary launch climb lives in `launchDwellSeconds`
-      const legDurSec = Math.max(1, (outcome.arrMs - tMs) / 1000);
-      legDists[i] = outcome.distM;
-      const roundedKmh = Math.max(1.8, Math.round((outcome.distM / legDurSec) * 360) / 100);
-      legSpeedsKmh[i] = roundedKmh;
-      totalM += outcome.distM;
-      remDistM -= outcome.distM;
-      if (totalM > MAX_SUGGESTED_ROUTE_M) return null;
-
-      tMs += (outcome.distM / (roundedKmh / 3.6)) * 1000;
-      if (tMs > maxArrivalMs) return null;
-      if (remDistM > 1 && remDistM > Math.max(0, (maxArrivalMs - tMs) / 1000) * maxPossibleGsMps) return null;
-      altM = outcome.endAltM;
-      if (outcome.minClearM < minClear) minClear = outcome.minClearM;
-      climbWeightedSum += outcome.climbWeightedSum;
-      if (outcome.clipped) clipped = true;
+      const durS = Math.max(1, (out.arr - tMs) / 1000);
+      legDists[i] = out.dist;
+      const kmh = Math.max(1.8, Math.round((out.dist / durS) * 360) / 100);
+      legSpeedsKmh[i] = kmh;
+      totalM += out.dist;
+      remM -= out.dist;
+      tMs += (out.dist / (kmh / 3.6)) * 1000;
+      if (totalM > MAX_SUGGESTED_ROUTE_M || tMs > maxArr) return null;
+      if (remM > 1 && remM > Math.max(0, (maxArr - tMs) / 1000) * maxPossibleGsMps) return null;
+      altM = out.alt;
+      if (out.clr < minClear) minClear = out.clr;
+      clW += out.clW;
+      whM += out.whM;
+      if (out.clip) clipped = true;
     }
 
     if (totalM < 5000 || totalM > MAX_SUGGESTED_ROUTE_M) return null;
-    const exactShares = legDists.map(d => d / totalM);
-    const minExactShare = Math.min(...exactShares);
+    const shares = legDists.map(d => d / totalM), minSh = Math.min(...shares);
     const closed = chain.length > 2 && chain[0] === chain.at(-1);
-    if (mode === 'fai' && (!closed || chain.length !== 4 || minExactShare < FAI_MIN_LEG_SHARE)) return null;
-    if (mode === 'flat' && (!closed || chain.length !== 4 || minExactShare < FLAT_MIN_LEG_SHARE || minExactShare >= FAI_MIN_LEG_SHARE)) return null;
+    if (mode === 'fai' && (!closed || chain.length !== 4 || minSh < FAI_MIN_LEG_SHARE)) return null;
+    if (mode === 'flat' && (!closed || chain.length !== 4 || minSh < FLAT_MIN_LEG_SHARE || minSh >= FAI_MIN_LEG_SHARE)) return null;
 
-    const legShares = exactShares.map(sh => Math.round(sh * 1000) / 1000);
-    const recognizedCentiKm = Math.round(totalM / 10);
-    const distanceKm = Math.max(1, Math.round(totalM / 1000));
-    const xcMultiplier = closed && chain.length === 4 && minExactShare >= FAI_SCORE_MIN_LEG_SHARE
-      ? XC_MULTIPLIERS.fai
-      : XC_MULTIPLIERS[mode];
-    const xcPoints = Math.round(recognizedCentiKm * xcMultiplier) / 100;
+    const xcMultiplier = closed && chain.length === 4 && minSh >= FAI_SCORE_MIN_LEG_SHARE ? XC_MULTIPLIERS.fai : XC_MULTIPLIERS[mode];
     const totalSec = Math.max(60, (tMs - departMs) / 1000);
-    const durationMinutes = Math.max(1, Math.round(totalSec / 60));
-
-    return {
-      mode,
-      closed,
-      distanceKm,
+    const built: SuggestedXcRoute = {
+      mode, closed,
+      distanceKm: Math.max(1, Math.round(totalM / 1000)),
       xcMultiplier,
-      xcPoints,
-      legShares,
+      xcPoints: Math.round(Math.round(totalM / 10) * xcMultiplier) / 100,
+      legShares: shares.map(sh => Math.round(sh * 1000) / 1000),
       legSpeedsKmh,
       ...(launchDwellSeconds > 0 ? { launchDwellSeconds } : {}),
       startFrame: frames[depFrameIdx]!.id,
       startTime: new Date(departMs).toISOString(),
       arrivalTime: new Date(tMs).toISOString(),
-      durationMinutes,
+      durationMinutes: Math.max(1, Math.round(totalSec / 60)),
       averageSpeedKmh: Math.max(1, round1((totalM / totalSec) * 3.6)),
       cruxClearanceM: minClear < 32_000 ? minClear : 400,
-      meanClimbMps: round1(climbWeightedSum / Math.max(1, totalM)),
+      meanClimbMps: round1(clW / Math.max(1, totalM)),
       robustLate30m: true,
       domainClipped: clipped,
       turnpoints: chain.map(idx => vertices[idx]!.tp)
     };
+    routeWindShares.set(built, Math.min(1, whM / Math.max(1, totalM + 4000)));
+    return built;
   };
 
-  return { evalChain, frameAtMs };
+  return { evalChain, windHazardShare: r => routeWindShares.get(r) ?? 0, frameAtMs };
 }

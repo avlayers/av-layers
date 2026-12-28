@@ -11,7 +11,7 @@ import {
   type RouteEstimateResponse, type SuggestedXcRoute, type UnflyableReason, type XcQueryMode, type XcRouteMode, type XcTurnpoint
 } from '@av/contracts/xc-route';
 import { buildCandidateGraph } from './candidate-graph.ts';
-import { solveXcGrid, type SolvedXcFields } from './grid-solver.ts';
+import { solveXcOpenGrid, type SolvedXcFields } from './grid-solver.ts';
 import { locateLatticePoint, type XcLattice } from './lattice.ts';
 import { createChainEvaluator } from './leg-evaluator.ts';
 import { resolveXcPolar } from './polar.ts';
@@ -26,8 +26,8 @@ interface SuggestXcOptions {
   readonly solved?: SolvedXcFields;
 }
 
-function rankRoute(r: SuggestedXcRoute, lastDaylightMs: number, robust = r.robustLate30m): number {
-  const base = r.xcPoints * Math.min(1.15, Math.max(0.75, r.cruxClearanceM / 600)) * (robust ? 1.07 : 0.93);
+function rankRoute(r: SuggestedXcRoute, lastDaylightMs: number, robust = r.robustLate30m, windHazShare = 0): number {
+  const base = r.xcPoints * Math.min(1.15, Math.max(0.75, r.cruxClearanceM / 600)) * (robust ? 1.07 : 0.93) * (1 - 0.14 * windHazShare);
   const bufferHrs = Math.max(0, (lastDaylightMs - Date.parse(r.arrivalTime)) / 3_600_000);
   return base + Math.min(0.02, bufferHrs * 0.002);
 }
@@ -38,162 +38,132 @@ export function suggestXcRoutes(
   options: SuggestXcOptions = {}
 ): RouteEstimateResponse {
   const polar = resolveXcPolar(options.polar, options.speedKmh);
-  const { columns: C, rows: R, frames, covered, land, hazard, unavailable, daylight, ceilingM, climbMps, crestM, groundM } = lattice;
+  const { columns: C, rows: R, frames, covered, land, hazard, windOnlyHazard, unavailable, daylight, ceilingM, climbMps, crestM, groundM, airspace } = lattice;
   const cells = C * R, F = frames.length;
+  const hardHaz = (fc: number): boolean => Boolean(hazard[fc] && !windOnlyHazard?.[fc]);
   const origLoc = locateLatticePoint(lattice, origin.lat, origin.lon);
-  const solved = options.solved ?? solveXcGrid(lattice, polar, { triangleCell: origLoc.cell });
-  const originGnd = origin.groundM ?? (Number.isFinite(groundM[origLoc.cell]!) ? Math.round(groundM[origLoc.cell]!) : null);
+  const oCell = origLoc.cell;
+  const originGnd = origin.groundM ?? (Number.isFinite(groundM[oCell]!) ? Math.round(groundM[oCell]!) : null);
   const originTp: XcTurnpoint = {
-    lat: round5(origin.lat),
-    lon: round5(normalizeLon(origin.lon)),
-    ...(origin.name ? { name: origin.name } : {}),
-    groundM: originGnd
+    lat: round5(origin.lat), lon: round5(normalizeLon(origin.lon)),
+    ...(origin.name ? { name: origin.name } : {}), groundM: originGnd
   };
+  const lGnd = originGnd ?? groundM[oCell]!;
+  const oAirMax = airspace ? airspace.maxAltitudeM(originTp.lat, originTp.lon, lGnd) : Infinity;
+  const minDepClr = Math.max(250, polar.minClearanceM);
+  const flank = Number.isFinite(oAirMax) && oAirMax >= lGnd + minDepClr && oAirMax < crestM[oCell]! + minDepClr;
+  const effCrest = flank
+    ? Math.min(crestM[oCell]!, Math.max(lGnd, Number.isFinite(groundM[oCell]!) ? groundM[oCell]! : lGnd))
+    : crestM[oCell]!;
+  const solved = options.solved ?? solveXcOpenGrid(lattice, polar, {
+    triangleCell: oCell, triangleCellCrestM: effCrest, triangleCellAirMaxM: oAirMax, allowWindHazard: true
+  });
 
-  const diagnoseEmptyReason = (eligibleFrames: readonly number[]): UnflyableReason => {
-    if (!eligibleFrames.length) return 'no-daylight';
-    let originHazard = false, originUnavail = false;
-    for (const f of eligibleFrames) {
-      const fc = f * cells + origLoc.cell;
-      if (hazard[fc]) originHazard = true;
-      else if (unavailable[fc]) originUnavail = true;
+  const diagnose = (elig: readonly number[]): UnflyableReason => {
+    if (!elig.length) return 'no-daylight';
+    let oHaz = false, oUnav = false;
+    for (const f of elig) {
+      const fc = f * cells + oCell;
+      if (hardHaz(fc)) oHaz = true; else if (unavailable[fc]) oUnav = true;
     }
-    if (originHazard && eligibleFrames.every(f => hazard[f * cells + origLoc.cell] || unavailable[f * cells + origLoc.cell])) {
-      return 'hazard';
-    }
-    if (originUnavail && eligibleFrames.every(f => unavailable[f * cells + origLoc.cell])) {
-      return 'unavailable';
-    }
-    const r0 = (origLoc.cell / C) | 0, c0 = origLoc.cell - r0 * C;
-    let ringCells = 0, ringHazard = 0, ringUnavail = 0;
+    if (oHaz && elig.every(f => hardHaz(f * cells + oCell) || unavailable[f * cells + oCell])) return 'hazard';
+    if (oUnav && elig.every(f => unavailable[f * cells + oCell])) return 'unavailable';
+    const r0 = (oCell / C) | 0, c0 = oCell - r0 * C;
+    let ring = 0, rHaz = 0, rUnav = 0;
     for (let dr = -2; dr <= 2; dr++) {
       const nr = r0 + dr;
       if (nr < 0 || nr >= R) continue;
       for (let dc = -2; dc <= 2; dc++) {
-        if (dr === 0 && dc === 0) continue;
+        if (!dr && !dc) continue;
         const nc = c0 + dc;
         if (nc < 0 || nc >= C) continue;
         const idx = nr * C + nc;
-        ringCells++;
-        if (eligibleFrames.every(f => hazard[f * cells + idx] === 1)) ringHazard++;
-        else if (eligibleFrames.every(f => unavailable[f * cells + idx] === 1)) ringUnavail++;
+        ring++;
+        if (elig.every(f => hardHaz(f * cells + idx))) rHaz++;
+        else if (elig.every(f => unavailable[f * cells + idx] === 1)) rUnav++;
       }
     }
-    if (ringCells > 0 && ringHazard >= Math.ceil(ringCells * 0.6)) return 'hazard';
-    if (ringCells > 0 && ringUnavail >= Math.ceil(ringCells * 0.6)) return 'unavailable';
-    if (originHazard) return 'hazard';
-    if (originUnavail) return 'unavailable';
-    return 'no-lift';
+    if (ring > 0 && rHaz >= Math.ceil(ring * 0.6)) return 'hazard';
+    if (ring > 0 && rUnav >= Math.ceil(ring * 0.6)) return 'unavailable';
+    return oHaz ? 'hazard' : oUnav ? 'unavailable' : 'no-lift';
   };
 
-  const formatResponse = (reason: UnflyableReason | null, routes: SuggestedXcRoute[] = [], best?: Map<XcRouteMode, SuggestedXcRoute>): RouteEstimateResponse => {
-    const openRoute = best?.get('open');
-    const topRoute = routes[0];
+  const reply = (reason: UnflyableReason | null, routes: SuggestedXcRoute[] = [], best?: Map<XcRouteMode, SuggestedXcRoute>): RouteEstimateResponse => {
+    const openR = best?.get('open'), topR = routes[0];
     return {
-      version: 1,
-      model: lattice.model,
-      buildId: lattice.buildId,
+      version: 1, model: lattice.model, buildId: lattice.buildId,
       origin: { lat: originTp.lat, lon: originTp.lon, ...(originTp.name ? { name: originTp.name } : {}), groundM: originGnd },
       localSolarDate: lattice.localSolarDate,
       ...(polar.id !== 'custom' ? { polar: polar.id } : {}),
       trimSpeedKmh: Math.round(polar.trimSpeedKmh * 10) / 10,
       summary: {
-        maxOpenKm: openRoute?.distanceKm ?? 0,
+        maxOpenKm: openR?.distanceKm ?? 0,
         maxFaiTriangleKm: best?.get('fai')?.distanceKm ?? 0,
         maxFlatTriangleKm: best?.get('flat')?.distanceKm ?? 0,
         maxOutAndReturnKm: best?.get('oar')?.distanceKm ?? 0,
-        recommendedMode: topRoute?.mode ?? null,
-        bestStartFrame: topRoute?.startFrame ?? null,
-        bestBearingDeg: openRoute && openRoute.turnpoints.length >= 2
-          ? Math.round(bearingDeg(openRoute.turnpoints[0]!, openRoute.turnpoints.at(-1)!)) % 360
-          : null,
+        recommendedMode: topR?.mode ?? null,
+        bestStartFrame: topR?.startFrame ?? null,
+        bestBearingDeg: openR && openR.turnpoints.length >= 2 ? Math.round(bearingDeg(openR.turnpoints[0]!, openR.turnpoints.at(-1)!)) % 360 : null,
         unflyableReason: reason
       },
       routes
     };
   };
 
-  if (!F) return formatResponse('no-daylight');
-  if (origLoc.clipped || !covered[origLoc.cell] || !land[origLoc.cell]) return formatResponse('outside-domain');
+  if (!F) return reply('no-daylight');
+  if (origLoc.clipped || !covered[oCell] || !land[oCell]) return reply('outside-domain');
 
-  const allDaylightFrames: number[] = [];
-  for (let f = 0; f < F; f++) {
-    if (daylight[f * cells + origLoc.cell]) allDaylightFrames.push(f);
-  }
-  if (!allDaylightFrames.length) return formatResponse('no-daylight');
+  const dayFrames: number[] = [];
+  for (let f = 0; f < F; f++) if (daylight[f * cells + oCell]) dayFrames.push(f);
+  if (!dayFrames.length) return reply('no-daylight');
 
-  let minStartFrameIdx = 0;
+  let minF = 0;
   if (options.preferredStartMs != null && Number.isFinite(options.preferredStartMs)) {
-    const reqMs = options.preferredStartMs;
-    minStartFrameIdx = F;
-    for (let i = 0; i < F; i++) {
-      if (frames[i]!.validMs >= reqMs) {
-        minStartFrameIdx = i;
-        break;
-      }
-    }
+    minF = F;
+    for (let i = 0; i < F; i++) if (frames[i]!.validMs >= options.preferredStartMs) { minF = i; break; }
   }
+  const elig = dayFrames.filter(f => f >= minF);
+  if (!elig.length) return reply('no-daylight');
+  if (oAirMax < lGnd + 200) return reply('hazard');
 
-  const eligibleDaylightFrames = allDaylightFrames.filter(f => f >= minStartFrameIdx);
-  if (!eligibleDaylightFrames.length) return formatResponse('no-daylight');
-
-  const launchGndVal = originGnd ?? groundM[origLoc.cell]!;
-  const minDepartureClearM = Math.max(250, polar.minClearanceM);
-  const reqLaunchAltM = Math.max(launchGndVal + 250, crestM[origLoc.cell]! + minDepartureClearM);
-  const validStarts = eligibleDaylightFrames.filter(f => {
-    const fc = f * cells + origLoc.cell;
-    return !hazard[fc] && !unavailable[fc]
-      && climbMps[fc]! > 0.15
-      && ceilingM[fc]! >= reqLaunchAltM;
+  const reqAlt = Math.max(lGnd + 250, effCrest + minDepClr);
+  const validStarts = elig.filter(f => {
+    const fc = f * cells + oCell;
+    return !hardHaz(fc) && !unavailable[fc] && climbMps[fc]! > 0.15 && Math.min(ceilingM[fc]!, oAirMax) >= reqAlt;
   });
+  if (!validStarts.length) return reply(diagnose(elig));
 
-  if (!validStarts.length) {
-    return formatResponse(diagnoseEmptyReason(eligibleDaylightFrames));
-  }
-
-  const rankedStarts = [...validStarts].sort((a, b) => solved.openM[b * cells + origLoc.cell]! - solved.openM[a * cells + origLoc.cell]!);
+  const ranked = [...validStarts].sort((a, b) => {
+    const wa = windOnlyHazard?.[a * cells + oCell] ? 0.88 : 1, wb = windOnlyHazard?.[b * cells + oCell] ? 0.88 : 1;
+    return solved.openM[b * cells + oCell]! * wb - solved.openM[a * cells + oCell]! * wa;
+  });
   const activeStarts: number[] = [validStarts[0]!];
-  for (const f of rankedStarts) {
-    if (activeStarts.length >= 3) break;
-    if (!activeStarts.includes(f)) activeStarts.push(f);
-  }
+  for (const f of ranked) if (activeStarts.length < 3 && !activeStarts.includes(f)) activeStarts.push(f);
 
-  const lastDaylightMs = frames[allDaylightFrames.at(-1)!]!.validMs;
-  // Pass `allDaylightFrames` into `buildCandidateGraph` so `graph` is deterministic across `preferredStartMs` and matches external replay harnesses
-  const graph = buildCandidateGraph(lattice, solved, originTp, origLoc, allDaylightFrames);
-  const { evalChain } = createChainEvaluator(lattice, polar, graph, origLoc.cell, originGnd, allDaylightFrames);
+  const lastDayMs = frames[dayFrames.at(-1)!]!.validMs;
+  const graph = buildCandidateGraph(lattice, solved, originTp, origLoc, dayFrames);
+  const { evalChain, windHazardShare } = createChainEvaluator(lattice, polar, graph, oCell, originGnd, dayFrames);
   const { vertices, triVertexLimit, oarVertexLimit, pairDistM } = graph;
   const V = vertices.length;
 
-  const best = new Map<XcRouteMode, SuggestedXcRoute>();
-  const bestRankByMode = new Map<XcRouteMode, number>();
-
+  const best = new Map<XcRouteMode, SuggestedXcRoute>(), bestRank = new Map<XcRouteMode, number>(), bestWh = new Map<XcRouteMode, number>();
   const consider = (chain: readonly number[], f0: number, mode: XcRouteMode) => {
     const base = evalChain(chain, f0, mode, 0);
     if (!base) return;
-    const curBestRank = bestRankByMode.get(mode) ?? -1;
-    const optRank = rankRoute(base, lastDaylightMs, true);
-    if (optRank <= curBestRank) return;
+    const wh = windHazardShare(base), cur = bestRank.get(mode) ?? -1;
+    if (rankRoute(base, lastDayMs, true, wh) <= cur) return;
     const lateOk = evalChain(chain, f0, mode, 1_800_000) !== null;
     const verified: SuggestedXcRoute = { ...base, robustLate30m: lateOk };
-    const vRank = rankRoute(verified, lastDaylightMs, lateOk);
-    if (vRank > curBestRank) {
-      bestRankByMode.set(mode, vRank);
-      best.set(mode, verified);
-    }
+    const vr = rankRoute(verified, lastDayMs, lateOk, wh);
+    if (vr > cur) { bestRank.set(mode, vr); bestWh.set(mode, wh); best.set(mode, verified); }
   };
 
   const want = options.mode ?? 'auto';
-
   for (let u = 1; u < V; u++) {
     const dM = pairDistM[u]!;
     for (const f0 of activeStarts) {
-      if ((want === 'auto' || want === 'oar') && u < oarVertexLimit && dM * 2 <= MAX_SUGGESTED_ROUTE_M) {
-        consider([0, u, 0], f0, 'oar');
-      }
-      if (want === 'auto' || want === 'open') {
-        consider([0, u], f0, 'open');
-      }
+      if ((want === 'auto' || want === 'oar') && u < oarVertexLimit && dM * 2 <= MAX_SUGGESTED_ROUTE_M) consider([0, u, 0], f0, 'oar');
+      if (want === 'auto' || want === 'open') consider([0, u], f0, 'open');
     }
   }
 
@@ -205,40 +175,34 @@ export function suggestXcRoutes(
       const av = vertices[v]!, dv = pairDistM[v]!;
       let dAz = Math.abs(au.azDeg - av.azDeg);
       if (dAz > 180) dAz = 360 - dAz;
-
       if ((want === 'auto' || want === 'open') && dAz <= 55) {
         const [mid, far] = du < dv ? [u, v] : [v, u];
         const farD = pairDistM[far]!, midD = pairDistM[mid]!;
-        const twoLegM = midD + pairDistM[mid * V + far]!;
-        const bestOpenKm = best.get('open')?.distanceKm ?? 0;
-        if (twoLegM <= MAX_SUGGESTED_ROUTE_M && farD > bestOpenKm * 880 && farD > midD * 1.25) {
+        if (midD + pairDistM[mid * V + far]! <= MAX_SUGGESTED_ROUTE_M && farD > (best.get('open')?.distanceKm ?? 0) * 880 && farD > midD * 1.25) {
           for (const f0 of activeStarts) consider([0, mid, far], f0, 'open');
         }
       }
-
       if ((want === 'auto' || want === 'fai' || want === 'flat') && dAz >= 22 && dAz <= 148) {
         const d3 = pairDistM[u * V + v]!, perimM = du + dv + d3;
         if (perimM > MAX_SUGGESTED_ROUTE_M) continue;
-        const minShare = Math.min(du, dv, d3) / perimM;
-        if (minShare < FLAT_MIN_LEG_SHARE) continue;
-        const tMode = minShare >= FAI_MIN_LEG_SHARE ? 'fai' : 'flat';
-        const mult = minShare >= FAI_SCORE_MIN_LEG_SHARE ? XC_MULTIPLIERS.fai : XC_MULTIPLIERS[tMode];
+        const minSh = Math.min(du, dv, d3) / perimM;
+        if (minSh < FLAT_MIN_LEG_SHARE) continue;
+        const tMode = minSh >= FAI_MIN_LEG_SHARE ? 'fai' : 'flat';
+        const mult = minSh >= FAI_SCORE_MIN_LEG_SHARE ? XC_MULTIPLIERS.fai : XC_MULTIPLIERS[tMode];
         if (want === 'auto' || want === tMode) triPairs.push({ u, v, perimM, mult, mode: tMode });
       }
     }
   }
 
   triPairs.sort((a, b) => b.perimM * b.mult - a.perimM * a.mult);
-  for (let p = 0; p < triPairs.length; p++) {
-    const { u, v, perimM, mult, mode: tMode } = triPairs[p]!;
-    const cut = bestRankByMode.get(tMode) ?? -1;
+  for (const { u, v, perimM, mult, mode: tMode } of triPairs) {
+    const cut = bestRank.get(tMode) ?? -1;
     if (cut > 0 && (perimM / 1000) * mult * 1.2305 + 0.1 <= cut) continue;
-    for (const f0 of activeStarts) {
-      consider([0, u, v, 0], f0, tMode);
-      consider([0, v, u, 0], f0, tMode);
-    }
+    for (const f0 of activeStarts) { consider([0, u, v, 0], f0, tMode); consider([0, v, u, 0], f0, tMode); }
   }
 
-  const routes = [...best.values()].sort((a, b) => rankRoute(b, lastDaylightMs) - rankRoute(a, lastDaylightMs));
-  return formatResponse(routes.length ? null : diagnoseEmptyReason(eligibleDaylightFrames), routes, best);
+  const routes = [...best.values()].sort((a, b) =>
+    rankRoute(b, lastDayMs, b.robustLate30m, bestWh.get(b.mode) ?? 0) - rankRoute(a, lastDayMs, a.robustLate30m, bestWh.get(a.mode) ?? 0)
+  );
+  return reply(routes.length ? null : diagnose(elig), routes, best);
 }

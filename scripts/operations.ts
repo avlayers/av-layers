@@ -705,7 +705,13 @@ export async function runOperation(command: string): Promise<void> {
     }),
     available: required => availableModels({ baseUrl: cloud.apiBaseUrl, required }),
     deploy: async () => {
-      const output = await wrangler(['deploy', '--var', `AV_DEPLOYMENT_ID:${deploymentId}`], true);
+      const airspaceUrl = process.env.VITE_AIRSPACE
+        ? new URL(`/airspace/${process.env.VITE_AIRSPACE}`, pagesUrls.at(-1) ?? pages.url).href
+        : '';
+      const output = await wrangler([
+        'deploy', '--var', `AV_DEPLOYMENT_ID:${deploymentId}`,
+        ...(airspaceUrl ? ['--var', `AV_AIRSPACE_URL:${airspaceUrl}`] : [])
+      ], true);
       const id = /Current Version ID:\s*([a-f\d-]{36})/i.exec(output)?.[1];
       if (!id) throw new Error('Missing Worker version in Wrangler output');
       return id;

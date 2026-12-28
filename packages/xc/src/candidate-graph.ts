@@ -32,141 +32,98 @@ const RING_EDGES = [0.14, 0.23, 0.32, 0.41, 0.50, 0.59, 0.68, 0.78, 0.89, 1.0] a
 const SECTORS = 12;
 
 export function buildCandidateGraph(
-  lattice: XcLattice,
-  solved: SolvedXcFields,
-  originTp: XcTurnpoint,
-  origLoc: LatticeLocation,
-  daylightFrames: readonly number[]
+  lattice: XcLattice, solved: SolvedXcFields, originTp: XcTurnpoint, origLoc: LatticeLocation, daylightFrames: readonly number[]
 ): CandidateGraph {
-  const { columns: C, rows: R, dxM, dyM, covered, land, hazard, unavailable, climbMps, ceilingM, crestM, groundM, lats, lons } = lattice;
+  const { columns: C, rows: R, dxM, dyM, covered, land, hazard, windOnlyHazard, unavailable, climbMps, ceilingM, crestM, groundM, lats, lons, airspace } = lattice;
   const cells = C * R;
-  const domainRadiusM = Math.max(20_000, 0.48 * Math.min(C * dxM, R * dyM));
-  const openCapM = Math.min(MAX_SUGGESTED_ROUTE_M * 0.96, domainRadiusM * 1.08);
-  const maxReachM = Math.max(24_000, Math.min(openCapM, solved.dayPeakOpenM[origLoc.cell]! * 1.15));
-  // Closed-circuit vertices stay within half of `MAX_SUGGESTED_ROUTE_M` so out-and-returns and triangles remain <= 495 km
-  const triMaxM = Math.min(maxReachM, domainRadiusM * 1.03, MAX_SUGGESTED_ROUTE_M * 0.49);
+  const domRad = Math.max(20_000, 0.48 * Math.min(C * dxM, R * dyM));
+  const openCap = Math.min(MAX_SUGGESTED_ROUTE_M * 0.96, domRad * 1.08);
+  const oRow = (origLoc.cell / C) | 0, oCol = origLoc.cell - oRow * C;
+  let peakM = solved.dayPeakOpenM[origLoc.cell]!;
+  for (let dr = -1; dr <= 1; dr++) {
+    const nr = oRow + dr;
+    if (nr < 0 || nr >= R) continue;
+    for (let dc = -1; dc <= 1; dc++) {
+      const nc = oCol + dc;
+      if (nc >= 0 && nc < C && solved.dayPeakOpenM[nr * C + nc]! > peakM) peakM = solved.dayPeakOpenM[nr * C + nc]!;
+    }
+  }
+  const maxReachM = Math.max(24_000, Math.min(openCap, peakM * 1.15));
+  const triMaxM = Math.min(maxReachM, domRad * 1.03, MAX_SUGGESTED_ROUTE_M * 0.49);
   const triScaleM = Math.max(28_000, triMaxM);
-
-  const numRings = RING_EDGES.length;
-  const ringBuckets: (CandidateVertex | undefined)[] = new Array(numRings * SECTORS);
-  const cellEnergy = new Float32Array(cells);
+  const nRings = RING_EDGES.length;
+  const buckets: (CandidateVertex | undefined)[] = new Array(nRings * SECTORS);
+  const energyField = new Float32Array(cells);
   const makeTp = (cell: number): XcTurnpoint => ({
-    lat: round5(lats[cell]!),
-    lon: round5(lonNear(lons[cell]!, 0)),
-    groundM: Math.round(groundM[cell]!)
+    lat: round5(lats[cell]!), lon: round5(lonNear(lons[cell]!, 0)), groundM: Math.round(groundM[cell]!)
   });
 
   for (let cell = 0; cell < cells; cell++) {
     if (!covered[cell] || !land[cell] || cell === origLoc.cell) continue;
-    let energy = 0;
+    const airMax = airspace ? airspace.maxAltitudeM(lats[cell]!, lons[cell]!, crestM[cell]!) : Infinity;
+    if (airMax < crestM[cell]! + 150) continue;
+    let en = 0;
     for (let k = 0; k < daylightFrames.length; k++) {
       const fc = daylightFrames[k]! * cells + cell;
-      if (!hazard[fc] && !unavailable[fc] && climbMps[fc]! > 0.12) {
-        const marginFactor = Math.min(1.4, Math.max(0.4, (ceilingM[fc]! - crestM[cell]!) / 800));
-        energy += climbMps[fc]! * marginFactor;
+      const ceil = Math.min(ceilingM[fc]!, airMax);
+      if (!(hazard[fc] && !windOnlyHazard?.[fc]) && !unavailable[fc] && climbMps[fc]! > 0.12 && ceil > crestM[cell]! + 150) {
+        en += climbMps[fc]! * Math.min(1.4, Math.max(0.4, (ceil - crestM[cell]!) / 800)) * (hazard[fc] ? 0.85 : 1);
       }
     }
-    cellEnergy[cell] = energy;
-    if (energy <= 0.15) continue;
+    energyField[cell] = en;
+    if (en <= 0.15) continue;
 
     const pt = { lat: lats[cell]!, lon: lonNear(lons[cell]!, 0) };
-    const rawDistM = distanceM(originTp, pt);
-    if (rawDistM < 3500 || rawDistM > triMaxM) continue;
-    const tp = makeTp(cell);
-    const distM = distanceM(originTp, tp);
-
-    const frac = rawDistM / triScaleM;
-    let ring = numRings - 1;
-    for (let rIdx = 0; rIdx < numRings; rIdx++) {
-      if (frac <= RING_EDGES[rIdx]!) { ring = rIdx; break; }
-    }
-    const rLo = ring === 0 ? 0.04 : RING_EDGES[ring - 1]!;
-    const rHi = RING_EDGES[ring]!;
-    const rMid = 0.5 * (rLo + rHi), rHalf = Math.max(0.03, 0.5 * (rHi - rLo));
-    // Prefer high-climb cells centered within their radial band so rings cover ~15..245 km without radial gaps
-    const centerBias = 1.2 - 0.35 * Math.min(1, Math.abs(frac - rMid) / rHalf);
-
-    const azDeg = bearingDeg(originTp, pt);
-    const sector = Math.floor(azDeg / (360 / SECTORS)) % SECTORS;
-    const slot = ring * SECTORS + sector;
-    const score = energy * centerBias;
-    if (score > (ringBuckets[slot]?.score ?? 0)) {
-      ringBuckets[slot] = {
-        tp, fx: cell % C, fy: (cell / C) | 0, clipped: false, distM, azDeg: bearingDeg(originTp, tp), score
-      };
+    const rawD = distanceM(originTp, pt);
+    if (rawD < 3500 || rawD > triMaxM) continue;
+    const tp = makeTp(cell), distM = distanceM(originTp, tp), frac = rawD / triScaleM;
+    let ring = nRings - 1;
+    for (let i = 0; i < nRings; i++) if (frac <= RING_EDGES[i]!) { ring = i; break; }
+    const rLo = ring === 0 ? 0.04 : RING_EDGES[ring - 1]!, rHi = RING_EDGES[ring]!;
+    const bias = 1.2 - 0.35 * Math.min(1, Math.abs(frac - 0.5 * (rLo + rHi)) / Math.max(0.03, 0.5 * (rHi - rLo)));
+    const slot = ring * SECTORS + (Math.floor(bearingDeg(originTp, pt) / (360 / SECTORS)) % SECTORS);
+    const score = en * bias;
+    if (score > (buckets[slot]?.score ?? 0)) {
+      buckets[slot] = { tp, fx: cell % C, fy: (cell / C) | 0, clipped: false, distM, azDeg: bearingDeg(originTp, tp), score };
     }
   }
 
-  const picked: CandidateVertex[] = [];
-  const seenCells = new Set<number>([origLoc.cell]);
-  for (let slot = 0; slot < ringBuckets.length; slot++) {
-    const item = ringBuckets[slot];
-    if (item) {
-      picked.push(item);
-      seenCells.add(Math.round(item.fy) * C + Math.round(item.fx));
-    }
-  }
-
-  // Triangle vertices use the 10-ring x 12-sector stratified set (capped at 96 so O(V^2) stays compact);
-  // radial corridor probes join `oarVertexLimit` for dense O&R and Open distance refinement.
+  const picked: CandidateVertex[] = [], seen = new Set<number>([origLoc.cell]);
+  for (const item of buckets) if (item) { picked.push(item); seen.add(Math.round(item.fy) * C + Math.round(item.fx)); }
   picked.sort((a, b) => b.score - a.score);
   if (picked.length > 96) picked.length = 96;
   const triVertexLimit = picked.length + 1;
 
-  const pushProbe = (brgDeg: number, probeM: number, minM: number, maxM: number, cap: number): void => {
-    if (picked.length >= cap || probeM < minM) return;
-    const dest = destinationPoint(originTp, brgDeg, probeM);
-    const loc = locateLatticePoint(lattice, dest.lat, dest.lon);
-    if (loc.clipped || !covered[loc.cell] || !land[loc.cell] || cellEnergy[loc.cell]! <= 0.15 || seenCells.has(loc.cell)) return;
-    const tp = makeTp(loc.cell);
-    const distM = distanceM(originTp, tp);
+  const probe = (brg: number, pM: number, minM: number, maxM: number, cap: number) => {
+    if (picked.length >= cap || pM < minM) return;
+    const dest = destinationPoint(originTp, brg, pM), loc = locateLatticePoint(lattice, dest.lat, dest.lon);
+    if (loc.clipped || !covered[loc.cell] || !land[loc.cell] || energyField[loc.cell]! <= 0.15 || seen.has(loc.cell)) return;
+    const tp = makeTp(loc.cell), distM = distanceM(originTp, tp);
     if (distM < 4000 || distM > maxM) return;
-    seenCells.add(loc.cell);
+    seen.add(loc.cell);
     picked.push({ tp, fx: loc.cell % C, fy: (loc.cell / C) | 0, clipped: false, distM, azDeg: bearingDeg(originTp, tp), score: distM });
   };
 
   const bestBrg = solved.bestDayBearingDeg[origLoc.cell]!;
-  const corridorAxes = new Set<number>([0, 45, 90, 135, 180, 225, 270, 315]);
-  if (bestBrg >= 0) {
-    corridorAxes.add((bestBrg + 360) % 360);
-    corridorAxes.add((bestBrg + 180) % 360);
-  }
-  for (const brg of corridorAxes) {
-    for (const frac of [0.30, 0.35, 0.42, 0.50, 0.58, 0.68, 0.78, 0.90]) {
-      pushProbe(brg, triMaxM * frac, 5000, triMaxM * 1.02, 124);
-    }
-  }
-
+  const axes = new Set<number>([0, 45, 90, 135, 180, 225, 270, 315]);
+  if (bestBrg >= 0) { axes.add((bestBrg + 360) % 360); axes.add((bestBrg + 180) % 360); }
+  for (const brg of axes) for (const fr of [0.30, 0.35, 0.42, 0.50, 0.58, 0.68, 0.78, 0.90]) probe(brg, triMaxM * fr, 5000, triMaxM * 1.02, 124);
   const oarVertexLimit = picked.length + 1;
-
   if (bestBrg >= 0) {
     for (const dAz of [0, -18, 18, -36, 36]) {
-      for (const frac of [0.55, 0.72, 0.86, 0.96, 1.05]) {
-        pushProbe((bestBrg + dAz + 360) % 360, Math.min(openCapM, maxReachM * frac), 6000, MAX_SUGGESTED_ROUTE_M, 140);
-      }
+      for (const fr of [0.55, 0.72, 0.86, 0.96, 1.05]) probe((bestBrg + dAz + 360) % 360, Math.min(openCap, maxReachM * fr), 6000, MAX_SUGGESTED_ROUTE_M, 140);
     }
   }
 
-  const vertices: CandidateVertex[] = [
-    { tp: originTp, fx: origLoc.fx, fy: origLoc.fy, clipped: origLoc.clipped, distM: 0, azDeg: 0, score: 0 },
-    ...picked
-  ];
-  const V = vertices.length;
-  const pairDistM = new Float64Array(V * V);
-  const pairUx = new Float32Array(V * V);
-  const pairUy = new Float32Array(V * V);
-
+  const vertices: CandidateVertex[] = [{ tp: originTp, fx: origLoc.fx, fy: origLoc.fy, clipped: origLoc.clipped, distM: 0, azDeg: 0, score: 0 }, ...picked];
+  const V = vertices.length, pairDistM = new Float64Array(V * V), pairUx = new Float32Array(V * V), pairUy = new Float32Array(V * V);
   for (let u = 0; u < V; u++) {
     const vu = vertices[u]!.tp;
     for (let v = 0; v < V; v++) {
       if (u === v) continue;
-      const idx = u * V + v, vv = vertices[v]!.tp;
-      pairDistM[idx] = distanceM(vu, vv);
-      const rad = bearingDeg(vu, vv) * RAD;
-      pairUx[idx] = Math.sin(rad);
-      pairUy[idx] = Math.cos(rad);
+      const idx = u * V + v, vv = vertices[v]!.tp, rad = bearingDeg(vu, vv) * RAD;
+      pairDistM[idx] = distanceM(vu, vv); pairUx[idx] = Math.sin(rad); pairUy[idx] = Math.cos(rad);
     }
   }
-
   return { vertices, triVertexLimit, oarVertexLimit, pairDistM, pairUx, pairUy };
 }
