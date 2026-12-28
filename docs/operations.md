@@ -1,8 +1,7 @@
 # Operations
 
-How staging and production run. Every operation is a GitHub Actions workflow on `main`,
-one run at a time per environment and model. When something breaks, start with the
-[runbook](runbook.md).
+How staging and production run, as GitHub Actions workflows on `main`. When something breaks,
+start with the [runbook](runbook.md).
 
 ## Deployments
 
@@ -26,7 +25,8 @@ source is ready, and av-wrf [announces its own runs](extensions.md#publish-an-ex
 
 - **Cycle:** without one, each model takes its latest complete run. A named cycle waits for
   late files, up to 25 min from NOAA and 40 min from the other weather services. A cycle that
-  is already published skips, unless you add `-f allow-same-cycle=true`.
+  is already published skips, unless you add `-f allow-same-cycle=true`. Runs of one model
+  queue in each environment.
 - **Commit:** a build runs the commit that the environment serves, so that the API can read
   it, and waits up to 20 min for a deploy in flight. A fix to the forecast therefore runs
   once it is deployed. `-f ref=SHA` runs another commit of `main` at once. The plan's
@@ -58,7 +58,8 @@ otherwise start a new build. If publication stopped on a reader digest, deploy t
 
 A published forecast starts `forecast-series.yml`, which derives the files below from it and
 skips those that exist. Launch and XC files stay while the pointer retains their build.
-Series copies and route inputs stay only for the latest build and the one before.
+Series copies and route inputs stay only for the build of the run, the live one, and the
+newest of the others.
 
 Until a file lands, its route answers 404. A run that fails, runs out of time, or gives way
 to newer runs leaves files missing, and so can a rollback. Start it again for the build that
@@ -151,7 +152,8 @@ gh workflow run maintenance.yml --ref main -f environment=staging -f model=gfs \
 ```
 
 - **`rollback`** points a model back at a retained build that has at least 10 min of map hours
-  left. Open tabs learn of it when they next look. `maintenance.json` has the outcome.
+  left. It does not wait for a forecast in flight, which can publish over it. Open tabs learn
+  of it when they next look. `maintenance.json` has the outcome.
 - **`cleanup`** deletes builds that nothing references and that are at least 2 days old. If a
   forecast reports **Forecast cleanup failed**, run only this. If the manifest of the latest
   build is missing, publish or roll back first.
@@ -247,6 +249,8 @@ pnpm exec wrangler r2 bucket dev-url disable windy-av-layer-staging
 pnpm exec wrangler r2 bucket lock add windy-av-layer-staging forecast-builds builds/ --retention-days 2
 pnpm exec wrangler r2 bucket lifecycle add windy-av-layer-staging forecast-build-expiry builds/ --expire-days 3
 pnpm exec wrangler r2 bucket lifecycle add windy-av-layer-staging terrain-checkpoint-expiry terrain/checkpoints/ --expire-days 7
+pnpm exec wrangler r2 bucket create windy-av-archive-staging
+pnpm exec wrangler r2 bucket dev-url disable windy-av-archive-staging
 pnpm exec wrangler pages project create windy-av-preview-staging --production-branch main
 ```
 

@@ -28,8 +28,9 @@ decides, and MapTiler also backs up Mapbox.
 | Switzerland, France, United States | `AV_REGIONAL_ORTHO`: `on` (the default beside a LINZ key), `linz-only`, or `off`, which drops New Zealand too |
 | Whole world | `SATELLITE_TILE_URL` with `SATELLITE_API_KEY`, `MAPBOX_ACCESS_TOKEN`, `MAPTILER_API_KEY`. Local development ends at ArcGIS World Imagery |
 
-`AV_ALLOWED_ORIGINS` lists the sites that may load tiles. The deploy workflow passes
-on the satellite secrets of the GitHub environment.
+`AV_ALLOWED_ORIGINS` lists the sites that may load tiles. The deploy workflow passes on
+the keys and tokens, `CDSE_WMTS_INSTANCE_ID` and `SATELLITE_CONFIG` from the secrets of
+the GitHub environment. The other variables belong in the Worker's `wrangler.json`.
 
 ## Add a source
 
