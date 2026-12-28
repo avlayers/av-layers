@@ -6,6 +6,7 @@ import { fixtureLatest } from '~tests/forecast-fixture';
 import { fixturePointFetch, retainedProfileBuild } from '~tests/client-point-fixture';
 import { pointForecast } from '../src/forecast.ts';
 import { pointPlaces, type PlacesRequest } from '../src/places.ts';
+import { catalogue } from '../src/site-catalogue.ts';
 import { createServer } from '../src/server.ts';
 import { LaunchClient, UpstreamLimitError } from '../src/upstream.ts';
 
@@ -50,6 +51,19 @@ it('gives each place its own forecast, in the order asked, from one read of the 
   }
   expect(Object.values(answer.runs)[0]).not.toHaveProperty('model_ground_m');
   expect(calls.filter(path => path.endsWith('/latest'))).toHaveLength(3);
+});
+
+it('keeps concurrent places in order when one read of their shared site tile fails', async () => {
+  const at = { ...options, appOrigin: 'https://same-tile.test' };
+  await catalogue(at.appOrigin, at.signal);
+  vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 503 }));
+  const upper = { lat: 46.4898, lon: 9.92603, label: 'Upper' }, lower = { lat: 46.4917, lon: 9.92156, label: 'Lower' };
+  const answer = await ask({ places: [upper, lower] }, undefined, at);
+  expect(answer.places).toMatchObject([
+    { label: 'Upper', launch: { name: 'Alp Languard-2550', direction_unread: true }, launch_wind_direction: 'not_checked' },
+    { label: 'Lower', launch: { name: 'Alp Languard-2420', wind_directions: { good: ['SW'] } }, launch_wind_direction: 'checked' }
+  ]);
+  expect(answer.not_assessed).toContain('launch-fit');
 });
 
 it('leaves the launch fit unassessed while any place has no known facing', async () => {

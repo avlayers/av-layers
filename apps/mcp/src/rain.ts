@@ -1,5 +1,5 @@
 import { precipWindowHours, type PinnedBuild, type PointFrame } from '@av/client';
-import type { Api, Place } from './forecast.ts';
+import type { Api, Place } from './runs.ts';
 import { localTime, round } from './hours.ts';
 
 type RainFrame = Pick<PointFrame, 'validTime' | 'intervalStart' | 'intervalEnd'> & { readonly layers: Partial<Record<string, { readonly status: string; readonly value: number | null }>> };

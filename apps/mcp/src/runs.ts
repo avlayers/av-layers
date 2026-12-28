@@ -1,0 +1,108 @@
+import { classifyForecastDays, lateRun, localMs, resolveAutoBuild, runCycle, zoneClock, type ApiClient, type GeoPoint, type PinnedBuild } from '@av/client';
+import { withinGeographicBounds } from '@av/contracts/geometry';
+import type { LayerId } from '@av/contracts/layers';
+import { getProduct } from '@av/contracts/models';
+import { DEFAULT_MODEL } from '@av/contracts/model-options';
+import { renderedFrames, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
+import { round } from './hours.ts';
+
+/** What the app shows as its Lift field: Auto ranks models by these, so a tool picks the model the app would. */
+export const LIFT_LAYERS: readonly LayerId[] = ['usable-lift-agl', 'usable-lift-msl'];
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+export type Api = Pick<ApiClient, 'catalog' | 'latest' | 'run' | 'sample' | 'pointSeries' | 'profile'>;
+export type Place = Readonly<GeoPoint>;
+export interface Options { readonly appOrigin: string; readonly now: () => number; readonly signal: AbortSignal }
+
+/** Which run an answer read, how old its data is, when the next one starts, and the model's ground height at the place. */
+export function basis(build: PinnedBuild, now: number, groundM: number | null = null) {
+  const { manifest } = build, product = getProduct(manifest.model);
+  // A nested model's data is as old as its forcing run (`runCycle`); lateness counts from its own cycle, as the app does.
+  const dataMs = Date.parse(runCycle(manifest)), cycleMs = Date.parse(manifest.cycle), hours = product?.forecast.cycleHoursUtc ?? [];
+  let next: number | null = null;
+  for (let day = 0; day < 3 && next === null; day++) {
+    const midnight = Date.UTC(new Date(cycleMs).getUTCFullYear(), new Date(cycleMs).getUTCMonth(), new Date(cycleMs).getUTCDate() + day);
+    next = hours.map(hour => midnight + hour * 3_600_000).find(ms => ms > cycleMs) ?? null;
+  }
+  return {
+    model: manifest.model,
+    model_label: product?.label ?? manifest.model,
+    forced_by: product?.forcingModel ?? null,
+    grid_km: product ? Math.round(product.nominalDxMeters / 100) / 10 : null,
+    cycle_utc: new Date(dataMs).toISOString(),
+    age_hours: Math.round((now - dataMs) / 360_000) / 10,
+    late: lateRun(manifest.model, manifest.cycle, now),
+    next_run_cycle_utc: next === null ? null : new Date(next).toISOString(),
+    model_ground_m: round(groundM),
+    attribution: product?.attribution ?? null
+  };
+}
+
+/** A pinned map link only when the app can land on the exact hour. */
+export function appLink(origin: string, build: PinnedBuild, place: Place, validTime: string) {
+  const { model, buildId: run } = build.manifest;
+  if (!renderedFrames(build.manifest).some(frame => frame.validTime === validTime)) return {};
+  const params = new URLSearchParams({ model, ref: 'agl', lat: place.lat.toFixed(4), lon: place.lon.toFixed(4), z: '10', run, t: validTime,
+    site: `${place.lat.toFixed(5)},${place.lon.toFixed(5)}` });
+  return { app_url: `${origin}/?${params}` };
+}
+
+export const today = (now: number, timeZone: string) => zoneClock(now, timeZone)?.day ?? new Date(now).toISOString().slice(0, 10);
+export const weekday = (day: string) => WEEKDAYS[new Date(`${day}T12:00:00Z`).getUTCDay()]!;
+
+/** The build `model` names, at `run` when given. */
+export const pinnedBuild = (api: Api, model: ModelId, run: string | undefined, signal: AbortSignal) =>
+  run ? api.run(model, run, { signal }) : api.latest(model, { signal });
+
+/** Whether `model`'s domain holds the place. */
+export const covers = (model: ModelId, place: Place) => { const product = getProduct(model); return !product || withinGeographicBounds(place.lat, place.lon, product.bounds); };
+
+/** The frames of `date` a run maps hourly or has as outlook points, as the `point` tool sorts them, with their times; `tail` holds a map day's three-hourly points past the hourly map. */
+export function dayFrames({ manifest }: PinnedBuild, date: string, timeZone: string) {
+  const mapped = new Set(renderedFrames(manifest).map(frame => frame.id));
+  const day = classifyForecastDays(manifest.frames, index => mapped.has(manifest.frames[index]!.id), timeZone).find(row => row.day === date);
+  const timed = (list: readonly number[]) => new Map(list.map(at => [at, Date.parse(manifest.frames[at]!.validTime)]));
+  if (!day || day.kind === 'dropped') return null;
+  return day.kind === 'map' ? { kind: day.kind, frames: timed(day.map), tail: timed(day.tail) } : { kind: day.kind, frames: timed([...day.map, ...day.tail]), tail: timed([]) };
+}
+
+/**
+ * Auto's pick for one local day, the way the app picks for a time: at 18:00, else 13:00 when no model's map reaches 18:00.
+ * Past every hourly map, the global model's outlook points reaching 13:00. Reads are shared across days.
+ * Days `together` are to be compared, so one model gives them all: the pick for the last of them that is mapped to 18:00, for each it maps to 13:00.
+ */
+export function autoPicker(api: Api, place: Place, signal: AbortSignal, now: () => number, together: readonly string[] = []) {
+  let catalog: Promise<CatalogModelEntry[]> | null = null;
+  const latest = new Map<string, Promise<PinnedBuild>>(), samples = new Map<string, ReturnType<Api['sample']>>();
+  const cached: Pick<ApiClient, 'catalog' | 'latest' | 'sample'> = {
+    catalog: options => catalog ??= api.catalog(options),
+    latest: (model, options) => {
+      let pending = latest.get(model);
+      if (!pending) latest.set(model, pending = api.latest(model, options));
+      return pending;
+    },
+    sample: (build, request) => {
+      const key = `${build.manifest.buildId}:${JSON.stringify(request, (name, field: unknown) => name === 'signal' ? undefined : field)}`;
+      let pending = samples.get(key);
+      if (!pending) samples.set(key, pending = api.sample(build, request));
+      return pending;
+    }
+  };
+  const at = async (day: string, minute: number, timeZone: string) => (await resolveAutoBuild(cached, { ...place, validTimeMs: localMs(day, minute, timeZone), now, layers: LIFT_LAYERS, signal }))?.build;
+  let shared: Promise<PinnedBuild | null> | null = null;
+  const forAll = async (timeZone: string) => {
+    for (const day of together.toReversed()) { const build = await at(day, 18 * 60, timeZone); if (build) return build; }
+    return null;
+  };
+  return async (day: string, timeZone: string): Promise<PinnedBuild | null> => {
+    const one = together.length > 1 ? await (shared ??= forAll(timeZone)) : null;
+    const held = one && dayFrames(one, day, timeZone);
+    if (held?.kind === 'map' && Math.max(...held.frames.values()) >= localMs(day, 13 * 60, timeZone)) return one;
+    for (const minute of [18 * 60, 13 * 60]) {
+      const build = await at(day, minute, timeZone);
+      if (build) return build;
+    }
+    const global = await cached.latest(DEFAULT_MODEL, { signal });
+    return Date.parse(global.manifest.frames.at(-1)?.validTime ?? '') >= localMs(day, 13 * 60, timeZone) ? global : null;
+  };
+}

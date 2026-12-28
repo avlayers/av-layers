@@ -7,7 +7,7 @@ import { LIGHTNING_MODELS } from '@av/contracts/model-options';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { boltLevel } from '@av/contracts/wind-data';
 import { boxCells, readFields, type FieldMissing, type FieldRead } from './fields.ts';
-import { autoPicker, basis, covers, today, type Options, type Place } from './forecast.ts';
+import { autoPicker, basis, covers, today, type Options, type Place } from './runs.ts';
 import { localTime } from './hours.ts';
 import type { LaunchClient } from './upstream.ts';
 

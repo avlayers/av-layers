@@ -7,7 +7,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSyn
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import Anthropic from '@anthropic-ai/sdk';
-import { catalogue } from '../src/resolve.ts';
+import { catalogue } from '../src/site-catalogue.ts';
 import { distanceKm } from '../src/launches.ts';
 import { askApi, systemPrompt, type Transcript } from './assistant.ts';
 import { loadCases, resolveCase, type Case, type CaseSet } from './cases.ts';

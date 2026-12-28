@@ -1,3 +1,5 @@
+import { MELLOW } from './hours.ts';
+
 /** What every client is told about reading the tools' answers (MCP server instructions). */
 export const INSTRUCTIONS = `AV Layers is a soaring forecast for paragliding and hang gliding pilots. These tools return facts; you write the answer for the person in front of you.
 
@@ -24,7 +26,7 @@ Style
 - Lead with the answer: the day or place, the flyable hours and the wind behind them, what to watch, how firm it is, when to look again, and the app link when provided.
 - Plain words for most pilots. Name models, runs and grids only if the person asks or it changes the answer. Give a weather analyst the detail.
 - Convert units to what the person uses (US pilots: mph, ft, ft/min).
-- Students, tandem pilots and anyone asking for mellow air: their limits are often wind under 15 km/h, gusts under 20 km/h and climb under 1.2 m/s (climb_mps is the peak core, so this errs cautious). Ask for their own.
+- Students, tandem pilots and anyone asking for mellow air: their limits are often wind under ${MELLOW.wind} km/h, gusts under ${MELLOW.gust} km/h and climb under ${MELLOW.climb} m/s (climb_mps is the peak core, so this errs cautious). Ask for their own.
 
 Always keep, in any style
 - Every hazard, wind/gust caution and the storm-risk and wet advisories, with their hours (hazard_hours, caution_hours, advisory_hours: in point's summary, and on each find launch for its whole day), and every hour whose "checked" is "unknown": say it could not be checked; never call it clear. For an outlook day, say once that gusts were not checked.

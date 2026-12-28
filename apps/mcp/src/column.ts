@@ -1,13 +1,13 @@
 import { localMs, resolveAutoBuild, sampleFrameWindAtMsl, timeZoneOffsetMinutesAt, zoneClock, type PinnedBuild, type PointFrame } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
-import { PRODUCTS } from '@av/contracts/models';
+import { getProduct } from '@av/contracts/models';
 import { DEFAULT_MODEL } from '@av/contracts/model-options';
 import type { LayerId } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
 import type { ProfileResponse } from '@av/contracts/point-products';
 import { windFromComponents } from '@av/soaring';
 import { sunriseSunsetInRange } from '@av/solar';
-import { appLink, autoPicker, basis, covers, LIFT_LAYERS, pinnedBuild, today, type Api, type Options, type Place } from './forecast.ts';
+import { appLink, autoPicker, basis, covers, LIFT_LAYERS, pinnedBuild, today, type Api, type Options, type Place } from './runs.ts';
 import { degrees, localTime, round } from './hours.ts';
 
 type Frame = ProfileResponse['frames'][number];
@@ -15,7 +15,6 @@ type Level = Frame['profile']['levels'][number];
 /** An inversion: base and top are levels, rise in °C. */
 export interface Layer { readonly base: number; readonly top: number; readonly rise: number; readonly strong: boolean }
 
-const PRODUCT = new Map(PRODUCTS.map(product => [product.modelId, product]));
 const HOUR_MS = 3_600_000;
 /** Inversions are looked for this far above the model's ground; a rise under MIN_RISE_C is noise. */
 const INVERSION_DEPTH_M = 4000, MIN_RISE_C = 0.3;
@@ -167,7 +166,7 @@ function legend(build: PinnedBuild, frame: Frame | undefined, now: number, shape
   const ground = frame?.profile.modelTerrainM ?? null, levels = frame?.profile.levels ?? [];
   const lowest = levels.find(level => finite(level.heightM))?.heightM;
   return {
-    basis: { ...basis(build, now, ground), vertical: PRODUCT.get(build.manifest.model)?.capabilities.verticalCoordinate ?? null,
+    basis: { ...basis(build, now, ground), vertical: getProduct(build.manifest.model)?.capabilities.verticalCoordinate ?? null,
       lowest_level_agl_m: finite(ground) && finite(lowest) ? round(lowest - ground, -1) : null,
       level_spacing_m: finite(ground) ? round(levelSpacing(levels, ground), -1) : null },
     wind_heights_agl_m: shape.heights,

@@ -1,7 +1,8 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { ApiError, isGoneRun } from '@av/client';
-import { PRODUCTS } from '@av/contracts/models';
+import { MODEL_IDS } from '@av/contracts/models';
+import { MELLOW } from './hours.ts';
 import { catalogAnswer, pointForecast } from './forecast.ts';
 import { columnForecast, MAX_SPAN_HOURS } from './column.ts';
 import { AREA_PARTS, AreaBusyError, areaForecast } from './area.ts';
@@ -10,7 +11,8 @@ import { findLaunches } from './find.ts';
 import { AskError, PAST_DAYS } from './history.ts';
 import { LedgerUnavailableError } from './gate.ts';
 import { pointPlaces } from './places.ts';
-import { resolveName, resolveNear, SiteIndexUnavailable } from './resolve.ts';
+import { resolveName, resolveNear } from './resolve.ts';
+import { SiteIndexUnavailable } from './site-catalogue.ts';
 import { INSTRUCTIONS } from './instructions.ts';
 import { type LaunchClient, UpstreamLimitError, UpstreamUnreachableError } from './upstream.ts';
 
@@ -22,7 +24,7 @@ interface ToolDeps {
   readonly gate: <T>(work: (api: LaunchClient) => Promise<T>) => Promise<{ value: T } | { refused: string }>;
 }
 
-const MODEL = z.enum(['auto', ...PRODUCTS.map(product => product.modelId)])
+const MODEL = z.enum(['auto', ...MODEL_IDS])
   .describe('auto (default) picks the model the app would for each day; name one only when asked');
 const LAT = z.number().min(-90).max(90).describe('Latitude, decimal degrees, of the launch or place itself');
 const LON = z.number().min(-180).max(180).describe('Longitude, decimal degrees, of the launch or place itself');
@@ -44,7 +46,7 @@ const BOTH_ENDS = [(given: Sector) => (given.wind_from_deg === undefined) === (g
 const A_SECTOR = [(given: Sector) => given.wind_from_deg === undefined || given.wind_from_deg % 360 !== given.wind_to_deg! % 360, 'wind_from_deg and wind_to_deg are the same direction: give a sector'] as const;
 /** How point and find decide which hours count: one rule, one shape. */
 const RULES = {
-  goal: z.enum(['soaring', 'xc', 'mellow', 'wind']).optional().describe('soaring (default): hours with thermal stars and lift above launch. xc: the same launch hours, days and launches ranked by how long and how strong the lift stays afterwards (which day, or from where, to go far). mellow: calm air for students, tandems and sled rides, with wind under 15 km/h, gusts under 20 km/h and climb under 1.2 m/s. wind: enough steady wind on the face of a ridge, dune or coast, thermals not needed; needs limits.min_wind_kmh and a known facing'),
+  goal: z.enum(['soaring', 'xc', 'mellow', 'wind']).optional().describe(`soaring (default): hours with thermal stars and lift above launch. xc: the same launch hours, days and launches ranked by how long and how strong the lift stays afterwards (which day, or from where, to go far). mellow: calm air for students, tandems and sled rides, with wind under ${MELLOW.wind} km/h, gusts under ${MELLOW.gust} km/h and climb under ${MELLOW.climb} m/s. wind: enough steady wind on the face of a ridge, dune or coast, thermals not needed; needs limits.min_wind_kmh and a known facing`),
   limits: strictArgs({
     min_wind_kmh: z.number().min(6).max(27).optional().describe('Mean 10 m wind, at least: what a ridge or coast site needs, often 15 for a paraglider. Ask the pilot'),
     max_wind_kmh: z.number().min(0).max(100).optional().describe('Mean 10 m wind, at most. The launch check still keeps out wind from 28 km/h'),
@@ -70,8 +72,8 @@ const PLACES = z.array(strictArgs({
 const minutes = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
 /** What a goal needs of the limits: without it no hour could count, and the answer would not say why. */
 const GOAL_FITS = [({ goal, limits }: { readonly goal?: string | undefined; readonly limits?: { readonly min_wind_kmh?: number | undefined; readonly max_wind_kmh?: number | undefined } | undefined }) =>
-  goal === 'wind' ? limits?.min_wind_kmh !== undefined : goal !== 'mellow' || limits?.max_wind_kmh !== undefined || (limits?.min_wind_kmh ?? 0) < 15,
-{ message: 'goal wind needs limits.min_wind_kmh, such as {"min_wind_kmh":15}: ask the pilot what the site needs. Goal mellow keeps wind under 15: with a higher min_wind_kmh give max_wind_kmh too', path: ['limits'] as string[] }] as const;
+  goal === 'wind' ? limits?.min_wind_kmh !== undefined : goal !== 'mellow' || limits?.max_wind_kmh !== undefined || (limits?.min_wind_kmh ?? 0) < MELLOW.wind,
+{ message: `goal wind needs limits.min_wind_kmh, such as {"min_wind_kmh":15}: ask the pilot what the site needs. Goal mellow keeps wind under ${MELLOW.wind}: with a higher min_wind_kmh give max_wind_kmh too`, path: ['limits'] as string[] }] as const;
 const READ_ONLY = { readOnlyHint: true, idempotentHint: true, openWorldHint: false, destructiveHint: false } as const;
 
 /** Output schemas: loose, so new facts can land without breaking clients. */
@@ -133,7 +135,7 @@ export function createServer(deps: ToolDeps): McpServer {
     inputSchema: strictArgs({
       lat: LAT.optional(), lon: LON.optional(),
       words: z.array(z.string().trim().min(1).max(64)).min(1).max(12).optional().describe('Field or verdict names as the answers give them, such as cross_hours, storm-risk or cross'),
-      model: z.enum(PRODUCTS.map(product => product.modelId)).optional().describe('A model whose kept runs to list')
+      model: z.enum(MODEL_IDS).optional().describe('A model whose kept runs to list')
     }).refine(args => (args.lat === undefined) === (args.lon === undefined), 'give lat and lon together')
       .refine(args => args.lat === undefined || !args.words, 'lat and lon go with the models, not with words: make two calls')
       .refine(args => !args.words || args.model === undefined, 'words and model: make two calls'),

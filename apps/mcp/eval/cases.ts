@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolveSiteTimeZone } from '@av/client/timezone';
-import { today } from '../src/forecast.ts';
+import { today } from '../src/runs.ts';
 import { localTime } from '../src/hours.ts';
 
 /** One argument rule on a tool's calls: every call of that tool must pass it; `optional` lets a call leave the argument out. */

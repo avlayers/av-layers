@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import type { PinnedBuild } from '@av/client';
 import { retainedProfileBuild } from '~tests/client-point-fixture';
-import type { Api } from '../src/forecast.ts';
+import type { Api } from '../src/runs.ts';
 import { overnightRain } from '../src/rain.ts';
 
 /** The run starts at 01:00 local (UTC+1), each frame holding the hour before it. */

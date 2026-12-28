@@ -4,6 +4,8 @@ import type { Site } from '@av/client/sites';
 import { CLOUD_SUPPORT_MASK, type LayerId } from '@av/contracts/layers';
 import { cloudBaseM } from '@av/contracts/units';
 
+/** Never assessed. `launch-fit` leaves the list where the launch's facing is known; `compare` assesses model agreement and run change. */
+export const NOT_ASSESSED = ['launch-fit', 'model-agreement', 'run-change', 'true-terrain', 'foehn', 'lee', 'wave', 'wind-shear-aloft', 'valley-wind', 'airspace'] as const;
 /** The model's ground this far from the launch leaves its wind uncertain. */
 export const GROUND_GAP_M = 300;
 /** Less lift than this above launch leaves little room to soar. */
@@ -14,7 +16,7 @@ const LOW_VISIBILITY_M = 5_000;
 const FOG_M = 1_500;
 const HOUR_MS = 3_600_000;
 /** What "mellow" means here: under the limits students, tandem pilots and calm-air pilots often fly by. */
-const MELLOW = { wind: 15, gust: 20, climb: 1.2 };
+export const MELLOW = { wind: 15, gust: 20, climb: 1.2 } as const;
 /** What ends a window or a run where the hourly data stops and the daylight goes on. */
 const CUT = 'hourly-forecast-ends';
 /** Windows an answer lists a day, best ones kept. */

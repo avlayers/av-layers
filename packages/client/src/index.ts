@@ -1,5 +1,5 @@
 export * from './client-types.ts';
-export * from './client-api.ts';
+export { ApiClient, ApiError, assertNotExpired, ExpiredBuildError, ForecastClient, InvalidApiResponseError, isGoneRun, type ApiClientMetric } from './client-api.ts';
 export { readBoundedBody } from './client-body.ts';
 export { failureKind } from './client-failure.ts';
 export * from './client-auto.ts';
@@ -13,7 +13,7 @@ export { assessHour, boltLevel, buildGustHazardKmh, checkedHour, STORM_WORD_FACT
 /** @public The parts of an `HourAssessment`, for readers that name them. */
 export type { Advisory, Hazard, MissingCheck } from './client-assessment.ts';
 export { isHazard, routePackReads, routePackValues, routeSampleValues, type RouteSampleValues } from './client-route.ts';
-export { launchTileHours } from './client-launches.ts';
+export { launchTileHours, launchTilePath, readLaunchTile } from './client-launches.ts';
 export * from './client-seam.ts';
 
 export { createForecastRequestScheduler, createForecastFetch, ForecastCapacityError, type ForecastRequestHandle, type ForecastRequestSpec, type RequestPriority } from './client-request-scheduler.ts';
@@ -22,7 +22,7 @@ export { WIND_FIELD_SAMPLER_BYTES, WindDataCache } from './client-wind-cache.ts'
 export { prefetchWindFrame } from './client-wind-descriptor.ts';
 export { WIND_PREPARED_GRID_BYTES } from './client-wind-preparation.ts';
 export { LiftMapSource, type LiftLayer, type LiftMosaic } from './client-lift-map.ts';
-export { FieldMapSource, fieldValue, mosaicTexelAt, sampleFieldMosaic, validateFieldChunk, type FieldMosaic, type FieldViewRequest } from './client-field-map.ts';
+export { FieldMapSource, copyFieldChunk, fieldValue, mosaicTexelAt, sampleFieldMosaic, validateFieldChunk, type FieldMosaic, type FieldViewRequest } from './client-field-map.ts';
 export { placeTiles } from './client-numeric-mosaic.ts';
 export { tileCellsForBounds } from './client-wind-sampling.ts';
 export { sampleFieldAt } from './client-field-sample.ts';

@@ -1,11 +1,35 @@
 /** The cache of requests and the queue of the client together: a wide map needs more tiles at once than the client takes. */
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { LAUNCH_TILE_BYTES } from '@av/contracts/launch-file';
+import { buildOf, CYCLE } from '../../test/served.ts';
 import { until } from '../../test/until.ts';
 import type { Reading } from '../reading.ts';
 import { RequestCache } from './requests.ts';
-import { connectServer } from './server.ts';
+import { connectServer, ForecastClient } from './server.ts';
 
 const API = 'https://api.test';
+it('treats a missing launch tile as absent and rejects an oversized one', async () => {
+  const cancel = vi.fn();
+  const fetchImpl = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ title: 'not-found' }, { status: 404 }))
+    .mockResolvedValueOnce(
+      new Response(new ReadableStream({ cancel }), {
+        headers: { 'content-length': String(LAUNCH_TILE_BYTES + 1) }
+      })
+    );
+  const client = new ForecastClient({ baseUrl: API, fetchImpl });
+  const build = buildOf({ model: 'gfs', id: 'a/b', cycle: CYCLE, hours: [1] });
+  const tile = () => client.launchTile(build, 3, 5, new AbortController().signal);
+  expect(await tile()).toBeNull();
+  expect(fetchImpl).toHaveBeenCalledWith(
+    'https://api.test/v1/models/gfs/runs/a%2Fb/launches/8/3/5',
+    expect.objectContaining({ priority: 'high', headers: { accept: 'application/octet-stream' } })
+  );
+  await expect(tile()).rejects.toThrow('Response exceeds byte budget');
+  expect(cancel).toHaveBeenCalledOnce();
+});
+
 const PARTS = 60;
 it('loads all parts of the map in the end, and none counts as failed in the meantime', async () => {
   const requests = new RequestCache();
