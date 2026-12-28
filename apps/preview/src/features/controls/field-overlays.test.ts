@@ -29,8 +29,8 @@ it('carries isobars over from the per-Field sets stored before the Layers switch
 it('starts with terrain and wave, ascent only, convergence lines and launches on, and Ridge hatching, airspace and satellite off', () => {
   expect(DEFAULT_MORE).toEqual({ isobars: false, convergenceLines: true, terrainWave: true, ascentOnly: true, ridgeHatches: false, airspace: false, launches: true, satellite: false });
   expect(parseStoredFields(JSON.stringify({ more: { launches: false } })).more.launches).toBe(false);
-  expect(parseStoredFields(JSON.stringify({ more: { satellite: true }, satSeason: 'q1', xcShape: 'triangle', xcWindow: 'day', xcPolar: 'hang-glider' }))).toMatchObject({
-    more: { ...DEFAULT_MORE, satellite: true }, satSeason: 'q1', xcShape: 'triangle', xcWindow: 'day', xcPolar: 'hang-glider'
+  expect(parseStoredFields(JSON.stringify({ more: { satellite: true }, satSeason: 'q1', xcShape: 'triangle', xcWindow: 'day', xcPolar: 'hang-glider', xcHatches: false }))).toMatchObject({
+    more: { ...DEFAULT_MORE, satellite: true }, satSeason: 'q1', xcShape: 'triangle', xcWindow: 'day', xcPolar: 'hang-glider', xcHatches: false
   });
   expect(parseStoredFields(JSON.stringify({ satSeason: 'bogus', xcPolar: 'jet' })).satSeason).toBeUndefined();
   expect(parseStoredFields(JSON.stringify({ xcPolar: 'jet' })).xcPolar).toBeUndefined();

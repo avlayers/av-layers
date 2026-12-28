@@ -96,7 +96,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         : undefined,
       lat: center.lat, lon: center.lng, zoom, validTime, theme: cur.theme, units: cur.linkedUnits ?? null,
       liftVisible: cur.liftVisible, ridge: cur.ridge, ridgeHatches: cur.ridge ? cur.ridgeHatches : undefined,
-      xcDistance: cur.xcDistance, xcShape: cur.xcShape, xcWindow: cur.xcWindow, xcPolar: cur.xcPolar,
+      xcDistance: cur.xcDistance, xcShape: cur.xcShape, xcWindow: cur.xcWindow, xcPolar: cur.xcPolar, xcHatches: cur.xcHatches,
       cloudsVisible: !cloudsPrecluded(cur) && cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible, convergenceLinesVisible: cur.convergenceLinesVisible, ascentOnly: cur.ascentOnly, airspaceVisible: cur.airspaceVisible && AIRSPACE_TAG !== '', satelliteVisible: cur.satelliteActive, satelliteSeason: cur.satelliteSeason,
       windVisible: cur.windVisible,
       // A search pick sets arriving: the camera replace leaves site= out so siteChanged can push it and Back closes it.
@@ -259,7 +259,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
             // The entry's opacity is keyed to its theme and Field, so it applies only while that theme shows.
             opacityChoices: display.theme === cur.theme ? { ...cur.opacityChoices, ...display.opacityChoices } : cur.opacityChoices,
             liftVisible: display.liftVisible, ridge: display.ridge,
-            xcDistance: display.xcDistance, xcShape: display.xcShape, xcWindow: display.xcWindow, xcPolar: display.xcPolar,
+            xcDistance: display.xcDistance, xcShape: display.xcShape, xcWindow: display.xcWindow, xcPolar: display.xcPolar, xcHatches: display.xcHatches,
             cloudsVisible: display.cloudsVisible, rainVisible: display.rainVisible, peeking: false
           });
           ops.syncChannels();

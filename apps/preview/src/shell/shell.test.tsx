@@ -31,7 +31,7 @@ function world(layers: Layers = ['usable-lift-msl', 'usable-lift-agl', 'thermal-
   store.writer.wind({ supported: true, status: 'ready' });
   store.writer.intent(intent);
   const commands = {
-    selectLayer: vi.fn(), selectRidge: vi.fn(), prepareLayer: vi.fn(), hint: vi.fn(), setWind: vi.fn(), showReticle: vi.fn(), toggleWeatherLayer: vi.fn(),
+    selectLayer: vi.fn(), selectRidge: vi.fn(), setXcHatches: vi.fn(), prepareLayer: vi.fn(), hint: vi.fn(), setWind: vi.fn(), showReticle: vi.fn(), toggleWeatherLayer: vi.fn(),
     prepareWeatherChannel: vi.fn(), selectReference: vi.fn()
   };
   return { build, store, commands, as: commands as unknown as PreviewCommands };
@@ -777,6 +777,21 @@ describe('sheets', () => {
     render(<KeySheet store={w.store} commands={w.as} onClose={vi.fn()} />, host);
     expect(host.querySelector('#key-sheet .sh-sheet-head .exp-badge')?.textContent).toBe('Experimental');
     await vi.waitFor(() => expect(host.querySelector('#legend-note')?.textContent).toContain('terrain and wind'));
+  });
+
+  it('exposes the XC Hazard hatching switch in KeySheet and hides the hazard chip when off', async () => {
+    const w = world(undefined, { xcDistance: true, xcHatches: true });
+    render(<KeySheet store={w.store} commands={w.as} onClose={vi.fn()} />, host);
+    const toggle = host.querySelector<HTMLButtonElement>('#toggle-xc-hatches')!;
+    expect(toggle.getAttribute('role')).toBe('switch');
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    await vi.waitFor(() => expect(host.textContent).toContain('hazard'));
+    toggle.click();
+    expect(w.commands.setXcHatches).toHaveBeenCalledWith(false);
+    w.store.writer.intent({ xcHatches: false });
+    render(<KeySheet store={w.store} commands={w.as} onClose={vi.fn()} />, host);
+    expect(host.querySelector('#toggle-xc-hatches')?.getAttribute('aria-checked')).toBe('false');
+    await vi.waitFor(() => expect([...host.querySelectorAll('.mini-chip')].some(c => c.textContent === 'hazard')).toBe(false));
   });
 
   it('marks the Convergence KeySheet as Experimental with its explanation', () => {

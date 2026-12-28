@@ -112,7 +112,7 @@ export function previewQuery(search: string, offline: boolean) {
     ridge: params.get('ridge') === '1',
     ridgeHatches: parseFlag(params.get('hatches')),
     xcDistance: params.get('xc') === '1',
-    ...readXcSettings(params.get('xcShape'), params.get('xcWin'), params.get('xcWing')),
+    ...readXcSettings(params.get('xcShape'), params.get('xcWin'), params.get('xcWing'), parseFlag(params.get('xcHaz'))),
     cloudsVisible: parseFlag(params.get('clouds')),
     rainVisible: parseFlag(params.get('rain')),
     isobarsVisible: parseFlag(params.get('isobars')),
@@ -216,6 +216,7 @@ export function previewUrl(pathname: string, state: Partial<XcSettings> & {
     set('xcShape', xc.xcShape);
     set('xcWin', xc.xcWindow);
     set('xcWing', xc.xcPolar);
+    if (!xc.xcHatches) set('xcHaz', '0');
   }
   const flags = [['clouds', state.cloudsVisible], ['rain', state.rainVisible], ['isobars', state.isobarsVisible], ['convlines', state.convergenceLinesVisible], ['ascent', state.ascentOnly], ['hatches', state.ridgeHatches], ['wind', state.windVisible]] as const;
   for (const [name, value] of flags) if (value !== undefined) params.set(name, value ? '1' : '0');

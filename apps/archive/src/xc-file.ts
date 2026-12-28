@@ -13,6 +13,7 @@ import {
 } from '@av/contracts/xc-file';
 import {
   buildMapDataXcLattice, xcHazardInputs, locateLatticePoint, solveXcGrid, XC_POLAR_PRESETS,
+  XC_SEVERE_ROUTE, XC_SEVERE_STORM,
   type ChunkSpan, type MapDataChunkProvider, type XcAirspaceIndex, type XcFrameMeta
 } from '@av/xc';
 import type { BuildStore } from './build-reader.ts';
@@ -22,6 +23,9 @@ const TARGET_STEP_M = 6000;
 const OVERVIEW_MAX_SIDE = 180;
 const DETAIL_SIDE = 128;
 const MAX_TILE_POOL_HALF_SPAN = 8;
+/** Corridor proximity (m) within which severe heavy rain / extreme gusts hatch alongside flyable (>= 10 km) XC air. */
+const ROUTE_HAZARD_CORRIDOR_M = 50_000;
+const MIN_CORRIDOR_XC_KM = 10;
 
 interface BuildXcFileOutcome {
   readonly bytes: Uint8Array;
@@ -181,7 +185,8 @@ export async function buildXcFile(
     signal
   });
 
-  const { columns, rows, wrapLongitude, covered, land, hazard, unavailable, daylight } = lattice;
+  const { columns, rows, dyM, rowInvDx, wrapLongitude, covered, land, hazard, severeHazard, severeUnavailable, unavailable, daylight } = lattice;
+  const mapUnavail = severeUnavailable ?? unavailable;
   const F = frames.length, cells = columns * rows, totalSlots = F * cells;
 
   // Quantize each polar immediately so Float32/Int16 buffers are freed before solving the next polar (-2.14 GB peak RSS on GFS)
@@ -197,6 +202,79 @@ export async function buildXcFile(
     }
     return { open, closed, dir };
   });
+
+  // Paint active thunderstorms anywhere in daylight; paint heavy rain / extreme wind only within 50 km of flyable XC reach.
+  const mapStorm = new Uint8Array(totalSlots);
+  const mapHazard = new Uint8Array(totalSlots);
+  if (severeHazard) {
+    const minCode = encodeXcKm(MIN_CORRIDOR_XC_KM);
+    const radR = Math.max(1, Math.round(ROUTE_HAZARD_CORRIDOR_M / Math.max(500, dyM)));
+    const flyable = new Uint8Array(cells), horiz = new Uint8Array(cells), nearFly = new Uint8Array(cells);
+    for (let f = 0; f < F; f++) {
+      const fOff = f * cells;
+      let anyRouteSevere = false, anyFly = false;
+      for (let i = 0; i < cells; i++) {
+        const fc = fOff + i;
+        const sh = severeHazard[fc]!;
+        if ((sh & XC_SEVERE_STORM) !== 0 && daylight[fc]) { mapStorm[fc] = 1; mapHazard[fc] = 1; }
+        if ((sh & XC_SEVERE_ROUTE) !== 0 && daylight[fc]) anyRouteSevere = true;
+        let ok = false;
+        if (land[i] && daylight[fc]) {
+          for (let p = 0; p < quantizedByPolar.length; p++) {
+            const qp = quantizedByPolar[p]!;
+            if (qp.open[fc]! >= minCode || qp.closed[fc]! >= minCode) { ok = true; break; }
+          }
+        }
+        flyable[i] = ok ? 1 : 0;
+        if (ok) anyFly = true;
+      }
+      if (!anyRouteSevere || !anyFly) continue;
+      horiz.fill(0);
+      nearFly.fill(0);
+      for (let r = 0; r < rows; r++) {
+        const rb = r * columns;
+        const rowRadC = Math.max(1, Math.round(ROUTE_HAZARD_CORRIDOR_M * Math.abs(rowInvDx[r]!)));
+        if (wrapLongitude && columns > 1) {
+          if (rowRadC * 2 + 1 >= columns) {
+            let rowHasFly = false;
+            for (let c = 0; c < columns; c++) if (flyable[rb + c]) { rowHasFly = true; break; }
+            if (rowHasFly) horiz.fill(1, rb, rb + columns);
+          } else {
+            let sum = 0;
+            for (let k = -rowRadC; k <= rowRadC; k++) sum += flyable[rb + (((k % columns) + columns) % columns)]!;
+            for (let c = 0; c < columns; c++) {
+              if (sum > 0) horiz[rb + c] = 1;
+              sum -= flyable[rb + (((c - rowRadC) % columns) + columns) % columns]!;
+              sum += flyable[rb + ((c + rowRadC + 1) % columns)]!;
+            }
+          }
+        } else {
+          let sum = 0;
+          for (let c = 0; c <= Math.min(columns - 1, rowRadC); c++) sum += flyable[rb + c]!;
+          for (let c = 0; c < columns; c++) {
+            if (sum > 0) horiz[rb + c] = 1;
+            if (c - rowRadC >= 0) sum -= flyable[rb + c - rowRadC]!;
+            if (c + rowRadC + 1 < columns) sum += flyable[rb + c + rowRadC + 1]!;
+          }
+        }
+      }
+      for (let c = 0; c < columns; c++) {
+        let sum = 0;
+        for (let r = 0; r <= Math.min(rows - 1, radR); r++) sum += horiz[r * columns + c]!;
+        for (let r = 0; r < rows; r++) {
+          if (sum > 0) nearFly[r * columns + c] = 1;
+          if (r - radR >= 0) sum -= horiz[(r - radR) * columns + c]!;
+          if (r + radR + 1 < rows) sum += horiz[(r + radR + 1) * columns + c]!;
+        }
+      }
+      for (let i = 0; i < cells; i++) {
+        const fc = fOff + i;
+        if (daylight[fc] && (severeHazard[fc]! & XC_SEVERE_ROUTE) !== 0 && nearFly[i] === 1) mapHazard[fc] = 1;
+      }
+    }
+  } else {
+    mapHazard.set(hazard);
+  }
   const frameIds = frames.map(fr => fr.id);
 
   const projectTile = (
@@ -291,32 +369,41 @@ export async function buildXcFile(
         const sc = srcCells[ti]!;
         if (sc < 0 || (cellFlags[ti]! & XC_CELL_COVERED) === 0) continue;
         const fc = fOff + sc, slot = aOff + ti;
+        // Gate daylight strictly on the center cell so overview footprints never smear dusk/dawn hazards into dark cells.
+        if (!daylight[fc]) continue;
+        const centerCov = covered[sc] === 1;
+        const centerHaz = centerCov && mapHazard[fc] === 1;
+        const centerUnavail = centerCov && mapUnavail[fc] === 1;
         const rLo = fpR0[ti]!, rHi = fpR1[ti]!, cLo = fpC0[ti]!, cHi = fpC1[ti]!;
-        let anyDay = Boolean(covered[sc] && daylight[fc]);
-        let anyHaz = Boolean(covered[sc] && daylight[fc] && hazard[fc]);
-        let anyUnavail = Boolean(covered[sc] && daylight[fc] && unavailable[fc]);
-        if (!anyHaz && (rHi > rLo || cHi > cLo || !covered[sc])) {
-          for (let sr = rLo; sr <= rHi && !anyHaz; sr++) {
+        let tileHaz = centerHaz;
+        let tileUnavail = centerUnavail;
+        if (!tileHaz && (rHi > rLo || cHi > cLo || !centerCov)) {
+          let dayCnt = 0, hazCnt = 0, stormCnt = 0, unavCnt = 0;
+          for (let sr = rLo; sr <= rHi; sr++) {
             const rowBase = fOff + sr * columns, covRow = sr * columns;
             for (let sCol = cLo; sCol <= cHi; sCol++) {
               const wc = wrapLongitude ? ((sCol % columns) + columns) % columns : sCol;
               if (!covered[covRow + wc]) continue;
               const sfc = rowBase + wc;
               if (!daylight[sfc]) continue;
-              anyDay = true;
-              if (hazard[sfc]) { anyHaz = true; break; }
-              if (unavailable[sfc]) anyUnavail = true;
+              dayCnt++;
+              if (mapStorm[sfc]) stormCnt++;
+              if (mapHazard[sfc]) hazCnt++;
+              else if (mapUnavail[sfc]) unavCnt++;
             }
           }
+          if (dayCnt > 0) {
+            if (stormCnt > 0 || hazCnt * 2 >= dayCnt) tileHaz = true;
+            else if (unavCnt > 0) tileUnavail = true;
+          }
         }
-        if (!anyDay) continue;
 
         let ff = XC_FRAME_DAYLIGHT;
-        if (anyHaz) ff |= XC_FRAME_HAZARD;
-        else if (anyUnavail) ff |= XC_FRAME_UNAVAILABLE;
+        if (tileHaz) ff |= XC_FRAME_HAZARD;
+        else if (tileUnavail) ff |= XC_FRAME_UNAVAILABLE;
         frameFlags[slot] = ff;
 
-        if (!anyHaz && !anyUnavail && land[sc]) {
+        if (!tileHaz && !tileUnavail && centerCov && !hazard[fc] && land[sc]) {
           for (let p = 0; p < P; p++) {
             const qp = quantizedByPolar[p]!;
             openCodes[p]![slot] = qp.open[fc]!;

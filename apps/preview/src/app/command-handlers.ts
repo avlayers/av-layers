@@ -243,6 +243,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     setXcShape: xcShape => setXc({ xcShape }),
     setXcWindow: xcWindow => setXc({ xcWindow }),
     setXcPolar: xcPolar => setXc({ xcPolar }),
+    setXcHatches: xcHatches => setXc({ xcHatches }),
     hint(text, tone = 'info') {
       if (ops.showHint) { ops.showHint(text, tone); return; }
       writer.notices({ hint: text, hintTone: tone });

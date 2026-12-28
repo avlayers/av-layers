@@ -7,40 +7,43 @@ import { XC_POLAR_SPEEDS_KMH } from '@av/contracts/xc-file';
 import type { PreviewContext } from '../../app/context';
 import type { PreviewCommands } from '../../app/preview-commands';
 import { apiBaseUrl } from '../../app/services';
-import { rgba } from '../../layers/bands';
+import { bandSwatches, rgba } from '../../layers/bands';
 import type { PreviewIntent } from '../../stores/app-store';
+import { DEFAULT_THEME } from '../../themes/registry';
+import { effectiveMapTheme } from '../map/basemap';
 import type { LegendModel } from '../controls/legend-model';
 import { dispDist, WING_CHOICES } from './xc-choices';
-import { resolveXcSettings, XC_DEFAULTS } from './xc-settings';
+import { resolveXcSettings } from './xc-settings';
 import { installXcField } from './xc-field';
 import { sampleXcRgba, XC_MIN_KM, xcStatusFor, type XcDisplay, type XcFailureState } from './xc-status';
 
-const HATCH_RED = '#dc2626e0 0 1.6px';
-const HAZARD_CROSS_HATCH = `repeating-linear-gradient(45deg,${HATCH_RED},#0000 0 6px),repeating-linear-gradient(-45deg,${HATCH_RED},#fff4 1.6px 2.8px,#0000 0 6px)`;
+const mapThemeFor = (i: Partial<Pick<PreviewIntent, 'theme' | 'satelliteActive'>>) =>
+  effectiveMapTheme(i.theme ?? DEFAULT_THEME, !!i.satelliteActive);
 
 export function xcLegend(
-  intent: Pick<PreviewIntent, 'units' | 'xcShape' | 'xcWindow' | 'xcPolar'>
+  intent: Pick<PreviewIntent, 'units' | 'xcShape' | 'xcWindow' | 'xcPolar' | 'xcHatches'> & Partial<Pick<PreviewIntent, 'theme' | 'satelliteActive'>>
 ): LegendModel {
   const { units } = intent;
-  const { xcShape: shape, xcWindow: windowMode, xcPolar: polar } = resolveXcSettings(intent);
+  const { xcShape: shape, xcWindow: windowMode, xcPolar: polar, xcHatches: hatches } = resolveXcSettings(intent);
+  const mapTheme = mapThemeFor(intent);
   const imperial = baseUnitSystem(units) === 'imperial', unit = imperial ? 'mi' : 'km';
   const stops = [XC_MIN_KM, 35, 65, 105, 155, 220].map(km => ({
     color: rgba(sampleXcRgba(Math.max(18, km))),
     label: `${dispDist(km, imperial)}${km === 220 ? '+' : ''}`
   }));
-  const speedMps = XC_POLAR_SPEEDS_KMH[polar] / KPH_PER_MPS;
-  const speedTxt = `${displayedWindSpeed(speedMps, units) ?? XC_POLAR_SPEEDS_KMH[polar]} ${windSpeedUnitLabel(units)}`;
+  const speedTxt = `${displayedWindSpeed(XC_POLAR_SPEEDS_KMH[polar] / KPH_PER_MPS, units) ?? XC_POLAR_SPEEDS_KMH[polar]} ${windSpeedUnitLabel(units)}`;
   const w = WING_CHOICES.find(c => c[0] === polar) ?? WING_CHOICES[1]!;
+  const marks = [
+    ...(shape === 'open' ? [{ color: 'var(--av-surface-hover)', label: '→ best course' }] : []),
+    ...(hatches ? [{ color: bandSwatches(mapTheme).hatch!, label: 'hazard' }] : [])
+  ];
   return {
     title: `XC reach · ${shape === 'triangle' ? 'Triangle' : 'Open'} (${unit})`,
     stops,
     reference: `${windowMode === 'day' ? 'Day peak' : 'From hour'} · ${w[1] === 'HG' ? w[2] : `${w[1]} PG`} (${speedTxt})`,
     note: '', noLift: '',
     cutoff: imperial ? 'Clear: < 6 mi' : 'Clear: < 10 km',
-    marks: [
-      ...(shape === 'open' ? [{ color: 'var(--av-surface-hover)', label: '→ best course' }] : []),
-      { color: HAZARD_CROSS_HATCH, label: 'hazard' }
-    ]
+    ...(marks.length ? { marks } : {})
   };
 }
 
@@ -68,12 +71,12 @@ function XcKeyControls({ intent, commands }: { readonly intent: PreviewIntent; r
       {row('Task', xc.xcShape, [
         ['open', 'Open', 'Open distance', '→'],
         ['triangle', 'Triangle', 'Closed triangle', 'Δ']
-      ], v => commands.setXcShape(v))}
-      {row('Wing', xc.xcPolar, WING_CHOICES, v => commands.setXcPolar(v))}
+      ], commands.setXcShape)}
+      {row('Wing', xc.xcPolar, WING_CHOICES, commands.setXcPolar)}
       {row('Window', xc.xcWindow, [
         ['hour', 'From hour'],
         ['day', 'Day peak']
-      ], v => commands.setXcWindow(v))}
+      ], commands.setXcWindow)}
     </>
   );
 }
@@ -92,7 +95,8 @@ export function installXcDistance(
   onDisplay: (display: XcDisplay | null) => void
 ) {
   const active = signal(false), frame = signal<string | null>(null);
-  const shape = signal(XC_DEFAULTS.xcShape), windowMode = signal(XC_DEFAULTS.xcWindow), polar = signal(XC_DEFAULTS.xcPolar);
+  const intent = () => view.intent.value;
+  const xc = computed(() => resolveXcSettings(intent()));
   const stop = installXcField({
     map: live.map!,
     baseUrl: apiBaseUrl,
@@ -101,20 +105,21 @@ export function installXcDistance(
     build: computed(() => view.forecast.value.expired ? null : view.forecast.value.build),
     frame,
     timeZone: computed(() => view.forecast.value.timeZone),
-    active, shape, windowMode, polar,
-    opacity: computed(() => view.intent.value.opacity),
+    active,
+    shape: computed(() => xc.value.xcShape),
+    windowMode: computed(() => xc.value.xcWindow),
+    polar: computed(() => xc.value.xcPolar),
+    hatches: computed(() => xc.value.xcHatches),
+    theme: computed(() => mapThemeFor(intent())),
+    opacity: computed(() => intent().opacity),
     onDisplay,
     onFailed: xcFailed => writer.notices({ xcFailed }),
     onVisible: visible
   });
   const update = () => {
-    const intent = view.intent.peek();
+    const cur = view.intent.peek();
     frame.value = view.forecast.peek().selectedFrame;
-    const xc = resolveXcSettings(intent);
-    shape.value = xc.xcShape;
-    windowMode.value = xc.xcWindow;
-    polar.value = xc.xcPolar;
-    active.value = !!intent.xcDistance && intent.liftVisible && !intent.peeking && !live.glide?.active.peek();
+    active.value = !!cur.xcDistance && cur.liftVisible && !cur.peeking && !live.glide?.active.peek();
   };
   update();
   return { update, clear() { active.value = false; }, destroy: stop };
