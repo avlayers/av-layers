@@ -240,6 +240,26 @@ it('settles the four started frame reads on cancellation and spends no more unit
   expect(calls.slice(2).map(path => path.split('/').at(-2))).toEqual(frames.slice(0, 4));
 });
 
+it('prioritizes the earliest frames when the fields have different window widths', async () => {
+  const pinned = build(), frames = pinned.manifest.frames.map(frame => frame.id), { client, meter } = api(pinned, {});
+  const load = client.seriesLayout.bind(client);
+  client.seriesLayout = async (...args) => {
+    const layout = (await load(...args))!;
+    layout.kinds.find(kind => kind.kind === 'field-precip-rate')!.window = 6;
+    return layout;
+  };
+  const packs = vi.spyOn(client, 'seriesPack').mockImplementation(async (_build, { bytes }) => {
+    meter.units++;
+    await new Promise<void>(resolve => setImmediate(resolve));
+    return new Uint8Array(bytes);
+  });
+  const area = { bounds: [7.55, 46.6, 8.45, 46.8] as const, frames, maxCells: 120, native: true };
+  const reads = await readFields(client, pinned, [{ ...area, layer: 'precip-rate' }, { ...area, layer: 'bl-convergence' }], 10, signal);
+  expect(meter.units).toBe(5);
+  expect(packs.mock.calls.map(([, { runs }]) => runs.split(',')[0])).toEqual(['field-bl-convergence:0:0', 'field-precip-rate:0:0', 'field-precip-rate:1:0']);
+  for (const read of reads) expect(read && 'frames' in read && [...read.frames.keys()].sort()).toEqual(frames.slice(0, 12));
+});
+
 it('keeps every pack within the API limits, and a cut read loses the late hours of both fields', async () => {
   const pinned = build(), frames = pinned.manifest.frames.map(frame => frame.id), bounds = [7.55, 46.25, 8.45, 46.75] as const;
   const asks = [{ layer: 'precip-rate' as const, bounds, frames, maxCells: 120, native: true }, { layer: 'bl-convergence' as const, bounds, frames, maxCells: 120, native: true }];

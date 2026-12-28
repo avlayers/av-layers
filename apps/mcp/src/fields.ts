@@ -173,9 +173,8 @@ export async function readFields(api: LaunchClient, build: PinnedBuild, asks: re
       runs.push({ ...window, plan: item, slot, first: tile, last: tile });
     }
   }
-  // A fixed order, so the same ask names the same packs and the API's cache serves the second caller; windows first, so a
-  // read cut by `limit` loses the late hours of every field together.
-  runs.sort((a, b) => a.window - b.window || a.plan.kind.localeCompare(b.plan.kind) || a.slot - b.slot);
+  // Order by first frame because fields can store different window widths. Stable ties keep pack URLs cacheable.
+  runs.sort((a, b) => a.at - b.at || a.plan.kind.localeCompare(b.plan.kind) || a.slot - b.slot);
   const packs: Run[][] = [];
   for (const run of runs) {
     const last = packs.at(-1);
