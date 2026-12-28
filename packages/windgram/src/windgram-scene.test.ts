@@ -7,7 +7,7 @@ import { readWindgram } from './windgram-inspector.ts';
 import { renderWindgramKey } from './windgram-key.ts';
 import { renderWindgramSvg } from './windgram-chart.ts';
 import { formatWindgramReading } from './windgram-readout.ts';
-import { elevationTickMeters, precipIntervalDetail, roundedElevationLabel } from './windgram-format.ts';
+import { compassDegrees, elevationTickMeters, precipIntervalDetail, roundedElevationLabel } from './windgram-format.ts';
 import { hourSampling, sampleHeight } from './windgram-sampling.ts';
 import { heightToY } from './windgram-vertical.ts';
 import { add, dayView, fixture, merged, point, stitchedView } from '~tests/windgram-harness.ts';
@@ -296,4 +296,13 @@ it('moves the sky strip\'s OVC badge to the widest stretch clear of storm bolts,
   // A bolt at the centre and one at the edge: the badge takes the left stretch.
   expect(badge([130, 160])).toBe('112.5');
   expect(badge([116, 145])).toBeNull();
+});
+
+it('normalizes negative and wrapped wind directions in compassDegrees', () => {
+  expect(compassDegrees(-10)).toBe('N 350°');
+  expect(compassDegrees(-0.2)).toBe('N 0°');
+  expect(compassDegrees(-360)).toBe('N 0°');
+  expect(compassDegrees(-370)).toBe('N 350°');
+  expect(compassDegrees(359.6)).toBe('N 0°');
+  expect(compassDegrees(225)).toBe('SW 225°');
 });

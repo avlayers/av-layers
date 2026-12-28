@@ -320,4 +320,54 @@ describe('a day', () => {
     expect(svg).toContain('data-arrival');
     expect(svg.indexOf('data-arrival')).toBeGreaterThan(svg.indexOf('storm'));
   });
+  it('aligns the daylight gradient with actual timestamps across DST transitions and guards single/repeated hours', () => {
+    const place = hill(600, { lat: 47.37, lon: 8.54 });
+    const grad = (svg: string) => /<linearGradient id="xa"[^>]*>([\s\S]*?)<\/linearGradient>/.exec(svg)![1]!;
+    // Spring forward (Europe/Zurich 2026-03-29: UTC+1 at 00:00, UTC+2 from 03:00 on).
+    const springHours = [
+      fairHour(0, { at: Date.UTC(2026, 2, 28, 23), validAt: Date.UTC(2026, 2, 28, 23) }),
+      fairHour(1, { at: Date.UTC(2026, 2, 29, 0), validAt: Date.UTC(2026, 2, 29, 0) }),
+      ...Array.from({ length: 18 }, (_, i) => {
+        const h = 3 + i;
+        const at = Date.UTC(2026, 2, 29, h - 2);
+        return fairHour(h, { at, validAt: at });
+      })
+    ];
+    const springDaytimeOnly = springHours.slice(2);
+    const springSvg = paintDay(readDay(springHours), place, DAY);
+    const springRefSvg = paintDay(readDay(springDaytimeOnly), place, DAY);
+    sound(springSvg, 'spring DST');
+    expect(grad(springSvg)).toBe(grad(springRefSvg));
+
+    // Fall back (Europe/Zurich 2026-10-25: UTC+2 through first 02:00, UTC+1 from second 02:00 on).
+    const fallHours = [
+      fairHour(0, { at: Date.UTC(2026, 9, 24, 22), validAt: Date.UTC(2026, 9, 24, 22) }),
+      fairHour(1, { at: Date.UTC(2026, 9, 24, 23), validAt: Date.UTC(2026, 9, 24, 23) }),
+      fairHour(2, { at: Date.UTC(2026, 9, 25, 0), validAt: Date.UTC(2026, 9, 25, 0) }),
+      fairHour(2, { at: Date.UTC(2026, 9, 25, 1), validAt: Date.UTC(2026, 9, 25, 1) }),
+      ...Array.from({ length: 18 }, (_, i) => {
+        const h = 3 + i;
+        const at = Date.UTC(2026, 9, 25, h - 1);
+        return fairHour(h, { at, validAt: at });
+      })
+    ];
+    const fallDaytimeOnly = fallHours.slice(4);
+    const fallSvg = paintDay(readDay(fallHours), place, DAY);
+    const fallRefSvg = paintDay(readDay(fallDaytimeOnly), place, DAY);
+    sound(fallSvg, 'fall DST');
+    expect(grad(fallSvg)).toBe(grad(fallRefSvg));
+
+    // Single-hour day and repeated-hour-only day never divide by zero.
+    const singleSvg = paintDay(readDay([fairHour(12)]), place, DAY);
+    sound(singleSvg, 'single hour');
+    const repeatedOnlySvg = paintDay(
+      readDay([
+        fairHour(2, { at: Date.UTC(2026, 9, 25, 0), validAt: Date.UTC(2026, 9, 25, 0) }),
+        fairHour(2, { at: Date.UTC(2026, 9, 25, 1), validAt: Date.UTC(2026, 9, 25, 1) })
+      ]),
+      place,
+      { ...DAY, from: 1.5, to: 2.5 }
+    );
+    sound(repeatedOnlySvg, 'repeated hour only');
+  });
 });

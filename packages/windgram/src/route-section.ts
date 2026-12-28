@@ -65,6 +65,8 @@ export interface RouteSectionInput {
   readonly airspace?: readonly RouteAirspace[];
   /** Stretches (`[fromM, toM]`) whose airspace failed to load: unknown, not clear. */
   readonly airspaceUnknown?: readonly (readonly [number, number])[];
+  /** Prefixes the SVG's ids, unique per document. */
+  readonly idPrefix?: string;
 }
 
 /** Plot margins, as the Windgram lays them out: heights and the row names left, times and Lift w* above, distance and ground temperature below. */
@@ -96,14 +98,17 @@ export interface RouteSectionLayout {
   readonly span: (index: number) => readonly [number, number];
 }
 
+let nextRouteSectionId = 0;
+
 /** Draws the section into `host` and returns its cursor.
  * @public Loaded by `import('@av/windgram/route-section')` in the preview's route profile. */
 export function mountRouteSection(host: HTMLElement, input: RouteSectionInput): RouteCursor {
-  const layout = routeSectionLayout(input);
-  host.innerHTML = routeSectionSvg(input, layout);
+  const resolved = input.idPrefix ? input : { ...input, idPrefix: `route-section-${++nextRouteSectionId}` };
+  const layout = routeSectionLayout(resolved);
+  host.innerHTML = routeSectionSvg(resolved, layout);
   const rows = host.querySelector('[data-cursor-airspace]');
   let shown = '';
-  return createRouteCursor(host.querySelector('svg'), input, layout, markup => { if (rows && markup !== shown) rows.innerHTML = shown = markup; });
+  return createRouteCursor(host.querySelector('svg'), resolved, layout, markup => { if (rows && markup !== shown) rows.innerHTML = shown = markup; });
 }
 
 /** The section's vertical scale: just under the lowest ground to a little above the highest ground, crux, lift or cloud base (cumulus tops count at most `CU_TOP_REACH_M` above it), on round heights. */
@@ -215,27 +220,28 @@ function cruxLabel(left: number, y: number, label: string): string {
 export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionLayout(input)): string {
   const { width, height, lengthM, columns, system } = input, { scale, left, right, x, y } = layout;
   const theme = input.theme ?? 'paper', chips = theme !== 'navy';
+  const idPrefix = (input.idPrefix || 'route-section').replace(/[^a-zA-Z0-9_-]/g, '-');
   const unitM = baseUnitSystem(system) === 'imperial' ? 1609.344 : 1000, unit = baseUnitSystem(system) === 'imperial' ? 'mi' : 'km';
   const plotW = right - left, plotH = scale.bottom - scale.top;
   const parts: string[] = [
     `<svg class="windgram windgram-hybrid windgram-compact route-section" data-wg-theme="${theme}" width="${fmt(width)}" height="${fmt(height)}" viewBox="0 0 ${fmt(width)} ${fmt(height)}" role="img" aria-label="Climb, top of lift, cloud and wind along ${fmt(lengthM / unitM)} ${unit} of route">`,
     '<defs>',
-    `<clipPath id="route-section-plot"><rect x="${left}" y="${scale.top}" width="${fmt(plotW)}" height="${fmt(plotH)}"/></clipPath>`,
-    missingDataPattern('route-section-missing'),
-    '<pattern id="route-section-hazard" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#ef4444"/><rect width="2.4" height="6" fill="#7f1d1d"/></pattern>',
+    `<clipPath id="${idPrefix}-plot"><rect x="${left}" y="${scale.top}" width="${fmt(plotW)}" height="${fmt(plotH)}"/></clipPath>`,
+    missingDataPattern(`${idPrefix}-missing`),
+    `<pattern id="${idPrefix}-hazard" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#ef4444"/><rect width="2.4" height="6" fill="#7f1d1d"/></pattern>`,
     // Grey dots on the paper, in the no-data hatch's ink: unknown, not a zone (whose lines are airspace blue).
-    '<pattern id="route-section-airspace-unknown" width="5" height="8" patternUnits="userSpaceOnUse"><rect width="5" height="8" fill="var(--wg-plot)"/><circle cx="2.5" cy="4" r="1.4" fill="#77758f"/></pattern>',
+    `<pattern id="${idPrefix}-airspace-unknown" width="5" height="8" patternUnits="userSpaceOnUse"><rect width="5" height="8" fill="var(--wg-plot)"/><circle cx="2.5" cy="4" r="1.4" fill="#77758f"/></pattern>`,
     ...([
       ['ctl', '', 7, 45, 0.12, 0.45, 2.5, 0.7, 1.3],
       ['nogo', ' data-nogo=""', 6, -45, 0.18, 0.5, 2.6, 0.82, 1.45],
       ['caution', ' data-caution=""', 10, -45, 0.08, 0.45, 2.4, 0.72, 1.2]
     ] as const).map(([id, attr, s, rot, fill, halo, hw, op, sw]) =>
-      `<pattern id="route-section-airspace-${id}" class="wg-as"${attr} width="${s}" height="${s}" patternUnits="userSpaceOnUse" patternTransform="rotate(${rot})"><rect width="${s}" height="${s}" fill="var(--wg-as)" fill-opacity="${fill}"/><path d="M2 0V${s}" stroke="var(--wg-plot)" stroke-opacity="${halo}" stroke-width="${hw}"/><path d="M2 0V${s}" stroke="var(--wg-as)" stroke-opacity="${op}" stroke-width="${sw}"/></pattern>`
+      `<pattern id="${idPrefix}-airspace-${id}" class="wg-as"${attr} width="${s}" height="${s}" patternUnits="userSpaceOnUse" patternTransform="rotate(${rot})"><rect width="${s}" height="${s}" fill="var(--wg-as)" fill-opacity="${fill}"/><path d="M2 0V${s}" stroke="var(--wg-plot)" stroke-opacity="${halo}" stroke-width="${hw}"/><path d="M2 0V${s}" stroke="var(--wg-as)" stroke-opacity="${op}" stroke-width="${sw}"/></pattern>`
     ),
-    '<pattern id="route-section-rain" width="5" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(12)"><path d="M2.5 0v3.6" stroke="#7dd3fc" stroke-width="1.1" stroke-linecap="round"/></pattern>',
+    `<pattern id="${idPrefix}-rain" width="5" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(12)"><path d="M2.5 0v3.6" stroke="#7dd3fc" stroke-width="1.1" stroke-linecap="round"/></pattern>`,
     '</defs>',
     `<rect class="wg-frame" width="${fmt(width)}" height="${fmt(height)}" rx="6" fill="var(--wg-frame)"/>`,
-    `<g clip-path="url(#route-section-plot)"><rect class="wg-plot" x="${left}" y="${scale.top}" width="${fmt(plotW)}" height="${fmt(plotH)}" fill="var(--wg-plot)"/>`
+    `<g clip-path="url(#${idPrefix}-plot)"><rect class="wg-plot" x="${left}" y="${scale.top}" width="${fmt(plotW)}" height="${fmt(plotH)}" fill="var(--wg-plot)"/>`
   ];
   const box = (i: number, top = scale.top, bottom = scale.bottom) => {
     const [a, b] = layout.span(i);
@@ -247,7 +253,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   // Still loading: a shimmer each column replaces as its hour lands. No data: the Windgram's hatching.
   columns.forEach((column, i) => {
     if (column.pending) parts.push(`<rect ${box(i)} class="route-section-pending" style="animation-delay:${fmt((i % 12) * -0.09)}s"/>`);
-    else if (!column.covered) parts.push(`<rect ${box(i)} fill="url(#route-section-missing)"/>`);
+    else if (!column.covered) parts.push(`<rect ${box(i)} fill="url(#${idPrefix}-missing)"/>`);
   });
 
   const ticks = elevationTickMeters(scale.floorM, scale.topM, system, plotH);
@@ -261,9 +267,9 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
     const near = known.filter((point, i) => (known[i - 1]?.atM ?? point.atM) <= toM && (known[i + 1]?.atM ?? point.atM) >= fromM);
     return near.length ? Math.min(...near.map(point => point.m)) : NaN;
   };
-  const airspace = input.airspace?.length ? routeAirspaceMarkup(scale, x, input.airspace, lowestGround, right) : null;
+  const airspace = input.airspace?.length ? routeAirspaceMarkup(scale, x, input.airspace, lowestGround, right, idPrefix) : null;
   // Airspace that failed to load: a strip of grey dots on the chart's paper along the foot of the plot, over the ground.
-  const unknownAirspace = (input.airspaceUnknown ?? []).map(([fromM, toM]) => `<rect x="${fmt(x(fromM))}" y="${fmt(scale.bottom - UNKNOWN_BAND)}" width="${fmt(Math.max(2, x(toM) - x(fromM)))}" height="${UNKNOWN_BAND}" class="route-section-airspace-unknown" fill="url(#route-section-airspace-unknown)"/>`).join('');
+  const unknownAirspace = (input.airspaceUnknown ?? []).map(([fromM, toM]) => `<rect x="${fmt(x(fromM))}" y="${fmt(scale.bottom - UNKNOWN_BAND)}" width="${fmt(Math.max(2, x(toM) - x(fromM)))}" height="${UNKNOWN_BAND}" class="route-section-airspace-unknown" fill="url(#${idPrefix}-airspace-unknown)"/>`).join('');
 
   // The climb dome, in the Windgram's bands.
   const envelopes = columns.map(column => Number.isFinite(column.groundM)
@@ -296,17 +302,17 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   columns.forEach((column, i) => {
     if ((column.precipMmHr ?? 0) < RAIN_MM_HR || column.pending) return;
     const from = column.cloudBaseM !== null ? y(column.cloudBaseM) : scale.top + SKY_STRIP;
-    parts.push(`<rect ${box(i, from)} fill="url(#route-section-rain)" class="route-section-rain"/>`);
+    parts.push(`<rect ${box(i, from)} fill="url(#${idPrefix}-rain)" class="route-section-rain"/>`);
   });
   // A hazard veils its stretch of sky and bands it under the sky strip: the climb there is not flyable.
   columns.forEach((column, i) => {
     if (column.parent) {
       const top = scale.top + SKY_STRIP + HAZARD_BAND + 2;
-      parts.push(`<rect ${box(i, top, top + HAZARD_BAND)} fill="url(#route-section-${column.parent.warning ? 'hazard' : 'missing'})"/>`);
+      parts.push(`<rect ${box(i, top, top + HAZARD_BAND)} fill="url(#${idPrefix}-${column.parent.warning ? 'hazard' : 'missing'})"/>`);
     }
-    if (column.hazard === 'hazard-data-missing') parts.push(`<rect ${box(i, scale.top + SKY_STRIP + 1, scale.top + SKY_STRIP + 1 + HAZARD_BAND)} fill="url(#route-section-missing)"/>`);
+    if (column.hazard === 'hazard-data-missing') parts.push(`<rect ${box(i, scale.top + SKY_STRIP + 1, scale.top + SKY_STRIP + 1 + HAZARD_BAND)} fill="url(#${idPrefix}-missing)"/>`);
     if (!isHazard(column)) return;
-    parts.push(`<rect ${box(i)} class="route-section-veil"/><rect ${box(i, scale.top + SKY_STRIP + 1, scale.top + SKY_STRIP + 1 + HAZARD_BAND)} fill="url(#route-section-hazard)"/>`);
+    parts.push(`<rect ${box(i)} class="route-section-veil"/><rect ${box(i, scale.top + SKY_STRIP + 1, scale.top + SKY_STRIP + 1 + HAZARD_BAND)} fill="url(#${idPrefix}-hazard)"/>`);
   });
   if (input.sunsetAtM != null && input.sunsetAtM >= 0 && input.sunsetAtM <= lengthM) {
     // After sunset the sky darkens: the line marks it, the veil covers the rest of the flight.

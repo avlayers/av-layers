@@ -26,7 +26,8 @@ export function clockAt(zone: string, nowMs: number): Clock {
   /* the local clock time, written as if it were UTC; `first` is the midnight at the start of today */
   const shown = (ms: number): number => ms + aheadOf(ms, zone);
   const dayOf = (wall: number): number => Math.floor(wall / DAY_MS);
-  const first = dayOf(shown(nowMs)) * DAY_MS;
+  const nowOffset = aheadOf(nowMs, zone);
+  const first = dayOf(nowMs + nowOffset) * DAY_MS;
   const t = (ms: number): number => Math.floor((shown(ms) - first) / MINUTE_MS) / 60;
   return {
     zone,
@@ -34,10 +35,12 @@ export function clockAt(zone: string, nowMs: number): Clock {
     t,
     ms(at) {
       const wall = first + Math.round((at * HOUR_MS) / MINUTE_MS) * MINUTE_MS;
-      const a = wall - aheadOf(wall, zone);
-      const b = wall - aheadOf(a, zone);
-      const early = Math.min(a, b);
-      const late = Math.max(a, b);
+      const guess = wall - nowOffset;
+      const a = wall - aheadOf(guess, zone);
+      const b = a === guess ? a : wall - aheadOf(a, zone);
+      const c = b === a ? wall - aheadOf(a - 2 * HOUR_MS, zone) : a;
+      const early = Math.min(a, b, c);
+      const late = Math.max(a, b, c);
       /* an hour that occurs twice is the first one; an hour that is skipped is the moment before the change on the same day */
       if (shown(early) === wall) return early;
       return shown(late) === wall || dayOf(shown(early)) !== dayOf(wall) ? late : early;

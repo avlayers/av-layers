@@ -102,6 +102,22 @@ export function formatWindgramHourLabel(validAtOrMs: string | number, labelTime:
 export const formatWindgramClock = (validAtOrMs: string | number, labelTime: Intl.DateTimeFormat): string =>
   labelTime.format(new Date(validAtOrMs)).replace(/\s/g, '').padStart(5, '0');
 
+const SOUNDING_CLOCKS = new Map<string, { readonly weekday: Intl.DateTimeFormat; readonly clock: Intl.DateTimeFormat }>();
+
+/** The Sounding's hour, such as `Sat 14:00`, in the site's time zone. */
+export function soundingHourLabel(validAt: string, timeZone: string): string {
+  let entry = SOUNDING_CLOCKS.get(timeZone);
+  if (!entry) {
+    entry = {
+      weekday: new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' }),
+      clock: new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }),
+    };
+    if (SOUNDING_CLOCKS.size >= 64) SOUNDING_CLOCKS.clear();
+    SOUNDING_CLOCKS.set(timeZone, entry);
+  }
+  return `${entry.weekday.format(new Date(validAt))} ${formatWindgramClock(validAt, entry.clock)}`;
+}
+
 // Preserve cadence changes. A step over three hours or 1.5× both neighbours breaks the series.
 export function hourSteps(axisMs: readonly number[]) {
   const step = (i: number) => i > 0 && i < axisMs.length ? axisMs[i]! - axisMs[i - 1]! : null;

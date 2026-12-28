@@ -25,7 +25,9 @@ describe('route section cursor', () => {
     expect(describeAt(0)).not.toContain('RRFS');
     expect(describeAt(20_000)).toContain('RRFS Gusts');
     expect(describeAt(40_000)).not.toContain('RRFS');
-    expect(host.querySelectorAll('[fill="url(#route-section-hazard)"]')).toHaveLength(1);
+    const hazardId = host.querySelector('pattern[id$="-hazard"]')?.id;
+    expect(hazardId).toBeTruthy();
+    expect(host.querySelectorAll(`[fill="url(#${hazardId})"]`)).toHaveLength(1);
   });
   it('snaps to the top of lift near it and never reads below the ground', () => {
     const { layout, cursor } = setup();
@@ -239,5 +241,40 @@ describe('route section cursor', () => {
     expect(description).toContain('TMA ANNECY C FL65, conservative floor (960 hPa)');
     expect(description).toContain('CTR ANNECY D SFC–FL65');
     expect(description).not.toContain('CTR ANNECY D SFC–FL65, conservative floor');
+  });
+
+  it('assigns distinct <defs> IDs across multiple mounted route sections and matches every url(#...) reference', () => {
+    const firstHost = document.createElement('div');
+    const secondHost = document.createElement('div');
+    const data: RouteSectionInput = {
+      ...input([
+        column(0, { covered: false }),
+        column(20_000, { precipMmHr: 1.5, hazard: 'storm' }),
+        column(40_000)
+      ]),
+      airspace: [
+        { tag: 'CTR', kind: 'ctl', boxed: true, fromM: 0, toM: 20_000, floorM: null, ceilingM: 1200 },
+        { tag: 'R 1', kind: 'nogo', boxed: true, fromM: 20_000, toM: 30_000, floorM: null, ceilingM: 1500 },
+        { tag: 'D 1', kind: 'danger', boxed: true, fromM: 30_000, toM: 40_000, floorM: null, ceilingM: 1500 }
+      ],
+      airspaceUnknown: [[0, 10_000]]
+    };
+    mountRouteSection(firstHost, data);
+    mountRouteSection(secondHost, data);
+
+    const defsIds = (host: HTMLElement) => [...host.querySelectorAll('defs [id]')].map(node => node.id);
+    const refs = (host: HTMLElement) => [...host.innerHTML.matchAll(/url\(#([^)]+)\)/g)].map(match => match[1]!);
+
+    const firstIds = defsIds(firstHost), secondIds = defsIds(secondHost);
+    expect(firstIds.length).toBeGreaterThanOrEqual(8);
+    expect(secondIds).toHaveLength(firstIds.length);
+    expect(firstIds.filter(id => secondIds.includes(id))).toEqual([]);
+
+    for (const [host, ids] of [[firstHost, firstIds], [secondHost, secondIds]] as const) {
+      const owned = new Set(ids);
+      const used = refs(host);
+      expect(used.length).toBeGreaterThanOrEqual(8);
+      for (const ref of used) expect(owned.has(ref), `missing def for ${ref}`).toBe(true);
+    }
   });
 });

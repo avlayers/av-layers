@@ -21,7 +21,7 @@ export const fahrenheitToCelsius = (fahrenheit: number): number => (fahrenheit -
 
 export const compass16 = (directionDeg: number): string => compassPoint(directionDeg, 16);
 /** `SW 225°` style wind-direction label. */
-export const compassDegrees = (direction: number) => `${compass16(direction)} ${Math.round(direction) % 360}°`;
+export const compassDegrees = (direction: number) => `${compass16(direction)} ${((Math.round(direction) % 360) + 360) % 360}°`;
 
 export function finiteScalar(value: number | null | undefined): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;

@@ -37,7 +37,7 @@ import { renderWindgramKey, windgramKeyMarks } from './windgram-key.ts';
 import { formatHourReadout } from './windgram-readout.ts';
 import { buildStitchedWindgramView } from './windgram-stitched.ts';
 import type { WindgramTheme } from './windgram-theme.ts';
-import { daylightForDate, formatWindgramClock } from './windgram-time-axis.ts';
+import { daylightForDate, soundingHourLabel } from './windgram-time-axis.ts';
 import { buildWindgramView, type WindgramView } from './windgram-view.ts';
 
 interface LaunchDeckHosts {
@@ -80,19 +80,6 @@ export interface LaunchDeckController {
 }
 
 let nextDeckId = 0;
-const SOUNDING_CLOCKS = new Map<string, { weekday: Intl.DateTimeFormat; clock: Intl.DateTimeFormat }>();
-
-function soundingHourLabel(validAt: string, timeZone: string): string {
-  let entry = SOUNDING_CLOCKS.get(timeZone);
-  if (!entry) {
-    entry = {
-      weekday: new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' }),
-      clock: new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }),
-    };
-    SOUNDING_CLOCKS.set(timeZone, entry);
-  }
-  return `${entry.weekday.format(new Date(validAt))} ${formatWindgramClock(validAt, entry.clock)}`;
-}
 
 /** Mounts synchronized Windgram, Meteogram and Skew-T Sounding charts into `hosts` for one pinned build. */
 export function mountLaunchDeck(
