@@ -606,6 +606,10 @@
     --line: var(--wm-convergence);
     --wide: 5px;
   }
+  .thumb-line[data-line='xc'] {
+    --line: var(--wm-plan);
+    --wide: 2.8px;
+  }
   .thumb-line[data-faint] {
     --seen: 0.35;
   }
@@ -640,13 +644,6 @@
   }
   .thumb-bolt {
     opacity: calc(0.35 + 0.65 * var(--share));
-  }
-  .thumb-map {
-    fill: var(--wm-map);
-  }
-  .thumb-contours {
-    stroke: var(--wm-map-line);
-    stroke-width: 1.5;
   }
   .thumb-road {
     stroke: var(--wm-on-strong);

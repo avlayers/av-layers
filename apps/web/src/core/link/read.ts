@@ -1,5 +1,13 @@
 /** The view and the settings in a link. Values that are missing or not valid are null, and the setting of the pilot is kept. */
-import { windHeight, type WindHeight } from '@av/feed';
+import {
+  windHeight,
+  XC_POLARS_LIST,
+  type WindHeight,
+  type XcOptions,
+  type XcPolar,
+  type XcShape,
+  type XcWindow
+} from '@av/feed';
 import {
   decodeLine,
   GLIDE_RANGES,
@@ -23,6 +31,7 @@ import { GLIDE_DEFAULT_POLAR } from '@av/versions';
 import { placeName } from '../placename.ts';
 import {
   NEW_MAP,
+  NEW_XC,
   OVERLAYS,
   SPANS,
   type LaunchPage,
@@ -43,6 +52,9 @@ interface LinkedRoute {
   /** m/s. */
   readonly speed: number | null;
   readonly overGround: boolean;
+  readonly legSpeeds: readonly number[] | null;
+  readonly launchDwellS: number;
+  readonly polar: XcPolar | null;
 }
 interface LinkedGlide {
   readonly from: LatLon;
@@ -66,6 +78,7 @@ export interface Linked {
   readonly route: LinkedRoute | null;
   readonly glide: LinkedGlide | null;
   readonly layer: LayerId | null;
+  readonly xc: Partial<XcOptions> | null;
   readonly theme: LandName | null;
   readonly map: Readonly<Partial<Record<Overlay | 'flow' | 'marks', boolean>>>;
   readonly height: WindHeight | null;
@@ -113,17 +126,28 @@ function modelIn(query: URLSearchParams): Linked['model'] {
   if (model === 'auto') return null;
   return /^[a-z0-9-]{2,24}$/.test(model) ? model : undefined;
 }
+const ROUTE_LEG_KMH: ValueRange = [1.8, 150];
+const MAX_DWELL_S = 43_200;
+function legSpeedsIn(text: string | null, legs: number): readonly number[] | null {
+  if (!text || legs < 1 || legs > 12) return null;
+  const parts = numbersOf(text, legs);
+  if (!parts || parts.some(v => !isWithin(v, ROUTE_LEG_KMH))) return null;
+  return parts.map(kmh);
+}
 function routeIn(query: URLSearchParams): LinkedRoute | null {
   const points = decodeLine(query.get('route') ?? '');
-  const speed = kmh(numberOf(query.get('routeSpeed')) ?? NaN);
-  return (
-    points && {
-      points,
-      start: msIn(query.get('routeAt')),
-      speed: isWithin(speed, ROUTE_SPEEDS) ? speed : null,
-      overGround: query.get('routeMode') === 'ground'
-    }
-  );
+  if (!points) return null;
+  const start = msIn(query.get('routeAt'));
+  const rawSpeed = kmh(numberOf(query.get('routeSpeed')) ?? NaN);
+  const speed = isWithin(rawSpeed, ROUTE_SPEEDS) ? rawSpeed : null;
+  const overGround = query.get('routeMode') === 'ground';
+  const hasSchedule = overGround && speed !== null && start !== null;
+  const legSpeeds = hasSchedule ? legSpeedsIn(query.get('routeLegs'), points.length - 1) : null;
+  const rawDwell = hasSchedule && legSpeeds ? numberOf(query.get('routeDwell')) : null;
+  const launchDwellS = rawDwell !== null && rawDwell > 0 && rawDwell <= MAX_DWELL_S ? Math.round(rawDwell) : 0;
+  const polar =
+    hasSchedule && legSpeeds ? (XC_POLARS_LIST.find((v): v is XcPolar => v === query.get('routePolar')) ?? null) : null;
+  return { points, start, speed, overGround, legSpeeds, launchDwellS, polar };
 }
 function polarIn(query: URLSearchParams): LinkedGlide['polar'] {
   const numbers = numbersOf(query.get('glidePolar'), 5) ?? GLIDE_DEFAULT_POLAR;
@@ -153,8 +177,21 @@ function glideIn(query: URLSearchParams): LinkedGlide | null {
 function layerIn(query: URLSearchParams, camera: Linked['camera']): LayerId | null {
   if (query.get('field') === '0') return 'call';
   if (query.get('ridge') === '1') return 'ridge';
+  if (query.get('xc') === '1') return 'xc';
   const name = query.get('layer');
   return name === null && camera ? NEW_MAP.layer : layerFrom(name ?? '');
+}
+const XC_SHAPES: readonly XcShape[] = ['open', 'triangle'];
+const XC_WINDOWS: readonly XcWindow[] = ['hour', 'day'];
+function xcIn(query: URLSearchParams): Partial<XcOptions> | null {
+  const shape = XC_SHAPES.find(v => v === query.get('xcShape'));
+  const window = XC_WINDOWS.find(v => v === query.get('xcWin'));
+  const polar = XC_POLARS_LIST.find((v): v is XcPolar => v === query.get('xcWing'));
+  if (query.get('xc') === '1') {
+    return { shape: shape ?? NEW_XC.shape, window: window ?? NEW_XC.window, polar: polar ?? NEW_XC.polar };
+  }
+  if (!shape && !window && !polar) return null;
+  return { ...(shape ? { shape } : {}), ...(window ? { window } : {}), ...(polar ? { polar } : {}) };
 }
 function mapIn(query: URLSearchParams): Linked['map'] {
   const overlays = OVERLAYS.flatMap(id => {
@@ -202,6 +239,7 @@ export function readLink(search: string): Linked {
     route,
     glide: route ? null : glideIn(query),
     layer: layerIn(query, camera),
+    xc: xcIn(query),
     theme: query.get('sat') ? 'sat' : landFrom(query.get('theme')),
     map: mapIn(query),
     height,

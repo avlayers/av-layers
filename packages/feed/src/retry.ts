@@ -1,7 +1,14 @@
 const FIRST_MS = 1000;
 const MAX_MS = 30_000;
 /** Loads that failed at their last attempt. */
-const failed = new Set<() => unknown>();
+const failed = new Set<unknown>();
+/** Marks a lazy chunk as failed so `hasMissingParts()` can trigger recovery on reconnect/redeploy. */
+export const markMissingPart = (token: unknown): void => {
+  failed.add(token);
+};
+export const clearMissingPart = (token: unknown): void => {
+  failed.delete(token);
+};
 /** Whether the app waits for a part that did not load. */
 export const hasMissingParts = (): boolean => failed.size > 0;
 /** Loads a part that the app cannot start without. After a failure it calls `onFail` and tries again, with longer and longer pauses. */

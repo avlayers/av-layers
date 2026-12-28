@@ -17,7 +17,7 @@ import { drawn } from '@av/tokens';
 import { S, shownLayer } from '../core/state.ts';
 import { viewArea, type Area } from '../core/view.ts';
 import { drawnColours, type Drawn } from './colours.ts';
-import { layerAt } from './fields.ts';
+import { layerAt, xcHour } from './fields.ts';
 import { mapHour } from './tools.ts';
 
 /** Between two samples, and the margin of the grid around the view, px. */
@@ -25,7 +25,7 @@ const GAP = 26;
 const MARGIN = 110;
 
 /** The layer, unless it is the wind, and the overlays whose signs would also be missing in dry and clear weather. */
-function readValues(): readonly FieldId[] {
+function readValues(): readonly ('xc' | FieldId)[] {
   const layer = shownLayer();
   return [
     ...(layer && layer !== 'speed' ? [layer] : []),
@@ -40,7 +40,7 @@ interface Lost {
   at(x: number, y: number): boolean;
 }
 export function lostIn(area: Area): Lost {
-  const fields = readValues().map(id => valueOf(layerAt(id, mapHour(), area)));
+  const fields = readValues().map(id => valueOf(layerAt(id, id === 'xc' ? xcHour() : mapHour(), area)));
   return { fields, at: (x, y) => fields.some(field => field !== null && field.at(x, y) === undefined) };
 }
 /** Where the ground is higher than the altitude of the wind, which must not look calm. These gaps are small, so they are those of its colours. */

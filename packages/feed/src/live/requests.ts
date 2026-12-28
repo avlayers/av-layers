@@ -62,6 +62,8 @@ export const DELAY_MS = 90;
 const MAX = 40;
 /** Pauses before a failed request is repeated, ms. */
 const PAUSES = [2000, 5000, 15_000, 30_000, 60_000] as const;
+/** Retry interval for async post-publish artifacts (`preparing`), ms. */
+const PREPARING_RETRY_MS = 30_000;
 /** Pause before a request for which the client had no room, ms. */
 const FULL_MS = 200;
 
@@ -339,7 +341,7 @@ export class RequestCache {
         const before = entry.reading.state === 'ready' ? entry.reading.value : null;
         return entry.load(signal, part => this.update(entry, ready(part, LOADING)), before);
       });
-      if (isBlank(value) && value.why === 'failed') this.fail(entry, value.why);
+      if (isBlank(value) && (value.why === 'failed' || value.why === 'offline')) this.fail(entry, value);
       else {
         entry.failures = 0;
         this.update(entry, isBlank(value) ? value : ready(value));
@@ -347,7 +349,7 @@ export class RequestCache {
     } catch (error) {
       if (signal.aborted) return;
       if (isProgrammingError(error)) console.error(error);
-      this.fail(entry, isNoResponse(error) && !this.isOnline() ? 'offline' : 'failed');
+      this.fail(entry, blank(isNoResponse(error) && !this.isOnline() ? 'offline' : 'failed'));
     } finally {
       releaseSlot?.();
     }
@@ -362,10 +364,12 @@ export class RequestCache {
     this.notify();
   }
   /** Keeps a partial result. The rest is requested again after a pause. */
-  private fail(entry: Entry, why: 'failed' | 'offline'): void {
-    entry.retryAt = this.clock() + PAUSES[Math.min(entry.failures, PAUSES.length - 1)]!;
+  private fail(entry: Entry, problem: Blank): void {
+    if (entry.controller.signal.aborted) return;
+    const waitMs = problem.preparing ? PREPARING_RETRY_MS : PAUSES[Math.min(entry.failures, PAUSES.length - 1)]!;
+    entry.retryAt = this.clock() + waitMs;
     entry.failures++;
-    entry.reading = entry.reading.state === 'ready' ? ready(entry.reading.value, blank(why)) : blank(why);
+    entry.reading = entry.reading.state === 'ready' ? ready(entry.reading.value, problem) : problem;
     this.notify();
     this.scheduleRetry();
   }

@@ -9,7 +9,7 @@ import { Cache } from '@av/sky/cache';
 import { S } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
 import { viewArea, type Area } from '../core/view.ts';
-import { heightKey, layerAt, scalesOf } from './fields.ts';
+import { heightKey, layerAt, scalesOf, xcHour, xcKey } from './fields.ts';
 import { toned, type Colour } from './layers.ts';
 import { createStay } from './stay.ts';
 import { mapMoment } from './tools.ts';
@@ -44,6 +44,7 @@ interface Canvas {
   /** What the picture has to cover, and what it covers when it is new: more, so that a small movement needs no new one. */
   readonly needed: Box;
   readonly sampled: Box;
+  readonly isDark?: boolean;
   redraw(): void;
 }
 /** The samples of fields at some places, in the units of the colour scale. */
@@ -85,8 +86,8 @@ export function createColours() {
     stay.end();
     return false;
   }
-  function paint(id: Colour, { hour, grid }: Sampled, next: ValueGrid | null, share: number): Drawn {
-    const { up: scale, down: below } = scalesOf(id);
+  function paint(id: Colour, { hour, grid }: Sampled, next: ValueGrid | null, share: number, isDark?: boolean): Drawn {
+    const { up: scale, down: below } = scalesOf(id, isDark);
     const make = (): Drawn => {
       const { w, h, pixels } = paintGrid(grid, SIZE, {
         scale,
@@ -99,14 +100,15 @@ export function createColours() {
       const pixel = grid.step / SIZE;
       return { at: next ? hour + share : hour, grid, picture, x: grid.x0, y: grid.y0, w: w * pixel, h: h * pixel };
     };
-    return drawings.of('last', make, [grid, next, next && share, scale.steps.join()]);
+    return drawings.of('last', make, [grid, next, next && share, scale.steps.join(), scale.colors.join()]);
   }
   /** The colours of a layer at the current time; null without values. */
   return (id: Colour, canvas: Canvas): Drawn | null => {
+    const isXc = id === 'xc';
     const t = mapMoment();
-    const hour = Math.floor(t);
-    const share = Math.round((t - hour) * BLENDS) / BLENDS;
-    const kind = [id, S.above, heightKey(), S.model].join('|');
+    const hour = isXc ? xcHour() : Math.floor(t);
+    const share = isXc ? 0 : Math.round((t - hour) * BLENDS) / BLENDS;
+    const kind = isXc ? ['xc', xcKey(), S.model].join('|') : [id, S.above, heightKey(), S.model].join('|');
     const reading = layerAt(id, hour, canvas.area);
     const field = valueOf(reading);
     if (field) shown = { kind, hour, grid: samplesOn(canvas).of(id, field) };
@@ -115,8 +117,8 @@ export function createColours() {
       shown = null;
       return null;
     }
-    const next = field && share ? valueOf(layerAt(id, hour + 1, canvas.area)) : null;
-    return paint(id, shown, next && samplesOn(canvas).of(id, next), share);
+    const next = !isXc && field && share ? valueOf(layerAt(id, hour + 1, canvas.area)) : null;
+    return paint(id, shown, next && samplesOn(canvas).of(id, next), share, canvas.isDark);
   };
 }
 const coloursOfMap = createColours();

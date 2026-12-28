@@ -42,6 +42,7 @@ function shades(from: number, step: number, count: number, deep: number): Scale 
 /** Heights above the sea in round numbers of each unit, m. */
 const METRES = [500, 1000, 1500, 2000, 2500, 3000, 3500, 4500] as const;
 const FOOT = 0.3048;
+const MILE = 1609.344;
 const FEET = [2000, 4000, 6000, 8000, 10_000, 12_000, 14_000, 16_000].map(feet => feet * FOOT);
 /** Pale for one star, dark for four. Red is for what is over a limit. */
 const GOLD = ['#fcf1c5', '#f8db7e', '#f0b92f', '#db8a06'] as const;
@@ -49,6 +50,18 @@ const GOLD = ['#fcf1c5', '#f8db7e', '#f0b92f', '#db8a06'] as const;
 const WITHIN = ['#d7e4ec', '#b5cddc', '#8cafc7', '#6590b0'] as const;
 /** Pale for a small height, dark for a large one. */
 const REACH = ['#adc8f6', '#7ba4ee', '#487ee0', '#2258c4', '#123a8c'] as const;
+/** XC reach on light maps (multiply): monotonically decreasing cool luminance, CVD-safe against red hazard. */
+const XC_LIGHT = {
+  colors: ['#9ef0e1', '#52d9dc', '#2cb5f0', '#2979e8', '#3742b8', '#241470'],
+  opacities: [0.65, 0.78, 0.88, 0.94, 0.98, 1]
+} as const;
+/** XC reach on dark/satellite maps (normal): monotonically increasing cool luminance, CVD-safe against red hazard. */
+const XC_DARK = {
+  colors: ['#155e75', '#0e8a9c', '#06b6d4', '#38bdf8', '#93c5fd', '#e0f2fe'],
+  opacities: [0.68, 0.78, 0.86, 0.92, 0.96, 1]
+} as const;
+const XC_METRES = [10_000, 35_000, 65_000, 105_000, 155_000, 220_000] as const;
+const XC_MILES = [10_000, 20 * MILE, 40 * MILE, 65 * MILE, 95 * MILE, 140 * MILE] as const;
 
 export const scales = {
   /** Climb rate of a glider, m/s. */
@@ -62,6 +75,11 @@ export const scales = {
   stars: { steps: [1, 2, 3, 4], colors: GOLD },
   /** Ridge lift, m/s. */
   ridge: { steps: [0.4, 0.8, 1.3, 1.9, 2.6], colors: WARM },
+  /** XC reach distance, m, on light and dark/satellite maps. */
+  xcMetresLight: { steps: XC_METRES, ...XC_LIGHT },
+  xcMetresDark: { steps: XC_METRES, ...XC_DARK },
+  xcMilesLight: { steps: XC_MILES, ...XC_LIGHT },
+  xcMilesDark: { steps: XC_MILES, ...XC_DARK },
   /** Rising and sinking air relative to the strongest mean motion that the grid of the model can show. */
   rising: { steps: [1 / 15, 0.2, 0.4, 2 / 3, 1], colors: WARM },
   sinking: { steps: [1 / 15, 0.2], colors: ['#dcc5ae', '#a67a51'] },

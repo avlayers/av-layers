@@ -23,6 +23,8 @@ it.each([
       const steps = textsOf('.key-steps > u');
       const numbered = steps.flatMap((text, i) => (text ? [i] : []));
       expect(numbered.length, id).toBeGreaterThan(0);
+      if (id === 'xc' && units === IMPERIAL)
+        expect(steps.filter(Boolean)).toEqual(['6', '20', '40', '65', '95', '140']);
       if (id === 'agl' && units === METRIC)
         expect(steps.filter(Boolean)).toEqual(room < 150 ? ['1000', '3000'] : ['1000', '2000', '3000', '4000']);
       const isTouching = (i: number, n: number): boolean =>

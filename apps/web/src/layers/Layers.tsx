@@ -1,15 +1,18 @@
 /** The layer picker: one coloured layer, any number of overlays, and the map style. */
+import type { XcPolar, XcShape, XcWindow } from '@av/feed';
+import { REASONS } from '@av/pilot';
 import { mix } from '@av/sky/math';
 import { land, type LandName } from '@av/tokens';
-import { Icon, Slider, spoken, Svg, Toggle } from '@av/ui';
+import { Icon, Segments, Slider, spoken, Svg, Toggle } from '@av/ui';
 import { forecastPlace } from '../core/bars.ts';
+import { feed } from '../core/feed.ts';
 import { runAt } from '../core/forecast.ts';
 import { render } from '../core/frames.ts';
 import { whyMissing, type Lack } from '../core/lack.ts';
-import { middle, OPACITY, OVERLAYS, S, type LayerId, type Overlay } from '../core/state.ts';
+import { middle, OPACITY, OVERLAYS, S, type Overlay } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { layerReading } from '../map/fields.ts';
-import { LAYERS, MAIN, type LayerInfo } from '../map/layers.ts';
+import { COLOURS, LAYERS, type Colour } from '../map/layers.ts';
 import { readMap } from '../map/loading.ts';
 import { canDraw, OVERLAY_INFO, overlayLack } from '../map/overlays.ts';
 import { mapStyles } from '../map/photo.ts';
@@ -28,15 +31,19 @@ const withLack = (name: string, missing: Lack | null): string =>
 
 /* ---- the coloured layer ---- */
 interface LayerProps {
-  readonly id: LayerId;
+  readonly id: Colour;
   readonly isOpen: boolean;
   /** The place of its picture. */
   readonly now: Here | null;
 }
-const NO_LAYER: Pick<LayerInfo, 'name' | 'short'> = { name: 'None' };
+function layerLack(id: Colour, isOpen: boolean): Lack | null {
+  /* Do not load XC tiles merely by opening the picker when XC is not selected. */
+  if (id === 'xc' && !isOpen) return feed().online ? null : REASONS.offline;
+  return whyMissing(layerReading(id));
+}
 function LayerButton({ id, isOpen, now }: LayerProps) {
-  const { name, short = name } = id === 'call' ? NO_LAYER : LAYERS[id];
-  const missing = id === 'call' ? null : whyMissing(layerReading(id));
+  const { name, short = name } = LAYERS[id];
+  const missing = layerLack(id, isOpen);
   return (
     <button
       aria-pressed={isOpen}
@@ -56,6 +63,29 @@ function LayerButton({ id, isOpen, now }: LayerProps) {
     </button>
   );
 }
+const XC_SHAPES: readonly { readonly value: XcShape; readonly show: string }[] = [
+  { value: 'open', show: 'Open' },
+  { value: 'triangle', show: 'Triangle' }
+];
+const XC_WINDOWS: readonly { readonly value: XcWindow; readonly show: string }[] = [
+  { value: 'hour', show: 'Hour' },
+  { value: 'day', show: 'Day' }
+];
+const XC_WINGS: readonly { readonly value: XcPolar; readonly show: string }[] = [
+  { value: 'pg-club', show: 'Club' },
+  { value: 'pg-sport', show: 'Sport' },
+  { value: 'pg-comp', show: 'Comp' },
+  { value: 'hang-glider', show: 'HG' }
+];
+const XcOptions = () => (
+  <div class="xc-options" role="group" aria-label="XC reach options">
+    <div>
+      <Segments act="xc-shape:" label="Task shape" value={S.xc.shape} options={XC_SHAPES} />
+      <Segments act="xc-win:" label="Time window" value={S.xc.window} options={XC_WINDOWS} />
+    </div>
+    <Segments act="xc-polar:" label="Wing class" value={S.xc.polar} options={XC_WINGS} />
+  </div>
+);
 const FADE_STEP = 0.1;
 slider('fade', {
   move({ x }) {
@@ -121,7 +151,7 @@ const MapStyles = () => (
   </div>
 );
 /** What is needed less often is folded: the models and the map styles. */
-function More({ w }: { readonly w: number }) {
+function More({ w, isBare }: { readonly w: number; readonly isBare: boolean }) {
   const run = runAt(forecastPlace() ?? middle(), S.t);
   const used = run ? `: ${run.name}, ${run.gridKm} km` : '';
   const { more } = S;
@@ -134,6 +164,9 @@ function More({ w }: { readonly w: number }) {
           {run?.name ?? 'Model'}
         </Toggle>
         <span />
+        <Toggle act="layer:call" label="None: no coloured layer" on={isBare}>
+          None
+        </Toggle>
         <Toggle act="more:land" label="Map style" on={more === 'land'}>
           Map style
         </Toggle>
@@ -149,17 +182,18 @@ function Layers({ w }: { readonly w: number }) {
   return (
     <div class="layers" data-scroll style={{ '--max-height': `${pickerHeight()}px` }}>
       <div class="layer-grid">
-        {MAIN.map(id => (
+        {COLOURS.map(id => (
           <LayerButton key={id} id={id} isOpen={open === id} now={now} />
         ))}
       </div>
+      {open === 'xc' && <XcOptions />}
       <div class="overlay-row" role="group" aria-label="Overlays">
         {OVERLAYS.map(id => (
           <OverlayButton key={id} id={id} now={now} />
         ))}
       </div>
       <WindStyles />
-      <More w={w} />
+      <More w={w} isBare={open === 'call'} />
     </div>
   );
 }

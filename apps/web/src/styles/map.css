@@ -225,6 +225,9 @@
   .key[data-wait] .key-colours {
     animation: wait var(--wm-motion-loop) infinite alternate ease-in-out;
   }
+  .key[data-blank] .key-colours {
+    opacity: 0.3;
+  }
   @keyframes wait {
     to {
       opacity: 0.3;
@@ -253,12 +256,30 @@
   .key:has(> .key-source) {
     height: 58px;
   }
+  .key > .key-source,
+  .key-source > em {
+    display: flex;
+    align-items: center;
+  }
   .key > .key-source {
-    color: var(--wm-plan);
+    gap: var(--wm-space-sm);
+    color: var(--wm-ink-soft);
     font-size: var(--wm-text-2xs);
     font-weight: var(--wm-weight-heavy);
     line-height: 1;
-    text-align: left;
+    white-space: nowrap;
+  }
+  .key-source > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .key-source > [data-pinned] {
+    color: var(--wm-plan-text);
+  }
+  .key-source > em {
+    gap: var(--wm-space-2xs);
+    margin-left: auto;
+    font-style: normal;
   }
   .key-colours,
   .key-steps {
@@ -271,6 +292,9 @@
     overflow: hidden;
     border-radius: var(--wm-radius-xs);
     background: var(--wm-under-layer);
+  }
+  .key-colours[data-dark] {
+    background: var(--wm-sky-night-top);
   }
   .key-colours > i {
     background: var(--c);

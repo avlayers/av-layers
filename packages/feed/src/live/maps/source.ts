@@ -1,49 +1,24 @@
 /** The basis of all map answers: the run and the frame of an hour, the view, and the entry in the request cache. */
 import { ForecastCapacityError, type ApiClient, type WindDataCache } from '@av/client';
 import { WindCapacityError } from '@av/client/wind';
-import type { LayerId } from '@av/contracts/layers';
-import { latLon, type Box, type LatLon } from '@av/pilot';
-import { mix } from '@av/sky/math';
+import type { LatLon } from '@av/pilot';
 import { hourOfDay, type Clock } from '../../clock.ts';
-import type { Choice } from '../../feed.ts';
-import {
-  blank,
-  isBlank,
-  lackOf,
-  mapReading,
-  ready,
-  unserved,
-  valueOf,
-  type Blank,
-  type Reading
-} from '../../reading.ts';
-import type { Moment } from '../frames.ts';
+import { isBlank, mapReading, ready, type Blank, type Reading } from '../../reading.ts';
+import { createFrameResolver, EVICTABLE_KINDS, type MapFrame, type MapView } from '../mapframe.ts';
 import { isUnsent, NoResponse } from '../network.ts';
 import { DELAY_MS, type Load, type RequestCache } from '../requests.ts';
-import { nameOf, runsWith, type LiveRun, type RunAtMoment, type Runs } from '../runs/index.ts';
-import { viewOf, type View } from '../view.ts';
+import type { Runs } from '../runs/index.ts';
+import type { View } from '../view.ts';
 import { createLoaders, type TileServer } from './loaders.ts';
 import { loadRetained, type Hold, type Retained } from './retained.ts';
 
-/** A run at a moment. */
-export interface MapFrame {
-  readonly run: LiveRun;
-  readonly moment: Moment;
-  /** Epoch ms. */
-  readonly at: number;
-  /** Key of the run and its frames. */
-  readonly name: string;
-}
-export interface MapView {
-  readonly view: View;
-  readonly frame: MapFrame;
-}
+export type { MapFrame, MapView };
 /** Kinds of map answers. All of them hold winds or tiles in memory. */
-const KINDS = ['hours', 'wind', 'ridge', 'field', 'lines'] as const;
+type Kind = 'hours' | 'wind' | 'ridge' | 'field' | 'lines';
 /** Waits for a part of an answer that can be shown without it: null if its request failed. */
 export type Optional = <T>(part: Promise<T | null>) => Promise<T | null>;
 interface MapRequest<T> {
-  readonly kind: (typeof KINDS)[number];
+  readonly kind: Kind;
   readonly frame: MapFrame;
   readonly view: View;
   /** What is read, where a kind has several, for example a layer or a height. */
@@ -53,11 +28,6 @@ interface MapRequest<T> {
   readonly max: number;
   /** Reads the same data from a newer run, which has another key. */
   readonly repeat: () => unknown;
-}
-/** `isSure` asks the server whether the place is excluded, if that is not known yet. */
-interface Asked {
-  readonly isSure?: boolean;
-  readonly layer?: LayerId | undefined;
 }
 export interface MapSourceOptions {
   readonly api: ApiClient;
@@ -69,18 +39,6 @@ export interface MapSourceOptions {
   readonly missedTiles: () => number;
 }
 
-/** The middle of a box, and the middles of its ninths. */
-const SHARES = [1 / 2, 1 / 6, 5 / 6];
-const placesIn = ([x0, y0, x1, y1]: Box): readonly LatLon[] =>
-  SHARES.flatMap(down => SHARES.map(across => latLon([mix(x0, x1, across), mix(y0, y1, down)])));
-const isOutside = (answer: Reading<unknown>): boolean => answer.state === 'blank' && answer.why === 'outside';
-
-const isShown = ({ moment: { now, next } }: RunAtMoment): boolean => now.shown && next.shown;
-const hasLayer = ({ build }: LiveRun, layer: LayerId): boolean => build.manifest.layers.includes(layer);
-/** A run can replace a finer one that lacks a layer if its cells are at most twice as large. Few models have visibility, so any can. */
-const canReplace = (one: LiveRun, finest: LiveRun, layer: LayerId): boolean =>
-  hasLayer(one, layer) && (layer === 'visibility' || one.gridKm <= 2 * finest.gridKm);
-
 const isFull = (error: unknown): boolean =>
   error instanceof WindCapacityError || (error instanceof ForecastCapacityError && error.code === 'capacity');
 /** When the memory is full, answers that are not visible are removed. Another load can have removed them already. */
@@ -89,7 +47,7 @@ async function withRoom<T>(requests: RequestCache, load: () => Promise<T>): Prom
     return await load();
   } catch (error) {
     if (!isFull(error)) throw error;
-    requests.clearHidden(KINDS);
+    requests.clearHidden(EVICTABLE_KINDS);
     return load();
   }
 }
@@ -125,43 +83,13 @@ async function loadAnswer<T>(
 
 export function createMapSource(options: MapSourceOptions) {
   const { api, requests, runs, clockOf, source } = options;
-  const frameOf = (at: RunAtMoment, ms: number): MapFrame => ({ ...at, at: ms, name: nameOf(at) });
-  /** The finest run with maps for a moment. Runs that have the whole day come first. If it lacks the layer, another one that has it. */
-  function frameAt(
-    place: LatLon,
-    ms: number,
-    choice: Choice,
-    { isSure = false, layer }: Asked = {}
-  ): Reading<MapFrame> {
-    const chain = runs.chain(place, choice, isSure);
-    if (chain.state !== 'ready') return chain;
-    const clock = clockOf(place);
-    const candidates = runsWith(chain.value, ms, clock);
-    if (!candidates.length) return blank('outside');
-    const finest = candidates.find(isShown);
-    if (!finest) return unserved('map-days');
-    if (!layer || hasLayer(finest.run, layer)) return ready(frameOf(finest, ms));
-    if (choice.model) return unserved('layer');
-    const all = runs.over(place);
-    const others = runsWith(valueOf(all) ?? [], ms, clock).filter(isShown);
-    const other = others.find(({ run }) => canReplace(run, finest.run, layer));
-    return other ? ready(frameOf(other, ms)) : (lackOf(all) ?? unserved('layer'));
-  }
+  const { frameAt, viewAt } = createFrameResolver({ runs, clockOf });
   return {
     api,
     frameAt,
     /** The hour of the day at a place. */
     hourOf: (place: LatLon, ms: number): number => hourOfDay(clockOf(place), ms),
-    /**
-     * The view for a box, and its run, which has `layer`: the one at the middle, or at another place in it if no forecast has the middle, such
-     * as the sea.
-     */
-    viewAt(box: Box, ms: number, choice: Choice, layer?: LayerId): Reading<MapView> {
-      const view = viewOf(box);
-      const isIn = (place: LatLon): boolean => !isOutside(runs.chain(place, choice, true));
-      const place = isIn(view.middle) ? view.middle : (placesIn(box).find(isIn) ?? view.middle);
-      return mapReading(frameAt(place, ms, choice, { isSure: true, layer }), frame => ({ view, frame }));
-    },
+    viewAt,
     /** The answer for a view. While it is loading, the answer of a neighbouring view is used. */
     read<T>(request: MapRequest<T>): Reading<T> {
       const { kind, frame, what = '', view, max, repeat } = request;

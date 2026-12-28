@@ -40,6 +40,7 @@ defineLazy(['page', 'span'], launch);
 defineLazy(['board', 'list', 'list-week', 'cell'], board);
 defineLazy(['glide-from'], glide);
 defineLazy(['route', 'route-set', 'route-load'], route);
+defineLazy(['route-xc'], () => import('./route/XcFinder.tsx'));
 defineLazy(['zone'], zone);
 defineLazy(['frame'], frame);
 defineLazy(['relief', 'stand', 'north', 'relief-aim', 'relief-zoom', 'relief-step', 'relief-tap'], relief);

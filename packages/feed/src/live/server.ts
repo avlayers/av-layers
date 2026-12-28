@@ -60,6 +60,17 @@ export function connectServer({ baseUrl, fetchImpl: outside, now, memory }: Serv
     api: new ForecastClient({ baseUrl, fetchImpl, budget, now, requestTimeoutMs: LONGEST_MS }),
     /** For single requests. */
     source: { baseUrl, fetchImpl, now },
+    /** For XC tiles and route estimates: preserves caller foreground/background priority and shares the budget. */
+    xc: {
+      baseUrl,
+      budget,
+      now,
+      requestTimeoutMs: LONGEST_MS,
+      request: (spec: ForecastRequestSpec) => requests.request(spec),
+      evictCache: () => {
+        cache.evictUnreferenced();
+      }
+    },
     /** For map tiles. */
     tiles: {
       baseUrl,

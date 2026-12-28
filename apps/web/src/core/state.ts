@@ -1,5 +1,5 @@
 /** The state of the app: one plain object. The screen is drawn from it, and commands change it. */
-import type { FieldId, WindHeight } from '@av/feed';
+import type { FieldId, Run, WindHeight, XcMode, XcOptions, XcPolar } from '@av/feed';
 import type { View } from '@av/map';
 import {
   DEFAULT_LIMITS,
@@ -23,7 +23,7 @@ export type Pane = 'launch' | 'board' | 'glide' | 'route' | 'zone' | 'frame';
 /** Pages of a launch, in the order of its tabs. */
 export const LAUNCH_PAGES = ['windgram', 'meteogram', 'sounding', 'models', 'runs', 'info'] as const;
 export type LaunchPage = (typeof LAUNCH_PAGES)[number];
-export const ROUTE_PAGES = ['legs', 'wave', 'send', 'saved'] as const;
+export const ROUTE_PAGES = ['legs', 'xc', 'wave', 'send', 'saved'] as const;
 export type RoutePage = (typeof ROUTE_PAGES)[number];
 /** Pages that cover the whole screen. */
 export const FULL_PAGES = [
@@ -43,7 +43,7 @@ export type FullPage = (typeof FULL_PAGES)[number];
 export const GUIDE_PAGES = ['symbols', 'windgram', 'map', 'examples', 'controls', 'accuracy'] as const;
 export type GuidePage = (typeof GUIDE_PAGES)[number];
 /** Rain, storms and low cloud are drawn as signs, not in colours. */
-export type LayerId = 'call' | 'speed' | Exclude<FieldId, 'rain' | 'rise' | 'storm' | 'low-cloud'>;
+export type LayerId = 'call' | 'speed' | 'xc' | Exclude<FieldId, 'rain' | 'rise' | 'storm' | 'low-cloud'>;
 /** Overlays of the map, in the order of their buttons. */
 export const OVERLAYS = ['launches', 'wind', 'rain', 'cloud', 'airspace', 'meeting', 'pressure'] as const;
 export type Overlay = (typeof OVERLAYS)[number];
@@ -106,13 +106,25 @@ interface GlideState {
 }
 
 /** The open route. Distances and times are calculated from it (route/flight.ts). */
-interface RouteState {
+export interface RouteState {
   points: readonly Pos[];
   /** Average speed with the climbs, m/s: in still air, or over the ground with `overGround`. */
   speed: number;
   overGround: boolean;
-  /** The speed of the pilot, while the route of a link is open. */
+  /** The speed of the pilot, while the route of a link or XC suggestion is open. */
   own: Pick<RouteState, 'speed' | 'overGround'> | null;
+  /** Per-leg achieved ground speeds from an XC schedule or link, m/s; null when none is active. */
+  legSpeeds: readonly number[] | null;
+  /** Launch thermal climb-out dwell before Leg 1 cruise begins, s. */
+  launchDwellS: number;
+  /** Departure epoch ms for which `legSpeeds` and `launchDwellS` were computed; null if none. */
+  scheduledStartMs: number | null;
+  /** Forecast run for which an XC suggestion was computed; null for linked routes or manual lines. */
+  scheduledRun: Pick<Run, 'model' | 'cycle'> | null;
+  /** Wing polar used for an XC suggestion; null for linked routes or manual lines. */
+  scheduledPolar: XcPolar | null;
+  /** Suggested XC mode currently applied (`fai`, `flat`, `oar`, `open`), or null. */
+  suggestedMode: XcMode | null;
   /** Index of the selected turnpoint. */
   selected: number | null;
   /** Distance of the wing from the start, m; null until it is moved. */
@@ -127,6 +139,17 @@ interface RouteState {
 export interface RouteStep {
   readonly points: readonly Pos[];
   readonly along: number | null;
+  readonly speed: number;
+  readonly overGround: boolean;
+  readonly own: Pick<RouteState, 'speed' | 'overGround'> | null;
+  readonly legSpeeds: readonly number[] | null;
+  readonly launchDwellS: number;
+  readonly scheduledStartMs: number | null;
+  readonly scheduledRun: Pick<Run, 'model' | 'cycle'> | null;
+  readonly scheduledPolar: XcPolar | null;
+  readonly suggestedMode: XcMode | null;
+  /** Restored only when the step changed time (e.g. applying a suggested XC task). */
+  readonly t?: number;
   /** The saved route that this step deleted. */
   readonly removed?: SavedRoute;
 }
@@ -275,8 +298,11 @@ export interface State {
   saved: readonly Spot[];
   /** The position of the pilot and its time, epoch ms. */
   me: { readonly at: Pos; readonly ms: number } | null;
+  xc: XcOptions;
   map: MapState;
 }
+
+export const NEW_XC: XcOptions = { shape: 'open', window: 'hour', polar: 'pg-sport' };
 
 /** Height above the ground of a start from a slope, m. */
 export const OFF_SLOPE = 10;
@@ -358,6 +384,12 @@ const initial = (): State => ({
     speed: kmh(20),
     overGround: false,
     own: null,
+    legSpeeds: null,
+    launchDwellS: 0,
+    scheduledStartMs: null,
+    scheduledRun: null,
+    scheduledPolar: null,
+    suggestedMode: null,
     selected: null,
     along: null,
     drawing: false,
@@ -377,6 +409,7 @@ const initial = (): State => ({
   model: null,
   saved: [],
   me: null,
+  xc: { ...NEW_XC },
   map: { ...NEW_MAP }
 });
 
@@ -387,12 +420,12 @@ export const assign = <T extends object>(target: T, values: Partial<T>): void =>
 };
 /** Remembers the state. The returned function puts it back, after a touch that the system has cancelled. */
 export function remembered(): () => void {
-  const { map, glide, route } = S;
-  const before = { all: { ...S }, map: { ...map }, glide: { ...glide }, route: { ...route } };
+  const { map, glide, route, xc } = S;
+  const before = { all: { ...S }, map: { ...map }, glide: { ...glide }, route: { ...route }, xc: { ...xc } };
   return () => {
     /* the film has stopped, and a message may be over by now */
     const { play, message } = S;
-    assign(S, { ...before.all, play, message });
+    assign(S, { ...before.all, play, message, xc: before.xc });
     /* these are changed in place */
     assign(S.map, before.map);
     assign(S.glide, before.glide);

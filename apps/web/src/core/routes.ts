@@ -1,7 +1,85 @@
-/** Lines of routes, and the saved ones. */
-import type { Pos } from '@av/pilot';
+/** Lines of routes, XC schedule validity, and the saved ones. */
+import { XC_POLAR_WINGS, type Run } from '@av/feed';
+import type { Pos, Wing } from '@av/pilot';
 import { openPane } from './navigation.ts';
-import { assign, S, type SavedRoute } from './state.ts';
+import { assign, S, type RouteState, type SavedRoute } from './state.ts';
+
+interface ActiveSchedule {
+  readonly legSpeeds: readonly number[];
+  readonly launchDwellS: number;
+  readonly polarWing: Wing | undefined;
+}
+type ScheduledRoute = Pick<
+  RouteState,
+  | 'points'
+  | 'speed'
+  | 'overGround'
+  | 'own'
+  | 'legSpeeds'
+  | 'launchDwellS'
+  | 'scheduledStartMs'
+  | 'scheduledRun'
+  | 'scheduledPolar'
+>;
+/** Valid per-leg XC schedule at `startMs` for `run` (or `selectedModel` when `run` is unavailable), else null. */
+export function activeSchedule(
+  route: ScheduledRoute,
+  startMs: number,
+  run?: Pick<Run, 'model' | 'cycle'> | null,
+  selectedModel?: string | null
+): ActiveSchedule | null {
+  if (!route.overGround || !route.legSpeeds || route.legSpeeds.length !== route.points.length - 1) return null;
+  if (route.scheduledStartMs === null || Math.abs(startMs - route.scheduledStartMs) >= 60_000) return null;
+  if (route.scheduledRun) {
+    if (run) {
+      if (run.model !== route.scheduledRun.model || run.cycle !== route.scheduledRun.cycle) return null;
+    } else if (selectedModel && selectedModel !== route.scheduledRun.model) {
+      return null;
+    }
+  }
+  return {
+    legSpeeds: route.legSpeeds,
+    launchDwellS: route.launchDwellS,
+    polarWing: route.scheduledPolar ? XC_POLAR_WINGS[route.scheduledPolar] : undefined
+  };
+}
+/** Effective route speed and wind mode: reverts to `route.own` (or airspeed) when a scheduled XC route is viewed at another time/run. */
+export function effectiveRouteSpeed(
+  route: ScheduledRoute,
+  startMs: number,
+  run?: Pick<Run, 'model' | 'cycle'> | null,
+  selectedModel?: string | null
+): { readonly speed: number; readonly overGround: boolean; readonly schedule: ActiveSchedule | null } {
+  const schedule = activeSchedule(route, startMs, run, selectedModel);
+  if (schedule) return { speed: route.speed, overGround: true, schedule };
+  if (route.legSpeeds !== null) {
+    const fallback = route.own ?? { speed: route.speed, overGround: false };
+    return { ...fallback, schedule: null };
+  }
+  return { speed: route.speed, overGround: route.overGround, schedule: null };
+}
+
+export const clearSchedule = (route: RouteState = S.route): void =>
+  assign(route, {
+    legSpeeds: null,
+    launchDwellS: 0,
+    scheduledStartMs: null,
+    scheduledRun: null,
+    scheduledPolar: null,
+    suggestedMode: null
+  });
+
+/** Detaches a schedule on manual edits while preserving the currently effective speed and wind mode. */
+export function detachSchedule(
+  startMs: number,
+  run?: Pick<Run, 'model' | 'cycle'> | null,
+  selectedModel?: string | null
+): void {
+  if (S.route.legSpeeds === null && S.route.suggestedMode === null) return;
+  const { speed, overGround } = effectiveRouteSpeed(S.route, startMs, run, selectedModel);
+  assign(S.route, { speed, overGround });
+  clearSchedule(S.route);
+}
 
 /** A line as part of a cache key, rounded to 0.1 units (7 m). */
 export const lineKey = (points: readonly Pos[]): string => points.map(at => at.map(v => v.toFixed(1)).join()).join(';');

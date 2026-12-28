@@ -1,12 +1,12 @@
 /** Commands for layers, overlays, the wind, map styles and models. */
-import { valueOf } from '@av/feed';
+import { valueOf, XC_POLARS_LIST } from '@av/feed';
 import { clamp } from '@av/sky/math';
 import { land, plainLand } from '@av/tokens';
 import { feed } from '../core/feed.ts';
 import { define, named } from '../core/run.ts';
 import { assign, middle, OPACITY, OVERLAYS, S, type LayerId } from '../core/state.ts';
 import { choose } from '../core/store/borrowed.ts';
-import { MAIN, COLOURS, type Colour } from '../map/layers.ts';
+import { COLOURS, type Colour } from '../map/layers.ts';
 import { mapStyles } from '../map/photo.ts';
 import { turnHeights } from './height.ts';
 
@@ -33,7 +33,7 @@ let drawnLand = plainLand;
 define({
   /** Opens and closes the picker. */
   layers: () => assign(S, { isPicking: !S.isPicking, more: null }),
-  layer: id => show(named(MAIN, id)),
+  layer: id => show(named([...COLOURS, 'call'], id)),
   'next-layer'(by) {
     /* without a layer it starts at the first or the last one */
     const from = S.map.layer === 'call' ? COLOURS.at(Number(by) > 0 ? -1 : 0)! : S.map.layer;
@@ -86,5 +86,17 @@ define({
   'next-model'() {
     const runs = valueOf(feed().runs(middle())) ?? [];
     S.model = next([null, ...runs.map(({ model }) => model)], S.model, 1);
+  },
+  'xc-shape'(value) {
+    S.xc = { ...S.xc, shape: named(['open', 'triangle'], value) };
+    choose('xcShape');
+  },
+  'xc-win'(value) {
+    S.xc = { ...S.xc, window: named(['hour', 'day'], value) };
+    choose('xcWindow');
+  },
+  'xc-polar'(value) {
+    S.xc = { ...S.xc, polar: named(XC_POLARS_LIST, value) };
+    choose('xcPolar');
   }
 });

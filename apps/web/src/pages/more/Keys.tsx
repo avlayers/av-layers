@@ -17,7 +17,7 @@ export const KEYS: readonly { readonly keys: readonly string[]; readonly does: s
   { keys: ['Ctrl Z'], does: 'Undo (route)' },
   { keys: ['Esc'], does: 'Back' },
   { keys: ['L'], does: 'Layers' },
-  { keys: ['T', 'K', 'S'], does: 'Thermals, star rating, vertical velocity' },
+  { keys: ['T', 'K', 'S', 'D'], does: 'Thermals, star rating, vertical velocity, XC reach' },
   { keys: ['W', 'R', 'O', 'I'], does: 'Wind, rain, clouds, isobars' },
   { keys: ['#'], does: 'Point values' },
   { keys: ['J'], does: 'Maximum and minimum' },

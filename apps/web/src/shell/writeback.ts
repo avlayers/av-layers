@@ -2,6 +2,7 @@
 import { WIPE_KEY } from '@av/versions';
 import { clockNow } from '../core/clock.ts';
 import { invalidate } from '../core/feed.ts';
+import { routeRun } from '../core/forecast.ts';
 import { render } from '../core/frames.ts';
 import { writeLink } from '../core/link/index.ts';
 import { toast, watch } from '../core/run.ts';
@@ -17,7 +18,7 @@ export function writeBack(root: HTMLElement, store: Store | null): void {
     if (!save(store)) toast('save', 'Saving failed on this device');
     /* the address of an opened link stays as it is */
     if (S.full !== 'shared' && S.full !== 'pickup')
-      history.replaceState(history.state, '', `${location.pathname}${writeLink(S, clockNow())}`);
+      history.replaceState(history.state, '', `${location.pathname}${writeLink(S, clockNow(), { run: routeRun() })}`);
   };
   function soon(): void {
     clearTimeout(waiting);

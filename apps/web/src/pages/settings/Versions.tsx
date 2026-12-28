@@ -3,6 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { Segments } from '@av/ui';
 import { loadVersions, type AppVersion } from '@av/versions';
 import { clockNow } from '../../core/clock.ts';
+import { routeRun } from '../../core/forecast.ts';
 import { writeLink } from '../../core/link/index.ts';
 import { define } from '../../core/run.ts';
 import { S } from '../../core/state.ts';
@@ -28,5 +29,5 @@ export function Versions() {
   );
 }
 define({
-  version: path => location.assign(`${path}${writeLink(S, clockNow())}`)
+  version: path => location.assign(`${path}${writeLink(S, clockNow(), { run: routeRun() })}`)
 });

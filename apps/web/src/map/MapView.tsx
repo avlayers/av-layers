@@ -10,6 +10,7 @@ import { isDarkMap, landNow, S, shownLayer } from '../core/state.ts';
 import { dayOf } from '../core/time.ts';
 import { covered, leavesNoMap, onCover, type Cover } from '../parts/pane/index.ts';
 import { handOver, setScreen } from './camera.ts';
+import { xcKey } from './fields.ts';
 import { photoNow } from './photo.ts';
 import { paint, publishView } from './scene.tsx';
 import { mapHour, openTool, tapFor } from './tools.ts';
@@ -95,7 +96,8 @@ export function syncMap(): void {
     shown = { land, photo };
     stage.land?.look(land, photo);
   }
-  const now = [shownLayer(), S.model, dayOf(mapHour())].join();
+  const layer = shownLayer();
+  const now = [layer, layer === 'xc' ? xcKey() : '', S.model, dayOf(mapHour())].join();
   if (shownColours && now !== shownColours && !S.scrub && !S.play) stage.crossFade('colours');
   shownColours = now;
   stage.redraw();

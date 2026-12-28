@@ -7,9 +7,17 @@ import { layerThumb } from '../../layers/thumbs/layers.ts';
 import { LAYERS, COLOURS } from '../../map/layers.ts';
 import { zoneWords } from '../../paint/zones.ts';
 import { Art, Barbs, ColorLine, Line, Sign, Text } from '../parts.tsx';
-import { HATCHED, LAYER, MEETING, RELIEF, WIND, ZONE_KINDS, ZONES } from '../words.ts';
+import { HATCHED, LAYER, MEETING, RELIEF, WIND, XC_HAZARD, ZONE_KINDS, ZONES } from '../words.ts';
 
 const HATCH = { w: 52, h: 26 };
+/** Double-diagonal red cross-hatch swatch matching `drawn.xcHazard`. */
+const xcHazardSwatch = (): string => {
+  const step = 8;
+  const lines: string[] = [];
+  for (let s = step; s < HATCH.w + HATCH.h; s += step) lines.push(`M${s} 0L${s - HATCH.h} ${HATCH.h}`);
+  for (let d = -HATCH.h; d < HATCH.w; d += step) lines.push(`M${d} 0L${d + HATCH.h} ${HATCH.h}`);
+  return path('hatch', lines.join(''), { hazard: true });
+};
 /** The layers with their pictures from the picker. */
 function Layers() {
   const now = here();
@@ -22,6 +30,7 @@ function Layers() {
         return <Line key={id} sign={thumb} title={isBeta ? `${name}, beta` : name} of={LAYER[id]} />;
       })}
       <Line sign={<Art {...HATCH} of={hatch('guide-hatch', { width: HATCH.w, height: HATCH.h })} />} of={HATCHED} />
+      <Line sign={<Art {...HATCH} of={xcHazardSwatch()} />} of={XC_HAZARD} />
     </>
   );
 }

@@ -1,13 +1,14 @@
 /** Sends pictures and links: with the share sheet of the device, or else by saving the picture and copying the link. */
 import { clockNow } from '../core/clock.ts';
 import { saveFile } from '../core/files.ts';
+import { routeRun } from '../core/forecast.ts';
 import { writeLink, type Sending } from '../core/link/index.ts';
 import { act, toast } from '../core/run.ts';
 import { S } from '../core/state.ts';
 
 /** A link to the current view. */
 export const linkTo = (how: Sending): string =>
-  `${location.origin}${location.pathname}${writeLink(S, clockNow(), how)}`;
+  `${location.origin}${location.pathname}${writeLink(S, clockNow(), { run: routeRun(), ...how })}`;
 /** False if there is no share sheet, or if it does not open. Closing it counts as shared. */
 const offer = (data: ShareData): Promise<boolean> =>
   navigator.share(data).then(

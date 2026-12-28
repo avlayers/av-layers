@@ -31,6 +31,7 @@ import { Outside, type Conditions } from './outside.ts';
 import { createPlaces } from './places.ts';
 import { createRuns } from './runs.ts';
 import { createWeeks } from './weeks.ts';
+import { createSampleXc } from './xc.ts';
 
 /** 10:00 on the first day of the sample, Thursday 13 August 2026. */
 const SAMPLE_NOW = Date.UTC(2026, 7, 13, 8, 6);
@@ -75,6 +76,7 @@ export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: Sa
   const runs = createRuns(outside);
   const weeks = createWeeks({ outside, runs, areas: () => phone.now(now), weather });
   const maps = createMaps(outside, runs, weather);
+  const xc = createSampleXc(outside, runs, maps);
   const places = createPlaces(outside, relief, assets.map);
   const { clear: forgetHours, ...hours } = createLaunchHours({ outside, maps, places, weeks });
   const cuts = new Cache<string, readonly AirColumn[]>(MAX_CUTS);
@@ -128,6 +130,8 @@ export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: Sa
 
     relief: () => ready(relief),
     field: (id, ms, _view, choice) => maps.field(id, clock.t(ms), choice),
+    xc: (options, ms, _view, choice) => xc.xc(options, ms, choice),
+    xcRoutes: (origin, ms, polar, choice) => xc.xcRoutes(origin, ms, polar, choice),
     wind: (height, ms, _view, choice) => maps.wind(height, clock.t(ms), choice),
     winds: (ms, _view, choice) => maps.winds(clock.t(ms), choice),
     lines: (id, ms, _view, choice) => maps.lines(id, clock.t(ms), choice),

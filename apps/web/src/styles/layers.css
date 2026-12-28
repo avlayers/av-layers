@@ -1,7 +1,7 @@
 @layer app {
   .layers {
     max-height: var(--max-height);
-    padding: var(--wm-space-lg) var(--wm-space-md) var(--wm-space-md);
+    padding: var(--wm-space-md) var(--wm-space-md) var(--wm-space-sm);
     container-type: inline-size;
   }
   /* the hours are above those of the time bar, so the rows are as wide as the pane */
@@ -46,11 +46,24 @@
     place-items: center;
     font-style: normal;
   }
+  .xc-options {
+    display: grid;
+    gap: var(--wm-space-xs);
+    margin-top: var(--wm-space-sm);
+  }
+  .xc-options > :first-child {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--wm-space-sm);
+  }
+  .xc-options > :first-child > * {
+    flex: 1 1 130px;
+  }
   .overlay-row {
     container-type: inline-size;
     display: flex;
     justify-content: space-between;
-    margin-top: var(--wm-space-xl);
+    margin-top: var(--wm-space-md);
   }
   .overlay-row button {
     display: grid;
@@ -103,7 +116,12 @@
     display: flex;
     align-items: center;
     gap: var(--wm-space-sm);
-    height: 46px;
+    height: 44px;
+  }
+  .layer-options > :first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .layer-options > span {
     flex: 1;
@@ -112,7 +130,7 @@
     display: flex;
     align-items: center;
     gap: var(--wm-space-xs);
-    height: 48px;
+    height: 44px;
   }
   .map-styles > button {
     display: grid;

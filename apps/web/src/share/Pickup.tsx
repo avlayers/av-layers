@@ -1,5 +1,5 @@
 /** The page for the driver: where and when to pick up the pilot. */
-import { isWarning, latLon, lengthOf, NO_CALL, rainCall, REASONS, type Pos, type Settled } from '@av/pilot';
+import { distance, isWarning, latLon, lengthOf, NO_CALL, rainCall, REASONS, type Pos, type Settled } from '@av/pilot';
 import { drawing } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { Button, Icon, Sign, Svg } from '@av/ui';
@@ -17,7 +17,7 @@ import { nameOfTurn } from '../map/near.ts';
 import { PageHead } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import { directions } from '../places/elsewhere.ts';
-import { landsAt, routeNow } from '../route/flight.ts';
+import { landsAt, routeNow, routeSpeedNow } from '../route/flight.ts';
 import { linkTo, sendLink } from './send.ts';
 
 interface End {
@@ -30,11 +30,20 @@ const FORECAST = 'Landing, with forecast wind';
 const NO_WIND = 'Landing, without wind';
 /** The end of a route. Without a forecast its time is from the mean speed. */
 function routeEnd(): End | null {
-  const { points, speed } = S.route;
+  const { points } = S.route;
   if (S.pane !== 'route' || points.length < 2) return null;
   const at = points.at(-1)!;
   const flown = routeNow();
-  if (!flown) return { at, t: S.t + lengthOf(points) / speed / 3600, source: NO_WIND };
+  if (!flown) {
+    const { speed, schedule } = routeSpeedNow(points, S.t);
+    if (schedule) {
+      let hours = schedule.launchDwellS / 3600;
+      for (let i = 0; i < schedule.legSpeeds.length; i++)
+        hours += distance(points[i]!, points[i + 1]!) / schedule.legSpeeds[i]! / 3600;
+      return { at, t: S.t + hours, source: FORECAST };
+    }
+    return { at, t: S.t + lengthOf(points) / speed / 3600, source: NO_WIND };
+  }
   return { at, t: landsAt(flown), source: flown.stretches.every(({ wind }) => wind) ? FORECAST : NO_WIND };
 }
 /** Only for a goal that the glide reaches. */

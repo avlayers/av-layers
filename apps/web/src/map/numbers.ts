@@ -42,9 +42,10 @@ function metricNow(): Metric | null {
   const { up, down } = scalesOf(layer);
   const at = valueReader(layer);
   const first = up.steps[0]!;
-  const shown = down
-    ? { least: first, sinking: -down.steps[0]! }
-    : { least: tone ? 0 : first * 0.5, sinking: -Infinity };
+  let least = first * 0.5;
+  if (tone) least = 0;
+  else if (layer === 'xc') least = first;
+  const shown = down ? { least: first, sinking: -down.steps[0]! } : { least, sinking: -Infinity };
   return at && { at, format: info.format ?? step, ...shown, hasLows: lows };
 }
 

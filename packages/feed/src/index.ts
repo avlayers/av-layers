@@ -6,6 +6,7 @@ export {
   LOADING,
   mapReading,
   missing,
+  preparing,
   ready,
   unserved,
   valueOf,
@@ -18,7 +19,18 @@ export { clockAt, dayName, type Clock } from './clock.ts';
 export { hasMissingParts, loadWithRetry } from './retry.ts';
 export { HEIGHT_TILES } from './terrain.ts';
 export { waitingFeed } from './waiting.ts';
-export { bordersOf, choiceKey, DAYS, daysOf, RIDGE, SURFACE_M, windHeight } from './feed.ts';
+export {
+  bordersOf,
+  choiceKey,
+  DAYS,
+  daysOf,
+  RIDGE,
+  SURFACE_M,
+  windHeight,
+  XC_MODES_LIST,
+  XC_POLAR_WINGS,
+  XC_POLARS_LIST
+} from './feed.ts';
 export type {
   AirColumn,
   Airspace,
@@ -34,5 +46,13 @@ export type {
   Standing,
   Week,
   WindField,
-  WindHeight
+  WindHeight,
+  XcEstimate,
+  XcMode,
+  XcOptions,
+  XcPolar,
+  XcShape,
+  XcTask,
+  XcUnflyable,
+  XcWindow
 } from './feed.ts';

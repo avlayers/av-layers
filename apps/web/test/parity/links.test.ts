@@ -68,6 +68,14 @@ describe('a link from v1 in v2', () => {
     expect(v2({ layer: 'cape-jkg' }).layer).toBe('cape');
     expect(v2({ ridge: true }).layer).toBe('ridge');
     expect(v2({ liftVisible: false }).layer).toBe('call');
+    expect(v2({ xcDistance: true, xcShape: 'triangle', xcWindow: 'day', xcPolar: 'pg-comp' })).toMatchObject({
+      layer: 'xc',
+      xc: { shape: 'triangle', window: 'day', polar: 'pg-comp' }
+    });
+    expect(readLink('?layer=cape-jkg&xc=1')).toMatchObject({
+      layer: 'xc',
+      xc: { shape: 'open', window: 'hour', polar: 'pg-sport' }
+    });
     expect(
       v2({
         windVisible: true,
@@ -82,6 +90,25 @@ describe('a link from v1 in v2', () => {
       map: { wind: true, flow: false, marks: true, airspace: true, cloud: true, pressure: false }
     });
     expect(v2({ reference: 'msl', windHeight: 3000 }).height).toEqual({ kind: 'sea', metres: 3000 });
+  });
+  it('parses scheduled routeLegs and routeDwell only when ground + speed + routeAt are present', () => {
+    const withSched = v2({
+      route: encodeRoute(TURNS),
+      routeAt: HOUR,
+      routeSpeed: 27,
+      routeSpeedMode: 'ground',
+      routeLegSpeeds: [21.6, 32.4],
+      routeLaunchDwellS: 600
+    });
+    expect(withSched.route).toMatchObject({
+      overGround: true,
+      launchDwellS: 600,
+      legSpeeds: [expect.closeTo(6, 2), expect.closeTo(9, 2)]
+    });
+    const withoutStart = readLink(
+      `?route=${encodeRoute(TURNS)}&routeSpeed=27&routeMode=ground&routeLegs=21.6,32.4&routeDwell=600`
+    );
+    expect(withoutStart.route).toMatchObject({ legSpeeds: null, launchDwellS: 0 });
   });
 });
 describe('a link from v2 in v1', () => {
@@ -151,6 +178,42 @@ describe('a link from v2 in v1', () => {
     });
     Object.assign(S.map, { layer: 'ridge', height: { kind: 'surface' } });
     expect(v1()).toMatchObject({ layer: null, ridge: true, windHeight: 'surface', reference: 'msl' });
+    Object.assign(S.map, { layer: 'xc' });
+    S.xc = { shape: 'triangle', window: 'day', polar: 'hang-glider' };
+    expect(v1()).toMatchObject({
+      layer: null,
+      xcDistance: true,
+      xcShape: 'triangle',
+      xcWindow: 'day',
+      xcPolar: 'hang-glider'
+    });
+  });
+  it('writes routeLegs and routeDwell only while the XC schedule matches current time and model', () => {
+    Object.assign(S, {
+      pane: 'route',
+      route: {
+        ...S.route,
+        points: TURNS.map(({ lat, lon }) => xy(lat, lon)),
+        speed: kmh(27),
+        overGround: true,
+        legSpeeds: [6, 9],
+        launchDwellS: 600,
+        scheduledStartMs: clock.ms(38),
+        scheduledRun: { model: 'gfs', cycle: 1 },
+        scheduledPolar: 'pg-sport'
+      }
+    });
+    expect(v1()).toMatchObject({
+      routeSpeedMode: 'ground',
+      routeLegSpeeds: [21.6, 32.4],
+      routeLaunchDwellS: 600
+    });
+    /* Shifting time invalidates the schedule and omits routeMode=ground, routeLegs, and routeDwell */
+    S.t = 40;
+    const shifted = v1();
+    expect(shifted.routeSpeedMode).toBe('air');
+    expect(shifted.routeLegSpeeds).toBeNull();
+    expect(shifted.routeLaunchDwellS).toBeNull();
   });
 });
 

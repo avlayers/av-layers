@@ -191,6 +191,15 @@ export const JOURNEYS: Readonly<Record<string, Gate>> = {
       press('Saved routes', 'Every saved route with its length and its verdict', /^Stubai and back, 24\.6 km/),
       press('Stubai and back')
     ],
+    'How far can I fly cross-country today?': [
+      press('Layers'),
+      press('XC reach', 'Reachable XC distance in colour, with task and wing options', /^Task shape$/)
+    ],
+    'Which XC task works from here?': [
+      press('Route planner'),
+      press('XC tasks', 'Suggested FAI, flat, out & return and open tasks', /^FAI triangle, /),
+      press('FAI triangle', 'Route profile and per-leg times on the map', /^Route profile/)
+    ],
     'Is there wave above the route?': [
       ...DRAW,
       press('Legs'),

@@ -46,6 +46,7 @@ const KEYS: Commands = {
   t: 'layer:climb',
   k: 'layer:stars',
   s: 'layer:vertical',
+  d: 'layer:xc',
   w: 'over:wind',
   r: 'over:rain',
   o: 'over:cloud',
