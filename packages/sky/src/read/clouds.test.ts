@@ -51,6 +51,12 @@ describe('a cloud layer', () => {
     const icy = (hi: number) => decksOf(under({ mid: 0.8, high: 0.8 }), airWith([[5000, hi]]), 0)[0]!.ice;
     expect([icy(5700), icy(6000)]).toEqual([false, true]);
   });
+  it('keeps ice from the upper part when contiguous band parts merge', () => {
+    const deep = decksOf(under({ low: 0.8, mid: 0.8 }), airWith([[2000, 6200]]), 0);
+    expect(deep).toMatchObject([{ lo: about(2000), hi: about(6200), ice: true }]);
+    const warm = decksOf(under({ low: 0.8, mid: 0.8 }), airWith([[2000, 4000]]), 0);
+    expect(warm).toMatchObject([{ lo: about(2000), hi: about(4000), ice: false }]);
+  });
 });
 
 describe('clouds of thermals', () => {

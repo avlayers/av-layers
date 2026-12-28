@@ -59,7 +59,7 @@ function joined(parts: readonly Deck[]): Deck[] {
         hi: part.hi,
         cover: Math.max(below.cover, part.cover),
         value: Math.max(below.value, part.value),
-        ice: part.ice && below.ice,
+        ice: part.ice,
         isEstimate: below.isEstimate && part.isEstimate
       };
     else out.push(part);

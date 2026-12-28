@@ -61,14 +61,19 @@ function meanUpdraft(slopes: Slopes, x: number, y: number, wind: Wind, own: numb
   const max = own * (1 - LEE_WIND / speed);
   return own + clamp(change, -max, max);
 }
-/** Climb rate of a glider at a place, m/s: 0 if there is no lift, null if it is not known. @internal */
-export function climbAt(slopes: Slopes, x: number, y: number, { wind, gust, stability }: SlopeAir): number | null {
+/** Climb rate of a glider at a place, m/s: 0 if there is no lift, null on cliffs, undefined if inputs are missing. @internal */
+export function climbAt(
+  slopes: Slopes,
+  x: number,
+  y: number,
+  { wind, gust, stability }: SlopeAir
+): number | null | undefined {
   const face = slopes.at(x, y);
-  if (!face) return null;
+  if (!face) return undefined;
   if (face === 'flat') return 0;
   const speed = Math.hypot(...wind);
   if (face.relief < MIN_RELIEF || speed >= ROUGH.wind) return 0;
-  if (gust === null) return null;
+  if (gust === null) return undefined;
   if (gust >= ROUGH.gust || speed <= BLOCKED_UP_TO[stability ?? STABLE_NONE]!) return 0;
   const own = updraft(face, wind);
   /* the mean is less than twice as much */
@@ -76,7 +81,8 @@ export function climbAt(slopes: Slopes, x: number, y: number, { wind, gust, stab
   const shelter = shelterAt(slopes, x, y, wind);
   if (shelter === 'lee') return 0;
   const canBeBlocked = stability === null && speed <= BLOCKED_UP_TO[STABLE_STRONG]!;
-  if (canBeBlocked || shelter === 'unknown' || isCliff(face)) return null;
+  if (canBeBlocked || shelter === 'unknown') return undefined;
+  if (isCliff(face)) return null;
   const isFace = own > FACE * speed;
   if (!isFace && shelter !== 'face') return 0;
   const mean = isFace && shelter === 'face' ? meanUpdraft(slopes, x, y, wind, own) : own;
@@ -136,12 +142,22 @@ export function ridgeAt(maps: MapSource, slopesOver: SlopesOver, ms: number, box
   if (upwind.state === 'loading') return upwind;
   /* a view with too many tiles upwind has gaps at that side */
   const slopes = upwind.state === 'ready' ? upwind : inView;
-  const isNight = isDark(view.middle, frame.at);
+  const [x0, y0, x1, y1] = view.box;
+  const dark = [
+    isDark(latLon([x0, y0]), frame.at),
+    isDark(latLon([x1, y0]), frame.at),
+    isDark(latLon([x0, y1]), frame.at),
+    isDark(latLon([x1, y1]), frame.at),
+    isDark(view.middle, frame.at)
+  ];
+  const allDark = dark.every(Boolean);
+  const allLit = dark.every(d => !d);
   const at: Field['at'] = (x, y) => {
-    if (isNight || slopes.value.at(x, y) === 'flat') return 0;
-    const { lat, lon } = latLon([x, y]);
-    const meets = air.value(lat, lon);
-    return meets && climbAt(slopes.value, x, y, meets);
+    if (allDark || slopes.value.at(x, y) === 'flat') return 0;
+    const place = latLon([x, y]);
+    if (!allLit && isDark(place, frame.at)) return 0;
+    const meets = air.value(place.lat, place.lon);
+    return meets ? climbAt(slopes.value, x, y, meets) : undefined;
   };
   return ready({ at, from: frame.run }, worstLack([lackOf(slopes), lackOf(air)]));
 }
