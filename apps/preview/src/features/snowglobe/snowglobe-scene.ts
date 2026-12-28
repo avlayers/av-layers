@@ -111,8 +111,15 @@ function sampleProfileLevelWind(levels: readonly VerticalWindLevel[], mslM: numb
 }
 
 /** Spatially and vertically interpolated 3D wind vector `[u, v, w]` in `m/s` at `(eastM, northM, mslM)`. */
-export function sampleWind3D(frame: SnowglobeFrameData | null, eastM: number, northM: number, mslM: number, groundM: number): [number, number, number] {
-  if (!frame) return [0, 0, 0];
+export function sampleWind3D(
+  frame: SnowglobeFrameData | null,
+  eastM: number,
+  northM: number,
+  mslM: number,
+  groundM: number,
+  out: [number, number, number] = [0, 0, 0]
+): [number, number, number] {
+  if (!frame) { out[0] = 0; out[1] = 0; out[2] = 0; return out; }
   const levels = frame.levels;
   let profU = 0, profV = 0, profW = 0;
   if (levels.length > 0) {
@@ -133,28 +140,46 @@ export function sampleWind3D(frame: SnowglobeFrameData | null, eastM: number, no
   }
 
   const sp: SpatialWindGrid | null = frame.spatialWind;
-  if (!sp?.windValid) return levels.length > 0 ? [profU, profV, profW] : [0, 0, 0];
+  if (!sp?.windValid) {
+    if (levels.length > 0) { out[0] = profU; out[1] = profV; out[2] = profW; }
+    else { out[0] = 0; out[1] = 0; out[2] = 0; }
+    return out;
+  }
 
-  const [u01, v01] = basinUv(eastM, northM), aglM = Math.max(0, mslM - groundM);
+  const u01 = Math.max(0, Math.min(1, eastM / (2 * SNOWGLOBE_RADIUS_M) + 0.5));
+  const v01 = Math.max(0, Math.min(1, northM / (2 * SNOWGLOBE_RADIUS_M) + 0.5));
+  const aglM = Math.max(0, mslM - groundM);
   if (aglM < 180) {
     const sU = bilerpGrid(sp.u10, WIND_GRID_SIDE, u01, v01), sV = bilerpGrid(sp.v10, WIND_GRID_SIDE, u01, v01);
     const blU = bilerpGrid(sp.uBl, WIND_GRID_SIDE, u01, v01), blV = bilerpGrid(sp.vBl, WIND_GRID_SIDE, u01, v01);
-    if (!Number.isFinite(sU + sV + blU + blV)) return levels.length > 0 ? [profU, profV, profW] : [0, 0, 0];
+    if (!Number.isFinite(sU + sV + blU + blV)) {
+      if (levels.length > 0) { out[0] = profU; out[1] = profV; out[2] = profW; }
+      else { out[0] = 0; out[1] = 0; out[2] = 0; }
+      return out;
+    }
     const w = aglM / 180, mixU = sU * (1 - w) + blU * w, mixV = sV * (1 - w) + blV * w;
-    return levels.length ? [mixU * 0.75 + profU * 0.25, mixV * 0.75 + profV * 0.25, profW * 0.5] : [mixU, mixV, 0];
+    if (levels.length) { out[0] = mixU * 0.75 + profU * 0.25; out[1] = mixV * 0.75 + profV * 0.25; out[2] = profW * 0.5; }
+    else { out[0] = mixU; out[1] = mixV; out[2] = 0; }
+    return out;
   }
 
   const blTop = Math.max(groundM + 800, frame.centerLiftMslM ?? groundM + 1200);
   if (mslM < blTop && levels.length) {
     const blU = bilerpGrid(sp.uBl, WIND_GRID_SIDE, u01, v01), blV = bilerpGrid(sp.vBl, WIND_GRID_SIDE, u01, v01);
     const cU = bilerpGrid(sp.uBl, WIND_GRID_SIDE, 0.5, 0.5), cV = bilerpGrid(sp.vBl, WIND_GRID_SIDE, 0.5, 0.5);
-    if (Number.isFinite(blU + blV + cU + cV)) return [profU + (blU - cU) * 0.85, profV + (blV - cV) * 0.85, profW];
+    if (Number.isFinite(blU + blV + cU + cV)) {
+      out[0] = profU + (blU - cU) * 0.85; out[1] = profV + (blV - cV) * 0.85; out[2] = profW;
+      return out;
+    }
   }
   if (!levels.length) {
     const blU = bilerpGrid(sp.uBl, WIND_GRID_SIDE, u01, v01), blV = bilerpGrid(sp.vBl, WIND_GRID_SIDE, u01, v01);
-    return Number.isFinite(blU + blV) ? [blU, blV, 0] : [0, 0, 0];
+    if (Number.isFinite(blU + blV)) { out[0] = blU; out[1] = blV; out[2] = 0; }
+    else { out[0] = 0; out[1] = 0; out[2] = 0; }
+    return out;
   }
-  return [profU, profV, profW];
+  out[0] = profU; out[1] = profV; out[2] = profW;
+  return out;
 }
 
 function sampleWind3DForGlide(frame: SnowglobeFrameData | null, eastM: number, northM: number, mslM: number, groundM: number): [number, number] {
@@ -165,11 +190,16 @@ function sampleWind3DForGlide(frame: SnowglobeFrameData | null, eastM: number, n
   return [u, v];
 }
 
-export function atmosphericFlowRgb(speedMps: number, highTier: boolean): [number, number, number] {
+const FLOW_RED = [0.98, 0.52, 0.44] as const;
+const FLOW_AMBER = [0.98, 0.84, 0.46] as const;
+const FLOW_HIGH = [0.70, 0.89, 1.0] as const;
+const FLOW_LOW = [0.94, 0.97, 1.0] as const;
+
+export function atmosphericFlowRgb(speedMps: number, highTier: boolean): readonly [number, number, number] {
   const kt = speedMps * KNOTS_PER_MPS;
-  if (kt >= WIND_SPEED_KNOT_THRESHOLDS.yellowMaxKt) return [0.98, 0.52, 0.44];
-  if (kt >= WIND_SPEED_KNOT_THRESHOLDS.whiteMaxKt) return [0.98, 0.84, 0.46];
-  return highTier ? [0.70, 0.89, 1.0] : [0.94, 0.97, 1.0];
+  if (kt >= WIND_SPEED_KNOT_THRESHOLDS.yellowMaxKt) return FLOW_RED;
+  if (kt >= WIND_SPEED_KNOT_THRESHOLDS.whiteMaxKt) return FLOW_AMBER;
+  return highTier ? FLOW_HIGH : FLOW_LOW;
 }
 
 function windTierId(speedMps: number): WindSpeedTier {

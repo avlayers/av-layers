@@ -211,6 +211,7 @@ export function SnowglobeView({ store, commands, services, onClose }: {
   const selectedFrameId = forecast.selectedFrame, selectedFrameIdRef = useRef(selectedFrameId); selectedFrameIdRef.current = selectedFrameId;
   const frameEntry = useMemo(() => build?.manifest.frames.find(f => f.id === selectedFrameId) ?? null, [build, selectedFrameId]);
   const validMs = frameEntry ? Date.parse(frameEntry.validTime) : (point.validMs ?? null);
+  const validMsRef = useRef(validMs); validMsRef.current = validMs;
   const altitudeFeet = baseUnitSystem(intent.units) === 'imperial';
   const coldUrlQuery = useMemo(() => (typeof window !== 'undefined' && window.location.search ? previewQuery(window.location.search, false) : null), []);
   const routePlan = useMemo(() => resolveSnowglobeRoutePlan(liveRoute, coldUrlQuery, build, validMs), [liveRoute, coldUrlQuery, build, validMs]);
@@ -318,8 +319,6 @@ export function SnowglobeView({ store, commands, services, onClose }: {
   useEffect(() => {
     if (!Number.isFinite(atLat) || !Number.isFinite(atLon)) return;
     const ac = new AbortController();
-    const isMobile = typeof window.matchMedia === 'function' && window.matchMedia(COARSE_MEDIA).matches;
-    const validIso = validMs !== null && Number.isFinite(validMs) ? new Date(validMs).toISOString() : null;
     setLoadingTerrain(true); setTerrainError(false); setTerrain(null); setActiveSpatial(null);
     setLaunchPois([]); setCredits([]); setAirspaceCount(0); setAirspaceUnknown(false); setRidgeUnknown(false);
     ridgeLoadedForRef.current = airspaceLoadedForRef.current = '';
@@ -330,20 +329,40 @@ export function SnowglobeView({ store, commands, services, onClose }: {
       if (!loadedTerrain) { rendererRef.current?.clearTerrain(); setLoadingTerrain(false); setTerrainError(true); return; }
       setTerrain(loadedTerrain); rendererRef.current?.setTerrain(loadedTerrain);
       setLoadingTerrain(false); setGlideSolveTick(n => n + 1);
-      if (intent.satelliteVisible) {
-        void loadSnowglobeSatellite(loadedTerrain, intent.satelliteSeason, validIso, isMobile, ac.signal, (satCanvas, satCredits) => {
-          if (!ac.signal.aborted) { rendererRef.current?.setSatelliteCanvas(satCanvas); setCredits(satCredits); }
-        });
-      }
-      void loadSnowglobeLaunchPois(loadedTerrain, ac.signal, siteCatalog, intent.sitesVisible).then(pois => {
-        if (!ac.signal.aborted) { setLaunchPois(pois); rendererRef.current?.setLaunchPois(pois); }
-      });
     }).catch(() => {
       if (!ac.signal.aborted) { rendererRef.current?.clearTerrain(); setLoadingTerrain(false); setTerrainError(true); }
     });
     return () => ac.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [atLat, atLon, intent.satelliteVisible, intent.satelliteSeason, intent.sitesVisible, tileSource, baseUrl, siteCatalog, terrainRetryTick]);
+  }, [atLat, atLon, terrainRetryTick]);
+
+  useEffect(() => {
+    if (!terrain || !intent.satelliteVisible) {
+      rendererRef.current?.clearSatellite();
+      setCredits([]);
+      return;
+    }
+    const ac = new AbortController();
+    const isMobile = typeof window.matchMedia === 'function' && window.matchMedia(COARSE_MEDIA).matches;
+    const ms = validMsRef.current;
+    const validIso = ms !== null && Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+    void loadSnowglobeSatellite(terrain, intent.satelliteSeason, validIso, isMobile, ac.signal, (satCanvas, satCredits) => {
+      if (!ac.signal.aborted) { rendererRef.current?.setSatelliteCanvas(satCanvas); setCredits(satCredits); }
+    });
+    return () => ac.abort();
+  }, [terrain, intent.satelliteVisible, intent.satelliteSeason]);
+
+  useEffect(() => {
+    if (!terrain) {
+      setLaunchPois([]);
+      rendererRef.current?.setLaunchPois([]);
+      return;
+    }
+    const ac = new AbortController();
+    void loadSnowglobeLaunchPois(terrain, ac.signal, siteCatalog, intent.sitesVisible).then(pois => {
+      if (!ac.signal.aborted) { setLaunchPois(pois); rendererRef.current?.setLaunchPois(pois); }
+    });
+    return () => ac.abort();
+  }, [terrain, siteCatalog, intent.sitesVisible]);
 
   const activeSite = useMemo(() => {
     if (pointMatchesSelected && point.site) return point.site;
@@ -444,7 +463,6 @@ export function SnowglobeView({ store, commands, services, onClose }: {
   const selectedSeriesFrameRef = useRef(selectedSeriesFrame); selectedSeriesFrameRef.current = selectedSeriesFrame;
   const colocatedRef = useRef(colocatedWithCenter); colocatedRef.current = colocatedWithCenter;
   const loadingSeriesRef = useRef(effectiveLoadingSeries); loadingSeriesRef.current = effectiveLoadingSeries;
-  const validMsRef = useRef(validMs); validMsRef.current = validMs;
 
   const cachedForCurrent = terrain && selectedFrameId ? framesCacheRef.current.get(`${buildId}:${terrainKey}:${selectedFrameId}`) : undefined;
   const waitingForColocatedSeries = colocatedWithCenter && (effectiveLoadingSeries || Boolean(selectedSeriesFrame?.profile?.levels?.length));

@@ -1761,6 +1761,20 @@ it('syncs map channels when Snowglobe opens and closes, and on cold 3D startup',
     expect(mocks.windOverlayUpdate.mock.calls[0]?.[0]).toMatchObject({ windPaused: false, rainVisible: true });
     expect((mocks.windOverlayUpdate.mock.calls[0]?.[0] as { occluded?: boolean }).occluded).toBeUndefined();
     expect((mocks.skyUpdate.mock.calls[0]?.[0] as { occluded?: boolean }).occluded).toBeUndefined();
+
+    // Opening Snowglobe via explicit flush hook holds the history layer BEFORE stamping &3d=1 on the URL.
+    await Promise.resolve();
+    test.writes.length = 0;
+    snowglobeOpen.value = true;
+    expect(test.location.search).not.toContain('3d=1');
+    await Promise.resolve();
+    expect(test.location.search).toContain('3d=1');
+    const pushIdx = test.writes.findIndex(w => w.mode === 'push');
+    const stampIdx = test.writes.findIndex(w => w.mode === 'replace' && w.url.includes('3d=1'));
+    expect(pushIdx).toBeGreaterThanOrEqual(0);
+    expect(stampIdx).toBeGreaterThan(pushIdx);
+    snowglobeOpen.value = false;
+    await Promise.resolve();
     test.app.dispose();
 
     // Cold ?3d=1 startup starts occluded before forecast data loads, and resumes cleanly on close.
