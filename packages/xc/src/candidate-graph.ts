@@ -34,17 +34,18 @@ const SECTORS = 12;
 export function buildCandidateGraph(
   lattice: XcLattice, solved: SolvedXcFields, originTp: XcTurnpoint, origLoc: LatticeLocation, daylightFrames: readonly number[]
 ): CandidateGraph {
-  const { columns: C, rows: R, dxM, dyM, covered, land, hazard, windOnlyHazard, unavailable, climbMps, ceilingM, crestM, groundM, lats, lons, airspace } = lattice;
+  const { columns: C, rows: R, dxM, dyM, covered, land, hazard, windOnlyHazard, unavailable, climbMps, ceilingM, crestM, groundM, lats, lons, wrapLongitude: wrap, airspace } = lattice;
   const cells = C * R;
   const domRad = Math.max(20_000, 0.48 * Math.min(C * dxM, R * dyM));
   const openCap = Math.min(MAX_SUGGESTED_ROUTE_M * 0.96, domRad * 1.08);
   const oRow = (origLoc.cell / C) | 0, oCol = origLoc.cell - oRow * C;
+  const wrapCol = (c: number) => wrap ? (((c % C) + C) % C) : c;
   let peakM = solved.dayPeakOpenM[origLoc.cell]!;
   for (let dr = -1; dr <= 1; dr++) {
     const nr = oRow + dr;
     if (nr < 0 || nr >= R) continue;
     for (let dc = -1; dc <= 1; dc++) {
-      const nc = oCol + dc;
+      const nc = wrapCol(oCol + dc);
       if (nc >= 0 && nc < C && solved.dayPeakOpenM[nr * C + nc]! > peakM) peakM = solved.dayPeakOpenM[nr * C + nc]!;
     }
   }
@@ -99,8 +100,19 @@ export function buildCandidateGraph(
   const seen = new Set<number>([origLoc.cell]);
   for (const item of picked) seen.add(item.fy * C + item.fx);
 
-  if (Math.max(dxM, dyM) >= 12_000 && picked.length > 0 && picked.length < 76) {
-    const wrap = lattice.wrapLongitude;
+  const hasFlyableAdj = () => {
+    for (let dr = -1; dr <= 1; dr++) {
+      const nr = oRow + dr;
+      if (nr < 0 || nr >= R) continue;
+      for (let dc = -1; dc <= 1; dc++) {
+        const nc = wrapCol(oCol + dc), adj = nr * C + nc;
+        if (nc >= 0 && nc < C && adj !== origLoc.cell && energyField[adj]! > 0.15) return true;
+      }
+    }
+    return false;
+  };
+
+  if (Math.max(dxM, dyM) >= 12_000 && picked.length < 76 && (picked.length > 0 || hasFlyableAdj())) {
     const colOf = (c: number) => wrap ? ((c % C) + C) % C : Math.max(0, Math.min(C - 1, c));
     const safeAdj = (adj: number, refCell: number): boolean => {
       if (adj === refCell) return true;
