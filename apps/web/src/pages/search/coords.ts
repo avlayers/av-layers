@@ -2,13 +2,14 @@
 import { validPosition, type LatLon } from '@av/pilot';
 
 /** The letter of the hemisphere, before or after its number. `O` is east in German. */
-const hemisphere = (letters: string): string => String.raw`(?<![A-Za-z])([${letters}])(?![A-Za-z])`;
-const before = (letters: string): string => String.raw`(?:${hemisphere(letters)}\s*)?`;
-const after = (letters: string): string => String.raw`(?:\s*${hemisphere(letters)})?`;
-const DECIMAL = String.raw`(?<![\d.])(-?\d{1,3}\.\d+)\s*°?`;
-const DEGREES = String.raw`(?<![\d.])(-?\d{1,3})\s*°\s*(\d{1,2}(?:\.\d+)?)\s*['′’]?\s*(?:(\d{1,2}(?:\.\d+)?)\s*["″”])?`;
+const BEFORE_NS = String.raw`(?:(?<![\p{L}\d_/])([NS])(?![\p{L}_])\s*)?`;
+const AFTER_NS = String.raw`(?:\s*(?<![\p{L}_])([NS])(?![\p{L}\d_]))?`;
+const BEFORE_EWO = String.raw`(?:(?<![\p{L}\d_])([EWO])(?![\p{L}_])\s*)?`;
+const AFTER_EWO = String.raw`(?:\s*(?<![\p{L}_])([EWO])(?![\p{L}\d_/-]))?`;
+const DECIMAL = String.raw`(?<![\d.-])(-?\d{1,3}\.\d+)(?![\d.])(?:\s*°)?`;
+const DEGREES = String.raw`(?<![\d.-])(-?\d{1,3})\s*°\s*(\d{1,2}(?:\.\d+)?)\s*['′’]?\s*(?:(\d{1,2}(?:\.\d+)?)\s*["″”])?`;
 const pair = (angle: string): RegExp =>
-  new RegExp(`${before('NS')}${angle}${after('NS')}[\\s,;/]+${before('EWO')}${angle}${after('EWO')}`, 'i');
+  new RegExp(`${BEFORE_NS}${angle}${AFTER_NS}[\\s,;/]+${BEFORE_EWO}${angle}${AFTER_EWO}`, 'iu');
 const IN_DECIMALS = pair(DECIMAL);
 const IN_DEGREES = pair(DEGREES);
 
