@@ -120,7 +120,8 @@ export function routeBoxRect(scale: WindgramScale, x: (atM: number) => number, z
  * it count as surface.
  */
 export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => number, airspace: readonly RouteAirspace[],
-  lowestGround: (fromM: number, toM: number) => number = () => NaN, right = Infinity): { shade: string; line: string } {
+  lowestGround: (fromM: number, toM: number) => number = () => NaN, right = Infinity, idPrefix = 'route-section'): { shade: string; line: string } {
+  const prefix = (idPrefix || 'route-section').replace(/[^a-zA-Z0-9_-]/g, '-');
   // Draw lower-rank volumes first so higher-rank boundaries paint on top where zones overlap.
   const boxes = shown(scale, airspace)
     .map(zone => ({ zone, groundM: lowestGround(zone.fromM, zone.toM) }))
@@ -130,7 +131,7 @@ export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => nu
   for (const { zone, groundM } of boxes) {
     const box = routeBoxRect(scale, x, zone), nogo = isNoGo(zone), caution = isCaution(zone), inside = surface(scale, zone, groundM);
     const attr = kindAttr(nogo, caution), x0 = box.x, x1 = x0 + box.width, top = box.y, bottom = top + box.height;
-    shade += `<rect x="${fmt(x0)}" y="${fmt(top)}" width="${fmt(box.width)}" height="${fmt(box.height)}" fill="url(#route-section-airspace-${nogo ? 'nogo' : caution ? 'caution' : 'ctl'})" class="wg-as wg-as-shade"${attr}${inside ? ' data-surface=""' : ''}/>`;
+    shade += `<rect x="${fmt(x0)}" y="${fmt(top)}" width="${fmt(box.width)}" height="${fmt(box.height)}" fill="url(#${prefix}-airspace-${nogo ? 'nogo' : caution ? 'caution' : 'ctl'})" class="wg-as wg-as-shade"${attr}${inside ? ' data-surface=""' : ''}/>`;
     const sides = `M${fmt(x0)} ${fmt(bottom)}V${fmt(top)}M${fmt(x1)} ${fmt(bottom)}V${fmt(top)}`;
     const floorPath = !inside && bottom > scale.top && bottom < scale.bottom ? `M${fmt(x0)} ${fmt(bottom)}H${fmt(x1)}` : '';
     const ceilPath = zone.ceilingM !== null && top > scale.top && top < scale.bottom ? `M${fmt(x0)} ${fmt(top)}H${fmt(x1)}` : '';

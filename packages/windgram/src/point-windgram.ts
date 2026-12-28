@@ -45,7 +45,7 @@ import { formatHourReadout } from './windgram-readout.ts';
 import { buildStitchedWindgramView } from './windgram-stitched.ts';
 import { naturalWidthForHeight } from './windgram-presentation.ts';
 import { buildWindgramView, type WindgramView } from './windgram-view.ts';
-import { daylightForDate, formatWindgramClock } from './windgram-time-axis.ts';
+import { daylightForDate, soundingHourLabel } from './windgram-time-axis.ts';
 import type { PublishedForecastHour } from './internal-meteo.ts';
 import { elementFactory, heightSwitch } from './panel-dom.ts';
 import type { Meteogram } from './meteogram.ts';
@@ -66,22 +66,6 @@ function formatSplitClocks(
   const point = stamp(pointValidTime, pointOffsetMinutes);
   if (pointValidTime === mapValidTime && pointOffsetMinutes === mapOffsetMinutes) return point;
   return `${model}Point ${point} · Map ${mapValidTime ? stamp(mapValidTime, mapOffsetMinutes) : '—'}`;
-}
-
-const soundingFormatters = new Map<string, { readonly weekday: Intl.DateTimeFormat; readonly clock: Intl.DateTimeFormat }>();
-
-/** The Sounding's hour, such as `Sat 14:00`, in the site's time zone. */
-function soundingHourLabel(validAt: string, timeZone: string): string {
-  let fmt = soundingFormatters.get(timeZone);
-  if (!fmt) {
-    fmt = {
-      weekday: new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' }),
-      clock: new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }),
-    };
-    if (soundingFormatters.size >= 64) soundingFormatters.clear();
-    soundingFormatters.set(timeZone, fmt);
-  }
-  return `${fmt.weekday.format(new Date(validAt))} ${formatWindgramClock(validAt, fmt.clock)}`;
 }
 
 /** The Models view: the host page fills `host` with a comparison of the given local days at the point. */

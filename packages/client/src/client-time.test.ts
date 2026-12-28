@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { formatPlaceTime, formatRunAge, runCycle, formatPointMapTimes, formatViewerTime, mapForecastHorizonNotice, buildAgeMs, longitudeOffsetHours, placeDateKey, selectHostFrame, watchBuildExpiry } from './index';
+import { formatPlaceTime, formatRunAge, runCycle, formatPointMapTimes, formatViewerTime, localMs, mapForecastHorizonNotice, buildAgeMs, longitudeOffsetHours, placeDateKey, selectHostFrame, watchBuildExpiry } from './index';
 
 afterEach(() => vi.useRealTimers());
 
@@ -126,5 +126,24 @@ describe('runCycle', () => {
   });
   it.each([undefined, 42, 'not a time', '2026-12-13T13:00:00.000Z', '2026-12-12T12:00:00.000Z', '2026-12-13T06:30:00.000Z'])('keeps the cycle for forcing cycle %s', forcing => {
     expect(runCycle(run(forcing))).toBe('2026-12-13T12:00:00.000Z');
+  });
+});
+
+describe('localMs DST transitions', () => {
+  it('picks the first occurrence on fall-back in UTC+ and UTC- zones', () => {
+    expect(new Date(localMs('2026-10-25', 150, 'Europe/Zurich')).toISOString()).toBe('2026-10-25T00:30:00.000Z');
+    expect(new Date(localMs('2026-10-25', 180, 'Europe/Zurich')).toISOString()).toBe('2026-10-25T02:00:00.000Z');
+    expect(new Date(localMs('2026-04-05', 150, 'Pacific/Auckland')).toISOString()).toBe('2026-04-04T13:30:00.000Z');
+    expect(new Date(localMs('2026-04-05', 180, 'Pacific/Auckland')).toISOString()).toBe('2026-04-04T15:00:00.000Z');
+    expect(new Date(localMs('2026-04-05', 105, 'Australia/Lord_Howe')).toISOString()).toBe('2026-04-04T14:45:00.000Z');
+    expect(new Date(localMs('2026-10-25', 90, 'Europe/London')).toISOString()).toBe('2026-10-25T00:30:00.000Z');
+    expect(new Date(localMs('2026-11-01', 90, 'America/Denver')).toISOString()).toBe('2026-11-01T07:30:00.000Z');
+  });
+
+  it('handles spring-forward skipped hours in UTC+ and UTC- zones', () => {
+    expect(new Date(localMs('2026-03-29', 150, 'Europe/Zurich')).toISOString()).toBe('2026-03-29T00:30:00.000Z');
+    expect(new Date(localMs('2026-09-27', 150, 'Pacific/Auckland')).toISOString()).toBe('2026-09-26T13:30:00.000Z');
+    expect(new Date(localMs('2026-03-08', 150, 'America/Denver')).toISOString()).toBe('2026-03-08T08:30:00.000Z');
+    expect(new Date(localMs('2026-09-06', 30, 'America/Santiago')).toISOString()).toBe('2026-09-06T04:30:00.000Z');
   });
 });

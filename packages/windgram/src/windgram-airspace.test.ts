@@ -97,6 +97,9 @@ describe('charts', () => {
       expect(shade.match(/wg-as-shade/g)).toHaveLength(3);
       expect(shade.match(/fill="url\(#route-section-airspace-ctl\)"/g)).toHaveLength(2);
       expect(shade.match(/fill="url\(#route-section-airspace-nogo\)"/g)).toHaveLength(1);
+      const custom = routeAirspaceMarkup(scale, x, [ctr, zone('R', 'nogo', 20_000, 21_000, null, 1000)], undefined, Infinity, 'sec-2');
+      expect(custom.shade).toContain('fill="url(#sec-2-airspace-ctl)"');
+      expect(custom.shade).toContain('fill="url(#sec-2-airspace-nogo)"');
       expect(shade.match(/data-nogo/g)).toHaveLength(1);
       // CTR closes [SFC, 1000 m] with vertical walls and a dashed ceiling; no floor line at surface.
       expect(line).toContain('M0 210V160M50 210V160');
