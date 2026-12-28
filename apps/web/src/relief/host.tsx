@@ -167,7 +167,6 @@ const makeView = (): ReliefView =>
             element.dataset['look'] = isViewDark() ? 'dark' : 'light';
             keepFocus(() => renderInto(<Labels {...props} />, element));
           }
-          endDraw();
         }
       });
       setSun(scene.conditions.sun.height);
@@ -186,7 +185,10 @@ const makeView = (): ReliefView =>
       act('play');
       return true;
     },
-    shows
+    shows,
+    afterDraw() {
+      if (S.relief === 'open') endDraw();
+    }
   });
 /** The view is made on first use. */
 export function openedView(): ReliefView {
