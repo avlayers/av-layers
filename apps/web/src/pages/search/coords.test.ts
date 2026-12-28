@@ -80,4 +80,14 @@ describe('coordinates in the search', () => {
   ])('leaves %s to the search', text => {
     expect(placeIn(text)).toBeNull();
   });
+  it('stays linear on long whitespace runs after partial coordinates', () => {
+    const pad = ' '.repeat(20_000);
+    const start = performance.now();
+    expect(placeIn(`1.1${pad}x`)).toBeNull();
+    expect(placeIn(`47°${pad}x`)).toBeNull();
+    expect(placeIn(`47°16${pad}x`)).toBeNull();
+    expect(placeIn(`47°16'${pad}x`)).toBeNull();
+    expect(placeIn(`47°16 09${pad}x`)).toBeNull();
+    expect(performance.now() - start).toBeLessThan(200);
+  });
 });
