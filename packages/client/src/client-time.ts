@@ -331,9 +331,10 @@ export function shortTimeZoneNameAt(validMs: number, timeZone: string): string {
 export function localMs(day: string, minute: number, timeZone: string): number {
   const wall = Date.parse(`${day}T00:00:00Z`) + minute * 60_000;
   const shift = (ms: number) => timeZoneOffsetMinutesAt(ms, timeZone) * 60_000;
-  const first = wall - shift(wall), second = wall - shift(first);
-  const candidates = [Math.min(first, second), Math.max(first, second)];
-  // An exact wall-clock match, else (a skipped hour, e.g. a DST change at midnight) the first instant still on `day`.
+  const offset = shift(wall), first = wall - offset, second = wall - shift(first);
+  const earlier = second === first && offset > -2 * 3_600_000 ? wall - shift(first - 2 * 3_600_000) : first;
+  const candidates = [Math.min(first, second, earlier), Math.max(first, second, earlier)];
+  // An exact wall-clock match (first occurrence on fall-back), else (a skipped hour, e.g. a DST change at midnight) the first instant still on `day`.
   return candidates.find(ms => ms + shift(ms) === wall)
     ?? candidates.find(ms => new Date(ms + shift(ms)).toISOString().slice(0, 10) === day)
     ?? first;

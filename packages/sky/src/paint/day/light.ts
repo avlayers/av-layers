@@ -9,10 +9,21 @@ import type { Paper } from './paper.ts';
 /** What lies over the sky at an hour, and how much of it, 0 to 1. */
 type Shade = (hour: number) => readonly [name: string, share: number];
 
+function atMs(airs: readonly Air[], hour: number): number {
+  const first = airs[0].hour;
+  if (airs.length === 1 || hour <= first.hour) return first.at + (hour - first.hour) * HOUR_MS;
+  const last = airs[airs.length - 1].hour;
+  if (hour >= last.hour) return last.at + (hour - last.hour) * HOUR_MS;
+  let i = 0;
+  while (i < airs.length - 2 && airs[i + 1].hour.hour < hour) i++;
+  const a = airs[i].hour;
+  const b = airs[i + 1].hour;
+  const span = b.hour - a.hour;
+  return span > 0 ? mix(a.at, b.at, (hour - a.hour) / span) : a.at;
+}
 function sunlight({ airs, place }: Paper): Shade {
-  const midnight = airs[0].hour.at - airs[0].hour.hour * HOUR_MS;
   return hour => {
-    const sun = solarPosition(place.lat, place.lon, midnight + hour * HOUR_MS).elevationDeg;
+    const sun = solarPosition(place.lat, place.lon, atMs(airs, hour)).elevationDeg;
     return sun < -3 ? ['nightfall', smoothstep(-3, -14, sun)] : ['sunrise', 1 - smoothstep(-3, 9, sun)];
   };
 }

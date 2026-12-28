@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
 import { mountLaunchDeck } from './launch-deck.ts';
+import { windgramClock } from './windgram-time-axis.ts';
 import { fixture, level, merged, point, set } from '~tests/windgram-harness.ts';
 
 function createHosts() {
@@ -220,5 +221,32 @@ describe('mountLaunchDeck', () => {
     expect(onFrame).toHaveBeenCalledWith('f016');
 
     deck.dispose();
+  });
+
+  it('caps the sounding clock formatter cache at 64 time zones', () => {
+    const zones = Intl.supportedValuesOf('timeZone').slice(0, 65);
+    expect(zones).toHaveLength(65);
+    const validAt = '2026-07-14T14:00:00.000Z';
+    const RealDTF = Intl.DateTimeFormat;
+    let allocated = 0;
+    const dtfSpy = vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (this: unknown, locales, options) {
+      if (options && Object.keys(options).length === 2 && options.weekday === 'short' && options.timeZone) allocated++;
+      return new RealDTF(locales, options);
+    } as typeof Intl.DateTimeFormat);
+    const callDelta = (timeZone: string) => {
+      const before = allocated;
+      expect(windgramClock(timeZone).weekdayTime(validAt)).toMatch(/^[A-Z][a-z]{2} \d{2}:\d{2}$/);
+      return allocated - before;
+    };
+    try {
+      callDelta(zones[0]!);
+      expect(callDelta(zones[0]!)).toBe(0);
+      // 64 additional distinct zones cross the 64-entry cap and evict zones[0].
+      for (const tz of zones.slice(1)) callDelta(tz);
+      expect(callDelta(zones[0]!)).toBe(1);
+      expect(callDelta(zones[0]!)).toBe(0);
+    } finally {
+      dtfSpy.mockRestore();
+    }
   });
 });

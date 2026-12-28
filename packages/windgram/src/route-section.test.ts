@@ -184,3 +184,23 @@ it('marks incomplete hazard inputs and a crux on the final approach', () => {
   expect(missing).toContain('fill="url(#route-section-missing)"');
   expect(missing).not.toContain('fill="url(#route-section-hazard)"');
 });
+
+it('threads custom idPrefix into all <defs> IDs and airspace fills while keeping route-section default', () => {
+  const svg = routeSectionSvg(input(
+    [column(0, { covered: false }), column(20_000, { precipMmHr: 1.2, hazard: 'storm' }), column(40_000)],
+    {
+      idPrefix: 'rs-7',
+      airspace: [
+        { tag: 'CTR', kind: 'ctl', boxed: true, fromM: 0, toM: 15_000, floorM: null, ceilingM: 1200 },
+        { tag: 'R 1', kind: 'nogo', boxed: true, fromM: 15_000, toM: 30_000, floorM: null, ceilingM: 1500 },
+        { tag: 'D 1', kind: 'danger', boxed: true, fromM: 30_000, toM: 40_000, floorM: null, ceilingM: 1500 }
+      ],
+      airspaceUnknown: [[0, 10_000]]
+    }
+  ));
+  for (const suffix of ['plot', 'missing', 'hazard', 'rain', 'airspace-unknown', 'airspace-ctl', 'airspace-nogo', 'airspace-caution']) {
+    expect(svg).toContain(`id="rs-7-${suffix}"`);
+    expect(svg).toContain(`url(#rs-7-${suffix})`);
+  }
+  expect(svg).not.toMatch(/url\(#route-section-/);
+});
