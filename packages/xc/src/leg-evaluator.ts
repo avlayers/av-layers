@@ -98,17 +98,10 @@ export function createChainEvaluator(
    * Checks that `cell` has zero hazards and zero unavailable inputs across every instantaneous AND trailing interval
    * `(t_{f-1}, t_f]` overlapped by `[t0Ms, t1Ms]` (aligned with `packages/client/src/route/hazards.ts`).
    */
-  const intervalFramesSafe = (cell: number, t0Ms: number, t1Ms: number, isGoalEnd = false): boolean => {
-    let fLo = 0;
-    for (let i = 1; i < F; i++) {
-      if (frames[i]!.validMs <= t0Ms + 1) fLo = i;
-      else break;
-    }
+  const intervalFramesSafe = (cell: number, t0Ms: number, t1Ms: number, isGoalEnd = false, fLo = 0): boolean => {
+    while (fLo + 1 < F && frames[fLo + 1]!.validMs <= t0Ms + 1) fLo++;
     let fHi = fLo;
-    for (let i = fLo; i < F; i++) {
-      fHi = i;
-      if (frames[i]!.validMs >= t1Ms - 1) break;
-    }
+    while (fHi + 1 < F && !(frames[fHi]!.validMs >= t1Ms - 1)) fHi++;
     for (let fi = fLo; fi <= fHi; fi++) {
       const fc = fi * cells + cell;
       if (unavailable[fc] || hardHaz(fc)) return false;
@@ -168,6 +161,8 @@ export function createChainEvaluator(
     if (!covered[endCell] || !land[endCell]) return null;
 
     let tMs = departMs, altM = startAltM, minClear = 32_000, climbWeightedSum = 0, windHazDistM = 0, aborted = false;
+    let fLo = 0, fNear = frameAtMs(departMs);
+    while (fLo + 1 < F && frames[fLo + 1]!.validMs <= departMs + 1) fLo++;
     const clipped = vu.clipped || vv.clipped;
     const latA = vu.tp.lat, lonA = vu.tp.lon, dLat = vv.tp.lat - latA, dLon = lonNear(vv.tp.lon, lonA) - lonA;
     const stepCapM = airspace ? 500 : SUBSTEP_MAX_M;
@@ -178,7 +173,7 @@ export function createChainEvaluator(
       const cell = row * C + col;
       if (!covered[cell]) return stop();
       const atCornerGoal = isGoal && distM - startM <= 1;
-      if (!intervalFramesSafe(cell, tMs, tMs, isGoal)) return stop();
+      if (!intervalFramesSafe(cell, tMs, tMs, isGoal, fLo)) return stop();
       const crest = ((u === 0 || (isGoal && v === 0)) && cell === originCell && flankGlidingLaunch) ? effOriginCrest : crestM[cell]!;
       const spanM = endM - startM;
       if (spanM <= 1e-3) return altM - crest < (atCornerGoal ? 120 : 180) ? stop() : true;
@@ -189,7 +184,7 @@ export function createChainEvaluator(
         if (tMs > maxArrivalMs) return stop();
         const segEndPos = startM + ds * (s + 1);
         const atFinalArrival = isGoal && distM - segEndPos <= 1;
-        const fi0 = frameAtMs(tMs), fc = fi0 * cells + cell;
+        const fc = fNear * cells + cell;
         if (!daylight[fc] || unavailable[fc] || hardHaz(fc) || (!isGoal && tMs > lastDaylightMs)) return stop();
         if (windOnlyHazard?.[fc]) windHazDistM += ds;
 
@@ -251,11 +246,13 @@ export function createChainEvaluator(
 
         const tNextMs = tMs + dtSec * 1000;
         if (tNextMs > maxArrivalMs || (!isGoal && tNextMs > lastDaylightMs)) return stop();
-        if (!intervalFramesSafe(cell, tMs, tNextMs, isGoal)) return stop();
+        if (!intervalFramesSafe(cell, tMs, tNextMs, isGoal, fLo)) return stop();
         const exitClear = altM - crest;
         if (exitClear < (atFinalArrival ? 100 : 180)) return stop();
         if (exitClear < minClear) minClear = exitClear;
         tMs = tNextMs;
+        while (fLo + 1 < F && frames[fLo + 1]!.validMs <= tMs + 1) fLo++;
+        while (fNear + 1 < F && Math.abs(frames[fNear + 1]!.validMs - tMs) < Math.abs(frames[fNear]!.validMs - tMs)) fNear++;
       }
       return true;
     }, { pinchCorners: true });

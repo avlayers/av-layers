@@ -31,13 +31,15 @@ function wrapCol(c: number, C: number): number {
   return ((c % C) + C) % C;
 }
 
-function stepNeighbors(c: number, r: number, endFx: number, endFy: number, C: number, R: number, wrap: boolean): [number, number] {
+const STEP_NB = new Int32Array(2);
+function stepNeighbors(c: number, r: number, endFx: number, endFy: number, C: number, R: number, wrap: boolean): void {
   const destC = wrap ? wrapCol(Math.round(endFx), C) : Math.min(C - 1, Math.max(0, Math.round(endFx)));
   const destR = Math.min(R - 1, Math.max(0, Math.round(endFy)));
   const dfx = endFx - c, dfy = endFy - r;
   const fwdC = dfx > 1e-4 ? (wrap ? wrapCol(c + 1, C) : Math.min(C - 1, c + 1)) : dfx < -1e-4 ? (wrap ? wrapCol(c - 1, C) : Math.max(0, c - 1)) : c;
   const fwdR = dfy > 1e-4 ? Math.min(R - 1, r + 1) : dfy < -1e-4 ? Math.max(0, r - 1) : r;
-  return [destR * C + destC, fwdR * C + fwdC];
+  STEP_NB[0] = destR * C + destC;
+  STEP_NB[1] = fwdR * C + fwdC;
 }
 
 export const SOLVER_DDA_OPTS = { unwrappedX: true, pinchCorners: true } as const;
@@ -215,6 +217,7 @@ function stepOpenReachSubframe(
 
         // Each of the 16 directions takes the max of its three nearest headings.
         // On odd directions the tie goes clockwise, so heading k serves offsets −3 through +2.
+        let dest = -1, stepOk = false, canBonus = false;
         for (let offset = -3; offset <= 2; offset++) {
           const m = (k * 2 + offset + DIRS) % DIRS, ux = DIR_UX[m]!, uy = DIR_UY[m]!;
           const stepGain = dx * ux + dy * uy;
@@ -224,10 +227,15 @@ function stepOpenReachSubframe(
             const cont = canContinue ? continuationM(dpNext, at, m) : 0;
             if (cont > 0) total += cont;
             else {
-              const [dest, fwd] = stepNeighbors(c, r, endFx, endFy, C, R, wrapLongitude);
-              const fwdOpen = fwd !== cell && land[fwd] === 1 && cellPassableNext[fwd] === 1 && ceil - crestM[fwd]! >= polar.minClearanceM;
-              if (!(dest !== cell && land[dest]) && !fwdOpen) continue;
-              if (rawBonusM > 100 && climbMps[curFOff + dest]! > 0.15) {
+              if (dest < 0) {
+                stepNeighbors(c, r, endFx, endFy, C, R, wrapLongitude);
+                dest = STEP_NB[0]!;
+                const fwd = STEP_NB[1]!;
+                stepOk = Boolean(dest !== cell && land[dest]) || (fwd !== cell && land[fwd] === 1 && cellPassableNext[fwd] === 1 && ceil - crestM[fwd]! >= polar.minClearanceM);
+                canBonus = stepOk && rawBonusM > 100 && climbMps[curFOff + dest]! > 0.15;
+              }
+              if (!stepOk) continue;
+              if (canBonus) {
                 const bEast = rawBonusM * ux, bNorth = rawBonusM * uy;
                 const bFx1 = endFx + bEast * fxE + bNorth * fxN;
                 const bFy1 = endFy + bEast * fyE + bNorth * fyN;
@@ -263,7 +271,8 @@ function stepOpenReachSubframe(
         covered, land, crestM, ceilingM, climbMps, hazard, unavailable, curFOff, nextFOff, true
       );
       if (stoppedM !== null) continue;
-      const [dest, fwdIdx] = stepNeighbors(c, r, targetFx, targetFy, C, R, wrapLongitude);
+      stepNeighbors(c, r, targetFx, targetFy, C, R, wrapLongitude);
+      const dest = STEP_NB[0]!, fwdIdx = STEP_NB[1]!;
       if (dest === cell && (fwdIdx === cell || !cellPassableNext[fwdIdx] || !land[fwdIdx] || ceil - crestM[fwdIdx]! < 150)) continue;
       const landDest = dest === cell ? fwdIdx : dest;
       let best = isLand && land[landDest] ? gain : 0;

@@ -192,6 +192,7 @@ export async function buildXcFile(
   airspace?: XcAirspaceIndex,
   onRouteFrame?: RouteFrameSink
 ): Promise<BuildXcFileOutcome> {
+  signal?.throwIfAborted();
   const { lattice, native } = await readXcLattice(store, manifest, mapDataRef, signal, airspace, onRouteFrame);
   const { columns, rows, dyM, rowInvDx, wrapLongitude, covered, land, hazard, severeHazard, severeUnavailable, unavailable, daylight, frames } = lattice;
   const mapUnavail = severeUnavailable ?? unavailable;
@@ -199,6 +200,7 @@ export async function buildXcFile(
 
   // Quantize each polar immediately so Float32/Int16 buffers are freed before solving the next polar (-2.14 GB peak RSS on GFS)
   const quantizedByPolar: QuantizedPolarPlanes[] = XC_POLARS.map(id => {
+    signal?.throwIfAborted();
     const sv = solveXcGrid(lattice, XC_POLAR_PRESETS[id]);
     const open = new Uint8Array(totalSlots);
     const closed = new Uint8Array(totalSlots);
@@ -212,6 +214,7 @@ export async function buildXcFile(
   });
 
   // Paint active thunderstorms anywhere in daylight; paint heavy rain / extreme wind only within 50 km of flyable XC reach.
+  signal?.throwIfAborted();
   const mapStorm = new Uint8Array(totalSlots);
   const mapHazard = new Uint8Array(totalSlots);
   if (severeHazard) {
@@ -446,6 +449,7 @@ export async function buildXcFile(
     const tSide = lattice.dxM >= 15_000 ? 48 : DETAIL_SIDE;
     for (let tx = 0; tx < nTiles; tx++) {
       for (let ty = 0; ty < nTiles; ty++) {
+        signal?.throwIfAborted();
         const tb = xcTileBounds(XC_DETAIL_ZOOM, tx, ty);
         if (!boundsOverlap(ovBounds, tb)) continue;
         const built = projectTile(XC_DETAIL_ZOOM, tx, ty, tb, tSide, tSide);
@@ -453,6 +457,8 @@ export async function buildXcFile(
       }
     }
   }
+
+  signal?.throwIfAborted();
 
   const ovLonSpan = ovBounds[2] >= ovBounds[0] ? ovBounds[2] - ovBounds[0] : 360 - (ovBounds[0] - ovBounds[2]);
   const ovLatSpan = Math.max(0.5, ovBounds[3] - ovBounds[1]);
