@@ -19,7 +19,7 @@ import { drawn, type MapStyle } from '@av/tokens';
 import { format } from '../core/format.ts';
 import { S, shownLayer } from '../core/state.ts';
 import { isFlying } from './camera.ts';
-import { scalesOf, valueReader, windNow } from './fields.ts';
+import { heightKey, scalesOf, valueReader, windNow, xcKey } from './fields.ts';
 import { LAYERS } from './layers.ts';
 import { GAP } from './windmarks.ts';
 
@@ -83,10 +83,13 @@ const APART = 105;
 const HIGHS = 3;
 const LOWS = 2;
 interface Peaks {
+  readonly key: string;
   readonly highs: readonly Value[];
   readonly lows: readonly Value[];
 }
 const found = new Cache<'last', Peaks>(1);
+const metricKey = (): string =>
+  `${shownLayer() ?? ''}|${S.model ?? ''}|${S.above}|${S.map.wind}|${heightKey()}|${xcKey()}`;
 function samplesOf(stage: Stage, { at }: Metric, room: Room): readonly Value[] {
   const [right, floor] = edges(stage.size);
   const samples: Value[] = [];
@@ -98,10 +101,11 @@ function samplesOf(stage: Stage, { at }: Metric, room: Room): readonly Value[] {
     }
   return samples;
 }
-/** While the map or the time moves they are the last ones. */
+/** While the map or the time moves they are the last ones, unless the shown metric changes. */
 function peaksIn(stage: Stage, metric: Metric, room: Room): Peaks {
+  const key = metricKey();
   const last = found.get('last');
-  if (last && (stage.busy || isFlying() || S.scrub)) return last;
+  if (last && last.key === key && (stage.busy || isFlying() || S.scrub)) return last;
   const { view, size } = stage;
   const place = [
     view.x.toFixed(0),
@@ -116,11 +120,12 @@ function peaksIn(stage: Stage, metric: Metric, room: Room): Peaks {
     const samples = samplesOf(stage, metric, room);
     const apart = APART / view.k;
     return {
+      key,
       highs: peaks(samples, true, apart, HIGHS, metric.least),
       lows: metric.hasLows ? peaks(samples, false, apart, LOWS) : []
     };
   };
-  return found.of('last', find, [metric.at, metric.least, ...place]);
+  return found.of('last', find, [key, metric.at, metric.least, ...place]);
 }
 /** Between a place and its tag, around a tag, and between a tag and the edge of the map, px. */
 const BESIDE = 9;

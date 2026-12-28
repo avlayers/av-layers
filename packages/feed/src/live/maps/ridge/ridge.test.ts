@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { STATUS_UNAVAILABLE } from '@av/contracts/layers';
 import { STABLE_NONE, STABLE_SHIFT, STABLE_SLIGHT, STABLE_STRONG, STABLE_UNKNOWN } from '@av/contracts/wind-data';
-import { kmh, type Box } from '@av/pilot';
+import { isDark, kmh, latLon, xy, type Box } from '@av/pilot';
 import { until } from '../../../../test/until.ts';
 import { answerOf, evenly, mapSourceWith } from '../../../../test/mapsource.ts';
 import { ridgeIndex, ridgeTile } from '../../../../test/ridge.ts';
@@ -16,7 +16,11 @@ import { SIDE, WIDE, type Face } from './tile.ts';
 const face = (east: number, more: Partial<Face> = {}): Face => ({ east, north: 0, relief: 300, steep: 0, ...more });
 const [X, Y] = [544, 358];
 /** The climb rate on land with one slope. The ground upwind rises by `rises` in each cell, the nearest first, m per m. */
-function climbOn(slope: Face, air: Parameters<typeof climbAt>[3], rises: readonly number[] = []): number | null {
+function climbOn(
+  slope: Face,
+  air: Parameters<typeof climbAt>[3],
+  rises: readonly number[] = []
+): number | null | undefined {
   const place = [(X + 0.5) * WIDE, (Y + 0.5) * WIDE] as const;
   const own = Math.floor((place[0] * PIXELS) / CELL);
   return climbAt({ at: () => slope, rise: column => rises[Math.abs(column - own)] ?? 0 }, ...place, air);
@@ -63,12 +67,13 @@ describe('ridge lift at a slope', () => {
     expect([inAir(STABLE_STRONG, 8.1), inAir(STABLE_STRONG, 8.2)]).toEqual([false, true]);
     expect([inAir(STABLE_NONE, 3), inAir(STABLE_UNKNOWN, 3)]).toEqual([true, true]);
     /* a gap in the tile: not known where some stability would block the wind */
-    expect([climbIn(null, 8.1), climbIn(null, 8.2)]).toEqual([null, climbIn(STABLE_NONE, 8.2)]);
+    expect([climbIn(null, 8.1), climbIn(null, 8.2)]).toEqual([undefined, climbIn(STABLE_NONE, 8.2)]);
   });
-  it('is unknown at cliffs, without gusts, and without the ground upwind', () => {
+  it('is null at cliffs and undefined without slope, gusts, or ground upwind', () => {
     expect(climbOn(face(0.7, { north: 0.6 }), air)).toBeNull();
-    expect(climbOn(face(0.5), { ...air, gust: null })).toBeNull();
-    expect(climbOn(face(0.5), air, [0, 0, NaN])).toBeNull();
+    expect(climbOn(face(0.5), { ...air, gust: null })).toBeUndefined();
+    expect(climbOn(face(0.5), air, [0, 0, NaN])).toBeUndefined();
+    expect(climbAt({ at: () => null, rise: () => 0 }, (X + 0.5) * WIDE, (Y + 0.5) * WIDE, air)).toBeUndefined();
   });
 });
 
@@ -163,13 +168,57 @@ describe('the ridge layer', () => {
     const stable = evenly(2000, STABLE_STRONG << STABLE_SHIFT);
     expect((await layer({ layers: { ...GUSTY, 'surface-lcl-msl': stable } })).climb).toBe(0);
     const holed = { ...stable, flags: stable.flags.map(() => STATUS_UNAVAILABLE) };
-    expect((await layer({ layers: { ...GUSTY, 'surface-lcl-msl': holed } })).climb).toBeNull();
+    expect((await layer({ layers: { ...GUSTY, 'surface-lcl-msl': holed } })).climb).toBeUndefined();
   });
-  it('is zero on flat land and at night, and unknown without data', async () => {
+  it('is zero on flat land and at night, null on cliffs, and undefined without data', async () => {
     const over = async (at: number, land: ReturnType<Slopes['at']>) =>
       (await layer({ at }, slopesEverywhere(land))).climb;
-    expect([await over(NOON, 'flat'), await over(NIGHT, face(0.5)), await over(NOON, null)]).toEqual([0, 0, null]);
-    expect((await layer({ wind: () => null })).climb).toBeNull();
+    expect([
+      await over(NOON, 'flat'),
+      await over(NIGHT, face(0.5)),
+      await over(NOON, face(0.7, { north: 0.6 })),
+      await over(NOON, null)
+    ]).toEqual([0, 0, null, undefined]);
+    expect((await layer({ wind: () => null })).climb).toBeUndefined();
+  });
+  it('evaluates darkness per point when the viewport straddles twilight', async () => {
+    const west = xy(47, 6.5);
+    const east = xy(47, 15.5);
+    const mid = xy(47, 11);
+    const wideBox: Box = [west[0], xy(48, 6.5)[1], east[0], xy(46, 15.5)[1]];
+    /* 18:50 UTC (middle lit) and 19:05 UTC (middle dark): west stays lit while east is already dark */
+    for (const [at, midDark] of [
+      [Date.UTC(2026, 7, 13, 18, 50), false],
+      [Date.UTC(2026, 7, 13, 19, 5), true]
+    ] as const) {
+      expect([isDark(latLon(west), at), isDark(latLon(mid), at), isDark(latLon(east), at)]).toEqual([
+        false,
+        midDark,
+        true
+      ]);
+      const wind = (height: unknown): Wind => (height === 'surface' ? [4, 0] : [8, 0]);
+      const { maps } = mapSourceWith({ wind, layers: GUSTY, at });
+      const answer = await answerOf(() =>
+        ridgeAt(maps, () => slopesEverywhere(face(0.5)), 0, wideBox, { model: null })
+      );
+      const field = valueOf(answer)!;
+      expect(field.at(...west)!).toBeGreaterThan(0);
+      expect(field.at(...east)).toBe(0);
+    }
+  });
+  it('catches a dark southern midpoint on high-latitude solar-midnight convexity', async () => {
+    const at = Date.UTC(2026, 5, 20, 23, 30);
+    const [x0, y0] = xy(61.35, 2);
+    const [x1, y1] = xy(60.55, 14);
+    const norwayBox: Box = [x0, y0, x1, y1];
+    const southMid = xy(60.55, 8);
+    expect(isDark(latLon(southMid), at)).toBe(true);
+    const wind = (height: unknown): Wind => (height === 'surface' ? [4, 0] : [8, 0]);
+    const { maps } = mapSourceWith({ wind, layers: GUSTY, at });
+    const answer = await answerOf(() =>
+      ridgeAt(maps, () => slopesEverywhere(face(0.5)), 0, norwayBox, { model: null })
+    );
+    expect(valueOf(answer)!.at(...southMid)).toBe(0);
   });
   it('waits for the slopes and reports missing parts', async () => {
     expect((await layer({}, LOADING)).answer).toEqual(LOADING);

@@ -1,6 +1,6 @@
 /** Clouds, rain and storms on the map, as signs over any layer. */
 import { valueOf, type Field, type Reading } from '@av/feed';
-import { gridStep, strokeOn, type Stage } from '@av/map';
+import { edges, gridStep, strokeOn, type Stage } from '@av/map';
 import { isStormy, isWet, RULES, shapes } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import { by, cellRandom, clamp } from '@av/sky/math';
@@ -57,8 +57,7 @@ function createSigns<T extends object>(find: (stage: Stage, field: Field) => T):
   const found = new Cache<'last', T>(1);
   return (stage, field) => {
     const { x, y, k } = stage.view;
-    const { w, h } = stage.size;
-    return found.of('last', () => find(stage, field), [field, x, y, k, w, h]);
+    return found.of('last', () => find(stage, field), [field, x, y, k, ...edges(stage.size)]);
   };
 }
 function drawAt(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, draw: () => void): void {
