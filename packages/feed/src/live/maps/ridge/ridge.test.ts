@@ -246,7 +246,8 @@ describe('the ridge layer', () => {
     const [calm, still] = [await layer({ layers: {} }), await layer({ state: 'unavailable' })];
     expect([calm.answer, calm.held, still.answer, still.held]).toEqual([
       unserved('layer'),
-      { taken: 1, back: 1 },
+      /* short-circuits before loadAir when wind-gust-10m is absent from the manifest */
+      { taken: 0, back: 0 },
       blank('failed'),
       { taken: 2, back: 2 }
     ]);

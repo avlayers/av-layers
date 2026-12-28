@@ -100,6 +100,8 @@ export class RequestCache {
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   /** The requests of a running `prefetch`, and all answers that must stay until it ends. */
   private prefetched: Set<Entry> | null = null;
+  /** Non-null during `peek`: the online state used when an entry is absent, without starting requests. */
+  private peeking: boolean | null = null;
   private readonly pinned = new Set<Entry>();
   /** `clock` counts ms and never goes back, also if the clock of the device is changed. */
   constructor(isOnline = (): boolean => true, clock = (): number => performance.now()) {
@@ -156,6 +158,7 @@ export class RequestCache {
         if (!this.isNeeded(entry) && (entry.running || entries.size > max)) this.remove(entries, key);
   }
   read<T>(name: string, key: string, load: Load<T>, options: ReadOptions<T> = {}): Reading<T> {
+    if (this.peeking !== null) return this.peeked<T>(name, key);
     const now = this.readTime();
     let kind = this.kinds.get(name);
     if (!kind) {
@@ -190,6 +193,16 @@ export class RequestCache {
   latestLike<T>(name: string, start: string): { readonly value: T } | null {
     const found = this.held<T>(name).findLast(([key]) => key.startsWith(start));
     return found ? { value: found[1] } : null;
+  }
+  /** Runs `read` without starting, retrying, or recording any requests. Uncached entries return loading (or offline). */
+  peek<T>(read: () => T, isOnline = this.isOnline()): T {
+    const prev = this.peeking;
+    this.peeking = isOnline;
+    try {
+      return read();
+    } finally {
+      this.peeking = prev;
+    }
   }
   /** Keys and answers of a kind. */
   held<T>(name: string): readonly (readonly [key: string, value: T])[] {
@@ -280,6 +293,17 @@ export class RequestCache {
     this.kinds.clear();
   }
 
+  private peeked<T>(name: string, key: string): Reading<T> {
+    const held = this.entriesOf(name).get(key);
+    if (!held) return (this.peeking ? LOADING : blank('offline')) as Reading<T>;
+    const { reading } = held;
+    if (this.peeking) {
+      if (reading.state === 'blank' && reading.why === 'offline') return LOADING;
+      if (reading.state === 'ready' && reading.rest?.state === 'blank' && reading.rest.why === 'offline')
+        return ready(reading.value as T, LOADING);
+    }
+    return reading as Reading<T>;
+  }
   private allEntries(): readonly Entry[] {
     return [...this.kinds.values()].flatMap(({ entries }) => [...entries.values()]);
   }

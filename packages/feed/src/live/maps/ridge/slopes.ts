@@ -68,10 +68,10 @@ export function createSlopes({ requests, base, fetchImpl }: SlopesOptions): Slop
       max: KEPT_TILES
     });
   return box => {
-    const catalogue = index();
-    if (catalogue.state !== 'ready') return catalogue;
     const block = tilesUnder(box, WIDE, MAX_TILES);
     if (!block) return blank('outside');
+    const catalogue = index();
+    if (catalogue.state !== 'ready') return catalogue;
     const { left, top, wide } = block;
     const answers = block.tiles.map(([x, y]): Known<Reading<Tile>> => {
       const kind = catalogue.value(x, y);

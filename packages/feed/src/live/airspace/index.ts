@@ -69,10 +69,10 @@ export function createAirspace({
   return view => {
     /* a build without a release has no airspace data, which is not the same as no airspace */
     if (!release) return blank('failed');
-    const known = filled();
-    if (known.state !== 'ready') return known;
     const block = tilesUnder(view, SIDE, MAX_TILES);
     if (!block) return blank('outside');
+    const known = filled();
+    if (known.state !== 'ready') return known;
     const { left, top, tiles } = block;
     const answers = tiles.filter(([x, y]) => known.value.has(x * ACROSS + y)).map(at => tile(...at));
     return joined(answers, () => listOf([left, top, tiles.length].join(), answers));

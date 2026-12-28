@@ -1,22 +1,25 @@
 /** The layer picker: one coloured layer, any number of overlays, and the map style. */
-import type { XcPolar, XcShape, XcWindow } from '@av/feed';
-import { REASONS } from '@av/pilot';
+import { blank, worstLack, type MapItem, type Reading, type XcPolar, type XcShape, type XcWindow } from '@av/feed';
 import { mix } from '@av/sky/math';
 import { land, type LandName } from '@av/tokens';
 import { Icon, Segments, Slider, spoken, Svg, Toggle } from '@av/ui';
 import { forecastPlace } from '../core/bars.ts';
-import { feed } from '../core/feed.ts';
+import { fullHour, msOf } from '../core/clock.ts';
+import { chosen, viewFeed } from '../core/feed.ts';
 import { runAt } from '../core/forecast.ts';
 import { render } from '../core/frames.ts';
 import { whyMissing, type Lack } from '../core/lack.ts';
 import { middle, OPACITY, OVERLAYS, S, type Overlay } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
-import { layerReading } from '../map/fields.ts';
+import { viewArea } from '../core/view.ts';
+import { layerReading, windArea, xcHour } from '../map/fields.ts';
+import { isTooWide } from '../map/launches.ts';
 import { COLOURS, LAYERS, type Colour } from '../map/layers.ts';
 import { readMap } from '../map/loading.ts';
 import { canDraw, OVERLAY_INFO, overlayLack } from '../map/overlays.ts';
 import { mapStyles } from '../map/photo.ts';
-import { pickerHeight } from '../parts/pane/index.ts';
+import { mapHour } from '../map/tools.ts';
+import { isMapHidden, pickerHeight } from '../parts/pane/index.ts';
 import type { PaneView } from '../parts/panes.ts';
 import { fadeTo } from './commands.ts';
 import { here, type Here } from './here.ts';
@@ -36,10 +39,17 @@ interface LayerProps {
   /** The place of its picture. */
   readonly now: Here | null;
 }
+function mapItemOf(id: Colour): MapItem {
+  if (id === 'speed') return 'wind';
+  return id === 'top' && S.above ? 'rise' : id;
+}
 function layerLack(id: Colour, isOpen: boolean): Lack | null {
-  /* Do not load XC tiles merely by opening the picker when XC is not selected. */
-  if (id === 'xc' && !isOpen) return feed().online ? null : REASONS.offline;
-  return whyMissing(layerReading(id));
+  if (isOpen && !isMapHidden()) return whyMissing(layerReading(id));
+  const { box, step } = viewArea();
+  const ms = msOf(id === 'xc' ? xcHour() : mapHour());
+  return whyMissing(
+    viewFeed().layerLack(mapItemOf(id), ms, box, chosen(), step, id === 'speed' ? S.map.height : undefined)
+  );
 }
 function LayerButton({ id, isOpen, now }: LayerProps) {
   const { name, short = name } = LAYERS[id];
@@ -96,11 +106,24 @@ slider('fade', {
 });
 
 /* ---- overlays ---- */
+function overlayButtonLack(id: Overlay, isOn: boolean): Reading<never> | null {
+  if (isOn && canDraw(id) && !isMapHidden()) return overlayLack(id);
+  const f = viewFeed();
+  if (id === 'launches') return isTooWide() || f.online ? null : blank('offline');
+  const { box, step } = id === 'wind' ? windArea() : viewArea();
+  const choice = chosen();
+  if (id === 'meeting' || id === 'pressure') return f.layerLack(id, fullHour(mapHour()), box, choice, step);
+  const ms = msOf(mapHour());
+  if (id === 'rain')
+    return worstLack([f.layerLack('rain', ms, box, choice, step), f.layerLack('storm', ms, box, choice, step)]);
+  if (id === 'wind') return f.layerLack('wind', ms, box, choice, step, S.map.height);
+  return f.layerLack(id === 'cloud' ? 'cover' : id, ms, box, choice, step);
+}
 function OverlayButton({ id, now }: { readonly id: Overlay; readonly now: Here | null }) {
   const { name, label: long } = OVERLAY_INFO[id];
   const label = spoken(name, long);
   const isOn = S.map[id];
-  const missing = whyMissing(overlayLack(id));
+  const missing = whyMissing(overlayButtonLack(id, isOn));
   return (
     <button
       role="switch"
