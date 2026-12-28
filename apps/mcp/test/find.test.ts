@@ -277,6 +277,15 @@ it.each([1, 3])('opens and ranks a live run with one tile read and decode for %i
   expect(read).toHaveBeenCalledTimes(2);
 });
 
+it.each(['expired', 'withdrawn'])('rejects a run %s between its probe and ranking', async state => {
+  const expiry = now + 1000, run = copy({ expiresAt: new Date(expiry).toISOString() });
+  const { client, calls } = api(good, { runs: [run] }), probed = () => calls.some(path => path.includes('/launches/'));
+  const clock = () => state === 'expired' && probed() ? expiry : now;
+  vi.spyOn(client, 'isWithdrawn').mockImplementation((model, id) => state === 'withdrawn' && probed() && model === run.manifest.model && id === run.manifest.buildId);
+  await expect(findLaunches(client, { ...near, radius_km: 20, days: 1 }, { ...options, now: clock })).rejects.toMatchObject({ status: 404, code: 'not-retained' });
+  expect(calls.filter(path => path.includes('/launches/'))).toHaveLength(1);
+});
+
 it('does not rank a probe after cancellation or mistake a missing tile for a missing run', async () => {
   const cancelled = new AbortController(), { client } = api(good), read = client.launchTile.bind(client);
   client.launchTile = async (...args) => { const tile = await read(...args); cancelled.abort(); return tile; };
