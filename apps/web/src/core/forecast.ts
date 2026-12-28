@@ -32,12 +32,13 @@ export function hasWeek(launch: Spot): boolean {
 /** The first and the last moment of the forecasts for a place, and the last one with map data, epoch ms; null while the runs are loading. */
 export function extentAt(place: LatLon): Readonly<Record<'start' | 'end' | 'mapUntil', number>> | null {
   const runs = valueOf(feed().runs(place));
-  if (!runs?.length) return null;
-  return {
-    start: Math.min(...runs.map(({ start }) => start)),
-    end: Math.max(...runs.map(({ end }) => end)),
-    mapUntil: Math.max(...runs.map(({ mapUntil }) => mapUntil))
-  };
+  return runs?.length
+    ? {
+        start: Math.min(...runs.map(r => r.start)),
+        end: Math.max(...runs.map(r => r.end)),
+        mapUntil: Math.max(...runs.map(r => r.mapUntil))
+      }
+    : null;
 }
 /** A place, or a launch by its id. */
 type Place = LatLon & { readonly id?: string };
@@ -59,11 +60,9 @@ export const stableOrigin = (points: readonly Pos[]): Pos | undefined =>
   S.route.isDragged && points === S.route.points ? (S.route.history.at(-1)?.points[0] ?? points[0]) : points[0];
 /** The active run at the route start only when a scheduled route is open in the Route pane (frozen during drags). */
 export const routeRun = (): Run | null | undefined => {
-  if (S.pane !== 'route' || S.route.points.length < 2 || S.route.scheduledRun === null) return null;
-  const first = stableOrigin(S.route.points)!;
-  const ms = fullHour(S.t);
-  const week = known(weekOf(latLon(first)));
-  return week && week.run(ms);
+  const first = stableOrigin(S.route.points);
+  if (S.pane !== 'route' || S.route.points.length < 2 || !S.route.scheduledRun || !first) return null;
+  return known(weekOf(latLon(first)))?.run(fullHour(S.t));
 };
 /** A run in words: `ICON-EU run 08:00`. */
 export const runText = ({ name, cycle }: Pick<Run, 'name' | 'cycle'>): string => `${name} run ${momentText(cycle)}`;

@@ -317,6 +317,20 @@ describe('live XC route estimates', () => {
             { lat: 65.9, lon: -179.9, name: 'Far Turn', groundM: 610 },
             { lat: 65.9002, lon: 179.9001, name: 'Anadyr', groundM: 420 }
           ]
+        },
+        {
+          ...sampleResponse(t0).routes[0]!,
+          mode: 'open',
+          closed: false,
+          distanceKm: 22,
+          xcMultiplier: 1,
+          xcPoints: 22,
+          legShares: [1],
+          legSpeedsKmh: [26],
+          turnpoints: [
+            { lat: 65.9, lon: 179.9, name: 'Anadyr' },
+            { lat: 65.9, lon: -179.88 }
+          ]
         }
       ]
     };
@@ -345,5 +359,53 @@ describe('live XC route estimates', () => {
     const mid = latLon(between(pts[0]!, pts[1]!, 0.5));
     expect(Math.abs(mid.lon)).toBeGreaterThan(179.95);
     expect(latLon(pts[1]!).lon).toBeCloseTo(-179.9, 5);
+    const openTask = est.routes[1]!;
+    expect(openTask.metres).toBeLessThan(15_000);
+    expect(openTask.turnpoints[1]!.at[0]).toBeGreaterThan(openTask.turnpoints[0]!.at[0]);
+  });
+
+  it('deduplicates solar-day requests in day mode, scores 5-TP ridge-baseline perimeter, and preserves windAdvisory', async () => {
+    const h = harness();
+    const t0 = Date.parse(h.build.manifest.frames[0]!.validTime) + 30 * HOUR;
+    const expectedDate = new Date(t0).toISOString().slice(0, 10);
+    const ridgeRes: RouteEstimateResponse = {
+      ...sampleResponse(t0),
+      routes: [
+        {
+          ...sampleResponse(t0).routes[0]!,
+          distanceKm: 60,
+          xcMultiplier: 1.6,
+          xcPoints: 96,
+          legSpeedsKmh: [12, 46, 38, 39],
+          windAdvisory: true,
+          turnpoints: [
+            { lat: PLACE.lat, lon: PLACE.lon, name: 'Launch' },
+            { lat: PLACE.lat, lon: PLACE.lon + 0.1 },
+            { lat: PLACE.lat + 0.18, lon: PLACE.lon },
+            { lat: PLACE.lat, lon: PLACE.lon - 0.1 },
+            { lat: PLACE.lat, lon: PLACE.lon, name: 'Launch' }
+          ]
+        }
+      ]
+    };
+    fetchRouteEstimate.mockResolvedValue(ridgeRes);
+    const origin = { ...PLACE, alt: 1200 };
+
+    for (let i = 0; i < 3; i++) {
+      h.routes(origin, t0, 'pg-sport', { model: null }, 'day');
+      await vi.advanceTimersByTimeAsync(50);
+    }
+    await vi.advanceTimersByTimeAsync(500);
+    h.routes(origin, t0 + 3 * HOUR, 'pg-sport', { model: null }, 'day');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(fetchRouteEstimate).toHaveBeenCalledTimes(1);
+    const req = fetchRouteEstimate.mock.calls[0]![2] as { time: string };
+    expect(req.time).toBe(expectedDate);
+
+    const est = valueOf(h.routes(origin, t0, 'pg-sport', { model: null }, 'day'))!;
+    const task = est.routes[0]!;
+    const tri = [task.turnpoints[1]!.at, task.turnpoints[2]!.at, task.turnpoints[3]!.at, task.turnpoints[1]!.at];
+    expect(task.metres).toBeCloseTo(lengthOf(tri), 1);
+    expect(task.windAdvisory).toBe(true);
   });
 });

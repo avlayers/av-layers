@@ -85,6 +85,7 @@ export function PlacePage({ spot }: { readonly spot: Spot }) {
         </dl>
       </div>
       <div class="tiles">
+        <Tile icon="route" label="Route" name="Plan a route from here" act="route-from" />
         <Tile icon="car" label="Directions" name="Directions to the launch" href={directions(spot.at)} />
         {page && <Tile icon="globe" label="Site info" name="ParaglidingEarth: rules, access, contacts" href={page} />}
         <Tile

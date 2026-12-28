@@ -1,130 +1,21 @@
-import type { GeoJSONSource, Map } from 'maplibre-gl';
-import { bearingDeg, distanceM, EARTH_RADIUS_M, lonNear } from '@av/contracts/geometry';
+import type { ExpressionSpecification, FilterSpecification, GeoJSONSource, Map } from 'maplibre-gl';
+import {
+  closingCircleRing,
+  destination,
+  FAI_COLORS,
+  FAI_MIN_SHARE,
+  faiSectorRing,
+  formatAirDuration,
+  signedTurnRad,
+  taskBadge,
+  taskLabel,
+  type FaiSectorSlot
+} from '@av/contracts/fai';
 import type { Turnpoint } from '@av/client/route/model';
+import { scoreRoute } from '@av/client/route/score';
 
-import { scoreRoute, FAI_MIN_SHARE, MIN_SECTOR_BASE_M } from '@av/client/route/score';
-export { scoreRoute, FAI_MIN_SHARE };
+export { closingCircleRing, destination, FAI_MIN_SHARE, faiSectorRing, formatAirDuration, scoreRoute, taskBadge, taskLabel };
 export type XcRouteScore = ReturnType<typeof scoreRoute>;
-
-const RAD = Math.PI / 180;
-const DEG = 180 / Math.PI;
-
-/** Minimum closing ring radius (m) worth rendering on the map. */
-const MIN_RING_RADIUS_M = 50;
-type FaiSectorSlot = 'red' | 'green' | 'blue';
-
-/** Human-readable short task label for the dropdown card. */
-export function taskLabel(score: Pick<XcRouteScore, 'kind' | 'closed'>): string {
-  switch (score.kind) {
-    case 'fai': return score.closed ? 'Closed FAI' : 'FAI triangle';
-    case 'flat': return score.closed ? 'Closed flat' : 'Flat triangle';
-    case 'open': return 'Open distance';
-  }
-}
-
-/** Compact task badge for the collapsed pill (`FAI` or `Flat` only when scored as a triangle). */
-export function taskBadge(score: Pick<XcRouteScore, 'kind'>): string | null {
-  if (score.kind === 'fai') return 'FAI';
-  if (score.kind === 'flat') return 'Flat';
-  return null;
-}
-
-/** Flight duration formatted as `H:MM` (like flyXC's `1:04`), or `—` when unknown/blocked. */
-export function formatAirDuration(durationMs: number): string {
-  if (!Number.isFinite(durationMs) || durationMs <= 0) return '—';
-  const totalMinutes = Math.max(1, Math.round(durationMs / 60_000));
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  return `${hours}:${String(minutes).padStart(2, '0')}`;
-}
-
-/** Spherical destination `distanceM` from `origin` along `bearingRad` (0 = north, clockwise), unwrapped near `nearLon`. */
-export function destination(origin: Turnpoint, bearingRad: number, distM: number, nearLon = origin.lon): [number, number] {
-  const lat1 = origin.lat * RAD;
-  const lon1 = origin.lon * RAD;
-  const ang = distM / EARTH_RADIUS_M;
-  const sinLat1 = Math.sin(lat1), cosLat1 = Math.cos(lat1);
-  const sinAng = Math.sin(ang), cosAng = Math.cos(ang);
-  const sinLat2 = sinLat1 * cosAng + cosLat1 * sinAng * Math.cos(bearingRad);
-  const lat2 = Math.asin(Math.max(-1, Math.min(1, sinLat2)));
-  const lon2 = lon1 + Math.atan2(Math.sin(bearingRad) * sinAng * cosLat1, cosAng - sinLat1 * sinLat2);
-  return [lonNear(lon2 * DEG, nearLon), lat2 * DEG];
-}
-
-/** Signed angle from `a -> b` to `a -> toward` in `(-π, π]`: positive is clockwise (right of `a -> b`). */
-function signedTurnRad(a: Turnpoint, b: Turnpoint, toward: Turnpoint): number {
-  let delta = ((bearingDeg(a, toward) - bearingDeg(a, b)) * RAD) % (2 * Math.PI);
-  if (delta > Math.PI) delta -= 2 * Math.PI;
-  if (delta <= -Math.PI) delta += 2 * Math.PI;
-  return delta;
-}
-
-/**
- * Exact analytical 28% FAI triangle sector polygon for base leg `(a, b)`, placed on `side` (`+1` right / `-1` left of `a -> b`),
- * defaulting to the side of `toward`. Returns a closed GeoJSON LinearRing (`[lon, lat][]`), or null when `a` and `b` are too close.
- */
-export function faiSectorRing(a: Turnpoint, b: Turnpoint, toward: Turnpoint, steps = 24, nearLon = a.lon, fixedSide?: 1 | -1): [number, number][] | null {
-  const baseM = distanceM(a, b);
-  if (!(baseM >= MIN_SECTOR_BASE_M)) return null;
-
-  const baseBearing = bearingDeg(a, b) * RAD;
-  const side = fixedSide ?? (signedTurnRad(a, b, toward) >= 0 ? 1 : -1);
-
-  // Normalized coordinates with `a` at (0, 0), `b` at (1, 0), and perpendicular distance `v >= 0` toward `side`.
-  const r = FAI_MIN_SHARE;
-  const k = (1 - r) / r; // 18 / 7 ≈ 2.5714286
-  const maxLeg = k - 1; // 11 / 7 ≈ 1.5714286
-  const apexLeg = r / (1 - 2 * r); // 7 / 11 ≈ 0.6363636
-
-  const toLonLat = (distA: number, distB: number): [number, number] => {
-    const u = (1 + distA * distA - distB * distB) / 2;
-    const v = Math.sqrt(Math.max(0, distA * distA - u * u));
-    const localDist = Math.hypot(u, v) * baseM;
-    const localAngle = Math.atan2(v, u); // 0 along `a -> b`, +π/2 perpendicular toward `side`
-    return destination(a, baseBearing + side * localAngle, localDist, nearLon);
-  };
-
-  const ring: [number, number][] = [];
-
-  // Curve 1 (outer ellipse arc): `distA + distB = k`, from Corner A (distA=1, distB=maxLeg) to Corner B (distA=maxLeg, distB=1).
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const distA = 1 + (maxLeg - 1) * t;
-    const distB = k - distA;
-    ring.push(toLonLat(distA, distB));
-  }
-
-  // Curve 2 (right inner curve): `distB` is shortest (`distA = k * distB - 1`), from Corner B (distB=1) to Apex (distB=apexLeg).
-  for (let i = 1; i <= steps; i++) {
-    const t = i / steps;
-    const distB = 1 + (apexLeg - 1) * t;
-    const distA = k * distB - 1;
-    ring.push(toLonLat(distA, distB));
-  }
-
-  // Curve 3 (left inner curve): `distA` is shortest (`distB = k * distA - 1`), from Apex (distA=apexLeg) back to Corner A (distA=1).
-  for (let i = 1; i < steps; i++) {
-    const t = i / steps;
-    const distA = apexLeg + (1 - apexLeg) * t;
-    const distB = k * distA - 1;
-    ring.push(toLonLat(distA, distB));
-  }
-
-  if (ring.length < 3) return null;
-  ring.push(ring[0]!);
-  return ring;
-}
-
-/** Geodesic circle polygon around `center` with `radiusM` metres. */
-export function closingCircleRing(center: Turnpoint, radiusM: number, segments = 64, nearLon = center.lon): [number, number][] | null {
-  if (!(radiusM >= MIN_RING_RADIUS_M)) return null;
-  const ring: [number, number][] = [];
-  for (let i = 0; i < segments; i++) {
-    ring.push(destination(center, (i / segments) * 2 * Math.PI, radiusM, nearLon));
-  }
-  ring.push(ring[0]!);
-  return ring;
-}
 
 /**
  * Builds the GeoJSON overlay for `points`: when scored as a triangle, emits 3 FAI 28% sectors
@@ -180,11 +71,21 @@ export function buildFaiOverlay(points: readonly Turnpoint[], precomputed?: XcRo
 
 const FAI_SOURCE = 'av-route-fai';
 const FAI_FILL = 'av-route-fai-fill';
-const FAI_LINE = 'av-route-fai-line';
+const FAI_HALO_0 = 'av-route-fai-halo-0';
+const FAI_HALO_1 = 'av-route-fai-halo-1';
+const FAI_HALO_2 = 'av-route-fai-halo-2';
+const FAI_LINE_0 = 'av-route-fai-line-0';
+const FAI_LINE_1 = 'av-route-fai-line-1';
+const FAI_LINE_2 = 'av-route-fai-line-2';
 const CLOSING_20_FILL = 'av-route-closing-20-fill';
+const CLOSING_20_HALO = 'av-route-closing-20-halo';
 const CLOSING_20_LINE = 'av-route-closing-20-line';
+const CLOSING_5_HALO = 'av-route-closing-5-halo';
 const CLOSING_5_LINE = 'av-route-closing-5-line';
-const FAI_LAYERS = [FAI_FILL, FAI_LINE, CLOSING_20_FILL, CLOSING_20_LINE, CLOSING_5_LINE];
+const FAI_LAYERS = [
+  FAI_FILL, FAI_HALO_0, FAI_HALO_1, FAI_HALO_2, FAI_LINE_0, FAI_LINE_1, FAI_LINE_2,
+  CLOSING_20_FILL, CLOSING_20_HALO, CLOSING_20_LINE, CLOSING_5_HALO, CLOSING_5_LINE
+];
 
 export interface FaiMapOverlay {
   install(map: Map, darkChrome: boolean, beforeId: string, points: readonly Turnpoint[]): void;
@@ -193,7 +94,7 @@ export interface FaiMapOverlay {
   remove(map: Map): void;
 }
 
-/** MapLibre source/layer controller for FAI 28% sectors and closing rings beneath the route track. */
+/** MapLibre source/layer controller for Okabe-Ito colour-blind-safe FAI 28% sectors and closing rings beneath the route track. */
 export function createFaiMapOverlay(): FaiMapOverlay {
   let lastMapKey = '';
   let lastScoreKey = '';
@@ -202,32 +103,36 @@ export function createFaiMapOverlay(): FaiMapOverlay {
   return {
     install(map, darkChrome, beforeId, points) {
       if (map.getSource(FAI_SOURCE)) return;
-      const c = darkChrome
-        ? { red: '#f87171', green: '#4ade80', blue: '#60a5fa', fill: '#facc15', line: '#fde047', inner: '#fef08a' }
-        : { red: '#dc2626', green: '#16a34a', blue: '#2563eb', fill: '#facc15', line: '#ca8a04', inner: '#a16207' };
+      const [halo, red, green, blue, ring] = darkChrome ? FAI_COLORS.dark : FAI_COLORS.light;
+      const c = { red, green, blue, fill: '#facc15', ring, halo, ho: darkChrome ? 0.75 : 0.87, fo: darkChrome ? 0.17 : 0.14 };
       const next = keyOf(points);
       const built = buildFaiOverlay(points, lastScore && next === lastScoreKey ? lastScore : undefined);
       lastMapKey = lastScoreKey = next;
       lastScore = built.score;
       map.addSource(FAI_SOURCE, { type: 'geojson', data: built.collection });
       const before = map.getLayer(beforeId) ? beforeId : undefined;
-      map.addLayer({ id: FAI_FILL, type: 'fill', source: FAI_SOURCE, filter: ['==', ['get', 'kind'], 'fai-sector'], paint: {
-        'fill-color': ['match', ['get', 'slot'], 'red', c.red, 'green', c.green, 'blue', c.blue, c.blue],
-        'fill-opacity': 0.14
-      } }, before);
-      map.addLayer({ id: FAI_LINE, type: 'line', source: FAI_SOURCE, filter: ['==', ['get', 'kind'], 'fai-sector'], paint: {
-        'line-color': ['match', ['get', 'slot'], 'red', c.red, 'green', c.green, 'blue', c.blue, c.blue],
-        'line-width': 1.5, 'line-opacity': 0.7
-      } }, before);
-      map.addLayer({ id: CLOSING_20_FILL, type: 'fill', source: FAI_SOURCE, filter: ['==', ['get', 'kind'], 'closing-20'], paint: {
-        'fill-color': c.fill, 'fill-opacity': 0.15
-      } }, before);
-      map.addLayer({ id: CLOSING_20_LINE, type: 'line', source: FAI_SOURCE, filter: ['==', ['get', 'kind'], 'closing-20'], paint: {
-        'line-color': c.line, 'line-width': 1.75, 'line-opacity': 0.85
-      } }, before);
-      map.addLayer({ id: CLOSING_5_LINE, type: 'line', source: FAI_SOURCE, filter: ['==', ['get', 'kind'], 'closing-5'], paint: {
-        'line-color': c.inner, 'line-width': 1.75, 'line-opacity': 0.9, 'line-dasharray': [3, 2.5]
-      } }, before);
+      const secFilter = ['==', ['get', 'kind'], 'fai-sector'] as unknown as FilterSpecification;
+      const slotColor = ['match', ['get', 'slot'], 'red', c.red, 'green', c.green, c.blue] as unknown as ExpressionSpecification;
+      const layout = { 'line-cap': 'round', 'line-join': 'round' } as const;
+      // MapLibre multiplies line-dasharray units by each layer's line-width; scale wider halo dashes so stroke and halo stay phase-locked.
+      const scaleDash = (d: readonly [number, number], ratio: number): [number, number] => [d[0] * ratio, d[1] * ratio];
+      map.addLayer({ id: FAI_FILL, type: 'fill', source: FAI_SOURCE, filter: secFilter, paint: { 'fill-color': slotColor, 'fill-opacity': c.fo } }, before);
+      for (const [haloId, id, slot, color, dash] of [
+        [FAI_HALO_0, FAI_LINE_0, 'red', c.red, undefined],
+        [FAI_HALO_1, FAI_LINE_1, 'green', c.green, [4, 2.5]],
+        [FAI_HALO_2, FAI_LINE_2, 'blue', c.blue, [1.5, 2.5]]
+      ] as const) {
+        const filter: FilterSpecification = ['all', ['==', ['get', 'kind'], 'fai-sector'], ['==', ['get', 'slot'], slot]];
+        const haloDash = dash ? { 'line-dasharray': scaleDash(dash, 1.6 / 3.6) } : {};
+        const lineDash = dash ? { 'line-dasharray': [...dash] } : {};
+        map.addLayer({ id: haloId, type: 'line', source: FAI_SOURCE, layout, filter, paint: { 'line-color': c.halo, 'line-width': 3.6, 'line-opacity': c.ho, ...haloDash } }, before);
+        map.addLayer({ id, type: 'line', source: FAI_SOURCE, layout, filter, paint: { 'line-color': color, 'line-width': 1.6, 'line-opacity': 0.85, ...lineDash } }, before);
+      }
+      map.addLayer({ id: CLOSING_20_FILL, type: 'fill', source: FAI_SOURCE, filter: ['==', ['get', 'kind'], 'closing-20'], paint: { 'fill-color': c.fill, 'fill-opacity': 0.13 } }, before);
+      map.addLayer({ id: CLOSING_20_HALO, type: 'line', source: FAI_SOURCE, layout, filter: ['==', ['get', 'kind'], 'closing-20'], paint: { 'line-color': c.halo, 'line-width': 3.5, 'line-opacity': c.ho, 'line-dasharray': scaleDash([5, 3], 1.5 / 3.5) } }, before);
+      map.addLayer({ id: CLOSING_20_LINE, type: 'line', source: FAI_SOURCE, layout, filter: ['==', ['get', 'kind'], 'closing-20'], paint: { 'line-color': c.ring, 'line-width': 1.5, 'line-opacity': 0.88, 'line-dasharray': [5, 3] } }, before);
+      map.addLayer({ id: CLOSING_5_HALO, type: 'line', source: FAI_SOURCE, layout, filter: ['==', ['get', 'kind'], 'closing-5'], paint: { 'line-color': c.halo, 'line-width': 3.8, 'line-opacity': c.ho } }, before);
+      map.addLayer({ id: CLOSING_5_LINE, type: 'line', source: FAI_SOURCE, layout, filter: ['==', ['get', 'kind'], 'closing-5'], paint: { 'line-color': c.ring, 'line-width': 1.8, 'line-opacity': 0.92 } }, before);
     },
     update(map, points) {
       const next = keyOf(points);

@@ -2,8 +2,7 @@
   /* The point's map marker: written by point-marker.ts. */
   .point-marker {
     position: absolute;
-    left: 0;
-    top: 0;
+    inset: 0 auto auto 0;
     z-index: 2;
     will-change: transform;
     width: 13px;
@@ -57,7 +56,7 @@
     font-variant-numeric: tabular-nums;
   }
   .point-summary:not([hidden]) { display: flex; flex-direction: column; }
-  .point-summary:not([data-offscreen]) .point-return { display: none; }
+  .point-summary:not([data-offscreen]) .point-return, .point-summary:not([data-side]) .point-summary-tail { display: none; }
   .point-return svg { transform: rotate(var(--pin-angle)); }
   .point-return.point-close { padding: 0; background: var(--av-accent); color: var(--av-accent-on); }
   .point-summary[data-offscreen] .point-sky { width: 34px; }
@@ -72,13 +71,12 @@
   }
   .point-summary[data-side="right"] .point-summary-tail { left: -7px; }
   .point-summary[data-side="left"] .point-summary-tail { right: -7px; box-shadow: 2px -2px 3px color-mix(in srgb, var(--av-scrim) 16%, transparent); }
-  .point-summary:not([data-side]) .point-summary-tail { display: none; }
   .point-summary-head { position: relative; display: flex; flex: none; align-items: center; gap: 6px; min-width: 0; }
-  .point-summary-title { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; font-size: var(--point-type); line-height: 1.08; }
+  .point-summary-title { display: flex; flex: 1; flex-direction: column; min-width: 0; font-size: var(--point-type); line-height: 1.08; }
   .point-summary-name { display: flex; align-items: center; gap: 4px; min-width: 0; }
   .point-summary-place, .point-summary-elev { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .point-summary-place { font-size: min(var(--av-type-4), 1.0625em); font-weight: 750; }
-  .point-place-edit { display: inline-flex; align-items: center; gap: 3px; min-width: 0; max-width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+  .point-place-edit { display: inline-flex; align-items: center; gap: 3px; min-width: 0; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
   a.point-place-edit { position: relative; min-height: 30px; }
   a.point-place-edit::before { position: absolute; content: ""; inset: -7px 0; }
   .point-place-edit:hover .point-summary-place { text-decoration: underline; text-underline-offset: 2px; }
@@ -146,9 +144,11 @@
   .point-actions > .point-action { font-size: calc(0.75 * var(--point-type)); }
   .point-actions > .point-action::before { inset: 0 0 -2px; }
   /* Icon actions share the last row; neighbours split the gap and the row pads outward. */
-  .point-action-icons { grid-template-columns: 1fr 1fr; }
+  .point-action-icons { grid-template-columns: repeat(3, minmax(34px, 1fr)); }
   .point-action-icons > .point-action { justify-content: center; padding: 0; -webkit-touch-callout: none; }
   .point-action-icons > .point-action::before { inset: -2px -2px -9px; }
+  .point-action-icons > .point-action:first-child::before { left: -5px; }
+  .point-action-icons > .point-action:last-child::before { right: -5px; }
   @media (min-width: 761px) {
     .point-summary { border-radius: 14px; background: var(--av-surface); box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); }
     .point-summary-body { gap: 4px; container-type: inline-size; }
@@ -258,11 +258,13 @@
     .point-summary-head { gap: 4px; }
     .point-summary-body { flex-wrap: wrap; gap: 8px; }
     .point-actions { display: flex; flex: 1 0 100%; }
-    .point-actions > .point-action { flex: 1; justify-content: center; min-height: 26px; padding: 0 4px; }
+    .point-actions .point-action { min-height: 26px; }
+    .point-actions > .point-action { flex: 1; justify-content: center; padding: 0 4px; }
     .point-action-icons { display: contents; }
-    .point-action-icons > .point-action { flex: none; width: 40px; min-height: 26px; }
+    .point-action-icons > .point-action { flex: none; width: 38px; }
     .point-actions .point-action::before { inset: -9px -2px; }
   }
+  @media (max-width: 299px) { .point-actions { flex-wrap: wrap; } }
   @media (max-width: 520px) and (orientation: landscape) and (not (max-width: 299px)) {
     .point-summary-body, .point-summary-head { column-gap: 0; }
   }

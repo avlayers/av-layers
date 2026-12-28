@@ -1,7 +1,7 @@
 import { resolvedWindUnit, shortTimeZoneNameAt, timeZoneOffsetMinutesAt, type DisplayUnits, type PinnedBuild, type WindSpeedUnit } from '@av/client';
 import type { XcPolarId, XcRouteMode } from '@av/contracts/layers';
 import { METRES_PER_MILE } from '@av/contracts/units';
-import type { RouteEstimateResponse } from '@av/contracts/xc-route';
+import type { RouteEstimateResponse, XcWindowMode } from '@av/contracts/xc-route';
 import type { WindgramTheme } from '@av/windgram';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { PackState } from '../../app/pack-wiring';
@@ -65,6 +65,8 @@ export interface RouteActions {
   suggestNow?(): void;
   /** Selects the aircraft wing polar used for XC task suggestions. */
   polar?(id: XcPolarId): void;
+  /** Selects the departure window (`'hour'` or `'day'`) for XC task suggestions. */
+  xcStart?(mode: XcWindowMode): void;
   close(): void;
   hint(text: string): void;
   /** Canonical share URL for the open route (`routeFit=1`). */
@@ -139,6 +141,7 @@ interface StripProps {
   readonly xc?: typeof routeSuggestions | null;
   readonly suggestedMode?: XcRouteMode | null;
   readonly xcPolar?: XcPolarId;
+  readonly xcStart?: XcWindowMode;
   readonly actions: RouteActions;
 }
 
@@ -309,7 +312,7 @@ export function RouteStrip(props: StripProps) {
         <button type="button" class="route-close" aria-label="Undo" title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z" disabled={!props.canUndo} onClick={actions.undo}><Glyph id="undo" width={16} height={16} /></button>
         <button type="button" class="route-close" aria-label="Close the route" title="Close" onClick={actions.close}><Glyph id="close" width={12} height={12} /></button>
       </header>
-      {xc && (props.suggesting || props.estimate) ? (
+      {xc && !props.drawing && !props.adding && (props.suggesting || props.estimate) ? (
         <xc.XcSuggestBar
           estimate={props.estimate ?? null}
           suggesting={props.suggesting ?? false}
@@ -366,7 +369,7 @@ export function RouteStrip(props: StripProps) {
           <details id="route-more" class="pop route-menu" onToggle={event => setMenuOpen((event.currentTarget as HTMLDetailsElement).open)}>
             <summary class="route-tool" aria-label="More route tools" title="More"><Glyph id="ellipsis" width={18} height={18} /></summary>
             <div class="route-pop pop-body">
-              <Speed kmh={props.speedKmh} mode={props.speedMode ?? 'air'} units={units} xcPolar={props.xcPolar} WingComp={xc?.XcWingRow} onSpeed={actions.speed} onMode={m => actions.speedMode?.(m)} onPolar={actions.polar} />
+              <Speed kmh={props.speedKmh} mode={props.speedMode ?? 'air'} units={units} xcPolar={props.xcPolar} xcStart={props.xcStart} WingComp={xc?.XcWingRow} onSpeed={actions.speed} onMode={m => actions.speedMode?.(m)} onPolar={actions.polar} onStart={actions.xcStart} />
               <div class="route-grid" role="group" aria-label="Route tools">
                 <Tool glyph="fit" label="Fit" onClick={actions.fit} />
                 <Tool glyph={props.suggesting ? 'busy' : 'xc-distance'} spin={props.suggesting} label={props.suggesting ? 'Finding…' : 'Suggest'} title="Suggest XC route" disabled={!online.value || props.suggesting} onClick={() => actions.suggestNow?.()} />
@@ -626,9 +629,9 @@ function XcTrack({ actions, taskBlocked: blocked, points, taskHeights }: TaskPro
 const SPEED_PRESETS: Readonly<Record<WindSpeedUnit, readonly number[]>> = { 'km/h': [15, 20, 25, 30, 40, 55], mph: [10, 12, 15, 20, 25, 34] };
 
 /** Cruise speed: Air|Ground mode toggle, − / + a shown unit, 5–80 km/h presets, and optional XC wing polar. */
-function Speed({ kmh, mode, units, xcPolar, WingComp, onSpeed, onMode, onPolar }: {
-  kmh: number; mode: SpeedMode; units: DisplayUnits; xcPolar?: XcPolarId; WingComp?: typeof routeSuggestions.XcWingRow;
-  onSpeed(kmh: number): void; onMode(mode: SpeedMode): void; onPolar?: (id: XcPolarId) => void;
+function Speed({ kmh, mode, units, xcPolar, xcStart, WingComp, onSpeed, onMode, onPolar, onStart }: {
+  kmh: number; mode: SpeedMode; units: DisplayUnits; xcPolar?: XcPolarId; xcStart?: XcWindowMode; WingComp?: typeof routeSuggestions.XcWingRow;
+  onSpeed(kmh: number): void; onMode(mode: SpeedMode): void; onPolar?: (id: XcPolarId) => void; onStart?: (mode: XcWindowMode) => void;
 }) {
   const wind = resolvedWindUnit(units), unit = wind === 'mph' ? KM_PER_MILE : 1, shown = Math.round(kmh / unit);
   return (
@@ -646,7 +649,7 @@ function Speed({ kmh, mode, units, xcPolar, WingComp, onSpeed, onMode, onPolar }
       <div class="route-chips">
         {SPEED_PRESETS[wind].map(value => <button key={value} type="button" aria-pressed={shown === value} onClick={() => onSpeed(value * unit)}>{value}</button>)}
       </div>
-      {onPolar && WingComp ? <WingComp xcPolar={xcPolar} onPolar={onPolar} /> : null}
+      {onPolar && WingComp ? <WingComp xcPolar={xcPolar} xcStart={xcStart} onPolar={onPolar} onStart={onStart} /> : null}
     </div>
   );
 }

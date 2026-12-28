@@ -31,27 +31,28 @@ export function activeSchedule(
   run?: Pick<Run, 'model' | 'cycle' | 'buildId'> | null,
   selectedModel?: string | null
 ): ActiveSchedule | null {
-  if (
-    route.points.length < 2 ||
-    !route.overGround ||
-    !route.legSpeeds ||
-    route.legSpeeds.length !== route.points.length - 1
-  )
-    return null;
-  if (route.scheduledStartMs === null || !(Math.abs(startMs - route.scheduledStartMs) < 60_000)) return null;
-  const origin = route.scheduledRun;
-  const polar = route.scheduledPolar;
-  if (!polar || !origin?.buildId || !run || run.buildId !== origin.buildId) return null;
-  const { model, cycle, buildId } = origin;
-  if (run.model !== model || run.cycle !== cycle || (selectedModel && selectedModel !== model)) return null;
-  return {
-    model,
-    cycle,
-    buildId,
-    polar,
-    legSpeeds: route.legSpeeds,
-    launchDwellS: route.launchDwellS
-  };
+  const {
+    legSpeeds,
+    launchDwellS,
+    overGround,
+    points,
+    scheduledStartMs: at,
+    scheduledRun: o,
+    scheduledPolar: polar
+  } = route;
+  return points.length > 1 &&
+    overGround &&
+    legSpeeds?.length === points.length - 1 &&
+    at !== null &&
+    Math.abs(startMs - at) < 60_000 &&
+    polar &&
+    o?.buildId &&
+    run?.buildId === o.buildId &&
+    run.model === o.model &&
+    run.cycle === o.cycle &&
+    (!selectedModel || selectedModel === o.model)
+    ? { model: o.model, cycle: o.cycle, buildId: o.buildId, polar, legSpeeds, launchDwellS }
+    : null;
 }
 /** Speed to use without a verified schedule, including in older link readers. */
 export function unscheduledSpeed(route: ScheduledRoute): Pick<RouteState, 'speed' | 'overGround'> {

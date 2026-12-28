@@ -82,6 +82,7 @@ export function previewQuery(search: string, offline: boolean) {
   const glide: GlideUrlState | null = glideFrom
     ? { from: glideFrom, ...(glideTo ? { to: glideTo } : {}), ...(glideMode ? { mode: glideMode } : {}), ...(glideSettings ? { settings: glideSettings } : {}) }
     : null;
+  const xcDistance = params.get('xc') === '1';
   return {
     model: queryModel(params, offline),
     run: queryRun(params),
@@ -94,8 +95,13 @@ export function previewQuery(search: string, offline: boolean) {
     liftVisible: parseFlag(params.get('field') ?? params.get('lift')),
     ridge: params.get('ridge') === '1',
     ridgeHatches: parseFlag(params.get('hatches')),
-    xcDistance: params.get('xc') === '1',
-    ...readXcSettings(params.get('xcShape'), params.get('xcWin'), params.get('xcWing'), parseFlag(params.get('xcHaz'))),
+    xcDistance,
+    ...readXcSettings(
+      params.get('xcShape'),
+      params.get('xcWin'),
+      params.get('xcWing'),
+      parseFlag(params.get('xcHaz')) ?? (xcDistance ? true : null)
+    ),
     cloudsVisible: parseFlag(params.get('clouds')),
     rainVisible: parseFlag(params.get('rain')),
     isobarsVisible: parseFlag(params.get('isobars')),

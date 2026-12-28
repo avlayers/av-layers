@@ -15,7 +15,7 @@ import {
 } from '@av/contracts/xc-file';
 import * as solar from '@av/solar';
 import type { PinnedBuild } from './client-types.ts';
-import { prepareXcTile, sampleXc, xcDay, xcTileBytes } from './xc-sample.ts';
+import { prepareXcTile, sampleXc, solarDayIndices, xcDay, xcDaySpanKey, xcTileBytes } from './xc-sample.ts';
 
 function buildFor(times: readonly string[], id = 'xc-sample-1'): PinnedBuild {
   return {
@@ -263,5 +263,50 @@ describe('@av/client/xc-sample', () => {
     const nightDay = xcDay(nightPrep, Date.parse('2026-12-27T00:00:00.000Z'), Date.parse('2026-12-28T00:00:00.000Z'));
     expect(sampleXc(nightPrep, 47, 5, nightPrep.byFrame.get('f002'), 'open', 1, true)).toMatchObject({ status: 'valid', km: 0, night: true });
     expect(sampleXc(nightPrep, 47, 5, nightDay, 'open', 1, true)).toMatchObject({ status: 'valid', km: 0, night: true });
+  });
+
+  it('invalidates xcDaySpanKey on every visible 15° 03:00 solar rollover (global, regional, and antimeridian) and guards truncated morning runs in solarDayIndices', async () => {
+    // 1) Global [-180, 180] view crosses a 15° zone rollover every single hour — key must change on every hour!
+    const globalKeys = new Set<string>();
+    const tBase = Date.parse('2026-07-15T00:30:00.000Z');
+    for (let h = 0; h < 24; h++) {
+      globalKeys.add(xcDaySpanKey(-180, 180, tBase + h * 3_600_000));
+    }
+    expect(globalKeys.size).toBe(24);
+
+    // 2) North America view [-135, -60] spans zones -9..-4:
+    // At 08:30Z -> 09:30Z -> 10:30Z -> 11:30Z -> 12:30Z:
+    // -60° (-4h) rolled over at 07:00Z; -75° (-5h) at 08:00Z; -90° (-6h) at 09:00Z; -105° (-7h) at 10:00Z; -120° (-8h) at 11:00Z; -135° (-9h) at 12:00Z.
+    // Even though endpoints -135° and -60° stay constant between 08:30Z and 11:30Z, interior rollovers at 09:00Z, 10:00Z, and 11:00Z change the key!
+    const k0830 = xcDaySpanKey(-135, -60, Date.parse('2026-07-15T08:30:00.000Z'));
+    const k0930 = xcDaySpanKey(-135, -60, Date.parse('2026-07-15T09:30:00.000Z'));
+    const k1030 = xcDaySpanKey(-135, -60, Date.parse('2026-07-15T10:30:00.000Z'));
+    const k1130 = xcDaySpanKey(-135, -60, Date.parse('2026-07-15T11:30:00.000Z'));
+    const k1330 = xcDaySpanKey(-135, -60, Date.parse('2026-07-15T13:30:00.000Z'));
+    const k1430 = xcDaySpanKey(-135, -60, Date.parse('2026-07-15T14:30:00.000Z'));
+    expect(new Set([k0830, k0930, k1030, k1130, k1330]).size).toBe(5);
+    // Once all visible zones (-135..-60) have rolled over (after 12:00Z until next day 07:00Z), key stays cached!
+    expect(k1430).toBe(k1330);
+
+    // 3) Antimeridian span [170, 195] (or wrapped [170, -165]) detects ±180° rollover at 15:00Z
+    expect(xcDaySpanKey(170, 195, Date.parse('2026-07-15T14:30:00.000Z')))
+      .not.toBe(xcDaySpanKey(170, 195, Date.parse('2026-07-15T15:30:00.000Z')));
+    expect(xcDaySpanKey(170, -165, Date.parse('2026-07-15T15:30:00.000Z')))
+      .toBe(xcDaySpanKey(170, 195, Date.parse('2026-07-15T15:30:00.000Z')));
+
+    // 4) solarDayIndices returns active frames when afternoon [noonMs, endMs) is covered, and undefined on a truncated morning-only horizon
+    const truncBuild = buildFor(['2026-07-15T06:00:00.000Z', '2026-07-15T09:00:00.000Z', '2026-07-15T14:00:00.000Z', '2026-07-16T08:00:00.000Z'], 'trunc');
+    const truncTile = await roundTripTile({
+      model: 'icon-eu', buildId: 'trunc', z: 0, x: 0, y: 0, bounds: [-5, 42, 15, 52],
+      columns: 2, rows: 2, frames: ['f001', 'f002', 'f003', 'f004'], activeFrames: [0, 1, 2, 3], polars: XC_POLARS,
+      cellFlags: new Uint8Array(4).fill(XC_CELL_COVERED | XC_CELL_LAND),
+      frameFlags: new Uint8Array(16).fill(XC_FRAME_DAYLIGHT),
+      openCodes: XC_POLARS.map(() => new Uint8Array(16)),
+      closedCodes: XC_POLARS.map(() => new Uint8Array(16))
+    });
+    const truncPrep = prepareXcTile(truncTile, truncBuild);
+    expect(solarDayIndices(truncPrep, 10, Date.parse('2026-07-15T12:00:00.000Z'))?.active).toEqual([0, 1, 2]);
+    // Next day only has 08:00Z (no frame >= solar noon) -> undefined ('unavailable')
+    expect(solarDayIndices(truncPrep, 10, Date.parse('2026-07-16T08:00:00.000Z'))).toBeUndefined();
   });
 });

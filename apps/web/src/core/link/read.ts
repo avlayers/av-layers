@@ -1,13 +1,5 @@
 /** The view and the settings in a link. Values that are missing or not valid are null, and the setting of the pilot is kept. */
-import {
-  windHeight,
-  XC_POLARS_LIST,
-  type WindHeight,
-  type XcOptions,
-  type XcPolar,
-  type XcShape,
-  type XcWindow
-} from '@av/feed';
+import { windHeight, XC_POLARS_LIST, type WindHeight, type XcPolar } from '@av/feed';
 import {
   decodeLine,
   isWithin,
@@ -33,11 +25,14 @@ import {
   NEW_XC,
   OVERLAYS,
   SPANS,
+  XC_SHAPES,
+  XC_WINDOWS,
   type LaunchPage,
   type LayerId,
   type Overlay,
   type SenderLimits,
-  type Span
+  type Span,
+  type XcState
 } from '../state.ts';
 import { landFrom, layerFrom, OVERLAY_NAMES, pageFrom, windStyleFrom } from './names.ts';
 import { scaleOfZoom } from './zoom.ts';
@@ -75,7 +70,7 @@ export interface Linked {
   readonly route: LinkedRoute | null;
   readonly glide: LinkedGlide | null;
   readonly layer: LayerId | null;
-  readonly xc: Partial<XcOptions> | null;
+  readonly xc: Partial<Omit<XcState, 'start'>> | null;
   readonly theme: LandName | null;
   readonly map: Readonly<Partial<Record<Overlay | 'flow' | 'marks', boolean>>>;
   readonly height: WindHeight | null;
@@ -163,17 +158,20 @@ function layerIn(query: URLSearchParams, camera: Linked['camera']): LayerId | nu
   const name = query.get('layer');
   return name === null && camera ? NEW_MAP.layer : layerFrom(name ?? '');
 }
-const XC_SHAPES: readonly XcShape[] = ['open', 'triangle'];
-const XC_WINDOWS: readonly XcWindow[] = ['hour', 'day'];
-function xcIn(query: URLSearchParams): Partial<XcOptions> | null {
-  const shape = XC_SHAPES.find(v => v === query.get('xcShape'));
-  const window = XC_WINDOWS.find(v => v === query.get('xcWin'));
-  const polar = XC_POLARS_LIST.find((v): v is XcPolar => v === query.get('xcWing'));
-  if (query.get('xc') === '1') {
-    return { shape: shape ?? NEW_XC.shape, window: window ?? NEW_XC.window, polar: polar ?? NEW_XC.polar };
-  }
-  if (!shape && !window && !polar) return null;
-  return { ...(shape ? { shape } : {}), ...(window ? { window } : {}), ...(polar ? { polar } : {}) };
+function xcIn(q: URLSearchParams): Linked['xc'] {
+  const shape = XC_SHAPES.find(v => v === q.get('xcShape'));
+  const window = XC_WINDOWS.find(v => v === q.get('xcWin'));
+  const polar = XC_POLARS_LIST.find(v => v === q.get('xcWing'));
+  const h = q.get('xcHaz');
+  const picked = {
+    ...(shape && { shape }),
+    ...(window && { window }),
+    ...(polar && { polar }),
+    ...((h === '0' || h === '1') && { hatches: h === '1' })
+  };
+  if (q.get('xc') !== '1') return Object.keys(picked).length ? picked : null;
+  const { start: _, ...base } = NEW_XC;
+  return { ...base, ...picked };
 }
 function mapIn(query: URLSearchParams): Linked['map'] {
   const overlays = OVERLAYS.flatMap(id => {

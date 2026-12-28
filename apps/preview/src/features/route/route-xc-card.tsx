@@ -32,7 +32,7 @@ export function RouteXcCard({ points, score: providedScore, units, duration, ope
   if (points.length < 2) return null;
 
   const badge = taskBadge(score);
-  const distance = distanceText(score.totalDistanceM, units);
+  const distance = distanceText(score.scoredDistanceM, units);
   const pointsValue = `${score.points < 100 ? score.points.toFixed(1) : String(Math.round(score.points))} pt`;
   const multiplierText = `${score.multiplier.toFixed(1)} pt/km · ${taskLabel(score)}`;
 

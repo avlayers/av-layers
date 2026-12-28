@@ -76,68 +76,58 @@ function startCall(at: Pos, t: number, relief: Relief): Settled | undefined {
   return launch.state === 'ready' ? call : settle([call, openCall('start-unchecked')]);
 }
 
+const f2 = (n: number): string => n.toFixed(2);
 /** What a flight depends on apart from its start and the data. The weather between the profiles is loaded for the open day only. */
 export const flightKey = (points: readonly Pos[]): string => {
-  const {
-    speed,
-    overGround,
-    own: routeOwn,
-    isDragged,
-    legSpeeds,
-    launchDwellS,
-    scheduledStartMs,
-    scheduledRun,
-    scheduledPolar
-  } = S.route;
-  const { ratio, speed: own, sink } = S.wing;
-  const sched = [
-    routeOwn ? `${routeOwn.speed.toFixed(2)}:${routeOwn.overGround}` : '',
-    legSpeeds?.map(v => v.toFixed(2)).join(',') ?? '',
-    launchDwellS,
-    scheduledStartMs ?? '',
-    scheduledRun ? `${scheduledRun.model}:${scheduledRun.cycle}:${scheduledRun.buildId}` : '',
-    scheduledPolar ?? ''
-  ];
-  const settings = [
-    speed.toFixed(2),
-    overGround,
-    isDragged,
-    ...sched,
-    ratio,
-    own.toFixed(2),
-    sink,
+  const r = S.route;
+  const w = S.wing;
+  const sr = r.scheduledRun;
+  return [
+    lineKey(points),
+    ...[r.speed, w.speed, ...(r.own ? [r.own.speed] : []), ...(r.legSpeeds ?? [])].map(f2),
+    r.overGround,
+    r.own?.overGround,
+    r.isDragged,
+    r.launchDwellS,
+    r.scheduledStartMs,
+    sr && `${sr.model}:${sr.cycle}:${sr.buildId ?? ''}`,
+    r.scheduledPolar,
+    w.ratio,
+    w.sink,
     S.model,
-    limitsKey()
-  ];
-  return [lineKey(points), ...settings, dayOf(startNow())].join('|');
+    limitsKey(),
+    dayOf(startNow())
+  ].join('|');
 };
 const flights = new Cache<string, Flight>(300);
 /** The flight along a line from a start time. Null while the ground or the forecast is loading or missing. */
 export function flight(points: readonly Pos[], start: number): Flight | null {
   if (points.length < 2) return null;
-  return flights.of([flightKey(points), dataVersion(), start.toFixed(2)].join('|'), () => {
+  return flights.of([flightKey(points), dataVersion(), f2(start)].join('|'), () => {
     const relief = valueOf(reliefOf(points));
     const air = valueOf(airOf(points));
     const launch = relief && startCall(points[0]!, start, relief);
     if (!relief || !air || !launch) return null;
     const country = countryOf(relief, air);
     const { speed, overGround, schedule } = routeSpeedNow(points, start);
-    const options = {
-      speed,
-      overGround,
-      ...(schedule
-        ? {
-            legSpeeds: schedule.legSpeeds,
-            launchDwellS: schedule.launchDwellS,
-            polarWing: XC_POLAR_WINGS[schedule.polar]
-          }
-        : {}),
-      wing: S.wing,
-      limits: limitsNow(),
-      launch,
-      ...zonesOf(points)
-    };
-    const flown = flyRoute(points, start, options, country);
+    const flown = flyRoute(
+      points,
+      start,
+      {
+        speed,
+        overGround,
+        ...(schedule && {
+          legSpeeds: schedule.legSpeeds,
+          launchDwellS: schedule.launchDwellS,
+          polarWing: XC_POLAR_WINGS[schedule.polar]
+        }),
+        wing: S.wing,
+        limits: limitsNow(),
+        launch,
+        ...zonesOf(points)
+      },
+      country
+    );
     return country.isLoading() ? null : flown;
   });
 }

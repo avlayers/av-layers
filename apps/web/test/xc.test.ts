@@ -50,12 +50,29 @@ describe('XC reach layer and picker', () => {
     }
 
     await go('xc-shape:triangle');
+    await go('xc-win:hour');
     await go('xc-win:day');
     await go('xc-polar:pg-comp');
-    expect(S.xc).toEqual({ shape: 'triangle', window: 'day', polar: 'pg-comp' });
+    expect(S.xc).toEqual({ shape: 'triangle', window: 'day', polar: 'pg-comp', hatches: true, start: 'day' });
     expect(textOf('.key-source')).toContain('Δ Day · Comp');
     expect(textOf('.key-source')).toContain('Hazard');
     expect(document.querySelector('.key')?.getAttribute('aria-label')).toContain('hazard areas');
+
+    /* Toggling hazard hatching hides visual legend swatch while keeping safety readouts active */
+    await go('xc-haz');
+    expect(S.xc.hatches).toBe(false);
+    expect(textOf('.key-source')).not.toContain('Hazard');
+    expect(document.querySelector('.key')?.getAttribute('aria-label')).not.toContain('hazard areas');
+    await go('xc-haz');
+    expect(S.xc.hatches).toBe(true);
+
+    /* Hour mode shows Night in legend on dark solar frames */
+    await go('xc-win:hour');
+    S.t = 2;
+    await settle();
+    expect(textOf('.key-source')).toContain('Δ Night · Comp');
+    S.t = 12;
+    await go('xc-win:day');
 
     /* Day mode xcHour stays anchored to midday, clamps only within the same solar & calendar day at 12:00+ solar, and never leaks across days */
     S.t = 6;
@@ -105,10 +122,13 @@ describe('XC reach layer and picker', () => {
       setItem: (k: string, v: string) => void map.set(k, v),
       removeItem: (k: string) => void map.delete(k)
     };
+    await go('xc-haz');
+    await go('xc-start:hour');
     save(mem);
-    S.xc = { shape: 'open', window: 'hour', polar: 'pg-sport' };
+    S.xc = { shape: 'open', window: 'hour', polar: 'pg-sport', hatches: true, start: 'day' };
     restore(mem, { language: 'en-US', zone: 'Europe/Vienna', now: Date.now() });
-    expect(S.xc).toEqual({ shape: 'triangle', window: 'day', polar: 'pg-comp' });
+    expect(S.xc).toEqual({ shape: 'triangle', window: 'day', polar: 'pg-comp', hatches: false, start: 'hour' });
+    S.xc = { ...S.xc, hatches: true, start: 'day' };
 
     /* None toggle clears coloured layer cleanly */
     await go('layer:call');
@@ -184,7 +204,7 @@ describe('XC reach layer and picker', () => {
     S.map.numbers = true;
     await settle();
     const markTexts = [...document.querySelectorAll('.mark-pin')].map(el => el.getAttribute('aria-label') ?? '');
-    expect(markTexts.some(label => label.includes('XC reach hazard') && !label.includes('hazard km'))).toBe(true);
+    expect(markTexts.some(label => /XC reach (?:day )?hazard/.test(label) && !label.includes('hazard km'))).toBe(true);
   });
 
   it('keeps 3D tintOver().key referentially stable for non-XC layers and releases XC hazard on deactivation', async () => {

@@ -1,13 +1,7 @@
-/**
- * Barrier-safe Float32 space-time reach solver (`solveXcGrid`):
- * - Uses `ddaGridSegment` along every advection ray and triangle leg so hazard walls, unavailable data, and high terrain crests
- *   cannot be jumped over at hourly steps.
- * - Uses fractional bilinear upwind continuation so sub-cell steps on coarse grids never self-loop inside a single clear cell.
- * - Transforms geographic displacements through `getLatticeMetricBasis` for projected and rotated grids (`HRDPS`, `RRFS`, `WRF`).
- */
+/** Barrier-safe Float32 space-time reach solver (`solveXcOpenGrid`) over `ddaGridSegment` and `getLatticeMetricBasis`. */
 import { ddaGridSegment, lonNear } from '@av/contracts/geometry';
 import { getLatticeMetricBasis, type GridMetricBasis, type XcLattice } from './lattice.ts';
-import { aloftWindCeilingMps, effectiveXcAirspeedMps, wingFromSpeedKmh, type XcWingPolar } from './polar.ts';
+import { aloftWindCeilingMps, effectiveXcAirspeedMps, maxTerminalGustMps, wingFromSpeedKmh, type XcWingPolar } from './polar.ts';
 import { solarDayIndex } from './solar-day.ts';
 
 const RAD = Math.PI / 180;
@@ -47,6 +41,7 @@ export const SOLVER_DDA_OPTS = { unwrappedX: true, pinchCorners: true } as const
 
 interface Continuation {
   endAltM: number;
+  lastSafeM: number;
   readonly cells: Int32Array;
   readonly weights: Float64Array;
   count: number;
@@ -97,29 +92,55 @@ function continuationM(dpNext: Float32Array, at: Continuation, m: number): numbe
   return origin + (1 - at.originWeight) * (sum / at.otherWeight);
 }
 
-/** Return null on a clear ray, otherwise the distance to the last land beyond the origin. */
+interface RayEnv {
+  readonly grid: { readonly width: number; readonly height: number; readonly wrapLongitude: boolean };
+  readonly C: number;
+  readonly cov: Uint8Array;
+  readonly land: Uint8Array;
+  readonly crestM: Float32Array;
+  readonly ceilM: Float32Array;
+  readonly clMps: Float32Array;
+  readonly haz: Uint8Array;
+  readonly unav: Uint8Array;
+  readonly termBlk: Uint8Array | undefined;
+  readonly cOff: number;
+  readonly nOff: number;
+  readonly airCapM: Float32Array | undefined;
+  readonly slopM: number;
+  readonly gr: number;
+}
+
+/** Return null on a clear ray, otherwise the distance to the last terminal-safe land beyond the origin. */
 function traceAdvectionRay(
-  grid: { readonly width: number; readonly height: number; readonly wrapLongitude: boolean },
-  orig: number, x0: number, y0: number, fx1: number, fy1: number, totM: number,
-  alt0: number, sinkPerM: number, gs: number, minClr: number,
-  cov: Uint8Array, land: Uint8Array, crestM: Float32Array, ceilM: Float32Array, clMps: Float32Array,
-  haz: Uint8Array, unav: Uint8Array, cOff: number, nOff: number, glideOnly = false, requireLandEnd = false, at?: Continuation
+  env: RayEnv, orig: number, x0: number, y0: number, fx1: number, fy1: number,
+  totM: number, alt0: number, sinkPerM: number, gs: number, minClr: number,
+  glideOnly = false, requireLandEnd = false, at?: Continuation
 ): number | null {
   if (totM <= 1) return null;
-  const C = grid.width;
-  let lastLandOtherM = 0, endIdx = orig, altM = alt0, rem = totM;
+  const { grid, C, cov, land, crestM, ceilM, clMps, haz, unav, termBlk, cOff, nOff, airCapM, slopM, gr } = env;
+  const hasAir = airCapM !== undefined;
+  let lastLandOtherM = 0, endIdx = orig, altM = alt0, rem = totM, waterM = 0;
   const clear = ddaGridSegment(grid, x0, y0, fx1, fy1, 0, totM, (col, row, sM, eM) => {
     if (col < 0 || row < 0) return false;
     const idx = row * C + col, seg = eM - sM, req = crestM[idx]! + minClr;
+    if (hasAir && altM > airCapM[idx]!) altM = airCapM[idx]!;
     if (idx !== orig && (!cov[idx] || haz[cOff + idx] || unav[cOff + idx] || haz[nOff + idx] || unav[nOff + idx] || altM < req)) return false;
     endIdx = idx;
     if (seg <= 1e-3) return true;
-    const fc = cOff + idx, cl = glideOnly ? 0 : clMps[fc]!, ceil = ceilM[fc]!;
+    const isLand = land[idx] === 1;
+    if (isLand) {
+      if (waterM > 0) waterM = 0;
+    } else if (idx !== orig) {
+      waterM += seg;
+      if (waterM - slopM > Math.min(15_000, Math.max(0, altM - 150) * gr * 0.7)) return false;
+    }
+    const fc = cOff + idx, landOk = isLand && !termBlk?.[fc] && !termBlk?.[nOff + idx];
+    const cl = glideOnly || !isLand ? 0 : clMps[fc]!, ceil = ceilM[fc]!;
     if (!(cl > 0.15 && Number.isFinite(ceil) && ceil >= req)) {
       if (sinkPerM > 0) {
         const take = Math.min(seg, rem, Math.max(0, (altM - req) / sinkPerM));
         altM -= take * sinkPerM; rem -= take;
-        if (idx !== orig && land[idx] && take > 1) lastLandOtherM = sM + take;
+        if (idx !== orig && landOk && take > 1) lastLandOtherM = sM + take;
         return !(take + 1e-3 < seg) && (rem > 1e-3 || eM >= totM - 1e-3);
       }
     } else {
@@ -132,163 +153,122 @@ function traceAdvectionRay(
       }
       const take = Math.min(seg, rem);
       rem -= take;
-      if (idx !== orig && land[idx] && take > 1) lastLandOtherM = sM + take;
+      if (idx !== orig && landOk && take > 1) lastLandOtherM = sM + take;
       return !(take + 1e-3 < seg);
     }
-    if (idx !== orig && land[idx]) lastLandOtherM = eM;
+    if (idx !== orig && landOk) lastLandOtherM = eM;
     return true;
   }, SOLVER_DDA_OPTS);
 
-  if (at) at.endAltM = altM;
-  return clear && (!requireLandEnd || land[endIdx] === 1) ? null : lastLandOtherM;
+  if (at) { at.endAltM = altM; at.lastSafeM = lastLandOtherM; }
+  return clear && (!requireLandEnd || (land[endIdx] === 1 && !termBlk?.[cOff + endIdx] && !termBlk?.[nOff + endIdx])) ? null : lastLandOtherM;
 }
 
-function stepOpenReachSubframe(
-  lattice: XcLattice,
-  basis: GridMetricBasis,
-  polar: XcWingPolar,
-  vAirField: Float32Array,
-  f: number,
-  subDt: number,
-  contFOff: number,
-  dpNext: Float32Array,
-  dpCur: Float32Array,
-  cellPassableNext: Uint8Array,
-  at: Continuation,
-  checkpoint?: () => void
+function stepSubframe(
+  lattice: XcLattice, basis: GridMetricBasis, polar: XcWingPolar, vAir: Float32Array, termBlk: Uint8Array | undefined,
+  f: number, subDt: number, contFOff: number, dpNext: Float32Array, dpCur: Float32Array, okNext: Uint8Array, at: Continuation, checkpoint?: () => void
 ): void {
   const {
     columns: C, rows: R, frames, covered, land, hazard, unavailable, daylight,
-    ceilingM, climbMps, crestM, groundM, windU, windV, dxM, dyM, wrapLongitude
+    ceilingM, climbMps, crestM, groundM, windU, windV, dxM, dyM, wrapLongitude: wrap, airCapM
   } = lattice;
-  const cells = C * R, F = frames.length;
-  const curFOff = f * cells, nextFOff = (f + 1 < F ? f + 1 : f) * cells;
-  const trimAirMps = polar.trimSpeedKmh / 3.6, trimSinkMps = polar.trimSinkMps;
-  const minCellStepM = Math.min(dxM, dyM) * 0.72;
-  const gridSpec = { width: C, height: R, wrapLongitude };
+  const cells = C * R, F = frames.length, cOff = f * cells, nOff = (f + 1 < F ? f + 1 : f) * cells;
+  const trimAir = polar.trimSpeedKmh / 3.6, trimSink = polar.trimSinkMps, minClr = polar.minClearanceM, gr = polar.glideRatio;
+  const minStepM = Math.min(dxM, dyM) * 0.72, slopM = 0.55 * Math.hypot(dxM, dyM);
+  const env: RayEnv = {
+    grid: { width: C, height: R, wrapLongitude: wrap }, C, cov: covered, land, crestM,
+    ceilM: ceilingM, clMps: climbMps, haz: hazard, unav: unavailable, termBlk, cOff, nOff, airCapM, slopM, gr
+  };
   const { dFxEast, dFyEast, dFxNorth, dFyNorth } = basis;
+  const safeEnd = (idx: number): boolean => land[idx] === 1 && !termBlk?.[cOff + idx] && !termBlk?.[nOff + idx];
 
-  for (let cell = 0; cell < cells; cell++) {
-    const fcCur = curFOff + cell, fcNext = nextFOff + cell;
-    cellPassableNext[cell] = covered[cell] && !hazard[fcCur] && !unavailable[fcCur] && !hazard[fcNext] && !unavailable[fcNext] ? 1 : 0;
+  for (let i = 0; i < cells; i++) {
+    const fc0 = cOff + i, fc1 = nOff + i;
+    okNext[i] = covered[i] && !hazard[fc0] && !unavailable[fc0] && !hazard[fc1] && !unavailable[fc1] ? 1 : 0;
   }
 
   dpCur.fill(0);
   for (let cell = 0; cell < cells; cell++) {
     if (!(cell & 255)) checkpoint?.();
-    const fc = curFOff + cell;
-    if (!covered[cell] || hazard[fc] || unavailable[fc] || !daylight[fc]) continue;
-    // Trailing-interval hazards (`(t_f, t_{f+1}]` stored on `f + 1`) apply throughout `[t_f, t_{f+1}]`
-    if (f + 1 < F && (hazard[nextFOff + cell] || unavailable[nextFOff + cell])) continue;
+    const fc = cOff + cell;
+    if (!covered[cell] || !land[cell] || hazard[fc] || unavailable[fc] || !daylight[fc]) continue;
+    if (f + 1 < F && (hazard[nOff + cell] || unavailable[nOff + cell])) continue;
 
-    const r = (cell / C) | 0, c = cell - r * C;
-    const ceil = ceilingM[fc]!, crest = crestM[cell]!;
+    const r = (cell / C) | 0, c = cell - r * C, ceil = ceilingM[fc]!, crest = crestM[cell]!;
     if (!Number.isFinite(ceil) || ceil - crest < 150) continue;
-    const wu = windU[fc]!, wv = windV[fc]!;
-    const refTerrainM = Math.max(groundM[cell]!, crest);
-    const workM = Math.max(0, ceil - refTerrainM - 150);
-    const vAirXc = vAirField[fc]!;
-    const cellBase = cell * DIRS;
+    const wu = windU[fc]!, wv = windV[fc]!, workM = Math.max(0, ceil - Math.max(groundM[cell]!, crest) - 150);
+    const va = vAir[fc]!, cBase = cell * DIRS;
     const fxE = dFxEast[cell]!, fyE = dFyEast[cell]!, fxN = dFxNorth[cell]!, fyN = dFyNorth[cell]!;
 
-    if (vAirXc > 0) {
-      const rawBonusM = land[cell] && workM > 350 ? Math.min(8000, (workM - 350) * polar.glideRatio * 0.45) : 0;
+    if (va > 0) {
+      const bonusM = land[cell] && workM > 350 ? Math.min(8000, (workM - 350) * gr * 0.45) : 0;
       for (let k = 0; k < HEADINGS; k++) {
-        const rawDx = (vAirXc * DIR_UX[k * 2]! + wu) * subDt;
-        const rawDy = (vAirXc * DIR_UY[k * 2]! + wv) * subDt;
-        const totalM = Math.hypot(rawDx, rawDy);
-        if (totalM < 100) continue;
-        const gsK = totalM / subDt;
-        const glideGsK = Math.max(1.5, Math.hypot(trimAirMps * DIR_UX[k * 2]! + wu, trimAirMps * DIR_UY[k * 2]! + wv));
-        const sinkPerM = trimSinkMps / glideGsK;
-        const dfx = rawDx * fxE + rawDy * fxN;
-        const dfy = rawDx * fyE + rawDy * fyN;
-        const targetFx = c + dfx, targetFy = r + dfy;
+        const hx = DIR_UX[k * 2]!, hy = DIR_UY[k * 2]!;
+        const rDx = (va * hx + wu) * subDt, rDy = (va * hy + wv) * subDt, totM = Math.hypot(rDx, rDy);
+        if (totM < 100) continue;
+        const sink = trimSink / Math.max(1.5, Math.hypot(trimAir * hx + wu, trimAir * hy + wv));
+        const tFx = c + rDx * fxE + rDy * fxN, tFy = r + rDx * fyE + rDy * fyN;
+        const stopM = traceAdvectionRay(env, cell, c, r, tFx, tFy, totM, ceil, sink, totM / subDt, minClr, false, false, at);
+        if (stopM !== null && stopM < minStepM) continue;
+        const frac = stopM === null ? 1 : stopM / totM;
+        const dx = Math.fround(rDx * frac), dy = Math.fround(rDy * frac), eFx = Math.fround(tFx), eFy = Math.fround(tFy);
+        const canCont = stopM === null && prepareContinuation(at, okNext, vAir, contFOff, crestM, at.endAltM, minClr, C, R, wrap, cell, eFx, eFy);
 
-        const stoppedM = traceAdvectionRay(
-          gridSpec, cell, c, r, targetFx, targetFy, totalM,
-          ceil, sinkPerM, gsK, polar.minClearanceM,
-          covered, land, crestM, ceilingM, climbMps, hazard, unavailable, curFOff, nextFOff, false, false, at
-        );
-
-        if (stoppedM !== null && stoppedM < minCellStepM) continue;
-        const frac = stoppedM === null ? 1 : stoppedM / totalM;
-        // The reach recurrence uses Float32 displacements and endpoints.
-        const dx = Math.fround(rawDx * frac), dy = Math.fround(rawDy * frac);
-        const endFx = Math.fround(targetFx), endFy = Math.fround(targetFy);
-        const canContinue = stoppedM === null && prepareContinuation(
-          at, cellPassableNext, vAirField, contFOff, crestM, at.endAltM, polar.minClearanceM, C, R, wrapLongitude, cell, endFx, endFy
-        );
-
-        // Each of the 16 directions takes the max of its three nearest headings.
-        // On odd directions the tie goes clockwise, so heading k serves offsets −3 through +2.
-        let dest = -1, stepOk = false, canBonus = false;
-        for (let offset = -3; offset <= 2; offset++) {
-          const m = (k * 2 + offset + DIRS) % DIRS, ux = DIR_UX[m]!, uy = DIR_UY[m]!;
-          const stepGain = dx * ux + dy * uy;
-          if (stepGain <= 0) continue;
-          let total = stepGain;
-          if (stoppedM === null) {
-            const cont = canContinue ? continuationM(dpNext, at, m) : 0;
-            if (cont > 0) total += cont;
+        let dest = -1, rawOk = false, stepOk = false, canBonus = false;
+        for (let off = -3; off <= 2; off++) {
+          const m = (k * 2 + off + DIRS) % DIRS, ux = DIR_UX[m]!, uy = DIR_UY[m]!, gain = dx * ux + dy * uy;
+          if (gain <= 0) continue;
+          let tot = gain;
+          if (stopM === null) {
+            const cont = canCont ? continuationM(dpNext, at, m) : 0;
+            if (cont > 0) tot += cont;
             else {
               if (dest < 0) {
-                stepNeighbors(c, r, endFx, endFy, C, R, wrapLongitude);
+                stepNeighbors(c, r, eFx, eFy, C, R, wrap);
                 dest = STEP_NB[0]!;
                 const fwd = STEP_NB[1]!;
-                stepOk = Boolean(dest !== cell && land[dest]) || (fwd !== cell && land[fwd] === 1 && cellPassableNext[fwd] === 1 && at.endAltM - crestM[fwd]! >= polar.minClearanceM);
-                canBonus = stepOk && rawBonusM > 100 && climbMps[curFOff + dest]! > 0.15;
+                const fwdOk = fwd !== cell && land[fwd] === 1 && okNext[fwd] === 1 && at.endAltM - crestM[fwd]! >= minClr;
+                rawOk = (dest !== cell && land[dest] === 1) || fwdOk;
+                const endC = dest !== cell && land[dest] === 1 ? dest : fwd;
+                stepOk = rawOk && !termBlk?.[cOff + endC] && !termBlk?.[nOff + endC];
+                canBonus = stepOk && bonusM > 100 && climbMps[cOff + dest]! > 0.15;
               }
-              if (!stepOk) continue;
-              if (canBonus) {
-                const bEast = rawBonusM * ux, bNorth = rawBonusM * uy;
-                const bFx1 = endFx + bEast * fxE + bNorth * fxN;
-                const bFy1 = endFy + bEast * fyE + bNorth * fyN;
-                const bGs = Math.max(1.5, Math.hypot(trimAirMps * ux + wu, trimAirMps * uy + wv));
-                total += traceAdvectionRay(
-                  gridSpec, dest, endFx, endFy, bFx1, bFy1, rawBonusM,
-                  at.endAltM, trimSinkMps / bGs, bGs, 150,
-                  covered, land, crestM, ceilingM, climbMps, hazard, unavailable, curFOff, nextFOff, true, true
-                ) ?? rawBonusM;
+              if (!stepOk) {
+                if (!rawOk || at.lastSafeM < minStepM) continue;
+                tot = gain * (at.lastSafeM / totM);
+              } else if (canBonus) {
+                const bE = bonusM * ux, bN = bonusM * uy, bGs = Math.max(1.5, Math.hypot(trimAir * ux + wu, trimAir * uy + wv));
+                tot += traceAdvectionRay(env, dest, eFx, eFy, eFx + bE * fxE + bN * fxN, eFy + bE * fyE + bN * fyN, bonusM, at.endAltM, trimSink / bGs, bGs, 150, true, true) ?? bonusM;
               }
             }
           }
-          if (total > dpCur[cellBase + m]!) dpCur[cellBase + m] = total;
+          if (tot > dpCur[cBase + m]!) dpCur[cBase + m] = tot;
         }
       }
       continue;
     }
 
     if (workM <= 0) continue;
-    const glideSec = Math.min(subDt, workM / trimSinkMps), isLand = land[cell] === 1;
+    const gSec = Math.min(subDt, workM / trimSink);
     for (let m = 0; m < DIRS; m++) {
       const ux = DIR_UX[m]!, uy = DIR_UY[m]!;
-      const rawDx = (trimAirMps * ux + wu) * glideSec, rawDy = (trimAirMps * uy + wv) * glideSec;
-      const gain = rawDx * ux + rawDy * uy;
-      const totalM = Math.hypot(rawDx, rawDy);
-      if (gain <= 0 || totalM < minCellStepM) continue;
-      const dfx = rawDx * fxE + rawDy * fxN, dfy = rawDx * fyE + rawDy * fyN;
-      const targetFx = c + dfx, targetFy = r + dfy;
-      const sinkPerM = (trimSinkMps * glideSec) / totalM;
-      const stoppedM = traceAdvectionRay(
-        gridSpec, cell, c, r, targetFx, targetFy, totalM,
-        ceil, sinkPerM, totalM / Math.max(1, glideSec), 150,
-        covered, land, crestM, ceilingM, climbMps, hazard, unavailable, curFOff, nextFOff, true
-      );
-      if (stoppedM !== null) continue;
-      stepNeighbors(c, r, targetFx, targetFy, C, R, wrapLongitude);
-      const dest = STEP_NB[0]!, fwdIdx = STEP_NB[1]!;
-      if (dest === cell && (fwdIdx === cell || !cellPassableNext[fwdIdx] || !land[fwdIdx] || ceil - crestM[fwdIdx]! < 150)) continue;
-      const landDest = dest === cell ? fwdIdx : dest;
-      let best = isLand && land[landDest] ? gain : 0;
-      const endGlideAlt = ceil - glideSec * trimSinkMps;
-      if (workM >= 600 && climbMps[contFOff + landDest]! > 0.25 && endGlideAlt - Math.max(groundM[landDest]!, crestM[landDest]!) >= polar.minClearanceM) {
-        if (prepareContinuation(at, cellPassableNext, vAirField, contFOff, crestM, endGlideAlt, 150, C, R, wrapLongitude, cell, targetFx, targetFy)) {
+      const rDx = (trimAir * ux + wu) * gSec, rDy = (trimAir * uy + wv) * gSec, gain = rDx * ux + rDy * uy, totM = Math.hypot(rDx, rDy);
+      if (gain <= 0 || totM < minStepM) continue;
+      const tFx = c + rDx * fxE + rDy * fxN, tFy = r + rDx * fyE + rDy * fyN;
+      if (traceAdvectionRay(env, cell, c, r, tFx, tFy, totM, ceil, (trimSink * gSec) / totM, totM / Math.max(1, gSec), 150, true) !== null) continue;
+      stepNeighbors(c, r, tFx, tFy, C, R, wrap);
+      const dest = STEP_NB[0]!, fwd = STEP_NB[1]!;
+      if (dest === cell && (fwd === cell || !okNext[fwd] || !land[fwd] || ceil - crestM[fwd]! < 150)) continue;
+      const lDest = dest === cell ? fwd : dest;
+      let best = safeEnd(lDest) ? gain : 0;
+      const endAlt = ceil - gSec * trimSink;
+      if (workM >= 600 && climbMps[contFOff + lDest]! > 0.25 && endAlt - Math.max(groundM[lDest]!, crestM[lDest]!) >= minClr) {
+        if (prepareContinuation(at, okNext, vAir, contFOff, crestM, endAlt, 150, C, R, wrap, cell, tFx, tFy)) {
           const cont = continuationM(dpNext, at, m);
           if (cont > 0) best = gain + cont;
         }
       }
-      dpCur[cellBase + m] = best;
+      dpCur[cBase + m] = best;
     }
   }
   dpNext.set(dpCur);
@@ -303,15 +283,17 @@ export interface SolveXcGridOptions {
   readonly allowWindHazard?: boolean;
 }
 
-interface OpenReachFrameContext {
+export interface OpenReachFrameContext {
   readonly lattice: XcLattice;
   readonly basis: GridMetricBasis;
   readonly maxLatticeVAir: number;
   readonly maxWindMps: number;
+  readonly maxCircuitGsMps: number;
   readonly vAirField: Float32Array;
   readonly frameDtSec: Float32Array;
   readonly dpNext: Float32Array;
   readonly dayIds: Int32Array;
+  readonly termBlocked?: Uint8Array;
 }
 
 /**
@@ -319,18 +301,19 @@ interface OpenReachFrameContext {
  * leg evaluation, archive `xc/v1` tiles, and `/route-estimate` diagnostics.
  */
 export function isHardHazard(
-  lattice: Pick<XcLattice, 'hazard' | 'windOnlyHazard' | 'windU' | 'windV'>,
+  lattice: Pick<XcLattice, 'hazard' | 'windOnlyHazard' | 'windLayerQ' | 'windTermQ' | 'windU' | 'windV'>,
   fc: number,
   polar: XcWingPolar,
-  allowWindHazard = false
+  allowWindHazard = false,
+  terminal = false
 ): boolean {
   const ceil = aloftWindCeilingMps(polar);
   const wu = lattice.windU[fc]!, wv = lattice.windV[fc]!;
   const speedSq = wu * wu + wv * wv;
-  if (speedSq > ceil * ceil) return true;
+  if (speedSq > ceil * ceil || (lattice.windLayerQ?.[fc] ?? 0) * 0.25 > ceil) return true;
   if (!lattice.hazard[fc]) return false;
-  if (!allowWindHazard || !Number.isFinite(speedSq)) return true;
-  return !lattice.windOnlyHazard?.[fc];
+  if (!allowWindHazard || !Number.isFinite(speedSq) || !lattice.windOnlyHazard?.[fc]) return true;
+  return terminal && (lattice.windTermQ?.[fc] ?? 0) * 0.25 > maxTerminalGustMps(polar);
 }
 
 /** Apply this wing's airspace and hazard limits without mutating the shared source arrays. @public */
@@ -345,26 +328,27 @@ export function prepareSolvedLattice(raw: XcLattice, polar: XcWingPolar, opts?: 
       haz[i] = h;
     }
   }
-  let cov = raw.covered, ceil = raw.ceilingM, crest = raw.crestM;
+  let cov = raw.covered, ceil = raw.ceilingM, crest = raw.crestM, airCap: Float32Array | undefined;
   if (triC !== undefined && opts?.triangleCellCrestM !== undefined && opts.triangleCellCrestM < raw.crestM[triC]!) {
     crest = raw.crestM.slice(); crest[triC] = opts.triangleCellCrestM;
   }
   if (raw.airspace && cells > 0) {
-    cov = raw.covered.slice(); ceil = raw.ceilingM.slice();
+    cov = raw.covered.slice(); ceil = raw.ceilingM.slice(); airCap = new Float32Array(cells).fill(Infinity);
     for (let c = 0; c < cells; c++) {
       if (!(c & 255)) opts?.checkpoint?.();
       if (!cov[c]) continue;
       const cRef = crest[c]!, gRef = Number.isFinite(raw.groundM[c]!) ? raw.groundM[c]! : cRef;
       const cap = c === triC && opts?.triangleCellAirMaxM !== undefined
         ? opts.triangleCellAirMaxM : raw.airspace.maxAltitudeM(raw.lats[c]!, raw.lons[c]!, gRef);
+      airCap[c] = cap;
       if (cap < cRef + polar.minClearanceM) cov[c] = 0;
       else if (Number.isFinite(cap)) {
         for (let f = 0; f < F; f++) if (ceil[f * cells + c]! > cap) ceil[f * cells + c] = cap;
       }
     }
   }
-  return haz === raw.hazard && cov === raw.covered && ceil === raw.ceilingM && crest === raw.crestM
-    ? raw : { ...raw, hazard: haz, covered: cov, ceilingM: ceil, crestM: crest };
+  return haz === raw.hazard && cov === raw.covered && ceil === raw.ceilingM && crest === raw.crestM && !airCap
+    ? raw : { ...raw, hazard: haz, covered: cov, ceilingM: ceil, crestM: crest, ...(airCap ? { airCapM: airCap } : {}) };
 }
 
 /** Solve wind-advected, hazard-vetoed, terrain-clearing Open reach across all frames of `rawLattice` (with optional per-cell triangle hook). */
@@ -375,8 +359,8 @@ export function solveXcOpenGrid(
   evalTriangle?: (ctx: OpenReachFrameContext, f: number, cell: number, openMaxM: number) => number
 ): SolvedXcFields {
   // Two direction buffers, daily fields, longitude and passability, plus the optional launch and airspace copies.
-  const staticBytes = 8 * DIRS + 12 + 8 + 1 + 4 + (rawLattice.airspace ? 1 : 0);
-  const frameBytes = 10 + 8 + 1 + (rawLattice.airspace ? 4 : 0);
+  const staticBytes = 8 * DIRS + 12 + 8 + 1 + 4 + (rawLattice.airspace ? 5 : 0);
+  const frameBytes = 10 + 8 + 1 + (options?.allowWindHazard && rawLattice.windTermQ ? 1 : 0) + (rawLattice.airspace ? 4 : 0);
   options?.onAllocateBytes?.(rawLattice.columns * rawLattice.rows * (staticBytes + rawLattice.frames.length * frameBytes)
     + 4 * rawLattice.frames.length + 48);
   const allowWindHazard = Boolean(options?.allowWindHazard);
@@ -397,21 +381,42 @@ export function solveXcOpenGrid(
   const normLons = Float64Array.from({ length: cells }, (_, i) => lonNear(lons[i]!, 0));
   const dayIds = new Int32Array(F * cells);
   const vAirField = new Float32Array(F * cells);
-  let maxLatticeVAir = 0.1, maxWindSq = 0;
+  let maxLatticeVAir = 0.1, maxWindSq = 0, hasThermalGap = false;
+  let minWu = Infinity, maxWu = -Infinity, minWv = Infinity, maxWv = -Infinity;
   for (let f = 0; f < F; f++) {
     const ms = frames[f]!.validMs, fOff = f * cells;
     for (let cell = 0; cell < cells; cell++) {
       const fc = fOff + cell;
       dayIds[fc] = solarDayIndex(normLons[cell]!, ms);
       if (!covered[cell] || hazard[fc] || unavailable[fc] || !daylight[fc]) continue;
-      const cl = climbMps[fc]!;
-      if (cl > 0.12 && ceilingM[fc]! - crestM[cell]! >= polar.minClearanceM) {
-        const va = effectiveXcAirspeedMps(polar, cl);
-        vAirField[fc] = va;
-        if (va > maxLatticeVAir) maxLatticeVAir = va;
-        if (evalTriangle) maxWindSq = Math.max(maxWindSq, lattice.windU[fc]! ** 2 + lattice.windV[fc]! ** 2);
+      if (land[cell]) {
+        if (evalTriangle) {
+          const wu = lattice.windU[fc]!, wv = lattice.windV[fc]!;
+          if (wu < minWu) minWu = wu;
+          if (wu > maxWu) maxWu = wu;
+          if (wv < minWv) minWv = wv;
+          if (wv > maxWv) maxWv = wv;
+        }
+        const cl = climbMps[fc]!;
+        if (cl > 0.12 && ceilingM[fc]! - crestM[cell]! >= polar.minClearanceM) {
+          const va = effectiveXcAirspeedMps(polar, cl);
+          vAirField[fc] = va;
+          if (va > maxLatticeVAir) maxLatticeVAir = va;
+          if (evalTriangle) maxWindSq = Math.max(maxWindSq, lattice.windU[fc]! ** 2 + lattice.windV[fc]! ** 2);
+        } else if (evalTriangle) {
+          hasThermalGap = true;
+        }
       }
     }
+  }
+  const windSpreadMps = minWu <= maxWu ? 0.5 * Math.hypot(maxWu - minWu, maxWv - minWv) : 0;
+  const maxCircuitGsMps = (hasThermalGap ? Math.max(maxLatticeVAir, polar.trimSpeedKmh / 3.6) : maxLatticeVAir) + windSpreadMps;
+
+  let termBlocked: Uint8Array | undefined;
+  if (allowWindHazard && rawLattice.windOnlyHazard && rawLattice.windTermQ) {
+    termBlocked = Uint8Array.from({ length: F * cells }, (_, fc) =>
+      isHardHazard(rawLattice, fc, polar, true, true) ? 1 : 0
+    );
   }
 
   const dpNext = new Float32Array(cells * DIRS);
@@ -419,9 +424,12 @@ export function solveXcOpenGrid(
   const cellPassableNext = new Uint8Array(cells);
   const at: Continuation = {
     cells: new Int32Array(4), weights: new Float64Array(4),
-    endAltM: 0, count: 0, origin: -1, originWeight: 0, otherWeight: 0
+    endAltM: 0, lastSafeM: 0, count: 0, origin: -1, originWeight: 0, otherWeight: 0
   };
-  const ctx: OpenReachFrameContext = { lattice, basis, maxLatticeVAir, maxWindMps: Math.sqrt(maxWindSq), vAirField, frameDtSec, dpNext, dayIds };
+  const ctx: OpenReachFrameContext = {
+    lattice, basis, maxLatticeVAir, maxWindMps: Math.sqrt(maxWindSq), maxCircuitGsMps,
+    vAirField, frameDtSec, dpNext, dayIds, ...(termBlocked ? { termBlocked } : {})
+  };
 
   for (let f = F - 1; f >= 0; f--) {
     options?.checkpoint?.();
@@ -439,12 +447,13 @@ export function solveXcOpenGrid(
     const subSteps = dtSec >= 5400 ? 2 : 1, subDt = dtSec / subSteps;
     for (let sub = subSteps - 1; sub >= 0; sub--) {
       const contFOff = sub === subSteps - 1 ? nextFOff : curFOff;
-      stepOpenReachSubframe(lattice, basis, polar, vAirField, f, subDt, contFOff, dpNext, dpCur, cellPassableNext, at, options?.checkpoint);
+      stepSubframe(lattice, basis, polar, vAirField, termBlocked, f, subDt, contFOff, dpNext, dpCur, cellPassableNext, at, options?.checkpoint);
     }
 
     for (let cell = 0; cell < cells; cell++) {
       const fc = curFOff + cell;
       if (!covered[cell] || !land[cell] || hazard[fc] || unavailable[fc] || !daylight[fc]) continue;
+      if (termBlocked?.[fc] || (f + 1 < F && termBlocked?.[nextFOff + cell])) continue;
       if (!Number.isFinite(ceilingM[fc]!) || ceilingM[fc]! - crestM[cell]! < 150) continue;
       const cellBase = cell * DIRS;
       let maxD = 0, bestM = -1;

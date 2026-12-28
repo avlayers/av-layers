@@ -54,8 +54,9 @@ reads the wind at launch height, calls it a no-go.
 - **Launch fit.** ParaglidingEarth and OpenStreetMap launches with their wind
   sectors drawn round the forecast wind.
 - **Any point.** Windgram, Sounding, Meteogram and Models.
-- **XC.** [Reach](../science.md#xc-reach) by hour or day, open or triangle, and
-  suggested FAI, flat, out-and-return and open tasks.
+- **XC.** [Reach](../science.md#xc-reach) by day or hour, open or triangle, for
+  three paraglider classes and hang gliders, plus suggested XContest tasks (FAI,
+  flat, out-and-return and open) with FAI sectors.
 - **Routes.** The forecast at arrival along up to 30 turnpoints, or a wave
   section at one hour. Export `.xctsk`, `.cup`, `.gpx`, `.kml` or an XCTrack QR.
 - **Terrain.** 3D view, glide reach, [ridge lift](../science.md#ridge-lift).

@@ -6,7 +6,8 @@ import {
   CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_TIER_SHIFT, encodeLift, encodeOverviewMode, FIELD_ENCODINGS, FIELD_TILE_SIZE, fieldLayout, LIFT_OVERVIEW_TILE_SIZE,
   overviewChunkId, overviewMode, OVERVIEW_TERRAIN_ENCODING, OVERVIEW_TERRAIN_FIELD, toBytePlanes, WIND_LIFT_MODE, WIND_OVERVIEW_CELLS, WIND_SPEED_SCALE, windOverviewLayout
 } from '@av/contracts/wind-data';
-import { buildMapDataXcLattice, captureRouteFrames, type MapDataChunkProvider, type XcLattice } from './lattice.ts';
+import { captureRouteFrames } from './capture-route.ts';
+import { buildMapDataXcLattice, type MapDataChunkProvider, type XcLattice } from './lattice.ts';
 import { routeInputs, ROUTE_FIELDS, WIND_500M_AGL_MODE, writeRouteCell } from './route-inputs.ts';
 import { suggestXcRoutes } from './task-optimizer.ts';
 

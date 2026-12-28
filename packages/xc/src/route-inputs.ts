@@ -45,24 +45,6 @@ const PRESENT = 128, MISSING = 4, EDGE = 8;
 const TERRAIN = 9, SCALARS = 12;
 const WSTAR = 17, PRECIP = 26, CAPE = 30, NATIVE = 34, INTERIOR = 52;
 
-function writeScalar(view: DataView, at: number, code: number) {
-  view.setUint16(at, code, true);
-  view.setUint8(at + 2, code >>> 16);
-}
-
-export function routeTerrain(cellBytes: number, ground: Float32Array, crest: Float32Array, code: (cell: number) => number) {
-  const bytes = new Uint8Array(ground.length * cellBytes), view = new DataView(bytes.buffer);
-  for (let cell = 0; cell < ground.length; cell++) {
-    const pos = cell * cellBytes + TERRAIN;
-    if (cellBytes === ROUTE_CELL_BYTES) writeScalar(view, pos, code(cell));
-    else {
-      view.setFloat32(pos, ground[cell]!, true);
-      view.setFloat32(pos + 4, crest[cell]!, true);
-    }
-  }
-  return bytes;
-}
-
 function writeWind(view: DataView, at: number, [u, v, status]: Wind) {
   view.setInt16(at, Math.round(u * WIND_SPEED_SCALE), true);
   view.setInt16(at + 2, Math.round(v * WIND_SPEED_SCALE), true);
@@ -77,41 +59,9 @@ export function writeRouteCell(
   view.setUint8(pos, PRESENT | status | (missing ? MISSING : 0) | (edge ? EDGE : 0));
   view.setUint16(pos + 1, encodeLift(msl), true);
   view.setUint16(pos + 3, encodeLift(agl), true);
-  // Fine heights are integer metres. Their difference fits exactly, including -Infinity for no covered texel.
   view.setFloat32(pos + 5, maxGround, true);
   writeWind(view, pos + cellBytes - 10, mid);
   writeWind(view, pos + cellBytes - 5, top);
-}
-
-export function writeNativeScalar(view: DataView, cell: number, field: number, code: number) {
-  writeScalar(view, cell * ROUTE_CELL_BYTES + SCALARS + field * 3, code);
-}
-
-// Extrema are individual input codes. A fallback mean, however, requires the full double.
-function writeExtreme(view: DataView, at: number, layer: RouteField, sample: FootprintSample, value = sample.max) {
-  const { scale, offset } = FIELD_ENCODINGS[layer]!;
-  if (value !== null) view.setUint16(at, Math.round(value * scale) + offset, true);
-  view.setUint8(at + 2, sample.st | (value === null ? MISSING : 0));
-}
-
-export function writePooledScalars(view: DataView, cell: number, thermal: FootprintSample, precip: FootprintSample, cape: FootprintSample) {
-  const pos = cell * ROUTE_POOLED_BYTES;
-  view.setFloat64(pos + WSTAR, thermal.val ?? NaN, true);
-  view.setUint8(pos + WSTAR + 8, thermal.st | thermal.orFl);
-  writeExtreme(view, pos + PRECIP, 'precip-rate', precip);
-  view.setUint8(pos + PRECIP + 3, precip.storm);
-  writeExtreme(view, pos + CAPE, 'cape-jkg', cape);
-}
-
-export function writeHazards(view: DataView, cell: number, native: boolean, lcl: FootprintSample, star: FootprintSample, gust: FootprintSample) {
-  const at = cell * ROUTE_POOLED_BYTES + (native ? NATIVE : INTERIOR);
-  view.setFloat64(at, lcl.val ?? NaN, true);
-  writeExtreme(view, at + 8, 'surface-lcl-msl', lcl, lcl.min);
-  view.setUint8(at + 11, lcl.cFl);
-  view.setUint8(at + 12, lcl.orFl);
-  view.setUint8(at + 13, lcl.tier);
-  view.setUint8(at + 14, star.st | star.haz15 << STAR_HAZARD_SHIFT | (star.orFl & STAR_HAZARD_MISSING) | (star.noLift ? 128 : 0));
-  writeExtreme(view, at + 15, 'wind-gust-10m', gust);
 }
 
 function pooledInputs(view: DataView) {

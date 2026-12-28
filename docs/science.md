@@ -423,34 +423,45 @@ in each cell.
   from trim at 1.1 m/s of climb to 65 % of the way to full bar at 4.3 m/s, $s_g$
   with the square of the bar. `XC_POLAR_PRESETS` holds each wing's values;
   `pg-sport` is the default.
-- **Reach**: Open is the farthest of 16 directions before daylight ends. Closed is the longest equilateral triangle, legs of at least 1.5 km.
+- **Reach**: Open is the farthest of 16 directions before daylight ends,
+  gliding over land and up to 15 km across open water (`0.7 * L/D` above
+  150 m, without thermalling over water). Below-sea-level basins (`groundM <
+  -0.6 m`) classify as land. Closed evaluates 60° vertex triangles and
+  ridge-midpoint equilateral T-triangles with legs of at least 1.5 km,
+  bridging single-cell (`<= 7.5 km`) high-clearance non-thermal valley gaps.
   Thermalling needs 350 m between the crest and the ceiling.
 - **Blocked cells**: any star hard hazard, any storm bolt, rain >= 1 mm/h, gust
-  at the build's star hazard (50 km/h), 10 m gust >= 60 km/h, aloft wind
-  >= 60 km/h, or a cumulus or cloud-capped base under 350 m above the crest on a
-  [hilltop-bit](#cloud-base) cell. Missing inputs block too.
+  at the build's star hazard (50 km/h), 10 m gust >= 60 km/h, aloft BL layer
+  wind >= 60 km/h, or a cumulus or cloud-capped base under 350 m above the crest
+  on a [hilltop-bit](#cloud-base) cell. Missing inputs block too.
 - **Wind-hazard parity & aloft-wind ceiling** ([polar.ts](../packages/xc/src/polar.ts), [grid-solver.ts](../packages/xc/src/grid-solver.ts)):
   both stored reach (`xc/v1`) and `/route-estimate` evaluate hazards through
   `isHardHazard` with `allowWindHazard: true`. Wind-only model hazards outside
   the 21 km convective dilation radius (including 60–75 km/h aloft wind with
-  calm 10 m gusts) may be crossed only up to `1.5 ×` polar trim airspeed
-  (`54 / 58.5 / 63 / 75 km/h` for `pg-club` / `pg-sport` / `pg-comp` /
-  `hang-glider`); aloft winds strictly above `1.5 ×` trim speed (and 10 m gusts
-  >= 60 km/h) are always hard-vetoed. Convective means a storm bolt, rain
-  >= 1 mm/h, or rain >= 0.1 mm/h with CAPE >= 180 J/kg, missing CAPE or a star
-  hazard; the 21 km dilation spans the stars' 5 km rain and 15 km storm radii.
-  Suggestions rank wind-only hazard corridors lower and mark them with
-  `windAdvisory: true`.
+  calm 10 m gusts) may be crossed up to `1.5 ×` polar trim airspeed (`54 / 58.5 /
+  63 / 75 km/h` for `pg-club` / `pg-sport` / `pg-comp` / `hang-glider`, checked
+  against vector-mean BL wind and individual 500 m / lift-top layers everywhere
+  so directional shear never cancels, and against 10 m surface gusts at
+  terminal launch and goal landings while allowing aloft cruise overflight).
+  Aloft winds strictly above `1.5 ×` trim speed and 10 m gusts >= 60 km/h are
+  always hard-vetoed.
+  Convective means a storm bolt, rain >= 1 mm/h, or rain >= 0.1 mm/h with CAPE
+  >= 180 J/kg, missing CAPE or a star hazard; the 21 km dilation spans the
+  stars' 5 km rain and 15 km storm radii. Suggestions rank wind-only hazard
+  corridors lower and mark them with `windAdvisory: true`.
 - **Map hatching** (`XC_FRAME_HAZARD`) marks hard hazards only: daylight storm
-  bolts anywhere, and rain >= 4 mm/h, 10 m gust >= 60 km/h, or aloft wind
+  bolts anywhere, and rain >= 4 mm/h, 10 m gust >= 60 km/h, or aloft layer wind
   > 75 km/h within 50 km of a cell with at least 10 km of reach.
 - **Airspace**: no-go areas and control zones from the surface block a cell. A
   published free-flight sector opens a control zone to 30 m below the sector's
-  ceiling. Shelves above cap the ceiling.
+  ceiling. Shelves above cap the ceiling; conditional danger zones rank lower
+  and carry a `Danger` cue.
 - **Tasks** ([xc-route.ts](../packages/contracts/src/xc-route.ts)): up to
-  495 km. FAI triangles plan legs of at least 28.5 % (28 % scores) at 1.6
-  points/km, flat triangles 15 % at 1.4, out and return and open at 1.0. Tasks
-  that still work 30 min later rank higher.
+  495 km, including 2-turnpoint vertex triangles and non-self-intersecting
+  3-turnpoint ridge-baseline closed triangles (`d(0,a) + d(c,0) <= 1.05 *
+  d(c,a)`). FAI triangles plan legs of at least 28.5 % (28 % scores) at 1.6
+  points/km, flat triangles 15 %–28 % at 1.4, out and return and open at 1.0.
+  Tasks that still work 30 min later rank higher.
 
 ## Cloud base
 

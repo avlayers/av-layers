@@ -37,9 +37,11 @@ export type Colour = Exclude<LayerId, 'call'>;
 /** The text where a layer has no lift or no cloud. */
 export const NOTHING = '–';
 /** Sentinel text for an XC hazard cell on launch marks (qualified so it never contradicts an hourly launch verdict). */
-export const xcHazardText = (): string => (S.xc.window === 'day' ? 'Day hazard' : 'XC hazard');
-export const isXcHazard = (text: string): boolean => text === 'XC hazard' || text === 'Day hazard';
+export const xcHazardText = (): string => `${S.xc.window === 'day' ? 'Day' : 'XC'} hazard`;
+export const isXcHazard = (text: string): boolean => /^(?:XC|Day) hazard$/.test(text);
 const MILE = 1609.344;
+const xcStep = (v: number): string => String(Math.round(v / (format().units.distance === 'mi' ? MILE : 1000)));
+const XC_SCALES = [scales.xcMetresLight, scales.xcMetresDark, scales.xcMilesLight, scales.xcMilesDark] as const;
 
 /** A scale in shares of a value, for this value. */
 const upTo = (value: number, scale: Scale): Scale => ({ ...scale, steps: scale.steps.map(share => share * value) });
@@ -132,14 +134,10 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     short: 'XC',
     isBeta: true,
     lows: false,
-    scale: (_strongest, isDark = isSurfaceDark()) => {
-      const mi = format().units.distance === 'mi';
-      if (isDark) return mi ? scales.xcMilesDark : scales.xcMetresDark;
-      return mi ? scales.xcMilesLight : scales.xcMetresLight;
-    },
+    scale: (_s, dark = isSurfaceDark()) => XC_SCALES[(format().units.distance === 'mi' ? 2 : 0) + Number(dark)]!,
     unit: () => format().units.distance,
-    step: v => String(Math.round(v / (format().units.distance === 'mi' ? MILE : 1000))),
-    format: v => (v < 1000 ? NOTHING : String(Math.round(v / (format().units.distance === 'mi' ? MILE : 1000))))
+    step: xcStep,
+    format: v => (v < 1000 ? NOTHING : xcStep(v))
   },
   speed: {
     name: 'Wind speed',

@@ -1664,7 +1664,7 @@ describe('XC route suggestions', () => {
       });
       expect(spec.url).toContain(`/runs/${build.manifest.buildId}/route-estimate?`);
       expect(Object.fromEntries(new URL(spec.url).searchParams)).toEqual({
-        lat: '45.00000', lon: '8.00000', time: '2026-03-30T15:00:00.000Z', polar: 'pg-sport', ground: '0'
+        lat: '45.00000', lon: '8.00000', time: '2026-03-30', polar: 'pg-sport', ground: '0'
       });
       return spec.init!.signal!;
     };
@@ -1728,6 +1728,7 @@ describe('XC route suggestions', () => {
   it.each(['departure', 'wing'] as const)('rejects stale choices and aborts even when returning to the held %s', async which => {
     const { planner, session, store, button, settled, request, build } = suggestionSession();
     try {
+      if (which === 'departure') store.writer.intent({ xcStart: 'hour' });
       await settled(111);
       const initial = planner.points();
       let reply!: (r: Response) => void;
@@ -1947,7 +1948,7 @@ describe('XC route suggestions', () => {
       host.querySelector<HTMLButtonElement>('[aria-label="Slower"]')!.click();
       expect(session.briefing().routeSpeed).toBe(19);
       expect(api.mock.calls.length).toBe(callsBeforeSpeed);
-      host.querySelector<HTMLButtonElement>('.route-wing-choices button[aria-label="Hang glider"]')!.click();
+      host.querySelector<HTMLButtonElement>('.route-wing-choices button[aria-label="HG: Hang glider"]')!.click();
       await waitFor(() => expect(api.mock.calls.at(-1)?.[2]).toMatchObject({ polar: 'hang-glider' }));
       expect(api.mock.calls.at(-1)?.[2].speed).toBeUndefined();
 
@@ -2156,7 +2157,7 @@ describe('XC route suggestions', () => {
       expect(session.briefing().routeLegSpeeds).toEqual([45, 18]);
 
       // Wing change via polar() clears suggestedMode and stale schedule immediately.
-      host.querySelector<HTMLButtonElement>('.route-wing-choices button[aria-label="Hang glider"]')!.click();
+      host.querySelector<HTMLButtonElement>('.route-wing-choices button[aria-label="HG: Hang glider"]')!.click();
       expect(session.briefing()).toEqual({ routeAt: '2026-03-30T10:00:00.000Z', routeSpeed: 26, routeSpeedMode: 'ground' });
       await waitFor(() => expect(host.querySelector('.route-suggest-pill[data-mode=oar]')?.getAttribute('aria-pressed')).toBe('false'));
 

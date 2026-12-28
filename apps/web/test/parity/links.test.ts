@@ -72,12 +72,14 @@ describe('a link from v1 in v2', () => {
     expect(v2({ liftVisible: false }).layer).toBe('call');
     expect(v2({ xcDistance: true, xcShape: 'triangle', xcWindow: 'day', xcPolar: 'pg-comp' })).toMatchObject({
       layer: 'xc',
-      xc: { shape: 'triangle', window: 'day', polar: 'pg-comp' }
+      xc: { shape: 'triangle', window: 'day', polar: 'pg-comp', hatches: true }
     });
-    expect(readLink('?layer=cape-jkg&xc=1')).toMatchObject({
+    expect(v2({ xcDistance: true, xcHatches: false })).toMatchObject({
       layer: 'xc',
-      xc: { shape: 'open', window: 'hour', polar: 'pg-sport' }
+      xc: { shape: 'open', window: 'day', polar: 'pg-sport', hatches: false }
     });
+    expect(readLink('?layer=cape-jkg&xc=1')).toMatchObject({ layer: 'xc', xc: { window: 'day', hatches: true } });
+    expect(readLink('?xc=1&xcWin=hour&xcHaz=0')).toMatchObject({ layer: 'xc', xc: { window: 'hour', hatches: false } });
     expect(
       v2({
         windVisible: true,
@@ -161,15 +163,18 @@ describe('a link from v2 in v1', () => {
     });
     Object.assign(S.map, { layer: 'ridge', height: { kind: 'surface' } });
     expect(v1()).toMatchObject({ layer: null, ridge: true, windHeight: 'surface', reference: 'msl' });
-    S.map.layer = 'xc';
-    S.xc = { shape: 'triangle', window: 'day', polar: 'hang-glider' };
+    Object.assign(S.map, { layer: 'xc' });
+    S.xc = { shape: 'triangle', window: 'day', polar: 'hang-glider', hatches: false, start: 'day' };
     expect(v1()).toMatchObject({
       layer: null,
       xcDistance: true,
       xcShape: 'triangle',
       xcWindow: 'day',
-      xcPolar: 'hang-glider'
+      xcPolar: 'hang-glider',
+      xcHatches: false
     });
+    S.xc = { ...S.xc, hatches: true };
+    expect(v1()).toMatchObject({ xcDistance: true, xcHatches: true });
   });
   it('keeps schedule origin, polar and times together while older readers get the pilot speed', () => {
     const run = {

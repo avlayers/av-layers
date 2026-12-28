@@ -5,17 +5,25 @@ export interface XcSettings {
   readonly xcWindow: XcWindowMode;
   readonly xcPolar: XcPolarId;
   readonly xcHatches: boolean;
+  readonly xcStart: XcWindowMode;
 }
 
-export const XC_DEFAULTS: XcSettings = { xcShape: 'open', xcWindow: 'hour', xcPolar: DEFAULT_XC_POLAR, xcHatches: true };
+export const XC_DEFAULTS: XcSettings = {
+  xcShape: 'open',
+  xcWindow: 'day',
+  xcPolar: DEFAULT_XC_POLAR,
+  xcHatches: true,
+  xcStart: 'day'
+};
 
 /** A missing or invalid choice leaves the link or saved Field free to supply its fallback. */
-export function readXcSettings(shape: unknown, windowMode: unknown, polar: unknown, hatches?: unknown) {
+export function readXcSettings(shape: unknown, windowMode: unknown, polar: unknown, hatches?: unknown, startMode?: unknown) {
   return {
     xcShape: shape === 'open' || shape === 'triangle' ? shape : null,
     xcWindow: windowMode === 'hour' || windowMode === 'day' ? windowMode : null,
     xcPolar: isXcPolar(polar) ? polar : null,
-    xcHatches: typeof hatches === 'boolean' ? hatches : null
+    xcHatches: typeof hatches === 'boolean' ? hatches : null,
+    xcStart: startMode === 'hour' || startMode === 'day' ? startMode : null
   } as const;
 }
 
@@ -24,6 +32,7 @@ export function resolveXcSettings(choices: { [K in keyof XcSettings]?: XcSetting
     xcShape: choices.xcShape ?? saved?.xcShape ?? XC_DEFAULTS.xcShape,
     xcWindow: choices.xcWindow ?? saved?.xcWindow ?? XC_DEFAULTS.xcWindow,
     xcPolar: choices.xcPolar ?? saved?.xcPolar ?? XC_DEFAULTS.xcPolar,
-    xcHatches: choices.xcHatches ?? saved?.xcHatches ?? XC_DEFAULTS.xcHatches
+    xcHatches: choices.xcHatches ?? saved?.xcHatches ?? XC_DEFAULTS.xcHatches,
+    xcStart: choices.xcStart ?? saved?.xcStart ?? XC_DEFAULTS.xcStart
   };
 }

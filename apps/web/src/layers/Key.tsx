@@ -1,19 +1,20 @@
 /** The legend of the layer on the map. A tap opens the layer picker, a swipe the next layer. A model that the pilot has chosen is named. */
 import { useRef } from 'preact/hooks';
 import { lackOf, valueOf } from '@av/feed';
+import { isDark } from '@av/pilot';
 import { clamp } from '@av/sky/math';
 import { widthOf } from '@av/sky/svg';
 import { colorAt, drawn, type Scale } from '@av/tokens';
 import { Icon } from '@av/ui';
+import { msOf } from '../core/clock.ts';
 import { runText } from '../core/forecast.ts';
 import { whyMissing } from '../core/lack.ts';
 import { act } from '../core/run.ts';
 import { frame, textScale } from '../core/size.ts';
-import { S, shownLayer } from '../core/state.ts';
+import { middle, S, shownLayer, XC_WING_NAMES } from '../core/state.ts';
 import { inSteps, slider } from '../core/touch.ts';
 import { isSurfaceDark } from '../core/view.ts';
-import { XC_WING_NAMES } from '../core/xc-wings.ts';
-import { layerReading, scalesOf } from '../map/fields.ts';
+import { layerReading, scalesOf, xcHour } from '../map/fields.ts';
 import { LAYERS, type Colour } from '../map/layers.ts';
 
 /** Length of a swipe to the next layer, px. */
@@ -47,87 +48,63 @@ function withRoom(cells: readonly Cell[], width: number): readonly Cell[] {
 function cellsOf(id: Colour): readonly Cell[] {
   const { up, down } = scalesOf(id);
   const { step, tick = step } = LAYERS[id];
-  const cells = (scale: Scale, text: (value: number) => string): Cell[] =>
-    scale.steps.map((value, i, { length }) => {
-      const isNumbered = scale.numbered?.includes(value) ?? (length <= MANY || i % 2 === 1);
-      return { color: colorAt(scale, i), text: isNumbered ? text(value) : '' };
-    });
+  const cells = (scale: Scale, text: (v: number) => string): Cell[] =>
+    scale.steps.map((v, i, { length }) => ({
+      color: colorAt(scale, i),
+      text: (scale.numbered?.includes(v) ?? (length <= MANY || i % 2 === 1)) ? text(v) : ''
+    }));
   if (!down) return cells(up, tick);
-  const below = cells(down, value => `−${bare(step(value))}`).reverse();
-  return [...below, { color: null, text: '' }, ...cells(up, value => bare(step(value)))];
+  return [
+    ...cells(down, v => `−${bare(step(v))}`).reverse(),
+    { color: null, text: '' },
+    ...cells(up, v => bare(step(v)))
+  ];
 }
-function xcSummary(
-  approximate: boolean | undefined,
-  fromName: string | undefined,
-  isMissing: boolean
-): { readonly mode: string; readonly footer: string | null } {
-  const polar = XC_WING_NAMES[S.xc.polar];
-  const shape = S.xc.shape === 'triangle' ? 'triangle' : 'open';
-  const mode = [shape, S.xc.window, polar, approximate ? 'coarse' : null].filter(Boolean).join(', ');
-  if (isMissing) return { mode, footer: null };
-  const glyph = S.xc.shape === 'triangle' ? 'Δ' : '→';
-  const win = S.xc.window === 'day' ? 'Day' : 'Hr';
-  const model = S.model && fromName ? ` · ${fromName}` : '';
-  return { mode, footer: `${approximate ? '≈' : ''}${glyph} ${win} · ${polar}${model}` };
+const WIN_TEXT = { day: 'Day', night: 'Night', hour: 'Hr' } as const;
+const attr = (on: unknown) => (on ? '' : undefined);
+function xcSummary(approx: boolean | undefined, fromName: string | undefined, ok: boolean) {
+  const { polar, shape, window: win } = S.xc;
+  const wing = XC_WING_NAMES[polar];
+  const st = win === 'hour' && isDark(middle(), msOf(xcHour())) ? 'night' : win;
+  return [
+    [shape, st, wing, approx && 'coarse'].filter(Boolean).join(', '),
+    ok &&
+      `${approx ? '≈' : ''}${shape === 'triangle' ? 'Δ' : '→'} ${WIN_TEXT[st]} · ${wing}${S.model && fromName ? ` · ${fromName}` : ''}`
+  ] as const;
 }
-function keyFooter(id: Colour, xc: { readonly footer: string | null } | null, source: string | null): string | null {
-  if (id === 'xc') return xc?.footer ?? null;
-  return S.model ? source : null;
-}
-function keyAbout(
-  id: Colour,
-  name: string,
-  note: string | null,
-  xc: { readonly mode: string; readonly footer: string | null } | null,
-  unitOrMissing: string,
-  source: string | null
-): string {
-  const hazard = id === 'xc' && xc?.footer ? 'hazard areas' : null;
-  return [name, note?.toLowerCase(), id === 'xc' ? xc?.mode : null, unitOrMissing, hazard, source]
-    .filter(Boolean)
-    .join(', ');
-}
-const KeyBar = ({ cells, isDark }: { readonly cells: readonly Cell[]; readonly isDark: boolean }) => (
-  <>
-    <span
-      class="key-colours"
-      data-dark={isDark ? '' : undefined}
-      style={{ '--fade': String(S.map.opacity * drawn.layer.opacity) }}
-    >
-      {cells.map(({ color }, i) => (
-        <i key={i} data-clear={color ? undefined : ''} style={{ '--c': color ?? 'transparent' }} />
-      ))}
-    </span>
-    <span class="key-steps">
-      {cells.map(({ text }, i) => (
-        <u key={i}>{text}</u>
-      ))}
-    </span>
-  </>
-);
 function keyMeta(id: Colour, source: { current: string | null }) {
   const { name, short = name, unit, isBeta } = LAYERS[id];
   const reading = layerReading(id);
   const lack = lackOf(reading);
-  const missing = reading.state === 'blank' ? whyMissing(reading) : null;
+  const missing = whyMissing(reading);
   const field = valueOf(reading);
   const from = field?.from;
   if (from) source.current = runText(from);
   if (missing) source.current = null;
-  const note = isBeta ? 'Beta' : null;
-  const xc = id === 'xc' ? xcSummary(field?.approximate, from?.name, missing !== null) : null;
-  const about = keyAbout(id, name, note, xc, missing?.name.toLowerCase() ?? unit(), source.current);
-  const footer = keyFooter(id, xc, source.current);
-  return { short, unit: unit(), note, missing, lack, about, footer };
+  const unitText = unit();
+  const xc = id === 'xc' ? xcSummary(field?.approximate, from?.name, !missing) : null;
+  const footer = (xc ? xc[1] : S.model && source.current) || null;
+  const about = [
+    name,
+    isBeta && 'beta',
+    xc?.[0],
+    missing?.name.toLowerCase() ?? unitText,
+    S.xc.hatches && xc?.[1] && 'hazard areas',
+    source.current
+  ]
+    .filter(Boolean)
+    .join(', ');
+  return [short, unitText, isBeta && 'Beta', missing, lack, about, footer] as const;
 }
 export function Key() {
   /** The run of the values. It stays while another hour loads. */
   const source = useRef<string | null>(null);
   const id = shownLayer();
   if (!id) return null;
+  const isXc = id === 'xc';
   const width = clamp(frame.w - 200, 128, 166);
   const cells = withRoom(cellsOf(id), width);
-  const { short, unit, note, missing, lack, about, footer } = keyMeta(id, source);
+  const [short, unit, note, missing, lack, about, footer] = keyMeta(id, source);
   return (
     <button
       class="key"
@@ -135,8 +112,8 @@ export function Key() {
       data-act="layers"
       data-slide="key"
       data-hold={about}
-      data-wait={lack?.state === 'loading' ? '' : undefined}
-      data-blank={missing ? '' : undefined}
+      data-wait={attr(lack?.state === 'loading')}
+      data-blank={attr(missing)}
       aria-label={`${about}. Tap: all layers`}
     >
       <b>
@@ -144,13 +121,26 @@ export function Key() {
         {note && <small>{note}</small>}
         <small>{missing ? <Icon id={missing.icon} size="xs" /> : unit}</small>
       </b>
-      <KeyBar cells={cells} isDark={id === 'xc' && isSurfaceDark()} />
+      <span
+        class="key-colours"
+        data-dark={attr(isXc && isSurfaceDark())}
+        style={{ '--fade': String(S.map.opacity * drawn.layer.opacity) }}
+      >
+        {cells.map(({ color }, i) => (
+          <i key={i} data-clear={attr(!color)} style={{ '--c': color ?? 'transparent' }} />
+        ))}
+      </span>
+      <span class="key-steps">
+        {cells.map(({ text }, i) => (
+          <u key={i}>{text}</u>
+        ))}
+      </span>
       {footer && (
         <small class="key-source">
-          <span data-pinned={S.model ? '' : undefined}>{footer}</span>
-          {id === 'xc' && !missing && (
+          <span data-pinned={attr(S.model)}>{footer}</span>
+          {isXc && S.xc.hatches && (
             <em aria-hidden="true">
-              <svg width="9" height="9" viewBox="0 0 9 9">
+              <svg width="9" height="9">
                 <path class="hatch" data-hazard="" d="M0 4 4 0M1 9 9 1M5 0 9 4M0 1 8 9" />
               </svg>
               {!S.model && width > 145 && <span>Hazard</span>}

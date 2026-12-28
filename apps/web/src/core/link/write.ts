@@ -29,9 +29,12 @@ function mapParts({ map, model, above, xc }: State): Parts {
     field: map.layer === 'call' ? '0' : undefined,
     ridge: flag(map.layer === 'ridge'),
     xc: flag(isXc),
-    xcShape: isXc ? xc.shape : undefined,
-    xcWin: isXc ? xc.window : undefined,
-    xcWing: isXc ? xc.polar : undefined,
+    ...(isXc && {
+      xcShape: xc.shape,
+      xcWin: xc.window,
+      xcWing: xc.polar,
+      xcHaz: xc.hatches ? undefined : '0'
+    }),
     layer:
       map.layer === 'call' || map.layer === 'ridge' || isXc || map.layer === NEW_MAP.layer
         ? undefined

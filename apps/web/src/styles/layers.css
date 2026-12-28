@@ -51,12 +51,13 @@
     gap: var(--wm-space-xs);
     margin-top: var(--wm-space-sm);
   }
-  .xc-options > :first-child {
+  .xc-options > div {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--wm-space-sm);
+    align-items: center;
+    gap: var(--wm-space-xs);
   }
-  .xc-options > :first-child > * {
+  .xc-options .segments {
     flex: 1 1 130px;
   }
   .overlay-row {

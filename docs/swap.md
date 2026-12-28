@@ -116,10 +116,8 @@ site asks a local one.
 - The field Convergence. v2 has its lines and the vertical velocity, which a link
   to the field opens.
 - Satellite pictures of a season. v2 has the cloud-free ones, the default of v1.
-- XContest points of a route, and its FAI sectors and closing rings on the map.
 - The five recent routes. v2 keeps the routes that the pilot saves.
 - The check of a WRF forecast against the model that drives it.
-- A switch for the hatching of hazards on XC reach. v2 always draws it.
 - Buttons for a slower wing and a later start of a route. The speed is set below
   the side view and the start on the time bar, and all times, the line and the
   verdict follow.

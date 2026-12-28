@@ -1,6 +1,7 @@
 /** XC distance at a point on a decoded tile. Callers choose a frame or their own day window. */
 import { normalizeLon, withinGeographicBounds } from '@av/contracts/geometry';
 import { XC_MIN_KM, type XcShapeMode } from '@av/contracts/layers';
+import { solarDayIndex, solarDayWindow } from '@av/contracts/xc-day';
 import {
   decodeXcBearing, decodeXcKm, XC_CELL_COVERED, XC_CELL_LAND,
   XC_FRAME_DAYLIGHT, XC_FRAME_HAZARD, XC_FRAME_UNAVAILABLE, type XcTile
@@ -8,8 +9,15 @@ import {
 import { solarPosition } from '@av/solar';
 import type { PinnedBuild } from './client-types.ts';
 
+const HOUR_MS = 3_600_000;
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const spanLon = (w: number, e: number) => e >= w ? e - w : 360 - w + e;
+
+interface XcDayWindow {
+  readonly startMs: number;
+  readonly endMs: number;
+  readonly active: readonly number[];
+}
 
 interface Sample {
   status: 'valid' | 'water' | 'hazard' | 'unavailable' | 'outside';
@@ -19,11 +27,14 @@ interface Sample {
   night: boolean;
 }
 
-interface PreparedTile {
+export interface PreparedXcTile {
   readonly tile: XcTile;
   /** Active frame index, -1 for a known inactive hour, absent outside tile coverage. */
   readonly byFrame: ReadonlyMap<string, number>;
   readonly validMs: Float64Array;
+  readonly allFrameValidMs: Float64Array;
+  dayHour: number;
+  readonly dayByZone: Map<number, XcDayWindow | null>;
   readonly bytes: number;
   readonly point: Sample;
 }
@@ -33,7 +44,7 @@ export function xcTileBytes(tile: XcTile): number {
 }
 
 /** Takes ownership of the tile and corrects legacy night flags once, before sampling. */
-export function prepareXcTile(tile: XcTile, build: PinnedBuild): PreparedTile {
+export function prepareXcTile(tile: XcTile, build: PinnedBuild): PreparedXcTile {
   const msById = new Map(build.manifest.frames.map(f => [f.id, Date.parse(f.validTime)]));
   const byFrame = new Map<string, number>(), validMs = new Float64Array(tile.activeFrames.length).fill(NaN);
   for (const id of tile.frames) if (Number.isFinite(msById.get(id))) byFrame.set(id, -1);
@@ -55,16 +66,61 @@ export function prepareXcTile(tile: XcTile, build: PinnedBuild): PreparedTile {
       }
     }
   });
-  return { tile, byFrame, validMs, bytes: xcTileBytes(tile), point: { status: 'outside', km: 0, bearingDeg: null, peakMs: null, night: false } };
+  const allFrameValidMs = Float64Array.from(
+    build.manifest.frames.filter(f => byFrame.has(f.id)),
+    f => msById.get(f.id)!
+  );
+  return {
+    tile,
+    byFrame,
+    validMs,
+    allFrameValidMs,
+    dayHour: NaN,
+    dayByZone: new Map(),
+    bytes: xcTileBytes(tile),
+    point: { status: 'outside', km: 0, bearingDeg: null, peakMs: null, night: false }
+  };
 }
 
 /** Day peak over active frames in [startMs, endMs). Prepare once per tile and day. */
-export function xcDay(prep: PreparedTile, startMs: number, endMs: number) {
+export function xcDay(prep: PreparedXcTile, startMs: number, endMs: number): XcDayWindow {
   const active: number[] = [];
   prep.validMs.forEach((ms, a) => {
     if (ms >= startMs && ms < endMs) active.push(a);
   });
   return { startMs, endMs, active };
+}
+
+/** Cached 15° solar-day active frame indices over `prep`; returns `undefined` when afternoon coverage is absent. */
+export function solarDayIndices(prep: PreparedXcTile, lonDeg: number, refMs: number): XcDayWindow | undefined {
+  const hour = Math.floor(refMs / HOUR_MS);
+  if (prep.dayHour !== hour) {
+    prep.dayHour = hour;
+    prep.dayByZone.clear();
+  }
+  const normLon = lonDeg < -180 || lonDeg > 180 ? normalizeLon(lonDeg) : lonDeg;
+  const zone = Math.round(normLon / 15);
+  let day = prep.dayByZone.get(zone);
+  if (day === undefined) {
+    const { startMs, noonMs, endMs } = solarDayWindow(zone * 15, refMs);
+    // A mapped afternoon distinguishes polar night from a truncated morning-only run.
+    day = prep.allFrameValidMs.some(ms => ms >= noonMs && ms < endMs) ? xcDay(prep, startMs, endMs) : null;
+    prep.dayByZone.set(zone, day);
+  }
+  return day ?? undefined;
+}
+
+/** Cache key across every 15° solar-day zone touched by `[westDeg, eastDeg]` (including global and antimeridian spans). */
+export function xcDaySpanKey(westDeg: number, eastDeg: number, refMs: number): string {
+  const hi = eastDeg >= westDeg ? eastDeg : eastDeg + 360;
+  const z0 = Math.round(westDeg / 15);
+  const z1 = Math.max(z0, Math.min(z0 + 24, Math.round(hi / 15)));
+  let sum = 0;
+  for (let k = z0; k <= z1; k++) {
+    const z = ((((k + 12) % 24) + 24) % 24) - 12;
+    sum += solarDayIndex(z * 15, refMs);
+  }
+  return `d:${z0}:${z1}:${sum}`;
 }
 
 function result(out: Sample, status: Sample['status']): Sample {
@@ -108,7 +164,7 @@ function sampleHourKm(
 
 /** The returned scratch record belongs to this tile until its next sample. */
 export function sampleXc(
-  prep: PreparedTile, lat: number, lon: number, time: number | ReturnType<typeof xcDay> | undefined,
+  prep: PreparedXcTile, lat: number, lon: number, time: number | XcDayWindow | undefined,
   shape: XcShapeMode, pIdx: number, needMeta: boolean
 ): Sample {
   const out = prep.point;

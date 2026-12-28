@@ -17,18 +17,20 @@ import {
   type Pos
 } from '@av/pilot';
 import { clamp, minBy, stepped } from '@av/sky/math';
+import { representative } from '../core/bars.ts';
 import { format } from '../core/format.ts';
 import { closeRelief } from '../core/navigation.ts';
+import { isSamePlace } from '../core/placeat.ts';
 import { clearSchedule, isSameLine, keepRoute, keptRoute, openRoute, selectTurn, showLine } from '../core/routes.ts';
 import { act, define, named, positionIn, toast } from '../core/run.ts';
 import { isWide } from '../core/size.ts';
-import { assign, ownSpeed, ROUTE_PAGES, S, type RouteStep, type SavedRoute } from '../core/state.ts';
+import { assign, openPlace, ownSpeed, ROUTE_PAGES, S, type RouteStep, type SavedRoute } from '../core/state.ts';
 import { flyTo, inSight } from '../map/camera.ts';
 import { launchesInView } from '../map/launches.ts';
 import { nameOfLine } from '../map/near.ts';
 import { requestPlace } from '../places/open.ts';
 import { forgetDays } from './days.ts';
-import { reliefOf, routeSpeedNow, selectedPlace, wingNow } from './flight.ts';
+import { reliefOf, routeSpeedNow, selectedPlace, speedNow, wingNow } from './flight.ts';
 import { moveWing } from './wing.ts';
 
 /** Scale of the map at the start of a glide, px per unit. */
@@ -44,85 +46,62 @@ function lay(points: readonly Pos[], from: Pick<RouteStep, 'points' | 'along'>):
 }
 const MAX_UNDO = 30;
 /** The undo of a message about a route. */
-export const UNDO = 'route-undo';
+const UNDO = 'route-undo';
+const STEP_KEYS = [
+  'points',
+  'along',
+  'speed',
+  'overGround',
+  'own',
+  'legSpeeds',
+  'launchDwellS',
+  'scheduledStartMs',
+  'scheduledRun',
+  'scheduledPolar',
+  'suggestedMode'
+] as const;
+const pickStep = (src: Pick<RouteStep, (typeof STEP_KEYS)[number]>) =>
+  Object.fromEntries(STEP_KEYS.map(k => [k, src[k]])) as Pick<RouteStep, (typeof STEP_KEYS)[number]>;
 /** Stores the current route for undo. A message that offers to undo the step before it goes. */
 export function remember(removed?: SavedRoute, extra?: Pick<RouteStep, 't'>): void {
   if (S.message?.undo === UNDO) S.message = null;
-  const {
-    points,
-    along,
-    speed,
-    overGround,
-    own,
-    legSpeeds,
-    launchDwellS,
-    scheduledStartMs,
-    scheduledRun,
-    scheduledPolar,
-    suggestedMode,
-    history
-  } = S.route;
   const step: RouteStep = {
-    points,
-    along,
-    speed,
-    overGround,
-    own,
-    legSpeeds,
-    launchDwellS,
-    scheduledStartMs,
-    scheduledRun,
-    scheduledPolar,
-    suggestedMode,
-    ...(extra?.t !== undefined ? { t: extra.t } : {}),
-    ...(removed ? { removed } : {})
+    ...pickStep(S.route),
+    ...(extra?.t !== undefined && { t: extra.t }),
+    ...(removed && { removed })
   };
-  S.route.history = [...history, step].slice(-MAX_UNDO);
+  S.route.history = [...S.route.history, step].slice(-MAX_UNDO);
 }
 /** Takes the last step back. */
 function restore(): RouteStep | undefined {
   const { history } = S.route;
   const before = history.at(-1);
   if (before) {
-    const {
-      points,
-      along,
-      speed,
-      overGround,
-      own,
-      legSpeeds,
-      launchDwellS,
-      scheduledStartMs,
-      scheduledRun,
-      scheduledPolar,
-      suggestedMode,
-      t
-    } = before;
     assign(S.route, {
-      points,
-      along,
-      speed,
-      overGround,
-      own,
-      legSpeeds,
-      launchDwellS,
-      scheduledStartMs,
-      scheduledRun,
-      scheduledPolar,
-      suggestedMode,
+      ...pickStep(before),
       history: history.slice(0, -1),
       selected: null
     });
-    if (t !== undefined) S.t = t;
+    if (before.t !== undefined) S.t = before.t;
   }
   return before;
 }
+const hasLinked = (): boolean => S.route.legSpeeds !== null || S.route.suggestedMode !== null;
 function detachNow(): void {
-  if (S.route.legSpeeds === null && S.route.suggestedMode === null) return;
+  if (!hasLinked()) return;
   remember();
   const { speed, overGround } = routeSpeedNow();
   assign(S.route, { speed, overGround });
   clearSchedule();
+}
+function clearLinked(): void {
+  assign(S.route, { ...ownSpeed(S), own: null });
+  clearSchedule();
+}
+function checkSendable(line: readonly Pos[]): boolean {
+  if (isSendable(line)) return true;
+  toast('route', `At most ${MAX_POINTS} turnpoints, ${format().distance(MAX_LENGTH_M)}`);
+  return false;
 }
 function undo(): void {
   if (S.route.isDragged) return;
@@ -138,16 +117,9 @@ function shiftMapFor(from: readonly Pos[], to: readonly Pos[]): void {
 /** Replaces the line, unless the new one is too long to be saved and sent. */
 function change(points: readonly Pos[]): void {
   const line = withoutRepeats(points);
-  if (!isSendable(line)) {
-    toast('route', `At most ${MAX_POINTS} turnpoints, ${format().distance(MAX_LENGTH_M)}`);
-    return;
-  }
-  if (isSameLine(line, S.route.points)) return;
+  if (!checkSendable(line) || isSameLine(line, S.route.points)) return;
   remember();
-  if (S.route.legSpeeds !== null || S.route.suggestedMode !== null) {
-    endLinked();
-    clearSchedule();
-  }
+  if (hasLinked()) clearLinked();
   shiftMapFor(points, line);
   lay(line, S.route);
 }
@@ -165,7 +137,7 @@ export function settle(points: readonly Pos[]): void {
 }
 /** A tap this close to a launch selects the launch, m; less on a closer map. */
 const SNAP_M = 700;
-function snapped(at: Pos): Pos {
+export function snapped(at: Pos): Pos {
   const away = (pos: Pos): number => distance([xNear(pos[0], at[0]), pos[1]], at);
   const nearest = minBy(launchesInView(), ({ spot }) => away(spot.at))?.spot.at;
   return nearest && away(nearest) < SNAP_M / Math.max(1, S.map.k) ? [xNear(nearest[0], at[0]), nearest[1]] : at;
@@ -173,13 +145,8 @@ function snapped(at: Pos): Pos {
 /** Moves the start of a line that was drawn or dragged to the launch it is meant for. */
 export const fromLaunch = ([start, ...rest]: readonly Pos[]): readonly Pos[] =>
   start ? [snapped(start), ...rest] : [];
-export function addPoint(at: Pos): void {
-  change([...S.route.points, snapped(at)]);
-  S.route.drawing = false;
-}
-/** Sets the start origin while browsing XC tasks before a full route is laid. */
-export function setStart(at: Pos): void {
-  change([snapped(at)]);
+export function addPoint(at: Pos, reset = false): void {
+  change(reset ? [snapped(at)] : [...S.route.points, snapped(at)]);
   S.route.drawing = false;
 }
 /** Makes a place a turnpoint: on the leg of the wing, or else at the end. */
@@ -199,21 +166,15 @@ function heightAt(at: Pos, z: number | null): number {
 }
 
 /* ---- the pane ---- */
-/** The speed of a link ends with its route. */
-function endLinked(): void {
-  assign(S.route, { ...ownSpeed(S), own: null });
-}
 function setRoute(points: readonly Pos[]): void {
   const line = withoutRepeats(points);
-  if (!isSendable(line)) {
-    toast('route', `At most ${MAX_POINTS} turnpoints, ${format().distance(MAX_LENGTH_M)}`);
-    return;
-  }
-  const isLost = S.route.points.length > 1 && !keptRoute(S.route.points) && !isSameLine(line, S.route.points);
-  if (!isSameLine(line, S.route.points) || S.route.own || S.route.legSpeeds || S.route.suggestedMode !== null) {
+  if (!checkSendable(line)) return;
+  const prev = S.route.points;
+  const diff = !isSameLine(line, prev);
+  const isLost = prev.length > 1 && !keptRoute(prev) && diff;
+  if (diff || S.route.own || hasLinked()) {
     remember();
-    endLinked();
-    clearSchedule();
+    clearLinked();
     lay(line, S.route);
   }
   if (isLost) toast('route', 'Route replaced', UNDO);
@@ -222,8 +183,9 @@ function setRoute(points: readonly Pos[]): void {
   openRoute();
 }
 export function changeSpeed(steps: number): void {
+  const current = speedNow();
   detachNow();
-  S.route.speed = clamp(stepped(S.route.speed, format().turns.wind, steps), ...ROUTE_SPEEDS);
+  S.route.speed = clamp(stepped(current, format().turns.wind, steps), ...ROUTE_SPEEDS);
 }
 /** The line in a command: `x,y;x,y`. */
 const pointsIn = (line: string): readonly Pos[] =>
@@ -234,6 +196,14 @@ const pointsIn = (line: string): readonly Pos[] =>
 
 define({
   route: openRoute,
+  'route-from'(text) {
+    const start = snapped(positionIn(text) ?? (openPlace(S) ?? representative())?.at ?? [S.map.x, S.map.y]);
+    if (S.route.points.length > 1 && isSamePlace(S.route.points[0]!, start)) openRoute();
+    else {
+      setRoute([start]);
+      S.page = 'xc';
+    }
+  },
   'route-page'(id) {
     S.page = !id || S.page === id ? null : named(ROUTE_PAGES, id);
   },
@@ -269,18 +239,18 @@ define({
   },
   'route-turn': () => change([...S.route.points].reverse()),
   'route-clear'() {
-    if (S.route.points.length || S.route.own || S.route.legSpeeds || S.route.suggestedMode !== null) {
+    if (S.route.points.length || S.route.own || hasLinked()) {
       remember();
-      endLinked();
-      clearSchedule();
+      clearLinked();
       lay([], S.route);
     }
     selectTurn(null);
     S.page = null;
   },
   'route-ground'() {
+    const next = !routeSpeedNow().overGround;
     detachNow();
-    S.route.overGround = !S.route.overGround;
+    S.route.overGround = next;
   },
   'route-speed': by => changeSpeed(Number(by)),
   'route-pick'(index) {
@@ -313,6 +283,10 @@ define({
   },
   /** Moves the wing to a distance from the start, m. */
   'route-at': metres => moveWing(Number(metres)),
+  'xc-snap'() {
+    remember(undefined, { t: S.t });
+    forgetDays();
+  },
   /** The windgram at the selected place, at the hour and the height of the wing there. */
   'route-here'() {
     const place = selectedPlace();

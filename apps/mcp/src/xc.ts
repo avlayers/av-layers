@@ -81,10 +81,12 @@ export async function suggest(api: LaunchClient, args: Launch & { mode?: XcQuery
   const tasks = routes.map((r, i) => {
     const { points, taskSpeed, dwellS, startMs } = unpackSuggestedRoute(r, origin);
     const frame = frames.find(f => f.id === r.startFrame);
+    const okShares = r.legShares.length === points.length - 1
+      || (r.closed && (r.mode === 'fai' || r.mode === 'flat') && points.length === 5 && r.legShares.length === 3);
     if (!frame || Date.parse(frame.validTime) !== startMs || startMs < earliest || solarDayIndex(canonicalLon, startMs) !== day.index
       || !(Date.parse(r.arrivalTime) > startMs) || (mode !== 'auto' && r.mode !== mode)
       || !same(r.turnpoints[0]!) || r.closed !== (r.mode !== 'open') || (r.closed && !same(r.turnpoints.at(-1)!))
-      || r.legShares.length !== points.length - 1 || r.legSpeedsKmh?.length !== points.length - 1) throw mismatch();
+      || !okShares || r.legSpeedsKmh?.length !== points.length - 1) throw mismatch();
     const pace = { speed_kmh: taskSpeed, speed_basis: 'ground' as const, units: args.units };
     return {
       rank: i+1, mode: r.mode, distance_km: r.distanceKm, points: r.xcPoints, multiplier: r.xcMultiplier,
