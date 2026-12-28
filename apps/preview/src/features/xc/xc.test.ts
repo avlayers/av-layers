@@ -15,6 +15,7 @@ import { toUnitPreferences } from '../../platform/units';
 import { DEFAULT_THEME } from '../../themes/registry';
 import { HATCH_WASH, hatchLine } from '../lift-map/lift-colour';
 import { invMercY, lonNear, mercY } from '../map/mercator';
+import { fieldChoice } from '../../shell/field-dock';
 import { rgbInk } from '../point/tier-colours';
 import { installXcField } from './xc-field';
 import { xcLegend } from './xc-install';
@@ -413,11 +414,10 @@ describe('XC reach Field & status formatting', () => {
       expect(detailFetchCount).toBe(6);
       expect(updateImage.mock.calls.length).toBe(uploadsBefore);
 
-      // Offline pack (`fromDevice: true`) clears raster and reports `'offline'`
+      // Offline pack (`fromDevice: true`) keeps cached tile when switching same buildId, and renders stored tiles cold offline
       expect(xcStatusFor(true, 'offline')).toBe('Offline: XC reach unavailable');
       buildSig.value = { ...dayBuild, fromDevice: true } as PinnedBuild;
-      expect(failures.at(-1)).toBe('offline');
-      expect(layers.has('av-xc-distance')).toBe(false);
+      expect(layers.has('av-xc-distance')).toBe(true);
       destroy();
 
       // Sibling detail tile succeeding does NOT clear `'coarse'` while failed sibling tile remains in view
@@ -432,6 +432,125 @@ describe('XC reach Field & status formatting', () => {
       });
       await vi.waitFor(() => expect(siblingFailures.at(-1)).toBe('coarse'));
       destroySibling();
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('renders offline from fromDevice builds, enables XC in field-dock, and degrades to offline/coarse on device-miss', async () => {
+    const offlineBuild = { ...makeBuild('20261227T060000Z-00000000-0000-0000-0000-000000000099'), fromDevice: true } as PinnedBuild;
+    const mockStore = {
+      view: {
+        intent: signal({ model: 'gfs', reference: 'agl', terrainWave: false, units: metricUnits, theme: 'light', satelliteActive: false, ridge: false, xcDistance: false, requestedLayer: 'lift' }),
+        forecast: signal({ build: offlineBuild, layers: [] }),
+        notices: signal({ ridgeFar: false, ridgeFailed: false, xcFailed: false })
+      }
+    };
+    const mockCmds = { selectXcDistance: vi.fn(), selectLayer: vi.fn(), selectRidge: vi.fn(), prepareLayer: vi.fn(), hint: vi.fn() };
+    expect(fieldChoice(mockStore as never, mockCmds as never, 'xc-distance', '').has).toBe(true);
+    mockStore.view.notices.value = { ridgeFar: false, ridgeFailed: false, xcFailed: 'offline' as never };
+    expect(fieldChoice(mockStore as never, mockCmds as never, 'xc-distance', '').has).toBe(false);
+
+    const detailAddr = (16 << 8) | 11;
+    const mkBytes = (z: number, x: number, y: number, km: number, detailTiles?: number[]) => {
+      const code = encodeXcKm(km);
+      return deflateRawSync(encodeXcTile({
+        model: 'gfs', buildId: offlineBuild.manifest.buildId, z, x, y,
+        columns: 2, rows: 2, bounds: [0, 40, 12, 50], polars: XC_POLARS,
+        frames: ['f001'], activeFrames: [0],
+        ...(detailTiles ? { detailTiles } : {}),
+        cellFlags: new Uint8Array(4).fill(XC_CELL_COVERED | XC_CELL_LAND),
+        frameFlags: new Uint8Array(4).fill(XC_FRAME_DAYLIGHT),
+        openCodes: XC_POLARS.map(() => new Uint8Array(4).fill(code)),
+        closedCodes: XC_POLARS.map(() => new Uint8Array(4).fill(code))
+      }));
+    };
+    const ovBytes = mkBytes(0, 0, 0, 80, [detailAddr]);
+    const detBytes = mkBytes(5, 16, 11, 130);
+
+    const layers = new Set<string>(), sources = new Map<string, { updateImage: ReturnType<typeof vi.fn> }>();
+    const map = {
+      getBounds: () => ({ getWest: () => 5, getSouth: () => 45, getEast: () => 8, getNorth: () => 47 }),
+      getZoom: () => 6.2,
+      getStyle: () => ({ layers: [] }),
+      getSource: (id: string) => sources.get(id),
+      addSource: (id: string) => { sources.set(id, { updateImage: vi.fn() }); },
+      removeSource: (id: string) => { sources.delete(id); },
+      getLayer: (id: string) => (layers.has(id) ? { id } : undefined),
+      addLayer: (spec: { id: string }) => { layers.add(spec.id); },
+      removeLayer: (id: string) => { layers.delete(id); },
+      setPaintProperty: vi.fn(),
+      isMoving: () => false,
+      on: vi.fn(),
+      off: vi.fn()
+    } as unknown as MapLibreMap;
+
+    const origFetch = globalThis.fetch;
+    try {
+      // 1. Both overview and detail stored on device -> renders detail offline cleanly.
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+        const u = String(input);
+        if (u.endsWith('/xc/0/0/0')) return new Response(ovBytes.slice(), { status: 200, headers: { 'x-av-device': '1' } });
+        if (u.endsWith('/xc/5/16/11')) return new Response(detBytes.slice(), { status: 200, headers: { 'x-av-device': '1' } });
+        return new Response(null, { status: 404, headers: { 'x-av-miss': '1' } });
+      }) as typeof fetch;
+      let display: Parameters<Parameters<typeof installXcField>[0]['onDisplay']>[0] = null;
+      const readAt = (lat: number, lon: number) => display?.read(lat, lon);
+      const failures: unknown[] = [];
+      const destroy1 = installXcField({
+        map, baseUrl: 'https://api.windmark.test', build: signal(offlineBuild), frame: signal('f001'),
+        timeZone: signal('UTC'), active: signal(true), shape: signal('open'), windowMode: signal('hour'),
+        polar: signal('pg-sport'), opacity: signal(0.8),
+        onDisplay: d => { display = d; }, onFailed: s => failures.push(s), onVisible: vi.fn()
+      });
+      await vi.waitFor(() => expect(readAt(46, 6)?.km).toBe(130));
+      expect(layers.has('av-xc-distance')).toBe(true);
+      expect(failures.at(-1)).toBe(false);
+      destroy1();
+
+      // 2. Overview stored, detail returns 404 x-av-miss -> stays on coarse overview with 'coarse'.
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).endsWith('/xc/0/0/0')) return new Response(ovBytes.slice(), { status: 200, headers: { 'x-av-device': '1' } });
+        return new Response(JSON.stringify({ title: 'unknown-resource' }), { status: 404, headers: { 'x-av-miss': '1' } });
+      }) as typeof fetch;
+      const coarseFailures: unknown[] = [];
+      const destroy2 = installXcField({
+        map, baseUrl: 'https://api.windmark.test', build: signal(offlineBuild), frame: signal('f001'),
+        timeZone: signal('UTC'), active: signal(true), shape: signal('open'), windowMode: signal('hour'),
+        polar: signal('pg-sport'), opacity: signal(0.8),
+        onDisplay: d => { display = d; }, onFailed: s => coarseFailures.push(s), onVisible: vi.fn()
+      });
+      await vi.waitFor(() => expect(coarseFailures.at(-1)).toBe('coarse'));
+      expect(layers.has('av-xc-distance')).toBe(true);
+      expect(readAt(46, 6)).toMatchObject({ km: 80, approximate: true });
+      destroy2();
+
+      // 3. Overview returns 404 x-av-miss -> clears raster and reports 'offline' with zero retries.
+      const missFetch = vi.fn(async () => new Response(JSON.stringify({ title: 'unknown-resource' }), { status: 404, headers: { 'x-av-miss': '1' } }));
+      globalThis.fetch = missFetch as typeof fetch;
+      const missFailures: unknown[] = [];
+      const destroy3 = installXcField({
+        map, baseUrl: 'https://api.windmark.test', build: signal(offlineBuild), frame: signal('f001'),
+        timeZone: signal('UTC'), active: signal(true), shape: signal('open'), windowMode: signal('hour'),
+        polar: signal('pg-sport'), opacity: signal(0.8),
+        onDisplay: vi.fn(), onFailed: s => missFailures.push(s), onVisible: vi.fn()
+      });
+      await vi.waitFor(() => expect(missFailures.at(-1)).toBe('offline'));
+      expect(layers.has('av-xc-distance')).toBe(false);
+      expect(missFetch).toHaveBeenCalledTimes(1);
+      destroy3();
+
+      // 4. Online server 404 no-xc (without x-av-miss) on a fromDevice build reports 'failed', NOT 'offline'.
+      globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ title: 'no-xc' }), { status: 404 })) as typeof fetch;
+      const noXcFailures: unknown[] = [];
+      const destroy4 = installXcField({
+        map, baseUrl: 'https://api.windmark.test', build: signal(offlineBuild), frame: signal('f001'),
+        timeZone: signal('UTC'), active: signal(true), shape: signal('open'), windowMode: signal('hour'),
+        polar: signal('pg-sport'), opacity: signal(0.8),
+        onDisplay: vi.fn(), onFailed: s => noXcFailures.push(s), onVisible: vi.fn()
+      });
+      await vi.waitFor(() => expect(noXcFailures.at(-1)).toBe('failed'));
+      destroy4();
     } finally {
       globalThis.fetch = origFetch;
     }

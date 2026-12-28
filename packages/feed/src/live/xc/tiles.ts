@@ -23,6 +23,7 @@ import type { Clock } from '../../clock.ts';
 import type { Choice, Field, Run, XcOptions } from '../../feed.ts';
 import { blank, preparing, ready, worstLack, type Blank, type Reading } from '../../reading.ts';
 import { createFrameResolver, EVICTABLE_KINDS } from '../mapframe.ts';
+import { isNoResponse } from '../network.ts';
 import type { RequestCache } from '../requests.ts';
 import type { Runs } from '../runs/index.ts';
 import { prepareTile, solarDayIndices, type PreparedTile } from './eval.ts';
@@ -46,6 +47,7 @@ export interface XcTilesOptions {
   readonly runs: Runs;
   readonly clockOf: (place: LatLon) => Clock;
   readonly isOnline: () => boolean;
+  readonly fetchTile?: typeof fetchXcTile;
 }
 
 /** Detail tile addresses (`(x << 8) | y` at `z=5`) overlapping Mercator `box`, closest to viewport center first. */
@@ -132,6 +134,7 @@ function buildField({ from, overview, details, approximate, frameId, ms, options
 
 interface TileReq {
   readonly build: PinnedBuild;
+  readonly isStored: boolean;
   readonly z: number;
   readonly x: number;
   readonly y: number;
@@ -193,19 +196,24 @@ function tileFieldKey(
   return [buildId, keys, approximate ? 1 : 0, options.shape, options.window, options.polar, timeKey].join('|');
 }
 
+interface TileLoader {
+  readonly server: XcServer;
+  readonly requests: RequestCache;
+  readonly isOnline: () => boolean;
+  readonly fetchTile: typeof fetchXcTile;
+  readonly clientOpts: Pick<XcServer, 'baseUrl' | 'request' | 'now' | 'requestTimeoutMs'>;
+}
+
 async function loadXcTile(
-  server: XcServer,
-  requests: RequestCache,
-  isOnline: () => boolean,
-  clientOpts: Pick<XcServer, 'baseUrl' | 'request' | 'now' | 'requestTimeoutMs'>,
-  { build, z, x, y, kind }: Pick<TileReq, 'build' | 'z' | 'x' | 'y' | 'kind'>,
+  { server, requests, isOnline, fetchTile, clientOpts }: TileLoader,
+  { build, isStored, z, x, y, kind }: Pick<TileReq, 'build' | 'isStored' | 'z' | 'x' | 'y' | 'kind'>,
   signal: AbortSignal
 ): Promise<PreparedTile | Blank> {
-  if (!isOnline()) return blank('offline');
+  if (!isStored && !isOnline()) return blank('offline');
   const priority = kind === 'xc-overview' ? 'foreground' : 'background';
   try {
     const tile = await withXcRoom(server, requests, priority, signal, () =>
-      fetchXcTile(clientOpts, build, { z, x, y, priority, signal })
+      fetchTile(clientOpts, build, { z, x, y, priority, signal })
     );
     signal.throwIfAborted();
     const lease = reserveTile(server, requests, xcTileBytes(tile), priority);
@@ -215,12 +223,14 @@ async function loadXcTile(
     if (error instanceof ApiError && error.status === 404) {
       if (error.code === 'xc-not-ready') return preparing();
       if (error.code === 'no-xc') return blank('outside');
+      if (error.code === 'device-miss') return blank('offline');
     }
+    if (isStored && isNoResponse(error)) return blank('offline');
     throw error;
   }
 }
 
-export function createXcTiles({ server, requests, runs, clockOf, isOnline }: XcTilesOptions) {
+export function createXcTiles({ server, requests, runs, clockOf, isOnline, fetchTile = fetchXcTile }: XcTilesOptions) {
   const { viewAt } = createFrameResolver({ runs, clockOf });
   const clientOpts = {
     baseUrl: server.baseUrl,
@@ -228,34 +238,30 @@ export function createXcTiles({ server, requests, runs, clockOf, isOnline }: XcT
     now: server.now,
     requestTimeoutMs: server.requestTimeoutMs
   };
+  const loader: TileLoader = { server, requests, isOnline, fetchTile, clientOpts };
   const fields = new Cache<string, Field>(24);
 
   const readTile = (req: TileReq): Reading<PreparedTile> =>
-    requests.read<PreparedTile>(
-      req.kind,
-      req.key,
-      signal => loadXcTile(server, requests, isOnline, clientOpts, req, signal),
-      {
-        max: req.max,
-        repeat: req.repeat,
-        release: ({ lease }) => {
-          lease.release();
-          fields.clear();
-        }
+    requests.read<PreparedTile>(req.kind, req.key, signal => loadXcTile(loader, req, signal), {
+      max: req.max,
+      repeat: req.repeat,
+      release: ({ lease }) => {
+        lease.release();
+        fields.clear();
       }
-    );
+    });
 
   const read = (options: XcOptions, ms: number, box: Box, choice: Choice): Reading<Field> => {
     const seen = viewAt(box, ms, choice);
     if (seen.state !== 'ready') return seen;
     const { frame } = seen.value;
-    if (frame.run.isStored) return blank('offline');
-    const { build } = frame.run;
+    const { build, isStored } = frame.run;
     const { buildId } = build.manifest;
     const repeat = () => read(options, ms, box, choice);
 
     const ovReading = readTile({
       build,
+      isStored,
       z: XC_OVERVIEW_ZOOM,
       x: 0,
       y: 0,
@@ -273,6 +279,7 @@ export function createXcTiles({ server, requests, runs, clockOf, isOnline }: XcT
     for (const addr of wanted) {
       const r = readTile({
         build,
+        isStored,
         z: XC_DETAIL_ZOOM,
         x: addr >> 8,
         y: addr & 255,

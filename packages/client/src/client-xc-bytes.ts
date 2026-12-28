@@ -9,6 +9,7 @@ import type { PinnedBuild } from './client-types.ts';
 
 const RETRY_BACKOFF_MS = 400;
 const MAX_RETRY_WAIT_MS = 3_000;
+const MISS_HEADER = 'x-av-miss';
 
 export interface XcClientOptions {
   readonly baseUrl: string;
@@ -44,7 +45,8 @@ export async function fetchBuildBytes(
     // The run URL does not pin airspace. Even an old immutable answer must recheck the current release.
     if (kind === 'json') init.cache = 'no-store';
     let res: Response;
-    const retry = (delay: number) => o.retry !== false && !signal.aborted && (kind === 'raster' || now() - started + delay < ESTIMATE_DEADLINE_MS);
+    const canRetry = o.retry !== false && !build.fromDevice && (globalThis as { navigator?: { onLine?: boolean } }).navigator?.onLine !== false;
+    const retry = (delay: number) => canRetry && !signal.aborted && (kind === 'raster' || now() - started + delay < ESTIMATE_DEADLINE_MS);
     for (let i = 0; ; i++) {
       try {
         res = await (o.request ? o.request({ url, priority, kind, maxResponseBytes, init }).response : (o.fetchImpl ?? fetch)(url, init));
@@ -60,6 +62,10 @@ export async function fetchBuildBytes(
       await waitForRetry(d, signal);
     }
     if (!res.ok) {
+      if (res.status === 404 && res.headers.has(MISS_HEADER)) {
+        void res.body?.cancel().catch(() => {});
+        throw new ApiError(404, 'device-miss', 'Not held on this device');
+      }
       const { title, detail } = await readProblem(res, signal);
       const code = title ?? `http-${res.status}`;
       throw new ApiError(res.status, code, detail ?? (res.statusText || code));

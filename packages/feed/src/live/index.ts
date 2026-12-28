@@ -78,21 +78,21 @@ function laterReaders(
   return () => readers;
 }
 
-/** The code for XC tiles and route suggestions, loaded only on first online XC use. */
+/** The code for XC tiles and route suggestions, loaded only on first XC use. */
 function laterXc(
   options: Parameters<typeof createXcReaders>[0],
   onChange: () => void,
   load: () => Promise<typeof import('./xc/index.ts')> = () => import('./xc/index.ts')
 ) {
   let readers: XcReaders | null = null;
-  let state: 'idle' | 'loading' | 'failed' | 'ready' = 'idle';
+  let state: 'idle' | 'loading' | 'failed' | 'offline' | 'ready' = 'idle';
   let disposed = false;
   const token = Symbol('xc');
   return {
     read: (): XcReaders | 'loading' | 'failed' | 'offline' => {
       if (readers) return readers;
-      if (!options.isOnline()) return 'offline';
-      if (state === 'failed') return 'failed';
+      if (state === 'offline' && options.isOnline()) state = 'idle';
+      if (state === 'failed' || state === 'offline') return state;
       if (state === 'idle' && !disposed) {
         state = 'loading';
         void load().then(
@@ -106,7 +106,7 @@ function laterXc(
           () => {
             if (disposed) return;
             markMissingPart(token);
-            state = 'failed';
+            state = options.isOnline() ? 'failed' : 'offline';
             onChange();
           }
         );
@@ -114,7 +114,7 @@ function laterXc(
       return 'loading';
     },
     retry: () => {
-      if (!disposed && state === 'failed') {
+      if (!disposed && (state === 'failed' || state === 'offline')) {
         state = 'idle';
         onChange();
       }
@@ -154,6 +154,7 @@ function mapReaders(
       return typeof r === 'string' ? lacking(r) : r.xc(options, ms, view, choice);
     },
     xcRoutes: (origin, ms, polar, choice) => {
+      if (!isOnline()) return blank('offline');
       const r = readXc();
       return typeof r === 'string' ? lacking(r) : r.xcRoutes(origin, ms, polar, choice);
     },

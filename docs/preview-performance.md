@@ -123,10 +123,11 @@ covers worker registration and updates.
   hours of fine cells, lift/scalar pyramids, wind overviews fitting <= 64 tiles,
   native wind in boxes extending 0.06° of latitude around saved launches and turnpoints).
 - **Map & points**: basemap to z13 (<= 2,500 tiles), Mapterhorn terrain to z10,
-  launches, airspace when published, saved point forecasts and up to 512
-  compressed route packs (32 MiB) per run. Route packs include point forecasts for up to 12 unique
-  turnpoints. Satellite imagery, Ridge tiles, XC reach tiles, route suggestions,
-  and Wave transects need the network.
+  launches, airspace when published, saved point forecasts, precomputed XC reach
+  tiles (`xc/0/0/0` overview and intersecting `xc/5/{x}/{y}` detail tiles), and
+  up to 512 compressed route packs (32 MiB) per run. Route packs include point
+  forecasts for up to 12 unique turnpoints. Satellite imagery, Ridge tiles,
+  route suggestions, and Wave transects need the network.
   [Ridge sizing](research/ridge-pack.md) measures terrain bytes and edge coverage.
 
 [Route terrain](research/route-terrain.md) compares crest heights and bytes at three zooms.

@@ -204,6 +204,10 @@ export class RequestCache {
       this.peeking = prev;
     }
   }
+  /** Cached reading without starting a request, or null if this key has never been read. */
+  known<T>(name: string, key: string): Reading<T> | null {
+    return this.entriesOf(name).has(key) ? this.peeked<T>(name, key) : null;
+  }
   /** Keys and answers of a kind. */
   held<T>(name: string): readonly (readonly [key: string, value: T])[] {
     return [...this.entriesOf(name)].flatMap(([key, { reading }]) =>

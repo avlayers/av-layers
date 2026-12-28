@@ -333,7 +333,6 @@ export function installXcField(options: XcFieldOptions): () => void {
     if (!active.peek()) { clearLayer(); return; }
     const build = buildSig.peek(), frame = frameSig.peek();
     if (!build || !frame) { clearLayer(true); return; }
-    if (build.fromDevice) { clearLayer(true); onFailed('offline'); return; }
 
     if (buildId !== build.manifest.buildId) {
       clearLayer(true);
@@ -359,8 +358,12 @@ export function installXcField(options: XcFieldOptions): () => void {
       if (!isLive(sig, gen)) return;
       inflight.delete(-1);
       removeRaster();
-      const notReady = err instanceof ApiError && err.status === 404 && err.code === 'xc-not-ready';
-      onFailed(notReady ? 'not-ready' : 'failed');
+      const code = err instanceof ApiError && err.status === 404 ? err.code : '';
+      const notReady = code === 'xc-not-ready';
+      const offlineMiss = code === 'device-miss' || ((!online.peek() || Boolean(build.fromDevice)) && (
+        err instanceof TypeError || (err instanceof DOMException && err.name === 'TimeoutError')
+      ));
+      onFailed(notReady ? 'not-ready' : offlineMiss ? 'offline' : 'failed');
       if (notReady) {
         stopRetry();
         retryTimer = setTimeout(() => { retryTimer = null; if (active.peek()) syncView(); }, NOT_READY_RETRY_MS);

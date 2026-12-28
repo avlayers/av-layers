@@ -3,14 +3,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { cleanOriginName } from '@av/contracts/xc-route';
 import { encodeXcTile } from '@av/contracts/xc-file';
 import { createForecastRequestScheduler, type ForecastRequestSpec, type PinnedBuild } from './index.ts';
-import { fetchRouteEstimate, fetchXcTile, routeEstimateQuery } from './client-xc.ts';
+import { fetchRouteEstimate, fetchXcTile, routeEstimateQuery, validateXcTile } from './client-xc.ts';
 
 const NOW = Date.parse('2026-12-27T12:00:00.000Z');
 const mockBuild = {
   manifest: {
     model: 'gfs',
     buildId: '20261227T060000Z-00000000-0000-0000-0000-000000000001',
-    expiresAt: '2026-12-28T06:00:00.000Z'
+    expiresAt: '2026-12-28T06:00:00.000Z',
+    frames: [{ id: 'f006', validTime: '2026-12-27T12:00:00.000Z' }]
   },
   expiresAtMs: Date.parse('2026-12-28T06:00:00.000Z')
 } as unknown as PinnedBuild;
@@ -88,6 +89,40 @@ describe('@av/client/xc', () => {
       now: () => NOW,
       fetchImpl: async () => new Response(tileBytes.slice(), { status: 200 })
     }, mockBuild, { z: 5, x: 1, y: 1 })).rejects.toThrow(/address/);
+
+    // validateXcTile checks tile.frames against renderedFrames(manifest)
+    expect(() => validateXcTile({ ...tile, frames: ['f007'] }, mockBuild.manifest, { z: 0, x: 0, y: 0 })).toThrow(/address/);
+    const withOutlook = {
+      ...mockBuild.manifest,
+      frames: [
+        { id: 'f006', validTime: '2026-12-27T12:00:00.000Z', intervalStart: '2026-12-27T11:00:00.000Z', intervalEnd: '2026-12-27T12:00:00.000Z' },
+        { id: 'f009', validTime: '2026-12-27T15:00:00.000Z', intervalStart: '2026-12-27T14:00:00.000Z', intervalEnd: '2026-12-27T15:00:00.000Z' }
+      ],
+      mapFrameCount: 1
+    };
+    expect(validateXcTile(tile, withOutlook, { z: 0, x: 0, y: 0 })).toBe(tile);
+  });
+
+  it('maps 404 x-av-miss to ApiError(device-miss) and skips retries on device builds or offline', async () => {
+    const missFetch = vi.fn(async () => new Response(JSON.stringify({ title: 'unknown-resource' }), {
+      status: 404,
+      headers: { 'x-av-miss': '1' }
+    }));
+    await expect(fetchXcTile({
+      baseUrl: 'https://api.windmark.test',
+      now: () => NOW,
+      fetchImpl: missFetch
+    }, mockBuild, { z: 0, x: 0, y: 0 })).rejects.toMatchObject({ status: 404, code: 'device-miss' });
+    expect(missFetch).toHaveBeenCalledTimes(1);
+
+    const dropFetch = vi.fn(async () => { throw new TypeError('Failed to fetch'); });
+    const deviceBuild = { ...mockBuild, fromDevice: true } as PinnedBuild;
+    await expect(fetchXcTile({
+      baseUrl: 'https://api.windmark.test',
+      now: () => NOW,
+      fetchImpl: dropFetch
+    }, deviceBuild, { z: 0, x: 0, y: 0 })).rejects.toThrow('Failed to fetch');
+    expect(dropFetch).toHaveBeenCalledTimes(1);
   });
 });
 

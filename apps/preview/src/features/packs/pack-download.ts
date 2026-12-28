@@ -10,6 +10,7 @@ import { retryDelayMs, waitForRetry } from '@av/client/retry';
 import { pool } from './pack-pool';
 import { downloadPoints } from './pack-points';
 import { boxRoutePackUrls, routePackUrls, routePackWork, type RoutePackPlanner, type RoutePackRead } from './pack-route';
+import { syncBuildXc, type XcSync } from './pack-xc';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { isTerrain } from '../map/dem';
 import { terrariumPixels } from '../map/dem-decode';
@@ -74,6 +75,7 @@ export interface Run {
 
 export interface BuildPlan {
   readonly build: PackBuild;
+  readonly manifest: Run['manifest'];
   readonly root: string;
   readonly latestUrl: string;
   /** Responses the worker replays whole: the layout and each frame's descriptor. */
@@ -184,19 +186,22 @@ function missingTileClasses(frames: readonly string[], spans: readonly PackSpan[
   }
   return result;
 }
+const surfaceGrid = (manifest: Run['manifest'], kind: 'native' | 'fine') => manifest.surfaces.find(surface => surface.kind === kind)?.grid;
+function areaTiles(manifest: Run['manifest'], layout: FrameLayout | null, pack: Pick<Pack, 'bounds' | 'detail'>) {
+  const native = surfaceGrid(manifest, 'native'), fine = surfaceGrid(manifest, 'fine');
+  return native && fine && layout ? packTiles(layout, { native, fine }, pack.bounds, { detail: pack.detail }) : [];
+}
+
 /** What holding `run` for the pack takes, or null when the run has no map data inside it. */
 export function planRun(run: Run, pack: Pick<Pack, 'bounds' | 'detail' | 'line'>, now: number, planRoute: RoutePackPlanner): BuildPlan | null {
   const { manifest, root, layout } = run;
-  const native = manifest.surfaces.find(surface => surface.kind === 'native')?.grid, fine = manifest.surfaces.find(surface => surface.kind === 'fine')?.grid;
-  if (!native || !fine || !layout) return null;
-  const tiles = packTiles(layout, { native, fine }, pack.bounds, { detail: pack.detail });
-  const shown = plannedFrames(manifest, now);
+  const tiles = areaTiles(manifest, layout, pack), shown = plannedFrames(manifest, now);
   if (!tiles.length || !shown.length) return null;
   const frames = shown.map(frame => frame.id);
   const route = planRoute(root, manifest, pack, now);
   return {
     build: { model: run.entry.model, buildId: manifest.buildId, cycle: manifest.cycle, throughMs: Date.parse(shown.at(-1)!.validTime), held: false, ...(route.routeDays ? { routeDays: route.routeDays } : {}) },
-    root, frames, pointFrames: manifest.frames.length, spans: packSpans(tiles), latest: run.latest, latestUrl: run.latestUrl,
+    manifest, root, frames, pointFrames: manifest.frames.length, spans: packSpans(tiles), latest: run.latest, latestUrl: run.latestUrl,
     documents: [`${root}/data-layout`, ...frames.map(frame => framePath(root, frame))],
     extras: route.reads,
     rawBytes: tiles.reduce((sum, tile) => sum + tile.bytes, 0) * frames.length
@@ -595,12 +600,13 @@ const announce = (): void => { if (typeof BroadcastChannel === 'function') { con
 /** The pack was deleted, or its area changed, while it downloaded. */
 class PackChangedError extends Error { override name = 'PackChangedError'; }
 
-async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSignal, onProgress: (progress: PackProgress) => void, planRoute: RoutePackPlanner): Promise<Pack> {
+async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSignal, onProgress: (progress: PackProgress) => void, planRoute: RoutePackPlanner, syncXc?: XcSync): Promise<Pack> {
   const now = deps.now ?? Date.now;
   const first = await deps.store.get('packs', id);
   if (!first) throw new PackChangedError(`No pack ${id}`);
   let pack = first;
   const required = new Set<string>();
+  const pendingXc: Array<{ readonly buildId: string; readonly root: string; readonly manifest: Run['manifest'] }> = [];
   /** Rewrites the pack's runs in one transaction, unless another tab deleted or moved the pack meanwhile; `patch` records how far the area is filled. */
   const save = async (builds: (current: readonly PackBuild[]) => readonly PackBuild[], patch: Pick<Pack, 'moved' | 'whole' | 'map' | 'airspaceTag' | 'siteVersion' | 'syncedAt' | 'checkedAt'> = {}) => {
     const tx = deps.store.transaction(['packs', 'meta'], 'readwrite'), store = tx.objectStore('packs');
@@ -634,26 +640,19 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
       if (frames.length) {
         let layout: FrameLayout;
         try { layout = parseFrameLayout(new Uint8Array(await layoutRes.arrayBuffer())); } catch { return false; }
-        const native = resolved.surfaces.find(surface => surface.kind === 'native')?.grid;
-        const fine = resolved.surfaces.find(surface => surface.kind === 'fine')?.grid;
-        if (native && fine) {
-          const tiles = packTiles(layout, { native, fine }, pack.bounds, { detail: pack.detail });
-          if (tiles.length) {
-            const tileMissing = missingTileClasses(frames, packSpans(tiles), await storedTiles(deps.store, buildId));
-            if (Object.keys(tileMissing).length) return false;
-          }
-        }
+        const tiles = areaTiles(resolved, layout, pack);
+        if (tiles.length && Object.keys(missingTileClasses(frames, packSpans(tiles), await storedTiles(deps.store, buildId))).length) return false;
       }
     }
     const route = planRoute(root, resolved, pack, now());
-    const heldDays = heldBuild.routeDays, wantDays = route.routeDays;
-    if (heldDays?.held !== wantDays?.held || heldDays?.total !== wantDays?.total || heldDays?.fromMs !== wantDays?.fromMs || heldDays?.throughMs !== wantDays?.throughMs) return false;
+    if (JSON.stringify(heldBuild.routeDays) !== JSON.stringify(route.routeDays)) return false;
     for (const item of route.reads) {
       if (!cachedUrls.has(item.url) && !cachedUrls.has(item.url.replace('&version=2', ''))) return false;
     }
     const tx = deps.store.transaction(['packs', 'meta']);
     const [active, text] = await Promise.all([tx.objectStore('packs').get(id), tx.objectStore('meta').get('withdrawn')]);
     if (withdrawn(text).has(buildId) || !active?.builds.some(b => b.model === model && b.buildId === buildId && b.held && !buildMissing(b))) return false;
+    if (syncXc && heldBuild.pendingOptional?.xc) pendingXc.push({ buildId, root, manifest: resolved });
     required.add(buildId);
     return true;
   };
@@ -697,6 +696,8 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
         if (error instanceof PackQuotaError) throw error;
         return false;
       });
+    const runXc = (buildId: string, root: string, manifest: Run['manifest']): Promise<boolean> =>
+      syncXc ? deps.caches.open(buildCache(buildId)).then(cache => syncXc({ cache, root, manifest, bounds: pack.bounds, ask: (url, lane) => ask(deps, url, lane) }, signal)) : Promise.resolve(true);
     try {
       for (const plan of plans) {
         const buildMissingKeys = await downloadBuild(deps, plan, signal, step);
@@ -707,37 +708,42 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
           buildPointsMissed = !(await fetchPoints(plan.build));
           if (buildPointsMissed) pointsMissed = true;
         }
-        const stagedMissing: PackBuildMissing | undefined = buildMissingKeys || buildPointsMissed
-          ? { ...buildMissingKeys, ...(buildPointsMissed ? { points: points.map(pointKey) } : {}) }
-          : undefined;
+        const xcDone = fallbackNow && (buildMissingKeys || buildPointsMissed) ? false : await runXc(plan.build.buildId, plan.root, plan.manifest);
+        const staged: PackBuild = buildMissingKeys || buildPointsMissed
+          ? { ...plan.build, missing: { ...buildMissingKeys, ...(buildPointsMissed ? { points: points.map(pointKey) } : {}) } }
+          : plan.build;
         // Promote once required hourly chunks and points pass; keep a complete eligible fallback active otherwise.
         await save(current => {
           if (!current.some(b => b.buildId === plan.build.buildId)) throw new PackChangedError(`Pack ${id} changed`);
-          const fallback = hasFallback(current, plan.build.model, plan.build.buildId, now());
-          if (fallback && (buildMissingKeys || buildPointsMissed)) {
+          if (hasFallback(current, plan.build.model, plan.build.buildId, now()) && (buildMissingKeys || buildPointsMissed)) {
             unpromoted.add(plan.build.buildId);
-            return [
-              ...current.filter(build => build.buildId !== plan.build.buildId),
-              { ...plan.build, held: false, ...(stagedMissing ? { missing: stagedMissing } : {}) }
-            ];
+            return [...current.filter(build => build.buildId !== plan.build.buildId), { ...staged, held: false }];
           }
           required.add(plan.build.buildId);
           return [
             ...current.filter(build => build.held ? build.buildId !== plan.build.buildId : build.model !== plan.build.model),
-            { ...plan.build, held: true, heldAt: now(), ...(stagedMissing ? { missing: stagedMissing } : {}) }
+            { ...staged, held: true, heldAt: now(), ...(xcDone ? {} : { pendingOptional: { xc: true } }) }
           ];
         });
         announce();
       }
+      // Best-effort top-up for held builds whose optional XC tiles were not ready on an earlier sync.
+      const clearedXc = new Set<string>();
+      for (const { buildId, root, manifest } of pendingXc) if (await runXc(buildId, root, manifest)) clearedXc.add(buildId);
       // Keep the last held run when the catalog lists a model as unavailable.
       const takes = (build: PackBuild) => wanted.some(entry => entry.model === build.model), kept = (build: PackBuild) => takes(build) || !models.some(entry => entry.model === build.model && entry.available);
       const markRetained = (build: PackBuild): PackBuild => {
-        if (takes(build)) {
-          if (!build.retained) return build;
-          const { retained: _retained, ...fresh } = build;
+        let next = build;
+        if (clearedXc.has(build.buildId) && build.pendingOptional) {
+          const { pendingOptional: _p, ...rest } = build;
+          next = rest;
+        }
+        if (takes(next)) {
+          if (!next.retained) return next;
+          const { retained: _retained, ...fresh } = next;
           return fresh;
         }
-        return build.held ? { ...build, retained: true } : build;
+        return next.held ? { ...next, retained: true } : next;
       };
       // A moved pack that keeps such a run stays moved: that run holds the old area, which it goes on serving (`covered`).
       stale = Boolean(first.moved) && (unpromoted.size > 0 || pack.builds.some(build => kept(build) && !takes(build) && build.held && keptUntil(build) > now()));
@@ -782,10 +788,10 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
  * A replacement missing required chunks, route blocks or point forecasts keeps a complete fallback in service.
  */
 export function syncPack(deps: PackDownloadDeps, id: string, signal: AbortSignal, onProgress: (progress: PackProgress) => void = () => {}): Promise<Pack> {
-  return syncPackWith(deps, id, signal, onProgress, routePackUrls);
+  return syncPackWith(deps, id, signal, onProgress, routePackUrls, syncBuildXc);
 }
 
-/** Standalone launch sync: uses box-only route planning so `launches.html` drops route polyline sampling. */
+/** Standalone launch sync: uses box-only route planning and omits XC tile sync so `launches.html` drops route polyline sampling and `decodeXcTile`. */
 export function syncLaunchPack(deps: PackDownloadDeps, id: string, signal: AbortSignal, onProgress: (progress: PackProgress) => void = () => {}): Promise<Pack> {
   return syncPackWith(deps, id, signal, onProgress, boxRoutePackUrls);
 }

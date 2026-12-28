@@ -1,11 +1,6 @@
 /** Live XC tiles (`0/0/0` overview + `5/x/y` detail) and `/route-estimate` XC task reader. */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type {
-  ApiClient,
-  ApiError as ApiErrorCtor,
-  createPreparationBudget as CreatePreparationBudget,
-  PinnedBuild
-} from '@av/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, createPreparationBudget, type ApiClient, type PinnedBuild } from '@av/client';
 import {
   encodeXcBearing,
   encodeXcKm,
@@ -26,28 +21,15 @@ import { clockAt } from '../../clock.ts';
 import { hasFailed, valueOf } from '../../reading.ts';
 import { RequestCache } from '../requests.ts';
 import { createRuns } from '../runs/index.ts';
-import type { createXcTiles as CreateXcTiles, XcServer } from './tiles.ts';
+import { createXcTiles, type XcServer } from './tiles.ts';
 
 const fetchXcTile = vi.fn();
-let ApiError: typeof ApiErrorCtor;
-let createPreparationBudget: typeof CreatePreparationBudget;
-let createXcTiles: typeof CreateXcTiles;
 
-beforeAll(async () => {
-  vi.resetModules();
-  vi.doMock('@av/client/xc', () => ({ fetchXcTile: (...args: unknown[]) => fetchXcTile(...args) as unknown }));
-  ({ ApiError, createPreparationBudget } = await import('@av/client'));
-  ({ createXcTiles } = await import('./tiles.ts'));
-});
 beforeEach(() => {
   vi.useFakeTimers();
   fetchXcTile.mockReset();
 });
 afterEach(() => vi.useRealTimers());
-afterAll(() => {
-  vi.doUnmock('@av/client/xc');
-  vi.resetModules();
-});
 
 const CLOCK = clockAt('Europe/Vienna', NOW);
 const DEFAULT_OPTS = { shape: 'open', window: 'hour', polar: 'pg-sport' } as const;
@@ -135,7 +117,14 @@ function harness({
     evictCache
   };
   let isOnline = online;
-  const tiles = createXcTiles({ server, requests, runs, clockOf: () => CLOCK, isOnline: () => isOnline });
+  const tiles = createXcTiles({
+    server,
+    requests,
+    runs,
+    clockOf: () => CLOCK,
+    isOnline: () => isOnline,
+    fetchTile: fetchXcTile as unknown as NonNullable<Parameters<typeof createXcTiles>[0]['fetchTile']>
+  });
   return {
     build: list[0]!,
     tiles,

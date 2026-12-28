@@ -18,6 +18,7 @@ interface XcRoutesOptions {
   readonly runs: Runs;
   readonly clockOf: (place: LatLon) => Clock;
   readonly isOnline: () => boolean;
+  readonly fetchEstimate?: typeof fetchRouteEstimate;
 }
 
 const KMH_TO_MPS = 1 / 3.6;
@@ -72,7 +73,14 @@ function toEstimate(res: RouteEstimateResponse, run: LiveRun, origin: Standing, 
   };
 }
 
-export function createXcRoutes({ server, requests, runs, clockOf, isOnline }: XcRoutesOptions) {
+export function createXcRoutes({
+  server,
+  requests,
+  runs,
+  clockOf,
+  isOnline,
+  fetchEstimate = fetchRouteEstimate
+}: XcRoutesOptions) {
   const clientOpts = {
     baseUrl: server.baseUrl,
     request: server.request,
@@ -104,7 +112,7 @@ export function createXcRoutes({ server, requests, runs, clockOf, isOnline }: Xc
         if (!isOnline()) return blank('offline');
         try {
           const res = await withXcRoom(server, requests, 'foreground', signal, () =>
-            fetchRouteEstimate(clientOpts, run.build, {
+            fetchEstimate(clientOpts, run.build, {
               lat: place.lat,
               lon,
               time: new Date(ms).toISOString(),
