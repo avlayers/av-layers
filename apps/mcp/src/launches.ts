@@ -41,17 +41,32 @@ async function sectors(appOrigin: string, key: number, caller: AbortSignal): Pro
 
 const keyOf = (site: Site) => { const { x, y } = launchTileAt(site.lat, site.lon); return (x >> 2) * 64 + (y >> 2); };
 
+/** Concurrent site-tile fetches: stays within the Worker's 6-connection pool. */
+const TILE_READS = 4;
+
+/** Runs `work` over `keys` with at most `TILE_READS` in flight; a thrown error stops further dequeues and rejects fail-fast. */
+async function readTiles(keys: readonly number[], work: (key: number) => Promise<void>): Promise<void> {
+  const queue = [...keys];
+  let stopped = false;
+  await Promise.all(Array.from({ length: Math.min(TILE_READS, queue.length) }, async () => {
+    while (!stopped) {
+      const key = queue.shift();
+      if (key === undefined) break;
+      try { await work(key); }
+      catch (error) { stopped = true; throw error; }
+    }
+  }));
+}
+
 /** Best effort for point and name lookups. Keep a failed tile distinct from a launch without wind directions. */
 export async function launchWinds(appOrigin: string, sites: readonly Site[], signal: AbortSignal) {
   const keys = [...new Set(sites.map(keyOf))], loaded = new Map<number, Winds>();
-  await Promise.all(Array.from({ length: Math.min(4, keys.length) }, async () => {
-    for (let key = keys.shift(); key !== undefined; key = keys.shift()) {
-      try { loaded.set(key, await sectors(appOrigin, key, signal)); }
-      catch (error) {
-        if (!signal.aborted) console.error('site tile', key, String(error));
-      }
+  await readTiles(keys, async key => {
+    try { loaded.set(key, await sectors(appOrigin, key, signal)); }
+    catch (error) {
+      if (!signal.aborted) console.error('site tile', key, String(error));
     }
-  }));
+  });
   return {
     get: (site: Site) => loaded.get(keyOf(site))?.get(spotOf(site)),
     read: (site: Site) => loaded.has(keyOf(site))
@@ -72,8 +87,14 @@ export async function nearbyLaunches(appOrigin: string, place: Place, radiusKm: 
     ordered.sort((a, b) => a.km - b.km);
     if (near.length) {
       // A radius search needs every tile to know which launches it could recommend.
-      const keys = [...new Set(ordered.map(({ site }) => keyOf(site)))];
-      const winds = new Map(await Promise.all(keys.map(async key => [key, await sectors(appOrigin, key, signal)] as const)));
+      const keys = [...new Set(ordered.map(({ site }) => keyOf(site)))], winds = new Map<number, Winds>();
+      const abort = new AbortController(), tileSignal = AbortSignal.any([signal, abort.signal]);
+      try {
+        await readTiles(keys, async key => { winds.set(key, await sectors(appOrigin, key, tileSignal)); });
+      } catch (error) {
+        abort.abort(error);
+        throw error;
+      }
       return { nearest: null, launches: ordered.map(({ site, km }) => ({ ...site, distanceKm: km, ...winds.get(keyOf(site))!.get(spotOf(site)) })) };
     }
     const winds = new Map<number, Winds>();
