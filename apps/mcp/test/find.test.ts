@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMcpHandler } from '@modelcontextprotocol/server';
-import { launchGustKmh, pointCardValues, profileWindAtAgl, type PinnedBuild, type PointFrame } from '@av/client';
+import { launchGustKmh, pointCardValues, profileWindAtAgl, SURFACE_VISIBILITY_BANDS_M, type PinnedBuild, type PointFrame } from '@av/client';
 import { assessLaunchFit, FIT_CROSS, FIT_ON } from '@av/client/launch-fit';
 import { SUPPORT_CUMULUS, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, type LayerId } from '@av/contracts/layers';
 import { encodeLaunchTile, LAUNCH_INTERPOLATED, LAUNCH_LAYERS, LAUNCH_READ, launchTileAt } from '@av/contracts/launch-file';
@@ -11,7 +11,8 @@ import { fixtureLatest, fixtureManifestV5 } from '~tests/forecast-fixture';
 import { fixturePointFetch, fixtureProfileBuild, retainedProfileBuild } from '~tests/client-point-fixture';
 import { reasonCode } from '~tests/hour-fixture';
 import { findLaunches } from '../src/find.ts';
-import { pointForecast } from '../src/forecast.ts';
+import { catalogAnswer, pointForecast } from '../src/forecast.ts';
+import { INSTRUCTIONS } from '../src/instructions.ts';
 import { distanceKm, launchAt, launchWinds, nearbyLaunches, type NearLaunch } from '../src/launches.ts';
 import { catalogue, SiteIndexUnavailable } from '../src/site-catalogue.ts';
 import { createServer } from '../src/server.ts';
@@ -684,6 +685,94 @@ it('says over several days what the eye would see: fog, side wind, gusts, and vi
   expect(foggy.day).toMatchObject({ windows: [{ min_visibility_m: 300, gusty_hours: ['13:00'] }], low_visibility_hours: expect.arrayContaining(['12:00']) });
   expect(foggy.day).not.toHaveProperty('visibility_unread');
   expect((await pointAt(and(frame => { if (frame.layers.visibility) Object.assign(frame.layers.visibility, { value: null, status: 'unavailable' }); }), { days: 2 })).day).toMatchObject({ visibility_unread: true });
+});
+
+it('keeps surface visibility in its measured warning band across point, launch tiles, instructions and glossary', async () => {
+  const { veryLow, reduced } = SURFACE_VISIBILITY_BANDS_M;
+  const table: readonly (readonly [raw: number | null, shown: number | undefined])[] = [
+    [0, 0],
+    [1480, 1480],
+    [1486, 1480],
+    [1499, 1490],
+    [1500, 1500],
+    [4951, 4950],
+    [4999, 4990],
+    [5000, undefined],
+    [null, undefined]
+  ];
+  const { lat, lon } = await languard();
+  const baseCalls = (await (async () => {
+    const { client, calls } = api(good);
+    await pointForecast(client, { lat, lon, model: 'gfs', date: near.date, days: 1 }, options);
+    return calls.length;
+  })());
+  const oneLaunch = { leaveOut: (_run: PinnedBuild, launch: NearLaunch) => launch.name !== 'Alp Languard-2550' };
+  const baseFind = await find(good, {}, oneLaunch);
+  const baseFindCalls = baseFind.calls.length;
+  const baseStars = (baseFind.day.groups[0]!.launches[0] as unknown as { windows: { stars: number }[] }).windows[0]!.stars;
+
+  for (const [raw, shown] of table) {
+    const edit = and(frame => {
+      if (!frame.layers.visibility) return;
+      if (raw === null) Object.assign(frame.layers.visibility, { value: null, status: 'unavailable' });
+      else Object.assign(frame.layers.visibility, { value: raw, status: 'valid' });
+    });
+    const pointApi = api(edit);
+    const point = await pointForecast(pointApi.client, { lat, lon, model: 'gfs', date: near.date, days: 1 }, options);
+    expect(pointApi.calls.length, `point calls raw=${raw}`).toBe(baseCalls);
+    const day = point.days[0] as Extract<(typeof point.days)[number], { kind: 'map' }>;
+    const hour = day.hours!.find(h => h.local_time === '12:00')! as { visibility_m?: number; stars: number | null };
+    const [win] = day.windows as { min_visibility_m?: number; stars: number }[];
+    expect(hour.visibility_m, `point hour raw=${raw}`).toBe(shown);
+    expect(win!.min_visibility_m, `point window raw=${raw}`).toBe(shown);
+    expect(win!.stars, `point stars raw=${raw}`).toBe(baseStars);
+    if (raw !== null && raw < veryLow) {
+      expect(hour.visibility_m!).toBeLessThan(veryLow);
+      expect(win!.min_visibility_m!).toBeLessThan(veryLow);
+    }
+    if (raw !== null && raw < reduced) {
+      expect(hour.visibility_m!).toBeLessThan(reduced);
+      expect(win!.min_visibility_m!).toBeLessThan(reduced);
+      expect(day.low_visibility_hours).toContain('12:00');
+      expect(day).not.toHaveProperty('visibility_unread');
+    } else {
+      expect(day.low_visibility_hours).toEqual([]);
+      if (raw === null) expect(day).toMatchObject({ visibility_unread: true });
+      else expect(day).not.toHaveProperty('visibility_unread');
+    }
+
+    // Launch-tile round trip (`find`): exact same band & min_visibility_m, preserving stars and request counts.
+    const found = await find(edit, {}, oneLaunch);
+    expect(found.calls.length, `find calls raw=${raw}`).toBe(baseFindCalls);
+    const group = found.day.groups[0]!;
+    const launch = group.launches.find(item => item.name === 'Alp Languard-2550')! as unknown as {
+      windows: { min_visibility_m?: number; stars: number }[];
+      low_visibility_hours: string[];
+    };
+    expect(launch.windows[0]!.min_visibility_m, `find window raw=${raw}`).toBe(shown);
+    expect(launch.windows[0]!.stars, `find stars raw=${raw}`).toBe(baseStars);
+    if (raw === null) expect(group).toMatchObject({ visibility_unread: true });
+    else expect(group).not.toHaveProperty('visibility_unread');
+    if (raw !== null && raw < reduced) expect(launch.low_visibility_hours).toContain('12:00');
+    else expect(launch.low_visibility_hours).toEqual([]);
+  }
+
+  // Raw-value ranking: 1,499 m counts as foggy and yields best_hour to a clearer hour; 1,500 m does not.
+  for (const [vis, bestHour] of [[1499, '12:00'], [1500, '11:00']] as const) {
+    const ranked = await pointAt(and(frame => {
+      if (frame.layers['star-rating']) frame.layers['star-rating'].value = ({ 10: 4.5, 11: 4 } as Record<number, number>)[utcHour(frame)] ?? 3;
+      if (utcHour(frame) === 10 && frame.layers.visibility) frame.layers.visibility.value = vis;
+    }));
+    expect((ranked.day.windows as { best_hour: string }[])[0]!.best_hour, `ranking vis=${vis}`).toBe(bestHour);
+  }
+
+  // Instructions and glossary quote the exact same shared thresholds.
+  expect(INSTRUCTIONS).toContain(`under ${reduced / 1000} km; under ${veryLow} m`);
+  const glossary = (await catalogAnswer(api(good).client, { place: null, words: ['visibility_m', 'windows', 'launch_hours'] }, options)).glossary!;
+  expect(glossary.visibility_m).toContain(`under ${reduced / 1000} km; under ${veryLow} m`);
+  expect(glossary.windows).toContain(`under ${veryLow} m`);
+  expect(glossary.windows).toContain(`under ${reduced / 1000} km`);
+  expect(glossary.launch_hours).toContain(`under ${reduced / 1000} km`);
 });
 
 it('counts the windows it leaves out, and opens none past the hourly map or after sunset', async () => {

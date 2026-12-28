@@ -1,10 +1,10 @@
 /** The threshold of every rule of the call: the last value within it, and the first beyond it. */
 import { describe, expect, it } from 'vitest';
-import { read, windAt, type Hour } from '@av/sky';
+import { read, SURFACE_VISIBILITY_BANDS_M, windAt, type Hour } from '@av/sky';
 import { solarPosition } from '@av/solar';
 import { blow, field, GROUND, judge, noon, say, slope } from '../../test/noon.ts';
 import { facts, isDark, isLifting, windOnGround } from '../facts.ts';
-import { checkOf } from './index.ts';
+import { checkOf, SIGHT } from './index.ts';
 
 const cloudy = (change: Partial<Hour['cover']>): Hour['cover'] => ({ all: 0, low: 0, mid: 0, high: 0, ...change });
 const cumulus = (base: number): Hour => noon({ lift: { ...noon().lift, base, clouds: 'cumulus' } });
@@ -70,20 +70,42 @@ it('change in wind along a tow line between 50 and 300 m, m/s', () => {
   expect([crossing(3.7), crossing(3.9)]).toEqual(['ok', 'care jump']);
 });
 it('visibility near the ground, m', () => {
+  expect(SIGHT).toEqual({
+    care: SURFACE_VISIBILITY_BANDS_M.reduced,
+    no: SURFACE_VISIBILITY_BANDS_M.veryLow,
+    near: 300
+  });
   const said = (sight: number | null, alt = GROUND + 200): string => say(noon({ sight }), { at: slope({ alt }) });
-  expect([5000, 4900, 1500, 1480, 1000, 999].map(sight => said(sight))).toEqual([
-    'ok',
-    'care sight',
-    'care sight',
-    'no sight',
-    'no sight',
-    'no sight'
-  ]);
+  const sightCheckAt = (sight: number | null, up: number) =>
+    checkOf(judge(noon({ sight }), { at: slope({ alt: GROUND + up }) }), ['sight'])!;
+  const table: readonly (readonly [
+    sight: number | null,
+    at300: { readonly verdict: string; readonly said: string },
+    at301: { readonly verdict: string; readonly said: string }
+  ])[] = [
+    [0, { verdict: 'no', said: 'no sight' }, { verdict: 'care', said: 'care over-cloud' }],
+    [1480, { verdict: 'no', said: 'no sight' }, { verdict: 'care', said: 'care sight' }],
+    [1486, { verdict: 'no', said: 'no sight' }, { verdict: 'care', said: 'care sight' }],
+    [1499, { verdict: 'no', said: 'no sight' }, { verdict: 'care', said: 'care sight' }],
+    [1500, { verdict: 'care', said: 'care sight' }, { verdict: 'care', said: 'care sight' }],
+    [4951, { verdict: 'care', said: 'care sight' }, { verdict: 'care', said: 'care sight' }],
+    [4999, { verdict: 'care', said: 'care sight' }, { verdict: 'care', said: 'care sight' }],
+    [5000, { verdict: 'ok', said: 'ok' }, { verdict: 'ok', said: 'ok' }],
+    [null, { verdict: 'ok', said: 'ok' }, { verdict: 'ok', said: 'ok' }]
+  ];
+  for (const [sight, at300, at301] of table) {
+    for (const [up, expected] of [
+      [300, at300],
+      [301, at301]
+    ] as const) {
+      const check = sightCheckAt(sight, up);
+      expect(check.verdict, `sight=${sight} up=${up}`).toBe(expected.verdict);
+      expect(check.value, `sight=${sight} up=${up}`).toBe(sight === null ? undefined : sight);
+      expect(said(sight, GROUND + up), `sight=${sight} up=${up}`).toBe(expected.said);
+    }
+  }
   expect([300, 301].map(up => said(999, GROUND + up))).toEqual(['no sight', 'care over-cloud']);
-  /* the check has the value of the forecast, which only its display corrects */
-  const poor = judge(noon({ sight: 4900 }), { at: slope({ alt: GROUND + 200 }) });
-  expect(checkOf(poor, ['sight'])!.value).toBe(4900);
-  /* high above it the pilot can see farther, and fog is cloud */
+  /* high above it the pilot can see farther, and fog below 1,000 m is cloud */
   expect([said(1480, ALT), said(900, GROUND + 100), said(900, ALT), said(null)]).toEqual([
     'care sight',
     'no in-cloud',

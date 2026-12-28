@@ -14,3 +14,4 @@ export type { SoaringViews } from './views.js';
 export { CONVERGENCE_PARAMETERS, NATIVE_DIAGNOSTIC_PARAMETERS, STAR_GUST_ANCHORS, STAR_RATING_PARAMETERS, STAR_WIND_SOFTENING_PARAMETERS, STORM_BOLT_PARAMETERS } from './parameters.js';
 export { aloftW, boundaryLayerW, terrainForcedW, unexplainedW } from './convergence.js';
 export type { VerticalMotionLevel } from './convergence.js';
+export { SURFACE_VISIBILITY_BANDS_M } from './visibility.js';

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { LENSCHOW_F_MAX, SINK_RATE_MPS, WXTOFLY_SINK_MPS, deriveLift, shearedLift, usableLiftDepthM } from './index.js';
+import {
+  CONVERGENCE_PARAMETERS, LENSCHOW_F_MAX, NATIVE_DIAGNOSTIC_PARAMETERS, SINK_RATE_MPS, STAR_RATING_PARAMETERS,
+  STAR_WIND_SOFTENING_PARAMETERS, STORM_BOLT_PARAMETERS, SURFACE_VISIBILITY_BANDS_M, WXTOFLY_SINK_MPS, deriveLift,
+  shearedLift, usableLiftDepthM
+} from './index.js';
+import { DEFAULT_SOARING_PARAMETERS } from './parameters.js';
 
 const column = () => ({ terrainM: 500, surfacePressureHpa: 950, surfaceTemperatureC: 25, humidity: { specificHumidityKgKg: 0.007 },
   sensibleHeatFluxWm2: 20, latentHeatFluxWm2: 5, levels: ([[700, 22.85], [1300, 16.95], [1900, 11.25], [2500, 7.65], [3100, 5.35]] as const)
@@ -67,4 +72,15 @@ describe('shearedLift', () => {
     expect(shearedLift(1.5, null)).toBe(false);
     expect(shearedLift(NaN, 0.2)).toBe(false);
   });
+});
+
+it('keeps surface visibility band edges frozen and separate from hashed method parameters', () => {
+  expect(SURFACE_VISIBILITY_BANDS_M).toEqual({ veryLow: 1500, reduced: 5000 });
+  expect(Object.isFrozen(SURFACE_VISIBILITY_BANDS_M)).toBe(true);
+  for (const params of [
+    DEFAULT_SOARING_PARAMETERS, NATIVE_DIAGNOSTIC_PARAMETERS, CONVERGENCE_PARAMETERS,
+    STAR_RATING_PARAMETERS, STAR_WIND_SOFTENING_PARAMETERS, STORM_BOLT_PARAMETERS
+  ]) {
+    expect(Object.keys(params).some(key => /vis|sight/i.test(key))).toBe(false);
+  }
 });

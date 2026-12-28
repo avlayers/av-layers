@@ -33,8 +33,6 @@ const LOW_HEIGHTS: Record<Units['height'], readonly number[]> = {
   m: [100, 300, 500, 1000, 2000],
   ft: [300, 1000, 1500, 3000, 6000]
 };
-/** A visibility without the error of its encoding in the tiles, up to one percent too little, m. */
-export const seen = (sight: number): number => 1.01 * sight;
 /** A rate of rain as displayed, with one decimal, mm/h. */
 export const shownRain = (rate: number): number => Math.round(rate * 10) / 10;
 /** Displayed steps of a visibility below a distance, km or miles. */
@@ -147,9 +145,10 @@ export function formatter(units: Units) {
     rain: (rate: number): string => shownRain(rate).toFixed(1),
     /** A visibility, without its unit: rounded down. */
     sight: (m: number): string => {
-      const far = seen(m) / (units.distance === 'mi' ? MILE : 1000);
+      const far = m / (units.distance === 'mi' ? MILE : 1000);
       const step = SIGHT_STEPS.find(({ below }) => far < below)?.step ?? 5;
-      return String(Number((Math.floor(far / step) * step).toFixed(1)));
+      const floored = step < 1 ? Math.floor(far * (1 / step)) / (1 / step) : Math.floor(far / step) * step;
+      return String(Number(floored.toFixed(1)));
     },
     /** Without and with the letter of the unit. */
     degrees,
