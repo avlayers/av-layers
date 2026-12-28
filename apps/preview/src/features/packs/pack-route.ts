@@ -1,5 +1,6 @@
 import { prepareGridGeometry, type Grid } from '@av/contracts/geometry';
 import type { projectClientManifest } from '@av/contracts/manifest-client';
+import { legacyRoutePackUrls, routePackPath } from '@av/contracts/paths';
 import { renderedFrames } from '@av/contracts/publication';
 import { routePackHeader, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_SIDE, ROUTE_PACKS_MAX, ROUTE_PACKS_MAX_BYTES, routePackCells, routePackDataBytes, routePackDays, routePackNativeCells, routePackSurface, splitRoutePacks } from '@av/contracts/route-pack';
 import { selectHostFrame } from '@av/client';
@@ -160,7 +161,7 @@ function planRouteBlocks(root: string, manifest: ReturnType<typeof projectClient
       if (skipStub && fromMs === undefined) fromMs = entry.firstMs;
       throughMs = entry.lastMs;
       for (const block of blocks) {
-        reads.push({ url: `${root}/route-pack?block=${block}&day=${entry.day}&version=2`, block, day: entry.day, bytes: bytesPerFrame.get(block)! * entry.count });
+        reads.push({ url: routePackPath(root, block, entry.day), block, day: entry.day, bytes: bytesPerFrame.get(block)! * entry.count });
       }
     }
     const routeDays: RouteDays | undefined = daysHeld < active.length
@@ -206,21 +207,26 @@ export function routePackWork(
   const items: Array<{ steps: number; run(signal: AbortSignal): Promise<void> }> = [];
   const missingRoute = new Set<string>();
   let legacyPacks = false;
-  const hasPack = async (url: string) => Boolean(await cache.match(url) || await cache.match(url.replace('&version=2', '')));
-  const routeRequest = async (url: string, lane: AbortSignal): Promise<{ response: Response; legacy: boolean }> => {
-    if (legacyPacks) return { response: await ask(url.replace('&version=2', ''), lane), legacy: true };
+  const legacyKey = (url: string) => legacyRoutePackUrls(url)[0] ?? url;
+  const hasPack = async (url: string) => {
+    if (await cache.match(url)) return true;
+    for (const legacy of legacyRoutePackUrls(url)) if (await cache.match(legacy)) return true;
+    return false;
+  };
+  const routeRequest = async (url: string, legacyUrl: string, lane: AbortSignal): Promise<{ response: Response; legacy: boolean }> => {
+    if (legacyPacks) return { response: await ask(legacyUrl, lane), legacy: true };
     const response = await ask(url, lane);
     if (response.status !== 400) return { response, legacy: false };
     const problem = await response.clone().json().catch(() => null) as { title?: string; detail?: string } | null;
     if (problem?.title !== 'invalid-query' || !problem.detail?.includes('version')) return { response, legacy: false };
     void response.body?.cancel().catch(() => {});
     legacyPacks = true;
-    return { response: await ask(url.replace('&version=2', ''), lane), legacy: true };
+    return { response: await ask(legacyUrl, lane), legacy: true };
   };
   const alone = async (pack: RoutePackRead, lane: AbortSignal) => {
     if (await hasPack(pack.url)) return;
-    const { response, legacy } = await routeRequest(pack.url, lane);
-    if (response.ok) await storeRoutePack(cache, legacy ? pack.url.replace('&version=2', '') : pack.url, new Uint8Array(await response.arrayBuffer()));
+    const { response, legacy } = await routeRequest(pack.url, legacyKey(pack.url), lane);
+    if (response.ok) await storeRoutePack(cache, legacy ? legacyKey(pack.url) : pack.url, new Uint8Array(await response.arrayBuffer()));
     else if (response.status >= 500 || response.status === 429) throw new Error(`${response.status} ${pack.url}`);
     else {
       void response.body?.cancel().catch(() => {});
@@ -237,14 +243,15 @@ export function routePackWork(
       const missing: RoutePackRead[] = [];
       for (const pack of group) if (!await hasPack(pack.url)) missing.push(pack);
       if (missing.length > 1 && together) {
-        const { response, legacy } = await routeRequest(`${root}/route-packs?blocks=${missing.map(pack => pack.block).join(';')}&day=${missing[0]!.day}&version=2`, lane);
+        const batch = `${root}/route-packs?blocks=${missing.map(pack => pack.block).join(';')}&day=${missing[0]!.day}`;
+        const { response, legacy } = await routeRequest(`${batch}&version=2`, batch, lane);
         if (response.ok) {
           const packs = splitRoutePacks(new Uint8Array(await response.arrayBuffer()), missing.length);
           // Each pack is stored under the URL the planner asks for it by: it must be that block's, of this run.
           for (const [index, pack] of missing.entries()) {
             const { buildId: of, block } = routePackHeader(packs[index]!);
             if (of !== buildId || block.join() !== pack.block) throw new Error(`Wrong route pack ${response.url}`);
-            await storeRoutePack(cache, legacy ? pack.url.replace('&version=2', '') : pack.url, packs[index] as Uint8Array<ArrayBuffer>);
+            await storeRoutePack(cache, legacy ? legacyKey(pack.url) : pack.url, packs[index] as Uint8Array<ArrayBuffer>);
           }
           return;
         }

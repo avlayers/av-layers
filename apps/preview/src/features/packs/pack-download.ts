@@ -1,4 +1,4 @@
-import { framePath, latestManifestPath, runPath } from '@av/contracts/paths';
+import { framePath, latestManifestPath, legacyRoutePackUrls, runPath } from '@av/contracts/paths';
 import { boundsOverlap, type GeographicBounds } from '@av/contracts/geometry';
 import { projectClientManifest } from '@av/contracts/manifest-client';
 import { renderedFrames } from '@av/contracts/publication';
@@ -647,7 +647,7 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
     const route = planRoute(root, resolved, pack, now());
     if (JSON.stringify(heldBuild.routeDays) !== JSON.stringify(route.routeDays)) return false;
     for (const item of route.reads) {
-      if (!cachedUrls.has(item.url) && !cachedUrls.has(item.url.replace('&version=2', ''))) return false;
+      if (!cachedUrls.has(item.url) && !legacyRoutePackUrls(item.url).some(key => cachedUrls.has(key))) return false;
     }
     const tx = deps.store.transaction(['packs', 'meta']);
     const [active, text] = await Promise.all([tx.objectStore('packs').get(id), tx.objectStore('meta').get('withdrawn')]);

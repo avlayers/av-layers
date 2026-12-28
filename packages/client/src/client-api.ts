@@ -1,4 +1,4 @@
-import { latestManifestPath, runPath } from '@av/contracts/paths';
+import { latestManifestPath, routePackPath, runPath } from '@av/contracts/paths';
 import { RollbackHistory } from './client-rollback.ts';
 import pRetry from 'p-retry';
 import { retryDelayMs, waitForRetry } from './client-retry.ts';
@@ -186,7 +186,7 @@ function admit<T>(parse: () => T, message: string): T {
   catch (error) { throw new InvalidApiResponseError(error instanceof Error && error.message ? error.message : message); }
 }
 
-function pointPath(build: PinnedBuild, route: 'sample' | 'samples' | 'profile' | 'route-pack'): string {
+function pointPath(build: PinnedBuild, route: 'sample' | 'samples' | 'profile'): string {
   return `${runPath(build.manifest)}/${route}`;
 }
 
@@ -504,21 +504,21 @@ export class ApiClient extends ForecastClient {
   /** Route pack for block `block` of `build`'s route grid over `routePackDays`' day `day`. */
   async routePack(build: PinnedBuild, block: readonly [number, number], day: number, signal?: AbortSignal, priority: RequestPriority | RequestDemand = 'foreground'): Promise<RoutePack> {
     assertNotExpired(build.manifest.expiresAt, this.now());
-    const url = `${pointPath(build, 'route-pack')}?block=${block[0]},${block[1]}&day=${day}`;
-    const read = (url: string) => this.get('route-pack', url, signal, 'application/octet-stream', async (response, aborted) => {
+    const root = runPath(build.manifest);
+    const read = (version: 1 | 2) => this.get('route-pack', routePackPath(root, block, day, version), signal, 'application/octet-stream', async (response, aborted) => {
       const { bytes } = await readBoundedBody(response, MAX_ROUTE_PACK_BYTES, aborted);
       const pack = admit(() => decodeRoutePack(bytes), 'route pack does not match its layout');
       if (!routePackMatches(pack, build.manifest, block, day)
-        || (url.endsWith('&version=2') && pack.version !== 2 && !response.headers.has(DEVICE_HEADER))) {
+        || (version === 2 && pack.version !== 2 && !response.headers.has(DEVICE_HEADER))) {
         throw new InvalidApiResponseError('route pack does not match pinned build or block, day or version');
       }
       assertNotExpired(build.manifest.expiresAt, this.now());
       return pack;
     }, priority);
-    try { return await read(`${url}&version=2`); }
+    try { return await read(2); }
     catch (error) {
       if (!(error instanceof ApiError) || error.status !== 400 || error.code !== 'invalid-query' || !error.message.includes('version')) throw error;
-      return read(url);
+      return read(1);
     }
   }
 
