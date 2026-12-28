@@ -4,7 +4,7 @@ import { RouteForecast } from '@av/client/route/forecast';
 import { isTrailingHazard, type RouteIssueSink } from '@av/client/route/hazards';
 import { flightVerdict, planFlight, readFlight } from '@av/client/route/hours';
 import { cumulativeM, etaAt, nearestFrame, type Turnpoint } from '@av/client/route/model';
-import { readParent, type ParentReading } from '@av/client/route/parent';
+import { readParentAtEta, type ParentReading } from '@av/client/route/parent';
 import { parentHazard, type Verdict } from '@av/client/route/reading';
 import { evaluateSensitivity } from '@av/client/route/sensitivity';
 import { destinationPoint } from '@av/contracts/geometry';
@@ -165,9 +165,9 @@ async function analyze(
   const eta = (m: number) => fixed || (blockedM !== undefined && m >= blockedM) ? null
     : etaAt(samples, m, speedSpans, startMs, flight.blockedAtM, plan.launchDwellMs);
   if (unforecastFromM !== null) issues.add('unchecked', 'wind', nearestFrame(frames, eta(unforecastFromM) ?? startMs), unforecastFromM);
-  const parent = build.manifest.source?.forcingModel ? await readParent(api, build, samples.map(s => ({
+  const parent = build.manifest.source?.forcingModel ? await readParentAtEta(api, build, samples.map(s => ({
     lat: s.lat, lon: s.lon, etaMs: s.etaMs, validMs: s.frame && Number.isFinite(s.etaMs) ? byId.get(s.frame)! : NaN
-  })), signal, undefined, undefined, undefined, now) : undefined;
+  })), signal, now) : undefined;
   const comparisons = new Map<string, Pick<ParentReading, 'model'> & { cycle_utc: string | null; run?: string; exact_forcing: boolean }>();
   samples.forEach((s, i) => {
     if (!Number.isFinite(s.etaMs)) return;
