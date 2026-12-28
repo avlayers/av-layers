@@ -117,7 +117,7 @@ async function probeSplitGribCycle(sentinelUrls: readonly string[], fetchFn: typ
  */
 async function missingObjects(source: SplitSource, cycle: string, fetchFn: typeof fetch, signal: AbortSignal, outer: AbortSignal | undefined, baseUrl?: string): Promise<string[]> {
   if (!source.upstream.stac) return await probeSplitGribCycle(splitGribRunSentinelUrls(source, cycle, { baseUrl }), fetchFn, signal, outer);
-  try { return await stacCycleMissing(source, cycle, { fetchImpl: fetchFn, signal }); } catch (error) {
+  try { return await stacCycleMissing(source, cycle, { fetchImpl: fetchFn, signal, stopOnMissing: true }); } catch (error) {
     outer?.throwIfAborted();
     // A search cut off by the discovery deadline reports as missing, so the per-cycle summary survives.
     if (!(error instanceof StacUnavailableError) && !signal.aborted) throw error;

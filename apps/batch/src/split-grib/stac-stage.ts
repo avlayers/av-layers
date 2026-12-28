@@ -4,6 +4,7 @@ import { parseFields, parseProduct } from '@azohra/meteo.grib';
 import pLimit from 'p-limit';
 import { writeFileAtomic } from '../local-file.js';
 import { splitGribFieldUrl } from './fields.js';
+import { fixedSurfaceValue } from './grib.js';
 import type { SplitSource } from './source.js';
 import { createStacResolver, readAllMessages, readUniformMessages, stacAssetKey, type StacOptions } from './stac.js';
 
@@ -28,15 +29,36 @@ export function createStacStager(source: SplitSource, cycle: string, options: St
   const resolver = createStacResolver(source, cycle, read);
   const reads = new Map<string, Promise<void>>(), fetched = new Set<string>();
   const withSlot = pLimit(STAC_OBJECT_CONCURRENCY), withLookup = pLimit(STAC_LOOKUP_CONCURRENCY);
-  const keep = async (key: string, message: Uint8Array): Promise<void> => {
+  const combineSignal = (signal?: AbortSignal): AbortSignal | undefined =>
+    signal && read.signal ? AbortSignal.any([read.signal, signal]) : signal ?? read.signal;
+  const raceAbort = <T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> => {
+    if (!signal) return promise;
+    signal.throwIfAborted();
+    return new Promise<T>((resolve, reject) => {
+      const onAbort = () => reject(signal.reason);
+      signal.addEventListener('abort', onAbort, { once: true });
+      promise.then(
+        value => { signal.removeEventListener('abort', onAbort); resolve(value); },
+        error => { signal.removeEventListener('abort', onAbort); reject(error); }
+      );
+    });
+  };
+  const keep = async (key: string, message: Uint8Array, signal?: AbortSignal): Promise<void> => {
+    signal?.throwIfAborted();
     const path = cachePath(key);
     await mkdir(dirname(path), { recursive: true });
-    await writeFileAtomic(path, message, read.signal);
+    await writeFileAtomic(path, message, signal);
     fetched.add(key);
   };
-  const lookup = async (href: () => Promise<string>): Promise<string> => {
+  const lookup = async (href: () => Promise<string>, signal?: AbortSignal): Promise<string> => {
+    signal?.throwIfAborted();
     const started = performance.now();
-    try { return await withLookup(href); } finally { stats.stacSearchMs += performance.now() - started; }
+    try {
+      return await raceAbort(withLookup(() => {
+        signal?.throwIfAborted();
+        return href();
+      }), signal);
+    } finally { stats.stacSearchMs += performance.now() - started; }
   };
   const transfer = async (work: () => Promise<{ bytes: number }>): Promise<void> => {
     const started = performance.now();
@@ -48,56 +70,71 @@ export function createStacStager(source: SplitSource, cycle: string, options: St
 
   /** A constants file: keep each message a source spec names, at its time-invariant key. */
   const readConstants = async (vertical: boolean): Promise<void> => {
-    const href = await lookup(() => resolver.asset(vertical ? stac.verticalConstants : stac.horizontalConstants));
+    const href = await lookup(() => resolver.asset(vertical ? stac.verticalConstants : stac.horizontalConstants), read.signal);
     const constants = Object.values(source.specs).filter(spec => spec.kind === 'time-invariant');
     const needed = new Set((vertical ? source.halfLevels.map(level => ({ field: source.fields.halfLevelHeight!, level }))
       : constants.filter(spec => spec.field !== source.fields.halfLevelHeight).map(spec => ({ field: spec.field, level: null })))
       .map(({ field, level }) => splitGribFieldUrl(source, field, cycle, { level })));
     const written = new Set<string>();
-    await withSlot(() => transfer(async () => {
-      const { messages, bytes } = await readAllMessages(href, read);
-      for (const message of messages) {
-        const [parsed] = parseFields(message), product = parsed && parseProduct(parsed.section4);
-        const spec = product && constants.find(candidate => candidate.discipline === parsed.discipline
-          && candidate.parameterCategory === product.parameterCategory && candidate.parameterNumber === product.parameterNumber
-          && candidate.firstFixedSurfaceType === product.typeOfFirstFixedSurface);
-        if (!spec) continue;
-        const level = spec.field === source.fields.halfLevelHeight ? product.scaledValueOfFirstFixedSurface : null;
-        if (level !== null && !source.halfLevels.includes(level!)) continue;
-        const key = splitGribFieldUrl(source, spec.field, cycle, { level: level ?? null });
-        if (!needed.has(key)) continue;
-        if (written.has(key)) throw new Error(`MeteoSwiss constants hold two messages for ${key}`);
-        await keep(key, message);
-        written.add(key);
-      }
-      return { bytes };
-    }));
+    await withSlot(() => {
+      read.signal?.throwIfAborted();
+      return transfer(async () => {
+        const { messages, bytes } = await readAllMessages(href, read);
+        for (const message of messages) {
+          const [parsed] = parseFields(message), product = parsed && parseProduct(parsed.section4);
+          const spec = product && constants.find(candidate => candidate.discipline === parsed.discipline
+            && candidate.parameterCategory === product.parameterCategory && candidate.parameterNumber === product.parameterNumber
+            && candidate.firstFixedSurfaceType === product.typeOfFirstFixedSurface);
+          if (!spec) continue;
+          const isHalfLevel = spec.field === source.fields.halfLevelHeight;
+          const level = isHalfLevel
+            ? fixedSurfaceValue(product.scaleFactorOfFirstFixedSurface, product.scaledValueOfFirstFixedSurface)
+            : null;
+          if (isHalfLevel && (level === null || !source.halfLevels.includes(level))) continue;
+          const key = splitGribFieldUrl(source, spec.field, cycle, { level });
+          if (!needed.has(key)) continue;
+          if (written.has(key)) throw new Error(`MeteoSwiss constants hold two messages for ${key}`);
+          await keep(key, message, read.signal);
+          written.add(key);
+        }
+        return { bytes };
+      });
+    });
     const absent = [...needed].filter(key => !written.has(key));
     if (absent.length) throw new Error(`MeteoSwiss constants lack ${absent.slice(0, 3).join(', ')}`);
   };
 
   /** One step's object of a field: only the levels the source keeps, read as parallel ranges. */
-  const readStep = async (field: string, hour: number): Promise<void> => {
+  const readStep = async (field: string, hour: number, stageSignal?: AbortSignal): Promise<void> => {
     const kind = source.specs[field]!.kind;
     const levels = kind === 'model-level' ? source.modelLevels : kind === 'half-level' ? source.halfLevels : [null];
     const count = kind === 'model-level' ? stac.levelCount : kind === 'half-level' ? stac.levelCount + 1 : 1;
-    const href = await lookup(() => resolver.object(field, hour));
-    await withSlot(() => transfer(async () => {
-      const { messages, bytes } = await readUniformMessages(href, count, levels.map(level => level === null ? 0 : level - 1), read);
-      for (const level of levels) await keep(splitGribFieldUrl(source, field, cycle, { hour, level }), messages.get(level === null ? 0 : level - 1)!);
-      return { bytes };
-    }));
+    const href = await lookup(() => resolver.object(field, hour), stageSignal);
+    const stageRead: StacOptions = stageSignal === read.signal ? read : { ...read, signal: stageSignal };
+    await withSlot(() => {
+      stageSignal?.throwIfAborted();
+      return transfer(async () => {
+        const { messages, bytes } = await readUniformMessages(href, count, levels.map(level => level === null ? 0 : level - 1), stageRead);
+        for (const level of levels) {
+          await keep(splitGribFieldUrl(source, field, cycle, { hour, level }), messages.get(level === null ? 0 : level - 1)!, stageSignal);
+        }
+        return { bytes };
+      });
+    });
   };
 
   return {
     /** Makes `key` (a message of `field` at `hour`) readable from the cache, reading its object if this session hasn't. */
-    async stage(field: string, hour: number, key: string): Promise<void> {
+    async stage(field: string, hour: number, key: string, signal?: AbortSignal): Promise<void> {
+      const stageSignal = combineSignal(signal);
+      stageSignal?.throwIfAborted();
       if (await access(cachePath(key)).then(() => true, () => false)) return;
+      stageSignal?.throwIfAborted();
       const objectKey = key.split('#')[0]!;
       let pending = reads.get(objectKey);
       if (!pending) {
         const constant = source.specs[field]!.kind === 'time-invariant';
-        pending = (constant ? readConstants(objectKey === stacAssetKey(stac, stac.verticalConstants)) : readStep(field, hour))
+        pending = (constant ? readConstants(objectKey === stacAssetKey(stac, stac.verticalConstants)) : readStep(field, hour, stageSignal))
           .catch(error => { reads.delete(objectKey); throw error; });
         reads.set(objectKey, pending);
       }

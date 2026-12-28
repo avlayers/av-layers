@@ -4,12 +4,12 @@ import { createNormalizedFrameTarget } from '../provider.js';
 import { createSplitGribAcquisitionSession, splitGribCachePath } from './acquire.js';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { admitSplitGribRun } from './discover.js';
+import { admitSplitGribRun, discoverSplitGribRun } from './discover.js';
 import { splitGribFieldUrl } from './fields.js';
 import { splitSource, type SplitSource } from './source.js';
 import { createStacResolver, readUniformMessages, stacCycleMissing } from './stac.js';
-import { readFile } from 'node:fs/promises';
-import { decodeSplitGribField } from './grib.js';
+import { readdir, readFile } from 'node:fs/promises';
+import { decodeSplitGribField, fixedSurfaceValue } from './grib.js';
 import { gribMessage, gribSection, gribSurface, signed16, type GribField } from '~tests/sources-grib.js';
 import { useTempDirs } from '~tests/temp-dirs.js';
 
@@ -53,14 +53,15 @@ function values({ field, hour, level }: Request): readonly number[] {
 }
 
 /** One message in MeteoSwiss's encoding: centre 215, generating process 4, control member of an 11-member ensemble. */
-function fieldBytes(spec: SplitSource['specs'][string], selected: Request, data: readonly number[], options: { perturbation?: number; stampHour?: number } = {}): Buffer {
+function fieldBytes(spec: SplitSource['specs'][string], selected: Request, data: readonly number[], options: { perturbation?: number; stampHour?: number; firstSurfaceScale?: number } = {}): Buffer {
   const statistical = spec.templateNumber === 8, e = 3, reference = Math.min(...data);
   const scale = selected.field === 'CLAT' || selected.field === 'CLON' ? -4 : 0;
   const s3 = gribSection(3, 35, [[6, 4, 4], [12, 2, 101], [14, 1, 6], [17, 1, 1], [18, 1, 1]]);
   s3.bytes.set(Buffer.from(UUID, 'hex'), 19);
   const level = spec.kind === 'model-level' || spec.kind === 'half-level' || spec.field === 'HHL' ? selected.level! : spec.firstFixedSurfaceValue ?? 0;
+  const surfaceScale = options.firstSurfaceScale ?? 0;
   const s4 = gribSection(4, statistical ? 61 : 37, [[7, 2, statistical ? 11 : 1], [9, 1, spec.parameterCategory], [10, 1, spec.parameterNumber], [11, 1, 4], [17, 1, 1],
-    [18, 4, statistical ? 0 : selected.hour], [22, 1, spec.firstFixedSurfaceType], [24, 4, level],
+    [18, 4, statistical ? 0 : selected.hour], [22, 1, spec.firstFixedSurfaceType], [23, 1, surfaceScale], [24, 4, level * 10 ** surfaceScale],
     ...gribSurface(28, spec.secondFixedSurfaceType, spec.secondFixedSurfaceType === 255 ? null
       : spec.kind === 'model-level' ? selected.level! + 1 : spec.secondFixedSurfaceValue ?? 0),
     [34, 1, 192], [35, 1, options.perturbation ?? 0], [36, 1, 11],
@@ -295,4 +296,176 @@ it('refuses a message selection larger than one read may hold, before reading it
   await expect(readUniformMessages('https://objects.test/w.grib2', 81, Array.from({ length: 81 }, (_, i) => i), { fetchImpl }))
     .rejects.toThrow(/selection out of bounds/);
   expect(ranges).toEqual(['bytes=0-15']);
+});
+
+it('checks icon-ch2 tail companion hours for statistical fluxes and precipitation only', async () => {
+  const ch2 = splitSource(getProduct('icon-ch2')!);
+  const ch2Cycle = '2026-11-13T06:00:00.000Z';
+  const ch2Stac = ch2.upstream.stac!;
+  const allHours = Array.from({ length: 120 }, (_, i) => i + 1);
+  const makeFetch = (missing?: (field: string, hour: number) => boolean) => vi.fn<typeof fetch>(async (_input, init) => {
+    const body = JSON.parse(String(init!.body)) as Record<string, unknown>, field = String(body['forecast:variable']);
+    const hours = allHours.filter(hour => !missing?.(field, hour));
+    const features = hours.map(hour => ({
+      properties: { 'forecast:reference_datetime': ch2Cycle, 'forecast:horizon': horizon(hour), 'forecast:variable': field, 'forecast:perturbed': false },
+      assets: { a: { href: `${ch2Stac.objectBaseUrl}${ch2Stac.objectPrefix}-202611130600-${hour}-${field.toLowerCase()}-ctrl.grib2?Signature=x` } }
+    }));
+    return Response.json({ features, links: [] });
+  });
+
+  // Complete cycle passes when all forecast + companion hours exist.
+  expect(await stacCycleMissing(ch2, ch2Cycle, { fetchImpl: makeFetch() })).toEqual([]);
+
+  // Missing f074/f119 on companion fields are flagged; missing f074/f119 on non-companion fields (T, VMAX_10M) are ignored.
+  const missing = await stacCycleMissing(ch2, ch2Cycle, {
+    fetchImpl: makeFetch((field, hour) =>
+      (field === 'ASHFL_S' && hour === 74)
+      || (field === 'ALHFL_S' && hour === 119)
+      || (field === 'TOT_PREC' && (hour === 74 || hour === 119))
+      || ((field === 'T' || field === 'VMAX_10M') && (hour === 74 || hour === 119)))
+  });
+  expect(missing).toEqual(['ALHFL_S f119', 'ASHFL_S f074', 'TOT_PREC f074', 'TOT_PREC f119']);
+
+  // Without precip-rate enabled and with statisticsResetHours resetting at 75/120, companion hours are derived dynamically.
+  const ch2NoPrecip = splitSource({ ...getProduct('icon-ch2')!, layers: getProduct('icon-ch2')!.layers.filter(layer => layer !== 'precip-rate') });
+  const withoutPrecip = await stacCycleMissing(ch2NoPrecip, ch2Cycle, {
+    fetchImpl: makeFetch((field, hour) => field === 'TOT_PREC' && (hour === 74 || hour === 119))
+  });
+  expect(withoutPrecip).toEqual([]);
+});
+
+it('searches STAC variables concurrently up to four and short-circuits on stopOnMissing without aborting caller signal', async () => {
+  const baseFetch = transport();
+  let active = 0, peak = 0, release = () => {}, reached = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const full = new Promise<void>(resolve => { reached = resolve; });
+  const concurrentFetch = vi.fn<typeof fetch>(async (input, init) => {
+    active += 1; peak = Math.max(peak, active);
+    if (active === 4) reached();
+    try { await gate; return await baseFetch(input, init); } finally { active -= 1; }
+  });
+  const pending = stacCycleMissing(source, cycle, { fetchImpl: concurrentFetch });
+  await full;
+  expect(peak).toBe(4);
+  release();
+  expect(await pending).toEqual([]);
+
+  // With stopOnMissing, an incomplete first variable aborts in-flight siblings and skips remaining variables.
+  const caller = new AbortController();
+  const searched: string[] = [];
+  let siblingAborted = 0;
+  let releaseSiblings = () => {};
+  const siblingWait = new Promise<void>(resolve => { releaseSiblings = resolve; });
+  const shortCircuitFetch = vi.fn<typeof fetch>(async (input, init) => {
+    const body = JSON.parse(String(init!.body)) as Record<string, unknown>, field = String(body['forecast:variable']);
+    searched.push(field);
+    if (field === 'ALHFL_S') {
+      return Response.json({ features: [], links: [] });
+    }
+    return await new Promise<Response>((resolve, reject) => {
+      const onAbort = () => { siblingAborted += 1; reject(init!.signal!.reason); };
+      if (init!.signal!.aborted) { onAbort(); return; }
+      init!.signal!.addEventListener('abort', onAbort, { once: true });
+      void siblingWait.then(() => {
+        init!.signal!.removeEventListener('abort', onAbort);
+        resolve(Response.json({ features: [], links: [] }));
+      });
+    });
+  });
+  const shortMissing = await stacCycleMissing(source, cycle, { fetchImpl: shortCircuitFetch, signal: caller.signal, stopOnMissing: true });
+  releaseSiblings();
+  expect(shortMissing[0]).toBe('ALHFL_S f001');
+  expect(searched.length).toBeLessThanOrEqual(4);
+  expect(siblingAborted).toBeGreaterThan(0);
+  expect(caller.signal.aborted).toBe(false);
+
+  // Default stopOnMissing=false still reports missing steps across every variable.
+  const fullMissing = await stacCycleMissing(source, cycle, {
+    fetchImpl: transport({ missing: (field, hour) => (field === 'ALHFL_S' && hour === 1) || (field === 'W' && hour === 5) })
+  });
+  expect(fullMissing).toEqual(['ALHFL_S f001', 'W f005']);
+
+  // Caller abort still rejects with the caller's reason when stopOnMissing is enabled.
+  const abortedCaller = new AbortController();
+  const abortingFetch = vi.fn<typeof fetch>(async (_input, init) => new Promise((_resolve, reject) => {
+    init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason), { once: true });
+  }));
+  const callerPending = stacCycleMissing(source, cycle, { fetchImpl: abortingFetch, signal: abortedCaller.signal, stopOnMissing: true });
+  abortedCaller.abort(new Error('caller cancelled'));
+  await expect(callerPending).rejects.toThrow('caller cancelled');
+
+  // Discovery falls back quickly from an incomplete candidate cycle without searching every variable.
+  const discoverySearched: string[] = [];
+  const discoveryFetch = vi.fn<typeof fetch>(async (input, init) => {
+    const body = JSON.parse(String(init!.body)) as Record<string, unknown>;
+    const ref = String(body['forecast:reference_datetime']);
+    const field = String(body['forecast:variable']);
+    if (ref === '2026-11-13T12:00:00.000Z') {
+      discoverySearched.push(field);
+      return Response.json({ features: [], links: [] });
+    }
+    return await baseFetch(input, init);
+  });
+  expect(await discoverSplitGribRun(source, { now: new Date('2026-11-13T17:00:00.000Z'), fetchImpl: discoveryFetch })).toBe(cycle);
+  expect(discoverySearched.length).toBeLessThanOrEqual(4);
+});
+
+it('aborts in-flight and queued STAC prefetches immediately when a frame fails without poisoning session state', async () => {
+  const cacheDir = await cacheDirectory();
+  const baseFetch = transport({
+    change: (selected, bytes) => selected.field === 'PS' && selected.hour === 3
+      ? fieldBytes(source.specs.PS!, selected, values(selected), { stampHour: 9 })
+      : bytes
+  });
+  const startedHour3Objects = new Set<string>();
+  let abortedInFlight = 0;
+  let blockSlowHour3 = true;
+  const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+    const url = new URL(String(input));
+    const match = /^\/nwp\/icon-test-202611130600-3-([a-z0-9_]+)-ctrl\.grib2$/.exec(url.pathname);
+    if (match) {
+      const field = match[1]!.toUpperCase();
+      startedHour3Objects.add(field);
+      if (blockSlowHour3 && field !== 'PS') {
+        return await new Promise<Response>((_resolve, reject) => {
+          const onAbort = () => { abortedInFlight += 1; reject(init!.signal!.reason); };
+          if (init!.signal!.aborted) { onAbort(); return; }
+          init!.signal!.addEventListener('abort', onAbort, { once: true });
+        });
+      }
+    }
+    return await baseFetch(input, init);
+  });
+
+  const session = temp.closeLater(await createSplitGribAcquisitionSession(source, { cycle, activeIndices, cacheDir, fetchImpl }));
+  await expect(session.acquire(3)).rejects.toThrow(/reference time mismatch/);
+  expect(abortedInFlight).toBeGreaterThan(0);
+  // Only the two object slots (plus PS) ever started downloading; queued p-limit callbacks bailed out before fetching.
+  expect(startedHour3Objects.size).toBeLessThan(8);
+  const cachedFiles = await readdir(join(cacheDir, 'objects'));
+  expect(cachedFiles.some(name => name.endsWith('.tmp'))).toBe(false);
+
+  // Subsequent frame on the same session succeeds cleanly and reuses already-staged constants/searches.
+  blockSlowHour3 = false;
+  const staticReadsBefore = fetchImpl.mock.calls.filter(([url]) => new URL(String(url)).pathname.startsWith('/static/')).length;
+  const frame4 = await session.acquire(4);
+  expect([...frame4.tempK[0]!]).toEqual([273, 275, 274, 272]);
+  const staticReadsAfter = fetchImpl.mock.calls.filter(([url]) => new URL(String(url)).pathname.startsWith('/static/')).length;
+  expect(staticReadsAfter).toBe(staticReadsBefore);
+});
+
+it('decodes HHL constants with a non-zero scaleFactorOfFirstFixedSurface', async () => {
+  expect(fixedSurfaceValue(0, 3)).toBe(3);
+  expect(fixedSurfaceValue(4, 30_000)).toBe(3);
+  expect(fixedSurfaceValue(-1, 2)).toBe(20);
+  expect(fixedSurfaceValue(undefined, 3)).toBeNull();
+
+  const fetchImpl = transport({
+    change: (selected, bytes) => selected.field === 'HHL'
+      ? fieldBytes(source.specs.HHL!, selected, values(selected), { stampHour: 9, firstSurfaceScale: 4 })
+      : bytes
+  });
+  const session = temp.closeLater(await createSplitGribAcquisitionSession(source, { cycle, activeIndices, cacheDir: await cacheDirectory(), fetchImpl }));
+  const frame = await session.acquire(3);
+  expect([...frame.hgtM[0]!]).toEqual([120, 140, 130, 110]);
 });

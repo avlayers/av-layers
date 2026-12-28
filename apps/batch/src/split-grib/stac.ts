@@ -1,8 +1,10 @@
 import pRetry, { AbortError } from 'p-retry';
 import * as z from 'zod';
+import { sourceIntervalHours } from '@av/contracts';
 import { readBoundedBody } from '../http-body.js';
 import { runConcurrent } from '../concurrent.js';
 import { retriable } from '../retriable.js';
+import { sourceWindowStart } from '../source.js';
 import { SPLIT_GRIB_USER_AGENT, type SplitSource } from './source.js';
 
 /**
@@ -16,6 +18,7 @@ const MAX_PAGES = 4;
 const MAX_STAC_BYTES = 4 * 1024 * 1024;
 const STAC_TIMEOUT_MS = 30_000;
 const STAC_ATTEMPTS = 4;
+const STAC_MISSING_CONCURRENCY = 4;
 
 /** A STAC read that kept failing on its transport (timeouts, 5xx, 429): the cycle may still arrive. */
 export class StacUnavailableError extends Error {}
@@ -127,15 +130,65 @@ function stacSearchFields(source: SplitSource): string[] {
   return Object.values(source.specs).filter(spec => spec.kind !== 'time-invariant').map(spec => spec.field).sort();
 }
 
-/** `field fNNN` for every needed step not yet published, so admission and discovery read the same answer. */
-export async function stacCycleMissing(source: SplitSource, cycleIso: string, options: StacOptions = {}): Promise<string[]> {
-  const stac = source.upstream.stac!;
-  const missing: string[] = [];
-  for (const field of stacSearchFields(source)) {
-    const steps = await searchStacVariable(stac, field, cycleIso, options);
-    for (const hour of source.model.forecast.hours) if (!steps.has(hour)) missing.push(`${field} f${String(hour).padStart(3, '0')}`);
+/** Fields whose trailing-window recovery also reads the preceding `sourceIntervalHours` step. */
+function stacCompanionFields(source: SplitSource): Set<string> {
+  const fields = new Set<string>();
+  const instantaneousFluxes = source.specs[source.fields.sensibleHeatFlux]!.templateNumber === 0
+    && source.specs[source.fields.latentHeatFlux]!.templateNumber === 0;
+  if (!instantaneousFluxes) {
+    fields.add(source.fields.sensibleHeatFlux);
+    fields.add(source.fields.latentHeatFlux);
   }
-  return missing;
+  if (source.model.layers.includes('precip-rate') && source.fields.precipitation) {
+    fields.add(source.fields.precipitation);
+  }
+  return fields;
+}
+
+function stacCompanionHours(source: SplitSource): number[] {
+  const hours = new Set(source.model.forecast.hours);
+  for (const hour of source.model.forecast.hours) {
+    const previousHour = hour - sourceIntervalHours(source.model.forecast, hour);
+    if (previousHour > sourceWindowStart(source.model.forecast, hour)) hours.add(previousHour);
+  }
+  return [...hours].sort((a, b) => a - b);
+}
+
+/** `field fNNN` for every needed step not yet published, so admission and discovery read the same answer. */
+export async function stacCycleMissing(
+  source: SplitSource,
+  cycleIso: string,
+  options: StacOptions & { readonly stopOnMissing?: boolean } = {}
+): Promise<string[]> {
+  options.signal?.throwIfAborted();
+  const stac = source.upstream.stac!;
+  const fields = stacSearchFields(source);
+  const companionFields = stacCompanionFields(source);
+  const companionHours = companionFields.size ? stacCompanionHours(source) : source.model.forecast.hours;
+  const stop = options.stopOnMissing ? new AbortController() : undefined;
+  const stopReason = stop ? new Error('STAC cycle incomplete') : undefined;
+  const searchSignal = stop ? (options.signal ? AbortSignal.any([options.signal, stop.signal]) : stop.signal) : options.signal;
+  const searchOptions: StacOptions = searchSignal === options.signal ? options : { ...options, signal: searchSignal };
+  const results = await runConcurrent(fields, STAC_MISSING_CONCURRENCY, async field => {
+    options.signal?.throwIfAborted();
+    if (stop?.signal.aborted) return [];
+    let steps: Map<number, string>;
+    try {
+      steps = await searchStacVariable(stac, field, cycleIso, searchOptions);
+    } catch (error) {
+      options.signal?.throwIfAborted();
+      if (stop?.signal.aborted && error === stopReason) return [];
+      throw error;
+    }
+    const requiredHours = companionFields.has(field) ? companionHours : source.model.forecast.hours;
+    const missing = requiredHours
+      .filter(hour => !steps.has(hour))
+      .map(hour => `${field} f${String(hour).padStart(3, '0')}`);
+    if (missing.length && stop && !stop.signal.aborted) stop.abort(stopReason);
+    return missing;
+  });
+  options.signal?.throwIfAborted();
+  return results.flat();
 }
 
 /** One session's URL lookups: one search per variable and one asset listing, each shared by every reader. */
