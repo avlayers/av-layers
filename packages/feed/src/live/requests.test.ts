@@ -91,6 +91,24 @@ describe('requests', () => {
     expect(requests.latestLike('field', 'run|14|')).toEqual({ value: 'b' });
     expect(requests.latestLike('field', 'run|15|')).toBeNull();
   });
+  it('peek returns cached readings without starting or retrying any request', async () => {
+    const load = vi.fn(async () => 42);
+    expect(requests.peek(() => requests.read('field', 'k', load), true)).toBe(LOADING);
+    expect(requests.peek(() => requests.read('field', 'k', load), false)).toEqual(blank('offline'));
+    expect(load).not.toHaveBeenCalled();
+
+    requests.read('field', 'k', load);
+    await settle();
+    expect(requests.peek(() => requests.read('field', 'k', load), false)).toEqual(ready(42));
+    expect(load).toHaveBeenCalledTimes(1);
+
+    const fail = vi.fn(broken);
+    requests.read('field', 'err', fail);
+    await settle();
+    await pass(3000);
+    expect(requests.peek(() => requests.read('field', 'err', fail), true)).toEqual(blank('failed'));
+    expect(fail).toHaveBeenCalledTimes(1);
+  });
   it('are limited in number per kind', async () => {
     const { calls, load } = byHand<number>();
     for (const key of ['1', '2', '3']) requests.read('a', key, load, { atOnce: 2 });

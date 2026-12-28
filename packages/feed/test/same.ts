@@ -5,7 +5,7 @@ import { valueOf, type Reading } from '../src/reading.ts';
 
 type Method = Exclude<
   keyof Feed,
-  'subscribe' | 'beginDraw' | 'endDraw' | 'retry' | 'online' | 'clock' | 'finds' | 'invented'
+  'subscribe' | 'beginDraw' | 'endDraw' | 'retry' | 'online' | 'clock' | 'finds' | 'invented' | 'layerLack'
 >;
 type Questions = Readonly<Record<Method, () => Reading<unknown>>>;
 interface Subject {

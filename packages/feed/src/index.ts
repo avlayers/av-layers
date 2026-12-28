@@ -42,6 +42,7 @@ export type {
   Found,
   LineId,
   Lines,
+  MapItem,
   Run,
   Standing,
   Week,

@@ -11,7 +11,7 @@ import { mapHour } from './tools.ts';
 
 /** Launches are shown from this scale on, px per unit. */
 const LAUNCHES_FROM = 0.16;
-const isTooWide = (): boolean => viewScale() < LAUNCHES_FROM;
+export const isTooWide = (): boolean => viewScale() < LAUNCHES_FROM;
 export const readLaunches = (box: Box): Reading<readonly Spot[]> =>
   isTooWide() ? ready([]) : viewFeed().launches(box);
 /** The launches of the view and their hours, as far as they are shown. */

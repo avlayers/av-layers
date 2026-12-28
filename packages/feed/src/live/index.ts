@@ -1,6 +1,6 @@
 /** The feed with live data: the forecast API, the files of the site, and the height tiles. */
 import type { Feed } from '../feed.ts';
-import { blank, LOADING, unserved } from '../reading.ts';
+import { blank, lackOf, LOADING, unserved } from '../reading.ts';
 import { clearMissingPart, loadWithRetry, markMissingPart } from '../retry.ts';
 import { HEIGHT_TILES } from '../terrain.ts';
 import { createAlong } from './along/index.ts';
@@ -120,8 +120,10 @@ function laterXc(
 
 function mapReaders(
   readers: ReturnType<typeof laterReaders>,
-  readXc: ReturnType<typeof laterXc>['read']
-): Pick<LiveFeed, 'field' | 'xc' | 'xcRoutes' | 'wind' | 'winds' | 'lines' | 'airspace'> {
+  readXc: ReturnType<typeof laterXc>['read'],
+  requests: RequestCache,
+  isOnline: () => boolean
+): Pick<LiveFeed, 'field' | 'xc' | 'xcRoutes' | 'wind' | 'winds' | 'lines' | 'airspace' | 'layerLack'> {
   const lacking = (state: 'loading' | 'failed' | 'offline') => (state === 'loading' ? LOADING : blank(state));
   return {
     field: (id, ms, view, choice, step) => readers()?.maps.field(id, ms, view, choice, step) ?? LOADING,
@@ -136,7 +138,20 @@ function mapReaders(
     wind: (height, ms, view, choice, step) => readers()?.maps.wind(height, ms, view, choice, step) ?? LOADING,
     winds: (ms, view, choice) => readers()?.maps.winds(ms, view, choice) ?? LOADING,
     lines: (id, ms, view, choice) => readers()?.maps.lines(id, ms, view, choice) ?? LOADING,
-    airspace: view => readers()?.airspaceOver(view) ?? LOADING
+    airspace: view => readers()?.airspaceOver(view) ?? LOADING,
+    layerLack(this: Feed | undefined, what, ms, view, choice, step = 0) {
+      const r = readers();
+      if (!r) return LOADING;
+      return lackOf(
+        requests.peek(() => {
+          if (what === 'airspace') return r.airspaceOver(view);
+          if (what === 'xc') return r.maps.xcLack(ms, view, choice);
+          if (what === 'wind') return r.maps.wind({ kind: 'surface' }, ms, view, choice, step);
+          if (what === 'meeting' || what === 'pressure') return r.maps.lines(what, ms, view, choice);
+          return r.maps.field(what, ms, view, choice, step);
+        }, this?.online ?? isOnline())
+      );
+    }
   };
 }
 
@@ -207,7 +222,7 @@ export function createLiveFeed(opts: LiveOptions): LiveFeed {
     find: places.find,
     finds: ['launch', 'town'],
     relief,
-    ...mapReaders(readers, xc.read),
+    ...mapReaders(readers, xc.read, requests, network.isOnline),
     ...UNSERVED,
     zoned,
     renew: renewal.renewIfDue,

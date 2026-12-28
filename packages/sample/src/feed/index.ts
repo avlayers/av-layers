@@ -3,6 +3,7 @@
  * data are there, so a view can be checked both ways.
  */
 import {
+  blank,
   choiceKey,
   LOADING,
   mapReading,
@@ -136,6 +137,11 @@ export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: Sa
     winds: (ms, _view, choice) => maps.winds(clock.t(ms), choice),
     lines: (id, ms, _view, choice) => maps.lines(id, clock.t(ms), choice),
     airspace: () => ready(outside.gaps ? ZONES.unserved : ZONES.known),
+    layerLack(this: Feed | undefined, what, ms, _view, choice) {
+      const isOnline = this ? this.online : outside.net !== 'off';
+      if (what === 'airspace') return isOnline ? null : blank('offline');
+      return maps.lack(what, clock.t(ms), choice) ?? (isOnline ? null : blank('offline'));
+    },
 
     areas: () => (outside.gaps ? unserved('areas') : ready(phone.now(now)))
   };

@@ -103,6 +103,8 @@ export class RequestCache {
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   /** The requests of a running `prefetch`, and all answers that must stay until it ends. */
   private prefetched: Set<Entry> | null = null;
+  /** Non-null during `peek`: the online state used when an entry is absent, without starting requests. */
+  private peeking: boolean | null = null;
   private readonly pinned = new Set<Entry>();
   /** `clock` counts ms and never goes back, also if the clock of the device is changed. */
   constructor(isOnline = (): boolean => true, clock = (): number => performance.now()) {
@@ -158,6 +160,11 @@ export class RequestCache {
     for (const kind of this.kinds.values()) this.trim(kind);
   }
   read<T>(name: string, key: string, load: Load<T>, options: ReadOptions<T> = {}): Reading<T> {
+    if (this.peeking !== null) {
+      const held = this.entriesOf(name).get(key);
+      if (held) return held.reading as Reading<T>;
+      return (this.peeking ? LOADING : blank('offline')) as Reading<T>;
+    }
     const now = this.readTime();
     const kind = this.kindOf(name, options);
     const { entries } = kind;
@@ -180,6 +187,16 @@ export class RequestCache {
   latestLike<T>(name: string, start: string): { readonly value: T } | null {
     const found = this.held<T>(name).findLast(([key]) => key.startsWith(start));
     return found ? { value: found[1] } : null;
+  }
+  /** Runs `read` without starting, retrying, or recording any requests. Uncached entries return loading (or offline). */
+  peek<T>(read: () => T, isOnline = this.isOnline()): T {
+    const prev = this.peeking;
+    this.peeking = isOnline;
+    try {
+      return read();
+    } finally {
+      this.peeking = prev;
+    }
   }
   /** Keys and answers of a kind. */
   held<T>(name: string): readonly (readonly [key: string, value: T])[] {
