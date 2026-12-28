@@ -13,7 +13,7 @@ export const historyRunPath = ({ model, buildId }: Run) => `${historyRunsPath(mo
 export const framePath = (run: string, frame: string) => `${run}/data/${encodeURIComponent(frame)}`;
 
 export const frameLayoutPath = (run: string) => `${run}/data-layout`;
-export const chunkRange = (first: number, last = first, singleton: 'short' | 'range' = 'short') =>
+const chunkRange = (first: number, last = first, singleton: 'short' | 'range' = 'short') =>
   first === last && singleton === 'short' ? String(first) : `${first}-${last}`;
 export const frameChunkPath = (frame: string, kind: string, first: number, last?: number) => `${frame}/${kind}/${chunkRange(first, last)}`;
 export const frameSpan = (kind: string, first: number, last: number, singleton?: 'range') => `${kind}:${chunkRange(first, last, singleton)}`;
@@ -21,3 +21,9 @@ export function framePackPath(frame: string, spans: readonly string[], encoding:
   const value = spans.join(',');
   return `${frame}/pack?${encoding === 'raw' ? `spans=${value}` : new URLSearchParams({ spans: value })}`;
 }
+
+export const seriesPath = (run: string) => `${run}/series`;
+export const seriesRun = ({ kind, window, first, last }: { kind: string; window: number; first: number; last: number }) =>
+  `${kind}:${window}:${chunkRange(first, last)}`;
+export const seriesPackPath = (run: string, runs: string, order: 'frame' | 'plane') =>
+  `${seriesPath(run)}/pack?${order === 'plane' ? new URLSearchParams({ runs, order }) : `runs=${runs}`}`;

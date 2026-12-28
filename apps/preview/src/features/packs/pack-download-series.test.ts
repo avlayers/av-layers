@@ -124,6 +124,7 @@ it('reads neighbouring chunks as one run, and native wind for a detail area fram
   let largest = 0;
   for (const url of series) {
     const runs = url.split('runs=')[1]!.split(',').map(run => run.split(':') as [string, string, string]);
+    expect(runs.length).toBeLessThanOrEqual(24);
     const bytes = runs.reduce((sum, [kind, window, chunks]) => { const [first, last = first] = chunks.split('-').map(Number) as [number, number?]; expect(Math.floor(first / 512)).toBe(Math.floor(last / 512));
       return sum + (last - first + 1) * tiles.find(tile => tile.kind === kind)!.bytes * Math.min(kind === 'fine' ? 3 : 6, 8 - Number(window) * (kind === 'fine' ? 3 : 6)); }, 0);
     expect(bytes).toBeLessThanOrEqual(512 * 1024);
@@ -160,6 +161,11 @@ it('reads frame by frame the kinds a copy lacks, and all of a run whose copy is 
   await deletePack(deps(part.fetchImpl), pack.id);
   for (const change of [
     (layout: { frames: string[] }) => ({ ...layout, frames: layout.frames.slice(1) }),
+    (layout: { frames: string[] }) => ({ ...layout, frames: [...layout.frames].reverse() }),
+    (layout: { frames: string[] }) => ({ ...layout, frames: [...layout.frames, layout.frames[0]] }),
+    (layout: { kinds: object[] }) => ({ ...layout, kinds: [...layout.kinds, layout.kinds[0]] }),
+    (layout: { kinds: object[] }) => ({ ...layout, kinds: [...layout.kinds, { ...layout.kinds[0], kind: 'wind' }] }),
+    (layout: { kinds: object[] }) => ({ ...layout, kinds: layout.kinds.map(kind => ({ ...kind, chunks: undefined })) }),
     (layout: { kinds: Array<{ window: number }> }) => ({ ...layout, kinds: layout.kinds.map(kind => ({ ...kind, window: 0 })) }),
     () => ({ frames: 'none' }), () => null
   ]) {

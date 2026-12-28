@@ -132,6 +132,26 @@ it('reads both fields from three tile-windows a pack and decodes what the API st
   expect(calls.some(call => /\/data\/[^/]+\/pack/.test(call))).toBe(false);
 });
 
+it('reads a short final window and falls back on duplicate kinds or reordered frames', async () => {
+  const pinned = build(native, 14), bounds = [7.95, 46.45, 8.05, 46.55] as const;
+  const asks = [{ layer: 'precip-rate' as const, bounds, frames: ['h013'], maxCells: 60 }];
+  for (const mismatch of ['none', 'kinds', 'frames']) {
+    const { client, calls } = api(pinned, { rain: (_x, _y, h) => ({ mmh: h }) });
+    const load = client.seriesLayout.bind(client);
+    client.seriesLayout = async (...args) => {
+      const layout = (await load(...args))!;
+      if (mismatch === 'kinds') layout.kinds.push(layout.kinds[0]!);
+      if (mismatch === 'frames') layout.frames.reverse();
+      return layout;
+    };
+    const [rain] = await readFields(client, pinned, asks, 40, signal);
+    if (!rain || !('frames' in rain)) throw new Error('not read');
+    expect(rain.frames.get('h013')!.mosaic.values).toContain(1300);
+    expect(calls.at(-1)).toContain(mismatch === 'none' ? '/series/pack?runs=field-precip-rate%3A1%3A1&order=plane' : '/data/h013/pack?spans=');
+    expect(calls).toHaveLength(3);
+  }
+});
+
 it('picks the finest level whose padded box fits, a coarser one for a wider circle', async () => {
   const pinned = build(), { client } = api(pinned, {});
   const [wide] = await readFields(client, pinned, [{ layer: 'precip-rate', bounds: [7.3, 46.1, 8.7, 46.9], frames: ['h010'], maxCells: 60 }], 40, signal);

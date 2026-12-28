@@ -1,6 +1,7 @@
+import { renderedFrames } from '@av/contracts/publication';
 import { frameSpan } from '@av/contracts/paths';
 import { ApiError, copyFieldChunk, placeTiles, tileCellsForBounds, validateFieldChunk, type FieldMosaic, type PinnedBuild } from '@av/client';
-import { seriesMatchesBuild } from '@av/client/series';
+import { seriesMatchesFrames, seriesRequest, seriesWindows, type SeriesRun } from '@av/client/series';
 import { prepareGridGeometry, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { STATUS_OUTSIDE, type LayerId } from '@av/contracts/layers';
 import { decodeTileMask, FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, fieldKind, fieldLayout, fieldLevelOffsets, type FrameLayout } from '@av/contracts/wind-data';
@@ -155,7 +156,7 @@ export async function readFields(api: LaunchClient, build: PinnedBuild, asks: re
     try { series = await metered(() => api.seriesLayout(build, signal)); }
     catch { seriesFailed = true; }
   }
-  if (series && !seriesMatchesBuild(series, build)) series = null;
+  if (series && !seriesMatchesFrames(series, renderedFrames(build.manifest))) series = null;
 
   // Frame → plan → tile slots to read from that frame's pack.
   const fallback = new Map<string, Map<Plan, Set<number>>>();
@@ -166,13 +167,15 @@ export async function readFields(api: LaunchClient, build: PinnedBuild, asks: re
       plans.set(item, set); fallback.set(frame, plans);
     }
   };
-  type Run = { plan: Plan; window: number; slot: number; frames: readonly string[] };
+  type Run = SeriesRun & { plan: Plan; slot: number };
   const runs: Run[] = [];
   for (const item of live) {
     const spec = series?.kinds.find(kind => kind.kind === item.kind && kind.chunkBytes === FIELD_CHUNK_BYTES);
     if (!series || !spec) { if (!seriesFailed) fallBack(item, item.ask.frames, item.slots); continue; }
-    const windows = new Set(item.ask.frames.map(frame => Math.floor(series!.frames.indexOf(frame) / spec.window)).filter(window => window >= 0));
-    for (const window of windows) for (const slot of item.slots) runs.push({ plan: item, window, slot, frames: series.frames.slice(window * spec.window, (window + 1) * spec.window) });
+    for (const window of seriesWindows(series.frames, spec, new Set(item.ask.frames))) for (const slot of item.slots) {
+      const tile = item.first + slot;
+      runs.push({ ...window, plan: item, slot, first: tile, last: tile });
+    }
   }
   // A fixed order, so the same ask names the same packs and the API's cache serves the second caller; windows first, so a
   // read cut by `limit` loses the late hours of every field together.
@@ -184,18 +187,20 @@ export async function readFields(api: LaunchClient, build: PinnedBuild, asks: re
     else packs.push([run]);
   }
   await pool(packs.map(pack => async () => {
-    const bytes = pack.reduce((sum, run) => sum + run.frames.length * FIELD_CHUNK_BYTES, 0);
+    const request = seriesRequest(pack);
+    const retry = () => { for (const run of pack) fallBack(run.plan, run.take, [run.slot]); };
+    if (!request) return retry();
     let body: Uint8Array | null;
-    try { body = await metered(() => api.seriesPack(build, pack.map(run => `${run.plan.kind}:${run.window}:${run.plan.first + run.slot}`).join(','), bytes, signal)); }
+    try { body = await metered(() => api.seriesPack(build, request, signal)); }
     catch (error) {
-      if (absent(error)) for (const run of pack) fallBack(run.plan, run.frames.filter(frame => run.plan.ask.frames.includes(frame)), [run.slot]);
+      if (absent(error)) retry();
       return;
     }
     if (!body) return;
     let offset = 0;
     for (const run of pack) {
-      const size = run.frames.length * FIELD_CHUNK_BYTES, window = body.subarray(offset, offset + size);
-      offset += size;
+      const window = body.subarray(offset, offset + run.cellBytes);
+      offset += run.cellBytes;
       decoded(() => {
         const major = untransposeSeriesWindow(window, run.frames.length, FIELD_CELL_BYTES);
         run.frames.forEach((frame, index) => {
