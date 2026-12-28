@@ -172,7 +172,7 @@ it('caches bubble and viewport dimensions across map moves and refreshes on resi
   vi.stubGlobal('requestAnimationFrame', vi.fn());
   vi.stubGlobal('cancelAnimationFrame', vi.fn());
 
-  let viewportW = 800, viewportH = 600, clientReads = 0, bubbleReads = 0, panX = 0;
+  let viewportW = 800, viewportH = 600, clientReads = 0, bubbleReads = 0, panX = 0, bubbleW = 0, bubbleH = 0;
   Object.defineProperties(root, {
     clientWidth: { configurable: true, get: () => { clientReads++; return viewportW; } },
     clientHeight: { configurable: true, get: () => { clientReads++; return viewportH; } }
@@ -180,8 +180,8 @@ it('caches bubble and viewport dimensions across map moves and refreshes on resi
   const protoOffsetW = Object.getOwnPropertyDescriptor(win.HTMLElement.prototype, 'offsetWidth');
   const protoOffsetH = Object.getOwnPropertyDescriptor(win.HTMLElement.prototype, 'offsetHeight');
   Object.defineProperties(win.HTMLElement.prototype, {
-    offsetWidth: { configurable: true, get() { if ((this as HTMLElement).className === 'route-bubble') { bubbleReads++; return 120; } return protoOffsetW?.get?.call(this) ?? 0; } },
-    offsetHeight: { configurable: true, get() { if ((this as HTMLElement).className === 'route-bubble') { bubbleReads++; return 36; } return protoOffsetH?.get?.call(this) ?? 0; } }
+    offsetWidth: { configurable: true, get() { if ((this as HTMLElement).className === 'route-bubble') { bubbleReads++; return bubbleW; } return protoOffsetW?.get?.call(this) ?? 0; } },
+    offsetHeight: { configurable: true, get() { if ((this as HTMLElement).className === 'route-bubble') { bubbleReads++; return bubbleH; } return protoOffsetH?.get?.call(this) ?? 0; } }
   });
 
   const handlers = new globalThis.Map<string, Set<() => void>>();
@@ -205,12 +205,17 @@ it('caches bubble and viewport dimensions across map moves and refreshes on resi
     return win.happyDOM.close();
   });
 
+  // Initial 0x0 measurement must not be cached permanently; once layout settles, dimensions are cached.
   editor.setPoints([{ lat: 20, lon: 20 }, { lat: 30, lon: 30 }]);
   editor.select(0);
   const bubble = root.querySelector('.route-bubble') as unknown as HTMLElement;
   expect(bubble).not.toBeNull();
-  expect(bubbleReads).toBe(2); // offsetWidth + offsetHeight once in showBubble
-  expect(clientReads).toBe(2); // clientWidth + clientHeight once on first placeBubble
+  expect(bubbleReads).toBe(2); // read 0x0, not cached
+  expect(clientReads).toBe(2); // clientWidth + clientHeight cached
+  bubbleW = 120;
+  bubbleH = 36;
+  emit('move');
+  expect(bubbleReads).toBe(4); // re-measured non-zero and now cached
   expect(bubble.style.transform).toBe('translate(200px, 178px) translate(-50%, -100%)');
 
   // Repeated map moves must perform zero DOM layout reads.
@@ -225,7 +230,7 @@ it('caches bubble and viewport dimensions across map moves and refreshes on resi
   emit('move');
   expect(bubble.style.visibility).toBe('');
   expect(clientReads).toBe(2);
-  expect(bubbleReads).toBe(2);
+  expect(bubbleReads).toBe(4);
 
   // Resize invalidates viewport cache and repositions with new dimensions.
   viewportW = 300;
@@ -233,13 +238,13 @@ it('caches bubble and viewport dimensions across map moves and refreshes on resi
   panX = 100; // x=300 is now out of bounds for width=300
   emit('resize');
   expect(clientReads).toBe(4);
-  expect(bubbleReads).toBe(2);
+  expect(bubbleReads).toBe(4);
   expect(bubble.style.visibility).toBe('hidden');
 
   // Selecting another turnpoint rebuilds and measures the new bubble once.
   panX = -100;
   editor.select(1);
-  expect(bubbleReads).toBe(4);
+  expect(bubbleReads).toBe(6);
   expect(clientReads).toBe(4);
 });
 
@@ -254,4 +259,62 @@ it('caches container bounding rect across drag pointermoves', () => {
   pointer('pointermove', 160, 120);
   expect(rectSpy).toHaveBeenCalledTimes(1);
   pointer('pointerup', 160, 120);
+});
+
+it('caches container rect across draw strokes, refreshes on mid-stroke resize, and clears on cancel', () => {
+  const win = new Window(), root = win.document.createElement('div');
+  win.document.body.appendChild(root);
+  vi.stubGlobal('Node', win.Node);
+  vi.stubGlobal('requestAnimationFrame', vi.fn());
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+
+  const handlers = new globalThis.Map<string, Set<() => void>>();
+  let left = 10, top = 20, rectReads = 0;
+  root.getBoundingClientRect = () => {
+    rectReads++;
+    return new win.DOMRect(left, top, 500, 500);
+  };
+  const map = {
+    ...mockMap(root as unknown as HTMLElement),
+    on(event: string, fn: () => void) { (handlers.get(event) ?? handlers.set(event, new Set()).get(event)!).add(fn); },
+    off(event: string, fn: () => void) { handlers.get(event)?.delete(fn); }
+  };
+  const onEdit = vi.fn();
+  const editor = createRouteEditor({
+    map: map as unknown as Map, theme: 'stone', snap: () => null,
+    onEdit, onPickup: vi.fn(), onForecast: vi.fn(), onFull: vi.fn(), onMapTap: vi.fn()
+  });
+  const pointer = (type: string, x: number, y: number) => root.dispatchEvent(new win.PointerEvent(type, {
+    pointerType: 'mouse', bubbles: true, clientX: x, clientY: y
+  }));
+  const emit = (event: string) => { for (const fn of handlers.get(event) ?? []) fn(); };
+  onTestFinished(() => { editor.destroy(); vi.unstubAllGlobals(); return win.happyDOM.close(); });
+
+  editor.draw(true);
+  // Start stroke: reads rect once and caches across moves.
+  pointer('pointerdown', 20, 30);
+  pointer('pointermove', 60, 70);
+  pointer('pointermove', 110, 70);
+  expect(rectReads).toBe(1);
+  expect(root.querySelector('.route-draw path')?.getAttribute('d')).toBe('M10.0,10.0L50.0,50.0L100.0,50.0');
+
+  // Mid-stroke resize invalidates drawBox; next move refreshes once using the new offset.
+  left = 30;
+  top = 40;
+  emit('resize');
+  pointer('pointermove', 150, 140);
+  pointer('pointermove', 200, 140);
+  expect(rectReads).toBe(2);
+  expect(root.querySelector('.route-draw path')?.getAttribute('d')).toBe('M10.0,10.0L50.0,50.0L100.0,50.0L120.0,100.0L170.0,100.0');
+
+  // pointercancel clears drawBox so a subsequent stroke reads fresh bounds.
+  pointer('pointercancel', 200, 140);
+  left = 5;
+  top = 5;
+  pointer('pointerdown', 25, 25);
+  pointer('pointermove', 125, 25);
+  expect(rectReads).toBe(3);
+  expect(root.querySelector('.route-draw path')?.getAttribute('d')).toBe('M20.0,20.0L120.0,20.0');
+  pointer('pointerup', 125, 25);
+  expect(onEdit).toHaveBeenCalledWith([{ lat: 2, lon: 2 }, { lat: 2, lon: 12 }]);
 });

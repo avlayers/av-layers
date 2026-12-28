@@ -3,7 +3,7 @@ import type { ReadonlySignal, Signal } from '@preact/signals';
 import type { RouteSample, SpeedSpan, Turnpoint } from '@av/client/route/model';
 import { useMemo } from 'preact/hooks';
 import { distanceText } from '../../ui/distance';
-import { createFaiMapOverlay, formatAirDuration, pathDistanceM, scoreRoute, taskBadge, taskLabel, type FaiMapOverlay, type XcRouteScore } from './route-fai';
+import { createFaiMapOverlay, formatAirDuration, scoreRoute, taskBadge, taskLabel, type FaiMapOverlay, type XcRouteScore } from './route-fai';
 import type { RouteProfile } from './route-profile';
 
 export interface XcDurationReadout {
@@ -131,8 +131,9 @@ export function installXc(
     const durationMs = fresh && eta !== null ? eta - fresh.startMs : null;
     // Matches roughArrival: >= 2 km or >= 5% of route (capped at 10 km) unforecast.
     const rough = Boolean(cov && cov.unforecast > 0 && cov.unforecast >= Math.max(2000, Math.min(0.05 * length, 10_000)));
+    const score = faiOverlay.score(pts);
     const duration = xcDurationReadout({
-      dragDistanceM: pv ? pathDistanceM(pv) : null,
+      dragDistanceM: pv ? score.totalDistanceM : null,
       speedKmh: speedKmh.value,
       unavailable: failed.value === 'forecast' || Boolean(view.forecast.value.expired) || Boolean(flown.value && !flown.value.covered),
       pending: !fresh || Boolean(fresh.pending) || loading.value,
@@ -145,7 +146,7 @@ export function installXc(
     return (
       <RouteXcCard
         points={pts}
-        score={faiOverlay.score(pts)}
+        score={score}
         units={view.intent.value.units}
         duration={duration}
         open={open.value}

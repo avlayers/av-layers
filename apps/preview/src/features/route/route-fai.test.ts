@@ -1,7 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+const geomSpy = vi.hoisted(() => ({ distanceCalls: 0 }));
+vi.mock('@av/contracts/geometry', async original => {
+  const actual = await original<typeof import('@av/contracts/geometry')>();
+  return {
+    ...actual,
+    distanceM: (...args: Parameters<typeof actual.distanceM>) => {
+      geomSpy.distanceCalls++;
+      return actual.distanceM(...args);
+    }
+  };
+});
+
 import { distanceM } from '@av/contracts/geometry';
 import type { Turnpoint } from '@av/client/route/model';
-import { buildFaiOverlay, closingCircleRing, destination, FAI_MIN_SHARE, faiSectorRing, formatAirDuration, scoreRoute, taskBadge, taskLabel } from './route-fai';
+import { buildFaiOverlay, closingCircleRing, createFaiMapOverlay, destination, FAI_MIN_SHARE, faiSectorRing, formatAirDuration, scoreRoute, taskBadge, taskLabel } from './route-fai';
 
 describe('scoreRoute', () => {
   it('scores a 2-point route as open distance with no sectors or closing rings', () => {
@@ -193,5 +206,74 @@ describe('formatAirDuration', () => {
     expect(formatAirDuration(64 * 60_000)).toBe('1:04');
     expect(formatAirDuration(42 * 60_000)).toBe('0:42');
     expect(formatAirDuration(185 * 60_000)).toBe('3:05');
+  });
+});
+
+describe('createFaiMapOverlay score cache', () => {
+  it('shares cached score across score() and update() without skipping map updates, handles 0/1-point routes, mutations, and remove()', () => {
+    const origin: Turnpoint = { lat: 46.5, lon: 7.9 };
+    const [lon1, lat1] = destination(origin, 0, 20_000);
+    const [lon2, lat2] = destination(origin, Math.PI / 3, 20_000);
+    const triPts: Turnpoint[] = [origin, { lat: lat1, lon: lon1 }, { lat: lat2, lon: lon2 }, origin];
+    const twoPts: Turnpoint[] = [origin, { lat: lat1, lon: lon1 }];
+
+    const setData = vi.fn();
+    const fakeMap = {
+      getSource: (id: string) => id === 'av-route-fai' ? { setData } : undefined,
+      getLayer: () => undefined,
+      addSource: vi.fn(),
+      addLayer: vi.fn(),
+      removeLayer: vi.fn(),
+      removeSource: vi.fn()
+    };
+
+    const overlay = createFaiMapOverlay();
+
+    // Empty and 1-point routes cache cleanly and still update map source.
+    const emptyScore = overlay.score([]);
+    expect(emptyScore.totalDistanceM).toBe(0);
+    expect(emptyScore.kind).toBe('open');
+    expect(overlay.score([])).toBe(emptyScore);
+    const oneScore = overlay.score([origin]);
+    expect(oneScore.totalDistanceM).toBe(0);
+    expect(overlay.score([origin])).toBe(oneScore);
+    overlay.update(fakeMap as never, [origin]);
+    expect(setData).toHaveBeenCalledTimes(1);
+
+    // 2-point route: score() caches exact object; update() reuses precomputed score (zero distanceM calls) and updates GeoJSON.
+    geomSpy.distanceCalls = 0;
+    const s2 = overlay.score(twoPts);
+    expect(geomSpy.distanceCalls).toBeGreaterThan(0);
+    geomSpy.distanceCalls = 0;
+    expect(overlay.score(twoPts)).toBe(s2);
+    overlay.update(fakeMap as never, twoPts);
+    expect(setData).toHaveBeenCalledTimes(2);
+    expect(geomSpy.distanceCalls).toBe(0);
+    expect(overlay.score(twoPts)).toBe(s2);
+
+    // Triangle route: update() populates cache; subsequent score() returns exact same reference with zero distanceM calls.
+    overlay.update(fakeMap as never, triPts);
+    expect(setData).toHaveBeenCalledTimes(3);
+    geomSpy.distanceCalls = 0;
+    const sTri = overlay.score([...triPts]);
+    expect(geomSpy.distanceCalls).toBe(0);
+    expect(overlay.score(triPts)).toBe(sTri);
+    expect(buildFaiOverlay(triPts, sTri).score).toBe(sTri);
+
+    // Coordinate mutation invalidates both score and map caches.
+    const mutated: Turnpoint[] = [origin, { lat: lat1 + 0.05, lon: lon1 }, { lat: lat2, lon: lon2 }, origin];
+    const sMut = overlay.score(mutated);
+    expect(sMut).not.toBe(sTri);
+    expect(sMut.totalDistanceM).not.toBeCloseTo(sTri.totalDistanceM, 0);
+    overlay.update(fakeMap as never, mutated);
+    expect(setData).toHaveBeenCalledTimes(4);
+    expect(overlay.score(mutated)).toBe(sMut);
+
+    // remove() invalidates both lastScoreKey and lastMapKey.
+    overlay.remove(fakeMap as never);
+    const sAfterRemove = overlay.score(mutated);
+    expect(sAfterRemove).not.toBe(sMut);
+    overlay.update(fakeMap as never, mutated);
+    expect(setData).toHaveBeenCalledTimes(5);
   });
 });

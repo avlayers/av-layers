@@ -78,6 +78,7 @@ export function createRouteEditor(options: EditorOptions) {
   let activeBubble: HTMLElement | null = null;
   let bubbleSize: { width: number; height: number } | null = null;
   let viewportSize: { width: number; height: number } | null = null;
+  let drawBox: { left: number; top: number } | null = null;
   let aimer: HTMLButtonElement | null = null;
   let aimDone: (() => void) | null = null;
 
@@ -170,7 +171,6 @@ export function createRouteEditor(options: EditorOptions) {
     });
     container.appendChild(bubble);
     activeBubble = bubble;
-    bubbleSize = { width: bubble.offsetWidth, height: bubble.offsetHeight };
     placeBubble();
   }
 
@@ -182,8 +182,17 @@ export function createRouteEditor(options: EditorOptions) {
     return size;
   }
 
+  function readBubbleSize(): { width: number; height: number } {
+    if (bubbleSize) return bubbleSize;
+    const width = activeBubble!.offsetWidth, height = activeBubble!.offsetHeight;
+    const size = { width, height };
+    if (width > 0 || height > 0) bubbleSize = size;
+    return size;
+  }
+
   function onResize(): void {
     viewportSize = null;
+    drawBox = null;
     if (gesture) {
       const box = container.getBoundingClientRect();
       gesture.box = { left: box.left, top: box.top };
@@ -197,10 +206,12 @@ export function createRouteEditor(options: EditorOptions) {
     // Leave the map rails and the model picker clear, including above the short phone sheet.
     const at = map.project([point.lon, point.lat]), { width, height } = readViewport();
     const visible = at.x >= 0 && at.x < width && at.y >= 0 && at.y < height;
-    const nextVisibility = visible ? '' : 'hidden';
-    if (activeBubble.style.visibility !== nextVisibility) activeBubble.style.visibility = nextVisibility;
-    if (!visible) return;
-    const bw = bubbleSize?.width ?? 0, bh = bubbleSize?.height ?? 0;
+    if (!visible) {
+      if (activeBubble.style.visibility !== 'hidden') activeBubble.style.visibility = 'hidden';
+      return;
+    }
+    const { width: bw, height: bh } = readBubbleSize();
+    if (activeBubble.style.visibility !== '') activeBubble.style.visibility = '';
     const margin = Math.min(width / 2, bw / 2 + 62);
     const x = Math.min(width - margin, Math.max(margin, at.x));
     const below = at.y < 62 + bh + 22;
@@ -232,12 +243,16 @@ export function createRouteEditor(options: EditorOptions) {
     const path = layer.querySelector('path')!, stroke: [number, number][] = [], down = new Set<number>();
     const panning = map.dragPan.isEnabled();
     map.dragPan.disable();
-    let active: number | null = null, ink = '', drawBox: { left: number; top: number } | null = null;
+    let active: number | null = null, ink = '';
+    drawBox = null;
     const drop = () => { active = null; drawBox = null; stroke.length = 0; path.removeAttribute('d'); };
     // Format only the new sample on each move, even for long strokes.
     function sample(event: PointerEvent): void {
-      const box = drawBox ?? container.getBoundingClientRect();
-      const x = event.clientX - box.left, y = event.clientY - box.top;
+      if (!drawBox) {
+        const box = container.getBoundingClientRect();
+        drawBox = { left: box.left, top: box.top };
+      }
+      const x = event.clientX - drawBox.left, y = event.clientY - drawBox.top;
       ink = `${stroke.length ? ink + 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`;
       stroke.push([x, y]);
     }
@@ -245,8 +260,7 @@ export function createRouteEditor(options: EditorOptions) {
       down.add(event.pointerId);
       if (down.size > 1) { drop(); return; }
       if (event.button !== 0) return;
-      const box = container.getBoundingClientRect();
-      drawBox = { left: box.left, top: box.top };
+      drawBox = null;
       active = event.pointerId; stroke.length = 0;
       sample(event);
     }
@@ -280,6 +294,7 @@ export function createRouteEditor(options: EditorOptions) {
     container.appendChild(layer);
     container.style.cursor = 'crosshair';
     stopDraw = () => {
+      drawBox = null;
       container.removeEventListener('pointerdown', start, true);
       doc.removeEventListener('pointermove', move, true);
       doc.removeEventListener('pointerup', end, true);

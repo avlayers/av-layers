@@ -5,7 +5,7 @@ import { useState } from 'preact/hooks';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Turnpoint } from '@av/client/route/model';
 import * as routeFai from './route-fai';
-import { destination, pathDistanceM, scoreRoute, type FaiMapOverlay } from './route-fai';
+import { destination, scoreRoute, type FaiMapOverlay } from './route-fai';
 import { dragDurationReadout, installXc, RouteXcCard, xcDurationReadout, type XcDurationInput, type XcDurationReadout } from './route-xc-card';
 
 let container: HTMLDivElement | null = null;
@@ -104,15 +104,14 @@ describe('xcDurationReadout', () => {
 });
 
 describe('installXc drag performance and FAI score reuse', () => {
-  it('computes drag distance via O(N) pathDistanceM and reuses faiOverlay score without redundant scoreRoute calls', () => {
+  it('reuses faiOverlay score for both dragDistanceM and RouteXcCard without redundant scoreRoute calls', () => {
     const origin: Turnpoint = { lat: 46.5, lon: 7.9 };
     const [lon1, lat1] = destination(origin, 0, 20_000);
     const [lon2, lat2] = destination(origin, Math.PI / 3, 20_000);
     const basePts: Turnpoint[] = [origin, { lat: lat1, lon: lon1 }, { lat: lat2, lon: lon2 }, origin];
     const [lon2b, lat2b] = destination(origin, Math.PI / 3, 25_000);
     const dragPts: Turnpoint[] = [origin, { lat: lat1, lon: lon1 }, { lat: lat2b, lon: lon2b }, origin];
-
-    expect(pathDistanceM(dragPts)).toBeCloseTo(scoreRoute(dragPts).totalDistanceM, 6);
+    const expectedDragDistanceM = scoreRoute(dragPts).totalDistanceM;
 
     let overlay: FaiMapOverlay | null = null;
     const setData = vi.fn();
@@ -144,24 +143,26 @@ describe('installXc drag performance and FAI score reuse', () => {
         () => ({ unforecast: 0, unknownEnd: false })
       );
 
-      // Initial render scores once via faiOverlay.score(basePts), and a subsequent map update still updates GeoJSON without rescoring.
+      // Initial render caches basePts score; subsequent map update still writes GeoJSON and keeps the same cached score.
       const root = mount(<Overlay />);
-      const scoreCountAfterMount = scoreSpy.mock.calls.length;
-      expect(scoreCountAfterMount).toBeLessThanOrEqual(1);
+      const baseScore = overlay!.score(basePts);
       overlay!.update(fakeMap as never, basePts);
       expect(setData).toHaveBeenCalledTimes(1);
-      expect(scoreSpy.mock.calls.length).toBe(scoreCountAfterMount);
+      expect(overlay!.score(basePts)).toBe(baseScore);
+      expect(scoreSpy).not.toHaveBeenCalled();
 
       // Simulating a drag frame: route-editor calls faiOverlay.update(map, dragPts) then sets preview signal.
-      // Neither RouteXcOverlay (dragDistanceM) nor RouteXcCard should run an extra scoreRoute().
+      // RouteXcOverlay reuses the cached score for both dragDistanceM and RouteXcCard (zero scoreRoute calls in route-xc-card).
       scoreSpy.mockClear();
       overlay!.update(fakeMap as never, dragPts);
+      const dragScore = overlay!.score(dragPts);
       preview.value = [...dragPts];
       render(<Overlay />, root);
       expect(setData).toHaveBeenCalledTimes(2);
-      expect(scoreSpy).not.toHaveBeenCalled(); // internal buildFaiOverlay scored once directly; zero extra calls from route-xc-card
+      expect(overlay!.score(dragPts)).toBe(dragScore);
+      expect(scoreSpy).not.toHaveBeenCalled();
       expect(root.querySelectorAll('.route-xc-body .route-xc-lbl')[1]?.textContent).toContain('Still air');
-      expect(root.querySelectorAll('.route-xc-body .route-xc-val')[1]?.textContent).toBe(dragDurationReadout(pathDistanceM(dragPts), 20).text);
+      expect(root.querySelectorAll('.route-xc-body .route-xc-val')[1]?.textContent).toBe(dragDurationReadout(expectedDragDistanceM, 20).text);
     } finally {
       scoreSpy.mockRestore();
     }

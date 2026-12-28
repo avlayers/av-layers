@@ -155,10 +155,19 @@ export class WindDeck {
   }
 
   relievePressure(): boolean {
-    if (this.particles <= 1024) return false;
-    this.particles = 1024;
-    this.render();
-    return true;
+    let relieved = false;
+    for (const key of [2, 4] as const) {
+      if (this.atlases[key] && this.atlases[key] !== this.atlas) {
+        delete this.atlases[key];
+        relieved = true;
+      }
+    }
+    if (this.particles > 1024) {
+      this.particles = 1024;
+      this.render();
+      relieved = true;
+    }
+    return relieved;
   }
 
   destroy(): void {

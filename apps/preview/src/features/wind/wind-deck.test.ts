@@ -223,13 +223,22 @@ it('caches scale-2 and scale-4 WindBarbAtlas instances across 3D terrain toggles
   expect(deck.layers.find(l => l.props.id === 'av-wind-barbs')!.props.iconAtlas).toBe(atlas3d);
   expect(deck.atlasScales).toEqual([4, 2]);
 
+  // Memory pressure evicts the inactive scale-4 atlas while keeping the active scale-2 atlas intact.
+  expect(view.relievePressure()).toBe(true);
+  expect(view.relievePressure()).toBe(false);
+  expect(deck.layers.find(l => l.props.id === 'av-wind-barbs')!.props.iconAtlas).toBe(atlas3d);
+  toggle(); // 3D -> 2D rebuilds the evicted scale-4 atlas
+  expect(deck.atlasScales).toEqual([4, 2, 4]);
+  const rebuilt2d = deck.layers.find(l => l.props.id === 'av-wind-barbs')!.props.iconAtlas;
+  expect(rebuilt2d).not.toBe(atlas2d);
+
   view.destroy();
 
   // A new WindDeck instance creates its own cache (old cache was instance-scoped and released on destroy).
   raised = false;
   const view2 = new WindDeck(makeMap() as never);
   view2.setData(field, null, 'f2', opts);
-  expect(deck.atlasScales).toEqual([4, 2, 4]);
-  expect(deck.layers.find(l => l.props.id === 'av-wind-barbs')!.props.iconAtlas).not.toBe(atlas2d);
+  expect(deck.atlasScales).toEqual([4, 2, 4, 4]);
+  expect(deck.layers.find(l => l.props.id === 'av-wind-barbs')!.props.iconAtlas).not.toBe(rebuilt2d);
   view2.destroy();
 });

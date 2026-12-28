@@ -64,7 +64,7 @@ export function taskBadge(score: Pick<XcRouteScore, 'kind'>): string | null {
   return null;
 }
 
-export function pathDistanceM(points: readonly Turnpoint[]): number {
+function pathDistanceM(points: readonly Turnpoint[]): number {
   let total = 0;
   for (let i = 1; i < points.length; i++) total += distanceM(points[i - 1]!, points[i]!);
   return total;
