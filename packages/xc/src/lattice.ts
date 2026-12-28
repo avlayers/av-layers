@@ -27,7 +27,7 @@ import {
   decodeStarReason, STAR_CHECK_HAZARD_INPUT_MISSING, STAR_CHECK_LOW_CLOUD,
   STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_RATING_PARAMETERS
 } from '@av/soaring';
-import { createGridDaylightTester, DEFAULT_HORIZON_DEG, solarPosition } from '@av/solar';
+import { createRegularGridDaylightTester, DEFAULT_HORIZON_DEG, solarPosition } from '@av/solar';
 import type { XcAirspaceIndex } from './airspace.ts';
 import {
   EMPTY_SAMPLE, routeInputs, routeTerrain, writeHazards, writeNativeScalar, writePooledScalars, writeRouteCell, ROUTE_FIELDS,
@@ -588,20 +588,20 @@ function poolFootprint(f: FieldDecodedLevel | RouteScalar | PooledScalar | undef
 
 /** Populates per-frame daylight via exact separable `@av/solar` on regular lat/lon grids and edge-spanning `sin(elevation)` bilinear interpolation on projected grids. */
 function fillLatticeDaylight(
-  { columns, rows, wrapLongitude, lats, lons, frames, daylight }: XcLattice,
+  { columns, rows, lats, lons, frames, daylight }: XcLattice,
   nativeGrid: Grid, xcStride: number, colNx: Float64Array, rowNy: Float64Array
 ): void {
   const F = frames.length, cells = columns * rows;
   if (nativeGrid.kind === 'regular-latlon') {
     const lat0 = nativeGrid.lat0 + rowNy[0]! * nativeGrid.dy, lon0 = nativeGrid.lon0 + colNx[0]! * nativeGrid.dx;
     const dx = nativeGrid.dx * xcStride, dy = nativeGrid.dy * xcStride;
-    const rOk = rowNy.map((_, r) => Math.abs((lat0 + r * dy) - lats[r * columns]!) <= 1e-9 ? 1 : 0);
-    const cOk = colNx.map((_, c) => Math.abs(lonNear((lon0 + c * dx) - lons[c]!, 0)) <= 1e-9 ? 1 : 0);
+    const rOk = Uint8Array.from({ length: rows }, (_, r) => Math.abs((lat0 + r * dy) - lats[r * columns]!) <= 1e-9 ? 1 : 0);
+    const cOk = Uint8Array.from({ length: columns }, (_, c) => Math.abs(lonNear((lon0 + c * dx) - lons[c]!, 0)) <= 1e-9 ? 1 : 0);
     const grid = { kind: 'regular-latlon' as const, width: columns, height: rows, lat0, lon0, dx, dy };
     for (let f = 0; f < F; f++) {
       const ms = frames[f]!.validMs;
       if (!Number.isFinite(ms)) continue;
-      const isDay = createGridDaylightTester(grid, [ms]), off = f * cells;
+      const isDay = createRegularGridDaylightTester(grid, [ms]), off = f * cells;
       for (let r = 0; r < rows; r++) {
         const okR = rOk[r]!, rOff = r * columns;
         for (let c = 0; c < columns; c++) {
@@ -614,13 +614,13 @@ function fillLatticeDaylight(
   }
 
   const sunC = Math.min(columns, 120), sunR = Math.min(rows, 60), sun = new Float32Array(sunC * sunR);
-  const span = (len: number, n: number, wrap: boolean) => Int32Array.from({ length: n }, (_, s) =>
-    wrap ? Math.min(len - 1, Math.round((s * len) / n)) : n > 1 ? Math.round((s * (len - 1)) / (n - 1)) : 0
-  );
-  const sR = span(rows, sunR, false), sC = span(columns, sunC, wrapLongitude);
+  const span = (len: number, n: number) => Int32Array.from({ length: n }, (_, s) => (n > 1 ? Math.round((s * (len - 1)) / (n - 1)) : 0));
+  const sR = span(rows, sunR), sC = span(columns, sunC);
   const sinH = Math.sin(DEFAULT_HORIZON_DEG * RAD);
   for (let f = 0; f < F; f++) {
-    const ms = frames[f]!.validMs, off = f * cells;
+    const ms = frames[f]!.validMs;
+    if (!Number.isFinite(ms)) continue;
+    const off = f * cells;
     for (let sr = 0; sr < sunR; sr++) for (let sc = 0; sc < sunC; sc++) {
       const i = sR[sr]! * columns + sC[sc]!;
       sun[sr * sunC + sc] = Math.sin(solarPosition(lats[i]!, lonNear(lons[i]!, 0), ms).elevationDeg * RAD);
@@ -630,9 +630,8 @@ function fillLatticeDaylight(
       const sr1 = Math.min(sunR - 1, sr + 1), wy = sR[sr1]! > sR[sr]! ? (r - sR[sr]!) / (sR[sr1]! - sR[sr]!) : 0;
       const r0 = sr * sunC, r1 = sr1 * sunC, base = off + r * columns;
       for (let c = 0, sc = 0; c < columns; c++) {
-        while (sc + 1 < (wrapLongitude ? sunC : sunC - 1) && sC[sc + 1]! <= c) sc++;
-        const sc1 = wrapLongitude ? (sc + 1) % sunC : Math.min(sunC - 1, sc + 1);
-        const a = sC[sc]!, b = wrapLongitude && sc + 1 >= sunC ? columns : sC[sc1]!, wx = b > a ? (c - a) / (b - a) : 0;
+        while (sc + 1 < sunC - 1 && sC[sc + 1]! <= c) sc++;
+        const sc1 = Math.min(sunC - 1, sc + 1), wx = sC[sc1]! > sC[sc]! ? (c - sC[sc]!) / (sC[sc1]! - sC[sc]!) : 0;
         const v0 = sun[r0 + sc]! + wx * (sun[r0 + sc1]! - sun[r0 + sc]!);
         const v1 = sun[r1 + sc]! + wx * (sun[r1 + sc1]! - sun[r1 + sc]!);
         daylight[base + c] = v0 + wy * (v1 - v0) > sinH ? 1 : 0;
