@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { squareAround, WORLD, xy, type Box } from '@av/pilot';
 import { until } from '../../test/until.ts';
 import { blank, ready, valueOf } from '../reading.ts';
-import { createGround, heightsOf, TILE, tilesFor } from './ground.ts';
+import { createGround, heightsOf, readPicture, TILE, tilesFor } from './ground.ts';
 import { RequestCache } from './requests.ts';
 
 const at = xy(47, 11);
@@ -173,5 +173,55 @@ describe('terrain from height tiles', () => {
   });
   it('decodes colours and limits the depth of the sea', () => {
     expect([...heightsOf([128, 0, 0, 255, 134, 244, 99, 255, 100, 0, 0, 255])]).toEqual([0, 1780, 0]);
+  });
+  it.each([
+    ['TypeError', () => new TypeError('The image could not be decoded')],
+    ['InvalidStateError', () => new DOMException('corrupt image', 'InvalidStateError')],
+    ['EncodingError', () => new DOMException('bad webp', 'EncodingError')],
+    ['DataError', () => new DOMException('truncated blob', 'DataError')]
+  ] as const)('treats %s from createImageBitmap as a broken picture', async (_label, makeError) => {
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn(async () => {
+        throw makeError();
+      })
+    );
+    expect(await readPicture(new Blob(['bad']))).toBeNull();
+  });
+  it.each([
+    ['NotSupportedError', () => new DOMException('decoder unavailable', 'NotSupportedError')],
+    ['SecurityError', () => new DOMException('blocked', 'SecurityError')],
+    ['AbortError', () => new DOMException('aborted', 'AbortError')],
+    ['QuotaExceededError', () => new DOMException('quota', 'QuotaExceededError')],
+    ['generic Error', () => new Error('unexpected decode failure')]
+  ] as const)('re-throws %s from createImageBitmap', async (_label, makeError) => {
+    const failure = makeError();
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn(async () => {
+        throw failure;
+      })
+    );
+    await expect(readPicture(new Blob(['tile']))).rejects.toBe(failure);
+  });
+  it('rejects when createImageBitmap or 2D canvas context is unavailable', async () => {
+    vi.stubGlobal('createImageBitmap', undefined);
+    await expect(readPicture(new Blob(['tile']))).rejects.toThrow('No decoder');
+
+    const close = vi.fn();
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn(async () => ({ width: TILE, height: TILE, close }))
+    );
+    vi.stubGlobal(
+      'OffscreenCanvas',
+      class {
+        getContext() {
+          return null;
+        }
+      }
+    );
+    await expect(readPicture(new Blob(['tile']))).rejects.toThrow('No canvas');
+    expect(close).toHaveBeenCalledOnce();
   });
 });
