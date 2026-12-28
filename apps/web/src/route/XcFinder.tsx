@@ -1,5 +1,6 @@
 /** Lazy XC route finder page (`fai`, `flat`, `oar`, `open`) in the Route pane. */
 import {
+  DAYS,
   LOADING,
   valueOf,
   XC_MODES_LIST,
@@ -11,25 +12,24 @@ import {
   type XcTask,
   type XcUnflyable
 } from '@av/feed';
-import { isSendable, latLon, ROUTE_SPEEDS } from '@av/pilot';
+import { isSendable, latLon, MAX_LENGTH_M, MAX_POINTS, ROUTE_SPEEDS, type Pos } from '@av/pilot';
 import { clamp } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
-import { Blank, Loading, Segments } from '@av/ui';
+import { Blank, Icon, Loading, Segments } from '@av/ui';
 import { placeNow } from '../core/bars.ts';
 import { clockNow, msOf } from '../core/clock.ts';
 import { chosen, feed } from '../core/feed.ts';
 import { format } from '../core/format.ts';
 import { launchOfTurnpoint } from '../core/placeat.ts';
-import { isSameLine, keptRoute, showLine } from '../core/routes.ts';
+import { activeSchedule, isSameLine, keptRoute, showLine } from '../core/routes.ts';
 import { define, named, toast } from '../core/run.ts';
 import { isWide } from '../core/size.ts';
 import { assign, ownSpeed, S } from '../core/state.ts';
-import { exactHour } from '../core/time.ts';
+import { dayOf, exactHour } from '../core/time.ts';
 import { remember, UNDO } from './commands.ts';
 import { forgetDays } from './days.ts';
 import { reliefOf } from './flight.ts';
 
-const MILE = 1609.344;
 const XC_WINGS: readonly { readonly value: XcPolar; readonly show: string }[] = [
   { value: 'pg-club', show: 'Club' },
   { value: 'pg-sport', show: 'Sport' },
@@ -51,22 +51,25 @@ const UNFLYABLE: Readonly<Record<XcUnflyable, { readonly icon: IconName; readonl
 };
 
 type OriginResult = { readonly ready: false } | { readonly ready: true; readonly origin: Standing };
+function withGround(at: Pos): OriginResult {
+  const relief = reliefOf([at]);
+  if (relief.state === 'loading') return { ready: false };
+  const alt = valueOf(relief)?.at(...at) ?? undefined;
+  const pos = latLon(at);
+  return { ready: true, origin: alt !== undefined ? { ...pos, alt } : pos };
+}
 function xcOrigin(): OriginResult {
   const first = S.route.points[0];
   if (first) {
     const launch = launchOfTurnpoint(first);
     if (launch.state === 'loading') return { ready: false };
     if (launch.state === 'ready' && launch.value) return { ready: true, origin: launch.value };
-    const relief = reliefOf([first]);
-    if (relief.state === 'loading') return { ready: false };
-    const alt = valueOf(relief)?.at(...first) ?? undefined;
-    const pos = latLon(first);
-    return { ready: true, origin: alt !== undefined ? { ...pos, alt } : pos };
+    return withGround(first);
   }
   const place = placeNow();
   if (place.state === 'loading') return { ready: false };
   if (place.state === 'ready' && place.value) return { ready: true, origin: place.value };
-  return { ready: true, origin: latLon([S.map.x, S.map.y]) };
+  return withGround([S.map.x, S.map.y]);
 }
 
 interface Anchor {
@@ -77,8 +80,7 @@ interface Anchor {
   appliedStartMs: number | null;
 }
 let anchor: Anchor | null = null;
-const originKeyOf = ({ lat, lon, alt }: Standing): string =>
-  `${lat.toFixed(4)},${lon.toFixed(4)},${alt !== undefined ? Math.round(alt) : ''}`;
+const originKeyOf = ({ lat, lon }: Standing): string => `${lat.toFixed(4)},${lon.toFixed(4)}`;
 
 function xcEstimateNow(): Reading<XcEstimate> {
   const originRes = xcOrigin();
@@ -89,7 +91,9 @@ function xcEstimateNow(): Reading<XcEstimate> {
   const sameTime =
     anchor !== null &&
     (Math.abs(nowMs - anchor.queryMs) < 60_000 ||
-      (anchor.appliedStartMs !== null && Math.abs(nowMs - anchor.appliedStartMs) < 60_000));
+      (S.route.suggestedMode !== null &&
+        anchor.appliedStartMs !== null &&
+        Math.abs(nowMs - anchor.appliedStartMs) < 60_000));
   if (
     !anchor ||
     anchor.originKey !== originKey ||
@@ -104,14 +108,17 @@ function xcEstimateNow(): Reading<XcEstimate> {
 
 function applyTask(estimate: XcEstimate, task: XcTask): void {
   const points = task.turnpoints.map(tp => tp.at);
-  if (!isSendable(points)) return;
+  if (!isSendable(points)) {
+    toast('route', `At most ${MAX_POINTS} turnpoints, ${format().distance(MAX_LENGTH_M)}`);
+    return;
+  }
   const own = ownSpeed(S);
   const isLost =
     S.route.points.length > 1 &&
     S.route.suggestedMode === null &&
     !keptRoute(S.route.points) &&
     !isSameLine(points, S.route.points);
-  remember(undefined, { t: S.t, polar: S.xc.polar });
+  remember(undefined, { t: S.t });
   assign(S.route, {
     points,
     along: null,
@@ -127,7 +134,10 @@ function applyTask(estimate: XcEstimate, task: XcTask): void {
     scheduledPolar: estimate.polar,
     suggestedMode: task.mode
   });
-  S.t = exactHour(clockNow(), task.startMs);
+  const clock = clockNow();
+  const clamped = exactHour(clock, task.startMs);
+  const raw = clock.t(task.startMs);
+  S.t = Math.abs(msOf(clamped) - task.startMs) >= 60_000 && dayOf(raw) >= 0 && dayOf(raw) < DAYS ? raw : clamped;
   if (anchor) anchor.appliedStartMs = task.startMs;
   forgetDays();
   showLine();
@@ -144,42 +154,55 @@ define({
   }
 });
 
-function TaskRow({ task, mode }: { readonly task: XcTask | undefined; readonly mode: XcMode }) {
+const taskNote = (task: XcTask): { readonly icon: IconName; readonly text: string } | null => {
+  if (task.domainClipped) return { icon: 'globe', text: 'Model edge' };
+  return task.robustLate30m ? null : { icon: 'clock', text: 'Tight window' };
+};
+interface TaskRowProps {
+  readonly task: XcTask | undefined;
+  readonly mode: XcMode;
+  readonly from: XcEstimate['from'];
+}
+function TaskRow({ task, mode, from }: TaskRowProps) {
   const { glyph, name } = MODE_META[mode];
   if (!task) {
     return (
-      <button class="xc-task" disabled>
+      <button class="xc-task" disabled aria-label={`${name}, unavailable`}>
         <span>
-          <b>{`${glyph} ${name}`}</b>
+          <b>
+            <span aria-hidden="true">{glyph}</span> {name}
+          </b>
         </span>
-        <span>—</span>
+        <span aria-hidden="true">—</span>
       </button>
     );
   }
-  const { clock, wind, units } = format();
+  const { clock, distance, wind, units } = format();
   const c = clockNow();
-  const distUnit = units.distance === 'mi' ? MILE : 1000;
-  const dist = `${Math.round(task.metres / distUnit)} ${units.distance}`;
-  const dwellMin = task.launchDwellS && task.launchDwellS >= 60 ? Math.round(task.launchDwellS / 60) : 0;
-  const sub = `${clock(c.t(task.startMs))}–${clock(c.t(task.arrivalMs))} · ${wind(task.averageSpeedMps)} ${units.wind}${dwellMin ? ` · +${dwellMin} min` : ''}`;
+  const dist = distance(task.metres);
+  const sub = `${clock(c.t(task.startMs))}–${clock(c.t(task.arrivalMs))} · ${wind(task.averageSpeedMps)} ${units.wind}`;
+  const note = taskNote(task);
   const isApplied =
     S.route.suggestedMode === mode &&
-    S.route.scheduledStartMs === task.startMs &&
-    S.route.scheduledPolar === S.xc.polar;
+    S.route.scheduledRun?.model === from.model &&
+    S.route.scheduledRun?.cycle === from.cycle &&
+    activeSchedule(S.route, msOf(S.t), from, S.model) !== null;
+  const label = [name, dist, sub, note?.text].filter(Boolean).join(', ');
   return (
-    <button
-      class="xc-task"
-      data-act={`route-xc:${mode}`}
-      aria-pressed={isApplied}
-      aria-label={`${name}, ${dist}, ${Math.round(task.xcPoints)} points, ${sub}`}
-    >
+    <button class="xc-task" data-act={`route-xc:${mode}`} aria-pressed={isApplied} aria-label={label}>
       <span>
-        <b>{`${glyph} ${name}`}</b>
+        <b>
+          <span aria-hidden="true">{glyph}</span> {name}
+        </b>
         <small>{sub}</small>
       </span>
       <span>
         <strong>{dist}</strong>
-        <small>{Math.round(task.xcPoints)} pt</small>
+        {note && (
+          <small>
+            <Icon id={note.icon} size="xs" /> {note.text}
+          </small>
+        )}
       </span>
     </button>
   );
@@ -197,7 +220,7 @@ function FinderBody({ reading }: { readonly reading: Reading<XcEstimate> }) {
     if (reading.why === 'offline')
       return (
         <div class="wave-blank">
-          <Blank size="tile" icon="nosignal" label="No signal" />
+          <Blank size="tile" icon="nosignal" label="No signal" retry="retry" />
         </div>
       );
     if (reading.why === 'outside' || reading.why === 'unserved')
@@ -212,7 +235,7 @@ function FinderBody({ reading }: { readonly reading: Reading<XcEstimate> }) {
       </div>
     );
   }
-  const { routes, unflyableReason } = reading.value;
+  const { from, routes, unflyableReason } = reading.value;
   if (!routes.length) {
     const empty = (unflyableReason && UNFLYABLE[unflyableReason]) ?? { icon: 'help' as const, label: 'No XC task' };
     return (
@@ -225,7 +248,7 @@ function FinderBody({ reading }: { readonly reading: Reading<XcEstimate> }) {
   return (
     <div class="rows">
       {XC_MODES_LIST.map(mode => (
-        <TaskRow key={mode} mode={mode} task={byMode.get(mode)} />
+        <TaskRow key={mode} mode={mode} from={from} task={byMode.get(mode)} />
       ))}
     </div>
   );

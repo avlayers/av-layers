@@ -1,5 +1,5 @@
 /** Writes the link to the current view. */
-import type { Clock } from '@av/feed';
+import type { Clock, Run } from '@av/feed';
 import { zoomOf } from '@av/map';
 import { encodePoints, latLon, METRIC, placeId, toKmh, type LatLon } from '@av/pilot';
 import { HOUR_MS } from '@av/sky/math';
@@ -46,12 +46,12 @@ function windParts({ map }: State): Parts {
     wheight: 'metres' in height ? String(height.metres) : { top: 'lift', surface: 'surface' }[height.kind]
   };
 }
-function routeParts(state: State, clock: Clock): Parts | null {
+function routeParts(state: State, clock: Clock, run?: Pick<Run, 'model' | 'cycle'> | null): Parts | null {
   const { route, t } = state;
   if (state.pane !== 'route' || route.points.length < 2) return null;
   const startMs = clock.ms(t);
-  const schedule = activeSchedule(route, startMs, undefined, state.model);
-  const overGround = effectiveOverGround(route, startMs, undefined, state.model);
+  const schedule = activeSchedule(route, startMs, run, state.model);
+  const overGround = effectiveOverGround(route, startMs, run, state.model);
   return {
     routeAt: timeText(startMs),
     routeSpeed: kmhText(route.speed),
@@ -107,8 +107,10 @@ export interface Sending {
   readonly sent?: number;
   /** Opens the page for the driver. */
   readonly toDriver?: boolean;
+  /** Active forecast run at the route start, used to check whether an XC schedule is still fresh. */
+  readonly run?: Pick<Run, 'model' | 'cycle'> | null;
 }
-export function writeLink(state: State, clock: Clock, { sent, toDriver = false }: Sending = {}): string {
+export function writeLink(state: State, clock: Clock, { sent, toDriver = false, run }: Sending = {}): string {
   const { map, t } = state;
   const { lat, lon } = latLon([map.x, map.y]);
   const parts: Parts = {
@@ -118,7 +120,7 @@ export function writeLink(state: State, clock: Clock, { sent, toDriver = false }
     t: hourText(clock, t),
     ...mapParts(state),
     ...windParts(state),
-    ...(routeParts(state, clock) ?? glideParts(state) ?? placeParts(state)),
+    ...(routeParts(state, clock, run) ?? glideParts(state) ?? placeParts(state)),
     ...limitParts(state, sent),
     driver: flag(toDriver)
   };

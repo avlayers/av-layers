@@ -87,7 +87,10 @@ function keyAbout(
   unitOrMissing: string,
   source: string | null
 ): string {
-  return [name, note?.toLowerCase(), id === 'xc' ? xc?.mode : null, unitOrMissing, source].filter(Boolean).join(', ');
+  const hazard = id === 'xc' && xc ? 'red cross-hatch hazard' : null;
+  return [name, note?.toLowerCase(), id === 'xc' ? xc?.mode : null, unitOrMissing, hazard, source]
+    .filter(Boolean)
+    .join(', ');
 }
 const KeyBar = ({ cells, isDark }: { readonly cells: readonly Cell[]; readonly isDark: boolean }) => (
   <>
@@ -148,8 +151,16 @@ export function Key() {
       </b>
       <KeyBar cells={cells} isDark={id === 'xc' && isSurfaceDark()} />
       {footer && (
-        <small class="key-source" data-pinned={S.model ? '' : undefined}>
-          {footer}
+        <small class="key-source">
+          <span data-pinned={S.model ? '' : undefined}>{footer}</span>
+          {id === 'xc' && !missing && (
+            <em aria-hidden="true">
+              <svg width="9" height="9" viewBox="0 0 9 9">
+                <path class="hatch" data-hazard="" d="M0 4 4 0M1 9 9 1M5 0 9 4M0 1 8 9" />
+              </svg>
+              Hazard
+            </em>
+          )}
         </small>
       )}
     </button>

@@ -48,7 +48,7 @@ const RIM = 10;
 const square = (x: number, y: number, half: number): Rect => [x - half, y - half, x + half, y + half];
 
 const onDemand = lazyUntilLoaded(() => import('./ondemand.ts').then(({ ON_DEMAND }) => ON_DEMAND));
-const xcOverlays = lazyUntilLoaded(() => import('./xc.ts').then(({ drawXcOverlays }) => drawXcOverlays));
+const xcOverlays = lazyUntilLoaded(() => import('./xc.ts').then(({ XC_OVERLAYS }) => XC_OVERLAYS));
 const drawingsIf = (isWanted: boolean) => (isWanted ? loaded(onDemand) : null);
 
 /** Styles for what is on the land, and for what is on the coloured layer. */
@@ -65,7 +65,8 @@ function paintSheets(stage: Stage): void {
 
   stage.clear('lines');
   drawNoData(stage);
-  if (layer === 'xc') loaded(xcOverlays)?.(stage, valueOf(layerAt('xc', xcHour())));
+  const xcField = layer === 'xc' ? valueOf(layerAt('xc', xcHour())) : null;
+  if (xcField) loaded(xcOverlays)?.drawXcHazard(stage, xcField);
   drawAirspace(stage);
   for (const tool of [...toolsBelow(), openTool()]) tool?.under?.(stage);
   drawConvergence(stage);
@@ -73,6 +74,7 @@ function paintSheets(stage: Stage): void {
   if (S.map.cloud) drawClouds(stage, fieldAt('cover', t));
   if (S.map.rain) drawRain(stage, fieldAt('rain', t), fieldAt('storm', t));
   drawFlow(stage, onColours);
+  if (xcField) loaded(xcOverlays)?.drawXcArrows(stage, xcField);
   drawingsIf(hasBarbs() && !isFlowing())?.drawBarbs(stage, 'lines', onColours);
   drawShade(stage, onLand);
 }

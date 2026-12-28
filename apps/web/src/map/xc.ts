@@ -78,13 +78,16 @@ function drawArrows(stage: Stage, c: CanvasRenderingContext2D, field: Field): vo
   c.restore();
 }
 
-export function drawXcOverlays(stage: Stage, field: Field | null): void {
-  if (!field) return;
-  const c = stage.sheet('lines');
-  if (field.hazardAt) {
-    const cells = cellsWhere(hazardGrid(stage, field), v => v === 1);
-    const areas = cells.map(([x0, y0, x1, y1]) => [...stage.at(x0, y0), ...stage.at(x1, y1)] as const);
-    if (areas.length) hatch(c, areas, drawn.xcHazard);
-  }
-  drawArrows(stage, c, field);
+function drawXcHazard(stage: Stage, field: Field | null): void {
+  if (!field?.hazardAt) return;
+  const cells = cellsWhere(hazardGrid(stage, field), v => v === 1);
+  const areas = cells.map(([x0, y0, x1, y1]) => [...stage.at(x0, y0), ...stage.at(x1, y1)] as const);
+  if (areas.length) hatch(stage.sheet('lines'), areas, drawn.xcHazard);
 }
+
+function drawXcArrows(stage: Stage, field: Field | null): void {
+  if (!field) return;
+  drawArrows(stage, stage.sheet('lines'), field);
+}
+
+export const XC_OVERLAYS = { drawXcHazard, drawXcArrows };

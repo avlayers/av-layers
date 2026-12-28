@@ -562,6 +562,10 @@
     stroke-opacity: 0.55;
     stroke-width: 1.6;
   }
+  .hatch[data-hazard] {
+    stroke: var(--wm-no);
+    stroke-opacity: 0.85;
+  }
 
   .compass {
     fill: var(--wm-paper);

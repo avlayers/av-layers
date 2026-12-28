@@ -191,9 +191,9 @@ export const COLOURS = [
   'base',
   'ridge',
   'vertical',
-  'xc',
   'speed',
   'gust',
+  'xc',
   'cape',
   'cover',
   'sight'

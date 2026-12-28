@@ -88,6 +88,8 @@ export interface Field extends FromRun {
   readonly peakAt?: (x: number, y: number) => number | null;
   /** True while showing the coarse XC overview over a zoomed-in area whose detail tiles are missing or loading. */
   readonly approximate?: boolean;
+  /** Per-point check for whether `(x, y)` is currently falling back to the coarse XC overview instead of a detail tile. */
+  readonly approximateAt?: (x: number, y: number) => boolean;
 }
 
 /** XC reach options shared between the XC map layer and the Route XC finder. */

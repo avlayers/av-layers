@@ -278,9 +278,9 @@ describe('live XC tiles', () => {
       }
     );
 
-    /* Box straddling the antimeridian near 180°, span 30° (<= 45°) */
-    const [ax, ay] = xy(35, 179);
-    const half = 15 * 1024;
+    /* Box straddling the antimeridian near 180°, span 42° (<= 45°), overlapping all 8 tiles in addrs -> truncated > 6 */
+    const [ax, ay] = xy(45, 179);
+    const half = 21 * 1024;
     const zoomedBox: Box = [ax - half, ay - half, ax + half, ay + half];
 
     for (let i = 0; i < 4; i++) {
@@ -301,7 +301,8 @@ describe('live XC tiles', () => {
     const xs = new Set(detailCalls.map(c => (c[2] as { x: number }).x));
     expect(xs.has(31) && xs.has(0)).toBe(true);
 
-    /* Resolve all detail tiles -> Field object identity changes and approximate flips to false */
+    /* Resolve all 6 requested detail tiles -> Field object identity changes; truncated (>6) stays approximate=true
+       with per-point approximateAt=false inside loaded center tiles and true inside unloaded outer tiles */
     resolveDetails.forEach(fn => fn());
     await vi.advanceTimersByTimeAsync(50);
     const fine = h.tiles(DEFAULT_OPTS, t0, zoomedBox, { model: null });
@@ -309,12 +310,46 @@ describe('live XC tiles', () => {
     expect(fine.state === 'ready' && fine.rest).toBeUndefined();
     const fineField = valueOf(fine)!;
     expect(fineField).not.toBe(coarseField);
-    expect(fineField.approximate).toBe(false);
-    /* Point inside one of the loaded detail tiles uses 140 km detail value */
+    expect(fineField.approximate).toBe(true);
+    /* Point inside one of the loaded detail tiles uses 140 km detail value and approximateAt === false */
     const firstCall = detailCalls[0]![2] as { x: number; y: number };
     const [w, s, e, n] = xcTileBounds(XC_DETAIL_ZOOM, firstCall.x, firstCall.y);
     expect(xcTileAddr((s + n) / 2, (w + e) / 2)).toBe((firstCall.x << 8) | firstCall.y);
-    expect(fineField.at(...xy((s + n) / 2, (w + e) / 2))).toBe(140_000);
+    const loadedPt = xy((s + n) / 2, (w + e) / 2);
+    expect(fineField.at(...loadedPt)).toBe(140_000);
+    expect(fineField.approximateAt?.(...loadedPt)).toBe(false);
+    /* Point inside one of the 2 truncated (unfetched) detail tiles has approximateAt === true */
+    const loadedSet = new Set(detailCalls.map(c => ((c[2] as { x: number }).x << 8) | (c[2] as { y: number }).y));
+    const missingAddr = addrs.find(addr => !loadedSet.has(addr))!;
+    const [mw, ms, me, mn] = xcTileBounds(XC_DETAIL_ZOOM, missingAddr >> 8, missingAddr & 255);
+    expect(fineField.approximateAt?.(...xy((ms + mn) / 2, (mw + me) / 2))).toBe(true);
+  });
+
+  it('marks frames absent from tile.frames as unavailable and handles 404 no-xc as outside', async () => {
+    const h = harness();
+    const t0 = Date.parse(h.build.manifest.frames[0]!.validTime);
+    const tOut = Date.parse(h.build.manifest.frames[20]!.validTime);
+    const wide = boxAround(47, 12, 80);
+    const partial = makeTile(h.build, { activeFrames: [0] });
+    /* Drop frame 20 from tile.frames to simulate a horizon shorter than the forecast run */
+    const trimmed: XcTile = { ...partial, frames: partial.frames.slice(0, 10) };
+    fetchXcTile.mockResolvedValueOnce(trimmed);
+
+    for (let i = 0; i < 4; i++) {
+      h.tiles(DEFAULT_OPTS, t0, wide, { model: null });
+      await vi.advanceTimersByTimeAsync(50);
+    }
+    const fOut = valueOf(h.tiles(DEFAULT_OPTS, tOut, wide, { model: null }))!;
+    expect(fOut.at(...xy(47, 12))).toBeUndefined();
+
+    /* 404 no-xc maps to blank('outside') */
+    const h2 = harness();
+    fetchXcTile.mockRejectedValueOnce(new ApiError(404, 'no-xc', 'model has no xc'));
+    for (let i = 0; i < 4; i++) {
+      h2.tiles(DEFAULT_OPTS, t0, wide, { model: null });
+      await vi.advanceTimersByTimeAsync(50);
+    }
+    expect(h2.tiles(DEFAULT_OPTS, t0, wide, { model: null })).toEqual({ state: 'blank', why: 'outside' });
   });
 
   it('handles 404 xc-not-ready as preparing (30 s retry, not hasFailed) and 404 no-xc as outside', async () => {
@@ -390,5 +425,31 @@ describe('live XC tiles', () => {
     const res = h.tiles(DEFAULT_OPTS, t0, wide, { model: null });
     expect(res).toEqual({ state: 'blank', why: 'failed' });
     expect(h.budget.snapshot()['xc-tiles'] ?? 0).toBe(0);
+  });
+
+  it('releases leases and clears cached Field references when tiles are evicted', async () => {
+    const h = harness();
+    const t0 = Date.parse(h.build.manifest.frames[0]!.validTime);
+    const wide = boxAround(47, 12, 80);
+    fetchXcTile.mockResolvedValue(makeTile(h.build));
+    for (let i = 0; i < 4; i++) {
+      h.tiles(DEFAULT_OPTS, t0, wide, { model: null });
+      await vi.advanceTimersByTimeAsync(50);
+    }
+    const fBefore = valueOf(h.tiles(DEFAULT_OPTS, t0, wide, { model: null }))!;
+    expect(h.budget.snapshot()['xc-tiles']).toBeGreaterThan(0);
+
+    await vi.advanceTimersByTimeAsync(10);
+    h.requests.beginDraw();
+    h.requests.endDraw();
+    h.requests.clearHidden(['xc-overview']);
+    expect(h.budget.snapshot()['xc-tiles'] ?? 0).toBe(0);
+
+    for (let i = 0; i < 2; i++) {
+      h.tiles(DEFAULT_OPTS, t0, wide, { model: null });
+      await vi.advanceTimersByTimeAsync(50);
+    }
+    const fAfter = valueOf(h.tiles(DEFAULT_OPTS, t0, wide, { model: null }))!;
+    expect(fAfter).not.toBe(fBefore);
   });
 });

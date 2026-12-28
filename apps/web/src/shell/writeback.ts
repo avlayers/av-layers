@@ -1,7 +1,9 @@
 /** Writes the view to the address and to the storage once it rests, and reads what other windows have stored. */
+import { latLon } from '@av/pilot';
 import { WIPE_KEY } from '@av/versions';
 import { clockNow } from '../core/clock.ts';
 import { invalidate } from '../core/feed.ts';
+import { runAt } from '../core/forecast.ts';
 import { render } from '../core/frames.ts';
 import { writeLink } from '../core/link/index.ts';
 import { toast, watch } from '../core/run.ts';
@@ -16,8 +18,10 @@ export function writeBack(root: HTMLElement, store: Store | null): void {
     waiting = undefined;
     if (!save(store)) toast('save', 'Saving failed on this device');
     /* the address of an opened link stays as it is */
-    if (S.full !== 'shared' && S.full !== 'pickup')
-      history.replaceState(history.state, '', `${location.pathname}${writeLink(S, clockNow())}`);
+    if (S.full !== 'shared' && S.full !== 'pickup') {
+      const run = S.route.points[0] ? runAt(latLon(S.route.points[0]), S.t) : null;
+      history.replaceState(history.state, '', `${location.pathname}${writeLink(S, clockNow(), { run })}`);
+    }
   };
   function soon(): void {
     clearTimeout(waiting);

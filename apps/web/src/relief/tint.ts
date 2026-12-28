@@ -23,6 +23,7 @@ const coloursOn: Readonly<Record<Part, ReturnType<typeof createColours>>> = {
 /** The parts of the ground without data. They stay while the hour does. */
 const lostOn = new Cache<Part, readonly Rect[]>(2);
 const hazardOn = new Cache<Part, readonly Rect[]>(2);
+const NO_HAZARD: readonly Rect[] = [];
 function lostOver(world: World, part: Part, colours: Drawn | null): readonly Rect[] {
   const area = areaOf(world, part);
   const lost = lostIn(area);
@@ -30,11 +31,11 @@ function lostOver(world: World, part: Part, colours: Drawn | null): readonly Rec
   return lostOn.of(part, make, [...area.box, ...lost.fields, colours?.grid]);
 }
 function hazardOver(world: World, part: Part): readonly Rect[] {
-  if (shownLayer() !== 'xc') return [];
+  if (shownLayer() !== 'xc') return NO_HAZARD;
   const area = areaOf(world, part);
   const field = valueOf(layerAt('xc', xcHour(), area));
   const check = field?.hazardAt;
-  if (!check) return [];
+  if (!check) return NO_HAZARD;
   return hazardOn.of(part, () => lostParts(area.box, check), [...area.box, field]);
 }
 

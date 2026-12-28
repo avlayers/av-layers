@@ -47,4 +47,42 @@ describe('XC scheduled route evaluation', () => {
     expect(hg.stretches.every(s => s.reason !== 'slow-ground')).toBe(true);
     expect(hg.way.every(([, z]) => Number.isFinite(z))).toBe(true);
   });
+
+  it('flags blown-backwards headwind as slow-ground when headwind exceeds polarSpeed or wing speed on shared links', () => {
+    const { points } = routeEast([10, 20]);
+    const strong = over(noon({ speed: 25, from: 90 }));
+    const pgBlown = flyRoute(
+      points,
+      11,
+      {
+        ...options,
+        wing: { ...options.wing, speed: kmh(20) },
+        overGround: true,
+        speed: kmh(18),
+        legSpeeds: [kmh(16), kmh(24)],
+        polarSpeed: kmh(22)
+      },
+      country(strong)
+    );
+    expect(pgBlown.verdict).toBe('no');
+    expect(pgBlown.reason).toBe('slow-ground');
+    expect(pgBlown.way.every(([, z]) => Number.isFinite(z))).toBe(true);
+
+    /* Shared link without polarSpeed must use pilot wing.speed, not invent a higher airspeed */
+    const sharedBlown = flyRoute(
+      points,
+      11,
+      {
+        ...options,
+        wing: { ...options.wing, speed: kmh(20) },
+        overGround: true,
+        speed: kmh(20),
+        legSpeeds: [kmh(28), kmh(28)]
+      },
+      country(strong)
+    );
+    expect(sharedBlown.verdict).toBe('no');
+    expect(sharedBlown.reason).toBe('slow-ground');
+    expect(sharedBlown.way.every(([, z]) => Number.isFinite(z))).toBe(true);
+  });
 });

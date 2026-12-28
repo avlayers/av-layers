@@ -98,7 +98,7 @@ define({
 });
 const XcOptions = () => (
   <div class="xc-options" role="group" aria-label="XC reach options">
-    <div class="xc-options-row">
+    <div>
       <Segments act="xc-shape:" label="Task shape" value={S.xc.shape} options={XC_SHAPES} />
       <Segments act="xc-win:" label="Time window" value={S.xc.window} options={XC_WINDOWS} />
     </div>

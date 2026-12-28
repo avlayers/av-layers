@@ -135,20 +135,18 @@ function turnMark(i: number, flown: Flight | null, wing: Pos | null): Extra {
 function turnMarks(flown: Flight | null): readonly Extra[] {
   const { points } = S.route;
   if (!points.length && S.page === 'xc') {
-    const place = valueOf(placeNow());
-    return place
-      ? [
-          {
-            id: 'xc-start',
-            at: place.at,
-            kind: 'turn',
-            act: null,
-            on: false,
-            art: iconSvg('glide', 'sm'),
-            name: 'Start'
-          }
-        ]
-      : [];
+    const at: Pos = valueOf(placeNow())?.at ?? [S.map.x, S.map.y];
+    return [
+      {
+        id: 'xc-start',
+        at,
+        kind: 'turn',
+        act: null,
+        on: false,
+        art: iconSvg('glide', 'sm'),
+        name: 'Start'
+      }
+    ];
   }
   const last = points.length - 1;
   const [start, end] = [points[0], points[last]];

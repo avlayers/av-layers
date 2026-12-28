@@ -1,6 +1,7 @@
 /** On-demand XC task suggestions (`fai`, `flat`, `oar`, `open`) from `/route-estimate`. */
 import { ApiError } from '@av/client';
 import { fetchRouteEstimate } from '@av/client/xc';
+import { normalizeLon } from '@av/contracts/geometry';
 import type { RouteEstimateResponse } from '@av/contracts/xc-route';
 import { xy, type LatLon } from '@av/pilot';
 import type { Clock } from '../../clock.ts';
@@ -20,9 +21,10 @@ interface XcRoutesOptions {
 }
 
 const KMH_TO_MPS = 1 / 3.6;
+const wrapLon = (lon: number): number => (lon >= -180 && lon <= 180 ? lon : normalizeLon(lon));
 
 function toEstimate(res: RouteEstimateResponse, run: LiveRun, origin: Standing, polar: XcPolar): XcEstimate {
-  const originPos = xy(origin.lat, origin.lon);
+  const originPos = xy(origin.lat, wrapLon(origin.lon));
   const routes: XcTask[] = res.routes.map(route => {
     const last = route.turnpoints.length - 1;
     const turnpoints = route.turnpoints.map((tp, i) => {
@@ -77,24 +79,21 @@ export function createXcRoutes({ server, requests, runs, clockOf, isOnline }: Xc
     requestTimeoutMs: server.requestTimeoutMs
   };
   return (origin: Standing, ms: number, polar: XcPolar, choice: Choice): Reading<XcEstimate> => {
-    const chain = runs.chain(origin, choice, true);
+    const lon = wrapLon(origin.lon);
+    const place = lon === origin.lon ? origin : { ...origin, lon };
+    const chain = runs.chain(place, choice, true);
     if (chain.state !== 'ready') return chain;
-    const candidates = runsWith(chain.value, ms, clockOf(origin));
+    const candidates = runsWith(chain.value, ms, clockOf(place));
     if (!candidates.length) return blank('outside');
     const finest = candidates.find(isShown);
     if (!finest) return unserved('map-days');
     const { run } = finest;
     if (run.isStored) return blank('offline');
-    const ground = origin.alt !== undefined && Number.isFinite(origin.alt) ? Math.round(origin.alt) : undefined;
+    const ground = place.alt !== undefined && Number.isFinite(place.alt) ? Math.round(place.alt) : undefined;
     const minute = Math.ceil(ms / 60_000);
-    const key = [
-      run.build.manifest.buildId,
-      origin.lat.toFixed(4),
-      origin.lon.toFixed(4),
-      ground ?? '',
-      minute,
-      polar
-    ].join('|');
+    const key = [run.build.manifest.buildId, place.lat.toFixed(4), lon.toFixed(4), ground ?? '', minute, polar].join(
+      '|'
+    );
 
     return requests.read<XcEstimate>(
       'xc-routes',
@@ -103,15 +102,15 @@ export function createXcRoutes({ server, requests, runs, clockOf, isOnline }: Xc
         if (!isOnline()) return blank('offline');
         try {
           const res = await fetchRouteEstimate(clientOpts, run.build, {
-            lat: origin.lat,
-            lon: origin.lon,
+            lat: place.lat,
+            lon,
             time: new Date(ms).toISOString(),
             polar,
             ...(ground !== undefined ? { ground } : {}),
             priority: 'foreground',
             signal
           });
-          return toEstimate(res, run, origin, polar);
+          return toEstimate(res, run, place, polar);
         } catch (error) {
           if (signal.aborted) throw error;
           if (error instanceof ApiError) {

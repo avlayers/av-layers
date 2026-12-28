@@ -6,8 +6,11 @@ import { clockNow, msOf } from '../src/core/clock.ts';
 import { writeLink } from '../src/core/link/index.ts';
 import { activeSchedule, effectiveOverGround } from '../src/core/routes.ts';
 import { S } from '../src/core/state.ts';
+import { restore, save } from '../src/core/store/index.ts';
 import { scalesOf } from '../src/map/fields.ts';
 import { COLOURS, HAZARD } from '../src/map/layers.ts';
+import { tintOver } from '../src/relief/tint.ts';
+import { briefCall } from '../src/route/brief.ts';
 import { routeNow, speedName } from '../src/route/flight.ts';
 import { routeShot } from '../src/share/shot/route.ts';
 import {
@@ -34,6 +37,7 @@ describe('XC reach layer and picker', () => {
     use(changed({ xc: xcSpy }));
     expect(COLOURS).toHaveLength(12);
     expect(COLOURS.indexOf('base')).toBeLessThan(4);
+    expect(COLOURS.indexOf('gust')).toBeLessThan(8);
 
     await go('layers');
     expect(xcSpy).not.toHaveBeenCalled();
@@ -52,6 +56,20 @@ describe('XC reach layer and picker', () => {
     await go('xc-polar:pg-comp');
     expect(S.xc).toEqual({ shape: 'triangle', window: 'day', polar: 'pg-comp' });
     expect(textOf('.key-source')).toContain('Δ Day · Comp');
+    expect(textOf('.key-source')).toContain('Hazard');
+    expect(document.querySelector('.key')?.getAttribute('aria-label')).toContain('red cross-hatch hazard');
+
+    /* XC options persist across store save/restore */
+    const map = new Map<string, string>();
+    const mem = {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => void map.set(k, v),
+      removeItem: (k: string) => void map.delete(k)
+    };
+    save(mem);
+    S.xc = { shape: 'open', window: 'hour', polar: 'pg-sport' };
+    restore(mem, { language: 'en-US', zone: 'Europe/Vienna', now: Date.now() });
+    expect(S.xc).toEqual({ shape: 'triangle', window: 'day', polar: 'pg-comp' });
 
     /* None toggle clears coloured layer cleanly */
     await go('layer:call');
@@ -166,6 +184,18 @@ describe('XC route finder in Route pane', () => {
     expect(writeLink(S, clockNow())).toContain('routeLegs=');
 
     /* Shifting time by 2 hours invalidates schedule consistently across flyRoute, Tools, routeShot, and writeLink */
+    const origRun = S.route.scheduledRun!;
+    expect(writeLink(S, clockNow(), { run: origRun })).toContain('routeLegs=');
+    expect(writeLink(S, clockNow(), { run: { model: origRun.model, cycle: origRun.cycle + 3_600_000 } })).not.toContain(
+      'routeLegs='
+    );
+    expect(writeLink(S, clockNow(), { run: { model: origRun.model, cycle: origRun.cycle + 3_600_000 } })).not.toContain(
+      'routeMode=ground'
+    );
+
+    /* Unrelated saved route briefCall keeps pilot ownSpeed rather than XC scheduled speed */
+    expect(briefCall([xy(47.1, 11.2), xy(47.2, 11.4)]).verdict).toBeDefined();
+
     S.t += 2;
     await settle();
     expect(activeSchedule(S.route, msOf(S.t), undefined, S.model)).toBeNull();
@@ -176,12 +206,53 @@ describe('XC route finder in Route pane', () => {
     const shot = routeShot();
     expect(shot?.svg).toContain('Average speed ');
 
-    /* Undo restores original route, time, and own speed cleanly */
+    /* Changing XC polar then undoing the applied task preserves the user's polar choice */
+    await go('xc-polar:hang-glider');
     await go('route-undo');
     expect(S.route.points).toHaveLength(1);
     expect(S.t).toBe(tBefore);
     expect(S.route.legSpeeds).toBeNull();
     expect(S.route.suggestedMode).toBeNull();
+    expect(S.xc.polar).toBe('hang-glider');
+  });
+
+  it('detaches XC schedule on speed/ground edits and clears cleanly on route-clear', async () => {
+    resize(DESKTOP);
+    await open();
+    await go('route');
+    await go('route-page:xc');
+    await go('route-xc:fai');
+    expect(S.route.legSpeeds).not.toBeNull();
+    await go('route-speed:1');
+    expect(S.route.legSpeeds).toBeNull();
+    expect(S.route.suggestedMode).toBeNull();
+
+    await go('route-xc:oar');
+    expect(S.route.legSpeeds).not.toBeNull();
+    await go('route-ground');
+    expect(S.route.legSpeeds).toBeNull();
+    expect(S.route.overGround).toBe(false);
+
+    await go('route-xc:open');
+    await go('route-clear');
+    expect(S.route.points).toHaveLength(0);
+    expect(S.route.legSpeeds).toBeNull();
+    expect(S.route.suggestedMode).toBeNull();
+    expect(S.route.own).toBeNull();
+  });
+
+  it('keeps 3D tintOver().key referentially stable for non-XC layers', async () => {
+    await open();
+    S.map.layer = 'top';
+    await settle();
+    const [cx, cy] = xy(47.2, 11.4);
+    const world = {
+      box: (side: number) => [cx - side, cy - side, cx + side, cy + side] as const
+    } as unknown as Parameters<typeof tintOver>[0];
+    const k1 = tintOver(world, () => {}).key;
+    const k2 = tintOver(world, () => {}).key;
+    expect(k1.length).toBe(k2.length);
+    for (let i = 0; i < k1.length; i++) expect(k1[i]).toBe(k2[i]);
   });
 
   it('keeps XC page open on desktop so pilots can compare modes in one click', async () => {

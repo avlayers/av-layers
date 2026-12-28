@@ -148,9 +148,8 @@ export interface RouteStep {
   readonly scheduledRun: Pick<Run, 'model' | 'cycle'> | null;
   readonly scheduledPolar: XcPolar | null;
   readonly suggestedMode: XcMode | null;
-  /** Restored only when the step changed time or XC polar (e.g. applying a suggested XC task). */
+  /** Restored only when the step changed time (e.g. applying a suggested XC task). */
   readonly t?: number;
-  readonly polar?: XcPolar;
   /** The saved route that this step deleted. */
   readonly removed?: SavedRoute;
 }

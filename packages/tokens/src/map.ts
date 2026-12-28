@@ -112,14 +112,14 @@ export const drawn = {
   layer: { opacity: 0.8 },
   noData: { color: fade(light['no-data'], 0.6), width: 1.6, gap: 8 } satisfies Hatching,
   xcHazard: {
-    color: fade(light.no, 0.78),
-    width: 1.3,
-    gap: 14,
+    color: fade(light.no, 0.48),
+    width: 1.1,
+    gap: 20,
     cross: true,
-    halo: fade(WHITE, 0.65),
-    haloWidth: 2.6
+    halo: fade(WHITE, 0.45),
+    haloWidth: 2.2
   } satisfies Hatching,
-  xcCourse: { color: WHITE, width: 2.1, halo: fade(NAVY, 0.85), haloWidth: 4.4 } satisfies Stroke,
+  xcCourse: { color: NAVY, width: 2.1, halo: fade(WHITE, 0.92), haloWidth: 4.6 } satisfies Stroke,
   verdict: { ok: light.plan, care: light.care, no: light.no, unknown: '#8494a8' },
   cloud: { fill: fade(WHITE, 0.96), edge: '#8fa3b8', width: 1.3, shadow: fade(NAVY, 0.16) },
   rain: {

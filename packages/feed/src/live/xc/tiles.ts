@@ -47,10 +47,13 @@ export interface XcTilesOptions {
 }
 
 /** Detail tile addresses (`(x << 8) | y` at `z=5`) overlapping Mercator `box`, closest to viewport center first. */
-function visibleDetailAddrs(box: Box, available: ReadonlySet<number>): readonly number[] {
-  if (!available.size) return [];
+function visibleDetailAddrs(
+  box: Box,
+  available: ReadonlySet<number>
+): { readonly wanted: readonly number[]; readonly truncated: boolean } {
+  if (!available.size) return { wanted: [], truncated: false };
   const [x0, y0, x1, y1] = box;
-  if (Math.min(x1 - x0, y1 - y0) / 1024 > DETAIL_MAX_SPAN_DEG) return [];
+  if (Math.min(x1 - x0, y1 - y0) / 1024 > DETAIL_MAX_SPAN_DEG) return { wanted: [], truncated: false };
   const tileUnits = WORLD / DETAIL_SIDE;
   const ty0 = clamp(Math.floor(y0 / tileUnits), 0, DETAIL_SIDE - 1);
   const ty1 = clamp(Math.floor(y1 / tileUnits), 0, DETAIL_SIDE - 1);
@@ -72,10 +75,11 @@ function visibleDetailAddrs(box: Box, available: ReadonlySet<number>): readonly 
       found.push([addr, dx * dx + dy * dy]);
     }
   }
-  return found
+  const wanted = found
     .sort((a, b) => a[1] - b[1] || a[0] - b[0])
     .slice(0, MAX_DETAIL_TILES)
     .map(([addr]) => addr);
+  return { wanted, truncated: found.length > MAX_DETAIL_TILES };
 }
 
 interface FieldSpec {
@@ -97,6 +101,12 @@ function buildField({ from, overview, details, approximate, frameId, ms, options
   return {
     from,
     approximate,
+    approximateAt(x, y) {
+      if (!approximate) return false;
+      const { lat, lon } = latLon([x, y]);
+      const addr = xcTileAddr(lat, normalizeLon(lon));
+      return overview.detailSet.has(addr) && !details.has(addr);
+    },
     at(x, y) {
       const s = sample(x, y, false);
       if (s.status === 'outside' || s.status === 'unavailable') return undefined;
@@ -138,6 +148,19 @@ function reserveTile(
   return server.budget.reserve('xc-tiles', bytes, priority);
 }
 
+function tileFieldKey(
+  buildId: string,
+  details: ReadonlyMap<number, PreparedTile>,
+  approximate: boolean,
+  options: XcOptions,
+  frameId: string,
+  ms: number
+): string {
+  const timeKey = options.window === 'day' ? `d:${Math.floor(ms / HOUR_MS)}` : `h:${frameId}`;
+  const keys = [...details.keys()].sort((a, b) => a - b).join(',');
+  return [buildId, keys, approximate ? 1 : 0, options.shape, options.window, options.polar, timeKey].join('|');
+}
+
 export function createXcTiles({ server, requests, runs, clockOf, isOnline }: XcTilesOptions) {
   const { viewAt } = createFrameResolver({ runs, clockOf });
   const clientOpts = {
@@ -150,27 +173,29 @@ export function createXcTiles({ server, requests, runs, clockOf, isOnline }: XcT
 
   function readTile({ build, z, x, y, kind, key, max }: TileReq): Reading<PreparedTile> {
     const priority = kind === 'xc-overview' ? 'foreground' : 'background';
-    return requests.read<PreparedTile>(
-      kind,
-      key,
-      async (signal): Promise<PreparedTile | Blank> => {
-        if (!isOnline()) return blank('offline');
-        try {
-          const tile = await fetchXcTile(clientOpts, build, { z, x, y, priority, signal });
-          if (signal.aborted) return blank('failed');
-          const lease = reserveTile(server, requests, tileBytes(tile), priority);
-          return lease ? prepareTile(tile, build, lease) : blank('failed');
-        } catch (error) {
-          if (signal.aborted) throw error;
-          if (error instanceof ApiError && error.status === 404) {
-            if (error.code === 'xc-not-ready') return preparing();
-            if (error.code === 'no-xc') return blank('outside');
-          }
-          throw error;
+    const load = async (signal: AbortSignal): Promise<PreparedTile | Blank> => {
+      if (!isOnline()) return blank('offline');
+      try {
+        const tile = await fetchXcTile(clientOpts, build, { z, x, y, priority, signal });
+        if (signal.aborted) return blank('failed');
+        const lease = reserveTile(server, requests, tileBytes(tile), priority);
+        return lease ? prepareTile(tile, build, lease) : blank('failed');
+      } catch (error) {
+        if (signal.aborted) throw error;
+        if (error instanceof ApiError && error.status === 404) {
+          if (error.code === 'xc-not-ready') return preparing();
+          if (error.code === 'no-xc') return blank('outside');
         }
-      },
-      { max, release: ({ lease }) => lease.release() }
-    );
+        throw error;
+      }
+    };
+    return requests.read<PreparedTile>(kind, key, load, {
+      max,
+      release: ({ lease }) => {
+        lease.release();
+        fields.clear();
+      }
+    });
   }
 
   return (options: XcOptions, ms: number, box: Box, choice: Choice): Reading<Field> => {
@@ -185,7 +210,7 @@ export function createXcTiles({ server, requests, runs, clockOf, isOnline }: XcT
     if (ovReading.state !== 'ready') return ovReading;
     const overview = ovReading.value;
 
-    const wanted = visibleDetailAddrs(box, overview.detailSet);
+    const { wanted, truncated } = visibleDetailAddrs(box, overview.detailSet);
     const details = new Map<number, PreparedTile>();
     const lacks: (Reading<never> | null)[] = [];
     for (const addr of wanted) {
@@ -201,18 +226,9 @@ export function createXcTiles({ server, requests, runs, clockOf, isOnline }: XcT
       if (r.state === 'ready') details.set(addr, r.value);
       else lacks.push(r);
     }
-    const approximate = wanted.length > 0 && details.size < wanted.length;
+    const approximate = truncated || (wanted.length > 0 && details.size < wanted.length);
     const frameId = frame.moment.now.id;
-    const timeKey = options.window === 'day' ? `d:${Math.floor(ms / HOUR_MS)}` : `h:${frameId}`;
-    const fieldKey = [
-      buildId,
-      [...details.keys()].sort((a, b) => a - b).join(','),
-      approximate ? 1 : 0,
-      options.shape,
-      options.window,
-      options.polar,
-      timeKey
-    ].join('|');
+    const fieldKey = tileFieldKey(buildId, details, approximate, options, frameId, ms);
     const field = fields.of(fieldKey, () =>
       buildField({ from: frame.run, overview, details, approximate, frameId, ms, options })
     );

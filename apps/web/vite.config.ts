@@ -75,9 +75,15 @@ export default defineConfig(({ command, mode }) => ({
       firstForecast: 519_000,
       lazy: 173_000,
       features: [
-        { entry: /\/packages\/feed\/src\/live\/xc\/index\.ts$/, label: 'XC feed', limit: 7_500 },
-        { entry: /\/apps\/web\/src\/map\/xc\.ts$/, label: 'XC map', limit: 1_500 },
-        { entry: /\/apps\/web\/src\/route\/XcFinder\.tsx$/, label: 'XC finder', limit: 3_000 }
+        {
+          entries: [
+            /\/packages\/feed\/src\/live\/xc\/index\.ts$/,
+            /\/apps\/web\/src\/map\/xc\.ts$/,
+            /\/apps\/web\/src\/route\/XcFinder\.tsx$/
+          ],
+          label: 'XC reach',
+          limit: 9_800
+        }
       ],
       firstForecastModules: new RegExp(`/(?:${[...FIRST_LOOK, LAND].join('|').replaceAll('.', '\\.')})$`),
       worker: { file: MAP_WORKER, limit: 150_000 },

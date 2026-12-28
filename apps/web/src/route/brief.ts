@@ -21,7 +21,7 @@ import { fullHour } from '../core/clock.ts';
 import { chosen, dataVersion, feed } from '../core/feed.ts';
 import { callWithout } from '../core/lack.ts';
 import { limitsNow } from '../core/limits.ts';
-import { S } from '../core/state.ts';
+import { ownSpeed, S } from '../core/state.ts';
 import { launchOfTurnpoint } from '../core/placeat.ts';
 import { flightKey, reliefOf, zonesOf } from './flight.ts';
 
@@ -36,7 +36,7 @@ function hourOn(place: Standing, ms: number): Hour | null | undefined {
   return hours && hours[0];
 }
 function judge(points: readonly Pos[]): Settled {
-  const { speed, overGround } = S.route;
+  const { speed, overGround } = ownSpeed(S);
   const length = lengthOf(points);
   const every = Math.max(EVERY_M, length / (MAX_STOPS - 1));
   const launch = known(launchOfTurnpoint(points[0]!));
@@ -62,5 +62,10 @@ function judge(points: readonly Pos[]): Settled {
   return flyRoute(points, S.t, options, country);
 }
 const calls = new Cache<string, Settled>(60);
-export const briefCall = (points: readonly Pos[]): Settled =>
-  calls.of([flightKey(points), dataVersion(), S.t.toFixed(2)].join('|'), () => judge(points));
+export const briefCall = (points: readonly Pos[]): Settled => {
+  const own = ownSpeed(S);
+  return calls.of(
+    [flightKey(points), own.speed.toFixed(2), own.overGround, dataVersion(), S.t.toFixed(2)].join('|'),
+    () => judge(points)
+  );
+};

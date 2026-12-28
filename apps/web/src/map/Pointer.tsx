@@ -27,7 +27,8 @@ function xcContent(at: Pos): ComponentChildren {
     );
   const value = field.at(...at);
   if (value == null || value < 1000) return null;
-  const prefix = `${S.xc.shape === 'triangle' ? 'Δ ' : ''}${field.approximate ? '≈' : ''}`;
+  const isApprox = field.approximateAt ? field.approximateAt(...at) : Boolean(field.approximate);
+  const prefix = `${S.xc.shape === 'triangle' ? 'Δ ' : ''}${isApprox ? '≈' : ''}`;
   const dist = `${LAYERS.xc.format!(value)} ${LAYERS.xc.unit()}`;
   const deg = S.xc.shape === 'open' && value >= 10_000 ? (field.bearingAt?.(...at) ?? null) : null;
   const dir = deg !== null ? ` · ${dirOf(deg)}` : '';

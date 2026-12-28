@@ -92,7 +92,7 @@ function xcStatus(): Status | null {
     return null;
   }
   if (reading.state === 'ready' && reading.value.approximate && reading.rest?.state === 'blank')
-    return { icon: 'off', from: '≈ XC', label: 'Showing coarse XC overview' };
+    return { icon: 'off', from: '≈ XC', label: 'Coarse XC' };
   return null;
 }
 

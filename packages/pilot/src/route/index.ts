@@ -136,14 +136,9 @@ function progressOn(
   const rawLeg = overGround ? legSpeeds?.[leg - 1] : undefined;
   const scheduled = rawLeg !== undefined && Number.isFinite(rawLeg) && rawLeg > 0 ? rawLeg : undefined;
   const made = scheduled ?? (overGround ? speed : speedOver(speed, u, v, east, north));
-  const effectiveWing =
-    scheduled !== undefined ? { ...wing, speed: Math.max(wing.speed, polarSpeed ?? scheduled) } : wing;
-  const rawSinks = length * loss(effectiveWing, u, v, east, north);
-  const sinks =
-    scheduled !== undefined && !Number.isFinite(rawSinks)
-      ? (effectiveWing.speed / effectiveWing.ratio + effectiveWing.sink) * (length / scheduled)
-      : rawSinks;
-  const isStuck = scheduled !== undefined ? false : made === 0 || !Number.isFinite(sinks);
+  const effectiveWing = polarSpeed !== undefined ? { ...wing, speed: Math.max(wing.speed, polarSpeed) } : wing;
+  const sinks = length * loss(effectiveWing, u, v, east, north);
+  const isStuck = made === 0 || !Number.isFinite(sinks);
   return { made, sinks, isStuck };
 }
 function flyPiece(

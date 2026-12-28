@@ -256,18 +256,30 @@
   .key:has(> .key-source) {
     height: 58px;
   }
+  .key > .key-source,
+  .key-source > em {
+    display: flex;
+    align-items: center;
+  }
   .key > .key-source {
-    overflow: hidden;
+    gap: var(--wm-space-sm);
     color: var(--wm-ink-soft);
     font-size: var(--wm-text-2xs);
     font-weight: var(--wm-weight-heavy);
     line-height: 1;
-    text-align: left;
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .key > .key-source[data-pinned] {
-    color: var(--wm-plan);
+  .key-source > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .key-source > [data-pinned] {
+    color: var(--wm-plan-text);
+  }
+  .key-source > em {
+    gap: var(--wm-space-2xs);
+    margin-left: auto;
+    font-style: normal;
   }
   .key-colours,
   .key-steps {

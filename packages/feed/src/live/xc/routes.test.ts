@@ -158,4 +158,20 @@ describe('live XC route estimates', () => {
       gap: 'layer'
     });
   });
+
+  it('normalizes wrapped longitudes before calling /route-estimate', async () => {
+    const h = harness();
+    const t0 = Date.parse(h.build.manifest.frames[0]!.validTime);
+    fetchRouteEstimate.mockResolvedValue(sampleResponse(t0));
+    const wrapped = { lat: PLACE.lat, lon: PLACE.lon + 360, alt: 1200 };
+
+    for (let i = 0; i < 3; i++) {
+      h.routes(wrapped, t0, 'pg-sport', { model: null });
+      await vi.advanceTimersByTimeAsync(50);
+    }
+    await vi.advanceTimersByTimeAsync(500);
+    expect(fetchRouteEstimate).toHaveBeenCalledTimes(1);
+    const req = fetchRouteEstimate.mock.calls[0]![2] as { lon: number };
+    expect(req.lon).toBeCloseTo(PLACE.lon, 5);
+  });
 });

@@ -16,8 +16,7 @@ const xcHazardSwatch = (): string => {
   const lines: string[] = [];
   for (let s = step; s < HATCH.w + HATCH.h; s += step) lines.push(`M${s} 0L${s - HATCH.h} ${HATCH.h}`);
   for (let d = -HATCH.h; d < HATCH.w; d += step) lines.push(`M${d} 0L${d + HATCH.h} ${HATCH.h}`);
-  const d = lines.join('');
-  return rect('guide-hazard-box', { width: HATCH.w, height: HATCH.h, round: 6 }) + path('guide-hazard-lines', d);
+  return path('hatch', lines.join(''), { hazard: true });
 };
 /** The layers with their pictures from the picker. */
 function Layers() {

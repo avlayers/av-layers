@@ -21,6 +21,7 @@ const SOLAR_ROLLOVER_MS = 3 * HOUR_MS;
 export interface PreparedTile {
   readonly tile: XcTile;
   readonly lease: PreparationLease;
+  readonly frameSet: ReadonlySet<string>;
   readonly frameToActive: ReadonlyMap<string, number>;
   readonly frameValidMs: Float64Array;
   readonly detailSet: ReadonlySet<number>;
@@ -43,6 +44,7 @@ export function prepareTile(tile: XcTile, build: PinnedBuild, lease: Preparation
   return {
     tile,
     lease,
+    frameSet: new Set(tile.frames),
     frameToActive,
     frameValidMs,
     detailSet: new Set(tile.detailTiles ?? []),
@@ -229,7 +231,7 @@ export function evalTileAt(prep: PreparedTile, lat: number, rawLon: number, ctx:
 
   const aIdx = frameToActive.get(ctx.frameId);
   if (aIdx === undefined) {
-    out.status = 'valid';
+    out.status = prep.frameSet.has(ctx.frameId) ? 'valid' : 'unavailable';
     return out;
   }
   const v = sampleTileHourKm(tile, codes, aIdx, g);

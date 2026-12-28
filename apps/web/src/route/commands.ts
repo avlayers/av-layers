@@ -54,7 +54,7 @@ const MAX_UNDO = 30;
 /** The undo of a message about a route. */
 export const UNDO = 'route-undo';
 /** Stores the current route for undo. A message that offers to undo the step before it goes. */
-export function remember(removed?: SavedRoute, extra?: Pick<RouteStep, 't' | 'polar'>): void {
+export function remember(removed?: SavedRoute, extra?: Pick<RouteStep, 't'>): void {
   if (S.message?.undo === UNDO) S.message = null;
   const {
     points,
@@ -83,7 +83,6 @@ export function remember(removed?: SavedRoute, extra?: Pick<RouteStep, 't' | 'po
     scheduledPolar,
     suggestedMode,
     ...(extra?.t !== undefined ? { t: extra.t } : {}),
-    ...(extra?.polar !== undefined ? { polar: extra.polar } : {}),
     ...(removed ? { removed } : {})
   };
   S.route.history = [...history, step].slice(-MAX_UNDO);
@@ -105,8 +104,7 @@ function restore(): RouteStep | undefined {
       scheduledRun,
       scheduledPolar,
       suggestedMode,
-      t,
-      polar
+      t
     } = before;
     assign(S.route, {
       points,
@@ -124,7 +122,6 @@ function restore(): RouteStep | undefined {
       selected: null
     });
     if (t !== undefined) S.t = t;
-    if (polar !== undefined) S.xc = { ...S.xc, polar };
   }
   return before;
 }
@@ -203,7 +200,7 @@ function setRoute(points: readonly Pos[]): void {
     return;
   }
   const isLost = S.route.points.length > 1 && !keptRoute(S.route.points) && !isSameLine(line, S.route.points);
-  if (!isSameLine(line, S.route.points) || S.route.own || S.route.legSpeeds) {
+  if (!isSameLine(line, S.route.points) || S.route.own || S.route.legSpeeds || S.route.suggestedMode !== null) {
     remember();
     endLinked();
     clearSchedule();
@@ -265,7 +262,7 @@ define({
   },
   'route-turn': () => change([...S.route.points].reverse()),
   'route-clear'() {
-    if (S.route.points.length || S.route.own || S.route.legSpeeds) {
+    if (S.route.points.length || S.route.own || S.route.legSpeeds || S.route.suggestedMode !== null) {
       remember();
       endLinked();
       clearSchedule();
