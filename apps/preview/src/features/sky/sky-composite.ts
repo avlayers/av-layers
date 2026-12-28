@@ -174,10 +174,12 @@ export class SkyComposite implements MapChannel {
   }
 
   update(view: ChannelView): void {
+    const occluded = Boolean(view.occluded);
+    if (occluded) this.setRainPaused(true);
     this.setTheme(view.theme);
     this.setFieldUnder(view.liftVisible && !view.peeking ? view.customLayer ?? liftLayerFor(view.reference) : null);
     this.setVisibility(view);
-    this.setRainPaused(Boolean(view.occluded));
+    if (!occluded) this.setRainPaused(false);
   }
 
   private setRainPaused(paused: boolean): void {

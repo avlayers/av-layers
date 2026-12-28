@@ -139,7 +139,7 @@ export class RainAnimator {
     if (this.disposed || this.field === field) return;
     this.field = field;
     this.rebuildViewportDistribution(true);
-    if (!field || field.wetIndices.length === 0) {
+    if (!field || field.wetIndices.length === 0 || this.isPaused()) {
       this.clearCanvas();
     }
     this.syncLoop();

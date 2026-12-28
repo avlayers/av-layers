@@ -383,6 +383,12 @@ describe('decoupled rain-edge (#1 inner vignette cuff + dry halo), smooth cloud 
       expect(cancelledIds.length).toBeGreaterThanOrEqual(1);
       expect(clearRectSpy).not.toHaveBeenCalled();
 
+      // Scrubbing to another wet field while paused clears the stale canvas without restarting rAF.
+      const wet2 = precipFieldFromRates(new Float32Array(16 * 16).fill(8), 16, 16, { west: 44, south: 40, east: 45, north: 41 }, 'wet-2');
+      animator.setField(wet2);
+      expect(clearRectSpy).toHaveBeenCalledTimes(1);
+      expect(activeRafs.size).toBe(0);
+
       // Visibility change back to visible while still occluded does not restart the loop.
       fakeDoc.hidden = true;
       docListeners.get('visibilitychange')?.();

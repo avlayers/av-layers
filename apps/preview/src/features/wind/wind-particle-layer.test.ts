@@ -339,3 +339,40 @@ it('defers cold occluded startup prewarm until Snowglobe closes and respects pil
   vi.advanceTimersByTime(100);
   expect(redraw).not.toHaveBeenCalled();
 });
+
+it('resets lastStepMs when pausing with no pending stepTimer so resuming runs one step instead of catching up', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const { update, layer } = await layerWith(false);
+  const prepared = grid(1, 4, 10);
+  const redraw = vi.spyOn(layer, 'setNeedsRedraw').mockImplementation(() => {});
+
+  // Prewarm sets lastStepMs with no stepTimer scheduled yet.
+  update(prepared, 'f1|surface');
+  expect(runs.count).toBe(24);
+  // Pause/occlude while stepTimer is undefined, wait a long time, then resume without an intervening paused draw.
+  update(prepared, 'f1|surface', { paused: true, occluded: true });
+  vi.advanceTimersByTime(500);
+  update(prepared, 'f1|surface', { paused: false, occluded: false });
+  layer.draw();
+  expect(runs.count).toBe(25);
+  vi.advanceTimersByTime(35);
+  expect(redraw).toHaveBeenCalledTimes(1);
+});
+
+it('prewarms and starts live stepping when cold occluded startup closes into unpaused wind', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const { update, layer } = await layerWith(true);
+  const redraw = vi.spyOn(layer, 'setNeedsRedraw').mockImplementation(() => {});
+
+  const prepared = grid(1, 4, 10);
+  update(prepared, 'f1|surface', { paused: true, occluded: true });
+  expect(runs.count).toBe(0);
+
+  update(prepared, 'f1|surface', { paused: false, occluded: false });
+  expect(runs.count).toBe(24);
+  layer.draw();
+  vi.advanceTimersByTime(34);
+  expect(redraw).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1);
+  expect(redraw).toHaveBeenCalledTimes(1);
+});

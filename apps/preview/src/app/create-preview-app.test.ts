@@ -1771,7 +1771,15 @@ it('syncs map channels when Snowglobe opens and closes, and on cold 3D startup',
     snowglobeOpen.value = false;
     expect(mocks.windOverlayUpdate.mock.calls.at(-1)?.[0]).toMatchObject({ windPaused: false, rainVisible: true });
     expect((mocks.windOverlayUpdate.mock.calls.at(-1)?.[0] as { occluded?: boolean }).occluded).toBeUndefined();
+
+    // Disposing while Snowglobe is open aborts lifecycle first and never fires syncChannels/resume on a doomed app.
+    snowglobeOpen.value = true;
+    mocks.windOverlayUpdate.mockClear();
+    mocks.skyUpdate.mockClear();
     cold.app.dispose();
+    expect(snowglobeOpen.peek()).toBe(false);
+    expect(mocks.windOverlayUpdate).not.toHaveBeenCalled();
+    expect(mocks.skyUpdate).not.toHaveBeenCalled();
   } finally {
     resetSnowglobeState();
   }

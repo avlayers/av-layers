@@ -546,9 +546,11 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
     }
     const s = this.state;
     const hidden = Boolean(props.occluded) || (typeof document !== 'undefined' && document.hidden);
-    if ((props.paused || hidden) && s.stepTimer !== undefined) {
-      clearTimeout(s.stepTimer);
-      s.stepTimer = undefined;
+    if (props.paused || hidden) {
+      if (s.stepTimer !== undefined) {
+        clearTimeout(s.stepTimer);
+        s.stepTimer = undefined;
+      }
       s.lastStepMs = undefined;
     }
     const fresh = s.numParticles !== numParticles || s.trailSteps !== steps || !s.model;

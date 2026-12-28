@@ -885,6 +885,6 @@ export function createPreviewApp(options: {
     services: snowglobeServices,
     Example: startup.Example,
     start,
-    dispose: () => { resetSnowglobeState(); page.disposePermanently(); }
+    dispose: () => { page.disposePermanently(); resetSnowglobeState(); }
   };
 }
