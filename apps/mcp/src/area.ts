@@ -62,15 +62,17 @@ function pollWait(signal: AbortSignal, ms: number): Promise<void> {
 /** Holds one of `AREA_CALLS` self-expiring leases for `work`, polling up to `AREA_WAIT_MS` (or until `signal` aborts) for one. */
 async function slot<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
   signal.throwIfAborted();
-  const deadline = Date.now() + AREA_WAIT_MS;
-  let nowMs = Date.now();
+  const startMs = Date.now(), deadline = startMs + AREA_WAIT_MS;
+  let nowMs = startMs, waited = 0;
   pruneLeases(nowMs);
   while (leases.size >= AREA_CALLS) {
-    const remaining = deadline - nowMs;
+    const remaining = Math.min(deadline - nowMs, AREA_WAIT_MS - waited);
     if (remaining <= 0) throw new AreaBusyError();
-    await pollWait(signal, Math.min(AREA_POLL_MS, remaining));
+    const step = Math.min(AREA_POLL_MS, remaining);
+    await pollWait(signal, step);
     signal.throwIfAborted();
-    nowMs = Date.now();
+    waited += step;
+    nowMs = Math.max(Date.now(), startMs + waited);
     pruneLeases(nowMs);
   }
   const token = Symbol();
@@ -94,7 +96,7 @@ const share = (count: number, of: number) => !count ? 0 : count >= of ? 1 : Math
 /** The point `km` from `from` toward `deg`, on the sphere. */
 function destination(from: Place, deg: number, km: number): Place {
   const d = km * 1000 / (METRES_PER_DEGREE / RAD), b = deg * RAD, lat1 = from.lat * RAD, lon1 = from.lon * RAD;
-  const lat = Math.asin(Math.sin(lat1) * Math.cos(d) + Math.cos(lat1) * Math.sin(d) * Math.cos(b));
+  const lat = Math.asin(Math.max(-1, Math.min(1, Math.sin(lat1) * Math.cos(d) + Math.cos(lat1) * Math.sin(d) * Math.cos(b))));
   const lon = lon1 + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(lat1), Math.cos(d) - Math.sin(lat1) * Math.sin(lat));
   return { lat: lat / RAD, lon: normalizeLon(lon / RAD) };
 }
@@ -124,8 +126,9 @@ export function circleBox(place: Place, km: number): GeographicBounds {
  * -1 outside the model (off the grid, or in a tile the model does not store). Shares are shares of these points.
  */
 function lattice(read: FieldRead, grid: Grid, geometry: GridGeometry, place: Place, radiusKm: number, sides: { x: number; y: number }) {
-  // Spacing at most a third of the radius, so every sector holds points on a coarse grid too.
-  const spacing = Math.min(Math.min(sides.x, sides.y) * read.stride / 2, radiusKm / 3), halfDiagonal = Math.hypot(sides.x, sides.y) * read.stride / 2, steps = Math.floor(radiusKm / spacing);
+  // Spacing at most a third of the radius (so coarse grids populate every sector) and at least radius / 120 (bounding polar memory).
+  const spacing = Math.max(radiusKm / 120, Math.min(Math.min(sides.x, sides.y) * read.stride / 2, radiusKm / 3));
+  const halfDiagonal = Math.hypot(sides.x, sides.y) * read.stride / 2, steps = Math.min(120, Math.floor(radiusKm / spacing));
   const size = (2 * steps + 1) ** 2, km = new Float32Array(size), edge = new Float32Array(size), sectors = new Uint8Array(size), texels = new Int32Array(size);
   const { box } = read, centres = new Map<number, number>();
   const centreKm = (texel: number) => {

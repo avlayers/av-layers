@@ -426,16 +426,19 @@ it('recovers concurrency leases after TTL expiry and on signal abort without pin
     vi.spyOn(client, 'dataLayout').mockReturnValue(abandonedHold);
     return areaForecast(client, ask({ radius_km: 10, parts: ['rain'] }), options()).catch(() => {}).finally(() => { abandonedSettled++; });
   });
-  await vi.advanceTimersByTimeAsync(20);
-  const blocked = areaForecast(api(pinned, {}).client, ask({ radius_km: 10, parts: ['rain'] }), options()).catch(error => error);
-  await vi.advanceTimersByTimeAsync(2_100);
-  expect(await blocked).toBeInstanceOf(AreaBusyError);
-  // Wall-clock advancement past AREA_MS + 1000 prunes the four expired leases even while all four abandoned calls remain unsettled.
-  await vi.advanceTimersByTimeAsync(21_000);
-  expect(await areaForecast(api(pinned, {}).client, ask({ radius_km: 10, parts: ['rain'] }), options())).toMatchObject({ kind: 'ok' });
-  expect(abandonedSettled).toBe(0);
-  releaseAbandoned();
-  await Promise.all(abandoned);
+  try {
+    await vi.advanceTimersByTimeAsync(20);
+    const blocked = areaForecast(api(pinned, {}).client, ask({ radius_km: 10, parts: ['rain'] }), options()).catch(error => error);
+    await vi.advanceTimersByTimeAsync(2_100);
+    expect(await blocked).toBeInstanceOf(AreaBusyError);
+    // Wall-clock advancement past AREA_MS + 1000 prunes the four expired leases even while all four abandoned calls remain unsettled.
+    await vi.advanceTimersByTimeAsync(21_000);
+    expect(await areaForecast(api(pinned, {}).client, ask({ radius_km: 10, parts: ['rain'] }), options())).toMatchObject({ kind: 'ok' });
+    expect(abandonedSettled).toBe(0);
+  } finally {
+    releaseAbandoned();
+    await Promise.all(abandoned);
+  }
 
   // Aborting a caller's signal frees its lease immediately even if its work never settles.
   let releaseAborted = () => {};
@@ -447,12 +450,43 @@ it('recovers concurrency leases after TTL expiry and on signal abort without pin
     vi.spyOn(client, 'dataLayout').mockReturnValue(abortedHold);
     return areaForecast(client, ask({ radius_km: 10, parts: ['rain'] }), { ...options(), signal: controller.signal }).catch(() => {}).finally(() => { stuckSettled++; });
   });
-  await vi.advanceTimersByTimeAsync(20);
-  controllers[0]!.abort(new Error('client gone'));
+  try {
+    await vi.advanceTimersByTimeAsync(20);
+    controllers[0]!.abort(new Error('client gone'));
+    expect(await areaForecast(api(pinned, {}).client, ask({ radius_km: 10, parts: ['rain'] }), options())).toMatchObject({ kind: 'ok' });
+    expect(stuckSettled).toBe(0);
+  } finally {
+    releaseAborted();
+    await Promise.all(stuck);
+  }
+});
+
+it('rejects a waiting caller immediately with signal.reason when aborted in pollWait', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  const pinned = build();
+  let releaseHeld = () => {};
+  const held = new Promise<never>((_resolve, reject) => { releaseHeld = () => reject(new Error('done')); });
+  const active = Array.from({ length: 4 }, () => {
+    const { client } = api(pinned, {});
+    vi.spyOn(client, 'dataLayout').mockReturnValue(held);
+    return areaForecast(client, ask({ radius_km: 10, parts: ['rain'] }), options()).catch(() => {});
+  });
+  try {
+    await vi.advanceTimersByTimeAsync(20);
+    const waitController = new AbortController();
+    const reason = new Error('caller cancelled while waiting');
+    const waiting = areaForecast(api(pinned, {}).client, ask({ radius_km: 10, parts: ['rain'] }), { ...options(), signal: waitController.signal }).catch(error => error);
+    await vi.advanceTimersByTimeAsync(50);
+    waitController.abort(reason);
+    const caught = await waiting;
+    expect(caught).toBe(reason);
+    expect(caught).not.toBeInstanceOf(AreaBusyError);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    releaseHeld();
+    await Promise.all(active);
+  }
   expect(await areaForecast(api(pinned, {}).client, ask({ radius_km: 10, parts: ['rain'] }), options())).toMatchObject({ kind: 'ok' });
-  expect(stuckSettled).toBe(0);
-  releaseAborted();
-  await Promise.all(stuck);
 });
 
 it('preserves share() non-zero and non-one bounds on rain.wettest_hour.share_wet', async () => {
@@ -495,11 +529,13 @@ it('clamps polar circleBox to [-90, 90] and [-180, 180] and reads near the pole 
   expect(southCap[3]).toBeLessThanOrEqual(90);
 
   const global: Grid = { kind: 'regular-latlon', width: 1440, height: 721, lon0: -180, lat0: 90, dx: 0.25, dy: -0.25, earthRadiusM: 6371000, wrapLongitude: true };
-  const { client } = api(build(global), {});
-  vi.spyOn(client, 'catalog').mockResolvedValue([]);
-  const answer = await areaForecast(client, { lat: 89.5, lon: 10, date, radius_km: 150, model: 'auto', parts: ['storms', 'rain'] }, options());
-  if (answer.kind !== 'ok') throw new Error(answer.kind);
-  expect(answer.basis.coverage_share).toBe(1);
-  expect(answer.storms).toMatchObject({ storm_bolts: 'none' });
-  expect(answer.rain).toMatchObject({ available: true, wet_hours: 'none' });
+  for (const lat of [89.5, -89.999, -90]) {
+    const { client } = api(build(global), {});
+    vi.spyOn(client, 'catalog').mockResolvedValue([]);
+    const answer = await areaForecast(client, { lat, lon: 10, date, radius_km: 150, model: 'auto', parts: ['storms', 'rain'] }, options());
+    if (answer.kind !== 'ok') throw new Error(answer.kind);
+    expect(answer.basis.coverage_share).toBe(1);
+    expect(answer.storms).toMatchObject({ storm_bolts: 'none' });
+    expect(answer.rain).toMatchObject({ available: true, wet_hours: 'none' });
+  }
 });
