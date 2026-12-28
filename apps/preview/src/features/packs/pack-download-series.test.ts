@@ -1,6 +1,8 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GeographicBounds } from '@av/contracts/geometry';
+import { validFrameSpan, WIND_OVERVIEW_CHUNK_BYTES } from '@av/contracts/wind-data';
+import * as plan from '@av/client/pack-plan';
 import { packSpans, packTiles } from '@av/client/pack-plan';
 import { A, API, BOUNDS, cacheStorage, chunkFill, createPackNetwork, gridsOf, layoutOf, live, manifestOf, NOW } from '~tests/pack-download-fixture';
 import * as assets from './pack-assets';
@@ -107,6 +109,35 @@ it('reads a run with a series copy window by window, each chunk stored under its
   expect(new Set(windows(late.seen).map(request => request.at))).toEqual(new Set([6]));
   for (const tile of tiles) expect(await readTiles(db, A, frames[6]!, tile.kind, tile.tile, tile.tile)).toBeNull();
   await checkChunks(tiles, 7);
+});
+
+it.each([0, 508])('bounds frame retries when a one-frame series tail disappears at overview chunk %i', async first => {
+  // Three slots at 24 heights fit one series request (368,640 B), even across the 511/512 page boundary.
+  const chunks = Array.from({ length: 72 }, (_, i) => ({ kind: 'overview-2', tile: first + i, bytes: WIND_OVERVIEW_CHUNK_BYTES }));
+  const planned = vi.spyOn(plan, 'packTiles').mockReturnValue(chunks);
+  const retries: number[] = [], refused: string[] = [];
+  const net = network({ buildId: A, status: url => {
+    if (url.includes('/series/pack')) return 404;
+    // The fixture checks each span in a frame pack under its individual chunk URL too.
+    const span = /\/overview-2\/(\d+)(?:-(\d+))?$/.exec(url);
+    if (!span) return;
+    const start = Number(span[1]), end = Number(span[2] ?? span[1]);
+    if (!validFrameSpan(start, end)) { refused.push(span[0]); return 400; }
+    for (let tile = start; tile <= end; tile++) retries.push(tile);
+  } });
+  try {
+    const pack = await createPack(db, { name: 'Tail', bounds: BOUNDS }, NOW);
+    const later = Date.parse(manifest.frames.at(-1)!.validTime) + 1_800_000;
+    const fetchImpl: typeof fetch = (input, init) => String(input).endsWith('/series')
+      ? Promise.resolve(Response.json({ frames, kinds: [{ kind: 'overview-2', window: frames.length - 1, chunks: first + chunks.length, chunkBytes: WIND_OVERVIEW_CHUNK_BYTES }] }))
+      : net.fetchImpl(input, init);
+    const done = await syncPack({ ...deps(fetchImpl), now: () => later }, pack.id, live);
+    expect(net.seen.filter(url => url.includes('/series/pack'))).toHaveLength(1);
+    expect(refused).toEqual([]);
+    expect(retries.sort((a, b) => a - b)).toEqual(chunks.map(chunk => chunk.tile));
+    expect(done.whole).toBe(true);
+    await checkChunks(chunks, frames.length - 1);
+  } finally { planned.mockRestore(); }
 });
 
 it('reads neighbouring chunks as one run, and native wind for a detail area frame by frame beside the copy', async () => {
