@@ -194,6 +194,19 @@ it('falls back to one frame pack an hour where the series copy is missing, and o
   expect(busy.calls.filter(call => /\/data\/[^/]+\/pack/.test(call))).toHaveLength(0);
 });
 
+it('spends the remaining budget on the earliest requested hours when series packs fail in reverse order', async () => {
+  const pinned = build(), frames = ['h002', 'h005', 'h012', 'h013'];
+  const { client, calls, meter } = api(pinned, {}, { failSeries: 404 }), pack = client.seriesPack.bind(client);
+  vi.spyOn(client, 'seriesPack').mockImplementationOnce(async (...args) => {
+    try { return await pack(...args); }
+    finally { await new Promise<void>(resolve => setImmediate(resolve)); }
+  });
+  const [rain] = await readFields(client, pinned, [{ layer: 'precip-rate', bounds: [7.55, 46.6, 8.45, 46.8], frames, maxCells: 120, native: true }], 10, signal);
+  expect(meter.units).toBe(6);
+  expect(calls.slice(4).map(path => path.split('/').at(-2))).toEqual(frames.slice(0, 2));
+  expect(rain && 'frames' in rain && [...rain.frames.keys()].sort()).toEqual(frames.slice(0, 2));
+});
+
 it('stops at the request limit and names what it left unread', async () => {
   const pinned = build(), { client, meter } = api(pinned, {}, { series: false });
   const [read] = await readFields(client, pinned, [{ layer: 'precip-rate', bounds: [7.95, 46.45, 8.05, 46.55], frames: pinned.manifest.frames.map(frame => frame.id), maxCells: 60 }], 6, signal);

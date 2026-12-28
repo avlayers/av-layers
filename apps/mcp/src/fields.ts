@@ -205,9 +205,10 @@ export async function readFields(api: LaunchClient, build: PinnedBuild, asks: re
       });
     }
   }, { concurrency: PARALLEL });
-  // The earlier packs may have failed. Their frame fallback gets the remaining budget.
+  // Spend the remaining budget in forecast order, even when later windows fail first.
   cut = false;
-  await pMap(fallback, async ([frame, items]) => {
+  if (fallback.size) await pMap(build.manifest.frames.filter(frame => fallback.has(frame.id)), async ({ id: frame }) => {
+    const items = fallback.get(frame)!;
     const spans: Array<{ plan: Plan; slots: number[] }> = [];
     for (const [item, wanted] of items) {
       const sorted = [...wanted].sort((a, b) => a - b);
