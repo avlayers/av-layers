@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { grid, type Height } from '../../test/grid.ts';
 import { fly } from './fly.ts';
-import { loss, pathTo, reach, type GlideSetup, type WindAt } from './search.ts';
+import { loss, pathTo, reach, type GlideSetup, type Reach, type WindAt } from './search.ts';
 
 const WING = { ratio: 8, speed: 10, sink: 0 };
 const CALM: WindAt = () => [0, 0];
@@ -60,6 +60,48 @@ describe('the range', () => {
   it('has no path to a cell out of range or outside of the grid', () => {
     const range = reach(FLAT, from(500));
     expect([pathTo(range, cell(5800, 5800)), pathTo(range, -1)]).toEqual([null, null]);
+  });
+  it('traces winding paths with more than 80 corners all the way to the start', () => {
+    const n = 11;
+    const mid = n >> 1;
+    const start = mid * n + mid;
+    const height = new Float32Array(n * n).fill(-Infinity);
+    const fromCell = new Int32Array(n * n).fill(-1);
+    const order = [start, ...Array.from({ length: n * n }, (_, k) => k).filter(k => k !== start)].slice(0, 95);
+    fromCell[start] = start;
+    height[start] = 500;
+    for (let i = 1; i < order.length; i++) {
+      fromCell[order[i]!] = order[i - 1]!;
+      height[order[i]!] = 500 - i;
+    }
+    const synthetic: Reach = { ground: { n, cell: 100, z: new Float32Array(n * n) }, height, from: fromCell };
+    const goal = order.at(-1)!;
+    const path = pathTo(synthetic, goal);
+    expect(path).not.toBeNull();
+    expect(path).toHaveLength(95);
+    expect(path![0]).toEqual([0, 0]);
+    expect(path!.at(-1)).toEqual([((goal % n) - mid) * 100, (mid - ((goal / n) | 0)) * 100]);
+  });
+  it('returns null when parent pointers form a cycle or point outside the grid', () => {
+    const n = 5;
+    const base = (): Reach => ({
+      ground: { n, cell: 100, z: new Float32Array(n * n) },
+      height: new Float32Array(n * n).fill(500),
+      from: new Int32Array(n * n).fill(-1)
+    });
+    const cyclic = base();
+    cyclic.from[0] = 1;
+    cyclic.from[1] = 0;
+    expect(pathTo(cyclic, 0)).toBeNull();
+
+    const negative = base();
+    negative.from[2] = 3;
+    negative.from[3] = -1;
+    expect(pathTo(negative, 2)).toBeNull();
+
+    const overflow = base();
+    overflow.from[2] = n * n;
+    expect(pathTo(overflow, 2)).toBeNull();
   });
 });
 

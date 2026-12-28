@@ -45,6 +45,28 @@ it('is crossed by a line through a corner, and by one that stays inside', () => 
     expect(isCrossed(zone, to, from), JSON.stringify([to, from])).toBe(is);
   }
 });
+it('is not crossed by a leg collinear with but disjoint from a concave edge', () => {
+  /* L-shaped zone whose outer box covers [0..10, 0..10], with an inner step edge along y = 4 from x = 4 to x = 10 */
+  const lShape: readonly Pos[] = [
+    [0, 0],
+    [10, 0],
+    [10, 4],
+    [4, 4],
+    [4, 10],
+    [0, 10]
+  ];
+  const zone = { rings: [lShape] };
+  /* collinear with the vertical edge [4, 4]-[4, 10] or horizontal edge [4, 4]-[10, 4], but outside the polygon */
+  expect(isCrossed(zone, [5, 6], [9, 6])).toBe(false);
+  expect(isCrossed(zone, [6, 5], [6, 9])).toBe(false);
+  /* collinear with the horizontal edge [0, 10]-[4, 10] inside the polygon's outer bounding box, yet disjoint */
+  expect(isCrossed(zone, [6, 10], [9, 10])).toBe(false);
+  /* collinear with the vertical edge [10, 0]-[10, 4] inside the polygon's outer bounding box, yet disjoint */
+  expect(isCrossed(zone, [10, 6], [10, 9])).toBe(false);
+  /* collinear and touching or overlapping an edge still counts as crossed */
+  expect(isCrossed(zone, [4, 10], [8, 10])).toBe(true);
+  expect(isCrossed(zone, [2, 10], [6, 10])).toBe(true);
+});
 it('has limits relative to the ground of the place if they are published that way', () => {
   const [sea, ground] = [3000, 300].map((metres, i) => ({ metres, overGround: i === 1 }));
   expect(limitsOver({ floor: ground!, ceiling: sea! }, 1800)).toEqual([2100, 3000]);

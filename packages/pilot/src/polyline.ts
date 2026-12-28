@@ -1,5 +1,5 @@
 /** Encoded polylines (Google's algorithm) for links and XCTrack codes. */
-import { latLon, xy, type LatLon, type Pos } from './geo.ts';
+import { latLon, validPosition, xy, type LatLon, type Pos } from './geo.ts';
 import { isSendable, MAX_POINTS, withoutRepeats } from './line.ts';
 
 const SCALE = 1e5;
@@ -58,8 +58,9 @@ export function decodeLine(text: string): readonly Pos[] | null {
   for (let i = 0; i < steps.length; i += 2) {
     lat += steps[i]!;
     lon += steps[i + 1]!;
-    if (Math.abs(lat) > 90 * SCALE || Math.abs(lon) > 180 * SCALE) return null;
-    points.push(xy(lat / SCALE, lon / SCALE));
+    const place = validPosition(lat / SCALE, lon / SCALE);
+    if (!place) return null;
+    points.push(xy(place.lat, place.lon));
   }
   const line = withoutRepeats(points);
   return line.length > 1 && isSendable(line) ? line : null;
