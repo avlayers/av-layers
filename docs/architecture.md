@@ -46,6 +46,8 @@ flowchart LR
   thermodynamics and parcel equations.
 - [packages/soaring](../packages/soaring/README.md): convective depth, thermal
   velocity, convergence, and star ratings.
+- [packages/xc](../packages/xc/README.md): multi-polar space-time XC reach
+  solver and multi-mode task turnpoint optimizer.
 - [packages/windgram](../packages/windgram/README.md): Windgram, Sounding,
   Meteogram, and route profile charts.
 - [packages/versions](../packages/versions/README.md): the list of deployed

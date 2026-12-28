@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { overlayNotices, toastList } from './notices-model';
+import { overlayNotices, overlayStatus, overlayTileError, toastList } from './notices-model';
 import type { OverlayState } from '../../channels/overlay-state';
 
 it('stacks the toasts in order, the fixture notice first', () => {
@@ -37,5 +37,25 @@ describe('overlayNotices', () => {
   it('says loading while Auto resolves a first build, and nothing shown once it settles empty', () => {
     expect(overlayNotices(idle, { ...ctx, resolving: true }).frameStatus).toBe('Loading forecast…');
     expect(overlayNotices(idle, ctx).frameStatus).toBe('No forecast shown');
+  });
+
+  it('surfaces XC reach failures in the status line and tile toast while keeping coarse overview quiet in tileError', () => {
+    const viewFor = (xcFailed: null | 'not-ready' | 'failed' | 'offline' | 'coarse', xcWindow: 'hour' | 'day' = 'hour') => ({
+      forecast: { value: { pendingModel: null, resolving: false, expired: false, timeZone: 'UTC' } },
+      intent: { value: { liftVisible: true, ridge: false, xcDistance: true, xcWindow } },
+      notices: { value: { xcFailed } },
+      overlay: { value: idle }
+    }) as never;
+
+    expect(overlayStatus(viewFor(null, 'day'))).toEqual({ frameStatus: 'XC reach · Day peak', tileError: '' });
+    expect(overlayStatus(viewFor('coarse'))).toEqual({ frameStatus: 'Showing coarse XC overview', tileError: '' });
+    expect(overlayTileError(viewFor('coarse'))).toBe('');
+
+    expect(overlayStatus(viewFor('not-ready'))).toEqual({ frameStatus: 'Preparing XC for this run', tileError: 'Preparing XC for this run' });
+    expect(overlayTileError(viewFor('not-ready'))).toBe('Preparing XC for this run');
+
+    expect(overlayStatus(viewFor('failed'))).toEqual({ frameStatus: 'XC reach didn\'t load', tileError: 'XC reach didn\'t load' });
+    expect(overlayStatus(viewFor('offline'))).toEqual({ frameStatus: 'Offline: XC reach unavailable', tileError: 'Offline: XC reach unavailable' });
+    expect(overlayTileError(viewFor('offline'))).toBe('Offline: XC reach unavailable');
   });
 });

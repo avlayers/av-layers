@@ -3,8 +3,9 @@ import { mkdir, open, rm, writeFile, type FileHandle } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { sparseCoverageLookup, type SparseCoverage } from '@av/contracts/sparse-coverage';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK } from '@av/contracts/layers';
-import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FIELD_TILE_SIZE, FINE_CELL, LIFT_VALUE_OFFSET, OVERVIEW_TERRAIN_ENCODING, OVERVIEW_TERRAIN_FIELD, fieldKind, fieldLayout, fieldLevelOffsets, fieldStrides, fromBytePlanes, toBytePlanes, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_MASK, CLOUD_TIER_SHIFT, STABLE_MASK, STABLE_SHIFT, STABLE_STRONG, STABLE_UNKNOWN, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT, STAR_HAZARD_SHIFT, WIND_FRAME_VERSION, decodeLift, encodeLift, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_LIFT_MODE, WIND_MSL_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewStrides, windOverviewLayout, windFrameLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, parseFrameLayout, windDataSchema, windLayout, type FieldEncoding, type FrameLayout, type WindFrame } from '@av/contracts/wind-data';
+import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FIELD_TILE_SIZE, FINE_CELL, LIFT_VALUE_OFFSET, OVERVIEW_TERRAIN_CREST_SHIFT, OVERVIEW_TERRAIN_CREST_STEP_M, OVERVIEW_TERRAIN_ENCODING, OVERVIEW_TERRAIN_FIELD, fieldKind, fieldLayout, fieldLevelOffsets, fieldStrides, fromBytePlanes, toBytePlanes, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_MASK, CLOUD_TIER_SHIFT, STABLE_MASK, STABLE_SHIFT, STABLE_STRONG, STABLE_UNKNOWN, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT, STAR_HAZARD_MISSING, STAR_HAZARD_SHIFT, WIND_FRAME_VERSION, decodeLift, encodeLift, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_LIFT_MODE, WIND_MSL_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewStrides, windOverviewLayout, windFrameLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, parseFrameLayout, windDataSchema, windLayout, type FieldEncoding, type FrameLayout, type WindFrame } from '@av/contracts/wind-data';
 import { SAMPLE_BLOCK_SIZE, encodeBoundedJson, parseBoundedJson, renderedFrames, sameGrid, sameJsonValue, type ManifestV5, type WholeDomainGrid } from '@av/contracts';
+import { decodeStarReason, STAR_CHECK_HAZARD_INPUT_MISSING, STAR_CHECK_WIND_PROFILE_MISSING } from '@av/forecast';
 import { encodeWindColumns, normalizedWindColumn } from '@av/forecast/wind';
 import type { NormalizedFrame } from '@av/forecast/inputs';
 import type { GridField } from '@av/forecast/sampler';
@@ -323,16 +324,36 @@ const FLOOR_CELLS = 64;
  * outside cells outnumber covered ones, the hazard share of rated cells in bits 2–5 (no-lift at half),
  * and the second-best valid stars, so one stray cell does not set the area's best.
  */
-function encodeStarTile(native: WholeDomainGrid['native'], coverage: SparseCoverage, field: GridField & { coverage?: SparseCoverage }, encoding: FieldEncoding, stride: number, tx: number, ty: number): Uint8Array {
+function encodeStarTile(
+  native: WholeDomainGrid['native'],
+  coverage: SparseCoverage,
+  field: GridField & { coverage?: SparseCoverage },
+  encoding: FieldEncoding,
+  stride: number,
+  tx: number,
+  ty: number,
+  reason?: GridField & { coverage?: SparseCoverage }
+): Uint8Array {
   if (!field.coverage || field.coverage !== coverage) throw new Error('The star rating must be packed on the native output coverage');
+  const useReason = Boolean(reason && (!reason.coverage || reason.coverage === coverage));
   const size = FIELD_TILE_SIZE, bytes = new Uint8Array(FIELD_CHUNK_BYTES), view = new DataView(bytes.buffer);
   for (let i = 0; i < size * size; i++) {
     const x0 = (tx * size + i % size) * stride, y0 = (ty * size + Math.floor(i / size)) * stride, pos = i * FIELD_CELL_BYTES;
-    let valid = 0, hazard = 0, unavailable = 0, outside = 0, best = -1, second = -1;
+    let valid = 0, hazard = 0, unavailable = 0, outside = 0, best = -1, second = -1, missingHazard = 0;
     for (let y = y0; y < y0 + stride; y++) for (let x = x0; x < x0 + stride; x++) {
       const cell = x < native.width && y < native.height ? sparseCoverageLookup(coverage, x, y) : undefined;
       if (!cell?.output) { outside++; continue; }
       const status = field.flags[cell.offset]! & STATUS_MASK, value = field.values[cell.offset]!;
+      if (useReason) {
+        const rOff = reason!.coverage ? cell.offset : y * native.width + x;
+        const rSt = reason!.flags[rOff]! & STATUS_MASK, rVal = reason!.values[rOff]!;
+        const code = Number.isFinite(rVal) ? Math.round(rVal) : -1;
+        const dec = code >= 0 ? decodeStarReason(code) : null;
+        if (rSt >= STATUS_UNAVAILABLE || !dec || dec.factor === 'hazard-data-missing'
+          || (dec.checks & (STAR_CHECK_HAZARD_INPUT_MISSING | STAR_CHECK_WIND_PROFILE_MISSING)) !== 0) {
+          missingHazard = STAR_HAZARD_MISSING;
+        }
+      }
       if (status === STATUS_NO_LIFT) hazard++;
       else if (status === STATUS_VALID && Number.isFinite(value)) {
         valid++;
@@ -341,12 +362,12 @@ function encodeStarTile(native: WholeDomainGrid['native'], coverage: SparseCover
     }
     const covered = valid + hazard + unavailable;
     if (covered === 0 || covered < outside) { writeFieldCell(view, pos, 0, STATUS_OUTSIDE); continue; }
-    if (valid + hazard === 0) { writeFieldCell(view, pos, 0, STATUS_UNAVAILABLE); continue; }
+    if (valid + hazard === 0) { writeFieldCell(view, pos, 0, STATUS_UNAVAILABLE | missingHazard); continue; }
     const share = hazard / (valid + hazard);
     let fifteenths = Math.round(share * 15);
     if (share > 0 && fifteenths === 0 && stride * stride <= FLOOR_CELLS) fifteenths = 1;
     const value = second >= 0 ? second : Math.max(0, best);
-    writeFieldCell(view, pos, Math.round(value * encoding.scale) + encoding.offset, (share >= 0.5 ? STATUS_NO_LIFT : STATUS_VALID) | (fifteenths << STAR_HAZARD_SHIFT));
+    writeFieldCell(view, pos, Math.round(value * encoding.scale) + encoding.offset, (share >= 0.5 ? STATUS_NO_LIFT : STATUS_VALID) | (fifteenths << STAR_HAZARD_SHIFT) | missingHazard);
   }
   return bytes;
 }
@@ -444,12 +465,27 @@ function encodeOverviewTerrainBase(plan: WindGrids, fineCoverage: SparseCoverage
   for (let i = 0; i < size * size; i++) {
     const x = tx * size + i % size, y = ty * size + Math.floor(i / size), pos = i * FIELD_CELL_BYTES;
     const slot = x < native.width && y < native.height ? slotFor(y * native.width + x) : -1;
-    const target = slot < 0 ? null : sparseCoverageLookup(fineCoverage, Math.round(x * factor), Math.round(y * factor));
+    const fxCenter = Math.round(x * factor), fyCenter = Math.round(y * factor);
+    const target = slot < 0 ? null : sparseCoverageLookup(fineCoverage, fxCenter, fyCenter);
     if (!target?.output) { writeFieldCell(view, pos, 0, STATUS_OUTSIDE); continue; }
-    const valid = terrain.valid[target.offset] === 1 && Number.isFinite(terrain.elevationM[target.offset]);
-    const stored = valid ? Math.round(terrain.elevationM[target.offset]! * OVERVIEW_TERRAIN_ENCODING.scale) + OVERVIEW_TERRAIN_ENCODING.offset : -1;
-    if (!valid || stored < 0 || stored > 0xffff) writeFieldCell(view, pos, 0, STATUS_UNAVAILABLE);
-    else writeFieldCell(view, pos, stored, STATUS_VALID);
+    const centerM = terrain.elevationM[target.offset]!;
+    const valid = terrain.valid[target.offset] === 1 && Number.isFinite(centerM);
+    const stored = valid ? Math.round(centerM * OVERVIEW_TERRAIN_ENCODING.scale) + OVERVIEW_TERRAIN_ENCODING.offset : -1;
+    if (!valid || stored < 0 || stored > 0xffff) { writeFieldCell(view, pos, 0, STATUS_UNAVAILABLE); continue; }
+    let maxFineM = centerM;
+    if (factor > 1) {
+      const fx0 = Math.max(0, Math.floor((x - 0.5) * factor + 0.5)), fx1 = Math.min(fine.width - 1, Math.ceil((x + 0.5) * factor));
+      const fy0 = Math.max(0, Math.floor((y - 0.5) * factor + 0.5)), fy1 = Math.min(fine.height - 1, Math.ceil((y + 0.5) * factor));
+      for (let fy = fy0; fy <= fy1; fy++) for (let fx = fx0; fx <= fx1; fx++) {
+        const sub = sparseCoverageLookup(fineCoverage, fx, fy);
+        if (sub && terrain.valid[sub.offset] === 1) {
+          const elev = terrain.elevationM[sub.offset]!;
+          if (elev > maxFineM) maxFineM = elev;
+        }
+      }
+    }
+    const reliefBins = maxFineM > centerM ? Math.min(63, Math.ceil((maxFineM - centerM) / OVERVIEW_TERRAIN_CREST_STEP_M)) : 0;
+    writeFieldCell(view, pos, stored, STATUS_VALID | (reliefBins << OVERVIEW_TERRAIN_CREST_SHIFT));
   }
   return bytes;
 }
@@ -764,7 +800,7 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
               return childSlot < 0 ? null : readChunk(kind, fieldOffsets[index - 1]! + childSlot, FIELD_CHUNK_BYTES, FIELD_CELL_BYTES);
             }, signal))
           : encoding.aggregate === 'cover' ? encodeCoverTile(plan.native, prepared.native.mask.coverage, field, stride, tx, ty)
-          : encoding.aggregate === 'stars' ? encodeStarTile(plan.native, prepared.native.mask.coverage, field, encoding, stride, tx, ty)
+          : encoding.aggregate === 'stars' ? encodeStarTile(plan.native, prepared.native.mask.coverage, field, encoding, stride, tx, ty, native?.['star-rating-reason'])
           : encoding.aggregate === 'cloud-base' ? encodeCloudTile(plan.native, prepared.native.mask.coverage, field, encoding, stride, tx, ty)
           : stride === 1 ? encodeFieldBase(plan.native, prepared.native.mask.coverage, field, encoding, tx, ty)
           : await encodeFieldLevel(plan.native, encoding, stride, tx, ty, async child => {

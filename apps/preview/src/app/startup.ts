@@ -59,7 +59,8 @@ interface Preferences {
 }
 
 type PreviewQuery = ReturnType<typeof previewQuery>;
-type ResolvedDisplay = Pick<PreviewIntent, 'units' | 'opacityChoices' | 'theme' | 'windgramTheme' | 'liftVisible' | 'ridge' | 'ridgeHatches' | 'cloudsVisible'
+type ResolvedDisplay = Pick<PreviewIntent, 'units' | 'opacityChoices' | 'theme' | 'windgramTheme' | 'liftVisible' | 'ridge' | 'ridgeHatches'
+  | 'xcDistance' | 'xcShape' | 'xcWindow' | 'xcPolar' | 'cloudsVisible'
   | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'terrainWave' | 'airspaceVisible' | 'sitesVisible' | 'satelliteVisible' | 'satelliteActive' | 'satelliteSeason' | 'windStyle' | 'windVisible' | 'windHeight'>;
 
 /** The Field a view opens on: the link's, or on a visit without a view link, the one shown last, drawn as the Layers switches say. */
@@ -84,7 +85,7 @@ function resolveOverlays(query: PreviewQuery, preferences: Pick<Preferences, 'wi
   const stored = fields.sets[field], legacyWind = fresh ? preferences.wind()?.visible : undefined;
   const base = oldLink ? { wind: legacyWind ?? true, clouds: true, rain: true, isobars: false, convergenceLines: false, ascentOnly: false }
     : { ...stored ?? { ...DEFAULT_OVERLAYS[field], ...(field === 'lift' && legacyWind !== undefined ? { wind: legacyWind } : {}) }, ...fields.more };
-  const fieldShown = (query.liftVisible ?? true) && !(query.ridge && RIDGE_BUILD !== '');
+  const fieldShown = (query.liftVisible ?? true) && !(query.ridge && RIDGE_BUILD !== '') && !query.xcDistance;
   return {
     wind: query.windVisible ?? base.wind, clouds: fieldShown && field === 'cloud-cover-total' ? false : query.cloudsVisible ?? base.clouds, rain: query.rainVisible ?? base.rain,
     isobars: query.isobarsVisible ?? base.isobars, convergenceLines: query.convergenceLinesVisible ?? base.convergenceLines,
@@ -101,21 +102,27 @@ function resolveOverlays(query: PreviewQuery, preferences: Pick<Preferences, 'wi
 /** Resolve startup display settings. History restore keeps the current Layers and Settings choices. */
 export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preferences, 'units' | 'defaultUnits' | 'opacityChoices' | 'theme' | 'windgramTheme' | 'wind' | 'fields'>): ResolvedDisplay {
   const storedWind = preferences.wind(query.reference), theme = query.theme ?? preferences.theme() ?? DEFAULT_THEME, opacityChoices = preferences.opacityChoices();
+  const fields = preferences.fields();
   const overlays = resolveOverlays(query, preferences);
   const satActive = satelliteActive({ satelliteVisible: overlays.satellite }, typeof navigator === 'undefined' || navigator.onLine !== false);
+  const xcActive = Boolean(query.xcDistance) && !(query.ridge && RIDGE_BUILD !== '');
   return {
     // A pilot's saved unit preference takes precedence over shared URL units; explicit URL units apply when none is saved.
     units: mergeUnitPreferences(preferences.units(), query.units, preferences.defaultUnits()),
     // A linked opacity holds for the linked theme (a link leaves out the default one) and field; every other view
     // keeps the pilot's choice or its default.
-    opacityChoices: query.opacity === null ? opacityChoices : { ...opacityChoices, [opacityKey(query.theme ?? DEFAULT_THEME, visibleCustomLayer(query.layer), Boolean(query.satelliteVisible))]: query.opacity },
+    opacityChoices: query.opacity === null ? opacityChoices : { ...opacityChoices, [opacityKey(query.theme ?? DEFAULT_THEME, visibleCustomLayer(query.layer), Boolean(query.satelliteVisible), xcActive)]: query.opacity },
     theme,
     windgramTheme: preferences.windgramTheme() ?? DEFAULT_CHART_THEME,
     liftVisible: query.liftVisible ?? true,
     ridge: query.ridge && RIDGE_BUILD !== '',
+    xcDistance: xcActive,
+    xcShape: query.xcShape ?? (query.xcDistance ? 'open' : fields.xcShape ?? 'open'),
+    xcWindow: query.xcWindow ?? (query.xcDistance ? 'hour' : fields.xcWindow ?? 'hour'),
+    xcPolar: query.xcPolar ?? (query.xcDistance ? 'pg-sport' : fields.xcPolar ?? 'pg-sport'),
     ...overlayIntent(overlays), ...moreIntent(overlays),
     satelliteActive: satActive,
-    satelliteSeason: query.satelliteSeason ?? preferences.fields().satSeason ?? 'base',
+    satelliteSeason: query.satelliteSeason ?? fields.satSeason ?? 'base',
     windStyle: query.windStyle ?? storedWind?.style ?? 'trails',
     windVisible: overlays.wind,
     windHeight: query.windHeight ?? storedWind?.height ?? 'surface'

@@ -1,0 +1,382 @@
+import { createHash } from 'node:crypto';
+import { deflateRawSync } from 'node:zlib';
+import pMap from 'p-map';
+import {
+  boundsOverlap, normalizeLon, parseBoundedJson, renderedFrames,
+  type ForecastSurfaceV5, type GeographicBounds, type ManifestV5
+} from '@av/contracts';
+import { assertWindFrameLayout, parseWindFrame, WIND_INDEX_ENTRIES, windDataSchema, type WindFrame } from '@av/contracts/wind-data';
+import {
+  encodeXcBearing, encodeXcFile, encodeXcKm, encodeXcTile, XC_CELL_COVERED, XC_CELL_LAND,
+  XC_DETAIL_ZOOM, XC_FRAME_DAYLIGHT, XC_FRAME_HAZARD, XC_FRAME_UNAVAILABLE, XC_OVERVIEW_ZOOM,
+  XC_POLARS, xcTileBounds, type XcTile
+} from '@av/contracts/xc-file';
+import {
+  buildMapDataXcLattice, locateLatticePoint, solveXcGrid, XC_POLAR_PRESETS,
+  type ChunkSpan, type MapDataChunkProvider, type XcFrameMeta
+} from '@av/xc';
+import type { BuildStore } from './build-reader.ts';
+import { sha256Hex } from './storage.ts';
+
+const TARGET_STEP_M = 6000;
+const OVERVIEW_MAX_SIDE = 180;
+const DETAIL_SIDE = 128;
+const MAX_TILE_POOL_HALF_SPAN = 8;
+
+interface BuildXcFileOutcome {
+  readonly bytes: Uint8Array;
+  readonly tiles: number;
+  readonly detailTiles: number;
+  readonly frames: number;
+  readonly largestTile: number;
+}
+
+interface QuantizedPolarPlanes {
+  readonly open: Uint8Array;
+  readonly closed: Uint8Array;
+  readonly dir: Uint8Array;
+}
+
+function sha256Raw(bytes: Uint8Array): Buffer {
+  return createHash('sha256').update(bytes).digest();
+}
+
+function equal32(a: Uint8Array, b: Uint8Array, bOff: number): boolean {
+  for (let i = 0; i < 32; i++) {
+    if (a[i] !== b[bOff + i]) return false;
+  }
+  return true;
+}
+
+/**
+ * Builds `xc/v1/{model}/{buildId}.bin` from the published `map-data` pyramid of `manifest`'s build:
+ * 1. Verifies `map-data.json`, every frame descriptor layout, every full shard against `shard.sha256`, and every partial range against `.idx` (`shard.indexSha256`).
+ * 2. Solves Open and Closed-circuit reach + per-wing optimal bearings across all 4 `XC_POLARS`, quantizing each polar immediately to bound memory.
+ * 3. Projects the solved domain onto `(0, 0, 0)` overview + `(5, x, y)` detail tiles with footprint-pooled `XC_FRAME_HAZARD` and `XC_FRAME_UNAVAILABLE` masks.
+ */
+export async function buildXcFile(
+  store: BuildStore,
+  manifest: ManifestV5,
+  mapDataRef: { readonly bytes: number; readonly sha256: string },
+  signal?: AbortSignal
+): Promise<BuildXcFileOutcome> {
+  if (manifest.mapData && (manifest.mapData.bytes !== mapDataRef.bytes || manifest.mapData.sha256 !== mapDataRef.sha256)) {
+    throw new Error(`Manifest mapData reference mismatch for ${manifest.model}/${manifest.buildId}`);
+  }
+  const prefix = `builds/${manifest.model}/${manifest.buildId}`;
+  const rootObj = await store.get(`${prefix}/map-data.json`, undefined, mapDataRef.bytes, signal);
+  if (!rootObj || rootObj.bytes.byteLength !== mapDataRef.bytes || sha256Hex(rootObj.bytes) !== mapDataRef.sha256) {
+    throw new Error(`Missing or corrupt map-data.json for ${manifest.model}/${manifest.buildId}`);
+  }
+  const root = windDataSchema.parse(parseBoundedJson(rootObj.bytes));
+  if (root.model !== manifest.model || root.buildId !== manifest.buildId) throw new Error('Map data identity mismatch');
+
+  const expectedFrames = renderedFrames(manifest);
+  if (root.frames.length !== expectedFrames.length || root.frames.some((ref, i) => ref.id !== expectedFrames[i]!.id)) {
+    throw new Error(`Map data frames differ from rendered manifest frames for ${manifest.model}/${manifest.buildId}`);
+  }
+
+  const native = manifest.surfaces.find((s): s is ForecastSurfaceV5 => s.kind === 'native') ?? manifest.surfaces[0]!;
+  const fine = manifest.surfaces.find((s): s is ForecastSurfaceV5 => s.kind === 'fine') ?? native;
+  const frameRefs = new Map(root.frames.map(r => [r.id, r]));
+  const frames: XcFrameMeta[] = expectedFrames.map(m => ({
+    id: m.id,
+    validTime: m.validTime,
+    validMs: Date.parse(m.validTime)
+  }));
+
+  // Coalesced cache of verified `.idx` pages (`shard.count * 32` raw SHA-256 digests) for partial-range integrity checks
+  const indexCache = new Map<string, Promise<Uint8Array>>();
+  const loadVerifiedIndex = (idxKey: string, count: number, expectedHex: string, sig?: AbortSignal): Promise<Uint8Array> => {
+    const cacheKey = `${idxKey}:${count}:${expectedHex}`;
+    let hit = indexCache.get(cacheKey);
+    if (!hit) {
+      const expectedBytes = count * 32;
+      hit = (async () => {
+        const idxObj = await store.get(idxKey, undefined, expectedBytes, sig);
+        if (!idxObj || idxObj.bytes.byteLength !== expectedBytes || sha256Hex(idxObj.bytes) !== expectedHex) {
+          throw new Error(`Map-data shard index missing or corrupt: ${idxKey}`);
+        }
+        return idxObj.bytes;
+      })();
+      indexCache.set(cacheKey, hit);
+    }
+    return hit;
+  };
+
+  const provider: MapDataChunkProvider = {
+    async readFrame(frameId, sig) {
+      const ref = frameRefs.get(frameId);
+      if (!ref) throw new Error(`Unknown map frame: ${frameId}`);
+      const obj = await store.get(`${prefix}/map-data/${frameId}.json`, undefined, ref.bytes, sig);
+      if (!obj || obj.bytes.byteLength !== ref.bytes || sha256Hex(obj.bytes) !== ref.sha256) {
+        throw new Error(`Map frame missing or corrupt: ${frameId}`);
+      }
+      const descriptor = parseWindFrame(obj.bytes);
+      if (descriptor.frame !== frameId) {
+        throw new Error(`Map frame id mismatch: expected ${frameId}, got ${descriptor.frame}`);
+      }
+      assertWindFrameLayout(descriptor, { native: native.grid, fine: fine.grid });
+      return descriptor;
+    },
+    async readSpans(frame: WindFrame, kind, shards, chunkBytes, spans: readonly ChunkSpan[], sig) {
+      const out = new Map<number, Uint8Array>();
+      if (!spans.length) return out;
+      if (!frameRefs.has(frame.frame)) throw new Error(`Unknown map frame: ${frame.frame}`);
+      const frameDir = `${prefix}/map-data/${frame.frame}`;
+      await pMap(spans, async ({ start, count }) => {
+        if (count < 1) throw new Error(`Invalid empty map-data chunk span for ${kind}`);
+        const page = Math.floor(start / WIND_INDEX_ENTRIES);
+        const shard = shards[page];
+        if (!shard) throw new Error(`Missing map-data shard page ${page} for ${kind}`);
+        const pageBase = page * WIND_INDEX_ENTRIES;
+        const fromInPage = start - pageBase;
+        if (fromInPage < 0 || fromInPage + count > shard.count) {
+          throw new Error(`Out-of-bounds map-data chunk span for ${kind}-${page}`);
+        }
+        const byteOffset = fromInPage * chunkBytes;
+        const byteLength = count * chunkBytes;
+        const key = `${frameDir}/${kind}-${page}.bin`;
+        const whole = byteOffset === 0 && byteLength === shard.bytes;
+        const obj = await store.get(key, whole ? undefined : { offset: byteOffset, length: byteLength }, byteLength, sig);
+        if (!obj || obj.bytes.byteLength !== byteLength) {
+          throw new Error(`Map-data shard missing or truncated: ${key}`);
+        }
+        if (whole) {
+          if (sha256Hex(obj.bytes) !== shard.sha256) {
+            throw new Error(`Map-data shard digest mismatch: ${key}`);
+          }
+        } else {
+          const idxBytes = await loadVerifiedIndex(`${frameDir}/${kind}-${page}.idx`, shard.count, shard.indexSha256, sig);
+          for (let i = 0; i < count; i++) {
+            const slice = obj.bytes.subarray(i * chunkBytes, (i + 1) * chunkBytes);
+            const digest = sha256Raw(slice);
+            if (!equal32(digest, idxBytes, (fromInPage + i) * 32)) {
+              throw new Error(`Map-data chunk digest mismatch: ${key}#${fromInPage + i}`);
+            }
+          }
+        }
+        for (let i = 0; i < count; i++) {
+          out.set(start + i, obj.bytes.subarray(i * chunkBytes, (i + 1) * chunkBytes));
+        }
+      }, { concurrency: 4, signal: sig });
+      return out;
+    }
+  };
+
+  const starMethod = manifest.descriptors.layers['star-rating']?.methodId;
+  const rawGustParam = starMethod ? manifest.descriptors.methods[starMethod]?.parameters?.gustHazardKmh : undefined;
+  const gustHazardKmh = typeof rawGustParam === 'number' && Number.isFinite(rawGustParam) ? rawGustParam : undefined;
+  const expectCape = Boolean(manifest.descriptors.layers['cape-jkg']);
+
+  const lattice = await buildMapDataXcLattice({
+    model: manifest.model,
+    buildId: manifest.buildId,
+    localSolarDate: frames[0]?.validTime.slice(0, 10) ?? '1970-01-01',
+    nativeGrid: native.grid,
+    fineGrid: fine.grid,
+    frames,
+    provider,
+    gustHazardKmh,
+    expectCape,
+    targetStepM: TARGET_STEP_M,
+    frameConcurrency: 6,
+    signal
+  });
+
+  const { columns, rows, wrapLongitude, covered, land, hazard, unavailable, daylight } = lattice;
+  const F = frames.length, cells = columns * rows, totalSlots = F * cells;
+
+  // Quantize each polar immediately so Float32/Int16 buffers are freed before solving the next polar (-2.14 GB peak RSS on GFS)
+  const quantizedByPolar: QuantizedPolarPlanes[] = XC_POLARS.map(id => {
+    const sv = solveXcGrid(lattice, XC_POLAR_PRESETS[id]);
+    const open = new Uint8Array(totalSlots);
+    const closed = new Uint8Array(totalSlots);
+    const dir = new Uint8Array(totalSlots);
+    for (let i = 0; i < totalSlots; i++) {
+      open[i] = encodeXcKm(sv.openM[i]! / 1000);
+      closed[i] = encodeXcKm(sv.triangleM[i]! / 1000);
+      dir[i] = encodeXcBearing(sv.bearingDeg[i]!);
+    }
+    return { open, closed, dir };
+  });
+  const frameIds = frames.map(fr => fr.id);
+
+  const projectTile = (
+    z: number, x: number, y: number, bounds: GeographicBounds, tCols: number, tRows: number, detailTiles?: readonly number[]
+  ): { z: number; x: number; y: number; bytes: Uint8Array; sha256: string } | null => {
+    const [west, south, east, north] = bounds;
+    const tCells = tCols * tRows;
+    const srcCells = new Int32Array(tCells).fill(-1);
+    const fpC0 = new Int16Array(tCells), fpC1 = new Int16Array(tCells);
+    const fpR0 = new Int16Array(tCells), fpR1 = new Int16Array(tCells);
+    const cellFlags = new Uint8Array(tCells);
+    let anyCovered = false;
+    const lonSpan = east >= west ? east - west : 360 - (west - east);
+    const halfDLat = 0.5 * ((north - south) / Math.max(1, tRows - 1));
+    const halfDLon = 0.5 * (lonSpan / Math.max(1, tCols - 1));
+
+    for (let tr = 0; tr < tRows; tr++) {
+      const lat = north - (tr / Math.max(1, tRows - 1)) * (north - south);
+      const latLo = Math.max(-89.9, lat - halfDLat), latHi = Math.min(89.9, lat + halfDLat);
+      for (let tc = 0; tc < tCols; tc++) {
+        const lon = normalizeLon(west + (tc / Math.max(1, tCols - 1)) * lonSpan);
+        const loc = locateLatticePoint(lattice, lat, lon);
+        if (loc.clipped) continue;
+        const xcCell = loc.cell;
+        const centerR = (xcCell / columns) | 0, centerC = xcCell - centerR * columns;
+
+        // Compute lattice footprint `[cMin..cMax] x [rMin..rMax]` spanned by `[lat ± halfDLat, lon ± halfDLon]`
+        let dcMin = 0, dcMax = 0, drMin = 0, drMax = 0;
+        for (const cLat of [latLo, latHi]) {
+          for (const cLon of [normalizeLon(lon - halfDLon), normalizeLon(lon + halfDLon)]) {
+            const p = lattice.projectToLattice ? lattice.projectToLattice(cLat, cLon) : locateLatticePoint(lattice, cLat, cLon);
+            if (!p || !Number.isFinite(p.fx) || !Number.isFinite(p.fy)) continue;
+            let dfx = Math.round(p.fx) - centerC;
+            if (wrapLongitude) {
+              dfx = ((((dfx + columns / 2) % columns) + columns) % columns) - columns / 2;
+            }
+            const dfy = Math.round(p.fy) - centerR;
+            if (dfx < dcMin) dcMin = dfx;
+            if (dfx > dcMax) dcMax = dfx;
+            if (dfy < drMin) drMin = dfy;
+            if (dfy > drMax) drMax = dfy;
+          }
+        }
+        dcMin = Math.max(-MAX_TILE_POOL_HALF_SPAN, dcMin);
+        dcMax = Math.min(MAX_TILE_POOL_HALF_SPAN, dcMax);
+        drMin = Math.max(-MAX_TILE_POOL_HALF_SPAN, drMin);
+        drMax = Math.min(MAX_TILE_POOL_HALF_SPAN, drMax);
+        const rLo = Math.max(0, centerR + drMin), rHi = Math.min(rows - 1, centerR + drMax);
+        const cLo = wrapLongitude ? centerC + dcMin : Math.max(0, centerC + dcMin);
+        const cHi = wrapLongitude ? centerC + dcMax : Math.min(columns - 1, centerC + dcMax);
+
+        let anyFootprintCovered = covered[xcCell] === 1;
+        if (!anyFootprintCovered) {
+          for (let sr = rLo; sr <= rHi && !anyFootprintCovered; sr++) {
+            for (let sc = cLo; sc <= cHi; sc++) {
+              const wc = wrapLongitude ? ((sc % columns) + columns) % columns : sc;
+              if (covered[sr * columns + wc]) { anyFootprintCovered = true; break; }
+            }
+          }
+          if (!anyFootprintCovered) continue;
+        }
+        const ti = tr * tCols + tc;
+        srcCells[ti] = xcCell;
+        fpC0[ti] = cLo; fpC1[ti] = cHi;
+        fpR0[ti] = rLo; fpR1[ti] = rHi;
+        cellFlags[ti] = XC_CELL_COVERED | (land[xcCell] ? XC_CELL_LAND : 0);
+        anyCovered = true;
+      }
+    }
+    if (!anyCovered && z !== XC_OVERVIEW_ZOOM) return null;
+
+    const activeFrames: number[] = [];
+    for (let f = 0; f < F; f++) {
+      const fOff = f * cells;
+      let anyDay = false;
+      for (let ti = 0; ti < tCells; ti++) {
+        const sc = srcCells[ti]!;
+        if (sc >= 0 && (cellFlags[ti]! & XC_CELL_COVERED) !== 0 && daylight[fOff + sc]) { anyDay = true; break; }
+      }
+      if (anyDay) activeFrames.push(f);
+    }
+
+    const slots = activeFrames.length * tCells, P = XC_POLARS.length;
+    const frameFlags = new Uint8Array(slots);
+    const openCodes = Array.from({ length: P }, () => new Uint8Array(slots));
+    const closedCodes = Array.from({ length: P }, () => new Uint8Array(slots));
+    const dirCodes = Array.from({ length: P }, () => new Uint8Array(slots));
+
+    for (let a = 0; a < activeFrames.length; a++) {
+      const f = activeFrames[a]!, fOff = f * cells, aOff = a * tCells;
+      for (let ti = 0; ti < tCells; ti++) {
+        const sc = srcCells[ti]!;
+        if (sc < 0 || (cellFlags[ti]! & XC_CELL_COVERED) === 0) continue;
+        const fc = fOff + sc, slot = aOff + ti;
+        const rLo = fpR0[ti]!, rHi = fpR1[ti]!, cLo = fpC0[ti]!, cHi = fpC1[ti]!;
+        let anyDay = Boolean(covered[sc] && daylight[fc]);
+        let anyHaz = Boolean(covered[sc] && daylight[fc] && hazard[fc]);
+        let anyUnavail = Boolean(covered[sc] && daylight[fc] && unavailable[fc]);
+        if (!anyHaz && (rHi > rLo || cHi > cLo || !covered[sc])) {
+          for (let sr = rLo; sr <= rHi && !anyHaz; sr++) {
+            const rowBase = fOff + sr * columns, covRow = sr * columns;
+            for (let sCol = cLo; sCol <= cHi; sCol++) {
+              const wc = wrapLongitude ? ((sCol % columns) + columns) % columns : sCol;
+              if (!covered[covRow + wc]) continue;
+              const sfc = rowBase + wc;
+              if (!daylight[sfc]) continue;
+              anyDay = true;
+              if (hazard[sfc]) { anyHaz = true; break; }
+              if (unavailable[sfc]) anyUnavail = true;
+            }
+          }
+        }
+        if (!anyDay) continue;
+
+        let ff = XC_FRAME_DAYLIGHT;
+        if (anyHaz) ff |= XC_FRAME_HAZARD;
+        else if (anyUnavail) ff |= XC_FRAME_UNAVAILABLE;
+        frameFlags[slot] = ff;
+
+        if (!anyHaz && !anyUnavail && land[sc]) {
+          for (let p = 0; p < P; p++) {
+            const qp = quantizedByPolar[p]!;
+            openCodes[p]![slot] = qp.open[fc]!;
+            closedCodes[p]![slot] = qp.closed[fc]!;
+            dirCodes[p]![slot] = qp.dir[fc]!;
+          }
+        }
+      }
+    }
+
+    const raw = encodeXcTile({
+      model: manifest.model, buildId: manifest.buildId, z, x, y, bounds,
+      columns: tCols, rows: tRows, frames: frameIds, activeFrames, polars: XC_POLARS,
+      ...(detailTiles !== undefined ? { detailTiles } : {}),
+      cellFlags, frameFlags, openCodes, closedCodes, dirCodes
+    } satisfies XcTile);
+    const compressed = deflateRawSync(raw, { level: 6 });
+    return { z, x, y, bytes: compressed, sha256: sha256Hex(compressed) };
+  };
+
+  const [mWest, mSouth, mEast, mNorth] = manifest.descriptors.bounds;
+  const ovBounds: GeographicBounds = [
+    native.grid.wrapLongitude ? -180 : mWest,
+    Math.max(-85, mSouth),
+    native.grid.wrapLongitude ? 180 : mEast,
+    Math.min(85, mNorth)
+  ];
+  const needDetail = columns > OVERVIEW_MAX_SIDE || rows > OVERVIEW_MAX_SIDE;
+  const detailEncoded: { z: number; x: number; y: number; bytes: Uint8Array; sha256: string }[] = [];
+  if (needDetail) {
+    const nTiles = 2 ** XC_DETAIL_ZOOM;
+    const tSide = lattice.dxM >= 15_000 ? 48 : DETAIL_SIDE;
+    for (let tx = 0; tx < nTiles; tx++) {
+      for (let ty = 0; ty < nTiles; ty++) {
+        const tb = xcTileBounds(XC_DETAIL_ZOOM, tx, ty);
+        if (!boundsOverlap(ovBounds, tb)) continue;
+        const built = projectTile(XC_DETAIL_ZOOM, tx, ty, tb, tSide, tSide);
+        if (built) detailEncoded.push(built);
+      }
+    }
+  }
+
+  const ovLonSpan = ovBounds[2] >= ovBounds[0] ? ovBounds[2] - ovBounds[0] : 360 - (ovBounds[0] - ovBounds[2]);
+  const ovLatSpan = Math.max(0.5, ovBounds[3] - ovBounds[1]);
+  const aspect = Math.max(0.35, Math.min(3.0, ovLonSpan / ovLatSpan));
+  const ovCols = Math.min(OVERVIEW_MAX_SIDE, Math.max(16, columns <= OVERVIEW_MAX_SIDE ? columns : Math.round(OVERVIEW_MAX_SIDE * (aspect >= 1 ? 1 : aspect))));
+  const ovRows = Math.min(OVERVIEW_MAX_SIDE, Math.max(16, rows <= OVERVIEW_MAX_SIDE ? rows : Math.round(OVERVIEW_MAX_SIDE / (aspect >= 1 ? aspect : 1))));
+  const detailAddrs = detailEncoded.map(t => (t.x << 8) | t.y);
+  const overviewTile = projectTile(XC_OVERVIEW_ZOOM, 0, 0, ovBounds, ovCols, ovRows, detailAddrs)!;
+
+  const allTiles = [overviewTile, ...detailEncoded];
+  const encodedFile = encodeXcFile({ model: manifest.model, buildId: manifest.buildId, frames: frameIds, polars: XC_POLARS }, allTiles);
+  return {
+    bytes: encodedFile,
+    tiles: allTiles.length,
+    detailTiles: detailEncoded.length,
+    frames: F,
+    largestTile: allTiles.reduce((most, t) => Math.max(most, t.bytes.length), 0)
+  };
+}

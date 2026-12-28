@@ -19,7 +19,7 @@
 .route-head { display: flex; align-items: center; gap: 12px; height: 46px; }
 .route-summary {
   display: grid; align-content: center; align-items: center; gap: 2px; height: 100%; padding: 0 2px; min-width: 0; flex: 1 1 auto;
-  border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden;
+  border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden;
 }
 .route-verdict { display: inline-flex; flex: none; align-items: center; gap: 4px; justify-content: center; font-variant-numeric: tabular-nums; background: var(--av-surface-subtle); font-weight: 750; }
 :is(.route-verdict, .route-sens-pill)[data-tone="hazard"] { background: var(--av-hazard-fill); color: var(--av-halo); }
@@ -43,7 +43,7 @@
 }
 .route-tools { display: flex; align-items: center; flex: none; }
 .route-tool {
-  position: relative; display: grid; place-items: center;
+  position: relative; display: grid; place-items: center; flex: none;
   border: 0; background: var(--av-surface-hover); color: inherit; cursor: pointer;
 }
 .route-offline-dot { position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--av-accent); }
@@ -60,12 +60,12 @@
 }
 .route-pop > button, .route-pop-action, .route-offline-toggle {
   min-height: 44px; border-radius: 12px; display: flex; align-items: center; gap: 6px; padding: 0 10px;
-  border: 0; background: transparent; color: inherit; font: 600 0.8125rem/1 var(--av-font-sans); text-align: left; text-decoration: none; cursor: pointer;
+  border: 0; background: none; color: inherit; font: 600 0.8125rem/1 var(--av-font-sans); text-align: left; text-decoration: none; cursor: pointer;
 }
 .route-pop > .route-send { position: relative; font-weight: 750; }
 .route-pop > .route-send[aria-expanded="true"] { background: var(--av-surface-subtle); }
 /* A task without its turnpoint heights stays off. */
-.route-pop > button:disabled, .route-row > button:disabled { cursor: default; opacity: 0.6; }
+.route-pop > button:disabled, .route-row > button:disabled, .route-suggest-pill:disabled { cursor: default; opacity: 0.6; }
 .route-pop > button[data-tone="warn"], .route-row > button[data-tone="warn"] { color: var(--av-text-warn); }
 @media (hover: hover) { .route-pop > button:hover, .route-pop-action:hover, .route-offline-toggle:hover, .route-offline-retry:hover { background: var(--av-surface-hover); } }
 .route-offline { display: flex; align-items: center; gap: 4px; }
@@ -76,11 +76,11 @@
 .route-offline-state[data-status="whole"] { color: var(--av-accent); }
 .route-offline-retry {
   display: grid; place-items: center; flex: none; width: 36px; height: 36px; padding: 0;
-  border: 0; border-radius: 7px; background: transparent; color: var(--av-text-warn); cursor: pointer;
+  border: 0; border-radius: 7px; background: none; color: var(--av-text-warn); cursor: pointer;
 }
 .route-row { display: flex; }
 .route-row > button {
-  flex: 1 1 0; padding: 0 6px; border: 0; background: transparent;
+  flex: 1 1 0; padding: 0 6px; border: 0; background: none;
   color: inherit; font: 600 0.81rem/1 var(--av-font-sans); white-space: nowrap; cursor: pointer;
 }
 @media (hover: hover) { .route-row > button:hover { background: var(--av-surface-hover); } }
@@ -88,15 +88,13 @@
 .route-pop-label { color: var(--av-text-muted); font: 700 0.69rem/1 var(--av-font-sans); letter-spacing: 0.06em; text-transform: uppercase; }
 /* Speed: Air|Ground toggle, the figure between − and +, presets under it. */
 .route-speed { display: grid; gap: 10px; padding: 4px 4px 8px; }
-.route-speed-head { display: flex; align-items: center; gap: 6px; }
+.route-speed-head, .route-suggest-bar { display: flex; align-items: center; gap: 6px; }
 .route-speed-mode { display: inline-flex; flex: 1; }
-.route-speed-mode > button { position: relative; flex: 1; padding: 0 6px; border: 0; background: transparent; color: var(--av-text-muted); font: 700 0.72rem/1 var(--av-font-sans); cursor: pointer; }
-.route-speed-mode > button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
+.route-speed-mode > button { position: relative; flex: 1; padding: 0 6px; border: 0; background: none; color: var(--av-text-muted); font: 700 0.72rem/1 var(--av-font-sans); cursor: pointer; }
 .route-speed-head > output { min-width: 72px; font: 800 1.06rem/1 var(--av-font-sans); font-variant-numeric: tabular-nums; text-align: center; }
 .route-speed-head > button { color: inherit; font: 700 1rem/1 var(--av-font-sans); cursor: pointer; }
 .route-chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 4px; }
 .route-chips > button { border: 0; background: var(--av-surface-subtle); color: inherit; font: 700 0.81rem/1 var(--av-font-sans); font-variant-numeric: tabular-nums; cursor: pointer; }
-.route-chips > button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
 /* Tools: a glyph over a word, four across. */
 .route-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 8px 0; border-block: 1px solid var(--av-border-subtle); }
 .route-grid > button {
@@ -118,7 +116,7 @@
 .route-recent > .route-pop-label { padding: 0 4px 4px; }
 .route-recent > button {
   display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 3px 8px; align-items: center;
-  min-height: 44px; padding: 5px 8px 5px 6px; border: 0; border-radius: 8px; background: transparent; color: inherit; text-align: left; cursor: pointer;
+  min-height: 44px; padding: 5px 8px 5px 6px; border: 0; border-radius: 8px; background: none; color: inherit; text-align: left; cursor: pointer;
 }
 @media (hover: hover) { .route-recent > button:hover { background: var(--av-surface-hover); } }
 .route-recent-start { grid-row: span 2; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--av-ink); color: var(--av-halo); }
@@ -130,7 +128,7 @@
 @media (hover: hover) { .route-close:hover:not(:disabled) { background: var(--av-surface-track); } }
 @media (max-width: 760px) {
   /* Read by shell.css, which stands the map tools just above the sheet. */
-  .app { --route-strip-foot: calc(env(safe-area-inset-bottom, 0px) + 6px); }
+  .app { --route-strip-foot: calc(env(safe-area-inset-bottom) + 6px); }
   /* The sheet clears the wind switch and map tools. Its menu ignores the hidden dock. */
   [data-route] .route-strip {
     bottom: var(--route-strip-foot); --dock-clearance: 0px;
@@ -150,6 +148,7 @@
     /* Leave the speed menu beside the tools and keep the toolbar below the chart in view. */
     right: auto; width: clamp(268px, var(--route-room-x) - 276px, 380px);
   }
+  [data-route] .route-strip:has(.route-suggest-bar) { --route-height: clamp(72px, var(--route-room-y) - 279px, 190px); }
   [data-route] .route-strip[data-sheet="full"] .route-profile { height: var(--route-height); }
   [data-route] .route-strip .route-grip { height: clamp(0px, var(--route-room-y) - 316px, 16px); }
   /* The panel's blur makes it the containing block. */
@@ -171,7 +170,7 @@
 .route-sens-row { display: contents; }
 .route-step-group { display: grid; grid-row: span 2; gap: 4px; }
 .route-sens-pills { display: flex; grid-area: 2 / 2; gap: 6px; }
-.route-step-btn, .route-sens-pill {
+.route-step-btn, .route-sens-pill, .route-suggest-pill {
   display: flex; align-items: center; justify-content: center; gap: 3px; padding: 0 4px;
   color: inherit; border: 0; border-radius: var(--av-radius-pill); background: var(--av-surface-hover);
   font: 700 0.72rem/1 var(--av-font-sans); font-variant-numeric: tabular-nums; cursor: pointer;
@@ -199,9 +198,9 @@
 .route-day-pop {
   left: 0; bottom: calc(100% + 6px); display: flex; flex-direction: column; min-width: 72px; max-height: min(320px, 50dvh); padding: 4px;
 }
-.route-day-pop > button { min-height: 36px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: inherit; font: 650 0.81rem/1 var(--av-font-sans); text-align: left; cursor: pointer; }
-.route-day-pop > button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
-.route-hour-chips { display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 8px 10px 8px 4px; }
+.route-day-pop > button { min-height: 36px; padding: 0 10px; border: 0; border-radius: 7px; background: none; color: inherit; font: 650 0.81rem/1 var(--av-font-sans); text-align: left; cursor: pointer; }
+.route-hour-chips, .route-suggest-modes { display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.route-hour-chips { padding: 8px 10px 8px 4px; }
 .route-hour-chip {
   min-width: 26px; flex: none; height: 30px; border-radius: 3px;
   position: relative; padding: 0 3px; border: 0; background: var(--swatch-bg, var(--av-surface-subtle)); color: var(--av-keycap-ink);
@@ -226,6 +225,7 @@
 .route-profile { position: relative; height: var(--route-height, 200px); touch-action: none; user-select: none; outline: none; }
 /* The tallest sheet stops under the top row, so the model stays in reach. */
 .route-strip[data-sheet="full"] .route-profile { height: max(100px, min(390px, 100dvh - var(--row-clearance, 254px) - var(--topbar-clearance, 64px) - 212px)); }
+.route-strip:has(.route-suggest-bar) .route-profile { max-height: calc(100dvh - var(--row-clearance, 64px) - 320px); }
 .route-profile:focus-visible { box-shadow: 0 0 0 2px var(--av-accent); border-radius: 7px; }
 .route-profile[data-empty] { border-radius: 6px; background: var(--av-wg-frame); }
 .route-out-of-horizon { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; }
@@ -267,7 +267,7 @@
 .map { -webkit-touch-callout: none; }
 .route-mode { display: inline-flex; background: var(--av-surface-hover); gap: 2px; }
 .route-mode button { border: 0; background: none; color: inherit; font: 700 0.72rem/1 var(--av-font-sans); cursor: pointer; }
-.route-mode button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
+:is(.route-speed-mode, .route-chips, .route-day-pop, .route-mode, .route-suggest-modes) > button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
 .wave-svg { display: block; width: 100%; height: 100%; border-radius: 6px; }
 .wave-empty { display: grid; place-items: center; }
 
@@ -288,12 +288,11 @@
 .route-strip .route-tools { gap: 8px; margin-left: auto; }
 .route-strip .route-tool { width: 36px; height: 36px; padding: 0; border-radius: 50%; }
 .route-strip .route-tool::before { inset: -4px; }
-.route-strip .route-mode { padding: 3px; border-radius: var(--av-radius-pill); }
+.route-strip :is(.route-mode, .route-speed-mode), .route-suggest-modes { padding: 3px; border-radius: var(--av-radius-pill); background: var(--av-surface-hover); }
 .route-strip .route-mode button { height: 30px; padding: 0 12px; border-radius: var(--av-radius-pill); font-size: 0.8125rem; }
 /* The menus: one rounded card, 44 px rows. */
 .route-strip .route-row > button, .route-strip .route-chips > button { min-height: 36px; border-radius: 10px; }
 .route-strip .route-row { gap: 4px; }
-.route-strip .route-speed-mode { padding: 3px; border: 0; border-radius: var(--av-radius-pill); background: var(--av-surface-hover); }
 .route-strip .route-speed-mode > button { height: 30px; border-radius: var(--av-radius-pill); }
 .route-strip .route-speed-head > button { width: 36px; height: 36px; border: 0; border-radius: 50%; background: var(--av-surface-hover); }
 .route-strip .route-grid > button { border-radius: 12px; }
@@ -302,4 +301,9 @@
 .route-hour-chip::before { inset: -7px -1px; }
 .route-hour-chip:last-child::before { right: -10px; }
 .route-strip .route-grid:last-child { padding-bottom: 0; border-bottom: 0; }
+.route-suggest-bar { padding: 3px 0 6px; }
+.route-suggest-bar[aria-busy] { opacity: 0.68; }
+.route-suggest-modes { flex: 1; gap: 4px; }
+.route-suggest-pill { position: relative; flex: 1 0 auto; min-height: 32px; padding: 0 7px; background: none; font-size: 0.75rem; white-space: nowrap; }
+.route-suggest-pill::before { inset: -6px 0; }
 }

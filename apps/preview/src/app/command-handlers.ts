@@ -78,7 +78,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
 
   /** Stores the shown view's opacity beside earlier stored choices; a linked opacity for another view stays unsaved. */
   const saveOpacity = (): void => {
-    const cur = ctx.intent(), key = opacityKey(cur.theme, cur.customLayer, cur.satelliteActive);
+    const cur = ctx.intent(), key = opacityKey(cur.theme, cur.customLayer, cur.satelliteActive, Boolean(cur.xcDistance));
     preferences.setOpacityChoices({ ...preferences.opacityChoices(), [key]: cur.opacity });
     ops.writeUrl('replace');
   };
@@ -107,7 +107,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     return center ? (live.wind?.groundAt?.(center.lat, center.lng) ?? null) : null;
   };
   const showLayer = (
-    patch: Partial<Pick<ReturnType<typeof ctx.intent>, 'reference' | 'customLayer' | 'requestedLayer' | 'convergenceLinesVisible' | 'cloudsVisible' | 'rainVisible' | 'windVisible' | 'windHeight' | 'fixedWindHeight' | 'fixedMslWindHeight' | 'liftVisible' | 'ridge'>>,
+    patch: Partial<Pick<ReturnType<typeof ctx.intent>, 'reference' | 'customLayer' | 'requestedLayer' | 'convergenceLinesVisible' | 'cloudsVisible' | 'rainVisible' | 'windVisible' | 'windHeight' | 'fixedWindHeight' | 'fixedMslWindHeight' | 'liftVisible' | 'ridge' | 'xcDistance'>>,
     mode: 'push' | 'replace' = 'replace',
     afterIntent?: () => void
   ): void => {
@@ -213,6 +213,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
           customLayer: validatedCustomLayer(ctx.build(), layer),
           requestedLayer: layer,
           ridge: false,
+          xcDistance: false,
           ...(overlays ? overlayIntent(overlays) : to === 'cloud-cover-total' ? { cloudsVisible: false } : {}),
           ...(windChanged ? { windVisible: overlays!.wind } : {})
         },
@@ -222,7 +223,33 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const last = asStartField(to);
       if (last) preferences.setFields({ ...preferences.fields(), last });
     },
-    selectRidge() { if (RIDGE_BUILD) showLayer({ ridge: true }); },
+    selectRidge() {
+      if (!RIDGE_BUILD) return;
+      if (!ctx.intent().ridge && !ctx.intent().xcDistance) state.previousField = fieldOf(chosen());
+      showLayer({ ridge: true, xcDistance: false });
+    },
+    selectXcDistance() {
+      if (!ctx.intent().ridge && !ctx.intent().xcDistance) state.previousField = fieldOf(chosen());
+      showLayer({ xcDistance: true, ridge: false });
+    },
+    setXcShape(xcShape) {
+      writer.intent({ xcShape });
+      preferences.setFields({ ...preferences.fields(), xcShape });
+      ops.syncChannels();
+      ops.writeUrl('replace');
+    },
+    setXcWindow(xcWindow) {
+      writer.intent({ xcWindow });
+      preferences.setFields({ ...preferences.fields(), xcWindow });
+      ops.syncChannels();
+      ops.writeUrl('replace');
+    },
+    setXcPolar(xcPolar) {
+      writer.intent({ xcPolar });
+      preferences.setFields({ ...preferences.fields(), xcPolar });
+      ops.syncChannels();
+      ops.writeUrl('replace');
+    },
     hint(text, tone = 'info') {
       if (ops.showHint) { ops.showHint(text, tone); return; }
       writer.notices({ hint: text, hintTone: tone });
@@ -253,7 +280,8 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       return { Windy: windyLink(view), Meteoblue: meteoblueLink(view), 'Google Maps': googleMapsLink(view) };
     },
     selectPreviousField() {
-      const previous = state.previousField;
+      const cur = ctx.intent();
+      const previous = (cur.ridge || cur.xcDistance) ? (state.previousField ?? fieldOf(chosen()) ?? 'lift') : state.previousField;
       if (previous) commands.selectLayer(previous);
     },
     prepareLayer(target) {
@@ -355,7 +383,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     setOpacity(value) {
       const next = Math.min(1, Math.max(0, value)), cur = ctx.intent();
       if (cur.opacity === next) return;
-      writer.intent({ opacityChoices: { ...cur.opacityChoices, [opacityKey(cur.theme, cur.customLayer, cur.satelliteActive)]: next } });
+      writer.intent({ opacityChoices: { ...cur.opacityChoices, [opacityKey(cur.theme, cur.customLayer, cur.satelliteActive, Boolean(cur.xcDistance))]: next } });
       ops.syncChannels();
       if (opacity.changed()) saveOpacity();
     },

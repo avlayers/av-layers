@@ -113,7 +113,7 @@ export default tseslint.config(
     rules: { 'av/layers': 'error' }
   },
   {
-    files: ['packages/{client,windgram}/src/**/*.{ts,tsx}', 'apps/preview/src/**/*.{ts,tsx}'],
+    files: ['packages/{client,windgram,xc}/src/**/*.{ts,tsx}', 'apps/preview/src/**/*.{ts,tsx}'],
     ignores: ['**/*.test.ts'],
     rules: {
       'no-restricted-imports': ['error', {

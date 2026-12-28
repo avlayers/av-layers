@@ -62,8 +62,9 @@ const FIELD_KEYS: readonly { readonly field: 'lift' | LayerId; readonly key: str
 export const fieldName = (field: 'lift' | LayerId): string => field === 'lift' ? 'Dry top' : layerRecord(field).shortName ?? LAYERS[field].label;
 
 /** Name, glyph and key shared by the dock, Layers and Help. */
-export function fieldButton(field: 'lift' | 'ridge' | LayerId): FieldButtonRecord {
+export function fieldButton(field: 'lift' | 'ridge' | 'xc-distance' | LayerId): FieldButtonRecord {
   if (field === 'ridge') return { title: 'Ridge', detail: () => 'Ridge lift · experimental', glyph: 'terrain', experimental: true };
+  if (field === 'xc-distance') return { title: 'XC', detail: () => 'Reachable XC distance · experimental', glyph: 'xc-distance', experimental: true };
   const shortcut = FIELD_KEYS.find(item => item.field === field)?.key;
   if (field === 'lift') return { title: 'Dry top', shortcut, detail: () => 'Top of usable lift', glyph: 'lift' };
   const experimental = field === 'bl-convergence' || field === 'bl-w' || field === 'visibility' ? true : undefined;

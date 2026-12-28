@@ -67,8 +67,8 @@ export const fieldKind = (layer: string): string => `field-${layer}`;
  * `cloud-base` reads the native cells under each coarser cell, as `stars` does, for the cloud tier, hilltop and land bits (`CLOUD_TIER_SHIFT`).
  */
 export interface FieldEncoding { readonly scale: number; readonly offset: number; readonly aggregate: 'mean' | 'max' | 'min' | 'stars' | 'rain' | 'cloud-base' | 'cover' }
-/** Star rating field cells carry their hazard share, 0–15 fifteenths, at this bit; no-lift when it reaches half. */
-export const STAR_HAZARD_SHIFT = 2;
+/** Star rating field cells carry their hazard share, 0–15 fifteenths, at this bit; no-lift when it reaches half. Bit 6 marks missing hazard checks (`hazard-data-missing`). */
+export const STAR_HAZARD_SHIFT = 2, STAR_HAZARD_MISSING = 1 << 6;
 /**
  * Precip-rate field cells carry a storm level in bits 2–3: 0 none, `PRECIP_DRY_LIGHTNING` (1) dry lightning
  * (model lightning with CAPE nearby, rain below `rainMmPerHour`, RRFS), `PRECIP_STORM` (2) a thunderstorm (rain with CAPE
@@ -138,6 +138,8 @@ export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> 
  */
 export const OVERVIEW_TERRAIN_FIELD = 'overview-terrain-m' as const;
 export const OVERVIEW_TERRAIN_ENCODING: FieldEncoding = { scale: 1, offset: LIFT_VALUE_OFFSET, aggregate: 'mean' };
+/** Native `overview-terrain-m` support bits 2–7 store `ceil(max(0, maxFineM - datumM) / 64)` (`0..63`, up to `+4,032 m` sub-cell ridge crest). */
+export const OVERVIEW_TERRAIN_CREST_SHIFT = 2, OVERVIEW_TERRAIN_CREST_STEP_M = 64;
 
 /** Byte offsets inside one interleaved 10-byte fine cell (little-endian, byte 9 reserved). */
 export const FINE_CELL = { terrain: 0, liftMsl: 2, liftAgl: 4, mslFlags: 6, aglFlags: 7, packed: 8 } as const;

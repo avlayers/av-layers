@@ -1,0 +1,371 @@
+import { createHash } from 'node:crypto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LAYER_IDS, layerSurface, renderedFrames, STATUS_VALID, type LayerId, type ManifestV5 } from '@av/contracts';
+import {
+  encodeLift, encodeOverviewMode, FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_ENCODINGS,
+  FIELD_TILE_SIZE, fieldKind, fieldLevelOffsets, fieldStrides, LIFT_OVERVIEW_CELL_BYTES,
+  liftOverviewLayout, liftOverviewStrides, OVERVIEW_TERRAIN_ENCODING, OVERVIEW_TERRAIN_FIELD,
+  overviewStrides, toBytePlanes, WIND_FINE_CELL_BYTES, WIND_OVERVIEW_MODES, windLayout, windOverviewLayout
+} from '@av/contracts/wind-data';
+import { decodeXcKm, XC_OVERVIEW_ZOOM, XC_POLARS, xcFileKey } from '@av/contracts/xc-file';
+import { fetchRouteEstimate, fetchXcTile } from '@av/client/xc';
+import type { PinnedBuild } from '@av/client';
+import { createV5Fixture, NOW } from './v5-fixture';
+import { fetchApi, limiter, MemoryCache, workerEnv } from './api-env';
+
+const writerPath = '../../archive/src/xc-file.js';
+type Range = { offset: number; length: number };
+type Store = {
+  get(key: string, range?: Range): Promise<{ bytes: Uint8Array; etag: string } | null>;
+  head(key: string): Promise<{ size: number; etag: string } | null>;
+};
+const { buildXcFile } = await import(writerPath) as {
+  buildXcFile(
+    store: Store,
+    manifest: ManifestV5,
+    mapData: { bytes: number; sha256: string }
+  ): Promise<{ bytes: Uint8Array; tiles: number; detailTiles: number; frames: number; largestTile: number }>;
+};
+
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); });
+afterEach(() => { vi.useRealTimers(); });
+
+const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+const encJson = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+
+const nativeLayers = LAYER_IDS.filter(l => layerSurface(l) === 'native');
+function nativeValue(layer: LayerId, frame: number, x: number, y: number): number | null {
+  switch (layer) {
+    case 'thermal-velocity': return 2.4;
+    case 'surface-lcl-msl': return 2900;
+    case 'bl-mean-wind-u': return 5.5;
+    case 'bl-mean-wind-v': return 0.5;
+    case 'wind-gust-10m': return 7.0;
+    case 'precip-rate': return 0;
+    case 'star-rating': return 4.5;
+    case 'star-rating-reason': return 0;
+    case 'storm-level': return 0;
+    default: return 300 + x + y + frame;
+  }
+}
+
+function makeFixtureWithMapData(opts?: { readonly nativeWidth?: number; readonly nativeHeight?: number }) {
+  const f = createV5Fixture({
+    nativeLayers,
+    nativeValue,
+    frameHours: [10, 12, 14, 16, 18],
+    mapFrameCount: 5
+  });
+  if (opts?.nativeWidth || opts?.nativeHeight) {
+    f.manifest = {
+      ...f.manifest,
+      surfaces: f.manifest.surfaces.map(s => s.kind === 'native'
+        ? { ...s, grid: { ...s.grid, width: opts.nativeWidth ?? s.grid.width, height: opts.nativeHeight ?? s.grid.height } }
+        : s.kind === 'fine'
+          ? { ...s, grid: { ...s.grid, width: (opts.nativeWidth ?? 32) * 2, height: (opts.nativeHeight ?? 18) * 2 } }
+          : s)
+    };
+  }
+  const native = f.manifest.surfaces.find(s => s.kind === 'native')!;
+  const fine = f.manifest.surfaces.find(s => s.kind === 'fine')!;
+  const prefix = `builds/${f.manifest.model}/${f.buildId}`;
+  const mapFrames = renderedFrames(f.manifest);
+
+  const lStrides = liftOverviewStrides(fine.grid);
+  const oStrides = overviewStrides(native.grid);
+  const fStrides = fieldStrides(native.grid);
+  const fLevels = fStrides.map(s => ({ stride: s }));
+  const fChunkTotal = fieldLevelOffsets(native.grid, fLevels).at(-1)!;
+  const wLay = windLayout(native.grid.width, native.grid.height, 16, 1);
+
+  const putShard = (key: string, chunks: Uint8Array[]) => {
+    const total = chunks.reduce((s, c) => s + c.length, 0);
+    const buf = new Uint8Array(total);
+    const idxBuf = new Uint8Array(chunks.length * 32);
+    let off = 0;
+    chunks.forEach((c, i) => {
+      buf.set(c, off);
+      off += c.length;
+      idxBuf.set(createHash('sha256').update(c).digest(), i * 32);
+    });
+    const idxKey = key.replace(/\.bin$/, '.idx');
+    f.objects.set(key, buf);
+    f.objects.set(idxKey, idxBuf);
+    f.shardSha.set(key, sha(buf));
+    f.shardSha.set(idxKey, sha(idxBuf));
+    return [{ sha256: sha(buf), bytes: buf.length, indexSha256: sha(idxBuf), count: chunks.length }];
+  };
+
+  const frameRefs = mapFrames.map(fr => {
+    const dir = `${prefix}/map-data/${fr.id}`;
+    const windShards = putShard(`${dir}/wind-0.bin`, Array.from({ length: wLay.count }, () => new Uint8Array(wLay.chunkBytes)));
+    const fineCount = Math.ceil(fine.grid.width / 64) * Math.ceil(fine.grid.height / 64);
+    const fineShards = putShard(`${dir}/fine-0.bin`, Array.from({ length: fineCount }, () => new Uint8Array(64 * 64 * WIND_FINE_CELL_BYTES)));
+
+    const lift = lStrides.map(stride => {
+      const lay = liftOverviewLayout(fine.grid, stride);
+      const chunks = Array.from({ length: lay.total }, () => {
+        const raw = new Uint8Array(32 * 32 * LIFT_OVERVIEW_CELL_BYTES), v = new DataView(raw.buffer);
+        for (let i = 0; i < 1024; i++) {
+          const p = i * LIFT_OVERVIEW_CELL_BYTES;
+          v.setUint16(p, encodeLift(2700), true);
+          v.setUint16(p + 2, encodeLift(2100), true);
+          v.setUint8(p + 4, STATUS_VALID);
+          v.setUint8(p + 5, STATUS_VALID);
+        }
+        return toBytePlanes(raw, LIFT_OVERVIEW_CELL_BYTES);
+      });
+      return { stride, shards: putShard(`${dir}/lift-${stride}-0.bin`, chunks) };
+    });
+
+    const overview = oStrides.map(stride => {
+      const lay = windOverviewLayout(native.grid, stride, 6);
+      const u = new Float32Array(1024).fill(5.5), v = new Float32Array(1024).fill(0.5), st = new Uint8Array(1024).fill(STATUS_VALID);
+      const modeChunk = encodeOverviewMode(u, v, st);
+      const chunks = Array.from({ length: lay.tiles * WIND_OVERVIEW_MODES }, () => modeChunk);
+      return { stride, shards: putShard(`${dir}/overview-${stride}-0.bin`, chunks) };
+    });
+
+    const makeField = (layer: string, scale: number, offset: number, val: number) => {
+      const stored = Math.round(val * scale) + offset;
+      const chunks = Array.from({ length: fChunkTotal }, () => {
+        const raw = new Uint8Array(FIELD_CHUNK_BYTES), dv = new DataView(raw.buffer);
+        for (let i = 0; i < FIELD_TILE_SIZE ** 2; i++) {
+          dv.setUint16(i * FIELD_CELL_BYTES, stored, true);
+          dv.setUint8(i * FIELD_CELL_BYTES + 2, STATUS_VALID);
+        }
+        return toBytePlanes(raw, FIELD_CELL_BYTES);
+      });
+      return {
+        layer, scale, offset,
+        levels: fLevels,
+        shards: putShard(`${dir}/${fieldKind(layer)}-0.bin`, chunks)
+      };
+    };
+
+    const fields = [
+      makeField(OVERVIEW_TERRAIN_FIELD, OVERVIEW_TERRAIN_ENCODING.scale, OVERVIEW_TERRAIN_ENCODING.offset, 600),
+      makeField('thermal-velocity', FIELD_ENCODINGS['thermal-velocity']!.scale, FIELD_ENCODINGS['thermal-velocity']!.offset, 2.4),
+      makeField('surface-lcl-msl', FIELD_ENCODINGS['surface-lcl-msl']!.scale, FIELD_ENCODINGS['surface-lcl-msl']!.offset, 2900),
+      makeField('star-rating', FIELD_ENCODINGS['star-rating']!.scale, FIELD_ENCODINGS['star-rating']!.offset, 4.5),
+      makeField('precip-rate', FIELD_ENCODINGS['precip-rate']!.scale, FIELD_ENCODINGS['precip-rate']!.offset, 0),
+      makeField('wind-gust-10m', FIELD_ENCODINGS['wind-gust-10m']!.scale, FIELD_ENCODINGS['wind-gust-10m']!.offset, 7),
+      makeField('cape-jkg', FIELD_ENCODINGS['cape-jkg']!.scale, FIELD_ENCODINGS['cape-jkg']!.offset, 450)
+    ];
+
+    const descBytes = encJson({ version: 6, frame: fr.id, levels: 1, tileSize: 16, fineTileSize: 64, wind: windShards, fine: fineShards, overview, lift, fields });
+    f.objects.set(`${dir}.json`, descBytes);
+    f.shardSha.set(`${dir}.json`, sha(descBytes));
+    return { id: fr.id, sha256: sha(descBytes), bytes: descBytes.length };
+  });
+
+  const rootBytes = encJson({ version: 1, model: f.manifest.model, buildId: f.buildId, frames: frameRefs });
+  const mapDataRef = { sha256: sha(rootBytes), bytes: rootBytes.length };
+  f.objects.set(`${prefix}/map-data.json`, rootBytes);
+  f.shardSha.set(`${prefix}/map-data.json`, mapDataRef.sha256);
+  const ptrKey = `catalog/${f.manifest.model}/latest.json`;
+  const ptr = JSON.parse(new TextDecoder().decode(f.objects.get(ptrKey)!)) as { retained: Array<Record<string, unknown>> };
+  ptr.retained[0]!.mapData = mapDataRef;
+  const ptrBytes = encJson(ptr);
+  f.objects.set(ptrKey, ptrBytes);
+  f.shardSha.set(ptrKey, sha(ptrBytes));
+  return { f, mapDataRef };
+}
+
+describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', () => {
+  it('builds a 4-polar XC file, serves verified overview tiles with ETag caching, and handles missing/invalid states', async () => {
+    const { f, mapDataRef } = makeFixtureWithMapData();
+    const store: Store = {
+      get: async (key, range) => {
+        const b = f.objects.get(key);
+        return b ? { bytes: range ? b.subarray(range.offset, range.offset + range.length) : b, etag: sha(b) } : null;
+      },
+      head: async key => f.objects.has(key) ? { size: f.objects.get(key)!.length, etag: sha(f.objects.get(key)!) } : null
+    };
+
+    const xcOffsets: number[] = [];
+    const bucket = {
+      get: async (key: string, opts?: { range?: Range }) => {
+        if (key.startsWith('xc/')) xcOffsets.push(opts?.range?.offset ?? 0);
+        const whole = f.objects.get(key);
+        if (!whole) return null;
+        const part = opts?.range ? whole.slice(opts.range.offset, opts.range.offset + opts.range.length) : whole;
+        return { size: whole.length, ...(opts?.range ? { range: opts.range } : {}), customMetadata: { sha256: f.shardSha.get(key) }, body: new Blob([part as Uint8Array<ArrayBuffer>]).stream() };
+      },
+      head: async (key: string) => f.objects.has(key) ? { size: f.objects.get(key)!.length } : null
+    };
+    const env = workerEnv(bucket, { NUMERIC_RATE_LIMITER: limiter(), SAMPLE_RATE_LIMITER: limiter() });
+    const req = (path: string, headers?: HeadersInit) => fetchApi(f.app, path, env, headers ? { init: { headers } } : undefined);
+    const runPath = `/v1/models/${f.manifest.model}/runs/${f.buildId}`;
+
+    // Before XC file is written: 404 xc-not-ready
+    const before = await req(`${runPath}/xc/0/0/0`);
+    expect(before.status).toBe(404);
+    expect((await before.json() as { title: string }).title).toBe('xc-not-ready');
+
+    // Invalid tile addresses: 400 invalid-tile
+    expect((await req(`${runPath}/xc/0/1/0`)).status).toBe(400);
+    expect((await req(`${runPath}/xc/4/0/0`)).status).toBe(400);
+    expect((await req(`${runPath}/xc/5/32/0`)).status).toBe(400);
+
+    // Advance past 60s absent-cache TTL and write the real 4-polar XC file
+    vi.setSystemTime(NOW + 61_000);
+    const built = await buildXcFile(store, f.manifest, mapDataRef);
+    expect(built.tiles).toBeGreaterThanOrEqual(1);
+    f.objects.set(xcFileKey(f.manifest.model, f.buildId), built.bytes);
+
+    xcOffsets.length = 0;
+    const pinned = { manifest: f.manifest, publication: f.manifest, expiresAtMs: Date.parse(f.manifest.expiresAt) } as unknown as PinnedBuild;
+    const tile = await fetchXcTile({
+      baseUrl: 'https://api.test',
+      now: () => Date.now(),
+      fetchImpl: (input, init) => fetchApi(f.app, new URL(String(input)).pathname, env, { init })
+    }, pinned, { z: XC_OVERVIEW_ZOOM, x: 0, y: 0 });
+
+    expect(tile.polars).toEqual(XC_POLARS);
+    expect(tile.activeFrames.length).toBeGreaterThan(0);
+    // Hang glider (polar 3) achieves higher open distance than Club PG (polar 0) in positive thermals + wind
+    const maxClub = Math.max(...Array.from(tile.openCodes[0]!, decodeXcKm));
+    const maxHg = Math.max(...Array.from(tile.openCodes[3]!, decodeXcKm));
+    expect(maxClub).toBeGreaterThan(20);
+    expect(maxHg).toBeGreaterThan(maxClub);
+    // Index read (offset 0) + 1 tile range read = 2 R2 reads on cold fetch
+    expect(xcOffsets).toHaveLength(2);
+
+    // ETag revalidation returns 304
+    const rawRes = await req(`${runPath}/xc/0/0/0`);
+    expect(rawRes.status).toBe(200);
+    const etag = rawRes.headers.get('etag')!;
+    expect(etag).toBeTruthy();
+    const notMod = await req(`${runPath}/xc/0/0/0`, { 'if-none-match': etag });
+    expect(notMod.status).toBe(304);
+
+    // Uncovered z5 detail tile returns 404 no-xc using cached index (0 extra index reads!)
+    const prevReads = xcOffsets.length;
+    const miss = await req(`${runPath}/xc/5/31/31`);
+    expect(miss.status).toBe(404);
+    expect((await miss.json() as { title: string }).title).toBe('no-xc');
+    expect(xcOffsets.length).toBe(prevReads);
+
+    // Tampered tile bytes trigger 503 publication-invalid when bypassing response cache
+    const corrupted = built.bytes.slice();
+    corrupted[corrupted.length - 1] ^= 0xff;
+    f.objects.set(xcFileKey(f.manifest.model, f.buildId), corrupted);
+    const uncachedEnv = workerEnv({ ...bucket }, { NUMERIC_RATE_LIMITER: limiter(), SAMPLE_RATE_LIMITER: limiter(), AV_RESPONSE_CACHE: 'off' });
+    const badRes = await fetchApi(f.app, `${runPath}/xc/0/0/0`, uncachedEnv);
+    expect(badRes.status).toBe(503);
+  });
+
+  it('serves camera-invariant GET /route-estimate with valid turnpoints and parameter validation', async () => {
+    const { f } = makeFixtureWithMapData();
+    const bucket = {
+      get: async (key: string, opts?: { range?: Range }) => {
+        const whole = f.objects.get(key);
+        if (!whole) return null;
+        const part = opts?.range ? whole.slice(opts.range.offset, opts.range.offset + opts.range.length) : whole;
+        return { size: whole.length, ...(opts?.range ? { range: opts.range } : {}), customMetadata: { sha256: f.shardSha.get(key) }, body: new Blob([part as Uint8Array<ArrayBuffer>]).stream() };
+      },
+      head: async (key: string) => f.objects.has(key) ? { size: f.objects.get(key)!.length } : null
+    };
+    const env = workerEnv(bucket, { NUMERIC_RATE_LIMITER: limiter(), SAMPLE_RATE_LIMITER: limiter() });
+    const pinned = { manifest: f.manifest, publication: f.manifest, expiresAtMs: Date.parse(f.manifest.expiresAt) } as unknown as PinnedBuild;
+
+    const est = await fetchRouteEstimate({
+      baseUrl: 'https://api.test',
+      now: () => Date.now(),
+      fetchImpl: (input, init) => {
+        const u = new URL(String(input));
+        return fetchApi(f.app, `${u.pathname}${u.search}`, env, { init });
+      }
+    }, pinned, { lat: 9, lon: 0, polar: 'hang-glider', name: 'Test Launch' });
+
+    expect(est.model).toBe(f.manifest.model);
+    expect(est.buildId).toBe(f.buildId);
+    expect(est.polar).toBe('hang-glider');
+    expect(est.origin.name).toBe('Test Launch');
+    expect(est.routes.length).toBeGreaterThan(0);
+    expect(est.summary.maxOpenKm).toBeGreaterThan(15);
+    // Point route-estimate responses never opt into edge front caching
+    const rawEst = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0&polar=hang-glider`, env);
+    expect(rawEst.status).toBe(200);
+    expect(rawEst.headers.get('cloudflare-cdn-cache-control')).toBe('no-store');
+
+    // Out-of-horizon ISO date is rejected with 400
+    const outOfHorizon = await fetchApi(
+      f.app,
+      `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0&time=2028-02-01T12:00:00.000Z`,
+      env
+    );
+    expect(outOfHorizon.status).toBe(400);
+
+    const bad = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=999&lon=0`, env);
+    expect(bad.status).toBe(400);
+
+    // Empty `?time=` and V8 parenthesized-comment timestamps are rejected with 400
+    expect((await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0&time=`, env)).status).toBe(400);
+    expect((await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0&time=2026-03-30T12:00:00Z%20(buster)`, env)).status).toBe(400);
+
+    // Antimeridian `lon=180` and `lon=-180` select the identical local solar day
+    const antiPos = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=180`, env);
+    const antiNeg = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=-180`, env);
+    expect(antiPos.status).toBe(200);
+    expect(antiNeg.status).toBe(200);
+    expect((await antiPos.json() as { localSolarDate: string }).localSolarDate)
+      .toBe((await antiNeg.json() as { localSolarDate: string }).localSolarDate);
+
+    // Cache API canonicalization coalesces `?name=` and `?polar=pg-sport&speed=...` vs `?speed=39` without extra R2 reads
+    let r2Gets = 0;
+    const countingBucket = {
+      get: async (key: string, opts?: { range?: Range }) => {
+        r2Gets++;
+        return bucket.get(key, opts);
+      },
+      head: bucket.head
+    };
+    const memCache = new MemoryCache();
+    vi.stubGlobal('caches', { default: memCache });
+    try {
+      const cachedEnv = workerEnv(countingBucket, { NUMERIC_RATE_LIMITER: limiter(), SAMPLE_RATE_LIMITER: limiter() });
+      const c1 = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0&polar=pg-sport&speed=20&name=LaunchOne`, cachedEnv);
+      expect(c1.status).toBe(200);
+      expect((await c1.json() as { origin: { name?: string } }).origin.name).toBe('LaunchOne');
+      expect(memCache.puts).toBe(1);
+      const readsAfterFirst = r2Gets;
+      const c2 = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0&speed=39&name=LaunchTwo`, cachedEnv);
+      expect(c2.status).toBe(200);
+      expect((await c2.json() as { origin: { name?: string } }).origin.name).toBe('LaunchTwo');
+      expect(r2Gets).toBe(readsAfterFirst);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    // Partial-range corruption without updating .idx digest is rejected during archive XC publication:
+    // Use a 128x64 native grid so `fieldStrides` has `[1, 2]` (3 chunks total), forcing `buildXcFile` to read
+    // partial 2-chunk `stride = 1` slices (`whole === false`) and genuinely execute `.idx` chunk SHA-256 verification.
+    const multi = makeFixtureWithMapData({ nativeWidth: 128, nativeHeight: 64 });
+    const gustKey = [...multi.f.objects.keys()].find(k => k.endsWith('/field-wind-gust-10m-0.bin'))!;
+    let partialGustReads = 0;
+    const partialOnlyStore: Store = {
+      get: async (key, range) => {
+        const b = multi.f.objects.get(key);
+        if (!b) return null;
+        if (key === gustKey) {
+          if (!range || (range.offset === 0 && range.length === b.byteLength)) {
+            throw new Error('expected partial range read on multi-level gust shard');
+          }
+          partialGustReads++;
+        }
+        return { bytes: range ? b.subarray(range.offset, range.offset + range.length) : b, etag: sha(b) };
+      },
+      head: async key => multi.f.objects.has(key) ? { size: multi.f.objects.get(key)!.length, etag: sha(multi.f.objects.get(key)!) } : null
+    };
+    const untampered = await buildXcFile(partialOnlyStore, multi.f.manifest, multi.mapDataRef);
+    expect(untampered.tiles).toBeGreaterThanOrEqual(1);
+    expect(partialGustReads).toBeGreaterThan(0);
+
+    const tampered = multi.f.objects.get(gustKey)!.slice();
+    tampered[0] ^= 0xff;
+    multi.f.objects.set(gustKey, tampered);
+    await expect(buildXcFile(partialOnlyStore, multi.f.manifest, multi.mapDataRef)).rejects.toThrow(/Map-data chunk digest mismatch/);
+  });
+});

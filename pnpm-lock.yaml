@@ -166,6 +166,9 @@ importers:
       '@av/forecast':
         specifier: workspace:*
         version: link:../../packages/forecast
+      '@av/xc':
+        specifier: workspace:*
+        version: link:../../packages/xc
       fresh:
         specifier: 2.0.0
         version: 2.0.0
@@ -212,6 +215,12 @@ importers:
       '@av/soaring':
         specifier: workspace:*
         version: link:../../packages/soaring
+      '@av/solar':
+        specifier: workspace:*
+        version: link:../../packages/solar
+      '@av/xc':
+        specifier: workspace:*
+        version: link:../../packages/xc
       '@aws-sdk/client-s3':
         specifier: 3.1160.0
         version: 3.1160.0
@@ -637,6 +646,18 @@ importers:
       '@types/d3-contour':
         specifier: 3.0.6
         version: 3.0.6
+
+  packages/xc:
+    dependencies:
+      '@av/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@av/soaring':
+        specifier: workspace:*
+        version: link:../soaring
+      '@av/solar':
+        specifier: workspace:*
+        version: link:../solar
 
 packages:
 

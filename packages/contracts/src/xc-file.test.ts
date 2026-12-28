@@ -1,0 +1,87 @@
+import { createHash } from 'node:crypto';
+import { deflateRawSync } from 'node:zlib';
+import { describe, expect, it } from 'vitest';
+import {
+  decodeXcBearing, decodeXcKm, decodeXcTile, encodeXcBearing, encodeXcFile, encodeXcKm, encodeXcTile, parseXcFile,
+  XC_CELL_COVERED, XC_CELL_LAND, XC_DETAIL_ZOOM, XC_FRAME_DAYLIGHT,
+  XC_FRAME_HAZARD, XC_FRAME_UNAVAILABLE, XC_OVERVIEW_ZOOM, XC_POLARS, xcFileKey, xcTileAddr, xcTileBounds, type XcTile
+} from './xc-file.ts';
+
+const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
+
+describe('xc-file binary contract', () => {
+  it('roundtrips piecewise uint8 km and per-wing bearing encodings', () => {
+    expect(encodeXcKm(0)).toBe(0);
+    expect(decodeXcKm(encodeXcKm(47))).toBe(47);
+    expect(decodeXcKm(encodeXcKm(160))).toBe(160);
+    expect(decodeXcKm(encodeXcKm(240))).toBe(240);
+    expect(decodeXcKm(encodeXcKm(540))).toBe(540);
+    expect(decodeXcKm(encodeXcKm(900))).toBe(540);
+    expect(encodeXcBearing(-1)).toBe(0);
+    expect(decodeXcBearing(0)).toBeNull();
+    expect(decodeXcBearing(encodeXcBearing(22.5))).toBe(22.5);
+    expect(decodeXcBearing(encodeXcBearing(315))).toBe(315);
+  });
+
+  it('encodes and decodes a 4-polar XC file with overview + detail tiles, unavailable flags, and per-wing dirCodes', async () => {
+    const columns = 8, rows = 6, cells = columns * rows;
+    const frames = ['f000', 'f001', 'f002', 'f003'];
+    const activeFrames = [1, 2];
+    const slots = activeFrames.length * cells;
+    const cellFlags = new Uint8Array(cells).fill(XC_CELL_COVERED | XC_CELL_LAND);
+    cellFlags[0] = 0; // uncovered sea corner
+    const frameFlags = new Uint8Array(slots).fill(XC_FRAME_DAYLIGHT);
+    frameFlags[3] = XC_FRAME_DAYLIGHT | XC_FRAME_HAZARD;
+    frameFlags[4] = XC_FRAME_DAYLIGHT | XC_FRAME_UNAVAILABLE;
+
+    const openCodes = XC_POLARS.map((_, p) => Uint8Array.from({ length: slots }, (_, i) => encodeXcKm(60 + p * 25 + (i % 17))));
+    // Simulate a wind-blowout cliff: pg-club gets 0 km closed triangle while hang-glider gets 176 km!
+    const closedCodes = XC_POLARS.map((id, p) => Uint8Array.from({ length: slots }, (_, i) =>
+      id === 'pg-club' ? 0 : encodeXcKm(80 + p * 32 + (i % 11))
+    ));
+    const dirCodes = XC_POLARS.map(id => new Uint8Array(slots).fill(encodeXcBearing(id === 'hang-glider' ? 315 : 22.5)));
+
+    const ovRaw = encodeXcTile({
+      model: 'gfs', buildId: '20261227T060000Z-test', z: XC_OVERVIEW_ZOOM, x: 0, y: 0,
+      bounds: [-180, -55, 180, 65], columns, rows, frames, activeFrames, polars: XC_POLARS,
+      detailTiles: [(16 << 8) | 11], cellFlags, frameFlags, openCodes, closedCodes, dirCodes
+    } satisfies XcTile);
+    const detRaw = encodeXcTile({
+      model: 'gfs', buildId: '20261227T060000Z-test', z: XC_DETAIL_ZOOM, x: 16, y: 11,
+      bounds: xcTileBounds(XC_DETAIL_ZOOM, 16, 11), columns, rows, frames, activeFrames, polars: XC_POLARS,
+      cellFlags, frameFlags, openCodes, closedCodes, dirCodes
+    } satisfies XcTile);
+
+    const ovStored = deflateRawSync(ovRaw, { level: 6 });
+    const detStored = deflateRawSync(detRaw, { level: 6 });
+    const file = encodeXcFile(
+      { model: 'gfs', buildId: '20261227T060000Z-test', frames, polars: XC_POLARS },
+      [
+        { z: XC_OVERVIEW_ZOOM, x: 0, y: 0, bytes: ovStored, sha256: sha(ovStored) },
+        { z: XC_DETAIL_ZOOM, x: 16, y: 11, bytes: detStored, sha256: sha(detStored) }
+      ]
+    );
+
+    expect(xcFileKey('gfs', '20261227T060000Z-test')).toBe('xc/v1/gfs/20261227T060000Z-test.bin');
+    // Verify both fresh Uint8Array and Node Buffer views with non-zero byteOffset (`Buffer.prototype.slice` shares buffer)
+    const offsetBuffer = Buffer.concat([Buffer.alloc(17), Buffer.from(file)]).subarray(17);
+    const index = parseXcFile(offsetBuffer);
+    expect(index.header.polars).toEqual(XC_POLARS);
+    expect(index.tile(0, 0, 0)).toBeDefined();
+    expect(index.tile(5, 16, 11)).toBeDefined();
+    expect(index.tile(5, 1, 1)).toBeUndefined();
+
+    const row = index.tile(0, 0, 0)!;
+    const decoded = await decodeXcTile(file.subarray(row.offset, row.offset + row.bytes));
+    expect(decoded.detailTiles).toEqual([(16 << 8) | 11]);
+    expect([...decoded.openCodes[0]!]).toEqual([...openCodes[0]!]);
+    expect([...decoded.openCodes[3]!]).toEqual([...openCodes[3]!]);
+    expect([...decoded.closedCodes[0]!]).toEqual([...closedCodes[0]!]);
+    expect([...decoded.closedCodes[3]!]).toEqual([...closedCodes[3]!]);
+    expect(xcTileAddr(46.41, 8.13, XC_DETAIL_ZOOM)).toBe((16 << 8) | 11);
+  });
+
+  it('rejects corrupt magic and truncated indexes', () => {
+    expect(() => parseXcFile(new Uint8Array(16))).toThrow('Not an XC file');
+  });
+});

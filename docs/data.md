@@ -114,6 +114,7 @@ and updates `catalog/{model}/latest.json`. See
 | [Series copy](operations.md#series-copy) | `series/v1/{model}/{buildId}/` | `version: 1` | Multi-hour chunks and final `index.json` in [wind-series.ts](../packages/contracts/src/wind-series.ts) |
 | [Launch file](operations.md#launch-file) | `launches/v1/{model}/{buildId}.bin` | `ALW1` | What a launch list reads of the point forecast, for every named launch, deflated by zoom 8 tile; [launch-file.ts](../packages/contracts/src/launch-file.ts) |
 | [Launch history](operations.md#launch-file) | `history/v1/{model}/{buildId}.{bin,json.gz}` | `ALW1`, manifest `version: 5` | Production launch files kept past their build, each with its manifest, written last; [launch-file.ts](../scripts/launch-file.ts) |
+| [XC file](operations.md#xc-file) | `xc/v1/{model}/{buildId}.bin` | `AXC1` | Precomputed 4-polar Open and Closed-circuit XC reach across daylight map frames, deflated by `0/0/0` overview and `z5` detail tiles; [xc-file.ts](../packages/contracts/src/xc-file.ts) |
 
 ### Historical archive format (`windy-av-archive`)
 

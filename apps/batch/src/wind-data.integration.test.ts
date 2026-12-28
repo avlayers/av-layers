@@ -8,8 +8,8 @@ import { getForecastProvider } from './providers.js';
 import { wholeDomainPlan, loadBundledFineCoverage, acquisitionSupport, nativeSparseMask } from './whole-domain/coverage.js';
 import { admitWholeDomain, MAX_PACKED_COLUMN_BYTES, forecastShardGroups, wholeDomainCapacityInput } from './whole-domain/capacity.js';
 import { planWholeDomainGrid, sparseCoverageFromDense, sparseCoverageLookup, type ManifestV5, type RegularLatLonGrid, type SparseCoverage } from '@av/contracts';
-import { decodeLift, decodeTileMask, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FINE_CELL, fromBytePlanes, LIFT_OVERVIEW_CELL_BYTES, LIFT_VALUE_OFFSET, liftOverviewLayout, liftOverviewStrides, OVERVIEW_TERRAIN_FIELD,
-  WIND_FINE_CELL_BYTES, WIND_FRAME_VERSION, WIND_LIFT_MODE, WIND_MSL_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, PRECIP_LIGHTNING, PRECIP_STORM, windOverviewLayout, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_SHIFT } from '@av/contracts/wind-data';
+import { decodeLift, decodeTileMask, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FINE_CELL, fromBytePlanes, LIFT_OVERVIEW_CELL_BYTES, LIFT_VALUE_OFFSET, liftOverviewLayout, liftOverviewStrides, OVERVIEW_TERRAIN_CREST_SHIFT, OVERVIEW_TERRAIN_CREST_STEP_M, OVERVIEW_TERRAIN_FIELD,
+  WIND_FINE_CELL_BYTES, WIND_FRAME_VERSION, WIND_LIFT_MODE, WIND_MSL_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, PRECIP_LIGHTNING, PRECIP_STORM, STAR_HAZARD_MISSING, windOverviewLayout, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_SHIFT } from '@av/contracts/wind-data';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CUMULUS } from '@av/contracts/layers';
 import type { NormalizedFrame } from '@av/forecast/inputs';
 import { useTempDirs } from '~tests/temp-dirs.js';
@@ -583,6 +583,8 @@ describe('lift pyramid', () => {
     };
     setTerrain(0, 0, 1000); setTerrain(1, 0, 1400); setTerrain(0, 1, 1600); setTerrain(1, 1, 2000);
     setTerrain(2, 0, 900); setTerrain(3, 0, 900, 0);
+    // Odd fine column fx = 9 (inside native cell nx = 2, center 900 m) holds a 3,500 m sub-cell ridge crest.
+    terrain.elevationM[sparseCoverageLookup(coverage, 9, 0)!.offset] = 3500;
     const writer = writerAt(root, plan, { activeIndices, fineCoverage: coverage }), msl = lift(stored(coverage), 2500);
     await writer.writeFrame(frameOf(activeIndices), 'f1', { msl, agl: msl }, prepare(plan, coverage), terrain);
     const descriptor = await descriptorAt(root);
@@ -591,6 +593,8 @@ describe('lift pyramid', () => {
     const at = fieldAt(await fieldShard(root, OVERVIEW_TERRAIN_FIELD));
     expect(at(0, 0, 0)).toEqual({ stored: 1000 + LIFT_VALUE_OFFSET, status: STATUS_VALID });
     expect(at(0, 1, 1)).toEqual({ stored: 2000 + LIFT_VALUE_OFFSET, status: STATUS_VALID });
+    const expectedCrestSteps = Math.ceil((3500 - 900) / OVERVIEW_TERRAIN_CREST_STEP_M);
+    expect(at(0, 2, 0)).toEqual({ stored: 900 + LIFT_VALUE_OFFSET, status: STATUS_VALID | (expectedCrestSteps << OVERVIEW_TERRAIN_CREST_SHIFT) });
     expect(at(0, 3, 0)).toEqual({ stored: 0, status: STATUS_UNAVAILABLE });
     expect(at(0, 5, 0)).toEqual({ stored: 0, status: STATUS_OUTSIDE });
     // Also verify stride-2 mean aggregation on a larger grid where stride 2 is published.
@@ -621,6 +625,31 @@ describe('lift pyramid', () => {
     // Stride 4 (chunk 6) spans 16 cells: one hazard rounds to 1/15 and the second-best is 4 under 5; a lone 4.5 gives way to 2.
     expect(at(6, 1, 0)).toEqual({ stored: 80, flags: STATUS_VALID | (1 << 2) });
     expect(at(6, 2, 0)).toEqual({ stored: 40, flags: STATUS_VALID });
+  });
+
+  it('propagates STAR_HAZARD_MISSING across star-rating pyramid levels for hazard-data-missing factor 12 and missing-check bits without flagging storm factor 14', async () => {
+    const root = await temp.dir('av-star-missing-reason-'), plan = pyramidPlan(200), { native, fine } = plan;
+    const coverage = dense(fine.width, fine.height, (x, y) => x < 128 && y < 64), nativeCoverage = dense(native.width, native.height, () => true);
+    const nativeStored = nativeCoverage.offsets[nativeCoverage.offsets.length - 1]!, activeIndices = indices(native.width * native.height);
+    const stars = { ...lift(nativeStored, 2.5), coverage: nativeCoverage };
+    const reason = { ...lift(nativeStored, 0), coverage: nativeCoverage };
+    // Factor 12 = 'hazard-data-missing'; factor 3 = 'climb' with STAR_CHECK_WIND_PROFILE_MISSING (8 << 8); factor 14 = 'storm' (must stay 0).
+    reason.values[sparseCoverageLookup(nativeCoverage, 5, 3)!.offset] = 12;
+    reason.values[sparseCoverageLookup(nativeCoverage, 9, 3)!.offset] = 3 | (8 << 8);
+    reason.values[sparseCoverageLookup(nativeCoverage, 1, 1)!.offset] = 14;
+    const msl = lift(stored(coverage), 1500), writer = writerAt(root, plan, { activeIndices, fineCoverage: coverage });
+    await writer.writeFrame(frameOf(activeIndices), 'f1', { msl, agl: msl }, prepare(plan, coverage, nativeCoverage), terrainOf(fine.width * fine.height), undefined,
+      { 'star-rating': stars, 'star-rating-reason': reason });
+    const at = fieldAt(await fieldShard(root, 'star-rating'));
+    expect(at(0, 5, 3)).toEqual({ stored: 50, status: STATUS_VALID | STAR_HAZARD_MISSING });
+    expect(at(0, 9, 3)).toEqual({ stored: 50, status: STATUS_VALID | STAR_HAZARD_MISSING });
+    expect(at(4, 2, 1).status & STAR_HAZARD_MISSING).toBe(STAR_HAZARD_MISSING);
+    expect(at(4, 4, 1).status & STAR_HAZARD_MISSING).toBe(STAR_HAZARD_MISSING);
+    expect(at(6, 1, 0).status & STAR_HAZARD_MISSING).toBe(STAR_HAZARD_MISSING);
+    expect(at(6, 2, 0).status & STAR_HAZARD_MISSING).toBe(STAR_HAZARD_MISSING);
+    expect(at(0, 1, 1).status & STAR_HAZARD_MISSING).toBe(0);
+    expect(at(0, 0, 0).status & STAR_HAZARD_MISSING).toBe(0);
+    await expectReadBack(root, writer, plan);
   });
 
   it('min-pools Visibility so a localized low-visibility fog pocket survives zoom-out', async () => {

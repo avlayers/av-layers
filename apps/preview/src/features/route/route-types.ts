@@ -1,5 +1,5 @@
 import type { RouteWinds } from './route-winds';
-import type { ApiClient } from '@av/client';
+import type { ApiClient, ForecastRequestHandle, ForecastRequestSpec } from '@av/client';
 import type { Map } from 'maplibre-gl';
 import type { MapChannel } from '../../channels/channel';
 import type { PreviewContext } from '../../app/context';
@@ -14,6 +14,8 @@ export interface RouteHost {
   readonly root: HTMLElement;
   readonly store: PreviewStore;
   readonly api: Pick<ApiClient, 'routePack'> & Partial<Pick<ApiClient, 'latest' | 'run' | 'sample' | 'samples'>>;
+  /** Optional forecast request scheduler for background route-estimate fetches. */
+  readonly request?: (spec: ForecastRequestSpec) => ForecastRequestHandle;
   /** Wind at several heights along the route. */
   readonly winds: RouteWinds;
   /** The launch at a dropped point, or null. */
@@ -61,6 +63,12 @@ export interface RouteBriefing {
   readonly routeAt?: string | null;
   readonly routeSpeed?: number | null;
   readonly routeSpeedMode?: SpeedMode | null;
+  /** Per-leg achieved ground speeds (km/h) for multi-leg ground-schedule routes (`routeLegs=`). */
+  readonly routeLegSpeeds?: readonly number[] | null;
+  /** Stationary thermal climb-out time (s) over launch (`routeDwell=`). */
+  readonly routeLaunchDwellS?: number | null;
+  /** Build id associated with the applied XC route schedule, so run switches evaluate under the new run. */
+  readonly routeScheduleBuildId?: string | null;
 }
 
 export interface RoutePlanner extends MapChannel {

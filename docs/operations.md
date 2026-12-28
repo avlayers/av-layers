@@ -187,6 +187,18 @@ the next job run, the `.bin`. History
 answers are cached to the end of the UTC hour, so a withdrawn run stops being
 served within the hour.
 
+### XC file
+
+`forecast-series.yml` also writes `xc/v1/{model}/{buildId}.bin`
+([xc-file.ts](../packages/contracts/src/xc-file.ts)): whole-domain Open and
+Closed-circuit XC reach across daylight map frames and the four canonical wing
+polars (`pg-club`, `pg-sport`, `pg-comp`, `hang-glider`), served by
+`GET .../xc/{z}/{x}/{y}` (`0/0/0` overview and `5/{x}/{y}` detail tiles). The
+job skips builds that already have their file and deletes files of builds the
+pointer no longer retains. Until the file lands, the route answers 404
+`xc-not-ready`. Re-run via `forecast-series.yml` dispatch above if a run is
+missed; delete `xc/v1/{model}/` after retiring a model.
+
 ### Lift map delivery
 
 Lift uses numeric `map-data` on the GPU. On a shader failure

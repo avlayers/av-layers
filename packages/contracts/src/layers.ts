@@ -313,3 +313,10 @@ export function validateSampleCell(view: DataView, offset: number, spec: LayerSp
   if (active !== undefined && (status === STATUS_OUTSIDE) === active) throw new Error(`Sample coverage mismatch in ${key}`);
 }
 
+export const XC_POLARS = ['pg-club', 'pg-sport', 'pg-comp', 'hang-glider'] as const;
+export type XcPolarId = (typeof XC_POLARS)[number];
+export const XC_ROUTE_MODES = ['fai', 'flat', 'oar', 'open'] as const;
+export type XcRouteMode = (typeof XC_ROUTE_MODES)[number];
+export type XcShapeMode = 'open' | 'triangle';
+export type XcWindowMode = 'hour' | 'day';
+

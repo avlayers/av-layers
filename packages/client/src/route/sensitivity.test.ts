@@ -61,6 +61,21 @@ describe('route sensitivity & ground-average speed', () => {
     expect(d60!.available && d60.startMs).toBe(profile.startMs + 60 * MINUTE);
     expect(slower!.available && slower.startMs).toBe(profile.startMs);
     expect(slower!.available && d30!.available && slower.arrivalMs > profile.startMs + 1.1 * HOUR).toBe(true);
+
+    const withDwell = evaluateSensitivity(forecast, departureBuild, makeProfile({
+      speedMode: 'ground',
+      scheduledLegSpeedsMps: [30 / 3.6],
+      launchDwellMs: 30 * MINUTE
+    }), frames);
+    const noDwell = evaluateSensitivity(forecast, departureBuild, makeProfile({
+      speedMode: 'ground',
+      scheduledLegSpeedsMps: [30 / 3.6]
+    }), frames);
+    for (let i = 0; i < withDwell.length; i++) {
+      const a = withDwell[i]!, b = noDwell[i]!;
+      expect(a.available && b.available).toBe(true);
+      if (a.available && b.available) expect(a.arrivalMs - b.arrivalMs).toBeCloseTo(30 * MINUTE, -1);
+    }
   });
 
   it('uses the frame that opened a storm span at a half-hour boundary', () => {

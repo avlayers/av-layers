@@ -187,7 +187,8 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
  */
 export function KeySheet({ store, commands, overlay, onClose }: Props & { readonly overlay?: 'clouds' | 'rain' }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, channel = overlay && WEATHER_CHANNELS[overlay];
-  const activeField = fieldButton(intent.ridge ? 'ridge' : intent.requestedLayer ?? 'lift');
+  const special = intent.ridge ? 'ridge' : intent.xcDistance ? 'xc-distance' : null;
+  const activeField = fieldButton(special ?? intent.requestedLayer ?? 'lift');
   const title = channel ? channel.title ?? channel.shortLabel : activeField.title;
   const precluded = overlay === 'clouds' && cloudsPrecluded(intent);
   const on = overlay === 'clouds' ? intent.cloudsVisible && !precluded : intent.rainVisible;
@@ -198,7 +199,7 @@ export function KeySheet({ store, commands, overlay, onClose }: Props & { readon
         {!overlay && intent.ridge ? switchRow('toggle-ridge-hatches', 'Hazard hatching', null, intent.ridgeHatches, null, () => commands.setRidgeHatches(!intent.ridgeHatches)) : null}
         <LayerKey store={store} commands={commands} overlay={overlay} note={idle} />
         {channel ? switchRow(`key-${channel.id}`, channel.shortLabel, channel.glyph, on, idle, () => commands.toggleWeatherLayer(overlay))
-          : !intent.ridge && fieldOf(intent.requestedLayer ?? null) === 'bl-convergence' ? switchRow('toggle-all-motion', 'Terrain and wave', null, intent.terrainWave,
+          : !special && fieldOf(intent.requestedLayer ?? null) === 'bl-convergence' ? switchRow('toggle-all-motion', 'Terrain and wave', null, intent.terrainWave,
             forecast.layers.some(option => option.id === ALL_MOTION_LAYER) ? null : NO_ALL_MOTION, () => commands.setTerrainWave(!intent.terrainWave), commands.hint) : null}
       </div>
     </Sheet>
@@ -235,7 +236,7 @@ export function SettingsSheet({ store, commands, versions, onClose, onHelp }: Pr
       <button id="settings-help" type="button" class="more-row" aria-haspopup="dialog" onClick={onHelp}>{rowLabel('Help', 'info')}</button>
       {versions[1] ? seg('Version', 'Version', versions.map(({ name, path }) => [undefined, name, name === 'v1', () => location.assign(path + location.search)])) : null}
       <details class="more-about" onToggle={event => {
-        const details = event.currentTarget as HTMLDetailsElement;
+        const details = event.currentTarget;
         if (!details.open) return;
         // Its rows grow below the scrolled sheet: bring them into view once drawn.
         const reveal = () => requestAnimationFrame(() => details.scrollIntoView({ block: 'nearest' }));

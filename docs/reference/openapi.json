@@ -1736,6 +1736,301 @@
         ],
         "type": "object"
       },
+      "RouteEstimateResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "buildId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "localSolarDate": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "origin": {
+            "additionalProperties": false,
+            "properties": {
+              "groundM": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "lat": {
+                "maximum": 90,
+                "minimum": -90,
+                "type": "number"
+              },
+              "lon": {
+                "maximum": 180,
+                "minimum": -180,
+                "type": "number"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "lat",
+              "lon",
+              "groundM"
+            ],
+            "type": "object"
+          },
+          "polar": {
+            "enum": [
+              "pg-club",
+              "pg-sport",
+              "pg-comp",
+              "hang-glider"
+            ],
+            "type": "string"
+          },
+          "routes": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "arrivalTime": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "averageSpeedKmh": {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "closed": {
+                  "type": "boolean"
+                },
+                "cruxClearanceM": {
+                  "type": "number"
+                },
+                "distanceKm": {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "domainClipped": {
+                  "type": "boolean"
+                },
+                "durationMinutes": {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "launchDwellSeconds": {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "legShares": {
+                  "items": {
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "legSpeedsKmh": {
+                  "items": {
+                    "exclusiveMinimum": 0,
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "meanClimbMps": {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "mode": {
+                  "enum": [
+                    "fai",
+                    "flat",
+                    "oar",
+                    "open"
+                  ],
+                  "type": "string"
+                },
+                "robustLate30m": {
+                  "type": "boolean"
+                },
+                "startFrame": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "startTime": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "turnpoints": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "groundM": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "lat": {
+                        "maximum": 90,
+                        "minimum": -90,
+                        "type": "number"
+                      },
+                      "lon": {
+                        "maximum": 180,
+                        "minimum": -180,
+                        "type": "number"
+                      },
+                      "name": {
+                        "maxLength": 128,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "lat",
+                      "lon"
+                    ],
+                    "type": "object"
+                  },
+                  "minItems": 2,
+                  "type": "array"
+                },
+                "xcMultiplier": {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                "xcPoints": {
+                  "minimum": 0,
+                  "type": "number"
+                }
+              },
+              "required": [
+                "mode",
+                "closed",
+                "distanceKm",
+                "xcMultiplier",
+                "xcPoints",
+                "legShares",
+                "startFrame",
+                "startTime",
+                "arrivalTime",
+                "durationMinutes",
+                "averageSpeedKmh",
+                "cruxClearanceM",
+                "meanClimbMps",
+                "robustLate30m",
+                "domainClipped",
+                "turnpoints"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "additionalProperties": false,
+            "properties": {
+              "bestBearingDeg": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "bestStartFrame": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "maxFaiTriangleKm": {
+                "minimum": 0,
+                "type": "number"
+              },
+              "maxFlatTriangleKm": {
+                "minimum": 0,
+                "type": "number"
+              },
+              "maxOpenKm": {
+                "minimum": 0,
+                "type": "number"
+              },
+              "maxOutAndReturnKm": {
+                "minimum": 0,
+                "type": "number"
+              },
+              "recommendedMode": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "fai",
+                      "flat",
+                      "oar",
+                      "open"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unflyableReason": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "hazard",
+                      "unavailable",
+                      "no-lift",
+                      "outside-domain",
+                      "no-daylight"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "maxOpenKm",
+              "maxFaiTriangleKm",
+              "maxFlatTriangleKm",
+              "maxOutAndReturnKm",
+              "recommendedMode",
+              "bestStartFrame",
+              "bestBearingDeg",
+              "unflyableReason"
+            ],
+            "type": "object"
+          },
+          "trimSpeedKmh": {
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "version": {
+            "const": 1,
+            "type": "number"
+          }
+        },
+        "required": [
+          "version",
+          "model",
+          "buildId",
+          "origin",
+          "localSolarDate",
+          "trimSpeedKmh",
+          "summary",
+          "routes"
+        ],
+        "type": "object"
+      },
       "WindFrameDescriptor": {
         "additionalProperties": false,
         "properties": {
@@ -4780,6 +5075,174 @@
         }
       }
     },
+    "/v1/models/{model}/runs/{buildId}/route-estimate": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "buildId",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lat",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lon",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "time",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "enum": [
+                "auto",
+                "fai",
+                "flat",
+                "oar",
+                "open"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "polar",
+            "required": false,
+            "schema": {
+              "enum": [
+                "pg-club",
+                "pg-sport",
+                "pg-comp",
+                "hang-glider"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "speed",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "name",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ground",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RouteEstimateResponse"
+                }
+              }
+            },
+            "description": "Estimated achievable XC distances and suggested multi-mode task turnpoints"
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unknown or not-retained resource"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Sample selection or request rate exceeds limits"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected server error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Publication, coverage, archive, rate limiter or serving budget unavailable"
+          }
+        }
+      }
+    },
     "/v1/models/{model}/runs/{buildId}/route-pack": {
       "get": {
         "parameters": [
@@ -6317,6 +6780,128 @@
               }
             },
             "description": "Product unavailable in this retained build"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Sample selection or request rate exceeds limits"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected server error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Publication, coverage, archive, rate limiter or serving budget unavailable"
+          }
+        }
+      }
+    },
+    "/v1/models/{model}/runs/{buildId}/xc/{z}/{x}/{y}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "buildId",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "z",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "x",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "y",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Precomputed 4-polar XC distance tile (`0/0/0` domain overview or `5/{x}/{y}` detail tile) across all daylight frames; layout in `@av/contracts/xc-file`. 404 `xc-not-ready` until the run has its XC file, `no-xc` outside covered tiles"
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unknown or not-retained resource"
           },
           "429": {
             "content": {

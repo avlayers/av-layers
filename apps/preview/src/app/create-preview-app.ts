@@ -52,6 +52,7 @@ import { overlayUiChanged, sameSelection } from './overlay-status';
 import { createPageLifecycle } from './page-lifecycle';
 import { installMapReadout, lazyHazardLookup, type MapReadout } from '../features/lift-map/map-readout';
 import { readRidge, type RidgeDisplay } from '../features/ridge/ridge-readout';
+import type { XcDisplay } from '../features/xc/xc-status';
 import { RIDGE_BUILD, RIDGE_VISIBLE_ZOOM } from '../features/ridge/ridge-release';
 import { createVisibleBounds } from '../features/map/visible-bounds';
 import { installMapReticle, reticleParts, visibleCentre, type MapReticle } from '../features/lift-map/map-reticle';
@@ -234,8 +235,8 @@ export function createPreviewApp(options: {
       clear: () => { if (typeof cloudBase === 'object') cloudBase?.clear(); },
       destroy: () => { if (typeof cloudBase === 'object') cloudBase?.destroy(); }
     } satisfies MapChannel & { follow(): void };
-    // Ridge hides the chosen Field the way the Field switch does.
-    const fieldDrawn = () => ctx.intent().liftVisible && !ctx.intent().ridge;
+    // Ridge and XC distance hide the chosen Field the way the Field switch does.
+    const fieldDrawn = () => ctx.intent().liftVisible && !ctx.intent().ridge && !ctx.intent().xcDistance;
     const clock: PresentationClock = live.clock = new PresentationClock({
       selected: () => { const build = ctx.build(), frame = ctx.selectedFrame(); return build && frame ? { build, frame } : null; },
       fieldLeads: ops.fieldLeads
@@ -302,11 +303,18 @@ export function createPreviewApp(options: {
     // The last model's picture, held while the next one loads, reads nothing: its coverage is not the model shown.
     // The rain's storm level joins the reading, from the rain drawn under the point.
     let ridgeDisplay: RidgeDisplay | null = null;
+    let xcDisplay: XcDisplay | null = null;
     const onRidgeDisplay = (display: RidgeDisplay | null) => { ridgeDisplay = display; refreshReadouts(); };
+    const onXcDisplay = (display: XcDisplay | null) => { xcDisplay = display; refreshReadouts(); };
     const pending = computed(() => view.forecast.value.pendingModel);
     ctx.lifecycle.signal.addEventListener('abort', pending.subscribe(refreshReadouts), { once: true });
     ctx.lifecycle.signal.addEventListener('abort', view.ridgeMps.subscribe(refreshReadouts), { once: true });
     const readField = (lat: number, lon: number) => {
+      if (ctx.intent().xcDistance) {
+        if (!xcDisplay || pending.peek() || ctx.forecast().expired || xcDisplay.build !== ctx.build()
+          || xcDisplay.frame !== ctx.selectedFrame() || xcDisplay.build.expiresAtMs <= Date.now()) return null;
+        return xcDisplay.read(lat, lon);
+      }
       if (!ctx.intent().ridge) return overlay.readAt(lat, lon);
       if (!ridgeDisplay || pending.peek() || ctx.forecast().expired || ridgeDisplay.build.expiresAtMs <= Date.now()
         || ridgeDisplay.frame !== ctx.selectedFrame() || map.getZoom() < RIDGE_VISIBLE_ZOOM) return null;
@@ -377,9 +385,26 @@ export function createPreviewApp(options: {
     ctx.lifecycle.signal.addEventListener('abort', effect(() => {
       if (ridgePin.value && !live.ridge) untracked(ridgeChannel.update);
     }), { once: true });
+    let xcLoading = false;
+    const xcChannel = {
+      update() {
+        if (live.xc) live.xc.update();
+        else if (!xcLoading && ctx.intent().xcDistance) {
+          xcLoading = true;
+          void import('../features/xc/xc-install').then(({ installXcDistance }) => {
+            if (xcLoading && !state.destroyed) live.xc ??= installXcDistance(ctx, markForecastVisible, onXcDisplay);
+          }, () => {
+            if (xcLoading && !state.destroyed) writer.notices({ xcFailed: ctx.intent().xcDistance ? 'failed' : false });
+            xcLoading = false;
+          });
+        }
+      },
+      clear() { xcLoading = false; live.xc?.clear(); },
+      destroy() { live.xc?.destroy(); }
+    } satisfies MapChannel;
     const airspaceChannel = AIRSPACE_TAG ? new AirspaceChannel(map, airspaceFailed => writer.notices({ airspaceFailed })) : null;
     const shownValidTime = () => ctx.build()?.manifest.frames.find(f => f.id === ctx.selectedFrame())?.validTime ?? ctx.intent().requestedTime;
-    live.channels = [new BasemapChannel(map, ctx.intent().theme, { online: () => online.peek(), validTime: shownValidTime }), overlay, convergence, cloudLines, ridgeChannel, live.sky, wind.overlay, readout, ...(sites ? [sites] : []), ...(airspaceChannel ? [airspaceChannel] : [])];
+    live.channels = [new BasemapChannel(map, ctx.intent().theme, { online: () => online.peek(), validTime: shownValidTime }), overlay, convergence, cloudLines, ridgeChannel, xcChannel, live.sky, wind.overlay, readout, ...(sites ? [sites] : []), ...(airspaceChannel ? [airspaceChannel] : [])];
     ops.syncChannels();
     ctx.lifecycle.signal.addEventListener('abort', effect(() => {
       const next = satelliteActive(view.intent.value, online.value);

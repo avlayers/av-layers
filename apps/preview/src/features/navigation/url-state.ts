@@ -95,7 +95,13 @@ export function previewQuery(search: string, offline: boolean) {
   const rawRouteSpeed = finiteParam(params.get('routeSpeed')), departure = params.get('routeAt');
   const routeSpeed = rawRouteSpeed !== null && rawRouteSpeed >= 5 && rawRouteSpeed <= 80 ? rawRouteSpeed : null;
   const route = /^[?-~]{4,400}$/.test(params.get('route') ?? '') ? params.get('route') : null;
-  // Glide is mutually exclusive with route and site; route and site may coexist when inspecting a route turnpoint.
+  const routeModeParam: SpeedMode = params.get('routeMode') === 'ground' ? 'ground' : 'air';
+  const groundRoute = Boolean(route && routeSpeed !== null && routeModeParam === 'ground');
+  const rawLegs = groundRoute ? (params.get('routeLegs') ?? '').split(',').filter(Boolean).map(finiteParam) : [];
+  const routeLegSpeeds = rawLegs.length >= 1 && rawLegs.length <= 12 && rawLegs.every((v): v is number => v !== null && v >= 1.8 && v <= 150)
+    ? rawLegs.map(v => Math.round(v * 100) / 100) : null;
+  const rawDwell = groundRoute ? finiteParam(params.get('routeDwell')) : null;
+  const routeLaunchDwellS = rawDwell !== null && rawDwell > 0 && rawDwell <= 43_200 ? Math.round(rawDwell) : null;
   const site = parseSite(params.get('site'));
   const view = site ? parsePointChartView(params.get('view')) : null;
   const full = Boolean(view && params.get('full') === '1');
@@ -121,6 +127,10 @@ export function previewQuery(search: string, offline: boolean) {
     liftVisible: parseFlag(params.get('field') ?? params.get('lift')),
     ridge: params.get('ridge') === '1',
     ridgeHatches: parseFlag(params.get('hatches')),
+    xcDistance: params.get('xc') === '1',
+    xcShape: (['open', 'triangle'] as const).find(v => v === params.get('xcShape')) ?? null,
+    xcWindow: (['hour', 'day'] as const).find(v => v === params.get('xcWin')) ?? null,
+    xcPolar: (['pg-club', 'pg-sport', 'pg-comp', 'hang-glider'] as const).find(v => v === params.get('xcWing')) ?? null,
     cloudsVisible: parseFlag(params.get('clouds')),
     rainVisible: parseFlag(params.get('rain')),
     isobarsVisible: parseFlag(params.get('isobars')),
@@ -151,7 +161,9 @@ export function previewQuery(search: string, offline: boolean) {
     route,
     routeAt: route && departure && Number.isFinite(Date.parse(departure)) ? new Date(departure).toISOString() : null,
     routeSpeed: route ? routeSpeed : null,
-    routeSpeedMode: route && routeSpeed !== null ? (params.get('routeMode') === 'ground' ? 'ground' : 'air') as SpeedMode : null,
+    routeSpeedMode: route && routeSpeed !== null ? routeModeParam as SpeedMode : null,
+    routeLegSpeeds,
+    routeLaunchDwellS,
     fitRoute: !camera || params.get('routeFit') === '1',
     camera
   };
@@ -172,6 +184,10 @@ export function previewUrl(pathname: string, state: {
   liftVisible?: boolean;
   ridge?: boolean;
   ridgeHatches?: boolean;
+  xcDistance?: boolean;
+  xcShape?: 'open' | 'triangle';
+  xcWindow?: 'hour' | 'day';
+  xcPolar?: 'pg-club' | 'pg-sport' | 'pg-comp' | 'hang-glider';
   cloudsVisible?: boolean;
   rainVisible?: boolean;
   isobarsVisible?: boolean;
@@ -198,48 +214,62 @@ export function previewUrl(pathname: string, state: {
   routeAt?: string | null;
   routeSpeed?: number | null;
   routeSpeedMode?: SpeedMode | null;
+  routeLegSpeeds?: readonly number[] | null;
+  routeLaunchDwellS?: number | null;
   routeFit?: boolean;
 }): string {
   const params = new URLSearchParams({
     model: state.model, ref: state.reference, ...(state.opacity === undefined ? {} : { opacity: String(Math.round(state.opacity * 100) / 100) }),
     lat: state.lat.toFixed(4), lon: state.lon.toFixed(4), z: String(Math.round(state.zoom * 100) / 100)
   });
-  if (state.run) params.set('run', state.run);
-  if (state.layer && !isLiftLayer(state.layer)) params.set('layer', state.layer);
-  if (state.validTime) params.set('t', state.validTime);
-  if (state.theme && state.theme !== DEFAULT_THEME) params.set('theme', state.theme);
-  if (state.liftVisible === false) params.set('field', '0');
-  if (state.ridge) params.set('ridge', '1');
-  // Every overlay flag is written, so a link shows the sender's overlays whatever the reader's own Field sets are.
+  const set = (k: string, v: string | number | false | null | undefined) => {
+    if (v !== false && v != null && v !== '') params.set(k, String(v));
+  };
+  set('run', state.run);
+  set('layer', state.layer && !isLiftLayer(state.layer) && state.layer);
+  set('t', state.validTime);
+  set('theme', state.theme !== DEFAULT_THEME && state.theme);
+  set('field', state.liftVisible === false && '0');
+  set('ridge', state.ridge && '1');
+  if (state.xcDistance && !state.ridge) {
+    set('xc', '1');
+    set('xcShape', state.xcShape ?? 'open');
+    set('xcWin', state.xcWindow ?? 'hour');
+    set('xcWing', state.xcPolar ?? 'pg-sport');
+  }
   const flags = [['clouds', state.cloudsVisible], ['rain', state.rainVisible], ['isobars', state.isobarsVisible], ['convlines', state.convergenceLinesVisible], ['ascent', state.ascentOnly], ['hatches', state.ridgeHatches], ['wind', state.windVisible]] as const;
   for (const [name, value] of flags) if (value !== undefined) params.set(name, value ? '1' : '0');
-  // Written only while on, so no link switches a reader's airspace or satellite off.
-  if (state.airspaceVisible) params.set('airspace', '1');
-  if (state.satelliteVisible) params.set('sat', state.satelliteSeason && state.satelliteSeason !== 'base' ? state.satelliteSeason : '1');
-  if (state.windStyle && state.windStyle !== 'trails') params.set('wstyle', state.windStyle);
-  // Written for ground wind too: a reader's saved height must not move a linked ground view to 1,500 m.
-  if (state.windHeight) params.set('wheight', String(state.windHeight));
+  set('airspace', state.airspaceVisible && '1');
+  set('sat', state.satelliteVisible && (state.satelliteSeason && state.satelliteSeason !== 'base' ? state.satelliteSeason : '1'));
+  set('wstyle', state.windStyle !== 'trails' && state.windStyle);
+  set('wheight', state.windHeight);
   appendLinkedUnits(params, state.units);
-  if (state.route && state.routeAt) params.set('routeAt', state.routeAt);
-  if (state.route && state.routeSpeed != null) {
-    params.set('routeSpeed', String(state.routeSpeed));
-    if (state.routeSpeedMode === 'ground') params.set('routeMode', 'ground');
+  if (state.route) {
+    set('routeAt', state.routeAt);
+    if (state.routeSpeed != null) {
+      set('routeSpeed', state.routeSpeed);
+      if (state.routeSpeedMode === 'ground') {
+        set('routeMode', 'ground');
+        set('routeLegs', state.routeLegSpeeds?.length ? state.routeLegSpeeds.map(v => Math.round(v * 100) / 100).join() : null);
+        set('routeDwell', (state.routeLaunchDwellS ?? 0) > 0 && Math.round(state.routeLaunchDwellS!));
+      }
+    }
+    set('routeFit', state.routeFit && '1');
   }
-  if (state.route && state.routeFit) params.set('routeFit', '1');
   const activeSite = state.site;
   if (activeSite && state.view) {
-    params.set('view', state.view);
-    if (state.full) params.set('full', '1');
-    if (state.span) params.set('span', state.span);
+    set('view', state.view);
+    set('full', state.full && '1');
+    set('span', state.span);
   } else if (activeSite && state.ribbon) {
-    params.set('ribbon', '1');
+    set('ribbon', '1');
   }
   const activeGlide = !state.route && !activeSite ? state.glide : null;
   if (activeGlide) {
-    if (activeGlide.mode === 'Still air') params.set('glideMode', 'still');
+    set('glideMode', activeGlide.mode === 'Still air' && 'still');
     if (activeGlide.settings && !isDefaultGlideSettings(activeGlide.settings)) {
       const s = activeGlide.settings;
-      params.set('glidePolar', `${s.ratio},${s.speedKmh},${s.extraM},${s.extraSinkMs},${s.minArrival}`);
+      set('glidePolar', `${s.ratio},${s.speedKmh},${s.extraM},${s.extraSinkMs},${s.minArrival}`);
     }
   }
   const site = activeSite ? `&site=${activeSite.lat.toFixed(5)},${activeSite.lon.toFixed(5)}` : '';

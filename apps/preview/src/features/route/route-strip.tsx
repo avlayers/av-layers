@@ -1,4 +1,6 @@
 import { resolvedWindUnit, shortTimeZoneNameAt, timeZoneOffsetMinutesAt, type DisplayUnits, type PinnedBuild, type WindSpeedUnit } from '@av/client';
+import type { XcPolarId, XcRouteMode } from '@av/contracts/layers';
+import type { RouteEstimateResponse } from '@av/contracts/xc-route';
 import type { WindgramTheme } from '@av/windgram';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { PackState } from '../../app/pack-wiring';
@@ -20,6 +22,7 @@ import { arrivalCoverage, clockText, coarseClockText, RouteProfileChart, type Ro
 import type { RouteFormat, Waypoint } from './route-export';
 import type { RecentRoute } from './route-types';
 import type { WaveTransect } from './wave-transect';
+import type { XcSuggestBar, XcWingRow } from '../xc/xc-install';
 import { verdictBadge } from './route-verdict';
 
 /** Route cross-section mode: XC thermal/flight profile or fixed-hour Wave transect. */
@@ -55,6 +58,12 @@ export interface RouteActions {
   stepStart?(deltaMin: number): void;
   /** Shifts an out-of-horizon departure to `ms` on `frame` after explicit pilot confirmation. */
   shiftDeparture(ms: number, frame: string): void;
+  /** Applies a suggested XC task shape (`fai`, `flat`, `oar`, `open`). */
+  pickSuggested?(mode: XcRouteMode): void;
+  /** Re-runs automatic XC task suggestion from the current start turnpoint. */
+  suggestNow?(): void;
+  /** Selects the aircraft wing polar used for XC task suggestions. */
+  polar?(id: XcPolarId): void;
   close(): void;
   hint(text: string): void;
   /** Canonical share URL for the open route (`routeFit=1`). */
@@ -120,6 +129,11 @@ interface StripProps {
   readonly mode?: RouteMode;
   readonly waveAvailable?: boolean;
   readonly wave?: { readonly build: PinnedBuild | null; readonly frameId: string | null; readonly baseUrl: string };
+  readonly estimate?: RouteEstimateResponse | null;
+  readonly suggesting?: boolean;
+  readonly showSuggestBar?: boolean;
+  readonly suggestedMode?: XcRouteMode | null;
+  readonly xcPolar?: XcPolarId;
   readonly actions: RouteActions;
 }
 
@@ -178,7 +192,7 @@ export function RouteStrip(props: StripProps) {
   const rough = !unknownEnd && !blocked && roughArrival(unforecast, length ?? 0);
   const coarse = (props.stepHours ?? 1) > 1;
   const speedMode: SpeedMode = fresh?.speedMode ?? props.speedMode ?? 'air';
-  const durationMs = fresh ? flightMs(fresh.cumulative, length ?? 0, fresh.speedMps, fresh.legSpeedMps, fresh.speedSpans) : NaN;
+  const durationMs = fresh ? flightMs(fresh.cumulative, length ?? 0, fresh.speedMps, fresh.legSpeedMps, fresh.speedSpans, fresh.launchDwellMs) : NaN;
   const [start, end] = fresh ? [cardHour(fresh.startMs, props.timeZone), fresh.pending ? '…' : unknownEnd || blocked ? '—'
     : formatArrival(fresh.startMs, durationMs, speedMode, props.timeZone, rough, coarse)] : ['', ''];
   const tzAbbr = fresh ? shortTimeZoneNameAt(fresh.startMs, props.timeZone) : '';
@@ -213,9 +227,18 @@ export function RouteStrip(props: StripProps) {
   const mode: RouteMode = props.mode === 'wave' && props.waveAvailable ? 'wave' : 'xc';
   const showWave = mode === 'wave' && sheet !== 'peek';
   const [WaveComp, setWaveComp] = useState<typeof WaveTransect | null>(null);
+  const [xcUi, setXcUi] = useState<{ Bar: typeof XcSuggestBar; Wing: typeof XcWingRow } | null>(null);
   const [waveLoadFailed, setWaveLoadFailed] = useState(false);
   const [waveRetry, setWaveRetry] = useState(0);
   const loadWave = showWave && !WaveComp && online.value;
+  const needXcUi = Boolean(props.showSuggestBar || props.actions.polar);
+  useEffect(() => {
+    if (!needXcUi || xcUi) return;
+    let active = true;
+    void import('../xc/xc-install')
+      .then(m => { if (active) setXcUi({ Bar: m.XcSuggestBar, Wing: m.XcWingRow }); }, () => {});
+    return () => { active = false; };
+  }, [needXcUi, xcUi]);
   useEffect(() => {
     if (!loadWave) return;
     let active = true;
@@ -288,6 +311,16 @@ export function RouteStrip(props: StripProps) {
         <button type="button" class="route-close" aria-label="Undo" title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z" disabled={!props.canUndo} onClick={actions.undo}><Glyph id="undo" width={16} height={16} /></button>
         <button type="button" class="route-close" aria-label="Close the route" title="Close" onClick={actions.close}><Glyph id="close" width={12} height={12} /></button>
       </header>
+      {props.showSuggestBar && xcUi ? (
+        <xcUi.Bar
+          estimate={props.estimate ?? null}
+          suggesting={props.suggesting ?? false}
+          activeMode={props.suggestedMode ?? null}
+          units={units}
+          onPick={actions.pickSuggested}
+          onRefresh={actions.suggestNow}
+        />
+      ) : null}
       <div id="route-profile" class="route-body" hidden={sheet === 'peek'}>
         {mode === 'wave' && props.wave ? (
           WaveComp ? <WaveComp active={showWave} {...props.wave} points={props.points} units={units} theme={props.theme} onScrub={actions.scrub} />
@@ -334,9 +367,10 @@ export function RouteStrip(props: StripProps) {
           <details id="route-more" class="pop route-menu" onToggle={event => setMenuOpen((event.currentTarget as HTMLDetailsElement).open)}>
             <summary class="route-tool" aria-label="More route tools" title="More"><Glyph id="ellipsis" width={18} height={18} /></summary>
             <div class="route-pop pop-body">
-              <Speed kmh={props.speedKmh} mode={props.speedMode ?? 'air'} units={units} onSpeed={actions.speed} onMode={m => actions.speedMode?.(m)} />
+              <Speed kmh={props.speedKmh} mode={props.speedMode ?? 'air'} units={units} xcPolar={props.xcPolar} WingComp={xcUi?.Wing} onSpeed={actions.speed} onMode={m => actions.speedMode?.(m)} onPolar={actions.polar} />
               <div class="route-grid" role="group" aria-label="Route tools">
                 <Tool glyph="fit" label="Fit" onClick={actions.fit} />
+                <Tool glyph="xc-distance" label="Suggest" title="Suggest XC route" disabled={!online.value || Boolean(props.suggesting)} onClick={() => actions.suggestNow?.()} />
                 <Tool glyph="loop" label="Loop" title="Close the loop" disabled={props.points.length < 2 || closed(props.points)} onClick={actions.closeLoop} />
                 <Tool glyph="reverse" label="Reverse" disabled={props.points.length < 2} onClick={actions.reverse} />
                 <Tool glyph="copy" label="Copy" title="Copy coordinates" onClick={() => copyCoordinates(props.points, actions)} />
@@ -588,8 +622,11 @@ function XcTrack({ actions, taskBlocked: blocked, points, taskHeights }: TaskPro
 /** Cruise speed presets, km/h or mph as shown: the usual average speeds of a cross-country flight. */
 const SPEED_PRESETS: Readonly<Record<WindSpeedUnit, readonly number[]>> = { 'km/h': [15, 20, 25, 30, 40, 55], mph: [10, 12, 15, 20, 25, 34] };
 
-/** Cruise speed: Air|Ground mode toggle, − / + a shown unit, and 5–80 km/h presets. */
-function Speed({ kmh, mode, units, onSpeed, onMode }: { kmh: number; mode: SpeedMode; units: DisplayUnits; onSpeed(kmh: number): void; onMode(mode: SpeedMode): void }) {
+/** Cruise speed: Air|Ground mode toggle, − / + a shown unit, 5–80 km/h presets, and optional XC wing polar. */
+function Speed({ kmh, mode, units, xcPolar, WingComp, onSpeed, onMode, onPolar }: {
+  kmh: number; mode: SpeedMode; units: DisplayUnits; xcPolar?: XcPolarId; WingComp?: typeof XcWingRow;
+  onSpeed(kmh: number): void; onMode(mode: SpeedMode): void; onPolar?: (id: XcPolarId) => void;
+}) {
   const wind = resolvedWindUnit(units), unit = wind === 'mph' ? MPH : 1, shown = Math.round(kmh / unit);
   return (
     <div class="route-speed" role="group" aria-label={mode === 'ground' ? 'Ground average speed' : 'Still-air average speed'}>
@@ -605,6 +642,7 @@ function Speed({ kmh, mode, units, onSpeed, onMode }: { kmh: number; mode: Speed
       <div class="route-chips">
         {SPEED_PRESETS[wind].map(value => <button key={value} type="button" aria-pressed={shown === value} onClick={() => onSpeed(value * unit)}>{value}</button>)}
       </div>
+      {onPolar && WingComp ? <WingComp xcPolar={xcPolar} onPolar={onPolar} /> : null}
     </div>
   );
 }

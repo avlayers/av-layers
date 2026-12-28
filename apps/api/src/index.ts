@@ -17,6 +17,8 @@ import {
   type StoredModelPointer } from '@av/contracts';
 import { serveSample, serveSamples } from './sample';
 import { serveRoutePack, serveRoutePacks } from './route-pack';
+import { serveRouteEstimate } from './xc-estimate';
+import { xcTile } from './xc';
 import { serveProfile } from './profile';
 import { serveTransect } from './transect';
 import { paletteSvg } from './palette-svg';
@@ -98,9 +100,9 @@ const rateLimit = (kind: 'Sample' | 'Numeric'): MiddlewareHandler<Env> => async 
   if (!allowed.success) fail(429, 'rate-limit-exceeded', `${kind} request rate exceeded`);
   await next();
 };
-for (const path of ['sample', 'samples', 'profile', 'transect', 'route-pack', 'route-packs']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Sample'));
+for (const path of ['sample', 'samples', 'profile', 'transect', 'route-pack', 'route-packs', 'route-estimate']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Sample'));
 for (const path of ['runs', 'runs/:buildId', 'runs/:buildId/launches/:z/:x/:y']) app.use(`/v1/history/:model/${path}`, rateLimit('Numeric'));
-for (const path of ['data-layout', 'data/:frame', 'data/:frame/pack', 'data/:frame/:kind/:tile', 'series', 'series/pack', 'launches/:z/:x/:y']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Numeric'));
+for (const path of ['data-layout', 'data/:frame', 'data/:frame/pack', 'data/:frame/:kind/:tile', 'series', 'series/pack', 'launches/:z/:x/:y', 'xc/:z/:x/:y']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Numeric'));
 
 function requiredParam(c: Context<Env>, name: string): string {
   const value = c.req.param(name);
@@ -424,6 +426,15 @@ get(ROUTES.launches, async c => {
   }, 'launches-v1'));
 });
 
+/** `GET …/xc/{z}/{x}/{y}`: a 4-polar precomputed XC tile (`0/0/0` overview or `5/{x}/{y}` detail). */
+get(ROUTES.xc, async c => {
+  const { manifest: m } = await pinnedBuild(c), tile = { z: requiredParam(c, 'z'), x: requiredParam(c, 'x'), y: requiredParam(c, 'y') };
+  return edgeRevalidate(await cached(c.req.raw, m.expiresAt, c.executionCtx, async () => {
+    const { bytes, sha256 } = await xcTile(c.env.BUCKET, m, tile, c.executionCtx, c.req.raw.signal);
+    return response(bytes, 'application/octet-stream', m.expiresAt, sha256);
+  }, 'xc-v1'));
+});
+
 /**
  * The launch history (`@av/contracts/history`): kept runs, a kept run's manifest and its launch tiles, after the build expires.
  * Answers are cached to the end of the UTC hour, keyed by deployment, so a withdrawn run is served for an hour at most.
@@ -473,6 +484,14 @@ app.get(ROUTES.routePacks.path, async c => {
   query(url, ['blocks', 'day', 'version']);
   return serveRoutePacks(c.req.raw, c.env.BUCKET, c.executionCtx, await pinnedManifest(c), url);
 });
+
+get(
+  ROUTES.routeEstimate,
+  async (c, url) => {
+    const { manifest: m, entry } = await pinnedBuild(c);
+    return serveRouteEstimate(c.req.raw, c.env.BUCKET, c.executionCtx, m, entry, url);
+  }
+);
 
 get(
   ROUTES.profile,

@@ -273,7 +273,7 @@ interface SpatialSegment { readonly startM: number; readonly endM: number; reado
 
 function createCausalState(
   points: readonly Turnpoint[],
-  plan: { readonly startMs: number; readonly speedMps: number; readonly frames: readonly RouteFrame[]; readonly speedMode?: SpeedMode },
+  plan: { readonly startMs: number; readonly speedMps: number; readonly frames: readonly RouteFrame[]; readonly speedMode?: SpeedMode; readonly launchDwellMs?: number },
   stillSamples: readonly RouteSample[]
 ) {
   const cumulative = cumulativeM(points), length = cumulative.at(-1) ?? 0;
@@ -306,7 +306,7 @@ function createCausalState(
     samples: stillSamples.map(sample => ({ ...sample, etaMs: Infinity, frame: null as string | null })),
     values: stillSamples.map((): RouteSampleValues | null => null),
     speedSpans, pushSpan,
-    x: 0, elapsedMs: 0, nextSample: 1, unforecastM: 0,
+    x: 0, elapsedMs: Math.max(0, plan.launchDwellMs ?? 0), nextSample: 1, unforecastM: 0,
     blocked: false, blockedX: Infinity, blockedMs: Infinity, blockedLeg: -1,
     maxSteps: (segments.length + intervals.length + 2) * 4, steps: 0
   };
@@ -316,13 +316,16 @@ type CausalState = ReturnType<typeof createCausalState>;
 
 function stepCausal(
   state: CausalState,
-  plan: { readonly startMs: number; readonly speedMps: number },
+  plan: { readonly startMs: number; readonly speedMps: number; readonly legSpeedsMps?: readonly number[] },
   seg: SpatialSegment,
   wind: ReturnType<typeof windOnCourse>,
   endMs: number
 ): { readonly blocked: true } | { readonly blocked: false; readonly v: number; readonly x1: number; readonly nextElapsedMs: number } {
   const t = plan.startMs + state.elapsedMs, stat = state.legStats[seg.leg]!;
-  const v = state.groundMode ? plan.speedMps : wind ? groundSpeedMps(plan.speedMps, wind.along, wind.cross) : plan.speedMps;
+  const legV = plan.legSpeedsMps?.[seg.leg];
+  const v = legV !== undefined && Number.isFinite(legV) && legV > 0
+    ? legV
+    : state.groundMode ? plan.speedMps : wind ? groundSpeedMps(plan.speedMps, wind.along, wind.cross) : plan.speedMps;
   if (v === null) {
     addWind(stat, wind!, state.x, seg.endM, Math.max(1, seg.endM - state.x));
     state.blocked = true; state.blockedX = state.x; state.blockedMs = t; state.blockedLeg = seg.leg;
@@ -364,7 +367,7 @@ type CausalQuery = readonly [index: number, frame: string | null, etaMs: number]
 
 function* marchCausal(
   state: CausalState,
-  plan: { readonly startMs: number; readonly speedMps: number; readonly frames: readonly RouteFrame[] },
+  plan: { readonly startMs: number; readonly speedMps: number; readonly frames: readonly RouteFrame[]; readonly legSpeedsMps?: readonly number[] },
   stillSamples: readonly RouteSample[]
 ): Generator<CausalQuery, void, RouteSampleValues | null> {
   const frame0 = nearestFrame(plan.frames, plan.startMs);
@@ -400,7 +403,7 @@ function* marchCausal(
  */
 export async function integrateRoute(
   points: readonly Turnpoint[],
-  plan: { readonly startMs: number; readonly speedMps: number; readonly frames: readonly RouteFrame[]; readonly speedMode?: SpeedMode },
+  plan: { readonly startMs: number; readonly speedMps: number; readonly frames: readonly RouteFrame[]; readonly speedMode?: SpeedMode; readonly legSpeedsMps?: readonly number[]; readonly launchDwellMs?: number },
   still: { readonly samples: readonly RouteSample[]; readonly values: readonly (RouteSampleValues | null)[] },
   again: (samples: RouteSample[]) => Promise<readonly (RouteSampleValues | null)[]>,
   readSync?: (sample: RouteSample) => { readonly hit: true; readonly value: RouteSampleValues | null } | { readonly hit: false }
@@ -464,7 +467,7 @@ export async function integrateRoute(
  */
 export function integrateRouteSync(
   points: readonly Turnpoint[],
-  plan: { readonly startMs: number; readonly speedMps: number; readonly frames: readonly RouteFrame[]; readonly speedMode?: SpeedMode },
+  plan: { readonly startMs: number; readonly speedMps: number; readonly frames: readonly RouteFrame[]; readonly speedMode?: SpeedMode; readonly legSpeedsMps?: readonly number[]; readonly launchDwellMs?: number },
   stillSamples: readonly RouteSample[],
   readSync: (sample: RouteSample) => { readonly hit: true; readonly value: RouteSampleValues | null } | { readonly hit: false }
 ): CausalRouteResult | null {

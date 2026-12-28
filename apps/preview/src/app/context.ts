@@ -60,6 +60,7 @@ interface LiveParts {
   ridge?: ReturnType<typeof import('../features/ridge/ridge-install').installRidge>;
   ridgeReady?: Set<string> | null;
   ridgeTargets?: readonly string[];
+  xc?: ReturnType<typeof import('../features/xc/xc-install').installXcDistance>;
   channels: MapChannel[];
 }
 

@@ -5,7 +5,7 @@ vi.mock('../ridge/ridge-release', () => ({ RIDGE_BUILD: '' }));
 
 it('keeps Dry top first in both pickers when no Ridge build is pinned', () => {
   expect(ROW_FIELDS).toEqual(['lift', 'thermal-velocity', 'bl-convergence', 'star-rating']);
-  expect(LAYER_FIELDS).toEqual([...ROW_FIELDS, 'cape-jkg', 'surface-lcl-msl', 'cloud-cover-total', 'visibility']);
+  expect(LAYER_FIELDS).toEqual([...ROW_FIELDS, 'cape-jkg', 'surface-lcl-msl', 'cloud-cover-total', 'visibility', 'xc-distance']);
 });
 
 it('reads stored row toggles and Layers switches flag by flag over the defaults, and drops anything malformed', () => {
@@ -29,8 +29,11 @@ it('carries isobars over from the per-Field sets stored before the Layers switch
 it('starts with terrain and wave, ascent only, convergence lines and launches on, and Ridge hatching, airspace and satellite off', () => {
   expect(DEFAULT_MORE).toEqual({ isobars: false, convergenceLines: true, terrainWave: true, ascentOnly: true, ridgeHatches: false, airspace: false, launches: true, satellite: false });
   expect(parseStoredFields(JSON.stringify({ more: { launches: false } })).more.launches).toBe(false);
-  expect(parseStoredFields(JSON.stringify({ more: { satellite: true }, satSeason: 'q1' }))).toMatchObject({ more: { ...DEFAULT_MORE, satellite: true }, satSeason: 'q1' });
-  expect(parseStoredFields(JSON.stringify({ satSeason: 'bogus' })).satSeason).toBeUndefined();
+  expect(parseStoredFields(JSON.stringify({ more: { satellite: true }, satSeason: 'q1', xcShape: 'triangle', xcWindow: 'day', xcPolar: 'hang-glider' }))).toMatchObject({
+    more: { ...DEFAULT_MORE, satellite: true }, satSeason: 'q1', xcShape: 'triangle', xcWindow: 'day', xcPolar: 'hang-glider'
+  });
+  expect(parseStoredFields(JSON.stringify({ satSeason: 'bogus', xcPolar: 'jet' })).satSeason).toBeUndefined();
+  expect(parseStoredFields(JSON.stringify({ xcPolar: 'jet' })).xcPolar).toBeUndefined();
 });
 
 it('names the Field of a drawn layer, and the layer Convergence draws', () => {
@@ -47,6 +50,8 @@ it('dims AGL/MSL off Lift unless wind is active, and keeps Cloud base MSL only u
   expect(referenceOff('surface-lcl-msl')).toBe('MSL only');
   expect(referenceOff('surface-lcl-msl', true, false)).toBe('MSL only');
   expect(referenceOff('surface-lcl-msl', true, true)).toBeNull();
+  expect(referenceOff(null, false, false, true)).toBe('Lift or wind only');
+  expect(referenceOff(null, true, false, true)).toBeNull();
   expect(fieldOf('surface-lcl-msl')).toBe('surface-lcl-msl');
   expect(asStartField(fieldOf('surface-lcl-msl'))).toBeNull();
 });

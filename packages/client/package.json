@@ -20,7 +20,8 @@
     "./transect": "./src/client-transect.ts",
     "./contours": "./src/client-contours.ts",
     "./convergence-lines": "./src/client-convergence-lines.ts",
-    "./route/*": "./src/route/*.ts"
+    "./route/*": "./src/route/*.ts",
+    "./xc": "./src/client-xc.ts"
   },
   "dependencies": {
     "@av/contracts": "workspace:*",
