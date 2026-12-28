@@ -92,6 +92,85 @@ describe('opens and closes', () => {
       expect([S.relief === 'open', isMapCovered()], act).toEqual([isIn3d, isIn3d]);
     }
   });
+  it('completes draws while loading ground without aborting loadGround(), and during closing and context loss', async () => {
+    /* Track RequestCache beginDraw / endDraw / lastRead semantics */
+    let tick = 0;
+    let drawnAt = 0;
+    let completeAt = 0;
+    let groundReadAt = -Infinity;
+    let groundAborted = false;
+    let endDraws = 0;
+    const tracked = (relief: typeof feed.relief) =>
+      changed({
+        beginDraw() {
+          drawnAt = ++tick;
+          feed.beginDraw();
+        },
+        endDraw() {
+          endDraws++;
+          completeAt = drawnAt;
+          if (groundReadAt > 0 && groundReadAt < completeAt) groundAborted = true;
+          feed.endDraw();
+        },
+        relief(box, cell) {
+          groundReadAt = ++tick;
+          return relief(box, cell);
+        }
+      });
+
+    /* 1. Opening 3D while terrain is still loading: loadGround() runs before beginDraw(),
+       scene.tsx must NOT call endDraw() while S.relief === 'open', and ReliefView.draw()
+       must refresh relief reads before calling endDraw() via afterDraw. */
+    await open('open:elfer');
+    use(tracked(() => LOADING));
+    await settle();
+    endDraws = 0;
+    groundReadAt = -Infinity;
+    groundAborted = false;
+    run('relief');
+    /* loadGround() ran synchronously inside enter() before the next beginDraw() */
+    expect([S.relief, groundReadAt > drawnAt]).toEqual(['open', true]);
+    /* Flat map painting directly before ReliefView draws must NOT call endDraw() or abort loadGround() */
+    const endDrawsBeforeMap = endDraws;
+    drawnAt = ++tick;
+    mapStage()!.draw('all');
+    expect([endDraws, groundAborted]).toEqual([endDrawsBeforeMap, false]);
+    /* Once ReliefView draws while ground is still LOADING, prepareWorld() refreshes groundReadAt
+       and afterDraw calls endDraw(), advancing completeAt to drawnAt without aborting loadGround() */
+    await pass(120);
+    expect([completeAt, endDraws > 0, groundAborted, groundReadAt >= completeAt]).toEqual([drawnAt, true, false, true]);
+
+    /* 2. Closing transition (S.relief === 'closing'): scene.tsx calls endDraw() */
+    use(feed);
+    await openMoving('open:elfer');
+    use(tracked(feed.relief));
+    await settle();
+    endDraws = 0;
+    await go('relief');
+    expect(S.relief).toBe('closing');
+    const beforeClosePaint = endDraws;
+    drawnAt = ++tick;
+    mapStage()!.draw('all');
+    expect([endDraws > beforeClosePaint, completeAt]).toEqual([true, drawnAt]);
+    await pass(1200, SLOW);
+    expect(S.relief).toBeNull();
+
+    /* 3. WebGL context loss while S.relief === 'open': ReliefView early-returns on !painter
+       yet still invokes afterDraw -> endDraw() so completeAt catches up to drawnAt */
+    await open('open:elfer', 'relief');
+    use(tracked(feed.relief));
+    await settle();
+    const canvas = find<HTMLCanvasElement>('.relief canvas');
+    try {
+      canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+      endDraws = 0;
+      await settle();
+      expect([S.relief, endDraws > 0, completeAt]).toEqual(['open', true, drawnAt]);
+    } finally {
+      canvas.dispatchEvent(new Event('webglcontextrestored'));
+      await settle();
+    }
+  });
 });
 
 describe('the camera', () => {
