@@ -19,6 +19,7 @@ import { Blank, Icon, Loading, Segments } from '@av/ui';
 import { placeNow } from '../core/bars.ts';
 import { clockNow, msOf } from '../core/clock.ts';
 import { chosen, feed } from '../core/feed.ts';
+import { routeRun, stableOrigin } from '../core/forecast.ts';
 import { format } from '../core/format.ts';
 import { launchOfTurnpoint } from '../core/placeat.ts';
 import { activeSchedule, isSameLine, keptRoute, showLine } from '../core/routes.ts';
@@ -28,7 +29,7 @@ import { assign, ownSpeed, S } from '../core/state.ts';
 import { dayOf, exactHour } from '../core/time.ts';
 import { remember, UNDO } from './commands.ts';
 import { forgetDays } from './days.ts';
-import { reliefOf, stableOrigin } from './flight.ts';
+import { reliefOf } from './flight.ts';
 
 const XC_WINGS: readonly { readonly value: XcPolar; readonly show: string }[] = [
   { value: 'pg-club', show: 'Club' },
@@ -74,8 +75,6 @@ function xcOrigin(): OriginResult {
 
 interface Anchor {
   readonly originKey: string;
-  readonly polar: XcPolar;
-  readonly model: string | null;
   readonly queryMs: number;
   appliedStartMs: number | null;
 }
@@ -94,21 +93,8 @@ function xcEstimateNow(): Reading<XcEstimate> {
       (S.route.suggestedMode !== null &&
         anchor.appliedStartMs !== null &&
         Math.abs(nowMs - anchor.appliedStartMs) < 60_000));
-  if (
-    !anchor ||
-    anchor.originKey !== originKey ||
-    anchor.polar !== S.xc.polar ||
-    anchor.model !== S.model ||
-    !sameTime
-  ) {
-    const prev = anchor !== null && anchor.originKey === originKey && sameTime ? anchor : null;
-    anchor = {
-      originKey,
-      polar: S.xc.polar,
-      model: S.model,
-      queryMs: prev ? prev.queryMs : nowMs,
-      appliedStartMs: prev ? prev.appliedStartMs : null
-    };
+  if (!anchor || anchor.originKey !== originKey || !sameTime) {
+    anchor = { originKey, queryMs: nowMs, appliedStartMs: null };
   }
   return feed().xcRoutes(origin, anchor.queryMs, S.xc.polar, chosen());
 }
@@ -137,7 +123,7 @@ function applyTask(estimate: XcEstimate, task: XcTask): void {
     legSpeeds: task.legSpeeds ?? null,
     launchDwellS: task.launchDwellS ?? 0,
     scheduledStartMs: task.startMs,
-    scheduledRun: { model: estimate.from.model, cycle: estimate.from.cycle },
+    scheduledRun: { model: estimate.from.model, cycle: estimate.from.cycle, buildId: estimate.from.buildId },
     scheduledPolar: estimate.polar,
     suggestedMode: task.mode
   });
@@ -168,10 +154,9 @@ const taskNote = (task: XcTask): { readonly icon: IconName; readonly text: strin
 interface TaskRowProps {
   readonly task: XcTask | undefined;
   readonly mode: XcMode;
-  readonly from: XcEstimate['from'];
-  readonly polar: XcPolar;
+  readonly active: boolean;
 }
-function TaskRow({ task, mode, from, polar }: TaskRowProps) {
+function TaskRow({ task, mode, active }: TaskRowProps) {
   const { glyph, name } = MODE_META[mode];
   if (!task) {
     return (
@@ -190,20 +175,13 @@ function TaskRow({ task, mode, from, polar }: TaskRowProps) {
   const dist = distance(task.metres);
   const sub = `${clock(c.t(task.startMs))}–${clock(c.t(task.arrivalMs))} · ${wind(task.averageSpeedMps)} ${units.wind}`;
   const note = taskNote(task);
-  const sameRun =
-    S.route.suggestedMode === mode &&
-    S.route.scheduledPolar === polar &&
-    S.route.scheduledRun?.model === from.model &&
-    S.route.scheduledRun?.cycle === from.cycle &&
+  const isApplied =
+    active &&
+    (!S.route.suggestedMode || S.route.suggestedMode === mode) &&
     isSameLine(
       S.route.points,
       task.turnpoints.map(tp => tp.at)
     );
-  const activeTime =
-    S.route.legSpeeds !== null
-      ? activeSchedule(S.route, msOf(S.t), from, S.model) !== null
-      : S.route.scheduledStartMs !== null && Math.abs(msOf(S.t) - S.route.scheduledStartMs) < 60_000;
-  const isApplied = sameRun && activeTime;
   const label = [name, dist, sub, note?.text].filter(Boolean).join(', ');
   return (
     <button class="xc-task" data-act={`route-xc:${mode}`} aria-pressed={isApplied} aria-label={label}>
@@ -261,11 +239,18 @@ function FinderBody({ reading }: { readonly reading: Reading<XcEstimate> }) {
       </div>
     );
   }
+  const schedule = activeSchedule(S.route, msOf(S.t), routeRun(), S.model);
+  const active =
+    !!schedule &&
+    schedule.polar === polar &&
+    schedule.model === from.model &&
+    schedule.cycle === from.cycle &&
+    schedule.buildId === from.buildId;
   const byMode = new Map(routes.map(route => [route.mode, route]));
   return (
     <>
       {XC_MODES_LIST.map(mode => (
-        <TaskRow key={mode} mode={mode} from={from} polar={polar} task={byMode.get(mode)} />
+        <TaskRow key={mode} mode={mode} active={active} task={byMode.get(mode)} />
       ))}
     </>
   );

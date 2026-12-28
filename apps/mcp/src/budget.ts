@@ -1,5 +1,5 @@
 /**
- * The spend cap. Every API request a tool makes (retries included) is one unit, and every call at least one. A call reserves the most it may spend
+ * The spend cap. Every attempt costs its upstream weight and every call at least one unit. A call reserves the most it may spend
  * before it runs and settles the difference after, so calls running at once cannot overshoot; it is refused once the
  * month, the UTC day or the caller's share of the day would be spent. Caps are Worker vars (`wrangler.json`), and the
  * [README](../README.md#spend-cap) owns how units map to money.

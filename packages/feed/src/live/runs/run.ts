@@ -22,6 +22,7 @@ export function runFrom(build: PinnedBuild, now: () => number, isBehind = false)
   const option = MODEL_OPTIONS.find(({ modelId }) => modelId === model);
   return {
     id: model,
+    buildId: manifest.buildId,
     model,
     name: option?.label ?? model.toUpperCase(),
     gridKm: gridOf(option?.nominalDxMeters ?? UNLISTED_GRID),

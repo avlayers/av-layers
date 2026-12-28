@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createProductDescriptors } from '@av/contracts';
 import { getProduct } from '@av/contracts/models';
-import { decodeRoute, encodeRoute } from '@av/client/route/model';
+import { cumulativeM, decodeRoute, encodeRoute, flightMs } from '@av/client/route/model';
 import { distanceM, lonNear, prepareGridGeometry, type LambertConformalGrid, type RegularLatLonGrid, type RotatedLatLonGrid } from '@av/contracts/geometry';
 import { cappedPeakNetClimbMps } from '@av/contracts/units';
 import { DEFAULT_HORIZON_DEG, solarPosition } from '@av/solar';
@@ -392,6 +392,10 @@ describe('@av/xc space-time solver & task optimizer', () => {
       expect(replayed).not.toBeNull();
       expect(replayed!.durationMinutes).toBe(r.durationMinutes);
       expect(replayed!.arrivalTime).toBe(r.arrivalTime);
+      const distances = cumulativeM(r.turnpoints);
+      const elapsed = flightMs(distances, distances.at(-1)!, r.averageSpeedKmh / 3.6,
+        r.legSpeedsKmh!.map(kmh => kmh / 3.6), undefined, (r.launchDwellSeconds ?? 0) * 1000);
+      expect(Math.abs(Date.parse(r.startTime) + elapsed - Date.parse(r.arrivalTime))).toBeLessThan(1);
     }
 
     // 5. Preferred start is a hard lower bound, and out-of-horizon dates report outOfHorizon
@@ -501,6 +505,48 @@ describe('@av/xc space-time solver & task optimizer', () => {
       expect(decodeRoute(encodeRoute(r.turnpoints))).not.toBeNull();
       expect(r.legSpeedsKmh).toHaveLength(r.turnpoints.length - 1);
     }
+  });
+
+  it('checks the inward-shifted second leg after a slow outer climb shortens the triangle', () => {
+    const columns = 25, rows = 19, cells = columns * rows, origin = 4 * columns + 12;
+    const raw = makeSyntheticLattice({ columns, rows, windU: 0, windV: 0, climbMps: 2.4, ceilingM: 2800 });
+    const grid = {
+      ...raw, frames: raw.frames.slice(0, 3), dxM: 2000, dyM: 2000,
+      metricBasis: { dFxEast: new Float32Array(cells).fill(1 / 2000), dFyNorth: new Float32Array(cells).fill(1 / 2000),
+        dFyEast: new Float32Array(cells), dFxNorth: new Float32Array(cells) }
+    };
+    grid.daylight.fill(0, 2 * cells);
+    for (let i = 0; i < 3 * cells; i++) {
+      const x = i % columns - 12, y = Math.floor((i % cells) / columns) - 4;
+      if (y >= 4) grid.climbMps[i] = 0.7;
+      if (y < 0 || Math.abs(x) > y + 1) grid.hazard[i] = 1;
+    }
+    const distance = () => solveXcGrid(grid, XC_POLAR_PRESETS['pg-sport'], { triangleCell: origin }).triangleM[origin]!;
+    expect(distance()).toBeGreaterThan(35_000);
+    for (let f = 0; f < 3; f++) for (const row of [4, 5]) grid.hazard[f * cells + origin + row * columns] = 1;
+    expect(distance()).toBeLessThan(25_000);
+  });
+
+  it('traverses the projected route on long legs and rejects a cell off the grid chord', () => {
+    const columns = 31, rows = 11, cells = columns * rows;
+    const grid = makeSyntheticLattice({ columns, rows, lat0: 55, windU: 15, windV: 0, climbMps: 3 });
+    const origin = 5 * columns + 3;
+    const projectToLattice = (lat: number, lon: number) => ({
+      fx: 15 + (lon - 10) * 12 / 3.5, fy: 5 + (lat - 55) / 0.04 + 2 * (1 - ((lon - 10) / 3.5) ** 2)
+    });
+    const vertices = [6.5, 13.5].map(lon => ({
+      tp: { lat: 55, lon, groundM: 600 }, ...projectToLattice(55, lon), clipped: false, distM: 0, azDeg: 90, score: 0
+    }));
+    const length = distanceM(vertices[0]!.tp, vertices[1]!.tp);
+    const graph = {
+      vertices, triVertexLimit: 2, oarVertexLimit: 2, pairDistM: Float64Array.of(0, length, length, 0),
+      pairUx: Float32Array.of(0, 1, -1, 0), pairUy: new Float32Array(4)
+    };
+    const fly = () => createChainEvaluator({ ...grid, projectToLattice }, XC_POLAR_PRESETS['hang-glider'],
+      graph, origin, 600, grid.frames.map((_, i) => i)).evalChain([0, 1], 0, 'open');
+    expect(fly()).not.toBeNull();
+    for (let f = 0; f < grid.frames.length; f++) grid.hazard[f * cells + 7 * columns + 15] = 1;
+    expect(fly()).toBeNull();
   });
 
   it('Prevents downward-ceiling free altitude, knife-edge ridge bypasses, corner-pinch leaks, unverified triangle chords, goal ridge-tunneling, TOP_K pruning loss, and backward start drift', () => {
@@ -959,10 +1005,10 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(blocked.summary.unflyableReason).toBe('hazard');
   });
 
-  it('decodes OpenAIP MVT v2 airspace tiles and routes Coronet Peak around Queenstown Airport CTR while honoring NZG755 gliding box', () => {
+  describe('OpenAIP ceilings', () => {
     interface BoxZone {
       readonly k: string; readonly c: string; readonly n: string; readonly f: string; readonly t: string;
-      readonly s: number; readonly nLat: number; readonly w: number; readonly e: number;
+      readonly short?: string; readonly s: number; readonly nLat: number; readonly w: number; readonly e: number;
     }
     const pushVar = (out: number[], v: number) => {
       let n = v >>> 0;
@@ -976,21 +1022,21 @@ describe('@av/xc space-time solver & task optimizer', () => {
       return out;
     };
     const strBytes = (s: string) => [...new TextEncoder().encode(s)];
-    const mercPt = (lat: number, lon: number, tx: number, ty: number) => {
+    const mercPt = (lat: number, lon: number, tx: number, ty: number, extent: number) => {
       const rad = (lat * Math.PI) / 180, sin = Math.sin(rad);
       const fx = ((lon + 180) / 360) * 128;
       const fy = (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * 128;
-      return [Math.round((fx - tx) * 8192), Math.round((fy - ty) * 8192)] as const;
+      return [Math.round((fx - tx) * extent), Math.round((fy - ty) * extent)] as const;
     };
-    const encodeMvtTile = (tx: number, ty: number, zones: readonly BoxZone[]): Uint8Array => {
-      const keys = ['k', 'c', 'n', 'f', 't'];
+    const encodeMvtTile = (tx: number, ty: number, zones: readonly BoxZone[], omitExtent = false): Uint8Array => {
+      const keys = ['k', 'c', 'n', 'f', 't', 's'], extent = omitExtent ? 4096 : 8192;
       const vals: string[] = [];
       const valIdx = (s: string) => { const i = vals.indexOf(s); if (i >= 0) return i; vals.push(s); return vals.length - 1; };
       const feats: number[][] = [];
       for (const z of zones) {
-        const [x0, y0] = mercPt(z.nLat, z.w, tx, ty), [x1, y1] = mercPt(z.s, z.e, tx, ty);
+        const [x0, y0] = mercPt(z.nLat, z.w, tx, ty, extent), [x1, y1] = mercPt(z.s, z.e, tx, ty, extent);
         const tags: number[] = [];
-        for (const [ki, sv] of [[0, z.k], [1, z.c], [2, z.n], [3, z.f], [4, z.t]] as const) {
+        for (const [ki, sv] of [[0, z.k], [1, z.c], [2, z.n], [3, z.f], [4, z.t], [5, z.short ?? z.n]] as const) {
           pushVar(tags, ki); pushVar(tags, valIdx(sv));
         }
         const geom: number[] = [];
@@ -1003,7 +1049,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
         feats.push([...msg(18, tags), 24, 3, ...msg(34, geom)]);
       }
       const layer = [
-        120, 2, ...msg(10, strBytes('area')), 40, 128, 64,
+        120, 2, ...msg(10, strBytes('area')), ...omitExtent ? [] : [40, 128, 64],
         ...keys.flatMap(k => msg(26, strBytes(k))),
         ...vals.flatMap(v => msg(34, msg(10, strBytes(v)))),
         ...feats.flatMap(f => msg(18, f))
@@ -1019,46 +1065,80 @@ describe('@av/xc space-time solver & task optimizer', () => {
       { k: 'ctl', c: 'B', n: 'NZC999, OTAGO CFZ', f: '0 ft GND', t: '9500 ft MSL', s: -45.30, nLat: -44.60, w: 168.30, e: 169.30 },
       { k: 'ctl', c: 'A', n: 'NZB999, WANAKA MBZ', f: '0 ft GND', t: '6500 ft MSL', s: -45.30, nLat: -44.60, w: 168.30, e: 169.30 }
     ];
-    for (const bad of [{ f: 'UNL' }, { t: '-1 ft MSL' }, { t: '0 ft GND' }, { t: '7500 ft' }, { f: 'bad' }, { n: '' }, { k: 'unknown' }]) {
-      const tile = encodeMvtTile(123, 81, [{ ...zones[0]!, ...bad }]);
-      expect(() => decodeAirspaceMvtTile(tile)).toThrow('Invalid airspace tile');
-    }
-    const tiles = new Map<number, DecodedAirspaceTile>();
-    for (const t of airspaceTilesForBox(-45.4, -44.5, 168.2, 169.4)) {
-      tiles.set(t.key, decodeAirspaceMvtTile(encodeMvtTile(t.x, t.y, zones)));
-    }
-    const airspace = createXcAirspaceIndex(tiles);
 
-    // Queenstown Airport (NZQN) is blocked from the surface; Coronet Peak launch is permitted up to 5500 ft MSL minus 30 m buffer
-    expect(airspace.maxAltitudeM(-45.0211, 168.7392, 357)).toBe(0);
-    expect(airspace.maxAltitudeM(-44.9289, 168.735, 1130)).toBeCloseTo(5500 * 0.3048 - 30, 1);
+    const ctr = zones[0]!, gliding = zones[1]!;
+    const index = (stack: BoxZone[], omitExtent = false) => createXcAirspaceIndex(
+      new Map([[123 * 128 + 81, decodeAirspaceMvtTile(encodeMvtTile(123, 81, stack, omitExtent))]])
+    );
+    const peak = (stack: BoxZone[], omitExtent = false) => index(stack, omitExtent).maxAltitudeM(-44.9289, 168.735, 1130);
 
-    // Build a Queenstown regional lattice with northerly wind (`windV = -4.0 m/s`) pushing straight toward NZQN CTR
-    const qtRaw = makeSyntheticLattice({ lat0: -44.93, lon0: 168.74, windU: 0.5, windV: -4.0, climbMps: 2.3, ceilingM: 2550 });
-    for (let i = 0; i < qtRaw.groundM.length; i++) {
-      if (qtRaw.land[i]) { qtRaw.groundM[i] = 950; qtRaw.crestM[i] = 1150; }
-    }
-    const qt: XcLattice = { ...qtRaw, airspace };
+    it('excludes MATZ by short or full name and matches a free sector to each controlled ceiling', () => {
+      for (const name of [{ n: 'CONINGSBY', short: 'MATZ CONINGSBY' }, { n: 'CONINGSBY MATZ', short: 'CONINGSBY' }]) {
+        expect(peak([ctr, { ...gliding, ...name, t: '3000 ft GND' }])).toBe(-Infinity);
+      }
+      const wave = { ...gliding, n: 'WAVE BOX', t: '12000 ft MSL' };
+      expect(peak([ctr, wave, gliding])).toBeCloseTo(5500 * 0.3048 - 30, 1);
+      expect(peak([wave, gliding, ctr, { ...ctr, t: '5000 ft MSL' }])).toBe(-Infinity);
+      expect(peak([ctr, { ...gliding, t: '65 FL STD' }])).toBeCloseTo((6500 * 0.3048 - 460) * 0.92 - 30, 1);
+    });
 
-    // 1. Launching on Queenstown Airport runway returns 0 routes (`'hazard'`)
-    const atAirport = suggestXcRoutes(qt, { lat: -45.0211, lon: 168.7392, name: 'NZQN', groundM: 357 });
-    expect(atAirport.routes).toHaveLength(0);
-    expect(atAirport.summary.unflyableReason).toBe('hazard');
+    it('blocks surface airspace below sea level, even for an empty floor or omitted MVT extent', () => {
+      const airspace = index([{ ...ctr, k: 'nogo', f: '' }], true);
+      expect(airspace.maxAltitudeM(-44.9289, 168.735, -400)).toBe(-Infinity);
+      expect(peak([ctr], true)).toBe(-Infinity);
+      const raw = makeSyntheticLattice({ lat0: -44.93, lon0: 168.74 });
+      raw.groundM.fill(-400);
+      raw.crestM.fill(-400);
+      expect(suggestXcRoutes({ ...raw, airspace }, { lat: -44.9289, lon: 168.735, groundM: -400 }).routes).toHaveLength(0);
+    });
 
-    // 2. Launching at Coronet Peak produces valid XC tasks that route north/east/west around NZA756 CTR with zero CTR violations
-    const fromCoronet = suggestXcRoutes(qt, { lat: -44.9289, lon: 168.735, name: 'Coronet Peak', groundM: 1130 });
-    expect(fromCoronet.routes.length).toBeGreaterThan(0);
-    for (const r of fromCoronet.routes) {
-      for (let i = 0; i < r.turnpoints.length - 1; i++) {
-        const a = r.turnpoints[i]!, b = r.turnpoints[i + 1]!;
-        const steps = Math.max(4, Math.ceil(distanceM(a, b) / 250));
-        for (let s = 0; s <= steps; s++) {
-          const frac = s / steps;
-          const lat = a.lat + (b.lat - a.lat) * frac, lon = a.lon + (b.lon - a.lon) * frac;
-          expect(airspace.maxAltitudeM(lat, lon, 1130)).toBeGreaterThan(0);
+    it('includes tiles at the poleward edge of the launch window', () => {
+      const tiles = airspaceTilesAround(80, 0, 250_000);
+      expect(tiles.some(tile => tile.x === 69)).toBe(true);
+    });
+
+    it('routes Coronet Peak around Queenstown Airport CTR through NZG755', () => {
+      for (const bad of [{ f: 'UNL' }, { t: '-1 ft MSL' }, { t: '0 ft GND' }, { t: '7500 ft' }, { f: 'bad' }, { n: '' }, { k: 'unknown' }]) {
+        const tile = encodeMvtTile(123, 81, [{ ...zones[0]!, ...bad }]);
+        expect(() => decodeAirspaceMvtTile(tile)).toThrow('Invalid airspace tile');
+      }
+      const tiles = new Map<number, DecodedAirspaceTile>();
+      for (const t of airspaceTilesForBox(-45.4, -44.5, 168.2, 169.4)) {
+        tiles.set(t.key, decodeAirspaceMvtTile(encodeMvtTile(t.x, t.y, zones)));
+      }
+      const airspace = createXcAirspaceIndex(tiles);
+
+      // Queenstown Airport (NZQN) is blocked from the surface; Coronet Peak launch is permitted up to 5500 ft MSL minus 30 m buffer
+      expect(airspace.maxAltitudeM(-45.0211, 168.7392, 357)).toBe(-Infinity);
+      expect(airspace.maxAltitudeM(-44.9289, 168.735, 1130)).toBeCloseTo(5500 * 0.3048 - 30, 1);
+
+      // Build a Queenstown regional lattice with northerly wind (`windV = -4.0 m/s`) pushing straight toward NZQN CTR
+      const qtRaw = makeSyntheticLattice({ lat0: -44.93, lon0: 168.74, windU: 0.5, windV: -4.0, climbMps: 2.3, ceilingM: 2550 });
+      for (let i = 0; i < qtRaw.groundM.length; i++) {
+        if (qtRaw.land[i]) { qtRaw.groundM[i] = 950; qtRaw.crestM[i] = 1150; }
+      }
+      const qt: XcLattice = { ...qtRaw, airspace };
+
+      // 1. Launching on Queenstown Airport runway returns 0 routes (`'hazard'`)
+      const atAirport = suggestXcRoutes(qt, { lat: -45.0211, lon: 168.7392, name: 'NZQN', groundM: 357 });
+      expect(atAirport.routes).toHaveLength(0);
+      expect(atAirport.summary.unflyableReason).toBe('hazard');
+
+      // 2. Launching at Coronet Peak produces valid XC tasks that route north/east/west around NZA756 CTR with zero CTR violations
+      const fromCoronet = suggestXcRoutes(qt, { lat: -44.9289, lon: 168.735, name: 'Coronet Peak', groundM: 1130 });
+      expect(fromCoronet.routes.length).toBeGreaterThan(0);
+      for (const r of fromCoronet.routes) {
+        for (let i = 0; i < r.turnpoints.length - 1; i++) {
+          const a = r.turnpoints[i]!, b = r.turnpoints[i + 1]!;
+          const steps = Math.max(4, Math.ceil(distanceM(a, b) / 250));
+          for (let s = 0; s <= steps; s++) {
+            const frac = s / steps;
+            const lat = a.lat + (b.lat - a.lat) * frac, lon = a.lon + (b.lon - a.lon) * frac;
+            expect(airspace.maxAltitudeM(lat, lon, 1130)).toBeGreaterThan(0);
+          }
         }
       }
-    }
+    });
   });
 
   it('scopes convective dilation to storms/rain, gates CLOUD_HILLS on cumulus/cloud-capped, and keeps fringe/missing/severe hazards hard', async () => {
@@ -2182,7 +2262,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       return [lat, lon] as const;
     };
     const samples = Array.from({ length: 33 }, (_, i) => i === 32 ? 8191.5 : i * 256);
-    let hitFinite = 0, hitZero = 0, hitInf = 0;
+    let hitFinite = 0, hitBlocked = 0, hitInf = 0;
     for (const py of samples) {
       for (const px of samples) {
         const [lat, lon] = tileToGeo(px, py);
@@ -2190,13 +2270,13 @@ describe('@av/xc space-time solver & task optimizer', () => {
           const got = indexed.maxAltitudeM(lat, lon, g);
           const want = linear.maxAltitudeM(lat, lon, g);
           expect(got).toBe(want);
-          if (got === 0) hitZero++;
+          if (got === -Infinity) hitBlocked++;
           else if (Number.isFinite(got)) hitFinite++;
           else hitInf++;
         }
       }
     }
-    expect(hitZero).toBeGreaterThan(10);
+    expect(hitBlocked).toBeGreaterThan(10);
     expect(hitFinite).toBeGreaterThan(50);
     expect(hitInf).toBeGreaterThan(50);
   });

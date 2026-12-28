@@ -20,30 +20,31 @@ import { directions } from '../places/elsewhere.ts';
 import { landsAt, routeNow, routeSpeedNow } from '../route/flight.ts';
 import { linkTo, sendLink } from './send.ts';
 
-interface End {
+interface Arrival {
   readonly at: Pos;
   readonly t: number;
   /** Where the time is from. */
   readonly source: string;
 }
+type End = Arrival | { readonly at: Pos; readonly t: null };
 const FORECAST = 'Landing, with forecast wind';
 const NO_WIND = 'Landing, without wind';
-/** The end of a route. Without a forecast its time is from the mean speed. */
+/** A shared XC task keeps its destination when the departure forecast cannot confirm the schedule. */
 function routeEnd(): End | null {
   const { points } = S.route;
   if (S.pane !== 'route' || points.length < 2) return null;
   const at = points.at(-1)!;
-  const flown = routeNow();
-  if (!flown) {
-    const { speed, schedule } = routeSpeedNow(points, S.t);
-    if (schedule) {
-      let hours = schedule.launchDwellS / 3600;
-      for (let i = 0; i < schedule.legSpeeds.length; i++)
-        hours += distance(points[i]!, points[i + 1]!) / schedule.legSpeeds[i]! / 3600;
-      return { at, t: S.t + hours, source: FORECAST };
-    }
-    return { at, t: S.t + lengthOf(points) / speed / 3600, source: NO_WIND };
+  const { speed, schedule, overGround } = routeSpeedNow(points, S.t);
+  if (S.route.scheduledRun && !schedule) return { at, t: null };
+  if (schedule) {
+    let hours = schedule.launchDwellS / 3600;
+    for (let i = 0; i < schedule.legSpeeds.length; i++)
+      hours += distance(points[i]!, points[i + 1]!) / schedule.legSpeeds[i]! / 3600;
+    return { at, t: S.t + hours, source: 'Landing, XC schedule' };
   }
+  if (overGround) return { at, t: S.t + lengthOf(points) / speed / 3600, source: 'Landing, ground speed' };
+  const flown = routeNow();
+  if (!flown) return { at, t: S.t + lengthOf(points) / speed / 3600, source: NO_WIND };
   return { at, t: landsAt(flown), source: flown.stretches.every(({ wind }) => wind) ? FORECAST : NO_WIND };
 }
 /** Only for a goal that the glide reaches. */
@@ -105,7 +106,7 @@ const EARLY = 0.35;
 const LATE = 0.5;
 /** A time in steps of ten minutes. */
 const inTens = (t: number, round = Math.round): number => round(t * 6) / 6;
-const When = ({ t, source }: End) => {
+const When = ({ t, source }: Arrival) => {
   const { clock } = format();
   const [from, to] = [inTens(t - EARLY, Math.floor), inTens(t + LATE, Math.ceil)];
   return (
@@ -139,11 +140,11 @@ function NoEnd() {
 const MAP = { width: 358, height: 250 };
 function Meeting(end: End) {
   const { at, t } = end;
-  const note = weatherNote(at, t);
+  const note = t === null ? null : weatherNote(at, t);
   return (
     <>
       <h2>{nameOfTurn(at)}</h2>
-      <When {...end} />
+      {end.t === null ? <p class="pickup-when">Arrival unavailable</p> : <When {...end} />}
       <div class="pickup-map">
         <Svg of={drawing('', { ...MAP, label: 'Map of the landing' }, miniMap(at, MAP.width, MAP.height))} />
       </div>
@@ -153,10 +154,12 @@ function Meeting(end: End) {
           <Icon id="car" size="lg" />
           Directions
         </a>
-        <Button act="send-driver" label="Send this page to the driver">
-          <Icon id="message" size="lg" />
-          Send
-        </Button>
+        {t !== null && (
+          <Button act="send-driver" label="Send this page to the driver">
+            <Icon id="message" size="lg" />
+            Send
+          </Button>
+        )}
       </div>
     </>
   );
@@ -187,9 +190,12 @@ define({
     choosing = 'soon';
     act('glide');
   },
-  'send-driver': () =>
-    sendLink(linkTo({ toDriver: true }), async () => {
-      const end = endNow();
-      return end ? `Pickup at ${nameOfTurn(end.at)}, ${timeText(inTens(end.t))}` : undefined;
-    })
+  'send-driver'() {
+    const end = endNow();
+    if (!end || end.t === null) return;
+    return sendLink(
+      linkTo({ toDriver: true }),
+      async () => `Pickup at ${nameOfTurn(end.at)}, ${timeText(inTens(end.t))}`
+    );
+  }
 });

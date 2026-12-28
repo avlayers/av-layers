@@ -1,17 +1,32 @@
 /** XC route finder in the Route pane: tasks, schedule/polar persistence, Pickup ETA, and drag isolation. */
 import { describe, expect, it, vi } from 'vitest';
-import { blank, LOADING, ready, type XcEstimate } from '@av/feed';
+import { blank, LOADING, mapReading, ready, type Run, type XcEstimate } from '@av/feed';
 import { distance, kmh, passingAt, xy } from '@av/pilot';
 import { clockNow, msOf } from '../src/core/clock.ts';
 import { routeRun } from '../src/core/forecast.ts';
 import { readLink, writeLink } from '../src/core/link/index.ts';
-import { activeSchedule, effectiveRouteSpeed } from '../src/core/routes.ts';
+import { activeSchedule } from '../src/core/routes.ts';
 import { S } from '../src/core/state.ts';
 import { follow } from '../src/places/follow.ts';
 import { briefCall } from '../src/route/brief.ts';
-import { routeNow, speedName, speedNow } from '../src/route/flight.ts';
+import { routeNow, routeSpeedNow, speedName, speedNow } from '../src/route/flight.ts';
 import { routeShot } from '../src/share/shot/route.ts';
-import { changed, DESKTOP, feed, find, go, NOON, open, PHONE, resize, settle, textOf, textsOf, use } from './app.ts';
+import {
+  changed,
+  DESKTOP,
+  feed,
+  find,
+  go,
+  has,
+  NOON,
+  open,
+  PHONE,
+  resize,
+  settle,
+  textOf,
+  textsOf,
+  use
+} from './app.ts';
 
 describe('XC route finder in Route pane', () => {
   it('renders NoLine with Freehand + Tabs (XC & Saved) cleanly at 320 px with S.words = true', async () => {
@@ -57,18 +72,17 @@ describe('XC route finder in Route pane', () => {
     expect(flownScheduled).not.toBeNull();
     expect(passingAt(flownScheduled, 0).t).toBeCloseTo(S.t, 3);
     expect(speedName()).toBe('Average ground speed');
-    expect(writeLink(S, clockNow())).toContain('routeLegs=');
+    expect(writeLink(S, clockNow())).not.toContain('routeSchedule=');
 
     /* Shifting time by 2 hours invalidates schedule and reverts BOTH overGround AND speed to pilot's own speed */
     const origRun = S.route.scheduledRun!;
     const activeLink = writeLink(S, clockNow(), { run: origRun });
-    expect(activeLink).toContain('routeLegs=');
-    expect(activeLink).toContain('routePolar=pg-sport');
+    expect(activeLink).toContain('routeSchedule=');
+    expect(activeLink).not.toMatch(/route(?:Legs|Dwell|Polar)=/);
     const parsed = readLink(activeLink);
-    expect(parsed.route?.polar).toBe('pg-sport');
-    const staleLink = writeLink(S, clockNow(), { run: { model: origRun.model, cycle: origRun.cycle + 3_600_000 } });
-    expect(staleLink).not.toContain('routeLegs=');
-    expect(staleLink).not.toContain('routePolar=');
+    expect(parsed.route?.schedule).toMatchObject({ ...origRun, polar: 'pg-sport' });
+    const staleLink = writeLink(S, clockNow(), { run: { ...origRun, cycle: origRun.cycle + 3_600_000 } });
+    expect(staleLink).not.toContain('routeSchedule=');
     expect(staleLink).not.toContain('routeMode=ground');
 
     /* Unrelated saved route briefCall keeps pilot ownSpeed rather than XC scheduled speed */
@@ -77,7 +91,7 @@ describe('XC route finder in Route pane', () => {
     S.t += 2;
     await settle();
     expect(activeSchedule(S.route, msOf(S.t), undefined, S.model)).toBeNull();
-    expect(effectiveRouteSpeed(S.route, msOf(S.t), undefined, S.model)).toEqual({
+    expect(routeSpeedNow()).toEqual({
       speed: ownBefore.speed,
       overGround: ownBefore.overGround,
       schedule: null
@@ -85,8 +99,7 @@ describe('XC route finder in Route pane', () => {
     expect(speedNow()).toBeCloseTo(ownBefore.speed, 3);
     expect(speedName()).toBe('Average speed');
     expect(writeLink(S, clockNow())).not.toContain('routeMode=ground');
-    expect(writeLink(S, clockNow())).not.toContain('routeLegs=');
-    expect(writeLink(S, clockNow())).not.toContain('routePolar=');
+    expect(writeLink(S, clockNow())).not.toContain('routeSchedule=');
     const shot = routeShot();
     expect(shot?.svg).toContain('Average speed ');
 
@@ -237,10 +250,74 @@ describe('XC route finder in Route pane', () => {
     /* Force !flown (blank along) and open Pickup */
     use(changed({ along: () => blank('offline') }));
     await go('show:pickup');
-    expect(textOf('.pickup-when')).toBeTruthy();
+    expect(find('.pickup-when').dataset['hold']).toBe('Landing, XC schedule');
     expect(expectedH).toBeGreaterThan(0);
     /* Verify start time wasn't mutated and Pickup rendered a valid meeting time */
     expect(S.t).toBeGreaterThanOrEqual(NOON - 6);
+  });
+
+  it('checks the departure forecast again on reload, replacement, Auto switches and missing data', async () => {
+    resize(DESKTOP);
+    await open('route', 'route-page:xc', 'route-xc:fai');
+    const original = routeRun()!;
+    const link = () => writeLink(S, clockNow(), { run: routeRun() });
+    const sent = link();
+    expect(sent).toContain('routeSchedule=');
+    await open();
+    const own = { speed: S.route.speed, overGround: S.route.overGround };
+    follow(readLink(sent));
+    await settle();
+    expect(S.route.scheduledRun).toMatchObject({
+      model: original.model,
+      cycle: original.cycle,
+      buildId: original.buildId
+    });
+    expect(routeSpeedNow().schedule?.polar).toBe('pg-sport');
+    expect(readLink(link()).route?.schedule).toEqual(readLink(sent).route?.schedule);
+    await go('route-turn');
+    expect(routeSpeedNow().schedule).toBeNull();
+    await go('route-undo');
+    expect(routeSpeedNow().schedule).toBeTruthy();
+
+    const changedRun = (run: Run | null | undefined) =>
+      use(
+        changed({
+          week: (...args) =>
+            run === undefined ? LOADING : mapReading(feed.week(...args), week => ({ ...week, run: () => run })),
+          along: () => blank('offline')
+        })
+      );
+    S.model = null;
+    const driver = writeLink(S, clockNow(), { run: original, toDriver: true });
+    resize(PHONE);
+    await open(driver);
+    const directions = () => find('.pickup-doors a').getAttribute('href');
+    const destination = directions();
+    const arrival = textOf('.pickup-when b');
+    expect(arrival).toBeTruthy();
+    for (const run of [
+      undefined,
+      null,
+      { ...original, model: 'other' },
+      { ...original, cycle: original.cycle + 3_600_000 },
+      { ...original, buildId: 'replacement' }
+    ]) {
+      changedRun(run);
+      await settle();
+      expect(routeSpeedNow()).toEqual({ ...own, schedule: null });
+      expect(link()).not.toContain('routeSchedule=');
+      expect(directions()).toBe(destination);
+      expect(textOf('.pickup-when')).toBe('Arrival unavailable');
+      expect(has('.pickup-note, [data-act="send-driver"]')).toBe(false);
+    }
+    changedRun(original);
+    await settle();
+    expect(find('.pickup-when').dataset['hold']).toBe('Landing, XC schedule');
+    expect(textOf('.pickup-when b')).toBe(arrival);
+    expect(has('[data-act="send-driver"]')).toBe(true);
+    S.model = 'other';
+    expect(routeSpeedNow().schedule).toBeNull();
+    expect(link()).not.toContain('routeSchedule=');
   });
 
   it('does not fetch week() on manual routes without a launch/slope or week()/xcRoutes() for intermediate coordinates during turnpoint-0 drag', async () => {

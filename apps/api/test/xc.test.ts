@@ -12,7 +12,8 @@ import {
 import { decodeXcKm, XC_OVERVIEW_ZOOM, XC_POLARS, xcFileKey } from '@av/contracts/xc-file';
 import { parseRouteWeatherIndex, routeWeatherKey, routeWeatherPrefix } from '@av/contracts/route-weather';
 import { inFlightAllocationBytes, reserveAllocation, reserveOptionalAllocation } from '../src/resources';
-import { airspaceTilesAround } from '@av/xc';
+import { airspaceTilesAround, suggestXcRoutes, type XcLattice } from '@av/xc';
+import { batchPageSpans } from '../src/xc-estimate';
 import { fetchRouteEstimate, fetchXcTile } from '@av/client/xc';
 import type { PinnedBuild } from '@av/client';
 import { createV5Fixture, NOW } from './v5-fixture';
@@ -306,7 +307,7 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
     const { lat, lon } = gridToGeographic(grid, 17, 10)!;
     const start = Math.round(8 - lon / 15 + 24);
     const frameHours = Array.from({ length: 9 }, (_, i) => start + i);
-    const { f, mapDataRef } = makeFixtureWithMapData({ model: { product, grid, frameHours, mapFrameCount: frameHours.length, sampleGroupFrames: 3 } });
+    const { f, mapDataRef } = makeFixtureWithMapData({ model: { product, grid, bounds: [-180, -90, 180, 90], frameHours, mapFrameCount: frameHours.length, sampleGroupFrames: 3 } });
     const path = `/v1/models/${product.modelId}/runs/${f.buildId}/route-estimate?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}&time=${f.manifest.frames[4]!.id}`;
     const read = (weather: string, storage = estimateBucket(f)) => fetchApi(f.app, path,
       workerEnv(storage, { AV_RESPONSE_CACHE: 'off', AV_ROUTE_WEATHER: weather }));
@@ -443,6 +444,44 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
     expect(await pruned.text()).toBe(task);
   });
 
+  it('limits the estimate to usable departure frames and rejects out-of-domain coordinates before reading weather', async () => {
+    const { f } = makeFixtureWithMapData({ model: { frameHours: [4, 8, 10, 12, 14, 16, 18], mapFrameCount: 7 } });
+    const check = async (hhmm: string, lat = 9) => {
+      const bucket = estimateBucket(f), frames = new Set<string>();
+      const env = workerEnv({ ...bucket, async get(key: string, options?: { range?: Range }) {
+        const match = /map-data\/(h\d+)/.exec(key);
+        if (match) frames.add(match[1]!);
+        return bucket.get(key, options);
+      } }, { AV_RESPONSE_CACHE: 'off', AV_ROUTE_WEATHER: 'off', AV_ROUTE_SERIES: 'off' });
+      const res = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=${lat}&lon=0&time=2026-11-01T${hhmm}:00Z`, env);
+      expect(res.status).toBe(lat === 85 ? 404 : 200);
+      if (lat === 85) expect(await res.json()).toMatchObject({ title: 'outside-domain' });
+      else await res.arrayBuffer();
+      return [...frames].sort();
+    };
+    expect(await check('14:00')).toEqual(['h014', 'h016', 'h018']);
+    expect(await check('13:30')).toEqual(['h012', 'h014', 'h016', 'h018']);
+    expect(await check('04:00')).toEqual(['h008', 'h010', 'h012', 'h014', 'h016', 'h018']);
+    expect(await check('14:00', 85)).toEqual([]);
+  });
+
+  it('joins ICON-CH1 field rows within the 1 MiB page budget', () => {
+    // An 11 by 8 tile window with six skipped tiles per row. Four full-resolution fields over 18 frames.
+    const rows = Array.from({ length: 8 }, (_, y) => ({ start: y * 17, count: 11 }));
+    const batches = batchPageSpans(rows, FIELD_CHUNK_BYTES);
+    expect(batches).toHaveLength(2);
+    expect(batches.flat()).toEqual(rows);
+    const full = (batches.length + 1) * 4;
+    // Two coarser fields, lift and two wind levels including each index. Plus descriptors, terrain and 16 airspace tiles.
+    const reads = 18 * (full + 2 * 5 + 1) + 1 + (batches.length + 1) + 17;
+    expect(reads).toBeLessThan(500);
+  });
+
+  it('checks cancellation before solving', () => {
+    const checkpoint = () => { throw new Error('deadline'); };
+    expect(() => suggestXcRoutes({} as XcLattice, { lat: 9, lon: 0 }, { checkpoint })).toThrow('deadline');
+  });
+
   it('serves camera-invariant GET /route-estimate with valid turnpoints and parameter validation', async () => {
     const { f } = makeFixtureWithMapData();
     const bucket = estimateBucket(f);
@@ -509,6 +548,7 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect(c1.status).toBe(200);
       expect((await c1.json() as { origin: { name?: string } }).origin.name).toBe('LaunchOne');
       expect(memCache.puts).toBe(1);
+      expect([...memCache.internal.keys()].some(url => decodeURIComponent(url).includes('/wind:'))).toBe(false);
       const readsAfterFirst = r2Gets;
       const c2 = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0&speed=39&name=LaunchTwo`, cachedEnv);
       expect(c2.status).toBe(200);
@@ -551,7 +591,19 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
 
   it('requires complete configured airspace and rechecks restrictions on a release change', async () => {
     const { f } = makeFixtureWithMapData();
-    const bucket = estimateBucket(f);
+    const storage = estimateBucket(f);
+    let active = 0, peak = 0, air = 0, peakAir = 0;
+    async function overlap(tile = false) {
+      peak = Math.max(peak, ++active);
+      if (tile) peakAir = Math.max(peakAir, ++air);
+      await new Promise(resolve => setTimeout(resolve, 1));
+      if (tile) air--;
+      active--;
+    }
+    const bucket = { ...storage, async get(...args: Parameters<typeof storage.get>) {
+      await overlap();
+      return storage.get(...args);
+    } };
     const pushV = (out: number[], v: number) => { let n = v >>> 0; while (n >= 0x80) { out.push((n & 0x7f) | 0x80); n >>>= 7; } out.push(n); };
     const wrapMsg = (tag: number, body: readonly number[]) => { const o: number[] = []; pushV(o, tag); pushV(o, body.length); o.push(...body); return o; };
     const encS = (s: string) => [...new TextEncoder().encode(s)];
@@ -593,11 +645,12 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       }
       const m = /^https:\/\/airspace\.test\/7\/(\d+)\/(\d+)\.pbf$/.exec(u);
       if (m) {
+        await overlap(true);
         if (fault === 'tile') return new Response(null, { status: 404 });
         const bytes = makeCtrPbf(Number(m[1]), Number(m[2]));
         if (fault === 'truncated') return new Response(bytes.slice(0, -1));
         if (fault === 'empty') return new Response('');
-        const size = fault === 'short' ? bytes.length + 1 : fault === 'over' ? bytes.length - 1 : fault === 'limit' ? 2097153 : bytes.length;
+        const size = fault === 'short' ? bytes.length + 1 : fault === 'over' ? bytes.length - 1 : fault === 'limit' ? 524289 : bytes.length;
         return new Response(bytes, { headers: { 'content-length': String(size) } });
       }
       return origFetch(input, init);
@@ -620,6 +673,8 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect(insideCtr.headers.get('x-av-response-cache')).toBe('miss');
       expect(insideCtr.headers.get('cache-control')).toBe('no-store');
       expect(insideCtr.status).toBe(200);
+      expect(peakAir).toBe(2);
+      expect(peak).toBeLessThanOrEqual(8);
       const insideBody = await insideCtr.json() as { routes: unknown[]; summary: { unflyableReason: string | null } };
       expect(insideBody.routes).toHaveLength(0);
       expect(insideBody.summary.unflyableReason).toBe('hazard');

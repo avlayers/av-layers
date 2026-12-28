@@ -1,6 +1,6 @@
 import type { ForecastSurfaceV5, ManifestV5, StoredModelPointer } from '@av/contracts';
 import { ESTIMATE_DEADLINE_MS } from '@av/contracts/format';
-import { prepareGridGeometry } from '@av/contracts/geometry';
+import { prepareGridGeometry, withinGeographicBounds } from '@av/contracts/geometry';
 import { renderedFrames } from '@av/contracts/publication';
 import { InvalidRouteWeather } from '@av/contracts/route-weather';
 import { WIND_INDEX_ENTRIES, WIND_SPAN_MAX_BYTES } from '@av/contracts/wind-data';
@@ -11,7 +11,7 @@ import {
   type RouteEstimateResponse, type XcQueryMode
 } from '@av/contracts/xc-route';
 import { solarPosition } from '@av/solar';
-import { LRUCache } from 'lru-cache';
+import pLimit from 'p-limit';
 import {
   AIRSPACE_TILE_ZOOM, airspaceTileKeys, airspaceTilesAround, buildMapDataXcLattice, xcHazardInputs, createXcAirspaceIndex, decodeAirspaceMvtTile,
   resolveXcPolar, runBounded, selectSolarDayFrames, suggestXcRoutes,
@@ -19,23 +19,24 @@ import {
 } from '@av/xc';
 import { cached, canonicalRequest, finish, taggedJson } from './http';
 import { fail } from './problem';
-import { readBoundedStream, reserveAllocation, ResourceLimitError, type WaitContext } from './resources';
+import { ByteCache, ISOLATE_CACHE_BUDGETS, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, readBoundedStream, reserveAllocation, ResourceLimitError, type WaitContext } from './resources';
 import { PrunedRouteWeather, routeWeather } from './xc-weather';
 import { estimateSeries } from './xc-series';
 import { windFrame, windSpans } from './wind-data';
 
 const WINDOW_RADIUS_M = 250_000;
 const FRAME_CONCURRENCY = 2, FIELD_CONCURRENCY = 2, BATCH_CONCURRENCY = 2;
-const MAX_BATCH_GAP_BYTES = 64 * 1024;
+const MAX_BATCH_GAP_BYTES = 512 * 1024;
 const BARE_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const STRICT_ISO_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})$/;
 
-const airIdxCache = new LRUCache<string, ReadonlySet<number>>({ max: 4 });
-const airTileCache = new LRUCache<string, DecodedAirspaceTile>({ max: 128 });
+const airIdxCache = new ByteCache<string, ReadonlySet<number>>(4, ISOLATE_CACHE_BUDGETS.airspaceIndex);
+const airTileCache = new ByteCache<string, DecodedAirspaceTile>(128, ISOLATE_CACHE_BUDGETS.airspaceTiles);
 
-async function loadWindowAirspace(rawUrl: string, tilesInWindow: ReturnType<typeof airspaceTilesAround>, signal: AbortSignal): Promise<XcAirspaceIndex | undefined> {
+async function loadWindowAirspace(rawUrl: string, tilesInWindow: ReturnType<typeof airspaceTilesAround>, signal: AbortSignal, limitIO: NonNullable<WaitContext['limitIO']>): Promise<XcAirspaceIndex | undefined> {
   const base = rawUrl.replace(/\/+$/, '');
-  const read = async (path: string, limit: number, sig: AbortSignal) => {
+  const read = (path: string, limit: number, sig: AbortSignal) => limitIO(async () => {
+    sig.throwIfAborted();
     const res = await fetch(`${base}/${path}`, { signal: sig });
     // Content-Length describes the wire bytes. Only an unencoded body has the same decoded length.
     const declared = res.headers.has('content-encoding') ? null : res.headers.get('content-length');
@@ -45,20 +46,22 @@ async function loadWindowAirspace(rawUrl: string, tilesInWindow: ReturnType<type
       throw new Error('Missing airspace');
     }
     return readBoundedStream(res.body, size, undefined, { signal: sig, exactLength: declared !== null, allowView: true });
-  };
+  });
   let present = airIdxCache.get(base);
   if (!present) {
     present = airspaceTileKeys(new TextDecoder().decode(await read('tiles.json', 512 * 1024, signal)));
-    airIdxCache.set(base, present);
+    airIdxCache.set(base, present, 128 + present.size * 32);
   }
   const wanted = tilesInWindow.filter(t => present.has(t.key));
   const tiles = new Map<number, DecodedAirspaceTile>();
-  await runBounded(wanted, 4, signal, async (t, sig) => {
+  await runBounded(wanted, 2, signal, async (t, sig) => {
     const key = `${base}:${t.key}`;
     let tile = airTileCache.get(key);
     if (!tile) {
-      tile = decodeAirspaceMvtTile(await read(`${AIRSPACE_TILE_ZOOM}/${t.x}/${t.y}.pbf`, 2 * 1024 * 1024, sig));
-      airTileCache.set(key, tile);
+      tile = decodeAirspaceMvtTile(await read(`${AIRSPACE_TILE_ZOOM}/${t.x}/${t.y}.pbf`, 512 * 1024, sig));
+      let bytes = 128 + tile.polys.length * 320 + tile.offsets.byteLength + tile.indices.byteLength;
+      for (const poly of tile.polys) for (const ring of poly.rings) bytes += 128 + ring.byteLength;
+      airTileCache.set(key, tile, bytes);
     }
     tiles.set(t.key, tile);
   });
@@ -109,12 +112,13 @@ function selectDaylightKeyframes(dayFrames: readonly XcFrameMeta[], lat: number,
     }
   }
   if (!ok || first < 0) return [];
-  const s0 = preferredStartMs !== null ? Math.max(0, dayFrames.findIndex(f => f.validMs >= preferredStartMs)) : first;
-  return dayFrames.slice(Math.min(s0, first), Math.min(dayFrames.length, last + 2));
+  let start = preferredStartMs === null ? first : dayFrames.findIndex(f => f.validMs >= preferredStartMs);
+  if (preferredStartMs !== null && start > first && dayFrames[start]!.validMs > preferredStartMs) start--;
+  return dayFrames.slice(Math.max(start, first), last + 2);
 }
 
 /** Coalesces ascending same-page `ChunkSpan`s within `MAX_BATCH_GAP_BYTES` and `WIND_SPAN_MAX_BYTES`. */
-function batchPageSpans(spans: readonly ChunkSpan[], chunkBytes: number): ChunkSpan[][] {
+export function batchPageSpans(spans: readonly ChunkSpan[], chunkBytes: number): ChunkSpan[][] {
   const batches: ChunkSpan[][] = [];
   for (const sp of spans) {
     const page = Math.floor(sp.start / WIND_INDEX_ENTRIES);
@@ -204,6 +208,7 @@ export async function serveRouteEstimate(
     refMs = frames[Math.min(frames.length - 1, 12)]!.validMs;
   }
 
+  if (!withinGeographicBounds(lat, lon, m.descriptors.bounds)) fail(404, 'outside-domain', 'Origin outside model domain');
   const natGeom = prepareGridGeometry(native.grid);
   const at = natGeom.geographicToGrid(lat, lon) ?? fail(400, 'invalid-parameter', 'Origin outside projection');
   const gx = native.grid.wrapLongitude ? ((at.x % native.grid.width) + native.grid.width) % native.grid.width : at.x;
@@ -240,11 +245,19 @@ export async function serveRouteEstimate(
     }, ESTIMATE_DEADLINE_MS);
     const execSignal = req.signal ? AbortSignal.any([req.signal, reqScope.signal]) : reqScope.signal;
 
-    const blocks = copies.weather ? routeWeather(bucket, m, entry, keyframes, ctx, execSignal) : undefined;
-    const series = copies.series ? estimateSeries(bucket, m, entry, keyframes, ctx, execSignal, BATCH_CONCURRENCY) : undefined;
+    // Leave room for admission, response caching and request teardown.
+    const slots = pLimit(MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST);
+    let remaining = 768;
+    const limitIO = <T>(read: () => Promise<T>) => slots(() => {
+      if (remaining-- <= 0) throw new ResourceLimitError('Route estimate I/O budget exceeded');
+      return read();
+    });
+    const bounded = { ...ctx, waitUntil: (work: Promise<unknown>) => ctx.waitUntil(work), limitIO };
+    const blocks = copies.weather ? routeWeather(bucket, m, entry, keyframes, bounded, execSignal) : undefined;
+    const series = copies.series ? estimateSeries(bucket, m, entry, keyframes, bounded, execSignal, BATCH_CONCURRENCY) : undefined;
     const provider: MapDataChunkProvider = {
       async readFrame(frameId, sig) {
-        return (await windFrame(bucket, m, entry, frameId, ctx, sig ?? execSignal)).descriptor;
+        return (await windFrame(bucket, m, entry, frameId, bounded, sig ?? execSignal)).descriptor;
       },
       async readSpans(frame, kind, _shards, chunkBytes, spans, sig) {
         const out = new Map<number, Uint8Array>();
@@ -256,7 +269,7 @@ export async function serveRouteEstimate(
         }
         const batches = batchPageSpans(spans, chunkBytes);
         await runBounded(batches, BATCH_CONCURRENCY, sig ?? execSignal, async (batch, batchSig) => {
-          const joined = await windSpans(bucket, m, entry, frame.frame, kind, batch, ctx, batchSig);
+          const joined = await windSpans(bucket, m, entry, frame.frame, kind, batch, bounded, batchSig);
           let cursor = 0;
           for (const sp of batch) {
             for (let i = 0; i < sp.count; i++) {
@@ -269,7 +282,7 @@ export async function serveRouteEstimate(
       }
     };
 
-    let latticeRelease: (() => void) | undefined;
+    let latticeRelease: (() => void) | undefined, solveRelease: (() => void) | undefined;
     try {
       let coverage: Promise<XcAirspaceIndex | undefined> | undefined;
       const build = (compact: boolean) => buildMapDataXcLattice({
@@ -288,14 +301,14 @@ export async function serveRouteEstimate(
         onWindow(grid) {
           if (!airspaceUrl || coverage) return;
           const tiles = airspaceTilesAround(lat, lon, WINDOW_RADIUS_M, grid);
-          coverage = loadWindowAirspace(airspaceUrl, tiles, execSignal).catch(() => {
+          coverage = loadWindowAirspace(airspaceUrl, tiles, execSignal, limitIO).catch(() => {
             execSignal.throwIfAborted();
             // A dark window still warms the release, but has no possible departure to clear.
             if (keyframes.length) fail(503, 'airspace-unavailable', 'Airspace unavailable');
             return undefined;
           }).finally(() => { if (metrics) metrics.airspaceMs = performance.now() - miss; });
         },
-        onAllocateBytes: bytes => { latticeRelease ??= reserveAllocation(Math.max(4096, bytes * 2)); },
+        onAllocateBytes: bytes => { latticeRelease ??= reserveAllocation(Math.max(4096, bytes)); },
         signal: execSignal
       });
       const weather = build(true).catch(error => {
@@ -322,7 +335,12 @@ export async function serveRouteEstimate(
       const est = suggestXcRoutes(fullLattice, { lat, lon, groundM: ground }, {
         mode,
         ...(resolvedPolar.id !== 'custom' ? { polar: resolvedPolar.id } : { speedKmh: speed }),
-        preferredStartMs
+        preferredStartMs,
+        onAllocateBytes: bytes => { solveRelease = reserveAllocation(bytes); },
+        checkpoint() {
+          execSignal.throwIfAborted();
+          if (performance.now() - miss >= ESTIMATE_DEADLINE_MS) throw new ResourceLimitError('Route estimate deadline exceeded');
+        }
       });
       execSignal.throwIfAborted();
       if (metrics) metrics.solveMs = performance.now() - solve;
@@ -330,9 +348,10 @@ export async function serveRouteEstimate(
     } finally {
       clearTimeout(deadlineTimer);
       reqScope.abort();
+      solveRelease?.();
       latticeRelease?.();
     }
-  }, `route-estimate-v7-${airspaceUrl ?? 'none'}`);
+  }, `route-estimate-v8-${airspaceUrl ?? 'none'}`);
   if (metrics) metrics.estimateLookupMs ??= performance.now() - started;
   if (!name || baseRes.status !== 200 || !baseRes.body) return baseRes;
   const rawBytes = await readBoundedStream(baseRes.body, MAX_XC_RESPONSE_BYTES, undefined, { signal: req.signal });

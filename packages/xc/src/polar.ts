@@ -1,6 +1,6 @@
 /** Aircraft polars, MacCready speed-to-fly, and crosswind-crabbed ground speed. */
 import { DEFAULT_XC_POLAR } from '@av/contracts/layers';
-import { XC_POLAR_SPEEDS_KMH, type XcPolarId } from '@av/contracts/xc-file';
+import { solverTrimKmh, XC_POLAR_SPEEDS_KMH, type XcPolarId } from '@av/contracts/xc-file';
 
 export interface XcWingPolar {
   readonly id: XcPolarId | 'custom';
@@ -40,15 +40,12 @@ const ORDERED_PRESETS: readonly XcWingPolar[] = [
 ];
 
 /**
- * Monotonically maps a trim airspeed (`30..85 km/h`) or Route Planner task speed (`5..29 km/h` mapped smoothly into
- * `32..39 km/h` wing trim without capping upwind penetration below wing airspeed) onto an `XcWingPolar`.
+ * Maps a trim airspeed or Route Planner task average onto an `XcWingPolar`.
  * Matches `XC_POLAR_PRESETS[id]` identically at `XC_POLAR_SPEEDS_KMH[id]` (`36, 39, 42, 50 km/h`).
  */
 export function wingFromSpeedKmh(speedKmh = XC_POLAR_SPEEDS_KMH[DEFAULT_XC_POLAR]): XcWingPolar {
   const raw = Number.isFinite(speedKmh) ? Math.max(5, Math.min(85, speedKmh)) : XC_POLAR_SPEEDS_KMH[DEFAULT_XC_POLAR];
-  // Route Planner speeds below 36 km/h represent achieved XC task averages (e.g. 20 km/h default -> 35.2 km/h PG trim);
-  // map continuously into 34.5..36.0 km/h wing trim so penetration stays physical and strictly monotonic across 5..85 km/h.
-  const s = raw < 36 ? 34.5 + ((raw - 5) / 31) * 1.5 : raw;
+  const s = solverTrimKmh(raw);
   for (const p of ORDERED_PRESETS) {
     if (Math.abs(s - p.trimSpeedKmh) < 0.05) return p;
   }

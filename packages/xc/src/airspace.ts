@@ -29,7 +29,7 @@ export interface DecodedAirspaceTile {
   readonly offsets: Uint32Array;
   readonly indices: Uint16Array | Uint32Array;
 }
-export interface XcAirspaceIndex { maxAltitudeM(lat: number, lon: number, groundM: number): number; }
+export interface XcAirspaceIndex { readonly empty?: boolean; maxAltitudeM(lat: number, lon: number, groundM: number): number; }
 
 const airspaceTileKey = (x: number, y: number): number => x * TILES + y;
 
@@ -57,7 +57,7 @@ export function airspaceTilesForBox(minLat: number, maxLat: number, minLon: numb
 
 /** Include rounded grid centres and the launch. Window longitudes are unwrapped around the launch. */
 export function airspaceTilesAround(lat: number, lon: number, radiusM: number, grid?: { lats: Float64Array; lons: Float64Array }) {
-  const dLat = radiusM / 111_195, dLon = dLat / Math.max(0.05, Math.cos(lat * RAD));
+  const dLat = radiusM / 111_195, dLon = dLat / Math.cos(Math.min(85, Math.abs(lat) + dLat) * RAD);
   let south = lat - dLat, north = lat + dLat, west = lon - dLon, east = lon + dLon;
   if (grid) {
     for (const y of grid.lats) { south = Math.min(south, y); north = Math.max(north, y); }
@@ -75,20 +75,21 @@ export function airspaceTileKeys(json: string): Set<number> {
   return new Set(keys);
 }
 
-function parseLim(raw: string, isCeil: boolean): ParsedLimit {
+function parseLim(raw: string, isCeil: boolean, free = false): ParsedLimit {
+  if (!isCeil && raw === '') return { mode: 0, m: 0 };
   if (isCeil && raw === 'UNL') return { mode: 3, m: Infinity };
   const [vStr, u, d, extra] = raw.split(' '), v = Number(vStr);
   if (!vStr || !Number.isFinite(v) || v < 0 || extra !== undefined) malformed();
   if (u === 'FL') {
     if (d !== 'STD') malformed();
     const std = v * 100 * FOOT_M;
-    return { mode: 1, m: isCeil ? (std + 300) * 1.08 : Math.max(0, (std - 460) * 0.92) };
+    return { mode: 1, m: isCeil && !free ? (std + 300) * 1.08 : Math.max(0, (std - 460) * 0.92) };
   }
   if ((u !== 'ft' && u !== 'm') || (d !== 'GND' && d !== 'MSL')) malformed();
   return v === 0 ? { mode: 0, m: 0 } : { mode: d === 'GND' ? 2 : 1, m: u === 'ft' ? v * FOOT_M : v };
 }
 
-const evalLim = (lim: ParsedLimit, g: number) => lim.mode === 0 ? 0 : lim.mode === 2 ? lim.m + g : lim.m;
+const evalLim = (lim: ParsedLimit, g: number) => lim.mode === 0 ? g : lim.mode === 2 ? lim.m + g : lim.m;
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false });
 function malformed(): never { throw new Error('Invalid airspace tile'); }
 
@@ -144,7 +145,7 @@ export function decodeAirspaceMvtTile(bytes: Uint8Array): DecodedAirspaceTile {
   };
 
   const readLayer = (end: number) => {
-    let name = '', ext = EXTENT;
+    let name = '', ext = 4096;
     const feats: [number, number][] = [], keys: string[] = [], vals: (string | number | boolean)[] = [];
     while (pos < end) {
       const t = varint(), f = t >>> 3, w = t & 7;
@@ -170,22 +171,22 @@ export function decodeAirspaceMvtTile(bytes: Uint8Array): DecodedAirspaceTile {
         else skip(w);
       }
       if (pos !== f1 || gt !== 3 || gs0 === gs1 || ts0 === ts1) malformed();
-      let k = '', c = '', n = '', fStr = '', tStr = '';
+      let k = '', c = '', n = '', short = '', fStr: string | undefined, tStr = '';
       pos = ts0;
       while (pos < ts1) {
         const key = keys[varint()], value = vals[varint()];
         if (key === undefined || value === undefined) malformed();
         const val = String(value);
-        if (key === 'k') k = val; else if (key === 'c') c = val; else if (key === 'n') n = val;
+        if (key === 'k') k = val; else if (key === 'c') c = val; else if (key === 'n') n = val; else if (key === 's') short = val;
         else if (key === 'f') fStr = val; else if (key === 't') tStr = val;
       }
-      if (pos !== ts1 || !['ctl', 'nogo', 'notice', 'radio', 'danger'].includes(k) || !n) malformed();
+      if (pos !== ts1 || fStr === undefined || !['ctl', 'nogo', 'notice', 'radio', 'danger'].includes(k) || !n) malformed();
       if (k === 'ctl' && ((c === 'B' && /^NZC\d.*\bCFZ\b/i.test(n)) || (c === 'A' && /^NZB\d.*\bMBZ\b/i.test(n)))) continue;
-      const floor = parseLim(fStr, false), ceil = parseLim(tStr, true);
+      const floor = parseLim(fStr, false), ceil = parseLim(tStr, true, k === 'notice');
       if (floor.mode === 0 && ceil.mode === 0) malformed();
       const kind: ZoneKind | null = k === 'nogo' ? 'nogo'
         : k === 'ctl' ? (!((c === 'F' || c === 'G') && ceil.mode === 3) ? 'ctl' : null)
-        : (k === 'notice' && floor.mode === 0 && ceil.mode !== 3 && !/\bMATZ\b/i.test(n) ? 'free' : null);
+        : (k === 'notice' && fStr && floor.mode === 0 && ceil.mode !== 3 && !/\bMATZ\b/i.test(n) && !/\bMATZ\b/i.test(short) ? 'free' : null);
       if (!kind) continue;
 
       pos = gs0;
@@ -257,6 +258,7 @@ function containsPt(p: AirspacePoly, px: number, py: number): boolean {
 
 export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspaceTile>): XcAirspaceIndex {
   return {
+    empty: ![...tiles.values()].some(tile => tile.polys.length),
     maxAltitudeM(lat: number, lon: number, groundM: number): number {
       const { fx, fy } = worldTile(lat, lon), gx = Math.floor(fx), tx = ((gx % TILES) + TILES) % TILES;
       const ty = Math.min(TILES - 1, Math.max(0, Math.floor(fy)));
@@ -267,32 +269,30 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
       const i0 = tile.offsets[bin]!, i1 = tile.offsets[bin + 1]!;
       if (i0 === i1) return Infinity;
       const { polys, indices } = tile;
-      const g = Number.isFinite(groundM) ? Math.max(0, groundM) : 0;
-      let freeTop = -Infinity;
-      for (let k = i0; k < i1; k++) {
-        const p = polys[indices[k]!]!;
-        if (p.kind === 'free' && containsPt(p, px, py)) {
-          const cM = evalLim(p.ceil, g);
-          if (cM > g && cM > freeTop) freeTop = cM;
-        }
-      }
+      const g = Number.isFinite(groundM) ? groundM : 0;
       let cap = Infinity;
       for (let k = i0; k < i1; k++) {
         const p = polys[indices[k]!]!;
         if (p.kind === 'free' || !containsPt(p, px, py)) continue;
         const fM = evalLim(p.floor, g), cM = evalLim(p.ceil, g);
         if (cM <= g) continue;
-        if (p.kind === 'nogo') {
-          if (fM <= g + 1) return 0;
+        if (fM > g + 1) {
           cap = Math.min(cap, fM - BUF_M);
-        } else if (fM <= g + 1) {
-          if (freeTop > g && freeTop <= cM + 1) cap = Math.min(cap, freeTop - BUF_M);
-          else return 0;
-        } else {
-          cap = Math.min(cap, fM - BUF_M);
+          continue;
         }
+        if (p.kind === 'nogo') return -Infinity;
+        // A taller overlapping wave box cannot cancel a gliding sector inside this control zone.
+        let freeTop = -Infinity;
+        for (let j = i0; j < i1; j++) {
+          const sector = polys[indices[j]!]!;
+          if (sector.kind !== 'free') continue;
+          const top = evalLim(sector.ceil, g);
+          if (top > g && top > freeTop && top <= cM + 1 && containsPt(sector, px, py)) freeTop = top;
+        }
+        if (freeTop === -Infinity) return -Infinity;
+        cap = Math.min(cap, freeTop - BUF_M);
       }
-      return Math.max(0, cap);
+      return cap;
     }
   };
 }

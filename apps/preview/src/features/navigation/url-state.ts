@@ -1,3 +1,4 @@
+import { appendRouteParams, routeParams } from '@av/client/route/link';
 import { LAYER_IDS, type LayerId } from '@av/contracts/layers';
 import { WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 import type { GeoPoint, UnitSystem } from '@av/client';
@@ -76,16 +77,7 @@ export function previewQuery(search: string, offline: boolean) {
   const camera = queryCamera(params);
   const rawTime = params.get('t');
   const validTime = rawTime && Number.isFinite(Date.parse(rawTime)) ? rawTime : null;
-  const rawRouteSpeed = finiteParam(params.get('routeSpeed')), departure = params.get('routeAt');
-  const routeSpeed = rawRouteSpeed !== null && rawRouteSpeed >= 5 && rawRouteSpeed <= 80 ? rawRouteSpeed : null;
-  const route = /^[?-~]{4,400}$/.test(params.get('route') ?? '') ? params.get('route') : null;
-  const routeModeParam: SpeedMode = params.get('routeMode') === 'ground' ? 'ground' : 'air';
-  const groundRoute = Boolean(route && routeSpeed !== null && routeModeParam === 'ground');
-  const rawLegs = groundRoute ? (params.get('routeLegs') ?? '').split(',').filter(Boolean).map(finiteParam) : [];
-  const routeLegSpeeds = rawLegs.length >= 1 && rawLegs.length <= 12 && rawLegs.every((v): v is number => v !== null && v >= 1.8 && v <= 150)
-    ? rawLegs.map(v => Math.round(v * 100) / 100) : null;
-  const rawDwell = groundRoute ? finiteParam(params.get('routeDwell')) : null;
-  const routeLaunchDwellS = rawDwell !== null && rawDwell > 0 && rawDwell <= 43_200 ? Math.round(rawDwell) : null;
+  const briefing = routeParams(params), { route } = briefing;
   const site = parseSite(params.get('site'));
   const view = site ? parsePointChartView(params.get('view')) : null;
   const full = Boolean(view && params.get('full') === '1');
@@ -139,13 +131,7 @@ export function previewQuery(search: string, offline: boolean) {
     ribbon,
     /** The Glide planner state, when open. */
     glide,
-    /** The route planner's encoded turnpoints (`@av/client/route/model`), validated when the planner decodes it. */
-    route,
-    routeAt: route && departure && Number.isFinite(Date.parse(departure)) ? new Date(departure).toISOString() : null,
-    routeSpeed: route ? routeSpeed : null,
-    routeSpeedMode: route && routeSpeed !== null ? routeModeParam as SpeedMode : null,
-    routeLegSpeeds,
-    routeLaunchDwellS,
+    ...briefing,
     fitRoute: !camera || params.get('routeFit') === '1',
     camera
   };
@@ -225,18 +211,7 @@ export function previewUrl(pathname: string, state: Partial<XcSettings> & {
   set('wstyle', state.windStyle !== 'trails' && state.windStyle);
   set('wheight', state.windHeight);
   appendLinkedUnits(params, state.units);
-  if (state.route) {
-    set('routeAt', state.routeAt);
-    if (state.routeSpeed != null) {
-      set('routeSpeed', state.routeSpeed);
-      if (state.routeSpeedMode === 'ground') {
-        set('routeMode', 'ground');
-        set('routeLegs', state.routeLegSpeeds?.length ? state.routeLegSpeeds.map(v => Math.round(v * 100) / 100).join() : null);
-        set('routeDwell', (state.routeLaunchDwellS ?? 0) > 0 && Math.round(state.routeLaunchDwellS!));
-      }
-    }
-    set('routeFit', state.routeFit && '1');
-  }
+  appendRouteParams(params, state);
   const activeSite = state.site;
   if (activeSite && state.view) {
     set('view', state.view);

@@ -19,7 +19,6 @@ interface CompareRequest extends Place {
   readonly since_run?: string;
 }
 
-type CompareApi = Api & { isWithdrawn?(model: ModelId, buildId: string): boolean };
 const HOUR = 3_600_000, CHAIN_GAP_MS = 6 * HOUR, KEPT_MS = 48 * HOUR, READ_MS = 20_000;
 /** Requests one call may make, a ceiling under the 200 cap: measured live 37 for one Swiss day and 48 for three Virginia days, trends included. */
 const CEILING = 120, AT_ONCE = 4;
@@ -76,7 +75,7 @@ function meaning(voted: ReturnType<typeof agreement>, moved: { readonly verdict:
 export class CompareDateError extends RangeError {}
 
 /** The `compare` tool: every model at one place over 1-3 days, how far their cores agree, and how the reference model's runs moved. */
-export async function compareForecast(api: CompareApi, request: CompareRequest, options: Options) {
+export async function compareForecast(api: Api, request: CompareRequest, options: Options) {
   const place = { lat: request.lat, lon: request.lon }, now = options.now();
   const zone = resolveSiteTimeZone(place.lat, place.lon), timeZone = zone.timeZone, localToday = today(now, timeZone);
   const dates = [request.date ?? localToday];

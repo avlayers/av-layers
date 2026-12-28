@@ -28,6 +28,11 @@ export const XC_POLAR_SPEEDS_KMH: Readonly<Record<XcPolarId, number>> = {
   'pg-comp': 42,
   'hang-glider': 50
 };
+/** A low task average still needs a wing that can penetrate a headwind. */
+export function solverTrimKmh(speedKmh: number): number {
+  return speedKmh < 36 ? 34.5 + ((speedKmh - 5) / 31) * 1.5 : speedKmh;
+}
+
 const REFERENCE_POLAR_INDEX = 1; // `pg-sport` anchor for modulo-256 delta planes
 
 /** `cellFlags` bits per tile grid cell. */

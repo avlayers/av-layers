@@ -1,12 +1,13 @@
 /** Minimal XC reach gradient, status, and hover readout formatting without loading tile drawing code. */
 import { baseUnitSystem, type DisplayUnits, type PinnedBuild } from '@av/client';
+import { XC_MIN_KM } from '@av/contracts/layers';
 import { compassPoint, METRES_PER_MILE } from '@av/contracts/units';
 import type { XcShapeMode } from '@av/contracts/xc-route';
 import { rgba } from '../../layers/bands';
 import type { RgbaStop } from '../../themes/theme';
 import { rgbInk, swatchHtml } from '../point/tier-colours';
 
-export const XC_MIN_KM = 10;
+export { XC_MIN_KM };
 const XC_TOP_KM = 220;
 
 /** Luminous WCAG-compliant distance ramp (teal -> cyan -> sky -> lavender -> rose -> gold). */

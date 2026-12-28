@@ -14,20 +14,9 @@ import {
   type Pos
 } from '@av/pilot';
 import { clamp, minBy, stepped } from '@av/sky/math';
-import { msOf } from '../core/clock.ts';
-import { runAt } from '../core/forecast.ts';
 import { format } from '../core/format.ts';
 import { closeRelief } from '../core/navigation.ts';
-import {
-  clearSchedule,
-  detachSchedule,
-  isSameLine,
-  keepRoute,
-  keptRoute,
-  openRoute,
-  selectTurn,
-  showLine
-} from '../core/routes.ts';
+import { clearSchedule, isSameLine, keepRoute, keptRoute, openRoute, selectTurn, showLine } from '../core/routes.ts';
 import { act, define, named, positionIn, toast } from '../core/run.ts';
 import { isWide } from '../core/size.ts';
 import { assign, ownSpeed, ROUTE_PAGES, S, type RouteStep, type SavedRoute } from '../core/state.ts';
@@ -36,7 +25,7 @@ import { launchesInView } from '../map/launches.ts';
 import { nameOfLine } from '../map/near.ts';
 import { requestPlace } from '../places/open.ts';
 import { forgetDays } from './days.ts';
-import { overGroundNow, reliefOf, selectedPlace, speedNow, startNow, wingNow } from './flight.ts';
+import { reliefOf, routeSpeedNow, selectedPlace, wingNow } from './flight.ts';
 import { moveWing } from './wing.ts';
 
 /** Scale of the map at the start of a glide, px per unit. */
@@ -126,9 +115,11 @@ function restore(): RouteStep | undefined {
   return before;
 }
 function detachNow(): void {
-  const start = startNow();
-  const first = S.route.scheduledRun !== null ? S.route.points[0] : undefined;
-  detachSchedule(msOf(start), first ? runAt(latLon(first), start) : null, S.model);
+  if (S.route.legSpeeds === null && S.route.suggestedMode === null) return;
+  remember();
+  const { speed, overGround } = routeSpeedNow();
+  assign(S.route, { speed, overGround });
+  clearSchedule();
 }
 function undo(): void {
   if (S.route.isDragged) return;
@@ -216,12 +207,8 @@ function setRoute(points: readonly Pos[]): void {
   openRoute();
 }
 export function changeSpeed(steps: number): void {
-  const current = speedNow();
-  if (S.route.legSpeeds !== null || S.route.suggestedMode !== null) {
-    remember();
-    detachNow();
-  }
-  S.route.speed = clamp(stepped(current, format().turns.wind, steps), ...ROUTE_SPEEDS);
+  detachNow();
+  S.route.speed = clamp(stepped(S.route.speed, format().turns.wind, steps), ...ROUTE_SPEEDS);
 }
 /** The line in a command: `x,y;x,y`. */
 const pointsIn = (line: string): readonly Pos[] =>
@@ -277,12 +264,8 @@ define({
     S.page = null;
   },
   'route-ground'() {
-    const next = !overGroundNow();
-    if (S.route.legSpeeds !== null || S.route.suggestedMode !== null) {
-      remember();
-      detachNow();
-    }
-    S.route.overGround = next;
+    detachNow();
+    S.route.overGround = !S.route.overGround;
   },
   'route-speed': by => changeSpeed(Number(by)),
   'route-pick'(index) {

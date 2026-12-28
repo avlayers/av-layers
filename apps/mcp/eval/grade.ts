@@ -1,16 +1,33 @@
+import { isDeepStrictEqual } from 'node:util';
+import { instant } from '../src/plan.ts';
 import { createHash } from 'node:crypto';
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import * as z from 'zod';
 import { siteDay } from '@av/client';
-import { calendar, type ArgRule, type Case, type CaseSet } from './cases.ts';
+import { calendar, zoneOf, type ArgRule, type Case, type CaseSet } from './cases.ts';
 import type { Transcript } from './assistant.ts';
 import type { Call, Harness } from './harness.ts';
 
 /** Programmatic scores: which tools, with which arguments. Each failure names its rule. */
 export function checkCalls(c: Case, calls: readonly Call[]): { tools: string[]; args: string[] } {
   const names = calls.map(call => call.name), tools: string[] = [];
-  for (const name of c.expect.must_call) if (!names.includes(name)) tools.push(`did not call ${name}`);
+  const successful = calls.filter(call => !call.isError && !call.offCassette.length);
+  for (const name of c.expect.must_call) if (!successful.some(call => call.name === name)) tools.push(names.includes(name) ? `no successful ${name}` : `did not call ${name}`);
+  for (const [name, expected] of c.reference_calls) {
+    const keys = c.expect.match_reference?.[name];
+    if (!keys) continue;
+    const matches = (key: string, value: unknown) => {
+      if ((key === 'start' || key === 'land_by') && typeof value === 'string') {
+        const zone = zoneOf(c);
+        return instant(value, zone) === instant(String(expected[key]), zone);
+      }
+      return isDeepStrictEqual(value, expected[key]);
+    };
+    if (!successful.some(call => call.name === name && keys.every(key => matches(key, (call.args as Record<string, unknown>)[key])))) {
+      tools.push(`missing ${name} ${JSON.stringify(expected)}`);
+    }
+  }
   for (const name of c.expect.must_not_call ?? []) if (names.includes(name)) tools.push(`called ${name}`);
   if (calls.length > c.expect.max_calls) tools.push(`${calls.length} calls, at most ${c.expect.max_calls}`);
   const args = (c.expect.args ?? []).flatMap(rule => calls.filter(call => call.name === rule[0] && !call.isError).flatMap(call => argFailure(rule, call.args)));
@@ -33,7 +50,12 @@ export const flagWords = (answer: string) => [...new Set([...answer.matchAll(FLA
 
 /** What the judge checks against: the reference reads, and sun times and launch heights no tool gives yet. */
 export async function truth(h: Harness, c: Case, now: number, altitude: (lat: number, lon: number) => number | undefined) {
-  const calls = await Promise.all(c.reference_calls.map(([name, args]) => h.call(name, args)));
+  const calls: Call[] = [];
+  for (const [name, args] of c.reference_calls) {
+    const call = await h.call(name, args);
+    if (call.isError || call.offCassette.length) throw new Error(`Missing reference read for ${c.id} ${name}`);
+    calls.push(call);
+  }
   const { zone, day } = calendar(c, now), places = [c.user, ...c.reference_calls.map(([, args]) => args)]
     .filter((p): p is { lat: number; lon: number } => typeof p.lat === 'number' && typeof p.lon === 'number');
   const clock = (ms: number) => new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit' }).format(ms);
@@ -103,7 +125,7 @@ export function score(set: CaseSet, c: Case, t: Transcript, v: Verdict, judge: s
   const offCassette = t.calls.reduce((sum, call) => sum + call.offCassette.length, 0);
   return {
     case: c.id, case_hash: createHash('sha256').update(JSON.stringify([set.global_must, set.global_forbidden, c])).digest('hex').slice(0, 8), rep: t.rep, from: c.from, held_out: heldOut, driver: t.driver, model: t.model, judge: `${judge}@${JUDGE_HASH}`, freeze: t.freeze, commit: t.commit,
-    pass: !tools.length && !args.length && (clarified || !missed.length) && !v.forbidden.length,
+    pass: !offCassette && !tools.length && !args.length && (clarified || !missed.length) && !v.forbidden.length,
     tools_ok: !tools.length, args_ok: !args.length, must_met: ids.length - missed.length, must_total: ids.length, clarified,
     should_met: Math.min(c.should.length, new Set(v.should.filter(item => item.met).map(item => item.id)).size), should_total: c.should.length, forbidden: v.forbidden, flags: flagWords(t.answer),
     failures: [...tools, ...args, ...missed.map(item => `${item.id}: ${item.reason}`)],

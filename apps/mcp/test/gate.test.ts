@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Ledger } from '../src/budget.ts';
 import { LedgerUnavailableError, spendGate } from '../src/gate.ts';
 import { admit, callerKey, CORS } from '../src/http.ts';
-import { upstreamClient } from '../src/upstream.ts';
+import { PLANNING_UNITS, upstreamClient } from '../src/upstream.ts';
 import { memory } from './memory-storage.ts';
 
 const at = Date.parse('2026-12-18T10:00:00Z');
@@ -141,6 +141,24 @@ describe('admit', () => {
 });
 
 describe('upstreamClient', () => {
+  it('weights the solver and packs, tracking HTTP attempts independently', async () => {
+    const api = { fetch: vi.fn(async () => Response.json({})) } as unknown as Fetcher;
+    const meter = { units: 0, closed: false, attempts: 0, held: PLANNING_UNITS };
+    const get = upstreamClient(api, '203.0.113.7', meter).xcOptions.fetchImpl!;
+    for (const path of ['route-estimate', 'route-pack', 'latest']) await get('https://api.internal/' + path + '?x=1');
+    expect(meter).toMatchObject({ units: 1009, attempts: 3 });
+    await expect(get('https://api.internal/route-estimate')).rejects.toThrow();
+    meter.attempts = 200;
+    await expect(get('https://api.internal/latest')).rejects.toThrow();
+    expect(api.fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('leaves room for a cheap call when a large reservation fails', async () => {
+    const { gate } = setup();
+    expect(await gate('a')(async () => 'heavy', PLANNING_UNITS)).toHaveProperty('refused');
+    expect(await gate('a')(async () => 'ok')).toEqual({ value: 'ok' });
+  });
+
   it('retries a lost binding once as the caller, counting both requests', async () => {
     const seen: (string | null)[] = [];
     let attempts = 0;

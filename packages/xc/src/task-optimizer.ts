@@ -11,14 +11,14 @@ import {
   type RouteEstimateResponse, type SuggestedXcRoute, type UnflyableReason, type XcQueryMode, type XcRouteMode, type XcTurnpoint
 } from '@av/contracts/xc-route';
 import { buildCandidateGraph } from './candidate-graph.ts';
-import { solveXcOpenGrid, type SolvedXcFields } from './grid-solver.ts';
+import { solveXcOpenGrid, type SolveXcGridOptions, type SolvedXcFields } from './grid-solver.ts';
 import { locateLatticePoint, type XcLattice } from './lattice.ts';
 import { createChainEvaluator } from './leg-evaluator.ts';
 import { resolveXcPolar } from './polar.ts';
 
 const round5 = (v: number) => Math.round(v * 1e5) / 1e5;
 
-interface SuggestXcOptions {
+interface SuggestXcOptions extends Pick<SolveXcGridOptions, 'checkpoint' | 'onAllocateBytes'> {
   readonly mode?: XcQueryMode;
   readonly polar?: XcPolarId;
   readonly speedKmh?: number;
@@ -37,6 +37,7 @@ export function suggestXcRoutes(
   origin: { readonly lat: number; readonly lon: number; readonly name?: string; readonly groundM?: number | null },
   options: SuggestXcOptions = {}
 ): RouteEstimateResponse {
+  options.checkpoint?.();
   const polar = resolveXcPolar(options.polar, options.speedKmh);
   const { columns: C, rows: R, frames, covered, land, hazard, windOnlyHazard, unavailable, daylight, ceilingM, climbMps, crestM, groundM, wrapLongitude, airspace } = lattice;
   const cells = C * R, F = frames.length;
@@ -151,6 +152,7 @@ export function suggestXcRoutes(
   if (!validStarts.length) return reply(diagnose(elig));
 
   const solved = options.solved ?? solveXcOpenGrid(lattice, polar, {
+    checkpoint: options.checkpoint, onAllocateBytes: options.onAllocateBytes,
     triangleCell: oCell, triangleCellCrestM: effCrest, triangleCellAirMaxM: oAirMax, allowWindHazard: true
   });
 
@@ -162,6 +164,7 @@ export function suggestXcRoutes(
   for (const f of ranked) if (activeStarts.length < 3 && !activeStarts.includes(f)) activeStarts.push(f);
 
   const lastDayMs = frames[dayFrames.at(-1)!]!.validMs;
+  options.checkpoint?.();
   const graph = buildCandidateGraph(lattice, solved, originTp, origLoc, dayFrames);
   const { evalChain, windHazardShare } = createChainEvaluator(lattice, polar, graph, oCell, originGnd, dayFrames);
   const { vertices, triVertexLimit, oarVertexLimit, pairDistM } = graph;
@@ -169,6 +172,7 @@ export function suggestXcRoutes(
 
   const best = new Map<XcRouteMode, SuggestedXcRoute>(), bestRank = new Map<XcRouteMode, number>(), bestWh = new Map<XcRouteMode, number>();
   const consider = (chain: readonly number[], f0: number, mode: XcRouteMode) => {
+    options.checkpoint?.();
     const base = evalChain(chain, f0, mode, 0);
     if (!base) return;
     const wh = windHazardShare(base), cur = bestRank.get(mode) ?? -1;

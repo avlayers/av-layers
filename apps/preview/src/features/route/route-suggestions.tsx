@@ -1,8 +1,8 @@
 /** Route's lazy wing picker, task choices and conversion to a ground schedule. */
 import { baseUnitSystem, type DisplayUnits } from '@av/client';
-import type { Turnpoint } from '@av/client/route/model';
+import { unpackSuggestedRoute } from '@av/client/route/suggestion';
 import { DEFAULT_XC_POLAR, XC_ROUTE_MODES, type XcPolarId, type XcRouteMode } from '@av/contracts/layers';
-import type { RouteEstimateResponse, SuggestedXcRoute } from '@av/contracts/xc-route';
+import type { RouteEstimateResponse } from '@av/contracts/xc-route';
 import { Glyph } from '../../ui/glyphs';
 import { dispDist, WING_CHOICES } from '../xc/xc-choices';
 import { fetchRouteEstimate, routeEstimateQuery } from '@av/client/xc';
@@ -25,20 +25,6 @@ function XcWingRow({ xcPolar = DEFAULT_XC_POLAR, onPolar }: {
       </span>
     </div>
   );
-}
-
-function unpackSuggestedRoute(route: SuggestedXcRoute, o: Turnpoint) {
-  const points: Turnpoint[] = route.turnpoints.map((tp, i, all) => {
-    if (i === 0 || (route.closed && i === all.length - 1)) return tp.name ? { ...o, name: tp.name } : o;
-    return { lat: tp.lat, lon: tp.lon, ...(tp.name ? { name: tp.name } : {}) };
-  });
-  return {
-    points,
-    taskSpeed: Math.max(5, Math.min(80, Math.round(route.averageSpeedKmh))),
-    legSpeeds: route.legSpeedsKmh?.length === points.length - 1 ? route.legSpeedsKmh.map(v => Math.max(0.5, v / 3.6)) : null,
-    dwellS: Math.round(route.launchDwellSeconds ?? 0),
-    startMs: Date.parse(route.startTime)
-  };
 }
 
 function XcSuggestBar({ estimate, suggesting, activeMode, units, onPick, onRefresh }: {

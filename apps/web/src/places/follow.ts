@@ -35,15 +35,19 @@ function followRoute({ points, ...linked }: NonNullable<Linked['route']>): void 
   const own = ownSpeed(S);
   const { overGround } = linked;
   const speed = linked.speed ?? own.speed;
-  const isOwn = overGround === own.overGround && isNear(speed, own.speed) && !linked.legSpeeds;
+  const isOwn = overGround === own.overGround && isNear(speed, own.speed) && !linked.schedule;
   S.route = { ...S.route, points, overGround, speed, own: isOwn ? null : own };
   clearSchedule(S.route);
-  if (linked.legSpeeds && linked.start !== null) {
+  if (linked.schedule) {
+    const { model, cycle, buildId, legSpeeds, launchDwellS, startMs, polar } = linked.schedule;
     assign(S.route, {
-      legSpeeds: linked.legSpeeds,
-      launchDwellS: linked.launchDwellS,
-      scheduledStartMs: linked.start,
-      scheduledPolar: linked.polar
+      speed: linked.schedule.speed,
+      overGround: true,
+      legSpeeds,
+      launchDwellS,
+      scheduledStartMs: startMs,
+      scheduledRun: { model, cycle, buildId },
+      scheduledPolar: polar
     });
   }
   openRoute();

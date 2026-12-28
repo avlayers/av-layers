@@ -33,8 +33,26 @@ and the [site catalogue](src/site-catalogue.ts) use the app's [`@av/client`](../
 | `point` | 1-7 local days at a place: day stars, flying windows or what kept the day out, summary, rain before sunrise, sunrise and sunset, app link for mapped hours; for one day or on request each hour's verdict, hazards, wind, gust, top of lift, cloudbase, climb, rain, temperature; past days (up to 21 days back, 14 a call) at a named launch from the kept run's launch file |
 | `find` | The named launches within a radius, ranked for 1-7 days by their flying window, with what kept the others out; past days (up to 21 days back, 14 a call) from the runs kept for them, as the forecast gave them |
 | `compare` | Every model at one place for 1-3 days from today: whether independent model families agree on a flying window, what splits them, and how the last runs moved |
-| `area` | Storm bolts, rain and convergence lines around a place for one forecast day |
+| `area` | Storm bolts, rain and convergence lines. Request `parts: ["lift"]` for hourly compass sectors of median thermal velocity in daylight |
 | `column` | The sounding at a place and hour, or through a day |
+| `reach` | XC map by hour or civil day. With an open departure and pilot pace, one line along the map bearing or downwind |
+| `suggest` | Ranked tasks from the optimizer on a solar day, including ground schedule, score and departure |
+| `route` | A linked task or ordered points at a given pace. Add legs, deadline, fixed hour, Wave, horizontal crossings or a confirmed pickup |
+
+For a new task, ask `suggest` with a wing and coordinates. The optimizer uses
+the supplied launch altitude, then the site catalogue, then model ground. Check `point` at
+the actual start and pass the chosen `app_url` to `route`. Keep the model and
+run. A changed schedule needs a fresh pace and basis. Read `first_issue`
+before using arrival times. Cached previews cover nearby scenarios. Call
+`route` again for an exact time or pace.
+
+The pinned app link opens v1. A confirmed pickup can add a v2 driver link
+on the latest forecast. A changed run invalidates the linked optimizer
+schedule. Windmark owns glide, export, QR and offline maps.
+
+Enable horizontal airspace intersections only with redistribution approval
+and a verified release in `AV_MCP_AIRSPACE_TAG`. The [reader](src/overlays.ts)
+checks the release age and returns attribution, gaps and unchecked limits.
 
 The [question set](eval/README.md) scores answers given with these tools.
 
@@ -89,7 +107,7 @@ Three-hourly outlook points lack the launch gust check and can only return
 
 A forecast day's `run` identifies its entry in `runs`, including the model,
 data age, next cycle and model ground height. Pass both `model` and `run` to
-`point`, `area` or `column` to reuse that forecast. Use the hour's `valid_utc`
+`point`, `area`, `column`, `reach`, `suggest` or `route` to reuse that forecast. Use the hour's `valid_utc`
 as `column`'s `time`. [instructions.ts](src/instructions.ts) describes how to
 brief the results.
 
@@ -105,7 +123,10 @@ The Worker forwards `CF-Connecting-IP` through the `API` service binding.
 The API's own per-address limits still apply. Hosted assistants share their
 platform's address, rate limit and day allowance (IPv4 address or IPv6 /64).
 
-Each API request costs one unit, retries included. Each admitted tool call
+The [meter](src/upstream.ts) charges every attempt. A route pack costs eight
+units for shard reads, an estimate reserves the API subrequest ceiling, and
+other reads cost one. The optimizer runs once. Planning calls hold all
+[map slots](src/area.ts) and share the 200-request ceiling. Each admitted tool call
 costs at least one. Before work starts, the [ledger](src/budget.ts) reserves
 the [maximum per call](src/upstream.ts) against the month, UTC day and
 caller's share. It releases unused units on settlement. The [gate](src/gate.ts)
@@ -134,7 +155,7 @@ domains to intercept floods before the Worker.
 The [deploy](../../docs/operations.md#deploy-the-api-and-clients) workflow
 deploys this Worker after the API and Pages. It passes `AV_APP_ORIGIN`,
 `AV_API_ORIGIN` and `AV_DEPLOYMENT_ID` and checks `/healthz`, `tools/list`,
-`point`, `resolve`, `find` and `compare`. A failure triggers rollback when
+`point`, `resolve`, `find`, `compare` and `reach`. A failure triggers rollback when
 possible and leaves the release green. A production failure opens an issue that
 closes after a successful MCP deploy. A first deploy may still be waiting for a certificate.
 

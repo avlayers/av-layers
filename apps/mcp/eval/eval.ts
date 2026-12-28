@@ -50,16 +50,17 @@ const readJsonl = <T>(path: string): T[] => existsSync(path) ? readFileSync(path
 async function freezeCommand() {
   const hour = new Date().getUTCHours();
   if ((hour < 11 || hour >= 15) && !opt.force) fail(`freeze between 11:00 and 15:00 UTC, or pass --force (now ${hour}:xx UTC)`);
-  const out = need(opt.out, 'out'), freeze = createFreeze(out, Date.now(), opt.api, opt.app), h = harness(freeze, 'record');
+  const out = need(opt.out, 'out'), freeze = createFreeze(out, Date.now(), opt.api, opt.app, process.env.AV_MCP_AIRSPACE_TAG), h = harness(freeze, 'record');
   const client = new LaunchClient({ baseUrl: opt.api, now: () => freeze.now, fetchImpl: freezeFetch(freeze, 'record', { count: 0, offCassette: [] }) });
   for (const { model, available } of await client.catalog()) if (available) await client.latest(model).catch((error: unknown) => console.error('no latest', model, String(error)));
   await h.tools();
   await h.call('catalog', {});
-  await pool(sets(), Number(opt.concurrency), async ({ c }) => {
+  await pool(sets(), 1, async ({ c }) => {
     const resolved = resolveCase(c, freeze.now);
     for (const [name, args] of resolved.reference_calls) {
       const call = await h.call(name, args);
-      if (name !== 'resolve' || call.isError) continue;
+      if (call.isError || call.offCassette.length) throw new Error(`Missing reference read for ${c.id} ${name}: ${call.text.slice(0, 150)}`);
+      if (name !== 'resolve') continue;
       for (const launch of (JSON.parse(call.text) as { candidates: { kind: string; lat: number; lon: number }[] }).candidates.filter(x => x.kind === 'launch')) await h.call('point', { lat: launch.lat, lon: launch.lon, days: 3 });
     }
     console.log('froze', c.id);

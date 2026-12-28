@@ -13,7 +13,8 @@ apply across all grids touched by a request.
 | Discovery response cache | Shared response pool | Remaining pointer/build TTL | Catalog, latest, and retained-run lists; ETags with browser revalidation |
 | Manifest cache | 64 entries, 4 MiB | 4 cold loads; build expiry | Cache API stores verified bytes; digest and retained binding recheck on read |
 | Coverage cache | 48 entries, 22 MiB | 2 cold loads | Verifies SHA-256; [point reads](../apps/api/src/coverage.ts) use up to 4 pages or the full directory; Cache API `/__av-storage/v1/` (1 s timeout) |
-| Wind metadata cache ([wind-data.ts](../apps/api/src/wind-data.ts)) | 2 MiB raw, 256 KiB roots, 512 KiB frames, 256 KiB layouts | Shared binary-read queue | Series copy indexes: 16 entries, 1.5 MiB ([wind-series.ts](../apps/api/src/wind-series.ts)) |
+| Wind metadata cache ([wind-data.ts](../apps/api/src/wind-data.ts)) | 1.5 MiB raw, 256 KiB roots, 512 KiB frames, 256 KiB layouts | Shared binary-read queue | Series copy indexes: 16 entries, 1.5 MiB ([wind-series.ts](../apps/api/src/wind-series.ts)) |
+| [Route airspace](../apps/api/src/xc-estimate.ts) | 128 KiB tile keys, 384 KiB decoded tiles | Per airspace release | Two concurrent fetches |
 | Launch & XC file indexes ([launches.ts](../apps/api/src/launches.ts), [xc.ts](../apps/api/src/xc.ts)) | 384 KiB + 128 KiB | Shared binary-read queue | A tile is one more range read, at most 2 MiB |
 | Binary sample & provenance reads | Shared stream pool | 32 active, 128 queued FIFO, 192 waiters; <= 8/request | Coalesces identical range reads; 15 s deadline including queue time |
 | Ridge terrain tiles ([ridge.ts](../apps/api/src/ridge.ts)) | <= 1 MiB per object | One R2 read per miss; immutable for a day, build id in the path | z10 base or z11 response tiles and their build manifest under `terrain/ridge/<build>/`; an unstored tile is 404 `no-tile` |
@@ -43,10 +44,13 @@ apply across all grids touched by a request.
   `/route-pack` response cache.
 - **Route estimates** ([xc-estimate.ts](../apps/api/src/xc-estimate.ts)):
   `/route-estimate` checks a 250 km radius for the selected daylight
-  frames and trailing hour. No weather reads after sunset. All readers
-  share a 12 s deadline (503 on timeout).
+  frames and trailing hour. A timed request starts at the preceding
+  daylight frame if it falls between frames. No weather reads after
+  sunset. Weather and airspace share eight I/O slots and 768 operations
+  per cold estimate. The 12 s deadline covers reads and solver
+  checkpoints (503 on timeout).
   - All configured models use [compact inputs](operations.md#xc-file).
-    The [reader](../apps/api/src/xc-weather.ts) shares the 2 MiB wind
+    The [reader](../apps/api/src/xc-weather.ts) shares the 1.5 MiB wind
     object cache for the directory (512 KiB maximum) and reads four
     ranges at a time. Global tiles cover 16×16 cells and 24 hours (256 KiB
     per range). Regional tiles cover 32×32 cells and 6 native or 4 pooled
@@ -68,14 +72,13 @@ apply across all grids touched by a request.
     Sparse selections, missing or pruned copies and full pools use the
     frame reader. Invalid digests fail the request.
   - The frame reader loads static terrain once and joins same-page
-    spans across gaps up to 64 KiB (1 MiB per span). It and the hourly
-    reader allow eight concurrent reads (2 frames × 2 fields × 2 batches).
+    spans across gaps up to 512 KiB (1 MiB per span).
   - The Worker caches canonical answers by run, location, wing, time,
     mode, launch altitude and airspace release. Launch names decorate
     the result (1 MiB JSON limit). Browser and CDN responses use
     `no-store` because the public URL omits the airspace release.
     After sunset the Worker can still warm the configured index
-    (512 KiB) and tiles (2 MiB each, four concurrent). Unencoded
+    and tiles (512 KiB each, two concurrent). Unencoded
     airspace bodies with a declared length and verified bucket ranges
     reserve only their exact bytes. A daylight
     request with missing or malformed required airspace returns an
@@ -122,17 +125,18 @@ Budget **110 MiB** for 20 concurrent requests. The [local replay](#local-replay)
 checks a small working set. Production coverage sizing remains in #401.
 
 - 32 MiB isolate caches (pointer 512 KiB, manifest 4 MiB, coverage 22 MiB,
-  wind metadata 3 MiB, wind series indexes 1.5 MiB, launch indexes 384 KiB, XC indexes 128 KiB, donor-cell
+  wind metadata 2.5 MiB, route airspace 512 KiB, wind series indexes 1.5 MiB, launch indexes 384 KiB, XC indexes 128 KiB, donor-cell
   profiles 512 KiB)
 - 32 MiB active stream and verification buffers
 - 16 MiB outgoing response reservations
 - 8 MiB transient parsed metadata
 - 22 MiB Worker runtime and stack headroom
 
-`pnpm --filter @av/api build` fails above 935,000 B unminified `dist/index.js`
-(about 928,000 B / 211 KiB gzip with XC tiles, compact route weather and route estimates) or if classic zod enters the bundle.
-`pnpm --filter @av/mcp build` fails above 810,000 B minified `dist/index.js`,
-our own budget (the MCP SDK brings classic zod). It is 801,800 B with `compare`.
+`pnpm --filter @av/api build` fails above 945,000 B unminified `dist/index.js`
+(about 942,000 B / 215 KiB gzip with XC tiles, compact route weather and route estimates) or if classic zod enters the bundle.
+`pnpm --filter @av/mcp build` fails above 935,000 B minified `dist/index.js`.
+The staging dry run grew from 803,196 B to 934,079 B (302 KiB gzip) with the
+shared XC, route, Wave and airspace readers. The SDK brings classic zod.
 `pnpm --filter @av/tiles build` fails above 32,000 B minified `dist/index.js`;
 [apps/tiles](../apps/tiles/src/index.ts) caps upstream tile bodies at 1 MiB,
 concurrent cold-miss leases at 96 per isolate under per-request `IoContext`

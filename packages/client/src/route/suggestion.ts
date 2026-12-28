@@ -1,0 +1,17 @@
+import type { SuggestedXcRoute } from '@av/contracts/xc-route';
+import type { Turnpoint } from './model.ts';
+
+/** Restore the selected launch and turn the optimizer's leg speeds into a ground schedule. */
+export function unpackSuggestedRoute(route: SuggestedXcRoute, o: Turnpoint) {
+  const points: Turnpoint[] = route.turnpoints.map((tp, i, all) => {
+    if (i === 0 || (route.closed && i === all.length - 1)) return tp.name ? { ...o, name: tp.name } : o;
+    return { lat: tp.lat, lon: tp.lon, ...(tp.name ? { name: tp.name } : {}) };
+  });
+  return {
+    points,
+    taskSpeed: Math.max(5, Math.min(80, Math.round(route.averageSpeedKmh))),
+    legSpeeds: route.legSpeedsKmh?.length === points.length - 1 ? route.legSpeedsKmh.map(v => Math.max(0.5, v / 3.6)) : null,
+    dwellS: Math.round(route.launchDwellSeconds ?? 0),
+    startMs: Date.parse(route.startTime)
+  };
+}

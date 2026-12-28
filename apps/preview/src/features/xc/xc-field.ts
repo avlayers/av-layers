@@ -11,14 +11,13 @@ import {
   type ForecastRequestHandle, type ForecastRequestSpec, type PinnedBuild, type PreparationBudget, type PreparationLease
 } from '@av/client';
 import { fetchXcTile } from '@av/client/xc';
-import { boundsOverlap, withinGeographicBounds, type GeographicBounds } from '@av/contracts/geometry';
+import { prepareXcTile, sampleXc, xcDay } from '@av/client/xc-sample';
+import { boundsOverlap, type GeographicBounds } from '@av/contracts/geometry';
 import {
-  decodeXcBearing, decodeXcKm, XC_CELL_COVERED, XC_CELL_LAND, XC_DETAIL_ZOOM,
-  XC_FRAME_DAYLIGHT, XC_FRAME_HAZARD, XC_FRAME_UNAVAILABLE, XC_OVERVIEW_ZOOM,
+  XC_DETAIL_ZOOM, XC_OVERVIEW_ZOOM,
   xcTileAddr, xcTileBounds, type XcPolarId, type XcTile
 } from '@av/contracts/xc-file';
 import type { XcShapeMode, XcWindowMode } from '@av/contracts/xc-route';
-import { solarPosition } from '@av/solar';
 import { STAR_FIELD } from '../../layers/bands';
 import { online } from '../../platform/network';
 import { traceMark } from '../../platform/trace';
@@ -45,166 +44,13 @@ const spanLon = (w: number, e: number) => (e >= w ? e - w : 360 - w + e);
 const RAD = Math.PI / 180;
 const GLYPH_HALO_32 = 0xb92a170f, GLYPH_CORE_32 = 0xf2ffffff;
 
-interface PreparedTile {
-  readonly tile: XcTile;
-  readonly byFrame: ReadonlyMap<string, number>;
-  readonly validMs: Float64Array;
-  readonly bytes: number;
-  dayKey: string;
-  dayIdx: number[];
-  dayStepMs: number;
+type PreparedTile = ReturnType<typeof prepareXcTile> & {
   pIdx: number;
-  aIdx: number;
-}
+  time: number | ReturnType<typeof xcDay> | undefined;
+};
 
 function prepareTile(tile: XcTile, build: PinnedBuild): PreparedTile {
-  const msById = new Map(build.manifest.frames.map(f => [f.id, Date.parse(f.validTime)]));
-  const byFrame = new Map<string, number>(), validMs = new Float64Array(tile.activeFrames.length);
-  const [w, s, e, n] = tile.bounds, { columns, rows, frameFlags } = tile, cells = columns * rows;
-  const dLon = spanLon(w, e) / (columns - 1), dLat = (n - s) / (rows - 1);
-  tile.activeFrames.forEach((f, a) => {
-    const id = tile.frames[f], ms = id !== undefined ? (byFrame.set(id, a), msById.get(id)) : undefined;
-    if (!Number.isFinite(ms)) return;
-    validMs[a] = ms!;
-    // Strip stale night hazards once at tile load so paints run zero trig per pixel.
-    for (let i = 0, aOff = a * cells; i < cells; i++) {
-      const ff = frameFlags[aOff + i]!;
-      if ((ff & XC_FRAME_HAZARD) && !solarPosition(n - ((i / columns) | 0) * dLat, w + (i % columns) * dLon, ms!).isDaylight) {
-        frameFlags[aOff + i] = ff & ~XC_FRAME_DAYLIGHT;
-      }
-    }
-  });
-  const bytes = tile.cellFlags.byteLength + tile.frameFlags.byteLength * (1 + tile.polars.length * (tile.dirCodes ? 3 : 2)) + 1024;
-  return { tile, byFrame, validMs, bytes, dayKey: '', dayIdx: [], dayStepMs: 0, pIdx: -1, aIdx: -1 };
-}
-
-function activeDayIndices(prep: PreparedTile, [dayStart, dayEnd]: readonly [number, number]): number[] {
-  const key = `${dayStart}:${dayEnd}`;
-  if (prep.dayKey !== key) {
-    const list: number[] = [];
-    let step = Infinity, prev = NaN;
-    prep.validMs.forEach((ms, a) => {
-      if (ms >= dayStart && ms < dayEnd) {
-        if (ms > prev) step = Math.min(step, ms - prev);
-        prev = ms;
-        list.push(a);
-      }
-    });
-    prep.dayKey = key;
-    prep.dayIdx = list;
-    prep.dayStepMs = step;
-  }
-  return prep.dayIdx;
-}
-
-interface MutablePoint {
-  status: 'valid' | 'water' | 'hazard' | 'unavailable' | 'outside';
-  km: number;
-  bearingDeg: number | null;
-  peakMs: number | null;
-}
-
-const SCRATCH_PT: MutablePoint = { status: 'outside', km: 0, bearingDeg: null, peakMs: null };
-const retPt = (status: MutablePoint['status']) => ((SCRATCH_PT.status = status), SCRATCH_PT);
-
-/** Returns `>= 0` valid km, `-1` night, `-2` unavailable, `-3` hazard. */
-function sampleHourKm(
-  cellFlags: Uint8Array,
-  frameFlags: Uint8Array,
-  codes: Uint8Array,
-  aOff: number,
-  near: number,
-  c0: number,
-  c1: number,
-  r0Off: number,
-  r1Off: number,
-  tx: number,
-  ty: number
-): number {
-  const nf = frameFlags[aOff + near]!;
-  if ((nf & XC_FRAME_DAYLIGHT) === 0) return -1;
-  if (nf & XC_FRAME_UNAVAILABLE) return -2;
-  if (nf & XC_FRAME_HAZARD) return -3;
-  let wSum = 0, wTot = 0;
-  for (let k = 0; k < 4; k++) {
-    const w = (k & 1 ? tx : 1 - tx) * (k & 2 ? ty : 1 - ty);
-    if (w <= 0) continue;
-    const ci = (k & 2 ? r1Off : r0Off) + (k & 1 ? c1 : c0), cfl = cellFlags[ci]!;
-    if ((cfl & XC_CELL_COVERED) === 0) continue;
-    const ff = frameFlags[aOff + ci]!;
-    if (ff & XC_FRAME_UNAVAILABLE) continue;
-    wTot += w;
-    if ((cfl & XC_CELL_LAND) && (ff & (XC_FRAME_HAZARD | XC_FRAME_DAYLIGHT)) === XC_FRAME_DAYLIGHT) {
-      wSum += w * decodeXcKm(codes[aOff + ci]!);
-    }
-  }
-  return wTot <= 0 ? -2 : wSum / wTot;
-}
-
-/** Evaluates `(lat, lon)` into `SCRATCH_PT` without heap allocation. */
-function evalTileAt(
-  prep: PreparedTile,
-  lat: number,
-  lon: number,
-  frameId: string,
-  dayBounds: readonly [number, number],
-  shape: XcShapeMode,
-  windowMode: XcWindowMode,
-  polar: XcPolarId,
-  needMeta: boolean
-): MutablePoint {
-  const out = SCRATCH_PT;
-  out.km = 0; out.bearingDeg = null; out.peakMs = null;
-  const { tile, byFrame, validMs } = prep;
-  if (!withinGeographicBounds(lat, lon, tile.bounds)) return retPt('outside');
-  const [west, south, east, north] = tile.bounds;
-  const { columns, rows, cellFlags, frameFlags } = tile, maxC = columns - 1, maxR = rows - 1;
-  const lonSpan = spanLon(west, east);
-  const fx = lonSpan > 0 ? clamp((spanLon(west, lon) / lonSpan) * maxC, 0, maxC) : 0;
-  const fy = north > south ? clamp(((north - lat) / (north - south)) * maxR, 0, maxR) : 0;
-  const c0 = fx | 0, c1 = Math.min(maxC, c0 + 1), tx = fx - c0;
-  const r0 = fy | 0, r1 = Math.min(maxR, r0 + 1), ty = fy - r0;
-  const near = Math.round(fy) * columns + Math.round(fx);
-
-  const cf = cellFlags[near]!;
-  if ((cf & XC_CELL_COVERED) === 0) return retPt('outside');
-  if ((cf & XC_CELL_LAND) === 0) return retPt('water');
-
-  const pIdx = needMeta ? tile.polars.indexOf(polar) : prep.pIdx;
-  if (pIdx < 0) return retPt('unavailable');
-  const codes = shape === 'triangle' ? tile.closedCodes[pIdx]! : tile.openCodes[pIdx]!;
-  const dirPlane = needMeta ? tile.dirCodes?.[pIdx] : undefined;
-  const cells = columns * rows, r0Off = r0 * columns, r1Off = r1 * columns;
-
-  if (windowMode === 'day') {
-    const dayIdx = needMeta ? activeDayIndices(prep, dayBounds) : prep.dayIdx;
-    let validCnt = 0, hazCnt = 0, unavCnt = 0, bestKm = -1, bestAIdx = -1;
-    for (let k = 0; k < dayIdx.length; k++) {
-      const aIdx = dayIdx[k]!, v = sampleHourKm(cellFlags, frameFlags, codes, aIdx * cells, near, c0, c1, r0Off, r1Off, tx, ty);
-      if (v === -3) hazCnt++;
-      else if (v === -2) unavCnt++;
-      else if (v >= 0) { validCnt++; if (v > bestKm) { bestKm = v; bestAIdx = aIdx; } }
-    }
-    if (bestKm < XC_MIN_KM && (hazCnt >= 2 || (hazCnt > 0 && (validCnt + hazCnt + unavCnt <= 2 || prep.dayStepMs >= 10_800_000)))) {
-      return retPt('hazard');
-    }
-    if (unavCnt > 0 && (bestKm < XC_MIN_KM || unavCnt >= validCnt)) return retPt('unavailable');
-    out.km = Math.max(0, bestKm);
-    if (needMeta && bestAIdx >= 0) {
-      out.bearingDeg = dirPlane ? decodeXcBearing(dirPlane[bestAIdx * cells + near]!) : null;
-      out.peakMs = bestKm > 0 ? validMs[bestAIdx]! : null;
-    }
-    return retPt('valid');
-  }
-
-  const aIdx = needMeta ? (byFrame.get(frameId) ?? -1) : prep.aIdx;
-  if (aIdx < 0) return retPt('valid');
-  const v = sampleHourKm(cellFlags, frameFlags, codes, aIdx * cells, near, c0, c1, r0Off, r1Off, tx, ty);
-  if (v >= 0) {
-    out.km = v;
-    if (dirPlane) out.bearingDeg = decodeXcBearing(dirPlane[aIdx * cells + near]!);
-  }
-  return retPt(v === -2 ? 'unavailable' : v === -3 ? 'hazard' : 'valid');
+  return { ...prepareXcTile(tile, build), pIdx: -1, time: undefined };
 }
 
 interface XcFieldOptions {
@@ -300,6 +146,11 @@ export function installXcField(options: XcFieldOptions): () => void {
     const frameValidMs = Date.parse(build.manifest.frames.find(f => f.id === frame)?.validTime ?? '');
     const refMs = Number.isFinite(frameValidMs) ? frameValidMs : Date.now(), dk = zoneDateKey(refMs, tz);
     const dayBounds: readonly [number, number] = dk ? [localMs(dk, 0, tz), localMs(nextDay(dk), 0, tz)] : [refMs - 43_200_000, refMs + 43_200_000];
+    const timeFor = (t: PreparedTile) => {
+      if (windowMode !== 'day') return t.byFrame.get(frame);
+      const old = t.time;
+      return typeof old === 'object' && old.startMs === dayBounds[0] && old.endMs === dayBounds[1] ? old : xcDay(t, ...dayBounds);
+    };
     const renderBounds = computeRenderBounds();
     const paintKey = `${bid}|${revision}|${hatches ? theme : 0}|${renderBounds.map(v => v.toFixed(4))}|${shape}|${polar}|${windowMode === 'day' ? `d:${dayBounds}` : frame}`;
 
@@ -320,8 +171,7 @@ export function installXcField(options: XcFieldOptions): () => void {
 
         for (const t of [ov, ...details.values()]) {
           t.pIdx = t.tile.polars.indexOf(polar);
-          t.aIdx = windowMode === 'day' ? -1 : (t.byFrame.get(frame) ?? -1);
-          if (windowMode === 'day') activeDayIndices(t, dayBounds);
+          t.time = timeFor(t);
         }
 
         const yN = mercY(north), ySpan = yN - mercY(south);
@@ -331,7 +181,7 @@ export function installXcField(options: XcFieldOptions): () => void {
         const sampleAt = (lat: number, ty: number, px: number, meta: boolean) => {
           const lon = lonNear(west + px * invW, 0);
           const t = hasDetails ? (details.get((clamp((((lon + 180) / 360) * DETAIL_N) | 0, 0, DETAIL_N - 1) << 8) | ty) ?? ov) : ov;
-          return evalTileAt(t, lat, lon, frame, dayBounds, shape, windowMode, polar, meta);
+          return sampleXc(t, lat, lon, t.time, shape, t.pIdx, meta);
         };
 
         for (let py = 0; py < outH; py++) {
@@ -396,7 +246,7 @@ export function installXcField(options: XcFieldOptions): () => void {
       read(lat: number, lon: number): XcReading | null {
         if (gen !== session) return null;
         const wLon = lonNear(lon, 0), tileSrc = details.get(xcTileAddr(lat, wLon)) ?? ov;
-        const s = evalTileAt(tileSrc, lat, wLon, frame, dayBounds, shape, windowMode, polar, true);
+        const s = sampleXc(tileSrc, lat, wLon, timeFor(tileSrc), shape, tileSrc.tile.polars.indexOf(polar), true);
         const t = windowMode === 'day' && s.peakMs !== null ? formatZoneTime(s.peakMs, tz, 'local') : '';
         const ok = s.status === 'valid';
         return {

@@ -122,6 +122,7 @@ function evalCellClosedTriangleAtFrame(
   basis: GridMetricBasis,
   polar: XcWingPolar,
   maxLatticeVAir: number,
+  maxWindMps: number,
   vAirField: Float32Array,
   landRayCaps: Float32Array,
   f0: number,
@@ -153,6 +154,7 @@ function evalCellClosedTriangleAtFrame(
   const r0 = (cell / C) | 0, c0 = cell - r0 * C;
   const fxE = basis.dFxEast[cell]!, fyE = basis.dFyEast[cell]!, fxN = basis.dFxNorth[cell]!, fyN = basis.dFyNorth[cell]!;
   const cellBase = cell * DIRS, landCapBase = cell * TRI_DIRS;
+  const maxGs2Bound = maxLatticeVAir + maxWindMps;
   const maxTimeLegM = (fullWinSec * maxLatticeVAir) / 3;
 
   let maxRayCap = 0;
@@ -192,7 +194,7 @@ function evalCellClosedTriangleAtFrame(
 
   let bestTriM = 0, totalSec = fullWinSec;
   for (let winLen = maxWin; winLen >= 1; winLen--) {
-    if (Math.min(max3LegCap, totalSec * maxLatticeVAir) <= bestTriM + 1) break;
+    if (Math.min(max3LegCap, totalSec * maxGs2Bound) <= bestTriM + 1) break;
     const s1 = f0, e1 = f0 + ((winLen * 0.34) | 0), h1 = Math.min(F - 1, e1 + 1);
     const s2 = e1, e2 = f0 + ((winLen * 0.67) | 0), h2 = Math.min(F - 1, e2 + 1);
     const s3 = e2, e3 = f0 + winLen - 1, h3 = Math.min(F - 1, e3 + 1);
@@ -215,7 +217,6 @@ function evalCellClosedTriangleAtFrame(
       );
     }
 
-    const maxGs2Bound = Math.max(4, maxLatticeVAir * 1.6);
     const midFc = s2 * cells + cell;
     const midVa = Math.max(0.5, vAirField[midFc]!), midWu = windU[midFc]!, midWv = windV[midFc]!;
     for (let d0 = 0; d0 < TRI_DIRS; d0++) {
@@ -268,8 +269,20 @@ function evalCellClosedTriangleAtFrame(
           );
         if (rgs3 <= 0) continue;
 
-        const verifiedTriM = 3 * Math.min(candLegM, totalSec / (1 / rgs1 + 1 / rgs2 + 1 / rgs3));
-        if (verifiedTriM >= 4500 && verifiedTriM > bestTriM) bestTriM = verifiedTriM;
+        const legM = Math.min(candLegM, totalSec / (1 / rgs1 + 1 / rgs2 + 1 / rgs3));
+        if (legM < 1500 || 3 * legM <= bestTriM) continue;
+        // The radial legs shorten in place. The chord moves inward and can cross different cells.
+        if (legM < candLegM - 500) {
+          const scale = legM / candLegM;
+          const gs = corridorSpanEffectiveGs(
+            gridSpec, C, cells, s2, e2, h2,
+            c0 + (fv1x - c0) * scale, r0 + (fv1y - r0) * scale, c0 + (fv2x - c0) * scale, r0 + (fv2y - r0) * scale, legM,
+            TRI12_UX[leg2Dir]!, TRI12_UY[leg2Dir]!, polar.minClearanceM,
+            covered, land, hazard, unavailable, ceilingM, crestM, vAirField, windU, windV
+          );
+          if (gs <= 0 || legM * (1 / rgs1 + 1 / gs + 1 / rgs3) > totalSec + 1) continue;
+        }
+        bestTriM = 3 * legM;
       }
     }
     totalSec -= frameDtSec[f0 + winLen - 1]!;
@@ -298,7 +311,7 @@ export function solveXcGrid(
     const { lattice } = ctx;
     landRayCaps ??= precomputeLandRayCaps(lattice, ctx.basis, onlyTriCell);
     return evalCellClosedTriangleAtFrame(
-      lattice, ctx.basis, polar, ctx.maxLatticeVAir, ctx.vAirField, landRayCaps,
+      lattice, ctx.basis, polar, ctx.maxLatticeVAir, ctx.maxWindMps, ctx.vAirField, landRayCaps,
       f, cell, maxD, ctx.frameDtSec, ctx.dpNext, ctx.dayIds, sc
     );
   });

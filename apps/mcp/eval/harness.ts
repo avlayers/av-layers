@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { createServer } from '../src/server.ts';
 import { INSTRUCTIONS } from '../src/instructions.ts';
-import { LaunchClient, MAX_UPSTREAM_REQUESTS, UpstreamLimitError } from '../src/upstream.ts';
+import { LaunchClient, meteredForecast } from '../src/upstream.ts';
 import { freezeFetch, serveSiteFiles, type Freeze, type Mode, type Reads } from './freeze.ts';
 
 /** A tool as the assistant sees it: tools/list's name, description and input schema. */
@@ -18,12 +18,14 @@ export function harness(freeze: Freeze, mode: Mode) {
   serveSiteFiles(freeze.meta.app_origin, PUBLIC);
   const rpc = async (method: string, params: object, reads: Reads) => {
     const handler = createMcpHandler(() => createServer({
-      appOrigin: freeze.meta.app_origin,
+      appOrigin: freeze.meta.app_origin, airspaceTag: freeze.meta.airspace_tag,
       now: () => freeze.now,
-      gate: async work => {
-        const fetchImpl = freezeFetch(freeze, mode, reads);
-        const metered: typeof fetch = (input, init) => reads.count >= MAX_UPSTREAM_REQUESTS ? Promise.reject(new UpstreamLimitError()) : fetchImpl(input, init);
-        return { value: await work(new LaunchClient({ baseUrl: freeze.meta.api_origin, now: () => freeze.now, fetchImpl: metered })) };
+      gate: async (work, held) => {
+        const meter = { units: 0, closed: false, held };
+        const read = freezeFetch(freeze, mode, reads);
+        const api = new LaunchClient({ baseUrl: freeze.meta.api_origin, now: () => freeze.now, fetchImpl: meteredForecast(meter, read) }, meter, read);
+        try { return { value: await work(api) }; }
+        finally { meter.closed = true; }
       }
     }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0, logger: { warn: () => {}, debug: () => {} } });
     const response = await handler.fetch(new Request('https://mcp.eval/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },

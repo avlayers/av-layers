@@ -18,6 +18,8 @@ import { courseGroundSpeedMps, effectiveXcAirspeedMps, type XcWingPolar } from '
 /** Maximum non-thermal final glide distance (m) into goal. */
 const MAX_FINAL_GLIDE_M = 12_000;
 const SUBSTEP_MAX_M = 2500;
+// Match Route Planner hazard traversal on projected grids.
+const PROJECTED_STEP_M = 10_000;
 const round1 = (v: number) => Math.round(v * 10) / 10;
 
 interface ChainEvaluator {
@@ -165,10 +167,10 @@ export function createChainEvaluator(
     while (fLo + 1 < F && frames[fLo + 1]!.validMs <= departMs + 1) fLo++;
     const clipped = vu.clipped || vv.clipped;
     const latA = vu.tp.lat, lonA = vu.tp.lon, dLat = vv.tp.lat - latA, dLon = lonNear(vv.tp.lon, lonA) - lonA;
-    const stepCapM = airspace ? 500 : SUBSTEP_MAX_M;
+    const stepCapM = airspace && !airspace.empty ? 500 : SUBSTEP_MAX_M;
     const stop = () => { aborted = true; return false; };
 
-    const ok = ddaGridSegment(gridSpec, vu.fx, vu.fy, vv.fx, vv.fy, 0, distM, (col, row, startM, endM) => {
+    const visit = (col: number, row: number, startM: number, endM: number) => {
       if (col < 0 || row < 0) return stop();
       const cell = row * C + col;
       if (!covered[cell]) return stop();
@@ -189,7 +191,7 @@ export function createChainEvaluator(
         if (windOnlyHazard?.[fc]) windHazDistM += ds;
 
         let airMax = Infinity;
-        if (airspace) {
+        if (airspace && !airspace.empty) {
           const midF = (segEndPos - 0.5 * ds) / distM, endF = segEndPos / distM;
           airMax = Math.min(
             airspace.maxAltitudeM(latA + dLat * midF, lonA + dLon * midF, crest),
@@ -255,9 +257,18 @@ export function createChainEvaluator(
         while (fNear + 1 < F && Math.abs(frames[fNear + 1]!.validMs - tMs) < Math.abs(frames[fNear]!.validMs - tMs)) fNear++;
       }
       return true;
-    }, { pinchCorners: true });
+    };
 
-    if (!ok || aborted) return null;
+    // The map draws a straight line in unwrapped degrees. Its image in a projected grid can bow across a storm cell.
+    const project = lattice.projectToLattice;
+    const steps = project && distM > 50_000 ? Math.ceil(distM / PROJECTED_STEP_M) : 1;
+    let x = vu.fx, y = vu.fy, from = 0;
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps, to = distM * t;
+      const end = i === steps ? vv : project!(latA + dLat * t, lonNear(lonA + dLon * t, 0));
+      if (!end || !ddaGridSegment(gridSpec, x, y, end.fx, end.fy, from, to, visit, { pinchCorners: true }) || aborted) return null;
+      x = end.fx; y = end.fy; from = to;
+    }
     return {
       arr: tMs, alt: altM, clr: minClear < 32_000 ? Math.round(minClear) : 400,
       clW: climbWeightedSum, whM: windHazDistM, dist: distM, clip: clipped
@@ -308,7 +319,9 @@ export function createChainEvaluator(
 
       const durS = Math.max(1, (out.arr - tMs) / 1000);
       legDists[i] = out.dist;
-      const kmh = Math.max(1.8, Math.round((out.dist / durS) * 360) / 100);
+      // The planner replays the published speeds. Rounding up would start its next leg before the simulated arrival.
+      const kmh = Math.floor((out.dist / durS) * 360) / 100;
+      if (kmh < 1.8) return null;
       legSpeedsKmh[i] = kmh;
       totalM += out.dist;
       remM -= out.dist;

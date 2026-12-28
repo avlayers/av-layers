@@ -23,7 +23,10 @@ are tokens in the pilot's calendar (`{d+1}`, `{sat}`, `{d+0:weekday}`).
 [freeze.ts](freeze.ts): `now`, the API's `catalog` and `latest` answers as they
 were, and every read pinned to a run. A replay serves `catalog` and `latest`
 from the freeze, so main and branch read the same runs, and fills a missing
-pinned read live until the run's `expiresAt`. Base and branch run before
+immutable pinned read live until the run's `expiresAt`. XC tiles, optimizer
+answers and any enabled airspace release (`AV_MCP_AIRSPACE_TAG`) replay from
+the freeze alone, including missing products. A failed required read cannot
+pass. Record reference calls serially to respect the map memory limit. Base and branch run before
 then; later, misses are off the freeze, and over 10% of reads off
 the freeze makes a run invalid. Site files come from this checkout's
 `apps/preview/public/sites`; a freeze is tied to its site release. A freeze is
