@@ -30,6 +30,12 @@ const sample = ['/v1/events/lift-fallback', ...['sample', 'samples', 'profile', 
 const numeric = [historyRunsPath(run.model), history, `${history}/launches/8/1/2`,
   ...['data-layout', 'data/f001', 'data/f001/pack', 'data/f001/wind/0', 'series', 'series/pack', 'launches/8/1/2', 'xc/0/0/0'].map(name => `${root}/${name}`)];
 
+it('leaves the other routes unmetered', () => {
+  const routes = Object.values(ROUTES);
+  expect(routes.filter(r => r.limiter === 'Sample')).toHaveLength(sample.length);
+  expect(routes.filter(r => r.limiter === 'Numeric')).toHaveLength(numeric.length);
+});
+
 it.each([...sample, ...numeric])('charges only the expected limiter before storage at %s', async path => {
   const get = vi.fn(), head = vi.fn(), list = vi.fn(), samples = limiter(false), tiles = limiter(false);
   const env = workerEnv({ get, head, list }, { SAMPLE_RATE_LIMITER: samples, NUMERIC_RATE_LIMITER: tiles });

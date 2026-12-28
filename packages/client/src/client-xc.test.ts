@@ -1,7 +1,8 @@
 import { deflateRawSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
+import { cleanOriginName } from '@av/contracts/xc-route';
 import { encodeXcTile } from '@av/contracts/xc-file';
-import type { ForecastRequestSpec, PinnedBuild } from './index.ts';
+import { createForecastRequestScheduler, type ForecastRequestSpec, type PinnedBuild } from './index.ts';
 import { fetchRouteEstimate, fetchXcTile } from './client-xc.ts';
 
 const NOW = Date.parse('2026-12-27T12:00:00.000Z');
@@ -86,4 +87,66 @@ describe('@av/client/xc', () => {
       fetchImpl: async () => new Response(tileBytes.slice(), { status: 200 })
     }, mockBuild, { z: 5, x: 1, y: 1 })).rejects.toThrow(/address/);
   });
+});
+
+it.each([
+  ['{"title":"slow"}', 'Rate limited', 'slow', 'Rate limited'],
+  ['{"title":"slow"}', '', 'slow', 'slow'],
+  ['{"detail":"Try later"}', '', 'http-429', 'Try later'],
+  ['invalid', '', 'http-429', 'http-429'],
+  [JSON.stringify({ title: 'oversized', detail: 'x'.repeat(65536) }), '', 'http-429', 'http-429']
+])('keeps the terminal XC problem bounded and does not retry 429 (case %#)', async (body, statusText, code, message) => {
+  for (const scheduled of [false, true]) {
+    const fetchImpl = vi.fn(async () => new Response(body, { status: 429, statusText, headers: { 'Retry-After': '1' } }));
+    const scheduler = scheduled ? createForecastRequestScheduler({ fetchImpl }) : undefined;
+    const fallback = vi.fn<typeof fetch>().mockRejectedValue(new Error('Bypassed scheduler'));
+    const pending = fetchRouteEstimate({
+      baseUrl: 'https://test', fetchImpl: scheduler ? fallback : fetchImpl, request: scheduler?.request, now: () => NOW
+    }, mockBuild, { lat: 1, lon: 2 });
+    await expect(pending).rejects.toMatchObject({ status: 429, code, message, retryAfterMs: 0 });
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect(fallback).not.toHaveBeenCalled();
+    if (scheduler) {
+      expect(scheduler.stats()).toEqual({ active: 0, queued: 0 });
+      scheduler.dispose();
+    }
+  }
+});
+
+it('cancels the XC error stream on overflow without reading the rest', async () => {
+  const cancel = vi.fn();
+  const response = new Response(new ReadableStream({
+    start(controller) { controller.enqueue(new Uint8Array(65537)); },
+    cancel
+  }), { status: 400 });
+  const result = fetchXcTile({ baseUrl: '', fetchImpl: async () => response, now: () => NOW }, mockBuild, { z: 0, x: 0, y: 0 });
+  await expect(result).rejects.toMatchObject({ code: 'http-400' });
+  expect(cancel).toHaveBeenCalledOnce();
+});
+
+it('keeps the first 64 Unicode code points of a launch label after removing control characters', () => {
+  expect(cleanOriginName(' \t\u007f ')).toBeUndefined();
+  expect(cleanOriginName('  A\u0001B  ')).toBe('AB');
+  expect(cleanOriginName('🪂'.repeat(65))).toBe('🪂'.repeat(64));
+});
+
+it('stops reading an XC problem when the caller aborts', async () => {
+  const ctrl = new AbortController();
+  const cancel = vi.fn();
+  const response = new Response(new ReadableStream({
+    pull() { ctrl.abort(); },
+    cancel
+  }), { status: 400 });
+  const result = fetchXcTile({ baseUrl: '', fetchImpl: async () => response, now: () => NOW }, mockBuild, { z: 0, x: 0, y: 0, signal: ctrl.signal });
+  await expect(result).rejects.toMatchObject({ status: 400, code: 'http-400' });
+  expect(cancel).toHaveBeenCalledOnce();
+});
+
+it('keeps the original XC deadline through the retry wait', async () => {
+  const fetchImpl = vi.fn(async () => new Response(null, { status: 503, headers: { 'Retry-After': '3' } }));
+  const pending = fetchRouteEstimate({
+    baseUrl: 'https://test', fetchImpl, requestTimeoutMs: 20, now: () => NOW
+  }, mockBuild, { lat: 1, lon: 2 });
+  await expect(pending).rejects.toMatchObject({ name: 'TimeoutError' });
+  expect(fetchImpl).toHaveBeenCalledOnce();
 });
