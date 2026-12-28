@@ -515,6 +515,15 @@ try {
   const online = await xctskHeights(page, `${stack.baseUrl}/?${VIEW}&route=${ROUTE}`);
   check('a route downloads with its ground heights', online.length === 2 && online.every(height => height === GROUND_M), JSON.stringify(online));
 
+  // Warm Chromium's SwiftShader 3D terrain shader cache once on the current view so cold shader compilation
+  // on CPU-only CI runners does not trip terrain-view's 5 s prepare timeout during the z14.9 degraded check.
+  const warmTerrain = page.locator('#terrain-toggle');
+  if (await warmTerrain.isVisible().catch(() => false)) {
+    await warmTerrain.click();
+    await page.waitForFunction(() => document.querySelector('#terrain-toggle')?.getAttribute('aria-busy') !== 'true', undefined, { timeout: 20_000 }).catch(() => {});
+    if (await warmTerrain.getAttribute('aria-pressed') === 'true') await warmTerrain.click();
+  }
+
   // Degraded online 3D terrain (1-bar / z11+ 404): firstParent >= 11 requests z12, hits 404, recovers cleanly via z10.
   const terrainUrl = (url: URL) => isTerrain(url.href);
   const highDemZooms: number[] = [];
