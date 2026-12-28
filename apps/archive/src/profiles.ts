@@ -29,7 +29,7 @@ import {
   type NativeProfile,
   type SamplePlan
 } from '@av/forecast';
-import { readBuildManifest, readShard, readSurfaceMask } from './build-reader.js';
+import { readShard, readSurfaceMask, writerBuild, type BuildSource } from './build-reader.js';
 import { computeGenerationHash, type RosterCoordinate } from './extract.js';
 import { createMemoryArchiveStore, putImmutableVerified, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
@@ -126,12 +126,9 @@ function validateRosterCoordinates(roster: readonly RosterCoordinate[]): void {
   }
 }
 
-interface ExtractBuildProfilesOptions {
-  readonly liveStore: ArchiveReadStore;
+interface ExtractBuildProfilesOptions extends BuildSource {
   readonly archiveStore: ArchiveWriteStore;
   readonly environment: Environment;
-  readonly model: ModelId;
-  readonly buildId: string;
   readonly roster: readonly RosterCoordinate[];
   readonly rosterHash: string;
   readonly readMode?: 'whole' | 'range';
@@ -139,7 +136,6 @@ interface ExtractBuildProfilesOptions {
   readonly schemaVersion?: string;
   readonly extractorVersion?: string;
   readonly now?: () => Date;
-  readonly signal?: AbortSignal;
 }
 
 /** Extract each native profile and the scalars used to derive its soaring diagnostics. */
@@ -162,7 +158,7 @@ export async function extractBuildProfiles(options: ExtractBuildProfilesOptions)
   }
   validateRosterCoordinates(roster);
 
-  const { manifest, sha256: sourceManifestSha256 } = await readBuildManifest(liveStore, model, buildId, signal);
+  const { manifest, sha256: sourceManifestSha256 } = await writerBuild(options);
 
   const surface = manifest.surfaces.find(s => s.kind === 'native');
   if (!surface?.profiles) {

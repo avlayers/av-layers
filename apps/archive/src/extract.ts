@@ -1,13 +1,12 @@
 import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 import {
-  buildIdSchema, CELL_BYTES, encodeBoundedJson, getProvenanceReference, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_PROVENANCE_BYTES,
-  MAX_PROVENANCE_JSON_TOKENS, modelIdSchema, parseBoundedJson, parseFrameProvenance, parseProvenance, STATUS_OUTSIDE, STATUS_UNAVAILABLE,
-  surfaceFrameCount, type ForecastSurfaceV5, type LayerId, type ModelId
+  buildIdSchema, CELL_BYTES, encodeBoundedJson, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, modelIdSchema, parseBoundedJson, STATUS_OUTSIDE, STATUS_UNAVAILABLE,
+  surfaceFrameCount, type ForecastSurfaceV5, type LayerId
 } from '@av/contracts';
 import type { Environment } from '@av/contracts/models';
 import { packedChannelCellsFromRange, planSample, planShardedPackedSample, prepareShardedSamplePackLayout, profileDonorFromPlan, publishedReduction, sampleCells, sampleGroups, samplingCovered, type Cell, type SamplePlan } from '@av/forecast';
 import * as z from 'zod';
-import { readBuildManifest, readShard, readSurfaceMask } from './build-reader.js';
+import { readBuildProvenance, readShard, readSurfaceMask, writerBuild, type BuildSource } from './build-reader.js';
 import { putImmutableVerified, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
 const EXTRACTOR_VERSION = '1';
@@ -117,19 +116,15 @@ export function computeGenerationHash(input: {
  * Uses flat TypedArrays during shard scans and bounded Zstd JSON parts so large global rosters stay under
  * 150 MiB RAM and never hit V8 string limits or 128 MiB decompression budgets.
  */
-export async function extractBuildPoints(options: {
-  liveStore: ArchiveReadStore;
+export async function extractBuildPoints(options: BuildSource & {
   archiveStore: ArchiveWriteStore;
   environment: Environment;
-  model: ModelId;
-  buildId: string;
   roster: readonly RosterCoordinate[];
   rosterHash: string;
   readMode?: 'whole-shard' | 'range';
   omitUncoveredPoints?: boolean;
   maxPartUncompressedBytes?: number;
   now?: number;
-  signal?: AbortSignal;
 }): Promise<ArchiveGenerationManifest> {
   const {
     liveStore, archiveStore, environment, model, buildId, roster, rosterHash,
@@ -156,7 +151,7 @@ export async function extractBuildPoints(options: {
   const readMode = options.readMode ?? 'whole-shard';
   const inputIntegrity = readMode === 'whole-shard' ? 'object-sha256' : 'etag-and-bounds';
   const now = options.now ?? Date.now();
-  const { manifest, sha256: sourceManifestSha256 } = await readBuildManifest(liveStore, model, buildId, signal);
+  const { manifest, sha256: sourceManifestSha256 } = await writerBuild(options);
 
   const generationHash = computeGenerationHash({ sourceManifestSha256, rosterHash, inputIntegrity, omitUncoveredPoints });
   const prefix = `runs/${environment}/${model}/${buildId}/${generationHash}`;
@@ -395,26 +390,9 @@ export async function extractBuildPoints(options: {
   await flushPointsPart(partDigests.length === 0);
 
   // Verify and archive mandatory provenance index, per-frame source intervals, and forcingCycle.
-  const provenanceRef = getProvenanceReference(manifest);
-  const provObj = await liveStore.get(provenanceRef.key, undefined, MAX_PROVENANCE_BYTES, signal);
-  if (!provObj) {
-    throw new Error(`Provenance index missing: ${provenanceRef.key}`);
-  }
-  if (sha256Hex(provObj.bytes) !== provenanceRef.sha256) {
-    throw new Error(`Provenance index hash mismatch: ${provenanceRef.key}`);
-  }
-  const provenanceSha256 = provenanceRef.sha256;
+  const { sha256: provenanceSha256, frames } = await readBuildProvenance(liveStore, manifest, signal);
   const frameIntervals: Record<string, unknown> = {};
-  const prov = parseProvenance(parseBoundedJson(provObj.bytes, MAX_PROVENANCE_JSON_TOKENS), manifest);
-  for (let i = 0; i < prov.frames.length; i++) {
-    const ref = prov.frames[i]!;
-    const frameObj = await liveStore.get(ref.key, undefined, Math.min(ref.bytes, MAX_PROVENANCE_BYTES), signal);
-    if (!frameObj || frameObj.bytes.byteLength !== ref.bytes || sha256Hex(frameObj.bytes) !== ref.sha256) {
-      throw new Error(`Frame provenance missing or hash mismatch: ${ref.key}`);
-    }
-    const parsedFrame = parseFrameProvenance(parseBoundedJson(frameObj.bytes, MAX_PROVENANCE_JSON_TOKENS), manifest, manifest.frames[i]!);
-    frameIntervals[ref.frame] = parsedFrame.intervals;
-  }
+  for await (const { frame, intervals } of frames) frameIntervals[frame] = intervals;
   const forcingCycle = typeof manifest.source.forcingCycle === 'string' ? manifest.source.forcingCycle : undefined;
 
   const descriptorsPayload = encodeBoundedJson({

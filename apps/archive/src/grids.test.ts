@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   canonicalGridJson,
   CELL_BYTES,
@@ -232,6 +232,7 @@ describe('standalone regional full-grid archive & clean-room restore', () => {
   it('archives complete grid bundle and reproduces arbitrary off-roster coordinates from a disposable copy', async () => {
     const { live, buildId, manifest, sparseCov, fineBytes, nativeBytes } = buildSyntheticRegionalGridFixture();
     const archive = createMemoryArchiveStore();
+    const get = vi.spyOn(live, 'get');
     const gridManifest = await archiveBuildGrid({
       liveStore: live,
       archiveStore: archive,
@@ -258,6 +259,14 @@ describe('standalone regional full-grid archive & clean-room restore', () => {
       buildId
     });
     expect(second).toEqual(gridManifest);
+    const key = `builds/wrf-va-1km/${buildId}/manifest.json`;
+    expect(get.mock.calls.filter(([k]) => k === key)).toHaveLength(2);
+    const standalone = { liveStore: live, archiveStore: archive, environment: 'production', model: 'wrf-va-1km', buildId } as const;
+    live.raw.set(key, { bytes: Buffer.from(JSON.stringify(manifest).replaceAll(buildId, '20261214T120000Z-11111111-1111-4111-8111-111111111111')), etag: 'wrong' });
+    await expect(archiveBuildGrid(standalone)).rejects.toThrow('identity mismatch');
+    live.raw.delete(key);
+    await expect(archiveBuildGrid(standalone)).rejects.toThrow('Missing build manifest');
+    await expect(archiveBuildGrid({ ...standalone, signal: AbortSignal.abort(new Error('stop')) })).rejects.toThrow('stop');
 
     // Clean-room restore from a disposable copy with ZERO live bindings.
     const disposableArchive = createMemoryArchiveStore();

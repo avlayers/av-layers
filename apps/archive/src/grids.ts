@@ -6,19 +6,14 @@ import {
   CELL_BYTES,
   decodeSparseCoverage,
   encodeBoundedJson,
-  getProvenanceReference,
   isForcingCycle,
   manifestV5Schema,
   MAX_COVERAGE_DESCRIPTOR_BYTES,
   MAX_MANIFEST_BYTES,
   MAX_MANIFEST_JSON_TOKENS,
-  MAX_PROVENANCE_BYTES,
-  MAX_PROVENANCE_JSON_TOKENS,
   MAX_SPARSE_COVERAGE_BYTES,
   modelIdSchema,
   parseBoundedJson,
-  parseFrameProvenance,
-  parseProvenance,
   sameGrid,
   sampleStatusName,
   sparseCoverageDescriptorSchema,
@@ -39,6 +34,7 @@ import {
   sampleGroups,
   samplingCovered
 } from '@av/forecast';
+import { readBuildProvenance, writerBuild, type BuildSource } from './build-reader.js';
 import { putImmutableVerified, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
 const MAX_TERRAIN_ARRAY_BYTES = 256 * 1024 * 1024;
@@ -167,14 +163,10 @@ export function gridArchiveKey(environment: Environment, model: ModelId, buildId
   return `grids/v1/${environment}/${model}/${buildId}/grid-archive.json`;
 }
 
-interface ArchiveBuildGridOptions {
-  readonly liveStore: ArchiveReadStore;
+interface ArchiveBuildGridOptions extends BuildSource {
   readonly archiveStore: ArchiveWriteStore;
   readonly environment: Environment;
-  readonly model: ModelId;
-  readonly buildId: string;
   readonly now?: () => Date;
-  readonly signal?: AbortSignal;
 }
 
 /** Archive a standalone regional full-grid build with planar-transposed Zstd shards, provenance, coverage, and terrain. */
@@ -183,15 +175,7 @@ export async function archiveBuildGrid(options: ArchiveBuildGridOptions): Promis
   signal?.throwIfAborted();
   assertGridIdentity(environment, model, buildId);
 
-  const manifestLiveKey = `builds/${model}/${buildId}/manifest.json`;
-  const liveManifestObj = await liveStore.get(manifestLiveKey, undefined, MAX_MANIFEST_BYTES, signal);
-  if (!liveManifestObj) throw new Error(`Live build manifest not found: ${manifestLiveKey}`);
-  const manifestSha = sha256Hex(liveManifestObj.bytes);
-  const manifest = manifestV5Schema.parse(parseBoundedJson(liveManifestObj.bytes, MAX_MANIFEST_JSON_TOKENS));
-  if (manifest.model !== model || manifest.buildId !== buildId) {
-    throw new Error(`Manifest identity mismatch: expected ${model}/${buildId}, got ${manifest.model}/${manifest.buildId}`);
-  }
-
+  const { manifest, sha256: manifestSha, bytes } = await writerBuild(options);
   const prefix = `grids/v1/${environment}/${model}/${buildId}`;
   const archivedManifestKey = `${prefix}/manifest.json`;
   const indexKey = gridArchiveKey(environment, model, buildId);
@@ -213,32 +197,21 @@ export async function archiveBuildGrid(options: ArchiveBuildGridOptions): Promis
   const committedKeys: string[] = [];
 
   // 1. Archive verbatim build manifest.
-  const archivedManifestRes = await putImmutableVerified(archiveStore, archivedManifestKey, liveManifestObj.bytes, 'application/json', signal);
+  const archivedManifestRes = await putImmutableVerified(archiveStore, archivedManifestKey, bytes, 'application/json', signal);
   committedKeys.push(archivedManifestKey);
 
   // 2. Verify and archive provenance index + per-frame provenance.
-  const provRef = getProvenanceReference(manifest);
-  const provObj = await liveStore.get(provRef.key, undefined, MAX_PROVENANCE_BYTES, signal);
-  if (!provObj || sha256Hex(provObj.bytes) !== provRef.sha256) {
-    throw new Error(`Provenance index missing or hash mismatch: ${provRef.key}`);
-  }
-  const prov = parseProvenance(parseBoundedJson(provObj.bytes, MAX_PROVENANCE_JSON_TOKENS), manifest);
+  const prov = await readBuildProvenance(liveStore, manifest, signal);
   const archivedProvKey = `${prefix}/provenance.json`;
-  const archivedProvRes = await putImmutableVerified(archiveStore, archivedProvKey, provObj.bytes, 'application/json', signal);
+  const archivedProvRes = await putImmutableVerified(archiveStore, archivedProvKey, prov.bytes, 'application/json', signal);
   committedKeys.push(archivedProvKey);
 
   const frameProvenance: GridArchiveManifest['frameProvenance'][number][] = [];
-  for (let i = 0; i < prov.frames.length; i++) {
-    const ref = prov.frames[i]!;
-    const frameObj = await liveStore.get(ref.key, undefined, Math.min(ref.bytes, MAX_PROVENANCE_BYTES), signal);
-    if (!frameObj || frameObj.bytes.byteLength !== ref.bytes || sha256Hex(frameObj.bytes) !== ref.sha256) {
-      throw new Error(`Frame provenance missing or hash mismatch: ${ref.key}`);
-    }
-    parseFrameProvenance(parseBoundedJson(frameObj.bytes, MAX_PROVENANCE_JSON_TOKENS), manifest, manifest.frames[i]!);
-    const archivedFrameKey = `${prefix}/provenance/${ref.frame}.json`;
-    const frameRes = await putImmutableVerified(archiveStore, archivedFrameKey, frameObj.bytes, 'application/json', signal);
+  for await (const { frame, bytes } of prov.frames) {
+    const archivedFrameKey = `${prefix}/provenance/${frame}.json`;
+    const frameRes = await putImmutableVerified(archiveStore, archivedFrameKey, bytes, 'application/json', signal);
     committedKeys.push(archivedFrameKey);
-    frameProvenance.push({ frame: ref.frame, entry: { key: archivedFrameKey, bytes: frameRes.bytes, sha256: frameRes.sha256 } });
+    frameProvenance.push({ frame, entry: { key: archivedFrameKey, bytes: frameRes.bytes, sha256: frameRes.sha256 } });
   }
 
   // 3. Archive content-addressed coverage assets (deduplicated by coverage hash), validating binding per surface.
