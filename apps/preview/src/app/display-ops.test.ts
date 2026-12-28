@@ -10,6 +10,7 @@ vi.mock('../platform/network', async () => ({ online: network.online = (await im
 import { signal } from '@preact/signals';
 import type { PreviewContext } from './context';
 import { createDisplayOps, installDerivedViews, type PreviewOps } from './display-ops';
+import { resetSnowglobeState, snowglobeOpen } from './snowglobe-state';
 
 /** The link chip `updateTimeUi` hands the Clock for `model`'s build seen at `lat`: `name` and `outlook`, or null. */
 function link(model: string, lat: number, { outlook = true, point = null as { lat: number; lon: number } | null, run = null as string | null, auto = undefined as string | null | undefined } = {}): { name: string; outlook: boolean } | null {
@@ -114,4 +115,38 @@ it('forwards effective slate theme and raw opacityTheme to channels while Satell
   ops.syncChannels();
   expect(updates[1]).toMatchObject({ theme: 'stone', satelliteActive: false });
   expect((updates[1] as { opacityTheme?: string }).opacityTheme).toBeUndefined();
+});
+
+it('pauses wind and marks channels occluded while Snowglobe is open without altering rainVisible or pilot windPaused', () => {
+  let cur = { theme: 'stone', satelliteActive: false, liftVisible: true, cloudsVisible: true, rainVisible: true, windPaused: false, ridge: false, xcDistance: false };
+  const updates: Record<string, unknown>[] = [];
+  const ctx = {
+    store: { writer: {}, view: {} }, state: { selectingOverlay: true },
+    live: { channels: [{ update: (v: Record<string, unknown>) => updates.push(v), clear() {}, destroy() {} }] },
+    intent: () => cur
+  } as unknown as PreviewContext;
+  const ops = createDisplayOps(ctx, {} as PreviewOps);
+  try {
+    snowglobeOpen.value = true;
+    ops.syncChannels();
+    expect(updates.at(-1)).toMatchObject({ windPaused: true, occluded: true, rainVisible: true });
+
+    snowglobeOpen.value = false;
+    ops.syncChannels();
+    expect(updates.at(-1)).toMatchObject({ windPaused: false, rainVisible: true });
+    expect(updates.at(-1)!.occluded).toBeUndefined();
+
+    // Closing Snowglobe preserves the pilot's own paused / reduced-motion wind preference.
+    cur = { ...cur, windPaused: true };
+    snowglobeOpen.value = true;
+    ops.syncChannels();
+    expect(updates.at(-1)).toMatchObject({ windPaused: true, occluded: true, rainVisible: true });
+
+    snowglobeOpen.value = false;
+    ops.syncChannels();
+    expect(updates.at(-1)).toMatchObject({ windPaused: true, rainVisible: true });
+    expect(updates.at(-1)!.occluded).toBeUndefined();
+  } finally {
+    resetSnowglobeState();
+  }
 });

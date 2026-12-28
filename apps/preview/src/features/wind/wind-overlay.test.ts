@@ -69,3 +69,27 @@ it('delegates render state, memory, pressure, and map events', () => {
   expect(instance.data).toHaveLength(1);
   overlay.destroy();
 });
+
+it('forwards occluded pause state even when pilot windPaused is already true', () => {
+  const { overlay, instance } = fixture();
+  const base = {
+    theme: 'stone' as const, opacity: 1, opacityChoices: {}, units: 'metric' as const, peeking: false, customLayer: null, reference: 'agl' as const,
+    liftVisible: true, cloudsVisible: false, rainVisible: false, isobarsVisible: false, convergenceLinesVisible: false,
+    ascentOnly: false, airspaceVisible: false, windVisible: true, windStyle: 'trails' as const, windPaused: true
+  };
+  overlay.update(base);
+  expect(instance.options.at(-1)).toMatchObject({ paused: true, occluded: false });
+
+  overlay.update({ ...base, occluded: true });
+  expect(instance.options.at(-1)).toMatchObject({ paused: true, occluded: true });
+
+  overlay.update({ ...base, occluded: false });
+  expect(instance.options.at(-1)).toMatchObject({ paused: true, occluded: false });
+
+  overlay.update({ ...base, windPaused: false, occluded: true });
+  expect(instance.options.at(-1)).toMatchObject({ paused: true, occluded: true });
+
+  overlay.update({ ...base, windPaused: false, occluded: false });
+  expect(instance.options.at(-1)).toMatchObject({ paused: false, occluded: false });
+  overlay.destroy();
+});

@@ -160,3 +160,13 @@ it('separates AGL and MSL field keys at a shared numeric height while keeping sa
   expect((deck.layers[0]!.props as Record<string, unknown>).fieldKey).toBe('f1|msl:2000');
   view.destroy();
 });
+
+it('passes paused and occluded props to WindParticleLayer while occluded and restores them on close', () => {
+  const { map } = crowded('other');
+  const view = new WindDeck(map as never);
+  view.setData(null, { bounds: [40, 35, 50, 45], height: 'surface' } as never, 'f1', { style: 'trails', visible: true, paused: false, occluded: true, units: 'metric' });
+  expect(deck.layers[0]!.props).toMatchObject({ paused: true, occluded: true });
+  view.setOptions({ style: 'trails', visible: true, paused: false, occluded: false, units: 'metric' });
+  expect(deck.layers[0]!.props).toMatchObject({ paused: false, occluded: false });
+  view.destroy();
+});

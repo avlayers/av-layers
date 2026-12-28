@@ -83,10 +83,12 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       // Glide owns the colour field while it is visible. Leave airspace, sites and the pilot's preferences intact.
       const raw = ctx.intent(), intent = raw.satelliteActive ? { ...raw, theme: effectiveMapTheme(raw.theme, true), opacityTheme: raw.theme } : raw;
       // Ridge and XC distance draw in the chosen Field's place, so the Field's channels see it hidden; Cloud cover precludes the Clouds overlay.
-      const display = live.glide?.active.peek() ? { ...intent, liftVisible: false, cloudsVisible: false,
+      const base = live.glide?.active.peek() ? { ...intent, liftVisible: false, cloudsVisible: false,
         rainVisible: false, isobarsVisible: false, convergenceLinesVisible: false }
         : intent.ridge || intent.xcDistance ? { ...intent, liftVisible: false }
         : cloudsPrecluded(intent) ? { ...intent, cloudsVisible: false } : intent;
+      // Pause wind and rain animations while 3D Snowglobe occludes the 2D map without altering rainVisible or pilot preferences.
+      const display = snowglobeOpen.peek() ? { ...base, windPaused: true, occluded: true } : base;
       for (const channel of live.channels) channel.update(display);
       // The Field shown or hidden decides which hour leads.
       if (!state.selectingOverlay) { ops.syncSky(); live.clock?.sync(); }

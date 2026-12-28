@@ -13,6 +13,7 @@ interface WindParticleLayerProps {
   numParticles: number;
   trailSteps?: number;
   paused: boolean;
+  occluded?: boolean;
   darkChrome?: boolean;
   hybrid?: boolean;
   centerLon: number;
@@ -510,6 +511,7 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
     numParticles: { type: 'number', value: DEFAULT_PARTICLES },
     trailSteps: { type: 'number', value: DEFAULT_TRAIL_STEPS },
     paused: { type: 'boolean', value: false },
+    occluded: { type: 'boolean', value: false },
     darkChrome: { type: 'boolean', value: false },
     hybrid: { type: 'boolean', value: false },
     centerLon: { type: 'number', value: 0 },
@@ -543,6 +545,14 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
       return;
     }
     const s = this.state;
+    const hidden = Boolean(props.occluded) || (typeof document !== 'undefined' && document.hidden);
+    if (props.paused || hidden) {
+      if (s.stepTimer !== undefined) {
+        clearTimeout(s.stepTimer);
+        s.stepTimer = undefined;
+      }
+      s.lastStepMs = undefined;
+    }
     const fresh = s.numParticles !== numParticles || s.trailSteps !== steps || !s.model;
     if (fresh) {
       this.setupResources(numParticles, steps);
@@ -573,8 +583,8 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
       if (s.seedZoom === undefined || (!props.paused && !reduced && z > s.seedZoom)) s.seedZoom = z;
     }
     if (props.paused && (s.steps ?? 0) < prewarmSteps && !s.prewarm) s.prewarm = prewarmSteps - (s.steps ?? 0);
-    // Paused trails still show one prewarmed picture; a hidden page prewarms when it shows again.
-    if (s.prewarm && (typeof document === 'undefined' || !document.hidden)) {
+    // Paused trails still show one prewarmed picture; a hidden or occluded page prewarms when it shows again.
+    if (s.prewarm && !hidden) {
       const n = s.prewarm;
       s.prewarm = 0;
       const started = windBench?.now();
@@ -591,10 +601,11 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
 
   override draw(): void {
     const { model, transform, currBuffer, prevBuffer, windTexture, numParticles } = this.state;
-    const { prepared, paused, visible } = this.props;
+    const { prepared, paused, occluded, visible } = this.props;
     if (!model || !transform || !currBuffer || !prevBuffer || !windTexture || !prepared || !visible || !numParticles) return;
 
     const throttled = isSoftwareOrAutomatedRenderer();
+    const hidden = Boolean(occluded) || (typeof document !== 'undefined' && document.hidden);
     const steps = this.state.trailSteps ?? DEFAULT_TRAIL_STEPS;
     const dark = Boolean(this.props.darkChrome);
     const hybrid = Boolean(this.props.hybrid);
@@ -610,14 +621,14 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
       haloWidth: dark ? 0.58 : 0.72,
       haloStrength: dark ? 0.62 : 0.86,
       hybrid: hybrid ? 1 : 0,
-      paused: paused || throttled ? 1 : 0
+      paused: paused || hidden || throttled ? 1 : 0
     };
     model.shaderInputs.setProps({ windDraw: { ...baseDraw, passMode: 0 } });
     model.draw(this.context.renderPass);
     model.shaderInputs.setProps({ windDraw: { ...baseDraw, passMode: 1 } });
     model.draw(this.context.renderPass);
 
-    if (!paused && !throttled && (typeof document === 'undefined' || !document.hidden)) {
+    if (!paused && !throttled && !hidden) {
       const now = performance.now();
       if (this.state.lastStepMs === undefined) {
         this.stepSimulation(STEP_SEC, (now % 10000) * 0.001);
@@ -635,6 +646,10 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
       }
       this.scheduleStep(now);
     } else {
+      if (this.state.stepTimer !== undefined) {
+        clearTimeout(this.state.stepTimer);
+        this.state.stepTimer = undefined;
+      }
       this.state.lastStepMs = undefined;
     }
   }

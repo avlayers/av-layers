@@ -18,6 +18,8 @@ export type ChannelView = Omit<Pick<PreviewIntent,
     readonly satelliteActive?: boolean;
     readonly satelliteSeason?: SatelliteChoice;
     readonly satelliteMode?: SatelliteTileMode;
+    /** True while a full-screen overlay (e.g. 3D Snowglobe) occludes the 2D map. */
+    readonly occluded?: boolean;
   };
 
 /**
