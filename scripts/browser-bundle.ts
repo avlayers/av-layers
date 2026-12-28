@@ -10,7 +10,7 @@ const serverModules = [
   /\/packages\/forecast\/src\/(?:frame|refinement|terrain-column|science)\.ts/
 ];
 
-interface FeatureBudget { entry: RegExp; label: string; limit: number; css?: number }
+interface FeatureBudget { entries: readonly RegExp[]; label: string; limit: number; css?: number }
 
 interface BundleLimits {
   /** Entry chunk and its static imports. */
@@ -20,7 +20,6 @@ interface BundleLimits {
   /** Every other chunk. */
   lazy: number;
   /** Separately measured dynamic entries. Shared imports count against the original limits. */
-  feature?: FeatureBudget;
   features?: readonly FeatureBudget[];
   /**
    * Module ids of the dynamically imported app modules counted in `firstForecast`; when set,
@@ -77,7 +76,13 @@ export function browserBundleBudget(limits: BundleLimits): Plugin {
       const counted = closure(entries, true);
       const entry = closure(entries);
       const first = closure([...entry, ...chunks.filter(chunk => limits.firstForecastModules && chunk.moduleIds.some(id => limits.firstForecastModules!.test(id.replaceAll('\\', '/')))).map(chunk => chunk.fileName)]);
-      const featureList = limits.features ?? (limits.feature ? [limits.feature] : []);
+      const featureList = limits.features ?? [];
+      const featureRoots = featureList.map(({ entries, label }) => new Set(entries.flatMap(pattern => {
+        const matches = chunks.filter(c => counted.has(c.fileName) && !first.has(c.fileName) && c.isDynamicEntry
+          && pattern.test(c.facadeModuleId?.replaceAll('\\', '/') ?? ''));
+        if (!matches.length) this.error(`${label} missing dynamic entry ${pattern}`);
+        return matches.map(c => c.fileName);
+      })));
       let entryBytes = 0, firstBytes = 0, lazyBytes = 0;
       const featureBytes = featureList.map(() => 0);
       const css = { entry: new Set<string>(), firstForecast: new Set<string>(), lazy: new Set<string>(), features: featureList.map(() => new Set<string>()) };
@@ -94,8 +99,7 @@ export function browserBundleBudget(limits: BundleLimits): Plugin {
           if (isBuiltin(id)) this.error(`Browser chunk ${output.fileName} imports Node module ${id}`);
         }
         if (!counted.has(output.fileName)) continue;
-        const facade = output.facadeModuleId?.replaceAll('\\', '/') ?? '';
-        const featureIdx = !first.has(output.fileName) && output.isDynamicEntry ? featureList.findIndex(f => f.entry.test(facade)) : -1;
+        const featureIdx = featureRoots.findIndex(roots => roots.has(output.fileName));
         const featureSpec = featureIdx >= 0 ? featureList[featureIdx] : undefined;
         for (const file of output.viteMetadata?.importedCss ?? []) {
           if (entry.has(output.fileName)) css.entry.add(file);

@@ -6,7 +6,7 @@ import { CLIMB_BANDS, climbBandForNet, thermalVelocityForNetClimb } from '@av/co
 import { starReasonCode } from '@av/soaring';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
-import { ROUTE_KEY } from './route-key';
+import { ROUTE_KEY } from '@av/versions';
 import { northbound, departureBuild, delayedStorm } from '~tests/route-flight-fixture';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { createStartup } from '../../app/startup';
@@ -16,7 +16,9 @@ import { createHistoryController } from '../navigation/history-controller';
 import { SiteCatalog } from '../sites/site-catalog';
 import { createPreviewStore } from '../../stores/app-store';
 import type { PreviewContext } from '../../app/context';
-import { encodeRoute, planSamples } from '@av/client/route/model';
+import { cumulativeM, distanceAt, encodeRoute, etaAt, planSamples } from '@av/client/route/model';
+import { traverseRouteHazardCells } from '@av/client/route/hazards';
+import { evaluateSensitivity } from '@av/client/route/sensitivity';
 import { RouteForecast } from '@av/client/route/forecast';
 import { CONDITION_COLOUR } from './route-colour';
 import * as routeExport from './route-export';
@@ -26,6 +28,9 @@ import * as xcClient from '@av/client/xc';
 import { integrateRoute } from '@av/client/route/reading';
 import { createRouteSession } from './route-planner';
 import type { RouteHost, RoutePlanner } from './route-types';
+
+// Any dependency on the Field renderer would prevent Route controls and estimates from loading.
+vi.mock('../xc/xc-field', () => { throw new Error('XC Field imported by Route'); });
 
 const HOUR = 3_600_000;
 let win: Window;
@@ -461,6 +466,7 @@ describe('route planner export elevation provenance', () => {
     const download = vi.spyOn(routeExport, 'download').mockImplementation(() => {});
     try {
       session.restore(encodeRoute(northbound), false);
+      await waitFor(() => expect(host.querySelector('.route-wing-choices')).not.toBeNull());
       vi.doMock('./route-export', () => { throw new Error('Lost signal'); });
       const button = host.querySelector<HTMLElement>('summary[aria-label="Download or share"]')!;
       const menu = button.parentElement as HTMLDetailsElement;
@@ -1528,10 +1534,13 @@ describe('XC route suggestions', () => {
     const map = { ...mockMap(root), getCenter: () => ({ lat: 45, lng: 8 }) };
     let respond!: (r: Response) => void;
     const pending = new Promise<Response>(resolve => { respond = resolve; });
-    const request = vi.fn((spec: ForecastRequestSpec) => ({
-      response: spec.priority === 'foreground' ? pending : Promise.resolve(Response.json(openEstimate(build.manifest.buildId))),
-      settled: Promise.resolve(), promote() {}, cancel() {}
-    }));
+    const request = vi.fn((spec: ForecastRequestSpec) => {
+      const url = new URL(spec.url);
+      const original = url.pathname.includes(build.manifest.buildId) && url.searchParams.get('lon') === '8.00000' && url.searchParams.get('ground') === '0';
+      const response = !original ? Promise.resolve(new Response(null, { status: 404 }))
+        : spec.priority === 'foreground' ? pending : Promise.resolve(Response.json(openEstimate(build.manifest.buildId)));
+      return { response, settled: response.then(() => {}), promote() {}, cancel() {} };
+    });
     const ctx = routeContext(store, map, request);
     const selectFrame = vi.fn(), hint = vi.fn();
     const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
@@ -1550,7 +1559,11 @@ describe('XC route suggestions', () => {
       await settled(111);
       button('.route-suggest-btn').click();
       await waitFor(() => expect(host.querySelector('.route-suggest-bar[aria-busy=true]')).not.toBeNull());
-      const spec = request.mock.calls.find(([r]) => r.priority === 'foreground')![0];
+      const spec = await waitFor(() => {
+        const call = request.mock.calls.find(([r]) => r.priority === 'foreground');
+        expect(call).toBeDefined();
+        return call![0];
+      });
       expect(spec.url).toContain(`/runs/${build.manifest.buildId}/route-estimate?`);
       expect(Object.fromEntries(new URL(spec.url).searchParams)).toEqual({
         lat: '45.00000', lon: '8.00000', time: '2026-03-30T15:00:00.000Z', polar: 'pg-sport', ground: '0'
@@ -1604,6 +1617,82 @@ describe('XC route suggestions', () => {
       expect(planner.points().at(-1)).toMatchObject({ lat: 47, lon: 8 });
       expect(selectFrame).toHaveBeenCalledWith('h10');
     } finally { session.restore(null, false); }
+  });
+
+  it('does not apply an invisible task when the controls fail to load', async () => {
+    vi.doMock('./route-suggestions', () => { throw new Error('Lost signal'); });
+    const { session, planner, request, button, hint, selectFrame } = suggestionSession();
+    try {
+      const before = planner.points();
+      await waitFor(() => expect(button('[title="Suggest XC route"]').disabled).toBe(false));
+      button('[title="Suggest XC route"]').click();
+      await waitFor(() => expect(hint).toHaveBeenCalledWith("Couldn't suggest a route"));
+      expect(planner.points()).toEqual(before);
+      expect(selectFrame).not.toHaveBeenCalled();
+      expect(request).not.toHaveBeenCalled();
+    } finally {
+      vi.doUnmock('./route-suggestions');
+      session.restore(null, false);
+    }
+  });
+
+  it('keeps the explicit failure hint after a mode edit', async () => {
+    const { session, button, suggest, respond, hint, selectFrame } = suggestionSession();
+    try {
+      await suggest();
+      button('[aria-label="Speed mode"] button:last-child').click();
+      respond(new Response(null, { status: 404 }));
+      await waitFor(() => expect(hint).toHaveBeenCalledWith("Couldn't suggest a route"));
+      expect(button('[title="Suggest XC route"]').disabled).toBe(false);
+      expect(host.querySelector('.route-suggest-bar')).toBeNull();
+      expect(selectFrame).not.toHaveBeenCalled();
+      expect(session.briefing().routeSpeedMode).toBe('ground');
+    } finally { session.restore(null, false); }
+  });
+
+  it.each(['close', 'move', 'height', 'build'] as const)('discards the old foreground response on %s', async change => {
+    const { session, planner, store, build, suggest, finish, selectFrame, button } = suggestionSession();
+    try {
+      const signal = await suggest();
+      if (change === 'close') session.restore(null, false);
+      else if (change === 'build') {
+        store.writer.forecast({ build: { ...build, manifest: { ...build.manifest, buildId: '20260330T000000Z-00000000-0000-4000-8000-000000000002' } } });
+      } else {
+        const [launch, finish] = planner.points();
+        planner.edit([{ ...launch!, ...(change === 'move' ? { lon: 8.1 } : { launchAltM: 456 }) }, finish!]);
+      }
+      const edited = planner.points();
+      expect(signal.aborted).toBe(true);
+      finish();
+      if (change !== 'close') await waitFor(() => expect(button('[title="Suggest XC route"]').disabled).toBe(false));
+      expect(planner.points()).toEqual(edited);
+      expect(selectFrame).not.toHaveBeenCalled();
+      expect(host.querySelector('.route-suggest-pill')).toBeNull();
+    } finally { session.restore(null, false); }
+  });
+
+  it('never sends an estimate for a device build, including explicit Suggest', async () => {
+    const { session, request, button, hint } = suggestionSession(true);
+    try {
+      await waitFor(() => expect(host.querySelector('.route-wing-choices')).not.toBeNull());
+      button('[title="Suggest XC route"]').click();
+      expect(hint).toHaveBeenCalledWith("Offline: couldn't suggest a route");
+      expect(request).not.toHaveBeenCalled();
+    } finally { session.restore(null, false); }
+  });
+
+  it('keeps the precise launch and closed goal, including a zero altitude, and floors slow legs', async () => {
+    const { unpackSuggestedRoute } = await import('./route-suggestions');
+    const launch = { name: 'Launch', lat: 45.000004, lon: 8.000003, launchAltM: 0 };
+    const route = openEstimate('test').routes[0]!;
+    const restored = unpackSuggestedRoute({
+      ...route, closed: true, mode: 'oar',
+      turnpoints: [{ lat: 45, lon: 8 }, { lat: 45.1, lon: 8, name: 'Peak' }, { lat: 45, lon: 8, name: 'Goal' }],
+      legSpeedsKmh: [1, 18], launchDwellSeconds: 1800
+    }, launch);
+    expect(restored.points).toEqual([launch, { lat: 45.1, lon: 8, name: 'Peak' }, { ...launch, name: 'Goal' }]);
+    expect(restored.legSpeeds).toEqual([0.5, 5]);
+    expect(restored.dwellS).toBe(1800);
   });
 
   it('holds auto-apply on open, clears stale suggestions on launch move, isolates wing vs speed overrides, and restores full state on Undo', async () => {
@@ -1772,6 +1861,7 @@ describe('XC route suggestions', () => {
       // 3. Direct URL `restore()` with `routeLegSpeeds` and `routeLaunchDwellS` preserves schedule
       const enc = encodeRoute([A, TP1, A]);
       session.restore(null, false);
+      store.writer.intent({ requestedRun: initial.manifest.buildId });
       session.restore(enc, false, {
         routeAt: '2026-03-30T10:00:00.000Z',
         routeSpeed: 26,
@@ -1781,6 +1871,20 @@ describe('XC route suggestions', () => {
       });
       expect(session.briefing().routeLegSpeeds).toEqual([45, 18]);
       expect(session.briefing().routeLaunchDwellS).toBe(1800);
+      expect(session.briefing().routeScheduleBuildId).toBe(initial.manifest.buildId);
+      const schedule = session.briefing();
+      const planner = ctx.live.channels[0] as unknown as RoutePlanner;
+      planner.edit([A, TP1]);
+      expect(session.briefing().routeScheduleBuildId).toBeUndefined();
+      await waitFor(() => expect(host.querySelector<HTMLButtonElement>('[aria-label="Undo"]')?.disabled).toBe(false));
+      host.querySelector<HTMLButtonElement>('[aria-label="Undo"]')!.click();
+      expect(session.briefing()).toEqual(schedule);
+      await waitFor(() => {
+        expect(host.querySelector('.route-times')?.textContent).toContain('–17:');
+        expect(host.querySelector<HTMLButtonElement>('[aria-label="15 minutes later"]')?.disabled).toBe(false);
+      });
+      host.querySelector<HTMLButtonElement>('[aria-label="15 minutes later"]')!.click();
+      expect(session.briefing()).toEqual({ routeAt: '2026-03-30T10:15:00.000Z', routeSpeed: 26, routeSpeedMode: 'ground' });
     } finally {
       readSpy.mockRestore();
       groundSpy.mockRestore();
@@ -1795,11 +1899,14 @@ describe('XC route suggestions', () => {
       id: `h${10 + h}`,
       validMs: Date.parse('2026-07-15T10:00:00Z') + h * HOUR
     }));
-    // Outward eastbound leg at 32.4 km/h (9 m/s), return westbound leg into 5 m/s westerly at 16.2 km/h (4.5 m/s)
-    const legSpeedsMps = [9, 4.5];
-    const startMs = frames[0]!.validMs;
+    const build = fixtureBuild({ frames: frames.map(({ id, validMs }) => ({
+      id, validTime: new Date(validMs).toISOString(),
+      intervalStart: new Date(validMs - HOUR).toISOString(), intervalEnd: new Date(validMs).toISOString()
+    })) });
+    const legSpeedsMps = [45 / 3.6, 18 / 3.6], startMs = frames[0]!.validMs, launchDwellMs = 1800 * 1000;
+    const plan = { startMs, speedMps: 26 / 3.6, speedMode: 'ground' as const, frames, legSpeedsMps, launchDwellMs };
     const stillSamples = planSamples(pts, {
-      startMs, speedMps: 6, minSpacingM: 10_000, perFrame: 4, frames, legSpeedMps: legSpeedsMps
+      ...plan, minSpacingM: 10_000, perFrame: 4, legSpeedMps: legSpeedsMps
     });
     const windyVal: RouteSampleValues = {
       covered: true, noLift: false, night: false, liftMslM: 2600, liftAglM: 2000, climbMps: 2.0,
@@ -1809,12 +1916,27 @@ describe('XC route suggestions', () => {
     };
     const res = await integrateRoute(
       pts,
-      { startMs, speedMps: 6, frames, speedMode: 'ground', legSpeedsMps },
+      plan,
       { samples: stillSamples, values: stillSamples.map(() => windyVal) },
       async s => s.map(() => windyVal)
     );
     expect(res.blockedAtM).toBeNull();
-    expect(res.legSpeedMps[0]).toBeCloseTo(9, 4);
-    expect(res.legSpeedMps[1]).toBeCloseTo(4.5, 4);
+    expect(res.legSpeedMps[0]).toBeCloseTo(12.5, 4);
+    expect(res.legSpeedMps[1]).toBeCloseTo(5, 4);
+    const cumulative = cumulativeM(pts), leg = cumulative[1]!, end = cumulative[2]!;
+    const expected = startMs + HOUR / 2 + (leg / 12.5 + (end - leg) / 5) * 1000;
+    expect(etaAt(res.samples, end, res.speedSpans, startMs, null, launchDwellMs)).toBeCloseTo(expected, -1);
+    expect(distanceAt(res.samples, startMs + HOUR / 4, res.speedSpans, startMs, launchDwellMs)).toBe(0);
+    expect(distanceAt(res.samples, startMs + HOUR, res.speedSpans, startMs, launchDwellMs)).toBeCloseTo(22_500, 2);
+    const hazards = traverseRouteHazardCells(build, pts, { ...plan, ...res });
+    expect(hazards.samples.some(s => s.frame === 'h16' && s.leg === 1)).toBe(true);
+    const [later] = evaluateSensitivity({ readIfLoaded: (_, sample) => ({
+      hit: true, value: sample.frame === 'h16' ? { ...windyVal, hazard: 'storm' } : windyVal
+    }) }, build, {
+      ...plan, ...res, points: pts, cumulative, scheduledLegSpeedsMps: legSpeedsMps,
+      groundAt: cumulative, ground: Float32Array.of(600, 600, 600), turnpointGround: [600, 600, 600]
+    }, frames);
+    expect(later).toMatchObject({ available: true, focusFrame: 'h16', limitingLeg: 1, verdict: { kind: 'hazard' } });
+    expect(later?.available && later.arrivalMs).toBeCloseTo(expected + HOUR / 2, -1);
   });
 });
