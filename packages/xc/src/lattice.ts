@@ -79,7 +79,7 @@ export interface XcLattice {
   readonly windOnlyHazard?: Uint8Array;
   /** Bitmask (`XC_SEVERE_ROUTE | XC_SEVERE_STORM`) for daylight cells with genuinely severe weather; omits low-cloud shrouding and non-extreme wind. */
   readonly severeHazard?: Uint8Array;
-  /** `1` where `severeHazard` is `0` and any severe-hazard input (`precip`, `gust`, `wind`, `cape`, or `star` hazard input) is missing/unavailable. */
+  /** `1` where `severeHazard` is `0` and `unavailable` is `1` (missing/unavailable forecast inputs). */
   readonly severeUnavailable?: Uint8Array;
   /** `1` where critical meteorological or hazard inputs are missing or `STATUS_UNAVAILABLE`. */
   readonly unavailable: Uint8Array;
@@ -949,9 +949,9 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
       return { frame, fields: fieldReaders, lift, wind, interior, failure, edge };
     };
 
-    const radR = Math.max(1, Math.round(21_000 / Math.max(500, dyM)));
+    const radR = Math.max(1, Math.ceil(21_000 / Math.max(500, dyM)));
     const maxRadC = wrapLongitude ? columns >> 1 : Math.max(0, columns - 1);
-    const radCAt = (r: number) => Math.min(maxRadC, Math.max(1, Math.round(21_000 * Math.abs(rowInvDx[r]!))));
+    const radCAt = (r: number) => Math.min(maxRadC, Math.max(1, Math.ceil(21_000 * Math.abs(rowInvDx[r]!))));
     const cTop = !wholeDomain && r0 > 0, cBot = !wholeDomain && r0 + rows < totalRows;
     const cW = !wholeDomain && !wrapLongitude && (nativeGrid.wrapLongitude || c0 > 0);
     const cE = !wholeDomain && !wrapLongitude && (nativeGrid.wrapLongitude || c0 + columns < totalCols);
@@ -1013,17 +1013,18 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
             || (rain >= STAR_RATING_PARAMETERS.stormMoistRainMmPerHour && (capeMiss || (cape?.max ?? 180) >= 180 || starHaz));
 
           if (cLiftSt === STATUS_OUTSIDE) {
+            if (convPrecip) convective[cell] = 1;
             if (cellHaz || lowHillsByLcl) {
               covered[cell] = 1;
               hazard[fc] = 1;
               localHard[cell] = 1;
-              const fMiss = !isKnown(precip.st) || starMiss || capeMiss;
-              if (convPrecip || lowHillsByLcl || gustKmh >= SEVERE_WIND_KMH || fMiss || (starHaz && !gustHaz)) convective[cell] = 1;
-              if (fMiss || !isKnown(gust.st)) unavailable[fc] = 1;
+              if (!isKnown(precip.st) || starMiss) convective[cell] = 1;
+              const fMiss = !isKnown(precip.st) || !isKnown(gust.st) || starMiss || capeMiss;
+              if (fMiss) unavailable[fc] = 1;
               if (daylight[fc]) {
                 const bits = (storm ? XC_SEVERE_STORM : 0) | (rain >= SEVERE_RAIN_MM_H || gustKmh >= SEVERE_WIND_KMH ? XC_SEVERE_ROUTE : 0);
                 if (bits) severeHazard[fc] = bits;
-                else if (fMiss || !isKnown(gust.st)) severeUnavailable[fc] = 1;
+                else if (fMiss) severeUnavailable[fc] = 1;
               }
             }
             continue;

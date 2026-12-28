@@ -2427,7 +2427,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       return buildMapDataXcLattice({ model: 'gfs', buildId: 'dil', localSolarDate: '2026-07-15', nativeGrid, fineGrid: nativeGrid, frames: frameMeta, provider, targetStepM: 1000 });
     };
 
-    // 2a. GFS 0.25° at 45°N (dx ≈ 19.66 km, dy ≈ 27.8 km -> radC = Math.round(21/19.66) = 1, radR = Math.round(21/27.8) = 1)
+    // 2a. GFS 0.25° at 45°N (dx ≈ 19.66 km, dy ≈ 27.8 km -> radC = Math.ceil(21/19.66) = 2, radR = Math.ceil(21/27.8) = 1)
     const gfsLat = await buildDilated({ cols: 9, rows: 7, lat0: 45.75, lon0: 5.0, dx: 0.25, dy: -0.25, wrapLongitude: false, stormCells: [[4, 3]] });
     // Analytical regular-latlon metricBasis matches projected getLatticeMetricBasis within 1e-6
     const projectedBasis = getLatticeMetricBasis({ ...gfsLat, metricBasis: undefined });
@@ -2437,9 +2437,10 @@ describe('@av/xc space-time solver & task optimizer', () => {
       expect(gfsLat.metricBasis!.dFyEast[i]).toBe(0);
       expect(gfsLat.metricBasis!.dFxNorth[i]).toBe(0);
     }
-    // Cell (5,3) is 19.7 km east -> stays hard (`windOnlyHazard = 0`); cell (6,3) is 39.3 km east -> relaxed (`windOnlyHazard = 1`)!
+    // Cells (5,3) (19.7 km) and (6,3) (39.3 km, ceil conservative cover) stay hard; cell (7,3) (59.0 km) relaxes!
     expect(gfsLat.windOnlyHazard![3 * 9 + 5]).toBe(0);
-    expect(gfsLat.windOnlyHazard![3 * 9 + 6]).toBe(1);
+    expect(gfsLat.windOnlyHazard![3 * 9 + 6]).toBe(0);
+    expect(gfsLat.windOnlyHazard![3 * 9 + 7]).toBe(1);
     expect(gfsLat.windOnlyHazard![4 * 9 + 4]).toBe(0);
     expect(gfsLat.windOnlyHazard![5 * 9 + 4]).toBe(1);
 
@@ -2449,10 +2450,10 @@ describe('@av/xc space-time solver & task optimizer', () => {
       const C = L.columns, R = L.rows;
       const conv = new Uint8Array(C * R);
       for (const [c, r] of storms) conv[r * C + c] = 1;
-      const radR = Math.max(1, Math.round(21_000 / Math.max(500, L.dyM)));
+      const radR = Math.max(1, Math.ceil(21_000 / Math.max(500, L.dyM)));
       const maxRadC = L.wrapLongitude ? C >> 1 : Math.max(0, C - 1);
       for (let r = 0; r < R; r++) {
-        const radC = Math.min(maxRadC, Math.max(1, Math.round(21_000 * Math.abs(L.rowInvDx[r]!))));
+        const radC = Math.min(maxRadC, Math.max(1, Math.ceil(21_000 * Math.abs(L.rowInvDx[r]!))));
         for (let c = 0; c < C; c++) {
           let near = false;
           for (let nr = Math.max(0, r - radR); nr <= Math.min(R - 1, r + radR) && !near; nr++) {
@@ -2837,8 +2838,8 @@ describe('@av/xc space-time solver & task optimizer', () => {
       model: 'test', buildId: 'fringe-10mm', localSolarDate: '2026-07-15', nativeGrid: g9, fineGrid: f9, frames: day3.slice(0, 1),
       provider: makeProvider({
         nativeGrid: g9, liftStride: 1,
-        // Cell (0,0) has fine lift texels [0..1]x[0..1] with center (1,1) STATUS_OUTSIDE and corner (0,0) STATUS_VALID
-        liftAt: (_fr, x, y) => x === 1 && y === 1 ? [0, 0, STATUS_OUTSIDE] : [2600, 2000, STATUS_VALID],
+        // Cell (0,0) has fine lift texels [0..1]x[0..1] with center (0,0) STATUS_OUTSIDE and remaining fringe texels STATUS_VALID
+        liftAt: (_fr, x, y) => x === 0 && y === 0 ? [0, 0, STATUS_OUTSIDE] : [2600, 2000, STATUS_VALID],
         fieldAt: (_fr, layer, x, y, def) => {
           if (layer === 'precip-rate' && x === 0 && y === 0) return [10, STATUS_VALID];
           if (layer === 'wind-gust-10m' && y === 0 && x >= 1) return [15.3, STATUS_VALID];
@@ -2847,11 +2848,77 @@ describe('@av/xc space-time solver & task optimizer', () => {
       })
     });
     expect(fringeLat.covered[0]).toBe(1);
+    expect(fringeLat.climbMps[0]).toBe(0); // confirms STATUS_OUTSIDE fringe branch executed
     expect(fringeLat.hazard[0]).toBe(1);
     expect(fringeLat.windOnlyHazard![0]).toBe(0);
     expect(fringeLat.hazard[1]).toBe(1);
     expect(fringeLat.windOnlyHazard![1]).toBe(0); // adjacent interior cell protected by fringe convective dilation
     expect(fringeLat.windOnlyHazard![7]).toBe(1); // distant interior cell (> 21 km) still relaxes
+
+    // 2a. Dry fringe hazards (lowHillsByLcl, 65 km/h gust, STATUS_OUTSIDE CAPE) stay hard on the fringe cell without over-dilating inland
+    for (const mode of ['low-hills', 'severe-gust', 'outside-cape'] as const) {
+      const dryFringe = await buildMapDataXcLattice({
+        model: 'test', buildId: `fringe-${mode}`, localSolarDate: '2026-07-15', nativeGrid: g9, fineGrid: f9, frames: day3.slice(0, 1),
+        provider: makeProvider({
+          nativeGrid: g9, liftStride: 1,
+          liftAt: (_fr, x, y) => x === 0 && y === 0 ? [0, 0, STATUS_OUTSIDE] : [2600, 2000, STATUS_VALID],
+          fieldAt: (_fr, layer, x, y, def) => {
+            if (x === 0 && y === 0) {
+              if (mode === 'low-hills' && layer === 'surface-lcl-msl') return [800, STATUS_VALID | CLOUD_HILLS | (CLOUD_CUMULUS << CLOUD_TIER_SHIFT)];
+              if (mode === 'severe-gust' && layer === 'wind-gust-10m') return [18.2, STATUS_VALID]; // 65.5 km/h
+              if (mode === 'outside-cape' && layer === 'cape-jkg') return [0, STATUS_OUTSIDE];
+              if (mode === 'outside-cape' && layer === 'wind-gust-10m') return [15.3, STATUS_VALID];
+            }
+            if (layer === 'wind-gust-10m' && y === 0 && x === 1) return [15.3, STATUS_VALID];
+            return [def, STATUS_VALID];
+          }
+        })
+      });
+      expect(dryFringe.climbMps[0]).toBe(0);
+      expect(dryFringe.hazard[0]).toBe(1);
+      expect(dryFringe.windOnlyHazard![0]).toBe(0);
+      expect(dryFringe.hazard[1]).toBe(1);
+      expect(dryFringe.windOnlyHazard![1]).toBe(1); // dry fringe hazard does NOT over-dilate into adjacent wind-only interior cell
+    }
+
+    // 2b. Fringe cell with starHaz + missing precip/gust sets unavailable=1, windOnlyHazard=0, and dilates to adjacent interior cell
+    const fringeMiss = await buildMapDataXcLattice({
+      model: 'test', buildId: 'fringe-miss', localSolarDate: '2026-07-15', nativeGrid: g9, fineGrid: f9, frames: day3.slice(0, 1),
+      provider: makeProvider({
+        nativeGrid: g9, liftStride: 1,
+        liftAt: (_fr, x, y) => x === 0 && y === 0 ? [0, 0, STATUS_OUTSIDE] : [2600, 2000, STATUS_VALID],
+        fieldAt: (_fr, layer, x, y, def) => {
+          if (x === 0 && y === 0) {
+            if (layer === 'star-rating') return [0, STATUS_VALID | (15 << STAR_HAZARD_SHIFT)];
+            if (layer === 'precip-rate' || layer === 'wind-gust-10m') return [0, STATUS_UNAVAILABLE];
+          }
+          if (layer === 'wind-gust-10m' && y === 0 && x === 1) return [15.3, STATUS_VALID];
+          return [def, STATUS_VALID];
+        }
+      })
+    });
+    expect(fringeMiss.hazard[0]).toBe(1);
+    expect(fringeMiss.unavailable[0]).toBe(1);
+    expect(fringeMiss.windOnlyHazard![0]).toBe(0);
+    expect(fringeMiss.windOnlyHazard![1]).toBe(0); // missing precip on hazardous fringe dilates protection inland
+
+    // 2c. Sub-1 mm/h fringe convective shower (0.5 mm/h + CAPE 500) dilates convective protection to adjacent interior cell
+    const fringeShower = await buildMapDataXcLattice({
+      model: 'test', buildId: 'fringe-shower', localSolarDate: '2026-07-15', nativeGrid: g9, fineGrid: f9, frames: day3.slice(0, 1),
+      provider: makeProvider({
+        nativeGrid: g9, liftStride: 1,
+        liftAt: (_fr, x, y) => x === 0 && y === 0 ? [0, 0, STATUS_OUTSIDE] : [2600, 2000, STATUS_VALID],
+        fieldAt: (_fr, layer, x, y, def) => {
+          if (x === 0 && y === 0 && layer === 'precip-rate') return [0.5, STATUS_VALID];
+          if (x === 0 && y === 0 && layer === 'cape-jkg') return [500, STATUS_VALID];
+          if (layer === 'wind-gust-10m' && y === 0 && (x === 1 || x === 7)) return [15.3, STATUS_VALID];
+          return [def, STATUS_VALID];
+        }
+      })
+    });
+    expect(fringeShower.covered[0]).toBe(0); // non-hazardous fringe shower stays uncovered while dilating convective protection
+    expect(fringeShower.windOnlyHazard![1]).toBe(0); // 0.5 mm/h fringe shower dilates inland
+    expect(fringeShower.windOnlyHazard![7]).toBe(1); // distant cell still relaxes
 
     // 3. cape = { max: null } (STATUS_NO_LIFT) with stormMoistRain (0.2 mm/h) marks convective=1 (windOnlyHazard=0 + dilates)
     const nullCapeLat = await buildMapDataXcLattice({
@@ -2893,6 +2960,26 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(winLat.windOnlyHazard![midR * winLat.columns + 0]).toBe(0); // west clipped border
     expect(winLat.windOnlyHazard![midR * winLat.columns + (winLat.columns - 1)]).toBe(0); // east clipped border
     expect(winLat.windOnlyHazard![midR * winLat.columns + midC]).toBe(1); // deep interior still relaxes
+
+    // 4b. ~15 km grid spacing: Math.ceil(21/15)=2 protects r=1 (15 km from clipped edge) where Math.round(21/15)=1 under-covered
+    const g15: RegularLatLonGrid = { kind: 'regular-latlon', width: 24, height: 24, lat0: 44, lon0: 4, dx: 0.19, dy: 0.135, wrapLongitude: false, earthRadiusM: 6_371_229 };
+    const f15: RegularLatLonGrid = { ...g15, width: 48, height: 48, dx: 0.095, dy: 0.0675 };
+    const win15 = await buildMapDataXcLattice({
+      model: 'test', buildId: 'win-15km', localSolarDate: '2026-07-15', nativeGrid: g15, fineGrid: f15, frames: day3.slice(0, 1), targetStepM: 15_000,
+      provider: makeProvider({
+        nativeGrid: g15,
+        fieldAt: (_fr, layer, _x, _y, def) => {
+          if (layer === 'star-rating') return [3.0, STATUS_VALID | (15 << STAR_HAZARD_SHIFT)];
+          if (layer === 'wind-gust-10m') return [15.3, STATUS_VALID];
+          return [def, STATUS_VALID];
+        }
+      }),
+      window: { lat: 44 + 12 * 0.135, lon: 4 + 12 * 0.19, radiusM: 75_000 }
+    });
+    const m15R = win15.rows >> 1, m15C = win15.columns >> 1;
+    expect(win15.windOnlyHazard![1 * win15.columns + m15C]).toBe(0); // 15 km inside top clipped edge protected by Math.ceil(21/15)=2
+    expect(win15.windOnlyHazard![m15R * win15.columns + 1]).toBe(0); // 15 km inside west clipped edge protected
+    expect(win15.windOnlyHazard![m15R * win15.columns + m15C]).toBe(1); // interior (> 30 km from edges) still relaxes
 
     // 5. buildMapDataXcLattice produces bit-identical crestM, hazard, unavailable, and windOnlyHazard for frameConcurrency=1 vs 4
     const frames6: XcFrameMeta[] = [0, 1, 2, 3, 4, 5].map(i => {
@@ -2954,31 +3041,58 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(dayCount).toBeGreaterThan(5000);
     expect(nightCount).toBeGreaterThan(5000);
 
-    // 6b. wrapLongitude seam column check when width % xcStride !== 0 (width = 25, xcStride = 3 -> 9 cols, col 8 = native x 24)
-    const seamGrid: RegularLatLonGrid = { kind: 'regular-latlon', width: 25, height: 4, lat0: 45, lon0: -180, dx: 360 / 25, dy: -0.25, wrapLongitude: true, earthRadiusM: 6_371_008.8 };
-    const seamFine: RegularLatLonGrid = { ...seamGrid, width: 50, height: 8, dx: 360 / 50, dy: -0.125 };
+    // 6b. wrapLongitude seam column check when width % xcStride !== 0 (width = 40, xcStride = 3 -> 14 cols, col 13 = native x 39)
+    const seamGrid: RegularLatLonGrid = { kind: 'regular-latlon', width: 40, height: 4, lat0: 45, lon0: -180, dx: 360 / 40, dy: -0.25, wrapLongitude: true, earthRadiusM: 6_371_008.8 };
+    const seamFine: RegularLatLonGrid = { ...seamGrid, width: 80, height: 8, dx: 360 / 80, dy: -0.125 };
     const seamLat = await buildMapDataXcLattice({
       model: 'gfs', buildId: 'seam', localSolarDate: '2026-07-15', nativeGrid: seamGrid, fineGrid: seamFine, frames: day3.slice(0, 1), targetStepM: 83_400,
       provider: makeProvider({
         nativeGrid: seamGrid,
         fieldAt: (_fr, layer, x, _y, def) => {
-          if (layer === 'precip-rate' && x === 24) return [10, STATUS_VALID | (1 << PRECIP_STORM_SHIFT)];
+          if (layer === 'precip-rate' && x === 39) return [10, STATUS_VALID | (1 << PRECIP_STORM_SHIFT)];
           if (layer === 'wind-gust-10m') return [15.3, STATUS_VALID];
           return [def, STATUS_VALID];
         }
       })
     });
     expect(seamLat.wrapLongitude).toBe(true);
-    expect(seamLat.columns).toBe(9);
-    expect(seamLat.hazard[8]).toBe(1);
-    expect(seamLat.windOnlyHazard![8]).toBe(0); // fractional seam column x=24 preserved
+    expect(seamLat.columns).toBe(14);
+    expect(seamLat.hazard[13]).toBe(1);
+    expect(seamLat.windOnlyHazard![13]).toBe(0); // fractional seam column x=39 preserved
     expect(seamLat.windOnlyHazard![0]).toBe(0); // convective dilation wraps across seam to col 0
-    expect(seamLat.windOnlyHazard![4]).toBe(1); // far side of globe stays relaxed
+    expect(seamLat.windOnlyHazard![7]).toBe(1); // far side of globe stays relaxed
     for (let c = 0; c < seamLat.columns; c++) {
       const loc = locateLatticePoint(seamLat, seamLat.lats[c]!, seamLat.lons[c]!);
       expect(loc.cell).toBe(c);
       expect(loc.fx).toBeCloseTo(c, 5);
       expect(seamLat.daylight[c]).toBe(solarPosition(seamLat.lats[c]!, lonNear(seamLat.lons[c]!, 0), day3[0]!.validMs).isDaylight ? 1 : 0);
     }
+    // Fractional seam probes at gx = 39.5 (col 13 east half) and gx = 0.25 (col 0 west half across antimeridian)
+    const p395 = locateLatticePoint(seamLat, 45, -180 + 39.5 * (360 / 40));
+    expect(p395.cell).toBe(13);
+    expect(p395.fx).toBeCloseTo(13.25, 5);
+    const p025 = locateLatticePoint(seamLat, 45, -180 + 0.25 * (360 / 40));
+    expect(p025.cell).toBe(0);
+    expect(p025.fx).toBeCloseTo(13.625, 5);
+
+    // Windowed antimeridian slice on width % xcStride !== 0 grid stays continuous across the seam
+    const seamWin = await buildMapDataXcLattice({
+      model: 'gfs', buildId: 'seam-win', localSolarDate: '2026-07-15', nativeGrid: seamGrid, fineGrid: seamFine, frames: day3.slice(0, 1), targetStepM: 83_400,
+      window: { lat: 45, lon: 180, radiusM: 200_000 },
+      provider: makeProvider({ nativeGrid: seamGrid })
+    });
+    expect(seamWin.wrapLongitude).toBe(false);
+    expect(seamWin.columns).toBe(9);
+    for (let c = 0; c < seamWin.columns; c++) {
+      const loc = locateLatticePoint(seamWin, seamWin.lats[c]!, seamWin.lons[c]!);
+      expect(loc.cell).toBe(c);
+      expect(loc.fx).toBeCloseTo(c, 5);
+    }
+    const w395 = locateLatticePoint(seamWin, 45, -180 + 39.5 * (360 / 40));
+    expect(w395.cell).toBe(3);
+    expect(w395.fx).toBeCloseTo(3.25, 5);
+    const w025 = locateLatticePoint(seamWin, 45, -180 + 0.25 * (360 / 40));
+    expect(w025.cell).toBe(4);
+    expect(w025.fx).toBeCloseTo(3.625, 5);
   });
 });
