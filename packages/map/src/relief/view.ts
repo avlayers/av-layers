@@ -44,7 +44,7 @@ interface ReliefHost {
   isStill(): boolean;
   /** After every frame in which the picture covers the flat map. Null when it does not any more: then the flat map takes the input. */
   shows(sight: Sight | null): void;
-  /** After every draw attempt, including while the ground loads or when the picture cannot be drawn. */
+  /** After every scene draw or early-return draw attempt (not on cached-scene animation frames). */
   afterDraw?(): void;
 }
 /** A smaller element has no size yet, px. */
@@ -264,6 +264,7 @@ export class ReliefView {
     canvas.style.setProperty('height', `${h}px`);
   }
   private draw(): void {
+    let shouldNotify = true;
     try {
       const { painter } = this;
       const size = this.host.size();
@@ -276,6 +277,8 @@ export class ReliefView {
       if (!this.scene || world !== before) {
         this.scene = this.host.scene(world);
         this.built = null;
+      } else {
+        shouldNotify = false;
       }
       const { scene } = this;
       this.resizeCanvas(w, h);
@@ -294,7 +297,7 @@ export class ReliefView {
       if (!this.isClosing) this.tell(this.sightOf(world, pose, context));
       if (moving.length && !this.host.isStill()) this.request();
     } finally {
-      this.host.afterDraw?.();
+      if (shouldNotify) this.host.afterDraw?.();
     }
   }
   private sightOf(world: World, pose: Pose, { h, toScreen }: FrameContext): Sight {

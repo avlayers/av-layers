@@ -186,7 +186,9 @@ const makeView = (): ReliefView =>
       return true;
     },
     shows,
-    afterDraw: endDraw
+    afterDraw() {
+      if (S.relief === 'open') endDraw();
+    }
   });
 /** The view is made on first use. */
 export function openedView(): ReliefView {

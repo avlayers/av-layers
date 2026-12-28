@@ -153,24 +153,64 @@ it('calls afterDraw on early return when WebGL is missing or context is lost, an
   expect(host.afterDraw).toHaveBeenCalledTimes(1);
 });
 
-it('calls afterDraw after full paint and even when cached shapes skip scene.build()', () => {
-  const build = vi.fn(() => ({ flat: [], free: [] }));
+it('skips afterDraw on cached-scene animation frames so in-flight 3D scene requests are not aborted before redraw()', () => {
+  let tick = 0;
+  let drawnAt = 0;
+  let completeAt = 0;
+  let sceneReadAt = 0;
+  let aborted = false;
   const moving = vi.fn(() => [0, 0, 0, 0, 0, 0, 0]);
-  const scene = makeScene({ build, moving });
-  const { host } = openView({ scene });
-  /* allow animation frames so moving triggers a second draw with unchanged camera */
+  const scene = makeScene({ moving });
+  const { view, host } = openView({ scene });
   host.isStill = () => false;
+  host.scene.mockImplementation(() => {
+    sceneReadAt = ++tick;
+    return scene;
+  });
+  host.afterDraw.mockImplementation(() => {
+    completeAt = drawnAt;
+    if (sceneReadAt < completeAt) aborted = true;
+  });
+
+  /* Initial fresh draw reads the scene and notifies afterDraw once */
+  drawnAt = ++tick;
   vi.advanceTimersByTime(20);
-  expect([build.mock.calls.length, host.afterDraw.mock.calls.length]).toEqual([1, 1]);
-  /* second frame hits built camera cache and skips build(), yet still invokes afterDraw() */
+  expect([host.scene.mock.calls.length, host.afterDraw.mock.calls.length, aborted]).toEqual([1, 1, false]);
+
+  /* A new app draw calls beginDraw(), advancing drawnAt before Preact's async useEffect(redraw) runs.
+     A queued wind-streak tick runs on the cached scene and MUST NOT fire afterDraw(). */
+  drawnAt = ++tick;
   vi.advanceTimersByTime(20);
-  expect(host.afterDraw.mock.calls.length).toBeGreaterThanOrEqual(2);
-  expect(build).toHaveBeenCalledTimes(1);
+  expect(moving.mock.calls.length).toBeGreaterThanOrEqual(2);
+  expect([host.scene.mock.calls.length, host.afterDraw.mock.calls.length, aborted, completeAt < drawnAt]).toEqual([
+    1,
+    1,
+    false,
+    true
+  ]);
+
+  /* Once redraw() clears the cached scene, the next frame refreshes scene reads and notifies afterDraw() */
+  view.redraw();
+  vi.advanceTimersByTime(20);
+  expect([host.scene.mock.calls.length, host.afterDraw.mock.calls.length, aborted, completeAt]).toEqual([
+    2,
+    2,
+    false,
+    drawnAt
+  ]);
 });
 
-it('cancels a pending animation frame on hide()', () => {
-  const { view, host } = openView();
+it('cancels a pending animation frame on hide() and draws cleanly when shown again', () => {
+  const cancelFrame = vi.spyOn(globalThis, 'cancelAnimationFrame');
+  const { view, host, el } = openView();
+  expect(vi.getTimerCount()).toBeGreaterThan(0);
   view.hide();
+  expect([cancelFrame.mock.calls.length, vi.getTimerCount()]).toEqual([1, 0]);
   vi.advanceTimersByTime(40);
   expect(host.afterDraw).not.toHaveBeenCalled();
+
+  /* Showing again schedules a fresh draw and completes cleanly */
+  view.show(el);
+  vi.advanceTimersByTime(20);
+  expect([host.scene.mock.calls.length, host.afterDraw.mock.calls.length]).toEqual([1, 1]);
 });
