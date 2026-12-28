@@ -73,6 +73,7 @@ function sheetOf(lat: number): { readonly stage: Stage; readonly c: CanvasRender
 
 it('has its values at the mouse in the wide layout, but not over a mark or during a press', async () => {
   resize(DESKTOP);
+  vi.spyOn(mapStage()!.el, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, DESKTOP.w, DESKTOP.h));
   const valuesAfter = async (type: string, on: Element = mapStage()!.el, buttons = 0): Promise<string | undefined> => {
     pointer(on, type, 400, 300, { pointerType: 'mouse', buttons });
     await settle();

@@ -34,7 +34,15 @@ export function useMouse(elementNow: () => HTMLElement | null, isFree?: (target:
       if (!next) return;
       const [clientX, clientY] = next;
       next = null;
+      if (!el.isConnected) {
+        setAt(null);
+        return;
+      }
       const { left, top, width, height } = el.getBoundingClientRect();
+      if (!width || !height) {
+        setAt(null);
+        return;
+      }
       setAt({ x: (clientX - left) / width, y: (clientY - top) / height });
     };
     const clear = (): void => {

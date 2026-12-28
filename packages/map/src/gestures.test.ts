@@ -307,3 +307,34 @@ it('measures the element rect fresh on wheel events instead of reusing a stale p
   ]);
   expect(rect).toHaveBeenCalledTimes(4);
 });
+it('re-measures when a sole active pointerdown replaces an uncaptured touch with the same pointerId', () => {
+  const { el, heard, onMark, say } = picture({ hasButton: true });
+  let box = new DOMRect(0, 0, 400, 400);
+  const rect = vi.fn(() => box);
+  el.getBoundingClientRect = rect;
+  /* uncaptured button pointerdown whose pointerup happens off-element */
+  onMark('down', [10, 10], 1);
+  /* element shifts before the next gesture reuses pointerId 1 */
+  box = new DOMRect(100, 50, 400, 400);
+  say('down', [160, 120], 1);
+  say('up', [160, 120], 1);
+  vi.advanceTimersByTime(300);
+  expect(rect).toHaveBeenCalledTimes(2);
+  expect(heard).toEqual(['tap 60,70']);
+});
+it('clears an active touch and its cached rect on lostpointercapture', () => {
+  const { el, heard, say } = picture();
+  let box = new DOMRect(0, 0, 400, 400);
+  const rect = vi.fn(() => box);
+  el.getBoundingClientRect = rect;
+  say('down', [50, 50]);
+  el.dispatchEvent(new PointerEvent('lostpointercapture', { pointerId: 1, bubbles: true }));
+  vi.advanceTimersByTime(300);
+  expect(heard).toEqual([]);
+  box = new DOMRect(40, 20, 400, 400);
+  say('down', [90, 70]);
+  say('up', [90, 70]);
+  vi.advanceTimersByTime(300);
+  expect(rect).toHaveBeenCalledTimes(2);
+  expect(heard).toEqual(['tap 50,50']);
+});

@@ -122,3 +122,32 @@ it('cancels a pending pointermove rAF on unmount', async () => {
   expect(rect).not.toHaveBeenCalled();
   expect(seen).toEqual([]);
 });
+
+it('clears hover state when the target is zero-sized or disconnected before rAF flushes', async () => {
+  await mount();
+  send(target, 'pointermove', { clientX: 110, clientY: 70 });
+  await flush();
+  expect(seen.at(-1)).toEqual({ x: 0.5, y: 0.5 });
+
+  /* zero-sized element does not produce Infinity/NaN */
+  seen.length = 0;
+  rect.mockReturnValue(new DOMRect(0, 0, 0, 0));
+  send(target, 'pointermove', { clientX: 110, clientY: 70 });
+  await flush();
+  expect(seen).toEqual([null]);
+
+  /* restore non-zero rect, hover again, then disconnect before rAF flush */
+  rect.mockReturnValue(new DOMRect(10, 20, 200, 100));
+  send(target, 'pointermove', { clientX: 110, clientY: 70 });
+  await flush();
+  expect(seen.at(-1)).toEqual({ x: 0.5, y: 0.5 });
+
+  rect.mockClear();
+  seen.length = 0;
+  send(target, 'pointermove', { clientX: 150, clientY: 90 });
+  target.remove();
+  await flush();
+
+  expect(rect).not.toHaveBeenCalled();
+  expect(seen).toEqual([null]);
+});

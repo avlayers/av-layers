@@ -112,6 +112,7 @@ export class Gestures<T> {
     el.addEventListener('pointermove', event => this.move(event));
     el.addEventListener('pointerup', event => this.up(event));
     el.addEventListener('pointercancel', event => this.up(event));
+    el.addEventListener('lostpointercapture', event => this.up(event));
     el.addEventListener('wheel', event => this.wheel(event), { passive: false });
     /* a mark that has the keyboard focus */
     el.addEventListener('click', event => {
@@ -135,7 +136,8 @@ export class Gestures<T> {
     const isCarrying = this.touches.size > 0 && this.mode === 'object' && !this.isStill;
     if ((event.button > 0 && event.button !== RIGHT) || isCarrying) return;
     const hasStopped = this.handlers.touchStart();
-    if (this.touches.size === 0) this.boxFrame = this.measure();
+    if (this.touches.size === 0 || (this.touches.size === 1 && this.touches.has(event.pointerId)))
+      this.boxFrame = this.measure();
     const at = this.pointOf(event);
     this.touches.set(event.pointerId, at);
     if (this.touches.size === 1) {
