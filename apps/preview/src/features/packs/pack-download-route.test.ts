@@ -156,7 +156,7 @@ it('keeps a moved pack moved, on its old box, while the run it holds is of a mod
   expect(back.covered).toBeUndefined();
 });
 
-it('falls back to legacy route-pack URLs when an older API rejects version=2 and stores them under legacy keys', async () => {
+it('falls back to legacy route-pack URLs when an older API rejects version=2, serves them offline in a new held instance, and skips replacement downloads on resync (#1622)', async () => {
   const net = network({ buildId: A, routePacks: true });
   const legacyApi: typeof fetch = async (input, init) => {
     const url = String(input);
@@ -165,9 +165,55 @@ it('falls back to legacy route-pack URLs when an older API rejects version=2 and
   };
   const env = deps(legacyApi), pack = await createPack(db, { id: 'legacy', name: 'Legacy', bounds: BOUNDS }, NOW);
   expect((await syncPack(env, pack.id, live)).whole).toBe(true);
-  const keys = [...(env.caches.stores.get(buildCache(A))?.keys() ?? [])].filter(key => key.includes('/route-pack'));
-  expect(keys.length).toBeGreaterThan(0);
-  expect(keys.every(key => !key.includes('version=2'))).toBe(true);
+
+  const root = `${API}/v1/models/gfs/runs/${A}`;
+  const planned = routePackUrls(root, manifestOf(A), { bounds: BOUNDS }, NOW).reads;
+  expect(planned.length).toBeGreaterThan(0);
+
+  const cacheMap = env.caches.stores.get(buildCache(A))!;
+  const keys = [...cacheMap.keys()].filter(key => key.includes('/route-pack'));
+  expect(keys.length).toBe(planned.length);
+  expect(keys.every(key => !key.includes('version=2') && !key.includes('%2C') && /block=\d+,\d+&day=\d+$/.test(key))).toBe(true);
+
+  // Exercise every real planned v2 URL through a brand-new offline held responder instance.
+  const offlineHeld = createHeldResponder({ store: async () => db, caches: env.caches, fetch: async () => { throw new TypeError('Failed to fetch'); }, now: () => NOW });
+  for (const read of planned) {
+    const response = await offlineHeld.respond(new Request(read.url), new URL(read.url));
+    expect(response.status, read.url).toBe(200);
+    expect(response.headers.get('x-av-device'), read.url).toBe('1');
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(routePackBytes(A, read.block, String(read.day)));
+  }
+
+  // Repeat sync with valid literal legacy hits requires zero replacement route-pack downloads (even against a v2-capable API).
+  const resyncNet = network({ buildId: A, routePacks: true });
+  expect((await syncPack({ ...env, fetch: resyncNet.fetchImpl }, pack.id, live)).whole).toBe(true);
+  expect(resyncNet.seen.filter(url => url.includes('route-pack'))).toEqual([]);
+
+  // Escaped legacy keys (%2C) stored in cache also satisfy offline reads, repeat sync, and incremental estimation with zero replacement downloads.
+  for (const key of keys) {
+    const entry = cacheMap.get(key)!;
+    cacheMap.delete(key);
+    cacheMap.set(key.replace(',', '%2C'), entry);
+  }
+  const escapedHeld = createHeldResponder({ store: async () => db, caches: env.caches, fetch: async () => { throw new TypeError('Failed to fetch'); }, now: () => NOW });
+  for (const read of planned) {
+    const response = await escapedHeld.respond(new Request(read.url), new URL(read.url));
+    expect(response.status, read.url).toBe(200);
+    expect(response.headers.get('x-av-device'), read.url).toBe('1');
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(routePackBytes(A, read.block, String(read.day)));
+  }
+  const escapedResyncNet = network({ buildId: A, routePacks: true });
+  expect((await syncPack({ ...env, fetch: escapedResyncNet.fetchImpl }, pack.id, live)).whole).toBe(true);
+  expect(escapedResyncNet.seen.filter(url => url.includes('route-pack'))).toEqual([]);
+
+  // Even when holds() returns false and downloadBuild enters routePackWork, cached escaped legacy hits skip re-downloading.
+  cacheMap.delete(`${root}/data-layout`);
+  const repairNet = network({ buildId: A, routePacks: true });
+  expect((await syncPack({ ...env, fetch: repairNet.fetchImpl }, pack.id, live)).whole).toBe(true);
+  expect(repairNet.seen.filter(url => url.includes('route-pack'))).toEqual([]);
+
+  const estimate = createEstimator({ api: API, fetch: network({ buildId: A, routePacks: true }).fetchImpl, caches: env.caches, store: db, now: () => NOW });
+  expect((await estimate({ bounds: BOUNDS, detail: [] }, live)).route).toBe(0);
 });
 
 it('oversized v2 batch 400 falls back to single v2 packs without v1 downgrade', async () => {
