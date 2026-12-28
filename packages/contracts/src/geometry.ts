@@ -67,9 +67,14 @@ export function withinGeographicBounds(lat: number, lon: number, bounds?: Geogra
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) return false;
   if (!bounds) return true;
   const [west, south, east, north] = bounds;
-  if (![west, south, east, north].every(Number.isFinite) || south < -90 || north > 90 || south > north || west < -180 || west > 180 || east < -180 || east > 180) return false;
-  const insideLongitude = (value: number) => west <= east ? value >= west && value <= east : value >= west || value <= east;
-  return lat >= south && lat <= north && (insideLongitude(lon) || (Math.abs(lon) === 180 && insideLongitude(-lon)));
+  if (
+    !Number.isFinite(west) || !Number.isFinite(south) || !Number.isFinite(east) || !Number.isFinite(north)
+    || south < -90 || north > 90 || south > north || west < -180 || west > 180 || east < -180 || east > 180
+  ) return false;
+  if (lat < south || lat > north) return false;
+  return west <= east
+    ? (lon >= west && lon <= east) || (Math.abs(lon) === 180 && -lon >= west && -lon <= east)
+    : lon >= west || lon <= east;
 }
 
 function longitudeIntervals(west: number, east: number): readonly (readonly [number, number])[] {
