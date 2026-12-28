@@ -1,5 +1,6 @@
 import { resolvedWindUnit, shortTimeZoneNameAt, timeZoneOffsetMinutesAt, type DisplayUnits, type PinnedBuild, type WindSpeedUnit } from '@av/client';
 import type { XcPolarId, XcRouteMode } from '@av/contracts/layers';
+import { METRES_PER_MILE } from '@av/contracts/units';
 import type { RouteEstimateResponse } from '@av/contracts/xc-route';
 import type { WindgramTheme } from '@av/windgram';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -159,8 +160,8 @@ function shortDate(ms: number, timeZone: string): string {
 const NEED_HEIGHT: ReadonlySet<TaskFormat> = new Set(['xctsk', 'cup']);
 const NO_HEIGHTS = 'No ground heights';
 const EXPORT_FAILED = 'Export unavailable';
-const MPH = 1.609344;
-const speedText = (kmh: number, units: DisplayUnits) => resolvedWindUnit(units) === 'mph' ? `${Math.round(kmh / MPH)} mph` : `${kmh} km/h`;
+const KM_PER_MILE = METRES_PER_MILE / 1000;
+const speedText = (kmh: number, units: DisplayUnits) => resolvedWindUnit(units) === 'mph' ? `${Math.round(kmh / KM_PER_MILE)} mph` : `${kmh} km/h`;
 
 function formatArrival(startAt: number, durMs: number, mode: SpeedMode, timeZone: string, roughMark: boolean, coarse: boolean): string {
   if (!Number.isFinite(durMs)) return '—';
@@ -629,7 +630,7 @@ function Speed({ kmh, mode, units, xcPolar, WingComp, onSpeed, onMode, onPolar }
   kmh: number; mode: SpeedMode; units: DisplayUnits; xcPolar?: XcPolarId; WingComp?: typeof routeSuggestions.XcWingRow;
   onSpeed(kmh: number): void; onMode(mode: SpeedMode): void; onPolar?: (id: XcPolarId) => void;
 }) {
-  const wind = resolvedWindUnit(units), unit = wind === 'mph' ? MPH : 1, shown = Math.round(kmh / unit);
+  const wind = resolvedWindUnit(units), unit = wind === 'mph' ? KM_PER_MILE : 1, shown = Math.round(kmh / unit);
   return (
     <div class="route-speed" role="group" aria-label={mode === 'ground' ? 'Ground average speed' : 'Still-air average speed'}>
       <div class="route-speed-head">

@@ -1,5 +1,5 @@
 import { baseUnitSystem, formatAltitude, formatNumber, type DisplayUnits, type GeoPoint } from '@av/client';
-import { compassPoint, displayedGustSpeed, displayedWindSpeed } from '@av/contracts/units';
+import { compassPoint, displayedGustSpeed, displayedWindSpeed, METRES_PER_MILE } from '@av/contracts/units';
 import { spotKey } from './saved-places';
 import { countryName, matchSites, type CountryLabel, type Site } from '@av/client/sites';
 import { distanceM } from '../map/mercator';
@@ -167,7 +167,7 @@ export function nearestSites(sites: readonly Site[], near: GeoPoint, limit: numb
 export function formatAway(item: SiteHit, units: DisplayUnits): string {
   if (item.distanceM < 50) return 'here';
   const imperial = baseUnitSystem(units) === 'imperial';
-  const value = item.distanceM / (imperial ? 1609.344 : 1000);
+  const value = item.distanceM / (imperial ? METRES_PER_MILE : 1000);
   return `${value < 10 ? value.toFixed(1) : formatNumber(Math.round(value))} ${imperial ? 'mi' : 'km'} ${compassPoint(item.bearing)}`;
 }
 

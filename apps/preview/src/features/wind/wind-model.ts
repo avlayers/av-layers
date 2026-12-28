@@ -1,5 +1,6 @@
 import { baseUnitSystem, formatNumber, type DisplayUnits } from '@av/client';
 import type { WindReference } from '@av/client/wind';
+import { METRES_PER_FOOT } from '@av/contracts/units';
 import { WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 
 export type { WindReference };
@@ -28,7 +29,6 @@ export const WIND_STATUS_LABELS: Record<WindStatus, string> = {
   ready: '', loading: 'Loading wind', unavailable: 'Wind unavailable', 'below-terrain': 'Below terrain'
 };
 export const WIND_STORAGE_KEY = 'av.wind-controls.v1';
-const METRES_PER_FOOT = 0.3048;
 
 const isWindStyle = (value: unknown): value is WindStyle => WIND_STYLES.includes(value as WindStyle);
 const isWindReference = (value: unknown): value is WindReference => value === 'agl' || value === 'msl';

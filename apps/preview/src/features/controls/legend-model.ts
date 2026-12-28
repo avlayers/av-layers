@@ -2,7 +2,7 @@ import { activePalettes, baseUnitSystem, formatClimbRate, formatNumber, resolved
 import { gridSpacingM } from '@av/contracts/geometry';
 import { CONVERGENCE_LINE_MAX_SPACING_M, type LayerId } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
-import { displayedGustSpeed, KPH_PER_MPS, windSpeedUnitLabel } from '@av/contracts/units';
+import { displayedGustSpeed, KPH_PER_MPS, METRES_PER_FOOT, windSpeedUnitLabel } from '@av/contracts/units';
 import { STAR_GUST_ANCHORS } from '@av/soaring/parameters';
 import { drawable, shortLayerName } from '../forecast/forecast-model';
 import { convergenceLinesTraceable } from '../lift-map/convergence-lines-channel';
@@ -57,7 +57,7 @@ export function legendModel(build: PinnedBuild, layer: LayerId, units: DisplayUn
   const stops = colors.map((color, index) => {
     const edge = index === colorCount - 1 && palette.edges.length > colorCount ? palette.edges[colorCount] : palette.edges[index];
     const showTick = edge !== undefined && (index === 0 || index === colorCount - 1 || index === Math.floor(colorCount / 3) || index === Math.floor(colorCount * 2 / 3));
-    const value = edge === undefined ? 0 : lift ? Math.round(edge * (baseUnitSystem(units) === 'imperial' ? 3.280839895 : 1)) : edge;
+    const value = edge === undefined ? 0 : lift ? Math.round(edge * (baseUnitSystem(units) === 'imperial' ? 1 / METRES_PER_FOOT : 1)) : edge;
     const label = !showTick ? '' : !lift ? (value >= 100 ? formatNumber(value) : String(Number(value.toFixed(1)))) : value >= 1000 ? `${Number((value / 1000).toFixed(1))}k` : String(value);
     return { color, label };
   });
@@ -87,9 +87,9 @@ export function legendModel(build: PinnedBuild, layer: LayerId, units: DisplayUn
 /** A descriptor unit as the user's unit preferences show it: climb in m/s or ft/min; heights in m or ft. */
 export function displayUnit(unit: string, units: DisplayUnits): { unit: string; factor: number; digits: number } {
   const imperial = baseUnitSystem(units) === 'imperial';
-  if (unit === 'm/s') return resolvedClimbUnit(units) === 'ft/min' ? { unit: 'ft/min', factor: 1 / 0.00508, digits: -1 } : { unit: 'm/s', factor: 1, digits: 1 };
-  if (imperial && unit === 'm') return { unit: 'ft', factor: 1 / 0.3048, digits: -1 };
-  if (unit === 'm MSL') return imperial ? { unit: 'ft MSL', factor: 1 / 0.3048, digits: -1 } : { unit, factor: 1, digits: 0 };
+  if (unit === 'm/s') return resolvedClimbUnit(units) === 'ft/min' ? { unit: 'ft/min', factor: 60 / METRES_PER_FOOT, digits: -1 } : { unit: 'm/s', factor: 1, digits: 1 };
+  if (imperial && unit === 'm') return { unit: 'ft', factor: 1 / METRES_PER_FOOT, digits: -1 };
+  if (unit === 'm MSL') return imperial ? { unit: 'ft MSL', factor: 1 / METRES_PER_FOOT, digits: -1 } : { unit, factor: 1, digits: 0 };
   if (unit === '%') return { unit, factor: 1, digits: 0 };
   return { unit, factor: 1, digits: 1 };
 }

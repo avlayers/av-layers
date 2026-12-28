@@ -1,6 +1,6 @@
 import { baseUnitSystem, formatAltitude, formatClimbRate, formatNumber, stormWord, type ApiClient, type DisplayUnits } from '@av/client';
 import { LAYERS } from '@av/contracts/layers';
-import { peakNetClimbMps } from '@av/contracts/units';
+import { METRES_PER_FOOT, peakNetClimbMps } from '@av/contracts/units';
 import type { Map, MapMouseEvent } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
 import { formatVisibility } from '../../layers/visibility';
@@ -104,7 +104,7 @@ function fieldHtml(readout: NumericReadout, units: DisplayUnits, hazards?: Hazar
 
 /** Cloud base: `blue`, or the base rounded to 100 (`≈` when coarse). */
 function cloudReadout(readout: NumericReadout, units: DisplayUnits): string {
-  const step = baseUnitSystem(units) === 'imperial' ? 100 * 0.3048 : 100;
+  const step = baseUnitSystem(units) === 'imperial' ? 100 * METRES_PER_FOOT : 100;
   const text = readout.value === null ? 'blue' : `${readout.coarse ? '≈' : ''}${formatAltitude(Math.round(readout.value / step) * step, units)}`;
   return `<span>${text}</span>`;
 }
