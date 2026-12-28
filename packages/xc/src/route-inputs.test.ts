@@ -239,6 +239,61 @@ it.each(projected)('preserves selected-frame edge hazards and partial footprints
   }
 });
 
+it('preserves native surface-lcl-msl cumulus tier parity between whole-domain reach and interior route-estimate windows', async () => {
+  const grid = projected[0]!; // stride 4 pooled regional grid
+  const { stride } = routeGrid(grid);
+  const localFrames = frames.slice(0, 1).map(fr => ({ ...fr, validMs: Date.UTC(2026, 2, 20, 16), validTime: '2026-03-20T16:00:00.000Z' }));
+  const base = source();
+  // Native stride-1 carries CLOUD_HILLS + CLOUD_CUMULUS at 850 m on 1 cell; coarse stride-4 drops tier to 0 (majority vote).
+  const provider: MapDataChunkProvider = {
+    async readFrame(id) {
+      const frame = await base.readFrame(id);
+      return { ...frame, fields: frame.fields!.map(fd => ({ ...fd, levels: [{ stride: 1 }, { stride: 2 }, { stride: 4 }] })) };
+    },
+    async readSpans(frame, kind, shards, size, spans, signal) {
+      if (kind.startsWith('overview-')) return base.readSpans(frame, kind, shards, size, spans, signal);
+      const map = new Map<number, Uint8Array>();
+      for (const { start, count } of spans) for (let id = start; id < start + count; id++) {
+        const bytes = new Uint8Array(size), view = new DataView(bytes.buffer);
+        if (kind === 'lift-2') {
+          for (let i = 0; i < LIFT_OVERVIEW_TILE_SIZE ** 2; i++) {
+            view.setUint16(i * 6, encodeLift(2700), true);
+            view.setUint16(i * 6 + 2, encodeLift(2000), true);
+            view.setUint8(i * 6 + 4, STATUS_VALID);
+          }
+          map.set(id, toBytePlanes(bytes, 6));
+        } else {
+          const fd = frame.fields!.find(f => kind === 'field-' + f.layer)!;
+          const coarse = id >= fieldLayout(grid, 1).total;
+          for (let i = 0; i < FIELD_TILE_SIZE ** 2; i++) {
+            let value = values[fd.layer as keyof typeof values], flags = STATUS_VALID;
+            if (fd.layer === 'surface-lcl-msl') {
+              value = 850;
+              flags = coarse ? (STATUS_VALID | CLOUD_HILLS) : (STATUS_VALID | CLOUD_HILLS | (CLOUD_CUMULUS << CLOUD_TIER_SHIFT));
+            }
+            view.setUint16(i * 3, Math.round(value * fd.scale) + fd.offset, true);
+            view.setUint8(i * 3 + 2, flags);
+          }
+          map.set(id, toBytePlanes(bytes, 3));
+        }
+      }
+      return map;
+    }
+  };
+  const params = { ...common, nativeGrid: grid, fineGrid: { ...grid, width: 2 * grid.width, height: 2 * grid.height }, frames: localFrames };
+  const encoded: Uint8Array[] = [];
+  const capture = captureRouteFrames(async (_, bytes) => { encoded.push(bytes!); });
+  const whole = await buildMapDataXcLattice({ ...params, provider, capture });
+  const origin = { ...gridToGeographic(grid, 12 * stride + 1.5, 6 * stride + 1.5)!, radiusM: 5000 };
+  const rawInterior = await buildMapDataXcLattice({ ...params, window: origin, provider });
+  const compactInterior = await buildMapDataXcLattice({ ...params, window: origin, provider: unread, readRouteWindow: select(encoded, grid, 0) });
+  const center = Math.floor(rawInterior.covered.length / 2);
+  expect(whole.hazard[6 * whole.columns + 12]).toBe(1);
+  expect(rawInterior.hazard[center]).toBe(1);
+  expect(compactInterior.hazard[center]).toBe(1);
+  expect(data(compactInterior, origin)).toEqual(data(rawInterior, origin));
+});
+
 it('withdraws the optional copy on a failed interior read and completes the native reach solve', async () => {
   const grid = projected[0]!, params = { ...common, nativeGrid: grid, fineGrid: grid };
   const failures: unknown[] = [];

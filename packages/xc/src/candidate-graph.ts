@@ -92,40 +92,45 @@ export function buildCandidateGraph(
     }
   }
 
-  // Coarse grids (e.g. GFS at ~20-28 km spacing) leave inner/mid triangle sectors empty when snapped to cell centers.
-  // Fill empty `(ring, sector)` slots with fractional sub-cell turnpoints inside flyable land cells so closed triangles
-  // match the continuous reach field while preserving radial diversity and airspace checks at the exact turnpoint.
-  if (Math.max(dxM, dyM) >= 12_000) {
-    const isCellCenter = buckets.map(Boolean);
+  const picked: CandidateVertex[] = [];
+  for (const item of buckets) if (item) picked.push(item);
+  picked.sort((a, b) => b.score - a.score);
+  if (picked.length > 96) picked.length = 96;
+  const seen = new Set<number>([origLoc.cell]);
+  for (const item of picked) seen.add(item.fy * C + item.fx);
+
+  if (Math.max(dxM, dyM) >= 12_000 && picked.length < 76) {
+    const wrap = lattice.wrapLongitude;
+    const colOf = (c: number) => wrap ? ((c % C) + C) % C : Math.max(0, Math.min(C - 1, c));
+    const sub: CandidateVertex[] = [];
     for (let ring = 0; ring < nRings; ring++) {
       const rLo = ring === 0 ? 0.04 : RING_EDGES[ring - 1]!, rHi = RING_EDGES[ring]!;
       const pM = Math.round(triScaleM * 0.5 * (rLo + rHi));
       if (pM < 5000 || pM > triMaxM) continue;
+      const ringBias = 1 - 0.18 * Math.abs(ring - 4) / 5;
       for (let s = 0; s < SECTORS; s++) {
-        const slot = ring * SECTORS + s;
-        if (isCellCenter[slot]) continue;
-        const brg = (s + 0.5) * (360 / SECTORS);
-        const dest = destinationPoint(originTp, brg, pM), loc = locateLatticePoint(lattice, dest.lat, dest.lon);
+        if (buckets[ring * SECTORS + s]) continue;
+        const dest = destinationPoint(originTp, (s + 0.5) * (360 / SECTORS), pM), loc = locateLatticePoint(lattice, dest.lat, dest.lon);
         if (loc.clipped) continue;
-        const endCol = lattice.wrapLongitude ? (((Math.round(loc.fx) % C) + C) % C) : Math.max(0, Math.min(C - 1, Math.round(loc.fx)));
-        const endRow = Math.max(0, Math.min(R - 1, Math.round(loc.fy)));
+        const endCol = colOf(Math.round(loc.fx)), endRow = Math.max(0, Math.min(R - 1, Math.round(loc.fy)));
         const endCell = endRow * C + endCol;
         if (!covered[endCell] || !land[endCell]) continue;
-        const airMax = airspace ? airspace.maxAltitudeM(dest.lat, dest.lon, crestM[endCell]!) : Infinity;
-        const en = airspace ? cellEnergy(endCell, airMax) : energyField[endCell]!;
+        const dfx = wrap ? ((((loc.fx - endCol + C * 0.5) % C) + C) % C) - C * 0.5 : loc.fx - endCol;
+        const dfy = loc.fy - endRow;
+        const adjCol = Math.abs(dfx) > 0.15 ? colOf(endCol + Math.sign(dfx)) : endCol;
+        const adjRow = Math.abs(dfy) > 0.15 ? Math.max(0, Math.min(R - 1, endRow + Math.sign(dfy))) : endRow;
+        if (!land[endRow * C + adjCol] || !land[adjRow * C + endCol] || !land[adjRow * C + adjCol]) continue;
+        const en = airspace ? cellEnergy(endCell, airspace.maxAltitudeM(dest.lat, dest.lon, crestM[endCell]!)) : energyField[endCell]!;
         if (en <= 0.15) continue;
         const tp: XcTurnpoint = { lat: round5(dest.lat), lon: round5(lonNear(dest.lon, 0)), groundM: Math.round(groundM[endCell]!) };
         const distM = distanceM(originTp, tp);
         if (distM < 4000 || distM > triMaxM) continue;
-        buckets[slot] = { tp, fx: loc.fx, fy: loc.fy, clipped: false, distM, azDeg: bearingDeg(originTp, tp), score: en };
+        sub.push({ tp, fx: loc.fx, fy: loc.fy, clipped: false, distM, azDeg: bearingDeg(originTp, tp), score: en * ringBias });
       }
     }
+    sub.sort((a, b) => b.score - a.score);
+    for (let i = 0; i < sub.length && picked.length < 76; i++) picked.push(sub[i]!);
   }
-
-  const picked: CandidateVertex[] = [], seen = new Set<number>([origLoc.cell]);
-  for (const item of buckets) if (item) { picked.push(item); seen.add(Math.round(item.fy) * C + Math.round(item.fx)); }
-  picked.sort((a, b) => b.score - a.score);
-  if (picked.length > 96) picked.length = 96;
   const triVertexLimit = picked.length + 1;
 
   const probe = (brg: number, pM: number, minM: number, maxM: number, cap: number) => {

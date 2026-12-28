@@ -145,7 +145,7 @@ function pooledInputs(view: DataView) {
     })],
     ['precip-rate', field(PRECIP, at => ({ ...EMPTY_SAMPLE, ...extreme(at, 'precip-rate'), storm: view.getUint8(at + 3) }))],
     ['cape-jkg', field(CAPE, at => ({ ...EMPTY_SAMPLE, ...extreme(at, 'cape-jkg') }))],
-    ['surface-lcl-msl', field(hazard, at => {
+    ['surface-lcl-msl', field(NATIVE, at => {
       const { st, max: min } = extreme(at + 8, 'surface-lcl-msl');
       return { ...EMPTY_SAMPLE, st, val: value(at, st), min, cFl: view.getUint8(at + 11), orFl: view.getUint8(at + 12), tier: view.getUint8(at + 13) };
     })],
