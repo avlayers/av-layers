@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { createProductDescriptors } from '@av/contracts';
+import { getProduct } from '@av/contracts/models';
 import { decodeRoute, encodeRoute } from '@av/client/route/model';
 import { distanceM, prepareGridGeometry, type RotatedLatLonGrid } from '@av/contracts/geometry';
 import { XC_POLAR_SPEEDS_KMH, XC_POLARS } from '@av/contracts/xc-file';
@@ -7,7 +9,7 @@ import { buildCandidateGraph } from './candidate-graph.ts';
 import { createChainEvaluator } from './leg-evaluator.ts';
 import {
   airspaceTilesForBox, buildMapDataXcLattice, computeRowInvDx, createXcAirspaceIndex, decodeAirspaceMvtTile,
-  getLatticeMetricBasis, locateLatticePoint, selectSolarDayFrames,
+  getLatticeMetricBasis, locateLatticePoint, selectSolarDayFrames, xcHazardInputs,
   solveXcGrid, suggestXcRoutes, wingFromSpeedKmh, XC_POLAR_PRESETS, type DecodedAirspaceTile, type XcFrameMeta, type XcLattice
 } from './index.ts';
 import {
@@ -92,6 +94,34 @@ function makeSyntheticLattice(opts: {
 }
 
 describe('@av/xc space-time solver & task optimizer', () => {
+  it('reads the published gust limit only for a finite parameter and checks CAPE availability independently', () => {
+    const descriptors = createProductDescriptors(getProduct('gfs')!);
+    const { layers, methods } = descriptors, star = layers['star-rating']!.methodId;
+    expect(layers['cape-jkg']).toBeDefined();
+    for (const limit of [32, 0, Infinity, NaN]) {
+      const current = { ...methods[star]!, parameters: { gustHazardKmh: limit } };
+      expect(xcHazardInputs({ ...descriptors, methods: { [star]: current } })).toEqual({
+        gustHazardKmh: Number.isFinite(limit) ? limit : undefined, expectCape: true
+      });
+    }
+    expect(xcHazardInputs({ ...descriptors, layers: {} })).toEqual({ gustHazardKmh: undefined, expectCape: false });
+  });
+
+  it('checks just launch airspace when no start qualifies and prepares each covered grid cell once for both fields', () => {
+    let calls = 0;
+    const airspace = { maxAltitudeM() { calls++; return Infinity; } };
+    const lattice = { ...makeSyntheticLattice({ columns: 12, rows: 12, climbMps: 0 }), airspace };
+    const rejected = suggestXcRoutes(lattice, { lat: 45.8, lon: 6.2 });
+    expect(rejected.summary.unflyableReason).toBe('no-lift');
+    expect(calls).toBe(1);
+
+    calls = 0;
+    lattice.climbMps.fill(2);
+    const both = solveXcGrid(lattice);
+    expect(calls).toBe(lattice.covered.length);
+    expect(both).toEqual(solveXcGrid({ ...lattice, airspace: undefined }));
+  });
+
   it('recommends a valid closed FAI triangle (>= 28.5% shortest leg) on a light-wind booming thermal day', () => {
     const lattice = makeSyntheticLattice({ windU: 1.2, windV: 0.5, climbMps: 1.9, ceilingM: 2800 });
     const est = suggestXcRoutes(lattice, { lat: 45.8, lon: 6.2, name: 'Planfait' });

@@ -305,6 +305,7 @@ export interface SolveXcGridOptions {
 }
 
 interface OpenReachFrameContext {
+  readonly lattice: XcLattice;
   readonly basis: GridMetricBasis;
   readonly maxLatticeVAir: number;
   readonly vAirField: Float32Array;
@@ -313,6 +314,7 @@ interface OpenReachFrameContext {
   readonly dayIds: Int32Array;
 }
 
+/** Apply this wing's airspace and hazard limits without mutating the shared source arrays. @public */
 export function prepareSolvedLattice(raw: XcLattice, polar: XcWingPolar, opts?: SolveXcGridOptions): XcLattice {
   const triC = opts?.triangleCell, cells = raw.columns * raw.rows, F = raw.frames.length;
   let haz = raw.hazard;
@@ -392,7 +394,7 @@ export function solveXcOpenGrid(
     endFx: new Float32Array(HEADINGS),
     endFy: new Float32Array(HEADINGS)
   };
-  const ctx: OpenReachFrameContext = { basis, maxLatticeVAir, vAirField, frameDtSec, dpNext, dayIds };
+  const ctx: OpenReachFrameContext = { lattice, basis, maxLatticeVAir, vAirField, frameDtSec, dpNext, dayIds };
 
   for (let f = F - 1; f >= 0; f--) {
     if (f + 1 < F) {

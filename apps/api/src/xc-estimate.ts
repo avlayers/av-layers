@@ -2,15 +2,16 @@ import type { ForecastSurfaceV5, ManifestV5, StoredModelPointer } from '@av/cont
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { renderedFrames } from '@av/contracts/publication';
 import { WIND_INDEX_ENTRIES, WIND_SPAN_MAX_BYTES } from '@av/contracts/wind-data';
-import { XC_POLARS, XC_POLAR_SPEEDS_KMH, type XcPolarId } from '@av/contracts/xc-file';
+import { DEFAULT_XC_POLAR, isXcPolar } from '@av/contracts/layers';
+import { XC_POLAR_SPEEDS_KMH } from '@av/contracts/xc-file';
 import {
-  MAX_XC_RESPONSE_BYTES, XC_QUERY_MODES,
+  MAX_XC_RESPONSE_BYTES, XC_QUERY_MODES, cleanOriginName,
   type RouteEstimateResponse, type XcQueryMode
 } from '@av/contracts/xc-route';
 import { solarPosition } from '@av/solar';
 import { LRUCache } from 'lru-cache';
 import {
-  AIRSPACE_TILE_ZOOM, airspaceTilesAround, buildMapDataXcLattice, createXcAirspaceIndex, decodeAirspaceMvtTile,
+  AIRSPACE_TILE_ZOOM, airspaceTilesAround, buildMapDataXcLattice, xcHazardInputs, createXcAirspaceIndex, decodeAirspaceMvtTile,
   resolveXcPolar, runBounded, selectSolarDayFrames, suggestXcRoutes,
   type ChunkSpan, type DecodedAirspaceTile, type MapDataChunkProvider, type XcAirspaceIndex, type XcFrameMeta
 } from '@av/xc';
@@ -78,12 +79,6 @@ const cleanCoord = (n: number, digits: number): number => {
   const rounded = Number(n.toFixed(digits));
   return Object.is(rounded, -0) ? 0 : rounded;
 };
-
-function sanitizeOriginName(raw: string | null): string | undefined {
-  if (!raw) return undefined;
-  const cleaned = [...raw.trim().replace(/[\u0000-\u001f\u007f]/g, '')].slice(0, 64).join('');
-  return cleaned || undefined;
-}
 
 function attachOriginName(est: RouteEstimateResponse, name: string): RouteEstimateResponse {
   return {
@@ -165,16 +160,16 @@ export async function serveRouteEstimate(
 
   const polarRaw = url.searchParams.get('polar');
   const polarId = polarRaw !== null
-    ? ((XC_POLARS as readonly string[]).includes(polarRaw) ? polarRaw as XcPolarId : fail(400, 'invalid-parameter', 'Invalid polar'))
+    ? (isXcPolar(polarRaw) ? polarRaw : fail(400, 'invalid-parameter', 'Invalid polar'))
     : undefined;
   const speed = url.searchParams.has('speed')
     ? Math.round(numParam(url, 'speed', 5, 85))
-    : (polarId ? XC_POLAR_SPEEDS_KMH[polarId] : XC_POLAR_SPEEDS_KMH['pg-sport']);
+    : XC_POLAR_SPEEDS_KMH[polarId ?? DEFAULT_XC_POLAR];
   const resolvedPolar = resolveXcPolar(polarId, speed);
 
   const mode = (url.searchParams.get('mode') ?? 'auto') as XcQueryMode;
   if (!(XC_QUERY_MODES as readonly string[]).includes(mode)) fail(400, 'invalid-parameter', 'Invalid mode');
-  const name = sanitizeOriginName(url.searchParams.get('name'));
+  const name = cleanOriginName(url.searchParams.get('name'));
   const ground = url.searchParams.has('ground') ? Math.round(numParam(url, 'ground', -500, 9000)) : undefined;
 
   const hasTimeParam = url.searchParams.has('time');
@@ -262,10 +257,6 @@ export async function serveRouteEstimate(
       }
     };
 
-    const starMethod = m.descriptors.layers['star-rating']?.methodId;
-    const rawGustParam = starMethod ? m.descriptors.methods[starMethod]?.parameters?.gustHazardKmh : undefined;
-    const gustHazardKmh = typeof rawGustParam === 'number' && Number.isFinite(rawGustParam) ? rawGustParam : undefined;
-    const expectCape = Boolean(m.descriptors.layers['cape-jkg']);
     let latticeRelease: (() => void) | undefined;
     try {
       const [airspace, lattice] = await Promise.all([
@@ -278,8 +269,7 @@ export async function serveRouteEstimate(
           fineGrid: fine.grid,
           frames: keyframes,
           provider,
-          gustHazardKmh,
-          expectCape,
+          ...xcHazardInputs(m.descriptors),
           frameConcurrency: FRAME_CONCURRENCY,
           fieldConcurrency: FIELD_CONCURRENCY,
           window: { lat, lon, radiusM: WINDOW_RADIUS_M },
