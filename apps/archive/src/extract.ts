@@ -7,6 +7,7 @@ import type { Environment } from '@av/contracts/models';
 import { packedChannelCellsFromRange, planSample, planShardedPackedSample, prepareShardedSamplePackLayout, profileDonorFromPlan, publishedReduction, sampleCells, sampleGroups, samplingCovered, type Cell, type SamplePlan } from '@av/forecast';
 import * as z from 'zod';
 import { readBuildProvenance, readShard, readSurfaceMask, writerBuild, type BuildSource } from './build-reader.js';
+import { generationPartKey, readGenerationParts } from './generation-parts.js';
 import { putImmutableVerified, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
 const EXTRACTOR_VERSION = '1';
@@ -164,14 +165,13 @@ export async function extractBuildPoints(options: BuildSource & {
         || parsed.rosterHash !== rosterHash || parsed.schemaVersion !== SCHEMA_VERSION
         || parsed.extractorVersion !== EXTRACTOR_VERSION || parsed.inputIntegrity !== inputIntegrity
         || Boolean(parsed.omitUncoveredPoints) !== omitUncoveredPoints
-        || parsed.files.points.key !== `${prefix}/points.json.zst`
+        || parsed.files.points.key !== generationPartKey(prefix, 'points')
         || parsed.files.descriptors.key !== `${prefix}/descriptors.json`) {
       throw new Error(`Existing archive generation manifest identity mismatch: ${manifestOutKey}`);
     }
     const existingAdditional = parsed.files.additionalPoints ?? [];
     for (let i = 0; i < existingAdditional.length; i++) {
-      const expectedPartKey = `${prefix}/points-part-${String(i + 1).padStart(4, '0')}.json.zst`;
-      if (existingAdditional[i]!.key !== expectedPartKey) {
+      if (existingAdditional[i]!.key !== generationPartKey(prefix, 'points', i + 1)) {
         throw new Error(`Existing archive generation manifest additionalPoints key mismatch: ${manifestOutKey}`);
       }
     }
@@ -334,9 +334,7 @@ export async function extractBuildPoints(options: BuildSource & {
     if (partIdx > MAX_ADDITIONAL_POINT_PARTS) {
       throw new RangeError(`Point generation exceeds maximum part count (${MAX_ADDITIONAL_POINT_PARTS + 1})`);
     }
-    const partKey = partIdx === 0
-      ? `${prefix}/points.json.zst`
-      : `${prefix}/points-part-${String(partIdx).padStart(4, '0')}.json.zst`;
+    const partKey = generationPartKey(prefix, 'points', partIdx);
     const rawJson = Buffer.from(`[${partRowsJson.join(',')}]`, 'utf8');
     const compressed = new Uint8Array(zstdCompressSync(rawJson));
     const res = await putImmutableVerified(archiveStore, partKey, compressed, 'application/zstd', signal);
@@ -474,32 +472,16 @@ export async function forEachGenerationPointsPart(
   onPart: (rows: PointSampleRow[], partIndex: number) => Promise<void> | void,
   signal?: AbortSignal
 ): Promise<void> {
-  const expectedPrefix = `runs/${genMan.environment}/${genMan.model}/${genMan.buildId}/${genMan.generationHash}/`;
+  const prefix = `runs/${genMan.environment}/${genMan.model}/${genMan.buildId}/${genMan.generationHash}`;
   const parts = [genMan.files.points, ...(genMan.files.additionalPoints ?? [])];
-  let observedRows = 0;
-  for (let i = 0; i < parts.length; i++) {
-    signal?.throwIfAborted();
-    const part = parts[i]!;
-    const expectedKey = i === 0
-      ? `${expectedPrefix}points.json.zst`
-      : `${expectedPrefix}points-part-${String(i).padStart(4, '0')}.json.zst`;
-    if (part.key !== expectedKey) {
-      throw new Error(`Point generation part key outside prefix: ${part.key}`);
-    }
-    if (part.bytes > DEFAULT_MAX_POINTS_DECOMPRESSED_BYTES) {
-      throw new Error(`Point generation part exceeds size budget: ${part.bytes}`);
-    }
-    const obj = await archiveStore.get(part.key, undefined, part.bytes, signal);
-    if (!obj || obj.bytes.byteLength !== part.bytes || sha256Hex(obj.bytes) !== part.sha256) {
-      throw new Error(`Points missing or corrupt: ${part.key}`);
-    }
-    const decoded = decodePointsZst(obj.bytes);
-    observedRows += decoded.length;
-    await onPart(decoded, i);
-  }
-  if (observedRows !== genMan.rowCount) {
-    throw new Error(`Point generation rowCount mismatch: expected ${genMan.rowCount}, got ${observedRows}`);
-  }
+  await readGenerationParts(archiveStore, {
+    prefix, kind: 'points', parts, maxBytes: DEFAULT_MAX_POINTS_DECOMPRESSED_BYTES, rowCount: genMan.rowCount
+  }, async (bytes, index) => {
+    const payload = decodePointsZst(bytes);
+    const rows = payload.length;
+    await onPart(payload, index);
+    return rows;
+  }, signal);
 }
 
 /** @internal Read bounded generations for extraction checks. */
