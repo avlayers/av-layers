@@ -2,7 +2,7 @@
 import { h, render } from 'preact';
 import { describe, expect, it } from 'vitest';
 import { assessHour, type PointFrame } from '@av/client';
-import { SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
+import { SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
 import { STAR_CHECK_LOW_CLOUD } from '@av/soaring';
 import { SKY_LABELS, type Sky } from '@av/windgram/sky';
 import { createPointForecast } from '../../../../../packages/windgram/src/from-av-profile';
@@ -58,7 +58,8 @@ describe('point weather', () => {
     expect(sky(0, 90)).toBe('Overcast');
 
     expect(sky(0, 80, 0, 18, { low: 5, mid: 10, high: 80 })).toBe('High clouds');
-    // Scalar SUPPORT_OVERDEVELOPED blocks High clouds even before profile pages arrive.
+    // Scalar SUPPORT_CUMULUS and SUPPORT_OVERDEVELOPED block High clouds even before profile pages arrive.
+    expect(sky(0, 80, 0, 18, { low: 5, mid: 10, high: 80, support: SUPPORT_CUMULUS })).toBe('Mostly cloudy');
     expect(sky(0, 80, 0, 18, { low: 5, mid: 10, high: 80, support: SUPPORT_OVERDEVELOPED })).toBe('Mostly cloudy');
 
     // v15+ STAR_CHECK_LOW_CLOUD via build blocks High clouds and floors 20% cover at Partly cloudy.
@@ -135,7 +136,39 @@ describe('point weather', () => {
       }),
       makeFrame(0.8, 45, 2, 18),
       makeFrame(0, 40, 1, 22),
+      makeFrame(0, 80, 0, 16, {
+        low: 5,
+        mid: 0,
+        high: 80,
+        profile: {
+          status: 'valid',
+          modelTerrainM: 400,
+          surfacePressureHpa: 965,
+          levels: [
+            { pressureHpa: 900, heightM: 950, temperatureC: 15, dewPointC: 0, uWindMps: 0, vWindMps: -4, omegaPaS: null },
+            { pressureHpa: 750, heightM: 2500, temperatureC: 5, dewPointC: -12, uWindMps: 0, vWindMps: -7, omegaPaS: null },
+            { pressureHpa: 550, heightM: 4850, temperatureC: -12, dewPointC: -28, uWindMps: 0, vWindMps: -11, omegaPaS: null },
+            { pressureHpa: 400, heightM: 7150, temperatureC: -26, dewPointC: -42, uWindMps: 0, vWindMps: -16, omegaPaS: null },
+            { pressureHpa: 300, heightM: 9200, temperatureC: -42, dewPointC: -43, uWindMps: 0, vWindMps: -22, omegaPaS: null },
+            { pressureHpa: 250, heightM: 10350, temperatureC: -50, dewPointC: -51, uWindMps: 0, vWindMps: -26, omegaPaS: null },
+          ],
+        },
+      }),
+      makeFrame(1.5, 95, 0, -3, {
+        dew: -3.5,
+        profile: {
+          status: 'valid',
+          modelTerrainM: 500,
+          surfacePressureHpa: 955,
+          levels: [
+            { pressureHpa: 910, heightM: 900, temperatureC: 2.0, dewPointC: 1.5, uWindMps: 0, vWindMps: -5, omegaPaS: null },
+            { pressureHpa: 800, heightM: 2000, temperatureC: -3.0, dewPointC: -4.0, uWindMps: 0, vWindMps: -8, omegaPaS: null },
+          ],
+        },
+      }),
     ];
+    expect(pointSky(cases.at(-2), assessHour(cases.at(-2)!, build), build)).toBe('high');
+    expect(pointSky(cases.at(-1), assessHour(cases.at(-1)!, build), build)).toBe('sleet');
     for (const f of cases) {
       const expected = pointSky(f, assessHour(f, build), build);
       const fc = createPointForecast(build, { lat: 40, lon: -105 }, { timeZone: 'UTC' })([{ id: f.id, validTime: f.validTime }], new Map([[f.id, f]]));

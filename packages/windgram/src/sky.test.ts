@@ -4,6 +4,7 @@ import {
   classifySky,
   classifySlotSky,
   hasWarmMeltingLayerAloft,
+  HIGH_LOW_MAX_PERCENT,
   isProfileHighCloudOnly,
   RAIN_MIN_MM,
   SKY_LABELS,
@@ -13,6 +14,7 @@ import {
   type SkyProfileLevel,
   type SkySampleInput,
 } from './sky.ts';
+import { HIGH_ONLY_LOW_CLOUD_PERCENT } from './windgram-clouds.ts';
 
 const sample = (overrides: Partial<SkySampleInput> = {}): SkySampleInput => ({
   storm: false,
@@ -47,9 +49,13 @@ describe('sky taxonomy and vector symbols', () => {
 
     expect(classifySky(sample({ totalCover: 80, highCover: 80, lowCover: 5, midCover: 10 }))).toBe('high');
     expect(classifySky(sample({ totalCover: 80, highCloudOnly: true }))).toBe('high');
+    expect(classifySky(sample({ totalCover: 80, highCover: 80, lowCover: 5, midCover: 10, highCloudOnly: false }))).toBe('broken');
+    expect(classifySky(sample({ totalCover: 90, highCover: 90, lowCover: 0, midCover: 0, highCloudOnly: false }))).toBe('overcast');
     expect(classifySky(sample({ totalCover: 80, highCover: 80, lowCover: 26, midCover: 0 }))).toBe('broken');
     expect(classifySky(sample({ totalCover: 90, highCover: 90, lowCover: 0, midCover: 35 }))).toBe('overcast');
     expect(classifySky(sample({ totalCover: 80, highCloudOnly: true, lowOrOd: true }))).toBe('broken');
+    expect(HIGH_LOW_MAX_PERCENT).toBe(25);
+    expect(HIGH_ONLY_LOW_CLOUD_PERCENT).toBe(HIGH_LOW_MAX_PERCENT);
   });
 
   it('evaluates mixed-phase ice saturation, full mid-band height, 400 hPa high-terrain reach, Cu support, and NaN safety in isProfileHighCloudOnly', () => {
@@ -61,17 +67,29 @@ describe('sky taxonomy and vector symbols', () => {
       lvl(400, 7100, -24, -44),
     ];
     expect(isProfileHighCloudOnly({ totalCover: 75, lowCover: 5, modelTerrainM: 3000, surfacePressureHpa: 700, levels: dryMountain })).toBe(true);
-    // Convective Cumulus flag blocks high-only cirrus.
-    expect(isProfileHighCloudOnly({ totalCover: 75, lowCover: 5, cloudSupport: SUPPORT_CUMULUS, modelTerrainM: 3000, levels: dryMountain })).toBe(false);
+    // Convective Cumulus flag blocks high-only cirrus and propagates through classifySky().
+    const cuHighCloudOnly = isProfileHighCloudOnly({
+      totalCover: 75,
+      lowCover: 5,
+      midCover: 0,
+      highCover: 75,
+      cloudSupport: SUPPORT_CUMULUS,
+      modelTerrainM: 3000,
+      levels: dryMountain,
+    });
+    expect(cuHighCloudOnly).toBe(false);
+    expect(classifySky(sample({ totalCover: 75, lowCover: 5, midCover: 0, highCover: 75, highCloudOnly: cuHighCloudOnly }))).toBe('broken');
 
-    // Cold (-25 °C, Td -27.8 °C) ice-saturated altostratus (liquid RH ~77%, mixed-phase ice RH ~99%) -> false.
+    // Cold (-25 °C, Td -27.8 °C) ice-saturated altostratus (liquid RH ~77%, mixed-phase ice RH ~99%) -> false -> 'overcast'.
     const iceAltostratus = [
       lvl(900, 950, 12, -5),
       lvl(750, 2500, 1, -15),
       lvl(550, 4850, -25, -27.8),
       lvl(400, 7150, -34, -48),
     ];
-    expect(isProfileHighCloudOnly({ totalCover: 85, lowCover: 0, modelTerrainM: 400, levels: iceAltostratus })).toBe(false);
+    const iceHighCloudOnly = isProfileHighCloudOnly({ totalCover: 85, lowCover: 0, highCover: 85, modelTerrainM: 400, levels: iceAltostratus });
+    expect(iceHighCloudOnly).toBe(false);
+    expect(classifySky(sample({ totalCover: 85, lowCover: 0, highCover: 85, highCloudOnly: iceHighCloudOnly }))).toBe('overcast');
 
     // Saturated altostratus at 6.1 km AGL (440 hPa, above 5.5 km AGL) -> false; saturated cirrus at 300 hPa (< 360 hPa) -> true.
     const upperMidDeck = [
@@ -119,7 +137,27 @@ describe('sky taxonomy and vector symbols', () => {
     // Warm melting layer aloft over sub-freezing surface routes freezing rain / ice pellets to 'sleet'.
     const warmNose = [lvl(920, 750, -1.5, -2), lvl(820, 1750, 2.4, 2.0), lvl(700, 3000, -4, -5)];
     expect(hasWarmMeltingLayerAloft(warmNose)).toBe(true);
+    // Unsorted (top-down) levels detect the same warm melting layer.
+    expect(hasWarmMeltingLayerAloft([...warmNose].reverse())).toBe(true);
     expect(classifySky(sample({ rainMmHr: 1.0, tempC: -2.5, dewPointC: -3, warmLayerAloft: true, totalCover: 95 }))).toBe('sleet');
+
+    // Shallow freezing-rain cold pool: 2 m -3 °C over terrain 500 m with lowest aloft level at 900 m +2 °C.
+    const shallowWarmNose = [lvl(910, 900, 2.0, 1.5), lvl(800, 2000, -3.0, -4.0)];
+    expect(hasWarmMeltingLayerAloft(shallowWarmNose)).toBe(false);
+    expect(hasWarmMeltingLayerAloft(shallowWarmNose, -3.0, 500)).toBe(true);
+    expect(hasWarmMeltingLayerAloft(shallowWarmNose, -3.0)).toBe(true);
+    expect(hasWarmMeltingLayerAloft(shallowWarmNose, -3.0, null)).toBe(true);
+    expect(classifySky(sample({
+      rainMmHr: 1.5,
+      tempC: -3.0,
+      dewPointC: -3.5,
+      warmLayerAloft: hasWarmMeltingLayerAloft(shallowWarmNose, -3.0, 500),
+      totalCover: 95,
+    }))).toBe('sleet');
+
+    // Sub-terrain extrapolated levels (z <= modelTerrainM) are skipped for both cold floor and warm nose.
+    expect(hasWarmMeltingLayerAloft([lvl(1000, 200, -3.0, -4.0), lvl(900, 900, 2.0, 1.5)], 5.0, 500)).toBe(false);
+    expect(hasWarmMeltingLayerAloft([lvl(1000, 200, 3.0, 2.5), lvl(900, 900, -4.0, -5.0)], -3.0, 500)).toBe(false);
 
     expect(classifySky(sample({ rainMmHr: 1.2, tempC: 2.5, dewPointC: -4, totalCover: 90 }))).toBe('snow');
     expect(classifySky(sample({ rainMmHr: 1.2, tempC: 2.0, dewPointC: 0.5, totalCover: 90 }))).toBe('sleet');
@@ -155,6 +193,28 @@ describe('sky taxonomy and vector symbols', () => {
       ...Array.from({ length: 5 }, () => sample({ rainMmHr: 5.0, tempC: 8, dewPointC: 7, totalCover: 95 })),
       sample({ rainMmHr: 0.1, tempC: -1, dewPointC: -2, totalCover: 90 }),
     ])).toBe('heavy');
+
+    // Heavy or accumulated rain bypasses the 1/3 wet-hour gate (1/6 and 3/12 slots) while light brief sprinkles stay dry.
+    expect(classifySlotSky([
+      sample({ rainMmHr: 6.0, tempC: 14, dewPointC: 12, totalCover: 90 }),
+      ...Array.from({ length: 5 }, () => sample({ rainMmHr: 0, totalCover: 25 })),
+    ])).toBe('heavy');
+    expect(classifySlotSky([
+      sample({ rainMmHr: 1.2, tempC: 14, dewPointC: 12, totalCover: 80 }),
+      ...Array.from({ length: 5 }, () => sample({ rainMmHr: 0, totalCover: 25 })),
+    ])).toBe('showers');
+    expect(classifySlotSky([
+      ...Array.from({ length: 3 }, () => sample({ rainMmHr: 5.0, tempC: 14, dewPointC: 12, totalCover: 90 })),
+      ...Array.from({ length: 9 }, () => sample({ rainMmHr: 0, totalCover: 25 })),
+    ])).toBe('heavy');
+    expect(classifySlotSky([
+      ...Array.from({ length: 3 }, () => sample({ rainMmHr: 0.6, tempC: 14, dewPointC: 12, totalCover: 80 })),
+      ...Array.from({ length: 9 }, () => sample({ rainMmHr: 0, totalCover: 25 })),
+    ])).toBe('showers');
+    expect(classifySlotSky([
+      sample({ rainMmHr: 0.2, tempC: 14, dewPointC: 12, totalCover: 40 }),
+      ...Array.from({ length: 5 }, () => sample({ rainMmHr: 0, totalCover: 5 })),
+    ])).toBe('clear');
 
     // 1h high cirrus + 1h 100% low/mid overcast never claims sunny 'high' for the combined slot.
     expect(classifySlotSky([
