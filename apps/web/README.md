@@ -16,8 +16,8 @@ pnpm speed:web                                                # first forecast a
 
 `/demo.html` uses the [sample week](../../packages/sample/README.md) and needs no
 server. It has the same [gaps](../../packages/feed/src/gaps.ts) as the server;
-`?full` fills them. `?net=off`, `?net=late` and `?net=failed` simulate a bad
-connection.
+`?full` fills them. `?net=off`, `?net=late`, `?net=loading` and `?net=failed`
+simulate a bad connection.
 
 ## Structure
 
@@ -113,7 +113,7 @@ suite takes less than a minute.
    `RECIPES` in [live/maps/fields.ts](../../packages/feed/src/live/maps/fields.ts).
 2. Add its colour scale to
    [scales.ts](../../packages/tokens/src/scales.ts) and its name and unit to
-   `LAYERS` in [map/layers.ts](src/map/layers.ts). `MAIN` puts it into the picker.
+   `LAYERS` in [map/layers.ts](src/map/layers.ts). `COLOURS` puts it into the picker.
 3. The compiler then asks for its name in links
    ([core/link/names.ts](src/core/link/names.ts)), its picture in the picker, its
    text in the guide and its values in the

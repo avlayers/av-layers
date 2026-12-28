@@ -1,5 +1,7 @@
 # 0011: Route satellite imagery through a separate tile Worker
 
+**Status:** accepted, 2026-12-23
+
 ## Context
 
 Pilots scouting unfamiliar launches, landings, snowlines, and valley terrain

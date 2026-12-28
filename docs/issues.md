@@ -35,7 +35,7 @@ whole repository (`<type>: <imperative summary>`).
 
 For `<scope>`, use the part after `area:` in the [area table](#area-one-or-two)
 or a narrower component
-(`batch`, `windgram`, `clock`, `stations`, `ci`). Pilot submissions from
+(`batch`, `mcp`, `archive`, `windgram`, `clock`, `stations`, `ci`). Pilot submissions from
 `bug.yml`, `forecast.yml` (`Forecast: `), and blank issues stay free-form until
 triaged.
 

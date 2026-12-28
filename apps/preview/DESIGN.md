@@ -16,8 +16,8 @@ both pages:
 | `tokens` | `--av-*` values | `styles/tokens.css` |
 | `base` | focus ring, element defaults, reduced motion | `styles/base.css`, `styles/app.css` |
 | `ui` | primitives | `ui/<primitive>.css` |
-| `features` | one sheet beside each view, Windgram sheets | `features/**.css`, `src/app-layout.css` |
-| `shell` | where each view sits on screen, and the shell's own controls (classes `sh-*`, the Clock's `ck-*`) | `shell/shell.css`, `shell/sheets.css` (loaded with the sheets) |
+| `features` | one sheet beside each view, Windgram sheets | `features/**.css`, `src/app-layout.css`, `app/first-visit.css` |
+| `shell` | where each view sits on screen, and the shell's own controls (classes `sh-*`, the Clock's `ck-*`) | `shell/*.css`; `sheets.css` loads with the sheets. `point-wind-ribbon.css` and `snowglobe.css` add a `shell` block |
 | `utilities` | single-purpose classes (`.glass`, `.sr-only`) | `styles/utilities.css` |
 
 A later layer wins regardless of specificity. A view sheet wraps itself in
@@ -34,12 +34,13 @@ the sheets and the Key sheet's own layout, and load with the sheets.
 
 New values come from [`tokens.css`](src/styles/tokens.css). Light sits on `:root`
 and `#app`; `#app[data-chrome="dark"]` overrides colours only, and no other
-sheet reads `data-chrome`. The Windgram package reads `--av-wg-*` only;
-`tokens.css` maps each to an app token, so it follows the theme.
+sheet reads `data-chrome`. The Windgram package's controls read `--av-wg-*`;
+`tokens.css` maps each to an app token, so they follow the theme. Its Window
+chart theme and sky glyphs read app tokens with a fallback.
 
 Every token has a reader. Add one when a second rule needs the value: name it
 by role (`warn`), give a colour a dark value, and read it in the same change.
-A set that holds in both themes (`--av-keycap*`) says so in a comment; a lone value stays in its rule.
+A token that holds in both themes (`--av-playhead`) says so in a comment; a lone value stays in its rule.
 Data colours (lift ramps, barb speeds, tiers) stay in their records; a view
 passes them as `--swatch-bg` and `--swatch-ink`.
 
@@ -74,7 +75,8 @@ more than the class.
 - Selected or on: accent fill. Disabled: `opacity: var(--av-disabled)`.
 - Focus: `base.css` draws `:focus-visible` in `--av-focus`. Inside a clipping
   box, or on the full-bleed map canvas, a rule sets
-  `outline-offset: var(--av-focus-inset)`; nothing else restyles the ring.
+  `outline-offset: var(--av-focus-inset)`. A control inside a drawn box
+  (`.as-picker`, `.glide-section`) puts the ring on the box.
 - Motion: `base.css` stops every animation and transition under reduced
   motion; a busy control keeps a static cue.
 - Hit areas: `styles/app.css` pads map buttons and summaries to `--av-hit` (44 px)
@@ -112,10 +114,11 @@ Opening a popover closes the others outside it, and a control marked
 `data-dismiss` closes the popover holding it. A layer that is no `<details>`
 (a sheet, the launch search) joins with `register(el, close)`; a sheet passes
 `modal`, so the press that closes it does nothing to the map under it.
-Document `keydown` and `pointerdown` listeners live only there, in
+The map page's document `keydown` and `pointerdown` listeners live there, in
 [`app/shortcuts.ts`](src/app/shortcuts.ts) (which also hands the open route
-planner its undo and delete keys), and in [`shell/sheets.tsx`](src/shell/sheets.tsx)
-(Tab trapping while a modal sheet is open).
+planner its undo and delete keys), in [`shell/sheets.tsx`](src/shell/sheets.tsx)
+(Tab trapping while a modal sheet is open) and in
+[`shell/hour-loupe.tsx`](src/shell/hour-loupe.tsx) (the finger it follows).
 
 Stacking follows the `--av-z-*` ladder in
 [`tokens.css`](src/styles/tokens.css); chrome holding an open popover rises
@@ -131,7 +134,7 @@ with `:has([open])`. Chrome keeps clear of the right column with
 - DOM side effects of a choice (closing its popover) belong to the dismiss
   stack.
 - Imperative islands (`shell/clock.ts`, `map-reticle.ts`, `map-readout.ts`,
-  `route-editor.ts`, `north-compass.ts`) stay imperative where
+  `route-editor.ts`, `north-compass.ts`, `snowglobe-gl.ts`) stay imperative where
   per-frame cost matters. Only `map-reticle.ts`, `map-readout.ts` and `route-editor.ts` set `innerHTML`
   ([ESLint](../../eslint.config.mjs)).
 

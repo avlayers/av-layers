@@ -30,7 +30,7 @@ and the [site catalogue](src/site-catalogue.ts) use the app's [`@av/client`](../
 |---|---|
 | `catalog` | Models, coverage, run times and horizons; which model Auto uses at a place; the glossary's keys. `words` explains the fields and verdicts asked; `model` lists that model's runs still readable |
 | `resolve` | A launch or town `name`, or the launches within `radius_km` of `lat`/`lon`, optionally filtered by two-letter `country`, to candidates with coordinates, region and country, each launch's height and wind directions, and attribution |
-| `point` | 1-7 local days at a place: day stars, summary, sunrise and sunset, app link for mapped hours; for one day or on request each hour's verdict, hazards, wind, gust, top of lift, cloudbase, climb, rain, temperature; past days (up to 14) at a named launch from the kept run's launch file |
+| `point` | 1-7 local days at a place: day stars, flying windows or what kept the day out, summary, rain before sunrise, sunrise and sunset, app link for mapped hours; for one day or on request each hour's verdict, hazards, wind, gust, top of lift, cloudbase, climb, rain, temperature; past days (up to 21 days back, 14 a call) at a named launch from the kept run's launch file |
 | `find` | The named launches within a radius, ranked for 1-7 days by their flying window, with what kept the others out; past days (up to 21 days back, 14 a call) from the runs kept for them, as the forecast gave them |
 | `compare` | Every model at one place for 1-3 days from today: whether independent model families agree on a flying window, what splits them, and how the last runs moved |
 | `area` | Storm bolts, rain and convergence lines around a place for one forecast day |
@@ -52,21 +52,29 @@ under a 1.5 s deadline; a failed or late tile answers `wind_directions:
 there is the catalogue-unavailable error. Tiles cost nothing more.
 
 [`find`](src/find.ts) reads the run's [launch file](../../docs/operations.md#launch-file),
-one zoom 8 tile at a time, and falls back to the newest earlier run that has
+four zoom 8 tiles at a time, and falls back to the newest earlier run that has
 one, then to the global model. It costs about one unit a tile and run: 10-20
 for 200 km, at most 130 ranked tiles a call, and asks for no more after 25 seconds.
 Launches and days it could not read are marked in the answer. The worst search in the Alps
 (300 km, 1,972 launches, 7 days) takes about 2 s of CPU in Node, which the
 spend cap does not count.
 
+Past days on `find` and `point` come from the API's
+[launch history](../../docs/operations.md#launch-file), one run a day
+([history.ts](src/history.ts)). `issued_days_before` reads the run made 1-6 days
+before each past or coming day instead. A past `find` costs one unit a tile and day; without
+`radius_km` it takes the widest of 200, 100 or 50 km that fits its 130 tiles.
+[`area`](src/area.ts) reads map fields in at most 40 requests, and
+[`compare`](src/compare.ts) plans at most 120 for its forecast reads.
+
 The tools read heights above sea level or model ground. `point` defaults to
 three local days of summaries; one day, or `detail: "hours"`, lists hours, and
 `include_night: true` lists every hour the run has (two days by default). An
-argument a tool does not take is refused by name. `point` and `find` share one
-rule for the hours that count ([hours.ts](src/hours.ts)): `goal`, the pilot's
-own `limits` and the local hours `between`. `point` reads a launch's height and
-facing from the site catalogue within 100 m; `launch_altitude_msl_m` gives a
-height. Goal `wind` finds wind that fits a slope, not whether it can be soared.
+argument a tool does not take is refused by name. `point`, `find` and `compare`
+share one rule for the hours that count ([hours.ts](src/hours.ts)): `goal`, the
+pilot's own `limits` and the local hours `between`. `compare` refuses goal
+`wind`. `point` reads a launch's height and facing from the site catalogue
+within 100 m; `launch_altitude_msl_m` gives a height. Goal `wind` finds wind that fits a slope, not whether it can be soared.
 Goal `xc` keeps soaring's launch hours and ranks days and launches by the stars
 above 1 summed over the good hours a flight from there can reach; its days come
 from one model, so that they compare.
@@ -78,8 +86,8 @@ Three-hourly outlook points lack the launch gust check and can only return
 
 A forecast day's `run` identifies its entry in `runs`, including the model,
 data age, next cycle and model ground height. Pass both `model` and `run` to
-`point` or `column` to reuse that forecast. Use the hour's `valid_utc` as
-`column`'s `time`. [instructions.ts](src/instructions.ts) describes how to
+`point`, `area` or `column` to reuse that forecast. Use the hour's `valid_utc`
+as `column`'s `time`. [instructions.ts](src/instructions.ts) describes how to
 brief the results.
 
 Send one JSON-RPC message per POST to `/mcp` from any origin, without a
@@ -123,9 +131,9 @@ domains to intercept floods before the Worker.
 The [deploy](../../docs/operations.md#deploy-the-api-and-clients) workflow
 deploys this Worker after the API and Pages. It passes `AV_APP_ORIGIN`,
 `AV_API_ORIGIN` and `AV_DEPLOYMENT_ID` and checks `/healthz`, `tools/list`,
-`point`, `resolve` and `find`. A failure triggers rollback when possible and leaves
-the release green. A production failure opens an issue that closes after a
-successful MCP deploy. A first deploy may still be waiting for a certificate.
+`point`, `resolve`, `find` and `compare`. A failure triggers rollback when
+possible and leaves the release green. A production failure opens an issue that
+closes after a successful MCP deploy. A first deploy may still be waiting for a certificate.
 
 Production uses `mcp.windmark.app` and staging uses `mcp-staging.windmark.app`.
 Both disable workers.dev and preview URLs.

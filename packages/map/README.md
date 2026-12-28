@@ -19,6 +19,7 @@ canvases `stage.sheet('colours')`, `stage.sheet('lines')` and others.
 - [colours.ts](src/colours.ts), [flow.ts](src/flow.ts), [winds.ts](src/winds.ts),
   [names.ts](src/names.ts), [values.ts](src/values.ts): coloured layers, wind
   trails, barbs, labels, and highest and lowest values.
+- [hatch.ts](src/hatch.ts): hatching over areas without data or with a hazard.
 - [marks.ts](src/marks.ts), [room.ts](src/room.ts): place marks and labels without
   overlap.
 - [maplibre.ts](src/maplibre.ts): the land from OpenFreeMap and Mapterhorn, in the

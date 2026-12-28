@@ -42,8 +42,9 @@ built and stored counts), then one deflate-raw stream of two 1024² bitmaps, bui
 [detail.py](detail.py) computes four z11 tiles per stored z10 parent from one
 padded window. Format 3 stores only the two 512² wind responses. Each child
 keeps the parent’s relief and RIX on the client. Missing or excluded terrain
-leaves the view at z10. [detail_build.py](detail_build.py) pins the parent
-manifest and archive, checks each shard against its upload receipt, then seals
+leaves the view at z10; tiles around Japan are excluded.
+[detail_build.py](detail_build.py) splits a global build into 48 shards, pins
+the parent manifest and archive, checks each shard against its upload receipt, then seals
 the inventory. Both z11 bitmaps have side 2048. Built records attempts,
 stored records available children. [detail.ridge](detail.ridge) exercises
 the format across languages.

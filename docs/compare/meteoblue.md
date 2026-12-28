@@ -2,21 +2,21 @@
 
 meteoblue sells detailed point diagrams and soaring maps from about 24 models,
 its own among them. AV Layers puts soaring on one free map: climb, thermal
-tops, stars and launch fit. Checked 2026-12-13; back to
+tops, stars and launch fit. Checked 2026-12-28; back to
 [all tools](README.md).
 
-**Choose AV Layers** for free soaring maps up to 3½ days, a star rating through
-the day, your launch's wind fit, routes with XCTrack export, and offline use.
+**Choose AV Layers** for free soaring maps, a star rating through the day, your
+launch's wind fit, routes with XCTrack export, and offline use.
 
 **Choose meteoblue** for the widest model comparison and 14-day point
 forecasts, free; with point+, a thermal diagram with a soaring-conditions band,
-cross-sections and air-parcel trajectories.
+soaring maps to 7 days, cross-sections and air-parcel trajectories.
 
 Every AV Layers point card opens the same point in meteoblue from its ⋯ menu.
 
 ## Same place, same days
 
-**Governador Valadares launch, from Sun 13 Dec.** Free on both.
+**Governador Valadares launch, from Mon 28 Dec.** Free on both.
 
 AV Layers · GFS 28 km · Windgram: climb colours, top, cloud and wind through
 each day.
@@ -38,14 +38,18 @@ launches ParaglidingEarth.
 
 | | AV Layers | meteoblue, free | meteoblue, point+ |
 |---|---|---|---|
-| Soaring maps | [2–3½ days by model](README.md#what-av-layers-does) | Current hour | 7 days |
+| Soaring maps | [33–84 h by model](README.md#models-and-horizon) | Current hour | 7 days |
 | Thermal diagram | Windgram, 3 days | – | 3 days, with a conditions band |
-| Sounding | Each forecast hour, 7 days on GFS | Sample | About 6 days |
-| Models | GFS plus regional models | MultiModel, about 24 | MultiModel options |
+| Sounding | Every forecast hour, 7 days on GFS | Sample | About 6 days |
+| Models | [Ten](../reference.md#configured-models) | MultiModel, about 24, with ECMWF | MultiModel options |
 | Launches | Wind sectors against the forecast wind | – | – |
-| Route | Profile, arrival times, XCTrack | – | Cross-section along a track |
-| Offline | Downloaded points, routes and areas | App keeps recent places | Same |
+| Route | Forecast at arrival, XCTrack | – | – |
+| Cross-section | Along a route | – | North–south or west–east through a point |
+| Offline | Points, routes and areas | App keeps recent places | Web only |
 | Price | Free | Free, with ads | [Paid](README.md#cost) |
+
+The free limits date from 2026-12-13: meteoblue opened point+ to everyone from
+24 December to 1 January.
 
 ## Sources
 
@@ -54,6 +58,6 @@ launches ParaglidingEarth.
   [point+ content](https://community.meteoblue.com/topic/52/point-premium-content-overview).
 - Thermal diagram: [help](https://content.meteoblue.com/en/private-customers/website-help/aviation/thermal-forecast/).
 - Models: [meteoblue models](https://content.meteoblue.com/en/research-education/specifications/data-sources/weather-simulation-data/meteoblue-models/);
-  MultiModel at Annecy, logged out, 2026-12-13.
+  MultiModel at Annecy, logged out, 2026-12-28.
 - App offline: [App Store listing](https://apps.apple.com/us/app/meteoblue-weather-maps/id994459137).
 - Image use: [commercial and non-commercial use](https://content.meteoblue.com/en/about-us/legal/commercial-non-commercial-use).

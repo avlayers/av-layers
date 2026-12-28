@@ -46,7 +46,7 @@ pnpm vitest run --project web-app journeys -u
 | The day at one launch | The windgram has the whole day, the map one hour | The windgram opens over the map, up to the full screen, with one or three days. A drag on it moves the hour of the map. The values at the finger stay above it | |
 | Comparing launches | One pane has one launch | The list has all of them at the same hour, the best first. A tap on another mark changes the launch and keeps page and hour | No two windgrams side by side |
 | Flying a route | Every point has its own time, the map has one | The map has the time of the wing. A drag on the side view moves both | |
-| Another layer during a glide or a route | Layers and map need the same space | The legend stays on the map with every pane that leaves room for it, and its arrows change the layer. Layers keeps the range and the line on the map and gives the pane back as it was. Dragged down, a pane keeps only its head | |
+| Another layer during a glide or a route | Layers and map need the same space | The legend stays on the map with every pane that leaves room for it, and a swipe over it changes the layer. Layers keeps the range and the line on the map and gives the pane back as it was. Dragged down, a pane keeps only its head | |
 | Launch and landing | Two places at the same hour | A tap on the landing, and one on the mark of the launch, keep the hour | Not side by side |
 | Models and runs | Curves of several models, but the map shows one | Both have a page. The model chosen there is the one of the map | |
 | The forecast of yesterday | Two forecasts of the same day | The time bar marks days that are better or worse than in the last run | |

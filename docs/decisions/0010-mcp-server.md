@@ -1,5 +1,7 @@
 # 0010: Serve assistant tools from a separate MCP Worker under a spend cap
 
+**Status:** accepted, 2026-12-20
+
 ## Context
 
 Pilots want to ask an assistant "where should I fly this weekend" without

@@ -28,9 +28,12 @@ draw has not read. So read data in every draw, not only in a timer.
 - [live/server.ts](src/live/server.ts): limits for parallel requests and memory.
 - [live/air.ts](src/live/air.ts): converts a profile of the API to an `Hour`.
 - [live/launches.ts](src/live/launches.ts): one hour at the launches of a view. A
-  few are read like their pages, many from the tiles of the map.
+  few are read like their pages, many from the launch files of the run
+  ([launchfiles.ts](src/live/launchfiles.ts)) or else from the tiles of the map.
 - [live/maps/](src/live/maps/index.ts): map layers, wind, contours and hours from
   tiles.
+- [live/xc/](src/live/xc/index.ts): XC reach tiles and suggested XC tasks. Loads on
+  first use.
 - [`@av/sample`](../sample/README.md) implements the same interface with invented
   data.
 
@@ -42,5 +45,6 @@ expects the same object from two calls.
 
 ## Serve a gap
 
-Replace its row in `UNSERVED` ([live/index.ts](src/live/index.ts)) and delete its
-name in `gaps.ts`. The screens need no change.
+Return the data where `live/` returns `unserved('…')` with its name, and delete the
+name in `gaps.ts`. A method without any data has its row in `UNSERVED`
+([live/index.ts](src/live/index.ts)). The screens need no change.

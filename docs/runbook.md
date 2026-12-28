@@ -91,9 +91,20 @@ Redeploy with `{"off": false}` once fixed.
      -f cycle=2026-12-18T00:00:00Z
    ```
 
-5. If av-clock is down, dispatch the non-WRF models until it returns. Watch
-   [health checks](operations.md#check-a-failure) for cycle age and remaining
-   map hours. A build expires two days after it was made.
+5. If av-clock is down, dispatch the non-WRF models (`model=all`) until it
+   returns. Dispatch [health checks](operations.md#check-a-failure) for cycle age
+   and remaining map hours; scheduled ones run only a few times a day. A build
+   expires two days after it was made.
+
+6. If the model is current but its launch list, XC reach or multi-hour
+   downloads are missing, the Forecast series run failed or is still going
+   ([launch file](operations.md#launch-file), [XC file](operations.md#xc-file)).
+   Dispatch it again; it skips files already written:
+
+   ```sh
+   gh run list --workflow forecast-series.yml --limit 10
+   gh workflow run forecast-series.yml --ref main -f environment=production -f model=gfs
+   ```
 
 ## A forecast refuses the deployed API
 

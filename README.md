@@ -2,7 +2,8 @@
 
 Free soaring forecasts for paraglider and hang glider pilots. Open the
 [map](https://www.windmark.app/) or [find a launch](https://www.windmark.app/launches)
-on phone or desktop. No account required.
+on phone or desktop. No account required. The redesign, v2, runs beside it at
+[/v2/](https://www.windmark.app/v2/).
 
 ## For pilots
 
@@ -42,7 +43,8 @@ detected Wi-Fi. If the list shows **Manual**, start the transfer there.
 
 Set the hour and expand the area in the list. For each Windgram, look for
 **Ready** beside the model. Use **Add point** for a missing location inside
-the area. The Ridge map and Wave cross-sections need a connection.
+the area. Satellite, Ridge, XC reach, route suggestions and Wave cross-sections
+need a connection.
 
 ### Reports and privacy
 
@@ -61,7 +63,7 @@ view and recent launches from this browser. Saved places and offline areas stay.
 ## For developers
 
 A batch pipeline writes immutable forecasts to R2. Cloudflare Pages hosts
-the [web app](apps/preview/README.md). Separate Workers serve the
+the [web app](apps/preview/README.md) and its [redesign](apps/web/README.md). Separate Workers serve the
 [forecast API](apps/api/README.md) and [MCP tools](apps/mcp/README.md). See [models and coverage](docs/reference.md#configured-models)
 and [live deployments](docs/operations.md#deployments).
 
@@ -107,6 +109,7 @@ for the full list and browser checks.
 - [Extensions](docs/extensions.md): adding models, protocols, layers, and format
   versions.
 - [Decisions](docs/decisions/README.md): architecture decision records.
+- [The swap](docs/swap.md): what v2 needs before it replaces v1.
 - [Compare](docs/compare/README.md): AV Layers beside Windy, meteoblue,
   SkySight, and other soaring tools.
 - [Roadmap](docs/roadmap.md) & [Issues](docs/issues.md): planned work and issue
