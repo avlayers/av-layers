@@ -1,4 +1,5 @@
 import { baseUnitSystem, type DisplayUnits } from '@av/client';
+import { METRES_PER_FOOT, METRES_PER_MILE } from '@av/contracts/units';
 import type { SliceShelf } from './airspace-slice';
 
 export type AirspaceScaleId = '10k' | 'fl180' | 'fl250';
@@ -70,7 +71,7 @@ export function formatLateralDist(metres: number, units: DisplayUnits): string {
   const m = Math.max(0, metres);
   if (baseUnitSystem(units) === 'imperial') {
     if (m === 0) return '0 mi';
-    const mi = m / 1609.344;
+    const mi = m / METRES_PER_MILE;
     if (mi < 0.1) return '<0.1 mi';
     return `${mi.toFixed(mi >= 10 ? 0 : 1)} mi`;
   }
@@ -88,11 +89,9 @@ export function formatShelfStrip(shelf: SliceShelf, units: DisplayUnits): string
   return `${head} · ${shelf.limitsText} · ${distance}`;
 }
 
-const FT = 0.3048;
-
 /** Tick step in the unit system's own unit (m or ft) and metres per that unit. */
 function tickStep(scale: AirspaceScaleId, units: DisplayUnits): { readonly step: number; readonly unitM: number } {
-  if (baseUnitSystem(units) === 'imperial') return { step: scale === '10k' ? 2000 : 5000, unitM: FT };
+  if (baseUnitSystem(units) === 'imperial') return { step: scale === '10k' ? 2000 : 5000, unitM: METRES_PER_FOOT };
   return { step: scale === 'fl250' ? 2000 : 1000, unitM: 1 };
 }
 

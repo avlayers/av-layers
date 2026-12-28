@@ -1,5 +1,5 @@
 import { baseUnitSystem, formatAltitude, formatClimbRate, windFromComponents, type DisplayUnits } from '@av/client';
-import { compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
+import { compassPoint, displayedWindSpeed, KPH_PER_MPS, METRES_PER_MILE, windSpeedUnitLabel } from '@av/contracts/units';
 import { useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import { Glyph, type GlyphId } from '../../ui/glyphs';
 import { TermTip } from '../../ui/term-tip';
@@ -44,7 +44,7 @@ function windText(wind: Wind, units: DisplayUnits) {
   return direction + speed(flow.speedMps!, units);
 }
 function areaText(m2: number, units: DisplayUnits) {
-  const imperial = baseUnitSystem(units) === 'imperial', area = m2 / (imperial ? 1609.344 ** 2 : 1e6);
+  const imperial = baseUnitSystem(units) === 'imperial', area = m2 / (imperial ? METRES_PER_MILE ** 2 : 1e6);
   return (area > 0 && area < 0.05 ? '<0.1' : area.toFixed(1)) + (imperial ? ' mi²' : ' km²');
 }
 
@@ -132,7 +132,7 @@ export function GlidePanel(props: PanelProps) {
   const [adjust, setAdjust] = useState(false);
   const start = ground === null ? null : ground + settings.extraM;
   const alt = (m: number | null) => formatAltitude(m, units);
-  const airspeed = speed(settings.speedKmh / 3.6, units);
+  const airspeed = speed(settings.speedKmh / KPH_PER_MPS, units);
   const sliders: readonly [string, keyof GlideSettings, number, number, number, string, ('agl' | 'extra-sink')?][] = [
     ['Min arrival', 'minArrival', 0, 750, 50, alt(minArrival)],
     ['Start AGL', 'extraM', 0, 1500, 10, '+' + alt(settings.extraM), 'agl'],
