@@ -1,5 +1,6 @@
 /** Applies a link to the state. Settings that the link does not contain are kept. */
-import { latLon, xy, type LatLon } from '@av/pilot';
+import { latLon, toKmh, xy, type LatLon } from '@av/pilot';
+import { formatGlidePolar } from '@av/versions';
 import { missedMoment, missedText, showMoment } from '../core/clock.ts';
 import type { Linked } from '../core/link/index.ts';
 import { openPage, openPane } from '../core/navigation.ts';
@@ -56,8 +57,9 @@ function centreOn({ lat, lon }: LatLon): void {
   [S.map.x, S.map.y] = xy(lat, lon);
   S.map.k = PLACE_SCALE;
 }
-const isOwnWing = (wing: GlideSettings): boolean =>
-  (Object.keys(wing) as (keyof GlideSettings)[]).every(key => isNear(wing[key], S.wing[key]));
+const wireWing = ({ ratio, speed, sink, goalHeight }: GlideSettings): string =>
+  formatGlidePolar([ratio, toKmh(speed), 0, sink, goalHeight]);
+const isOwnWing = (wing: GlideSettings): boolean => wireWing(wing) === wireWing(S.wing);
 function followGlide({ from, to, still, polar }: NonNullable<Linked['glide']>, camera: Linked['camera']): void {
   const wing = { ...polar.wing, goalHeight: polar.goalHeight };
   S.glide = {

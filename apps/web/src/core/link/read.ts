@@ -10,7 +10,6 @@ import {
 } from '@av/feed';
 import {
   decodeLine,
-  GLIDE_RANGES,
   isWithin,
   kmh,
   LIMIT_RANGES,
@@ -18,7 +17,6 @@ import {
   ROUTE_SPEEDS,
   UNITS,
   validPosition,
-  WING_RANGES,
   xy,
   type LatLon,
   type Pos,
@@ -28,7 +26,7 @@ import {
 import { clamp } from '@av/sky/math';
 import type { LandName } from '@av/tokens';
 import { readSchedule } from '@av/versions/schedule';
-import { GLIDE_DEFAULT_POLAR } from '@av/versions';
+import { GLIDE_DEFAULT_POLAR, parseGlidePolar } from '@av/versions';
 import { placeName } from '../placename.ts';
 import {
   NEW_MAP,
@@ -139,16 +137,11 @@ function routeIn(query: URLSearchParams): LinkedRoute | null {
   return { points, start, speed, overGround, schedule };
 }
 function polarIn(query: URLSearchParams): LinkedGlide['polar'] {
-  const numbers = numbersOf(query.get('glidePolar'), 5) ?? GLIDE_DEFAULT_POLAR;
-  const [ratio, speed, startHeight, sink, goalHeight] = numbers as readonly [number, number, number, number, number];
+  const [ratio, speed, startHeight, sink, goalHeight] = parseGlidePolar(query.get('glidePolar')) ?? GLIDE_DEFAULT_POLAR;
   return {
-    wing: {
-      ratio: clamp(ratio, ...WING_RANGES.ratio),
-      speed: clamp(kmh(speed), ...WING_RANGES.speed),
-      sink: clamp(sink, ...WING_RANGES.sink)
-    },
-    startHeight: clamp(startHeight, ...GLIDE_RANGES.start),
-    goalHeight: clamp(goalHeight, ...GLIDE_RANGES.goal)
+    wing: { ratio, speed: kmh(speed), sink },
+    startHeight,
+    goalHeight
   };
 }
 function glideIn(query: URLSearchParams): LinkedGlide | null {

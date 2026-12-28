@@ -2,7 +2,8 @@ import { appendRouteParams, routeParams } from '@av/client/route/link';
 import { LAYER_IDS, type LayerId } from '@av/contracts/layers';
 import { WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 import type { GeoPoint, UnitSystem } from '@av/client';
-import { GLIDE_DEFAULT_SETTINGS, sameGlideSettings, type GlideMode, type GlideSettings } from '../glide/glide-settings';
+import { formatGlidePolar, isDefaultGlidePolar, parseGlidePolar, type GlidePolarTuple } from '@av/versions';
+import type { GlideMode, GlideSettings } from '../glide/glide-settings';
 import { appendLinkedUnits, parseLinkedUnits, type LinkedUnits } from '../../platform/units';
 import { finiteParam, queryCamera, queryModel, queryRun } from './query-model';
 import { DEFAULT_THEME, parseMapTheme, type MapTheme } from '../../themes/registry';
@@ -28,21 +29,11 @@ export interface GlideUrlState {
   readonly settings?: GlideSettings;
 }
 
-const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
-
-function parseGlidePolar(value: string | null): GlideSettings | undefined {
-  if (!value) return undefined;
-  const parts = value.split(',').map(finiteParam);
-  if (parts.length !== 5 || parts.some(v => v === null)) return undefined;
-  const [ratio, speedKmh, extraM, extraSinkMs, minArrival] = parts as [number, number, number, number, number];
-  const parsed: GlideSettings = {
-    ratio: Math.round(clamp(ratio, 4, 20) * 10) / 10,
-    speedKmh: Math.round(clamp(speedKmh, 20, 80)),
-    extraM: Math.round(clamp(extraM, 0, 2000)),
-    extraSinkMs: Math.round(clamp(extraSinkMs, 0, 5) * 10) / 10,
-    minArrival: Math.round(clamp(minArrival, 0, 1000))
-  };
-  return sameGlideSettings(parsed, GLIDE_DEFAULT_SETTINGS) ? undefined : parsed;
+function readGlidePolar(value: string | null): GlideSettings | undefined {
+  const parsed = parseGlidePolar(value);
+  if (!parsed || isDefaultGlidePolar(parsed)) return undefined;
+  const [ratio, speedKmh, extraM, extraSinkMs, minArrival] = parsed;
+  return { ratio, speedKmh, extraM, extraSinkMs, minArrival };
 }
 
 function parsePointChartView(value: string | null): PointChartView | null {
@@ -87,7 +78,7 @@ export function previewQuery(search: string, offline: boolean) {
   const glideFrom = !route && !site ? parseSite(params.get('glide')) : null;
   const glideTo = glideFrom ? parseSite(params.get('glideTo')) : null;
   const glideMode: GlideMode | undefined = glideFrom && params.get('glideMode') === 'still' ? 'Still air' : undefined;
-  const glideSettings = glideFrom ? parseGlidePolar(params.get('glidePolar')) : undefined;
+  const glideSettings = glideFrom ? readGlidePolar(params.get('glidePolar')) : undefined;
   const glide: GlideUrlState | null = glideFrom
     ? { from: glideFrom, ...(glideTo ? { to: glideTo } : {}), ...(glideMode ? { mode: glideMode } : {}), ...(glideSettings ? { settings: glideSettings } : {}) }
     : null;
@@ -223,9 +214,10 @@ export function previewUrl(pathname: string, state: Partial<XcSettings> & {
   const activeGlide = !state.route && !activeSite ? state.glide : null;
   if (activeGlide) {
     set('glideMode', activeGlide.mode === 'Still air' && 'still');
-    if (activeGlide.settings && !sameGlideSettings(activeGlide.settings, GLIDE_DEFAULT_SETTINGS)) {
+    if (activeGlide.settings) {
       const s = activeGlide.settings;
-      set('glidePolar', `${s.ratio},${s.speedKmh},${s.extraM},${s.extraSinkMs},${s.minArrival}`);
+      const polar: GlidePolarTuple = [s.ratio, s.speedKmh, s.extraM, s.extraSinkMs, s.minArrival];
+      if (!isDefaultGlidePolar(polar)) set('glidePolar', formatGlidePolar(polar));
     }
   }
   const site = activeSite ? `&site=${activeSite.lat.toFixed(5)},${activeSite.lon.toFixed(5)}` : '';
