@@ -54,7 +54,10 @@ function isLocalhostOrigin(origin: string): boolean {
   }
 }
 
-/** Normalizes IPv4/IPv4-mapped IPv6 to the embedded IPv4 address, and IPv6 addresses to `/64` (first 4 hextets). */
+/**
+ * Normalizes bare-IP `CF-Connecting-IP` values (no brackets or ports): IPv4/IPv4-mapped IPv6 map to the embedded
+ * IPv4 address, and native IPv6 addresses normalize to `/64` (first 4 hextets).
+ */
 function rateLimitClientKey(ip: string): string {
   const trimmed = ip.trim().toLowerCase();
   if (trimmed.includes('.')) return trimmed.slice(trimmed.lastIndexOf(':') + 1);

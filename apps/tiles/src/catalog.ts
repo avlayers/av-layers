@@ -446,21 +446,6 @@ function compileStaticRule(
   };
 }
 
-const defaultPcSearchCache = new Map<string, MosaicSearchCacheEntry>();
-
-function storeLocalPcSearch(
-  localCache: Map<string, MosaicSearchCacheEntry>,
-  cacheKey: string,
-  searchId: string,
-  expiresAt: number
-): void {
-  if (!localCache.has(cacheKey) && localCache.size >= 16) {
-    const oldest = localCache.keys().next().value;
-    if (oldest !== undefined) localCache.delete(oldest);
-  }
-  localCache.set(cacheKey, { searchId, expiresAt });
-}
-
 function seasonWindow(season: SatelliteSeason, year: number): { readonly interval: readonly [string, string]; readonly maxCloud: number } {
   switch (season) {
     case 'q1': return { interval: [`${year}-01-01T00:00:00Z`, `${year}-03-31T23:59:59Z`], maxCloud: 35 };
@@ -501,79 +486,89 @@ async function resolvePlanetaryComputerSearchId(
   nowMs = Date.now(),
   cache: TileCache | null = null,
   ctx?: TilesWaitContext,
-  localCache: Map<string, MosaicSearchCacheEntry> = defaultPcSearchCache
+  localCache?: Map<string, MosaicSearchCacheEntry>
 ): Promise<string> {
   const year = completedSeasonYear(season, nowMs);
   const cacheKey = `${year}:${season}`;
-  const existing = localCache.get(cacheKey);
+  const existing = localCache?.get(cacheKey);
   if (existing) {
     if (existing.expiresAt > nowMs) return existing.searchId;
-    localCache.delete(cacheKey);
+    localCache?.delete(cacheKey);
   }
+  let searchId: string | undefined;
+  let ttlMs = PC_TTL_MS;
   const edgeCacheKey = cache ? new Request(`${PC_CACHE_URL_PREFIX}/${year}/${season}`) : null;
-  if (cache && edgeCacheKey) {
-    const hit = await cache.match(edgeCacheKey).catch(() => undefined);
+  if (edgeCacheKey) {
+    const hit = await cache!.match(edgeCacheKey).catch(() => undefined);
     if (hit) {
       if (hit.ok) {
         const cachedId = (await hit.text().catch(() => '')).trim();
         if (PC_SEARCH_ID_RE.test(cachedId)) {
           const age = Number(hit.headers.get('age'));
-          const remainingMs = Number.isFinite(age) && age > 0 ? Math.max(0, PC_TTL_MS - age * 1000) : PC_TTL_MS;
-          if (remainingMs > 0) storeLocalPcSearch(localCache, cacheKey, cachedId, nowMs + remainingMs);
-          return cachedId;
+          ttlMs = Number.isFinite(age) && age > 0 ? Math.max(0, PC_TTL_MS - age * 1000) : PC_TTL_MS;
+          searchId = cachedId;
         }
       } else {
         void hit.body?.cancel?.().catch(() => {});
       }
     }
   }
-  const { interval, maxCloud } = seasonWindow(season, year);
-  // Perform registration inside the current request's own IoContext and cache only the plain resolved searchId value.
-  const response = await fetchImpl(PC_REGISTER_URL, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'user-agent': 'WindmarkTiles/1.0 (+https://www.windmark.app)'
-    },
-    redirect: 'manual',
-    body: JSON.stringify({
-      collections: ['sentinel-2-l2a'],
-      'filter-lang': 'cql2-json',
-      filter: {
-        op: 'and',
-        args: [
-          { op: '=', args: [{ property: 'collection' }, 'sentinel-2-l2a'] },
-          { op: 'anyinteracts', args: [{ property: 'datetime' }, { interval }] },
-          { op: '<=', args: [{ property: 'eo:cloud_cover' }, maxCloud] }
-        ]
+  if (!searchId) {
+    const { interval, maxCloud } = seasonWindow(season, year);
+    // Perform registration inside the current request's own IoContext and cache only the plain resolved searchId value.
+    const response = await fetchImpl(PC_REGISTER_URL, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'user-agent': 'WindmarkTiles/1.0 (+https://www.windmark.app)'
       },
-      sortby: [{ field: 'eo:cloud_cover', direction: 'asc' }]
-    }),
-    signal: AbortSignal.any([callerSignal, AbortSignal.timeout(PC_TIMEOUT_MS)])
-  });
-  if (!response.ok) {
-    void response.body?.cancel?.().catch(() => {});
-    throw Object.assign(new Error(`Mosaic register status ${response.status}`), { status: response.status });
+      redirect: 'manual',
+      body: JSON.stringify({
+        collections: ['sentinel-2-l2a'],
+        'filter-lang': 'cql2-json',
+        filter: {
+          op: 'and',
+          args: [
+            { op: '=', args: [{ property: 'collection' }, 'sentinel-2-l2a'] },
+            { op: 'anyinteracts', args: [{ property: 'datetime' }, { interval }] },
+            { op: '<=', args: [{ property: 'eo:cloud_cover' }, maxCloud] }
+          ]
+        },
+        sortby: [{ field: 'eo:cloud_cover', direction: 'asc' }]
+      }),
+      signal: AbortSignal.any([callerSignal, AbortSignal.timeout(PC_TIMEOUT_MS)])
+    });
+    if (!response.ok) {
+      void response.body?.cancel?.().catch(() => {});
+      throw Object.assign(new Error(`Mosaic register status ${response.status}`), { status: response.status });
+    }
+    const payload = await readSmallJson(response, PC_MAX_JSON_BYTES) as { searchid?: unknown };
+    if (typeof payload.searchid !== 'string' || !PC_SEARCH_ID_RE.test(payload.searchid)) {
+      throw new Error('Invalid mosaic searchid');
+    }
+    searchId = payload.searchid;
+    if (edgeCacheKey) {
+      const put = cache!.put(
+        edgeCacheKey,
+        new Response(searchId, {
+          status: 200,
+          headers: {
+            'content-type': 'text/plain',
+            'cache-control': PC_CACHE_CONTROL
+          }
+        })
+      ).catch(() => {});
+      ctx?.waitUntil(put);
+    }
   }
-  const payload = await readSmallJson(response, PC_MAX_JSON_BYTES) as { searchid?: unknown };
-  if (typeof payload.searchid !== 'string' || !PC_SEARCH_ID_RE.test(payload.searchid)) {
-    throw new Error('Invalid mosaic searchid');
+  if (localCache && ttlMs > 0) {
+    if (!localCache.has(cacheKey) && localCache.size >= 16) {
+      const oldest = localCache.keys().next().value;
+      if (oldest !== undefined) localCache.delete(oldest);
+    }
+    localCache.set(cacheKey, { searchId, expiresAt: nowMs + ttlMs });
   }
-  storeLocalPcSearch(localCache, cacheKey, payload.searchid, nowMs + PC_TTL_MS);
-  if (cache && edgeCacheKey) {
-    const put = cache.put(
-      edgeCacheKey,
-      new Response(payload.searchid, {
-        status: 200,
-        headers: {
-          'content-type': 'text/plain; charset=utf-8',
-          'cache-control': PC_CACHE_CONTROL
-        }
-      })
-    ).catch(() => {});
-    ctx?.waitUntil(put);
-  }
-  return payload.searchid;
+  return searchId;
 }
 
 function createOpenSentinelSeasonalRule(): SatelliteRule {

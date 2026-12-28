@@ -654,6 +654,60 @@ describe('@av/tiles multi-source & seasonal router', () => {
     expect(spyCache.match).not.toHaveBeenCalled();
     expect(spyCache.put).not.toHaveBeenCalled();
     expect(registerCalls).toBe(4);
+
+    // Non-ok (500) edge-cache hit falls through cleanly to POST /mosaic/register.
+    store.set(pcCacheUrl, new Response('server error', { status: 500 }));
+    const isolate6 = createTilesWorker({ fetchImpl, cache: strictGetCache, now: () => fixedNow });
+    const res6 = await isolate6.fetch(new Request(`http://localhost:5173/v1/satellite/q1/${tile.z}/${tile.x + 5}/${tile.y}`, {
+      headers: { origin: 'http://localhost:5173' }
+    }), env, ctx);
+    await Promise.all(pending);
+    expect(res6.status).toBe(200);
+    expect(registerCalls).toBe(5);
+    expect(seenTileUrls.at(-1)).toContain('/mosaic/pcsearch05/tiles/');
+
+    // Age header clamping: Age=18000 (5 h) expires localCache after 1 h; Age=21600 skips localCache; Age=invalid keeps full 6 h.
+    let pcEdgeMatchCount = 0;
+    const countingCache = {
+      async match(req: RequestInfo | URL) {
+        if (req instanceof Request && req.url === pcCacheUrl) pcEdgeMatchCount += 1;
+        return strictGetCache.match(req);
+      },
+      put: strictGetCache.put
+    };
+
+    let ageClock = fixedNow;
+    store.set(pcCacheUrl, new Response('age18000id', { status: 200, headers: { age: '18000', 'cache-control': 'public, max-age=21600' } }));
+    const isoAge18000 = createTilesWorker({ fetchImpl, cache: countingCache, now: () => ageClock });
+    await isoAge18000.fetch(new Request(`http://localhost:5173/v1/satellite/q1/${tile.z}/${tile.x + 6}/${tile.y}`, { headers: { origin: 'http://localhost:5173' } }), env, ctx);
+    expect(pcEdgeMatchCount).toBe(1);
+    ageClock += 3_599_000;
+    await isoAge18000.fetch(new Request(`http://localhost:5173/v1/satellite/q1/${tile.z}/${tile.x + 7}/${tile.y}`, { headers: { origin: 'http://localhost:5173' } }), env, ctx);
+    expect(pcEdgeMatchCount).toBe(1); // Still served from localCache before 1 h elapses.
+    ageClock += 1_000;
+    await isoAge18000.fetch(new Request(`http://localhost:5173/v1/satellite/q1/${tile.z}/${tile.x + 8}/${tile.y}`, { headers: { origin: 'http://localhost:5173' } }), env, ctx);
+    expect(pcEdgeMatchCount).toBe(2); // Local cache expired at +1 h, re-checked edge cache.
+
+    pcEdgeMatchCount = 0;
+    ageClock = fixedNow;
+    store.set(pcCacheUrl, new Response('age21600id', { status: 200, headers: { age: '21600', 'cache-control': 'public, max-age=21600' } }));
+    const isoAge21600 = createTilesWorker({ fetchImpl, cache: countingCache, now: () => ageClock });
+    await isoAge21600.fetch(new Request(`http://localhost:5173/v1/satellite/q1/${tile.z}/${tile.x + 9}/${tile.y}`, { headers: { origin: 'http://localhost:5173' } }), env, ctx);
+    await isoAge21600.fetch(new Request(`http://localhost:5173/v1/satellite/q1/${tile.z}/${tile.x + 10}/${tile.y}`, { headers: { origin: 'http://localhost:5173' } }), env, ctx);
+    expect(pcEdgeMatchCount).toBe(2); // Age=21600 skipped localCache, so second tile checked edge cache again.
+
+    pcEdgeMatchCount = 0;
+    ageClock = fixedNow;
+    store.set(pcCacheUrl, new Response('ageinvalid1', { status: 200, headers: { age: 'invalid', 'cache-control': 'public, max-age=21600' } }));
+    const isoAgeInvalid = createTilesWorker({ fetchImpl, cache: countingCache, now: () => ageClock });
+    await isoAgeInvalid.fetch(new Request(`http://localhost:5173/v1/satellite/q1/${tile.z}/${tile.x + 11}/${tile.y}`, { headers: { origin: 'http://localhost:5173' } }), env, ctx);
+    ageClock += 21_599_000;
+    await isoAgeInvalid.fetch(new Request(`http://localhost:5173/v1/satellite/q1/${tile.z}/${tile.x + 12}/${tile.y}`, { headers: { origin: 'http://localhost:5173' } }), env, ctx);
+    expect(pcEdgeMatchCount).toBe(1); // Invalid Age fell back to full 6 h local TTL.
+    ageClock += 1_000;
+    await isoAgeInvalid.fetch(new Request(`http://localhost:5173/v1/satellite/q1/${tile.z}/${tile.x + 13}/${tile.y}`, { headers: { origin: 'http://localhost:5173' } }), env, ctx);
+    expect(pcEdgeMatchCount).toBe(2);
+    expect(registerCalls).toBe(5);
   });
 
   it('measures timeout cooldowns from timeout completion via injectable now() while keeping entry nowMs for season year', async () => {
