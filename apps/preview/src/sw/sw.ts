@@ -7,10 +7,16 @@ import { clearPackStore, openPackStore, PACK_DATABASE, type PackStore } from '..
 import { PACK_CHANNEL } from '../platform/discovery';
 import { createHeldResponder, decodedResponse, readText } from './held';
 
-declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<{ url: string; revision: string }>; __WB_ASSETS: string };
+declare const self: ServiceWorkerGlobalScope & {
+  __WB_MANIFEST: Array<{ url: string; revision: string }>;
+  __WB_ASSETS: string;
+  __WB_V2_REV?: string;
+};
 
-const SHELL = '/index.html', LAUNCH_SHELL = '/launches.html', KILL_DELAY_MS = 2_000, LAUNCH_WAIT_MS = 3_000;
-const MAX_LAUNCH_BYTES = 64 * 1024;
+const SHELL = '/index.html', LAUNCH_SHELL = '/launches.html', V2_SHELL = '/v2/index.html', V2_MANIFEST = '/v2/manifest.webmanifest';
+const V2_PREFIX = 'av-v2-', V2_REV = self.__WB_V2_REV ?? '', V2_CACHE = V2_REV ? V2_PREFIX + V2_REV : '';
+const NO_STORE: RequestInit = { cache: 'no-store' };
+const KILL_DELAY_MS = 2_000, LAUNCH_WAIT_MS = 3_000, MAX_LAUNCH_BYTES = 64 * 1024;
 setCacheNameDetails(SHELL_CACHE_PARTS);
 precache([...self.__WB_MANIFEST, ...(self.__WB_ASSETS ? self.__WB_ASSETS.split(' ').map(file => ({ url: file[0] === '/' ? file : `/assets/${file}`, revision: null })) : [])]);
 
@@ -21,9 +27,66 @@ const channel = new BroadcastChannel(PACK_CHANNEL);
 const held = createHeldResponder({ store: open, caches, channel, fetch });
 channel.onmessage = held.refresh;
 
+const allWindows = () => self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+const dropCaches = (match: (name: string) => boolean) =>
+  caches.keys().then(names => Promise.all(names.map(name => match(name) && caches.delete(name))));
+const isV2Nav = (p: string) => p === '/v2' || p === '/v2/' || p === V2_SHELL;
+const isV2Url = (u: string) => u === V2_SHELL || u === V2_MANIFEST || (u.startsWith('/assets/') && !u.includes('..'));
+const matchV2 = (path: string) => caches.match(path, { cacheName: V2_CACHE }).catch(() => undefined);
+
+let v2Sync: Promise<void> | undefined, v2Abort: AbortController | undefined;
+function syncV2(strict = false): Promise<void> {
+  return v2Sync ??= (async () => {
+    const abort = v2Abort = new AbortController();
+    const { signal } = abort;
+    let opened = false;
+    try {
+      if (off || await matchV2(V2_SHELL)) return;
+      const manifestRes = await fetch('/v2/precache.json', { ...NO_STORE, signal });
+      if (manifestRes.status !== 200) throw 0;
+      const body = await manifestRes.json() as { revision?: unknown; urls?: unknown };
+      if (body.revision !== V2_REV || !Array.isArray(body.urls) || !body.urls.includes(V2_SHELL)
+        || !body.urls.every((u): u is string => typeof u === 'string' && isV2Url(u))) throw 0;
+      const cache = await caches.open(V2_CACHE);
+      opened = true;
+      const put = async (url: string) => {
+        const r = await fetch(url, url[1] === 'a' ? { signal } : { ...NO_STORE, signal });
+        if (r.status !== 200 || off) throw 0;
+        if (r.redirected) {
+          const dest = new URL(r.url);
+          if (dest.origin !== self.location.origin || (url === V2_SHELL ? !isV2Nav(dest.pathname) : dest.pathname !== url)) throw 0;
+        }
+        await cache.put(url, r.redirected ? new Response(r.body, r) : r);
+      };
+      const rest = body.urls.filter(u => u !== V2_SHELL && !getCacheKeyForURL(u));
+      const settled = await Promise.allSettled(rest.map(u => put(u).catch(err => { abort.abort(); throw err; })));
+      if (off || settled.some(result => result.status === 'rejected')) throw 0;
+      await put(V2_SHELL);
+      if (off) throw 0;
+    } catch (error) {
+      abort.abort();
+      if (opened) await caches.delete(V2_CACHE).catch(() => {});
+      if (strict) throw error;
+    } finally {
+      if (v2Abort === abort) v2Abort = undefined;
+      v2Sync = undefined;
+    }
+  })();
+}
+
+self.addEventListener('install', event => {
+  if (!V2_CACHE) return;
+  event.waitUntil(Promise.all([allWindows(), caches.keys()])
+    .then(([windows, names]) => (names.some(n => n.startsWith(V2_PREFIX)) || windows.some(w => w.url && isV2Nav(new URL(w.url).pathname))) ? syncV2(true) : undefined));
+});
+
 self.addEventListener('activate', event => {
   // Claiming lets the page that installed the worker download packs without a reload.
-  event.waitUntil(Promise.all([self.clients.claim(), self.registration.navigationPreload?.disable().catch(() => {})]));
+  event.waitUntil(Promise.all([
+    self.clients.claim(),
+    self.registration.navigationPreload?.disable().catch(() => {}),
+    dropCaches(name => name.startsWith(V2_PREFIX) && name !== V2_CACHE)
+  ]));
 });
 
 // A pack holder's or the installed app's page asks a waiting worker to take over at startup or while hidden (worker-control.ts), then reloads into the new shell.
@@ -31,7 +94,7 @@ self.addEventListener('activate', event => {
 self.addEventListener('message', event => {
   if (event.data !== 'skip-waiting') return;
   const sender = (event.source as Client | null)?.id;
-  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+  event.waitUntil(allWindows()
     .then(windows => windows.every(client => client.id === sender || client.visibilityState === 'hidden') ? self.skipWaiting() : event.ports[0]?.postMessage(false)));
 });
 
@@ -46,10 +109,12 @@ async function killSwitch(): Promise<void> {
   // Keep the navigation alive through startup. Chromium can stall a takeover during the first asset requests.
   const committed = new Promise<void>(resolve => setTimeout(resolve, KILL_DELAY_MS));
   try {
-    const body = await (await fetch('/sw-off.json', { cache: 'no-store' })).json() as { off?: unknown };
+    const body = await (await fetch('/sw-off.json', NO_STORE)).json() as { off?: unknown };
     await committed;
     if (body.off !== true) return;
     off = true;
+    v2Abort?.abort();
+    await v2Sync?.catch(() => {});
     // Emptied rather than only deleted: a page that holds the database open blocks its deletion. A database that will not open still leaves the caches and the registration to go.
     try {
       const db = await open();
@@ -58,7 +123,7 @@ async function killSwitch(): Promise<void> {
       db.close(); store = undefined;
       indexedDB.deleteDatabase(PACK_DATABASE);
     } catch { /* the caches still go */ }
-    for (const name of await caches.keys()) if (name.startsWith('av-')) await caches.delete(name);
+    await dropCaches(name => name.startsWith('av-'));
     // Not awaited: the browser runs it after the update check it holds back while this event is open.
     void self.registration.unregister();
   } catch { return committed; }
@@ -115,14 +180,20 @@ self.addEventListener('fetch', event => {
   }
   if (request.mode === 'navigate') {
     const launch = /^\/launches(?:\/(?:[\da-z-]+|(?:@|%40)-?\d+(?:\.\d+)?(?:,|%2c)-?\d+(?:\.\d+)?))?\/?$/i.test(url.pathname);
-    if (!launch && url.pathname !== '/' && url.pathname !== SHELL) {
+    const v2 = isV2Nav(url.pathname) && (V2_CACHE || getCacheKeyForURL(V2_SHELL));
+    if (!launch && !v2 && url.pathname !== '/' && url.pathname !== SHELL) {
       event.waitUntil(killSwitch());
       return;
     }
-    const page = launch ? launchPage(request) : shell(request);
+    let sync: Promise<void> | undefined;
+    const page = launch ? launchPage(request)
+      : v2 ? (V2_CACHE ? matchV2(V2_SHELL).then(hit => hit ?? (sync = syncV2(), fetch(request))) : shell(request, V2_SHELL))
+      : shell(request);
     event.respondWith(page);
-    event.waitUntil(page.then(killSwitch, killSwitch));
+    event.waitUntil(page.then(killSwitch, killSwitch).then(() => sync));
   } else if (getCacheKeyForURL(url.pathname)) {
     event.respondWith(shell(request, url.pathname));
+  } else if (V2_CACHE && (url.pathname.startsWith('/assets/') || url.pathname === V2_MANIFEST)) {
+    event.respondWith(matchV2(url.pathname + url.search).then(hit => hit ?? fetch(request)));
   }
 });

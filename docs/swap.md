@@ -29,9 +29,11 @@ and knip cover the whole repository, so their errors in v2 stop a deploy.
 ## Home screen
 
 v2 installs from `/v2/` as a separate app, `Windmark v2`, and v1 stays
-installed. It needs a connection: the service worker belongs to the app at `/`.
-Chrome does not offer the installation where v1 is installed, but its menu has
-it. On an iPhone each icon has its own storage and does not share saved places.
+installed. The service worker at `/` serves `/v2/` offline too, caching v2's
+manifest, page, and chunks on first visit to `/v2/` while keeping v1's initial
+precache v1-only. Chrome does not offer the installation where v1 is installed,
+but its menu has it. On an iPhone each icon has its own storage and does not
+share saved places.
 
 ## Comparing
 
@@ -135,7 +137,7 @@ site asks a local one.
       ([#1583](https://github.com/avlayers/av-layers/issues/1583)).
 - [ ] Serve the [gaps](../packages/feed/src/gaps.ts) that v2 must not have on its
       first day.
-- [ ] Let the service worker answer `/v2/` offline, for apps installed from
+- [x] Let the service worker answer `/v2/` offline, for apps installed from
       there ([#1667](https://github.com/avlayers/av-layers/issues/1667)).
 - [ ] Choose the name of the installed app and of link previews. The manifest and
       the preview image say `AV Layers`, v2 says `Windmark`.
