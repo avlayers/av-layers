@@ -191,7 +191,6 @@ define({
   day: day => setDay(Number(day)),
   'day-by': by => setDay(clamp(dayOf(S.t) + Number(by), 0, DAYS - 1)),
   now() {
-    const now = nowT();
-    S.t = dayOf(now) * 24 + heldToDay(Math.floor(hourOf(now)));
+    S.t = wholeHour(Math.floor(nowT()));
   }
 });
