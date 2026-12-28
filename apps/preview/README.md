@@ -12,7 +12,7 @@ AV_API_BASE=http://127.0.0.1:8787 pnpm --filter @av/preview dev  # with another 
 `VITE_AIRSPACE` names the [airspace release](src/features/airspace/README.md),
 `VITE_SATELLITE_TILES` the [imagery Worker](../tiles/README.md). A build without them
 leaves out the switches. The dev server runs the imagery Worker at `/tiles/`. Set
-`VITE_OFFLINE_FIXTURE=true` to serve the synthetic forecast yourself.
+`VITE_OFFLINE_FIXTURE=true` when the API serves the synthetic forecast; `pnpm dev` does.
 
 The build targets Safari 17.4, Chrome 116 and Firefox 124.
 [Preview performance](../../docs/preview-performance.md) owns the size and speed

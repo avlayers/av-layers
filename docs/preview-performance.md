@@ -37,9 +37,9 @@ prepared, uploaded, painted and presented:
 - `av:route-edit` pairs with the later stages of the same `selection`. `checked` or
   `incomplete` ends it.
 
-A dev build with `?benchObserver` also times the
-[stages of a wind load](research/native-wind.md). [Wind before Auto](research/auto-pans.md) is a
-trial that such a run settled.
+A dev build with `?benchObserver` also times the stages of a wind load.
+[Span order](research/native-wind.md) and [wind before Auto](research/auto-pans.md) are
+trials that such runs settled.
 
 ## Offline packs
 

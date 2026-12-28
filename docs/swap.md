@@ -65,7 +65,7 @@ has the same links on a phone and a desktop, and the steps for each question of 
 | List of launches | A page of its own | Beside a wide map, closed at first |
 | Search without text | Saved, nearest and recent places | Saved places and the nearest launches |
 | Comparing models | Days, in the Windgram: climb, top, wind, hazards | One day: hours, top of the lift, gusts |
-| Keys | | N now, L layers, C all pages of a launch, M next model, S vertical velocity, 3 the 3D view |
+| Keys | N convergence lines, L lift, C Convergence, M list of models, S ascent only, 3 three days | N now, L layers, C all pages of a launch, M next model, S vertical velocity, 3 the 3D view |
 | `driver=1` in a link | Ignored | Opens the pickup page |
 | Browser translation | On | Off, because it replaces text that the app updates |
 

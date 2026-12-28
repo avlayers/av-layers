@@ -1,7 +1,8 @@
 # Preview design system
 
-The styles, state and structure of v1. `pnpm lint` checks most rules, and
-`pnpm preview:screens` compares every screen with `main` and measures touch targets.
+The styles, state and structure of v1. `pnpm lint` checks colours, state classes,
+breakpoints and `innerHTML`. `pnpm preview:screens` compares the map page with `main` and
+measures its touch targets.
 [Pilot workflows](../../docs/pilots.md) says who the app serves,
 [AGENTS.md](../../AGENTS.md#ui-text) how its text reads.
 
@@ -18,17 +19,15 @@ The styles, state and structure of v1. `pnpm lint` checks most rules, and
 | `shell` | Where each view sits and how much room it gets, and the shell's own controls |
 | `utilities` | Single-purpose classes such as `.glass` and `.sr-only` |
 
-A later layer wins whatever the specificity, which stays at `0,2,0` or below. A view
-keeps its styles beside it and wraps them in its layer. The shell positions a view and
-leaves its look alone.
+A later layer wins whatever the specificity; aim for `0,2,0` or below. A view keeps its
+styles beside it and wraps them in its layer. The shell positions a view and leaves its
+look alone.
 
 ## Tokens
 
-Colours, sizes, stacking and durations come from tokens. The dark theme overrides
-colours only.
-
-Every token has a reader. Add one when a second rule needs the value, name it by role
-(`warn`), and give a colour its dark value in the same change.
+Colours come from tokens, and so does any other value that two rules share. A lone value
+stays in its rule. Name a token by role (`warn`), and give a colour its dark value in the
+same change. The dark theme overrides colours only.
 
 Colours of data, such as lift ramps and barb speeds, stay in their records. A view
 passes them on as `--swatch-bg` and `--swatch-ink`.
@@ -81,10 +80,11 @@ TSX callers share more than the class.
 
 ## Popovers and dismissal
 
-One stack holds everything open. Escape or a press outside closes the top popover and
-returns focus, and opening one closes the others outside it. `data-dismiss` closes the
-popover around a control. Anything that is no `<details>` joins with `register(el, close)`;
-a sheet passes `modal`, so the press that closes it leaves the map alone.
+One stack holds everything open. Escape closes the top one and returns focus. A press
+outside closes the top popover and every sheet it misses. Opening a popover closes the
+others outside it. `data-dismiss` closes the popover around a control. Anything that is
+no `<details>` joins with `register(el, close)`; a sheet passes `modal`, so the press
+that closes it leaves the map alone.
 
 Stacking follows the `--av-z-*` ladder. Chrome keeps clear of the right column with
 `--rail-inset` and `--rail-clearance`, and of the dock with `--dock-clearance`.
@@ -96,4 +96,4 @@ Stacking follows the `--av-z-*` ladder. Chrome keeps clear of the right column w
   calls `PreviewCommands`.
 - Closing the popover of a choice belongs to the dismiss stack.
 - The Clock, the map readouts, the route editor and the 3D view stay imperative, because
-  they draw every frame. ESLint lists the few that may set `innerHTML`.
+  they draw every frame while they move. ESLint lists the few that may set `innerHTML`.

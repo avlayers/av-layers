@@ -24,8 +24,8 @@ the same commands.
 Data come from the [feed](../../packages/feed/README.md) as readings: ready, loading
 or blank. [`@av/pilot`](../../packages/pilot/README.md) turns them into calls.
 
-The launches in view and their calls load first. Panes and full pages load on first
-use, the rest after the first draw.
+The launches in view and their calls load first, and the land waits for them. Panes and
+pages load on first use, or before it once the app is idle.
 
 A folder imports only from the layers below it, which lint checks.
 
@@ -36,10 +36,11 @@ Stylesheets give them the colours, lines and fonts of
 [`@av/tokens`](../../packages/tokens/README.md), and canvases read the same tokens in
 TypeScript. Text from users, links or servers goes through `escapeText`.
 
-An icon has no word beside it. `Sign`, `IconButton` and `Fab` of
-[`@av/ui`](../../packages/ui/README.md) take the word for a tap or a long press, the
-mouse and screen readers. Words that stay are names, units, whole pages of text, and
-what people without the app read: the shared picture and the pickup page.
+An icon has no word beside it, except on the first visits and with **Icon labels**
+on. `Sign`, `IconButton` and `Fab` of [`@av/ui`](../../packages/ui/README.md) take
+the word for a tap or a long press, the mouse and screen readers. Words that stay are
+names, units, whole pages of text, and what people without the app read: the shared
+picture and the pickup page.
 
 ## Tests
 
@@ -66,8 +67,9 @@ value that looks fine, a lost place, a link that opens something else.
    least the one that opens it. Any other command loads every part first.
 4. Optional for a pane: `provideBars` for its hours on the time bar, and `tool` for
    its drawings and gestures on the map.
-5. Add its screens, and to the journeys the question that it answers. The tests fail
-   for a pane or a page without them.
+5. Add its screens to `SCREENS`, which the tests and `pnpm smoke:screens` open, and the
+   question that it answers to `JOURNEYS`. The tests fail for a pane or a page without a
+   question.
 
 ## Add a map layer
 
