@@ -1,11 +1,11 @@
-import { sha256Hex, type ManifestV5, type StoredModelPointer } from '@av/contracts';
+import { hexSlice, sha256Hex, type ManifestV5, type StoredModelPointer } from '@av/contracts';
 import { renderedFrames } from '@av/contracts/publication';
 import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES } from '@av/contracts/wind-data';
 import { SERIES_INDEX_JSON_TOKENS, SERIES_INDEX_LIMIT, seriesPlaneBytes, seriesPrefix, transposeSeriesWindow, windSeriesSchema, type WindSeries } from '@av/contracts/wind-series';
 import { ensureLive } from './http';
 import { fail, Problem } from './problem';
 import { binaryRead, ByteCache, ISOLATE_CACHE_BUDGETS, countCacheHit, getR2Object, mapBounded, parseBoundedJson, perBucket, readObjectBytes, readVerifiedRange, type WaitContext } from './resources';
-import { hexSlice, verified } from './wind-data';
+import { verified } from './wind-data';
 
 type Entry = StoredModelPointer['retained'][number];
 interface Copy { index: WindSeries; kinds: Map<string, WindSeries['kinds'][number]> }

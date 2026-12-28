@@ -50,6 +50,7 @@ type Env = {
     AV_PROBE_ENV?: string;
     AV_AIRSPACE_URL?: string;
     AV_ROUTE_SERIES?: string;
+    AV_ROUTE_WEATHER?: string;
   };
 };
 
@@ -484,7 +485,9 @@ get(
   ROUTES.routeEstimate,
   async (c, url) => {
     const { manifest: m, entry } = await pinnedBuild(c);
-    const answer = await serveRouteEstimate(c.req.raw, c.env.BUCKET, c.executionCtx, m, entry, url, c.env.AV_AIRSPACE_URL, c.env.AV_ROUTE_SERIES?.split(',').includes(m.model));
+    const answer = await serveRouteEstimate(c.req.raw, c.env.BUCKET, c.executionCtx, m, entry, url, c.env.AV_AIRSPACE_URL, {
+      series: c.env.AV_ROUTE_SERIES?.split(',').includes(m.model), weather: c.env.AV_ROUTE_WEATHER?.split(',').includes(m.model)
+    });
     // Only the Worker cache key includes the airspace release.
     answer.headers.set('cache-control', 'no-store');
     return answer;
@@ -561,6 +564,7 @@ return {
         if (metrics.airspaceMs !== undefined) timing.push(`airspace;dur=${metrics.airspaceMs.toFixed(2)}`);
         if (metrics.solveMs !== undefined) timing.push(`solve;dur=${metrics.solveMs.toFixed(2)}`);
         if (metrics.seriesSelections) timing.push('series');
+        if (metrics.routeWeather) timing.push('route-weather');
       }
       result.headers.set('server-timing', timing.join(', '));
       for (const [name, value] of Object.entries({

@@ -65,18 +65,21 @@ it('counts what cleanup counts: a pointer row without its manifest is unreferenc
   store.set(`series/v1/gfs/${STALLED}/fine/0.bin`, new Uint8Array(9));
   store.set(`launches/v1/gfs/${OLD}.bin`, new Uint8Array(5));
   store.set(`xc/v1/gfs/${OLD}.bin`, new Uint8Array(6));
+  store.set(`route-weather/v1/gfs/${STALLED}/0.bin`, new Uint8Array(7));
   store.modified.set(`builds/gfs/${OLD}/manifest.json`, new Date('2026-12-01T01:00:00Z'));
   const none = await storageReport(store, 'gfs', NOW);
   expect(none).toMatchObject({
     latestBuildId: null, cleanupBlocked: 'no pointer', builds: { cleanupEligible: { objects: 0 } },
     series: { kept: [], removable: { builds: 0, objects: 0, bytes: 0, unindexed: 0 }, unreferenced: { builds: 2, objects: 2, bytes: 11, unindexed: 1 }, unknownSizes: 0 },
     launches: { objects: 1, bytes: 5 },
-    xc: { objects: 1, bytes: 6 }
+    xc: { objects: 1, bytes: 6 },
+    routeWeather: { objects: 1, bytes: 7 }
   });
   expect(storageSummary(none)).toContain('| Launch files | 1 | 0.00 |');
   expect(storageSummary(none)).toContain('| XC files | 1 | 0.00 |');
   expect(storageSummary(none)).toContain('Cleanup deletes nothing: no pointer.');
   expect(storageSummary(none)).toContain('| Unreferenced series copies (2 copies, 1 unfinished) | 2 | 0.00 |');
+  expect(storageSummary(none)).toContain('| Route weather | 1 | 0.00 |');
   store.set('catalog/gfs/latest.json', new TextEncoder().encode(JSON.stringify({ version: 1, model: 'gfs', latestBuildId: LATEST, retained: [LATEST, OLD].map(buildId =>
     ({ buildId, manifestKey: `builds/gfs/${buildId}/manifest.json`, cycle: '2026-12-01T00:00:00.000Z', expiresAt: buildId === OLD ? '2026-12-03T00:00:00.000Z' : '2026-12-08T00:00:00.000Z' })) })));
   store.set(`builds/gfs/${LATEST}/manifest.json`, new Uint8Array(2));
@@ -149,7 +152,8 @@ it('reports an empty bucket cleanly with no unreferenced series bucket', async (
     series: { kept: [], removable: { builds: 0, objects: 0, bytes: 0, unindexed: 0 }, unknownSizes: 0 },
     launches: { objects: 0, bytes: 0, unknownSizes: 0 },
     history: { objects: 0, bytes: 0, runs: 0, unknownSizes: 0 },
-    xc: { objects: 0, bytes: 0, unknownSizes: 0 }
+    xc: { objects: 0, bytes: 0, unknownSizes: 0 },
+    routeWeather: { objects: 0, bytes: 0, unknownSizes: 0 }
   });
   expect(storageSummary(report)).not.toContain('Unreferenced series copies');
 });

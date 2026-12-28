@@ -8,6 +8,8 @@ import {
   overviewStrides, toBytePlanes, WIND_FINE_CELL_BYTES, WIND_OVERVIEW_MODES, windLayout, windOverviewLayout
 } from '@av/contracts/wind-data';
 import { decodeXcKm, XC_OVERVIEW_ZOOM, XC_POLARS, xcFileKey } from '@av/contracts/xc-file';
+import { routeWeatherPrefix } from '@av/contracts/route-weather';
+import { inFlightAllocationBytes, reserveOptionalAllocation } from '../src/resources';
 import { airspaceTilesAround } from '@av/xc';
 import { fetchRouteEstimate, fetchXcTile } from '@av/client/xc';
 import type { PinnedBuild } from '@av/client';
@@ -274,6 +276,78 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
     expect(xcOffsets).toHaveLength(2);
     expect(xcOffsets[0]).toBe(0);
     expect(xcOffsets[1]).toBeGreaterThan(0);
+  });
+
+  it('serves the same canonical answers from published route inputs, including pruning and pressure', async () => {
+    const { f } = makeFixtureWithMapData();
+    const storePath = '../../../tests/memory-storage.js', publishPath = '../../../scripts/xc-file.js';
+    type CopyStore = { set(key: string, value: Uint8Array): void; objects: Map<string, { bytes: Uint8Array; metadata?: Record<string, string> }> };
+    const { MemoryStorage } = await import(storePath) as { MemoryStorage: new () => CopyStore };
+    const { writeXcFile } = await import(publishPath) as {
+      writeXcFile(store: CopyStore, model: string, options: { airspaceDir: string }): Promise<{ routeWeather?: { objects: number } }>
+    };
+    const store = new MemoryStorage();
+    for (const [key, bytes] of f.objects) store.set(key, bytes);
+    const model = f.manifest.model, prefix = routeWeatherPrefix(model, f.buildId);
+    const bucket = estimateBucket(f);
+    const read = (weather: string, storage = bucket) => fetchApi(f.app, `/v1/models/${model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`,
+      workerEnv(storage, { AV_RESPONSE_CACHE: 'off', AV_ROUTE_WEATHER: weather }));
+    const baseline = await read('off');
+    expect(baseline.status).toBe(200);
+    const expected = await baseline.text();
+    expect(await (await read(model)).text()).toBe(expected);
+    const publication = await writeXcFile(store, model, { airspaceDir: '' });
+    expect(publication.routeWeather?.objects).toBe(2);
+    for (const [key, obj] of store.objects) if (key.startsWith(prefix + '/')) {
+      f.objects.set(key, obj.bytes);
+      f.shardSha.set(key, obj.metadata!.sha256!);
+    }
+    const before = await read(model);
+    expect(before.headers.get('server-timing')).not.toContain('route-weather');
+    expect(await before.text()).toBe(expected);
+    vi.setSystemTime(NOW + 61_000);
+    const fast = await read(model);
+    expect(await fast.text()).toBe(expected);
+    expect(fast.headers.get('server-timing')).toContain('route-weather');
+    expect(Number(fast.headers.get('x-av-r2-reads'))).toBeLessThan(Number(baseline.headers.get('x-av-r2-reads')) / 2);
+    expect(inFlightAllocationBytes()).toBe(0);
+    const release = reserveOptionalAllocation(8 * 1024 * 1024)!;
+    try {
+      const fallback = await read(model);
+      expect(fallback.headers.get('server-timing')).not.toContain('route-weather');
+      expect(await fallback.text()).toBe(expected);
+    } finally { release(); }
+
+    // The first missing range must not mask a concurrent publication error.
+    let ranges = 0;
+    const mixed = await read(model, { ...bucket, async get(key, options) {
+      if (!key.startsWith(prefix + '/') || !options?.range) return bucket.get(key, options);
+      if (++ranges === 1) return null;
+      await new Promise(resolve => setTimeout(resolve, 5));
+      return { ...(await bucket.get(key, options))!, customMetadata: { sha256: 'wrong' } };
+    } });
+    expect(ranges).toBeGreaterThan(1);
+    expect(mixed.status).toBe(503);
+    expect(await mixed.json()).toMatchObject({ title: 'publication-invalid' });
+
+    for (const name of ['0.bin', 'index.bin']) {
+      const key = `${prefix}/${name}`, original = f.objects.get(key)!;
+      const bad = new Uint8Array(original);
+      bad[0] = bad[0]! ^ 1;
+      f.objects.set(key, bad);
+      const invalid = await read(model, estimateBucket(f));
+      expect(invalid.status).toBe(503);
+      expect(invalid.headers.get('cache-control')).toContain('no-store');
+      expect(await invalid.json()).toMatchObject({ title: 'publication-invalid' });
+      f.objects.delete(key);
+      const pruning = estimateBucket(f);
+      const pruned = await read(model, pruning);
+      expect(pruned.headers.get('server-timing')).not.toContain('route-weather');
+      expect(await pruned.text()).toBe(expected);
+      f.objects.set(key, original);
+      expect((await read(model, pruning)).headers.get('server-timing')).not.toContain('route-weather');
+      expect(inFlightAllocationBytes()).toBe(0);
+    }
   });
 
   it('shares verified hours, matches the original ordered tasks and falls back on a pruned copy', async () => {

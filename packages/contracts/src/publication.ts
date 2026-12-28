@@ -7,7 +7,7 @@ import { CELL_BYTES, PAGED_SPARSE_ROOT_LIMIT, SAMPLE_BLOCK_SIZE, MAX_SAMPLE_VALU
 import { MAX_JSON_CONTAINER_ENTRIES } from './json.js';
 import { frameSchema, hasLatestBuild, key, mapDataReferenceSchema, modelIdSchema, pointerFields, retainedBuildSchema, rollbackFields, sha256, timestamp } from './publication-fields.js';
 
-export { buildIdSchema, frameSchema, modelIdSchema, type ModelId } from './publication-fields.js';
+export { buildIdSchema, frameSchema, modelIdSchema, timestamp as timestampSchema, type ModelId } from './publication-fields.js';
 export * from './publication-storage.js';
 
 export const descriptorSchema = z.object({

@@ -72,6 +72,7 @@ export interface RequestMetrics {
   latticeMs?: number;
   solveMs?: number;
   seriesSelections?: number;
+  routeWeather?: boolean;
   responseCache?: 'hit' | 'miss' | 'bypass';
   /** Cache API lookups that outlasted `CACHE_MATCH_TIMEOUT_MS` and were read as misses. */
   cacheMatchTimeouts?: number;

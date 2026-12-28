@@ -16,7 +16,7 @@ export const WIND_OVERVIEW_CELLS = WIND_OVERVIEW_TILE_SIZE ** 2;
 /** One mode of one overview tile: int16 u plane, int16 v plane, uint8 status plane. */
 export const WIND_OVERVIEW_CHUNK_BYTES = WIND_OVERVIEW_CELLS * 5;
 /** Stored overview wind = round(m/s × WIND_SPEED_SCALE), as int16. Covers ±327.67 m/s. */
-const WIND_SPEED_SCALE = 100;
+export const WIND_SPEED_SCALE = 100;
 export const WIND_CHUNK_LIMIT = 256 * 1024;
 export const WIND_INDEX_ENTRIES = 512;
 /** One chunk-span request: at most this many tiles of one index page and this many bytes. */
