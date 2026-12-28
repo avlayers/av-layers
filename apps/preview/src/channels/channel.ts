@@ -1,6 +1,7 @@
 import type { DisplayUnits } from '@av/client';
 import type { SatelliteChoice, SatelliteTileMode } from '../features/map/basemap';
 import type { PreviewIntent } from '../stores/app-store';
+import type { MapTheme } from '../themes/registry';
 
 /** Display state the map channels draw from: the matching fields of the preview intent. */
 export type ChannelView = Omit<Pick<PreviewIntent,
@@ -9,6 +10,8 @@ export type ChannelView = Omit<Pick<PreviewIntent,
   | 'windVisible' | 'windStyle' | 'windPaused'>, 'units'>
   & {
     readonly units: DisplayUnits;
+    /** Raw preference theme for `opacityChoices` when Satellite overrides `theme` to `'slate'`. */
+    readonly opacityTheme?: MapTheme;
     /** Unset means on. */
     readonly sitesVisible?: boolean;
     readonly satelliteVisible?: boolean;
