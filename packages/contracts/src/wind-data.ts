@@ -22,10 +22,10 @@ export const WIND_INDEX_ENTRIES = 512;
 /** One chunk-span request: at most this many tiles of one index page and this many bytes. */
 export const WIND_SPAN_MAX_TILES = 64, WIND_SPAN_MAX_BYTES = 1024 * 1024;
 /**
- * One frame-pack request (`data/{frame}/pack?spans=`): at most this many spans of one frame and this many bytes in all.
+ * Shared frame and series pack limits on spans, response bytes and decoded query value length.
  * The API holds a response's bytes four times over against 16 MiB an isolate, so a pack stays small enough for a dozen at once.
  */
-export const WIND_PACK_MAX_SPANS = 32, WIND_PACK_MAX_BYTES = 512 * 1024;
+export const WIND_PACK_MAX_SPANS = 32, WIND_PACK_MAX_BYTES = 512 * 1024, WIND_PACK_MAX_QUERY_CHARS = 2048;
 export const WIND_ROOT_LIMIT = 1024 * 1024;
 export const WIND_FRAME_LIMIT = 32 * 1024;
 export const WIND_FRAME_MAX_PAGES = 128;
