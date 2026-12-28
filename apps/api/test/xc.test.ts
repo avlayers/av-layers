@@ -196,12 +196,12 @@ async function publishRoutes(f: ReturnType<typeof makeFixtureWithMapData>['f']) 
   type CopyStore = { set(key: string, value: Uint8Array): void; objects: Map<string, { bytes: Uint8Array; metadata?: Record<string, string> }> };
   const { MemoryStorage } = await import(storePath) as { MemoryStorage: new () => CopyStore };
   const { writeXcFile } = await import(publishPath) as {
-    writeXcFile(store: CopyStore, model: string, options: { airspaceDir: string }): Promise<{ routeWeather?: { objects: number } }>
+    writeXcFile(store: CopyStore, model: string, options: { allowNoAirspace: boolean }): Promise<{ routeWeather?: { objects: number } }>
   };
   const store = new MemoryStorage();
   for (const [key, bytes] of f.objects) store.set(key, bytes);
   const model = f.manifest.model, prefix = routeWeatherPrefix(model, f.buildId);
-  const publication = await writeXcFile(store, model, { airspaceDir: '' });
+  const publication = await writeXcFile(store, model, { allowNoAirspace: true });
   expect(publication.routeWeather?.objects).toBeGreaterThan(1);
   for (const [key, obj] of store.objects) if (key.startsWith(prefix + '/')) {
     f.objects.set(key, obj.bytes);
@@ -691,6 +691,121 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect(outsideCtr.status).toBe(200);
       const outsideBody = await outsideCtr.json() as { routes: unknown[] };
       expect(outsideBody.routes.length).toBeGreaterThan(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('never caches airspace-blind responses on 404/500/corrupt fetches and hashes full normalized AV_AIRSPACE_URL into cache keys', async () => {
+    const { f } = makeFixtureWithMapData();
+    const bucket = estimateBucket(f);
+    const pushV = (out: number[], v: number) => { let n = v >>> 0; while (n >= 0x80) { out.push((n & 0x7f) | 0x80); n >>>= 7; } out.push(n); };
+    const wrapMsg = (tag: number, body: readonly number[]) => { const o: number[] = []; pushV(o, tag); pushV(o, body.length); o.push(...body); return o; };
+    const encS = (s: string) => [...new TextEncoder().encode(s)];
+    const zz = (n: number) => ((n << 1) ^ (n >> 31)) >>> 0;
+    const prohTiles = airspaceTilesAround(9, 0, 40_000);
+    const makeProhibitedPbf = (tx: number, ty: number) => {
+      const pt = (lat: number, lon: number) => {
+        const sin = Math.sin((lat * Math.PI) / 180);
+        return [
+          Math.round((((lon + 180) / 360) * 128 - tx) * 8192),
+          Math.round(((0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * 128 - ty) * 8192)
+        ] as const;
+      };
+      const [x0, y0] = pt(9.25, -0.25), [x1, y1] = pt(8.75, 0.25);
+      const geom: number[] = [];
+      pushV(geom, 9); pushV(geom, zz(x0)); pushV(geom, zz(y0));
+      pushV(geom, 26); pushV(geom, zz(x1 - x0)); pushV(geom, 0); pushV(geom, 0); pushV(geom, zz(y1 - y0)); pushV(geom, zz(x0 - x1)); pushV(geom, 0);
+      pushV(geom, 15);
+      const feat = [...wrapMsg(18, [0, 0, 1, 1, 2, 2, 3, 3, 4, 4]), 24, 3, ...wrapMsg(34, geom)];
+      const layer = [
+        120, 2, ...wrapMsg(10, encS('area')), 40, 128, 64,
+        ...['k', 'c', 'n', 'f', 't'].flatMap(k => wrapMsg(26, encS(k))),
+        ...['nogo', 'P', 'TEST PROHIBITED ZONE', '0 ft GND', 'UNL'].flatMap(v => wrapMsg(34, wrapMsg(10, encS(v)))),
+        ...wrapMsg(18, feat)
+      ];
+      return Uint8Array.from(wrapMsg(26, layer));
+    };
+
+    const origFetch = globalThis.fetch;
+    const cache = new MemoryCache();
+    vi.stubGlobal('caches', { default: cache });
+    const modes = new Map<string, '404-index' | '500-tile' | 'corrupt-tile' | 'prohibited' | 'clear'>([
+      ['https://origin-a.test/airspace/shared-tag', '404-index'],
+      ['https://origin-b.test/airspace/shared-tag', '500-tile'],
+      ['https://origin-a.test/staging/shared-tag', 'corrupt-tile'],
+      ['https://origin-clear.test/airspace/shared-tag', 'clear']
+    ]);
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const u = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      for (const [base, mode] of modes) {
+        if (u === `${base}/tiles.json`) {
+          if (mode === '404-index') return new Response(null, { status: 404 });
+          if (mode === 'clear') return new Response(JSON.stringify([1]));
+          return new Response(JSON.stringify(prohTiles.map(t => t.key)));
+        }
+        const m = new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/7/(\\d+)/(\\d+)\\.pbf$`).exec(u);
+        if (m) {
+          if (mode === '500-tile') return new Response(null, { status: 500 });
+          if (mode === 'corrupt-tile') return new Response(Uint8Array.of(0xff, 0xff, 0xff));
+          return new Response(makeProhibitedPbf(Number(m[1]), Number(m[2])));
+        }
+      }
+      return origFetch(input, init);
+    });
+    try {
+      const path = `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`;
+      const call = (airspaceUrl: string) => fetchApi(f.app, path, workerEnv(bucket, {
+        NUMERIC_RATE_LIMITER: limiter(), SAMPLE_RATE_LIMITER: limiter(), AV_AIRSPACE_URL: airspaceUrl
+      }));
+
+      // Request 1 fails with 404 tiles.json, 500 tile, corrupt tile bytes, and slash-only URL: all must return uncached 503 and never poison Cache API.
+      for (const base of [
+        'https://origin-a.test/airspace/shared-tag',
+        'https://origin-b.test/airspace/shared-tag',
+        'https://origin-a.test/staging/shared-tag',
+        '///'
+      ]) {
+        const failed = await call(base);
+        expect(failed.status, base).toBe(503);
+        expect(failed.headers.get('cache-control')).toBe('no-store');
+        expect(failed.headers.get('retry-after')).toBe('1');
+        expect(await failed.json()).toMatchObject({ title: 'airspace-unavailable' });
+      }
+      expect(cache.puts).toBe(0);
+
+      // Request 2 after airspace recovers with a PROHIBITED polygon: must block the route (no stale cache entry).
+      for (const base of [
+        'https://origin-a.test/airspace/shared-tag',
+        'https://origin-b.test/airspace/shared-tag',
+        'https://origin-a.test/staging/shared-tag'
+      ]) {
+        modes.set(base, 'prohibited');
+        const blocked = await call(base);
+        expect(blocked.status, base).toBe(200);
+        expect(blocked.headers.get('x-av-response-cache')).toBe('miss');
+        const body = await blocked.json() as { routes: unknown[]; summary: { unflyableReason: string | null } };
+        expect(body.routes).toHaveLength(0);
+        expect(body.summary.unflyableReason).toBe('hazard');
+      }
+      expect(cache.puts).toBe(3);
+
+      // Same final path segment (`shared-tag`) on a different origin without PROHIBITED airspace must NOT collide in Cache API.
+      const clearRes = await call('https://origin-clear.test/airspace/shared-tag');
+      expect(clearRes.status).toBe(200);
+      expect(clearRes.headers.get('x-av-response-cache')).toBe('miss');
+      expect((await clearRes.json() as { routes: unknown[] }).routes.length).toBeGreaterThan(0);
+      expect(cache.puts).toBe(4);
+
+      // Trailing slash and origin casing normalize to the same hashed cache representation.
+      const normalizedHit = await call('HTTPS://ORIGIN-CLEAR.TEST/airspace/shared-tag/');
+      expect(normalizedHit.status).toBe(200);
+      expect(normalizedHit.headers.get('x-av-response-cache')).toBe('hit');
+      expect(cache.puts).toBe(4);
+      // Cache representation uses a hash rather than leaking raw URL or final segment only.
+      for (const key of cache.internal.keys()) {
+        expect(key).not.toContain('shared-tag');
+      }
     } finally {
       vi.unstubAllGlobals();
     }

@@ -20,7 +20,7 @@ import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { assertBuildBucketLock, r2ShardStorage, sealShardCredentials } from '../apps/batch/src/storage.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
 import { assertCurrentMain, isCurrentMain, planForecast, runForecastShard, servesRevision } from './publication-workflow.js';
-import { deployPair, deployApi, deployMcp, liveWorker, mcpOrigin, tilesOrigin, withTilesSecrets, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
+import { deployPair, deployApi, deployMcp, isAirspaceLive, liveWorker, mcpOrigin, tilesOrigin, withTilesSecrets, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
 
 const temp = useTempDirs();
 
@@ -717,6 +717,202 @@ describe('paired Worker and Pages release', () => {
     await expect(deploy()).resolves.toBe(false);
     expect(writes).toEqual(['worker']);
     expect(steps.verifyPages).not.toHaveBeenCalled();
+  });
+
+  describe('airspace deploy order', () => {
+    const oldAirspace = 'https://www.windmark.app/airspace/airspace-2026-12-14-1';
+    const newAirspace = 'https://www.windmark.app/airspace/airspace-2026-12-28-2';
+
+    const airspaceRelease = (opts?: { newAlreadyLive?: boolean; pagesServesNew?: boolean; priorAirspace?: string | null }) => {
+      let worker: LiveWorker = { version: 'before' };
+      let id: string | null = 'old';
+      let seq = 0;
+      const liveAirspace = new Set<string>([oldAirspace, ...(opts?.newAlreadyLive ? [newAirspace] : [])]);
+      const writes: string[] = [];
+      const initialPriorAirspace = opts?.priorAirspace === undefined ? oldAirspace : opts.priorAirspace ?? undefined;
+      const versionBindings = new Map<string, string | undefined>([['before', initialPriorAirspace]]);
+      const steps = {
+        airspaceUrl: newAirspace,
+        airspaceReady: vi.fn(async (url: string) => liveAirspace.has(url)),
+        live: async () => worker,
+        available: async () => new Map(),
+        pages: async () => ({ url: 'https://site.pages.dev', id, revision: id === 'new' ? 'revision' : undefined, latest: undefined }),
+        revision: async () => 'prior',
+        workerVersion: vi.fn(async (version: string) => JSON.stringify({
+          id: version,
+          resources: {
+            bindings: [
+              { name: 'AV_DEPLOYMENT_ID', type: 'plain_text', text: version === 'before' ? 'prior' : 'revision' },
+              ...(versionBindings.get(version) ? [{ name: 'AV_AIRSPACE_URL', type: 'plain_text', text: versionBindings.get(version) }] : [])
+            ]
+          }
+        })),
+        deploy: vi.fn(async (airspaceUrl?: string) => {
+          const next = `candidate-${++seq}`;
+          writes.push(`worker:${airspaceUrl ?? 'none'}`);
+          versionBindings.set(next, airspaceUrl);
+          worker = { version: next };
+          return next;
+        }),
+        verify: vi.fn(async () => {}),
+        compatible: vi.fn(async (_revision: string, _local: boolean) => {}),
+        promote: vi.fn(async () => {
+          writes.push('pages');
+          id = 'new';
+          if (opts?.pagesServesNew !== false) liveAirspace.add(newAirspace);
+        }),
+        verifyPages: vi.fn(async (_revision: string) => {}),
+        restore: vi.fn(async (target: string) => {
+          writes.push('restore:' + target);
+          id = target;
+          if (target === 'old') liveAirspace.delete(newAirspace);
+        }),
+        rollback: vi.fn(async (target: string) => {
+          writes.push('rollback:' + target);
+          worker = { version: target };
+        }),
+        superseded: vi.fn(async () => false),
+        report: vi.fn(),
+        retry: { retries: 0 },
+        againAfterMs: 0
+      };
+      return {
+        steps, writes, deploy: () => deployPair('production', 'revision', steps),
+        replaceWorker: (next: LiveWorker = { version: 'newer' }) => { worker = next; }
+      };
+    };
+
+    it('promotes Pages carrying new airspace before pointing the Worker at the new AV_AIRSPACE_URL', async () => {
+      const { steps, writes, deploy } = airspaceRelease();
+      await expect(deploy()).resolves.toBe(true);
+      expect(writes).toEqual([`worker:${oldAirspace}`, 'pages', `worker:${newAirspace}`]);
+      expect(steps.compatible.mock.calls).toEqual([['revision', true], ['prior', false]]);
+      expect(await steps.live()).toEqual({ version: 'candidate-2' });
+    });
+
+    it('uses a single Worker deploy when the target AV_AIRSPACE_URL is already live on Pages', async () => {
+      const { writes, deploy } = airspaceRelease({ newAlreadyLive: true });
+      await expect(deploy()).resolves.toBe(true);
+      expect(writes).toEqual([`worker:${newAirspace}`, 'pages']);
+    });
+
+    it('rolls back Pages and Worker without sending new AV_AIRSPACE_URL when Pages promotion lacks airspace assets', async () => {
+      const { writes, deploy } = airspaceRelease({ pagesServesNew: false });
+      await expect(deploy()).rejects.toThrow('Airspace assets');
+      expect(writes).toEqual([`worker:${oldAirspace}`, 'pages', 'restore:old', 'rollback:before']);
+    });
+
+    it('rolls back cutover Worker, Pages, and prior candidate in order when cutover verification fails', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const { steps, writes, deploy } = airspaceRelease();
+        // First Worker deploy passes verify; post-Pages cutover fails both verify attempts.
+        steps.verify.mockResolvedValueOnce(undefined).mockRejectedValue(new Error('cutover failed'));
+        await expect(deploy()).rejects.toThrow('cutover failed');
+        expect(writes).toEqual([
+          `worker:${oldAirspace}`,
+          'pages',
+          `worker:${newAirspace}`,
+          'rollback:candidate-1',
+          'restore:old',
+          'rollback:before'
+        ]);
+        expect(await steps.live()).toEqual({ version: 'before' });
+        expect((await steps.pages()).id).toBe('old');
+      } finally { vi.restoreAllMocks(); }
+    });
+
+    it('keeps matching Pages live when cutover Worker rollback fails so Worker never points at missing airspace', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const { steps, writes, deploy } = airspaceRelease();
+        steps.verify.mockResolvedValueOnce(undefined).mockRejectedValue(new Error('cutover failed'));
+        steps.rollback.mockRejectedValueOnce(new Error('rollback refused'));
+        const thrown = await deploy().catch((error: unknown) => error);
+        expect(thrown).toBeInstanceOf(AggregateError);
+        expect(steps.rollback).toHaveBeenCalledWith('candidate-1');
+        expect(writes).toEqual([`worker:${oldAirspace}`, 'pages', `worker:${newAirspace}`]);
+        expect((await steps.pages()).id).toBe('new');
+      } finally { vi.restoreAllMocks(); }
+    });
+
+    it('keeps matching Pages live when an ambiguous cutover deploy moves live traffic and fails reconciliation', async () => {
+      const { steps, writes, deploy } = airspaceRelease();
+      const baseDeploy = steps.deploy.getMockImplementation()!;
+      steps.deploy
+        .mockImplementationOnce(baseDeploy)
+        .mockImplementationOnce(async airspaceUrl => {
+          await baseDeploy(airspaceUrl);
+          throw new Error('Missing Worker version in Wrangler output');
+        });
+      const baseVersion = steps.workerVersion.getMockImplementation()!;
+      steps.workerVersion.mockImplementation(async version =>
+        version === 'candidate-2' ? 'unreadable-json' : baseVersion(version));
+      await expect(deploy()).rejects.toThrow('Cannot confirm Worker deployment marker');
+      expect(writes).toEqual([`worker:${oldAirspace}`, 'pages', `worker:${newAirspace}`]);
+      expect(await steps.live()).toEqual({ version: 'candidate-2' });
+      expect((await steps.pages()).id).toBe('new');
+      expect(steps.restore).not.toHaveBeenCalled();
+      expect(steps.rollback).not.toHaveBeenCalled();
+    });
+
+    it.each([true, false])('does not revert Pages when a newer Worker takes over during cutover verification (superseded=%s)', async isSuperseded => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const { steps, writes, deploy, replaceWorker } = airspaceRelease();
+        steps.verify
+          .mockResolvedValueOnce(undefined)
+          .mockImplementation(async () => {
+            if (isSuperseded) steps.superseded.mockResolvedValue(true);
+            replaceWorker({ version: 'newer' });
+            throw new Error('cutover check failed');
+          });
+        if (isSuperseded) await expect(deploy()).resolves.toBe(false);
+        else await expect(deploy()).rejects.toThrow('Deployment ownership changed');
+        expect(writes).toEqual([`worker:${oldAirspace}`, 'pages', `worker:${newAirspace}`]);
+        expect(await steps.live()).toEqual({ version: 'newer' });
+        expect((await steps.pages()).id).toBe('new');
+        expect(steps.restore).not.toHaveBeenCalled();
+        expect(steps.rollback).not.toHaveBeenCalled();
+      } finally { vi.restoreAllMocks(); }
+    });
+
+    it.each(['invalid json', JSON.stringify({ id: 'different', resources: { bindings: [] } })])(
+      'aborts before deploy when prior Worker bindings are malformed or mismatched',
+      async output => {
+        const { steps, writes, deploy } = airspaceRelease();
+        steps.workerVersion.mockResolvedValueOnce(output);
+        await expect(deploy()).rejects.toThrow('Cannot read prior Worker bindings');
+        expect(writes).toEqual([]);
+      }
+    );
+
+    it('deploys without AV_AIRSPACE_URL and cuts over after Pages when a valid prior Worker has no airspace binding', async () => {
+      const { steps, writes, deploy } = airspaceRelease({ priorAirspace: null });
+      await expect(deploy()).resolves.toBe(true);
+      expect(writes).toEqual(['worker:none', 'pages', `worker:${newAirspace}`]);
+      expect(await steps.live()).toEqual({ version: 'candidate-2' });
+    });
+
+    it('validates live airspace tiles.json payloads with isAirspaceLive', async () => {
+      const fetchImpl = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(new Response('[1,2,3]', { headers: { 'content-type': 'application/json' } }))
+        .mockResolvedValueOnce(new Response('not found', { status: 404 }))
+        .mockResolvedValueOnce(new Response('<html>fallback</html>', { headers: { 'content-type': 'text/html' } }))
+        .mockResolvedValueOnce(new Response('[]', { headers: { 'content-type': 'application/json' } }))
+        .mockResolvedValueOnce(new Response('[16384]', { headers: { 'content-type': 'application/json' } }))
+        .mockResolvedValueOnce(new Response('not json', { headers: { 'content-type': 'application/json' } }));
+      expect(await isAirspaceLive(`${newAirspace}/`, fetchImpl)).toBe(true);
+      expect(fetchImpl).toHaveBeenCalledWith(`${newAirspace}/tiles.json`, expect.objectContaining({ cache: 'no-store' }));
+      expect(await isAirspaceLive(newAirspace, fetchImpl)).toBe(false);
+      expect(await isAirspaceLive(newAirspace, fetchImpl)).toBe(false);
+      expect(await isAirspaceLive(newAirspace, fetchImpl)).toBe(false);
+      expect(await isAirspaceLive(newAirspace, fetchImpl)).toBe(false);
+      expect(await isAirspaceLive(newAirspace, fetchImpl)).toBe(false);
+    });
   });
 });
 

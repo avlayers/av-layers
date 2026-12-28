@@ -177,7 +177,7 @@ export function canceledRequest(request: Request, error: unknown): Response | un
 }
 
 /** Seconds a client waits before retrying: the limiter's 10 s window, or one second for a transient 503. */
-const RETRY_AFTER: Record<string, string> = { 'rate-limit-exceeded': '10', 'resource-limit': '1', 'rate-limit-unavailable': '1', 'publication-unavailable': '1' };
+const RETRY_AFTER: Record<string, string> = { 'rate-limit-exceeded': '10', 'resource-limit': '1', 'rate-limit-unavailable': '1', 'publication-unavailable': '1', 'airspace-unavailable': '1' };
 
 /** `error` as a Problem; a storage failure, oversized object, budget or coverage error is 503 and anything else 500 `internal-error`. */
 export function asProblem(error: unknown): Problem {

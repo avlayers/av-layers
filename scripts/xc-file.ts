@@ -26,14 +26,18 @@ interface XcFileOutcome {
   routeWeather?: { objects: number; bytes: number } | 'unsupported layout' | 'unsupported inputs';
 }
 
-async function loadLocalAirspace(dir: string | undefined): Promise<XcAirspaceIndex | undefined> {
-  if (!dir) return undefined;
-  const keys = airspaceTileKeys(await readFile(join(dir, 'tiles.json'), 'utf8'));
+async function loadLocalAirspace(dir: string | undefined, allowNoAirspace = false): Promise<XcAirspaceIndex | undefined> {
+  const resolved = dir?.trim();
+  if (!resolved) {
+    if (allowNoAirspace) return undefined;
+    throw new Error('Missing airspace directory: set VITE_AIRSPACE or pass airspaceDir (or allowNoAirspace: true for synthetic tests)');
+  }
+  const keys = airspaceTileKeys(await readFile(join(resolved, 'tiles.json'), 'utf8'));
   const T = 1 << AIRSPACE_TILE_ZOOM;
   const map = new Map<number, DecodedAirspaceTile>();
   for (const key of keys) {
     const x = Math.floor(key / T), y = key % T;
-    const bytes = await readFile(join(dir, String(AIRSPACE_TILE_ZOOM), String(x), `${y}.pbf`));
+    const bytes = await readFile(join(resolved, String(AIRSPACE_TILE_ZOOM), String(x), `${y}.pbf`));
     map.set(key, decodeAirspaceMvtTile(bytes));
   }
   return createXcAirspaceIndex(map);
@@ -43,7 +47,7 @@ async function loadLocalAirspace(dir: string | undefined): Promise<XcAirspaceInd
 export async function writeXcFile(
   store: ObjectStorage,
   model: ModelId,
-  options: { buildId?: string; airspaceDir?: string; signal?: AbortSignal } = {}
+  options: { buildId?: string; airspaceDir?: string; allowNoAirspace?: boolean; signal?: AbortSignal } = {}
 ): Promise<XcFileOutcome> {
   const { signal } = options, { pointer } = await readPointer(store, model, signal);
   if (!pointer) return { status: 'unavailable', reason: 'no pointer' };
@@ -71,9 +75,11 @@ export async function writeXcFile(
   return { status: hasXc ? 'present' : 'written', buildId, ...written, deleted: old.length + retired };
 
   async function write(mapData: NonNullable<typeof row>['mapData'] & {}) {
+    const airspaceDir = options.airspaceDir
+      ?? (options.allowNoAirspace ? undefined : process.env.VITE_AIRSPACE ? join('output/airspace', process.env.VITE_AIRSPACE) : undefined);
     const [{ manifest }, airspace] = await Promise.all([
       readBuildManifest(store, model, buildId, signal),
-      hasXc ? undefined : loadLocalAirspace(options.airspaceDir ?? (process.env.VITE_AIRSPACE ? join('output/airspace', process.env.VITE_AIRSPACE) : undefined))
+      hasXc ? undefined : loadLocalAirspace(airspaceDir, Boolean(options.allowNoAirspace))
     ]);
     let reads = 0, readBytes = 0;
     const source: BuildStore = {
