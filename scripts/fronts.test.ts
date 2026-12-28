@@ -2,6 +2,7 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { WorkerOptions } from '../apps/preview/vite.config.js';
 import { assetsOf, build, joinAndReport, joinFronts } from './fronts.js';
 
 const V1 = {
@@ -44,7 +45,7 @@ const isFile = (file: string): Promise<boolean> =>
   );
 const isThere = (name: string): Promise<boolean> => isFile(join(site, name));
 
-const buildWorker = vi.fn(async (_files: ReadonlySet<string>) => {});
+const buildWorker = vi.fn(async (_files: ReadonlySet<string>, _options?: WorkerOptions) => {});
 const combine = (front: 'v1' | 'v2', buildWeb: () => Promise<unknown> = async () => {}): Promise<boolean> =>
   joinFronts({ buildWeb, buildWorker, front, site, web });
 
@@ -67,18 +68,36 @@ describe('v1 in front', () => {
   const names = Object.keys(files);
   const toFront = (missing: string): string => `/${missing} / 302\n/${missing}/ / 302\n`;
 
-  it('changes no file of v1 and adds v2', async () => {
+  it('keeps v1 precache v1-only, writes /v2/precache.json, and embeds v2Revision in sw.js', async () => {
     expect(await combine('v1')).toBe(true);
     expect(await readAll(names)).toEqual(Object.values(files));
     expect(await read('v2/index.html')).toMatch(/^v2/);
     expect(await isThere('assets/w-g7.js')).toBe(true);
-    expect(buildWorker).not.toHaveBeenCalled();
+    const manifest = JSON.parse(await read('v2/precache.json')) as { revision: string; urls: string[] };
+    expect(manifest.revision).toMatch(/^[0-9a-f]{8}$/);
+    expect(manifest.urls).toEqual([
+      '/v2/index.html',
+      '/v2/manifest.webmanifest',
+      '/assets/index-f6.css',
+      '/assets/maplibre-gl-worker-h8.js',
+      '/assets/skies-i9.json',
+      '/assets/w-e5.js',
+      '/assets/w-g7.js'
+    ]);
+    expect(buildWorker).toHaveBeenCalledTimes(1);
+    expect([...buildWorker.mock.lastCall![0]].sort()).toEqual([
+      'assets/index-a1.js',
+      'assets/l-b2.js',
+      'assets/l-d4.js',
+      'assets/m-c3.js'
+    ]);
+    expect(buildWorker.mock.lastCall![1]).toEqual({ v2Revision: manifest.revision });
   });
   it('redirects /v1 to the front page', async () => {
     await combine('v1');
     expect(await read('_redirects')).toBe(`${_redirects}${toFront('v1')}`);
   });
-  it('deploys v1 alone when v2 fails, and redirects /v2/', async () => {
+  it('deploys v1 alone when v2 fails, redirects /v2/, and rebuilds sw.js with v2Revision null', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const failures: readonly (readonly [message: string, build: () => Promise<unknown>])[] = [
       ['budget', () => Promise.reject(new Error('budget'))],
@@ -88,21 +107,31 @@ describe('v1 in front', () => {
     ];
     for (const [message, build] of failures) {
       await put(site, V1);
+      buildWorker.mockClear();
       expect(await combine('v1', build)).toBe(false);
       expect(warn.mock.lastCall![0]).toContain(message);
       expect([await isThere('v2'), await isThere('versions.json')]).toEqual([false, false]);
       expect(await read('_redirects')).toBe(`${_redirects}${toFront('v1')}${toFront('v2')}`);
       expect(await readAll(names)).toEqual(Object.values(files));
+      expect(buildWorker).toHaveBeenCalledTimes(1);
+      expect([...buildWorker.mock.lastCall![0]].sort()).toEqual([
+        'assets/index-a1.js',
+        'assets/l-b2.js',
+        'assets/l-d4.js',
+        'assets/m-c3.js'
+      ]);
+      expect(buildWorker.mock.lastCall![1]).toEqual({ v2Revision: null });
     }
   });
 });
 
 describe('v2 in front', () => {
-  it('swaps the pages and builds the service worker for the new front page', async () => {
+  it('swaps the pages and precaches /v2/ index and manifest in the service worker', async () => {
     expect(await combine('v2')).toBe(true);
     expect(await read('index.html')).toMatch(/^v2/);
     expect(await read('v1/index.html')).toBe(V1['index.html']);
     expect(await read('_redirects')).toBe(V1._redirects);
+    expect(await isThere('v2/precache.json')).toBe(false);
     expect([...buildWorker.mock.lastCall![0]].sort()).toEqual([
       'assets/index-f6.css',
       'assets/l-b2.js',
@@ -111,6 +140,25 @@ describe('v2 in front', () => {
       'assets/skies-i9.json',
       'assets/w-e5.js',
       'assets/w-g7.js'
+    ]);
+    expect(buildWorker.mock.lastCall![1]).toEqual({
+      pages: ['v2/index.html', 'v2/manifest.webmanifest'],
+      v2Revision: null
+    });
+  });
+  it('restores v1-only precache and /v2/precache.json on rollback from v2 to v1', async () => {
+    expect(await combine('v2')).toBe(true);
+    await rm(site, { recursive: true, force: true });
+    await put(site, V1);
+    buildWorker.mockClear();
+    expect(await combine('v1')).toBe(true);
+    const manifest = JSON.parse(await read('v2/precache.json')) as { revision: string; urls: string[] };
+    expect(buildWorker.mock.lastCall![1]).toEqual({ v2Revision: manifest.revision });
+    expect([...buildWorker.mock.lastCall![0]].sort()).toEqual([
+      'assets/index-a1.js',
+      'assets/l-b2.js',
+      'assets/l-d4.js',
+      'assets/m-c3.js'
     ]);
   });
   it('fails when v2 fails, and leaves v1 in place', async () => {
