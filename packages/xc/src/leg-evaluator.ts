@@ -38,6 +38,28 @@ interface LegOutcome {
   readonly clip: boolean;
 }
 
+export function resolveOriginAir(
+  lattice: XcLattice, polar: XcWingPolar, cell: number, lat: number, lon: number, rawGnd: number | null | undefined, fallbackGnd: number
+) {
+  const { covered, groundM, crestM, airspace } = lattice;
+  const gCell = groundM[cell]!, cCell = crestM[cell]!;
+  let gnd: number | null;
+  if (rawGnd != null && Number.isFinite(rawGnd)) {
+    gnd = rawGnd;
+    if (covered[cell]) {
+      if (Number.isFinite(gCell) && gnd < gCell - 500) gnd = gCell - 500;
+      if (Number.isFinite(cCell) && gnd > cCell + 500) gnd = cCell + 500;
+    }
+  } else gnd = Number.isFinite(gCell) ? Math.round(gCell) : null;
+  const lGnd = gnd ?? fallbackGnd;
+  const airMax = airspace ? airspace.maxAltitudeM(lat, lon, lGnd) : Infinity;
+  const minClr = Math.max(250, polar.minClearanceM);
+  const flank = Number.isFinite(airMax) && airMax >= lGnd + minClr && airMax < cCell + minClr
+    && Boolean(airspace?.hasFreeCarveout?.(lat, lon, lGnd));
+  const effCrest = flank ? Math.min(cCell, Math.max(lGnd, Number.isFinite(gCell) ? gCell : lGnd)) : cCell;
+  return { gnd, lGnd, airMax, minClr, flank, effCrest };
+}
+
 export function createChainEvaluator(
   lattice: XcLattice,
   polar: XcWingPolar,
@@ -56,14 +78,9 @@ export function createChainEvaluator(
   const gridSpec = { width: C, height: R, wrapLongitude };
   const hardHaz = (fc: number): boolean => Boolean(hazard[fc] && !windOnlyHazard?.[fc]);
   const originTp = vertices[0]!.tp;
-  const defLaunchGnd = originGroundM ?? (Number.isFinite(groundM[originCell]!) ? groundM[originCell]! : 500);
-  const originAirMax = airspace ? airspace.maxAltitudeM(originTp.lat, originTp.lon, defLaunchGnd) : Infinity;
-  const minDepClear = Math.max(250, polar.minClearanceM);
-  const flankGlidingLaunch = Number.isFinite(originAirMax) && originAirMax >= defLaunchGnd + minDepClear
-    && originAirMax < crestM[originCell]! + minDepClear;
-  const effOriginCrest = flankGlidingLaunch
-    ? Math.min(crestM[originCell]!, Math.max(defLaunchGnd, Number.isFinite(groundM[originCell]!) ? groundM[originCell]! : defLaunchGnd))
-    : crestM[originCell]!;
+  const { lGnd, airMax: oAirMax, minClr, flank, effCrest } = resolveOriginAir(
+    lattice, polar, originCell, originTp.lat, originTp.lon, originGroundM, 500
+  );
   const routeWindShares = new WeakMap<SuggestedXcRoute, number>();
 
   const lastDayIdx = daylightFrames.at(-1)!;
@@ -116,20 +133,19 @@ export function createChainEvaluator(
    * Simulates initial thermal climb from `launchGnd` at `departMs` up to working top in `originCell`,
    * stepping across frame boundaries when climbs take longer than one forecast interval.
    */
-  const simulateLaunchClimb = (departMs: number, launchGnd: number): { readyMs: number; topAltM: number; minClearM: number; windHaz: boolean } | null => {
-    if (!covered[originCell] || !land[originCell] || departMs > lastDaylightMs || originAirMax < launchGnd + 200) return null;
-    const crest0 = effOriginCrest;
-    const reqSafeAlt = Math.max(launchGnd + 250, crest0 + minDepClear);
+  const simulateLaunchClimb = (departMs: number): { readyMs: number; topAltM: number; minClearM: number; windHaz: boolean } | null => {
+    if (!covered[originCell] || !land[originCell] || departMs > lastDaylightMs || oAirMax < lGnd + 200) return null;
+    const reqSafeAlt = Math.max(lGnd + 250, effCrest + minClr);
     let windHaz = false;
-    const done = (readyMs: number, topAltM: number) => ({ readyMs, topAltM, minClearM: topAltM - crest0, windHaz });
-    let tMs = departMs, altM = launchGnd;
+    const done = (readyMs: number, topAltM: number) => ({ readyMs, topAltM, minClearM: topAltM - effCrest, windHaz });
+    let tMs = departMs, altM = lGnd;
 
     for (let guard = 0; guard < 16; guard++) {
       if (tMs > lastDaylightMs) return null;
       const fi = frameAtMs(tMs), fc = fi * cells + originCell;
       if (!daylight[fc] || hardHaz(fc) || unavailable[fc]) return null;
       if (windOnlyHazard?.[fc]) windHaz = true;
-      const cl = climbMps[fc]!, ceil = Math.min(ceilingM[fc]!, originAirMax);
+      const cl = climbMps[fc]!, ceil = Math.min(ceilingM[fc]!, oAirMax);
       if (!(cl > 0.15) || !Number.isFinite(ceil) || ceil < reqSafeAlt) {
         return altM >= reqSafeAlt ? done(tMs, altM) : null;
       }
@@ -164,7 +180,11 @@ export function createChainEvaluator(
 
     let tMs = departMs, altM = startAltM, minClear = 32_000, climbWeightedSum = 0, windHazDistM = 0, aborted = false;
     let fLo = 0, fNear = frameAtMs(departMs);
-    while (fLo + 1 < F && frames[fLo + 1]!.validMs <= departMs + 1) fLo++;
+    const stepF = () => {
+      while (fLo + 1 < F && frames[fLo + 1]!.validMs <= tMs + 1) fLo++;
+      while (fNear + 1 < F && Math.abs(frames[fNear + 1]!.validMs - tMs) < Math.abs(frames[fNear]!.validMs - tMs)) fNear++;
+    };
+    stepF();
     const clipped = vu.clipped || vv.clipped;
     const latA = vu.tp.lat, lonA = vu.tp.lon, dLat = vv.tp.lat - latA, dLon = lonNear(vv.tp.lon, lonA) - lonA;
     const stepCapM = airspace && !airspace.empty ? 500 : SUBSTEP_MAX_M;
@@ -176,7 +196,8 @@ export function createChainEvaluator(
       if (!covered[cell]) return stop();
       const atCornerGoal = isGoal && distM - startM <= 1;
       if (!intervalFramesSafe(cell, tMs, tMs, isGoal, fLo)) return stop();
-      const crest = ((u === 0 || (isGoal && v === 0)) && cell === originCell && flankGlidingLaunch) ? effOriginCrest : crestM[cell]!;
+      const crest = ((u === 0 || (isGoal && v === 0)) && cell === originCell && flank) ? effCrest : crestM[cell]!;
+      const airGnd = Number.isFinite(groundM[cell]!) ? groundM[cell]! : crest;
       const spanM = endM - startM;
       if (spanM <= 1e-3) return altM - crest < (atCornerGoal ? 120 : 180) ? stop() : true;
 
@@ -186,20 +207,28 @@ export function createChainEvaluator(
         if (tMs > maxArrivalMs) return stop();
         const segEndPos = startM + ds * (s + 1);
         const atFinalArrival = isGoal && distM - segEndPos <= 1;
-        const fc = fNear * cells + cell;
+        let fc = fNear * cells + cell;
         if (!daylight[fc] || unavailable[fc] || hardHaz(fc) || (!isGoal && tMs > lastDaylightMs)) return stop();
-        if (windOnlyHazard?.[fc]) windHazDistM += ds;
 
         let airMax = Infinity;
         if (airspace && !airspace.empty) {
           const midF = (segEndPos - 0.5 * ds) / distM, endF = segEndPos / distM;
           airMax = Math.min(
-            airspace.maxAltitudeM(latA + dLat * midF, lonA + dLon * midF, crest),
-            airspace.maxAltitudeM(latA + dLat * endF, lonA + dLon * endF, crest)
+            airspace.maxAltitudeM(latA + dLat * midF, lonA + dLon * midF, airGnd),
+            airspace.maxAltitudeM(latA + dLat * endF, lonA + dLon * endF, airGnd)
           );
           if (airMax < crest + (atFinalArrival ? 120 : 180)) return stop();
-          if (altM > airMax) altM = airMax;
+          if (altM > airMax) {
+            const tDescMs = tMs + ((altM - airMax) / Math.max(1.5, polar.maxSpeedSinkMps)) * 1000;
+            if (tDescMs > maxArrivalMs || (!isGoal && tDescMs > lastDaylightMs) || !intervalFramesSafe(cell, tMs, tDescMs, isGoal, fLo)) return stop();
+            tMs = tDescMs;
+            altM = airMax;
+            stepF();
+            fc = fNear * cells + cell;
+            if (!daylight[fc] || unavailable[fc] || hardHaz(fc)) return stop();
+          }
         }
+        if (windOnlyHazard?.[fc]) windHazDistM += ds;
 
         const cl = climbMps[fc]!, ceil = Math.min(ceilingM[fc]!, airMax);
         const canThermal = cl > 0.15 && Number.isFinite(ceil) && ceil - crest >= polar.minClearanceM;
@@ -253,8 +282,7 @@ export function createChainEvaluator(
         if (exitClear < (atFinalArrival ? 100 : 180)) return stop();
         if (exitClear < minClear) minClear = exitClear;
         tMs = tNextMs;
-        while (fLo + 1 < F && frames[fLo + 1]!.validMs <= tMs + 1) fLo++;
-        while (fNear + 1 < F && Math.abs(frames[fNear + 1]!.validMs - tMs) < Math.abs(frames[fNear]!.validMs - tMs)) fNear++;
+        stepF();
       }
       return true;
     };
@@ -282,13 +310,11 @@ export function createChainEvaluator(
     if (chain.length < 2) return null;
     const departMs = frames[f0]!.validMs + departOffsetMs;
     const depFrameIdx = departOffsetMs ? frameAtMs(departMs) : f0;
-    const launchGnd = originGroundM ?? (Number.isFinite(groundM[originCell]!) ? groundM[originCell]! : 500);
-
     const slot = departOffsetMs === 0 ? 0 : departOffsetMs === 1_800_000 ? 1 : -1;
     const lKey = slot >= 0 ? f0 * 2 + slot : -1;
     let climbOut = lKey >= 0 ? launchCache.get(lKey) : undefined;
     if (climbOut === undefined) {
-      climbOut = simulateLaunchClimb(departMs, launchGnd);
+      climbOut = simulateLaunchClimb(departMs);
       if (lKey >= 0) launchCache.set(lKey, climbOut);
     }
     if (!climbOut) return null;

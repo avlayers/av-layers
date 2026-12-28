@@ -8,12 +8,12 @@ import { bearingDeg, normalizeLon } from '@av/contracts/geometry';
 import type { XcPolarId } from '@av/contracts/layers';
 import {
   FAI_MIN_LEG_SHARE, FAI_SCORE_MIN_LEG_SHARE, FLAT_MIN_LEG_SHARE, MAX_SUGGESTED_ROUTE_M, XC_MULTIPLIERS,
-  type RouteEstimateResponse, type SuggestedXcRoute, type UnflyableReason, type XcQueryMode, type XcRouteMode, type XcTurnpoint
+  type RouteEstimateResponse, type SuggestedXcRoute, type UnflyableReason, type XcQueryMode, type XcRouteMode
 } from '@av/contracts/xc-route';
 import { buildCandidateGraph } from './candidate-graph.ts';
 import { solveXcOpenGrid, type SolveXcGridOptions, type SolvedXcFields } from './grid-solver.ts';
 import { locateLatticePoint, type XcLattice } from './lattice.ts';
-import { createChainEvaluator } from './leg-evaluator.ts';
+import { createChainEvaluator, resolveOriginAir } from './leg-evaluator.ts';
 import { resolveXcPolar } from './polar.ts';
 
 const round5 = (v: number) => Math.round(v * 1e5) / 1e5;
@@ -39,30 +39,23 @@ export function suggestXcRoutes(
 ): RouteEstimateResponse {
   options.checkpoint?.();
   const polar = resolveXcPolar(options.polar, options.speedKmh);
-  const { columns: C, rows: R, frames, covered, land, hazard, windOnlyHazard, unavailable, daylight, ceilingM, climbMps, crestM, groundM, wrapLongitude, airspace } = lattice;
+  const { columns: C, rows: R, frames, covered, land, hazard, windOnlyHazard, unavailable, daylight, ceilingM, climbMps, groundM, wrapLongitude } = lattice;
   const cells = C * R, F = frames.length;
   const hardHaz = (fc: number): boolean => Boolean(hazard[fc] && !windOnlyHazard?.[fc]);
   const origLoc = locateLatticePoint(lattice, origin.lat, origin.lon);
   const oCell = origLoc.cell;
-  const originGnd = origin.groundM ?? (Number.isFinite(groundM[oCell]!) ? Math.round(groundM[oCell]!) : null);
-  const originTp: XcTurnpoint = {
-    lat: round5(origin.lat), lon: round5(normalizeLon(origin.lon)),
-    ...(origin.name ? { name: origin.name } : {}), groundM: originGnd
-  };
-  const lGnd = originGnd ?? groundM[oCell]!;
-  const oAirMax = airspace ? airspace.maxAltitudeM(originTp.lat, originTp.lon, lGnd) : Infinity;
-  const minDepClr = Math.max(250, polar.minClearanceM);
-  const flank = Number.isFinite(oAirMax) && oAirMax >= lGnd + minDepClr && oAirMax < crestM[oCell]! + minDepClr;
-  const effCrest = flank
-    ? Math.min(crestM[oCell]!, Math.max(lGnd, Number.isFinite(groundM[oCell]!) ? groundM[oCell]! : lGnd))
-    : crestM[oCell]!;
-  const reqAlt = Math.max(lGnd + 250, effCrest + minDepClr);
+  const oLat = round5(origin.lat), oLon = round5(normalizeLon(origin.lon));
+  const { gnd: originGnd, lGnd, airMax: oAirMax, minClr, effCrest } = resolveOriginAir(
+    lattice, polar, oCell, oLat, oLon, origin.groundM, groundM[oCell]!
+  );
+  const originTp = { lat: oLat, lon: oLon, ...(origin.name ? { name: origin.name } : {}), groundM: originGnd };
+  const reqAlt = Math.max(lGnd + 250, effCrest + minClr);
 
   const reply = (reason: UnflyableReason | null, routes: SuggestedXcRoute[] = [], best?: Map<XcRouteMode, SuggestedXcRoute>): RouteEstimateResponse => {
     const openR = best?.get('open'), topR = routes[0];
     return {
       version: 1, model: lattice.model, buildId: lattice.buildId,
-      origin: { lat: originTp.lat, lon: originTp.lon, ...(originTp.name ? { name: originTp.name } : {}), groundM: originGnd },
+      origin: originTp,
       localSolarDate: lattice.localSolarDate,
       ...(polar.id !== 'custom' ? { polar: polar.id } : {}),
       trimSpeedKmh: Math.round(polar.trimSpeedKmh * 10) / 10,
