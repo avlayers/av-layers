@@ -36,6 +36,7 @@ const MAX_CACHED_DETAIL_TILES = 6;
 const NOT_READY_RETRY_MS = 30_000;
 const SPRITE_HALF = 7;
 
+const DETAIL_N = 1 << XC_DETAIL_ZOOM;
 const XC_LUT_SIZE = 1024;
 const pack32 = (c: readonly [number, number, number, number], a = c[3]) => ((a << 24) | (c[2] << 16) | (c[1] << 8) | c[0]) >>> 0;
 const XC_RGBA32_LUT = Uint32Array.from({ length: XC_LUT_SIZE }, (_, i) => pack32(sampleXcRgba(i * 0.25)));
@@ -206,80 +207,6 @@ function evalTileAt(
   return retPt(v === -2 ? 'unavailable' : v === -3 ? 'hazard' : 'valid');
 }
 
-function paintViewportImage(
-  viewBounds: GeographicBounds,
-  overview: PreparedTile,
-  details: ReadonlyMap<number, PreparedTile>,
-  frameId: string,
-  dayBounds: readonly [number, number],
-  shape: XcShapeMode,
-  windowMode: XcWindowMode,
-  polar: XcPolarId,
-  hatches: boolean,
-  theme: MapTheme,
-  reuse: ImageData | null
-): ImageData | null {
-  if (typeof ImageData === 'undefined') return null;
-  const [west, south, east, north] = viewBounds;
-  const lonSpan = east - west, latSpan = Math.max(0.05, north - south);
-  if (lonSpan <= 0.01) return null;
-  const aspect = clamp((lonSpan * Math.max(0.2, Math.cos((north + south) * 0.5 * RAD))) / latSpan, 0.35, 2.8);
-  const outW = clamp(Math.round(512 * Math.sqrt(aspect)), 360, 640);
-  const outH = clamp(Math.round(outW / aspect), 270, 640);
-
-  const image = reuse && reuse.width === outW && reuse.height === outH ? reuse : new ImageData(outW, outH);
-  const out32 = new Uint32Array(image.data.buffer);
-  out32.fill(0);
-
-  for (const t of [overview, ...details.values()]) {
-    t.pIdx = t.tile.polars.indexOf(polar);
-    t.aIdx = windowMode === 'day' ? -1 : (t.byFrame.get(frameId) ?? -1);
-    if (windowMode === 'day') activeDayIndices(t, dayBounds);
-  }
-
-  const yN = mercY(north), ySpan = yN - mercY(south);
-  const invW = lonSpan / (outW - 1), invH = ySpan / (outH - 1);
-  const v = STAR_FIELD.veil[theme], hazInk = pack32(v), hazWash = pack32(v, Math.round(v[3] * HATCH_WASH));
-  const hasDetails = details.size > 0;
-  const sampleAt = (lat: number, ty: number, px: number, meta: boolean) => {
-    const lon = lonNear(west + px * invW, 0);
-    const t = hasDetails ? (details.get((clamp((((lon + 180) / 360) * 32) | 0, 0, 31) << 8) | ty) ?? overview) : overview;
-    return evalTileAt(t, lat, lon, frameId, dayBounds, shape, windowMode, polar, meta);
-  };
-
-  for (let py = 0; py < outH; py++) {
-    const rowOff = py * outW, lat = invMercY(yN - py * invH), ty = hasDetails ? xcTileAddr(lat, -180) & 255 : 0;
-    for (let px = 0; px < outW; px++) {
-      const s = sampleAt(lat, ty, px, false);
-      if (s.status === 'hazard' && hatches) out32[rowOff + px] = hatchLine(px, py) ? hazInk : hazWash;
-      else if (s.status === 'valid' && s.km >= XC_MIN_KM) out32[rowOff + px] = XC_RGBA32_LUT[Math.min(XC_LUT_SIZE - 1, (s.km * 4 + 0.5) | 0)]!;
-    }
-  }
-
-  if (shape === 'open') {
-    for (let py = 37; py < outH - 11; py += 74) {
-      const lat = invMercY(yN - py * invH), ty = hasDetails ? xcTileAddr(lat, -180) & 255 : 0;
-      for (let px = 37; px < outW - 11; px += 74) {
-        const s = sampleAt(lat, ty, px, true);
-        if (s.status !== 'valid' || s.km < 25 || s.bearingDeg === null) continue;
-        const rad = ((Math.round(s.bearingDeg / 22.5) & 15) * Math.PI) / 8, cos = Math.cos(rad), sin = Math.sin(rad);
-        for (let dy = -SPRITE_HALF; dy <= SPRITE_HALF; dy++) {
-          const dstRow = (py + dy) * outW + px;
-          for (let dx = -SPRITE_HALF; dx <= SPRITE_HALF; dx++) {
-            const lx = Math.abs(dx * cos + dy * sin), ly = -dx * sin + dy * cos;
-            const tArm = clamp((lx * 3.7 + (ly + 5.5) * 4) / 29.69, 0, 1);
-            const d = Math.min(Math.hypot(lx, ly - clamp(ly, -5.5, 5.2)), Math.hypot(lx - 3.7 * tArm, ly + 5.5 - 4 * tArm));
-            if (d <= 0.95) out32[dstRow + dx] = GLYPH_CORE_32;
-            else if (d <= 2.05 && out32[dstRow + dx] !== GLYPH_CORE_32) out32[dstRow + dx] = GLYPH_HALO_32;
-          }
-        }
-      }
-    }
-  }
-
-  return image;
-}
-
 interface XcFieldOptions {
   readonly map: MapLibreMap;
   readonly baseUrl: string;
@@ -318,26 +245,6 @@ export function installXcField(options: XcFieldOptions): () => void {
   let uploadedPaintKey: string | null = null;
 
   const isLive = (sig: AbortSignal, gen: number) => !sig.aborted && gen === session && active.peek();
-
-  const syncLease = (): boolean => {
-    if (!budget) return Boolean(overview && active.peek());
-    const dropAll = () => {
-      lease?.release(); lease = null;
-      details.clear(); overview = null; revision++;
-      return false;
-    };
-    if (!overview || !active.peek()) return dropAll();
-    while (true) {
-      let total = overview.bytes;
-      for (const d of details.values()) total += d.bytes;
-      if (lease ? lease.resize(total) : (lease = budget.reserve('xc-tiles', total, 'background'))?.bytes === total) return true;
-      const oldest = details.keys().next().value;
-      if (oldest === undefined) return dropAll();
-      details.delete(oldest);
-      capped.add(oldest);
-      revision++;
-    }
-  };
 
   const stopRetry = () => { if (retryTimer !== null) { clearTimeout(retryTimer); retryTimer = null; } };
 
@@ -399,9 +306,68 @@ export function installXcField(options: XcFieldOptions): () => void {
     let src = map.getSource<ImageSource>(SOURCE_ID);
     const op = opacity.peek();
     if (uploadedPaintKey !== paintKey || !src || !map.getLayer(SOURCE_ID)) {
+      const paintViewport = (): ImageData | null => {
+        if (typeof ImageData === 'undefined') return null;
+        const [west, south, east, north] = renderBounds;
+        const lonSpan = east - west, latSpan = Math.max(0.05, north - south);
+        if (lonSpan <= 0.01) return null;
+        const aspect = clamp((lonSpan * Math.max(0.2, Math.cos((north + south) * 0.5 * RAD))) / latSpan, 0.35, 2.8);
+        const outW = clamp(Math.round(512 * Math.sqrt(aspect)), 360, 640);
+        const outH = clamp(Math.round(outW / aspect), 270, 640);
+        const buf = scratchImage && scratchImage.width === outW && scratchImage.height === outH ? scratchImage : new ImageData(outW, outH);
+        const out32 = new Uint32Array(buf.data.buffer);
+        out32.fill(0);
+
+        for (const t of [ov, ...details.values()]) {
+          t.pIdx = t.tile.polars.indexOf(polar);
+          t.aIdx = windowMode === 'day' ? -1 : (t.byFrame.get(frame) ?? -1);
+          if (windowMode === 'day') activeDayIndices(t, dayBounds);
+        }
+
+        const yN = mercY(north), ySpan = yN - mercY(south);
+        const invW = lonSpan / (outW - 1), invH = ySpan / (outH - 1);
+        const v = STAR_FIELD.veil[theme], hazInk = pack32(v), hazWash = pack32(v, Math.round(v[3] * HATCH_WASH));
+        const hasDetails = details.size > 0, rowTy = (lat: number) => (hasDetails ? xcTileAddr(lat, -180) & 255 : 0);
+        const sampleAt = (lat: number, ty: number, px: number, meta: boolean) => {
+          const lon = lonNear(west + px * invW, 0);
+          const t = hasDetails ? (details.get((clamp((((lon + 180) / 360) * DETAIL_N) | 0, 0, DETAIL_N - 1) << 8) | ty) ?? ov) : ov;
+          return evalTileAt(t, lat, lon, frame, dayBounds, shape, windowMode, polar, meta);
+        };
+
+        for (let py = 0; py < outH; py++) {
+          const rowOff = py * outW, lat = invMercY(yN - py * invH), ty = rowTy(lat);
+          for (let px = 0; px < outW; px++) {
+            const s = sampleAt(lat, ty, px, false);
+            if (s.status === 'hazard' && hatches) out32[rowOff + px] = hatchLine(px, py) ? hazInk : hazWash;
+            else if (s.status === 'valid' && s.km >= XC_MIN_KM) out32[rowOff + px] = XC_RGBA32_LUT[Math.min(XC_LUT_SIZE - 1, (s.km * 4 + 0.5) | 0)]!;
+          }
+        }
+
+        if (shape === 'open') {
+          for (let py = 37; py < outH - 11; py += 74) {
+            const lat = invMercY(yN - py * invH), ty = rowTy(lat);
+            for (let px = 37; px < outW - 11; px += 74) {
+              const s = sampleAt(lat, ty, px, true);
+              if (s.status !== 'valid' || s.km < 25 || s.bearingDeg === null) continue;
+              const rad = ((Math.round(s.bearingDeg / 22.5) & 15) * Math.PI) / 8, cos = Math.cos(rad), sin = Math.sin(rad);
+              for (let dy = -SPRITE_HALF; dy <= SPRITE_HALF; dy++) {
+                const dstRow = (py + dy) * outW + px;
+                for (let dx = -SPRITE_HALF; dx <= SPRITE_HALF; dx++) {
+                  const lx = Math.abs(dx * cos + dy * sin), ly = -dx * sin + dy * cos;
+                  const tArm = clamp((lx * 3.7 + (ly + 5.5) * 4) / 29.69, 0, 1);
+                  const d = Math.min(Math.hypot(lx, ly - clamp(ly, -5.5, 5.2)), Math.hypot(lx - 3.7 * tArm, ly + 5.5 - 4 * tArm));
+                  if (d <= 0.95) out32[dstRow + dx] = GLYPH_CORE_32;
+                  else if (d <= 2.05 && out32[dstRow + dx] !== GLYPH_CORE_32) out32[dstRow + dx] = GLYPH_HALO_32;
+                }
+              }
+            }
+          }
+        }
+        return buf;
+      };
       let image = cachedPaintKey === paintKey ? scratchImage : null;
       if (!image) {
-        image = paintViewportImage(renderBounds, ov, details, frame, dayBounds, shape, windowMode, polar, hatches, theme, scratchImage);
+        image = paintViewport();
         if (!image) return;
         scratchImage = image;
         cachedPaintKey = paintKey;
@@ -422,11 +388,13 @@ export function installXcField(options: XcFieldOptions): () => void {
     }
     setLayerOpacity(op);
 
+    const gen = session;
     onFailed(hasVisibleDetailFailure(renderBounds) ? 'coarse' : false);
     onDisplay({
       build,
       frame,
       read(lat: number, lon: number): XcReading | null {
+        if (gen !== session) return null;
         const wLon = lonNear(lon, 0), tileSrc = details.get(xcTileAddr(lat, wLon)) ?? ov;
         const s = evalTileAt(tileSrc, lat, wLon, frame, dayBounds, shape, windowMode, polar, true);
         const t = windowMode === 'day' && s.peakMs !== null ? formatZoneTime(s.peakMs, tz, 'local') : '';
@@ -445,9 +413,30 @@ export function installXcField(options: XcFieldOptions): () => void {
   };
 
   const leaseAndPaint = (): boolean => {
-    if (!syncLease()) { removeRaster(); onFailed('failed'); return false; }
-    paintCurrent();
-    return true;
+    const ok = Boolean(overview && active.peek());
+    if (ok && budget) {
+      while (true) {
+        let total = overview!.bytes;
+        for (const d of details.values()) total += d.bytes;
+        if (lease ? lease.resize(total) : (lease = budget.reserve('xc-tiles', total, 'background'))?.bytes === total) {
+          paintCurrent();
+          return true;
+        }
+        const oldest = details.keys().next().value;
+        if (oldest === undefined) break;
+        details.delete(oldest);
+        capped.add(oldest);
+        revision++;
+      }
+      lease?.release(); lease = null;
+      details.clear(); overview = null; revision++;
+    } else if (ok) {
+      paintCurrent();
+      return true;
+    }
+    removeRaster();
+    onFailed('failed');
+    return false;
   };
 
   const requestVisibleDetails = (build: PinnedBuild, gen: number, signal: AbortSignal) => {
@@ -474,16 +463,16 @@ export function installXcField(options: XcFieldOptions): () => void {
       if (inflight.has(addr) || failed.has(addr) || capped.has(addr)) continue;
       inflight.add(addr);
       void fetchXcTile(clientOpts, build, { z: XC_DETAIL_ZOOM, x: addr >> 8, y: addr & 255, priority: 'background', signal }).then(tile => {
-        inflight.delete(addr);
         if (!isLive(signal, gen)) return;
+        inflight.delete(addr);
         failed.delete(addr);
         while (details.size >= MAX_CACHED_DETAIL_TILES) details.delete(details.keys().next().value!);
         details.set(addr, prepareTile(tile, build));
         revision++;
         leaseAndPaint();
       }, () => {
-        inflight.delete(addr);
         if (!isLive(signal, gen)) return;
+        inflight.delete(addr);
         failed.add(addr);
         if (hasVisibleDetailFailure(computeRenderBounds())) onFailed('coarse');
       });
@@ -509,16 +498,16 @@ export function installXcField(options: XcFieldOptions): () => void {
     stopRetry();
     inflight.add(-1);
     void fetchXcTile(clientOpts, build, { z: XC_OVERVIEW_ZOOM, x: 0, y: 0, priority: 'foreground', signal: sig }).then(ov => {
-      inflight.delete(-1);
       if (!isLive(sig, gen)) return;
+      inflight.delete(-1);
       overview = prepareTile(ov, build);
       detailSet.clear();
       for (const a of ov.detailTiles ?? []) detailSet.add(a);
       revision++;
       refresh();
     }, err => {
-      inflight.delete(-1);
       if (!isLive(sig, gen)) return;
+      inflight.delete(-1);
       removeRaster();
       const notReady = err instanceof ApiError && err.status === 404 && err.code === 'xc-not-ready';
       onFailed(notReady ? 'not-ready' : 'failed');

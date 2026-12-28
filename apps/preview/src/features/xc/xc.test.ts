@@ -797,4 +797,92 @@ describe('XC reach Field & status formatting', () => {
     const detailSnap = await runParitySuite(6.2, detailMap);
     expect(Buffer.compare(overviewSnap, detailSnap)).not.toBe(0);
   }, 20_000);
+
+  it('does not let a stale build fetch clear a newer build inflight sentinel or read through a retained display', async () => {
+    const buildA = makeBuild('20261227T060000Z-00000000-0000-0000-0000-0000000000a1');
+    const buildB = makeBuild('20261227T120000Z-00000000-0000-0000-0000-0000000000b2');
+    const makeBytes = (b: PinnedBuild, km: number) => deflateRawSync(encodeXcTile({
+      model: b.manifest.model, buildId: b.manifest.buildId, z: 0, x: 0, y: 0,
+      columns: 2, rows: 2, bounds: [-10, 40, 10, 50], polars: XC_POLARS,
+      frames: ['f001'], activeFrames: [0],
+      cellFlags: new Uint8Array(4).fill(XC_CELL_COVERED | XC_CELL_LAND),
+      frameFlags: new Uint8Array(4).fill(XC_FRAME_DAYLIGHT),
+      openCodes: XC_POLARS.map(() => new Uint8Array(4).fill(encodeXcKm(km))),
+      closedCodes: XC_POLARS.map(() => new Uint8Array(4).fill(encodeXcKm(km)))
+    }));
+    const bytesA = makeBytes(buildA, 80), bytesB = makeBytes(buildB, 140);
+
+    const moveEndHandlers: Array<() => void> = [];
+    const sources = new Map<string, { updateImage: ReturnType<typeof vi.fn> }>();
+    const layers = new Set<string>();
+    const mockMap = {
+      getBounds: () => ({ getWest: () => -5, getSouth: () => 42, getEast: () => 5, getNorth: () => 48 }),
+      getZoom: () => 5,
+      getStyle: () => ({ layers: [] }),
+      getSource: (id: string) => sources.get(id),
+      addSource: (id: string) => { sources.set(id, { updateImage: vi.fn() }); },
+      removeSource: (id: string) => { sources.delete(id); },
+      getLayer: (id: string) => (layers.has(id) ? { id } : undefined),
+      addLayer: (spec: { id: string }) => { layers.add(spec.id); },
+      removeLayer: (id: string) => { layers.delete(id); },
+      setPaintProperty: vi.fn(),
+      isMoving: () => false,
+      on: (ev: string, fn: () => void) => { if (ev === 'moveend') moveEndHandlers.push(fn); },
+      off: vi.fn()
+    } as unknown as MapLibreMap;
+
+    let rejectA!: (err: unknown) => void;
+    let resolveB!: (res: Response) => void;
+    let fetchACount = 0, fetchBCount = 0;
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = ((input: RequestInfo | URL) => {
+      const u = String(input);
+      if (u.includes(buildA.manifest.buildId)) {
+        fetchACount++;
+        return new Promise<Response>((_, reject) => { rejectA = reject; });
+      }
+      fetchBCount++;
+      return new Promise<Response>(resolve => { resolveB = resolve; });
+    }) as typeof fetch;
+
+    try {
+      const buildSig = signal<PinnedBuild | null>(buildA);
+      let latestDisplay: Parameters<Parameters<typeof installXcField>[0]['onDisplay']>[0] = null;
+      const destroy = installXcField({
+        map: mockMap, baseUrl: 'https://api.windmark.test',
+        build: buildSig, frame: signal<string | null>('f001'), timeZone: signal('UTC'),
+        active: signal(true), shape: signal('open'), windowMode: signal('hour'),
+        polar: signal('pg-sport'), opacity: signal(0.8),
+        onDisplay: d => { latestDisplay = d; }, onFailed: vi.fn(), onVisible: vi.fn()
+      });
+
+      expect(fetchACount).toBe(1);
+      // Switch to Build B while Build A's overview fetch is still in flight.
+      buildSig.value = buildB;
+      expect(fetchBCount).toBe(1);
+
+      // Now Build A's aborted/stale fetch rejects — must NOT delete Build B's active inflight sentinel.
+      rejectA(new DOMException('aborted', 'AbortError'));
+      await new Promise(resolve => setTimeout(resolve, 10));
+
+      // Triggering a settle while Build B is still in flight must NOT fire a duplicate fetch for Build B.
+      for (const fn of moveEndHandlers) fn();
+      expect(fetchBCount).toBe(1);
+
+      // Resolve Build B and verify retained display returns null once superseded by Build A.
+      resolveB(new Response(bytesB.slice(), { status: 200 }));
+      await vi.waitFor(() => expect(latestDisplay?.build.manifest.buildId).toBe(buildB.manifest.buildId));
+      const retainedB = latestDisplay!;
+      expect(retainedB.read(45, 0)).toMatchObject({ status: 'valid', km: 140 });
+
+      globalThis.fetch = (async () => new Response(bytesA.slice(), { status: 200 })) as typeof fetch;
+      buildSig.value = buildA;
+      await vi.waitFor(() => expect(latestDisplay?.build.manifest.buildId).toBe(buildA.manifest.buildId));
+      expect(retainedB.read(45, 0)).toBeNull();
+      expect(latestDisplay!.read(45, 0)).toMatchObject({ status: 'valid', km: 80 });
+      destroy();
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
 });
