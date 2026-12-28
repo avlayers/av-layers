@@ -63,9 +63,7 @@ describe('xc-file binary contract', () => {
     );
 
     expect(xcFileKey('gfs', '20261227T060000Z-test')).toBe('xc/v1/gfs/20261227T060000Z-test.bin');
-    // Verify both fresh Uint8Array and Node Buffer views with non-zero byteOffset (`Buffer.prototype.slice` shares buffer)
-    const offsetBuffer = Buffer.concat([Buffer.alloc(17), Buffer.from(file)]).subarray(17);
-    const index = parseXcFile(offsetBuffer);
+    const index = parseXcFile(file);
     expect(index.header.polars).toEqual(XC_POLARS);
     expect(index.tile(0, 0, 0)).toBeDefined();
     expect(index.tile(5, 16, 11)).toBeDefined();
@@ -79,6 +77,21 @@ describe('xc-file binary contract', () => {
     expect([...decoded.closedCodes[0]!]).toEqual([...closedCodes[0]!]);
     expect([...decoded.closedCodes[3]!]).toEqual([...closedCodes[3]!]);
     expect(xcTileAddr(46.41, 8.13, XC_DETAIL_ZOOM)).toBe((16 << 8) | 11);
+  });
+
+  it('owns only the XC directory copied from an offset view', () => {
+    const bytes = Uint8Array.of(1, 2), sha256 = sha(bytes);
+    const file = encodeXcFile({ model: 'gfs', buildId: 'build', frames: ['f0'], polars: XC_POLARS }, [
+      { z: 5, x: 16, y: 11, bytes, sha256 }
+    ]);
+    for (const buffer of [new Uint8Array(file.length + 17), Buffer.alloc(file.length + 17)]) {
+      const input = buffer.subarray(17);
+      input.set(file);
+      const index = parseXcFile(input);
+      input.fill(0);
+      expect(index.bytes).toBe(44);
+      expect(index.tile(5, 16, 11)).toEqual({ z: 5, x: 16, y: 11, offset: file.length - 2, bytes: 2, sha256 });
+    }
   });
 
   it('rejects corrupt magic and truncated indexes', () => {

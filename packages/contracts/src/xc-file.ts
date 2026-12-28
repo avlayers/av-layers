@@ -219,7 +219,7 @@ export function parseXcFile(head: Uint8Array): XcFileIndex {
   if (json > JSON_LIMIT || end > head.length) throw new RangeError('XC file index is cut short');
   const header = getHeaderSchema().parse(parseBoundedJson(head.subarray(PREFIX_BYTES, start), JSON_TOKENS));
   validateLists(header);
-  const rows = head.slice(start, end), view = new DataView(rows.buffer, rows.byteOffset, rows.byteLength);
+  const rows = new Uint8Array(head.subarray(start, end)), view = new DataView(rows.buffer);
   for (let row = 0, offset = end; row < rows.length; row += ROW_BYTES) {
     const bytes = view.getUint32(row + 8, true);
     if (view.getUint32(row + 4, true) !== offset || !bytes || bytes > XC_TILE_BYTES) throw new RangeError('Invalid XC file index');

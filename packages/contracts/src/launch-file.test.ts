@@ -19,6 +19,19 @@ it('reads back a tile, and finds it in the file', async () => {
   expect(await decodeLaunchTile(file.slice(row.offset, row.offset + row.bytes))).toEqual(tile);
 });
 
+it('owns only the launch directory copied from an offset view', () => {
+  const tiles = [stored(133, Uint8Array.of(1, 2)), stored(134, Uint8Array.of(3))];
+  const file = encodeLaunchFile(header, tiles);
+  for (const buffer of [new Uint8Array(file.length + 17), Buffer.alloc(file.length + 17)]) {
+    const input = buffer.subarray(17);
+    input.set(file);
+    const index = parseLaunchFile(input);
+    input.fill(0);
+    expect(index.bytes).toBe(88);
+    expect(index.tile(134, 90)).toEqual({ offset: file.length - 1, bytes: 1, sha256: tiles[1]!.sha256 });
+  }
+});
+
 it('keeps the stored layout', () => {
   // Retained files and deployed readers hold these bytes: a change here is a new version.
   const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');

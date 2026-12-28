@@ -108,7 +108,7 @@ export function parseLaunchFile(head: Uint8Array): LaunchFileIndex {
   const json = prefix.getUint32(4, true), tiles = prefix.getUint32(8, true), start = PREFIX_BYTES + json, end = start + tiles * ROW_BYTES;
   if (json > JSON_LIMIT || end > head.length) throw new RangeError('Launch file index is cut short');
   const header = headerSchema.parse(parseBoundedJson(head.subarray(PREFIX_BYTES, start), JSON_TOKENS));
-  const rows = head.slice(start, end), view = new DataView(rows.buffer);
+  const rows = new Uint8Array(head.subarray(start, end)), view = new DataView(rows.buffer);
   for (let row = 0, offset = end; row < rows.length; row += ROW_BYTES) {
     const bytes = view.getUint32(row + 8, true);
     if (view.getUint32(row + 4, true) !== offset || !bytes || bytes > LAUNCH_TILE_BYTES) throw new RangeError('Invalid launch file index');
