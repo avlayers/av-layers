@@ -438,6 +438,31 @@ it('falls back past coarser regional grids for Visibility without changing other
   expect(paths().filter(p => p.endsWith('/latest'))).not.toContain('/v1/models/icon/latest');
 });
 
+it('ranks visibility-capable catalog models ahead of finer grids lacking visibility when field is visibility', () => {
+  const nowMs = Date.parse(autoTime(0));
+  const at50h = Date.parse(autoTime(50));
+  const at18h = Date.parse(autoTime(18));
+  const rows = [
+    autoCatalogRow(autoBuild('rrfs', [-134.121428, 21.122192, -60.891244, 52.628704], [1, 18, 48]).manifest, 2999),
+    autoCatalogRow(autoBuild('hrdps', [-151, 27, -52, 65], [1, 18, 54]).manifest, 2502),
+    autoCatalogRow(autoBuild('gfs', [-180, -55, 180, 65], [1, 18, 50, 72]).manifest, 27_800),
+  ];
+  // Without field (Lift): HRDPS (2.5 km) beats RRFS (3 km) at 18 h, and HRDPS beats GFS at 50 h.
+  expect(selectBestCatalogModel({ ...washington, models: rows, nowMs, validTimeMs: at18h })).toBe('hrdps');
+  expect(selectBestCatalogModel({ ...washington, models: rows, nowMs, validTimeMs: at50h })).toBe('hrdps');
+  // With visibility: RRFS beats HRDPS and GFS at 18 h; past RRFS's 48 h horizon, GFS beats HRDPS.
+  expect(selectBestCatalogModel({ ...washington, models: rows, nowMs, validTimeMs: at18h, field: 'visibility' })).toBe('rrfs');
+  expect(selectBestCatalogModel({ ...washington, models: rows, nowMs, validTimeMs: at50h, field: 'visibility' })).toBe('gfs');
+  // When no visibility-capable model covers the hour, non-visibility models still remain as fallbacks.
+  expect(selectBestCatalogModel({ ...washington, models: [rows[1]!], nowMs, validTimeMs: at50h, field: 'visibility' })).toBe('hrdps');
+  // Catalog surfaces, when present, determine field support (including 2× spacing rule for non-visibility fields).
+  const hrdpsNoConv = { ...rows[1]!, surfaces: hrdps.manifest.surfaces };
+  const rrfsWithConv = { ...rows[0]!, surfaces: rrfs.manifest.surfaces };
+  const gfsWithConv = { ...rows[2]!, surfaces: gfsLines.manifest.surfaces };
+  expect(selectBestCatalogModel({ ...washington, models: [hrdpsNoConv, rrfsWithConv, gfsWithConv], nowMs, validTimeMs: at18h, field: 'bl-convergence' })).toBe('rrfs');
+  expect(selectBestCatalogModel({ ...washington, models: [hrdpsNoConv, gfsWithConv], nowMs, validTimeMs: at18h, field: 'bl-convergence' })).toBe('hrdps');
+});
+
 it('prefers a covering run over future-only WRF on Auto open without an explicit validTimeMs', async () => {
   vi.spyOn(Date, 'now').mockReturnValue(Date.parse(autoTime(10)));
   const virginia = { lat: 38.7, lon: -78.5 };

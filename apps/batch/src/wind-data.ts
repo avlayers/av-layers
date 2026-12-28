@@ -273,19 +273,24 @@ function encodeCoverTile(native: WholeDomainGrid['native'], coverage: SparseCove
   for (let i = 0; i < size * size; i++) {
     const x0 = (tx * size + i % size) * stride, y0 = (ty * size + Math.floor(i / size)) * stride;
     const x1 = Math.min(native.width, x0 + stride), y1 = Math.min(native.height, y0 + stride);
-    let sum = 0, max = 0, count = 0, covered = false;
+    let sum = 0, max = 0, count = 0, coveredCount = 0;
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
       const cell = sparseCoverageLookup(coverage, x, y);
       if (!cell?.output) continue;
-      covered = true;
+      coveredCount++;
       const at = field.coverage ? cell.offset : y * native.width + x, raw = field.values[at]!;
       if ((field.flags[at]! & STATUS_MASK) !== STATUS_VALID || !(raw >= -1e-4 && raw <= 100 + 1e-4)) continue;
       const value = Math.min(100, Math.max(0, raw));
       sum += value; max = Math.max(max, value); count++;
     }
     const pos = i * FIELD_CELL_BYTES;
-    if (!count) { writeFieldCell(view, pos, 0, covered ? STATUS_UNAVAILABLE : STATUS_OUTSIDE); continue; }
+    if (!coveredCount) { writeFieldCell(view, pos, 0, STATUS_OUTSIDE); continue; }
     const area = (x1 - x0) * (y1 - y0);
+    const majorityCovered = coveredCount * 2 >= area;
+    if (!count || (majorityCovered && count * 2 < area)) {
+      writeFieldCell(view, pos, 0, majorityCovered ? STATUS_UNAVAILABLE : STATUS_OUTSIDE);
+      continue;
+    }
     const share = count === area ? 63 : Math.max(1, Math.min(62, Math.round(63 * count / area)));
     writeFieldCell(view, pos, Math.round(sum / count) | (Math.round(max) << 8), STATUS_VALID | (share << 2));
   }

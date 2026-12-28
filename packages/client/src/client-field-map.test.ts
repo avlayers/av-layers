@@ -100,8 +100,11 @@ it('gives unavailable for a layer the build does not publish as a field, and say
   expect(await source.load({ ...view(fixture, 'thermal-velocity', [1, 1, 100, 30], 50_000), frame: fixture.pinned.manifest.frames[1]!.id })).toBe('unavailable');
   expect(onFieldMissing).toHaveBeenCalledOnce();
   expect(source.unsupported(fixture.pinned.manifest.buildId)).toBe(false);
-  // `cover` mosaics pack mean % in the low byte and peak % in the high byte; `fieldValue` decodes mean %.
+  // `cover` mosaics pack mean % in the low byte and peak % in the high byte; `fieldValue` decodes mean % via FIELD_ENCODINGS.
   expect(fieldValue({ layer: 'cloud-cover-total', values: Uint16Array.from([65 | (100 << 8)]), flags: Uint8Array.from([STATUS_VALID | (63 << 2)]), scale: 1, offset: 0 }, 0)).toBe(65);
+  expect(fieldValue({ layer: 'cloud-cover-low', values: Uint16Array.from([20 | (95 << 8)]), flags: Uint8Array.from([STATUS_VALID | (47 << 2)]), scale: 1, offset: 0 }, 0)).toBe(20);
+  // Non-cover layers preserve the full uint16 value (not masked to 0xff).
+  expect(fieldValue({ layer: 'visibility', values: Uint16Array.from([12_500]), flags: Uint8Array.from([STATUS_VALID]), scale: 1, offset: 0 }, 0)).toBe(12_500);
 });
 
 it('marks a build without scalar fields unsupported after one frame, without a request per frame', async () => {
