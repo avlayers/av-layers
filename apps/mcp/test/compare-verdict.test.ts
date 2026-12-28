@@ -184,6 +184,167 @@ describe('agreement', () => {
     expect(result).toMatchObject({ verdict: 'agree_window', shared_hazards: { storm: { hours: ['17:00'], cores: ['fv3'] } } });
   });
 
+  it('staggered storms across families split at each exact hour, regardless of input order', () => {
+    const icon = model('icon-eu', 'icon', 7, [11, 14], { edit: clock => clock === 15 ? { hazards: ['storm'], window: false, out: 'storm' } : {} });
+    const gfs = model('gfs', 'fv3', 28, [11, 14], { edit: clock => clock === 16 ? { hazards: ['storm'], window: false, out: 'storm' } : {} });
+    const expected = {
+      verdict: 'split',
+      agreed_hours: [],
+      differ: [
+        { what: 'hazard', low: null, high: 'storm', models_low: ['gfs'], models_high: ['icon-eu'], hours: ['15:00'] },
+        { what: 'hazard', low: null, high: 'storm', models_low: ['icon-eu'], models_high: ['gfs'], hours: ['16:00'] }
+      ]
+    };
+    expect(judge([icon, gfs])).toMatchObject(expected);
+    expect(judge([gfs, icon])).toMatchObject(expected);
+  });
+
+  it('staggered storm-risk and eligible wind hazards split per hour', () => {
+    const risk = judge([
+      model('icon-eu', 'icon', 7, [11, 14], { edit: clock => clock === 15 ? { hazards: ['storm-risk'] } : {} }),
+      model('gfs', 'fv3', 28, [11, 14], { edit: clock => clock === 16 ? { hazards: ['storm-risk'] } : {} })
+    ]);
+    expect(risk).toMatchObject({
+      verdict: 'split',
+      differ: [
+        { what: 'hazard', low: null, high: 'storm-risk', models_low: ['gfs'], models_high: ['icon-eu'], hours: ['15:00'] },
+        { what: 'hazard', low: null, high: 'storm-risk', models_low: ['icon-eu'], models_high: ['gfs'], hours: ['16:00'] }
+      ]
+    });
+    const windy = judge([
+      model('icon-eu', 'icon', 7, [11, 14], { edit: clock => clock === 15 ? { windHazards: ['gusts'], window: false, out: 'gusts' } : {} }),
+      model('gfs', 'fv3', 28, [11, 14], { edit: clock => clock === 16 ? { windHazards: ['gusts'], window: false, out: 'gusts' } : {} })
+    ]);
+    expect(windy).toMatchObject({
+      verdict: 'split',
+      differ: [
+        { what: 'hazard', low: null, high: 'gusts', models_low: ['gfs'], models_high: ['icon-eu'], hours: ['15:00'] },
+        { what: 'hazard', low: null, high: 'gusts', models_low: ['icon-eu'], models_high: ['gfs'], hours: ['16:00'] }
+      ]
+    });
+  });
+
+  it('staggered storms within one family while a second family votes split per hour', () => {
+    const result = judge(swiss({
+      'icon-ch1': { edit: clock => clock === 15 ? { hazards: ['storm'], window: false, out: 'storm' } : {} },
+      'icon-ch2': { edit: clock => clock === 16 ? { hazards: ['storm'], window: false, out: 'storm' } : {} },
+      'icon-eu': { edit: clock => clock === 15 || clock === 16 ? { hazards: ['storm'], window: false, out: 'storm' } : {} },
+      gfs: { edit: clock => clock === 15 || clock === 16 ? { hazards: ['storm'], window: false, out: 'storm' } : {} }
+    }));
+    expect(result).toMatchObject({
+      verdict: 'split',
+      differ: [
+        { what: 'hazard', low: null, high: 'storm', models_low: ['icon-ch2'], models_high: ['icon-ch1', 'icon-eu', 'gfs'], hours: ['15:00'] },
+        { what: 'hazard', low: null, high: 'storm', models_low: ['icon-ch1'], models_high: ['icon-ch2', 'icon-eu', 'gfs'], hours: ['16:00'] }
+      ]
+    });
+  });
+
+  it('groups hazard splits only where both sides match', () => {
+    const sameSides = judge([
+      model('icon-eu', 'icon', 7, [11, 14], { edit: clock => clock === 15 || clock === 16 ? { hazards: ['storm'], window: false, out: 'storm' } : {} }),
+      model('gfs', 'fv3', 28, [11, 14])
+    ]);
+    expect(sameSides.differ).toEqual([{ what: 'hazard', low: null, high: 'storm', models_low: ['gfs'], models_high: ['icon-eu'], hours: ['15:00', '16:00'] }]);
+    const droppingLow = judge([
+      model('icon-ch1', 'icon', 1.1, [11, 14], { lastClock: 15 }),
+      model('icon-eu', 'icon', 7, [11, 14], { edit: clock => clock === 15 || clock === 16 ? { hazards: ['storm'], window: false, out: 'storm' } : {} }),
+      model('gfs', 'fv3', 28, [11, 14])
+    ]);
+    expect(droppingLow.differ).toEqual([
+      { what: 'hazard', low: null, high: 'storm', models_low: ['icon-ch1', 'gfs'], models_high: ['icon-eu'], hours: ['15:00'] },
+      { what: 'hazard', low: null, high: 'storm', models_low: ['gfs'], models_high: ['icon-eu'], hours: ['16:00'] }
+    ]);
+  });
+
+  it('compares hazards by exact UTC timestamp even when two instants share a local label', () => {
+    const icon = model('icon-eu', 'icon', 7, [11, 14], { edit: clock => clock === 15 ? { hazards: ['storm'], window: false, out: 'storm' } : {} });
+    const gfs = model('gfs', 'fv3', 28, [11, 14], { edit: clock => clock === 16 ? { hazards: ['storm'], window: false, out: 'storm' } : {} });
+    for (const m of [icon, gfs]) {
+      const h15 = m.hours.get(at(15))!, h16 = m.hours.get(at(16))!;
+      (m.hours as Map<number, CompareHour>).set(at(15), { ...h15, local: '15:00' });
+      (m.hours as Map<number, CompareHour>).set(at(16), { ...h16, local: '15:00' });
+    }
+    const result = judge([icon, gfs]);
+    expect(result).toMatchObject({
+      verdict: 'split',
+      differ: [
+        { what: 'hazard', low: null, high: 'storm', models_low: ['gfs'], models_high: ['icon-eu'], hours: ['15:00'] },
+        { what: 'hazard', low: null, high: 'storm', models_low: ['icon-eu'], models_high: ['gfs'], hours: ['15:00'] }
+      ]
+    });
+  });
+
+  it('keeps per-hour core membership when coverage changes across shared hazard hours', () => {
+    const twilight = (clock: number) => clock <= 15;
+    const icon = model('icon-eu', 'icon', 7, [11, 14], { lastClock: 15, edit: clock => ({ daylight: twilight(clock), ...clock === 15 ? { hazards: ['storm'], window: false, out: 'storm' } : {} } as Shape) });
+    const gfs = model('gfs', 'fv3', 28, [11, 14], { edit: clock => ({ daylight: twilight(clock), ...clock === 15 || clock === 16 ? { hazards: ['storm'], window: false, out: 'storm' } : {} } as Shape) });
+    const result = judge([icon, gfs]);
+    expect(result).toMatchObject({
+      verdict: 'agree_window',
+      agreed_hours: ['11:00', '12:00', '13:00', '14:00'],
+      shared_hazards: {
+        storm: {
+          hours: ['15:00', '16:00'],
+          cores: ['icon', 'fv3'],
+          cores_by_hour: { '15:00': ['icon', 'fv3'], '16:00': ['fv3'] }
+        }
+      }
+    });
+  });
+
+  it('keeps canonical core order when a multi-member family\'s leading model reaches its horizon mid-guard', () => {
+    const twilight = (clock: number) => clock <= 15;
+    const storm = (clocks: readonly number[]) => (clock: number) => ({ daylight: twilight(clock), ...clocks.includes(clock) ? { hazards: ['storm'], window: false, out: 'storm' } : {} } as Shape);
+    const result = judge([
+      model('icon-ch1', 'icon', 1.1, [11, 14], { lastClock: 15, edit: storm([15]) }),
+      model('gfs', 'fv3', 28, [11, 14], { lastClock: 17, edit: storm([15, 16, 17]) }),
+      model('icon-eu', 'icon', 7, [11, 14], { lastClock: 16, edit: storm([15, 16]) })
+    ]);
+    expect(result).toMatchObject({
+      verdict: 'agree_window',
+      agreed_hours: ['11:00', '12:00', '13:00', '14:00'],
+      shared_hazards: {
+        storm: {
+          hours: ['15:00', '16:00', '17:00'],
+          cores: ['icon', 'fv3'],
+          cores_by_hour: { '15:00': ['icon', 'fv3'], '16:00': ['icon', 'fv3'], '17:00': ['fv3'] }
+        }
+      }
+    });
+  });
+
+  it('same-hour storm agreement keeps summary fields without per-hour breakdown', () => {
+    const storm = { edit: (clock: number) => clock === 15 ? { hazards: ['storm'], window: false, out: 'storm' } : {} };
+    const result = judge([model('icon-eu', 'icon', 7, [11, 14], storm), model('gfs', 'fv3', 28, [11, 14], storm)]);
+    expect(result).toMatchObject({
+      verdict: 'agree_window',
+      agreed_hours: ['11:00', '12:00', '13:00', '14:00'],
+      shared_hazards: { storm: { hours: ['15:00'], cores: ['icon', 'fv3'] } }
+    });
+    expect('shared_hazards' in result && result.shared_hazards?.storm).not.toHaveProperty('cores_by_hour');
+  });
+
+  it('a far-ground model neither supplies a negative vote nor joins named cores on wind hazards', () => {
+    const gusty = { edit: (clock: number) => clock === 15 ? { windHazards: ['gusts'], window: false, out: 'gusts' } : {} };
+    const agreed = judge([
+      model('icon-eu', 'icon', 7, [11, 14], gusty),
+      model('hrdps', 'gem', 2.5, [11, 14], gusty),
+      model('gfs', 'fv3', 28, [11, 14], { windChecked: false })
+    ]);
+    expect(agreed).toMatchObject({
+      verdict: 'agree_window',
+      agreed_hours: ['11:00', '12:00', '13:00', '14:00'],
+      shared_hazards: { gusts: { hours: ['15:00'], cores: ['icon', 'gem'] } }
+    });
+    const farOnly = judge([
+      model('icon-eu', 'icon', 7, [11, 14]),
+      model('hrdps', 'gem', 2.5, [11, 14]),
+      model('gfs', 'fv3', 28, [11, 14], { windChecked: false, edit: clock => clock === 15 ? { windHazards: ['gusts'], window: false, out: 'gusts' } : {} })
+    ]);
+    expect(farOnly).toMatchObject({ verdict: 'not_judged', reason: 'wind_one_core', differ: [] });
+  });
+
   it('a far-ground family\'s window on lift stops agreement there is none', () => {
     const out = { edit: () => ({ out: 'no-soarable-lift' }) };
     const result = judge([model('icon-ch1', 'icon', 1.1, null, out), model('gfs', 'fv3', 28, null, out), model('hrdps', 'gem', 2.5, [11, 15], { windChecked: false })]);

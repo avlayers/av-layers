@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '@av/client';
+import { ApiError, type PinnedBuild } from '@av/client';
 import { fixtureLatest } from '~tests/forecast-fixture';
-import { fixturePointFetch, retainedProfileBuild } from '~tests/client-point-fixture';
+import { fixturePointFetch, fixtureProfileBuild, retainedProfileBuild } from '~tests/client-point-fixture';
+import { reasonCode } from '~tests/hour-fixture';
 import { CompareDateError, compareForecast } from '../src/compare.ts';
 import { LaunchClient } from '../src/upstream.ts';
 
@@ -93,5 +94,124 @@ describe('compare', () => {
     const controller = new AbortController();
     controller.abort(new ApiError(499, 'gone', 'client left'));
     await expect(compareForecast(client(), place, { ...options, signal: controller.signal })).rejects.toBeTruthy();
+  });
+
+  it('splits on staggered storms across families without extra upstream reads, and attributes mixed-coverage late storms truthfully', async () => {
+    type FrameBody = { validTime: string; layers: Record<string, { value: number | null; status: string }> };
+    const cloneModel = (model: 'icon-ch1' | 'icon-eu' | 'gfs', maxHour?: number): PinnedBuild => {
+      const base = maxHour === undefined ? build : fixtureProfileBuild({ frameHours: Array.from({ length: maxHour }, (_, i) => i + 1), mapFrameCount: maxHour });
+      const copy = JSON.parse(JSON.stringify(base).replaceAll('builds/gfs/', `builds/${model}/`)) as PinnedBuild;
+      (copy.manifest as { model: string }).model = model;
+      copy.manifest.source = { ...copy.manifest.source, model };
+      copy.manifest.mapData = { sha256: 'c'.repeat(64), bytes: 1024 };
+      return copy;
+    };
+    const multiClient = (runs: readonly PinnedBuild[], edit: (model: string, frame: FrameBody) => void, calls: string[] = []) =>
+      new LaunchClient({ baseUrl: 'https://api.test', now: () => now, fetchImpl: async input => {
+        const url = new URL(String(input)), model = url.pathname.split('/')[3] ?? '';
+        calls.push(url.pathname);
+        if (url.pathname.endsWith('/catalog')) return new Response(JSON.stringify({ models: runs.map(run => ({ model: run.manifest.model, available: true, cycle: run.manifest.cycle })) }), { headers: { 'content-type': 'application/json' } });
+        const run = runs.find(item => item.manifest.model === model);
+        if (!run) return new Response(JSON.stringify({ error: { code: 'not-found', message: 'none' } }), { status: 404, headers: { 'content-type': 'application/json' } });
+        const body = url.pathname.endsWith('/latest') ? fixtureLatest(run.manifest) : fixturePointFetch(run, url.href) as { frames: FrameBody[] };
+        if ('frames' in body) for (const frame of body.frames) edit(model, frame);
+        return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+      } });
+    const shapeWindow = (windowUtc: readonly number[], stormUtc: readonly number[]) => (_model: string, frame: FrameBody) => {
+      const hour = new Date(frame.validTime).getUTCHours();
+      const set = (layer: string, value: number) => { const cell = frame.layers[layer]; if (cell && cell.value !== null) cell.value = value; };
+      const open = windowUtc.includes(hour);
+      set('star-rating', open ? 3 : 0);
+      set('star-rating-reason', reasonCode(open ? 'climb' : 'no-thermals', 0));
+      set('storm-level', stormUtc.includes(hour) ? 2 : 0);
+      set('cape-jkg', 100); set('precip-rate', 0); set('wind-gust-10m', 6);
+      set('usable-lift-msl', open ? 3500 : 1500); set('usable-lift-agl', open ? 2000 : 0);
+      set('surface-lcl-msl', 4000); set('visibility', 20_000);
+    };
+    const both = [cloneModel('icon-eu'), cloneModel('gfs')];
+    const req = { ...place, launch_altitude_msl_m: 1500 };
+
+    // Staggered storm: 14:00 UTC (15:00 local) on icon-eu, 15:00 UTC (16:00 local) on gfs.
+    const staggeredCalls: string[] = [];
+    const staggered = await compareForecast(multiClient(both, (model, frame) => {
+      shapeWindow([10, 11, 12, 13], model === 'icon-eu' ? [14] : [15])(model, frame);
+    }, staggeredCalls), req, options);
+    const staggeredDay = staggered.days[0]!;
+    expect(staggeredDay.kind).toBe('compared');
+    if (staggeredDay.kind !== 'compared') return;
+    expect(staggeredDay.agreement).toMatchObject({
+      verdict: 'split',
+      agreed_hours: [],
+      differ: [
+        { what: 'hazard', low: null, high: 'storm', models_low: ['gfs'], models_high: ['icon-eu'], hours: ['15:00'] },
+        { what: 'hazard', low: null, high: 'storm', models_low: ['icon-eu'], models_high: ['gfs'], hours: ['16:00'] }
+      ]
+    });
+    expect(staggeredDay.models.find(m => m.model === 'icon-eu')?.hazard_hours).toEqual({ storm: ['15:00'] });
+    expect(staggeredDay.models.find(m => m.model === 'gfs')?.hazard_hours).toEqual({ storm: ['16:00'] });
+    expect(staggeredDay.meaning).toMatch(/^The models split on hazard: agreement is not established;/);
+
+    // Same-hour storm baseline for identical request count check.
+    const agreedCalls: string[] = [];
+    const agreed = await compareForecast(multiClient(both, (model, frame) => {
+      shapeWindow([10, 11, 12, 13], [14])(model, frame);
+    }, agreedCalls), req, options);
+    expect(staggeredCalls.length).toBe(agreedCalls.length);
+    expect(staggered.requests_estimated).toBe(agreed.requests_estimated);
+    const agreedDay = agreed.days[0]!;
+    expect(agreedDay.kind === 'compared' && agreedDay.agreement).toMatchObject({
+      verdict: 'agree_window',
+      shared_hazards: { storm: { hours: ['15:00'], cores: ['icon', 'fv3'] } }
+    });
+
+    // Mixed coverage: both families report storm at 17:00 local (16:00 UTC, last daylight hour),
+    // and only GFS holds and reports storm at 18:00 local (17:00 UTC, after sunset inside the 3 h guard).
+    const mixedRuns = [cloneModel('icon-eu', 16), cloneModel('gfs')];
+    const mixed = await compareForecast(multiClient(mixedRuns, (model, frame) => {
+      shapeWindow([11, 12, 13, 14], model === 'icon-eu' ? [16] : [16, 17])(model, frame);
+    }), req, options);
+    const mixedDay = mixed.days[0]!;
+    expect(mixedDay.kind).toBe('compared');
+    if (mixedDay.kind !== 'compared') return;
+    expect(mixedDay.agreement).toMatchObject({
+      verdict: 'agree_window',
+      agreed_hours: ['12:00', '13:00', '14:00', '15:00'],
+      shared_hazards: {
+        storm: {
+          hours: ['17:00', '18:00'],
+          cores: ['fv3', 'icon'],
+          cores_by_hour: { '17:00': ['fv3', 'icon'], '18:00': ['fv3'] }
+        }
+      }
+    });
+    expect(mixedDay.models.find(m => m.model === 'icon-eu')?.hazard_hours).toEqual({ storm: ['17:00'] });
+    expect(mixedDay.models.find(m => m.model === 'gfs')?.hazard_hours).toEqual({ storm: ['17:00'] });
+    expect(mixedDay.meaning).toContain('FV3 and ICON show storm at 17:00, and FV3 shows storm at 18:00');
+
+    // Multi-member family horizon step-down: icon-ch1 is reference (ordered before gfs and icon-eu)
+    // and ends at 18:00 local (17:00 UTC), while icon-eu reaches 19:00 local (18:00 UTC) and gfs reaches 20:00 local.
+    // 18:00 and 19:00 both keep canonical ['icon', 'fv3'] core order and group together in meaning.
+    const steppedRuns = [cloneModel('icon-ch1', 17), cloneModel('gfs'), cloneModel('icon-eu', 18)];
+    const stepped = await compareForecast(multiClient(steppedRuns, (model, frame) => {
+      const storms = model === 'icon-ch1' ? [17] : model === 'icon-eu' ? [17, 18] : [17, 18, 19];
+      shapeWindow([13, 14, 15, 16], storms)(model, frame);
+    }), req, options);
+    const steppedDay = stepped.days[0]!;
+    expect(steppedDay.kind).toBe('compared');
+    if (steppedDay.kind !== 'compared') return;
+    expect(steppedDay.reference.model).toBe('icon-ch1');
+    expect(steppedDay.models.map(m => m.model)).toEqual(['icon-ch1', 'gfs', 'icon-eu']);
+    expect(steppedDay.agreement).toMatchObject({
+      verdict: 'agree_window',
+      agreed_hours: ['14:00', '15:00', '16:00', '17:00'],
+      shared_hazards: {
+        storm: {
+          hours: ['18:00', '19:00', '20:00'],
+          cores: ['icon', 'fv3'],
+          cores_by_hour: { '18:00': ['icon', 'fv3'], '19:00': ['icon', 'fv3'], '20:00': ['fv3'] }
+        }
+      }
+    });
+    expect(steppedDay.meaning).toContain('ICON and FV3 show storm at 18:00, 19:00, and FV3 shows storm at 20:00');
   });
 });

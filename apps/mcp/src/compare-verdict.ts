@@ -94,8 +94,9 @@ export function agreement({ hours, coverTo, reference, models, soaring, heightUn
   const refModel = models.find(model => model.model === reference);
   const cores = new Map<ModelCore, CompareModel[]>();
   for (const model of models) cores.set(model.core, [...cores.get(model.core) ?? [], model]);
+  const coreList = [...cores.keys()];
   const votes = new Map([...cores].map(([core, members]) => [core, new Map(hours.map(ms => [ms, coreVote(members, ms)]))]));
-  const voting = (ms: number) => [...cores.keys()].filter(core => votes.get(core)!.get(ms) === 'votes');
+  const voting = (ms: number) => coreList.filter(core => votes.get(core)!.get(ms) === 'votes');
   const daylight = hours.filter(ms => models.some(model => model.hours.get(ms)?.daylight));
   const shared = daylight.filter(ms => voting(ms).length >= 2);
   const holders = (ms: number) => models.filter(model => !model.stale && status(model, ms) === 'held');
@@ -141,21 +142,37 @@ export function agreement({ hours, coverTo, reference, models, soaring, heightUn
   const opened = [...windowOrRef, ...daylight.filter(ms => holders(ms).some(model => model.hours.get(ms)!.window === true))];
   const guard = opened.length ? range(Math.min(...opened), Math.max(...opened) + AFTER).filter(ms => hours.includes(ms)) : [];
 
-  // Hazards one model fires that another holding the hour lacks; a wind-unchecked model's wind hazards never split.
-  const fired = new Map<string, { with: Set<ModelId>; without: Set<ModelId>; at: Set<number> }>();
+  // Hazards one model fires at an hour that an eligible holder of that hour lacks; a wind-unchecked model's wind hazards never split.
+  const sharedHazards = new Map<string, { ms: number; cores: ModelCore[] }[]>();
+  const splits = new Map<string, { id: string; low: ModelId[]; high: ModelId[]; at: number[] }>();
   for (const ms of guard) {
-    const here = holders(ms);
-    for (const model of here) for (const id of fires(model, ms)) {
-      const row = fired.get(id) ?? { with: new Set(), without: new Set(), at: new Set() };
-      row.with.add(model.model); row.at.add(ms); fired.set(id, row);
+    const here = holders(ms), at = new Map<string, { with: CompareModel[]; windy: boolean }>();
+    for (const model of here) {
+      const hour = model.hours.get(ms)!;
+      for (const [list, windy] of [[hour.hazards, false], [model.windChecked ? hour.windHazards : [], true]] as const) {
+        for (const id of list) {
+          const row = at.get(id) ?? { with: [], windy };
+          if (!windy) row.windy = false;
+          if (!row.with.includes(model)) row.with.push(model);
+          at.set(id, row);
+        }
+      }
+    }
+    for (const [id, row] of at) {
+      // A wind-unchecked model neither fires a wind hazard nor lacks one.
+      const without = here.filter(model => !row.with.includes(model) && (model.windChecked || !row.windy));
+      if (without.length) {
+        const low = without.map(model => model.model), high = row.with.map(model => model.model);
+        const key = `${id}\0${low.join()}\0${high.join()}`, group = splits.get(key) ?? { id, low, high, at: [] };
+        group.at.push(ms); splits.set(key, group);
+      } else {
+        const list = sharedHazards.get(id) ?? [];
+        list.push({ ms, cores: coreList.filter(core => row.with.some(model => model.core === core)) });
+        sharedHazards.set(id, list);
+      }
     }
   }
-  for (const [id, row] of fired) {
-    // A wind-unchecked model neither fires a wind hazard nor lacks one.
-    const windy = models.some(model => model.hours.get([...row.at][0]!)?.windHazards.includes(id));
-    for (const ms of row.at) for (const model of holders(ms)) if (!row.with.has(model.model) && (model.windChecked || !windy)) row.without.add(model.model);
-    if (row.without.size) differ.push({ what: 'hazard', low: null, high: id, models_low: [...row.without], models_high: [...row.with], hours: [...row.at].sort((a, b) => a - b).map(local) });
-  }
+  for (const { id, low, high, at } of splits.values()) differ.push({ what: 'hazard', low: null, high: id, models_low: low, models_high: high, hours: at.map(local) });
   const inWindow = windowOrRef.filter(ms => shared.includes(ms)), around = watch.filter(ms => shared.includes(ms));
   const spread = (what: Differ['what'], pick: (hour: CompareHour, model: CompareModel) => number | null, limit: number, at = inWindow, show: (value: number) => number | null = value => value) => {
     const values = models.flatMap(model => { const read = at.flatMap(ms => { const hour = model.hours.get(ms); const value = hour && !model.stale ? pick(hour, model) : null; return value === null ? [] : [value]; }); return read.length ? [{ model: model.model, value: Math.max(...read) }] : []; });
@@ -195,11 +212,16 @@ export function agreement({ hours, coverTo, reference, models, soaring, heightUn
     if (heightUnknown) return notJudged('launch_height_unknown');
     // A far-ground model's wind hazard never splits, yet still stops a window agreement.
     if (!span.every(windCounts) || watch.some(ms => holders(ms).some(model => !model.windChecked && model.hours.get(ms)!.windHazards.length))) return notJudged('wind_one_core');
-    // No model holding its hours lacks it, so no split: the agreed hours stop short of it, and the answer names the families that show it.
-    const coreOf = (model: ModelId) => models.find(row => row.model === model)!.core;
-    const shared_hazards = Object.fromEntries([...fired].map(([id, row]) => [id, { hours: [...row.at].sort((x, y) => x - y).map(local), cores: [...new Set([...row.with].map(coreOf))] }]));
+    // No eligible holder of those hours lacks it, so no split: the agreed hours stop short of it, and the answer names the families that show it.
+    const shared_hazards = Object.fromEntries([...sharedHazards].map(([id, rows]) => {
+      const allCores = coreList.filter(core => rows.some(row => row.cores.includes(core)));
+      const byHour = rows.some(row => row.cores.length !== allCores.length)
+        ? { cores_by_hour: Object.fromEntries(rows.map(row => [local(row.ms), row.cores])) as Record<string, ModelCore[]> }
+        : {};
+      return [id, { hours: rows.map(row => local(row.ms)), cores: allCores, ...byHour }] as const;
+    }));
     const best = models.flatMap(model => { const stars = span.flatMap(ms => model.stale ? [] : model.hours.get(ms)?.stars ?? []); return stars.length ? [Math.max(...stars)] : []; });
-    const agreeing = [...cores.keys()].filter(core => span.some(ms => voting(ms).includes(core)));
+    const agreeing = coreList.filter(core => span.some(ms => voting(ms).includes(core)));
     return { ...base, verdict: 'agree_window' as Agreement, reason: null, agreed_hours: span.map(local), agreeing_cores: agreeing, differ, stars_range: best.length ? [Math.min(...best), Math.max(...best)] : null, ...Object.keys(shared_hazards).length ? { shared_hazards } : {} };
   }
   if (checkedShared.length < 3) return notJudged(shared.length < 3 ? 'under_3_shared_hours' : 'unchecked_hours');
@@ -208,7 +230,7 @@ export function agreement({ hours, coverTo, reference, models, soaring, heightUn
   if (!needed.every(ms => windCounts(ms) || washed(ms))) return notJudged(heightUnknown ? 'launch_height_unknown' : 'wind_one_core');
   // Windows too short or apart to split or agree on, or a far-ground model's on lift alone: still windows, so no agreement that there is none.
   if (needed.some(ms => holders(ms).some(model => model.hours.get(ms)!.window === true))) return notJudged('some_models_have_windows');
-  return { ...base, verdict: 'agree_no_window' as Agreement, reason: null, agreed_hours: [], agreeing_cores: [...cores.keys()].filter(core => needed.some(ms => voting(ms).includes(core))), differ };
+  return { ...base, verdict: 'agree_no_window' as Agreement, reason: null, agreed_hours: [], agreeing_cores: coreList.filter(core => needed.some(ms => voting(ms).includes(core))), differ };
 }
 
 type Trend = 'steady' | 'better' | 'worse' | 'shifting' | 'not_compared';
