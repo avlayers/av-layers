@@ -12,6 +12,7 @@ export interface Calendar {
   frames: readonly FrameRef[];
   frameIdByValidTime: ReadonlyMap<string, string>;
   days: ReadonlyMap<string, readonly DayHour[]>;
+  /** Keys of days in forecast order. Every group contains at least one frame. */
   dayKeys: readonly string[];
 }
 
@@ -65,9 +66,8 @@ const MIN_END_DAYLIGHT_SPAN_MS = 3 * 3_600_000;
  * of local daylight (always without a sunrise/sunset). Days between run through, so they keep however few frames they have.
  */
 export function daylightDayKeys(cal: Calendar, forecast: SiteForecast, timeZone: string): string[] {
-  const withHours = cal.dayKeys.filter(dayKey => cal.days.get(dayKey)?.length);
-  return withHours.filter((dayKey, i) => {
-    if (i > 0 && i < withHours.length - 1) return true;
+  return cal.dayKeys.filter((dayKey, i) => {
+    if (i > 0 && i < cal.dayKeys.length - 1) return true;
     const hours = cal.days.get(dayKey)!, daylight = daylightForDate(forecast, dayKey, timeZone);
     return !daylight || Math.min(Date.parse(hours.at(-1)!.validAt), daylight.sunset) - Math.max(Date.parse(hours[0]!.validAt), daylight.sunrise) >= Math.min(MIN_END_DAYLIGHT_SPAN_MS, daylight.sunset - daylight.sunrise);
   });
@@ -75,19 +75,17 @@ export function daylightDayKeys(cal: Calendar, forecast: SiteForecast, timeZone:
 
 /** Hours that hour stepping visits: daylight hours per day when at least two exist, else every frame. */
 function navigableDayHours(cal: Calendar, forecast: SiteForecast, timeZone: string): readonly DayHour[] {
-  const navigable = cal.dayKeys.flatMap(dayKey => {
-    const hours = cal.days.get(dayKey) ?? [];
+  return cal.dayKeys.flatMap(dayKey => {
+    const hours = cal.days.get(dayKey)!;
+    if (hours.length === 1) return hours;
     const daylight = daylightForDate(forecast, dayKey, timeZone);
     if (!daylight) return hours;
     const inDaylight = hours.filter(h => {
       const ms = Date.parse(h.validAt);
       return ms >= daylight.sunrise && ms <= daylight.sunset;
     });
-    return inDaylight.length >= Math.min(2, hours.length) && inDaylight.length > 0 ? inDaylight : hours;
+    return inDaylight.length >= 2 ? inDaylight : hours;
   });
-  return navigable.length
-    ? navigable
-    : cal.frames.map(f => ({ id: f.id, validAt: f.validTime }));
 }
 
 interface LoadedCalendar extends Calendar {

@@ -40,6 +40,7 @@ import { heightToY, type WindgramScale } from './windgram-vertical.ts';
 import {
   buildWindgramTimeLayout,
   formatWindgramHourLabel,
+  windgramClock,
   hourSteps,
   hourX,
   visibleWindgramHourIndices,
@@ -446,7 +447,7 @@ export function windgramFrame(profile: SiteForecast, options: WindgramOptions, s
   const { left, top, plotWidth, plotHeight } = presentation;
   const bottom = top + plotHeight;
   const { floorM, topM } = buildWindgramVerticalScale(altitudeHours, options.heightRange);
-  const labelTime = new Intl.DateTimeFormat('en-US', { timeZone: options.timeZone, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' });
+  const labelTime = windgramClock(options.timeZone).clock;
   const { isUtcFallback, offsetMinutes } = resolveSceneTimeZoneMeta(profile, options.timeZone, source[0]);
   const frame = {
     unitSystem: system,

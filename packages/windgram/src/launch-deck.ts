@@ -28,7 +28,7 @@ import { renderWindgramKey, windgramKeyMarks } from './windgram-key.ts';
 import { formatHourReadout } from './windgram-readout.ts';
 import { buildStitchedWindgramView } from './windgram-stitched.ts';
 import type { WindgramTheme } from './windgram-theme.ts';
-import { daylightForDate, formatWindgramClock } from './windgram-time-axis.ts';
+import { daylightForDate, windgramClock } from './windgram-time-axis.ts';
 import { buildWindgramView, type WindgramView } from './windgram-view.ts';
 
 interface LaunchDeckHosts {
@@ -71,20 +71,6 @@ export interface LaunchDeckController {
 }
 
 let nextDeckId = 0;
-const SOUNDING_CLOCKS = new Map<string, { weekday: Intl.DateTimeFormat; clock: Intl.DateTimeFormat }>();
-
-function soundingHourLabel(validAt: string, timeZone: string): string {
-  let entry = SOUNDING_CLOCKS.get(timeZone);
-  if (!entry) {
-    entry = {
-      weekday: new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' }),
-      clock: new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }),
-    };
-    SOUNDING_CLOCKS.set(timeZone, entry);
-  }
-  return `${entry.weekday.format(new Date(validAt))} ${formatWindgramClock(validAt, entry.clock)}`;
-}
-
 /** Mounts synchronized Windgram, Meteogram and Skew-T Sounding charts into `hosts` for one pinned build. */
 export function mountLaunchDeck(
   hosts: LaunchDeckHosts,
@@ -139,20 +125,20 @@ export function mountLaunchDeck(
   };
 
   const currentPointValidTime = () => selection.frame(data, opts.frameId)?.validTime ?? null;
+  const selectFrame = (id: string | null | undefined) => {
+    if (!disposed && id && id !== opts.frameId) opts.onFrame(id);
+  };
   const selectDay = (dayKey: string) => {
     if (disposed) return;
     const { partial, hours } = selection.dayHours(data, dayKey);
     if (!hours?.length) return;
     if (partial) opts.onRequestFullHorizon?.();
-    if (disposed) return;
-    const id = pickRepresentativeFrameInDay(hours, currentPointValidTime(), site.timeZone);
-    if (id && id !== opts.frameId) opts.onFrame(id);
+    selectFrame(pickRepresentativeFrameInDay(hours, currentPointValidTime(), site.timeZone));
   };
 
   const stepHour = (delta: -1 | 1) => {
     if (disposed || !data.frames.length) return;
-    const id = selection.step(data, opts.frameId, delta);
-    if (id && id !== opts.frameId) opts.onFrame(id);
+    selectFrame(selection.step(data, opts.frameId, delta));
   };
 
   const showSoundingReading = (y: number | null) => {
@@ -222,16 +208,14 @@ export function mountLaunchDeck(
   const onMeteogramUp = (event: PointerEvent) => { if (event.pointerType !== 'mouse') setTimeout(() => { if (!disposed) restMeteogramCursor(); }, 0); };
   const onMeteogramClick = (event: MouseEvent) => {
     const at = meteogramHourAt(event as PointerEvent);
-    const id = at === null ? undefined : meteogramState?.hours.find(hour => hour.validAt === at)?.id;
-    if (id && id !== opts.frameId) opts.onFrame(id);
+    if (at !== null) selectFrame(meteogramState?.hours.find(hour => hour.validAt === at)?.id);
   };
   const onMeteogramKeyDown = (event: KeyboardEvent) => {
     const hours = meteogramState?.hours;
     if (!hours?.length || event.altKey || event.ctrlKey || event.metaKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
     event.stopPropagation();
-    const id = selection.meteogram(data, opts.frameId, hours, event.key);
-    if (id && id !== opts.frameId) opts.onFrame(id);
+    selectFrame(selection.meteogram(data, opts.frameId, hours, event.key));
   };
   listen(hosts.meteogram, { pointermove: onMeteogramMove, pointerleave: onMeteogramLeave, pointerup: onMeteogramUp, pointercancel: restMeteogramCursor, click: onMeteogramClick, keydown: onMeteogramKeyDown });
 
@@ -412,7 +396,7 @@ export function mountLaunchDeck(
       opts.onSoundingAvailable?.(hasSounding);
       if (hasSounding) {
         const index = present.findIndex(hour => hour.validAt === selectedValidAt);
-        const label = selectedValidAt ? soundingHourLabel(selectedValidAt, timeZone) : '';
+        const label = selectedValidAt ? windgramClock(timeZone).weekdayTime(selectedValidAt) : '';
         if (hosts.soundingHour) hosts.soundingHour.textContent = label;
         const width = hostWidth(hosts.sounding, 620);
         const height = Math.max(280, Math.min(440, Math.round(width * 0.62)));

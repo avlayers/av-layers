@@ -98,9 +98,23 @@ export function formatWindgramHourLabel(validAtOrMs: string | number, labelTime:
   return labelTime.format(new Date(validAtOrMs)).replace(/\s/g, '').replace(':00', '').replace(/^0(?=\d)/, '');
 }
 
-/** A named hour beside a weekday, such as the `14:00` of `Sat 14:00`. */
-export const formatWindgramClock = (validAtOrMs: string | number, labelTime: Intl.DateTimeFormat): string =>
-  labelTime.format(new Date(validAtOrMs)).replace(/\s/g, '').padStart(5, '0');
+const clocks = new Map<string, { weekday: Intl.DateTimeFormat; clock: Intl.DateTimeFormat; weekdayTime: (at: string | number) => string }>();
+
+/** One local clock for the chart axes, Sounding and Meteogram, including labels like `Sat 14:00`. */
+export function windgramClock(timeZone: string) {
+  const cached = clocks.get(timeZone);
+  if (cached) return cached;
+  const weekday = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' });
+  const clock = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' });
+  const weekdayTime = (at: string | number) => {
+    const date = new Date(at);
+    return `${weekday.format(date)} ${clock.format(date).replace(/\s/g, '').padStart(5, '0')}`;
+  };
+  if (clocks.size >= 64) clocks.clear();
+  const entry = { weekday, clock, weekdayTime };
+  clocks.set(timeZone, entry);
+  return entry;
+}
 
 // Preserve cadence changes. A step over three hours or 1.5× both neighbours breaks the series.
 export function hourSteps(axisMs: readonly number[]) {
