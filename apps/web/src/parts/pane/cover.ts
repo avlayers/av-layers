@@ -11,8 +11,11 @@ let covers = NOTHING;
 const MIN_FREE = 40;
 export const leavesNoMap = (below: number, screen: number): boolean => screen - below < MIN_FREE;
 const listeners = new Set<(cover: Cover) => void>();
-export const onCover = (listener: (cover: Cover) => void): void => {
+export const onCover = (listener: (cover: Cover) => void): (() => void) => {
   listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 };
 export const covered = (): Cover => covers;
 export function cover(next: Cover): void {

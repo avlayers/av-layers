@@ -14,15 +14,17 @@ function Relief() {
   useEffect(() => {
     const view = openedView();
     setLabels(labels.current);
-    onCover(redraw);
-    onResize(redraw);
+    const stopCover = onCover(redraw);
+    const stopResize = onResize(redraw);
     if (view.works3d) view.show(box.current!);
     else giveUp('3D not supported on this device');
-    const stop = onBeat(place => {
+    const stopBeat = onBeat(place => {
       if (place === 'map') redraw();
     });
     return () => {
-      stop();
+      stopBeat();
+      stopCover();
+      stopResize();
       view.hide();
       setLabels(null);
     };
