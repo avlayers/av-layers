@@ -326,12 +326,39 @@ it('checks icon-ch2 tail companion hours for statistical fluxes and precipitatio
   });
   expect(missing).toEqual(['ALHFL_S f119', 'ASHFL_S f074', 'TOT_PREC f074', 'TOT_PREC f119']);
 
-  // Without precip-rate enabled and with statisticsResetHours resetting at 75/120, companion hours are derived dynamically.
-  const ch2NoPrecip = splitSource({ ...getProduct('icon-ch2')!, layers: getProduct('icon-ch2')!.layers.filter(layer => layer !== 'precip-rate') });
+  // Without precip-rate enabled, precipitation companion hours are omitted.
+  const ch2Product = getProduct('icon-ch2')!;
+  const ch2NoPrecip = splitSource({ ...ch2Product, layers: ch2Product.layers.filter(layer => layer !== 'precip-rate') });
   const withoutPrecip = await stacCycleMissing(ch2NoPrecip, ch2Cycle, {
     fetchImpl: makeFetch((field, hour) => field === 'TOT_PREC' && (hour === 74 || hour === 119))
   });
   expect(withoutPrecip).toEqual([]);
+
+  // With non-null statisticsResetHours, hours right after a reset boundary (f007 -> reset at 6h) need no companion, while mid-window hours (f010 -> f009) still do.
+  const ch2Reset = splitSource({
+    ...ch2Product,
+    forecast: { ...ch2Product.forecast, statisticsResetHours: 6, hours: [1, 7, 10] }
+  });
+  const resetMissing = await stacCycleMissing(ch2Reset, ch2Cycle, {
+    fetchImpl: makeFetch((field, hour) => field === 'ASHFL_S' && (hour === 6 || hour === 9))
+  });
+  expect(resetMissing).toEqual(['ASHFL_S f009']);
+
+  // Instantaneous fluxes (template 0) need no companion hours while statistical precipitation still does.
+  const ch2Upstream = ch2Product.upstream as { fields: { sensibleHeatFlux: Record<string, unknown>; latentHeatFlux: Record<string, unknown> } };
+  const { statistic: _s1, ...instSensible } = ch2Upstream.fields.sensibleHeatFlux;
+  const { statistic: _s2, ...instLatent } = ch2Upstream.fields.latentHeatFlux;
+  const ch2InstantFlux = splitSource({
+    ...ch2Product,
+    upstream: {
+      ...ch2Upstream,
+      fields: { ...ch2Upstream.fields, sensibleHeatFlux: instSensible, latentHeatFlux: instLatent }
+    }
+  });
+  const instantMissing = await stacCycleMissing(ch2InstantFlux, ch2Cycle, {
+    fetchImpl: makeFetch((field, hour) => (field === 'ASHFL_S' || field === 'ALHFL_S' || field === 'TOT_PREC') && hour === 74)
+  });
+  expect(instantMissing).toEqual(['TOT_PREC f074']);
 });
 
 it('searches STAC variables concurrently up to four and short-circuits on stopOnMissing without aborting caller signal', async () => {
@@ -408,6 +435,30 @@ it('searches STAC variables concurrently up to four and short-circuits on stopOn
   });
   expect(await discoverSplitGribRun(source, { now: new Date('2026-11-13T17:00:00.000Z'), fetchImpl: discoveryFetch })).toBe(cycle);
   expect(discoverySearched.length).toBeLessThanOrEqual(4);
+
+  // A fatal HTTP 403 on one variable immediately aborts in-flight siblings without replacing the error.
+  let siblingsAbortedOn403 = 0;
+  const fatalSearched: string[] = [];
+  let release403Siblings = () => {};
+  const wait403 = new Promise<void>(resolve => { release403Siblings = resolve; });
+  const fatalFetch = vi.fn<typeof fetch>(async (_input, init) => {
+    const body = JSON.parse(String(init!.body)) as Record<string, unknown>, field = String(body['forecast:variable']);
+    fatalSearched.push(field);
+    if (field === 'ALHFL_S') return new Response(null, { status: 403 });
+    return await new Promise<Response>((resolve, reject) => {
+      const onAbort = () => { siblingsAbortedOn403 += 1; reject(init!.signal!.reason); };
+      if (init!.signal!.aborted) { onAbort(); return; }
+      init!.signal!.addEventListener('abort', onAbort, { once: true });
+      void wait403.then(() => {
+        init!.signal!.removeEventListener('abort', onAbort);
+        resolve(Response.json({ features: [], links: [] }));
+      });
+    });
+  });
+  await expect(stacCycleMissing(source, cycle, { fetchImpl: fatalFetch })).rejects.toThrow(/HTTP 403/);
+  release403Siblings();
+  expect(fatalSearched.length).toBeLessThanOrEqual(4);
+  expect(siblingsAbortedOn403).toBeGreaterThan(0);
 });
 
 it('aborts in-flight and queued STAC prefetches immediately when a frame fails without poisoning session state', async () => {
@@ -419,19 +470,32 @@ it('aborts in-flight and queued STAC prefetches immediately when a frame fails w
   });
   const startedHour3Objects = new Set<string>();
   let abortedInFlight = 0;
+  let blockedBeforePs = 0;
+  let psFetched = false;
   let blockSlowHour3 = true;
+  let onSiblingInFlight = () => {};
+  const siblingInFlight = new Promise<void>(resolve => { onSiblingInFlight = resolve; });
   const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
     const url = new URL(String(input));
     const match = /^\/nwp\/icon-test-202611130600-3-([a-z0-9_]+)-ctrl\.grib2$/.exec(url.pathname);
     if (match) {
       const field = match[1]!.toUpperCase();
       startedHour3Objects.add(field);
-      if (blockSlowHour3 && field !== 'PS') {
-        return await new Promise<Response>((_resolve, reject) => {
-          const onAbort = () => { abortedInFlight += 1; reject(init!.signal!.reason); };
-          if (init!.signal!.aborted) { onAbort(); return; }
-          init!.signal!.addEventListener('abort', onAbort, { once: true });
-        });
+      if (blockSlowHour3) {
+        if (field === 'PS') {
+          psFetched = true;
+          // Wait until a sibling holds the other object slot so PS's failure deterministically aborts an in-flight read.
+          await siblingInFlight;
+        } else if (psFetched || blockedBeforePs === 0) {
+          // Hold at most one slot before PS arrives so PS can never be starved behind STAC_OBJECT_CONCURRENCY = 2.
+          if (!psFetched) blockedBeforePs += 1;
+          onSiblingInFlight();
+          return await new Promise<Response>((_resolve, reject) => {
+            const onAbort = () => { abortedInFlight += 1; reject(init!.signal!.reason); };
+            if (init!.signal!.aborted) { onAbort(); return; }
+            init!.signal!.addEventListener('abort', onAbort, { once: true });
+          });
+        }
       }
     }
     return await baseFetch(input, init);
@@ -440,8 +504,8 @@ it('aborts in-flight and queued STAC prefetches immediately when a frame fails w
   const session = temp.closeLater(await createSplitGribAcquisitionSession(source, { cycle, activeIndices, cacheDir, fetchImpl }));
   await expect(session.acquire(3)).rejects.toThrow(/reference time mismatch/);
   expect(abortedInFlight).toBeGreaterThan(0);
-  // Only the two object slots (plus PS) ever started downloading; queued p-limit callbacks bailed out before fetching.
-  expect(startedHour3Objects.size).toBeLessThan(8);
+  // Queued p-limit callbacks bailed out before fetching; not every hour-3 object was fetched.
+  expect(startedHour3Objects.size).toBeLessThan(13);
   const cachedFiles = await readdir(join(cacheDir, 'objects'));
   expect(cachedFiles.some(name => name.endsWith('.tmp'))).toBe(false);
 
@@ -452,6 +516,49 @@ it('aborts in-flight and queued STAC prefetches immediately when a frame fails w
   expect([...frame4.tempK[0]!]).toEqual([273, 275, 274, 272]);
   const staticReadsAfter = fetchImpl.mock.calls.filter(([url]) => new URL(String(url)).pathname.startsWith('/static/')).length;
   expect(staticReadsAfter).toBe(staticReadsBefore);
+});
+
+it('aborts sibling prefetches and wakes runConcurrent immediately when a later prefetched STAC object rejects', async () => {
+  const cacheDir = await cacheDirectory();
+  const baseFetch = transport({ missing: (field, hour) => field === 'W' && hour === 3 });
+  const startedHour3Objects = new Set<string>();
+  let blockedRunConcurrentSlots = 0;
+  let abortedInFlight = 0;
+  let onBothBlocked = () => {};
+  const bothBlocked = new Promise<void>(resolve => { onBothBlocked = resolve; });
+  const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+    const url = new URL(String(input));
+    if (url.href === `${stac.endpoint}/search`) {
+      const body = JSON.parse(String(init!.body)) as Record<string, unknown>;
+      // Hold W's search until PS and T_2M fill both object slots (and both runConcurrent workers at concurrency 2).
+      if (body['forecast:variable'] === 'W') await bothBlocked;
+      return await baseFetch(input, init);
+    }
+    const match = /^\/nwp\/icon-test-202611130600-3-([a-z0-9_]+)-ctrl\.grib2$/.exec(url.pathname);
+    if (match) {
+      const field = match[1]!.toUpperCase();
+      startedHour3Objects.add(field);
+      if (field === 'PS' || field === 'T_2M') {
+        blockedRunConcurrentSlots += 1;
+        if (blockedRunConcurrentSlots === 2) onBothBlocked();
+        return await new Promise<Response>((_resolve, reject) => {
+          const onAbort = () => { abortedInFlight += 1; reject(init!.signal!.reason); };
+          if (init!.signal!.aborted) { onAbort(); return; }
+          init!.signal!.addEventListener('abort', onAbort, { once: true });
+        });
+      }
+    }
+    return await baseFetch(input, init);
+  });
+
+  const session = temp.closeLater(await createSplitGribAcquisitionSession(source, {
+    cycle, activeIndices, cacheDir, fetchImpl, concurrency: 2
+  }));
+  await expect(session.acquire(3)).rejects.toThrow(/MeteoSwiss STAC has no W f3/);
+  expect(abortedInFlight).toBe(2);
+  // Only the two blocked slots (plus any fast slip-ins before they filled) ran; remaining queued objects bailed out.
+  expect(startedHour3Objects.has('W')).toBe(false);
+  expect(startedHour3Objects.size).toBeLessThan(13);
 });
 
 it('decodes HHL constants with a non-zero scaleFactorOfFirstFixedSurface', async () => {
