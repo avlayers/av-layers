@@ -150,12 +150,20 @@ export function heightsOf(rgba: ArrayLike<number>): Int16Array {
   }
   return out;
 }
+function isCorruptImage(error: unknown): boolean {
+  return (
+    error instanceof TypeError ||
+    (error instanceof DOMException &&
+      (error.name === 'InvalidStateError' || error.name === 'EncodingError' || error.name === 'DataError'))
+  );
+}
 export const readPicture: ReadHeights = async picture => {
+  if (typeof createImageBitmap !== 'function') throw new Error('No decoder');
   let image: ImageBitmap;
   try {
     image = await createImageBitmap(picture, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
   } catch (error) {
-    if (error instanceof DOMException && error.name === 'InvalidStateError') return null;
+    if (isCorruptImage(error)) return null;
     throw error;
   }
   try {
