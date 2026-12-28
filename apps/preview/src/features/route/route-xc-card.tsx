@@ -3,7 +3,7 @@ import type { ReadonlySignal, Signal } from '@preact/signals';
 import type { RouteSample, SpeedSpan, Turnpoint } from '@av/client/route/model';
 import { useMemo } from 'preact/hooks';
 import { distanceText } from '../../ui/distance';
-import { createFaiMapOverlay, formatAirDuration, scoreRoute, taskBadge, taskLabel, type FaiMapOverlay } from './route-fai';
+import { createFaiMapOverlay, formatAirDuration, pathDistanceM, scoreRoute, taskBadge, taskLabel, type FaiMapOverlay, type XcRouteScore } from './route-fai';
 import type { RouteProfile } from './route-profile';
 
 export interface XcDurationReadout {
@@ -15,6 +15,7 @@ export interface XcDurationReadout {
 
 interface RouteXcCardProps {
   readonly points: readonly Turnpoint[];
+  readonly score?: XcRouteScore;
   readonly units: DisplayUnits;
   readonly duration: XcDurationReadout;
   readonly open: boolean;
@@ -25,8 +26,8 @@ interface RouteXcCardProps {
  * Compact right-pane XC readout: collapsed by default to just route distance (plus FAI/Flat tag
  * when scored as a triangle), expanding on tap to show XContest points and time in air only.
  */
-export function RouteXcCard({ points, units, duration, open, onToggle }: RouteXcCardProps) {
-  const score = useMemo(() => scoreRoute(points), [points]);
+export function RouteXcCard({ points, score: providedScore, units, duration, open, onToggle }: RouteXcCardProps) {
+  const score = useMemo(() => providedScore ?? scoreRoute(points), [providedScore, points]);
 
   if (points.length < 2) return null;
 
@@ -114,7 +115,8 @@ export function installXc(
   etaAt: EtaFn,
   coverage: CoverageFn
 ) {
-  editor.setFai(createFaiMapOverlay());
+  const faiOverlay = createFaiMapOverlay();
+  editor.setFai(faiOverlay);
   return function RouteXcOverlay() {
     const pv = preview.value;
     const pts = pv ?? points.value;
@@ -130,7 +132,7 @@ export function installXc(
     // Matches roughArrival: >= 2 km or >= 5% of route (capped at 10 km) unforecast.
     const rough = Boolean(cov && cov.unforecast > 0 && cov.unforecast >= Math.max(2000, Math.min(0.05 * length, 10_000)));
     const duration = xcDurationReadout({
-      dragDistanceM: pv ? scoreRoute(pv).totalDistanceM : null,
+      dragDistanceM: pv ? pathDistanceM(pv) : null,
       speedKmh: speedKmh.value,
       unavailable: failed.value === 'forecast' || Boolean(view.forecast.value.expired) || Boolean(flown.value && !flown.value.covered),
       pending: !fresh || Boolean(fresh.pending) || loading.value,
@@ -143,6 +145,7 @@ export function installXc(
     return (
       <RouteXcCard
         points={pts}
+        score={faiOverlay.score(pts)}
         units={view.intent.value.units}
         duration={duration}
         open={open.value}

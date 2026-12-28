@@ -1,13 +1,27 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
-const deck = vi.hoisted(() => ({ overlays: 0, layers: [] as { props: { id: string; extensions: unknown[] } }[], exitTerrain: vi.fn() }));
+const deck = vi.hoisted(() => ({
+  overlays: 0,
+  layers: [] as { props: { id: string; extensions: unknown[]; iconAtlas?: unknown } }[],
+  exitTerrain: vi.fn(),
+  atlasScales: [] as number[]
+}));
 vi.mock('../map/terrain-view', async original => ({
   ...await original<typeof import('../map/terrain-view')>(), exitTerrain: deck.exitTerrain
 }));
 vi.mock('@deck.gl/maplibre', () => ({ MapLibreOverlay: class { constructor(readonly props: unknown) { deck.overlays++; } setProps({ layers }: { layers: typeof deck.layers }) { deck.layers = layers.filter(Boolean); } finalize() {} } }));
 vi.mock('@deck.gl/layers', () => ({ IconLayer: class { constructor(readonly props: unknown) {} } }));
 vi.mock('./wind-barbs-atlas', () => ({ BARB_ICON_SIZE: 1, CALM_BARB_KEY: 'calm', LABEL_ICON_SIZE: 1, WindBarbAtlas: class {
-  constructor(readonly scale: number) {}
+  readonly staticImage: { readonly scale: number; readonly id: number };
+  readonly dynamicImage = {};
+  readonly labelImage = {};
+  readonly mapping = {};
+  readonly dynamicMapping = {};
+  readonly labelMapping = {};
+  constructor(readonly scale: number) {
+    deck.atlasScales.push(scale);
+    this.staticImage = { scale, id: deck.atlasScales.length };
+  }
   key() { return 'n5'; }
   labelKey() { return '5'; }
   flushLabels() {}
@@ -16,7 +30,7 @@ vi.mock('./wind-barbs-atlas', () => ({ BARB_ICON_SIZE: 1, CALM_BARB_KEY: 'calm',
 import { createPreparationBudget } from '@av/client';
 import { WindDeck } from './wind-deck';
 
-beforeEach(() => { deck.overlays = 0; deck.layers = []; deck.exitTerrain.mockClear(); });
+beforeEach(() => { deck.overlays = 0; deck.layers = []; deck.exitTerrain.mockClear(); deck.atlasScales.length = 0; });
 
 /** A 10 MiB budget with 4 MiB held by another owner, so the wind display's lease is refused until it is released. */
 function crowded(owner: string) {
@@ -169,4 +183,53 @@ it('passes paused and occluded props to WindParticleLayer while occluded and res
   view.setOptions({ style: 'trails', visible: true, paused: false, occluded: false, units: 'metric' });
   expect(deck.layers[0]!.props).toMatchObject({ paused: false, occluded: false });
   view.destroy();
+});
+
+it('caches scale-2 and scale-4 WindBarbAtlas instances across 3D terrain toggles and isolates per WindDeck instance', () => {
+  let raised = false;
+  const makeMap = () => {
+    const map = {
+      ...crowded('other').map,
+      getTerrain: () => raised ? { source: 'mesh' } : null,
+      addLayer: vi.fn(),
+      removeLayer: vi.fn()
+    };
+    map.getLayer.mockImplementation(id => id === 'av-wind-ground');
+    return map;
+  };
+  const map = makeMap();
+  const view = new WindDeck(map as never);
+  const opts = { style: 'barbs', visible: true, paused: false, units: 'metric' } as const;
+  const field = { sample: () => ({ status: 0, u: 3, v: 4 }) };
+  const toggle = () => {
+    raised = !raised;
+    map.on.mock.calls.find(([name]) => name === 'terrain')![1]();
+  };
+
+  view.setData(field, null, 'f1', opts);
+  const atlas2d = deck.layers.find(l => l.props.id === 'av-wind-barbs')!.props.iconAtlas;
+  expect(deck.atlasScales).toEqual([4]);
+
+  toggle(); // 2D -> 3D
+  const atlas3d = deck.layers.find(l => l.props.id === 'av-wind-barbs')!.props.iconAtlas;
+  expect(deck.atlasScales).toEqual([4, 2]);
+  expect(atlas3d).not.toBe(atlas2d);
+
+  toggle(); // 3D -> 2D (reuses cached scale-4 atlas)
+  expect(deck.layers.find(l => l.props.id === 'av-wind-barbs')!.props.iconAtlas).toBe(atlas2d);
+  expect(deck.atlasScales).toEqual([4, 2]);
+
+  toggle(); // 2D -> 3D (reuses cached scale-2 atlas)
+  expect(deck.layers.find(l => l.props.id === 'av-wind-barbs')!.props.iconAtlas).toBe(atlas3d);
+  expect(deck.atlasScales).toEqual([4, 2]);
+
+  view.destroy();
+
+  // A new WindDeck instance creates its own cache (old cache was instance-scoped and released on destroy).
+  raised = false;
+  const view2 = new WindDeck(makeMap() as never);
+  view2.setData(field, null, 'f2', opts);
+  expect(deck.atlasScales).toEqual([4, 2, 4]);
+  expect(deck.layers.find(l => l.props.id === 'av-wind-barbs')!.props.iconAtlas).not.toBe(atlas2d);
+  view2.destroy();
 });

@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { render } from 'preact';
 import { SKY_COVER_TIERS } from '@av/contracts/layers';
 import { MAP_THEMES, themeOption } from '../../themes/registry';
 import { renderToString } from 'preact-render-to-string';
@@ -9,8 +11,33 @@ import type { PinnedBuild } from '@av/client';
 import type { PreviewCommands } from '../../app/preview-commands';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore, emptyOverlay, type PreviewIntent } from '../../stores/app-store';
+import { opacityKey } from '../../stores/layer-opacity';
 import { spectrumGradientCss } from './legend-model';
 import { LayerKey } from './layer-key';
+
+const customSpies = vi.hoisted(() => ({ ridgeCalls: 0, xcCalls: 0 }));
+
+vi.mock('../ridge/ridge-key', async original => {
+  const actual = await original<typeof import('../ridge/ridge-key')>();
+  return {
+    ...actual,
+    ridgeLegend: (...args: Parameters<typeof actual.ridgeLegend>) => {
+      customSpies.ridgeCalls++;
+      return actual.ridgeLegend(...args);
+    }
+  };
+});
+
+vi.mock('../xc/xc-install', async original => {
+  const actual = await original<typeof import('../xc/xc-install')>();
+  return {
+    ...actual,
+    xcKey: (...args: Parameters<typeof actual.xcKey>) => {
+      customSpies.xcCalls++;
+      return actual.xcKey(...args);
+    }
+  };
+});
 
 it('formats a ramp as one gradient', () => {
   expect(spectrumGradientCss([])).toBe('transparent');
@@ -171,5 +198,94 @@ describe('LayerKey', () => {
     expect(rainHtml).toContain('id="legend-field-note">Precip and storms unavailable here</p>');
     expect(rainHtml).toContain('Storm, model lightning');
     expect(rainHtml).not.toContain('Total cover');
+  });
+});
+
+describe('LayerKey custom legend lifecycle', () => {
+  let host: HTMLDivElement | null = null;
+  afterEach(() => {
+    if (host) {
+      render(null, host);
+      host.remove();
+      host = null;
+    }
+    customSpies.ridgeCalls = 0;
+    customSpies.xcCalls = 0;
+  });
+
+  const settle = async () => {
+    await vi.dynamicImportSettled();
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+    await new Promise(resolve => setTimeout(resolve, 10));
+  };
+
+  it('does not re-run xcKey or ridgeLegend on opacity changes and never flashes stale legend across Ridge/XC flips', async () => {
+    const build = fixtureBuild();
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    const setOpacity = (value: number) => {
+      const i = store.view.intent.value;
+      const key = opacityKey(i.theme, i.customLayer, i.satelliteActive, Boolean(i.xcDistance));
+      store.writer.intent({ opacityChoices: { ...i.opacityChoices, [key]: value } });
+    };
+    store.writer.forecast({ build, selectedFrame: build.manifest.frames[0]!.id });
+    store.writer.overlay({ ...emptyOverlay, displayed: { build, layer: 'usable-lift-agl', frame: build.manifest.frames[0]!.id } });
+    store.writer.intent({ xcDistance: true, ridge: false });
+    setOpacity(0.7);
+
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    render(<LayerKey store={store} commands={{} as PreviewCommands} />, host);
+    await vi.waitFor(() => {
+      expect(customSpies.xcCalls).toBe(1);
+      expect(host!.textContent).toContain('XC reach');
+    }, { timeout: 5000 });
+
+    // Dragging opacity slider ticks updates intent.opacity but must NOT re-trigger xcKey / dynamic import.
+    setOpacity(0.5);
+    await settle();
+    expect(store.view.intent.value.opacity).toBe(0.5);
+    setOpacity(0.25);
+    await settle();
+    expect(store.view.intent.value.opacity).toBe(0.25);
+    store.writer.intent({ cloudsVisible: true });
+    await settle();
+    expect(customSpies.xcCalls).toBe(1);
+
+    // Changing an actual XC legend input DOES re-run xcKey.
+    store.writer.intent({ xcShape: 'triangle' });
+    await vi.waitFor(() => {
+      expect(customSpies.xcCalls).toBe(2);
+      expect(host!.textContent).toContain('Triangle');
+    }, { timeout: 5000 });
+
+    // Flipping from XC to Ridge clears the stale XC legend and controls immediately on render BEFORE the Ridge import resolves.
+    store.writer.intent({ ridge: true, xcDistance: false });
+    await Promise.resolve();
+    expect(host.textContent).not.toContain('XC reach');
+    expect(host.querySelector('#xc-triangle')).toBeNull();
+    await vi.waitFor(() => {
+      expect(customSpies.ridgeCalls).toBe(1);
+      expect(host!.textContent).toContain('Ridge (m/s)');
+    }, { timeout: 5000 });
+
+    // Opacity changes while Ridge is active must NOT re-run ridgeLegend.
+    setOpacity(0.9);
+    await settle();
+    expect(customSpies.ridgeCalls).toBe(1);
+
+    // Flipping back from Ridge to XC clears the stale Ridge legend immediately on render BEFORE XC resolves.
+    store.writer.intent({ ridge: false, xcDistance: true });
+    await Promise.resolve();
+    expect(host.textContent).not.toContain('Ridge (m/s)');
+    await vi.waitFor(() => {
+      expect(customSpies.xcCalls).toBe(3);
+      expect(host!.textContent).toContain('XC reach');
+    }, { timeout: 5000 });
+
+    // Turning off custom clears the legend cleanly.
+    store.writer.intent({ ridge: false, xcDistance: false });
+    await Promise.resolve();
+    expect(host.textContent).not.toContain('XC reach');
+    expect(host.textContent).not.toContain('Ridge (m/s)');
   });
 });

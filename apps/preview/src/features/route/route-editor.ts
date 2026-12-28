@@ -45,8 +45,8 @@ interface EditorOptions {
 
 type Hit = { kind: 'tp'; index: number } | { kind: 'mid'; index: number; lat: number; lon: number };
 type Gesture =
-  | { kind: 'drag'; pointerId: number; index: number; startX: number; startY: number; moved: boolean; before: Turnpoint[] }
-  | { kind: 'press'; pointerId: number; startX: number; startY: number; timer: ReturnType<typeof setTimeout> };
+  | { kind: 'drag'; pointerId: number; index: number; startX: number; startY: number; moved: boolean; before: Turnpoint[]; box: { left: number; top: number } }
+  | { kind: 'press'; pointerId: number; startX: number; startY: number; timer: ReturnType<typeof setTimeout>; box: { left: number; top: number } };
 
 /** The line and its halo; `fill` the ends and the labels on the white turnpoints; `hazard` the chrome's `--av-hazard`. */
 const colours = (theme: MapTheme) => themeOption(theme).darkChrome
@@ -76,6 +76,8 @@ export function createRouteEditor(options: EditorOptions) {
   let rightDown: { x: number; y: number } | null = null;
   let lastPointer = 'mouse';
   let activeBubble: HTMLElement | null = null;
+  let bubbleSize: { width: number; height: number } | null = null;
+  let viewportSize: { width: number; height: number } | null = null;
   let aimer: HTMLButtonElement | null = null;
   let aimDone: (() => void) | null = null;
 
@@ -144,6 +146,7 @@ export function createRouteEditor(options: EditorOptions) {
   function showBubble(): void {
     activeBubble?.remove();
     activeBubble = null;
+    bubbleSize = null;
     if (selectedIndex === null) return;
     const bubble = doc.createElement('div');
     bubble.className = 'route-bubble';
@@ -167,6 +170,24 @@ export function createRouteEditor(options: EditorOptions) {
     });
     container.appendChild(bubble);
     activeBubble = bubble;
+    bubbleSize = { width: bubble.offsetWidth, height: bubble.offsetHeight };
+    placeBubble();
+  }
+
+  function readViewport(): { width: number; height: number } {
+    if (viewportSize) return viewportSize;
+    const width = container.clientWidth, height = map.getContainer().clientHeight;
+    const size = { width, height };
+    if (width > 0 && height > 0) viewportSize = size;
+    return size;
+  }
+
+  function onResize(): void {
+    viewportSize = null;
+    if (gesture) {
+      const box = container.getBoundingClientRect();
+      gesture.box = { left: box.left, top: box.top };
+    }
     placeBubble();
   }
 
@@ -174,13 +195,15 @@ export function createRouteEditor(options: EditorOptions) {
     const point = selectedIndex === null ? null : points[selectedIndex];
     if (!activeBubble || !point) return;
     // Leave the map rails and the model picker clear, including above the short phone sheet.
-    const at = map.project([point.lon, point.lat]), width = container.clientWidth;
-    const visible = at.x >= 0 && at.x < width && at.y >= 0 && at.y < map.getContainer().clientHeight;
-    activeBubble.style.visibility = visible ? '' : 'hidden';
+    const at = map.project([point.lon, point.lat]), { width, height } = readViewport();
+    const visible = at.x >= 0 && at.x < width && at.y >= 0 && at.y < height;
+    const nextVisibility = visible ? '' : 'hidden';
+    if (activeBubble.style.visibility !== nextVisibility) activeBubble.style.visibility = nextVisibility;
     if (!visible) return;
-    const margin = Math.min(width / 2, activeBubble.offsetWidth / 2 + 62);
+    const bw = bubbleSize?.width ?? 0, bh = bubbleSize?.height ?? 0;
+    const margin = Math.min(width / 2, bw / 2 + 62);
     const x = Math.min(width - margin, Math.max(margin, at.x));
-    const below = at.y < 62 + activeBubble.offsetHeight + 22;
+    const below = at.y < 62 + bh + 22;
     const y = below ? Math.max(62, at.y + 22) : at.y - 22;
     activeBubble.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, ${below ? '0' : '-100%'})`;
   }
@@ -209,11 +232,12 @@ export function createRouteEditor(options: EditorOptions) {
     const path = layer.querySelector('path')!, stroke: [number, number][] = [], down = new Set<number>();
     const panning = map.dragPan.isEnabled();
     map.dragPan.disable();
-    let active: number | null = null, ink = '';
-    const drop = () => { active = null; stroke.length = 0; path.removeAttribute('d'); };
+    let active: number | null = null, ink = '', drawBox: { left: number; top: number } | null = null;
+    const drop = () => { active = null; drawBox = null; stroke.length = 0; path.removeAttribute('d'); };
     // Format only the new sample on each move, even for long strokes.
     function sample(event: PointerEvent): void {
-      const { x, y } = local(event);
+      const box = drawBox ?? container.getBoundingClientRect();
+      const x = event.clientX - box.left, y = event.clientY - box.top;
       ink = `${stroke.length ? ink + 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`;
       stroke.push([x, y]);
     }
@@ -221,6 +245,8 @@ export function createRouteEditor(options: EditorOptions) {
       down.add(event.pointerId);
       if (down.size > 1) { drop(); return; }
       if (event.button !== 0) return;
+      const box = container.getBoundingClientRect();
+      drawBox = { left: box.left, top: box.top };
       active = event.pointerId; stroke.length = 0;
       sample(event);
     }
@@ -234,6 +260,7 @@ export function createRouteEditor(options: EditorOptions) {
       if (event.pointerId !== active) return;
       if (event.type === 'pointercancel') { drop(); return; }
       active = null;
+      drawBox = null;
       // A long scribble simplifies harder until it fits, keeping both ends.
       let tolerance = DRAW_TOLERANCE_PX, kept = simplify(stroke, tolerance);
       for (let tries = 0; kept.length > MAX_TURNPOINTS && tries < 20; tries++) kept = simplify(stroke, tolerance *= 1.5);
@@ -319,7 +346,7 @@ export function createRouteEditor(options: EditorOptions) {
 
   const mapEvents: readonly (readonly [keyof MapEventType, (event: never) => void])[] = [
     ['contextmenu', context], ['dblclick', double], ['movestart', cancelPress],
-    ['mousemove', hover], ['zoomend', render], ['move', placeBubble], ['click', tap]
+    ['mousemove', hover], ['zoomend', render], ['move', placeBubble], ['resize', onResize], ['click', tap]
   ];
 
   function destroy(): void {
@@ -331,6 +358,9 @@ export function createRouteEditor(options: EditorOptions) {
     container.removeEventListener('mousedown', rightPress, true);
     for (const [event, handler] of mapEvents) map.off(event, handler as never);
     activeBubble?.remove();
+    activeBubble = null;
+    bubbleSize = null;
+    viewportSize = null;
     aimer?.remove();
     container.style.cursor = '';
     const { drag, touch, pitch, keyboard } = rotation;
@@ -477,9 +507,11 @@ export function createRouteEditor(options: EditorOptions) {
     if (stopDraw) return;
     if (gesture) { cancel(); return; } // A second finger: the map's pinch wins.
     if (event.button !== 0) return;
-    const at = local(event), hit = hitAt(at.x, at.y, mouse ? HIT_MOUSE : HIT_TOUCH);
+    const rect = container.getBoundingClientRect();
+    const box = { left: rect.left, top: rect.top };
+    const at = { x: event.clientX - box.left, y: event.clientY - box.top }, hit = hitAt(at.x, at.y, mouse ? HIT_MOUSE : HIT_TOUCH);
     if (!hit) {
-      if (!mouse) startPress(event, at);
+      if (!mouse) startPress(event, at, box);
       return;
     }
     event.stopPropagation();
@@ -493,12 +525,12 @@ export function createRouteEditor(options: EditorOptions) {
     }
     lockMap(true);
     container.style.cursor = 'grabbing';
-    gesture = { kind: 'drag', pointerId: event.pointerId, index, startX: at.x, startY: at.y, moved: hit.kind === 'mid', before };
+    gesture = { kind: 'drag', pointerId: event.pointerId, index, startX: at.x, startY: at.y, moved: hit.kind === 'mid', before, box };
     listen(true);
     render();
   }
 
-  function startPress(event: PointerEvent, at: { x: number; y: number }): void {
+  function startPress(event: PointerEvent, at: { x: number; y: number }, box: { left: number; top: number }): void {
     const timer = setTimeout(() => {
       if (gesture?.kind !== 'press') return;
       const { startX, startY } = gesture;
@@ -507,13 +539,13 @@ export function createRouteEditor(options: EditorOptions) {
       consumedUntil = performance.now() + 800;
       append(unproject([startX, startY]));
     }, LONG_PRESS_MS);
-    gesture = { kind: 'press', pointerId: event.pointerId, startX: at.x, startY: at.y, timer };
+    gesture = { kind: 'press', pointerId: event.pointerId, startX: at.x, startY: at.y, timer, box };
     listen(true, true);
   }
 
   function move(event: PointerEvent): void {
     if (!gesture || event.pointerId !== gesture.pointerId) return;
-    const at = local(event);
+    const at = { x: event.clientX - gesture.box.left, y: event.clientY - gesture.box.top };
     if (gesture.kind === 'press') {
       if (Math.hypot(at.x - gesture.startX, at.y - gesture.startY) > SLOP_PX) endGesture();
       return;

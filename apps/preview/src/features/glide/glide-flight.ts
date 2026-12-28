@@ -114,7 +114,8 @@ export function glideFlight(map: Map, inspect: () => GlideFlight | null, minimum
         checked = flight;
       }
       if (!visible) return;
-      const { clientWidth: width, clientHeight: height } = map.getCanvas();
+      const dpr = map.getPixelRatio() || 1;
+      const width = gl.drawingBufferWidth / dpr, height = gl.drawingBufferHeight / dpr;
       if (!width || !height) return;
 
       // MapLibre uses world pixels for x/y and metres for z. Translate at double

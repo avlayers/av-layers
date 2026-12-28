@@ -22,6 +22,7 @@ interface CursorPaint {
   readonly compactTime: string;
   readonly reading: WindgramReading;
   readonly touchActive: boolean;
+  readonly geometry?: ScreenGeometry | null;
   readonly readGeometry: () => ScreenGeometry | null;
 }
 
@@ -54,11 +55,11 @@ export function createCursorPainter(svg: SVGSVGElement | null, view: WindgramVie
     parts.tolRing?.setAttribute('visibility', 'hidden');
   };
 
-  const paint = ({ hourIndex, x, heightM, tolM, useTol, aglText, mslText, compactTime, reading, touchActive, readGeometry }: CursorPaint) => {
+  const paint = ({ hourIndex, x, heightM, tolM, useTol, aglText, mslText, compactTime, reading, touchActive, geometry, readGeometry }: CursorPaint) => {
     const panel = panelContainingHour(view.dayPanels, hourIndex);
     let visibleLeft = view.left, visibleRight = view.left + view.plotWidth;
     let visibleTop = view.top, visibleBottom = view.bottom;
-    const geo = readGeometry();
+    const geo = geometry !== undefined ? geometry : readGeometry();
     if (geo) {
       const topLeft = new DOMPoint(Math.max(0, geo.bounds.left), Math.max(0, geo.bounds.top)).matrixTransform(geo.inverse);
       const bottomRight = new DOMPoint(

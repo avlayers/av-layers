@@ -81,7 +81,7 @@ function XcKeyControls({ intent, commands }: { readonly intent: PreviewIntent; r
   );
 }
 
-export function xcKey(intent: PreviewIntent, xcFailed?: XcFailureState): {
+export function xcKey(intent: Parameters<typeof xcLegend>[0], xcFailed?: XcFailureState): {
   model: LegendModel;
   Ctrl: ComponentType<{ readonly intent: PreviewIntent; readonly commands: PreviewCommands }>;
   note: string;

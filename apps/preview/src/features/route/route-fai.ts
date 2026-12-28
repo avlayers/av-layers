@@ -23,7 +23,7 @@ const MAX_OPEN_LEGS = 4;
 type XcTaskKind = 'open' | 'flat' | 'fai';
 type FaiSectorSlot = 'red' | 'green' | 'blue';
 
-interface XcRouteScore {
+export interface XcRouteScore {
   readonly kind: XcTaskKind;
   readonly closed: boolean;
   /** Total flown distance along all route legs (m). */
@@ -64,7 +64,7 @@ export function taskBadge(score: Pick<XcRouteScore, 'kind'>): string | null {
   return null;
 }
 
-function pathDistanceM(points: readonly Turnpoint[]): number {
+export function pathDistanceM(points: readonly Turnpoint[]): number {
   let total = 0;
   for (let i = 1; i < points.length; i++) total += distanceM(points[i - 1]!, points[i]!);
   return total;
@@ -335,8 +335,8 @@ export function closingCircleRing(center: Turnpoint, radiusM: number, segments =
  * Builds the GeoJSON overlay for `points`: when scored as a triangle, emits 3 FAI 28% sectors
  * (red, green, blue) plus the 20% yellow closing circle (and 5% closed-circuit ring for 4+ points).
  */
-export function buildFaiOverlay(points: readonly Turnpoint[]): { score: XcRouteScore; collection: GeoJSON.FeatureCollection } {
-  const score = scoreRoute(points);
+export function buildFaiOverlay(points: readonly Turnpoint[], precomputed?: XcRouteScore): { score: XcRouteScore; collection: GeoJSON.FeatureCollection } {
+  const score = precomputed ?? scoreRoute(points);
   const features: GeoJSON.Feature[] = [];
   const nearLon = points[0]?.lon ?? 0;
 
@@ -394,12 +394,15 @@ const FAI_LAYERS = [FAI_FILL, FAI_LINE, CLOSING_20_FILL, CLOSING_20_LINE, CLOSIN
 export interface FaiMapOverlay {
   install(map: Map, darkChrome: boolean, beforeId: string, points: readonly Turnpoint[]): void;
   update(map: Map, points: readonly Turnpoint[]): void;
+  score(points: readonly Turnpoint[]): XcRouteScore;
   remove(map: Map): void;
 }
 
 /** MapLibre source/layer controller for FAI 28% sectors and closing rings beneath the route track. */
 export function createFaiMapOverlay(): FaiMapOverlay {
-  let lastKey = '';
+  let lastMapKey = '';
+  let lastScoreKey = '';
+  let lastScore: XcRouteScore | null = null;
   const keyOf = (pts: readonly Turnpoint[]) => pts.map(p => `${p.lat},${p.lon}`).join(';');
   return {
     install(map, darkChrome, beforeId, points) {
@@ -407,8 +410,11 @@ export function createFaiMapOverlay(): FaiMapOverlay {
       const c = darkChrome
         ? { red: '#f87171', green: '#4ade80', blue: '#60a5fa', fill: '#facc15', line: '#fde047', inner: '#fef08a' }
         : { red: '#dc2626', green: '#16a34a', blue: '#2563eb', fill: '#facc15', line: '#ca8a04', inner: '#a16207' };
-      lastKey = keyOf(points);
-      map.addSource(FAI_SOURCE, { type: 'geojson', data: buildFaiOverlay(points).collection });
+      const next = keyOf(points);
+      const built = buildFaiOverlay(points, lastScore && next === lastScoreKey ? lastScore : undefined);
+      lastMapKey = lastScoreKey = next;
+      lastScore = built.score;
+      map.addSource(FAI_SOURCE, { type: 'geojson', data: built.collection });
       const before = map.getLayer(beforeId) ? beforeId : undefined;
       map.addLayer({ id: FAI_FILL, type: 'fill', source: FAI_SOURCE, filter: ['==', ['get', 'kind'], 'fai-sector'], paint: {
         'fill-color': ['match', ['get', 'slot'], 'red', c.red, 'green', c.green, 'blue', c.blue, c.blue],
@@ -430,12 +436,23 @@ export function createFaiMapOverlay(): FaiMapOverlay {
     },
     update(map, points) {
       const next = keyOf(points);
-      if (next === lastKey) return;
-      lastKey = next;
-      (map.getSource(FAI_SOURCE) as GeoJSONSource | undefined)?.setData(buildFaiOverlay(points).collection);
+      if (next === lastMapKey) return;
+      const built = buildFaiOverlay(points, lastScore && next === lastScoreKey ? lastScore : undefined);
+      lastMapKey = lastScoreKey = next;
+      lastScore = built.score;
+      (map.getSource(FAI_SOURCE) as GeoJSONSource | undefined)?.setData(built.collection);
+    },
+    score(points) {
+      const next = keyOf(points);
+      if (lastScore && next === lastScoreKey) return lastScore;
+      lastScoreKey = next;
+      lastScore = scoreRoute(points);
+      return lastScore;
     },
     remove(map) {
-      lastKey = '';
+      lastMapKey = '';
+      lastScoreKey = '';
+      lastScore = null;
       for (const id of [...FAI_LAYERS].reverse()) if (map.getLayer(id)) map.removeLayer(id);
       if (map.getSource(FAI_SOURCE)) map.removeSource(FAI_SOURCE);
     }

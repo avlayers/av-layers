@@ -22,6 +22,7 @@ const flight = {
 
 function mount(linked = true) {
   const gl = {
+    drawingBufferWidth: 1600, drawingBufferHeight: 1200,
     createProgram: () => ({}), createShader: () => ({}), shaderSource: vi.fn(), compileShader: vi.fn(),
     attachShader: vi.fn(), deleteShader: vi.fn(), linkProgram: vi.fn(), getProgramParameter: () => linked,
     getUniformLocation: vi.fn(), createVertexArray: () => ({}), createBuffer: () => ({}), bindVertexArray: vi.fn(),
@@ -37,10 +38,11 @@ function mount(linked = true) {
     return m === undefined ? undefined : m * scale;
   });
   const pins = vi.fn(), moving = vi.fn(() => false);
+  const getCanvas = vi.fn(() => { throw new Error('render must not read canvas layout'); });
   const map = {
     terrain: { getDrawnElevationForLngLat: sample },
     getCenter: () => ({ lng: -180 }), getZoom: () => 12, isMoving: moving,
-    getCanvas: () => ({ clientWidth: 800, clientHeight: 600 }), getTerrain: () => ({ source: 'mesh' }),
+    getPixelRatio: () => 2, getCanvas, getTerrain: () => ({ source: 'mesh' }),
     on: events.set.bind(events), off: events.delete.bind(events),
     addLayer(value: CustomLayerInterface) { layer = value; layer.onAdd?.(map, gl as never); },
     getLayer: (id: string) => id === layer?.id ? layer : undefined,
@@ -65,6 +67,7 @@ it('uploads a below-minimum but verified track and drop once, using real sea lev
   const positions = gl.bufferData.mock.calls[0]![1] as Float32Array;
   expect([...positions].filter((_, i) => i % 3 === 2)).toEqual([110 * scale, 95 * scale, 80 * scale, 0]);
   expect(gl.drawArraysInstanced).toHaveBeenCalledTimes(2);
+  expect(gl.uniform2f).toHaveBeenCalledWith(undefined, 800, 600);
   expect(gl.drawArraysInstanced.mock.calls[0]!.slice(1)).toEqual([0, 4, 3]);
   expect(gl.depthMask).toHaveBeenCalledWith(false);
   set(null);
@@ -185,4 +188,15 @@ it('keeps modified mouse drags and two-finger starts available to the map over a
   pin.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1 }));
   expect(overlay.editing()).toBe(false);
   overlay.launch(null);
+});
+
+it('derives CSS viewport size from gl.drawingBuffer / pixelRatio without reading canvas layout and skips zero-size buffers', () => {
+  const { gl, draw, remove } = mount();
+  draw();
+  expect(gl.uniform2f).toHaveBeenLastCalledWith(undefined, 800, 600);
+  expect(gl.drawArraysInstanced).toHaveBeenCalledOnce();
+  gl.drawingBufferWidth = 0;
+  draw();
+  expect(gl.drawArraysInstanced).toHaveBeenCalledOnce();
+  remove();
 });
