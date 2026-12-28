@@ -1,13 +1,5 @@
 /** The view and the settings in a link. Values that are missing or not valid are null, and the setting of the pilot is kept. */
-import {
-  windHeight,
-  XC_POLARS_LIST,
-  type WindHeight,
-  type XcOptions,
-  type XcPolar,
-  type XcShape,
-  type XcWindow
-} from '@av/feed';
+import { windHeight, type WindHeight, type XcOptions, type XcPolar } from '@av/feed';
 import {
   decodeLine,
   GLIDE_RANGES,
@@ -16,7 +8,6 @@ import {
   LIMIT_RANGES,
   METRIC,
   ROUTE_SPEEDS,
-  UNITS,
   validPosition,
   WING_RANGES,
   xy,
@@ -28,6 +19,7 @@ import {
 import { clamp } from '@av/sky/math';
 import type { LandName } from '@av/tokens';
 import { GLIDE_DEFAULT_POLAR } from '@av/versions';
+import { landFrom, windUnit, xcPolar, xcShape, xcWindow } from '../choices.ts';
 import { placeName } from '../placename.ts';
 import {
   NEW_MAP,
@@ -40,7 +32,7 @@ import {
   type SenderLimits,
   type Span
 } from '../state.ts';
-import { landFrom, layerFrom, OVERLAY_NAMES, pageFrom, windStyleFrom } from './names.ts';
+import { layerFrom, OVERLAY_NAMES, pageFrom, windStyleFrom } from './names.ts';
 import { scaleOfZoom } from './zoom.ts';
 
 /** Zoom for a link that has a position but no zoom. */
@@ -105,9 +97,8 @@ const heightOf = (text: string | null): number | null => {
   return metres !== null && isWithin(metres, FLYING) ? metres : null;
 };
 const placeIn = (text: string | null): LatLon | null => {
-  const [lat, lon] = numbersOf(text, 2) ?? [];
-  if (lat === undefined || lon === undefined) return null;
-  return validPosition(lat, lon);
+  const pair = numbersOf(text, 2);
+  return pair && validPosition(pair[0]!, pair[1]!);
 };
 /** Range of valid times, epoch ms. */
 const FIRST_MS = Date.UTC(2020, 0);
@@ -143,10 +134,9 @@ function routeIn(query: URLSearchParams): LinkedRoute | null {
   const overGround = query.get('routeMode') === 'ground';
   const hasSchedule = overGround && speed !== null && start !== null;
   const legSpeeds = hasSchedule ? legSpeedsIn(query.get('routeLegs'), points.length - 1) : null;
-  const rawDwell = hasSchedule && legSpeeds ? numberOf(query.get('routeDwell')) : null;
+  const rawDwell = legSpeeds ? numberOf(query.get('routeDwell')) : null;
   const launchDwellS = rawDwell !== null && rawDwell > 0 && rawDwell <= MAX_DWELL_S ? Math.round(rawDwell) : 0;
-  const polar =
-    hasSchedule && legSpeeds ? (XC_POLARS_LIST.find((v): v is XcPolar => v === query.get('routePolar')) ?? null) : null;
+  const polar = legSpeeds ? xcPolar(query.get('routePolar'), null) : null;
   return { points, start, speed, overGround, legSpeeds, launchDwellS, polar };
 }
 function polarIn(query: URLSearchParams): LinkedGlide['polar'] {
@@ -181,12 +171,10 @@ function layerIn(query: URLSearchParams, camera: Linked['camera']): LayerId | nu
   const name = query.get('layer');
   return name === null && camera ? NEW_MAP.layer : layerFrom(name ?? '');
 }
-const XC_SHAPES: readonly XcShape[] = ['open', 'triangle'];
-const XC_WINDOWS: readonly XcWindow[] = ['hour', 'day'];
 function xcIn(query: URLSearchParams): Partial<XcOptions> | null {
-  const shape = XC_SHAPES.find(v => v === query.get('xcShape'));
-  const window = XC_WINDOWS.find(v => v === query.get('xcWin'));
-  const polar = XC_POLARS_LIST.find((v): v is XcPolar => v === query.get('xcWing'));
+  const shape = xcShape(query.get('xcShape'), undefined);
+  const window = xcWindow(query.get('xcWin'), undefined);
+  const polar = xcPolar(query.get('xcWing'), undefined);
   if (query.get('xc') === '1') {
     return { shape: shape ?? NEW_XC.shape, window: window ?? NEW_XC.window, polar: polar ?? NEW_XC.polar };
   }
@@ -214,7 +202,7 @@ function limitsIn(query: URLSearchParams): SenderLimits | null {
   return {
     wind: clamp(kmh(wind), ...LIMIT_RANGES.wind),
     gust: clamp(kmh(gust), ...LIMIT_RANGES.gust),
-    unit: UNITS.wind.find(unit => unit === query.get('limitUnit')) ?? METRIC.wind
+    unit: windUnit(query.get('limitUnit'), METRIC.wind)
   };
 }
 
@@ -225,7 +213,7 @@ export function readLink(search: string): Linked {
   const height = heightIn(query);
   const ref = query.get('ref');
   const above = ref === 'agl' || ref === 'msl' ? ref === 'agl' : null;
-  const page = pageFrom(query.get('view'));
+  const page = pageFrom(query.get('view'), null);
   return {
     camera,
     at: msIn(query.get('t')),
@@ -240,7 +228,7 @@ export function readLink(search: string): Linked {
     glide: route ? null : glideIn(query),
     layer: layerIn(query, camera),
     xc: xcIn(query),
-    theme: query.get('sat') ? 'sat' : landFrom(query.get('theme')),
+    theme: query.get('sat') ? 'sat' : landFrom(query.get('theme'), null),
     map: mapIn(query),
     height,
     above: height && 'metres' in height ? height.kind === 'ground' : above,

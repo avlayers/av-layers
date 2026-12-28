@@ -2,6 +2,7 @@
 import { valueOf, XC_POLARS_LIST } from '@av/feed';
 import { clamp } from '@av/sky/math';
 import { land, plainLand } from '@av/tokens';
+import { XC_SHAPES, XC_WINDOWS } from '../core/choices.ts';
 import { feed } from '../core/feed.ts';
 import { define, named } from '../core/run.ts';
 import { assign, middle, OPACITY, OVERLAYS, S, type LayerId } from '../core/state.ts';
@@ -88,11 +89,11 @@ define({
     S.model = next([null, ...runs.map(({ model }) => model)], S.model, 1);
   },
   'xc-shape'(value) {
-    S.xc = { ...S.xc, shape: named(['open', 'triangle'], value) };
+    S.xc = { ...S.xc, shape: named(XC_SHAPES, value) };
     choose('xcShape');
   },
   'xc-win'(value) {
-    S.xc = { ...S.xc, window: named(['hour', 'day'], value) };
+    S.xc = { ...S.xc, window: named(XC_WINDOWS, value) };
     choose('xcWindow');
   },
   'xc-polar'(value) {

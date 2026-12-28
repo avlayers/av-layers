@@ -1,5 +1,6 @@
 /** The size of the app, and the layout that follows from it. */
 import { Cache } from '@av/sky/cache';
+import { clamp } from '@av/sky/math';
 import { heights } from '@av/tokens';
 import { render } from './frames.ts';
 import { S, type Pane } from './state.ts';
@@ -19,11 +20,9 @@ export const isLandscape = (): boolean => height() < WIDE.h && frame.w > height(
 /** Whether the pane is beside the map and not over its lower part. */
 export const isPaneBeside = (): boolean => isWide() || isLandscape();
 /** Width of a pane beside the map: a share of the screen, and its limits, px. */
-const BESIDE = { wide: [0.3, 390, 480], landscape: [0.48, 320, 410] } as const;
 export function paneWidth(): number {
   if (!isPaneBeside()) return frame.w;
-  const [share, least, most] = BESIDE[isWide() ? 'wide' : 'landscape'];
-  return Math.round(Math.min(most, Math.max(least, frame.w * share)));
+  return Math.round(isWide() ? clamp(frame.w * 0.3, 390, 480) : clamp(frame.w * 0.48, 320, 410));
 }
 /** Sizes of the wide layout, px: the list, the layer picker, and the row of days. */
 export const BIG = { list: 330, layers: 360, days: 88 } as const;

@@ -1,6 +1,5 @@
 /** Writes the link to the current view. */
 import type { Clock, Run } from '@av/feed';
-import { zoomOf } from '@av/map';
 import { encodePoints, latLon, METRIC, placeId, toKmh, type LatLon } from '@av/pilot';
 import { HOUR_MS } from '@av/sky/math';
 import { limitsOf, limitUnit } from '../limits.ts';
@@ -8,6 +7,7 @@ import { effectiveRouteSpeed } from '../routes.ts';
 import { glideWing, launchPage, NEW_MAP, OVERLAYS, type State } from '../state.ts';
 import { nearestHour } from '../time.ts';
 import { layerName, OVERLAY_NAMES, windStyleName } from './names.ts';
+import { viewParts } from './zoom.ts';
 
 /** Parameters in the order of the link. Undefined ones are left out. */
 type Parts = Readonly<Record<string, string | undefined>>;
@@ -111,13 +111,9 @@ export interface Sending {
   readonly run?: Pick<Run, 'model' | 'cycle'> | null;
 }
 export function writeLink(state: State, clock: Clock, { sent, toDriver = false, run }: Sending = {}): string {
-  const { map, t } = state;
-  const { lat, lon } = latLon([map.x, map.y]);
   const parts: Parts = {
-    lat: lat.toFixed(4),
-    lon: lon.toFixed(4),
-    z: zoomOf(map.k).toFixed(2),
-    t: hourText(clock, t),
+    ...viewParts(state.map),
+    t: hourText(clock, state.t),
     ...mapParts(state),
     ...windParts(state),
     ...(routeParts(state, clock, run) ?? glideParts(state) ?? placeParts(state)),

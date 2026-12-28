@@ -1,11 +1,11 @@
 /** Settings of the pilot, which all windows share, and settings of the map in this window. */
-import { windHeight, XC_POLARS_LIST, type WindHeight, type XcPolar, type XcShape, type XcWindow } from '@av/feed';
+import { windHeight, type WindHeight } from '@av/feed';
 import { DEFAULT_LIMITS, GLIDE_RANGES, LIMIT_RANGES, WING_RANGES, type Limits } from '@av/pilot';
-import { landNames } from '@av/tokens';
+import { landFrom, xcPolar, xcShape, xcWindow } from '../choices.ts';
 import { isLayer } from '../link/index.ts';
 import { assign, OPACITY, OVERLAYS, S, type GlideSettings, type State } from '../state.ts';
 import { ownValue } from './borrowed.ts';
-import { each, flag, oneOf, within, type Reader } from './readers.ts';
+import { each, flag, within, type Reader } from './readers.ts';
 import { fieldsIn, fieldsOf, type Entry } from './storage.ts';
 
 const limits = each<Omit<Limits, 'step'>>({
@@ -34,7 +34,7 @@ const pilotReader = each<Pick<State, 'hasLimits' | 'wing' | 'words' | 'hasNoLett
   hasNoLetterKeys: flag
 });
 const lookReader = each<Pick<State, 'theme' | 'model' | 'above' | 'hasList'>>({
-  theme: oneOf(landNames),
+  theme: landFrom,
   model: (value, now) => (value === null || typeof value === 'string' ? value : now),
   above: flag,
   hasList: flag
@@ -46,10 +46,6 @@ const mapReader = each<Omit<Map, 'x' | 'y' | 'k' | 'hidesLayer'>>({
   height,
   ...flags(['flow', 'marks', 'numbers', 'peaks', ...OVERLAYS])
 });
-
-const xcPolar = oneOf<XcPolar>(XC_POLARS_LIST);
-const xcShape = oneOf<XcShape>(['open', 'triangle']);
-const xcWindow = oneOf<XcWindow>(['hour', 'day']);
 
 type Settings = Readonly<Record<string, unknown>>;
 const NO_LIMITS: Limits = { wind: NaN, gust: NaN };
