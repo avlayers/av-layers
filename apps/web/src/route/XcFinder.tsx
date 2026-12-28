@@ -75,8 +75,6 @@ function xcOrigin(): OriginResult {
 
 interface Anchor {
   readonly originKey: string;
-  readonly polar: XcPolar;
-  readonly model: string | null;
   readonly queryMs: number;
   appliedStartMs: number | null;
 }
@@ -95,21 +93,8 @@ function xcEstimateNow(): Reading<XcEstimate> {
       (S.route.suggestedMode !== null &&
         anchor.appliedStartMs !== null &&
         Math.abs(nowMs - anchor.appliedStartMs) < 60_000));
-  if (
-    !anchor ||
-    anchor.originKey !== originKey ||
-    anchor.polar !== S.xc.polar ||
-    anchor.model !== S.model ||
-    !sameTime
-  ) {
-    const prev = anchor !== null && anchor.originKey === originKey && sameTime ? anchor : null;
-    anchor = {
-      originKey,
-      polar: S.xc.polar,
-      model: S.model,
-      queryMs: prev ? prev.queryMs : nowMs,
-      appliedStartMs: prev ? prev.appliedStartMs : null
-    };
+  if (!anchor || anchor.originKey !== originKey || !sameTime) {
+    anchor = { originKey, queryMs: nowMs, appliedStartMs: null };
   }
   return feed().xcRoutes(origin, anchor.queryMs, S.xc.polar, chosen());
 }
