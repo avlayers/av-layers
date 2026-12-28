@@ -10,10 +10,8 @@ pnpm airspace:build output/airspace/raw output/airspace/next [previous build dir
 
 ## Build and format
 
-- [airspace-format.ts](airspace-format.ts): owns inclusion rules
-  (`airspaceKind`), published limits (`airspaceLimit`, `limitText`),
-  conservative floor (`floorLowM`), short names (`shortName`), and tile
-  properties (`AreaProps`, `LabelProps`) at `TILE_ZOOM` and `TILE_EXTENT`.
+- [`@av/contracts/airspace`](../../../../../packages/contracts/src/airspace.ts) owns the tile format, published limits and conservative bounds.
+- [OpenAIP rules](../../../../../scripts/airspace-source.ts) classify records, normalize limits and build labels.
 - [scripts/airspace.ts](../../../../../scripts/airspace.ts) writes the release,
   tile inventory and diff. Given a previous build, `shrinkGuard` checks missing
   country exports, global losses and losses in countries meeting its size threshold.

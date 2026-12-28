@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./airspace": "./src/airspace.ts",
     "./paths": "./src/paths.ts",
     "./format": "./src/format.ts",
     "./units": "./src/units.ts",

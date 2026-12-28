@@ -5,7 +5,8 @@ import type { Airspace } from '../../feed.ts';
 import { blank, joined, unserved, valueOf, type Reading } from '../../reading.ts';
 import { tilesUnder } from '../block.ts';
 import type { RequestCache } from '../requests.ts';
-import { partsOf, SIDE, ZOOM, type Part } from './tile.ts';
+import { tileKey, TILE_ZOOM as ZOOM } from '@av/contracts/airspace';
+import { partsOf, SIDE, type Part } from './tile.ts';
 
 interface AirspaceOptions {
   readonly requests: RequestCache;
@@ -14,8 +15,6 @@ interface AirspaceOptions {
   readonly release: string;
   readonly fetchImpl: typeof fetch;
 }
-/** Number of tiles around the world. */
-const ACROSS = 2 ** ZOOM;
 /** Greatest number of tiles of a view. The longest route fits. */
 const MAX_TILES = 16;
 const KEPT_TILES = 32;
@@ -79,7 +78,7 @@ export function createAirspace({
     const block = tilesUnder(view, SIDE, MAX_TILES);
     if (!block) return blank('outside');
     const { left, top, tiles } = block;
-    const answers = tiles.filter(([x, y]) => known.value.has(x * ACROSS + y)).map(at => tile(...at));
+    const answers = tiles.filter(([x, y]) => known.value.has(tileKey(x, y))).map(at => tile(...at));
     return joined(answers, () => listOf([left, top, tiles.length].join(), answers));
   };
 }

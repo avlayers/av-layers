@@ -2,25 +2,10 @@
 import { VectorTile, type VectorTileFeature } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { WORLD, type AirZone, type Bound, type Pos } from '@av/pilot';
-import { FOOT } from '@av/sky/math';
+import { ceilingHighM, nzLegacy, parseLimitKey, TILE_EXTENT as EXTENT, TILE_ZOOM, type AreaProps } from '@av/contracts/airspace';
 
-export const ZOOM = 7;
-/** Side of a tile in world units, and in units of the tile. */
-export const SIDE = WORLD / 2 ** ZOOM;
-const EXTENT = 8192;
-
-/** A part of an airspace in a tile: its kind, its class, its name, short with the code of its type and in full, and its published limits. */
-interface Props {
-  readonly id: string;
-  readonly k: AirZone['kind'];
-  readonly c: string;
-  readonly s: string;
-  readonly n: string;
-  readonly f: string;
-  readonly t: string;
-  /** Lowest height of a flight level above the sea, m: with low pressure and cold air. */
-  readonly lo: number;
-}
+export const SIDE = WORLD / 2 ** TILE_ZOOM;
+type Props = Omit<AreaProps, 'e' | 'r'>;
 export interface Part extends AirZone {
   readonly id: string;
   readonly cls: string;
@@ -29,11 +14,10 @@ export interface Part extends AirZone {
 
 /** A published limit: `4500 ft MSL`, `300 m GND`, `95 FL STD` or `UNL`. A flight level counts at its greatest height, with high pressure and warm air. */
 export function boundOf(text: string): Bound {
-  if (text === 'UNL') return { metres: Infinity, overGround: false };
-  const [value = '', unit, datum] = text.split(' ');
-  const height = Number(value);
-  if (unit === 'FL') return { metres: (height * 100 * FOOT + 300) * 1.08, overGround: false, level: height };
-  return { metres: unit === 'ft' ? height * FOOT : height, overGround: datum === 'GND' };
+  const limit = parseLimitKey(text);
+  const metres = ceilingHighM(limit, 0);
+  if (limit.u === 'FL') return { metres, overGround: false, level: limit.v };
+  return { metres, overGround: limit.u !== 'UNL' && limit.d === 'GND' };
 }
 const floorOf = ({ f, lo }: Props): Bound => {
   const floor = boundOf(f);
@@ -45,8 +29,9 @@ const CODE = /(?:^|[ /-])(?:[A-Z]{2}-?)?(TRA|TSA|TMZ|RMZ|P|R|D)(?=[ \d/-]|$)/;
 const codeOf = (short: string): string => CODE.exec(short)?.[1]?.replace(/^D$/, 'Q') ?? '';
 /** The kind of an airspace, or null if it has no meaning for a glider. In data from New Zealand open radio zones have the letters of controlled classes. */
 function kindOf({ k, c, s, n }: Props): Pick<Part, 'kind' | 'cls'> | null {
-  if (k === 'ctl' && c === 'B' && /^NZC\d.*\bCFZ\b/i.test(n)) return null;
-  if (k === 'ctl' && c === 'A' && /^NZB\d.*\bMBZ\b/i.test(n)) return { kind: 'radio', cls: 'G' };
+  const legacy = k === 'ctl' ? nzLegacy(n, c) : null;
+  if (legacy === 'cfz') return null;
+  if (legacy === 'mbz') return { kind: 'radio', cls: 'G' };
   return { kind: k, cls: k === 'ctl' ? c : codeOf(s) || c };
 }
 

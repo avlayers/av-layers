@@ -4,7 +4,7 @@ import { DEM_PACK_ZOOM, DEM_TILES } from '../map/dem';
 import { hasSiteTile, TILE_ZOOM as SITE_ZOOM } from '../sites/site-catalog';
 import { SITE_TILES } from '../sites/site-tiles';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
-import { tileKey as airspaceTileKey, TILE_ZOOM as AIRSPACE_ZOOM } from '../airspace/airspace-format';
+import { tileKey as airspaceTileKey, TILE_ZOOM as AIRSPACE_ZOOM } from '@av/contracts/airspace';
 import { assetKey } from './pack-store';
 
 /** Basemap vector tiles stop here in a pack; the map overzooms them. Zoom 14 would triple the tile count. */

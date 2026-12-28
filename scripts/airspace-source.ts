@@ -1,10 +1,6 @@
-// Airspace rules and the tile contract shared by the data build (`scripts/airspace.ts`) and the map and charts.
 // Source: openAIP airspace records (https://www.openaip.net, CC BY-NC 4.0). Codes are the OpenAIP API's enums.
-
-import type { ChartAirspace } from '@av/windgram/airspace';
-
-/** How an airspace draws: controlled (`ctl`, solid blue; `radio`, dashed blue), hard no-go (`nogo`, solid magenta), conditional/caution (`danger`, open dashed violet), `notice` (thin dashed, no tint or label). */
-type AirspaceKind = ChartAirspace['kind'] | 'notice';
+import { METRES_PER_FOOT } from '@av/contracts/units';
+import type { AirspaceKind, AirspaceLimit } from '@av/contracts/airspace';
 
 /** `classed`: controlled unless ICAO class E, F or G. `other`: by class, caution when unclassified. */
 type Rule = AirspaceKind | 'drop' | 'classed' | 'other';
@@ -57,11 +53,6 @@ const FREE_FLIGHT_ACTIVITY = 5;
 /** OpenAIP `type` for aerial sporting or recreational activity (parachuting, gliding, hang gliding, paragliding). */
 const SPORTING_TYPE = 28;
 
-/** OpenAIP's NZ export files uncontrolled Class G CFZs as Class B and MBZs as Class A under type 0. */
-export const nzLegacy = (name: string, cls: string): 'cfz' | 'mbz' | null =>
-  cls === 'B' && /^NZC\d.*\bCFZ\b/i.test(name) ? 'cfz'
-    : cls === 'A' && /^NZB\d.*\bMBZ\b/i.test(name) ? 'mbz' : null;
-
 export function icaoClass(code: number): string {
   const letter = ICAO_CLASS[code];
   if (letter === undefined) throw new Error(`unknown OpenAIP icaoClass ${code}`);
@@ -85,13 +76,6 @@ export function airspaceKind(type: number, cls: string, activity = 0): AirspaceK
   return rule;
 }
 
-/** A vertical limit as published: metres or feet above `GND`/`MSL`, or a flight level (`FL`, datum `STD`). `UNL` is an unlimited ceiling. */
-export type AirspaceLimit =
-  | { readonly v: number; readonly u: 'm' | 'ft'; readonly d: 'GND' | 'MSL' }
-  | { readonly v: number; readonly u: 'FL'; readonly d: 'STD' }
-  | { readonly u: 'UNL' };
-
-const FOOT_M = 0.3048;
 /** OpenAIP limit units and datums. */
 const UNIT: Readonly<Record<number, 'm' | 'ft' | 'FL'>> = { 0: 'm', 1: 'ft', 6: 'FL' };
 const DATUM: Readonly<Record<number, 'GND' | 'MSL' | 'STD'>> = { 0: 'GND', 1: 'MSL', 2: 'STD' };
@@ -108,64 +92,10 @@ export function airspaceLimit(raw: { value: number; unit: number; referenceDatum
   if (!u) throw new Error(`unknown limit unit ${raw.unit}`);
   if (!d) throw new Error(`unknown limit datum ${raw.referenceDatum}`);
   if (!Number.isFinite(raw.value) || raw.value < 0) throw new Error(`bad limit value ${raw.value}`);
-  const fl = u === 'FL' ? raw.value : d === 'STD' ? (u === 'ft' ? raw.value : raw.value / FOOT_M) / 100 : null;
+  const fl = u === 'FL' ? raw.value : d === 'STD' ? (u === 'ft' ? raw.value : raw.value / METRES_PER_FOOT) / 100 : null;
   if (fl !== null) return fl >= UNLIMITED_FL ? { u: 'UNL' } : { v: Math.round(fl), u: 'FL', d: 'STD' };
   return { v: raw.value, u: u as 'm' | 'ft', d: d as 'GND' | 'MSL' };
 }
-
-/** A limit's published number in metres (a flight level at standard pressure), for comparing like datums. */
-export function limitMetres(limit: AirspaceLimit): number {
-  if (limit.u === 'UNL') return Infinity;
-  return limit.u === 'FL' ? limit.v * 100 * FOOT_M : limit.u === 'ft' ? limit.v * FOOT_M : limit.v;
-}
-
-/** True for a limit at the surface: zero above ground, or zero above sea level. */
-export const isSurface = (limit: AirspaceLimit) => limit.u !== 'UNL' && limit.u !== 'FL' && limit.v === 0;
-
-/**
- * Lower estimate in metres MSL. AGL assumes sea-level ground. Flight levels assume 960 hPa and ISA −20 °C.
- */
-export function floorLowM(limit: AirspaceLimit): number {
-  if (limit.u === 'FL') return Math.max(0, (limitMetres(limit) - 460) * 0.92);
-  return limitMetres(limit);
-}
-
-/**
- * Upper estimate in metres MSL. AGL uses the highest ground under the zone. Flight levels assume 1040 hPa and ISA +20 °C.
- */
-export function ceilingHighM(limit: AirspaceLimit, groundM: number): number {
-  if (limit.u === 'UNL') return Infinity;
-  if (limit.u === 'FL') return (limitMetres(limit) + 300) * 1.08;
-  return limitMetres(limit) + (limit.d === 'GND' ? groundM : 0);
-}
-
-/** A limit as published: `3000ft`, `FL95`, `300m AGL`, `SFC`, `UNL`. */
-export function limitText(limit: AirspaceLimit): string {
-  if (limit.u === 'UNL') return 'UNL';
-  if (limit.u === 'FL') return `FL${limit.v}`;
-  if (isSurface(limit)) return 'SFC';
-  return `${Math.round(limit.v)}${limit.u}${limit.d === 'GND' ? ' AGL' : ''}`;
-}
-
-/** A limit as a chart's box prints it: feet bare, `FL125`, `1500 AGL`, `600m`, `SFC`, `UNL`. */
-export const boxText = (limit: AirspaceLimit) => limitText(limit).replace(/^(\d+)ft/, '$1');
-
-/** What a map label shows: the floor, or `SFC–<ceiling>` for airspace from the ground. */
-export function floorText(floor: AirspaceLimit, ceiling: AirspaceLimit): string {
-  return isSurface(floor) ? `SFC–${limitText(ceiling)}` : limitText(floor);
-}
-
-/** A limit as a tile string, `<v> <unit> <datum>` or `UNL`. */
-export const limitKey = (limit: AirspaceLimit) => limit.u === 'UNL' ? 'UNL' : `${limit.v} ${limit.u} ${limit.d}`;
-/** A tile string back as its limit. */
-export function parseLimitKey(key: string): AirspaceLimit {
-  if (key === 'UNL') return { u: 'UNL' };
-  const [v, u, d] = key.split(' ');
-  return { v: Number(v), u, d } as AirspaceLimit;
-}
-
-/** The one tag format of the charts: short name, class, and the floor (`floorText`): `CTR ANNECY D SFC–4000ft`. */
-export const tagText = (short: string, cls: string, floor: AirspaceLimit, ceiling: AirspaceLimit) => [short, cls, floorText(floor, ceiling)].filter(Boolean).join(' ');
 
 /** Map priority: no-go and caution before controlled, then the lower floor. Lower sorts first. */
 export function labelPriority(kind: AirspaceKind, lowM: number): number {
@@ -192,34 +122,3 @@ export function shortName(type: number, name: string): string {
   if (new RegExp(`(^|[ /-])([A-Z]{2}-?)?${escape(code)}(?=[ \\d/-]|$)`).test(clean)) return clean;
   return clean ? `${code} ${clean}` : code;
 }
-
-/** Tile zoom (overzoomed by the map) and extent: one unit is about 38 m at the equator. */
-export const TILE_ZOOM = 7, TILE_EXTENT = 8192;
-/** Version of this tile contract. Raise it with any change the app reads differently: a release names it in its `tiles-v<n>.tgz`, and the deploy serves only releases of the app's version. */
-export const TILE_FORMAT = 2;
-/** A tile's number in `tiles.json`, the index of tiles a release holds. */
-export const tileKey = (x: number, y: number) => x * 2 ** TILE_ZOOM + y;
-
-/** Properties of a feature in a tile's `area` layer. Limits are `limitKey` strings, read back as published. */
-export interface AreaProps {
-  /** OpenAIP `_id`. */
-  id: string;
-  /** OpenAIP equipment type. Absent on v1 and other dashed zones. */
-  e?: 5 | 6;
-  k: AirspaceKind;
-  /** ICAO class letter, or ''. */
-  c: string;
-  /** Short name (`shortName`) and full name. */
-  s: string;
-  n: string;
-  /** Floor and ceiling (`limitKey`). */
-  f: string;
-  t: string;
-  /** Conservative floor, metres above sea level (`floorLowM`). */
-  lo: number;
-  /** Radius of the largest circle inside the part, metres: caps the inner band on small parts. */
-  r: number;
-}
-
-/** Properties of a feature in a tile's `label` layer: a line inset in its area, or a point. `up` 1: the point is a launch and the text goes above its icon. */
-export interface LabelProps { k: AirspaceKind; lab: string; lo: number; pri: number; up?: 1 }

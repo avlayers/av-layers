@@ -15,7 +15,7 @@ import { VectorTile } from '@mapbox/vector-tile';
 import pRetry from 'p-retry';
 import { PbfReader } from 'pbf';
 import * as z from 'zod';
-import { TILE_FORMAT, TILE_ZOOM } from '../apps/preview/src/features/airspace/airspace-format.js';
+import { TILE_FORMAT, TILE_ZOOM } from '@av/contracts/airspace';
 
 const execFile = promisify(execFileCallback);
 

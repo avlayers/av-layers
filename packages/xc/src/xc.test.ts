@@ -1017,7 +1017,13 @@ describe('@av/xc space-time solver & task optimizer', () => {
       { k: 'ctl', c: 'B', n: 'NZC999, OTAGO CFZ', f: '0 ft GND', t: '9500 ft MSL', s: -45.30, nLat: -44.60, w: 168.30, e: 169.30 },
       { k: 'ctl', c: 'A', n: 'NZB999, WANAKA MBZ', f: '0 ft GND', t: '6500 ft MSL', s: -45.30, nLat: -44.60, w: 168.30, e: 169.30 }
     ];
-    for (const bad of [{ f: 'UNL' }, { t: '-1 ft MSL' }, { t: '0 ft GND' }, { t: '7500 ft' }, { f: 'bad' }, { n: '' }, { k: 'unknown' }]) {
+    const limits = (f: string, t: string) => decodeAirspaceMvtTile(encodeMvtTile(123, 81, [{ ...zones[0]!, f, t }])).polys[0]!;
+    for (const floor of ['0 m GND', '0 m MSL']) {
+      expect(limits(floor, '95 FL STD')).toMatchObject({ floor: { mode: 0, m: 0 }, ceil: { mode: 1, m: expect.closeTo(3451.248, 5) } });
+    }
+    expect(limits('95 FL STD', 'UNL').floor).toEqual({ mode: 1, m: expect.closeTo(2240.752, 5) });
+    expect(limits('0 FL STD', 'UNL').floor).toEqual({ mode: 1, m: 0 });
+    for (const bad of [{ f: '95 FL MSL' }, { f: '10 m GND extra' }, { f: 'UNL' }, { t: '-1 ft MSL' }, { t: '0 ft GND' }, { t: '7500 ft' }, { f: 'bad' }, { n: '' }, { k: 'unknown' }]) {
       const tile = encodeMvtTile(123, 81, [{ ...zones[0]!, ...bad }]);
       expect(() => decodeAirspaceMvtTile(tile)).toThrow('Invalid airspace tile');
     }

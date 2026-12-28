@@ -17,7 +17,7 @@ import {
 import { decodeRoute, encodeRoute } from '../../../../packages/client/src/route/model.ts';
 import { boundOf } from '../../../../packages/feed/src/live/airspace/tile.ts';
 import { firstVisitArea } from '../../../preview/src/app/first-visit';
-import { ceilingHighM, limitKey, type AirspaceLimit } from '../../../preview/src/features/airspace/airspace-format';
+import { ceilingHighM, limitKey, type AirspaceLimit } from '../../../../packages/contracts/src/airspace.ts';
 import { readStoredView } from '../../../preview/src/features/navigation/stored-view';
 import {
   routeFile,

@@ -3,7 +3,7 @@
 //   export dir: <cc>.geojson files written by `pnpm airspace:fetch`
 //   previous out dir: the last published build; the build fails when the data shrinks past `shrinkGuard`
 //   --accept-shrink: publish a shrink a person has checked
-// Writes <out dir>/tiles/7/<x>/<y>.pbf (layers `area` and `label`, contract in features/airspace/airspace-format.ts)
+// Writes <out dir>/tiles/7/<x>/<y>.pbf (layers `area` and `label`, contract in @av/contracts/airspace)
 // with tiles/tiles.json (the tiles that exist, x * 128 + y), format (`TILE_FORMAT`),
 // counts.json (kept airspaces per country), index.json (the next build's diff base), report.json (rejected and
 // dropped records) and diff.md (rejected records, then added, removed and changed airspaces by name).
@@ -23,9 +23,10 @@ import BufferOp from 'jsts/org/locationtech/jts/operation/buffer/BufferOp.js';
 import IndexedPointInAreaLocator from 'jsts/org/locationtech/jts/algorithm/locate/IndexedPointInAreaLocator.js';
 import MaximumInscribedCircle from 'jsts/org/locationtech/jts/algorithm/construct/MaximumInscribedCircle.js';
 import {
-  airspaceKind, airspaceLimit, floorLowM, floorText, TILE_FORMAT, tileKey, icaoClass, nzLegacy, isSurface, labelPriority, limitKey, limitMetres, shortName,
+  floorLowM, floorText, TILE_FORMAT, tileKey, nzLegacy, isSurface, limitKey, limitMetres,
   TILE_EXTENT, TILE_ZOOM, type AirspaceLimit, type AreaProps, type LabelProps
-} from '../apps/preview/src/features/airspace/airspace-format';
+} from '@av/contracts/airspace';
+import { airspaceKind, airspaceLimit, icaoClass, labelPriority, shortName } from './airspace-source.js';
 import { SiteCatalog } from '../apps/preview/src/features/sites/site-catalog';
 
 /** The openAIP fields the build reads. */

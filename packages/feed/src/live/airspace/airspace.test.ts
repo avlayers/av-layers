@@ -146,6 +146,8 @@ describe('airspace from the tiles of the site', () => {
     expect(isUnder(across, xy(47.25, 11.2))).toBe(true);
   });
   it('uses the reference of each limit, and the greatest height of a flight level', () => {
+    expect(boundOf('0 m GND')).toEqual({ metres: 0, overGround: true });
+    expect(boundOf('0 m MSL')).toEqual({ metres: 0, overGround: false });
     expect(boundOf('UNL').metres).toBe(Infinity);
     expect(boundOf('95 FL STD')).toEqual({ metres: expect.closeTo(3451, 0) as number, overGround: false, level: 95 });
     expect(boundOf('1000 ft GND')).toEqual({ metres: 304.8, overGround: true });

@@ -6,7 +6,7 @@ import { drawnHeight } from '../map/terrain-view';
 import { DEM_TILE_SIZE, DEM_TILES } from '../map/dem';
 import { decodeTerrarium } from '../map/dem-decode';
 import { AIRSPACE_BAND_ID, airspaceBeforeId, airspaceLabelBeforeId, removeStyle } from '../sky/sky-layer-order';
-import { limitKey, TILE_ZOOM } from './airspace-format';
+import { limitKey, TILE_ZOOM } from '@av/contracts/airspace';
 import { airspaceTile, resetAirspacePresence } from './airspace-tiles';
 import { AIRSPACE_MIN_ZOOM, AIRSPACE_TAG } from './airspace-release';
 

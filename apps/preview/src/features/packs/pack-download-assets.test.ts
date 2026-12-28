@@ -4,7 +4,7 @@ import type { GeographicBounds } from '@av/contracts/geometry';
 import { A, API, BOUNDS, cacheStorage, createPackNetwork, live, NOW } from '~tests/pack-download-fixture';
 import { GLYPHS_URL, SPRITE_URL, VECTOR_TILEJSON_URL } from '../map/basemap';
 import { DEM_TILE_SIZE, isTerrain } from '../map/dem';
-import { tileKey as airspaceTileKey } from '../airspace/airspace-format';
+import { tileKey as airspaceTileKey } from '@av/contracts/airspace';
 import { SITE_TILES } from '../sites/site-tiles';
 import { estimateAssetBytes, packAssetUrls, terrainUrls, vectorMaxZoom } from './pack-assets';
 import { createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
