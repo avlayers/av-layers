@@ -11,7 +11,7 @@ import {
 } from '@av/contracts/wind-data';
 import { decodeXcKm, XC_OVERVIEW_ZOOM, XC_POLARS, xcFileKey } from '@av/contracts/xc-file';
 import { parseRouteWeatherIndex, routeWeatherKey, routeWeatherPrefix } from '@av/contracts/route-weather';
-import { inFlightAllocationBytes, reserveOptionalAllocation } from '../src/resources';
+import { inFlightAllocationBytes, reserveAllocation, reserveOptionalAllocation } from '../src/resources';
 import { airspaceTilesAround } from '@av/xc';
 import { fetchRouteEstimate, fetchXcTile } from '@av/client/xc';
 import type { PinnedBuild } from '@av/client';
@@ -589,7 +589,7 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       if (u === 'https://airspace.test/tiles.json') {
         if (fault === 'index') return new Response(null, { status: 503 });
         if (fault === 'keys') return new Response('[3,null]');
-        return new Response(JSON.stringify(ctrTiles.map(t => t.key)), { status: 200 });
+        return new Response(JSON.stringify(ctrTiles.map(t => t.key)), { headers: { 'content-encoding': 'br', 'content-length': '1' } });
       }
       const m = /^https:\/\/airspace\.test\/7\/(\d+)\/(\d+)\.pbf$/.exec(u);
       if (m) {
@@ -597,7 +597,8 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
         const bytes = makeCtrPbf(Number(m[1]), Number(m[2]));
         if (fault === 'truncated') return new Response(bytes.slice(0, -1));
         if (fault === 'empty') return new Response('');
-        return new Response(bytes);
+        const size = fault === 'short' ? bytes.length + 1 : fault === 'over' ? bytes.length - 1 : fault === 'limit' ? 2097153 : bytes.length;
+        return new Response(bytes, { headers: { 'content-length': String(size) } });
       }
       return origFetch(input, init);
     });
@@ -606,14 +607,16 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
         NUMERIC_RATE_LIMITER: limiter(), SAMPLE_RATE_LIMITER: limiter(), AV_AIRSPACE_URL: 'https://airspace.test'
       });
       const inside = () => fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`, airEnv);
-      for (fault of ['index', 'keys', 'tile', 'truncated', 'empty']) {
+      for (fault of ['index', 'keys', 'tile', 'truncated', 'empty', 'short', 'over', 'limit']) {
         const failed = await inside();
         expect(failed.status, fault).toBe(503);
         expect(failed.headers.get('cache-control')).toContain('no-store');
         expect(await failed.json()).toMatchObject({ title: 'airspace-unavailable' });
       }
       fault = '';
-      const insideCtr = await inside();
+      // Cold airspace must fit beside two large weather windows.
+      const release = reserveAllocation(30 * 1024 * 1024);
+      const insideCtr = await inside().finally(release);
       expect(insideCtr.headers.get('x-av-response-cache')).toBe('miss');
       expect(insideCtr.headers.get('cache-control')).toBe('no-store');
       expect(insideCtr.status).toBe(200);

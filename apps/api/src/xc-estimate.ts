@@ -37,11 +37,14 @@ async function loadWindowAirspace(rawUrl: string, tilesInWindow: ReturnType<type
   const base = rawUrl.replace(/\/+$/, '');
   const read = async (path: string, limit: number, sig: AbortSignal) => {
     const res = await fetch(`${base}/${path}`, { signal: sig });
-    if (res.status !== 200 || !res.body) {
+    // Content-Length describes the wire bytes. Only an unencoded body has the same decoded length.
+    const declared = res.headers.has('content-encoding') ? null : res.headers.get('content-length');
+    const size = declared === null ? limit : Number(declared);
+    if (res.status !== 200 || !res.body || !Number.isSafeInteger(size) || size <= 0 || size > limit) {
       void res.body?.cancel().catch(() => {});
       throw new Error('Missing airspace');
     }
-    return readBoundedStream(res.body, limit, undefined, { signal: sig });
+    return readBoundedStream(res.body, size, undefined, { signal: sig, exactLength: declared !== null, allowView: true });
   };
   let present = airIdxCache.get(base);
   if (!present) {

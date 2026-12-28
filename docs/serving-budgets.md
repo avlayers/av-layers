@@ -75,7 +75,9 @@ apply across all grids touched by a request.
     the result (1 MiB JSON limit). Browser and CDN responses use
     `no-store` because the public URL omits the airspace release.
     After sunset the Worker can still warm the configured index
-    (512 KiB) and tiles (2 MiB each, four concurrent). A daylight
+    (512 KiB) and tiles (2 MiB each, four concurrent). Unencoded
+    airspace bodies with a declared length and verified bucket ranges
+    reserve only their exact bytes. A daylight
     request with missing or malformed required airspace returns an
     uncached 503. An index with no tiles in the window is valid.
 - **Profile paging** ([point-products.ts](../packages/contracts/src/point-products.ts)):

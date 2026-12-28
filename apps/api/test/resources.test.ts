@@ -2,7 +2,7 @@ import { waitFor } from '~tests/wait-for.js';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { ByteCache, ISOLATE_CACHE_BUDGETS, MAX_ISOLATE_CACHE_BYTES, MaterializedReads, mapBounded, getR2Object, r2WaitDuration, readBoundedStream, readObjectBytes, inFlightAllocationBytes, reserveAllocation, binaryRead,
+import { ByteCache, ISOLATE_CACHE_BUDGETS, MAX_ISOLATE_CACHE_BYTES, MaterializedReads, mapBounded, getR2Object, r2WaitDuration, readBoundedStream, readObjectBytes, readVerifiedRange, inFlightAllocationBytes, reserveAllocation, binaryRead,
   MAX_BINARY_READ_CONCURRENCY, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, CACHE_MATCH_TIMEOUT_MS, boundCachedResponse, boundResponse, createBoundedResponse, forkResponseForCache, parseBoundedJson, StorageUnavailableError } from '../src/resources';
 import { cached, finish, gzipOnSend, json, response } from '../src/http';
 import { requestMetrics } from './api-env';
@@ -152,6 +152,35 @@ it('reserves only the declared bytes for a whole object', async () => {
     const bytes = await pending;
     expect(bytes).toEqual(Uint8Array.of(1, 2, 3, 4));
     expect(bytes.buffer.byteLength).toBe(4);
+  } finally { release(); }
+  expect(inFlightAllocationBytes()).toBe(0);
+});
+
+it('allows a transient view of an unknown-length body without a second buffer', async () => {
+  const release = reserveAllocation(32 * 1024 * 1024 - 4);
+  try {
+    const body = new Blob([Uint8Array.of(1, 2)]).stream();
+    const view = await readBoundedStream(body, 4, undefined, { allowView: true });
+    expect(view).toEqual(Uint8Array.of(1, 2));
+    expect(view.buffer.byteLength).toBe(4);
+  } finally { release(); }
+  expect(inFlightAllocationBytes()).toBe(0);
+});
+
+it('reserves one buffer for verified ranges and rejects short reads even under pressure', async () => {
+  const release = reserveAllocation(32 * 1024 * 1024 - 4);
+  const stored = { bytes: 100, sha256: 'a'.repeat(64) };
+  const read = (size: number) => {
+    const bucket = { get: async () => ({
+      size: stored.bytes, customMetadata: { sha256: stored.sha256 }, range: { offset: 5, length: 4 },
+      body: new Blob([new Uint8Array(size)]).stream()
+    }) } as unknown as R2Bucket;
+    return readVerifiedRange(bucket, 'part', stored, 5, 4, { waitUntil() {} }, new AbortController().signal, () => { throw new Error('missing'); });
+  };
+  try {
+    await expect(read(4)).resolves.toHaveLength(4);
+    await expect(read(3)).rejects.toBeInstanceOf(StorageUnavailableError);
+    await expect(read(5)).rejects.toThrow('byte budget');
   } finally { release(); }
   expect(inFlightAllocationBytes()).toBe(0);
 });

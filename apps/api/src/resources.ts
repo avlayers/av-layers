@@ -288,11 +288,11 @@ export function matchCache(cache: Cache, request: Request, metrics?: RequestMetr
   });
 }
 
-export async function readBoundedStream(stream: ReadableStream<Uint8Array>, limit: number, ctx?: WaitContext, options: { signal?: AbortSignal; timeoutMs?: number; reserved?: boolean; exactLength?: boolean } = {}): Promise<Uint8Array> {
+export async function readBoundedStream(stream: ReadableStream<Uint8Array>, limit: number, ctx?: WaitContext, options: { signal?: AbortSignal; timeoutMs?: number; reserved?: boolean; exactLength?: boolean; allowView?: boolean } = {}): Promise<Uint8Array> {
   let release: () => void;
   try {
     release = options.reserved || (options.exactLength && limit === 0)
-      ? () => {} : reserveAllocation(limit * (options.exactLength ? 1 : 2));
+      ? () => {} : reserveAllocation(limit * (options.exactLength || options.allowView ? 1 : 2));
   }
   catch (error) { void stream.cancel(error).catch(() => {}); throw error; }
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
@@ -319,11 +319,12 @@ export async function readBoundedStream(stream: ReadableStream<Uint8Array>, limi
       bytes.set(next.value, length); length += next.value.byteLength;
     }
     if (options.exactLength && length !== limit) throw new StorageUnavailableError('Body ended before the object size');
-    return length === limit ? bytes : bytes.slice(0, length);
+    if (length === limit) return bytes;
+    return options.allowView ? bytes.subarray(0, length) : bytes.slice(0, length);
   } finally { clearTimeout(timer); if (abort) options.signal?.removeEventListener('abort', abort); release(); reader?.releaseLock(); }
 }
 
-export async function readObjectBytes(object: R2ObjectBody, limit: number, range = false, ctx?: WaitContext, signal?: AbortSignal, reserved = false): Promise<Uint8Array> {
+export async function readObjectBytes(object: R2ObjectBody, limit: number, range: false | 'up-to' | 'exact' = false, ctx?: WaitContext, signal?: AbortSignal, reserved = false): Promise<Uint8Array> {
   if (signal?.aborted) { void object.body.cancel(signal.reason).catch(() => {}); throw signal.reason; }
   if (!Number.isSafeInteger(limit) || limit < 0 || (!range && (!Number.isSafeInteger(object.size) || object.size < 0 || object.size > limit))) {
     void object.body.cancel().catch(() => {});
@@ -331,7 +332,7 @@ export async function readObjectBytes(object: R2ObjectBody, limit: number, range
   }
   const metrics = ctx?.metrics;
   const stopWait = metrics && startR2Wait(metrics);
-  try { return await readBoundedStream(object.body, range ? limit : object.size, ctx, { signal, reserved, exactLength: !range }); }
+  try { return await readBoundedStream(object.body, range ? limit : object.size, ctx, { signal, reserved, exactLength: range !== 'up-to' }); }
   catch (error) { throw storageFailure(error, signal); }
   finally { stopWait?.(); }
 }
@@ -349,9 +350,7 @@ export async function readVerifiedRange(bucket: R2Bucket, key: string, stored: {
     void object.body.cancel().catch(() => {});
     return fail(503, 'publication-invalid', 'Stored range differs from its publication');
   }
-  const bytes = await readObjectBytes(object, length, true, ctx, signal);
-  if (bytes.length !== length) throw new StorageUnavailableError('Body ended before the range length');
-  return bytes;
+  return readObjectBytes(object, length, 'exact', ctx, signal);
 }
 
 interface VerifiedObjectRead {
