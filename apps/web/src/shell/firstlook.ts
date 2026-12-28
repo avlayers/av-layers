@@ -10,9 +10,10 @@ import { nextFrame } from '../core/frames.ts';
 import { beforeDraw } from '../core/run.ts';
 import { siteNow } from '../core/placeat.ts';
 import { S, shownLayer } from '../core/state.ts';
-import { viewBox } from '../core/view.ts';
+import { isMapCovered, viewBox } from '../core/view.ts';
 import { layerReading } from '../map/fields.ts';
 import { launchesInView } from '../map/launches.ts';
+import { hidesMap, isMapHidden } from '../parts/pane/index.ts';
 
 /** Longest wait for the launch, which takes this long on a very weak connection and otherwise ends with an error, and for those in view, ms. */
 const LAUNCH_MS = 120_000;
@@ -25,6 +26,7 @@ function hasLaunch(): boolean {
   return site.state === 'ready' ? !assessNow(site.value).call.waiting : site.state === 'blank';
 }
 function hasMap(): boolean {
+  if (isMapCovered() || isMapHidden() || hidesMap()) return true;
   const layer = shownLayer();
   if (layer && layer !== 'xc' && layerReading(layer).state === 'loading') return false;
   const all = viewFeed().launches(viewBox());
@@ -40,13 +42,15 @@ function until(isComplete: () => boolean, patience: number): Promise<void> {
   return new Promise(done => {
     let isDone = false;
     const finish = (): void => {
+      if (isDone) return;
       isDone = true;
+      clearTimeout(timer);
       done();
     };
     const check = (): void => {
       if (!isDone && isComplete()) finish();
     };
-    setTimeout(finish, patience);
+    const timer = setTimeout(finish, patience);
     /* the launches on the map are updated at the end of a draw */
     beforeDraw(() => {
       if (!isDone) nextFrame(check);

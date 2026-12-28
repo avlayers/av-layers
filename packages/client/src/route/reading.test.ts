@@ -290,6 +290,22 @@ describe('route reading', () => {
     expect(crux(line, samples, values)?.clearanceM).toBe(550);
   });
 
+  it('resets the sample cursor before evaluating approach and turnpoint ground in crux (#1673)', () => {
+    const samples = [sample(0), sample(3000), sample(6000), sample(10_000)];
+    const values = [1400, 2000, 3200, 4000].map(liftMslM => value({ liftMslM }));
+    const baseLine: GroundLine = {
+      groundAt: [0, 3000, 6000, 10_000],
+      ground: [500, 500, 500, 500],
+      approach: { atM: 4500, m: 2400 },
+      cumulative: [0, 1500, 10_000],
+      turnpointGround: [500, 500, 500]
+    };
+    // approach.atM (4500) < samples[samples.length - 2].atM (6000): interpolates [3000, 6000] to 2600 m (clearance 200 m), not clamped 3200 m (800 m).
+    expect(crux(baseLine, samples, values)).toEqual({ atM: 4500, groundM: 2400, clearanceM: 200, drawn: true });
+    // After approach advances the cursor to sample[2] (6000), turnpoint at 1500 m still interpolates [0, 3000] to 1700 m (clearance 100 m).
+    expect(crux({ ...baseLine, turnpointGround: [500, 1600, 500] }, samples, values)).toEqual({ atM: 1500, groundM: 1600, clearanceM: 100, drawn: true });
+  });
+
   it('clears the final approach while exempting the landing point', () => {
     for (let lengthM = 1000.3; lengthM < 200_000; lengthM *= 1.37) {
       const groundAt = Array.from({ length: 200 }, (_, i) => lengthM * i / 199);
