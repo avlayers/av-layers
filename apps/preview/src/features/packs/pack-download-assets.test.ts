@@ -32,6 +32,9 @@ beforeEach(async () => {
     const body = await blob.text();
     if (body === 'device') throw new DOMException('decoder unavailable', 'NotSupportedError');
     if (body === 'broken') throw new DOMException('image', 'InvalidStateError');
+    if (body === 'broken-type') throw new TypeError('The image could not be decoded');
+    if (body === 'broken-encoding') throw new DOMException('bad image', 'EncodingError');
+    if (body === 'broken-data') throw new DOMException('truncated image', 'DataError');
     return { width: body === 'asset' ? DEM_TILE_SIZE : 1, height: DEM_TILE_SIZE, close() {} };
   });
   vi.stubGlobal('OffscreenCanvas', class {
@@ -119,13 +122,16 @@ it('repairs only damaged terrain, including a changed body behind valid headers'
   const net = network({ buildId: A }), env = deps(net.fetchImpl);
   const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
   const cache = await env.caches.open(ASSET_CACHE);
-  const [good, small, broken] = packAssetUrls(BOUNDS, '', env.origin).filter(isTerrain);
+  const [good, small, broken, brokenType, brokenEncoding, brokenData] = packAssetUrls(BOUNDS, '', env.origin).filter(isTerrain);
   await cache.put(good!, new Response('asset'));
   await cache.put(small!, new Response('small'));
   await cache.put(broken!, new Response('broken'));
+  await cache.put(brokenType!, new Response('broken-type'));
+  await cache.put(brokenEncoding!, new Response('broken-encoding'));
+  await cache.put(brokenData!, new Response('broken-data'));
   expect((await syncPack(env, pack.id, live)).whole).toBe(true);
   expect(net.seen).not.toContain(good);
-  for (const tile of [small!, broken!]) {
+  for (const tile of [small!, broken!, brokenType!, brokenEncoding!, brokenData!]) {
     expect(net.past.filter(url => url === `${tile}?repair`)).toHaveLength(1);
     expect(await (await cache.match(tile))!.text()).toBe('asset');
   }
@@ -245,6 +251,13 @@ it('does not refetch held terrain on a device error or write a repair after canc
   vi.stubGlobal('OffscreenCanvas', class { getContext() { return null; } });
   await expect(syncPack(env, pack.id, live)).rejects.toThrow();
   vi.stubGlobal('OffscreenCanvas', canvas);
+  expect(net.seen.filter(isTerrain)).toEqual([]);
+  expect((await db.get('packs', pack.id))?.whole).toBe(true);
+
+  const decoder = createImageBitmap;
+  vi.stubGlobal('createImageBitmap', undefined);
+  await expect(syncPack(env, pack.id, live)).rejects.toThrow('Terrain unavailable');
+  vi.stubGlobal('createImageBitmap', decoder);
   expect(net.seen.filter(isTerrain)).toEqual([]);
   expect((await db.get('packs', pack.id))?.whole).toBe(true);
 

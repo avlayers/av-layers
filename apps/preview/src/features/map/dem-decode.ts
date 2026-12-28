@@ -1,12 +1,17 @@
 import { DEM_TILE_SIZE } from './dem';
 
-// A malformed image returns null. Canvas failures reject so a device fault never triggers a pack refetch.
+const isCorruptImage = (error: unknown) =>
+  error instanceof TypeError
+  || (error instanceof DOMException && (error.name === 'InvalidStateError' || error.name === 'EncodingError' || error.name === 'DataError'));
+
+// A malformed image returns null. Capability and canvas failures reject so a device fault never triggers a pack refetch.
 export async function terrariumPixels(blob: Blob): Promise<Uint8ClampedArray | null> {
+  if (typeof createImageBitmap !== 'function') throw new Error('No decoder');
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
   } catch (error) {
-    if (error instanceof DOMException && error.name === 'InvalidStateError') return null;
+    if (isCorruptImage(error)) return null;
     throw error;
   }
   try {
