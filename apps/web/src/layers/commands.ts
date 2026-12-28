@@ -86,6 +86,7 @@ define({
   'next-model'() {
     const runs = valueOf(feed().runs(middle())) ?? [];
     S.model = next([null, ...runs.map(({ model }) => model)], S.model, 1);
+    choose('model');
   },
   'xc-shape'(value) {
     S.xc = { ...S.xc, shape: named(['open', 'triangle'], value) };

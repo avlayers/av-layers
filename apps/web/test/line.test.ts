@@ -5,6 +5,7 @@ import { HOLD_MS } from '@av/map';
 import { encodePoints, type Pos } from '@av/pilot';
 import { S } from '../src/core/state.ts';
 import { nameAround } from '../src/map/near.ts';
+import { pull } from '../src/route/commands.ts';
 import {
   changed,
   DESKTOP,
@@ -125,6 +126,25 @@ describe('the line', () => {
     expect(requested().at(-1)).toBe(line().join(';'));
     await go('route-undo');
     expect(line()).toEqual([A, B, C]);
+  });
+  it('ignores route-undo while dragging a turnpoint and guards pull with empty history', async () => {
+    await open(...DRAWN);
+    const hand = finger(mark('turn-1')).down(100, 100).to(130, 140);
+    await settle();
+    expect(S.route.isDragged).toBe(true);
+    const historyDepth = S.route.history.length;
+    await go('route-undo');
+    expect([S.route.isDragged, S.route.history.length]).toEqual([true, historyDepth]);
+    hand.to(160, 150).up();
+    await settle();
+    expect(S.route.isDragged).toBe(false);
+    await go('route-undo');
+    expect(line()).toEqual([A, B, C]);
+
+    /* pull does not throw if history is empty */
+    S.route.history = [];
+    expect(() => pull([A, C])).not.toThrow();
+    expect(line()).toEqual([A, C]);
   });
   it('is drawn by hand, and a tap ends drawing', async () => {
     await open('route', 'route-draw');

@@ -163,3 +163,44 @@ it.each([11_950, 12_050])('returns a 503 at %i ms without starting another cold 
   await expect(result).rejects.toMatchObject({ status: 503, code: 'resource-limit' });
   expect(fetchImpl).toHaveBeenCalledOnce();
 });
+
+it('clears the XC deadline timer on completion and on caller abort', async () => {
+  vi.useFakeTimers();
+  try {
+    const tileBytes = deflateRawSync(encodeXcTile({
+      model: mockBuild.manifest.model,
+      buildId: mockBuild.manifest.buildId,
+      z: 0, x: 0, y: 0,
+      columns: 2, rows: 2,
+      bounds: [-180, -60, 180, 70],
+      polars: ['pg-club', 'pg-sport', 'pg-comp', 'hang-glider'],
+      frames: ['f006'],
+      activeFrames: [0],
+      cellFlags: new Uint8Array([3, 3, 3, 3]),
+      frameFlags: new Uint8Array([2, 2, 2, 2]),
+      openCodes: [new Uint8Array(4), new Uint8Array(4), new Uint8Array(4), new Uint8Array(4)],
+      closedCodes: [new Uint8Array(4), new Uint8Array(4), new Uint8Array(4), new Uint8Array(4)]
+    }));
+    await fetchXcTile({
+      baseUrl: 'https://api.windmark.test',
+      now: () => NOW,
+      fetchImpl: async () => new Response(tileBytes.slice(), { status: 200 })
+    }, mockBuild, { z: 0, x: 0, y: 0 });
+    expect(vi.getTimerCount()).toBe(0);
+
+    const ctrl = new AbortController();
+    const pending = fetchXcTile({
+      baseUrl: 'https://api.windmark.test',
+      now: () => NOW,
+      fetchImpl: (_url, init) => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+      })
+    }, mockBuild, { z: 0, x: 0, y: 0, signal: ctrl.signal });
+    expect(vi.getTimerCount()).toBe(1);
+    ctrl.abort(new DOMException('Cancelled', 'AbortError'));
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});

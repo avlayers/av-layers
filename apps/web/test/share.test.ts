@@ -399,4 +399,16 @@ describe('a shared picture', () => {
     await settle();
     expect(glideShot()!.text).toMatch(/13:00: No forecast\. [\d.]+ km\. Glide ratio/);
   });
+  it('reports a toast cleanly when sending an image fails', async () => {
+    await open('open:elfer', 'show:share');
+    const spy = vi.spyOn(URL, 'createObjectURL').mockImplementation(() => {
+      throw new Error('raster failed');
+    });
+    try {
+      await go('send-picture');
+      expect(said).toContainEqual(expect.objectContaining({ icon: 'camera', words: 'Image could not be saved' }));
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });

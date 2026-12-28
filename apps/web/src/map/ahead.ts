@@ -3,7 +3,7 @@ import { hasFailed } from '@av/feed';
 import { isSavingData } from '../core/net.ts';
 import { S, shownLayer } from '../core/state.ts';
 import { barHour, dayOf, firstHour, lastHour, weekDays } from '../core/time.ts';
-import { viewBox } from '../core/view.ts';
+import { isMapMoving, viewBox } from '../core/view.ts';
 import { heightKey, xcKey } from './fields.ts';
 import { isScreenLoading, readMap } from './loading.ts';
 import { drawnOverlays } from './overlays.ts';
@@ -30,7 +30,7 @@ export function lookAhead(): void {
     step = t < before ? -1 : 1;
     before = t;
   }
-  if (isSavingData()) return;
+  if (isSavingData() || isMapMoving()) return;
   const next = nextHour(t, step);
   if (next === null) return;
   const layer = shownLayer();

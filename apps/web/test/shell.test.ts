@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { blank } from '@av/feed';
 import { watch } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
+import { ownValue } from '../src/core/store/borrowed.ts';
+import { borrowSettings } from '../src/core/store/index.ts';
 import { KEYS } from '../src/pages/more/Keys.tsx';
 import { SCREENS } from './screens.ts';
 import {
@@ -329,4 +331,14 @@ it('names are escaped in drawings', async () => {
   S.site = { ...S.site!, name: 'Alm <1> & "Co" > 2' };
   await go('page:windgram');
   expect(namesOf('svg[aria-label]').filter(name => name!.startsWith('Alm <1> & "Co" > 2')).length).toBeGreaterThan(0);
+});
+it('treats next-model as the pilot’s own choice even when cycling back to a borrowed model', async () => {
+  await open();
+  borrowSettings(() => {
+    S.model = 'gfs';
+  });
+  expect(ownValue('model', S.model)).toBeNull();
+  await go('next-model');
+  while (S.model !== 'gfs') await go('next-model');
+  expect(ownValue('model', S.model)).toBe('gfs');
 });

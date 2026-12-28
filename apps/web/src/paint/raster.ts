@@ -2,10 +2,18 @@
 
 /** The layers of the stylesheet that drawings need (styles/index.css). */
 const LAYERS: ReadonlySet<string> = new Set(['tokens', 'drawing']);
+/** Cross-origin stylesheets throw SecurityError on `cssRules`; skip them so drawings still render. */
+const rulesOf = (sheet: CSSStyleSheet): readonly CSSRule[] => {
+  try {
+    return [...sheet.cssRules];
+  } catch {
+    return [];
+  }
+};
 /** A drawing outside of the page cannot use its stylesheet, so it gets a copy of those layers. */
 const styles = (): string =>
   [...document.styleSheets]
-    .flatMap(sheet => [...sheet.cssRules])
+    .flatMap(rulesOf)
     .filter(rule => rule instanceof CSSLayerBlockRule && LAYERS.has(rule.name))
     .map(rule => rule.cssText)
     .join('');

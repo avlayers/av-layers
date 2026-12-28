@@ -142,11 +142,13 @@ class Land implements Ground {
   private lose(source: string | undefined): void {
     if (!source) return;
     this.lost.add(source);
+    if (navigator.onLine === false) return;
     this.waiting ??= setTimeout(this.again, PAUSES_MS[Math.min(this.tries, PAUSES_MS.length - 1)]);
   }
   private readonly again = (): void => {
     clearTimeout(this.waiting);
     this.waiting = undefined;
+    if (!this.lost.size || navigator.onLine === false) return;
     this.tries++;
     for (const id of this.lost) {
       const source = this.map?.getSource(id) as Refillable | undefined;

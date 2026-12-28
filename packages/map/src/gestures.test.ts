@@ -109,6 +109,19 @@ it('drops a tap that is followed at once by a tap on a mark', () => {
   vi.advanceTimersByTime(600);
   expect(heard).toEqual(['press']);
 });
+it('clears firstTap on a mark tap so a following map tap does not trigger double-tap zoom', () => {
+  const { heard, say, onMark } = picture();
+  say('down', [50, 50]);
+  say('up', [50, 50]);
+  vi.advanceTimersByTime(50);
+  onMark('down', [50, 50]);
+  onMark('up', [50, 50]);
+  vi.advanceTimersByTime(50);
+  say('down', [50, 50]);
+  say('up', [50, 50]);
+  vi.advanceTimersByTime(300);
+  expect(heard).toEqual(['press', 'tap 50,50']);
+});
 it.each([
   ['the right button', { button: 2 }],
   ['Shift', { shiftKey: true }]
