@@ -228,9 +228,11 @@ function createPointWindgram(
 
   const currentPointValidTime = () => selection.frame(data, selectedFrameId)?.validTime ?? null;
   const selectDay = (dayKey: string) => {
+    if (disposed) return;
     const { partial, hours } = selection.dayHours(data, dayKey);
     if (!hours?.length) return;
     if (partial) onRequestFullHorizon?.();
+    if (disposed) return;
     const id = pickRepresentativeFrameInDay(hours, currentPointValidTime(), site.timeZone);
     if (id && id !== selectedFrameId) onFrame(id);
   };
@@ -776,6 +778,7 @@ function createPointWindgram(
     dispose() {
       if (disposed) return;
       disposed = true;
+      meteogram = null;
       publishVisibleDays(null);
       keyPop.open = false;
       if (barHost && bar.parentNode === barHost) bar.remove();

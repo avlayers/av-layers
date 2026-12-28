@@ -138,6 +138,7 @@ describe('mountLaunchDeck', () => {
     deck.refresh({ frames }, { ...options, frameId: 'f071' });
     press('ArrowRight');
     deck.dispose();
+    deck.selectDay('2026-10-30');
     deck.stepHour(-1);
     press('Home');
     await Promise.resolve();

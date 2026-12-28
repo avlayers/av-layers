@@ -599,6 +599,7 @@ describe('Point windgram Sounding view', () => {
     update('f071');
     press('ArrowRight');
     disposePointWindgram(root);
+    host.dispatchEvent(new MouseEvent('click', { clientX: 67, bubbles: true }));
     press('Home');
     expect(events).toEqual(['f053']);
   });

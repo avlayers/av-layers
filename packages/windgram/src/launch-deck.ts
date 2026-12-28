@@ -140,9 +140,11 @@ export function mountLaunchDeck(
 
   const currentPointValidTime = () => selection.frame(data, opts.frameId)?.validTime ?? null;
   const selectDay = (dayKey: string) => {
+    if (disposed) return;
     const { partial, hours } = selection.dayHours(data, dayKey);
     if (!hours?.length) return;
     if (partial) opts.onRequestFullHorizon?.();
+    if (disposed) return;
     const id = pickRepresentativeFrameInDay(hours, currentPointValidTime(), site.timeZone);
     if (id && id !== opts.frameId) opts.onFrame(id);
   };
