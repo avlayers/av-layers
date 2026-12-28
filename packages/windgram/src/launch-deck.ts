@@ -2,7 +2,6 @@
 
 import {
   hasNativeProfiles,
-  pointLiftExpectation,
   unitsKey,
   type GeoPoint,
   type PinnedBuild,
@@ -10,19 +9,11 @@ import {
   type DisplayUnits,
 } from '@av/client';
 import type { ChartAirspace } from './airspace-limit.ts';
-import { createPointForecast } from './from-av-profile.ts';
 import { localDateKey, type PublishedForecastHour } from './internal-meteo.ts';
 import { meteogramKeyMarkup, renderMeteogram, type Meteogram } from './meteogram.ts';
 import { elementFactory, heightSwitch } from './panel-dom.ts';
-import {
-  daylightDayKeys,
-  groupFrames,
-  navigableDayHours,
-  pickRepresentativeFrameInDay,
-  type Calendar,
-  type DayHour,
-} from './point-calendar.ts';
-import { createPointDataSource, type PointWindgramInput } from './point-data.ts';
+import { pickRepresentativeFrameInDay, type DayHour } from './point-calendar.ts';
+import { preparePointData, type PointWindgramInput } from './point-data.ts';
 import {
   DEFAULT_MULTI_DAY_SPAN,
   resolveInitialWindowStartKey,
@@ -105,23 +96,8 @@ export function mountLaunchDeck(
   const browser = owner.defaultView;
   const idPrefix = `av-launch-deck-${++nextDeckId}`;
   const nativeProfiles = hasNativeProfiles(build);
-  const lift = pointLiftExpectation(build);
-  const { frames: mapFrames } = lift;
-  const manifestFrameById = new Map(build.manifest.frames.map(frame => [frame.id, frame]));
-  const usesDsm = build.manifest.surfaces.some(surface => surface.kind === 'fine' && surface.terrain?.surface === 'DSM');
-  const storms = build.manifest.layers.includes('storm-level');
-
-  const toForecast = createPointForecast(build, initialOptions.point, {
-    timeZone: initialOptions.timeZone,
-    siteTerrain: initialInput.siteTerrain,
-  });
-  const initialProbeForecast = toForecast([], new Map(), initialInput.siteTerrain);
-  const initialProbeSite = initialProbeForecast.site;
-  const manifestCalendar = groupFrames(build.manifest.frames, initialProbeSite.timeZone);
-  const daylightKeys = (cal: Calendar) => daylightDayKeys(cal, initialProbeForecast, initialProbeSite.timeZone);
-  const countDays = (cal: Calendar) => daylightKeys(cal).length;
-  const supportsMultiDay = countDays(manifestCalendar) > 1;
-  const derive = createPointDataSource(build, toForecast, lift, countDays);
+  const { site, manifestCalendar, daylightKeys, supportsMultiDay, mapFrames, selection, usesDsm, storms, derive } =
+    preparePointData(build, initialInput, initialOptions);
 
   const srReadout = owner.createElement('p');
   srReadout.className = 'sr-only';
@@ -131,7 +107,7 @@ export function mountLaunchDeck(
   let rawFrames = initialInput.frames;
   let data = derive(initialInput, initialOptions);
   let opts = initialOptions;
-  const todayLocalKey = localDateKey(new Date().toISOString(), initialProbeSite.timeZone);
+  const todayLocalKey = localDateKey(new Date().toISOString(), site.timeZone);
   let windowAnchorKey: string | null = resolveInitialWindowStartKey(manifestCalendar.dayKeys, todayLocalKey);
   let lastPublishedDaysKey = '';
   const keySigs = new WeakMap<Element, string>();
@@ -162,36 +138,19 @@ export function mountLaunchDeck(
     opts.onVisibleDaysChange?.(days);
   };
 
-  const currentPointValidTime = (): string | null => {
-    if (opts.frameId === null) return null;
-    return data.loaded.get(opts.frameId)?.validTime ?? manifestFrameById.get(opts.frameId)?.validTime ?? null;
+  const currentPointValidTime = () => selection.frame(data, opts.frameId)?.validTime ?? null;
+  const selectDay = (dayKey: string) => {
+    const { partial, hours } = selection.dayHours(data, dayKey);
+    if (!hours?.length) return;
+    if (partial) opts.onRequestFullHorizon?.();
+    const id = pickRepresentativeFrameInDay(hours, currentPointValidTime(), site.timeZone);
+    if (id && id !== opts.frameId) opts.onFrame(id);
   };
 
   const stepHour = (delta: -1 | 1) => {
     if (disposed || !data.frames.length) return;
-    const list = navigableDayHours(data, data.forecast, data.forecast.site.timeZone);
-    const curMs = Date.parse(currentPointValidTime() ?? '');
-    const exactIndex = list.findIndex(frame => frame.id === opts.frameId);
-    let target: DayHour | undefined;
-    if (exactIndex >= 0) {
-      target = list[exactIndex + delta];
-    } else if (Number.isFinite(curMs)) {
-      target = delta > 0
-        ? list.find(frame => Date.parse(frame.validAt) > curMs)
-        : list.findLast(frame => Date.parse(frame.validAt) < curMs);
-    }
-    if (target && target.id !== opts.frameId) opts.onFrame(target.id);
-  };
-
-  const dayIncomplete = (dayKey: string) => (manifestCalendar.days.get(dayKey) ?? []).some(hour => !data.loaded.has(hour.id));
-
-  const selectDay = (targetDayKey: string) => {
-    const incomplete = dayIncomplete(targetDayKey);
-    const dayHours = (incomplete ? manifestCalendar : data).days.get(targetDayKey) ?? (incomplete ? data : manifestCalendar).days.get(targetDayKey);
-    if (!dayHours?.length) return;
-    if (incomplete) opts.onRequestFullHorizon?.();
-    const targetFrameId = pickRepresentativeFrameInDay(dayHours, currentPointValidTime(), initialProbeSite.timeZone);
-    if (targetFrameId && targetFrameId !== opts.frameId) opts.onFrame(targetFrameId);
+    const id = selection.step(data, opts.frameId, delta);
+    if (id && id !== opts.frameId) opts.onFrame(id);
   };
 
   const showSoundingReading = (y: number | null) => {
@@ -269,14 +228,8 @@ export function mountLaunchDeck(
     if (!hours?.length || event.altKey || event.ctrlKey || event.metaKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
     event.stopPropagation();
-    if (event.key === 'Home' || event.key === 'End') {
-      const id = hours[event.key === 'Home' ? 0 : hours.length - 1]!.id;
-      if (id !== opts.frameId) opts.onFrame(id);
-      return;
-    }
-    const delta = event.key === 'ArrowLeft' ? -1 : 1, at = Date.parse(currentPointValidTime() ?? '');
-    const next = delta > 0 ? hours.find(hour => Date.parse(hour.validAt) > at) : hours.findLast(hour => Date.parse(hour.validAt) < at);
-    if (next) opts.onFrame(next.id); else stepHour(delta);
+    const id = selection.meteogram(data, opts.frameId, hours, event.key);
+    if (id && id !== opts.frameId) opts.onFrame(id);
   };
   listen(hosts.meteogram, { pointermove: onMeteogramMove, pointerleave: onMeteogramLeave, pointerup: onMeteogramUp, pointercancel: restMeteogramCursor, click: onMeteogramClick, keydown: onMeteogramKeyDown });
 
@@ -297,8 +250,7 @@ export function mountLaunchDeck(
     const southern = opts.point.lat < 0;
     const selectedValidAt = currentPointValidTime();
     const selectedDay = selectedValidAt ? localDateKey(selectedValidAt, timeZone) : undefined;
-    const missingSelected = opts.frameId !== null && !data.loaded.has(opts.frameId) && manifestFrameById.has(opts.frameId);
-    if (!heightOnly && !opts.loading && (missingSelected || (selectedDay !== undefined && dayIncomplete(selectedDay)))) {
+    if (!heightOnly && !opts.loading && selection.needsHorizon(data, opts.frameId, selectedDay)) {
       queueMicrotask(() => { if (!disposed) opts.onRequestFullHorizon?.(); });
     }
     const targetDayKey = selectedDay && data.days.has(selectedDay) ? selectedDay : data.days.keys().next().value;

@@ -74,7 +74,7 @@ export function daylightDayKeys(cal: Calendar, forecast: SiteForecast, timeZone:
 }
 
 /** Hours that hour stepping visits: daylight hours per day when at least two exist, else every frame. */
-export function navigableDayHours(cal: Calendar, forecast: SiteForecast, timeZone: string): readonly DayHour[] {
+function navigableDayHours(cal: Calendar, forecast: SiteForecast, timeZone: string): readonly DayHour[] {
   const navigable = cal.dayKeys.flatMap(dayKey => {
     const hours = cal.days.get(dayKey) ?? [];
     const daylight = daylightForDate(forecast, dayKey, timeZone);
@@ -88,4 +88,42 @@ export function navigableDayHours(cal: Calendar, forecast: SiteForecast, timeZon
   return navigable.length
     ? navigable
     : cal.frames.map(f => ({ id: f.id, validAt: f.validTime }));
+}
+
+interface LoadedCalendar extends Calendar {
+  readonly loaded: ReadonlyMap<string, FrameRef>;
+  readonly forecast: SiteForecast;
+}
+
+function adjacentHour(hours: readonly DayHour[], validTime: string | undefined, delta: -1 | 1) {
+  const ms = Date.parse(validTime ?? '');
+  return delta > 0
+    ? hours.find(hour => Date.parse(hour.validAt) > ms)
+    : hours.findLast(hour => Date.parse(hour.validAt) < ms);
+}
+
+/** Keep the pinned run here. The hosts supply their current frames and selection at each interaction. */
+export function calendarSelection(manifest: Calendar) {
+  const byId = new Map(manifest.frames.map(frame => [frame.id, frame]));
+  const frame = (data: LoadedCalendar, id: string | null) => id === null ? undefined : data.loaded.get(id) ?? byId.get(id);
+  const incomplete = (data: LoadedCalendar, day: string) => manifest.days.get(day)?.some(hour => !data.loaded.has(hour.id)) ?? false;
+  const needsHorizon = (data: LoadedCalendar, id: string | null, day: string | undefined) =>
+    (id !== null && !data.loaded.has(id) && byId.has(id)) || (day !== undefined && incomplete(data, day));
+  const dayHours = (data: LoadedCalendar, day: string) => {
+    const partial = incomplete(data, day);
+    const hours = partial ? manifest.days.get(day) : data.days.get(day) ?? manifest.days.get(day);
+    return { partial, hours };
+  };
+  const step = (data: LoadedCalendar, id: string | null, delta: -1 | 1) => {
+    const hours = navigableDayHours(data, data.forecast, data.forecast.site.timeZone);
+    const index = hours.findIndex(hour => hour.id === id);
+    return (index < 0 ? adjacentHour(hours, frame(data, id)?.validTime, delta) : hours[index + delta])?.id;
+  };
+  const meteogram = (data: LoadedCalendar, id: string | null, hours: readonly DayHour[], key: string) => {
+    if (key === 'Home') return hours[0]?.id;
+    if (key === 'End') return hours.at(-1)?.id;
+    const delta = key === 'ArrowLeft' ? -1 : 1;
+    return adjacentHour(hours, frame(data, id)?.validTime, delta)?.id ?? step(data, id, delta);
+  };
+  return { byId, frame, needsHorizon, dayHours, step, meteogram };
 }

@@ -7,7 +7,6 @@ import {
   formatPlaceTime,
   hasNativeProfiles,
   outsideCoverageLabel,
-  pointLiftExpectation,
   pointMapLift,
   samePoint,
   type GeoPoint,
@@ -17,18 +16,10 @@ import {
   type DisplayUnits,
 } from '@av/client';
 import { timeZoneOffsetMinutesAt } from '@av/client/timezone';
-import { createPointForecast } from './from-av-profile.ts';
 import { localDateKey } from './internal-meteo.ts';
 import './styles/windgram-panel.css';
-import {
-  daylightDayKeys,
-  groupFrames,
-  navigableDayHours,
-  pickRepresentativeFrameInDay,
-  type Calendar,
-  type DayHour,
-} from './point-calendar.ts';
-import { createPointDataSource, type PointWindgramInput, type PreviousRunStars } from './point-data.ts';
+import { pickRepresentativeFrameInDay, type DayHour } from './point-calendar.ts';
+import { preparePointData, type PointWindgramInput, type PreviousRunStars } from './point-data.ts';
 import { buildPointPanel } from './point-panel-dom.ts';
 import {
   DEFAULT_MULTI_DAY_SPAN,
@@ -144,26 +135,9 @@ function createPointWindgram(
 ): PointWindgramState {
   const owner = container.ownerDocument;
   const browser = owner.defaultView;
-  const lift = pointLiftExpectation(build);
   const model = MODEL_OPTIONS.find(item => item.modelId === build.manifest.model)?.label;
-  const { layers: liftLayers, frames: mapFrames } = lift;
-  const manifestFrameById = new Map(build.manifest.frames.map(frame => [frame.id, frame]));
-  const usesDsm = build.manifest.surfaces.some(surface => surface.kind === 'fine' && surface.terrain?.surface === 'DSM');
-  const storms = build.manifest.layers.includes('storm-level');
-  const toForecast = createPointForecast(build, options.point, {
-    timeZone: options.timeZone,
-    siteTerrain: input.siteTerrain,
-  });
-
-  // Full manifest calendar lets us know immediately whether 2+ daylight forecast days exist in this model run.
-  const initialProbeForecast = toForecast([], new Map(), input.siteTerrain);
-  const initialProbeSite = initialProbeForecast.site;
-  const manifestCalendar = groupFrames(build.manifest.frames, initialProbeSite.timeZone);
-  const daylightKeys = (cal: Calendar) => daylightDayKeys(cal, initialProbeForecast, initialProbeSite.timeZone);
-  const countDays = (cal: Calendar): number => daylightKeys(cal).length;
-  const supportsMultiDay = countDays(manifestCalendar) > 1;
-
-  const derive = createPointDataSource(build, toForecast, lift, countDays);
+  const { site, manifestCalendar, daylightKeys, supportsMultiDay, mapFrames, liftLayers, selection, usesDsm, storms, derive } =
+    preparePointData(build, input, options);
   let data = derive(input, options);
 
   const idPrefix = `av-point-windgram-${++nextPanelId}`;
@@ -175,7 +149,7 @@ function createPointWindgram(
 
   const resolvePointOffsetMinutes = (validIso?: string | null): number => {
     const ms = validIso ? Date.parse(validIso) : NaN;
-    return Number.isFinite(ms) ? timeZoneOffsetMinutesAt(ms, initialProbeSite.timeZone) : 0;
+    return Number.isFinite(ms) ? timeZoneOffsetMinutesAt(ms, site.timeZone) : 0;
   };
 
   let units: DisplayUnits = options.unitSystem;
@@ -184,7 +158,7 @@ function createPointWindgram(
   let loading = options.loading ?? false;
   let selectedFrameId = options.frameId;
   let mapFrameId = options.mapFrameId === undefined ? options.frameId : options.mapFrameId;
-  const todayLocalKey = localDateKey(new Date().toISOString(), initialProbeSite.timeZone);
+  const todayLocalKey = localDateKey(new Date().toISOString(), site.timeZone);
   const initialWindowStartKey = resolveInitialWindowStartKey(manifestCalendar.dayKeys, todayLocalKey);
   let viewMode: PointViewMode = supportsMultiDay ? (options.viewMode ?? DEFAULT_POINT_VIEW_MODE) : '1d';
   // The day view last handed in, so a new one picked elsewhere leaves the Models view.
@@ -252,28 +226,19 @@ function createPointWindgram(
     return cap === 'none' ? Infinity : pixels(cap) ?? (chartHost.clientWidth > 0 ? chartHost.clientWidth : 420);
   };
 
-  const currentPointValidTime = (): string | null => {
-    if (selectedFrameId === null) return null;
-    return data.loaded.get(selectedFrameId)?.validTime
-      ?? manifestFrameById.get(selectedFrameId)?.validTime
-      ?? null;
+  const currentPointValidTime = () => selection.frame(data, selectedFrameId)?.validTime ?? null;
+  const selectDay = (dayKey: string) => {
+    const { partial, hours } = selection.dayHours(data, dayKey);
+    if (!hours?.length) return;
+    if (partial) onRequestFullHorizon?.();
+    const id = pickRepresentativeFrameInDay(hours, currentPointValidTime(), site.timeZone);
+    if (id && id !== selectedFrameId) onFrame(id);
   };
 
-  const dayIncomplete = (dayKey: string) => (manifestCalendar.days.get(dayKey) ?? []).some(hour => !data.loaded.has(hour.id));
-
-  const selectDay = (targetDayKey: string) => {
-    const incomplete = dayIncomplete(targetDayKey);
-    const dayHours = incomplete
-      ? (manifestCalendar.days.get(targetDayKey) ?? data.days.get(targetDayKey))
-      : (data.days.get(targetDayKey) ?? manifestCalendar.days.get(targetDayKey));
-    if (!dayHours?.length) return;
-    if (incomplete) {
-      onRequestFullHorizon?.();
-    }
-    const targetFrameId = pickRepresentativeFrameInDay(dayHours, currentPointValidTime(), initialProbeSite.timeZone);
-    if (targetFrameId && targetFrameId !== selectedFrameId) {
-      onFrame(targetFrameId);
-    }
+  const step = (delta: -1 | 1) => {
+    if (disposed || !data.frames.length) return;
+    const id = selection.step(data, selectedFrameId, delta);
+    if (id && id !== selectedFrameId) onFrame(id);
   };
 
   const switchMode = (nextMode: PointViewMode, focusDayKey?: string) => {
@@ -384,24 +349,6 @@ function createPointWindgram(
     return stitchedCache.view;
   };
 
-  const step = (delta: -1 | 1) => {
-    if (disposed || !data.frames.length) return;
-    const timeZone = data.forecast.site.timeZone;
-    const list = navigableDayHours(data, data.forecast, timeZone);
-    const curMs = Date.parse(currentPointValidTime() ?? '');
-    const exactIndex = list.findIndex(frame => frame.id === selectedFrameId);
-    let target: DayHour | undefined;
-    if (exactIndex >= 0) {
-      const nextIndex = exactIndex + delta;
-      if (nextIndex >= 0 && nextIndex < list.length) target = list[nextIndex];
-    } else if (Number.isFinite(curMs)) {
-      target = delta > 0
-        ? list.find(frame => Date.parse(frame.validAt) > curMs)
-        : list.findLast(frame => Date.parse(frame.validAt) < curMs);
-    }
-    if (target && target.id !== selectedFrameId) onFrame(target.id);
-  };
-
   const update: Update = (...args) => draw(false, ...args);
   const draw = (heightOnly: boolean, frameId: string | null, nextUnits = units, nextMapFrameId = mapFrameId, nextLoading = loading, nextMapOffset = explicitMapOffset, nextTheme = theme) => {
     if (disposed) return;
@@ -417,13 +364,13 @@ function createPointWindgram(
     incomplete.hidden = !data.partial || loading;
 
     const loadedFrame = frameId === null ? undefined : data.loaded.get(frameId);
-    const pointFrame = loadedFrame ?? (frameId === null ? undefined : manifestFrameById.get(frameId));
-    const mapFrame = mapFrameId === null ? undefined : manifestFrameById.get(mapFrameId);
+    const pointFrame = selection.frame(data, frameId);
+    const mapFrame = mapFrameId === null ? undefined : selection.byId.get(mapFrameId);
     const pointOffset = resolvePointOffsetMinutes(pointFrame?.validTime);
     const resolvedMapOffset = explicitMapOffset ?? resolvePointOffsetMinutes(mapFrame?.validTime);
     time.textContent = formatSplitClocks(
       model ? `${model} · ` : '',
-      Boolean(initialProbeSite.isUtcFallback),
+      Boolean(site.isUtcFallback),
       pointFrame?.validTime ?? null,
       pointOffset,
       mapFrame?.validTime ?? null,
@@ -444,9 +391,8 @@ function createPointWindgram(
 
     const selectedValidAt = pointFrame?.validTime ?? null;
     const selectedDay = selectedValidAt ? localDateKey(selectedValidAt, timeZone) : undefined;
-    const missingSelected = frameId !== null && !loadedFrame && manifestFrameById.has(frameId);
     // A day picked on the map that the loaded series lacks (or only holds partially across the map cutoff): load the rest.
-    if (!heightOnly && !loading && (missingSelected || (selectedDay !== undefined && dayIncomplete(selectedDay)))) {
+    if (!heightOnly && !loading && selection.needsHorizon(data, frameId, selectedDay)) {
       // After this update returns, so the host's own end-of-load status doesn't overwrite the new load's.
       queueMicrotask(() => { if (!disposed) onRequestFullHorizon?.(); });
     }
@@ -730,12 +676,10 @@ function createPointWindgram(
   // Arrows, Home and End step through every drawn hour, night included.
   meteogramDom.host.addEventListener('keydown', event => {
     const hours = meteogram?.hours;
-    if (!hours?.length || event.altKey || event.ctrlKey || event.metaKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    if (disposed || !hours?.length || event.altKey || event.ctrlKey || event.metaKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
-    if (event.key === 'Home' || event.key === 'End') { const id = hours[event.key === 'Home' ? 0 : hours.length - 1]!.id; if (id !== selectedFrameId) onFrame(id); return; }
-    const delta = event.key === 'ArrowLeft' ? -1 : 1, at = Date.parse(currentPointValidTime() ?? '');
-    const next = delta > 0 ? hours.find(hour => Date.parse(hour.validAt) > at) : hours.findLast(hour => Date.parse(hour.validAt) < at);
-    if (next) onFrame(next.id); else step(delta);
+    const id = selection.meteogram(data, selectedFrameId, hours, event.key);
+    if (id && id !== selectedFrameId) onFrame(id);
   });
 
   let scrolledFor: string | null = null;

@@ -3,12 +3,12 @@
 import { renderedFrames } from '@av/contracts/publication';
 import {
   assessHour, classifyForecastDays, outlookDayFigure, pointHourStars, type OutlookShiftKit, type PinnedBuild, type PointFrame, type PointHourStars,
-  type PointSeries, type PointTerrain, type pointLiftExpectation
+  type PointSeries, type PointTerrain, type GeoPoint, pointLiftExpectation
 } from '@av/client';
-import type { createPointForecast } from './from-av-profile.ts';
+import { createPointForecast } from './from-av-profile.ts';
 import type { SiteForecast } from './internal-meteo.ts';
 import type { OutlookChange } from './windgram-view.ts';
-import { groupFrames, type Calendar } from './point-calendar.ts';
+import { calendarSelection, daylightDayKeys, groupFrames, type Calendar } from './point-calendar.ts';
 import { findBestSoaringDayKey } from './point-view-mode.ts';
 import { hourPilotCeiling } from './windgram-clouds.ts';
 
@@ -34,6 +34,23 @@ interface PointData extends Calendar {
   hasSounding: boolean;
   hasValues: boolean;
   partial: boolean;
+}
+
+/** One forecast converter and local run calendar per mounted point or launch. */
+export function preparePointData(build: PinnedBuild, input: PointWindgramInput, options: { point: GeoPoint; timeZone?: string }) {
+  const lift = pointLiftExpectation(build);
+  const toForecast = createPointForecast(build, options.point, { timeZone: options.timeZone, siteTerrain: input.siteTerrain });
+  const probe = toForecast([], new Map(), input.siteTerrain);
+  const manifestCalendar = groupFrames(build.manifest.frames, probe.site.timeZone);
+  const daylightKeys = (cal: Calendar) => daylightDayKeys(cal, probe, probe.site.timeZone);
+  const countDays = (cal: Calendar) => daylightKeys(cal).length;
+  return {
+    site: probe.site, manifestCalendar, daylightKeys, supportsMultiDay: countDays(manifestCalendar) > 1,
+    mapFrames: lift.frames, liftLayers: lift.layers, selection: calendarSelection(manifestCalendar),
+    usesDsm: build.manifest.surfaces.some(surface => surface.kind === 'fine' && surface.terrain?.surface === 'DSM'),
+    storms: build.manifest.layers.includes('storm-level'),
+    derive: createPointDataSource(build, toForecast, lift, countDays),
+  };
 }
 
 /** Returns a memoized converter: unchanged frames, totals, and terrain reuse the previous result. */
