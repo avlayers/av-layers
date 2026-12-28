@@ -48,7 +48,7 @@ export function windgramKeyMarks(view: Pick<WindgramView, 'airspace' | 'dayPanel
 /** Opens the preview's fixtures page, which draws every sample weather situation in the key's units. */
 const examplesLink = (system: DisplayUnits) => {
   const base = baseUnitSystem(system), climb = resolvedClimbUnit(system), wind = resolvedWindUnit(system);
-  const extra = `${climb !== (base === 'imperial' ? 'ft/min' : 'm/s') ? `&climb=${climb === 'ft/min' ? 'fpm' : 'ms'}` : ''}${wind !== (base === 'imperial' ? 'mph' : 'km/h') ? `&wind=${wind === 'mph' ? 'mph' : 'kmh'}` : ''}`;
+  const extra = `${climb !== (base === 'imperial' ? 'ft/min' : 'm/s') ? `&climb=${climb === 'ft/min' ? 'fpm' : 'ms'}` : ''}${wind !== (base === 'imperial' ? 'mph' : 'km/h') ? `&wunit=${wind === 'mph' ? 'mph' : 'kmh'}` : ''}`;
   return `<a class="key-action wg-key-examples" href="/windgram-fixtures.html?units=${base}${extra}" target="_blank" rel="noopener">Examples</a>`;
 };
 

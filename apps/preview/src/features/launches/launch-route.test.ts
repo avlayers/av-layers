@@ -322,6 +322,20 @@ describe('launch unit precedence and locale defaults', () => {
     const savedMixed = memoryStorage({ 'av.units': 'imperial', 'av.climbUnit': 'm/s', 'av.windUnit': 'km/h' });
     expect(resolveUnits(parseLaunchRoute('/launches/annecy', '?units=metric&climb=fpm&wind=mph').units, savedMixed, 'de-CH', 'Europe/Zurich'))
       .toEqual({ system: 'imperial', climb: 'm/s', wind: 'km/h' });
+
+    // Launch links emit `wunit=` and round-trip independent wind speed units back to the map
+    for (const units of [{ system: 'metric' as const, wind: 'mph' as const }, { system: 'imperial' as const, wind: 'km/h' as const }]) {
+      const point = { lat: 45.814, lon: 6.247 };
+      const launchUrl = launchSpotUrl(point, { model: 'icon-eu', reference: 'agl', units });
+      expect(launchUrl).toContain(`wunit=${units.wind === 'mph' ? 'mph' : 'kmh'}`);
+      expect(launchUrl).not.toContain('wind=');
+      const parsed = parseLaunchRoute(...splitUrl(launchUrl));
+      expect(parsed.units).toEqual(units);
+      const backToMap = mapUrlForLaunch(point, { model: 'icon-eu', reference: 'agl', theme: 'stone', units: parsed.units });
+      expect(backToMap).toContain(`wunit=${units.wind === 'mph' ? 'mph' : 'kmh'}`);
+      expect(backToMap).not.toContain('wind=');
+      expect(previewQuery(splitUrl(backToMap)[1], false).units).toEqual(units);
+    }
   });
 
   it('round-trips ?region= in launchDirectoryUrl and parseLaunchRoute', () => {
