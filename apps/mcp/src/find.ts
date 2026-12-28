@@ -1,3 +1,4 @@
+import pMap from 'p-map';
 import { expectedDaylight, isGoneRun, launchTileHours, launchTileRow, localMs, siteDay, timeZoneOffsetMinutesAt, type PinnedBuild } from '@av/client';
 import { ALL_GOOD } from '@av/client/launch-fit';
 import { SITE_TILES } from '@av/client/site-version';
@@ -37,12 +38,6 @@ const RUNS_TRIED = 3;
 /** No further tile is asked for after this long: a chat client gives up on a slow answer. */
 const READ_MS = 25_000;
 const FIND_NOT_ASSESSED = [...NOT_ASSESSED.filter(item => item !== 'launch-fit'), 'sheared-climb', 'ridge-lift'];
-
-/** Runs `work` over `items`, `TILE_READS` at a time: a full tile takes megabytes to unpack. */
-async function eachOf<T>(items: readonly T[], work: (item: T) => Promise<void>, at = TILE_READS): Promise<void> {
-  const queue = [...items];
-  await Promise.all(Array.from({ length: at }, async () => { for (let item = queue.shift(); item !== undefined; item = queue.shift()) await work(item); }));
-}
 
 function groupBy<T, K>(items: readonly T[], key: (item: T) => K): Map<K, T[]> {
   const groups = new Map<K, T[]>();
@@ -273,7 +268,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
     budget -= tiles.length;
     // Release a mismatch before admitting four readers, including when coverage or the budget skipped the probe.
     if (probe && (probe.build !== build || tiles[0]?.[0] !== first[0] || tiles[0]?.[1] !== first[1])) probe = undefined;
-    await eachOf(tiles, async ([x, y]) => {
+    await pMap(tiles, async ([x, y]) => {
       const here = members.get(`${x}/${y}`)!;
       signal.throwIfAborted();
       if (late()) { probe = undefined; miss(here); return; }
@@ -301,7 +296,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
           if (item.unread && build.manifest.model !== DEFAULT_MODEL && !(launch.altitude === undefined && rules.limits?.min_lift_above_launch_m !== undefined)) missing.add(launch); else judged.push(item);
         }
       }
-    }, reads);
+    }, { concurrency: reads });
   };
 
   if (past) {
@@ -325,8 +320,8 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
     } satisfies DayRead });
     const reads = rows.flatMap(({ read }) => read && read.day ? [read] : []);
     // Two runs at a time, TILE_READS tiles at once in all; the tile budget is taken before any read.
-    const queue = [...groupBy(reads, ({ build }) => build.manifest.buildId).values()];
-    await Promise.all([0, 1].map(async () => { for (let next = queue.shift(); next; next = queue.shift()) await readRun(next, TILE_READS / 2); }));
+    const runs = groupBy(reads, ({ build }) => build.manifest.buildId);
+    await pMap(runs.values(), days => readRun(days, TILE_READS / 2), { concurrency: 2 });
     if (!read && failed) throw failed;
     const most = dates.length > FULL_DAYS ? 1 : LISTED;
     const days = rows.map(({ row, read: kept }) => {

@@ -13,6 +13,7 @@
     "@av/soaring": "workspace:*",
     "@av/solar": "workspace:*",
     "@modelcontextprotocol/server": "2.6.0",
+    "p-map": "7.1.2",
     "zod": "catalog:"
   },
   "devDependencies": {

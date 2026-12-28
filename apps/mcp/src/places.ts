@@ -1,3 +1,4 @@
+import pMap from 'p-map';
 import type { PinnedBuild } from '@av/client';
 import { locateSampleCell } from '@av/contracts/geometry';
 import { pointForecast, type PointRequest } from './forecast.ts';
@@ -50,23 +51,20 @@ function cellOf(build: PinnedBuild, { lat, lon }: Place): string | null {
 export async function pointPlaces(api: Api, { places, days = 1, detail = 'day', limits, between, ...request }: PlacesRequest, options: Options) {
   const now = options.now(), { shared, builds } = remembering(api);
   type Answer = Awaited<ReturnType<typeof pointForecast>>;
-  const answers = new Map<NamedPlace, Answer>(), unread = new Map<NamedPlace, 'time' | 'request_limit' | 'failed'>();
   let failed: unknown;
-  const queue = [...places];
-  await Promise.all(Array.from({ length: AT_ONCE }, async () => {
-    for (let place = queue.shift(); place; place = queue.shift()) {
-      if (options.now() - now > START_MS) { unread.set(place, 'time'); continue; }
-      const { lat, lon, launch_altitude_msl_m, wind_from_deg, wind_to_deg } = place, own = wind_from_deg === undefined ? limits : { ...limits, wind_from_deg, wind_to_deg };
-      try { answers.set(place, await pointForecast(shared, { ...request, lat, lon, days, detail, limits: own, between, launch_altitude_msl_m }, { ...options, now: () => now })); }
-      catch (error) {
-        if (options.signal.aborted) throw error;
-        failed ??= error;
-        console.error('MCP place failed', String(error));
-        unread.set(place, error instanceof UpstreamLimitError ? 'request_limit' : 'failed');
-      }
+  const answers = await pMap(places, async (place): Promise<Answer | 'time' | 'request_limit' | 'failed'> => {
+    options.signal.throwIfAborted();
+    if (options.now() - now > START_MS) return 'time';
+    const { lat, lon, launch_altitude_msl_m, wind_from_deg, wind_to_deg } = place, own = wind_from_deg === undefined ? limits : { ...limits, wind_from_deg, wind_to_deg };
+    try { return await pointForecast(shared, { ...request, lat, lon, days, detail, limits: own, between, launch_altitude_msl_m }, { ...options, now: () => now }); }
+    catch (error) {
+      if (options.signal.aborted) throw error;
+      failed ??= error;
+      console.error('MCP place failed', String(error));
+      return error instanceof UpstreamLimitError ? 'request_limit' : 'failed';
     }
-  }));
-  const read = [...answers.values()];
+  }, { concurrency: AT_ONCE });
+  const read = answers.filter(answer => typeof answer !== 'string');
   if (!read.length) throw failed;
   /** The first place, by date and cell, that reads a cell. */
   const cells = new Map<string, NamedPlace>();
@@ -77,9 +75,9 @@ export async function pointPlaces(api: Api, { places, days = 1, detail = 'day', 
     // The launch fit is assessed only when every place's facing is known.
     not_assessed: [...new Set(read.flatMap(({ not_assessed }) => not_assessed))],
     ...(read.some(answer => answer.attribution) ? { attribution: read.find(answer => answer.attribution)!.attribution } : {}),
-    places: places.map(place => {
-      const { label, lat, lon, wind_from_deg, wind_to_deg } = place, answer = answers.get(place), head = { label, lat, lon };
-      if (!answer) return { ...head, unread: unread.get(place)! };
+    places: places.map((place, i) => {
+      const { label, lat, lon, wind_from_deg, wind_to_deg } = place, answer = answers[i]!, head = { label, lat, lon };
+      if (typeof answer === 'string') return { ...head, unread: answer };
       const { time_zone, time_zone_is_utc_fallback, today } = answer.place;
       return {
         ...head, time_zone, ...(time_zone_is_utc_fallback ? { time_zone_is_utc_fallback } : {}), today, ...(wind_from_deg === undefined ? {} : { wind_from_deg, wind_to_deg }),

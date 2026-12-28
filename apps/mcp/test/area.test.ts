@@ -206,6 +206,27 @@ it('stops at the request limit and names what it left unread', async () => {
   expect(answer.basis.hours_unread).toBe('none');
 });
 
+it('settles the four started frame reads on cancellation and spends no more units', async () => {
+  const pinned = build(), frames = pinned.manifest.frames.map(frame => frame.id), stop = new AbortController();
+  const { client, calls, meter } = api(pinned, {}, { series: false }), read = client.framePack.bind(client);
+  let active = 0, peak = 0;
+  const started = vi.spyOn(client, 'framePack').mockImplementation(async (...args) => {
+    peak = Math.max(peak, ++active);
+    try {
+      const reading = read(...args);
+      if (active === 4) stop.abort();
+      return await reading;
+    } finally { active--; }
+  });
+  await readFields(client, pinned, [{ layer: 'precip-rate', bounds: [7.95, 46.45, 8.05, 46.55], frames, maxCells: 60 }], 200, stop.signal);
+  meter.closed = true;
+  expect([peak, active]).toEqual([4, 0]);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(started).toHaveBeenCalledTimes(4);
+  expect(meter.units).toBe(6);
+  expect(calls.slice(2).map(path => path.split('/').at(-2))).toEqual(frames.slice(0, 4));
+});
+
 it('keeps every pack within the API limits, and a cut read loses the late hours of both fields', async () => {
   const pinned = build(), frames = pinned.manifest.frames.map(frame => frame.id), bounds = [7.55, 46.25, 8.45, 46.75] as const;
   const asks = [{ layer: 'precip-rate' as const, bounds, frames, maxCells: 120, native: true }, { layer: 'bl-convergence' as const, bounds, frames, maxCells: 120, native: true }];
@@ -222,8 +243,10 @@ it('keeps every pack within the API limits, and a cut read loses the late hours 
   const windows = full.calls.filter(call => call.includes('/series/pack')).map(call => new URLSearchParams(call.split('?')[1]).get('runs')!.split(',').map(run => Number(run.split(':')[1])));
   expect(windows.flat()).toEqual([...windows.flat()].sort((a, b) => a - b));
   const first = windows.filter(pack => pack.every(window => window === 0)).length;
-  const { client } = api(pinned, {});
+  const { client, calls, meter } = api(pinned, {});
   const cut = await readFields(client, pinned, asks, (2 + first) * 2, signal);
+  expect(meter.units).toBe(5);
+  expect(calls).toEqual(full.calls.slice(0, 5));
   for (const read of cut) expect(read && 'frames' in read && [...read.frames.keys()].sort()).toEqual(frames.slice(0, 12));
 });
 

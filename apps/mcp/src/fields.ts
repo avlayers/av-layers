@@ -1,3 +1,4 @@
+import pMap from 'p-map';
 import { renderedFrames } from '@av/contracts/publication';
 import { frameSpan } from '@av/contracts/paths';
 import { ApiError, copyFieldChunk, placeTiles, tileCellsForBounds, validateFieldChunk, type FieldMosaic, type PinnedBuild } from '@av/client';
@@ -114,12 +115,6 @@ function decoded(decode: () => void): void {
   try { decode(); } catch { /* unread */ }
 }
 
-/** Runs `tasks` `PARALLEL` at a time. */
-async function pool(tasks: ReadonlyArray<() => Promise<void>>): Promise<void> {
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(PARALLEL, tasks.length) }, async () => { while (next < tasks.length) await tasks[next++]!(); }));
-}
-
 /** 404 or 400: this copy or this API lacks the pack, so the frame packs may still hold it. Anything else leaves the hours unread. */
 const absent = (error: unknown) => error instanceof ApiError && (error.status === 404 || error.status === 400);
 
@@ -134,10 +129,11 @@ export async function readFields(api: LaunchClient, build: PinnedBuild, asks: re
   if (!build.manifest.mapData || !grid) return none('no-map-data');
   // Each request may retry once, so it holds two units until it settles: the meter (or, unmetered, two a request) never passes `limit`.
   const start = api.meter?.units ?? 0;
-  let held = 0, sent = 0;
+  // Stop a pass at the first denied request. A later hour must not slip in as earlier reservations settle.
+  let held = 0, sent = 0, cut = false;
   const metered = async <T>(request: () => Promise<T>): Promise<T | null> => {
     const used = api.meter ? api.meter.units - start : sent - held;
-    if (signal.aborted || used + held + 2 > limit) return null;
+    if (cut || signal.aborted || used + held + 2 > limit) { cut = true; return null; }
     held += 2; sent += 2;
     try { return await request(); } finally { held -= 2; }
   };
@@ -186,7 +182,7 @@ export async function readFields(api: LaunchClient, build: PinnedBuild, asks: re
     if (last && last.length < RUNS_PER_PACK) last.push(run);
     else packs.push([run]);
   }
-  await pool(packs.map(pack => async () => {
+  await pMap(packs, async pack => {
     const request = seriesRequest(pack);
     const retry = () => { for (const run of pack) fallBack(run.plan, run.take, [run.slot]); };
     if (!request) return retry();
@@ -208,8 +204,10 @@ export async function readFields(api: LaunchClient, build: PinnedBuild, asks: re
         });
       });
     }
-  }));
-  await pool([...fallback].map(([frame, items]) => async () => {
+  }, { concurrency: PARALLEL });
+  // The earlier packs may have failed. Their frame fallback gets the remaining budget.
+  cut = false;
+  await pMap(fallback, async ([frame, items]) => {
     const spans: Array<{ plan: Plan; slots: number[] }> = [];
     for (const [item, wanted] of items) {
       const sorted = [...wanted].sort((a, b) => a - b);
@@ -231,7 +229,7 @@ export async function readFields(api: LaunchClient, build: PinnedBuild, asks: re
       at += FIELD_CHUNK_BYTES;
       decoded(() => place(item, build, frame, slot, validateFieldChunk(chunk)));
     }
-  }));
+  }, { concurrency: PARALLEL });
   return plans.map(item => 'out' in item
     ? { layer: item.ask.layer, stride: item.stride, box: { originX: item.box.x, originY: item.box.y, width: item.box.width, height: item.box.height, stride: item.stride }, covered: item.covered, frames: item.out }
     : item);

@@ -742,6 +742,24 @@ it('uses the clamped weather column for sectors at the eastern edge of the date 
   expect(keys.sort()).toEqual(['32.json', '4064.json']);
 });
 
+it('limits sector reads to four and finishes the last batch after a failure', async () => {
+  const sites = [0, 10, 20, 30, 40].map(lon => ({ name: 'launch', lat: 0, lon }));
+  let active = 0, peak = 0;
+  const get = vi.fn(async (url: string) => {
+    peak = Math.max(peak, ++active);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    active--;
+    return url.endsWith('/2080.json') ? new Response(null, { status: 503 }) : Response.json({ pge: { name: [], lat: [], lon: [] } });
+  });
+  vi.stubGlobal('fetch', get);
+  await launchWinds(release(), [], signal);
+  const winds = await launchWinds(release(), sites, signal);
+  expect(winds.read(sites[0]!)).toBe(false);
+  expect(sites.slice(1).every(site => winds.read(site))).toBe(true);
+  expect(get).toHaveBeenCalledTimes(5);
+  expect(peak).toBe(4);
+});
+
 it('prefers surveyed sectors at a shared spot and distinguishes no direction from a failed neighbouring tile', async () => {
   const site = { name: 'Launch', lat: 0, lon: 0 }, blank = { ...site, lon: 0.1 }, failed = { ...site, lon: -0.1 };
   const same = { name: [site.name], lat: [0], lon: [0] };
@@ -844,6 +862,29 @@ describe('past days', () => {
     expect(top[0]).not.toHaveProperty('sunset');
     // One of each 3 km cluster.
     for (const [i, a] of top.entries()) for (const b of top.slice(i + 1)) expect(distanceKm(a as { lat: number; lon: number }, b as { lat: number; lon: number })).toBeGreaterThan(3);
+  });
+
+  it('reads two kept runs at a time with two tiles each', async () => {
+    const mapped = fixtureProfileBuild({ frameHours: Array.from({ length: 72 }, (_, i) => i + 1), mapFrameCount: 72 });
+    mapped.manifest.mapData = build.manifest.mapData;
+    const runs = [build,
+      copy({ buildId: '20261031T040000Z-00000000-0000-4000-8000-000000000000', createdAt: '2026-10-31T04:00:00.000Z' }, mapped),
+      copy({ buildId: '20261101T040000Z-00000000-0000-4000-8000-000000000000', createdAt: '2026-11-01T04:00:00.000Z' }, mapped)
+    ];
+    const { client } = api(good, { runs, kept: runs }), active = new Map<string, number>(), peak = new Map<string, number>();
+    let total = 0;
+    vi.spyOn(client, 'launchTile').mockImplementation(async ({ manifest: { buildId } }) => {
+      active.set(buildId, (active.get(buildId) ?? 0) + 1);
+      total = Math.max(total, [...active.values()].reduce((a, b) => a + b, 0));
+      peak.set(buildId, Math.max(peak.get(buildId) ?? 0, active.get(buildId)!));
+      await new Promise<void>(resolve => setImmediate(resolve));
+      active.set(buildId, active.get(buildId)! - 1);
+      return 'none';
+    });
+    const answer = await findLaunches(client, { ...near, days: 3, radius_km: 100 }, { ...options, now: () => later + 86_400_000 });
+    expect(answer.days.map(day => day.date)).toEqual(['2026-10-30', '2026-10-31', '2026-11-01']);
+    expect([...peak.values()]).toEqual([2, 2, 2]);
+    expect(total).toBe(4);
   });
 
   it('keeps a long range short, and a past date alone reads up to yesterday', async () => {

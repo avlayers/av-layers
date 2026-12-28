@@ -1,3 +1,4 @@
+import pMap from 'p-map';
 import { launchSpot, readBoundedBody } from '@av/client';
 import { eachRow, SITE_ZOOM, siteTileKey, paraglidingExcludedName, validSection, type Site, type SiteIndex } from '@av/client/sites';
 import { ALL_GOOD, sectorLevel } from '@av/client/launch-fit';
@@ -44,15 +45,14 @@ function keyOf(site: Site) {
 
 /** Best effort for point and name lookups. Keep a failed tile distinct from a launch without wind directions. */
 export async function launchWinds(appOrigin: string, sites: readonly Site[], signal: AbortSignal) {
-  const keys = [...new Set(sites.map(keyOf))], loaded = new Map<number, Winds>();
-  await Promise.all(Array.from({ length: Math.min(4, keys.length) }, async () => {
-    for (let key = keys.shift(); key !== undefined; key = keys.shift()) {
-      try { loaded.set(key, await sectors(appOrigin, key, signal)); }
-      catch (error) {
-        if (!signal.aborted) console.error('site tile', key, String(error));
-      }
+  const keys = new Set(sites.map(keyOf)), loaded = new Map<number, Winds>();
+  await pMap(keys, async key => {
+    if (signal.aborted) return;
+    try { loaded.set(key, await sectors(appOrigin, key, signal)); }
+    catch (error) {
+      if (!signal.aborted) console.error('site tile', key, String(error));
     }
-  }));
+  }, { concurrency: 4 });
   return {
     get: (site: Site) => loaded.get(keyOf(site))?.get(launchSpot(site)),
     read: (site: Site) => loaded.has(keyOf(site))
