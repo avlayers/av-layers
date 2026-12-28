@@ -1,7 +1,8 @@
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { GLYPHS_URL, SPRITE_URL } from '../map/basemap';
 import { DEM_PACK_ZOOM, DEM_TILES } from '../map/dem';
-import { hasSiteTile, SITE_ZOOM, siteTileKey } from '@av/client/sites';
+import { hasSiteTile } from '@av/client/site-inventory';
+import { SITE_ZOOM, siteTileKey } from '@av/client/sites';
 import { SITE_TILES } from '@av/client/site-version';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { tileKey as airspaceTileKey, TILE_ZOOM as AIRSPACE_ZOOM } from '@av/contracts/airspace';

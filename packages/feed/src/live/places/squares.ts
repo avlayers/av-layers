@@ -1,6 +1,7 @@
 /** The listed launches, from the files of the site, one per square. */
 import { SITE_TILES } from '@av/client/site-version';
-import { eachRow, hasSiteTile, SITE_ZOOM, siteTileKey, validSection, type SiteIndex } from '@av/client/sites';
+import { hasSiteTile } from '@av/client/site-inventory';
+import { eachRow, SITE_ZOOM, siteTileKey, validSection, type SiteIndex } from '@av/client/sites';
 import { isInBox, placeId, WORLD, xy, type Box, type Listed, type Pos } from '@av/pilot';
 import type { Fit } from '@av/sky';
 import { Cache } from '@av/sky/cache';

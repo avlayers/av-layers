@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { SiteCatalog } from './site-catalog';
-import { createSiteSlugIndex, formatSpotSlug, LaunchCatalog, parseSpotSlug, slugPart, slugShards } from './site-slug';
+import { createSiteSlugIndex, formatSpotSlug, parseSpotSlug, slugPart, slugShards } from './site-slug';
+import { LaunchCatalog } from './launch-catalog';
 import { SITE_TILES } from '@av/client/site-version';
 
 const dir = new URL(`../../../public/sites/${SITE_TILES.version}/`, import.meta.url);

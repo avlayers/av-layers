@@ -1,5 +1,6 @@
 import type { GeoPoint } from '@av/client';
-import { decodeIndex, eachRow, hasSiteTile, SITE_ZOOM, siteTileAt as tileKey, siteTileKey, paraglidingExcludedName, validSection, type Site, type SiteIndex } from '@av/client/sites';
+import { hasSiteTile } from '@av/client/site-inventory';
+import { decodeIndex, eachRow, SITE_ZOOM, siteTileAt as tileKey, siteTileKey, paraglidingExcludedName, validSection, type Site, type SiteIndex } from '@av/client/sites';
 import { SITE_TILES } from '@av/client/site-version';
 import { distanceM, EARTH_RADIUS_M, worldY } from '../map/mercator';
 import { sameSavedSpot, spotKey, type SavedPlace } from './saved-places';

@@ -1,9 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
-import { hasSiteTile, SITE_ZOOM as TILE_ZOOM, siteTileAt as tileKey } from '@av/client/sites';
+import { hasSiteTile } from '@av/client/site-inventory';
+import { SITE_ZOOM as TILE_ZOOM, siteTileAt as tileKey } from '@av/client/sites';
 import { SiteCatalog, tilesFor } from './site-catalog';
-import { LaunchCatalog } from './site-slug';
+import { LaunchCatalog } from './launch-catalog';
 import { SITE_TILES } from '@av/client/site-version';
 
 const dir = new URL(`../../../public/sites/${SITE_TILES.version}/`, import.meta.url);

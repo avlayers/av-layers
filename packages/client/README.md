@@ -26,7 +26,8 @@ descriptors. [`@av/windgram`](../windgram/README.md) owns point presentation.
 - [`@av/client`](src/index.ts): `ApiClient`, frame matching, `LiftMapSource`,
   `FieldMapSource`, `assessHour` and `PointSeriesController`.
 - [`@av/client/sites`](src/client-sites.ts) decodes and matches named launches
-  and towns and locates nonempty [catalogue tiles](src/site-squares.ts).
+  and towns and defines their grid. [`@av/client/site-inventory`](src/site-inventory.ts)
+  checks which tiles exist in the published catalogue.
   Use [`@av/client/site-version`](src/site-version.ts) for just the release and digest.
 - [`@av/client/wind`](src/client-wind.ts): bounded wind viewport loader for
   Surface, AGL, MSL, and Top-of-lift vectors. Call `dispose()` when its view
