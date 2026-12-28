@@ -7,7 +7,7 @@ import {
 } from '@av/contracts/geometry';
 import {
   STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID,
-  SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED
+  SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED
 } from '@av/contracts/layers';
 import type { ManifestV5 } from '@av/contracts/publication';
 import { InvalidRouteWeather, ROUTE_STEP_M, routeGrid } from '@av/contracts/route-weather';
@@ -35,8 +35,8 @@ import {
 } from './route-inputs.ts';
 import type { XcFrameMeta } from './solar-day.ts';
 
-/** Matches `LOW_CLEARANCE_M` in `@av/client/route/reading`. */
-const LOW_CLOUD_CLEARANCE_M = 500;
+/** Matches `polar.minClearanceM` so only cumulus bases below minimum crest clearance trigger hard ridge-shrouding hazards. */
+const LOW_CLOUD_CLEARANCE_M = 350;
 /** Severe route-blocking thresholds painted as `XC_FRAME_HAZARD` (aligned with Stars v19 `extremeAloftKmh`). */
 const SEVERE_RAIN_MM_H = 4;
 const SEVERE_WIND_KMH = STAR_RATING_PARAMETERS.extremeAloftKmh;
@@ -232,7 +232,7 @@ function evaluateXcCellHour(inp: XcCellHourInput) {
       }
     }
   }
-  return { hazard, unavailable: !hazard && miss, ceilingM, climbMps };
+  return { hazard, unavailable: !hazard && miss, missing: miss, ceilingM, climbMps };
 }
 
 /**
@@ -308,7 +308,7 @@ export function locateLatticePoint(lattice: XcLattice, lat: number, lon: number)
   return finish(best, bc + dE * b.dFxEast[best]! + dN * b.dFxNorth[best]!, br + dE * b.dFyEast[best]! + dN * b.dFyNorth[best]!);
 }
 
-const EDGE_SENSITIVE_HAZARD_FIELDS: ReadonlySet<string> = new Set(['star-rating', 'wind-gust-10m', 'surface-lcl-msl']);
+const EDGE_SENSITIVE_HAZARD_FIELDS: ReadonlySet<string> = new Set(['star-rating', 'wind-gust-10m']);
 
 export interface ChunkSpan {
   readonly start: number;
@@ -507,7 +507,7 @@ export function captureRouteFrames(save: (index: number, bytes: Uint8Array | und
         thermal: FootprintSample, precip: FootprintSample, cape: FootprintSample, sample: (field: FieldDecodedLevel) => FootprintSample) => {
         writePooledScalars(output, cell, thermal, precip, cape);
         writeHazards(output, cell, true, lcl, star, gust);
-        writeHazards(output, cell, false, sample(interior.get('surface-lcl-msl')!), sample(interior.get('star-rating')!), sample(interior.get('wind-gust-10m')!));
+        writeHazards(output, cell, false, lcl, sample(interior.get('star-rating')!), sample(interior.get('wind-gust-10m')!));
       }),
       save: () => save(index, bytes)
     };
@@ -908,7 +908,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
         for (let c = 0; c < columns; c++) if (edge(c, r)) { atEdge = true; break; }
       }
       await runBounded(activeFields, fieldConc, frameSig, async (fd, fSig) => {
-        const force1 = fd.layer === 'precip-rate' || (atEdge && EDGE_SENSITIVE_HAZARD_FIELDS.has(fd.layer));
+        const force1 = fd.layer === 'precip-rate' || fd.layer === 'surface-lcl-msl' || (atEdge && EDGE_SENSITIVE_HAZARD_FIELDS.has(fd.layer));
         fieldReaders.set(fd.layer, await loadFieldLevel(frame, fd, force1, fSig));
       });
 
@@ -986,6 +986,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
       const capeReader = fields.get('cape-jkg');
       const fOff = f * cells;
       const convective = new Uint8Array(cells);
+      const localHard = new Uint8Array(cells);
 
       for (let r = 0; r < rows; r++) {
         const ny0 = rowNy0[r]!, ny1 = rowNy1[r]!, ny = rowNy[r]!;
@@ -1013,8 +1014,12 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
           if (f === 0 && isKnown(lcl.cFl & STATUS_MASK) && (lcl.cFl & CLOUD_LAND) !== 0) lclLandHint[cell] = 1;
 
           const starSt = star.noLift ? STATUS_NO_LIFT : star.st;
-          const lowHills = (lcl.orFl & CLOUD_HILLS) !== 0;
+          const lowHills = (lcl.orFl & CLOUD_HILLS) !== 0 && (lcl.tier >= CLOUD_CUMULUS || (wStar.orFl & SUPPORT_CLOUD_CAPPED) !== 0);
           const lowHillsByLcl = lowHills && lcl.min !== null && lcl.min - cellCrest < LOW_CLOUD_CLEARANCE_M;
+          const convPrecip = precip.storm >= 1
+            || (precip.max !== null && precip.max >= STAR_RATING_PARAMETERS.rainHazardMmPerHour)
+            || (precip.max !== null && precip.max >= STAR_RATING_PARAMETERS.stormMoistRainMmPerHour
+              && (cape === null || !isKnown(cape.st) || (cape.max ?? 0) >= 180 || starSt === STATUS_NO_LIFT || star.haz15 >= 1));
 
           if (cLiftSt === STATUS_OUTSIDE) {
             const fringeHaz = starSt === STATUS_NO_LIFT || star.haz15 >= 1 || precip.storm >= 1
@@ -1023,6 +1028,8 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
             if (fringeHaz) {
               covered[cell] = 1;
               hazard[fc] = 1;
+              localHard[cell] = 1;
+              if (convPrecip) convective[cell] = 1;
               if (daylight[fc]) {
                 const bits = (precip.storm >= 1 ? XC_SEVERE_STORM : 0)
                   | ((precip.max !== null && precip.max >= SEVERE_RAIN_MM_H) || (gust.max !== null && gust.max * 3.6 >= SEVERE_WIND_KMH) ? XC_SEVERE_ROUTE : 0);
@@ -1068,14 +1075,12 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
             gustCap: opts.gustHazardKmh
           });
           const lowCloudHaz = lowHillsByLcl || (lowHills && Number.isFinite(met.ceilingM) && met.ceilingM - cellCrest < LOW_CLOUD_CLEARANCE_M);
-          const convPrecip = precip.storm >= 1
-            || (precip.max !== null && precip.max >= STAR_RATING_PARAMETERS.rainHazardMmPerHour)
-            || (precip.max !== null && precip.max >= STAR_RATING_PARAMETERS.stormMoistRainMmPerHour && (cape === null || (cape.max ?? 0) >= 180));
           const severeStorm = precip.storm >= 1;
           const severeWind = (gust.max !== null && gust.max * 3.6 >= SEVERE_WIND_KMH)
             || (windOk && Math.hypot(windU[fc]!, windV[fc]!) * 3.6 >= SEVERE_WIND_KMH);
           const severeRoute = (precip.max !== null && precip.max >= SEVERE_RAIN_MM_H) || severeWind;
-          if (convPrecip || lowCloudHaz || (gust.max !== null && gust.max * 3.6 >= 75)) convective[cell] = 1;
+          if (convPrecip || lowCloudHaz || severeWind || met.missing) localHard[cell] = 1;
+          if (convPrecip) convective[cell] = 1;
           const severeBits = daylight[fc] ? ((severeStorm ? XC_SEVERE_STORM : 0) | (severeRoute ? XC_SEVERE_ROUTE : 0)) : 0;
           if (severeBits) severeHazard[fc] = severeBits;
           else if (
@@ -1084,19 +1089,20 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
           ) {
             severeUnavailable[fc] = 1;
           }
-          if (met.hazard || lowCloudHaz) hazard[fc] = 1;
+          if (met.hazard || lowCloudHaz || severeWind) hazard[fc] = 1;
           else if (met.unavailable) unavailable[fc] = 1;
           if (Number.isFinite(met.ceilingM)) ceilingM[fc] = met.ceilingM;
           climbMps[fc] = met.climbMps;
         }
       }
-      const radR = Math.max(1, Math.ceil(18_000 / Math.max(500, dyM)));
-      const radC = Math.max(1, Math.ceil(18_000 / Math.max(500, dxM)));
+      const radR = Math.max(1, Math.ceil(21_000 / Math.max(500, dyM)));
+      const maxRadC = wrapLongitude ? (columns >> 1) : Math.max(0, columns - 1);
       for (let r = 0; r < rows; r++) {
         const rLo = Math.max(0, r - radR), rHi = Math.min(rows - 1, r + radR);
+        const radC = Math.min(maxRadC, Math.max(1, Math.ceil(21_000 * Math.abs(rowInvDx[r]!))));
         for (let c = 0; c < columns; c++) {
           const cell = r * columns + c, fc = fOff + cell;
-          if (!hazard[fc] || unavailable[fc] || convective[cell]) continue;
+          if (!hazard[fc] || unavailable[fc] || localHard[cell]) continue;
           let nearHard = false;
           for (let nr = rLo; nr <= rHi && !nearHard; nr++) {
             for (let dc = -radC; dc <= radC; dc++) {

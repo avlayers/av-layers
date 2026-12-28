@@ -332,7 +332,7 @@ export async function serveRouteEstimate(
       reqScope.abort();
       latticeRelease?.();
     }
-  }, `route-estimate-v6-${airspaceUrl ?? 'none'}`);
+  }, `route-estimate-v7-${airspaceUrl ?? 'none'}`);
   if (metrics) metrics.estimateLookupMs ??= performance.now() - started;
   if (!name || baseRes.status !== 200 || !baseRes.body) return baseRes;
   const rawBytes = await readBoundedStream(baseRes.body, MAX_XC_RESPONSE_BYTES, undefined, { signal: req.signal });

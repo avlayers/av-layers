@@ -55,34 +55,7 @@ export function suggestXcRoutes(
   const effCrest = flank
     ? Math.min(crestM[oCell]!, Math.max(lGnd, Number.isFinite(groundM[oCell]!) ? groundM[oCell]! : lGnd))
     : crestM[oCell]!;
-  const diagnose = (elig: readonly number[]): UnflyableReason => {
-    if (!elig.length) return 'no-daylight';
-    let oHaz = false, oUnav = false;
-    for (const f of elig) {
-      const fc = f * cells + oCell;
-      if (hardHaz(fc)) oHaz = true; else if (unavailable[fc]) oUnav = true;
-    }
-    if (oHaz && elig.every(f => hardHaz(f * cells + oCell) || unavailable[f * cells + oCell])) return 'hazard';
-    if (oUnav && elig.every(f => unavailable[f * cells + oCell])) return 'unavailable';
-    const r0 = (oCell / C) | 0, c0 = oCell - r0 * C;
-    let ring = 0, rHaz = 0, rUnav = 0;
-    for (let dr = -2; dr <= 2; dr++) {
-      const nr = r0 + dr;
-      if (nr < 0 || nr >= R) continue;
-      for (let dc = -2; dc <= 2; dc++) {
-        if (!dr && !dc) continue;
-        const nc = c0 + dc;
-        if (nc < 0 || nc >= C) continue;
-        const idx = nr * C + nc;
-        ring++;
-        if (elig.every(f => hardHaz(f * cells + idx))) rHaz++;
-        else if (elig.every(f => unavailable[f * cells + idx] === 1)) rUnav++;
-      }
-    }
-    if (ring > 0 && rHaz >= Math.ceil(ring * 0.6)) return 'hazard';
-    if (ring > 0 && rUnav >= Math.ceil(ring * 0.6)) return 'unavailable';
-    return oHaz ? 'hazard' : oUnav ? 'unavailable' : 'no-lift';
-  };
+  const reqAlt = Math.max(lGnd + 250, effCrest + minDepClr);
 
   const reply = (reason: UnflyableReason | null, routes: SuggestedXcRoute[] = [], best?: Map<XcRouteMode, SuggestedXcRoute>): RouteEstimateResponse => {
     const openR = best?.get('open'), topR = routes[0];
@@ -120,9 +93,57 @@ export function suggestXcRoutes(
   }
   const elig = dayFrames.filter(f => f >= minF);
   if (!elig.length) return reply('no-daylight');
-  if (oAirMax < lGnd + 200) return reply('hazard');
+  if (oAirMax < reqAlt) return reply('hazard');
 
-  const reqAlt = Math.max(lGnd + 250, effCrest + minDepClr);
+  const trim = dayFrames.length >= 6 ? Math.floor(dayFrames.length * 0.2) : 0;
+  const coreDay = new Set(dayFrames.slice(trim, dayFrames.length - trim));
+  const diagnose = (framesIn: readonly number[], focus?: readonly number[]): UnflyableReason => {
+    const coreIn = framesIn.filter(f => coreDay.has(f));
+    const core = coreIn.length * 2 >= framesIn.length ? coreIn : framesIn;
+    const coreSet = new Set(core);
+    let oHaz = 0, oUnav = 0, cHaz = 0, cUnav = 0, liftHaz = 0;
+    for (const f of framesIn) {
+      const fc = f * cells + oCell, inCore = coreSet.has(f);
+      if (hardHaz(fc)) {
+        oHaz++;
+        if (inCore) cHaz++;
+        if (climbMps[fc]! > 0.15 && Math.min(ceilingM[fc]!, oAirMax) >= reqAlt) liftHaz++;
+      } else if (unavailable[fc]) {
+        oUnav++;
+        if (inCore) cUnav++;
+      }
+    }
+    if (oHaz > 0 && oHaz + oUnav === framesIn.length) return 'hazard';
+    if (oUnav === framesIn.length) return 'unavailable';
+    const hasFocus = Boolean(focus?.length);
+    if (hasFocus) {
+      if (focus!.every(f => f + 1 < F && hardHaz((f + 1) * cells + oCell))) return 'hazard';
+      if (focus!.every(f => f + 1 < F && unavailable[(f + 1) * cells + oCell] === 1)) return 'unavailable';
+    }
+    const ringFrames = hasFocus ? focus! : core;
+    const r0 = (oCell / C) | 0, c0 = oCell - r0 * C;
+    let ring = 0, rHaz = 0, rUnav = 0;
+    for (let dr = -2; dr <= 2; dr++) {
+      const nr = r0 + dr;
+      if (nr < 0 || nr >= R) continue;
+      for (let dc = -2; dc <= 2; dc++) {
+        if (!dr && !dc) continue;
+        const nc = c0 + dc;
+        if (nc < 0 || nc >= C) continue;
+        const idx = nr * C + nc;
+        ring++;
+        if (ringFrames.every(f => hardHaz(f * cells + idx) || (hasFocus && f + 1 < F && hardHaz((f + 1) * cells + idx)))) rHaz++;
+        else if (ringFrames.every(f => unavailable[f * cells + idx] === 1 || (hasFocus && f + 1 < F && unavailable[(f + 1) * cells + idx] === 1))) rUnav++;
+      }
+    }
+    if (ring > 0 && rHaz >= Math.ceil(ring * 0.6)) return 'hazard';
+    if (ring > 0 && rUnav >= Math.ceil(ring * 0.6)) return 'unavailable';
+    const coreShare = (n: number) => (n >= 2 && n * 3 >= core.length) || n * 2 >= core.length;
+    if (liftHaz > 0 || (cHaz > 0 && coreShare(cHaz + cUnav))) return 'hazard';
+    if (coreShare(cUnav)) return 'unavailable';
+    return 'no-lift';
+  };
+
   const validStarts = elig.filter(f => {
     const fc = f * cells + oCell;
     return !hardHaz(fc) && !unavailable[fc] && climbMps[fc]! > 0.15 && Math.min(ceilingM[fc]!, oAirMax) >= reqAlt;
@@ -204,5 +225,5 @@ export function suggestXcRoutes(
   const routes = [...best.values()].sort((a, b) =>
     rankRoute(b, lastDayMs, b.robustLate30m, bestWh.get(b.mode) ?? 0) - rankRoute(a, lastDayMs, a.robustLate30m, bestWh.get(a.mode) ?? 0)
   );
-  return reply(routes.length ? null : diagnose(elig), routes, best);
+  return reply(routes.length ? null : diagnose(elig, validStarts), routes, best);
 }
