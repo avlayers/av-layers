@@ -30,11 +30,13 @@ const sampler = {
 const clouds = { painted: [] as string[], ids: [] as string[], visible: false, fade: 1, setFade(fade: number) { this.fade = fade; }, paint(field: SynopticField) { this.painted.push(field.frame); this.ids.push(field.id); }, syncVisibilityAndStyle(_s: unknown, _o: number, visible: boolean) { this.visible = visible; }, relievePressure() { return 0; }, clear() {} };
 const isobars = { painted: [] as string[], visible: false, paint(field: SynopticField) { this.painted.push(field.frame); }, syncStyleAndVisibility(_s: unknown, visible: boolean) { this.visible = visible; }, clear() {} };
 const rain = {
-  cached: new Set<string>(), refreshes: [] as Deferred<boolean>[], visible: false, fill: 1, setFill(fill: number) { rain.fill = fill; },
+  cached: new Set<string>(), refreshes: [] as Deferred<boolean>[], visible: false, paused: false, cleared: 0, fill: 1,
+  setFill(fill: number) { rain.fill = fill; },
+  setPaused(paused: boolean) { rain.paused = paused; },
   tryPaintCached: (build: PinnedBuild, frame: string) => rain.cached.has(`${build.manifest.buildId}:${frame}`),
   refresh() { const d = deferred<boolean>(); rain.refreshes.push(d); return d.promise; },
   findCachedField: () => null, syncStyleAndVisibility(_s: unknown, _o: number, visible: boolean) { rain.visible = visible; },
-  repaintCurrent() {}, pauseWarming() {}, warmHorizon() {}, relievePressure() { return 0; }, clear() {}, dispose() {}
+  repaintCurrent() {}, pauseWarming() {}, warmHorizon() {}, relievePressure() { return 0; }, clear() { rain.cleared++; }, dispose() {}
 };
 
 let remapSupported = true;
@@ -70,6 +72,7 @@ function create(options: { clouds?: boolean; rain?: boolean; isobars?: boolean; 
 beforeEach(() => {
   remapSupported = true;
   sampler.cache.clear(); sampler.loads.clear(); sampler.loadNeeds.length = 0; rain.cached.clear(); rain.refreshes.length = 0;
+  rain.paused = false; rain.cleared = 0;
   clouds.painted.length = 0; clouds.ids.length = 0; isobars.painted.length = 0;
 });
 
@@ -741,5 +744,32 @@ describe('SkyComposite without 2D canvas support', () => {
     expect(rainRelieve).toHaveBeenCalledTimes(1);
     cloudsRelieve.mockRestore();
     rainRelieve.mockRestore();
+  });
+
+  it('pauses and resumes rain animation via occluded without clearing retained rain data or hiding rainVisible', () => {
+    const { sky, statuses } = create({ clouds: false, rain: true, isobars: false });
+    rain.cached.add('b1:f0');
+    sky.select(b1, 'f0');
+    expect(rain.visible).toBe(true);
+    expect(rain.paused).toBe(false);
+    expect(statuses.at(-1)).toEqual({ rain: 'ready' });
+    const clearedBefore = rain.cleared;
+    const baseView = {
+      theme: DEFAULT_THEME, opacity: 0.7, opacityChoices: {}, units: 'metric', peeking: false, customLayer: null, reference: 'agl',
+      liftVisible: false, cloudsVisible: false, rainVisible: true, isobarsVisible: false, convergenceLinesVisible: false,
+      ascentOnly: false, airspaceVisible: false, windVisible: false, windStyle: 'trails', windPaused: false
+    } as const;
+
+    sky.update({ ...baseView, occluded: true });
+    expect(rain.paused).toBe(true);
+    expect(rain.visible).toBe(true);
+    expect(rain.cleared).toBe(clearedBefore);
+    expect(statuses.at(-1)).toEqual({ rain: 'ready' });
+
+    sky.update({ ...baseView, occluded: false });
+    expect(rain.paused).toBe(false);
+    expect(rain.visible).toBe(true);
+    expect(rain.cleared).toBe(clearedBefore);
+    sky.destroy();
   });
 });

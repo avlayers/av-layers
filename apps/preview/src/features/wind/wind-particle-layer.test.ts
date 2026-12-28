@@ -65,7 +65,7 @@ async function layerWith(paused = true) {
   const update = (
     prepared: WindPreparedGrid,
     fieldKey = `f${prepared.serial}`,
-    extra: Partial<{ zoom: number; moving: boolean; paused: boolean }> = {},
+    extra: Partial<{ zoom: number; moving: boolean; paused: boolean; occluded: boolean }> = {},
     extensionsChanged = false
   ) => {
     const oldProps = layer.props, props = { ...oldProps, prepared, fieldKey, visible: true, ...extra };
@@ -282,4 +282,60 @@ it('draws every contrast shadow pass before any white core pass and attenuates h
   expect(hybridPass1.hybrid).toBe(1);
   expect(hybridPass1.lineWidth).toBeLessThan(trailPass1.lineWidth!);
   expect(hybridPass1.opacity).toBeLessThan(trailPass1.opacity!);
+});
+
+it('cancels any pending stepTimer when paused flips true without tearing down GPU resources and resumes cleanly', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const { gpu, update, layer } = await layerWith(false);
+  const prepared = grid(1, 4, 10);
+  update(prepared, 'f1|surface');
+  const redraw = vi.spyOn(layer, 'setNeedsRedraw').mockImplementation(() => {});
+  layer.draw();
+  // Flip paused + occluded before the 35 ms step timer fires.
+  update(prepared, 'f1|surface', { paused: true, occluded: true });
+  vi.advanceTimersByTime(200);
+  expect(redraw).not.toHaveBeenCalled();
+  // Resources stay allocated for instantaneous resume.
+  expect(runs.vertexArrays).toBe(0);
+  expect(gpu.calls.buffers).toBe(2);
+  // Drawing while paused/occluded does not step or reschedule.
+  const stepsWhilePaused = runs.count;
+  layer.draw();
+  expect(runs.count).toBe(stepsWhilePaused);
+  vi.advanceTimersByTime(200);
+  expect(redraw).not.toHaveBeenCalled();
+
+  // Resuming steps on draw and reschedules normally without recreating buffers.
+  update(prepared, 'f1|surface', { paused: false, occluded: false });
+  layer.draw();
+  expect(runs.count).toBe(stepsWhilePaused + 1);
+  expect(gpu.calls.buffers).toBe(2);
+  vi.advanceTimersByTime(35);
+  expect(redraw).toHaveBeenCalledTimes(1);
+});
+
+it('defers cold occluded startup prewarm until Snowglobe closes and respects pilot-paused preference on close', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const { update, layer } = await layerWith(true);
+  const redraw = vi.spyOn(layer, 'setNeedsRedraw').mockImplementation(() => {});
+
+  // Cold ?3d=1 startup: occluded from the start runs zero GPU prewarm steps.
+  update(grid(1, 4, 10), 'f1|surface', { paused: true, occluded: true });
+  expect(runs.count).toBe(0);
+  layer.draw();
+  expect(runs.count).toBe(0);
+  vi.advanceTimersByTime(100);
+  expect(redraw).not.toHaveBeenCalled();
+
+  // Scrubbing to a new field while still occluded keeps prewarm deferred.
+  update(grid(2, 4, 20), 'f2|surface', { paused: true, occluded: true });
+  expect(runs.count).toBe(0);
+
+  // Closing Snowglobe with pilot-paused wind (e.g. reduced-motion) prewarms once for a still picture and schedules no loop.
+  update(grid(2, 4, 20), 'f2|surface', { paused: true, occluded: false });
+  expect(runs.count).toBe(24);
+  layer.draw();
+  expect(runs.count).toBe(24);
+  vi.advanceTimersByTime(100);
+  expect(redraw).not.toHaveBeenCalled();
 });

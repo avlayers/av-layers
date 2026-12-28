@@ -322,4 +322,112 @@ describe('decoupled rain-edge (#1 inner vignette cuff + dry halo), smooth cloud 
       vi.stubGlobal('OffscreenCanvas', origOffscreen);
     }
   });
+
+  it('pauses RainAnimator without clearing data or leaking rAF loops, respecting document.hidden and prefers-reduced-motion', () => {
+    let nextRafId = 1;
+    const activeRafs = new Map<number, FrameRequestCallback>();
+    const cancelledIds: number[] = [];
+    const docListeners = new Map<string, () => void>();
+    const mapListeners = new Map<string, () => void>();
+    let reducedMotion = false;
+    const fakeDoc = {
+      hidden: false,
+      addEventListener: vi.fn((ev: string, fn: () => void) => docListeners.set(ev, fn)),
+      removeEventListener: vi.fn((ev: string) => docListeners.delete(ev)),
+      createElement: () => ({
+        className: '', width: 800, height: 600, setAttribute: vi.fn(),
+        getBoundingClientRect: () => ({ width: 800, height: 600 }),
+        getContext: () => ({ setTransform: vi.fn(), clearRect: clearRectSpy }),
+        remove: vi.fn()
+      })
+    };
+    const clearRectSpy = vi.fn();
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      const id = nextRafId++;
+      activeRafs.set(id, cb);
+      return id;
+    });
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+      cancelledIds.push(id);
+      activeRafs.delete(id);
+    });
+    vi.stubGlobal('window', { devicePixelRatio: 1, matchMedia: () => ({ matches: reducedMotion }) });
+    vi.stubGlobal('document', fakeDoc);
+    vi.spyOn(performance, 'now').mockReturnValue(1_000);
+    const draw = vi.spyOn(RainAnimator.prototype as unknown as { drawFrame(dt: number): void }, 'drawFrame').mockImplementation(() => {});
+    try {
+      const map = {
+        getCanvasContainer: () => ({ appendChild: vi.fn() }),
+        getCanvas: () => ({ clientWidth: 800, clientHeight: 600 }),
+        on: vi.fn((ev: string, fn: () => void) => mapListeners.set(ev, fn)),
+        off: vi.fn(),
+        isMoving: () => false,
+        getBounds: () => ({ getWest: () => 44.1, getEast: () => 44.9, getSouth: () => 40.1, getNorth: () => 40.9 })
+      };
+      const animator = new RainAnimator(map as never, { darkChrome: false, opacity: 0.8, visible: true });
+      const wet = precipFieldFromRates(new Float32Array(16 * 16).fill(5), 16, 16, { west: 44, south: 40, east: 45, north: 41 }, 'wet');
+      animator.setField(wet);
+      expect(activeRafs.size).toBe(1);
+
+      // Run one tick to confirm live animation is active.
+      const [[firstId, firstCb]] = [...activeRafs.entries()];
+      activeRafs.delete(firstId);
+      firstCb(1_040);
+      expect(draw).toHaveBeenCalledTimes(1);
+      expect(activeRafs.size).toBe(1);
+
+      // Pausing cancels the pending rAF without clearing the canvas or dropping the field.
+      clearRectSpy.mockClear();
+      animator.setPaused(true);
+      expect(activeRafs.size).toBe(0);
+      expect(cancelledIds.length).toBeGreaterThanOrEqual(1);
+      expect(clearRectSpy).not.toHaveBeenCalled();
+
+      // Visibility change back to visible while still occluded does not restart the loop.
+      fakeDoc.hidden = true;
+      docListeners.get('visibilitychange')?.();
+      fakeDoc.hidden = false;
+      docListeners.get('visibilitychange')?.();
+      expect(activeRafs.size).toBe(0);
+
+      // Resuming schedules exactly one rAF loop and does not duplicate on repeated calls.
+      animator.setPaused(false);
+      animator.setPaused(false);
+      expect(activeRafs.size).toBe(1);
+      const [[resumedId, resumedCb]] = [...activeRafs.entries()];
+      activeRafs.delete(resumedId);
+      resumedCb(1_100);
+      expect(draw).toHaveBeenCalledTimes(2);
+      expect(activeRafs.size).toBe(1);
+
+      // Resuming while tab is hidden stays stopped until visibility returns.
+      animator.setPaused(true);
+      fakeDoc.hidden = true;
+      animator.setPaused(false);
+      expect(activeRafs.size).toBe(0);
+      fakeDoc.hidden = false;
+      docListeners.get('visibilitychange')?.();
+      expect(activeRafs.size).toBe(1);
+
+      // Under prefers-reduced-motion, paused suppresses static draws; unpausing draws once without rAF.
+      animator.setPaused(true);
+      expect(activeRafs.size).toBe(0);
+      reducedMotion = true;
+      draw.mockClear();
+      animator.setOpacity(0.7);
+      mapListeners.get('moveend')?.();
+      expect(draw).not.toHaveBeenCalled();
+      expect(activeRafs.size).toBe(0);
+
+      animator.setPaused(false);
+      expect(draw).toHaveBeenCalledTimes(1);
+      expect(draw).toHaveBeenCalledWith(0);
+      expect(activeRafs.size).toBe(0);
+
+      animator.destroy();
+    } finally {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
+  });
 });

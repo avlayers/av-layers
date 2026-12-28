@@ -54,6 +54,7 @@ export class SkyComposite implements MapChannel {
   private cloudsVisible: boolean;
   private rainVisible: boolean;
   private isobarsVisible: boolean;
+  private rainPaused = false;
   private peeking = false;
   private fadeKey = '1:1';
   private moveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -176,6 +177,13 @@ export class SkyComposite implements MapChannel {
     this.setTheme(view.theme);
     this.setFieldUnder(view.liftVisible && !view.peeking ? view.customLayer ?? liftLayerFor(view.reference) : null);
     this.setVisibility(view);
+    this.setRainPaused(Boolean(view.occluded));
+  }
+
+  private setRainPaused(paused: boolean): void {
+    if (this.rainPaused === paused || this.disposed) return;
+    this.rainPaused = paused;
+    this.rain.setPaused(paused);
   }
 
   /** Clouds and rain draw lighter over a drawn Field, so it reads through them. */

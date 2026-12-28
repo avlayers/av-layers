@@ -15,7 +15,7 @@ import { exitTerrain, terrainRaised } from '../map/terrain-view';
 import { mapDeck, type MapDeck } from '../map/map-deck';
 
 export interface WindField { sample(lat: number, lon: number): { u: number | null; v: number | null; status: number } }
-export interface WindDeckOptions { style: 'trails' | 'barbs' | 'hybrid'; visible: boolean; paused: boolean; units: DisplayUnits; darkChrome?: boolean }
+export interface WindDeckOptions { style: 'trails' | 'barbs' | 'hybrid'; visible: boolean; paused: boolean; occluded?: boolean; units: DisplayUnits; darkChrome?: boolean }
 interface BarbFeature { position: [number, number]; icon: string; angle: number; text: string; dynamic: boolean }
 interface BarbWindow {
   readonly generation: number;
@@ -352,7 +352,8 @@ export class WindDeck {
         gridBounds: boundsInfo.gridBounds,
         spawnBounds: boundsInfo.spawnBounds,
         numParticles: this.particles,
-        paused: this.options.paused || (typeof document !== 'undefined' && document.hidden),
+        paused: this.options.paused || Boolean(this.options.occluded) || (typeof document !== 'undefined' && document.hidden),
+        occluded: Boolean(this.options.occluded),
         darkChrome: Boolean(this.options.darkChrome),
         hybrid: this.options.style === 'hybrid',
         centerLon: boundsInfo.centerLon,

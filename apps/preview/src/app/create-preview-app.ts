@@ -569,6 +569,7 @@ export function createPreviewApp(options: {
       const open = snowglobeOpen.value;
       if (open === wasSnowglobe) return;
       wasSnowglobe = open;
+      untracked(() => ops.syncChannels());
       queueMicrotask(() => {
         if (!signal.aborted) {
           syncLayerDepth(popovers.depth + (snowglobeOpen.peek() ? 1 : 0));
