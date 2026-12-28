@@ -53,37 +53,37 @@ export function wingFromSpeedKmh(speedKmh = XC_POLAR_SPEEDS_KMH[DEFAULT_XC_POLAR
     if (Math.abs(s - p.trimSpeedKmh) < 0.05) return p;
   }
   let lo = ORDERED_PRESETS[0]!, hi = ORDERED_PRESETS.at(-1)!;
+  const trimSpeedKmh = Math.round(s * 10) / 10;
+  let maxSpeedKmh: number, glideRatio: number, trimSinkMps: number, maxSpeedSinkMps: number;
   if (s < lo.trimSpeedKmh) {
     const scale = s / lo.trimSpeedKmh;
-    const maxSpeedKmh = Math.round(lo.maxSpeedKmh * scale * 10) / 10;
-    return {
-      id: 'custom',
-      trimSpeedKmh: Math.round(s * 10) / 10,
-      trimSinkMps: lo.trimSinkMps,
-      maxSpeedKmh,
-      maxSpeedSinkMps: lo.maxSpeedSinkMps,
-      cruiseCapMps: maxSpeedKmh / 3.6,
-      glideRatio: Math.max(7.2, lo.glideRatio * scale),
-      minClearanceM: 350
-    };
-  }
-  for (let i = 0; i < ORDERED_PRESETS.length - 1; i++) {
-    if (s <= ORDERED_PRESETS[i + 1]!.trimSpeedKmh) {
-      lo = ORDERED_PRESETS[i]!;
-      hi = ORDERED_PRESETS[i + 1]!;
-      break;
+    maxSpeedKmh = Math.round(lo.maxSpeedKmh * scale * 10) / 10;
+    glideRatio = Math.max(7.2, lo.glideRatio * scale);
+    trimSinkMps = lo.trimSinkMps;
+    maxSpeedSinkMps = lo.maxSpeedSinkMps;
+  } else if (s > hi.trimSpeedKmh) {
+    glideRatio = Math.min(14.5, hi.glideRatio + ((s - hi.trimSpeedKmh) / (85 - hi.trimSpeedKmh)) * (14.5 - hi.glideRatio));
+    trimSinkMps = trimSpeedKmh / 3.6 / glideRatio;
+    maxSpeedKmh = Math.round(hi.maxSpeedKmh * (s / hi.trimSpeedKmh) * 10) / 10;
+    maxSpeedSinkMps = trimSinkMps * (hi.maxSpeedSinkMps / hi.trimSinkMps);
+  } else {
+    for (let i = 0; i < ORDERED_PRESETS.length - 1; i++) {
+      if (s <= ORDERED_PRESETS[i + 1]!.trimSpeedKmh) {
+        lo = ORDERED_PRESETS[i]!;
+        hi = ORDERED_PRESETS[i + 1]!;
+        break;
+      }
     }
+    const t = Math.max(0, Math.min(1, (s - lo.trimSpeedKmh) / Math.max(0.1, hi.trimSpeedKmh - lo.trimSpeedKmh)));
+    const lerp = (a: number, b: number) => a + (b - a) * t;
+    maxSpeedKmh = Math.round(Math.max(s * 1.25, lerp(lo.maxSpeedKmh, hi.maxSpeedKmh)) * 10) / 10;
+    glideRatio = Math.max(7.5, Math.min(14.5, lerp(lo.glideRatio, hi.glideRatio)));
+    trimSinkMps = Math.max(0.85, lerp(lo.trimSinkMps, hi.trimSinkMps));
+    maxSpeedSinkMps = Math.max(trimSinkMps * 1.35, lerp(lo.maxSpeedSinkMps, hi.maxSpeedSinkMps));
   }
-  const span = Math.max(0.1, hi.trimSpeedKmh - lo.trimSpeedKmh);
-  const t = Math.max(0, Math.min(1.6, (s - lo.trimSpeedKmh) / span));
-  const lerp = (a: number, b: number) => a + (b - a) * t;
-  const maxSpeedKmh = Math.round(Math.max(s * 1.25, lerp(lo.maxSpeedKmh, hi.maxSpeedKmh)) * 10) / 10;
-  const glideRatio = Math.max(7.5, Math.min(14.5, lerp(lo.glideRatio, hi.glideRatio)));
-  const trimSinkMps = Math.max(0.85, lerp(lo.trimSinkMps, hi.trimSinkMps));
-  const maxSpeedSinkMps = Math.max(trimSinkMps * 1.35, lerp(lo.maxSpeedSinkMps, hi.maxSpeedSinkMps));
   return {
     id: 'custom',
-    trimSpeedKmh: Math.round(s * 10) / 10,
+    trimSpeedKmh,
     trimSinkMps,
     maxSpeedKmh,
     maxSpeedSinkMps,

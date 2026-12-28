@@ -38,7 +38,7 @@ export function suggestXcRoutes(
   options: SuggestXcOptions = {}
 ): RouteEstimateResponse {
   const polar = resolveXcPolar(options.polar, options.speedKmh);
-  const { columns: C, rows: R, frames, covered, land, hazard, windOnlyHazard, unavailable, daylight, ceilingM, climbMps, crestM, groundM, airspace } = lattice;
+  const { columns: C, rows: R, frames, covered, land, hazard, windOnlyHazard, unavailable, daylight, ceilingM, climbMps, crestM, groundM, wrapLongitude, airspace } = lattice;
   const cells = C * R, F = frames.length;
   const hardHaz = (fc: number): boolean => Boolean(hazard[fc] && !windOnlyHazard?.[fc]);
   const origLoc = locateLatticePoint(lattice, origin.lat, origin.lon);
@@ -128,16 +128,16 @@ export function suggestXcRoutes(
       if (nr < 0 || nr >= R) continue;
       for (let dc = -2; dc <= 2; dc++) {
         if (!dr && !dc) continue;
-        const nc = c0 + dc;
+        const nc = wrapLongitude ? (((c0 + dc) % C) + C) % C : c0 + dc;
         if (nc < 0 || nc >= C) continue;
         const idx = nr * C + nc;
+        if (idx === oCell || !covered[idx] || !land[idx]) continue;
         ring++;
         if (ringFrames.every(f => hardHaz(f * cells + idx) || (hasFocus && f + 1 < F && hardHaz((f + 1) * cells + idx)))) rHaz++;
         else if (ringFrames.every(f => unavailable[f * cells + idx] === 1 || (hasFocus && f + 1 < F && unavailable[(f + 1) * cells + idx] === 1))) rUnav++;
       }
     }
-    if (ring > 0 && rHaz >= Math.ceil(ring * 0.6)) return 'hazard';
-    if (ring > 0 && rUnav >= Math.ceil(ring * 0.6)) return 'unavailable';
+    if (ring > 0 && rHaz + rUnav >= Math.ceil(ring * 0.6)) return rHaz > 0 ? 'hazard' : 'unavailable';
     const coreShare = (n: number) => (n >= 2 && n * 3 >= core.length) || n * 2 >= core.length;
     if (liftHaz > 0 || (cHaz > 0 && coreShare(cHaz + cUnav))) return 'hazard';
     if (coreShare(cUnav)) return 'unavailable';
@@ -189,6 +189,7 @@ export function suggestXcRoutes(
   }
 
   const maxTriV = Math.min(V, triVertexLimit);
+  const openPairs: { mid: number; far: number; distM: number }[] = [];
   const triPairs: { u: number; v: number; perimM: number; mult: number; mode: 'fai' | 'flat' }[] = [];
   for (let u = 1; u < maxTriV; u++) {
     const au = vertices[u]!, du = pairDistM[u]!;
@@ -199,9 +200,8 @@ export function suggestXcRoutes(
       if ((want === 'auto' || want === 'open') && dAz <= 55) {
         const [mid, far] = du < dv ? [u, v] : [v, u];
         const farD = pairDistM[far]!, midD = pairDistM[mid]!;
-        if (midD + pairDistM[mid * V + far]! <= MAX_SUGGESTED_ROUTE_M && farD > (best.get('open')?.distanceKm ?? 0) * 880 && farD > midD * 1.25) {
-          for (const f0 of activeStarts) consider([0, mid, far], f0, 'open');
-        }
+        const distM = midD + pairDistM[mid * V + far]!;
+        if (distM <= MAX_SUGGESTED_ROUTE_M && farD > midD * 1.25) openPairs.push({ mid, far, distM });
       }
       if ((want === 'auto' || want === 'fai' || want === 'flat') && dAz >= 22 && dAz <= 148) {
         const d3 = pairDistM[u * V + v]!, perimM = du + dv + d3;
@@ -213,6 +213,13 @@ export function suggestXcRoutes(
         if (want === 'auto' || want === tMode) triPairs.push({ u, v, perimM, mult, mode: tMode });
       }
     }
+  }
+
+  openPairs.sort((a, b) => b.distM - a.distM);
+  for (const { mid, far, distM } of openPairs) {
+    const cut = bestRank.get('open') ?? -1;
+    if (cut > 0 && (distM / 1000) * XC_MULTIPLIERS.open * 1.2305 + 0.1 <= cut) break;
+    for (const f0 of activeStarts) consider([0, mid, far], f0, 'open');
   }
 
   triPairs.sort((a, b) => b.perimM * b.mult - a.perimM * a.mult);
