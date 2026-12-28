@@ -8,7 +8,7 @@ import {
   STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED, type LayerId
 } from '@av/contracts';
 import {
-  FINE_CELL, FINE_CELL_OUTPUT, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE,
+  FINE_CELL, FINE_CELL_OUTPUT,
   WIND_FINE_CELL_BYTES, WIND_FINE_TILE_SIZE, encodeTileMask, liftOverviewLayout, liftOverviewStrides, toBytePlanes, windLayout
 } from '@av/contracts/wind-data';
 import { dewpointFromGfsV16RhC } from '@av/thermodynamics';
