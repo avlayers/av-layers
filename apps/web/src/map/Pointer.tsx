@@ -10,7 +10,7 @@ import { S, shownLayer } from '../core/state.ts';
 import { useBeat, useMouse } from '../parts/hooks.ts';
 import { WindValue } from '../parts/Values.tsx';
 import { layerAt, valueReader, windNow, xcHour } from './fields.ts';
-import { LAYERS, withUnit } from './layers.ts';
+import { LAYERS, withUnit, xcHazardText } from './layers.ts';
 import { mapStage } from './MapView.tsx';
 
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
@@ -22,7 +22,7 @@ function xcContent(at: Pos): ComponentChildren {
   if (field.hazardAt?.(...at))
     return (
       <span>
-        <Mark kind="no" size="sm" /> Hazard
+        <Mark kind="no" size="sm" /> {xcHazardText()}
       </span>
     );
   const value = field.at(...at);

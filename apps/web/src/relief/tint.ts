@@ -1,5 +1,5 @@
 /** The picture over the ground of the 3D view: the colours of the layer, the reach of a glide, and hatching where the map has no data. */
-import { valueOf, type Field } from '@av/feed';
+import { valueOf } from '@av/feed';
 import type { Rect } from '@av/map';
 import type { Tint, World } from '@av/map/relief';
 import type { Pos } from '@av/pilot';
@@ -22,7 +22,7 @@ const coloursOn: Readonly<Record<Part, ReturnType<typeof createColours>>> = {
 };
 /** The parts of the ground without data. They stay while the hour does. */
 const lostOn = new Cache<Part, readonly Rect[]>(2);
-const hazardOn = new WeakMap<Field, Map<string, readonly Rect[]>>();
+const hazardOn = new Cache<Part, readonly Rect[]>(2);
 const NO_HAZARD: readonly Rect[] = [];
 function lostOver(world: World, part: Part, colours: Drawn | null): readonly Rect[] {
   const area = areaOf(world, part);
@@ -31,23 +31,18 @@ function lostOver(world: World, part: Part, colours: Drawn | null): readonly Rec
   return lostOn.of(part, make, [...area.box, ...lost.fields, colours?.grid]);
 }
 function hazardOver(world: World, part: Part): readonly Rect[] {
-  if (shownLayer() !== 'xc') return NO_HAZARD;
+  if (shownLayer() !== 'xc') {
+    hazardOn.clear();
+    return NO_HAZARD;
+  }
   const area = areaOf(world, part);
   const field = valueOf(layerAt('xc', xcHour(), area));
   const check = field?.hazardAt;
-  if (!field || !check) return NO_HAZARD;
-  let byBox = hazardOn.get(field);
-  if (!byBox) {
-    byBox = new Map();
-    hazardOn.set(field, byBox);
+  if (!field || !check) {
+    hazardOn.clear();
+    return NO_HAZARD;
   }
-  const key = `${part}|${area.box.join(',')}`;
-  let rects = byBox.get(key);
-  if (!rects) {
-    rects = lostParts(area.box, check);
-    byBox.set(key, rects);
-  }
-  return rects;
+  return hazardOn.of(part, () => lostParts(area.box, check), [...area.box, field]);
 }
 
 export function tintOver(world: World, redraw: () => void): Tint {

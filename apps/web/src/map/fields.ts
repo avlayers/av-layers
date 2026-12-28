@@ -20,7 +20,7 @@ import { chosen, dataVersion, viewFeed } from '../core/feed.ts';
 import { extentAt } from '../core/forecast.ts';
 import { beforeDraw } from '../core/run.ts';
 import { middle, S, shownLayer } from '../core/state.ts';
-import { dayOf, nearestHour, noonOf } from '../core/time.ts';
+import { dayOf, hourOf, nearestHour, noonOf } from '../core/time.ts';
 import { isSurfaceDark, viewArea, viewBox, viewScale, type Area } from '../core/view.ts';
 import { LAYERS, xcHazardText, type Colour } from './layers.ts';
 import { mapHour, mapMoment } from './tools.ts';
@@ -32,15 +32,24 @@ export const sampleStep = ({ view }: Stage): number => gridStep(view.k, SAMPLES)
 const dataKey = (): string => `${S.model ?? ''}|${S.above}|${dataVersion()}`;
 /** Active XC options as part of a cache key. */
 export const xcKey = (): string => `${S.xc.shape}|${S.xc.window}|${S.xc.polar}`;
-/** Single integer hour used everywhere for XC evaluation (anchored to midday in Day mode to prevent solar-day rollover & cache thrash). */
+/** Single integer hour used everywhere for XC evaluation (anchored to midday in Day mode; clamps only within the same calendar day >= 03:00). */
 export function xcHour(): number {
   if (S.xc.window !== 'day') return nearestHour(mapMoment());
-  const noon = noonOf(dayOf(mapHour()));
+  const day = dayOf(mapHour());
+  const noon = noonOf(day);
   const extent = extentAt(middle());
   if (!extent) return noon;
   const ms = msOf(noon);
-  if (ms < extent.start) return Math.ceil(clockNow().t(extent.start));
-  if (ms > extent.end) return Math.floor(clockNow().t(extent.end));
+  const clock = clockNow();
+  if (ms < extent.start) {
+    const start = Math.ceil(clock.t(extent.start));
+    return dayOf(start) === day && hourOf(start) >= 3 ? start : noon;
+  }
+  const limit = Math.min(extent.end, extent.mapUntil);
+  if (ms > limit) {
+    const end = Math.floor(clock.t(limit));
+    return dayOf(end) === day && hourOf(end) >= 3 ? end : noon;
+  }
   return noon;
 }
 /** The height of the wind, as part of a key. */

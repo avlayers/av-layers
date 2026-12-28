@@ -60,9 +60,37 @@ describe('XC reach layer and picker', () => {
     expect(textOf('.key-source')).toContain('Hazard');
     expect(document.querySelector('.key')?.getAttribute('aria-label')).toContain('hazard areas');
 
-    /* Day mode xcHour stays anchored to midday across early morning hours */
+    /* Day mode xcHour stays anchored to midday, clamps within same calendar day >= 03:00, and never leaks across days */
     S.t = 6;
     expect(xcHour()).toBe(13);
+    const day0Ms = msOf(0);
+    const partialRun = {
+      model: 'icon-eu',
+      name: 'ICON-EU',
+      gridKm: 7,
+      cycle: day0Ms,
+      start: day0Ms + 6 * 3_600_000,
+      end: day0Ms + 5 * 24 * 3_600_000,
+      mapUntil: day0Ms + 3 * 24 * 3_600_000 + 10 * 3_600_000,
+      late: false
+    };
+    use(changed({ runs: () => ready([partialRun]) }));
+    await settle();
+    /* Partial last mapped day (Day 3 mapUntil at 10:00) clamps to 10 on Day 3 */
+    S.t = 3 * 24 + 8;
+    expect(xcHour()).toBe(3 * 24 + 10);
+    /* Uncovered Day 6 (beyond mapUntil/end) does NOT clamp back to Day 3/5 */
+    S.t = 6 * 24 + 10;
+    expect(xcHour()).toBe(6 * 24 + 13);
+    /* Past day (Day -1) does NOT clamp forward to Day 0 */
+    S.t = -24 + 12;
+    expect(xcHour()).toBe(-24 + 13);
+    /* Run ending at 01:00 local (< 03:00 solar rollover) on Day 4 does NOT clamp onto Day 3's solar day */
+    use(changed({ runs: () => ready([{ ...partialRun, mapUntil: day0Ms + 4 * 24 * 3_600_000 + 3_600_000 }]) }));
+    await settle();
+    S.t = 4 * 24 + 10;
+    expect(xcHour()).toBe(4 * 24 + 13);
+    use(changed({}));
     S.t = 12;
 
     /* XC options persist across store save/restore */
@@ -234,22 +262,37 @@ describe('XC route finder in Route pane', () => {
     expect(S.xc.polar).toBe('hang-glider');
   });
 
-  it('detaches XC schedule on speed/ground edits and clears cleanly on route-clear', async () => {
+  it('detaches XC schedule on speed/ground edits, restores ownSpeed on geometry edits, and clears on route-clear', async () => {
     resize(DESKTOP);
     await open();
     await go('route');
     await go('route-page:xc');
+    const ownBefore = { speed: S.route.speed, overGround: S.route.overGround };
     await go('route-xc:fai');
     expect(S.route.legSpeeds).not.toBeNull();
     await go('route-speed:1');
     expect(S.route.legSpeeds).toBeNull();
     expect(S.route.suggestedMode).toBeNull();
 
+    /* Reversing geometry reverts to pilot ownSpeed + air mode instead of locking in old ground speed */
+    await go('route-xc:fai');
+    expect(S.route.overGround).toBe(true);
+    await go('route-turn');
+    expect(S.route.legSpeeds).toBeNull();
+    expect(S.route.suggestedMode).toBeNull();
+    expect(S.route.overGround).toBe(ownBefore.overGround);
+    expect(S.route.speed).toBeCloseTo(ownBefore.speed, 3);
+    expect(S.route.own).toBeNull();
+
+    /* Toggling route-ground after shifting time keeps effective ownSpeed instead of jumping back to stale XC speed */
     await go('route-xc:oar');
     expect(S.route.legSpeeds).not.toBeNull();
+    S.t += 2;
+    await settle();
     await go('route-ground');
     expect(S.route.legSpeeds).toBeNull();
-    expect(S.route.overGround).toBe(false);
+    expect(S.route.overGround).toBe(true);
+    expect(S.route.speed).toBeCloseTo(ownBefore.speed, 3);
 
     await go('route-xc:open');
     await go('route-clear');

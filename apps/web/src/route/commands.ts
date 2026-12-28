@@ -144,7 +144,10 @@ function change(points: readonly Pos[]): void {
   }
   if (isSameLine(line, S.route.points)) return;
   remember();
-  detachNow();
+  if (S.route.legSpeeds !== null || S.route.suggestedMode !== null) {
+    endLinked();
+    clearSchedule();
+  }
   lay(line, S.route);
 }
 /** Shows a line while it is dragged, which began with `remember`. */
@@ -276,7 +279,7 @@ define({
     const next = !overGroundNow();
     if (S.route.legSpeeds !== null || S.route.suggestedMode !== null) {
       remember();
-      clearSchedule();
+      detachNow();
     }
     S.route.overGround = next;
   },

@@ -69,21 +69,38 @@ function laterReaders(options: Parameters<typeof createTileReaders>[0], onLoad: 
 }
 
 /** The code for XC tiles and route suggestions, loaded only on first online XC use. */
-function laterXc(options: Parameters<typeof createXcReaders>[0], onLoad: () => void) {
+function laterXc(options: Parameters<typeof createXcReaders>[0], onChange: () => void) {
   let readers: XcReaders | null = null;
-  let started = false;
+  let state: 'idle' | 'loading' | 'failed' | 'ready' = 'idle';
   let disposed = false;
   return {
-    read: (): XcReaders | null => {
-      if (!readers && !started && options.isOnline() && !disposed) {
-        started = true;
-        void loadWithRetry(async () => (await import('./xc/index.ts')).createXcReaders).then(create => {
-          if (disposed) return;
-          readers = create(options);
-          onLoad();
-        });
+    read: (): XcReaders | 'loading' | 'failed' | 'offline' => {
+      if (readers) return readers;
+      if (!options.isOnline()) return 'offline';
+      if (state === 'failed') return 'failed';
+      if (state === 'idle' && !disposed) {
+        state = 'loading';
+        void import('./xc/index.ts').then(
+          ({ createXcReaders }) => {
+            if (disposed) return;
+            readers = createXcReaders(options);
+            state = 'ready';
+            onChange();
+          },
+          () => {
+            if (disposed) return;
+            state = 'failed';
+            onChange();
+          }
+        );
       }
-      return readers;
+      return 'loading';
+    },
+    retry: () => {
+      if (state === 'failed') {
+        state = 'idle';
+        onChange();
+      }
     },
     dispose: () => {
       disposed = true;
@@ -93,15 +110,19 @@ function laterXc(options: Parameters<typeof createXcReaders>[0], onLoad: () => v
 
 function mapReaders(
   readers: ReturnType<typeof laterReaders>,
-  xcReaders: () => XcReaders | null,
-  isOnline: () => boolean
+  readXc: ReturnType<typeof laterXc>['read']
 ): Pick<LiveFeed, 'field' | 'xc' | 'xcRoutes' | 'wind' | 'winds' | 'lines' | 'airspace'> {
+  const lacking = (state: 'loading' | 'failed' | 'offline') => (state === 'loading' ? LOADING : blank(state));
   return {
     field: (id, ms, view, choice, step) => readers()?.maps.field(id, ms, view, choice, step) ?? LOADING,
-    xc: (options, ms, view, choice) =>
-      xcReaders()?.xc(options, ms, view, choice) ?? (isOnline() ? LOADING : blank('offline')),
-    xcRoutes: (origin, ms, polar, choice) =>
-      xcReaders()?.xcRoutes(origin, ms, polar, choice) ?? (isOnline() ? LOADING : blank('offline')),
+    xc: (options, ms, view, choice) => {
+      const r = readXc();
+      return typeof r === 'string' ? lacking(r) : r.xc(options, ms, view, choice);
+    },
+    xcRoutes: (origin, ms, polar, choice) => {
+      const r = readXc();
+      return typeof r === 'string' ? lacking(r) : r.xcRoutes(origin, ms, polar, choice);
+    },
     wind: (height, ms, view, choice, step) => readers()?.maps.wind(height, ms, view, choice, step) ?? LOADING,
     winds: (ms, view, choice) => readers()?.maps.winds(ms, view, choice) ?? LOADING,
     lines: (id, ms, view, choice) => readers()?.maps.lines(id, ms, view, choice) ?? LOADING,
@@ -158,6 +179,7 @@ export function createLiveFeed(opts: LiveOptions): LiveFeed {
     retry: () => {
       network.tryAgain();
       requests.retry();
+      xc.retry();
       renewal.renewNow();
     },
     get online() {
@@ -175,7 +197,7 @@ export function createLiveFeed(opts: LiveOptions): LiveFeed {
     find: places.find,
     finds: ['launch', 'town'],
     relief,
-    ...mapReaders(readers, xc.read, network.isOnline),
+    ...mapReaders(readers, xc.read),
     ...UNSERVED,
     zoned,
     renew: renewal.renewIfDue,

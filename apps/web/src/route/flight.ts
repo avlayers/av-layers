@@ -76,10 +76,20 @@ function startCall(at: Pos, t: number, relief: Relief): Settled | undefined {
 
 /** What a flight depends on apart from its start and the data. The weather between the profiles is loaded for the open day only. */
 export const flightKey = (points: readonly Pos[]): string => {
-  const { speed, overGround, isDragged, legSpeeds, launchDwellS, scheduledStartMs, scheduledRun, scheduledPolar } =
-    S.route;
+  const {
+    speed,
+    overGround,
+    own: routeOwn,
+    isDragged,
+    legSpeeds,
+    launchDwellS,
+    scheduledStartMs,
+    scheduledRun,
+    scheduledPolar
+  } = S.route;
   const { ratio, speed: own, sink } = S.wing;
   const sched = [
+    routeOwn ? `${routeOwn.speed.toFixed(2)}:${routeOwn.overGround}` : '',
     legSpeeds?.map(v => v.toFixed(2)).join(',') ?? '',
     launchDwellS,
     scheduledStartMs ?? '',
