@@ -9,6 +9,18 @@ const at = (text: string) => {
 describe('coordinates in the search', () => {
   it.each([
     '47.2692, 11.4041',
+    '47.2692, 11.4041.',
+    'Meet at 47.2692, 11.4041.',
+    "'N 47.2692, E 11.4041'",
+    'SW-S 47.2692, 11.4041',
+    'N-S 47.2692, 11.4041',
+    'Launch-S 47.2692, 11.4041',
+    "Here's 47.2692, 11.4041",
+    "It's 47.2692, 11.4041",
+    'Launch’s 47.2692, 11.4041',
+    '47.2692, 11.4041 W–NW',
+    '47.2692, 11.4041 W—NW',
+    "47.2692, 11.4041 w's",
     '47.2692 11.4041',
     '47.2692/11.4041',
     '47.2692° N, 11.4041° E',
@@ -19,6 +31,7 @@ describe('coordinates in the search', () => {
     'https://www.google.com/maps?q=47.2692,11.4041',
     'https://maps.apple.com/?ll=47.2692,11.4041&z=12',
     '47°16\'09.1"N 11°24\'14.8"E',
+    "47°16'09.1''N 11°24'14.8''E",
     "47° 16.152' N, 11° 24.246' E",
     'N 47°16′09.1″ E 11°24′14.8″'
   ])('reads %s', text => {
@@ -30,6 +43,7 @@ describe('coordinates in the search', () => {
     '47.1234, 11.5678 wind',
     'gps 47.1234, 11.5678 west',
     'près 47.1234, 11.5678',
+    'près 47.1234, 11.5678'.normalize('NFD'),
     '5 m/s 47.1234, 11.5678',
     '47.1234, 11.5678 W-NW',
     'N47.1234 E11.5678',
@@ -39,12 +53,16 @@ describe('coordinates in the search', () => {
   });
   it('ignores unicode place names beside coordinates', () => {
     expect(at('47.4900, 12.0600 Wörgl')).toEqual({ lat: 47.49, lon: 12.06 });
+    expect(at('47.4900, 12.0600 Ŵales'.normalize('NFD'))).toEqual({ lat: 47.49, lon: 12.06 });
     expect(at('grün -45.5, 11.5')).toEqual({ lat: -45.5, lon: 11.5 });
+    expect(at('grün -45.5, 11.5'.normalize('NFD'))).toEqual({ lat: -45.5, lon: 11.5 });
   });
   it('support south and west', () => {
     expect(at('33.45° S, 70.65° W')).toEqual({ lat: -33.45, lon: -70.65 });
     expect(at('-33.45, -70.65')).toEqual({ lat: -33.45, lon: -70.65 });
     expect(at("33°27'S 70°39'W")).toEqual({ lat: -33.45, lon: -70.65 });
+    expect(at("47°16'N 11°24'14''W")).toEqual({ lat: 47.2667, lon: -11.4039 });
+    expect(at("47°16' 11°24'")).toEqual({ lat: 47.2667, lon: 11.4 });
     expect(at('-45.5S, 11.5E')).toEqual({ lat: -45.5, lon: 11.5 });
     expect(at('-45.5S, -11.5W')).toEqual({ lat: -45.5, lon: -11.5 });
     expect(at('S -45.5, W -11.5')).toEqual({ lat: -45.5, lon: -11.5 });
@@ -62,10 +80,17 @@ describe('coordinates in the search', () => {
     '47.1234, 1011.5678',
     '1.47.1234, 11.5678',
     '47.1234, 11.5678.9',
+    '47.1234, 11.5678..',
+    '47.1234..',
     '1-45.5, 11.5',
     '1-45.5N, 11.5E',
     '--45.5, 11.5',
     "1047°16'N 11°24'E",
+    "47°16'N 11°245'W",
+    "47°16'N 11°24.5.9'W",
+    "47°16'N 11°24'14 W",
+    "47°16'N 11°24'145\"W",
+    "47°16'N 11°24'14.5.9\"W",
     'N 47.1 S, 11.5 E',
     'N 47.1 N, 11.5 E',
     '47.1 N, E 11.5 W',

@@ -2,12 +2,13 @@
 import { validPosition, type LatLon } from '@av/pilot';
 
 /** The letter of the hemisphere, before or after its number. `O` is east in German. */
-const BEFORE_NS = String.raw`(?:(?<![\p{L}\d_/])([NS])(?![\p{L}_])\s*)?`;
-const AFTER_NS = String.raw`(?:\s*(?<![\p{L}_])([NS])(?![\p{L}\d_]))?`;
-const BEFORE_EWO = String.raw`(?:(?<![\p{L}\d_])([EWO])(?![\p{L}_])\s*)?`;
-const AFTER_EWO = String.raw`(?:\s*(?<![\p{L}_])([EWO])(?![\p{L}\d_/-]))?`;
-const DECIMAL = String.raw`(?<![\d.-])(-?\d{1,3}\.\d+)(?![\d.])(?:\s*°)?`;
-const DEGREES = String.raw`(?<![\d.-])(-?\d{1,3})\s*°\s*(\d{1,2}(?:\.\d+)?)(?:\s*['′’])?(?:\s*(\d{1,2}(?:\.\d+)?)\s*["″”])?`;
+const BEFORE_NS = String.raw`(?:(?<![\p{L}\p{M}\d_/\-–—])(?<![\p{L}\p{M}]['’])([NS])(?![\p{L}\p{M}_])\s*)?`;
+const AFTER_NS = String.raw`(?:\s*(?<![\p{L}\p{M}_])([NS])(?![\p{L}\p{M}\d_]))?`;
+const BEFORE_EWO = String.raw`(?:(?<![\p{L}\p{M}\d_])([EWO])(?![\p{L}\p{M}_])\s*)?`;
+const AFTER_EWO = String.raw`(?:\s*(?<![\p{L}\p{M}_])([EWO])(?![\p{L}\p{M}\d_/\-–—]|['’][\p{L}\p{M}]))?`;
+const BOUND = String.raw`(?!\d|\.(?:\d|\.))`;
+const DECIMAL = String.raw`(?<![\d.-])(-?\d{1,3}\.\d+)${BOUND}(?:\s*°)?`;
+const DEGREES = String.raw`(?<![\d.-])(-?\d{1,3})\s*°\s*(\d{1,2}(?:\.\d+)?)${BOUND}(?:(?:\s*['′’])?\s*(\d{1,2}(?:\.\d+)?)${BOUND}\s*(?:["″”]|'')|\s*['′’](?!\s*\d+(?!\d|\s*°))|(?!\s*['′’]))`;
 const pair = (angle: string): RegExp =>
   new RegExp(`${BEFORE_NS}${angle}${AFTER_NS}[\\s,;/]+${BEFORE_EWO}${angle}${AFTER_EWO}`, 'iu');
 const IN_DECIMALS = pair(DECIMAL);
