@@ -20,7 +20,11 @@ export function createStay(): Stay {
     mayGoOn(redraw) {
       if (until === null) {
         until = performance.now() + LONGEST;
-        timer = setTimeout(redraw, LONGEST);
+        timer = setTimeout(() => {
+          timer = null;
+          until = -Infinity;
+          redraw();
+        }, LONGEST);
       }
       if (performance.now() < until) return true;
       clear();
