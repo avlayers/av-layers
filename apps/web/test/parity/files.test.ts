@@ -1,30 +1,11 @@
 /** Routes, limits of airspace and the storage are the same in v1 and v2. */
 import { beforeEach, describe, expect, it } from 'vitest';
-import {
-  decodeLine,
-  distance,
-  encodeLine,
-  homeOf,
-  IMPERIAL,
-  METRIC,
-  TASK_FORMATS,
-  taskFile,
-  waypoints,
-  xctrackCode,
-  xctrackLink,
-  xy
-} from '@av/pilot';
+import { decodeLine, distance, encodeLine, homeOf, IMPERIAL, METRIC, xy } from '@av/pilot';
 import { decodeRoute, encodeRoute } from '../../../../packages/client/src/route/model.ts';
 import { boundOf } from '../../../../packages/feed/src/live/airspace/tile.ts';
 import { firstVisitArea } from '../../../preview/src/app/first-visit';
 import { ceilingHighM, limitKey, type AirspaceLimit } from '../../../../packages/contracts/src/airspace.ts';
 import { readStoredView } from '../../../preview/src/features/navigation/stored-view';
-import {
-  routeFile,
-  waypoints as before,
-  xctrackLink as linkBefore,
-  xctrackQrText
-} from '../../../preview/src/features/route/route-export';
 import { createSavedPlaces } from '../../../preview/src/features/sites/saved-places';
 import { readSavedUnitPreferences, writeUnitPreferences } from '../../../preview/src/platform/units';
 import { reset, S } from '../../src/core/state.ts';
@@ -36,7 +17,6 @@ const NAMED = [
   { lat: -36.9999993, lon: -11.3, name: 'Größe & <Co>' },
   { lat: 47.1451, lon: 11.3078 }
 ];
-const HEIGHTS = [2100.4, 1960, NaN, 2100.4];
 
 describe('a route', () => {
   it('has the same text in a link', () => {
@@ -57,17 +37,6 @@ describe('a route', () => {
       ])
     ])
       expect([decodeLine(bad), decodeRoute(bad)], bad).toEqual([null, null]);
-  });
-  it('has the same files, codes and links', () => {
-    const now = waypoints(NAMED.map((place, i) => ({ ...place, alt: Number.isNaN(HEIGHTS[i]!) ? null : HEIGHTS[i]! })));
-    const then = before(NAMED, HEIGHTS);
-    expect(now.map(({ name, alt }) => [name, alt])).toEqual(then.map(({ name, altM }) => [name, altM]));
-    for (const format of TASK_FORMATS) expect(taskFile(format, now), format).toEqual(routeFile(format, then));
-    expect(xctrackLink(now)).toBe(linkBefore(then));
-    const whole = [now[0]!, now[1]!, now[3]!];
-    const thenWhole = [then[0]!, then[1]!, then[3]!];
-    expect(xctrackCode(whole)).toBe(xctrackQrText(thenWhole));
-    expect([xctrackCode(now), xctrackQrText(then)]).toEqual([null, null]);
   });
 });
 it('has ceilings at the same height', () => {

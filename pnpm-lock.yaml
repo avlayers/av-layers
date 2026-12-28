@@ -400,6 +400,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@av/client':
+        specifier: workspace:*
+        version: link:../../packages/client
       '@av/feed':
         specifier: workspace:*
         version: link:../../packages/feed

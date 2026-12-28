@@ -509,7 +509,7 @@ describe('route planner export elevation provenance', () => {
       const img = () => host.querySelector<HTMLImageElement>('.route-xctrack img');
       await waitFor(() => expect(host.querySelector<HTMLAnchorElement>('.route-xctrack a')?.href).toBe(routeExport.xctrackLink(expected)));
       if (!img()) [...host.querySelectorAll('button')].find(b => b.textContent === 'QR code')!.click();
-      const svg = routeExport.qrSvg(routeExport.xctrackQrText(expected)!)!;
+      const svg = routeExport.qrSvg(routeExport.xctrackCode(expected)!)!;
       await waitFor(() => expect(decodeURIComponent(img()?.src ?? '')).toContain(svg));
     };
     try {

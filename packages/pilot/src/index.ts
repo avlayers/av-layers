@@ -148,4 +148,3 @@ export {
   stopsOn
 } from './line.ts';
 export { decodeLine, encodeLine, encodePoints } from './polyline.ts';
-export { TASK_FORMATS, taskFile, waypoints, xctrackCode, xctrackLink, type Waypoint } from './tasks.ts';

@@ -35,7 +35,8 @@ descriptors. [`@av/windgram`](../windgram/README.md) owns point presentation.
 - `@av/client/route/*` splits the route method by task so a caller loads only
   the parts it uses.
   [`model`](src/route/model.ts) (samples, arrival times, frame support,
-  encoding), [`reading`](src/route/reading.ts) (conditions, the wind triangle,
+  encoding), [`tasks`](src/route/tasks.ts) (instrument files, links and QR text),
+  [`reading`](src/route/reading.ts) (conditions, the wind triangle,
   crux, verdict), [`hazards`](src/route/hazards.ts) (cells crossed),
   [`forecast`](src/route/forecast.ts) (route pack cache),
   [`hours`](src/route/hours.ts) (one departure flown and scored),
