@@ -1,12 +1,12 @@
 import { nearerContributor, normalizeLon, prepareGridGeometry, withinGeographicBounds, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
-import { FINE_CELL, OVERVIEW_TERRAIN_FIELD, decodeLift, planarChunks, encodeWindByte, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_FRAME_VERSION, WIND_HEIGHTS, WIND_OVERVIEW_TILE_SIZE, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, windOverviewLayout, type TileMask } from '@av/contracts/wind-data';
+import { FINE_CELL, FINE_CELL_OUTPUT, fineCellOffset, windSlot, OVERVIEW_TERRAIN_FIELD, decodeLift, planarChunks, encodeWindByte, WIND_CHUNK_LIMIT, WIND_FRAME_LIMIT, WIND_FRAME_VERSION, WIND_HEIGHTS, WIND_OVERVIEW_TILE_SIZE, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, windOverviewLayout, type TileMask } from '@av/contracts/wind-data';
 import { decodePackedWindChunk, encodeWindColumns, samplePackedWindColumns, type PackedWindChunk } from '@av/forecast/wind';
 import { FieldMapSource, sampleFieldMosaic, type FieldMosaic } from './client-field-map.ts';
 import type { PinnedBuild } from './client-types.ts';
 import type { PreparationBudget } from './client-preparation-budget.ts';
 import type { RequestPriority } from './client-request-scheduler.ts';
-import { MAX_CHUNKS, chunks, flags, offsets, overviewCoordinate, samplingPlan, targetHeight, tilesForBounds, tilesForSamples, validateChunk, values, windSlot, type WindSampleGrid } from './client-wind-sampling.ts';
+import { MAX_CHUNKS, chunks, flags, offsets, overviewCoordinate, samplingPlan, targetHeight, tilesForBounds, tilesForSamples, validateChunk, values, type WindSampleGrid } from './client-wind-sampling.ts';
 import { WIND_FIELD_SAMPLER_BYTES, WIND_FIELD_SLOTS, WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, WindCapacityError, WindDataCache } from './client-wind-cache.ts';
 import { frameRoot, loadWindFrame } from './client-wind-descriptor.ts';
 import { DEFAULT_PREPARED_GRID_SIZE, WindPreparedGrids, finishPreparation, finishPreparationSliced, type WindPreparationOptions, type WindPreparationTask, type WindPreparedGrid, type WindRowFiller } from './client-wind-preparation.ts';
@@ -679,12 +679,12 @@ export class WindDataSource {
       if (slot >= 0) {
         const view = current.fine.get(slot);
         if (!view) return null;
-        const pos = ((item.row % size) * size + item.column % size) * WIND_FINE_CELL_BYTES;
+        const pos = fineCellOffset(item);
         packed = view.getUint8(pos + FINE_CELL.packed);
         val = view.getInt16(pos + FINE_CELL.terrain, true);
       }
       values[i] = val; flags[i] = packed & STATUS_MASK;
-      if (i === 0 || nearerContributor(item.weight, item.row, item.column, best.weight, best.row, best.column)) { nearest = i; nearestOutput = (packed >> 4) & 1; }
+      if (i === 0 || nearerContributor(item.weight, item.row, item.column, best.weight, best.row, best.column)) { nearest = i; nearestOutput = packed & FINE_CELL_OUTPUT; }
     }
     if (!nearestOutput) return null;
     const selected = targetHeight(finePlan, 0, 'agl');
@@ -706,13 +706,13 @@ export class WindDataSource {
       if (slot >= 0) {
         const view = current.fine.get(slot);
         if (!view) return empty('unavailable');
-        const pos = ((item.row % size) * size + item.column % size) * WIND_FINE_CELL_BYTES;
+        const pos = fineCellOffset(item);
         packed = view.getUint8(pos + FINE_CELL.packed); liftFlags = view.getUint8(pos + FINE_CELL.mslFlags);
         val = height === 'lift' ? decodeLift(view.getUint16(pos + FINE_CELL.liftMsl, true)) : view.getInt16(pos + FINE_CELL.terrain, true);
       }
       values[i] = val;
       flags[i] = height === 'lift' ? liftFlags : packed & STATUS_MASK;
-      if (i === 0 || nearerContributor(item.weight, item.row, item.column, best.weight, best.row, best.column)) { nearest = i; nearestOutput = (packed >> 4) & 1; }
+      if (i === 0 || nearerContributor(item.weight, item.row, item.column, best.weight, best.row, best.column)) { nearest = i; nearestOutput = packed & FINE_CELL_OUTPUT; }
     }
     if (!nearestOutput) return empty('outside');
     let target: number | 'surface' = 'surface', surface = false;

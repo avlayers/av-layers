@@ -1,7 +1,7 @@
 import * as z from './zod.ts';
 import { parseBoundedJson, ResourceLimitError } from './json.ts';
 import type { Grid } from './geometry.ts';
-import type { LayerId } from './layers.ts';
+import { STATUS_MASK, STATUS_NO_LIFT, type LayerId } from './layers.ts';
 
 export const WIND_HEIGHTS = [20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000] as const;
 export const WIND_MSL_HEIGHTS = [100, 250, 500, 750, 1000, 1500, 2000, 2500, 3000, 3500, 4500, 5500] as const;
@@ -146,6 +146,24 @@ export const FINE_CELL = { terrain: 0, liftMsl: 2, liftAgl: 4, mslFlags: 6, aglF
 /** `FINE_CELL.packed` bit set on output cells; halo cells lack it. */
 export const FINE_CELL_OUTPUT = 16;
 export const WIND_FINE_TILE_SIZE = 64;
+
+type GridCell = { readonly row: number; readonly column: number };
+
+/** A stored chunk slot, or -1 when the mask excludes this tile. */
+export function windSlot(grid: Grid, size: number, mask: TileMask | null | undefined, item: GridCell): number {
+  const tile = Math.floor(item.row / size) * Math.ceil(grid.width / size) + Math.floor(item.column / size);
+  return mask ? mask.slot(tile) : tile;
+}
+
+/** Byte offset of a cell in its interleaved fine chunk. */
+export const fineCellOffset = (item: GridCell): number =>
+  ((item.row % WIND_FINE_TILE_SIZE) * WIND_FINE_TILE_SIZE + item.column % WIND_FINE_TILE_SIZE) * WIND_FINE_CELL_BYTES;
+
+/** Terrain has no lift state. Its packed byte carries only status and the output bit. */
+export function validFineTerrain(view: DataView, pos: number): boolean {
+  const packed = view.getUint8(pos + FINE_CELL.packed);
+  return (packed & ~(STATUS_MASK | FINE_CELL_OUTPUT)) === 0 && (packed & STATUS_MASK) !== STATUS_NO_LIFT && view.getUint8(pos + 9) === 0;
+}
 
 /** True when a descriptor's fine and lift chunks are stored as byte planes. */
 export const planarChunks = (frame: Pick<FrameLayout, 'version'>): boolean => frame.version >= 5;

@@ -203,6 +203,22 @@ it('releases a failed layout and switches a promoted load to the frame descripto
   } finally { promoted.dispose(); cache.clear(); }
 });
 
+it('reads resident terrain independent of lift, retaining zero, negative and unmasked cells', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id;
+  const bytes = fine.slice(), cells = new DataView(bytes.buffer);
+  for (const [index, elevation] of [[0, 999], [1, 2000], [64, -75], [65, 0]] as const) {
+    setFine(cells, index * WIND_FINE_CELL_BYTES, elevation, elevation, 16, STATUS_NO_LIFT);
+  }
+  const fetchImpl = fakeFetch(url => url.endsWith(`/data/${frame}`) ? jsonResponse(descriptor(frame)) : reply(url.includes('/wind/') ? wind : bytes));
+  const source = src({ fetchImpl });
+  expect(await source.load({ build: pinned, frame, bounds })).toBe('ready');
+  expect(source.groundAt(0, 0)).toBe(999);
+  expect(source.groundAt(0, 0.2)).toBeCloseTo(1199.2, 6);
+  expect(source.groundAt(1, 0)).toBe(-75);
+  expect(source.groundAt(1, 1)).toBe(0);
+  expect(fetchImpl).toHaveBeenCalledTimes(3);
+});
+
 it('loads once per view and samples surface, AGL, and lift without requests', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
   const fetcher = frameFetch(frame);

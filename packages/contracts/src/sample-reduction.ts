@@ -19,17 +19,17 @@ export type ReductionSpec = Pick<LayerSpec, 'supportsNoLift' | 'supportsLiftFlag
   & { readonly noLiftUnknown?: boolean; readonly nearest?: boolean };
 type SpecMarks = Pick<ReductionSpec, 'noLiftUnknown' | 'nearest'>;
 
-const LAYER_MARKS: Partial<Record<LayerId, SpecMarks>> = Object.fromEntries([
+const LAYER_MARKS: Partial<Record<LayerId, SpecMarks>> = /* @__PURE__ */ (() => Object.fromEntries([
   ...CONVERGENCE_LAYER_IDS.map(id => [id, { noLiftUnknown: true }]),
   ...[...STAR_RATING_LAYER_IDS, 'storm-level'].map(id => [id, { nearest: true }])
-]);
-const MARKED_SPECS: Partial<Record<LayerId, ReductionSpec>> = Object.fromEntries(
+]))();
+const MARKED_SPECS: Partial<Record<LayerId, ReductionSpec>> = /* @__PURE__ */ (() => Object.fromEntries(
   Object.entries(LAYER_MARKS).map(([id, marks]) => [id, { ...LAYERS[id as LayerId], ...marks }])
-);
+))();
 const reductionSpec = (layer: LayerId | ReductionSpec): ReductionSpec =>
   typeof layer === 'string' ? MARKED_SPECS[layer] ?? LAYERS[layer] : layer;
 
-const marked = new WeakMap<ReductionSpec, ReductionSpec>();
+const marked = /* @__PURE__ */ new WeakMap<ReductionSpec, ReductionSpec>();
 /**
  * How to sample `layer` under the `spec` a build published for it (`sampleCells`): convergence layers sample no-lift
  * as not evaluated, and star rating and storm level layers take the nearest cell.
@@ -116,6 +116,11 @@ export function projectedGeometry(grid: Grid): GridGeometry | null {
 export function planSample(grid: Grid, lat: number, lon: number): SamplePlan | null {
   let geometry: GridGeometry | null;
   try { geometry = projectedGeometry(grid); } catch { return null; }
+  return planPreparedSample(grid, geometry, lat, lon);
+}
+
+/** Sample a grid whose geometry the caller has already checked. */
+export function planPreparedSample(grid: Grid, geometry: GridGeometry | null, lat: number, lon: number): SamplePlan | null {
   const located = locateSampleCell(grid, lat, lon, geometry);
   if (!located) return null;
   const { column: x0, row: y0, fractionX: fx, fractionY: fy } = located;
@@ -131,7 +136,7 @@ export function planSample(grid: Grid, lat: number, lon: number): SamplePlan | n
 }
 
 /** `sampleCells` reduces in one synchronous step, so samples of up to four cells share this buffer. */
-const quadScratch = reductionBuffer(4);
+const quadScratch = /* @__PURE__ */ reductionBuffer(4);
 
 /** The sample `plan` reads from `cells`; `retainNoLiftValue` keeps a no-lift sample's own value. */
 export function sampleCells(plan: { readonly contributors: readonly Contributor[] }, cells: readonly Cell[], layer: LayerId | ReductionSpec, retainNoLiftValue = false): Sample {

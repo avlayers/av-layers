@@ -1,4 +1,6 @@
-import { locateSampleCell, withinGeographicBounds, type GridGeometry } from '@av/contracts/geometry';
+import { FINE_CELL, FINE_CELL_OUTPUT, WIND_FINE_TILE_SIZE, fineCellOffset, windSlot, type TileMask } from '@av/contracts/wind-data';
+import { STATUS_MASK, STATUS_OUTSIDE, STATUS_VALID } from '@av/contracts/layers';
+import { locateSampleCell, nearerContributor, withinGeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 export { nearerContributor } from '@av/contracts/geometry';
 import { planSample, projectedGeometry, type SamplePlan } from '@av/contracts/sample-reduction';
 export { planSample, publishedReduction, sampleCells, type Cell, type Sample, type SamplePlan } from '@av/contracts/sample-reduction';
@@ -59,4 +61,53 @@ export function profileDonor(mask: SparseSamplingMask, lat: number, lon: number)
 /** The pack layout supplies the byte range for a native profile and its same-cell scalars. */
 export function donorPlan(donor: Contributor): SamplePlan {
   return { contributors: [{ ...donor, weight: 1 }], byteRange: { offset: 0, length: 0 } };
+}
+
+/** Distinct fine DEM tiles a point needs, in contributor order. */
+export function fineTerrainSlots(grid: Grid, plan: SamplePlan, mask: TileMask | null): number[] {
+  const slots: number[] = [];
+  for (const cell of plan.contributors) {
+    const slot = windSlot(grid, WIND_FINE_TILE_SIZE, mask, cell);
+    if (slot >= 0 && !slots.includes(slot)) slots.push(slot);
+  }
+  return slots;
+}
+
+interface FineTerrain {
+  readonly elevationM: number | null;
+  readonly status: 'valid' | 'outside-domain' | 'unavailable';
+  readonly interpolated: boolean;
+}
+
+/** Static fine DEM in m MSL. A masked donor permits nearest fallback. A missing tile withholds the sample. */
+export function sampleFineTerrain(
+  grid: Grid, plan: SamplePlan, mask: TileMask | null, tiles: ReadonlyMap<number, DataView>,
+  validCell: (view: DataView, pos: number) => boolean
+): FineTerrain | 'invalid' {
+  let nearest = plan.contributors[0]!, nearestPacked = STATUS_OUTSIDE, nearestM = 0;
+  let missing = false, blended = 0;
+  for (const cell of plan.contributors) {
+    const slot = windSlot(grid, WIND_FINE_TILE_SIZE, mask, cell);
+    let packed = STATUS_OUTSIDE, elevationM = 0;
+    if (slot >= 0) {
+      const view = tiles.get(slot);
+      if (!view) return { elevationM: null, status: 'unavailable', interpolated: false };
+      const pos = fineCellOffset(cell);
+      if (!validCell(view, pos)) return 'invalid';
+      packed = view.getUint8(pos + FINE_CELL.packed);
+      elevationM = view.getInt16(pos + FINE_CELL.terrain, true);
+    }
+    missing ||= (packed & STATUS_MASK) !== STATUS_VALID;
+    blended += elevationM * cell.weight;
+    if (cell === nearest || nearerContributor(cell.weight, cell.row, cell.column, nearest.weight, nearest.row, nearest.column)) {
+      nearest = cell;
+      nearestPacked = packed;
+      nearestM = elevationM;
+    }
+  }
+  const status = nearestPacked & STATUS_MASK;
+  if (!(nearestPacked & FINE_CELL_OUTPUT) || status === STATUS_OUTSIDE) return { elevationM: null, status: 'outside-domain', interpolated: false };
+  if (status !== STATUS_VALID) return { elevationM: null, status: 'unavailable', interpolated: false };
+  const interpolated = !missing && plan.contributors.length > 1;
+  return { elevationM: interpolated ? blended : nearestM, status: 'valid', interpolated };
 }

@@ -1,7 +1,7 @@
 import { nearerContributor, normalizeLon, prepareGridGeometry, snapGridCoordinate, withinGeographicBounds, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK } from '@av/contracts/layers';
 import type { SamplePlan } from '@av/contracts/sample-reduction';
-import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, interleaveBytePlanesInPlace, validateOverviewMode, type TileMask } from '@av/contracts/wind-data';
+import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, interleaveBytePlanesInPlace, validFineTerrain, validateOverviewMode, windSlot, type TileMask } from '@av/contracts/wind-data';
 import { decodePackedWindChunk, type PackedWindChunk } from '@av/forecast/wind';
 
 export const MAX_CHUNKS = 64;
@@ -71,11 +71,6 @@ export function targetHeight(plan: SamplePlan, height: number | 'lift', referenc
 export interface WindSampleGrid {
   readonly latitudes: readonly number[];
   readonly longitudes: readonly number[];
-}
-
-export function windSlot(grid: Grid, size: number, mask: TileMask | undefined, item: SamplePlan['contributors'][number]): number {
-  const tile = Math.floor(item.row / size) * Math.ceil(grid.width / size) + Math.floor(item.column / size);
-  return mask ? mask.slot(tile) : tile;
 }
 
 /** Exact bilinear donors for fixed samples. Consume each scratch plan before projecting the next point. */
@@ -158,8 +153,7 @@ const validLiftFlags = (flags: number): boolean => (flags & ~(STATUS_MASK | SUPP
 
 /** A v4 fine cell: packed uses bits 0–1 and 4 only, terrain is never no-lift, both lift flag bytes are valid. */
 export function validFineCell(view: DataView, pos: number): boolean {
-  const packed = view.getUint8(pos + FINE_CELL.packed);
-  return (packed & ~(STATUS_MASK | 16)) === 0 && (packed & STATUS_MASK) !== STATUS_NO_LIFT && view.getUint8(pos + 9) === 0
+  return validFineTerrain(view, pos)
     && validLiftFlags(view.getUint8(pos + FINE_CELL.mslFlags)) && validLiftFlags(view.getUint8(pos + FINE_CELL.aglFlags));
 }
 
