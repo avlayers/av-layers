@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { FieldMapSource, FieldMosaic, LiftMapSource } from '@av/client';
 import type { Grid } from '@av/contracts/geometry';
-import { LAYER_IDS, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
+import { LAYER_IDS, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { FIELD_ENCODINGS } from '@av/contracts/wind-data';
 import { fixtureBuild } from '~tests/forecast-fixture';
@@ -136,4 +136,16 @@ it('unpacks low-byte mean cloud cover from packed cover mosaics and ramps monoto
     colourTexel(picture, 3.5, 0.5, ramp, out);
     expect(out[3]).toBe(0);
   }
+});
+
+it('preserves inside-domain STATUS_UNAVAILABLE on cover mosaics while masking genuine low-share edges to STATUS_OUTSIDE', () => {
+  const packed: FieldMosaic = {
+    buildId: 'b', frame: 'f', layer: 'cloud-cover-total', stride: 2, originX: 0, originY: 0, width: 4, height: 1,
+    scale: 1, offset: 0, bytes: 12, release() {},
+    values: Uint16Array.from([0, 60 | (80 << 8), 70 | (70 << 8), 0]),
+    flags: Uint8Array.from([STATUS_UNAVAILABLE, STATUS_VALID | (32 << 2), STATUS_VALID | (16 << 2), STATUS_OUTSIDE])
+  };
+  const picture = fields.picture(packed, 'cloud-cover-total', null, 'stone');
+  expect([...picture.flags]).toEqual([STATUS_UNAVAILABLE, STATUS_VALID | (32 << 2), STATUS_OUTSIDE, STATUS_OUTSIDE]);
+  expect([...picture.values]).toEqual([0, 60, 0, 0]);
 });

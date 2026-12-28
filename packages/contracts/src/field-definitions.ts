@@ -164,6 +164,10 @@ const wrf = {
   'cape-jkg': define({
     version: 1, id: 'av-wrf-afwa-mucape-max-theta-e-pressure-gt-500hpa-v1', kind: 'cape', parcel: 'most-unstable',
     sourceParameter: 'cape_jkg', instantaneous: true, producerDefinition: 'afwa-mucape-max-theta-e-pressure-gt-500hpa'
+  }),
+  visibility: define({
+    version: 1, id: 'av-wrf-visibility-m-v1', kind: 'visibility',
+    sourceParameter: 'visibility_m', instantaneous: true
   })
 } as const satisfies Partial<Record<WeatherLayerId, WeatherFieldDefinition>>;
 

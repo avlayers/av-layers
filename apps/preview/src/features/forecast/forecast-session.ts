@@ -546,7 +546,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     autoNext(atMs) {
       const raw = options.center(), point = Number.isFinite(raw.lat) && Number.isFinite(raw.lon) ? normalizePoint(raw.lat, raw.lon) : {};
       const skip = refused?.buildId === build?.manifest.buildId ? refused!.models : null;
-      const next = catalog && build && rankCatalogModels({ models: catalog, ...point, bounds: options.bounds?.() ?? null, validTimeMs: atMs, nowMs: options.now(), globe: options.globe?.() ?? false })
+      const next = catalog && build && rankCatalogModels({ models: catalog, ...point, bounds: options.bounds?.() ?? null, validTimeMs: atMs, nowMs: options.now(), globe: options.globe?.() ?? false, field: intent().requestedLayer })
         .find(candidate => !skip?.has(candidate.model.model))?.model.model;
       return next && next !== build!.manifest.model ? next : null;
     },

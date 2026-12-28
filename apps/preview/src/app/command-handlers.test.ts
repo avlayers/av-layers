@@ -83,7 +83,7 @@ function setupFieldSwitch() {
       channels: [{ update: (view: ChannelView) => { skyUpdates.push(view); }, clear() {}, destroy() {} }],
       sky: { select: vi.fn(), prepare: vi.fn() },
       wind: { set: windSet, session: { update: vi.fn() } },
-      timeline: { cancelGesture: vi.fn() },
+      timeline: { cancelGesture: vi.fn(), update: vi.fn() },
       locationController: { clear: locationClear }
     },
     state: { pendingSite: null, arriving: false, urlReady: true, selectingOverlay: false, previousField: null, outlook: null },
@@ -92,7 +92,7 @@ function setupFieldSwitch() {
     forecast: () => store.view.forecast.value,
     intent: () => store.view.intent.value,
     selectedFrame: () => store.view.forecast.value.selectedFrame,
-    forecastSession: { load: vi.fn(async () => true), loadAuto: vi.fn() }
+    forecastSession: { load: vi.fn(async () => true), loadAuto: vi.fn(), outlook: vi.fn(() => false), autoNext: vi.fn(() => null) }
   } as unknown as PreviewContext;
 
   const displayOps = createDisplayOps(ctx, ops);
@@ -730,4 +730,13 @@ it('keeps Clouds allowed over Ridge or hidden Cloud cover and clamps clouds=0 wh
   test.commands.toggleWeatherLayer('lift');
   expect(params().get('clouds')).toBe('0');
   expect(test.skyUpdates.at(-1)).toMatchObject({ cloudsVisible: false });
+});
+
+it('refreshes Clock link UI immediately on layer switch', () => {
+  const test = setupFieldSwitch();
+  const updateTimeUi = vi.spyOn(test.ops, 'updateTimeUi');
+  test.commands.selectLayer('visibility');
+  expect(updateTimeUi).toHaveBeenCalledTimes(1);
+  test.commands.selectLayer('lift');
+  expect(updateTimeUi).toHaveBeenCalledTimes(2);
 });

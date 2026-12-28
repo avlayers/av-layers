@@ -74,7 +74,7 @@ function harness(handoff?: Parameters<typeof createForecastSession>[0]['handoff'
     }
   });
   return {
-    session, calls, latest, run, catalog, sample, builds, setRun: (requestedRun: string | null) => { current = { ...current, requestedRun }; }, current: () => current,
+    session, calls, latest, run, catalog, sample, builds, setRun: (requestedRun: string | null) => { current = { ...current, requestedRun }; }, setLayer: (requestedLayer: PreviewIntent['requestedLayer']) => { current = { ...current, requestedLayer }; }, current: () => current,
     setCenter(next: typeof center) { center = next; },
     setGlobe(next: boolean) { globe = next; }
   };
@@ -332,6 +332,32 @@ describe('forecast session', () => {
     expect(test.session.autoNext(Date.parse('2026-10-31T12:00:00Z'))).toBeNull();
     test.session.refuseNext('icon-ch1', shown);
     expect(test.session.autoNext(Date.parse('2026-10-31T06:00:00Z'))).toBeNull();
+  });
+
+  it('passes active map field to autoNext so Visibility advertises GFS instead of HRDPS past RRFS horizon', async () => {
+    const test = harness();
+    const rrfsBuild = build('20261030T000000Z-00000000-0000-4000-8000-000000000001');
+    (rrfsBuild.manifest as { model: string }).model = 'rrfs';
+    test.latest.mockResolvedValueOnce(rrfsBuild);
+    await test.session.load('rrfs');
+    const row = (model: string, latest: string) => ({ model, available: true, cycle: '2026-10-30T00:00:00Z',
+      freshness: { earliestValidTime: '2026-10-30T00:00:00Z', latestValidTime: latest } });
+    test.catalog.mockResolvedValue([
+      row('rrfs', '2026-11-01T00:00:00Z'),
+      row('hrdps', '2026-11-01T06:00:00Z'),
+      row('gfs', '2026-11-04T00:00:00Z')
+    ] as never);
+    test.setCenter({ lat: 47.5, lon: -121.0 });
+    await test.session.checkNewRun();
+    const pastRrfs = Date.parse('2026-11-01T03:00:00Z');
+    // Lift (requestedLayer: null) advances from RRFS to finer HRDPS.
+    expect(test.session.autoNext(pastRrfs)).toBe('hrdps');
+    // Visibility advances from RRFS to GFS, skipping HRDPS which lacks visibility.
+    test.setLayer('visibility');
+    expect(test.session.autoNext(pastRrfs)).toBe('gfs');
+    // Switching back to Lift restores HRDPS.
+    test.setLayer(null);
+    expect(test.session.autoNext(pastRrfs)).toBe('hrdps');
   });
 
   it('notices a newer cycle of the pinned model without reloading, throttles the check and adopts it on update', async () => {

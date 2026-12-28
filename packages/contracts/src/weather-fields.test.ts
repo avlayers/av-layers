@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PRODUCTS } from '@av/contracts/models';
+import { VISIBILITY_MODELS } from '@av/contracts/model-options';
 import { createWholeDomainDescriptors, descriptorSchema, manifestV5Schema,
   projectClientManifest, weatherFieldDefinition, weatherFieldDefinitionSchema, WEATHER_LAYER_IDS, acceptDirectScalar, DIRECT_SCALAR_BOUNDARY } from './index.js';
 import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
@@ -12,7 +13,10 @@ describe('weather field definitions', () => {
       for (const layer of WEATHER_LAYER_IDS) {
         const definition = weatherFieldDefinition(product.modelId, layer);
         if (!product.layers.includes(layer)) {
-          expect(definition).toBeUndefined();
+          // WRF models carry a dual-read visibility definition before models.json enables the layer.
+          const wrfDualReadVisibility = layer === 'visibility' && product.upstream.protocol === 'wrf-zarr-v3';
+          if (wrfDualReadVisibility) expect(weatherFieldDefinitionSchema.parse(definition)).toEqual(definition);
+          else expect(definition).toBeUndefined();
           expect(descriptors.layers[layer]).toBeUndefined();
           continue;
         }
@@ -35,6 +39,14 @@ describe('weather field definitions', () => {
     expect(wrfLow?.kind === 'cloud-cover' ? wrfLow.algorithmId : undefined).toBe(contract.lowCloudDefinition);
     expect(weatherFieldDefinition('wrf-va-1km', 'cape-jkg')).toEqual(wrfCape);
     expect(weatherFieldDefinition('wrf-va-1km', 'cloud-cover-low')).toEqual(wrfLow);
+    const wrfVis = weatherFieldDefinition('av-wrf', 'visibility');
+    expect(wrfVis).toEqual({
+      version: 1, id: 'av-wrf-visibility-m-v1', kind: 'visibility',
+      sourceParameter: contract.fields.find(f => f.name === 'visibility_m')!.name, instantaneous: true
+    });
+    expect(weatherFieldDefinition('wrf-va-1km', 'visibility')).toEqual(wrfVis);
+    expect(weatherFieldDefinition('wrf-nz-alps-1p5km', 'visibility')).toEqual(wrfVis);
+    expect(VISIBILITY_MODELS).toEqual(['gfs', 'rrfs']);
   });
 
   it('rejects negative gusts, preserves calm and keeps missing inputs distinct', () => {

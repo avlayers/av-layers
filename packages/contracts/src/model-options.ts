@@ -135,3 +135,5 @@ export const MODEL_OPTIONS = [
 ] as const;
 /** Models whose map-data storms can reach `PRECIP_LIGHTNING` (a `lightningThreat` source). */
 export const LIGHTNING_MODELS: readonly string[] = ["rrfs"];
+/** Models that publish the `visibility` layer. */
+export const VISIBILITY_MODELS: readonly string[] = ["gfs","rrfs"];
