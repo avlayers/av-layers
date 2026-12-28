@@ -1,5 +1,6 @@
+import { frameChunkPath, framePath } from '@av/contracts/paths';
 import { normalizeLon, prepareGridGeometry, withinGeographicBounds } from '@av/contracts/geometry';
-import { frameRoot } from './client-wind-descriptor.ts';
+import { runRoot } from './client-wind-descriptor.ts';
 import { validFineCell } from './client-wind-sampling.ts';
 import { planPreparedSample } from '@av/contracts/sample-reduction';
 import { fineTerrainSlots, sampleFineTerrain } from '@av/forecast/sampler';
@@ -180,7 +181,7 @@ export class PointTerrainCache {
     const signal = callerSignal ? AbortSignal.any([callerSignal, deadlineController.signal]) : deadlineController.signal;
 
     try {
-      const root = frameRoot(baseUrl, build.manifest, firstFrame);
+      const root = framePath(runRoot(baseUrl, build), firstFrame);
       let descriptor = this.descriptors.get(build.manifest.buildId);
       if (!descriptor) {
         descriptor = await coalescedFetch(
@@ -224,7 +225,7 @@ export class PointTerrainCache {
               this.inFlightTiles,
               tileKey,
               async sharedSignal => {
-                const bytes = await readBoundedBytes(fetchImpl, `${root}/fine/${slot}`, 'application/octet-stream', chunkBytes, sharedSignal);
+                const bytes = await readBoundedBytes(fetchImpl, frameChunkPath(root, 'fine', slot), 'application/octet-stream', chunkBytes, sharedSignal);
                 if (bytes === 'unavailable') return 'unavailable';
                 return lruSet(this.tiles, tileKey, createFineCompanionView(bytes, chunkBytes, planar), MAX_CACHED_FINE_TILES);
               },

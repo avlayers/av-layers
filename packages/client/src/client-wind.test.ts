@@ -143,6 +143,31 @@ const sources: WindDataSource[] = [];
 const src = (options?: ConstructorParameters<typeof WindDataSource>[1]) => { const source = new WindDataSource(API, options); sources.push(source); return source; };
 afterEach(() => { for (const source of sources.splice(0)) source.dispose(); vi.useRealTimers(); });
 
+it('shares escaped frame keys under a path prefix and clears only the exact frame and its children', async () => {
+  const pinned = build(), frame = 'h%2F1/2', cache = new WindDataCache();
+  pinned.manifest.buildId = 'id%2F/a';
+  pinned.manifest.frames[0]!.id = frame;
+  const fetchImpl = vi.fn<typeof fetch>(async url => {
+    const path = String(url);
+    if (path.endsWith('/data-layout')) return new Response(null, { status: 404 });
+    if (path.endsWith('/h%252F1%2F2')) return jsonResponse(descriptor(frame));
+    return reply(path.includes('/wind/') ? wind : fine);
+  });
+  const root = `${API}/path/v1/models/gfs/runs/id%252F%2Fa`, descriptorUrl = `${root}/data/h%252F1%2F2`;
+  for (let i = 0; i < 2; i++) {
+    const source = new WindDataSource(`${API}/path//`, { cache, fetchImpl, priority: 'background' });
+    sources.push(source);
+    expect(await source.load({ build: pinned, frame, bounds })).toBe('ready');
+  }
+  expect(fetchImpl.mock.calls.map(([url]) => url).sort()).toEqual([
+    `${root}/data-layout`, descriptorUrl, `${descriptorUrl}/wind/0`, `${descriptorUrl}/fine/0`
+  ].sort());
+  const keys = [descriptorUrl, `${descriptorUrl}/fine/0`, `${descriptorUrl}0/fine/0`, `${root}/data-layout`];
+  for (const key of keys) cache.recordFailure(key);
+  cache.clearFailuresFor(pinned.manifest.buildId, frame);
+  expect(keys.map(key => cache.failureRemaining(key) > 0)).toEqual([false, false, true, true]);
+});
+
 it('reads one shared layout for background frames, never waits on it in the foreground, and falls back when a build has none', async () => {
   const pinned = build(), [first, second] = pinned.manifest.frames.map(item => item.id) as [string, string];
   let layout = true;

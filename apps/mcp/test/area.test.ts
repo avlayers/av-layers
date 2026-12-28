@@ -141,6 +141,21 @@ it('picks the finest level whose padded box fits, a coarser one for a wider circ
   expect(lines).toEqual({ layer: 'bl-convergence', missing: 'too-large' });
 });
 
+it('preserves ordered, escaped frame spans, including explicit singletons', async () => {
+  const pinned = build(), { client, calls } = api(pinned, {}, { series: false });
+  const bounds = [7.95, 46.45, 8.05, 46.55] as const;
+  await readFields(client, pinned, [
+    { layer: 'precip-rate', bounds, frames: ['h010', 'h011'], maxCells: 60 },
+    { layer: 'bl-convergence', bounds, frames: ['h010'], maxCells: 60 }
+  ], 40, signal);
+  const root = `/v1/models/gfs/runs/${pinned.manifest.buildId}`;
+  expect(calls).toEqual([
+    `${root}/data-layout`, `${root}/series`,
+    `${root}/data/h010/pack?spans=field-precip-rate%3A1-1%2Cfield-bl-convergence%3A1-1`,
+    `${root}/data/h011/pack?spans=field-precip-rate%3A1-1`
+  ]);
+});
+
 it('falls back to one frame pack an hour where the series copy is missing, and only on 404 or 400', async () => {
   const pinned = build(), frames = ['h010', 'h011'], bounds = [7.95, 46.45, 8.05, 46.55] as const;
   const missing = api(pinned, {}, { series: false });

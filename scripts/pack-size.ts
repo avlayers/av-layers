@@ -5,6 +5,7 @@
 // Prints one row per model and kind: requests, wire bytes and stored bytes for the run.
 import { execFile } from 'node:child_process';
 import { parseArgs, promisify } from 'node:util';
+import { frameChunkPath, frameLayoutPath, framePath, latestManifestPath, runPath } from '@av/contracts/paths';
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { projectClientManifest } from '@av/contracts/manifest-client';
 import { parseFrameLayout } from '@av/contracts/wind-data';
@@ -46,18 +47,18 @@ const catalog = JSON.parse(new TextDecoder().decode(await body(`${api}/v1/catalo
 const models = args.models?.split(',') ?? catalog.models.map(model => model.model);
 const rows: Array<Record<string, string | number>> = [];
 for (const model of models) {
-  const latest = JSON.parse(new TextDecoder().decode(await body(`${api}/v1/models/${model}/latest?expand=manifest`))) as { manifest: unknown };
+  const latest = JSON.parse(new TextDecoder().decode(await body(api + latestManifestPath(model)))) as { manifest: unknown };
   const { manifest } = projectClientManifest(latest.manifest);
   const native = manifest.surfaces.find(surface => surface.kind === 'native')?.grid, fine = manifest.surfaces.find(surface => surface.kind === 'fine')?.grid;
   if (!native || !fine || !manifest.mapData) { console.error(`${model}: no map data`); continue; }
-  const root = `${api}/v1/models/${model}/runs/${manifest.buildId}`;
-  const layout = parseFrameLayout(await body(`${root}/data-layout`));
+  const root = api + runPath({ model, buildId: manifest.buildId });
+  const layout = parseFrameLayout(await body(frameLayoutPath(root)));
   const tiles = packTiles(layout, { native, fine }, bounds, detail ? { detail: [detail] } : {}), spans = packSpans(tiles);
   const frames = manifest.frames.slice(0, manifest.mapFrameCount ?? manifest.frames.length);
   const picked = sample > 0 && sample < frames.length ? Array.from({ length: sample }, (_, index) => frames[Math.floor((index + 0.5) * frames.length / sample)]!) : frames;
   const started = Date.now();
   const fetched = await pool(picked.flatMap(frame => spans.map(span => ({ frame: frame.id, span }))), 8, async ({ frame, span }) =>
-    ({ kind: span.kind, wire: await wire(`${root}/data/${frame}/${span.kind}/${span.first}${span.last > span.first ? `-${span.last}` : ''}`) }));
+    ({ kind: span.kind, wire: await wire(frameChunkPath(framePath(root, frame), span.kind, span.first, span.last)) }));
   const scale = frames.length / picked.length, seconds = (Date.now() - started) / 1000;
   for (const kind of [...new Set(spans.map(span => span.kind))]) {
     const kindTiles = tiles.filter(tile => tile.kind === kind);

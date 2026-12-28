@@ -1,4 +1,4 @@
-import { framePath, latestManifestPath, runPath } from '@av/contracts/paths';
+import { chunkRange, frameChunkPath, frameLayoutPath, framePackPath, framePath, frameSpan, latestManifestPath, runPath } from '@av/contracts/paths';
 import { boundsOverlap, type GeographicBounds } from '@av/contracts/geometry';
 import { projectClientManifest } from '@av/contracts/manifest-client';
 import { renderedFrames } from '@av/contracts/publication';
@@ -14,7 +14,7 @@ import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { isTerrain } from '../map/dem';
 import { terrariumPixels } from '../map/dem-decode';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
-import { SITE_TILES } from '../sites/site-tiles';
+import { SITE_TILES } from '@av/client/site-version';
 import { airspaceIndexUrl, packAssets, packAssetUrls, terrainUrls, vectorMaxZoom, type PackAsset } from './pack-assets';
 import { DEVICE_HEADER, PACK_CHANNEL } from '../../platform/discovery';
 import { ASSET_CACHE, assetKey, buildCache, buildMissing, fromApi, keptUntil, packAssetsCurrent, packBasemap, PackQuotaError, pointKey, readPacks, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, trimPacks, withdrawn, writeFrame, writeTiles, type Pack, type PackBuild, type PackBuildMissing, type PackStore } from './pack-store';
@@ -127,7 +127,7 @@ export async function loadRun(deps: EstimateDeps, entry: CatalogEntry, signal: A
   }
   const root = `${deps.api}${runPath({ model: entry.model, buildId: manifest.buildId })}`;
   if (!manifest.mapData) return { entry, root, latestUrl, latest, manifest, layout: null };
-  const layoutUrl = `${root}/data-layout`;
+  const layoutUrl = frameLayoutPath(root);
   const storedLayout = cached && manifest.buildId === entry.latestBuildId ? await cached.match(layoutUrl) : undefined;
   if (storedLayout?.ok) {
     try { return { entry, root, latestUrl, latest, manifest, layout: parseFrameLayout(new Uint8Array(await storedLayout.arrayBuffer())) }; }
@@ -199,7 +199,7 @@ export function planRun(run: Run, pack: Pick<Pack, 'bounds' | 'detail' | 'line'>
   return {
     build: { model: run.entry.model, buildId: manifest.buildId, cycle: manifest.cycle, throughMs: Date.parse(shown.at(-1)!.validTime), held: false },
     root, frames, pointFrames: manifest.frames.length, spans: packSpans(tiles), latest: run.latest, latestUrl: run.latestUrl,
-    documents: [`${root}/data-layout`, ...frames.map(frame => framePath(root, frame))],
+    documents: [frameLayoutPath(root), ...frames.map(frame => framePath(root, frame))],
     extras: route.reads,
     omittedRouteBlocks: route.omitted,
     rawBytes: tiles.reduce((sum, tile) => sum + tile.bytes, 0) * frames.length
@@ -284,7 +284,7 @@ async function ask(deps: ApiDeps, url: string, signal: AbortSignal): Promise<Res
 }
 /** What `GET …/series` answers: the frames in the copy's order, and each kind's chunk size and frames a window. */
 interface SeriesLayout { frames: string[]; kinds: Array<{ kind: string; chunkBytes: number; window: number }> }
-const spanPath = (span: PackSpan): string => `${span.kind}/${span.first}${span.last > span.first ? `-${span.last}` : ''}`;
+const packSpan = ({ kind, first, last }: PackSpan) => frameSpan(kind, first, last);
 
 /** Stores every document and chunk of `plan` not yet stored, returning any unresolved required chunk or route-block keys. */
 async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: AbortSignal, step: () => void): Promise<PackBuildMissing | undefined> {
@@ -306,7 +306,7 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
   };
   /** Fetches and stores the chunks `first`…`last`; false when the API has none of them under that URL. */
   const store = async (frame: string, span: PackSpan, lane: AbortSignal): Promise<boolean> => {
-    const response = await ask(deps, `${framePath(plan.root, frame)}/${spanPath(span)}`, lane);
+    const response = await ask(deps, frameChunkPath(framePath(plan.root, frame), span.kind, span.first, span.last), lane);
     if (response.status === 404) { absent = true; return false; }
     if (!response.ok) throw new Error(`${response.status} ${response.url}`);
     const bytes = new Uint8Array(await response.arrayBuffer());
@@ -328,12 +328,12 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
     const items: typeof work = [];
     for (let from = 0; from < spans.length;) {
       let to = from, bytes = 0, query = 0;
-      while (to < spans.length && to - from < PACK_SPANS && (bytes += spanBytes(spans[to]!)) <= PACK_BYTES && (query += spanPath(spans[to]!).length + 1) <= PACK_QUERY) to++;
+      while (to < spans.length && to - from < PACK_SPANS && (bytes += spanBytes(spans[to]!)) <= PACK_BYTES && (query += packSpan(spans[to]!).length + 1) <= PACK_QUERY) to++;
       const batch = spans.slice(from, Math.max(to, from + 1));
       from += batch.length;
       items.push({ steps: weights ? batch.reduce((sum, span) => sum + (weights.get(span) ?? 1), 0) : batch.length, run: async lane => {
         if (packed && batch.length > 1) {
-          const response = await ask(deps, `${framePath(plan.root, frame)}/pack?spans=${batch.map(span => spanPath(span).replace('/', ':')).join()}`, lane);
+          const response = await ask(deps, framePackPath(framePath(plan.root, frame), batch.map(packSpan)), lane);
           if (response.ok) {
             const all = new Uint8Array(await response.arrayBuffer());
             if (all.length !== batch.reduce((sum, span) => sum + spanBytes(span), 0)) throw new Error(`Short pack ${response.url}`);
@@ -396,7 +396,7 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
       }
     }
     for (const { at, steps, runs } of batches) timed.push({ at, steps, run: async lane => {
-      const response = copy ? await ask(deps, `${plan.root}/series/pack?runs=${runs.map(run => `${run.kind}:${run.window}:${spanPath(run).slice(run.kind.length + 1)}`).join()}`, lane) : null;
+      const response = copy ? await ask(deps, `${plan.root}/series/pack?runs=${runs.map(run => `${run.kind}:${run.window}:${chunkRange(run.first, run.last)}`).join()}`, lane) : null;
       if (response?.ok) {
         const all = new Uint8Array(await response.arrayBuffer());
         if (all.length !== runs.reduce((sum, run) => sum + spanBytes(run) * run.frames.length, 0)) throw new Error(`Short series ${response.url}`);
@@ -632,7 +632,7 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
     const frames = plannedFrames(resolved, now()).map(frame => frame.id);
     for (const frame of frames) if (!cachedUrls.has(framePath(root, frame))) return false;
     if (resolved.mapData) {
-      const layoutRes = await cache.match(`${root}/data-layout`);
+      const layoutRes = await cache.match(frameLayoutPath(root));
       if (!layoutRes?.ok) return false;
       if (frames.length) {
         let layout: FrameLayout;

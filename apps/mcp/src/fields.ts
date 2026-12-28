@@ -1,3 +1,4 @@
+import { frameSpan } from '@av/contracts/paths';
 import { ApiError, copyFieldChunk, placeTiles, tileCellsForBounds, validateFieldChunk, type FieldMosaic, type PinnedBuild } from '@av/client';
 import { seriesMatchesBuild } from '@av/client/series';
 import { prepareGridGeometry, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
@@ -216,7 +217,7 @@ export async function readFields(api: LaunchClient, build: PinnedBuild, asks: re
     const tiles = spans.reduce((sum, span) => sum + span.slots.length, 0);
     let body: Uint8Array | null;
     try {
-      body = await metered(() => api.framePack(build, frame, spans.map(({ plan: item, slots }) => `${item.kind}:${item.first + slots[0]!}-${item.first + slots.at(-1)!}`).join(','), tiles * FIELD_CHUNK_BYTES, signal));
+      body = await metered(() => api.framePack(build, frame, spans.map(({ plan: item, slots }) => frameSpan(item.kind, item.first + slots[0]!, item.first + slots.at(-1)!, 'range')), tiles * FIELD_CHUNK_BYTES, signal));
     } catch { return; }
     if (!body) return;
     let at = 0;
