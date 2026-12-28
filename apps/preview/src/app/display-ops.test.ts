@@ -98,3 +98,20 @@ it('does not rewrite root chrome or windgram theme dataset attributes when reque
   expect(writes).toEqual([['wgTheme', 'navy']]);
   controller.abort();
 });
+
+it('forwards effective slate theme and raw opacityTheme to channels while Satellite is active', () => {
+  let cur = { theme: 'stone', satelliteActive: true, liftVisible: true, cloudsVisible: false, ridge: false, xcDistance: false };
+  const updates: unknown[] = [];
+  const ctx = {
+    store: { writer: {}, view: {} }, state: { selectingOverlay: true },
+    live: { channels: [{ update: (v: unknown) => updates.push(v), clear() {}, destroy() {} }] },
+    intent: () => cur
+  } as unknown as PreviewContext;
+  const ops = createDisplayOps(ctx, {} as PreviewOps);
+  ops.syncChannels();
+  expect(updates[0]).toMatchObject({ theme: 'slate', opacityTheme: 'stone', satelliteActive: true });
+  cur = { ...cur, satelliteActive: false };
+  ops.syncChannels();
+  expect(updates[1]).toMatchObject({ theme: 'stone', satelliteActive: false });
+  expect((updates[1] as { opacityTheme?: string }).opacityTheme).toBeUndefined();
+});

@@ -81,7 +81,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     /** Forwards theme, opacity, visibility and units to every map channel. */
     syncChannels() {
       // Glide owns the colour field while it is visible. Leave airspace, sites and the pilot's preferences intact.
-      const raw = ctx.intent(), intent = raw.satelliteActive ? { ...raw, theme: effectiveMapTheme(raw.theme, true) } : raw;
+      const raw = ctx.intent(), intent = raw.satelliteActive ? { ...raw, theme: effectiveMapTheme(raw.theme, true), opacityTheme: raw.theme } : raw;
       // Ridge and XC distance draw in the chosen Field's place, so the Field's channels see it hidden; Cloud cover precludes the Clouds overlay.
       const display = live.glide?.active.peek() ? { ...intent, liftVisible: false, cloudsVisible: false,
         rainVisible: false, isobarsVisible: false, convergenceLinesVisible: false }

@@ -30,6 +30,7 @@ import './route.css';
 import { traceRoute as mark } from '../../platform/trace';
 import { readStored, writeStored } from '../../platform/storage';
 import { distanceM } from '../map/mercator';
+import { effectiveMapTheme } from '../map/basemap';
 import { online } from '../../platform/network';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 
@@ -228,8 +229,9 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const preload = () => void import('./route-export').catch(() => undefined);
   if (typeof requestIdleCallback === 'function') requestIdleCallback(preload, { timeout: 3000 }); else setTimeout(preload, 1500);
 
+  const init = view.intent.value;
   const editor = createRouteEditor({
-    map: host.map, theme: view.intent.value.theme, snap: host.snap,
+    map: host.map, theme: effectiveMapTheme(init.theme, init.satelliteActive), snap: host.snap,
     onPickup: () => { pendingAutoApply = false; },
     onEdit: next => commit(next),
     onPreview: next => { previewPoints.value = next; },
@@ -1016,7 +1018,8 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     }, points, !given, briefing, edits, autoSuggest ?? !given);
     remember(points);
     ctx.live.channels.push(planner);
-    planner.update(ctx.intent());
+    const cur = ctx.intent();
+    planner.update({ ...cur, theme: effectiveMapTheme(cur.theme, cur.satelliteActive) });
     deps.opened(true);
     // Push before seeding or fitBounds, whose changed/moveend callbacks replace the current history entry.
     if (push) ops.writeUrl('push');

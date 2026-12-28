@@ -1,4 +1,4 @@
-import type { ExpressionSpecification, FilterSpecification, GeoJSONSource, Map, MapMouseEvent } from 'maplibre-gl';
+import type { ExpressionSpecification, FilterSpecification, GeoJSONSource, Map, MapEventType, MapMouseEvent } from 'maplibre-gl';
 import type { ChannelView } from '../../channels/channel';
 import { COARSE_MEDIA } from '../../platform/layout';
 import { glyphHtml } from '../../ui/glyphs';
@@ -7,6 +7,7 @@ import { sameDisplayUnits, type DisplayUnits } from '@av/client';
 import { barbGeometry } from '@av/windgram/wind-barb';
 import { windBarbSpeedColor } from '@av/contracts/units';
 import { invMercY, lonNear, mercY } from '../map/mercator';
+import { effectiveMapTheme } from '../map/basemap';
 import { googleMapsLink } from '../point/elsewhere';
 import { cumulativeM, MAX_TURNPOINTS, simplify, unwrapped, type Turnpoint } from '@av/client/route/model';
 import { distanceText } from '../../ui/distance';
@@ -307,11 +308,17 @@ export function createRouteEditor(options: EditorOptions) {
 
   function update(view: ChannelView): void {
     if (!sameDisplayUnits(view.units, units)) { units = view.units; render(); }
-    if (view.theme === theme) return;
-    theme = view.theme;
+    const nextTheme = effectiveMapTheme(view.theme, view.satelliteActive);
+    if (nextTheme === theme) return;
+    theme = nextTheme;
     // The colours live in `install`: a new theme draws the route again.
     if (map.getSource(SOURCE)) { uninstall(); install(); }
   }
+
+  const mapEvents: readonly (readonly [keyof MapEventType, (event: never) => void])[] = [
+    ['contextmenu', context], ['dblclick', double], ['movestart', cancelPress],
+    ['mousemove', hover], ['zoomend', render], ['move', placeBubble], ['click', tap]
+  ];
 
   function destroy(): void {
     destroyed = true;
@@ -320,8 +327,7 @@ export function createRouteEditor(options: EditorOptions) {
     cancelAnimationFrame(frame);
     container.removeEventListener('pointerdown', down, true);
     container.removeEventListener('mousedown', rightPress, true);
-    map.off('contextmenu', context); map.off('dblclick', double); map.off('movestart', cancelPress);
-    map.off('mousemove', hover); map.off('zoomend', render); map.off('move', placeBubble); map.off('click', tap);
+    for (const [event, handler] of mapEvents) map.off(event, handler as never);
     activeBubble?.remove();
     aimer?.remove();
     container.style.cursor = '';
@@ -353,31 +359,34 @@ export function createRouteEditor(options: EditorOptions) {
     const c = colours(theme), finger = matchMedia(COARSE_MEDIA).matches;
     map.addSource(SOURCE, { type: 'geojson', data: features() });
     map.addSource(READING_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: moving() ? [] : reading } });
-    if (!map.hasImage(CHEVRON)) map.addImage(CHEVRON, chevron(c.line), { pixelRatio: 2 });
-    if (!map.hasImage(WIND_ARROW)) map.addImage(WIND_ARROW, windArrow(c.line, c.casing), { pixelRatio: 2 });
-    if (!map.hasImage(START)) map.addImage(START, startMark(), { pixelRatio: 2 });
-    if (!map.hasImage(GOAL)) map.addImage(GOAL, goalMark(), { pixelRatio: 2 });
+    const addImg = (id: string, make: () => ImageData) => { if (!map.hasImage(id)) map.addImage(id, make(), { pixelRatio: 2 }); };
+    addImg(CHEVRON, () => chevron(c.line));
+    addImg(WIND_ARROW, () => windArrow(c.line, c.casing));
+    addImg(START, startMark);
+    addImg(GOAL, goalMark);
     addBarbs();
     const line: FilterSpecification = ['==', ['geometry-type'], 'LineString'], route: FilterSpecification = ['==', ['get', 'kind'], 'route'];
+    const roundLine = { 'line-cap': 'round', 'line-join': 'round' } as const, buttLine = { 'line-cap': 'butt', 'line-join': 'round' } as const;
+    const free = { 'icon-allow-overlap': true, 'icon-ignore-placement': true } as const;
     // Thicker on a phone, to read in sunlight and take a finger.
-    map.addLayer({ id: CASING, type: 'line', source: SOURCE, filter: route, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c.casing, 'line-width': finger ? 9 : 7, 'line-opacity': 0.9 } });
+    map.addLayer({ id: CASING, type: 'line', source: SOURCE, filter: route, layout: roundLine, paint: { 'line-color': c.casing, 'line-width': finger ? 9 : 7, 'line-opacity': 0.9 } });
     faiOverlay?.install(map, themeOption(theme).darkChrome, CASING, points);
-    map.addLayer({ id: LINE, type: 'line', source: SOURCE, filter: route, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c.line, 'line-width': finger ? 4 : 3 } });
+    map.addLayer({ id: LINE, type: 'line', source: SOURCE, filter: route, layout: roundLine, paint: { 'line-color': c.line, 'line-width': finger ? 4 : 3 } });
     // The climb colours solid; no lift and hazards dashed over them, so they read apart without their colour.
     const width = finger ? 4 : 3;
-    map.addLayer({ id: READING, type: 'line', source: READING_SOURCE, filter: ['all', line, ['!', ['get', 'dash']]], layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': ['get', 'colour'], 'line-width': width } });
-    map.addLayer({ id: READING_DASH, type: 'line', source: READING_SOURCE, filter: ['all', line, ['get', 'dash']], layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': ['case', ['has', 'over'], c.hazard, ['get', 'colour']], 'line-width': ['case', ['has', 'over'], width + 2, width], 'line-dasharray': [1.6, 1.1] } });
+    map.addLayer({ id: READING, type: 'line', source: READING_SOURCE, filter: ['all', line, ['!', ['get', 'dash']]], layout: buttLine, paint: { 'line-color': ['get', 'colour'], 'line-width': width } });
+    map.addLayer({ id: READING_DASH, type: 'line', source: READING_SOURCE, filter: ['all', line, ['get', 'dash']], layout: buttLine, paint: { 'line-color': ['case', ['has', 'over'], c.hazard, ['get', 'colour']], 'line-width': ['case', ['has', 'over'], width + 2, width], 'line-dasharray': [1.6, 1.1] } });
     // Beside each leg on the side its length label leaves free, clear of its chevrons and handles.
     map.addLayer({ id: WIND, type: 'symbol', source: READING_SOURCE, filter: ['all', ['==', ['geometry-type'], 'Point'], ['!', ['has', 'barb']]], layout: {
-      'icon-image': WIND_ARROW, 'icon-rotate': ['get', 'toward'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true,
+      ...free, 'icon-image': WIND_ARROW, 'icon-rotate': ['get', 'toward'], 'icon-rotation-alignment': 'map',
       'icon-offset': ['get', 'iconOffset'], 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Regular'], 'text-size': 12,
-      'text-anchor': ['get', 'textAnchor'], 'text-offset': ['get', 'textOffset'], 'text-allow-overlap': true, 'icon-ignore-placement': true, 'text-ignore-placement': true
+      'text-anchor': ['get', 'textAnchor'], 'text-offset': ['get', 'textOffset'], 'text-allow-overlap': true, 'text-ignore-placement': true
     }, paint: { 'text-color': c.line, 'text-halo-color': c.casing, 'text-halo-width': 1.5 } });
     // Barbs at the samples along the line, in the Windgram's speed colours; they thin as they crowd.
     map.addLayer({ id: BARBS, type: 'symbol', source: READING_SOURCE, filter: ['has', 'barb'], layout: {
       'icon-image': ['get', 'barb'], 'icon-rotate': ['get', 'from'], 'icon-rotation-alignment': 'map', 'icon-padding': 4
     } }, WIND);
-    map.addLayer({ id: ARROWS, type: 'symbol', source: SOURCE, filter: route, layout: { 'symbol-placement': 'line', 'symbol-spacing': 110, 'icon-image': CHEVRON, 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-rotation-alignment': 'map' } });
+    map.addLayer({ id: ARROWS, type: 'symbol', source: SOURCE, filter: route, layout: { ...free, 'symbol-placement': 'line', 'symbol-spacing': 110, 'icon-image': CHEVRON, 'icon-rotation-alignment': 'map' } });
     // Each leg's length along it, small and above the line; it gives way where legs crowd.
     map.addLayer({ id: LEG, type: 'symbol', source: SOURCE, filter: ['==', ['get', 'kind'], 'leg'], layout: {
       'symbol-placement': 'line-center', 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': finger ? 12 : 11,
@@ -390,8 +399,8 @@ export function createRouteEditor(options: EditorOptions) {
       'circle-stroke-width': ['case', ['get', 'selected'], 4, 2.5], 'circle-stroke-color': ['case', ['get', 'selected'], SELECTED, c.line]
     } });
     map.addLayer({ id: LABEL, type: 'symbol', source: SOURCE, filter: ['==', ['get', 'kind'], 'tp'], layout: {
-      'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': finger ? 15 : 13, 'text-allow-overlap': true, 'text-ignore-placement': true,
-      'icon-image': ['match', ['get', 'role'], 'start', START, 'goal', GOAL, ''], 'icon-allow-overlap': true, 'icon-ignore-placement': true
+      ...free, 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': finger ? 15 : 13, 'text-allow-overlap': true, 'text-ignore-placement': true,
+      'icon-image': ['match', ['get', 'role'], 'start', START, 'goal', GOAL, '']
     }, paint: { 'text-color': ['case', ['get', 'selected'], '#ffffff', c.fill] } });
     map.addSource(CURSOR_SOURCE, { type: 'geojson', data: cursorFeatures() });
     map.addLayer({ id: CURSOR, type: 'circle', source: CURSOR_SOURCE, paint: { 'circle-radius': 6, 'circle-color': SELECTED, 'circle-stroke-width': 2, 'circle-stroke-color': c.line } });
@@ -543,10 +552,10 @@ export function createRouteEditor(options: EditorOptions) {
   function listen(on: boolean, passive = false): void {
     const win = doc.defaultView;
     if (!win) return;
-    if (!on) { win.removeEventListener('pointermove', move as EventListener); win.removeEventListener('pointerup', up as EventListener); win.removeEventListener('pointercancel', cancelGesture as EventListener); return; }
-    win.addEventListener('pointermove', move as EventListener, { passive });
-    win.addEventListener('pointerup', up as EventListener);
-    win.addEventListener('pointercancel', cancelGesture as EventListener);
+    const op = on ? 'addEventListener' : 'removeEventListener';
+    win[op]('pointermove', move as EventListener, on ? { passive } : undefined);
+    win[op]('pointerup', up as EventListener);
+    win[op]('pointercancel', cancelGesture as EventListener);
   }
 
   function cancelGesture(event: PointerEvent): void {
@@ -620,13 +629,7 @@ export function createRouteEditor(options: EditorOptions) {
   map.dragRotate.disable(); map.touchZoomRotate.disableRotation(); map.touchPitch.disable(); map.keyboard.disableRotation();
   container.addEventListener('pointerdown', down, true);
   container.addEventListener('mousedown', rightPress, true);
-  map.on('contextmenu', context);
-  map.on('dblclick', double);
-  map.on('movestart', cancelPress);
-  map.on('mousemove', hover);
-  map.on('zoomend', render);
-  map.on('move', placeBubble);
-  map.on('click', tap);
+  for (const [event, handler] of mapEvents) map.on(event, handler as never);
   // The route reads north-up and flat; rotation stays off while planning.
   if (map.getBearing() !== 0 || map.getPitch() !== 0) map.easeTo({ bearing: 0, pitch: 0 });
   install();

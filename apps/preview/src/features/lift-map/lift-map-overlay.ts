@@ -255,6 +255,8 @@ export class LiftMapOverlay implements LiftSurface {
   private ramp: Uint8Array | null = null;
   private rampSerial = 0;
   private theme: MapTheme;
+  private opacityTheme: MapTheme;
+  private satelliteActive = false;
   private opacity: number;
   private choices: OpacityChoices | null = null;
   private visible = true;
@@ -271,6 +273,7 @@ export class LiftMapOverlay implements LiftSurface {
 
   constructor(private readonly map: Map, private readonly kinds: readonly NumericMapKind[], private readonly onState: (state: OverlayState) => void, private readonly options: LiftMapOverlayOptions = {}) {
     this.theme = options.theme ?? DEFAULT_THEME;
+    this.opacityTheme = this.theme;
     this.opacity = options.opacity ?? 1;
     this.host = this.flatHost = options.host ?? deckHost(map);
     map.on('terrain', this.terrainChanged);
@@ -375,13 +378,17 @@ export class LiftMapOverlay implements LiftSurface {
   }
 
   update(view: ChannelView): void {
-    this.setTheme(view.theme);
+    const opacityTheme = view.opacityTheme ?? view.theme, sat = Boolean(view.satelliteActive);
     const visible = view.liftVisible && !view.peeking, shownAgain = visible && !this.visible, choices = view.opacityChoices ?? null;
+    const opacityChanged = visible !== this.visible || view.opacity !== this.opacity || choices !== this.choices
+      || opacityTheme !== this.opacityTheme || sat !== this.satelliteActive;
+    this.opacityTheme = opacityTheme; this.satelliteActive = sat;
+    this.setTheme(view.theme);
     if (view.ascentOnly !== this.ascentOnly) {
       this.ascentOnly = view.ascentOnly;
       if (this.family && canHideSink(this.family.layer)) { this.render(); this.options.onPreviewsChanged?.(); }
     }
-    if (visible === this.visible && view.opacity === this.opacity && choices === this.choices) return;
+    if (!opacityChanged) return;
     this.visible = visible; this.choices = choices;
     // Hidden lift keeps the selected frame (it sets the hour other channels show) and warms nothing.
     if (!visible) {
@@ -400,6 +407,7 @@ export class LiftMapOverlay implements LiftSurface {
   setTheme(theme: MapTheme): void {
     if (this.theme === theme || this.disposed) return;
     this.theme = theme;
+    if (!this.satelliteActive) this.opacityTheme = theme;
     this.render();
     if (this.previews.size || this.retained.size) this.options.onPreviewsChanged?.();
   }
@@ -813,7 +821,7 @@ export class LiftMapOverlay implements LiftSurface {
    * opacity; without the pilot's choices (direct `setOpacity`) every layer takes the one value.
    */
   private opacityOf(layer: LayerId): number {
-    return this.choices ? layerOpacity({ theme: this.theme, customLayer: isLiftLayer(layer) ? null : layer, opacityChoices: this.choices }) : this.opacity;
+    return this.choices ? layerOpacity({ theme: this.opacityTheme, customLayer: isLiftLayer(layer) ? null : layer, opacityChoices: this.choices, satelliteActive: this.satelliteActive }) : this.opacity;
   }
 
   private render(): boolean {
