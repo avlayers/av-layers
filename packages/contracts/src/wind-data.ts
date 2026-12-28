@@ -22,6 +22,12 @@ export const WIND_CHUNK_LIMIT = 256 * 1024;
 export const WIND_INDEX_ENTRIES = 512;
 /** One chunk-span request: at most this many tiles of one index page and this many bytes. */
 export const WIND_SPAN_MAX_TILES = 64, WIND_SPAN_MAX_BYTES = 1024 * 1024;
+/** A frame span has inclusive endpoints in a single index page. Series runs use a separate length limit. */
+export function validFrameSpan(first: number, last: number): boolean {
+  return Number.isSafeInteger(first) && Number.isSafeInteger(last) && first >= 0 && last >= first
+    && last - first < WIND_SPAN_MAX_TILES && Math.floor(first / WIND_INDEX_ENTRIES) === Math.floor(last / WIND_INDEX_ENTRIES);
+}
+
 /**
  * Shared frame and series pack limits on spans, response bytes and decoded query value length.
  * The API holds a response's bytes four times over against 16 MiB an isolate, so a pack stays small enough for a dozen at once.

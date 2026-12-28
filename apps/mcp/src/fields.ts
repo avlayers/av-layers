@@ -5,7 +5,7 @@ import { ApiError, copyFieldChunk, placeTiles, tileCellsForBounds, validateField
 import { seriesMatchesFrames, seriesRequest, seriesWindows, type SeriesRun } from '@av/client/series';
 import { prepareGridGeometry, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { STATUS_OUTSIDE, type LayerId } from '@av/contracts/layers';
-import { decodeTileMask, FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, fieldKind, fieldLayout, fieldLevelOffsets, type FrameLayout } from '@av/contracts/wind-data';
+import { decodeTileMask, FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, fieldKind, fieldLayout, fieldLevelOffsets, validFrameSpan, type FrameLayout } from '@av/contracts/wind-data';
 import { untransposeSeriesWindow, type WindSeriesLayout } from '@av/contracts/wind-series';
 import type { LaunchClient } from './upstream.ts';
 
@@ -213,7 +213,7 @@ export async function readFields(api: LaunchClient, build: PinnedBuild, asks: re
       const sorted = [...wanted].sort((a, b) => a - b);
       for (const slot of sorted) {
         const last = spans.at(-1);
-        if (last && last.plan === item && last.slots.at(-1) === slot - 1) last.slots.push(slot);
+        if (last?.plan === item && last.slots.at(-1) === slot - 1 && validFrameSpan(item.first + last.slots[0]!, item.first + slot)) last.slots.push(slot);
         else spans.push({ plan: item, slots: [slot] });
       }
     }

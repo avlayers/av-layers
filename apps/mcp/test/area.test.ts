@@ -70,7 +70,10 @@ function api(pinned: PinnedBuild, weather: Weather, { series = true, failSeries,
     await hold;
     const url = new URL(String(input)), path = url.pathname;
     calls.push(`${path}${url.search}`);
-    const shard = (count: number) => [{ bytes: count * FIELD_CHUNK_BYTES, count }];
+    const shard = (total: number) => Array.from({ length: Math.ceil(total / 512) }, (_, page) => {
+      const count = Math.min(512, total - page * 512);
+      return { bytes: count * FIELD_CHUNK_BYTES, count };
+    });
     if (path.endsWith('/data-layout')) return json({ version: 5, levels: 1, tileSize: 16, fineTileSize: 64, wind: [{ bytes: 1, count: 1 }], fine: [{ bytes: 1, count: 1 }],
       lift: [{ stride: 2, shards: [{ bytes: 1, count: 1 }] }], fields: Object.entries(FIELDS).map(([layer, encoding]) => ({ layer, ...encoding, levels, shards: shard(offsets.at(-1)!) })) });
     if (path.endsWith('/series')) return series ? json({ frames: ids, kinds: Object.keys(FIELDS).map(layer => ({ kind: `field-${layer}`, chunkBytes: FIELD_CHUNK_BYTES, window: 12, chunks: offsets.at(-1)! })) }) : json({ title: 'not-found' }, 404);
@@ -114,6 +117,18 @@ const options = (now = start) => ({ appOrigin: 'https://windmark.app', now: () =
 const ask = (request: Record<string, unknown> = {}) => ({ ...place, date, model: 'gfs' as const, ...request });
 
 afterEach(() => { vi.restoreAllMocks(); });
+
+it('keeps adjacent tiles across an index page in separate spans of one fallback request', async () => {
+  // At 33 tiles per row, tile columns 16 and 17 on row 15 are slots 511 and 512.
+  const pinned = build({ ...native, width: 33 * 64, height: 16 * 64 }, 1);
+  const { client, calls } = api(pinned, {}, { series: false });
+  const [rain] = await readFields(client, pinned, [{
+    layer: 'precip-rate', frames: ['h000'], bounds: [17.8, 37, 17.96, 37.16], native: true, maxCells: 60
+  }], 40, signal);
+  expect(calls.filter(url => url.includes('/pack?')).map(url => new URL(url, 'https://api.test').searchParams.get('spans')))
+    .toEqual(['field-precip-rate:511-511,field-precip-rate:512-512']);
+  expect(rain && 'frames' in rain && rain.frames.has('h000')).toBe(true);
+});
 
 it('reads both fields from three tile-windows a pack and decodes what the API stored', async () => {
   const pinned = build(), { client, calls } = api(pinned, { rain: x => ({ mmh: x / 100 }) });
