@@ -1018,8 +1018,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     }, points, !given, briefing, edits, autoSuggest ?? !given);
     remember(points);
     ctx.live.channels.push(planner);
-    const cur = ctx.intent();
-    planner.update({ ...cur, theme: effectiveMapTheme(cur.theme, cur.satelliteActive) });
+    planner.update(ctx.intent());
     deps.opened(true);
     // Push before seeding or fitBounds, whose changed/moveend callbacks replace the current history entry.
     if (push) ops.writeUrl('push');

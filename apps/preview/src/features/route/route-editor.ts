@@ -92,12 +92,14 @@ export function createRouteEditor(options: EditorOptions) {
     render();
   }
 
+  const setSource = (id: string, data: () => GeoJSON.FeatureCollection) => (map.getSource(id) as GeoJSONSource | undefined)?.setData(data());
+
   /** The profile's scrub position on the line, or null. */
   function setCursor(at: { lat: number; lon: number } | null): void {
     if (cursor === at) return;
     cursor = at;
     // Its own one-point source: scrubbing the profile never re-tiles the route.
-    (map.getSource(CURSOR_SOURCE) as GeoJSONSource | undefined)?.setData(cursorFeatures());
+    setSource(CURSOR_SOURCE, cursorFeatures);
   }
 
   /**
@@ -123,7 +125,7 @@ export function createRouteEditor(options: EditorOptions) {
 
   /** A moving handle hides the reading, which fits the old line; a cancelled drag brings it back. */
   function showReading(on: boolean): void {
-    (map.getSource(READING_SOURCE) as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: on ? reading : [] });
+    setSource(READING_SOURCE, () => ({ type: 'FeatureCollection', features: on ? reading : [] }));
   }
 
   function cursorFeatures(): GeoJSON.FeatureCollection {
@@ -426,8 +428,8 @@ export function createRouteEditor(options: EditorOptions) {
     frame = requestAnimationFrame(() => {
       frame = 0;
       faiOverlay?.update(map, points);
-      if (gesture?.kind === 'drag' && gesture.moved) options.onPreview?.([...points]);
-      (map.getSource(SOURCE) as GeoJSONSource | undefined)?.setData(features());
+      if (moving()) options.onPreview?.([...points]);
+      setSource(SOURCE, features);
       placeBubble();
     });
   }
@@ -469,15 +471,15 @@ export function createRouteEditor(options: EditorOptions) {
   function down(event: PointerEvent): void {
     // The aim and the toolbar are buttons: a press on them is never a handle drag or a long press.
     if (event.target instanceof Node && (aimer?.contains(event.target) || activeBubble?.contains(event.target))) return;
-    lastPointer = event.pointerType;
+    const mouse = (lastPointer = event.pointerType) === 'mouse';
     // A pen barrel's right button sets this again from its mousedown, which follows.
-    if (event.pointerType !== 'mouse') rightDown = null;
+    if (!mouse) rightDown = null;
     if (stopDraw) return;
     if (gesture) { cancel(); return; } // A second finger: the map's pinch wins.
     if (event.button !== 0) return;
-    const at = local(event), hit = hitAt(at.x, at.y, event.pointerType === 'mouse' ? HIT_MOUSE : HIT_TOUCH);
+    const at = local(event), hit = hitAt(at.x, at.y, mouse ? HIT_MOUSE : HIT_TOUCH);
     if (!hit) {
-      if (event.pointerType !== 'mouse') startPress(event, at);
+      if (!mouse) startPress(event, at);
       return;
     }
     event.stopPropagation();
@@ -667,7 +669,7 @@ const SELECTED = '#ffb020';
 function startMark(): ImageData {
   // As big as the goal's flag, nudged right of centre so it sits optically centred.
   const context = iconContext(52);
-  context.fillStyle = '#ffffff'; context.strokeStyle = '#ffffff'; context.lineWidth = 3; context.lineJoin = 'round';
+  context.fillStyle = '#ffffff'; context.strokeStyle = '#ffffff'; context.lineWidth = 3;
   context.beginPath(); context.moveTo(18, 13); context.lineTo(40, 26); context.lineTo(18, 39); context.closePath(); context.fill(); context.stroke();
   return context.getImageData(0, 0, 52, 52);
 }
@@ -682,28 +684,28 @@ function goalMark(): ImageData {
     context.beginPath(); context.moveTo(x0, y0 + wave(col)); context.lineTo(x1, y0 + wave(col + 1));
     context.lineTo(x1, y0 + cell + wave(col + 1)); context.lineTo(x0, y0 + cell + wave(col)); context.closePath();
   };
-  context.lineJoin = 'round';
   for (let row = 0; row < rows; row++) for (let col = 0; col < cols; col++) { quad(col, row); context.fillStyle = (row + col) % 2 ? '#0b1b28' : '#ffffff'; context.fill(); }
   // The banner's edge in white, so its dark squares hold against the dark turnpoint.
   context.beginPath();
   for (let col = 0; col <= cols; col++) context.lineTo(left + col * cell, top + wave(col));
   for (let col = cols; col >= 0; col--) context.lineTo(left + col * cell, top + rows * cell + wave(col));
   context.closePath(); context.strokeStyle = '#ffffff'; context.lineWidth = 1.6; context.stroke();
-  context.lineCap = 'round'; context.lineWidth = 3; context.beginPath(); context.moveTo(13.5, 10); context.lineTo(13.5, 42); context.stroke();
+  context.lineWidth = 3; context.beginPath(); context.moveTo(13.5, 10); context.lineTo(13.5, 42); context.stroke();
   return context.getImageData(0, 0, 52, 52);
 }
 
 /** A `size` square 2D context for a map icon. */
 function iconContext(size: number) {
   const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(size, size) : Object.assign(document.createElement('canvas'), { width: size, height: size });
-  return canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+  const context = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+  context.lineCap = context.lineJoin = 'round';
+  return context;
 }
 
 /** A wind arrow, shaft and head, pointing up (rotated to where the wind blows), drawn at 2× in `colour` on a `halo`. */
 function windArrow(colour: string, halo: string): ImageData {
   const context = iconContext(40);
   const draw = () => { context.beginPath(); context.moveTo(20, 36); context.lineTo(20, 8); context.moveTo(11, 17); context.lineTo(20, 6); context.lineTo(29, 17); context.stroke(); };
-  context.lineCap = 'round'; context.lineJoin = 'round';
   context.lineWidth = 8; context.strokeStyle = halo; draw();
   context.lineWidth = 3.6; context.strokeStyle = colour; draw();
   return context.getImageData(0, 0, 40, 40);
@@ -717,7 +719,6 @@ function barbMark(speedKt: number, south: boolean): ImageData {
   const size = 88, context = iconContext(size), shape = barbGeometry(speedKt, 0, 34, south);
   const paths = [shape.staff, ...shape.flags].filter(Boolean).map(d => new Path2D(d));
   context.translate(size / 2, size / 2);
-  context.lineCap = 'round'; context.lineJoin = 'round';
   const draw = (width: number, colour: string) => {
     context.lineWidth = width; context.strokeStyle = colour; context.fillStyle = colour;
     for (const path of paths) context.stroke(path);
@@ -732,7 +733,7 @@ function barbMark(speedKt: number, south: boolean): ImageData {
 /** The line's direction chevron, drawn at 2× in `colour`. */
 function chevron(colour: string): ImageData {
   const size = 24, context = iconContext(size);
-  context.strokeStyle = colour; context.lineWidth = 3.2; context.lineCap = 'round'; context.lineJoin = 'round';
+  context.strokeStyle = colour; context.lineWidth = 3.2;
   context.beginPath(); context.moveTo(8, 6); context.lineTo(15, 12); context.lineTo(8, 18); context.stroke();
   return context.getImageData(0, 0, size, size);
 }
