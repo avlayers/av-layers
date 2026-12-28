@@ -1264,7 +1264,7 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
       render(
         <GlidePanel
           at={{ name: 'Tiger Mountain', lat: 47.503, lon: -121.983 }}
-          settings={{ ratio: 8.5, speedKmh: 36, extraM: 10, extraSinkMs: 0.5 }}
+          settings={{ ratio: 8.5, speedKmh: 36, extraM: 10, extraSinkMs: 0.5, minArrival: 0 }}
           ground={880}
           mode="Forecast"
           pinned={false}
@@ -1450,7 +1450,7 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     // and forwards to `glidePick`; `Clear arrival` calls `glidePick(null)`; and clicking outside calls `moveLaunch`.
     const glidePick = vi.fn();
     const moveLaunch = vi.fn();
-    const setRatio = vi.fn();
+    const setRatio = vi.fn<(ratio: number) => void>();
     await act(async () => {
       snowglobe3D?.([
         { lat: 47.503, lon: -121.983, name: 'Tiger Mountain' },
@@ -1497,33 +1497,33 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     });
     expect(moveLaunch).toHaveBeenCalledTimes(1);
 
-    // Frame-scoped `SnowglobeGlideState`: a stale or pending 2D snapshot from another hour (`frameId: 'stale-hour'`, `pending: true`)
-    // never leaks stale 2D arrival AGL into the active 3D hour (`frame0.id`).
-    await act(async () => {
-      snowglobe3D?.([
-        { lat: 47.503, lon: -121.983, name: 'Tiger Mountain' },
-        880,
-        { extraM: 10, ratio: 8.5, speedKmh: 36 },
-        'Forecast',
-        { lat: 47.690, lon: -122.240 },
-        {
-          missing: '',
-          flight: {
-            arrival: 420,
-            distance: 28_500,
-            path: [
-              { xy: [-121.983, 47.503], altitude: 890, ground: 880, distance: 0 },
-              { xy: [-122.240, 47.690], altitude: 540, ground: 120, distance: 28_500 }
-            ]
-          }
-        },
-        glidePick,
-        moveLaunch,
-        setRatio,
-        'stale-hour',
-        true
-      ]);
-    });
+    // No local 3D solution. Only a settled, current 2D pin may supply an arrival.
+    vi.spyOn(SnowglobeRenderer.prototype, 'solveGlideTarget').mockReturnValue(null);
+    const flights = vi.spyOn(SnowglobeRenderer.prototype, 'setGlideFlight');
+    const flight = {
+      arrival: 420, distance: 28_500,
+      path: [
+        { xy: [-121.983, 47.503], altitude: 890, ground: 880, distance: 0 },
+        { xy: [-122.240, 47.690], altitude: 540, ground: 120, distance: 28_500 }
+      ]
+    };
+    const pin = async (frame: string, pending = false, missing = '') => {
+      await act(async () => {
+        snowglobe3D?.([
+          { lat: 47.503, lon: -121.983, name: 'Tiger Mountain' },
+          880, { extraM: 10, ratio: setRatio.mock.calls[0]![0], speedKmh: 36 }, 'Forecast',
+          { lat: 47.690, lon: -122.240 }, { missing, flight: missing ? null : flight },
+          glidePick, moveLaunch, setRatio, frame, pending
+        ]);
+      });
+      return flights.mock.calls.at(-1)?.[0];
+    };
+    expect(await pin('stale-hour')).toMatchObject({ arrivalM: null });
+    expect(await pin(frame0.id, true)).toMatchObject({ arrivalM: null });
+    expect(await pin(frame0.id, false, 'No terrain')).toMatchObject({ arrivalM: null, missing: 'No terrain' });
+    expect(await pin(frame0.id)).toMatchObject({ arrivalM: 420 });
+    await act(async () => { store.writer.forecast({ expired: true }); });
+    expect(flights).toHaveBeenLastCalledWith(null);
     expect(host.querySelector('#snowglobe-view')?.textContent ?? '').not.toContain('420 m AGL');
   });
 

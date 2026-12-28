@@ -1,4 +1,5 @@
-import { XC_POLARS, type LayerId, type XcPolarId, type XcShapeMode, type XcWindowMode } from '@av/contracts/layers';
+import type { LayerId } from '@av/contracts/layers';
+import { readXcSettings, type XcSettings } from '../xc/xc-settings';
 import type { PreviewIntent } from '../../stores/app-store';
 import type { SatelliteChoice } from '../navigation/url-state';
 import { RIDGE_BUILD } from '../ridge/ridge-release';
@@ -66,14 +67,11 @@ export const referenceOff = (layer: LayerId | null, windActive = false, numericW
   : layer === null ? null : layer === 'surface-lcl-msl' ? (windActive && numericWind ? null : 'MSL only') : windActive ? null : REFERENCE_OFF;
 
 /** What `av.fields.v1` holds: each Field's dock toggles, the Layers switches, and the Field shown last. */
-export interface StoredFields {
+export interface StoredFields extends Partial<XcSettings> {
   readonly sets: Partial<Record<Field, OverlaySet>>;
   readonly more: MoreSet;
   readonly last: StartField | null;
   readonly satSeason?: SatelliteChoice;
-  readonly xcShape?: XcShapeMode;
-  readonly xcWindow?: XcWindowMode;
-  readonly xcPolar?: XcPolarId;
 }
 
 const isField = (value: unknown): value is Field => typeof value === 'string' && (FIELDS as readonly string[]).includes(value);
@@ -126,17 +124,15 @@ export function parseStoredFields(text: string | null): StoredFields {
     }
     const shownLast = asStartField(last);
     const validSeason = satSeason === 'auto' || satSeason === 'q1' || satSeason === 'q2' || satSeason === 'q3' || satSeason === 'q4' ? satSeason : undefined;
-    const validShape = xcShape === 'open' || xcShape === 'triangle' ? xcShape : undefined;
-    const validWindow = xcWindow === 'hour' || xcWindow === 'day' ? xcWindow : undefined;
-    const validPolar = typeof xcPolar === 'string' && (XC_POLARS as readonly string[]).includes(xcPolar) ? xcPolar as XcPolarId : undefined;
+    const xc = readXcSettings(xcShape, xcWindow, xcPolar);
     return {
       sets: parsed,
       more: flags(more ?? legacyMore(sets, shownLast), DEFAULT_MORE),
       last: shownLast,
       ...(validSeason ? { satSeason: validSeason } : {}),
-      ...(validShape ? { xcShape: validShape } : {}),
-      ...(validWindow ? { xcWindow: validWindow } : {}),
-      ...(validPolar ? { xcPolar: validPolar } : {})
+      ...(xc.xcShape ? { xcShape: xc.xcShape } : {}),
+      ...(xc.xcWindow ? { xcWindow: xc.xcWindow } : {}),
+      ...(xc.xcPolar ? { xcPolar: xc.xcPolar } : {})
     };
   } catch { return empty; }
 }

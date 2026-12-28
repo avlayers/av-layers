@@ -48,6 +48,22 @@ describe('history controller', () => {
     expect(test.push).not.toHaveBeenCalled();
   });
 
+  it('compares the full Glide polar while keeping omitted and invalid settings separate from explicit defaults', () => {
+    const glide = { kind: 'glide', from: { lat: 46, lon: 7 }, to: { lat: 46.1, lon: 7.1 } } as const;
+    const settings = { ratio: 8, speedKmh: 36, extraM: 10, extraSinkMs: 0, minArrival: 0 };
+    const url = previewUrl('/', state);
+    const push = vi.fn();
+    const history = createHistoryController({
+      pathname: () => '/', search: () => url.slice(1), state: () => ({ avView: { ...glide, settings } }), push, replace: vi.fn()
+    }, false);
+    history.write(state, 'push', true, { ...glide, mode: 'Forecast', settings: { ...settings } });
+    expect(push).not.toHaveBeenCalled();
+    history.write(state, 'push', true, glide);
+    history.write(state, 'push', true, { ...glide, settings: { ...settings, minArrival: 20 } });
+    expect(push).toHaveBeenCalledTimes(2);
+    expect(readPreviewView({ avView: { ...glide, settings: { ...settings, speedKmh: NaN } } })).toEqual(glide);
+  });
+
   it('pushes structured view transitions even when the URL is unchanged and deduplicates identical views', () => {
     const url = previewUrl('/', state), search = url.slice(url.indexOf('?'));
     let currentState: unknown = { avView: { kind: 'map' } };

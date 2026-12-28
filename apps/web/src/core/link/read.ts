@@ -19,6 +19,7 @@ import {
 } from '@av/pilot';
 import { clamp } from '@av/sky/math';
 import type { LandName } from '@av/tokens';
+import { GLIDE_DEFAULT_POLAR } from '@av/versions';
 import { placeName } from '../placename.ts';
 import {
   NEW_MAP,
@@ -125,9 +126,8 @@ function routeIn(query: URLSearchParams): LinkedRoute | null {
   );
 }
 function polarIn(query: URLSearchParams): LinkedGlide['polar'] {
-  /* v1 leaves its default polar out of the link. */
-  const numbers = numbersOf(query.get('glidePolar'), 5) ?? [8, 36, 10, 0, 0];
-  const [ratio, speed, startHeight, sink, goalHeight] = numbers as [number, number, number, number, number];
+  const numbers = numbersOf(query.get('glidePolar'), 5) ?? GLIDE_DEFAULT_POLAR;
+  const [ratio, speed, startHeight, sink, goalHeight] = numbers as readonly [number, number, number, number, number];
   return {
     wing: {
       ratio: clamp(ratio, ...WING_RANGES.ratio),
@@ -150,11 +150,11 @@ function glideIn(query: URLSearchParams): LinkedGlide | null {
   );
 }
 /** A link to a view of the map that names no layer has the one of a new map. */
-function layerIn(query: URLSearchParams): LayerId | null {
+function layerIn(query: URLSearchParams, camera: Linked['camera']): LayerId | null {
   if (query.get('field') === '0') return 'call';
   if (query.get('ridge') === '1') return 'ridge';
   const name = query.get('layer');
-  return name === null && cameraIn(query) ? NEW_MAP.layer : layerFrom(name ?? '');
+  return name === null && camera ? NEW_MAP.layer : layerFrom(name ?? '');
 }
 function mapIn(query: URLSearchParams): Linked['map'] {
   const overlays = OVERLAYS.flatMap(id => {
@@ -183,13 +183,14 @@ function limitsIn(query: URLSearchParams): SenderLimits | null {
 
 export function readLink(search: string): Linked {
   const query = new URLSearchParams(search);
+  const camera = cameraIn(query);
   const route = routeIn(query);
   const height = heightIn(query);
   const ref = query.get('ref');
   const above = ref === 'agl' || ref === 'msl' ? ref === 'agl' : null;
   const page = pageFrom(query.get('view'));
   return {
-    camera: cameraIn(query),
+    camera,
     at: msIn(query.get('t')),
     site: placeIn(query.get('site')),
     aloft: heightOf(query.get('aloft')),
@@ -200,7 +201,7 @@ export function readLink(search: string): Linked {
     model: modelIn(query),
     route,
     glide: route ? null : glideIn(query),
-    layer: layerIn(query),
+    layer: layerIn(query, camera),
     theme: query.get('sat') ? 'sat' : landFrom(query.get('theme')),
     map: mapIn(query),
     height,

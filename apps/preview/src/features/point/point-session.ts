@@ -13,7 +13,7 @@ import type { PreviousStarsSource } from '../../app/previous-stars';
 type PointWindgram = typeof import('@av/windgram');
 
 /** What the point card shows; `validMs` is the selected hour, null while values load. */
-export interface PointCardState {
+interface PointCardState {
   readonly values: PointCardValues | null;
   readonly validMs: number | null;
   /** The series failed before any value arrived. */

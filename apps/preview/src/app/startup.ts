@@ -2,8 +2,8 @@ import { browserTimeZone, type UnitPreferences, type UnitSystem } from '@av/clie
 import type { LayerId } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
 import type { PointViewMode, WindgramTheme } from '@av/windgram';
-import { DEFAULT_THEME, parseMapTheme, type MapTheme } from '../themes/registry';
-import { DEFAULT_CHART_THEME, parseChartTheme } from '../themes/windgram';
+import { THEME_STORAGE_KEY, DEFAULT_THEME, parseMapTheme, type MapTheme } from '../themes/registry';
+import { WG_THEME_STORAGE_KEY, DEFAULT_CHART_THEME, parseChartTheme } from '../themes/windgram';
 import type { Site } from '../features/sites/site-catalog';
 import { firstVisitCamera } from '../features/navigation/query-model';
 import { previewQuery } from '../features/navigation/url-state';
@@ -27,6 +27,7 @@ import { localeUnits, mergeUnitPreferences, readSavedUnitPreferences, writeUnitP
 import { firstVisitTime } from '../features/timeline/arrival-hour';
 import { convergenceLayer, DEFAULT_OVERLAYS, FIELDS_STORAGE_KEY, moreIntent, overlayIntent, parseStoredFields, fieldOf, type MoreSet, type OverlaySet, type StoredFields } from '../features/controls/field-overlays';
 import { RIDGE_BUILD } from '../features/ridge/ridge-release';
+import { resolveXcSettings, type XcSettings } from '../features/xc/xc-settings';
 import { satelliteActive } from '../features/map/basemap';
 
 
@@ -60,7 +61,7 @@ interface Preferences {
 
 type PreviewQuery = ReturnType<typeof previewQuery>;
 type ResolvedDisplay = Pick<PreviewIntent, 'units' | 'opacityChoices' | 'theme' | 'windgramTheme' | 'liftVisible' | 'ridge' | 'ridgeHatches'
-  | 'xcDistance' | 'xcShape' | 'xcWindow' | 'xcPolar' | 'cloudsVisible'
+  | 'xcDistance' | keyof XcSettings | 'cloudsVisible'
   | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'terrainWave' | 'airspaceVisible' | 'sitesVisible' | 'satelliteVisible' | 'satelliteActive' | 'satelliteSeason' | 'windStyle' | 'windVisible' | 'windHeight'>;
 
 /** The Field a view opens on: the link's, or on a visit without a view link, the one shown last, drawn as the Layers switches say. */
@@ -117,9 +118,7 @@ export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preference
     liftVisible: query.liftVisible ?? true,
     ridge: query.ridge && RIDGE_BUILD !== '',
     xcDistance: xcActive,
-    xcShape: query.xcShape ?? (query.xcDistance ? 'open' : fields.xcShape ?? 'open'),
-    xcWindow: query.xcWindow ?? (query.xcDistance ? 'hour' : fields.xcWindow ?? 'hour'),
-    xcPolar: query.xcPolar ?? (query.xcDistance ? 'pg-sport' : fields.xcPolar ?? 'pg-sport'),
+    ...resolveXcSettings(query, query.xcDistance ? undefined : fields),
     ...overlayIntent(overlays), ...moreIntent(overlays),
     satelliteActive: satActive,
     satelliteSeason: query.satelliteSeason ?? fields.satSeason ?? 'base',
@@ -171,16 +170,16 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     units() { return readSavedUnitPreferences(storage); },
     defaultUnits: () => localeUnits(language, zone),
     opacityChoices() { return parseOpacityChoices(read('preview-layer-opacity')); },
-    theme() { const value = read('preview-theme'); return parseMapTheme(value); },
-    windgramTheme() { return parseChartTheme(read('preview-windgram-theme')); },
+    theme() { const value = read(THEME_STORAGE_KEY); return parseMapTheme(value); },
+    windgramTheme() { return parseChartTheme(read(WG_THEME_STORAGE_KEY)); },
     pointViewMode() { const value = read('preview-point-view'); return value === '3d' ? '3d' : value === '1d' ? '1d' : null; },
     wind(reference) { return parseWindPreferences(read(WIND_STORAGE_KEY), reference); },
     fields() { return parseStoredFields(read(FIELDS_STORAGE_KEY)); },
     recentSites: () => storedSites('preview-recent-sites'),
     setUnits(units) { writeUnitPreferences(storage, units); },
     setOpacityChoices(choices) { write('preview-layer-opacity', JSON.stringify(choices)); },
-    setTheme(theme) { write('preview-theme', theme); },
-    setWindgramTheme(theme) { write('preview-windgram-theme', theme); },
+    setTheme(theme) { write(THEME_STORAGE_KEY, theme); },
+    setWindgramTheme(theme) { write(WG_THEME_STORAGE_KEY, theme); },
     setPointViewMode(mode) { write('preview-point-view', mode); },
     setRecentSites(sites) { write('preview-recent-sites', JSON.stringify(sites)); },
     clearRecentSites() { remove('preview-recent-sites'); },

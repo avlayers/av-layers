@@ -25,7 +25,6 @@ import {
   xctrackLink as linkBefore,
   xctrackQrText
 } from '../../../preview/src/features/route/route-export';
-import { ROUTE_KEY } from '../../../preview/src/features/route/route-key';
 import { createSavedPlaces } from '../../../preview/src/features/sites/saved-places';
 import { readSavedUnitPreferences, writeUnitPreferences } from '../../../preview/src/platform/units';
 import { reset, S } from '../../src/core/state.ts';
@@ -172,6 +171,6 @@ describe('stored data', () => {
       zoom: expect.closeTo(Math.log2(1.5 * 720), 1)
     });
     expect(readSavedUnitPreferences(store)).toMatchObject({ system: 'imperial' });
-    expect(decodeRoute(own.get(ROUTE_KEY)!)).toHaveLength(2);
+    expect(decodeRoute(own.get('av.route.v1')!)).toHaveLength(2);
   });
 });

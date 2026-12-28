@@ -1,10 +1,12 @@
 import { LAYER_IDS, type LayerId } from '@av/contracts/layers';
 import { WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
-import type { UnitSystem } from '@av/client';
+import type { GeoPoint, UnitSystem } from '@av/client';
+import { GLIDE_DEFAULT_SETTINGS, sameGlideSettings, type GlideMode, type GlideSettings } from '../glide/glide-settings';
 import { appendLinkedUnits, parseLinkedUnits, type LinkedUnits } from '../../platform/units';
 import { finiteParam, queryCamera, queryModel, queryRun } from './query-model';
 import { DEFAULT_THEME, parseMapTheme, type MapTheme } from '../../themes/registry';
 import { isLiftLayer, LIFT, type AltitudeReference } from '../../layers/lift';
+import { readXcSettings, resolveXcSettings, type XcSettings } from '../xc/xc-settings';
 import type { SpeedMode } from '@av/client/route/model';
 
 export type SatelliteTileMode = 'base' | 'q1' | 'q2' | 'q3' | 'q4';
@@ -18,46 +20,28 @@ export function parseSatelliteChoice(raw: string | null | undefined): SatelliteC
 
 type WindStyleParam = 'trails' | 'barbs' | 'hybrid';
 export type PointChartView = 'windgram' | 'sounding' | 'meteogram' | 'models';
-export type GlideUrlMode = 'Forecast' | 'Still air';
-export interface GlideUrlSettings {
-  readonly ratio: number;
-  readonly speedKmh: number;
-  readonly extraM: number;
-  readonly extraSinkMs: number;
-  readonly minArrival: number;
-}
 export interface GlideUrlState {
-  readonly from: { readonly lat: number; readonly lon: number };
-  readonly to?: { readonly lat: number; readonly lon: number } | null;
-  readonly mode?: GlideUrlMode;
-  readonly settings?: GlideUrlSettings;
+  readonly from: GeoPoint & { readonly name?: string };
+  readonly to?: GeoPoint | null;
+  readonly mode?: GlideMode;
+  readonly settings?: GlideSettings;
 }
-
-export const GLIDE_DEFAULT_SETTINGS: GlideUrlSettings = { ratio: 8, speedKmh: 36, extraM: 10, extraSinkMs: 0, minArrival: 0 };
 
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
-function isDefaultGlideSettings(s: GlideUrlSettings): boolean {
-  return s.ratio === GLIDE_DEFAULT_SETTINGS.ratio
-    && s.speedKmh === GLIDE_DEFAULT_SETTINGS.speedKmh
-    && s.extraM === GLIDE_DEFAULT_SETTINGS.extraM
-    && s.extraSinkMs === GLIDE_DEFAULT_SETTINGS.extraSinkMs
-    && s.minArrival === GLIDE_DEFAULT_SETTINGS.minArrival;
-}
-
-function parseGlidePolar(value: string | null): GlideUrlSettings | undefined {
+function parseGlidePolar(value: string | null): GlideSettings | undefined {
   if (!value) return undefined;
   const parts = value.split(',').map(finiteParam);
   if (parts.length !== 5 || parts.some(v => v === null)) return undefined;
   const [ratio, speedKmh, extraM, extraSinkMs, minArrival] = parts as [number, number, number, number, number];
-  const parsed: GlideUrlSettings = {
+  const parsed: GlideSettings = {
     ratio: Math.round(clamp(ratio, 4, 20) * 10) / 10,
     speedKmh: Math.round(clamp(speedKmh, 20, 80)),
     extraM: Math.round(clamp(extraM, 0, 2000)),
     extraSinkMs: Math.round(clamp(extraSinkMs, 0, 5) * 10) / 10,
     minArrival: Math.round(clamp(minArrival, 0, 1000))
   };
-  return isDefaultGlideSettings(parsed) ? undefined : parsed;
+  return sameGlideSettings(parsed, GLIDE_DEFAULT_SETTINGS) ? undefined : parsed;
 }
 
 function parsePointChartView(value: string | null): PointChartView | null {
@@ -110,7 +94,7 @@ export function previewQuery(search: string, offline: boolean) {
   const ribbon = Boolean(site && !view && params.get('ribbon') === '1');
   const glideFrom = !route && !site ? parseSite(params.get('glide')) : null;
   const glideTo = glideFrom ? parseSite(params.get('glideTo')) : null;
-  const glideMode: GlideUrlMode | undefined = glideFrom && params.get('glideMode') === 'still' ? 'Still air' : undefined;
+  const glideMode: GlideMode | undefined = glideFrom && params.get('glideMode') === 'still' ? 'Still air' : undefined;
   const glideSettings = glideFrom ? parseGlidePolar(params.get('glidePolar')) : undefined;
   const glide: GlideUrlState | null = glideFrom
     ? { from: glideFrom, ...(glideTo ? { to: glideTo } : {}), ...(glideMode ? { mode: glideMode } : {}), ...(glideSettings ? { settings: glideSettings } : {}) }
@@ -128,9 +112,7 @@ export function previewQuery(search: string, offline: boolean) {
     ridge: params.get('ridge') === '1',
     ridgeHatches: parseFlag(params.get('hatches')),
     xcDistance: params.get('xc') === '1',
-    xcShape: (['open', 'triangle'] as const).find(v => v === params.get('xcShape')) ?? null,
-    xcWindow: (['hour', 'day'] as const).find(v => v === params.get('xcWin')) ?? null,
-    xcPolar: (['pg-club', 'pg-sport', 'pg-comp', 'hang-glider'] as const).find(v => v === params.get('xcWing')) ?? null,
+    ...readXcSettings(params.get('xcShape'), params.get('xcWin'), params.get('xcWing')),
     cloudsVisible: parseFlag(params.get('clouds')),
     rainVisible: parseFlag(params.get('rain')),
     isobarsVisible: parseFlag(params.get('isobars')),
@@ -169,7 +151,7 @@ export function previewQuery(search: string, offline: boolean) {
   };
 }
 
-export function previewUrl(pathname: string, state: {
+export function previewUrl(pathname: string, state: Partial<XcSettings> & {
   model: string;
   run?: string | null;
   reference: AltitudeReference;
@@ -185,9 +167,6 @@ export function previewUrl(pathname: string, state: {
   ridge?: boolean;
   ridgeHatches?: boolean;
   xcDistance?: boolean;
-  xcShape?: 'open' | 'triangle';
-  xcWindow?: 'hour' | 'day';
-  xcPolar?: 'pg-club' | 'pg-sport' | 'pg-comp' | 'hang-glider';
   cloudsVisible?: boolean;
   rainVisible?: boolean;
   isobarsVisible?: boolean;
@@ -233,9 +212,10 @@ export function previewUrl(pathname: string, state: {
   set('ridge', state.ridge && '1');
   if (state.xcDistance && !state.ridge) {
     set('xc', '1');
-    set('xcShape', state.xcShape ?? 'open');
-    set('xcWin', state.xcWindow ?? 'hour');
-    set('xcWing', state.xcPolar ?? 'pg-sport');
+    const xc = resolveXcSettings(state);
+    set('xcShape', xc.xcShape);
+    set('xcWin', xc.xcWindow);
+    set('xcWing', xc.xcPolar);
   }
   const flags = [['clouds', state.cloudsVisible], ['rain', state.rainVisible], ['isobars', state.isobarsVisible], ['convlines', state.convergenceLinesVisible], ['ascent', state.ascentOnly], ['hatches', state.ridgeHatches], ['wind', state.windVisible]] as const;
   for (const [name, value] of flags) if (value !== undefined) params.set(name, value ? '1' : '0');
@@ -267,7 +247,7 @@ export function previewUrl(pathname: string, state: {
   const activeGlide = !state.route && !activeSite ? state.glide : null;
   if (activeGlide) {
     set('glideMode', activeGlide.mode === 'Still air' && 'still');
-    if (activeGlide.settings && !isDefaultGlideSettings(activeGlide.settings)) {
+    if (activeGlide.settings && !sameGlideSettings(activeGlide.settings, GLIDE_DEFAULT_SETTINGS)) {
       const s = activeGlide.settings;
       set('glidePolar', `${s.ratio},${s.speedKmh},${s.extraM},${s.extraSinkMs},${s.minArrival}`);
     }

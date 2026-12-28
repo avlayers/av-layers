@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { GlidePanel } from './glide-panel';
 import type { footprint, inspectGlide } from './glide-view';
 
-const baseSettings = { ratio: 8, speedKmh: 36, extraM: 10, extraSinkMs: 0.5 };
+const baseSettings = { ratio: 8, speedKmh: 36, extraM: 10, extraSinkMs: 0.5, minArrival: 0 };
 const baseArea = {
   areaM2: 12.4e6,
   limit: 15_000,

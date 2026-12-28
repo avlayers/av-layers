@@ -7,6 +7,7 @@ import { stone, stoneChrome, stoneLift } from './stone';
 export const THEME_PICKER = [stoneChrome, slateChrome, chartChrome, classicChrome] as const;
 export type MapTheme = (typeof THEME_PICKER)[number]['id'];
 export const MAP_THEMES: readonly MapTheme[] = /* @__PURE__ */ THEME_PICKER.map(theme => theme.id);
+export const THEME_STORAGE_KEY = 'preview-theme';
 export const DEFAULT_THEME: MapTheme = THEME_PICKER[0].id;
 
 const LIFT = { stone: stoneLift, slate: slateLift, chart: chartLift, classic: classicLift };

@@ -1,3 +1,4 @@
+import type { XcSettings } from '../features/xc/xc-settings';
 import { RIDGE_BUILD } from '../features/ridge/ridge-release';
 import { packsOpen } from './pack-wiring';
 import { asStartField, CLOUD_COVER_OVERLAY, cloudsPrecluded, convergenceLayer, DEFAULT_OVERLAYS, fieldOf, overlayIntent, overlaysOf, type MoreSet } from '../features/controls/field-overlays';
@@ -96,6 +97,13 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
   };
   /** Stores one Layers switch for every Field; the others keep their stored state, whatever a link shows now. */
   const saveMore = (patch: Partial<MoreSet>): void => { const stored = preferences.fields(); preferences.setFields({ ...stored, more: { ...stored.more, ...patch } }); };
+
+  const setXc = (patch: Partial<XcSettings>): void => {
+    writer.intent(patch);
+    preferences.setFields({ ...preferences.fields(), ...patch });
+    ops.syncChannels();
+    ops.writeUrl('replace');
+  };
 
   /** Routine layer, reference and Layers changes replace the current history entry; only view transitions push. */
   let pairedWindStop: { agl: number; msl: number; groundM: number | null } | null = null;
@@ -232,24 +240,9 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       if (!ctx.intent().ridge && !ctx.intent().xcDistance) state.previousField = fieldOf(chosen());
       showLayer({ xcDistance: true, ridge: false });
     },
-    setXcShape(xcShape) {
-      writer.intent({ xcShape });
-      preferences.setFields({ ...preferences.fields(), xcShape });
-      ops.syncChannels();
-      ops.writeUrl('replace');
-    },
-    setXcWindow(xcWindow) {
-      writer.intent({ xcWindow });
-      preferences.setFields({ ...preferences.fields(), xcWindow });
-      ops.syncChannels();
-      ops.writeUrl('replace');
-    },
-    setXcPolar(xcPolar) {
-      writer.intent({ xcPolar });
-      preferences.setFields({ ...preferences.fields(), xcPolar });
-      ops.syncChannels();
-      ops.writeUrl('replace');
-    },
+    setXcShape: xcShape => setXc({ xcShape }),
+    setXcWindow: xcWindow => setXc({ xcWindow }),
+    setXcPolar: xcPolar => setXc({ xcPolar }),
     hint(text, tone = 'info') {
       if (ops.showHint) { ops.showHint(text, tone); return; }
       writer.notices({ hint: text, hintTone: tone });

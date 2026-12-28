@@ -7,7 +7,8 @@ import type { createForecastSession } from '../features/forecast/forecast-sessio
 import type { createLocationController } from '../features/location/location-controller';
 import type { MapCamera, maplibregl } from '../features/map/map-controller';
 import { createHistoryController } from '../features/navigation/history-controller';
-import type { GlideUrlMode, GlideUrlSettings, GlideUrlState, PointChartView } from '../features/navigation/url-state';
+import type { GlideOpenOptions } from '../features/glide/glide-settings';
+import type { GlideUrlState, PointChartView } from '../features/navigation/url-state';
 import type { LiftSurface } from '../channels/lift-surface';
 import type { SiteCatalog } from '../features/sites/site-catalog';
 import type { SitesChannel } from '../features/sites/sites-layer';
@@ -52,7 +53,7 @@ interface LiveParts {
   locationController: ReturnType<typeof createLocationController> | null;
   route: RouteWiring | null;
   glide?: ReturnType<typeof import('./glide-wiring').createGlideWiring>;
-  openGlide?: (at: GeoPoint & { readonly name?: string }, destination?: GeoPoint, options?: { readonly push?: boolean; readonly mode?: GlideUrlMode; readonly settings?: GlideUrlSettings }) => Promise<void>;
+  openGlide?: (at: GeoPoint & { readonly name?: string }, destination?: GeoPoint, options?: GlideOpenOptions) => Promise<void>;
   clearAside?: () => void;
   /** Starts the terrain fallback timer once the first forecast is requested, or reveals terrain at once when none can load. */
   armTerrain?: (now?: boolean) => void;

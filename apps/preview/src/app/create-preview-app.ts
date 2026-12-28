@@ -57,7 +57,7 @@ import { RIDGE_BUILD, RIDGE_VISIBLE_ZOOM } from '../features/ridge/ridge-release
 import { createVisibleBounds } from '../features/map/visible-bounds';
 import { installMapReticle, reticleParts, visibleCentre, type MapReticle } from '../features/lift-map/map-reticle';
 import { COARSE_MEDIA } from '../platform/layout';
-import type { GlideUrlMode, GlideUrlSettings } from '../features/navigation/url-state';
+import type { GlideOpenOptions } from '../features/glide/glide-settings';
 import { createPointWiring } from './point-wiring';
 import { closeSnowglobe, flushSnowglobeBrowserUrl, resetSnowglobeState, snowglobeOpen } from './snowglobe-state';
 import type { PreviewCommands } from './preview-commands';
@@ -610,7 +610,7 @@ export function createPreviewApp(options: {
     const snap = (at: GeoPoint, zoom: number) => sites?.snap(at, zoom) ?? null;
     let glideRequest = 0;
     let glideLaunch: GeoPoint | null = null;
-    const openGlide = async (at: GeoPoint & { readonly name?: string }, destination?: GeoPoint, glideOptions?: { readonly push?: boolean; readonly mode?: GlideUrlMode; readonly settings?: GlideUrlSettings }) => {
+    const openGlide = async (at: GeoPoint & { readonly name?: string }, destination?: GeoPoint, glideOptions?: GlideOpenOptions) => {
       const id = ++glideRequest;
       if (!live.glide) {
         const session = point.openSession(), shown = point.shownAs(), route = live.route?.encoded();

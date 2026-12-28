@@ -1,7 +1,8 @@
 # `@av/versions`
 
-The versions of the app that a deploy serves, for the switch in the settings of
-v1 and v2.
+The version switch, shared storage keys and link defaults for v1 and v2.
+[Both apps](../../docs/swap.md) read the same keys. Each app owns its value
+validation and migration.
 
 ```ts
 import { loadVersions } from '@av/versions';

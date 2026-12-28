@@ -1,3 +1,4 @@
+import { FIX_KEY } from '@av/versions';
 import type { StorageLike } from '../navigation/stored-view';
 
 /** The pilot's last known position, kept across visits so a tap jumps before the device answers, as map apps do. */
@@ -10,7 +11,6 @@ export interface Fix {
   readonly atMs: number;
 }
 
-const FIX_KEY = 'av.fix.v1';
 /** A stored fix expires after 24 h so stale coordinates do not seed Nearby or warm jumps indefinitely. */
 export const MAX_FIX_AGE_MS = 24 * 60 * 60 * 1000;
 /** A fix this tight lands on screen at the jump zoom; a wider one is a desktop IP fix. */

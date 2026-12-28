@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { clockAt } from '@av/feed';
 import { distance, kmh, xy } from '@av/pilot';
 import { encodeRoute } from '../../../../packages/client/src/route/model.ts';
-import { GLIDE_DEFAULT_SETTINGS, previewQuery, previewUrl } from '../../../preview/src/features/navigation/url-state';
+import { previewQuery, previewUrl } from '../../../preview/src/features/navigation/url-state';
 import { readLink, writeLink } from '../../src/core/link/index.ts';
 import { reset, S } from '../../src/core/state.ts';
 
@@ -40,13 +40,12 @@ describe('a link from v1 in v2', () => {
     });
   });
   it('reads the default wing when v1 omits its polar', () => {
-    const { glide } = v2({ glide: { from: TURNS[0]!, settings: GLIDE_DEFAULT_SETTINGS } });
-    const { ratio, speedKmh, extraSinkMs, extraM, minArrival } = GLIDE_DEFAULT_SETTINGS;
-    expect(glide!.polar).toEqual({
-      wing: { ratio, speed: kmh(speedKmh), sink: extraSinkMs },
-      startHeight: extraM,
-      goalHeight: minArrival
-    });
+    const settings = { ratio: 8, speedKmh: 36, extraM: 10, extraSinkMs: 0, minArrival: 0 };
+    const link = previewUrl('/', { ...view, glide: { from: TURNS[0]!, settings } }).slice(1);
+    expect(link).not.toContain('glidePolar');
+    const polar = { wing: { ratio: 8, speed: kmh(36), sink: 0 }, startHeight: 10, goalHeight: 0 };
+    expect(readLink(link).glide?.polar).toEqual(polar);
+    expect(readLink('?glide=47,11&glidePolar=8,36,10,0,0').glide?.polar).toEqual(polar);
   });
   it('opens the same glide', () => {
     expect(

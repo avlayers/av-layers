@@ -7,13 +7,14 @@ import { distanceText, formatClearance } from '../../ui/distance';
 import type { HourJudgement } from './glide-hours';
 import { sinkMs } from './glide-model';
 import { arrivalColour, arrivalPosition, gradient, heightTicks } from './glide-scale';
-import { lowPoint, profilePoint, type footprint, type inspectGlide, type Launch, type Mode, type Settings, type GlideFlight, type Wind } from './glide-view';
+import type { GlideMode, GlideSettings } from './glide-settings';
+import { lowPoint, profilePoint, type footprint, type inspectGlide, type Launch, type GlideFlight, type Wind } from './glide-view';
 
 interface PanelProps {
   at: Launch;
   ground: number | null;
-  settings: Settings;
-  mode: Mode;
+  settings: GlideSettings;
+  mode: GlideMode;
   judgement?: HourJudgement;
   pinned: boolean;
   wind?: Wind | null;
@@ -21,8 +22,8 @@ interface PanelProps {
   area?: ReturnType<typeof footprint>;
   units: DisplayUnits;
   hit: ReturnType<typeof inspectGlide> | null;
-  onMode(mode: Mode): void;
-  onChange(settings: Settings): void;
+  onMode(mode: GlideMode): void;
+  onChange(settings: GlideSettings): void;
   onRelease(): void;
   onFit(): void;
   on3D?(): void;
@@ -67,7 +68,7 @@ function tool(title: string, id: GlyphId, size: number, onClick: () => void) {
 }
 
 function Inspection({ hit, pinned, onRelease, onRoute, onForecast, units, settings, onProbe, wind, pending }: PanelProps) {
-  const flight = hit?.flight, minArrival = settings.minArrival ?? 0;
+  const flight = hit?.flight, minArrival = settings.minArrival;
   const [fraction, setFraction] = useState<number | null>(null);
   const low = useMemo(() => flight ? lowPoint(flight.path) : undefined, [flight]);
   const plot = useMemo(() => flight && profile(flight, low), [flight, low]);
@@ -127,17 +128,17 @@ function Inspection({ hit, pinned, onRelease, onRoute, onForecast, units, settin
 }
 
 export function GlidePanel(props: PanelProps) {
-  const { settings, mode, at, wind, status, ground, units, area, judgement, onMode, onChange, onFit, on3D, onShare, onClose, onForecast, onRetry, returning, pending, hit } = props, minArrival = settings.minArrival ?? 0;
+  const { settings, mode, at, wind, status, ground, units, area, judgement, onMode, onChange, onFit, on3D, onShare, onClose, onForecast, onRetry, returning, pending, hit } = props, minArrival = settings.minArrival;
   const [adjust, setAdjust] = useState(false);
   const start = ground === null ? null : ground + settings.extraM;
   const alt = (m: number | null) => formatAltitude(m, units);
   const airspeed = speed(settings.speedKmh / 3.6, units);
-  const sliders: readonly [string, keyof Settings, number, number, number, string, ('agl' | 'extra-sink')?][] = [
+  const sliders: readonly [string, keyof GlideSettings, number, number, number, string, ('agl' | 'extra-sink')?][] = [
     ['Min arrival', 'minArrival', 0, 750, 50, alt(minArrival)],
     ['Start AGL', 'extraM', 0, 1500, 10, '+' + alt(settings.extraM), 'agl'],
     ['Glide ratio', 'ratio', 4, 14, 0.5, settings.ratio + ':1'],
     ['Airspeed', 'speedKmh', 20, 60, 1, airspeed],
-    ['Extra sink', 'extraSinkMs', 0, 1.5, 0.1, '+' + formatClimbRate(settings.extraSinkMs ?? 0, units), 'extra-sink']
+    ['Extra sink', 'extraSinkMs', 0, 1.5, 0.1, '+' + formatClimbRate(settings.extraSinkMs, units), 'extra-sink']
   ];
   const noData = status?.startsWith('No ');
   const warning = 'Launch · ' + (judgement?.word ?? 'Unchecked');
@@ -169,7 +170,7 @@ export function GlidePanel(props: PanelProps) {
       {adjust && <>
         {sliders.map(([label, key, min, max, step, value, term]) => (
           <div key={key} class="glide-range"><span>{term ? <TermTip term={term}>{label}</TermTip> : label}</span>
-            <input type="range" min={min} max={max} step={step} value={settings[key] ?? 0} aria-label={label} aria-valuetext={value}
+            <input type="range" min={min} max={max} step={step} value={settings[key]} aria-label={label} aria-valuetext={value}
               onInput={event => onChange({ ...settings, [key]: event.currentTarget.valueAsNumber })} />
             <b>{value}</b>
           </div>

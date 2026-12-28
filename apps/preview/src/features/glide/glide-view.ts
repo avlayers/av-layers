@@ -3,14 +3,21 @@ import { clearanceM, glidePath, moveLoss, sinkMs, type Settings, type solveGlide
 import { arrivalPixel, lowM } from './glide-scale';
 import { lonNear, METRES_PER_DEGREE, mercY, EARTH_RADIUS_M } from '../map/mercator';
 import { sampleWind, type WindField } from './glide-wind';
+import type { GlideMode } from './glide-settings';
 import type { GlideTerrain } from './glide-terrain';
 
-export type Mode = 'Still air' | 'Forecast';
 type Reach = ReturnType<typeof solveGlide>;
 export interface Wind { eastMs: number; northMs: number; field?: WindField; windX?: number; windY?: number }
 type FlightAir = Settings & Pick<Wind, 'windX' | 'windY'> & { field?: WindField };
 export type { Settings };
 export type Launch = GeoPoint & { name?: string };
+
+export type Glide3DPayload = readonly [
+  at: Launch, ground: number | null, cfg: Settings, mode: GlideMode,
+  to: GeoPoint | null, hit: { readonly missing: string; readonly flight: Pick<GlideFlight, 'arrival' | 'distance' | 'path'> | null } | null,
+  pick: (pt: GeoPoint | null) => unknown, moveLaunch: (pt: Launch) => void,
+  setRatio: (ratio: number) => void, frameId?: string | null, pending?: boolean
+];
 
 /** Tally the same cells the map paints. */
 export function footprint(terrain: GlideTerrain, reach: Reach, minArrival = 0) {

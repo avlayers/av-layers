@@ -1,6 +1,8 @@
 import { effect, signal } from '@preact/signals';
 import type { GeoPoint } from '@av/client';
 import type { SpeedSpan, Turnpoint } from '@av/client/route/model';
+import type { Glide3DPayload, Launch } from '../features/glide/glide-view';
+import { GLIDE_DEFAULT_SETTINGS, type GlideMode } from '../features/glide/glide-settings';
 import type { Settings as GlideSettings } from '../features/glide/glide-model';
 import { glideOpen } from './exclusive-panels';
 import { offlineFixture } from './services';
@@ -15,7 +17,7 @@ export interface SnowglobeGlideState {
   readonly startM: number | null;
   readonly ratio: number;
   readonly settings: GlideSettings;
-  readonly mode: 'Forecast' | 'Still air';
+  readonly mode: GlideMode;
   readonly to: GeoPoint | null;
   readonly arrivalM: number | null;
   readonly distanceM: number | null;
@@ -24,7 +26,7 @@ export interface SnowglobeGlideState {
   readonly frameId?: string | null;
   readonly pending?: boolean;
   readonly pick?: (at: GeoPoint | null) => unknown;
-  readonly moveLaunch?: (at: GeoPoint & { readonly name?: string }) => void;
+  readonly moveLaunch?: (at: Launch) => void;
   readonly setRatio?: (ratio: number) => void;
 }
 
@@ -201,7 +203,7 @@ export function withSnowglobeUrl(urlOrPath: string): string {
       if (c.azimuthDeg !== undefined && Number.isFinite(c.azimuthDeg)) u.searchParams.set('3da', String(((Math.round(c.azimuthDeg) % 360) + 360) % 360));
       if (c.elevDeg !== undefined && Number.isFinite(c.elevDeg)) u.searchParams.set('3de', String(Math.round(Math.max(3, Math.min(68, c.elevDeg)))));
       if (c.glide) {
-        u.searchParams.set('3dg', String(c.glideRatio !== undefined && Number.isFinite(c.glideRatio) ? c.glideRatio : 8));
+        u.searchParams.set('3dg', String(c.glideRatio !== undefined && Number.isFinite(c.glideRatio) ? c.glideRatio : GLIDE_DEFAULT_SETTINGS.ratio));
         if (c.glideFromTol) u.searchParams.set('3dtol', '1');
         if (c.glideTo && Number.isFinite(c.glideTo.lat) && Number.isFinite(c.glideTo.lon)) {
           u.searchParams.set('3dt', `${c.glideTo.lat.toFixed(4)},${c.glideTo.lon.toFixed(4)}`);
@@ -261,21 +263,6 @@ effect(() => {
 effect(() => {
   if (!glideOpen.value) { latestGlideSnapshot = null; snowglobeGlide.value = null; }
 });
-
-interface GlideHitLike {
-  readonly missing: string;
-  readonly flight: {
-    readonly arrival: number; readonly distance: number;
-    readonly path: ReadonlyArray<{ readonly xy: readonly number[]; readonly altitude: number; readonly ground: number; readonly distance: number }>;
-  } | null;
-}
-
-type Glide3DPayload = readonly [
-  at: GeoPoint & { readonly name?: string }, ground: number | null, cfg: GlideSettings, mode: 'Forecast' | 'Still air',
-  to: GeoPoint | null, hit: GlideHitLike | null, pick: (pt: GeoPoint | null) => unknown,
-  moveLaunch: (pt: GeoPoint & { readonly name?: string }) => void,
-  setRatio: (ratio: number) => void, frameId?: string | null, pending?: boolean
-];
 
 function handleGlide3D(payload?: Glide3DPayload | null): void {
   if (offlineFixture) return;

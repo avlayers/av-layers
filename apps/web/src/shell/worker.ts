@@ -2,18 +2,13 @@
  * The service worker of the app at `/`, which serves it offline (docs/decisions/0006-service-worker.md). A new version is installed beside the old
  * one. It waits until the page is reloaded, or in an installed app until that is hidden.
  */
+import { PACKS_KEY } from '@av/versions';
+import { localStore, read } from '../core/store/storage.ts';
 import { isOnWifi, isSavingData } from '../core/net.ts';
 import { reloadIfServed } from './reload.ts';
 
 /** Set by v1 if the device stores forecasts. */
-const PACKS = 'av.packs';
-function keepsPacks(): boolean {
-  try {
-    return localStorage.getItem(PACKS) === '1';
-  } catch {
-    return false;
-  }
-}
+const keepsPacks = (): boolean => read(localStore(), PACKS_KEY) === '1';
 /** Installed, or on a device that stores forecasts. Nobody reloads such an app. */
 const isKept = (): boolean => keepsPacks() || !matchMedia('(display-mode: browser)').matches;
 /** The first copy of the app is over 1 MB. */
