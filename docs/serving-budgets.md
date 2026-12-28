@@ -43,13 +43,16 @@ apply across all grids touched by a request.
   `/route-pack` response cache.
 - **Route estimates** ([xc-estimate.ts](../apps/api/src/xc-estimate.ts)):
   `/route-estimate` reads one static `overview-terrain-m` span plus all
-  eligible daylight keyframes (up to 24 per solar day; 0 reads after sunset)
+  eligible daylight keyframes (up to 24 per solar day; 0 map reads after sunset)
   within a `±250 km` window, coalescing same-page shard ranges within 64 KiB
   gaps (`<= 1 MiB` span) at `<= 8` concurrent binary reads per request
   (`2 frames × 2 fields × 2 batches`), a 12 s deadline (`HTTP 503` on
   timeout), and response-cache canonicalization across wing polars,
   minute-rounded departure timestamps, and launch labels (`<= 1 MiB` JSON,
-  `cloudflare-cdn-cache-control: no-store`).
+  `cloudflare-cdn-cache-control: no-store`). A configured airspace feed can
+  warm the Worker cache even after sunset. Its index (512 KiB) and tiles
+  (2 MiB each, four concurrent reads) have separate limits. Failed reads
+  can leave cached estimates with incomplete airspace coverage.
 - **Profile paging** ([point-products.ts](../packages/contracts/src/point-products.ts)):
   JSON responses cap at 1 MiB. [API probes](../scripts/smoke-api.ts) page
   with `maxProfileFrames` for the published level and layer counts.

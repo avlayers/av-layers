@@ -17,6 +17,9 @@ real local forecast, see
 
 ## Request flow
 
+[ROUTES](src/routes.ts) sets each path, limiter and OpenAPI operation.
+[Registration](src/index.ts) installs the limiters before the handlers.
+
 1. `GET /v1/catalog`: list registered models and availability.
 2. `GET /v1/models/:model/latest?expand=manifest`: fetch the current `buildId`,
    manifest and empty `templates` object.

@@ -1,6 +1,7 @@
 # `@av/client`
 
-Forecast client for the [web app](../../apps/preview/README.md) and
+Forecast client for [preview](../../apps/preview/README.md),
+[web](../feed/README.md) and
 [MCP Worker](../../apps/mcp/README.md).
 
 ```ts
@@ -29,8 +30,10 @@ descriptors. [`@av/windgram`](../windgram/README.md) owns point presentation.
 - [`@av/client/wind`](src/client-wind.ts): bounded wind viewport loader for
   Surface, AGL, MSL, and Top-of-lift vectors. Call `dispose()` when its view
   closes.
-- `@av/client/route/*`: the route method shared by the app's planner and the
-  MCP `route` tool, one module a subpath so each caller loads only its part:
+- [`@av/client/xc`](src/client-xc.ts) reads XC fields and requests route
+  estimates. Route loads the wing picker and estimate reader together.
+- `@av/client/route/*` splits the route method by task so a caller loads only
+  the parts it uses.
   [`model`](src/route/model.ts) (samples, arrival times, frame support,
   encoding), [`reading`](src/route/reading.ts) (conditions, the wind triangle,
   crux, verdict), [`hazards`](src/route/hazards.ts) (cells crossed),

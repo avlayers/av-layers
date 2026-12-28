@@ -15,6 +15,8 @@ messages so the API and browser validate with one schema set.
 
 ## Entry points
 
+- [`@av/contracts/paths`](src/paths.ts) builds model, run, frame and history URLs
+  relative to the API origin.
 - [`@av/contracts/publication`](src/publication.ts): v5 manifests, pointers,
   point samples, and v2 provenance indexes.
 - [`@av/contracts/models`](src/products.ts): validated source and build settings.
