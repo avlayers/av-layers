@@ -1785,4 +1785,323 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(lat.land[2]).toBe(0);      // ocean stays non-land
     expect(lat.groundM[3]).toBe(500); // first valid frame (frame 0) preserved
   });
+
+  it('unlocks short 28 km coarse-grid triangles via flyable adjacent cell while keeping storm-eye guard and wrapping peakM (#1672)', () => {
+    const cols = 7, rows = 7, cells = cols * rows, F = 10;
+    const dxM = 28_000, dyM = 28_000;
+    const frames: XcFrameMeta[] = Array.from({ length: F }, (_, i) => {
+      const validMs = Date.UTC(2026, 6, 15, 8 + i);
+      return { id: `f${i}`, validTime: new Date(validMs).toISOString(), validMs };
+    });
+    const lats = Float64Array.from({ length: cells }, (_, i) => 45.0 + (3 - Math.floor(i / cols)) * (dyM / 111_195));
+    const lons = Float64Array.from({ length: cells }, (_, i) => 6.0 + ((i % cols) - 3) * (dxM / (111_195 * Math.cos(45.0 * Math.PI / 180))));
+    const groundM = new Float32Array(cells).fill(800);
+    const crestM = new Float32Array(cells).fill(2600);
+    const covered = new Uint8Array(cells).fill(1);
+    const land = new Uint8Array(cells).fill(1);
+    const climbMps = new Float32Array(F * cells);
+    const ceilingM = new Float32Array(F * cells).fill(2400);
+    const windU = new Float32Array(F * cells);
+    const windV = new Float32Array(F * cells);
+    const hazard = new Uint8Array(F * cells);
+    const unavailable = new Uint8Array(F * cells);
+    const daylight = new Uint8Array(F * cells).fill(1);
+
+    const oCell = 3 * cols + 3, eCell = 3 * cols + 4;
+    crestM[oCell] = 1000;
+    crestM[eCell] = 1000;
+    for (let f = 2; f <= 5; f++) {
+      climbMps[f * cells + oCell] = 1.6;
+      climbMps[f * cells + eCell] = 1.6;
+    }
+    const gfsLat: XcLattice = {
+      model: 'gfs', buildId: 'coarse-28km', localSolarDate: '2026-07-15',
+      columns: cols, rows, dxM, dyM, rowInvDx: computeRowInvDx(cols, rows, lats, lons, dxM),
+      wrapLongitude: false, frames, lats, lons, groundM, crestM, covered, land,
+      ceilingM, climbMps, windU, windV, hazard, unavailable, daylight
+    };
+    const origin = { lat: 45.0, lon: 6.0, groundM: 800 };
+    const origLoc = locateLatticePoint(gfsLat, origin.lat, origin.lon);
+    const allFrames = frames.map((_, i) => i);
+    // Force weak-day triMaxM = 24 km < 28 km cell spacing so zero neighbor centers fit inside triMaxM (picked.length === 0)
+    const weakSolved = solveXcOpenGrid(gfsLat, XC_POLAR_PRESETS['pg-sport'], { allowWindHazard: true });
+    weakSolved.dayPeakOpenM.fill(15_000);
+    const graph = buildCandidateGraph(gfsLat, weakSolved, origin, origLoc, allFrames);
+    expect(graph.triVertexLimit).toBeGreaterThan(1);
+
+    const res = suggestXcRoutes(gfsLat, origin, { polar: 'pg-sport', solved: weakSolved });
+    expect(res.summary.unflyableReason).toBeNull();
+    expect(res.summary.maxFaiTriangleKm + res.summary.maxFlatTriangleKm).toBeGreaterThan(15);
+    expect(res.summary.maxOutAndReturnKm).toBeGreaterThan(15);
+
+    // Storm-eye guard on 28 km GFS: origin has lift, all 8-neighbors hazardous -> MUST NOT generate sub-cell triangles
+    const eyeHaz = new Uint8Array(F * cells).fill(1);
+    const eyeClimb = new Float32Array(F * cells);
+    for (let f = 2; f <= 5; f++) {
+      eyeHaz[f * cells + oCell] = 0;
+      eyeClimb[f * cells + oCell] = 2.0;
+    }
+    const eyeLat: XcLattice = { ...gfsLat, climbMps: eyeClimb, hazard: eyeHaz };
+    const eyeGraph = buildCandidateGraph(eyeLat, weakSolved, origin, origLoc, allFrames);
+    expect(eyeGraph.triVertexLimit).toBe(1);
+    const eyeRes = suggestXcRoutes(eyeLat, origin, { polar: 'pg-sport', solved: weakSolved });
+    expect(eyeRes.routes).toHaveLength(0);
+    expect(eyeRes.summary.unflyableReason).toBe('hazard');
+
+    // peakM wraps longitude across antimeridian when wrapLongitude is true
+    const wCols = 248, wRows = 5, wCells = wCols * wRows;
+    const wLat0 = 80.0, wDxM = (360 / wCols) * 111_195 * Math.cos(wLat0 * Math.PI / 180), wDyM = 28_000;
+    const wLats = Float64Array.from({ length: wCells }, (_, i) => wLat0 + (2 - Math.floor(i / wCols)) * (wDyM / 111_195));
+    const wLons = Float64Array.from({ length: wCells }, (_, i) => -180 + (i % wCols) * (360 / wCols));
+    const wLat: XcLattice = {
+      model: 'gfs', buildId: 'wrap-peak', localSolarDate: '2026-07-15',
+      columns: wCols, rows: wRows, dxM: wDxM, dyM: wDyM, rowInvDx: computeRowInvDx(wCols, wRows, wLats, wLons, wDxM),
+      wrapLongitude: true, frames: frames.slice(0, 4), lats: wLats, lons: wLons,
+      groundM: new Float32Array(wCells).fill(500), crestM: new Float32Array(wCells).fill(700),
+      covered: new Uint8Array(wCells).fill(1), land: new Uint8Array(wCells).fill(1),
+      ceilingM: new Float32Array(4 * wCells).fill(2400), climbMps: new Float32Array(4 * wCells).fill(2.0),
+      windU: new Float32Array(4 * wCells), windV: new Float32Array(4 * wCells),
+      hazard: new Uint8Array(4 * wCells), unavailable: new Uint8Array(4 * wCells),
+      daylight: new Uint8Array(4 * wCells).fill(1)
+    };
+    const wSolved = solveXcOpenGrid(wLat, XC_POLAR_PRESETS['pg-sport'], { allowWindHazard: true });
+    wSolved.dayPeakOpenM.fill(10_000);
+    wSolved.dayPeakOpenM[2 * wCols + (wCols - 1)] = 80_000; // neighbor across antimeridian
+    const wOrig = { lat: wLats[2 * wCols]!, lon: wLons[2 * wCols]!, groundM: 500 };
+    const wGraph = buildCandidateGraph(wLat, wSolved, wOrig, locateLatticePoint(wLat, wOrig.lat, wOrig.lon), [0, 1, 2, 3]);
+    expect(Math.max(...wGraph.vertices.map(v => v.distM))).toBeGreaterThan(45_000);
+  });
+
+  it('allows final-glide entry inside last 12 km of coarse GFS goal cell and keeps trajectories invariant to empty airspace (#1672)', () => {
+    // 1. GFS final-glide entry: 28 km cells, Voronoi boundary at 14 km from goal (> 12 km MAX_FINAL_GLIDE_M)
+    const cols = 5, rows = 3, cells = cols * rows, F = 6;
+    const dxM = 28_000, dyM = 28_000;
+    const frames: XcFrameMeta[] = Array.from({ length: F }, (_, i) => {
+      const validMs = Date.UTC(2026, 6, 15, 10 + i);
+      return { id: `f${i}`, validTime: new Date(validMs).toISOString(), validMs };
+    });
+    const lats = Float64Array.from({ length: cells }, (_, i) => 45.0 + (1 - Math.floor(i / cols)) * (dyM / 111_195));
+    const lons = Float64Array.from({ length: cells }, (_, i) => 6.0 + ((i % cols) - 1) * (dxM / (111_195 * Math.cos(45.0 * Math.PI / 180))));
+    const groundM = new Float32Array(cells).fill(800);
+    const crestM = new Float32Array(cells).fill(1000);
+    const covered = new Uint8Array(cells).fill(1);
+    const land = new Uint8Array(cells).fill(1);
+    const climbMps = new Float32Array(F * cells);
+    const ceilingM = new Float32Array(F * cells).fill(1000);
+    const windU = new Float32Array(F * cells).fill(5.0); // tailwind helps reach goal cleanly
+    const windV = new Float32Array(F * cells);
+    const hazard = new Uint8Array(F * cells);
+    const unavailable = new Uint8Array(F * cells);
+    const daylight = new Uint8Array(F * cells).fill(1);
+    const launchCell = 1 * cols + 1, goalCell = 1 * cols + 2;
+    for (let f = 0; f < F; f++) {
+      climbMps[f * cells + launchCell] = 2.0;
+      ceilingM[f * cells + launchCell] = 2250; // enters dead-air goal cell at +1250 m above crest, arrives at ~+260 m (< 550 m, >= 120 m)
+    }
+    const fgLat: XcLattice = {
+      model: 'gfs', buildId: 'fg-28km', localSolarDate: '2026-07-15',
+      columns: cols, rows, dxM, dyM, rowInvDx: computeRowInvDx(cols, rows, lats, lons, dxM),
+      wrapLongitude: false, frames, lats, lons, groundM, crestM, covered, land,
+      ceilingM, climbMps, windU, windV, hazard, unavailable, daylight
+    };
+    const uTp = { lat: lats[launchCell]!, lon: lons[launchCell]!, groundM: 800 };
+    const vTp = { lat: lats[goalCell]!, lon: lons[goalCell]!, groundM: 800 };
+    const dM = distanceM(uTp, vTp);
+    const fgGraph = {
+      vertices: [
+        { tp: uTp, fx: 1, fy: 1, clipped: false, distM: 0, azDeg: 0, score: 0 },
+        { tp: vTp, fx: 2, fy: 1, clipped: false, distM: dM, azDeg: 90, score: 1 }
+      ],
+      triVertexLimit: 2, oarVertexLimit: 2,
+      pairDistM: Float64Array.of(0, dM, dM, 0),
+      pairUx: Float32Array.of(0, 1, -1, 0),
+      pairUy: Float32Array.of(0, 0, 0, 0)
+    };
+    const fgEval = createChainEvaluator(fgLat, XC_POLAR_PRESETS['pg-sport'], fgGraph, launchCell, 800, [0, 1, 2, 3, 4, 5]);
+    const fgRoute = fgEval.evalChain([0, 1], 0, 'open');
+    expect(fgRoute).not.toBeNull();
+    expect(fgRoute!.cruxClearanceM).toBeLessThan(550);
+    expect(fgRoute!.cruxClearanceM).toBeGreaterThanOrEqual(100);
+
+    // Entering dead-air goal cell with < 550 m clearance while still > 12 km from goal MUST still be rejected
+    const lowCeil = ceilingM.slice();
+    for (let f = 0; f < F; f++) lowCeil[f * cells + launchCell] = 1500;
+    const lowEval = createChainEvaluator({ ...fgLat, ceilingM: lowCeil }, XC_POLAR_PRESETS['pg-sport'], fgGraph, launchCell, 800, [0, 1, 2, 3, 4, 5]);
+    expect(lowEval.evalChain([0, 1], 0, 'open')).toBeNull();
+
+    // 2. Empty airspace index (500 m substeps) must produce identical trajectory to no airspace (2500 m substeps)
+    const base = makeSyntheticLattice({ columns: 16, rows: 16, climbMps: 2.4, ceilingM: 2800, windU: 1.5, windV: 0 });
+    const bCells = base.columns * base.rows;
+    const bOrig = { lat: base.lats[8 * 16 + 8]!, lon: base.lons[8 * 16 + 8]!, groundM: 600 };
+    const bLoc = locateLatticePoint(base, bOrig.lat, bOrig.lon);
+    // Lower launch ceiling so glider climbs mid-leg and exercises the scaled 90 s climb budget across substeps
+    for (let f = 0; f < base.frames.length; f++) base.ceilingM[f * bCells + bLoc.cell] = 1500;
+    const emptyAir = { ...base, airspace: { maxAltitudeM: () => Infinity } };
+    const bSolved = solveXcOpenGrid(base, XC_POLAR_PRESETS['hang-glider'], { allowWindHazard: true });
+    const bFrames = base.frames.map((_, i) => i);
+    const bGraph = buildCandidateGraph(base, bSolved, bOrig, bLoc, bFrames);
+    const evNoAir = createChainEvaluator(base, XC_POLAR_PRESETS['hang-glider'], bGraph, bLoc.cell, 600, bFrames);
+    const evEmptyAir = createChainEvaluator(emptyAir, XC_POLAR_PRESETS['hang-glider'], bGraph, bLoc.cell, 600, bFrames);
+    let compared = 0;
+    for (let v = 1; v < Math.min(12, bGraph.vertices.length); v++) {
+      const r1 = evNoAir.evalChain([0, v], 0, 'open');
+      const r2 = evEmptyAir.evalChain([0, v], 0, 'open');
+      if (r1) {
+        compared++;
+        expect(r2).toEqual(r1);
+      }
+    }
+    expect(compared).toBeGreaterThan(3);
+  });
+
+  it('diagnoses coastal/combined/wrapped ring hazards, finds dogleg open routes, and extrapolates wingFromSpeedKmh > 50 km/h (#1672)', () => {
+    // 1. Coastal hazard diagnosis (only land && covered neighbors counted) + combined rHaz + rUnav >= 60%
+    const cols = 7, rows = 7, cells = cols * rows, F = 8;
+    const dxM = 22_000, dyM = 22_000;
+    const frames: XcFrameMeta[] = Array.from({ length: F }, (_, i) => {
+      const validMs = Date.UTC(2026, 6, 15, 9 + i);
+      return { id: `f${i}`, validTime: new Date(validMs).toISOString(), validMs };
+    });
+    const lats = Float64Array.from({ length: cells }, (_, i) => 45.0 + (3 - Math.floor(i / cols)) * (dyM / 111_195));
+    const lons = Float64Array.from({ length: cells }, (_, i) => 6.0 + ((i % cols) - 3) * (dxM / (111_195 * Math.cos(45.0 * Math.PI / 180))));
+    const land = new Uint8Array(cells).fill(1);
+    for (let r = 0; r < rows; r++) for (let c = 0; c < 3; c++) land[r * cols + c] = 0; // western 50% ocean
+    const oCell = 3 * cols + 3;
+    const climbMps = new Float32Array(F * cells);
+    for (let f = 2; f <= 5; f++) climbMps[f * cells + oCell] = 2.0; // origin flyable, neighbors blocked
+    const coastalBase: XcLattice = {
+      model: 'gfs', buildId: 'coast-diag', localSolarDate: '2026-07-15',
+      columns: cols, rows, dxM, dyM, rowInvDx: computeRowInvDx(cols, rows, lats, lons, dxM),
+      wrapLongitude: false, frames, lats, lons,
+      groundM: new Float32Array(cells).fill(500), crestM: new Float32Array(cells).fill(700),
+      covered: new Uint8Array(cells).fill(1), land,
+      ceilingM: new Float32Array(F * cells).fill(2200), climbMps,
+      windU: new Float32Array(F * cells), windV: new Float32Array(F * cells),
+      hazard: new Uint8Array(F * cells), unavailable: new Uint8Array(F * cells),
+      daylight: new Uint8Array(F * cells).fill(1)
+    };
+    const coastHaz = new Uint8Array(F * cells);
+    for (let f = 0; f < F; f++) {
+      for (let r = 1; r <= 5; r++) for (let c = 3; c <= 5; c++) {
+        const idx = r * cols + c;
+        if (idx !== oCell) coastHaz[f * cells + idx] = 1; // 14/14 land neighbors hazardous, but 14/24 = 58.3% < 60% of all cells
+      }
+    }
+    const coastRes = suggestXcRoutes({ ...coastalBase, hazard: coastHaz }, { lat: 45.0, lon: 6.0, groundM: 500 });
+    expect(coastRes.routes).toHaveLength(0);
+    expect(coastRes.summary.unflyableReason).toBe('hazard');
+
+    // Combined rHaz (6/14 = 43%) + rUnav (5/14 = 36%) = 79% >= 60% -> 'hazard'
+    const mixHaz = new Uint8Array(F * cells), mixUnav = new Uint8Array(F * cells);
+    let landSeen = 0;
+    for (let r = 1; r <= 5; r++) for (let c = 3; c <= 5; c++) {
+      const idx = r * cols + c;
+      if (idx === oCell) continue;
+      for (let f = 0; f < F; f++) {
+        if (landSeen < 6) mixHaz[f * cells + idx] = 1;
+        else if (landSeen < 11) mixUnav[f * cells + idx] = 1;
+      }
+      landSeen++;
+    }
+    const mixRes = suggestXcRoutes({ ...coastalBase, hazard: mixHaz, unavailable: mixUnav }, { lat: 45.0, lon: 6.0, groundM: 500 });
+    expect(mixRes.routes).toHaveLength(0);
+    expect(mixRes.summary.unflyableReason).toBe('hazard');
+
+    // Wrapped longitude diagnose(): origin at col 0, east ocean, hazardous land wrapped across antimeridian at cols C-2, C-1
+    const wCols = 10, wRows = 5, wCells = wCols * wRows;
+    const wLats = Float64Array.from({ length: wCells }, (_, i) => 45.0 + (2 - Math.floor(i / wCols)) * 0.2);
+    const wLons = Float64Array.from({ length: wCells }, (_, i) => -180 + (i % wCols) * (360 / wCols));
+    const wLand = new Uint8Array(wCells).fill(1);
+    for (let r = 0; r < wRows; r++) { wLand[r * wCols + 1] = 0; wLand[r * wCols + 2] = 0; } // ocean east of col 0
+    const wHaz = new Uint8Array(F * wCells);
+    for (let f = 0; f < F; f++) {
+      for (let r = 0; r < wRows; r++) {
+        wHaz[f * wCells + r * wCols + (wCols - 1)] = 1;
+        wHaz[f * wCells + r * wCols + (wCols - 2)] = 1;
+      }
+    }
+    const wClimb = new Float32Array(F * wCells);
+    for (let f = 2; f <= 5; f++) wClimb[f * wCells + 2 * wCols] = 2.0;
+    const wDiagLat: XcLattice = {
+      model: 'gfs', buildId: 'wrap-diag', localSolarDate: '2026-07-15',
+      columns: wCols, rows: wRows, dxM: 22_000, dyM: 22_000,
+      rowInvDx: computeRowInvDx(wCols, wRows, wLats, wLons, 22_000),
+      wrapLongitude: true, frames, lats: wLats, lons: wLons,
+      groundM: new Float32Array(wCells).fill(500), crestM: new Float32Array(wCells).fill(700),
+      covered: new Uint8Array(wCells).fill(1), land: wLand,
+      ceilingM: new Float32Array(F * wCells).fill(2200), climbMps: wClimb,
+      windU: new Float32Array(F * wCells), windV: new Float32Array(F * wCells),
+      hazard: wHaz, unavailable: new Uint8Array(F * wCells),
+      daylight: new Uint8Array(F * wCells).fill(1)
+    };
+    const wDiagRes = suggestXcRoutes(wDiagLat, { lat: wLats[2 * wCols]!, lon: wLons[2 * wCols]!, groundM: 500 });
+    expect(wDiagRes.routes).toHaveLength(0);
+    expect(wDiagRes.summary.unflyableReason).toBe('hazard');
+
+    // 2. Dogleg 2-leg open route around an obstacle where farD <= best1LegKm * 0.88 but midD + leg2 > best1LegKm
+    const dLat = makeSyntheticLattice({ columns: 25, rows: 25, climbMps: 2.2, ceilingM: 2800, windU: 0, windV: 0 });
+    const dCols = dLat.columns, dRows = dLat.rows, dCells = dCols * dRows;
+    const oR = 12, oC = 12;
+    // Block everything outside two corridors:
+    // (a) North 1-leg corridor up to ~49 km (rows 12..23, col 12) -> old prune threshold 49 * 880 = 43.1 km
+    // (b) Dogleg corridor: (12,12) -> NE mid (17,15) [~25.7 km, ~30°] -> E far (13,21) [~39 km from origin, ~83°, dAz ~53°]
+    //     Total 2-leg distance ~57 km > 49 km, while farD (~39 km) < 49 * 880 (43.1 km)!
+    //     Direct (12,12) -> (13,21) is blocked by a hazard wall at cols 15..17, rows 10..14.
+    dLat.crestM.fill(3200);
+    const openCell = (r: number, c: number) => {
+      if (r >= 0 && r < dRows && c >= 0 && c < dCols) dLat.crestM[r * dCols + c] = 700;
+    };
+    for (let r = oR; r <= 23; r++) { openCell(r, oC); openCell(r, oC - 1); } // ~49 km north 1-leg
+    // Leg 1 of dogleg: (12,12) -> (17,15)
+    for (let t = 0; t <= 10; t++) {
+      const r = Math.round(oR + (17 - oR) * (t / 10)), c = Math.round(oC + (15 - oC) * (t / 10));
+      for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) openCell(r + dr, c + dc);
+    }
+    // Leg 2 of dogleg: (17,15) -> (13,21), capped at col 21 so farD stays < 43 km
+    for (let t = 0; t <= 12; t++) {
+      const r = Math.round(17 + (13 - 17) * (t / 12)), c = Math.round(15 + (21 - 15) * (t / 12));
+      for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) if (c + dc <= 21) openCell(r + dr, c + dc);
+    }
+    // Re-impose hazard wall blocking direct east flight from (12,12) to (13,21)
+    for (let f = 0; f < dLat.frames.length; f++) {
+      for (let r = 10; r <= 14; r++) for (let c = 15; c <= 17; c++) {
+        dLat.hazard[f * dCells + r * dCols + c] = 1;
+      }
+    }
+    const dOrig = { lat: dLat.lats[oR * dCols + oC]!, lon: dLat.lons[oR * dCols + oC]!, groundM: 600 };
+    const dogRes = suggestXcRoutes(dLat, dOrig, { mode: 'open', polar: 'pg-sport' });
+    const bestOpen = dogRes.routes.find(r => r.mode === 'open');
+    expect(bestOpen).toBeDefined();
+    expect(bestOpen!.turnpoints).toHaveLength(3);
+    expect(bestOpen!.distanceKm).toBeGreaterThan(51);
+    // Confirm straight-line distance to `far` is below the old 1-leg prune threshold (49 * 880 = 43.1 km)
+    expect(distanceM(bestOpen!.turnpoints[0]!, bestOpen!.turnpoints[2]!)).toBeLessThan(49 * 880);
+
+    // 3. wingFromSpeedKmh > 50 km/h smooth glideRatio -> trimSinkMps consistency (and Bullet 6b unchanged)
+    const speeds = [50, 52, 55, 60, 65, 70, 75, 85];
+    let prevGr = 0, prevSink = 0, prevEff = 0;
+    for (const spd of speeds) {
+      const w = wingFromSpeedKmh(spd);
+      expect(w.trimSpeedKmh).toBe(spd);
+      expect(w.glideRatio).toBeGreaterThan(prevGr);
+      expect(w.glideRatio).toBeLessThanOrEqual(14.5);
+      if (spd > 50) {
+        expect(w.trimSinkMps).toBeCloseTo((w.trimSpeedKmh / 3.6) / w.glideRatio, 6);
+      }
+      expect(w.trimSinkMps).toBeGreaterThan(prevSink);
+      const eff = effectiveXcAirspeedMps(w, 2.0);
+      expect(eff).toBeGreaterThan(prevEff);
+      prevGr = w.glideRatio;
+      prevSink = w.trimSinkMps;
+      prevEff = eff;
+    }
+    expect(wingFromSpeedKmh(65).glideRatio).toBeGreaterThan(wingFromSpeedKmh(55).glideRatio);
+    expect(wingFromSpeedKmh(75).glideRatio).toBeGreaterThan(wingFromSpeedKmh(65).glideRatio);
+    // Bullet 6b dropped: speed-bar sink formula remains `barFrac^2 * 0.65`
+    const sport = XC_POLAR_PRESETS['pg-sport'];
+    const barFrac = (2.7 - 1.1) / 3.2;
+    const expectedAir = (sport.trimSpeedKmh + (sport.maxSpeedKmh - sport.trimSpeedKmh) * barFrac * 0.65) / 3.6;
+    const expectedSink = sport.trimSinkMps + (sport.maxSpeedSinkMps - sport.trimSinkMps) * barFrac * barFrac * 0.65;
+    expect(effectiveXcAirspeedMps(sport, 2.7)).toBeCloseTo((expectedAir * 2.7) / (2.7 + expectedSink), 6);
+  });
 });

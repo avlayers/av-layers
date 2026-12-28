@@ -73,7 +73,7 @@ export function createChainEvaluator(
 
   const trimAirMps = polar.trimSpeedKmh / 3.6;
   const trimSinkMps = polar.trimSinkMps;
-  const minLegGsMps = polar.id === 'custom' && polar.cruiseCapMps < 8.5 ? 0.9 : 1.8;
+  const minLegGsMps = 1.8;
   let maxWindMps = 0;
   for (let f = 0; f < F; f++) {
     const fOff = f * cells;
@@ -220,7 +220,7 @@ export function createChainEvaluator(
           if (gs <= 0) return stop();
           dtSec = ds / gs;
           if (ceil > altM + 1) {
-            const maxGain = Math.min(ceil - altM, cl * Math.max(90, (ds / Math.max(4, vEff)) * 1.6));
+            const maxGain = Math.min(ceil - altM, cl * Math.max(90 * (ds / spanM), (ds / Math.max(4, vEff)) * 1.6));
             dtSec += maxGain / cl;
             altM += maxGain;
           }
@@ -242,7 +242,7 @@ export function createChainEvaluator(
             climbWeightedSum += cl * dTherm;
           }
         } else {
-          if (!(isGoal && distM - startM <= MAX_FINAL_GLIDE_M) && altM - crest < 550) return stop();
+          if (!(isGoal && distM - (segEndPos - ds) <= MAX_FINAL_GLIDE_M) && altM - crest < 550) return stop();
           const gs = courseGroundSpeedMps(trimAirMps, windU[fc]!, windV[fc]!, ux, uy, minLegGsMps);
           if (gs <= 0) return stop();
           dtSec = ds / gs;
