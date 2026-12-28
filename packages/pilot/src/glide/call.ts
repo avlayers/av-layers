@@ -20,7 +20,8 @@ export function zoneOnWay<Z extends AirZone>({ steps }: Glide, zones: readonly Z
     const before = steps[i]!;
     const isLast = i === steps.length - 2;
     const heights = [isLast ? ground : z, before.z] as const;
-    return { from: before.at, to: at, ground: [ground, ground] as const, heights, metres };
+    const grounds = [Math.min(before.ground, ground), Math.max(before.ground, ground)] as const;
+    return { from: before.at, to: at, ground: grounds, heights, metres };
   });
   const first = (some: readonly Z[]): Entered<Z> | null => {
     for (const piece of pieces) {
