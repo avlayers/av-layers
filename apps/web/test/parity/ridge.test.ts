@@ -36,7 +36,7 @@ function drawnByV1([u, v]: Wind, stable: number) {
   const pixels = renderRidgeTile(10, x, y, () => v1, wind, RAMP, TOP, states);
   return (i: number) => ({ state: states[i], climb: (pixels[i]! / CLIMB_COLOURS) * TOP });
 }
-const inV2 = (i: number, wind: Wind, stability: number): number | null => {
+const inV2 = (i: number, wind: Wind, stability: number): number | null | undefined => {
   const [column, row] = [i % SIDE, Math.floor(i / SIDE)];
   const at = [(x + (column + 0.5) / SIDE) * WIDE, (y + (row + 0.5) / SIDE) * WIDE] as const;
   return climbAt(slopes, ...at, { wind, gust: 5, stability });
