@@ -64,6 +64,10 @@ describe('XC reach layer and picker', () => {
     use(changed({ runs: () => ready([{ ...partialRun, mapUntil: day0Ms + 3 * 24 * 3_600_000 + 12 * 3_600_000 }]) }));
     await settle();
     expect(xcHour()).toBe(3 * 24 + 12);
+    S.requested = { lat: 47, lon: 22.499 };
+    expect(xcHour()).toBe(3 * 24 + 13);
+    S.requested = { lat: 47, lon: 22.5 };
+    expect(xcHour()).toBe(3 * 24 + 12);
     /* Uncovered Day 6 (beyond mapUntil/end) does NOT clamp back to Day 3/5 */
     S.t = 6 * 24 + 10;
     expect(xcHour()).toBe(6 * 24 + 13);

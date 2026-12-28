@@ -15,6 +15,7 @@ export {
   type Reading
 } from './reading.ts';
 export { BESIDE, covers, reaches, type Areas, type Extent, type SavedArea } from './areas.ts';
+export { solarDayIndex, solarDayWindow } from '@av/contracts/xc-solar';
 export { clockAt, dayName, type Clock } from './clock.ts';
 export { hasMissingParts, loadWithRetry } from './retry.ts';
 export { HEIGHT_TILES } from './terrain.ts';

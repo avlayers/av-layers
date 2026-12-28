@@ -6,9 +6,9 @@
  * - Transforms geographic displacements through `getLatticeMetricBasis` for projected and rotated grids (`HRDPS`, `RRFS`, `WRF`).
  */
 import { ddaGridSegment, lonNear } from '@av/contracts/geometry';
+import { solarDayIndex } from '@av/contracts/xc-solar';
 import { getLatticeMetricBasis, type GridMetricBasis, type XcLattice } from './lattice.ts';
 import { effectiveXcAirspeedMps, wingFromSpeedKmh, type XcWingPolar } from './polar.ts';
-import { solarDayIndex } from './solar-day.ts';
 
 const RAD = Math.PI / 180;
 export const DIRS = 16;

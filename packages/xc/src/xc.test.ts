@@ -9,7 +9,7 @@ import { buildCandidateGraph } from './candidate-graph.ts';
 import { createChainEvaluator } from './leg-evaluator.ts';
 import {
   airspaceTilesAround, airspaceTilesForBox, buildMapDataXcLattice, computeRowInvDx, createXcAirspaceIndex, decodeAirspaceMvtTile,
-  getLatticeMetricBasis, locateLatticePoint, selectSolarDayFrames, xcHazardInputs,
+  getLatticeMetricBasis, locateLatticePoint, selectSolarDayFrames, solarDayIndex, xcHazardInputs,
   DIRS, solveXcGrid, solveXcOpenGrid, suggestXcRoutes, wingFromSpeedKmh, XC_POLAR_PRESETS, XC_SEVERE_ROUTE, XC_SEVERE_STORM,
   type DecodedAirspaceTile, type MapDataChunkProvider, type XcFrameMeta, type XcLattice
 } from './index.ts';
@@ -198,6 +198,24 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const solved = solveXcGrid(global, XC_POLAR_PRESETS['pg-sport']);
     // Column 0 (-180°) flying west (`windU = -4`) wraps into column 35 (+170°) without domain clipping!
     expect(solved.dayPeakOpenM[8 * 36]!).toBeGreaterThan(40_000);
+  });
+
+  it('clamps only within half a frame step and keeps an exact fractional longitude across year end', () => {
+    const start = Date.parse('2026-12-31T15:43:12Z');
+    const frames = Array.from({ length: 26 }, (_, i) => {
+      const validMs = start + (i - 1) * 3_600_000;
+      return { id: String(i), validMs, validTime: new Date(validMs).toISOString() };
+    });
+    const select = (ms: number) => selectSolarDayFrames(frames, 169.2, ms);
+    expect(solarDayIndex(169.2, start)).toBe(20819);
+    expect(select(start - 1)).toEqual({ date: '2026-12-31', frames: frames.slice(0, 1), outOfHorizon: false });
+    expect(select(start)).toEqual({ date: '2027-01-01', frames: frames.slice(1, 25), outOfHorizon: false });
+    expect(select(start + 1)).toEqual(select(start));
+    expect(select(start - 5_400_000).frames).toEqual(frames.slice(0, 1));
+    expect(select(start - 5_400_001).outOfHorizon).toBe(true);
+    expect(select(start + 88_200_000).frames).toEqual(frames.slice(-1));
+    expect(select(start + 88_200_001).outOfHorizon).toBe(true);
+    expect(selectSolarDayFrames([], 169.2, start)).toEqual({ date: '2027-01-01', frames: [], outOfHorizon: true });
   });
 
   it('keeps New Zealand afternoon frames across 03:00 UTC in one unbroken local solar day', () => {

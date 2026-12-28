@@ -11,12 +11,11 @@ import {
   XC_FRAME_UNAVAILABLE,
   type XcTile
 } from '@av/contracts/xc-file';
-import { clamp, DAY_MS, HOUR_MS } from '@av/sky/math';
+import { solarDayWindow } from '@av/contracts/xc-solar';
+import { clamp, HOUR_MS } from '@av/sky/math';
 import type { XcOptions } from '../../feed.ts';
 
 const XC_MIN_KM = 10;
-/** 03:00 local solar day rollover, matching `packages/xc/src/solar-day.ts`. */
-const SOLAR_ROLLOVER_MS = 3 * HOUR_MS;
 
 interface SolarDay {
   readonly active: Int32Array;
@@ -60,14 +59,6 @@ export function prepareTile(tile: XcTile, build: PinnedBuild, lease: Preparation
   };
 }
 
-/** 03:00 local solar day window `[startMs, endMs)` for `lonDeg` at `refMs`. */
-function localSolarDayWindow(lonDeg: number, refMs: number): readonly [number, number] {
-  const offsetMs = (lonDeg / 15) * HOUR_MS;
-  const day = Math.floor((refMs + offsetMs - SOLAR_ROLLOVER_MS) / DAY_MS);
-  const startMs = day * DAY_MS - offsetMs + SOLAR_ROLLOVER_MS;
-  return [startMs, startMs + DAY_MS];
-}
-
 function hasFrameInWindow(times: Float64Array, startMs: number, endMs: number): boolean {
   for (let f = 0; f < times.length; f++) {
     const ms = times[f]!;
@@ -85,14 +76,14 @@ function solarDayIndices(prep: PreparedTile, lonDeg: number, refMs: number): Sol
   const zone = Math.round(lonDeg / 15);
   let day = prep.dayByZone.get(zone);
   if (!day) {
-    const [startMs, endMs] = localSolarDayWindow(zone * 15, refMs);
+    const { startMs, noonMs, endMs } = solarDayWindow(zone * 15, refMs);
     const list: number[] = [];
     for (let a = 0; a < prep.frameValidMs.length; a++) {
       const ms = prep.frameValidMs[a]!;
       if (ms >= startMs && ms < endMs) list.push(a);
     }
     /* Require coverage at/after solar midday (12:00+) so pre-dawn or morning-only truncated horizons hatch as no-data even on global tiles while polar night stays valid. */
-    const covered = hasFrameInWindow(prep.allFrameValidMs, startMs + 9 * HOUR_MS, endMs);
+    const covered = hasFrameInWindow(prep.allFrameValidMs, noonMs, endMs);
     day = { active: Int32Array.from(list), covered };
     prep.dayByZone.set(zone, day);
   }

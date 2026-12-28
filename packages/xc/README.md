@@ -9,7 +9,7 @@ import { buildMapDataXcLattice, solveXcGrid, suggestXcRoutes } from '@av/xc';
 ## Modules
 
 - [polar.ts](src/polar.ts): wing polars (`pg-club`, `pg-sport`, `pg-comp`, `hang-glider`), MacCready inter-thermal airspeed, and crosswind-compensated ground speed.
-- [solar-day.ts](src/solar-day.ts): 03:00 local solar day framing (`localSolarDayWindow`, `solarDayIndex`, `selectSolarDayFrames`).
+- [solar-day.ts](src/solar-day.ts): selects frames within the [XC solar day](../contracts/src/xc-solar.ts) and the forecast horizon.
 - [lattice.ts](src/lattice.ts): `XcLattice` construction from `map-data` pyramids (`buildMapDataXcLattice`) and shared `evaluateXcCellHour` meteorology.
 - [grid-solver.ts](src/grid-solver.ts) computes open reach with `solveXcOpenGrid` after applying airspace limits.
 - [triangle-field.ts](src/triangle-field.ts) adds closed triangles to that pass in `solveXcGrid`. Both fields share the prepared lattice.
