@@ -46,23 +46,25 @@ const GLYPH_HALO_32 = 0xb92a170f, GLYPH_CORE_32 = 0xf2ffffff;
 
 interface PreparedTile {
   readonly tile: XcTile;
-  readonly frameToActive: ReadonlyMap<string, number>;
-  readonly frameValidMs: Float64Array;
+  readonly byFrame: ReadonlyMap<string, number>;
+  readonly validMs: Float64Array;
   readonly bytes: number;
-  lastDayKey: string;
-  lastDayIndices: number[];
-  lastDayStepMs: number;
+  dayKey: string;
+  dayIdx: number[];
+  dayStepMs: number;
+  pIdx: number;
+  aIdx: number;
 }
 
 function prepareTile(tile: XcTile, build: PinnedBuild): PreparedTile {
   const msById = new Map(build.manifest.frames.map(f => [f.id, Date.parse(f.validTime)]));
-  const frameToActive = new Map<string, number>(), frameValidMs = new Float64Array(tile.activeFrames.length);
+  const byFrame = new Map<string, number>(), validMs = new Float64Array(tile.activeFrames.length);
   const [w, s, e, n] = tile.bounds, { columns, rows, frameFlags } = tile, cells = columns * rows;
   const dLon = spanLon(w, e) / (columns - 1), dLat = (n - s) / (rows - 1);
   tile.activeFrames.forEach((f, a) => {
-    const id = tile.frames[f], ms = id !== undefined ? (frameToActive.set(id, a), msById.get(id)) : undefined;
+    const id = tile.frames[f], ms = id !== undefined ? (byFrame.set(id, a), msById.get(id)) : undefined;
     if (!Number.isFinite(ms)) return;
-    frameValidMs[a] = ms!;
+    validMs[a] = ms!;
     // Strip stale night hazards once at tile load so paints run zero trig per pixel.
     for (let i = 0, aOff = a * cells; i < cells; i++) {
       const ff = frameFlags[aOff + i]!;
@@ -72,26 +74,26 @@ function prepareTile(tile: XcTile, build: PinnedBuild): PreparedTile {
     }
   });
   const bytes = tile.cellFlags.byteLength + tile.frameFlags.byteLength * (1 + tile.polars.length * (tile.dirCodes ? 3 : 2)) + 1024;
-  return { tile, frameToActive, frameValidMs, bytes, lastDayKey: '', lastDayIndices: [], lastDayStepMs: 0 };
+  return { tile, byFrame, validMs, bytes, dayKey: '', dayIdx: [], dayStepMs: 0, pIdx: -1, aIdx: -1 };
 }
 
 function activeDayIndices(prep: PreparedTile, [dayStart, dayEnd]: readonly [number, number]): number[] {
   const key = `${dayStart}:${dayEnd}`;
-  if (prep.lastDayKey !== key) {
+  if (prep.dayKey !== key) {
     const list: number[] = [];
     let step = Infinity, prev = NaN;
-    prep.frameValidMs.forEach((ms, a) => {
+    prep.validMs.forEach((ms, a) => {
       if (ms >= dayStart && ms < dayEnd) {
         if (ms > prev) step = Math.min(step, ms - prev);
         prev = ms;
         list.push(a);
       }
     });
-    prep.lastDayKey = key;
-    prep.lastDayIndices = list;
-    prep.lastDayStepMs = step;
+    prep.dayKey = key;
+    prep.dayIdx = list;
+    prep.dayStepMs = step;
   }
-  return prep.lastDayIndices;
+  return prep.dayIdx;
 }
 
 interface MutablePoint {
@@ -103,6 +105,40 @@ interface MutablePoint {
 
 const SCRATCH_PT: MutablePoint = { status: 'outside', km: 0, bearingDeg: null, peakMs: null };
 const retPt = (status: MutablePoint['status']) => ((SCRATCH_PT.status = status), SCRATCH_PT);
+
+/** Returns `>= 0` valid km, `-1` night, `-2` unavailable, `-3` hazard. */
+function sampleHourKm(
+  cellFlags: Uint8Array,
+  frameFlags: Uint8Array,
+  codes: Uint8Array,
+  aOff: number,
+  near: number,
+  c0: number,
+  c1: number,
+  r0Off: number,
+  r1Off: number,
+  tx: number,
+  ty: number
+): number {
+  const nf = frameFlags[aOff + near]!;
+  if ((nf & XC_FRAME_DAYLIGHT) === 0) return -1;
+  if (nf & XC_FRAME_UNAVAILABLE) return -2;
+  if (nf & XC_FRAME_HAZARD) return -3;
+  let wSum = 0, wTot = 0;
+  for (let k = 0; k < 4; k++) {
+    const w = (k & 1 ? tx : 1 - tx) * (k & 2 ? ty : 1 - ty);
+    if (w <= 0) continue;
+    const ci = (k & 2 ? r1Off : r0Off) + (k & 1 ? c1 : c0), cfl = cellFlags[ci]!;
+    if ((cfl & XC_CELL_COVERED) === 0) continue;
+    const ff = frameFlags[aOff + ci]!;
+    if (ff & XC_FRAME_UNAVAILABLE) continue;
+    wTot += w;
+    if ((cfl & XC_CELL_LAND) && (ff & (XC_FRAME_HAZARD | XC_FRAME_DAYLIGHT)) === XC_FRAME_DAYLIGHT) {
+      wSum += w * decodeXcKm(codes[aOff + ci]!);
+    }
+  }
+  return wTot <= 0 ? -2 : wSum / wTot;
+}
 
 /** Evaluates `(lat, lon)` into `SCRATCH_PT` without heap allocation. */
 function evalTileAt(
@@ -118,7 +154,7 @@ function evalTileAt(
 ): MutablePoint {
   const out = SCRATCH_PT;
   out.km = 0; out.bearingDeg = null; out.peakMs = null;
-  const { tile, frameToActive, frameValidMs } = prep;
+  const { tile, byFrame, validMs } = prep;
   if (!withinGeographicBounds(lat, lon, tile.bounds)) return retPt('outside');
   const [west, south, east, north] = tile.bounds;
   const { columns, rows, cellFlags, frameFlags } = tile, maxC = columns - 1, maxR = rows - 1;
@@ -133,59 +169,36 @@ function evalTileAt(
   if ((cf & XC_CELL_COVERED) === 0) return retPt('outside');
   if ((cf & XC_CELL_LAND) === 0) return retPt('water');
 
-  const pIdx = tile.polars.indexOf(polar);
+  const pIdx = needMeta ? tile.polars.indexOf(polar) : prep.pIdx;
   if (pIdx < 0) return retPt('unavailable');
   const codes = shape === 'triangle' ? tile.closedCodes[pIdx]! : tile.openCodes[pIdx]!;
   const dirPlane = needMeta ? tile.dirCodes?.[pIdx] : undefined;
-  const cells = columns * rows;
-
-  /** Returns `>= 0` valid km, `-1` night, `-2` unavailable, `-3` hazard. */
-  const hourKm = (aIdx: number): number => {
-    const aOff = aIdx * cells, nf = frameFlags[aOff + near]!;
-    if ((nf & XC_FRAME_DAYLIGHT) === 0) return -1;
-    if (nf & XC_FRAME_UNAVAILABLE) return -2;
-    if (nf & XC_FRAME_HAZARD) return -3;
-    let wSum = 0, wTot = 0;
-    const r0Off = r0 * columns, r1Off = r1 * columns;
-    for (let k = 0; k < 4; k++) {
-      const w = (k & 1 ? tx : 1 - tx) * (k & 2 ? ty : 1 - ty);
-      if (w <= 0) continue;
-      const ci = (k & 2 ? r1Off : r0Off) + (k & 1 ? c1 : c0), cfl = cellFlags[ci]!;
-      if ((cfl & XC_CELL_COVERED) === 0) continue;
-      const ff = frameFlags[aOff + ci]!;
-      if (ff & XC_FRAME_UNAVAILABLE) continue;
-      wTot += w;
-      if ((cfl & XC_CELL_LAND) && (ff & (XC_FRAME_HAZARD | XC_FRAME_DAYLIGHT)) === XC_FRAME_DAYLIGHT) {
-        wSum += w * decodeXcKm(codes[aOff + ci]!);
-      }
-    }
-    return wTot <= 0 ? -2 : wSum / wTot;
-  };
+  const cells = columns * rows, r0Off = r0 * columns, r1Off = r1 * columns;
 
   if (windowMode === 'day') {
-    const dayIdx = needMeta ? activeDayIndices(prep, dayBounds) : prep.lastDayIndices;
+    const dayIdx = needMeta ? activeDayIndices(prep, dayBounds) : prep.dayIdx;
     let validCnt = 0, hazCnt = 0, unavCnt = 0, bestKm = -1, bestAIdx = -1;
     for (let k = 0; k < dayIdx.length; k++) {
-      const aIdx = dayIdx[k]!, v = hourKm(aIdx);
+      const aIdx = dayIdx[k]!, v = sampleHourKm(cellFlags, frameFlags, codes, aIdx * cells, near, c0, c1, r0Off, r1Off, tx, ty);
       if (v === -3) hazCnt++;
       else if (v === -2) unavCnt++;
       else if (v >= 0) { validCnt++; if (v > bestKm) { bestKm = v; bestAIdx = aIdx; } }
     }
-    if (bestKm < XC_MIN_KM && (hazCnt >= 2 || (hazCnt > 0 && (validCnt + hazCnt + unavCnt <= 2 || prep.lastDayStepMs >= 10_800_000)))) {
+    if (bestKm < XC_MIN_KM && (hazCnt >= 2 || (hazCnt > 0 && (validCnt + hazCnt + unavCnt <= 2 || prep.dayStepMs >= 10_800_000)))) {
       return retPt('hazard');
     }
     if (unavCnt > 0 && (bestKm < XC_MIN_KM || unavCnt >= validCnt)) return retPt('unavailable');
     out.km = Math.max(0, bestKm);
     if (needMeta && bestAIdx >= 0) {
       out.bearingDeg = dirPlane ? decodeXcBearing(dirPlane[bestAIdx * cells + near]!) : null;
-      out.peakMs = bestKm > 0 ? frameValidMs[bestAIdx]! : null;
+      out.peakMs = bestKm > 0 ? validMs[bestAIdx]! : null;
     }
     return retPt('valid');
   }
 
-  const aIdx = frameToActive.get(frameId);
-  if (aIdx === undefined) return retPt('valid');
-  const v = hourKm(aIdx);
+  const aIdx = needMeta ? (byFrame.get(frameId) ?? -1) : prep.aIdx;
+  if (aIdx < 0) return retPt('valid');
+  const v = sampleHourKm(cellFlags, frameFlags, codes, aIdx * cells, near, c0, c1, r0Off, r1Off, tx, ty);
   if (v >= 0) {
     out.km = v;
     if (dirPlane) out.bearingDeg = decodeXcBearing(dirPlane[aIdx * cells + near]!);
@@ -218,23 +231,26 @@ function paintViewportImage(
   const out32 = new Uint32Array(image.data.buffer);
   out32.fill(0);
 
-  if (windowMode === 'day') {
-    activeDayIndices(overview, dayBounds);
-    for (const d of details.values()) activeDayIndices(d, dayBounds);
+  for (const t of [overview, ...details.values()]) {
+    t.pIdx = t.tile.polars.indexOf(polar);
+    t.aIdx = windowMode === 'day' ? -1 : (t.byFrame.get(frameId) ?? -1);
+    if (windowMode === 'day') activeDayIndices(t, dayBounds);
   }
 
   const yN = mercY(north), ySpan = yN - mercY(south);
   const invW = lonSpan / (outW - 1), invH = ySpan / (outH - 1);
   const v = STAR_FIELD.veil[theme], hazInk = pack32(v), hazWash = pack32(v, Math.round(v[3] * HATCH_WASH));
-  const sampleAt = (lat: number, px: number, meta: boolean) => {
+  const hasDetails = details.size > 0;
+  const sampleAt = (lat: number, ty: number, px: number, meta: boolean) => {
     const lon = lonNear(west + px * invW, 0);
-    return evalTileAt(details.get(xcTileAddr(lat, lon)) ?? overview, lat, lon, frameId, dayBounds, shape, windowMode, polar, meta);
+    const t = hasDetails ? (details.get((clamp((((lon + 180) / 360) * 32) | 0, 0, 31) << 8) | ty) ?? overview) : overview;
+    return evalTileAt(t, lat, lon, frameId, dayBounds, shape, windowMode, polar, meta);
   };
 
   for (let py = 0; py < outH; py++) {
-    const rowOff = py * outW, lat = invMercY(yN - py * invH);
+    const rowOff = py * outW, lat = invMercY(yN - py * invH), ty = hasDetails ? xcTileAddr(lat, -180) & 255 : 0;
     for (let px = 0; px < outW; px++) {
-      const s = sampleAt(lat, px, false);
+      const s = sampleAt(lat, ty, px, false);
       if (s.status === 'hazard' && hatches) out32[rowOff + px] = hatchLine(px, py) ? hazInk : hazWash;
       else if (s.status === 'valid' && s.km >= XC_MIN_KM) out32[rowOff + px] = XC_RGBA32_LUT[Math.min(XC_LUT_SIZE - 1, (s.km * 4 + 0.5) | 0)]!;
     }
@@ -242,9 +258,9 @@ function paintViewportImage(
 
   if (shape === 'open') {
     for (let py = 37; py < outH - 11; py += 74) {
-      const lat = invMercY(yN - py * invH);
+      const lat = invMercY(yN - py * invH), ty = hasDetails ? xcTileAddr(lat, -180) & 255 : 0;
       for (let px = 37; px < outW - 11; px += 74) {
-        const s = sampleAt(lat, px, true);
+        const s = sampleAt(lat, ty, px, true);
         if (s.status !== 'valid' || s.km < 25 || s.bearingDeg === null) continue;
         const rad = ((Math.round(s.bearingDeg / 22.5) & 15) * Math.PI) / 8, cos = Math.cos(rad), sin = Math.sin(rad);
         for (let dy = -SPRITE_HALF; dy <= SPRITE_HALF; dy++) {
@@ -284,18 +300,6 @@ interface XcFieldOptions {
   readonly onVisible: () => void;
 }
 
-interface BuildTileSet {
-  readonly buildId: string;
-  overview: PreparedTile | null;
-  detailSet: Set<number>;
-  readonly details: Map<number, PreparedTile>;
-  readonly inflight: Set<number>;
-  readonly failedDetails: Set<number>;
-  readonly budgetCappedDetails: Set<number>;
-  lastTargetSig: string;
-  revision: number;
-}
-
 export function installXcField(options: XcFieldOptions): () => void {
   const {
     map, baseUrl, request, budget, build: buildSig, frame: frameSig, timeZone, active,
@@ -303,7 +307,9 @@ export function installXcField(options: XcFieldOptions): () => void {
     opacity, onDisplay, onFailed, onVisible
   } = options;
   const clientOpts = { baseUrl, ...(request ? { request } : {}) };
-  let tileSet: BuildTileSet | null = null;
+  let buildId = '', overview: PreparedTile | null = null, targetSig = '', revision = 0, session = 0;
+  const detailSet = new Set<number>(), details = new Map<number, PreparedTile>();
+  const inflight = new Set<number>(), failed = new Set<number>(), capped = new Set<number>();
   let controller: AbortController | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let lease: PreparationLease | null = null;
@@ -311,25 +317,25 @@ export function installXcField(options: XcFieldOptions): () => void {
   let cachedPaintKey: string | null = null;
   let uploadedPaintKey: string | null = null;
 
-  const isLive = (sig: AbortSignal, ts: BuildTileSet) => !sig.aborted && tileSet === ts && active.peek();
+  const isLive = (sig: AbortSignal, gen: number) => !sig.aborted && gen === session && active.peek();
 
   const syncLease = (): boolean => {
-    if (!budget) return Boolean(tileSet?.overview && active.peek());
+    if (!budget) return Boolean(overview && active.peek());
     const dropAll = () => {
       lease?.release(); lease = null;
-      if (tileSet) { tileSet.details.clear(); tileSet.overview = null; tileSet.revision++; }
+      details.clear(); overview = null; revision++;
       return false;
     };
-    if (!tileSet?.overview || !active.peek()) return dropAll();
+    if (!overview || !active.peek()) return dropAll();
     while (true) {
-      let total = tileSet.overview.bytes;
-      for (const d of tileSet.details.values()) total += d.bytes;
+      let total = overview.bytes;
+      for (const d of details.values()) total += d.bytes;
       if (lease ? lease.resize(total) : (lease = budget.reserve('xc-tiles', total, 'background'))?.bytes === total) return true;
-      const oldest = tileSet.details.keys().next().value;
+      const oldest = details.keys().next().value;
       if (oldest === undefined) return dropAll();
-      tileSet.details.delete(oldest);
-      tileSet.budgetCappedDetails.add(oldest);
-      tileSet.revision++;
+      details.delete(oldest);
+      capped.add(oldest);
+      revision++;
     }
   };
 
@@ -344,11 +350,11 @@ export function installXcField(options: XcFieldOptions): () => void {
   const clearLayer = (dropTiles = false) => {
     stopRetry();
     controller?.abort(); controller = null;
-    tileSet?.inflight.clear();
-    if (dropTiles || budget || !active.peek()) tileSet = null;
-    else if (tileSet) {
-      tileSet.details.clear(); tileSet.failedDetails.clear(); tileSet.budgetCappedDetails.clear();
-      tileSet.lastTargetSig = ''; tileSet.revision++;
+    inflight.clear(); details.clear(); failed.clear(); capped.clear(); targetSig = '';
+    if (dropTiles || budget || !active.peek()) {
+      session++; buildId = ''; overview = null; detailSet.clear(); revision = 0;
+    } else if (buildId) {
+      revision++;
     }
     lease?.release(); lease = null;
     onFailed(false);
@@ -372,30 +378,30 @@ export function installXcField(options: XcFieldOptions): () => void {
   const detailBounds = (a: number) => xcTileBounds(XC_DETAIL_ZOOM, a >> 8, a & 255);
   const setLayerOpacity = (op: number) => { try { if (map.getLayer(SOURCE_ID)) map.setPaintProperty(SOURCE_ID, 'raster-opacity', op); } catch { /* reload */ } };
 
-  const hasVisibleDetailFailure = (ts: BuildTileSet, rb: GeographicBounds): boolean =>
-    ts.failedDetails.size > 0 && ts.detailSet.size > 0 && map.getZoom() >= DETAIL_VIEW_MIN_ZOOM
-    && [...ts.failedDetails].some(a => unwrappedOverlap(rb, detailBounds(a)));
+  const hasVisibleDetailFailure = (rb: GeographicBounds): boolean =>
+    failed.size > 0 && detailSet.size > 0 && map.getZoom() >= DETAIL_VIEW_MIN_ZOOM
+    && [...failed].some(a => unwrappedOverlap(rb, detailBounds(a)));
 
   const paintCurrent = () => {
     if (!active.peek()) { clearLayer(); return; }
     const build = buildSig.peek(), frame = frameSig.peek(), bid = build?.manifest.buildId;
-    if (!build || !frame || !bid || tileSet?.buildId !== bid || !tileSet.overview || !map.getStyle()) return;
+    if (!build || !frame || !bid || buildId !== bid || !overview || !map.getStyle()) return;
 
-    const { overview, details, detailSet } = tileSet;
+    const ov = overview;
     const shape = shapeSig.peek(), windowMode = windowSig.peek(), polar = polarSig.peek(), tz = timeZone.peek();
     const hatches = hatchesSig?.peek() ?? true, theme = themeSig?.peek() ?? DEFAULT_THEME;
     const frameValidMs = Date.parse(build.manifest.frames.find(f => f.id === frame)?.validTime ?? '');
     const refMs = Number.isFinite(frameValidMs) ? frameValidMs : Date.now(), dk = zoneDateKey(refMs, tz);
     const dayBounds: readonly [number, number] = dk ? [localMs(dk, 0, tz), localMs(nextDay(dk), 0, tz)] : [refMs - 43_200_000, refMs + 43_200_000];
     const renderBounds = computeRenderBounds();
-    const paintKey = `${bid}|${tileSet.revision}|${hatches ? theme : 0}|${renderBounds.map(v => v.toFixed(4))}|${shape}|${polar}|${windowMode === 'day' ? `d:${dayBounds}` : frame}`;
+    const paintKey = `${bid}|${revision}|${hatches ? theme : 0}|${renderBounds.map(v => v.toFixed(4))}|${shape}|${polar}|${windowMode === 'day' ? `d:${dayBounds}` : frame}`;
 
     let src = map.getSource<ImageSource>(SOURCE_ID);
     const op = opacity.peek();
     if (uploadedPaintKey !== paintKey || !src || !map.getLayer(SOURCE_ID)) {
       let image = cachedPaintKey === paintKey ? scratchImage : null;
       if (!image) {
-        image = paintViewportImage(renderBounds, overview, details, frame, dayBounds, shape, windowMode, polar, hatches, theme, scratchImage);
+        image = paintViewportImage(renderBounds, ov, details, frame, dayBounds, shape, windowMode, polar, hatches, theme, scratchImage);
         if (!image) return;
         scratchImage = image;
         cachedPaintKey = paintKey;
@@ -416,12 +422,12 @@ export function installXcField(options: XcFieldOptions): () => void {
     }
     setLayerOpacity(op);
 
-    onFailed(hasVisibleDetailFailure(tileSet, renderBounds) ? 'coarse' : false);
+    onFailed(hasVisibleDetailFailure(renderBounds) ? 'coarse' : false);
     onDisplay({
       build,
       frame,
       read(lat: number, lon: number): XcReading | null {
-        const wLon = lonNear(lon, 0), tileSrc = details.get(xcTileAddr(lat, wLon)) ?? overview;
+        const wLon = lonNear(lon, 0), tileSrc = details.get(xcTileAddr(lat, wLon)) ?? ov;
         const s = evalTileAt(tileSrc, lat, wLon, frame, dayBounds, shape, windowMode, polar, true);
         const t = windowMode === 'day' && s.peakMs !== null ? formatZoneTime(s.peakMs, tz, 'local') : '';
         const ok = s.status === 'valid';
@@ -430,7 +436,7 @@ export function installXcField(options: XcFieldOptions): () => void {
           km: ok ? s.km : null,
           bearingDeg: ok ? s.bearingDeg : null,
           shape, status: s.status,
-          ...(tileSrc === overview && detailSet.size > 0 ? { approximate: true } : {}),
+          ...(tileSrc === ov && detailSet.size > 0 ? { approximate: true } : {}),
           ...(t.length > 5 ? { peakTimeLabel: t.slice(-5) } : {})
         };
       }
@@ -444,14 +450,14 @@ export function installXcField(options: XcFieldOptions): () => void {
     return true;
   };
 
-  const requestVisibleDetails = (build: PinnedBuild, ts: BuildTileSet, signal: AbortSignal) => {
-    if (!ts.overview || !ts.detailSet.size || map.getZoom() < DETAIL_VIEW_MIN_ZOOM) return;
+  const requestVisibleDetails = (build: PinnedBuild, gen: number, signal: AbortSignal) => {
+    if (!overview || !detailSet.size || map.getZoom() < DETAIL_VIEW_MIN_ZOOM) return;
     const vb = computeRenderBounds();
     const centerLat = (vb[1] + vb[3]) * 0.5, centerLon = lonNear((vb[0] + vb[2]) * 0.5, 0);
     const cosLat = Math.max(0.15, Math.cos(centerLat * RAD));
 
     const candidates: [number, number][] = [];
-    for (const addr of ts.detailSet) {
+    for (const addr of detailSet) {
       const tb = detailBounds(addr);
       if (!unwrappedOverlap(vb, tb)) continue;
       const dLon = (lonNear((tb[0] + tb[2]) * 0.5, centerLon) - centerLon) * cosLat;
@@ -459,27 +465,27 @@ export function installXcField(options: XcFieldOptions): () => void {
       candidates.push([addr, dLon * dLon + dLat * dLat]);
     }
     const targetAddrs = candidates.sort((a, b) => a[1] - b[1] || a[0] - b[0]).slice(0, MAX_CACHED_DETAIL_TILES).map(c => c[0]);
-    const targetSig = `${targetAddrs}`;
-    if (targetSig !== ts.lastTargetSig) { ts.lastTargetSig = targetSig; ts.budgetCappedDetails.clear(); }
+    const sig = `${targetAddrs}`;
+    if (sig !== targetSig) { targetSig = sig; capped.clear(); }
 
     for (const addr of targetAddrs) {
-      const kept = ts.details.get(addr);
-      if (kept) { ts.details.delete(addr); ts.details.set(addr, kept); continue; }
-      if (ts.inflight.has(addr) || ts.failedDetails.has(addr) || ts.budgetCappedDetails.has(addr)) continue;
-      ts.inflight.add(addr);
+      const kept = details.get(addr);
+      if (kept) { details.delete(addr); details.set(addr, kept); continue; }
+      if (inflight.has(addr) || failed.has(addr) || capped.has(addr)) continue;
+      inflight.add(addr);
       void fetchXcTile(clientOpts, build, { z: XC_DETAIL_ZOOM, x: addr >> 8, y: addr & 255, priority: 'background', signal }).then(tile => {
-        ts.inflight.delete(addr);
-        if (!isLive(signal, ts)) return;
-        ts.failedDetails.delete(addr);
-        while (ts.details.size >= MAX_CACHED_DETAIL_TILES) ts.details.delete(ts.details.keys().next().value!);
-        ts.details.set(addr, prepareTile(tile, build));
-        ts.revision++;
+        inflight.delete(addr);
+        if (!isLive(signal, gen)) return;
+        failed.delete(addr);
+        while (details.size >= MAX_CACHED_DETAIL_TILES) details.delete(details.keys().next().value!);
+        details.set(addr, prepareTile(tile, build));
+        revision++;
         leaseAndPaint();
       }, () => {
-        ts.inflight.delete(addr);
-        if (!isLive(signal, ts)) return;
-        ts.failedDetails.add(addr);
-        if (hasVisibleDetailFailure(ts, computeRenderBounds())) onFailed('coarse');
+        inflight.delete(addr);
+        if (!isLive(signal, gen)) return;
+        failed.add(addr);
+        if (hasVisibleDetailFailure(computeRenderBounds())) onFailed('coarse');
       });
     }
   };
@@ -490,32 +496,29 @@ export function installXcField(options: XcFieldOptions): () => void {
     if (!build || !frame) { clearLayer(true); return; }
     if (build.fromDevice) { clearLayer(true); onFailed('offline'); return; }
 
-    if (tileSet?.buildId !== build.manifest.buildId) {
+    if (buildId !== build.manifest.buildId) {
       clearLayer(true);
-      tileSet = {
-        buildId: build.manifest.buildId, overview: null, detailSet: new Set(),
-        details: new Map(), inflight: new Set(), failedDetails: new Set(),
-        budgetCappedDetails: new Set(), lastTargetSig: '', revision: 0
-      };
+      buildId = build.manifest.buildId;
     }
     controller ??= new AbortController();
-    const ts = tileSet, sig = controller.signal;
-    const refresh = () => { if (leaseAndPaint()) requestVisibleDetails(build, ts, sig); };
+    const gen = session, sig = controller.signal;
+    const refresh = () => { if (leaseAndPaint()) requestVisibleDetails(build, gen, sig); };
 
-    if (ts.overview) { refresh(); return; }
-    if (ts.inflight.has(-1)) return;
+    if (overview) { refresh(); return; }
+    if (inflight.has(-1)) return;
     stopRetry();
-    ts.inflight.add(-1);
+    inflight.add(-1);
     void fetchXcTile(clientOpts, build, { z: XC_OVERVIEW_ZOOM, x: 0, y: 0, priority: 'foreground', signal: sig }).then(ov => {
-      ts.inflight.delete(-1);
-      if (!isLive(sig, ts)) return;
-      ts.overview = prepareTile(ov, build);
-      ts.detailSet = new Set(ov.detailTiles ?? []);
-      ts.revision++;
+      inflight.delete(-1);
+      if (!isLive(sig, gen)) return;
+      overview = prepareTile(ov, build);
+      detailSet.clear();
+      for (const a of ov.detailTiles ?? []) detailSet.add(a);
+      revision++;
       refresh();
     }, err => {
-      ts.inflight.delete(-1);
-      if (!isLive(sig, ts)) return;
+      inflight.delete(-1);
+      if (!isLive(sig, gen)) return;
       removeRaster();
       const notReady = err instanceof ApiError && err.status === 404 && err.code === 'xc-not-ready';
       onFailed(notReady ? 'not-ready' : 'failed');
@@ -529,7 +532,7 @@ export function installXcField(options: XcFieldOptions): () => void {
   const onStyleData = () => {
     if (!map.getSource(SOURCE_ID) || !map.getLayer(SOURCE_ID)) {
       uploadedPaintKey = null;
-      if (active.peek() && tileSet?.overview) paintCurrent();
+      if (active.peek() && overview) paintCurrent();
     }
   };
   map.on('styledata', onStyleData);
@@ -544,12 +547,12 @@ export function installXcField(options: XcFieldOptions): () => void {
     }),
     effect(() => {
       void frameSig.value; void shapeSig.value; void windowSig.value; void polarSig.value; void timeZone.value; void hatchesSig?.value; void themeSig?.value;
-      if (active.peek() && tileSet?.overview) untracked(paintCurrent);
+      if (active.peek() && overview) untracked(paintCurrent);
     }),
     effect(() => {
       const on = online.value;
       if (on && !wasOnline && active.peek()) {
-        if (tileSet) { tileSet.failedDetails.clear(); tileSet.budgetCappedDetails.clear(); }
+        failed.clear(); capped.clear();
         untracked(syncView);
       }
       wasOnline = on;
