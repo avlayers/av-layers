@@ -92,12 +92,12 @@ export function anyProjectedSampleInDaylight(
  * Precomputes separable row/column ephemeris tables so full-grid daylight checks
  * require zero per-cell trigonometric calls on regular lat/lon grids.
  */
-export const createGridDaylightTester = (
-  grid: DaylightGridShape,
+export function createRegularGridDaylightTester(
+  grid: RegularLatLonGridShape,
   timestampsMs: readonly number[],
   horizonDeg = DEFAULT_HORIZON_DEG
-): ((cellIndex: number) => boolean) => {
-  const { width, height } = grid;
+): (cellIndex: number) => boolean {
+  const { width, height, lat0, lon0, dx, dy } = grid;
   const totalCells = width * height;
   const validTimestamps = timestampsMs.filter((ms): ms is number => Number.isFinite(ms));
   if (validTimestamps.length === 0) {
@@ -111,49 +111,70 @@ export const createGridDaylightTester = (
   const sinDecl = Float64Array.from(ephemerides, (e) => e.sinDeclination);
   const cosDecl = Float64Array.from(ephemerides, (e) => e.cosDeclination);
 
-  if (grid.kind === 'regular-latlon') {
-    const { lat0, lon0, dx, dy } = grid;
-
-    const sinLat = new Float64Array(height);
-    const cosLat = new Float64Array(height);
-    for (let row = 0; row < height; row += 1) {
-      const latRad = clamp(lat0 + row * dy, -89.999, 89.999) * DEG_TO_RAD;
-      sinLat[row] = Math.sin(latRad);
-      cosLat[row] = Math.cos(latRad);
-    }
-
-    const cosHourAngleByTime = ephemerides.map((ephemeris) => {
-      const table = new Float64Array(width);
-      const baseSolarMinutes = ephemeris.utcMinutes + ephemeris.equationOfTimeMin;
-      for (let col = 0; col < width; col += 1) {
-        const lonDeg = lon0 + col * dx;
-        const trueSolarTimeMin = mod(baseSolarMinutes + 4 * lonDeg, 1440);
-        const hourAngleDeg = trueSolarTimeMin / 4 - 180;
-        table[col] = Math.cos(hourAngleDeg * DEG_TO_RAD);
-      }
-      return table;
-    });
-
-    return (cellIndex: number): boolean => {
-      if (!Number.isInteger(cellIndex) || cellIndex < 0 || cellIndex >= totalCells) {
-        return false;
-      }
-      const row = Math.floor(cellIndex / width);
-      const col = cellIndex - row * width;
-      const sLat = sinLat[row]!;
-      const cLat = cosLat[row]!;
-      for (let t = 0; t < timeCount; t += 1) {
-        const sinElevation =
-          sLat * sinDecl[t]! + cLat * cosDecl[t]! * cosHourAngleByTime[t]![col]!;
-        if (sinElevation > sinHorizon) {
-          return true;
-        }
-      }
-      return false;
-    };
+  const sinLat = new Float64Array(height);
+  const cosLat = new Float64Array(height);
+  for (let row = 0; row < height; row += 1) {
+    const latRad = clamp(lat0 + row * dy, -89.999, 89.999) * DEG_TO_RAD;
+    sinLat[row] = Math.sin(latRad);
+    cosLat[row] = Math.cos(latRad);
   }
 
-  const { gridToGeographic } = grid;
+  const cosHourAngleByTime = ephemerides.map((ephemeris) => {
+    const table = new Float64Array(width);
+    const baseSolarMinutes = ephemeris.utcMinutes + ephemeris.equationOfTimeMin;
+    for (let col = 0; col < width; col += 1) {
+      const lonDeg = lon0 + col * dx;
+      const trueSolarTimeMin = mod(baseSolarMinutes + 4 * lonDeg, 1440);
+      const hourAngleDeg = trueSolarTimeMin / 4 - 180;
+      table[col] = Math.cos(hourAngleDeg * DEG_TO_RAD);
+    }
+    return table;
+  });
+
+  return (cellIndex: number): boolean => {
+    if (!Number.isInteger(cellIndex) || cellIndex < 0 || cellIndex >= totalCells) {
+      return false;
+    }
+    const row = Math.floor(cellIndex / width);
+    const col = cellIndex - row * width;
+    const sLat = sinLat[row]!;
+    const cLat = cosLat[row]!;
+    for (let t = 0; t < timeCount; t += 1) {
+      const sinElevation =
+        sLat * sinDecl[t]! + cLat * cosDecl[t]! * cosHourAngleByTime[t]![col]!;
+      if (sinElevation > sinHorizon) {
+        return true;
+      }
+    }
+    return false;
+  };
+}
+
+/**
+ * Precomputes separable row/column ephemeris tables so full-grid daylight checks
+ * require zero per-cell trigonometric calls on regular lat/lon grids.
+ */
+export const createGridDaylightTester = (
+  grid: DaylightGridShape,
+  timestampsMs: readonly number[],
+  horizonDeg = DEFAULT_HORIZON_DEG
+): ((cellIndex: number) => boolean) => {
+  if (grid.kind === 'regular-latlon') {
+    return createRegularGridDaylightTester(grid, timestampsMs, horizonDeg);
+  }
+
+  const { width, height, gridToGeographic } = grid;
+  const totalCells = width * height;
+  const validTimestamps = timestampsMs.filter((ms): ms is number => Number.isFinite(ms));
+  if (validTimestamps.length === 0) {
+    return (cellIndex: number) =>
+      Number.isInteger(cellIndex) && cellIndex >= 0 && cellIndex < totalCells;
+  }
+
+  const sinHorizon = Math.sin(horizonDeg * DEG_TO_RAD);
+  const ephemerides = validTimestamps.map((ms) => solarEphemeris(ms));
+  const sinDecl = Float64Array.from(ephemerides, (e) => e.sinDeclination);
+  const cosDecl = Float64Array.from(ephemerides, (e) => e.cosDeclination);
   const baseSolarMinutesByTime = Float64Array.from(
     ephemerides,
     (e) => e.utcMinutes + e.equationOfTimeMin
