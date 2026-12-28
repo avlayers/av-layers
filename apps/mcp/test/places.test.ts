@@ -129,3 +129,42 @@ it('takes one place or several, never a mix or too many, and answers in its own 
   expect(answer).not.toContain('"isError":true');
   expect(answer).toContain('Languard');
 });
+
+it('never opens a known displaced earlier rain run on multi-place point or explicitly pinned point reads', async () => {
+  const cycle = Date.parse(build.manifest.cycle), HOUR = 3_600_000;
+  const displacedId = '20261029T120000Z-00000000-0000-0000-0000-000000000000';
+  const pinnedId = '20261030T000000Z-00000000-0000-0000-0000-000000000001';
+  const calls: string[] = [];
+  const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+  const pinnedBuild = JSON.parse(JSON.stringify(build).replaceAll(build.manifest.buildId, pinnedId)) as typeof build;
+  const client = new LaunchClient({ baseUrl: 'https://api.test', now: () => now, fetchImpl: async input => {
+    const url = new URL(String(input));
+    calls.push(url.pathname);
+    if (url.pathname.endsWith('/catalog')) return json({ models: [{ model: 'gfs', available: true, cycle: build.manifest.cycle }] });
+    if (url.pathname.endsWith('/latest')) {
+      const latest = fixtureLatest(build.manifest);
+      const [first] = latest.pointer!.retained;
+      latest.pointer!.retained = [
+        first!,
+        { ...first!, buildId: pinnedId, manifestKey: `builds/gfs/${pinnedId}/manifest.json` },
+        { ...first!, buildId: displacedId, cycle: new Date(cycle - 12 * HOUR).toISOString(), expiresAt: new Date(cycle + 48 * HOUR).toISOString(), manifestKey: `builds/gfs/${displacedId}/manifest.json` }
+      ];
+      (latest.pointer as { rolledBackFrom?: string[]; activation?: [number, number] }).rolledBackFrom = [displacedId];
+      (latest.pointer as { activation?: [number, number] }).activation = [1, 3];
+      return json(latest);
+    }
+    if (url.pathname.endsWith(`/runs/${pinnedId}`)) return json(pinnedBuild.manifest);
+    if (!/\/(sample|profile)$/.test(url.pathname)) return json(build.manifest);
+    return json(fixturePointFetch(url.pathname.includes(pinnedId) ? pinnedBuild : build, url.href));
+  } });
+
+  const multi = await pointPlaces(client, { places: [languard, south], date, model: 'gfs' }, options);
+  expect(multi.places.every(p => !('unread' in p))).toBe(true);
+  expect(calls.some(path => path.includes(displacedId))).toBe(false);
+
+  // Explicitly pinned non-withdrawn run still reads and excludes displaced earlier rain runs via full latest pointer.
+  calls.length = 0;
+  const pinned = await pointForecast(client, { ...languard, date, model: 'gfs', run: pinnedId, days: 1 }, options);
+  expect(Object.keys(pinned.runs)).toEqual([pinnedId]);
+  expect(calls.some(path => path.includes(displacedId))).toBe(false);
+});

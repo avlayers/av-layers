@@ -1,5 +1,5 @@
 import {
-  classifyForecastDays, launchTileHours, pointCardValues, type PointFrame, dayStars, daytime, expectedDaylight, localMs, pointHourStars,
+  classifyForecastDays, eligibleRun, launchTileHours, pointCardValues, type PointFrame, dayStars, daytime, expectedDaylight, localMs, pointHourStars,
   resolveAutoBuild, siteDay, wholeStars, zoneClock, type PinnedBuild
 } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
@@ -370,8 +370,8 @@ function explain(words: readonly string[]) {
 const MAX_RUNS = 12, RUN_EXPIRY_MARGIN_MS = 600_000;
 /** The runs of `model` still readable for 10 more minutes, newest first (a cycle built twice: the later expiry, then the later id, as previousRun), without rolled-back ones: what point's and column's `run` take. */
 async function keptRuns(api: Api, model: string, now: number, signal: AbortSignal | undefined) {
-  const latest = await api.latest(model, { signal }), rolledBack = new Set(latest.rolledBackFrom ?? []);
-  const kept = (latest.retained ?? []).filter(row => !rolledBack.has(row.buildId) && Date.parse(row.expiresAt) - RUN_EXPIRY_MARGIN_MS > now)
+  const latest = await api.latest(model, { signal });
+  const kept = (latest.retained ?? []).filter(row => eligibleRun(latest, row.buildId, api) && Date.parse(row.expiresAt) - RUN_EXPIRY_MARGIN_MS > now)
     .sort((a, b) => Date.parse(b.cycle) - Date.parse(a.cycle) || Date.parse(b.expiresAt) - Date.parse(a.expiresAt) || b.buildId.localeCompare(a.buildId));
   return {
     runs: kept.slice(0, MAX_RUNS).map(row => ({ run: row.buildId, cycle_utc: row.cycle, expires_utc: row.expiresAt, ...(row.buildId === latest.manifest.buildId ? { latest: true } : {}) })),

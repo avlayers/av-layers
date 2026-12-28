@@ -1,4 +1,4 @@
-import { expectedDaylight, isGoneRun, launchTileHours, localMs, siteDay, timeZoneOffsetMinutesAt, type PinnedBuild } from '@av/client';
+import { eligibleRun, expectedDaylight, isGoneRun, launchTileHours, localMs, siteDay, timeZoneOffsetMinutesAt, type PinnedBuild } from '@av/client';
 import { ALL_GOOD } from '@av/client/launch-fit';
 import { SITE_TILES } from '@av/client/site-version';
 import { resolveSiteTimeZone } from '@av/client/timezone';
@@ -58,22 +58,25 @@ const tilesOf = (launches: readonly NearLaunch[]): Tile[] =>
 
 /** The newest run of `latest`'s model that has its launch file and still reaches the day, or null. `tried` keeps each run it opened, null for one without a file, no longer kept, or (told to `lost`) unreadable. `stop` says that time is up. */
 async function runWithLaunches(api: FindApi, latest: PinnedBuild, tile: Tile, reaches: (build: PinnedBuild) => boolean, tried: Map<string, PinnedBuild | null>, lost: (error: unknown) => void, stop: () => boolean, signal: AbortSignal): Promise<PinnedBuild | null> {
-  const { model, buildId } = latest.manifest;
-  const older = (latest.retained ?? []).map(row => row.buildId).filter(id => id < buildId).sort().reverse().slice(0, RUNS_TRIED - 1);
+  const { model, buildId } = latest.manifest, ok = (id: string) => eligibleRun(latest, id, api);
+  const older = (latest.retained ?? []).map(row => row.buildId).filter(id => id < buildId && ok(id)).sort().reverse().slice(0, RUNS_TRIED - 1);
   for (const id of [buildId, ...older]) {
+    if (!ok(id)) continue;
     let build = tried.get(id);
     if (build === undefined) {
       if (stop()) return null;
       let opened: PinnedBuild | null = null;
       try {
         opened = id === buildId ? latest : await api.run(model, id, { signal });
-        build = await api.launchTile(opened, ...tile, signal) === 'not-ready' ? null : opened;
+        build = !ok(id) || await api.launchTile(opened, ...tile, signal) === 'not-ready' || !ok(id) ? null : opened;
       } catch (error) {
         if (signal.aborted) throw error;
         // The run's other tiles may still read: `readRun` counts what does not.
-        build = isGoneRun(error) ? null : opened;
-        if (!build && !isGoneRun(error)) lost(error);
+        const gone = isGoneRun(error) || !ok(id);
+        build = gone ? null : opened;
+        if (!build && !gone) lost(error);
       }
+      if (!ok(id)) continue;
       tried.set(id, build);
     }
     if (build && reaches(build)) return build;

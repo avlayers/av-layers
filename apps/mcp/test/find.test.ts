@@ -35,7 +35,7 @@ const and = (edit: Edit): Edit => (frame, launch) => { good(frame, launch); edit
 const utcHour = (frame: PointFrame) => new Date(frame.validTime).getUTCHours();
 
 /** The forecast API over `runs` (newest first), with launch files that hold the runs' own point forecasts. */
-function api(edit: Edit, { runs = [build], kept, without = [], gone = [], leaveOut = () => false, failTile = () => false, failLatest, unrated = () => false }: { runs?: PinnedBuild[]; kept?: PinnedBuild[]; without?: PinnedBuild[]; gone?: PinnedBuild[]; failTile?: (x: number) => boolean; failLatest?: string; unrated?: (run: PinnedBuild, launch: NearLaunch) => boolean; leaveOut?: (run: PinnedBuild, launch: NearLaunch) => boolean } = {}) {
+function api(edit: Edit, { runs = [build], kept, without = [], gone = [], rolledBackFrom, activation, onRun, leaveOut = () => false, failTile = () => false, failLatest, unrated = () => false }: { runs?: PinnedBuild[]; kept?: PinnedBuild[]; without?: PinnedBuild[]; gone?: PinnedBuild[]; rolledBackFrom?: readonly string[]; activation?: [number, number]; onRun?: (id: string, client: LaunchClient) => void; failTile?: (x: number) => boolean; failLatest?: string; unrated?: (run: PinnedBuild, launch: NearLaunch) => boolean; leaveOut?: (run: PinnedBuild, launch: NearLaunch) => boolean } = {}) {
   // The calls the tool makes: a tile's own forecast reads, made to build it, are not among them.
   const calls: string[] = [];
   let building = 0;
@@ -51,8 +51,10 @@ function api(edit: Edit, { runs = [build], kept, without = [], gone = [], leaveO
     if (url.pathname.endsWith('/catalog')) return json({ models: [...new Set(runs.map(item => item.manifest.model))].map(name => ({ model: name, available: true, cycle: runs.find(item => item.manifest.model === name)!.manifest.cycle })) });
     if (url.pathname.endsWith('/latest')) {
       if (failLatest === model) return json({ title: 'broken' }, 500);
-      const latest = fixtureLatest(run.manifest) as { pointer: { retained: object[] } }, [row] = latest.pointer.retained;
+      const latest = fixtureLatest(run.manifest) as { pointer: { retained: object[]; rolledBackFrom?: readonly string[]; activation?: [number, number] } }, [row] = latest.pointer.retained;
       latest.pointer.retained = runs.filter(item => item.manifest.model === model).map(({ manifest: { buildId, cycle, expiresAt } }) => ({ ...row, buildId, cycle, expiresAt, manifestKey: `builds/${model}/${buildId}/manifest.json` }));
+      if (rolledBackFrom && model === 'gfs') latest.pointer.rolledBackFrom = rolledBackFrom;
+      if (activation && model === 'gfs') latest.pointer.activation = activation;
       return json(latest);
     }
     const tile = /\/launches\/8\/(\d+)\/(\d+)$/.exec(url.pathname);
@@ -71,6 +73,7 @@ function api(edit: Edit, { runs = [build], kept, without = [], gone = [], leaveO
       return json(body);
     }
     if (gone.includes(run)) return json({ type: 'urn:windy-av:not-retained', title: 'not-retained', detail: 'Build is expired or not retained', status: 404 }, 404);
+    if (id && !building) onRun?.(id, client);
     return json(run.manifest);
   } });
   const series = async (run: PinnedBuild, launch: { lat: number; lon: number }) => (await client.pointSeries(run, launch, { terrain: false, visibility: true }).load('forecast', signal)).frames;
@@ -266,6 +269,40 @@ it('reads the newest run that has its launch file, and says so when none has', a
   // An older run that is no longer kept is passed over, not an error.
   expect((await find(good, {}, { runs: [build, older], without: [build], gone: [older] })).answer.days).toEqual([expect.objectContaining({ kind: 'not_ready' })]);
   expect((await find(good, {}, { without: [build] })).answer.days).toEqual([expect.objectContaining({ kind: 'not_ready' })]);
+});
+
+it('excludes displaced older runs from launch fallbacks without opening them, filters before limiting, and rechecks mid-read', async () => {
+  const older1 = copy({ buildId: '20261029T180000Z-00000000-0000-0000-0000-000000000002' });
+  const older2 = copy({ buildId: '20261029T180000Z-00000000-0000-0000-0000-000000000001' });
+  const older3 = copy({ buildId: '20261029T120000Z-00000000-0000-0000-0000-000000000000' });
+
+  // Reproduction: displaced older GFS build with no current launch tile keeps not_ready and never requests older1.
+  const rejected = await find(good, {}, { runs: [build, older1], without: [build], rolledBackFrom: [older1.manifest.buildId], activation: [1, 3] });
+  expect(rejected.client.isWithdrawn('gfs', older1.manifest.buildId)).toBe(true);
+  expect(rejected.answer.days).toEqual([expect.objectContaining({ kind: 'not_ready' })]);
+  expect(rejected.calls.some(path => path.includes(older1.manifest.buildId))).toBe(false);
+
+  // Filters displaced candidates BEFORE limiting to RUNS_TRIED - 1 (2 displaced runs ahead of older3 still selects older3).
+  const fallback = await find(good, {}, { runs: [build, older1, older2, older3], without: [build], rolledBackFrom: [older1.manifest.buildId, older2.manifest.buildId], activation: [1, 3] });
+  expect(fallback.day.groups[0]!.run).toBe(older3.manifest.buildId);
+  expect(fallback.calls.some(path => path.includes(older1.manifest.buildId) || path.includes(older2.manifest.buildId))).toBe(false);
+
+  // Discovery during pending run read rejects older1 before opening its launch tile and falls back to older2.
+  const during = await find(good, {}, {
+    runs: [build, older1, older2],
+    without: [build],
+    onRun: (id, client) => {
+      if (id === older1.manifest.buildId) client.rollbacks.observe({ model: 'gfs', latestBuildId: build.manifest.buildId, rolledBackFrom: [id], activation: [1, 4] }, now);
+    }
+  });
+  expect(during.day.groups[0]!.run).toBe(older2.manifest.buildId);
+  expect(during.calls.some(path => path.includes(`${older1.manifest.buildId}/launches/`))).toBe(false);
+
+  // Clean control: no rollback picks older1 with the same request count and no extra discovery calls.
+  const clean = await find(good, {}, { runs: [build, older1], without: [build] });
+  expect(clean.day.groups[0]!.run).toBe(older1.manifest.buildId);
+  expect(clean.calls.filter(path => path.endsWith('/latest'))).toHaveLength(1);
+  expect(clean.calls.filter(path => path.includes(older1.manifest.buildId))).toHaveLength(3);
 });
 
 it('ranks launches past a regional model\'s edge on their own, from the global model', async () => {

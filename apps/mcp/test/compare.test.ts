@@ -214,4 +214,70 @@ describe('compare', () => {
     });
     expect(steppedDay.meaning).toContain('ICON and FV3 show storm at 18:00, 19:00, and FV3 shows storm at 20:00');
   });
+
+  it('excludes displaced runs from trend chains and since_run without opening them, picks same-cycle alternatives, and rechecks mid-read', async () => {
+    const HOUR = 3_600_000, cycle = Date.parse(build.manifest.cycle);
+    const cloneRun = (buildId: string, shiftH: number): PinnedBuild => {
+      const shifted = JSON.parse(JSON.stringify(build).replaceAll(build.manifest.buildId, buildId)) as PinnedBuild;
+      shifted.manifest.cycle = new Date(cycle + shiftH * HOUR).toISOString();
+      return shifted;
+    };
+    const b06New = cloneRun('20261029T180000Z-00000000-0000-0000-0000-000000000002', -6);
+    const b06Old = cloneRun('20261029T180000Z-00000000-0000-0000-0000-000000000001', -6);
+    const b12 = cloneRun('20261029T120000Z-00000000-0000-0000-0000-000000000000', -12);
+    const entry = (run: PinnedBuild, extraH?: number) => ({ buildId: run.manifest.buildId, cycle: run.manifest.cycle, expiresAt: extraH === undefined ? run.manifest.expiresAt : new Date(cycle + extraH * HOUR).toISOString(), manifestKey: `builds/gfs/${run.manifest.buildId}/manifest.json` });
+    const makeClient = (opts: { retained: ReturnType<typeof entry>[]; rolledBackFrom?: string[]; activation?: [number, number]; onRun?: (id: string, api: LaunchClient) => void; calls: string[] }) => {
+      const byId = new Map([build, b06New, b06Old, b12].map(r => [r.manifest.buildId, r]));
+      const api = new LaunchClient({ baseUrl: 'https://api.test', now: () => now, fetchImpl: async input => {
+        const url = new URL(String(input));
+        opts.calls.push(url.pathname);
+        if (url.pathname.endsWith('/latest') && !url.pathname.includes('/gfs/')) return new Response(JSON.stringify({ error: { code: 'not-found', message: 'none' } }), { status: 404, headers: { 'content-type': 'application/json' } });
+        if (url.pathname.endsWith('/catalog')) return new Response(JSON.stringify({ models: [{ model: 'gfs', available: true, cycle: build.manifest.cycle }] }), { headers: { 'content-type': 'application/json' } });
+        if (url.pathname.endsWith('/latest')) {
+          const latest = fixtureLatest(build.manifest);
+          latest.pointer!.retained = opts.retained;
+          if (opts.rolledBackFrom) (latest.pointer as { rolledBackFrom?: string[] }).rolledBackFrom = opts.rolledBackFrom;
+          if (opts.activation) (latest.pointer as { activation?: [number, number] }).activation = opts.activation;
+          return new Response(JSON.stringify(latest), { headers: { 'content-type': 'application/json' } });
+        }
+        const match = /\/v1\/models\/gfs\/runs\/([^/]+)$/.exec(url.pathname);
+        if (match) {
+          opts.onRun?.(match[1]!, api);
+          return new Response(JSON.stringify(byId.get(match[1]!)!.manifest), { headers: { 'content-type': 'application/json' } });
+        }
+        const runMatch = /\/v1\/models\/gfs\/runs\/([^/]+)\//.exec(url.pathname);
+        const target = byId.get(runMatch?.[1] ?? build.manifest.buildId)!;
+        return new Response(JSON.stringify(fixturePointFetch(target, url.href)), { headers: { 'content-type': 'application/json' } });
+      } });
+      return api;
+    };
+
+    // Same-cycle alternative: b06New displaced -> b06Old selected, b06New never opened, 6 h spacing kept with b12.
+    const sameCalls: string[] = [];
+    const sameAns = await compareForecast(makeClient({ retained: [entry(build), entry(b06New, 50), entry(b06Old, 48), entry(b12, 48)], rolledBackFrom: [b06New.manifest.buildId], activation: [1, 3], calls: sameCalls }), place, options);
+    const sameDay = sameAns.days[0]!;
+    expect(sameDay.kind).toBe('compared');
+    if (sameDay.kind !== 'compared') return;
+    expect(sameDay.trend.runs.map(r => r.run)).toEqual([build.manifest.buildId, b06Old.manifest.buildId, b12.manifest.buildId]);
+    expect(sameCalls.some(path => path.includes(b06New.manifest.buildId))).toBe(false);
+
+    // Known displaced since_run is rejected BEFORE calling api.run and reports since_run_gone.
+    const sinceCalls: string[] = [];
+    const sinceAns = await compareForecast(makeClient({ retained: [entry(build), entry(b06New)], rolledBackFrom: [b06New.manifest.buildId], activation: [1, 3], calls: sinceCalls }), { ...place, since_run: b06New.manifest.buildId }, options);
+    const sinceDay = sinceAns.days[0]!;
+    expect(sinceDay.kind === 'compared' && sinceDay.trend).toMatchObject({ verdict: 'not_compared', reason: 'since_run_gone' });
+    expect(sinceCalls.some(path => path.includes(b06New.manifest.buildId))).toBe(false);
+
+    // Discovery during pending read of an earlier trend run rejects it before committing and leaves uncompared state.
+    const midCalls: string[] = [];
+    const midAns = await compareForecast(makeClient({
+      retained: [entry(build), entry(b06Old)],
+      calls: midCalls,
+      onRun: (id, api) => {
+        if (id === b06Old.manifest.buildId) api.rollbacks.observe({ model: 'gfs', latestBuildId: build.manifest.buildId, rolledBackFrom: [id], activation: [1, 4] }, now);
+      }
+    }), place, options);
+    const midDay = midAns.days[0]!;
+    expect(midDay.kind === 'compared' && midDay.trend).toMatchObject({ verdict: 'not_compared' });
+  });
 });
