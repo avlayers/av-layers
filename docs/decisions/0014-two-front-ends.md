@@ -34,8 +34,8 @@ of stylesheets for months.
     volumes for cloud, lift and airspace.
   - `RequestCache` loads data, because map answers arrive in parts, need an
     explicit release, and are not requested for hours that a drag passes.
-  - `run` has named commands, shared by markup, keyboard shortcuts, links
-    and tests.
+  - `define` and `act` give commands a name, shared by markup, keyboard
+    shortcuts, links and tests.
 
 ## Consequences
 
