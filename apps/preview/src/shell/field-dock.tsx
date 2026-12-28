@@ -61,7 +61,7 @@ function fieldChoiceFor(snap: ChoiceSnap, commands: PreviewCommands, field: Choi
   const fatalXc = snap.xcFailed === 'not-ready' || snap.xcFailed === 'failed' || snap.xcFailed === 'offline';
   const autoVisibility = field === 'visibility' && snap.model === AUTO_MODEL_ID && !fixture;
   const has = field === 'ridge' ? !status
-    : field === 'xc-distance' ? Boolean(snap.build) && !fixture && !snap.build?.fromDevice && !fatalXc
+    : field === 'xc-distance' ? Boolean(snap.build) && !fixture && !fatalXc
     : autoVisibility || snap.layers.some(option => option.id === field);
   const fill = field === 'ridge' ? climbGradient : field === 'xc-distance' ? xcGradient : fieldRampFor(snap, field);
   const note = status ?? (selected && !has && missing ? missing : undefined);

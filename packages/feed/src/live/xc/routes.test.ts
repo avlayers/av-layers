@@ -1,10 +1,7 @@
 /** Live `/route-estimate` XC task reader tests. */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type {
-  ApiClient,
-  ApiError as ApiErrorCtor,
-  createPreparationBudget as CreatePreparationBudget
-} from '@av/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, createPreparationBudget, type ApiClient } from '@av/client';
+import type { fetchRouteEstimate as fetchRouteEstimateFn } from '@av/client/xc';
 import type { RouteEstimateResponse } from '@av/contracts/xc-route';
 import { lengthOf, xy } from '@av/pilot';
 import { buildOf, CYCLE, firstHours, HOUR, NO_STORAGE, NOW, PLACE } from '../../../test/served.ts';
@@ -13,32 +10,17 @@ import { valueOf } from '../../reading.ts';
 import { RequestCache } from '../requests.ts';
 import { createRuns } from '../runs/index.ts';
 import { createLiveFeed } from '../index.ts';
-import type { createXcRoutes as CreateXcRoutes } from './routes.ts';
+import { createXcRoutes } from './routes.ts';
 import type { XcServer } from './tiles.ts';
 
-const fetchRouteEstimate = vi.fn();
-let ApiError: typeof ApiErrorCtor;
-let createPreparationBudget: typeof CreatePreparationBudget;
-let createXcRoutes: typeof CreateXcRoutes;
+const fetchRouteEstimate = vi.fn<typeof fetchRouteEstimateFn>();
 
-beforeAll(async () => {
-  vi.resetModules();
-  vi.doMock('@av/client/xc', () => ({
-    fetchRouteEstimate: (...args: unknown[]) => fetchRouteEstimate(...args) as unknown
-  }));
-  ({ ApiError, createPreparationBudget } = await import('@av/client'));
-  ({ createXcRoutes } = await import('./routes.ts'));
-});
 beforeEach(() => {
   vi.useFakeTimers();
   fetchRouteEstimate.mockReset();
 });
 afterEach(() => {
   vi.useRealTimers();
-});
-afterAll(() => {
-  vi.doUnmock('@av/client/xc');
-  vi.resetModules();
 });
 
 const CLOCK = clockAt('Europe/Vienna', NOW);
@@ -61,7 +43,14 @@ function harness(online = true) {
     requestTimeoutMs: 10_000
   };
   let isOnline = online;
-  const routes = createXcRoutes({ server, requests, runs, clockOf: () => CLOCK, isOnline: () => isOnline });
+  const routes = createXcRoutes({
+    server,
+    requests,
+    runs,
+    clockOf: () => CLOCK,
+    isOnline: () => isOnline,
+    fetchEstimate: fetchRouteEstimate
+  });
   return {
     build,
     routes,
@@ -193,26 +182,35 @@ describe('live XC route estimates', () => {
     expect(req.ground).toBeUndefined();
   });
 
-  it('returns blank(offline) immediately when createLiveFeed is offline before lazy XC chunk loads', async () => {
+  it('keeps xcRoutes offline and loads/degrades lazy XC chunk cleanly when offline', async () => {
     vi.useRealTimers();
     const original = Object.getOwnPropertyDescriptor(navigator, 'onLine');
     Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
-    const live = createLiveFeed({ api: 'https://example.test', fetch: vi.fn() as unknown as typeof fetch });
+    const failChunk = vi.fn(async () => {
+      throw new Error('chunk not precached');
+    });
+    const live = createLiveFeed({
+      api: 'https://example.test',
+      fetch: vi.fn() as unknown as typeof fetch,
+      loadXc: failChunk
+    });
     try {
-      const [cx, cy] = xy(47, 12);
-      expect(
-        live.xc(
-          { shape: 'open', window: 'hour', polar: 'pg-sport' },
-          NOW,
-          [cx - 5000, cy - 5000, cx + 5000, cy + 5000],
-          {
-            model: null
-          }
-        )
-      ).toEqual({ state: 'blank', why: 'offline' });
       expect(live.xcRoutes({ lat: 47, lon: 12 }, NOW, 'pg-sport', { model: null })).toEqual({
         state: 'blank',
         why: 'offline'
+      });
+      expect(failChunk).not.toHaveBeenCalled();
+
+      const [cx, cy] = xy(47, 12);
+      const box = [cx - 5000, cy - 5000, cx + 5000, cy + 5000] as const;
+      expect(live.xc({ shape: 'open', window: 'hour', polar: 'pg-sport' }, NOW, box, { model: null })).toEqual({
+        state: 'loading'
+      });
+      await vi.waitFor(() => {
+        expect(live.xc({ shape: 'open', window: 'hour', polar: 'pg-sport' }, NOW, box, { model: null })).toEqual({
+          state: 'blank',
+          why: 'offline'
+        });
       });
       await live.zoned;
     } finally {
@@ -251,7 +249,14 @@ describe('live XC route estimates', () => {
       now: () => Date.now(),
       requestTimeoutMs: 10_000
     };
-    const routes = createXcRoutes({ server, requests, runs, clockOf: () => CLOCK, isOnline: () => true });
+    const routes = createXcRoutes({
+      server,
+      requests,
+      runs,
+      clockOf: () => CLOCK,
+      isOnline: () => true,
+      fetchEstimate: fetchRouteEstimate
+    });
     const t0 = Date.parse(build2.manifest.frames[4]!.validTime);
     const origin = { ...PLACE, alt: 1200 };
     fetchRouteEstimate.mockImplementation(async (_opts: unknown, b: typeof build1) => ({
