@@ -44,6 +44,9 @@ Browser clients consume these contracts through
   selection and sample flags.
 - [wind-data.ts](src/wind-data.ts) and [wind-series.ts](src/wind-series.ts)
   cover binary map data and multi-hour downloads.
+- [launch-file.ts](src/launch-file.ts), [history.ts](src/history.ts) and
+  [xc-file.ts](src/xc-file.ts): launch files, their kept history and XC reach
+  tiles. [xc-route.ts](src/xc-route.ts) types route suggestions.
 - [route-pack.ts](src/route-pack.ts) serves route previews.
   [route-weather.ts](src/route-weather.ts) groups the weather inputs for route searches.
 
@@ -55,6 +58,8 @@ Browser clients consume these contracts through
   hours, map end, minimum horizon, and shard counts; validate the registry.
 - [layers.ts](src/layers.ts) & [methods.ts](src/methods.ts): ordered layer IDs,
   descriptors, palettes, and calculation method definitions.
+- [field-definitions.ts](src/field-definitions.ts): each model's source and
+  meaning for rain, CAPE, cloud cover and visibility.
 
 After editing configuration, run `pnpm docs:generate`. See
 [extensions](../../docs/extensions.md) to add a model or layer.

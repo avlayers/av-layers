@@ -13,13 +13,17 @@ pnpm --filter @av/preview build
 ```
 
 `AV_API_BASE` defaults to `http://localhost:8787`. Set
-`VITE_OFFLINE_FIXTURE=true` when serving the synthetic fixture.
+`VITE_OFFLINE_FIXTURE=true` when serving the synthetic fixture. `VITE_AIRSPACE`
+names the [airspace release](src/features/airspace/README.md) and
+`VITE_SATELLITE_TILES` the [imagery Worker](../tiles/README.md). A build without
+them omits the Airspace and Satellite switches. The dev server runs the imagery
+Worker at `/tiles/`.
 
 ## Pages and routes
 
 - **`/`** ([index.html](index.html), [src/index.tsx](src/index.tsx)): full map
-  viewer. URLs without a camera, model, site, or route restore the last view
-  from `av.view.v1` ([stored-view.ts](src/features/navigation/stored-view.ts)).
+  viewer. URLs without a camera, model, site, route or glide restore the last
+  view from `av.view.v1` ([stored-view.ts](src/features/navigation/stored-view.ts)).
 - **`/launches` & `/launches/<slug>`** ([launches.html](launches.html),
   [src/launches.tsx](src/launches.tsx)): zero-MapLibre launch directory and
   per-launch forecast page (Windgram, Meteogram, Sounding, Models, nearby
@@ -36,18 +40,25 @@ pnpm --filter @av/preview build
 ## Core interactions
 
 - **Fields and overlays**. The dock above the Clock holds Dry top, Ridge,
-  Convergence, Stars, Clouds, Precip and Layers. Layers holds all
-  Fields, satellite imagery (`E`, plus Clear, Auto, and `Q1`–`Q4` seasonal modes when configured), airspace (`Z`), launches, isobars, convergence lines, and wind style. Choose Dry climb
-  there or press `T`. Tap the active Field to open its key.
+  Convergence, Stars, Clouds, Precip and Layers. Layers adds the XC, Dry climb
+  (`T`), CAPE, Cloud base, Cloud cover and Visibility Fields, satellite imagery
+  (`E`, plus Clear, Auto, and `Q1`–`Q4` seasonal modes when configured),
+  airspace (`Z`), launches, isobars, convergence lines, wind style and Share
+  view. Tap the active Field to open its key.
   Hover and the touch reticle read Ridge net climb from the displayed cell.
   The cell still reads too strong, lee, inversion or unknown even with hatching off.
   In the Ridge key, **Hazard hatching** starts off. Turn it on to see
   strong wind, lee and inversion patterns. These hazards always suppress climb.
   Unknown dots and launch warnings stay visible.
+  **XC** ([xc-field.ts](src/features/xc/xc-field.ts)) colours the distance
+  reachable from each point. Its key picks Open or Triangle, one of four wings,
+  From hour or Day peak, and hazard hatching (starts on). The readout still
+  marks hazards with hatching off.
   The wind column (top of lift, a ladder of
   heights, surface, on/off, AGL | MSL) sits at the right edge. Settings (gear)
-  holds units, themes, offline areas, Help and About. Sheets load after the
-  first forecast. State persists in `av.fields.v1` and URL flags.
+  holds units, map and chart themes, offline areas, Help, About and the
+  [version switch](../../docs/swap.md). Sheets load after the first forecast.
+  State persists in `av.fields.v1` and URL flags. Launches stays out of the URL.
 - **3D** beside Locate raises terrain under the current forecast or Glide.
   Ground and the raised Field load together. The flat view stays visible
   while they load. Press the switch again or touch the map to cancel.
@@ -60,20 +71,23 @@ pnpm --filter @av/preview build
   owns the display scale and returns to 2D if the centre has no terrain.
 - **Model selection and updates**: Auto model selection follows
   [`@av/client`](../../packages/client/README.md#key-behaviors) and prefers a
-  model with the chosen Field when its grid spacing is <= 2× the finest model's.
+  model with the chosen Field when its grid spacing is <= 2× the finest model's
+  (any spacing for Visibility).
   An open forecast pins its `buildId`. [Catalog checks](src/features/forecast/run-update.ts)
   normally run at five-minute intervals and detect newer cycles, corrections
   and explicit rollbacks.
 - **Clock** ([shell/clock.ts](src/shell/clock.ts)): one continuous tape under
   a fixed needle, with a star-coloured ribbon and a week bar of day chips.
   Drag anywhere on it to scrub (the week bar drags the tape too), tap a day
-  chip to jump to it; arrow keys step an hour. On
-  GFS, outlook chips past the map horizon open the day's Windgram and mark large
+  chip to jump to it; arrow keys step an hour. On GFS and ICON-CH2, outlook
+  chips past the map horizon open the day's Windgram and mark large
   run-to-run shifts (`↑`/`↓` via [previous-stars.ts](src/app/previous-stars.ts)
   and [`outlookShifts`](../../packages/client/src/client-outlook-shift.ts)).
+  The last chip opens Auto's next model for the area, or the GFS outlook.
 - **Point card and Windgram**. Click the map or a launch for the wind rose,
   gust, ceiling, climb, stars and hazards. Tap the rose for the day's wind.
-  Open Windgram, Sounding or Meteogram from the card and Models from `⋯`.
+  Open Windgram, Sounding or Meteogram from the card, and 3D view, Models or
+  Route from `⋯`.
   A named launch links to its forecast page. There, tap the rose for wind,
   gust and peak net at the selected hour and the next two steps that day.
   An arrow over a slope beside climb marks positive Ridge lift at the pin and hour.
@@ -82,26 +96,33 @@ pnpm --filter @av/preview build
   the active Field and wind while panning.
 - **Route planner** (`X` or card `⋯ → Route`): drag turnpoints/midpoints,
   long-press/right-click to append, double-click/Delete to remove, draw in one
-  stroke, and undo (`Ctrl+Z`/`Cmd+Z`). XC samples the forecast at arrival.
+  stroke, and undo (`Ctrl+Z`/`Cmd+Z`). **Suggest** offers FAI, flat triangle,
+  out-and-return and open tasks for the chosen wing from the first turnpoint.
+  The [XC card](src/features/route/route-xc-card.tsx) shows distance, and on tap
+  points and duration. A triangle draws its FAI sectors and closing rings
+  ([route-fai.ts](src/features/route/route-fai.ts)). XC samples the forecast at
+  arrival.
   Air applies the [wind triangle](../../packages/client/src/route/reading.ts). When
   the planner predicts no forward progress, later turnpoints show **—** for
   arrival. Ground uses the entered ground average.
   A turnpoint’s **Forecast here** opens the nearest available arrival hour or
   shows **Map time** when arrival is unknown. [Wave](src/features/route/wave-transect.tsx)
   uses one map hour across the route. [Scenarios](../../packages/client/src/route/sensitivity.ts)
-  preview later starts or slower flight. **Copy link** and the route QR code
+  preview later starts or slower flight. **Share** and the route QR code
   keep the planned start and fit the task on the receiving map. Export
-  `.xctsk` (with QR), `.cup`, `.gpx` or `.kml`.
+  `.xctsk`, `.cup`, `.gpx` or `.kml`, or send the task to XCTrack by QR or link.
 - **Offline**. Production builds use the service worker, Cache Storage and
-  IndexedDB for saved places, the route's Offline switch and Settings → Offline
-  areas. [Download policy](src/platform/network.ts) controls automatic sync.
+  IndexedDB for saved launches, a launch page's **Download**, the route's
+  Offline switch and Settings → Offline areas.
+  [Download policy](src/platform/network.ts) controls automatic sync.
   [Pack status](src/features/packs/pack-store.ts) distinguishes usable data from
-  a complete download. Packs omit Ridge tiles and Wave transects.
+  a complete download. [Pack contents](../../docs/preview-performance.md#offline-packs)
+  lists what still needs the network.
 - **Feature guides**:
   - [Glide reach](src/features/glide/README.md): opened from the point card wing
     icon or a route turnpoint.
   - [3D launch view](src/features/snowglobe/README.md): 30 km WebGL2 basin for
-    launch columns, clouds, wind, glide reach, airspace, and XC routes.
+    launch columns, clouds, wind, ridge lift, glide reach, airspace, and XC routes.
   - [Flying sites](src/features/sites/README.md): launch POIs, wind fit, search
     (`/`), and saved places (`av.places.v1`).
   - [Airspace](src/features/airspace/README.md): openAIP map tiles (`Z`) and

@@ -8,11 +8,11 @@ apply across all grids touched by a request.
 
 | Cache / pool | Capacity | Concurrency / TTL | Notes |
 | --- | --- | --- | --- |
-| Front cache (Workers Cache) | Edge-managed | Up to 1 day, capped by build expiry (`must-revalidate`) | [Front-cache hits](../apps/api/src/http.ts) for legacy tiles, map data, series, launches, XC tiles, route packs and ridge assets skip Worker execution |
+| Front cache (Workers Cache) | Edge-managed | Up to 1 day, capped by build expiry (`must-revalidate`) | [Front-cache hits](../apps/api/src/http.ts) for map data, series, launches, XC tiles, route packs and ridge assets skip Worker execution. [Launch history](operations.md#launch-file) stays to the end of the UTC hour |
 | Pointer cache | 32 entries, 512 KiB | 15 s positive / 5 s unavailable | Shared via Cache API; build-ID miss coalesces refresh at 1 req/s |
 | Discovery response cache | Shared response pool | Remaining pointer/build TTL | Catalog, latest, and retained-run lists; ETags with browser revalidation |
 | Manifest cache | 64 entries, 4 MiB | 4 cold loads; build expiry | Cache API stores verified bytes; digest and retained binding recheck on read |
-| Coverage cache | 32 entries, 22 MiB | 2 cold loads | Verifies SHA-256; [point reads](../apps/api/src/coverage.ts) use up to 4 pages or the full directory; Cache API `/__av-storage/v1/` (1 s timeout) |
+| Coverage cache | 48 entries, 22 MiB | 2 cold loads | Verifies SHA-256; [point reads](../apps/api/src/coverage.ts) use up to 4 pages or the full directory; Cache API `/__av-storage/v1/` (1 s timeout) |
 | Wind metadata cache ([wind-data.ts](../apps/api/src/wind-data.ts)) | 2 MiB raw, 256 KiB roots, 512 KiB frames, 256 KiB layouts | Shared binary-read queue | Series copy indexes: 16 entries, 1.5 MiB ([wind-series.ts](../apps/api/src/wind-series.ts)) |
 | Launch & XC file indexes ([launches.ts](../apps/api/src/launches.ts), [xc.ts](../apps/api/src/xc.ts)) | 384 KiB + 128 KiB | Shared binary-read queue | A tile is one more range read, at most 2 MiB |
 | Binary sample & provenance reads | Shared stream pool | 32 active, 128 queued FIFO, 192 waiters; <= 8/request | Coalesces identical range reads; 15 s deadline including queue time |
@@ -27,8 +27,8 @@ apply across all grids touched by a request.
   [Transects](../packages/contracts/src/transect.ts) allow 48 range reads
   within the same byte limit.
 - [Per-IP limits](../apps/api/wrangler.json) apply before the Worker's
-  Cache API lookup. `NUMERIC_RATE_LIMITER` covers map data, series, launches and XC tiles
-  (200k requests per 10 s). `SAMPLE_RATE_LIMITER` covers samples, profiles,
+  Cache API lookup. `NUMERIC_RATE_LIMITER` covers map data, series, launches,
+  launch history and XC tiles (200k requests per 10 s). `SAMPLE_RATE_LIMITER` covers samples, profiles,
   transects, route packs, route estimates and lift fallback reports (100k per 10 s).
 - **MCP spend cap**: the [MCP Worker](../apps/mcp/README.md#spend-cap) counts
   its API requests against monthly, daily and per-address caps.
@@ -90,6 +90,9 @@ apply across all grids touched by a request.
 
 ## Browser client budgets
 
+These are v1's ([apps/preview](../apps/preview/README.md)).
+[server.ts](../packages/feed/src/live/server.ts) sets v2's request and memory limits.
+
 | Subsystem | Limits | Owner |
 | --- | --- | --- |
 | Request scheduler | 24 active and 24 MiB in flight by default (`VITE_FORECAST_REQUESTS` sets both to 16, 24 or 32), 64 queued, 4 slots and 4 MiB reserved for foreground | [client-request-scheduler.ts](../packages/client/src/client-request-scheduler.ts), [services.ts](../apps/preview/src/app/services.ts) |
@@ -97,7 +100,7 @@ apply across all grids touched by a request.
 | Lift and Field mosaics | <= 1 MiB fetch (`MOSAIC_VIEW_MAX_BYTES`), <= 2 MiB mosaic; <= 8 active mosaics (3 horizon loaded, rest warmed 4 at a time), <= 64 coarse mosaics, 2 parked views; 16 MiB / 4,096-entry chunk cache; shared by Lift and other Fields | [lift-map-overlay.ts](../apps/preview/src/features/lift-map/lift-map-overlay.ts) |
 | Numeric wind & gusts | 32 MiB / 4,096-entry wind cache, 8 MiB GPU display lease, up to 12 foreground / 4 background requests per load (64-tile stripes <= 1 MiB); 2 MiB / 256-entry launch-gust cache | [client-wind-transport.ts](../packages/client/src/client-wind-transport.ts), [wind-deck.ts](../apps/preview/src/features/wind/wind-deck.ts), [launch-gust.ts](../apps/preview/src/features/sites/launch-gust.ts) |
 | Ridge | Up to 64 decoded terrain tiles (36.25 MiB) across both levels, a 1 MiB index on first refinement, one hour preparing at a time. Optional z11 reads cover up to 16 visible tiles after the selected view settles. Up to 32 indexed images including pending wind grids (14 B per sample) within 32 MiB or 20% of the background budget, whichever is smaller. One active RGBA image, ≤ 4096 px per edge. | [ridge-field.ts](../apps/preview/src/features/ridge/ridge-field.ts) |
-| XC reach | One decoded `0/0/0` overview tile plus up to 6 cached `5/x/y` detail tiles (<= 2 MiB wire each) reserved under `preparationBudget`, and one active viewport `ImageData` (<= 840×840 RGBA8, ~2.8 MiB); released on deactivation. | [xc-field.ts](../apps/preview/src/features/xc/xc-field.ts) |
+| XC reach | One decoded `0/0/0` overview tile plus up to 6 cached `5/x/y` detail tiles (<= 2 MiB wire each) reserved under `preparationBudget`, and one active viewport `ImageData` (<= 640×640 RGBA8, ~1.6 MiB); released on deactivation. | [xc-field.ts](../apps/preview/src/features/xc/xc-field.ts) |
 | Sky bitmaps (LRU) | Clouds <= 16.5 MiB (48 × 352×256 RGBA8); rain cuffs <= 9.19 MiB (48 × 224×224 RGBA8) | [cloud-layer.ts](../apps/preview/src/features/sky/cloud-layer.ts), [rain-cuff-layer.ts](../apps/preview/src/features/sky/rain-cuff-layer.ts) |
 | 3D basin (Snowglobe) | <= 16 Mercator tiles per pass across DEM, satellite, and ridge (single `z11` satellite pass on mobile/cellular, zero offline or on `Save-Data` / `2G`); <= 16 cached DEM tiles (<= 8 MiB), shared `SiteCatalog` site tiles, and <= 16 cached 3D frames (`64×64×48` `RG8` cloud volumes + `64×64` lift/climb/LCL grids, <= 8 MiB total), freed on close; single-frame on-demand `/samples` (`2` requests per hour with `100 ms` scrub debounce) | [snowglobe-view.tsx](../apps/preview/src/features/snowglobe/snowglobe-view.tsx), [snowglobe-tiles.ts](../apps/preview/src/features/snowglobe/snowglobe-tiles.ts), [snowglobe-data.ts](../apps/preview/src/features/snowglobe/snowglobe-data.ts) |
 
@@ -111,7 +114,7 @@ warms one pin/frame at a time.
 Preview loads [site tiles](../apps/preview/src/features/sites/README.md) for the
 viewport plus half a view around it (up to 24 tiles per move).
 [Catalog tests](../apps/preview/src/features/sites/site-catalog.test.ts)
-cap each tile at 28 KB gzip and the search index at 280 KB gzip.
+cap each tile at 33 KB gzip and the search index at 280 KB gzip.
 
 ## Memory envelope
 
@@ -129,10 +132,7 @@ checks a small working set. Production coverage sizing remains in #401.
 `pnpm --filter @av/api build` fails above 935,000 B unminified `dist/index.js`
 (about 928,000 B / 211 KiB gzip with XC tiles, compact route weather and route estimates) or if classic zod enters the bundle.
 `pnpm --filter @av/mcp build` fails above 810,000 B minified `dist/index.js`,
-our own budget (the MCP SDK brings classic zod). Main was 769,540 B with `area` and past
-days on `find` and `point`; `compare` brings it to 800,825 B (+31.3 kB: its verdicts,
-reads and schema, and the point series' profile reads). Planned: `route`, which adds
-about 72 kB and raises the limit with its own numbers.
+our own budget (the MCP SDK brings classic zod). It is 801,800 B with `compare`.
 `pnpm --filter @av/tiles build` fails above 32,000 B minified `dist/index.js`;
 [apps/tiles](../apps/tiles/src/index.ts) caps upstream tile bodies at 1 MiB,
 concurrent cold-miss leases at 96 per isolate under per-request `IoContext`

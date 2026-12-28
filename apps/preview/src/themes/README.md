@@ -10,6 +10,10 @@ server palette unchanged).
   retired ids from old links (`alabaster`, `convergence`, `blueprint`,
   `cockpit`) to kept ones.
 - `palette.ts` derives colour ramps and legends from a record.
+- `windgram.ts` lists the chart themes: Paper, Navy and Window.
+
+With satellite imagery on, the map draws with Slate's record under any theme
+(`effectiveMapTheme` in [basemap.ts](../features/map/basemap.ts)).
 
 Launch pages use the picker labels, chrome and airspace colours. Register
 each theme in `THEME_PICKER`, its raster ramp in `LIFT` and map paint in `PAINT`.

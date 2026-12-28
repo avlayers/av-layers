@@ -10,14 +10,15 @@ its answer.
 AV_API_BASE=http://127.0.0.1:8787 pnpm --filter @av/web dev   # / live data, /demo.html sample week
 pnpm test:web                                                 # the app and its packages
 pnpm verify:web                                               # build, tests and browser checks
+AV_API_BASE=https://windy-av-api-production.jdorrance.workers.dev pnpm build:site   # needed by the next two
 pnpm live:web                                                 # the deployed forecast in v2, in several regions
 pnpm speed:web                                                # first forecast and drawing times beside v1
 ```
 
 `/demo.html` uses the [sample week](../../packages/sample/README.md) and needs no
 server. It has the same [gaps](../../packages/feed/src/gaps.ts) as the server;
-`?full` fills them. `?net=off`, `?net=late` and `?net=failed` simulate a bad
-connection.
+`?full` fills them. `?net=off`, `?net=late`, `?net=loading` and `?net=failed`
+simulate a bad connection.
 
 ## Structure
 
@@ -113,7 +114,7 @@ suite takes less than a minute.
    `RECIPES` in [live/maps/fields.ts](../../packages/feed/src/live/maps/fields.ts).
 2. Add its colour scale to
    [scales.ts](../../packages/tokens/src/scales.ts) and its name and unit to
-   `LAYERS` in [map/layers.ts](src/map/layers.ts). `MAIN` puts it into the picker.
+   `LAYERS` in [map/layers.ts](src/map/layers.ts). `COLOURS` puts it into the picker.
 3. The compiler then asks for its name in links
    ([core/link/names.ts](src/core/link/names.ts)), its picture in the picker, its
    text in the guide and its values in the

@@ -11,7 +11,7 @@ const feed = createSampleFeed({ assets: sampleAssets(), gaps: true });
 ```
 
 `gaps` leaves out the data that no server supplies yet. `net` simulates a lost
-connection, a slow forecast or a failing server. `feed.invented` puts a label on
+connection, a late run, a slow or a failing server. `feed.invented` puts a label on
 every screen. [scripts/fixtures/alps.ts](../../scripts/fixtures/alps.ts) sends
 the same week through the batch, to test the live feed against the real API.
 

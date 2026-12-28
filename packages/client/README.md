@@ -48,7 +48,11 @@ descriptors. [`@av/windgram`](../windgram/README.md) owns point presentation.
   [`rollback`](src/client-rollback.ts) (withdrawn and restored runs),
   [`retry`](src/client-retry.ts) (`Retry-After` delay),
   [`launch-fit`](src/client-launch-fit.ts) (a launch's facing against the wind),
-  [`pack-plan`](src/client-pack-plan.ts) (offline pack tiles and spans), and
+  [`pack-plan`](src/client-pack-plan.ts) (offline pack tiles and spans),
+  [`contours`](src/client-contours.ts) (contour lines of a grid),
+  [`convergence-lines`](src/client-convergence-lines.ts) (Convergence line
+  tracer),
+  [`site-squares`](src/site-squares.ts) (z6 tiles that have launches), and
   [`transect`](src/client-transect.ts) (atmospheric transect reader).
 
 ## Key behaviors

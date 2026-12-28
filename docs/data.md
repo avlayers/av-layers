@@ -20,6 +20,8 @@ each model's layers and weather field definitions.
   cover ([cloud bands](science.md#meteogram-cloud)).
 - `cape-jkg`: CAPE in J/kg (`>= 0`; HRDPS `-1` clamps to `0` and `-999` masks as
   `unavailable`).
+- `visibility`: surface visibility in metres, clamped to 0–60,000, on GFS and
+  RRFS (`VIS`).
 
 Per-model CAPE and gust source bindings:
 
@@ -114,7 +116,7 @@ and updates `catalog/{model}/latest.json`. See
 | [Series copy](operations.md#series-copy) | `series/v1/{model}/{buildId}/` | `version: 1` | Multi-hour chunks and final `index.json` in [wind-series.ts](../packages/contracts/src/wind-series.ts) |
 | [Compact XC inputs](operations.md#xc-file) | `route-weather/v1/{model}/{buildId}/` | `route-weather/v1` | Private map-derived inputs for [route suggestions](architecture.md#choosing-weather-inputs). [Layout and index](../packages/contracts/src/route-weather.ts) and [cell codec](../packages/xc/src/route-inputs.ts) |
 | [Launch file](operations.md#launch-file) | `launches/v1/{model}/{buildId}.bin` | `ALW1` | What a launch list reads of the point forecast, for every named launch, deflated by zoom 8 tile; [launch-file.ts](../packages/contracts/src/launch-file.ts) |
-| [Launch history](operations.md#launch-file) | `history/v1/{model}/{buildId}.{bin,json.gz}` | `ALW1`, manifest `version: 5` | Production launch files kept past their build, each with its manifest, written last; [launch-file.ts](../scripts/launch-file.ts) |
+| [Launch history](operations.md#launch-file) | `history/v1/{model}/{buildId}.{bin,json.gz}` | `ALW1`, manifest `version: 5` | Production launch files kept past their build, each with its manifest, written last; [history.ts](../packages/contracts/src/history.ts) |
 | [XC file](operations.md#xc-file) | `xc/v1/{model}/{buildId}.bin` | `AXC1` | Precomputed 4-polar Open and Closed-circuit XC reach across daylight map frames, deflated by `0/0/0` overview and `z5` detail tiles; [xc-file.ts](../packages/contracts/src/xc-file.ts) |
 
 ### Historical archive format (`windy-av-archive`)
@@ -124,7 +126,7 @@ and updates `catalog/{model}/latest.json`. See
 
 | Object family | R2 key pattern | Format | Schema owner |
 | --- | --- | --- | --- |
-| Publication ledger & receipts | `ledger/v1/{env}/{model}/segments/{epoch}-{firstSeq}-{lastSeq}.json`, `confirmed/{epoch}-{seq}-{buildId}.json` | `version: 1` JSON | [publication-storage.ts](../packages/contracts/src/publication-storage.ts), [ledger.ts](../apps/archive/src/ledger.ts) |
+| Publication ledger & receipts | `ledger/v1/{env}/{model}/segments/{epoch}-{firstSeq}-{lastSeq}.json`, `confirmed/{epoch}-{seq}-{buildId}.json`, `lost/{buildId}.json` | `version: 1` JSON | [publication-storage.ts](../packages/contracts/src/publication-storage.ts), [ledger.ts](../apps/archive/src/ledger.ts) |
 | Ledger checkpoints | `ledger/v1/{env}/{model}/checkpoints/seq-{reverseRevision}.json.zst` | `version: 1` Zstd JSON | [ledger-checkpoint.ts](../apps/archive/src/ledger-checkpoint.ts) |
 | Self-describing rosters | `rosters/v1/{env}/coords/{rosterHash}.json.zst`, `attribution/{attributionHash}.json.zst` | `version: 1` Zstd JSON | [cycle.ts](../apps/archive/src/cycle.ts) |
 | Station rosters | `rosters/v1/{env}/stations/{payloadSha256}.json`, `stations-revisions/seq-{reverseRevision}.json` | JSON | [roster.ts](../apps/archive/src/roster.ts) |
@@ -133,14 +135,16 @@ and updates `catalog/{model}/latest.json`. See
 | Native donor profiles | `profiles/v1/{env}/{model}/{buildId}/gen-{generationHash}/{manifest.json,profiles.json.zst,profiles-part-{i}.json.zst}` | `version: 1` JSON, Zstd profile parts | [profiles.ts](../apps/archive/src/profiles.ts) |
 | Regional WRF full grids | `grids/v1/{env}/{model}/{buildId}/{grid-archive.json,manifest.json,provenance.json,shards/...}`, `assets/{coverage,terrain}/{hash}/...` | `version: 1` planar Zstd | [grids.ts](../apps/archive/src/grids.ts) |
 | Compacted partitions | `compacted/v1/{env}/{model}/{partitionKey}/gen-{compactionId}/{manifest.json,part-{i}.json.zst}`, `catalog/seq-{seq}.json` | `version: 1` Zstd JSON (`<= 128 MiB`) | [compact.ts](../apps/archive/src/compact.ts) |
+| Compaction checkpoints | `compacted/v1/{env}/{model}/checkpoints/seq-{reverseRevision}.json` | JSON | [compact-checkpoint.ts](../apps/archive/src/compact-checkpoint.ts) |
 
 ## Numeric wind map data
 
 Hosted builds and local builds with `AV_NUMERIC_WIND=true` publish binary map
 data (`mapData` on the manifest; builds without it return `409
 product-unavailable` on `/data/...`).
-[wind-data.ts](../packages/contracts/src/wind-data.ts) owns all schemas, binary
-field layouts, flag bitmasks, and encoding constants:
+[wind-data.ts](../packages/contracts/src/wind-data.ts) owns the schemas, binary
+field layouts, flag bitmasks, and encoding constants;
+[wind.ts](../packages/forecast/src/wind.ts) owns the `WND2` column layout:
 
 - **`GET .../data/{frame}`**: `WindFrameDescriptor` (`version: 6`, legacy `4`–`5`)
   with pyramid descriptors and optional sparse bitsets (`windMask`, `fineMask`).

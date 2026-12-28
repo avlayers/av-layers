@@ -16,16 +16,20 @@ verification, deployments, forecasts, and terrain imports.
 
 ## Set up an environment
 
-Configure repository secret `CLOUDFLARE_ACCOUNT_ID` and protected `staging` /
-`production` GitHub environments:
+Configure repository secrets `CLOUDFLARE_ACCOUNT_ID` and `OPENAIP_API_KEY`
+([airspace](#airspace-data)) and protected `staging` / `production` GitHub
+environments:
 
 - **Secrets**: `CLOUDFLARE_API_TOKEN` (Workers Scripts Edit, Pages Edit, R2
   bucket config read), `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (Object
   Read & Write on that environment's bucket), and a distinct 32-byte hex
-  `FORECAST_SHARD_CREDENTIAL_KEY` per environment.
+  `FORECAST_SHARD_CREDENTIAL_KEY` per environment. The
+  [archive](#forecast-archive) and [satellite tiles](../apps/tiles/README.md#environment-presets)
+  have their own.
 - **Variables**: `API_BASE_URL`, `PAGES_PROJECT_NAME`, and optional
-  `TERRAIN_CATALOG_REF` ([terrain data](#terrain-data)). Bucket names live in
-  [wrangler.json](../apps/api/wrangler.json).
+  `TERRAIN_CATALOG_REF` ([terrain data](#terrain-data)) and
+  `VITE_SATELLITE_TILES` (tile URL template; setting it also deploys
+  `@av/tiles`). Bucket names live in [wrangler.json](../apps/api/wrangler.json).
 
 Provision the R2 bucket (`r2.dev` disabled), retention lock, lifecycle rules,
 and Pages project once per environment (repeat for production):
@@ -58,7 +62,8 @@ point extracts and regional WRF grids to `windy-av-archive` and
 bucket, Read & Write on archive bucket).
 
 [forecast-archive.yml](../.github/workflows/forecast-archive.yml) serializes
-`run-cycle` per environment. Production runs hourly at `:35`. After Forecast
+`run-cycle` per environment. Production has an hourly cron at `:35`, which GitHub
+[often skips](#check-a-failure). After Forecast
 or Forecast maintenance completes on `main`,
 [archive-dispatch.ts](../scripts/archive-dispatch.ts) selects models and
 environments from publication artifacts and rollback receipts with an
@@ -71,8 +76,9 @@ For native profiles, dispatch manually with `-f extract-profiles=true`.
 Check the uploaded `summary.json` for deferred or permanently lost builds.
 
 Scheduled runs compact through yesterday when the archive step starts during
-UTC hour `06` or `18`. Each model retries an unfinished check for late rows
-before advancing its [checkpoint](../apps/archive/src/compact-checkpoint.ts).
+UTC hour `06` or `18`; days without such a run wait for the next one. Each model
+retries an unfinished check for late rows before advancing its
+[checkpoint](../apps/archive/src/compact-checkpoint.ts).
 To recover one UTC cycle date without advancing the checkpoint, set `compact-date`.
 
 ```sh
@@ -107,7 +113,7 @@ gh workflow run forecast.yml --ref main -f environment=production -f model=gfs \
   until its deploy serves. A forecast fix runs once its deploy is green, or
   sooner with `-f ref=MERGE_SHA`.
 - **Polling**: an explicit `cycle` waits up to 25 min for GFS/RRFS inventories
-  or 40 min for ICON-EU/ICON/HRDPS sentinel objects. Without `cycle`, providers
+  or 40 min for ICON-EU/ICON-CH1/ICON-CH2/ICON/HRDPS sentinel objects. Without `cycle`, providers
   discover the latest complete run.
 - **Pipeline stages** (timeouts and concurrency live in
   [forecast-model.yml](../.github/workflows/forecast-model.yml) and
@@ -196,7 +202,8 @@ served within the hour.
 
 `forecast-series.yml` also writes `xc/v1/{model}/{buildId}.bin`
 ([xc-file.ts](../packages/contracts/src/xc-file.ts)): whole-domain Open and
-Closed-circuit XC reach across daylight map frames and the four canonical wing
+Closed-circuit XC reach, around the newest verified [airspace release](#airspace-data),
+across daylight map frames and the four canonical wing
 polars (`pg-club`, `pg-sport`, `pg-comp`, `hang-glider`), served by
 `GET .../xc/{z}/{x}/{y}` (`0/0/0` overview and `5/{x}/{y}` detail tiles). The
 job skips builds that already have their file and deletes files of builds the
@@ -274,18 +281,19 @@ fork/Dependabot PRs and forecast jobs run on `ubuntu-24.04`.
 
 Deploy sequence ([operations.ts](../scripts/operations.ts)):
 
-1. Runs CI and builds the candidate shell. For an existing production API,
-   checks the shell against the previous API in Chromium and requires one
-   active Worker version answering `/v1/catalog`. When `vars.VITE_SATELLITE_TILES`
+1. Runs CI, stages [airspace](#airspace-data) and builds v1, then adds v2
+   at `/v2/` ([swap.md](swap.md)).
+   When `vars.VITE_SATELLITE_TILES`
    is set on the GitHub environment, deploys [`@av/tiles`](../apps/tiles/README.md)
-   with any configured satellite secrets (`wrangler deploy --secrets-file`) ahead
-   of Pages promotion, checks `tiles*.windmark.app/healthz` for the new
-   `AV_DEPLOYMENT_ID`, and rolls `@av/tiles` back to its prior live version on
-   failure (`pnpm --filter @av/tiles exec wrangler rollback --env production`).
+   with any configured satellite secrets (`wrangler deploy --secrets-file`) before
+   the API, checks `tiles*.windmark.app/healthz` for the new
+   `AV_DEPLOYMENT_ID`, and on failure rolls `@av/tiles` back to its prior live
+   version (`pnpm --filter @av/tiles exec wrangler rollback --env production`)
+   and stops the deploy. Then checks the built shell against the previous API in
+   Chromium. Production requires one active Worker version answering `/v1/catalog`.
 2. Deploys the Worker and waits for `/healthz` and the catalog to agree on
    deployment ID. [Probes](../scripts/smoke-api.ts) check each available
-   model's latest build, retained list, point, provenance, map data and any
-   legacy tile cache. A missing catalog entry, loss of an available unexpired
+   model's latest build, retained list, point, provenance and map data. A missing catalog entry, loss of an available unexpired
    model, digest error or build ID mismatch fails the check. Previously
    unavailable builds and unsupported map formats warn. After a failed check,
    retries once after 30 s, then rolls back if a previous version is known.
@@ -339,8 +347,11 @@ gh workflow run maintenance.yml --ref main -f environment=staging -f model=gfs \
   -f action=cleanup
 ```
 
-- **Storage report**: measures retained/unreferenced builds by part, launch files and series
-  copies (`report-<env>-<model>` lock).
+- **Storage report**: measures retained/unreferenced builds by part, series
+  copies, launch files and history, XC files and compact route inputs
+  (`report-<env>-<model>` lock). [Cost allocation](research/costs.md) tests
+  a way to split monthly spend on synthetic bills; real costs are open in
+  [#1032](https://github.com/avlayers/av-layers/issues/1032).
 
 ```sh
 gh workflow run maintenance.yml --ref main -f environment=production -f model=rrfs \
@@ -369,12 +380,21 @@ selection: workflow `terrain-catalog-ref` input → environment
 `TERRAIN_CATALOG_REF` variable → production pin in
 [forecast-model.yml](../.github/workflows/forecast-model.yml).
 
+## Ridge tiles
+
+[ridge.yml](../.github/workflows/ridge.yml) builds the terrain response behind
+the ridge lift Field into `terrain/ridge/{build}/` on manual dispatch. v1 pins its
+builds in [ridge-release.ts](../apps/preview/src/features/ridge/ridge-release.ts),
+v2 in [slopes.ts](../packages/feed/src/live/maps/ridge/slopes.ts). Follow the
+[release steps](../apps/batch/src/ridge/README.md#close-up-response).
+
 ## Airspace data
 
 [airspace.yml](../.github/workflows/airspace.yml) rebuilds openAIP tiles every
 Monday (and on build changes) into a draft release `airspace-<date>-<run>`
 (auto-published starting 2027-01-13; `OPENAIP_API_KEY` checks per-country
-counts; rerun with `accept-shrink` after reviewing a shrink-guard stop).
+counts). After reviewing a shrink-guard stop, run
+`gh workflow run airspace.yml --ref main -f accept-shrink=true`.
 
 Publishing a production release triggers [deploy.yml](../.github/workflows/deploy.yml).
 [airspace-release.ts](../scripts/airspace-release.ts) checks SHA-256 and tile
@@ -405,9 +425,11 @@ Inspect uploaded receipt artifacts:
   exhaustion; 5xx or wrong build fails the run).
 - `maintenance.json`: cleanup or rollback outcome (runs after serving check).
 
-Hourly [health.yml](../.github/workflows/health.yml) checks models enrolled in
+[health.yml](../.github/workflows/health.yml) checks models enrolled in
 `monitoring.environments` (two at a time, 5 min cap) using `monitoring`
-thresholds (`warnings` like `outlook-missing` warn without failing). Correlate
+thresholds (`warnings` like `outlook-missing` warn without failing). Its cron is hourly
+at `:41`, but GitHub starts about four runs a day (December 2026); dispatch it
+for a current answer. Correlate
 `forecast-stage`, `forecast-published`, and `forecast-failure` logs by model,
 build, run, and attempt (`phasesMs` splits shard time into `acquireMs`,
 `deriveMs`, `packMs`, `renderMs`, `uploadMs`).

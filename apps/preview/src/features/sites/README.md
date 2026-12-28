@@ -54,7 +54,8 @@ point names and towns. Paste decimal coordinates (`45.81, 6.25`), degrees,
 minutes and seconds, a `geo:` URI or a map link containing coordinates.
 
 Name matches in view lead, followed by other name matches, towns and launches
-within 40 km of them, region or country matches, then mid-word matches.
+within 40 km of them, region or country matches, then mid-word matches. With no
+match, names one letter off a long word appear.
 [The launch directory](../launches/launch-directory.tsx) uses the same index
 and appends nearby launches after all matching sites.
 
@@ -80,8 +81,10 @@ Starred non-launch points rename in place and estimate facing sectors from basem
   names a possible sector.
 - Output writes z6 Web Mercator tiles to `public/sites/<hash>/`, `index.json`,
   [the shared version and digest](../../../../../packages/client/src/site-version.ts),
-  and [site-tiles.ts](site-tiles.ts). Named links load one of 16
-  [slug shards](site-slug.ts) before the full search index arrives.
+  and the tile bitmaps [site-tiles.ts](site-tiles.ts) and
+  [site-squares.ts](../../../../../packages/client/src/site-squares.ts). Named
+  links load one of 16 [slug shards](site-slug.ts) before the full search index
+  arrives.
 - [sites-layer.ts](sites-layer.ts) and [site-catalog.ts](site-catalog.ts) fetch
   tiles around the viewport at z5+ and lazy-load `index.json` on search focus or
   hover. Transfer budgets live in

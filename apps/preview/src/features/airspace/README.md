@@ -1,7 +1,8 @@
 # Airspace
 
 openAIP airspace (CC BY-NC 4.0) cut into vector tiles for the map, point card,
-launch forecast, Windgram and XC profile.
+launch forecast, Windgram, XC profile and 3D view. The API reads the same tiles
+for [route suggestions](../../../../../packages/xc/src/airspace.ts).
 
 ```sh
 pnpm airspace:fetch output/airspace/raw    # per-country exports; with OPENAIP_API_KEY, verified against API
@@ -28,7 +29,7 @@ pnpm airspace:build output/airspace/raw output/airspace/next [previous build dir
   Tiles load from `/airspace/<AIRSPACE_TAG>/7/<x>/<y>.pbf` via the `av-airspace`
   protocol. A tile outside `tiles.json` is empty. A failed read of a listed
   tile or the index leaves coverage unknown.
-- Rendering: z7 shows strong edges and ground-up tints (floor <= 3,500 m above
+- Rendering: z7 shows strong edges, no-go and ground-up tints (floor <= 3,500 m above
   local terrain); z8 adds MATZ/gliding/free-flight notice and high-floor edges;
   z10 adds quiet tints and floor labels. The threshold uses terrain in metres
   before display exaggeration. While 3D loads it uses the same coarse DEM as 2D.

@@ -21,6 +21,11 @@ Morton-sorted Zstd parts with per-model date checkpoints.
 [`matchup.ts`](src/matchup.ts) and [`splits.ts`](src/splits.ts) build the
 as-issued station join and holdout splits.
 
+[`launch-file.ts`](src/launch-file.ts) and [`xc-file.ts`](src/xc-file.ts) build
+the served [launch](../../docs/operations.md#launch-file) and
+[XC](../../docs/operations.md#xc-file) files. The Forecast series workflow writes
+them to the live bucket.
+
 ## Ledger replay
 
 - Each changed drain writes a [checkpoint](src/ledger-checkpoint.ts) sorted

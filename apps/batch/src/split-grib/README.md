@@ -35,11 +35,13 @@ pnpm test apps/batch/src/split-grib
   `nativeGrid.maxMappingDistanceM`. Unmapped cells fail acquisition; receipts
   record coordinate hashes, `nativeGrid` UUID/point count, and the donor-map
   hash (counted in [capacity admission](../whole-domain/capacity.ts)).
-- Native U/V are Earth-relative. ICON converts `TD_2M` to 2 m specific humidity
-  (`dewpoint-to-specific-humidity`) and derives `pblHeightM` via bulk Richardson
-  number.
+- Native U/V are Earth-relative. ICON and ICON-CH convert `TD_2M` to 2 m specific
+  humidity (`dewpoint-to-specific-humidity`) and derive `pblHeightM` via bulk
+  Richardson number.
 
 ## MeteoSwiss ICON-CH (STAC)
+
+ICON-CH uses the same mesh decoding and nearest-cell mapping as ICON.
 
 - `upstream.stac` replaces `urlTemplate`: [stac.ts](stac.ts) finds each
   object by a per-variable [STAC](https://data.geo.admin.ch/api/stac/v1)
@@ -58,7 +60,8 @@ pnpm test apps/batch/src/split-grib
 - [grib.ts](grib.ts) reads ensemble templates 4.1 and 4.11 (generating process
   4) for the control member only, and gathers 16-bit simple packing straight
   from the payload.
-- Admission and discovery wait until every needed field step is listed.
+- A cycle is complete once every needed field step is listed. Discovery falls
+  back to an earlier cycle; admission of an explicit cycle waits up to 40 min.
 
 ## HRDPS (ECCC MSC Datamart)
 
