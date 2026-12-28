@@ -15,7 +15,7 @@ import { reasonCode } from '~tests/hour-fixture';
 import { findLaunches } from '../src/find.ts';
 import { pointForecast } from '../src/forecast.ts';
 import { distanceKm, launchAt, launchWinds, nearbyLaunches, type NearLaunch } from '../src/launches.ts';
-import { catalogue } from '../src/site-catalogue.ts';
+import { catalogue, SiteIndexUnavailable } from '../src/site-catalogue.ts';
 import { createServer } from '../src/server.ts';
 import { LaunchClient, UpstreamLimitError } from '../src/upstream.ts';
 
@@ -799,6 +799,38 @@ it('stops looking for the nearest launch after three tiles without a direction',
   expect(get.mock.calls.filter(([url]) => !url.endsWith('/index.json'))).toHaveLength(3);
 });
 
+it('caps nearbyLaunches site-tile fetches at 4 concurrent requests and propagates errors fail-fast', async () => {
+  const indexOf = (url: string) => readFileSync(new URL(`../../preview/public${new URL(url).pathname}`, import.meta.url));
+  let inFlight = 0, maxInFlight = 0, tileCalls = 0;
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/index.json')) return new Response(indexOf(url));
+    inFlight++;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    tileCalls++;
+    await new Promise(resolve => setTimeout(resolve, 10));
+    inFlight--;
+    return Response.json({ pge: { name: ['A'], lat: [0], lon: [0], wind: [2] } });
+  }));
+  const found = await nearbyLaunches(release(), place, 500, undefined, signal);
+  expect(found.launches.length).toBeGreaterThan(0);
+  expect(tileCalls).toBeGreaterThan(4);
+  expect(maxInFlight).toBe(4);
+
+  // A failed tile rejects fail-fast with SiteIndexUnavailable and stops dequeuing further tiles.
+  let failCalls = 0, aborted = 0;
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/index.json')) return new Response(indexOf(url));
+    const n = ++failCalls;
+    if (n === 1) return new Response('', { status: 503 });
+    return await new Promise<Response>((_, reject) => {
+      init?.signal?.addEventListener('abort', () => { aborted++; reject(init.signal?.reason ?? new Error('aborted')); }, { once: true });
+    });
+  }));
+  await expect(nearbyLaunches(release(), place, 500, undefined, signal)).rejects.toThrow(SiteIndexUnavailable);
+  expect(failCalls).toBeLessThanOrEqual(4);
+  expect(aborted).toBe(failCalls - 1);
+});
+
 it('takes a place for a launch within 100 m only, and the one with its very coordinates first', async () => {
   const { lat, lon } = await languard();
   expect((await launchAt(options.appOrigin, { lat: lat + 0.0008, lon }, signal)).launch).toMatchObject({ name: 'Alp Languard-2550' });
@@ -862,7 +894,7 @@ describe('past days', () => {
     expect(answer).toMatchObject({ model_reason: 'most_days' });
     const best = (answer.days[2] as unknown as { best_launch: { name: string; window: object } }).best_launch;
     expect(answer.days[2]).not.toHaveProperty('groups');
-    expect(best).toMatchObject({ name: 'Alp Languard-2550', window: { from: '07:00', to: '17:00', hours: 11, stars: 3 } });
+    expect(best).toMatchObject({ name: 'Alp Languard-2550', lat: expect.any(Number), lon: expect.any(Number), window: { from: '07:00', to: '17:00', hours: 11, stars: 3 } });
     // Nothing empty is listed.
     expect(best).not.toHaveProperty('hazard_hours');
     expect(JSON.stringify(answer.days).length).toBeLessThan(1600);
@@ -894,6 +926,31 @@ describe('past days', () => {
     expect(answer.days.map(day => day.date)).toEqual(['2026-10-30', '2026-10-31', '2026-11-01']);
     expect([...peak.values()]).toEqual([2, 2, 2]);
     expect(total).toBe(4);
+  });
+
+  it('preserves best_launch.xc, winning afternoon window, and lat/lon over 5 past days', async () => {
+    // Two windows on the same day: a weaker 2-star morning (08:00-09:00 local) and a stronger 4-star afternoon (12:00-14:00 local).
+    const split: Edit = and(frame => {
+      const hour = utcHour(frame);
+      if (frame.layers['star-rating']) frame.layers['star-rating'].value = hour === 7 || hour === 8 ? 2 : hour >= 11 && hour <= 13 ? 4 : 0;
+    });
+    const { answer } = await find(split, { date: '2026-10-26', days: 5, goal: 'xc' }, { kept: [build] }, later);
+    const day = answer.days.find(row => row.kind === 'map')! as unknown as { best_launch: { name: string; lat: number; lon: number; window: Record<string, unknown>; xc?: Record<string, unknown>; other_windows?: number } };
+    const { lat, lon } = await languard();
+    expect(day.best_launch).toMatchObject({
+      name: 'Alp Languard-2550', lat, lon,
+      window: { from: '12:00', to: '14:00', hours: 3, stars: 4 },
+      xc: { score: 9, start: '12:00', end: '14:00', good: { from: '12:00', to: '14:00', hours: 3 }, ended_by: 'no-soarable-lift' },
+      other_windows: 1
+    });
+    expect(day.best_launch.window).not.toHaveProperty('xc');
+    expect(JSON.stringify(day).length).toBeLessThan(750);
+    // <= FULL_DAYS keeps full groups with chronological windows unchanged.
+    const shortRange = await find(split, { date: '2026-10-28', days: 3, goal: 'xc' }, { kept: [build] }, later);
+    const fullDay = shortRange.answer.days.find(row => row.kind === 'map')! as unknown as { groups: { launches: { windows: { from: string }[]; xc?: Record<string, unknown> }[] }[] };
+    expect(fullDay).not.toHaveProperty('best_launch');
+    expect(fullDay.groups[0]!.launches[0]!.windows.map(w => w.from)).toEqual(['08:00', '12:00']);
+    expect(fullDay.groups[0]!.launches[0]!.xc).toEqual(day.best_launch.xc);
   });
 
   it('keeps a long range short, and a past date alone reads up to yesterday', async () => {

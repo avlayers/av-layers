@@ -4,7 +4,7 @@ import { CLOUD_SUPPORT_MASK, SKY_COVER_TIERS } from '@av/contracts/layers';
 import { pilotCeiling } from '@av/contracts/units';
 import type { HourSampling, PublishedForecastHour } from './internal-meteo.ts';
 import type { SkyCoverageCode, WindgramCloudLayerSummary } from './scene-types.ts';
-import { isProfileHighCloudOnly } from './sky.ts';
+import { HIGH_LOW_MAX_PERCENT, isProfileHighCloudOnly } from './sky.ts';
 import { effectiveHourGroundM, effectiveHourUsableLiftTopM } from './windgram-climb.ts';
 import { clamp, finiteScalar } from './windgram-format.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT, crossingHeight, sampleHeight } from './windgram-sampling.ts';
@@ -267,7 +267,7 @@ export function analyzeHourCloudLayers(
 
   const highPct = fractions.high;
   const hasSubstantialInDomainLayer = layers.some(
-    l => (chartTopM === undefined || l.baseM <= chartTopM + 50) && (l.coverPercent >= 48 || l.saturated || l.kind === 'overdeveloped'),
+    l => l.altitudeBand !== 'high' && (chartTopM === undefined || l.baseM <= chartTopM + 50) && (l.coverPercent >= 48 || l.saturated || l.kind === 'overdeveloped'),
   );
   const highCloudOnly = isProfileHighCloudOnly({
     totalCover: totalPct,
@@ -331,7 +331,7 @@ export function buildSkyCoverSpans(args: {
 }
 
 /** Low cloud under this (%) leaves heavy sky cover to high cloud. */
-export const HIGH_ONLY_LOW_CLOUD_PERCENT = 35;
+export const HIGH_ONLY_LOW_CLOUD_PERCENT = HIGH_LOW_MAX_PERCENT;
 
 /** Broken or overcast at `pct` total cloud, else null. */
 export const skyCoverTier = (pct: number): SkyCoverSpan['tier'] | null =>

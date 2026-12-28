@@ -13,7 +13,7 @@ import { keyChip, keyGroup, windTierChips, windTitle, type KeyChart } from './ke
 import type { WindgramCloudLayerSummary } from './scene-types.ts';
 import { analyzeHourCloudLayers, CLEAR_SKY_MAX_PERCENT, HIGH_INSTABILITY_CAPE_JKG } from './windgram-clouds.ts';
 import { effectiveHourGroundM } from './windgram-climb.ts';
-import { compass16, convertQuantity, formatGust, precipIntervalDetail, roundedElevationLabel, surfaceGustMps, svgNumber as fmt, unitLabel, type DisplayUnits } from './windgram-format.ts';
+import { compass16, convertQuantity, finiteScalar, formatGust, precipIntervalDetail, roundedElevationLabel, surfaceGustMps, svgNumber as fmt, unitLabel, type DisplayUnits } from './windgram-format.ts';
 import { barbShapeMarkup } from './windgram-glyphs.ts';
 import { escapeMarkup as escape } from './windgram-markup.ts';
 import { hourSampling } from './windgram-sampling.ts';
@@ -82,7 +82,7 @@ interface Hour {
   readonly showery: boolean;
   readonly weatherUnknown: boolean;
   readonly lowCloud: boolean;
-  readonly highCloudOnly: boolean;
+  readonly highCloudOnly?: boolean;
   /** High, mid and low cover, %; null where unknown. */
   readonly clouds: readonly [number | null, number | null, number | null];
   /** The profile's cloud layers (heights MSL). */
@@ -126,7 +126,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
       showery: Boolean(assessed?.hazards.some(item => item.id === 'showers')) || (((hour?.cloudSupport ?? 0) & CLOUD_SUPPORT_MASK) !== 0),
       weatherUnknown: assessed?.rain.state === 'missing' || assessed?.stormLevel.kind === 'unknown',
       lowCloud: assessed?.lowCloud === true,
-      ...(hour ? cloudRowsOf(hour) : { clouds: [null, null, null] as const, layers: [], highCloudOnly: false }),
+      ...(hour ? cloudRowsOf(hour) : { clouds: [null, null, null] as const, layers: [] }),
     }];
   });
   if (!hours.length) return none;
@@ -519,9 +519,10 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const t = temp(s.temperatureC), td = temp(s.dewPointC);
     if (t !== null) said.push(`temperature ${formatNumber(Math.round(t))} ${tUnit}`);
     if (td !== null) said.push(`dew point ${formatNumber(Math.round(td))} ${tUnit}`);
-    if (s.precipitationMmHr !== null) {
-      const rateStr = rainText(s.precipitationMmHr);
-      const interval = precipIntervalDetail(s.precipitationMmHr, c.hour.precipWindowH, c.hour.outlook, system);
+    const rainMm = finiteScalar(s.precipitationMmHr);
+    if (rainMm !== null) {
+      const rateStr = rainText(rainMm);
+      const interval = precipIntervalDetail(rainMm, c.hour.precipWindowH, c.hour.outlook, system);
       said.push(interval ? `precipitation ${rateStr} (${interval.windowTag}, ${interval.totalText})` : `precipitation ${rateStr}`);
     }
     if (s.cloudCoverTotalPercent !== null) {
@@ -535,9 +536,9 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
       said.push(s.windSpeedMps * 3.6 < CALM_KMH ? 'wind calm' : `wind ${s.windDirectionDeg === null ? '' : `${compass16(s.windDirectionDeg)} `}${speed(s.windSpeedMps)}`);
       if (s.windGustMps !== null) said.push(`gusts ${formatGust(gustOf(c.hour), system)}`);
     }
-    if (c.storm) said.push(c.dryLightning && (s.precipitationMmHr ?? 0) < 0.3 ? 'dry lightning' : 'thunderstorm');
-    else if (c.weatherUnknown && (s.precipitationMmHr ?? 0) < RAIN_MIN_MM) said.push('weather unavailable');
-    else if ((s.precipitationMmHr ?? 0) >= RAIN_MIN_MM) {
+    if (c.storm) said.push(c.dryLightning && rainMm !== null && rainMm < 0.3 ? 'dry lightning' : 'thunderstorm');
+    else if (rainMm === null || (c.weatherUnknown && rainMm < RAIN_MIN_MM)) said.push('weather unavailable');
+    else if (rainMm >= RAIN_MIN_MM) {
       const hourSky = classifySky(sampleOf(c)!);
       if (hourSky === 'sleet' || hourSky.includes('snow')) said.push(SKY_LABELS[hourSky].toLowerCase());
     }
@@ -609,8 +610,8 @@ function thundery(hour: PublishedForecastHour, assessed: HourAssessment | null, 
   return (hour.surface.capeJkg ?? 0) * capeFactor >= HIGH_INSTABILITY_CAPE_JKG && (hour.surface.precipitationMmHr ?? 0) >= 1;
 }
 
-const cloudCache = new WeakMap<PublishedForecastHour, { clouds: Hour['clouds']; layers: Hour['layers']; highCloudOnly: boolean }>();
-function cloudRowsOf(hour: PublishedForecastHour): { clouds: Hour['clouds']; layers: Hour['layers']; highCloudOnly: boolean } {
+const cloudCache = new WeakMap<PublishedForecastHour, { clouds: Hour['clouds']; layers: Hour['layers']; highCloudOnly?: boolean }>();
+function cloudRowsOf(hour: PublishedForecastHour): { clouds: Hour['clouds']; layers: Hour['layers']; highCloudOnly?: boolean } {
   let rows = cloudCache.get(hour);
   if (!rows) cloudCache.set(hour, rows = cloudRows(hour));
   return rows;
@@ -620,7 +621,7 @@ function cloudRowsOf(hour: PublishedForecastHour): { clouds: Hour['clouds']; lay
  * The profile's cloud layers, and high, mid and low cover, %: high and mid the model's own layers (null where the model has
  * none: unknown, never guessed from the total), low the model's, else the profile's low layers. A band never exceeds the total.
  */
-function cloudRows(hour: PublishedForecastHour): { clouds: Hour['clouds']; layers: Hour['layers']; highCloudOnly: boolean } {
+function cloudRows(hour: PublishedForecastHour): { clouds: Hour['clouds']; layers: Hour['layers']; highCloudOnly?: boolean } {
   const s = hour.surface, total = s.cloudCoverTotalPercent;
   const analysis = hour.levels.length ? analyzeHourCloudLayers(hour, hourSampling(hour)) : null;
   const layers = analysis?.layers ?? [];
@@ -629,7 +630,7 @@ function cloudRows(hour: PublishedForecastHour): { clouds: Hour['clouds']; layer
   return {
     clouds: [model(s.cloudCoverHighPercent), model(s.cloudCoverMidPercent), model(s.cloudCoverLowPercent ?? lowLayers)],
     layers,
-    highCloudOnly: analysis?.highCloudOnly === true,
+    highCloudOnly: analysis?.highCloudOnly,
   };
 }
 
@@ -640,16 +641,16 @@ function sampleOf(h: Hour): SkySampleInput | null {
     storm: h.storm,
     dryLightning: h.dryLightning,
     showery: h.showery,
-    rainMmHr: h.weatherUnknown && s.precipitationMmHr === null ? null : (s.precipitationMmHr ?? 0),
+    rainMmHr: s.precipitationMmHr,
     tempC: s.temperatureC,
     dewPointC: s.dewPointC,
     surfacePressureHpa: h.hour.surfacePressureHpa,
-    warmLayerAloft: (s.precipitationMmHr ?? 0) >= RAIN_MIN_MM && hasWarmMeltingLayerAloft(h.hour.levels),
+    warmLayerAloft: (s.precipitationMmHr ?? 0) >= RAIN_MIN_MM && hasWarmMeltingLayerAloft(h.hour.levels, s.temperatureC, h.hour.modelTerrainM),
     totalCover: s.cloudCoverTotalPercent,
     highCover: h.clouds[0],
     midCover: h.clouds[1],
     lowCover: h.clouds[2],
-    highCloudOnly: h.highCloudOnly,
+    highCloudOnly: h.highCloudOnly ?? (finiteScalar(h.clouds[1]) !== null && ((h.hour.cloudSupport ?? 0) & CLOUD_SUPPORT_MASK) === 0 ? undefined : false),
     lowOrOd: h.lowCloud || h.hour.overdeveloped === true || (((h.hour.cloudSupport ?? 0) & SUPPORT_OVERDEVELOPED) !== 0),
     weatherUnknown: h.weatherUnknown,
   };

@@ -43,6 +43,9 @@ function keyOf(site: Site) {
   return siteTileKey(x >> SHIFT, y >> SHIFT);
 }
 
+/** Leave two of the Worker's six connections for other requests. */
+const SECTOR_READS = 4;
+
 /** Best effort for point and name lookups. Keep a failed tile distinct from a launch without wind directions. */
 export async function launchWinds(appOrigin: string, sites: readonly Site[], signal: AbortSignal) {
   const keys = new Set(sites.map(keyOf)), loaded = new Map<number, Winds>();
@@ -52,7 +55,7 @@ export async function launchWinds(appOrigin: string, sites: readonly Site[], sig
     catch (error) {
       if (!signal.aborted) console.error('site tile', key, String(error));
     }
-  }, { concurrency: 4 });
+  }, { concurrency: SECTOR_READS });
   return {
     get: (site: Site) => loaded.get(keyOf(site))?.get(launchSpot(site)),
     read: (site: Site) => loaded.has(keyOf(site))
@@ -73,8 +76,16 @@ export async function nearbyLaunches(appOrigin: string, place: Place, radiusKm: 
     ordered.sort((a, b) => a.km - b.km);
     if (near.length) {
       // A radius search needs every tile to know which launches it could recommend.
-      const keys = [...new Set(ordered.map(({ site }) => keyOf(site)))];
-      const winds = new Map(await Promise.all(keys.map(async key => [key, await sectors(appOrigin, key, signal)] as const)));
+      const keys = new Set(ordered.map(({ site }) => keyOf(site))), winds = new Map<number, Winds>();
+      const abort = new AbortController(), tileSignal = AbortSignal.any([signal, abort.signal]);
+      try {
+        await pMap(keys, async key => {
+          winds.set(key, await sectors(appOrigin, key, tileSignal));
+        }, { concurrency: SECTOR_READS, signal: tileSignal });
+      } catch (error) {
+        abort.abort(error);
+        throw error;
+      }
       return { nearest: null, launches: ordered.map(({ site, km }) => ({ ...site, distanceKm: km, ...winds.get(keyOf(site))!.get(launchSpot(site)) })) };
     }
     const winds = new Map<number, Winds>();
