@@ -51,7 +51,7 @@ describe('weather signs on pane resize', () => {
 });
 
 describe('peaks during scrub or pan', () => {
-  it('recompute on layer, altitude, wind-height, and XC switches even while scrubbing or panning', async () => {
+  it('recompute on layer, model, altitude, wind-height, and XC switches even while scrubbing or panning', async () => {
     await open();
     const { x } = S.map;
     const peakTexts = (): readonly string[] =>
@@ -61,11 +61,14 @@ describe('peaks during scrub or pan', () => {
           : []
       );
     const source = changed({
-      field: (id, ...how) => {
-        if (id === 'top') return ready({ at: at => 2800 + (at - x) * 0.01, from: FROM });
+      field: (id, ms, box, choice, step) => {
+        if (id === 'top') {
+          const base = choice.model === 'icon-d2' ? 3400 : 2800;
+          return ready({ at: at => base + (at - x) * 0.01, from: FROM });
+        }
         if (id === 'rise') return ready({ at: at => 1200 + (at - x) * 0.01, from: FROM });
         if (id === 'climb') return ready({ at: at => 2.5 + (at - x) * 0.0001, from: FROM });
-        return feed.field(id, ...how);
+        return feed.field(id, ms, box, choice, step);
       },
       wind: height =>
         ready({
@@ -81,44 +84,57 @@ describe('peaks during scrub or pan', () => {
     await settle();
     expect(peakTexts().length).toBeGreaterThan(0);
     expect(peakTexts().every(text => text.includes('2800'))).toBe(true);
-    /* switching layer during scrub must not format stale metres as m/s */
-    S.scrub = true;
-    S.map.layer = 'climb';
-    await settle();
-    expect(peakTexts().length).toBeGreaterThan(0);
-    expect(peakTexts().every(text => !text.includes('2800') && text.includes('2.5'))).toBe(true);
-    /* toggling AGL/MSL during scrub invalidates top/rise peaks */
-    S.map.layer = 'top';
-    await settle();
-    expect(peakTexts().length).toBeGreaterThan(0);
-    expect(peakTexts().every(text => text.includes('2800'))).toBe(true);
-    S.above = true;
-    await settle();
-    expect(peakTexts().length).toBeGreaterThan(0);
-    expect(peakTexts().every(text => !text.includes('2800') && text.includes('1200'))).toBe(true);
-    /* switching wind height during pan invalidates wind peaks */
-    S.scrub = false;
-    mapStage()!.busy = true;
-    S.map.layer = 'speed';
-    S.map.height = { kind: 'surface' };
-    await settle();
-    expect(peakTexts().length).toBeGreaterThan(0);
-    expect(peakTexts().every(text => text.includes('12'))).toBe(true);
-    S.map.height = { kind: 'sea', metres: 3000 };
-    await settle();
-    expect(peakTexts().length).toBeGreaterThan(0);
-    expect(peakTexts().every(text => text.includes('60'))).toBe(true);
-    /* switching XC options during scrub invalidates XC peaks */
-    mapStage()!.busy = false;
-    S.scrub = true;
-    S.map.layer = 'xc';
-    await settle();
-    expect(peakTexts().length).toBeGreaterThan(0);
-    expect(peakTexts().every(text => text.includes('30'))).toBe(true);
-    S.xc = { ...S.xc, polar: 'hang-glider' };
-    await settle();
-    expect(peakTexts().length).toBeGreaterThan(0);
-    expect(peakTexts().every(text => text.includes('95'))).toBe(true);
-    S.scrub = false;
+    try {
+      /* switching layer during scrub must not format stale metres as m/s */
+      S.scrub = true;
+      S.map.layer = 'climb';
+      await settle();
+      expect(peakTexts().length).toBeGreaterThan(0);
+      expect(peakTexts().every(text => !text.includes('2800') && text.includes('2.5'))).toBe(true);
+      /* switching model during scrub invalidates stale peaks */
+      S.map.layer = 'top';
+      await settle();
+      expect(peakTexts().length).toBeGreaterThan(0);
+      expect(peakTexts().every(text => text.includes('2800'))).toBe(true);
+      S.model = 'icon-d2';
+      await settle();
+      expect(peakTexts().length).toBeGreaterThan(0);
+      expect(peakTexts().every(text => !text.includes('2800') && text.includes('3400'))).toBe(true);
+      S.model = null;
+      await settle();
+      expect(peakTexts().every(text => text.includes('2800'))).toBe(true);
+      /* toggling AGL/MSL during scrub invalidates top/rise peaks */
+      S.above = true;
+      await settle();
+      expect(peakTexts().length).toBeGreaterThan(0);
+      expect(peakTexts().every(text => !text.includes('2800') && text.includes('1200'))).toBe(true);
+      /* switching wind height during pan invalidates wind peaks */
+      S.scrub = false;
+      mapStage()!.busy = true;
+      S.map.layer = 'speed';
+      S.map.height = { kind: 'surface' };
+      await settle();
+      expect(peakTexts().length).toBeGreaterThan(0);
+      expect(peakTexts().every(text => text.includes('12'))).toBe(true);
+      S.map.height = { kind: 'sea', metres: 3000 };
+      await settle();
+      expect(peakTexts().length).toBeGreaterThan(0);
+      expect(peakTexts().every(text => text.includes('60'))).toBe(true);
+      /* switching XC options during scrub invalidates XC peaks */
+      mapStage()!.busy = false;
+      S.scrub = true;
+      S.map.layer = 'xc';
+      await settle();
+      expect(peakTexts().length).toBeGreaterThan(0);
+      expect(peakTexts().every(text => text.includes('30'))).toBe(true);
+      S.xc = { ...S.xc, polar: 'hang-glider' };
+      await settle();
+      expect(peakTexts().length).toBeGreaterThan(0);
+      expect(peakTexts().every(text => text.includes('95'))).toBe(true);
+    } finally {
+      S.scrub = false;
+      S.model = null;
+      mapStage()!.busy = false;
+    }
   });
 });

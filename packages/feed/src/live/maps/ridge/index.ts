@@ -7,7 +7,7 @@ import {
   STABLE_STRONG,
   STABLE_UNKNOWN
 } from '@av/contracts/wind-data';
-import { isDark, kmh, latLon, metresPerUnit, type Box } from '@av/pilot';
+import { daylightInBox, isDark, kmh, latLon, metresPerUnit, type Box } from '@av/pilot';
 import { clamp } from '@av/sky/math';
 import { RIDGE, type Choice, type Field } from '../../../feed.ts';
 import { blank, lackOf, missing, ready, unserved, worstLack, type Blank, type Reading } from '../../../reading.ts';
@@ -142,20 +142,11 @@ export function ridgeAt(maps: MapSource, slopesOver: SlopesOver, ms: number, box
   if (upwind.state === 'loading') return upwind;
   /* a view with too many tiles upwind has gaps at that side */
   const slopes = upwind.state === 'ready' ? upwind : inView;
-  const [x0, y0, x1, y1] = view.box;
-  const dark = [
-    isDark(latLon([x0, y0]), frame.at),
-    isDark(latLon([x1, y0]), frame.at),
-    isDark(latLon([x0, y1]), frame.at),
-    isDark(latLon([x1, y1]), frame.at),
-    isDark(view.middle, frame.at)
-  ];
-  const allDark = dark.every(Boolean);
-  const allLit = dark.every(d => !d);
+  const light = daylightInBox(view.box, frame.at);
   const at: Field['at'] = (x, y) => {
-    if (allDark || slopes.value.at(x, y) === 'flat') return 0;
+    if (light === 'dark' || slopes.value.at(x, y) === 'flat') return 0;
     const place = latLon([x, y]);
-    if (!allLit && isDark(place, frame.at)) return 0;
+    if (light === 'mixed' && isDark(place, frame.at)) return 0;
     const meets = air.value(place.lat, place.lon);
     return meets ? climbAt(slopes.value, x, y, meets) : undefined;
   };

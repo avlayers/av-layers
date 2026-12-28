@@ -88,7 +88,8 @@ interface Peaks {
   readonly lows: readonly Value[];
 }
 const found = new Cache<'last', Peaks>(1);
-const metricKey = (): string => `${shownLayer() ?? ''}|${S.above}|${S.map.wind}|${heightKey()}|${xcKey()}`;
+const metricKey = (): string =>
+  `${shownLayer() ?? ''}|${S.model ?? ''}|${S.above}|${S.map.wind}|${heightKey()}|${xcKey()}`;
 function samplesOf(stage: Stage, { at }: Metric, room: Room): readonly Value[] {
   const [right, floor] = edges(stage.size);
   const samples: Value[] = [];

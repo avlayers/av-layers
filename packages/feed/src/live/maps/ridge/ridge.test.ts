@@ -206,6 +206,20 @@ describe('the ridge layer', () => {
       expect(field.at(...east)).toBe(0);
     }
   });
+  it('catches a dark southern midpoint on high-latitude solar-midnight convexity', async () => {
+    const at = Date.UTC(2026, 5, 20, 23, 30);
+    const [x0, y0] = xy(61.35, 2);
+    const [x1, y1] = xy(60.55, 14);
+    const norwayBox: Box = [x0, y0, x1, y1];
+    const southMid = xy(60.55, 8);
+    expect(isDark(latLon(southMid), at)).toBe(true);
+    const wind = (height: unknown): Wind => (height === 'surface' ? [4, 0] : [8, 0]);
+    const { maps } = mapSourceWith({ wind, layers: GUSTY, at });
+    const answer = await answerOf(() =>
+      ridgeAt(maps, () => slopesEverywhere(face(0.5)), 0, norwayBox, { model: null })
+    );
+    expect(valueOf(answer)!.at(...southMid)).toBe(0);
+  });
   it('waits for the slopes and reports missing parts', async () => {
     expect((await layer({}, LOADING)).answer).toEqual(LOADING);
     expect((await layer({}, blank('outside'))).answer).toEqual(blank('outside'));
