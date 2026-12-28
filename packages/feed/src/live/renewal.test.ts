@@ -75,3 +75,25 @@ it('looks at once on request, but only once at a time', async () => {
   renewNow();
   expect(renew).toHaveBeenCalledTimes(2);
 });
+it('schedules no timers and runs no renewals after stop(), even if an in-flight renewal rejects', async () => {
+  let failInFlight!: (error: Error) => void;
+  const renew = vi.fn(
+    () =>
+      new Promise<boolean>((_, reject) => {
+        failInFlight = reject;
+      })
+  );
+  const renewal = createRenewal({ now: Date.now, renew });
+  renewal.renewNow();
+  expect(renew).toHaveBeenCalledTimes(1);
+
+  renewal.stop();
+  failInFlight(new TypeError('Failed to fetch'));
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect([renew.mock.calls.length, vi.getTimerCount()]).toEqual([1, 0]);
+
+  vi.advanceTimersByTime(10 * MINUTE);
+  renewal.renewIfDue();
+  renewal.renewNow();
+  expect(renew).toHaveBeenCalledTimes(1);
+});

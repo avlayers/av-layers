@@ -183,6 +183,23 @@ describe('launches on a slow connection', () => {
     });
     expect(valueOf(places.launches(both))?.map(({ name }) => name)).toEqual(['Elfer']);
   });
+  it('cancels discarded non-JSON and error response bodies', async () => {
+    let cancelled = 0;
+    const other = (): Response =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          cancel() {
+            cancelled++;
+          }
+        }),
+        { status: 502, headers: { 'content-type': 'text/html' } }
+      );
+    const { places } = setUp({ other });
+    const beside: Box = [ex - 500, ey - 20, ex - 400, ey + 20];
+    places.launches(beside);
+    await until(() => expect(places.launches(beside)).toEqual(blank('failed')));
+    expect(cancelled).toBe(1);
+  });
   it('are missing only where their terrain failed', async () => {
     const { places } = setUp({ relief: () => ready(holed, blank('failed')) });
     places.launches(here);

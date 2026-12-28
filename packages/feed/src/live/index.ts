@@ -61,12 +61,20 @@ const UNSERVED = {
 } satisfies Partial<Feed>;
 
 /** The code for map tiles, which the first draw does not need. */
-function laterReaders(options: Parameters<typeof createTileReaders>[0], onLoad: () => void): () => TileReaders | null {
+function laterReaders(
+  options: Parameters<typeof createTileReaders>[0],
+  onLoad: () => void,
+  signal: AbortSignal
+): () => TileReaders | null {
   let readers: TileReaders | null = null;
-  void loadWithRetry(async () => (await import('./tilereaders.ts')).createTileReaders).then(create => {
-    readers = create(options);
-    onLoad();
-  });
+  void loadWithRetry(async () => (await import('./tilereaders.ts')).createTileReaders, undefined, signal).then(
+    create => {
+      if (signal.aborted) return;
+      readers = create(options);
+      onLoad();
+    },
+    () => {}
+  );
   return () => readers;
 }
 
@@ -106,7 +114,7 @@ function laterXc(
       return 'loading';
     },
     retry: () => {
-      if (state === 'failed') {
+      if (!disposed && state === 'failed') {
         state = 'idle';
         onChange();
       }
@@ -141,25 +149,18 @@ function mapReaders(
 }
 
 export function createLiveFeed(opts: LiveOptions): LiveFeed {
-  const {
-    api: base,
-    files = '',
-    airspace: release = '',
-    ground = heightTile,
-    readHeights = readPicture,
-    fetch: fetchImpl = globalThis.fetch.bind(globalThis),
-    now = Date.now,
-    memory = 4,
-    landAfter = Promise.resolve(),
-    fewCells
-  } = opts;
+  const { api: base, files = '', airspace: release = '', ground = heightTile, readHeights = readPicture } = opts;
+  const { fetch: fetchImpl = globalThis.fetch.bind(globalThis), now = Date.now, memory = 4, fewCells } = opts;
+  const { landAfter = Promise.resolve() } = opts;
+  const lifecycle = new AbortController();
+  const { signal } = lifecycle;
   const notify = () => requests.notify();
   const network = connectNetwork({ fetchImpl, api: base, onChange: notify });
   const load = createStallTimeout()(network.fetch);
   const server = connectServer({ baseUrl: base, fetchImpl: load, now, memory });
   const { api } = server;
   const requests = new RequestCache(network.isOnline);
-  const runs = createRuns(api, requests, now, network);
+  const runs = createRuns(api, requests, now, network, signal);
   const clocks = new Clocks(now);
   const clockOf = clocks.at.bind(clocks);
   const relief = createGround(requests, ground, readHeights, load);
@@ -167,15 +168,18 @@ export function createLiveFeed(opts: LiveOptions): LiveFeed {
   const weeks = createWeeks({ requests, runs, dayOf: wholeDay, clockOf });
   const along = createAlong({ weeks, runs, packs: createPacks(api, requests), clockOf });
   const places = createPlaces({ requests, base: files, fetchImpl: load, relief, landAfter });
-  const readers = laterReaders(
-    {
-      maps: { api, requests, runs, clockOf, source: server.tiles, missedTiles: network.missedTiles, fetchFile: load },
-      airspace: { requests, base: files, release, fetchImpl: load }
-    },
-    notify
-  );
+  const maps = {
+    api,
+    requests,
+    runs,
+    clockOf,
+    source: server.tiles,
+    missedTiles: network.missedTiles,
+    fetchFile: load
+  };
+  const readers = laterReaders({ maps, airspace: { requests, base: files, release, fetchImpl: load } }, notify, signal);
   const xc = laterXc({ server: server.xc, requests, runs, clockOf, isOnline: network.isOnline }, notify, opts.loadXc);
-  const zoned = clocks.load(async () => (await import('@av/client/timezone')).mapClockTimeZone, notify);
+  const zoned = clocks.load(async () => (await import('@av/client/timezone')).mapClockTimeZone, notify, signal);
   const launches = createLaunchHours(places, {
     maps: () => readers()?.maps ?? null,
     files: createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDay }),
@@ -212,6 +216,7 @@ export function createLiveFeed(opts: LiveOptions): LiveFeed {
     zoned,
     renew: renewal.renewIfDue,
     dispose: () => {
+      lifecycle.abort();
       xc.dispose();
       renewal.stop();
       requests.dispose();

@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { blank, LOADING } from '../reading.ts';
+import { hasMissingParts } from '../retry.ts';
 import { Clocks } from './clocks.ts';
 
 const NOON = Date.UTC(2026, 7, 13, 12);
@@ -37,4 +38,36 @@ it('reads the time once a minute', async () => {
   expect(clocks.at(INNSBRUCK)).toBe(first);
   now += 1000;
   expect(clocks.at(INNSBRUCK).now).toBeCloseTo(14 + 1 / 60);
+});
+it('stops retrying cleanly on abort without unhandled rejections or lingering timers', async () => {
+  vi.useFakeTimers();
+  const clocks = new Clocks(() => NOON);
+  const controller = new AbortController();
+  const zones = vi.fn(async () => Promise.reject<(_lat: number, _lon: number) => string>(new TypeError('offline')));
+  const onChange = vi.fn();
+  const loaded = clocks.load(zones, onChange, controller.signal);
+  await vi.advanceTimersByTimeAsync(10);
+  expect([onChange.mock.calls.length, hasMissingParts(), vi.getTimerCount()]).toEqual([1, true, 1]);
+
+  controller.abort();
+  await expect(loaded).resolves.toBeUndefined();
+  expect([hasMissingParts(), vi.getTimerCount()]).toEqual([false, 0]);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect([zones.mock.calls.length, onChange.mock.calls.length]).toEqual([1, 1]);
+});
+it('skips applying zones or notifying when aborted in the settlement microtask', async () => {
+  const clocks = new Clocks(() => NOON);
+  const controller = new AbortController();
+  let resolveZones!: (fn: (_lat: number, _lon: number) => string) => void;
+  const zones = () =>
+    new Promise<(_lat: number, _lon: number) => string>(resolve => {
+      resolveZones = resolve;
+    });
+  const onChange = vi.fn();
+  const loaded = clocks.load(zones, onChange, controller.signal);
+  resolveZones(() => 'Europe/Vienna');
+  controller.abort();
+  await loaded;
+  expect(onChange).not.toHaveBeenCalled();
+  expect(clocks.at(INNSBRUCK).lack).toBe(LOADING);
 });

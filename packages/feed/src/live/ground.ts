@@ -42,10 +42,14 @@ export function tilesFor([x0, y0, x1, y1]: Box, cell: number): Tiles {
 function quarterOf(tile: Int16Array, right: number, down: number): Int16Array {
   const half = TILE / 2;
   const [left, top] = [right * half, down * half];
-  const rows = Array.from({ length: half }, (_, j) =>
-    tile.subarray((top + j) * TILE + left, (top + j) * TILE + left + half)
-  );
-  if (rows.every(row => row.every(height => height === 0))) return SEA;
+  let isSea = true;
+  for (let j = 0; j < half && isSea; j++)
+    for (let i = 0; i < half; i++)
+      if (tile[(top + j) * TILE + left + i]) {
+        isSea = false;
+        break;
+      }
+  if (isSea) return SEA;
   const out = new Int16Array(TILE * TILE);
   const cached = (v: number): number => Math.max(0, Math.min(TILE - 1, v));
   for (let j = 0; j < TILE; j++)
@@ -93,13 +97,16 @@ export function createGround(
   const once = createPairCache();
   const load = async (path: string, z: number, signal: AbortSignal, publish: (value: Int16Array) => void) => {
     const answer = await fetchImpl(path, { signal });
-    if (isMissedTerrain(answer)) {
-      /* coarser ones until the server answers */
-      publish(NONE);
-      throw new NoResponse('Terrain not on the phone');
+    if (!answer.ok || answer.status === 204) {
+      void answer.body?.cancel().catch(() => {});
+      if (isMissedTerrain(answer)) {
+        /* coarser ones until the server answers */
+        publish(NONE);
+        throw new NoResponse('Terrain not on the phone');
+      }
+      if (z > COARSEST && (answer.status === 404 || answer.status === 204)) return NONE;
+      throw new Error(`ground ${answer.status}`);
     }
-    if (z > COARSEST && (answer.status === 404 || answer.status === 204)) return NONE;
-    if (!answer.ok || answer.status === 204) throw new Error(`ground ${answer.status}`);
     return (await read(await answer.blob())) ?? blank('failed');
   };
   const served = (z: number, x: number, y: number): Reading<Int16Array> => {
@@ -157,6 +164,9 @@ function isCorruptImage(error: unknown): boolean {
       (error.name === 'InvalidStateError' || error.name === 'EncodingError' || error.name === 'DataError'))
   );
 }
+type ScratchPaper = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+let scratch: ScratchPaper | null = null;
+let scratchCtor: typeof OffscreenCanvas | null | undefined;
 export const readPicture: ReadHeights = async picture => {
   if (typeof createImageBitmap !== 'function') throw new Error('No decoder');
   let image: ImageBitmap;
@@ -168,15 +178,17 @@ export const readPicture: ReadHeights = async picture => {
   }
   try {
     if (image.width !== TILE || image.height !== TILE) return null;
-    const canvas =
-      typeof OffscreenCanvas === 'undefined'
-        ? Object.assign(document.createElement('canvas'), { width: TILE, height: TILE })
-        : new OffscreenCanvas(TILE, TILE);
-    const paper = canvas.getContext('2d', { willReadFrequently: true }) as
-      CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
-    if (!paper) throw new Error('No canvas');
-    paper.drawImage(image, 0, 0);
-    return heightsOf(paper.getImageData(0, 0, TILE, TILE).data);
+    const ctor = typeof OffscreenCanvas === 'undefined' ? null : OffscreenCanvas;
+    if (!scratch || scratchCtor !== ctor || scratch.isContextLost?.()) {
+      scratch = (
+        ctor ? new ctor(TILE, TILE) : Object.assign(document.createElement('canvas'), { width: TILE, height: TILE })
+      ).getContext('2d', { willReadFrequently: true }) as ScratchPaper | null;
+      scratchCtor = scratch ? ctor : undefined;
+    }
+    if (!scratch) throw new Error('No canvas');
+    scratch.globalCompositeOperation = 'copy';
+    scratch.drawImage(image, 0, 0);
+    return heightsOf(scratch.getImageData(0, 0, TILE, TILE).data);
   } finally {
     image.close();
   }
