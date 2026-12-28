@@ -47,7 +47,14 @@ interface Contributor { index: number; row: number; column: number; weight: numb
 export interface SamplePlan { contributors: Contributor[]; byteRange: { offset: number; length: number } }
 export interface Sample { value: number | null; status: number; support: number; interpolated: boolean }
 
-const QUAD_OFFSETS = [[0, 0], [1, 0], [0, 1], [1, 1]] as const;
+const contributor = (): Contributor => ({ row: 0, column: 0, index: 0, weight: 0 });
+const emptyPlan = (): SamplePlan => ({ contributors: [], byteRange: { offset: 0, length: 0 } });
+
+/** A scratch plan lasts until the next sample in the same slot. */
+export function sampleScratch() {
+  const location = { column: 0, row: 0, fractionX: 0, fractionY: 0 };
+  return { location, cells: Array.from({ length: 4 }, contributor), plan: emptyPlan() };
+}
 
 function reductionBuffer(length: number) {
   return {
@@ -120,19 +127,25 @@ export function planSample(grid: Grid, lat: number, lon: number): SamplePlan | n
 }
 
 /** Sample a grid whose geometry the caller has already checked. */
-export function planPreparedSample(grid: Grid, geometry: GridGeometry | null, lat: number, lon: number): SamplePlan | null {
-  const located = locateSampleCell(grid, lat, lon, geometry);
+export function planPreparedSample(grid: Grid, geometry: GridGeometry | null, lat: number, lon: number, scratch?: ReturnType<typeof sampleScratch>): SamplePlan | null {
+  const located = locateSampleCell(grid, lat, lon, geometry, scratch?.location);
   if (!located) return null;
   const { column: x0, row: y0, fractionX: fx, fractionY: fy } = located;
-  const contributors: Contributor[] = [];
-  let first = Infinity, last = -Infinity;
-  for (const [dx, dy] of QUAD_OFFSETS) {
-    if ((dx && fx === 0) || (dy && fy === 0)) continue;
-    const row = dy === 0 ? y0 : y0 + 1, column = (dx === 0 ? x0 : x0 + 1) % grid.width, index = row * grid.width + column;
-    contributors.push({ row, column, index, weight: (dy === 0 ? 1 - fy : fy) * (dx === 0 ? 1 - fx : fx) });
-    first = Math.min(first, index); last = Math.max(last, index);
+  const plan = scratch?.plan ?? emptyPlan();
+  const left = x0 % grid.width, right = fx ? (x0 + 1) % grid.width : left;
+  const bottom = fy ? y0 + 1 : y0;
+  let count = 0;
+  for (let row = y0; row <= bottom; row++) for (let dx = 0; dx <= (fx ? 1 : 0); dx++) {
+    const cell = scratch ? scratch.cells[count] : contributor();
+    cell.row = row; cell.column = dx ? right : left; cell.index = row * grid.width + cell.column;
+    cell.weight = (row === y0 ? 1 - fy : fy) * (dx ? fx : 1 - fx);
+    plan.contributors[count++] = cell;
   }
-  return { contributors, byteRange: { offset: first * CELL_BYTES, length: (last - first + 1) * CELL_BYTES } };
+  if (plan.contributors.length !== count) plan.contributors.length = count;
+  const first = y0 * grid.width + Math.min(left, right), last = bottom * grid.width + Math.max(left, right);
+  plan.byteRange.offset = first * CELL_BYTES;
+  plan.byteRange.length = (last - first + 1) * CELL_BYTES;
+  return plan;
 }
 
 /** `sampleCells` reduces in one synchronous step, so samples of up to four cells share this buffer. */

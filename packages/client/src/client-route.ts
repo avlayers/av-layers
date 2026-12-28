@@ -2,7 +2,7 @@ import { sampleStatusName, SUPPORT_OVERDEVELOPED, type LayerId } from '@av/contr
 import { cappedPeakNetClimbMps, cloudBaseM, pilotCeiling } from '@av/contracts/units';
 import { windFromComponents, type StarFactor } from '@av/soaring';
 import { gridSpacingM, nearerContributor, prepareGridGeometry, type GridGeometry } from '@av/contracts/geometry';
-import { planSample, publishedReduction, sampleCells, type Cell } from '@av/contracts/sample-reduction';
+import { planPreparedSample, planSample, publishedReduction, sampleCells, sampleScratch, type Cell } from '@av/contracts/sample-reduction';
 import { renderedFrames } from '@av/contracts/publication';
 import { routePackDays, routePackSurface, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
 import type { FrameSample, FrameSampleLayer, PinnedBuild } from './client-types.ts';
@@ -150,7 +150,7 @@ export function routePackReads(build: PinnedBuild, points: readonly { lat: numbe
   if (!grid) return { reads: points.map(() => null), packs: [] };
   let geometry = geometries.get(grid);
   if (geometry === undefined) { try { geometry = prepareGridGeometry(grid); } catch { geometry = null; } geometries.set(grid, geometry); }
-  const { width, height } = grid;
+  const { width } = grid, scratch = sampleScratch();
   let days = dayPlans.get(build.manifest);
   if (!days) {
     const frames = renderedFrames(build.manifest);
@@ -165,19 +165,15 @@ export function routePackReads(build: PinnedBuild, points: readonly { lat: numbe
     if (point.frame === null) return null;
     const slot = days.get(point.frame);
     if (!slot) return null;
-    const { day, frame } = slot, at = geometry?.geographicToGrid(point.lat, point.lon);
-    if (!at || at.y < 0 || at.y > height - 1 || (!grid.wrapLongitude && (at.x < 0 || at.x > width - 1))) return null;
-    const x = grid.wrapLongitude ? ((at.x % width) + width) % width : at.x;
-    const i0 = Math.floor(x), j0 = Math.floor(at.y), fx = x - i0, fy = at.y - j0;
+    const { day, frame } = slot;
+    const plan = geometry && planPreparedSample(grid, geometry, point.lat, point.lon, scratch);
+    if (!plan) return null;
     const neighbours: Neighbour[] = [];
-    // The cells and weights `planSample` takes.
-    for (const [di, dj] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
-      if ((di && fx === 0) || (dj && fy === 0)) continue;
-      const column = (i0 + di) % width, row = j0 + dj;
+    for (const { row, column, weight } of plan.contributors) {
       const block: [number, number] = [Math.floor(column / ROUTE_PACK_SIDE), Math.floor(row / ROUTE_PACK_SIDE)], key = `${block[0]},${block[1]},${day}`;
       if (!packs.has(key)) packs.set(key, { block, day, key });
       const columns = Math.min(ROUTE_PACK_SIDE, width - block[0] * ROUTE_PACK_SIDE);
-      neighbours.push({ pack: key, index: (row % ROUTE_PACK_SIDE) * columns + (column % ROUTE_PACK_SIDE), row, column, weight: (di ? fx : 1 - fx) * (dj ? fy : 1 - fy) });
+      neighbours.push({ pack: key, index: (row % ROUTE_PACK_SIDE) * columns + (column % ROUTE_PACK_SIDE), row, column, weight });
     }
     const contributors = native ? planSample(native.grid, point.lat, point.lon)?.contributors : undefined;
     const donor = contributors?.reduce((best, cell) => nearerContributor(cell.weight, cell.row, cell.column, best.weight, best.row, best.column) ? cell : best);

@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest';
 import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, decodeTileMask, encodeLift, encodeTileMask } from '@av/contracts/wind-data';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_VALID, SUPPORT_CUMULUS } from '@av/contracts/layers';
+import { planSample } from '@av/contracts/sample-reduction';
 import { prepareGridGeometry } from '@av/contracts/geometry';
-import { tileCellsForBounds, tilesForBounds, tilesForSamples, validFineCell, validateChunk } from './client-wind-sampling.ts';
+import { samplingPlan, tileCellsForBounds, tilesForBounds, tilesForSamples, validFineCell, validateChunk } from './client-wind-sampling.ts';
 
 const liftTile = () => {
   const bytes = new Uint8Array(LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES), view = new DataView(bytes.buffer);
@@ -55,4 +56,22 @@ it('keeps all four projected donors across a tile corner and maps sparse slots o
   expect(tilesForSamples(grid, samples, 16)).toEqual([0, 1, 2, 3]);
   const mask = decodeTileMask(encodeTileMask(Uint8Array.of(0b1010), 4), 4)!;
   expect(tilesForSamples(grid, samples, 16, mask)).toEqual([0, 1]);
+});
+
+it('isolates fine and native scratch plans on projected grids and keeps prepared coefficients', () => {
+  const lambert = { kind: 'lambert-conformal' as const, width: 32, height: 32, earthRadiusM: 6370000, centralMeridianDeg: -120,
+    latitudeOfOriginDeg: 47, standardParallel1Deg: 45, standardParallel2Deg: 49, x0M: 0, y0M: 0, dxM: 3000, dyM: 3000, wrapLongitude: false as const };
+  const rotated = { kind: 'rotated-latlon' as const, width: 32, height: 32, earthRadiusM: 6370000, lon0: -10, lat0: -5,
+    dx: 0.1, dy: 0.1, wrapLongitude: false as const, southPoleLatDeg: -39.25, southPoleLonDeg: 18 };
+  const native = prepareGridGeometry(lambert), fine = prepareGridGeometry(rotated);
+  const a = native.gridToGeographic(15.75, 15.25)!, b = fine.gridToGeographic(1.5, 2.75)!;
+  const left = samplingPlan(lambert, native, a.lat, a.lon, 0)!;
+  const right = samplingPlan(rotated, fine, b.lat, b.lon, 1)!;
+  expect(left).toEqual(planSample(lambert, a.lat, a.lon));
+  expect(right).toEqual(planSample(rotated, b.lat, b.lon));
+  expect(right.contributors.map(c => c.index)).toEqual([65, 66, 97, 98]);
+  lambert.dxM *= 2;
+  expect(samplingPlan(lambert, native, a.lat, a.lon, 0)!.contributors.map(c => c.index)).toEqual([495, 496, 527, 528]);
+  expect(planSample(lambert, a.lat, a.lon)!.contributors.map(c => c.index)).toEqual([487, 488, 519, 520]);
+  expect(right).toEqual(planSample(rotated, b.lat, b.lon));
 });

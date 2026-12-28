@@ -3,10 +3,32 @@ import {
   CLOUD_SUPPORT_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS,
   SUPPORT_OVERDEVELOPED, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, type RegularLatLonGrid
 } from './index.js';
-import { planSample, sampleCells } from './sample-reduction.js';
+import { planPreparedSample, planSample, sampleCells, sampleScratch } from './sample-reduction.js';
 
 const regularGrid = (overrides: Partial<RegularLatLonGrid> = {}): RegularLatLonGrid => ({
   kind: 'regular-latlon', earthRadiusM: 6371229, width: 2, height: 2, lon0: 0, lat0: 1, dx: 1, dy: -1, wrapLongitude: false, ...overrides
+});
+
+it('retains owned plans across one-, two- and four-donor scratch reads at the seam', () => {
+  const grid = regularGrid({ width: 4, lon0: -180, dx: 90, wrapLongitude: true });
+  const retained = planSample(grid, 0.75, 135);
+  const scratch = sampleScratch();
+  const at = (lat: number, lon: number) => planPreparedSample(grid, null, lat, lon, scratch);
+  const seam = at(0.75, 135)!;
+  const cells = seam.contributors.slice();
+  expect(seam).toEqual({ contributors: [
+    { row: 0, column: 3, index: 3, weight: 0.375 }, { row: 0, column: 0, index: 0, weight: 0.375 },
+    { row: 1, column: 3, index: 7, weight: 0.125 }, { row: 1, column: 0, index: 4, weight: 0.125 }
+  ], byteRange: { offset: 0, length: 40 } });
+  expect(at(0, 180 - 1e-11)).toEqual({ contributors: [{ row: 1, column: 0, index: 4, weight: 1 }], byteRange: { offset: 20, length: 5 } });
+  expect(at(0, -135)).toEqual({ contributors: [
+    { row: 1, column: 0, index: 4, weight: 0.5 }, { row: 1, column: 1, index: 5, weight: 0.5 }
+  ], byteRange: { offset: 20, length: 10 } });
+  expect(at(NaN, -180)).toBeNull();
+  expect(at(-0.1, 0)).toBeNull();
+  expect(at(0.75, 135)).toBe(seam);
+  cells.forEach((cell, i) => expect(seam.contributors[i]).toBe(cell));
+  expect(retained).toEqual(seam);
 });
 
 describe('sampleCells cloud-support reduction (#586)', () => {

@@ -726,3 +726,25 @@ it('flags hazardChecksIncomplete when gust or CAPE checks are omitted or missing
   expect(edgeVal).toMatchObject({ covered: true, liftMslM: 2200, hazard: null, boundaryIncomplete: true });
   expect(edgeVal?.hazardChecksIncomplete).toBeUndefined();
 });
+
+it('maps donor order into partial route blocks and rejects invalid prepared geometry', () => {
+  const build = fixtureBuild(), frame = build.manifest.frames[0]!.id;
+  const grid = { kind: 'regular-latlon' as const, earthRadiusM: 6371229, width: 18, height: 17, lon0: 0, lat0: 0, dx: 1, dy: 1, wrapLongitude: false };
+  for (const surface of build.manifest.surfaces) surface.grid = grid;
+  const points = [{ lat: 15.75, lon: 15.25, frame }, { lat: 16, lon: 17, frame }, { lat: 16, lon: 17.1, frame }];
+  const { reads, packs } = routePackReads(build, points);
+  expect(packs.map(p => p.key)).toEqual(['0,0,0', '1,0,0', '0,1,0', '1,1,0']);
+  expect(reads[0]!.neighbours).toEqual([
+    { pack: '0,0,0', row: 15, column: 15, index: 255, weight: 0.1875 },
+    { pack: '1,0,0', row: 15, column: 16, index: 30, weight: 0.0625 },
+    { pack: '0,1,0', row: 16, column: 15, index: 15, weight: 0.5625 },
+    { pack: '1,1,0', row: 16, column: 16, index: 0, weight: 0.1875 }
+  ]);
+  expect(reads[0]!.nativeCell).toBe(303);
+  expect(reads[1]!.neighbours).toEqual([{ pack: '1,1,0', row: 16, column: 17, index: 1, weight: 1 }]);
+  expect(reads[2]).toBeNull();
+  for (const invalid of [{ earthRadiusM: 0 }, { width: 0x80000000 }, { width: 65536, height: 65536 }]) {
+    routePackSurface(build.manifest.surfaces)!.grid = { ...grid, ...invalid };
+    expect(routePackReads(build, points)).toEqual({ reads: [null, null, null], packs: [] });
+  }
+});
