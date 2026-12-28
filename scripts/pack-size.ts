@@ -1,6 +1,6 @@
 // Live size measurement of an offline pack against an API deployment:
 // map-data tiles (wire gzip, per-chunk deflate-raw IDB bytes, pack-estimate comparison, series plane-order probe),
-// route packs (Cache Storage uncompressed bytes vs deflate-raw and MAX_ROUTE_PACKS overflow),
+// route packs (raw vs deflate-raw and overflow under the historical pack limit),
 // /profile + /sample point JSON bytes per frame, xc/0/0/0 + xc/5/{x}/{y} tiles, and launches/8/{x}/{y} tiles.
 //
 // Usage:
@@ -38,7 +38,7 @@ import { seriesMatchesFrames, seriesRequest, seriesWindows } from '@av/client/se
 
 const ESTIMATE_STORED_RATIO = 0.3;
 const ESTIMATE_POINT_FRAME_BYTES = 5_600;
-const MAX_ROUTE_PACKS = 240;
+const BASELINE_ROUTE_PACKS = 240;
 const BOX_STEPS = 8;
 const DETAIL_HALF_DEG = 0.06;
 const KM_PER_DEGREE = 111.32;
@@ -399,7 +399,7 @@ function planRouteBox(
   let formulaBytesTotal = 0;
   let formulaBytesCapped = 0;
   days.forEach(([, count], day) => {
-    const withinCap = cappedPacks + blocks.size <= MAX_ROUTE_PACKS;
+    const withinCap = cappedPacks + blocks.size <= BASELINE_ROUTE_PACKS;
     if (withinCap) cappedPacks += blocks.size;
     else omittedPacks += blocks.size;
     for (const block of blocks) {
@@ -962,7 +962,7 @@ if (args.json) {
     console.table(seriesRows);
   }
   if (routeRows.length) {
-    console.log('=== Route Packs (Cache Storage Raw vs deflate-raw & 250 km Extrapolation) ===');
+    console.log(`=== Route Packs (raw vs deflate-raw, historical ${BASELINE_ROUTE_PACKS}-pack cap, 250 km extrapolation) ===`);
     console.table(routeRows);
   }
   if (pointRows.length) {

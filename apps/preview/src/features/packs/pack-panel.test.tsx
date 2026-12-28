@@ -498,6 +498,88 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     });
     session.toggle();
     expect(env.host.querySelector('.packs-list small')?.textContent).toContain('1 Windgram');
+    expect(env.host.querySelector('.packs-list small')?.textContent).not.toContain('Route ·');
+    env.fakeMap.emit('remove');
+  });
+
+  it('discloses capped route-day horizon tersely in both the frame estimate and held pack card (#1692)', async () => {
+    const now = Date.parse('2026-12-28T12:00:00.000Z');
+    const truncatedPack = makePack('alps-250', 'Alps 250', [6, 45, 9, 47], [{
+      model: 'icon-ch2',
+      buildId: 'ch2-12z',
+      cycle: '2026-12-28T12:00:00.000Z',
+      throughMs: now + 72 * 3_600_000,
+      held: true,
+      heldAt: now,
+      routeDays: { held: 1, total: 4, throughMs: now + 15 * 3_600_000 }
+    }], now);
+    const shortPack = makePack('alps-short', 'Alps Short', [6, 45, 9, 47], [{
+      model: 'icon-ch2',
+      buildId: 'ch2-12z',
+      cycle: '2026-12-28T12:00:00.000Z',
+      throughMs: now + 72 * 3_600_000,
+      held: true,
+      heldAt: now,
+      routeDays: { held: 1, total: 4, throughMs: now + 6 * 3_600_000 }
+    }], now);
+    const elapsedPack = makePack('alps-elapsed', 'Alps Elapsed', [6, 45, 9, 47], [{
+      model: 'icon-ch2',
+      buildId: 'ch2-12z',
+      cycle: '2026-12-28T12:00:00.000Z',
+      throughMs: now + 72 * 3_600_000,
+      held: true,
+      heldAt: now,
+      routeDays: { held: 1, total: 4, throughMs: now - 3_600_000 }
+    }], now);
+    const fullPack = makePack('alps-150', 'Alps 150', [6.5, 45.5, 8, 46.5], [{
+      model: 'icon-ch2',
+      buildId: 'ch2-12z',
+      cycle: '2026-12-28T12:00:00.000Z',
+      throughMs: now + 72 * 3_600_000,
+      held: true,
+      heldAt: now
+    }], now);
+    const env = await mountSession({ now, packs: [truncatedPack, shortPack, elapsedPack, fullPack], online: true });
+    const session = env.panelMod.createPackSession({
+      root: env.root as unknown as HTMLElement, map: env.fakeMap as never, launch: () => null, zone: () => 'Europe/Zurich',
+      launches: () => ({ saved: [], recent: [] }), opened: () => {}, progress: env.progress, hint: () => {}
+    });
+    env.estimate.mockResolvedValueOnce({
+      map: 12e6,
+      weather: 64e6,
+      headroom: 64e6,
+      points: [],
+      routeDays: { held: 1, total: 4, throughMs: now + 15 * 3_600_000 },
+      builds: [
+        { model: 'icon-ch2', throughMs: now + 72 * 3_600_000, routeDays: { held: 1, total: 4, throughMs: now + 15 * 3_600_000 } },
+        { model: 'gfs', throughMs: now + 96 * 3_600_000 }
+      ]
+    });
+    session.toggle();
+    env.host.querySelector('.packs-frame')!.getBoundingClientRect = () => new env.dom.DOMRect(0, 0, 100, 100);
+    env.fakeMap.emit('moveend');
+    await vi.advanceTimersByTimeAsync(400);
+
+    // Pre-download estimate shows terse `Route 1 d` in summary (no inner middot), route glyph in compact, and `Route → <time>` in popover.
+    const preview = env.host.querySelector('.packs-size')!.querySelector('details')!;
+    expect(preview.querySelector('summary')?.textContent).toContain('Route 1 d');
+    expect(preview.querySelector('summary')?.textContent).not.toContain('Route ·');
+    expect(preview.querySelectorAll('.packs-compact svg.glyph')).toHaveLength(3);
+    expect(preview.querySelector('.packs-compact')?.textContent).toContain('1 d');
+    preview.open = true;
+    preview.dispatchEvent(new env.dom.Event('toggle'));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(preview.textContent).toContain('Planned · 0 Windgrams · Route 1 d');
+    expect(preview.textContent).toContain('ICON-CH2 · Route →');
+    expect(preview.textContent).not.toContain('GFS · Route');
+
+    // Held pack cards show a dedicated second <small> line: `Route 1 d`, `Route 6 h` (< 12 h), `No route` (past throughMs), and omitted when uncapped.
+    const items = [...env.host.querySelectorAll('.packs-list > li')];
+    const smalls = (name: string) => [...items.find(el => el.textContent?.includes(name))!.querySelectorAll('small')].map(el => el.textContent);
+    expect(smalls('Alps 250')).toEqual([expect.stringContaining('Windgram'), 'Route 1 d']);
+    expect(smalls('Alps Short')).toEqual([expect.stringContaining('Windgram'), 'Route 6 h']);
+    expect(smalls('Alps Elapsed')).toEqual([expect.stringContaining('Windgram'), 'No route']);
+    expect(smalls('Alps 150')).toHaveLength(1);
     env.fakeMap.emit('remove');
   });
 

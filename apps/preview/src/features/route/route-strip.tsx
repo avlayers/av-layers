@@ -122,6 +122,10 @@ interface StripProps {
   readonly offlinePack?: PackState | null;
   /** The last read lost forecast or terrain tiles: the head offers to read again. */
   readonly failed?: 'forecast' | 'terrain' | null;
+  /** True when the active forecast manifest came from device storage. */
+  readonly fromDevice?: boolean;
+  /** Set when offline route data is missing past a held pack's capped route horizon (days held). */
+  readonly offlineRouteDays?: number | null;
   /** Coarsest scheduled frame cadence (hours) spanned by the route's samples; shown when > 1. */
   readonly stepHours?: number;
   /** Set when the asked departure lies outside the selected model's forecast horizon. */
@@ -198,7 +202,14 @@ export function RouteStrip(props: StripProps) {
   const tzAbbr = fresh ? shortTimeZoneNameAt(fresh.startMs, props.timeZone) : '';
   const tzTitle = props.timeZoneFallback ? 'Timezone unavailable — showing UTC' : `Route start time zone (${props.timeZone})`;
   const timesTitle = unforecast && (rough || unknownEnd) ? `Start → arrival (${rough ? '≈: ' : ''}no forecast for ${distanceText(unforecast, units)} of it)` : 'Start → arrival';
-  const retryLabel = props.failed === 'forecast' ? 'Forecast didn\'t load: retry' : 'Terrain didn\'t load: retry';
+  const offlineForecast = props.failed === 'forecast' && (Boolean(props.fromDevice) || !online.value);
+  const offlineRouteLabel = props.offlineRouteDays != null && props.offlineRouteDays > 0
+    ? `Offline · Route ${props.offlineRouteDays} d`
+    : 'Not stored offline';
+  const retryLabel = props.failed === 'forecast'
+    ? (offlineForecast ? offlineRouteLabel : 'Forecast didn\'t load: retry')
+    : 'Terrain didn\'t load: retry';
+  const offlineEmpty = Boolean(fresh && !checking && offlineForecast && fresh.values.length > 0 && fresh.values.every(value => value === null));
   // A read that failed withholds non-hazard verdicts behind ↻, while keeping known hazards visible.
   const shown = props.failed === 'terrain' && props.verdict?.kind === 'ceiling' ? { kind: 'unchecked' as const, m: null } : props.verdict;
   const badge = fresh && shown && ((!checking && props.failed !== 'forecast') || knownHazard(shown)) ? verdictBadge(shown, units) : null;
@@ -316,6 +327,10 @@ export function RouteStrip(props: StripProps) {
               </div>
             )
             : <div class="route-profile" data-empty aria-busy="true"><span class="route-progress" data-run /></div>
+        ) : offlineEmpty ? (
+          <div class="route-profile route-out-of-horizon" data-empty role="status">
+            <span class="route-ooh-label">{offlineRouteLabel}</span>
+          </div>
         ) : fresh ? <RouteProfileChart profile={fresh} units={units} theme={props.theme} airspace={sheet !== 'peek' && props.airspace} timeZone={props.timeZone} loading={props.loading} noArrival={unknownEnd} coarse={coarse} onScrub={actions.scrub} />
           : ooh ? (
             <div class="route-profile route-out-of-horizon" data-empty role="status">

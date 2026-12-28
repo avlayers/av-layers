@@ -5,7 +5,7 @@ import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from
 import { encodeTileMask, FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS, WIND_SPAN_MAX_TILES, fieldLayout, fieldLevelOffsets, fieldStrides, toBytePlanes } from '@av/contracts/wind-data';
 import { transposeSeriesWindow } from '@av/contracts/wind-series';
 import { fixtureBuild } from '~tests/forecast-fixture';
-import { AreaBusyError, areaForecast } from '../src/area.ts';
+import { AreaBusyError, areaForecast, circleBox } from '../src/area.ts';
 import { framePackSpans, readFields } from '../src/fields.ts';
 import { LaunchClient, type Meter } from '../src/upstream.ts';
 
@@ -120,7 +120,7 @@ const cellOf = (lat: number, lon: number) => ({ x: Math.round((lon - native.lon0
 const options = (now = start) => ({ appOrigin: 'https://windmark.app', now: () => now, signal });
 const ask = (request: Record<string, unknown> = {}) => ({ ...place, date, model: 'gfs' as const, ...request });
 
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 it('keeps adjacent tiles across an index page in separate spans of one fallback request', async () => {
   // At 33 tiles per row, tile columns 16 and 17 on row 15 are slots 511 and 512.
@@ -515,4 +515,130 @@ it('lets four calls read at once and answers a fifth busy after a short wait', a
   for (const answer of await Promise.all([...busy, fifth])) expect(answer).toMatchObject({ kind: 'ok' });
   // The slots are free again.
   expect(await areaForecast(api(pinned, {}).client, ask({ radius_km: 10, parts: ['rain'] }), options())).toMatchObject({ kind: 'ok' });
+});
+
+it('recovers concurrency leases after TTL expiry and on signal abort without pinning AREA_CALLS', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  const pinned = build();
+  // Four abandoned calls whose `finally` never runs pin all four slots until their lease TTL elapses.
+  let releaseAbandoned = () => {};
+  const abandonedHold = new Promise<never>((_resolve, reject) => { releaseAbandoned = () => reject(new Error('done')); });
+  let abandonedSettled = 0;
+  const abandoned = Array.from({ length: 4 }, () => {
+    const { client } = api(pinned, {});
+    vi.spyOn(client, 'dataLayout').mockReturnValue(abandonedHold);
+    return areaForecast(client, ask({ radius_km: 10, parts: ['rain'] }), options()).catch(() => {}).finally(() => { abandonedSettled++; });
+  });
+  try {
+    await vi.advanceTimersByTimeAsync(20);
+    const blocked = areaForecast(api(pinned, {}).client, ask({ radius_km: 10, parts: ['rain'] }), options()).catch(error => error);
+    await vi.advanceTimersByTimeAsync(2_100);
+    expect(await blocked).toBeInstanceOf(AreaBusyError);
+    // Wall-clock advancement past AREA_MS + 1000 prunes the four expired leases even while all four abandoned calls remain unsettled.
+    await vi.advanceTimersByTimeAsync(21_000);
+    expect(await areaForecast(api(pinned, {}).client, ask({ radius_km: 10, parts: ['rain'] }), options())).toMatchObject({ kind: 'ok' });
+    expect(abandonedSettled).toBe(0);
+  } finally {
+    releaseAbandoned();
+    await Promise.all(abandoned);
+  }
+
+  // Aborting a caller's signal frees its lease immediately even if its work never settles.
+  let releaseAborted = () => {};
+  const abortedHold = new Promise<never>((_resolve, reject) => { releaseAborted = () => reject(new Error('done')); });
+  let stuckSettled = 0;
+  const controllers = Array.from({ length: 4 }, () => new AbortController());
+  const stuck = controllers.map(controller => {
+    const { client } = api(pinned, {});
+    vi.spyOn(client, 'dataLayout').mockReturnValue(abortedHold);
+    return areaForecast(client, ask({ radius_km: 10, parts: ['rain'] }), { ...options(), signal: controller.signal }).catch(() => {}).finally(() => { stuckSettled++; });
+  });
+  try {
+    await vi.advanceTimersByTimeAsync(20);
+    controllers[0]!.abort(new Error('client gone'));
+    expect(await areaForecast(api(pinned, {}).client, ask({ radius_km: 10, parts: ['rain'] }), options())).toMatchObject({ kind: 'ok' });
+    expect(stuckSettled).toBe(0);
+  } finally {
+    releaseAborted();
+    await Promise.all(stuck);
+  }
+});
+
+it('rejects a waiting caller immediately with signal.reason when aborted in pollWait', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  const pinned = build();
+  let releaseHeld = () => {};
+  const held = new Promise<never>((_resolve, reject) => { releaseHeld = () => reject(new Error('done')); });
+  const active = Array.from({ length: 4 }, () => {
+    const { client } = api(pinned, {});
+    vi.spyOn(client, 'dataLayout').mockReturnValue(held);
+    return areaForecast(client, ask({ radius_km: 10, parts: ['rain'] }), options()).catch(() => {});
+  });
+  try {
+    await vi.advanceTimersByTimeAsync(20);
+    const waitController = new AbortController();
+    const reason = new Error('caller cancelled while waiting');
+    const waiting = areaForecast(api(pinned, {}).client, ask({ radius_km: 10, parts: ['rain'] }), { ...options(), signal: waitController.signal }).catch(error => error);
+    await vi.advanceTimersByTimeAsync(50);
+    waitController.abort(reason);
+    const caught = await waiting;
+    expect(caught).toBe(reason);
+    expect(caught).not.toBeInstanceOf(AreaBusyError);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    releaseHeld();
+    await Promise.all(active);
+  }
+  expect(await areaForecast(api(pinned, {}).client, ask({ radius_km: 10, parts: ['rain'] }), options())).toMatchObject({ kind: 'ok' });
+});
+
+it('preserves share() non-zero and non-one bounds on rain.wettest_hour.share_wet', async () => {
+  const pinned = build(), here = cellOf(place.lat, place.lon);
+  // One wet cell out of > 2,000 lattice points (< 0.004, finer than 1/250): must stay 0.01, never double-round to 0.
+  const sparse = await areaForecast(api(pinned, { rain: (x, y, h) => ({ mmh: h === 12 && x === here.x && y === here.y ? 2 : 0 }) }).client, ask({ radius_km: 10, parts: ['rain'], detail: 'hours' }), options());
+  if (sparse.kind !== 'ok') throw new Error(sparse.kind);
+  expect(sparse.rain).toMatchObject({ wet_hours: ['14:00'], wettest_hour: { hour: '14:00', share_wet: 0.01 } });
+  const sparseRow = (sparse.rain as { hours?: Array<{ local_time: string; share_wet: unknown }> }).hours?.find(row => row.local_time === '14:00');
+  expect(sparseRow?.share_wet).toBe(0.01);
+
+  // All cells wet except one (< 0.004 dry, > 249/250 wet): must stay 0.99, never double-round to 1.
+  const nearlyAll = await areaForecast(api(pinned, { rain: (x, y, h) => ({ mmh: h === 12 && !(x === here.x && y === here.y) ? 2 : 0 }) }).client, ask({ radius_km: 10, parts: ['rain'], detail: 'hours' }), options());
+  if (nearlyAll.kind !== 'ok') throw new Error(nearlyAll.kind);
+  expect(nearlyAll.rain).toMatchObject({ wet_hours: ['14:00'], wettest_hour: { hour: '14:00', share_wet: 0.99 } });
+  const nearlyAllRow = (nearlyAll.rain as { hours?: Array<{ local_time: string; share_wet: unknown }> }).hours?.find(row => row.local_time === '14:00');
+  expect(nearlyAllRow?.share_wet).toBe(0.99);
+});
+
+it('clamps polar circleBox to [-90, 90] and [-180, 180] and reads near the pole via auto', async () => {
+  const northCap = circleBox({ lat: 89.5, lon: 10 }, 150);
+  expect(northCap[0]).toBe(-180);
+  expect(northCap[2]).toBe(180);
+  expect(northCap[3]).toBe(90);
+  expect(northCap[1]).toBeGreaterThanOrEqual(-90);
+  expect(northCap[1]).toBeLessThan(89.5);
+
+  // High-latitude box that stays south of 90° but wraps ≥ 180° in longitude still spans [-180, 180] instead of collapsing.
+  const highLatWrap = circleBox({ lat: 89.5, lon: 45 }, 50);
+  expect(highLatWrap[0]).toBe(-180);
+  expect(highLatWrap[2]).toBe(180);
+  expect(highLatWrap[1]).toBeGreaterThanOrEqual(-90);
+  expect(highLatWrap[3]).toBeLessThanOrEqual(90);
+
+  const southCap = circleBox({ lat: -89.5, lon: -120 }, 150);
+  expect(southCap[0]).toBe(-180);
+  expect(southCap[1]).toBe(-90);
+  expect(southCap[2]).toBe(180);
+  expect(southCap[3]).toBeGreaterThan(-89.5);
+  expect(southCap[3]).toBeLessThanOrEqual(90);
+
+  const global: Grid = { kind: 'regular-latlon', width: 1440, height: 721, lon0: -180, lat0: 90, dx: 0.25, dy: -0.25, earthRadiusM: 6371000, wrapLongitude: true };
+  for (const lat of [89.5, -89.999, -90]) {
+    const { client } = api(build(global), {});
+    vi.spyOn(client, 'catalog').mockResolvedValue([]);
+    const answer = await areaForecast(client, { lat, lon: 10, date, radius_km: 150, model: 'auto', parts: ['storms', 'rain'] }, options());
+    if (answer.kind !== 'ok') throw new Error(answer.kind);
+    expect(answer.basis.coverage_share).toBe(1);
+    expect(answer.storms).toMatchObject({ storm_bolts: 'none' });
+    expect(answer.rain).toMatchObject({ available: true, wet_hours: 'none' });
+  }
 });

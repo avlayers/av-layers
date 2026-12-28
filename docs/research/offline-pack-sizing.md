@@ -16,9 +16,10 @@ pnpm pack:size --center 46.65,8.0 --side-km 60 --launch-detail --pack-models --c
 
 The [pack planner](../../packages/client/src/client-pack-plan.ts) selects models
 and batches map requests for both the measurement and the app. The route
-estimate counts every day and shows overflow beyond the download limit. The
-[downloader](../../apps/preview/src/features/packs/pack-route.ts) skips past
-days and retains the current hour. When changing route coverage, compare the
+report counts every day. Its capped and omitted columns reproduce the former
+240-pack limit. The [live planner](../../apps/preview/src/features/packs/pack-route.ts)
+limits both pack count and compressed bytes. It skips past days and can drop
+a short overnight interval to fit the next flying day. Compare the
 ordered block and day pairs for an uncapped run at its first hour, including
 an area across the antimeridian.
 
@@ -50,11 +51,11 @@ Test centres: Alps (Interlaken `46.65, 8.00`), Northern Virginia (Woodstock
 
 ## Regional pack totals
 
-Actual stored bytes sum per-chunk `deflate-raw` map tiles (IndexedDB),
+The original storage comparison sums per-chunk `deflate-raw` map tiles (IndexedDB),
 uncapped uncompressed route packs (Cache Storage), and one centre point
-forecast (uncompressed JSON in IndexedDB). Current estimates come from
+forecast (uncompressed JSON in IndexedDB). The estimates in this table used
 `pack-estimate.ts` (`STORED_RATIO = 0.3`, `POINT_FRAME_BYTES = 5_600`,
-`MAX_ROUTE_PACKS = 240`). XC and z8 launch tiles are listed separately as
+a 240-pack cap). XC and z8 launch tiles are listed separately as
 prospective additions.
 
 | Pack | Models | Tile wire MB | Tile IDB MB | Route raw MB | Route `deflate` MB | Point MB | Actual MB | Est. MB | Est. delta | XC MB | Launch MB |
@@ -156,10 +157,11 @@ per-frame chunks.
 
 ## Route packs (`#1692`)
 
-`route-pack?version=2` responses are stored uncompressed in Cache Storage.
-Eight of fourteen model×150 km combinations exceed `MAX_ROUTE_PACKS = 240`,
-omitting days and causing `pack-estimate.ts` to report `0` bytes for every
-omitted day while withholding `whole: true`.
+Before #1717, Cache Storage held uncompressed `route-pack?version=2` responses.
+Eight of fourteen model×150 km combinations exceeded the 240-pack cap. The
+estimator counted zero bytes for omitted days, which kept the pack incomplete.
+The app now stores compressed responses and records planned coverage separately
+from missing downloads.
 
 | Pack | Model | Blk/day × days | Total (omitted) | Est. capped MB | Actual raw MB | `deflate` MB | Ratio | 250 km packs | 250 km raw MB | 250 km `deflate` MB |
 | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -306,10 +308,9 @@ models; a 9-tile 150 km Alps corridor (1,206 launches) adds 6.61 MB.
      (lands within `−5.1%` to `+4.1%` on 13 of 14 region×model pairs, `+11.7%`
      on Caucasus GFS). Keep a static fallback constant of `9_200` B/frame for
      callers without manifest level metadata (`pointSize`).
-3. **Uncapped route estimate and Safari/WebKit quota overhead**:
-   - Count every planned route day in `pack-estimate.ts` (never `0` for omitted
-     days). Multiply by `1.02` while stored uncompressed in Cache Storage, or
-     by `0.32` once `#1692` compresses route packs with `deflate-raw`.
+3. **Route estimate and Safari/WebKit quota overhead**
+   - #1717 applied the measured storage ratio to planned reads in both the
+     route planner and the estimator. See [offline budgets](../preview-performance.md).
    - Measure `navigator.storage.estimate().usage` against summed `pack-size`
      payload bytes in Safari/WebKit (where SQLite WAL and UTF-16 IDB strings
      typically add 1.3–2× overhead) before setting any container multiplier in
@@ -365,7 +366,7 @@ coverage-completion and safety-layer scoring**:
 
 ### (c) `#1692` route-pack cap and compression budget
 
-- **Compress stored route packs with `deflate-raw`**: measured compression
+- **Stored route packs with `deflate-raw`**. Measured compression
   ratio is `0.235–0.383` (72–74% reduction in Alps/NOVA/Caucasus, 67% in NZ).
   This cuts Alps 150 km route storage from 213.1 MB to 56.4 MB, NOVA 150 km
   from 193.6 MB to 52.7 MB, and Alps 250 km from 540.4 MB to 142.2 MB.
@@ -384,11 +385,8 @@ coverage-completion and safety-layer scoring**:
   reach 1,260 packs/run (`icon-ch2`). With `deflate-raw` storage and the
   3-model Alps policy (`ch1 + ch2 + gfs`), 150 km compressed route packs total
   39.0 MB (max 468 packs/run) and 250 km total 102.0 MB (max 1,260 packs/run).
-  Raising the per-run cap to 512 (covering all 150 km boxes) or 1,400 (covering
-  all 250 km boxes with `deflate-raw`, weighing the 1.0–5.0 GiB cold-miss R2
-  envelope above), paired with treating any explicit box-size cap as a planned
-  boundary and leaving `missing.route` empty, resolves the infinite resync loop
-  and unpromoted-build quota leak.
+  #1717 selected the 512-pack option with a compressed byte limit. A planned
+  cutoff sets the held day range and leaves `missing.route` for failed downloads.
 
 ### (d) `#1693` XC Reach tile budget
 

@@ -104,7 +104,7 @@
   .packs-windgrams .packs-name { width: 100%; color: var(--av-accent); }
   .packs-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 44px; }
   .packs-name {
-    display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; height: 44px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent;
+    display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 4px 8px; border: 0; border-radius: 7px; background: transparent;
     color: inherit; font: 600 0.81rem/1 var(--av-font-sans); text-align: left; cursor: pointer;
   }
   .packs-name > :first-child { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

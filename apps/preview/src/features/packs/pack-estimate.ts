@@ -1,7 +1,7 @@
 import { packModels, type CatalogEntry } from '@av/client/pack-plan';
 import { catalogOf, loadRun, planRun, type BuildPlan, type EstimateDeps, type Run } from './pack-download';
-import { routePackUrls } from './pack-route';
-import { buildCache, hasPoint, pointKey, storedTiles, tileKey, type Pack, type PackPoint } from './pack-store';
+import { ROUTE_STORED_RATIO, routePackUrls, summarizeRouteDays } from './pack-route';
+import { buildCache, hasPoint, legacyRouteUrl, pointKey, storedTiles, tileKey, type Pack, type PackPoint, type RouteDays } from './pack-store';
 
 /** Stored bytes per raw chunk byte, and mean stored bytes per frame of a point forecast (docs/preview-performance.md). */
 const STORED_RATIO = 0.3;
@@ -19,6 +19,7 @@ interface WeatherEstimate {
   readonly route: number;
   readonly points: number;
   readonly builds: readonly BuildPlan['build'][];
+  readonly routeDays?: RouteDays;
 }
 
 type EstimatePack = Pick<Pack, 'bounds' | 'detail'> & Partial<Pick<Pack, 'line' | 'points'>>;
@@ -79,8 +80,8 @@ export function createEstimator(deps: EstimateDeps): (pack: EstimatePack, signal
           cachedUrls = new Set((await cache.keys()).map(({ url }) => url));
         }
         for (const extra of plan.extras) {
-          if (!cachedUrls || (!cachedUrls.has(extra.url) && !cachedUrls.has(extra.url.replace('&version=2', '')))) {
-            route += extra.bytes;
+          if (!cachedUrls || (!cachedUrls.has(extra.url) && !cachedUrls.has(legacyRouteUrl(extra.url)))) {
+            route += extra.bytes * ROUTE_STORED_RATIO;
           }
         }
       }
@@ -91,7 +92,9 @@ export function createEstimator(deps: EstimateDeps): (pack: EstimatePack, signal
       }
     }
     signal.throwIfAborted();
+    const builds = plans.map(plan => plan.build);
+    const routeDays = summarizeRouteDays(builds);
     const weather = tiles + route + points;
-    return { weather, headroom: weather, tiles, route, points, builds: plans.map(plan => plan.build) };
+    return { weather, headroom: weather, tiles, route, points, builds, ...(routeDays ? { routeDays } : {}) };
   };
 }

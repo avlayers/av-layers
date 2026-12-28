@@ -10,7 +10,7 @@ import { batchFrameSpans, PACK_SPANS, packModels, packSpan, packSpans, packTiles
 import { retryDelayMs, waitForRetry } from '@av/client/retry';
 import { pool } from './pack-pool';
 import { downloadPoints } from './pack-points';
-import { boxRoutePackUrls, legacyRouteUrl, PAST_FRAME_MS, routePackUrls, routePackWork, type RoutePackPlanner, type RoutePackRead } from './pack-route';
+import { boxRoutePackUrls, PAST_FRAME_MS, routePackUrls, routePackWork, type RoutePackPlanner, type RoutePackRead } from './pack-route';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { isTerrain } from '../map/dem';
 import { terrariumPixels } from '../map/dem-decode';
@@ -18,7 +18,7 @@ import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { SITE_TILES } from '@av/client/site-version';
 import { airspaceIndexUrl, packAssets, packAssetUrls, terrainUrls, vectorMaxZoom, type PackAsset } from './pack-assets';
 import { DEVICE_HEADER, PACK_CHANNEL } from '../../platform/discovery';
-import { ASSET_CACHE, assetKey, buildCache, buildMissing, discard, fromApi, keptUntil, packAssetsCurrent, packBasemap, PackQuotaError, quota, pointKey, readPacks, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, trimPacks, withdrawn, writeFrame, type Pack, type PackBuild, type PackBuildMissing, type PackStore } from './pack-store';
+import { ASSET_CACHE, assetKey, buildCache, buildMissing, discard, fromApi, keptUntil, legacyRouteUrl, packAssetsCurrent, packBasemap, PackQuotaError, quota, pointKey, readPacks, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, trimPacks, withdrawn, writeFrame, type Pack, type PackBuild, type PackBuildMissing, type PackStore } from './pack-store';
 
 /**
  * Parallel requests to the API, beside the map's own: as many as the connection turns into throughput. It starts where
@@ -64,8 +64,6 @@ export interface BuildPlan {
   readonly documents: readonly string[];
   /** Responses a run may lack: the route planner's packs for the grid blocks the area touches. */
   readonly extras: readonly RoutePackRead[];
-  /** Route block keys (`block@day`) omitted because the run exceeded `MAX_ROUTE_PACKS`. */
-  readonly omittedRouteBlocks: readonly string[];
   readonly rendered: readonly { id: string }[];
   readonly frames: readonly string[];
   readonly pointFrames: number;
@@ -191,11 +189,10 @@ export function planRun(run: Run, pack: Pick<Pack, 'bounds' | 'detail' | 'line'>
   const frames = shown.map(frame => frame.id);
   const route = planRoute(root, manifest, pack, now);
   return {
-    build: { model: run.entry.model, buildId: manifest.buildId, cycle: manifest.cycle, throughMs: Date.parse(shown.at(-1)!.validTime), held: false },
+    build: { model: run.entry.model, buildId: manifest.buildId, cycle: manifest.cycle, throughMs: Date.parse(shown.at(-1)!.validTime), held: false, ...(route.routeDays ? { routeDays: route.routeDays } : {}) },
     root, frames, rendered, pointFrames: manifest.frames.length, spans: packSpans(tiles), latest: run.latest, latestUrl: run.latestUrl,
     documents: [frameLayoutPath(root), ...frames.map(frame => framePath(root, frame))],
     extras: route.reads,
-    omittedRouteBlocks: route.omitted,
     rawBytes: tiles.reduce((sum, tile) => sum + tile.bytes, 0) * frames.length
   };
 }
@@ -288,7 +285,7 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
   } }));
   // The planner's data: small stored objects, so it downloads beside the forecast hours, not ahead of them. A request
   // waits on its storage reads however many packs it names, so the packs of a day go as many together as the API takes.
-  const { items: beside, missing: missingRoute } = routePackWork(cache, plan.root, buildId, plan.extras, plan.omittedRouteBlocks, (url, lane) => ask(deps, url, lane));
+  const { items: beside, missing: missingRoute } = routePackWork(cache, plan.root, buildId, plan.extras, (url, lane) => ask(deps, url, lane));
   /** Whether the API answered a chunk absent, and whether any chunk was stored: a run with chunks absent and none on the device is gone. */
   let absent = false;
   const held = await storedTiles(deps.store, buildId);
@@ -623,7 +620,8 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
       }
     }
     const route = planRoute(root, resolved, pack, now());
-    if (route.omitted.length) return false;
+    const heldDays = heldBuild.routeDays, wantDays = route.routeDays;
+    if (heldDays?.held !== wantDays?.held || heldDays?.total !== wantDays?.total || heldDays?.fromMs !== wantDays?.fromMs || heldDays?.throughMs !== wantDays?.throughMs) return false;
     for (const item of route.reads) {
       if (!cachedUrls.has(item.url) && !cachedUrls.has(legacyRouteUrl(item.url))) return false;
     }

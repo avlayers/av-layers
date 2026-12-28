@@ -1222,3 +1222,55 @@ it('tags all offline-pack responses (tiles, stored points, cached build files, l
   expect(livePack.status).toBe(200);
   expect(livePack.headers.has(DEVICE_HEADER)).toBe(false);
 });
+
+it('inflates deflate-raw cached route packs (v2 and legacy fallback) and passes uncompressed entries through (#1692)', async () => {
+  const raw = new Uint8Array(2048);
+  for (let i = 0; i < raw.length; i++) raw[i] = i % 17;
+  const deflated = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+  expect(deflated.byteLength).toBeLessThan(raw.byteLength);
+
+  const v2Url = `${RUN}/route-pack?block=1%2C2&day=0&version=2`;
+  // The client and downloader use literal commas. Older cache keys may have URL-encoded ones.
+  const legacyCompressedUrl = `${RUN}/route-pack?block=3,4&day=0`;
+  const encoded = `${RUN}/route-pack?block=7%2C8&day=0`;
+  const legacyPlainUrl = `${RUN}/route-pack?block=5%2C6&day=0&version=2`;
+  const entries = new Map<string, Response>([
+    [v2Url, new Response(deflated, { headers: { 'content-type': 'application/octet-stream', 'x-av-enc': 'deflate-raw' } })],
+    [legacyCompressedUrl, new Response(deflated, { headers: { 'content-type': 'application/octet-stream', 'x-av-enc': 'deflate-raw' } })],
+    [encoded, new Response(raw)],
+    [legacyPlainUrl, new Response(raw, { headers: { 'content-type': 'application/octet-stream' } })]
+  ]);
+  const caches = {
+    open: async (name: string) => ({
+      keys: async () => name === buildCache('build-a') ? [...entries.keys()].map(url => ({ url })) : [],
+      match: async (url: string) => name === buildCache('build-a') ? entries.get(url)?.clone() : undefined
+    }) as unknown as Cache,
+    keys: async () => [buildCache('build-a')],
+    delete: async () => true
+  };
+  const held = responder(offline, caches);
+
+  // v2 compressed cache hit inflates to exact raw bytes with DEVICE_HEADER and no x-av-enc / content-encoding.
+  const v2Res = await get(held, v2Url);
+  expect(v2Res.status).toBe(200);
+  expect(v2Res.headers.get(DEVICE_HEADER)).toBe('1');
+  expect(v2Res.headers.get('content-type')).toBe('application/octet-stream');
+  expect(v2Res.headers.get('x-av-enc')).toBeNull();
+  expect(v2Res.headers.get('content-encoding')).toBeNull();
+  expect(new Uint8Array(await v2Res.arrayBuffer())).toEqual(raw);
+
+  // v2 request falling back to a compressed legacy key also inflates transparently offline.
+  const legacyFallbackRes = await get(held, `${legacyCompressedUrl}&version=2`);
+  expect(legacyFallbackRes.status).toBe(200);
+  expect(legacyFallbackRes.headers.get(DEVICE_HEADER)).toBe('1');
+  expect(legacyFallbackRes.headers.get('x-av-enc')).toBeNull();
+  expect(new Uint8Array(await legacyFallbackRes.arrayBuffer())).toEqual(raw);
+  const encodedFallback = await get(held, `${RUN}/route-pack?block=7,8&day=0&version=2`);
+  expect(new Uint8Array(await encodedFallback.arrayBuffer())).toEqual(raw);
+
+  // Legacy uncompressed route-pack entry passes through unchanged.
+  const plainRes = await get(held, legacyPlainUrl);
+  expect(plainRes.status).toBe(200);
+  expect(plainRes.headers.get(DEVICE_HEADER)).toBe('1');
+  expect(new Uint8Array(await plainRes.arrayBuffer())).toEqual(raw);
+});

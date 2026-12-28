@@ -4,10 +4,18 @@ import { renderedFrames } from '@av/contracts/publication';
 import { routePackHeader, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_SIDE, ROUTE_PACKS_MAX, ROUTE_PACKS_MAX_BYTES, routePackCells, routePackDataBytes, routePackDays, routePackNativeCells, routePackSurface, splitRoutePacks } from '@av/contracts/route-pack';
 import { selectHostFrame } from '@av/client';
 import { lonNear } from '../map/mercator';
-import { discard, quota, type Pack } from './pack-store';
+import { discard, keptUntil, legacyRouteUrl, quota, type Pack, type PackBuild, type RouteDays } from './pack-store';
 
-/** The most route packs one run stores (a pack is at most 1 MiB, and tens of kilobytes over land): days past the limit are left to the network. */
-const MAX_ROUTE_PACKS = 240;
+/**
+ * The most route packs and compressed stored bytes one run holds (covering every 150 km box across
+ * live models while capping larger high-resolution boxes to the earliest flying days that fit).
+ */
+const MAX_ROUTE_PACKS = 512;
+const MAX_ROUTE_BYTES = 32 * 1024 * 1024;
+/** Measured deflate-raw stored ratio across live models (#1663: 0.235–0.376). */
+export const ROUTE_STORED_RATIO = 0.32;
+/** An active Day 0 with at most this many remaining hours before 03:00 local is an overnight stub. */
+const OVERNIGHT_STUB_FRAMES = 9;
 /** Steps a box side and a grid cell of route are sampled at to find the grid blocks under them. */
 const BOX_STEPS = 8, LINE_STEPS_PER_CELL = 2;
 /** Frames this long past still draw: the timeline opens on the current hour. */
@@ -15,10 +23,38 @@ export const PAST_FRAME_MS = 3_600_000;
 
 /** A route pack the planner reads: the URL it is stored under, its block and day, and its value and flag bytes. */
 export interface RoutePackRead { readonly url: string; readonly block: string; readonly day: number; readonly bytes: number }
-interface RoutePackPlan { readonly reads: RoutePackRead[]; readonly omitted: string[] }
+interface RoutePackPlan {
+  readonly reads: RoutePackRead[];
+  readonly routeDays?: RouteDays;
+}
 export type RoutePackPlanner = (root: string, manifest: ReturnType<typeof projectClientManifest>['manifest'], pack: Pick<Pack, 'bounds' | 'line'>, now: number) => RoutePackPlan;
 
-export const legacyRouteUrl = (url: string) => url.replace('&version=2', '');
+/** Tightest capped route-pack day horizon across `builds`, or undefined when every build holds its full horizon. */
+export function summarizeRouteDays(builds: Iterable<Pick<PackBuild, 'routeDays'>>): RouteDays | undefined {
+  let tightest: RouteDays | undefined;
+  for (const { routeDays: d } of builds) {
+    if (!d || d.held >= d.total) continue;
+    if (
+      !tightest
+      || d.held < tightest.held
+      || (d.held === tightest.held && (d.throughMs ?? Infinity) < (tightest.throughMs ?? Infinity))
+      || (d.held === tightest.held && (d.throughMs ?? Infinity) === (tightest.throughMs ?? Infinity) && d.total > tightest.total)
+    ) tightest = d;
+  }
+  return tightest;
+}
+
+/** Capped route-pack day horizon across a pack's live held runs, or undefined when full horizon is held. */
+export function packRouteDays(pack: Pick<Pack, 'builds'>, now: number, served?: ReadonlyMap<string, string>): RouteDays | undefined {
+  const byModel = new Map<string, PackBuild>();
+  for (const b of pack.builds) {
+    if (!b.held || keptUntil(b) <= now) continue;
+    const prev = byModel.get(b.model), want = served?.get(b.model);
+    if (!prev || b.buildId === want || prev.buildId !== want) byModel.set(b.model, b);
+  }
+  return summarizeRouteDays(byModel.values());
+}
+
 const routeBlockKey = (block: string, day: number): string => `${block}@${day}`;
 
 type BlockAdder = (grid: Grid, geometry: ReturnType<typeof prepareGridGeometry>, cell: (lat: number, lon: number) => [number, number] | null, add: (x0: number, x1: number, y0: number, y1: number) => void, pack: Pick<Pack, 'bounds' | 'line'>) => boolean;
@@ -70,8 +106,9 @@ function addLineOrBoxBlocks(grid: Grid, geometry: ReturnType<typeof prepareGridG
 }
 
 function planRouteBlocks(root: string, manifest: ReturnType<typeof projectClientManifest>['manifest'], pack: Pick<Pack, 'bounds' | 'line'>, now: number, sample: BlockAdder): RoutePackPlan {
+  const empty: RoutePackPlan = { reads: [] };
   const grid: Grid | undefined = routePackSurface(manifest.surfaces)?.grid;
-  if (!grid) return { reads: [], omitted: [] };
+  if (!grid) return empty;
   try {
     const geometry = prepareGridGeometry(grid), columns = Math.ceil(grid.width / ROUTE_PACK_SIDE), rows = Math.ceil(grid.height / ROUTE_PACK_SIDE);
     const blocks = new Set<string>();
@@ -88,28 +125,48 @@ function planRouteBlocks(root: string, manifest: ReturnType<typeof projectClient
       // On a grid that wraps, the cell east of the last column is the first: the planner reads it.
       if (grid.wrapLongitude && x1 + 1 >= grid.width) for (let y = block(y0, rows); y <= block(y1 + 1, rows); y++) blocks.add(`0,${y}`);
     };
-    if (!sample(grid, geometry, cell, add, pack)) return { reads: [], omitted: [] };
-    const reads: RoutePackRead[] = [], omitted: string[] = [], layers = ROUTE_LAYERS.filter(layer => manifest.layers.includes(layer)).length;
+    if (!sample(grid, geometry, cell, add, pack)) return empty;
+    const reads: RoutePackRead[] = [], layers = ROUTE_LAYERS.filter(layer => manifest.layers.includes(layer)).length;
     const native = routePackSurface(manifest.surfaces)?.kind === 'fine' ? manifest.surfaces.find(surface => surface.kind === 'native') : undefined;
     const categorical = native ? ROUTE_NATIVE_LAYERS.filter(layer => manifest.layers.includes(layer)).length : 0;
     const bytesPerFrame = new Map([...blocks].map(block => {
       const at = block.split(',').map(Number) as [number, number], [across, down] = routePackCells(grid, at);
       return [block, routePackDataBytes(layers - categorical, 1, across * down) + (native && categorical ? routePackDataBytes(categorical, 1, routePackNativeCells(grid, native.grid, at).length) : 0)];
     }));
+    let blockBytes = 0;
+    for (const n of bytesPerFrame.values()) blockBytes += n;
     const frames = renderedFrames(manifest), host = selectHostFrame(frames, now), hostIndex = host ? frames.indexOf(host) : -1;
+    const active: Array<{ day: number; count: number; remaining: number; firstMs: number; lastMs: number; storedBytes: number }> = [];
     routePackDays(frames, grid).forEach(([first, count], day) => {
       const hasHost = hostIndex >= first && hostIndex < first + count;
-      if (!hasHost && Date.parse(frames[first + count - 1]!.validTime) < now - PAST_FRAME_MS) return;
-      if (reads.length + blocks.size > MAX_ROUTE_PACKS) {
-        for (const block of blocks) omitted.push(routeBlockKey(block, day));
-        return;
-      }
-      for (const block of blocks) {
-        reads.push({ url: `${root}/route-pack?block=${block}&day=${day}&version=2`, block, day, bytes: bytesPerFrame.get(block)! * count });
-      }
+      const lastMs = Date.parse(frames[first + count - 1]!.validTime);
+      if (!hasHost && lastMs < now - PAST_FRAME_MS) return;
+      let remaining = 0;
+      for (let i = first; i < first + count; i++) if (Date.parse(frames[i]!.validTime) >= now - PAST_FRAME_MS) remaining++;
+      active.push({ day, count, remaining, firstMs: Date.parse(frames[first]!.validTime), lastMs, storedBytes: blockBytes * count * ROUTE_STORED_RATIO });
     });
-    return { reads, omitted };
-  } catch { return { reads: [], omitted: [] }; }
+    // Skip an overnight stub (e.g. 18Z/00Z before 03:00 local) when keeping it would crowd out tomorrow's full flying day.
+    const skipStub = !pack.line?.length && active.length >= 2 && active[0]!.remaining <= OVERNIGHT_STUB_FRAMES
+      && (blocks.size * 2 > MAX_ROUTE_PACKS || active[0]!.storedBytes + active[1]!.storedBytes > MAX_ROUTE_BYTES)
+      && blocks.size <= MAX_ROUTE_PACKS && active[1]!.storedBytes <= MAX_ROUTE_BYTES;
+    const start = skipStub ? 1 : 0;
+    let storedBytes = 0, daysHeld = 0, fromMs: number | undefined, throughMs: number | undefined;
+    for (let i = start; i < active.length; i++) {
+      const entry = active[i]!;
+      if (reads.length + blocks.size > MAX_ROUTE_PACKS || storedBytes + entry.storedBytes > MAX_ROUTE_BYTES) break;
+      storedBytes += entry.storedBytes;
+      daysHeld++;
+      if (skipStub && fromMs === undefined) fromMs = entry.firstMs;
+      throughMs = entry.lastMs;
+      for (const block of blocks) {
+        reads.push({ url: `${root}/route-pack?block=${block}&day=${entry.day}&version=2`, block, day: entry.day, bytes: bytesPerFrame.get(block)! * entry.count });
+      }
+    }
+    const routeDays: RouteDays | undefined = daysHeld < active.length
+      ? { held: daysHeld, total: active.length, ...(fromMs !== undefined ? { fromMs } : {}), ...(throughMs !== undefined ? { throughMs } : {}) }
+      : undefined;
+    return { reads, ...(routeDays ? { routeDays } : {}) };
+  } catch { return empty; }
 }
 
 /** Route packs for an area box without a route polyline (used by standalone launch sync). */
@@ -118,26 +175,35 @@ export const boxRoutePackUrls: RoutePackPlanner = (root, manifest, pack, now) =>
 
 /**
  * The route packs the planner reads inside the pack, for each local day of the run that has not ended:
- * the grid blocks along the pack's route, or every block its area touches. Days past `MAX_ROUTE_PACKS`
- * are recorded in `omitted` so the pack is never marked whole without them.
+ * the grid blocks along the pack's route, or every block its area touches, up to `MAX_ROUTE_PACKS`
+ * and `MAX_ROUTE_BYTES`. Days past the cap are counted in `daysHeld < daysTotal`.
  */
 export const routePackUrls: RoutePackPlanner = (root, manifest, pack, now) =>
   planRouteBlocks(root, manifest, pack, now, addLineOrBoxBlocks);
 
+/** Stores a route pack deflated in Cache Storage when supported; the worker inflates `x-av-enc: deflate-raw`. */
+async function storeRoutePack(cache: Cache, { url }: RoutePackRead, legacy: boolean, bytes: Uint8Array<ArrayBuffer>): Promise<void> {
+  const response = typeof CompressionStream === 'function'
+    ? new Response(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer(), {
+        headers: { 'content-type': 'application/octet-stream', 'x-av-enc': 'deflate-raw' }
+      })
+    : new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } });
+  await cache.put(legacy ? legacyRouteUrl(url) : url, response).catch(quota);
+}
+
 /**
  * Builds the batched route-pack work items that run beside forecast chunks, tracking any
- * omitted or 4xx-missing `block@day` keys so the caller withholds `whole` until repaired.
+ * 4xx-missing `block@day` keys so the caller withholds `whole` until repaired.
  */
 export function routePackWork(
   cache: Cache,
   root: string,
   buildId: string,
   extras: readonly RoutePackRead[],
-  omitted: readonly string[],
   ask: (url: string, lane: AbortSignal) => Promise<Response>
 ): { items: Array<{ steps: number; run(signal: AbortSignal): Promise<void> }>; missing: Set<string> } {
   const items: Array<{ steps: number; run(signal: AbortSignal): Promise<void> }> = [];
-  const missingRoute = new Set<string>(omitted);
+  const missingRoute = new Set<string>();
   let legacyPacks = false;
   const hasPack = async (url: string) => Boolean(await cache.match(url) || await cache.match(legacyRouteUrl(url)));
   const routeRequest = async (url: string, lane: AbortSignal): Promise<{ response: Response; legacy: boolean }> => {
@@ -150,15 +216,13 @@ export function routePackWork(
     }
     return { response: await ask(legacyRouteUrl(url), lane), legacy: true };
   };
-  const save = (pack: RoutePackRead, legacy: boolean, response: Response) =>
-    cache.put(legacy ? legacyRouteUrl(pack.url) : pack.url, response).catch(quota);
   const alone = async (pack: RoutePackRead, lane: AbortSignal) => {
     if (await hasPack(pack.url)) return;
     const { response, legacy } = await routeRequest(pack.url, lane);
-    if (response.ok) await save(pack, legacy, response);
-    else if (response.status >= 500 || response.status === 429) throw new Error(`${response.status} ${pack.url}`);
+    if (response.ok) await storeRoutePack(cache, pack, legacy, new Uint8Array(await response.arrayBuffer()));
     else {
       discard(response);
+      if (response.status >= 500 || response.status === 429) throw new Error(`${response.status} ${pack.url}`);
       missingRoute.add(routeBlockKey(pack.block, pack.day));
     }
   };
@@ -179,7 +243,7 @@ export function routePackWork(
           for (const [index, pack] of missing.entries()) {
             const { buildId: of, block } = routePackHeader(packs[index]!);
             if (of !== buildId || block.join() !== pack.block) throw new Error(`Wrong route pack ${response.url}`);
-            await save(pack, legacy, new Response(packs[index] as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'application/octet-stream' } }));
+            await storeRoutePack(cache, pack, legacy, packs[index] as Uint8Array<ArrayBuffer>);
           }
           return;
         }

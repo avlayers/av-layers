@@ -3,7 +3,7 @@ import { expireDecisions, latestPointer, mergeDecision, rollbackDecisions, type 
 import { retryDelayMs } from '@av/client/retry';
 import { packTileUnder } from '../features/map/dem';
 import { DEVICE_HEADER, deviceMiss } from '../platform/discovery';
-import { ASSET_CACHE, assetKey, buildCache, keptUntil, boundDecisions, readPoint, readTiles, REVALIDATE_HEADER, selectHeldBuilds, withdrawHeld, type PackBuild, type PackStore, type PointRoute } from '../features/packs/pack-store';
+import { ASSET_CACHE, assetKey, buildCache, keptUntil, boundDecisions, legacyRouteUrl, readPoint, readTiles, REVALIDATE_HEADER, selectHeldBuilds, withdrawHeld, type PackBuild, type PackStore, type PointRoute } from '../features/packs/pack-store';
 
 /** What an API URL asks for, as far as held builds are concerned. */
 type Target =
@@ -25,6 +25,12 @@ const deviceReply = (body: string | Uint8Array): Response =>
     : { 'content-type': 'application/octet-stream', 'content-length': String(body.length), [DEVICE_HEADER]: '1' } });
 
 const markDevice = (response: Response): Response => {
+  if (response.headers.get('x-av-enc') === 'deflate-raw') {
+    return new Response(response.body!.pipeThrough(new DecompressionStream('deflate-raw')), {
+      status: 200,
+      headers: { 'content-type': 'application/octet-stream', [DEVICE_HEADER]: '1' }
+    });
+  }
   if (response.headers.has(DEVICE_HEADER)) return response;
   const marked = new Response(response.body, response);
   marked.headers.set(DEVICE_HEADER, '1');
@@ -293,8 +299,9 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
             if (manifest) return manifest;
           }
           if (url.pathname.endsWith('/route-pack') && url.searchParams.get('version') === '2') {
+            const key = legacyRouteUrl(url.href);
             const legacy = new URL(url); legacy.searchParams.delete('version');
-            const stored = await matchPack(cache, legacy.href);
+            const stored = await matchPack(cache, key) ?? (key !== legacy.href && await matchPack(cache, legacy.href));
             if (stored) return network(request, async () => markDevice(stored), 'legacy');
           }
         }

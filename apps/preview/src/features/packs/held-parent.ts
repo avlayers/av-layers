@@ -1,11 +1,44 @@
+import { withinGeographicBounds } from '@av/contracts/geometry';
 import { latestManifestPath } from '@av/contracts/paths';
 import { ForecastClient, hasNativeProfiles, type GeoPoint, type PinnedBuild } from '@av/client';
 import { projectClientManifest } from '@av/contracts/manifest-client';
 import { apiBaseUrl } from '../../app/services';
 import { parentLayers, parentReading, type ParentReading } from '@av/client/route/parent';
-import { buildCache, deviceDecisions, hasPoint, heldBuilds, keptUntil, withPackStore, readPoint } from './pack-store';
+import { buildCache, deviceDecisions, hasPoint, heldBuilds, keptUntil, readPacks, readPoint, withPackStore, type RouteDays } from './pack-store';
 
 export const readWithdrawals = () => withPackStore(deviceDecisions);
+
+/** Held capped route-pack day count when the route's time window falls outside held coverage for `buildId` over `points`, or null. */
+export async function heldRouteHorizon(
+  buildId: string,
+  points: readonly GeoPoint[],
+  minMs: number,
+  maxMs: number,
+  now = Date.now()
+): Promise<number | null> {
+  if (!globalThis.indexedDB || !points.length) return null;
+  return withPackStore(async db => {
+    let best: RouteDays | null = null;
+    for (const pack of await readPacks(db)) {
+      if (pack.line?.length) continue;
+      const box = pack.moved && pack.covered ? pack.covered : pack.bounds;
+      if (!points.some(p => withinGeographicBounds(p.lat, p.lon, box))) continue;
+      const match = pack.builds.find(b => b.buildId === buildId && b.held && keptUntil(b) > now);
+      if (!match) continue;
+      const d = match.routeDays;
+      if (!d || d.held >= d.total) {
+        if (points.every(p => withinGeographicBounds(p.lat, p.lon, box))) return null;
+        continue;
+      }
+      if (!best || d.held > best.held || (d.held === best.held && (d.throughMs ?? 0) > (best.throughMs ?? 0))) best = d;
+    }
+    return best && (!best.held
+      || (best.fromMs !== undefined && minMs < best.fromMs)
+      || (best.throughMs !== undefined && maxMs > best.throughMs))
+      ? best.held
+      : null;
+  });
+}
 
 /** Read exact records only from the parent's served pack. Keep misses unknown and never fall through to the network. */
 export async function fromPack(child: PinnedBuild, locations: readonly (GeoPoint & { validMs: number })[], readings: ParentReading[], signal: AbortSignal) {
