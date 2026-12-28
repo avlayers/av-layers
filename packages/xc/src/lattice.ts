@@ -628,19 +628,17 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
     }
   }
 
+  const w = nativeGrid.width, rem = w - (totalCols - 1) * xcStride, uPrev = (totalCols - 2) * xcStride;
   const projectToLattice = (lat: number, lon: number): { readonly fx: number; readonly fy: number } | null => {
     const g = natGeom.geographicToGrid(lat, lon);
     if (!g) return null;
-    let gx = g.x;
-    if (nativeGrid.wrapLongitude) {
-      const refGx = (c0 + columns * 0.5) * xcStride + centerHalf;
-      const w = nativeGrid.width;
-      gx = refGx + ((((gx - refGx + w / 2) % w) + w) % w) - w / 2;
+    let fx = (g.x - (c0 * xcStride + centerHalf)) / xcStride;
+    if (nativeGrid.wrapLongitude && rem > 0) {
+      const u = (((g.x - centerHalf) % w) + w) % w;
+      fx = u <= uPrev ? u / xcStride : totalCols - 2 + (u - uPrev) / (0.5 * (xcStride + rem));
+      if (!wrapLongitude) fx = columns * 0.5 + ((((fx - c0 + (totalCols - columns) * 0.5) % totalCols) + totalCols) % totalCols) - totalCols * 0.5;
     }
-    return {
-      fx: (gx - (c0 * xcStride + centerHalf)) / xcStride,
-      fy: (g.y - (r0 * xcStride + centerHalf)) / xcStride
-    };
+    return { fx, fy: (g.y - (r0 * xcStride + centerHalf)) / xcStride };
   };
 
   const cells = columns * rows;
@@ -951,6 +949,13 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
       return { frame, fields: fieldReaders, lift, wind, interior, failure, edge };
     };
 
+    const radR = Math.max(1, Math.round(21_000 / Math.max(500, dyM)));
+    const maxRadC = wrapLongitude ? columns >> 1 : Math.max(0, columns - 1);
+    const radCAt = (r: number) => Math.min(maxRadC, Math.max(1, Math.round(21_000 * Math.abs(rowInvDx[r]!))));
+    const cTop = !wholeDomain && r0 > 0, cBot = !wholeDomain && r0 + rows < totalRows;
+    const cW = !wholeDomain && !wrapLongitude && (nativeGrid.wrapLongitude || c0 > 0);
+    const cE = !wholeDomain && !wrapLongitude && (nativeGrid.wrapLongitude || c0 + columns < totalCols);
+
     const readFrame = async (fr: XcFrameMeta, f: number, frameSig: AbortSignal, previous: Promise<void>) => {
       const inputs = read ? initial ?? await decode(f) : await mapInputs(fr, f, frameSig);
       initial = undefined;
@@ -972,6 +977,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
 
       for (let r = 0; r < rows; r++) {
         const ny0 = rowNy0[r]!, ny1 = rowNy1[r]!, ny = rowNy[r]!;
+        const rClip = (cTop && r < radR) || (cBot && r >= rows - radR), rRadC = cW || cE ? radCAt(r) : 0;
         for (let c = 0; c < columns; c++) {
           const cell = r * columns + c, fc = fOff + cell;
           const nx0 = colNx0[c]!, nx1 = colNx1[c]!, nx = colNx[c]!;
@@ -996,24 +1002,28 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
           if (!lclLandHint[cell] && isKnown(lcl.cFl & STATUS_MASK) && (lcl.cFl & CLOUD_LAND) !== 0) lclLandHint[cell] = 1;
 
           const starSt = star.noLift ? STATUS_NO_LIFT : star.st;
+          const starHaz = starSt === STATUS_NO_LIFT || star.haz15 >= 1;
+          const starMiss = (star.orFl & STAR_HAZARD_MISSING) !== 0, capeMiss = cape !== null && !isKnown(cape.st);
           const lowHills = (lcl.orFl & CLOUD_HILLS) !== 0 && (lcl.tier >= CLOUD_CUMULUS || (wStar.orFl & SUPPORT_CLOUD_CAPPED) !== 0);
           const lowHillsByLcl = lowHills && lcl.min !== null && lcl.min - cellCrest < LOW_CLOUD_CLEARANCE_M;
           const storm = precip.storm >= 1, rain = precip.max ?? -Infinity, gustKmh = gust.max !== null ? gust.max * 3.6 : -Infinity;
-          const convPrecip = storm
-            || rain >= STAR_RATING_PARAMETERS.rainHazardMmPerHour
-            || (rain >= STAR_RATING_PARAMETERS.stormMoistRainMmPerHour
-              && (cape === null || !isKnown(cape.st) || (cape.max ?? 0) >= 180 || starSt === STATUS_NO_LIFT || star.haz15 >= 1));
+          const rainHaz = rain >= STAR_RATING_PARAMETERS.rainHazardMmPerHour, gustHaz = gustKmh >= gustLimitKmh;
+          const cellHaz = starHaz || storm || rainHaz || gustHaz;
+          const convPrecip = storm || rainHaz
+            || (rain >= STAR_RATING_PARAMETERS.stormMoistRainMmPerHour && (capeMiss || (cape?.max ?? 180) >= 180 || starHaz));
 
           if (cLiftSt === STATUS_OUTSIDE) {
-            if (starSt === STATUS_NO_LIFT || star.haz15 >= 1 || storm || rain >= STAR_RATING_PARAMETERS.rainHazardMmPerHour || gustKmh >= gustLimitKmh || lowHillsByLcl) {
+            if (cellHaz || lowHillsByLcl) {
               covered[cell] = 1;
               hazard[fc] = 1;
               localHard[cell] = 1;
-              if (convPrecip) convective[cell] = 1;
+              const fMiss = !isKnown(precip.st) || starMiss || capeMiss;
+              if (convPrecip || lowHillsByLcl || gustKmh >= SEVERE_WIND_KMH || fMiss || (starHaz && !gustHaz)) convective[cell] = 1;
+              if (fMiss || !isKnown(gust.st)) unavailable[fc] = 1;
               if (daylight[fc]) {
                 const bits = (storm ? XC_SEVERE_STORM : 0) | (rain >= SEVERE_RAIN_MM_H || gustKmh >= SEVERE_WIND_KMH ? XC_SEVERE_ROUTE : 0);
                 if (bits) severeHazard[fc] = bits;
-                else if (!isKnown(precip.st) || !isKnown(gust.st) || (star.orFl & STAR_HAZARD_MISSING) !== 0) severeUnavailable[fc] = 1;
+                else if (fMiss || !isKnown(gust.st)) severeUnavailable[fc] = 1;
               }
             }
             continue;
@@ -1034,11 +1044,8 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
 
           const cloudSup = lcl.tier === CLOUD_SPREADS ? SUPPORT_OVERDEVELOPED : lcl.tier === CLOUD_CUMULUS ? SUPPORT_CUMULUS : 0;
           const wSup = (wStar.orFl & CLOUD_SUPPORT_MASK) | cloudSup;
-          const starMiss = (star.orFl & STAR_HAZARD_MISSING) !== 0, capeMiss = cape !== null && !isKnown(cape.st);
           const miss = !windOk || !isKnown(mslStatus) || !isKnown(wStar.st) || !isKnown(lcl.st)
             || !isKnown(starSt) || !isKnown(gust.st) || !isKnown(precip.st) || capeMiss || starMiss;
-          const cellHaz = starSt === STATUS_NO_LIFT || star.haz15 >= 1 || storm
-            || rain >= STAR_RATING_PARAMETERS.rainHazardMmPerHour || gustKmh >= gustLimitKmh;
           let cellCeil = NaN, cellClimb = 0;
           if (!miss && daylight[fc] === 1 && mslStatus === STATUS_VALID && aglVal > 0) {
             const base = cloudBaseM(lcl.st === STATUS_VALID ? lcl.val : null, wSup);
@@ -1052,25 +1059,20 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
               }
             }
           }
-          const cellUnav = !cellHaz && miss;
           const lowCloudHaz = lowHillsByLcl || (lowHills && Number.isFinite(cellCeil) && cellCeil - cellCrest < LOW_CLOUD_CLEARANCE_M);
           const severeWind = gustKmh >= SEVERE_WIND_KMH || (windOk && Math.hypot(windU[fc]!, windV[fc]!) * 3.6 >= SEVERE_WIND_KMH);
           const severeRoute = rain >= SEVERE_RAIN_MM_H || severeWind;
-          if (convPrecip || lowCloudHaz || severeWind || miss) localHard[cell] = 1;
+          if (convPrecip || lowCloudHaz || severeWind || miss || (starHaz && (rClip || (cW && c < rRadC) || (cE && c >= columns - rRadC)))) localHard[cell] = 1;
           if (convPrecip) convective[cell] = 1;
           const severeBits = daylight[fc] ? ((storm ? XC_SEVERE_STORM : 0) | (severeRoute ? XC_SEVERE_ROUTE : 0)) : 0;
           if (severeBits) severeHazard[fc] = severeBits;
-          else if (cellUnav || !windOk || !isKnown(precip.st) || !isKnown(gust.st) || capeMiss || starMiss) {
-            severeUnavailable[fc] = 1;
-          }
+          else if (miss) severeUnavailable[fc] = 1;
           if (cellHaz || lowCloudHaz || severeWind) hazard[fc] = 1;
-          else if (cellUnav) unavailable[fc] = 1;
+          if (miss) unavailable[fc] = 1;
           if (Number.isFinite(cellCeil)) ceilingM[fc] = cellCeil;
           climbMps[fc] = cellClimb;
         }
       }
-      const radR = Math.max(1, Math.round(21_000 / Math.max(500, dyM)));
-      const maxRadC = wrapLongitude ? columns >> 1 : Math.max(0, columns - 1);
       const vert = new Uint8Array(cells);
       for (let c = 0; c < columns; c++) {
         let s = 0;
@@ -1083,7 +1085,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
       }
       const wrap = wrapLongitude && columns > 1;
       for (let r = 0; r < rows; r++) {
-        const rb = r * columns, radC = Math.min(maxRadC, Math.max(1, Math.round(21_000 * Math.abs(rowInvDx[r]!))));
+        const rb = r * columns, radC = radCAt(r);
         const full = wrap && radC * 2 + 1 >= columns;
         let s = 0;
         for (let k = full ? 0 : wrap ? -radC : 0, hi = full ? columns - 1 : Math.min(columns - 1, radC); k <= hi; k++) {

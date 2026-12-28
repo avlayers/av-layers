@@ -17,7 +17,8 @@ import {
 } from './index.ts';
 import {
   CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_TIER_SHIFT,
-  encodeLift, encodeOverviewMode, FIELD_ENCODINGS, OVERVIEW_TERRAIN_ENCODING, PRECIP_STORM_SHIFT, toBytePlanes
+  encodeLift, encodeOverviewMode, FIELD_ENCODINGS, OVERVIEW_TERRAIN_ENCODING, PRECIP_STORM_SHIFT,
+  STAR_HAZARD_MISSING, STAR_HAZARD_SHIFT, toBytePlanes
 } from '@av/contracts/wind-data';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CLOUD_CAPPED } from '@av/contracts/layers';
 
@@ -854,25 +855,27 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const badCape = await buildTestLattice({ expectCape: true, includeCape: true, capeUnavailable: true });
     expect(badCape.unavailable[0]).toBe(1);
 
-    // R1#2: Known gust hazard (72 km/h) + sibling `STATUS_UNAVAILABLE` texel in footprint preserves `hazard = 1` and `severeHazard`,
-    // and never relaxes into `windOnlyHazard` because both severe wind and missing sibling inputs are hard hazards.
+    // R1#2 / #1588: Known gust hazard (72 km/h) + sibling `STATUS_UNAVAILABLE` texel in footprint preserves BOTH `hazard = 1` and `unavailable = 1`,
+    // keeps `severeHazard = 1`, and never relaxes into `windOnlyHazard` because both severe wind and missing sibling inputs are hard hazards.
     const mixedGust = await buildTestLattice({ mixedGustHazardAndUnavailable: true });
     expect(mixedGust.hazard[0]).toBe(1);
     expect(mixedGust.windOnlyHazard?.[0]).toBe(0);
     expect(mixedGust.severeHazard?.[0]).toBe(1);
     expect(mixedGust.severeUnavailable?.[0]).toBe(0);
-    expect(mixedGust.unavailable[0]).toBe(0);
+    expect(mixedGust.unavailable[0]).toBe(1);
 
-    // R1#2: Known `CLOUD_HILLS` ridge obscuration (`lcl = 850 m` over `600 m` crest) survives unavailable sibling input for solver safety,
-    // while omitting `severeHazard` so overcast hills do not hatch red; when gust is missing alongside `CLOUD_HILLS`, `severeUnavailable = 1`.
+    // R1#2 / #1588: Known `CLOUD_HILLS` ridge obscuration (`lcl = 850 m` over `600 m` crest) preserves both `hazard = 1` and `unavailable = 1`
+    // alongside unavailable sibling inputs, while omitting `severeHazard` so overcast hills do not hatch red; when gust is missing alongside `CLOUD_HILLS`, `severeUnavailable = 1`.
     const mixedHills = await buildTestLattice({ mixedLowHillsAndUnavailable: true });
     expect(mixedHills.hazard[0]).toBe(1);
+    expect(mixedHills.windOnlyHazard?.[0]).toBe(0);
     expect(mixedHills.severeHazard?.[0]).toBe(0);
-    expect(mixedHills.unavailable[0]).toBe(0);
+    expect(mixedHills.unavailable[0]).toBe(1);
     const hillsMissingGust = await buildTestLattice({ mixedLowHillsAndMissingGust: true });
     expect(hillsMissingGust.hazard[0]).toBe(1);
     expect(hillsMissingGust.severeHazard?.[0]).toBe(0);
     expect(hillsMissingGust.severeUnavailable?.[0]).toBe(1);
+    expect(hillsMissingGust.unavailable[0]).toBe(1);
 
     // Severe XC hazard classification: storm (with 5 mm/h rain) = ROUTE|STORM, extreme BL wind (>= 60 km/h) = ROUTE, sub-severe 55 km/h gust = 0, night = 0
     const stormLat = await buildTestLattice({ activeStorm: true });
@@ -2733,5 +2736,249 @@ describe('@av/xc space-time solver & task optimizer', () => {
     // Entry (1) + pre-graph (1) + at most 12 consider() checkpoints = <= 14.
     expect(cappedChecks).toBeLessThanOrEqual(14);
     expect(capped.routes.length).toBeGreaterThan(0);
+  });
+
+  it('prevents windOnlyHazard from downgrading missing inputs, fringe storms, null CAPE, clipped borders, concurrency, and global seams (#1588)', async () => {
+    const baseFields = [
+      { layer: 'overview-terrain-m', ...OVERVIEW_TERRAIN_ENCODING, value: 600 },
+      { layer: 'thermal-velocity', ...FIELD_ENCODINGS['thermal-velocity']!, value: 2.2 },
+      { layer: 'surface-lcl-msl', ...FIELD_ENCODINGS['surface-lcl-msl']!, value: 2600 },
+      { layer: 'star-rating', ...FIELD_ENCODINGS['star-rating']!, value: 4.0 },
+      { layer: 'precip-rate', ...FIELD_ENCODINGS['precip-rate']!, value: 0 },
+      { layer: 'wind-gust-10m', ...FIELD_ENCODINGS['wind-gust-10m']!, value: 7 },
+      { layer: 'cape-jkg', ...FIELD_ENCODINGS['cape-jkg']!, value: 100 }
+    ];
+    const makeProvider = (cfg: {
+      nativeGrid: RegularLatLonGrid;
+      liftStride?: number;
+      delayMs?: (frameId: string, kind: string) => number;
+      liftAt?: (frameId: string, x: number, y: number) => [number, number, number];
+      fieldAt?: (frameId: string, layer: string, x: number, y: number, defVal: number) => [number, number];
+    }): MapDataChunkProvider => {
+      const liftS = cfg.liftStride ?? 2;
+      const liftTileCols = Math.ceil(Math.ceil((cfg.nativeGrid.width * 2) / liftS) / 32);
+      const fieldTileCols = Math.ceil(cfg.nativeGrid.width / 64);
+      const shard = [{ count: 64, bytes: 1, sha256: 'a', indexSha256: 'b' }];
+      return {
+        async readFrame(frameId) {
+          return {
+            version: 5, frame: frameId, levels: 1, tileSize: 64, fineTileSize: 64 as const,
+            wind: [], fine: [],
+            overview: [{ stride: 1, shards: shard }],
+            lift: [{ stride: liftS, shards: shard }],
+            fields: baseFields.map(f => ({ layer: f.layer, scale: f.scale, offset: f.offset, levels: [{ stride: 1 }], shards: shard }))
+          };
+        },
+        async readSpans(fr, kind, _s, chunkBytes, spans) {
+          const delay = cfg.delayMs?.(fr.frame, kind) ?? 0;
+          if (delay > 0) await new Promise(r => setTimeout(r, delay));
+          const map = new Map<number, Uint8Array>();
+          for (const sp of spans) for (let id = sp.start; id < sp.start + sp.count; id++) {
+            if (kind === `lift-${liftS}`) {
+              const raw = new Uint8Array(chunkBytes), dv = new DataView(raw.buffer);
+              const tx = (id % liftTileCols) * 32, ty = Math.floor(id / liftTileCols) * 32;
+              for (let i = 0; i < 1024; i++) {
+                const x = tx + (i % 32), y = ty + ((i / 32) | 0);
+                const [msl, agl, st] = cfg.liftAt ? cfg.liftAt(fr.frame, x, y) : [2600, 2000, STATUS_VALID];
+                dv.setUint16(i * 6, encodeLift(msl), true);
+                dv.setUint16(i * 6 + 2, encodeLift(agl), true);
+                dv.setUint8(i * 6 + 4, st);
+              }
+              map.set(id, toBytePlanes(raw, 6));
+            } else if (kind === 'overview-1') {
+              map.set(id, encodeOverviewMode(new Float32Array(1024).fill(3), new Float32Array(1024), new Uint8Array(1024).fill(STATUS_VALID)));
+            } else {
+              const fd = baseFields.find(f => `field-${f.layer}` === kind)!;
+              const raw = new Uint8Array(chunkBytes), dv = new DataView(raw.buffer);
+              const tx = (id % fieldTileCols) * 64, ty = Math.floor(id / fieldTileCols) * 64;
+              for (let i = 0; i < 4096; i++) {
+                const x = tx + (i % 64), y = ty + ((i / 64) | 0);
+                const [val, fl] = cfg.fieldAt ? cfg.fieldAt(fr.frame, fd.layer, x, y, fd.value) : [fd.value, STATUS_VALID];
+                dv.setUint16(i * 3, Math.round(val * fd.scale) + fd.offset, true);
+                dv.setUint8(i * 3 + 2, fl);
+              }
+              map.set(id, toBytePlanes(raw, 3));
+            }
+          }
+          return map;
+        }
+      };
+    };
+
+    const g9: RegularLatLonGrid = { kind: 'regular-latlon', width: 9, height: 9, lat0: 45, lon0: 6, dx: 0.06, dy: 0.06, wrapLongitude: false, earthRadiusM: 6_371_229 };
+    const f9: RegularLatLonGrid = { ...g9, width: 18, height: 18, dx: 0.03, dy: 0.03 };
+    const day3: XcFrameMeta[] = [11, 12, 13].map(h => {
+      const validMs = Date.UTC(2026, 6, 15, h);
+      return { id: `f0${h}`, validTime: new Date(validMs).toISOString(), validMs };
+    });
+
+    // 1. Missing gust/precip/CAPE + starHaz=15 + STAR_HAZARD_MISSING sets unavailable=1 and windOnlyHazard=0, blocking routes across the cell
+    const missLat = await buildMapDataXcLattice({
+      model: 'test', buildId: 'miss-star', localSolarDate: '2026-07-15', nativeGrid: g9, fineGrid: f9, frames: day3,
+      provider: makeProvider({
+        nativeGrid: g9,
+        fieldAt: (_fr, layer, x, y, def) => {
+          const isRing = !(x === 4 && y === 4);
+          if (isRing && layer === 'star-rating') return [0, STATUS_VALID | (15 << STAR_HAZARD_SHIFT) | STAR_HAZARD_MISSING];
+          if (isRing && (layer === 'wind-gust-10m' || layer === 'precip-rate' || layer === 'cape-jkg')) return [0, STATUS_UNAVAILABLE];
+          return [def, STATUS_VALID];
+        }
+      })
+    });
+    const ringCell = 4 * 9 + 5;
+    expect(missLat.hazard[ringCell]).toBe(1);
+    expect(missLat.unavailable[ringCell]).toBe(1);
+    expect(missLat.windOnlyHazard![ringCell]).toBe(0);
+    const blockedMiss = suggestXcRoutes(missLat, { lat: missLat.lats[4 * 9 + 4]!, lon: missLat.lons[4 * 9 + 4]!, groundM: 600 });
+    expect(blockedMiss.routes).toHaveLength(0);
+
+    // 2. Fringe thunderstorm (cLiftSt=STATUS_OUTSIDE, precip=10 mm/h) sets hazard=1, windOnlyHazard=0, and dilates to protect adjacent interior cells
+    const fringeLat = await buildMapDataXcLattice({
+      model: 'test', buildId: 'fringe-10mm', localSolarDate: '2026-07-15', nativeGrid: g9, fineGrid: f9, frames: day3.slice(0, 1),
+      provider: makeProvider({
+        nativeGrid: g9, liftStride: 1,
+        // Cell (0,0) has fine lift texels [0..1]x[0..1] with center (1,1) STATUS_OUTSIDE and corner (0,0) STATUS_VALID
+        liftAt: (_fr, x, y) => x === 1 && y === 1 ? [0, 0, STATUS_OUTSIDE] : [2600, 2000, STATUS_VALID],
+        fieldAt: (_fr, layer, x, y, def) => {
+          if (layer === 'precip-rate' && x === 0 && y === 0) return [10, STATUS_VALID];
+          if (layer === 'wind-gust-10m' && y === 0 && x >= 1) return [15.3, STATUS_VALID];
+          return [def, STATUS_VALID];
+        }
+      })
+    });
+    expect(fringeLat.covered[0]).toBe(1);
+    expect(fringeLat.hazard[0]).toBe(1);
+    expect(fringeLat.windOnlyHazard![0]).toBe(0);
+    expect(fringeLat.hazard[1]).toBe(1);
+    expect(fringeLat.windOnlyHazard![1]).toBe(0); // adjacent interior cell protected by fringe convective dilation
+    expect(fringeLat.windOnlyHazard![7]).toBe(1); // distant interior cell (> 21 km) still relaxes
+
+    // 3. cape = { max: null } (STATUS_NO_LIFT) with stormMoistRain (0.2 mm/h) marks convective=1 (windOnlyHazard=0 + dilates)
+    const nullCapeLat = await buildMapDataXcLattice({
+      model: 'test', buildId: 'null-cape', localSolarDate: '2026-07-15', nativeGrid: g9, fineGrid: f9, frames: day3.slice(0, 1),
+      provider: makeProvider({
+        nativeGrid: g9,
+        fieldAt: (_fr, layer, x, y, def) => {
+          if (layer === 'precip-rate' && x === 2 && y === 2) return [0.2, STATUS_VALID];
+          if (layer === 'cape-jkg' && x === 2 && y === 2) return [0, STATUS_NO_LIFT];
+          if (layer === 'wind-gust-10m' && y === 2 && (x === 2 || x === 3 || x === 8)) return [15.3, STATUS_VALID];
+          return [def, STATUS_VALID];
+        }
+      })
+    });
+    expect(nullCapeLat.unavailable[2 * 9 + 2]).toBe(0);
+    expect(nullCapeLat.hazard[2 * 9 + 2]).toBe(1);
+    expect(nullCapeLat.windOnlyHazard![2 * 9 + 2]).toBe(0);
+    expect(nullCapeLat.windOnlyHazard![2 * 9 + 3]).toBe(0); // dilated from null-CAPE moist shower
+    expect(nullCapeLat.windOnlyHazard![2 * 9 + 8]).toBe(1); // far cell still relaxes
+
+    // 4. Window-border cell within 20 km of clipped window edge with star.haz15 >= 1 is NOT relaxed to windOnlyHazard = 1
+    const g32: RegularLatLonGrid = { kind: 'regular-latlon', width: 32, height: 32, lat0: 44.5, lon0: 5, dx: 0.06, dy: 0.06, wrapLongitude: false, earthRadiusM: 6_371_229 };
+    const f32: RegularLatLonGrid = { ...g32, width: 64, height: 64, dx: 0.03, dy: 0.03 };
+    const borderProvider = makeProvider({
+      nativeGrid: g32,
+      fieldAt: (_fr, layer, _x, _y, def) => {
+        if (layer === 'star-rating') return [3.0, STATUS_VALID | (15 << STAR_HAZARD_SHIFT)];
+        if (layer === 'wind-gust-10m') return [15.3, STATUS_VALID];
+        return [def, STATUS_VALID];
+      }
+    });
+    const winLat = await buildMapDataXcLattice({
+      model: 'test', buildId: 'win-border', localSolarDate: '2026-07-15', nativeGrid: g32, fineGrid: f32, frames: day3.slice(0, 1),
+      provider: borderProvider, window: { lat: 44.5 + 16 * 0.06, lon: 5 + 16 * 0.06, radiusM: 50_000 }
+    });
+    const midR = winLat.rows >> 1, midC = winLat.columns >> 1;
+    expect(winLat.windOnlyHazard![0 * winLat.columns + midC]).toBe(0); // top clipped border
+    expect(winLat.windOnlyHazard![(winLat.rows - 1) * winLat.columns + midC]).toBe(0); // bottom clipped border
+    expect(winLat.windOnlyHazard![midR * winLat.columns + 0]).toBe(0); // west clipped border
+    expect(winLat.windOnlyHazard![midR * winLat.columns + (winLat.columns - 1)]).toBe(0); // east clipped border
+    expect(winLat.windOnlyHazard![midR * winLat.columns + midC]).toBe(1); // deep interior still relaxes
+
+    // 5. buildMapDataXcLattice produces bit-identical crestM, hazard, unavailable, and windOnlyHazard for frameConcurrency=1 vs 4
+    const frames6: XcFrameMeta[] = [0, 1, 2, 3, 4, 5].map(i => {
+      const validMs = Date.UTC(2026, 6, 15, 9 + i);
+      return { id: `f${i}`, validTime: new Date(validMs).toISOString(), validMs };
+    });
+    const buildConc = (frameConcurrency: number) => buildMapDataXcLattice({
+      model: 'test', buildId: 'det', localSolarDate: '2026-07-15', nativeGrid: g9, fineGrid: f9, frames: frames6, frameConcurrency,
+      provider: makeProvider({
+        nativeGrid: g9,
+        delayMs: (frId, kind) => kind === 'lift-2' ? (5 - Number(frId.slice(1))) * 4 : 0,
+        liftAt: (frId, x) => {
+          const fi = Number(frId.slice(1));
+          const agl = x < 6 && fi >= 2 ? 1500 : x >= 6 && fi >= 4 ? 1300 : 2000;
+          return [2600, agl, STATUS_VALID];
+        },
+        fieldAt: (frId, layer, x, y, def) => {
+          const fi = Number(frId.slice(1));
+          if (layer === 'surface-lcl-msl') {
+            return [1400, STATUS_VALID | CLOUD_HILLS | (CLOUD_CUMULUS << CLOUD_TIER_SHIFT) | (fi === 3 && x === 2 ? CLOUD_LAND : 0)];
+          }
+          if (layer === 'cape-jkg' && fi === 1 && x === 4 && y === 4) return [0, STATUS_UNAVAILABLE];
+          if (layer === 'precip-rate' && fi === 2 && x === 5 && y === 5) return [6, STATUS_VALID | (1 << PRECIP_STORM_SHIFT)];
+          if (layer === 'wind-gust-10m' && fi >= 3) return [15.3, STATUS_VALID];
+          return [def, STATUS_VALID];
+        }
+      })
+    });
+    const [c1, c4] = await Promise.all([buildConc(1), buildConc(4)]);
+    expect(c4.crestM).toEqual(c1.crestM);
+    expect(c4.groundM).toEqual(c1.groundM);
+    expect(c4.land).toEqual(c1.land);
+    expect(c4.hazard).toEqual(c1.hazard);
+    expect(c4.unavailable).toEqual(c1.unavailable);
+    expect(c4.windOnlyHazard).toEqual(c1.windOnlyHazard);
+
+    // 6a. Terminator daylight matches exact solarPosition on global GFS (dx = 0.25°)
+    const gfsStrip: RegularLatLonGrid = { kind: 'regular-latlon', width: 1440, height: 7, lat0: 60, lon0: -180, dx: 0.25, dy: -20, wrapLongitude: true, earthRadiusM: 6_371_008.8 };
+    const termFrames: XcFrameMeta[] = [Date.UTC(2026, 2, 20, 12), Date.UTC(2026, 5, 21, 6)].map((validMs, i) => ({
+      id: `t${i}`, validTime: new Date(validMs).toISOString(), validMs
+    }));
+    const gfsDay = await buildMapDataXcLattice({
+      model: 'gfs', buildId: 'term', localSolarDate: '2026-03-20', nativeGrid: gfsStrip, fineGrid: gfsStrip, frames: termFrames, targetStepM: 28_000,
+      provider: {
+        async readFrame(frameId) { return { version: 5, frame: frameId, levels: 1, tileSize: 64, fineTileSize: 64 as const, wind: [], fine: [], lift: [{ stride: 2, shards: [] }], overview: [], fields: [] }; },
+        async readSpans() { return new Map(); }
+      }
+    });
+    const gfsCells = gfsDay.columns * gfsDay.rows;
+    let dayCount = 0, nightCount = 0;
+    for (let f = 0; f < termFrames.length; f++) {
+      const ms = termFrames[f]!.validMs;
+      for (let i = 0; i < gfsCells; i++) {
+        const want = solarPosition(gfsDay.lats[i]!, lonNear(gfsDay.lons[i]!, 0), ms).isDaylight ? 1 : 0;
+        expect(gfsDay.daylight[f * gfsCells + i]).toBe(want);
+        if (want) dayCount++; else nightCount++;
+      }
+    }
+    expect(dayCount).toBeGreaterThan(5000);
+    expect(nightCount).toBeGreaterThan(5000);
+
+    // 6b. wrapLongitude seam column check when width % xcStride !== 0 (width = 25, xcStride = 3 -> 9 cols, col 8 = native x 24)
+    const seamGrid: RegularLatLonGrid = { kind: 'regular-latlon', width: 25, height: 4, lat0: 45, lon0: -180, dx: 360 / 25, dy: -0.25, wrapLongitude: true, earthRadiusM: 6_371_008.8 };
+    const seamFine: RegularLatLonGrid = { ...seamGrid, width: 50, height: 8, dx: 360 / 50, dy: -0.125 };
+    const seamLat = await buildMapDataXcLattice({
+      model: 'gfs', buildId: 'seam', localSolarDate: '2026-07-15', nativeGrid: seamGrid, fineGrid: seamFine, frames: day3.slice(0, 1), targetStepM: 83_400,
+      provider: makeProvider({
+        nativeGrid: seamGrid,
+        fieldAt: (_fr, layer, x, _y, def) => {
+          if (layer === 'precip-rate' && x === 24) return [10, STATUS_VALID | (1 << PRECIP_STORM_SHIFT)];
+          if (layer === 'wind-gust-10m') return [15.3, STATUS_VALID];
+          return [def, STATUS_VALID];
+        }
+      })
+    });
+    expect(seamLat.wrapLongitude).toBe(true);
+    expect(seamLat.columns).toBe(9);
+    expect(seamLat.hazard[8]).toBe(1);
+    expect(seamLat.windOnlyHazard![8]).toBe(0); // fractional seam column x=24 preserved
+    expect(seamLat.windOnlyHazard![0]).toBe(0); // convective dilation wraps across seam to col 0
+    expect(seamLat.windOnlyHazard![4]).toBe(1); // far side of globe stays relaxed
+    for (let c = 0; c < seamLat.columns; c++) {
+      const loc = locateLatticePoint(seamLat, seamLat.lats[c]!, seamLat.lons[c]!);
+      expect(loc.cell).toBe(c);
+      expect(loc.fx).toBeCloseTo(c, 5);
+      expect(seamLat.daylight[c]).toBe(solarPosition(seamLat.lats[c]!, lonNear(seamLat.lons[c]!, 0), day3[0]!.validMs).isDaylight ? 1 : 0);
+    }
   });
 });
