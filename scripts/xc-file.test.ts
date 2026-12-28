@@ -2,7 +2,8 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { routeWeatherKey, routeWeatherPrefix, ROUTE_CELL_BYTES } from '@av/contracts/route-weather';
+import { MODEL_IDS } from '@av/contracts/models';
+import { routeWeatherKey, routeWeatherLayout, routeWeatherPrefix } from '@av/contracts/route-weather';
 import { xcFileKey } from '@av/contracts/xc-file';
 import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
 import { MemoryStorage } from '~tests/memory-storage.js';
@@ -11,6 +12,8 @@ import { readBuildManifest } from '../apps/archive/src/build-reader.js';
 import { buildXcFile, readXcLattice } from '../apps/archive/src/xc-file.js';
 import { writeXcFile } from './xc-file.js';
 
+const reach = { bytes: Uint8Array.of(7, 8, 9), tiles: 2, detailTiles: 1, frames: 24, largestTile: 3 };
+
 vi.mock('node:fs/promises', async importOriginal => {
   const fs = await importOriginal<typeof import('node:fs/promises')>();
   return { ...fs, mkdtemp: vi.fn(fs.mkdtemp), writeFile: vi.fn(fs.writeFile) };
@@ -18,13 +21,15 @@ vi.mock('node:fs/promises', async importOriginal => {
 vi.mock('../apps/archive/src/build-reader.js', async original => ({ ...await original<typeof BuildReader>(), readBuildManifest: vi.fn(async () => ({ manifest: { model: 'gfs', surfaces: [] } })) }));
 vi.mock('../apps/archive/src/xc-file.js', () => {
   const capture = async (...[, manifest, , , , sink]: Parameters<typeof buildXcFile>) => {
-    if (sink) for (const f of manifest.frames.keys()) await sink(f, new Uint8Array(8 * 8 * ROUTE_CELL_BYTES).fill(f));
+    if (!sink) return;
+    const { width, height, cellBytes } = routeWeatherLayout(manifest)!;
+    for (const f of manifest.frames.keys()) await sink(f, new Uint8Array(width * height * cellBytes).fill(f));
   };
   return {
     readXcLattice: vi.fn(capture),
     buildXcFile: vi.fn(async (...args: Parameters<typeof buildXcFile>) => {
       await capture(...args);
-      return { bytes: Uint8Array.of(7, 8, 9), tiles: 2, detailTiles: 1, frames: 24, largestTile: 3 };
+      return reach;
     })
   };
 });
@@ -32,15 +37,15 @@ afterEach(() => { vi.clearAllMocks(); vi.unstubAllEnvs(); });
 
 const [older, latest, gone] = ['20261227T000000Z-aaaaaaaa', '20261227T060000Z-bbbbbbbb-bbbb-4000-8000-000000000000', '20261226T000000Z-cccccccc'] as const;
 const mapData = { sha256: 'a'.repeat(64), bytes: 128 };
-const row = (buildId: string, withMapData = true) => ({
-  buildId, manifestKey: `builds/gfs/${buildId}/manifest.json`, cycle: '2026-12-27T00:00:00Z', expiresAt: '2026-12-29T00:00:00Z',
+const row = (buildId: string, withMapData: boolean, model: string) => ({
+  buildId, manifestKey: `builds/${model}/${buildId}/manifest.json`, cycle: '2026-12-27T00:00:00Z', expiresAt: '2026-12-29T00:00:00Z',
   ...(withMapData ? { mapData } : {})
 });
 
-function published(withMapData = true) {
+function published(withMapData = true, model = 'gfs') {
   const store = new MemoryStorage();
-  store.set('catalog/gfs/latest.json', new TextEncoder().encode(JSON.stringify({
-    version: 1, model: 'gfs', latestBuildId: latest, retained: [row(latest, withMapData), row(older, withMapData)]
+  store.set(`catalog/${model}/latest.json`, new TextEncoder().encode(JSON.stringify({
+    version: 1, model, latestBuildId: latest, retained: [latest, older].map(id => row(id, withMapData, model))
   })));
   return store;
 }
@@ -57,7 +62,7 @@ it('writes each retained build once and removes expired XC files', async () => {
   expect(files(store)).toEqual([other, xcFileKey('gfs', older), xcFileKey('gfs', latest)].sort());
 
   store.set(xcFileKey('gfs', gone), Uint8Array.of(0));
-  expect(await writeXcFile(store, 'gfs')).toEqual({ status: 'present', buildId: latest, deleted: 1 });
+  expect(await writeXcFile(store, 'gfs')).toEqual({ status: 'present', buildId: latest, deleted: 1, reads: 0, readBytes: 0, routeWeather: 'unsupported layout' });
   expect(buildXcFile).toHaveBeenCalledTimes(2);
 });
 
@@ -83,21 +88,50 @@ it('withholds the immutable XC file if configured airspace is incomplete', async
   }
 });
 
-function routeCopy() {
+function routeCopy(model = 'gfs') {
   vi.stubEnv('VITE_AIRSPACE', '');
-  const manifest = fixtureManifestV5({ buildId: latest, mapData });
+  const manifest = fixtureManifestV5({ model, buildId: latest, mapData });
   Object.assign(manifest.surfaces.find(s => s.kind === 'native')!.grid, { width: 8, height: 8 });
   const ref = { manifest, sha256: 'c'.repeat(64) };
   vi.mocked(readBuildManifest).mockResolvedValueOnce(ref).mockResolvedValueOnce(ref);
-  const prefix = routeWeatherPrefix('gfs', latest);
-  return { store: published(), index: routeWeatherKey(prefix), part: routeWeatherKey(prefix, 0) };
+  const prefix = routeWeatherPrefix(model, latest);
+  return { store: published(true, model), index: routeWeatherKey(prefix), part: routeWeatherKey(prefix, 0) };
 }
 
-it.each(['head', 'mkdtemp', 'append'])('publishes reach despite a route %s failure and retries only routes', async step => {
+it.each(MODEL_IDS)('publishes and backfills route weather for %s without repeating reach', async model => {
+  const { store, index, part } = routeCopy(model);
+  const stale = routeWeatherKey(routeWeatherPrefix(model, gone), 0);
+  store.set(stale, Uint8Array.of(1));
+  expect(await writeXcFile(store, model)).toMatchObject({ status: 'written', routeWeather: { objects: 2 }, deleted: 1 });
+  expect(store.bytes(stale)).toBeUndefined();
+  await store.delete([index, part]);
+  expect(await writeXcFile(store, model)).toMatchObject({ status: 'present', routeWeather: { objects: 2 } });
+  expect(store.bytes(index)).toBeDefined();
+  expect(store.bytes(part)).toBeDefined();
+  expect(buildXcFile).toHaveBeenCalledTimes(1);
+  expect(readXcLattice).toHaveBeenCalledTimes(1);
+});
+
+it('reports unsupported inputs and leaves reach available for a later backfill', async () => {
+  const { store, index } = routeCopy('icon-ch1');
+  vi.mocked(buildXcFile).mockImplementationOnce(async (...args) => {
+    await args[5]!(0, undefined);
+    return reach;
+  });
+  expect(await writeXcFile(store, 'icon-ch1')).toMatchObject({ status: 'written', routeWeather: 'unsupported inputs' });
+  expect(store.bytes(index)).toBeUndefined();
+  expect(await writeXcFile(store, 'icon-ch1')).toMatchObject({ status: 'present', routeWeather: { objects: 2 } });
+});
+
+it.each(['head', 'mkdtemp', 'append', 'read'])('publishes reach despite a route %s failure and retries only routes', async step => {
   const { store, index, part } = routeCopy(), error = new Error(step);
   if (step === 'head') store.headOverride = (key, result) => { if (key === index) throw error; return result; };
   if (step === 'mkdtemp') vi.mocked(mkdtemp).mockRejectedValueOnce(error);
   if (step === 'append') vi.mocked(writeFile).mockRejectedValueOnce(error);
+  if (step === 'read') vi.mocked(buildXcFile).mockImplementationOnce(async (...args) => {
+    await args[5]!(0, undefined, error);
+    return reach;
+  });
   await expect(writeXcFile(store, 'gfs')).rejects.toBe(error);
   expect(files(store)).toEqual([xcFileKey('gfs', latest)]);
   expect(store.bytes(part)).toBeUndefined();

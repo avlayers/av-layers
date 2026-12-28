@@ -15,7 +15,7 @@ export function tileRanges(bucket: R2Bucket, kind: 'launches' | 'xc', file: stri
   const range = (offset: number, length: number) => binaryRead(bucket, JSON.stringify([kind, file, offset, length]), async owner => {
     const object = await getR2Object(bucket, file, ctx, { range: { offset, length } });
     if (!object || !('body' in object)) return new Uint8Array(0);
-    return readObjectBytes(object, length, true, ctx, owner);
+    return readObjectBytes(object, length, 'up-to', ctx, owner);
   }, ctx, signal);
 
   // A withdrawn, rewritten or damaged file needs a fresh index on the next request.

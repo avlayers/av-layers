@@ -1,25 +1,34 @@
+import { gridSpacingM, type Grid } from './geometry.ts';
 import { renderedFrames, type ManifestV5 } from './publication.ts';
 import { hexSlice } from './reader-digest.ts';
 
 /**
- * GFS route inputs, before the window-dependent decisions in @av/xc. A part stores adjacent
- * 16×16 tiles in row order, all the hours of one tile first. Each record is one gzip member
+ * Route inputs before the window-dependent decisions in @av/xc. Each part stores tiles in row
+ * order. Each record is one gzip member
  * [hour][row][column][cell bytes], zero padded on the last row, column and time window.
  */
+export const ROUTE_STEP_M = 6000;
 export const ROUTE_CELL_BYTES = 40;
-export const ROUTE_TILE = 16;
-export const ROUTE_HOURS = 24;
-export const ROUTE_TILES_PER_PART = 32;
-export const ROUTE_RECORD_BYTES = ROUTE_HOURS * ROUTE_TILE ** 2 * ROUTE_CELL_BYTES;
+export const ROUTE_POOLED_BYTES = 80;
+const GLOBAL_TILE = 16;
 export const ROUTE_INDEX_LIMIT = 512 * 1024;
-const MAX_RECORD = 256 * 1024;
+export const ROUTE_RANGE_LIMIT = 512 * 1024;
+const MAX_PART = 32 * 1024 * 1024;
 const REF_BYTES = 4 + 32;
 interface Ref { readonly bytes: number; readonly sha256: string }
 
 /** A decoded window contains an impossible cell or incomplete frame. */
 export class InvalidRouteWeather extends Error {}
 
-export const routeWeatherModel = (model: string): boolean => model === 'gfs';
+/** Reach, suggestions and the archive must partition native cells identically, including partial edges. */
+export function routeGrid(grid: Grid, targetStepM = ROUTE_STEP_M) {
+  const stride = Math.max(1, Math.round(targetStepM / Math.max(500, gridSpacingM(grid))));
+  return {
+    stride, width: Math.max(2, Math.ceil(grid.width / stride)), height: Math.max(2, Math.ceil(grid.height / stride)),
+    cellBytes: stride === 1 ? ROUTE_CELL_BYTES : ROUTE_POOLED_BYTES
+  };
+}
+
 export const routeWeatherPrefix = (model: string, buildId: string): string => `route-weather/v1/${model}/${buildId}`;
 
 export const routeWeatherKey = (prefix: string, part?: number): string =>
@@ -27,11 +36,28 @@ export const routeWeatherKey = (prefix: string, part?: number): string =>
 
 export function routeWeatherLayout(m: ManifestV5) {
   const grid = m.surfaces.find(s => s.kind === 'native')?.grid;
-  if (!routeWeatherModel(m.model) || !grid || !m.surfaces.some(s => s.kind === 'fine') || grid.width > 1440 || grid.height > 721) return;
-  const windows = Math.ceil(renderedFrames(m).length / ROUTE_HOURS);
-  if (!windows || windows > 3) return;
-  const { width, height } = grid, columns = Math.ceil(width / ROUTE_TILE), rows = Math.ceil(height / ROUTE_TILE);
-  return { width, height, columns, rows, windows, parts: Math.ceil(columns * rows / ROUTE_TILES_PER_PART) };
+  if (!grid || !m.surfaces.some(s => s.kind === 'fine')) return;
+  const cells = routeGrid(grid), { width, height, stride, cellBytes } = cells;
+  if (width > 1440 || height > 721) return;
+  // Preserve the published global layout. Regional searches span more cells: use wider tiles
+  // with fewer hours so one selected window fits the existing scratch pool.
+  const global = grid.wrapLongitude && stride === 1;
+  const tile = global ? GLOBAL_TILE : 32, hours = global ? 24 : stride === 1 ? 6 : 4;
+  const windows = Math.ceil(renderedFrames(m).length / hours);
+  if (!windows || windows > 21) return;
+  const columns = Math.ceil(width / tile), rows = Math.ceil(height / tile);
+  const recordBytes = hours * tile * tile * cellBytes;
+  // Allow for gzip framing and incompressible data without padding each part to the joined range limit.
+  const maxRecord = global ? 256 * 1024 : recordBytes + 8192;
+  const tilesPerPart = global ? 32 : Math.floor(MAX_PART / (windows * maxRecord));
+  const parts = Math.ceil(columns * rows / tilesPerPart);
+  if ((columns * rows * windows + parts) * REF_BYTES > ROUTE_INDEX_LIMIT || tilesPerPart * windows * maxRecord > MAX_PART) return;
+  return { ...cells, spatial: !global, tile, hours, recordBytes, columns, rows, windows, parts, tilesPerPart, maxRecord };
+}
+
+/** Adjacent tiles share a range on regional grids. Existing global files group all hours of a tile. */
+export function routeRecordIndex(layout: { spatial: boolean; windows: number }, tileWithinPart: number, window: number, tilesInPart: number) {
+  return layout.spatial ? window * tilesInPart + tileWithinPart : tileWithinPart * layout.windows + window;
 }
 
 // Recreate the prefix from the admitted manifest. No dimensions, offsets or keys come from untrusted JSON.
@@ -41,7 +67,8 @@ function directory(m: ManifestV5, map: Ref) {
   const header = new TextEncoder().encode(JSON.stringify([
     'route-weather/v1', m.model, m.buildId, map.bytes, map.sha256, m.expiresAt,
     m.surfaces.map(s => [s.kind, s.gridHash, s.grid.width, s.grid.height]),
-    renderedFrames(m).map(f => [f.id, f.validTime])
+    renderedFrames(m).map(f => [f.id, f.validTime]),
+    ...(layout.spatial ? [['spatial', layout.stride, layout.cellBytes, layout.tile, layout.hours, layout.tilesPerPart]] : [])
   ]));
   const records = layout.rows * layout.columns * layout.windows;
   const length = header.length + (layout.parts + records) * REF_BYTES;
@@ -57,7 +84,7 @@ export function encodeRouteWeatherIndex(m: ManifestV5, map: Ref, parts: readonly
   out.set(expected.header);
   let at = expected.header.length;
   for (const ref of [...parts, ...records]) {
-    if (!/^[a-f0-9]{64}$/.test(ref.sha256) || !Number.isSafeInteger(ref.bytes) || ref.bytes <= 0 || ref.bytes > 32 * 1024 * 1024) {
+    if (!/^[a-f0-9]{64}$/.test(ref.sha256) || !Number.isSafeInteger(ref.bytes) || ref.bytes <= 0 || ref.bytes > MAX_PART) {
       throw new RangeError('Invalid route weather reference');
     }
     view.setUint32(at, ref.bytes, true);
@@ -69,18 +96,19 @@ export function encodeRouteWeatherIndex(m: ManifestV5, map: Ref, parts: readonly
 }
 
 export function parseRouteWeatherIndex(bytes: Uint8Array, m: ManifestV5, map: Ref) {
-  const { header, length, records, windows, parts, columns, rows } = directory(m, map);
+  const layout = directory(m, map);
+  const { header, length, records, windows, parts, columns, rows, tilesPerPart, maxRecord } = layout;
   if (bytes.length !== length || header.some((v, i) => bytes[i] !== v)) throw new Error('Wrong route weather index');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const position = (i: number) => header.length + i * REF_BYTES;
   const size = (i: number) => view.getUint32(position(i), true);
   const ref = (i: number) => ({ bytes: size(i), sha256: hexSlice(bytes, position(i) + 4, position(i) + REF_BYTES) });
-  const offsets = new Uint32Array(records), perPart = ROUTE_TILES_PER_PART * windows;
+  const offsets = new Uint32Array(records), perPart = tilesPerPart * windows;
   for (let part = 0; part < parts; part++) {
     let offset = 0;
     for (let i = part * perPart; i < Math.min(records, (part + 1) * perPart); i++) {
       const n = size(parts + i);
-      if (!n || n > MAX_RECORD) throw new RangeError('Invalid route weather record');
+      if (!n || n > maxRecord) throw new RangeError('Invalid route weather record');
       offsets[i] = offset;
       offset += n;
     }
@@ -90,7 +118,9 @@ export function parseRouteWeatherIndex(bytes: Uint8Array, m: ManifestV5, map: Re
     if (!Number.isInteger(tile) || tile < 0 || tile >= columns * rows || !Number.isInteger(window) || window < 0 || window >= windows) {
       throw new RangeError('Invalid route weather selection');
     }
-    const i = tile * windows + window, part = Math.floor(tile / ROUTE_TILES_PER_PART);
+    const part = Math.floor(tile / tilesPerPart);
+    const count = Math.min(tilesPerPart, columns * rows - part * tilesPerPart);
+    const i = part * perPart + routeRecordIndex(layout, tile % tilesPerPart, window, count);
     return { part, stored: ref(part), offset: offsets[i]!, ...ref(parts + i) };
   };
 }

@@ -20,7 +20,7 @@ import {
 import { cached, canonicalRequest, finish, taggedJson } from './http';
 import { fail } from './problem';
 import { readBoundedStream, reserveAllocation, ResourceLimitError, type WaitContext } from './resources';
-import { routeWeather } from './xc-weather';
+import { PrunedRouteWeather, routeWeather } from './xc-weather';
 import { estimateSeries } from './xc-series';
 import { windFrame, windSpans } from './wind-data';
 
@@ -37,11 +37,14 @@ async function loadWindowAirspace(rawUrl: string, tilesInWindow: ReturnType<type
   const base = rawUrl.replace(/\/+$/, '');
   const read = async (path: string, limit: number, sig: AbortSignal) => {
     const res = await fetch(`${base}/${path}`, { signal: sig });
-    if (res.status !== 200 || !res.body) {
+    // Content-Length describes the wire bytes. Only an unencoded body has the same decoded length.
+    const declared = res.headers.has('content-encoding') ? null : res.headers.get('content-length');
+    const size = declared === null ? limit : Number(declared);
+    if (res.status !== 200 || !res.body || !Number.isSafeInteger(size) || size <= 0 || size > limit) {
       void res.body?.cancel().catch(() => {});
       throw new Error('Missing airspace');
     }
-    return readBoundedStream(res.body, limit, undefined, { signal: sig });
+    return readBoundedStream(res.body, size, undefined, { signal: sig, exactLength: declared !== null, allowView: true });
   };
   let present = airIdxCache.get(base);
   if (!present) {
@@ -269,7 +272,7 @@ export async function serveRouteEstimate(
     let latticeRelease: (() => void) | undefined;
     try {
       let coverage: Promise<XcAirspaceIndex | undefined> | undefined;
-      const weather = buildMapDataXcLattice({
+      const build = (compact: boolean) => buildMapDataXcLattice({
         model: m.model,
         buildId: m.buildId,
         localSolarDate: date,
@@ -277,13 +280,13 @@ export async function serveRouteEstimate(
         fineGrid: fine.grid,
         frames: keyframes,
         provider,
-        readRouteWindow: blocks?.read,
+        readRouteWindow: compact ? blocks?.read : undefined,
         ...xcHazardInputs(m.descriptors),
         frameConcurrency: FRAME_CONCURRENCY,
         fieldConcurrency: FIELD_CONCURRENCY,
         window: { lat, lon, radiusM: WINDOW_RADIUS_M },
         onWindow(grid) {
-          if (!airspaceUrl) return;
+          if (!airspaceUrl || coverage) return;
           const tiles = airspaceTilesAround(lat, lon, WINDOW_RADIUS_M, grid);
           coverage = loadWindowAirspace(airspaceUrl, tiles, execSignal).catch(() => {
             execSignal.throwIfAborted();
@@ -292,8 +295,15 @@ export async function serveRouteEstimate(
             return undefined;
           }).finally(() => { if (metrics) metrics.airspaceMs = performance.now() - miss; });
         },
-        onAllocateBytes: bytes => { latticeRelease = reserveAllocation(Math.max(4096, bytes * 2)); },
+        onAllocateBytes: bytes => { latticeRelease ??= reserveAllocation(Math.max(4096, bytes * 2)); },
         signal: execSignal
+      });
+      const weather = build(true).catch(error => {
+        if (!(error instanceof PrunedRouteWeather)) throw error;
+        // A later window disappeared. Rebuild from the first hour so no partial crests survive.
+        execSignal.throwIfAborted();
+        blocks?.release();
+        return build(false);
       }).finally(() => {
         blocks?.release();
         series?.release();

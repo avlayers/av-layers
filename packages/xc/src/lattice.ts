@@ -1,6 +1,6 @@
 /**
  * Space-time `XcLattice` construction from `map-data` pyramids and shared single-cell meteorological evaluation.
- * Whole-domain reach and regional suggestions share a reducer. The archived GFS copy stores inputs to it.
+ * Whole-domain reach and regional suggestions share a reducer. The archived copy stores inputs to it.
  */
 import {
   distanceM, gridSpacingM, lonNear, METRES_PER_DEGREE, prepareGridGeometry, type Grid
@@ -10,7 +10,7 @@ import {
   SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED
 } from '@av/contracts/layers';
 import type { ManifestV5 } from '@av/contracts/publication';
-import { InvalidRouteWeather, ROUTE_CELL_BYTES, routeWeatherModel } from '@av/contracts/route-weather';
+import { InvalidRouteWeather, ROUTE_STEP_M, routeGrid } from '@av/contracts/route-weather';
 import { cappedPeakNetClimbMps, cloudBaseM, pilotCeiling } from '@av/contracts/units';
 import {
   CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_LAND_MIN_M, CLOUD_SPREADS,
@@ -29,7 +29,10 @@ import {
 } from '@av/soaring';
 import { solarPosition } from '@av/solar';
 import type { XcAirspaceIndex } from './airspace.ts';
-import { routeInputs, routeTerrain, writeRouteCell, ROUTE_FIELDS, type Lift, type RouteField, type RouteScalar, type Wind } from './route-inputs.ts';
+import {
+  EMPTY_SAMPLE, routeInputs, routeTerrain, writeHazards, writeNativeScalar, writePooledScalars, writeRouteCell, ROUTE_FIELDS,
+  type FootprintSample, type Lift, type PooledScalar, type RouteField, type RouteScalar, type Wind
+} from './route-inputs.ts';
 import type { XcFrameMeta } from './solar-day.ts';
 
 /** Matches `LOW_CLEARANCE_M` in `@av/client/route/reading`. */
@@ -43,7 +46,6 @@ export const XC_SEVERE_ROUTE = 1;
 export const XC_SEVERE_STORM = 2;
 /** `WIND_HEIGHTS[3] = 500 m AGL` (`mode 4` in `overview-{stride}`): mid-BL & valley-glide transport wind. */
 const WIND_500M_AGL_MODE = 4;
-const DEFAULT_TARGET_STEP_M = 6000;
 const RAD = Math.PI / 180;
 
 export interface GridMetricBasis {
@@ -354,8 +356,8 @@ interface BuildMapDataXcLatticeOptions {
   /** Called synchronously after projection, before any weather read, to overlap airspace I/O. */
   readonly onWindow?: (grid: Pick<XcLattice, 'lats' | 'lons'>) => void;
   readonly capture?: ReturnType<typeof captureRouteFrames>;
-  /** Verified frame slices in selection order. The native columns can wrap at the antimeridian. */
-  readonly readRouteWindow?: (xs: Int32Array, ys: Int32Array) => Promise<readonly Uint8Array[] | undefined>;
+  /** Read each selected frame once in order. XC columns may wrap at the antimeridian. */
+  readonly readRouteWindow?: (xs: Int32Array, ys: Int32Array) => Promise<((frame: number) => Promise<Uint8Array>) | undefined>;
   readonly onAllocateBytes?: (bytes: number) => (() => void) | void;
   readonly signal?: AbortSignal;
 }
@@ -459,39 +461,54 @@ const terrainField = (frame: WindFrame) => frame.fields?.find(fd => fd.layer ===
 interface NativeInputs {
   readonly frame: WindFrame;
   readonly fields: ReadonlyMap<RouteField, FieldDecodedLevel>;
+  readonly interior?: ReadonlyMap<RouteField, FieldDecodedLevel>;
+  readonly failure?: Error;
+  edge(c: number, r: number): boolean;
   wind(cell: number, mode: number, nx: number, ny: number): Wind;
 }
 
 /**
- * Stage complete native frames in forecast order. Every frame may start a route window, so terrain and the
+ * Stage complete XC frames in forecast order. Every frame may start a route window, so terrain and the
  * selected wind, lift and scalar strides must agree. Undefined withdraws the entire copy on the first mismatch.
  */
-export function captureRouteFrames(save: (index: number, bytes: Uint8Array | undefined) => Promise<void>) {
+export function captureRouteFrames(save: (index: number, bytes: Uint8Array | undefined, error?: unknown) => Promise<void>) {
   let supported = true, layout: string | undefined, template: Uint8Array | undefined;
-  const withdraw = (index: number) => {
+  const withdraw = (index: number, failure?: Error) => {
     supported = false;
-    return { write: undefined, save: () => save(index, undefined) };
+    return { write: undefined, pooled: undefined, save: () => save(index, undefined, failure) };
   };
-  return (index: number, columns: number, rows: number, terrain?: FieldDecodedLevel | RouteScalar, inputs?: NativeInputs) => {
+  return (
+    index: number, columns: number, cellBytes: number, ground: Float32Array, crest: Float32Array,
+    terrain?: FieldDecodedLevel, inputs?: NativeInputs
+  ) => {
     if (!supported) return;
-    if (!inputs || !terrain || 'code' in terrain || terrain.stride !== 1
+    if (inputs?.failure) return withdraw(index, inputs.failure);
+    if (!inputs || !terrain || terrain.stride !== 1
       || terrain.scale !== OVERVIEW_TERRAIN_ENCODING.scale || terrain.offset !== OVERVIEW_TERRAIN_ENCODING.offset) return withdraw(index);
-    const { frame, fields, wind } = inputs;
+    const { frame, fields, wind, interior, edge } = inputs;
     const key = JSON.stringify([terrainField(frame), frame.lift.map(l => l.stride), frame.overview?.map(l => l.stride)]);
     layout ??= key;
     if (layout !== key || !frame.overview?.length || !ROUTE_FIELDS.every(layer => {
       const reader = fields.get(layer), enc = FIELD_ENCODINGS[layer]!;
-      return reader?.stride === 1 && reader.scale === enc.scale && reader.offset === enc.offset;
+      return reader && (interior || reader.stride === 1) && reader.scale === enc.scale && reader.offset === enc.offset;
     })) return withdraw(index);
-    template ??= routeTerrain(columns * rows, cell => fieldCode(terrain, cell % columns, Math.floor(cell / columns)));
+    template ??= routeTerrain(cellBytes, ground, crest, cell => fieldCode(terrain, cell % columns, Math.floor(cell / columns)));
     const bytes = template.slice(), output = new DataView(bytes.buffer);
     const scalars = ROUTE_FIELDS.map(layer => fields.get(layer)!);
-    const codes = new Array<number>(scalars.length);
     return {
-      write(cell: number, lift: Lift, nx: number, ny: number) {
-        for (let i = 0; i < scalars.length; i++) codes[i] = fieldCode(scalars[i]!, nx, ny);
-        writeRouteCell(output, cell, lift, wind(cell, WIND_500M_AGL_MODE, nx, ny), wind(cell, WIND_LIFT_MODE, nx, ny), codes);
+      write(cell: number, lift: Lift, nx: number, ny: number, c: number, r: number) {
+        if (!interior) {
+          for (let i = 0; i < scalars.length; i++) writeNativeScalar(output, cell, i, fieldCode(scalars[i]!, nx, ny));
+        }
+        writeRouteCell(output, cell, lift, wind(cell, WIND_500M_AGL_MODE, nx, ny), wind(cell, WIND_LIFT_MODE, nx, ny),
+          cellBytes, !!interior && edge(c, r));
       },
+      pooled: interior && ((cell: number, lcl: FootprintSample, star: FootprintSample, gust: FootprintSample,
+        thermal: FootprintSample, precip: FootprintSample, cape: FootprintSample, sample: (field: FieldDecodedLevel) => FootprintSample) => {
+        writePooledScalars(output, cell, thermal, precip, cape);
+        writeHazards(output, cell, true, lcl, star, gust);
+        writeHazards(output, cell, false, sample(interior.get('surface-lcl-msl')!), sample(interior.get('star-rating')!), sample(interior.get('wind-gust-10m')!));
+      }),
       save: () => save(index, bytes)
     };
   };
@@ -523,25 +540,10 @@ function decodeField(f: FieldDecodedLevel | RouteScalar, code: number): [number 
   return [((code & 0xffff) - f.offset) / f.scale, flags];
 }
 
-interface FootprintSample {
-  readonly val: number | null;
-  readonly max: number | null;
-  readonly crest: number | null;
-  readonly min: number | null;
-  readonly st: number;
-  readonly cFl: number;
-  readonly orFl: number;
-  readonly tier: number;
-  readonly haz15: number;
-  readonly storm: number;
-  readonly noLift: boolean;
-}
-
 /** Pools a scalar field across native footprint `[nx0..nx1] x [ny0..ny1]`, retaining valid extrema, enum maxima, and missing status. */
-function poolFootprint(f: FieldDecodedLevel | RouteScalar | undefined, cell: number, nx0: number, nx1: number, ny0: number, ny1: number, cx: number, cy: number): FootprintSample {
-  if (!f) {
-    return { val: null, max: null, crest: null, min: null, st: STATUS_OUTSIDE, cFl: STATUS_OUTSIDE, orFl: 0, tier: 0, haz15: 0, storm: 0, noLift: false };
-  }
+function poolFootprint(f: FieldDecodedLevel | RouteScalar | PooledScalar | undefined, cell: number, nx0: number, nx1: number, ny0: number, ny1: number, cx: number, cy: number): FootprintSample {
+  if (!f) return EMPTY_SAMPLE;
+  if ('sample' in f) return f.sample(cell);
   const [cVal, cFl] = decodeField(f, 'code' in f ? f.code(cell)
     : fieldCode(f, clampIdx(Math.floor(cx / f.stride), f.width - 1), clampIdx(Math.floor(cy / f.stride), f.height - 1)));
   const cSt = cFl & STATUS_MASK;
@@ -593,12 +595,10 @@ function poolFootprint(f: FieldDecodedLevel | RouteScalar | undefined, cell: num
 export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions): Promise<XcLattice> {
   const { model = 'synthetic', buildId = 'build', localSolarDate = '1970-01-01', nativeGrid, fineGrid, frames, provider, signal } = opts;
   const F = frames.length;
-  const targetStepM = opts.targetStepM ?? DEFAULT_TARGET_STEP_M;
+  const targetStepM = opts.targetStepM ?? ROUTE_STEP_M;
   const nativeStepM = Math.max(500, gridSpacingM(nativeGrid));
   const fineStepM = Math.max(200, gridSpacingM(fineGrid));
-  const xcStride = Math.max(1, Math.round(targetStepM / nativeStepM));
-  const totalCols = Math.max(2, Math.ceil(nativeGrid.width / xcStride));
-  const totalRows = Math.max(2, Math.ceil(nativeGrid.height / xcStride));
+  const { stride: xcStride, width: totalCols, height: totalRows, cellBytes } = routeGrid(nativeGrid, targetStepM);
   const natGeom = prepareGridGeometry(nativeGrid);
   const fineK = fineGrid.width / nativeGrid.width;
   const fineKy = fineGrid.height / nativeGrid.height;
@@ -732,23 +732,26 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
       }
     }
 
-    // At native spacing both the edge and interior field choices are stride one.
-    const nativeRoute = routeWeatherModel(model) && nativeStepM >= targetStepM && targetStepM === DEFAULT_TARGET_STEP_M;
-    const slices = nativeRoute && opts.window ? await opts.readRouteWindow?.(colNx0, rowNy0) : undefined;
-    if (slices && (slices.length !== F || slices.some(bytes => bytes.length !== cells * ROUTE_CELL_BYTES))) {
-      throw new InvalidRouteWeather('Incomplete route weather window');
-    }
-    const compact = slices?.map(routeInputs);
-    const firstFrame = compact ? undefined : await provider.readFrame(frames[0]!.id, signal);
+    const wholeDomain = !opts.window;
+    const capture = wholeDomain && targetStepM === ROUTE_STEP_M ? opts.capture : undefined;
+    const read = !wholeDomain && targetStepM === ROUTE_STEP_M ? await opts.readRouteWindow?.(
+      colNx0.map(x => Math.floor(x / xcStride)), rowNy0.map(y => Math.floor(y / xcStride))
+    ) : undefined;
+    const decode = async (frame: number) => {
+      const bytes = await read!(frame);
+      if (bytes.length !== cells * cellBytes) throw new InvalidRouteWeather('Incomplete route weather window');
+      return routeInputs(bytes, cellBytes);
+    };
+    let initial = read ? await decode(0) : undefined;
+    const firstFrame = read ? undefined : await provider.readFrame(frames[0]!.id, signal);
     const targetLiftStride = firstFrame
       ? chooseStride(firstFrame.lift.map(l => l.stride), fineStepM, Math.min(targetStepM, Math.max(1500, fineStepM * 2))) : 0;
     const overviewStrides = (firstFrame?.overview ?? []).map(o => o.stride);
     const targetWindStride = overviewStrides.length ? chooseStride(overviewStrides, nativeStepM, targetStepM) : 0;
-    const wholeDomain = !opts.window;
     const mergeGap = wholeDomain ? WIND_INDEX_ENTRIES : 2;
     const maxSpan = wholeDomain ? WIND_INDEX_ENTRIES : WIND_SPAN_MAX_TILES;
     const fieldConc = opts.fieldConcurrency ?? (wholeDomain ? 3 : 2);
-    const requireCape = !!compact || Boolean(opts.expectCape) || (firstFrame?.fields ?? []).some(fd => fd.layer === 'cape-jkg');
+    const requireCape = !!read || Boolean(opts.expectCape) || (firstFrame?.fields ?? []).some(fd => fd.layer === 'cape-jkg');
     const gustLimitKmh = opts.gustHazardKmh ?? STAR_RATING_PARAMETERS.gustHazardKmh;
 
     const loadFieldLevel = async (
@@ -789,14 +792,14 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
     const frame0LiftGroundM = new Float32Array(cells).fill(NaN);
     const lclLandHint = new Uint8Array(cells);
     const terrFd = firstFrame && terrainField(firstFrame);
-    const staticTerr = compact ? compact[0]!.terrain
-      : firstFrame && terrFd ? await loadFieldLevel(firstFrame, terrFd, true, signal) : undefined;
-    if (staticTerr) {
+    const staticTerr = firstFrame && terrFd ? await loadFieldLevel(firstFrame, terrFd, true, signal) : undefined;
+    const terrain = initial?.terrain ?? staticTerr;
+    if (terrain) {
       for (let r = 0; r < rows; r++) {
         const ny0 = rowNy0[r]!, ny1 = rowNy1[r]!, ny = rowNy[r]!;
         for (let c = 0; c < columns; c++) {
           const cell = r * columns + c;
-          const ts = poolFootprint(staticTerr, cell, colNx0[c]!, colNx1[c]!, ny0, ny1, colNx[c]!, ny);
+          const ts = poolFootprint(terrain, cell, colNx0[c]!, colNx1[c]!, ny0, ny1, colNx[c]!, ny);
           if (ts.st === STATUS_VALID && ts.val !== null) {
             staticGroundM[cell] = ts.val;
             groundM[cell] = ts.val;
@@ -898,18 +901,30 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
       const activeFields = (frame.fields ?? []).filter((fd): fd is NonNullable<WindFrame['fields']>[number] & { layer: RouteField } =>
         (ROUTE_FIELDS as readonly string[]).includes(fd.layer)
       );
-      let atEdge = false;
-      for (let ly = 0; ly < rows && !atEdge; ly++) {
-        for (let lx = 0; lx < columns; lx++) {
-          if (getLiftCell(cellLx0[lx]!, cellLy0[ly]!)[2] === STATUS_OUTSIDE || getLiftCell(cellLx1[lx]!, cellLy1[ly]!)[2] === STATUS_OUTSIDE) {
-            atEdge = true; break;
-          }
-        }
+      const edge = (c: number, r: number) => getLiftCell(cellLx0[c]!, cellLy0[r]!)[2] === STATUS_OUTSIDE
+        || getLiftCell(cellLx1[c]!, cellLy1[r]!)[2] === STATUS_OUTSIDE;
+      let atEdge = wholeDomain;
+      for (let r = 0; r < rows && !atEdge; r++) {
+        for (let c = 0; c < columns; c++) if (edge(c, r)) { atEdge = true; break; }
       }
       await runBounded(activeFields, fieldConc, frameSig, async (fd, fSig) => {
-        const force1 = fd.layer === 'precip-rate' || ((wholeDomain || atEdge) && EDGE_SENSITIVE_HAZARD_FIELDS.has(fd.layer));
+        const force1 = fd.layer === 'precip-rate' || (atEdge && EDGE_SENSITIVE_HAZARD_FIELDS.has(fd.layer));
         fieldReaders.set(fd.layer, await loadFieldLevel(frame, fd, force1, fSig));
       });
+
+      // Reach uses native hazard inputs. Only the optional archive needs the additional interior levels.
+      const interior = capture && xcStride > 1 ? new Map<RouteField, FieldDecodedLevel>() : undefined;
+      let failure: Error | undefined;
+      if (interior) {
+        try {
+          await runBounded(activeFields.filter(fd => EDGE_SENSITIVE_HAZARD_FIELDS.has(fd.layer)), fieldConc, frameSig, async (fd, fSig) => {
+            interior.set(fd.layer, await loadFieldLevel(frame, fd, false, fSig));
+          });
+        } catch (error) {
+          frameSig.throwIfAborted();
+          failure = error instanceof Error ? error : new Error('Failed to read route weather', { cause: error });
+        }
+      }
 
       const wCols = windLay ? Math.ceil(windLay.width / WIND_OVERVIEW_TILE_SIZE) : 0;
       const readWindMode = (mode: number, wTile: number, wCell: number): [number, number, number] => {
@@ -951,16 +966,16 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
         const index = (wy % WIND_OVERVIEW_TILE_SIZE) * WIND_OVERVIEW_TILE_SIZE + (wx % WIND_OVERVIEW_TILE_SIZE);
         return readWindMode(mode, tile, index);
       };
-      return { frame, fields: fieldReaders, lift, wind };
+      return { frame, fields: fieldReaders, lift, wind, interior, failure, edge };
     };
 
     const readFrame = async (fr: XcFrameMeta, f: number, frameSig: AbortSignal, previous: Promise<void>) => {
-      const inputs = compact ? compact[f]! : await mapInputs(fr, f, frameSig);
+      const inputs = read ? initial ?? await decode(f) : await mapInputs(fr, f, frameSig);
+      initial = undefined;
       // Overlap I/O, then fold crests in forecast order. A faster later frame must never alter this hour's low-cloud test.
       await previous;
       frameSig.throwIfAborted();
-      const archive = opts.capture?.(f, columns, rows, staticTerr,
-        nativeRoute && wholeDomain && inputs && 'frame' in inputs ? inputs : undefined);
+      const archive = capture?.(f, columns, cellBytes, staticGroundM, crestM, staticTerr, inputs && 'frame' in inputs ? inputs : undefined);
       if (!inputs) return archive?.save();
       const { fields } = inputs;
       const wStarReader = fields.get('thermal-velocity');
@@ -983,7 +998,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
           if (f === 0 && isKnown(cLiftSt)) frame0LiftGroundM[cell] = mslVal - cAgl;
           const aglVal = cLiftSt === STATUS_VALID ? cAgl : 0;
           const mslStatus = missing ? STATUS_UNAVAILABLE : cLiftSt;
-          archive?.write?.(cell, lift, nx, ny);
+          archive?.write?.(cell, lift, nx, ny, c, r);
           if (maxFineGround > crestM[cell]!) crestM[cell] = maxFineGround;
           const cellCrest = Number.isFinite(crestM[cell]!) ? crestM[cell]! : (Number.isFinite(staticGroundM[cell]!) ? staticGroundM[cell]! : 0);
 
@@ -991,6 +1006,9 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
           const star = poolFootprint(starReader, cell, nx0, nx1, ny0, ny1, nx, ny);
           const precip = poolFootprint(precipReader, cell, nx0, nx1, ny0, ny1, nx, ny);
           const gust = poolFootprint(gustReader, cell, nx0, nx1, ny0, ny1, nx, ny);
+          const wStar = poolFootprint(wStarReader, cell, nx0, nx1, ny0, ny1, nx, ny);
+          const cape = requireCape ? poolFootprint(capeReader, cell, nx0, nx1, ny0, ny1, nx, ny) : null;
+          archive?.pooled?.(cell, lcl, star, gust, wStar, precip, cape!, field => poolFootprint(field, cell, nx0, nx1, ny0, ny1, nx, ny));
 
           if (f === 0 && isKnown(lcl.cFl & STATUS_MASK) && (lcl.cFl & CLOUD_LAND) !== 0) lclLandHint[cell] = 1;
 
@@ -1028,8 +1046,6 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
             windOk = true;
           }
 
-          const wStar = poolFootprint(wStarReader, cell, nx0, nx1, ny0, ny1, nx, ny);
-          const cape = requireCape ? poolFootprint(capeReader, cell, nx0, nx1, ny0, ny1, nx, ny) : null;
           const cloudSup = lcl.tier === CLOUD_SPREADS ? SUPPORT_OVERDEVELOPED : lcl.tier === CLOUD_CUMULUS ? SUPPORT_CUMULUS : 0;
           const wSup = (wStar.orFl & (SUPPORT_CUMULUS | SUPPORT_OVERDEVELOPED)) | cloudSup;
 
@@ -1096,7 +1112,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
       if (archive) await archive.save();
     };
     let previous = Promise.resolve();
-    await runBounded(frames.map((fr, f) => ({ fr, f })), opts.frameConcurrency ?? 4, signal, ({ fr, f }, frameSig) => {
+    await runBounded(frames.map((fr, f) => ({ fr, f })), read ? 1 : opts.frameConcurrency ?? 4, signal, ({ fr, f }, frameSig) => {
       previous = readFrame(fr, f, frameSig, previous);
       return previous;
     });

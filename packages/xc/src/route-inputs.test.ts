@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
-import { ROUTE_CELL_BYTES } from '@av/contracts/route-weather';
+import { gridToGeographic, type Grid } from '@av/contracts/geometry';
+import { ROUTE_CELL_BYTES, routeGrid } from '@av/contracts/route-weather';
 import {
-  CLOUD_HILLS, encodeLift, encodeOverviewMode, FIELD_ENCODINGS, FIELD_TILE_SIZE, LIFT_OVERVIEW_TILE_SIZE,
+  CLOUD_HILLS, encodeLift, encodeOverviewMode, FIELD_ENCODINGS, FIELD_TILE_SIZE, fieldLayout, LIFT_OVERVIEW_TILE_SIZE,
   OVERVIEW_TERRAIN_ENCODING, OVERVIEW_TERRAIN_FIELD, toBytePlanes, WIND_LIFT_MODE, WIND_OVERVIEW_CELLS, windOverviewLayout
 } from '@av/contracts/wind-data';
 import { buildMapDataXcLattice, captureRouteFrames, type MapDataChunkProvider, type XcLattice } from './lattice.ts';
@@ -79,8 +80,34 @@ function source(change?: 'terrain' | 'scale' | 'wind' | 'cape'): MapDataChunkPro
   };
 }
 
-function data(lattice: XcLattice) {
-  return { ...lattice, projectToLattice: lattice.projectToLattice!(window.lat, window.lon) };
+function data(lattice: XcLattice, origin = window) {
+  return { ...lattice, projectToLattice: lattice.projectToLattice!(origin.lat, origin.lon) };
+}
+
+const unread: MapDataChunkProvider = {
+  readFrame() { throw new Error('unexpected descriptor read'); },
+  readSpans() { throw new Error('unexpected map read'); }
+};
+
+function select(encoded: readonly Uint8Array[], grid: Grid, from = 0) {
+  const { width, cellBytes } = routeGrid(grid);
+  return async (xs: Int32Array, ys: Int32Array) => {
+    if (grid.wrapLongitude) expect(xs[0]!).toBeGreaterThan(xs.at(-1)!);
+    let next = 0;
+    // A one-frame backing store catches retained references when a later group overwrites the first hour.
+    const out = new Uint8Array(xs.length * ys.length * cellBytes);
+    return async (frame: number) => {
+      expect(frame).toBe(next++);
+      const bytes = encoded[from + frame]!;
+      let offset = 0;
+      for (const y of ys) for (const x of xs) {
+        const start = (y * width + x) * cellBytes;
+        out.set(bytes.subarray(start, start + cellBytes), offset);
+        offset += cellBytes;
+      }
+      return out;
+    };
+  };
 }
 
 it('replays wrapped native inputs through the same window, selected-hour crest and hazard decisions', async () => {
@@ -91,28 +118,10 @@ it('replays wrapped native inputs through the same window, selected-hour crest a
   });
   await buildMapDataXcLattice({ ...common, provider: source(), capture });
   expect(encoded).toHaveLength(3);
-  const unread: MapDataChunkProvider = {
-    readFrame() { throw new Error('unexpected descriptor read'); },
-    readSpans() { throw new Error('unexpected map read'); }
-  };
   for (const from of [0, 1]) {
     const selection = { ...common, frames: frames.slice(from), window };
     const raw = await buildMapDataXcLattice({ ...selection, provider: source() });
-    const copy = await buildMapDataXcLattice({
-      ...selection, provider: unread, async readRouteWindow(xs, ys) {
-        expect(xs[0]!).toBeGreaterThan(xs.at(-1)!);
-        return encoded.slice(from).map(bytes => {
-          const out = new Uint8Array(xs.length * ys.length * ROUTE_CELL_BYTES);
-          let offset = 0;
-          for (const y of ys) for (const x of xs) {
-            const start = (y * nativeGrid.width + x) * ROUTE_CELL_BYTES;
-            out.set(bytes.subarray(start, start + ROUTE_CELL_BYTES), offset);
-            offset += ROUTE_CELL_BYTES;
-          }
-          return out;
-        });
-      }
-    });
+    const copy = await buildMapDataXcLattice({ ...selection, provider: unread, readRouteWindow: select(encoded, nativeGrid, from) });
     const center = Math.floor(copy.covered.length / 2);
     expect(copy.crestM[center]).toBe(from === 0 ? 1600 : 600);
     expect(copy.hazard[center]).toBe(from === 0 ? 1 : 0);
@@ -123,7 +132,7 @@ it('replays wrapped native inputs through the same window, selected-hour crest a
     expect(suggestXcRoutes(copy, window)).toEqual(suggestXcRoutes(raw, window));
   }
   await expect(buildMapDataXcLattice({
-    ...common, window, provider: unread, async readRouteWindow() { return encoded; }
+    ...common, window, provider: unread, async readRouteWindow() { return async () => encoded[0]!; }
   })).rejects.toThrow('Incomplete route weather window');
 });
 
@@ -131,7 +140,8 @@ it('rejects invalid compact wind or lost crest data', () => {
   const bytes = new Uint8Array(ROUTE_CELL_BYTES), view = new DataView(bytes.buffer);
   bytes[0] = 128;
   view.setFloat32(5, NaN, true);
-  bytes[39] = 255;
+  view.setInt16(35, -1, true);
+  bytes[39] = STATUS_UNAVAILABLE;
   const inputs = routeInputs(bytes);
   expect(() => inputs.lift(0)).toThrow('Bad route lift');
   expect(() => inputs.wind(0, WIND_LIFT_MODE)).toThrow('Bad route wind');
@@ -142,4 +152,99 @@ it.each(['terrain', 'scale', 'wind', 'cape'] as const)('withdraws the whole copy
   const capture = captureRouteFrames(async (_, bytes) => { framesWritten.push(!!bytes); });
   await buildMapDataXcLattice({ ...common, provider: source(change), capture });
   expect(framesWritten).toEqual([true, false]);
+});
+
+const projected: Grid[] = [
+  { kind: 'lambert-conformal', width: 103, height: 55, earthRadiusM: 6370000, centralMeridianDeg: -78.5,
+    latitudeOfOriginDeg: 38.7, standardParallel1Deg: 37.5, standardParallel2Deg: 39.5,
+    x0M: -77500, y0M: -56500, dxM: 1000, dyM: 1000, wrapLongitude: false },
+  { kind: 'rotated-latlon', width: 35, height: 19, earthRadiusM: 6371229, lon0: -14.82, lat0: -12.3,
+    dx: 0.0225, dy: 0.0225, southPoleLatDeg: -36.08852, southPoleLonDeg: -114.694858, wrapLongitude: false },
+  { ...nativeGrid, width: 86, height: 46, lon0: 6, lat0: 45, dx: 0.01, dy: -0.01, wrapLongitude: false }
+];
+
+function regional(grid: Grid, failInterior = false): MapDataChunkProvider {
+  const base = source(), { stride } = routeGrid(grid);
+  return {
+    async readFrame(id) {
+      const frame = await base.readFrame(id);
+      return { ...frame, fields: frame.fields!.map(fd => ({ ...fd, levels: [{ stride: 1 }, { stride: 2 }, { stride: 4 }] })) };
+    },
+    async readSpans(frame, kind, shards, size, spans, signal) {
+      if (kind.startsWith('overview-')) return base.readSpans(frame, kind, shards, size, spans, signal);
+      const map = new Map<number, Uint8Array>();
+      for (const { start, count } of spans) for (let id = start; id < start + count; id++) {
+        const bytes = new Uint8Array(size), view = new DataView(bytes.buffer);
+        if (kind === 'lift-2') {
+          for (let i = 0; i < LIFT_OVERVIEW_TILE_SIZE ** 2; i++) {
+            const x = id % Math.ceil(grid.width / LIFT_OVERVIEW_TILE_SIZE) * LIFT_OVERVIEW_TILE_SIZE + i % LIFT_OVERVIEW_TILE_SIZE;
+            // Frame zero is empty in the western window. In frame one, a corner alone lies outside coverage.
+            const outside = frame.frame === '0' && x < 10 * stride || frame.frame === '1' && x === 4 * stride;
+            view.setUint16(i * 6, encodeLift(2700), true);
+            view.setUint16(i * 6 + 2, encodeLift(x % 3 === 0 ? 1900 : 2100), true);
+            view.setUint8(i * 6 + 4, outside ? STATUS_OUTSIDE : STATUS_VALID);
+          }
+          map.set(id, toBytePlanes(bytes, 6));
+        } else {
+          const fd = frame.fields!.find(f => kind === 'field-' + f.layer)!;
+          const coarse = id >= fieldLayout(grid, 1).total;
+          if (failInterior && coarse && fd.layer === 'wind-gust-10m') throw new Error('missing interior gusts');
+          for (let i = 0; i < FIELD_TILE_SIZE ** 2; i++) {
+            const x = i % FIELD_TILE_SIZE;
+            let value = values[fd.layer as keyof typeof values], status = STATUS_VALID;
+            if (fd.layer === 'wind-gust-10m' && !coarse) value = 20.25;
+            if (fd.layer === 'thermal-velocity' || fd.layer === 'surface-lcl-msl') {
+              if (x % 5 === 0) status = STATUS_OUTSIDE;
+              value += x * (fd.layer === 'thermal-velocity' ? 0.01 : 1);
+            }
+            if (fd.layer === 'cape-jkg' && x === 1) status = STATUS_UNAVAILABLE;
+            if (fd.layer === OVERVIEW_TERRAIN_FIELD) value += x;
+            view.setUint16(i * 3, Math.round(value * fd.scale) + fd.offset, true);
+            view.setUint8(i * 3 + 2, status);
+          }
+          map.set(id, toBytePlanes(bytes, 3));
+        }
+      }
+      return map;
+    }
+  };
+}
+
+it.each(projected)('preserves selected-frame edge hazards and partial footprints on $kind', async grid => {
+  const { stride, width, height, cellBytes } = routeGrid(grid);
+  const localFrames = frames.map((fr, i) => {
+    const validMs = Date.UTC(2026, 2, 20, grid.kind === 'regular-latlon' ? 11 + i : 16 + i);
+    return { ...fr, validMs, validTime: new Date(validMs).toISOString() };
+  });
+  const params = { ...common, nativeGrid: grid, fineGrid: { ...grid, width: 2 * grid.width, height: 2 * grid.height }, frames: localFrames };
+  const encoded: Uint8Array[] = [];
+  const capture = captureRouteFrames(async (_, bytes) => {
+    expect(bytes?.length).toBe(width * height * cellBytes);
+    encoded.push(bytes!);
+  });
+  const rawReach = await buildMapDataXcLattice({ ...params, provider: regional(grid) });
+  const captured = await buildMapDataXcLattice({ ...params, provider: regional(grid), capture });
+  expect(data(captured)).toEqual(data(rawReach));
+  for (const c of [5, 13]) for (const from of [0, 1]) {
+    const origin = { ...gridToGeographic(grid, c * stride + (stride - 1) / 2, 4 * stride)!, radiusM: 5000 };
+    const selection = { ...params, window: origin, frames: localFrames.slice(from) };
+    const raw = await buildMapDataXcLattice({ ...selection, provider: regional(grid) });
+    const copy = await buildMapDataXcLattice({ ...selection, provider: unread, readRouteWindow: select(encoded, grid, from) });
+    expect(data(copy, origin)).toEqual(data(raw, origin));
+    expect(suggestXcRoutes(copy, origin)).toEqual(suggestXcRoutes(raw, origin));
+    const cells = copy.covered.length, center = Math.floor(cells / 2);
+    if (!from && c === 5) expect(copy.hazard.slice(0, cells).some(Boolean)).toBe(false);
+    expect(copy.hazard[(1 - from) * cells + center]).toBe(c === 5 ? 1 : 0);
+    expect(copy.hazard[(2 - from) * cells + center]).toBe(0);
+  }
+});
+
+it('withdraws the optional copy on a failed interior read and completes the native reach solve', async () => {
+  const grid = projected[0]!, params = { ...common, nativeGrid: grid, fineGrid: grid };
+  const failures: unknown[] = [];
+  const reach = await buildMapDataXcLattice({ ...params, provider: regional(grid, true),
+    capture: captureRouteFrames(async (_, bytes, error) => { expect(bytes).toBeUndefined(); failures.push(error); })
+  });
+  expect(failures).toEqual([new Error('missing interior gusts')]);
+  expect(data(reach)).toEqual(data(await buildMapDataXcLattice({ ...params, provider: regional(grid) })));
 });

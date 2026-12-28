@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ModelId } from '@av/contracts';
-import { routeWeatherModel } from '@av/contracts/route-weather';
 import { xcFileKey } from '@av/contracts/xc-file';
 import { AIRSPACE_TILE_ZOOM, airspaceTileKeys, createXcAirspaceIndex, decodeAirspaceMvtTile, type DecodedAirspaceTile, type XcAirspaceIndex } from '../packages/xc/src/index.js';
 import { readBuildManifest, type BuildStore } from '../apps/archive/src/build-reader.js';
@@ -24,7 +23,7 @@ interface XcFileOutcome {
   reads?: number;
   readBytes?: number;
   deleted?: number;
-  routeWeather?: { objects: number; bytes: number };
+  routeWeather?: { objects: number; bytes: number } | 'unsupported layout' | 'unsupported inputs';
 }
 
 async function loadLocalAirspace(dir: string | undefined): Promise<XcAirspaceIndex | undefined> {
@@ -62,13 +61,13 @@ export async function writeXcFile(
     routeFailure = { error };
     return undefined;
   }
-  const routes = routeWeatherModel(model), capture = routes && await needsRouteWeather(store, model, buildId, signal).catch(deferRouteFailure);
+  const capture = await needsRouteWeather(store, model, buildId, signal).catch(deferRouteFailure);
   const written = !hasXc || capture ? await write(row.mapData) : null;
   const { pointer: current } = await readPointer(store, model, signal);
   const retained = current?.retained.map(item => xcFileKey(model, item.buildId));
   const old = retained ? (await store.list(`xc/v1/${model}/`, signal)).map(obj => obj.key).filter(item => item !== key && !retained.includes(item)) : [];
   if (old.length) await store.delete(old, signal);
-  const retired = routes && current ? await pruneRouteWeather(store, pointer, current, buildId, signal) : 0;
+  const retired = current ? await pruneRouteWeather(store, pointer, current, buildId, signal) : 0;
   return { status: hasXc ? 'present' : 'written', buildId, ...written, deleted: old.length + retired };
 
   async function write(mapData: NonNullable<typeof row>['mapData'] & {}) {
@@ -89,17 +88,17 @@ export async function writeXcFile(
     try {
       let reach;
       if (!hasXc) {
-        const { bytes, ...outcome } = await buildXcFile(source, manifest, mapData, signal, airspace, stage && (async (frame, data) => {
-          if (!routeFailure) await stage.onRouteFrame(frame, data).catch(deferRouteFailure);
+        const { bytes, ...outcome } = await buildXcFile(source, manifest, mapData, signal, airspace, stage && (async (...args) => {
+          if (!routeFailure) await stage.onRouteFrame(...args).catch(deferRouteFailure);
         }));
         await writeImmutable(store, key, bytes, { contentType: 'application/octet-stream', signal, requireDigestMetadata: true });
         if (routeFailure) throw routeFailure.error;
         reach = { ...outcome, bytes: bytes.length };
       } else if (stage) {
         await readXcLattice(source, manifest, mapData, signal, undefined, stage.onRouteFrame);
-      } else return null;
-      const routeWeather = await stage?.publish();
-      return { ...reach, ...routeWeather && { routeWeather }, reads, readBytes };
+      }
+      const routeWeather: XcFileOutcome['routeWeather'] = stage ? await stage.publish() ?? 'unsupported inputs' : 'unsupported layout';
+      return { ...reach, ...capture && { routeWeather }, reads, readBytes };
     } finally { await stage?.close(); }
   }
 }
