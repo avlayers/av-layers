@@ -515,22 +515,13 @@ try {
   const online = await xctskHeights(page, `${stack.baseUrl}/?${VIEW}&route=${ROUTE}`);
   check('a route downloads with its ground heights', online.length === 2 && online.every(height => height === GROUND_M), JSON.stringify(online));
 
-  // Warm Chromium's SwiftShader 3D terrain shader cache once on the current view so cold shader compilation
-  // on CPU-only CI runners does not trip terrain-view's 5 s prepare timeout during the z14.9 degraded check.
-  const warmTerrain = page.locator('#terrain-toggle');
-  if (await warmTerrain.isVisible().catch(() => false)) {
-    await warmTerrain.click();
-    await page.waitForFunction(() => document.querySelector('#terrain-toggle')?.getAttribute('aria-busy') !== 'true', undefined, { timeout: 20_000 }).catch(() => {});
-    if (await warmTerrain.getAttribute('aria-pressed') === 'true') await warmTerrain.click();
-  }
-
   // Degraded online 3D terrain (1-bar / z11+ 404): firstParent >= 11 requests z12, hits 404, recovers cleanly via z10.
   const terrainUrl = (url: URL) => isTerrain(url.href);
   const highDemZooms: number[] = [];
   const degradedTerrain = (route: Route) => {
     const match = /\/(\d+)\/\d+\/\d+\.webp$/.exec(route.request().url());
     const z = match ? Number(match[1]) : 0;
-    const headers = { 'access-control-allow-origin': '*' };
+    const headers = { 'access-control-allow-origin': '*', 'cache-control': 'no-store' };
     if (z >= 11) {
       highDemZooms.push(z);
       return route.fulfill({ status: 404, headers, body: '' });
@@ -540,6 +531,17 @@ try {
   await context.route(terrainUrl, degradedTerrain);
   try {
     await page.goto(`${stack.baseUrl}/?${TERRAIN_3D_VIEW}`);
+    // Warm this page's WebGL2 terrain shaders and cpu-lift-host module once (flat() removes MESH completely)
+    // so cold SwiftShader shader compilation on CPU-only CI runners does not trip terrain-view's 5 s prepare timer.
+    const warmTerrain = page.locator('#terrain-toggle');
+    await warmTerrain.waitFor({ state: 'visible', timeout: 15_000 });
+    await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('#terrain-toggle')?.disabled, undefined, { timeout: 15_000 });
+    await warmTerrain.click();
+    await page.waitForFunction(() => document.querySelector('#terrain-toggle')?.getAttribute('aria-busy') !== 'true', undefined, { timeout: 20_000 }).catch(() => {});
+    if (await warmTerrain.getAttribute('aria-pressed') === 'true') {
+      await warmTerrain.click();
+      await page.locator('#terrain-toggle[aria-pressed="false"]').waitFor({ timeout: 10_000 }).catch(() => {});
+    }
     const degraded3d = await check3DTerrainRaised(page, () => { highDemZooms.length = 0; });
     const hitZ12First = highDemZooms[0] === 12 && degraded3d.z12Requested;
     check('3D terrain stays raised online when z11+ DEM returns 404 (firstParent >= 11)', degraded3d.ok && hitZ12First, `z11+=[${highDemZooms.join(',')}] ${degraded3d.detail}`);
