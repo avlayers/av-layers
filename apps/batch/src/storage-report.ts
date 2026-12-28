@@ -1,9 +1,9 @@
 import { RETENTION_DAYS, type ModelId } from '@av/contracts';
 import { historyPrefix } from '@av/contracts/history';
 import { routeWeatherPrefix } from '@av/contracts/route-weather';
+import { isTopLevelIndexedCopyIndex, retainedIndexedCopies } from './indexed-copy-retention.js';
 import { cleanupEligible, readPointer, safeId } from './publication.js';
 import type { ObjectStorage } from './storage.js';
-import { seriesKept } from './wind-series.js';
 
 interface Bytes { objects: number; bytes: number }
 export interface StorageReport {
@@ -40,7 +40,7 @@ function part(key: string, rest: readonly string[]): string {
 
 /**
  * Measures what a model holds in R2 and what cleanup and the next series copy would remove, and its launch files: a dry run of both sweeps,
- * with their rules (`cleanupEligible`, `seriesKept`). Reads the pointer, heads the retained manifests and lists; writes
+ * with their rules (`cleanupEligible`, `retainedIndexedCopies`). Reads the pointer, heads the retained manifests and lists; writes
  * nothing. Without a pointer neither sweep deletes. A copy in progress belongs to the latest build, which the series
  * rule keeps; the pointer is read again before the series listing.
  */
@@ -69,13 +69,13 @@ export async function storageReport(store: ObjectStorage, model: ModelId, now = 
     for (const [id, group] of groups) if (cleanupEligible(id, group, live, cutoff)) for (const object of group) add(builds.cleanupEligible, object.size);
   }
   // Read again: a build published during the listing is the one the next series run copies.
-  const current = (await readPointer(store, model, signal)).pointer, kept = current ? seriesKept(current, current.latestBuildId) : new Set<string>();
+  const current = (await readPointer(store, model, signal)).pointer, kept = current ? retainedIndexedCopies(current, current.latestBuildId) : new Set<string>();
   const root = `series/v1/${model}/`, copies = new Map<string, Bytes & { indexed: boolean }>();
   let seriesUnknownSizes = 0;
   for (const object of await store.list(root, signal)) {
     const id = object.key.slice(root.length).split('/')[0]!, copy = copies.get(id) ?? { ...empty(), indexed: false };
     if (object.size === undefined) seriesUnknownSizes++;
-    add(copy, object.size); copy.indexed ||= object.key === `${root}${id}/index.json`; copies.set(id, copy);
+    add(copy, object.size); copy.indexed ||= isTopLevelIndexedCopyIndex(root, object.key, 'index.json'); copies.set(id, copy);
   }
   const removable = { ...empty(), builds: 0, unindexed: 0 };
   const unreferenced = { ...empty(), builds: 0, unindexed: 0 };

@@ -157,12 +157,15 @@ read up to 12 hours per tile in one range
 verifies digests and writes `index.json` last.
 
 The [series job](../apps/batch/src/wind-series.ts) rereads the pointer before
-pruning. When latest stays the same, the ending pointer protects the copied
-build, latest and the newest retained ID other than the copied build.
-If latest changes, the job protects the starting set plus the new latest
-and its newest other retained ID. If the pointer disappears, it skips
-pruning. `series/` sits outside the `builds/` bucket lock and has no R2
-lifecycle expiry.
+pruning via the [shared indexed-copy retention rule](../apps/batch/src/indexed-copy-retention.ts).
+When latest stays the same, the ending pointer protects the copied build,
+ending latest and the newest ending retained ID other than the copied build.
+If latest changes, the job unions the starting set for the copied build with
+the ending set for the new latest. If the pointer disappears between reads, it
+deletes nothing. Pruning removes top-level `index.json` before payload chunks.
+`series/` sits outside the `builds/` bucket lock and has no R2 lifecycle expiry.
+To recover a missing or retired copy for any still-retained build, republish it
+by dispatching `forecast-series.yml` with `-f build-id=BUILD_ID`:
 
 ```sh
 gh workflow run forecast-series.yml --ref main -f environment=production -f model=gfs
@@ -224,14 +227,15 @@ the grid, horizon, fields, terrain and strides against the contract.
 
 [Publication](../scripts/route-weather.ts) stages one forecast frame at
 a time on disk (up to 3.40 GB on current grids). Immutable parts precede
-`index.bin`. The XC file and inputs resume independently. A retry of
-`forecast-series.yml` for a retained build can complete a missing copy.
-Pruning removes the index first. The XC job protects the requested build,
-the latest and the newest other retained build at both pointer reads.
-When the pointer changes, the [series job](#series-copy) can keep a
-different set. The maintenance total includes unfinished parts without
-distinguishing them from indexed copies. See the [open retention work](architecture.md#choosing-weather-inputs).
-After retiring a model, remove its prefix with the other optional files.
+`index.bin`. The XC file and inputs resume independently. Pruning uses the same
+[shared indexed-copy retention rule](../apps/batch/src/indexed-copy-retention.ts)
+as the [series job](#series-copy), removing top-level `index.bin` before
+payload parts and deleting nothing if the pointer disappears between reads. To
+recover a missing or retired copy for any retained build, republish it by
+re-dispatching `forecast-series.yml` with `-f build-id=BUILD_ID`. The
+maintenance total includes unfinished parts without distinguishing them from
+indexed copies. After retiring a model, remove its prefix with the other
+optional files.
 
 The API uses `AV_ROUTE_WEATHER=*` for all models. Set a comma-separated
 list for a partial rollout or clear it to restore the hourly and frame
