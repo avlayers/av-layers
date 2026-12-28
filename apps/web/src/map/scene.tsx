@@ -175,5 +175,5 @@ export function paint(stage: Stage, parts: Parts): void {
     lookAhead();
   }
   /* the 3D view is drawn after the map */
-  if (parts === 'all' && !S.relief) endDraw();
+  if (parts === 'all' && S.relief !== 'open') endDraw();
 }

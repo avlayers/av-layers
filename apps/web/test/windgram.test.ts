@@ -1,13 +1,15 @@
 /** The windgram against forecasts with known values. */
 import { describe, expect, it } from 'vitest';
 import { IMPERIAL, kmh, METRIC } from '@av/pilot';
+import { endScrub, scrubTo, startScrub } from '../src/core/clockwork.ts';
+import { beat } from '../src/core/frames.ts';
 import { act } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
 import { firstHour, lastHour, setDayHours } from '../src/core/time.ts';
 import { axis } from '../src/paint/sky/axis.ts';
 import { cameraAt, stripAt } from '../src/paint/sky/camera.ts';
 import { sky } from '../src/paint/sky/index.ts';
-import { eachHour, find, findAll, go, has, NOON, open, pass, settle, textOf, textsOf, use } from './app.ts';
+import { eachHour, find, findAll, go, has, nameOf, NOON, open, pass, settle, textOf, textsOf, use } from './app.ts';
 import { SEEGRUBE, TOW_FIELD } from './screens.ts';
 import { calm, calmWeek, type Weather } from './weather.ts';
 
@@ -225,6 +227,45 @@ describe('the windgram', () => {
     expect(find('.sky-days').style.transform).toBe('');
     const all = [one, first, second, line()];
     expect(all).toEqual(all.toSorted((a, b) => a - b));
+  });
+  it('keeps the static sky-art SVG unchanged across scrub ticks and preserves airspace chip z-order', async () => {
+    await open(SEEGRUBE, 'page:windgram');
+    const stillChild = find('.sky-art').firstChild;
+    const labelBefore = nameOf('.sky-art');
+    expect(labelBefore).toMatch(/^Seegrube, the day\. .*13:00:/);
+
+    /* airspace fills stay in .sky-art; in .sky-now, day winds paint below airspace chips and time-line */
+    expect(has('.sky-art .airspace-area')).toBe(true);
+    const nowHtml = find('.sky-now').innerHTML;
+    const barbAt = nowHtml.indexOf('class="barb');
+    const chipAt = nowHtml.indexOf('class="zone-chip');
+    const lineAt = nowHtml.indexOf('class="time-line');
+    expect(barbAt).toBeGreaterThan(-1);
+    expect(chipAt).toBeGreaterThan(barbAt);
+    expect(lineAt).toBeGreaterThan(chipAt);
+
+    startScrub();
+    for (const hour of [11.2, 13.4, 15.6]) {
+      scrubTo(0, hour);
+      beat();
+      await settle();
+      expect(find('.sky-art').firstChild).toBe(stillChild);
+    }
+    expect(nameOf('.sky-art')).not.toBe(labelBefore);
+    expect(nameOf('.sky-art')).toMatch(/^Seegrube, the day\. .*16:00:/);
+    endScrub();
+    await settle();
+
+    /* 3-day view also keeps .sky-art untouched across scrub ticks within the shown days */
+    await go('span:3');
+    const threeChild = find('.sky-art').firstChild;
+    expect(nameOf('.sky-art')).toMatch(/^Seegrube, three days\. /);
+    startScrub();
+    scrubTo(1, 14.3);
+    beat();
+    await settle();
+    expect(find('.sky-art').firstChild).toBe(threeChild);
+    endScrub();
   });
 });
 it('has every height at a tow field above the field', async () => {

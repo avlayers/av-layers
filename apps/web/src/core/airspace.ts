@@ -10,8 +10,9 @@ export interface KnownZones {
   /** False while zones may be missing. */
   readonly hasAllZones: boolean;
 }
+const NO_ZONES: readonly Airspace[] = [];
 export const knownZones = (reading: Reading<readonly Airspace[]>): KnownZones => ({
-  zones: valueOf(reading) ?? [],
+  zones: valueOf(reading) ?? NO_ZONES,
   hasAllZones: lackOf(reading) === null
 });
 /** The worst zone for a pilot; null for none, undefined if not all zones are known. */

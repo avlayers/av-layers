@@ -2,6 +2,7 @@
 import { isStill } from '../core/motion.ts';
 import { findPresent } from '../core/present.ts';
 import { isPaneBeside } from '../core/size.ts';
+import { S } from '../core/state.ts';
 
 /** What can be scrolled in a part. Some parts scroll themselves. */
 const listsOf = (el: HTMLElement) => [el, ...el.querySelectorAll<HTMLElement>('[data-scroll]')];
@@ -18,12 +19,16 @@ interface Parts {
   readonly launchPage: Part | null;
   readonly page: Part | null;
 }
+const NO_PARTS: Parts = { pane: null, launchPage: null, page: null };
 /** Call it before a draw. */
 export function partsNow(root: HTMLElement): Parts {
-  const launchPage = findPresent(root, '.story > .over');
+  if (isStill() || isPaneBeside()) return NO_PARTS;
+  const story = findPresent(root, '.story');
+  const launchPage = story?.dataset['deep'] === undefined ? findPresent(root, '.story > .over') : null;
+  const isChanging = launchPage !== null && S.pane === 'launch' && launchPage.dataset['section'] !== S.page;
   return {
     pane: partOf(findPresent(root, '.pane-page')),
-    launchPage: partOf(launchPage, launchPage?.cloneNode(true) as HTMLElement | null),
+    launchPage: isChanging ? partOf(launchPage, launchPage.cloneNode(true) as HTMLElement) : null,
     page: partOf(findPresent(root, '.page'))
   };
 }

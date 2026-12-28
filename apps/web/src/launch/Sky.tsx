@@ -126,9 +126,14 @@ export function Sky({ spot, w }: { readonly spot: Spot; readonly w: number }) {
   const low = pictureHeight();
   const whole = wholeHour(t);
   const art = isClosed()
-    ? { still: picture(spot, whole, assess(spot, whole), { w, h: low }), now: '', strip: null }
+    ? { still: picture(spot, whole, assess(spot, whole), { w, h: low }), now: '', label: null, strip: null }
     : sky(spot, { open, t, w, h, shown, change });
-  useLayoutEffect(() => moveDays(el.current!, art.strip));
+  useLayoutEffect(() => {
+    moveDays(el.current!, art.strip);
+    if (!art.label) return;
+    const svg = el.current!.querySelector('.sky-art');
+    if (svg && svg.getAttribute('aria-label') !== art.label) svg.setAttribute('aria-label', art.label);
+  });
   return (
     <>
       <ValuesAt spot={spot} chart={el} read={(at, chart) => pointedAt(spot, at, chart)}>

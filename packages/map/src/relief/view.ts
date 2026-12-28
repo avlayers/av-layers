@@ -44,6 +44,8 @@ interface ReliefHost {
   isStill(): boolean;
   /** After every frame in which the picture covers the flat map. Null when it does not any more: then the flat map takes the input. */
   shows(sight: Sight | null): void;
+  /** After every scene draw or early-return draw attempt (not on cached-scene animation frames). */
+  afterDraw?(): void;
 }
 /** A smaller element has no size yet, px. */
 const MIN_PX = 40;
@@ -150,6 +152,10 @@ export class ReliefView {
   }
   /** Its element leaves the page: every movement ends. */
   hide(): void {
+    if (this.frame) {
+      cancelAnimationFrame(this.frame);
+      this.frame = 0;
+    }
     this.rig.stop();
     this.tell(null);
     this.el = null;
@@ -258,34 +264,41 @@ export class ReliefView {
     canvas.style.setProperty('height', `${h}px`);
   }
   private draw(): void {
-    const { painter } = this;
-    const size = this.host.size();
-    const { w, h } = size;
-    if (!painter || w < MIN_PX || h < MIN_PX) return;
-    const { world: before } = this;
-    const world = this.prepareWorld();
-    this.el?.toggleAttribute('data-waits', !world);
-    if (!world) return;
-    if (!this.scene || world !== before) {
-      this.scene = this.host.scene(world);
-      this.built = null;
+    let shouldNotify = true;
+    try {
+      const { painter } = this;
+      const size = this.host.size();
+      const { w, h } = size;
+      if (!painter || w < MIN_PX || h < MIN_PX) return;
+      const { world: before } = this;
+      const world = this.prepareWorld();
+      this.el?.toggleAttribute('data-waits', !world);
+      if (!world) return;
+      if (!this.scene || world !== before) {
+        this.scene = this.host.scene(world);
+        this.built = null;
+      } else {
+        shouldNotify = false;
+      }
+      const { scene } = this;
+      this.resizeCanvas(w, h);
+      const dt = this.tick();
+      const pose = this.rig.poseIn(world, scene, dt);
+      this.pose = pose;
+      const shared = painter.paint({ scene, world, pose, size });
+      const { camera } = shared;
+      const context = this.contextFor(world, pose, camera, size);
+      const moving = scene.moving(context, dt);
+      if (!this.built?.camera.every((v, i) => v === camera[i])) this.built = { camera, shapes: scene.build(context) };
+      const { flat, free } = this.built.shapes;
+      painter.flat(moving, shared, false);
+      painter.flat(flat, shared, false);
+      painter.flat(free, shared, true);
+      if (!this.isClosing) this.tell(this.sightOf(world, pose, context));
+      if (moving.length && !this.host.isStill()) this.request();
+    } finally {
+      if (shouldNotify) this.host.afterDraw?.();
     }
-    const { scene } = this;
-    this.resizeCanvas(w, h);
-    const dt = this.tick();
-    const pose = this.rig.poseIn(world, scene, dt);
-    this.pose = pose;
-    const shared = painter.paint({ scene, world, pose, size });
-    const { camera } = shared;
-    const context = this.contextFor(world, pose, camera, size);
-    const moving = scene.moving(context, dt);
-    if (!this.built?.camera.every((v, i) => v === camera[i])) this.built = { camera, shapes: scene.build(context) };
-    const { flat, free } = this.built.shapes;
-    painter.flat(moving, shared, false);
-    painter.flat(flat, shared, false);
-    painter.flat(free, shared, true);
-    if (!this.isClosing) this.tell(this.sightOf(world, pose, context));
-    if (moving.length && !this.host.isStill()) this.request();
   }
   private sightOf(world: World, pose: Pose, { h, toScreen }: FrameContext): Sight {
     const [x, y] = pose.isFromLaunch ? world.fromPoint(pose.eye) : this.rig.middleIn(world);

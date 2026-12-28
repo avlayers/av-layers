@@ -1,5 +1,5 @@
 /** The trend of a day: better or worse than in the previous model run. Calculated in the background, one day at a time. */
-import { hasFailed, lackOf, type Choice } from '@av/feed';
+import { hasFailed, lackOf } from '@av/feed';
 import type { Spot } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import type { Bar } from './bar.ts';
@@ -74,9 +74,11 @@ export function trendOf(day: number): Trend {
   ].join();
   const known = trends.get(key);
   if (known !== undefined) return known;
+  const ms = msOf(noonOf(day));
   /* loads after the newest forecast, and is read in every draw, so the feed knows that it is needed */
-  const isLoading = (choice?: Choice): boolean => lackOf(weekOf(spot, choice, msOf(noonOf(day))))?.state === 'loading';
-  if (isLoading() || isLoading({ model: run.model, before: 1 })) return 0;
+  if (lackOf(weekOf(spot, undefined, ms))?.state === 'loading') return 0;
+  const earlier = weekOf(spot, { model: run.model, before: 1 }, ms);
+  if (lackOf(earlier)?.state === 'loading' || earlier.state === 'blank' || hasFailed(earlier)) return 0;
   if (!jobs.some(job => job.key === key)) {
     jobs.push({ key, spot, day, model: run.model });
     if (jobs.length === 1) setTimeout(work, S.still ? 0 : FIRST_MS);
