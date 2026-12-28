@@ -5,7 +5,7 @@ import type { Site } from '../sites/site-catalog';
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { MISS_HEADER } from '../../platform/discovery';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
-import { SITE_TILES } from '../sites/site-tiles';
+import { SITE_TILES } from '@av/client/site-version';
 
 /** Forecast chunk, route-block, and point classes whose absence leaves a stored build incomplete. */
 type PackMissingClass = 'lift' | 'fine' | 'overview' | 'field' | 'wind' | 'route' | 'points';

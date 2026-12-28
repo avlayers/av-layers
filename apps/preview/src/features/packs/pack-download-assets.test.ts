@@ -5,7 +5,7 @@ import { A, API, BOUNDS, cacheStorage, createPackNetwork, live, NOW } from '~tes
 import { GLYPHS_URL, SPRITE_URL, VECTOR_TILEJSON_URL } from '../map/basemap';
 import { DEM_TILE_SIZE, isTerrain } from '../map/dem';
 import { tileKey as airspaceTileKey } from '@av/contracts/airspace';
-import { SITE_TILES } from '../sites/site-tiles';
+import { SITE_TILES } from '@av/client/site-version';
 import { estimateAssetBytes, packAssetUrls, terrainUrls, vectorMaxZoom } from './pack-assets';
 import { createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
 import { ASSET_CACHE, heldBuilds, openPackStore, packMap, PackQuotaError, packWhole, type PackStore } from './pack-store';
@@ -14,8 +14,8 @@ vi.mock('../../app/services', () => ({ get apiBaseUrl() { return API; } }));
 const airspaceRelease = vi.hoisted(() => ({ tag: '' }));
 const siteRelease = vi.hoisted(() => ({ version: '' }));
 vi.mock('../airspace/airspace-release', () => ({ get AIRSPACE_TAG() { return airspaceRelease.tag; }, AIRSPACE_MIN_ZOOM: 7 }));
-vi.mock('../sites/site-tiles', async () => {
-  const actual = await vi.importActual<typeof import('../sites/site-tiles')>('../sites/site-tiles');
+vi.mock('@av/client/site-version', async () => {
+  const actual = await vi.importActual<typeof import('@av/client/site-version')>('@av/client/site-version');
   siteRelease.version = actual.SITE_TILES.version;
   return { ...actual, SITE_TILES: { get version() { return siteRelease.version; } } };
 });

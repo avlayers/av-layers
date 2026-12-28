@@ -8,7 +8,7 @@ import { fixtureBuild, fixtureLatest } from '~tests/forecast-fixture';
 import { buildCache, heldBuilds, openPackStore, packCoverage, packWhole, readTiles, servedBuilds, storedTiles, sweepPackStore, writePoint, writeTiles, type Pack, type PackBuild, type PackStore } from '../features/packs/pack-store';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 import { createPacks } from '../features/packs/packs';
-import { SITE_TILES } from '../features/sites/site-tiles';
+import { SITE_TILES } from '@av/client/site-version';
 import { DEM_TILES } from '../features/map/dem';
 import { createHeldResponder } from './held';
 import { DEVICE_HEADER, MISS_HEADER, PACK_CHANNEL } from '../platform/discovery';

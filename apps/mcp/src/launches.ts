@@ -1,9 +1,9 @@
 import { launchSpot, readBoundedBody } from '@av/client';
-import { eachRow, paraglidingExcludedName, validSection, type Site, type SiteIndex } from '@av/client/sites';
+import { eachRow, SITE_ZOOM, siteTileKey, paraglidingExcludedName, validSection, type Site, type SiteIndex } from '@av/client/sites';
 import { ALL_GOOD, sectorLevel } from '@av/client/launch-fit';
 import { SITE_TILES } from '@av/client/site-version';
 import { distanceM } from '@av/contracts/geometry';
-import { launchTileAt } from '@av/contracts/launch-file';
+import { LAUNCH_ZOOM, launchTileAt } from '@av/contracts/launch-file';
 import { GROUND_GAP_M, type LaunchSite, type Rules } from './hours.ts';
 import type { Place } from './runs.ts';
 import { catalogue, SiteIndexUnavailable } from './site-catalogue.ts';
@@ -35,7 +35,12 @@ async function sectors(appOrigin: string, key: number, caller: AbortSignal): Pro
   return winds;
 }
 
-const keyOf = (site: Site) => { const { x, y } = launchTileAt(site.lat, site.lon); return (x >> 2) * 64 + (y >> 2); };
+// Weather tiles clamp +180° to the final column. Retain that choice when grouping sectors.
+const SHIFT = LAUNCH_ZOOM - SITE_ZOOM;
+function keyOf(site: Site) {
+  const { x, y } = launchTileAt(site.lat, site.lon);
+  return siteTileKey(x >> SHIFT, y >> SHIFT);
+}
 
 /** Best effort for point and name lookups. Keep a failed tile distinct from a launch without wind directions. */
 export async function launchWinds(appOrigin: string, sites: readonly Site[], signal: AbortSignal) {

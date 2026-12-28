@@ -1,8 +1,8 @@
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { GLYPHS_URL, SPRITE_URL } from '../map/basemap';
 import { DEM_PACK_ZOOM, DEM_TILES } from '../map/dem';
-import { hasSiteTile, TILE_ZOOM as SITE_ZOOM } from '../sites/site-catalog';
-import { SITE_TILES } from '../sites/site-tiles';
+import { hasSiteTile, SITE_ZOOM, siteTileKey } from '@av/client/sites';
+import { SITE_TILES } from '@av/client/site-version';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { tileKey as airspaceTileKey, TILE_ZOOM as AIRSPACE_ZOOM } from '@av/contracts/airspace';
 import { assetKey } from './pack-store';
@@ -56,7 +56,7 @@ const TERRAIN_MARGIN_ZOOM = 9;
 export const terrainUrls = (bounds: GeographicBounds) => pyramid(bounds, DEM_PACK_ZOOM, 1, TERRAIN_MARGIN_ZOOM).map(tile => fill(DEM_TILES[0]!, tile));
 
 const siteKeys = (bounds: GeographicBounds): number[] =>
-  tilesIn(bounds, SITE_ZOOM).map(([, x, y]) => x * 2 ** SITE_ZOOM + y).filter(hasSiteTile);
+  tilesIn(bounds, SITE_ZOOM).map(([, x, y]) => siteTileKey(x, y)).filter(hasSiteTile);
 const airspaceTileList = (bounds: GeographicBounds, airspaceTiles?: ReadonlySet<number>): Array<[number, number, number]> =>
   AIRSPACE_TAG ? tilesIn(bounds, AIRSPACE_ZOOM).filter(([, x, y]) => !airspaceTiles || airspaceTiles.has(airspaceTileKey(x, y))) : [];
 const glyphUrls = (): string[] =>

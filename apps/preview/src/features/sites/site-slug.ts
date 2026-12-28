@@ -1,7 +1,7 @@
 import type { GeoPoint } from '@av/client';
 import { spotKey } from './saved-places';
 import { SiteCatalog, type Site } from './site-catalog';
-import { SITE_TILES } from './site-tiles';
+import { SITE_TILES } from '@av/client/site-version';
 
 const SPOT_SLUG = /^@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/;
 const FOLD_EXTRA: Readonly<Record<string, string>> = {

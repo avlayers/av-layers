@@ -59,7 +59,8 @@ import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip,
 import { climbSwatch } from '../point/tier-colours';
 import { deviceWithdrawals, hasPacks, packsSupported } from '../packs/pack-flag';
 import { defaultName, UNSAVED_PLACES, type SavedPlace } from '../sites/saved-places';
-import { tileKey, type Site } from '../sites/site-catalog';
+import { siteTileAt as tileKey } from '@av/client/sites';
+import { type Site } from '../sites/site-catalog';
 import { formatAway, nearestSites } from '../sites/site-search';
 import { catalogSlugIndex, type LaunchCatalog } from '../sites/site-slug';
 import { firstVisitTime } from '../timeline/arrival-hour';

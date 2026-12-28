@@ -23,7 +23,8 @@ import { createStartup } from '../../app/startup';
 import { App } from '../../shell/app';
 import { createPreviewStore } from '../../stores/app-store';
 import { GlidePanel } from '../glide/glide-panel';
-import { SiteCatalog, tileKey } from '../sites/site-catalog';
+import { siteTileAt as tileKey } from '@av/client/sites';
+import { SiteCatalog } from '../sites/site-catalog';
 import {
   buildSnowglobeFrameData,
   CLOUD_VOL_XZ,

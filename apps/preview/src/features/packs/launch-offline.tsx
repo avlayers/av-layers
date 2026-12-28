@@ -8,7 +8,7 @@ import { KeepNote } from './keep-note';
 import { SHELL_CACHE } from './pack-shell';
 import { launchPack } from './pack-ids';
 import { hasPoint, keptUntil, openPackStore, pointKey, servedBuilds, type Pack } from './pack-store';
-import { SITE_TILES } from '../sites/site-tiles';
+import { SITE_TILES } from '@av/client/site-version';
 import type { Site } from '../sites/site-catalog';
 import { parseSpotSlug } from '../sites/site-slug';
 

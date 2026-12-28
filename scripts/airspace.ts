@@ -27,7 +27,8 @@ import {
   TILE_EXTENT, TILE_ZOOM, type AirspaceLimit, type AreaProps, type LabelProps
 } from '@av/contracts/airspace';
 import { airspaceKind, airspaceLimit, icaoClass, labelPriority, shortName } from './airspace-source.js';
-import { SiteCatalog } from '../apps/preview/src/features/sites/site-catalog';
+import { decodeIndex } from '@av/client/sites';
+import { SITE_TILES } from '@av/client/site-version';
 
 /** The openAIP fields the build reads. */
 export interface OpenAipAirspace {
@@ -303,10 +304,8 @@ export function diff(before: AirspaceIndex, after: AirspaceIndex): string {
 
 /** Named launch positions from the flying-site search index. */
 async function readLaunches(): Promise<Launch[]> {
-  const catalog = new SiteCatalog(async url => JSON.parse(await readFile(join('apps/preview/public', url), 'utf8')) as unknown);
-  await catalog.loadWorld();
-  if (!catalog.worldLoaded) throw new Error('flying-site index did not load');
-  return catalog.named().map(site => ({ lat: site.lat, lon: site.lon }));
+  const path = join('apps/preview/public/sites', SITE_TILES.version, 'index.json');
+  return decodeIndex(JSON.parse(await readFile(path, 'utf8'))).sites.map(({ lat, lon }) => ({ lat, lon }));
 }
 
 async function main(dir: string, out: string, previous: string | undefined, acceptShrink: boolean) {

@@ -732,6 +732,16 @@ it.each([false, true])('reads one cold tile for four colocated launches, even on
   expect(get.mock.calls.filter(([url]) => !url.endsWith('/index.json'))).toHaveLength(1);
 });
 
+it('uses the clamped weather column for sectors at the eastern edge of the date line', async () => {
+  const keys: string[] = [];
+  vi.stubGlobal('fetch', async (url: string) => {
+    keys.push(new URL(url).pathname.split('/').at(-1)!);
+    return Response.json({ pge: { name: ['edge'], lat: [0], lon: [0] } });
+  });
+  await launchWinds(release(), [-180, 180].map(lon => ({ name: 'edge', lat: 0, lon })), signal);
+  expect(keys.sort()).toEqual(['32.json', '4064.json']);
+});
+
 it('prefers surveyed sectors at a shared spot and distinguishes no direction from a failed neighbouring tile', async () => {
   const site = { name: 'Launch', lat: 0, lon: 0 }, blank = { ...site, lon: 0.1 }, failed = { ...site, lon: -0.1 };
   const same = { name: [site.name], lat: [0], lon: [0] };

@@ -1,9 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
-import { hasSiteTile, SiteCatalog, TILE_ZOOM, tileKey, tilesFor } from './site-catalog';
+import { hasSiteTile, SITE_ZOOM as TILE_ZOOM, siteTileAt as tileKey } from '@av/client/sites';
+import { SiteCatalog, tilesFor } from './site-catalog';
 import { LaunchCatalog } from './site-slug';
-import { SITE_TILES } from './site-tiles';
+import { SITE_TILES } from '@av/client/site-version';
 
 const dir = new URL(`../../../public/sites/${SITE_TILES.version}/`, import.meta.url);
 const published = readdirSync(dir).filter(file => file !== 'index.json' && !file.startsWith('slug-'))
@@ -14,6 +15,14 @@ const section = (rows: [string, number, number][]) => ({
   lon: rows.map((row, i) => Math.round(row[2] * 1e5) - (i ? Math.round(rows[i - 1]![2] * 1e5) : 0))
 });
 const settle = () => new Promise(resolve => setTimeout(resolve));
+it('wraps the date line, clamps polar rows and assigns edges to the next tile', () => {
+  expect(tileKey(90, 180)).toBe(0);
+  expect(tileKey(-90, -180)).toBe(63);
+  expect(tileKey(0, 180)).toBe(tileKey(0, -180));
+  expect(tileKey(0, 0)).toBe(32 * 64 + 32);
+  expect(tileKey(0, -0.00001)).toBe(31 * 64 + 32);
+});
+
 const ALPS = tileKey(46, 7), FIJI = tileKey(-16, 179.995);
 
 it('resolves one bucket on a cold link and uses the full index as fallback and warm cache', async () => {

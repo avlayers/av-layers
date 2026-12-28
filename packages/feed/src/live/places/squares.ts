@@ -1,7 +1,6 @@
 /** The listed launches, from the files of the site, one per square. */
-import { SITE_SQUARES } from '@av/client/site-squares';
 import { SITE_TILES } from '@av/client/site-version';
-import { eachRow, validSection, type SiteIndex } from '@av/client/sites';
+import { eachRow, hasSiteTile, SITE_ZOOM, siteTileKey, validSection, type SiteIndex } from '@av/client/sites';
 import { isInBox, placeId, WORLD, xy, type Box, type Listed, type Pos } from '@av/pilot';
 import type { Fit } from '@av/sky';
 import { Cache } from '@av/sky/cache';
@@ -9,14 +8,10 @@ import { blank, lackOf, ready, worstLack, type Reading } from '../../reading.ts'
 import { tilesUnder } from '../block.ts';
 import type { RequestCache } from '../requests.ts';
 
-/** Number of squares in each direction. */
-const SQUARES = 64;
-const SIDE = WORLD / SQUARES;
+const SIDE = WORLD / 2 ** SITE_ZOOM;
 /** Greatest number of squares of a view: a large screen on which the launches are just shown. */
 const MAX = 24;
 const KEPT = 48;
-/** One bit per square: whether it has launches. */
-const isFilled = (key: number): boolean => (SITE_SQUARES[key >> 5]! & (1 << (key & 31))) !== 0;
 
 export interface Row extends Listed {
   readonly at: Pos;
@@ -68,7 +63,7 @@ export const sitesFrom =
 const NONE = ready<readonly Row[]>([]);
 export function createSquares(requests: RequestCache, load: LoadSites) {
   const square = (key: number): Reading<readonly Row[]> => {
-    if (!isFilled(key)) return NONE;
+    if (!hasSiteTile(key)) return NONE;
     return requests.read(
       'square',
       String(key),
@@ -90,7 +85,7 @@ export function createSquares(requests: RequestCache, load: LoadSites) {
   const views = new Cache<string, Reading<readonly Row[]>>(8);
   /** The loaded launches in a view: the same list until more are loaded. */
   return (view: Box): Reading<readonly Row[]> => {
-    const answers = tilesUnder(view, SIDE, MAX)?.tiles.map(([x, y]) => square(x * SQUARES + y));
+    const answers = tilesUnder(view, SIDE, MAX)?.tiles.map(([x, y]) => square(siteTileKey(x, y)));
     return answers ? views.of(view.join(), () => inside(answers, view), answers) : blank('outside');
   };
 }

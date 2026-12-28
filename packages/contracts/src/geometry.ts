@@ -12,6 +12,23 @@ export interface GeographicPoint { lat: number; lon: number }
 
 const RAD = Math.PI / 180;
 
+/** Web Mercator's latitude limit: `atan(sinh(π))` in degrees. */
+export const MAX_LAT = 85.0511287798066;
+
+export function mercY(lat: number): number {
+  const clamped = Math.max(-MAX_LAT, Math.min(MAX_LAT, lat));
+  return Math.asinh(Math.tan(clamped * RAD));
+}
+
+export function invMercY(my: number): number {
+  return Math.atan(Math.sinh(my)) / RAD;
+}
+
+/** Pixel row of `lat` in a Mercator world `size` pixels square, north at 0. */
+export const worldY = (lat: number, size: number): number => (1 - mercY(lat) / Math.PI) / 2 * size;
+/** Latitude of pixel row `y` in a Mercator world `size` pixels (or tiles) square. */
+export const tileLat = (y: number, size: number): number => invMercY(Math.PI * (1 - 2 * y / size));
+
 /** MapLibre's Earth radius (`LngLat.distanceTo`), the one radius every route and map distance uses. */
 export const EARTH_RADIUS_M = 6_371_008.8;
 /** Ground metres per degree of latitude (and of longitude at the equator). */

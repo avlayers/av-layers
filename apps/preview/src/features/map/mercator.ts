@@ -1,30 +1,14 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { EARTH_RADIUS_M } from '@av/contracts/geometry';
+import { EARTH_RADIUS_M, MAX_LAT, mercY, invMercY } from '@av/contracts/geometry';
 
 // The distance helpers' owner is contracts' geometry; this map module keeps its importers' path.
-export { distanceM, EARTH_RADIUS_M, lonNear, METRES_PER_DEGREE } from '@av/contracts/geometry';
+export { MAX_LAT, mercY, invMercY, tileLat, worldY, distanceM, EARTH_RADIUS_M, lonNear, METRES_PER_DEGREE } from '@av/contracts/geometry';
 
-/** Web Mercator's latitude limit: `atan(sinh(π))` in degrees. */
-export const MAX_LAT = 85.0511287798066;
 const DEG = Math.PI / 180;
-
-export function mercY(lat: number): number {
-  const clamped = Math.max(-MAX_LAT, Math.min(MAX_LAT, lat));
-  return Math.asinh(Math.tan(clamped * DEG));
-}
-
-export function invMercY(my: number): number {
-  return Math.atan(Math.sinh(my)) / DEG;
-}
 
 /** Ground metres per CSS pixel at `lat` and `zoom` on MapLibre's 512 px world. */
 export const metresPerPixel = (lat: number, zoom: number): number =>
   2 * Math.PI * EARTH_RADIUS_M * Math.cos(Math.max(-MAX_LAT, Math.min(MAX_LAT, lat)) * DEG) / (512 * 2 ** zoom);
-
-/** Pixel row of `lat` in a Mercator world `size` pixels square, north at 0. */
-export const worldY = (lat: number, size: number): number => (1 - mercY(lat) / Math.PI) / 2 * size;
-/** Latitude of pixel row `y` in a Mercator world `size` pixels (or tiles) square. */
-export const tileLat = (y: number, size: number): number => invMercY(Math.PI * (1 - 2 * y / size));
 
 export interface FastMercatorProjector {
   readonly cx: number;

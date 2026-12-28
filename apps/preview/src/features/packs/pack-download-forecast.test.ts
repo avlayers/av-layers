@@ -15,7 +15,7 @@ import { fromPack } from './held-parent';
 import { createHeldResponder } from '../../sw/held';
 import * as staticAssets from './pack-assets';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
-import { SITE_TILES } from '../sites/site-tiles';
+import { SITE_TILES } from '@av/client/site-version';
 import { createPack, deletePack, syncLaunchPack, syncPack, type PackDownloadDeps } from './pack-download';
 import { ASSET_CACHE, buildCache, buildMissing, hasPoint, heldBuilds, openPackStore, packAge, PackQuotaError, packRetained, packWhole, readPoint, readTiles, servedBuilds, storedTiles, trimPacks, type PackBuildMissing, type PackStore } from './pack-store';
 
