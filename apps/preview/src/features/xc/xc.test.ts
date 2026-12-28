@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { deflateRawSync } from 'node:zlib';
+import { h, render } from 'preact';
 import { signal } from '@preact/signals';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -11,7 +12,11 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import { toUnitPreferences } from '../../platform/units';
 import { rgbInk } from '../point/tier-colours';
 import { installXcField } from './xc-field';
-import { xcLegend } from './xc-install';
+import { createPreviewStore } from '../../stores/app-store';
+import { createStartup } from '../../app/startup';
+import type { PreviewCommands } from '../../app/preview-commands';
+import { routeSuggestions } from '../route/route-suggestions';
+import { xcKey, xcLegend } from './xc-install';
 import { sampleXcRgba, xcHtml, xcStatusFor } from './xc-status';
 
 const metricUnits = toUnitPreferences('metric');
@@ -30,6 +35,31 @@ const makeBuild = (buildId: string): PinnedBuild => ({
 } as unknown as PinnedBuild);
 
 describe('XC reach Field & status formatting', () => {
+  it('keeps wing labels in sync without sharing ids or callbacks between the key and route', () => {
+    const intent = { ...createPreviewStore(createStartup('', null, false).initial).view.intent.value, xcPolar: 'pg-club' as const };
+    const setXcPolar = vi.fn(), onPolar = vi.fn();
+    const host = document.createElement('div');
+    render([
+      h(xcKey(intent).Ctrl, { intent, commands: { setXcPolar } as unknown as PreviewCommands }),
+      h(routeSuggestions.XcWingRow, { onPolar })
+    ], host);
+    const [key, route] = host.querySelectorAll('[role="group"][aria-label="Wing"]');
+    for (const group of [key, route]) {
+      expect([...group!.querySelectorAll('button')].map(button => button.getAttribute('aria-label')))
+        .toEqual(['Club paraglider', 'Sport paraglider', 'Comp paraglider', 'Hang glider']);
+    }
+    expect(key!.querySelector('[aria-pressed="true"]')?.id).toBe('xc-pg-club');
+    expect(route!.querySelector('[aria-pressed="true"]')?.textContent).toBe('Sport');
+    expect(route!.querySelector('[id]')).toBeNull();
+    key!.querySelector<HTMLButtonElement>('#xc-pg-comp')!.click();
+    route!.querySelector<HTMLButtonElement>('[title="Hang glider"]')!.click();
+    expect(setXcPolar.mock.calls).toEqual([['pg-comp']]);
+    expect(onPolar.mock.calls).toEqual([['hang-glider']]);
+    expect(host.querySelector('#xc-triangle [aria-hidden]')?.textContent).toBe('Δ ');
+    expect(host.querySelector('#xc-day')?.getAttribute('aria-label')).toBe('Day peak');
+    render(null, host);
+  });
+
   it('maintains WCAG contrast across the distance ramp and distinguishes water, outside, approximate, and peak time', () => {
     const b = makeBuild('20261227T060000Z-00000000-0000-0000-0000-000000000001');
     expect(xcHtml({ build: b, frame: 'f001', layer: 'xc-distance', km: null, bearingDeg: null, shape: 'open', status: 'outside' }, metricUnits))

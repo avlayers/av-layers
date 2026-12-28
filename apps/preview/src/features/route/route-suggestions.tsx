@@ -4,7 +4,7 @@ import type { Turnpoint } from '@av/client/route/model';
 import { DEFAULT_XC_POLAR, XC_ROUTE_MODES, type XcPolarId, type XcRouteMode } from '@av/contracts/layers';
 import type { RouteEstimateResponse, SuggestedXcRoute } from '@av/contracts/xc-route';
 import { Glyph } from '../../ui/glyphs';
-import { dispDist, WING_CHOICES } from '../xc/xc-choices';
+import { dispDist, WING_CHOICES, xcChoiceRow } from '../xc/xc-choices';
 import { fetchRouteEstimate, routeEstimateQuery } from '@av/client/xc';
 
 const MODE_META: Readonly<Record<XcRouteMode, readonly [string, string]>> = {
@@ -15,16 +15,7 @@ function XcWingRow({ xcPolar = DEFAULT_XC_POLAR, onPolar }: {
   readonly xcPolar?: XcPolarId;
   readonly onPolar: (id: XcPolarId) => void;
 }) {
-  return (
-    <div class="route-speed-head" role="group" aria-label="Wing">
-      <span class="route-pop-label">Wing</span>
-      <span class="route-wing-choices route-speed-mode">
-        {WING_CHOICES.map(([id, label, tip]) => (
-          <button key={id} type="button" aria-pressed={xcPolar === id} aria-label={tip} title={tip} onClick={() => onPolar(id)}>{label}</button>
-        ))}
-      </span>
-    </div>
-  );
+  return xcChoiceRow('route', 'Wing', xcPolar, WING_CHOICES, onPolar);
 }
 
 function unpackSuggestedRoute(route: SuggestedXcRoute, o: Turnpoint) {
