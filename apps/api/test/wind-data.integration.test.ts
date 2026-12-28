@@ -146,6 +146,20 @@ it('returns 404 for heterogeneous layouts and falls back when layout is absent',
     await frameLayout(store.bucket, local.manifest, entry(), ctx, signal)))));
 });
 
+it('rechecks frame order when the layout reuses a root parsed for a frame', async () => {
+  const store = bucket(), frames = [...local.manifest.frames];
+  await frameOf(store.bucket);
+  const parseSpy = vi.spyOn(JSON, 'parse');
+  try {
+    [frames[0], frames[1]] = [frames[1]!, frames[0]!];
+    await expect(frameLayout(store.bucket, { ...local.manifest, frames }, entry(), ctx, signal))
+      .rejects.toMatchObject({ status: 503, code: 'publication-invalid', message: 'Wind descriptor identity mismatch' });
+    expect(parseSpy).not.toHaveBeenCalled();
+  } finally { parseSpy.mockRestore(); }
+  await frameLayout(store.bucket, local.manifest, entry(), ctx, signal);
+  expect(store.reads.filter(read => read.key.endsWith('/map-data.json'))).toHaveLength(1);
+});
+
 it('binds shared layouts to the manifest and rechecks expiry after reading', async () => {
   const store = bucket(), retained = entry();
   const mismatched = { ...local.manifest, mapData: { ...numeric.reference, sha256: '0'.repeat(64) } };
