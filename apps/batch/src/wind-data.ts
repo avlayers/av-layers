@@ -287,7 +287,7 @@ function encodeCoverTile(native: WholeDomainGrid['native'], coverage: SparseCove
     if (!coveredCount) { writeFieldCell(view, pos, 0, STATUS_OUTSIDE); continue; }
     const area = (x1 - x0) * (y1 - y0);
     const majorityCovered = coveredCount * 2 >= area;
-    if (!count || (majorityCovered && count * 2 < coveredCount)) {
+    if (!count || (majorityCovered && count * 2 < area)) {
       writeFieldCell(view, pos, 0, majorityCovered ? STATUS_UNAVAILABLE : STATUS_OUTSIDE);
       continue;
     }

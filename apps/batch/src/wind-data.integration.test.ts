@@ -690,8 +690,8 @@ describe('lift pyramid', () => {
   });
 
   it('distinguishes inside-domain unavailable Cloud cover blocks from genuine domain edges', async () => {
-    // Native domain covers x < 8, y < 2 plus two minority-covered edge cells at (8, 0) and (10, 0) in 2×2 blocks (4, 0) and (5, 0).
-    const inside = (x: number, y: number) => (x < 8 && y < 2) || (x === 8 && y === 0) || (x === 10 && y === 0);
+    // Native domain covers x < 8, y < 2 plus minority-covered edge blocks (4, 0) & (5, 0) and a 2/4-covered tie block (7, 0) at x=14..15, y=0.
+    const inside = (x: number, y: number) => (x < 8 && y < 2) || (x === 8 && y === 0) || (x === 10 && y === 0) || ((x === 14 || x === 15) && y === 0);
     const { view } = await writeMockedField('cloud-cover-total', FIELD_ENCODINGS['cloud-cover-total']!, (cover, coverage) => {
       const set = (x: number, y: number, value: number, flag = STATUS_VALID) => {
         const o = sparseCoverageLookup(coverage, x, y)!.offset;
@@ -709,6 +709,8 @@ describe('lift pyramid', () => {
       set(8, 0, 70, STATUS_VALID);
       // Stride-2 cell (5, 0) [x=10..11, y=0..1]: 1/4 covered (minority), 0/4 valid -> STATUS_OUTSIDE (not STATUS_UNAVAILABLE).
       set(10, 0, 0, STATUS_UNAVAILABLE);
+      // Stride-2 cell (7, 0) [x=14..15, y=0..1]: 2/4 covered (majority tie), 1/2 valid (60%) + 1/2 unavailable -> STATUS_UNAVAILABLE (avoids share 16 -> STATUS_OUTSIDE).
+      set(14, 0, 60, STATUS_VALID); set(15, 0, 0, STATUS_UNAVAILABLE);
     }, inside);
     const at = fieldAt(view);
     expect(at(4, 0, 0)).toEqual({ stored: 0, status: STATUS_UNAVAILABLE });
@@ -719,6 +721,7 @@ describe('lift pyramid', () => {
     expect(at(4, 5, 0)).toEqual({ stored: 0, status: STATUS_OUTSIDE });
     // Completely outside block (6, 0): 0/4 covered -> STATUS_OUTSIDE.
     expect(at(4, 6, 0)).toEqual({ stored: 0, status: STATUS_OUTSIDE });
+    expect(at(4, 7, 0)).toEqual({ stored: 0, status: STATUS_UNAVAILABLE });
   });
 
   it('aggregates Cloud base tiers from native cells and keeps a lone hilltop to stride 4 with its land', async () => {
