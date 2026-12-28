@@ -3,22 +3,17 @@ import { runPath, seriesPackPath, seriesPath, seriesRun } from '@av/contracts/pa
 import type { PinnedBuild } from './client-types.ts';
 import type { MosaicViewRequest, SeriesWarmTarget } from './client-numeric-mosaic.ts';
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@av/contracts/format';
+import { coalescedFetch, type InFlightTask } from './client-inflight.ts';
 import { readBoundedBody } from './client-body.ts';
 import { ForecastCapacityError, schedulerFetchBudget } from './client-request-scheduler.ts';
-import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS } from '@av/contracts/wind-data';
+import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_QUERY_CHARS, WIND_PACK_MAX_SPANS } from '@av/contracts/wind-data';
 import { SERIES_INDEX_LIMIT, seriesPlaneBytes, untransposeSeriesWindow, windSeriesLayoutSchema, type WindSeriesLayout } from '@av/contracts/wind-series';
 
 /** How long a build with no series copy stays unasked. Matches the API's absence cache. */
 const ABSENT_MS = 60_000;
 const layouts = new Map<string, { layout: WindSeriesLayout; until: number }>();
 const absentUntil = new Map<string, number>();
-interface PendingLayout {
-  promise: Promise<WindSeriesLayout | null>;
-  controller: AbortController;
-  waiters: number;
-  settled: boolean;
-}
-const pending = new Map<string, PendingLayout>();
+const pending = new Map<string, InFlightTask<WindSeriesLayout | null>>();
 
 /** @internal */
 export function resetSeriesWarmCache(): void {
@@ -102,44 +97,11 @@ async function seriesLayout(source: SeriesWarmTarget, build: PinnedBuild, key: s
   if ((absentUntil.get(key) ?? 0) > Date.now()) return null;
   const cached = layouts.get(key);
   if (cached && cached.until > Date.now()) return cached.layout;
-  let entry = pending.get(key);
-  if (!entry) {
-    const controller = new AbortController(), timer = setTimeout(() => controller.abort(new DOMException('Series layout timed out', 'TimeoutError')), DEFAULT_REQUEST_TIMEOUT_MS);
-    const created: PendingLayout = {
-      controller,
-      waiters: 0,
-      settled: false,
-      promise: null as unknown as Promise<WindSeriesLayout | null>
-    };
-    created.promise = readLayout(source, build, key, controller.signal).finally(() => {
-      created.settled = true;
-      clearTimeout(timer);
-      if (pending.get(key) === created) pending.delete(key);
-    });
-    // Prevent an unhandled rejection if all callers abort before the shared read rejects.
-    created.promise.catch(() => {});
-    pending.set(key, entry = created);
-  }
-  const shared = entry;
-  shared.waiters++;
-  return new Promise<WindSeriesLayout | null>((resolve, reject) => {
-    let released = false;
-    const release = () => {
-      if (released) return;
-      released = true;
-      signal.removeEventListener('abort', abort);
-      if (--shared.waiters > 0 || shared.settled) return;
-      // A warm that starts after this must not join the cancelled read.
-      if (pending.get(key) === shared) pending.delete(key);
-      shared.controller.abort();
-    };
-    const abort = () => { release(); reject(signal.reason); };
-    signal.addEventListener('abort', abort, { once: true });
-    shared.promise.then(
-      value => { release(); resolve(value); },
-      error => { release(); reject(error); }
-    );
-  });
+  return coalescedFetch(pending, key, async controller => {
+    const timer = setTimeout(() => controller.abort(new DOMException('Series layout timed out', 'TimeoutError')), DEFAULT_REQUEST_TIMEOUT_MS);
+    try { return await readLayout(source, build, key, controller.signal); }
+    finally { clearTimeout(timer); }
+  }, signal);
 }
 
 /* A copy is addressed by index in the full rendered frame list, even for a sparse download. */
@@ -169,22 +131,23 @@ export function seriesRequest(runs: readonly SeriesRun[]) {
     bytes += (last - first + 1) * cellBytes;
   }
   const names = runs.map(seriesRun).join(',');
-  return bytes > WIND_PACK_MAX_BYTES || names.length > 2048 ? null : { runs: names, bytes };
+  return bytes > WIND_PACK_MAX_BYTES || names.length > WIND_PACK_MAX_QUERY_CHARS ? null : { runs: names, bytes };
 }
 
 async function readLayout(source: SeriesWarmTarget, build: PinnedBuild, key: string, signal: AbortSignal): Promise<WindSeriesLayout | null> {
   const url = seriesPath(source.seriesBase() + runPath(build.manifest));
   const { status, body } = await readSeries(source, url, 'application/json', SERIES_INDEX_LIMIT, signal);
-  if (status === 404) { remember(absentUntil, key, Date.now() + ABSENT_MS); return null; }
-  if (!body) return null;
   try {
+    signal.throwIfAborted();
+    if (status === 404) { remember(absentUntil, key, Date.now() + ABSENT_MS); return null; }
+    if (!body) return null;
     const parsed = windSeriesLayoutSchema.safeParse(JSON.parse(new TextDecoder().decode(body.bytes)));
     if (!parsed.success || !seriesMatchesFrames(parsed.data, renderedFrames(build.manifest))) {
       remember(absentUntil, key, Date.now() + ABSENT_MS); return null;
     }
     remember(layouts, key, { layout: parsed.data, until: build.expiresAtMs });
     return parsed.data;
-  } finally { body.release(); }
+  } finally { body?.release(); }
 }
 
 function packRuns(layout: WindSeriesLayout, tasks: readonly { kind: string; tile: number; bytes: number }[], frames: readonly string[], source: SeriesWarmTarget, build: PinnedBuild): Run[][] {

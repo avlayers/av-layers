@@ -6,6 +6,7 @@ import { planPreparedSample } from '@av/contracts/sample-reduction';
 import { fineTerrainSlots, sampleFineTerrain } from '@av/forecast/sampler';
 import { type TileMask, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, assertWindFrameLayout, decodeTileMask, interleaveBytePlanesInPlace, parseWindFrame, planarChunks, windLayout } from '@av/contracts/wind-data';
 import type { GeoPoint, PinnedBuild, PointTerrain } from './client-types.ts';
+import { coalescedFetch, type InFlightTask } from './client-inflight.ts';
 import { readBoundedBody } from './client-body.ts';
 import { lruSet } from './client-lru.ts';
 
@@ -44,85 +45,11 @@ interface CachedDescriptor {
 const MAX_POINT_TERRAIN_ENTRIES = 64;
 const MAX_CACHED_DESCRIPTORS = 16;
 const MAX_CACHED_FINE_TILES = 16;
-const DEFAULT_TERRAIN_DEADLINE_MS = 2_500;
+const MAX_TERRAIN_DEADLINE_MS = 2_500;
 
 interface PointTerrainReadOptions {
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
-}
-
-interface InFlightTask<T> {
-  promise: Promise<T>;
-  readonly controller: AbortController;
-  waiters: number;
-}
-
-function coalescedFetch<T>(
-  inFlight: Map<string, InFlightTask<T>>,
-  key: string,
-  run: (signal: AbortSignal) => Promise<T>,
-  waiterSignal?: AbortSignal,
-): Promise<T> {
-  waiterSignal?.throwIfAborted();
-  let task = inFlight.get(key);
-  if (!task || task.controller.signal.aborted) {
-    const controller = new AbortController();
-    const created: InFlightTask<T> = {
-      promise: undefined as unknown as Promise<T>,
-      controller,
-      waiters: 0,
-    };
-    created.promise = run(controller.signal).finally(() => {
-      if (inFlight.get(key) === created) inFlight.delete(key);
-    });
-    void created.promise.catch(() => {});
-    inFlight.set(key, created);
-    task = created;
-  }
-  task.waiters += 1;
-  const activeTask = task;
-  if (!waiterSignal) {
-    return activeTask.promise.finally(() => {
-      activeTask.waiters = Math.max(0, activeTask.waiters - 1);
-    });
-  }
-  return new Promise<T>((resolve, reject) => {
-    let released = false;
-    const release = (aborted: boolean) => {
-      if (released) return;
-      released = true;
-      activeTask.waiters = Math.max(0, activeTask.waiters - 1);
-      if (aborted && activeTask.waiters === 0) {
-        if (inFlight.get(key) === activeTask) inFlight.delete(key);
-        activeTask.controller.abort(waiterSignal.reason);
-      }
-    };
-    const onAbort = () => {
-      release(true);
-      reject(waiterSignal.reason ?? new DOMException('Aborted', 'AbortError'));
-    };
-    if (waiterSignal.aborted) {
-      onAbort();
-      return;
-    }
-    waiterSignal.addEventListener('abort', onAbort, { once: true });
-    activeTask.promise.then(
-      value => {
-        waiterSignal.removeEventListener('abort', onAbort);
-        if (!released) {
-          release(false);
-          resolve(value);
-        }
-      },
-      error => {
-        waiterSignal.removeEventListener('abort', onAbort);
-        if (!released) {
-          release(false);
-          reject(error);
-        }
-      },
-    );
-  });
 }
 
 /** Bounded cache for static fine-surface point terrain lookups across a client lifetime. */
@@ -138,13 +65,8 @@ export class PointTerrainCache {
     fetchImpl: typeof fetch,
     build: PinnedBuild,
     point: GeoPoint,
-    signalOrOptions?: AbortSignal | PointTerrainReadOptions,
+    { signal: callerSignal, timeoutMs = MAX_TERRAIN_DEADLINE_MS }: PointTerrainReadOptions = {},
   ): Promise<PointTerrain | null> {
-    const callerSignal = signalOrOptions instanceof AbortSignal ? signalOrOptions : signalOrOptions?.signal;
-    const rawTimeoutMs = signalOrOptions instanceof AbortSignal ? undefined : signalOrOptions?.timeoutMs;
-    const deadlineMs = rawTimeoutMs !== undefined && Number.isFinite(rawTimeoutMs) && rawTimeoutMs > 0
-      ? rawTimeoutMs
-      : DEFAULT_TERRAIN_DEADLINE_MS;
     callerSignal?.throwIfAborted();
     const fine = build.manifest.surfaces.find(s => s.kind === 'fine');
     const native = build.manifest.surfaces.find(s => s.kind === 'native');
@@ -176,7 +98,7 @@ export class PointTerrainCache {
     const deadlineController = new AbortController();
     const timer = setTimeout(
       () => deadlineController.abort(new DOMException('Fine terrain deadline exceeded', 'TimeoutError')),
-      deadlineMs,
+      Math.min(timeoutMs, MAX_TERRAIN_DEADLINE_MS),
     );
     const signal = callerSignal ? AbortSignal.any([callerSignal, deadlineController.signal]) : deadlineController.signal;
 
@@ -187,8 +109,9 @@ export class PointTerrainCache {
         descriptor = await coalescedFetch(
           this.inFlightDescriptors,
           build.manifest.buildId,
-          async sharedSignal => {
+          async ({ signal: sharedSignal }) => {
             const rawDesc = await readBoundedBytes(fetchImpl, root, 'application/json', WIND_FRAME_LIMIT, sharedSignal);
+            sharedSignal.throwIfAborted();
             if (rawDesc === 'unavailable') {
               return lruSet(this.descriptors, build.manifest.buildId, 'unavailable', MAX_CACHED_DESCRIPTORS);
             }
@@ -224,8 +147,9 @@ export class PointTerrainCache {
             view = await coalescedFetch(
               this.inFlightTiles,
               tileKey,
-              async sharedSignal => {
+              async ({ signal: sharedSignal }) => {
                 const bytes = await readBoundedBytes(fetchImpl, frameChunkPath(root, 'fine', slot), 'application/octet-stream', chunkBytes, sharedSignal);
+                sharedSignal.throwIfAborted();
                 if (bytes === 'unavailable') return 'unavailable';
                 return lruSet(this.tiles, tileKey, createFineCompanionView(bytes, chunkBytes, planar), MAX_CACHED_FINE_TILES);
               },

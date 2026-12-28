@@ -7,7 +7,7 @@ import { pointLiftExpectation, pointSeriesSelection } from './client-point';
 import { PointTerrainCache } from './client-point-terrain';
 import type { PinnedBuild, PointSeries } from './client-types';
 import { fixturePointBuild, fixturePointFetch, fixtureProfileBuild, hourlyOutlookPointBuild, outlookPointBuild, retainedProfileBuild, retainedPointBuild, fixturePointSample, fixtureProfileResponse } from '~tests/client-point-fixture';
-import { bytesResponse, deferred, fakeFetch, jsonResponse, untilAbort } from '~tests/client-fetch';
+import { bytesResponse, deferred, fakeFetch, jsonResponse, slowCancelResponse, untilAbort } from '~tests/client-fetch';
 import { nativeTileDescriptors } from '~tests/forecast-fixture';
 
 const point = { lat: 32.9, lon: -117.25 }, API = 'https://api.test';
@@ -621,9 +621,26 @@ describe('weather-independent static fine-tile point terrain (Finding 2)', () =>
       const view = tiles[Number(url.split('/').at(-1))];
       return view ? bytesResponse(new Uint8Array(view.buffer)) : new Response(null, { status: 404 });
     });
-    const at = (col: number, row: number) => cache.read(API, fetchImpl, build, { lat: row - 40, lon: col });
+    const at = (col: number, row: number, signal?: AbortSignal) => cache.read(API, fetchImpl, build, { lat: row - 40, lon: col }, { signal });
     return { at, fetchImpl, fine };
   }
+
+  it.each([404, 409])('keeps the retried terrain descriptor after a cancelled read returns %s', async status => {
+    const tile = makeTileView((_row, _col, view, offset) => view.setInt16(offset, 999, true));
+    const { at, fetchImpl } = terrainReader([tile, tile]);
+    const first = new AbortController(), late = slowCancelResponse({ status });
+    fetchImpl.mockResolvedValueOnce(late.response);
+    const initial = at(0, 0, first.signal);
+    await waitFor(() => expect(late.cancel).toHaveBeenCalledOnce());
+    first.abort();
+    await expect(initial).rejects.toMatchObject({ name: 'AbortError' });
+    expect(await at(0, 0)).toMatchObject({ elevationM: 999 });
+    late.release();
+    // Let the cancelled read settle before requesting the next tile.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(await at(64, 0)).toMatchObject({ elevationM: 999 });
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+  });
 
   it('blends terrain independently of lift, rejecting invalid packed and lift bytes', async () => {
     const tile = makeTileView((r, c, view, pos) => {
@@ -748,7 +765,7 @@ describe('weather-independent static fine-tile point terrain (Finding 2)', () =>
       throw new Error('Unexpected URL');
     });
     const abortFirst = new AbortController();
-    const firstRead = sharedCache.read(API, coalescedFetchImpl, build, araPoint, abortFirst.signal);
+    const firstRead = sharedCache.read(API, coalescedFetchImpl, build, araPoint, { signal: abortFirst.signal });
     const secondRead = sharedCache.read(API, coalescedFetchImpl, build, { lat: 40.42, lon: 44.46 });
     await waitFor(() => expect(descFetches).toBe(1));
     abortFirst.abort(new DOMException('Aborted', 'AbortError'));

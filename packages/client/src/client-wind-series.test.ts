@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { PinnedBuild } from './client-types.ts';
 import type { SeriesWarmTarget } from './client-numeric-mosaic.ts';
 import { fixtureBuild } from '~tests/forecast-fixture.ts';
-import { jsonResponse, bytesResponse, streamResponse } from '~tests/client-fetch.ts';
+import { jsonResponse, bytesResponse, slowCancelResponse, streamResponse } from '~tests/client-fetch.ts';
 import { seriesPlaneBytes, transposeSeriesWindow } from '@av/contracts/wind-series';
 import { resetSeriesWarmCache, seriesRequest, seriesWindows, warmSeriesWindow } from './client-wind-series.ts';
 
@@ -285,4 +285,40 @@ it('starts a fresh layout read for a warm that follows the last caller aborting'
   const urls = fetchImpl.mock.calls.map(([input]) => new URL(String(input)).pathname);
   expect(urls.filter(path => path.endsWith('/series'))).toHaveLength(2);
   expect(urls.at(-1)).toMatch(/\/series\/pack$/);
+});
+
+it.each(['abort', 'timeout'])('keeps the retry layout when a late 404 follows %s', async mode => {
+  resetSeriesWarmCache();
+  vi.useFakeTimers();
+  const late = slowCancelResponse({ status: 404 }), first = new AbortController();
+  const frames = ['f0', 'f1'];
+  let layouts = 0, packs = 0;
+  const source = target(async input => {
+    if (String(input).endsWith('/series')) {
+      if (++layouts === 1) return late.response;
+      return jsonResponse({ frames, kinds: [{ kind: 'fine', chunkBytes: 20, window: 2, chunks: 1 }] });
+    }
+    packs++;
+    return bytesResponse(new Uint8Array(40));
+  });
+  const request = { source, build: build(), frames, bounds, metresPerPixel: 1000 };
+  const initial = warmSeriesWindow({ ...request, signal: first.signal });
+  await vi.advanceTimersByTimeAsync(1);
+  expect(late.cancel).toHaveBeenCalledOnce();
+  // A second waiter outlives the shared layout deadline by 1 ms.
+  const other = mode === 'timeout' ? warmSeriesWindow(request) : undefined;
+  if (other) await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS - 1);
+  else first.abort();
+  await initial;
+  const retry = warmSeriesWindow(request);
+  await vi.advanceTimersByTimeAsync(0);
+  expect([layouts, packs]).toEqual([2, 1]);
+  await retry;
+  late.release();
+  await vi.advanceTimersByTimeAsync(0);
+  await other;
+  source.seeded.clear();
+  await warmSeriesWindow(request);
+  expect([layouts, packs]).toEqual([2, 2]);
+  expect(source.seeded.size).toBe(2);
 });
