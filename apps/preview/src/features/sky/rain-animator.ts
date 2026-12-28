@@ -61,6 +61,7 @@ export class RainAnimator {
   /** Over a Field the drops draw lighter (`skyOverField`); none stops the animation. */
   private fill = 1;
   private visible: boolean;
+  private paused: boolean;
   private rafId: number | null = null;
   private lastTickMs = 0;
   private dueMs = -Infinity;
@@ -99,11 +100,12 @@ export class RainAnimator {
 
   constructor(
     private readonly map: MapLibreMap,
-    options: { darkChrome: boolean; opacity: number; visible: boolean }
+    options: { darkChrome: boolean; opacity: number; visible: boolean; paused?: boolean }
   ) {
     this.darkChrome = options.darkChrome;
     this.opacity = options.opacity;
     this.visible = options.visible;
+    this.paused = Boolean(options.paused);
 
     if (typeof document !== 'undefined') {
       const el = document.createElement('canvas');
@@ -137,7 +139,7 @@ export class RainAnimator {
     if (this.disposed || this.field === field) return;
     this.field = field;
     this.rebuildViewportDistribution(true);
-    if (!field || field.wetIndices.length === 0) {
+    if (!field || field.wetIndices.length === 0 || this.isPaused()) {
       this.clearCanvas();
     }
     this.syncLoop();
@@ -166,6 +168,12 @@ export class RainAnimator {
     if (this.visible === visible || this.disposed) return;
     this.visible = visible;
     if (!visible) this.clearCanvas();
+    this.syncLoop();
+  }
+
+  setPaused(paused: boolean): void {
+    if (this.paused === paused || this.disposed) return;
+    this.paused = paused;
     this.syncLoop();
   }
 
@@ -199,8 +207,12 @@ export class RainAnimator {
     );
   }
 
+  private isPaused(): boolean {
+    return this.paused || (typeof document !== 'undefined' && document.hidden);
+  }
+
   private shouldRenderStatic(): boolean {
-    return this.hasActiveRain() && prefersReducedMotion();
+    return this.hasActiveRain() && !this.isPaused() && prefersReducedMotion();
   }
 
   private currentViewBounds(): PrecipBounds {
@@ -314,7 +326,7 @@ export class RainAnimator {
   }
 
   private syncLoop(): void {
-    if (!this.hasActiveRain() || (typeof document !== 'undefined' && document.hidden)) {
+    if (!this.hasActiveRain() || this.isPaused()) {
       this.stopLoop();
       if (!this.visible || !this.hasActiveRain()) this.clearCanvas();
       return;
@@ -330,7 +342,7 @@ export class RainAnimator {
     this.dueMs = -Infinity;
     const tick = (now: number): void => {
       this.rafId = null;
-      if (this.disposed || !this.hasActiveRain() || (typeof document !== 'undefined' && document.hidden)) return;
+      if (this.disposed || !this.hasActiveRain() || this.isPaused()) return;
       if (now >= this.dueMs - FRAME_SLACK_MS) {
         // Advance the due time by a whole frame (≤30 fps at any refresh rate); resync after a stall.
         this.dueMs = (now - this.dueMs > FRAME_MS ? now : this.dueMs) + FRAME_MS;

@@ -16,7 +16,7 @@ export class WindOverlay implements MapChannel {
   private prepared: WindPreparedGrid | null = null;
   private releasePrepared: (() => void) | null = null;
   private frame: string | null = null;
-  private options: WindOverlayOptions = { style: 'trails', visible: true, paused: false, units: 'metric' };
+  private options: WindOverlayOptions = { style: 'trails', visible: true, paused: false, occluded: false, units: 'metric' };
   private readonly deck: WindDeck;
   private moveRaf: number | null = null;
   private mapLost = false;
@@ -94,12 +94,14 @@ export class WindOverlay implements MapChannel {
   }
 
   update(view: ChannelView): void {
+    const occluded = Boolean(view.occluded);
     const next: WindOverlayOptions = {
-      style: view.windStyle, visible: view.windVisible && !view.peeking, paused: view.windPaused,
-      units: view.units, darkChrome: themeOption(view.theme).darkChrome
+      style: view.windStyle, visible: view.windVisible && !view.peeking, paused: view.windPaused || occluded,
+      occluded, units: view.units, darkChrome: themeOption(view.theme).darkChrome
     };
     const current = this.options;
     if (next.style === current.style && next.visible === current.visible && next.paused === current.paused
+      && next.occluded === current.occluded
       && resolvedWindUnit(next.units) === resolvedWindUnit(current.units) && next.darkChrome === current.darkChrome) return;
     this.applyOptions(next);
   }

@@ -181,6 +181,11 @@ export class RainLayerController {
     this.animator?.setFill(fill);
   }
 
+  /** Pauses or resumes the screen-space raindrop loop without hiding or releasing retained precipitation data. */
+  setPaused(paused: boolean): void {
+    this.animator?.setPaused(paused);
+  }
+
   syncStyleAndVisibility(styles: ChannelStyles, opacity: number, visible: boolean): void {
     this.animator?.setDarkChrome(styles.darkChrome);
     this.animator?.setOpacity(opacity);
