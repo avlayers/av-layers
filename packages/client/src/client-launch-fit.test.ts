@@ -23,6 +23,7 @@ it.each([
   ['unread', { wind }, at(15, 225), calm, null],
   ['unread', { wind }, null, calm, 10],
   ['direction-unknown', {}, at(15, 225), calm, 10],
+  ['direction-unknown', { wind, name: 'HG-only' }, at(15, 225), calm, 10],
   ['direction-unknown', { wind, name: 'Ridge (no PG)' }, at(15, 225), calm, 10]
 ])('says %s', (reason, site, ground, aloft, gust) => {
   expect(assessLaunchFit(site, ground, aloft, gust).reason).toBe(reason);
