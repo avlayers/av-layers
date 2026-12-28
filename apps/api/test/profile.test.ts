@@ -185,7 +185,8 @@ describe('native profile API', () => {
   it.each([
     { location: 'a cell center', point: nativePoint(6, 8), donorX: 6, donorWindU: 3 },
     { location: 'an off-node point', point: nativePoint(5.75, 8.2), donorX: 6, donorWindU: 3, pointWindU: 2 },
-    { location: 'the midpoint between cell centers', point: nativePoint(5.5, 8), donorX: 5, donorWindU: -1, pointWindU: 1 }
+    { location: 'the midpoint between cell centers', point: nativePoint(5.5, 8), donorX: 5, donorWindU: -1, pointWindU: 1 },
+    { location: 'the longitude seam midpoint', point: nativePoint(31.5, 8), donorX: 31, donorWindU: 103, pointWindU: 41 }
   ])('uses one native cell for scalar layers, levels, and derived diagnostics at $location', async ({ point, donorX, donorWindU, pointWindU }) => {
     const f = attachNativeProfiles(createV5Fixture({ nativeLayers: layers,
       nativeValue: (layer, frame, x) => layer === 'wind-10m-u' ? 3 + 4 * (x - 6) : nativeValue(layer, frame, x) }));

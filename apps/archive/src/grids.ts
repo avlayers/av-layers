@@ -36,6 +36,7 @@ import {
   publishedReduction,
   SAMPLE_SHARD_TARGET_BYTES,
   sampleCells,
+  sampleGroups,
   samplingCovered
 } from '@av/forecast';
 import { putImmutableVerified, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
@@ -573,21 +574,9 @@ export async function restoreGridSample(options: RestoreGridSampleOptions): Prom
     const surfaceArchive = gridIndex.surfaces.find(s => s.surfaceId === surface.id);
     if (!surfaceArchive) throw new Error(`Archived surface shards missing for ${surface.id}`);
 
-    const groups = new Map<number, { firstFrame: number; frameCount: number; shards: typeof surface.samples.shards[number][] }>();
-    for (const shard of surface.samples.shards) {
-      const existing = groups.get(shard.group);
-      if (existing) existing.shards.push(shard);
-      else groups.set(shard.group, { firstFrame: shard.firstFrame, frameCount: shard.frameCount, shards: [shard] });
-    }
-
+    const groups = sampleGroups(surface);
     for (const { frame, index: frameIdx } of selectedFrames) {
-      let matchingGroup: { groupId: number; firstFrame: number; frameCount: number; shards: typeof surface.samples.shards[number][] } | undefined;
-      for (const [groupId, group] of groups) {
-        if (frameIdx >= group.firstFrame && frameIdx < group.firstFrame + group.frameCount) {
-          matchingGroup = { groupId, ...group };
-          break;
-        }
-      }
+      const matchingGroup = groups.find(group => frameIdx >= group.firstFrame && frameIdx < group.firstFrame + group.frameCount);
       if (!matchingGroup || !plan) {
         for (const layer of surfaceLayers) {
           resultFrames[frame.id]![layer] = {
@@ -601,8 +590,7 @@ export async function restoreGridSample(options: RestoreGridSampleOptions): Prom
         continue;
       }
 
-      const channelCount = matchingGroup.frameCount * surface.layers.length;
-      const layout = prepareShardedSamplePackLayout(surface.grid, coverage.blockIds, channelCount, SAMPLE_SHARD_TARGET_BYTES, CELL_BYTES);
+      const layout = prepareShardedSamplePackLayout(surface.grid, coverage.blockIds, matchingGroup.channelCount, SAMPLE_SHARD_TARGET_BYTES, CELL_BYTES);
       const localFrame = frameIdx - matchingGroup.firstFrame;
       const channels = surfaceLayers.map(layer => localFrame * surface.layers.length + surface.layers.indexOf(layer));
       const packed = planShardedPackedSample(layout, plan, channels, matchingGroup.shards);

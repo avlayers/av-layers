@@ -1,29 +1,22 @@
 import { CELL_BYTES, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_SPARSE_COVERAGE_BYTES, PAGED_SPARSE_BLOCK_BYTES, PAGED_SPARSE_PAGE_BLOCKS, PAGED_SPARSE_ROOT_LIMIT, SAMPLE_BLOCK_SIZE, assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, assertSparseCoverageHalo, canonicalGridJson, createSparseCoverage, decodePagedSparsePage, lookupPagedSparseBlock, pagedBlockExtent, pagedSparsePageIndex, parsePagedSparseRoot, sha256Hex, sparseCoverageDescriptorSchema, coveragePrefix, decodeSparseCoverage, sameGrid, type ForecastSurfaceV5, type PagedSparseRoot, type SparseCoverageDescriptor, type SparseCoverageMask } from '@av/contracts';
-import { SAMPLE_SHARD_TARGET_BYTES, planSample, prepareShardedSamplePackLayout, type ShardedSamplePackLayout } from '@av/forecast';
+import { SAMPLE_SHARD_TARGET_BYTES, planSample, prepareShardedSamplePackLayout, sampleGroups, type SampleGroup, type ShardedSamplePackLayout } from '@av/forecast';
 import { countCacheHit, ByteCache, ISOLATE_CACHE_BUDGETS, MaterializedReads, ObjectSizeError, ResourceLimitError, perBucket, readVerifiedObject, parseBoundedJson, reserveAllocation, estimateJsonBytes, type WaitContext } from './resources';
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 
 export class CoverageError extends Error {}
-interface FrameGroupShard {
-  group: number; firstFrame: number; frameCount: number; blockShard: number;
-  firstBlock: number; blockCount: number; storedCells: number; bytes: number; key: string; sha256: string;
-}
-interface FrameGroup {
-  group: number; firstFrame: number; frameCount: number; channelCount: number; shards: readonly FrameGroupShard[];
-}
 export interface ResolvedSparseCoverage {
   descriptor: SparseCoverageDescriptor;
   mask: SparseCoverageMask;
   layouts: ReadonlyMap<number, ShardedSamplePackLayout>;
   profileLayouts: ReadonlyMap<string, ShardedSamplePackLayout>;
-  groups: readonly FrameGroup[];
+  groups: readonly SampleGroup[];
 }
 interface SparseTiles { descriptor: SparseCoverageDescriptor; tiles: Uint8Array }
 const caches = new WeakMap<R2Bucket, ByteCache<string, ResolvedSparseCoverage | SparseTiles>>();
 const flights = new WeakMap<R2Bucket, MaterializedReads<ResolvedSparseCoverage | SparseTiles>>();
 const scalarBindings = new WeakMap<ResolvedSparseCoverage, WeakSet<ForecastSurfaceV5>>();
 const profileBindings = new WeakMap<ResolvedSparseCoverage, WeakSet<ForecastSurfaceV5>>();
-const surfaceGroups = new WeakMap<ForecastSurfaceV5, readonly FrameGroup[]>();
+const surfaceGroups = new WeakMap<ForecastSurfaceV5, readonly SampleGroup[]>();
 const tileFlights = new WeakMap<R2Bucket, MaterializedReads<SparseTiles>>();
 const COVERAGE_CACHE_BYTES = ISOLATE_CACHE_BUDGETS.coverage;
 // Each configured native/fine surface retains a mask and tile entry; the byte cap stays fixed.
@@ -115,22 +108,13 @@ function bindLayout(coverage: ResolvedSparseCoverage, surface: ForecastSurfaceV5
   admitted.add(surface);
 }
 
-function frameGroups(surface: ForecastSurfaceV5): readonly FrameGroup[] {
+function frameGroups(surface: ForecastSurfaceV5): readonly SampleGroup[] {
   const cached = surfaceGroups.get(surface);
   if (cached) return cached;
-  const shards = surface.samples.shards;
-  const grouped = new Map<number, { firstFrame: number; frameCount: number; channelCount: number; shards: FrameGroupShard[] }>();
-  for (const shard of shards) {
-    const channelCount = shard.frameCount * surface.layers.length;
-    const group = grouped.get(shard.group);
-    if (!group) grouped.set(shard.group, { firstFrame: shard.firstFrame, frameCount: shard.frameCount, channelCount, shards: [shard] });
-    else {
-      if (group.firstFrame !== shard.firstFrame || group.frameCount !== shard.frameCount) throw new CoverageError('Inconsistent frame group shard');
-      group.shards.push(shard);
-    }
+  const result = sampleGroups(surface);
+  for (const group of result) {
+    if (group.shards.some(shard => shard.firstFrame !== group.firstFrame || shard.frameCount !== group.frameCount)) throw new CoverageError('Inconsistent frame group shard');
   }
-  const result = [...grouped.entries()].sort(([left], [right]) => left - right)
-    .map(([group, value]) => ({ group, ...value, shards: value.shards.slice().sort((left, right) => left.blockShard - right.blockShard) }));
   surfaceGroups.set(surface, result);
   return result;
 }

@@ -1,10 +1,10 @@
 /** Serve a bounded single-frame atmospheric cross-section over native profile columns. */
-import { gridSpacingM, sha256Hex, sparseCoverageLookup, type ManifestV5 } from '@av/contracts';
+import { gridSpacingM, sha256Hex, type ManifestV5 } from '@av/contracts';
 import {
   DEFAULT_TRANSECT_COLUMNS, isWaveCapableGridKm, MAX_TRANSECT_COLUMNS, MAX_TRANSECT_R2_READS,
   MAX_TRANSECT_RANGE_BYTES, MAX_TRANSECT_RESPONSE_BYTES, type TransectColumn, type TransectResponse
 } from '@av/contracts/transect';
-import { planSample, planShardedPackedSample, readProfileRecord, samplingCovered, type NativeProfile, type SamplePlan } from '@av/forecast';
+import { donorPlan, planShardedPackedSample, profileDonor, readProfileRecord, type NativeProfile, type SamplePlan } from '@av/forecast';
 import {
   effectiveCloudHumidityPercent, geometricWFromOmegaMps, potentialTemperatureK,
   specificHumidityFromDewPointKgKg, THERMODYNAMIC_CONSTANTS
@@ -192,10 +192,9 @@ export async function serveTransect(request: Request, bucket: R2Bucket, ctx: Wai
       if (!layout) fail(503, 'publication-invalid', 'Missing atmospheric profile layout');
       const stationDonors: (number | null)[] = [], unique = new Map<number, SamplePlan>();
       for (const st of stations) {
-        const nb = samplingCovered(coverage.mask, st.lat, st.lon) ? planSample(surface.grid, st.lat, st.lon) : null;
-        const donor = nb?.contributors.filter(c => sparseCoverageLookup(coverage.mask.coverage, c.column, c.row)?.output).sort((a, b) => b.weight - a.weight)[0];
-        stationDonors.push(donor ? donor.index : null);
-        if (donor && !unique.has(donor.index)) unique.set(donor.index, { contributors: [{ ...donor, weight: 1 }], byteRange: { offset: 0, length: 0 } });
+        const donor = profileDonor(coverage.mask, st.lat, st.lon);
+        stationDonors.push(donor?.index ?? null);
+        if (donor && !unique.has(donor.index)) unique.set(donor.index, donorPlan(donor));
       }
       const ch = frameIndex - group.firstFrame, byShard = new Map<string, { shard: PackedRange['shard']; items: Read[] }>();
       for (const [cell, plan] of unique) {

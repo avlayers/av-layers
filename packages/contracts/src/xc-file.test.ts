@@ -76,6 +76,9 @@ describe('xc-file binary contract', () => {
     expect([...decoded.openCodes[3]!]).toEqual([...openCodes[3]!]);
     expect([...decoded.closedCodes[0]!]).toEqual([...closedCodes[0]!]);
     expect([...decoded.closedCodes[3]!]).toEqual([...closedCodes[3]!]);
+    expect(decoded.dirCodes).toEqual(dirCodes);
+    const legacy = { ...decoded, dirCodes: undefined };
+    expect(await decodeXcTile(deflateRawSync(encodeXcTile(legacy)))).toEqual(legacy);
     expect(xcTileAddr(46.41, 8.13, XC_DETAIL_ZOOM)).toBe((16 << 8) | 11);
   });
 
@@ -94,7 +97,24 @@ describe('xc-file binary contract', () => {
     }
   });
 
-  it('rejects corrupt magic and truncated indexes', () => {
+  it('preserves AXC1 bytes and validates the whole directory before lookup', () => {
+    const overview = Uint8Array.of(1, 2), detail = Uint8Array.of(3);
+    const header = { model: 'gfs', buildId: 'build', frames: ['f0', 'f1'], polars: XC_POLARS };
+    const low = { z: 0, x: 0, y: 0, bytes: overview, sha256: sha(overview) };
+    const high = { z: 5, x: 16, y: 11, bytes: detail, sha256: sha(detail) };
+    const file = encodeXcFile(header, [low, high]);
+    expect(sha(file)).toBe('474af4dc7fe407f86b330192a1e8be781a38a40e1f00f289788623b32b4c2e1c');
+    const end = file.length - 3;
     expect(() => parseXcFile(new Uint8Array(16))).toThrow('Not an XC file');
+    expect(() => parseXcFile(file.subarray(0, end - 1))).toThrow('cut short');
+    for (const [field, value] of [[4, end], [8, 0], [8, 2 * 1024 * 1024 + 1]] as const) {
+      const bad = file.slice();
+      new DataView(bad.buffer).setUint32(end - 44 + field, value, true);
+      expect(() => parseXcFile(bad)).toThrow('Invalid XC file index');
+    }
+    const index = parseXcFile(encodeXcFile(header, [high, low, { ...high, bytes: overview, sha256: low.sha256 }]));
+    expect(index.tile(5, 16, 11)?.sha256).toBe(high.sha256);
+    expect(index.tile(0, 0, 0)?.sha256).toBe(low.sha256);
+    expect(index.tile(5, 16, 12)).toBeUndefined();
   });
 });

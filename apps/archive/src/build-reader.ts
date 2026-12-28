@@ -2,9 +2,8 @@ import pMap from 'p-map';
 import {
   assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, decodeSparseCoverage, manifestV5Schema, MAX_COVERAGE_DESCRIPTOR_BYTES,
   MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SPARSE_COVERAGE_BYTES, parseBoundedJson, sameGrid, sparseCoverageDescriptorSchema,
-  sparseCoverageLookup, type ForecastSurfaceV5, type ManifestV5, type ModelId, type SparseCoverageMask
+  type ForecastSurfaceV5, type ManifestV5, type ModelId, type SparseCoverageMask
 } from '@av/contracts';
-import { planSample, samplingCovered, type SamplePlan } from '@av/forecast';
 import { sha256Hex, type ArchiveReadStore } from './storage.js';
 
 /** Ranges at most `gap` bytes apart are one read of at most `span` bytes. */
@@ -37,24 +36,6 @@ export async function readSurfaceMask(store: BuildStore, surface: ForecastSurfac
   assertSampleLayoutBindingV5(surface, binding);
   if (surface.profiles) assertProfileLayoutBindingV5(surface, binding);
   return { grid: surface.grid, bounds, coverage, tiles: new Uint8Array(0), maxZoom };
-}
-
-/** The cell `/profile` reads at a place (`apps/api/src/profile.ts`): the heaviest covered neighbour, or null outside. */
-export function profileDonor(mask: SparseCoverageMask, lat: number, lon: number): SamplePlan['contributors'][number] | null {
-  const neighbourhood = samplingCovered(mask, lat, lon) ? planSample(mask.grid, lat, lon) : null;
-  return neighbourhood?.contributors.filter(cell => sparseCoverageLookup(mask.coverage, cell.column, cell.row)?.output)
-    .sort((a, b) => b.weight - a.weight)[0] ?? null;
-}
-
-/** A surface's sample shards by frame group. */
-export function sampleGroups(surface: ForecastSurfaceV5) {
-  const groups = new Map<number, { firstFrame: number; frameCount: number; shards: ForecastSurfaceV5['samples']['shards'][number][] }>();
-  for (const shard of surface.samples.shards) {
-    const group = groups.get(shard.group);
-    if (group) group.shards.push(shard);
-    else groups.set(shard.group, { firstFrame: shard.firstFrame, frameCount: shard.frameCount, shards: [shard] });
-  }
-  return [...groups].sort(([a], [b]) => a - b).map(([, group]) => ({ ...group, shards: group.shards.sort((a, b) => a.blockShard - b.blockShard) }));
 }
 
 /** Joins byte ranges at most `maxGapBytes` apart into spans of at most `maxSpanBytes`. */

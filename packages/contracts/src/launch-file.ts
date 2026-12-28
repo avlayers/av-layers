@@ -1,5 +1,5 @@
 import * as z from './zod.ts';
-import { parseBoundedJson } from './json.ts';
+import { encodeTileFile, inflateTile, parseTileFile, ROW_BYTES, tileRange, type TileRange } from './tile-file.ts';
 import type { LayerId } from './layers.ts';
 import { fromBytePlanes, toBytePlanes } from './wind-data.ts';
 
@@ -22,7 +22,7 @@ export const LAUNCH_HEAD_BYTES = 256 * 1024;
 export const LAUNCH_TILE_BYTES = 2 * 1024 * 1024;
 const LAUNCH_TILE_RAW_BYTES = 16 * 1024 * 1024;
 const MAGIC = 0x31_57_4c_41; // "ALW1"
-const ROW_BYTES = 44, PREFIX_BYTES = 12, JSON_LIMIT = 16 * 1024, JSON_TOKENS = 2048;
+const FORMAT = { name: 'Launch', magic: MAGIC, headBytes: LAUNCH_HEAD_BYTES, tileBytes: LAUNCH_TILE_BYTES, rawBytes: LAUNCH_TILE_RAW_BYTES } as const;
 /** `marks` bits: the point forecast has the layer at this frame; its value is a blend of cells. */
 export const LAUNCH_READ = 1, LAUNCH_INTERPOLATED = 2;
 
@@ -43,12 +43,11 @@ const tileSchema = z.strictObject({ model: z.string(), buildId: z.string(), site
   layers: z.array(z.enum(LAUNCH_LAYERS)).check(z.minLength(1), z.maxLength(LAUNCH_LAYERS.length)), pge: count, osm: count });
 
 type LaunchFileHeader = z.infer<typeof headerSchema>;
-interface LaunchTileRow { readonly offset: number; readonly bytes: number; readonly sha256: string }
 export interface LaunchFileIndex {
   readonly header: LaunchFileHeader;
   /** What the index holds in memory. */
   readonly bytes: number;
-  tile(x: number, y: number): LaunchTileRow | undefined;
+  tile(x: number, y: number): TileRange | undefined;
 }
 
 /** One z8 tile's launches: ParaglidingEarth's first, then OpenStreetMap's. Per-hour arrays run launch, then frame. */
@@ -81,44 +80,17 @@ export function launchTileAt(lat: number, lon: number): { x: number; y: number }
   return { x: clamp((lon + 180) / 360 * size), y: clamp((0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * size) };
 }
 
-const hex = (bytes: Uint8Array): string => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
-
 export function encodeLaunchFile(header: LaunchFileHeader, tiles: readonly { readonly x: number; readonly y: number; readonly bytes: Uint8Array; readonly sha256: string }[]): Uint8Array {
-  const json = new TextEncoder().encode(JSON.stringify(headerSchema.parse(header)));
-  const head = PREFIX_BYTES + json.length + tiles.length * ROW_BYTES;
-  if (json.length > JSON_LIMIT || head > LAUNCH_HEAD_BYTES) throw new RangeError('Launch file index exceeds its budget');
-  const out = new Uint8Array(tiles.reduce((sum, tile) => sum + tile.bytes.length, head)), view = new DataView(out.buffer);
-  view.setUint32(0, MAGIC, true); view.setUint32(4, json.length, true); view.setUint32(8, tiles.length, true);
-  out.set(json, PREFIX_BYTES);
-  let row = PREFIX_BYTES + json.length, offset = head;
-  for (const { x, y, bytes, sha256 } of tiles) {
-    if (!bytes.length || bytes.length > LAUNCH_TILE_BYTES) throw new RangeError(`Launch tile ${x}/${y} exceeds its budget: ${bytes.length} B`);
-    view.setUint8(row, x); view.setUint8(row + 1, y); view.setUint32(row + 4, offset, true); view.setUint32(row + 8, bytes.length, true);
-    for (let i = 0; i < 32; i++) out[row + 12 + i] = parseInt(sha256.slice(i * 2, i * 2 + 2), 16);
-    out.set(bytes, offset);
-    row += ROW_BYTES; offset += bytes.length;
-  }
-  return out;
+  return encodeTileFile(FORMAT, headerSchema.parse(header), tiles, tile => [tile.x, tile.y]);
 }
 
 /** The header and index from the first `LAUNCH_HEAD_BYTES` (or fewer, when the file is shorter) of a launch file. */
 export function parseLaunchFile(head: Uint8Array): LaunchFileIndex {
-  const prefix = new DataView(head.buffer, head.byteOffset, head.byteLength);
-  if (head.length < PREFIX_BYTES || prefix.getUint32(0, true) !== MAGIC) throw new RangeError('Not a launch file');
-  const json = prefix.getUint32(4, true), tiles = prefix.getUint32(8, true), start = PREFIX_BYTES + json, end = start + tiles * ROW_BYTES;
-  if (json > JSON_LIMIT || end > head.length) throw new RangeError('Launch file index is cut short');
-  const header = headerSchema.parse(parseBoundedJson(head.subarray(PREFIX_BYTES, start), JSON_TOKENS));
-  const rows = new Uint8Array(head.subarray(start, end)), view = new DataView(rows.buffer);
-  for (let row = 0, offset = end; row < rows.length; row += ROW_BYTES) {
-    const bytes = view.getUint32(row + 8, true);
-    if (view.getUint32(row + 4, true) !== offset || !bytes || bytes > LAUNCH_TILE_BYTES) throw new RangeError('Invalid launch file index');
-    offset += bytes;
-  }
+  const { header, rows, view } = parseTileFile(FORMAT, head, value => headerSchema.parse(value));
   return { header, bytes: rows.length, tile(x, y) {
-    for (let row = 0; row < rows.length; row += ROW_BYTES) {
-      if (rows[row] === x && rows[row + 1] === y) return { offset: view.getUint32(row + 4, true), bytes: view.getUint32(row + 8, true), sha256: hex(rows.subarray(row + 12, row + ROW_BYTES)) };
-    }
-    return undefined;
+    let row = 0;
+    while (row < rows.length && (rows[row] !== x || rows[row + 1] !== y)) row += ROW_BYTES;
+    return row === rows.length ? undefined : tileRange(view, row);
   } };
 }
 
@@ -144,13 +116,11 @@ export function encodeLaunchTile(tile: LaunchTile): Uint8Array {
 
 /** Inflates and reads one stored tile. */
 export async function decodeLaunchTile(stored: Uint8Array): Promise<LaunchTile> {
-  const raw = await inflate(stored), view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
-  const jsonBytes = raw.length < 4 ? Infinity : view.getUint32(0, true);
-  if (jsonBytes > JSON_LIMIT || 4 + jsonBytes > raw.length) throw new RangeError('Launch tile is cut short');
-  const header = tileSchema.parse(parseBoundedJson(raw.subarray(4, 4 + jsonBytes), JSON_TOKENS));
+  const { header: json, body: raw } = await inflateTile(FORMAT, stored);
+  const header = tileSchema.parse(json);
   const launches = header.pge + header.osm, hours = launches * header.frames.length;
-  if (raw.length !== 4 + jsonBytes + launches * 12 + hours * (8 + header.layers.length * 6)) throw new RangeError('Launch tile bytes differ from its header');
-  let at = 4 + jsonBytes;
+  if (raw.length !== launches * 12 + hours * (8 + header.layers.length * 6)) throw new RangeError('Launch tile bytes differ from its header');
+  let at = 0;
   const planes = (cells: number) => { const array = fromBytePlanes(raw.subarray(at, at + cells * 4), 4); at += cells * 4; return array.buffer as ArrayBuffer; };
   const bytes = () => { const array = raw.subarray(at, at + hours); at += hours; return array; };
   return {
@@ -159,19 +129,4 @@ export async function decodeLaunchTile(stored: Uint8Array): Promise<LaunchTile> 
     aloftMps: new Float32Array(planes(hours)), aloftFromDeg: new Float32Array(planes(hours)),
     values: header.layers.map(() => new Float32Array(planes(hours))), states: header.layers.map(bytes), marks: header.layers.map(bytes)
   };
-}
-
-async function inflate(stored: Uint8Array): Promise<Uint8Array> {
-  const reader = new Blob([stored as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (let next = await reader.read(); !next.done; next = await reader.read()) {
-    total += next.value.length;
-    if (total > LAUNCH_TILE_RAW_BYTES) { await reader.cancel(); throw new RangeError('Launch tile exceeds its budget'); }
-    chunks.push(next.value);
-  }
-  const out = new Uint8Array(total);
-  let at = 0;
-  for (const chunk of chunks) { out.set(chunk, at); at += chunk.length; }
-  return out;
 }

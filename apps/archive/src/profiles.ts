@@ -10,30 +10,28 @@ import {
   parseBoundedJson,
   prepareGridGeometry,
   sampleStatusName,
-  type LayerId,
   type ModelId
 } from '@av/contracts';
 import type { Environment } from '@av/contracts/models';
 import {
+  donorPlan,
   packedCellsFromRange,
   packedRecordsFromRange,
   planShardedPackedSample,
   prepareShardedSamplePackLayout,
+  PROFILE_DERIVED_LAYERS,
+  profileDonor,
   publishedReduction,
   readProfileRecord,
   SAMPLE_SHARD_TARGET_BYTES,
   sampleCells,
+  sampleGroups,
   type NativeProfile,
   type SamplePlan
 } from '@av/forecast';
-import { profileDonor, readBuildManifest, readShard, readSurfaceMask, sampleGroups } from './build-reader.js';
+import { readBuildManifest, readShard, readSurfaceMask } from './build-reader.js';
 import { computeGenerationHash, type RosterCoordinate } from './extract.js';
 import { createMemoryArchiveStore, putImmutableVerified, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
-
-const PROFILE_DERIVED_LAYERS: readonly LayerId[] = [
-  'sfc-temp-c', 'sfc-dewpoint-c', 'pbl-height-agl', 'wind-10m-u', 'wind-10m-v',
-  'thermal-top-msl', 'thermal-velocity', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v'
-];
 
 const MAX_DECOMPRESSED_PROFILES_BYTES = 128 * 1024 * 1024;
 const DEFAULT_MAX_PROFILE_PART_UNCOMPRESSED_BYTES = 48 * 1024 * 1024;
@@ -144,10 +142,7 @@ interface ExtractBuildProfilesOptions {
   readonly signal?: AbortSignal;
 }
 
-/**
- * Extract native atmospheric profiles + the 10 same-donor DERIVED_LAYERS scalars
- * using exact output-filtered donor selection (matching apps/api/src/profile.ts).
- */
+/** Extract each native profile and the scalars used to derive its soaring diagnostics. */
 export async function extractBuildProfiles(options: ExtractBuildProfilesOptions): Promise<ProfileArchiveManifest> {
   const {
     liveStore, archiveStore, environment, model, buildId, roster, rosterHash,
@@ -220,33 +215,21 @@ export async function extractBuildProfiles(options: ExtractBuildProfilesOptions)
   const mask = await readSurfaceMask(liveStore, surface, signal), { coverage } = mask;
   const geometry = prepareGridGeometry(surface.grid);
 
-  // One entry a donor cell.
-  const uniqueDonors = new Map<number, { index: number; column: number; row: number; lat: number; lon: number; plan: SamplePlan }>();
+  const uniqueDonors = new Map<number, { index: number; lat: number; lon: number; plan: SamplePlan }>();
   const rosterDonors: { coordId: string; donorIndex: number | null }[] = [];
 
   for (const pt of roster) {
     const lat = pt.latE5 / 1e5;
     const lon = pt.lonE5 / 1e5;
     const donor = profileDonor(mask, lat, lon);
-    if (!donor) {
-      rosterDonors.push({ coordId: pt.coordId, donorIndex: null });
-      continue;
-    }
-    const geo = geometry.gridToGeographic(donor.column, donor.row);
-    if (!geo) {
+    const geo = donor && geometry.gridToGeographic(donor.column, donor.row);
+    if (!donor || !geo) {
       rosterDonors.push({ coordId: pt.coordId, donorIndex: null });
       continue;
     }
     rosterDonors.push({ coordId: pt.coordId, donorIndex: donor.index });
     if (!uniqueDonors.has(donor.index)) {
-      uniqueDonors.set(donor.index, {
-        index: donor.index,
-        column: donor.column,
-        row: donor.row,
-        lat: geo.lat,
-        lon: geo.lon,
-        plan: { contributors: [{ ...donor, weight: 1 }], byteRange: { offset: 0, length: 0 } }
-      });
+      uniqueDonors.set(donor.index, { index: donor.index, lat: geo.lat, lon: geo.lon, plan: donorPlan(donor) });
     }
   }
 
@@ -297,12 +280,11 @@ export async function extractBuildProfiles(options: ExtractBuildProfilesOptions)
     }
   }
 
-  // 2. Read same-donor DERIVED_LAYERS scalar shards grouped by shard index (at most one 64 MiB shard resident at a time).
+  // 2. Read the scalar inputs one shard at a time.
   if (derivedCount > 0 && sortedDonors.length > 0) {
     const reductions = derivedLayers.map(layer => publishedReduction(layer, manifest.descriptors.layers[layer]));
     for (const group of sampleGroups(surface)) {
-      const channelCount = group.frameCount * surface.layers.length;
-      const layout = prepareShardedSamplePackLayout(surface.grid, coverage.blockIds, channelCount, SAMPLE_SHARD_TARGET_BYTES, CELL_BYTES);
+      const layout = prepareShardedSamplePackLayout(surface.grid, coverage.blockIds, group.channelCount, SAMPLE_SHARD_TARGET_BYTES, CELL_BYTES);
       const channels: number[] = [];
       const channelMeta: { localFrame: number; layerIdx: number; channel: number }[] = [];
       for (let localFrame = 0; localFrame < group.frameCount; localFrame++) {

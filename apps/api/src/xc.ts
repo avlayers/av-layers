@@ -1,21 +1,15 @@
-import { renderedFrames, sha256Hex, type ManifestV5 } from '@av/contracts';
+import { renderedFrames, type ManifestV5 } from '@av/contracts';
 import {
   parseXcFile, XC_DETAIL_ZOOM, XC_HEAD_BYTES, XC_OVERVIEW_ZOOM, xcFileKey, type XcFileIndex
 } from '@av/contracts/xc-file';
 import { ensureLive } from './http';
 import { fail } from './problem';
-import {
-  binaryRead, ByteCache, countCacheHit, getR2Object, ISOLATE_CACHE_BUDGETS,
-  perBucket, readObjectBytes, StorageUnavailableError, type WaitContext
-} from './resources';
+import { ByteCache, countCacheHit, ISOLATE_CACHE_BUDGETS, perBucket, type WaitContext } from './resources';
+import { ABSENT_MS, tileRanges, validTile, type TileAddress } from './tile-file';
 
-const ABSENT_MS = 60_000;
 const HEADER_BYTES = 4 * 1024;
-const INT_PARAM = /^(0|[1-9]\d{0,2})$/;
 const indexes = new WeakMap<R2Bucket, ByteCache<string, XcFileIndex | 'absent'>>();
 const notReady = (): never => fail(404, 'xc-not-ready', 'This run has no XC file yet');
-
-interface TileCoord { readonly z: string; readonly x: string; readonly y: string }
 
 /**
  * Serves one tile (`0/0/0` domain overview or `5/{x}/{y}` detail tile) of `xc/v1/{model}/{buildId}.bin` as stored:
@@ -24,24 +18,14 @@ interface TileCoord { readonly z: string; readonly x: string; readonly y: string
 export async function xcTile(
   bucket: R2Bucket,
   m: ManifestV5,
-  { z, x, y }: TileCoord,
+  address: TileAddress,
   ctx: WaitContext,
   signal: AbortSignal
 ): Promise<{ bytes: Uint8Array<ArrayBuffer>; sha256: string }> {
-  if (![z, x, y].every(v => INT_PARAM.test(v))) fail(400, 'invalid-tile', 'Invalid XC tile address');
-  const zn = Number(z), xn = Number(x), yn = Number(y);
-  const validOverview = zn === XC_OVERVIEW_ZOOM && xn === 0 && yn === 0;
-  const validDetail = zn === XC_DETAIL_ZOOM && xn < 2 ** XC_DETAIL_ZOOM && yn < 2 ** XC_DETAIL_ZOOM;
-  if (!validOverview && !validDetail) fail(400, 'invalid-tile', 'Invalid XC tile address');
-
+  if (!validTile(address, XC_OVERVIEW_ZOOM) && !validTile(address, XC_DETAIL_ZOOM)) fail(400, 'invalid-tile', 'Invalid XC tile address');
   const file = xcFileKey(m.model, m.buildId);
   const cache = perBucket(indexes, bucket, () => new ByteCache(16, ISOLATE_CACHE_BUDGETS.xcIndexes));
-  const range = (offset: number, length: number) => binaryRead(bucket, JSON.stringify(['xc', file, offset, length]), async owner => {
-    const object = await getR2Object(bucket, file, ctx, { range: { offset, length } });
-    if (!object || !('body' in object)) return new Uint8Array(0);
-    return readObjectBytes(object, length, true, ctx, owner);
-  }, ctx, signal);
-
+  const { range, verified } = tileRanges(bucket, 'xc', file, ctx, signal);
   const until = Date.parse(m.expiresAt);
   let index = cache.get(file);
   if (index) countCacheHit(ctx);
@@ -59,17 +43,10 @@ export async function xcTile(
     }
   }
   if (index === 'absent') return notReady();
-  const tile = index.tile(zn, xn, yn);
+  const tile = index.tile(Number(address.z), Number(address.x), Number(address.y));
   if (!tile) return fail(404, 'no-xc', 'No covered XC cells in this tile');
-  const bytes = await range(tile.offset, tile.bytes).catch((error: unknown) => {
-    if (error instanceof StorageUnavailableError) cache.delete(file);
-    throw error;
-  });
-  if (await sha256Hex(bytes) !== tile.sha256) {
-    cache.delete(file);
-    return bytes.length ? fail(503, 'publication-invalid', 'XC tile digest mismatch') : notReady();
-  }
+  const result = await verified(tile, () => cache.delete(file), notReady);
   ensureLive(m.expiresAt);
   signal.throwIfAborted();
-  return { bytes: bytes as Uint8Array<ArrayBuffer>, sha256: tile.sha256 };
+  return result;
 }

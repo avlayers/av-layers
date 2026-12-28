@@ -255,6 +255,13 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
     const uncachedEnv = workerEnv({ ...bucket }, { NUMERIC_RATE_LIMITER: limiter(), SAMPLE_RATE_LIMITER: limiter(), AV_RESPONSE_CACHE: 'off' });
     const badRes = await fetchApi(f.app, `${runPath}/xc/0/0/0`, uncachedEnv);
     expect(badRes.status).toBe(503);
+    expect(await badRes.json()).toMatchObject({ title: 'publication-invalid', detail: 'XC tile digest mismatch' });
+    f.objects.set(xcFileKey(f.manifest.model, f.buildId), built.bytes);
+    xcOffsets.length = 0;
+    expect((await fetchApi(f.app, `${runPath}/xc/0/0/0`, uncachedEnv)).status).toBe(200);
+    expect(xcOffsets).toHaveLength(2);
+    expect(xcOffsets[0]).toBe(0);
+    expect(xcOffsets[1]).toBeGreaterThan(0);
   });
 
   it('serves camera-invariant GET /route-estimate with valid turnpoints and parameter validation', async () => {

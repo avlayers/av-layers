@@ -1,6 +1,31 @@
+import type { ForecastSurfaceV5 } from '@av/contracts';
 import { CELL_BYTES, MAX_PACK_CHANNELS, SAMPLE_BLOCK_SIZE } from '@av/contracts/format';
 import type { Grid } from '@av/contracts/geometry';
 import type { Cell, SamplePlan } from './sampler.js';
+
+type PublishedShard = ForecastSurfaceV5['samples']['shards'][number];
+export interface SampleGroup {
+  readonly group: number;
+  readonly firstFrame: number;
+  readonly frameCount: number;
+  readonly channelCount: number;
+  readonly shards: readonly PublishedShard[];
+}
+
+/** Frame groups and their block shards in packed read order. */
+export function sampleGroups(surface: ForecastSurfaceV5): readonly SampleGroup[] {
+  const groups = new Map<number, PublishedShard[]>();
+  for (const shard of surface.samples.shards) {
+    const group = groups.get(shard.group);
+    if (group) group.push(shard);
+    else groups.set(shard.group, [shard]);
+  }
+  return [...groups.values()].map(shards => {
+    const { group, firstFrame, frameCount } = shards[0]!;
+    shards.sort((a, b) => a.blockShard - b.blockShard);
+    return { group, firstFrame, frameCount, channelCount: frameCount * surface.layers.length, shards };
+  }).sort((a, b) => a.group - b.group);
+}
 
 export interface PackedSamplePlan {
   readonly byteRange: { offset: number; length: number };

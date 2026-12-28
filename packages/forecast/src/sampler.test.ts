@@ -1,7 +1,7 @@
 import { INDEXED_GRID } from '~tests/model-fixtures.js';
 import { describe, expect, it } from 'vitest';
 import { CLOUD_SUPPORT_MASK, LAYERS, prepareGridGeometry, setBit, sparseCoverageFromDense, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, type CoverageMask, type Grid, type LambertConformalGrid } from '@av/contracts';
-import { planSample, publishedReduction, sampleCells, samplingCovered } from './sampler.js';
+import { donorPlan, planSample, profileDonor, publishedReduction, sampleCells, samplingCovered } from './sampler.js';
 import { sampleGrid } from '~tests/sample-grid.js';
 import { cellMask, latlon } from '~tests/science-fixtures.js';
 const grid: Grid = latlon({ width: 2, height: 2, lat0: 1 });
@@ -176,6 +176,7 @@ describe('point sampling', () => {
 
     expect(planSample(lambert, lat, lon)?.contributors.map(cell => cell.index)).toEqual([27]);
     expect(samplingCovered(sparse, lat, lon)).toBe(true);
+    expect(profileDonor(sparse, lat, lon)?.index).toBe(27);
     lambert.x0M += lambert.dxM;
     expect(planSample(lambert, lat, lon)?.contributors.map(cell => cell.index)).toEqual([26]);
     expect(samplingCovered(sparse, lat, lon)).toBe(false);
@@ -183,6 +184,22 @@ describe('point sampling', () => {
     lambert.x0M = NaN;
     expect(planSample(lambert, lat, lon)).toBeNull();
     expect(samplingCovered(sparse, lat, lon)).toBe(false);
+    expect(profileDonor(sparse, lat, lon)).toBeNull();
+  });
+  it('checks sparse coverage at column zero and chooses the first output donor on a wrapped tie', () => {
+    const grid = latlon({ width: 4, height: 2, lon0: -180, lat0: 10, dx: 90, dy: -10, wrapLongitude: true });
+    const mask = (output: number, halo = 0) => ({
+      grid, tiles: Uint8Array.of(1), maxZoom: 0,
+      coverage: sparseCoverageFromDense({ ...grid, gridHash: 'a'.repeat(64), output: Uint8Array.of(output), halo: Uint8Array.of(halo) })
+    });
+    const donor = profileDonor(mask(255), 5, 135)!;
+    expect(donorPlan(donor).contributors).toEqual([{ index: 3, column: 3, row: 0, weight: 1 }]);
+    expect(donor.weight).toBe(0.25);
+    expect(profileDonor(mask(255), 2.5, 157.5)?.index).toBe(4);
+    expect(profileDonor(mask(1, 8), 5, 135)?.index).toBe(0);
+    expect(profileDonor(mask(8, 1), 5, 135)).toBeNull();
+    expect(profileDonor(mask(8), 5, 135)).toBeNull();
+    expect(profileDonor({ ...mask(255), bounds: [-180, 0, 100, 10] }, 5, 135)).toBeNull();
   });
   it('keeps the wrapped seam tie inside coverage', () => {
     const wrap = latlon({ width: 4, height: 4, lat0: 3, wrapLongitude: true });

@@ -1,13 +1,12 @@
 /** Serve bounded profiles and scalar diagnostics from one covered native cell. */
 import {
   CELL_BYTES, MAX_SAMPLE_RANGE_BYTES, sampleStatusName, MAX_POINT_RESPONSE_BYTES, estimateProfileResponseBytes,
-  prepareGridGeometry, sha256Hex, sparseCoverageLookup, SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED,
+  prepareGridGeometry, sha256Hex, SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED,
   TERRAIN_COLUMN_PARAMETERS, type LayerId, type ManifestV5
 } from '@av/contracts';
 import {
-  packedCellsFromRange, packedRecordsFromRange, planSample, planShardedPackedSample,
-  publishedReduction, readProfileRecord, sampleCells, samplingCovered, type NativeProfile,
-  type SamplePlan
+  donorPlan, packedCellsFromRange, packedRecordsFromRange, planShardedPackedSample, PROFILE_DERIVED_LAYERS,
+  profileDonor, publishedReduction, readProfileRecord, sampleCells, type NativeProfile, type SamplePlan
 } from '@av/forecast';
 import {
   deriveSoaringViews, nativeColumnCloudDiagnostics,
@@ -40,10 +39,6 @@ function decodeDonorFrames(bytes: Uint8Array, expectedFrames: number): CachedDon
     return undefined;
   }
 }
-const DERIVED_LAYERS: readonly LayerId[] = [
-  'sfc-temp-c', 'sfc-dewpoint-c', 'pbl-height-agl', 'wind-10m-u', 'wind-10m-v',
-  'thermal-top-msl', 'thermal-velocity', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v'
-];
 const NATIVE_SOARING_METHOD_VERSION = /^native-soaring(?:-[a-z0-9-]+)?-v(\d+)$/;
 function usesStoredCloudFlags(m: ManifestV5): boolean {
   const layer = m.descriptors.layers['thermal-velocity'];
@@ -109,7 +104,7 @@ async function readDonorFrames(
 ): Promise<CachedDonorFrame[]> {
   const profiles = surface.profiles!;
   const storedCloudFlags = plan !== null && plan.contributors.length === 1 && usesStoredCloudFlags(m);
-  const readLayers = surface.layers.filter(layer => layers.includes(layer) || DERIVED_LAYERS.includes(layer));
+  const readLayers = surface.layers.filter(layer => layers.includes(layer) || PROFILE_DERIVED_LAYERS.includes(layer));
   const values = new Map<string, Record<string, unknown>>(), allValues = new Map<string, Record<string, { value: number | null; status: string; support: number }>>(), columns = new Map<string, NativeProfile>(), jobs: ReadJob[] = [];
   for (const frame of frames) {
     values.set(frame.id, Object.fromEntries(layers.map(layer => [layer, { value: null, status: 'outside-domain', support: 0, interpolated: false, surfaceId: surface.id }])));
@@ -178,15 +173,13 @@ export async function serveProfile(request: Request, bucket: R2Bucket, ctx: Wait
       releases.push(lease.release);
       const { coverage } = lease;
       const geometry = prepareGridGeometry(surface.grid);
-      const neighborhood = samplingCovered(coverage.mask, lat, lon) ? planSample(surface.grid, lat, lon) : null;
-      const donor = neighborhood?.contributors.filter(cell => sparseCoverageLookup(coverage.mask.coverage, cell.column, cell.row)?.output).sort((a, b) => b.weight - a.weight)[0];
+      const donor = profileDonor(coverage.mask, lat, lon);
       const point = donor ? geometry.gridToGeographic(donor.column, donor.row) : null;
       const cell = donor && point ? { index: donor.index, lat: point.lat, lon: point.lon, surfaceId: surface.id } : null;
-      const plan: SamplePlan | null = donor && cell ? { contributors: [{ ...donor, weight: 1 }], byteRange: { offset: 0, length: 0 } } : null;
 
       let donorFrames: readonly CachedDonorFrame[];
       let fineTerrainM: number | null;
-      if (plan && donor) {
+      if (cell && donor) {
         const until = Date.parse(m.expiresAt);
         const cache = perBucket(donorProfiles, bucket, () => new ByteCache(PROFILE_CACHE_ENTRIES, ISOLATE_CACHE_BUDGETS.profile));
         const donorKey = `${m.model}:${m.buildId}:${surface.id}:${donor.index}:${PROFILE_DIAGNOSTIC_VERSION}:${frameKey}:${layerKey}`;
@@ -213,7 +206,7 @@ export async function serveProfile(request: Request, bucket: R2Bucket, ctx: Wait
                 }
               }
             }
-            const loaded = await readDonorFrames(bucket, ctx, signal, m, surface, coverage, frames, layers, plan);
+            const loaded = await readDonorFrames(bucket, ctx, signal, m, surface, coverage, frames, layers, donorPlan(donor));
             const bytes = new TextEncoder().encode(JSON.stringify(loaded));
             cache.set(donorKey, bytes, bytes.byteLength, until);
             if (storageKey && bytes.byteLength <= MAX_POINT_RESPONSE_BYTES) {
