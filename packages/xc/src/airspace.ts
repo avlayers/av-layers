@@ -21,7 +21,7 @@ interface AirspacePoly {
   readonly y0: number;
   readonly x1: number;
   readonly y1: number;
-  readonly rings: readonly Int16Array[];
+  readonly rings: readonly Int32Array[];
 }
 
 export interface DecodedAirspaceTile {
@@ -29,7 +29,11 @@ export interface DecodedAirspaceTile {
   readonly offsets: Uint32Array;
   readonly indices: Uint16Array | Uint32Array;
 }
-export interface XcAirspaceIndex { readonly empty?: boolean; maxAltitudeM(lat: number, lon: number, groundM: number): number; }
+export interface XcAirspaceIndex {
+  readonly empty?: boolean;
+  maxAltitudeM(lat: number, lon: number, groundM: number): number;
+  readonly hasFreeCarveout?: (lat: number, lon: number, groundM: number) => boolean;
+}
 
 const airspaceTileKey = (x: number, y: number): number => x * TILES + y;
 
@@ -190,9 +194,9 @@ export function decodeAirspaceMvtTile(bytes: Uint8Array): DecodedAirspaceTile {
       if (!kind) continue;
 
       pos = gs0;
-      const rings: Int16Array[] = [];
-      let cur: number[] = [], cx = 0, cy = 0, x0 = 32767, y0 = 32767, x1 = -32768, y1 = -32768;
-      const flush = () => { if (cur.length >= 6) rings.push(Int16Array.from(cur)); cur = []; };
+      const rings: Int32Array[] = [];
+      let cur: number[] = [], cx = 0, cy = 0, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      const flush = () => { if (cur.length >= 6) rings.push(Int32Array.from(cur)); cur = []; };
       while (pos < gs1) {
         const ci = varint(), cmd = ci & 7, cnt = ci >>> 3;
         if (cmd === 1 || cmd === 2) {
@@ -202,7 +206,7 @@ export function decodeAirspaceMvtTile(bytes: Uint8Array): DecodedAirspaceTile {
             if (dx > 0xffffffff || dy > 0xffffffff) malformed();
             cx += (dx >>> 1) ^ -(dx & 1); cy += (dy >>> 1) ^ -(dy & 1);
             const sx = Math.round(cx * sc), sy = Math.round(cy * sc);
-            if (sx < -32768 || sx > 32767 || sy < -32768 || sy > 32767) malformed();
+            if ((sx | 0) !== sx || (sy | 0) !== sy) malformed();
             if (sx < x0) x0 = sx; if (sx > x1) x1 = sx;
             if (sy < y0) y0 = sy; if (sy > y1) y1 = sy;
             cur.push(sx, sy);
@@ -257,9 +261,11 @@ function containsPt(p: AirspacePoly, px: number, py: number): boolean {
 }
 
 export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspaceTile>): XcAirspaceIndex {
-  return {
+  let lastFree = false;
+  const idx: XcAirspaceIndex = {
     empty: ![...tiles.values()].some(tile => tile.polys.length),
     maxAltitudeM(lat: number, lon: number, groundM: number): number {
+      lastFree = false;
       const { fx, fy } = worldTile(lat, lon), gx = Math.floor(fx), tx = ((gx % TILES) + TILES) % TILES;
       const ty = Math.min(TILES - 1, Math.max(0, Math.floor(fy)));
       const tile = tiles.get(airspaceTileKey(tx, ty));
@@ -270,7 +276,7 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
       if (i0 === i1) return Infinity;
       const { polys, indices } = tile;
       const g = Number.isFinite(groundM) ? groundM : 0;
-      let cap = Infinity;
+      let cap = Infinity, freeCap = Infinity;
       for (let k = i0; k < i1; k++) {
         const p = polys[indices[k]!]!;
         if (p.kind === 'free' || !containsPt(p, px, py)) continue;
@@ -290,9 +296,15 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
           if (top > g && top > freeTop && top <= cM + 1 && containsPt(sector, px, py)) freeTop = top;
         }
         if (freeTop === -Infinity) return -Infinity;
-        cap = Math.min(cap, freeTop - BUF_M);
+        freeCap = Math.min(freeCap, freeTop - BUF_M);
+        cap = Math.min(cap, freeCap);
       }
+      lastFree = Number.isFinite(freeCap) && cap === freeCap;
       return cap;
+    },
+    hasFreeCarveout(lat: number, lon: number, groundM: number): boolean {
+      return Number.isFinite(idx.maxAltitudeM(lat, lon, groundM)) && lastFree;
     }
   };
+  return idx;
 }

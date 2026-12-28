@@ -73,7 +73,7 @@ export function buildCandidateGraph(
 
   for (let cell = 0; cell < cells; cell++) {
     if (!covered[cell] || !land[cell]) continue;
-    const airMax = airspace ? airspace.maxAltitudeM(lats[cell]!, lons[cell]!, crestM[cell]!) : Infinity;
+    const airMax = airspace ? airspace.maxAltitudeM(lats[cell]!, lons[cell]!, Number.isFinite(groundM[cell]!) ? groundM[cell]! : crestM[cell]!) : Infinity;
     const en = cellEnergy(cell, airMax);
     energyField[cell] = en;
     if (cell === origLoc.cell || en <= 0.15) continue;
@@ -144,7 +144,7 @@ export function buildCandidateGraph(
         const adjCol = Math.abs(dfx) > 0.15 ? colOf(endCol + Math.sign(dfx)) : endCol;
         const adjRow = Math.abs(dfy) > 0.15 ? Math.max(0, Math.min(R - 1, endRow + Math.sign(dfy))) : endRow;
         if (!safeAdj(endRow * C + adjCol, endCell) || !safeAdj(adjRow * C + endCol, endCell) || !safeAdj(adjRow * C + adjCol, endCell)) continue;
-        const en = airspace ? cellEnergy(endCell, airspace.maxAltitudeM(dest.lat, dest.lon, crestM[endCell]!)) : energyField[endCell]!;
+        const en = airspace ? cellEnergy(endCell, airspace.maxAltitudeM(dest.lat, dest.lon, Number.isFinite(groundM[endCell]!) ? groundM[endCell]! : crestM[endCell]!)) : energyField[endCell]!;
         if (en <= 0.15) continue;
         const tp: XcTurnpoint = { lat: round5(dest.lat), lon: round5(lonNear(dest.lon, 0)), groundM: Math.round(groundM[endCell]!) };
         const distM = distanceM(originTp, tp);

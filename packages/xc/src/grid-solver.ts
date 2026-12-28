@@ -327,9 +327,9 @@ export function prepareSolvedLattice(raw: XcLattice, polar: XcWingPolar, opts?: 
     cov = raw.covered.slice(); ceil = raw.ceilingM.slice();
     for (let c = 0; c < cells; c++) {
       if (!cov[c]) continue;
-      const cRef = crest[c]!;
+      const cRef = crest[c]!, gRef = Number.isFinite(raw.groundM[c]!) ? raw.groundM[c]! : cRef;
       const cap = c === triC && opts?.triangleCellAirMaxM !== undefined
-        ? opts.triangleCellAirMaxM : raw.airspace.maxAltitudeM(raw.lats[c]!, raw.lons[c]!, cRef);
+        ? opts.triangleCellAirMaxM : raw.airspace.maxAltitudeM(raw.lats[c]!, raw.lons[c]!, gRef);
       if (cap < cRef + polar.minClearanceM) cov[c] = 0;
       else if (Number.isFinite(cap)) {
         for (let f = 0; f < F; f++) if (ceil[f * cells + c]! > cap) ceil[f * cells + c] = cap;
