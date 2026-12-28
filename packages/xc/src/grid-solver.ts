@@ -115,7 +115,7 @@ function traceAdvectionRay(
         const take = Math.min(seg, rem, Math.max(0, (altM - req) / sinkPerM));
         altM -= take * sinkPerM; rem -= take;
         if (idx !== orig && land[idx] && take > 1) lastLandOtherM = sM + take;
-        return !(take + 1e-3 < seg || rem <= 1e-3);
+        return !(take + 1e-3 < seg) && (rem > 1e-3 || eM >= totM - 1e-3);
       }
     } else {
       if (altM > ceil && sinkPerM > 0) {
