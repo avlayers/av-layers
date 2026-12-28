@@ -37,7 +37,8 @@ describe('withXcRoom', () => {
         true
       );
       /* Only 8 KiB free (< 16 KiB scheduler minimum): without pre-admission eviction, request() would stall */
-      const buf = await withXcRoom(server, requests, 'foreground', async () => {
+      const { signal } = new AbortController();
+      const buf = await withXcRoom(server, requests, 'foreground', signal, async () => {
         const handle = server.request({
           url: 'https://example.test/xc/0/0/0.bin',
           kind: 'raster',
@@ -71,7 +72,8 @@ describe('withXcRoom', () => {
       expect(cache.seedReady('https://example.test/wind/2', new Uint8Array(120 * 1024), Date.now() + 60_000)).toBe(
         true
       );
-      const buf = await withXcRoom(server, requests, 'foreground', async () => {
+      const { signal } = new AbortController();
+      const buf = await withXcRoom(server, requests, 'foreground', signal, async () => {
         const handle = server.request({
           url: 'https://example.test/xc/5/17/11.bin',
           kind: 'raster',

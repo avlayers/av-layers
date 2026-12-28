@@ -150,13 +150,14 @@ export async function withXcRoom<T>(
   server: XcServer,
   requests: RequestCache,
   priority: 'foreground' | 'background',
+  signal: AbortSignal,
   load: () => Promise<T>
 ): Promise<T> {
   if (!server.budget.canReserve(ADMIT_BYTES, priority)) evictXcRoom(server, requests);
   try {
     return await load();
   } catch (error) {
-    if (!isCapacity(error)) throw error;
+    if (signal.aborted || !isCapacity(error)) throw error;
     evictXcRoom(server, requests);
     return load();
   }
@@ -202,7 +203,7 @@ export function createXcTiles({ server, requests, runs, clockOf, isOnline }: XcT
     const load = async (signal: AbortSignal): Promise<PreparedTile | Blank> => {
       if (!isOnline()) return blank('offline');
       try {
-        const tile = await withXcRoom(server, requests, priority, () =>
+        const tile = await withXcRoom(server, requests, priority, signal, () =>
           fetchXcTile(clientOpts, build, { z, x, y, priority, signal })
         );
         if (signal.aborted) return blank('failed');

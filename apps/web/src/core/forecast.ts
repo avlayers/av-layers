@@ -54,10 +54,11 @@ export function runAt(place: LatLon, t: number, choice: Choice = chosen()): Run 
   const ms = fullHour(t);
   return valueOf(weekOf(place, choice, ms))?.run(ms) ?? null;
 }
-/** The active run at the route start only when a scheduled route is open in the Route pane. */
-export const routeRun = (): Run | null =>
-  S.pane === 'route' && S.route.points.length > 1 && S.route.scheduledRun !== null
-    ? runAt(latLon(S.route.points[0]!), S.t)
-    : null;
+/** The active run at the route start only when a scheduled route is open in the Route pane (frozen during drags). */
+export const routeRun = (): Run | null => {
+  if (S.pane !== 'route' || S.route.points.length < 2 || S.route.scheduledRun === null) return null;
+  const first = S.route.isDragged ? (S.route.history.at(-1)?.points[0] ?? S.route.points[0]!) : S.route.points[0]!;
+  return runAt(latLon(first), S.t);
+};
 /** A run in words: `ICON-EU run 08:00`. */
 export const runText = ({ name, cycle }: Pick<Run, 'name' | 'cycle'>): string => `${name} run ${momentText(cycle)}`;

@@ -127,8 +127,8 @@ function restore(): RouteStep | undefined {
 }
 function detachNow(): void {
   const start = startNow();
-  const run = S.route.points[0] ? runAt(latLon(S.route.points[0]), start) : null;
-  detachSchedule(msOf(start), run, S.model);
+  const first = S.route.scheduledRun !== null ? S.route.points[0] : undefined;
+  detachSchedule(msOf(start), first ? runAt(latLon(first), start) : null, S.model);
 }
 function undo(): void {
   const { removed } = restore() ?? {};

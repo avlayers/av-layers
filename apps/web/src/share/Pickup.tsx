@@ -3,11 +3,10 @@ import { distance, isWarning, latLon, lengthOf, NO_CALL, rainCall, REASONS, type
 import { drawing } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { Button, Icon, Sign, Svg } from '@av/ui';
-import { msOf, timeText } from '../core/clock.ts';
-import { hourAt, runAt } from '../core/forecast.ts';
+import { timeText } from '../core/clock.ts';
+import { hourAt } from '../core/forecast.ts';
 import { format } from '../core/format.ts';
 import { openPage } from '../core/navigation.ts';
-import { effectiveRouteSpeed } from '../core/routes.ts';
 import { act, beforeDraw, define } from '../core/run.ts';
 import { S } from '../core/state.ts';
 import { dayHours, dayOf } from '../core/time.ts';
@@ -18,7 +17,7 @@ import { nameOfTurn } from '../map/near.ts';
 import { PageHead } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import { directions } from '../places/elsewhere.ts';
-import { landsAt, routeNow } from '../route/flight.ts';
+import { landsAt, routeNow, routeSpeedNow } from '../route/flight.ts';
 import { linkTo, sendLink } from './send.ts';
 
 interface End {
@@ -36,12 +35,7 @@ function routeEnd(): End | null {
   const at = points.at(-1)!;
   const flown = routeNow();
   if (!flown) {
-    const { speed, schedule } = effectiveRouteSpeed(
-      S.route,
-      msOf(S.t),
-      S.route.scheduledRun !== null ? runAt(latLon(points[0]!), S.t) : null,
-      S.model
-    );
+    const { speed, schedule } = routeSpeedNow(points, S.t);
     if (schedule) {
       let hours = schedule.launchDwellS / 3600;
       for (let i = 0; i < schedule.legSpeeds.length; i++)

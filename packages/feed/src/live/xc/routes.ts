@@ -103,7 +103,7 @@ export function createXcRoutes({ server, requests, runs, clockOf, isOnline }: Xc
       async (signal): Promise<XcEstimate | Blank> => {
         if (!isOnline()) return blank('offline');
         try {
-          const res = await withXcRoom(server, requests, 'foreground', () =>
+          const res = await withXcRoom(server, requests, 'foreground', signal, () =>
             fetchRouteEstimate(clientOpts, run.build, {
               lat: place.lat,
               lon,

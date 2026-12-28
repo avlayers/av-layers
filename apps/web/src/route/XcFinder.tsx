@@ -28,7 +28,7 @@ import { assign, ownSpeed, S } from '../core/state.ts';
 import { dayOf, exactHour } from '../core/time.ts';
 import { remember, UNDO } from './commands.ts';
 import { forgetDays } from './days.ts';
-import { reliefOf } from './flight.ts';
+import { reliefOf, stableOrigin } from './flight.ts';
 
 const XC_WINGS: readonly { readonly value: XcPolar; readonly show: string }[] = [
   { value: 'pg-club', show: 'Club' },
@@ -59,7 +59,7 @@ function withGround(at: Pos): OriginResult {
   return { ready: true, origin: alt !== undefined ? { ...pos, alt } : pos };
 }
 function xcOrigin(): OriginResult {
-  const first = S.route.isDragged ? (S.route.history.at(-1)?.points[0] ?? S.route.points[0]) : S.route.points[0];
+  const first = stableOrigin(S.route.points);
   if (first) {
     const launch = launchOfTurnpoint(first);
     if (launch.state === 'loading') return { ready: false };

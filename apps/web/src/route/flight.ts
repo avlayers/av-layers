@@ -38,14 +38,14 @@ import { slopeAt } from '../places/slope.ts';
 
 /** The start of the open route. */
 export const startNow = (): number => timeOf('route');
+/** Route origin frozen to the pre-drag position while turnpoint 0 is being dragged. */
+export const stableOrigin = (points: readonly Pos[]): Pos | undefined =>
+  S.route.isDragged && points === S.route.points ? (S.route.history.at(-1)?.points[0] ?? points[0]) : points[0];
 /** Effective route speed and wind mode at `start` (reverts to pilot's own speed when an XC schedule is viewed at another time/run). */
-export const routeSpeedNow = (points = S.route.points, start = startNow()) =>
-  effectiveRouteSpeed(
-    S.route,
-    msOf(start),
-    S.route.scheduledRun !== null && points[0] ? runAt(latLon(points[0]), start) : null,
-    S.model
-  );
+export const routeSpeedNow = (points = S.route.points, start = startNow()) => {
+  const first = S.route.scheduledRun !== null ? stableOrigin(points) : undefined;
+  return effectiveRouteSpeed(S.route, msOf(start), first ? runAt(latLon(first), start) : null, S.model);
+};
 export const overGroundNow = (points = S.route.points, start = startNow()): boolean =>
   routeSpeedNow(points, start).overGround;
 export const speedNow = (points = S.route.points, start = startNow()): number => routeSpeedNow(points, start).speed;
@@ -124,8 +124,7 @@ export function flight(points: readonly Pos[], start: number): Flight | null {
     const launch = relief && startCall(points[0]!, start, relief);
     if (!relief || !air || !launch) return null;
     const country = countryOf(relief, air);
-    const run = runAt(latLon(points[0]!), start);
-    const { speed, overGround, schedule } = effectiveRouteSpeed(S.route, msOf(start), run, S.model);
+    const { speed, overGround, schedule } = routeSpeedNow(points, start);
     const options = {
       speed,
       overGround,

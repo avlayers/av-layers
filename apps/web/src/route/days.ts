@@ -7,7 +7,7 @@ import { barFrom, NO_BAR, offerOf, type Bar } from '../core/bar.ts';
 import { provideBars } from '../core/bars.ts';
 import { flightBars } from '../core/flightbars.ts';
 import { S } from '../core/state.ts';
-import { awaited, climbOn, flight, flightKey, selectedPlace } from './flight.ts';
+import { awaited, climbOn, flight, flightKey, selectedPlace, stableOrigin } from './flight.ts';
 
 /** The mean lift where it is known. `ground` is the one at the start, m above the sea. */
 function liftAlong({ stretches }: Flight, ground: number) {
@@ -20,7 +20,7 @@ function barAt(start: number): Bar {
   const flown = flight(points, start);
   if (!flown) return NO_BAR;
   const ground = flown.stretches[0]!.ground ?? 0;
-  const known = factsAt(points[0]!, ground, start);
+  const known = factsAt(stableOrigin(points)!, ground, start);
   return barFrom(flown, known && offerOf(known, ground, liftAlong(flown, ground)));
 }
 const days = flightBars({
@@ -32,7 +32,7 @@ const days = flightBars({
 provideBars('route', {
   bars: days.on,
   name: () => 'Start',
-  place: () => latLon(S.route.points[0]!),
+  place: () => latLon(stableOrigin(S.route.points)!),
   now: () => barAt(S.t),
   passing: () => selectedPlace()?.t ?? null,
   has: () => S.route.points.length > 1
