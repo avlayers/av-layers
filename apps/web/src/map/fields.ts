@@ -85,7 +85,7 @@ const keyOf = ({ box, step }: Area): string => [dataKey(), ...box.map(Math.round
 /** Least distance of two winds in a drawing, px: trails, barbs and numbers. */
 const WINDS = 36;
 /** The view for the drawn winds. With the speed as the coloured layer they are the ones of the colours. */
-function windArea(): Area {
+export function windArea(): Area {
   const area = viewArea();
   return shownLayer() === 'speed' ? area : { ...area, step: gridStep(viewScale(), WINDS) };
 }

@@ -160,11 +160,7 @@ export class RequestCache {
     for (const kind of this.kinds.values()) this.trim(kind);
   }
   read<T>(name: string, key: string, load: Load<T>, options: ReadOptions<T> = {}): Reading<T> {
-    if (this.peeking !== null) {
-      const held = this.entriesOf(name).get(key);
-      if (held) return held.reading as Reading<T>;
-      return (this.peeking ? LOADING : blank('offline')) as Reading<T>;
-    }
+    if (this.peeking !== null) return this.peeked<T>(name, key);
     const now = this.readTime();
     const kind = this.kindOf(name, options);
     const { entries } = kind;
@@ -266,6 +262,17 @@ export class RequestCache {
     for (const { controller } of this.allEntries()) controller.abort();
   }
 
+  private peeked<T>(name: string, key: string): Reading<T> {
+    const held = this.entriesOf(name).get(key);
+    if (!held) return (this.peeking ? LOADING : blank('offline')) as Reading<T>;
+    const { reading } = held;
+    if (this.peeking) {
+      if (reading.state === 'blank' && reading.why === 'offline') return LOADING;
+      if (reading.state === 'ready' && reading.rest?.state === 'blank' && reading.rest.why === 'offline')
+        return ready(reading.value as T, LOADING);
+    }
+    return reading as Reading<T>;
+  }
   private allEntries(): readonly Entry[] {
     return [...this.kinds.values()].flatMap(({ entries }) => [...entries.values()]);
   }

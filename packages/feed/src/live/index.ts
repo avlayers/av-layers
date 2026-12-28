@@ -1,5 +1,5 @@
 /** The feed with live data: the forecast API, the files of the site, and the height tiles. */
-import type { Feed } from '../feed.ts';
+import type { Feed, WindHeight } from '../feed.ts';
 import { blank, lackOf, LOADING, unserved } from '../reading.ts';
 import { clearMissingPart, loadWithRetry, markMissingPart } from '../retry.ts';
 import { HEIGHT_TILES } from '../terrain.ts';
@@ -118,6 +118,20 @@ function laterXc(
   };
 }
 
+const SURFACE: WindHeight = { kind: 'surface' };
+function peekMap(
+  r: TileReaders,
+  ...args: Parameters<Feed['layerLack']>
+):
+  | ReturnType<Feed['field'] | Feed['wind'] | Feed['lines'] | Feed['airspace']>
+  | ReturnType<TileReaders['maps']['xcLack']> {
+  const [what, ms, view, choice, step = 0, height = SURFACE] = args;
+  if (what === 'airspace') return r.airspaceOver(view);
+  if (what === 'xc') return r.maps.xcLack(ms, view, choice);
+  if (what === 'wind') return r.maps.wind(height, ms, view, choice, step);
+  if (what === 'meeting' || what === 'pressure') return r.maps.lines(what, ms, view, choice);
+  return r.maps.field(what, ms, view, choice, step);
+}
 function mapReaders(
   readers: ReturnType<typeof laterReaders>,
   readXc: ReturnType<typeof laterXc>['read'],
@@ -139,18 +153,11 @@ function mapReaders(
     winds: (ms, view, choice) => readers()?.maps.winds(ms, view, choice) ?? LOADING,
     lines: (id, ms, view, choice) => readers()?.maps.lines(id, ms, view, choice) ?? LOADING,
     airspace: view => readers()?.airspaceOver(view) ?? LOADING,
-    layerLack(this: Feed | undefined, what, ms, view, choice, step = 0) {
+    layerLack(...args) {
       const r = readers();
       if (!r) return LOADING;
-      return lackOf(
-        requests.peek(() => {
-          if (what === 'airspace') return r.airspaceOver(view);
-          if (what === 'xc') return r.maps.xcLack(ms, view, choice);
-          if (what === 'wind') return r.maps.wind({ kind: 'surface' }, ms, view, choice, step);
-          if (what === 'meeting' || what === 'pressure') return r.maps.lines(what, ms, view, choice);
-          return r.maps.field(what, ms, view, choice, step);
-        }, this?.online ?? isOnline())
-      );
+      const online = (this as Partial<Feed> | undefined)?.online ?? isOnline();
+      return lackOf(requests.peek(() => peekMap(r, ...args), online));
     }
   };
 }

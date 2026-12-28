@@ -282,7 +282,14 @@ export interface Feed {
   lines(id: LineId, ms: number, view: Box, choice: Choice): Reading<Lines>;
   airspace(view: Box): Reading<readonly Airspace[]>;
   /** Synchronous, non-fetching availability check for a map layer or overlay. Null if available or not known to be missing. */
-  layerLack(what: MapItem, ms: number, view: Box, choice: Choice, step?: number): Reading<never> | null;
+  layerLack(
+    what: MapItem,
+    ms: number,
+    view: Box,
+    choice: Choice,
+    step?: number,
+    height?: WindHeight
+  ): Reading<never> | null;
 
   /** Areas saved for offline use. */
   areas(): Reading<Areas>;

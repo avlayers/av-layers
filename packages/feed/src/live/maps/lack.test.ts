@@ -4,9 +4,11 @@ import { computeFreshness } from '@av/contracts/publication';
 import type { LayerId } from '@av/contracts/layers';
 import { squareAround, xy, type Box } from '@av/pilot';
 import { fixtureLatest, fixtureManifestV5 } from '../../../../../tests/forecast-fixture.ts';
+import { answerOf, mapSourceWith } from '../../../test/mapsource.ts';
 import { until } from '../../../test/until.ts';
-import { blank, LOADING, unserved, valueOf } from '../../reading.ts';
+import { blank, lackOf, LOADING, unserved, valueOf } from '../../reading.ts';
 import { createLiveFeed } from '../index.ts';
+import { windAtHeight } from './winds.ts';
 
 const API = 'https://api.test';
 const PLACE = { lat: 47.1, lon: 11.3 };
@@ -80,13 +82,16 @@ async function setupFeed(opts: { airspace?: string; iconLayers?: readonly LayerI
     fetch: fetchImpl,
     now: () => now
   });
-  await until(() => {
-    expect(live.runs(PLACE)).toMatchObject({ state: 'ready' });
-    expect(valueOf(live.runs(PLACE))?.length).toBe(2);
-    expect(live.layerLack('airspace', Date.parse(icon.frames[0]!.validTime), EUROPE, { model: null })).not.toBe(
-      LOADING
-    );
-  });
+  await vi.waitFor(
+    () => {
+      expect(live.runs(PLACE)).toMatchObject({ state: 'ready' });
+      expect(valueOf(live.runs(PLACE))?.length).toBe(2);
+      expect(live.layerLack('airspace', Date.parse(icon.frames[0]!.validTime), EUROPE, { model: null })).not.toBe(
+        LOADING
+      );
+    },
+    { interval: 10, timeout: 5000 }
+  );
   fetched.length = 0;
   return {
     live,
@@ -159,6 +164,38 @@ describe('live Feed.layerLack', () => {
       expect(fetched).toEqual([]);
     } finally {
       live.dispose();
+    }
+  });
+
+  it('distinguishes cached wind altitudes offline so surface does not satisfy msl3000 and vice versa', async () => {
+    vi.useFakeTimers();
+    try {
+      const surface = { kind: 'surface' } as const;
+      const msl3000 = { kind: 'sea', metres: 3000 } as const;
+      const box: Box = [195_000, 129_000, 196_000, 130_000];
+      const choice = { model: null } as const;
+
+      /* Cache surface wind only: offline peek reports surface available (null) and msl3000 offline */
+      const first = mapSourceWith({ wind: () => [5, 0] });
+      const loadedSurface = await answerOf(() => windAtHeight(first.maps, surface, 0, box, choice, 0));
+      expect(loadedSurface.state).toBe('ready');
+      expect(first.requests.peek(() => lackOf(windAtHeight(first.maps, surface, 0, box, choice, 0)), false)).toBeNull();
+      expect(first.requests.peek(() => lackOf(windAtHeight(first.maps, msl3000, 0, box, choice, 0)), false)).toEqual(
+        blank('offline')
+      );
+
+      /* Cache msl3000 wind only: offline peek reports msl3000 available (null) and surface offline */
+      const second = mapSourceWith({ wind: () => [5, 0] });
+      const loadedAloft = await answerOf(() => windAtHeight(second.maps, msl3000, 0, box, choice, 0));
+      expect(loadedAloft.state).toBe('ready');
+      expect(
+        second.requests.peek(() => lackOf(windAtHeight(second.maps, msl3000, 0, box, choice, 0)), false)
+      ).toBeNull();
+      expect(second.requests.peek(() => lackOf(windAtHeight(second.maps, surface, 0, box, choice, 0)), false)).toEqual(
+        blank('offline')
+      );
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

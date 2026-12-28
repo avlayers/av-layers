@@ -6,6 +6,7 @@ import { circle, group, path } from '@av/sky/svg';
 import { S, shownLayer } from '../../core/state.ts';
 import { valueReader } from '../../map/fields.ts';
 import { verdictOnMap } from '../../map/layers.ts';
+import { isMapHidden } from '../../parts/pane/index.ts';
 import { HILL, line, type Draw } from './pieces.ts';
 
 /** Wind speed at the selected map altitude from the place's forecast, m/s. Loads nothing. */
@@ -14,8 +15,10 @@ export function speedFromFacts(facts: Facts | null): number | null {
   const { height } = S.map;
   if (height.kind === 'surface') return facts.wind?.speed ?? null;
   let z: number | null;
-  if (height.kind === 'sea') z = height.metres;
-  else if (height.kind === 'ground') z = facts.hour.ground + height.metres;
+  if (height.kind === 'sea') {
+    if (height.metres < facts.hour.ground) return null;
+    z = height.metres;
+  } else if (height.kind === 'ground') z = facts.hour.ground + height.metres;
   else z = facts.top;
   return z === null ? null : (windAt(facts.hour, z)?.speed ?? null);
 }
@@ -23,7 +26,9 @@ export function speedFromFacts(facts: Facts | null): number | null {
 /** Longer lines are stronger wind at the height of the layer. */
 export const speedThumb: Draw = ({ facts }, spot) => {
   const speed =
-    (S.map.wind || shownLayer() === 'speed' ? valueReader('speed')?.(...spot.at) : null) ?? speedFromFacts(facts) ?? 0;
+    (!isMapHidden() && (S.map.wind || shownLayer() === 'speed') ? valueReader('speed')?.(...spot.at) : null) ??
+    speedFromFacts(facts) ??
+    0;
   const long = 14 + 26 * clamp(speed / 12.5);
   const lines = [5, 13, 21].map(
     (y, i) => `M${f(6 + i * 4)} ${y}q${f(long * 0.3)} -3 ${f(long * 0.55)} 0t${f(long * 0.45)} -.5`

@@ -1,7 +1,10 @@
 /** The layer picker: zero eager fetches for unselected layers/overlays while preserving availability badges and thumbnails. */
 import { describe, expect, it, vi } from 'vitest';
 import { blank, preparing, unserved, type Feed } from '@av/feed';
+import { fullHour } from '../src/core/clock.ts';
 import { S } from '../src/core/state.ts';
+import { viewArea } from '../src/core/view.ts';
+import { windArea } from '../src/map/fields.ts';
 import { overlayLack } from '../src/map/overlays.ts';
 import { changed, feed, find, go, nameOf, open, saveData, settle, textOf, use } from './app.ts';
 
@@ -217,5 +220,33 @@ describe('V2 Layer Picker without eager fetches', () => {
     expect(spy.lines).not.toHaveBeenCalled();
     expect(find('.layers [data-act="over:meeting"]').hasAttribute('disabled')).toBe(true);
     expect(find('.layers [data-act="over:pressure"]').hasAttribute('disabled')).toBe(true);
+  });
+
+  it('shows ? for underground MSL wind thumbnails without fetching, and forwards wind height, windArea step, and fullHour for lines', async () => {
+    await open();
+    S.map.launches = false;
+    S.map.height = { kind: 'sea', metres: 200 };
+    S.t = 13.4;
+    const spy = spyMapFetches();
+    const layerLackSpy = vi.fn(feed.layerLack.bind(feed));
+    use(changed({ ...spy.doors, layerLack: layerLackSpy }));
+    await settle();
+    spy.clear();
+    layerLackSpy.mockClear();
+
+    await go('layers');
+    expect(spy.wind).not.toHaveBeenCalled();
+    expect(textOf('[data-act="layer:speed"] .thumb-value')).toBe('?');
+
+    const windCalls = layerLackSpy.mock.calls.filter(([what]) => what === 'wind');
+    expect(windCalls.map(([, , , , step, height]) => [step, height])).toEqual([
+      [viewArea().step, { kind: 'sea', metres: 200 }],
+      [windArea().step, { kind: 'sea', metres: 200 }]
+    ]);
+    const lineCalls = layerLackSpy.mock.calls.filter(([what]) => what === 'meeting' || what === 'pressure');
+    expect(lineCalls.map(([what, ms]) => [what, ms])).toEqual([
+      ['meeting', fullHour(13.4)],
+      ['pressure', fullHour(13.4)]
+    ]);
   });
 });

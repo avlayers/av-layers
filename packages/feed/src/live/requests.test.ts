@@ -108,6 +108,30 @@ describe('requests', () => {
     await pass(3000);
     expect(requests.peek(() => requests.read('field', 'err', fail), true)).toEqual(blank('failed'));
     expect(fail).toHaveBeenCalledTimes(1);
+
+    /* Stale cached offline failures downgrade to LOADING once online again, without starting a retry */
+    let online = false;
+    const offlineCache = new RequestCache(() => online);
+    const offlineLoad = vi.fn(unheard);
+    offlineCache.read('field', 'off', offlineLoad);
+    await settle();
+    expect(offlineCache.peek(() => offlineCache.read('field', 'off', offlineLoad), false)).toEqual(blank('offline'));
+    online = true;
+    expect(offlineCache.peek(() => offlineCache.read('field', 'off', offlineLoad), true)).toBe(LOADING);
+
+    online = false;
+    const partialLoad = vi.fn(async (_signal: AbortSignal, publish: (v: number) => void) => {
+      publish(7);
+      return unheard();
+    });
+    offlineCache.read('field', 'part', partialLoad);
+    await settle();
+    expect(offlineCache.peek(() => offlineCache.read('field', 'part', partialLoad), false)).toEqual(
+      ready(7, blank('offline'))
+    );
+    online = true;
+    expect(offlineCache.peek(() => offlineCache.read('field', 'part', partialLoad), true)).toEqual(ready(7, LOADING));
+    expect([offlineLoad.mock.calls.length, partialLoad.mock.calls.length]).toEqual([1, 1]);
   });
   it('are limited in number per kind', async () => {
     const { calls, load } = byHand<number>();

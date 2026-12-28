@@ -4,7 +4,7 @@ import { mix } from '@av/sky/math';
 import { land, type LandName } from '@av/tokens';
 import { Icon, Segments, Slider, spoken, Svg, Toggle } from '@av/ui';
 import { forecastPlace } from '../core/bars.ts';
-import { msOf } from '../core/clock.ts';
+import { fullHour, msOf } from '../core/clock.ts';
 import { chosen, viewFeed } from '../core/feed.ts';
 import { runAt } from '../core/forecast.ts';
 import { render } from '../core/frames.ts';
@@ -12,7 +12,7 @@ import { whyMissing, type Lack } from '../core/lack.ts';
 import { middle, OPACITY, OVERLAYS, S, type Overlay } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { viewArea } from '../core/view.ts';
-import { layerReading, xcHour } from '../map/fields.ts';
+import { layerReading, windArea, xcHour } from '../map/fields.ts';
 import { isTooWide } from '../map/launches.ts';
 import { COLOURS, LAYERS, type Colour } from '../map/layers.ts';
 import { readMap } from '../map/loading.ts';
@@ -46,7 +46,10 @@ function mapItemOf(id: Colour): MapItem {
 function layerLack(id: Colour, isOpen: boolean): Lack | null {
   if (isOpen && !isMapHidden()) return whyMissing(layerReading(id));
   const { box, step } = viewArea();
-  return whyMissing(viewFeed().layerLack(mapItemOf(id), msOf(id === 'xc' ? xcHour() : mapHour()), box, chosen(), step));
+  const ms = msOf(id === 'xc' ? xcHour() : mapHour());
+  return whyMissing(
+    viewFeed().layerLack(mapItemOf(id), ms, box, chosen(), step, id === 'speed' ? S.map.height : undefined)
+  );
 }
 function LayerButton({ id, isOpen, now }: LayerProps) {
   const { name, short = name } = LAYERS[id];
@@ -107,10 +110,13 @@ function overlayButtonLack(id: Overlay, isOn: boolean): Reading<never> | null {
   if (isOn && canDraw(id) && !isMapHidden()) return overlayLack(id);
   const f = viewFeed();
   if (id === 'launches') return isTooWide() || f.online ? null : blank('offline');
-  const { box, step } = viewArea();
-  const [ms, choice] = [msOf(mapHour()), chosen()];
+  const { box, step } = id === 'wind' ? windArea() : viewArea();
+  const choice = chosen();
+  if (id === 'meeting' || id === 'pressure') return f.layerLack(id, fullHour(mapHour()), box, choice, step);
+  const ms = msOf(mapHour());
   if (id === 'rain')
     return worstLack([f.layerLack('rain', ms, box, choice, step), f.layerLack('storm', ms, box, choice, step)]);
+  if (id === 'wind') return f.layerLack('wind', ms, box, choice, step, S.map.height);
   return f.layerLack(id === 'cloud' ? 'cover' : id, ms, box, choice, step);
 }
 function OverlayButton({ id, now }: { readonly id: Overlay; readonly now: Here | null }) {
