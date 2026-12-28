@@ -133,8 +133,6 @@ checks a small working set. Production coverage sizing remains in #401.
 (about 928,000 B / 211 KiB gzip with XC tiles, compact route weather and route estimates) or if classic zod enters the bundle.
 `pnpm --filter @av/mcp build` fails above 810,000 B minified `dist/index.js`,
 our own budget (the MCP SDK brings classic zod). It is 801,800 B with `compare`.
-[#1571](https://github.com/avlayers/av-layers/pull/1571) proposes a route tool, which
-needs a higher limit with its own numbers.
 `pnpm --filter @av/tiles build` fails above 32,000 B minified `dist/index.js`;
 [apps/tiles](../apps/tiles/src/index.ts) caps upstream tile bodies at 1 MiB,
 concurrent cold-miss leases at 96 per isolate under per-request `IoContext`

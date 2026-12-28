@@ -10,18 +10,21 @@ profile, grid, coverage, capabilities, zoom, `forecast.window`,
 `forecast.expectedRunsPerDay`, and parallelism (capped by the shared job
 budget).
 
-```sh
-pnpm docs:generate
-pnpm capacity --model MODEL
-pnpm verify
-```
-
-After changing a grid or coverage policy, regenerate native and fine masks:
+For a new model, or after changing a grid or coverage policy, generate native and
+fine masks:
 
 ```sh
 pnpm masks:build --model MODEL
 uv run --python 3.12 --with shapely==2.1.2 --with pyproj==3.7.2 --with pyshp==2.3.1 \
   python scripts/masks/build_fine_masks.py --model MODEL
+```
+
+Then:
+
+```sh
+pnpm docs:generate
+pnpm capacity --model MODEL
+pnpm verify
 ```
 
 Record source attribution in [THIRD_PARTY_NOTICES.txt](../THIRD_PARTY_NOTICES.txt)
@@ -95,7 +98,10 @@ Physical constants live in [`@av/solar`](../packages/solar/README.md),
 ## Add a scalar calculation
 
 1. Add the ID to `LAYER_IDS` and its surface and descriptor to `LAYER_REGISTRY` in
-   [layers.ts](../packages/contracts/src/layers.ts).
+   [layers.ts](../packages/contracts/src/layers.ts). A new ID changes the stored
+   manifest: [rename the format capability](#change-an-on-disk-format-or-descriptor)
+   and update the digest in
+   [publication-format.test.ts](../packages/contracts/src/publication-format.test.ts).
 2. Declare required inputs and parameters in
    [methods.ts](../packages/contracts/src/methods.ts) (and
    [inputs.ts](../packages/forecast/src/inputs.ts) if new inputs are needed).
@@ -105,11 +111,11 @@ Physical constants live in [`@av/solar`](../packages/solar/README.md),
    [frame.ts](../packages/forecast/src/frame.ts) owns dense lift and rain.
 4. For a numeric map field, define its encoding and aggregation in
    [wind-data.ts](../packages/contracts/src/wind-data.ts). Register its display
-   in the preview ([registry.ts](../apps/preview/src/layers/registry.ts), glyph in
-   [channels.ts](../apps/preview/src/layers/channels.ts)) and in the web app
-   ([feed fields](../packages/feed/src/live/maps/fields.ts),
-   [map layers](../apps/web/src/map/layers.ts),
-   [link names](../apps/web/src/core/link/names.ts)).
+   in the preview: [registry.ts](../apps/preview/src/layers/registry.ts), glyph in
+   [channels.ts](../apps/preview/src/layers/channels.ts), and `EXTRA_LAYERS` and
+   `DEFAULT_OVERLAYS` in
+   [field-overlays.ts](../apps/preview/src/features/controls/field-overlays.ts).
+   For the web app, follow [Add a map layer](../apps/web/README.md#add-a-map-layer).
 5. Enable the layer in `models.json`, check
    [capacity](../apps/batch/src/capacity.ts) and
    [serving budgets](serving-budgets.md), then run `pnpm docs:generate` and
@@ -127,9 +133,11 @@ For an incompatible schema, binary layout or descriptor change:
 
 1. **Dual-read + new-write**: bump the version/format literal, support reading
    `N` and `N - 1`, and emit `N` from the batch builder. Rename
-   `MANIFEST_FORMAT_CAPABILITY` in
-   [publication.ts](../packages/contracts/src/publication.ts) when an older API
-   would misread the new build; a forecast fails until the deployed API lists it.
+   `MANIFEST_FORMAT_CAPABILITY` and keep the old name in
+   `MANIFEST_FORMAT_CAPABILITIES`
+   ([publication.ts](../packages/contracts/src/publication.ts)) when an older API
+   would misread the new build; a forecast fails until the deployed API lists the
+   new name.
 2. **Retire `N - 1`**: follow the [retirement checks](operations.md#retire-compatibility-code)
    and remove the old schema branch, reader fallback and fixtures together.
 

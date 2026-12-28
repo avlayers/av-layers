@@ -11,7 +11,8 @@ Benchmarks, offline-pack sizing, bundle caps, and render trace marks for
   `xc-distance`, `wind`, `clouds`, `isobars`, `rain`, `conv-lines`). `--gestures` adds pan away, zoom
   in, zoom out, and pan back, reporting requests by kind, paint latency, and
   `av:cleared`.
-- **Wind stage timing**: dev builds with `benchObserver` add `windStages`
+- **Wind stage timing** ([span order](research/native-wind.md)): dev builds with
+  `benchObserver` add `windStages`
   (`cache`: `grid`/`decoded`/`miss`, `requestMs`, `waitMs`, `installMs`,
   `loadMs`, `decodeMs`, `prepareMs`, `gridMs`, `drawMs`). Compare software and
   hardware GL renderers separately.

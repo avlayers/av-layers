@@ -8,7 +8,7 @@ AV Layers maps soaring: climb, thermal tops, stars and launch fit. Checked
 launch's wind fit, a route profile with XCTrack export, and forecasts that work
 offline.
 
-**Choose Windy** for ECMWF, ICON-D2 and UKV, radiosondes beside the sounding,
+**Choose Windy** for ECMWF, AROME, ICON-D2 and UKV, radiosondes beside the sounding,
 webcams, radar, satellite and a store app.
 
 Every AV Layers point card opens the same point in Windy from its ⋯ menu.
@@ -52,13 +52,15 @@ and [Windy](https://www.windy.com/-18.887/-41.915/airgram?-18.887,-41.915,9).
 | | AV Layers | Windy |
 |---|---|---|
 | Thermals | Climb (m/s), top MSL or above ground, stars, XC reach | Top height with cloud icons |
-| Fine models | [1–3 km in six regions](README.md#models-and-horizon) | ICON-D2 2.2 km, UKV 2 km, HRDPS 2.5 km, RRFS and HRRR 3 km |
+| Fine models | [1–3 km in six regions](README.md#models-and-horizon) | AROME-HD 1.3 km, UKV 2 km, ICON-D2 2.2 km, ALADIN 2.3 km, HRDPS and AROME 2.5 km, RRFS and HRRR 3 km |
 | Steps, free | Hourly to the end of every map | 3-hourly; hourly with Premium |
 | Horizon | [Maps 33–84 h, GFS points 7 days](README.md#models-and-horizon) | 5 days free, 15 with Premium |
 | Launches | Wind sectors against the forecast wind | 12,100+ paragliding spots |
 | Route | Forecast at arrival, XCTrack, `.cup`, `.gpx`, `.kml` | Elevation profile free; VFR, IFR and Airgram with Premium |
 | Airspace | Map, point and XC profile | Plugin, on web and mobile after login |
 | Free-flight plugins | – | SoarCalc, SoarCast, flyXC soundings and others |
+| Live data | – | Stations, webcams, radar, satellite |
+| Alerts | – | By email; unlimited with Premium |
 | Offline | Points, routes and areas | None |
 | Apps | Web app, Home Screen install | iOS, Android, web |
 
@@ -70,6 +72,7 @@ and [Windy](https://www.windy.com/-18.887/-41.915/airgram?-18.887,-41.915,9).
   [Thermals layer](https://community.windy.com/topic/16458/windy-com-introduces-soaring-forecast).
 - Plugins: [gallery](https://www.windy.com/plugins),
   [mobile, version 49](https://community.windy.com/topic/43511).
+- Alerts: [guide](https://community.windy.com/topic/3952/how-to-set-up-a-windy-alert).
 - Offline: [Windy staff, 2024](https://community.windy.com/topic/35893/mobile-app-in-offline-mode).
 - meteoblue stake: [Windy, 2024-06-12](https://community.windy.com/topic/33666/windyty-s-e-acquires-majority-stake-in-meteoblue-a-g).
 - Screenshot use: [Windy staff](https://community.windy.com/topic/11/can-we-use-pictures-animations-or-videos-from-windy-in-our-tv-webpage-newspaper-project).

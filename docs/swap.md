@@ -13,7 +13,7 @@ and v2 ([apps/web](../apps/web/README.md)). `FRONT` in
 address of an app that is not in the deploy redirects to `/` with its query.
 
 **Settings → Version** in each app opens the same view in the other one. It lists
-`/versions.json`, which `fronts.ts` writes with every deploy
+`/versions.json`, which `fronts.ts` writes when both apps deploy
 ([@av/versions](../packages/versions/README.md)). A later version added there
 appears in the settings of all of them. The choice is not stored: `/` opens
 `FRONT`.
@@ -76,8 +76,9 @@ site asks a local one.
   v1 marks both as a caution.
 - Units: v2 uses those of the settings. v1 uses those of a link if none are
   saved.
-- Forecast: v2 shows the newest run and ignores `run=` in links of v1. It changes
-  to a newer run once that is loaded, at most five minutes after its release.
+- Forecast: v2 shows the newest run and ignores `run=` in links of v1. It checks
+  for a newer run every five minutes and changes to it once everything on the
+  screen has loaded from it.
   v1 asks first.
 - Time bar without an open place: v2 shows the launch that was open last while it
   is on the map, else the one closest to the centre, with its name on the map. It
@@ -153,6 +154,10 @@ trigger `pull_request` of [web.yml](../.github/workflows/web.yml) with
   web:
     uses: ./.github/workflows/web.yml
 ```
+
+Change the concurrency group of `web.yml` to
+`web-${{ github.workflow }}-${{ github.ref }}`, so that other workflows calling CI
+cannot displace the check of a deploy.
 
 Merge. The deploy then
 

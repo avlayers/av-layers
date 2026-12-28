@@ -10,6 +10,7 @@ its answer.
 AV_API_BASE=http://127.0.0.1:8787 pnpm --filter @av/web dev   # / live data, /demo.html sample week
 pnpm test:web                                                 # the app and its packages
 pnpm verify:web                                               # build, tests and browser checks
+AV_API_BASE=https://windy-av-api-production.jdorrance.workers.dev pnpm build:site   # needed by the next two
 pnpm live:web                                                 # the deployed forecast in v2, in several regions
 pnpm speed:web                                                # first forecast and drawing times beside v1
 ```

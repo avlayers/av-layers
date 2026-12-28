@@ -13,7 +13,9 @@ back the affected components.
    redeploys both.
 2. If the app can't wait for that, open Cloudflare **Workers & Pages → the Pages
    project → Deployments**, and choose **Rollback** on the last good deployment.
-   The next push to `main` deploys over it.
+   The next Deploy run on `main` replaces it: a push, a manual dispatch or an
+   airspace release (automatic on Mondays from 2027-01-13). Merge the revert
+   before then.
 3. If only the API is bad, roll the Worker back from `apps/api`, with
    `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set:
 
@@ -93,7 +95,7 @@ Redeploy with `{"off": false}` once fixed.
 
 5. If av-clock is down, dispatch the non-WRF models (`model=all`) until it
    returns. Dispatch [health checks](operations.md#check-a-failure) for cycle age
-   and remaining map hours; scheduled ones run only a few times a day. A build
+   and remaining map hours. A build
    expires two days after it was made.
 
 6. If the model is current but its launch list, XC reach or multi-hour
@@ -140,8 +142,9 @@ merge broke the forecast code. `gh run rerun` repeats the broken commit.
    `git log --oneline origin/main -- apps/batch packages/contracts scripts`.
 2. Revert it, or fix forward, and wait for the deploy.
 3. Dispatch every model fresh; `model=all` takes each model's latest cycle.
-   Dispatch a lost cycle and each WRF model one at a time as in [a model is
-   stale or missing](#a-model-is-stale-or-missing).
+   A cycle older than the published one is refused, so skip it. Dispatch each
+   WRF model one at a time as in [a model is stale or
+   missing](#a-model-is-stale-or-missing).
 
    ```sh
    gh workflow run forecast.yml --ref main -f environment=production -f model=all
@@ -166,8 +169,11 @@ gh workflow run maintenance.yml --ref main -f environment=production -f model=gf
   -f action=rollback -f build-id=RETAINED_BUILD_ID
 ```
 
-Then check that the maintenance run finished. The next scheduled cycle publishes
-over the rollback, so if code caused the bad forecast, revert it first.
+Then check that the maintenance run finished. The next newer cycle publishes
+over the rollback, so if code caused the bad forecast, revert it before then.
+To rebuild the withdrawn cycle once the fix is deployed, dispatch it with
+`-f cycle=CYCLE -f allow-same-cycle=true`; without that flag the run skips and
+stays green.
 
 ## Launch weeks
 

@@ -8,7 +8,7 @@ import { createLand } from '@av/map/maplibre';
 import { land } from '@av/tokens';
 
 const stage = new Stage(view, hands, paint); // paint(stage, parts) runs once per frame
-stage.use(createLand({ look: land.stone, workerUrl }));
+stage.use(createLand({ look: land.stone, workerUrl, heights })); // heights: URL of the height tiles
 ```
 
 The package does not know forecasts, launches or panes. `paint` draws on the

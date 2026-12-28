@@ -31,7 +31,8 @@ Launches from [ParaglidingEarth](https://www.paragliding.earth/) and OpenStreetM
 
 ### Before losing signal
 
-On iPhone, add the app to the Home Screen and open it there first.
+Offline areas are in v1, at [windmark.app](https://www.windmark.app/); v2 needs a
+connection. On iPhone, add v1 to the Home Screen and open it there first.
 Open **Settings → Offline areas**, frame the area and tap **Download**.
 Wait for the check mark. Open the list to see the age of each download
 and retry interrupted transfers. **Retained** means the app kept an older
@@ -57,8 +58,10 @@ Point forecasts send coordinates to the forecast API. The app uses
 Cloudflare Web Analytics and sets no cookies. Links to uncatalogued launch
 pages include coordinates and open without visit analytics.
 
-**Clear location data** in About removes the saved location fix, last map
+In v1, **Clear location data** in About removes the saved location fix, last map
 view and recent launches from this browser. Saved places and offline areas stay.
+In v2, **Settings → Privacy → Delete all data** also deletes saved places, routes
+and offline areas, in both versions.
 
 ## For developers
 

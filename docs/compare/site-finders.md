@@ -92,7 +92,9 @@ Sources:
 
 - Features, data and the score: [About](https://ficklesports.com/guides/about)
   (formerly Magic Skyweed; free), [terms](https://ficklesports.com/terms)
-  (English law, updated 2026-12-24), and the app signed out, 2026-12-18 and 19.
+  (English law, updated 2026-12-24), the app signed out, 2026-12-18 and 19.
+  Models, alerts and offline: the live map and its [service worker](https://ficklesports.com/sw.js),
+  2026-12-28.
 - Scores and inputs: the app's site forecasts for Aparan (ParaglidingEarth
   11564) and Portland West (21468), 2026-12-19.
 
@@ -111,7 +113,7 @@ models.
 **Choose GlideOrNot** for nearby sites that fit your limits, five sites side
 by side for a day, a landing with each launch and its glide ratio, flying schools, NOAA station readings and forecasts at US
 sites, pilot reports from the hill, ECMWF and ICON beside GFS, and email
-alerts when a favourite site fits.
+alerts when a chosen site fits.
 
 ### Same place, same hour
 
@@ -141,7 +143,7 @@ and [GlideOrNot](https://glideornot.com/#site=gmm%3A1i-z_jSA%3A42.310524%2C-107.
 | Route | Suggested tasks, forecast at arrival, XCTrack, `.cup`, `.gpx`, `.kml` | – |
 | Airspace | Map, point and XC profile | – |
 | Offline | [Downloaded points, routes and areas](README.md#what-av-layers-does) | Last-loaded forecasts |
-| Alerts | – | Email when a favourite fits or its window shrinks |
+| Alerts | – | Email when a chosen site fits or its window shrinks |
 | Account | None | Optional; saves limits, favourites and alerts |
 | Apps | Web app, Home Screen install | Web app, Home Screen install |
 

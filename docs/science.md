@@ -421,17 +421,9 @@ in each cell.
 - **Speed** ([polar.ts](../packages/xc/src/polar.ts)):
   $V = V_g\,c / (c + s_g)$ for climb $c$. Glide speed $V_g$ and sink $s_g$ rise
   from trim at 1.1 m/s of climb to 65 % of the way to full bar at 4.3 m/s, $s_g$
-  with the square of the bar.
-
-| Wing | Trim, km/h | Sink at trim, m/s | Full bar, km/h | Sink at full bar, m/s |
-|---|---:|---:|---:|---:|
-| `pg-club` | 36 | 1.16 | 47 | 2.05 |
-| `pg-sport` (default) | 39 | 1.12 | 53 | 2.10 |
-| `pg-comp` | 42 | 1.06 | 60 | 2.20 |
-| `hang-glider` | 50 | 1.15 | 82 | 2.85 |
-
-- **Reach**: Open is the farthest of 16 directions before the local solar day
-  ends. Closed is the longest equilateral triangle, legs of at least 1.5 km.
+  with the square of the bar. `XC_POLAR_PRESETS` holds each wing's values;
+  `pg-sport` is the default.
+- **Reach**: Open is the farthest of 16 directions before daylight ends. Closed is the longest equilateral triangle, legs of at least 1.5 km.
   Thermalling needs 350 m between the crest and the ceiling.
 - **Blocked cells**: any star hard hazard, any storm bolt, rain >= 1 mm/h, gust
   at the build's star hazard (50 km/h), gust or wind >= 60 km/h, or a cumulus or
@@ -446,8 +438,9 @@ in each cell.
 - **Map hatching** marks less than the solver blocks: daylight storm bolts
   anywhere, and rain >= 4 mm/h or gust or wind >= 60 km/h within 50 km of a cell
   with at least 10 km of reach.
-- **Airspace**: control zones and no-go areas from the surface block a cell;
-  shelves above cap its ceiling.
+- **Airspace**: no-go areas and control zones from the surface block a cell. A
+  published free-flight sector opens a control zone to 30 m below the sector's
+  ceiling. Shelves above cap the ceiling.
 - **Tasks** ([xc-route.ts](../packages/contracts/src/xc-route.ts)): up to
   495 km. FAI triangles plan legs of at least 28.5 % (28 % scores) at 1.6
   points/km, flat triangles 15 % at 1.4, out and return and open at 1.0. Tasks
@@ -515,9 +508,10 @@ precipitation from 0.1 mm/h, then cloud:
 - **Cloud** by total cover: clear below 12 %, mostly clear below 35 %, partly
   cloudy below 65 %, mostly cloudy below 85 %, then overcast. Low cloud or
   overdevelopment lifts mostly clear to partly cloudy. High clouds needs total
-  cover of at least 50 %, low cover below 25 % and mid cover below 28 % where
-  known, and either high cover of at least 50 % or a profile without a moist
-  layer below the high band.
+  cover of at least 50 %, no low cloud, cumulus or overdevelopment, low cover
+  below 25 % and mid cover below 28 % where known, and high cover of at least
+  50 %. Where high cover is unknown, a profile without a moist layer below the
+  high band stands in.
 
 A Meteogram symbol covering several hours shows any storm in them, or
 precipitation when at least a third are wet.

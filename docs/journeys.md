@@ -4,7 +4,10 @@ How a pilot gets from a question to its answer in v2 ([apps/web](../apps/web/REA
 by the gates of [pilots.md](pilots.md). The part between the markers is written
 by [journeys.test.ts](../apps/web/test/journeys.test.ts), which makes every tap on
 a phone with the sample week. It fails if an answer is not on the screen, if
-there is no way back, or if this file is out of date. After an intended change:
+there is no way back, or if this file is out of date. The sample fills the
+[gaps](../packages/feed/src/gaps.ts) of the live app: live v2 cannot save offline
+areas yet, and its map layers end with the model's map hours. After an intended
+change:
 
 ```sh
 pnpm vitest run --project web-app journeys -u

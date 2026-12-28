@@ -129,8 +129,11 @@ pnpm verify
   CI adds `--wind` to reuse the browser and fixture across both checks.
 - `pnpm pack:size --bbox west,south,east,north`: samples production map data
   and estimates full-run bytes per model. See [pack sizes](preview-performance.md#offline-packs).
-- `pnpm health` / `pnpm windgram:example`: runs the live API health probe /
-  generates a Windgram example SVG.
+- `API_BASE_URL=https://… pnpm health`: probes a live API (`MODEL=all` for every
+  monitored model).
+- `pnpm windgram:example <id> <model> <YYYY-MM-DD> --lat=<lat> --lon=<lon>`: saves
+  a day of a live forecast as a JSON gallery fixture; list it in
+  [real.ts](../packages/windgram/src/fixtures/real.ts).
 - `pnpm format`: formats v2 and its packages with Prettier
   ([.prettierignore](../.prettierignore) lists the files). `pnpm lint` checks it.
 - `pnpm verify:ci`: lint, workflow lint (pinned

@@ -44,7 +44,8 @@ match. Keep the attribution. Use launch coordinates for launch forecasts.
 
 Each isolate reads the [versioned site index](../preview/src/features/sites/README.md)
 from `AV_APP_ORIGIN` on demand. One verified index stays warm. Missing or
-mismatched releases during deploy or rollback make only `resolve` and `find` unavailable.
+mismatched releases during deploy or rollback make `resolve`, `find` and past
+days on `point` unavailable.
 The next lookup retries. A cold or warm lookup costs one unit.
 A name lookup also reads its launches' z6 site tiles from there, 4 at a time
 under a 1.5 s deadline; a failed or late tile answers `wind_directions:
@@ -61,7 +62,8 @@ spend cap does not count.
 
 Past days on `find` and `point` come from the API's
 [launch history](../../docs/operations.md#launch-file), one run a day
-([history.ts](src/history.ts)). `issued_days_before` reads the run made 1-6 days
+([history.ts](src/history.ts)). Production history starts on 27 December 2026;
+earlier days answer `not_kept`, with `kept_since`. `issued_days_before` reads the run made 1-6 days
 before each past or coming day instead. A past `find` costs one unit a tile and day; without
 `radius_km` it takes the widest of 200, 100 or 50 km that fits its 130 tiles.
 [`area`](src/area.ts) reads map fields in at most 40 requests, and
@@ -74,7 +76,8 @@ argument a tool does not take is refused by name. `point`, `find` and `compare`
 share one rule for the hours that count ([hours.ts](src/hours.ts)): `goal`, the
 pilot's own `limits` and the local hours `between`. `compare` refuses goal
 `wind`. `point` reads a launch's height and facing from the site catalogue
-within 100 m; `launch_altitude_msl_m` gives a height. Goal `wind` finds wind that fits a slope, not whether it can be soared.
+within 100 m; `launch_altitude_msl_m` gives a height. Goal `wind` checks only
+that the wind fits the slope.
 Goal `xc` keeps soaring's launch hours and ranks days and launches by the stars
 above 1 summed over the good hours a flight from there can reach; its days come
 from one model, so that they compare.

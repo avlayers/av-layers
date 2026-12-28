@@ -16,6 +16,9 @@ pnpm --filter @av/api build
 real local forecast, see
 [local development](../../docs/development.md#build-a-real-forecast).
 
+No key. Any origin may send `GET` and `HEAD`; `If-None-Match` is the one custom
+header a browser may add.
+
 ## Request flow
 
 [ROUTES](src/routes.ts) sets each path, limiter and OpenAPI operation.
@@ -51,8 +54,9 @@ See the [generated route list](../../docs/reference.md#api-reference) and
 [OpenAPI spec](../../docs/reference/openapi.json).
 
 - **`/sample`** takes `lat` and `lon`. **`/samples`** takes `points=lat,lon;...`
-  in order. Both default to the first frame. Keep points × frames × layers
-  within `manifest.descriptors.maxSampleValues`. For one point,
+  in order. Both default to the first frame and every layer. `/samples` takes up
+  to 64 points. Keep points × frames × layers within
+  `manifest.descriptors.maxSampleValues`. For one point,
   [`ApiClient.fieldSeries`](../../packages/client/README.md) pages long series.
 - **`/profile`**: returns scalars, vertical levels, and `derived` soaring
   diagnostics for the nearest covered native cell (`cell`).
@@ -69,7 +73,8 @@ See the [generated route list](../../docs/reference.md#api-reference) and
   the run's [XC file](../../docs/operations.md#xc-file).
 - **`/route-estimate`** suggests XC tasks around `lat`,`lon` for the local solar
   day of `time` ([xc-estimate.ts](src/xc-estimate.ts)).
-- **`/v1/history/{model}/runs`** lists the runs kept after their builds expire.
+- **`/v1/history/{model}/runs`** lists the runs of the last 30 UTC days whose
+  launch file is kept, live builds included.
   `/{buildId}` returns a run's manifest and `/{buildId}/launches/8/{x}/{y}` its
   launch tiles.
 - **`/v1/terrain/ridge/:build`** serves a terrain build's `/manifest` and
@@ -88,9 +93,13 @@ verifies backward compatibility before deploy.
 Errors return `application/problem+json` with `title` set to a stable code:
 
 - `400` `invalid-parameter` / `invalid-query`: names the bad parameter in `detail`.
+  `invalid-tile`: bad tile address.
 - `404` `not-retained` (request the latest run), `launches-not-ready` /
-  `xc-not-ready` (the run has no such file yet), `no-launches` / `no-xc` (nothing
-  in this tile), `not-kept` (no such run in the history), `unknown-*`.
+  `xc-not-ready` (the run has no such file yet), `no-launches` / `no-xc` /
+  `no-tile` (nothing in this tile), `outside-domain` (`/route-estimate` origin
+  outside the model), `not-kept` (no such run in the history), `not-found`,
+  `unknown-*`.
+- `405` `method-not-allowed`: use `GET` or `HEAD`.
 - `409` `product-unavailable` or `profile-unavailable` (absent from this build).
 - `429` `rate-limit-exceeded` (`Retry-After: 10`), `sample-limit` (reduce selection).
 - `503` `publication-unavailable`, `resource-limit`, `rate-limit-unavailable`

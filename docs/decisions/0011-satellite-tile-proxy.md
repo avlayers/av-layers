@@ -71,9 +71,9 @@ composites stop at `z14` (`z8` for MODIS) and return `404` over open water.
   tiles/month, then `$0.25–$0.50 / 1,000` tiles) require a hard provider
   account quota cap at or below the `$5 / month` owner-decision threshold.
 - `AV_SEASONAL_PRESET=open` uses NASA GIBS (`z0–z8`) and Microsoft Planetary
-  Computer's shared community TiTiler (`z9–z14`, non-SLA) for local development
-  and evaluation; production seasonal deployments should configure
-  `CDSE_WMTS_INSTANCE_ID` or `SATELLITE_SEASONAL_URL`.
+  Computer's shared community TiTiler (`z9–z14`, non-SLA). Staging and
+  production use it; `CDSE_WMTS_INSTANCE_ID` or `SATELLITE_SEASONAL_URL`
+  replaces it.
 
 ## Revisit when
 

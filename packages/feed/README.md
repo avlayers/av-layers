@@ -16,9 +16,9 @@ Every method returns a [`Reading`](src/reading.ts) at once: `ready` with a
 value, `loading`, or `blank` with a reason. Call it again after each
 notification. It returns the same object until the data change.
 
-Call `beginDraw()` before every draw of the page. The feed loads what a draw has
-read from a newer run before it uses that run, and cancels requests that the
-draw has not read. So read data in every draw, not only in a timer.
+Call `beginDraw()` before and `endDraw()` after every draw of the page. The feed
+loads what a draw has read from a newer run before it uses that run. `endDraw()`
+cancels requests that the draw has not read. So read data in every draw, not only in a timer.
 
 - [feed.ts](src/feed.ts): the interface. Heights are in m, speeds in m/s, times
   in epoch ms. `clock` converts them to the hours of a place.

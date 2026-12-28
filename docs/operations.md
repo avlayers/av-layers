@@ -62,8 +62,8 @@ point extracts and regional WRF grids to `windy-av-archive` and
 bucket, Read & Write on archive bucket).
 
 [forecast-archive.yml](../.github/workflows/forecast-archive.yml) serializes
-`run-cycle` per environment. Production has an hourly cron at `:35`, of which
-GitHub starts about four a day (December 2026). After Forecast
+`run-cycle` per environment. Production has an hourly cron at `:35`, which GitHub
+[often skips](#check-a-failure). After Forecast
 or Forecast maintenance completes on `main`,
 [archive-dispatch.ts](../scripts/archive-dispatch.ts) selects models and
 environments from publication artifacts and rollback receipts with an
@@ -282,7 +282,7 @@ fork/Dependabot PRs and forecast jobs run on `ubuntu-24.04`.
 Deploy sequence ([operations.ts](../scripts/operations.ts)):
 
 1. Runs CI, stages [airspace](#airspace-data) and builds v1, then adds v2
-   at `/v2/` ([swap.md](swap.md)). If v2 fails to build, v1 ships without it.
+   at `/v2/` ([swap.md](swap.md)).
    When `vars.VITE_SATELLITE_TILES`
    is set on the GitHub environment, deploys [`@av/tiles`](../apps/tiles/README.md)
    with any configured satellite secrets (`wrangler deploy --secrets-file`) before
@@ -349,7 +349,8 @@ gh workflow run maintenance.yml --ref main -f environment=staging -f model=gfs \
 
 - **Storage report**: measures retained/unreferenced builds by part, series
   copies, launch files and history, XC files and compact route inputs
-  (`report-<env>-<model>` lock).
+  (`report-<env>-<model>` lock). [Cost allocation](research/costs.md) splits
+  monthly spend by provider.
 
 ```sh
 gh workflow run maintenance.yml --ref main -f environment=production -f model=rrfs \
@@ -391,7 +392,8 @@ v2 in [slopes.ts](../packages/feed/src/live/maps/ridge/slopes.ts). Follow the
 [airspace.yml](../.github/workflows/airspace.yml) rebuilds openAIP tiles every
 Monday (and on build changes) into a draft release `airspace-<date>-<run>`
 (auto-published starting 2027-01-13; `OPENAIP_API_KEY` checks per-country
-counts; rerun with `accept-shrink` after reviewing a shrink-guard stop).
+counts). After reviewing a shrink-guard stop, run
+`gh workflow run airspace.yml --ref main -f accept-shrink=true`.
 
 Publishing a production release triggers [deploy.yml](../.github/workflows/deploy.yml).
 [airspace-release.ts](../scripts/airspace-release.ts) checks SHA-256 and tile
@@ -425,8 +427,8 @@ Inspect uploaded receipt artifacts:
 [health.yml](../.github/workflows/health.yml) checks models enrolled in
 `monitoring.environments` (two at a time, 5 min cap) using `monitoring`
 thresholds (`warnings` like `outlook-missing` warn without failing). Its cron is hourly
-at `:41`, but GitHub starts about four runs a day (December 2026), so dispatch
-it when you need an answer now. Correlate
+at `:41`, but GitHub starts about four runs a day (December 2026); dispatch it
+for a current answer. Correlate
 `forecast-stage`, `forecast-published`, and `forecast-failure` logs by model,
 build, run, and attempt (`phasesMs` splits shard time into `acquireMs`,
 `deriveMs`, `packMs`, `renderMs`, `uploadMs`).

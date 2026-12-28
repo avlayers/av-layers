@@ -20,6 +20,7 @@ and an Android app for the cockpit.
 Sources: [skysight.io](https://skysight.io/),
 [manual](http://static.skysight.io/Manual-en.pdf),
 [100 m ridge model](https://skysight.io/news/100-metre-wind-and-ridge-forecast/),
+[assistants](https://skysight.io/api/assistants),
 [SkySight Inflight](https://play.google.com/store/apps/details?id=io.skysight.inflight).
 
 ## XC Skies
@@ -53,7 +54,7 @@ LXNAV and FLARM. ECMWF 9 km, ICON-CH1 1 km, ICON-D2, AROME, HRRR, HRDPS, GFS
 and ICON. Pro unlocks more days and the ridge, wave, convergence and XC layers.
 
 **Choose AV Layers** for every model, day and layer free with no account, stars,
-suggested tasks, and offline map areas.
+free suggested tasks, and offline map areas.
 
 **Choose Airmass** for ridge and wave maps, XC speed from your polar, ECMWF,
 live traffic, and flight-computer task files.
