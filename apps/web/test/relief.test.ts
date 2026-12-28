@@ -1,5 +1,5 @@
 /** The 3D view: how it opens and closes, what it shares with the flat map, and flights along a route. */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { blank, LOADING, ready } from '@av/feed';
 import { World } from '@av/map/relief';
 import { distance, kmh, xy, type Pos } from '@av/pilot';
