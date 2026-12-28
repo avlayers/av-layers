@@ -18,9 +18,11 @@ import {
   readTiles,
   selectHeldBuilds,
   servedBuilds,
+  storedTiles,
   sweepPackStore,
   trimPacks,
   withdrawn,
+  writeFrame,
   writePoint,
   writeTiles,
   type Pack,
@@ -41,6 +43,18 @@ afterEach(async () => {
   release.siteVersion = 'site-v1';
   db.close();
   await new Promise(resolve => { indexedDB.deleteDatabase(PACK_DATABASE).onsuccess = resolve; });
+});
+
+it('tracks only committed chunks when a span overrides the default frame', async () => {
+  const held = new Set<string>();
+  const span = { kind: 'fine', first: 7, span: new Uint8Array([1, 2]), tileBytes: 1 };
+  await writeFrame(db, 'a', 'f001', [span, { ...span, frame: 'f002' }], held);
+  const stored = await storedTiles(db, 'a');
+  expect(stored).toEqual(new Set(['f001/fine/7', 'f001/fine/8', 'f002/fine/7', 'f002/fine/8']));
+  expect(held).toEqual(stored);
+  db.close();
+  await expect(writeFrame(db, 'a', 'f003', [span], held)).rejects.toMatchObject({ name: 'InvalidStateError' });
+  expect(held).toEqual(stored);
 });
 
 function cacheStorage(names: string[]) {

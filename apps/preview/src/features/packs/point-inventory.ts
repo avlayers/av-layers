@@ -1,7 +1,7 @@
 import { latestManifestPath } from '@av/contracts/paths';
 import { distanceM } from '../map/mercator';
 import { launchPack } from './pack-ids';
-import { buildCache, hasPoint, keptUntil, openPackStore, pointKey, readPacks, servedBuilds, type Pack, type PackBuild, type PackPoint, type PackStore } from './pack-store';
+import { buildCache, hasPoint, keptUntil, withPackStore, pointKey, readPacks, servedBuilds, type Pack, type PackBuild, type PackPoint, type PackStore } from './pack-store';
 
 export const MAX_EXTRA_POINTS = 12;
 
@@ -18,8 +18,7 @@ export async function heldFrames(storage: CacheStorage, api: string, build: Pack
 }
 
 export async function inventory(pack: Pack, packs: readonly Pack[], valid: string | null, now: number, api: string) {
-  const db = await openPackStore();
-  try {
+  return withPackStore(async db => {
     const instant = valid ? Date.parse(valid) : null;
     const runs = await Promise.all(servedRuns(pack, packs, now).map(async build => {
       const frames = await heldFrames(caches, api, build);
@@ -33,7 +32,7 @@ export async function inventory(pack: Pack, packs: readonly Pack[], valid: strin
         return { ...build, status };
       }))
     })));
-  } finally { db.close(); }
+  });
 }
 
 async function pointStatus(db: PackStore, build: string, at: PackPoint, frame: string | null) {
@@ -49,8 +48,7 @@ async function pointStatus(db: PackStore, build: string, at: PackPoint, frame: s
 
 /** Offer the nearest complete profile for the exact model, run and hour on the map. */
 export async function nearestHeld(at: PackPoint, model: string, buildId: string, frame: string, now: number) {
-  const db = await openPackStore();
-  try {
+  return withPackStore(async db => {
     const packs = await readPacks(db);
     if (servedBuilds(packs, now).get(model) !== buildId) return null;
     const unique = new Map<string, PackPoint>();
@@ -64,5 +62,5 @@ export async function nearestHeld(at: PackPoint, model: string, buildId: string,
       if (await pointStatus(db, buildId, item.point, frame) === 'Ready') return { ...item, name: packs.find(pack => pack.id === launchPack(item.point))?.name ?? pointKey(item.point) };
     }
     return null;
-  } finally { db.close(); }
+  });
 }

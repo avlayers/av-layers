@@ -294,6 +294,18 @@ it('keeps the map when its host dates a new version, counts tiles stored under a
   expect([...(await heldBuilds(db, NOW)).builds.values()].map(build => build.held)).toEqual([true]);
 }, 20_000);
 
+it('includes both edges of each complete basemap level at the antimeridian', () => {
+  const seam = [179.99, 0, -179.99, 0.001] as const;
+  const tiles = packAssetUrls(seam, 'https://tiles.test/{z}/{x}/{y}', 'https://app.test')
+    .filter(url => url.startsWith('https://tiles.test/'));
+  expect(tiles[0]).toBe('https://tiles.test/0/0/0');
+  expect(tiles.slice(-4)).toEqual([
+    'https://tiles.test/13/8191/4095', 'https://tiles.test/13/0/4095',
+    'https://tiles.test/13/8191/4096', 'https://tiles.test/13/0/4096'
+  ]);
+  expect(new Set(tiles).size).toBe(tiles.length);
+});
+
 it('restores stored basemap maxzoom in ASSET_CACHE when a wide pack is deleted', async () => {
   const env = deps(network({ buildId: A }).fetchImpl);
   const tileJson = async () => env.caches.stores.get(ASSET_CACHE)!.get(VECTOR_TILEJSON_URL)!.clone().json() as Promise<{ maxzoom: number }>;

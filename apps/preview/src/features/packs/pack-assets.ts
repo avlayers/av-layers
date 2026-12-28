@@ -22,40 +22,43 @@ const AIRSPACE_TILE_BYTES = 12_000, AIRSPACE_INDEX_BYTES = 8_000;
 const GLYPH_BYTES = 45_000, SPRITE_BYTES = 40_000;
 const SPRITE_SUFFIXES = ['.json', '.png', '@2x.json', '@2x.png'] as const;
 
-const column = (lon: number, zoom: number): number => Math.min(2 ** zoom - 1, Math.max(0, Math.floor((lon + 180) / 360 * 2 ** zoom)));
-const row = (lat: number, zoom: number): number => {
-  const y = (1 - Math.asinh(Math.tan(Math.max(-85.0511, Math.min(85.0511, lat)) * Math.PI / 180)) / Math.PI) / 2;
-  return Math.min(2 ** zoom - 1, Math.max(0, Math.floor(y * 2 ** zoom)));
-};
-
 /** Web Mercator tiles of `zoom` that touch `bounds`, `margin` tiles wider on each side. A box across the antimeridian wraps. */
 function tilesIn(bounds: GeographicBounds, zoom: number, margin = 0): Array<[z: number, x: number, y: number]> {
   const [west, south, east, north] = bounds, size = 2 ** zoom, tiles: Array<[number, number, number]> = [];
-  const y0 = Math.max(0, row(north, zoom) - margin), y1 = Math.min(size - 1, row(south, zoom) + margin);
-  let x0 = column(west, zoom) - margin, x1 = column(east, zoom) + margin;
+  const tile = (fraction: number) => Math.min(size - 1, Math.max(0, Math.floor(fraction * size)));
+  const row = (lat: number) => tile((1 - Math.asinh(Math.tan(Math.max(-85.0511, Math.min(85.0511, lat)) * Math.PI / 180)) / Math.PI) / 2);
+  const y0 = Math.max(0, row(north) - margin), y1 = Math.min(size - 1, row(south) + margin);
+  let x0 = tile((west + 180) / 360) - margin, x1 = tile((east + 180) / 360) + margin;
   if (west > east) x1 += size;
   if (x1 - x0 >= size) { x0 = 0; x1 = size - 1; }
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) tiles.push([zoom, ((x % size) + size) % size, y]);
   return tiles;
 }
 
-/** Tiles of zooms 0 to `maxZoom`, coarse first; `margin` tiles wider from zoom `marginFrom` up. */
-const pyramid = (bounds: GeographicBounds, maxZoom: number, margin: number, marginFrom = 0) => Array.from({ length: maxZoom + 1 }, (_, zoom) => tilesIn(bounds, zoom, zoom < marginFrom ? 0 : margin)).flat();
 const fill = (template: string, [z, x, y]: [number, number, number]) => template.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y));
 
-/** Vector tiles a pack of `bounds` holds, as `[z, x, y]`: zooms 0 to `PACK_VECTOR_MAX_ZOOM`, fewer for a box whose pyramid would pass `PACK_MAX_VECTOR_TILES`. */
-const vectorTiles = (bounds: GeographicBounds): Array<[number, number, number]> => pyramid(bounds, vectorMaxZoom(bounds), 0);
-/** The deepest basemap zoom a pack of `bounds` holds. */
-export function vectorMaxZoom(bounds: GeographicBounds): number {
-  for (let zoom = PACK_VECTOR_MAX_ZOOM; ; zoom--) if (zoom === 0 || pyramid(bounds, zoom, 0).length <= PACK_MAX_VECTOR_TILES) return zoom;
+/** Add complete levels coarse first. Stop at the first one that would exceed the download limit. */
+function vectorTiles(bounds: GeographicBounds) {
+  const tiles: [number, number, number][] = [];
+  for (let z = 0; z <= PACK_VECTOR_MAX_ZOOM; z++) {
+    const level = tilesIn(bounds, z);
+    if (tiles.length + level.length > PACK_MAX_VECTOR_TILES) break;
+    tiles.push(...level);
+  }
+  return tiles;
 }
+
+export const vectorMaxZoom = (bounds: GeographicBounds): number => vectorTiles(bounds).at(-1)?.[0] ?? 0;
 /**
  * Terrain tiles a pack of `bounds` holds: one tile of margin at the detailed zooms, since relief and the route profile read past
  * the view's edge. A coarse tile already reaches far past it, and a margin there is most of a hemisphere.
  */
 const TERRAIN_MARGIN_ZOOM = 9;
-export const terrainUrls = (bounds: GeographicBounds) => pyramid(bounds, DEM_PACK_ZOOM, 1, TERRAIN_MARGIN_ZOOM).map(tile => fill(DEM_TILES[0]!, tile));
+export const terrainUrls = (bounds: GeographicBounds) => Array.from({ length: DEM_PACK_ZOOM + 1 },
+  (_, zoom) => tilesIn(bounds, zoom, zoom < TERRAIN_MARGIN_ZOOM ? 0 : 1)).flat().map(tile => fill(DEM_TILES[0]!, tile));
 
+const siteUrl = (origin: string, key: number | 'index') => `${origin}/sites/${SITE_TILES.version}/${key}.json`;
+const zoneUrl = (origin: string, tile: readonly number[]) => `${origin}/airspace/${AIRSPACE_TAG}/${tile.join('/')}.pbf`;
 const siteKeys = (bounds: GeographicBounds): number[] =>
   tilesIn(bounds, SITE_ZOOM).map(([, x, y]) => siteTileKey(x, y)).filter(hasSiteTile);
 const airspaceTileList = (bounds: GeographicBounds, airspaceTiles?: ReadonlySet<number>): Array<[number, number, number]> =>
@@ -89,14 +92,14 @@ export function estimateAssetBytes(bounds: GeographicBounds, options: AssetEstim
   }
   for (const url of terrainUrls(bounds)) if (uncached(url)) bytes += TERRAIN_TILE_BYTES;
   for (const key of siteKeys(bounds)) {
-    if (uncached(origin ? `${origin}/sites/${SITE_TILES.version}/${key}.json` : null)) bytes += SITE_TILE_BYTES;
+    if (uncached(origin ? siteUrl(origin, key) : null)) bytes += SITE_TILE_BYTES;
   }
-  if (uncached(origin ? `${origin}/sites/${SITE_TILES.version}/index.json` : null)) bytes += SITE_INDEX_BYTES;
+  if (uncached(origin ? siteUrl(origin, 'index') : null)) bytes += SITE_INDEX_BYTES;
   if (AIRSPACE_TAG) {
-    for (const [z, x, y] of airspaceTileList(bounds, airspaceTiles)) {
-      if (uncached(origin ? `${origin}/airspace/${AIRSPACE_TAG}/${z}/${x}/${y}.pbf` : null)) bytes += AIRSPACE_TILE_BYTES;
+    for (const tile of airspaceTileList(bounds, airspaceTiles)) {
+      if (uncached(origin ? zoneUrl(origin, tile) : null)) bytes += AIRSPACE_TILE_BYTES;
     }
-    if (uncached(origin ? `${origin}/airspace/${AIRSPACE_TAG}/tiles.json` : null)) bytes += AIRSPACE_INDEX_BYTES;
+    if (uncached(origin ? airspaceIndexUrl(origin) : null)) bytes += AIRSPACE_INDEX_BYTES;
   }
   for (const url of glyphUrls()) if (uncached(url)) bytes += GLYPH_BYTES;
   for (const url of spriteUrls()) if (uncached(url)) bytes += SPRITE_BYTES;
@@ -118,22 +121,18 @@ export const airspaceIndexUrl = (origin: string): string | null => AIRSPACE_TAG 
  * When `airspaceTiles` is given, only airspace tiles listed in `tiles.json` are included.
  */
 export function packAssets(bounds: GeographicBounds, vectorTemplate: string, origin: string, airspaceTiles?: ReadonlySet<number>): PackAsset[] {
-  const sites = siteKeys(bounds);
-  const airspace: PackAsset[] = AIRSPACE_TAG
-    ? [
-        ...airspaceTileList(bounds, airspaceTiles)
-          .map(([z, x, y]) => ({ url: `${origin}/airspace/${AIRSPACE_TAG}/${z}/${x}/${y}.pbf`, required: true })),
-        { url: `${origin}/airspace/${AIRSPACE_TAG}/tiles.json`, required: true }
-      ]
-    : [];
+  const required = (url: string) => ({ url, required: true });
+  const optional = (url: string) => ({ url, required: false });
+  const index = airspaceIndexUrl(origin);
   return [
-    ...vectorTiles(bounds).map(tile => ({ url: fill(vectorTemplate, tile), required: false })),
-    ...terrainUrls(bounds).map(url => ({ url, required: false })),
-    ...sites.map(key => ({ url: `${origin}/sites/${SITE_TILES.version}/${key}.json`, required: true })),
-    { url: `${origin}/sites/${SITE_TILES.version}/index.json`, required: true },
-    ...airspace,
-    ...glyphUrls().map(url => ({ url, required: false })),
-    ...spriteUrls().map(url => ({ url, required: true }))
+    ...vectorTiles(bounds).map(tile => optional(fill(vectorTemplate, tile))),
+    ...terrainUrls(bounds).map(optional),
+    ...siteKeys(bounds).map(key => required(siteUrl(origin, key))),
+    required(siteUrl(origin, 'index')),
+    ...airspaceTileList(bounds, airspaceTiles).map(tile => required(zoneUrl(origin, tile))),
+    ...(index ? [required(index)] : []),
+    ...glyphUrls().map(optional),
+    ...spriteUrls().map(required)
   ];
 }
 

@@ -4,22 +4,22 @@ import { renderedFrames } from '@av/contracts/publication';
 import { routePackHeader, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_SIDE, ROUTE_PACKS_MAX, ROUTE_PACKS_MAX_BYTES, routePackCells, routePackDataBytes, routePackDays, routePackNativeCells, routePackSurface, splitRoutePacks } from '@av/contracts/route-pack';
 import { selectHostFrame } from '@av/client';
 import { lonNear } from '../map/mercator';
-import { PackQuotaError, type Pack } from './pack-store';
+import { discard, quota, type Pack } from './pack-store';
 
 /** The most route packs one run stores (a pack is at most 1 MiB, and tens of kilobytes over land): days past the limit are left to the network. */
 const MAX_ROUTE_PACKS = 240;
 /** Steps a box side and a grid cell of route are sampled at to find the grid blocks under them. */
 const BOX_STEPS = 8, LINE_STEPS_PER_CELL = 2;
 /** Frames this long past still draw: the timeline opens on the current hour. */
-const PAST_FRAME_MS = 3_600_000;
+export const PAST_FRAME_MS = 3_600_000;
 
 /** A route pack the planner reads: the URL it is stored under, its block and day, and its value and flag bytes. */
 export interface RoutePackRead { readonly url: string; readonly block: string; readonly day: number; readonly bytes: number }
 interface RoutePackPlan { readonly reads: RoutePackRead[]; readonly omitted: string[] }
 export type RoutePackPlanner = (root: string, manifest: ReturnType<typeof projectClientManifest>['manifest'], pack: Pick<Pack, 'bounds' | 'line'>, now: number) => RoutePackPlan;
 
+export const legacyRouteUrl = (url: string) => url.replace('&version=2', '');
 const routeBlockKey = (block: string, day: number): string => `${block}@${day}`;
-const quota = (error: unknown): never => { throw error instanceof DOMException && error.name === 'QuotaExceededError' ? new PackQuotaError('Storage is full') : error; };
 
 type BlockAdder = (grid: Grid, geometry: ReturnType<typeof prepareGridGeometry>, cell: (lat: number, lon: number) => [number, number] | null, add: (x0: number, x1: number, y0: number, y1: number) => void, pack: Pick<Pack, 'bounds' | 'line'>) => boolean;
 
@@ -139,24 +139,26 @@ export function routePackWork(
   const items: Array<{ steps: number; run(signal: AbortSignal): Promise<void> }> = [];
   const missingRoute = new Set<string>(omitted);
   let legacyPacks = false;
-  const hasPack = async (url: string) => Boolean(await cache.match(url) || await cache.match(url.replace('&version=2', '')));
+  const hasPack = async (url: string) => Boolean(await cache.match(url) || await cache.match(legacyRouteUrl(url)));
   const routeRequest = async (url: string, lane: AbortSignal): Promise<{ response: Response; legacy: boolean }> => {
-    if (legacyPacks) return { response: await ask(url.replace('&version=2', ''), lane), legacy: true };
-    const response = await ask(url, lane);
-    if (response.status !== 400) return { response, legacy: false };
-    const problem = await response.clone().json().catch(() => null) as { title?: string; detail?: string } | null;
-    if (problem?.title !== 'invalid-query' || !problem.detail?.includes('version')) return { response, legacy: false };
-    void response.body?.cancel().catch(() => {});
-    legacyPacks = true;
-    return { response: await ask(url.replace('&version=2', ''), lane), legacy: true };
+    if (!legacyPacks) {
+      const response = await ask(url, lane);
+      const problem = response.status === 400 ? await response.clone().json().catch(() => null) as { title?: string; detail?: string } | null : null;
+      if (problem?.title !== 'invalid-query' || !problem.detail?.includes('version')) return { response, legacy: false };
+      discard(response);
+      legacyPacks = true;
+    }
+    return { response: await ask(legacyRouteUrl(url), lane), legacy: true };
   };
+  const save = (pack: RoutePackRead, legacy: boolean, response: Response) =>
+    cache.put(legacy ? legacyRouteUrl(pack.url) : pack.url, response).catch(quota);
   const alone = async (pack: RoutePackRead, lane: AbortSignal) => {
     if (await hasPack(pack.url)) return;
     const { response, legacy } = await routeRequest(pack.url, lane);
-    if (response.ok) await cache.put(legacy ? pack.url.replace('&version=2', '') : pack.url, response).catch(quota);
+    if (response.ok) await save(pack, legacy, response);
     else if (response.status >= 500 || response.status === 429) throw new Error(`${response.status} ${pack.url}`);
     else {
-      void response.body?.cancel().catch(() => {});
+      discard(response);
       missingRoute.add(routeBlockKey(pack.block, pack.day));
     }
   };
@@ -177,11 +179,11 @@ export function routePackWork(
           for (const [index, pack] of missing.entries()) {
             const { buildId: of, block } = routePackHeader(packs[index]!);
             if (of !== buildId || block.join() !== pack.block) throw new Error(`Wrong route pack ${response.url}`);
-            await cache.put(legacy ? pack.url.replace('&version=2', '') : pack.url, new Response(packs[index] as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'application/octet-stream' } })).catch(quota);
+            await save(pack, legacy, new Response(packs[index] as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'application/octet-stream' } }));
           }
           return;
         }
-        void response.body?.cancel().catch(() => {});
+        discard(response);
         // An API without the route, or one that will not take these together: one pack a request from here on. A busy
         // one says nothing of the route: these packs are asked for alone, each with its own tries.
         if (response.status < 500 && response.status !== 429) together = false;

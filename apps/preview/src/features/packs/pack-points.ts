@@ -1,7 +1,7 @@
 import { latestManifestPath } from '@av/contracts/paths';
 import { ForecastClient } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
-import { buildCache, fromApi, PackQuotaError, hasPoint, markPoint, writePoint, writeTiles, type PackBuild, type PackPoint, type PackStore, type PointRoute } from './pack-store';
+import { buildCache, fromApi, PackQuotaError, storageFull, hasPoint, markPoint, writePoint, writeTiles, type PackBuild, type PackPoint, type PackStore, type PointRoute } from './pack-store';
 
 const POINT_URL = /\/runs\/[^/]+\/(sample|profile)\?/, DATA_URL = /\/runs\/[^/]+\/data\/([^/?]+)(?:\/([a-z0-9-]+)\/(\d+))?$/;
 
@@ -50,7 +50,7 @@ export async function downloadPoints(deps: { api: string; store: PackStore; cach
       } catch (error) {
         signal.throwIfAborted();
         await Promise.allSettled(writes);
-        if (error instanceof DOMException && error.name === 'QuotaExceededError') throw new PackQuotaError('Storage is full');
+        if (storageFull(error)) throw new PackQuotaError('Storage is full');
         whole = false;
       }
       finally { loader.dispose(); writes = []; }
