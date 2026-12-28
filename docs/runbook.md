@@ -73,8 +73,8 @@ once the fault is fixed.
      -f cycle=2026-12-18T00:00:00Z
    ```
 
-5. If av-clock is down, start `model=all` by hand until it is back. A build expires two days
-   after it was made.
+5. If av-clock is down, start `model=all` by hand until it is back, before the last builds
+   [expire](operations.md#publish-a-forecast).
 
 If the model is current but its launch list, XC reach or multi-hour downloads are missing, the
 job for the [files after publication](operations.md#files-after-publication) failed or is still

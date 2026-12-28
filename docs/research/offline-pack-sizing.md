@@ -283,6 +283,9 @@ models; a 9-tile 150 km Alps corridor (1,206 launches) adds 6.61 MB.
 
 ## Recommendations
 
+[#1717](https://github.com/avlayers/av-layers/pull/1717) has since compressed
+route packs, estimated them at `0.32`, and capped a run at 512 packs and 32 MiB.
+
 ### (a) Constants of the estimator
 
 1. **Per-class tile compression ratios** (replacing single `STORED_RATIO = 0.3`):

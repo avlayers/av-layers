@@ -31,7 +31,6 @@ On an iPhone each icon has its own storage, so they do not share saved places.
 ```sh
 pnpm build:site    # both apps in one site; add v2 to put v2 in front
 pnpm compare       # both side by side at the same place and hour
-pnpm smoke:web     # both against a local API, the swap, and the way back
 pnpm speed:web     # first forecast and drawing times of both
 ```
 

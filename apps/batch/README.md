@@ -9,8 +9,8 @@ AV_NUMERIC_WIND=true pnpm forecast --model gfs --out output --cache-dir .cache/g
 ```
 
 It prints the path of the manifest. `--cycle` picks a run, by default the newest.
-The map needs `AV_NUMERIC_WIND=true`, which hosted builds always set. Without
-`--terrain-store-dir` the terrain comes from R2. Exit code 1 means a failed
+The [map](../../docs/data.md#numeric-wind-map-data) needs `AV_NUMERIC_WIND=true`.
+Without `--terrain-store-dir` the terrain comes from R2. Exit code 1 means a failed
 or over-budget build, 2 a wrong command. [Development](../../docs/development.md#build-a-real-forecast)
 walks through a local build, the [reference](../../docs/reference.md#batch-cli) lists
 every command.

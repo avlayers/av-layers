@@ -25,10 +25,9 @@ anyone can spend the owner's Cloudflare bill.
 ## Consequences
 
 - The API bundle, its routes and its rate limits are unchanged.
-- Each tool call costs two Durable Object calls besides its API reads, and is
-  charged at least one unit for them.
-- Cloudflare has no hard spend cap: requests that reach no tool need a WAF
-  rate-limiting rule and a billing alert on the account.
+- Each tool call costs two Durable Object calls besides its API reads.
+- Cloudflare has no hard spend cap, so the account also needs a billing alert
+  and [rate limits](../../apps/mcp/README.md#spend-cap).
 - Answers use model ground; terrain-corrected heights wait for a server DEM
   decoder.
 

@@ -19,7 +19,7 @@ time and repeats the weather and neighbour passes. Cells in the dark or with mis
 their stars.
 
 - `v18Limits`: the speeds before v19 on the heights of v19: gusts of 44 km/h, wind of 45 km/h in
-  one band or 38 km/h in two
+  one band (in mountains 36 km/h up to the ridges, 40 km/h above them) or 38 km/h in two
 - `gust55`, `low55`, `ridge60`, `noPair`, `C`: other hazard limits above the caution
 - `gained`, `lost`: hazards more and fewer than v19. Of the lost ones, `noLift` have 0 stars and
   `cautions` at most ½. `maxCell` is the grid index of the most stars won back.
