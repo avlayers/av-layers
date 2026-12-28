@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiClient } from './client-api';
 import { MAX_POINT_RESPONSE_BYTES, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CUMULUS, estimateProfileResponseBytes, manifestV5Schema, maxProfileFrames } from '@av/contracts';
 import { WIND_FINE_CELL_BYTES, encodeLift, liftOverviewLayout, liftOverviewStrides, toBytePlanes, windLayout } from '@av/contracts/wind-data';
-import { pointLiftExpectation, pointSeriesSelection } from './client-point';
+import { pointLiftExpectation, pointSelection, pointSeriesSelection } from './client-point';
 import { evaluateFineTerrainContributors, PointTerrainCache } from './client-point-terrain';
 import type { PinnedBuild, PointSeries } from './client-types';
 import { fixturePointBuild, fixturePointFetch, fixtureProfileBuild, hourlyOutlookPointBuild, outlookPointBuild, retainedProfileBuild, retainedPointBuild, fixturePointSample, fixtureProfileResponse } from '~tests/client-point-fixture';
@@ -45,6 +45,20 @@ describe('cached point forecast pages', () => {
       if (supported) expect(series.frames[0]!.layers.visibility).toMatchObject({ status: 'valid', value: 0, interpolated: false });
       else expect(series).toEqual(normal);
     }
+  });
+
+  it('forwards visibility in non-profile pointSelection and in pointSeriesSelection', () => {
+    const withVis = fixturePointBuild({ layers: ['usable-lift-agl', 'precip-rate', 'visibility'] });
+    const withoutVis = fixturePointBuild({ layers: ['usable-lift-agl', 'precip-rate'] });
+    expect(pointSelection(withVis).layers).not.toContain('visibility');
+    expect(pointSelection(withVis, true).layers).toContain('visibility');
+    expect(pointSelection(withVis, true).sample.layers).toContain('visibility');
+    expect(pointSelection(withoutVis, true).layers).not.toContain('visibility');
+    expect(pointSeriesSelection(withVis, 'day').layers).not.toContain('visibility');
+    expect(pointSeriesSelection(withVis, 'day', true).layers).toContain('visibility');
+    const profiled = fixtureProfileBuild({ frameHours: [1, 2] });
+    expect(pointSeriesSelection(profiled, 'forecast').layers).not.toContain('visibility');
+    expect(pointSeriesSelection(profiled, 'forecast', true).layers).toContain('visibility');
   });
 
   it('pages native profiles within the byte budget and merges fine-surface lift', async () => {

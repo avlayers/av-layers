@@ -416,14 +416,19 @@ describe('lift pyramid', () => {
     return { stored: view.getUint16(pos, true), status: view.getUint8(pos + 2) };
   };
   /** Writes one frame whose only scalar field is `layer`, through a writer whose FIELD_ENCODINGS hold just `encoding`. */
-  async function writeMockedField(layer: string, encoding: object, edit: (field: { values: Float32Array; flags: Uint8Array; cloud?: Uint8Array }, coverage: SparseCoverage) => void) {
+  async function writeMockedField(
+    layer: string,
+    encoding: object,
+    edit: (field: { values: Float32Array; flags: Uint8Array; cloud?: Uint8Array }, coverage: SparseCoverage) => void,
+    nativeInclude: (x: number, y: number) => boolean = () => true
+  ) {
     vi.resetModules();
     vi.doMock('@av/contracts/wind-data', async (importOriginal: () => Promise<object>) => ({ ...await importOriginal(), FIELD_ENCODINGS: { [layer]: encoding } }));
     try {
       const { createWindDataWriter: create } = await import('./wind-data.js');
       // Field strides 1, 2 and 4: 4, 2 and 1 tiles across.
       const root = await temp.dir(`av-field-${layer}-`), plan = pyramidPlan(200), { native, fine } = plan;
-      const coverage = dense(fine.width, fine.height, (x, y) => x < 128 && y < 64), nativeCoverage = dense(native.width, native.height, () => true);
+      const coverage = dense(fine.width, fine.height, (x, y) => x < 128 && y < 64), nativeCoverage = dense(native.width, native.height, nativeInclude);
       const nativeStored = nativeCoverage.offsets[nativeCoverage.offsets.length - 1]!, activeIndices = indices(native.width * native.height);
       const field = { ...lift(nativeStored, 0), coverage: nativeCoverage };
       edit(field, nativeCoverage);
@@ -682,6 +687,38 @@ describe('lift pyramid', () => {
     expect(at(0, 1, 0)).toEqual({ stored: 0, status: STATUS_VALID | (63 << 2) });
     // Stride 2 (chunk 4) cell (0,0) covers (100, 0, 0, 20): mean = 30, peak = 100, share = 63.
     expect(at(4, 0, 0)).toEqual({ stored: 30 | (100 << 8), status: STATUS_VALID | (63 << 2) });
+  });
+
+  it('distinguishes inside-domain unavailable Cloud cover blocks from genuine domain edges', async () => {
+    // Native domain covers x < 8, y < 2 plus two minority-covered edge cells at (8, 0) and (10, 0) in 2×2 blocks (4, 0) and (5, 0).
+    const inside = (x: number, y: number) => (x < 8 && y < 2) || (x === 8 && y === 0) || (x === 10 && y === 0);
+    const { view } = await writeMockedField('cloud-cover-total', FIELD_ENCODINGS['cloud-cover-total']!, (cover, coverage) => {
+      const set = (x: number, y: number, value: number, flag = STATUS_VALID) => {
+        const o = sparseCoverageLookup(coverage, x, y)!.offset;
+        cover.values[o] = value; cover.flags[o] = flag;
+      };
+      // Stride-2 cell (0, 0) [x=0..1, y=0..1]: 4/4 covered, 1/4 valid (80%), 3/4 unavailable -> STATUS_UNAVAILABLE.
+      set(0, 0, 80, STATUS_VALID); set(1, 0, 0, STATUS_UNAVAILABLE); set(0, 1, 0, STATUS_UNAVAILABLE); set(1, 1, 0, STATUS_UNAVAILABLE);
+      // Stride-2 cell (1, 0) [x=2..3, y=0..1]: 4/4 covered, 0/4 valid -> STATUS_UNAVAILABLE.
+      set(2, 0, 0, STATUS_UNAVAILABLE); set(3, 0, 0, STATUS_UNAVAILABLE); set(2, 1, 0, STATUS_UNAVAILABLE); set(3, 1, 0, STATUS_UNAVAILABLE);
+      // Stride-2 cell (2, 0) [x=4..5, y=0..1]: 4/4 covered, 2/4 valid (40%, 80%), 2/4 unavailable -> tie stays STATUS_VALID with share 32.
+      set(4, 0, 40, STATUS_VALID); set(5, 0, 80, STATUS_VALID); set(4, 1, 0, STATUS_UNAVAILABLE); set(5, 1, 0, STATUS_UNAVAILABLE);
+      // Stride-2 cell (3, 0) [x=6..7, y=0..1]: 4/4 covered, 4/4 valid -> STATUS_VALID with share 63.
+      set(6, 0, 50, STATUS_VALID); set(7, 0, 50, STATUS_VALID); set(6, 1, 50, STATUS_VALID); set(7, 1, 50, STATUS_VALID);
+      // Stride-2 cell (4, 0) [x=8..9, y=0..1]: 1/4 covered (minority), 1/4 valid (70%) -> genuine edge feathering (STATUS_VALID, share 16).
+      set(8, 0, 70, STATUS_VALID);
+      // Stride-2 cell (5, 0) [x=10..11, y=0..1]: 1/4 covered (minority), 0/4 valid -> STATUS_OUTSIDE (not STATUS_UNAVAILABLE).
+      set(10, 0, 0, STATUS_UNAVAILABLE);
+    }, inside);
+    const at = fieldAt(view);
+    expect(at(4, 0, 0)).toEqual({ stored: 0, status: STATUS_UNAVAILABLE });
+    expect(at(4, 1, 0)).toEqual({ stored: 0, status: STATUS_UNAVAILABLE });
+    expect(at(4, 2, 0)).toEqual({ stored: 60 | (80 << 8), status: STATUS_VALID | (32 << 2) });
+    expect(at(4, 3, 0)).toEqual({ stored: 50 | (50 << 8), status: STATUS_VALID | (63 << 2) });
+    expect(at(4, 4, 0)).toEqual({ stored: 70 | (70 << 8), status: STATUS_VALID | (16 << 2) });
+    expect(at(4, 5, 0)).toEqual({ stored: 0, status: STATUS_OUTSIDE });
+    // Completely outside block (6, 0): 0/4 covered -> STATUS_OUTSIDE.
+    expect(at(4, 6, 0)).toEqual({ stored: 0, status: STATUS_OUTSIDE });
   });
 
   it('aggregates Cloud base tiers from native cells and keeps a lone hilltop to stride 4 with its land', async () => {

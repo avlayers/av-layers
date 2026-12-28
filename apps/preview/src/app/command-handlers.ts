@@ -124,7 +124,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     writer.intent({ liftVisible: true, ...patch, peeking: false });
     afterIntent?.();
     // Select first, so a Field shown again loads the new layer, not the one it hid with.
-    ops.updateOverlay(); ops.syncChannels(); ops.writeUrl(mode);
+    ops.updateOverlay(); ops.syncChannels(); ops.updateTimeUi(); ops.writeUrl(mode);
     if (ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
   };
 

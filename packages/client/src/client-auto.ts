@@ -1,6 +1,6 @@
 import { boundsOverlap, boundsOverlapFraction, locateSampleCell, withinGeographicBounds, type GeographicBounds } from '@av/contracts/geometry';
 import type { LayerId } from '@av/contracts/layers';
-import { DEFAULT_MODEL, MODEL_OPTIONS } from '@av/contracts/model-options';
+import { DEFAULT_MODEL, MODEL_OPTIONS, VISIBILITY_MODELS } from '@av/contracts/model-options';
 import { renderedFrames, type CatalogModelEntry } from '@av/contracts/publication';
 import type { ApiClient } from './client-api.js';
 import { lateRun, selectHostFrame, type FrameLike } from './client-time.js';
@@ -28,6 +28,7 @@ interface CatalogSelection {
   nowMs?: number;
   globe?: boolean;
   clampTime?: boolean;
+  field?: LayerId | null;
 }
 
 interface CandidateInput {
@@ -47,6 +48,8 @@ interface RankedCandidate {
   readonly futureOnly: boolean;
   /** Past its model's cycle age limit (`lateRun`): ranks behind fresh runs of its tier. */
   readonly late: boolean;
+  /** Whether the model publishes the requested `field` (true when unset or unknown from catalog metadata). */
+  readonly hasField: boolean;
 }
 
 interface ProbedCandidate {
@@ -109,7 +112,7 @@ function isSeparateCatalogBuild(entry: CatalogModelEntry, held: PinnedBuild): bo
 }
 
 /** Order eligible catalog entries for Auto and its full-horizon point fallback. */
-export function rankCatalogModels({ models, lat, lon, bounds: viewBounds = null, validTimeMs, nowMs = Date.now(), globe = false, clampTime = false, currentBuild = null }: CatalogSelection & { currentBuild?: PinnedBuild | null }): RankedCandidate[] {
+export function rankCatalogModels({ models, lat, lon, bounds: viewBounds = null, validTimeMs, nowMs = Date.now(), globe = false, clampTime = false, currentBuild = null, field = null }: CatalogSelection & { currentBuild?: PinnedBuild | null }): RankedCandidate[] {
   const point = finitePoint(lat, lon);
   const hasViewport = viewBounds !== null && viewBounds !== undefined;
   const heldActive = currentBuild && currentBuild.expiresAtMs > nowMs ? currentBuild : null;
@@ -155,12 +158,22 @@ export function rankCatalogModels({ models, lat, lon, bounds: viewBounds = null,
     const futureOnly = validTimeMs === undefined && Number.isFinite(earliestMs) && nowMs < earliestMs;
     const buildId = heldBuild?.manifest.buildId ?? model.latestBuildId ?? '';
     const key = heldBuild ? `h:${id}:${buildId}` : `c:${id}`;
-    return [{ key, model, ...(heldBuild ? { heldBuild } : {}), spacing, cycle: Date.parse(cycleStr ?? '') || 0, buildId, tier, futureOnly, late: lateRun(id, cycleStr, nowMs) }];
+    const hasField = !field ? true
+      : heldBuild ? heldBuild.manifest.layers.includes(field)
+      : model.surfaces ? model.surfaces.some(s => s.layers.includes(field))
+      : field === 'visibility' ? VISIBILITY_MODELS.includes(id)
+      : true;
+    return [{ key, model, ...(heldBuild ? { heldBuild } : {}), spacing, cycle: Date.parse(cycleStr ?? '') || 0, buildId, tier, futureOnly, late: lateRun(id, cycleStr, nowMs), hasField }];
   });
+  const fieldFactor = field === 'visibility' ? Infinity : 2;
   candidates.sort((a, b) => {
     const preferGfs = ((globe && a.tier < 2 && b.tier < 2) || (point === null && !hasViewport)) && (a.model.model === DEFAULT_MODEL) !== (b.model.model === DEFAULT_MODEL);
     if (preferGfs) return a.model.model === DEFAULT_MODEL ? -1 : 1;
+    const fieldCmp = a.hasField === b.hasField ? 0
+      : fieldFactor === Infinity ? (a.hasField ? -1 : 1)
+      : (a.hasField ? a.spacing : a.spacing * fieldFactor) - (b.hasField ? b.spacing : b.spacing * fieldFactor) || (a.hasField ? -1 : 1);
     return a.tier - b.tier || Number(a.futureOnly) - Number(b.futureOnly) || Number(a.late) - Number(b.late)
+      || fieldCmp
       || a.spacing - b.spacing || b.cycle - a.cycle
       || (a.model.model < b.model.model ? -1 : Number(a.model.model > b.model.model))
       || (a.buildId === b.buildId ? 0 : b.buildId > a.buildId ? 1 : -1)

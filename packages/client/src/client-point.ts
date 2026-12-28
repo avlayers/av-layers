@@ -111,6 +111,7 @@ export function pointSelection(build: Pick<PinnedBuild, 'manifest'>, visibility 
   if (!native?.profiles) {
     const { manifest } = build;
     const layers = scalarFields.filter(layer => manifest.layers.includes(layer));
+    if (visibility && manifest.layers.includes('visibility')) layers.push('visibility');
     return { layers, sample: { layers, frames: undefined }, profile: null };
   }
   const lift = pointLiftExpectation(build);
@@ -136,8 +137,8 @@ function pointFrames(manifest: ManifestV5, horizon: PointHorizon) {
   return frames.map(frame => frame.id);
 }
 
-export function pointSeriesSelection(build: PinnedBuild, horizon: PointHorizon = 'day') {
-  const { layers } = pointSelection(build);
+export function pointSeriesSelection(build: PinnedBuild, horizon: PointHorizon = 'day', visibility = false) {
+  const { layers } = pointSelection(build, visibility);
   return { layers, frames: layers.length ? pointFrames(build.manifest, horizon) : [] };
 }
 
