@@ -720,7 +720,7 @@ it('keeps surface visibility in its measured warning band across point, launch t
     const pointApi = api(edit);
     const point = await pointForecast(pointApi.client, { lat, lon, model: 'gfs', date: near.date, days: 1 }, options);
     expect(pointApi.calls.length, `point calls raw=${raw}`).toBe(baseCalls);
-    const day = point.days[0] as Extract<(typeof point.days)[number], { kind: 'map' }>;
+    const day = point.days[0] as Extract<(typeof point.days)[number], { kind: 'map' | 'outlook' }>;
     const hour = day.hours!.find(h => h.local_time === '12:00')! as { visibility_m?: number; stars: number | null };
     const [win] = day.windows as { min_visibility_m?: number; stars: number }[];
     expect(hour.visibility_m, `point hour raw=${raw}`).toBe(shown);

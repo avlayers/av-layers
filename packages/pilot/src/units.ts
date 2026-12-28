@@ -147,8 +147,7 @@ export function formatter(units: Units) {
     sight: (m: number): string => {
       const far = m / (units.distance === 'mi' ? MILE : 1000);
       const step = SIGHT_STEPS.find(({ below }) => far < below)?.step ?? 5;
-      const floored = step < 1 ? Math.floor(far * (1 / step)) / (1 / step) : Math.floor(far / step) * step;
-      return String(Number(floored.toFixed(1)));
+      return String(Number((Math.floor((far * 10) / (step * 10)) * step).toFixed(1)));
     },
     /** Without and with the letter of the unit. */
     degrees,
