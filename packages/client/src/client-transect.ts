@@ -3,7 +3,8 @@ import {
   DEFAULT_TRANSECT_COLUMNS, MAX_TRANSECT_COLUMNS, MAX_TRANSECT_RESPONSE_BYTES,
   transectResponseSchema, type TransectResponse
 } from '@av/contracts/transect';
-import { ApiError, assertNotExpired, InvalidApiResponseError } from './client-api.ts';
+import { runPath } from '@av/contracts/paths';
+import { assertNotExpired, InvalidApiResponseError, readError, validatePoint } from './client-api.ts';
 import { readBoundedBody } from './client-body.ts';
 import type { GeoPoint, PinnedBuild } from './client-types.ts';
 
@@ -23,11 +24,6 @@ interface TransectClientOptions {
 
 function canRequestTransect(build: PinnedBuild | null | undefined): boolean {
   return build?.manifest.surfaces.some(surface => surface.kind === 'native' && surface.profiles !== undefined) ?? false;
-}
-
-function validatePoint(point: GeoPoint): void {
-  if (!Number.isFinite(point.lat) || point.lat < -90 || point.lat > 90) throw new RangeError('lat out of range');
-  if (!Number.isFinite(point.lon) || point.lon < -180 || point.lon > 180) throw new RangeError('lon out of range');
 }
 
 export async function fetchTransect(
@@ -54,19 +50,10 @@ export async function fetchTransect(
     columns: String(columns)
   });
   const baseUrl = options.baseUrl.replace(/\/+$/, '');
-  const url = `${baseUrl}/v1/models/${encodeURIComponent(build.manifest.model)}/runs/${encodeURIComponent(build.manifest.buildId)}/transect?${params}`;
+  const url = `${baseUrl}${runPath(build.manifest)}/transect?${params}`;
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const response = await fetchImpl(url, { signal: request.signal, headers: { Accept: 'application/json' } });
-  if (!response.ok) {
-    let code = `http-${response.status}`, detail = response.statusText || `HTTP ${response.status}`;
-    try {
-      const errBody = await readBoundedBody(response, 64 * 1024, request.signal);
-      const parsed = JSON.parse(new TextDecoder().decode(errBody.bytes)) as { title?: unknown; detail?: unknown };
-      if (typeof parsed.title === 'string') code = detail = parsed.title;
-      if (typeof parsed.detail === 'string') detail = parsed.detail;
-    } catch { /* ignore non-JSON error body */ }
-    throw new ApiError(response.status, code, detail);
-  }
+  if (!response.ok) throw await readError(response, request.signal);
   const { bytes } = await readBoundedBody(response, MAX_TRANSECT_RESPONSE_BYTES, request.signal);
   let json: unknown;
   try { json = JSON.parse(new TextDecoder().decode(bytes)); }

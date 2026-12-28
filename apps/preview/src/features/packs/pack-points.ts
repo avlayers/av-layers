@@ -1,3 +1,4 @@
+import { latestManifestPath } from '@av/contracts/paths';
 import { ForecastClient } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import { buildCache, fromApi, PackQuotaError, hasPoint, markPoint, writePoint, writeTiles, type PackBuild, type PackPoint, type PackStore, type PointRoute } from './pack-store';
@@ -11,7 +12,7 @@ const POINT_URL = /\/runs\/[^/]+\/(sample|profile)\?/, DATA_URL = /\/runs\/[^/]+
  * point are kept too. Returns whether every point is stored: one that fails is left for the next sync. A full device throws `PackQuotaError`.
  */
 export async function downloadPoints(deps: { api: string; store: PackStore; caches: CacheStorage; fetch: typeof fetch; now?: () => number }, build: PackBuild, points: readonly PackPoint[], signal: AbortSignal, step: () => void): Promise<boolean> {
-  const latestUrl = `${deps.api}/v1/models/${encodeURIComponent(build.model)}/latest?expand=manifest`;
+  const latestUrl = `${deps.api}${latestManifestPath(build.model)}`;
   const cache = await deps.caches.open(buildCache(build.buildId)), latest = await cache.match(latestUrl);
   if (!latest) return false;
   let whole = true;

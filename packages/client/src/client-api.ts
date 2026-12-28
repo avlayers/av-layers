@@ -1,3 +1,4 @@
+import { latestManifestPath, runPath } from '@av/contracts/paths';
 import { RollbackHistory } from './client-rollback.ts';
 import pRetry from 'p-retry';
 import { retryDelayMs, waitForRetry } from './client-retry.ts';
@@ -97,18 +98,29 @@ export function assertNotExpired(expiresAt: string, now = Date.now()): void {
   if (expiryTime(expiresAt) <= now) throw new ExpiredBuildError(expiresAt);
 }
 
-async function readError(response: Response, signal?: AbortSignal, budget?: PreparationBudget, priority: RequestPriority = 'foreground'): Promise<ApiError> {
-  let code = `http-${response.status}`, detail = response.statusText || `HTTP ${response.status}`;
+interface ProblemBudget { budget: PreparationBudget | undefined; priority: RequestPriority }
+
+/** Bound even an untrusted error page. Each endpoint supplies its own fallback. */
+export async function readProblem(response: Response, signal?: AbortSignal, client?: ProblemBudget) {
   try {
-    const result = await readJsonBounded(response, 64 * 1024, signal, budget, priority);
+    const result = await readJsonBounded(response, 64 * 1024, signal, client?.budget, client?.priority);
     const body = result.value as { title?: unknown; detail?: unknown } | null;
     result.release();
-    if (typeof body?.title === 'string') code = detail = body.title;
-    if (typeof body?.detail === 'string') detail = body.detail;
+    return {
+      title: typeof body?.title === 'string' ? body.title : undefined,
+      detail: typeof body?.detail === 'string' ? body.detail : undefined
+    };
   } catch (error) {
-    if (error instanceof ForecastCapacityError) throw error;
+    if (client && error instanceof ForecastCapacityError) throw error;
+    return {};
   }
-  return new ApiError(response.status, code, detail, retryDelayMs(response.headers.get('retry-after'), 0));
+}
+
+export async function readError(response: Response, signal?: AbortSignal, client?: ProblemBudget): Promise<ApiError> {
+  const { title, detail } = await readProblem(response, signal, client);
+  return new ApiError(response.status, title ?? `http-${response.status}`,
+    detail ?? title ?? (response.statusText || `HTTP ${response.status}`),
+    client ? retryDelayMs(response.headers.get('retry-after'), 0) : 0);
 }
 
 function requireString(value: unknown, name: string): string {
@@ -146,7 +158,7 @@ async function readJsonBounded(response: Response, limit = MAX_POINT_RESPONSE_BY
   } finally { body.release(); }
 }
 
-function validatePoint(point: GeoPoint): void {
+export function validatePoint(point: GeoPoint): void {
   if (!Number.isFinite(point.lat) || point.lat < -90 || point.lat > 90) throw new RangeError('lat out of range');
   if (!Number.isFinite(point.lon) || point.lon < -180 || point.lon > 180) throw new RangeError('lon out of range');
 }
@@ -169,7 +181,7 @@ function admit<T>(parse: () => T, message: string): T {
 }
 
 function pointPath(build: PinnedBuild, route: 'sample' | 'samples' | 'profile' | 'route-pack'): string {
-  return `/v1/models/${encodeURIComponent(build.manifest.model)}/runs/${encodeURIComponent(build.manifest.buildId)}/${route}`;
+  return `${runPath(build.manifest)}/${route}`;
 }
 
 export class ForecastClient {
@@ -222,7 +234,7 @@ export class ForecastClient {
       try {
         if (this.budget && schedulerFetchBudget(this.fetchImpl) !== this.budget) responseLease = reserveJson(this.budget, 'response', MAX_POINT_RESPONSE_BYTES, priority);
         const response = await this.fetchImpl(`${this.baseUrl}${path}`, { method: 'GET', headers: { accept }, signal: aborted, priority: priority === 'background' ? 'low' : 'high' } as RequestInit);
-        if (!response.ok) throw await readError(response, aborted, this.budget, priority);
+        if (!response.ok) throw await readError(response, aborted, { budget: this.budget, priority });
         return await read(response, aborted);
       } finally { responseLease?.release(); }
     }, { retries: 1, minTimeout: this.retryDelayMs, randomize: true, signal: aborted,
@@ -273,7 +285,7 @@ export class ForecastClient {
   }
 
   async latest(model: ModelId, options: RequestOptions & { requireLive?: boolean } = {}): Promise<PinnedBuild> {
-    const { parsed, fromDevice } = await this.getJson('latest', `/v1/models/${encodeURIComponent(model)}/latest?expand=manifest`, options.signal,
+    const { parsed, fromDevice } = await this.getJson('latest', latestManifestPath(model), options.signal,
       (value, response) => ({ parsed: clientLatestSchema.safeParse(value), fromDevice: response.headers.has(DEVICE_HEADER) }), options.priority);
     if (!parsed.success) throw new InvalidApiResponseError('latest response does not match contract schema');
     const raw = parsed.data;
@@ -305,7 +317,7 @@ export class ForecastClient {
 
   /** Loads the exact retained run in a shared briefing; unavailable and expired runs stay unavailable. */
   async run(model: ModelId, buildId: string, options: RequestOptions = {}): Promise<PinnedBuild> {
-    const { projected, fromDevice } = await this.getJson('run', `/v1/models/${encodeURIComponent(model)}/runs/${encodeURIComponent(requireString(buildId, 'buildId'))}`, options.signal,
+    const { projected, fromDevice } = await this.getJson('run', runPath({ model, buildId: requireString(buildId, 'buildId') }), options.signal,
       (value, response) => ({ projected: admit(() => projectClientManifest(value), 'run manifest does not match contract schema'), fromDevice: response.headers.has(DEVICE_HEADER) }), options.priority);
     const manifest = projected.manifest;
     if (manifest.model !== model || manifest.buildId !== buildId) throw new InvalidApiResponseError('run manifest does not match requested model and build');

@@ -1,3 +1,4 @@
+import { runPath } from '@av/contracts/paths';
 import { getProduct } from '@av/contracts/models';
 import { MAX_POINTER_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, canonicalGridJson, getProvenanceReference, manifestV5Schema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, planWholeDomainGrid, sameGrid, sha256Hex, type ManifestV5, type ModelId, type StoredModelPointer as ModelPointer, type ProductDefinition } from '@av/contracts';
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
@@ -212,7 +213,7 @@ export function provenanceReference(m: ManifestV5) {
 
 export function servedSource(m: ManifestV5, origin: string): ManifestV5['source'] {
   provenanceReference(m);
-  return { ...m.source, provenanceUrl: `${origin}/v1/models/${m.model}/runs/${m.buildId}/provenance` };
+  return { ...m.source, provenanceUrl: `${origin}${runPath(m)}/provenance` };
 }
 
 export function publicManifest(m: ManifestV5, origin: string): ManifestV5 {
