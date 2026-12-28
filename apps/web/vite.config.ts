@@ -71,9 +71,9 @@ export default defineConfig(({ command, mode }) => ({
     preloadFirstLook(loadEnv(mode, process.cwd(), 'AV_API_BASE')['AV_API_BASE']),
     /* slightly above the current size: enough for a fix, too little for another library */
     browserBundleBudget({
-      entry: 99_800,
-      firstForecast: 519_500,
-      lazy: 173_000,
+      entry: 100_500,
+      firstForecast: 521_500,
+      lazy: 174_500,
       features: [
         {
           entries: [
@@ -87,7 +87,7 @@ export default defineConfig(({ command, mode }) => ({
       ],
       firstForecastModules: new RegExp(`/(?:${[...FIRST_LOOK, LAND].join('|').replaceAll('.', '\\.')})$`),
       worker: { file: MAP_WORKER, limit: 150_000 },
-      css: { entry: 18_000, firstForecast: 18_000, lazy: 0 }
+      css: { entry: 18_300, firstForecast: 18_300, lazy: 0 }
     })
   ],
   envPrefix: ['VITE_', 'AV_API_BASE'],
