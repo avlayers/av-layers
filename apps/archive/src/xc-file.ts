@@ -12,14 +12,13 @@ import {
   XC_POLARS, xcTileBounds, type XcTile
 } from '@av/contracts/xc-file';
 import {
-  buildMapDataXcLattice, xcHazardInputs, locateLatticePoint, solveXcGrid, XC_POLAR_PRESETS,
+  buildMapDataXcLattice, captureRouteFrames, xcHazardInputs, locateLatticePoint, solveXcGrid, XC_POLAR_PRESETS,
   XC_SEVERE_ROUTE, XC_SEVERE_STORM,
   type ChunkSpan, type MapDataChunkProvider, type XcAirspaceIndex, type XcFrameMeta
 } from '@av/xc';
 import type { BuildStore } from './build-reader.ts';
 import { sha256Hex } from './storage.ts';
 
-const TARGET_STEP_M = 6000;
 const OVERVIEW_MAX_SIDE = 180;
 const DETAIL_SIDE = 128;
 const MAX_TILE_POOL_HALF_SPAN = 8;
@@ -52,19 +51,17 @@ function equal32(a: Uint8Array, b: Uint8Array, bOff: number): boolean {
   return true;
 }
 
-/**
- * Builds `xc/v1/{model}/{buildId}.bin` from the published `map-data` pyramid of `manifest`'s build:
- * 1. Verifies `map-data.json`, every frame descriptor layout, every full shard against `shard.sha256`, and every partial range against `.idx` (`shard.indexSha256`).
- * 2. Solves Open and Closed-circuit reach + per-wing optimal bearings across all 4 `XC_POLARS`, quantizing each polar immediately to bound memory.
- * 3. Projects the solved domain onto `(0, 0, 0)` overview + `(5, x, y)` detail tiles with footprint-pooled `XC_FRAME_HAZARD` and `XC_FRAME_UNAVAILABLE` masks.
- */
-export async function buildXcFile(
+type RouteFrameSink = Parameters<typeof captureRouteFrames>[0];
+
+/** Both XC products use the same verified descriptors, shards and indexed partial reads. */
+export async function readXcLattice(
   store: BuildStore,
   manifest: ManifestV5,
   mapDataRef: { readonly bytes: number; readonly sha256: string },
   signal?: AbortSignal,
-  airspace?: XcAirspaceIndex
-): Promise<BuildXcFileOutcome> {
+  airspace?: XcAirspaceIndex,
+  onRouteFrame?: RouteFrameSink
+) {
   if (manifest.mapData && (manifest.mapData.bytes !== mapDataRef.bytes || manifest.mapData.sha256 !== mapDataRef.sha256)) {
     throw new Error(`Manifest mapData reference mismatch for ${manifest.model}/${manifest.buildId}`);
   }
@@ -169,7 +166,6 @@ export async function buildXcFile(
     }
   };
 
-
   const lattice = await buildMapDataXcLattice({
     model: manifest.model,
     buildId: manifest.buildId,
@@ -179,13 +175,25 @@ export async function buildXcFile(
     frames,
     provider,
     ...xcHazardInputs(manifest.descriptors),
-    targetStepM: TARGET_STEP_M,
     frameConcurrency: 6,
     airspace,
+    capture: onRouteFrame && captureRouteFrames(onRouteFrame),
     signal
   });
+  return { lattice, native };
+}
 
-  const { columns, rows, dyM, rowInvDx, wrapLongitude, covered, land, hazard, severeHazard, severeUnavailable, unavailable, daylight } = lattice;
+/** Solve reach for all four polars, then pool hazards and unavailability over each overview and detail footprint. */
+export async function buildXcFile(
+  store: BuildStore,
+  manifest: ManifestV5,
+  mapDataRef: { readonly bytes: number; readonly sha256: string },
+  signal?: AbortSignal,
+  airspace?: XcAirspaceIndex,
+  onRouteFrame?: RouteFrameSink
+): Promise<BuildXcFileOutcome> {
+  const { lattice, native } = await readXcLattice(store, manifest, mapDataRef, signal, airspace, onRouteFrame);
+  const { columns, rows, dyM, rowInvDx, wrapLongitude, covered, land, hazard, severeHazard, severeUnavailable, unavailable, daylight, frames } = lattice;
   const mapUnavail = severeUnavailable ?? unavailable;
   const F = frames.length, cells = columns * rows, totalSlots = F * cells;
 

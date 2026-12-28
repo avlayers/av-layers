@@ -1,17 +1,11 @@
 import { FINE_CELL, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, WIND_SPAN_MAX_BYTES, assertWindFrameLayout, decodeTileMask, interleaveBytePlanesInPlace, parseFrameLayout, planarChunks, windFrameLayout, windFrameParts, windDataSchema, windLayout, parseWindFrame, type WindFrame } from '@av/contracts/wind-data';
-import { locateSampleCell, nearerContributor, prepareGridGeometry, sha256Hex, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, type ManifestV5, type StoredModelPointer } from '@av/contracts';
+import { hexSlice, locateSampleCell, nearerContributor, prepareGridGeometry, sha256Hex, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, type ManifestV5, type StoredModelPointer } from '@av/contracts';
 import { renderedFrames } from '@av/contracts/publication';
 import { ensureLive } from './http';
 import { fail, UNREADABLE_MAP_DATA } from './problem';
 import { binaryRead, ByteCache, ISOLATE_CACHE_BUDGETS, perBucket, countCacheHit, mapBounded, parseBoundedJson, readVerifiedObject, readVerifiedRange, type WaitContext } from './resources';
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 
-const HEX = Array.from({ length: 256 }, (_, b) => b.toString(16).padStart(2, '0'));
-export const hexSlice = (bytes: Uint8Array, start: number, end: number): string => {
-  let out = '';
-  for (let i = start; i < end; i++) out += HEX[bytes[i]!];
-  return out;
-};
 type Entry = StoredModelPointer['retained'][number];
 type WindRoot = ReturnType<typeof windDataSchema.parse>;
 interface ParsedRoot {
@@ -23,6 +17,7 @@ interface ParsedRoot {
 }
 interface ParsedFrame { descriptor: WindFrame; parts: Map<string, WindFrame['wind']> }
 const caches = new WeakMap<R2Bucket, ByteCache<string, Uint8Array>>();
+export const windObjects = (bucket: R2Bucket) => perBucket(caches, bucket, () => new ByteCache(128, ISOLATE_CACHE_BUDGETS.windObjects));
 const parsedRoots = new WeakMap<R2Bucket, ByteCache<string, ParsedRoot>>();
 const parsedFrames = new WeakMap<R2Bucket, ByteCache<string, ParsedFrame>>();
 const layouts = new WeakMap<R2Bucket, ByteCache<string, Uint8Array>>();
@@ -31,7 +26,7 @@ const LAYOUT_READS = 8;
 /** A stored object whole, checked against the size and digest its parent names; 503 when it is missing or differs. */
 export async function verified(bucket: R2Bucket, key: string, ref: { bytes: number; sha256: string }, limit: number, expiresAt: string, ctx: WaitContext, signal: AbortSignal, remember = true): Promise<Uint8Array> {
   signal.throwIfAborted();
-  const cache = perBucket(caches, bucket, () => new ByteCache(128, ISOLATE_CACHE_BUDGETS.windObjects));
+  const cache = windObjects(bucket);
   const cacheKey = JSON.stringify(['wind-object', key, ref.sha256, ref.bytes, limit]);
   const hit = cache.get(cacheKey);
   if (hit) { countCacheHit(ctx); return hit; }
@@ -262,7 +257,7 @@ export async function readPointFineTerrainM(
   }
   const tileBytes = fineTileSize * fineTileSize * WIND_FINE_CELL_BYTES;
   const planar = planarChunks(descriptor);
-  const chunkCache = perBucket(caches, bucket, () => new ByteCache(128, ISOLATE_CACHE_BUDGETS.windObjects));
+  const chunkCache = windObjects(bucket);
   const until = Date.parse(entry.expiresAt);
   const views = new Map<number, DataView>();
   await mapBounded([...neededSlots], concurrency, signal, async (slot, reads) => {

@@ -2,6 +2,7 @@ import type { ForecastSurfaceV5, ManifestV5, StoredModelPointer } from '@av/cont
 import { ESTIMATE_DEADLINE_MS } from '@av/contracts/format';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { renderedFrames } from '@av/contracts/publication';
+import { InvalidRouteWeather } from '@av/contracts/route-weather';
 import { WIND_INDEX_ENTRIES, WIND_SPAN_MAX_BYTES } from '@av/contracts/wind-data';
 import { DEFAULT_XC_POLAR, isXcPolar } from '@av/contracts/layers';
 import { XC_POLAR_SPEEDS_KMH } from '@av/contracts/xc-file';
@@ -19,6 +20,7 @@ import {
 import { cached, canonicalRequest, finish, taggedJson } from './http';
 import { fail } from './problem';
 import { readBoundedStream, reserveAllocation, ResourceLimitError, type WaitContext } from './resources';
+import { routeWeather } from './xc-weather';
 import { estimateSeries } from './xc-series';
 import { windFrame, windSpans } from './wind-data';
 
@@ -141,7 +143,7 @@ export async function serveRouteEstimate(
   entry: Entry,
   url: URL,
   airspaceUrl?: string,
-  useSeries = false
+  copies: { series?: boolean; weather?: boolean } = {}
 ): Promise<Response> {
   const rawLat = numParam(url, 'lat', -90, 90), rawLon = numParam(url, 'lon', -180, 180);
   const lat = cleanCoord(rawLat, 4);
@@ -235,7 +237,8 @@ export async function serveRouteEstimate(
     }, ESTIMATE_DEADLINE_MS);
     const execSignal = req.signal ? AbortSignal.any([req.signal, reqScope.signal]) : reqScope.signal;
 
-    const series = useSeries ? estimateSeries(bucket, m, entry, keyframes, ctx, execSignal, BATCH_CONCURRENCY) : undefined;
+    const blocks = copies.weather ? routeWeather(bucket, m, entry, keyframes, ctx, execSignal) : undefined;
+    const series = copies.series ? estimateSeries(bucket, m, entry, keyframes, ctx, execSignal, BATCH_CONCURRENCY) : undefined;
     const provider: MapDataChunkProvider = {
       async readFrame(frameId, sig) {
         return (await windFrame(bucket, m, entry, frameId, ctx, sig ?? execSignal)).descriptor;
@@ -274,6 +277,7 @@ export async function serveRouteEstimate(
         fineGrid: fine.grid,
         frames: keyframes,
         provider,
+        readRouteWindow: blocks?.read,
         ...xcHazardInputs(m.descriptors),
         frameConcurrency: FRAME_CONCURRENCY,
         fieldConcurrency: FIELD_CONCURRENCY,
@@ -291,12 +295,14 @@ export async function serveRouteEstimate(
         onAllocateBytes: bytes => { latticeRelease = reserveAllocation(Math.max(4096, bytes * 2)); },
         signal: execSignal
       }).finally(() => {
+        blocks?.release();
         series?.release();
         if (metrics) metrics.latticeMs = performance.now() - miss;
       });
       const [lattice, airspace] = await Promise.all([weather, coverage]).catch(async error => {
         reqScope.abort(error);
         await Promise.allSettled([weather, coverage]);
+        if (error instanceof InvalidRouteWeather) fail(503, 'publication-invalid', error.message);
         throw error;
       });
       if (airspaceUrl && !coverage) fail(503, 'airspace-unavailable', 'Missing search window');

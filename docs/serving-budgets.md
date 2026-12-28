@@ -42,12 +42,17 @@ apply across all grids touched by a request.
   `/route-packs` batches one day's blocks (2 built at a time) sharing the
   `/route-pack` response cache.
 - **Route estimates** ([xc-estimate.ts](../apps/api/src/xc-estimate.ts)):
-  `/route-estimate` reads one static `overview-terrain-m` span plus all
-  eligible daylight keyframes (up to 24 per solar day; 0 map reads after sunset)
-  within a `±250 km` window. The original reader joins same-page spans
-  within 64 KiB gaps (1 MiB maximum). Both paths allow up to eight
-  concurrent binary reads per request (2 frames × 2 fields × 2 batches)
-  within a 12 s deadline (503 on timeout).
+  `/route-estimate` checks a 250 km radius for the selected daylight
+  frames and trailing hour. No weather reads after sunset. All readers
+  share a 12 s deadline (503 on timeout).
+  - `AV_ROUTE_WEATHER` enables [compact inputs](operations.md#xc-file)
+    for GFS windows of at least three frames. The [reader](../apps/api/src/xc-weather.ts)
+    shares the 2 MiB wind object cache for the directory (512 KiB maximum)
+    and reads four ranges at a time (256 KiB each, 240 KiB inflated).
+    Selected cells share the 8 MiB optional pool with the hourly copy.
+    Missing or pruned data and full pools fall through. Invalid digests
+    or source identity fail the request. `Server-Timing` names the
+    selected copy (`route-weather` or `series`).
   - `AV_ROUTE_SERIES` lists models eligible for the [existing hourly
     copy](operations.md#series-copy), initially `gfs,icon-eu`. Remove a
     model or clear the setting to revert on the next deployment. Each
@@ -57,6 +62,9 @@ apply across all grids touched by a request.
     retained bytes against the shared optional pool (8 MiB total).
     Sparse selections, missing or pruned copies and full pools use the
     frame reader. Invalid digests fail the request.
+  - The frame reader loads static terrain once and joins same-page
+    spans across gaps up to 64 KiB (1 MiB per span). It and the hourly
+    reader allow eight concurrent reads (2 frames × 2 fields × 2 batches).
   - The Worker caches canonical answers by run, location, wing, time,
     mode, launch altitude and airspace release. Launch names decorate
     the result (1 MiB JSON limit). Browser and CDN responses use

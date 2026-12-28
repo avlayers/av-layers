@@ -33,6 +33,14 @@ export async function readerDigest(product: ProductDefinition): Promise<string> 
   return sha256Hex(new TextEncoder().encode(JSON.stringify(stable(contract))));
 }
 
+const HEX = Array.from({ length: 256 }, (_, b) => b.toString(16).padStart(2, '0'));
+export const hexSlice = (bytes: Uint8Array, start: number, end: number): string => {
+  let out = '';
+  for (let i = start; i < end; i++) out += HEX[bytes[i]!];
+  return out;
+};
+
 export async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>)), byte => byte.toString(16).padStart(2, '0')).join('');
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>));
+  return hexSlice(digest, 0, digest.length);
 }
