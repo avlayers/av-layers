@@ -231,10 +231,8 @@ describe('the windgram', () => {
   it('keeps the static sky-art SVG unchanged across scrub ticks and preserves airspace chip z-order', async () => {
     await open(SEEGRUBE, 'page:windgram');
     const stillChild = find('.sky-art').firstChild;
-    const stillLabel = nameOf('.sky-art');
-    const nowLabelBefore = nameOf('.sky-now');
-    expect(stillLabel).toBe('Seegrube, the day.');
-    expect(nowLabelBefore).toMatch(/13:00:/);
+    const labelBefore = nameOf('.sky-art');
+    expect(labelBefore).toMatch(/^Seegrube, the day\. .*13:00:/);
 
     /* airspace fills stay in .sky-art; in .sky-now, day winds paint below airspace chips and time-line */
     expect(has('.sky-art .airspace-area')).toBe(true);
@@ -252,16 +250,16 @@ describe('the windgram', () => {
       beat();
       await settle();
       expect(find('.sky-art').firstChild).toBe(stillChild);
-      expect(nameOf('.sky-art')).toBe(stillLabel);
     }
-    expect(nameOf('.sky-now')).not.toBe(nowLabelBefore);
+    expect(nameOf('.sky-art')).not.toBe(labelBefore);
+    expect(nameOf('.sky-art')).toMatch(/^Seegrube, the day\. .*16:00:/);
     endScrub();
     await settle();
 
     /* 3-day view also keeps .sky-art untouched across scrub ticks within the shown days */
     await go('span:3');
     const threeChild = find('.sky-art').firstChild;
-    expect(nameOf('.sky-art')).toBe('Seegrube, three days.');
+    expect(nameOf('.sky-art')).toMatch(/^Seegrube, three days\. /);
     startScrub();
     scrubTo(1, 14.3);
     beat();

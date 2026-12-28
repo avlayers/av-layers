@@ -136,6 +136,8 @@ const NAMES: Readonly<Record<Span, string>> = { 1: 'the day', 3: 'three days' };
 interface SkyArt {
   readonly still: string;
   readonly now: string;
+  /** Full accessible name including the current hour, set on `.sky-art` without reparsing `still`. */
+  readonly label: string;
   /** Where the days are while others come in. */
   readonly strip: Strip | null;
 }
@@ -157,11 +159,12 @@ export function sky(spot: Spot, { t, h: height, change, ...view }: SkyView): Sky
   const parts = [weather(scene), hill(paper, morph), texts ? marks(scene, texts) : '', fading(paper, whole, open)];
   const when = `${dayLabel(day).long}, ${format().clock(whole)}`;
   const what = open < 0.5 ? 'the hour' : NAMES[shown.span];
-  const label = `${spot.name}, ${what}.`;
-  const nowLabel = `${when}: ${callText(assess(spot, whole).call)}`;
+  const staticLabel = `${spot.name}, ${what}.`;
+  const label = `${staticLabel} ${when}: ${callText(assess(spot, whole).call)}`;
   return {
-    still: drawing('sky-art', { width: w, height: h, label }, parts.join('')),
-    now: texts ? drawing('sky-now', { width: w, height: h, label: nowLabel }, lineOfNow(scene, texts, t, change)) : '',
+    still: drawing('sky-art', { width: w, height: h, label: staticLabel }, parts.join('')),
+    now: texts ? drawing('sky-now', { width: w, height: h }, lineOfNow(scene, texts, t, change)) : '',
+    label,
     strip: before && change && stripAt(before, camera, day, change.share)
   };
 }
