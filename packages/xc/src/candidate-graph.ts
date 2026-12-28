@@ -57,11 +57,8 @@ export function buildCandidateGraph(
   const makeTp = (cell: number): XcTurnpoint => ({
     lat: round5(lats[cell]!), lon: round5(lonNear(lons[cell]!, 0)), groundM: Math.round(groundM[cell]!)
   });
-
-  for (let cell = 0; cell < cells; cell++) {
-    if (!covered[cell] || !land[cell] || cell === origLoc.cell) continue;
-    const airMax = airspace ? airspace.maxAltitudeM(lats[cell]!, lons[cell]!, crestM[cell]!) : Infinity;
-    if (airMax < crestM[cell]! + 150) continue;
+  const cellEnergy = (cell: number, airMax: number): number => {
+    if (!covered[cell] || !land[cell] || airMax < crestM[cell]! + 150) return 0;
     let en = 0;
     for (let k = 0; k < daylightFrames.length; k++) {
       const fc = daylightFrames[k]! * cells + cell;
@@ -70,8 +67,15 @@ export function buildCandidateGraph(
         en += climbMps[fc]! * Math.min(1.4, Math.max(0.4, (ceil - crestM[cell]!) / 800)) * (hazard[fc] ? 0.85 : 1);
       }
     }
+    return en;
+  };
+
+  for (let cell = 0; cell < cells; cell++) {
+    if (!covered[cell] || !land[cell]) continue;
+    const airMax = airspace ? airspace.maxAltitudeM(lats[cell]!, lons[cell]!, crestM[cell]!) : Infinity;
+    const en = cellEnergy(cell, airMax);
     energyField[cell] = en;
-    if (en <= 0.15) continue;
+    if (cell === origLoc.cell || en <= 0.15) continue;
 
     const pt = { lat: lats[cell]!, lon: lonNear(lons[cell]!, 0) };
     const rawD = distanceM(originTp, pt);
@@ -85,6 +89,36 @@ export function buildCandidateGraph(
     const score = en * bias;
     if (score > (buckets[slot]?.score ?? 0)) {
       buckets[slot] = { tp, fx: cell % C, fy: (cell / C) | 0, clipped: false, distM, azDeg: bearingDeg(originTp, tp), score };
+    }
+  }
+
+  // Coarse grids (e.g. GFS at ~20-28 km spacing) leave inner/mid triangle sectors empty when snapped to cell centers.
+  // Fill empty `(ring, sector)` slots with fractional sub-cell turnpoints inside flyable land cells so closed triangles
+  // match the continuous reach field while preserving radial diversity and airspace checks at the exact turnpoint.
+  if (Math.max(dxM, dyM) >= 12_000) {
+    const isCellCenter = buckets.map(Boolean);
+    for (let ring = 0; ring < nRings; ring++) {
+      const rLo = ring === 0 ? 0.04 : RING_EDGES[ring - 1]!, rHi = RING_EDGES[ring]!;
+      const pM = Math.round(triScaleM * 0.5 * (rLo + rHi));
+      if (pM < 5000 || pM > triMaxM) continue;
+      for (let s = 0; s < SECTORS; s++) {
+        const slot = ring * SECTORS + s;
+        if (isCellCenter[slot]) continue;
+        const brg = (s + 0.5) * (360 / SECTORS);
+        const dest = destinationPoint(originTp, brg, pM), loc = locateLatticePoint(lattice, dest.lat, dest.lon);
+        if (loc.clipped) continue;
+        const endCol = lattice.wrapLongitude ? (((Math.round(loc.fx) % C) + C) % C) : Math.max(0, Math.min(C - 1, Math.round(loc.fx)));
+        const endRow = Math.max(0, Math.min(R - 1, Math.round(loc.fy)));
+        const endCell = endRow * C + endCol;
+        if (!covered[endCell] || !land[endCell]) continue;
+        const airMax = airspace ? airspace.maxAltitudeM(dest.lat, dest.lon, crestM[endCell]!) : Infinity;
+        const en = airspace ? cellEnergy(endCell, airMax) : energyField[endCell]!;
+        if (en <= 0.15) continue;
+        const tp: XcTurnpoint = { lat: round5(dest.lat), lon: round5(lonNear(dest.lon, 0)), groundM: Math.round(groundM[endCell]!) };
+        const distM = distanceM(originTp, tp);
+        if (distM < 4000 || distM > triMaxM) continue;
+        buckets[slot] = { tp, fx: loc.fx, fy: loc.fy, clipped: false, distM, azDeg: bearingDeg(originTp, tp), score: en };
+      }
     }
   }
 

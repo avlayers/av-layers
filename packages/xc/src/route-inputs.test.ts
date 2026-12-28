@@ -3,7 +3,7 @@ import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from
 import { gridToGeographic, type Grid } from '@av/contracts/geometry';
 import { ROUTE_CELL_BYTES, routeGrid } from '@av/contracts/route-weather';
 import {
-  CLOUD_HILLS, encodeLift, encodeOverviewMode, FIELD_ENCODINGS, FIELD_TILE_SIZE, fieldLayout, LIFT_OVERVIEW_TILE_SIZE,
+  CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_TIER_SHIFT, encodeLift, encodeOverviewMode, FIELD_ENCODINGS, FIELD_TILE_SIZE, fieldLayout, LIFT_OVERVIEW_TILE_SIZE,
   OVERVIEW_TERRAIN_ENCODING, OVERVIEW_TERRAIN_FIELD, toBytePlanes, WIND_LIFT_MODE, WIND_OVERVIEW_CELLS, windOverviewLayout
 } from '@av/contracts/wind-data';
 import { buildMapDataXcLattice, captureRouteFrames, type MapDataChunkProvider, type XcLattice } from './lattice.ts';
@@ -67,7 +67,7 @@ function source(change?: 'terrain' | 'scale' | 'wind' | 'cape'): MapDataChunkPro
           for (let i = 0; i < FIELD_TILE_SIZE ** 2; i++) {
             const x = id % Math.ceil(nativeGrid.width / FIELD_TILE_SIZE) * FIELD_TILE_SIZE + i % FIELD_TILE_SIZE;
             const value = fd.layer === 'wind-gust-10m' && x === 4 ? 20 : values[fd.layer as keyof typeof values];
-            const flags = fd.layer === 'surface-lcl-msl' && x < 2 ? CLOUD_HILLS
+            const flags = fd.layer === 'surface-lcl-msl' && x < 2 ? CLOUD_HILLS | (CLOUD_CUMULUS << CLOUD_TIER_SHIFT)
               : fd.layer === 'cape-jkg' && x === 5 ? STATUS_UNAVAILABLE : STATUS_VALID;
             view.setUint16(i * 3, Math.round(value * fd.scale) + fd.offset, true);
             view.setUint8(i * 3 + 2, flags);

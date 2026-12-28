@@ -55,15 +55,24 @@ export function suggestXcRoutes(
   const effCrest = flank
     ? Math.min(crestM[oCell]!, Math.max(lGnd, Number.isFinite(groundM[oCell]!) ? groundM[oCell]! : lGnd))
     : crestM[oCell]!;
-  const diagnose = (elig: readonly number[]): UnflyableReason => {
+  const reqAlt = Math.max(lGnd + 250, effCrest + minDepClr);
+  const diagnose = (elig: readonly number[], focus: readonly number[] = elig): UnflyableReason => {
     if (!elig.length) return 'no-daylight';
-    let oHaz = false, oUnav = false;
+    let oHaz = 0, oUnav = 0, liftHaz = 0, liftUnav = 0;
     for (const f of elig) {
       const fc = f * cells + oCell;
-      if (hardHaz(fc)) oHaz = true; else if (unavailable[fc]) oUnav = true;
+      const hasLift = climbMps[fc]! > 0.15 && Math.min(ceilingM[fc]!, oAirMax) >= reqAlt;
+      if (hardHaz(fc)) {
+        oHaz++;
+        if (hasLift) liftHaz++;
+      } else if (unavailable[fc]) {
+        oUnav++;
+        if (hasLift) liftUnav++;
+      }
     }
-    if (oHaz && elig.every(f => hardHaz(f * cells + oCell) || unavailable[f * cells + oCell])) return 'hazard';
-    if (oUnav && elig.every(f => unavailable[f * cells + oCell])) return 'unavailable';
+    if (oHaz > 0 && oHaz + oUnav === elig.length) return 'hazard';
+    if (oUnav === elig.length) return 'unavailable';
+    const ringFrames = focus.length ? focus : elig;
     const r0 = (oCell / C) | 0, c0 = oCell - r0 * C;
     let ring = 0, rHaz = 0, rUnav = 0;
     for (let dr = -2; dr <= 2; dr++) {
@@ -75,13 +84,15 @@ export function suggestXcRoutes(
         if (nc < 0 || nc >= C) continue;
         const idx = nr * C + nc;
         ring++;
-        if (elig.every(f => hardHaz(f * cells + idx))) rHaz++;
-        else if (elig.every(f => unavailable[f * cells + idx] === 1)) rUnav++;
+        if (ringFrames.every(f => hardHaz(f * cells + idx))) rHaz++;
+        else if (ringFrames.every(f => unavailable[f * cells + idx] === 1)) rUnav++;
       }
     }
     if (ring > 0 && rHaz >= Math.ceil(ring * 0.6)) return 'hazard';
     if (ring > 0 && rUnav >= Math.ceil(ring * 0.6)) return 'unavailable';
-    return oHaz ? 'hazard' : oUnav ? 'unavailable' : 'no-lift';
+    if (liftHaz > 0 || oHaz * 2 >= elig.length) return 'hazard';
+    if (liftUnav > 0 || oUnav * 2 >= elig.length) return 'unavailable';
+    return 'no-lift';
   };
 
   const reply = (reason: UnflyableReason | null, routes: SuggestedXcRoute[] = [], best?: Map<XcRouteMode, SuggestedXcRoute>): RouteEstimateResponse => {
@@ -122,7 +133,6 @@ export function suggestXcRoutes(
   if (!elig.length) return reply('no-daylight');
   if (oAirMax < lGnd + 200) return reply('hazard');
 
-  const reqAlt = Math.max(lGnd + 250, effCrest + minDepClr);
   const validStarts = elig.filter(f => {
     const fc = f * cells + oCell;
     return !hardHaz(fc) && !unavailable[fc] && climbMps[fc]! > 0.15 && Math.min(ceilingM[fc]!, oAirMax) >= reqAlt;
@@ -204,5 +214,5 @@ export function suggestXcRoutes(
   const routes = [...best.values()].sort((a, b) =>
     rankRoute(b, lastDayMs, b.robustLate30m, bestWh.get(b.mode) ?? 0) - rankRoute(a, lastDayMs, a.robustLate30m, bestWh.get(a.mode) ?? 0)
   );
-  return reply(routes.length ? null : diagnose(elig), routes, best);
+  return reply(routes.length ? null : diagnose(elig, validStarts), routes, best);
 }
