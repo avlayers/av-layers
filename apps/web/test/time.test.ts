@@ -14,6 +14,8 @@ import { drawNow, render } from '../src/core/frames.ts';
 import { act } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
 import { dayHours, firstHour, lastHour } from '../src/core/time.ts';
+import { endScrub, scrubTo, startScrub } from '../src/core/clockwork.ts';
+import { trendOf } from '../src/core/trend.ts';
 import { here } from '../src/layers/here.ts';
 import { airOfDay } from '../src/paint/place.ts';
 import {
@@ -95,6 +97,28 @@ it.each([
     [true, false],
     [false, true]
   ]);
+});
+it('keeps the weekline strip DOM across beat and scrub ticks while updating the marker overlay', async () => {
+  resize(DESKTOP);
+  await open('open:elfer');
+  S.still = false;
+  const strip = find('.weekline-days > svg.strip');
+  const firstChild = strip.firstChild;
+  const marksBefore = find('.weekline-days > svg.wing-over').innerHTML;
+  startScrub();
+  scrubTo(0, 13.4);
+  await pass(300);
+  expect(find('.weekline-days > svg.strip').firstChild).toBe(firstChild);
+  expect(find('.weekline-days > svg.wing-over').innerHTML).not.toBe(marksBefore);
+  /* a full draw with identical bars still hits the structural cache */
+  render();
+  drawNow();
+  expect(find('.weekline-days > svg.strip').firstChild).toBe(firstChild);
+  /* switching the open day invalidates and redraws the strip */
+  scrubTo(1, 13);
+  endScrub();
+  await pass(300);
+  expect(find('.weekline-days > svg.strip').firstChild).not.toBe(firstChild);
 });
 it('has the hours of the chosen model in every pane', async () => {
   use(withHours((hour, { choice }) => hour && { ...CALM, at: hour.at, hour: hour.hour, rain: choice.model ? 6 : 0 }));
@@ -289,6 +313,25 @@ describe('the trend of a day', () => {
     expect((await seen(both)).slice(0, 4)).toEqual(['up', 'up', 'up', 'up']);
     saveData();
     expect(await seen(both)).toEqual(NONE);
+  });
+  it('does not re-queue failed or unavailable earlier runs, and recovers when they become available', async () => {
+    const both = rain((_t, isBefore) => (isBefore ? 6 : 0));
+    const timeout = vi.spyOn(globalThis, 'setTimeout');
+    use(changed({ week: (...how) => (how[1].before ? blank('failed') : both.week(...how)) }, both));
+    await open();
+    S.limits = { ...S.limits, gust: S.limits.gust + ++opened };
+    await go('open:elfer');
+    timeout.mockClear();
+    for (let i = 0; i < 3; i++) {
+      expect(trendOf(0)).toBe(0);
+      render();
+      drawNow();
+    }
+    expect(timeout).not.toHaveBeenCalled();
+    /* when the earlier run recovers, the trend is calculated without requiring a key change */
+    use(both);
+    await pass(500);
+    expect(trends().slice(0, 4)).toEqual(['up', 'up', 'up', 'up']);
   });
 });
 

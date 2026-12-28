@@ -23,7 +23,7 @@ import { hill, hillSigns } from './hill.ts';
 import { ladder } from './ladder.ts';
 import { cursor, dayRows, dayWinds, lineAt, marksOn, sideAt, textsOn } from './marks.ts';
 import { paperOf, type Paper } from './paper.ts';
-import { roofsArt, roofsOver, type Area } from './roofs.ts';
+import { roofAreas, roofChips, roofsArt, roofsOver, type Area } from './roofs.ts';
 
 export { climbChip, climbRow, coverRow, warmthRow } from './edges.ts';
 export { winds } from './ladder.ts';
@@ -94,35 +94,37 @@ function textsIn({ paper, shot, camera, days }: Scene): {
   const ends = days.map(day => camera.leftOf(day) + camera.wide).filter(end => end > w / 3 && end < w - EDGE - 1);
   return { texts, roofs: roofsOver(paper, [w, ...ends.toReversed()], texts) };
 }
+type Texts = ReturnType<typeof textsIn>;
 /** The lines and numbers show when the picture is nearly open. */
 const openedAt = (open: number): number => smoothstep(0.4, 0.85, open);
 /** Lines, numbers and marks on the weather. A day that comes in has no marks yet. */
-function marks(scene: Scene): string {
-  const { paper, shot, camera, before, days } = scene;
-  const { roofs } = textsIn(scene);
+function marks({ paper, shot, camera, days }: Scene, { roofs }: Texts): string {
   const { open, shown } = shot;
-  const ofDay = (): string => (before ? '' : dayWinds(paper, camera, shot));
-  const onDays = shown.span === 1 ? ofDay() : inField('sky-names', marksOn(paper, camera, days));
+  const onDays =
+    shown.span === 1
+      ? roofAreas(paper, roofs)
+      : roofsArt(paper, roofs, inField('sky-names', marksOn(paper, camera, days)));
   return (
     faded([
       [smoothstep(0.35, 0.95, open), axis(paper, GUTTER) + launchLine(paper, GUTTER + 2)],
-      [openedAt(open), roofsArt(paper, roofs, onDays)]
+      [openedAt(open), onDays]
     ]) + (open > 0.98 && !paper.spot.flat ? axisButton(paper, GUTTER - 3) : '')
   );
 }
 /** The time line, and what is above it: the rows of the day, and the values of the hour. From day to day the line keeps its place. */
-function lineOfNow(scene: Scene, t: number, change: Change | null): string {
+function lineOfNow(scene: Scene, { texts, roofs }: Texts, t: number, change: Change | null): string {
   const { paper, shot, camera, before } = scene;
-  const { texts, roofs } = textsIn(scene);
   const { open, shown, day, hour } = shot;
   const moment = momentOf(paper.spot, t);
   const goal = camera.xOf(day)(hour);
   const isSame = change?.before.span === 1 && shown.span === 1;
   const x = before && change && !isSame ? mix(before.xOf(day)(hour), goal, change.share) : goal;
+  const ofDay = (): string => (before ? '' : dayWinds(paper, camera, shot));
   const values = (): string => dayRows(paper, camera, day) + ladder(paper, { x, side: sideAt(hour), t, now: moment });
   return fade(
     openedAt(open),
-    lineAt(paper, x, [...texts, ...roofs.map(({ chip }) => chip)]) +
+    (shown.span === 1 ? ofDay() + roofChips(roofs) : '') +
+      lineAt(paper, x, [...texts, ...roofs.map(({ chip }) => chip)]) +
       (shown.span === 1 && !before ? values() : '') +
       hillSigns(paper, moment.wind) +
       cursor(paper, x)
@@ -143,22 +145,23 @@ export function sky(spot: Spot, { t, h: height, change, ...view }: SkyView): Sky
   const scene = sceneOf(spot, { ...view, day, hour: hourOf(t) }, height, change);
   const { paper, camera, before } = scene;
   const { h } = paper;
-  const parts = [
-    weather(scene),
-    hill(paper, {
-      geo: nowGeo(placeOf(spot), airOf(spot, whole), w, PICTURE_H),
-      down: h - PICTURE_H,
-      share: 1 - (1 - open) ** 1.6
-    }),
-    open > 0.35 ? marks(scene) : '',
-    fading(paper, whole, open)
-  ];
+  const texts = open > 0.35 ? textsIn(scene) : null;
+  const morph =
+    open < 1
+      ? {
+          geo: nowGeo(placeOf(spot), airOf(spot, whole), w, PICTURE_H),
+          down: h - PICTURE_H,
+          share: 1 - (1 - open) ** 1.6
+        }
+      : null;
+  const parts = [weather(scene), hill(paper, morph), texts ? marks(scene, texts) : '', fading(paper, whole, open)];
   const when = `${dayLabel(day).long}, ${format().clock(whole)}`;
   const what = open < 0.5 ? 'the hour' : NAMES[shown.span];
-  const label = `${spot.name}, ${what}. ${when}: ${callText(assess(spot, whole).call)}`;
+  const label = `${spot.name}, ${what}.`;
+  const nowLabel = `${when}: ${callText(assess(spot, whole).call)}`;
   return {
     still: drawing('sky-art', { width: w, height: h, label }, parts.join('')),
-    now: drawing('sky-now', { width: w, height: h }, open > 0.35 ? lineOfNow(scene, t, change) : ''),
+    now: drawing('sky-now', { width: w, height: h, label: nowLabel }, texts ? lineOfNow(scene, texts, t, change) : ''),
     strip: before && change && stripAt(before, camera, day, change.share)
   };
 }

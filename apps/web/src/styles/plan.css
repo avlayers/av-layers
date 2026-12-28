@@ -13,7 +13,9 @@
     font-size: var(--wm-text-lg);
     font-weight: var(--wm-weight-text);
   }
-  .glide-picture {
+  .glide-picture,
+  .route-side {
+    position: relative;
     line-height: 0;
   }
   .glide-hint {
@@ -250,10 +252,6 @@
     color: var(--wm-ink-soft);
     font-size: var(--wm-text-base);
     font-weight: var(--wm-weight-strong);
-  }
-  .route-side {
-    position: relative;
-    line-height: 0;
   }
   .wing-over {
     position: absolute;

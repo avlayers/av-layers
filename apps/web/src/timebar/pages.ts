@@ -33,7 +33,7 @@ const sameBar = (a: Bar, b: Bar): boolean =>
   a.name === b.name &&
   Math.abs(a.height - b.height) < 0.005 &&
   Math.abs((a.climb ?? 0) - (b.climb ?? 0)) < 0.05;
-const same = (a: Bars, b: Bars): boolean =>
+export const same = (a: Bars, b: Bars): boolean =>
   a === b || (a.length === b.length && a.every((bar, i) => sameBar(bar, b[i]!)));
 
 export class Pages {

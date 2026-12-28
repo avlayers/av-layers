@@ -12,10 +12,13 @@ import {
   type Relief
 } from '@av/pilot';
 import { isStormy, shapes } from '@av/sky';
+import { Cache } from '@av/sky/cache';
 import { clamp, f } from '@av/sky/math';
 import { control, drawing, path, placed, rect } from '@av/sky/svg';
 import { markAt } from '@av/ui';
 import { assess } from '../core/assessment.ts';
+import { fullHour } from '../core/clock.ts';
+import { dataVersion } from '../core/feed.ts';
 import { format } from '../core/format.ts';
 import { glideWing, S } from '../core/state.ts';
 import { heightLines } from '../paint/heights.ts';
@@ -193,22 +196,17 @@ interface Land {
   readonly zones: readonly Airspace[];
 }
 interface Look {
-  /** Distance of the wing from the start, m. */
-  readonly along: number;
+  /** Distance of the wing from the start, m. When omitted, only the static profile is drawn. */
+  readonly along?: number;
   /** The height at the start can be dragged. */
   readonly hasHandle?: boolean;
 }
-export function glideProfile(
-  line: Glide,
-  { start, relief, zones }: Land,
-  w: number,
-  h: number,
-  { along, hasHandle = true }: Look
-): string {
-  const paper = paperOf(line, start, relief, w, h);
+/** Everything but the wing. */
+function sceneArt(paper: Paper, zones: readonly Airspace[], hasHandle: boolean): string {
+  const { line } = paper;
   const { contact } = line;
   const { areas, names } = airspaceAlong(line.steps, zones, paper);
-  const parts = [
+  return [
     skyArt(paper),
     areas,
     directArt(paper),
@@ -218,8 +216,61 @@ export function glideProfile(
     contact ? '' : flagArt(paper),
     heightLines(paper),
     ...names.map(({ art }) => art),
-    ...(contact ? [hitArt(contact, paper)] : [lowPlaceArt(paper), arriveArt(paper)]),
-    wingArt(paper, along)
-  ];
-  return drawing('', { width: w, height: h, label: `Glide profile: ${arrivalText(line)}` }, parts.join(''));
+    ...(contact ? [hitArt(contact, paper)] : [lowPlaceArt(paper), arriveArt(paper)])
+  ].join('');
 }
+interface Scene {
+  readonly paper: Paper;
+  readonly art: string;
+  readonly svg: string;
+}
+/** The last views. They stay the same while the wing moves. One on the page and one to share have different sizes. */
+const scenes = new Cache<string, Scene>(2);
+const sceneOf = (line: Glide, { start, relief, zones }: Land, w: number, h: number, hasHandle: boolean): Scene =>
+  scenes.of(
+    `${w}|${h}|${hasHandle}`,
+    () => {
+      const paper = paperOf(line, start, relief, w, h);
+      const art = sceneArt(paper, zones, hasHandle);
+      const svg = drawing('', { width: w, height: h, label: `Glide profile: ${arrivalText(line)}` }, art);
+      return { paper, art, svg };
+    },
+    [
+      line,
+      start.at[0],
+      start.at[1],
+      start.alt,
+      start.ground,
+      start.spot?.id,
+      start.spot?.alt,
+      start.isInAir,
+      relief,
+      zones,
+      format(),
+      S.glide.startHeight,
+      glideWing(S).goalHeight,
+      hasHandle,
+      dataVersion(),
+      fullHour(S.t),
+      S.model,
+      S.above
+    ]
+  );
+export function glideProfile(
+  line: Glide,
+  land: Land,
+  w: number,
+  h: number,
+  { along, hasHandle = true }: Look = {}
+): string {
+  const scene = sceneOf(line, land, w, h, hasHandle);
+  if (along === undefined) return scene.svg;
+  return drawing(
+    '',
+    { width: w, height: h, label: `Glide profile: ${arrivalText(line)}` },
+    scene.art + wingArt(scene.paper, along)
+  );
+}
+/** The wing for the same picture, `along` m from the start. */
+export const glideWingArt = (line: Glide, land: Land, along: number, w: number, h: number): string =>
+  drawing('wing-over', { width: w, height: h }, wingArt(sceneOf(line, land, w, h, true).paper, along));
