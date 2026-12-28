@@ -57,7 +57,16 @@ const MOVED: Readonly<Record<string, string>> = { steady: 'held', better: 'impro
 /** The one sentence an assistant quotes for a day. */
 function meaning(voted: ReturnType<typeof agreement>, moved: { readonly verdict: string; readonly runs: readonly unknown[]; readonly span_hours: number | null }, unread: readonly string[], stale: readonly string[], height: string, direction: string): string {
   const families = `The ${('agreeing_cores' in voted ? voted.agreeing_cores : []).map(core => core.toUpperCase()).join(' and ')} model families`, stars = 'stars_range' in voted && voted.stars_range ? ` (${voted.stars_range[0]}-${voted.stars_range[1]} stars)` : '';
-  const after = 'shared_hazards' in voted && voted.shared_hazards ? Object.entries(voted.shared_hazards).map(([id, { hours, cores }]) => `, and ${cores.map(core => core.toUpperCase()).join(' and ')} ${cores.length > 1 ? 'show' : 'shows'} ${id} at ${hours.join(', ')}`).join('') : '';
+  const showHazard = (id: string, cores: readonly string[], hours: readonly string[]) => `, and ${cores.map(core => core.toUpperCase()).join(' and ')} ${cores.length > 1 ? 'show' : 'shows'} ${id} at ${hours.join(', ')}`;
+  const after = 'shared_hazards' in voted && voted.shared_hazards ? Object.entries(voted.shared_hazards).flatMap(([id, row]) => {
+    if (!row.cores_by_hour) return [showHazard(id, row.cores, row.hours)];
+    const groups = new Map<string, { cores: readonly string[]; hours: string[] }>();
+    for (const [hour, list] of Object.entries(row.cores_by_hour)) {
+      const key = list.join(), group = groups.get(key) ?? { cores: list, hours: [] };
+      group.hours.push(hour); groups.set(key, group);
+    }
+    return [...groups.values()].map(group => showHazard(id, group.cores, group.hours));
+  }).join('') : '';
   const agree = voted.verdict === 'agree_window' ? `${families} agree on a window ${voted.agreed_hours[0]}-${voted.agreed_hours.at(-1)}${stars}${after}, on the checks this tool runs`
     : voted.verdict === 'agree_no_window' ? `${families} agree there is no flying window, on the checks this tool runs`
       : voted.verdict === 'split' ? `The models split on ${[...new Set(voted.differ.map(row => row.what.replace('_', ' ')))].join(', ')}: agreement is not established`
