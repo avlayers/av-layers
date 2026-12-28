@@ -104,7 +104,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   let pendingAutoApply = false;
   const mode = signal<RouteMode>('xc');
   /** What the last read lost, and a count the pilot (or the network coming back) bumps to read again. */
-  const failed = signal<'forecast' | 'terrain' | null>(null), retries = signal(0);
+  const failed = signal<'forecast' | 'terrain' | null>(null), offlineRouteDays = signal<number | null>(null), retries = signal(0);
   /** The route whose turnpoint heights a task last waited for in vain: tasks stay off until a profile brings them. */
   const heightless = signal<readonly Turnpoint[] | null>(null);
   // Terrain still supports task export when the forecast expires offline.
@@ -570,6 +570,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     // Clear the previous route synchronously, including during speed debounce.
     profile.value = null;
     failed.value = null;
+    offlineRouteDays.value = null;
     winds.value = undefined;
     scrubAt = null;
     editor.setCursor(null);
@@ -705,6 +706,11 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       failed.value = lost.size ? 'forecast' : heights.failed ? 'terrain' : null;
       profile.value = made;
       mark('profile');
+      if (lost.size && (!online.peek() || build.fromDevice)) {
+        const endMs = Math.max(departure, ...read.samples.map(s => Number.isFinite(s.etaMs) ? s.etaMs : 0));
+        const d = await import('../packs/held-parent').then(m => m.heldRouteHorizon(build.manifest.buildId, p, departure, endMs)).catch(() => null);
+        if (!signal.aborted && d !== null) offlineRouteDays.value = d;
+      }
       if (build.manifest.source?.forcingModel) await readWarnings(made, build, signal);
       if (!signal.aborted) mark(failed.peek() || read.crossedChecksIncomplete || profile.peek()?.parent?.some(r => r.state === 'unknown') ? 'incomplete' : 'checked');
     } catch {
@@ -822,7 +828,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
           mode={waveAvailable.value ? mode.value : 'xc'} waveAvailable={waveAvailable.value}
           wave={waveAvailable.value ? { build: build.value, frameId: frame.value ?? start.value, baseUrl: apiBaseUrl } : undefined}
           offline={offline} offlineSupported={packsSupported()} packable={routePackBounds(points.value) !== null}
-          offlinePack={offline ? packStates.value.get(ROUTE_PACK) ?? null : null} failed={failed.value} stepHours={stepHours.value}
+          offlinePack={offline ? packStates.value.get(ROUTE_PACK) ?? null : null} failed={failed.value}
+          fromDevice={!!build.value?.fromDevice} offlineRouteDays={offlineRouteDays.value} stepHours={stepHours.value}
         />
         {Xc ? <Xc /> : null}
       </>

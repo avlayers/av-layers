@@ -25,6 +25,12 @@ const deviceReply = (body: string | Uint8Array): Response =>
     : { 'content-type': 'application/octet-stream', 'content-length': String(body.length), [DEVICE_HEADER]: '1' } });
 
 const markDevice = (response: Response): Response => {
+  if (response.headers.get('x-av-enc') === 'deflate-raw') {
+    return new Response(response.body!.pipeThrough(new DecompressionStream('deflate-raw')), {
+      status: 200,
+      headers: { 'content-type': 'application/octet-stream', [DEVICE_HEADER]: '1' }
+    });
+  }
   if (response.headers.has(DEVICE_HEADER)) return response;
   const marked = new Response(response.body, response);
   marked.headers.set(DEVICE_HEADER, '1');

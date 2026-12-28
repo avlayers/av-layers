@@ -14,7 +14,8 @@ import { iosBrowserTab, keepNoted } from './ios-keep';
 import { KeepNote } from './keep-note';
 import { inventory, MAX_EXTRA_POINTS } from './point-inventory';
 export { nearestHeld } from './point-inventory';
-import { pointKey, type PackPoint, keptUntil, packAge, packCoverage, packMap, packRetained, packWhole, selectHeldBuilds, servedBuilds, type Pack } from './pack-store';
+import { pointKey, type PackPoint, type RouteDays, keptUntil, packAge, packCoverage, packMap, packRetained, packWhole, selectHeldBuilds, servedBuilds, type Pack } from './pack-store';
+import { packRouteDays } from './pack-route';
 import { coverage, covers, uncovered } from './pack-cover';
 import { hasPacks } from './pack-flag';
 import { followsSaved, type PackEstimate, type Packs, type SavedPlaces } from './packs';
@@ -252,28 +253,48 @@ const through = (timeZone = 'UTC') => new Intl.DateTimeFormat(undefined, {
   weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone, timeZoneName: timeZone === 'UTC' ? 'short' : undefined
 });
 const windgrams = (count: number) => `${count} Windgram${count === 1 ? '' : 's'}`;
+const ROUTE_SHORT_MS = 12 * 3_600_000;
+function routeDaysLabel(days: RouteDays | undefined, now: number, format?: (ms: number) => string): { text: string; short: string } | null {
+  if (!days || days.held >= days.total) return null;
+  if (!days.held || (days.throughMs !== undefined && days.throughMs <= now)) return { text: 'No route', short: '0' };
+  if (format && days.throughMs !== undefined) return { text: `Route → ${format(days.throughMs)}`, short: `${days.held} d` };
+  if (days.throughMs !== undefined && days.throughMs - now < ROUTE_SHORT_MS) {
+    const hours = Math.max(1, Math.round((days.throughMs - now) / 3_600_000));
+    return { text: `Route ${hours} h`, short: `${hours} h` };
+  }
+  return { text: `Route ${days.held} d`, short: `${days.held} d` };
+}
 
-function FrameEstimate({ size, bounds, deps, stale }: { size: PackEstimate; bounds: GeographicBounds; deps: PackSessionDeps; stale: boolean }) {
+function FrameEstimate({ size, bounds, deps, stale, now }: { size: PackEstimate; bounds: GeographicBounds; deps: PackSessionDeps; stale: boolean; now: number }) {
   const [expanded, setExpanded] = useState<PackEstimate | null>(null);
   const label = `Map ${megabytes(size.map)}, weather ${megabytes(size.weather)}`;
   const bytes = <span class="packs-bytes" aria-label={label}><Glyph id="terrain" width={14} height={14} />{megabytes(size.map)}<Glyph id="wind" width={14} height={14} />{megabytes(size.weather)}</span>;
   if (stale || !online.value) return bytes;
   const count = windgrams(size.points.length);
+  const route = routeDaysLabel(size.routeDays, now);
   const time = expanded === size ? through(deps.zone?.(size.points.length === 1 ? size.points[0]! : centre(bounds))) : null;
   return (
     <details class="packs-plan pop" onToggle={event => setExpanded(event.currentTarget.open ? size : null)}>
-      <summary class="packs-tool" aria-label={`${label}, ${count} planned`}>
+      <summary class="packs-tool" aria-label={`${label}, ${count} planned${route ? `, ${route.text}` : ''}`}>
         {bytes}
-        <span>{count} <Glyph id="info" width={12} height={12} /></span>
-        <span class="packs-compact"><Glyph id="windgram" width={14} height={14} />{size.points.length}<Glyph id="info" width={12} height={12} /></span>
+        <span>{route ? `${count} · ${route.text}` : count} <Glyph id="info" width={12} height={12} /></span>
+        <span class="packs-compact"><Glyph id="windgram" width={14} height={14} />{size.points.length}{route ? <><Glyph id="route-planner" width={12} height={12} />{route.short}</> : null}<Glyph id="info" width={12} height={12} /></span>
       </summary>
       {time && (
         <div class="packs-pop pop-body">
-          <strong>Planned · {count}</strong>
+          <strong>Planned · {count}{route ? ` · ${route.text}` : ''}</strong>
           <span class="packs-compact">{label}</span>
           {size.points.map(at => <span key={pointKey(at)}>{pointName(deps, at)}</span>)}
           <strong>{size.builds.length ? 'Forecast through' : 'No forecast'}</strong>
-          {size.builds.map(run => <div key={run.model}>{modelLabel(run.model)}<time>{time.format(run.throughMs)}</time></div>)}
+          {size.builds.map(run => {
+            const runRoute = routeDaysLabel(run.routeDays, now, ms => time.format(ms));
+            return (
+              <div key={run.model}>
+                <span>{modelLabel(run.model)}{runRoute ? ` · ${runRoute.text}` : ''}</span>
+                <time>{time.format(run.throughMs)}</time>
+              </div>
+            );
+          })}
         </div>
       )}
     </details>
@@ -408,24 +429,30 @@ function Panel({ packs, tab, pin, deps, onPolicy, bounds, bytes, stale, kept, li
             </div>
             {listOpen.value && next && !busy ? <Transfer packs={packs} pack={next} download={onRetry} /> : null}
             <ul class="packs-list">
-              {order.flatMap(id => held.find(pack => pack.id === id) ?? []).map(pack => (
-                <li key={pack.id} data-picked={picked.value === pack.id ? '' : undefined}>
-                  <button type="button" class="packs-name" aria-expanded={expanded === pack.id} onClick={() => { setExpanded(expanded === pack.id ? '' : pack.id); onFly(pack); }}><span>{pack.name}<small>{facts(pack)} · {windgrams(pack.points?.length ?? 0)}</small></span></button>
-                  {/* The map, held once and kept: apart from the forecasts beside it, which are what a refresh fetches. */}
-                  <span class="packs-part" data-held={packMap(pack) ? '' : undefined} data-tone={packMap(pack) || statusOf(pack, state, now) !== 'stopped' ? undefined : 'warn'} role="img" aria-label={packMap(pack) ? 'Map downloaded' : 'Map not downloaded'}><Glyph id="terrain" width={16} height={16} /></span>
-                  <RowState pack={pack} state={state} now={now} onRetry={() => onRetry(pack.id)} />
-                  {followsSaved(pack)
-                    ? <span class="packs-tool packs-saved"><Glyph id={pack.id === 'route' ? 'route-planner' : 'star'} width={18} height={18} /></span>
-                    : <DeleteButton name={pack.name} onDelete={() => onDelete(pack)} />}
-                  {expanded === pack.id && listOpen.value && pin.value ? <Windgrams key={clock.value} packs={packs} pack={pack} pin={pin.value} deps={deps} /> : null}
-                </li>
-              ))}
+              {(() => {
+                const served = servedBuilds(held, now);
+                return order.flatMap(id => held.find(pack => pack.id === id) ?? []).map(pack => {
+                  const route = routeDaysLabel(packRouteDays(pack, now, served), now);
+                  return (
+                    <li key={pack.id} data-picked={picked.value === pack.id ? '' : undefined}>
+                      <button type="button" class="packs-name" aria-expanded={expanded === pack.id} onClick={() => { setExpanded(expanded === pack.id ? '' : pack.id); onFly(pack); }}><span>{pack.name}<small>{facts(pack)} · {windgrams(pack.points?.length ?? 0)}</small>{route ? <small>{route.text}</small> : null}</span></button>
+                      {/* The map, held once and kept: apart from the forecasts beside it, which are what a refresh fetches. */}
+                      <span class="packs-part" data-held={packMap(pack) ? '' : undefined} data-tone={packMap(pack) || statusOf(pack, state, now) !== 'stopped' ? undefined : 'warn'} role="img" aria-label={packMap(pack) ? 'Map downloaded' : 'Map not downloaded'}><Glyph id="terrain" width={16} height={16} /></span>
+                      <RowState pack={pack} state={state} now={now} onRetry={() => onRetry(pack.id)} />
+                      {followsSaved(pack)
+                        ? <span class="packs-tool packs-saved"><Glyph id={pack.id === 'route' ? 'route-planner' : 'star'} width={18} height={18} /></span>
+                        : <DeleteButton name={pack.name} onDelete={() => onDelete(pack)} />}
+                      {expanded === pack.id && listOpen.value && pin.value ? <Windgrams key={clock.value} packs={packs} pack={pack} pin={pin.value} deps={deps} /> : null}
+                    </li>
+                  );
+                });
+              })()}
             </ul>
             <StorageStatus usage={usage} quota={quota} persisted={persisted} failed={failed} />
           </div>
         </details>
         <div class="packs-size" role={bounds.value ? undefined : 'status'} data-stale={stale.value ? '' : undefined} data-tone={room ? undefined : 'warn'}>{bounds.value && bytes.value !== null && !status ? (
-          <FrameEstimate size={bytes.value} bounds={bounds.value} deps={deps} stale={stale.value} />
+          <FrameEstimate size={bytes.value} bounds={bounds.value} deps={deps} stale={stale.value} now={now} />
         ) : bounds.value ? null : `Zoom in · ${MAX_SIDE_KM} km max`}</div>
         {stopped && status !== 'stopped' ? (
           <button type="button" class="packs-tool" data-tone="warn" aria-label="Retry downloads" onClick={() => onRetry()}><Glyph id="retry" width={20} height={20} /></button>
