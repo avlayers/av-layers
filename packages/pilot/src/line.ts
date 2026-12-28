@@ -42,10 +42,12 @@ interface From {
 }
 /** The place at a distance from the start of a line, m. */
 export function placeOn(points: readonly Pos[], metres: number): Pos {
+  if (metres <= 0) return points[0]!;
   let left = metres;
   for (const [i, to] of points.slice(1).entries()) {
     const from = points[i]!;
     const length = distance(from, to);
+    if (length === 0) continue;
     if (left <= length) return between(from, to, left / length);
     left -= length;
   }
@@ -82,12 +84,12 @@ function simplify(points: readonly Pos[], off: number): readonly Pos[] {
       at = i;
     }
   }
-  return max > off
+  return at > 0 && max > off
     ? [...simplify(points.slice(0, at + 1), off).slice(0, -1), ...simplify(points.slice(at), off)]
     : [a, b];
 }
 /** Simplifies a line drawn by hand. The tolerance starts at `off` units and grows until the line has few enough points. */
 export function simplified(points: readonly Pos[], off: number): readonly Pos[] {
   const line = simplify(points, off);
-  return line.length > MAX_POINTS ? simplified(points, off * 1.5) : line;
+  return line.length > MAX_POINTS ? simplified(points, off > 0 ? off * 1.5 : 1e-6) : line;
 }

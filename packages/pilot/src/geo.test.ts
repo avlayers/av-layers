@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bearing, distance, inRing, latLon, metresPerUnit, pointName, step, WORLD, xy } from './geo.ts';
+import { bearing, distance, doMeet, inRing, latLon, metresPerUnit, pointName, step, WORLD, xy } from './geo.ts';
 
 describe('world units', () => {
   it('convert to degrees and back', () => {
@@ -41,4 +41,28 @@ it('detect points inside of a ring', () => {
     [0, 10]
   ] as const;
   expect([inRing([2, 2], ring), inRing([5, 8], ring), inRing([-1, 5], ring)]).toEqual([true, false, false]);
+});
+describe('segment intersection', () => {
+  it('rejects collinear disjoint segments on horizontal, vertical, and diagonal lines', () => {
+    expect(doMeet([0, 0], [2, 0], [3, 0], [5, 0])).toBe(false);
+    expect(doMeet([3, 0], [5, 0], [0, 0], [2, 0])).toBe(false);
+    expect(doMeet([0, 0], [0, 2], [0, 3], [0, 5])).toBe(false);
+    expect(doMeet([0, 0], [2, 2], [4, 4], [6, 6])).toBe(false);
+    expect(doMeet([2, 2], [0, 0], [6, 6], [4, 4])).toBe(false);
+  });
+  it('detects collinear overlapping segments and endpoint touches', () => {
+    expect(doMeet([0, 0], [4, 0], [2, 0], [6, 0])).toBe(true);
+    expect(doMeet([0, 0], [6, 0], [2, 0], [4, 0])).toBe(true);
+    expect(doMeet([0, 0], [2, 0], [2, 0], [5, 0])).toBe(true);
+    expect(doMeet([0, 0], [0, 4], [0, 2], [0, 6])).toBe(true);
+    expect(doMeet([0, 0], [4, 4], [2, 2], [6, 6])).toBe(true);
+    expect(doMeet([0, 0], [2, 2], [2, 2], [4, 4])).toBe(true);
+  });
+  it('handles crossing, T-junction, and degenerate zero-length segments', () => {
+    expect(doMeet([0, 0], [4, 4], [0, 4], [4, 0])).toBe(true);
+    expect(doMeet([0, 0], [4, 0], [2, 0], [2, 4])).toBe(true);
+    expect(doMeet([0, 0], [4, 0], [5, 0], [5, 4])).toBe(false);
+    expect(doMeet([2, 0], [2, 0], [0, 0], [4, 0])).toBe(true);
+    expect(doMeet([5, 0], [5, 0], [0, 0], [4, 0])).toBe(false);
+  });
 });

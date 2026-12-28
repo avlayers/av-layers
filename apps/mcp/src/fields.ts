@@ -115,6 +115,20 @@ function decoded(decode: () => void): void {
   try { decode(); } catch { /* unread */ }
 }
 
+/** Group adjacent slots by plan, checking the global tile numbers against the API's frame limits. @internal */
+export function framePackSpans<T extends { readonly first: number }>(items: Iterable<readonly [T, Iterable<number>]>): Array<{ plan: T; slots: number[] }> {
+  const spans: Array<{ plan: T; slots: number[] }> = [];
+  for (const [item, wanted] of items) {
+    const sorted = [...wanted].sort((a, b) => a - b);
+    for (const slot of sorted) {
+      const last = spans.at(-1);
+      if (last?.plan === item && last.slots.at(-1) === slot - 1 && validFrameSpan(item.first + last.slots[0]!, item.first + slot)) last.slots.push(slot);
+      else spans.push({ plan: item, slots: [slot] });
+    }
+  }
+  return spans;
+}
+
 /** 404 or 400: this copy or this API lacks the pack, so the frame packs may still hold it. Anything else leaves the hours unread. */
 const absent = (error: unknown) => error instanceof ApiError && (error.status === 404 || error.status === 400);
 
@@ -207,16 +221,7 @@ export async function readFields(api: LaunchClient, build: PinnedBuild, asks: re
   // Spend the remaining budget in forecast order, even when later windows fail first.
   cut = false;
   if (fallback.size) await pMap(build.manifest.frames.filter(frame => fallback.has(frame.id)), async ({ id: frame }) => {
-    const items = fallback.get(frame)!;
-    const spans: Array<{ plan: Plan; slots: number[] }> = [];
-    for (const [item, wanted] of items) {
-      const sorted = [...wanted].sort((a, b) => a - b);
-      for (const slot of sorted) {
-        const last = spans.at(-1);
-        if (last?.plan === item && last.slots.at(-1) === slot - 1 && validFrameSpan(item.first + last.slots[0]!, item.first + slot)) last.slots.push(slot);
-        else spans.push({ plan: item, slots: [slot] });
-      }
-    }
+    const spans = framePackSpans(fallback.get(frame)!);
     const tiles = spans.reduce((sum, span) => sum + span.slots.length, 0);
     let body: Uint8Array | null;
     try {

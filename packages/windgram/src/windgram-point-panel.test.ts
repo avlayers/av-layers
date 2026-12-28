@@ -245,6 +245,8 @@ describe('Point windgram panel', () => {
     expect(new Set([...metric.querySelectorAll('[id]')].map(node => node.id)).size).toBe(metric.querySelectorAll('[id]').length);
     expect(renderWindgramKey('metric', { southernHemisphere: true })).toContain('translate(19 2.5)');
     expect(renderWindgramKey('metric')).toContain('translate(19 9.5)');
+    expect(renderWindgramKey({ system: 'metric', wind: 'mph' })).toContain('/windgram-fixtures.html?units=metric&wunit=mph');
+    expect(renderWindgramKey({ system: 'imperial', climb: 'm/s', wind: 'km/h' })).toContain('/windgram-fixtures.html?units=imperial&climb=ms&wunit=kmh');
     const css = readFileSync(`${import.meta.dirname}/styles/windgram-chart.css`, 'utf8').replace(/\s+/g, '');
     for (const band of CLIMB_BANDS) expect(css).toContain(`.${band.className}{fill:${band.color.toLowerCase()};}`);
   });

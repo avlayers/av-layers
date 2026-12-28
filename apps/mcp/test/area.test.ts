@@ -2,11 +2,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { PinnedBuild } from '@av/client';
 import type { Grid } from '@av/contracts/geometry';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
-import { encodeTileMask, FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS, fieldLayout, fieldLevelOffsets, fieldStrides, toBytePlanes } from '@av/contracts/wind-data';
+import { encodeTileMask, FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS, WIND_SPAN_MAX_TILES, fieldLayout, fieldLevelOffsets, fieldStrides, toBytePlanes } from '@av/contracts/wind-data';
 import { transposeSeriesWindow } from '@av/contracts/wind-series';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { AreaBusyError, areaForecast } from '../src/area.ts';
-import { readFields } from '../src/fields.ts';
+import { framePackSpans, readFields } from '../src/fields.ts';
 import { LaunchClient, type Meter } from '../src/upstream.ts';
 
 /** Central Switzerland on 0.01° cells (1.11 km north-south, 0.76 km east-west at 46.5°N): 4×2 native tiles. */
@@ -70,9 +70,9 @@ function api(pinned: PinnedBuild, weather: Weather, { series = true, failSeries,
     await hold;
     const url = new URL(String(input)), path = url.pathname;
     calls.push(`${path}${url.search}`);
-    const shard = (total: number) => Array.from({ length: Math.ceil(total / 512) }, (_, page) => {
-      const count = Math.min(512, total - page * 512);
-      return { bytes: count * FIELD_CHUNK_BYTES, count };
+    const shard = (count: number) => Array.from({ length: Math.ceil(count / WIND_INDEX_ENTRIES) }, (_, page) => {
+      const n = Math.min(WIND_INDEX_ENTRIES, count - page * WIND_INDEX_ENTRIES);
+      return { bytes: n * FIELD_CHUNK_BYTES, count: n };
     });
     if (path.endsWith('/data-layout')) return json({ version: 5, levels: 1, tileSize: 16, fineTileSize: 64, wind: [{ bytes: 1, count: 1 }], fine: [{ bytes: 1, count: 1 }],
       lift: [{ stride: 2, shards: [{ bytes: 1, count: 1 }] }], fields: Object.entries(FIELDS).map(([layer, encoding]) => ({ layer, ...encoding, levels, shards: shard(offsets.at(-1)!) })) });
@@ -90,12 +90,16 @@ function api(pinned: PinnedBuild, weather: Weather, { series = true, failSeries,
     const frame = /\/data\/([^/]+)\/pack$/.exec(path);
     if (frame) {
       const named = url.searchParams.get('spans')!, spans = named.split(',');
-      const tiles = spans.reduce((sum, span) => { const [a, b] = span.split(':')[1]!.split('-').map(Number) as [number, number]; return sum + b - a + 1; }, 0);
-      if (named.length > 2048 || spans.length > WIND_PACK_MAX_SPANS || tiles * FIELD_CHUNK_BYTES > WIND_PACK_MAX_BYTES) return json({ title: 'invalid-parameter' }, 400);
-      return binary(concat(spans.flatMap(span => {
-        const [kind, range] = span.split(':') as [string, string], [a, b] = range.split('-').map(Number) as [number, number];
-        return Array.from({ length: b - a + 1 }, (_, i) => chunk(layerOf(kind), a + i, hourOf(frame[1]!)));
-      })));
+      const parsed = spans.map(span => {
+        const [kind, range] = span.split(':') as [string, string], [start, end = start] = range.split('-').map(Number) as [number, number | undefined];
+        return { kind, start, end };
+      });
+      // Enforce chunkSpan() limits (apps/api/src/index.ts): same 512-tile index page and at most WIND_SPAN_MAX_TILES tiles.
+      const invalidSpan = parsed.some(({ start, end }) => start < 0 || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start
+        || end - start >= WIND_SPAN_MAX_TILES || Math.floor(start / WIND_INDEX_ENTRIES) !== Math.floor(end / WIND_INDEX_ENTRIES));
+      const tiles = parsed.reduce((sum, { start, end }) => sum + end - start + 1, 0);
+      if (named.length > 2048 || spans.length > WIND_PACK_MAX_SPANS || invalidSpan || tiles * FIELD_CHUNK_BYTES > WIND_PACK_MAX_BYTES) return json({ title: 'invalid-parameter' }, 400);
+      return binary(concat(parsed.flatMap(({ kind, start, end }) => Array.from({ length: end - start + 1 }, (_, i) => chunk(layerOf(kind), start + i, hourOf(frame[1]!))))));
     }
     return json({ title: 'not-found' }, 404);
   };
@@ -296,6 +300,62 @@ it('keeps every pack within the API limits, and a cut read loses the late hours 
   expect(meter.units).toBe(5);
   expect(calls).toEqual(full.calls.slice(0, 5));
   for (const read of cut) expect(read && 'frames' in read && [...read.frames.keys()].sort()).toEqual(frames.slice(0, 12));
+});
+
+it('splits framePackSpans at 512-tile shard page boundaries and at WIND_SPAN_MAX_TILES', () => {
+  const nativePlan = { first: 0 }, coarsePlan = { first: 493 };
+  // Native slots straddling 511..512 split into two spans on page 0 and page 1.
+  expect(framePackSpans([[nativePlan, [513, 511, 512, 510]]])).toEqual([
+    { plan: nativePlan, slots: [510, 511] },
+    { plan: nativePlan, slots: [512, 513] }
+  ]);
+  // Offset level (like RRFS stride-2 starting at 493): global ids 510..513 split at 511..512.
+  expect(framePackSpans([[coarsePlan, [17, 18, 19, 20]]])).toEqual([
+    { plan: coarsePlan, slots: [17, 18] },
+    { plan: coarsePlan, slots: [19, 20] }
+  ]);
+  // Exact WIND_SPAN_MAX_TILES stays one span; longer runs split at WIND_SPAN_MAX_TILES.
+  const exact = Array.from({ length: WIND_SPAN_MAX_TILES }, (_, i) => i);
+  expect(framePackSpans([[nativePlan, exact]])).toEqual([{ plan: nativePlan, slots: exact }]);
+  const longRun = Array.from({ length: WIND_SPAN_MAX_TILES * 2 + 2 }, (_, i) => i);
+  const split = framePackSpans([[nativePlan, longRun]]);
+  expect(split.map(span => [span.slots[0], span.slots.at(-1), span.slots.length])).toEqual([
+    [0, WIND_SPAN_MAX_TILES - 1, WIND_SPAN_MAX_TILES],
+    [WIND_SPAN_MAX_TILES, WIND_SPAN_MAX_TILES * 2 - 1, WIND_SPAN_MAX_TILES],
+    [WIND_SPAN_MAX_TILES * 2, WIND_SPAN_MAX_TILES * 2 + 1, 2]
+  ]);
+});
+
+it('reads and unpacks framePack spans straddling the 511..512 shard boundary without HTTP 400', async () => {
+  // 40×14 native tiles (560 total): row 12 holds tiles 510 (col 30), 511 (col 31), 512 (col 32) and 513 (col 33).
+  const wideGrid: Grid = { kind: 'regular-latlon', width: 2560, height: 896, lon0: 0, lat0: 50, dx: 0.01, dy: -0.01, earthRadiusM: 6371000, wrapLongitude: false };
+  const pinned = build(wideGrid);
+  // Encode each tile's column index into its rain rate so any byte-order mismatch between split spans fails.
+  const weather: Weather = { rain: (x, y, h) => ({ mmh: Math.floor(x / FIELD_TILE_SIZE) / 10, bolt: x === 2052 && y === 800 && h === 14 ? 2 : 0 }) };
+  const { client, calls } = api(pinned, weather, { series: false });
+  const [rain] = await readFields(client, pinned, [{ layer: 'precip-rate', bounds: [19.8, 41.95, 21.15, 42.05], frames: ['h010', 'h014'], maxCells: 160, native: true }], 40, signal);
+  if (!rain || !('frames' in rain)) throw new Error('not read');
+  expect(rain.stride).toBe(1);
+  expect([...rain.frames.keys()].sort()).toEqual(['h010', 'h014']);
+  const packs = calls.filter(call => /\/data\/[^/]+\/pack/.test(call));
+  expect(packs).toHaveLength(2);
+  for (const pack of packs) {
+    expect(new URLSearchParams(pack.split('?')[1]).get('spans')).toBe('field-precip-rate:510-511,field-precip-rate:512-513');
+  }
+  const { mosaic, read } = rain.frames.get('h014')!;
+  for (const [col, x] of [[30, 1980], [31, 2000], [32, 2060], [33, 2115]] as const) {
+    const texel = (800 - mosaic.originY) * mosaic.width + x - mosaic.originX;
+    expect(read[texel]).toBe(1);
+    expect((mosaic.values[texel]! - mosaic.offset) / mosaic.scale).toBeCloseTo(col / 10, 5);
+  }
+  // The fake handler enforces chunkSpan()'s 512-tile page and WIND_SPAN_MAX_TILES bounds with HTTP 400.
+  await expect(client.framePack(pinned, 'h010', ['field-precip-rate:511-512'], 2 * FIELD_CHUNK_BYTES, signal)).rejects.toMatchObject({ status: 400 });
+  await expect(client.framePack(pinned, 'h010', [`field-precip-rate:0-${WIND_SPAN_MAX_TILES}`], (WIND_SPAN_MAX_TILES + 1) * FIELD_CHUNK_BYTES, signal)).rejects.toMatchObject({ status: 400 });
+  // End-to-end areaForecast centered on the 511|512 seam (x = 2048, y = 800) reads every hour and detects the bolt on tile 512.
+  const answer = await areaForecast(api(pinned, weather, { series: false }).client, ask({ lat: 42, lon: 20.48, radius_km: 15, parts: ['storms'] }), options());
+  if (answer.kind !== 'ok') throw new Error(answer.kind);
+  expect(answer.basis.hours_unread).toBe('none');
+  expect(answer.storms).toMatchObject({ storm_bolts: 'some', levels_seen: ['thunderstorm'] });
 });
 
 it('finds a storm bolt by ring, distance and direction, and says none only for a fully read day', async () => {

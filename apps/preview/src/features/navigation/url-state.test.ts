@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createStartup } from '../../app/startup';
+import { createStartup, resolveDisplay } from '../../app/startup';
 import { MAP_MAX_ZOOM } from './query-model';
 import { previewQuery, previewUrl } from './url-state';
 
@@ -130,12 +130,45 @@ describe('previewUrl', () => {
     });
     expect(url).toContain('units=imperial');
     expect(url).toContain('climb=ms');
-    expect(url).toContain('wind=kmh');
+    expect(url).toContain('wunit=kmh');
+    expect(url).not.toContain('wind=kmh');
     expect(previewQuery(url.slice(url.indexOf('?')), false).units).toEqual({ system: 'imperial', climb: 'm/s', wind: 'km/h' });
     const fpmUrl = previewUrl('/', { model: 'gfs', reference: 'agl', lat: 34.3, lon: -118.4, zoom: 11, units: { system: 'metric', climb: 'ft/min' } });
     expect(fpmUrl).toContain('climb=fpm');
+    expect(fpmUrl).not.toContain('wunit=');
     expect(fpmUrl).not.toContain('wind=');
     expect(previewQuery(fpmUrl.slice(fpmUrl.indexOf('?')), false).units).toEqual({ system: 'metric', climb: 'ft/min' });
+  });
+
+  it('round-trips independent wind speed units alongside wind overlay visibility without collision', () => {
+    const emptyStorage = { getItem: () => null, setItem: () => {} };
+    const { preferences } = createStartup('', emptyStorage, false, { language: 'de-CH', zone: 'Europe/Zurich' });
+    const cases = [
+      { units: { system: 'metric' as const, wind: 'mph' as const }, expectedWunit: 'mph' },
+      { units: { system: 'imperial' as const, wind: 'km/h' as const }, expectedWunit: 'kmh' },
+    ];
+    for (const { units, expectedWunit } of cases) {
+      for (const windVisible of [false, true]) {
+        const url = previewUrl('/', {
+          model: 'gfs', reference: 'agl', lat: 45.8, lon: 6.2, zoom: 10,
+          cloudsVisible: false, rainVisible: false, isobarsVisible: false,
+          convergenceLinesVisible: false, ascentOnly: false, windVisible, units
+        });
+        const search = url.slice(url.indexOf('?'));
+        const params = new URLSearchParams(search);
+        expect(params.get('wind')).toBe(windVisible ? '1' : '0');
+        expect(params.get('wunit')).toBe(expectedWunit);
+        const query = previewQuery(search, false);
+        expect(query.windVisible).toBe(windVisible);
+        expect(query.units).toEqual(units);
+        const display = resolveDisplay(query, preferences);
+        expect(display).toMatchObject({ windVisible, cloudsVisible: false, rainVisible: false, units });
+      }
+    }
+    // `wind=0`/`wind=1` never populates wind speed units, and `wunit=` takes precedence over legacy `wind=`.
+    expect(previewQuery('?units=metric&wind=0', false)).toMatchObject({ windVisible: false, units: { system: 'metric' } });
+    expect(previewQuery('?units=metric&wind=1', false)).toMatchObject({ windVisible: true, units: { system: 'metric' } });
+    expect(previewQuery('?units=metric&wunit=mph&wind=kmh', false).units).toEqual({ system: 'metric', wind: 'mph' });
   });
 
   it('writes airspace only while it is on', () => {
