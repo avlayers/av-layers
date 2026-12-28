@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { blank, LOADING, preparing, ready, type Field, type XcEstimate } from '@av/feed';
 import { distance, kmh, passingAt, xy } from '@av/pilot';
 import { clockNow, msOf } from '../src/core/clock.ts';
+import { routeRun } from '../src/core/forecast.ts';
 import { readLink, writeLink } from '../src/core/link/index.ts';
 import { activeSchedule, effectiveRouteSpeed } from '../src/core/routes.ts';
 import { S } from '../src/core/state.ts';
@@ -85,8 +86,9 @@ describe('XC reach layer and picker', () => {
     /* Past day (Day -1) does NOT clamp forward to Day 0 */
     S.t = -24 + 12;
     expect(xcHour()).toBe(-24 + 13);
-    /* Run ending at 01:00 local (< 03:00 solar rollover) on Day 4 does NOT clamp onto Day 3's solar day */
-    use(changed({ runs: () => ready([{ ...partialRun, mapUntil: day0Ms + 4 * 24 * 3_600_000 + 3_600_000 }]) }));
+    /* Run ending at 04:00 CEST (02:00 UTC) on Day 4 at Annecy (lon 6.1°, zone 0) must NOT clamp onto Day 3's solar day */
+    [S.map.x, S.map.y] = xy(45.9, 6.1);
+    use(changed({ runs: () => ready([{ ...partialRun, mapUntil: day0Ms + 4 * 24 * 3_600_000 + 4 * 3_600_000 }]) }));
     await settle();
     S.t = 4 * 24 + 10;
     expect(xcHour()).toBe(4 * 24 + 13);
@@ -326,6 +328,16 @@ describe('XC route finder in Route pane', () => {
     await settle();
     const kXc = tintOver(world, () => {}).key;
     expect(kXc[6]).not.toBe(k1[6]);
+    /* When fine is blank and wide has a hazard Field, tintOver().key stays referentially stable across frames */
+    const smallSpan = 500;
+    use(changed({ xc: (_opts, _ms, box) => (box[2] - box[0] < smallSpan ? blank('outside') : ready(hazField)) }));
+    S.map.layer = 'xc';
+    await settle();
+    const kMix1 = tintOver(world, () => {}).key;
+    const kMix2 = tintOver(world, () => {}).key;
+    expect(kMix1[6]).toBe(kMix2[6]);
+    expect(kMix1[7]).toBe(kMix2[7]);
+
     S.map.layer = 'top';
     await settle();
     const kBack = tintOver(world, () => {}).key;
@@ -344,9 +356,27 @@ describe('XC route finder in Route pane', () => {
     expect(S.route.suggestedMode).toBe('fai');
     expect(find('[data-act="route-xc:fai"]').getAttribute('aria-pressed')).toBe('true');
 
-    /* Switching wing class clears aria-pressed because the map still flies the Sport task */
+    /* Switching wing class keeps the original queryMs window and clears aria-pressed on the previously applied task */
+    const xcRoutesSpy = vi.fn(feed.xcRoutes.bind(feed));
+    use(changed({ xcRoutes: xcRoutesSpy }));
+    S.t = 10;
+    await settle();
+    const initialQueryMs = xcRoutesSpy.mock.calls.at(-1)![1] as number;
+    await go('route-xc:fai');
+    const appliedMs = msOf(S.t);
+    expect(appliedMs).toBeGreaterThanOrEqual(initialQueryMs);
     await go('xc-polar:hang-glider');
     expect(find('[data-act="route-xc:fai"]').getAttribute('aria-pressed')).toBe('false');
+    expect(xcRoutesSpy.mock.calls.at(-1)![1]).toBe(initialQueryMs);
+
+    /* Closed or unscheduled routes must NOT trigger background week() fetches via routeRun() */
+    const weekSpy = vi.fn(feed.week.bind(feed));
+    use(changed({ week: weekSpy }));
+    S.pane = null;
+    expect(routeRun()).toBeNull();
+    expect(weekSpy).not.toHaveBeenCalled();
+    S.pane = 'route';
+    use(changed({}));
 
     await go('route-xc:oar');
     expect(S.page).toBe('xc');

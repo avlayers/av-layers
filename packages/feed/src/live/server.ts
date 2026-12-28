@@ -66,7 +66,10 @@ export function connectServer({ baseUrl, fetchImpl: outside, now, memory }: Serv
       budget,
       now,
       requestTimeoutMs: LONGEST_MS,
-      request: (spec: ForecastRequestSpec) => requests.request(spec)
+      request: (spec: ForecastRequestSpec) => requests.request(spec),
+      evictCache: () => {
+        cache.evictUnreferenced();
+      }
     },
     /** For map tiles. */
     tiles: {

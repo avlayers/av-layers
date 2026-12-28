@@ -133,12 +133,14 @@ function harness({
   const requests = new RequestCache();
   const runs = createRuns(api, requests, () => NOW, NO_STORAGE);
   const budget = createPreparationBudget(budgetBytes);
+  const evictCache = vi.fn();
   const server: XcServer = {
     baseUrl: 'https://example.test',
     request: vi.fn() as unknown as XcServer['request'],
     budget,
     now: () => Date.now(),
-    requestTimeoutMs: 10_000
+    requestTimeoutMs: 10_000,
+    evictCache
   };
   let isOnline = online;
   const tiles = createXcTiles({ server, requests, runs, clockOf: () => CLOCK, isOnline: () => isOnline });
@@ -147,6 +149,14 @@ function harness({
     tiles,
     requests,
     budget,
+    evictCache,
+    async settle(opts: Parameters<typeof tiles>[0], ms: number, box: Box) {
+      for (let i = 0; i < 4; i++) {
+        tiles(opts, ms, box, { model: null });
+        await vi.advanceTimersByTimeAsync(50);
+      }
+      return tiles(opts, ms, box, { model: null });
+    },
     setOnline: (v: boolean) => {
       isOnline = v;
     }
@@ -335,27 +345,27 @@ describe('live XC tiles', () => {
     const trimmed: XcTile = { ...partial, frames: partial.frames.slice(0, 10) };
     fetchXcTile.mockResolvedValueOnce(trimmed);
 
-    for (let i = 0; i < 4; i++) {
-      h.tiles(DEFAULT_OPTS, t0, wide, { model: null });
-      await vi.advanceTimersByTimeAsync(50);
-    }
-    const fOut = valueOf(h.tiles(DEFAULT_OPTS, tOut, wide, { model: null }))!;
+    const fOut = valueOf(await h.settle(DEFAULT_OPTS, tOut, wide))!;
     expect(fOut.at(...xy(47, 12))).toBeUndefined();
-    /* Day mode on a solar day with zero tile frames also reports unavailable (undefined), not valid 0 km */
     const tNextDay = Date.parse(h.build.manifest.frames[36]!.validTime);
-    const fDayOut = valueOf(
-      h.tiles({ shape: 'open', window: 'day', polar: 'pg-sport' }, tNextDay, wide, { model: null })
-    )!;
-    expect(fDayOut.at(...xy(47, 12))).toBeUndefined();
+    const dayOpts = { shape: 'open', window: 'day', polar: 'pg-sport' } as const;
+    expect(valueOf(h.tiles(dayOpts, tNextDay, wide, { model: null }))!.at(...xy(47, 12))).toBeUndefined();
+    /* Pre-dawn-only night frames (< 12:00 solar) report unavailable; full-day polar night reports valid (null) */
+    const tMorning = Date.parse(h.build.manifest.frames[4]!.validTime);
+    const hNight = harness();
+    fetchXcTile.mockResolvedValueOnce({
+      ...makeTile(hNight.build, { activeFrames: [] }),
+      frames: partial.frames.slice(0, 6)
+    });
+    expect(valueOf(await hNight.settle(dayOpts, tMorning, wide))!.at(...xy(47, 12))).toBeUndefined();
+    const hFull = harness();
+    fetchXcTile.mockResolvedValueOnce(makeTile(hFull.build, { activeFrames: [] }));
+    expect(valueOf(await hFull.settle(dayOpts, tMorning, wide))!.at(...xy(47, 12))).toBeNull();
 
     /* 404 no-xc maps to blank('outside') */
     const h2 = harness();
     fetchXcTile.mockRejectedValueOnce(new ApiError(404, 'no-xc', 'model has no xc'));
-    for (let i = 0; i < 4; i++) {
-      h2.tiles(DEFAULT_OPTS, t0, wide, { model: null });
-      await vi.advanceTimersByTimeAsync(50);
-    }
-    expect(h2.tiles(DEFAULT_OPTS, t0, wide, { model: null })).toEqual({ state: 'blank', why: 'outside' });
+    expect(await h2.settle(DEFAULT_OPTS, t0, wide)).toEqual({ state: 'blank', why: 'outside' });
   });
 
   it('handles 404 xc-not-ready as preparing (30 s retry, not hasFailed) and 404 no-xc as outside', async () => {
@@ -365,12 +375,7 @@ describe('live XC tiles', () => {
     fetchXcTile.mockRejectedValueOnce(new ApiError(404, 'xc-not-ready', 'preparing'));
     fetchXcTile.mockResolvedValueOnce(makeTile(h.build));
 
-    for (let i = 0; i < 4; i++) {
-      h.tiles(DEFAULT_OPTS, t0, wide, { model: null });
-      await vi.advanceTimersByTimeAsync(50);
-    }
-
-    const prep = h.tiles(DEFAULT_OPTS, t0, wide, { model: null });
+    const prep = await h.settle(DEFAULT_OPTS, t0, wide);
     expect(prep.state).toBe('blank');
     expect(prep.state === 'blank' && prep.preparing).toBe(true);
     expect(hasFailed(prep)).toBe(false);
@@ -394,13 +399,7 @@ describe('live XC tiles', () => {
     const wide = boxAround(47, 12, 80);
     fetchXcTile.mockResolvedValue(makeTile(h.build));
 
-    for (let i = 0; i < 4; i++) {
-      h.tiles(DEFAULT_OPTS, t0, wide, { model: null });
-      await vi.advanceTimersByTimeAsync(50);
-    }
-
-    const off = h.tiles(DEFAULT_OPTS, t0, wide, { model: null });
-    expect(off).toEqual({ state: 'blank', why: 'offline' });
+    expect(await h.settle(DEFAULT_OPTS, t0, wide)).toEqual({ state: 'blank', why: 'offline' });
     expect(fetchXcTile).not.toHaveBeenCalled();
 
     /* Reconnect and retry -> loads tile cleanly */
@@ -408,29 +407,22 @@ describe('live XC tiles', () => {
     h.requests.retry();
     h.tiles(DEFAULT_OPTS, t0, wide, { model: null });
     await vi.advanceTimersByTimeAsync(50);
-    const loaded = h.tiles(DEFAULT_OPTS, t0, wide, { model: null });
-    expect(loaded.state).toBe('ready');
+    expect(h.tiles(DEFAULT_OPTS, t0, wide, { model: null }).state).toBe('ready');
 
     /* Drop back offline -> already-cached tile remains readable */
     h.setOnline(false);
     expect(h.tiles(DEFAULT_OPTS, t0, wide, { model: null }).state).toBe('ready');
   });
 
-  it('evicts hidden entries when PreparationBudget is full and fails cleanly if still exhausted', async () => {
+  it('evicts hidden entries and WindDataCache leases when PreparationBudget is full', async () => {
     const h = harness({ budgetBytes: 4_000 });
     const t0 = Date.parse(h.build.manifest.frames[0]!.validTime);
     const wide = boxAround(47, 12, 80);
-    /* Huge tile exceeding 4 KB budget -> cannot reserve even after eviction -> blank('failed') */
     fetchXcTile.mockResolvedValue(makeTile(h.build, { columns: 32, rows: 32 }));
 
-    for (let i = 0; i < 4; i++) {
-      h.tiles(DEFAULT_OPTS, t0, wide, { model: null });
-      await vi.advanceTimersByTimeAsync(50);
-    }
-
-    const res = h.tiles(DEFAULT_OPTS, t0, wide, { model: null });
-    expect(res).toEqual({ state: 'blank', why: 'failed' });
+    expect(await h.settle(DEFAULT_OPTS, t0, wide)).toEqual({ state: 'blank', why: 'failed' });
     expect(h.budget.snapshot()['xc-tiles'] ?? 0).toBe(0);
+    expect(h.evictCache).toHaveBeenCalled();
   });
 
   it('releases leases and clears cached Field references when tiles are evicted', async () => {
@@ -438,11 +430,7 @@ describe('live XC tiles', () => {
     const t0 = Date.parse(h.build.manifest.frames[0]!.validTime);
     const wide = boxAround(47, 12, 80);
     fetchXcTile.mockResolvedValue(makeTile(h.build));
-    for (let i = 0; i < 4; i++) {
-      h.tiles(DEFAULT_OPTS, t0, wide, { model: null });
-      await vi.advanceTimersByTimeAsync(50);
-    }
-    const fBefore = valueOf(h.tiles(DEFAULT_OPTS, t0, wide, { model: null }))!;
+    const fBefore = valueOf(await h.settle(DEFAULT_OPTS, t0, wide))!;
     expect(h.budget.snapshot()['xc-tiles']).toBeGreaterThan(0);
 
     await vi.advanceTimersByTimeAsync(10);
@@ -451,11 +439,7 @@ describe('live XC tiles', () => {
     h.requests.clearHidden(['xc-overview']);
     expect(h.budget.snapshot()['xc-tiles'] ?? 0).toBe(0);
 
-    for (let i = 0; i < 2; i++) {
-      h.tiles(DEFAULT_OPTS, t0, wide, { model: null });
-      await vi.advanceTimersByTimeAsync(50);
-    }
-    const fAfter = valueOf(h.tiles(DEFAULT_OPTS, t0, wide, { model: null }))!;
+    const fAfter = valueOf(await h.settle(DEFAULT_OPTS, t0, wide))!;
     expect(fAfter).not.toBe(fBefore);
   });
 });

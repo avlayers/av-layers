@@ -1,10 +1,9 @@
 /** The switch between the versions of the app. It opens the same view in the other one (docs/swap.md). */
 import { useEffect, useState } from 'preact/hooks';
-import { latLon } from '@av/pilot';
 import { Segments } from '@av/ui';
 import { loadVersions, type AppVersion } from '@av/versions';
 import { clockNow } from '../../core/clock.ts';
-import { runAt } from '../../core/forecast.ts';
+import { routeRun } from '../../core/forecast.ts';
 import { writeLink } from '../../core/link/index.ts';
 import { define } from '../../core/run.ts';
 import { S } from '../../core/state.ts';
@@ -30,8 +29,5 @@ export function Versions() {
   );
 }
 define({
-  version(path) {
-    const run = S.route.points[0] ? runAt(latLon(S.route.points[0]), S.t) : null;
-    location.assign(`${path}${writeLink(S, clockNow(), { run })}`);
-  }
+  version: path => location.assign(`${path}${writeLink(S, clockNow(), { run: routeRun() })}`)
 });

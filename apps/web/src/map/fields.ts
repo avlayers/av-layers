@@ -12,7 +12,7 @@ import {
 import { gridStep, type Stage } from '@av/map';
 import type { Spot } from '@av/pilot';
 import { Cache, perObject } from '@av/sky/cache';
-import { mix } from '@av/sky/math';
+import { DAY_MS, HOUR_MS, mix } from '@av/sky/math';
 import type { Scale } from '@av/tokens';
 import type { Assessment } from '../core/assessment.ts';
 import { clockNow, fullHour, msOf } from '../core/clock.ts';
@@ -20,7 +20,7 @@ import { chosen, dataVersion, viewFeed } from '../core/feed.ts';
 import { extentAt } from '../core/forecast.ts';
 import { beforeDraw } from '../core/run.ts';
 import { middle, S, shownLayer } from '../core/state.ts';
-import { dayOf, hourOf, nearestHour, noonOf } from '../core/time.ts';
+import { dayOf, firstHour, hourOf, nearestHour, noonOf } from '../core/time.ts';
 import { isSurfaceDark, viewArea, viewBox, viewScale, type Area } from '../core/view.ts';
 import { LAYERS, xcHazardText, type Colour } from './layers.ts';
 import { mapHour, mapMoment } from './tools.ts';
@@ -32,23 +32,37 @@ export const sampleStep = ({ view }: Stage): number => gridStep(view.k, SAMPLES)
 const dataKey = (): string => `${S.model ?? ''}|${S.above}|${dataVersion()}`;
 /** Active XC options as part of a cache key. */
 export const xcKey = (): string => `${S.xc.shape}|${S.xc.window}|${S.xc.polar}`;
-/** Single integer hour used everywhere for XC evaluation (anchored to midday in Day mode; clamps only within the same calendar day >= 03:00). */
+/** Local 03:00-rollover solar day index matching `packages/feed/src/live/xc/eval.ts`. */
+const solarDay = (ms: number, lonDeg: number): number =>
+  Math.floor((ms + (lonDeg / 15) * HOUR_MS - 3 * HOUR_MS) / DAY_MS);
+/** True when `aMs` and `bMs` share the same 03:00 solar day across both the centre zone and the zone to its west. */
+function sameSolarDay(aMs: number, bMs: number, lonDeg: number): boolean {
+  const zone = Math.round(lonDeg / 15);
+  return (
+    solarDay(aMs, zone * 15) === solarDay(bMs, zone * 15) &&
+    solarDay(aMs, (zone - 1) * 15) === solarDay(bMs, (zone - 1) * 15)
+  );
+}
+/** Single integer hour used everywhere for XC evaluation (anchored to midday in Day mode; clamps only within the same solar & calendar day). */
 export function xcHour(): number {
   if (S.xc.window !== 'day') return nearestHour(mapMoment());
   const day = dayOf(mapHour());
   const noon = noonOf(day);
-  const extent = extentAt(middle());
+  const place = middle();
+  const extent = extentAt(place);
   if (!extent) return noon;
   const ms = msOf(noon);
   const clock = clockNow();
   if (ms < extent.start) {
     const start = Math.ceil(clock.t(extent.start));
-    return dayOf(start) === day && hourOf(start) >= 3 ? start : noon;
+    return dayOf(start) === day && sameSolarDay(msOf(start), ms, place.lon) ? start : noon;
   }
   const limit = Math.min(extent.end, extent.mapUntil);
   if (ms > limit) {
     const end = Math.floor(clock.t(limit));
-    return dayOf(end) === day && hourOf(end) >= 3 ? end : noon;
+    return dayOf(end) === day && hourOf(end) >= Math.max(6, firstHour()) && sameSolarDay(msOf(end), ms, place.lon)
+      ? end
+      : noon;
   }
   return noon;
 }

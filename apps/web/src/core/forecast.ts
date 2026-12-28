@@ -1,6 +1,6 @@
 /** Forecasts of places. An hour is null if no forecast has it, and undefined while it is loading. */
 import { choiceKey, known, valueOf, type Choice, type Reading, type Run, type Week } from '@av/feed';
-import type { LatLon, Spot } from '@av/pilot';
+import { latLon, type LatLon, type Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { fullHour, momentText, msOf } from './clock.ts';
 import { chosen, feed } from './feed.ts';
@@ -54,5 +54,10 @@ export function runAt(place: LatLon, t: number, choice: Choice = chosen()): Run 
   const ms = fullHour(t);
   return valueOf(weekOf(place, choice, ms))?.run(ms) ?? null;
 }
+/** The active run at the route start only when a scheduled route is open in the Route pane. */
+export const routeRun = (): Run | null =>
+  S.pane === 'route' && S.route.points.length > 1 && S.route.scheduledRun !== null
+    ? runAt(latLon(S.route.points[0]!), S.t)
+    : null;
 /** A run in words: `ICON-EU run 08:00`. */
 export const runText = ({ name, cycle }: Pick<Run, 'name' | 'cycle'>): string => `${name} run ${momentText(cycle)}`;

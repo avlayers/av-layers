@@ -1,7 +1,7 @@
 /** The feed with live data: the forecast API, the files of the site, and the height tiles. */
 import type { Feed } from '../feed.ts';
 import { blank, LOADING, unserved } from '../reading.ts';
-import { loadWithRetry } from '../retry.ts';
+import { clearMissingPart, loadWithRetry, markMissingPart } from '../retry.ts';
 import { HEIGHT_TILES } from '../terrain.ts';
 import { createAlong } from './along/index.ts';
 import { createPacks } from './along/packs.ts';
@@ -73,6 +73,7 @@ function laterXc(options: Parameters<typeof createXcReaders>[0], onChange: () =>
   let readers: XcReaders | null = null;
   let state: 'idle' | 'loading' | 'failed' | 'ready' = 'idle';
   let disposed = false;
+  const token = Symbol('xc');
   return {
     read: (): XcReaders | 'loading' | 'failed' | 'offline' => {
       if (readers) return readers;
@@ -83,12 +84,14 @@ function laterXc(options: Parameters<typeof createXcReaders>[0], onChange: () =>
         void import('./xc/index.ts').then(
           ({ createXcReaders }) => {
             if (disposed) return;
+            clearMissingPart(token);
             readers = createXcReaders(options);
             state = 'ready';
             onChange();
           },
           () => {
             if (disposed) return;
+            markMissingPart(token);
             state = 'failed';
             onChange();
           }
@@ -98,12 +101,14 @@ function laterXc(options: Parameters<typeof createXcReaders>[0], onChange: () =>
     },
     retry: () => {
       if (state === 'failed') {
+        clearMissingPart(token);
         state = 'idle';
         onChange();
       }
     },
     dispose: () => {
       disposed = true;
+      clearMissingPart(token);
     }
   };
 }

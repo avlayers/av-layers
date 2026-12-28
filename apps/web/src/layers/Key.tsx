@@ -83,11 +83,11 @@ function keyAbout(
   id: Colour,
   name: string,
   note: string | null,
-  xc: { readonly mode: string } | null,
+  xc: { readonly mode: string; readonly footer: string | null } | null,
   unitOrMissing: string,
   source: string | null
 ): string {
-  const hazard = id === 'xc' && xc ? 'hazard areas' : null;
+  const hazard = id === 'xc' && xc?.footer ? 'hazard areas' : null;
   return [name, note?.toLowerCase(), id === 'xc' ? xc?.mode : null, unitOrMissing, hazard, source]
     .filter(Boolean)
     .join(', ');

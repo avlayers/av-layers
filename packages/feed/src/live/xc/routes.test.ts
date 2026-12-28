@@ -177,7 +177,8 @@ describe('live XC route estimates', () => {
     expect(req.ground).toBeUndefined();
   });
 
-  it('returns blank(offline) immediately when createLiveFeed is offline before lazy XC chunk loads', () => {
+  it('returns blank(offline) immediately when createLiveFeed is offline before lazy XC chunk loads', async () => {
+    vi.useRealTimers();
     const original = Object.getOwnPropertyDescriptor(navigator, 'onLine');
     Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
     const live = createLiveFeed({ api: 'https://example.test', fetch: vi.fn() as unknown as typeof fetch });
@@ -197,6 +198,7 @@ describe('live XC route estimates', () => {
         state: 'blank',
         why: 'offline'
       });
+      await live.zoned;
     } finally {
       live.dispose();
       if (original) Object.defineProperty(navigator, 'onLine', original);

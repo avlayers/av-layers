@@ -37,6 +37,7 @@ export interface XcServer {
   readonly budget: PreparationBudget;
   readonly now: () => number;
   readonly requestTimeoutMs: number;
+  readonly evictCache?: () => void;
 }
 export interface XcTilesOptions {
   readonly server: XcServer;
@@ -145,6 +146,7 @@ function reserveTile(
   const first = server.budget.reserve('xc-tiles', bytes, priority);
   if (first) return first;
   requests.clearHidden(EVICTABLE_KINDS);
+  server.evictCache?.();
   return server.budget.reserve('xc-tiles', bytes, priority);
 }
 

@@ -101,7 +101,14 @@ function xcEstimateNow(): Reading<XcEstimate> {
     anchor.model !== S.model ||
     !sameTime
   ) {
-    anchor = { originKey, polar: S.xc.polar, model: S.model, queryMs: nowMs, appliedStartMs: null };
+    const prev = anchor !== null && anchor.originKey === originKey && sameTime ? anchor : null;
+    anchor = {
+      originKey,
+      polar: S.xc.polar,
+      model: S.model,
+      queryMs: prev ? prev.queryMs : nowMs,
+      appliedStartMs: prev ? prev.appliedStartMs : null
+    };
   }
   return feed().xcRoutes(origin, anchor.queryMs, S.xc.polar, chosen());
 }

@@ -38,10 +38,7 @@ function hazardOver(world: World, part: Part): readonly Rect[] {
   const area = areaOf(world, part);
   const field = valueOf(layerAt('xc', xcHour(), area));
   const check = field?.hazardAt;
-  if (!field || !check) {
-    hazardOn.clear();
-    return NO_HAZARD;
-  }
+  if (!field || !check) return hazardOn.of(part, () => NO_HAZARD, [NO_HAZARD]);
   return hazardOn.of(part, () => lostParts(area.box, check), [...area.box, field]);
 }
 
