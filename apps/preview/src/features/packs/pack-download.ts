@@ -2,7 +2,7 @@ import { frameChunkPath, frameLayoutPath, framePackPath, framePath, frameSpan, l
 import { boundsOverlap, type GeographicBounds } from '@av/contracts/geometry';
 import { projectClientManifest } from '@av/contracts/manifest-client';
 import { renderedFrames } from '@av/contracts/publication';
-import { parseFrameLayout, WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, type FrameLayout } from '@av/contracts/wind-data';
+import { parseFrameLayout, validFrameSpan, WIND_PACK_MAX_BYTES, type FrameLayout } from '@av/contracts/wind-data';
 import { windSeriesLayoutSchema, type WindSeriesLayout } from '@av/contracts/wind-series';
 import { seriesMatchesFrames, seriesRequest, seriesWindows, type SeriesRun } from '@av/client/series';
 import { selectHostFrame } from '@av/client';
@@ -391,10 +391,15 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
           let last: Batch | undefined;
           for (let tile = span.first; tile <= span.last; tile++) {
             if (!take.some(frame => lacks(frame, kind, tile))) continue;
-            const fits = (batch: Batch) => batch.at === at && batch.bytes + cell <= SERIES_BYTES, joins = (batch: Batch) => { const run = batch.runs.at(-1)!; return run.kind === kind && run.last + 1 === tile && tile % WIND_INDEX_ENTRIES > 0; };
+            const fits = (batch: Batch) => batch.at === at && batch.bytes + cell <= SERIES_BYTES;
+            // Each run must also be a legal frame span if the copy disappears.
+            const joins = (batch: Batch) => {
+              const run = batch.runs.at(-1);
+              return run?.kind === kind && run.last + 1 === tile && validFrameSpan(run.first, tile);
+            };
             last = last && fits(last) && joins(last) ? last : batches.find(batch => fits(batch) && (joins(batch) || batch.runs.length < PACK_SPANS));
             if (!last) batches.push(last = { at, steps: 0, bytes: 0, runs: [] });
-            if (last.runs.length && joins(last)) last.runs.at(-1)!.last = tile;
+            if (joins(last)) last.runs.at(-1)!.last = tile;
             else last.runs.push({ ...window, first: tile, last: tile });
             last.bytes += cell;
           }
