@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { previewQuery } from '../features/navigation/url-state';
+import { previewQuery, previewUrl } from '../features/navigation/url-state';
 import { WIND_STORAGE_KEY } from '../features/wind/wind-model';
 import { FIELDS_STORAGE_KEY } from '../features/controls/field-overlays';
 import { firstVisitArea } from './first-visit';
@@ -94,6 +94,20 @@ describe('resolveDisplay', () => {
     const mixedStored = memoryStorage({ 'av.units': 'imperial', 'av.climbUnit': 'm/s', 'av.windUnit': 'km/h' });
     const { preferences: mixedPrefs } = createStartup('', mixedStored, true);
     expect(resolveDisplay(previewQuery('?units=metric&climb=fpm&wind=mph', true), mixedPrefs)).toMatchObject({ units: { system: 'imperial', climb: 'm/s', wind: 'km/h' } });
+    expect(resolveDisplay(previewQuery('?units=metric&climb=fpm&wunit=mph', true), mixedPrefs)).toMatchObject({ units: { system: 'imperial', climb: 'm/s', wind: 'km/h' } });
+    // `wunit=` round-trips through resolveOverlays without clobbering `wind=0` / `wind=1`.
+    for (const units of [{ system: 'metric' as const, wind: 'mph' as const }, { system: 'imperial' as const, wind: 'km/h' as const }]) {
+      for (const windVisible of [false, true]) {
+        const url = previewUrl('/', {
+          model: 'gfs', reference: 'agl', lat: -45, lon: 168.75, zoom: 10,
+          cloudsVisible: false, rainVisible: false, isobarsVisible: false,
+          convergenceLinesVisible: false, ascentOnly: false, windVisible, units
+        });
+        expect(resolveDisplay(previewQuery(url.slice(url.indexOf('?')), true), empty)).toMatchObject({
+          windVisible, cloudsVisible: false, rainVisible: false, units
+        });
+      }
+    }
   });
 
   it('holds a linked opacity for the linked theme and field only', () => {

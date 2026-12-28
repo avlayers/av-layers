@@ -42,7 +42,7 @@ function serializeWindUnitParam(wind: WindSpeedUnit): 'kmh' | 'mph' {
   return wind === 'mph' ? 'mph' : 'kmh';
 }
 
-/** Explicit unit preferences carried in URL query parameters (`units`, optional `climb` and `wind`). */
+/** Explicit unit preferences carried in URL query parameters (`units`, optional `climb` and `wunit`). */
 export interface LinkedUnits {
   readonly system?: UnitSystem;
   readonly climb?: ClimbUnit;
@@ -53,7 +53,7 @@ export function parseLinkedUnits(params: URLSearchParams): LinkedUnits | null {
   const rawUnits = params.get('units');
   const system: UnitSystem | undefined = rawUnits === 'metric' || rawUnits === 'imperial' ? rawUnits : undefined;
   const climb = parseClimbUnitParam(params.get('climb')) ?? undefined;
-  const wind = parseWindUnitParam(params.get('wind')) ?? undefined;
+  const wind = parseWindUnitParam(params.get('wunit')) ?? parseWindUnitParam(params.get('wind')) ?? undefined;
   if (!system && !climb && !wind) return null;
   return { ...(system ? { system } : {}), ...(climb ? { climb } : {}), ...(wind ? { wind } : {}) };
 }
@@ -64,7 +64,7 @@ export function appendLinkedUnits(params: URLSearchParams, units: LinkedUnits | 
   const system = units.system;
   if (system) params.set('units', system);
   if (units.climb && (!system || units.climb !== (system === 'imperial' ? 'ft/min' : 'm/s'))) params.set('climb', serializeClimbUnitParam(units.climb));
-  if (units.wind && (!system || units.wind !== (system === 'imperial' ? 'mph' : 'km/h'))) params.set('wind', serializeWindUnitParam(units.wind));
+  if (units.wind && (!system || units.wind !== (system === 'imperial' ? 'mph' : 'km/h'))) params.set('wunit', serializeWindUnitParam(units.wind));
 }
 
 /** Normalizes unit preferences, omitting `climb`/`wind` overrides that already match `system`'s default. */
