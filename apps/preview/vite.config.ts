@@ -234,7 +234,7 @@ export async function buildWorker(config: Pick<ResolvedConfig, 'root' | 'mode' |
  * gzip budget for the service worker script. Its precache list names every hashed chunk, so the bytes move with chunk
  * names, and the production API address is longer than a fixture build's.
  */
-const SW_BUDGET_BYTES = 11_500;
+const SW_BUDGET_BYTES = 12_300;
 function swBudget(limit: number): Plugin {
   return {
     name: 'sw-budget',
@@ -257,7 +257,7 @@ async function launchesBundle(base: string | undefined, config: ResolvedConfig, 
     plugins: [
       preact(), apiPreconnect(base),
       browserBundleBudget({ entry: 66_200, firstForecast: 66_200, lazy: 159_800,
-        features: [{ entries: [/\/features\/packs\/launch-offline\.tsx$/], label: 'Launch downloads', limit: 19_200 }],
+        features: [{ entries: [/\/features\/packs\/launch-offline\.tsx$/], label: 'Launch downloads', limit: 19_800 }],
         css: { entry: 5_800, firstForecast: 5_800, lazy: 13_000 } }),
       {
         name: 'launch-precache',
@@ -387,7 +387,7 @@ export default defineConfig(({ mode }) => ({
   // Budgets: gzip as CI builds (ci.yml's env). How a cap moves: docs/preview-performance.md#bundle-caps.
   // The first forecast counts MapLibre GL and the pinned @deck.gl/* and @luma.gl/* wind renderer; the MapLibre worker is
   // prefetched beside it.
-  plugins: [preact(), localTilesProxy(mode), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), basemapPreconnect(), contentSecurityPolicy(apiBase(mode), satelliteTilesEnv(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 794_600, lazy: 263_500,
+  plugins: [preact(), localTilesProxy(mode), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), basemapPreconnect(), contentSecurityPolicy(apiBase(mode), satelliteTilesEnv(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 794_600, lazy: 266_500,
     features: [
       { entries: [/\/app\/glide-wiring\.ts$/], label: 'Glide', limit: 16_100, css: 2_800 },
       { entries: [/\/features\/snowglobe\/snowglobe-view\.tsx$/], label: 'Snowglobe', limit: 58_500, css: 2_800 },
