@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { createProductDescriptors } from '@av/contracts';
 import { getProduct } from '@av/contracts/models';
 import { decodeRoute, encodeRoute } from '@av/client/route/model';
-import { distanceM, prepareGridGeometry, type RegularLatLonGrid, type RotatedLatLonGrid } from '@av/contracts/geometry';
+import { distanceM, lonNear, prepareGridGeometry, type LambertConformalGrid, type RegularLatLonGrid, type RotatedLatLonGrid } from '@av/contracts/geometry';
+import { cappedPeakNetClimbMps } from '@av/contracts/units';
+import { DEFAULT_HORIZON_DEG, solarPosition } from '@av/solar';
 import { XC_POLAR_SPEEDS_KMH, XC_POLARS } from '@av/contracts/xc-file';
 import { FAI_MIN_LEG_SHARE, routeEstimateResponseSchema } from '@av/contracts/xc-route';
 import { buildCandidateGraph } from './candidate-graph.ts';
@@ -14,7 +16,7 @@ import {
   type DecodedAirspaceTile, type MapDataChunkProvider, type XcFrameMeta, type XcLattice
 } from './index.ts';
 import {
-  CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_MAYBE, CLOUD_TIER_SHIFT,
+  CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_TIER_SHIFT,
   encodeLift, encodeOverviewMode, FIELD_ENCODINGS, OVERVIEW_TERRAIN_ENCODING, PRECIP_STORM_SHIFT, toBytePlanes
 } from '@av/contracts/wind-data';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CLOUD_CAPPED } from '@av/contracts/layers';
@@ -1555,5 +1557,256 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(threeHourF0EastM).toBeCloseTo(launchGlideM, -1);
     expect(threeHourSolved.openM[gCenter]!).toBeCloseTo(launchGlideM, -1);
     expect(threeHourSolved.openM[gCells + 7 * gCols + 5]!).toBeGreaterThan(25_000);
+  });
+
+  it('preserves SUPPORT_CLOUD_CAPPED in wSup to cap ceiling and climb while keeping #1605 lowHills gating', async () => {
+    const nativeGrid: RegularLatLonGrid = { kind: 'regular-latlon', width: 6, height: 4, lat0: 45, lon0: 6, dx: 0.06, dy: 0.06, wrapLongitude: false, earthRadiusM: 6_371_229 };
+    const fineGrid: RegularLatLonGrid = { kind: 'regular-latlon', width: 12, height: 8, lat0: 45, lon0: 6, dx: 0.03, dy: 0.03, wrapLongitude: false, earthRadiusM: 6_371_229 };
+    const frameMeta: XcFrameMeta[] = [{ id: 'f001', validTime: '2026-07-15T12:00:00.000Z', validMs: Date.UTC(2026, 6, 15, 12) }];
+    const fields = [
+      { layer: 'overview-terrain-m', ...OVERVIEW_TERRAIN_ENCODING, value: 600 },
+      { layer: 'thermal-velocity', ...FIELD_ENCODINGS['thermal-velocity']!, value: 2.5 },
+      { layer: 'surface-lcl-msl', ...FIELD_ENCODINGS['surface-lcl-msl']!, value: 1200 },
+      { layer: 'star-rating', ...FIELD_ENCODINGS['star-rating']!, value: 3.5 },
+      { layer: 'precip-rate', ...FIELD_ENCODINGS['precip-rate']!, value: 0 },
+      { layer: 'wind-gust-10m', ...FIELD_ENCODINGS['wind-gust-10m']!, value: 5 },
+      { layer: 'cape-jkg', ...FIELD_ENCODINGS['cape-jkg']!, value: 100 }
+    ];
+    const provider: MapDataChunkProvider = {
+      async readFrame(frameId) {
+        return {
+          version: 5, frame: frameId, levels: 1, tileSize: 64, fineTileSize: 64 as const,
+          wind: [], fine: [],
+          overview: [{ stride: 1, shards: [{ count: 1, bytes: 1, sha256: 'a', indexSha256: 'b' }] }],
+          lift: [{ stride: 2, shards: [{ count: 1, bytes: 1, sha256: 'a', indexSha256: 'b' }] }],
+          fields: fields.map(f => ({ layer: f.layer, scale: f.scale, offset: f.offset, levels: [{ stride: 1 }], shards: [{ count: 1, bytes: 1, sha256: 'a', indexSha256: 'b' }] }))
+        };
+      },
+      async readSpans(_fr, kind, _s, chunkBytes, spans) {
+        const map = new Map<number, Uint8Array>();
+        for (const sp of spans) for (let id = sp.start; id < sp.start + sp.count; id++) {
+          if (kind === 'lift-2') {
+            const raw = new Uint8Array(chunkBytes), dv = new DataView(raw.buffer);
+            for (let i = 0; i < chunkBytes / 6; i++) {
+              dv.setUint16(i * 6, encodeLift(2600), true);
+              dv.setUint16(i * 6 + 2, encodeLift(2000), true);
+              dv.setUint8(i * 6 + 4, STATUS_VALID);
+            }
+            map.set(id, toBytePlanes(raw, 6));
+          } else if (kind === 'overview-1') {
+            map.set(id, encodeOverviewMode(new Float32Array(1024).fill(2), new Float32Array(1024), new Uint8Array(1024).fill(STATUS_VALID)));
+          } else {
+            const fd = fields.find(f => `field-${f.layer}` === kind)!;
+            const raw = new Uint8Array(chunkBytes), dv = new DataView(raw.buffer);
+            for (let i = 0; i < 4096; i++) {
+              const x = i % 64, y = (i / 64) | 0;
+              let val = fd.value, fl = STATUS_VALID;
+              // (0,0): blue sky (no cloud support) -> dry ceiling 2600 m, uncapped climb
+              // (1,0): SUPPORT_CLOUD_CAPPED only (tier=0) -> ceiling capped at 1200 m, climb capped by Lenschow subcloud depth
+              // (2,0): SUPPORT_CLOUD_CAPPED + CLOUD_HILLS with 600 m clearance -> capped at 1200 m, NOT hazard
+              // (3,0): SUPPORT_CLOUD_CAPPED + CLOUD_HILLS with 250 m clearance (LCL 850 m) -> capped at 850 m, shrouded hazard
+              if (y === 0 && fd.layer === 'thermal-velocity' && (x === 1 || x === 2 || x === 3)) fl = STATUS_VALID | SUPPORT_CLOUD_CAPPED;
+              if (y === 0 && fd.layer === 'surface-lcl-msl' && x === 2) fl = STATUS_VALID | CLOUD_HILLS;
+              if (y === 0 && fd.layer === 'surface-lcl-msl' && x === 3) { val = 850; fl = STATUS_VALID | CLOUD_HILLS; }
+              dv.setUint16(i * 3, Math.round(val * fd.scale) + fd.offset, true);
+              dv.setUint8(i * 3 + 2, fl);
+            }
+            map.set(id, toBytePlanes(raw, 3));
+          }
+        }
+        return map;
+      }
+    };
+
+    const lat = await buildMapDataXcLattice({ model: 'test', buildId: 'cloud-capped', localSolarDate: '2026-07-15', nativeGrid, fineGrid, frames: frameMeta, provider });
+    expect(lat.ceilingM[0]).toBe(2600);
+    expect(lat.ceilingM[1]).toBe(1200);
+    expect(lat.ceilingM[2]).toBe(1200);
+    expect(lat.ceilingM[3]).toBe(850);
+    expect(lat.hazard[1]).toBe(0);
+    expect(lat.hazard[2]).toBe(0);
+    expect(lat.hazard[3]).toBe(1);
+    expect(lat.windOnlyHazard?.[3]).toBe(0);
+    // Capped climb at (1,0) matches cappedPeakNetClimbMps(2.5, 2600, 2000, 1200) and is strictly less than dry (0,0)
+    const expectedCappedPeak = cappedPeakNetClimbMps(2.5, 2600, 2000, 1200)!;
+    const expectedDryPeak = cappedPeakNetClimbMps(2.5, 2600, 2000, null)!;
+    expect(expectedCappedPeak).toBeLessThan(expectedDryPeak);
+    const workFactor = Math.min(1, Math.max(0, (1200 - 600 - 200) / 550));
+    expect(lat.climbMps[1]).toBeCloseTo(expectedCappedPeak * 0.72 * workFactor, 3);
+    expect(lat.climbMps[1]!).toBeLessThan(lat.climbMps[0]!);
+  });
+
+  it('computes exact daylight on regular-latlon grids (including GFS 1440-col and clipped edges) and <0.01 deg terminator accuracy on wide projected grids', async () => {
+    const validMs = Date.UTC(2026, 2, 20, 6, 0, 0); // Equinox 06:00 UTC: sunrise ~0°E, sunset ~180°E
+    const frameMeta: XcFrameMeta[] = [{ id: 'f001', validTime: new Date(validMs).toISOString(), validMs }];
+    const emptyProvider: MapDataChunkProvider = {
+      async readFrame(frameId) {
+        return {
+          version: 5, frame: frameId, levels: 1, tileSize: 64, fineTileSize: 64 as const,
+          wind: [], fine: [], overview: [], lift: [{ stride: 2, shards: [] }], fields: []
+        };
+      },
+      async readSpans() { return new Map(); }
+    };
+
+    // 1. Global GFS-resolution regular-latlon strip (1440 x 5, xcStride=1): 0.000° error at every cell
+    const gfsGrid: RegularLatLonGrid = {
+      kind: 'regular-latlon', width: 1440, height: 5, lon0: -180, lat0: 46, dx: 0.25, dy: -0.25,
+      wrapLongitude: true, earthRadiusM: 6_371_229
+    };
+    const gfsLat = await buildMapDataXcLattice({
+      model: 'gfs', buildId: 'sun-gfs', localSolarDate: '2026-03-20',
+      nativeGrid: gfsGrid, fineGrid: gfsGrid, frames: frameMeta, provider: emptyProvider
+    });
+    expect(gfsLat.columns).toBe(1440);
+    let gfsDay = 0, gfsNight = 0, gfsMismatches = 0;
+    for (let i = 0; i < gfsLat.daylight.length; i++) {
+      const exact = solarPosition(gfsLat.lats[i]!, lonNear(gfsLat.lons[i]!, 0), validMs).isDaylight ? 1 : 0;
+      if (exact) gfsDay++; else gfsNight++;
+      if (gfsLat.daylight[i] !== exact) gfsMismatches++;
+    }
+    expect(gfsDay).toBeGreaterThan(3000);
+    expect(gfsNight).toBeGreaterThan(3000);
+    expect(gfsMismatches).toBe(0);
+
+    // 2. Pooled regular-latlon grid with non-divisible dimensions (clipped last column and last row crossing sunrise terminator)
+    const clippedGrid: RegularLatLonGrid = {
+      kind: 'regular-latlon', width: 85, height: 21, lon0: -0.5, lat0: 45.4, dx: 0.03, dy: -0.03,
+      wrapLongitude: false, earthRadiusM: 6_371_229
+    };
+    const clippedLat = await buildMapDataXcLattice({
+      model: 'reg', buildId: 'sun-clipped', localSolarDate: '2026-03-20',
+      nativeGrid: clippedGrid, fineGrid: clippedGrid, frames: frameMeta, provider: emptyProvider
+    });
+    let clippedDay = 0, clippedNight = 0, clippedMismatches = 0;
+    for (let i = 0; i < clippedLat.daylight.length; i++) {
+      const exact = solarPosition(clippedLat.lats[i]!, lonNear(clippedLat.lons[i]!, 0), validMs).isDaylight ? 1 : 0;
+      if (exact) clippedDay++; else clippedNight++;
+      if (clippedLat.daylight[i] !== exact) clippedMismatches++;
+    }
+    expect(clippedDay).toBeGreaterThan(0);
+    expect(clippedNight).toBeGreaterThan(0);
+    expect(clippedMismatches).toBe(0);
+
+    // 3. Wide Lambert conformal projected grid (240 x 8, > 120 sunCols) spanning the sunrise terminator
+    const lambertGrid: LambertConformalGrid = {
+      kind: 'lambert-conformal', width: 240, height: 8, earthRadiusM: 6_370_000,
+      centralMeridianDeg: 0, latitudeOfOriginDeg: 45, standardParallel1Deg: 35, standardParallel2Deg: 55,
+      x0M: -1_200_000, y0M: -40_000, dxM: 10_000, dyM: 10_000, wrapLongitude: false
+    };
+    const lambertLat = await buildMapDataXcLattice({
+      model: 'lam', buildId: 'sun-lambert', localSolarDate: '2026-03-20',
+      nativeGrid: lambertGrid, fineGrid: lambertGrid, frames: frameMeta, provider: emptyProvider
+    });
+    expect(lambertLat.columns).toBe(240);
+    let lamDay = 0, lamNight = 0, lamMismatches = 0;
+    for (let i = 0; i < lambertLat.daylight.length; i++) {
+      const pos = solarPosition(lambertLat.lats[i]!, lonNear(lambertLat.lons[i]!, 0), validMs);
+      const exact = pos.isDaylight ? 1 : 0;
+      if (exact) lamDay++; else lamNight++;
+      if (Math.abs(pos.elevationDeg - DEFAULT_HORIZON_DEG) > 0.01 && lambertLat.daylight[i] !== exact) lamMismatches++;
+    }
+    expect(lamDay).toBeGreaterThan(500);
+    expect(lamNight).toBeGreaterThan(500);
+    expect(lamMismatches).toBe(0);
+
+    // 4. Wide rotated-latlon projected grid (240 x 8, > 120 sunCols) spanning the sunrise terminator
+    const rotGrid: RotatedLatLonGrid = {
+      kind: 'rotated-latlon', width: 240, height: 8, earthRadiusM: 6_371_229,
+      lon0: -12, lat0: -0.4, dx: 0.1, dy: 0.1, southPoleLatDeg: -45, southPoleLonDeg: 0, wrapLongitude: false
+    };
+    const rotLat = await buildMapDataXcLattice({
+      model: 'rot', buildId: 'sun-rot', localSolarDate: '2026-03-20',
+      nativeGrid: rotGrid, fineGrid: rotGrid, frames: frameMeta, provider: emptyProvider
+    });
+    expect(rotLat.columns).toBe(240);
+    let rotDay = 0, rotNight = 0, rotMismatches = 0;
+    for (let i = 0; i < rotLat.daylight.length; i++) {
+      const pos = solarPosition(rotLat.lats[i]!, lonNear(rotLat.lons[i]!, 0), validMs);
+      const exact = pos.isDaylight ? 1 : 0;
+      if (exact) rotDay++; else rotNight++;
+      if (Math.abs(pos.elevationDeg - DEFAULT_HORIZON_DEG) > 0.01 && rotLat.daylight[i] !== exact) rotMismatches++;
+    }
+    expect(rotDay).toBeGreaterThan(500);
+    expect(rotNight).toBeGreaterThan(500);
+    expect(rotMismatches).toBe(0);
+  });
+
+  it('recovers sea-level lclLandHint and firstLiftGroundM from later frames when frame 0 is unavailable', async () => {
+    const nativeGrid: RegularLatLonGrid = { kind: 'regular-latlon', width: 4, height: 2, lat0: 45, lon0: 6, dx: 0.06, dy: 0.06, wrapLongitude: false, earthRadiusM: 6_371_229 };
+    const fineGrid: RegularLatLonGrid = { kind: 'regular-latlon', width: 8, height: 4, lat0: 45, lon0: 6, dx: 0.03, dy: 0.03, wrapLongitude: false, earthRadiusM: 6_371_229 };
+    const frameMeta: XcFrameMeta[] = [
+      { id: 'f000', validTime: '2026-07-15T11:00:00.000Z', validMs: Date.UTC(2026, 6, 15, 11) },
+      { id: 'f001', validTime: '2026-07-15T12:00:00.000Z', validMs: Date.UTC(2026, 6, 15, 12) }
+    ];
+    // Deliberately omit overview-terrain-m so groundM relies on firstLiftGroundM.
+    const fields = [
+      { layer: 'thermal-velocity', ...FIELD_ENCODINGS['thermal-velocity']!, value: 2.0 },
+      { layer: 'surface-lcl-msl', ...FIELD_ENCODINGS['surface-lcl-msl']!, value: 1800 },
+      { layer: 'star-rating', ...FIELD_ENCODINGS['star-rating']!, value: 3.5 },
+      { layer: 'precip-rate', ...FIELD_ENCODINGS['precip-rate']!, value: 0 },
+      { layer: 'wind-gust-10m', ...FIELD_ENCODINGS['wind-gust-10m']!, value: 4 },
+      { layer: 'cape-jkg', ...FIELD_ENCODINGS['cape-jkg']!, value: 100 }
+    ];
+    const provider: MapDataChunkProvider = {
+      async readFrame(frameId) {
+        return {
+          version: 5, frame: frameId, levels: 1, tileSize: 64, fineTileSize: 64 as const,
+          wind: [], fine: [],
+          overview: [{ stride: 1, shards: [{ count: 1, bytes: 1, sha256: 'a', indexSha256: 'b' }] }],
+          lift: [{ stride: 2, shards: [{ count: 1, bytes: 1, sha256: 'a', indexSha256: 'b' }] }],
+          fields: fields.map(f => ({ layer: f.layer, scale: f.scale, offset: f.offset, levels: [{ stride: 1 }], shards: [{ count: 1, bytes: 1, sha256: 'a', indexSha256: 'b' }] }))
+        };
+      },
+      async readSpans(fr, kind, _s, chunkBytes, spans) {
+        const isF0 = fr.frame === 'f000';
+        const map = new Map<number, Uint8Array>();
+        for (const sp of spans) for (let id = sp.start; id < sp.start + sp.count; id++) {
+          if (kind === 'lift-2') {
+            const raw = new Uint8Array(chunkBytes), dv = new DataView(raw.buffer);
+            const side = Math.round(Math.sqrt(chunkBytes / 6));
+            for (let i = 0; i < chunkBytes / 6; i++) {
+              const x = i % side;
+              // x=0: sea-level coastal land (ground=0); unavailable at f0, valid at f1
+              // x=1: inland plateau (ground=800); unavailable at f0, valid at f1
+              // x=2: ocean (ground=0); valid at both frames, no CLOUD_LAND
+              // x=3: valid at f0 (ground=500) and f1 (ground=600) -> keeps first valid (500)
+              let msl = 1200, agl = 1200, st = STATUS_VALID;
+              if (x === 0) { if (isF0) { msl = 0; agl = 0; st = STATUS_UNAVAILABLE; } }
+              else if (x === 1) { if (isF0) { msl = 0; agl = 0; st = STATUS_UNAVAILABLE; } else { msl = 2400; agl = 1600; } }
+              else if (x === 3) { msl = isF0 ? 2000 : 2100; agl = 1500; }
+              dv.setUint16(i * 6, encodeLift(msl), true);
+              dv.setUint16(i * 6 + 2, encodeLift(agl), true);
+              dv.setUint8(i * 6 + 4, st);
+            }
+            map.set(id, toBytePlanes(raw, 6));
+          } else if (kind === 'overview-1') {
+            map.set(id, encodeOverviewMode(new Float32Array(1024).fill(2), new Float32Array(1024), new Uint8Array(1024).fill(STATUS_VALID)));
+          } else {
+            const fd = fields.find(f => `field-${f.layer}` === kind)!;
+            const raw = new Uint8Array(chunkBytes), dv = new DataView(raw.buffer);
+            for (let i = 0; i < 4096; i++) {
+              const x = i % 64;
+              let fl = STATUS_VALID;
+              if (fd.layer === 'surface-lcl-msl' && x === 0) {
+                fl = isF0 ? STATUS_UNAVAILABLE : STATUS_VALID | CLOUD_LAND;
+              }
+              dv.setUint16(i * 3, Math.round(fd.value * fd.scale) + fd.offset, true);
+              dv.setUint8(i * 3 + 2, fl);
+            }
+            map.set(id, toBytePlanes(raw, 3));
+          }
+        }
+        return map;
+      }
+    };
+
+    const lat = await buildMapDataXcLattice({ model: 'test', buildId: 'f0-unavail', localSolarDate: '2026-07-15', nativeGrid, fineGrid, frames: frameMeta, provider });
+    expect(lat.land[0]).toBe(1);      // sea-level coastal land recovered via frame-1 CLOUD_LAND
+    expect(lat.groundM[0]).toBe(0);
+    expect(lat.groundM[1]).toBe(800); // groundM recovered from frame-1 lift when frame-0 lift was unavailable
+    expect(lat.land[1]).toBe(1);
+    expect(lat.land[2]).toBe(0);      // ocean stays non-land
+    expect(lat.groundM[3]).toBe(500); // first valid frame (frame 0) preserved
   });
 });

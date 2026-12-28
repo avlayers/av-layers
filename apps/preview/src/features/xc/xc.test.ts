@@ -1,15 +1,21 @@
 // @vitest-environment happy-dom
 import { deflateRawSync } from 'node:zlib';
 import { h, render } from 'preact';
-import { signal } from '@preact/signals';
+import { batch, signal } from '@preact/signals';
 import { describe, expect, it, vi } from 'vitest';
+import { withinGeographicBounds, type GeographicBounds } from '@av/contracts/geometry';
 import {
-  encodeXcBearing, encodeXcKm, encodeXcTile, XC_CELL_COVERED, XC_CELL_LAND,
-  XC_FRAME_DAYLIGHT, XC_FRAME_HAZARD, XC_FRAME_UNAVAILABLE, XC_POLARS
+  decodeXcBearing, decodeXcKm, encodeXcBearing, encodeXcKm, encodeXcTile, XC_CELL_COVERED, XC_CELL_LAND,
+  XC_DETAIL_ZOOM, XC_FRAME_DAYLIGHT, XC_FRAME_HAZARD, XC_FRAME_UNAVAILABLE, XC_POLARS,
+  xcTileAddr, xcTileBounds, type XcPolarId, type XcTile
 } from '@av/contracts/xc-file';
 import type { PinnedBuild, PreparationBudget } from '@av/client';
 import type { Map as MapLibreMap } from 'maplibre-gl';
+import { STAR_FIELD } from '../../layers/bands';
 import { toUnitPreferences } from '../../platform/units';
+import { DEFAULT_THEME } from '../../themes/registry';
+import { HATCH_WASH, hatchLine } from '../lift-map/lift-colour';
+import { invMercY, lonNear, mercY } from '../map/mercator';
 import { rgbInk } from '../point/tier-colours';
 import { installXcField } from './xc-field';
 import { createPreviewStore } from '../../stores/app-store';
@@ -17,7 +23,7 @@ import { createStartup } from '../../app/startup';
 import type { PreviewCommands } from '../../app/preview-commands';
 import { routeSuggestions } from '../route/route-suggestions';
 import { xcKey, xcLegend } from './xc-install';
-import { sampleXcRgba, xcHtml, xcStatusFor } from './xc-status';
+import { sampleXcRgba, XC_MIN_KM, xcHtml, xcStatusFor } from './xc-status';
 
 const metricUnits = toUnitPreferences('metric');
 const imperialUnits = toUnitPreferences('imperial');
@@ -565,6 +571,345 @@ describe('XC reach Field & status formatting', () => {
       expect(latestDisplay!.read(50, 0)).toMatchObject({ status: 'valid', km: 0 });
       expect(latestDisplay!.read(50, 10)).toMatchObject({ status: 'hazard', km: null });
       expect(latestDisplay!.read(45, 0)).toMatchObject({ status: 'unavailable', km: null });
+      destroy();
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('produces bit-for-bit identical RGBA output across open/triangle, hour/day, all polars, overview/detail tiles, and antimeridian wrap', async () => {
+    // Independent reference implementation mirroring the exact unoptimized xcTileAddr + withinGeographicBounds + closure spec.
+    const pack32 = (c: readonly [number, number, number, number], a = c[3]) => ((a << 24) | (c[2] << 16) | (c[1] << 8) | c[0]) >>> 0;
+    const lut = Uint32Array.from({ length: 1024 }, (_, i) => pack32(sampleXcRgba(i * 0.25)));
+    const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+    const spanLon = (w: number, e: number) => (e >= w ? e - w : 360 - w + e);
+    const referencePaint = (
+      viewBounds: GeographicBounds,
+      overview: XcTile,
+      details: ReadonlyMap<number, XcTile>,
+      frameId: string,
+      shape: 'open' | 'triangle',
+      windowMode: 'hour' | 'day',
+      polar: XcPolarId,
+      outW: number,
+      outH: number
+    ): Uint8ClampedArray => {
+      const out = new Uint8ClampedArray(outW * outH * 4);
+      const out32 = new Uint32Array(out.buffer);
+      const [west, south, east, north] = viewBounds;
+      const yN = mercY(north), ySpan = yN - mercY(south);
+      const invW = (east - west) / (outW - 1), invH = ySpan / (outH - 1);
+      const veil = STAR_FIELD.veil[DEFAULT_THEME], hazInk = pack32(veil), hazWash = pack32(veil, Math.round(veil[3] * HATCH_WASH));
+
+      const evalRef = (lat: number, lon: number, needMeta: boolean): { status: string; km: number; bearingDeg: number | null } => {
+        const tile = details.get(xcTileAddr(lat, lon)) ?? overview;
+        if (!withinGeographicBounds(lat, lon, tile.bounds)) return { status: 'outside', km: 0, bearingDeg: null };
+        const [w, s, e, n] = tile.bounds, { columns, rows, cellFlags, frameFlags } = tile;
+        const maxC = columns - 1, maxR = rows - 1, ls = spanLon(w, e);
+        const fx = ls > 0 ? clamp((spanLon(w, lon) / ls) * maxC, 0, maxC) : 0;
+        const fy = n > s ? clamp(((n - lat) / (n - s)) * maxR, 0, maxR) : 0;
+        const c0 = fx | 0, c1 = Math.min(maxC, c0 + 1), tx = fx - c0;
+        const r0 = fy | 0, r1 = Math.min(maxR, r0 + 1), ty = fy - r0;
+        const near = Math.round(fy) * columns + Math.round(fx);
+        const cf = cellFlags[near]!;
+        if ((cf & XC_CELL_COVERED) === 0) return { status: 'outside', km: 0, bearingDeg: null };
+        if ((cf & XC_CELL_LAND) === 0) return { status: 'water', km: 0, bearingDeg: null };
+        const pIdx = tile.polars.indexOf(polar);
+        if (pIdx < 0) return { status: 'unavailable', km: 0, bearingDeg: null };
+        const codes = shape === 'triangle' ? tile.closedCodes[pIdx]! : tile.openCodes[pIdx]!;
+        const dirPlane = needMeta ? tile.dirCodes?.[pIdx] : undefined;
+        const cells = columns * rows;
+        const hourKm = (aIdx: number): number => {
+          const aOff = aIdx * cells, nf = frameFlags[aOff + near]!;
+          if ((nf & XC_FRAME_DAYLIGHT) === 0) return -1;
+          if (nf & XC_FRAME_UNAVAILABLE) return -2;
+          if (nf & XC_FRAME_HAZARD) return -3;
+          let wSum = 0, wTot = 0;
+          for (let k = 0; k < 4; k++) {
+            const weight = (k & 1 ? tx : 1 - tx) * (k & 2 ? ty : 1 - ty);
+            if (weight <= 0) continue;
+            const ci = (k & 2 ? r1 : r0) * columns + (k & 1 ? c1 : c0), cfl = cellFlags[ci]!;
+            if ((cfl & XC_CELL_COVERED) === 0) continue;
+            const ff = frameFlags[aOff + ci]!;
+            if (ff & XC_FRAME_UNAVAILABLE) continue;
+            wTot += weight;
+            if ((cfl & XC_CELL_LAND) && (ff & (XC_FRAME_HAZARD | XC_FRAME_DAYLIGHT)) === XC_FRAME_DAYLIGHT) {
+              wSum += weight * decodeXcKm(codes[aOff + ci]!);
+            }
+          }
+          return wTot <= 0 ? -2 : wSum / wTot;
+        };
+        if (windowMode === 'day') {
+          let validCnt = 0, hazCnt = 0, unavCnt = 0, bestKm = -1, bestAIdx = -1;
+          for (let aIdx = 0; aIdx < tile.activeFrames.length; aIdx++) {
+            const val = hourKm(aIdx);
+            if (val === -3) hazCnt++;
+            else if (val === -2) unavCnt++;
+            else if (val >= 0) { validCnt++; if (val > bestKm) { bestKm = val; bestAIdx = aIdx; } }
+          }
+          if (bestKm < XC_MIN_KM && (hazCnt >= 2 || (hazCnt > 0 && validCnt + hazCnt + unavCnt <= 2))) {
+            return { status: 'hazard', km: 0, bearingDeg: null };
+          }
+          if (unavCnt > 0 && (bestKm < XC_MIN_KM || unavCnt >= validCnt)) return { status: 'unavailable', km: 0, bearingDeg: null };
+          return {
+            status: 'valid',
+            km: Math.max(0, bestKm),
+            bearingDeg: needMeta && bestAIdx >= 0 && dirPlane ? decodeXcBearing(dirPlane[bestAIdx * cells + near]!) : null
+          };
+        }
+        const aIdx = tile.activeFrames.findIndex(f => tile.frames[f] === frameId);
+        if (aIdx < 0) return { status: 'valid', km: 0, bearingDeg: null };
+        const val = hourKm(aIdx);
+        return {
+          status: val === -2 ? 'unavailable' : val === -3 ? 'hazard' : 'valid',
+          km: val >= 0 ? val : 0,
+          bearingDeg: val >= 0 && dirPlane ? decodeXcBearing(dirPlane[aIdx * cells + near]!) : null
+        };
+      };
+
+      for (let py = 0; py < outH; py++) {
+        const rowOff = py * outW, lat = invMercY(yN - py * invH);
+        for (let px = 0; px < outW; px++) {
+          const s = evalRef(lat, lonNear(west + px * invW, 0), false);
+          if (s.status === 'hazard') out32[rowOff + px] = hatchLine(px, py) ? hazInk : hazWash;
+          else if (s.status === 'valid' && s.km >= XC_MIN_KM) out32[rowOff + px] = lut[Math.min(1023, (s.km * 4 + 0.5) | 0)]!;
+        }
+      }
+      if (shape === 'open') {
+        for (let py = 37; py < outH - 11; py += 74) {
+          const lat = invMercY(yN - py * invH);
+          for (let px = 37; px < outW - 11; px += 74) {
+            const s = evalRef(lat, lonNear(west + px * invW, 0), true);
+            if (s.status !== 'valid' || s.km < 25 || s.bearingDeg === null) continue;
+            const rad = ((Math.round(s.bearingDeg / 22.5) & 15) * Math.PI) / 8, cos = Math.cos(rad), sin = Math.sin(rad);
+            for (let dy = -7; dy <= 7; dy++) {
+              const dstRow = (py + dy) * outW + px;
+              for (let dx = -7; dx <= 7; dx++) {
+                const lx = Math.abs(dx * cos + dy * sin), ly = -dx * sin + dy * cos;
+                const tArm = clamp((lx * 3.7 + (ly + 5.5) * 4) / 29.69, 0, 1);
+                const d = Math.min(Math.hypot(lx, ly - clamp(ly, -5.5, 5.2)), Math.hypot(lx - 3.7 * tArm, ly + 5.5 - 4 * tArm));
+                if (d <= 0.95) out32[dstRow + dx] = 0xf2ffffff;
+                else if (d <= 2.05 && out32[dstRow + dx] !== 0xf2ffffff) out32[dstRow + dx] = 0xb92a170f;
+              }
+            }
+          }
+        }
+      }
+      return out;
+    };
+
+    // Fiji / South Pacific summer midday (~00:00Z & 02:00Z = local noon & 14:00 at ±180°, so all cells stay daylight).
+    const parityBuild: PinnedBuild = {
+      manifest: {
+        model: 'gfs',
+        buildId: '20261227T000000Z-00000000-0000-0000-0000-000000000077',
+        expiresAt: '2099-12-29T00:00:00.000Z',
+        frames: [
+          { id: 'f001', validTime: '2026-12-27T00:00:00.000Z' },
+          { id: 'f002', validTime: '2026-12-27T02:00:00.000Z' }
+        ]
+      },
+      expiresAtMs: Date.parse('2099-12-29T00:00:00.000Z')
+    } as unknown as PinnedBuild;
+
+    const makePatternTile = (
+      z: number, x: number, y: number, bounds: GeographicBounds, seed: number, detailTiles?: readonly number[]
+    ): XcTile => {
+      const columns = 4, rows = 4, cells = columns * rows, slots = 2 * cells;
+      const cellFlags = new Uint8Array(cells).fill(XC_CELL_COVERED | XC_CELL_LAND);
+      cellFlags[3] = XC_CELL_COVERED; // water
+      cellFlags[12] = 0; // uncovered
+      const frameFlags = new Uint8Array(slots).fill(XC_FRAME_DAYLIGHT);
+      frameFlags[1] |= XC_FRAME_HAZARD;
+      frameFlags[cells + 1] |= XC_FRAME_HAZARD;
+      frameFlags[5] |= XC_FRAME_UNAVAILABLE;
+      frameFlags[cells + 6] |= XC_FRAME_HAZARD;
+      const openCodes = XC_POLARS.map((_, p) => Uint8Array.from({ length: slots }, (__, i) => encodeXcKm(20 + ((seed * 19 + p * 23 + i * 11) % 190))));
+      const closedCodes = XC_POLARS.map((_, p) => Uint8Array.from({ length: slots }, (__, i) => encodeXcKm(15 + ((seed * 13 + p * 17 + i * 7) % 140))));
+      const dirCodes = XC_POLARS.map((_, p) => Uint8Array.from({ length: slots }, (__, i) => encodeXcBearing(((seed + p * 3 + i * 5) * 22.5) % 360)));
+      return {
+        model: 'gfs', buildId: parityBuild.manifest.buildId, z, x, y, bounds, columns, rows,
+        frames: ['f001', 'f002'], activeFrames: [0, 1], polars: XC_POLARS,
+        ...(detailTiles ? { detailTiles } : {}),
+        cellFlags, frameFlags, openCodes, closedCodes, dirCodes
+      };
+    };
+
+    // Detail tiles straddling the antimeridian at lat ~ -18° (ty = 17 at z5): x = 31 ([168.75, 180]) and x = 0 ([-180, -168.75]).
+    const addrWest = (31 << 8) | 17;
+    const addrEast = (0 << 8) | 17;
+    const overviewTile = makePatternTile(0, 0, 0, [165, -26, -165, -10], 1, [addrWest, addrEast]);
+    const detailWest = makePatternTile(XC_DETAIL_ZOOM, 31, 17, xcTileBounds(XC_DETAIL_ZOOM, 31, 17), 5);
+    const detailEast = makePatternTile(XC_DETAIL_ZOOM, 0, 17, xcTileBounds(XC_DETAIL_ZOOM, 0, 17), 9);
+    const detailMap = new Map<number, XcTile>([[addrWest, detailWest], [addrEast, detailEast]]);
+    const emptyDetails = new Map<number, XcTile>();
+
+    const ovBytes = deflateRawSync(encodeXcTile(overviewTile));
+    const dwBytes = deflateRawSync(encodeXcTile(detailWest));
+    const deBytes = deflateRawSync(encodeXcTile(detailEast));
+
+    const runParitySuite = async (zoom: number, expectedDetails: ReadonlyMap<number, XcTile>) => {
+      const updateImage = vi.fn();
+      const sources = new Map<string, { updateImage: typeof updateImage }>();
+      const layers = new Set<string>();
+      const map = {
+        getBounds: () => ({ getWest: () => 172, getSouth: () => -21, getEast: () => -172, getNorth: () => -13 }),
+        getZoom: () => zoom,
+        getStyle: () => ({ layers: [] }),
+        getSource: (id: string) => sources.get(id),
+        addSource: (id: string) => { sources.set(id, { updateImage }); },
+        removeSource: (id: string) => { sources.delete(id); },
+        getLayer: (id: string) => (layers.has(id) ? { id } : undefined),
+        addLayer: (spec: { id: string }) => { layers.add(spec.id); },
+        removeLayer: (id: string) => { layers.delete(id); },
+        setPaintProperty: vi.fn(),
+        isMoving: () => false,
+        on: vi.fn(),
+        off: vi.fn()
+      } as unknown as MapLibreMap;
+
+      const origFetch = globalThis.fetch;
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const u = String(input);
+        if (u.endsWith('/xc/5/31/17')) return new Response(dwBytes.slice(), { status: 200 });
+        if (u.endsWith('/xc/5/0/17')) return new Response(deBytes.slice(), { status: 200 });
+        return new Response(ovBytes.slice(), { status: 200 });
+      }) as typeof fetch;
+
+      try {
+        const frame = signal<string | null>('f001');
+        const shape = signal<'open' | 'triangle'>('open');
+        const windowMode = signal<'hour' | 'day'>('hour');
+        const polar = signal<XcPolarId>('pg-sport');
+        const destroy = installXcField({
+          map, baseUrl: 'https://api.windmark.test',
+          build: signal(parityBuild), frame, timeZone: signal('UTC'),
+          active: signal(true), shape, windowMode, polar,
+          hatches: signal(true), opacity: signal(0.8),
+          onDisplay: vi.fn(), onFailed: vi.fn(), onVisible: vi.fn()
+        });
+
+        await vi.waitFor(() => expect(updateImage.mock.calls.length).toBe(1 + expectedDetails.size), { timeout: 5000 });
+
+        const asBytes = (a: ArrayBufferView) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+        const snapshots = new Map<string, Uint8Array>();
+        const cases: readonly (readonly ['open' | 'triangle', 'hour' | 'day', XcPolarId])[] = [
+          ['open', 'hour', 'pg-club'],
+          ['open', 'day', 'pg-sport'],
+          ['triangle', 'hour', 'pg-comp'],
+          ['triangle', 'day', 'hang-glider']
+        ];
+        for (const [sh, wm, pol] of cases) {
+          batch(() => { shape.value = sh; windowMode.value = wm; polar.value = pol; });
+          const last = updateImage.mock.calls.at(-1)![0] as {
+            image: ImageData;
+            coordinates: [[number, number], [number, number], [number, number], [number, number]];
+          };
+          const vb: GeographicBounds = [last.coordinates[0][0], last.coordinates[2][1], last.coordinates[1][0], last.coordinates[0][1]];
+          const expected = referencePaint(vb, overviewTile, expectedDetails, 'f001', sh, wm, pol, last.image.width, last.image.height);
+          expect(Buffer.compare(asBytes(last.image.data), asBytes(expected))).toBe(0);
+          let nonZero = 0;
+          for (let i = 3; i < last.image.data.length; i += 4) if (last.image.data[i]! > 0) nonZero++;
+          expect(nonZero).toBeGreaterThan(1000);
+          snapshots.set(`${sh}:${wm}:${pol}`, new Uint8Array(asBytes(last.image.data)));
+        }
+        // Confirm distinct modes actually paint distinct buffers (guards against trivial empty-image parity).
+        expect(Buffer.compare(snapshots.get('open:hour:pg-club')!, snapshots.get('triangle:day:hang-glider')!)).not.toBe(0);
+        destroy();
+        return snapshots.get('open:hour:pg-club')!;
+      } finally {
+        globalThis.fetch = origFetch;
+      }
+    };
+
+    // Overview-only fast path (zoom < 5.6, details.size === 0) vs antimeridian detail tiles (zoom >= 5.6, details.size === 2).
+    const overviewSnap = await runParitySuite(4.8, emptyDetails);
+    const detailSnap = await runParitySuite(6.2, detailMap);
+    expect(Buffer.compare(overviewSnap, detailSnap)).not.toBe(0);
+  }, 20_000);
+
+  it('does not let a stale build fetch clear a newer build inflight sentinel or read through a retained display', async () => {
+    const buildA = makeBuild('20261227T060000Z-00000000-0000-0000-0000-0000000000a1');
+    const buildB = makeBuild('20261227T120000Z-00000000-0000-0000-0000-0000000000b2');
+    const makeBytes = (b: PinnedBuild, km: number) => deflateRawSync(encodeXcTile({
+      model: b.manifest.model, buildId: b.manifest.buildId, z: 0, x: 0, y: 0,
+      columns: 2, rows: 2, bounds: [-10, 40, 10, 50], polars: XC_POLARS,
+      frames: ['f001'], activeFrames: [0],
+      cellFlags: new Uint8Array(4).fill(XC_CELL_COVERED | XC_CELL_LAND),
+      frameFlags: new Uint8Array(4).fill(XC_FRAME_DAYLIGHT),
+      openCodes: XC_POLARS.map(() => new Uint8Array(4).fill(encodeXcKm(km))),
+      closedCodes: XC_POLARS.map(() => new Uint8Array(4).fill(encodeXcKm(km)))
+    }));
+    const bytesA = makeBytes(buildA, 80), bytesB = makeBytes(buildB, 140);
+
+    const moveEndHandlers: Array<() => void> = [];
+    const sources = new Map<string, { updateImage: ReturnType<typeof vi.fn> }>();
+    const layers = new Set<string>();
+    const mockMap = {
+      getBounds: () => ({ getWest: () => -5, getSouth: () => 42, getEast: () => 5, getNorth: () => 48 }),
+      getZoom: () => 5,
+      getStyle: () => ({ layers: [] }),
+      getSource: (id: string) => sources.get(id),
+      addSource: (id: string) => { sources.set(id, { updateImage: vi.fn() }); },
+      removeSource: (id: string) => { sources.delete(id); },
+      getLayer: (id: string) => (layers.has(id) ? { id } : undefined),
+      addLayer: (spec: { id: string }) => { layers.add(spec.id); },
+      removeLayer: (id: string) => { layers.delete(id); },
+      setPaintProperty: vi.fn(),
+      isMoving: () => false,
+      on: (ev: string, fn: () => void) => { if (ev === 'moveend') moveEndHandlers.push(fn); },
+      off: vi.fn()
+    } as unknown as MapLibreMap;
+
+    let rejectA!: (err: unknown) => void;
+    let resolveB!: (res: Response) => void;
+    let fetchACount = 0, fetchBCount = 0;
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = ((input: RequestInfo | URL) => {
+      const u = String(input);
+      if (u.includes(buildA.manifest.buildId)) {
+        fetchACount++;
+        return new Promise<Response>((_, reject) => { rejectA = reject; });
+      }
+      fetchBCount++;
+      return new Promise<Response>(resolve => { resolveB = resolve; });
+    }) as typeof fetch;
+
+    try {
+      const buildSig = signal<PinnedBuild | null>(buildA);
+      let latestDisplay: Parameters<Parameters<typeof installXcField>[0]['onDisplay']>[0] = null;
+      const destroy = installXcField({
+        map: mockMap, baseUrl: 'https://api.windmark.test',
+        build: buildSig, frame: signal<string | null>('f001'), timeZone: signal('UTC'),
+        active: signal(true), shape: signal('open'), windowMode: signal('hour'),
+        polar: signal('pg-sport'), opacity: signal(0.8),
+        onDisplay: d => { latestDisplay = d; }, onFailed: vi.fn(), onVisible: vi.fn()
+      });
+
+      expect(fetchACount).toBe(1);
+      // Switch to Build B while Build A's overview fetch is still in flight.
+      buildSig.value = buildB;
+      expect(fetchBCount).toBe(1);
+
+      // Now Build A's aborted/stale fetch rejects — must NOT delete Build B's active inflight sentinel.
+      rejectA(new DOMException('aborted', 'AbortError'));
+      await new Promise(resolve => setTimeout(resolve, 10));
+
+      // Triggering a settle while Build B is still in flight must NOT fire a duplicate fetch for Build B.
+      for (const fn of moveEndHandlers) fn();
+      expect(fetchBCount).toBe(1);
+
+      // Resolve Build B and verify retained display returns null once superseded by Build A.
+      resolveB(new Response(bytesB.slice(), { status: 200 }));
+      await vi.waitFor(() => expect(latestDisplay?.build.manifest.buildId).toBe(buildB.manifest.buildId));
+      const retainedB = latestDisplay!;
+      expect(retainedB.read(45, 0)).toMatchObject({ status: 'valid', km: 140 });
+
+      globalThis.fetch = (async () => new Response(bytesA.slice(), { status: 200 })) as typeof fetch;
+      buildSig.value = buildA;
+      await vi.waitFor(() => expect(latestDisplay?.build.manifest.buildId).toBe(buildA.manifest.buildId));
+      expect(retainedB.read(45, 0)).toBeNull();
+      expect(latestDisplay!.read(45, 0)).toMatchObject({ status: 'valid', km: 80 });
       destroy();
     } finally {
       globalThis.fetch = origFetch;

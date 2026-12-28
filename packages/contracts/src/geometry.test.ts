@@ -128,6 +128,18 @@ describe('native spherical grid geometry', () => {
     const dateline = [170, -10, -170, 10] as const;
     expect([withinGeographicBounds(0, 179, dateline), withinGeographicBounds(0, -179, dateline), withinGeographicBounds(0, 0, dateline),
       withinGeographicBounds(0, 180, [-180, -10, -170, 10])]).toEqual([true, true, false, true]);
+    expect([
+      withinGeographicBounds(0, -180, [170, -10, 180, 10]),
+      withinGeographicBounds(0, 180, dateline),
+      withinGeographicBounds(0, -180, dateline),
+      withinGeographicBounds(0, 180, [-170, -10, 170, 10]),
+      withinGeographicBounds(0, -180, [-170, -10, 170, 10]),
+      withinGeographicBounds(NaN, 0, dateline),
+      withinGeographicBounds(0, Infinity, dateline),
+      withinGeographicBounds(0, 0, [NaN, -10, 10, 10]),
+      withinGeographicBounds(0, 0, [-10, 10, 10, -10]),
+      withinGeographicBounds(0, 0, undefined)
+    ]).toEqual([true, true, true, false, false, false, false, false, false, true]);
     expect([boundsOverlap([-130, 30, -120, 40], [-125, 35, -115, 45]), boundsOverlap([-130, 30, -120, 40], [-119, 35, -115, 45]),
       boundsOverlap([170, -50, -170, -30], [175, -45, 190, -35]), boundsOverlap([-180, -10, -170, 10], [170, -10, 180, 10])])
       .toEqual([true, false, true, true]);
