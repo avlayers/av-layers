@@ -162,7 +162,9 @@ Levelling data © swisstopo. [Mapterhorn attribution](https://mapterhorn.com/att
 
 ## Ridge crossings
 
-Fix which pixels count in each interval before spending more on terrain.
+Fix which pixels count in each interval before spending more on terrain
+([#1512](https://github.com/avlayers/av-layers/issues/1512), then
+[#1513](https://github.com/avlayers/av-layers/issues/1513) for finer zooms).
 On 22 December 2026, [#1511](https://github.com/avlayers/av-layers/issues/1511)
 replayed 200 entries per leg against separate airborne lidar surveys.
 The [frozen cuts](https://github.com/avlayers/av-layers/issues/1511#issuecomment-7943927591)

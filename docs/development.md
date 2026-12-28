@@ -24,7 +24,8 @@ pnpm dev
 Generates a synthetic forecast under `output/offline-fixture`, seeds local R2 in
 `.wrangler/fixture-state`, and starts the local API (`http://127.0.0.1:8787`,
 Swagger UI at `/docs`) and MapLibre preview. On frame 1 at `(40, -100)`,
-`precip-rate` is `2.75 mm/h`.
+`precip-rate` is `2.75 mm/h`. The preview is v1; [v2](../apps/web/README.md) has
+its own dev server, which reads the same local API.
 
 `--generate-only` stops after writing the fixture. `--seed-only` also seeds
 Wrangler. Pass `--reseed` to replace a previously seeded build.
@@ -100,7 +101,8 @@ pnpm verify
 
 - `pnpm test`: unit tests (accepts path filters). `pnpm test:web` runs those of
   v2 only.
-- `pnpm test:integration`: local `workerd` and slow build scenarios.
+- `pnpm test:integration`: local `workerd` and slow build scenarios. The Alpine
+  comparison of v2 with v1 runs in `pnpm verify:web`.
 - `pnpm smoke:wind --fixture`: headless Chromium checks across trails, barbs,
   heights, units, time changes, and mobile/desktop viewports (`--url
   http://127.0.0.1:5173` targets a running server).
@@ -112,8 +114,10 @@ pnpm verify
   invented Alpine forecast, opens the same link in both, then checks the swap
   and the way back on a phone that has the app installed.
 - `pnpm live:web`: opens v2 with the forecast of production in several regions and
-  fails if launches, layers or a forecast are missing (`--url` for a running
-  server, `--place` for one region).
+  fails for a map without launches, a launch without a verdict, or a week or page
+  without data (`--place` for one region). It and `live:marks` open the site of
+  `pnpm build:site`, built with production's `AV_API_BASE`, or a running one with
+  `--url`.
 - `pnpm live:marks`: compares launches on the map of v2 with their pages, with
   the forecast of the API in `AV_API_BASE`. Fails if verdict or wind differ.
   [web-live.yml](../.github/workflows/web-live.yml) runs both and `speed:web`
@@ -125,14 +129,18 @@ pnpm verify
   CI adds `--wind` to reuse the browser and fixture across both checks.
 - `pnpm pack:size --bbox west,south,east,north`: samples production map data
   and estimates full-run bytes per model. See [pack sizes](preview-performance.md#offline-packs).
-- `pnpm health` / `pnpm windgram:example`: runs the live API health probe /
-  generates a Windgram example SVG.
+- `API_BASE_URL=https://… pnpm health`: probes a live API (`MODEL=all` for every
+  monitored model).
+- `pnpm windgram:example <id> <model> <YYYY-MM-DD> --lat=<lat> --lon=<lon>`: saves
+  a day of a live forecast as a JSON gallery fixture; list it in
+  [real.ts](../packages/windgram/src/fixtures/real.ts).
 - `pnpm format`: formats v2 and its packages with Prettier
   ([.prettierignore](../.prettierignore) lists the files). `pnpm lint` checks it.
 - `pnpm verify:ci`: lint, workflow lint (pinned
   [actionlint](../scripts/actionlint.json) in `.tools/`), typecheck, `knip`,
-  `docs:check`, builds, unit tests, and `git diff --check`. `pnpm verify` runs
-  unit and integration tests in one Vitest invocation alongside the static checks and builds.
+  `docs:check`, builds, unit tests except those of v2, and `git diff --check`.
+  `pnpm verify` runs all unit and integration tests in one Vitest invocation
+  alongside the static checks and builds, v2 included.
 - `pnpm verify:web`: builds and tests v2, then runs `smoke:screens` and
   `smoke:web`. [web.yml](../.github/workflows/web.yml) runs it for pull requests.
 - [CI](../.github/workflows/ci.yml) runs integration tests, browser smokes,
@@ -156,8 +164,8 @@ For structural changes, compare against a checkout of `main`:
 - `pnpm visual-check --baseline ../main --out output/visual`: compares map
   screenshots across all themes.
 - `pnpm preview:screens` compares controls and sheets at desktop and phone
-  sizes against the merge base of `HEAD` and `origin/main`. Both visual checks have a known
-  [readiness timeout](https://github.com/avlayers/av-layers/issues/1385).
+  sizes against the merge base of `HEAD` and `origin/main`, and fails on touch
+  targets under 44 px.
 
 After editing API schemas, product configs, or CLI flags, regenerate reference
 docs:
@@ -173,4 +181,5 @@ pnpm docs:check
 - **Expired local build**: rerun `pnpm dev` or `pnpm forecast`.
 - **Corrupt local state**: stop servers and delete `output/offline-fixture` and
   `.wrangler/fixture-state`.
-- **Regenerate coverage masks**: install `uv` and run `pnpm masks:build`.
+- **Regenerate coverage masks**: install `uv` and run both mask commands in
+  [Configure a model](extensions.md#configure-a-model).

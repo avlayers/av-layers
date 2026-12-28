@@ -2,9 +2,12 @@
 
 Free soaring forecasts for paraglider and hang glider pilots. Open the
 [map](https://www.windmark.app/) or [find a launch](https://www.windmark.app/launches)
-on phone or desktop. No account required.
+on phone or desktop. No account required. The redesign, v2, runs beside it at
+[/v2/](https://www.windmark.app/v2/).
 
 ## For pilots
+
+The steps below are for v1.
 
 | [Explore the map](https://www.windmark.app/?lat=-44.7&lon=169.2&z=9.5) | [Check a launch](https://www.windmark.app/?lat=-44.7155&lon=169.2180&z=9.5&site=-44.62020,169.21800) |
 |---|---|
@@ -30,7 +33,8 @@ Launches from [ParaglidingEarth](https://www.paragliding.earth/) and OpenStreetM
 
 ### Before losing signal
 
-On iPhone, add the app to the Home Screen and open it there first.
+Offline areas are in v1, at [windmark.app](https://www.windmark.app/); v2 needs a
+connection. On iPhone, add v1 to the Home Screen and open it there first.
 Open **Settings → Offline areas**, frame the area and tap **Download**.
 Wait for the check mark. Open the list to see the age of each download
 and retry interrupted transfers. **Retained** means the app kept an older
@@ -42,26 +46,31 @@ detected Wi-Fi. If the list shows **Manual**, start the transfer there.
 
 Set the hour and expand the area in the list. For each Windgram, look for
 **Ready** beside the model. Use **Add point** for a missing location inside
-the area. The Ridge map and Wave cross-sections need a connection.
+the area. Satellite, Ridge, XC reach, route suggestions and Wave cross-sections
+need a connection.
 
 ### Reports and privacy
 
-**Settings → About** opens a [forecast report](https://github.com/avlayers/av-layers/issues/new?template=forecast.yml)
+In v1, **Settings → About** opens a [forecast report](https://github.com/avlayers/av-layers/issues/new?template=forecast.yml)
 with the place, time and model, or a [bug report](https://github.com/avlayers/av-layers/issues/new?template=bug.yml)
 without map coordinates. Check the link before posting publicly.
+In v2, **Settings → Report a problem** opens an email.
 You can also email [contact@windmark.app](mailto:contact@windmark.app).
 
 Point forecasts send coordinates to the forecast API. The app uses
 Cloudflare Web Analytics and sets no cookies. Links to uncatalogued launch
 pages include coordinates and open without visit analytics.
 
-**Clear location data** in About removes the saved location fix, last map
+In v1, **Clear location data** in About removes the saved location fix, last map
 view and recent launches from this browser. Saved places and offline areas stay.
+In v2, **Settings → Privacy → Delete all data** also deletes saved places, routes
+and offline areas, in both versions. On iPhone, each Home Screen app keeps its own
+data.
 
 ## For developers
 
 A batch pipeline writes immutable forecasts to R2. Cloudflare Pages hosts
-the [web app](apps/preview/README.md). Separate Workers serve the
+the [web app](apps/preview/README.md) and its [redesign](apps/web/README.md). Separate Workers serve the
 [forecast API](apps/api/README.md) and [MCP tools](apps/mcp/README.md). See [models and coverage](docs/reference.md#configured-models)
 and [live deployments](docs/operations.md#deployments).
 
@@ -107,6 +116,7 @@ for the full list and browser checks.
 - [Extensions](docs/extensions.md): adding models, protocols, layers, and format
   versions.
 - [Decisions](docs/decisions/README.md): architecture decision records.
+- [The swap](docs/swap.md): what v2 needs before it replaces v1.
 - [Compare](docs/compare/README.md): AV Layers beside Windy, meteoblue,
   SkySight, and other soaring tools.
 - [Roadmap](docs/roadmap.md) & [Issues](docs/issues.md): planned work and issue

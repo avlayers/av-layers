@@ -13,15 +13,17 @@ pnpm --filter @av/tiles build
 - `GET /v1/satellite/:z/:x/:y`: serves the `base` (sharpest cloud-free aerial) cascade for `(z, x, y)`.
 - `GET /v1/satellite/:mode/:z/:x/:y`: serves `mode` (`base`, `q1`, `q2`, `q3`, `q4`) for `(z, x, y)`.
 - `GET /v1/satellite/meta`: returns `{ maxZoom, seasonalMaxZoom, tileSize, seasons, attribution, sources }` with `ETag` revalidation as the single metadata owner for `@av/preview`.
-- `GET /healthz`: reports readiness and active source IDs.
+- `GET /healthz`: reports readiness, deployment ID, zoom limits, attribution and active source IDs; 503 until a source is configured.
 
 ## Configuration
 
 ### Environment presets
 
 - **Global base (`priority: 10–12`)**: `SATELLITE_TILE_URL` (optional `SATELLITE_API_KEY`, `SATELLITE_MAX_ZOOM`, `SATELLITE_TILE_SIZE`, `SATELLITE_ATTRIBUTION`), `MAPBOX_ACCESS_TOKEN` (`mapbox.satellite`), `MAPTILER_API_KEY` (`satellite-v2`, chained as fallback when both commercial keys are present), or ArcGIS World Imagery when `AV_LOCAL_DEVELOPMENT=true`. `.github/workflows/deploy.yml` syncs configured GitHub environment secrets into `@av/tiles` via `wrangler deploy --secrets-file`.
-- **Regional orthophotos (`priority: 40–50`)**: `LINZ_API_KEY` (`c`/`d` 27-character LINZ Basemaps ULID, falling back automatically to a deterministic daily client ULID when an incompatible key format is supplied) enables cloud-free LINZ Basemaps Aerial WebP over New Zealand (`z8–z19`, also active in `AV_LOCAL_DEVELOPMENT=true`). `AV_REGIONAL_ORTHO=on` (default in local dev and when `LINZ_API_KEY` is set; `off` disables) adds Swisstopo SWISSIMAGE (`z14–z19`), IGN BD ORTHO (`z14–z19`), and USGS ImageryOnly (`z13–z16`). Out-of-coverage responses cascade automatically across borders and coastlines.
-- **Seasonal mosaics (`q1`–`q4`, `priority: 75–80`)**: `SATELLITE_SEASONAL_URL` (supports `{season}`, `{SEASON}`, `{quarter}`, `{month}`, `{year}`, `{z}`, `{x}`, `{y}`, `{-y}`, `{q}`, `{s}`, `{key}`), `CDSE_WMTS_INSTANCE_ID` (Copernicus Data Space Sentinel-2 quarterly cloudless WMTS, `z0–z14`), or `AV_SEASONAL_PRESET=open` (MODIS L3 8-day surface reflectance `z0–z8` + Sentinel-2 L2A seasonal low-cloud mosaics `z9–z14`, enabled by default in local dev).
+- **Regional orthophotos (`priority: 40–50`)**: `LINZ_API_KEY` (`c`/`d` 27-character LINZ Basemaps ULID, falling back automatically to a deterministic daily client ULID when an incompatible key format is supplied) enables cloud-free LINZ Basemaps Aerial WebP over New Zealand (`z8–z19`, also active in `AV_LOCAL_DEVELOPMENT=true`). `AV_REGIONAL_ORTHO=on` (default in local dev and when `LINZ_API_KEY` is set; `linz-only` keeps just LINZ; `off` disables) adds Swisstopo SWISSIMAGE (`z14–z19`), IGN BD ORTHO (`z14–z19`), and USGS ImageryOnly (`z13–z16`). Out-of-coverage responses cascade automatically across borders and coastlines.
+- **Seasonal mosaics (`q1`–`q4`, `priority: 75–80`)**: `SATELLITE_SEASONAL_URL` (supports `{season}`, `{SEASON}`, `{quarter}`, `{month}`, `{year}`, `{z}`, `{x}`, `{y}`, `{-y}`, `{q}`, `{s}`, `{key}`; optional `SATELLITE_SEASONAL_KEY`, else `SATELLITE_API_KEY`, `SATELLITE_SEASONAL_ATTRIBUTION`, `SATELLITE_SEASONAL_MAX_ZOOM`), `CDSE_WMTS_INSTANCE_ID` (Copernicus Data Space Sentinel-2 quarterly cloudless WMTS, `z0–z14`), or `AV_SEASONAL_PRESET=open` (MODIS L3 8-day surface reflectance `z0–z8` + Sentinel-2 L2A seasonal low-cloud mosaics `z9–z14`, enabled by default in local dev and set for staging and production in [wrangler.json](wrangler.json)).
+
+`AV_ALLOWED_ORIGINS` in [wrangler.json](wrangler.json) lists the sites that may load tiles.
 
 ### Declarative `SATELLITE_CONFIG` JSON
 

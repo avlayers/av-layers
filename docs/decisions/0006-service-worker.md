@@ -71,8 +71,8 @@ patched `minimatch` override.
   commit before shutdown. On `{"off": true}` it deletes packs, clears caches
   and IndexedDB, then unregisters. The page checks before downloads and refreshes.
   A broken worker can be replaced by deploying an unregistering `sw.js`.
-- Only `apps/preview/src/sw` and `apps/preview/src/features/packs` may access
-  `caches`, `indexedDB`, or `navigator.serviceWorker` (enforced by `pnpm lint`).
+- Only `apps/preview/src/sw`, `apps/preview/src/features/packs` and v2's
+  `apps/web/src/shell/{wipe,worker}.ts` may access `caches`, `indexedDB`, or `navigator.serviceWorker` (enforced by `pnpm lint`).
 
 ## Consequences
 

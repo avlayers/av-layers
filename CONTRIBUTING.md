@@ -12,6 +12,7 @@ Follow [development setup](docs/development.md#setup).
 | You are working on | You need | Commands |
 |---|---|---|
 | Map, Windgram, client packages | Node, pnpm | `pnpm install`, `pnpm dev` |
+| Redesigned app (v2) and its packages | the above | see [apps/web](apps/web/README.md); `pnpm verify:web` |
 | API Worker | the above | `pnpm test:integration` runs local workerd |
 | Batch builds, masks, terrain | the above plus `uv` (Python 3.12) | see [development](docs/development.md) |
 

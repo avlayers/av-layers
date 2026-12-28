@@ -1,5 +1,7 @@
 # 0014: Build the redesign as a second web app
 
+**Status:** accepted, 2026-12-28
+
 ## Context
 
 The redesign changes every view of the web app. The current app, v1

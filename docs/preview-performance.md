@@ -7,11 +7,12 @@ Benchmarks, offline-pack sizing, bundle caps, and render trace marks for
 
 - **Scrub & gestures**: `pnpm bench:scrub --url <preview> [--profile full|reduced]`
   (or `--fixture`) steps hours at full wind particle quality by default and
-  reports requests started and ms to `av:painted` per layer (map, `wind`,
-  `clouds`, `isobars`, `rain`, `conv-lines`). `--gestures` adds pan away, zoom
+  reports requests started and ms to `av:painted` per layer (the Field, `ridge`,
+  `xc-distance`, `wind`, `clouds`, `isobars`, `rain`, `conv-lines`). `--gestures` adds pan away, zoom
   in, zoom out, and pan back, reporting requests by kind, paint latency, and
   `av:cleared`.
-- **Wind stage timing**: dev builds with `benchObserver` add `windStages`
+- **Wind stage timing** ([span order](research/native-wind.md)): dev builds with
+  `benchObserver` add `windStages`
   (`cache`: `grid`/`decoded`/`miss`, `requestMs`, `waitMs`, `installMs`,
   `loadMs`, `decodeMs`, `prepareMs`, `gridMs`, `drawMs`). Compare software and
   hardware GL renderers separately.
@@ -30,7 +31,7 @@ Benchmarks, offline-pack sizing, bundle caps, and render trace marks for
 CSS per chunk group. `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build` prints
 measured bytes and caps in the build log and CI summary. The full precache
 includes both shells and all their assets. The worker subtotal counts scripts
-inside that precache. Moving a cap
+inside that precache. Both are reported without a cap. Moving a cap
 requires a dedicated PR that names its reason and the measured bytes.
 
 ## Render quality and trace marks
@@ -124,14 +125,16 @@ covers worker registration and updates.
 - **Map & points**: basemap to z13 (<= 2,500 tiles), Mapterhorn terrain to z10,
   launches, airspace when published, saved point forecasts and up to 240
   route packs per run. Route packs include point forecasts for up to 12 unique
-  turnpoints. Ridge tiles, XC reach tiles, route suggestions, and Wave transects need the network.
+  turnpoints. Satellite imagery, Ridge tiles, XC reach tiles, route suggestions,
+  and Wave transects need the network.
   [Ridge sizing](research/ridge-pack.md) measures terrain bytes and edge coverage.
 
 [Route terrain](research/route-terrain.md) compares crest heights and bytes at three zooms.
 
 ### Map data measurements
 
-`pnpm pack:size` samples five frames per model and scales to the full run.
+`pnpm pack:size --bbox west,south,east,north` samples five frames per model and
+scales to the full run.
 `--frames 0` reads every mapped frame. The table covers map data on a 100 km
 box before on-device compression. Rows marked † were re-measured on 2026-12-18
 with `wind-gust-10m` (Front Range box `-105.9,39.55,-104.73,40.45`, Alps box
@@ -160,6 +163,8 @@ with `wind-gust-10m` (Front Range box `-105.9,39.55,-104.73,40.45`, Alps box
   4 s after first paint and on return after 30 min. Automatic transfers require
   [detected Wi-Fi](../apps/preview/src/platform/network.ts) by default.
   **Any network** also allows cellular. Offline, Save-Data and 2G pause both.
+  **Manual** waits for a press. A browser that hides the link type offers only
+  Manual and Any network.
 - **Download pool** ([pack-pool.ts](../apps/preview/src/features/packs/pack-pool.ts)):
   starts at 12 lanes (bounds 6–16), widens by 2 while throughput rises >= 10%,
   batches series requests to 512 KiB (frame packs 256 KiB), and falls back to

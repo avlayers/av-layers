@@ -53,7 +53,8 @@ flowchart LR
 - [packages/versions](../packages/versions/README.md): deployed apps, shared
   storage keys and link defaults.
 
-Packages of `apps/web`. Each imports only from those above it:
+Packages of `apps/web`. Each imports only from those above it; `map`, `ui` and
+`sample` do not import each other ([lint-layers.ts](../scripts/lint-layers.ts)):
 
 - [packages/tokens](../packages/tokens/README.md): colours, sizes, fonts, colour
   scales and icons.

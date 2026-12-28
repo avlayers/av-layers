@@ -10,13 +10,8 @@ profile, grid, coverage, capabilities, zoom, `forecast.window`,
 `forecast.expectedRunsPerDay`, and parallelism (capped by the shared job
 budget).
 
-```sh
-pnpm docs:generate
-pnpm capacity --model MODEL
-pnpm verify
-```
-
-After changing a grid or coverage policy, regenerate native and fine masks:
+For a new model, or after changing a grid or coverage policy, generate native and
+fine masks:
 
 ```sh
 pnpm masks:build --model MODEL
@@ -31,6 +26,42 @@ and verify live acquisition:
 pnpm input:proof --model MODEL --cache-dir .cache/MODEL
 ```
 
+Add the per-model facts that live outside `models.json`:
+
+- **Weather fields**: a definition for each published field in
+  [field-definitions.ts](../packages/contracts/src/field-definitions.ts), and
+  the model's low and middle cloud tops in `CLOUD_BAND_TOPS`
+  ([layers.ts](../packages/contracts/src/layers.ts)).
+- **Model family**: `CORES` in
+  [model-cores.ts](../packages/client/src/model-cores.ts), and the `compare`
+  text in the [MCP](../apps/mcp/src/forecast.ts).
+- **Preview**: region name in
+  [topbar-model.ts](../apps/preview/src/features/controls/topbar-model.ts), map
+  credit in [basemap.ts](../apps/preview/src/features/map/basemap.ts). A new
+  provider also needs a link in
+  [about.tsx](../apps/preview/src/features/controls/about.tsx) and
+  [display-settings.tsx](../apps/preview/src/features/launches/display-settings.tsx).
+- **Web**: provider and model names in
+  [Sources.tsx](../apps/web/src/pages/more/Sources.tsx).
+- **Archive**: a land point in `MODEL_LAND_PROBES`
+  ([cycle.ts](../apps/archive/src/cycle.ts)); the default is the grid midpoint.
+- **API memory**: every coverage mask must fit `ISOLATE_CACHE_BUDGETS.coverage`
+  ([resources.ts](../apps/api/src/resources.ts)). The isolate budgets already add
+  up to their 32 MiB ceiling.
+- **Reader digest**: pin the model in
+  [reader-digest.test.ts](../packages/contracts/src/reader-digest.test.ts).
+
+Then generate the reference and run the checks:
+
+```sh
+pnpm docs:generate
+pnpm capacity --model MODEL
+pnpm verify
+```
+
+Keep `monitoring.environments` empty until the model publishes cleanly in
+production.
+
 ## Add a source protocol
 
 [providers.ts](../apps/batch/src/providers.ts) maps source protocols to
@@ -43,6 +74,9 @@ pnpm input:proof --model MODEL --cache-dir .cache/MODEL
 2. Keep metadata checks, downloads, decoding, interval recovery, and resource
    accounting inside the adapter.
 3. Test with real encoded fixtures, normalization, and session cleanup.
+4. For a source that [av-clock](https://github.com/avlayers/av-clock) dispatches,
+   add its readiness probe there and deploy it before the `models.json` row
+   merges. av-clock skips a row whose protocol it cannot read.
 
 ### Adapter output
 
@@ -67,7 +101,10 @@ Physical constants live in [`@av/solar`](../packages/solar/README.md),
 ## Add a scalar calculation
 
 1. Add the ID to `LAYER_IDS` and its surface and descriptor to `LAYER_REGISTRY` in
-   [layers.ts](../packages/contracts/src/layers.ts).
+   [layers.ts](../packages/contracts/src/layers.ts). A new ID changes the stored
+   manifest: [rename the format capability](#change-an-on-disk-format-or-descriptor)
+   and update the digest in
+   [publication-format.test.ts](../packages/contracts/src/publication-format.test.ts).
 2. Declare required inputs and parameters in
    [methods.ts](../packages/contracts/src/methods.ts) (and
    [inputs.ts](../packages/forecast/src/inputs.ts) if new inputs are needed).
@@ -77,14 +114,20 @@ Physical constants live in [`@av/solar`](../packages/solar/README.md),
    [frame.ts](../packages/forecast/src/frame.ts) owns dense lift and rain.
 4. For a numeric map field, define its encoding and aggregation in
    [wind-data.ts](../packages/contracts/src/wind-data.ts). Register its display
-   in the [preview](../apps/preview/src/layers/registry.ts).
-5. Enable the layer in `models.json`, check
+   in the preview: [registry.ts](../apps/preview/src/layers/registry.ts), glyph in
+   [channels.ts](../apps/preview/src/layers/channels.ts), and `EXTRA_LAYERS` and
+   `DEFAULT_OVERLAYS` in
+   [field-overlays.ts](../apps/preview/src/features/controls/field-overlays.ts).
+   For the web app, follow [Add a map layer](../apps/web/README.md#add-a-map-layer).
+5. Enable the layer in `models.json` and update the digest of each changed model in
+   [reader-digest.test.ts](../packages/contracts/src/reader-digest.test.ts). Builds
+   in flight publish only while the deployed API has the same digest. Check
    [capacity](../apps/batch/src/capacity.ts) and
    [serving budgets](serving-budgets.md), then run `pnpm docs:generate` and
    `pnpm verify`.
 
-Precipitation, CAPE and cloud cover publish a per-model `definition` from
-[field-definitions.ts](../packages/contracts/src/field-definitions.ts).
+Precipitation, CAPE, cloud cover and visibility publish a per-model `definition`
+from [field-definitions.ts](../packages/contracts/src/field-definitions.ts).
 [scalar-policy.ts](../packages/contracts/src/scalar-policy.ts) validates
 direct surface fields.
 
@@ -94,7 +137,12 @@ Offline packs can outlive [build retention](../packages/contracts/src/format.ts)
 For an incompatible schema, binary layout or descriptor change:
 
 1. **Dual-read + new-write**: bump the version/format literal, support reading
-   `N` and `N - 1`, and emit `N` from the batch builder.
+   `N` and `N - 1`, and emit `N` from the batch builder. Rename
+   `MANIFEST_FORMAT_CAPABILITY` and keep the old name in
+   `MANIFEST_FORMAT_CAPABILITIES`
+   ([publication.ts](../packages/contracts/src/publication.ts)) when an older API
+   would misread the new build; a forecast fails until the deployed API lists the
+   new name.
 2. **Retire `N - 1`**: follow the [retirement checks](operations.md#retire-compatibility-code)
    and remove the old schema branch, reader fallback and fixtures together.
 
@@ -116,7 +164,9 @@ cells. Finish with `pnpm docs:generate` and `pnpm verify`.
 External cycles use the [WRF Zarr adapter](../apps/batch/src/wrf-zarr/README.md)
 and [wrf-zarr-v3.schema.json](../packages/contracts/schemas/wrf-zarr-v3.schema.json).
 [forecast-dispatch.ts](../scripts/forecast-dispatch.ts) admits `wrf-zarr-v3`
-models for event dispatch.
+models for event dispatch. A domain on a new parent model also needs its
+`forcing_profile_id` in the `FORCING_PROFILE_TABLE` of
+[ready.ts](../apps/batch/src/wrf-zarr/ready.ts).
 
 After committing inputs, dispatch `upstream-cycle-ready` with `environment`,
 `model`, and UTC `cycle`:

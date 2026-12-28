@@ -15,7 +15,8 @@ Node without DOM or network.
 Open **Glide** on the [point card](../point/point-card.tsx) or **Glide leg**
 on a route turnpoint. Choose **Still air** or **Forecast**, then pin an
 arrival to inspect the track. From the point card, **Route** sends a reachable
-track to the planner. **Glide leg** offers **Back to route**.
+track to the planner. **Glide leg** offers **Back to route**. The header opens
+the [3D view](../snowglobe/README.md) and shares the glide.
 
 ## Calculation
 

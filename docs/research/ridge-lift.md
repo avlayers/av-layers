@@ -153,8 +153,8 @@ direction more than 10° from the sweep reads unknown.
   Overlapping wakes expire independently. A failed upwind tile leaves
   shelter unknown until it passes out of reach.
 - **Too strong:** 50 m wind at or above 36 km/h (the stars' strictest wind
-  hazard) or the model's 10 m gust at or above 44 km/h (the stars' gust
-  hazard).
+  caution) or the model's 10 m gust at or above 44 km/h (the stars' gust
+  hazard until v19 raised it to 50 km/h).
 - **Unknown:** missing wind, a stored terrain tile or map tile that failed to
   load, a steep face (owner decision 7), a missing gust where the wind alone
   is not already too strong, and unbuilt tiles beyond 70° (no ocean there

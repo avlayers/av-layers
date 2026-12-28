@@ -2,10 +2,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Map as MapLibre, TerrainSpecification } from 'maplibre-gl';
 import { TERRAIN_BACKDROP_ID, TERRAIN_RELIEF_ID, TERRAIN_SOURCE_ID } from './basemap';
+import { DEM_PACK_ZOOM } from './dem';
 import { drawnHeight, exitTerrain, installTerrainView, TERRAIN_EXAGGERATION } from './terrain-view';
 
 function mount(pitch = 48, prepare?: (signal: AbortSignal) => Promise<void>, offset?: () => [number, number] | undefined) {
-  const controller = new AbortController(), hint = vi.fn(), events = new Map<string, () => void>();
+  const controller = new AbortController(), hint = vi.fn(), events = new Map<string, (...args: unknown[]) => void>();
   const button = document.createElement('button'), pad = document.createElement('button');
   const getDrawnElevationForLngLat = vi.fn<() => number | undefined>(() => 0);
   const source = { type: 'raster-dem', encoding: 'terrarium', minzoom: 0, maxzoom: 15 };
@@ -13,13 +14,14 @@ function mount(pitch = 48, prepare?: (signal: AbortSignal) => Promise<void>, off
   let mesh: (typeof source & { loaded: typeof loaded }) | undefined;
   let terrain: TerrainSpecification | null = null, backdrop = false;
   const samplerPerTile = new Map<string, (() => number) | null>([['parent', () => 0]]);
+  const getCoverageIndex = vi.fn<() => { samplerPerTile: typeof samplerPerTile } | null>(() => ({ samplerPerTile }));
   const gl = { bindFramebuffer: vi.fn(), FRAMEBUFFER: 0x8d40 };
   const canvas = document.createElement('div');
   const map = {
     getCanvasContainer: () => canvas,
     getCanvas: () => ({ getContext: () => gl }),
-    on: (event: string, fn: () => void) => events.set(event, fn),
-    off: (event: string) => events.delete(event),
+    on: (event: string, fn: (...args: unknown[]) => void) => events.set(event, fn),
+    off: (event: string, fn?: (...args: unknown[]) => void) => { if (!fn || events.get(event) === fn) events.delete(event); },
     getSource: (id: string) => id === TERRAIN_SOURCE_ID ? { serialize: () => source } : mesh,
     addSource: vi.fn((_id: string, spec: typeof source) => { mesh = { ...spec, loaded }; }),
     removeSource: vi.fn(() => { mesh = undefined; }),
@@ -28,7 +30,7 @@ function mount(pitch = 48, prepare?: (signal: AbortSignal) => Promise<void>, off
     removeLayer: vi.fn(() => { backdrop = false; }),
     getPaintProperty: () => 'ramp',
     getTerrain: () => terrain, setTerrain: vi.fn((value: TerrainSpecification | null) => { terrain = value; }),
-    getCenter: () => ({ lng: 7, lat: 46 }), terrain: { getDrawnElevationForLngLat, getCoverageIndex: () => ({ samplerPerTile }) },
+    getCenter: () => ({ lng: 7, lat: 46 }), terrain: { getDrawnElevationForLngLat, getCoverageIndex },
     getZoom: () => 12.4, triggerRepaint: vi.fn(),
     getBounds: () => ({ getWest: () => -0.01, getEast: () => 0.01, getSouth: () => -0.02, getNorth: () => 0.02 }),
     getPitch: () => pitch, getMaxPitch: () => 60, getBearing: () => 31,
@@ -36,10 +38,13 @@ function mount(pitch = 48, prepare?: (signal: AbortSignal) => Promise<void>, off
   };
   const view = map as unknown as MapLibre;
   const flat = installTerrainView(view, button, pad, controller.signal, hint, vi.fn(), prepare, offset);
-  return { controller, loaded, samplerPerTile, gl, map, view, flat, hint, events, source, button, pad, getDrawnElevationForLngLat };
+  return { controller, loaded, samplerPerTile, getCoverageIndex, gl, map, view, flat, hint, events, source, button, pad, getDrawnElevationForLngLat };
 }
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  window.dispatchEvent(new Event('online'));
+});
 
 it('loads a separate mesh only on demand and respects genuine zero and drawn parent coverage', () => {
   const { map, gl, button, source, events, view, getDrawnElevationForLngLat } = mount(0);
@@ -182,7 +187,7 @@ it.each(['second press', 'movestart', 'webglcontextlost', 'timeout', 'abort'])('
   expect(button.getAttribute('aria-busy')).toBe('true');
   expect(map.getTerrain()?.exaggeration).toBe(0);
   events.get('render')!();
-  events.get('idle')!();
+  events.get('idle')!({ type: 'idle' });
   expect(map.easeTo).not.toHaveBeenCalled();
   if (reason === 'second press') button.click();
   else if (reason === 'abort') controller.abort();
@@ -289,4 +294,184 @@ it('lets a pin take the first press while loading and keeps it in 3D once raised
   pin.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
   expect(map.getTerrain()?.exaggeration).toBe(TERRAIN_EXAGGERATION);
   controller.abort();
+});
+
+const Z14_BOUNDS = () => ({ getWest: () => 29.4, getEast: () => 29.41, getSouth: () => -29.115, getNorth: () => -29.105 });
+
+it('clamps firstParent and mesh maxzoom to DEM_PACK_ZOOM when offline at z14 and raises 3D using z10', () => {
+  window.dispatchEvent(new Event('offline'));
+  const { map, source, events, button, controller, hint, samplerPerTile, getDrawnElevationForLngLat } = mount(0);
+  map.getZoom = () => 14.4;
+  map.getBounds = Z14_BOUNDS;
+  samplerPerTile.clear();
+  samplerPerTile.set('z10', null);
+  getDrawnElevationForLngLat.mockReturnValue(undefined);
+  button.click();
+  const mesh = map.getSource('terrain-mesh');
+  expect(mesh).toMatchObject({ minzoom: DEM_PACK_ZOOM, maxzoom: DEM_PACK_ZOOM });
+  events.get('render')!();
+  expect(mesh).toMatchObject({ ...source, maxzoom: DEM_PACK_ZOOM });
+  expect(map.triggerRepaint).toHaveBeenCalledOnce();
+  expect(map.easeTo).not.toHaveBeenCalled();
+  expect(hint).not.toHaveBeenCalled();
+  samplerPerTile.set('z10', () => 420);
+  getDrawnElevationForLngLat.mockReturnValue(420);
+  events.get('render')!();
+  expect(map.getTerrain()?.exaggeration).toBe(TERRAIN_EXAGGERATION);
+  expect(map.easeTo).toHaveBeenCalledOnce();
+  expect(button.hasAttribute('aria-busy')).toBe(false);
+  expect(hint).not.toHaveBeenCalled();
+  controller.abort();
+});
+
+it('caps terrain-mesh maxzoom to DEM_PACK_ZOOM offline at z14 when straddling a z10 tile boundary', () => {
+  window.dispatchEvent(new Event('offline'));
+  const { map, source, events, button, controller, hint } = mount(0);
+  map.getZoom = () => 14.4;
+  button.click();
+  expect(map.addSource).toHaveBeenCalledWith('terrain-mesh', { ...source, maxzoom: DEM_PACK_ZOOM });
+  expect(map.getSource('terrain-mesh')).toMatchObject({ ...source, maxzoom: DEM_PACK_ZOOM });
+  events.get('render')!();
+  expect(map.getTerrain()?.exaggeration).toBe(TERRAIN_EXAGGERATION);
+  expect(map.easeTo).toHaveBeenCalledOnce();
+  expect(hint).not.toHaveBeenCalled();
+  controller.abort();
+});
+
+it('yields in covered() without failing when online z12 tiles 404 and samplerPerTile is empty', () => {
+  const { map, source, events, button, controller, hint, samplerPerTile, getDrawnElevationForLngLat } = mount(0);
+  map.getZoom = () => 14.4;
+  map.getBounds = Z14_BOUNDS;
+  samplerPerTile.clear();
+  getDrawnElevationForLngLat.mockReturnValue(undefined);
+  button.click();
+  const mesh = map.getSource('terrain-mesh');
+  expect(mesh).toMatchObject({ minzoom: 12, maxzoom: 12 });
+  events.get('render')!();
+  expect(mesh).toMatchObject(source);
+  expect(map.triggerRepaint).toHaveBeenCalledOnce();
+  expect(hint).not.toHaveBeenCalled();
+  expect(map.getTerrain()?.exaggeration).toBe(0);
+  expect(button.getAttribute('aria-busy')).toBe('true');
+  events.get('render')!();
+  expect(hint).not.toHaveBeenCalled();
+  expect(map.getTerrain()?.exaggeration).toBe(0);
+  samplerPerTile.set('z10', () => 420);
+  getDrawnElevationForLngLat.mockReturnValue(420);
+  events.get('render')!();
+  expect(map.getTerrain()?.exaggeration).toBe(TERRAIN_EXAGGERATION);
+  expect(map.easeTo).toHaveBeenCalledOnce();
+  expect(hint).not.toHaveBeenCalled();
+  controller.abort();
+});
+
+it('yields on same-frame render then idle after covered() restores range and succeeds once z10 draws', () => {
+  const { map, source, events, button, controller, hint, samplerPerTile, getDrawnElevationForLngLat } = mount(0);
+  map.getZoom = () => 14.4;
+  map.getBounds = Z14_BOUNDS;
+  samplerPerTile.clear();
+  samplerPerTile.set('z13', null);
+  getDrawnElevationForLngLat.mockReturnValue(undefined);
+  button.click();
+  const mesh = map.getSource('terrain-mesh');
+  expect(mesh).toMatchObject({ minzoom: 12, maxzoom: 12 });
+  events.get('render')!();
+  events.get('idle')!({ type: 'idle' });
+  expect(mesh).toMatchObject(source);
+  expect(map.triggerRepaint).toHaveBeenCalledOnce();
+  expect(hint).not.toHaveBeenCalled();
+  expect(map.getTerrain()?.exaggeration).toBe(0);
+  expect(button.getAttribute('aria-busy')).toBe('true');
+  samplerPerTile.clear();
+  samplerPerTile.set('z10', () => 420);
+  getDrawnElevationForLngLat.mockReturnValue(420);
+  events.get('render')!();
+  expect(map.getTerrain()?.exaggeration).toBe(TERRAIN_EXAGGERATION);
+  expect(map.easeTo).toHaveBeenCalledOnce();
+  expect(hint).not.toHaveBeenCalled();
+  controller.abort();
+});
+
+it('clears the one-frame yield on the next render so a second idle fails immediately without waiting for timeout', () => {
+  vi.useFakeTimers();
+  const { map, source, events, button, hint, samplerPerTile, getDrawnElevationForLngLat } = mount(0);
+  map.getZoom = () => 14.4;
+  map.getBounds = Z14_BOUNDS;
+  samplerPerTile.clear();
+  samplerPerTile.set('z13', null);
+  getDrawnElevationForLngLat.mockReturnValue(undefined);
+  button.click();
+  const mesh = map.getSource('terrain-mesh');
+  events.get('render')!();
+  events.get('idle')!({ type: 'idle' });
+  expect(mesh).toMatchObject(source);
+  expect(hint).not.toHaveBeenCalled();
+  expect(button.getAttribute('aria-busy')).toBe('true');
+  events.get('render')!();
+  events.get('idle')!({ type: 'idle' });
+  expect(hint).toHaveBeenCalledExactlyOnceWith('3D unavailable');
+  expect(map.getTerrain()).toBeNull();
+  expect(map.removeSource).toHaveBeenCalledOnce();
+  expect(map.easeTo).not.toHaveBeenCalled();
+  expect(button.hasAttribute('aria-busy')).toBe(false);
+  expect(events.size).toBe(0);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('restores range on idle when getCoverageIndex() was null and succeeds on the next z10 frame', () => {
+  vi.useFakeTimers();
+  const { map, source, events, button, controller, hint, samplerPerTile, getCoverageIndex, getDrawnElevationForLngLat } = mount(0);
+  map.getZoom = () => 14.4;
+  map.getBounds = Z14_BOUNDS;
+  getCoverageIndex.mockReturnValue(null);
+  getDrawnElevationForLngLat.mockReturnValue(undefined);
+  button.click();
+  const mesh = map.getSource('terrain-mesh');
+  expect(mesh).toMatchObject({ minzoom: 12, maxzoom: 12 });
+  events.get('render')!();
+  expect(mesh).toMatchObject({ minzoom: 12, maxzoom: 12 });
+  expect(map.triggerRepaint).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(4000);
+  events.get('idle')!({ type: 'idle' });
+  expect(mesh).toMatchObject(source);
+  expect(map.triggerRepaint).toHaveBeenCalledOnce();
+  expect(hint).not.toHaveBeenCalled();
+  expect(map.getTerrain()?.exaggeration).toBe(0);
+  expect(button.getAttribute('aria-busy')).toBe('true');
+  samplerPerTile.clear();
+  samplerPerTile.set('z10', () => 420);
+  getCoverageIndex.mockReturnValue({ samplerPerTile });
+  getDrawnElevationForLngLat.mockReturnValue(420);
+  events.get('render')!();
+  expect(map.getTerrain()?.exaggeration).toBe(TERRAIN_EXAGGERATION);
+  expect(map.easeTo).toHaveBeenCalledOnce();
+  expect(hint).not.toHaveBeenCalled();
+  controller.abort();
+});
+
+it('tears down an uncovered offline area within the single 10 s timeout without re-arming or sticking aria-busy', () => {
+  vi.useFakeTimers();
+  window.dispatchEvent(new Event('offline'));
+  const { map, source, events, button, hint, getCoverageIndex, getDrawnElevationForLngLat } = mount(0);
+  map.getZoom = () => 14.4;
+  map.getBounds = Z14_BOUNDS;
+  getCoverageIndex.mockReturnValue(null);
+  getDrawnElevationForLngLat.mockReturnValue(undefined);
+  button.click();
+  const mesh = map.getSource('terrain-mesh');
+  expect(mesh).toMatchObject({ minzoom: DEM_PACK_ZOOM, maxzoom: DEM_PACK_ZOOM });
+  vi.advanceTimersByTime(6000);
+  events.get('idle')!({ type: 'idle' });
+  expect(mesh).toMatchObject({ ...source, maxzoom: DEM_PACK_ZOOM });
+  expect(hint).not.toHaveBeenCalled();
+  expect(button.getAttribute('aria-busy')).toBe('true');
+  vi.advanceTimersByTime(4000);
+  expect(hint).toHaveBeenCalledExactlyOnceWith('3D unavailable');
+  expect(map.getTerrain()).toBeNull();
+  expect(map.removeSource).toHaveBeenCalledOnce();
+  expect(map.easeTo).not.toHaveBeenCalled();
+  expect(button.hasAttribute('aria-busy')).toBe(false);
+  expect(button.getAttribute('aria-pressed')).toBe('false');
+  expect(events.size).toBe(0);
+  expect(vi.getTimerCount()).toBe(0);
 });

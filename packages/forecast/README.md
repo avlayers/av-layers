@@ -27,6 +27,11 @@ export function calculateLift(frame: NormalizedFrame, mask: CoverageMask) {
   sampling.
 - [`@av/forecast/intervals`](src/intervals.ts): `recoverTrailingWindow` for
   cumulative and run-averaged model fields.
+- [`@av/forecast/inputs`](src/inputs.ts): `NormalizedFrame` and its validation.
+- [`@av/forecast/direct-scalars`](src/direct-scalars.ts): auxiliary fields each
+  layer needs, checked against the source definitions.
+- [`@av/forecast/wind`](src/wind.ts): native wind columns, their encoding and
+  sampling.
 
 ## Frame derivation
 

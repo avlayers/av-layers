@@ -1,6 +1,8 @@
 import { LngLat, type Map, type RasterDEMTileSource } from 'maplibre-gl';
 import { worldY } from './mercator';
 import { TERRAIN_BACKDROP_ID, TERRAIN_RELIEF_ID, TERRAIN_SOURCE_ID } from './basemap';
+import { DEM_PACK_ZOOM } from './dem';
+import { online } from '../../platform/network';
 
 /** Display only. Forecast levels and Glide heights stay in physical metres. */
 export const TERRAIN_EXAGGERATION = 1.25;
@@ -12,9 +14,11 @@ const failures = new WeakMap<Map, () => void>();
 // MapLibre 6.16 covers a 512 px DEM at z−1 and samples its z−2 parent.
 // At 48° the far edge is 2.37 times farther from centre. Keep the usual
 // fallback order if a 2.5× footprint might cross a parent tile boundary.
+// Offline packs stop at DEM_PACK_ZOOM, so clamp there while offline.
 function firstParent(map: Map): number | undefined {
   if (map.getPitch()) return;
-  const z = Math.floor(map.getZoom()) - 2;
+  const raw = Math.floor(map.getZoom()) - 2;
+  const z = online.peek() ? raw : Math.min(raw, DEM_PACK_ZOOM);
   if (z <= 5) return;
   const n = 2 ** z, bounds = map.getBounds();
   const fits = (a: number, b: number) => {
@@ -101,9 +105,18 @@ export function installTerrainView(map: Map, button: HTMLButtonElement, pad: HTM
   let pending: AbortController | undefined;
   let preparing = false;
   let restoreRange: (() => void) | undefined;
+  let rangeRestored = false;
+  const unlockRange = () => {
+    restoreRange?.();
+    restoreRange = undefined;
+    rangeRestored = true;
+    map.triggerRepaint();
+  };
+  const onIdle = () => check(false);
   const finish = () => {
     pending = undefined;
     restoreRange = undefined;
+    rangeRestored = false;
     clearTimeout(timeout);
     map.getCanvasContainer().removeEventListener('pointerdown', cancel, true);
     map.off('movestart', cancel);
@@ -116,7 +129,7 @@ export function installTerrainView(map: Map, button: HTMLButtonElement, pad: HTM
     const request = pending, level = (active || north) && !signal.aborted;
     finish();
     paint(false);
-    map.off('idle', check);
+    map.off('idle', onIdle);
     map.off('moveend', arm);
     map.off('style.load', restored);
     map.off('webglcontextlost', lost);
@@ -139,9 +152,11 @@ export function installTerrainView(map: Map, button: HTMLButtonElement, pad: HTM
   // MapLibre destroys the style before reporting a lost context. Only the rebuilt style can drop the mesh.
   function lost() {
     recovering = true;
+    rangeRestored = false;
     pending?.abort();
     clearTimeout(timeout);
     map.off('render', covered);
+    map.off('idle', onIdle);
   }
   function restored() {
     recovering = false;
@@ -154,11 +169,12 @@ export function installTerrainView(map: Map, button: HTMLButtonElement, pad: HTM
   }
   function arm() {
     clearTimeout(timeout);
-    timeout = setTimeout(check, 10000);
+    timeout = setTimeout(() => check(true), 10000);
   }
   // Wait only for tiles in the view. A decoded parent counts. Idle or the deadline
   // can release a valid centre even if a peripheral tile never arrived.
   function covered() {
+    rangeRestored = false;
     const index = map.terrain?.getCoverageIndex();
     if (!index) return;
     // Restore all zooms even if this tile stalls. The next frame can load
@@ -166,17 +182,27 @@ export function installTerrainView(map: Map, button: HTMLButtonElement, pad: HTM
     if (restoreRange) {
       // Source metadata may arrive after a render already queued by the wind.
       if (!map.getSource<RasterDEMTileSource>(MESH)?.loaded()) return;
-      restoreRange();
-      restoreRange = undefined;
-      map.triggerRepaint();
+      unlockRange();
+      return;
     }
+    if (index.samplerPerTile.size === 0) return;
     for (const sampler of index.samplerPerTile.values()) if (!sampler) return;
     check();
   }
-  function check() {
+  function check(expired = false) {
     if (preparing || recovering || map.isMoving()) return;
+    if (map.terrain?.getDrawnElevationForLngLat(map.getCenter()) === undefined) {
+      if (!expired) {
+        if (restoreRange) { unlockRange(); return; }
+        if (rangeRestored) return;
+      }
+      restoreRange?.();
+      restoreRange = undefined;
+      failed();
+      return;
+    }
     restoreRange?.();
-    if (map.terrain?.getDrawnElevationForLngLat(map.getCenter()) === undefined) { failed(); return; }
+    restoreRange = undefined;
     clearTimeout(timeout);
     if (!pending) return;
     finish();
@@ -208,11 +234,12 @@ export function installTerrainView(map: Map, button: HTMLButtonElement, pad: HTM
     try {
       map.stop();
       const first = firstParent(map), { minzoom = 0, maxzoom } = source;
-      if (first !== undefined && maxzoom && first < maxzoom) {
+      const limit = maxzoom && !online.peek() ? Math.min(maxzoom, DEM_PACK_ZOOM) : maxzoom;
+      if (first !== undefined && maxzoom && limit && first < maxzoom) {
         map.addSource(MESH, { ...source, minzoom: first, maxzoom: first });
         const mesh = map.getSource<RasterDEMTileSource>(MESH)!;
-        restoreRange = () => { mesh.minzoom = minzoom; mesh.maxzoom = maxzoom; };
-      } else map.addSource(MESH, source);
+        restoreRange = () => { mesh.minzoom = minzoom; mesh.maxzoom = limit; };
+      } else map.addSource(MESH, limit !== maxzoom ? { ...source, maxzoom: limit } : source);
       // The level mesh can load while the previous flat Field is still on screen.
       preparing = !!prepare;
       map.setTerrain({ source: MESH, exaggeration: 0 });
@@ -223,7 +250,7 @@ export function installTerrainView(map: Map, button: HTMLButtonElement, pad: HTM
       map.addLayer({ id: TERRAIN_BACKDROP_ID, type: 'color-relief', source: MESH,
         paint: { 'color-relief-color': map.getPaintProperty(TERRAIN_RELIEF_ID, 'color-relief-color'), resampling: 'nearest' }
       }, TERRAIN_RELIEF_ID);
-      map.on('idle', check);
+      map.on('idle', onIdle);
       map.on('render', covered);
       if (!prepare) { arm(); return; }
       timeout = setTimeout(fail, 5000);

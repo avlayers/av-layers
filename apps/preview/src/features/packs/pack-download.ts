@@ -1,5 +1,4 @@
-import { frameChunkPath, frameLayoutPath, framePackPath, framePath, frameSpan, latestManifestPath, runPath, seriesPackPath, seriesPath } from '@av/contracts/paths';
-import { boundsOverlap, type GeographicBounds } from '@av/contracts/geometry';
+import { frameChunkPath, frameLayoutPath, framePackPath, framePath, latestManifestPath, runPath, seriesPackPath, seriesPath } from '@av/contracts/paths';
 import { projectClientManifest } from '@av/contracts/manifest-client';
 import { renderedFrames } from '@av/contracts/publication';
 import { parseFrameLayout, validFrameSpan, WIND_PACK_MAX_BYTES, type FrameLayout } from '@av/contracts/wind-data';
@@ -7,7 +6,7 @@ import { windSeriesLayoutSchema, type WindSeriesLayout } from '@av/contracts/win
 import { seriesMatchesFrames, seriesRequest, seriesWindows, type SeriesRun } from '@av/client/series';
 import { selectHostFrame } from '@av/client';
 import { latestPointer, rollbackDecisions, type Rollback } from '@av/client/rollback';
-import { packSpans, packTiles, type PackSpan } from '@av/client/pack-plan';
+import { batchFrameSpans, PACK_SPANS, packModels, packSpan, packSpans, packTiles, spanBytes, type CatalogEntry, type PackSpan } from '@av/client/pack-plan';
 import { retryDelayMs, waitForRetry } from '@av/client/retry';
 import { pool } from './pack-pool';
 import { downloadPoints } from './pack-points';
@@ -21,8 +20,6 @@ import { airspaceIndexUrl, packAssets, packAssetUrls, terrainUrls, vectorMaxZoom
 import { DEVICE_HEADER, PACK_CHANNEL } from '../../platform/discovery';
 import { ASSET_CACHE, assetKey, buildCache, buildMissing, discard, fromApi, keptUntil, packAssetsCurrent, packBasemap, PackQuotaError, quota, pointKey, readPacks, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, trimPacks, withdrawn, writeFrame, type Pack, type PackBuild, type PackBuildMissing, type PackStore } from './pack-store';
 
-/** Models a pack holds: the finest few that reach the area, and a global one behind them. */
-const PACK_MODELS = 3;
 /**
  * Parallel requests to the API, beside the map's own: as many as the connection turns into throughput. It starts where
  * production answers a fresh download three times as fast as at six, and a connection that slows narrows it to six
@@ -30,8 +27,6 @@ const PACK_MODELS = 3;
  */
 /** The planner's data takes few lanes beside the forecast's, which matter more. OpenFreeMap's terms allow an offline download four requests at a time (https://openfreemap.org/tos/). */
 const API_LANES = { min: 6, start: 12, max: 16 }, EXTRA_LANES = 3, ASSET_LANES = 4, ASSET_TRIES = 3;
-
-export interface CatalogEntry extends Rollback { readonly available: boolean; readonly nominalDxMeters?: number; readonly bounds?: GeographicBounds }
 
 interface PackProgress { readonly done: number; readonly total: number }
 
@@ -45,16 +40,6 @@ export interface PackDownloadDeps {
   readonly now?: () => number;
   /** First retry backoff, `BUSY_MS` by default. */
   readonly busyMs?: number;
-}
-
-const isGlobal = (bounds: GeographicBounds | undefined): boolean => !bounds || bounds[2] - bounds[0] >= 359;
-
-/** The models a pack of `bounds` holds, finest first: the `PACK_MODELS` finest that reach it, and the finest global model when none of those is global. */
-export function packModels(catalog: readonly CatalogEntry[], bounds: GeographicBounds): CatalogEntry[] {
-  const reach = catalog.filter(entry => entry.available && entry.latestBuildId && (isGlobal(entry.bounds) || boundsOverlap(entry.bounds, bounds)))
-    .sort((a, b) => (a.nominalDxMeters ?? Infinity) - (b.nominalDxMeters ?? Infinity));
-  const picked = reach.slice(0, PACK_MODELS), fallback = reach.find(entry => isGlobal(entry.bounds));
-  return fallback && !picked.includes(fallback) ? [...picked, fallback] : picked;
 }
 
 /** A map host's refusal of a file, which asking again will not change. */
@@ -244,12 +229,6 @@ async function packBytes(response: Response, expected: number): Promise<Uint8Arr
   return bytes;
 }
 
-const spanBytes = (span: PackSpan): number => (span.last - span.first + 1) * span.bytes;
-/**
- * What one frame-pack request asks for: spans under the API's `WIND_PACK_MAX_SPANS`, bytes at half its `WIND_PACK_MAX_BYTES`
- * (the API holds each response several times over, and every lane asks at once), and a query its 2,048-character limit takes.
- */
-const PACK_SPANS = 24, PACK_BYTES = WIND_PACK_MAX_BYTES / 2, PACK_QUERY = 1_800;
 /**
  * What one request to the series copy asks for: all the API allows. Its time is the storage read's wait, not its length:
  * production sent the same fresh chunks 1.7 times as fast two fine cells a request as one (docs/preview-performance.md).
@@ -297,7 +276,6 @@ async function ask(deps: ApiDeps, url: string, signal: AbortSignal): Promise<Res
     await pause(deps, 4 ** (attempt - 1), signal, response.headers.get('retry-after'));
   }
 }
-const packSpan = ({ kind, first, last }: PackSpan) => frameSpan(kind, first, last);
 
 /** Stores every document and chunk of `plan` not yet stored, returning any unresolved required chunk or route-block keys. */
 async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: AbortSignal, step: () => void): Promise<PackBuildMissing | undefined> {
@@ -334,31 +312,24 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
   let packed = true;
   /** The requests that store `spans` of `frame`: one reads several spans together, up to the API's limits. */
   type Part = PackSpan & { steps?: number };
-  const packs = (frame: string, spans: readonly Part[]): typeof work => {
-    const items: typeof work = [];
-    for (let from = 0; from < spans.length;) {
-      let to = from, bytes = 0, query = 0;
-      while (to < spans.length && to - from < PACK_SPANS && (bytes += spanBytes(spans[to]!)) <= PACK_BYTES && (query += packSpan(spans[to]!).length + 1) <= PACK_QUERY) to++;
-      const batch = spans.slice(from, Math.max(to, from + 1));
-      from += batch.length;
-      items.push({ steps: batch.reduce((sum, span) => sum + (span.steps ?? 1), 0), run: async lane => {
-        if (packed && batch.length > 1) {
-          const response = await ask(deps, framePackPath(framePath(plan.root, frame), batch.map(packSpan)), lane);
-          if (response.ok) {
-            const all = await packBytes(response, batch.reduce((sum, span) => sum + spanBytes(span), 0));
-            let offset = 0;
-            await commit(frame, batch.map(span => ({ kind: span.kind, first: span.first, span: all.subarray(offset, offset += spanBytes(span)), tileBytes: span.bytes })));
-            return;
-          }
-          if (response.status !== 404 && response.status !== 400) throw new Error(`${response.status} ${response.url}`);
-          // `not-found` is the route itself; any other refusal is this frame's, which lacks a chunk.
-          if (await response.json().then((problem: { title?: unknown }) => problem.title === 'not-found', () => false)) packed = false;
+  const packs = (frame: string, spans: readonly Part[]): typeof work => batchFrameSpans(spans).map(batch => ({
+    steps: batch.reduce((sum, span) => sum + (span.steps ?? 1), 0),
+    run: async lane => {
+      if (packed && batch.length > 1) {
+        const response = await ask(deps, framePackPath(framePath(plan.root, frame), batch.map(packSpan)), lane);
+        if (response.ok) {
+          const all = await packBytes(response, batch.reduce((sum, span) => sum + spanBytes(span), 0));
+          let offset = 0;
+          await commit(frame, batch.map(span => ({ kind: span.kind, first: span.first, span: all.subarray(offset, offset += spanBytes(span)), tileBytes: span.bytes })));
+          return;
         }
-        for (const span of batch) await single(frame, span, lane);
-      } });
+        if (response.status !== 404 && response.status !== 400) throw new Error(`${response.status} ${response.url}`);
+        // `not-found` is the route itself; any other refusal is this frame's, which lacks a chunk.
+        if (await response.json().then((problem: { title?: unknown }) => problem.title === 'not-found', () => false)) packed = false;
+      }
+      for (const span of batch) await single(frame, span, lane);
     }
-    return items;
-  };
+  }));
   const lacks = (frame: string, kind: string, tile: number): boolean => !held.has(tileKey(frame, kind, tile));
   const needsTiles = plan.frames.some(frame => plan.spans.some(span => { for (let tile = span.first; tile <= span.last; tile++) if (lacks(frame, span.kind, tile)) return true; return false; }));
   if (!needsTiles) {

@@ -16,7 +16,7 @@ messages so the API and browser validate with one schema set.
 ## Entry points
 
 - [`@av/contracts/airspace`](src/airspace.ts) defines the published tile keys, properties and altitude bounds.
-- [`@av/contracts/paths`](src/paths.ts) builds model, run, frame and history URLs
+- [`@av/contracts/paths`](src/paths.ts) builds model, run, frame, series and history URLs
   relative to the API origin.
 - [`@av/contracts/publication`](src/publication.ts): v5 manifests, pointers,
   point samples, and v2 provenance indexes.
@@ -46,6 +46,9 @@ Browser clients consume these contracts through
 - [wind-data.ts](src/wind-data.ts) and [wind-series.ts](src/wind-series.ts)
   cover binary map data and multi-hour downloads. The API and point client
   use the same fine terrain sample from verified map tiles in `wind-data.ts`.
+- [launch-file.ts](src/launch-file.ts), [history.ts](src/history.ts) and
+  [xc-file.ts](src/xc-file.ts): launch files, their kept history and XC reach
+  tiles. [xc-route.ts](src/xc-route.ts) types route suggestions.
 - [route-pack.ts](src/route-pack.ts) serves route previews.
   [route-weather.ts](src/route-weather.ts) groups the weather inputs for route searches.
 
@@ -57,6 +60,8 @@ Browser clients consume these contracts through
   hours, map end, minimum horizon, and shard counts; validate the registry.
 - [layers.ts](src/layers.ts) & [methods.ts](src/methods.ts): ordered layer IDs,
   descriptors, palettes, and calculation method definitions.
+- [field-definitions.ts](src/field-definitions.ts): each model's source and
+  meaning for rain, CAPE, cloud cover and visibility.
 
 After editing configuration, run `pnpm docs:generate`. See
 [extensions](../../docs/extensions.md) to add a model or layer.

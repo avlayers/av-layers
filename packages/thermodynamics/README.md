@@ -20,7 +20,8 @@ return `NaN`.
 
 - [`@av/thermodynamics`](src/index.ts): moisture conversions, Bolton LCL
   (`boltonLclHeightMetersAgl`), `geometricWFromOmegaMps` (Pa/s to upward m/s via
-  dry density), and bulk Richardson depth.
+  hydrostatic density, moist when given specific humidity) and its inverse
+  `omegaFromGeometricWPaS`, and bulk Richardson depth.
 - [`@av/thermodynamics/constants`](src/constants.ts): physical constants shared
   by the solver and method descriptors.
 
