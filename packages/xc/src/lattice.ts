@@ -1019,9 +1019,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
           const convPrecip = precip.storm >= 1
             || (precip.max !== null && precip.max >= STAR_RATING_PARAMETERS.rainHazardMmPerHour)
             || (precip.max !== null && precip.max >= STAR_RATING_PARAMETERS.stormMoistRainMmPerHour
-              && (cape === null || !isKnown(cape.st) || (cape.max ?? 0) >= 180))
-            || (precip.max !== null && precip.max >= STAR_RATING_PARAMETERS.showersRainMmPerHour
-              && (starSt === STATUS_NO_LIFT || star.haz15 >= 1));
+              && (cape === null || !isKnown(cape.st) || (cape.max ?? 0) >= 180 || starSt === STATUS_NO_LIFT || star.haz15 >= 1));
 
           if (cLiftSt === STATUS_OUTSIDE) {
             const fringeHaz = starSt === STATUS_NO_LIFT || star.haz15 >= 1 || precip.storm >= 1
@@ -1091,7 +1089,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
           ) {
             severeUnavailable[fc] = 1;
           }
-          if (met.hazard || lowCloudHaz) hazard[fc] = 1;
+          if (met.hazard || lowCloudHaz || severeWind) hazard[fc] = 1;
           else if (met.unavailable) unavailable[fc] = 1;
           if (Number.isFinite(met.ceilingM)) ceilingM[fc] = met.ceilingM;
           climbMps[fc] = met.climbMps;

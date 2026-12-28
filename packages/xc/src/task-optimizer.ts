@@ -98,7 +98,8 @@ export function suggestXcRoutes(
   const trim = dayFrames.length >= 6 ? Math.floor(dayFrames.length * 0.2) : 0;
   const coreDay = new Set(dayFrames.slice(trim, dayFrames.length - trim));
   const diagnose = (framesIn: readonly number[], focus?: readonly number[]): UnflyableReason => {
-    const coreIn = framesIn.filter(f => coreDay.has(f)), core = coreIn.length ? coreIn : framesIn;
+    const coreIn = framesIn.filter(f => coreDay.has(f));
+    const core = coreIn.length * 2 >= framesIn.length ? coreIn : framesIn;
     const coreSet = new Set(core);
     let oHaz = 0, oUnav = 0, cHaz = 0, cUnav = 0, liftHaz = 0;
     for (const f of framesIn) {
@@ -114,7 +115,12 @@ export function suggestXcRoutes(
     }
     if (oHaz > 0 && oHaz + oUnav === framesIn.length) return 'hazard';
     if (oUnav === framesIn.length) return 'unavailable';
-    const ringFrames = focus?.length ? focus : core;
+    const hasFocus = Boolean(focus?.length);
+    if (hasFocus) {
+      if (focus!.every(f => f + 1 < F && hardHaz((f + 1) * cells + oCell))) return 'hazard';
+      if (focus!.every(f => f + 1 < F && unavailable[(f + 1) * cells + oCell] === 1)) return 'unavailable';
+    }
+    const ringFrames = hasFocus ? focus! : core;
     const r0 = (oCell / C) | 0, c0 = oCell - r0 * C;
     let ring = 0, rHaz = 0, rUnav = 0;
     for (let dr = -2; dr <= 2; dr++) {
@@ -126,14 +132,15 @@ export function suggestXcRoutes(
         if (nc < 0 || nc >= C) continue;
         const idx = nr * C + nc;
         ring++;
-        if (ringFrames.every(f => hardHaz(f * cells + idx))) rHaz++;
-        else if (ringFrames.every(f => unavailable[f * cells + idx] === 1)) rUnav++;
+        if (ringFrames.every(f => hardHaz(f * cells + idx) || (hasFocus && f + 1 < F && hardHaz((f + 1) * cells + idx)))) rHaz++;
+        else if (ringFrames.every(f => unavailable[f * cells + idx] === 1 || (hasFocus && f + 1 < F && unavailable[(f + 1) * cells + idx] === 1))) rUnav++;
       }
     }
     if (ring > 0 && rHaz >= Math.ceil(ring * 0.6)) return 'hazard';
     if (ring > 0 && rUnav >= Math.ceil(ring * 0.6)) return 'unavailable';
-    if (liftHaz > 0 || (cHaz > 0 && (cHaz + cUnav) * 2 >= core.length)) return 'hazard';
-    if (cUnav * 2 >= core.length) return 'unavailable';
+    const coreShare = (n: number) => (n >= 2 && n * 3 >= core.length) || n * 2 >= core.length;
+    if (liftHaz > 0 || (cHaz > 0 && coreShare(cHaz + cUnav))) return 'hazard';
+    if (coreShare(cUnav)) return 'unavailable';
     return 'no-lift';
   };
 

@@ -99,9 +99,21 @@ export function buildCandidateGraph(
   const seen = new Set<number>([origLoc.cell]);
   for (const item of picked) seen.add(item.fy * C + item.fx);
 
-  if (Math.max(dxM, dyM) >= 12_000 && picked.length < 76) {
+  if (Math.max(dxM, dyM) >= 12_000 && picked.length > 0 && picked.length < 76) {
     const wrap = lattice.wrapLongitude;
     const colOf = (c: number) => wrap ? ((c % C) + C) % C : Math.max(0, Math.min(C - 1, c));
+    const safeAdj = (adj: number, refCell: number): boolean => {
+      if (adj === refCell) return true;
+      if (!covered[adj] || !land[adj]) return false;
+      for (let k = 0; k < daylightFrames.length; k++) {
+        const off = daylightFrames[k]! * cells, rfc = off + refCell;
+        if (!(hazard[rfc] && !windOnlyHazard?.[rfc]) && !unavailable[rfc] && climbMps[rfc]! > 0.12 && ceilingM[rfc]! > crestM[refCell]! + 150) {
+          const afc = off + adj;
+          if ((hazard[afc] && !windOnlyHazard?.[afc]) || unavailable[afc]) return false;
+        }
+      }
+      return true;
+    };
     const sub: CandidateVertex[] = [];
     for (let ring = 0; ring < nRings; ring++) {
       const rLo = ring === 0 ? 0.04 : RING_EDGES[ring - 1]!, rHi = RING_EDGES[ring]!;
@@ -119,7 +131,7 @@ export function buildCandidateGraph(
         const dfy = loc.fy - endRow;
         const adjCol = Math.abs(dfx) > 0.15 ? colOf(endCol + Math.sign(dfx)) : endCol;
         const adjRow = Math.abs(dfy) > 0.15 ? Math.max(0, Math.min(R - 1, endRow + Math.sign(dfy))) : endRow;
-        if (!land[endRow * C + adjCol] || !land[adjRow * C + endCol] || !land[adjRow * C + adjCol]) continue;
+        if (!safeAdj(endRow * C + adjCol, endCell) || !safeAdj(adjRow * C + endCol, endCell) || !safeAdj(adjRow * C + adjCol, endCell)) continue;
         const en = airspace ? cellEnergy(endCell, airspace.maxAltitudeM(dest.lat, dest.lon, crestM[endCell]!)) : energyField[endCell]!;
         if (en <= 0.15) continue;
         const tp: XcTurnpoint = { lat: round5(dest.lat), lon: round5(lonNear(dest.lon, 0)), groundM: Math.round(groundM[endCell]!) };

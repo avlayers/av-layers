@@ -1149,14 +1149,14 @@ describe('@av/xc space-time solver & task optimizer', () => {
                   if (fd.layer === 'wind-gust-10m' && x === 6 && y === 2) { val = 15.3; }
                 }
                 if (scenario === 'cold-pool-shower') {
-                  // Cell (2,2): 0.6 mm/h rain + star hazard + low CAPE (50 J/kg) -> cold-pool shower dilates to (3,2)
-                  if (fd.layer === 'precip-rate' && x === 2 && y === 2) { val = 0.6; }
+                  // Cell (2,2): 0.2 mm/h moist-top shower + star hazard + low CAPE (50 J/kg) -> convPrecip dilates to (3,2)
+                  if (fd.layer === 'precip-rate' && x === 2 && y === 2) { val = 0.2; }
                   if (fd.layer === 'star-rating' && x === 2 && y === 2) { fl = STATUS_NO_LIFT; }
                   if (fd.layer === 'cape-jkg' && x === 2 && y === 2) { val = 50; }
                   if (fd.layer === 'wind-gust-10m' && x === 3 && y === 2) { val = 15.3; }
                 }
                 if (scenario === 'severe-bl-wind') {
-                  if (fd.layer === 'star-rating' && x === 2 && y === 2) { fl = STATUS_NO_LIFT; }
+                  // No star hazard: pure >= 60 km/h BL wind must still set hazard=1, severeHazard=XC_SEVERE_ROUTE, windOnlyHazard=0
                 }
                 dv.setUint16(i * 3, Math.round(val * fd.scale) + fd.offset, true);
                 dv.setUint8(i * 3 + 2, fl);
@@ -1272,6 +1272,29 @@ describe('@av/xc space-time solver & task optimizer', () => {
       }
     }
 
+    // Isolated coarse cell surrounded by thunderstorm/unavailable walls must NOT fabricate sub-cell triangles
+    const eyeHaz = new Uint8Array(F * cells).fill(1);
+    const eyeClimb = new Float32Array(F * cells);
+    for (let f = 4; f <= 10; f++) {
+      eyeHaz[f * cells + oCell] = 0;
+      eyeClimb[f * cells + oCell] = 2.4;
+    }
+    const eyeRes = suggestXcRoutes({ ...coarseLat, climbMps: eyeClimb, hazard: eyeHaz }, { lat: -44.85, lon: 168.75, groundM: 1700 });
+    expect(eyeRes.routes).toHaveLength(0);
+    expect(eyeRes.summary.unflyableReason).toBe('hazard');
+
+    // Adjacent storm wall on a 2-cell coarse corridor must block sub-cell turnpoints near the storm boundary
+    const stormWest = new Uint8Array(F * cells);
+    for (let f = 0; f < F; f++) for (let r = 0; r < rows; r++) for (let c = 0; c < 3; c++) stormWest[f * cells + r * cols + c] = 1;
+    const stormWallRes = suggestXcRoutes({ ...coarseLat, hazard: stormWest }, { lat: -44.85, lon: 168.75, groundM: 1700 }, { polar: 'pg-sport' });
+    expect(stormWallRes.routes.length).toBeGreaterThan(0);
+    for (const r of stormWallRes.routes) {
+      for (const tp of r.turnpoints) {
+        const loc = locateLatticePoint(coarseLat, tp.lat, tp.lon);
+        expect(loc.fx).toBeGreaterThanOrEqual(3 - 0.16);
+      }
+    }
+
     // Morning hazard (f0 only) with hazard-free midday that lacks sufficient ceiling must diagnose `'no-lift'`, not `'hazard'`
     const weakCeil = ceilingM.slice().fill(1800);
     const morningHaz = new Uint8Array(F * cells);
@@ -1280,20 +1303,39 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(noLiftRes.routes).toHaveLength(0);
     expect(noLiftRes.summary.unflyableReason).toBe('no-lift');
 
-    // Midday 6 h storm (f4..f9 on 15 h summer day) with zero climb must diagnose `'hazard'`, not `'no-lift'`
+    // Midday 4 h storm (f5..f8 on 15 h summer day) with zero climb must diagnose `'hazard'`, not `'no-lift'`
     const zeroClimb = new Float32Array(F * cells);
     const middayStorm = new Uint8Array(F * cells);
-    for (let f = 4; f <= 9; f++) middayStorm[f * cells + oCell] = 1;
+    for (let f = 5; f <= 8; f++) middayStorm[f * cells + oCell] = 1;
     const stormRes = suggestXcRoutes({ ...coarseLat, climbMps: zeroClimb, hazard: middayStorm }, { lat: -44.85, lon: 168.75, groundM: 1700 });
     expect(stormRes.routes).toHaveLength(0);
     expect(stormRes.summary.unflyableReason).toBe('hazard');
 
-    // Midday 6 h data outage (f4..f9 on 15 h summer day) must diagnose `'unavailable'`, not `'no-lift'`
+    // Midday 4 h data outage (f5..f8 on 15 h summer day) must diagnose `'unavailable'`, not `'no-lift'`
     const middayUnav = new Uint8Array(F * cells);
-    for (let f = 4; f <= 9; f++) middayUnav[f * cells + oCell] = 1;
+    for (let f = 5; f <= 8; f++) middayUnav[f * cells + oCell] = 1;
     const unavRes = suggestXcRoutes({ ...coarseLat, climbMps: zeroClimb, unavailable: middayUnav }, { lat: -44.85, lon: 168.75, groundM: 1700 });
     expect(unavRes.routes).toHaveLength(0);
     expect(unavRes.summary.unflyableReason).toBe('unavailable');
+
+    // Trailing-interval thunderstorm arriving 1 h after the sole valid launch hour must diagnose `'hazard'`, not `'no-lift'`
+    const singleLaunchClimb = new Float32Array(F * cells);
+    singleLaunchClimb[5 * cells + oCell] = 2.4;
+    singleLaunchClimb[5 * cells + eCell] = 2.6;
+    const trailStorm = new Uint8Array(F * cells);
+    for (let f = 6; f <= 7; f++) for (let i = 0; i < cells; i++) trailStorm[f * cells + i] = 1;
+    const trailRes = suggestXcRoutes({ ...coarseLat, climbMps: singleLaunchClimb, hazard: trailStorm }, { lat: -44.85, lon: 168.75, groundM: 1700 });
+    expect(trailRes.routes).toHaveLength(0);
+    expect(trailRes.summary.unflyableReason).toBe('hazard');
+
+    // Late `preferredStartMs` (`f11..f14`) with 3/4 trailing hours stormy must not collapse `core` to `f11` and return `'no-lift'`
+    const lateStorm = new Uint8Array(F * cells);
+    for (let f = 12; f <= 14; f++) lateStorm[f * cells + oCell] = 1;
+    const lateRes = suggestXcRoutes({ ...coarseLat, climbMps: zeroClimb, hazard: lateStorm }, { lat: -44.85, lon: 168.75, groundM: 1700 }, {
+      preferredStartMs: frames[11]!.validMs
+    });
+    expect(lateRes.routes).toHaveLength(0);
+    expect(lateRes.summary.unflyableReason).toBe('hazard');
 
     // Launch airspace ceiling between `lGnd + 200` and `reqAlt` (`lGnd + 350`) must diagnose `'hazard'`
     const lowAirRes = suggestXcRoutes({ ...coarseLat, airspace: { maxAltitudeM: () => 1950 } }, { lat: -44.85, lon: 168.75, groundM: 1700 });
