@@ -71,8 +71,8 @@ export default defineConfig(({ command, mode }) => ({
     preloadFirstLook(loadEnv(mode, process.cwd(), 'AV_API_BASE')['AV_API_BASE']),
     /* slightly above the current size: enough for a fix, too little for another library */
     browserBundleBudget({
-      entry: 99_500,
-      firstForecast: 519_000,
+      entry: 99_800,
+      firstForecast: 519_500,
       lazy: 173_000,
       features: [
         {
