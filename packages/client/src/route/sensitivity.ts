@@ -74,12 +74,11 @@ export function evaluateSensitivity(
     const { shown, least, blocked } = flightVerdict(profile, { ...flight, ...checks, parent }, speedMps, speedMode);
     const arrivalMs = blocked ? Infinity : startMs + flightMs(profile.cumulative, length, speedMps, flight.legSpeedMps, flight.speedSpans, profile.launchDwellMs);
     const maxStep = Math.max(HOUR_MS, ...flight.samples.map(s => frames.find(f => f.id === s.frame)?.stepMs ?? 0));
-    const atM = focusAtM(profile, flight.samples, values, hazardSpans, shown, least, flight.blockedAtM, flight.legSpeedMps, parent);
-    const eta = atM === null ? null
-      : atM === flight.blockedAtM ? flight.blockedMs
-      : etaAt(flight.samples, atM, flight.speedSpans, startMs, flight.blockedAtM, profile.launchDwellMs);
+    const focus = focusTarget(profile, flight.samples, values, hazardSpans, shown, least, flight.blockedAtM, flight.legSpeedMps, parent);
+    const atM = focus.atM;
     const span = shown.kind === 'hazard' && hazardSpans.find(h => h.startM === atM && h.hazard === shown.factor);
-    const focusFrame = eta === null ? null : span ? span.startFrame ?? null : nearestFrame(frames, eta);
+    const eta = atM === null || focus.blocked ? null : etaAt(flight.samples, atM, flight.speedSpans, startMs, flight.blockedAtM, profile.launchDwellMs);
+    const focusFrame = focus.blocked ? flight.blockedFrame : eta === null ? null : span ? span.startFrame ?? null : nearestFrame(frames, eta);
     const limitingLeg = shown.kind === 'headwind' || shown.kind === 'crosswind'
       ? shown.leg
       : atM === null ? null : pointAlong(profile.points, profile.cumulative, atM).leg;
@@ -91,7 +90,7 @@ export function evaluateSensitivity(
   });
 }
 
-function focusAtM(
+function focusTarget(
   profile: FlownRoute,
   samples: readonly { readonly atM: number; readonly etaMs: number }[],
   values: readonly (RouteSampleValues | null)[],
@@ -101,26 +100,28 @@ function focusAtM(
   blockedAtM: number | null,
   legSpeedMps: readonly (number | null)[],
   parent?: readonly (ParentReading | undefined)[]
-): number | null {
+): { readonly atM: number | null; readonly blocked?: boolean } {
   if (shown.kind === 'headwind' || shown.kind === 'crosswind') {
     const a = profile.cumulative[shown.leg] ?? 0, b = profile.cumulative[shown.leg + 1] ?? a;
-    return blockedAtM != null && blockedAtM >= a && blockedAtM <= b ? blockedAtM : (a + b) / 2;
+    if (blockedAtM != null && blockedAtM >= a && blockedAtM <= b) return { atM: blockedAtM, blocked: true };
+    if (legSpeedMps[shown.leg] === null) return { atM: a, blocked: true };
+    return { atM: (a + b) / 2 };
   }
   if (shown.kind === 'hazard') {
     const matchSpan = hazardSpans.find(h => h.hazard === shown.factor)?.startM;
     const matchSample = samples.find((s, i) => Number.isFinite(s.etaMs) && values[i]?.hazard === shown.factor)?.atM;
-    if (matchSpan !== undefined || matchSample !== undefined) return Math.min(matchSpan ?? Infinity, matchSample ?? Infinity);
+    if (matchSpan !== undefined || matchSample !== undefined) return { atM: Math.min(matchSpan ?? Infinity, matchSample ?? Infinity) };
   }
   if (shown.kind === 'parent-hazard' && parent?.length) {
     const match = samples.find((s, i) => Number.isFinite(s.etaMs) && parentHazard(parent[i]) === shown.factor);
-    if (match) return match.atM;
+    if (match) return { atM: match.atM };
   }
-  if (blockedAtM != null) return blockedAtM;
+  if (blockedAtM != null) return { atM: blockedAtM, blocked: true };
   const blockedLeg = legSpeedMps.indexOf(null);
-  if (blockedLeg >= 0) return profile.cumulative[blockedLeg] ?? 0;
+  if (blockedLeg >= 0) return { atM: profile.cumulative[blockedLeg] ?? 0, blocked: true };
   if (shown.kind === 'nolift') {
     const hit = samples.find((s, i) => Number.isFinite(s.etaMs) && (values[i]?.noLift || values[i]?.night));
-    if (hit) return hit.atM;
+    if (hit) return { atM: hit.atM };
   }
-  return least?.atM ?? null;
+  return { atM: least?.atM ?? null };
 }

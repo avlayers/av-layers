@@ -265,7 +265,7 @@ interface CausalRouteResult {
   readonly legSpeedMps: (number | null)[];
   readonly speedSpans: SpeedSpan[];
   readonly blockedAtM: number | null;
-  readonly blockedMs: number | null;
+  readonly blockedFrame: string | null;
   readonly samples: RouteSample[];
   readonly values: (RouteSampleValues | null)[];
   readonly unreached: (RouteSampleValues | null)[];
@@ -309,7 +309,7 @@ function createCausalState(
     values: stillSamples.map((): RouteSampleValues | null => null),
     speedSpans, pushSpan,
     x: 0, elapsedMs: Math.max(0, plan.launchDwellMs ?? 0), nextSample: 1, unforecastM: 0,
-    blocked: false, blockedX: Infinity, blockedMs: Infinity, blockedLeg: -1,
+    blocked: false, blockedX: Infinity, blockedMs: Infinity, blockedFrame: null as string | null, blockedLeg: -1,
     maxSteps: (segments.length + intervals.length + 2) * 4, steps: 0
   };
 }
@@ -321,6 +321,7 @@ function stepCausal(
   plan: { readonly startMs: number; readonly speedMps: number; readonly legSpeedsMps?: readonly number[] },
   seg: SpatialSegment,
   wind: ReturnType<typeof windOnCourse>,
+  frame: string | null,
   endMs: number
 ): { readonly blocked: true } | { readonly blocked: false; readonly v: number; readonly x1: number; readonly nextElapsedMs: number } {
   const t = plan.startMs + state.elapsedMs, stat = state.legStats[seg.leg]!;
@@ -330,7 +331,7 @@ function stepCausal(
     : state.groundMode ? plan.speedMps : wind ? groundSpeedMps(plan.speedMps, wind.along, wind.cross) : plan.speedMps;
   if (v === null) {
     addWind(stat, wind!, state.x, seg.endM, Math.max(1, seg.endM - state.x));
-    state.blocked = true; state.blockedX = state.x; state.blockedMs = t; state.blockedLeg = seg.leg;
+    state.blocked = true; state.blockedX = state.x; state.blockedMs = t; state.blockedFrame = frame; state.blockedLeg = seg.leg;
     state.pushSpan(state.x, state.cumulative[seg.leg + 1]!, null);
     for (let k = seg.leg + 1; k < state.courses.length; k++) state.pushSpan(state.cumulative[k]!, state.cumulative[k + 1]!, null);
     return { blocked: true };
@@ -359,12 +360,12 @@ function finishCausal(state: CausalState, speedMps: number, unreached: (RouteSam
   });
   return {
     legs, legSpeedMps, speedSpans: state.speedSpans, blockedAtM: state.blocked && !wholeLegBlocked ? state.blockedX : null,
-    blockedMs: state.blocked ? state.blockedMs : null,
+    blockedFrame: state.blocked ? state.blockedFrame : null,
     samples: state.samples, values: state.values, unreached, unforecastM: state.unforecastM
   };
 }
 
-const EMPTY_CAUSAL: CausalRouteResult = { unforecastM: 0, legs: [], legSpeedMps: [], speedSpans: [], blockedAtM: null, blockedMs: null, samples: [], values: [], unreached: [] };
+const EMPTY_CAUSAL: CausalRouteResult = { unforecastM: 0, legs: [], legSpeedMps: [], speedSpans: [], blockedAtM: null, blockedFrame: null, samples: [], values: [], unreached: [] };
 
 type CausalQuery = readonly [index: number, frame: string | null, etaMs: number];
 
@@ -380,7 +381,7 @@ function* marchCausal(
     if (state.x < seg.startM - CAUSAL_EPS) state.x = seg.startM;
     while (state.x < seg.endM - CAUSAL_EPS && state.steps++ < state.maxSteps) {
       const t = plan.startMs + state.elapsedMs, { frame, endMs } = activeInterval(state.intervals, t);
-      const step = stepCausal(state, plan, seg, windOnCourse(yield [seg.sampleIndex, frame, t], state.courses[seg.leg]!), endMs);
+      const step = stepCausal(state, plan, seg, windOnCourse(yield [seg.sampleIndex, frame, t], state.courses[seg.leg]!), frame, endMs);
       if (step.blocked) return;
       while (state.nextSample < stillSamples.length && stillSamples[state.nextSample]!.atM <= step.x1 + CAUSAL_EPS) {
         const atM = stillSamples[state.nextSample]!.atM;

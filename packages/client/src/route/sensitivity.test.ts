@@ -135,6 +135,75 @@ describe('route sensitivity & ground-average speed', () => {
     ]);
   });
 
+  it('resolves the entering blocking frame on temporal mid-leg wind cutoffs at a frame boundary (#1673)', () => {
+    const forecast = new RouteForecast({ routePack: vi.fn() });
+    const frames = departureBuild.manifest.frames.map(f => ({ id: f.id, validMs: Date.parse(f.validTime) }));
+    vi.spyOn(forecast, 'readIfLoaded').mockImplementation((_, s) => ({
+      hit: true,
+      value: s.frame ? { ...delayedStorm(s)!, windMps: s.frame === 'f2' ? 20 : 0, hazard: null } : null
+    }));
+
+    // All three scenarios cruise calmly until entering f2 at 07:30Z, where f2's headwind blocks mid-leg.
+    const result = evaluateSensitivity(forecast, departureBuild, makeProfile(), frames);
+    expect(result.map(s => (s.available ? [s.id, s.blocked, s.verdict.kind, s.focusFrame] : null))).toEqual([
+      ['delay30', true, 'headwind', 'f2'],
+      ['delay60', true, 'headwind', 'f2'],
+      ['slower', true, 'headwind', 'f2']
+    ]);
+    for (const s of result) {
+      expect(s.available && s.focusAtM !== null && s.focusAtM > 0 && s.focusAtM < 60_000).toBe(true);
+    }
+  });
+
+  it('resolves focusFrame on start-of-leg wind blocks at launch (with dwell) and at TP1 without overriding launch hazards (#1673)', () => {
+    const forecast = new RouteForecast({ routePack: vi.fn() });
+    const frames = departureBuild.manifest.frames.map(f => ({ id: f.id, validMs: Date.parse(f.validTime) }));
+
+    // 1. Start-of-leg block at launch with launchDwellMs: 1 h shifts cruise start into the blocking frame.
+    vi.spyOn(forecast, 'readIfLoaded').mockImplementation((_, s) => ({
+      hit: true,
+      value: s.frame ? { ...delayedStorm(s)!, windMps: 20, hazard: null } : null
+    }));
+    const atLaunch = evaluateSensitivity(forecast, departureBuild, makeProfile({ launchDwellMs: HOUR }), frames);
+    expect(atLaunch.map(s => (s.available ? [s.id, s.blocked, s.focusAtM, s.limitingLeg, s.focusFrame] : null))).toEqual([
+      ['delay30', true, 0, 0, 'f2'],
+      ['delay60', true, 0, 0, 'f2'],
+      ['slower', true, 0, 0, 'f1']
+    ]);
+
+    // A reached launch hazard before launchDwellMs keeps its launch frame rather than the post-dwell blocking frame.
+    vi.spyOn(forecast, 'readIfLoaded').mockImplementation((_, s) => ({
+      hit: true,
+      value: s.frame ? { ...delayedStorm(s)!, windMps: 20, hazard: s.frame === 'f0' ? 'storm' : null } : null
+    }));
+    const [, , slowerLaunchStorm] = evaluateSensitivity(forecast, departureBuild, makeProfile({ launchDwellMs: HOUR }), frames);
+    expect(slowerLaunchStorm).toMatchObject({
+      available: true, blocked: true, verdict: { kind: 'hazard', factor: 'storm' }, focusAtM: 0, focusFrame: 'f0'
+    });
+
+    // 2. Start-of-leg block at TP1: 20 km/h southerly gives 40 km/h ground speed on northbound leg 0 (~44.5 km -> ~67 min)
+    //    and blocks eastbound leg 1 as a pure crosswind right at TP1.
+    const points = [{ lat: 40.3065, lon: 44.7 }, { lat: 40.7065, lon: 44.7 }, { lat: 40.7065, lon: 44.94 }];
+    const cumulative = cumulativeM(points), length = cumulative.at(-1)!;
+    const turned = makeProfile({
+      points, cumulative,
+      groundAt: [0, length], ground: Float32Array.of(500, 500), turnpointGround: [500, 500, 500]
+    });
+    vi.spyOn(forecast, 'readIfLoaded').mockImplementation((_, s) => ({
+      hit: true,
+      value: s.frame ? { ...delayedStorm(s)!, windFromDeg: 180, windMps: 20 / 3.6, hazard: null } : null
+    }));
+    const atTp1 = evaluateSensitivity(forecast, departureBuild, turned, frames);
+    expect(atTp1.map(s => (s.available ? [s.id, s.blocked, s.verdict.kind, s.limitingLeg, s.focusFrame] : null))).toEqual([
+      ['delay30', true, 'crosswind', 1, 'f2'],
+      ['delay60', true, 'crosswind', 1, 'f2'],
+      ['slower', true, 'crosswind', 1, 'f1']
+    ]);
+    for (const s of atTp1) {
+      expect(s.available && s.focusAtM).toBeCloseTo(cumulative[1]!, 3);
+    }
+  });
+
   it('returns unavailable (muted —) when a shifted scenario crosses an unloaded pack boundary, without fetching', () => {
     const routePack = vi.fn();
     const forecast = new RouteForecast({ routePack });
