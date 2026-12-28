@@ -1,6 +1,6 @@
 import { sampleStatusName, STATUS_MASK, SUPPORT_MASK } from '@av/contracts/layers';
 import { decodeLaunchTile, LAUNCH_INTERPOLATED, LAUNCH_READ, LAUNCH_TILE_BYTES, LAUNCH_ZOOM, type LaunchTile } from '@av/contracts/launch-file';
-import type { FrameSampleLayer, PinnedBuild, PointFrame } from './client-types.ts';
+import type { FrameSampleLayer, GeoPoint, PinnedBuild, PointFrame } from './client-types.ts';
 import { readBoundedBody } from './client-body.ts';
 
 export const launchTilePath = (run: string, x: number, y: number) => `${run}/launches/${LAUNCH_ZOOM}/${x}/${y}`;
@@ -8,6 +8,28 @@ export const launchTilePath = (run: string, x: number, y: number) => `${run}/lau
 export async function readLaunchTile(response: Response, signal: AbortSignal): Promise<LaunchTile> {
   const { bytes } = await readBoundedBody(response, LAUNCH_TILE_BYTES, signal);
   return decodeLaunchTile(bytes);
+}
+
+const e5 = (degrees: number) => Math.round(degrees * 1e5);
+const key = (latE5: number, lonE5: number) => `${latE5},${lonE5}`;
+/** Exact location shared by a launch file and the site's surveyed sectors. */
+export const launchSpot = ({ lat, lon }: GeoPoint) => key(e5(lat), e5(lon));
+
+const rows = new WeakMap<LaunchTile, Map<string, number>>();
+/** Coincident launches share forecast coordinates. Historical points take the first row, lists the last. */
+export function launchTileRow(tile: LaunchTile, place: GeoPoint, match: 'first' | 'last'): number | undefined {
+  if (match === 'first') {
+    const lat = e5(place.lat), lon = e5(place.lon);
+    for (let i = 0; i < tile.latE5.length; i++) if (tile.latE5[i] === lat && tile.lonE5[i] === lon) return i;
+    return undefined;
+  }
+  let index = rows.get(tile);
+  if (!index) {
+    index = new Map();
+    for (let i = 0; i < tile.latE5.length; i++) index.set(key(tile.latE5[i]!, tile.lonE5[i]!), i);
+    rows.set(tile, index);
+  }
+  return index.get(launchSpot(place));
 }
 
 interface LaunchHour {

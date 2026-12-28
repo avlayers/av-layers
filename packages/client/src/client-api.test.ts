@@ -1,10 +1,12 @@
+import { retainedProfileBuild } from '~tests/client-point-fixture';
+import { launchBytes } from '~tests/launch-tile-fixture';
 import { waitFor } from '~tests/wait-for.js';
 import { describe, expect, it, vi } from 'vitest';
 import { createWholeDomainDescriptors, createRecipeIdentity, manifestV5Schema, sampleResponseV5Schema, LIFT_METHOD, profileResponseSchema,
   estimateProfileResponseBytes, MAX_POINT_RESPONSE_BYTES, type latestV5Schema, type ManifestV5, type ProfileResponse } from '@av/contracts';
 import { deriveSoaringViews } from '@av/soaring';
 import { profileRecordBytes } from '@av/forecast';
-import { ApiClient, ExpiredBuildError, failureKind, ForecastCapacityError, InvalidApiResponseError, isGoneRun } from './index';
+import { ApiClient, ExpiredBuildError, failureKind, ForecastCapacityError, InvalidApiResponseError, isGoneRun, launchTileHours, launchTileRow, readLaunchTile } from './index';
 import { FIXTURE_BUILD_ID, fixtureManifestV5, fixtureLatest, rasterFreeManifest } from '~tests/forecast-fixture';
 import { INDEXED_PRODUCT } from '~tests/model-fixtures';
 import { createPreparationBudget } from './client-preparation-budget';
@@ -27,6 +29,25 @@ async function pinned(bodies: unknown[], latest: unknown = latestPayload()) {
   const fetchImpl = fetchInOrder([latest, ...bodies].map(body => jsonResponse(body))), client = apiWith(fetchImpl);
   return { fetchImpl, client, build: await client.latest('gfs') };
 }
+
+it('finds exact E5 launch rows per decoded tile and keeps their frame and build checks', async () => {
+  const build = retainedProfileBuild();
+  const place = { lat: 0, lon: -1.23456 };
+  const decode = (at = place) => readLaunchTile(new Response(launchBytes(build, at)), new AbortController().signal);
+  const tile = await decode();
+  expect(launchTileRow(tile, place, 'first')).toBe(0);
+  expect(launchTileRow(tile, { lat: -0.000004, lon: -1.234564 }, 'last')).toBe(2);
+  expect(launchTileRow(tile, { ...place, lon: -1.23455 }, 'last')).toBe(1);
+  expect(launchTileRow(tile, { ...place, lon: -1.23457 }, 'last')).toBeUndefined();
+  expect(launchTileRow(await decode({ lat: 0, lon: 0 }), place, 'last')).toBeUndefined();
+  expect([tile.pge, tile.osm]).toEqual([2, 1]);
+  for (const [index, interpolated] of [[0, false], [2, true]] as const) {
+    const [hour] = launchTileHours(tile, index, build);
+    expect(hour!.frame.layers['wind-gust-10m']).toMatchObject({ value: 5 + index, interpolated });
+  }
+  expect(() => launchTileHours({ ...tile, frames: [...tile.frames].reverse() }, 0, build)).toThrow('another build');
+  expect(() => launchTileHours({ ...tile, buildId: 'other' }, 0, build)).toThrow('another build');
+});
 
 describe('ApiClient.latest', () => {
   it('fetches one expanded manifest and pins the returned build', async () => {

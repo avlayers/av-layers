@@ -1,4 +1,4 @@
-import { readBoundedBody } from '@av/client';
+import { launchSpot, readBoundedBody } from '@av/client';
 import { eachRow, paraglidingExcludedName, validSection, type Site, type SiteIndex } from '@av/client/sites';
 import { ALL_GOOD, sectorLevel } from '@av/client/launch-fit';
 import { SITE_TILES } from '@av/client/site-version';
@@ -12,10 +12,6 @@ import { catalogue, SiteIndexUnavailable } from './site-catalogue.ts';
 export interface NearLaunch extends Site { readonly distanceKm: number }
 
 export const distanceKm = (a: Place, b: Place): number => distanceM(a, b) / 1000;
-/** One key for a launch in the site index, its site tile and the launch file. */
-export const spot = (latE5: number, lonE5: number) => `${latE5},${lonE5}`;
-export const spotOf = ({ lat, lon }: Place) => spot(Math.round(lat * 1e5), Math.round(lon * 1e5));
-
 type Winds = ReadonlyMap<string, Pick<Site, 'wind' | 'windEstimated'>>;
 /** Site tiles of this release already read: a few regions stay warm. */
 const tiles = new Map<string, Winds>(), MAX_TILES = 16;
@@ -32,7 +28,7 @@ async function sectors(appOrigin: string, key: number, caller: AbortSignal): Pro
   // ParaglidingEarth last: its surveyed sectors win over an OpenStreetMap launch at the same spot.
   for (const section of sections) eachRow(section, (i, lat, lon) => {
     const wind = section.wind?.[i];
-    if (wind && !paraglidingExcludedName(section.name[i]!)) winds.set(spotOf({ lat, lon }), { wind, ...(section.est?.[i] ? { windEstimated: true as const } : {}) });
+    if (wind && !paraglidingExcludedName(section.name[i]!)) winds.set(launchSpot({ lat, lon }), { wind, ...(section.est?.[i] ? { windEstimated: true as const } : {}) });
   });
   if (tiles.size >= MAX_TILES) tiles.delete(tiles.keys().next().value!);
   tiles.set(url, winds);
@@ -53,7 +49,7 @@ export async function launchWinds(appOrigin: string, sites: readonly Site[], sig
     }
   }));
   return {
-    get: (site: Site) => loaded.get(keyOf(site))?.get(spotOf(site)),
+    get: (site: Site) => loaded.get(keyOf(site))?.get(launchSpot(site)),
     read: (site: Site) => loaded.has(keyOf(site))
   };
 }
@@ -74,7 +70,7 @@ export async function nearbyLaunches(appOrigin: string, place: Place, radiusKm: 
       // A radius search needs every tile to know which launches it could recommend.
       const keys = [...new Set(ordered.map(({ site }) => keyOf(site)))];
       const winds = new Map(await Promise.all(keys.map(async key => [key, await sectors(appOrigin, key, signal)] as const)));
-      return { nearest: null, launches: ordered.map(({ site, km }) => ({ ...site, distanceKm: km, ...winds.get(keyOf(site))!.get(spotOf(site)) })) };
+      return { nearest: null, launches: ordered.map(({ site, km }) => ({ ...site, distanceKm: km, ...winds.get(keyOf(site))!.get(launchSpot(site)) })) };
     }
     const winds = new Map<number, Winds>();
     for (const { site, km } of ordered) {
@@ -82,7 +78,7 @@ export async function nearbyLaunches(appOrigin: string, place: Place, radiusKm: 
       if (!winds.has(key) && winds.size === NEAREST_TILES) break;
       const known = winds.get(key) ?? await sectors(appOrigin, key, signal);
       winds.set(key, known);
-      const wind = known.get(spotOf(site));
+      const wind = known.get(launchSpot(site));
       if (wind) return { nearest: { ...site, distanceKm: km, ...wind }, launches: [] };
     }
     return { nearest: null, launches: [] };
@@ -121,8 +117,8 @@ export async function launchAt(appOrigin: string, place: Place, signal: AbortSig
   }
   if (!at.length) return { launch: null, facingUnread: false, also: [], nearest };
   at.sort((a, b) => a.distanceKm - b.distanceKm);
-  const winds = await launchWinds(appOrigin, at, signal), key = spotOf(place);
-  const own = at.find(site => spotOf(site) === key) ?? at[0]!;
+  const winds = await launchWinds(appOrigin, at, signal), key = launchSpot(place);
+  const own = at.find(site => launchSpot(site) === key) ?? at[0]!;
   const faced = (site: NearLaunch) => ({ ...site, ...winds.get(site) });
   return { launch: faced(own), facingUnread: !winds.read(own), also: at.filter(site => site !== own).map(faced), nearest: null };
 }

@@ -1,4 +1,4 @@
-import { expectedDaylight, isGoneRun, launchTileHours, localMs, siteDay, timeZoneOffsetMinutesAt, type PinnedBuild } from '@av/client';
+import { expectedDaylight, isGoneRun, launchTileHours, launchTileRow, localMs, siteDay, timeZoneOffsetMinutesAt, type PinnedBuild } from '@av/client';
 import { ALL_GOOD } from '@av/client/launch-fit';
 import { SITE_TILES } from '@av/client/site-version';
 import { resolveSiteTimeZone } from '@av/client/timezone';
@@ -7,7 +7,7 @@ import { DEFAULT_MODEL } from '@av/contracts/model-options';
 import { appLink, autoPicker, basis, covers, dayFrames, today, weekday, type Api, type Options, type Place } from './runs.ts';
 import { applied, cause, daysRanked, dayWindows, GROUND_GAP_M, judgeHour, localTime, lowVisibility, nearness, NOT_ASSESSED, round, rulesOf, union, WINDOWS, withReason, type Goal, type JudgedHour, type Rules } from './hours.ts';
 import { AskError, askedDates, pastDays, pastModel } from './history.ts';
-import { directions, distanceKm, nearbyLaunches, spot, spotOf, type NearLaunch } from './launches.ts';
+import { directions, distanceKm, nearbyLaunches, type NearLaunch } from './launches.ts';
 import { ATTRIBUTION } from './site-catalogue.ts';
 import { UpstreamLimitError, type LaunchClient } from './upstream.ts';
 
@@ -290,9 +290,8 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
       read++;
       // A kept run's file without the tile holds none of these launches: from an older catalogue, or a run kept before them.
       if (typeof tile === 'string') { miss(here, 'kept' in build ? 'notKept' : 'missing'); return; }
-      const rows = new Map(Array.from({ length: tile.latE5.length }, (_, i) => [spot(tile.latE5[i]!, tile.lonE5[i]!), i]));
       for (const launch of here) {
-        const row = rows.get(spotOf(launch));
+        const row = launchTileRow(tile, launch, 'last');
         // A past run's file from an older catalogue lacks the launches added since: not kept, not outside the model.
         if (row === undefined) { miss([launch], tile.sites === SITE_TILES.version ? 'missing' : 'notKept'); continue; }
         for (const { date, day, only, judged, missing, past: kept } of days) {

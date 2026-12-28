@@ -10,6 +10,7 @@ import { encodeLaunchTile, LAUNCH_INTERPOLATED, LAUNCH_LAYERS, LAUNCH_READ, laun
 import { STAR_CHECK_LOW_CLOUD, STAR_FLAG_WET } from '@av/soaring';
 import { fixtureLatest, fixtureManifestV5 } from '~tests/forecast-fixture';
 import { fixturePointFetch, fixtureProfileBuild, retainedProfileBuild } from '~tests/client-point-fixture';
+import { launchBytes } from '~tests/launch-tile-fixture';
 import { reasonCode } from '~tests/hour-fixture';
 import { findLaunches } from '../src/find.ts';
 import { pointForecast } from '../src/forecast.ts';
@@ -791,6 +792,20 @@ describe('past days', () => {
   // Two days on: the run of Oct 30 is kept, not live.
   const later = now + 2 * 86_400_000;
   const names = (day: unknown) => (day as { groups: { launches: { name: string; windows: unknown }[] }[] }).groups[0]!.launches.map(({ name, windows }) => ({ name, windows }));
+
+  it('ranks the last coincident launch for live and kept files, and reads the first for a past point', async () => {
+    const { client } = api(good, { kept: [build] }), { lat, lon } = await languard();
+    const bytes = launchBytes(build, { lat, lon });
+    const read = vi.spyOn(client, 'launchTile').mockImplementation(() => launchFile.decodeLaunchTile(bytes));
+    const request = { lat, lon, days: 1, date: near.date };
+    for (const at of [now, later]) {
+      const answer = await findLaunches(client, { ...request, radius_km: 0.01 }, { ...options, now: () => at });
+      expect(answer.days[0]).toMatchObject({ groups: [{ closest_hour: { model_ground_m: 2300, name: 'Alp Languard-2550' } }] });
+    }
+    const point = await pointForecast(client, request, { ...options, now: () => later });
+    expect(point.runs).toMatchObject({ [build.manifest.buildId]: { model_ground_m: 1400 } });
+    expect(read).toHaveBeenCalledTimes(3);
+  });
 
   it('answers a past day from the run kept for it, as that run gave it', async () => {
     const { answer, calls } = await find(good, {}, { kept: [build] }, later), live = await find(good);

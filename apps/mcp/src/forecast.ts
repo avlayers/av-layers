@@ -1,5 +1,5 @@
 import {
-  classifyForecastDays, launchTileHours, pointCardValues, type PointFrame, dayStars, daytime, expectedDaylight, localMs, pointHourStars,
+  classifyForecastDays, launchTileHours, launchTileRow, pointCardValues, type PointFrame, dayStars, daytime, expectedDaylight, localMs, pointHourStars,
   resolveAutoBuild, siteDay, wholeStars, zoneClock, type PinnedBuild
 } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
@@ -8,7 +8,7 @@ import { PRODUCTS } from '@av/contracts/models';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { AskError, askedDates, keptList, pastDays, pastModel } from './history.ts';
 import { applied, cause, daysRanked, dayWindows, hourOf, judgeHour, localTime, reading, round, lowVisibility, MELLOW, NOT_ASSESSED, rulesOf, WINDOWS, withReason, type Goal, type Hour, type Rules } from './hours.ts';
-import { launchByDeadline, directions, launchAt, siteAt, spot, spotOf, type LaunchAt, type NearLaunch } from './launches.ts';
+import { launchByDeadline, directions, launchAt, siteAt, type LaunchAt, type NearLaunch } from './launches.ts';
 import { overnightRain } from './rain.ts';
 import { appLink, autoPicker, basis, covers, LIFT_LAYERS, pinnedBuild, today, weekday, type Api, type Options, type Place } from './runs.ts';
 import { ATTRIBUTION } from './site-catalogue.ts';
@@ -110,8 +110,8 @@ async function keptHours(api: PointApi, build: KeptBuild, launch: Place, signal:
   // Not ready means the API cannot tell yet: unread, not missing.
   if (tile === 'not-ready') throw new Error('kept launch file not ready');
   if (typeof tile === 'string') return null;
-  const index = Array.from({ length: tile.latE5.length }, (_, i) => spot(tile.latE5[i]!, tile.lonE5[i]!)).indexOf(spotOf(launch));
-  if (index < 0) return null;
+  const index = launchTileRow(tile, launch, 'first');
+  if (index === undefined) return null;
   const hours = launchTileHours(tile, index, build);
   return { frames: hours.map(hour => hour.frame as PointFrame), aloft: new Map(hours.map(hour => [hour.frame.id, hour.aloft])), groundM: Number.isNaN(tile.groundM[index]!) ? null : tile.groundM[index]! };
 }

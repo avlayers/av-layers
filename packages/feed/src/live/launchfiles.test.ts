@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LAUNCH_LAYERS, LAUNCH_READ, type LaunchTile } from '@av/contracts/launch-file';
+import { launchBytes } from '~tests/launch-tile-fixture';
+import { decodeLaunchTile, LAUNCH_LAYERS, LAUNCH_READ, type LaunchTile } from '@av/contracts/launch-file';
 import type { LatLon } from '@av/pilot';
 import { strongestWind, windAt } from '@av/sky';
 import { buildOf, CYCLE, firstHours, HOUR, NOW, PLACE } from '../../test/served.ts';
@@ -144,6 +145,15 @@ it('has no height of a closed layer, so a list has the whole forecast of its day
 });
 describe('the map', () => {
   const asked = (places: readonly LatLon[]) => ({ places, ms: NOON, choice: BEST, repeat() {} });
+  it('uses the last coincident launch, including its ground and wind, from one tile', async () => {
+    launchTile.mockResolvedValueOnce(await decodeLaunchTile(launchBytes(FINE.build, LAUNCH)));
+    const files = start();
+    await until(() => {
+      const hour = files.hoursAt(asked([LAUNCH]))[0];
+      expect(hour && valueOf(hour)).toMatchObject({ ground: 2300, gust: 7 });
+    });
+    expect(launchTile).toHaveBeenCalledTimes(1);
+  });
   it('has the hour of its launches from the file of their run, and none for a launch that is not in it', async () => {
     const files = start();
     const places = [...LAUNCHES, FAR];

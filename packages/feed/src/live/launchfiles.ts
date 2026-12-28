@@ -3,7 +3,7 @@
  * above them only the wind at one height. That is enough for a mark, and for a row of a list on a day without low cloud, but not for the page of a
  * launch.
  */
-import { launchTileHours, type PointFrame } from '@av/client';
+import { launchTileHours, launchTileRow, type PointFrame } from '@av/client';
 import { launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
 import type { LatLon } from '@av/pilot';
 import { isCeiling, type Hour } from '@av/sky';
@@ -32,15 +32,6 @@ const AT_ONCE = 4;
 const MOST_TILES = 6;
 /** Least number of launches of a list in a tile. For fewer their whole forecasts are smaller than the file. */
 const LEAST_LAUNCHES = 4;
-
-/** Index of each launch by its position in 1e-5 degrees. */
-const launchesIn = perObject(({ latE5, lonE5 }: LaunchTile): ReadonlyMap<string, number> => {
-  const found = new Map<string, number>();
-  latE5.forEach((lat, i) => found.set(`${lat},${lonE5[i]}`, i));
-  return found;
-});
-const indexIn = (tile: LaunchTile, { lat, lon }: LatLon): number | undefined =>
-  launchesIn(tile).get(`${Math.round(lat * 1e5)},${Math.round(lon * 1e5)}`);
 
 type LaunchHour = ReturnType<typeof launchTileHours>[number];
 /** A frame with the wind aloft as its only air. */
@@ -95,7 +86,7 @@ export function createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDa
     return frames;
   }
   const framesIn = (tile: LaunchTile | null, run: LiveRun, place: LatLon): DayFrames | null => {
-    const i = tile ? indexIn(tile, place) : undefined;
+    const i = tile ? launchTileRow(tile, place, 'last') : undefined;
     return i === undefined ? null : framesOf(tile!, i, run);
   };
   /**
