@@ -61,14 +61,18 @@ removes everything, in both versions.
 
 ```sh
 pnpm install
-pnpm dev       # the map and its API on a synthetic forecast
+pnpm dev
 ```
+
+`pnpm dev` starts the map and its API on a synthetic forecast.
 
 ## Development checks
 
 ```sh
-pnpm verify    # before a pull request
+pnpm verify
 ```
+
+Run it before a pull request.
 
 ## Documentation
 

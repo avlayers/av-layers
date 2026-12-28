@@ -7,8 +7,11 @@ repository root.
 
 ```sh
 pnpm install
-pnpm exec playwright install chromium    # for browser checks on a machine without Chrome
+pnpm exec playwright install chromium
 ```
+
+The second is for browser checks on a machine without Chrome. To paste commands with their
+`#` comments into zsh, run `setopt interactive_comments` first.
 
 [package.json](../package.json) pins Node and pnpm. Masks, terrain and ridge tiles also need
 [uv](https://docs.astral.sh/uv/).
@@ -60,8 +63,8 @@ A WRF model [reads the store of an av-wrf run](../apps/batch/src/wrf-zarr/README
 | `pnpm smoke:web` | [Both web apps](swap.md) in one site, the swap, and the way back |
 | `pnpm smoke:screens` | Every screen of v2 at four sizes: errors, buttons out of reach |
 | `pnpm live:web` | v2 on the API that [`build:site`](swap.md#comparing) was given, in several regions: missing launches, verdicts or data |
-| `pnpm live:marks` | v2 gives a launch the same verdict and wind on the map as on its page |
-| `API_BASE_URL=https://… pnpm health` | A live API against the models' thresholds |
+| `AV_API_BASE=https://… pnpm live:marks` | On the site built with the same address, v2 gives a launch the same verdict and wind on the map as on its page |
+| `API_BASE_URL=https://… MODEL=all pnpm health` | A live API against the thresholds of every monitored model. Without `MODEL`, GFS alone |
 
 `pnpm format` fixes formatting. `pnpm docs:generate` rewrites the [reference](reference.md)
 after a change to an API schema, a model or a CLI option.

@@ -3,7 +3,7 @@
 How to measure v1, what its bundles may weigh, and what an offline pack holds.
 
 ```sh
-pnpm bench:scrub --url <preview>    # paint times and requests of each hour step; --gestures adds pans and zooms
+pnpm bench:scrub --url <preview>    # paint times and requests of each hour step, and with --gestures pans and zooms
 pnpm bytes --url <preview>          # bytes, requests and draw calls: first load, settling, three steps, one pan
 ```
 
