@@ -50,7 +50,7 @@ async function parents(api: ParentReader, child: PinnedBuild, model: ModelId, fo
 }
 
 /** Pin the comparison once. Each lookup returns either held evidence or one exact-frame request. */
-export async function parentLookup(api: ParentReader, child: PinnedBuild, signal: AbortSignal, blocked?: ReadonlyMap<string, unknown>, priority: RequestPriority = 'background', io = signal) {
+export async function parentLookup(api: ParentReader, child: PinnedBuild, signal: AbortSignal, blocked?: ReadonlyMap<string, unknown>, route?: { io: AbortSignal; wait<T>(request: Promise<T>): Promise<T | null> }) {
   const { source, cycle } = child.manifest;
   const parent = option(source?.forcingModel);
   if (!parent || parent.modelId === child.manifest.model) return null;
@@ -59,10 +59,8 @@ export async function parentLookup(api: ParentReader, child: PinnedBuild, signal
   signal.throwIfAborted();
   const offline = globalThis.navigator?.onLine === false;
   const withdrawn = (id: string) => !!(blocked?.has(id) || api.isWithdrawn?.(parent.modelId, id));
-  // A route has one I/O deadline. Withdrawal watches live until its caller leaves.
-  const stopped = new Promise<null>(resolve => { if (io !== signal) io.addEventListener('abort', () => resolve(null), { once: true }); });
-  let failed = false;
-  const wait = <T>(request: Promise<T>) => Promise.race([request, stopped]).catch(() => { failed = true; return null; });
+  const io = route?.io ?? signal, priority: RequestPriority = route ? 'foreground' : 'background';
+  const wait = route?.wait ?? (<T>(request: Promise<T>) => request.catch(() => null));
   const builds = offline ? pinned.get(child) ?? [] : await wait(parents(api, child, parent.modelId, forcing, io, withdrawn, priority)) ?? [];
   signal.throwIfAborted();
   const runs = builds.map(build => ({
@@ -104,7 +102,7 @@ export async function parentLookup(api: ParentReader, child: PinnedBuild, signal
     }
     return readings;
   };
-  return { lookup, finish, withdrawn, wait, incomplete: () => failed || io.aborted };
+  return { lookup, finish, withdrawn };
 }
 
 export function parentReading(unknown: ParentReading, build: PinnedBuild, hit: FrameSample): ParentReading {
@@ -123,16 +121,20 @@ export type HeldParent = (child: PinnedBuild, locations: readonly (GeoPoint & { 
 /** Batch route locations by pinned parent and exact hour, preserving the order of the profile. */
 export async function readParent(api: ParentReader, child: PinnedBuild, locations: readonly (GeoPoint & { validMs: number })[], signal: AbortSignal, invalidate?: (next: ParentReading[]) => void, savedPack?: HeldParent, onIncomplete?: () => void) {
   const io = AbortSignal.any([signal, AbortSignal.timeout(3_000)]);
-  const parent = await parentLookup(api, child, signal, undefined, 'foreground', io);
+  // A route has one I/O deadline. Withdrawal watches live until its caller leaves.
+  const stopped = new Promise<null>(resolve => { io.addEventListener('abort', () => resolve(null), { once: true }); });
+  let failed = false;
+  const wait = <T>(request: Promise<T>) => Promise.race([request, stopped]).catch(() => { failed = true; return null; });
+  const parent = await parentLookup(api, child, signal, undefined, { io, wait });
   if (!parent) return [];
   const finish = (result: ParentReading[]) => {
     parent.finish(result, invalidate);
-    if (parent.incomplete()) onIncomplete?.();
+    if (failed || io.aborted) onIncomplete?.();
     return result;
   };
   const checks = locations.map(parent.lookup), readings = checks.map(c => c.reading);
   if (savedPack && globalThis.navigator?.onLine === false && readings.some(r => !r.assessment)) {
-    const saved = await parent.wait(savedPack(child, locations, readings, io));
+    const saved = await wait(savedPack(child, locations, readings, io));
     return finish(saved ?? readings.slice());
   }
   const groups = new Map<string, Map<string, RoutePoint>>();
@@ -158,7 +160,7 @@ export async function readParent(api: ParentReader, child: PinnedBuild, location
       if (parent.withdrawn(build.manifest.buildId)) break;
       const page = list.slice(i, i + limit);
       try {
-        const result = await parent.wait(api.samples(build, { ...request, points: page }));
+        const result = await wait(api.samples(build, { ...request, points: page }));
         if (!result) continue;
         for (const { index, sample } of result.points) {
           const indices = page[index]!.indices;
