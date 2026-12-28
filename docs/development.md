@@ -19,16 +19,17 @@ pnpm exec playwright install chromium    # for browser checks on a machine witho
 pnpm dev
 ```
 
-It builds a synthetic forecast, seeds a local R2 with it, and starts v1 and the API at
-`http://127.0.0.1:8787` (Swagger UI at `/docs`). [v2](../apps/web/README.md) has its own dev
-server on the same API.
+It builds a synthetic forecast, seeds a local R2 with it, and starts the API at
+`http://127.0.0.1:8787` (Swagger UI at `/docs`) and v1 at the address that Vite prints.
+[v2](../apps/web/README.md) has its own dev server on the same API.
 
 `--reseed` replaces the stored forecast and `--port` moves the API. If the local state is
 broken, stop the servers and delete `output/offline-fixture` and `.wrangler/fixture-state`.
 
 ## Build a real forecast
 
-[Import terrain](../apps/batch/src/terrain/README.md#import-a-dataset) once and run
+[Import terrain](../apps/batch/src/terrain/README.md#import-a-dataset) once, with
+`--store-dir .cache/terrain` on each command, and run
 [`pnpm forecast`](../apps/batch/README.md). Then open the result:
 
 ```sh
@@ -58,7 +59,7 @@ A WRF model [reads the store of an av-wrf run](../apps/batch/src/wrf-zarr/README
 | `pnpm smoke:resume` | An hour that failed offline loads when the phone is back online |
 | `pnpm smoke:web` | [Both web apps](swap.md) in one site, the swap, and the way back |
 | `pnpm smoke:screens` | Every screen of v2 at four sizes: errors, buttons out of reach |
-| `pnpm live:web` | v2 on production's forecasts in several regions: missing launches, verdicts or data |
+| `pnpm live:web` | v2 on the API that [`build:site`](swap.md#comparing) was given, in several regions: missing launches, verdicts or data |
 | `pnpm live:marks` | v2 gives a launch the same verdict and wind on the map as on its page |
 | `API_BASE_URL=https://… pnpm health` | A live API against the models' thresholds |
 

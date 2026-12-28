@@ -42,7 +42,7 @@ rollback every five minutes.
 
 ## Add a map layer
 
-- **A scalar field:** give it a `scalar` record in the layer registry, a glyph in
+- **A scalar field:** give it a `scalar` record in `LAYER_RECORDS`, a glyph in
   `FIELD_GLYPHS` and a place in `EXTRA_LAYERS`.
 - **Another kind of layer:** implement `MapChannel`, follow the displayed hour, and
   lease memory that stays from `PreparationBudget`.

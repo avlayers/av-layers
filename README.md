@@ -38,7 +38,7 @@ Offline areas are in v1. On iPhone, add it to the Home Screen and open it from t
 
 Recent saved launches, and the one route with **Offline** on, download by themselves on Wi-Fi.
 If the list shows **Manual**, start them there. **Retained** marks an older run, kept because
-its model had no newer one.
+its model was unavailable.
 
 Satellite, Ridge, XC reach, route suggestions and Wave cross-sections need a connection.
 

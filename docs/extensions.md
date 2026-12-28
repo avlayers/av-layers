@@ -26,10 +26,10 @@ pnpm docs:generate && pnpm verify
 
 Nothing asks for these:
 
-- **Credit:** the source in [THIRD_PARTY_NOTICES.txt](../THIRD_PARTY_NOTICES.txt),
-  `MODEL_CREDITS` for the map, and for a new provider a link on the sources page of both
-  web apps.
-- **MCP:** the model's family in the `compare` text.
+- **Credit:** the source in [THIRD_PARTY_NOTICES.txt](../THIRD_PARTY_NOTICES.txt), the
+  model's name in `SOURCES` of v2, and for a new provider a link in v1's About and in the
+  display settings of its launch pages.
+- **MCP:** the model's family in `GLOSSARY.compare`.
 - **Archive:** a land point in `MODEL_LAND_PROBES`, unless the middle of the grid is on
   land.
 
@@ -54,7 +54,9 @@ Turn on monitoring once the model publishes cleanly in production.
    format changes too, so
    [rename its capability](#change-an-on-disk-format-or-descriptor).
 2. Declare inputs and parameters with the methods in `@av/contracts`, and write the
-   calculation in its domain package. `@av/forecast` feeds it the native fields.
+   calculation in its domain package. In `@av/forecast`, bind a field that the source
+   publishes in `DIRECT_SURFACE`, or set a calculated one in `prepareNativeFields`. Nothing
+   asks for this, and without it every cell is unavailable.
 3. For a map layer, give it an encoding in `FIELD_ENCODINGS`, then follow the steps of
    [v1](../apps/preview/README.md#add-a-map-layer) and
    [v2](../apps/web/README.md#add-a-map-layer).
