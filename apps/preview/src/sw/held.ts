@@ -300,8 +300,11 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
           }
           if (url.pathname.endsWith('/route-pack') && url.searchParams.get('version') === '2') {
             const key = legacyRouteUrl(url.href);
-            const legacy = new URL(url); legacy.searchParams.delete('version');
-            const stored = await matchPack(cache, key) ?? (key !== legacy.href && await matchPack(cache, legacy.href));
+            let stored = key === url.href ? undefined : await matchPack(cache, key);
+            if (!stored) {
+              const legacy = new URL(url); legacy.searchParams.delete('version');
+              if (legacy.href !== key) stored = await matchPack(cache, legacy.href);
+            }
             if (stored) return network(request, async () => markDevice(stored), 'legacy');
           }
         }
