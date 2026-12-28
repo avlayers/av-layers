@@ -8,10 +8,10 @@ owns the refresh decision.
 
 ## What a pilot downloads
 
-Two 60 km squares use [the pack planner](../../apps/preview/src/features/packs/pack-assets.ts)
-at `196b5c82`. Counts include z0–13. Estimates use 3,700 stored bytes per vector
-tile plus 18 glyph ranges and four sprite files shared across packs (970 kB).
-Terrain, launches, airspace, forecasts and response headers are separate.
+Two 60 km squares use the pack planner of v1 at `196b5c82`. Counts include
+z0–13. Estimates use 3,700 stored bytes per vector tile plus 18 glyph ranges and
+four sprite files shared across packs (970 kB). Terrain, launches, airspace,
+forecasts and response headers are separate.
 
 | Centre, degrees | Vector tiles | At z13 | Estimated vectors | With cold fonts and sprites |
 |---|---:|---:|---:|---:|
@@ -115,23 +115,22 @@ update. Four such days in 30 add 11.75 GB-month ($0.18 today, $0.22 later).
 
 ## Publish and recover
 
-1. Keep [TileJSON and XYZ](../../apps/preview/src/features/map/basemap.ts) on
-   a dedicated origin with CORS. Serve vector PBFs with matching content
-   encoding, OpenMapTiles layers, licensed glyphs and both sprite densities.
-   Retain OpenStreetMap, OpenMapTiles, OpenFreeMap and font credits. Confirm
-   redistribution rights and operating budget with the owner before hosting.
+1. Keep TileJSON and XYZ on a dedicated origin with CORS. Serve vector PBFs with
+   matching content encoding, OpenMapTiles layers, licensed glyphs and both
+   sprite densities. Retain OpenStreetMap, OpenMapTiles, OpenFreeMap and font
+   credits. Confirm redistribution rights and operating budget with the owner
+   before hosting.
 2. Stage an immutable version, verify metadata and representative tile, glyph
    and sprite responses, then switch TileJSON. Serve the previous version
    until refresh and rollback tests pass. Repoint TileJSON on failure.
-3. [Today's key](../../apps/preview/src/features/packs/pack-store.ts) strips
-   the dated planet path. Use a prefix such as `/v/20261220/` outside that pattern.
-   [The downloader](../../apps/preview/src/features/packs/pack-download.ts)
-   writes tiles ahead of TileJSON. Keep old keys reachable until every saved
-   area sharing that pointer has a complete replacement. On an upgraded offline install, fall back from the new
-   TileJSON key to the stored old-origin document and its original tile URLs. Budget space for both versions during migration.
-4. Interrupt midway, force a missing tile and restart offline. The
-   [worker](../../apps/preview/src/sw/sw.ts) should reopen the old TileJSON,
-   map, labels and prior forecast from storage. Current optional vector 404s
-   can mean open sea. Require a proven empty tile or abort the refresh.
-   Prune orphaned keys only after the new version opens offline. Confirm that
-   a second area still opens when the first is deleted.
+3. Today's key strips the dated planet path. Use a prefix such as `/v/20261220/`
+   outside that pattern. The downloader writes tiles ahead of TileJSON. Keep old
+   keys reachable until every saved area sharing that pointer has a complete
+   replacement. On an upgraded offline install, fall back from the new TileJSON
+   key to the stored old-origin document and its original tile URLs. Budget
+   space for both versions during migration.
+4. Interrupt midway, force a missing tile and restart offline. The worker should
+   reopen the old TileJSON, map, labels and prior forecast from storage. Current
+   optional vector 404s can mean open sea. Require a proven empty tile or abort
+   the refresh. Prune orphaned keys only after the new version opens offline.
+   Confirm that a second area still opens when the first is deleted.

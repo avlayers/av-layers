@@ -5,12 +5,12 @@ A centred relief window removed the shift across all nine alignments ([#1417](ht
 
 ## Replay
 
-The [deep fixture](../../packages/forecast/src/convergence.test.ts) supplied 0.5 m/s ascent, calm surface wind,
+The deep fixture supplied 0.5 m/s ascent, calm surface wind,
 a 20 m/s westerly aloft and a 1,500 m boundary layer at 12 UTC on 21 June 2026.
 A north–south ridge at 700 m MSL stood 14 cells (30.0 km) west of the target over a 100 m plain.
 Each step moved the grid origin west one column, keeping the target at 0° N, 0° E on row 40 of 81.
 
-The [wave screen](../../packages/forecast/src/convergence.ts) uses three blocks of nine cells per side here.
+The wave screen uses three blocks of nine cells per side here.
 At 0.01927° (2.143 km) spacing, this covers 57.86 × 57.86 km.
 At step 0 the westernmost column is 27 and the ridge is at 26. At step 1 the ridge enters column 27.
 The nearest grid edge stays at least 32 cells away, beyond the longest block reach (17 cells),

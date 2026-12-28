@@ -17,13 +17,12 @@ the point card's click guard, the dismiss stack and the theme colours.
 
 ## Decision
 
-Keep a purpose-built editor, [route-editor.ts](../../apps/preview/src/features/route/route-editor.ts):
-one GeoJSON source, MapLibre layers styled from the theme, pointer handlers in
-the capture phase, and Douglas–Peucker simplification for the one-stroke draw.
-It implements `MapChannel`, so theme changes and teardown follow every other
-channel. Pure geometry and encodings live in
-[route/model.ts](../../packages/client/src/route/model.ts) and are
-tested in Node.
+Keep a purpose-built editor, `createRouteEditor`: one GeoJSON source, MapLibre
+layers styled from the theme, pointer handlers in the capture phase, and
+Douglas–Peucker simplification for the one-stroke draw. It implements
+`MapChannel`, so theme changes and teardown follow every other channel. Pure
+geometry and encodings live in [`@av/client`](../../packages/client/README.md)
+and are tested in Node.
 
 ## Consequences
 

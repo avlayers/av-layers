@@ -2,7 +2,7 @@ import { catalogOf, loadRun, packModels, planRun, type BuildPlan, type CatalogEn
 import { ROUTE_STORED_RATIO, routePackUrls, summarizeRouteDays } from './pack-route';
 import { buildCache, hasPoint, pointKey, storedTiles, tileKey, type Pack, type PackPoint, type RouteDays } from './pack-store';
 
-/** Stored bytes per raw chunk byte, and mean stored bytes per frame of a point forecast (docs/preview-performance.md). */
+/** Stored bytes per raw chunk byte, and mean stored bytes per frame of a point forecast (docs/research/offline-pack-sizing.md). */
 const STORED_RATIO = 0.3;
 export const POINT_FRAME_BYTES = 5_600;
 /** How long an estimator trusts the catalog it read. */

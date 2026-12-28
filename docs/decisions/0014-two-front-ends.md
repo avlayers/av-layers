@@ -16,20 +16,17 @@ of stylesheets for months.
   v1 adds the switch in Settings and honours data deletion from a v2 tab.
   Imports go in one direction: `tokens` →
   `sky` → `pilot` → `feed` → `map`, `ui` → `web`.
-- One Pages deployment contains both apps. `FRONT` in
-  [fronts.ts](../../scripts/fronts.ts) selects the one at `/`; the other is at
-  `/v1/` or `/v2/`. [swap.md](../swap.md) has the steps.
+- One Pages deployment contains both apps. `FRONT` selects the one at `/`; the
+  other is at `/v1/` or `/v2/`. [The swap](../swap.md) has the steps.
 - Both apps use the same API, launch files, airspace release, link format and
-  storage keys. [Tests](../../apps/web/test/parity/links.test.ts) compare them.
+  storage keys. Tests compare them.
 - Every method of the [feed](../../packages/feed/README.md) returns `ready`,
-  `loading` or `blank`. Data that no server supplies are listed in
-  [gaps.ts](../../packages/feed/src/gaps.ts), and the screen shows their place as
-  empty.
-- [@av/tokens](../../packages/tokens/README.md) has all colours, sizes and fonts.
-  Stylesheets set the look; TypeScript sets geometry, class names and data. Lint
-  rules enforce both, the order of imports, functions below 80 lines and one
-  declaration per line ([eslint.config.mjs](../../eslint.config.mjs)). Prettier
-  formats v2 and its packages.
+  `loading` or `blank`. Data that no server supplies are listed as
+  `GapId`, and the screen shows their place as empty.
+- [@av/tokens](../../packages/tokens/README.md) has all colours, sizes and
+  fonts. Stylesheets set the look; TypeScript sets geometry, class names and
+  data. Lint rules enforce both, the order of imports, functions below 80 lines
+  and one declaration per line. Prettier formats v2 and its packages.
 - MapLibre draws the land and Preact the page. Four parts are custom:
   - `Stage` draws layers, wind and marks on canvases above the land, so a change
     of the map theme does not redraw them.
@@ -37,7 +34,7 @@ of stylesheets for months.
     volumes for cloud, lift and airspace.
   - `RequestCache` loads data, because map answers arrive in parts, need an
     explicit release, and are not requested for hours that a drag passes.
-  - `core/run.ts` has named commands, shared by markup, keyboard shortcuts, links
+  - `run` has named commands, shared by markup, keyboard shortcuts, links
     and tests.
 
 ## Consequences

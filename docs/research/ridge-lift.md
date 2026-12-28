@@ -74,19 +74,21 @@ Research behind the cheap methods:
 
 ## Method
 
-**Terrain response tiles (built once).** [`apps/batch/src/ridge`](../../apps/batch/src/ridge/README.md)
-reads Mapterhorn terrain at zoom 10 in 512 px tiles (54 m at 45° latitude),
-pinned by the `planet.pmtiles` ETag, with a 40 km halo, and computes rising air
-for a 1 m/s east and a 1 m/s north wind at 50 m above the ground (format 2;
-format 1 also carried 150 and 300 m, which Perdigão could not confirm).
-A 12 km Gaussian background is removed first, so neighbouring tilings agree
-within one 0.01 step; a ridge 10 km wide keeps 96% of its peak and one 16 km
-wide 88%, so broad massifs and long escarpments read slightly weak. A relief
-plane (max − min over a 6 km square) and a steepness plane (area RIX: the
-share of ground within 3.5 km steeper than 0.3, at 1 km pixels) ship beside
-it, in one deflate file per tile; flat tiles are not stored. Latitudes beyond 70° read
-unknown. The response is linear in wind only for neutral air with locally
-uniform wind; that approximation is what validation tests. The client rules evolve independently of the [terrain build](../../apps/preview/src/features/ridge/ridge-release.ts).
+**Terrain response tiles (built once).**
+[`apps/batch/src/ridge`](../../apps/batch/src/ridge/README.md) reads Mapterhorn
+terrain at zoom 10 in 512 px tiles (54 m at 45° latitude), pinned by the
+`planet.pmtiles` ETag, with a 40 km halo, and computes rising air for a 1 m/s
+east and a 1 m/s north wind at 50 m above the ground (format 2; format 1 also
+carried 150 and 300 m, which Perdigão could not confirm). A 12 km Gaussian
+background is removed first, so neighbouring tilings agree within one 0.01 step;
+a ridge 10 km wide keeps 96% of its peak and one 16 km wide 88%, so broad
+massifs and long escarpments read slightly weak. A relief plane (max − min over
+a 6 km square) and a steepness plane (area RIX: the share of ground within 3.5
+km steeper than 0.3, at 1 km pixels) ship beside it, in one deflate file per
+tile; flat tiles are not stored. Latitudes beyond 70° read unknown. The response
+is linear in wind only for neutral air with locally uniform wind; that
+approximation is what validation tests. The client rules evolve independently of
+the terrain build.
 
 **Terrain caveats.** Copernicus GLO-30 is a surface model, so forest edges and
 buildings count as terrain. The 50 m plane damps features under about 300 m,
@@ -94,45 +96,42 @@ cells with under 30 m of relief within 3 km draw nothing, and a forest-edge
 fixture measures what is left. Regional laser data is bare earth, so values
 shift slightly at those borders.
 
-**Client v5 close-up response** ([#1305](https://github.com/avlayers/av-layers/issues/1305)).
-The [detail release](../../apps/preview/src/features/ridge/ridge-release.ts)
-is pinned for the production API. At source z11 the [worker](../../apps/preview/src/features/ridge/ridge.worker.ts)
-can replace a settled view with four independent responses per z10 cell.
-This halves the spacing to about 27 m at 45°. Both scales must clear the
-cliff and shallow-face tests. The upwind sweep, relief and RIX keep their
-z10 footprints. Where both slopes exceed the face threshold, add the z10
-face average minus its local response to the z11 response. Paint and sample
-the whole crop at the same resolution. A missing child keeps the z10 view.
+**Client v5 close-up response**
+([#1305](https://github.com/avlayers/av-layers/issues/1305)). The detail release
+is pinned for the production API. At source z11 the worker can replace a settled
+view with four independent responses per z10 cell. This halves the spacing to
+about 27 m at 45°. Both scales must clear the cliff and shallow-face tests. The
+upwind sweep, relief and RIX keep their z10 footprints. Where both slopes exceed
+the face threshold, add the z10 face average minus its local response to the z11
+response. Paint and sample the whole crop at the same resolution. A missing
+child keeps the z10 view.
 
 **Client v4 wind** ([#1256](https://github.com/avlayers/av-layers/issues/1256)).
-Ridge estimates 50 m wind on a 17 × 17 lattice per map tile using a log
-profile between model surface wind (10 m) and wind 100 m above fine terrain.
-At source z11 and for a standalone pin, the [wind loader](../../packages/client/src/client-wind.ts)
-samples native columns at the local terrain height plus 100 m. It loads only
-the wind and terrain chunks that contribute to the lattice. Source z9–10
-and views that exceed detail coverage or capacity use the overview, which
-averages vectors sampled above fine terrain at native nodes. A missing
-wind leaves the adjacent lattice squares unknown. A pin on a cached image
-requires the same wind resolution for its unrounded reading.
+Ridge estimates 50 m wind on a 17 × 17 lattice per map tile using a log profile
+between model surface wind (10 m) and wind 100 m above fine terrain. At source
+z11 and for a standalone pin, the wind loader samples native columns at the
+local terrain height plus 100 m. It loads only the wind and terrain chunks that
+contribute to the lattice. Source z9–10 and views that exceed detail coverage or
+capacity use the overview, which averages vectors sampled above fine terrain at
+native nodes. A missing wind leaves the adjacent lattice squares unknown. A pin
+on a cached image requires the same wind resolution for its unrounded reading.
 
-The 10 m gust and the stable-air class come from their
-map fields on the same lattice. The [worker](../../apps/preview/src/features/ridge/ridge.worker.ts)
-decodes response tiles and paints the visible part of each 512 px tile at z9–11.
-[Ridge](../../apps/preview/src/features/ridge/ridge-field.ts) prepares one hour
-at a time in Clock order while the terrain and nearer hours fit in memory.
-A single indexed image holds the climb and hazard
-pattern for a view. The selected hour and hatch switch choose the colours.
-A new build or crop drops the prepared hours.
+The 10 m gust and the stable-air class come from their map fields on the same
+lattice. The worker decodes response tiles and paints the visible part of each
+512 px tile at z9–11. Ridge prepares one hour at a time in Clock order while the
+terrain and nearer hours fit in memory. A single indexed image holds the climb
+and hazard pattern for a view. The selected hour and hatch switch choose the
+colours. A new build or crop drops the prepared hours.
 
-**Terrain and hazard rules since client v3** ([#1191](https://github.com/avlayers/av-layers/issues/1191)).
-[Ridge rules](../../apps/preview/src/features/ridge/ridge-rules.ts) own the thresholds.
-The terrain planes approximate the gradient of the smoothed, background-removed
-surface. Integrating their mean over each 2 × 2 pixel cell along the wind gives
-a local height change. The [worker sweep](../../apps/preview/src/features/ridge/ridge-lee.ts)
-uses world-aligned lines and reads up to 8 km upwind. It splits a block
-when wind at or above the lee threshold differs by more than 3° from the centre,
-down to 32 cells across at every zoom. Where shelter applies, a local
-direction more than 10° from the sweep reads unknown.
+**Terrain and hazard rules since client v3**
+([#1191](https://github.com/avlayers/av-layers/issues/1191)). Ridge rules own
+the thresholds. The terrain planes approximate the gradient of the smoothed,
+background-removed surface. Integrating their mean over each 2 × 2 pixel cell
+along the wind gives a local height change. The worker sweep uses world-aligned
+lines and reads up to 8 km upwind. It splits a block when wind at or above the
+lee threshold differs by more than 3° from the centre, down to 32 cells across
+at every zoom. Where shelter applies, a local direction more than 10° from the
+sweep reads unknown.
 
 - **Net ridge climb** at 50 m is `exp(−RIX) × w − 1 m/s`, with
   `w = u E + v N` before averaging.
@@ -182,28 +181,24 @@ direction more than 10° from the sweep reads unknown.
   rules. The limits below (wind-made lift only, crest speed-up, stable air,
   rotor reach) live in this doc and the `ⓘ` help.
 
-**Point card.** The [card](../../apps/preview/src/features/point/point-card.tsx)
-shows positive net ridge climb beside the thermal reading in the pilot's
-units. The pin uses the same terrain response and wind as the map.
-The [Perdigão measurements](#physics-validation-results-perdigão) left
+**Point card.** The card shows positive net ridge climb beside the thermal
+reading in the pilot's units. The pin uses the same terrain response and wind as
+the map. The [Perdigão measurements](#physics-validation-results-perdigão) left
 lift at 150–300 m unconfirmed, so the card omits a ridge top.
 
-**Stability.** Stable inland hours missed on Perdigão (no lift where the
-model put 0.29 × the wind, whatever the Froude number), so the Field hatches
-stable air from the near-surface stability class the batch writes on the Cloud
-base field (`STABLE_SHIFT` in
-[wind-data.ts](../../packages/contracts/src/wind-data.ts)). The hatch needs a
-bulk Richardson number of at least 0.05, the 5th percentile of Perdigão's
-stable windows, taken at the class's lower edge: slight hatches up to 5.7 m/s
-of 50 m wind (at 0.5 K), strong up to 8.1 m/s (at 1 K), so every hatched cell
-clears the bar. Perdigão's stable windows
-reached 7.4 m/s of approach wind, so the strong limit is a short
+**Stability.** Stable inland hours missed on Perdigão (no lift where the model
+put 0.29 × the wind, whatever the Froude number), so the Field hatches stable
+air from the near-surface stability class the batch writes on the Cloud base
+field (`STABLE_SHIFT`). The hatch needs a bulk Richardson number of at least
+0.05, the 5th percentile of Perdigão's stable windows, taken at the class's
+lower edge: slight hatches up to 5.7 m/s of 50 m wind (at 0.5 K), strong up to
+8.1 m/s (at 1 K), so every hatched cell clears the bar. Perdigão's stable
+windows reached 7.4 m/s of approach wind, so the strong limit is a short
 extrapolation. Coastal stable onshore flow is hatched unless the land side
-mixes, until pilot truth says otherwise. Model nights are often too well
-mixed, and an isobaric level well above 100 m thins a shallow inversion: both
-make the hatch under-fire. An unknown class, or a build without the field
-(runs before the bits shipped), draws no hatch. If the stability request
-fails, [the renderer](../../apps/preview/src/features/ridge/ridge-render.ts)
+mixes, until pilot truth says otherwise. Model nights are often too well mixed,
+and an isobaric level well above 100 m thins a shallow inversion: both make the
+hatch under-fire. An unknown class, or a build without the field (runs before
+the bits shipped), draws no hatch. If the stability request fails, the renderer
 marks otherwise eligible terrain unknown at winds up to 8.1 m/s.
 
 **Convergence is unchanged.** Ridge and Convergence are separate Fields, never
@@ -230,8 +225,8 @@ carry response tiles (measured on the spike area).
 
 ## Step 1 results
 
-Measured 2026-12-17 on Mapterhorn pin `fa356a37` with
-[report.py](../../apps/batch/src/ridge/report.py). Net climb is for a
+Measured 2026-12-17 on Mapterhorn pin `fa356a37` with `report.py` of the
+[ridge build](../../apps/batch/src/ridge/README.md). Net climb is for a
 30 km/h wind onto the face.
 
 | Fixture | Cell | KB/km² | Net climb max | Finding |
@@ -266,14 +261,13 @@ Measured 2026-12-17 on Mapterhorn pin `fa356a37` with
 - **Sea.** Mapterhorn carries no bathymetry: the Torrey Pines and Pilat
   windows bottom out at −1 and −2 m, and open-ocean tiles are absent.
 - **Licences.** All 151 sources in Mapterhorn's
-  [attribution.json](https://download.mapterhorn.com/attribution.json) carry,
-  by licence name, terms that allow derived data with attribution (CC BY,
-  CC0, public domain, Etalab, DL-DE, open government licences, Copernicus).
-  Japan's GSI tiles carry a Survey Act approval issued to Mapterhorn.
-  Pending reuse clearance, [z11](../../apps/batch/src/ridge/detail.py) omits
-  padded windows touching the rectangle around Japan and its outlying
-  islands. This leaves parts of Korea, Taiwan and the Russian Far East
-  at z10. The Field shows `© Mapterhorn`, as the basemap does.
+  [attribution.json](https://download.mapterhorn.com/attribution.json) carry, by
+  licence name, terms that allow derived data with attribution (CC BY, CC0,
+  public domain, Etalab, DL-DE, open government licences, Copernicus). Japan's
+  GSI tiles carry a Survey Act approval issued to Mapterhorn. Pending reuse
+  clearance, z11 omits padded windows touching the rectangle around Japan and
+  its outlying islands. This leaves parts of Korea, Taiwan and the Russian Far
+  East at z10. The Field shows `© Mapterhorn`, as the basemap does.
 - **Open for validation.** Steep Alpine faces exceed what linear theory can
   hold, so slope saturation is decided with physics validation, whose sites
   have gentler slopes, and with pilot truth. Canopy edges on GLO-30 farmland
@@ -282,8 +276,7 @@ Measured 2026-12-17 on Mapterhorn pin `fa356a37` with
 ## Physics validation results (Perdigão)
 
 Data: NCAR EOL datasets 536.011 (ISFS 5-minute towers) and 536.085 (DLR
-coplanar lidar, 25 days, 3 May to 12 June 2017), scored by
-[validate_perdigao.py](../../apps/batch/src/ridge/validate_perdigao.py). The
+coplanar lidar, 25 days, 3 May to 12 June 2017), scored by `validate_perdigao.py`. The
 lidars' plane runs 236°, across both ridges, so south-west winds (236° ± 30°,
 at least 4 m/s) blow along it. Input wind: tower tse04 at 100 m on the
 upwind crest, divided by the model's own crest speed-up there (1.43 for 236°),
@@ -358,11 +351,10 @@ toward 0 (a 6 m/s cap turns the 0.16 below into 0.03). The fixed 150 to 300 m ba
 
 ## Client v5 check
 
-Compared all 40 z11 children of ten stored parents on the v2 terrain pin
-using identical daylight wind lattices. The [renderer](../../apps/preview/src/features/ridge/ridge-render.ts)
-kept every lee and unknown pixel. New local cliffs added 1,013 unknown cells
-in the Forclaz parent and 56 in New Zealand. The Sorriso forest fixture
-stayed clear at 9.9 m/s from 90°.
+Compared all 40 z11 children of ten stored parents on the v2 terrain pin using
+identical daylight wind lattices. The renderer kept every lee and unknown pixel.
+New local cliffs added 1,013 unknown cells in the Forclaz parent and 56 in New
+Zealand. The Sorriso forest fixture stayed clear at 9.9 m/s from 90°.
 
 Peak net climb on the colour ramp within 2 km north, south, east and west of each
 fixture, limited to the containing parent. Neutral air and 7 m/s wind.
@@ -386,11 +378,11 @@ of the former climb / unknown boundary as too strong on phone and desktop.
 
 ## Client v3 checks
 
-On production terrain `ridge-v2-fa356a37-20261219T0000Z`, with a uniform
-7 m/s southerly wind, daylight and neutral air, the 4 km square around Daniels
+On production terrain `ridge-v2-fa356a37-20261219T0000Z`, with a uniform 7 m/s
+southerly wind, daylight and neutral air, the 4 km square around Daniels
 (38.3105, −78.512) went from 0% to 18.2% visible climb and 69.9% to 19.5% lee.
-The [Sorriso fixture](../../apps/batch/src/ridge/report.py) remained clear
-at 9.9 m/s. These comparisons isolate the client rules.
+The Sorriso fixture remained clear at 9.9 m/s. These comparisons isolate the
+client rules.
 
 At Woodstock launch (38.8706, −78.4500), RRFS 2026-12-20 06Z +38 h
 gave 4.86 m/s from 298° at 50 m. The local response gave −0.02 m/s net.

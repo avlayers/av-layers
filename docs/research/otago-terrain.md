@@ -8,13 +8,13 @@ The [NZ launch replay](launch-terrain.md) checks full slope windows and pin shif
 
 ## Coverage
 
-[Mapterhorn z14 polygons](https://mapterhorn.com/coverage/) over
-[catalogue 29e9e0ade4be](../../apps/preview/public/sites/720f36c91a89/index.json)
-matched the [16 December baseline](https://github.com/avlayers/av-layers/issues/530#issuecomment-7755445084).
-Of 38 ParaglidingEarth points strictly inside 44–45.4°S and 168–169.8°E,
-nine had NZ and GLO-30, including Coronet Peak and Skyline Gondola. The
-remaining 29 had GLO-30 alone, including Treble Cone. In Australia, Red Bluff
-had au5h and GLO-30. Donna Buang and Mt Dandenong had GLO-30 alone.
+[Mapterhorn z14 polygons](https://mapterhorn.com/coverage/) over catalogue
+29e9e0ade4be matched the [16 December
+baseline](https://github.com/avlayers/av-layers/issues/530#issuecomment-7755445084).
+Of 38 ParaglidingEarth points strictly inside 44–45.4°S and 168–169.8°E, nine
+had NZ and GLO-30, including Coronet Peak and Skyline Gondola. The remaining 29
+had GLO-30 alone, including Treble Cone. In Australia, Red Bluff had au5h and
+GLO-30. Donna Buang and Mt Dandenong had GLO-30 alone.
 
 Each pair straddles a source boundary inside one tile
 ([Queenstown](https://single-archive-tiles.mapterhorn.com/coverage/14/15865/10493.mvt),

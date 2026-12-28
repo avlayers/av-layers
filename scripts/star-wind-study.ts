@@ -1,4 +1,4 @@
-/** Offline paired Stars replay. See packages/forecast/README.md. */
+/** Offline paired Stars replay. See docs/research/wind-hazard-replay.md. */
 import { resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { getBit, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, type CoverageMask } from '@av/contracts';

@@ -1,31 +1,28 @@
 # `@av/batch`
 
-Builds v5 forecast manifests, numeric `map-data` chunks, point samples, and
-atmospheric profiles.
+Builds a forecast: reads a weather model, solves lift on fine terrain, and writes
+map data, point samples and profiles behind one manifest.
 
 ```sh
 AV_NUMERIC_WIND=true pnpm forecast --model gfs --out output --cache-dir .cache/gfs \
   --terrain-catalog-ref output/terrain-catalog-ref.json --terrain-store-dir .cache/terrain
-pnpm test apps/batch
-pnpm test:integration apps/batch
 ```
 
-Prints the manifest path under `output/builds/gfs/`. Pass `--cycle` for a
-specific UTC run; omit `--terrain-store-dir` to read terrain from R2. Full local
-workflow and `capacity` / `input:proof` examples live in
-[local development](../../docs/development.md#build-a-real-forecast) and the
-[CLI reference](../../docs/reference.md#batch-cli).
+It prints the path of the manifest. `--cycle` picks a run, by default the newest.
+Without `--terrain-store-dir` the terrain comes from R2. Exit code 1 means a failed
+or over-budget build, 2 a wrong command. [Development](../../docs/development.md#build-a-real-forecast)
+walks through a local build, the [reference](../../docs/reference.md#batch-cli) lists
+every command.
 
-`pnpm capacity` exits `1` over budget; bad flags, commands, or models exit `2`.
-The manifest's `metrics` record capacity, elapsed time and peak RSS.
+Weather arrives through one adapter per source format:
+[indexed GRIB2](src/indexed-grib/README.md), [split GRIB2](src/split-grib/README.md)
+and [WRF Zarr](src/wrf-zarr/README.md). The [terrain catalog](src/terrain/README.md)
+and the [ridge tiles](src/ridge/README.md) are built on their own.
 
 ## Parallel builds
 
-[forecast.yml](../../.github/workflows/forecast.yml) selects models.
-[forecast-model.yml](../../.github/workflows/forecast-model.yml) prepares
-terrain, freezes the plan and dispatches one job per frame group. Workers
-upload map data, samples and profiles. Assembly verifies receipts before
-publication.
+The hosted build freezes a plan, builds each group of frames as its own job, and
+publishes once every receipt checks out.
 
 ```mermaid
 flowchart LR
@@ -35,22 +32,6 @@ flowchart LR
   publish --> api[Verify live API]
 ```
 
-[identity.ts](src/identity.ts) hashes producer source bytes, including comments.
-[Resume](../../docs/operations.md#resume-a-build) requires the same producer
-content and dirty state.
-
-## Source layout
-
-- [src/providers.ts](src/providers.ts): selects and normalizes weather source
-  adapters ([indexed-grib](src/indexed-grib/README.md),
-  [split-grib](src/split-grib/README.md), [wrf-zarr](src/wrf-zarr/README.md)).
-- [src/terrain/](src/terrain/README.md): Copernicus GLO-90 import and sparse DEM
-  preparation.
-- [src/ridge/](src/ridge/README.md): static terrain responses for Ridge.
-- [src/whole-domain/frames.ts](src/whole-domain/frames.ts): derives and packs
-  layers.
-- [src/parallel.ts](src/parallel.ts) & [src/build-receipts.ts](src/build-receipts.ts):
-  plans/assembles shards and verifies uploads.
-- [src/publication.ts](src/publication.ts): validates objects and commits the
-  latest pointer.
-- [src/capacity.ts](src/capacity.ts): build memory and storage budgets.
+The producer hash covers source bytes, comments included, so an edited comment
+makes a new recipe. [Resuming a build](../../docs/operations.md#resume-a-build) needs
+the recipe it started with.

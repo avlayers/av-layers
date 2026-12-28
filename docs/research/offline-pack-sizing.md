@@ -17,7 +17,7 @@ pnpm pack:size --center 46.65,8.0 --side-km 60 --launch-detail --pack-models --c
 ## Production builds · 28 December 2026 UTC
 
 Measured against `https://windy-av-api-production.jdorrance.workers.dev` with
-`scripts/pack-size.ts` (`--frames 5 --route-samples 4 --point-frames 6 --concurrency 2`).
+`pnpm pack:size` (`--frames 5 --route-samples 4 --point-frames 6 --concurrency 2`).
 60 km packs include a ±0.06° native wind detail box (`--launch-detail`); 150 km
 corridor packs exclude native wind detail. All totals reflect full-run horizons
 (`renderedFrames` for map tiles and route packs, all `manifest.frames` for
@@ -45,7 +45,7 @@ Test centres: Alps (Interlaken `46.65, 8.00`), Northern Virginia (Woodstock
 Actual stored bytes sum per-chunk `deflate-raw` map tiles (IndexedDB),
 uncapped uncompressed route packs (Cache Storage), and one centre point
 forecast (uncompressed JSON in IndexedDB). Current estimates come from
-`pack-estimate.ts` (`STORED_RATIO = 0.3`, `POINT_FRAME_BYTES = 5_600`,
+the estimator (`STORED_RATIO = 0.3`, `POINT_FRAME_BYTES = 5_600`,
 `MAX_ROUTE_PACKS = 240`). XC and z8 launch tiles are listed separately as
 prospective additions.
 
@@ -67,7 +67,7 @@ overhead (unmeasured here; typically 1.3–2× on Safari/iOS).
 
 ## Map-data tiles and compression ratios
 
-Per-chunk `zlib.deflateRawSync` matches `writeFrame` in `pack-store.ts`. Frame-pack
+Per-chunk `zlib.deflateRawSync` matches `writeFrame`. Frame-pack
 wire gzip bytes track `deflate-raw` IDB bytes within 1%.
 
 ### Per-model map-data breakdown
@@ -150,7 +150,7 @@ per-frame chunks.
 
 `route-pack?version=2` responses are stored uncompressed in Cache Storage.
 Eight of fourteen model×150 km combinations exceed `MAX_ROUTE_PACKS = 240`,
-omitting days and causing `pack-estimate.ts` to report `0` bytes for every
+omitting days and causing the estimator to report `0` bytes for every
 omitted day while withholding `whole: true`.
 
 | Pack | Model | Blk/day × days | Total (omitted) | Est. capped MB | Actual raw MB | `deflate` MB | Ratio | 250 km packs | 250 km raw MB | 250 km `deflate` MB |
@@ -197,7 +197,7 @@ model's 150 km sampled `deflate-raw` ratio:
 ## Point forecasts (`/profile` + `/sample`)
 
 Measured at each region's centre coordinate with `pointSelection(build, true)`
-(including `visibility` where supported). `pack-store.ts` stores per-frame JSON
+(including `visibility` where supported). The pack store keeps per-frame JSON
 strings uncompressed in IndexedDB. `combined B/f` divides total stored JSON
 bytes by `manifest.frames.length` for direct comparison against
 `POINT_FRAME_BYTES = 5_600`.
@@ -282,7 +282,7 @@ models; a 9-tile 150 km Alps corridor (1,206 launches) adds 6.61 MB.
 
 ## Recommendations
 
-### (a) `pack-estimate.ts` constants
+### (a) Constants of the estimator
 
 1. **Per-class tile compression ratios** (replacing single `STORED_RATIO = 0.3`):
    - `wind`: `0.70` (measured weighted `0.629`, peak `0.794`)
@@ -299,7 +299,7 @@ models; a 9-tile 150 km Alps corridor (1,206 launches) adds 6.61 MB.
      on Caucasus GFS). Keep a static fallback constant of `9_200` B/frame for
      callers without manifest level metadata (`pointSize`).
 3. **Uncapped route estimate and Safari/WebKit quota overhead**:
-   - Count every planned route day in `pack-estimate.ts` (never `0` for omitted
+   - Count every planned route day in the estimate (never `0` for omitted
      days). Multiply by `1.02` while stored uncompressed in Cache Storage, or
      by `0.32` once `#1692` compresses route packs with `deflate-raw`.
    - Measure `navigator.storage.estimate().usage` against summed `pack-size`
@@ -361,12 +361,11 @@ coverage-completion and safety-layer scoring**:
   ratio is `0.235–0.383` (72–74% reduction in Alps/NOVA/Caucasus, 67% in NZ).
   This cuts Alps 150 km route storage from 213.1 MB to 56.4 MB, NOVA 150 km
   from 193.6 MB to 52.7 MB, and Alps 250 km from 540.4 MB to 142.2 MB.
-- **Worker cold-miss R2 and request envelope** (`apps/api/src/route-pack.ts`):
-  each cold block reads up to `MAX_ROUTE_PACK_READ_BYTES = 4 MiB` from R2
-  (typically ~0.8–1.6 MiB across shard groups), batched at
-  `ROUTE_PACKS_AT_ONCE = 2` and `ROUTE_PACKS_MAX_BYTES = 512 KiB` (~2 fine
-  blocks per `route-packs` request on `icon-ch2`). Per-sync cold-cycle scaling
-  on `icon-ch2`:
+- **Worker cold-miss R2 and request envelope**: each cold block reads up to
+  `MAX_ROUTE_PACK_READ_BYTES = 4 MiB` from R2 (typically ~0.8–1.6 MiB across
+  shard groups), batched at `ROUTE_PACKS_AT_ONCE = 2` and `ROUTE_PACKS_MAX_BYTES
+  = 512 KiB` (~2 fine blocks per `route-packs` request on `icon-ch2`). Per-sync
+  cold-cycle scaling on `icon-ch2`:
   - Cap `240`: ~120 requests, ~0.2–0.9 GiB R2 reads.
   - Cap `512` (covers 150 km = 468 blocks on `icon-ch2`): ~234 requests,
     ~0.4–1.9 GiB R2 reads on `icon-ch2` (~900 blocks across 3 Alps models).
@@ -404,3 +403,28 @@ coverage-completion and safety-layer scoring**:
   a 4 KB floor per non-empty z8 tile) when site counts are known from the
   shared site tile inventory (`#1645`), or `200_000` B per intersecting
   non-empty z8 tile as a flat fallback.
+
+## Earlier measurements · December 2026
+
+Map data on a 100 km box before compression on the device. Rows marked † were measured
+again on 2026-12-18 with `wind-gust-10m` (Front Range box `-105.9,39.55,-104.73,40.45`,
+Alps box `6.4,45.5,7.7,46.4`). The Southern Alps row predates gusts and the 72 h NZ run.
+
+| Box | Model | Hours | Requests | Wire (gzip) | Stored raw |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Colorado Front Range † | RRFS (3 km) | 84 | 10,416 | 27.5 MB | 113 MB |
+| Colorado Front Range † | GFS | 72 | 6,696 | 15.7 MB | 76 MB |
+| Colorado Front Range † | HRDPS | 48 | 1,200 | 3.2 MB | 18 MB |
+| Southern Alps | WRF-NZ (1.5 km) | 48 | | 14.7 MB | 51 MB |
+| Alps † | ICON-EU | 72 | 9,576 | 27.6 MB | 114 MB |
+
+- **Basemap and terrain:** about 3.7 KB a vector tile and 165 KB a terrain tile. Mapterhorn
+  z10 over a 60 km square takes 9.9 MB in the Alps, 8.7 MB at Queenstown.
+- **Download lanes:** with 6 to 16 lanes and 512 KiB series requests, a fresh ICON-EU series
+  went from 37.5 s to 10.8 s (8 to 17 requests a second), and 240 fine chunks from
+  8.1–8.5 s to 4.7–5.2 s.
+- **Terrain check:** desktop Chromium 156 checked 66 stored WebPs (10,074,532
+  bytes) in 86.7 ms median with no terrain request
+  ([#1501](https://github.com/avlayers/av-layers/issues/1501)).
+- **Warm reload:** 665 ms with a pack, 865 ms without the worker (fixture, headless
+  Chromium).
