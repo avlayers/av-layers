@@ -171,6 +171,54 @@ describe('groundEnvelope', () => {
   const run = () => groundEnvelope(route, cumulative, groundAt, new AbortController().signal);
   afterEach(() => { releaseGround(); });
 
+  it.each(['fetch', 'body', 'decode'] as const)('bounds a stalled %s and allows a healthy retry', async stage => {
+    const deadline = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
+    let reached!: () => void;
+    const ready = new Promise<void>(resolve => { reached = resolve; });
+    const stalled = () => { reached(); return new Promise<never>(() => {}); };
+    const owners: AbortSignal[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+      owners.push(init.signal!);
+      if (stage === 'fetch') return stalled();
+      const response = new Response('tile');
+      if (stage === 'body') response.blob = stalled;
+      return response;
+    }));
+    if (stage === 'decode') vi.stubGlobal('createImageBitmap', stalled);
+    const flight = run();
+    await ready;
+    expect(timeout).toHaveBeenCalledWith(3000);
+    deadline.abort();
+    const result = await flight;
+    expect(result.failed).toBe(true);
+    expect(result.high.every(Number.isNaN)).toBe(true);
+    expect(owners.every(owner => owner.aborted)).toBe(true);
+    serve({});
+    expect((await run()).failed).toBe(false);
+  });
+
+  it('stops a superseded wait without aborting shared terrain', async () => {
+    stubDecoder({});
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const owners: AbortSignal[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+      owners.push(init.signal!);
+      await gate;
+      return new Response('tile');
+    }));
+    const first = new AbortController(), old = groundEnvelope(route, cumulative, groundAt, first.signal);
+    const count = owners.length;
+    first.abort();
+    const current = run();
+    await expect(old).rejects.toMatchObject({ name: 'AbortError' });
+    expect(owners).toHaveLength(count);
+    expect(owners.some(owner => owner.aborted)).toBe(false);
+    release();
+    expect((await current).failed).toBe(false);
+  });
+
   it('holds a crest one pixel wide between two entries, the highest and the lowest ground near each', async () => {
     // Halfway between entries 4 and 5: no entry's own point is on it.
     const at = pointAlong(route, cumulative, (groundAt[4]! + groundAt[5]!) / 2), crest = pixel(at.lat, at.lon, DEM_PACK_ZOOM);

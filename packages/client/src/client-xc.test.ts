@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { cleanOriginName } from '@av/contracts/xc-route';
 import { encodeXcTile } from '@av/contracts/xc-file';
 import { createForecastRequestScheduler, type ForecastRequestSpec, type PinnedBuild } from './index.ts';
-import { fetchRouteEstimate, fetchXcTile } from './client-xc.ts';
+import { fetchRouteEstimate, fetchXcTile, routeEstimateQuery } from './client-xc.ts';
 
 const NOW = Date.parse('2026-12-27T12:00:00.000Z');
 const mockBuild = {
@@ -53,6 +53,8 @@ describe('@av/client/xc', () => {
     }, mockBuild, { lat: -30.65, lon: 24.01, polar: 'hang-glider', speed: 42, priority: 'foreground' });
 
     expect(calls).toBe(2);
+    expect(specs[0]!.init?.cache).toBe('no-store');
+    expect(new URL(specs[0]!.url).search.slice(1)).toBe(routeEstimateQuery({ lat: -30.65, lon: 24.01, polar: 'hang-glider', speed: 42 }));
     expect(specs[0]!.priority).toBe('foreground');
     expect(specs[0]!.url).toContain('polar=hang-glider');
     expect(res.polar).toBe('hang-glider');
@@ -148,5 +150,16 @@ it('keeps the original XC deadline through the retry wait', async () => {
     baseUrl: 'https://test', fetchImpl, requestTimeoutMs: 20, now: () => NOW
   }, mockBuild, { lat: 1, lon: 2 });
   await expect(pending).rejects.toMatchObject({ name: 'TimeoutError' });
+  expect(fetchImpl).toHaveBeenCalledOnce();
+});
+
+it.each([11_950, 12_050])('returns a 503 at %i ms without starting another cold estimate', async elapsed => {
+  let clock = NOW;
+  const fetchImpl = vi.fn(async () => {
+    clock += elapsed;
+    return Response.json({ title: 'resource-limit' }, { status: 503, headers: { 'Retry-After': '1' } });
+  });
+  const result = fetchRouteEstimate({ baseUrl: '', fetchImpl, now: () => clock }, mockBuild, { lat: 1, lon: 2 });
+  await expect(result).rejects.toMatchObject({ status: 503, code: 'resource-limit' });
   expect(fetchImpl).toHaveBeenCalledOnce();
 });

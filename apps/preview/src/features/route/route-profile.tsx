@@ -1,3 +1,4 @@
+import { traceRoute } from '../../platform/trace';
 import { baseUnitSystem, routeSampleValues, type DisplayUnits, type RouteSampleValues } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
 import type { RouteAirspace } from '@av/windgram/route-section';
@@ -112,10 +113,12 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
 
   // A read with tiles that failed shows them as unknown and tries again after 30 s, or when the network is back.
   const terrain = useTerrain(profile);
+  // A failed DEM still permits airspace checks with absolute or surface limits.
+  const waitTerrain = loading && !terrain.ground.some(Number.isFinite);
   const [zones, setZones] = useState<{ terrain: Terrain; list: readonly RouteAirspace[]; unknown: readonly (readonly [number, number])[] } | null>(null);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
-    if (!airspace) { setZones(null); return; }
+    if (!airspace || waitTerrain) return;
     let live = true, timer = 0, stopOnline = () => {};
     const again = () => { if (live) setRetry(n => n + 1); };
     const shown = () => { if (document.visibilityState === 'visible' && online.peek()) again(); };
@@ -133,12 +136,13 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
         if (unknown.length) later();
       }, later);
     return () => { live = false; clearTimeout(timer); stopOnline(); document.removeEventListener('visibilitychange', shown); };
-  }, [airspace, terrain, retry]);
-  const shownZones = zones?.terrain === terrain ? zones : null;
+  }, [airspace, terrain, waitTerrain, retry]);
+  const shownZones = airspace && zones?.terrain === terrain ? zones : null;
 
   // The latest callback, read by effects that must not re-run when the parent passes a new closure.
   const scrub = useRef(onScrub);
   scrub.current = onScrub;
+  const checking = loading || !!profile.pending;
   const { samples, cumulative } = profile, length = cumulative.at(-1) ?? 0, { width, height } = size;
   useEffect(() => {
     if (!chart.current || !section) return;
@@ -150,9 +154,9 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
       return;
     }
     // The chart marks the crux only under a ceiling line it draws.
-    const least = profile.pending ? null : crux(profile, samples, values);
+    const least = checking ? null : crux(profile, samples, values);
     const ground = chartGround(profile);
-    const columnValues = profile.pending ? values : applyHazardSpans(samples, values, length, profile.hazardSpans);
+    const columnValues = applyHazardSpans(samples, values, length, profile.hazardSpans);
     const parentAt = (index: number) => {
       const reading = profile.parent?.[index];
       if (!reading || reading.state === 'clear' || !Number.isFinite(samples[index]?.etaMs)) return {};
@@ -170,34 +174,34 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
           ...parentAt(i), ...col, ...(suppressEdge && col.boundaryIncomplete ? { boundaryIncomplete: false } : {}),
           atM: sample.atM, groundM: i === samples.length - 1 ? ground.at(-1)!.m : groundNear(profile.groundAt, profile.ground, sample.atM),
           // Times wait for the ground-speed read: until then they are still-air guesses.
-          ...Number.isFinite(sample.etaMs) && !profile.pending ? { time: noArrival && i > 0 ? '—' : coarse && i > 0 ? coarseClockText(sample.etaMs, timeZone) : cardHour(sample.etaMs, timeZone) } : {}, pending: !!profile.pending?.has(i)
+          ...Number.isFinite(sample.etaMs) && !checking ? { time: noArrival && i > 0 ? '—' : coarse && i > 0 ? coarseClockText(sample.etaMs, timeZone) : cardHour(sample.etaMs, timeZone) } : {}, pending: !!profile.pending?.has(i)
         };
       }),
       ...(profile.winds ? { winds: profile.winds } : {}),
-      sunsetAtM: profile.pending ? null : sunsetAlong(profile),
+      sunsetAtM: checking ? null : sunsetAlong(profile),
       unreachedAtM: blockedAlong(profile),
       unreachedInclusive: blockedInclusive(profile),
       crux: least?.drawn ? least : null,
       theme,
-      ...(shownZones?.list.length ? { airspace: shownZones.list } : {}),
-      ...(shownZones?.unknown.length ? { airspaceUnknown: shownZones.unknown } : {}),
+      ...(airspace ? { airspace: shownZones?.list, airspaceUnknown: shownZones?.unknown ?? [[0, length]] } : {}),
       ground,
       groundLow: profile.groundAt.map((atM, i) => ({ atM, m: profile.groundLow[i] ?? NaN })),
       turnpoints: profile.points.map((_, i) => ({
         atM: cumulative[i]!,
-        time: profile.pending || (noArrival && i > 0) ? '' : (coarse && i > 0 ? coarseClockText : clockText)(turnpointEtaMs(profile, i), timeZone, profile.startMs)
+        time: checking || (noArrival && i > 0) ? '' : (coarse && i > 0 ? coarseClockText : clockText)(turnpointEtaMs(profile, i), timeZone, profile.startMs)
       }))
     });
+    traceRoute(values.some(Boolean) ? 'columns' : 'shell');
     // The cursor stays where it was as the chart redraws: same distance, same level.
-    const held = cursor.current, again = held ? made.near(held.pick) : null;
+    const held = cursor.current, again = held && !checking ? made.near(held.pick) : null;
     if (held && again) { cursor.current = { ...held, pick: again }; made.paint(again, held.touch); onScrub(again.atM); }
     else if (held) { cursor.current = null; onScrub(null); }
-  }, [section, profile, width, height, units, timeZone, theme, shownZones, noArrival, coarse]);
+  }, [section, profile, checking, width, height, units, timeZone, theme, airspace, shownZones, noArrival, coarse]);
   useEffect(() => () => { if (cursor.current) scrub.current(null); }, []);
 
   const show = (pick: RoutePick | null, touch: boolean, pinned: boolean, announce = false) => {
     const made = mounted.current;
-    if (!made || !pick) return;
+    if (!made || !pick || checking) return;
     cursor.current = { pick, pinned, touch };
     made.paint(pick, touch);
     onScrub(pick.atM);
@@ -253,7 +257,7 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
 
   const waiting = profile.pending?.size ?? 0, progress = waiting && samples.length ? 1 - waiting / samples.length : null;
   return (
-    <div class="route-profile" ref={host} tabIndex={0} aria-label="Route profile" aria-busy={loading || waiting > 0}
+    <div class="route-profile" ref={host} tabIndex={0} aria-label="Route profile" aria-busy={checking}
       onPointerMove={move} onPointerDown={down} onPointerUp={up} onPointerLeave={leave} onPointerCancel={leave} onKeyDown={key} onBlur={() => { if (!cursor.current?.pinned) clear(); }}>
       <div class="route-section-host" ref={chart} />
       <span class="sr-only" aria-live="polite" ref={said} />

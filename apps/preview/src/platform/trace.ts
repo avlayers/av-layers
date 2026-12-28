@@ -4,7 +4,7 @@ type TraceMark = 'av:requested' | 'av:metadata-ready' | 'av:bytes-ready' | 'av:p
 /** `launches`: launches in view with wind sectors, split into final, pending, and unsupported, ms from the new hour, and dev builds' demotions. */
 interface TraceDetail { frame: string | null; layer: string | null; buildId: string | null; view?: string; generation?: number; launches?: { visible: number; fitFinal: number; pending: number; unsupported: number; msToFinal: number; demotions?: number } }
 
-const NAMES: readonly TraceMark[] = ['av:requested', 'av:metadata-ready', 'av:bytes-ready', 'av:prepared', 'av:uploaded', 'av:painted', 'av:presented', 'av:settled', 'av:cleared', 'av:launches'];
+const names = new Set<string>();
 // Read at load: the app rewrites the URL without the bench parameter. The bench keeps every mark.
 const BENCH = new URLSearchParams(globalThis.location?.search ?? '').has('benchObserver');
 /** Marks kept outside the bench before the oldest batch is cleared, so long sessions stay bounded. */
@@ -14,15 +14,30 @@ let requested: TraceDetail | null = null;
 
 export function traceMark(name: TraceMark, detail: TraceDetail): void {
   if (name === 'av:requested') requested = detail = { ...detail, generation: ++generation };
+  writeMark(name, detail);
+  if (name === 'av:uploaded' && detail.layer !== 'wind' && typeof requestAnimationFrame === 'function') requestAnimationFrame(() => requestAnimationFrame(() => traceMark('av:painted', detail)));
+}
+
+type RouteStage = 'suggest' | 'options' | 'edit' | 'hours' | 'scenarios' | 'hazards' | 'terrain' | 'profile'
+  | 'incomplete' | 'checked' | 'winds' | 'shell' | 'columns' | 'failed';
+let selection = 0, estimate = 0;
+
+export function traceRoute(stage: RouteStage): void {
+  if (stage === 'edit') selection++;
+  if (stage === 'suggest') estimate++;
+  writeMark(`av:route-${stage}`, { selection, estimate });
+}
+
+function writeMark(name: string, detail: unknown): void {
   if (typeof performance === 'undefined' || typeof performance.mark !== 'function') return;
   try {
     if (!BENCH && ++written > RETAINED_MARKS && typeof performance.clearMarks === 'function') {
-      for (const mark of NAMES) performance.clearMarks(mark);
+      for (const mark of names) performance.clearMarks(mark);
       written = 1;
     }
+    names.add(name);
     performance.mark(name, { detail });
   } catch { /* marks are diagnostics */ }
-  if (name === 'av:uploaded' && detail.layer !== 'wind' && typeof requestAnimationFrame === 'function') requestAnimationFrame(() => requestAnimationFrame(() => traceMark('av:painted', detail)));
 }
 
 /** Longest wait for the first forecast on screen before deferred startup work proceeds anyway. */

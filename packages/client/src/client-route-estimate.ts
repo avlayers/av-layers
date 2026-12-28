@@ -24,7 +24,8 @@ interface RouteEstimateRequest {
 
 const roundInt = (n?: number) => Number.isFinite(n) ? String(Math.round(n!)) : undefined;
 
-export async function fetchRouteEstimate(o: XcClientOptions, build: PinnedBuild, r: RouteEstimateRequest): Promise<RouteEstimateResponse> {
+/** The planner and transport key the same serialized selection, including launch overrides. */
+export function routeEstimateQuery(r: RouteEstimateRequest): string {
   if (!Number.isFinite(r.lat) || Math.abs(r.lat) > 90 || !Number.isFinite(r.lon) || Math.abs(r.lon) > 180
     || (r.mode !== undefined && !(XC_QUERY_MODES as readonly string[]).includes(r.mode))
     || (r.polar !== undefined && !isXcPolar(r.polar))) {
@@ -34,7 +35,11 @@ export async function fetchRouteEstimate(o: XcClientOptions, build: PinnedBuild,
   for (const [k, v] of [['time', r.time], ['mode', r.mode], ['polar', r.polar], ['name', cleanOriginName(r.name)], ['speed', roundInt(r.speed)], ['ground', roundInt(r.ground)]] as const) {
     if (v) p.set(k, v);
   }
-  const bytes = await fetchBuildBytes(o, build, r.now, `route-estimate?${p}`, 'application/json', 'json', MAX_XC_RESPONSE_BYTES, r.priority ?? 'background', r.signal);
+  return p.toString();
+}
+
+export async function fetchRouteEstimate(o: XcClientOptions, build: PinnedBuild, r: RouteEstimateRequest): Promise<RouteEstimateResponse> {
+  const bytes = await fetchBuildBytes(o, build, r.now, `route-estimate?${routeEstimateQuery(r)}`, 'application/json', 'json', MAX_XC_RESPONSE_BYTES, r.priority ?? 'background', r.signal);
   let json: unknown;
   try { json = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new InvalidApiResponseError('Invalid JSON'); }
   const parsed = routeEstimateResponseSchema.safeParse(json), m = build.manifest;

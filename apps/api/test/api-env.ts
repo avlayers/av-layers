@@ -6,11 +6,7 @@ import type { RequestMetrics } from '../src/resources';
 
 type App = ReturnType<typeof createApp>;
 type Limit = (options: { key: string }) => Promise<{ success: boolean }>;
-type ApiBindings = {
-  BUCKET: R2Bucket; SAMPLE_RATE_LIMITER: { limit: Limit }; NUMERIC_RATE_LIMITER?: { limit: Limit };
-  AV_LOCAL_DEVELOPMENT?: string; AV_DEPLOYMENT_ID?: string; AV_REQUEST_METRICS?: string; AV_RESPONSE_CACHE?: string;
-  AV_AIRSPACE_URL?: string;
-};
+type ApiBindings = Parameters<App['fetch']>[1];
 
 export const encodeJson = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 export const sha256Hex = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');

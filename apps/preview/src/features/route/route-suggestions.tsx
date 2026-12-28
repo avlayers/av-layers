@@ -5,14 +5,13 @@ import { DEFAULT_XC_POLAR, XC_ROUTE_MODES, type XcPolarId, type XcRouteMode } fr
 import type { RouteEstimateResponse, SuggestedXcRoute } from '@av/contracts/xc-route';
 import { Glyph } from '../../ui/glyphs';
 import { dispDist, WING_CHOICES } from '../xc/xc-choices';
-
-export { fetchRouteEstimate } from '@av/client/xc';
+import { fetchRouteEstimate, routeEstimateQuery } from '@av/client/xc';
 
 const MODE_META: Readonly<Record<XcRouteMode, readonly [string, string]>> = {
   fai: ['Δ', 'FAI triangle'], flat: ['▽', 'Flat triangle'], oar: ['⇄', 'Out & return'], open: ['→', 'Open distance']
 };
 
-export function XcWingRow({ xcPolar = DEFAULT_XC_POLAR, onPolar }: {
+function XcWingRow({ xcPolar = DEFAULT_XC_POLAR, onPolar }: {
   readonly xcPolar?: XcPolarId;
   readonly onPolar: (id: XcPolarId) => void;
 }) {
@@ -28,7 +27,7 @@ export function XcWingRow({ xcPolar = DEFAULT_XC_POLAR, onPolar }: {
   );
 }
 
-export function unpackSuggestedRoute(route: SuggestedXcRoute, o: Turnpoint) {
+function unpackSuggestedRoute(route: SuggestedXcRoute, o: Turnpoint) {
   const points: Turnpoint[] = route.turnpoints.map((tp, i, all) => {
     if (i === 0 || (route.closed && i === all.length - 1)) return tp.name ? { ...o, name: tp.name } : o;
     return { lat: tp.lat, lon: tp.lon, ...(tp.name ? { name: tp.name } : {}) };
@@ -42,7 +41,7 @@ export function unpackSuggestedRoute(route: SuggestedXcRoute, o: Turnpoint) {
   };
 }
 
-export function XcSuggestBar({ estimate, suggesting, activeMode, units, onPick, onRefresh }: {
+function XcSuggestBar({ estimate, suggesting, activeMode, units, onPick, onRefresh }: {
   readonly estimate: RouteEstimateResponse | null;
   readonly suggesting: boolean;
   readonly activeMode: XcRouteMode | null;
@@ -76,3 +75,5 @@ export function XcSuggestBar({ estimate, suggesting, activeMode, units, onPick, 
     </div>
   );
 }
+
+export const routeSuggestions = { fetchRouteEstimate, routeEstimateQuery, unpackSuggestedRoute, XcSuggestBar, XcWingRow };

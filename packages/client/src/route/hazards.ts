@@ -69,43 +69,6 @@ function nativeGridOf(build: PinnedBuild): Grid | null {
 
 const ddaSegment = ddaGridSegment;
 
-/** Splits `[startM, endM]` (reached over `[eta0, eta1]`) across `intervals`, emitting `(subStartM, subEndM, etaMid, frameId)`. */
-function splitByFrames(
-  intervals: readonly FrameInterval[],
-  frames: readonly RouteFrame[],
-  startM: number,
-  endM: number,
-  eta0: number,
-  eta1: number,
-  emit: (subStartM: number, subEndM: number, etaMid: number, frame: string | null) => boolean
-): boolean {
-  if (!Number.isFinite(eta0) || !Number.isFinite(eta1)) return true;
-  if (eta1 <= eta0 + EPS) {
-    return emit(startM, endM, eta0, nearestFrame(frames, eta0));
-  }
-  const dt = eta1 - eta0, dm = endM - startM;
-  const distAt = (ms: number) => startM + dm * ((ms - eta0) / dt);
-  let cursor = eta0;
-  for (const iv of intervals) {
-    if (iv.endMs <= cursor + EPS) continue;
-    if (iv.startMs >= eta1 - EPS) break;
-    if (iv.startMs > cursor + EPS) {
-      const gapEnd = Math.min(iv.startMs, eta1);
-      if (!emit(distAt(cursor), distAt(gapEnd), (cursor + gapEnd) / 2, null)) return false;
-      cursor = gapEnd;
-    }
-    const ovStart = Math.max(cursor, iv.startMs), ovEnd = Math.min(eta1, iv.endMs);
-    if (ovEnd > ovStart + EPS) {
-      if (!emit(distAt(ovStart), distAt(ovEnd), (ovStart + ovEnd) / 2, iv.id)) return false;
-      cursor = ovEnd;
-    }
-  }
-  if (cursor < eta1 - EPS) {
-    if (!emit(distAt(cursor), endM, (cursor + eta1) / 2, null)) return false;
-  }
-  return true;
-}
-
 /** Trailing accumulation/max-gust intervals `(t_prev, t_frame]` for `frames`, plus manifest zero-duration frame ids. */
 function trailingIntervals(build: PinnedBuild, frames: readonly RouteFrame[]): {
   readonly intervals: FrameInterval[];
@@ -139,25 +102,10 @@ function trailingIntervals(build: PinnedBuild, frames: readonly RouteFrame[]): {
   return { intervals, zeroDuration };
 }
 
-/** Whether `[t0, t1]` overlaps any trailing interval in `intervals` (inclusive of an interval ending at `t0` when `inclusiveStart`). */
-function hasTrailingCoverage(intervals: readonly FrameInterval[], t0: number, t1: number, inclusiveStart = false): boolean {
-  if (t1 <= t0 + TIME_EPS_MS) {
-    return intervals.some(iv => iv.startMs <= t0 + TIME_EPS_MS && (inclusiveStart ? iv.endMs >= t0 - TIME_EPS_MS : iv.endMs > t0 + TIME_EPS_MS));
-  }
-  for (const iv of intervals) {
-    if (iv.endMs <= t0 + TIME_EPS_MS) {
-      if (inclusiveStart && iv.endMs >= t0 - TIME_EPS_MS && iv.endMs <= t0 + TIME_EPS_MS) return true;
-      continue;
-    }
-    if (iv.startMs >= t1 - TIME_EPS_MS) break;
-    if (Math.min(t1, iv.endMs) > Math.max(t0, iv.startMs) + TIME_EPS_MS) return true;
-  }
-  return false;
-}
-
-/** Intersects `[startM, endM]` (reached over `[eta0, eta1]` at constant speed) with trailing intervals `(startMs, endMs]`, emitting `null` for uncovered gaps. */
-function splitByTrailingIntervals(
+/** Intersect a crossing with frame or trailing intervals. At launch count even an interval ending at takeoff. */
+function splitIntervals(
   intervals: readonly FrameInterval[],
+  frames: readonly RouteFrame[] | null,
   startM: number,
   endM: number,
   eta0: number,
@@ -166,11 +114,13 @@ function splitByTrailingIntervals(
   inclusiveStart = false
 ): boolean {
   if (!Number.isFinite(eta0) || !Number.isFinite(eta1)) return true;
-  if (eta1 <= eta0 + TIME_EPS_MS) {
+  const eps = frames ? EPS : TIME_EPS_MS;
+  if (eta1 <= eta0 + eps) {
+    if (frames) return emit(startM, endM, eta0, nearestFrame(frames, eta0));
     let matched = false;
     for (const iv of intervals) {
-      const inEnd = inclusiveStart ? iv.endMs >= eta0 - TIME_EPS_MS : iv.endMs > eta0 + TIME_EPS_MS;
-      if (iv.startMs <= eta0 + TIME_EPS_MS && inEnd) {
+      const inEnd = inclusiveStart ? iv.endMs >= eta0 - eps : iv.endMs > eta0 + eps;
+      if (iv.startMs <= eta0 + eps && inEnd) {
         matched = true;
         if (!emit(startM, endM, eta0, iv.id)) return false;
       }
@@ -181,25 +131,25 @@ function splitByTrailingIntervals(
   const distAt = (ms: number) => startM + dm * ((ms - eta0) / dt);
   let cursor = eta0;
   for (const iv of intervals) {
-    if (iv.endMs <= cursor + TIME_EPS_MS) {
-      if (inclusiveStart && iv.endMs >= eta0 - TIME_EPS_MS && iv.endMs <= eta0 + TIME_EPS_MS) {
+    if (iv.endMs <= cursor + eps) {
+      if (inclusiveStart && iv.endMs >= eta0 - eps && iv.endMs <= eta0 + eps) {
         if (!emit(startM, startM, eta0, iv.id)) return false;
       }
       continue;
     }
-    if (iv.startMs >= eta1 - TIME_EPS_MS) break;
-    if (iv.startMs > cursor + TIME_EPS_MS) {
+    if (iv.startMs >= eta1 - eps) break;
+    if (iv.startMs > cursor + eps) {
       const gapEnd = Math.min(iv.startMs, eta1);
       if (!emit(distAt(cursor), distAt(gapEnd), (cursor + gapEnd) / 2, null)) return false;
       cursor = gapEnd;
     }
     const ovStart = Math.max(cursor, iv.startMs), ovEnd = Math.min(eta1, iv.endMs);
-    if (ovEnd > ovStart + TIME_EPS_MS) {
+    if (ovEnd > ovStart + eps) {
       if (!emit(distAt(ovStart), distAt(ovEnd), (ovStart + ovEnd) / 2, iv.id)) return false;
       cursor = ovEnd;
     }
   }
-  if (cursor < eta1 - TIME_EPS_MS) {
+  if (cursor < eta1 - eps) {
     if (!emit(distAt(cursor), endM, (cursor + eta1) / 2, null)) return false;
   }
   return true;
@@ -327,7 +277,7 @@ export function traverseRouteHazardCells(
     const nativeCell = row * grid.width + col;
     const dm = cellEndM - cellStartM, dt = eta1 - eta0;
     const timeAt = (m: number) => dm > EPS ? eta0 + dt * ((m - cellStartM) / dm) : eta0;
-    return splitByFrames(intervals, options.frames, cellStartM, cellEndM, eta0, eta1, (subStartM, subEndM, etaMid, frame) => {
+    return splitIntervals(intervals, options.frames, cellStartM, cellEndM, eta0, eta1, (subStartM, subEndM, etaMid, frame) => {
       if (!frame) {
         spans.push({ startM: subStartM, endM: subEndM, sampleIndex: -1 });
         return true;
@@ -336,10 +286,12 @@ export function traverseRouteHazardCells(
       if (index === null) return false;
       const t0 = timeAt(subStartM), t1 = timeAt(subEndM);
       const atTakeoff = Math.abs(t0 - options.startMs) <= TIME_EPS_MS;
-      const keepTrailing = zeroDurationFrames.has(frame) && !hasTrailingCoverage(trailing, t0, t1, atTakeoff);
+      // Stop at the first covered trailing interval. Only an uncovered zero-duration frame keeps its snapshot.
+      const keepTrailing = zeroDurationFrames.has(frame)
+        && splitIntervals(trailing, null, subStartM, subEndM, t0, t1, (_a, _b, _t, id) => id === null, atTakeoff);
       spans.push({ startM: subStartM, endM: subEndM, sampleIndex: index, ...(keepTrailing ? { keepTrailing: true } : {}) });
       if ((!precipTrailing && !gustTrailing) || keepTrailing) return true;
-      return splitByTrailingIntervals(trailing, subStartM, subEndM, t0, t1, (trStartM, trEndM, trEtaMid, trFrame) => {
+      return splitIntervals(trailing, null, subStartM, subEndM, t0, t1, (trStartM, trEndM, trEtaMid, trFrame) => {
         if (!trFrame) {
           trailingSpans.push({ startM: trStartM, endM: trEndM, sampleIndex: -1 });
           return true;

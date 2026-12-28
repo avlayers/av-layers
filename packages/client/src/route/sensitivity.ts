@@ -1,11 +1,11 @@
-import { isHazard, routePackHazardValues, type RouteSampleValues } from '../client-route.ts';
+import { routePackHazardValues, type RouteSampleValues } from '../client-route.ts';
 import type { PinnedBuild } from '../client-types.ts';
 import type { RouteForecast } from './forecast.ts';
 import { flightHazards, traverseRouteHazardCells } from './hazards.ts';
-import { flightScore, planFlight, type FlownRoute } from './hours.ts';
+import { flightVerdict, planFlight, type FlownRoute } from './hours.ts';
 import { etaAt, flightMs, nearestFrame, pointAlong, type RouteFrame, type SpeedMode } from './model.ts';
 import type { ParentReading } from './parent.ts';
-import { crux, integrateRouteSync, parentHazard, warnedParentByFrame, type Verdict } from './reading.ts';
+import { integrateRouteSync, parentHazard, warnedParentByFrame, type Verdict } from './reading.ts';
 
 export type SensitivityId = 'delay30' | 'delay60' | 'slower';
 
@@ -71,9 +71,7 @@ export function evaluateSensitivity(
     const checks = flightHazards(traversal, flight, crossed);
     const { values, hazardSpans } = checks;
     const parent = byFrame.size ? flight.samples.map(s => (s.frame ? byFrame.get(s.frame) : undefined)) : undefined;
-    const { shown } = flightScore(profile, { ...flight, ...checks, parent }, speedMps, speedMode);
-    const least = crux(profile, flight.samples, values);
-    const blocked = flight.blockedAtM != null || flight.legSpeedMps.includes(null);
+    const { shown, least, blocked } = flightVerdict(profile, { ...flight, ...checks, parent }, speedMps, speedMode);
     const arrivalMs = blocked ? Infinity : startMs + flightMs(profile.cumulative, length, speedMps, flight.legSpeedMps, flight.speedSpans, profile.launchDwellMs);
     const maxStep = Math.max(HOUR_MS, ...flight.samples.map(s => frames.find(f => f.id === s.frame)?.stepMs ?? 0));
     const atM = focusAtM(profile, flight.samples, values, hazardSpans, shown, least, flight.blockedAtM, flight.legSpeedMps, parent);
@@ -97,7 +95,7 @@ function focusAtM(
   values: readonly (RouteSampleValues | null)[],
   hazardSpans: readonly { readonly startM: number; readonly hazard: string }[],
   shown: Verdict,
-  least: ReturnType<typeof crux>,
+  least: ReturnType<typeof flightVerdict>['least'],
   blockedAtM: number | null,
   legSpeedMps: readonly (number | null)[],
   parent?: readonly (ParentReading | undefined)[]
@@ -110,19 +108,10 @@ function focusAtM(
     const matchSpan = hazardSpans.find(h => h.hazard === shown.factor)?.startM;
     const matchSample = samples.find((s, i) => Number.isFinite(s.etaMs) && values[i]?.hazard === shown.factor)?.atM;
     if (matchSpan !== undefined || matchSample !== undefined) return Math.min(matchSpan ?? Infinity, matchSample ?? Infinity);
-    const anySpan = hazardSpans.find(h => h.hazard !== 'hazard-data-missing')?.startM;
-    const anySample = samples.find((s, i) => Number.isFinite(s.etaMs) && isHazard(values[i]))?.atM;
-    if (anySpan !== undefined || anySample !== undefined) return Math.min(anySpan ?? Infinity, anySample ?? Infinity);
   }
   if (shown.kind === 'parent-hazard' && parent?.length) {
     const match = samples.find((s, i) => Number.isFinite(s.etaMs) && parentHazard(parent[i]) === shown.factor);
     if (match) return match.atM;
-    const any = samples.find((s, i) => {
-      if (!Number.isFinite(s.etaMs)) return false;
-      const factor = parentHazard(parent[i]);
-      return !!factor && factor !== 'hazard-data-missing';
-    });
-    if (any) return any.atM;
   }
   if (blockedAtM != null) return blockedAtM;
   const blockedLeg = legSpeedMps.indexOf(null);

@@ -15,12 +15,7 @@ export const DIRS = 16;
 const DIR_UX = Float32Array.from({ length: DIRS }, (_, m) => Math.sin((m * 360 / DIRS) * RAD));
 const DIR_UY = Float32Array.from({ length: DIRS }, (_, m) => Math.cos((m * 360 / DIRS) * RAD));
 
-const HEADINGS = 8;
-const HDG_UX = Float32Array.from({ length: HEADINGS }, (_, k) => DIR_UX[k * 2]!);
-const HDG_UY = Float32Array.from({ length: HEADINGS }, (_, k) => DIR_UY[k * 2]!);
-const FWD_K0 = Uint8Array.from({ length: DIRS }, (_, m) => (m >> 1) & 7);
-const FWD_K1 = Uint8Array.from({ length: DIRS }, (_, m) => ((m >> 1) + 1) & 7);
-const FWD_K2 = Uint8Array.from({ length: DIRS }, (_, m) => ((m & 1) ? ((m >> 1) + 2) : ((m >> 1) + 7)) & 7);
+const HEADINGS = DIRS / 2;
 
 export interface SolvedXcFields {
   readonly openM: Float32Array;
@@ -30,15 +25,6 @@ export interface SolvedXcFields {
   readonly dayPeakTriangleM: Float32Array;
   readonly bestStartFrameIdx: Int16Array;
   readonly bestDayBearingDeg: Int16Array;
-}
-
-interface AdvectionScratch {
-  readonly validK: Uint8Array;
-  readonly canContK: Uint8Array;
-  readonly dx: Float32Array;
-  readonly dy: Float32Array;
-  readonly endFx: Float32Array;
-  readonly endFy: Float32Array;
 }
 
 function wrapCol(c: number, C: number): number {
@@ -56,78 +42,99 @@ function stepNeighbors(c: number, r: number, endFx: number, endFy: number, C: nu
 
 export const SOLVER_DDA_OPTS = { unwrappedX: true, pinchCorners: true } as const;
 
-/**
- * Bilinear interpolation of `dpNext` directional plane `m` at fractional `(fx, fy)`.
- * Requires the nearest endpoint cell to be passable with active lift (`vAirNext > 0`) and clearance,
- * then renormalizes across passable corners so removing nearby barriers monotonically preserves or increases reach.
- */
-function sampleBilinearDp(
-  dpNext: Float32Array, okNext: Uint8Array, vAir: Float32Array, nOff: number, crestM: Float32Array,
-  refAlt: number, minClr: number, C: number, R: number, wrap: boolean, orig: number, fx: number, fy: number, m: number
-): number {
-  if (fy < 0 || fy > R - 1 || (!wrap && (fx < 0 || fx > C - 1))) return -1;
-  const r0 = Math.min(R - 1, Math.max(0, Math.floor(fy))), r1 = Math.min(R - 1, r0 + 1), ty = fy - r0;
-  const wfx = wrap ? ((fx % C) + C) % C : Math.min(C - 1, Math.max(0, fx));
-  const c0 = Math.floor(wfx), c1 = wrap ? (c0 + 1) % C : Math.min(C - 1, c0 + 1), tx = wfx - c0;
-  const near = (ty < 0.5 ? r0 : r1) * C + (tx < 0.5 ? c0 : c1);
-  const ok = (i: number) => okNext[i] === 1 && vAir[nOff + i]! > 0 && refAlt - crestM[i]! >= minClr;
-  if (!ok(near)) return -1;
-  let sum = 0, wSum = 0, oTerm = 0, oW = 0;
-  const add = (i: number, w: number) => {
-    if (w <= 1e-4 || !ok(i)) return;
-    const v = w * dpNext[i * DIRS + m]!;
-    if (near === orig && i === orig) { oTerm += v; oW += w; } else { sum += v; wSum += w; }
-  };
-  add(r0 * C + c0, (1 - tx) * (1 - ty)); add(r0 * C + c1, tx * (1 - ty));
-  add(r1 * C + c0, (1 - tx) * ty); add(r1 * C + c1, tx * ty);
-  return near === orig ? (wSum > 1e-4 ? oTerm + (1 - oW) * (sum / wSum) : oW > 1e-4 ? oTerm : -1) : (wSum > 1e-4 ? sum / wSum : -1);
+interface Continuation {
+  readonly cells: Int32Array;
+  readonly weights: Float64Array;
+  count: number;
+  origin: number;
+  originWeight: number;
+  otherWeight: number;
 }
 
+/** All directions following the same ray share its endpoint and passable bilinear corners. */
+function prepareContinuation(
+  out: Continuation, okNext: Uint8Array, vAir: Float32Array, nOff: number, crestM: Float32Array,
+  refAlt: number, minClr: number, C: number, R: number, wrap: boolean, orig: number, fx: number, fy: number
+): boolean {
+  if (fy < 0 || fy > R - 1 || (!wrap && (fx < 0 || fx > C - 1))) return false;
+  const r0 = Math.floor(fy), r1 = Math.min(R - 1, r0 + 1), ty = fy - r0;
+  const wfx = wrap ? wrapCol(fx, C) : fx;
+  const c0 = Math.floor(wfx), c1 = wrap ? (c0 + 1) % C : Math.min(C - 1, c0 + 1), tx = wfx - c0;
+  const near = (ty < 0.5 ? r0 : r1) * C + (tx < 0.5 ? c0 : c1);
+  out.count = 0;
+  out.origin = near === orig ? orig : -1;
+  out.originWeight = out.otherWeight = 0;
+  for (let corner = 0; corner < 4; corner++) {
+    const right = corner & 1, bottom = corner & 2;
+    const i = (bottom ? r1 : r0) * C + (right ? c1 : c0);
+    const w = (right ? tx : 1 - tx) * (bottom ? ty : 1 - ty);
+    if (w <= 1e-4) continue;
+    if (!(okNext[i] === 1 && vAir[nOff + i]! > 0 && refAlt - crestM[i]! >= minClr)) {
+      if (i === near) return false;
+      continue;
+    }
+    out.cells[out.count] = i;
+    out.weights[out.count++] = w;
+    if (i === out.origin) out.originWeight += w;
+    else out.otherWeight += w;
+  }
+  return true;
+}
+
+/** Keep the origin's own weight on sub-cell steps. Renormalize only the remaining corners. */
+function continuationM(dpNext: Float32Array, at: Continuation, m: number): number {
+  let sum = 0, origin = 0;
+  for (let j = 0; j < at.count; j++) {
+    const cell = at.cells[j]!, v = at.weights[j]! * dpNext[cell * DIRS + m]!;
+    if (cell === at.origin) origin += v;
+    else sum += v;
+  }
+  if (at.otherWeight <= 1e-4) return origin;
+  return origin + (1 - at.originWeight) * (sum / at.otherWeight);
+}
+
+/** Return null on a clear ray, otherwise the distance to the last land beyond the origin. */
 function traceAdvectionRay(
   grid: { readonly width: number; readonly height: number; readonly wrapLongitude: boolean },
   orig: number, x0: number, y0: number, fx1: number, fy1: number, totM: number,
   alt0: number, sinkPerM: number, gs: number, minClr: number,
   cov: Uint8Array, land: Uint8Array, crestM: Float32Array, ceilM: Float32Array, clMps: Float32Array,
   haz: Uint8Array, unav: Uint8Array, cOff: number, nOff: number, glideOnly = false
-): { reachedM: number; endAltM: number; blocked: boolean; lastLandOtherM: number } {
-  if (totM <= 1) return { reachedM: 0, endAltM: alt0, blocked: false, lastLandOtherM: 0 };
+): number | null {
+  if (totM <= 1) return null;
   const C = grid.width;
-  let reachedM = 0, lastLandOtherM = 0, blocked = false, altM = alt0, rem = totM;
-  const halt = () => { blocked = true; return false; };
-
-  ddaGridSegment(grid, x0, y0, fx1, fy1, 0, totM, (col, row, sM, eM) => {
-    if (col < 0 || row < 0) return halt();
+  let lastLandOtherM = 0, altM = alt0, rem = totM;
+  const clear = ddaGridSegment(grid, x0, y0, fx1, fy1, 0, totM, (col, row, sM, eM) => {
+    if (col < 0 || row < 0) return false;
     const idx = row * C + col, seg = eM - sM, req = crestM[idx]! + minClr;
-    if (idx !== orig && (!cov[idx] || haz[cOff + idx] || unav[cOff + idx] || haz[nOff + idx] || unav[nOff + idx] || altM < req)) return halt();
-    if (seg <= 1e-3) { reachedM = Math.min(eM, reachedM); return true; }
+    if (idx !== orig && (!cov[idx] || haz[cOff + idx] || unav[cOff + idx] || haz[nOff + idx] || unav[nOff + idx] || altM < req)) return false;
+    if (seg <= 1e-3) return true;
     const fc = cOff + idx, cl = glideOnly ? 0 : clMps[fc]!, ceil = ceilM[fc]!;
-    if (!(!glideOnly && cl > 0.15 && Number.isFinite(ceil) && ceil >= req)) {
+    if (!(cl > 0.15 && Number.isFinite(ceil) && ceil >= req)) {
       if (sinkPerM > 0) {
         const take = Math.min(seg, rem, Math.max(0, (altM - req) / sinkPerM));
         altM -= take * sinkPerM; rem -= take;
-        reachedM = sM + take;
-        if (idx !== orig && land[idx] && take > 1) lastLandOtherM = reachedM;
-        return (take + 1e-3 < seg || rem <= 1e-3) ? halt() : true;
+        if (idx !== orig && land[idx] && take > 1) lastLandOtherM = sM + take;
+        return !(take + 1e-3 < seg || rem <= 1e-3);
       }
     } else {
       if (altM > ceil && sinkPerM > 0) {
         altM -= Math.min(seg, rem, (altM - ceil) / sinkPerM) * sinkPerM;
       } else if (altM < ceil) {
         const cost = ((ceil - altM) / cl) * Math.max(1.5, gs);
-        if (rem <= cost) { altM += (rem / Math.max(1.5, gs)) * cl; reachedM = sM; return halt(); }
+        if (rem <= cost) return false;
         rem -= cost; altM = ceil;
       }
       const take = Math.min(seg, rem);
-      rem -= take; reachedM = sM + take;
-      if (idx !== orig && land[idx] && take > 1) lastLandOtherM = reachedM;
-      return take + 1e-3 < seg ? halt() : true;
+      rem -= take;
+      if (idx !== orig && land[idx] && take > 1) lastLandOtherM = sM + take;
+      return !(take + 1e-3 < seg);
     }
-    reachedM = eM;
     if (idx !== orig && land[idx]) lastLandOtherM = eM;
     return true;
   }, SOLVER_DDA_OPTS);
 
-  return { reachedM, endAltM: altM, blocked, lastLandOtherM };
+  return clear ? null : lastLandOtherM;
 }
 
 function stepOpenReachSubframe(
@@ -136,12 +143,11 @@ function stepOpenReachSubframe(
   polar: XcWingPolar,
   vAirField: Float32Array,
   f: number,
-  sub: number,
   subDt: number,
   dpNext: Float32Array,
   dpCur: Float32Array,
   cellPassableNext: Uint8Array,
-  sc: AdvectionScratch
+  at: Continuation
 ): void {
   const {
     columns: C, rows: R, frames, covered, land, hazard, unavailable, daylight,
@@ -153,7 +159,6 @@ function stepOpenReachSubframe(
   const minCellStepM = Math.min(dxM, dyM) * 0.72;
   const gridSpec = { width: C, height: R, wrapLongitude };
   const { dFxEast, dFyEast, dFxNorth, dFyNorth } = basis;
-  const { validK, canContK, dx: sDx, dy: sDy, endFx, endFy } = sc;
 
   for (let cell = 0; cell < cells; cell++) {
     const fcCur = curFOff + cell, fcNext = nextFOff + cell;
@@ -178,89 +183,63 @@ function stepOpenReachSubframe(
     const fxE = dFxEast[cell]!, fyE = dFyEast[cell]!, fxN = dFxNorth[cell]!, fyN = dFyNorth[cell]!;
 
     if (vAirXc > 0) {
-      let anyValid = false;
+      const rawBonusM = land[cell] && workM > 350 ? Math.min(8000, (workM - 350) * polar.glideRatio * 0.45) : 0;
       for (let k = 0; k < HEADINGS; k++) {
-        const rawDx = (vAirXc * HDG_UX[k]! + wu) * subDt;
-        const rawDy = (vAirXc * HDG_UY[k]! + wv) * subDt;
+        const rawDx = (vAirXc * DIR_UX[k * 2]! + wu) * subDt;
+        const rawDy = (vAirXc * DIR_UY[k * 2]! + wv) * subDt;
         const totalM = Math.hypot(rawDx, rawDy);
-        if (totalM < 100) { validK[k] = 0; continue; }
+        if (totalM < 100) continue;
         const gsK = totalM / subDt;
-        const glideGsK = Math.max(1.5, Math.hypot(trimAirMps * HDG_UX[k]! + wu, trimAirMps * HDG_UY[k]! + wv));
+        const glideGsK = Math.max(1.5, Math.hypot(trimAirMps * DIR_UX[k * 2]! + wu, trimAirMps * DIR_UY[k * 2]! + wv));
         const sinkPerM = trimSinkMps / glideGsK;
         const dfx = rawDx * fxE + rawDy * fxN;
         const dfy = rawDx * fyE + rawDy * fyN;
         const targetFx = c + dfx, targetFy = r + dfy;
 
-        const tr = traceAdvectionRay(
+        const stoppedM = traceAdvectionRay(
           gridSpec, cell, c, r, targetFx, targetFy, totalM,
           ceil, sinkPerM, gsK, polar.minClearanceM,
           covered, land, crestM, ceilingM, climbMps, hazard, unavailable, curFOff, nextFOff
         );
 
-        if (!tr.blocked) {
-          validK[k] = 1;
-          canContK[k] = 1;
-          sDx[k] = rawDx;
-          sDy[k] = rawDy;
-          endFx[k] = targetFx;
-          endFy[k] = targetFy;
-          anyValid = true;
-        } else if (tr.lastLandOtherM >= minCellStepM) {
-          const frac = tr.lastLandOtherM / totalM;
-          validK[k] = 1;
-          canContK[k] = 0;
-          sDx[k] = rawDx * frac;
-          sDy[k] = rawDy * frac;
-          endFx[k] = c + dfx * frac;
-          endFy[k] = r + dfy * frac;
-          anyValid = true;
-        } else {
-          validK[k] = 0;
-          canContK[k] = 0;
-        }
-      }
-      if (!anyValid) continue;
+        if (stoppedM !== null && stoppedM < minCellStepM) continue;
+        const frac = stoppedM === null ? 1 : stoppedM / totalM;
+        // The reach recurrence uses Float32 displacements and endpoints.
+        const dx = Math.fround(rawDx * frac), dy = Math.fround(rawDy * frac);
+        const endFx = Math.fround(targetFx), endFy = Math.fround(targetFy);
+        const canContinue = stoppedM === null && prepareContinuation(
+          at, cellPassableNext, vAirField, nextFOff, crestM, ceil, polar.minClearanceM, C, R, wrapLongitude, cell, endFx, endFy
+        );
 
-      const rawBonusM = land[cell] && workM > 350 ? Math.min(8000, (workM - 350) * polar.glideRatio * 0.45) : 0;
-      for (let m = 0; m < DIRS; m++) {
-        const ux = DIR_UX[m]!, uy = DIR_UY[m]!;
-        let best = 0;
-        for (let slot = 0; slot < 3; slot++) {
-          const k = slot === 0 ? FWD_K0[m]! : slot === 1 ? FWD_K1[m]! : FWD_K2[m]!;
-          if (!validK[k]) continue;
-          const stepGain = sDx[k]! * ux + sDy[k]! * uy;
+        // Each of the 16 directions takes the max of its three nearest headings.
+        // On odd directions the tie goes clockwise, so heading k serves offsets −3 through +2.
+        for (let offset = -3; offset <= 2; offset++) {
+          const m = (k * 2 + offset + DIRS) % DIRS, ux = DIR_UX[m]!, uy = DIR_UY[m]!;
+          const stepGain = dx * ux + dy * uy;
           if (stepGain <= 0) continue;
-          let total = 0;
-          if (canContK[k]) {
-            const cont = sampleBilinearDp(dpNext, cellPassableNext, vAirField, nextFOff, crestM, ceil, polar.minClearanceM, C, R, wrapLongitude, cell, endFx[k]!, endFy[k]!, m);
-            if (cont > 0) {
-              total = stepGain + cont;
-            } else {
-              const [destIdx, fwdIdx] = stepNeighbors(c, r, endFx[k]!, endFy[k]!, C, R, wrapLongitude);
-              const fwdOpen = fwdIdx !== cell && land[fwdIdx] === 1 && cellPassableNext[fwdIdx] === 1 && ceil - crestM[fwdIdx]! >= polar.minClearanceM;
-              if ((destIdx !== cell && land[destIdx]) || fwdOpen) {
-                let verifiedBonusM = 0;
-                if (rawBonusM > 100 && climbMps[curFOff + destIdx]! > 0.15) {
-                  const bEast = rawBonusM * ux, bNorth = rawBonusM * uy;
-                  const bFx1 = endFx[k]! + bEast * fxE + bNorth * fxN;
-                  const bFy1 = endFy[k]! + bEast * fyE + bNorth * fyN;
-                  const bGs = Math.max(1.5, Math.hypot(trimAirMps * ux + wu, trimAirMps * uy + wv));
-                  const bTr = traceAdvectionRay(
-                    gridSpec, destIdx, endFx[k]!, endFy[k]!, bFx1, bFy1, rawBonusM,
-                    ceil, trimSinkMps / bGs, bGs, 150,
-                    covered, land, crestM, ceilingM, climbMps, hazard, unavailable, curFOff, nextFOff, true
-                  );
-                  verifiedBonusM = bTr.blocked ? bTr.lastLandOtherM : rawBonusM;
-                }
-                total = stepGain + verifiedBonusM;
+          let total = stepGain;
+          if (stoppedM === null) {
+            const cont = canContinue ? continuationM(dpNext, at, m) : 0;
+            if (cont > 0) total += cont;
+            else {
+              const [dest, fwd] = stepNeighbors(c, r, endFx, endFy, C, R, wrapLongitude);
+              const fwdOpen = fwd !== cell && land[fwd] === 1 && cellPassableNext[fwd] === 1 && ceil - crestM[fwd]! >= polar.minClearanceM;
+              if (!(dest !== cell && land[dest]) && !fwdOpen) continue;
+              if (rawBonusM > 100 && climbMps[curFOff + dest]! > 0.15) {
+                const bEast = rawBonusM * ux, bNorth = rawBonusM * uy;
+                const bFx1 = endFx + bEast * fxE + bNorth * fxN;
+                const bFy1 = endFy + bEast * fyE + bNorth * fyN;
+                const bGs = Math.max(1.5, Math.hypot(trimAirMps * ux + wu, trimAirMps * uy + wv));
+                total += traceAdvectionRay(
+                  gridSpec, dest, endFx, endFy, bFx1, bFy1, rawBonusM,
+                  ceil, trimSinkMps / bGs, bGs, 150,
+                  covered, land, crestM, ceilingM, climbMps, hazard, unavailable, curFOff, nextFOff, true
+                ) ?? rawBonusM;
               }
             }
-          } else {
-            total = stepGain;
           }
-          if (total > best) best = total;
+          if (total > dpCur[cellBase + m]!) dpCur[cellBase + m] = total;
         }
-        dpCur[cellBase + m] = best;
       }
       continue;
     }
@@ -276,20 +255,22 @@ function stepOpenReachSubframe(
       const dfx = rawDx * fxE + rawDy * fxN, dfy = rawDx * fyE + rawDy * fyN;
       const targetFx = c + dfx, targetFy = r + dfy;
       const sinkPerM = (trimSinkMps * glideSec) / totalM;
-      const tr = traceAdvectionRay(
+      const stoppedM = traceAdvectionRay(
         gridSpec, cell, c, r, targetFx, targetFy, totalM,
         ceil, sinkPerM, totalM / Math.max(1, glideSec), 150,
         covered, land, crestM, ceilingM, climbMps, hazard, unavailable, curFOff, nextFOff, true
       );
-      if (tr.blocked) continue;
+      if (stoppedM !== null) continue;
       const [dest, fwdIdx] = stepNeighbors(c, r, targetFx, targetFy, C, R, wrapLongitude);
       if (dest === cell && (fwdIdx === cell || !cellPassableNext[fwdIdx] || !land[fwdIdx] || ceil - crestM[fwdIdx]! < 150)) continue;
       const landDest = dest === cell ? fwdIdx : dest;
       let best = isLand && land[landDest] ? gain : 0;
       const endGlideAlt = ceil - glideSec * trimSinkMps;
       if (workM >= 600 && climbMps[nextFOff + landDest]! > 0.25 && endGlideAlt - Math.max(groundM[landDest]!, crestM[landDest]!) >= polar.minClearanceM) {
-        const cont = sampleBilinearDp(dpNext, cellPassableNext, vAirField, nextFOff, crestM, endGlideAlt, 150, C, R, wrapLongitude, cell, targetFx, targetFy, m);
-        if (cont > 0 && gain + cont > best) best = gain + cont;
+        if (prepareContinuation(at, cellPassableNext, vAirField, nextFOff, crestM, endGlideAlt, 150, C, R, wrapLongitude, cell, targetFx, targetFy)) {
+          const cont = continuationM(dpNext, at, m);
+          if (cont > 0) best = gain + cont;
+        }
       }
       dpCur[cellBase + m] = best;
     }
@@ -386,13 +367,9 @@ export function solveXcOpenGrid(
   const dpNext = new Float32Array(cells * DIRS);
   const dpCur = new Float32Array(cells * DIRS);
   const cellPassableNext = new Uint8Array(cells);
-  const scratch: AdvectionScratch = {
-    validK: new Uint8Array(HEADINGS),
-    canContK: new Uint8Array(HEADINGS),
-    dx: new Float32Array(HEADINGS),
-    dy: new Float32Array(HEADINGS),
-    endFx: new Float32Array(HEADINGS),
-    endFy: new Float32Array(HEADINGS)
+  const at: Continuation = {
+    cells: new Int32Array(4), weights: new Float64Array(4),
+    count: 0, origin: -1, originWeight: 0, otherWeight: 0
   };
   const ctx: OpenReachFrameContext = { lattice, basis, maxLatticeVAir, vAirField, frameDtSec, dpNext, dayIds };
 
@@ -409,7 +386,7 @@ export function solveXcOpenGrid(
     const dtSec = frameDtSec[f]!;
     const subSteps = dtSec >= 5400 ? 2 : 1, subDt = dtSec / subSteps;
     for (let sub = subSteps - 1; sub >= 0; sub--) {
-      stepOpenReachSubframe(lattice, basis, polar, vAirField, f, sub, subDt, dpNext, dpCur, cellPassableNext, scratch);
+      stepOpenReachSubframe(lattice, basis, polar, vAirField, f, subDt, dpNext, dpCur, cellPassableNext, at);
     }
 
     const curFOff = f * cells;

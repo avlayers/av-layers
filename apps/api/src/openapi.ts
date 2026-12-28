@@ -24,6 +24,8 @@ export function openApiDocument() {
     500: 'Unexpected server error',
     503: 'Publication, coverage, archive, rate limiter or serving budget unavailable'
   };
+  const responses = Object.fromEntries(Object.entries(descriptions).map(([code, description]) =>
+    [code, { description, content: problemBody }]));
   const operation = (route: Route) => {
     const parameters = [
       ...Object.entries(route.params.shape).map(([name, schema]) => ({ in: 'path', name, required: true, schema: json(schema as z.ZodMiniType) })),
@@ -35,10 +37,10 @@ export function openApiDocument() {
       responses: {
         [status]: { description, ...(type && schema ? { content: { [type]: { schema: json(schema) } } } : {}) },
         ...(route.etag ? { 304: { description: 'Not modified' } } : {}),
-        ...Object.fromEntries(route.problems.map(code => [code, { description: descriptions[code], content: problemBody }]))
+        ...Object.fromEntries(route.problems.map(code => [code, { $ref: `#/components/responses/${code}` }]))
       }
     };
   };
   const paths = Object.fromEntries(Object.values(ROUTES).map(route => [route.path.replace(/:(\w+)/g, '{$1}'), { get: operation(route) }]));
-  return { openapi: '3.1.0', info: { title: 'AV Layers API', version: '1.0.0' }, paths, components: { schemas } };
+  return { openapi: '3.1.0', info: { title: 'AV Layers API', version: '1.0.0' }, paths, components: { schemas, responses } };
 }

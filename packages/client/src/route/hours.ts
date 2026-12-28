@@ -112,17 +112,30 @@ export async function readFlight(
   forecast: RouteForecast, build: PinnedBuild, points: readonly Turnpoint[], plan: ReturnType<typeof planFlight>, signal: AbortSignal,
   lost: Set<string>, progress?: Parameters<RouteForecast['read']>[4], held?: Set<string>
 ) {
-  const priority = progress ? 'foreground' : 'background';
-  const read = (samples: readonly RouteSample[], part?: typeof progress) => {
+  const priority = held ? 'background' : 'foreground';
+  const retained = held ?? new Set<string>();
+  const release = () => { forecast.release(retained); retained.clear(); };
+  if (!held) signal.addEventListener('abort', release, { once: true });
+  const read = (samples: readonly RouteSample[]) => {
     signal.throwIfAborted();
-    return forecast.read(build, samples, signal, priority, part, lost, held);
+    return forecast.read(build, samples, signal, priority, undefined, lost, retained);
   };
-  const samples = plan.samples, values = await read(samples, progress);
-  const flight = await integrateRoute(points, plan, { samples, values }, moved => read(moved), sample => forecast.readIfLoaded(build, sample, lost));
-  signal.throwIfAborted();
-  const traversal = traverseRouteHazardCells(build, points, { ...plan, ...flight });
-  const crossed = traversal.samples.length ? await forecast.read(build, traversal.samples, signal, priority, undefined, lost, held, routePackHazardValues) : [];
-  return { ...flight, ...flightHazards(traversal, flight, crossed) };
+  try {
+    signal.throwIfAborted();
+    const ahead = !held && plan.speedMode === 'ground' ? () => traverseRouteHazardCells(build, points, plan).samples : undefined;
+    const samples = plan.samples;
+    const values = await forecast.read(build, samples, signal, priority, progress, lost, retained, undefined, ahead);
+    const flight = await integrateRoute(points, plan, { samples, values }, read, sample => forecast.readIfLoaded(build, sample, lost));
+    signal.throwIfAborted();
+    const traversal = traverseRouteHazardCells(build, points, { ...plan, ...flight });
+    const crossed = traversal.samples.length ? await forecast.read(build, traversal.samples, signal, priority, undefined, lost, retained, routePackHazardValues) : [];
+    return { ...flight, ...flightHazards(traversal, flight, crossed) };
+  } finally {
+    if (!held) {
+      signal.removeEventListener('abort', release);
+      release();
+    }
+  }
 }
 
 /** The profile owns only a chip with the same departure instant. */
@@ -154,12 +167,19 @@ export interface FlownRoute extends GroundLine, Flight {
   readonly launchDwellMs?: number;
 }
 
-/** One verdict and chip for a departure, including crossed hazards, parent warnings and wind blocking progress. */
-export function flightScore(line: GroundLine, { samples, values, legs, legSpeedMps, blockedAtM, hazardSpans, crossedChecksIncomplete, parent }: Flight, speedMps: number, speedMode: SpeedMode = 'air') {
+/** Sensitivity previews need the same verdict, crux and wind blocking as the departure chips. */
+export function flightVerdict(line: GroundLine, { samples, values, legs, legSpeedMps, blockedAtM, hazardSpans, crossedChecksIncomplete, parent }: Flight, speedMps: number, speedMode: SpeedMode = 'air') {
   const along = samples.map(s => s.atM), ground = clearedGround(line, along);
-  const shown = verdict(samples, values, ground, legs, line.cumulative.at(-1) ?? 0, speedMps, crux(line, samples, values), hazardSpans, parent, speedMode, crossedChecksIncomplete);
+  const least = crux(line, samples, values);
+  const shown = verdict(samples, values, ground, legs, line.cumulative.at(-1) ?? 0, speedMps, least, hazardSpans, parent, speedMode, crossedChecksIncomplete);
   const blocked = blockedAtM != null || legSpeedMps.includes(null);
-  return { shown, chip: ownHour(hourCondition(values, ground, along, blocked), shown, blocked, crossedChecksIncomplete) };
+  return { shown, least, blocked, ground, along };
+}
+
+/** One verdict and chip for a departure, including crossed hazards, parent warnings and wind blocking progress. */
+export function flightScore(line: GroundLine, flight: Flight, speedMps: number, speedMode: SpeedMode = 'air') {
+  const { shown, blocked, ground, along } = flightVerdict(line, flight, speedMps, speedMode);
+  return { shown, chip: ownHour(hourCondition(flight.values, ground, along, blocked), shown, blocked, flight.crossedChecksIncomplete) };
 }
 
 /** Worst condition over a quarter of the known distance. Missing samples withhold a favourable rating. */
@@ -190,9 +210,8 @@ export function hourCondition(
 export function ownHour(computed: { condition: Condition; hazard: boolean }, shown: Verdict, blocked: boolean, incompleteChecks = false): { condition: Condition; hazard: boolean } {
   const hazard = shown.kind === 'hazard' || shown.kind === 'parent-hazard';
   const named: Condition | null = hazard ? 'hazard'
-    : shown.kind === 'nolift' || shown.kind === 'low' || shown.kind === 'unstable' || shown.kind === 'advisory' || shown.kind === 'weak' || shown.kind === 'none' ? shown.kind
     : shown.kind === 'partial' || shown.kind === 'unchecked' ? 'none'
-    : (shown.kind === 'headwind' || shown.kind === 'crosswind') && blocked ? 'low' : null;
+    : (shown.kind === 'headwind' || shown.kind === 'crosswind') && blocked ? 'low' : CONDITIONS.find(condition => condition === shown.kind) ?? null;
   const fallback = computed.condition === 'none' ? 'none' : better(computed.condition, 'weak');
   return { condition: named ?? (incompleteChecks && fallback === 'good' ? 'none' : fallback), hazard };
 }

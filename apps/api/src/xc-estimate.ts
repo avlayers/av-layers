@@ -1,4 +1,5 @@
 import type { ForecastSurfaceV5, ManifestV5, StoredModelPointer } from '@av/contracts';
+import { ESTIMATE_DEADLINE_MS } from '@av/contracts/format';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { renderedFrames } from '@av/contracts/publication';
 import { WIND_INDEX_ENTRIES, WIND_SPAN_MAX_BYTES } from '@av/contracts/wind-data';
@@ -11,56 +12,51 @@ import {
 import { solarPosition } from '@av/solar';
 import { LRUCache } from 'lru-cache';
 import {
-  AIRSPACE_TILE_ZOOM, airspaceTilesAround, buildMapDataXcLattice, xcHazardInputs, createXcAirspaceIndex, decodeAirspaceMvtTile,
+  AIRSPACE_TILE_ZOOM, airspaceTileKeys, airspaceTilesAround, buildMapDataXcLattice, xcHazardInputs, createXcAirspaceIndex, decodeAirspaceMvtTile,
   resolveXcPolar, runBounded, selectSolarDayFrames, suggestXcRoutes,
   type ChunkSpan, type DecodedAirspaceTile, type MapDataChunkProvider, type XcAirspaceIndex, type XcFrameMeta
 } from '@av/xc';
 import { cached, canonicalRequest, finish, taggedJson } from './http';
 import { fail } from './problem';
 import { readBoundedStream, reserveAllocation, ResourceLimitError, type WaitContext } from './resources';
+import { estimateSeries } from './xc-series';
 import { windFrame, windSpans } from './wind-data';
 
 const WINDOW_RADIUS_M = 250_000;
 const FRAME_CONCURRENCY = 2, FIELD_CONCURRENCY = 2, BATCH_CONCURRENCY = 2;
-const MAX_BATCH_GAP_BYTES = 64 * 1024, ESTIMATE_DEADLINE_MS = 12_000;
+const MAX_BATCH_GAP_BYTES = 64 * 1024;
 const BARE_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const STRICT_ISO_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 const airIdxCache = new LRUCache<string, ReadonlySet<number>>({ max: 4 });
 const airTileCache = new LRUCache<string, DecodedAirspaceTile>({ max: 128 });
 
-async function loadWindowAirspace(rawUrl: string | undefined, lat: number, lon: number, radiusM: number, signal: AbortSignal): Promise<XcAirspaceIndex | undefined> {
-  if (!rawUrl) return undefined;
+async function loadWindowAirspace(rawUrl: string, tilesInWindow: ReturnType<typeof airspaceTilesAround>, signal: AbortSignal): Promise<XcAirspaceIndex | undefined> {
   const base = rawUrl.replace(/\/+$/, '');
+  const read = async (path: string, limit: number, sig: AbortSignal) => {
+    const res = await fetch(`${base}/${path}`, { signal: sig });
+    if (res.status !== 200 || !res.body) {
+      void res.body?.cancel().catch(() => {});
+      throw new Error('Missing airspace');
+    }
+    return readBoundedStream(res.body, limit, undefined, { signal: sig });
+  };
   let present = airIdxCache.get(base);
   if (!present) {
-    try {
-      const res = await fetch(`${base}/tiles.json`, { signal });
-      if (!res.ok || !res.body) return undefined;
-      const arr: unknown = JSON.parse(new TextDecoder().decode(await readBoundedStream(res.body, 512 * 1024, undefined, { signal })));
-      if (!Array.isArray(arr)) return undefined;
-      present = new Set(arr.filter((k): k is number => typeof k === 'number' && Number.isInteger(k) && k >= 0));
-      airIdxCache.set(base, present);
-    } catch { return undefined; }
+    present = airspaceTileKeys(new TextDecoder().decode(await read('tiles.json', 512 * 1024, signal)));
+    airIdxCache.set(base, present);
   }
-  const wanted = airspaceTilesAround(lat, lon, radiusM).filter(t => present.has(t.key));
-  if (!wanted.length) return undefined;
-  const tiles = new Map<number, DecodedAirspaceTile>(), miss: typeof wanted = [];
-  for (const t of wanted) {
-    const hit = airTileCache.get(`${base}:${t.key}`);
-    if (hit) tiles.set(t.key, hit); else miss.push(t);
-  }
-  if (miss.length) {
-    await runBounded(miss, 4, signal, async (t, sig) => {
-      try {
-        const res = await fetch(`${base}/${AIRSPACE_TILE_ZOOM}/${t.x}/${t.y}.pbf`, { signal: sig });
-        if (!res.ok || !res.body) return;
-        const dec = decodeAirspaceMvtTile(await readBoundedStream(res.body, 2 * 1024 * 1024, undefined, { signal: sig }));
-        airTileCache.set(`${base}:${t.key}`, dec);
-        tiles.set(t.key, dec);
-      } catch { /* degrade cleanly */ }
-    });
-  }
+  const wanted = tilesInWindow.filter(t => present.has(t.key));
+  const tiles = new Map<number, DecodedAirspaceTile>();
+  await runBounded(wanted, 4, signal, async (t, sig) => {
+    const key = `${base}:${t.key}`;
+    let tile = airTileCache.get(key);
+    if (!tile) {
+      tile = decodeAirspaceMvtTile(await read(`${AIRSPACE_TILE_ZOOM}/${t.x}/${t.y}.pbf`, 2 * 1024 * 1024, sig));
+      airTileCache.set(key, tile);
+    }
+    tiles.set(t.key, tile);
+  });
   return tiles.size ? createXcAirspaceIndex(tiles) : undefined;
 }
 
@@ -144,7 +140,8 @@ export async function serveRouteEstimate(
   m: ManifestV5,
   entry: Entry,
   url: URL,
-  airspaceUrl?: string
+  airspaceUrl?: string,
+  useSeries = false
 ): Promise<Response> {
   const rawLat = numParam(url, 'lat', -90, 90), rawLon = numParam(url, 'lon', -180, 180);
   const lat = cleanCoord(rawLat, 4);
@@ -228,13 +225,17 @@ export async function serveRouteEstimate(
   // and decorate `name` onto a fresh tagged response for the caller.
   const baseCacheReq = name ? new Request(canon.url, { signal: req.signal }) : canon;
 
+  const started = performance.now(), metrics = ctx.metrics;
   const baseRes = await cached(baseCacheReq, m.expiresAt, ctx, async () => {
+    const miss = performance.now();
+    if (metrics) metrics.estimateLookupMs = miss - started;
     const reqScope = new AbortController();
     const deadlineTimer = setTimeout(() => {
       reqScope.abort(new ResourceLimitError('Route estimate deadline exceeded'));
     }, ESTIMATE_DEADLINE_MS);
     const execSignal = req.signal ? AbortSignal.any([req.signal, reqScope.signal]) : reqScope.signal;
 
+    const series = useSeries ? estimateSeries(bucket, m, entry, keyframes, ctx, execSignal, BATCH_CONCURRENCY) : undefined;
     const provider: MapDataChunkProvider = {
       async readFrame(frameId, sig) {
         return (await windFrame(bucket, m, entry, frameId, ctx, sig ?? execSignal)).descriptor;
@@ -242,6 +243,11 @@ export async function serveRouteEstimate(
       async readSpans(frame, kind, _shards, chunkBytes, spans, sig) {
         const out = new Map<number, Uint8Array>();
         if (!spans.length) return out;
+        const shared = await series?.read(frame.frame, kind, chunkBytes, spans, sig ?? execSignal);
+        if (shared) {
+          if (metrics) metrics.seriesSelections = (metrics.seriesSelections ?? 0) + 1;
+          return shared;
+        }
         const batches = batchPageSpans(spans, chunkBytes);
         await runBounded(batches, BATCH_CONCURRENCY, sig ?? execSignal, async (batch, batchSig) => {
           const joined = await windSpans(bucket, m, entry, frame.frame, kind, batch, ctx, batchSig);
@@ -259,43 +265,59 @@ export async function serveRouteEstimate(
 
     let latticeRelease: (() => void) | undefined;
     try {
-      const [airspace, lattice] = await Promise.all([
-        loadWindowAirspace(airspaceUrl, lat, lon, WINDOW_RADIUS_M, execSignal),
-        buildMapDataXcLattice({
-          model: m.model,
-          buildId: m.buildId,
-          localSolarDate: date,
-          nativeGrid: native.grid,
-          fineGrid: fine.grid,
-          frames: keyframes,
-          provider,
-          ...xcHazardInputs(m.descriptors),
-          frameConcurrency: FRAME_CONCURRENCY,
-          fieldConcurrency: FIELD_CONCURRENCY,
-          window: { lat, lon, radiusM: WINDOW_RADIUS_M },
-          onAllocateBytes: bytes => { latticeRelease = reserveAllocation(Math.max(4096, bytes * 2)); },
-          signal: execSignal
-        })
-      ]);
+      let coverage: Promise<XcAirspaceIndex | undefined> | undefined;
+      const weather = buildMapDataXcLattice({
+        model: m.model,
+        buildId: m.buildId,
+        localSolarDate: date,
+        nativeGrid: native.grid,
+        fineGrid: fine.grid,
+        frames: keyframes,
+        provider,
+        ...xcHazardInputs(m.descriptors),
+        frameConcurrency: FRAME_CONCURRENCY,
+        fieldConcurrency: FIELD_CONCURRENCY,
+        window: { lat, lon, radiusM: WINDOW_RADIUS_M },
+        onWindow(grid) {
+          if (!airspaceUrl) return;
+          const tiles = airspaceTilesAround(lat, lon, WINDOW_RADIUS_M, grid);
+          coverage = loadWindowAirspace(airspaceUrl, tiles, execSignal).catch(() => {
+            execSignal.throwIfAborted();
+            // A dark window still warms the release, but has no possible departure to clear.
+            if (keyframes.length) fail(503, 'airspace-unavailable', 'Airspace unavailable');
+            return undefined;
+          }).finally(() => { if (metrics) metrics.airspaceMs = performance.now() - miss; });
+        },
+        onAllocateBytes: bytes => { latticeRelease = reserveAllocation(Math.max(4096, bytes * 2)); },
+        signal: execSignal
+      }).finally(() => {
+        series?.release();
+        if (metrics) metrics.latticeMs = performance.now() - miss;
+      });
+      const [lattice, airspace] = await Promise.all([weather, coverage]).catch(async error => {
+        reqScope.abort(error);
+        await Promise.allSettled([weather, coverage]);
+        throw error;
+      });
+      if (airspaceUrl && !coverage) fail(503, 'airspace-unavailable', 'Missing search window');
       execSignal.throwIfAborted();
       const fullLattice = airspace ? { ...lattice, airspace } : lattice;
+      const solve = performance.now();
       const est = suggestXcRoutes(fullLattice, { lat, lon, groundM: ground }, {
         mode,
         ...(resolvedPolar.id !== 'custom' ? { polar: resolvedPolar.id } : { speedKmh: speed }),
         preferredStartMs
       });
       execSignal.throwIfAborted();
+      if (metrics) metrics.solveMs = performance.now() - solve;
       return await taggedJson(est, m.expiresAt);
-    } catch (err) {
-      reqScope.abort(err);
-      throw err;
     } finally {
       clearTimeout(deadlineTimer);
       reqScope.abort();
       latticeRelease?.();
     }
-  }, `route-estimate-v5-${m.buildId}-${airspaceUrl?.replace(/\/+$/, '').split('/').pop() ?? 'none'}`);
-
+  }, `route-estimate-v6-${airspaceUrl ?? 'none'}`);
+  if (metrics) metrics.estimateLookupMs ??= performance.now() - started;
   if (!name || baseRes.status !== 200 || !baseRes.body) return baseRes;
   const rawBytes = await readBoundedStream(baseRes.body, MAX_XC_RESPONSE_BYTES, undefined, { signal: req.signal });
   const unnamed = JSON.parse(new TextDecoder().decode(rawBytes)) as RouteEstimateResponse;

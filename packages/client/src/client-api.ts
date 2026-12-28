@@ -16,11 +16,17 @@ import { InvalidApiResponseError, readBoundedBody } from './client-body.ts';
 import { PointTerrainCache } from './client-point-terrain.ts';
 import type { PreparationBudget, PreparationLease } from './client-preparation-budget.ts';
 import type { RequestPriority } from './client-request-scheduler.ts';
-import { ForecastCapacityError, schedulerFetchBudget } from './client-request-scheduler.ts';
+import { ForecastCapacityError, schedulerTransport } from './client-request-scheduler.ts';
 
 const JSON_PARSED_ESTIMATE_PER_BYTE = 16;
 const JSON_UTF16_BYTES_PER_BYTE = 2;
 const DEVICE_HEADER = 'x-av-device';
+
+/** Shared request whose priority can rise while queued, streaming or awaiting retry. */
+export interface RequestDemand {
+  priority: RequestPriority;
+  promote?(): void;
+}
 
 interface RequestOptions {
   signal?: AbortSignal;
@@ -214,7 +220,7 @@ export class ForecastClient {
   }
 
   /** GET `path` within a per-attempt deadline, retrying network, rate-limit and gateway failures once across `Retry-After`. */
-  protected async get<T>(route: ApiClientMetric['route'], path: string, signal: AbortSignal | undefined, accept: string, read: (response: Response, signal: AbortSignal) => Promise<T>, priority: RequestPriority): Promise<T> {
+  protected async get<T>(route: ApiClientMetric['route'], path: string, signal: AbortSignal | undefined, accept: string, read: (response: Response, signal: AbortSignal) => Promise<T>, demand: RequestPriority | RequestDemand): Promise<T> {
     if (signal?.aborted) throw signal.reason;
     const started = this.onMetric ? performance.now() : 0;
     let attempts = 0, outcome: ApiClientMetric['outcome'] = 'failure';
@@ -232,8 +238,17 @@ export class ForecastClient {
       armDeadline();
       let responseLease: PreparationLease | undefined;
       try {
-        if (this.budget && schedulerFetchBudget(this.fetchImpl) !== this.budget) responseLease = reserveJson(this.budget, 'response', MAX_POINT_RESPONSE_BYTES, priority);
-        const response = await this.fetchImpl(`${this.baseUrl}${path}`, { method: 'GET', headers: { accept }, signal: aborted, priority: priority === 'background' ? 'low' : 'high' } as RequestInit);
+        const scheduler = schedulerTransport(this.fetchImpl);
+        const priority = typeof demand === 'string' ? demand : demand.priority;
+        if (this.budget && scheduler?.budget !== this.budget) responseLease = reserveJson(this.budget, 'response', MAX_POINT_RESPONSE_BYTES, priority);
+        const url = this.baseUrl + path;
+        const init = { method: 'GET', headers: { accept }, signal: aborted, priority: priority === 'background' ? 'low' : 'high' } as RequestInit;
+        let response: Response;
+        if (scheduler && typeof demand !== 'string') {
+          const handle = scheduler.schedule(url, init);
+          demand.promote = handle.promote;
+          response = await handle.response;
+        } else response = await this.fetchImpl(url, init);
         if (!response.ok) throw await readError(response, aborted, { budget: this.budget, priority });
         return await read(response, aborted);
       } finally { responseLease?.release(); }
@@ -487,7 +502,7 @@ export class ApiClient extends ForecastClient {
   }
 
   /** Route pack for block `block` of `build`'s route grid over `routePackDays`' day `day`. */
-  async routePack(build: PinnedBuild, block: readonly [number, number], day: number, signal?: AbortSignal, priority: RequestPriority = 'foreground'): Promise<RoutePack> {
+  async routePack(build: PinnedBuild, block: readonly [number, number], day: number, signal?: AbortSignal, priority: RequestPriority | RequestDemand = 'foreground'): Promise<RoutePack> {
     assertNotExpired(build.manifest.expiresAt, this.now());
     const url = `${pointPath(build, 'route-pack')}?block=${block[0]},${block[1]}&day=${day}`;
     const read = (url: string) => this.get('route-pack', url, signal, 'application/octet-stream', async (response, aborted) => {

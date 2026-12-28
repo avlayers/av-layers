@@ -59,6 +59,7 @@
       "vars": {
         "AV_PROBE_ENV": "staging",
         "AV_REQUEST_METRICS": "true",
+        "AV_ROUTE_SERIES": "gfs,icon-eu",
         "AV_RESPONSE_CACHE": "on"
       },
       "observability": {
@@ -96,6 +97,7 @@
       "vars": {
         "AV_PROBE_ENV": "production",
         "AV_REQUEST_METRICS": "true",
+        "AV_ROUTE_SERIES": "gfs,icon-eu",
         "AV_RESPONSE_CACHE": "on"
       }
     }

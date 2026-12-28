@@ -6,7 +6,7 @@ import type { RequestPriority } from './client-request-scheduler.ts';
 import type { PinnedBuild } from './client-types.ts';
 import { fetchBuildBytes, type XcClientOptions } from './client-xc-bytes.ts';
 
-export { fetchRouteEstimate } from './client-route-estimate.ts';
+export { fetchRouteEstimate, routeEstimateQuery } from './client-route-estimate.ts';
 
 interface XcTileRequest {
   readonly z: number;

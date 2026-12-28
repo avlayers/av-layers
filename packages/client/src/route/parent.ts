@@ -1,4 +1,5 @@
 import { assessHour, checkedHour, type HourAssessment } from '../client-assessment.ts';
+import type { RequestPriority } from '../client-request-scheduler.ts';
 import type { ApiClient } from '../client-api.ts';
 import type { FrameSample, GeoPoint, PinnedBuild } from '../client-types.ts';
 import { withinGeographicBounds } from '@av/contracts/geometry';
@@ -26,12 +27,13 @@ const pinned = new WeakMap<PinnedBuild, PinnedBuild[]>();
 const held = new WeakMap<PinnedBuild, Map<string, ParentReading>>();
 const option = (model: unknown) => MODEL_OPTIONS.find(o => o.modelId === model);
 
-async function parents(api: ParentReader, child: PinnedBuild, model: ModelId, forcing: string | null, signal: AbortSignal, withdrawn: (id: string) => boolean) {
+async function parents(api: ParentReader, child: PinnedBuild, model: ModelId, forcing: string | null, signal: AbortSignal, withdrawn: (id: string) => boolean, priority: RequestPriority) {
   const cached = pinned.get(child);
   if (cached?.every(b => b.expiresAtMs > Date.now() && !withdrawn(b.manifest.buildId))) return cached;
   if (!api.latest) return [];
-  const request = { signal, priority: 'background' as const };
+  const request = { signal, priority };
   const current = await api.latest(model, request);
+  signal.throwIfAborted();
   const builds = [current];
   if (forcing && Date.parse(current.manifest.cycle) !== Date.parse(forcing)) {
     const run = current.retained?.find(r => Date.parse(r.cycle) === Date.parse(forcing) && Date.parse(r.expiresAt) > Date.now()
@@ -48,7 +50,7 @@ async function parents(api: ParentReader, child: PinnedBuild, model: ModelId, fo
 }
 
 /** Pin the comparison once. Each lookup returns either held evidence or one exact-frame request. */
-export async function parentLookup(api: ParentReader, child: PinnedBuild, signal: AbortSignal, blocked?: ReadonlyMap<string, unknown>) {
+export async function parentLookup(api: ParentReader, child: PinnedBuild, signal: AbortSignal, blocked?: ReadonlyMap<string, unknown>, route?: { io: AbortSignal; wait<T>(request: Promise<T>): Promise<T | null> }) {
   const { source, cycle } = child.manifest;
   const parent = option(source?.forcingModel);
   if (!parent || parent.modelId === child.manifest.model) return null;
@@ -57,7 +59,9 @@ export async function parentLookup(api: ParentReader, child: PinnedBuild, signal
   signal.throwIfAborted();
   const offline = globalThis.navigator?.onLine === false;
   const withdrawn = (id: string) => !!(blocked?.has(id) || api.isWithdrawn?.(parent.modelId, id));
-  const builds = offline ? pinned.get(child) ?? [] : await parents(api, child, parent.modelId, forcing, signal, withdrawn).catch(() => []);
+  const io = route?.io ?? signal, priority: RequestPriority = route ? 'foreground' : 'background';
+  const wait = route?.wait ?? (<T>(request: Promise<T>) => request.catch(() => null));
+  const builds = offline ? pinned.get(child) ?? [] : await wait(parents(api, child, parent.modelId, forcing, io, withdrawn, priority)) ?? [];
   signal.throwIfAborted();
   const runs = builds.map(build => ({
     build, wanted: parentLayers.filter(layer => build.manifest.layers.includes(layer)),
@@ -73,12 +77,12 @@ export async function parentLookup(api: ParentReader, child: PinnedBuild, signal
       if (reading || offline) return { reading: reading ?? unknown };
       held.set(build, saved);
       const accept = (hit?: FrameSample): ParentReading => {
-        if (!hit || hit.id !== frame || signal.aborted || build.expiresAtMs <= Date.now() || withdrawn(build.manifest.buildId)) return unknown;
+        if (!hit || hit.id !== frame || io.aborted || build.expiresAtMs <= Date.now() || withdrawn(build.manifest.buildId)) return unknown;
         const result = parentReading(unknown, build, hit);
         lruSet(saved, key, result, MAX_SAMPLE_POINTS * 4);
         return result;
       };
-      const request = { frames: [frame], layers: wanted, signal, priority: 'background' as const };
+      const request = { frames: [frame], layers: wanted, signal: io, priority };
       return { reading: unknown, build, request, accept };
     }
     return { reading: unknown };
@@ -115,13 +119,23 @@ interface RoutePoint extends GeoPoint { indices: number[] }
 export type HeldParent = (child: PinnedBuild, locations: readonly (GeoPoint & { validMs: number })[], readings: ParentReading[], signal: AbortSignal) => Promise<ParentReading[]>;
 
 /** Batch route locations by pinned parent and exact hour, preserving the order of the profile. */
-export async function readParent(api: ParentReader, child: PinnedBuild, locations: readonly (GeoPoint & { validMs: number })[], signal: AbortSignal, invalidate?: (next: ParentReading[]) => void, savedPack?: HeldParent) {
-  const parent = await parentLookup(api, child, signal);
+export async function readParent(api: ParentReader, child: PinnedBuild, locations: readonly (GeoPoint & { validMs: number })[], signal: AbortSignal, invalidate?: (next: ParentReading[]) => void, savedPack?: HeldParent, onIncomplete?: () => void) {
+  const io = AbortSignal.any([signal, AbortSignal.timeout(3_000)]);
+  // A route has one I/O deadline. Withdrawal watches live until its caller leaves.
+  const stopped = new Promise<null>(resolve => { io.addEventListener('abort', () => resolve(null), { once: true }); });
+  let failed = false;
+  const wait = <T>(request: Promise<T>) => Promise.race([request, stopped]).catch(() => { failed = true; return null; });
+  const parent = await parentLookup(api, child, signal, undefined, { io, wait });
   if (!parent) return [];
+  const finish = (result: ParentReading[]) => {
+    parent.finish(result, invalidate);
+    if (failed || io.aborted) onIncomplete?.();
+    return result;
+  };
   const checks = locations.map(parent.lookup), readings = checks.map(c => c.reading);
   if (savedPack && globalThis.navigator?.onLine === false && readings.some(r => !r.assessment)) {
-    const saved = await savedPack(child, locations, readings, signal).catch(() => readings);
-    return parent.finish(saved, invalidate);
+    const saved = await wait(savedPack(child, locations, readings, io));
+    return finish(saved ?? readings.slice());
   }
   const groups = new Map<string, Map<string, RoutePoint>>();
   for (const [index, { build, request }] of checks.entries()) {
@@ -142,11 +156,12 @@ export async function readParent(api: ParentReader, child: PinnedBuild, location
     const limit = Math.min(MAX_SAMPLE_POINTS, Math.floor(build.manifest.descriptors.maxSampleValues / request.layers.length));
     if (limit < 1) continue;
     for (let i = 0; i < list.length; i += limit) {
-      signal.throwIfAborted();
+      if (io.aborted) return finish(readings);
       if (parent.withdrawn(build.manifest.buildId)) break;
       const page = list.slice(i, i + limit);
       try {
-        const result = await api.samples(build, { ...request, points: page });
+        const result = await wait(api.samples(build, { ...request, points: page }));
+        if (!result) continue;
         for (const { index, sample } of result.points) {
           const indices = page[index]!.indices;
           const reading = checks[indices[0]!]!.accept!(sample.frames[0]);
@@ -155,5 +170,5 @@ export async function readParent(api: ParentReader, child: PinnedBuild, location
       } catch { signal.throwIfAborted(); }
     }
   }
-  return parent.finish(readings, invalidate);
+  return finish(readings);
 }

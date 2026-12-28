@@ -22,8 +22,8 @@ import { arrivalCoverage, clockText, coarseClockText, RouteProfileChart, type Ro
 import type { RouteFormat, Waypoint } from './route-export';
 import type { RecentRoute } from './route-types';
 import type { WaveTransect } from './wave-transect';
-import type { XcWingRow } from './route-suggestions';
-import { verdictBadge } from './route-verdict';
+import type { routeSuggestions } from './route-suggestions';
+import { knownHazard, verdictBadge } from './route-verdict';
 
 /** Route cross-section mode: XC thermal/flight profile or fixed-hour Wave transect. */
 export type RouteMode = 'xc' | 'wave';
@@ -131,7 +131,7 @@ interface StripProps {
   readonly wave?: { readonly build: PinnedBuild | null; readonly frameId: string | null; readonly baseUrl: string };
   readonly estimate?: RouteEstimateResponse | null;
   readonly suggesting?: boolean;
-  readonly xc?: typeof import('./route-suggestions') | null;
+  readonly xc?: typeof routeSuggestions | null;
   readonly suggestedMode?: XcRouteMode | null;
   readonly xcPolar?: XcPolarId;
   readonly actions: RouteActions;
@@ -184,23 +184,24 @@ function copyCoordinates(points: readonly Turnpoint[], actions: RouteActions): v
 export function RouteStrip(props: StripProps) {
   const { profile, units, actions, sheet } = props;
   const fresh = props.current && profile && profile.points === props.points ? profile : null;
+  const checking = props.loading || !!fresh?.pending;
   // Geometry follows edits immediately; times and verdict wait for the current request.
-  const length = props.points.length > 1 ? cumulativeM(props.points).at(-1) ?? null : null;
+  const length = useMemo(() => props.points.length > 1 ? cumulativeM(props.points).at(-1) ?? null : null, [props.points]);
   const { unforecast, unknownEnd } = arrivalCoverage(fresh, props.failed === 'forecast', length ?? 0);
   const blocked = !!fresh && !fresh.pending && (fresh.blockedAtM != null || fresh.legSpeedMps.includes(null));
   const rough = !unknownEnd && !blocked && roughArrival(unforecast, length ?? 0);
   const coarse = (props.stepHours ?? 1) > 1;
   const speedMode: SpeedMode = fresh?.speedMode ?? props.speedMode ?? 'air';
-  const durationMs = fresh ? flightMs(fresh.cumulative, length ?? 0, fresh.speedMps, fresh.legSpeedMps, fresh.speedSpans, fresh.launchDwellMs) : NaN;
-  const [start, end] = fresh ? [cardHour(fresh.startMs, props.timeZone), fresh.pending ? '…' : unknownEnd || blocked ? '—'
+  const durationMs = fresh && !checking ? flightMs(fresh.cumulative, length ?? 0, fresh.speedMps, fresh.legSpeedMps, fresh.speedSpans, fresh.launchDwellMs) : NaN;
+  const [start, end] = fresh ? [cardHour(fresh.startMs, props.timeZone), checking ? '…' : unknownEnd || blocked ? '—'
     : formatArrival(fresh.startMs, durationMs, speedMode, props.timeZone, rough, coarse)] : ['', ''];
   const tzAbbr = fresh ? shortTimeZoneNameAt(fresh.startMs, props.timeZone) : '';
   const tzTitle = props.timeZoneFallback ? 'Timezone unavailable — showing UTC' : `Route start time zone (${props.timeZone})`;
   const timesTitle = unforecast && (rough || unknownEnd) ? `Start → arrival (${rough ? '≈: ' : ''}no forecast for ${distanceText(unforecast, units)} of it)` : 'Start → arrival';
   const retryLabel = props.failed === 'forecast' ? 'Forecast didn\'t load: retry' : 'Terrain didn\'t load: retry';
-  const knownHazard = props.verdict?.kind === 'hazard' || props.verdict?.kind === 'parent-hazard';
   // A read that failed withholds non-hazard verdicts behind ↻, while keeping known hazards visible.
-  const badge = fresh && props.verdict && (props.failed !== 'forecast' || knownHazard) ? verdictBadge(props.verdict, units) : null;
+  const shown = props.failed === 'terrain' && props.verdict?.kind === 'ceiling' ? { kind: 'unchecked' as const, m: null } : props.verdict;
+  const badge = fresh && shown && ((!checking && props.failed !== 'forecast') || knownHazard(shown)) ? verdictBadge(shown, units) : null;
   const ooh = props.outOfHorizon ?? null;
   const oohStamp = (ms: number) => {
     const d = shortDate(ms, props.timeZone), c = cardHour(ms, props.timeZone), z = shortTimeZoneNameAt(ms, props.timeZone);
@@ -210,15 +211,12 @@ export function RouteStrip(props: StripProps) {
   const [, suggestedShort, suggestedLabel] = ooh ? oohStamp(ooh.suggested.ms) : ['', '', ''];
   // The last open height, so the head's tap brings back what the pilot chose.
   const opened = useRef<Sheet>(sheet === 'peek' ? 'half' : sheet);
-  // Hold the last sensitivity scenarios across pending re-reads so the row stays mounted and the sheet does not jump.
-  const liveSensitivity = fresh && !fresh.pending && (props.sensitivity || props.canStepEarlier || props.canStepLater)
-    ? { profile: fresh, scenarios: props.sensitivity ?? null }
-    : null;
-  const lastSensitivity = useRef<{ profile: RouteProfile; scenarios: readonly SensitivityScenario[] | null } | null>(null);
-  if (liveSensitivity) lastSensitivity.current = liveSensitivity;
-  else if (!profile || (fresh && !fresh.pending) || lastSensitivity.current?.profile.points !== props.points || (!props.loading && !props.current)) lastSensitivity.current = null;
-  const shownSensitivity = liveSensitivity ?? lastSensitivity.current;
-  const sensitivityStale = !liveSensitivity;
+  // Keep the row mounted through rechecks, withholding the previous verdicts.
+  const liveSensitivity = fresh && !checking && (props.sensitivity || props.canStepEarlier || props.canStepLater);
+  const lastSensitivity = useRef<RouteProfile | null>(null);
+  if (liveSensitivity) lastSensitivity.current = fresh;
+  else if (!checking || ooh || lastSensitivity.current?.points !== props.points) lastSensitivity.current = null;
+  const shownSensitivity = lastSensitivity.current;
   // Recent routes are read and named only while ⋯ is open.
   const [menuOpen, setMenuOpen] = useState(false);
   const mode: RouteMode = props.mode === 'wave' && props.waveAvailable ? 'wave' : 'xc';
@@ -243,7 +241,7 @@ export function RouteStrip(props: StripProps) {
   const stripRef = useRef<HTMLElement>(null);
   const sheetRef = useRef(sheet);
   sheetRef.current = sheet;
-  const globeSpec = useMemo(() => offlineFixture || props.points.length < 2 ? null : ({
+  const globeSpec = useMemo(() => offlineFixture || checking || props.points.length < 2 ? null : ({
     points: props.points,
     cumulative: fresh?.cumulative,
     startMs: fresh?.startMs,
@@ -252,7 +250,7 @@ export function RouteStrip(props: StripProps) {
     speedSpans: fresh?.speedSpans,
     blockedAtM: fresh?.blockedAtM ?? null,
     scrub: actions.scrub
-  }), [props.points, props.speedKmh, fresh, actions.scrub]);
+  }), [props.points, props.speedKmh, fresh, checking, actions.scrub]);
   useEffect(() => { syncRouteSnowglobe(globeSpec); }, [globeSpec]);
   useEffect(() => () => syncRouteSnowglobe(null), []);
   useEffect(() => {
@@ -277,7 +275,7 @@ export function RouteStrip(props: StripProps) {
       {/* The answer rides the sheet's top edge with Undo and Close; the tools keep to its foot, so none moves as it grows. */}
       <header class="route-head">
         <button type="button" class="route-summary" aria-expanded={sheet !== 'peek'} aria-controls="route-profile"
-          aria-label={`${toggleTitle}: ${length === null ? 'loading' : distanceText(length, units)}${start ? `, ${start} to ${fresh?.pending ? 'loading' : unknownEnd ? 'unknown' : `${rough ? 'about ' : ''}${end.replaceAll('≈', '')}`}${tzAbbr ? ` ${tzAbbr}` : ''}${props.timeZoneFallback ? ' (UTC fallback)' : ''}` : ''}${badge ? `, ${badge.label}` : ''}${ooh ? `, ${askedLabel} outside coverage` : ''}`}
+          aria-label={`${toggleTitle}: ${length === null ? 'loading' : distanceText(length, units)}${start ? `, ${start} to ${checking ? 'loading' : unknownEnd ? 'unknown' : `${rough ? 'about ' : ''}${end.replaceAll('≈', '')}`}${tzAbbr ? ` ${tzAbbr}` : ''}${props.timeZoneFallback ? ' (UTC fallback)' : ''}` : ''}${badge ? `, ${badge.label}` : ''}${ooh ? `, ${askedLabel} outside coverage` : ''}`}
           title={toggleTitle} onClick={toggleSheet}>
           <span class="route-stat">
             <span class="route-distance">{length === null ? '…' : distanceText(length, units)}</span>
@@ -294,7 +292,7 @@ export function RouteStrip(props: StripProps) {
           </span>
         </button>
         {ooh ? <button type="button" class="route-shift" aria-label={`Switch to ${suggestedLabel}`} title={`Switch to ${suggestedLabel}`} onClick={() => actions.shiftDeparture(ooh.suggested.ms, ooh.suggested.frame)}>{`→ ${suggestedShort}`}</button> : null}
-        {fresh && props.failed ? <button type="button" class="route-close route-retry" data-tone="warn" aria-label={retryLabel} title={retryLabel} onClick={actions.retry}><Glyph id="retry" width={16} height={16} /></button> : null}
+        {props.failed && !props.loading ? <button type="button" class="route-close route-retry" data-tone="warn" aria-label={retryLabel} title={retryLabel} onClick={actions.retry}><Glyph id="retry" width={16} height={16} /></button> : null}
         <button type="button" class="route-close" aria-label="Undo" title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z" disabled={!props.canUndo} onClick={actions.undo}><Glyph id="undo" width={16} height={16} /></button>
         <button type="button" class="route-close" aria-label="Close the route" title="Close" onClick={actions.close}><Glyph id="close" width={12} height={12} /></button>
       </header>
@@ -317,7 +315,7 @@ export function RouteStrip(props: StripProps) {
               </div>
             )
             : <div class="route-profile" data-empty aria-busy="true"><span class="route-progress" data-run /></div>
-        ) : profile ? <RouteProfileChart profile={profile} units={units} theme={props.theme} airspace={props.airspace} timeZone={props.timeZone} loading={props.loading && !fresh?.pending} noArrival={unknownEnd} coarse={coarse} onScrub={actions.scrub} />
+        ) : fresh ? <RouteProfileChart profile={fresh} units={units} theme={props.theme} airspace={sheet !== 'peek' && props.airspace} timeZone={props.timeZone} loading={props.loading} noArrival={unknownEnd} coarse={coarse} onScrub={actions.scrub} />
           : ooh ? (
             <div class="route-profile route-out-of-horizon" data-empty role="status">
               <span class="route-ooh-label">{`${askedLabel} · Outside coverage`}</span>
@@ -327,11 +325,11 @@ export function RouteStrip(props: StripProps) {
             </div>
           )
           : props.expired ? <div class="route-profile route-out-of-horizon" data-empty role="status">Forecast expired</div>
-          : <div class="route-profile" data-empty aria-busy="true"><span class="route-progress" data-run /></div>}
+          : <div class="route-profile" data-empty aria-busy={props.loading}>{props.loading ? <span class="route-progress" data-run /> : null}</div>}
         {props.drawing ? <button type="button" class="route-note" aria-label="Stop drawing" title="Stop drawing" onClick={actions.draw}><Glyph id="draw" width={28} height={28} /><Glyph id="close" width={12} height={12} /></button> : null}
         {mode !== 'wave' && shownSensitivity ? (
           <SensitivityRow
-            profile={shownSensitivity.profile} open={sheet !== 'peek'} scenarios={shownSensitivity.scenarios} stale={sensitivityStale}
+            profile={shownSensitivity} open={sheet !== 'peek'} scenarios={liveSensitivity ? props.sensitivity ?? null : null} stale={!liveSensitivity}
             units={units} timeZone={props.timeZone} coarse={coarse}
             canStepEarlier={props.canStepEarlier ?? false} canStepLater={props.canStepLater ?? false}
             onStep={delta => actions.stepStart?.(delta)} onPreview={actions.scrub}
@@ -347,7 +345,7 @@ export function RouteStrip(props: StripProps) {
         <span class="route-tools">
           <button type="button" class="route-tool route-touch" aria-label="Add turnpoints" title="Add turnpoints" aria-pressed={props.adding} data-highlight={props.firstRun && !props.adding ? '' : undefined} onClick={actions.add}><Glyph id="add-point" width={20} height={20} /></button>
           <button type="button" class="route-tool route-wide" aria-label="Draw" title="Draw the route" aria-pressed={props.drawing} onClick={actions.draw}><Glyph id="draw" width={18} height={18} /></button>
-          {!offlineFixture && <button type="button" class="route-tool" aria-label="3D view" title="3D view" disabled={props.points.length < 2} onClick={() => { if (globeSpec) openRouteSnowglobe(globeSpec); }}><Glyph id="snowglobe" width={19} height={19} /></button>}
+          {!offlineFixture && <button type="button" class="route-tool" aria-label="3D view" title="3D view" disabled={!globeSpec} onClick={() => { if (globeSpec) openRouteSnowglobe(globeSpec); }}><Glyph id="snowglobe" width={19} height={19} /></button>}
           <Download start={start && `${start} ${tzAbbr}`} distance={length !== null ? distanceText(length, units) : ''} points={props.points} taskHeights={props.taskHeights} actions={actions} taskBlocked={props.taskBlocked} offlineSupported={props.offlineSupported ?? false} offline={props.offline ?? false} packable={props.packable ?? true} offlinePack={props.offlinePack ?? null} />
           <details id="route-more" class="pop route-menu" onToggle={event => setMenuOpen((event.currentTarget as HTMLDetailsElement).open)}>
             <summary class="route-tool" aria-label="More route tools" title="More"><Glyph id="ellipsis" width={18} height={18} /></summary>
@@ -613,7 +611,7 @@ const SPEED_PRESETS: Readonly<Record<WindSpeedUnit, readonly number[]>> = { 'km/
 
 /** Cruise speed: Air|Ground mode toggle, − / + a shown unit, 5–80 km/h presets, and optional XC wing polar. */
 function Speed({ kmh, mode, units, xcPolar, WingComp, onSpeed, onMode, onPolar }: {
-  kmh: number; mode: SpeedMode; units: DisplayUnits; xcPolar?: XcPolarId; WingComp?: typeof XcWingRow;
+  kmh: number; mode: SpeedMode; units: DisplayUnits; xcPolar?: XcPolarId; WingComp?: typeof routeSuggestions.XcWingRow;
   onSpeed(kmh: number): void; onMode(mode: SpeedMode): void; onPolar?: (id: XcPolarId) => void;
 }) {
   const wind = resolvedWindUnit(units), unit = wind === 'mph' ? MPH : 1, shown = Math.round(kmh / unit);

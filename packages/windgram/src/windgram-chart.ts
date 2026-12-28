@@ -332,18 +332,9 @@ export function renderWindgramSvg(
   parts.push(text(view.width / 2, view.bottom + 41,
     `${groundPrefix}Wind ${unitLabel('wind', system)} · temperature ${unitLabel('temperature', system)}${view.isUtcFallback ? ' · UTC' : ''}`,
     'text-anchor="middle" class="wg-axis-unit wg-footer"'));
-  parts.push(
-    '<g class="wg-inspector" data-windgram-cursor="" visibility="hidden" aria-hidden="true">' +
-    '<line data-cursor-vertical-halo=""/><line data-cursor-horizontal-halo=""/>' +
-    '<line data-cursor-vertical=""/><line data-cursor-horizontal=""/>' +
-    '<circle data-cursor-tol-ring="" r="6.5" visibility="hidden"/>' +
-    '<circle data-cursor-point-halo="" r="7"/>' +
-    '<circle data-cursor-point="" r="7"/>' +
-    `<g fill="none" stroke="#f8fafc" stroke-width="4"><path id="${id}-span" data-cursor-span=""/><use href="#${id}-span" stroke="#0f172a" stroke-width="2"/></g>` +
-    '<g data-cursor-readout="">' +
-    tile2x2Renderer.renderSvg() +
-    '<g data-cursor-airspace=""></g></g></g>',
-  );
+  parts.push(tile2x2Renderer.renderSvg(
+    `<g fill="none" stroke="#f8fafc" stroke-width="4"><path id="${id}-span" data-cursor-span=""/><use href="#${id}-span" stroke="#0f172a" stroke-width="2"/></g>`
+  ));
   const first = view.timeAxis[0], last = view.timeAxis.at(-1)!;
   const dayDesc = stitched ? ` (${dayPanels!.map(p => p.label).join(', ')})` : '';
   const coverage = uncovered.length && firstData && lastData ? ` Forecast available ${firstData.label}–${lastData.label}; hatched hours unavailable.` : !view.hours.length ? ' Daylight forecast unavailable in this run.' : '';

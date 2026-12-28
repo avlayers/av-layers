@@ -43,6 +43,13 @@ for other layers), `av:presented`, `av:settled`, `av:cleared`, and `av:launches`
 (`{ visible, fitFinal, pending, unsupported, msToFinal }`, plus dev `demotions`,
 which must stay 0).
 
+Pair `av:route-suggest` with `options` or `failed` by `detail.estimate`.
+Pair `av:route-edit` with `shell`, `columns`, `terrain`, `hazards`, `profile`
+and `checked` or `incomplete` by `detail.selection`. A new edit supersedes the
+previous selection. `columns` marks a chart draw with forecast values. The first
+`profile` can precede parent warnings. Check the separate `hours`, `scenarios`
+and `winds` marks for other departures, alternatives and wind barbs.
+
 ### Auto pans
 
 Keep wind preparation behind Auto. In [#1294](https://github.com/avlayers/av-layers/issues/1294)

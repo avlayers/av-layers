@@ -51,24 +51,42 @@ export function airspaceTilesForBox(minLat: number, maxLat: number, minLon: numb
   return out;
 }
 
-export function airspaceTilesAround(lat: number, lon: number, radiusM: number) {
+/** Include rounded grid centres and the launch. Window longitudes are unwrapped around the launch. */
+export function airspaceTilesAround(lat: number, lon: number, radiusM: number, grid?: { lats: Float64Array; lons: Float64Array }) {
   const dLat = radiusM / 111_195, dLon = dLat / Math.max(0.05, Math.cos(lat * RAD));
-  return airspaceTilesForBox(lat - dLat, lat + dLat, lon - dLon, lon + dLon);
+  let south = lat - dLat, north = lat + dLat, west = lon - dLon, east = lon + dLon;
+  if (grid) {
+    for (const y of grid.lats) { south = Math.min(south, y); north = Math.max(north, y); }
+    for (const x of grid.lons) { west = Math.min(west, x); east = Math.max(east, x); }
+  }
+  return airspaceTilesForBox(south - 1e-5, north + 1e-5, west - 1e-5, east + 1e-5);
+}
+
+/** Keys of every tile present in a published airspace release. */
+export function airspaceTileKeys(json: string): Set<number> {
+  const keys: unknown = JSON.parse(json);
+  if (!Array.isArray(keys) || !keys.length || keys.some(k => !Number.isInteger(k) || k < 0 || k >= TILES * TILES)) {
+    throw new Error('Invalid airspace index');
+  }
+  return new Set(keys);
 }
 
 function parseLim(raw: string, isCeil: boolean): ParsedLimit {
-  if (!raw || raw === 'UNL') return { mode: 3, m: Infinity };
-  const [vStr, u, d] = raw.split(' '), v = Number(vStr);
-  if (!Number.isFinite(v)) return isCeil ? { mode: 3, m: Infinity } : { mode: 0, m: 0 };
+  if (isCeil && raw === 'UNL') return { mode: 3, m: Infinity };
+  const [vStr, u, d, extra] = raw.split(' '), v = Number(vStr);
+  if (!vStr || !Number.isFinite(v) || v < 0 || extra !== undefined) malformed();
   if (u === 'FL') {
+    if (d !== 'STD') malformed();
     const std = v * 100 * FOOT_M;
     return { mode: 1, m: isCeil ? (std + 300) * 1.08 : Math.max(0, (std - 460) * 0.92) };
   }
+  if ((u !== 'ft' && u !== 'm') || (d !== 'GND' && d !== 'MSL')) malformed();
   return v === 0 ? { mode: 0, m: 0 } : { mode: d === 'GND' ? 2 : 1, m: u === 'ft' ? v * FOOT_M : v };
 }
 
 const evalLim = (lim: ParsedLimit, g: number) => lim.mode === 0 ? 0 : lim.mode === 2 ? lim.m + g : lim.m;
-const utf8 = new TextDecoder();
+const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false });
+function malformed(): never { throw new Error('Invalid airspace tile'); }
 
 /** Minimal protobuf wire reader for Mapbox Vector Tile v2 `area` polygons. */
 export function decodeAirspaceMvtTile(bytes: Uint8Array): DecodedAirspaceTile {
@@ -82,21 +100,27 @@ export function decodeAirspaceMvtTile(bytes: Uint8Array): DecodedAirspaceTile {
       sh += 7;
     }
     let res = lo >>> 0, mult = 268435456;
-    while (pos < len) {
+    while (pos < len && mult <= 2 ** 63) {
       const b = bytes[pos++]!; res += (b & 0x7f) * mult;
       if ((b & 0x80) === 0) return res;
       mult *= 128;
     }
-    return res;
+    return malformed();
+  };
+  const blockEnd = (limit: number) => {
+    const n = varint();
+    if (pos + n > limit) malformed();
+    return pos + n;
   };
   const skip = (w: number) => {
     if (w === 0) varint();
-    else if (w === 1) pos = Math.min(len, pos + 8);
-    else if (w === 2) pos = Math.min(len, pos + varint());
-    else if (w === 5) pos = Math.min(len, pos + 4);
-    else pos = len;
+    else if (w === 1) pos += 8;
+    else if (w === 2) pos = blockEnd(len);
+    else if (w === 5) pos += 4;
+    else malformed();
   };
-  const str = () => { const n = varint(), s = utf8.decode(bytes.subarray(pos, Math.min(len, pos + n))); pos += n; return s; };
+  const str = () => { const end = blockEnd(len), s = utf8.decode(bytes.subarray(pos, end)); pos = end; return s; };
+  let layers = 0;
   const polys: AirspacePoly[] = [];
 
   const readVal = (end: number): string | number | boolean => {
@@ -111,7 +135,7 @@ export function decodeAirspaceMvtTile(bytes: Uint8Array): DecodedAirspaceTile {
       else if (f === 7 && w === 0) out = varint() !== 0;
       else skip(w);
     }
-    pos = end;
+    if (pos !== end) malformed();
     return out;
   };
 
@@ -120,35 +144,41 @@ export function decodeAirspaceMvtTile(bytes: Uint8Array): DecodedAirspaceTile {
     const feats: [number, number][] = [], keys: string[] = [], vals: (string | number | boolean)[] = [];
     while (pos < end) {
       const t = varint(), f = t >>> 3, w = t & 7;
-      if (f === 1 && w === 2) { name = str(); if (name !== 'area') { pos = end; return; } }
-      else if (f === 2 && w === 2) { const n = varint(); feats.push([pos, Math.min(end, pos + n)]); pos += n; }
+      if (f === 1 && w === 2) name = str();
+      else if (f === 2 && w === 2) { const to = blockEnd(end); feats.push([pos, to]); pos = to; }
       else if (f === 3 && w === 2) keys.push(str());
-      else if (f === 4 && w === 2) { const n = varint(); vals.push(readVal(Math.min(end, pos + n))); }
-      else if (f === 5 && w === 0) ext = varint() || EXTENT;
+      else if (f === 4 && w === 2) vals.push(readVal(blockEnd(end)));
+      else if (f === 5 && w === 0) ext = varint();
       else skip(w);
     }
-    if (name !== 'area') return;
+    if (pos !== end || !ext || !feats.length || (name !== 'area' && name !== 'label')) malformed();
+    layers++;
+    if (name === 'label') return;
     const sc = ext === EXTENT ? 1 : EXTENT / ext;
     for (const [f0, f1] of feats) {
       pos = f0;
       let gt = 0, ts0 = 0, ts1 = 0, gs0 = 0, gs1 = 0;
       while (pos < f1) {
         const t = varint(), f = t >>> 3, w = t & 7;
-        if (f === 2 && w === 2) { const n = varint(); ts0 = pos; ts1 = Math.min(f1, pos + n); pos += n; }
+        if (f === 2 && w === 2) { ts1 = blockEnd(f1); ts0 = pos; pos = ts1; }
         else if (f === 3 && w === 0) gt = varint();
-        else if (f === 4 && w === 2) { const n = varint(); gs0 = pos; gs1 = Math.min(f1, pos + n); pos += n; }
+        else if (f === 4 && w === 2) { gs1 = blockEnd(f1); gs0 = pos; pos = gs1; }
         else skip(w);
       }
-      if (gt !== 3 || !gs1) continue;
+      if (pos !== f1 || gt !== 3 || gs0 === gs1 || ts0 === ts1) malformed();
       let k = '', c = '', n = '', fStr = '', tStr = '';
       pos = ts0;
       while (pos < ts1) {
-        const key = keys[varint()], val = String(vals[varint()]);
+        const key = keys[varint()], value = vals[varint()];
+        if (key === undefined || value === undefined) malformed();
+        const val = String(value);
         if (key === 'k') k = val; else if (key === 'c') c = val; else if (key === 'n') n = val;
         else if (key === 'f') fStr = val; else if (key === 't') tStr = val;
       }
+      if (pos !== ts1 || !['ctl', 'nogo', 'notice', 'radio', 'danger'].includes(k) || !n) malformed();
       if (k === 'ctl' && ((c === 'B' && /^NZC\d.*\bCFZ\b/i.test(n)) || (c === 'A' && /^NZB\d.*\bMBZ\b/i.test(n)))) continue;
       const floor = parseLim(fStr, false), ceil = parseLim(tStr, true);
+      if (floor.mode === 0 && ceil.mode === 0) malformed();
       const kind: ZoneKind | null = k === 'nogo' ? 'nogo'
         : k === 'ctl' ? (!((c === 'F' || c === 'G') && ceil.mode === 3) ? 'ctl' : null)
         : (k === 'notice' && floor.mode === 0 && ceil.mode !== 3 && !/\bMATZ\b/i.test(n) ? 'free' : null);
@@ -161,29 +191,32 @@ export function decodeAirspaceMvtTile(bytes: Uint8Array): DecodedAirspaceTile {
       while (pos < gs1) {
         const ci = varint(), cmd = ci & 7, cnt = ci >>> 3;
         if (cmd === 1 || cmd === 2) {
-          if (cmd === 1 && cur.length) flush();
-          for (let i = 0; i < cnt && pos < gs1; i++) {
+          if ((cmd === 1 ? cnt !== 1 || cur.length : !cur.length || !cnt) || cnt * 2 > gs1 - pos) malformed();
+          for (let i = 0; i < cnt; i++) {
             const dx = varint(), dy = varint();
+            if (dx > 0xffffffff || dy > 0xffffffff) malformed();
             cx += (dx >>> 1) ^ -(dx & 1); cy += (dy >>> 1) ^ -(dy & 1);
             const sx = Math.round(cx * sc), sy = Math.round(cy * sc);
+            if (sx < -32768 || sx > 32767 || sy < -32768 || sy > 32767) malformed();
             if (sx < x0) x0 = sx; if (sx > x1) x1 = sx;
             if (sy < y0) y0 = sy; if (sy > y1) y1 = sy;
             cur.push(sx, sy);
           }
-        } else if (cmd === 7) flush();
-        else break;
+        } else if (cmd === 7 && cnt === 1 && cur.length >= 6) flush();
+        else malformed();
       }
-      if (cur.length) flush();
-      if (rings.length) polys.push({ kind, floor, ceil, x0, y0, x1, y1, rings });
+      if (pos !== gs1 || cur.length || !rings.length) malformed();
+      polys.push({ kind, floor, ceil, x0, y0, x1, y1, rings });
     }
     pos = end;
   };
 
   while (pos < len) {
     const t = varint();
-    if ((t >>> 3) === 3 && (t & 7) === 2) { const n = varint(); readLayer(Math.min(len, pos + n)); }
+    if ((t >>> 3) === 3 && (t & 7) === 2) readLayer(blockEnd(len));
     else skip(t & 7);
   }
+  if (!layers || pos !== len) malformed();
   return { polys };
 }
 

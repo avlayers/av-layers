@@ -8,6 +8,7 @@ import { routePackReads, routeSampleValues } from '../client-route.ts';
 import { finishStarRating, rateStarColumn, starReasonCode } from '@av/soaring';
 import { northbound, departureBuild, delayedStorm } from '~tests/route-flight-fixture';
 import { fixtureBuild } from '~tests/forecast-fixture';
+import { deferred } from '~tests/client-fetch';
 import { RouteForecast, PER_FRAME } from './forecast.ts';
 import { applyHazardSpans, collectHazardSpans, MAX_HAZARD_CELLS, traverseRouteHazardCells } from './hazards.ts';
 import { departure, frameHalfStepMs, flightScore, hourCondition, planFlight, readFlight, ownHour, profileStart, startFrame, startHours } from './hours.ts';
@@ -197,6 +198,38 @@ describe('route start hours', () => {
     expect(shown).toEqual({ kind: 'headwind', leg: 1, mps: expect.closeTo(-6, 3) });
     expect(unselectedChip).toEqual({ condition: 'low', hazard: false });
     expect(selectedChip).toEqual(unselectedChip);
+  });
+
+  it.each(['air', 'ground'] as const)('overlaps only known Ground hazard packs across a day change, %s', async mode => {
+    const start = Date.parse('2026-10-30T00:00:00Z');
+    const iso = (hour: number) => new Date(start + hour * HOUR).toISOString();
+    const frames = Array.from({ length: 8 }, (_, i) => ({
+      id: `f00${i + 1}`, validTime: iso(i + 1), intervalStart: iso(i), intervalEnd: iso(i + 1)
+    }));
+    const build = fixtureBuild({ model: 'icon-ch1', frames });
+    const points = [{ lat: 46.5, lon: 8 }, { lat: 46.62, lon: 8.19 }];
+    const run = frames.map(f => ({ id: f.id, validMs: Date.parse(f.validTime), stepMs: HOUR }));
+    const plan = planFlight(build, points, run, start + 2 * HOUR, 9, mode, mode === 'ground' ? [10] : undefined, 120_000);
+    const initial = routePackReads(build, plan.samples).packs;
+    expect(new Set(initial.map(p => p.day))).toEqual(new Set([0, 1]));
+    const all = new Set([...initial, ...routePackReads(build, traverseRouteHazardCells(build, points, plan).samples).packs].map(p => p.key));
+    expect(all.size).toBeGreaterThan(initial.length);
+    const gate = deferred<null>();
+    const routePack = vi.fn().mockReturnValueOnce(gate.promise).mockReturnValueOnce(gate.promise)
+      .mockRejectedValueOnce(new Error('offline')).mockResolvedValue(null);
+    const lost = new Set<string>(), forecast = new RouteForecast({ routePack });
+    const flight = readFlight(forecast, build, points, plan, new AbortController().signal, lost);
+    const calls = () => routePack.mock.calls.map(([, block, day]) => [...block, day].join());
+    expect(calls()).toEqual(mode === 'ground' ? [...all] : initial.map(p => p.key));
+    expect(routePack.mock.calls[0]![4]).toMatchObject({ priority: 'foreground' });
+    gate.resolve(null);
+    const result = await flight;
+    expect(result.crossedChecksIncomplete).toBe(true);
+    expect(lost).toEqual(new Set([calls()[2]!]));
+    // Air first needs the failed key in the causal pass and retries it in the hazard pass.
+    expect(calls().filter(k => lost.has(k))).toHaveLength(mode === 'air' ? 2 : 1);
+    const successes = calls().filter(k => !lost.has(k));
+    expect(new Set(successes).size).toBe(successes.length);
   });
 
   it('same-time turnpoint gust survives selection', async () => {

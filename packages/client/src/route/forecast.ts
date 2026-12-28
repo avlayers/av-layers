@@ -1,27 +1,36 @@
 import { routePackReads, routePackValues, type RoutePackKey, type RouteSampleValues } from '../client-route.ts';
-import type { ApiClient } from '../client-api.ts';
+import type { ApiClient, RequestDemand } from '../client-api.ts';
+import { ForecastCapacityError, type RequestPriority } from '../client-request-scheduler.ts';
 import type { PinnedBuild } from '../client-types.ts';
 import { gridSpacingM } from '@av/contracts/geometry';
 import type { RoutePack } from '@av/contracts/route-pack';
 import type { RouteSample } from './model.ts';
 
-/** Settled packs kept between edits and hours, beyond those a read in flight needs; each is about 260 KB decoded. */
+/** Settled packs kept between edits and hours, beyond those a read in flight needs. */
 const CACHE_SIZE = 48;
 /** Columns read per hour the route crosses. */
 export const PER_FRAME = 32;
 
-/**
- * Route values from route packs: each pack holds a block of the build's grid over one local day, so an edit, a
- * new start hour, the ground-speed pass and the hour row read from memory once its blocks are in. Packs load once per build.
- */
+interface Pending {
+  controller: AbortController;
+  demand: RequestDemand;
+  promise: Promise<void>;
+  failed?: boolean;
+}
+
+/** Share route packs between edits, departures, and checks of the cells they cross. */
 export class RouteForecast {
-  private readonly packs = new Map<string, Promise<RoutePack | null>>();
+  private readonly pending = new Map<string, Pending>();
   private readonly loaded = new Map<string, RoutePack>();
-  /** Reads in flight per pack key: those packs stay cached. */
   private readonly needed = new Map<string, number>();
-  private readonly controller = new AbortController();
+  private releasing = false;
+  private disposed = false;
+  private revision = 0;
 
   constructor(private readonly api: Pick<ApiClient, 'routePack'>) {}
+
+  /** Changes whenever the set of packs readable by sensitivity previews changes. */
+  get version(): number { return this.revision; }
 
   /** Two cells of the build's finest grid: closer samples repeat a value. */
   static minSpacingM(build: PinnedBuild): number {
@@ -30,102 +39,156 @@ export class RouteForecast {
   }
 
   /**
-   * Values for every sample once their packs settle (null where a pack failed or the sample lies past the run);
-   * rejects only on abort. `onPart` gets the values so far and the columns whose packs have all settled; `lost` gets
-   * the key of each pack that failed to load for this read (the next read tries it again).
+   * Read all columns, publishing snapshots as their last donors settle. Only abort rejects.
+   * A flight or departure row retains its blocks in `held` through its last hazard check.
    */
   async read(
-    build: PinnedBuild, samples: readonly RouteSample[], signal: AbortSignal, priority: 'foreground' | 'background' = 'foreground',
+    build: PinnedBuild, samples: readonly RouteSample[], signal: AbortSignal, priority: RequestPriority = 'foreground',
     onPart?: (values: readonly (RouteSampleValues | null)[], done: ReadonlySet<number>) => void,
-    lost?: Set<string>, held?: Set<string>, reduce = routePackValues
+    lost?: Set<string>, held?: Set<string>, reduce = routePackValues, ahead?: () => readonly RouteSample[]
   ): Promise<(RouteSampleValues | null)[]> {
-    const { reads, packs } = routePackReads(build, samples), id = build.manifest.buildId, keys = packs.map(({ key }) => `${id}|${key}`);
-    const settled = new Set(packs.flatMap(({ key }, i) => this.loaded.has(keys[i]!) ? [key] : []));
-    // The packs this read uses become the most recently used.
-    for (const key of keys) { const cached = this.packs.get(key); if (cached && this.loaded.has(key)) { this.packs.delete(key); this.packs.set(key, cached); } }
-    for (const key of keys) {
-      if (held?.has(key)) continue;
-      held?.add(key);
-      this.needed.set(key, (this.needed.get(key) ?? 0) + 1);
-    }
+    signal.throwIfAborted();
+    const { reads, packs } = routePackReads(build, samples), id = build.manifest.buildId;
+    const keys = held ?? new Set<string>();
+    const retain = (pack: RoutePackKey) => {
+      const key = `${id}|${pack.key}`;
+      if (!keys.has(key)) {
+        keys.add(key);
+        this.needed.set(key, (this.needed.get(key) ?? 0) + 1);
+      }
+      return key;
+    };
+    const missing = new Set<string>(), byKey = new Map<string, RoutePack>();
+    const requests = packs.filter(pack => {
+      const key = retain(pack);
+      if (this.loaded.has(key)) {
+        const value = this.loaded.get(key)!;
+        this.loaded.delete(key);
+        this.loaded.set(key, value);
+        byKey.set(pack.key, value);
+      } else if (!(held && priority === 'background' && lost?.has(pack.key))) missing.add(pack.key);
+      return missing.has(pack.key);
+    });
+    let wake!: () => void;
     try {
-      const waits = packs.filter(({ key }) => !settled.has(key) && !(held && lost?.has(key))).map(async ({ key, block, day }) => {
-        await this.pack(build, `${id}|${key}`, block, day, priority);
-        // A pack that settled without loading failed (a pack this read needs is never evicted meanwhile).
-        if (!this.loaded.has(`${id}|${key}`)) lost?.add(key);
-        settled.add(key);
-        if (!onPart || signal.aborted) return;
-        const byKey = this.inMemory(build, packs);
-        onPart(reads.map(read => reduce(build, read, byKey)), new Set(reads.flatMap((read, i) => !read || read.neighbours.every(n => settled.has(n.pack)) ? [i] : [])));
+      if (!requests.length) return reads.map(read => reduce(build, read, byKey));
+      // An immediate replacement acquires its shared keys before abandoned requests leave the queue.
+      const extra = ahead ? routePackReads(build, ahead()).packs.filter(pack => {
+        const key = `${id}|${pack.key}`;
+        if (keys.has(key)) return false;
+        return !this.loaded.has(retain(pack));
+      }) : [];
+      if (this.releasing) await Promise.resolve();
+      signal.throwIfAborted();
+      const aborted = new Promise<void>(resolve => { wake = resolve; });
+      signal.addEventListener('abort', wake, { once: true });
+      const values = reads.map((): RouteSampleValues | null => null), done = new Set<number>();
+      const fill = () => {
+        const before = done.size;
+        reads.forEach((read, i) => {
+          if (done.has(i) || read?.neighbours.some(n => missing.has(n.pack))) return;
+          values[i] = reduce(build, read, byKey);
+          done.add(i);
+        });
+        if (onPart && done.size > before) onPart(values.slice(), new Set(done));
+      };
+      const waits = requests.map(async pack => {
+        const key = `${id}|${pack.key}`;
+        await this.pack(build, key, pack, priority);
+        if (signal.aborted) return;
+        if (this.loaded.has(key)) byKey.set(pack.key, this.loaded.get(key)!);
+        else lost?.add(pack.key);
+        missing.delete(pack.key);
+        if (onPart || !missing.size) fill();
       });
-      if (waits.length) await Promise.race([Promise.all(waits), aborted(signal)]);
-      if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
-      const byKey = this.inMemory(build, packs);
-      return reads.map(read => reduce(build, read, byKey));
+      // Only warm additional Ground keys. The integrated traverse still chooses and checks every donor.
+      for (const pack of extra) void this.pack(build, `${id}|${pack.key}`, pack, priority, true);
+      if (onPart && byKey.size) fill();
+      await Promise.race([Promise.all(waits), aborted]);
+      signal.throwIfAborted();
+      return values;
     } finally {
+      if (wake) signal.removeEventListener('abort', wake);
       if (!held) this.release(keys);
     }
   }
 
-  /** A departure row holds the packs it reads until the last candidate finishes or the row closes. */
   release(keys: Iterable<string>): void {
     for (const key of keys) {
       const count = this.needed.get(key)! - 1;
-      if (count) this.needed.set(key, count); else this.needed.delete(key);
+      if (count) this.needed.set(key, count);
+      else {
+        this.needed.delete(key);
+        // Only live requests can transfer to the next edit.
+        if (this.pending.get(key)?.failed) this.pending.delete(key);
+      }
     }
     this.evict();
+    if (!this.pending.size || this.releasing) return;
+    this.releasing = true;
+    queueMicrotask(() => {
+      this.releasing = false;
+      for (const [key, request] of this.pending) {
+        if (this.needed.has(key)) continue;
+        this.pending.delete(key);
+        request.controller.abort();
+      }
+    });
   }
 
-  /**
-   * Reads `sample` synchronously if all its packs are already in memory (or known failed in `lost`),
-   * returning `{ hit: true, value }`; otherwise `{ hit: false }` so the caller fetches via `read`.
-   */
+  /** A known failure in `lost` reads as missing data. A miss still needs a pack request. */
   readIfLoaded(build: PinnedBuild, sample: RouteSample, lost?: ReadonlySet<string>, reduce = routePackValues): { hit: true; value: RouteSampleValues | null } | { hit: false } {
     const { reads, packs } = routePackReads(build, [sample]);
-    const id = build.manifest.buildId;
-    if (packs.some(({ key }) => !this.loaded.has(`${id}|${key}`) && !lost?.has(key))) return { hit: false };
-    const byKey = this.inMemory(build, packs);
+    const byKey = new Map<string, RoutePack>();
+    for (const { key } of packs) {
+      const value = this.loaded.get(`${build.manifest.buildId}|${key}`);
+      if (value !== undefined) byKey.set(key, value);
+      else if (!lost?.has(key)) return { hit: false };
+    }
     return { hit: true, value: reduce(build, reads[0]!, byKey) };
   }
 
-  /** Stops every pack in flight; the planner is closing. */
   dispose(): void {
-    this.controller.abort();
-    this.packs.clear(); this.loaded.clear();
+    this.disposed = true;
+    for (const request of this.pending.values()) request.controller.abort();
+    this.pending.clear();
+    if (this.loaded.size) this.revision++;
+    this.loaded.clear();
   }
 
-  private inMemory(build: PinnedBuild, packs: readonly RoutePackKey[]): Map<string, RoutePack> {
-    const id = build.manifest.buildId;
-    return new Map(packs.flatMap(({ key }) => { const pack = this.loaded.get(`${id}|${key}`); return pack ? [[key, pack] as const] : []; }));
-  }
-
-  // A pack outlives the read that asked for it: the next edit or hour needs it too.
-  private pack(build: PinnedBuild, key: string, block: readonly [number, number], day: number, priority: 'foreground' | 'background'): Promise<RoutePack | null> {
-    const cached = this.packs.get(key);
-    if (cached) { this.packs.delete(key); this.packs.set(key, cached); return cached; }
-    const load = this.api.routePack(build, block, day, this.controller.signal, priority).then(pack => {
-      if (this.packs.get(key) === load) {
-        this.loaded.set(key, pack);
+  private async pack(build: PinnedBuild, key: string, pack: RoutePackKey, priority: RequestPriority, warm = false): Promise<void> {
+    if (this.disposed || this.loaded.has(key)) return;
+    let request = this.pending.get(key);
+    if (!request) {
+      const controller = new AbortController(), demand: RequestDemand = { priority };
+      const promise = this.api.routePack(build, pack.block, pack.day, controller.signal, demand).then(value => {
+        if (controller.signal.aborted) return;
+        this.loaded.set(key, value);
+        this.revision++;
+        this.pending.delete(key);
         if (!this.needed.has(key)) this.evict();
-      }
-      return pack;
-    }, () => { this.packs.delete(key); return null; });
-    this.packs.set(key, load);
-    return load;
+      }, error => {
+        request!.failed = true;
+        // The hazard pass can retry a speculative pack that never entered the full queue.
+        if (warm && error instanceof ForecastCapacityError && !controller.signal.aborted) this.pending.delete(key);
+      });
+      this.pending.set(key, request = { controller, demand, promise });
+    } else if (priority === 'foreground' && request.demand.priority === 'background') {
+      request.demand.priority = priority;
+      request.demand.promote?.();
+    }
+    // Keep a failed speculative read until its first consumer observes it or the flight closes.
+    if (warm) return;
+    await request.promise;
+    if (this.pending.get(key) === request) this.pending.delete(key);
   }
 
-  /** Drops the least recently used settled packs no read needs, down to `CACHE_SIZE`. */
   private evict(): void {
-    let excess = this.loaded.size - CACHE_SIZE;
-    for (const key of this.packs.keys()) {
-      if (excess <= 0) break;
-      if (!this.loaded.has(key) || this.needed.has(key)) continue;
-      this.packs.delete(key); this.loaded.delete(key); excess--;
+    for (const key of this.loaded.keys()) {
+      if (this.loaded.size <= CACHE_SIZE) break;
+      if (this.needed.has(key)) continue;
+      this.loaded.delete(key);
+      this.revision++;
     }
   }
 }
-
-/** Resolves when `signal` aborts. */
-const aborted = (signal: AbortSignal) => new Promise<void>(resolve => {
-  if (signal.aborted) resolve(); else signal.addEventListener('abort', () => resolve(), { once: true });
-});

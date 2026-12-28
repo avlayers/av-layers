@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ModelId } from '@av/contracts';
 import { xcFileKey } from '@av/contracts/xc-file';
-import { AIRSPACE_TILE_ZOOM, createXcAirspaceIndex, decodeAirspaceMvtTile, type DecodedAirspaceTile, type XcAirspaceIndex } from '../packages/xc/src/index.js';
+import { AIRSPACE_TILE_ZOOM, airspaceTileKeys, createXcAirspaceIndex, decodeAirspaceMvtTile, type DecodedAirspaceTile, type XcAirspaceIndex } from '../packages/xc/src/index.js';
 import { readBuildManifest } from '../apps/archive/src/build-reader.js';
 import { buildXcFile } from '../apps/archive/src/xc-file.js';
 import { writeImmutable } from '../apps/batch/src/immutable-upload.js';
@@ -24,31 +24,23 @@ interface XcFileOutcome {
   deleted?: number;
 }
 
+async function loadLocalAirspace(dir: string | undefined): Promise<XcAirspaceIndex | undefined> {
+  if (!dir) return undefined;
+  const keys = airspaceTileKeys(await readFile(join(dir, 'tiles.json'), 'utf8'));
+  const T = 1 << AIRSPACE_TILE_ZOOM;
+  const map = new Map<number, DecodedAirspaceTile>();
+  for (const key of keys) {
+    const x = Math.floor(key / T), y = key % T;
+    const bytes = await readFile(join(dir, String(AIRSPACE_TILE_ZOOM), String(x), `${y}.pbf`));
+    map.set(key, decodeAirspaceMvtTile(bytes));
+  }
+  return createXcAirspaceIndex(map);
+}
+
 /**
  * Writes `xc/v1/{model}/{buildId}.bin` (`@av/contracts/xc-file`) of `options.buildId`, or of the model's latest build,
  * unless it is already present, then removes files of builds the pointer no longer retains.
  */
-async function loadLocalAirspace(dir: string | undefined): Promise<XcAirspaceIndex | undefined> {
-  if (!dir) return undefined;
-  try {
-    const keys: unknown = JSON.parse(await readFile(join(dir, 'tiles.json'), 'utf8'));
-    if (!Array.isArray(keys)) return undefined;
-    const T = 1 << AIRSPACE_TILE_ZOOM;
-    const map = new Map<number, DecodedAirspaceTile>();
-    for (const key of keys) {
-      if (typeof key !== 'number' || !Number.isInteger(key) || key < 0) continue;
-      const x = Math.floor(key / T), y = key % T;
-      try {
-        const bytes = await readFile(join(dir, String(AIRSPACE_TILE_ZOOM), String(x), `${y}.pbf`));
-        map.set(key, decodeAirspaceMvtTile(bytes));
-      } catch { /* tile omitted */ }
-    }
-    return map.size ? createXcAirspaceIndex(map) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 export async function writeXcFile(
   store: ObjectStorage,
   model: ModelId,

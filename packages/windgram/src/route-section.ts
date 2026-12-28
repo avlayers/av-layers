@@ -411,10 +411,6 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
     parts.push(`<g transform="translate(${fmt(Math.min(right - 7, Math.max(left + 7, at)))} ${scale.top})">${mark}</g>`);
   });
   parts.push(`<rect x="${left}" y="${scale.top}" width="${fmt(plotW)}" height="${fmt(plotH)}" fill="none" stroke="var(--wg-edge)" stroke-width="1"/>`);
-  // The Windgram's cursor: crosshair, top-of-lift ring, point and its tile.
-  parts.push('<g class="wg-inspector" data-windgram-cursor="" visibility="hidden" aria-hidden="true">'
-    + '<line data-cursor-vertical-halo=""/><line data-cursor-horizontal-halo=""/><line data-cursor-vertical=""/><line data-cursor-horizontal=""/>'
-    + '<circle data-cursor-tol-ring="" r="6.5" visibility="hidden"/><circle data-cursor-point-halo="" r="7"/><circle data-cursor-point="" r="7"/>'
-    + `<g data-cursor-readout="" data-callout-variant="tile-2x2">${tile2x2Renderer.renderSvg()}<g data-cursor-airspace=""></g></g></g>`, '</svg>');
+  parts.push(tile2x2Renderer.renderSvg(), '</svg>');
   return parts.join('');
 }

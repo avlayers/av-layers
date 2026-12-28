@@ -67,6 +67,11 @@ export interface RequestMetrics {
   admitR2Reads?: number;
   admitR2Bytes?: number;
   r2WaitMs?: number;
+  estimateLookupMs?: number;
+  airspaceMs?: number;
+  latticeMs?: number;
+  solveMs?: number;
+  seriesSelections?: number;
   responseCache?: 'hit' | 'miss' | 'bypass';
   /** Cache API lookups that outlasted `CACHE_MATCH_TIMEOUT_MS` and were read as misses. */
   cacheMatchTimeouts?: number;

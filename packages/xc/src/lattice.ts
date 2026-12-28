@@ -341,6 +341,8 @@ interface BuildMapDataXcLatticeOptions {
   readonly landMask?: (lat: number, lon: number, nx: number, ny: number) => boolean;
   readonly airspace?: XcAirspaceIndex;
   readonly window?: { readonly lat: number; readonly lon: number; readonly radiusM: number };
+  /** Called synchronously after projection, before any weather read, to overlap airspace I/O. */
+  readonly onWindow?: (grid: Pick<XcLattice, 'lats' | 'lons'>) => void;
   readonly onAllocateBytes?: (bytes: number) => (() => void) | void;
   readonly signal?: AbortSignal;
 }
@@ -626,6 +628,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
       }
     }
 
+    opts.onWindow?.({ lats, lons });
     const midR = rows >> 1, midC = columns >> 1, midIdx = midR * columns + midC;
     const dxM = columns > 1 ? Math.max(500, distanceM({ lat: lats[midIdx]!, lon: lons[midIdx]! }, { lat: lats[midIdx + (midC + 1 < columns ? 1 : -1)]!, lon: lons[midIdx + (midC + 1 < columns ? 1 : -1)]! })) : targetStepM;
     const dyM = rows > 1 ? Math.max(500, distanceM({ lat: lats[midIdx]!, lon: lons[midIdx]! }, { lat: lats[midIdx + (midR + 1 < rows ? columns : -columns)]!, lon: lons[midIdx + (midR + 1 < rows ? columns : -columns)]! })) : targetStepM;
@@ -735,7 +738,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
       }
     }
 
-    await runBounded(frames.map((fr, f) => ({ fr, f })), opts.frameConcurrency ?? 4, signal, async ({ fr, f }, frameSig) => {
+    const readFrame = async (fr: XcFrameMeta, f: number, frameSig: AbortSignal, previous: Promise<void>) => {
       const frame = f === 0 ? firstFrame : await provider.readFrame(fr.id, frameSig);
       const isPlanar = planarChunks(frame);
 
@@ -770,7 +773,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
       } else {
         lWant = collectWindowSlots(cellLx0, cellLx1, cellLy0, cellLy1, 1, liftLay.width, liftLay.height, liftLay.columns, LIFT_OVERVIEW_TILE_SIZE, liftMask, 0);
       }
-      if (!lWant.size) return;
+      if (!lWant.size) return previous;
 
       const liftChunks = await provider.readSpans(
         frame, `lift-${liftLevel.stride}`, liftLevel.shards, liftLay.chunkBytes, groupChunkSpans(lWant, maxSpan, mergeGap), frameSig
@@ -860,6 +863,9 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
       const precipReader = fieldReaders.get('precip-rate');
       const gustReader = fieldReaders.get('wind-gust-10m');
       const capeReader = fieldReaders.get('cape-jkg');
+      // Overlap I/O, then fold crests in forecast order. A faster later frame must never alter this hour's low-cloud test.
+      await previous;
+      frameSig.throwIfAborted();
       const convective = new Uint8Array(cells);
 
       for (let r = 0; r < rows; r++) {
@@ -991,6 +997,11 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
           if (!nearHard) windOnlyHazard[fc] = 1;
         }
       }
+    };
+    let previous = Promise.resolve();
+    await runBounded(frames.map((fr, f) => ({ fr, f })), opts.frameConcurrency ?? 4, signal, ({ fr, f }, frameSig) => {
+      previous = readFrame(fr, f, frameSig, previous);
+      return previous;
     });
 
     for (let i = 0; i < cells; i++) {

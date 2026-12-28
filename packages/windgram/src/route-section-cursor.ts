@@ -2,7 +2,7 @@
 // levels a pilot reads (ground, top of lift, cloud base, condensation level, cloud top), never below the ground.
 
 import { windFromComponents } from '@av/soaring';
-import type { WindgramCloudLayerSummary, WindgramReading } from './scene-types.ts';
+import type { TileReading, WindgramCloudLayerSummary } from './scene-types.ts';
 import { cursorParts, paintCursor, type CalloutHorizontalSide } from './windgram-callout-placement.ts';
 import { tile2x2Renderer } from './windgram-callout-tile.ts';
 import { estimateThermalClimbAtHeight } from './windgram-climb.ts';
@@ -81,13 +81,17 @@ function windAt(input: RouteSectionInput, column: RouteSectionColumn, heightM: n
   return { speedKt: mpsToKnots(wind.speedMps!), directionDeg: wind.directionDeg };
 }
 
-/** The Windgram's reading at one point of the route, from what the route reads; the rest stays empty. */
-function routeReading(column: RouteSectionColumn, heightM: number, input: RouteSectionInput, index: number): WindgramReading {
-  const ground = Number.isFinite(column.groundM) ? column.groundM : null, agl = ground === null ? null : Math.max(0, heightM - ground);
-  // On the ground there is no climb to read; the climb cell then shows the column's peak.
-  const climb = agl !== null && agl < 1 ? { estimatedClimbMps: null, peakClimbMps: estimateThermalClimbAtHeight(heightM, ground, column.liftMslM, column.thermalTopM, column.lclM, column.wStarMps).peakClimbMps }
-    : estimateThermalClimbAtHeight(heightM, ground, column.liftMslM, column.thermalTopM, column.lclM, column.wStarMps);
-  const wind = windAt(input, column, heightM);
+function routeClimb(column: RouteSectionColumn, heightM: number) {
+  const ground = Number.isFinite(column.groundM) ? column.groundM : null;
+  const heightAglM = ground === null ? null : Math.max(0, heightM - ground);
+  const climb = estimateThermalClimbAtHeight(heightM, ground, column.liftMslM, column.thermalTopM, column.lclM, column.wStarMps);
+  // On the ground there is no climb to read. The tile then shows the column's peak.
+  if (heightAglM !== null && heightAglM < 1) climb.estimatedClimbMps = null;
+  return { heightAglM, modelTerrainM: ground, ...climb };
+}
+
+/** Only painting the tile needs the column's wind profile and cloud layers. */
+function routeReading(column: RouteSectionColumn, heightM: number, input: RouteSectionInput): TileReading {
   const cover = column.cloudCoverPercent;
   const cuTopM = column.cloudBaseM === null ? null : Math.max(column.cloudBaseM, column.thermalTopM ?? column.cloudBaseM);
   const cu: WindgramCloudLayerSummary | null = column.cloudBaseM === null || cuTopM === null || cover === null ? null : {
@@ -97,18 +101,15 @@ function routeReading(column: RouteSectionColumn, heightM: number, input: RouteS
   };
   const inCloud = column.cloudBaseM !== null && cuTopM !== null && heightM >= column.cloudBaseM && heightM <= cuTopM;
   return {
-    hourIndex: index, validAt: '', heightM, heightAglM: agl, heightAglReference: ground === null ? null : 'terrain',
-    temperatureF: null, speedKt: wind.speedKt, directionDeg: wind.directionDeg, gustKt: null,
-    cloud: inCloud ? 'potential' : null, dewPointC: null, relativeHumidityPercent: null, verticalVelocityPaS: null, windSource: null, windShear: null,
-    verticalVelocitySource: null, verticalVelocityUnavailableReason: null, surfaceWindSpeedMps: null, surfaceWindDirectionDeg: null,
-    precipitationMmHr: column.precipMmHr, capeJkg: null, cloudCoverTotalPercent: cover, cloudCoverLowPercent: column.lowCloudPercent,
-    estimatedClimbMps: climb.estimatedClimbMps, peakClimbMps: climb.peakClimbMps,
+    heightM, ...routeClimb(column, heightM), nativeThermalTopM: column.thermalTopM,
+    temperatureF: null, ...windAt(input, column, heightM), gustKt: null,
+    cloud: inCloud ? 'potential' : null, dewPointC: null, relativeHumidityPercent: null, windShear: null,
+    surfaceWindSpeedMps: null, precipitationMmHr: column.precipMmHr, capeJkg: null, cloudCoverTotalPercent: cover,
     cloudLayers: cu ? [cu] : [], activeCloudLayer: inCloud ? cu : null,
     nearestCloudBaseAboveM: column.cloudBaseM !== null && heightM < column.cloudBaseM ? column.cloudBaseM : null,
     nearestCloudTopBelowM: cuTopM !== null && heightM > cuTopM ? cuTopM : null,
     cloudBaseM: column.cloudBaseM, overdeveloped: column.overdeveloped,
-    cloudCapped: column.cloudBaseM !== null && column.liftMslM !== null && column.liftMslM >= column.cloudBaseM - 2,
-    modelTerrainM: ground, nativeThermalTopM: column.thermalTopM, modelPblTopM: null, publishedLayerWind: null
+    cloudCapped: column.cloudBaseM !== null && column.liftMslM !== null && column.liftMslM >= column.cloudBaseM - 2
   };
 }
 
@@ -123,19 +124,19 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
   // The airspace over each column's span, found once per column; its rows go under the tile.
   const zones = new Map<number, ReturnType<typeof routeZonesAt>>();
   const zonesAt = (index: number) => {
-    let found = zones.get(index);
-    if (!found) {
-      const [from, to] = layout.span(index);
-      found = routeZonesAt(scale, input.airspace ?? [], from, to);
-      // Airspace that failed to load over the column: a `?` chip first (as on the point's Windgram), the words in the description.
-      if (input.airspaceUnknown?.some(([a, b]) => a < to && from < b)) found.unshift({ tag: UNKNOWN_TAG, nogo: false, floor: null, ceiling: null, above: false });
-      const column = columns[index];
-      if (column?.lowCloud) found.unshift({ tag: 'Low cloud · Base ?', nogo: false, floor: null, ceiling: null, above: false });
-      if (column?.boundaryIncomplete) found.unshift({ tag: 'Grid edge · < 15 km', nogo: false, floor: null, ceiling: null, above: false });
-      const parent = column?.parent;
-      if (parent) found.unshift({ tag: parent.label, nogo: parent.warning, floor: null, ceiling: null, above: false });
-      zones.set(index, found);
-    }
+    const cached = zones.get(index);
+    if (cached) return cached;
+    const [from, to] = layout.span(index);
+    const found = routeZonesAt(scale, input.airspace ?? [], from, to);
+    // Airspace that failed to load over the column: a `?` chip first (as on the point's Windgram), the words in the description.
+    const label = (tag: string, nogo = false) => found.unshift({ tag, nogo, floor: null, ceiling: null, above: false });
+    if (input.airspaceUnknown?.some(([a, b]) => a < to && from < b)) label(UNKNOWN_TAG);
+    const column = columns[index];
+    if (column?.lowCloud) label('Low cloud · Base ?');
+    if (column?.boundaryIncomplete) label('Grid edge · < 15 km');
+    const parent = column?.parent;
+    if (parent) label(parent.label, parent.warning);
+    zones.set(index, found);
     return found;
   };
   const ceilingSamples = columns.map(column => ({ x: x(column.atM), ceilingY: column.liftMslM === null ? null : y(column.liftMslM) }));
@@ -215,7 +216,7 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
         const size = tile.paint({
           aglText: header(p), mslText: `${formatQuantity(p.heightM, 'elevation', undefined, system)} MSL`, useTol: p.snap === 'tol',
           telemetry: { compactTime: timeOf(column) },
-          reading: routeReading(column, p.heightM, input, p.index), unitSystem: system
+          reading: routeReading(column, p.heightM, input), unitSystem: system
         });
         // The route reads no air temperature aloft: its cell stays empty, where the Windgram writes a dash.
         if (temp) temp.textContent = '';
@@ -230,8 +231,7 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
   const hide = () => { for (const node of [parts.group, parts.tolRing, box]) node?.setAttribute('visibility', 'hidden'); };
 
   const describe = (p: RoutePick) => {
-    const column = columns[p.index]!, reading = routeReading(column, p.heightM, input, p.index);
-    const climb = reading.estimatedClimbMps;
+    const column = columns[p.index]!, climb = routeClimb(column, p.heightM).estimatedClimbMps;
     const hot = routeBoxAt(scale, input.airspace ?? [], column.atM, p.heightM)?.tag;
     const airspace = zonesAt(p.index).filter(zone => !zone.above)
       .sort((a, b) => Number(b.tag === hot) - Number(a.tag === hot))

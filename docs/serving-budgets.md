@@ -44,15 +44,27 @@ apply across all grids touched by a request.
 - **Route estimates** ([xc-estimate.ts](../apps/api/src/xc-estimate.ts)):
   `/route-estimate` reads one static `overview-terrain-m` span plus all
   eligible daylight keyframes (up to 24 per solar day; 0 map reads after sunset)
-  within a `±250 km` window, coalescing same-page shard ranges within 64 KiB
-  gaps (`<= 1 MiB` span) at `<= 8` concurrent binary reads per request
-  (`2 frames × 2 fields × 2 batches`), a 12 s deadline (`HTTP 503` on
-  timeout), and response-cache canonicalization across wing polars,
-  minute-rounded departure timestamps, and launch labels (`<= 1 MiB` JSON,
-  `cloudflare-cdn-cache-control: no-store`). A configured airspace feed can
-  warm the Worker cache even after sunset. Its index (512 KiB) and tiles
-  (2 MiB each, four concurrent reads) have separate limits. Failed reads
-  can leave cached estimates with incomplete airspace coverage.
+  within a `±250 km` window. The original reader joins same-page spans
+  within 64 KiB gaps (1 MiB maximum). Both paths allow up to eight
+  concurrent binary reads per request (2 frames × 2 fields × 2 batches)
+  within a 12 s deadline (503 on timeout).
+  - `AV_ROUTE_SERIES` lists models eligible for the [existing hourly
+    copy](operations.md#series-copy), initially `gfs,icon-eu`. Remove a
+    model or clear the setting to revert on the next deployment. Each
+    [selection](../apps/api/src/xc-series.ts) shares verified ranges for
+    identical tile runs within a window of at least three requested
+    frames covering at least a third of its hours. The reader reserves
+    retained bytes against the shared optional pool (8 MiB total).
+    Sparse selections, missing or pruned copies and full pools use the
+    frame reader. Invalid digests fail the request.
+  - The Worker caches canonical answers by run, location, wing, time,
+    mode, launch altitude and airspace release. Launch names decorate
+    the result (1 MiB JSON limit). Browser and CDN responses use
+    `no-store` because the public URL omits the airspace release.
+    After sunset the Worker can still warm the configured index
+    (512 KiB) and tiles (2 MiB each, four concurrent). A daylight
+    request with missing or malformed required airspace returns an
+    uncached 503. An index with no tiles in the window is valid.
 - **Profile paging** ([point-products.ts](../packages/contracts/src/point-products.ts)):
   JSON responses cap at 1 MiB. [API probes](../scripts/smoke-api.ts) page
   with `maxProfileFrames` for the published level and layer counts.
@@ -121,7 +133,11 @@ requests per 60 s per client IPv4 or IPv6 `/64`.
 - Diagnostic headers: `X-Av-R2-Reads`, `X-Av-R2-Bytes`, `X-Av-Cache-Hits`,
   `X-Av-Coalesced`, `X-Av-Response-Cache`, `Cf-Cache-Status`, `Age`, and
   `Server-Timing` (`admit`, `r2`, total wall time). Measure decode CPU locally
-  because the Workers clock advances on I/O.
+  because the Workers clock advances on I/O. Route estimates add
+  `estimate-cache` and, on misses, `airspace`, `lattice` and `solve`.
+  Airspace and lattice overlap. `series` marks use of the hourly copy.
+  `seriesSelections` counts served frame-and-field groups, including
+  reuse within the request.
 - Flags: `AV_REQUEST_METRICS=true` logs structured route counters;
   `AV_RESPONSE_CACHE=off` disables Cache API reuse while keeping isolate caches.
 - Load test profile: 5 min per cache mode at 10 req/s (90% tiles, 4% samples,
