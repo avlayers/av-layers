@@ -37,7 +37,7 @@ import { launchOfTurnpoint } from '../core/placeat.ts';
 import { slopeAt } from '../places/slope.ts';
 
 /** The start of the open route. */
-export const startNow = (): number => timeOf('route');
+const startNow = (): number => timeOf('route');
 /** Effective route speed and wind mode at `start` (reverts to pilot's own speed when an XC schedule is viewed at another time/run). */
 export const routeSpeedNow = (points = S.route.points, start = startNow()) => {
   const first = S.route.scheduledRun !== null ? stableOrigin(points) : undefined;
@@ -45,8 +45,6 @@ export const routeSpeedNow = (points = S.route.points, start = startNow()) => {
   const { speed, overGround } = schedule ? S.route : unscheduledSpeed(S.route);
   return { speed, overGround, schedule };
 };
-export const overGroundNow = (points = S.route.points, start = startNow()): boolean =>
-  routeSpeedNow(points, start).overGround;
 export const speedNow = (points = S.route.points, start = startNow()): number => routeSpeedNow(points, start).speed;
 /** Margin around a line that is loaded, world units. */
 const MARGIN = 60;
@@ -197,6 +195,6 @@ export function warningsOn({ worst, stretches }: Flight): readonly RoutePart[] {
   return all.filter((part, i) => all.findIndex(one => wayReason(one) === wayReason(part)) === i);
 }
 /** The name of the speed that is set. */
-export const speedName = (): string => (overGroundNow() ? 'Average ground speed' : 'Average speed');
+export const speedName = (): string => (routeSpeedNow().overGround ? 'Average ground speed' : 'Average speed');
 /** Time of the landing. */
 export const landsAt = ({ times }: Flight): number => times.at(-1)!;
