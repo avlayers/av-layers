@@ -10,11 +10,12 @@ import { createChainEvaluator } from './leg-evaluator.ts';
 import {
   airspaceTilesAround, airspaceTilesForBox, buildMapDataXcLattice, computeRowInvDx, createXcAirspaceIndex, decodeAirspaceMvtTile,
   getLatticeMetricBasis, locateLatticePoint, selectSolarDayFrames, xcHazardInputs,
-  DIRS, solveXcGrid, solveXcOpenGrid, suggestXcRoutes, wingFromSpeedKmh, XC_POLAR_PRESETS, type DecodedAirspaceTile, type XcFrameMeta, type XcLattice
+  DIRS, solveXcGrid, solveXcOpenGrid, suggestXcRoutes, wingFromSpeedKmh, XC_POLAR_PRESETS, XC_SEVERE_ROUTE, XC_SEVERE_STORM,
+  type DecodedAirspaceTile, type XcFrameMeta, type XcLattice
 } from './index.ts';
 import {
   CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_MAYBE, CLOUD_TIER_SHIFT,
-  encodeLift, encodeOverviewMode, FIELD_ENCODINGS, OVERVIEW_TERRAIN_ENCODING, toBytePlanes
+  encodeLift, encodeOverviewMode, FIELD_ENCODINGS, OVERVIEW_TERRAIN_ENCODING, PRECIP_STORM_SHIFT, toBytePlanes
 } from '@av/contracts/wind-data';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 
@@ -684,18 +685,26 @@ describe('@av/xc space-time solver & task optimizer', () => {
       capeUnavailable?: boolean;
       mixedGustHazardAndUnavailable?: boolean;
       mixedLowHillsAndUnavailable?: boolean;
+      mixedLowHillsAndMissingGust?: boolean;
       cloudMaybePlusCumulus?: boolean;
       outsidePerimeterCenter?: boolean;
       starHazardMissing?: boolean;
       subCellCrestReliefBins?: number;
+      activeStorm?: boolean;
+      windU?: number;
+      gustMps?: number;
+      nightFrame?: boolean;
     }) => {
+      const testFrames: XcFrameMeta[] = cfg.nightFrame
+        ? [{ id: 'f001', validTime: '2026-07-15T01:00:00.000Z', validMs: Date.parse('2026-07-15T01:00:00.000Z') }]
+        : frames;
       const baseFields: Array<[string, number]> = [
         ['overview-terrain-m', 600],
         ['thermal-velocity', 2.4],
         ...(cfg.omitLcl ? [] : [['surface-lcl-msl', 2800] as [string, number]]),
         ['star-rating', 4.0],
         ['precip-rate', 0],
-        ['wind-gust-10m', 6],
+        ['wind-gust-10m', cfg.gustMps ?? 6],
         ...(cfg.includeCape ? [['cape-jkg', 400] as [string, number]] : [])
       ];
       const fields = baseFields.map(([layer, val]) => {
@@ -725,7 +734,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
                 }
                 map.set(id, toBytePlanes(raw, 6));
               } else if (kind === 'overview-2') {
-                map.set(id, encodeOverviewMode(new Float32Array(1024).fill(2), new Float32Array(1024), new Uint8Array(1024).fill(STATUS_VALID)));
+                map.set(id, encodeOverviewMode(new Float32Array(1024).fill(cfg.windU ?? 2), new Float32Array(1024), new Uint8Array(1024).fill(STATUS_VALID)));
               } else {
                 const fd = fields.find(f => `field-${f.layer}` === kind)!;
                 const raw = new Uint8Array(chunkBytes), dv = new DataView(raw.buffer);
@@ -741,6 +750,14 @@ describe('@av/xc space-time solver & task optimizer', () => {
                   if (cfg.mixedLowHillsAndUnavailable) {
                     if (fd.layer === 'surface-lcl-msl') { val = 850; fl = STATUS_VALID | CLOUD_HILLS; }
                     if (fd.layer === 'thermal-velocity') fl = STATUS_UNAVAILABLE;
+                  }
+                  if (cfg.mixedLowHillsAndMissingGust) {
+                    if (fd.layer === 'surface-lcl-msl') { val = 850; fl = STATUS_VALID | CLOUD_HILLS; }
+                    if (fd.layer === 'wind-gust-10m') fl = STATUS_UNAVAILABLE;
+                  }
+                  if (cfg.activeStorm && fd.layer === 'precip-rate') {
+                    val = 5;
+                    fl = STATUS_VALID | (1 << PRECIP_STORM_SHIFT);
                   }
                   if (cfg.cloudMaybePlusCumulus && fd.layer === 'surface-lcl-msl') {
                     const tier = i % 2 === 0 ? CLOUD_MAYBE : CLOUD_CUMULUS;
@@ -766,7 +783,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       return buildMapDataXcLattice({
         model: 'test', buildId: 'b1', localSolarDate: '2026-07-15',
         nativeGrid, fineGrid, provider, expectCape: cfg.expectCape,
-        frames: cfg.crestOrder ? [...frames, { id: 'f002', validTime: '2026-07-15T13:00:00.000Z', validMs: frames[0]!.validMs + 3_600_000 }] : frames,
+        frames: cfg.crestOrder ? [...testFrames, { id: 'f002', validTime: '2026-07-15T13:00:00.000Z', validMs: testFrames[0]!.validMs + 3_600_000 }] : testFrames,
         frameConcurrency: cfg.crestOrder === 'serial' ? 1 : 2
       });
     };
@@ -789,15 +806,35 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const badCape = await buildTestLattice({ expectCape: true, includeCape: true, capeUnavailable: true });
     expect(badCape.unavailable[0]).toBe(1);
 
-    // R1#2: Known gust hazard (72 km/h) + sibling `STATUS_UNAVAILABLE` texel in footprint preserves `hazard = 1`
+    // R1#2: Known gust hazard (72 km/h) + sibling `STATUS_UNAVAILABLE` texel in footprint preserves `hazard = 1` and `severeHazard`
     const mixedGust = await buildTestLattice({ mixedGustHazardAndUnavailable: true });
     expect(mixedGust.hazard[0]).toBe(1);
+    expect(mixedGust.severeHazard?.[0]).toBe(1);
+    expect(mixedGust.severeUnavailable?.[0]).toBe(0);
     expect(mixedGust.unavailable[0]).toBe(0);
 
-    // R1#2: Known `CLOUD_HILLS` ridge obscuration (`lcl = 850 m` over `600 m` crest) survives unavailable sibling input
+    // R1#2: Known `CLOUD_HILLS` ridge obscuration (`lcl = 850 m` over `600 m` crest) survives unavailable sibling input for solver safety,
+    // while omitting `severeHazard` so overcast hills do not hatch red; when gust is missing alongside `CLOUD_HILLS`, `severeUnavailable = 1`.
     const mixedHills = await buildTestLattice({ mixedLowHillsAndUnavailable: true });
     expect(mixedHills.hazard[0]).toBe(1);
+    expect(mixedHills.severeHazard?.[0]).toBe(0);
     expect(mixedHills.unavailable[0]).toBe(0);
+    const hillsMissingGust = await buildTestLattice({ mixedLowHillsAndMissingGust: true });
+    expect(hillsMissingGust.hazard[0]).toBe(1);
+    expect(hillsMissingGust.severeHazard?.[0]).toBe(0);
+    expect(hillsMissingGust.severeUnavailable?.[0]).toBe(1);
+
+    // Severe XC hazard classification: storm (with 5 mm/h rain) = ROUTE|STORM, extreme BL wind (>= 60 km/h) = ROUTE, sub-severe 55 km/h gust = 0, night = 0
+    const stormLat = await buildTestLattice({ activeStorm: true });
+    expect(stormLat.severeHazard?.[0]).toBe(XC_SEVERE_ROUTE | XC_SEVERE_STORM);
+    const extremeWindLat = await buildTestLattice({ windU: 17 });
+    expect(extremeWindLat.severeHazard?.[0]).toBe(XC_SEVERE_ROUTE);
+    const subSevereGustLat = await buildTestLattice({ gustMps: 15.2 });
+    expect(subSevereGustLat.hazard[0]).toBe(1);
+    expect(subSevereGustLat.severeHazard?.[0]).toBe(0);
+    const nightStormLat = await buildTestLattice({ activeStorm: true, gustMps: 20, nightFrame: true });
+    expect(nightStormLat.daylight[0]).toBe(0);
+    expect(nightStormLat.severeHazard?.[0]).toBe(0);
 
     // R1#7: `CLOUD_MAYBE` (1) + `CLOUD_CUMULUS` (2) max-pools to `CLOUD_CUMULUS` without fabricating `CLOUD_SPREADS` (-38% OD penalty)
     const normalCtrl = await buildTestLattice({});

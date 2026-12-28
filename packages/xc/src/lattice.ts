@@ -33,6 +33,13 @@ import type { XcFrameMeta } from './solar-day.ts';
 
 /** Matches `LOW_CLEARANCE_M` in `@av/client/route/reading`. */
 const LOW_CLOUD_CLEARANCE_M = 500;
+/** Severe route-blocking thresholds painted as `XC_FRAME_HAZARD` (aligned with Stars v19 `extremeAloftKmh`). */
+const SEVERE_RAIN_MM_H = 4;
+const SEVERE_WIND_KMH = STAR_RATING_PARAMETERS.extremeAloftKmh;
+/** Bit 0: heavy rain (>= 4 mm/h) or extreme gusts/BL wind (>= 60 km/h), shown near flyable XC corridors. */
+export const XC_SEVERE_ROUTE = 1;
+/** Bit 1: active storm (`precip.storm >= 1`), shown anywhere in daylight. */
+export const XC_SEVERE_STORM = 2;
 /** `WIND_HEIGHTS[3] = 500 m AGL` (`mode 4` in `overview-{stride}`): mid-BL & valley-glide transport wind. */
 const WIND_500M_AGL_MODE = 4;
 const DEFAULT_TARGET_STEP_M = 6000;
@@ -70,6 +77,10 @@ export interface XcLattice {
   readonly hazard: Uint8Array;
   /** `1` where `hazard` comes solely from non-extreme model wind/gust thresholds (no storm, heavy rain, or low-cloud shrouding). */
   readonly windOnlyHazard?: Uint8Array;
+  /** Bitmask (`XC_SEVERE_ROUTE | XC_SEVERE_STORM`) for daylight cells with genuinely severe weather; omits low-cloud shrouding and non-extreme wind. */
+  readonly severeHazard?: Uint8Array;
+  /** `1` where `severeHazard` is `0` and any severe-hazard input (`precip`, `gust`, `wind`, `cape`, or `star` hazard input) is missing/unavailable. */
+  readonly severeUnavailable?: Uint8Array;
   /** `1` where critical meteorological or hazard inputs are missing or `STATUS_UNAVAILABLE`. */
   readonly unavailable: Uint8Array;
   readonly daylight: Uint8Array;
@@ -591,7 +602,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
   };
 
   const cells = columns * rows;
-  const estBytes = cells * (16 + 26) + F * cells * (16 + 3);
+  const estBytes = cells * (16 + 26) + F * cells * (16 + 6);
   const releaseAlloc = opts.onAllocateBytes?.(estBytes);
   try {
     const colNx0 = new Int32Array(columns), colNx1 = new Int32Array(columns), colNx = new Float64Array(columns);
@@ -639,12 +650,13 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
     const ceilingM = new Float32Array(F * cells).fill(NaN), climbMps = new Float32Array(F * cells);
     const windU = new Float32Array(F * cells), windV = new Float32Array(F * cells);
     const hazard = new Uint8Array(F * cells), windOnlyHazard = new Uint8Array(F * cells);
+    const severeHazard = new Uint8Array(F * cells), severeUnavailable = new Uint8Array(F * cells);
     const unavailable = new Uint8Array(F * cells), daylight = new Uint8Array(F * cells);
 
     const baseLattice: XcLattice = {
       model, buildId, localSolarDate, columns, rows, dxM, dyM, rowInvDx, wrapLongitude, frames,
       lats, lons, groundM, crestM, covered, land, ceilingM, climbMps, windU, windV,
-      hazard, windOnlyHazard, unavailable, daylight, projectToLattice,
+      hazard, windOnlyHazard, severeHazard, severeUnavailable, unavailable, daylight, projectToLattice,
       ...(opts.airspace ? { airspace: opts.airspace } : {})
     };
     const metricBasis = getLatticeMetricBasis(baseLattice);
@@ -920,7 +932,16 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
             const fringeHaz = starSt === STATUS_NO_LIFT || star.haz15 >= 1 || precip.storm >= 1
               || (precip.max !== null && precip.max >= STAR_RATING_PARAMETERS.rainHazardMmPerHour)
               || (gust.max !== null && gust.max * 3.6 >= gustLimitKmh) || lowHillsByLcl;
-            if (fringeHaz) { covered[cell] = 1; hazard[fc] = 1; }
+            if (fringeHaz) {
+              covered[cell] = 1;
+              hazard[fc] = 1;
+              if (daylight[fc]) {
+                const bits = (precip.storm >= 1 ? XC_SEVERE_STORM : 0)
+                  | ((precip.max !== null && precip.max >= SEVERE_RAIN_MM_H) || (gust.max !== null && gust.max * 3.6 >= SEVERE_WIND_KMH) ? XC_SEVERE_ROUTE : 0);
+                if (bits) severeHazard[fc] = bits;
+                else if (!isKnown(precip.st) || !isKnown(gust.st) || (star.orFl & STAR_HAZARD_MISSING) !== 0) severeUnavailable[fc] = 1;
+              }
+            }
             continue;
           }
 
@@ -971,7 +992,19 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
           const convPrecip = precip.storm >= 1
             || (precip.max !== null && precip.max >= STAR_RATING_PARAMETERS.rainHazardMmPerHour)
             || (precip.max !== null && precip.max >= STAR_RATING_PARAMETERS.stormMoistRainMmPerHour && (cape === null || (cape.max ?? 0) >= 180));
+          const severeStorm = precip.storm >= 1;
+          const severeWind = (gust.max !== null && gust.max * 3.6 >= SEVERE_WIND_KMH)
+            || (windOk && Math.hypot(windU[fc]!, windV[fc]!) * 3.6 >= SEVERE_WIND_KMH);
+          const severeRoute = (precip.max !== null && precip.max >= SEVERE_RAIN_MM_H) || severeWind;
           if (convPrecip || lowCloudHaz || (gust.max !== null && gust.max * 3.6 >= 75)) convective[cell] = 1;
+          const severeBits = daylight[fc] ? ((severeStorm ? XC_SEVERE_STORM : 0) | (severeRoute ? XC_SEVERE_ROUTE : 0)) : 0;
+          if (severeBits) severeHazard[fc] = severeBits;
+          else if (
+            met.unavailable || !windOk || !isKnown(precip.st) || !isKnown(gust.st)
+            || (cape !== null && !isKnown(cape.st)) || (star.orFl & STAR_HAZARD_MISSING) !== 0
+          ) {
+            severeUnavailable[fc] = 1;
+          }
           if (met.hazard || lowCloudHaz) hazard[fc] = 1;
           else if (met.unavailable) unavailable[fc] = 1;
           if (Number.isFinite(met.ceilingM)) ceilingM[fc] = met.ceilingM;

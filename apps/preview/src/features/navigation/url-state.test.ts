@@ -288,29 +288,30 @@ describe('share link contract extensions (#1040)', () => {
   it('roundtrips XC distance Field, task shape, window, and wing polar in shared links', () => {
     const url = previewUrl('/', {
       model: 'icon-eu', reference: 'agl', lat: 46.41, lon: 8.13, zoom: 9,
-      xcDistance: true, xcShape: 'triangle', xcWindow: 'day', xcPolar: 'hang-glider'
+      xcDistance: true, xcShape: 'triangle', xcWindow: 'day', xcPolar: 'hang-glider', xcHatches: false
     });
     const parsed = previewQuery(url.slice(1), false);
     expect(parsed.xcDistance).toBe(true);
     expect(parsed.xcShape).toBe('triangle');
     expect(parsed.xcWindow).toBe('day');
     expect(parsed.xcPolar).toBe('hang-glider');
+    expect(parsed.xcHatches).toBe(false);
 
     const base = { model: 'icon-eu', reference: 'agl', lat: 46.41, lon: 8.13, zoom: 9, xcDistance: true } as const;
     const defaults = { xcShape: 'open', xcWindow: 'hour', xcPolar: 'pg-sport' } as const;
     const defaultXcUrl = previewUrl('/', base);
-    expect(defaultXcUrl).toEqual(previewUrl('/', { ...base, ...defaults }));
+    expect(defaultXcUrl).toEqual(previewUrl('/', { ...base, ...defaults, xcHatches: true }));
     expect(previewQuery(defaultXcUrl.slice(1), false)).toMatchObject(defaults);
-    expect(previewUrl('/', { ...base, ...defaults, ridge: true })).not.toContain('xc');
+    expect(previewUrl('/', { ...base, ...defaults, xcHatches: false, ridge: true })).not.toContain('xc');
 
-    const saved = { xcShape: 'triangle', xcWindow: 'day', xcPolar: 'hang-glider' };
+    const saved = { xcShape: 'triangle', xcWindow: 'day', xcPolar: 'hang-glider', xcHatches: false };
     const storage = { getItem: (key: string) => key === 'av.fields.v1' ? JSON.stringify(saved) : null, setItem: () => {} };
     const startup = (search: string) => createStartup(search, storage, false).initial.intent;
     expect(startup('')).toMatchObject(saved);
-    expect(startup(defaultXcUrl.slice(1))).toMatchObject(defaults);
-    expect(startup('?xc=1')).toMatchObject(defaults);
-    expect(startup('?xc=1&xcShape=flat&xcWin=week&xcWing=jet')).toMatchObject(defaults);
-    expect(startup('?xc=1&xcShape=triangle')).toMatchObject({ ...defaults, xcShape: 'triangle' });
+    expect(startup(defaultXcUrl.slice(1))).toMatchObject({ ...defaults, xcHatches: true });
+    expect(startup('?xc=1')).toMatchObject({ ...defaults, xcHatches: true });
+    expect(startup('?xc=1&xcShape=flat&xcWin=week&xcWing=jet')).toMatchObject({ ...defaults, xcHatches: true });
+    expect(startup('?xc=1&xcShape=triangle&xcHaz=0')).toMatchObject({ ...defaults, xcShape: 'triangle', xcHatches: false });
 
     // Per-leg ground schedule (`routeLegs=`) and launch climb dwell (`routeDwell=`) round-trip cleanly
     const windyRouteUrl = previewUrl('/', {

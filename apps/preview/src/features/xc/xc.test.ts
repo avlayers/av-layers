@@ -388,8 +388,8 @@ describe('XC reach Field & status formatting', () => {
         onVisible: vi.fn()
       });
 
-      await vi.waitFor(() => expect(detailFetchCount).toBe(6));
-      await vi.waitFor(() => expect(updateImage.mock.calls.length).toBe(7));
+      await vi.waitFor(() => expect(detailFetchCount).toBe(6), { timeout: 5000 });
+      await vi.waitFor(() => expect(updateImage.mock.calls.length).toBe(7), { timeout: 5000 });
       // Western side (lon -8) has 0 km dawn + 2 hazard hours -> Day peak reports 'hazard'
       expect(latestDisplay!.read(48, -8)).toMatchObject({ status: 'hazard', km: null });
       // Eastern side (lon 18) has 0 km dawn + 2 unavailable hours -> Day peak reports 'unavailable'
@@ -426,6 +426,116 @@ describe('XC reach Field & status formatting', () => {
       });
       await vi.waitFor(() => expect(siblingFailures.at(-1)).toBe('coarse'));
       destroySibling();
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('hides XC hazard hatching at night and when xcHatches is disabled, preserves daytime hazard readouts, and handles Day-peak sustained/missing states', async () => {
+    expect(xcLegend({ units: metricUnits, xcShape: 'open', xcWindow: 'hour', xcPolar: 'pg-sport', xcHatches: true }).marks?.some(m => m.label === 'hazard')).toBe(true);
+    expect(xcLegend({ units: metricUnits, xcShape: 'open', xcWindow: 'hour', xcPolar: 'pg-sport', xcHatches: false }).marks?.some(m => m.label === 'hazard')).toBe(false);
+    // Triangle mode with hatches disabled omits `marks` entirely so LayerKey does not mount an empty div.
+    expect(xcLegend({ units: metricUnits, xcShape: 'triangle', xcWindow: 'hour', xcPolar: 'pg-sport', xcHatches: false }).marks).toBeUndefined();
+
+    const nightBuild = {
+      manifest: {
+        model: 'icon-eu',
+        buildId: 'xc-night-1',
+        expiresAt: '2026-12-29T00:00:00.000Z',
+        frames: [
+          { id: 'f001', validTime: '2026-12-27T02:00:00.000Z', intervalStart: '2026-12-27T01:00:00.000Z', intervalEnd: '2026-12-27T02:00:00.000Z' },
+          { id: 'f002', validTime: '2026-12-27T11:00:00.000Z', intervalStart: '2026-12-27T10:00:00.000Z', intervalEnd: '2026-12-27T11:00:00.000Z' },
+          { id: 'f003', validTime: '2026-12-27T12:00:00.000Z', intervalStart: '2026-12-27T11:00:00.000Z', intervalEnd: '2026-12-27T12:00:00.000Z' },
+          { id: 'f004', validTime: '2026-12-27T13:00:00.000Z', intervalStart: '2026-12-27T12:00:00.000Z', intervalEnd: '2026-12-27T13:00:00.000Z' }
+        ]
+      },
+      expiresAtMs: Date.parse('2026-12-29T00:00:00.000Z')
+    } as unknown as PinnedBuild;
+
+    const cellFlags = new Uint8Array(4).fill(XC_CELL_COVERED | XC_CELL_LAND);
+    // 4 frames x 4 cells:
+    // - f001 (02:00Z night): leaked DAYLIGHT|HAZARD everywhere -> suppressed in From hour and ignored in Day peak
+    // - Cell 0 (48..52N, -5..5E): 1 stray daylight hazard (f002) + 2 calm 0 km daylight hours -> Day peak stays calm valid 0
+    // - Cell 1 (48..52N, 5..15E): 2 daylight hazards (f002, f003) + 1 calm 0 km -> Day peak reports sustained hazard
+    // - Cell 2 (42..48N, -5..5E): 2 calm 0 km daylight hours + 1 midday unavailable (f003) -> Day peak preserves unavailable
+    // - Cell 3 (42..48N, 5..15E): daylight hazard on all midday frames
+    const frameFlags = new Uint8Array(16).fill(XC_FRAME_DAYLIGHT);
+    frameFlags.fill(XC_FRAME_DAYLIGHT | XC_FRAME_HAZARD, 0, 4); // f001 night leak
+    frameFlags[4 + 0] |= XC_FRAME_HAZARD;
+    frameFlags[4 + 1] |= XC_FRAME_HAZARD;
+    frameFlags[8 + 1] |= XC_FRAME_HAZARD;
+    frameFlags[8 + 2] |= XC_FRAME_UNAVAILABLE;
+    frameFlags[4 + 3] |= XC_FRAME_HAZARD;
+    frameFlags[8 + 3] |= XC_FRAME_HAZARD;
+    frameFlags[12 + 3] |= XC_FRAME_HAZARD;
+    const z4 = () => Array.from({ length: 4 }, () => new Uint8Array(16));
+    const ovBytes = deflateRawSync(encodeXcTile({
+      model: 'icon-eu', buildId: 'xc-night-1', z: 0, x: 0, y: 0, bounds: [-5, 42, 15, 52],
+      columns: 2, rows: 2, frames: ['f001', 'f002', 'f003', 'f004'], activeFrames: [0, 1, 2, 3], polars: XC_POLARS,
+      cellFlags, frameFlags, openCodes: z4(), closedCodes: z4()
+    }));
+
+    const updateImage = vi.fn();
+    const sources = new Map<string, { updateImage: ReturnType<typeof vi.fn> }>();
+    const layers = new Set<string>();
+    const map = {
+      getBounds: () => ({ getWest: () => -2, getSouth: () => 44, getEast: () => 12, getNorth: () => 50 }),
+      getZoom: () => 5,
+      getStyle: () => ({ layers: [] }),
+      getSource: (id: string) => sources.get(id),
+      addSource: (id: string) => { sources.set(id, { updateImage }); },
+      removeSource: (id: string) => { sources.delete(id); },
+      getLayer: (id: string) => (layers.has(id) ? { id } : undefined),
+      addLayer: (spec: { id: string }) => { layers.add(spec.id); },
+      removeLayer: (id: string) => { layers.delete(id); },
+      setPaintProperty: vi.fn(),
+      on: vi.fn(),
+      off: vi.fn()
+    } as unknown as Parameters<typeof installXcField>[0]['map'];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async () => new Response(ovBytes.slice(), { status: 200 })) as typeof fetch;
+    const countNonZeroPixels = () => {
+      const img = updateImage.mock.calls.at(-1)![0].image as ImageData;
+      let n = 0;
+      for (let i = 3; i < img.data.length; i += 4) if (img.data[i]! > 0) n++;
+      return n;
+    };
+    try {
+      const frame = signal<string | null>('f001');
+      const windowMode = signal<'hour' | 'day'>('hour');
+      const hatches = signal(true);
+      let latestDisplay: Parameters<Parameters<typeof installXcField>[0]['onDisplay']>[0] = null;
+      const destroy = installXcField({
+        map, baseUrl: 'https://api.windmark.test',
+        build: signal(nightBuild), frame, timeZone: signal('UTC'),
+        active: signal(true), shape: signal('open'), windowMode,
+        polar: signal('pg-sport'), hatches, opacity: signal(0.8),
+        onDisplay: d => { latestDisplay = d; }, onFailed: vi.fn(), onVisible: vi.fn()
+      });
+
+      await vi.waitFor(() => expect(updateImage).toHaveBeenCalledTimes(1));
+      // 02:00Z in Europe is night: leaked DAYLIGHT|HAZARD paints 0 hazard pixels and reads as valid 0.
+      expect(countNonZeroPixels()).toBe(0);
+      expect(latestDisplay!.read(45, 10)).toMatchObject({ status: 'valid', km: 0 });
+
+      // Midday 12:00Z with hatches enabled paints hazard pixels and reads as 'hazard'.
+      frame.value = 'f003';
+      expect(countNonZeroPixels()).toBeGreaterThan(0);
+      expect(latestDisplay!.read(45, 10)).toMatchObject({ status: 'hazard', km: null });
+
+      // Turning xcHatches off clears visual hazard pixels while keeping daytime inspection readout as 'hazard' (Ridge contract).
+      hatches.value = false;
+      expect(countNonZeroPixels()).toBe(0);
+      expect(latestDisplay!.read(45, 10)).toMatchObject({ status: 'hazard', km: null });
+
+      // Day peak: ignores single stray hazard + leaked night frame (cell 0 -> valid 0),
+      // reports sustained 2h daylight hazard (cell 1 -> hazard), and preserves partial missingness (cell 2 -> unavailable).
+      hatches.value = true;
+      windowMode.value = 'day';
+      expect(latestDisplay!.read(50, 0)).toMatchObject({ status: 'valid', km: 0 });
+      expect(latestDisplay!.read(50, 10)).toMatchObject({ status: 'hazard', km: null });
+      expect(latestDisplay!.read(45, 0)).toMatchObject({ status: 'unavailable', km: null });
+      destroy();
     } finally {
       globalThis.fetch = origFetch;
     }

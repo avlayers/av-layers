@@ -125,12 +125,13 @@ it('persists each XC choice and keeps it out of Ridge links', () => {
   commands.setXcShape('triangle');
   commands.setXcWindow('day');
   commands.setXcPolar('pg-club');
-  const choices = { xcShape: 'triangle', xcWindow: 'day', xcPolar: 'pg-club' };
+  commands.setXcHatches(false);
+  const choices = { xcShape: 'triangle', xcWindow: 'day', xcPolar: 'pg-club', xcHatches: false };
   expect(store.view.intent.peek()).toMatchObject({ ...choices, xcDistance: true, ridge: false });
   expect(startup.preferences.fields()).toMatchObject(choices);
-  expect(writes.slice(-3).map(w => w.mode)).toEqual(['replace', 'replace', 'replace']);
+  expect(writes.slice(-4).map(w => w.mode)).toEqual(['replace', 'replace', 'replace', 'replace']);
   expect(Object.fromEntries(new URLSearchParams(location.search))).toMatchObject({
-    xc: '1', xcShape: 'triangle', xcWin: 'day', xcWing: 'pg-club'
+    xc: '1', xcShape: 'triangle', xcWin: 'day', xcWing: 'pg-club', xcHaz: '0'
   });
   commands.selectRidge();
   expect(store.view.intent.peek()).toMatchObject({ ...choices, xcDistance: false, ridge: true });

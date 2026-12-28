@@ -40,6 +40,7 @@ export interface PreviewCommands {
   setXcShape(shape: XcShapeMode): void;
   setXcWindow(windowMode: XcWindowMode): void;
   setXcPolar(polar: XcPolarId): void;
+  setXcHatches(xcHatches: boolean): void;
   /** Says briefly, on screen and to screen readers, why a control did nothing. */
   hint(text: string, tone?: 'info' | 'warn'): void;
   /** Shows the map-centre reticle as a pan does, so a wind height change reads there at once; a no-op while a point is open. */

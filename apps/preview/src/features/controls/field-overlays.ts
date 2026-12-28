@@ -110,9 +110,9 @@ export function parseStoredFields(text: string | null): StoredFields {
   try {
     const raw: unknown = JSON.parse(text ?? 'null');
     if (!raw || typeof raw !== 'object') return empty;
-    const { sets, more, last, satSeason, xcShape, xcWindow, xcPolar } = raw as {
+    const { sets, more, last, satSeason, xcShape, xcWindow, xcPolar, xcHatches } = raw as {
       sets?: unknown; more?: unknown; last?: unknown; satSeason?: unknown;
-      xcShape?: unknown; xcWindow?: unknown; xcPolar?: unknown;
+      xcShape?: unknown; xcWindow?: unknown; xcPolar?: unknown; xcHatches?: unknown;
     };
     const parsed: Partial<Record<Field, OverlaySet>> = {};
     for (const field of FIELDS) {
@@ -124,7 +124,7 @@ export function parseStoredFields(text: string | null): StoredFields {
     }
     const shownLast = asStartField(last);
     const validSeason = satSeason === 'auto' || satSeason === 'q1' || satSeason === 'q2' || satSeason === 'q3' || satSeason === 'q4' ? satSeason : undefined;
-    const xc = readXcSettings(xcShape, xcWindow, xcPolar);
+    const xc = readXcSettings(xcShape, xcWindow, xcPolar, xcHatches);
     return {
       sets: parsed,
       more: flags(more ?? legacyMore(sets, shownLast), DEFAULT_MORE),
@@ -132,7 +132,8 @@ export function parseStoredFields(text: string | null): StoredFields {
       ...(validSeason ? { satSeason: validSeason } : {}),
       ...(xc.xcShape ? { xcShape: xc.xcShape } : {}),
       ...(xc.xcWindow ? { xcWindow: xc.xcWindow } : {}),
-      ...(xc.xcPolar ? { xcPolar: xc.xcPolar } : {})
+      ...(xc.xcPolar ? { xcPolar: xc.xcPolar } : {}),
+      ...(xc.xcHatches !== null ? { xcHatches: xc.xcHatches } : {})
     };
   } catch { return empty; }
 }
