@@ -5,7 +5,7 @@ import { ApiClient } from '@av/client';
 import { deferred } from '~tests/client-fetch';
 import { fixturePointSample, fixtureProfileBuild, fixtureProfileResponse } from '~tests/client-point-fixture';
 import { fixtureBuild, fixtureLatest } from '~tests/forecast-fixture';
-import { buildCache, heldBuilds, openPackStore, packCoverage, packWhole, readTiles, servedBuilds, storedTiles, sweepPackStore, writePoint, writeTiles, type Pack, type PackBuild, type PackStore } from '../features/packs/pack-store';
+import { ASSET_CACHE, buildCache, heldBuilds, openPackStore, packCoverage, packWhole, readTiles, servedBuilds, storedTiles, sweepPackStore, writePoint, writeTiles, type Pack, type PackBuild, type PackStore } from '../features/packs/pack-store';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 import { createPacks } from '../features/packs/packs';
 import { SITE_TILES } from '../features/sites/site-tiles';
@@ -40,6 +40,86 @@ afterEach(async () => { vi.useRealTimers(); db.close(); await new Promise(resolv
 const responder = (fetchImpl: typeof fetch, caches = cacheStorage(), now?: () => number) => createHeldResponder({ store: async () => db, caches, fetch: fetchImpl, ...(now ? { now } : {}) });
 const get = (held: ReturnType<typeof responder>, url: string) => held.respond(new Request(url), new URL(url));
 const offline: typeof fetch = async () => { throw new TypeError('Failed to fetch'); };
+
+it('serves a verified forecast offline while the cold basemap listing is still pending', async () => {
+  const map = new Request('https://tiles.test/map'), keys = deferred<Request[]>(), registry = deferred<PackStore>();
+  const cache = await cacheStorage({ [ASSET_CACHE]: { [map.url]: 'basemap' } }).open(ASSET_CACHE);
+  cache.keys = vi.fn(() => keys.promise);
+  const network = vi.fn(offline), store = vi.fn(async () => db).mockReturnValueOnce(registry.promise);
+  const worker = createHeldResponder({ store, caches: { open: async () => cache }, fetch: network });
+  const tile = get(worker, `${RUN}/data/f000/lift-2/5`), mapped = vi.fn((response: Response) => response.text());
+  const asset = worker.asset(map).then(mapped);
+  await waitFor(() => expect(cache.keys).toHaveBeenCalledOnce());
+  expect(store).toHaveBeenCalledOnce();
+  expect(network).not.toHaveBeenCalled();
+
+  registry.resolve(db);
+  const response = await tile;
+  expect(response.status).toBe(200);
+  expect(response.headers.get(DEVICE_HEADER)).toBe('1');
+  expect(new Uint8Array(await response.arrayBuffer())).toEqual(chunk(5));
+  expect(mapped).not.toHaveBeenCalled();
+
+  keys.resolve([map]);
+  expect(await asset).toBe('basemap');
+  expect(network).not.toHaveBeenCalled();
+});
+
+it('still waits for committed withdrawals when the basemap listing fails', async () => {
+  const registry = deferred<PackStore>(), cache = await cacheStorage().open(ASSET_CACHE);
+  const network = vi.fn(async () => new Response('online')), store = vi.fn(async () => db);
+  const worker = createHeldResponder({ store, caches: { open: async () => cache }, fetch: network });
+  await worker.refresh();
+  await db.put('meta', JSON.stringify([['build-a', EXPIRES]]), 'withdrawn');
+  store.mockReturnValueOnce(registry.promise);
+  cache.keys = vi.fn().mockRejectedValue(new Error('no cache'));
+  const finished = vi.fn(), refresh = worker.refresh().then(finished);
+  const tile = get(worker, `${RUN}/data/f000/lift-2/5`);
+  await waitFor(() => expect(cache.keys).toHaveBeenCalledOnce());
+  expect(finished).not.toHaveBeenCalled();
+  expect(network).not.toHaveBeenCalled();
+
+  registry.resolve(db);
+  expect(await (await tile).text()).toBe('online');
+  await refresh;
+  expect(worker.handles(new URL(RUN))).toBe(false);
+});
+
+it.each(['first', 'last'])('honours the newer withdrawal when the first registry opens %s', async order => {
+  const old = deferred<PackStore>(), latest = deferred<PackStore>();
+  const store = vi.fn(async () => db).mockReturnValueOnce(old.promise).mockReturnValueOnce(latest.promise);
+  const worker = createHeldResponder({ store, caches: cacheStorage(), fetch: async () => new Response('online') });
+  const tile = get(worker, `${RUN}/data/f000/lift-2/5`), refresh = worker.refresh();
+  if (order === 'first') old.resolve(db);
+  await db.put('meta', JSON.stringify([['build-a', EXPIRES]]), 'withdrawn');
+  latest.resolve(db);
+  await refresh;
+  if (order === 'last') {
+    // Let an obsolete read see the original registry, with the run still present.
+    await db.delete('meta', 'withdrawn');
+    old.resolve(db);
+  }
+  expect(await (await tile).text()).toBe('online');
+  expect(worker.handles(new URL(RUN))).toBe(false);
+});
+
+it.each(['first', 'last', 'rejected'])('uses only the latest asset index when the cold listing finishes %s', async order => {
+  const old = deferred<Request[]>(), latest = deferred<Request[]>(), map = new Request('https://tiles.test/map');
+  const cache = await cacheStorage({ [ASSET_CACHE]: { [map.url]: 'basemap' } }).open(ASSET_CACHE);
+  cache.keys = vi.fn().mockReturnValueOnce(old.promise).mockReturnValueOnce(latest.promise);
+  const worker = createHeldResponder({ store: async () => db, caches: { open: async () => cache }, fetch: offline });
+  const asset = worker.asset(map), finished = vi.fn(), refresh = worker.refresh().then(finished);
+  await waitFor(() => expect(cache.keys).toHaveBeenCalledTimes(2));
+  if (order === 'first') old.resolve([]);
+  expect((await get(worker, `${RUN}/data/f000/lift-2/5`)).status).toBe(200);
+  expect(finished).not.toHaveBeenCalled();
+  latest.resolve([map]);
+  await refresh;
+  if (order === 'rejected') old.reject(new Error('no cache'));
+  else if (order === 'last') old.resolve([]);
+  expect(await (await asset).text()).toBe('basemap');
+  expect(worker.holdsAsset(map.url)).toBe(true);
+});
 
 it('answers a held chunk and a held span with the bytes the API sends', async () => {
   const network = vi.fn(offline), held = responder(network);

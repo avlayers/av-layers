@@ -106,14 +106,15 @@ interface HeldResponder {
 export function createHeldResponder(deps: { store: () => Promise<PackStore>; caches: Pick<CacheStorage, 'open'>; fetch: typeof fetch; now?: () => number; channel?: BroadcastChannel }): HeldResponder {
   const { fetch, now = Date.now } = deps;
   type Held = ReturnType<typeof selectHeldBuilds>;
-  let held: Held | null = null, nextExpiry = Infinity;
+  let held = selectHeldBuilds([], now()), nextExpiry = Infinity;
   /** Hosts that failed lately, and until when their stored copies answer first. */
   const down = new Map<string, number>();
   const backoff = (host: string, until: number) => down.set(host, Math.max(down.get(host) ?? 0, until));
   let decisions: Decisions = new Map();
   const pending: Decisions = new Map();
   /** Stored map files by `assetKey`, each with the address it is stored under: a build before keys stored tiles under their dated one. */
-  let assets: Map<string, string> | null = null;
+  const assets = new Map<string, string>();
+  let turn = 0, registry: Promise<void> | undefined, indexing: Promise<void> | undefined;
   const expiryOf = (build: PackBuild): number => build.held ? keptUntil(build) : build.throughMs;
   const track = (packs: Held['packs'], at = now()): Held => {
     const blocked = new Set<string>();
@@ -122,11 +123,13 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     nextExpiry = Math.min(...Array.from(held.latest.values(), expiryOf));
     return held;
   };
-  const current = (at = now()): typeof held => (held && at >= nextExpiry ? track(held.packs, at) : held);
+  const current = (at = now()) => at >= nextExpiry ? track(held.packs, at) : held;
   // Only a committed snapshot can restore a run. A later withdrawal can arrive while this write waits.
   async function reload(refresh = false) {
+    const ticket = turn;
     expireDecisions(pending, now());
     const db = await deps.store(), sent = new Map(pending);
+    if (refresh && ticket !== turn) return;
     let snapshot;
     try {
       snapshot = await withdrawHeld(db, now(), sent.size ? [...sent.values()] : undefined);
@@ -135,25 +138,37 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       if (!refresh) return;
       snapshot = await withdrawHeld(db, now());
     }
-    for (const id of pending.keys()) {
-      const d = decisions.get(id);
-      if (d && id !== d[4]) mergeDecision(snapshot.decisions, d);
+    if (ticket === turn) {
+      for (const id of pending.keys()) {
+        const d = decisions.get(id);
+        if (d && id !== d[4]) mergeDecision(snapshot.decisions, d);
+      }
+      decisions = snapshot.decisions;
+      track(snapshot.packs);
     }
-    decisions = snapshot.decisions;
-    track(snapshot.packs);
     if (snapshot.changed) deps.channel?.postMessage('changed');
   }
-  let turn = 0;
-  const load = async () => {
-    const ticket = ++turn;
-    const [keys] = await Promise.all([deps.caches.open(ASSET_CACHE).then(cache => cache.keys()), reload(true)]);
-    if (ticket === turn) assets = new Map(held!.packs.length ? keys.map(key => [assetKey(key.url), key.url]) : []);
-  };
-  let loading: Promise<unknown> = load().catch(() => { if (!held) track([]); assets = new Map(); });
 
-  const heldUnder = (url: string): boolean => { const under = packTileUnder(url); return under !== undefined && assets!.has(under); };
+  const listAssets = async () => (await deps.caches.open(ASSET_CACHE)).keys();
+  function refresh() {
+    const ticket = ++turn;
+    registry = reload(true).catch(() => {}).finally(() => { if (ticket === turn) registry = undefined; });
+    const listing = listAssets().catch(() => undefined);
+    indexing = Promise.all([registry, listing]).then(([, keys]) => {
+      if (ticket !== turn) return;
+      indexing = undefined;
+      const files = held.packs.length ? keys : [];
+      if (!files) return;
+      assets.clear();
+      for (const { url } of files) assets.set(assetKey(url), url);
+    });
+    return indexing;
+  }
+  refresh();
+
+  const heldUnder = (url: string): boolean => { const under = packTileUnder(url); return under !== undefined && assets.has(under); };
   const activeBuild = (item: Pick<PackBuild, 'model' | 'buildId'>, at = now()): PackBuild | undefined => {
-    const build = current(at)!.builds.get(item.buildId);
+    const build = current(at).builds.get(item.buildId);
     return build?.model === item.model && expiryOf(build) > at ? build : undefined;
   };
 
@@ -162,11 +177,11 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     const { models } = body as { models?: (Rollback & { available: boolean })[] };
     const rows = model ? [latestPointer(body, model)] : Array.isArray(models) ? models.filter(r => r?.available === true) : [];
     const at = now();
-    for (const row of rows) for (const d of boundDecisions(held!.packs, rollbackDecisions(row, at))) {
+    for (const row of rows) for (const d of boundDecisions(held.packs, rollbackDecisions(row, at))) {
       if (mergeDecision(pending, d) && d[0] !== d[4]) mergeDecision(decisions, d);
     }
     if (pending.size) {
-      track(held!.packs);
+      track(held.packs);
       await reload().catch(() => {});
     }
     const id = model && rows[0]?.latestBuildId, decision = id && pending.get(id);
@@ -225,7 +240,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   async function heldLatest(build: PackBuild, url: string, pinned?: Cache, retry = true): Promise<Response | undefined> {
     const response = await matchPack(pinned ?? await openBuild(build), url);
     const body = response?.ok && await response.json() as { pointer: { latestBuildId: string; retained: Array<{ buildId: string; expiresAt: string }>; rolledBackFrom?: unknown; activation?: unknown }; manifest: { buildId: string; expiresAt: string } };
-    const live = pinned ? activeBuild(build) : current()!.latest.get(build.model);
+    const live = pinned ? activeBuild(build) : current().latest.get(build.model);
     if (!live) return;
     if (live.buildId !== build.buildId) return retry ? heldLatest(live, url, undefined, false) : undefined;
     if (!body || body.manifest?.buildId !== build.buildId || body.pointer?.latestBuildId !== build.buildId) return;
@@ -240,7 +255,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   async function catalog(): Promise<Response> {
     const text = await (await deps.store()).get('meta', 'catalog');
     if (text === undefined) return deviceMiss();
-    const state = current()!, body = JSON.parse(text) as { models: Array<{ model: string }> };
+    const state = current(), body = JSON.parse(text) as { models: Array<{ model: string }> };
     // Only models with a held run, each naming that run: it is available here whatever the API said of the model when the catalog was stored.
     const models = body.models.flatMap(entry => {
       const build = state.latest.get(entry.model);
@@ -262,13 +277,13 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   return {
     handles(url) {
       const at = now(), state = current(at), item = target(url);
-      if (!state || !item) return !!item;
+      if (registry || !item) return !!item;
       if ('buildId' in item) return activeBuild(item, at) !== undefined;
       return observing(state, item.model);
     },
     async respond(request, url) {
-      await loading;
-      const item = target(url), at = now(), state = current(at)!;
+      while (registry) await registry;
+      const item = target(url), at = now(), state = current(at);
       if (!item) return fetch(request);
       if (!('buildId' in item)) {
         if (!observing(state, item.model)) return fetch(request);
@@ -277,7 +292,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
         }
         const build = state.latest.get(item.model);
         return network(request, build && (async () => {
-          const live = current()!.latest.get(item.model);
+          const live = current().latest.get(item.model);
           return live && await heldLatest(live, url.href) || deviceMiss();
         }), item, build && !build.held);
       }
@@ -308,15 +323,15 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       try { return await fetch(request); }
       catch (error) { if (request.signal.aborted) throw error; return deviceMiss(); }
     },
-    holdsAsset: url => !assets || assets.has(assetKey(url)) || heldUnder(url),
+    holdsAsset: url => !!indexing || assets.has(assetKey(url)) || heldUnder(url),
     async asset(request) {
-      await loading;
-      const stored = assets!.get(assetKey(request.url)), hit = stored ? await matchPack(await deps.caches.open(ASSET_CACHE), stored).catch(() => undefined) : undefined;
+      while (indexing) await indexing;
+      const stored = assets.get(assetKey(request.url)), hit = stored ? await matchPack(await deps.caches.open(ASSET_CACHE), stored).catch(() => undefined) : undefined;
       // Terrain over a held tile reads as missing when the network fails or stalls, so the map climbs to the held one;
       // a stall marks the host down, or each finer zoom pays the wait in turn.
       if (!hit) return heldUnder(request.url) ? network(request, async () => new Response(null, { status: 404 }), 'terrain') : fetch(request);
       return hit.headers.has(REVALIDATE_HEADER) ? network(request, async () => hit) : hit;
     },
-    refresh: () => loading = load().catch(() => {})
+    refresh
   };
 }
