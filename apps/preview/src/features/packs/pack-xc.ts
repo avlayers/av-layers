@@ -4,7 +4,7 @@ import { xcTileBounds, type XcTile } from '@av/contracts/xc-file';
 import { decodeValidatedXcTile } from '@av/client/xc';
 import { pool } from './pack-pool';
 
-/** Bounded to 2 lanes: stays inside Worker 16 MiB response budget (2 MiB × 4× lease) and iOS Jetsam (16 MiB raw inflate). */
+/** Bounded to 2 lanes: stays inside Worker 16 MiB response budget (2 MiB × 4× lease) and iOS Jetsam (32 MiB raw inflate cap). */
 const XC_LANES = 2;
 
 interface XcSyncContext {
@@ -47,9 +47,11 @@ export async function syncBuildXc(ctx: XcSyncContext, signal: AbortSignal): Prom
     overview = await load(0, 0, 0, signal);
     if (typeof overview === 'boolean') return overview;
   }
+  const detailAddrs = [...new Set(overview.detailTiles)].filter(a => boundsOverlap(ctx.bounds, xcTileBounds(5, a >> 8, a & 255)));
+  overview = true;
   let done = true;
   await pool(
-    [...new Set(overview.detailTiles)].filter(a => boundsOverlap(ctx.bounds, xcTileBounds(5, a >> 8, a & 255))),
+    detailAddrs,
     XC_LANES,
     signal,
     async (a, lane) => {
