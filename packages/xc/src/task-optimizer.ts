@@ -27,8 +27,9 @@ interface SuggestXcOptions extends Pick<SolveXcGridOptions, 'checkpoint' | 'onAl
   readonly maxEvaluations?: number;
 }
 
-function rankRoute(r: SuggestedXcRoute, lastDaylightMs: number, robust = r.robustLate30m, windHazShare = 0): number {
-  const base = r.xcPoints * Math.min(1.15, Math.max(0.75, r.cruxClearanceM / 600)) * (robust ? 1.07 : 0.93) * (1 - 0.14 * windHazShare);
+function rankRoute(r: SuggestedXcRoute, lastDaylightMs: number, robust = r.robustLate30m, windHazShare = 0, dangerShare = 0): number {
+  const dangerFactor = r.dangerAirspace ? 0.85 - 0.15 * dangerShare : 1;
+  const base = r.xcPoints * Math.min(1.15, Math.max(0.75, r.cruxClearanceM / 600)) * (robust ? 1.07 : 0.93) * (1 - 0.14 * windHazShare) * dangerFactor;
   const bufferHrs = Math.max(0, (lastDaylightMs - Date.parse(r.arrivalTime)) / 3_600_000);
   return base + Math.min(0.02, bufferHrs * 0.002);
 }
@@ -160,25 +161,25 @@ export function suggestXcRoutes(
   const lastDayMs = frames[dayFrames.at(-1)!]!.validMs;
   options.checkpoint?.();
   const graph = buildCandidateGraph(lattice, solved, originTp, origLoc, dayFrames);
-  const { evalChain, windHazardShare } = createChainEvaluator(lattice, polar, graph, oCell, originGnd, dayFrames);
+  const { evalChain, windHazardShare, dangerShare } = createChainEvaluator(lattice, polar, graph, oCell, originGnd, dayFrames);
   const { vertices, triVertexLimit, oarVertexLimit, pairDistM } = graph;
   const V = vertices.length;
 
   let evals = 0;
   const maxEvals = options.maxEvaluations ?? 36_000;
-  const best = new Map<XcRouteMode, SuggestedXcRoute>(), bestRank = new Map<XcRouteMode, number>(), bestWh = new Map<XcRouteMode, number>();
+  const best = new Map<XcRouteMode, SuggestedXcRoute>(), bestRank = new Map<XcRouteMode, number>(), bestWh = new Map<XcRouteMode, number>(), bestDn = new Map<XcRouteMode, number>();
   const consider = (chain: readonly number[], f0: number, mode: XcRouteMode) => {
     if (evals >= maxEvals) return;
     evals++;
     options.checkpoint?.();
     const base = evalChain(chain, f0, mode, 0);
     if (!base) return;
-    const wh = windHazardShare(base), cur = bestRank.get(mode) ?? -1;
-    if (rankRoute(base, lastDayMs, true, wh) <= cur) return;
+    const wh = windHazardShare(base), dn = dangerShare(base), cur = bestRank.get(mode) ?? -1;
+    if (rankRoute(base, lastDayMs, true, wh, dn) <= cur) return;
     const lateOk = evalChain(chain, f0, mode, 1_800_000) !== null;
     const verified: SuggestedXcRoute = { ...base, robustLate30m: lateOk };
-    const vr = rankRoute(verified, lastDayMs, lateOk, wh);
-    if (vr > cur) { bestRank.set(mode, vr); bestWh.set(mode, wh); best.set(mode, verified); }
+    const vr = rankRoute(verified, lastDayMs, lateOk, wh, dn);
+    if (vr > cur) { bestRank.set(mode, vr); bestWh.set(mode, wh); bestDn.set(mode, dn); best.set(mode, verified); }
   };
 
   const want = options.mode ?? 'auto';
@@ -234,7 +235,8 @@ export function suggestXcRoutes(
   }
 
   const routes = [...best.values()].sort((a, b) =>
-    rankRoute(b, lastDayMs, b.robustLate30m, bestWh.get(b.mode) ?? 0) - rankRoute(a, lastDayMs, a.robustLate30m, bestWh.get(a.mode) ?? 0)
+    rankRoute(b, lastDayMs, b.robustLate30m, bestWh.get(b.mode) ?? 0, bestDn.get(b.mode) ?? 0)
+    - rankRoute(a, lastDayMs, a.robustLate30m, bestWh.get(a.mode) ?? 0, bestDn.get(a.mode) ?? 0)
   );
   return reply(routes.length ? null : diagnose(elig, validStarts), routes, best);
 }

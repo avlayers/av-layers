@@ -3095,4 +3095,293 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(w025.cell).toBe(4);
     expect(w025.fx).toBeCloseTo(3.625, 5);
   });
+
+  it('soft-avoids danger airspace (flagging when forced, preferring equal clear corridors, and respecting vertical bounds) (#1596)', () => {
+    const pushVar = (out: number[], v: number) => { let n = v >>> 0; while (n >= 0x80) { out.push((n & 0x7f) | 0x80); n >>>= 7; } out.push(n); };
+    const zz = (n: number) => ((n << 1) ^ (n >> 31)) >>> 0;
+    const msg = (tag: number, body: readonly number[]) => { const o: number[] = []; pushVar(o, tag); pushVar(o, body.length); o.push(...body); return o; };
+    const strBytes = (s: string) => [...new TextEncoder().encode(s)];
+    interface GeoBox { k: string; c: string; n: string; f: string; t: string; s: number; nLat: number; w: number; e: number }
+    const buildIndex = (zones: readonly GeoBox[], minLat: number, maxLat: number, minLon: number, maxLon: number) => {
+      const tiles = new Map<number, DecodedAirspaceTile>();
+      for (const tile of airspaceTilesForBox(minLat, maxLat, minLon, maxLon)) {
+        const pt = (lat: number, lon: number) => {
+          const sin = Math.sin((lat * Math.PI) / 180);
+          return [
+            Math.round((((lon + 180) / 360) * 128 - tile.x) * 8192),
+            Math.round(((0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * 128 - tile.y) * 8192)
+          ] as const;
+        };
+        const keys = ['k', 'c', 'n', 'f', 't'], vals: string[] = [];
+        const vIdx = (s: string) => { const i = vals.indexOf(s); if (i >= 0) return i; vals.push(s); return vals.length - 1; };
+        const feats = zones.map(z => {
+          const tags: number[] = [];
+          for (const [ki, sv] of [[0, z.k], [1, z.c], [2, z.n], [3, z.f], [4, z.t]] as const) { pushVar(tags, ki); pushVar(tags, vIdx(sv)); }
+          const [x0, y0] = pt(z.nLat, z.w), [x1, y1] = pt(z.s, z.e);
+          const geom: number[] = [];
+          pushVar(geom, 9); pushVar(geom, zz(x0)); pushVar(geom, zz(y0));
+          pushVar(geom, 26); pushVar(geom, zz(x1 - x0)); pushVar(geom, 0); pushVar(geom, 0); pushVar(geom, zz(y1 - y0)); pushVar(geom, zz(x0 - x1)); pushVar(geom, 0);
+          pushVar(geom, 15);
+          return [...msg(18, tags), 24, 3, ...msg(34, geom)];
+        });
+        const layer = [120, 2, ...msg(10, strBytes('area')), 40, 128, 64, ...keys.flatMap(k => msg(26, strBytes(k))), ...vals.flatMap(v => msg(34, msg(10, strBytes(v)))), ...feats.flatMap(f => msg(18, f))];
+        tiles.set(tile.key, decodeAirspaceMvtTile(Uint8Array.from(msg(26, layer))));
+      }
+      return createXcAirspaceIndex(tiles);
+    };
+
+    const lat0 = 46.5, lon0 = 8.0;
+    // 1. Vertical AGL/MSL bounds on `danger`: never hard-blocks `maxAltitudeM`, only flags altitudes inside `[floor, ceil]`
+    const aglDanger = buildIndex([
+      { k: 'danger', c: 'G', n: 'NZD101 RANGE', f: '1500 ft GND', t: '4000 ft MSL', s: 46.0, nLat: 47.0, w: 7.0, e: 9.0 }
+    ], 46.0, 47.0, 7.0, 9.0);
+    expect(aglDanger.maxAltitudeM(lat0, lon0, 500)).toBe(Infinity);
+    expect(aglDanger.touchesDanger!(lat0, lon0, 500, 800)).toBe(false);
+    expect(aglDanger.touchesDanger!(lat0, lon0, 500, 1100)).toBe(true);
+    expect(aglDanger.touchesDanger!(lat0, lon0, 500, 1500)).toBe(false);
+
+    // 2. When the entire domain is inside `danger`, routes STILL succeed and set `dangerAirspace: true`
+    const fullDanger = buildIndex([
+      { k: 'danger', c: 'G', n: 'NZD102 FULL', f: '0 ft GND', t: 'UNL', s: 45.0, nLat: 48.0, w: 6.0, e: 10.0 }
+    ], 45.5, 47.5, 6.5, 9.5);
+    const baseLat = makeSyntheticLattice({ columns: 15, rows: 15, lat0, lon0, windU: 0, windV: 0, climbMps: 2.2, ceilingM: 2800 });
+    const forced = suggestXcRoutes({ ...baseLat, airspace: fullDanger }, { lat: lat0, lon: lon0, groundM: 700 });
+    expect(() => routeEstimateResponseSchema.parse(forced)).not.toThrow();
+    expect(forced.routes.length).toBeGreaterThan(0);
+    expect(forced.routes.every(r => r.dangerAirspace === true)).toBe(true);
+
+    // 3. Equal-distance clear vs danger corridor: clear corridor wins regardless of east/west orientation
+    const makeCorridor = (dangerEast: boolean) => {
+      const lat = makeSyntheticLattice({ columns: 15, rows: 5, lat0, lon0, windU: 0, windV: 0, climbMps: 2.2, ceilingM: 2800 });
+      const oLoc = locateLatticePoint(lat, lat0, lon0);
+      const oRow = (oLoc.cell / lat.columns) | 0;
+      for (let r = 0; r < lat.rows; r++) {
+        for (let c = 0; c < lat.columns; c++) {
+          if (r !== oRow) { lat.covered[r * lat.columns + c] = 0; lat.land[r * lat.columns + c] = 0; }
+        }
+      }
+      const zone: GeoBox = dangerEast
+        ? { k: 'danger', c: 'G', n: 'D-EAST', f: '0 ft GND', t: 'UNL', s: 46.0, nLat: 47.0, w: lon0 + 0.05, e: lon0 + 2.0 }
+        : { k: 'danger', c: 'G', n: 'D-WEST', f: '0 ft GND', t: 'UNL', s: 46.0, nLat: 47.0, w: lon0 - 2.0, e: lon0 - 0.05 };
+      return suggestXcRoutes(
+        { ...lat, airspace: buildIndex([zone], 46.0, 47.0, lon0 - 2.0, lon0 + 2.0) },
+        { lat: lat0, lon: lon0, groundM: 700 },
+        { mode: 'open' }
+      );
+    };
+    const eastDanger = makeCorridor(true);
+    expect(eastDanger.routes).toHaveLength(1);
+    expect(eastDanger.routes[0]!.dangerAirspace).toBeUndefined();
+    expect(eastDanger.routes[0]!.turnpoints.at(-1)!.lon).toBeLessThan(lon0);
+
+    const westDanger = makeCorridor(false);
+    expect(westDanger.routes).toHaveLength(1);
+    expect(westDanger.routes[0]!.dangerAirspace).toBeUndefined();
+    expect(westDanger.routes[0]!.turnpoints.at(-1)!.lon).toBeGreaterThan(lon0);
+
+    // 4. Low `danger` ceiling below flight altitude does NOT set `dangerAirspace`
+    const lowDanger = buildIndex([
+      { k: 'danger', c: 'G', n: 'LOW RANGE', f: '0 ft GND', t: '1500 ft MSL', s: 45.0, nLat: 48.0, w: 6.0, e: 10.0 }
+    ], 45.5, 47.5, 6.5, 9.5);
+    const highLat = makeSyntheticLattice({ columns: 15, rows: 15, lat0, lon0, windU: 0, windV: 0, climbMps: 2.2, ceilingM: 2800 });
+    highLat.groundM.fill(700);
+    highLat.crestM.fill(900);
+    const aboveDanger = suggestXcRoutes({ ...highLat, airspace: lowDanger }, { lat: lat0, lon: lon0, groundM: 700 }, { mode: 'open' });
+    expect(aboveDanger.routes).toHaveLength(1);
+    expect(aboveDanger.routes[0]!.dangerAirspace).toBeUndefined();
+
+    // 5. Launch-climb-only `danger` (below cruise altitude, strictly over launch) still flags `dangerAirspace: true`
+    const launchOnlyDanger = buildIndex([
+      { k: 'danger', c: 'G', n: 'LAUNCH RANGE', f: '0 ft GND', t: '1100 m MSL', s: lat0 - 0.01, nLat: lat0 + 0.01, w: lon0 - 0.01, e: lon0 + 0.01 }
+    ], 45.5, 47.5, 6.5, 9.5);
+    expect(launchOnlyDanger.touchesDanger!(lat0, lon0, 700, 700, 2800)).toBe(true);
+    expect(launchOnlyDanger.touchesDanger!(lat0, lon0, 700, 2000, 2800)).toBe(false);
+    const launchFlagged = suggestXcRoutes({ ...highLat, airspace: launchOnlyDanger }, { lat: lat0, lon: lon0, groundM: 700 }, { mode: 'open' });
+    expect(launchFlagged.routes).toHaveLength(1);
+    expect(launchFlagged.routes[0]!.dangerAirspace).toBe(true);
+  });
+
+  it('rejects legs grazing hard-blocked nogo/ctl corners between sample points while keeping notice carve-outs valid (#1596)', () => {
+    const pushVar = (out: number[], v: number) => { let n = v >>> 0; while (n >= 0x80) { out.push((n & 0x7f) | 0x80); n >>>= 7; } out.push(n); };
+    const zz = (n: number) => ((n << 1) ^ (n >> 31)) >>> 0;
+    const msg = (tag: number, body: readonly number[]) => { const o: number[] = []; pushVar(o, tag); pushVar(o, body.length); o.push(...body); return o; };
+    const strBytes = (s: string) => [...new TextEncoder().encode(s)];
+    interface TilePoly { k: string; c: string; n: string; f: string; t: string; pts: readonly (readonly [number, number])[]; rings?: readonly (readonly (readonly [number, number])[])[] }
+    const makeTile = (zones: readonly TilePoly[]) => {
+      const keys = ['k', 'c', 'n', 'f', 't'], vals: string[] = [];
+      const vIdx = (s: string) => { const i = vals.indexOf(s); if (i >= 0) return i; vals.push(s); return vals.length - 1; };
+      const feats = zones.map(z => {
+        const tags: number[] = [];
+        for (const [ki, sv] of [[0, z.k], [1, z.c], [2, z.n], [3, z.f], [4, z.t]] as const) { pushVar(tags, ki); pushVar(tags, vIdx(sv)); }
+        const geom: number[] = [];
+        let cx = 0, cy = 0;
+        for (const ring of z.rings ?? [z.pts]) {
+          const [sx, sy] = ring[0]!;
+          pushVar(geom, 9); pushVar(geom, zz(sx - cx)); pushVar(geom, zz(sy - cy));
+          cx = sx; cy = sy;
+          pushVar(geom, ((ring.length - 1) << 3) | 2);
+          for (let i = 1; i < ring.length; i++) {
+            const [px, py] = ring[i]!;
+            pushVar(geom, zz(px - cx)); pushVar(geom, zz(py - cy));
+            cx = px; cy = py;
+          }
+          pushVar(geom, 15);
+        }
+        return [...msg(18, tags), 24, 3, ...msg(34, geom)];
+      });
+      const layer = [120, 2, ...msg(10, strBytes('area')), 40, 128, 64, ...keys.flatMap(k => msg(26, strBytes(k))), ...vals.flatMap(v => msg(34, msg(10, strBytes(v)))), ...feats.flatMap(f => msg(18, f))];
+      return decodeAirspaceMvtTile(Uint8Array.from(msg(26, layer)));
+    };
+    const tileToGeo = (tx: number, ty: number, px: number, py: number) => {
+      const fx = tx + px / 8192, fy = ty + py / 8192;
+      const lon = (fx / 128) * 360 - 180;
+      const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * fy) / 128))) * 180) / Math.PI;
+      return [lat, lon] as const;
+    };
+
+    // 1. A narrow hard-blocked wedge sitting strictly between 500 m sample points (at frac ~0.22 of a substep)
+    const cols = 6, rows = 3, cells = cols * rows, F = 4;
+    const dxM = 4000, dyM = 4000, baseMs = Date.UTC(2026, 6, 15, 11, 0);
+    const frames: XcFrameMeta[] = Array.from({ length: F }, (_, i) => ({ id: `f${i}`, validTime: new Date(baseMs + i * 3_600_000).toISOString(), validMs: baseMs + i * 3_600_000 }));
+    const lats = Float64Array.from({ length: cells }, (_, i) => 45.0 + (1 - Math.floor(i / cols)) * (dyM / 111_195));
+    const lons = Float64Array.from({ length: cells }, (_, i) => 6.2 + (i % cols) * (dxM / (111_195 * Math.cos(45 * Math.PI / 180))));
+    const latGrid: XcLattice = {
+      model: 'test', buildId: 'graze', localSolarDate: '2026-07-15',
+      columns: cols, rows, dxM, dyM, rowInvDx: computeRowInvDx(cols, rows, lats, lons, dxM),
+      wrapLongitude: false, frames, lats, lons,
+      groundM: new Float32Array(cells).fill(500), crestM: new Float32Array(cells).fill(600),
+      covered: new Uint8Array(cells).fill(1), land: new Uint8Array(cells).fill(1),
+      ceilingM: new Float32Array(F * cells).fill(2600), climbMps: new Float32Array(F * cells).fill(2.2),
+      windU: new Float32Array(F * cells).fill(0), windV: new Float32Array(F * cells).fill(0),
+      hazard: new Uint8Array(F * cells), unavailable: new Uint8Array(F * cells),
+      daylight: new Uint8Array(F * cells).fill(1)
+    };
+    const uCell = cols + 1, vCell = cols + 4; // 12 km straight east
+    const uTp = { lat: lats[uCell]!, lon: lons[uCell]!, groundM: 500 };
+    const vTp = { lat: lats[vCell]!, lon: lons[vCell]!, groundM: 500 };
+    const legDistM = distanceM(uTp, vTp);
+    const graph = {
+      vertices: [
+        { tp: uTp, fx: 1, fy: 1, clipped: false, distM: 0, azDeg: 0, score: 0 },
+        { tp: vTp, fx: 4, fy: 1, clipped: false, distM: legDistM, azDeg: 90, score: 1 }
+      ],
+      triVertexLimit: 2, oarVertexLimit: 2,
+      pairDistM: Float64Array.of(0, legDistM, legDistM, 0),
+      pairUx: Float32Array.of(0, 1, -1, 0),
+      pairUy: Float32Array.of(0, 0, 0, 0)
+    };
+
+    // Place a 2-unit-wide (~54 m) triangle corner grazing the leg at 22% of a 500 m substep (missed by 0%, 50%, 100% point probes!)
+    const tx = 66, ty = 46, tileKey = tx * 128 + ty;
+    const toTilePx = (lat: number, lon: number) => {
+      const sin = Math.sin((lat * Math.PI) / 180);
+      return [
+        Math.round((((lon + 180) / 360) * 128 - tx) * 8192),
+        Math.round(((0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * 128 - ty) * 8192)
+      ] as const;
+    };
+    const probeFrac = (2000 + 110) / legDistM; // 110 m into the 500 m substep starting at 2000 m
+    const [wx, wy] = toTilePx(uTp.lat, uTp.lon + (vTp.lon - uTp.lon) * probeFrac);
+    for (const kind of ['nogo', 'ctl'] as const) {
+      const wedgeIdx = createXcAirspaceIndex(new Map([[tileKey, makeTile([
+        { k: kind, c: kind === 'nogo' ? 'R' : 'C', n: 'CORNER GRAZE', f: '0 ft GND', t: '8000 ft MSL', pts: [[wx - 1, wy + 1], [wx + 1, wy + 1], [wx, wy - 40]] }
+      ])]]));
+      // Confirm discrete 250 m sample points along that 500 m substep would have missed the corner!
+      for (const mPos of [2000, 2250, 2500]) {
+        const f = mPos / legDistM;
+        expect(wedgeIdx.maxAltitudeM(uTp.lat, uTp.lon + (vTp.lon - uTp.lon) * f, 500)).toBe(Infinity);
+      }
+      // Exact segment-polygon intersection catches it and rejects the leg!
+      const f0 = 2000 / legDistM, f1 = 2500 / legDistM;
+      expect(wedgeIdx.segmentMaxAltitudeM!(uTp.lat, uTp.lon + (vTp.lon - uTp.lon) * f0, uTp.lat, uTp.lon + (vTp.lon - uTp.lon) * f1, 500)).toBe(-Infinity);
+      const ev = createChainEvaluator({ ...latGrid, airspace: wedgeIdx }, XC_POLAR_PRESETS['pg-sport'], graph, uCell, 500, [0, 1, 2, 3]);
+      expect(ev.evalChain([0, 1], 0, 'open')).toBeNull();
+    }
+    // Control check: without the wedge, the leg succeeds
+    const clearEv = createChainEvaluator(latGrid, XC_POLAR_PRESETS['pg-sport'], graph, uCell, 500, [0, 1, 2, 3]);
+    expect(clearEv.evalChain([0, 1], 0, 'open')).not.toBeNull();
+
+    // 2. Valid `notice` carve-out (`NZG755` inside `NZA756`) passes segment check even when exiting CTR & carve-out in one segment,
+    //    while grazing un-carved CTR outside the carve-out is blocked!
+    const carveIdx = createXcAirspaceIndex(new Map([[tileKey, makeTile([
+      { k: 'ctl', c: 'C', n: 'NZA756 CTR', f: '0 ft GND', t: '7500 ft MSL', pts: [[2000, 2000], [6000, 2000], [6000, 6000], [2000, 6000]] },
+      { k: 'notice', c: 'G', n: 'NZG755 CORONET', f: '0 ft GND', t: '5500 ft MSL', pts: [[3000, 1500], [5000, 1500], [5000, 3500], [3000, 3500]] }
+    ])]]));
+    const [laIn, loIn] = tileToGeo(tx, ty, 4000, 2500);
+    const [laNorthOut, loNorthOut] = tileToGeo(tx, ty, 4000, 1000);
+    expect(carveIdx.segmentMaxAltitudeM!(laIn, loIn, laNorthOut, loNorthOut, 1130)).toBeCloseTo(5500 * 0.3048 - 30, 1);
+    const [laEastUncarved, loEastUncarved] = tileToGeo(tx, ty, 6500, 2500);
+    expect(carveIdx.segmentMaxAltitudeM!(laIn, loIn, laEastUncarved, loEastUncarved, 1130)).toBe(-Infinity);
+
+    // 3. Antimeridian segment intersection (`179.99°E -> -179.99°E` and unwrapped `180.01°E`) detects nogo straddling tile 127 / tile 0
+    const antiTiles = new Map<number, DecodedAirspaceTile>([
+      [127 * 128 + 64, makeTile([{ k: 'nogo', c: 'P', n: 'ANTI-W', f: '0 ft GND', t: '8000 ft MSL', pts: [[8180, 4000], [8192, 4000], [8192, 4200], [8180, 4200]] }])],
+      [0 * 128 + 64, makeTile([{ k: 'nogo', c: 'P', n: 'ANTI-E', f: '0 ft GND', t: '8000 ft MSL', pts: [[0, 4000], [12, 4000], [12, 4200], [0, 4200]] }])]
+    ]);
+    const antiIdx = createXcAirspaceIndex(antiTiles);
+    const [antiLat] = tileToGeo(0, 64, 6, 4100);
+    expect(antiIdx.segmentMaxAltitudeM!(antiLat, 179.95, antiLat, -179.95, 100)).toBe(-Infinity);
+    expect(antiIdx.segmentMaxAltitudeM!(antiLat, 179.95, antiLat, 180.05, 100)).toBe(-Infinity);
+
+    // 4. Degenerate/zero-length segment on a south/east `ctl`+`free` boundary must never return `Infinity`
+    const sharedEdgeIdx = createXcAirspaceIndex(new Map([[tileKey, makeTile([
+      { k: 'ctl', c: 'C', n: 'SHARED CTR', f: '0 ft GND', t: '7500 ft MSL', pts: [[2000, 2000], [6000, 2000], [6000, 6000], [2000, 6000]] },
+      { k: 'notice', c: 'G', n: 'SHARED FREE', f: '0 ft GND', t: '5500 ft MSL', pts: [[2000, 2000], [6000, 2000], [6000, 6000], [2000, 6000]] }
+    ])]]));
+    const [laEastEdge, loEastEdge] = tileToGeo(tx, ty, 6000, 4000);
+    const [laSouthEdge, loSouthEdge] = tileToGeo(tx, ty, 4000, 6000);
+    expect(sharedEdgeIdx.segmentMaxAltitudeM!(laEastEdge, loEastEdge, laEastEdge, loEastEdge, 1130)).toBe(-Infinity);
+    expect(sharedEdgeIdx.segmentMaxAltitudeM!(laSouthEdge, loSouthEdge, laSouthEdge, loSouthEdge, 1130)).toBe(-Infinity);
+    const widerFreeIdx = createXcAirspaceIndex(new Map([[tileKey, makeTile([
+      { k: 'ctl', c: 'C', n: 'INNER CTR', f: '0 ft GND', t: '7500 ft MSL', pts: [[2000, 2000], [6000, 2000], [6000, 6000], [2000, 6000]] },
+      { k: 'notice', c: 'G', n: 'WIDER FREE', f: '0 ft GND', t: '5500 ft MSL', pts: [[1500, 1500], [6500, 1500], [6500, 6500], [1500, 6500]] }
+    ])]]));
+    expect(widerFreeIdx.segmentMaxAltitudeM!(laEastEdge, loEastEdge, laEastEdge, loEastEdge, 1130)).toBeCloseTo(5500 * 0.3048 - 30, 1);
+
+    // 5. Adjacent and overlapping `notice` carve-outs covering a `ctl` segment continuously never false-block at the join
+    for (const [x1, x2] of [[4000, 4000], [4200, 3800]] as const) {
+      const joinedIdx = createXcAirspaceIndex(new Map([[tileKey, makeTile([
+        { k: 'ctl', c: 'C', n: 'CTR', f: '0 ft GND', t: '7500 ft MSL', pts: [[2000, 2000], [6000, 2000], [6000, 6000], [2000, 6000]] },
+        { k: 'notice', c: 'G', n: 'FREE-W', f: '0 ft GND', t: '5500 ft MSL', pts: [[2000, 2000], [x1, 2000], [x1, 4000], [2000, 4000]] },
+        { k: 'notice', c: 'G', n: 'FREE-E', f: '0 ft GND', t: '5000 ft MSL', pts: [[x2, 2000], [6000, 2000], [6000, 4000], [x2, 4000]] }
+      ])]]));
+      const [laW, loW] = tileToGeo(tx, ty, 2500, 3000);
+      const [laE, loE] = tileToGeo(tx, ty, 5500, 3000);
+      expect(joinedIdx.segmentMaxAltitudeM!(laW, loW, laE, loE, 1000)).toBeCloseTo(5000 * 0.3048 - 30, 1);
+    }
+
+    // 6. Concave U-shaped `ctl` and multi-ring (hole) `ctl` with multiple disjoint `t`-intervals
+    const uShapePts: readonly (readonly [number, number])[] = [
+      [2000, 2000], [3000, 2000], [3000, 4000], [5000, 4000], [5000, 2000], [6000, 2000], [6000, 5000], [2000, 5000]
+    ];
+    const [laU0, loU0] = tileToGeo(tx, ty, 1500, 2500);
+    const [laU1, loU1] = tileToGeo(tx, ty, 6500, 2500);
+    const uOneArm = createXcAirspaceIndex(new Map([[tileKey, makeTile([
+      { k: 'ctl', c: 'C', n: 'U-CTR', f: '0 ft GND', t: '7500 ft MSL', pts: uShapePts },
+      { k: 'notice', c: 'G', n: 'LEFT-ARM', f: '0 ft GND', t: '5500 ft MSL', pts: [[1800, 1800], [3200, 1800], [3200, 3200], [1800, 3200]] }
+    ])]]));
+    expect(uOneArm.segmentMaxAltitudeM!(laU0, loU0, laU1, loU1, 1000)).toBe(-Infinity);
+    const uBothArms = createXcAirspaceIndex(new Map([[tileKey, makeTile([
+      { k: 'ctl', c: 'C', n: 'U-CTR', f: '0 ft GND', t: '7500 ft MSL', pts: uShapePts },
+      { k: 'notice', c: 'G', n: 'LEFT-ARM', f: '0 ft GND', t: '5500 ft MSL', pts: [[1800, 1800], [3200, 1800], [3200, 3200], [1800, 3200]] },
+      { k: 'notice', c: 'G', n: 'RIGHT-ARM', f: '0 ft GND', t: '5000 ft MSL', pts: [[4800, 1800], [6200, 1800], [6200, 3200], [4800, 3200]] }
+    ])]]));
+    expect(uBothArms.segmentMaxAltitudeM!(laU0, loU0, laU1, loU1, 1000)).toBeCloseTo(5000 * 0.3048 - 30, 1);
+
+    const holeRings: readonly (readonly (readonly [number, number])[])[] = [
+      [[1000, 1000], [7000, 1000], [7000, 7000], [1000, 7000]],
+      [[2500, 2500], [5500, 2500], [5500, 5500], [2500, 5500]]
+    ];
+    const holeIdx = createXcAirspaceIndex(new Map([[tileKey, makeTile([
+      { k: 'ctl', c: 'C', n: 'RING-CTR', f: '0 ft GND', t: '7500 ft MSL', pts: [], rings: holeRings },
+      { k: 'notice', c: 'G', n: 'WEST-WALL', f: '0 ft GND', t: '5500 ft MSL', pts: [[800, 3500], [2700, 3500], [2700, 4500], [800, 4500]] }
+    ])]]));
+    const [laHoleW, loHoleW] = tileToGeo(tx, ty, 3000, 4000);
+    const [laHoleE, loHoleE] = tileToGeo(tx, ty, 5000, 4000);
+    expect(holeIdx.segmentMaxAltitudeM!(laHoleW, loHoleW, laHoleE, loHoleE, 1000)).toBe(Infinity);
+    const [laOutW, loOutW] = tileToGeo(tx, ty, 500, 4000);
+    const [laOutE, loOutE] = tileToGeo(tx, ty, 7500, 4000);
+    expect(holeIdx.segmentMaxAltitudeM!(laOutW, loOutW, laHoleE, loHoleE, 1000)).toBeCloseTo(5500 * 0.3048 - 30, 1);
+    expect(holeIdx.segmentMaxAltitudeM!(laOutW, loOutW, laOutE, loOutE, 1000)).toBe(-Infinity);
+  });
 });
