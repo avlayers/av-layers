@@ -45,11 +45,12 @@ const DAYS = 7;
 const TIMEOUT_MS = 90_000;
 const NO_DATA = 'No data';
 
-/** Wait for the chosen day, with settled verdicts and visible list rows. Runs in the page. */
-function ready({ day, target }: { day: number; target: string }): boolean {
+/** The day controls update before the map requests a new frame for its pins. */
+async function ready({ day, target }: { day: number; target: string }): Promise<boolean> {
   const hour = document.querySelector('.weekline-days')?.getAttribute('aria-valuenow');
   const selected = document.querySelector(`[data-key-act="day:${day}"][aria-selected="true"]`);
   if (!selected && (!hour || Math.floor(Number(hour) / 24) !== day)) return false;
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   return (
     !!document.querySelector(target) &&
     ![...document.querySelectorAll('.mark[data-verdict=wait], [aria-label*="Loading"]')].some(

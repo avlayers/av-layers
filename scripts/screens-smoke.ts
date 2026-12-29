@@ -212,7 +212,11 @@ try {
   const problems: string[] = [];
   const url = `${server.resolvedUrls!.local[0]}demo.html`;
   await checkPickup(browser, url);
-  for (const size of SIZES) problems.push(...(await checkOn(size, browser, url)));
+  // Each size owns a browser context. Limit concurrent maps on software-rendered CI.
+  for (let i = 0; i < SIZES.length; i += 2) {
+    const pair = await Promise.all(SIZES.slice(i, i + 2).map(size => checkOn(size, browser, url)));
+    problems.push(...pair.flat());
+  }
   if (problems.length) throw new Error(`Problems on the screens of v2:\n${problems.join('\n')}`);
   console.log(`SCREENS ok ${Object.keys(SCREENS).length} on ${SIZES.length} sizes`);
 } finally {

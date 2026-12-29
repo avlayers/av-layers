@@ -75,8 +75,11 @@ describe('declarative workflows', () => {
     expect(ci.foundation).toMatchObject({ strategy: { matrix: { check: ['verify:static', 'test:unit --shard=1/2', 'test:unit --shard=2/2'] } } });
     expect(steps(ci.foundation).some(step => step.run === 'pnpm ${{ matrix.check }}')).toBe(true);
     expect(steps(ci.integration).some(step => step.run === 'pnpm test:integration')).toBe(true);
-    const runs = [...steps(ci.smoke), ...steps(ci.integration)].map(step => step.run).join('\n');
-    for (const command of ['smoke:packs', 'smoke:resume --wind --scrub']) {
+    expect(ci.smoke).toMatchObject({ needs: 'packs', if: 'always()' });
+    expect(steps(ci.smoke)[0]?.run).toBe('test "${{ needs.packs.result }}" = success');
+    expect(ci.packs).toMatchObject({ strategy: { matrix: { group: ['shell', 'area'] } } });
+    const runs = [...steps(ci.packs), ...steps(ci.integration)].map(step => step.run).join('\n');
+    for (const command of ['smoke:packs --group shell', 'smoke:packs --group area', 'smoke:resume --wind --scrub']) {
       expect(runs).toContain('pnpm ' + command);
     }
   });

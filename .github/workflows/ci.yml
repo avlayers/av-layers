@@ -44,7 +44,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node --import tsx scripts/airspace-release.ts check --repo "$GITHUB_REPOSITORY"
-  # Build the service worker alongside Python checks. The dev preview runs on the integration runner.
   # Keep the existing required status. A failed or skipped matrix must fail this check.
   verify:
     needs: foundation
@@ -53,6 +52,16 @@ jobs:
     steps:
       - run: test "${{ needs.foundation.result }}" = success
   smoke:
+    needs: packs
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - run: test "${{ needs.packs.result }}" = success
+  packs:
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [shell, area]
     runs-on: *runner
     timeout-minutes: 30
     steps:
@@ -64,6 +73,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: matrix.group == 'shell'
         with:
           version: '0.8.17'
           prune-cache: false
@@ -75,9 +85,13 @@ jobs:
       - &browser
         name: Ensure browser
         run: command -v google-chrome >/dev/null || pnpm exec playwright install --with-deps chromium
-      - name: Smoke offline packs and run Python checks
+      - name: Download, corrupt, repair and use a pack offline
+        if: matrix.group == 'area'
+        run: pnpm smoke:packs --group area
+      - name: Smoke the installed shell and run Python checks
+        if: matrix.group == 'shell'
         run: |
-          pnpm smoke:packs &
+          pnpm smoke:packs --group shell &
           SMOKE_PID=$!
           uv run --python 3.12 --with shapely==2.1.2 --with pyproj==3.7.2 --with pyshp==2.3.1 python scripts/masks/test_fine_masks.py
           uv run --python 3.12 --with rasterio==1.4.3 --with numpy==2.2.6 python apps/batch/src/terrain/test_repack.py
