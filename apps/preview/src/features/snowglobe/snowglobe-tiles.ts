@@ -176,9 +176,10 @@ export async function loadSnowglobeSatellite(
   validTime: string | null,
   isMobile: boolean,
   signal: AbortSignal,
-  onUpdate: (canvas: HTMLCanvasElement, credits: readonly string[]) => void
+  onUpdate: (canvas: HTMLCanvasElement, credits: readonly string[]) => void,
+  tilesUrl = SATELLITE_TILES
 ): Promise<void> {
-  if (!SATELLITE_TILES || online.peek() === false || constrainedNetwork()) return;
+  if (signal.aborted || !tilesUrl || online.peek() === false || constrainedNetwork()) return;
   const navConn = (globalThis.navigator as { connection?: { effectiveType?: string } } | undefined)?.connection;
   const singlePass = isMobile || (canDetectWifi() && offWifi()) || navConn?.effectiveType === '3g';
   const sw = localToLatLon(terrain.center, terrain.metresPerLon, -SNOWGLOBE_RADIUS_M, -SNOWGLOBE_RADIUS_M);
@@ -191,26 +192,32 @@ export async function loadSnowglobeSatellite(
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
-  await Promise.race([
-    new Promise<void>(resolve => {
-      let settled = false;
-      const finish = () => { if (!settled) { settled = true; resolve(); } };
-      ensureSatelliteMeta(() => {
-        finish();
-        if (canvasReady && !signal.aborted) {
-          const refreshed = satelliteCreditsForView(bounds, activeZoom, resolveSatelliteMode(satelliteChoice, validTime));
-          onUpdate(canvas, refreshed.length ? refreshed : [sanitizeAttributionHtml(SATELLITE_CREDIT)]);
-        }
-      });
-      queueMicrotask(() => { if (!SATELLITE_TILES.includes('/v1/satellite')) finish(); });
-      setTimeout(finish, 450);
-    }),
-    new Promise<void>(resolve => { signal.addEventListener('abort', () => resolve(), { once: true }); })
-  ]);
-  if (signal.aborted) return;
+  const pending = ensureSatelliteMeta(() => {
+    if (canvasReady && !signal.aborted) {
+      const refreshed = satelliteCreditsForView(bounds, activeZoom, resolveSatelliteMode(satelliteChoice, validTime, undefined, tilesUrl), tilesUrl);
+      onUpdate(canvas, refreshed.length ? refreshed : [sanitizeAttributionHtml(SATELLITE_CREDIT)]);
+    }
+  }, tilesUrl);
+  if (pending) {
+    let timer: ReturnType<typeof setTimeout> | undefined, onAbort: (() => void) | undefined;
+    try {
+      await Promise.race([
+        pending,
+        new Promise<void>(resolve => {
+          timer = setTimeout(resolve, 450);
+          onAbort = () => resolve();
+          signal.addEventListener('abort', onAbort, { once: true });
+        })
+      ]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+      if (onAbort) signal.removeEventListener('abort', onAbort);
+    }
+    if (signal.aborted) return;
+  }
 
-  const mode = resolveSatelliteMode(satelliteChoice, validTime), maxCatalogZoom = satelliteMaxZoom(mode);
-  const template = satelliteTileUrl(SATELLITE_TILES, mode);
+  const mode = resolveSatelliteMode(satelliteChoice, validTime, undefined, tilesUrl), maxCatalogZoom = satelliteMaxZoom(mode, tilesUrl);
+  const template = satelliteTileUrl(tilesUrl, mode);
   const [uWest, vSouth] = mercNorm(sw.lat, sw.lon), [rawEast, vNorth] = mercNorm(ne.lat, ne.lon);
   const uEast = rawEast < uWest ? rawEast + 1 : rawEast;
   const uSpan = Math.max(1e-6, uEast - uWest), vSpan = Math.max(1e-6, vSouth - vNorth);
@@ -249,7 +256,7 @@ export async function loadSnowglobeSatellite(
   const wideZoom = pickBoundedZoom(uWest, uEast, vNorth, vSouth, Math.min(maxCatalogZoom, singlePass ? 11 : 12), 5);
   if (await paintRegion(ctx, wideZoom, uWest, uEast, vNorth, vSouth, size) && !signal.aborted) {
     canvasReady = true; activeZoom = wideZoom;
-    const credits = satelliteCreditsForView(bounds, wideZoom, mode);
+    const credits = satelliteCreditsForView(bounds, wideZoom, mode, tilesUrl);
     onUpdate(canvas, credits.length ? credits : [sanitizeAttributionHtml(SATELLITE_CREDIT)]);
   }
   if (singlePass || signal.aborted) return;
@@ -272,7 +279,7 @@ export async function loadSnowglobeSatellite(
     innerCtx.fillStyle = grad; innerCtx.fillRect(0, 0, innerSize, innerSize);
     ctx.drawImage(innerCanvas, ((iuW - uWest) / uSpan) * size, ((ivN - vNorth) / vSpan) * size, ((iuE - iuW) / uSpan) * size, ((ivS - ivN) / vSpan) * size);
     canvasReady = true; activeZoom = coreZoom;
-    const credits = satelliteCreditsForView(bounds, coreZoom, mode);
+    const credits = satelliteCreditsForView(bounds, coreZoom, mode, tilesUrl);
     onUpdate(canvas, credits.length ? credits : [sanitizeAttributionHtml(SATELLITE_CREDIT)]);
   }
 }

@@ -358,3 +358,38 @@ it('resolves seasonal modes, caps seasonal maxzoom for z15+ overzoom, sanitizes 
     globalThis.fetch = origFetch;
   }
 });
+
+it('returns a shared promise while satellite metadata is pending and null when cached or inapplicable', async () => {
+  const origFetch = globalThis.fetch;
+  let resolveFetch!: (res: Response) => void;
+  const fetchMock = vi.fn(() => new Promise<Response>(resolve => { resolveFetch = resolve; }));
+  globalThis.fetch = fetchMock as unknown as typeof fetch;
+  try {
+    // Custom template without /v1/satellite/ has no metadata endpoint -> null, 0 fetches.
+    expect(ensureSatelliteMeta(undefined, 'https://custom-meta.example/tiles/{z}/{x}/{y}.jpg')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Two concurrent cold callers share one metadata fetch and receive the same Promise.
+    const coldTiles = 'https://meta-dedup.example/v1/satellite/{mode}/{z}/{x}/{y}';
+    const cb1 = vi.fn();
+    const cb2 = vi.fn();
+    const p1 = ensureSatelliteMeta(cb1, coldTiles);
+    const p2 = ensureSatelliteMeta(cb2, coldTiles);
+    expect(p1).toBeInstanceOf(Promise);
+    expect(p2).toBe(p1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    resolveFetch(new Response(JSON.stringify({ maxZoom: 19, seasonalMaxZoom: 14, tileSize: 256, seasons: true, attribution: 'Base', sources: [] }), { status: 200 }));
+    await p1;
+    expect(cb1).toHaveBeenCalledTimes(1);
+    expect(cb2).toHaveBeenCalledTimes(1);
+
+    // Warm read returns null, makes 0 new fetches, and never invokes callback synchronously.
+    const cbWarm = vi.fn();
+    expect(ensureSatelliteMeta(cbWarm, coldTiles)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(cbWarm).not.toHaveBeenCalled();
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

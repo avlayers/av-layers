@@ -24,6 +24,7 @@ import { createStartup } from '../../app/startup';
 import { App } from '../../shell/app';
 import { createPreviewStore } from '../../stores/app-store';
 import { GlidePanel } from '../glide/glide-panel';
+import { ensureSatelliteMeta } from '../map/basemap';
 import { SiteCatalog, tileKey } from '../sites/site-catalog';
 import {
   buildSnowglobeFrameData,
@@ -2729,5 +2730,221 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     expect(window.location.search).toBe('?lat=45.85&lon=6.22&z=12');
     deferredFlush!();
     expect(window.location.search).toContain('3d=1');
+  });
+
+  it('skips the 450 ms wait when satellite metadata is cached or inapplicable, deduplicates cold fetches, bounds stalls, refreshes late credits, and respects abort/retry/offline/Save-Data/seasonal zoom', async () => {
+    const terrain = makeSyntheticTerrain({ lat: 47.503, lon: -121.983 }, 880, 120);
+    const seasonalFixture = (seasonalMaxZoom = 14) => ({
+      maxZoom: 19,
+      seasonalMaxZoom,
+      tileSize: 256,
+      seasons: true,
+      attribution: 'Global Base',
+      sources: [
+        { attribution: 'Copernicus Sentinel', minZoom: 9, maxZoom: seasonalMaxZoom, seasons: ['q1', 'q2', 'q3', 'q4'] },
+        { attribution: 'Global Base', minZoom: 0, maxZoom: 19 }
+      ]
+    });
+    const fakeCtx = () => ({
+      drawImage: vi.fn(),
+      globalCompositeOperation: 'source-over',
+      createRadialGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
+      fillStyle: '',
+      fillRect: vi.fn()
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((contextId: string) => (
+      contextId === '2d' ? fakeCtx() : null
+    ) as never);
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ close: vi.fn() })));
+    vi.stubGlobal('navigator', { connection: { type: 'wifi', effectiveType: '4g', saveData: false } });
+
+    const flushMicrotasks = async () => {
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+    };
+    const tileResponse = () => new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+    const metaResponse = (payload: object) => new Response(JSON.stringify(payload), { status: 200 });
+
+    // 1. Warm cache hit: after microtasks and ZERO clock advance, starts first tile with ZERO new metadata fetches.
+    const warmTiles = 'https://sg-warm.example/v1/satellite/{mode}/{z}/{x}/{y}';
+    const warmUrls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      warmUrls.push(url);
+      if (url.endsWith('/v1/satellite/meta')) return metaResponse(seasonalFixture(14));
+      return tileResponse();
+    });
+    await ensureSatelliteMeta(undefined, warmTiles);
+    expect(warmUrls).toEqual(['https://sg-warm.example/v1/satellite/meta']);
+    warmUrls.length = 0;
+
+    vi.useFakeTimers();
+    try {
+      const warmUpdates: Array<readonly string[]> = [];
+      const warmAc = new AbortController();
+      const warmDone = snowglobeTiles.loadSnowglobeSatellite(
+        terrain, 'q1', '2026-01-20T12:00:00Z', false, warmAc.signal,
+        (_canvas, credits) => { warmUpdates.push(credits); },
+        warmTiles
+      );
+      await flushMicrotasks();
+      expect(warmUrls.filter(u => u.endsWith('/v1/satellite/meta'))).toHaveLength(0);
+      expect(warmUrls.some(u => u.startsWith('https://sg-warm.example/v1/satellite/q1/'))).toBe(true);
+      await warmDone;
+      expect(warmUpdates.at(-1)).toEqual(['Copernicus Sentinel', 'Global Base']);
+
+      // 2. Custom template with no metadata endpoint: 0 ms wait and 0 metadata fetches.
+      const customTiles = 'https://custom-imagery.example/tiles/{z}/{x}/{y}.jpg';
+      const customUrls: string[] = [];
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        customUrls.push(url);
+        return tileResponse();
+      });
+      const customUpdates: Array<readonly string[]> = [];
+      const customDone = snowglobeTiles.loadSnowglobeSatellite(
+        terrain, 'q1', '2026-01-20T12:00:00Z', true, new AbortController().signal,
+        (_canvas, credits) => { customUpdates.push(credits); },
+        customTiles
+      );
+      await flushMicrotasks();
+      expect(customUrls.some(u => u.includes('/meta'))).toBe(false);
+      expect(customUrls.some(u => u.startsWith('https://custom-imagery.example/tiles/'))).toBe(true);
+      await customDone;
+      expect(customUpdates).toHaveLength(1);
+
+      // 3. Two cold consumers share ONE metadata fetch; quick response releases both promptly before 450 ms.
+      const coldTiles = 'https://sg-cold-shared.example/v1/satellite/{mode}/{z}/{x}/{y}';
+      const coldUrls: string[] = [];
+      let resolveColdMeta!: (res: Response) => void;
+      vi.spyOn(globalThis, 'fetch').mockImplementation(input => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        coldUrls.push(url);
+        if (url.endsWith('/v1/satellite/meta')) return new Promise<Response>(resolve => { resolveColdMeta = resolve; });
+        return Promise.resolve(tileResponse());
+      });
+      const coldDone1 = snowglobeTiles.loadSnowglobeSatellite(terrain, 'q1', '2026-01-20T12:00:00Z', true, new AbortController().signal, vi.fn(), coldTiles);
+      const coldDone2 = snowglobeTiles.loadSnowglobeSatellite(terrain, 'q1', '2026-01-20T12:00:00Z', true, new AbortController().signal, vi.fn(), coldTiles);
+      await flushMicrotasks();
+      expect(coldUrls.filter(u => u.endsWith('/v1/satellite/meta'))).toHaveLength(1);
+      expect(coldUrls.filter(u => !u.endsWith('/v1/satellite/meta'))).toHaveLength(0);
+
+      await vi.advanceTimersByTimeAsync(40);
+      resolveColdMeta(metaResponse(seasonalFixture(14)));
+      await Promise.all([coldDone1, coldDone2]);
+      expect(coldUrls.filter(u => u.endsWith('/v1/satellite/meta'))).toHaveLength(1);
+      expect(coldUrls.filter(u => u.startsWith('https://sg-cold-shared.example/v1/satellite/q1/')).length).toBeGreaterThan(0);
+      expect(vi.getTimerCount()).toBe(0);
+
+      // 4. Stalled metadata cannot delay first tile past 450 ms; late metadata refreshes visible credits.
+      const stallTiles = 'https://sg-stall.example/v1/satellite/{mode}/{z}/{x}/{y}';
+      const stallUrls: string[] = [];
+      let resolveStallMeta!: (res: Response) => void;
+      vi.spyOn(globalThis, 'fetch').mockImplementation(input => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        stallUrls.push(url);
+        if (url.endsWith('/v1/satellite/meta')) return new Promise<Response>(resolve => { resolveStallMeta = resolve; });
+        return Promise.resolve(tileResponse());
+      });
+      const stallCredits: Array<readonly string[]> = [];
+      const stallAc = new AbortController();
+      const stallDone = snowglobeTiles.loadSnowglobeSatellite(
+        terrain, 'q1', '2026-01-20T12:00:00Z', true, stallAc.signal,
+        (_canvas, credits) => { stallCredits.push(credits); },
+        stallTiles
+      );
+      await vi.advanceTimersByTimeAsync(449);
+      expect(stallUrls.filter(u => !u.endsWith('/v1/satellite/meta'))).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1);
+      await stallDone;
+      expect(stallUrls.filter(u => u.startsWith('https://sg-stall.example/v1/satellite/q1/')).length).toBeGreaterThan(0);
+      expect(stallCredits).toEqual([['Satellite imagery']]);
+
+      resolveStallMeta(metaResponse(seasonalFixture(14)));
+      await flushMicrotasks();
+      expect(stallCredits).toEqual([['Satellite imagery'], ['Copernicus Sentinel', 'Global Base']]);
+
+      // 5. Abort before resolution produces zero tile fetches, zero canvas updates, and releases timer/abort listener.
+      const abortTiles = 'https://sg-abort.example/v1/satellite/{mode}/{z}/{x}/{y}';
+      const abortUrls: string[] = [];
+      let resolveAbortMeta!: (res: Response) => void;
+      vi.spyOn(globalThis, 'fetch').mockImplementation(input => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        abortUrls.push(url);
+        if (url.endsWith('/v1/satellite/meta')) return new Promise<Response>(resolve => { resolveAbortMeta = resolve; });
+        return Promise.resolve(tileResponse());
+      });
+      const abortAc = new AbortController();
+      const removeListenerSpy = vi.spyOn(abortAc.signal, 'removeEventListener');
+      const abortOnUpdate = vi.fn();
+      const abortDone = snowglobeTiles.loadSnowglobeSatellite(
+        terrain, 'q1', '2026-01-20T12:00:00Z', true, abortAc.signal, abortOnUpdate, abortTiles
+      );
+      await vi.advanceTimersByTimeAsync(100);
+      abortAc.abort();
+      await abortDone;
+      expect(vi.getTimerCount()).toBe(0);
+      expect(removeListenerSpy).toHaveBeenCalledWith('abort', expect.any(Function));
+      await vi.advanceTimersByTimeAsync(500);
+      resolveAbortMeta(metaResponse(seasonalFixture(14)));
+      await flushMicrotasks();
+      expect(abortUrls.filter(u => !u.endsWith('/v1/satellite/meta'))).toHaveLength(0);
+      expect(abortOnUpdate).not.toHaveBeenCalled();
+
+      // 6. Retry after metadata failure: 503 settles promptly without waiting 450 ms, next call retries and succeeds.
+      const retryTiles = 'https://sg-retry.example/v1/satellite/{mode}/{z}/{x}/{y}';
+      let retryMetaAttempts = 0;
+      const retryUrls: string[] = [];
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        retryUrls.push(url);
+        if (url.endsWith('/v1/satellite/meta')) {
+          retryMetaAttempts++;
+          if (retryMetaAttempts === 1) return new Response('unavailable', { status: 503 });
+          return metaResponse(seasonalFixture(11));
+        }
+        return tileResponse();
+      });
+      const retryCredits1: Array<readonly string[]> = [];
+      const retryDone1 = snowglobeTiles.loadSnowglobeSatellite(
+        terrain, 'q1', '2026-01-20T12:00:00Z', true, new AbortController().signal,
+        (_canvas, credits) => { retryCredits1.push(credits); },
+        retryTiles
+      );
+      await flushMicrotasks();
+      await retryDone1;
+      expect(retryMetaAttempts).toBe(1);
+      expect(retryCredits1).toEqual([['Satellite imagery']]);
+      expect(vi.getTimerCount()).toBe(0);
+
+      // Second call retries metadata, succeeds with seasonalMaxZoom=11, and caps desktop Wi-Fi zoom at z11 (<= 16 tiles/pass).
+      retryUrls.length = 0;
+      const retryCredits2: Array<readonly string[]> = [];
+      await snowglobeTiles.loadSnowglobeSatellite(
+        terrain, 'q1', '2026-01-20T12:00:00Z', false, new AbortController().signal,
+        (_canvas, credits) => { retryCredits2.push(credits); },
+        retryTiles
+      );
+      expect(retryMetaAttempts).toBe(2);
+      const seasonalTileUrls = retryUrls.filter(u => !u.endsWith('/v1/satellite/meta'));
+      expect(seasonalTileUrls.length).toBeGreaterThan(0);
+      expect(seasonalTileUrls.length).toBeLessThanOrEqual(16);
+      expect(seasonalTileUrls.every(u => /\/v1\/satellite\/q1\/11\//.test(u))).toBe(true);
+      expect(retryCredits2).toEqual([['Copernicus Sentinel', 'Global Base']]);
+
+      // 7. Offline and Save-Data skip all metadata and tile requests.
+      const gatedTiles = 'https://sg-gated.example/v1/satellite/{mode}/{z}/{x}/{y}';
+      const gatedFetch = vi.spyOn(globalThis, 'fetch');
+      gatedFetch.mockClear();
+      const gatedUpdate = vi.fn();
+      window.dispatchEvent(new Event('offline'));
+      await snowglobeTiles.loadSnowglobeSatellite(terrain, 'q1', '2026-01-20T12:00:00Z', false, new AbortController().signal, gatedUpdate, gatedTiles);
+      window.dispatchEvent(new Event('online'));
+      vi.stubGlobal('navigator', { connection: { type: 'wifi', effectiveType: '4g', saveData: true } });
+      await snowglobeTiles.loadSnowglobeSatellite(terrain, 'q1', '2026-01-20T12:00:00Z', false, new AbortController().signal, gatedUpdate, gatedTiles);
+      expect(gatedFetch).not.toHaveBeenCalled();
+      expect(gatedUpdate).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
