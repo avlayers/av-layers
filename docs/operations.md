@@ -236,9 +236,11 @@ as the [series job](#series-copy), removing top-level `index.bin` before
 payload parts and deleting nothing if the pointer disappears between reads. To
 recover a missing or retired copy for any retained build, republish it by
 re-dispatching `forecast-series.yml` with `-f build-id=BUILD_ID`. The
-maintenance total includes unfinished parts without distinguishing them from
-indexed copies. After retiring a model, remove its prefix with the other
-optional files.
+[storage report](../apps/batch/src/storage-report.ts) classifies both `series`
+and `route-weather` copies by kept build, top-level index presence, and
+projected stable-pointer removal, reporting unreferenced copies when the
+sampled pointer is missing. After retiring a model, remove its prefix with the
+other optional files.
 
 The API uses `AV_ROUTE_WEATHER=*` for all models. Set a comma-separated
 list for a partial rollout or clear it to restore the hourly and frame
@@ -354,10 +356,11 @@ gh workflow run maintenance.yml --ref main -f environment=staging -f model=gfs \
   -f action=cleanup
 ```
 
-- **Storage report**: measures retained/unreferenced builds by part, series
-  copies, launch files and history, XC files and compact route inputs
-  (`report-<env>-<model>` lock). [Cost allocation](research/costs.md) tests
-  a way to split monthly spend on synthetic bills; real costs are open in
+- **Storage report**: measures retained/unreferenced builds by part, kept and
+  removable series and compact route weather copies under the sampled stable
+  pointer (top-level index presence cannot prove integrity), launch files and
+  history, and XC files (`report-<env>-<model>` lock). [Cost allocation](research/costs.md)
+  tests a way to split monthly spend on synthetic bills; real costs are open in
   [#1032](https://github.com/avlayers/av-layers/issues/1032).
 
 ```sh
