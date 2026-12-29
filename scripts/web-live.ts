@@ -1,5 +1,5 @@
 /**
- * `pnpm live:web [--url <site>] [--place <name>]…`: opens v2 with the forecasts of the API that the site was built for, and lists what has no
+ * `pnpm live:web [--url <site>] [--place <name>]… [--shard i/n]`: opens v2 with the forecasts of the API that the site was built for, and lists what has no
  * data: launches on the map on seven days, the weeks of the list, and the pages of a launch. Fails for a map without launches, for a launch
  * without a verdict, and for a week or a page without data. One place for each model.
  */
@@ -201,13 +201,21 @@ async function look(browser: Browser, { address, name, today }: Visit, screen: k
 }
 
 const { values: options } = parseArgs({
-  options: { url: { type: 'string' }, place: { type: 'string', multiple: true, default: Object.keys(PLACES) } }
+  options: {
+    url: { type: 'string' },
+    place: { type: 'string', multiple: true, default: Object.keys(PLACES) },
+    shard: { type: 'string', default: '1/1' }
+  }
 });
 for (const name of options.place) if (!Object.hasOwn(PLACES, name)) throw new Error(`Unknown place: ${name}`);
+const [part, total] = options.shard.split('/').map(Number);
+if (!part || !total || part > total || total > options.place.length || !/^[1-9]\d*\/[1-9]\d*$/.test(options.shard))
+  throw new Error(`Invalid place shard: ${options.shard}`);
+const places = options.place.filter((_, index) => index % total === part - 1);
 const { url, close } = await openSite(options.url);
 const browser = await openBrowser(SOFTWARE_3D);
 try {
-  for (const name of options.place) {
+  for (const name of places) {
     const place = PLACES[name]!;
     for (const screen of ['desktop', 'phone'] as const)
       await look(browser, { address: url + linkTo(place), name, today: todayAt(place.lon) }, screen);
