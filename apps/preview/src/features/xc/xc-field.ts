@@ -106,7 +106,8 @@ export function installXcField(options: XcFieldOptions): () => void {
   let buildId = '', overview: PreparedTile | null = null, revision = 0, session = 0;
   let targets: number[] = [];
   const detailSet = new Set<number>(), details = new Map<number, PreparedTile>();
-  const inflight = new Set<number>(), failed = new Set<number>(), capped = new Set<number>();
+  const inflight = new Set<number>(), failed = new Set<number>();
+  let detailLimit = MAX_CACHED_DETAIL_TILES;
   let controller: AbortController | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   /** One lease per admitted tile, including concurrent decodes. Address -1 is the overview. */
@@ -128,7 +129,7 @@ export function installXcField(options: XcFieldOptions): () => void {
   const clearLayer = (dropTiles = false) => {
     stopRetry();
     controller?.abort(); controller = null;
-    inflight.clear(); details.clear(); failed.clear(); capped.clear(); targets = [];
+    inflight.clear(); details.clear(); failed.clear(); targets = []; detailLimit = MAX_CACHED_DETAIL_TILES;
     if (dropTiles || budget || !active.peek()) {
       session++; buildId = ''; overview = null; detailSet.clear(); revision = 0;
     } else if (buildId) {
@@ -290,17 +291,28 @@ export function installXcField(options: XcFieldOptions): () => void {
     leases.get(addr)?.release();
     leases.delete(addr);
   };
-  const dropOldest = () => {
-    const oldest = [...details.keys()].find(addr => !targets.includes(addr)) ?? details.keys().next().value!;
-    if (targets.includes(oldest)) capped.add(oldest);
-    details.delete(oldest);
-    release(oldest);
+  // Use the same center-first ordering for admission and eviction, including the render padding.
+  const rank = (addr: number) => {
+    const index = targets.indexOf(addr);
+    return index < 0 ? MAX_CACHED_DETAIL_TILES : index;
+  };
+  const evictAfter = (index: number) => {
+    let victim: number | undefined;
+    for (const addr of details.keys()) {
+      const position = rank(addr);
+      if (position > index) { victim = addr; index = position; }
+    }
+    if (victim === undefined) return false;
+    detailLimit = Math.min(detailLimit, index);
+    details.delete(victim);
+    release(victim);
     revision++;
+    return true;
   };
   const reserve = (addr: number, bytes: number) => {
-    const target = targets.includes(addr);
+    const index = rank(addr);
     // Late offscreen responses may warm free slots, but never displace visible detail.
-    if (!target && details.size === MAX_CACHED_DETAIL_TILES) return false;
+    if (index === MAX_CACHED_DETAIL_TILES && details.size === MAX_CACHED_DETAIL_TILES) return false;
     if (!budget) return true;
     const priority = addr === -1 ? 'foreground' : 'background';
     let lease = budget.reserve('xc-tiles', bytes, priority);
@@ -308,13 +320,10 @@ export function installXcField(options: XcFieldOptions): () => void {
       relieve(bytes);
       lease = budget.reserve('xc-tiles', bytes, priority);
     }
-    while (!lease && target && details.size) {
-      dropOldest();
-      lease = budget.reserve('xc-tiles', bytes, priority);
-    }
+    while (!lease && evictAfter(index)) lease = budget.reserve('xc-tiles', bytes, priority);
     if (lease) leases.set(addr, lease);
     // Capacity can return before the decoder finishes cancelling the refused stream.
-    else if (target) capped.add(addr);
+    else detailLimit = Math.min(detailLimit, index);
     return !!lease;
   };
 
@@ -335,15 +344,15 @@ export function installXcField(options: XcFieldOptions): () => void {
     const targetAddrs = candidates.sort((a, b) => a[1] - b[1] || a[0] - b[0]).slice(0, MAX_CACHED_DETAIL_TILES).map(c => c[0]);
     if (targetAddrs.length !== targets.length || targetAddrs.some((addr, i) => addr !== targets[i])) {
       targets = targetAddrs;
-      capped.clear();
+      detailLimit = MAX_CACHED_DETAIL_TILES;
     }
 
     let activeDetails = inflight.size - (inflight.has(-1) ? 1 : 0);
-    for (const addr of targetAddrs) {
+    for (const [index, addr] of targetAddrs.entries()) {
+      if (index >= detailLimit) break;
       const kept = details.get(addr);
       if (kept) { details.delete(addr); details.set(addr, kept); continue; }
-      if (inflight.has(addr) || failed.has(addr) || capped.has(addr)) continue;
-      if (capped.size > 0) break;
+      if (inflight.has(addr) || failed.has(addr)) continue;
       if (activeDetails >= MAX_CONCURRENT_DETAIL_FETCHES) break;
       inflight.add(addr);
       activeDetails++;
@@ -353,9 +362,9 @@ export function installXcField(options: XcFieldOptions): () => void {
         inflight.delete(addr);
         failed.delete(addr);
         details.set(addr, prepareXcTile(tile, build));
-        if (details.size > MAX_CACHED_DETAIL_TILES) dropOldest();
-        // A tile that finished offscreen can now be evicted to fit the visible detail.
-        if (!targets.includes(addr)) capped.clear();
+        if (details.size > MAX_CACHED_DETAIL_TILES) evictAfter(-1);
+        // A lower-priority decode can now make room for an earlier refusal.
+        if (rank(addr) > detailLimit) detailLimit = MAX_CACHED_DETAIL_TILES;
         revision++;
         paintCurrent();
         requestVisibleDetails(build, gen, signal);
@@ -365,7 +374,7 @@ export function installXcField(options: XcFieldOptions): () => void {
         if (!(error instanceof XcTileCapacityError)) {
           failed.add(addr);
           // A sibling may have been refused while we held this reservation.
-          if (leases.has(addr)) capped.clear();
+          if (leases.has(addr)) detailLimit = MAX_CACHED_DETAIL_TILES;
         }
         release(addr);
         paintCurrent();
@@ -441,7 +450,7 @@ export function installXcField(options: XcFieldOptions): () => void {
     effect(() => {
       const on = online.value;
       if (on && !wasOnline && active.peek()) {
-        failed.clear(); capped.clear();
+        failed.clear(); detailLimit = MAX_CACHED_DETAIL_TILES;
         untracked(syncView);
       }
       wasOnline = on;

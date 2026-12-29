@@ -1098,7 +1098,8 @@ describe('XC reach Field & status formatting', () => {
     }
   });
 
-  it.each(['pressure', 'warm', 'impossible', 'late refusal', 'zoom out', 'late fetch'])('settles visible XC detail after an in-flight pan (%s)', async mode => {
+  it.each(['pressure', 'warm', 'impossible', 'late refusal', 'zoom out', 'late fetch', 'padding pending', 'padding late'])('settles visible XC detail after an in-flight pan (%s)', async mode => {
+    const lateFetch = mode === 'late fetch' || mode === 'padding late';
     const build = makeBuild('20261227T060000Z-00000000-0000-0000-0000-0000000000f1');
     const tile = (x: number, km: number): XcTile => ({
       model: 'gfs', buildId: build.manifest.buildId,
@@ -1126,9 +1127,9 @@ describe('XC reach Field & status formatting', () => {
     const requests = vi.spyOn(xcClient, 'fetchXcTile').mockImplementation(async (...args) => {
       try {
         const holdWest = args[2].x === west.x;
-        if (holdWest && mode === 'late fetch') { westPending.resolve(); await resume.promise; }
+        if (holdWest && lateFetch) { westPending.resolve(); await resume.promise; }
         const decoded = await fetchXcTile(...args);
-        if (holdWest && mode !== 'late fetch') { westPending.resolve(); await resume.promise; }
+        if (holdWest && !lateFetch) { westPending.resolve(); await resume.promise; }
         return decoded;
       } catch (error) {
         if (mode === 'late refusal') { refused.resolve(); await releaseRefusal.promise; }
@@ -1136,8 +1137,10 @@ describe('XC reach Field & status formatting', () => {
       }
     });
     let lon = 5, zoom = 8, settle!: () => void, display: XcDisplay | null = null;
+    // At 16°E, a 9° view includes the western tile only in its render padding.
+    const radius = mode.startsWith('padding') ? 4.5 : 1;
     const map = {
-      getBounds: () => ({ getWest: () => lon - 1, getEast: () => lon + 1, getSouth: () => 44, getNorth: () => 46 }),
+      getBounds: () => ({ getWest: () => lon - radius, getEast: () => lon + radius, getSouth: () => 44, getNorth: () => 46 }),
       getZoom: () => zoom, getStyle: () => ({ layers: [] }),
       getSource: () => ({ updateImage: vi.fn() }), getLayer: () => ({}), setPaintProperty: vi.fn(),
       on: (ev: string, fn: () => void) => { if (ev === 'moveend') settle = fn; }, off: vi.fn()
@@ -1152,17 +1155,17 @@ describe('XC reach Field & status formatting', () => {
     try {
       await westPending.promise;
       settle();
-      expect(budget.used).toBe(xcTileBytes(overview) + (mode === 'late fetch' ? 0 : xcTileBytes(west)));
+      expect(budget.used).toBe(xcTileBytes(overview) + (lateFetch ? 0 : xcTileBytes(west)));
       lon = 16;
       settle();
-      const firstEast = requests.mock.results[2]!.value, fits = mode === 'warm' || mode === 'late fetch';
+      const firstEast = requests.mock.results[2]!.value, fits = mode === 'warm' || lateFetch;
       if (mode === 'late refusal') await refused.promise;
       else if (fits) await expect(firstEast).resolves.toMatchObject({ x: east.x });
       else await expect(firstEast).rejects.toBeInstanceOf(xcClient.XcTileCapacityError);
       if (mode === 'zoom out') { zoom = 4; settle(); }
       resume.resolve();
       const heldWest = requests.mock.results[1]!.value;
-      if (mode === 'late fetch') await expect(heldWest).rejects.toBeInstanceOf(xcClient.XcTileCapacityError);
+      if (lateFetch) await expect(heldWest).rejects.toBeInstanceOf(xcClient.XcTileCapacityError);
       else await heldWest;
       releaseRefusal.resolve();
       if (mode === 'zoom out') { zoom = 8; settle(); }
