@@ -5,7 +5,7 @@ import { assessHour, checkedHour, launchTileHours, pointCardValues, profileWindA
 import { LAYER_IDS, layerSurface, type LayerId, type ManifestV5 } from '@av/contracts';
 import { historyKeys } from '@av/contracts/history';
 import { encodeXcFile, XC_POLARS, xcFileKey } from '@av/contracts/xc-file';
-import { decodeLaunchTile, encodeLaunchFile, LAUNCH_LAYERS, launchFileKey, launchTileAt } from '@av/contracts/launch-file';
+import { decodeLaunchTile, encodeLaunchFile, LAUNCH_FILE_WIND_AGL_M, LAUNCH_LAYERS, launchFileKey, launchTileAt } from '@av/contracts/launch-file';
 import { createPointSeriesLoader } from '../../../packages/client/src/client-point';
 import { attachNativeProfiles, createV5Fixture, NOW } from './v5-fixture';
 import { fetchApi, limiter, workerEnv } from './api-env';
@@ -99,7 +99,7 @@ async function compare(f: Fixture, lists: readonly (readonly ['pge' | 'osm', rea
     const stored = launchTileHours(tile, index!, pinned);
     expect(stored).toHaveLength(frames.length);
     for (const [i, point] of frames.entries()) {
-      const { frame, aloft } = stored[i]!, wind = profileWindAtAgl(point.profile, 750);
+      const { frame, aloft } = stored[i]!, wind = profileWindAtAgl(point.profile, LAUNCH_FILE_WIND_AGL_M);
       const kept = Object.fromEntries(Object.entries(point.layers).filter(([layer]) => (LAUNCH_LAYERS as readonly string[]).includes(layer)));
       expect(Object.keys(kept).length).toBeGreaterThan(10);
       expect(frame).toEqual({ id: point.id, validTime: point.validTime, intervalStart: point.intervalStart, intervalEnd: point.intervalEnd, layers: rounded(kept) });

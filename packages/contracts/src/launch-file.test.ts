@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { deflateRawSync } from 'node:zlib';
 import { expect, it } from 'vitest';
-import { LAUNCH_HEAD_BYTES, LAUNCH_READ, decodeLaunchTile, encodeLaunchFile, encodeLaunchTile, launchTileAt, parseLaunchFile, type LaunchTile } from './launch-file.js';
+import { LAUNCH_FILE_WIND_AGL_M, LAUNCH_HEAD_BYTES, LAUNCH_READ, decodeLaunchTile, encodeLaunchFile, encodeLaunchTile, launchTileAt, parseLaunchFile, type LaunchTile } from './launch-file.js';
 
 const header = { model: 'gfs', buildId: 'build', sites: 'a1', frames: ['f0', 'f1'] };
 const tile: LaunchTile = { ...header, layers: ['wind-10m-u', 'star-rating'], pge: 1, osm: 1,
@@ -48,6 +48,7 @@ it('uses the first matching launch in an unordered directory and checks every ro
 
 it('keeps the stored layout', () => {
   // Retained files and deployed readers hold these bytes: a change here is a new version.
+  expect(LAUNCH_FILE_WIND_AGL_M).toBe(750);
   const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
   expect(digest(encodeLaunchTile(tile))).toBe('61d287c0bf48a1fb0b74d9c0f4cc1530a08c7874424101725517653068003570');
   expect(digest(encodeLaunchFile(header, [stored(133, Uint8Array.of(1, 2)), stored(134, Uint8Array.of(3))]))).toBe('f177bc83b4e33c986bf44eb0d401f1341233c3318feb4539c6d12ad8f25714b7');
