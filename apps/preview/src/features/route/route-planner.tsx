@@ -87,7 +87,7 @@ const sitePoint = (s: { readonly lat: number; readonly lon: number; readonly nam
 const parseSchedule = (pts: readonly Turnpoint[], b: RouteBriefing, fallbackRun: string | null) => {
   const legs = b.routeSpeedMode === 'ground' && b.routeLegSpeeds?.length === pts.length - 1 ? b.routeLegSpeeds.map(v => Math.max(0.5, v / 3.6)) : null;
   const dwell = b.routeSpeedMode === 'ground' && (b.routeLaunchDwellS ?? 0) > 0 ? Math.round(b.routeLaunchDwellS!) : 0;
-  return legs || dwell ? { legs, dwell, buildId: b.routeScheduleBuildId ?? b.run ?? fallbackRun } : null;
+  return legs || dwell ? { legs, dwell, buildId: b.routeScheduleBuildId ?? (b.run !== undefined ? b.run : fallbackRun) } : null;
 };
 
 /** Opens the planner on `points` (at least two), drawing the route on the map and its strip into `host.root`. */
@@ -343,8 +343,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       }
       points.value = nextPts;
       pick.value = { mode: route.mode, source: saved.key, applied: queryKey.peek() };
+      raiseFromPeek();
     });
-    raiseFromPeek();
     fitRoute(host.map, nextPts);
     host.changed(true);
   }

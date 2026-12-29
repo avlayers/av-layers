@@ -51,7 +51,7 @@ function XcSuggestBar({ estimate, suggesting, activeMode, units, onPick, onRefre
   return (
     <div class="route-suggest-bar" aria-busy={suggesting ? 'true' : undefined}>
       {emptyReason ? (
-        <div class="route-sens-pill route-suggest-empty" role="status" data-tone={isHazard ? 'warn' : 'muted'}>
+        <div class="route-sens-pill route-suggest-empty" role="status" data-tone={isHazard ? 'hazard' : 'muted'}>
           {isHazard ? <Glyph id="warn" width={14} height={14} /> : null}
           <span>{emptyReason}</span>
         </div>

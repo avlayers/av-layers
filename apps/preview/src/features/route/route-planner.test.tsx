@@ -2167,8 +2167,22 @@ describe('XC route suggestions', () => {
       store.writer.intent({ requestedTime: '2026-03-30T18:00:00.000Z' });
       expect(session.briefing()).toEqual({ routeAt: '2026-03-30T18:00:00.000Z', routeSpeed: 26, routeSpeedMode: 'ground' });
 
-      // URL-restored leg speeds without a matching run/buildId do not silently bind to an unrelated build.
+      // URL-restored leg speeds without a matching run/buildId do not silently bind to an unrelated build,
+      // even when an explicit `run: null` arrives before `requestedRun` is cleared on history navigation.
       const enc = encodeRoute([A, TP1, A]);
+      session.restore(null, false);
+      store.writer.intent({ requestedRun: initial.manifest.buildId });
+      session.restore(enc, false, {
+        run: null,
+        routeAt: '2026-03-30T10:00:00.000Z',
+        routeSpeed: 26,
+        routeSpeedMode: 'ground',
+        routeLegSpeeds: [45, 18],
+        routeLaunchDwellS: 1800
+      });
+      expect(session.briefing()).toEqual({ routeAt: '2026-03-30T10:00:00.000Z', routeSpeed: 26, routeSpeedMode: 'air' });
+
+      store.writer.intent({ requestedRun: null });
       session.restore(null, false);
       session.restore(enc, false, {
         routeAt: '2026-03-30T10:00:00.000Z',
@@ -2199,8 +2213,43 @@ describe('XC route suggestions', () => {
     }
   });
 
+  it('batches applySuggested, Undo, and restoreBriefing to at most one profile recompute and zero extra suggestion fetches', async () => {
+    const { session, planner, build, button, settled, request } = suggestionSession();
+    const readSpy = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_, samples) => samples.map(() => null));
+    try {
+      await settled(111);
+      const fetchesAfterSettled = request.mock.calls.length;
+      readSpy.mockClear();
+
+      button('.route-suggest-pill[data-mode=open]').click();
+      await waitFor(() => expect(readSpy).toHaveBeenCalledTimes(1));
+      expect(request).toHaveBeenCalledTimes(fetchesAfterSettled);
+
+      await waitFor(() => expect(button('[aria-label="Undo"]').disabled).toBe(false));
+      readSpy.mockClear();
+      button('[aria-label="Undo"]').click();
+      await waitFor(() => expect(readSpy).toHaveBeenCalledTimes(1));
+      expect(request).toHaveBeenCalledTimes(fetchesAfterSettled);
+
+      readSpy.mockClear();
+      planner.restoreBriefing({
+        run: build.manifest.buildId,
+        routeAt: '2026-03-30T15:00:00.000Z',
+        routeSpeed: 31,
+        routeSpeedMode: 'ground',
+        routeLegSpeeds: [31],
+        routeLaunchDwellS: 900
+      });
+      await waitFor(() => expect(readSpy).toHaveBeenCalledTimes(1));
+      expect(request).toHaveBeenCalledTimes(fetchesAfterSettled);
+    } finally {
+      readSpy.mockRestore();
+      session.restore(null, false);
+    }
+  });
+
   it.each([
-    ['hazard', 'Hazard at start', 'warn'],
+    ['hazard', 'Hazard at start', 'hazard'],
     ['no-lift', 'No lift', 'muted'],
     ['outside-domain', 'Outside coverage', 'muted'],
     ['no-daylight', 'Night', 'muted'],
