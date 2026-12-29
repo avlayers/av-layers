@@ -1,6 +1,6 @@
 /** XC reach layer, picker options, legend/status/pointer/launch-marks, and 3D hazard tint stability. */
 import { describe, expect, it, vi } from 'vitest';
-import { blank, preparing, ready, XC_POLARS_LIST, type Field } from '@av/feed';
+import { blank, mapReading, preparing, ready, XC_POLARS_LIST, type Field, type XcEstimate } from '@av/feed';
 import { xy } from '@av/pilot';
 import { msOf } from '../src/core/clock.ts';
 import { S } from '../src/core/state.ts';
@@ -252,5 +252,23 @@ describe('XC reach layer and picker', () => {
     const kBack = tintOver(world, () => {}).key;
     expect(kBack[6]).toBe(k1[6]);
     expect(kBack[7]).toBe(k1[7]);
+  });
+
+  it('renders terse Windy note in XcFinder when windAdvisory is true and omits it when absent (#1597)', async () => {
+    await open('route', 'route-page:xc');
+    const patchWind = (est: XcEstimate) => ({
+      ...est,
+      routes: est.routes.map(r =>
+        r.mode === 'open' ? { ...r, windAdvisory: true } : { ...r, windAdvisory: undefined }
+      )
+    });
+    use(changed({ xcRoutes: (...args) => mapReading(feed.xcRoutes(...args), patchWind) }));
+    await settle();
+    const openRow = find('[data-act="route-xc:open"]');
+    const faiRow = find('[data-act="route-xc:fai"]');
+    expect(openRow.textContent).toContain('Windy');
+    expect(openRow.getAttribute('aria-label')).toContain('Windy');
+    expect(faiRow.textContent).not.toContain('Windy');
+    expect(faiRow.getAttribute('aria-label')).not.toContain('Windy');
   });
 });

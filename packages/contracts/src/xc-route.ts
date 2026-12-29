@@ -71,6 +71,8 @@ export interface SuggestedXcRoute {
   readonly domainClipped: boolean;
   /** Set when the trajectory crosses conditional `danger` airspace within its vertical bounds. */
   readonly dangerAirspace?: boolean;
+  /** Set when the trajectory crosses relaxed wind-only model hazard cells. */
+  readonly windAdvisory?: boolean;
   readonly turnpoints: readonly XcTurnpoint[];
 }
 
@@ -145,6 +147,7 @@ export const routeEstimateResponseSchema: z.ZodMiniType<RouteEstimateResponse> =
     robustLate30m: z.boolean(),
     domainClipped: z.boolean(),
     dangerAirspace: z.optional(z.boolean()),
+    windAdvisory: z.optional(z.boolean()),
     turnpoints: z.array(z.object({
       lat: finiteLat,
       lon: finiteLon,

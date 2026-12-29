@@ -62,12 +62,14 @@ function XcSuggestBar({ estimate, suggesting, activeMode, units, onPick, onRefre
             const found = estimate?.routes.find(r => r.mode === m);
             const dist = found ? `${dispDist(found.distanceKm, imperial)} ${unit}` : suggesting ? '…' : '—';
             const danger = Boolean(found?.dangerAirspace);
-            const tip = `${label}, ${found ? `${dist}${danger ? ', Danger' : ''}` : suggesting ? 'loading' : 'unavailable'}`;
+            const windy = Boolean(found?.windAdvisory);
+            const tip = `${label}, ${found ? `${dist}${danger ? ', Danger' : ''}${windy ? ', Windy' : ''}` : suggesting ? 'loading' : 'unavailable'}`;
             return (
               <button key={m} type="button" class="route-suggest-pill" data-mode={m} disabled={!found}
                 aria-pressed={!!found && activeMode === m} aria-label={tip} title={tip} onClick={() => onPick?.(m)}>
                 <span aria-hidden="true">{icon}</span><span>{dist}</span>
                 {danger ? <span class="route-verdict" data-tone="warn"><Glyph id="warn" width={12} height={12} />Danger</span> : null}
+                {windy ? <span class="route-verdict" data-tone="warn"><Glyph id="wind" width={12} height={12} />Windy</span> : null}
               </button>
             );
           })}

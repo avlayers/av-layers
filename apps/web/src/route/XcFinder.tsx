@@ -158,6 +158,7 @@ define({
 });
 
 const taskNote = (task: XcTask): { readonly icon: IconName; readonly text: string } | null => {
+  if (task.windAdvisory) return { icon: 'wind', text: 'Windy' };
   if (task.domainClipped) return { icon: 'globe', text: 'Model edge' };
   return task.robustLate30m ? null : { icon: 'clock', text: 'Tight window' };
 };

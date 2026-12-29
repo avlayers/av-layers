@@ -3,8 +3,9 @@
  */
 import { bearingDeg, destinationPoint, distanceM, lonNear } from '@av/contracts/geometry';
 import { MAX_SUGGESTED_ROUTE_M, type XcTurnpoint } from '@av/contracts/xc-route';
-import type { SolvedXcFields } from './grid-solver.ts';
+import { isHardHazard, type SolvedXcFields } from './grid-solver.ts';
 import { locateLatticePoint, type LatticeLocation, type XcLattice } from './lattice.ts';
+import { wingFromSpeedKmh, type XcWingPolar } from './polar.ts';
 
 const RAD = Math.PI / 180;
 const round5 = (v: number) => Math.round(v * 1e5) / 1e5;
@@ -32,9 +33,10 @@ const RING_EDGES = [0.14, 0.23, 0.32, 0.41, 0.50, 0.59, 0.68, 0.78, 0.89, 1.0] a
 const SECTORS = 12;
 
 export function buildCandidateGraph(
-  lattice: XcLattice, solved: SolvedXcFields, originTp: XcTurnpoint, origLoc: LatticeLocation, daylightFrames: readonly number[]
+  lattice: XcLattice, solved: SolvedXcFields, originTp: XcTurnpoint, origLoc: LatticeLocation, daylightFrames: readonly number[],
+  polar: XcWingPolar = wingFromSpeedKmh()
 ): CandidateGraph {
-  const { columns: C, rows: R, dxM, dyM, covered, land, hazard, windOnlyHazard, unavailable, climbMps, ceilingM, crestM, groundM, lats, lons, wrapLongitude: wrap, airspace } = lattice;
+  const { columns: C, rows: R, dxM, dyM, covered, land, hazard, unavailable, climbMps, ceilingM, crestM, groundM, lats, lons, wrapLongitude: wrap, airspace } = lattice;
   const cells = C * R;
   const oRow = (origLoc.cell / C) | 0, oCol = origLoc.cell - oRow * C;
   const wrapCol = (c: number) => wrap ? (((c % C) + C) % C) : c;
@@ -71,7 +73,7 @@ export function buildCandidateGraph(
     for (let k = 0; k < daylightFrames.length; k++) {
       const fc = daylightFrames[k]! * cells + cell;
       const ceil = Math.min(ceilingM[fc]!, airMax);
-      if (!(hazard[fc] && !windOnlyHazard?.[fc]) && !unavailable[fc] && climbMps[fc]! > 0.12 && ceil > crestM[cell]! + 150) {
+      if (!isHardHazard(lattice, fc, polar, true) && !unavailable[fc] && climbMps[fc]! > 0.12 && ceil > crestM[cell]! + 150) {
         en += climbMps[fc]! * Math.min(1.4, Math.max(0.4, (ceil - crestM[cell]!) / 800)) * (hazard[fc] ? 0.85 : 1);
       }
     }
@@ -138,9 +140,9 @@ export function buildCandidateGraph(
       if (!covered[adj] || !land[adj]) return false;
       for (let k = 0; k < daylightFrames.length; k++) {
         const off = daylightFrames[k]! * cells, rfc = off + refCell;
-        if (!(hazard[rfc] && !windOnlyHazard?.[rfc]) && !unavailable[rfc] && climbMps[rfc]! > 0.12 && ceilingM[rfc]! > crestM[refCell]! + 150) {
+        if (!isHardHazard(lattice, rfc, polar, true) && !unavailable[rfc] && climbMps[rfc]! > 0.12 && ceilingM[rfc]! > crestM[refCell]! + 150) {
           const afc = off + adj;
-          if ((hazard[afc] && !windOnlyHazard?.[afc]) || unavailable[afc]) return false;
+          if (isHardHazard(lattice, afc, polar, true) || unavailable[afc]) return false;
         }
       }
       return true;

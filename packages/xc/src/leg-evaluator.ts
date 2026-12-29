@@ -12,6 +12,7 @@ import {
   MAX_SUGGESTED_ROUTE_M, XC_MULTIPLIERS, type SuggestedXcRoute, type XcRouteMode
 } from '@av/contracts/xc-route';
 import type { CandidateGraph } from './candidate-graph.ts';
+import { isHardHazard } from './grid-solver.ts';
 import type { XcLattice } from './lattice.ts';
 import { courseGroundSpeedMps, effectiveXcAirspeedMps, type XcWingPolar } from './polar.ts';
 
@@ -71,14 +72,14 @@ export function createChainEvaluator(
   daylightFrames: readonly number[]
 ): ChainEvaluator {
   const {
-    columns: C, rows: R, frames, covered, land, hazard, windOnlyHazard, unavailable, daylight,
+    columns: C, rows: R, frames, covered, land, windOnlyHazard, unavailable, daylight,
     ceilingM, climbMps, crestM, groundM, windU, windV, wrapLongitude, airspace
   } = lattice;
   const cells = C * R, F = frames.length;
   const { vertices, pairDistM, pairUx, pairUy } = graph;
   const V = vertices.length;
   const gridSpec = { width: C, height: R, wrapLongitude };
-  const hardHaz = (fc: number): boolean => Boolean(hazard[fc] && !windOnlyHazard?.[fc]);
+  const hardHaz = (fc: number): boolean => isHardHazard(lattice, fc, polar, true);
   const originTp = vertices[0]!.tp;
   const { lGnd, airMax: oAirMax, minClr, flank, effCrest } = resolveOriginAir(
     lattice, polar, originCell, originTp.lat, originTp.lon, originGroundM
@@ -414,6 +415,7 @@ export function createChainEvaluator(
     const xcMultiplier = XC_MULTIPLIERS[mode];
     const totalSec = Math.max(60, (tMs - departMs) / 1000);
     const hasDanger = climbOut.danger || dangerM > 0;
+    const windShare = Math.min(1, whM / Math.max(1, totalM + 4000));
     const built: SuggestedXcRoute = {
       mode, closed,
       distanceKm: Math.max(1, Math.round(totalM / 1000)),
@@ -432,9 +434,10 @@ export function createChainEvaluator(
       robustLate30m: true,
       domainClipped: clipped,
       ...(hasDanger ? { dangerAirspace: true } : {}),
+      ...(windShare > 0 ? { windAdvisory: true } : {}),
       turnpoints: chain.map(idx => vertices[idx]!.tp)
     };
-    routeWindShares.set(built, Math.min(1, whM / Math.max(1, totalM + 4000)));
+    routeWindShares.set(built, windShare);
     routeDangerShares.set(built, hasDanger ? Math.min(1, (dangerM + (climbOut.danger ? 4000 : 0)) / Math.max(1, totalM + 4000)) : 0);
     return built;
   };

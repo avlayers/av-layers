@@ -11,7 +11,7 @@ import {
   type RouteEstimateResponse, type SuggestedXcRoute, type UnflyableReason, type XcQueryMode, type XcRouteMode
 } from '@av/contracts/xc-route';
 import { buildCandidateGraph } from './candidate-graph.ts';
-import { solveXcOpenGrid, type SolveXcGridOptions, type SolvedXcFields } from './grid-solver.ts';
+import { isHardHazard, solveXcOpenGrid, type SolveXcGridOptions, type SolvedXcFields } from './grid-solver.ts';
 import { locateLatticePoint, type XcLattice } from './lattice.ts';
 import { createChainEvaluator, resolveOriginAir } from './leg-evaluator.ts';
 import { effectiveXcAirspeedMps, resolveXcPolar } from './polar.ts';
@@ -43,7 +43,7 @@ export function suggestXcRoutes(
   const polar = resolveXcPolar(options.polar, options.speedKmh);
   const { columns: C, rows: R, frames, covered, land, hazard, windOnlyHazard, unavailable, daylight, ceilingM, climbMps, windU, windV, wrapLongitude } = lattice;
   const cells = C * R, F = frames.length;
-  const hardHaz = (fc: number): boolean => Boolean(hazard[fc] && !windOnlyHazard?.[fc]);
+  const hardHaz = (fc: number): boolean => isHardHazard(lattice, fc, polar, true);
   const origLoc = locateLatticePoint(lattice, origin.lat, origin.lon);
   const oCell = origLoc.cell;
   const oLat = round5(origin.lat), oLon = round5(normalizeLon(origin.lon));
@@ -146,7 +146,7 @@ export function suggestXcRoutes(
   });
   if (!validStarts.length) return reply(diagnose(elig));
 
-  const hasWh = Boolean(options.solved && !options.solved.allowWindHazard && windOnlyHazard && hazard.some((h, i) => h && windOnlyHazard[i]));
+  const hasWh = Boolean(options.solved && !options.solved.allowWindHazard && windOnlyHazard && hazard.some((h, i) => h && !isHardHazard(lattice, i, polar, true)));
   const solved = options.solved && !hasWh ? options.solved : solveXcOpenGrid(lattice, polar, {
     checkpoint: options.checkpoint, onAllocateBytes: options.onAllocateBytes,
     triangleCell: oCell, triangleCellCrestM: effCrest, triangleCellAirMaxM: oAirMax, allowWindHazard: true
@@ -174,7 +174,7 @@ export function suggestXcRoutes(
 
   const lastDayMs = frames[dayFrames.at(-1)!]!.validMs;
   options.checkpoint?.();
-  const graph = buildCandidateGraph(lattice, solved, originTp, origLoc, dayFrames);
+  const graph = buildCandidateGraph(lattice, solved, originTp, origLoc, dayFrames, polar);
   const { evalChain, windHazardShare, dangerShare } = createChainEvaluator(lattice, polar, graph, oCell, originGnd, dayFrames);
   const { vertices, triVertexLimit, oarVertexLimit, pairDistM } = graph;
   const V = vertices.length;

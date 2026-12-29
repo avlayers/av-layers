@@ -13,7 +13,7 @@ import { buildMapDataXcLattice, solveXcGrid, suggestXcRoutes } from '@av/xc';
 - [lattice.ts](src/lattice.ts): `XcLattice` construction from `map-data` pyramids (`buildMapDataXcLattice`), including each cell's climb, ceiling and hazards.
 - [route-inputs.ts](src/route-inputs.ts): compact cell codec for the archived [route weather](../../docs/operations.md#xc-file).
 - [airspace.ts](src/airspace.ts): OpenAIP tile decoder and ceiling index (`createXcAirspaceIndex`).
-- [grid-solver.ts](src/grid-solver.ts) computes open reach with `solveXcOpenGrid` after applying airspace limits.
+- [grid-solver.ts](src/grid-solver.ts) computes open reach with `solveXcOpenGrid` after applying airspace limits and the shared `1.5×` trim aloft-wind hard-veto ceiling (`isHardHazard`).
 - [triangle-field.ts](src/triangle-field.ts) adds closed triangles to that pass in `solveXcGrid`. Both fields share the prepared lattice.
 - [candidate-graph.ts](src/candidate-graph.ts): radially stratified high-energy land turnpoint extraction and pairwise geodesic tables.
 - [leg-evaluator.ts](src/leg-evaluator.ts): Voronoi-DDA leg and launch-climb trajectory integrator with exact Leg-1 replay caching.

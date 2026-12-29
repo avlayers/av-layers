@@ -128,12 +128,20 @@ describe('live XC route estimates', () => {
     expect(task.legSpeeds?.map(v => Math.round(v * 100) / 100)).toEqual([6, 8, 7]);
     expect(task.turnpoints[0]!.at).toEqual(xy(origin.lat, origin.lon));
     expect(task.turnpoints[3]!.at).toEqual(xy(origin.lat, origin.lon));
+    expect(task.windAdvisory).toBeUndefined();
+    expect('windAdvisory' in task).toBe(false);
 
+    const windyRes = sampleResponse(t0 + HOUR);
+    fetchRouteEstimate.mockResolvedValueOnce({
+      ...windyRes,
+      routes: [{ ...windyRes.routes[0]!, windAdvisory: true }]
+    });
     h.routes(origin, t0 + HOUR, 'pg-sport', { model: null });
     await vi.advanceTimersByTimeAsync(50);
     expect(fetchRouteEstimate).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(400);
     expect(fetchRouteEstimate).toHaveBeenCalledTimes(2);
+    expect(valueOf(h.routes(origin, t0 + HOUR, 'pg-sport', { model: null }))!.routes[0]!.windAdvisory).toBe(true);
   });
 
   it('maps 404 outside-domain and 409 product-unavailable cleanly and recovers offline on retry', async () => {

@@ -11,7 +11,7 @@ import { buildCandidateGraph } from './candidate-graph.ts';
 import { createChainEvaluator } from './leg-evaluator.ts';
 import {
   airspaceTilesAround, airspaceTilesForBox, buildMapDataXcLattice, computeRowInvDx, createXcAirspaceIndex, decodeAirspaceMvtTile,
-  getLatticeMetricBasis, locateLatticePoint, selectSolarDayFrames, xcHazardInputs,
+  getLatticeMetricBasis, isHardHazard, locateLatticePoint, selectSolarDayFrames, xcHazardInputs,
   DIRS, effectiveXcAirspeedMps, prepareSolvedLattice, solveXcGrid, solveXcOpenGrid, suggestXcRoutes, wingFromSpeedKmh, XC_POLAR_PRESETS, XC_SEVERE_ROUTE, XC_SEVERE_STORM,
   type DecodedAirspaceTile, type MapDataChunkProvider, type XcFrameMeta, type XcLattice
 } from './index.ts';
@@ -877,11 +877,16 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(hillsMissingGust.severeUnavailable?.[0]).toBe(1);
     expect(hillsMissingGust.unavailable[0]).toBe(1);
 
-    // Severe XC hazard classification: storm (with 5 mm/h rain) = ROUTE|STORM, extreme BL wind (>= 60 km/h) = ROUTE, sub-severe 55 km/h gust = 0, night = 0
+    // Severe XC hazard classification: storm (with 5 mm/h rain) = ROUTE|STORM, aloft gale (> 75 km/h) = ROUTE, 65 km/h aloft = windOnlyHazard (HG-flyable), sub-severe 55 km/h gust = 0, night = 0
     const stormLat = await buildTestLattice({ activeStorm: true });
     expect(stormLat.severeHazard?.[0]).toBe(XC_SEVERE_ROUTE | XC_SEVERE_STORM);
-    const extremeWindLat = await buildTestLattice({ windU: 17 });
+    const extremeWindLat = await buildTestLattice({ windU: 22 });
     expect(extremeWindLat.severeHazard?.[0]).toBe(XC_SEVERE_ROUTE);
+    expect(extremeWindLat.windOnlyHazard?.[0]).toBe(0);
+    const hgOnlyWindLat = await buildTestLattice({ windU: 18 });
+    expect(hgOnlyWindLat.hazard[0]).toBe(1);
+    expect(hgOnlyWindLat.windOnlyHazard?.[0]).toBe(1);
+    expect(hgOnlyWindLat.severeHazard?.[0]).toBe(0);
     const subSevereGustLat = await buildTestLattice({ gustMps: 15.2 });
     expect(subSevereGustLat.hazard[0]).toBe(1);
     expect(subSevereGustLat.severeHazard?.[0]).toBe(0);
@@ -1186,7 +1191,10 @@ describe('@av/xc space-time solver & task optimizer', () => {
               map.set(id, toBytePlanes(raw, 6));
             } else if (kind === 'overview-1') {
               const u = new Float32Array(1024).fill(3);
-              if (scenario === 'severe-bl-wind') u[2 * 32 + 2] = 18; // 64.8 km/h sustained BL wind
+              if (scenario === 'severe-bl-wind') {
+                u[2 * 32 + 2] = 22; // 79.2 km/h (> 75 km/h max polar ceiling) -> hard XC_SEVERE_ROUTE
+                u[2 * 32 + 4] = 18; // 64.8 km/h (60..75 km/h) -> windOnlyHazard (hard-blocked for PG, flyable for HG)
+              }
               map.set(id, encodeOverviewMode(u, new Float32Array(1024), new Uint8Array(1024).fill(STATUS_VALID)));
             } else {
               const fd = fields.find(f => `field-${f.layer}` === kind)!;
@@ -1241,7 +1249,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
                   if (fd.layer === 'wind-gust-10m' && x === 3 && y === 2) { val = 15.3; }
                 }
                 if (scenario === 'severe-bl-wind') {
-                  // No star hazard: pure >= 60 km/h BL wind must still set hazard=1, severeHazard=XC_SEVERE_ROUTE, windOnlyHazard=0
+                  // No star hazard: > 75 km/h BL wind sets XC_SEVERE_ROUTE + windOnlyHazard=0; 64.8 km/h sets windOnlyHazard=1 for per-polar gating
                 }
                 dv.setUint16(i * 3, Math.round(val * fd.scale) + fd.offset, true);
                 dv.setUint8(i * 3 + 2, fl);
@@ -1299,9 +1307,15 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(coldPool.windOnlyHazard?.[c32]).toBe(0); // cold-pool shower (0.6 mm/h + star hazard) keeps neighbor gust hard
 
     const severeBl = await buildScenario('severe-bl-wind');
+    const c42 = 2 * severeBl.columns + 4;
     expect(severeBl.hazard[c22]).toBe(1);
     expect(severeBl.severeHazard?.[c22]).toBe(XC_SEVERE_ROUTE);
-    expect(severeBl.windOnlyHazard?.[c22]).toBe(0); // >= 60 km/h BL wind (XC_SEVERE_ROUTE) stays hard!
+    expect(severeBl.windOnlyHazard?.[c22]).toBe(0); // > 75 km/h BL gale (XC_SEVERE_ROUTE) stays hard for all polars
+    expect(severeBl.hazard[c42]).toBe(1);
+    expect(severeBl.severeHazard?.[c42]).toBe(0);
+    expect(severeBl.windOnlyHazard?.[c42]).toBe(1); // 64.8 km/h BL wind delegates to per-polar 1.5x trim ceiling
+    expect(isHardHazard(severeBl, c42, XC_POLAR_PRESETS['pg-comp'], true)).toBe(true);
+    expect(isHardHazard(severeBl, c42, XC_POLAR_PRESETS['hang-glider'], true)).toBe(false);
   });
 
   it('solves closed triangles on coarse GFS-like corridors safely over land and diagnoses core-day hazards/outages/airspace', () => {
@@ -4259,5 +4273,88 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect([lat.windU[4], lat.windV[4], lat.unavailable[4]]).toEqual([-2, 4, 0]);
     // wx = 3 (col 6): lift-top unavailable -> cell unavailable
     expect([lat.windU[6], lat.windV[6], lat.unavailable[6]]).toEqual([0, 0, 1]);
+  });
+
+  it('caps aloft-wind relaxation at 1.5x polar trim speed across polars and flags windAdvisory (#1597)', () => {
+    const makeWindLattice = (aloftKmh: number, windOnly = true): XcLattice => {
+      const base = makeSyntheticLattice({ columns: 24, rows: 24, climbMps: 2.3, ceilingM: 2800, windU: aloftKmh / 3.6, windV: 0 });
+      const n = base.frames.length * base.columns * base.rows;
+      return {
+        ...base,
+        hazard: new Uint8Array(n).fill(windOnly ? 1 : 0),
+        windOnlyHazard: new Uint8Array(n).fill(windOnly ? 1 : 0)
+      };
+    };
+    const originCell = 12 * 24 + 12;
+    const originOf = (lat: XcLattice) => ({ lat: lat.lats[originCell]!, lon: lat.lons[originCell]!, groundM: 600 });
+
+    // Shared helper enforces polar-relative 1.5x trim ceiling consistently across all four polars
+    for (const [id, ceilKmh] of [['pg-club', 54], ['pg-sport', 58.5], ['pg-comp', 63], ['hang-glider', 75]] as const) {
+      const polar = XC_POLAR_PRESETS[id];
+      expect(isHardHazard(makeWindLattice(ceilKmh - 0.1, true), originCell, polar, true)).toBe(false);
+      expect(isHardHazard(makeWindLattice(ceilKmh + 0.1, true), originCell, polar, true)).toBe(true);
+    }
+    // Non-finite wind must never relax windOnlyHazard, while unflagged unavailable cells stay non-hazard
+    expect(isHardHazard({
+      hazard: Uint8Array.of(1), windOnlyHazard: Uint8Array.of(1), windU: Float32Array.of(Number.NaN), windV: Float32Array.of(0)
+    }, 0, XC_POLAR_PRESETS['pg-sport'], true)).toBe(true);
+    expect(isHardHazard({
+      hazard: Uint8Array.of(0), windOnlyHazard: Uint8Array.of(0), windU: Float32Array.of(Number.NaN), windV: Float32Array.of(Number.NaN)
+    }, 0, XC_POLAR_PRESETS['pg-sport'], true)).toBe(false);
+
+    // 1. 85 km/h aloft gale (even if tagged windOnlyHazard or unflagged) is hard-blocked for pg-sport and hang-glider
+    for (const windOnly of [true, false]) {
+      const gale = makeWindLattice(85, windOnly);
+      expect(isHardHazard(gale, originCell, XC_POLAR_PRESETS['pg-sport'], true)).toBe(true);
+      expect(isHardHazard(gale, originCell, XC_POLAR_PRESETS['hang-glider'], true)).toBe(true);
+      const sportGrid = solveXcGrid(gale, XC_POLAR_PRESETS['pg-sport'], { allowWindHazard: true });
+      expect(sportGrid.dayPeakOpenM[originCell]).toBe(0);
+      expect(sportGrid.dayPeakTriangleM[originCell]).toBe(0);
+      const sportEst = suggestXcRoutes(gale, originOf(gale), { polar: 'pg-sport' });
+      expect(sportEst.routes).toHaveLength(0);
+      expect(sportEst.summary.maxOpenKm).toBe(0);
+      expect(sportEst.summary.unflyableReason).toBe('hazard');
+      expect(() => routeEstimateResponseSchema.parse(sportEst)).not.toThrow();
+    }
+
+    // 2. 80 km/h aloft (> 75 km/h hang-glider ceiling) is hard-blocked for hang-glider
+    const gale80 = makeWindLattice(80, true);
+    expect(solveXcGrid(gale80, XC_POLAR_PRESETS['hang-glider'], { allowWindHazard: true }).dayPeakOpenM[originCell]).toBe(0);
+    const hg80 = suggestXcRoutes(gale80, originOf(gale80), { polar: 'hang-glider' });
+    expect(hg80.routes).toHaveLength(0);
+    expect(hg80.summary.unflyableReason).toBe('hazard');
+
+    // 3. 65 km/h aloft stays flyable for hang-glider (<= 75 km/h) and hard-blocked for pg-sport (> 58.5 km/h)
+    const wind65 = makeWindLattice(65, true);
+    const sport65Grid = solveXcGrid(wind65, XC_POLAR_PRESETS['pg-sport'], { allowWindHazard: true });
+    expect(sport65Grid.dayPeakOpenM[originCell]).toBe(0);
+    const sport65 = suggestXcRoutes(wind65, originOf(wind65), { polar: 'pg-sport' });
+    expect(sport65.routes).toHaveLength(0);
+    expect(sport65.summary.unflyableReason).toBe('hazard');
+
+    const hg65Grid = solveXcGrid(wind65, XC_POLAR_PRESETS['hang-glider'], { allowWindHazard: true });
+    expect(hg65Grid.dayPeakOpenM[originCell]!).toBeGreaterThan(20_000);
+    const hg65 = suggestXcRoutes(wind65, originOf(wind65), { polar: 'hang-glider' });
+    expect(hg65.summary.unflyableReason).toBeNull();
+    expect(hg65.routes.length).toBeGreaterThan(0);
+    expect(hg65.routes.every(r => r.windAdvisory === true)).toBe(true);
+    expect(() => routeEstimateResponseSchema.parse(hg65)).not.toThrow();
+
+    // 4. Moderate strong wind (45 km/h aloft, windOnlyHazard = 1) yields positive reach in BOTH grid and routes + windAdvisory: true
+    const wind45 = makeWindLattice(45, true);
+    const grid45 = solveXcGrid(wind45, XC_POLAR_PRESETS['pg-sport'], { allowWindHazard: true });
+    expect(grid45.dayPeakOpenM[originCell]!).toBeGreaterThan(20_000);
+    const est45 = suggestXcRoutes(wind45, originOf(wind45), { polar: 'pg-sport' });
+    expect(est45.summary.unflyableReason).toBeNull();
+    expect(est45.routes.length).toBeGreaterThan(0);
+    expect(est45.routes.every(r => r.windAdvisory === true)).toBe(true);
+    expect(() => routeEstimateResponseSchema.parse(est45)).not.toThrow();
+
+    // 5. Calm route with windHazardShare === 0 omits windAdvisory
+    const calm = makeWindLattice(10, false);
+    const estCalm = suggestXcRoutes(calm, originOf(calm), { polar: 'pg-sport' });
+    expect(estCalm.routes.length).toBeGreaterThan(0);
+    expect(estCalm.routes.every(r => r.windAdvisory === undefined && !('windAdvisory' in r))).toBe(true);
+    expect(() => routeEstimateResponseSchema.parse(estCalm)).not.toThrow();
   });
 });
