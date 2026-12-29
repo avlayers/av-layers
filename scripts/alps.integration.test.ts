@@ -4,7 +4,7 @@ import { assessHour, type PointFrame } from '@av/client';
 import { lackOf, type FieldId } from '@av/feed';
 import type { LiveFeed } from '@av/feed/live';
 import { call, DEFAULT_LIMITS, facts, latLon, limitsOver, xy, type Pos } from '@av/pilot';
-import { climbOf, hourFrom } from '../packages/feed/src/live/air.ts';
+import { hourFrom } from '../packages/feed/src/live/air.ts';
 import { madeAnew, questionsTo } from '../packages/feed/test/same.ts';
 import { LOOSE, STRICT } from '../packages/pilot/test/limits.ts';
 import { readServedHour, type Served } from '../packages/sky/test/served.ts';
@@ -164,7 +164,6 @@ describe('the map', () => {
     expect(await value('top')).toBeGreaterThan(spot.alt - 600);
     for (const id of ['stars', 'cape', 'base', 'low-cloud', 'vertical'] as const)
       expect(await settled(() => feed.field(id, noon(), VIEW, CHOICE, 0)), id).toMatchObject({ state: 'ready' });
-    expect(climbOf(0.4)).toBe(0);
   });
   it('has a wind at every height', async () => {
     const spot = (await alps.launches())[0]!;

@@ -8,10 +8,6 @@ import { shearedLift, SINK_RATE_MPS, STAR_RATING_PARAMETERS, usableLiftTopM } fr
 import { sideOf, type Pair } from './frames.ts';
 import { checksIn } from './risks.ts';
 
-/** Greatest updraft of the Lenschow profile per m/s of thermal velocity. */
-const BEST = 4 * Math.cbrt(0.3125) * 0.75;
-/** Net climb rate in a thermal, minus the sink rate of the glider. @internal */
-export const climbOf = (velocity: number): number => Math.max(0, velocity * BEST - SINK_RATE_MPS);
 const GAS = 287.05;
 const GRAVITY = 9.80665;
 const KELVIN = 273.15;

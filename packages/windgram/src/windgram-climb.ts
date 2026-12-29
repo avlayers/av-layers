@@ -1,4 +1,4 @@
-// Lenschow & Stephens (1980) net thermal climb-rate dome inside usable lift (ground -> TOL / native fallback).
+// Net thermal climb-rate dome inside usable lift (ground -> TOL / native fallback).
 
 import {
   LENSCHOW_F_MAX,

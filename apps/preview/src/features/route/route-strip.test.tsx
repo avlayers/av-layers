@@ -473,8 +473,8 @@ it('shows a blocking headwind after retiming in the summary, map, profile and ho
     ...profile,
     blockedAtM: length,
     samples: profile.samples.map((s, i) => i === profile.samples.length - 1 ? { ...s, etaMs: Infinity, frame: null } : { ...s, etaMs: startMs + i * 300_000, frame: 'f013' }),
-    values: profile.samples.map((_, i) => i === profile.samples.length - 1 ? null : { ...baseSample, wStarMps: 2.5, surfaceTempC: 22 }),
-    unreached: profile.samples.map((_, i) => i === profile.samples.length - 1 ? { ...baseSample, wStarMps: 3.4, surfaceTempC: 28, windFromDeg: 180, windMps: 5 } : null)
+    values: profile.samples.map((_, i) => i === profile.samples.length - 1 ? null : { ...baseSample, surfaceTempC: 22 }),
+    unreached: profile.samples.map((_, i) => i === profile.samples.length - 1 ? { ...baseSample, climbMps: 3.4, surfaceTempC: 28, windFromDeg: 180, windMps: 5 } : null)
   };
   expect(blockedAlong(goalOnlyProfile)).toBe(length);
   expect(blockedInclusive(goalOnlyProfile)).toBe(true);

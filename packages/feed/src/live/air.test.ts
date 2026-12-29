@@ -9,6 +9,7 @@ import {
 } from '@av/client';
 import type { Grid } from '@av/contracts/geometry';
 import { LAYERS, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
+import { peakNetClimbMps } from '@av/contracts/units';
 import {
   FIELD_CELL_BYTES,
   FIELD_CHUNK_BYTES,
@@ -34,7 +35,7 @@ import {
   type StarFactor
 } from '@av/soaring';
 import { buildOf, CYCLE, frameOf, HOUR, valid } from '../../test/served.ts';
-import { bandsFrom, climbOf, hourFrom } from './air.ts';
+import { bandsFrom, hourFrom } from './air.ts';
 import { momentIn } from './frames.ts';
 import { lowest } from './maps/tiles.ts';
 
@@ -81,9 +82,7 @@ describe('an hour from the API', () => {
       cover: { all: 0.4, low: 0.3, mid: null },
       lift: { base: 2600, top: 2600, clouds: 'cumulus' }
     });
-    expect(hour.lift.climb).toBeCloseTo(climbOf(1.8), 9);
-    expect(climbOf(1.8)).toBeCloseTo(2.44, 1);
-    expect([climbOf(0), climbOf(0.5)]).toEqual([0, 0]);
+    expect(hour.lift.climb).toBeCloseTo(peakNetClimbMps(1.8)!, 9);
     /* −1 Pa/s is about 10 cm/s upwards */
     expect(hour.levels[0]!.up).toBeCloseTo(0.097, 2);
   });

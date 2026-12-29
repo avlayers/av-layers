@@ -1,9 +1,10 @@
+import { cappedPeakNetClimbMps, climbBandForNet, peakNetClimbMps } from '@av/contracts/units';
 import { describe, expect, it } from 'vitest';
 import { routeSectionLayout, routeSectionSvg, type RouteSectionColumn, type RouteSectionInput } from './route-section.ts';
 
 const column = (atM: number, over: Partial<RouteSectionColumn> = {}): RouteSectionColumn => ({
   atM, groundM: 600, covered: true, liftMslM: 2200, thermalTopM: 2400, lclM: 2300, cloudBaseM: null, overdeveloped: false, lowCloud: false,
-  noLift: false, night: false, liftAglM: null, climbMps: null, wStarMps: 2.5, windFromDeg: 270, windMps: 6, hazard: null, advisories: [],
+  noLift: false, night: false, liftAglM: null, climbMps: 2, wStarMps: 2.5, windFromDeg: 270, windMps: 6, hazard: null, advisories: [],
   surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null, ...over
 });
 const input = (columns: RouteSectionColumn[], over: Partial<RouteSectionInput> = {}): RouteSectionInput => ({
@@ -36,12 +37,12 @@ describe('routeSectionSvg', () => {
     const blocked = input([0, 10_000, 20_000, 30_000, 40_000].map(atM => column(atM)), { width: 720, unreachedAtM: 20_000 }), edge = routeSectionLayout(blocked).x(20_000);
     expect([...routeSectionSvg(blocked).matchAll(/translate\(([\d.]+) [^)]*\)" class="wg-barb-native/g)].every(([, at]) => Number(at) <= edge)).toBe(true);
     // The unreached goal has no lift value. The start keeps its own.
-    const rows = routeSectionSvg(input([column(0, { wStarMps: 1.7 }), column(20_000, { wStarMps: 3.1 }), column(40_000, { wStarMps: 3.1 })], { unreachedAtM: 0 }));
+    const rows = routeSectionSvg(input([column(0, { climbMps: 1.7 }), column(20_000, { climbMps: 3.1 }), column(40_000, { climbMps: 3.1 })], { unreachedAtM: 0 }));
     expect([...rows.matchAll(/text-anchor="middle" class="wg-lift"[^>]*>([^<]*)</g)].map(([, lift]) => lift)).toEqual(['1.7', '—', '—']);
     // Inclusive mid-leg / goal cutoff suppresses the barb and lift row at unreachedAtM itself.
     const inclusive = input([0, 10_000, 20_000, 30_000, 40_000].map(atM => column(atM)), { width: 720, unreachedAtM: 20_000, unreachedInclusive: true });
     expect([...routeSectionSvg(inclusive).matchAll(/translate\(([\d.]+) [^)]*\)" class="wg-barb-native/g)].every(([, at]) => Number(at) < edge)).toBe(true);
-    const blockedGoal = routeSectionSvg(input([column(0, { wStarMps: 1.7 }), column(20_000, { wStarMps: 2.2 }), column(40_000, { wStarMps: 3.1 })], { unreachedAtM: 40_000, unreachedInclusive: true }));
+    const blockedGoal = routeSectionSvg(input([column(0, { climbMps: 1.7 }), column(20_000, { climbMps: 2.2 }), column(40_000, { climbMps: 3.1 })], { unreachedAtM: 40_000, unreachedInclusive: true }));
     expect([...blockedGoal.matchAll(/text-anchor="middle" class="wg-lift"[^>]*>([^<]*)</g)].map(([, lift]) => lift)).toEqual(['1.7', '2.2', '—']);
   });
 
@@ -56,7 +57,7 @@ describe('routeSectionSvg', () => {
   });
 
   it('breaks the top of lift where a column has none, and veils a hazard', () => {
-    const svg = routeSectionSvg(input([column(0), column(10_000), column(20_000, { liftMslM: null, wStarMps: null, hazard: 'storm' }), column(30_000), column(40_000)]));
+    const svg = routeSectionSvg(input([column(0), column(10_000), column(20_000, { liftMslM: null, climbMps: null, wStarMps: null, hazard: 'storm' }), column(30_000), column(40_000)]));
     expect(svg.match(/class="wg-tol-core"/g)).toHaveLength(1);
     expect((svg.match(/d="M[^"]*"\s+class="wg-tol-core"/)?.[0].match(/M/g) ?? []).length).toBe(2);
     expect(svg).toContain('route-section-veil');
@@ -73,18 +74,26 @@ describe('routeSectionSvg', () => {
     expect(svg).toContain('data-sky-cover="ovc"');
     expect(svg).toContain('route-section-rain');
     expect(svg).toContain('route-section-crux');
-    expect(svg).toContain('Lift w*');
+    expect(svg).toContain('Peak net');
     expect(svg).toContain('data-wg-theme="paper"');
     expect(svg).toContain('wg-lift-chip');
     expect(svg).toContain('data-cursor-readout');
     expect(svg).not.toContain('<title>Hazard');
   });
 
+  it('reads and colours the peak net climb below cloud base', () => {
+    const capped = cappedPeakNetClimbMps(2.5, 2200, 1600, 700)!;
+    const svg = routeSectionSvg(input([column(0, { climbMps: peakNetClimbMps(2.5) }), column(20_000, { climbMps: capped, cloudBaseM: 700 }), column(40_000, { climbMps: null, wStarMps: 0.5 })]));
+    expect([...svg.matchAll(/text-anchor="middle" class="wg-lift"[^>]*>([^<]*)</g)].map(([, lift]) => lift)).toEqual(['3.9', capped.toFixed(1), '—']);
+    expect([...svg.matchAll(/class="wg-lift-chip ([^"]*)"/g)].map(([, band]) => band)).toEqual(['wg-climb-strong', climbBandForNet(capped)!.className]);
+    expect(climbBandForNet(capped)!.className).not.toBe('wg-climb-strong');
+  });
+
   it('keeps navy axes free of lift chips', () => {
     const svg = routeSectionSvg(input([column(0), column(20_000), column(40_000)], { theme: 'navy' }));
     expect(svg).toContain('data-wg-theme="navy"');
     expect(svg).not.toContain('wg-lift-chip');
-    expect(svg).toContain('Lift w*');
+    expect(svg).toContain('Peak net');
   });
 
   it('labels miles in imperial', () => {

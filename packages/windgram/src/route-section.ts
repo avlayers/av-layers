@@ -1,8 +1,8 @@
 // The route cross-section: the Windgram's climb dome, top of lift, clouds, sky cover and barbs along a route's
-// distance, with the Windgram's rows (times and Lift w* above, distance and ground temperature below) and its cursor.
+// distance, with the Windgram's rows (times and Peak net above, distance and ground temperature below) and its cursor.
 
 import { baseUnitSystem, isHazard, type RouteSampleValues } from '@av/client';
-import { shownClearanceM, updraftClimbBand } from '@av/contracts/units';
+import { climbBandForNet, shownClearanceM } from '@av/contracts/units';
 import { climbDomePaths, resolveConvectiveEnvelope } from './windgram-climb.ts';
 import { cloudGlyph, skyCoverSpanSvg } from './windgram-cloud-svg.ts';
 import { appendSkyCoverSpan, CU_TOP_REACH_M, HIGH_ONLY_LOW_CLOUD_PERCENT, skyCoverTier, type SkyCoverSpan } from './windgram-clouds.ts';
@@ -69,7 +69,7 @@ export interface RouteSectionInput {
   readonly idPrefix?: string;
 }
 
-/** Plot margins, as the Windgram lays them out: heights and the row names left, times and Lift w* above, distance and ground temperature below. */
+/** Plot margins, as the Windgram lays them out: heights and the row names left, times and Peak net above, distance and ground temperature below. */
 const ROUTE_SECTION_MARGIN = { left: 54, right: 8, top: 46, bottom: 33 } as const;
 /** Height of the strip marking airspace that failed to load, px. */
 const UNKNOWN_BAND = 8;
@@ -392,14 +392,14 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
     const label = roundedElevationLabel(heightM, system);
     parts.push(`<path d="M${left - 5} ${fmt(at)}h5" class="wg-tick" stroke="#fff" stroke-width="1"/>`, text(left - 8, at + 4, label, `text-anchor="end" class="wg-axis-feet"${Number(label.replace(/[^\d.-]/g, '')) % 1000 === 0 ? ' data-major=""' : ''}`));
   }
-  // The Windgram's header and footer rows: time and Lift w* above, distance and ground temperature below.
+  // The Windgram's header and footer rows: time and Peak net above, distance and ground temperature below.
   const headerX = left - 8;
   parts.push(heightAxisHeader(headerX, system), text(headerX, scale.bottom + 14, unit, 'text-anchor="end" class="wg-axis-unit"'),
     text(headerX, scale.bottom + 28, `Gnd ${unitLabel('temperature', system)}`, 'text-anchor="end" class="wg-axis-unit"'));
   for (const slot of labelSlots(input, layout)) {
-    const column = slot.column, lift = column?.pending ? '…' : column?.wStarMps == null ? '—' : compactLift(convertQuantity(column.wStarMps, 'lift', system)!, system);
+    const column = slot.column, lift = column?.pending ? '…' : column?.climbMps == null ? '—' : compactLift(convertQuantity(column.climbMps, 'lift', system)!, system);
     const temp = column?.pending ? '…' : column?.surfaceTempC == null ? '—' : `${Math.round(convertQuantity(column.surfaceTempC, 'temperature', system)!)}°`;
-    const chip = chips ? liftChipMarkup(slot.x, 31, updraftClimbBand(column?.wStarMps ?? null), lift) : null;
+    const chip = chips ? liftChipMarkup(slot.x, 31, climbBandForNet(column?.climbMps ?? null), lift) : null;
     parts.push(text(slot.x, 15, slot.time, 'text-anchor="middle" class="wg-hour wg-hour-top"'), chip?.markup ?? '', text(slot.x, 31, lift, `text-anchor="middle" class="wg-lift"${chip ? ` data-ink="${chip.ink}"` : ''}`),
       text(slot.x, scale.bottom + 28, temp, 'text-anchor="middle" class="wg-surface-temp"'));
   }
