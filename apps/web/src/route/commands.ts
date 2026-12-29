@@ -131,6 +131,7 @@ export type NamedStanding = Standing & { readonly name?: string; readonly isTow?
 let heldOrigin: NamedStanding | null = null;
 
 export function xcOrigin(): readonly [NamedStanding | null, boolean] {
+  if (!feed().online) return [null, false];
   const inView = inViewRoute();
   const src = xcSpot();
   if (!inView && isMapMoving()) {

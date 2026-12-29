@@ -1,6 +1,6 @@
 /** V2 XC lockstep parity: Day start window default, Hour override, Launch -> Route 1-tap, FAI score badge, and Danger/cues. */
 import { describe, expect, it, vi } from 'vitest';
-import { clockAt, mapReading, ready } from '@av/feed';
+import { clockAt, LOADING, mapReading, ready } from '@av/feed';
 import { xy } from '@av/pilot';
 import { leaveSections } from '../src/core/navigation.ts';
 import { middle, S } from '../src/core/state.ts';
@@ -96,6 +96,25 @@ describe('XC whole-day defaults, FAI score badge, and 1-tap Launch -> Route', ()
     expect(pannedOrig.lon).toBeCloseTo(11.86, 1);
     expect(((nzClock.t(pannedQMs) % 24) + 24) % 24).toBeCloseTo(12, 1);
 
+    /* Async timezone upgrade on the same calendar date refreshes qMs, and offline skips relief DEM fetches */
+    let tzLoaded = false;
+    const pendingNzClock = { ...laClock, lack: LOADING };
+    use(
+      changed({
+        clock: ({ lon }: { readonly lon: number }) => {
+          if (lon <= 11.6) return laClock;
+          return tzLoaded ? nzClock : pendingNzClock;
+        },
+        xcRoutes: xcSpy
+      })
+    );
+    await settle();
+    tzLoaded = true;
+    use(changed({ clock: tzAt, xcRoutes: xcSpy }));
+    await settle();
+    const [, upgradedQMs] = xcSpy.mock.calls.at(-1)!;
+    expect(((nzClock.t(upgradedQMs) % 24) + 24) % 24).toBeCloseTo(12, 1);
+
     /* Unflyable trailing-hour timestamp uses panned origin's timezone (14:00 NZST vs 19:00 PDT) */
     use(
       changed({
@@ -113,6 +132,15 @@ describe('XC whole-day defaults, FAI score badge, and 1-tap Launch -> Route', ()
     );
     await settle();
     expect(textOf('.wave-blank')).toContain('14:00');
+
+    const reliefSpy = vi.fn(feed.relief.bind(feed));
+    use(changed({ online: false, relief: reliefSpy }));
+    Object.assign(S.map, { x: east[0] + 15, y: east[1] - 10, k: 8 });
+    handOver();
+    leaveSections();
+    await settle();
+    expect(reliefSpy).not.toHaveBeenCalled();
+    expect(textOf('.wave-blank')).toContain('No signal');
     use(feed);
   });
 });

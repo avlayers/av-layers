@@ -75,14 +75,24 @@ export function resolveOriginAir(
       if (cr <= lGnd + 150) { lo |= 1 << k; if (cr < bCr) { bCr = cr; bK = k; } }
     }
     if (lo) {
-      const sc = 4 * (cC - lGnd);
-      let vx = rx + (origLoc ? wrapDx(origLoc.fx - oC, C, wrap) * sc : 0), vy = ry + (origLoc ? (origLoc.fy - oR) * sc : 0);
-      if (Math.hypot(vx, vy) < 1e-3 && bK >= 0) { const s = bK & 1 ? Math.SQRT1_2 : 1; vx = DC8[bK]! * s; vy = DC8[(bK + 6) & 7]! * s; }
-      let m = 0, minEx = Infinity;
-      for (let k = 0; k < 8; k++) {
-        const s = k & 1 ? Math.SQRT1_2 : 1;
-        if ((lo & (1 << k)) && (DC8[k]! * vx + DC8[(k + 6) & 7]! * vy) * s > 1e-6) { m |= 1 << k; minEx = Math.min(minEx, nbCr[k]!); }
+      const sc = 2 * (cC - lGnd), dx = origLoc ? wrapDx(origLoc.fx - oC, C, wrap) : 0, dy = origLoc ? origLoc.fy - oR : 0;
+      let vx = rx, vy = ry;
+      for (let p = 0; p < 4; p++) {
+        if ((lo & (1 << p)) && (lo & (1 << (p + 4)))) {
+          const s = p & 1 ? Math.SQRT1_2 : 1, ux = DC8[p]! * s, uy = DC8[(p + 6) & 7]! * s, d = (dx * ux + dy * uy) * sc;
+          vx += d * ux; vy += d * uy;
+        }
       }
+      const pick = (x: number, y: number): [number, number] => {
+        let m = 0, ex = Infinity;
+        for (let k = 0; k < 8; k++) {
+          const s = k & 1 ? Math.SQRT1_2 : 1;
+          if ((lo & (1 << k)) && (DC8[k]! * x + DC8[(k + 6) & 7]! * y) * s > 1e-6) { m |= 1 << k; ex = Math.min(ex, nbCr[k]!); }
+        }
+        return [m, ex];
+      };
+      let [m, minEx] = Math.hypot(vx, vy) >= 1e-3 ? pick(vx, vy) : [0, Infinity];
+      if (!m && bK >= 0) { const s = bK & 1 ? Math.SQRT1_2 : 1; [m, minEx] = pick(DC8[bK]! * s, DC8[(bK + 6) & 7]! * s); }
       if (m) { flank = true; safeExitMask = m; effCrest = Math.min(cC, Math.max(lGnd, minEx)); }
     }
   }

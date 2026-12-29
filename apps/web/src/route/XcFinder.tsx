@@ -64,7 +64,6 @@ const BLANKS: Partial<Record<string, readonly [IconName, string, string?]>> = {
 
 let aOrigin = '';
 let aMode: XcWindow | '' = '';
-let aDate = '';
 let qMs = 0;
 let appMs: number | null = null;
 
@@ -75,18 +74,20 @@ function xcEstimate(origin: Standing): Reading<XcEstimate> {
   const startMode = S.xc.start;
   const date = clockNow().date(dayOf(S.t));
   const oClock = feed().clock(origin);
-  const nowMs = startMode === 'day' ? oClock.ms(oClock.day(date) * 24 + 12) : msOf(S.t);
+  let nowMs = msOf(S.t);
+  if (startMode === 'day') {
+    nowMs = oClock.lack
+      ? Date.parse(date) + 432e5 - Math.round(origin.lon * 24e4)
+      : oClock.ms(oClock.day(date) * 24 + 12);
+  }
   const sameTime =
     aMode === startMode &&
-    (startMode === 'day'
-      ? aDate === date
-      : near60s(nowMs, qMs) || (S.route.suggestedMode !== null && near60s(nowMs, appMs)));
+    (near60s(nowMs, qMs) || (startMode !== 'day' && S.route.suggestedMode !== null && near60s(nowMs, appMs)));
   if (aOrigin !== originKey || !sameTime) {
     qMs = nowMs;
     appMs = null;
     aOrigin = originKey;
     aMode = startMode;
-    aDate = date;
   }
   return feed().xcRoutes(origin, qMs, S.xc.polar, chosen(), startMode, S.route.includeControlled);
 }
@@ -211,6 +212,7 @@ function isActiveEstimate({ from, polar, controlled }: XcEstimate): boolean {
 }
 
 function finderBody(r: Reading<XcEstimate>, fromName: string | false | undefined, origin: NamedStanding | null) {
+  if (!feed().online) return tileBlank(...BLANKS.offline!);
   if (r.state === 'loading')
     return (
       <div class="picture-wait">

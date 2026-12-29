@@ -5935,6 +5935,16 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const rimEastFlank = resolveOriginAir(rimLat, sport, oMid, rimLat.lats[oMid]!, rimLat.lons[oMid]!, 1100, { fx: 4, fy: 4 });
     expect(rimEastFlank.flank).toBe(true);
     expect(rimEastFlank.safeExitMask).toBe(1 << 0);
+    // Upslope launch contour on the mountain half of a one-sided canyon cell (dfx = -0.38 toward back-wall) still opens the East valley!
+    const canyonLat = makeSyntheticLattice({ columns: 9, rows: 9, lat0: -44.7, lon0: 169.1, climbMps: 2.2, ceilingM: 2150 });
+    canyonLat.covered.fill(1); canyonLat.land.fill(1); canyonLat.groundM.fill(1500); canyonLat.crestM.fill(2200);
+    canyonLat.groundM[oMid] = 1070; canyonLat.crestM[oMid] = 2088;
+    canyonLat.crestM[4 * 9 + 5] = 1050; // Sole lo exit due East (k = 0)
+    canyonLat.crestM[4 * 9 + 3] = 1350; // Non-lo bench due West (< cC, > lGnd + 150)
+    const upslopeCanyon = resolveOriginAir(canyonLat, sport, oMid, canyonLat.lats[oMid]!, canyonLat.lons[oMid]!, 1070, { fx: 3.62, fy: 4.35 });
+    expect(upslopeCanyon.flank).toBe(true);
+    expect(upslopeCanyon.safeExitMask).toBe(1 << 0);
+    expect(upslopeCanyon.effCrest).toBe(1070);
 
     // Narrow 1-cell N-S ridge (c=4 at 2000 m) between West valley (400 m) and East valley (400 m): sub-cell tap opens ONLY tapped side!
     const spineLat = makeSyntheticLattice({ columns: 9, rows: 9, lat0: -44.7, lon0: 169.1, climbMps: 2.2, ceilingM: 1950 });
