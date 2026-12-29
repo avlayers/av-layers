@@ -253,6 +253,14 @@ function WindHours({ build, series, frameId, site, units, timeZone }: {
   );
 }
 
+type SiteLookup =
+  | { readonly kind: 'loading'; readonly site?: never }
+  | { readonly kind: 'missing'; readonly site?: never }
+  | { readonly kind: 'error'; readonly site?: never }
+  | { readonly kind: 'ready'; readonly site: Site };
+
+const loadingSite: SiteLookup = { kind: 'loading' };
+
 export function LaunchPage({
   route,
   apiBaseUrl,
@@ -274,8 +282,7 @@ export function LaunchPage({
   now = Date.now
 }: LaunchPageProps) {
   const api = useMemo(() => new ForecastClient({ baseUrl: apiBaseUrl, now, fetchImpl }), [apiBaseUrl, now, fetchImpl]);
-  const [site, setSite] = useState<Site | null>(null);
-  const [siteState, setSiteState] = useState<'loading' | 'ready' | 'missing' | 'error'>('loading');
+  const [{ kind: siteState, site }, setSiteLookup] = useState<SiteLookup>(loadingSite);
   const [siteAttempt, setSiteAttempt] = useState({ lookup });
   const retrySite = useCallback(() => setSiteAttempt({ lookup: null }), []);
   const [Download, setDownload] = useState<typeof import('../packs/launch-offline').LaunchDownload | null>(null);
@@ -549,9 +556,8 @@ export function LaunchPage({
     let active = true;
     resetForecast();
     controller.reset({ model: routeSyncedRef.current.model, run: routeSyncedRef.current.run, requestedTime: routeSyncedRef.current.validTime });
-    setSiteState('loading');
+    setSiteLookup(loadingSite);
     setWindOpen(false);
-    setSite(null);
     setAirspace([]);
 
     const resolve = async () => {
@@ -560,8 +566,7 @@ export function LaunchPage({
         fallback = await import('../packs/launch-offline').then(module => module.savedLaunch(route.slug!)).catch(() => null);
         if (!active) return;
         if (fallback) {
-          setSite(fallback);
-          setSiteState('ready');
+          setSiteLookup({ kind: 'ready', site: fallback });
           if (!navigator.onLine) return;
         }
       }
@@ -575,18 +580,17 @@ export function LaunchPage({
         const launch = await (siteAttempt.lookup ?? catalog.resolveSlug(route.slug ?? ''));
         if (!active) return;
         if (!launch) {
-          if (!fallback) setSiteState(launch === null ? 'missing' : 'error');
+          if (!fallback) setSiteLookup({ kind: launch === null ? 'missing' : 'error' });
           return;
         }
         found = launch;
         catalog.loadTile(tileKey(found.lat, found.lon)).then(() => {
           if (!active) return;
           const tiled = catalog.launchAt(found);
-          if (tiled) setSite({ ...found, ...tiled });
+          if (tiled) setSiteLookup({ kind: 'ready', site: { ...found, ...tiled } });
         });
       }
-      setSite(found);
-      setSiteState('ready');
+      setSiteLookup({ kind: 'ready', site: found });
       if (catalog.worldLoaded) setWorldLoaded(true);
     };
     resolve();
@@ -605,7 +609,7 @@ export function LaunchPage({
         if (!active || !catalog.worldLoaded) return;
         setWorldLoaded(true);
         const enriched = route.spot && catalog.at(route.spot);
-        if (enriched) setSite(enriched);
+        if (enriched) setSiteLookup({ kind: 'ready', site: enriched });
       });
     };
     const timer = discovering ? setTimeout(run, 10_000) : undefined;
@@ -910,7 +914,7 @@ export function LaunchPage({
     return () => window.clearTimeout(timer);
   }, [pagePath]);
 
-  const isSaved = site !== null && saved(site);
+  const isSaved = siteState === 'ready' && saved(site);
   useEffect(() => {
     if (isSaved && !Download && packsSupported()) void import('../packs/launch-offline').then(module => setDownload(() => module.LaunchDownload), () => {});
   }, [isSaved, Download]);
@@ -955,7 +959,7 @@ export function LaunchPage({
       </main>
     );
   }
-  if (siteState === 'missing' || !site) {
+  if (siteState === 'missing') {
     return (
       <main class="launches-main">
         <section class="launch-missing">
