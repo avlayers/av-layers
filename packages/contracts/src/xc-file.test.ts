@@ -217,7 +217,7 @@ describe('xc-file binary contract', () => {
     const prefix = detRaw.slice(0, detRaw.length - bodyBytes);
     const json = new TextDecoder().decode(prefix.subarray(4)).replace('"columns":128', '"columns":256');
     prefix.set(new TextEncoder().encode(json), 4);
-    await expect(decodeXcTile(deflateRawSync(prefix), admit)).rejects.toThrow('XC tile too large');
+    await expect(decodeXcTile(deflateRawSync(prefix), admit)).rejects.toThrow('XC tile exceeds its budget');
     expect(admit).toHaveBeenCalledTimes(1);
     await expect(decodeXcTile(deflateRawSync(new Uint8Array(XC_TILE_RAW_BYTES + 1), { level: 1 }))).rejects.toThrow();
 

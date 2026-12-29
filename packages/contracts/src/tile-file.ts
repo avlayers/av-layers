@@ -68,7 +68,8 @@ export async function inflateTile<H>(
   admit?: (header: H, bytes: number) => void,
   signal?: AbortSignal
 ) {
-  if (stored.length > format.tileBytes) throw new RangeError(`${format.name} tile exceeds its budget`);
+  const tooLarge = () => new RangeError(`${format.name} tile exceeds its budget`);
+  if (stored.length > format.tileBytes) throw tooLarge();
   // A single deflate write can expand about a thousandfold before stream backpressure applies.
   const inputStep = 1024;
   let offset = 0;
@@ -79,35 +80,31 @@ export async function inflateTile<H>(
       offset += inputStep;
     }
   }).pipeThrough(new DecompressionStream('deflate-raw'), { signal }).getReader();
-  const invalid = () => new RangeError(format.name === 'XC' ? 'Invalid XC tile' : 'Launch tile bytes differ from its header');
-  let chunk: Uint8Array = new Uint8Array();
+  const invalid = () => new RangeError(`Invalid ${format.name} tile`);
+  let chunk: Uint8Array | undefined;
   const read = async (size: number) => {
     const out = new Uint8Array(size);
     for (let at = 0; at < size;) {
-      if (!chunk.length) {
-        const next = await reader.read();
-        signal?.throwIfAborted();
-        if (next.done) throw invalid();
-        chunk = next.value;
-      }
-      const n = Math.min(chunk.length, size - at);
-      out.set(chunk.subarray(0, n), at);
-      chunk = chunk.subarray(n);
-      at += n;
+      if (!chunk?.length) chunk = (await reader.read()).value;
+      signal?.throwIfAborted();
+      if (!chunk) throw invalid();
+      const part = chunk.subarray(0, size - at);
+      out.set(part, at);
+      chunk = chunk.subarray(part.length);
+      at += part.length;
     }
     return out;
   };
   try {
     const length = new DataView((await read(4)).buffer).getUint32(0, true);
-    if (length > JSON_LIMIT) throw invalid();
+    if (length > JSON_LIMIT) throw tooLarge();
     const { header, bytes } = describe(parseBoundedJson(await read(length), JSON_TOKENS));
-    if (4 + length + bytes > format.rawBytes)
-      throw new RangeError(format.name === 'XC' ? 'XC tile too large' : 'Launch tile exceeds its budget');
+    if (4 + length + bytes > format.rawBytes) throw tooLarge();
     signal?.throwIfAborted();
     admit?.(header, bytes);
     signal?.throwIfAborted();
     const body = await read(bytes);
-    if (chunk.length || !(await reader.read()).done) throw invalid();
+    if (chunk?.length || !(await reader.read()).done) throw invalid();
     signal?.throwIfAborted();
     return { header, body };
   } catch (error) {

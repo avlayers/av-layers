@@ -61,7 +61,7 @@ it('refuses a damaged file or tile', async () => {
   const moved = file.slice(), json = new DataView(moved.buffer).getUint32(4, true);
   moved[12 + json + 4]!++;
   expect(() => parseLaunchFile(moved)).toThrow('Invalid launch file index');
-  await expect(decodeLaunchTile(deflateRawSync(raw.subarray(0, -1)))).rejects.toThrow('differ from its header');
+  await expect(decodeLaunchTile(deflateRawSync(raw.subarray(0, -1)))).rejects.toThrow('Invalid Launch tile');
   await expect(decodeLaunchTile(deflateRawSync(raw).subarray(0, 40))).rejects.toThrow();
   // A valid header alone suffices to reject an oversized body.
   const large = new TextEncoder().encode(JSON.stringify({ ...header, layers: tile.layers, pge: 100_000, osm: 100_000, frames: Array.from({ length: 10 }, (_, i) => 'f' + i) }));
