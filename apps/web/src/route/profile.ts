@@ -1,6 +1,7 @@
 /** Route profile: ground, lift, clouds, the flight path with its climbs, and the turnpoints. */
 import type { Airspace } from '@av/feed';
 import {
+  between,
   distance,
   isWarning,
   latLon,
@@ -14,13 +15,14 @@ import {
 } from '@av/pilot';
 import { paintClouds, paintLift, paintWinds, shapes, type LiftColumn } from '@av/sky';
 import { Cache } from '@av/sky/cache';
-import { clamp, f, minBy, mix } from '@av/sky/math';
+import { clamp, f, minBy } from '@av/sky/math';
 import { circle, drawing, path, placed, rect, words } from '@av/sky/svg';
 import { hatch, markAt, noDataAt } from '@av/ui';
 import { NO_BAR, wetOf } from '../core/bar.ts';
 import { format } from '../core/format.ts';
 import { strainNow } from '../core/limits.ts';
 import { heightLines } from '../paint/heights.ts';
+import { runsOf, type Run } from '../paint/runs.ts';
 import { skySheet } from '../paint/sheet.ts';
 import { ticksOn } from '../paint/ticks.ts';
 import { weather } from '../paint/weather.ts';
@@ -63,7 +65,7 @@ function groundUnder(points: readonly Pos[], relief: Relief, metres: number): re
     /* the first point of a leg is the last one of the previous leg */
     return Array.from({ length: count + (i ? 0 : 1) }, (_, n): Along => {
       const share = (n + (i ? 1 : 0)) / count;
-      const at: Pos = [mix(from[0], to[0], share), mix(from[1], to[1], share)];
+      const at = between(from, to, share);
       ground = relief.at(...at) ?? ground;
       return { metres: start + length * share, at, ground };
     });
@@ -93,29 +95,14 @@ function paperOf(flight: Flight, points: readonly Pos[], relief: Relief, w: numb
 }
 
 const endOf = ({ metres, length }: Stretch): number => metres + length;
-/** Neighbouring stretches that are alike. */
-interface Group<K> {
-  readonly key: K;
-  readonly first: Stretch;
-  readonly last: Stretch;
-}
-function groupsOf<K>({ flight: { stretches } }: Paper, keyOf: (one: Stretch) => K): readonly Group<K>[] {
-  const groups: Group<K>[] = [];
-  for (const one of stretches) {
-    const key = keyOf(one);
-    const before = groups.at(-1);
-    if (before?.key === key) groups[groups.length - 1] = { ...before, last: one };
-    else groups.push({ key, first: one, last: one });
-  }
-  return groups;
-}
 /** Where they are in the picture. The first and the last stretch reach to its edges. */
-function boxOf({ flight: { stretches }, w, x }: Paper, { first, last }: Group<unknown>) {
+function boxOf({ flight: { stretches }, w, x }: Paper, { first, to }: Run<Stretch>) {
+  const last = stretches[to]!;
   const left = first === stretches[0] ? 0 : x(first.metres);
   return { x: left, width: (last === stretches.at(-1) ? w : x(endOf(last))) - left };
 }
 /** Stretches with a forecast, and those without one. */
-const known = (paper: Paper): readonly Group<boolean>[] => groupsOf(paper, ({ air }) => air !== null);
+const known = ({ flight }: Paper) => runsOf(flight.stretches, ({ air }) => air !== null);
 
 /** The stretch at a position in the picture. */
 const stretchAt = ({ flight, w }: Paper, x: number): Stretch =>
@@ -168,8 +155,8 @@ function windArt({ flight: { stretches }, points, under, w, h, lo, hi, x, y }: P
   if (h < WINDS.high) return '';
   const count = Math.floor(lineIn(w) / WINDS.apart);
   const columns = Array.from({ length: count }, (_, i) => {
-    const { metres, length, air } = stretches[Math.floor(((i + 0.5) * stretches.length) / count)]!;
-    return { x: x(metres + length / 2), air };
+    const stretch = stretches[Math.floor(((i + 0.5) * stretches.length) / count)]!;
+    return { x: x(middleOf(stretch)), air: stretch.air };
   });
   const groundAt = (at: number): number => minBy(under, ({ metres }) => Math.abs(x(metres) - at))!.ground;
   return paintWinds(
@@ -185,10 +172,10 @@ function windArt({ flight: { stretches }, points, under, w, h, lo, hi, x, y }: P
 }
 /** Stretches with a warning. */
 const warnings = (paper: Paper): string =>
-  groupsOf(paper, ({ verdict }) => verdict)
-    .filter(({ key }) => isWarning(key))
+  runsOf(paper.flight.stretches, ({ verdict }) => verdict)
+    .filter(({ first }) => isWarning(first.verdict))
     .map(group => {
-      const [box, data] = [boxOf(paper, group), { verdict: group.key }];
+      const [box, data] = [boxOf(paper, group), { verdict: group.first.verdict }];
       return rect('warning', { ...box, height: paper.h }, data) + rect('warning-bar', { ...box, height: 5 }, data);
     })
     .join('');
@@ -196,7 +183,7 @@ const warnings = (paper: Paper): string =>
 const BLANK_Y = 44;
 const blanks = (paper: Paper, own: string): string =>
   known(paper)
-    .filter(({ key }) => !key)
+    .filter(({ first }) => !first.air)
     .map((group, i) => {
       const box = boxOf(paper, group);
       return (
@@ -234,8 +221,11 @@ function endsArt({ flight, under, w, y }: Paper): string {
 /** The parts of the flight with a forecast. The heights of the others are not known. */
 const ways = (paper: Paper): readonly Way[] =>
   known(paper)
-    .filter(({ key }) => key)
-    .map(({ first, last }) => paper.flight.way.filter(([at]) => at >= first.metres - SAME && at <= endOf(last) + SAME));
+    .filter(({ first }) => first.air)
+    .map(({ first, to }) => {
+      const end = endOf(paper.flight.stretches[to]!) + SAME;
+      return paper.flight.way.filter(([at]) => at >= first.metres - SAME && at <= end);
+    });
 function lineArt(way: Way, { x, y }: Paper): string {
   const d = flownPath(way.map(([metres, z]): shapes.Pt => [x(metres), y(z)]));
   return path('route-line halo', d) + path('route-line', d);

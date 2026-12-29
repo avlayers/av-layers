@@ -92,6 +92,77 @@ describe('airspace along the route', () => {
       expect(inWords(past({ floor: sea(1900), ceiling: sea(5000) }, air))).toBe('no no-lift');
     });
   });
+  describe('a shelf with a wider band above than below', () => {
+    const [x, y] = KREUZJOCH;
+    const shelf = (east: number, change: Partial<AirZone> = {}) =>
+      zoneOn(square([x + east, y], 22), { kind: 'nogo', floor: sea(2000), ceiling: sea(2300), ...change });
+    const high = over(lift(4200, 2));
+    const across = (zones: readonly AirZone[], weather: Weather = high, hasAllZones = true) =>
+      flyRoute([KREUZJOCH, [x + 180, y]], 11, { ...options, zones, hasAllZones }, country(weather));
+    it.each([0, 90, 180])('stays under the shelf at %i without crossing it to climb or land', east => {
+      const air: Weather = ([at]) => (east === 90 && at - x < east ? FINE : high);
+      const flown = across([shelf(east)], air);
+      expect(flown.verdict).toBe('ok');
+      const inside = flown.way.filter(([m]) => Math.abs((m * 180) / flown.metres - east) <= 22);
+      expect(Math.max(...inside.map(([, z]) => z))).toBeLessThanOrEqual(1900);
+      expect(flown.way.some(([m, z], i, way) => i > 0 && m === way[i - 1]![0] && z < way[i - 1]![1])).toBe(false);
+    });
+    it.each([1720, 2000])('keeps the setback as lift falls near the %i m floor', floor => {
+      const flown = across([shelf(0, { floor: sea(floor) })], ([at]) =>
+        at - x >= 10 ? over(lift(floor + 99, 2)) : high
+      );
+      expect(flown.verdict).toBe('ok');
+      expect(heightOn(flown.way, flown.metres / 15)).toBeCloseTo(floor - 100);
+    });
+    it('requires room above the highest terrain throughout the crossing', () => {
+      const air: Weather = ([at]) => (at - x >= 10 ? over(lift(2099, 2)) : high);
+      const ridge: Country['groundAt'] = ([at]) => (at - x > 14 && at - x < 19 ? 1500 : GROUND);
+      const flown = flyRoute([KREUZJOCH, [x + 180, y]], 11, { ...options, zones: [shelf(0)] }, country(air, ridge));
+      expect(inWords(flown)).toBe('no airspace');
+    });
+    it('allows rounding in the glide to a landing beneath the shelf', () => {
+      const wing = { ...options.wing, ratio: 11 };
+      const flown = flyRoute([KREUZJOCH, [x + 170, y]], 11, { ...options, wing, zones: [shelf(170)] }, country(high));
+      expect(flown.verdict).toBe('ok');
+    });
+    it('recomputes wind and arrival below an AGL shelf and keeps the later overflight', () => {
+      const air = over(noon({ speed: 9, from: 270, aloft: 0, lift: lift(4200, 2).lift }));
+      const zones = [shelf(0, { kind: 'ctl', floor: ground(800) }), shelf(110)];
+      const flown = across(zones, air);
+      const below = across([{ ...zones[0]!, ceiling: sea(5000) }, zones[1]!], air);
+      expect(flown.verdict).toBe('ok');
+      expect(flown.times).toEqual(below.times);
+      expect(flown.way).toEqual(below.way);
+      expect(heightOn(flown.way, (flown.metres * 110) / 180)).toBeGreaterThan(2300);
+    });
+    it('keeps the original crossing if the lower glide loses the forecast before landing', () => {
+      const wind = over(noon({ speed: 9, from: 90, aloft: 0, lift: lift(4200, 2).lift }));
+      const until = (across([], wind).times[1]! + across([shelf(0, { ceiling: sea(5000) })], wind).times[1]!) / 2;
+      expect(inWords(across([shelf(0)], (_, t) => (t > until ? null : wind)))).toBe('no airspace');
+    });
+    it('keeps a separate controlled crossing on the lower route', () => {
+      const ctr = zoneOn(square([x + 100, y], 5), { ceiling: sea(5000) });
+      const flown = across([shelf(0), ctr]);
+      expect(inWords(flown)).toBe('care airspace');
+      expect(flown.worst?.zone).toBe(ctr);
+      expect(heightOn(flown.way, 0)).toBe(1900);
+    });
+    it('rejects a lower glide that would need lift to clear a ridge', () => {
+      const dead = over(lift(null, 0));
+      const air: Weather = ([at]) => (at - x >= 50 && at - x <= 150 ? dead : high);
+      const ridge: Country['groundAt'] = ([at]) => Math.max(GROUND, 1800 - 30 * Math.abs(at - x - 134));
+      const zones = [shelf(180, { floor: sea(1720) })];
+      expect(across(zones, air).verdict).toBe('ok');
+      const flown = flyRoute([KREUZJOCH, [x + 180, y]], 11, { ...options, zones }, country(air, ridge));
+      expect(inWords(flown)).toBe('no airspace');
+    });
+    it('keeps real restrictions and incomplete coverage visible', () => {
+      expect(inWords(across([shelf(0, { floor: ground(350) })]))).toBe('no airspace');
+      expect(across([shelf(0)], high, false).soft).toBe(true);
+      expect(inWords(across([shelf(0), shelf(0, { floor: ground(0), ceiling: sea(1800) })]))).toBe('no airspace');
+      expect(inWords(across([shelf(0, { kind: 'ctl', floor: ground(350) })]))).toBe('care airspace');
+    });
+  });
   it('counts overlapping zones once', () => {
     const [low, high] = [sea(GROUND + 300), sea(GROUND + 1000)];
     const same = Array.from({ length: 4 }, () => zoneOn(square(NEDER, 20), { floor: low, ceiling: high }));
