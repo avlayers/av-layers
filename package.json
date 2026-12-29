@@ -73,7 +73,7 @@
     "verify": "pnpm run \"/^(verify:static|build:web|test:all)$/\"",
     "test:unit": "vitest run --project 'unit*'",
     "verify:ci": "pnpm verify:static && pnpm test:unit",
-    "verify:alps": "pnpm build:web && vitest run --project web-integration",
+    "verify:alps": "pnpm build:web && vitest run --project web-alps",
     "verify:web": "pnpm verify:alps && pnpm test:web && pnpm smoke:screens && pnpm smoke:web",
     "visual-check": "node --import tsx scripts/visual-check.ts",
     "preview:screens": "node --import tsx scripts/visual-check.ts --screens",

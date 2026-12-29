@@ -61,7 +61,8 @@ export default defineConfig({
         extends: true,
         test: { name: 'integration', include: integration, exclude: [...configDefaults.exclude, ...webIntegration], ...slow }
       },
-      { extends: true, test: { name: 'web-integration', include: webIntegration, ...slow } }
+      // Vitest sorts by project name. Start the two long Alpine builds before the many web-app files.
+      { extends: true, test: { name: 'web-alps', include: webIntegration, ...slow } }
     ]
   }
 });
