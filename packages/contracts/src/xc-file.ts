@@ -17,7 +17,8 @@ export const XC_OVERVIEW_ZOOM = 0;
 export const XC_DETAIL_ZOOM = 5;
 export const XC_HEAD_BYTES = 128 * 1024;
 export const XC_TILE_BYTES = 2 * 1024 * 1024;
-const XC_TILE_RAW_BYTES = 16 * 1024 * 1024;
+/** Decompressed raw tile cap: fits 4-polar `128×128` detail and `180×86` overview tiles through 120 active summer-solstice frames (~24.4 MiB) with headroom. */
+export const XC_TILE_RAW_BYTES = 32 * 1024 * 1024;
 const MAGIC = 0x31_43_58_41; // "AXC1"
 const FORMAT = { name: 'XC', magic: MAGIC, headBytes: XC_HEAD_BYTES, tileBytes: XC_TILE_BYTES, rawBytes: XC_TILE_RAW_BYTES } as const;
 

@@ -1,11 +1,11 @@
 import { boundsOverlap, type GeographicBounds } from '@av/contracts/geometry';
 import type { projectClientManifest } from '@av/contracts/manifest-client';
-import { xcTileBounds, type XcTile } from '@av/contracts/xc-file';
+import { xcTileBounds } from '@av/contracts/xc-file';
 import { decodeValidatedXcTile } from '@av/client/xc';
 import { pool } from './pack-pool';
 
-/** Bounded to 2 lanes: stays inside Worker 16 MiB response budget (2 MiB × 4× lease) and iOS Jetsam (16 MiB raw inflate). */
-const XC_LANES = 2;
+/** Serialized to 1 lane: keeps peak transient memory to one 32 MiB raw inflate on iOS Jetsam and stays inside Worker 16 MiB response budget. */
+const XC_LANES = 1;
 
 interface XcSyncContext {
   readonly cache: Cache;
@@ -20,12 +20,12 @@ export type XcSync = (context: XcSyncContext, signal: AbortSignal) => Promise<bo
 
 /**
  * Best-effort sync of precomputed XC Reach tiles (`xc/0/0/0` overview and intersecting listed `xc/5/{x}/{y}` detail tiles)
- * into `buildCache(buildId)`. Runs at concurrency `<= 2`, validates every tile with `validateXcTile`, stops immediately on
+ * into `buildCache(buildId)`. Serialized to 1 lane, validates every tile with `validateXcTile`, stops immediately on
  * `404 xc-not-ready` or `404 no-xc`, and never throws non-abort errors so core forecast sync and promotion stay unblocked.
  */
 export async function syncBuildXc(ctx: XcSyncContext, signal: AbortSignal): Promise<boolean> {
   const urlOf = (z: number, x: number, y: number) => `${ctx.root}/xc/${z}/${x}/${y}`;
-  const load = async (z: number, x: number, y: number, lane: AbortSignal, cached?: Response): Promise<XcTile | boolean> => {
+  const load = async (z: number, x: number, y: number, lane: AbortSignal, cached?: Response): Promise<readonly number[] | boolean> => {
     const url = urlOf(z, x, y);
     try {
       const res = cached ?? await ctx.ask(url, lane);
@@ -33,23 +33,25 @@ export async function syncBuildXc(ctx: XcSyncContext, signal: AbortSignal): Prom
       if (!res.ok) { void res.body?.cancel().catch(() => {}); return false; }
       const bytes = new Uint8Array(await res.arrayBuffer());
       lane.throwIfAborted();
-      const tile = await decodeValidatedXcTile(bytes, ctx.manifest, { z, x, y });
+      // Drop the decoded XcTile before awaiting Cache API storage so 20-32 MiB raw buffers stay GC-eligible.
+      const detailTiles = await decodeValidatedXcTile(bytes, ctx.manifest, { z, x, y })
+        .then(tile => (z === 0 ? [...new Set(tile.detailTiles)] : true));
       if (!cached) await ctx.cache.put(url, new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } }));
-      return tile;
+      return detailTiles;
     } catch {
       lane.throwIfAborted();
       return false;
     }
   };
   const hit = await ctx.cache.match(urlOf(0, 0, 0));
-  let overview = hit?.ok ? await load(0, 0, 0, signal, hit) : false;
-  if (typeof overview === 'boolean') {
-    overview = await load(0, 0, 0, signal);
-    if (typeof overview === 'boolean') return overview;
+  let detailTiles = hit?.ok ? await load(0, 0, 0, signal, hit) : false;
+  if (typeof detailTiles === 'boolean') {
+    detailTiles = await load(0, 0, 0, signal);
+    if (typeof detailTiles === 'boolean') return detailTiles;
   }
   let done = true;
   await pool(
-    [...new Set(overview.detailTiles)].filter(a => boundsOverlap(ctx.bounds, xcTileBounds(5, a >> 8, a & 255))),
+    detailTiles.filter(a => boundsOverlap(ctx.bounds, xcTileBounds(5, a >> 8, a & 255))),
     XC_LANES,
     signal,
     async (a, lane) => {

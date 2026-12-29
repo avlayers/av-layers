@@ -32,6 +32,7 @@ import { sampleXcRgba, XC_MIN_KM, type XcDisplay, type XcFailureState, type XcRe
 const SOURCE_ID = 'av-xc-distance';
 const DETAIL_VIEW_MIN_ZOOM = 5.6;
 const MAX_CACHED_DETAIL_TILES = 6;
+const MAX_CONCURRENT_DETAIL_FETCHES = 2;
 const NOT_READY_RETRY_MS = 30_000;
 const SPRITE_HALF = 7;
 
@@ -58,6 +59,7 @@ interface XcFieldOptions {
   readonly baseUrl: string;
   readonly request?: (spec: ForecastRequestSpec) => ForecastRequestHandle;
   readonly budget?: PreparationBudget;
+  readonly relieve?: (bytes: number) => void;
   readonly build: ReadonlySignal<PinnedBuild | null>;
   readonly frame: ReadonlySignal<string | null>;
   readonly timeZone: ReadonlySignal<string>;
@@ -75,7 +77,7 @@ interface XcFieldOptions {
 
 export function installXcField(options: XcFieldOptions): () => void {
   const {
-    map, baseUrl, request, budget, build: buildSig, frame: frameSig, timeZone, active,
+    map, baseUrl, request, budget, relieve, build: buildSig, frame: frameSig, timeZone, active,
     shape: shapeSig, windowMode: windowSig, polar: polarSig, hatches: hatchesSig, theme: themeSig,
     opacity, onDisplay, onFailed, onVisible
   } = options;
@@ -268,9 +270,18 @@ export function installXcField(options: XcFieldOptions): () => void {
     const ok = Boolean(overview && active.peek());
     if (ok && budget) {
       const ovBytes = overview!.bytes;
-      const ovOk = overviewLease
-        ? overviewLease.resize(ovBytes)
-        : (overviewLease = budget.reserve('xc-tiles', ovBytes, 'foreground'))?.bytes === ovBytes;
+      const reserveOverview = (): boolean => {
+        if (overviewLease) return overviewLease.resize(ovBytes);
+        const next = budget.reserve('xc-tiles', ovBytes, 'foreground');
+        if (next?.bytes === ovBytes) { overviewLease = next; return true; }
+        next?.release();
+        return false;
+      };
+      let ovOk = reserveOverview();
+      if (!ovOk && relieve) {
+        relieve(ovBytes);
+        ovOk = reserveOverview();
+      }
       if (!ovOk) {
         overviewLease?.release(); overviewLease = null;
         detailLease?.release(); detailLease = null;
@@ -324,11 +335,15 @@ export function installXcField(options: XcFieldOptions): () => void {
     const sig = `${targetAddrs}`;
     if (sig !== targetSig) { targetSig = sig; capped.clear(); }
 
+    let activeDetails = inflight.size - (inflight.has(-1) ? 1 : 0);
     for (const addr of targetAddrs) {
       const kept = details.get(addr);
       if (kept) { details.delete(addr); details.set(addr, kept); continue; }
       if (inflight.has(addr) || failed.has(addr) || capped.has(addr)) continue;
+      if (capped.size > 0) break;
+      if (activeDetails >= MAX_CONCURRENT_DETAIL_FETCHES) break;
       inflight.add(addr);
+      activeDetails++;
       void fetchXcTile(clientOpts, build, { z: XC_DETAIL_ZOOM, x: addr >> 8, y: addr & 255, priority: 'background', signal }).then(tile => {
         if (!isLive(signal, gen)) return;
         inflight.delete(addr);
@@ -336,12 +351,13 @@ export function installXcField(options: XcFieldOptions): () => void {
         while (details.size >= MAX_CACHED_DETAIL_TILES) details.delete(details.keys().next().value!);
         details.set(addr, prepareTile(tile, build));
         revision++;
-        leaseAndPaint();
+        if (leaseAndPaint()) requestVisibleDetails(build, gen, signal);
       }, () => {
         if (!isLive(signal, gen)) return;
         inflight.delete(addr);
         failed.add(addr);
         if (hasVisibleDetailFailure(computeRenderBounds())) onFailed('coarse');
+        requestVisibleDetails(build, gen, signal);
       });
     }
   };

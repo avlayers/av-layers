@@ -1,151 +1,39 @@
 /** Live XC tiles (`0/0/0` overview + `5/x/y` detail) and `/route-estimate` XC task reader. */
 import { deflateRawSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, createPreparationBudget, type ApiClient, type PinnedBuild } from '@av/client';
+import { ApiError } from '@av/client';
 import {
   decodeXcTile,
   encodeXcBearing,
   encodeXcKm,
   encodeXcTile,
   XC_CELL_COVERED,
-  XC_CELL_LAND,
   XC_DETAIL_ZOOM,
   XC_FRAME_DAYLIGHT,
   XC_FRAME_HAZARD,
   XC_FRAME_UNAVAILABLE,
-  XC_POLARS,
   xcTileAddr,
   xcTileBounds,
   type XcTile
 } from '@av/contracts/xc-file';
 import { WORLD, xy, type Box } from '@av/pilot';
-import { buildOf, CYCLE, firstHours, HOUR, NO_STORAGE, NOW } from '../../../test/served.ts';
-import { clockAt } from '../../clock.ts';
+import { buildOf, CYCLE, firstHours, HOUR } from '../../../test/served.ts';
+import {
+  boxAround,
+  createXcTestHarness,
+  DEFAULT_XC_OPTS as DEFAULT_OPTS,
+  makeXcTestTile as makeTile
+} from '../../../test/xc.ts';
 import { hasFailed, valueOf } from '../../reading.ts';
-import { RequestCache } from '../requests.ts';
-import { createRuns } from '../runs/index.ts';
-import { createXcTiles, type XcServer } from './tiles.ts';
 
 const fetchXcTile = vi.fn();
+const harness = (opts?: Parameters<typeof createXcTestHarness>[1]) => createXcTestHarness(fetchXcTile, opts);
 
 beforeEach(() => {
   vi.useFakeTimers();
   fetchXcTile.mockReset();
 });
 afterEach(() => vi.useRealTimers());
-
-const CLOCK = clockAt('Europe/Vienna', NOW);
-const DEFAULT_OPTS = { shape: 'open', window: 'hour', polar: 'pg-sport' } as const;
-
-function boxAround(lat: number, lon: number, degSpan: number): Box {
-  const [cx, cy] = xy(lat, lon);
-  const half = (degSpan / 2) * 1024;
-  return [cx - half, cy - half, cx + half, cy + half];
-}
-
-type Planes = Required<Pick<XcTile, 'cellFlags' | 'frameFlags' | 'openCodes' | 'closedCodes' | 'dirCodes'>>;
-type TestTile = Partial<
-  Pick<XcTile, 'z' | 'x' | 'y' | 'bounds' | 'columns' | 'rows' | 'activeFrames' | 'detailTiles'>
-> & {
-  fill?: (args: Planes & { cells: number }) => void;
-};
-function makeTile(build: PinnedBuild, options: TestTile = {}): XcTile {
-  const { z = 0, x = 0, y = 0, columns = 4, rows = 4 } = options;
-  const { activeFrames = [0, 1, 2], detailTiles, fill } = options;
-  const bounds = options.bounds ?? ([-180, -60, 180, 60] as const);
-  const frames = build.manifest.frames.map(f => f.id);
-  const cells = columns * rows;
-  const cellFlags = new Uint8Array(cells).fill(XC_CELL_COVERED | XC_CELL_LAND);
-  const frameFlags = new Uint8Array(activeFrames.length * cells).fill(XC_FRAME_DAYLIGHT);
-  const openCodes = XC_POLARS.map((_, p) => new Uint8Array(activeFrames.length * cells).fill(encodeXcKm(40 + p * 20)));
-  const closedCodes = XC_POLARS.map((_, p) =>
-    new Uint8Array(activeFrames.length * cells).fill(encodeXcKm(25 + p * 15))
-  );
-  const dirCodes = XC_POLARS.map(() => new Uint8Array(activeFrames.length * cells).fill(encodeXcBearing(90)));
-  fill?.({ cellFlags, frameFlags, openCodes, closedCodes, dirCodes, cells });
-  return {
-    model: build.manifest.model,
-    buildId: build.manifest.buildId,
-    z,
-    x,
-    y,
-    bounds: [...bounds],
-    columns,
-    rows,
-    frames,
-    activeFrames: [...activeFrames],
-    polars: [...XC_POLARS],
-    ...(detailTiles ? { detailTiles: [...detailTiles] } : {}),
-    cellFlags,
-    frameFlags,
-    openCodes,
-    closedCodes,
-    dirCodes
-  };
-}
-
-function harness({
-  builds,
-  online = true,
-  budgetBytes = 16 * 1024 * 1024
-}: {
-  builds?: readonly PinnedBuild[];
-  online?: boolean;
-  budgetBytes?: number;
-} = {}) {
-  const list = builds ?? [buildOf({ model: 'icon-d2', id: 'd2-1', cycle: CYCLE, hours: firstHours(48) })];
-  const byModel = new Map(list.map(b => [b.manifest.model as string, b]));
-  const api = {
-    catalog: async () =>
-      [...byModel.keys()].map(model => ({
-        model,
-        available: true,
-        bounds: [-180, -90, 180, 90],
-        nominalDxMeters: 2200
-      })),
-    latest: async (model: string) => byModel.get(model),
-    sample: async () => ({ frames: [{ layers: { 'sfc-temp-c': { status: 'ok', value: 20 } } }] }),
-    isWithdrawn: () => false
-  } as unknown as ApiClient;
-  const requests = new RequestCache();
-  const runs = createRuns(api, requests, () => NOW, NO_STORAGE);
-  const budget = createPreparationBudget(budgetBytes);
-  const evictCache = vi.fn();
-  const server: XcServer = {
-    baseUrl: 'https://example.test',
-    request: vi.fn() as unknown as XcServer['request'],
-    budget,
-    now: () => Date.now(),
-    requestTimeoutMs: 10_000,
-    evictCache
-  };
-  let isOnline = online;
-  const tiles = createXcTiles({
-    server,
-    requests,
-    runs,
-    clockOf: () => CLOCK,
-    isOnline: () => isOnline,
-    fetchTile: fetchXcTile as unknown as NonNullable<Parameters<typeof createXcTiles>[0]['fetchTile']>
-  });
-  return {
-    build: list[0]!,
-    tiles,
-    requests,
-    budget,
-    evictCache,
-    async settle(opts: Parameters<typeof tiles>[0], ms: number, box: Box) {
-      for (let i = 0; i < 4; i++) {
-        tiles(opts, ms, box, { model: null });
-        await vi.advanceTimersByTimeAsync(50);
-      }
-      return tiles(opts, ms, box, { model: null });
-    },
-    setOnline: (v: boolean) => {
-      isOnline = v;
-    }
-  };
-}
 
 describe('live XC tiles', () => {
   it('decodes flags, polars, shapes, bearings and makes 0 extra HTTP calls on scrub/mode/wing toggles', async () => {
@@ -282,23 +170,27 @@ describe('live XC tiles', () => {
       await vi.advanceTimersByTimeAsync(50);
     }
 
-    /* Overview ready, detail tiles in flight -> approximate: true, rest: loading, capped at <= 6 */
+    /* Overview ready, detail tiles in flight -> approximate: true, rest: loading, bounded to <= 2 concurrent fetches */
     const coarse = h.tiles(DEFAULT_OPTS, t0, zoomedBox, { model: null });
     expect(coarse.state).toBe('ready');
     expect(coarse.state === 'ready' && coarse.rest?.state).toBe('loading');
     const coarseField = valueOf(coarse)!;
     expect(coarseField.approximate).toBe(true);
+    expect(resolveDetails.length).toBeGreaterThan(0);
+    expect(resolveDetails.length).toBeLessThanOrEqual(2);
+
+    /* Drain all 6 requested detail tiles (in waves of <= 2 concurrent); truncated (>6) stays approximate=true
+       with per-point approximateAt=false inside loaded center tiles and true inside unloaded outer tiles */
+    while (resolveDetails.length) {
+      expect(resolveDetails.length).toBeLessThanOrEqual(2);
+      resolveDetails.splice(0).forEach(fn => fn());
+      await vi.advanceTimersByTimeAsync(50);
+    }
     const detailCalls = fetchXcTile.mock.calls.filter(c => (c[2] as { z: number }).z === XC_DETAIL_ZOOM);
-    expect(detailCalls.length).toBeGreaterThan(0);
-    expect(detailCalls.length).toBeLessThanOrEqual(6);
+    expect(detailCalls.length).toBe(6);
     /* Verify both sides of antimeridian (tx=31 and tx=0) were requested */
     const xs = new Set(detailCalls.map(c => (c[2] as { x: number }).x));
     expect(xs.has(31) && xs.has(0)).toBe(true);
-
-    /* Resolve all 6 requested detail tiles -> Field object identity changes; truncated (>6) stays approximate=true
-       with per-point approximateAt=false inside loaded center tiles and true inside unloaded outer tiles */
-    resolveDetails.forEach(fn => fn());
-    await vi.advanceTimersByTimeAsync(50);
     const fine = h.tiles(DEFAULT_OPTS, t0, zoomedBox, { model: null });
     expect(fine.state).toBe('ready');
     expect(fine.state === 'ready' && fine.rest).toBeUndefined();
@@ -425,6 +317,64 @@ describe('live XC tiles', () => {
 
     const fAfter = valueOf(await h.settle(DEFAULT_OPTS, t0, wide))!;
     expect(fAfter).not.toBe(fBefore);
+  });
+
+  it('stays cleanly on coarse overview without retrying on a 64 MiB (2 GiB) budget and recovers detail tiles once memory frees', async () => {
+    const MIB = 1024 * 1024;
+    const hours = firstHours(100);
+    const build = buildOf({ model: 'icon-eu', id: 'eu-100', cycle: CYCLE, hours });
+    const h = harness({ builds: [build], budgetBytes: 64 * MIB });
+    // Simulate held map/wind memory (26 MiB) leaving 38 MiB free: fits 19.2 MiB overview, leaves ~18.8 MiB (< 20.3 MiB detail).
+    const heldMap = h.budget.reserve('wind-cache', 26 * MIB, 'foreground')!;
+    const activeFrames = Array.from({ length: 100 }, (_, i) => i);
+    const addrs = [(16 << 8) | 11, (17 << 8) | 11];
+    const ov = makeTile(build, {
+      bounds: [-23.5, 29.5, 62.5, 70.5],
+      columns: 180,
+      rows: 86,
+      activeFrames,
+      detailTiles: addrs
+    });
+    const detailTile = (x: number, y: number) =>
+      makeTile(build, {
+        z: XC_DETAIL_ZOOM,
+        x,
+        y,
+        bounds: xcTileBounds(XC_DETAIL_ZOOM, x, y),
+        columns: 128,
+        rows: 128,
+        activeFrames,
+        fill: ({ openCodes }) => openCodes[1]!.fill(encodeXcKm(140))
+      });
+    fetchXcTile.mockImplementation((_opts: unknown, _b: unknown, req: { z: number; x: number; y: number }) =>
+      Promise.resolve(req.z === 0 ? ov : detailTile(req.x, req.y))
+    );
+
+    const t0 = Date.parse(build.manifest.frames[0]!.validTime);
+    const zoomed = boxAround(47, 10, 12);
+    const settled = await h.settle(DEFAULT_OPTS, t0, zoomed);
+    expect(settled.state).toBe('ready');
+    expect(hasFailed(settled)).toBe(false);
+    expect(valueOf(settled)!.approximate).toBe(true);
+    expect(valueOf(settled)!.at(...xy(47, 10))).toBeCloseTo(60_000, -2);
+
+    const callsAfterSettle = fetchXcTile.mock.calls.length;
+    // Advance past RequestCache's 2s -> 5s -> 15s -> 30s -> 60s retry schedule; zero retry fetches should occur.
+    for (const ms of [2_500, 6_000, 16_000, 31_000, 65_000]) {
+      await vi.advanceTimersByTimeAsync(ms);
+      const reading = h.tiles(DEFAULT_OPTS, t0, zoomed, { model: null });
+      expect(reading.state).toBe('ready');
+      expect(hasFailed(reading)).toBe(false);
+    }
+    expect(fetchXcTile.mock.calls.length).toBe(callsAfterSettle);
+
+    // Once held memory frees up (44.8 MiB free >= 2 × 20.3 MiB detail), cached nulls clear and detail tiles recover cleanly.
+    heldMap.release();
+    const recovered = await h.settle(DEFAULT_OPTS, t0, zoomed);
+    expect(recovered.state).toBe('ready');
+    expect(hasFailed(recovered)).toBe(false);
+    expect(valueOf(recovered)!.approximate).toBe(false);
+    expect(valueOf(recovered)!.at(...xy(47, 10))).toBeCloseTo(140_000, -2);
   });
 });
 
