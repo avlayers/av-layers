@@ -343,6 +343,13 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
   it('serves the same canonical answers from published route inputs, including pruning and pressure', async () => {
     const { f } = makeFixtureWithMapData();
     const model = f.manifest.model, prefix = routeWeatherPrefix(model, f.buildId);
+    expect(prefix).toBe(`route-weather/v3/${model}/${f.buildId}`);
+    // Ignores stale legacy route-weather/v1 and route-weather/v2 objects.
+    for (const ver of ['v1', 'v2'] as const) for (const name of ['index.bin', '0.bin']) {
+      const stale = `route-weather/${ver}/${model}/${f.buildId}/${name}`;
+      f.objects.set(stale, Uint8Array.of(0xff, 0x00, 0xfe));
+      f.shardSha.set(stale, 'f'.repeat(64));
+    }
     const bucket = estimateBucket(f);
     const read = (weather: string, storage = bucket) => fetchApi(f.app, `/v1/models/${model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`,
       workerEnv(storage, { AV_RESPONSE_CACHE: 'off', AV_ROUTE_WEATHER: weather }));
@@ -772,12 +779,29 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect(c1.status).toBe(200);
       expect((await c1.json() as { origin: { name?: string } }).origin.name).toBe('LaunchOne');
       expect(memCache.puts).toBe(1);
+      const [v16Key] = memCache.entries.keys();
+      expect(v16Key).toBeDefined();
+      expect(new URL(v16Key!).searchParams.get('__representation')).toMatch(/^route-estimate-v16-none:map-v1:/);
       expect([...memCache.internal.keys()].some(url => decodeURIComponent(url).includes('/wind:'))).toBe(false);
       const readsAfterFirst = r2Gets;
       const c2 = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0&speed=39&name=LaunchTwo`, cachedEnv);
       expect(c2.status).toBe(200);
       expect((await c2.json() as { origin: { name?: string } }).origin.name).toBe('LaunchTwo');
       expect(r2Gets).toBe(readsAfterFirst);
+
+      // A stale pre-bump route-estimate-v15 Cache API entry never satisfies v16 requests.
+      const v16Entry = memCache.entries.get(v16Key!)!;
+      memCache.entries.clear();
+      memCache.entries.set(v16Key!.replace('route-estimate-v16-', 'route-estimate-v15-'), {
+        ...v16Entry,
+        bytes: encJson({ poisoned: true })
+      });
+      const c3 = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`, cachedEnv);
+      expect(c3.status).toBe(200);
+      expect(c3.headers.get('x-av-response-cache')).toBe('miss');
+      expect(await c3.json()).not.toHaveProperty('poisoned');
+      expect(memCache.puts).toBe(2);
+      expect(memCache.entries.has(v16Key!)).toBe(true);
     } finally {
       vi.unstubAllGlobals();
     }

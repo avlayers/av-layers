@@ -69,8 +69,8 @@ export function suggestXcRoutes(
   const origLoc = locateLatticePoint(lattice, origin.lat, origin.lon);
   const oCell = origLoc.cell;
   const oLat = round5(origin.lat), oLon = round5(normalizeLon(origin.lon));
-  const originAir = resolveOriginAir(lattice, polar, oCell, oLat, oLon, origin.groundM);
-  const { gnd: originGnd, lGnd, airMax: oAirMax, reqAlt, effCrest } = originAir;
+  const originAir = resolveOriginAir(lattice, polar, oCell, oLat, oLon, origin.groundM, origLoc);
+  const { gnd: originGnd, lGnd, airMax: oAirMax, reqAlt, effCrest, safeExitMask } = originAir;
   const originTp = { lat: oLat, lon: oLon, ...(origin.name ? { name: origin.name } : {}), groundM: originGnd };
 
   const reply = (
@@ -334,9 +334,9 @@ export function suggestXcRoutes(
   }
 
   const hasWh = Boolean(options.solved && !options.solved.allowWindHazard && windOnlyHazard && hazard.some((h, i) => h && !isHardHazard(workLattice, i, polar, true)));
-  const solved = options.solved && !hasWh ? options.solved : solveXcOpenGrid(workLattice, polar, {
+  const solved = options.solved && !hasWh && !(effCrest < crestM[oCell]!) ? options.solved : solveXcOpenGrid(workLattice, polar, {
     checkpoint: options.checkpoint, onAllocateBytes: options.onAllocateBytes,
-    triangleCell: oCell, triangleCellCrestM: effCrest, triangleCellAirMaxM: oAirMax, allowWindHazard: true
+    triangleCell: oCell, triangleCellCrestM: effCrest, triangleCellAirMaxM: oAirMax, triangleCellExitMask: safeExitMask, allowWindHazard: true
   });
 
   const want = options.mode ?? 'auto';
@@ -464,7 +464,7 @@ export function suggestXcRoutes(
   const remStarts = primaryRank.filter(f => !activeStarts.includes(f));
   if (!best.size && remStarts.length) evalCap = Math.min(maxEvals, Math.max(evals + 1, Math.floor(maxEvals * 0.65)));
 
-  const maxTriV = wantTri ? triVertexLimit : 0;
+  const maxTriV = wantTri ? Math.min(V, triVertexLimit) : 0;
   const pairLim = wantOpen ? V : maxTriV;
   const minOpenM = minScoredMForRank(best.get('open')?.rank ?? -1, XC_MULTIPLIERS.open);
   const maxClosedM = Math.min(maxRouteM, Math.max(60_000, peakOpenM * 3.1));

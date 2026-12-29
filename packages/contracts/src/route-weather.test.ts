@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
 import { mapFrameCount, PRODUCTS } from './products.js';
 import {
-  encodeRouteWeatherIndex, legacyRouteWeatherPrefix, parseRouteWeatherIndex, routeWeatherLayout,
+  encodeRouteWeatherIndex, legacyRouteWeatherPrefixes, parseRouteWeatherIndex, routeWeatherLayout,
   routeWeatherPrefix, ROUTE_INDEX_LIMIT
 } from './route-weather.ts';
 
@@ -41,6 +41,13 @@ it('addresses every GFS record across part boundaries and binds the window to th
     sha256: 'a'.repeat(64)
   }));
   const bytes = encodeRouteWeatherIndex(m, map, shards, records);
+  expect(routeWeatherPrefix(m.model, m.buildId)).toBe(`route-weather/v3/${m.model}/${m.buildId}`);
+  expect(new TextDecoder().decode(bytes.subarray(0, 19))).toBe('["route-weather/v3"');
+  for (const ch of ['1', '2'] as const) {
+    const legacy = bytes.slice();
+    legacy[17] = ch.charCodeAt(0);
+    expect(() => parseRouteWeatherIndex(legacy, m, map)).toThrow('Wrong route weather index');
+  }
   expect(bytes.length).toBeLessThan(ROUTE_INDEX_LIMIT);
   const read = parseRouteWeatherIndex(bytes, m, map);
   expect(read(0, 0)).toEqual({ part: 0, stored: shards[0], offset: 0, ...records[0] });
@@ -55,13 +62,8 @@ it('addresses every GFS record across part boundaries and binds the window to th
   expect(() => parseRouteWeatherIndex(bytes, { ...m, mapData: { ...map, sha256: 'b'.repeat(64) } }, map)).toThrow('Route weather identity mismatch');
   expect(() => parseRouteWeatherIndex(bytes, { ...m, mapData: { ...map, bytes: map.bytes + 1 } }, map)).toThrow('Route weather identity mismatch');
   expect(parseRouteWeatherIndex(bytes, { ...m, mapData: undefined }, map)(0, 0)).toEqual({ part: 0, stored: shards[0], offset: 0, ...records[0] });
-  expect(routeWeatherPrefix('gfs', 'b1')).toBe('route-weather/v2/gfs/b1');
-  expect(legacyRouteWeatherPrefix('gfs', 'b1')).toBe('route-weather/v1/gfs/b1');
-  const v1Header = new Uint8Array(bytes);
-  const idx = new TextDecoder().decode(v1Header).indexOf('route-weather/v2');
-  expect(idx).toBeGreaterThanOrEqual(0);
-  v1Header[idx + 'route-weather/v'.length] = '1'.charCodeAt(0);
-  expect(() => parseRouteWeatherIndex(v1Header, m, map)).toThrow('Wrong route weather index');
+  expect(routeWeatherPrefix('gfs', 'b1')).toBe('route-weather/v3/gfs/b1');
+  expect(legacyRouteWeatherPrefixes('gfs', 'b1')).toEqual(['route-weather/v2/gfs/b1', 'route-weather/v1/gfs/b1']);
   expect(() => parseRouteWeatherIndex(bytes.subarray(0, -1), m, map)).toThrow();
   bytes.fill(0, bytes.length - 36);
   expect(() => parseRouteWeatherIndex(bytes, m, map)).toThrow();

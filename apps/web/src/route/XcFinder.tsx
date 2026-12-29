@@ -13,23 +13,21 @@ import {
   type XcUnflyableDetail,
   type XcWindow
 } from '@av/feed';
-import { boxOf, GROUND_CELL, isTowField, latLon, ROUTE_SPEEDS, routeLine, type Format, type Pos } from '@av/pilot';
+import { ROUTE_SPEEDS, routeLine, type Format } from '@av/pilot';
 import { clamp } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 import { Blank, Icon, Loading, Segments, Toggle } from '@av/ui';
-import { placeNow } from '../core/bars.ts';
 import { clockNow, msOf } from '../core/clock.ts';
 import { chosen, feed } from '../core/feed.ts';
-import { routeRun, stableOrigin } from '../core/forecast.ts';
+import { routeRun } from '../core/forecast.ts';
 import { format } from '../core/format.ts';
-import { launchOfTurnpoint } from '../core/placeat.ts';
 import { activeSchedule, CLEARANCE, isSameLine, keptRoute, scheduled, showLine } from '../core/routes.ts';
 import { define, named, toast } from '../core/run.ts';
 import { isWide } from '../core/size.ts';
 import { assign, NO_SCHEDULE, ownSpeed, S } from '../core/state.ts';
-import { dayOf, exactHour, noonOf } from '../core/time.ts';
+import { dayOf, exactHour } from '../core/time.ts';
 import { XC_WING_OPTIONS } from '../core/xc-wings.ts';
-import { beginTask } from './commands.ts';
+import { beginTask, xcOrigin, type NamedStanding } from './commands.ts';
 
 const XC_WINDOWS = [
   { value: 'hour', show: 'Hour' },
@@ -64,44 +62,32 @@ const BLANKS: Partial<Record<string, readonly [IconName, string, string?]>> = {
   offline: ['nosignal', 'No signal', 'retry']
 };
 
-function xcOrigin(): Standing | null {
-  const first = stableOrigin(S.route.points);
-  const src = first ? launchOfTurnpoint(first) : placeNow();
-  if (src.state === 'loading') return null;
-  if (valueOf(src)) return valueOf(src)!;
-  const at: Pos = first ?? [S.map.x, S.map.y];
-  const rel = feed().relief(boxOf([at], 60), GROUND_CELL);
-  if (rel.state === 'loading') return null;
-  const alt = valueOf(rel)?.at(...at) ?? undefined;
-  return { ...latLon(at), ...(alt !== undefined && { alt }) };
-}
-
 let aOrigin = '';
 let aMode: XcWindow | '' = '';
-let aDay = NaN;
 let qMs = 0;
 let appMs: number | null = null;
 
 const near60s = (a: number, b: number | null): boolean => b !== null && Math.abs(a - b) < 60_000;
 
-function xcEstimateNow(): Reading<XcEstimate> {
-  const origin = xcOrigin();
-  if (!origin) return LOADING;
+function xcEstimate(origin: Standing): Reading<XcEstimate> {
   const originKey = `${origin.lat.toFixed(4)},${origin.lon.toFixed(4)}`;
   const startMode = S.xc.start;
-  const day = dayOf(S.t);
-  const nowMs = msOf(startMode === 'day' ? noonOf(day) : S.t);
+  const date = clockNow().date(dayOf(S.t));
+  const oClock = feed().clock(origin);
+  let nowMs = msOf(S.t);
+  if (startMode === 'day') {
+    nowMs = oClock.lack
+      ? Date.parse(date) + 432e5 - Math.round(origin.lon * 24e4)
+      : oClock.ms(oClock.day(date) * 24 + 12);
+  }
   const sameTime =
     aMode === startMode &&
-    (startMode === 'day'
-      ? aDay === day
-      : near60s(nowMs, qMs) || (S.route.suggestedMode !== null && near60s(nowMs, appMs)));
+    (near60s(nowMs, qMs) || (startMode !== 'day' && S.route.suggestedMode !== null && near60s(nowMs, appMs)));
   if (aOrigin !== originKey || !sameTime) {
     qMs = nowMs;
     appMs = null;
     aOrigin = originKey;
     aMode = startMode;
-    aDay = day;
   }
   return feed().xcRoutes(origin, qMs, S.xc.polar, chosen(), startMode, S.route.includeControlled);
 }
@@ -149,17 +135,20 @@ define({
   },
   'route-xc'(raw) {
     const mode = named(XC_MODES_LIST, raw);
-    const estimate = valueOf(xcEstimateNow());
+    const [origin] = xcOrigin();
+    const estimate = origin && valueOf(xcEstimate(origin));
     const task = estimate?.routes.find(route => route.mode === mode);
     if (estimate && task) applyTask(estimate, task);
   }
 });
 
-function taskNote(t: XcTask): readonly [IconName, string] | null {
-  if (t.dangerAirspace) return ['hazard', t.windAdvisory ? 'Danger · Windy' : 'Danger'];
-  if (t.windAdvisory) return ['wind', 'Windy'];
-  if (t.domainClipped) return ['globe', 'Model edge'];
-  return t.robustLate30m ? null : ['clock', 'Tight window'];
+function taskNotes(t: XcTask): readonly (readonly [IconName, string])[] {
+  const out: (readonly [IconName, string])[] = [];
+  if (t.dangerAirspace) out.push(['hazard', t.windAdvisory ? 'Danger · Windy' : 'Danger']);
+  else if (t.windAdvisory) out.push(['wind', 'Windy']);
+  if (t.domainClipped) out.push(['globe', 'Model edge']);
+  else if (!out.length && !t.robustLate30m) out.push(['clock', 'Tight window']);
+  return out;
 }
 
 function detailLabel(d: XcUnflyableDetail, fallback: string, fmt: Format, agl: boolean): string {
@@ -203,15 +192,27 @@ const tileBlank = (icon: IconName, label: string, retry?: string, verdict?: 'no'
     <Blank size="tile" icon={icon} label={label} {...(retry && { retry })} {...(verdict && { verdict })} />
   </div>
 );
+const labelOf = (...parts: readonly (string | false | undefined)[]) => parts.filter(Boolean).join(', ');
+const noteChip = ([id, text]: readonly [IconName, string]) => (
+  <>
+    <Icon id={id} size="xs" /> {text}
+  </>
+);
 
-function originIsAgl(): boolean {
-  if (S.above) return true;
-  const first = stableOrigin(S.route.points);
-  const spot = valueOf(first ? launchOfTurnpoint(first) : placeNow());
-  return Boolean(spot && isTowField(spot));
+function isActiveEstimate({ from, polar, controlled }: XcEstimate): boolean {
+  const s = activeSchedule(S.route, msOf(S.t), routeRun(), S.model);
+  return (
+    !!s &&
+    controlled === S.route.controlled &&
+    s.polar === polar &&
+    s.model === from.model &&
+    s.cycle === from.cycle &&
+    s.buildId === from.buildId
+  );
 }
 
-function finderBody(r: Reading<XcEstimate>) {
+function finderBody(r: Reading<XcEstimate>, fromName: string | false | undefined, origin: NamedStanding | null) {
+  if (!feed().online) return tileBlank(...BLANKS.offline!);
   if (r.state === 'loading')
     return (
       <div class="picture-wait">
@@ -219,18 +220,12 @@ function finderBody(r: Reading<XcEstimate>) {
       </div>
     );
   if (r.state === 'blank') return tileBlank(...(BLANKS[r.why] ?? ['off', 'Not loaded', 'retry']));
-  const { from, polar, controlled, routes } = r.value;
-  if (!routes.length) return tileBlank(...unflyableBlank(r.value, format(), clockNow(), originIsAgl()));
-  const s = activeSchedule(S.route, msOf(S.t), routeRun(), S.model);
-  const active =
-    !!s &&
-    controlled === S.route.controlled &&
-    s.polar === polar &&
-    s.model === from.model &&
-    s.cycle === from.cycle &&
-    s.buildId === from.buildId;
-  const { clock, distance, wind, units } = format();
-  const c = clockNow();
+  const fmt = format();
+  const c = origin ? feed().clock(origin) : clockNow();
+  const { controlled, routes } = r.value;
+  if (!routes.length) return tileBlank(...unflyableBlank(r.value, fmt, c, S.above || Boolean(origin?.isTow)));
+  const active = isActiveEstimate(r.value);
+  const { clock, distance, wind, units } = fmt;
   return XC_MODES_LIST.map(m => {
     const [glyph, name] = MODE_META[m];
     const head = (
@@ -241,7 +236,7 @@ function finderBody(r: Reading<XcEstimate>) {
     const task = routes.find(t => t.mode === m);
     if (!task)
       return (
-        <button key={m} class="xc-task" disabled aria-label={`${name}, unavailable`}>
+        <button key={m} class="xc-task" disabled aria-label={labelOf(name, 'unavailable', fromName)}>
           <span>{head}</span>
           <span aria-hidden="true">—</span>
         </button>
@@ -249,7 +244,7 @@ function finderBody(r: Reading<XcEstimate>) {
     const dist = distance(task.metres);
     const pts = `${Math.round(task.xcPoints)} pt`;
     const sub = `${clock(c.t(task.startMs))}–${clock(c.t(task.arrivalMs))} · ${wind(task.averageSpeedMps)} ${units.wind}`;
-    const note = taskNote(task);
+    const [note, extra] = taskNotes(task);
     const pressed =
       active &&
       (!S.route.suggestedMode || S.route.suggestedMode === m) &&
@@ -263,7 +258,7 @@ function finderBody(r: Reading<XcEstimate>) {
         class="xc-task"
         data-act={`route-xc:${m}`}
         aria-pressed={pressed}
-        aria-label={[name, dist, pts, sub, controlled && CLEARANCE, note?.[1]].filter(Boolean).join(', ')}
+        aria-label={labelOf(name, dist, pts, sub, controlled && CLEARANCE, note?.[1], extra?.[1], fromName)}
       >
         <span>
           {head}
@@ -274,12 +269,8 @@ function finderBody(r: Reading<XcEstimate>) {
           <strong>{dist}</strong>
           <small>
             {pts}
-            {note && (
-              <>
-                {' · '}
-                <Icon id={note[0]} size="xs" /> {note[1]}
-              </>
-            )}
+            {note && <> · {noteChip(note)}</>}
+            {extra && <> · {noteChip(extra)}</>}
           </small>
         </span>
       </button>
@@ -289,6 +280,7 @@ function finderBody(r: Reading<XcEstimate>) {
 
 const INCLUDE = 'Include controlled airspace';
 export function XcFinder() {
+  const [origin, inView] = xcOrigin();
   return (
     <div class="rows" data-scroll>
       <div class="xc-wing">
@@ -300,7 +292,7 @@ export function XcFinder() {
           {INCLUDE}
         </Toggle>
       </div>
-      {finderBody(xcEstimateNow())}
+      {finderBody(origin ? xcEstimate(origin) : LOADING, !inView && origin?.name, origin)}
     </div>
   );
 }

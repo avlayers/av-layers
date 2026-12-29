@@ -70,7 +70,7 @@ gh workflow run forecast-series.yml --ref main -f environment=production -f mode
 ```
 
 After you retire a model, delete its folder under each of `series/v1/`, `launches/v1/`,
-`xc/v1/` and `route-weather/v2/`.
+`xc/v1/` and `route-weather/v3/` (along with any remaining `route-weather/v2/` or `route-weather/v1/` folders).
 
 ### Series copy
 
@@ -98,7 +98,8 @@ To withdraw a run from the history:
 The Open and Closed-circuit reach over the whole model, for every daylight hour and four
 wings, around the newest [airspace](#airspace-data).
 
-The same job writes compact inputs for suggested tasks to `route-weather/v2/`. If it reports
+The same job writes compact inputs for suggested tasks to `route-weather/v3/` and drains older
+`route-weather/v2/` and `route-weather/v1/` copies during retention. If it reports
 `unsupported layout` or `unsupported inputs`, it wrote no copy: check the model's grid,
 horizon, fields and terrain. `AV_ROUTE_WEATHER` lists the models whose copies the API reads,
 `*` for all. Clear it to go back to the slower readers. After a wrong answer, also raise the
