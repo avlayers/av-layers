@@ -1,7 +1,9 @@
 import { gunzipSync } from 'node:zlib';
 import { expect, it } from 'vitest';
 import type { StoredModelPointer } from '@av/contracts';
-import { parseRouteWeatherIndex, routeWeatherKey, routeWeatherLayout, routeWeatherPrefix } from '@av/contracts/route-weather';
+import {
+  legacyRouteWeatherPrefix, parseRouteWeatherIndex, routeWeatherKey, routeWeatherLayout, routeWeatherPrefix
+} from '@av/contracts/route-weather';
 import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
 import { MemoryStorage } from '~tests/memory-storage.js';
 import { sha256 } from '../apps/batch/src/local-file.js';
@@ -140,4 +142,21 @@ it('pruneRouteWeather deletes nothing on missing pointer, ignores nested index.b
   expect(batches[1]).toHaveLength(2);
   expect(interrupted.bytes(routeWeatherKey(routeWeatherPrefix('icon-eu', Z)))).toBeDefined();
   expect(interrupted.bytes(`series/v1/gfs/${Z}/index.json`)).toBeDefined();
+
+  // Transitional v1 + v2 drain: prunes retired builds from both v2 and legacy v1 while keeping retained copies and other models.
+  const dual = new MemoryStorage();
+  for (const id of [Z, A, B]) {
+    for (const pfx of [routeWeatherPrefix('gfs', id), legacyRouteWeatherPrefix('gfs', id)]) {
+      dual.set(routeWeatherKey(pfx), Uint8Array.of(1), { metadata: { sha256: 'b'.repeat(64) } });
+      dual.set(routeWeatherKey(pfx, 0), Uint8Array.of(2));
+    }
+  }
+  dual.set(routeWeatherKey(legacyRouteWeatherPrefix('icon-eu', Z)), Uint8Array.of(4));
+  expect(await pruneRouteWeather(dual, pointer(B, [B, A]), pointer(B, [B, A]), B)).toBe(4);
+  expect(dual.bytes(routeWeatherKey(routeWeatherPrefix('gfs', Z)))).toBeUndefined();
+  expect(dual.bytes(routeWeatherKey(legacyRouteWeatherPrefix('gfs', Z)))).toBeUndefined();
+  expect(dual.bytes(routeWeatherKey(legacyRouteWeatherPrefix('gfs', Z), 0))).toBeUndefined();
+  expect(dual.bytes(routeWeatherKey(routeWeatherPrefix('gfs', A)))).toBeDefined();
+  expect(dual.bytes(routeWeatherKey(legacyRouteWeatherPrefix('gfs', A)))).toBeDefined();
+  expect(dual.bytes(routeWeatherKey(legacyRouteWeatherPrefix('icon-eu', Z)))).toBeDefined();
 });

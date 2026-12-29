@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { StoredModelPointer } from '@av/contracts';
-import { routeWeatherKey, routeWeatherPrefix } from '@av/contracts/route-weather';
+import { legacyRouteWeatherPrefix, routeWeatherKey, routeWeatherPrefix } from '@av/contracts/route-weather';
 import { seriesPrefix } from '@av/contracts/wind-series';
 import { MemoryStorage } from '~tests/memory-storage.js';
 import { pruneRouteWeather } from '../../../scripts/route-weather.js';
@@ -94,7 +94,7 @@ it('measures builds by part and classifies both series and routeWeather copies w
   expect(store.deletes).toEqual([]);
   expect(store.gets).toEqual(['catalog/gfs/latest.json', 'catalog/gfs/latest.json']);
   expect(store.heads).toEqual([`builds/gfs/${LATEST}/manifest.json`, `builds/gfs/${PREVIOUS}/manifest.json`]);
-  expect(store.lists).toEqual(['builds/gfs/', 'series/v1/gfs/', 'route-weather/v1/gfs/', 'history/v1/gfs/', 'launches/v1/gfs/', 'xc/v1/gfs/']);
+  expect(store.lists).toEqual(['builds/gfs/', 'series/v1/gfs/', 'route-weather/v2/gfs/', 'route-weather/v1/gfs/', 'history/v1/gfs/', 'launches/v1/gfs/', 'xc/v1/gfs/']);
   expect(report.latestBuildId).toBe(LATEST);
   expect(report.projectionLatestBuildId).toBe(LATEST);
   expect(report.builds).toEqual({
@@ -150,7 +150,7 @@ it('counts what cleanup counts: a pointer row without its manifest is unreferenc
   const none = await storageReport(store, 'gfs', NOW);
   expect(store.gets).toEqual(['catalog/gfs/latest.json', 'catalog/gfs/latest.json']);
   expect(store.heads).toEqual([]);
-  expect(store.lists).toEqual(['builds/gfs/', 'series/v1/gfs/', 'route-weather/v1/gfs/', 'history/v1/gfs/', 'launches/v1/gfs/', 'xc/v1/gfs/']);
+  expect(store.lists).toEqual(['builds/gfs/', 'series/v1/gfs/', 'route-weather/v2/gfs/', 'route-weather/v1/gfs/', 'history/v1/gfs/', 'launches/v1/gfs/', 'xc/v1/gfs/']);
   expect(store.puts).toEqual([]);
   expect(store.deletes).toEqual([]);
   expect(none).toMatchObject({
@@ -220,7 +220,7 @@ it('streams builds via listBuilds, classifies control/provenance/stray files, ig
   expect(listBuildsCalls).toBe(1);
   expect(store.gets).toEqual(['catalog/gfs/latest.json', 'catalog/gfs/latest.json']);
   expect(store.heads).toEqual([`builds/gfs/${LATEST}/manifest.json`]);
-  expect(store.lists).toEqual(['builds/gfs/', 'series/v1/gfs/', 'route-weather/v1/gfs/', 'history/v1/gfs/', 'launches/v1/gfs/', 'xc/v1/gfs/']);
+  expect(store.lists).toEqual(['builds/gfs/', 'series/v1/gfs/', 'route-weather/v2/gfs/', 'route-weather/v1/gfs/', 'history/v1/gfs/', 'launches/v1/gfs/', 'xc/v1/gfs/']);
   expect(store.puts).toEqual([]);
   expect(store.deletes).toEqual([]);
   expect(report.builds).toEqual({
@@ -266,15 +266,17 @@ it('reports an empty bucket cleanly with no unreferenced copy buckets', async ()
   expect(summary).not.toContain('Unreferenced route weather copies');
 });
 
-it('counts unfinished regional weather without including other models', async () => {
+it('counts unfinished regional weather across v2 and draining v1 without including other models', async () => {
   const store = new Store();
-  store.set(`route-weather/v1/icon-ch1/${STALLED}/0.bin`, bytes(7));
-  store.set(`route-weather/v1/gfs/${LATEST}/0.bin`, bytes(9));
+  store.set(`route-weather/v2/icon-ch1/${STALLED}/0.bin`, bytes(7));
+  store.set(`route-weather/v1/icon-ch1/${OLD}/0.bin`, bytes(5));
+  store.set(`route-weather/v2/gfs/${LATEST}/0.bin`, bytes(9));
+  store.set(`route-weather/v1/gfs/${OLD}/0.bin`, bytes(11));
   expect((await storageReport(store, 'icon-ch1', NOW)).routeWeather).toEqual({
-    objects: 1, bytes: 7,
+    objects: 2, bytes: 12,
     kept: [],
     removable: { builds: 0, objects: 0, bytes: 0, unindexed: 0 },
-    unreferenced: { builds: 1, objects: 1, bytes: 7, unindexed: 1 },
+    unreferenced: { builds: 2, objects: 2, bytes: 12, unindexed: 2 },
     unknownSizes: 0
   });
 });
@@ -296,7 +298,7 @@ it('distinguishes initial latestBuildId from projectionLatestBuildId when the po
   const changedReport = await storageReport(changed, 'gfs', NOW);
   expect(changed.gets).toEqual(['catalog/gfs/latest.json', 'catalog/gfs/latest.json']);
   expect(changed.heads).toEqual([`builds/gfs/${PREVIOUS}/manifest.json`, `builds/gfs/${OLD}/manifest.json`]);
-  expect(changed.lists).toEqual(['builds/gfs/', 'series/v1/gfs/', 'route-weather/v1/gfs/', 'history/v1/gfs/', 'launches/v1/gfs/', 'xc/v1/gfs/']);
+  expect(changed.lists).toEqual(['builds/gfs/', 'series/v1/gfs/', 'route-weather/v2/gfs/', 'route-weather/v1/gfs/', 'history/v1/gfs/', 'launches/v1/gfs/', 'xc/v1/gfs/']);
   expect(changed.puts).toEqual([]);
   expect(changed.deletes).toEqual([]);
   expect(changedReport.latestBuildId).toBe(PREVIOUS);
@@ -332,7 +334,7 @@ it('distinguishes initial latestBuildId from projectionLatestBuildId when the po
   const lostReport = await storageReport(lost, 'gfs', NOW);
   expect(lost.gets).toEqual(['catalog/gfs/latest.json', 'catalog/gfs/latest.json']);
   expect(lost.heads).toEqual([`builds/gfs/${LATEST}/manifest.json`, `builds/gfs/${PREVIOUS}/manifest.json`]);
-  expect(lost.lists).toEqual(['builds/gfs/', 'series/v1/gfs/', 'route-weather/v1/gfs/', 'history/v1/gfs/', 'launches/v1/gfs/', 'xc/v1/gfs/']);
+  expect(lost.lists).toEqual(['builds/gfs/', 'series/v1/gfs/', 'route-weather/v2/gfs/', 'route-weather/v1/gfs/', 'history/v1/gfs/', 'launches/v1/gfs/', 'xc/v1/gfs/']);
   expect(lost.puts).toEqual([]);
   expect(lost.deletes).toEqual([]);
   expect(lostReport.latestBuildId).toBe(LATEST);
@@ -371,7 +373,7 @@ it('distinguishes initial latestBuildId from projectionLatestBuildId when the po
   const appearedReport = await storageReport(appeared, 'gfs', NOW);
   expect(appeared.gets).toEqual(['catalog/gfs/latest.json', 'catalog/gfs/latest.json']);
   expect(appeared.heads).toEqual([]);
-  expect(appeared.lists).toEqual(['builds/gfs/', 'series/v1/gfs/', 'route-weather/v1/gfs/', 'history/v1/gfs/', 'launches/v1/gfs/', 'xc/v1/gfs/']);
+  expect(appeared.lists).toEqual(['builds/gfs/', 'series/v1/gfs/', 'route-weather/v2/gfs/', 'route-weather/v1/gfs/', 'history/v1/gfs/', 'launches/v1/gfs/', 'xc/v1/gfs/']);
   expect(appeared.puts).toEqual([]);
   expect(appeared.deletes).toEqual([]);
   expect(appearedReport.latestBuildId).toBeNull();
@@ -535,6 +537,25 @@ it('matches zero-deletion writer behavior when no pointer exists', async () => {
   const prior: StoredModelPointer = { version: 1, model: 'gfs', latestBuildId: LATEST, retained: [entry(LATEST)] };
   expect(await pruneRouteWeather(routeClone, prior, null, LATEST)).toBe(0);
   expect(routeClone.objects.size).toBe(base.objects.size);
+
+  // Transitional v2 + legacy v1 writer parity: storageReport removable count matches pruneRouteWeather across both prefixes.
+  const dual = new Store();
+  const dualPtr: StoredModelPointer = { version: 1, model: 'gfs', latestBuildId: LATEST, retained: [entry(LATEST), entry(PREVIOUS)] };
+  dual.set('catalog/gfs/latest.json', json(dualPtr));
+  for (const [pfx, sz] of [
+    [routeWeatherPrefix('gfs', LATEST), 10],
+    [legacyRouteWeatherPrefix('gfs', PREVIOUS), 12],
+    [routeWeatherPrefix('gfs', OLD), 14],
+    [legacyRouteWeatherPrefix('gfs', OLD), 16]
+  ] as const) {
+    dual.set(routeWeatherKey(pfx), bytes(3), { metadata: { sha256: 'b'.repeat(64) } });
+    dual.set(routeWeatherKey(pfx, 0), bytes(sz));
+  }
+  const dualReport = await storageReport(dual, 'gfs', NOW);
+  const dualDeleted = await pruneRouteWeather(dual.clone(), dualPtr, dualPtr, LATEST);
+  expect(dualReport.routeWeather.kept).toHaveLength(2);
+  expect(dualReport.routeWeather.removable).toEqual({ builds: 2, objects: 4, bytes: 36, unindexed: 0 });
+  expect(dualDeleted).toBe(dualReport.routeWeather.removable.objects);
 });
 
 it('counts only complete non-withdrawn launch-history pairs while still tallying every object, byte, and unknown size', async () => {

@@ -411,13 +411,18 @@ land cell for each daylight start hour. The [XC file](operations.md#xc-file)
 stores Open and Closed reach; `/route-estimate` suggests tasks from one launch.
 Both read the same [lattice](../packages/xc/src/lattice.ts), pooled to about
 6 km on finer grids. Hazards take the worst value and crests the highest ground
-in each cell.
+in each cell; on multi-column pooled grids (`xcStride > 1`), lift height and
+cumulus LCL pair with the highest-terrain column in the footprint while low-cloud
+clearance takes the minimum same-column `LCL - crest` across cumulus columns
+(or across all valid columns when no cumulus pixel is present; thermal velocity
+stays coarse-mean pooled).
 
 - **Climb**: 0.72 × peak net climb below cloud base, ramping from zero at 200 m
   of working height above the crest to full at 750 m, × 0.62 where cumulus
   spreads out.
 - **Wind**: the 500 m AGL wind, averaged with the top-of-lift wind where lift
-  reaches 650 m AGL.
+  reaches 650 m AGL (or 650 m above center terrain on multi-column pooled
+  `xcStride > 1` cells with valid static terrain).
 - **Speed** ([polar.ts](../packages/xc/src/polar.ts)):
   $V = V_g\,c / (c + s_g)$ for climb $c$. Glide speed $V_g$ and sink $s_g$ rise
   from trim at 1.1 m/s of climb to 65 % of the way to full bar at 4.3 m/s, $s_g$

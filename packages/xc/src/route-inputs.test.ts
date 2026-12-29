@@ -8,7 +8,7 @@ import {
 } from '@av/contracts/wind-data';
 import { captureRouteFrames } from './capture-route.ts';
 import { buildMapDataXcLattice, type MapDataChunkProvider, type XcLattice } from './lattice.ts';
-import { routeInputs, ROUTE_FIELDS, WIND_500M_AGL_MODE, writeRouteCell } from './route-inputs.ts';
+import { routeInputs, ROUTE_FIELDS, WIND_500M_AGL_MODE, writeRouteCell, type PooledScalar } from './route-inputs.ts';
 import { suggestXcRoutes } from './task-optimizer.ts';
 
 // A GFS strip crossing the date line. Each native cell covers four lift texels.
@@ -622,4 +622,143 @@ it('resolves 500 m AGL overview mode once at module load and rejects an unmapped
     vi.doUnmock('@av/contracts/wind-data');
     vi.resetModules();
   }
+});
+
+it('round-trips pooled route-weather/v2 minClr extremes, missing-terrain fallback, majority no-lift, and sub-sea-level basins', async () => {
+  // 1. Direct codec validation: corrupt Infinity clearance fails explicitly, negative -2500 m and null (NaN) round-trip cleanly.
+  const cell = new Uint8Array(ROUTE_POOLED_BYTES), dv = new DataView(cell.buffer);
+  writeRouteCell(dv, 0, [2400, 600, STATUS_VALID, 1814, false], [1, 0, STATUS_VALID], [1, 0, STATUS_VALID], ROUTE_POOLED_BYTES, false);
+  dv.setFloat64(34, 2257, true);
+  dv.setUint16(42, Math.round(2052 * FIELD_ENCODINGS['surface-lcl-msl']!.scale) + FIELD_ENCODINGS['surface-lcl-msl']!.offset, true);
+  dv.setUint8(44, STATUS_VALID);
+  const lclSample = (buf: Uint8Array, idx = 0) => (routeInputs(buf, ROUTE_POOLED_BYTES).fields.get('surface-lcl-msl') as PooledScalar).sample(idx);
+  dv.setFloat32(52, -2500, true);
+  expect(lclSample(cell).minClr).toBe(-2500);
+  dv.setFloat32(52, NaN, true);
+  expect(lclSample(cell).minClr).toBeNull();
+  dv.setFloat32(52, Infinity, true);
+  expect(() => lclSample(cell)).toThrow('Bad route clearance');
+
+  // 2. End-to-end pooled parity across wholeDomain, route-weather/v2, and windowed map-data (both interior and atEdge) for:
+  //   - negative minClr (-2500 m),
+  //   - missing terrain pixel inside valid LCL block (minClr = null -> falls back to lcl.min - cCrest = 200 m < 350 m while cellCeil - cCrest = 1200 m),
+  //   - 1 STATUS_VALID center + 35 STATUS_NO_LIFT neighbors (majority no-lift),
+  //   - STATUS_UNAVAILABLE center + sub-sea-level (-400 m) STATUS_NO_LIFT neighbors (exercises nlG fallback branch),
+  //   - edge corner STATUS_OUTSIDE at c=14 so an edge window exercises atEdge = true (NATIVE hazards + minClr).
+  const grid = projected[0]!; // Lambert conformal stride 6 (6x6 native pixels, 6x6 lift-2 texels per XC cell)
+  const { stride } = routeGrid(grid);
+  const centerSub = Math.floor((stride - 1) / 2);
+  const fineGrid = { ...grid, width: 2 * grid.width, height: 2 * grid.height };
+  const localFrames = frames.slice(0, 1).map(fr => ({ ...fr, validMs: Date.UTC(2026, 2, 20, 16), validTime: '2026-03-20T16:00:00.000Z' }));
+  const base = source();
+  const provider: MapDataChunkProvider = {
+    async readFrame(id) {
+      const frame = await base.readFrame(id);
+      return { ...frame, fields: frame.fields!.map(fd => ({ ...fd, levels: [{ stride: 1 }, { stride: 2 }, { stride: 4 }] })) };
+    },
+    async readSpans(frame, kind, shards, size, spans, signal) {
+      if (kind.startsWith('overview-')) return base.readSpans(frame, kind, shards, size, spans, signal);
+      const map = new Map<number, Uint8Array>();
+      for (const { start, count } of spans) for (let id = start; id < start + count; id++) {
+        const bytes = new Uint8Array(size), view = new DataView(bytes.buffer);
+        if (kind === 'lift-2') {
+          const tileCols = Math.ceil(grid.width / LIFT_OVERVIEW_TILE_SIZE);
+          const tx = (id % tileCols) * LIFT_OVERVIEW_TILE_SIZE, ty = Math.floor(id / tileCols) * LIFT_OVERVIEW_TILE_SIZE;
+          for (let i = 0; i < LIFT_OVERVIEW_TILE_SIZE ** 2; i++) {
+            const x = tx + (i % LIFT_OVERVIEW_TILE_SIZE), y = ty + Math.floor(i / LIFT_OVERVIEW_TILE_SIZE);
+            const c = Math.floor(x / stride), r = Math.floor(y / stride);
+            const sx = x % stride, sy = y % stride, sub = sy * stride + sx;
+            const isCenter = sx === centerSub && sy === centerSub;
+            let msl = 2700, agl = 1200, st = STATUS_VALID;
+            if (r === 6 && c === 10) {
+              // Exact center texel is STATUS_VALID; remaining 35 texels are STATUS_NO_LIFT -> majority no-lift with msl - agl <= maxG.
+              if (isCenter) { msl = 1900; agl = 1200; st = STATUS_VALID; }
+              else { msl = 1100; agl = 0; st = STATUS_NO_LIFT; }
+            } else if (r === 6 && c === 11) {
+              // Exact center texel is STATUS_UNAVAILABLE; remaining 35 texels are sub-sea-level (-400 m) STATUS_NO_LIFT.
+              if (isCenter) { msl = 0; agl = 0; st = STATUS_UNAVAILABLE; }
+              else { msl = -400; agl = 0; st = STATUS_NO_LIFT; }
+            } else if (r === 6 && c === 12) {
+              msl = sub === 0 ? 3500 : 2400; agl = sub === 0 ? 500 : 1200;
+            } else if (r === 6 && c === 13) {
+              // 500 m lift ground so cCrest = 500 m and cellCeil (1700 m) - cCrest = 1200 m >= 350 m.
+              msl = 1700; agl = 1200;
+            } else if (r === 6 && c === 14 && sx === 0 && sy === 0) {
+              // Top-left corner outside coverage triggers atEdge = true for windows overlapping c=14.
+              st = STATUS_OUTSIDE;
+            }
+            view.setUint16(i * 6, encodeLift(msl), true);
+            view.setUint16(i * 6 + 2, encodeLift(agl), true);
+            view.setUint8(i * 6 + 4, st);
+          }
+          map.set(id, toBytePlanes(bytes, 6));
+        } else {
+          const fd = frame.fields!.find(f => kind === 'field-' + f.layer)!;
+          const coarse = id >= fieldLayout(grid, 1).total;
+          const tileCols = Math.ceil(grid.width / FIELD_TILE_SIZE);
+          const tx = (id % tileCols) * FIELD_TILE_SIZE, ty = Math.floor(id / tileCols) * FIELD_TILE_SIZE;
+          for (let i = 0; i < FIELD_TILE_SIZE ** 2; i++) {
+            const x = tx + (i % FIELD_TILE_SIZE), y = ty + Math.floor(i / FIELD_TILE_SIZE);
+            const c = Math.floor(x / stride), r = Math.floor(y / stride), sub = (y % stride) * stride + (x % stride);
+            let value = values[fd.layer as keyof typeof values], flags = STATUS_VALID;
+            if (!coarse && fd.layer === OVERVIEW_TERRAIN_FIELD) {
+              if (r === 6 && c === 12) value = 3000;
+              else if (r === 6 && c === 13 && sub === 0) flags = STATUS_UNAVAILABLE;
+              else if (r === 6 && c === 11) value = -400;
+            }
+            if (!coarse && fd.layer === 'surface-lcl-msl') {
+              flags = STATUS_VALID | CLOUD_HILLS | (CLOUD_CUMULUS << CLOUD_TIER_SHIFT);
+              // c=12: LCL = 500 m on 3000 m terrain -> minClr = -2500 m.
+              if (r === 6 && c === 12) value = 500;
+              // c=13: sub=0 has missing terrain + LCL = 700 m (lcl.min - cCrest = 200 m < 350 m);
+              // sub>0 has 500 m terrain + LCL = 1800 m (same-pixel clr = 1300 m, cellCeil = 1700 m -> 1200 m >= 350 m).
+              // Thus hazard = 1 strictly isolates the minClr === null -> lcl.min - cCrest fallback.
+              if (r === 6 && c === 13) value = sub === 0 ? 700 : 1800;
+            }
+            if (!coarse && fd.layer === 'wind-gust-10m' && r === 6 && c === 14) value = 20.25;
+            view.setUint16(i * 3, Math.max(0, Math.min(65535, Math.round(value * fd.scale) + fd.offset)), true);
+            view.setUint8(i * 3 + 2, flags);
+          }
+          map.set(id, toBytePlanes(bytes, 3));
+        }
+      }
+      return map;
+    }
+  };
+
+  const params = { ...common, nativeGrid: grid, fineGrid, frames: localFrames };
+  const encoded: Uint8Array[] = [];
+  const capture = captureRouteFrames(async (_, bytes) => { encoded.push(bytes!); });
+  const whole = await buildMapDataXcLattice({ ...params, provider, capture });
+  expect(encoded).toHaveLength(1);
+  // Check captured minClr directly in route-weather/v2 bytes:
+  expect(lclSample(encoded[0]!, 6 * whole.columns + 12).minClr).toBe(-2500);
+  expect(lclSample(encoded[0]!, 6 * whole.columns + 13).minClr).toBeNull();
+  // Verify exact wholeDomain === route-weather/v2 === windowed map-data parity on BOTH interior (c=5..13, atEdge=false) and atEdge (c=9..17, atEdge=true) windows.
+  for (const [cx, radiusM] of [[9.5, 10_000], [13.5, 12_000]] as const) {
+    const origin = { ...gridToGeographic(grid, cx * stride, 6 * stride + centerSub)!, radiusM };
+    const raw = await buildMapDataXcLattice({ ...params, window: origin, provider });
+    const copy = await buildMapDataXcLattice({ ...params, window: origin, provider: unread, readRouteWindow: select(encoded, grid, 0) });
+    expect(data(copy, origin)).toEqual(data(raw, origin));
+    // Verify each cell inside the window matches the corresponding wholeDomain cell for climb/ceiling/hazard/unavailable.
+    for (const checkC of [10, 11, 12, 13, 14]) {
+      const pt = gridToGeographic(grid, checkC * stride + centerSub, 6 * stride + centerSub)!;
+      const loc = copy.projectToLattice!(pt.lat, pt.lon);
+      if (!loc) continue;
+      const wc = Math.round(loc.fx), wr = Math.round(loc.fy);
+      if (wc < 0 || wc >= copy.columns || wr < 0 || wr >= copy.rows) continue;
+      const wi = wr * copy.columns + wc, gi = 6 * whole.columns + checkC;
+      expect(copy.climbMps[wi]).toBe(whole.climbMps[gi]);
+      expect(Number.isNaN(copy.ceilingM[wi]) ? 'NaN' : copy.ceilingM[wi]).toBe(Number.isNaN(whole.ceilingM[gi]) ? 'NaN' : whole.ceilingM[gi]);
+      expect(copy.hazard[wi]).toBe(whole.hazard[gi]);
+      expect(copy.unavailable[wi]).toBe(whole.unavailable[gi]);
+    }
+  }
+  // Verify cell outcomes on wholeDomain:
+  expect(whole.climbMps[6 * whole.columns + 10]).toBe(0); // 1 valid center + 35 no-lift -> STATUS_NO_LIFT
+  expect(Number.isNaN(whole.ceilingM[6 * whole.columns + 10])).toBe(true);
+  expect(whole.unavailable[6 * whole.columns + 11]).toBe(1); // unavailable center + sub-sea-level (-400 m) no-lift
+  expect(whole.hazard[6 * whole.columns + 12]).toBe(1); // minClr = -2500 m -> hard lowCloudHaz (no uint16 wrap)
+  expect(whole.hazard[6 * whole.columns + 13]).toBe(1); // minClr = null -> lcl.min - cCrest = 200 m < 350 m fallback
+  expect(whole.hazard[6 * whole.columns + 14]).toBe(1); // atEdge native gust = 20.25 m/s
 });

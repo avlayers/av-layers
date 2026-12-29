@@ -17,7 +17,7 @@ import {
   CLOUD_TIER_MASK, CLOUD_TIER_SHIFT,
   decodeLift, decodeTileMask, FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE,
   fieldKind, fieldLayout, fieldLevelOffsets, fromBytePlanes, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE,
-  liftOverviewLayout, OVERVIEW_TERRAIN_CREST_SHIFT, OVERVIEW_TERRAIN_CREST_STEP_M, OVERVIEW_TERRAIN_FIELD,
+  LIFT_VALUE_OFFSET, liftOverviewLayout, OVERVIEW_TERRAIN_CREST_SHIFT, OVERVIEW_TERRAIN_CREST_STEP_M, OVERVIEW_TERRAIN_FIELD,
   overviewChunkId, overviewStatus, overviewU, overviewV,
   planarChunks, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT, STAR_HAZARD_MISSING, STAR_HAZARD_SHIFT,
   validateOverviewMode, WIND_INDEX_ENTRIES, WIND_LIFT_MODE, WIND_OVERVIEW_TILE_SIZE, WIND_SPAN_MAX_TILES,
@@ -430,13 +430,16 @@ const CL_MASK = CLOUD_TIER_MASK, CL_SH = CLOUD_TIER_SHIFT;
 const PR_MASK = PRECIP_STORM_MASK, PR_SH = PRECIP_STORM_SHIFT;
 
 /** Pools a scalar field across native footprint `[nx0..nx1] x [ny0..ny1]`, retaining valid extrema, enum maxima, and missing status. */
-function poolFootprint(f: FieldDecodedLevel | RouteScalar | PooledScalar | undefined, cell: number, nx0: number, nx1: number, ny0: number, ny1: number, cx: number, cy: number): FootprintSample {
+function poolFootprint(
+  f: FieldDecodedLevel | RouteScalar | PooledScalar | undefined, cell: number,
+  nx0: number, nx1: number, ny0: number, ny1: number, cx: number, cy: number, lclTerr?: FieldDecodedLevel
+): FootprintSample {
   if (!f) return EMPTY_SAMPLE;
   if ('sample' in f) return f.sample(cell);
   const [cVal, cFl] = decodeField(f, 'code' in f ? f.code(cell)
     : fieldCode(f, clampIdx(Math.floor(cx / f.stride), f.width - 1), clampIdx(Math.floor(cy / f.stride), f.height - 1)));
   const cSt = cFl & STATUS_MASK;
-  let val = cSt === STATUS_VALID ? cVal : null, max = val, min = val;
+  let val = cSt === STATUS_VALID ? cVal : null, max = val, min = val, minClr: number | null = null;
   let crest = val !== null ? val + ((cFl >> CREST_SH) & 0x3f) * CREST_STEP : null;
   let ok = cSt === STATUS_VALID, noLift = cSt === STATUS_NO_LIFT, unav = cSt === STATUS_UNAVAILABLE, out = cSt === STATUS_OUTSIDE;
   let orFl = cFl & ~STATUS_MASK, tier = isKnown(cSt) ? ((cFl & CL_MASK) >> CL_SH) : 0;
@@ -445,7 +448,8 @@ function poolFootprint(f: FieldDecodedLevel | RouteScalar | PooledScalar | undef
   if (!('code' in f) && (nx1 > nx0 || ny1 > ny0)) {
     const lx0 = clampIdx(Math.floor(nx0 / f.stride), f.width - 1), lx1 = Math.min(f.width - 1, Math.max(lx0, Math.floor(nx1 / f.stride)));
     const ly0 = clampIdx(Math.floor(ny0 / f.stride), f.height - 1), ly1 = Math.min(f.height - 1, Math.max(ly0, Math.floor(ny1 / f.stride)));
-    let sum = 0, cnt = 0;
+    let sum = 0, cnt = 0, allC = -Infinity, allV = 0, allClr = Infinity, allMiss = false;
+    let cuSum = 0, cuCnt = 0, cuC = -Infinity, cuV = 0, cuClr = Infinity, cuMiss = false;
     for (let ly = ly0; ly <= ly1; ly++) for (let lx = lx0; lx <= lx1; lx++) {
       const [v, fl] = decodeField(f, fieldCode(f, lx, ly)), st = fl & STATUS_MASK;
       if (st === STATUS_VALID) {
@@ -456,6 +460,25 @@ function poolFootprint(f: FieldDecodedLevel | RouteScalar | PooledScalar | undef
           const vc = v + ((fl >> CREST_SH) & 0x3f) * CREST_STEP;
           if (crest === null || vc > crest) crest = vc;
           if (min === null || v < min) min = v;
+          if (lclTerr) {
+            const tx = lclTerr.stride === f.stride ? Math.min(lclTerr.width - 1, lx) : clampIdx(Math.floor(lx * f.stride / lclTerr.stride), lclTerr.width - 1);
+            const ty = lclTerr.stride === f.stride ? Math.min(lclTerr.height - 1, ly) : clampIdx(Math.floor(ly * f.stride / lclTerr.stride), lclTerr.height - 1);
+            const [tv, tfl] = decodeField(lclTerr, fieldCode(lclTerr, tx, ty));
+            const pxC = (tfl & STATUS_MASK) === STATUS_VALID && tv !== null ? tv + ((tfl >> CREST_SH) & 0x3f) * CREST_STEP : NaN;
+            if (Number.isFinite(pxC)) {
+              const clr = v - pxC;
+              if (clr < allClr) allClr = clr;
+              if (pxC > allC || (pxC === allC && v < allV)) { allC = pxC; allV = v; }
+            } else allMiss = true;
+            if (((fl & CL_MASK) >> CL_SH) >= CLOUD_CUMULUS) {
+              cuSum += v; cuCnt++;
+              if (Number.isFinite(pxC)) {
+                const clr = v - pxC;
+                if (clr < cuClr) cuClr = clr;
+                if (pxC > cuC || (pxC === cuC && v < cuV)) { cuC = pxC; cuV = v; }
+              } else cuMiss = true;
+            }
+          }
         }
       } else if (st === STATUS_NO_LIFT) noLift = true;
       else if (st === STATUS_UNAVAILABLE) unav = true;
@@ -465,10 +488,18 @@ function poolFootprint(f: FieldDecodedLevel | RouteScalar | PooledScalar | undef
       haz15 = Math.max(haz15, (fl >> STAR_HAZARD_SHIFT) & 0x0f);
       storm = Math.max(storm, (fl & PR_MASK) >> PR_SH);
     }
-    if (val === null && cnt > 0) val = sum / cnt;
+    if (lclTerr && cnt > 0) {
+      if (cuCnt > 0) {
+        val = Number.isFinite(cuC) ? cuV : cuSum / cuCnt;
+        minClr = cuMiss || !Number.isFinite(cuClr) ? null : Math.fround(cuClr);
+      } else {
+        val = Number.isFinite(allC) ? allV : sum / cnt;
+        minClr = allMiss || !Number.isFinite(allClr) ? null : Math.fround(allClr);
+      }
+    } else if (val === null && cnt > 0) val = sum / cnt;
   }
   const st = unav ? STATUS_UNAVAILABLE : ok ? STATUS_VALID : noLift ? STATUS_NO_LIFT : out ? STATUS_OUTSIDE : STATUS_UNAVAILABLE;
-  return { val, max, crest, min, st, cFl, orFl, tier, haz15, storm, noLift };
+  return { val, max, crest, min, minClr, st, cFl, orFl, tier, haz15, storm, noLift };
 }
 
 /** Populates per-frame daylight via exact separable `@av/solar` on regular lat/lon grids and edge-spanning `sin(elevation)` bilinear interpolation on projected grids. */
@@ -815,6 +846,33 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
         const [msl, agl, st] = getLift(cLxC[c]!, cLyC[r]!);
         let miss = st === STATUS_UNAVAILABLE, maxG = isKnown(st) ? msl - agl : -Infinity;
         if (lx1 > lx0 || ly1 > ly0) {
+          if (xcStride > 1) {
+            let valid = 0, noLift = 0, bM = 0, bA = 0, bG = -Infinity, nlM = 0, nlA = 0, nlG = -Infinity;
+            for (let y = ly0; y <= ly1; y++) for (let x = lx0; x <= lx1; x++) {
+              const [m, a, s] = getLift(x, y);
+              if (s === STATUS_UNAVAILABLE) miss = true;
+              else if (s === STATUS_VALID) {
+                const g = m - a;
+                if (g > maxG) maxG = g;
+                valid++;
+                if (g > bG || (g === bG && m < bM)) { bG = g; bM = m; bA = a; }
+              } else if (s === STATUS_NO_LIFT) {
+                const g = m - a;
+                if (g > maxG) maxG = g;
+                noLift++;
+                if (g > nlG) { nlG = g; nlM = m; nlA = a; }
+              }
+            }
+            if (!miss && maxG === -Infinity) return;
+            if (st === STATUS_OUTSIDE) return [msl, agl, st, maxG, miss];
+            if (valid > 0 && valid >= noLift) return [bM, bA, STATUS_VALID, maxG, miss];
+            if (noLift > 0) {
+              const g = st === STATUS_NO_LIFT || st === STATUS_VALID ? msl - agl : nlG;
+              return g >= -LIFT_VALUE_OFFSET && g <= 0xffff - LIFT_VALUE_OFFSET
+                ? [g, 0, STATUS_NO_LIFT, maxG, miss] : [nlM, nlA, STATUS_NO_LIFT, maxG, miss];
+            }
+            return [msl, agl, st, maxG, miss];
+          }
           for (let y = ly0; y <= ly1; y++) for (let x = lx0; x <= lx1; x++) {
             const [m, a, s] = getLift(x, y);
             if (s === STATUS_UNAVAILABLE) miss = true; else if (isKnown(s)) maxG = Math.max(maxG, m - a);
@@ -864,7 +922,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
           if (maxFineG > crestM[cell]!) crestM[cell] = maxFineG;
           const cCrest = Number.isFinite(crestM[cell]!) ? crestM[cell]! : (Number.isFinite(sGnd[cell]!) ? sGnd[cell]! : 0);
 
-          const lcl = poolFootprint(lR, cell, nx0, nx1, ny0, ny1, nx, ny);
+          const lcl = poolFootprint(lR, cell, nx0, nx1, ny0, ny1, nx, ny, xcStride > 1 ? staticTerr : undefined);
           const star = poolFootprint(sR, cell, nx0, nx1, ny0, ny1, nx, ny);
           const prec = poolFootprint(pR, cell, nx0, nx1, ny0, ny1, nx, ny);
           const gust = poolFootprint(gR, cell, nx0, nx1, ny0, ny1, nx, ny);
@@ -876,7 +934,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
           const starHaz = star.noLift || star.st === STATUS_NO_LIFT || star.haz15 >= 1;
           const starMiss = (star.orFl & STAR_HAZARD_MISSING) !== 0, capeMiss = cape !== null && !isKnown(cape.st);
           const lowHills = (lcl.orFl & CLOUD_HILLS) !== 0 && (lcl.tier >= CLOUD_CUMULUS || (wStar.orFl & SUPPORT_CLOUD_CAPPED) !== 0);
-          const lowByLcl = lowHills && lcl.min !== null && lcl.min - cCrest < LOW_CLOUD_CLEARANCE_M;
+          const lowByLcl = lowHills && (lcl.minClr !== null ? lcl.minClr < LOW_CLOUD_CLEARANCE_M : lcl.min !== null && lcl.min - cCrest < LOW_CLOUD_CLEARANCE_M);
           const storm = prec.storm >= 1, rain = prec.max ?? -Infinity, gustKmh = gust.max !== null ? gust.max * 3.6 : -Infinity;
           const rainHaz = rain >= rainLim, gustHaz = gustKmh >= gustLim;
           const cellHaz = starHaz || storm || rainHaz || gustHaz;
@@ -904,7 +962,8 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
           covered[cell] = 1;
           let windOk = false;
           const [u500, v500, st500] = inputs.wind(cell, WIND_500M_AGL_MODE, nx, ny);
-          const [uTop, vTop, stTop] = mslSt === STATUS_VALID && aglVal >= 650 ? inputs.wind(cell, WIND_LIFT_MODE, nx, ny) : [0, 0, STATUS_NO_LIFT];
+          const [uTop, vTop, stTop] = mslSt === STATUS_VALID && (aglVal >= 650 || (xcStride > 1 && Number.isFinite(sGnd[cell]!) && mslVal - sGnd[cell]! >= 650))
+            ? inputs.wind(cell, WIND_LIFT_MODE, nx, ny) : [0, 0, STATUS_NO_LIFT];
           if (st500 !== STATUS_UNAVAILABLE && stTop !== STATUS_UNAVAILABLE && (st500 === STATUS_VALID || stTop === STATUS_VALID)) {
             const both = st500 === STATUS_VALID && stTop === STATUS_VALID;
             windU[fc] = both ? 0.5 * (u500 + uTop) : st500 === STATUS_VALID ? u500 : uTop;

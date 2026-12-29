@@ -27,6 +27,7 @@ export interface FootprintSample {
   readonly max: number | null;
   readonly crest: number | null;
   readonly min: number | null;
+  readonly minClr: number | null;
   readonly st: number;
   readonly cFl: number;
   readonly orFl: number;
@@ -38,7 +39,7 @@ export interface FootprintSample {
 
 export interface PooledScalar { sample(cell: number): FootprintSample }
 export const EMPTY_SAMPLE: FootprintSample = {
-  val: null, max: null, crest: null, min: null, st: STATUS_OUTSIDE, cFl: STATUS_OUTSIDE, orFl: 0, tier: 0, haz15: 0, storm: 0, noLift: false
+  val: null, max: null, crest: null, min: null, minClr: null, st: STATUS_OUTSIDE, cFl: STATUS_OUTSIDE, orFl: 0, tier: 0, haz15: 0, storm: 0, noLift: false
 };
 
 const PRESENT = 128, MISSING = 4, EDGE = 8;
@@ -102,7 +103,12 @@ function pooledInputs(view: DataView) {
     ['cape-jkg', field(CAPE, at => ({ ...EMPTY_SAMPLE, ...extreme(at, 'cape-jkg') }))],
     ['surface-lcl-msl', field(NATIVE, at => {
       const { st, max: min } = extreme(at + 8, 'surface-lcl-msl');
-      return { ...EMPTY_SAMPLE, st, val: value(at, st), min, cFl: view.getUint8(at + 11), orFl: view.getUint8(at + 12), tier: view.getUint8(at + 13) };
+      const clr = view.getFloat32(at + (INTERIOR - NATIVE), true);
+      if (!Number.isNaN(clr) && !Number.isFinite(clr)) throw new InvalidRouteWeather('Bad route clearance');
+      return {
+        ...EMPTY_SAMPLE, st, val: value(at, st), min, minClr: Number.isNaN(clr) ? null : clr,
+        cFl: view.getUint8(at + 11), orFl: view.getUint8(at + 12), tier: view.getUint8(at + 13)
+      };
     })],
     ['star-rating', field(hazard + 14, at => {
       const flags = view.getUint8(at);
