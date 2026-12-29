@@ -204,7 +204,7 @@ export function suggestXcRoutes(
   const { vertices, triVertexLimit, oarVertexLimit, pairDistM } = graph;
   const V = vertices.length;
 
-  const climbableStarts = validStarts.filter(f => { options.checkpoint?.(); return canClimbOut(f); });
+  const climbableStarts = validStarts.filter(canClimbOut);
   if (!climbableStarts.length) {
     const nonSunset = validStarts.filter(f => f !== lastDayF);
     return reply(diagnose(elig, nonSunset.length ? nonSunset : validStarts));

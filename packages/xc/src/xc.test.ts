@@ -4713,9 +4713,12 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const oCell = 10 * cols + 10;
     const origin = { lat: lats[oCell]!, lon: lons[oCell]!, groundM: 1100 };
     for (let f = 0; f < 3; f++) {
-      // Weak morning thermals at origin; surrounding corridor has no lift on `f = 0..2` so only midday `f = 3..5` works cleanly
+      // Weak morning thermals at origin; surrounding corridor is blocked on `f = 0..2` so only midday `f = 3..5` flies cleanly.
       flankLat.climbMps[f * cells + oCell] = 0.35 + f * 0.2;
-      for (let i = 0; i < cells; i++) if (i !== oCell) flankLat.climbMps[f * cells + i] = 0;
+      for (let i = 0; i < cells; i++) if (i !== oCell) {
+        flankLat.climbMps[f * cells + i] = 0;
+        flankLat.hazard[f * cells + i] = 1;
+      }
     }
     const zeroOriginSolved = solveXcOpenGrid(flankLat, XC_POLAR_PRESETS['pg-sport'], { allowWindHazard: true });
     for (let f = 0; f < F; f++) zeroOriginSolved.openM[f * cells + oCell] = 0;
