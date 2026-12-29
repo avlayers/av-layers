@@ -17,7 +17,7 @@ import { barbGeometry } from './wind-barb.ts';
 import { tile2x2Renderer } from './windgram-callout-tile.ts';
 import './styles/windgram-chart.css';
 import './styles/windgram-callout-tile.css';
-import { createRouteCursor, domeInputs, reached, type RouteCursor } from './route-section-cursor.ts';
+import { ceilingM, createRouteCursor, domeInputs, reached, type RouteCursor } from './route-section-cursor.ts';
 import { routeAirspaceMarkup, type RouteAirspace } from './windgram-airspace.ts';
 
 export type { RouteAirspace } from './windgram-airspace.ts';
@@ -290,8 +290,9 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   let tolSolid = '', tolDashed = '';
   for (let i = 1; i < columns.length; i++) {
     const a = columns[i - 1]!, b = columns[i]!;
-    if (a.liftMslM === null || a.pending || b.liftMslM === null || b.pending) continue;
-    const seg = `M${fmt(x(a.atM))} ${fmt(y(a.liftMslM))}L${fmt(x(b.atM))} ${fmt(y(b.liftMslM))}`;
+    const topA = ceilingM(a), topB = ceilingM(b);
+    if (topA === null || a.pending || topB === null || b.pending) continue;
+    const seg = `M${fmt(x(a.atM))} ${fmt(y(topA))}L${fmt(x(b.atM))} ${fmt(y(topB))}`;
     if (a.lowCloud || b.lowCloud) tolDashed += seg; else tolSolid += seg;
   }
   if (tolSolid) parts.push(tolPathMarkup(tolSolid, WINDGRAM_PRESENTATION.strokes.lift));
@@ -350,13 +351,13 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
 
   if (input.winds?.length) parts.push(...windRows(input.winds, layout, input.southern));
   else {
-    // Until the winds by height arrive: boundary-layer wind, one barb per column at barb spacing, halfway up the lift.
+    // Until the winds by height arrive: boundary-layer wind, one barb per column at barb spacing, halfway up to the ceiling.
     let lastBarb = -Infinity;
     columns.forEach(column => {
       const at = Math.min(right - BARB_INSET, Math.max(left + BARB_INSET, x(column.atM)));
       if (column.windMps === null || column.windFromDeg === null || column.pending || at - lastBarb < BARB_SPACING || !column.covered || !reached(input, column.atM)) return;
       lastBarb = at;
-      const floor = Number.isFinite(column.groundM) ? column.groundM : scale.floorM, top = column.liftMslM ?? floor + 600;
+      const floor = Number.isFinite(column.groundM) ? column.groundM : scale.floorM, top = ceilingM(column) ?? floor + 600;
       const speedKt = mpsToKnots(column.windMps), geometry = barbGeometry(speedKt, column.windFromDeg, BARB_STAFF, input.southern);
       parts.push(`<g transform="translate(${fmt(at)} ${fmt(Math.min(y(floor) - 10, y((floor + Math.max(floor, top)) / 2)))})" class="wg-barb-native ${windBarbTierClass(speedKt)}">${barbShapeMarkup(geometry)}</g>`);
     });

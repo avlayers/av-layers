@@ -43,9 +43,9 @@ describe('route section cursor', () => {
     const { cursor } = setup();
     let at = cursor.near({ atM: 20_000, heightM: 0, snap: 'ground' })!;
     at = cursor.step(at, 'up');
-    expect(at.snap).toBe('base');
+    expect(at).toMatchObject({ snap: 'tol', heightM: 1900 });
     at = cursor.step(at, 'up');
-    expect(at.snap).toBe('tol');
+    expect(at).toMatchObject({ snap: 'dry', heightM: 2200 });
     at = cursor.step(at, 'up');
     expect(at.snap).toBe('top');
     expect(cursor.step(at, 'right')).toMatchObject({ index: 2, snap: null });
@@ -69,6 +69,7 @@ describe('route section cursor', () => {
     const climbAt = (heightM: number) => Number(/Climb ([\d.]+)/.exec(cursor.describe(cursor.near({ atM: 0, heightM, snap: null })!))?.[1] ?? 0);
     expect(Math.max(...Array.from({ length: 180 }, (_, i) => climbAt(610 + i * 10)))).toBeCloseTo(climbMps, 1);
     if (cloudBaseM !== null) expect(climbAt(cloudBaseM + 20)).toBe(0);
+    if (cloudBaseM !== null && cloudBaseM < 2400) expect(cursor.near({ atM: 0, heightM: cloudBaseM, snap: 'tol' })).toMatchObject({ snap: 'tol', heightM: cloudBaseM });
   });
 
   it('reports a column beyond the wind cutoff as not reached', () => {

@@ -96,6 +96,17 @@ describe('routeSectionSvg', () => {
     expect(Math.max(...dome)).toBe(bands.indexOf(climbBandForNet(climbMps)!.className));
   });
 
+  it('draws the top of lift at cloud base when cloud sets the ceiling', () => {
+    const data = input([0, 20_000, 40_000].map(atM => column(atM, { liftMslM: 2400, cloudBaseM: 700, lclM: 700 })), { height: 280 });
+    const layout = routeSectionLayout(data), svg = routeSectionSvg(data, layout);
+    const ys = [...svg.match(/d="([^"]*)"\s+class="wg-tol-core"/)![1]!.matchAll(/[ML][\d.]+ ([\d.]+)/g)].map(([, y]) => Number(y));
+    expect(ys.length).toBeGreaterThan(1);
+    expect(ys.every(y => Math.abs(y - layout.y(700)) < 0.2)).toBe(true);
+    const barbY = Number(svg.match(/translate\([\d.]+ ([\d.]+)\)" class="wg-barb-native/)?.[1]);
+    expect(barbY).toBeCloseTo(Math.min(layout.y(600) - 10, layout.y(650)), 1);
+    expect(Math.abs(barbY - Math.min(layout.y(600) - 10, layout.y(1500)))).toBeGreaterThan(1);
+  });
+
   it('keeps navy axes free of lift chips', () => {
     const svg = routeSectionSvg(input([column(0), column(20_000), column(40_000)], { theme: 'navy' }));
     expect(svg).toContain('data-wg-theme="navy"');
