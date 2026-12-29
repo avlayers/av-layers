@@ -158,7 +158,7 @@ export function createServer(deps: ToolDeps): McpServer {
 
   server.registerTool('resolve', {
     title: 'Launches and towns',
-    description: 'Which place: named launches and towns (by name), or the launches near a point (lat, lon, radius_km), each launch with its height (altitude_msl_m) and where the wind may blow from (wind_directions). No weather: point and find give it. Ask the pilot to choose when ambiguous, truncated or similar in spelling. Never substitute a town for a launch. Include attribution.',
+    description: 'Which place: named launches and towns (by name), or the launches near a point (lat, lon, radius_km), each launch with catalogue restriction when known, height (altitude_msl_m) and wind_directions. No weather: point and find give it. Ask the pilot to choose when ambiguous, truncated or similar in spelling. Never substitute a town for a launch. Include attribution.',
     inputSchema: strictArgs({
       name: z.string().trim().max(128).regex(/\p{L}/u, 'Give a place name').optional(),
       lat: LAT.optional(), lon: LON.optional(),

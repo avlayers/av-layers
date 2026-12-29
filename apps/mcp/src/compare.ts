@@ -6,7 +6,8 @@ import { gustWindowExcessKmh, windFromComponents } from '@av/soaring';
 import { agreement, trend, type CompareHour, type CompareModel, type TrendRun } from './compare-verdict.ts';
 import { autoPicker, basis, covers, today, weekday, type Api, type Options, type Place } from './runs.ts';
 import { daylightHourOpen, GROUND_GAP_M, judgeHour, localTime, MELLOW, NOT_ASSESSED, remainingDaylightHours, round, rulesOf, type Rules } from './hours.ts';
-import { launchByDeadline, launchAt, siteAt, type LaunchAt } from './launches.ts';
+import { launchByDeadline, launchAt, launchName, siteAt, type LaunchAt } from './launches.ts';
+import { ATTRIBUTION } from './site-catalogue.ts';
 import { UpstreamLimitError } from './upstream.ts';
 
 interface CompareRequest extends Place {
@@ -269,8 +270,8 @@ export async function compareForecast(api: Api, request: CompareRequest, options
   });
   return {
     now_utc: new Date(now).toISOString(), place: { ...place, time_zone: timeZone, time_zone_is_utc_fallback: zone.isUtcFallback, today: localToday },
-    launch: { ...found?.launch ? { name: found.launch.name } : {}, height, direction, reference_height_m: round(site.altitude ?? null) },
+    launch: { ...found?.launch ? launchName(found.launch) : {}, height, direction, reference_height_m: round(site.altitude ?? null) },
     not_assessed: NOT_ASSESSED.filter(item => item !== 'model-agreement' && item !== 'run-change' && (item !== 'launch-fit' || direction === 'your_directions' || direction === 'not_checked')),
-    requests_estimated: spent, days: answerDays
+    ...(found?.launch ? { attribution: ATTRIBUTION } : {}), requests_estimated: spent, days: answerDays
   };
 }

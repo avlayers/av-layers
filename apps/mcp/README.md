@@ -58,7 +58,8 @@ The [question set](eval/README.md) scores answers given with these tools.
 
 Ask the pilot to choose among matches or confirm a similar spelling. A
 `truncated` list needs a narrower name or country. Empty `candidates` means no
-match. Keep the attribution. Use launch coordinates for launch forecasts.
+match. Keep the attribution. Give a launch's `restriction` before its weather
+or task, even with pilot wind limits. Use launch coordinates for forecasts.
 
 Each isolate reads the [versioned site index](../preview/src/features/sites/README.md)
 from `AV_APP_ORIGIN` on demand. One verified index stays warm. Missing or

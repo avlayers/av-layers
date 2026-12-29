@@ -1,3 +1,4 @@
+export { paraglidingExcludedName } from '@av/contracts/site-name';
 import type { GeoPoint } from './client-types.ts';
 
 /** One source's launches in a file written by `pnpm sites:build` (see README); the optional columns are absent where no row has a value. */
@@ -58,6 +59,12 @@ export const validSection = (section: SiteSection | undefined): section is SiteS
 export function eachRow(section: SiteSection, row: (i: number, lat: number, lon: number) => void): void {
   let y = 0, x = 0;
   for (let i = 0; i < section.name.length; i++) { y += section.lat[i]!; x += section.lon[i]!; row(i, y / 1e5, x / 1e5); }
+}
+
+/** Closed launches have no wind directions. Files without the `shut` flag do not tell which launches without directions are closed. */
+export function isShut({ shut, wind }: SiteSection, i: number): boolean | null {
+  if (shut) return shut.includes(i);
+  return wind?.[i] ? false : null;
 }
 
 export function decodeIndex(body: SiteIndex): { sites: Site[]; places: Site[] } {
@@ -206,7 +213,3 @@ export function countryName(code: string): string {
   if (regions === undefined) { try { regions = new Intl.DisplayNames(undefined, { type: 'region' }); } catch { regions = null; } }
   try { return regions?.of(code) ?? code; } catch { return code; }
 }
-
-const PARAGLIDING_EXCLUDED_NAME = /\b(?:no[\s-]*(?:pg|paragliding|paragliders?)|(?:hg|hang[\s-]*gliding|hang[\s-]*gliders?)[\s-]*only|(?:pg|paragliding|paragliders?)[\s-]*(?:prohibited|banned|forbidden|not[\s-]+allowed))\b/i;
-/** Whether a launch title explicitly excludes paragliding (e.g. "(no PG)"). */
-export const paraglidingExcludedName = (name: string | null | undefined): boolean => PARAGLIDING_EXCLUDED_NAME.test(name ?? '');

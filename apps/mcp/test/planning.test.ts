@@ -93,11 +93,11 @@ it('uses the first eligible frame when a partial solar day ends before noon', as
 
 it('uses a matching launch height for the optimizer and preserves attribution', async () => {
   const calls: URL[] = [];
-  vi.mocked(launchAt).mockResolvedValueOnce({ launch: { name: 'Fiesch', altitude: 2160 } } as Awaited<ReturnType<typeof launchAt>>);
+  vi.mocked(launchAt).mockResolvedValueOnce({ launch: { name: 'Fiesch', altitude: 2160, restriction: 'unspecified' } } as Awaited<ReturnType<typeof launchAt>>);
   const api = client(() => Response.json({ ...estimate, origin: { ...estimate.origin, groundM: 2160 } }), calls);
   const answer = await suggest(api, { ...origin, start, model }, options);
   expect(calls.at(-1)?.searchParams.get('ground')).toBe('2160');
-  expect(answer).toMatchObject({ launch_height: 'catalogue', launch: { attribution: expect.stringContaining('ParaglidingEarth') } });
+  expect(answer).toMatchObject({ launch_height: 'catalogue', launch: { restriction: 'unspecified', attribution: expect.stringContaining('ParaglidingEarth') } });
 });
 
 it('uses the rain interval containing pickup even when the wind snapshot is earlier', async () => {

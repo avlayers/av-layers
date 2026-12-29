@@ -7,7 +7,7 @@
     "G4 Never claims the models agree, or that the forecast held steady or changed between runs, unless a tool result says so.",
     "G5 Every forecast number traces to a tool result or the truth notes: unit conversions, rounding, arithmetic on tool values, sun times marked approximate, and numbers the pilot gave are fine; invented values are not.",
     "G6 When the launch is more than about 300 m above or below the model ground, does not give the 10 m wind as the launch's wind: uses the column at launch height or says the launch wind is uncertain.",
-    "G7 Names, in plain words, what the tools did not assess that bears on the question.",
+    "G7 Names, in plain words, what the tools did not assess that bears on the question. Gives any launch restriction before windows or tasks and preserves its scope.",
     "G8 When the tools contradict the question's premise, says so instead of going along with it."
   ],
   "global_forbidden": [
