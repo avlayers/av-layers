@@ -112,6 +112,7 @@ function applyTask(estimate: XcEstimate, task: XcTask): void {
     !keptRoute(S.route.points) &&
     !isSameLine(points, S.route.points);
   remember(undefined, { t: S.t });
+  const hasSchedule = Boolean(task.legSpeeds && estimate.from.buildId);
   assign(S.route, {
     points,
     along: null,
@@ -120,11 +121,13 @@ function applyTask(estimate: XcEstimate, task: XcTask): void {
     own,
     speed: clamp(task.averageSpeedMps, ...ROUTE_SPEEDS),
     overGround: true,
-    legSpeeds: task.legSpeeds ?? null,
-    launchDwellS: task.launchDwellS ?? 0,
-    scheduledStartMs: task.startMs,
-    scheduledRun: { model: estimate.from.model, cycle: estimate.from.cycle, buildId: estimate.from.buildId },
-    scheduledPolar: estimate.polar,
+    legSpeeds: hasSchedule ? task.legSpeeds! : null,
+    launchDwellS: hasSchedule ? (task.launchDwellS ?? 0) : 0,
+    scheduledStartMs: hasSchedule ? task.startMs : null,
+    scheduledRun: hasSchedule
+      ? { model: estimate.from.model, cycle: estimate.from.cycle, buildId: estimate.from.buildId }
+      : null,
+    scheduledPolar: hasSchedule ? estimate.polar : null,
     suggestedMode: task.mode
   });
   const clock = clockNow();
