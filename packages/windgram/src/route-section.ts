@@ -17,7 +17,7 @@ import { barbGeometry } from './wind-barb.ts';
 import { tile2x2Renderer } from './windgram-callout-tile.ts';
 import './styles/windgram-chart.css';
 import './styles/windgram-callout-tile.css';
-import { createRouteCursor, reached, type RouteCursor } from './route-section-cursor.ts';
+import { createRouteCursor, domeInputs, reached, type RouteCursor } from './route-section-cursor.ts';
 import { routeAirspaceMarkup, type RouteAirspace } from './windgram-airspace.ts';
 
 export type { RouteAirspace } from './windgram-airspace.ts';
@@ -175,7 +175,7 @@ function windRows(winds: readonly RouteSectionWind[], layout: RouteSectionLayout
   return out;
 }
 
-/** Positions for the time, Lift and ground rows: every turnpoint, then columns between them at label spacing. */
+/** Positions for the time, Peak net and ground rows: every turnpoint, then columns between them at label spacing. */
 function labelSlots(input: RouteSectionInput, layout: RouteSectionLayout): { x: number; atM: number; time: string; column: RouteSectionColumn | null }[] {
   const { x, left, right } = layout, kept: { x: number; atM: number; time: string; column: RouteSectionColumn | null }[] = [];
   // A reached turnpoint reads only reached columns.
@@ -272,8 +272,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   const unknownAirspace = (input.airspaceUnknown ?? []).map(([fromM, toM]) => `<rect x="${fmt(x(fromM))}" y="${fmt(scale.bottom - UNKNOWN_BAND)}" width="${fmt(Math.max(2, x(toM) - x(fromM)))}" height="${UNKNOWN_BAND}" class="route-section-airspace-unknown" fill="url(#${idPrefix}-airspace-unknown)"/>`).join('');
 
   // The climb dome, in the Windgram's bands.
-  const envelopes = columns.map(column => Number.isFinite(column.groundM)
-    ? resolveConvectiveEnvelope(column.groundM, column.liftMslM, column.thermalTopM, column.lclM, column.wStarMps) : null);
+  const envelopes = columns.map(column => resolveConvectiveEnvelope(...domeInputs(column)));
   const xs = columns.map(column => x(column.atM)), step = xs.length > 1 ? (xs.at(-1)! - xs[0]!) / (xs.length - 1) : plotW;
   const xAt = (t: number) => t <= 0 ? xs[0]! + t * step : t >= xs.length - 1 ? xs.at(-1)! + (t - xs.length + 1) * step : xs[Math.floor(t)]! + (t - Math.floor(t)) * (xs[Math.ceil(t)]! - xs[Math.floor(t)]!);
   if (columns.length) for (const band of climbDomePaths(envelopes, xAt, scale, left, right)) parts.push(`<path d="${escape(band.path)}" class="${band.className}"/>`);

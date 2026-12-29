@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { cappedPeakNetClimbMps } from '@av/contracts/units';
 import { describe, expect, it } from 'vitest';
 import { createRouteCursor } from './route-section-cursor.ts';
 import { mountRouteSection, routeSectionLayout, type RouteSectionColumn, type RouteSectionInput, type RouteSectionWind } from './route-section.ts';
@@ -60,6 +61,14 @@ describe('route section cursor', () => {
     // A column with no arrival to give (timed `—`) leads with its height, not a dash.
     const { cursor: blind } = setup([column(0), column(20_000, { time: '—' }), column(40_000, { time: '—' })]);
     expect(blind.describe(blind.near({ atM: 20_000, heightM: 1100, snap: null })!)).toMatch(/^[\d,]+ m above/);
+  });
+
+  it.each([700, 850, 1000, null])('reads the Peak net row as its strongest climb and none above cloud base (%s)', cloudBaseM => {
+    const climbMps = cappedPeakNetClimbMps(2, 2400, 1800, cloudBaseM)!;
+    const { cursor } = setup([column(0, { liftMslM: 2400, thermalTopM: 2500, lclM: cloudBaseM ?? 2600, cloudBaseM, wStarMps: 2, climbMps }), column(40_000)]);
+    const climbAt = (heightM: number) => Number(/Climb ([\d.]+)/.exec(cursor.describe(cursor.near({ atM: 0, heightM, snap: null })!))?.[1] ?? 0);
+    expect(Math.max(...Array.from({ length: 180 }, (_, i) => climbAt(610 + i * 10)))).toBeCloseTo(climbMps, 1);
+    if (cloudBaseM !== null) expect(climbAt(cloudBaseM + 20)).toBe(0);
   });
 
   it('reports a column beyond the wind cutoff as not reached', () => {

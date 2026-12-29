@@ -1,11 +1,12 @@
 // The route section's cursor: the Windgram's crosshair and tile, stepping column to column and snapping to the
 // levels a pilot reads (ground, top of lift, cloud base, condensation level, cloud top), never below the ground.
 
+import { pilotCeiling } from '@av/contracts/units';
 import { windFromComponents } from '@av/soaring';
 import type { TileReading, WindgramCloudLayerSummary } from './scene-types.ts';
 import { cursorParts, paintCursor, type CalloutHorizontalSide } from './windgram-callout-placement.ts';
 import { tile2x2Renderer } from './windgram-callout-tile.ts';
-import { estimateThermalClimbAtHeight } from './windgram-climb.ts';
+import { estimateThermalClimbAtHeight, type resolveConvectiveEnvelope } from './windgram-climb.ts';
 import { skyCoverageCode } from './windgram-clouds.ts';
 import { formatQuantity, mpsToKnots } from './windgram-format.ts';
 import { TOL_SNAP_PX } from './windgram-hit-test.ts';
@@ -81,10 +82,16 @@ function windAt(input: RouteSectionInput, column: RouteSectionColumn, heightM: n
   return { speedKt: mpsToKnots(wind.speedMps!), directionDeg: wind.directionDeg };
 }
 
+/** A column's climb dome as the Windgram draws it: up to the pilot ceiling, shaped by the dry depth. */
+export const domeInputs = (column: RouteSectionColumn): Parameters<typeof resolveConvectiveEnvelope> => [
+  Number.isFinite(column.groundM) ? column.groundM : null, pilotCeiling(column.liftMslM, column.cloudBaseM)?.m ?? null,
+  column.thermalTopM, column.lclM, column.wStarMps, { dryUsableTopM: column.liftMslM }
+];
+
 function routeClimb(column: RouteSectionColumn, heightM: number) {
   const ground = Number.isFinite(column.groundM) ? column.groundM : null;
   const heightAglM = ground === null ? null : Math.max(0, heightM - ground);
-  const climb = estimateThermalClimbAtHeight(heightM, ground, column.liftMslM, column.thermalTopM, column.lclM, column.wStarMps);
+  const climb = estimateThermalClimbAtHeight(heightM, ...domeInputs(column));
   // On the ground there is no climb to read. The tile then shows the column's peak.
   if (heightAglM !== null && heightAglM < 1) climb.estimatedClimbMps = null;
   return { heightAglM, modelTerrainM: ground, ...climb };

@@ -1,4 +1,4 @@
-import { cappedPeakNetClimbMps, climbBandForNet, peakNetClimbMps } from '@av/contracts/units';
+import { cappedPeakNetClimbMps, CLIMB_BANDS, climbBandForNet, peakNetClimbMps } from '@av/contracts/units';
 import { describe, expect, it } from 'vitest';
 import { routeSectionLayout, routeSectionSvg, type RouteSectionColumn, type RouteSectionInput } from './route-section.ts';
 
@@ -87,6 +87,13 @@ describe('routeSectionSvg', () => {
     expect([...svg.matchAll(/text-anchor="middle" class="wg-lift"[^>]*>([^<]*)</g)].map(([, lift]) => lift)).toEqual(['3.9', capped.toFixed(1), '—']);
     expect([...svg.matchAll(/class="wg-lift-chip ([^"]*)"/g)].map(([, band]) => band)).toEqual(['wg-climb-strong', climbBandForNet(capped)!.className]);
     expect(climbBandForNet(capped)!.className).not.toBe('wg-climb-strong');
+  });
+
+  it.each([700, 850, 1000])('draws no climb band above the Peak net chip under a %i m cloud base', cloudBaseM => {
+    const climbMps = cappedPeakNetClimbMps(2, 2400, 1800, cloudBaseM), bands = CLIMB_BANDS.map(band => band.className as string);
+    const svg = routeSectionSvg(input([0, 20_000, 40_000].map(atM => column(atM, { liftMslM: 2400, thermalTopM: 2500, lclM: cloudBaseM, cloudBaseM, wStarMps: 2, climbMps }))));
+    const dome = [...svg.matchAll(/<path d="[^"]*" class="(wg-climb-[a-z-]+)"/g)].map(([, band]) => bands.indexOf(band!));
+    expect(Math.max(...dome)).toBe(bands.indexOf(climbBandForNet(climbMps)!.className));
   });
 
   it('keeps navy axes free of lift chips', () => {
