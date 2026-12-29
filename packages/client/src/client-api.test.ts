@@ -2,10 +2,13 @@ import { waitFor } from '~tests/wait-for.js';
 import { describe, expect, it, vi } from 'vitest';
 import { createWholeDomainDescriptors, createRecipeIdentity, manifestV5Schema, sampleResponseV5Schema, LIFT_METHOD, profileResponseSchema,
   estimateProfileResponseBytes, MAX_POINT_RESPONSE_BYTES, type latestV5Schema, type ManifestV5, type ProfileResponse } from '@av/contracts';
+import { encodeRoutePack, routePackCells, routePackLayout, type RoutePack } from '@av/contracts/route-pack';
 import { deriveSoaringViews } from '@av/soaring';
 import { profileRecordBytes } from '@av/forecast';
 import { ApiClient, ExpiredBuildError, failureKind, ForecastCapacityError, InvalidApiResponseError, isGoneRun } from './index';
+import { RouteForecast } from './route/forecast';
 import { FIXTURE_BUILD_ID, fixtureManifestV5, fixtureLatest, rasterFreeManifest } from '~tests/forecast-fixture';
+import { fixturePointBuild } from '~tests/client-point-fixture';
 import { INDEXED_PRODUCT } from '~tests/model-fixtures';
 import { createPreparationBudget } from './client-preparation-budget';
 import { createForecastRequestScheduler } from './client-request-scheduler';
@@ -1101,5 +1104,134 @@ describe('ApiClient native profiles', () => {
     const { client: api } = client(profileLatestPayload), build = await api.latest('gfs');
     const controller = new AbortController(); controller.abort(new Error('superseded'));
     await expect(api.samples(build, { points: [{ lat: 0, lon: 0 }], signal: controller.signal, now: Date.parse(created) })).rejects.toThrow('superseded');
+  });
+});
+
+describe('ApiClient.routePack', () => {
+  function encodeDayPack(
+    build: ReturnType<typeof fixturePointBuild>,
+    block: readonly [number, number],
+    frames: readonly string[],
+    rainByFrame: Readonly<Record<string, number>> = {},
+    overrides: Partial<RoutePack> = {}
+  ): Uint8Array<ArrayBuffer> {
+    const layout = routePackLayout(build.manifest)!;
+    const [columns, rows] = routePackCells(layout.grid, block);
+    const cols = overrides.columns ?? columns, rs = overrides.rows ?? rows;
+    const cells = cols * rs, count = frames.length * cells;
+    const values = new Int16Array(count * 2), flags = new Uint8Array(count * 2);
+    // Layer 0: usable-lift-msl = 2000 m; Layer 1: precip-rate (scale 10).
+    values.fill(2000, 0, count);
+    frames.forEach((id, f) => {
+      const rain = Math.round((rainByFrame[id] ?? 0) * 10);
+      values.fill(rain, count + f * cells, count + (f + 1) * cells);
+    });
+    return encodeRoutePack({
+      version: 2, buildId: build.manifest.buildId, block, columns: cols, rows: rs, frames,
+      layers: ['usable-lift-msl', 'precip-rate'], scales: [1, 10], values, flags, ...overrides
+    }) as Uint8Array<ArrayBuffer>;
+  }
+
+  it('rejects an equal-length day swap at the client boundary, keeps it out of RouteForecast cache, and admits a valid retry', async () => {
+    const build = fixturePointBuild(), block: [number, number] = [90, 45];
+    const layout = routePackLayout(build.manifest)!;
+    const day1 = layout.days[1]!, day2 = layout.days[2]!;
+    expect([day1[0], day1.length, day2[0], day2.length]).toEqual(['f003', 24, 'f027', 24]);
+
+    let serveDay2 = true;
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response(
+      serveDay2 ? encodeDayPack(build, block, day2, { f027: 0 }) : encodeDayPack(build, block, day1, { f003: 10 })
+    ));
+    const api = apiWith(fetchImpl, { now: () => Date.parse(build.manifest.createdAt), retryDelayMs: 0 });
+    await expect(api.routePack(build, block, 1)).rejects.toBeInstanceOf(InvalidApiResponseError);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+    const forecast = new RouteForecast(api);
+    const sample = { lat: 0, lon: 0, frame: 'f003', atM: 0, etaMs: Date.parse(build.manifest.frames[2]!.validTime), leg: 0 };
+    const lost = new Set<string>();
+    const [bad] = await forecast.read(build, [sample], new AbortController().signal, 'foreground', undefined, lost);
+    expect(bad).toBeNull();
+    expect(lost.has('90,45,1')).toBe(true);
+    // Bad pack never enters the success cache: without `lost`, readIfLoaded misses rather than returning a cached value.
+    expect(forecast.readIfLoaded(build, sample)).toEqual({ hit: false });
+
+    serveDay2 = false;
+    const [good] = await forecast.read(build, [sample], new AbortController().signal);
+    expect(good).toMatchObject({ covered: true, liftMslM: 2000, precipMmHr: 10 });
+    expect(routePackLayout(build.manifest)).toBe(layout);
+  });
+
+  it('rejects shifted, reordered, wrong-build, wrong-block, wrong-edge-dimension, and out-of-range-day packs', async () => {
+    const build = fixturePointBuild(), block: [number, number] = [90, 45];
+    const layout = routePackLayout(build.manifest)!;
+    const day1 = layout.days[1]!, day2 = layout.days[2]!;
+    const shifted = [...day1.slice(1), day2[0]!];
+    const reordered = [day1[1]!, day1[0]!, ...day1.slice(2)];
+    const southEdge: [number, number] = [90, 90];
+    expect(routePackCells(layout.grid, southEdge)).toEqual([16, 1]);
+
+    const cases: Array<[string, [number, number], number, Uint8Array<ArrayBuffer>, HeadersInit?]> = [
+      ['shifted frames', block, 1, encodeDayPack(build, block, shifted)],
+      ['reordered frames', block, 1, encodeDayPack(build, block, reordered)],
+      ['wrong build', block, 1, encodeDayPack(build, block, day1, {}, { buildId: 'other-build' }), { 'x-av-device': '1' }],
+      ['wrong block', block, 1, encodeDayPack(build, [91, 45], day1)],
+      ['unclipped south edge', southEdge, 1, encodeDayPack(build, southEdge, day1, {}, { columns: 16, rows: 16 })],
+      ['out-of-range high day', block, layout.days.length, encodeDayPack(build, block, day1)],
+      ['out-of-range negative day', block, -1, encodeDayPack(build, block, day1)],
+      ['network v1 for v2 request', block, 1, encodeDayPack(build, block, day1, {}, { version: 1 })]
+    ];
+    for (const [label, askedBlock, askedDay, body, headers] of cases) {
+      const fetchImpl = vi.fn<typeof fetch>(async () => new Response(body, { headers }));
+      const api = apiWith(fetchImpl, { now: () => Date.parse(build.manifest.createdAt), retryDelayMs: 0 });
+      await expect(api.routePack(build, askedBlock, askedDay), label).rejects.toBeInstanceOf(InvalidApiResponseError);
+      expect(fetchImpl, label).toHaveBeenCalledTimes(1);
+    }
+
+    // Valid clipped south-edge pack (16 × 1) is admitted.
+    const edgeApi = apiWith(async () => new Response(encodeDayPack(build, southEdge, day1)), { now: () => Date.parse(build.manifest.createdAt) });
+    expect(await edgeApi.routePack(build, southEdge, 1)).toMatchObject({ block: southEdge, columns: 16, rows: 1, frames: day1 });
+  });
+
+  it('validates day rollover across local midnight tied to the grid, supports v1 negotiation and device fallback, and preserves cancellation', async () => {
+    // Non-wrapping regional grid centred at 15°E (+1h solar offset): 03:00 local solar is 02:00 UTC.
+    const regional = fixturePointBuild({
+      frameHours: Array.from({ length: 30 }, (_, i) => i + 22),
+      mapFrameCount: 30
+    });
+    const grid = { kind: 'regular-latlon' as const, lon0: 10, lat0: 48, dx: 0.5, dy: -0.5, width: 21, height: 11, wrapLongitude: false, earthRadiusM: 6371229 };
+    for (const surface of regional.manifest.surfaces) surface.grid = grid;
+    const layout = routePackLayout(regional.manifest)!;
+    // Cycle 00:00Z + 22h = 22:00Z (23:00 local) through 01:00Z (02:00 local) stay in day 0 across local midnight; 02:00Z (03:00 local) rolls to day 1.
+    expect(layout.days[0]).toEqual(['f022', 'f023', 'f024', 'f025']);
+    expect(layout.days[1]![0]).toBe('f026');
+    const edgeBlock: [number, number] = [1, 0]; // 5 × 11 clipped edge
+    expect(routePackCells(grid, edgeBlock)).toEqual([5, 11]);
+
+    // Wrong midnight-split frames are rejected; exact local-solar day 0 is accepted.
+    const badSplit = apiWith(async () => new Response(encodeDayPack(regional, edgeBlock, ['f022', 'f023'])), { now: () => Date.parse(regional.manifest.createdAt) });
+    await expect(badSplit.routePack(regional, edgeBlock, 0)).rejects.toBeInstanceOf(InvalidApiResponseError);
+
+    // Supported unversioned v1 negotiation admits valid v1 and still rejects wrong-day v1.
+    let wrongV1 = true;
+    const negFetch = vi.fn<typeof fetch>(async input => String(input).endsWith('&version=2')
+      ? Response.json({ title: 'invalid-query', detail: 'Unknown query parameter: version' }, { status: 400 })
+      : new Response(encodeDayPack(regional, edgeBlock, wrongV1 ? layout.days[1]! : layout.days[0]!, {}, { version: 1 })));
+    const negApi = apiWith(negFetch, { now: () => Date.parse(regional.manifest.createdAt), retryDelayMs: 0 });
+    await expect(negApi.routePack(regional, edgeBlock, 0)).rejects.toBeInstanceOf(InvalidApiResponseError);
+    wrongV1 = false;
+    expect(await negApi.routePack(regional, edgeBlock, 0)).toMatchObject({ version: 1, columns: 5, rows: 11, frames: layout.days[0] });
+
+    // Identified held-device v1 pack is accepted when matching, rejected when wrong day.
+    const heldOk = apiWith(async () => new Response(encodeDayPack(regional, edgeBlock, layout.days[0]!, {}, { version: 1 }), { headers: { 'x-av-device': '1' } }),
+      { now: () => Date.parse(regional.manifest.createdAt) });
+    expect((await heldOk.routePack(regional, edgeBlock, 0)).version).toBe(1);
+
+    // Transport cancellation stays intact.
+    const cancelApi = apiWith(async (_url, init) => untilAbort(init), { now: () => Date.parse(regional.manifest.createdAt) });
+    const controller = new AbortController();
+    const pending = cancelApi.routePack(regional, edgeBlock, 0, controller.signal);
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(routePackLayout(regional.manifest)).toBe(layout);
   });
 });

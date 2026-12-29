@@ -3,7 +3,7 @@ import { cappedPeakNetClimbMps, cloudBaseM, pilotCeiling } from '@av/contracts/u
 import { windFromComponents, type StarFactor } from '@av/soaring';
 import { gridSpacingM, nearerContributor, nearestSampleCell, prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { publishedReduction, sampleCells, type Cell } from '@av/contracts/sample-reduction';
-import { routePackLayout, routePackSurface, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
+import { routePackLayout, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
 import type { FrameSample, FrameSampleLayer, PinnedBuild } from './client-types.ts';
 import { assessHour, completeHourChecks, type Advisory, type CautionId, type Hazard } from './client-assessment.ts';
 
@@ -200,7 +200,7 @@ export function routePackHazardValues(build: PinnedBuild, read: RoutePackRead, p
 
 function packValues(build: PinnedBuild, read: RoutePackRead, packs: ReadonlyMap<string, RoutePack>, wanted: readonly LayerId[]): RouteSampleValues | null {
   if (!read?.neighbours.length) return null;
-  const frame = read.frame, fine = routePackSurface(build.manifest.surfaces)?.kind === 'fine';
+  const frame = read.frame, fine = routePackLayout(build.manifest)?.isNative === false;
   let nativeDonors = false, legacy = false;
   for (const neighbour of read.neighbours) {
     const pack = packs.get(neighbour.pack);
@@ -250,8 +250,9 @@ function packValues(build: PinnedBuild, read: RoutePackRead, packs: ReadonlyMap<
   const value = routeSampleValues({ layers }, build);
   // Version 1 fine packs resampled categorical donors. Preserve a warning; completeness requires native data.
   if (legacy) {
-    const { otherHazards: _, ...rest } = value;
-    return { ...rest, hazard: isHazard(value) ? 'unknown' : 'hazard-data-missing', advisories: [], weatherCap: null };
+    const { otherHazards: _, hazardChecksIncomplete: __, ...rest } = value;
+    const hazard = isHazard(value) ? 'unknown' : 'hazard-data-missing';
+    return { ...rest, hazard, ...(hazard === 'unknown' && value.hazardChecksIncomplete ? { hazardChecksIncomplete: true } : {}), advisories: [], weatherCap: null };
   }
   return value;
 }
