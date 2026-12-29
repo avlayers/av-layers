@@ -27,7 +27,7 @@ import { STAR_RATING_PARAMETERS } from '@av/soaring';
 import { createRegularGridDaylightTester, DEFAULT_HORIZON_DEG, solarPosition } from '@av/solar';
 import type { XcAirspaceIndex } from './airspace.ts';
 import {
-  EMPTY_SAMPLE, routeInputs, routeTerrain, writeHazards, writeNativeScalar, writePooledScalars, writeRouteCell, ROUTE_FIELDS,
+  EMPTY_SAMPLE, routeInputs, routeTerrain, WIND_500M_AGL_MODE, writeHazards, writeNativeScalar, writePooledScalars, writeRouteCell, ROUTE_FIELDS,
   type FootprintSample, type Lift, type PooledScalar, type RouteField, type RouteScalar, type Wind
 } from './route-inputs.ts';
 import type { XcFrameMeta } from './solar-day.ts';
@@ -41,8 +41,6 @@ const SEVERE_WIND_KMH = STAR_RATING_PARAMETERS.extremeAloftKmh;
 export const XC_SEVERE_ROUTE = 1;
 /** Bit 1: active storm (`precip.storm >= 1`), shown anywhere in daylight. */
 export const XC_SEVERE_STORM = 2;
-/** `WIND_HEIGHTS[3] = 500 m AGL` (`mode 4` in `overview-{stride}`): mid-BL & valley-glide transport wind. */
-const WIND_500M_AGL_MODE = 4;
 const RAD = Math.PI / 180;
 
 export interface GridMetricBasis {

@@ -1,6 +1,6 @@
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { InvalidRouteWeather, ROUTE_CELL_BYTES, ROUTE_POOLED_BYTES } from '@av/contracts/route-weather';
-import { decodeLift, encodeLift, FIELD_ENCODINGS, OVERVIEW_TERRAIN_ENCODING, STAR_HAZARD_MISSING, STAR_HAZARD_SHIFT, WIND_LIFT_MODE, WIND_SPEED_SCALE } from '@av/contracts/wind-data';
+import { decodeLift, encodeLift, FIELD_ENCODINGS, overviewMode, OVERVIEW_TERRAIN_ENCODING, STAR_HAZARD_MISSING, STAR_HAZARD_SHIFT, WIND_LIFT_MODE, WIND_SPEED_SCALE } from '@av/contracts/wind-data';
 
 // Cell layout for route weather. Version the prefix before changing field order, scale or offset.
 // Preserve the native codes and flags for decisions made in the selected window.
@@ -8,6 +8,11 @@ import { decodeLift, encodeLift, FIELD_ENCODINGS, OVERVIEW_TERRAIN_ENCODING, STA
 // Native cells store terrain and six scalar codes. Larger XC footprints store exact pooled inputs
 // for both hazard resolutions. Only the request knows whether it touches the coverage edge.
 export const ROUTE_FIELDS = ['thermal-velocity', 'surface-lcl-msl', 'star-rating', 'precip-rate', 'wind-gust-10m', 'cape-jkg'] as const;
+/** 500 m AGL overview mode (`overviewMode(500)`): mid-BL & valley-glide transport wind. */
+export const WIND_500M_AGL_MODE = overviewMode(500);
+if (!Number.isInteger(WIND_500M_AGL_MODE) || WIND_500M_AGL_MODE < 0 || WIND_500M_AGL_MODE === WIND_LIFT_MODE) {
+  throw new Error(`Unsupported 500 m AGL overview wind mode: ${WIND_500M_AGL_MODE}`);
+}
 export type RouteField = (typeof ROUTE_FIELDS)[number];
 export type Lift = readonly [msl: number, agl: number, status: number, maxGround: number, missing: boolean];
 export type Wind = readonly [u: number, v: number, status: number];
@@ -186,7 +191,9 @@ export function routeInputs(bytes: Uint8Array, cellBytes = ROUTE_CELL_BYTES) {
       return [msl, agl, status, crest, missing];
     },
     wind(cell: number, mode: number): Wind {
-      const at = (cell + 1) * cellBytes - (mode === WIND_LIFT_MODE ? 5 : 10);
+      const off = mode === WIND_LIFT_MODE ? 5 : mode === WIND_500M_AGL_MODE ? 10 : 0;
+      if (!off) throw new RangeError(`Unsupported route wind mode: ${mode}`);
+      const at = (cell + 1) * cellBytes - off;
       const u = view.getInt16(at, true), v = view.getInt16(at + 2, true), status = view.getUint8(at + 4);
       if (status > STATUS_MASK || u === -32768 || v === -32768 || (status !== STATUS_VALID && (u || v))) throw new InvalidRouteWeather('Bad route wind');
       return [u / WIND_SPEED_SCALE, v / WIND_SPEED_SCALE, status];
