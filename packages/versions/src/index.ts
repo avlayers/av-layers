@@ -20,8 +20,51 @@ export const PACKS_KEY = 'av.packs';
 export const UNIT_KEYS = { system: 'av.units', climb: 'av.climbUnit', wind: 'av.windUnit' } as const;
 export const LEGACY_UNITS_KEY = 'preview-units';
 
+/** Five-field glidePolar tuple: [ratio, airspeed km/h, start AGL m, extra sink m/s, min arrival AGL m]. */
+export type GlidePolarTuple = readonly [ratio: number, speedKmh: number, startM: number, sinkMs: number, goalM: number];
+
 /** A v1 Glide link omits glidePolar when these settings apply. */
-export const GLIDE_DEFAULT_POLAR = [8, 36, 10, 0, 0] as const;
+export const GLIDE_DEFAULT_POLAR: GlidePolarTuple = [8, 36, 10, 0, 0];
+
+/** Valid [min, max] bounds for each field of glidePolar, in wire units. */
+export const GLIDE_POLAR_RANGES = [
+  [4, 20],
+  [20, 80],
+  [0, 3000],
+  [0, 5],
+  [0, 1000]
+] as const;
+
+const roundPolar = (value: number, index: number): number => {
+  const [min, max] = GLIDE_POLAR_RANGES[index]!;
+  const safe = Number.isFinite(value) ? value : GLIDE_DEFAULT_POLAR[index]!;
+  const clamped = Math.min(max, Math.max(min, safe));
+  const rounded = Math.round(clamped * 100) / 100;
+  return rounded === 0 ? 0 : rounded;
+};
+
+export function isDefaultGlidePolar(polar: GlidePolarTuple): boolean {
+  return polar.every((value, i) => roundPolar(value, i) === GLIDE_DEFAULT_POLAR[i]);
+}
+
+export function parseGlidePolar(text: string | null | undefined): GlidePolarTuple | null {
+  if (!text) return null;
+  const parts = text.split(',');
+  if (parts.length !== 5) return null;
+  const parsed: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    const raw = parts[i]!.trim();
+    if (!raw) return null;
+    const value = Number(raw);
+    if (!Number.isFinite(value)) return null;
+    parsed.push(roundPolar(value, i));
+  }
+  return parsed as unknown as GlidePolarTuple;
+}
+
+export function formatGlidePolar(polar: GlidePolarTuple): string {
+  return polar.map((value, i) => String(roundPolar(value, i))).join(',');
+}
 
 /** Empty without a connection, and where a page is served in place of the list, as in a development server. */
 export const loadVersions = (): Promise<readonly AppVersion[]> =>

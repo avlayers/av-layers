@@ -313,6 +313,49 @@ describe('share link contract extensions (#1040)', () => {
     expect(previewQuery('?glideTo=45.78,6.22', false).glide).toBeNull();
   });
 
+  it('preserves full v2 glidePolar ranges and two-decimal precision, clamps out-of-range, and falls back on malformed tuples', () => {
+    // Exact issue #1620 repro: 2500 m start, 36.64 km/h airspeed, 0.25 m/s extra sink.
+    const repro = previewQuery('?glide=47,11&glidePolar=8,36.64,2500,0.25,100', false).glide;
+    expect(repro).toEqual({
+      from: { lat: 47, lon: 11 },
+      settings: { ratio: 8, speedKmh: 36.64, extraM: 2500, extraSinkMs: 0.25, minArrival: 100 }
+    });
+    const reshared = previewUrl('/', { model: 'auto', reference: 'agl', lat: 47, lon: 11, zoom: 10, glide: repro });
+    expect(previewQuery(reshared.slice(1), false).glide).toEqual(repro);
+
+    // Full v2 range endpoints round-trip intact.
+    for (const settings of [
+      { ratio: 4, speedKmh: 20, extraM: 0, extraSinkMs: 0, minArrival: 0 },
+      { ratio: 20, speedKmh: 80, extraM: 3000, extraSinkMs: 5, minArrival: 1000 }
+    ]) {
+      const url = previewUrl('/', { model: 'auto', reference: 'agl', lat: 47, lon: 11, zoom: 10, glide: { from: { lat: 47, lon: 11 }, settings } });
+      expect(previewQuery(url.slice(1), false).glide?.settings).toEqual(settings);
+    }
+
+    // Out-of-range finite inputs clamp to the v2 bounds.
+    expect(previewQuery('?glide=47,11&glidePolar=99,500,99999,9,9999', false).glide?.settings).toEqual({
+      ratio: 20, speedKmh: 80, extraM: 3000, extraSinkMs: 5, minArrival: 1000
+    });
+    expect(previewQuery('?glide=47,11&glidePolar=-2,10,-50,-1,-20', false).glide?.settings).toEqual({
+      ratio: 4, speedKmh: 20, extraM: 0, extraSinkMs: 0, minArrival: 0
+    });
+
+    // Invalid arity and non-finite/blank fields fall back to default (omitted settings).
+    for (const bad of [
+      '8,36,10,0',
+      '8,36,10,0,0,1',
+      '8,NaN,2500,0.25,100',
+      '8,Infinity,2500,0.25,100',
+      '8,-Infinity,2500,0.25,100',
+      '8,,2500,0.25,100',
+      '8,abc,2500,0.25,100'
+    ]) {
+      expect(previewQuery(`?glide=47,11&glidePolar=${encodeURIComponent(bad)}`, false).glide, bad).toEqual({
+        from: { lat: 47, lon: 11 }
+      });
+    }
+  });
+
   it('writes routeFit=1 when requested for route share links and QR codes', () => {
     const url = previewUrl('/', { model: 'gfs', reference: 'agl', lat: 1, lon: 2, zoom: 3, route: '??????', routeFit: true });
     expect(previewQuery(url.slice(1), false).fitRoute).toBe(true);

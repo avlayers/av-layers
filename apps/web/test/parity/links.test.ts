@@ -1,11 +1,13 @@
 /** A link opens the same place, hour, route or glide in v1 and v2. */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { clockAt } from '@av/feed';
-import { distance, kmh, xy } from '@av/pilot';
+import { distance, GLIDE_RANGES, IMPERIAL, kmh, METRIC, toKmh, WING_RANGES, xy, type Units } from '@av/pilot';
+import { GLIDE_DEFAULT_POLAR, GLIDE_POLAR_RANGES } from '@av/versions';
 import { encodeRoute } from '../../../../packages/client/src/route/model.ts';
 import { previewQuery, previewUrl } from '../../../preview/src/features/navigation/url-state';
 import { readLink, writeLink } from '../../src/core/link/index.ts';
-import { reset, S } from '../../src/core/state.ts';
+import { glideWing, reset, S } from '../../src/core/state.ts';
+import { follow } from '../../src/places/follow.ts';
 
 const clock = clockAt('Europe/Vienna', Date.UTC(2026, 7, 13, 8));
 const HOUR = '2026-08-14T12:00:00Z';
@@ -254,6 +256,142 @@ describe('in both directions', () => {
       expect(v2({ site: TURNS[0]!, view: 'windgram', span }).span).toBe(days);
       Object.assign(S, { site: TURNS[0], pane: 'launch', page: 'windgram', span: days });
       expect(v1().span).toBe(span);
+    }
+  });
+  it('preserves Glide height, wing and precision across v1, v2 and re-shares', () => {
+    const [ratio, speedKmh, extraM, extraSinkMs, minArrival] = GLIDE_DEFAULT_POLAR;
+    const defaultSettings = { ratio, speedKmh, extraM, extraSinkMs, minArrival };
+    type V1Settings = typeof defaultSettings;
+    const wire = (n: number) => Math.round(n * 100) / 100;
+    const expectPolar = (
+      polar: { wing: { ratio: number; speed: number; sink: number }; startHeight: number; goalHeight: number },
+      expected: V1Settings,
+      label: string
+    ) => {
+      expect(
+        [polar.wing.ratio, wire(toKmh(polar.wing.speed)), polar.startHeight, polar.wing.sink, polar.goalHeight],
+        label
+      ).toEqual([
+        wire(expected.ratio),
+        wire(expected.speedKmh),
+        wire(expected.extraM),
+        wire(expected.extraSinkMs),
+        wire(expected.minArrival)
+      ]);
+      expect(polar.wing.speed, `${label} m/s`).toBeCloseTo(kmh(wire(expected.speedKmh)), 9);
+    };
+
+    const repro = '?glide=47,11&glidePolar=8,36.64,2500,0.25,100';
+    const reproExpected: V1Settings = { ratio: 8, speedKmh: 36.64, extraM: 2500, extraSinkMs: 0.25, minArrival: 100 };
+    expect(GLIDE_POLAR_RANGES).toEqual([
+      WING_RANGES.ratio,
+      WING_RANGES.speed.map(v => wire(toKmh(v))),
+      GLIDE_RANGES.start,
+      WING_RANGES.sink,
+      GLIDE_RANGES.goal
+    ]);
+    expect(previewQuery(repro, false).glide!.settings).toEqual(reproExpected);
+    expectPolar(readLink(repro).glide!.polar, reproExpected, 'repro v2');
+
+    const cases: readonly {
+      name: string;
+      settings: V1Settings;
+      still?: boolean;
+      v1Units?: Parameters<typeof previewUrl>[1]['units'];
+      v2Units?: Units;
+      personalWing?: { ratio: number; speed: number; sink: number; goalHeight: number };
+      expectOmittedInV1?: boolean;
+    }[] = [
+      { name: 'repro', settings: reproExpected },
+      { name: '0 m start', settings: { ratio: 8, speedKmh: 36, extraM: 0, extraSinkMs: 0, minArrival: 0 } },
+      { name: '1500 m start', settings: { ratio: 8, speedKmh: 36, extraM: 1500, extraSinkMs: 0, minArrival: 0 } },
+      { name: '2000 m start', settings: { ratio: 8, speedKmh: 36, extraM: 2000, extraSinkMs: 0, minArrival: 0 } },
+      { name: '3000 m start', settings: { ratio: 8, speedKmh: 36, extraM: 3000, extraSinkMs: 0, minArrival: 0 } },
+      {
+        name: 'high ratio and arrival',
+        settings: { ratio: 20, speedKmh: 80, extraM: 2800, extraSinkMs: 5, minArrival: 1000 },
+        still: true
+      },
+      {
+        name: 'mixed display units with decimals',
+        settings: { ratio: 9.25, speedKmh: 36.64, extraM: 2500, extraSinkMs: 0.25, minArrival: 304.8 },
+        v1Units: { system: 'imperial', climb: 'm/s', wind: 'km/h' },
+        v2Units: { ...IMPERIAL, climb: 'm/s', wind: 'm/s' }
+      },
+      {
+        name: 'non-default personal wing close to linked',
+        settings: { ratio: 8, speedKmh: 36.15, extraM: 2500, extraSinkMs: 0.24, minArrival: 100 },
+        personalWing: { ratio: 8, speed: kmh(36), sink: 0.2, goalHeight: 100 }
+      },
+      {
+        name: 'non-default personal wing with omitted defaults',
+        settings: defaultSettings,
+        personalWing: { ratio: 11.5, speed: kmh(44), sink: 0.4, goalHeight: 150 },
+        expectOmittedInV1: true
+      }
+    ];
+
+    for (const c of cases) {
+      reset({ t: 38, units: c.v2Units ?? METRIC, ...(c.personalWing ? { wing: { ...c.personalWing } } : {}) });
+      const ownWing = { ...S.wing };
+      const v1Search = (settings: V1Settings) =>
+        previewUrl('/', {
+          ...view,
+          ...(c.v1Units ? { units: c.v1Units } : {}),
+          glide: { from: TURNS[0]!, to: TURNS[1]!, ...(c.still ? { mode: 'Still air' as const } : {}), settings }
+        }).slice(1);
+
+      // v1 -> v2 (applied via follow) -> re-share from v2 -> v1 -> re-share from v1 -> v2
+      const fromV1 = v1Search(c.settings);
+      if (c.expectOmittedInV1) expect(fromV1, c.name).not.toContain('glidePolar');
+      follow({ ...readLink(fromV1), at: null });
+      const active = glideWing(S);
+      expectPolar(
+        { wing: active, startHeight: S.glide.startHeight, goalHeight: active.goalHeight },
+        c.settings,
+        `${c.name} v1->v2`
+      );
+      expect([S.glide.still, S.wing], c.name).toEqual([Boolean(c.still), ownWing]);
+
+      const backInV1 = previewQuery(writeLink(S, clock), false).glide!;
+      expect([backInV1.settings ?? defaultSettings, backInV1.mode === 'Still air'], `${c.name} v2->v1`).toEqual([
+        c.settings,
+        Boolean(c.still)
+      ]);
+      const resharedV1 = v1Search(backInV1.settings ?? defaultSettings);
+      if (c.expectOmittedInV1) expect(resharedV1, `${c.name} reshare`).not.toContain('glidePolar');
+      const backInV2 = readLink(resharedV1).glide!;
+      expectPolar(backInV2.polar, c.settings, `${c.name} v1->v2->v1->v2`);
+      expect(backInV2.still, `${c.name} final still`).toBe(Boolean(c.still));
+
+      // v2 -> v1 -> re-share from v1 -> v2
+      reset({
+        t: 38,
+        units: c.v2Units ?? METRIC,
+        pane: 'glide',
+        wing: {
+          ratio: c.settings.ratio,
+          speed: kmh(c.settings.speedKmh),
+          sink: c.settings.extraSinkMs,
+          goalHeight: c.settings.minArrival
+        },
+        glide: {
+          from: { at: xy(TURNS[0]!.lat, TURNS[0]!.lon), spot: null },
+          goal: xy(TURNS[1]!.lat, TURNS[1]!.lon),
+          startHeight: c.settings.extraM,
+          along: null,
+          still: Boolean(c.still),
+          tuned: false,
+          wing: null
+        }
+      });
+      const inV1 = previewQuery(writeLink(S, clock), false).glide!;
+      expect(inV1.settings ?? defaultSettings, `${c.name} dir2 v2->v1`).toEqual(c.settings);
+      expectPolar(
+        readLink(v1Search(inV1.settings ?? defaultSettings)).glide!.polar,
+        c.settings,
+        `${c.name} dir2 v2->v1->v2`
+      );
     }
   });
 });

@@ -2,6 +2,7 @@
 import type { Clock, Run } from '@av/feed';
 import { zoomOf } from '@av/map';
 import { encodePoints, latLon, METRIC, placeId, toKmh, type LatLon } from '@av/pilot';
+import { formatGlidePolar } from '@av/versions';
 import { encodeSchedule } from '@av/versions/schedule';
 import { HOUR_MS } from '@av/sky/math';
 import { limitsOf, limitUnit } from '../limits.ts';
@@ -69,7 +70,7 @@ function glideParts(state: State): Parts | null {
   return (
     from && {
       glideMode: glide.still ? 'still' : undefined,
-      glidePolar: [rounded(ratio), kmhText(speed), ...[glide.startHeight, sink, goalHeight].map(rounded)].join(),
+      glidePolar: formatGlidePolar([ratio, toKmh(speed), glide.startHeight, sink, goalHeight]),
       glide: placeId(from),
       glideTo: glide.goal ? placeId(latLon(glide.goal)) : undefined
     }
