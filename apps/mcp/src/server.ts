@@ -292,7 +292,7 @@ export function createServer(deps: ToolDeps): McpServer {
   const output = z.looseObject({ now_utc: z.string(), kind: z.string(), not_assessed: z.array(z.string()) });
   server.registerTool('reach', {
     title: 'XC distance and bearing',
-    description: 'Read the XC map for one wing at start or the civil day peak for date. With an open start and pace, check one line to its first issue. Separate map distance from checked_km. Neither gives a landing field.',
+    description: 'Read the XC map for one wing at start or the civil day peak for date. map.linked_map gives a differing solar-day result at app_url. With an open start and pace, check one line to its first issue. Separate map distance from checked_km. Neither gives a landing field.',
     inputSchema: strictArgs({ ...launch, ...pace, shape: z.enum(['open', 'triangle']).optional(),
       headings: z.enum(['map_best', 'downwind']).optional().describe('One direction at the given pace, default map_best. Downwind uses departure layer wind')
     }).refine(pinned, PINNED).refine(a => !(a.start && a.date), 'Give start or date')
@@ -303,7 +303,7 @@ export function createServer(deps: ToolDeps): McpServer {
 
   server.registerTool('suggest', {
     title: 'Find XC tasks from a launch',
-    description: 'Rank task proposals on a solar date or from the earliest start. Actual departures can be later. Check launch with point and the selected app_url with route before briefing. A proposal can cross wind warnings.',
+    description: 'Rank task proposals on a solar date or from the earliest start. Actual departures can be later. Check launch with point and the selected app_url with route before briefing. Report wind_advisory and danger_airspace for each proposal before selection.',
     inputSchema: strictArgs({ ...launch, mode: z.enum(XC_QUERY_MODES).optional().describe('auto ranks available shapes. oar means out and return'),
       date: DATE.optional().describe('Solar day at launch, beginning at 03:00 solar time'),
       launch_altitude_msl_m: ALTITUDE.optional(), solver_speed_kmh: z.number().int().min(5).max(85).optional().describe('Solver input instead of a preset. Speeds below 36 map to a wing trim near 35 km/h. Use route for exact pace')

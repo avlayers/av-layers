@@ -45,6 +45,33 @@ it('keeps civil-day peak time, wing, bearing, hazards and missing hours together
   expect(await readReach(client, build, { ...hour, frame: 'f015' }, options)).toEqual({ status: 'unavailable' });
 });
 
+it('retains the partial civil peak when the linked map lacks an afternoon', async () => {
+  const morning = fixtureBuild({ model, frames: frames.slice(0, 3) });
+  const values = (code: number) => XC_POLARS.map(() => new Uint8Array(4).fill(code));
+  let reads = 0;
+  const client = api(async () => {
+    reads++;
+    return response({ frames: morning.manifest.frames.map(f => f.id), activeFrames: [2],
+      frameFlags: new Uint8Array(4).fill(XC_FRAME_DAYLIGHT), openCodes: values(70), closedCodes: values(50),
+      dirCodes: values(encodeXcBearing(90)) });
+  });
+  expect(await readReach(client, morning, { ...input, frame: 'f009' }, options)).toMatchObject({
+    status: 'valid', distance_km: 70, partial_day: true, peak_utc: frames[2]!.validTime,
+    linked_map: { status: 'unavailable' }
+  });
+  expect(reads).toBe(1);
+});
+
+it('distinguishes a later peak across civil midnight on the linked solar day', async () => {
+  const client = api(async () => response({ activeFrames: [1, 2, 3, 7], frameFlags: new Uint8Array(16).fill(XC_FRAME_DAYLIGHT),
+    openCodes: XC_POLARS.map(() => new Uint8Array(16).fill(60).fill(80, 12)) }));
+  expect(await readReach(client, build, input, options)).toMatchObject({
+    status: 'valid', distance_km: 60, peak_utc: frames[1]!.validTime, past_peak: true,
+    linked_map: { status: 'valid', distance_km: 80, peak_utc: frames[7]!.validTime,
+      peak_date: '2026-10-31', peak_local: '01:00', past_peak: false }
+  });
+});
+
 it('reads an overview only for a missing detail tile, and rejects frame drift', async () => {
   const calls: string[] = [];
   const client = api(async url => {

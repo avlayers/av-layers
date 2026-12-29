@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { createMcpHandler } from '@modelcontextprotocol/server';
 import { routeSampleValues } from '@av/client';
 import { RouteForecast } from '@av/client/route/forecast';
 import { routeParams, parseLinkedUnits } from '@av/client/route/link';
@@ -7,6 +8,8 @@ import type { RouteEstimateResponse } from '@av/contracts/xc-route';
 import type { PointFrame } from '@av/client';
 import { fixturePointFetch, retainedProfileBuild } from '~tests/client-point-fixture';
 import { fixtureBuild, fixtureLatest, fixtureManifestV5 } from '~tests/forecast-fixture';
+import { starHour } from '~tests/hour-fixture';
+import { createServer } from '../src/server.ts';
 import { launchAt } from '../src/launches.ts';
 import { instant } from '../src/plan.ts';
 import { task } from '../src/task.ts';
@@ -46,6 +49,35 @@ function clearLine() {
   vi.spyOn(RouteForecast.prototype, 'readIfLoaded').mockReturnValue({ hit: true, value: clear });
 }
 afterEach(() => { vi.restoreAllMocks(); });
+
+it('keeps each optimizer warning with its proposal in the tool text and structured result', async () => {
+  const open = estimate.routes[0]!, triangle = [...points, { lat: 46.5, lon: 8.3 }, origin];
+  const circuit = { ...open, closed: true, legShares: [0.34, 0.33, 0.33], legSpeedsKmh: [25, 26, 27], turnpoints: triangle };
+  const api = client(() => Response.json({ ...estimate, routes: [
+    { ...open, windAdvisory: true, dangerAirspace: false },
+    { ...circuit, mode: 'fai', dangerAirspace: true },
+    { ...circuit, mode: 'flat', windAdvisory: true, dangerAirspace: true },
+    { ...open, mode: 'oar', closed: true, legShares: [0.5, 0.5], legSpeedsKmh: [25, 25], turnpoints: [...points, origin] }
+  ] }));
+  const handler = createMcpHandler(() => createServer({ ...options, gate: async work => ({ value: await work(api) }) }));
+  const response = await handler.fetch(new Request('https://mcp.test/mcp', { method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'suggest', arguments: { ...origin, model, start } } }) }));
+  const body = await response.text(), { result } = JSON.parse(/^data: (.*)$/m.exec(body)?.[1] ?? body);
+  expect(result.structuredContent).toEqual(JSON.parse(result.content[0].text));
+  const tasks = result.structuredContent.tasks;
+  expect(tasks).toMatchObject([
+    { rank: 1, mode: 'open', wind_advisory: true },
+    { rank: 2, mode: 'fai', danger_airspace: true },
+    { rank: 3, mode: 'flat', wind_advisory: true, danger_airspace: true },
+    { rank: 4, mode: 'oar' }
+  ]);
+  expect(tasks[0]).not.toHaveProperty('danger_airspace');
+  expect(tasks[1]).not.toHaveProperty('wind_advisory');
+  expect(tasks[3]).not.toHaveProperty('danger_airspace');
+  expect(tasks[3]).not.toHaveProperty('wind_advisory');
+  expect(result.structuredContent.not_assessed).toContain('airspace');
+});
 
 it('hands an actual optimizer departure and scheduled ground speeds to the planner, retaining mixed units', async () => {
   const calls: URL[] = [], api = client(() => Response.json(estimate), calls);
@@ -100,7 +132,7 @@ it('uses a matching launch height for the optimizer and preserves attribution', 
   expect(answer).toMatchObject({ launch_height: 'catalogue', launch: { attribution: expect.stringContaining('ParaglidingEarth') } });
 });
 
-it('uses the rain interval containing pickup even when the wind snapshot is earlier', async () => {
+it('uses the rain interval containing pickup while keeping instantaneous gusts on the snapshot', async () => {
   const run = retainedProfileBuild();
   run.manifest.mapData = fixtureManifestV5().mapData;
   const api = new LaunchClient({ baseUrl: 'https://api.test', now: options.now, fetchImpl: async input => {
@@ -110,12 +142,39 @@ it('uses the rain interval containing pickup even when the wind snapshot is earl
     for (const f of data.frames) {
       const rain = f.layers['precip-rate'];
       if (rain) Object.assign(rain, { value: f.id === 'f013' ? 1.5 : 0 });
+      const gust = f.layers['wind-gust-10m'];
+      if (gust) Object.assign(gust, { value: f.id === 'f013' ? 1 : 11 });
     }
     return Response.json(data);
   } });
   clearLine();
   const answer = await task(api, { model, points: [origin, { ...origin, lat: 46.46 }], start, speed_kmh: 25, speed_basis: 'ground', pickup: true }, options);
-  expect(answer).toMatchObject({ pickup: { available: true, weather: { valid_utc: start, rain_mm_h: 1.5, rain_valid_utc: '2026-10-30T13:00:00.000Z' } } });
+  expect(answer).toMatchObject({ pickup: { available: true, weather: { valid_utc: start, rain_mm_h: 1.5,
+    rain_valid_utc: '2026-10-30T13:00:00.000Z', gust_valid_utc: start, wind_10m: { gust_mps: 11 } } } });
+});
+
+it.each([
+  [1, 11, ['gusts'], [], []],
+  [11, 1, [], [], []],
+  [1, 16, [], ['gusts'], []],
+  [16, 1, [], [], []],
+  [null, 11, ['gusts'], [], []],
+  [11, null, [], [], ['gust']],
+  [11, undefined, [], [], ['rain', 'gust']]
+] as const)('uses the pickup interval for gusts and checks (%s → %s m/s)', async (before, after, cautions, hazards, missing_checks) => {
+  const run = fixtureBuild({ model: 'icon-eu', frames: retainedProfileBuild().manifest.frames.slice(0, 20) });
+  const api = client(() => { throw new Error('unexpected fetch'); });
+  vi.spyOn(api, 'latest').mockResolvedValue(run);
+  const rows = run.manifest.frames.slice(11, after === undefined ? 12 : 13).map((f, i) => ({
+    ...starHour(4, 'climb', 0, { 'wind-gust-10m': i ? after ?? null : before, 'precip-rate': 0, 'storm-level': 0, 'cape-jkg': 100 }), ...f
+  }));
+  vi.spyOn(api, 'pointSeries').mockReturnValue({ load: async () => ({ frames: rows, layers: [] }), dispose() {} });
+  clearLine();
+  const answer = await task(api, { model: run.manifest.model, points: [origin, { ...origin, lat: 46.46 }],
+    start, speed_kmh: 25, speed_basis: 'ground', pickup: true }, options);
+  expect(answer).toMatchObject({ pickup: { available: true, weather: {
+    valid_utc: start, gust_valid_utc: rows[1]?.validTime, wind_10m: { gust_mps: after }, cautions, hazards, missing_checks
+  } } });
 });
 
 it('rejects schedule, day and launch mismatches, and never retries a cold optimizer failure', async () => {

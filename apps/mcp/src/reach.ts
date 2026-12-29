@@ -1,7 +1,7 @@
 /** One civil-day or hourly reading from the pinned XC map. */
-import { ApiError, expectedDaylight, InvalidApiResponseError, siteDay, zoneDateKey, type PinnedBuild } from '@av/client';
+import { ApiError, expectedDaylight, siteDay, zoneDateKey, type PinnedBuild } from '@av/client';
 import { fetchXcTile } from '@av/client/xc';
-import { prepareXcTile, sampleXc, xcDay } from '@av/client/xc-sample';
+import { prepareXcTile, sampleXc, solarDayIndices, xcDay } from '@av/client/xc-sample';
 import { normalizeLon } from '@av/contracts/geometry';
 import { XC_MIN_KM, type XcShapeMode, type XcWindowMode } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
@@ -18,17 +18,35 @@ interface ReachInput extends Place {
   readonly window: XcWindowMode;
 }
 
-interface Reach {
+interface Reading {
   status: ReturnType<typeof sampleXc>['status'] | 'night' | 'not_ready';
   distance_km?: number;
   bearing_deg?: number;
   peak_utc?: string;
   peak_local?: string;
   past_peak?: boolean;
+}
+
+interface Reach extends Reading {
+  linked_map?: Reading & { peak_date?: string };
   partial_day?: boolean;
   approximate?: boolean;
   hazard_hours_utc?: string[];
   unread_hours_utc?: string[];
+}
+
+/** Capture the sample before the next tile lookup reuses its scratch record. */
+function reading({ status, km, night, bearingDeg, peakMs }: ReturnType<typeof sampleXc>, { shape, timeZone }: ReachInput, now: number): Reading {
+  if (night) return { status: 'night' };
+  if (status !== 'valid') return { status };
+  const result: Reading = { status, distance_km: km < 1 ? 0 : Math.round(km) };
+  if (km >= XC_MIN_KM && shape === 'open' && bearingDeg !== null) result.bearing_deg = bearingDeg;
+  if (peakMs !== null) {
+    result.peak_utc = new Date(peakMs).toISOString();
+    result.peak_local = localTime(peakMs, timeZone) ?? result.peak_utc.slice(11, 16);
+    result.past_peak = peakMs <= now;
+  }
+  return result;
 }
 
 export async function readReach(api: LaunchClient, build: PinnedBuild, input: ReachInput, options: Options): Promise<Reach> {
@@ -52,17 +70,13 @@ export async function readReach(api: LaunchClient, build: PinnedBuild, input: Re
     throw error;
   }
   options.signal.throwIfAborted();
-  if (tile.frames.length !== frames.length || tile.frames.some((id, i) => frames[i]!.id !== id)) {
-    throw new InvalidApiResponseError('XC frames differ from the run');
-  }
-
   const prep = prepareXcTile(tile, build), polar = tile.polars.indexOf(input.wing);
-  const day = input.window === 'day' ? siteDay(zoneDateKey(Date.parse(selected.validTime), timeZone), timeZone, input) : null;
+  const ref = Date.parse(selected.validTime), now = options.now();
+  const day = input.window === 'day' ? siteDay(zoneDateKey(ref, timeZone), timeZone, input) : null;
   const time = day ? xcDay(prep, day.start, day.end) : prep.byFrame.get(selected.id);
-  const { status, km, night, bearingDeg, peakMs } = sampleXc(prep, lat, lon, time, shape, polar, true);
-  const result: Reach = { status: night ? 'night' : status };
+  const result: Reach = reading(sampleXc(prep, lat, lon, time, shape, polar, true), input, now);
   if (tile.z === XC_OVERVIEW_ZOOM && tile.detailTiles?.includes(addr)) result.approximate = true;
-  if (status === 'outside' || status === 'water') return result;
+  if (result.status === 'outside' || result.status === 'water') return result;
   if (day) {
     let mapped = 0;
     for (const f of frames) {
@@ -75,15 +89,14 @@ export async function readReach(api: LaunchClient, build: PinnedBuild, input: Re
     }
     const expected = expectedDaylight(day, build);
     result.partial_day = mapped < expected || !!result.unread_hours_utc;
-    if (night && expected > 0) result.status = 'unavailable';
-  }
-  if (result.status !== 'valid') return result;
-  result.distance_km = km < 1 ? 0 : Math.round(km);
-  if (km >= XC_MIN_KM && shape === 'open' && bearingDeg !== null) result.bearing_deg = bearingDeg;
-  if (peakMs !== null) {
-    result.peak_utc = new Date(peakMs).toISOString();
-    result.peak_local = localTime(peakMs, timeZone) ?? result.peak_utc.slice(11, 16);
-    result.past_peak = peakMs <= options.now();
+    if (result.status === 'night' && expected > 0) result.status = 'unavailable';
+    const solar = sampleXc(prep, lat, lon, solarDayIndices(prep, lon, ref), shape, polar, true);
+    const linked = reading(solar, input, now);
+    if (linked.status !== result.status || linked.distance_km !== result.distance_km
+      || linked.peak_utc !== result.peak_utc || linked.bearing_deg !== result.bearing_deg) {
+      result.linked_map = linked;
+      if (solar.peakMs !== null) result.linked_map.peak_date = zoneDateKey(solar.peakMs, timeZone);
+    }
   }
   return result;
 }
