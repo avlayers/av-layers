@@ -114,3 +114,135 @@ it('counts for the model choice only runs that reach the day, made as early as a
   expect(daysWithRuns(list, ['2026-12-20'], zurich, 33, 2)).toBe(0);
   expect(daysWithRuns(list, ['2026-12-20'], zurich, 120, 3)).toBe(0);
 });
+
+it('marks unproven days unread with zero manifest calls on truncated lists, and restores controls when complete', async () => {
+  // Probe 1: one run at 06:00 local (05:00Z in Zurich) reaching Dec 21 evening, cut short before 08:00 local.
+  const morning = run('2026-12-20T05:00:00Z', '2026-12-20T05:00:00Z', 48);
+  const truncatedList: KeptRuns = { from: '2026-11-28', complete: false, runs: [{ buildId: morning.buildId, created: morning.created }] };
+  expect(daysWithRuns(truncatedList, ['2026-12-20'], zurich, 48)).toBe(0);
+  expect(daysWithRuns(truncatedList, ['2026-12-21'], zurich, 48)).toBe(0);
+  expect(daysWithRuns(truncatedList, ['2026-12-20', '2026-12-21'], zurich, 48)).toBe(0);
+  expect(daysWithRuns(truncatedList, ['2026-12-21'], zurich, 48, 1)).toBe(0);
+
+  const probe1 = client([morning], { list: truncatedList });
+  expect(await pastDays(probe1.api, 'icon-ch1', ['2026-12-19', '2026-12-20', '2026-12-21'], zurich, signal)).toEqual({
+    keptSince: '2026-12-20',
+    days: [{ date: '2026-12-19', kind: 'not_kept' }, { date: '2026-12-20', kind: 'unread' }, { date: '2026-12-21', kind: 'unread' }]
+  });
+  expect((await pastDays(probe1.api, 'icon-ch1', ['2026-12-20', '2026-12-21'], zurich, signal, 1)).days).toEqual([
+    { date: '2026-12-20', kind: 'not_kept' }, { date: '2026-12-21', kind: 'unread' }
+  ]);
+  expect(probe1.keptRun).not.toHaveBeenCalled();
+
+  // Probe 2: an empty truncated list cannot establish absence.
+  const emptyTruncated: KeptRuns = { from: '2026-11-28', complete: false, runs: [] };
+  expect(daysWithRuns(emptyTruncated, ['2026-12-20'], zurich, 48)).toBe(0);
+  const probe2 = client([], { list: emptyTruncated });
+  expect(await pastDays(probe2.api, 'icon-ch1', ['2026-12-20'], zurich, signal)).toEqual({
+    keptSince: null, days: [{ date: '2026-12-20', kind: 'unread' }]
+  });
+  expect(probe2.keptRun).not.toHaveBeenCalled();
+
+  // Restoring completeness yields the working forecast and complete-empty controls.
+  const completeList: KeptRuns = { ...truncatedList, complete: true };
+  expect(daysWithRuns(completeList, ['2026-12-20', '2026-12-21'], zurich, 48)).toBe(2);
+  expect(daysWithRuns(completeList, ['2026-12-21'], zurich, 48, 1)).toBe(1);
+  const complete = client([morning], { list: completeList });
+  expect((await pastDays(complete.api, 'icon-ch1', ['2026-12-20', '2026-12-21'], zurich, signal)).days).toEqual([
+    { date: '2026-12-20', kind: 'kept', build: morning.build }, { date: '2026-12-21', kind: 'kept', build: morning.build }
+  ]);
+  expect((await pastDays(complete.api, 'icon-ch1', ['2026-12-21'], zurich, signal, 1)).days).toEqual([
+    { date: '2026-12-21', kind: 'kept', build: morning.build }
+  ]);
+  const emptyComplete = client([], { list: { from: '2026-11-28', complete: true, runs: [] } });
+  expect(await pastDays(emptyComplete.api, 'icon-ch1', ['2026-12-20'], zurich, signal)).toEqual({
+    keptSince: null, days: [{ date: '2026-12-20', kind: 'not_kept' }]
+  });
+  expect(emptyComplete.keptRun).not.toHaveBeenCalled();
+});
+
+it('requires truncated lists to pass the 08:00 local second, including tied build IDs and fractional time zones', async () => {
+  // Zurich UTC+1: 08:00:00 local is 07:00:00Z.
+  const before = run('2026-12-20T06:59:59Z', '2026-12-20T06:00:00Z', 30);
+  const tieBase = run('2026-12-20T07:00:00Z', '2026-12-20T07:00:00Z', 30);
+  const tieLowId = '20261220T070000Z-00000000-0000-0000-0000-000000000001';
+  const tieHighId = '20261220T070000Z-ffffffff-ffff-ffff-ffff-ffffffffffff';
+  const tieLow = { ...tieBase, buildId: tieLowId, build: { ...tieBase.build, manifest: { ...tieBase.build.manifest, buildId: tieLowId } } as unknown as KeptBuild };
+  const tieHigh = { ...tieBase, buildId: tieHighId, build: { ...tieBase.build, manifest: { ...tieBase.build.manifest, buildId: tieHighId } } as unknown as KeptBuild };
+  const subSecond = { ...tieLow, created: '2026-12-20T07:00:00.500Z' };
+  const after = run('2026-12-20T07:00:01Z', '2026-12-20T07:00:00Z', 30);
+
+  for (const last of [before, tieLow, subSecond]) {
+    const list: KeptRuns = { from: '2026-11-28', complete: false, runs: [{ buildId: last.buildId, created: last.created }] };
+    expect(daysWithRuns(list, ['2026-12-20'], zurich, 30)).toBe(0);
+    const { api, keptRun } = client([last, tieHigh], { list });
+    expect((await pastDays(api, 'icon-ch1', ['2026-12-20'], zurich, signal)).days).toEqual([{ date: '2026-12-20', kind: 'unread' }]);
+    expect(keptRun).not.toHaveBeenCalled();
+  }
+
+  // Once a run past 08:00:00 local appears, all tied 08:00:00 IDs are listed and the newest is chosen.
+  const pastCutoff: KeptRuns = { from: '2026-11-28', complete: false, runs: [tieLow, tieHigh, after].map(({ buildId, created }) => ({ buildId, created })) };
+  expect(daysWithRuns(pastCutoff, ['2026-12-20'], zurich, 30)).toBe(1);
+  const { api } = client([tieLow, tieHigh, after], { list: pastCutoff });
+  expect((await pastDays(api, 'icon-ch1', ['2026-12-20'], zurich, signal)).days).toEqual([{ date: '2026-12-20', kind: 'kept', build: tieHigh.build }]);
+
+  // Fractional-offset zones: Asia/Kolkata (UTC+5:30 -> 08:00 local is 02:30:00Z) and Pacific/Chatham (UTC+13:45 in Dec -> 08:00 local is Dec 19 18:15:00Z).
+  for (const [timeZone, earlyAt, atCutoff, pastAt] of [
+    ['Asia/Kolkata', '2026-12-20T01:00:00Z', '2026-12-20T02:30:00Z', '2026-12-20T02:30:01Z'],
+    ['Pacific/Chatham', '2026-12-19T16:00:00Z', '2026-12-19T18:15:00Z', '2026-12-19T18:15:01Z']
+  ] as const) {
+    const early = run(earlyAt, earlyAt, 36), exact = run(atCutoff, earlyAt, 36), next = run(pastAt, earlyAt, 36);
+    const blockedList: KeptRuns = { from: '2026-11-28', complete: false, runs: [early, exact].map(({ buildId, created }) => ({ buildId, created })) };
+    expect(daysWithRuns(blockedList, ['2026-12-20'], timeZone, 36), timeZone).toBe(0);
+    const blocked = client([early, exact], { list: blockedList });
+    expect((await pastDays(blocked.api, 'icon-ch1', ['2026-12-20'], timeZone, signal)).days, timeZone).toEqual([{ date: '2026-12-20', kind: 'unread' }]);
+    expect(blocked.keptRun).not.toHaveBeenCalled();
+
+    const coveredList: KeptRuns = { from: '2026-11-28', complete: false, runs: [early, next].map(({ buildId, created }) => ({ buildId, created })) };
+    expect(daysWithRuns(coveredList, ['2026-12-20'], timeZone, 36), timeZone).toBe(1);
+    const covered = client([early, next], { list: coveredList });
+    expect((await pastDays(covered.api, 'icon-ch1', ['2026-12-20'], timeZone, signal)).days, timeZone).toEqual([{ date: '2026-12-20', kind: 'kept', build: early.build }]);
+  }
+});
+
+it('preserves qualifying post-08:00 partials, avoids unproven no_run before 20:00, and checks only the issue cutoff for issued_days_before', async () => {
+  // Qualifying noon partial on a truncated list covering past 08:00 local: Dec 20 is kept, Dec 21 is unread with no extra manifest call.
+  const noon = run('2026-12-20T11:00:00Z', '2026-12-20T11:00:00Z', 30);
+  const noonList: KeptRuns = { from: '2026-11-28', complete: false, runs: [{ buildId: noon.buildId, created: noon.created }] };
+  expect(daysWithRuns(noonList, ['2026-12-20', '2026-12-21'], zurich, 30)).toBe(1);
+  const held = client([noon], { list: noonList });
+  expect((await pastDays(held.api, 'icon-ch1', ['2026-12-20', '2026-12-21'], zurich, signal)).days).toEqual([
+    { date: '2026-12-20', kind: 'kept', build: noon.build, hourlyFrom: Date.parse('2026-12-20T11:00:00Z') },
+    { date: '2026-12-21', kind: 'unread' }
+  ]);
+  expect(held.keptRun).toHaveBeenCalledTimes(1);
+
+  // Non-qualifying post-08:00 runs cannot prove no_run while unseen candidates before 20:00 local (19:00Z) may exist.
+  const shortNoon = run('2026-12-20T11:00:00Z', '2026-12-20T11:00:00Z', 4);
+  const beforeEvening = run('2026-12-20T18:59:59Z', '2026-12-20T18:00:00Z', 1);
+  const atEvening = run('2026-12-20T19:00:00Z', '2026-12-20T19:00:00Z', 10);
+  for (const runs of [[shortNoon], [shortNoon, beforeEvening]]) {
+    const list: KeptRuns = { from: '2026-11-28', complete: false, runs: runs.map(({ buildId, created }) => ({ buildId, created })) };
+    expect((await pastDays(client(runs, { list }).api, 'icon-ch1', ['2026-12-20'], zurich, signal)).days).toEqual([{ date: '2026-12-20', kind: 'unread' }]);
+  }
+  const toEveningList: KeptRuns = { from: '2026-11-28', complete: false, runs: [shortNoon, atEvening].map(({ buildId, created }) => ({ buildId, created })) };
+  expect((await pastDays(client([shortNoon, atEvening], { list: toEveningList }).api, 'icon-ch1', ['2026-12-20'], zurich, signal)).days).toEqual([{ date: '2026-12-20', kind: 'no_run' }]);
+  expect(daysWithRuns({ from: '2026-11-28', complete: true, runs: [{ buildId: atEvening.buildId, created: atEvening.created }] }, ['2026-12-20'], zurich, 30)).toBe(0);
+
+  // Truncated list covering only the earlier issued_days_before issue day (Dec 19 past 08:00 local, not Dec 20):
+  const dec19 = run('2026-12-19T05:00:00Z', '2026-12-19T05:00:00Z', 48);
+  const dec19Short = run('2026-12-19T05:00:00Z', '2026-12-19T05:00:00Z', 10);
+  const dec19Late = run('2026-12-19T08:00:00Z', '2026-12-19T08:00:00Z', 48);
+  const issuedOnly: KeptRuns = { from: '2026-11-28', complete: false, runs: [dec19, dec19Late].map(({ buildId, created }) => ({ buildId, created })) };
+  expect(daysWithRuns(issuedOnly, ['2026-12-20'], zurich, 48, 1)).toBe(1);
+  expect(daysWithRuns(issuedOnly, ['2026-12-20'], zurich, 48, 0)).toBe(0);
+  const issuedClient = client([dec19, dec19Late], { list: issuedOnly });
+  expect((await pastDays(issuedClient.api, 'icon-ch1', ['2026-12-20'], zurich, signal, 1)).days).toEqual([{ date: '2026-12-20', kind: 'kept', build: dec19.build }]);
+  const ordClient = client([dec19, dec19Late], { list: issuedOnly });
+  expect((await pastDays(ordClient.api, 'icon-ch1', ['2026-12-20'], zurich, signal, 0)).days).toEqual([{ date: '2026-12-20', kind: 'unread' }]);
+  expect(ordClient.keptRun).not.toHaveBeenCalled();
+
+  // When the earlier issue cutoff is covered and no run reaches the target day, issued_days_before returns no_run without needing coverage through the target day's evening.
+  const shortIssued: KeptRuns = { from: '2026-11-28', complete: false, runs: [dec19Short, dec19Late].map(({ buildId, created }) => ({ buildId, created })) };
+  expect((await pastDays(client([dec19Short, dec19Late], { list: shortIssued }).api, 'icon-ch1', ['2026-12-20'], zurich, signal, 1)).days).toEqual([{ date: '2026-12-20', kind: 'no_run' }]);
+});
