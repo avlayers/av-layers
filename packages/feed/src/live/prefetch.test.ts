@@ -112,7 +112,7 @@ describe('prefetching a newer run', () => {
     await settle();
     draw(() => {
       read('east', async () => run);
-      requests.trim('west');
+      requests.afterDraw(() => expect(requests.held('west', true)).toEqual([]));
     });
     requests.clearHidden(['west']);
     expect(drop).not.toHaveBeenCalled();

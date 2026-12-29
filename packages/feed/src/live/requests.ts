@@ -42,7 +42,8 @@ interface Entry {
   failures: number;
   retryAt: number;
 }
-const unread = (): Omit<Entry, 'load' | 'options' | 'lastRead'> => ({
+const unread = (): Omit<Entry, 'load' | 'options'> => ({
+  lastRead: -Infinity,
   controller: new AbortController(),
   reading: LOADING,
   running: null,
@@ -53,7 +54,6 @@ interface Kind {
   /** Ordered by the last read. */
   readonly entries: Map<string, Entry>;
   readonly max: number;
-  trimAt?: number;
   readonly limiter: Limiter | null;
   /** The last draw with new requests that can wait: its time, ms, and whether it came soon after the one before. */
   lastAsked: { readonly at: number; readonly isSoon: boolean };
@@ -98,6 +98,7 @@ export class RequestCache {
   /** Start of the last draw, and of the last one that has ended, ms. */
   #drawnAt = 0;
   #completeAt = 0;
+  #after: (() => void)[] | undefined;
   #retryTimer: ReturnType<typeof setTimeout> | undefined;
   /** The requests of a running `prefetch`, and all answers that must stay until it ends. */
   #prefetched: Set<Entry> | null = null;
@@ -148,23 +149,29 @@ export class RequestCache {
 
   /** Starts a draw of the whole screen. Reads of single parts, timers and calculations between two draws do not count as one. */
   beginDraw(): void {
+    this.#after = [];
     this.#seriesStart = null;
     this.#drawnAt = this.#readTime();
   }
+  /** Peeks and prefetches do not mark answers visible. */
+  get isVisible(): boolean {
+    return !this.#prefetched && this.#peeking === null;
+  }
   /** A visible read needs space. Wait for all other parts of this draw before evicting hidden answers. */
-  trim(name: string): void {
-    if (!this.#prefetched && this.#peeking === null) this.#kinds.get(name)!.trimAt = this.#drawnAt;
+  afterDraw(check: () => void): void {
+    this.#after?.push(check);
   }
   /** Ends it, once everything on the screen has been read. What it has not read is no longer needed. */
   endDraw(): void {
     this.#completeAt = this.#drawnAt;
-    for (const { entries, max, trimAt } of this.#kinds.values())
+    for (const { entries, max } of this.#kinds.values())
       for (const [key, entry] of [...entries])
-        if (!this.#isNeeded(entry) && (entry.running || entries.size > max || trimAt === this.#drawnAt))
-          this.#remove(entries, key);
+        if (!this.#isNeeded(entry) && (entry.running || entries.size > max)) this.#remove(entries, key);
+    this.#after?.forEach(check => check());
+    this.#after = undefined;
   }
   read<T>(name: string, key: string, load: Load<T>, options: ReadOptions<T> = {}): Reading<T> {
-    if (this.#peeking !== null) return this.#peeked<T>(name, key);
+    if (this.#peeking !== null) return this.known<T>(name, key) ?? (this.#peeking ? LOADING : blank('offline'));
     const now = this.#readTime();
     let kind = this.#kinds.get(name);
     if (!kind) {
@@ -181,9 +188,11 @@ export class RequestCache {
     /* all launches of a wide view read the same runs in one draw */
     if (held?.lastRead === now && !held.failures && !this.#prefetched) return held.reading as Reading<T>;
     /* the reads of `prefetch` do not count, because its answers are not visible */
-    const lastRead = this.#prefetched ? (held?.lastRead ?? -Infinity) : now;
-    const last = { load: load as Load<unknown>, options: options as ReadOptions<unknown>, lastRead };
-    const entry: Entry = Object.assign(held ?? unread(), last);
+    const entry: Entry = Object.assign(held ?? unread(), {
+      load: load as Load<unknown>,
+      options: options as ReadOptions<unknown>
+    });
+    if (!this.#prefetched) entry.lastRead = now;
     entries.delete(key);
     entries.set(key, entry);
     this.#prefetched?.add(entry);
@@ -212,12 +221,22 @@ export class RequestCache {
   }
   /** Cached reading without starting a request, or null if this key has never been read. */
   known<T>(name: string, key: string): Reading<T> | null {
-    return this.#entriesOf(name).has(key) ? this.#peeked<T>(name, key) : null;
+    const held = this.#entriesOf(name).get(key);
+    if (!held) return null;
+    const { reading } = held;
+    if (this.#peeking) {
+      if (reading.state === 'blank' && reading.why === 'offline') return LOADING;
+      if (reading.state === 'ready' && reading.rest?.state === 'blank' && reading.rest.why === 'offline')
+        return ready(reading.value as T, LOADING);
+    }
+    return reading as Reading<T>;
   }
-  /** Keys and answers of a kind. */
-  held<T>(name: string): readonly (readonly [key: string, value: T])[] {
-    return [...this.#entriesOf(name)].flatMap(([key, { reading }]) =>
-      reading.state === 'ready' ? [[key, reading.value as T] as const] : []
+  /** Answers of a kind, optionally restricted to hidden, unpinned entries. Oldest first. */
+  held<T>(name: string, hidden = false): readonly (readonly [key: string, value: T])[] {
+    return [...this.#entriesOf(name)].flatMap(([key, entry]) =>
+      entry.reading.state === 'ready' && (!hidden || !this.#isNeeded(entry))
+        ? [[key, entry.reading.value as T] as const]
+        : []
     );
   }
   /** Replaces an answer by a newer one. */
@@ -312,17 +331,6 @@ export class RequestCache {
     this.#kinds.clear();
   }
 
-  #peeked<T>(name: string, key: string): Reading<T> {
-    const held = this.#entriesOf(name).get(key);
-    if (!held) return (this.#peeking ? LOADING : blank('offline')) as Reading<T>;
-    const { reading } = held;
-    if (this.#peeking) {
-      if (reading.state === 'blank' && reading.why === 'offline') return LOADING;
-      if (reading.state === 'ready' && reading.rest?.state === 'blank' && reading.rest.why === 'offline')
-        return ready(reading.value as T, LOADING);
-    }
-    return reading as Reading<T>;
-  }
   #allEntries(): readonly Entry[] {
     return [...this.#kinds.values()].flatMap(({ entries }) => [...entries.values()]);
   }
