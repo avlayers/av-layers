@@ -162,6 +162,7 @@ function planCapacity(input: WholeDomainCapacityInput) {
   // deriveFrame fields are dense on the native grid; other native layers stay packed.
   const denseLayers = input.product.layers.filter(layer => DENSE_FRAME_LAYERS.includes(layer));
   const denseNativeLayers = denseLayers.filter(layer => layerSurface(layer) === 'native').length;
+  const packedNativeLayers = nativeLayers - denseNativeLayers;
   if (renderedLayers(input.product.layers).length) throw new Error('Forecast builds require samples-only layers');
   if (fineActive < 1 || fine.coverage.blockIds.length < 1) throw new Error('Fine coverage has no sample blocks');
   const nativeCells = input.plan.native.width * input.plan.native.height;
@@ -183,7 +184,7 @@ function planCapacity(input: WholeDomainCapacityInput) {
     nativeFrame,
     prefetchFrame: nativeFrame,
     nativeFields,
-    packedNativeFields: nativeActive * (nativeLayers - denseNativeLayers) * CELL_BYTES,
+    packedNativeFields: nativeActive * packedNativeLayers * CELL_BYTES,
     profiles: profiled ? nativeCells * 4 + profileRecordBytes(maxLevels) : 0,
     // The star rating shares the convergence pass's cached grid neighbourhood.
     convergence: input.product.layers.some(layer => isConvergenceLayer(layer) || isStarRatingLayer(layer)) ? convergenceWorkingBytes(nativeCells, nativeActive) : 0,
@@ -203,7 +204,8 @@ function planCapacity(input: WholeDomainCapacityInput) {
     terrainReference: stars ? nativeCells * 8 : 0,
     columns: columns.byteLength + (mapFrames ? columns.workspaceBufferBytes + columns.workspaceObjectBudgetBytes + columns.outputBufferBytes : 0),
     coverage: fineMaskBytes + nativeMaskBytes + input.nativeBlocks.length * 72 + 4 + 2 * Math.ceil(nativeCells / 8),
-    indices: nativeActive * 4 + nativeCells * 4,
+    // The packed layers share one summary offset table, at most one entry per active cell.
+    indices: (nativeActive + nativeCells + (packedNativeLayers > 0 ? nativeActive : 0)) * Uint32Array.BYTES_PER_ELEMENT,
     layouts: (layouts.native?.indexBytes ?? 0) + (layouts.fine?.indexBytes ?? 0) + (profileLayout?.indexBytes ?? 0),
     deriveWorkerRuntimes: 0,
     deriveWorkerColumns: 0,
