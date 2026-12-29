@@ -170,7 +170,32 @@ describe('XC reach layer and picker', () => {
     expect(k1.length).toBe(k2.length);
     for (let i = 0; i < k1.length; i++) expect(k1[i]).toBe(k2[i]);
 
-    /* Activating XC with a hazard field computes hazard rects; deactivating returns to NO_HAZARD reference */
+    /* Valid zero (e.g. night or isolated Day-mode hazard) keeps 3D hazard and no-data rects empty */
+    const calmField: Field = {
+      from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0 },
+      at: () => null,
+      hazardAt: () => false
+    };
+    use(changed({ xc: () => ready(calmField) }));
+    S.map.layer = 'xc';
+    await settle();
+    const kCalm = tintOver(world, () => {}).key;
+    expect(kCalm[4]).toEqual([]);
+    expect(kCalm[6]).toEqual([]);
+
+    /* Missingness (`at() === undefined`, `hazardAt() === false`) hatches 3D no-data without hazard */
+    const unavField: Field = {
+      from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0 },
+      at: () => undefined,
+      hazardAt: () => false
+    };
+    use(changed({ xc: () => ready(unavField) }));
+    await settle();
+    const kUnav = tintOver(world, () => {}).key;
+    expect((kUnav[4] as readonly unknown[]).length).toBeGreaterThan(0);
+    expect(kUnav[6]).toEqual([]);
+
+    /* Activating XC with a hazard field computes non-empty hazard rects; deactivating returns to NO_HAZARD reference */
     const hazField: Field = {
       from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0 },
       at: () => null,
@@ -180,6 +205,7 @@ describe('XC reach layer and picker', () => {
     S.map.layer = 'xc';
     await settle();
     const kXc = tintOver(world, () => {}).key;
+    expect((kXc[6] as readonly unknown[]).length).toBeGreaterThan(0);
     expect(kXc[6]).not.toBe(k1[6]);
     /* When fine is blank and wide has a hazard Field, tintOver().key stays referentially stable across frames */
     const smallSpan = 500;

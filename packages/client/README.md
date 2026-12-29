@@ -32,6 +32,9 @@ descriptors. [`@av/windgram`](../windgram/README.md) owns point presentation.
   closes.
 - [`@av/client/xc`](src/client-xc.ts) reads XC fields and requests route
   estimates. Route loads the wing picker and estimate reader together.
+- [`@av/client/xc-sample`](src/xc-sample.ts) prepares decoded XC tiles (once-per-decode
+  legacy night-flag cleanup) and evaluates hourly and Day-peak XC samples
+  (sustained hazard reduction and missingness) without pulling XC into the root entry.
 - `@av/client/route/*` splits the route method by task so a caller loads only
   the parts it uses.
   [`model`](src/route/model.ts) (samples, arrival times, frame support,

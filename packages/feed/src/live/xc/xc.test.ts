@@ -1,9 +1,12 @@
 /** Live XC tiles (`0/0/0` overview + `5/x/y` detail) and `/route-estimate` XC task reader. */
+import { deflateRawSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, createPreparationBudget, type ApiClient, type PinnedBuild } from '@av/client';
 import {
+  decodeXcTile,
   encodeXcBearing,
   encodeXcKm,
+  encodeXcTile,
   XC_CELL_COVERED,
   XC_CELL_LAND,
   XC_DETAIL_ZOOM,
@@ -15,7 +18,7 @@ import {
   xcTileBounds,
   type XcTile
 } from '@av/contracts/xc-file';
-import { xy, type Box } from '@av/pilot';
+import { WORLD, xy, type Box } from '@av/pilot';
 import { buildOf, CYCLE, firstHours, HOUR, NO_STORAGE, NOW } from '../../../test/served.ts';
 import { clockAt } from '../../clock.ts';
 import { hasFailed, valueOf } from '../../reading.ts';
@@ -425,24 +428,35 @@ describe('live XC tiles', () => {
   });
 });
 
-it('suppresses old night flags and distinguishes isolated hourly, sustained and three-hour hazards', async () => {
+it('matches Preview on the encoded 4-cell night/hazard fixture and 3-hour cadence', async () => {
+  const dayUtc = Date.UTC(2026, 11, 27, 0, 0, 0);
+  const wide = boxAround(47, 5, 80);
   for (const step of [1, 3]) {
-    const build = buildOf({ model: 'gfs', id: 'sun', cycle: CYCLE, hours: [2, 12 - step, 12, 12 + step] });
+    const build = buildOf({ model: 'gfs', id: `sun-${step}`, cycle: dayUtc, hours: [2, 12 - step, 12, 12 + step] });
     const h = harness({ builds: [build] });
-    const tile = makeTile(build, { bounds: [0, 42, 15, 52], columns: 2, rows: 2, activeFrames: [0, 1, 2, 3] });
-    tile.openCodes[1]!.fill(0);
-    tile.frameFlags.fill(XC_FRAME_DAYLIGHT | XC_FRAME_HAZARD, 0, 6);
-    tile.frameFlags[9] = XC_FRAME_DAYLIGHT | XC_FRAME_HAZARD;
-    tile.frameFlags[10] = XC_FRAME_DAYLIGHT | XC_FRAME_UNAVAILABLE;
-    fetchXcTile.mockResolvedValue(tile);
-    const wide = boxAround(47, 8, 80);
-    const night = valueOf(await h.settle(DEFAULT_OPTS, CYCLE + 2 * HOUR, wide))!;
-    const day = valueOf(await h.settle({ ...DEFAULT_OPTS, window: 'day' }, CYCLE + 12 * HOUR, wide))!;
-    expect(night.hazardAt?.(...xy(51, 1))).toBe(false);
-    expect(day.hazardAt?.(...xy(51, 1))).toBe(step === 3);
-    expect(day.hazardAt?.(...xy(51, 14))).toBe(true);
-    expect(day.at(...xy(43, 1))).toBeUndefined();
-    expect(day.at(...xy(43, 14))).toBeNull();
+    const raw = makeTile(build, { bounds: [-5, 42, 15, 52], columns: 2, rows: 2, activeFrames: [0, 1, 2, 3] });
+    raw.openCodes.forEach(a => a.fill(0));
+    raw.closedCodes.forEach(a => a.fill(0));
+    raw.frameFlags.fill(XC_FRAME_DAYLIGHT | XC_FRAME_HAZARD, 0, 4);
+    for (const i of [4, 5, 9, 7, 11, 15]) raw.frameFlags[i]! |= XC_FRAME_HAZARD;
+    raw.frameFlags[10]! |= XC_FRAME_UNAVAILABLE;
+    fetchXcTile.mockResolvedValueOnce(await decodeXcTile(deflateRawSync(encodeXcTile(raw))));
+    const night = valueOf(await h.settle(DEFAULT_OPTS, dayUtc + 2 * HOUR, wide))!;
+    const noon = valueOf(await h.settle(DEFAULT_OPTS, dayUtc + 12 * HOUR, wide))!;
+    const day = valueOf(await h.settle({ ...DEFAULT_OPTS, window: 'day' }, dayUtc + 12 * HOUR, wide))!;
+    const [hx, hy] = xy(45, 10);
+    expect([
+      night.at(hx, hy),
+      night.hazardAt?.(hx, hy),
+      noon.hazardAt?.(hx, hy),
+      noon.hazardAt?.(hx + WORLD, hy)
+    ]).toEqual([null, false, true, true]);
+    expect([
+      day.at(...xy(50, 0)),
+      day.hazardAt?.(...xy(50, 0)),
+      day.hazardAt?.(...xy(50, 10)),
+      day.at(...xy(45, 0))
+    ]).toEqual([null, step === 3, true, undefined]);
     expect(fetchXcTile).toHaveBeenCalledTimes(step === 1 ? 1 : 2);
   }
 });

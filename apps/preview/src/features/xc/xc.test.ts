@@ -632,15 +632,19 @@ describe('XC reach Field & status formatting', () => {
       return n;
     };
     try {
+      const fetchMock = vi.fn(async () => new Response(ovBytes.slice(), { status: 200 }));
+      globalThis.fetch = fetchMock as typeof fetch;
       const frame = signal<string | null>('f001');
+      const shape = signal<'open' | 'triangle'>('open');
       const windowMode = signal<'hour' | 'day'>('hour');
+      const polar = signal<XcPolarId>('pg-sport');
       const hatches = signal(true);
       let latestDisplay: Parameters<Parameters<typeof installXcField>[0]['onDisplay']>[0] = null;
       const destroy = installXcField({
         map, baseUrl: 'https://api.windmark.test',
         build: signal(nightBuild), frame, timeZone: signal('UTC'),
-        active: signal(true), shape: signal('open'), windowMode,
-        polar: signal('pg-sport'), hatches, opacity: signal(0.8),
+        active: signal(true), shape, windowMode,
+        polar, hatches, opacity: signal(0.8),
         onDisplay: d => { latestDisplay = d; }, onFailed: vi.fn(), onVisible: vi.fn()
       });
 
@@ -666,7 +670,83 @@ describe('XC reach Field & status formatting', () => {
       expect(latestDisplay!.read(50, 0)).toMatchObject({ status: 'valid', km: 0 });
       expect(latestDisplay!.read(50, 10)).toMatchObject({ status: 'hazard', km: null });
       expect(latestDisplay!.read(45, 0)).toMatchObject({ status: 'unavailable', km: null });
+
+      // Scrubbing hours and switching shape/window/polar adds ZERO tile requests.
+      const fetchesBefore = fetchMock.mock.calls.length;
+      for (const f of ['f001', 'f002', 'f003', 'f004']) frame.value = f;
+      for (const sh of ['triangle', 'open'] as const) shape.value = sh;
+      for (const wm of ['hour', 'day'] as const) windowMode.value = wm;
+      for (const p of XC_POLARS) polar.value = p;
+      expect(fetchMock).toHaveBeenCalledTimes(fetchesBefore);
       destroy();
+
+      // Short day (2 daylight frames), 3-hour cadence (09/12/15Z), night-only tile, and missing vs inactive frame.
+      for (const [id, times] of [
+        ['xc-short-day', ['2026-12-27T11:00:00.000Z', '2026-12-27T12:00:00.000Z']],
+        ['xc-3h-step', ['2026-12-27T09:00:00.000Z', '2026-12-27T12:00:00.000Z', '2026-12-27T15:00:00.000Z']]
+      ] as const) {
+        const b = {
+          manifest: {
+            model: 'gfs', buildId: id, expiresAt: new Date(nightExpiresAtMs).toISOString(),
+            frames: times.map((validTime, i) => ({ id: `f00${i + 1}`, validTime }))
+          },
+          expiresAtMs: nightExpiresAtMs
+        } as unknown as PinnedBuild;
+        const nSlots = times.length * 4;
+        const flags = new Uint8Array(nSlots).fill(XC_FRAME_DAYLIGHT);
+        flags[0] |= XC_FRAME_HAZARD; // single hazardous frame in cell 0
+        const bytes = deflateRawSync(encodeXcTile({
+          model: 'gfs', buildId: id, z: 0, x: 0, y: 0, bounds: [-5, 42, 15, 52],
+          columns: 2, rows: 2, frames: times.map((_, i) => `f00${i + 1}`), activeFrames: times.map((_, i) => i),
+          polars: XC_POLARS, cellFlags, frameFlags: flags,
+          openCodes: XC_POLARS.map(() => new Uint8Array(nSlots)),
+          closedCodes: XC_POLARS.map(() => new Uint8Array(nSlots))
+        }));
+        globalThis.fetch = vi.fn(async () => new Response(bytes.slice(), { status: 200 })) as typeof fetch;
+        let disp: Parameters<Parameters<typeof installXcField>[0]['onDisplay']>[0] = null;
+        const stop = installXcField({
+          map, baseUrl: 'https://api.windmark.test', build: signal(b), frame: signal('f001'), timeZone: signal('UTC'),
+          active: signal(true), shape: signal('open'), windowMode: signal('day'), polar: signal('pg-sport'),
+          hatches: signal(true), opacity: signal(0.8), onDisplay: d => { disp = d; }, onFailed: vi.fn(), onVisible: vi.fn()
+        });
+        await vi.waitFor(() => expect(disp).not.toBeNull());
+        expect(disp!.read(50, 0)).toMatchObject({ status: 'hazard', km: null });
+        stop();
+      }
+
+      // Night-only tile (activeFrames: []) with an outlook frame beyond mapFrameCount (missing -> unavailable vs inactive -> valid 0).
+      const nightOnlyBuild = {
+        manifest: {
+          model: 'gfs', buildId: 'xc-night-only', expiresAt: new Date(nightExpiresAtMs).toISOString(),
+          mapFrameCount: 1,
+          frames: [
+            { id: 'f001', validTime: '2026-12-27T02:00:00.000Z' },
+            { id: 'f002', validTime: '2026-12-27T12:00:00.000Z' }
+          ]
+        },
+        expiresAtMs: nightExpiresAtMs
+      } as unknown as PinnedBuild;
+      const nightOnlyBytes = deflateRawSync(encodeXcTile({
+        model: 'gfs', buildId: 'xc-night-only', z: 0, x: 0, y: 0, bounds: [-5, 42, 15, 52],
+        columns: 2, rows: 2, frames: ['f001'], activeFrames: [], polars: XC_POLARS,
+        cellFlags, frameFlags: new Uint8Array(0),
+        openCodes: XC_POLARS.map(() => new Uint8Array(0)),
+        closedCodes: XC_POLARS.map(() => new Uint8Array(0))
+      }));
+      globalThis.fetch = vi.fn(async () => new Response(nightOnlyBytes.slice(), { status: 200 })) as typeof fetch;
+      const nightOnlyFrame = signal<string | null>('f001');
+      let nightDisp: Parameters<Parameters<typeof installXcField>[0]['onDisplay']>[0] = null;
+      const stopNight = installXcField({
+        map, baseUrl: 'https://api.windmark.test', build: signal(nightOnlyBuild), frame: nightOnlyFrame, timeZone: signal('UTC'),
+        active: signal(true), shape: signal('open'), windowMode: signal('hour'), polar: signal('pg-sport'),
+        hatches: signal(true), opacity: signal(0.8), onDisplay: d => { nightDisp = d; }, onFailed: vi.fn(), onVisible: vi.fn()
+      });
+      await vi.waitFor(() => expect(nightDisp).not.toBeNull());
+      expect(nightDisp!.read(45, 5)).toMatchObject({ status: 'valid', km: 0 });
+      expect(countNonZeroPixels()).toBe(0);
+      nightOnlyFrame.value = 'f002';
+      expect(nightDisp!.read(45, 5)).toMatchObject({ status: 'unavailable', km: null });
+      stopNight();
     } finally {
       globalThis.fetch = origFetch;
     }
