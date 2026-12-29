@@ -1,5 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import type { PinnedBuild, PointFrame } from '@av/client';
+import {
+  copyFieldChunk,
+  fieldValue,
+  validateFieldChunk,
+  type FieldMosaic,
+  type PinnedBuild,
+  type PointFrame
+} from '@av/client';
+import type { Grid } from '@av/contracts/geometry';
+import { LAYERS, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
+import {
+  FIELD_CELL_BYTES,
+  FIELD_CHUNK_BYTES,
+  FIELD_ENCODINGS,
+  FIELD_TILE_SIZE,
+  toBytePlanes
+} from '@av/contracts/wind-data';
+import { call, checkOf, DEFAULT_LIMITS, facts, SIGHT, xy, type Spot } from '@av/pilot';
 import { RULES, type Risks } from '@av/sky';
 import {
   STAR_CHECK_BOUNDARY_INCOMPLETE,
@@ -13,11 +30,13 @@ import {
   STAR_FLAG_WET,
   STAR_RATING_PARAMETERS,
   starReasonCode,
+  SURFACE_VISIBILITY_BANDS_M,
   type StarFactor
 } from '@av/soaring';
 import { buildOf, CYCLE, frameOf, HOUR, valid } from '../../test/served.ts';
 import { bandsFrom, climbOf, hourFrom } from './air.ts';
 import { momentIn } from './frames.ts';
+import { lowest } from './maps/tiles.ts';
 
 /** Hourly frames, then every three hours. */
 const steps = buildOf({ model: 'gfs', id: 'b', cycle: CYCLE, hours: [1, 2, 3, 6, 9, 12, 24], shown: 3 });
@@ -232,5 +251,87 @@ describe('an hour from the API', () => {
     it('has null for hazard checks that were not made', () => {
       expect(hourOf(frameOf('f1'), rated)!.risks).toBeNull();
     });
+  });
+
+  it('keeps surface visibility unmodified through profile and field-tile round trips', () => {
+    const { scale, offset } = FIELD_ENCODINGS.visibility!;
+    const grid: Grid = {
+      kind: 'regular-latlon',
+      lon0: 11,
+      lat0: 47,
+      dx: 0.1,
+      dy: 0.1,
+      width: FIELD_TILE_SIZE,
+      height: FIELD_TILE_SIZE,
+      earthRadiusM: 6_371_229,
+      wrapLongitude: false
+    };
+    const spotAt = (alt: number): Spot => ({
+      id: 'test-launch',
+      name: 'Test launch',
+      area: 'Alps',
+      lat: 47,
+      lon: 11,
+      at: xy(47, 11),
+      alt,
+      sectors: [2, 2, 2, 2, 2, 2, 2, 2],
+      flat: false,
+      faces: 180,
+      kind: 'launch',
+      closed: false,
+      guessed: false
+    });
+    const samples: readonly (number | null)[] = [0, 1480, 1486, 1499, 1500, 4951, 4999, 5000, null];
+    const cells = new Uint8Array(FIELD_CHUNK_BYTES);
+    const view = new DataView(cells.buffer);
+    samples.forEach((metres, i) => {
+      const pos = i * FIELD_CELL_BYTES;
+      if (metres === null) {
+        view.setUint16(pos, 0, true);
+        view.setUint8(pos + 2, STATUS_UNAVAILABLE);
+      } else {
+        view.setUint16(pos, Math.round(metres * scale) + offset, true);
+        view.setUint8(pos + 2, STATUS_VALID);
+      }
+    });
+    const mosaic: FieldMosaic = {
+      buildId: 'b',
+      frame: 'f1',
+      layer: 'visibility',
+      stride: 1,
+      originX: 0,
+      originY: 0,
+      width: FIELD_TILE_SIZE,
+      height: FIELD_TILE_SIZE,
+      scale,
+      offset,
+      values: new Uint16Array(FIELD_TILE_SIZE ** 2),
+      flags: new Uint8Array(FIELD_TILE_SIZE ** 2),
+      bytes: FIELD_CHUNK_BYTES,
+      release() {}
+    };
+    copyFieldChunk(
+      mosaic,
+      { slot: 0, x: 0, y: 0, columns: FIELD_TILE_SIZE, rows: FIELD_TILE_SIZE },
+      validateFieldChunk(toBytePlanes(cells, FIELD_CELL_BYTES))
+    );
+    const tileReader = lowest({ mosaic, grid, reduction: LAYERS.visibility });
+    for (const [i, metres] of samples.entries()) {
+      expect(fieldValue(mosaic, i)).toBe(metres);
+      expect(tileReader(47, 11 + i * 0.1)).toBe(metres);
+      const layer = metres === null ? { status: 'unavailable' as const, value: null } : valid(metres);
+      const hour = hourOf(frameOf('f1', { visibility: layer }))!;
+      expect(hour.sight).toBe(metres);
+      for (const up of [300, 301] as const) {
+        const spot = spotAt(hour.ground + up);
+        const sight = checkOf(call(facts(hour, spot), spot, DEFAULT_LIMITS), ['sight'])!;
+        let expected: 'ok' | 'care' | 'no' = 'ok';
+        if (metres !== null && metres < SURFACE_VISIBILITY_BANDS_M.reduced) {
+          expected = metres < SURFACE_VISIBILITY_BANDS_M.veryLow && up <= SIGHT.near ? 'no' : 'care';
+        }
+        expect(sight.verdict, `metres=${metres} up=${up}`).toBe(expected);
+        expect(sight.value, `metres=${metres} up=${up}`).toBe(metres ?? undefined);
+      }
+    }
   });
 });

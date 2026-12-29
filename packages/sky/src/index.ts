@@ -35,6 +35,7 @@ export { paintLift, type LiftColumn } from './paint/lift.ts';
 export { paintColumn, type Column } from './paint/column.ts';
 export { featuresAt, probe, type Found } from './probe.ts';
 export { isCalm, isCeiling, isLight, isStormy, isWet, LIGHT, rises, RULES } from './rules.ts';
+export { SURFACE_VISIBILITY_BANDS_M } from '@av/soaring';
 export type { Wind } from './math.ts';
 export { sideOf, type Fit } from './slope.ts';
 export { verdictOf, type Strain } from './strain.ts';

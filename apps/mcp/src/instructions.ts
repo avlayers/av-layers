@@ -1,3 +1,4 @@
+import { SURFACE_VISIBILITY_BANDS_M } from '@av/client';
 import { MELLOW } from './hours.ts';
 
 /** What every client is told about reading the tools' answers (MCP server instructions). */
@@ -37,7 +38,7 @@ Style
 Always keep, in any style
 - Every hazard, wind/gust caution and the storm-risk and wet advisories, with their hours (hazard_hours, caution_hours, advisory_hours: in point's summary, and on each find launch for its whole day), and every hour whose "checked" is "unknown": say it could not be checked; never call it clear. For an outlook day, say once that gusts were not checked.
 - What was not assessed (not_assessed), in one plain line, and low confidence (outlook days, partial days, late runs).
-- Low cloud (low_cloud, low_cloud_hours): launch may be in cloud, or above valley stratus; say which is unknown. Low visibility (low_visibility_hours, min_visibility_m): under 5 km; under 1500 m lead with it (fog, or heavy rain or snow).
+- Low cloud (low_cloud, low_cloud_hours): launch may be in cloud, or above valley stratus; say which is unknown. Low visibility (low_visibility_hours, min_visibility_m): under ${SURFACE_VISIBILITY_BANDS_M.reduced / 1000} km; under ${SURFACE_VISIBILITY_BANDS_M.veryLow} m lead with it (fog, or heavy rain or snow).
 - Never say "safe", "go", "sure" or "no hazards". Say what was checked and what fired.
 
 Reading the facts

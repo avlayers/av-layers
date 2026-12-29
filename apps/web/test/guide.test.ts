@@ -1,10 +1,10 @@
 /** The guide: its examples, and all quantities in the units of the pilot. */
 import { expect, it, vi } from 'vitest';
-import { IMPERIAL, METRIC, type Units } from '@av/pilot';
-import { WORDS, type Topic } from '@av/sky';
+import { fillQuantities, IMPERIAL, METRIC, type Units } from '@av/pilot';
+import { SURFACE_VISIBILITY_BANDS_M, WORDS, type Topic } from '@av/sky';
 import { S } from '../src/core/state.ts';
 import { written } from '../src/guide/parts.tsx';
-import { SKY_TOPICS } from '../src/guide/words.ts';
+import { LAYER, SKY_TOPICS } from '../src/guide/words.ts';
 import { DESKTOP, find, go, open, resize, settle, textOf, textsOf } from './app.ts';
 
 const cards = (): readonly string[] => textsOf('.guide-card b');
@@ -59,4 +59,10 @@ it('lists the gestures of a mouse in the wide layout', async () => {
   await open('guide:controls');
   expect(textOf('.guide')).toContain('Click the map');
   expect(textOf('.guide')).not.toMatch(/Tap|Swipe|Pull|Touch|finger/);
+});
+it('states the shared surface visibility thresholds in metric and imperial', () => {
+  expect(fillQuantities(LAYER.sight[1]!, METRIC)).toContain(
+    `Marginal below ${SURFACE_VISIBILITY_BANDS_M.reduced / 1000} km. No-go below ${SURFACE_VISIBILITY_BANDS_M.veryLow / 1000} km`
+  );
+  expect(fillQuantities(LAYER.sight[1]!, IMPERIAL)).toContain('Marginal below 3 mi. No-go below 0.9 mi');
 });

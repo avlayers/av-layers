@@ -1,6 +1,10 @@
 import { expect, it } from 'vitest';
-import type { PinnedBuild } from '@av/client';
+import { copyFieldChunk, fieldValue, SURFACE_VISIBILITY_BANDS_M, validateFieldChunk, type FieldMosaic, type PinnedBuild } from '@av/client';
+import { STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { CLIMB_BANDS, thermalVelocityForNetClimb } from '@av/contracts/units';
+import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FIELD_TILE_SIZE, toBytePlanes } from '@av/contracts/wind-data';
+import { scalarLayer } from '../../layers/registry';
+import { sampleStops } from '../../themes/palette';
 import type { NumericReadout } from './lift-map-overlay';
 import { formatReadout, readoutHtml } from './map-readout';
 
@@ -85,10 +89,27 @@ it('shows the storm once on a hazard cell under a bolt: the chip carries it, the
 });
 
 it('formats Visibility with floored km/m or mi steps, dropping ≥ at the clear-air cap', () => {
-  const vis = (value: number, extra: Partial<NumericReadout> = {}) => ({ ...read('visibility', value), ...extra });
+  const vis = (value: number | null, extra: Partial<NumericReadout> = {}) => ({
+    ...read('visibility', value, value === null ? 'unavailable' : 'valid'),
+    ...extra
+  });
+  const table: readonly (readonly [metres: number | null, metric: string, imperial: string])[] = [
+    [0, '< 100 m', '< 0.1 mi'],
+    [1480, '1 km', '0.9 mi'],
+    [1486, '1 km', '0.9 mi'],
+    [1499, '1 km', '0.9 mi'],
+    [1500, '1.5 km', '0.9 mi'],
+    [4951, '4.5 km', '3 mi'],
+    [4999, '4.5 km', '3 mi'],
+    [5000, '5 km', '3 mi'],
+    [null, 'unavailable', 'unavailable']
+  ];
+  for (const [metres, metricText, imperialText] of table) {
+    expect(formatReadout(vis(metres), 'metric'), `metric ${metres}`).toBe(metricText);
+    expect(formatReadout(vis(metres), 'imperial'), `imperial ${metres}`).toBe(imperialText);
+  }
   expect(formatReadout(vis(45), 'metric')).toBe('< 100 m');
   expect(formatReadout(vis(950), 'metric')).toBe('900 m');
-  expect(formatReadout(vis(1480), 'metric')).toBe('1 km');
   expect(formatReadout(vis(6800), 'metric')).toBe('6 km');
   expect(formatReadout(vis(9600), 'metric')).toBe('9 km');
   expect(formatReadout(vis(12_000), 'metric')).toBe('10+ km');
@@ -102,6 +123,44 @@ it('formats Visibility with floored km/m or mi steps, dropping ≥ at the clear-
   expect(formatReadout(vis(9800), 'imperial')).toBe('6 mi');
   expect(formatReadout(vis(10_000), 'imperial')).toBe('6.2+ mi');
   expect(formatReadout(vis(12_000, { floor: true }), 'imperial')).toBe('6.2+ mi');
+});
+
+it('maps Visibility field tiles to the shared 1.5 km and 5 km colour bands across light and dark themes', () => {
+  const { scale, offset } = FIELD_ENCODINGS.visibility!;
+  const record = scalarLayer('visibility')!;
+  const samples: readonly (number | null)[] = [0, 1480, 1486, 1499, 1500, 4951, 4999, 5000, null];
+  const cells = new Uint8Array(FIELD_CHUNK_BYTES);
+  const view = new DataView(cells.buffer);
+  samples.forEach((metres, i) => {
+    const pos = i * FIELD_CELL_BYTES;
+    if (metres === null) { view.setUint16(pos, 0, true); view.setUint8(pos + 2, STATUS_UNAVAILABLE); }
+    else { view.setUint16(pos, Math.round(metres * scale) + offset, true); view.setUint8(pos + 2, STATUS_VALID); }
+  });
+  const mosaic: FieldMosaic = {
+    buildId: 'b', frame: 'f000', layer: 'visibility', stride: 1, originX: 0, originY: 0,
+    width: FIELD_TILE_SIZE, height: FIELD_TILE_SIZE, scale, offset,
+    values: new Uint16Array(FIELD_TILE_SIZE ** 2), flags: new Uint8Array(FIELD_TILE_SIZE ** 2),
+    bytes: FIELD_CHUNK_BYTES, release() {}
+  };
+  copyFieldChunk(mosaic, { slot: 0, x: 0, y: 0, columns: FIELD_TILE_SIZE, rows: FIELD_TILE_SIZE }, validateFieldChunk(toBytePlanes(cells, FIELD_CELL_BYTES)));
+  const bandOf = (stops: typeof record.stops.stone, metres: number) => {
+    const out = new Uint8Array(4);
+    sampleStops(stops, metres, out, 0);
+    return [...out];
+  };
+  for (const [theme, expectedBands] of [
+    ['stone', [[0x7a, 0x1f, 0x7a, 215], [0xd9, 0x4e, 0x2a, 205], [0x6a, 0x9b, 0xd1, 185]]],
+    ['slate', [[0xf2, 0x8c, 0xf2, 220], [0xf2, 0x7b, 0x50, 205], [0x4e, 0x79, 0xa8, 170]]]
+  ] as const) {
+    const stops = record.stops[theme];
+    for (const [i, metres] of samples.entries()) {
+      const decoded = fieldValue(mosaic, i);
+      expect(decoded).toBe(metres);
+      if (decoded === null) continue;
+      const band = decoded < SURFACE_VISIBILITY_BANDS_M.veryLow ? 0 : decoded < SURFACE_VISIBILITY_BANDS_M.reduced ? 1 : 2;
+      expect(bandOf(stops, decoded), `${theme} ${metres}`).toEqual(expectedBands[band]);
+    }
+  }
 });
 
 it('formats Cloud cover as whole percent, prefixing ≈ when coarse', () => {
