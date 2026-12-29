@@ -96,11 +96,12 @@ const browser = values.chrome ? await chromium.launch({ executablePath: values.c
   : await chromium.launch({ args }).catch(() => chromium.launch({ channel: 'chrome', args }));
 /** A launch inside the framed area, and a route beside it. */
 const LAUNCH = { name: 'Launch', lat: 40, lon: -100 }, ROUTE = encodeRoute([{ lat: 40, lon: -100 }, { lat: 40.03, lon: -99.97 }]);
-const VIEW = 'lat=40&lon=-100&z=9.5';
+// Frame the launch and both route points without downloading the surrounding region.
+const VIEW = 'lat=40&lon=-100&z=10.5';
+const AREA_SIZE = { width: 800, height: 540 };
 // Center of z12 tile (910, 1550) inside held z10 tile (227, 387) covering LAUNCH:
 // At z=14.9 the 2.5× footprint fits in that tile. A small viewport keeps the same z12 parent on software GL.
-const AREA_SIZE = { width: 900, height: 640 };
-const TERRAIN_SIZE = { width: 480, height: 600 };
+const TERRAIN_SIZE = { width: 320, height: 400 };
 const TERRAIN_3D_LON = (910.5 / 4096) * 360 - 180;
 const TERRAIN_3D_LAT = Math.atan(Math.sinh(Math.PI * (1 - (2 * 1550.5) / 4096))) * 180 / Math.PI;
 const TERRAIN_3D_VIEW = `lat=${TERRAIN_3D_LAT.toFixed(5)}&lon=${TERRAIN_3D_LON.toFixed(5)}&z=14.9&field=0&clouds=0&rain=0`;
@@ -154,11 +155,9 @@ async function check3DTerrainRaised(page: Page, beforeClick?: () => void): Promi
     record();
   })()`);
   await toggle.click();
-  const raised = await page.locator('#terrain-toggle[aria-pressed="true"]:not([aria-busy])').waitFor({ timeout: 30_000 }).then(() => true, () => false);
-  const z12Requested = await page.evaluate(() =>
-    performance.getEntriesByType('resource').some(entry => entry.name.endsWith('/12/910/1550.webp'))
-  );
-  // Hold past any post-raise idle/moveend checks so a late failure would flatten the mesh.
+  const raised = await page.locator('#terrain-toggle[aria-pressed="true"]:not([aria-busy])')
+    .waitFor({ timeout: 30_000 }).then(() => true, () => false);
+  // Stay past post-raise idle/moveend checks so a late failure still flattens the mesh.
   await page.waitForTimeout(1_500);
   const state = await page.evaluate(() => {
     const win = window as unknown as { __terrain3dLog?: string[]; __terrain3dStop?: () => void };
@@ -166,7 +165,8 @@ async function check3DTerrainRaised(page: Page, beforeClick?: () => void): Promi
     const btn = document.querySelector<HTMLButtonElement>('#terrain-toggle');
     const hint = document.querySelector<HTMLElement>('#shortcut-hint');
     const trace = win.__terrain3dLog ?? [];
-    return {
+    const state = {
+      z12Requested: performance.getEntriesByType('resource').some(entry => entry.name.endsWith('/12/910/1550.webp')),
       pressed: btn?.getAttribute('aria-pressed') ?? null,
       busy: btn?.getAttribute('aria-busy') ?? null,
       label: btn?.textContent?.trim() ?? '',
@@ -174,13 +174,12 @@ async function check3DTerrainRaised(page: Page, beforeClick?: () => void): Promi
       sawUnavailable: trace.some(entry => entry.includes('3D unavailable')),
       trace
     };
+    // Capture the raised view before flattening it. Cleanup needn't wait on another animated GL frame.
+    if (state.pressed === 'true') btn?.click();
+    return { ...state, flat: btn?.getAttribute('aria-pressed') === 'false' };
   });
-  const ok = raised && state.pressed === 'true' && state.busy === null && !state.hint.includes('3D unavailable') && !state.sawUnavailable;
-  if (state.pressed === 'true') {
-    await toggle.click();
-    await page.locator('#terrain-toggle[aria-pressed="false"]').waitFor({ timeout: 10_000 }).catch(() => {});
-  }
-  return { ok, z12Requested, detail: JSON.stringify({ z12Requested, ...state }) };
+  const ok = raised && state.flat && state.pressed === 'true' && state.busy === null && !state.hint.includes('3D unavailable') && !state.sawUnavailable;
+  return { ok, z12Requested: state.z12Requested, detail: JSON.stringify(state) };
 }
 
 /** Switches to a field in the Layers sheet offline and verifies non-empty rendered state and hover readout. */
@@ -737,7 +736,7 @@ async function checkArea() {
     });
   });
   const refreshed = () => page.waitForFunction(() => performance.getEntriesByName('smoke:refreshed').length > 0, undefined, { timeout: 30_000 });
-  await page.goto(stack.baseUrl);
+  await page.goto(`${stack.baseUrl}/?${VIEW}&wind=0&clouds=0&rain=0`);
   await presented(page);
   // The browser may hold the unregistration back behind its own update check; what must hold at once is that nothing stored is left or served.
   const state = () => page.evaluate(async () => ({
