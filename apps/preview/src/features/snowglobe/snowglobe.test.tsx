@@ -4,6 +4,7 @@ import { SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { deferred } from '~tests/client-fetch';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { createDismissStack } from '../../app/dismiss-stack';
 import type { PreviewCommands } from '../../app/preview-commands';
@@ -2045,50 +2046,49 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
 
     // Real single-active-load PointSeriesLoader behavior: calling `.load()` while active aborts the prior `.load()`!
     let abortedLoads = 0;
-    const makeSingleFlightLoader = (_b: unknown, pt: GeoPoint): PointSeriesLoader => {
+    const makeSingleFlightLoader = (pt: GeoPoint, ready: Promise<void>): PointSeriesLoader => {
       let activeAc: AbortController | null = null;
       return {
-        load(_horizon, signal, opts) {
+        async load(_horizon, signal, opts) {
           if (activeAc && !activeAc.signal.aborted) { abortedLoads++; activeAc.abort(); }
           const ac = new AbortController();
           activeAc = ac;
           const onAbort = () => { abortedLoads++; ac.abort(); };
           signal?.addEventListener('abort', onAbort, { once: true });
-          return new Promise((resolve, reject) => {
-            setTimeout(() => {
-              signal?.removeEventListener('abort', onAbort);
-              if (ac.signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return; }
-              const series = {
-                siteTerrain: { status: 'valid' as const, elevationM: pt.lon > 6.24 ? 1_640 : 540, interpolated: false, surfaceId: 's0', surface: null, verticalDatum: null },
-                frames: [{
-                  id: frame0.id, validTime: frame0.validTime, intervalStart: frame0.intervalStart, intervalEnd: frame0.intervalEnd,
-                  layers: {
-                    'usable-lift-msl': cell(2450, 32), 'thermal-velocity': cell(2.6, 32), 'surface-lcl-msl': cell(2550, 32),
-                    'wind-10m-u': cell(3.2), 'wind-10m-v': cell(0.5), 'wind-gust-10m': cell(4.8),
-                    'star-rating': cell(4), 'star-rating-reason': cell(0)
-                  },
-                  profile: {
-                    status: 'valid', modelTerrainM: 540, surfacePressureHpa: 950,
-                    levels: [
-                      { pressureHpa: 880, heightM: 1200, temperatureC: 10, dewPointC: 2, uWindMps: 3.5, vWindMps: 1.0, omegaPaS: 0 },
-                      { pressureHpa: 800, heightM: 1980, temperatureC: 4, dewPointC: -2, uWindMps: 5.0, vWindMps: 1.5, omegaPaS: 0 },
-                      { pressureHpa: 750, heightM: 2480, temperatureC: 0, dewPointC: -4, uWindMps: 6.0, vWindMps: 2.0, omegaPaS: 0 }
-                    ]
-                  }
-                }]
-              };
-              opts?.onProgress?.(series as never, 1, false);
-              if (activeAc === ac) activeAc = null;
-              resolve(series as never);
-            }, 15);
-          });
+          await ready;
+          signal?.removeEventListener('abort', onAbort);
+          if (ac.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+          const series = {
+            siteTerrain: { status: 'valid' as const, elevationM: pt.lon > 6.24 ? 1_640 : 540, interpolated: false, surfaceId: 's0', surface: null, verticalDatum: null },
+            frames: [{
+              id: frame0.id, validTime: frame0.validTime, intervalStart: frame0.intervalStart, intervalEnd: frame0.intervalEnd,
+              layers: {
+                'usable-lift-msl': cell(2450, 32), 'thermal-velocity': cell(2.6, 32), 'surface-lcl-msl': cell(2550, 32),
+                'wind-10m-u': cell(3.2), 'wind-10m-v': cell(0.5), 'wind-gust-10m': cell(4.8),
+                'star-rating': cell(4), 'star-rating-reason': cell(0)
+              },
+              profile: {
+                status: 'valid', modelTerrainM: 540, surfacePressureHpa: 950,
+                levels: [
+                  { pressureHpa: 880, heightM: 1200, temperatureC: 10, dewPointC: 2, uWindMps: 3.5, vWindMps: 1.0, omegaPaS: 0 },
+                  { pressureHpa: 800, heightM: 1980, temperatureC: 4, dewPointC: -2, uWindMps: 5.0, vWindMps: 1.5, omegaPaS: 0 },
+                  { pressureHpa: 750, heightM: 2480, temperatureC: 0, dewPointC: -4, uWindMps: 6.0, vWindMps: 2.0, omegaPaS: 0 }
+                ]
+              }
+            }]
+          };
+          opts?.onProgress?.(series as never, 1, false);
+          if (activeAc === ac) activeAc = null;
+          return series as never;
         },
         dispose: vi.fn()
       };
     };
 
-    const pointSeriesCtrl = new PointSeriesController({ pointSeries: makeSingleFlightLoader as never });
-    const apiPointSeries = vi.fn(makeSingleFlightLoader);
+    // Let the initial fallback finish. Hold the selected point until the pending DEM has been checked.
+    const loaded = deferred();
+    const pointSeriesCtrl = new PointSeriesController({ pointSeries: (_, pt) => makeSingleFlightLoader(pt, loaded.promise) });
+    const apiPointSeries = vi.fn((_: unknown, pt: GeoPoint) => makeSingleFlightLoader(pt, Promise.resolve()));
     const setFocusSpy = vi.spyOn(SnowglobeRenderer.prototype, 'setPointFocus');
 
     const store = createPreviewStore(createStartup('', null, false).initial);
@@ -2144,16 +2144,17 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     expect(apiPointSeries).not.toHaveBeenCalled();
 
     // Once PointSeriesController settles: 0 aborted loads, zero `No forecast`, refined 540 m elevation, TOL/gusts/verdict, and 3 sounding levels passed to renderer!
+    await act(async () => { loaded.resolve(); });
     await vi.waitFor(() => {
       const txt = host.querySelector('#snowglobe-view')?.textContent ?? '';
       expect(txt).toContain('540 m MSL');
       expect(txt).not.toContain('No forecast');
       expect(txt).toContain('TOL 2,450 m MSL');
+      expect(setFocusSpy).toHaveBeenLastCalledWith(expect.objectContaining({
+        pointLevels: expect.arrayContaining([expect.objectContaining({ heightM: 1200 })])
+      }));
     });
     expect(abortedLoads).toBe(0);
-    expect(setFocusSpy).toHaveBeenLastCalledWith(expect.objectContaining({
-      pointLevels: expect.arrayContaining([expect.objectContaining({ heightM: 1200 })])
-    }));
 
     // Coarse model-grid ground (`elevationModel: true`) never overrides 30 m 3D DEM terrain (`480 m MSL`).
     await act(async () => {
