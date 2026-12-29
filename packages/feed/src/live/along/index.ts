@@ -1,5 +1,5 @@
 /** Forecast along a route: full profiles at up to ten points, and the surface weather of every grid cell on the current day. */
-import { distance, latLon, lengthOf, stopsOn, type LatLon, type Pos } from '@av/pilot';
+import { distance, latLon, lengthOf, stopsOn, xNear, type LatLon, type Pos } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import { minBy } from '@av/sky/math';
@@ -38,7 +38,7 @@ function readerOf(stops: readonly Stop[], cells: ReadonlyMap<LiveRun, Cells>): A
   return (at, ms) => {
     const key = `${at.join()}|${ms}`;
     if (!made.has(key)) {
-      const stop = minBy(stops, one => distance(one.at, at))!;
+      const stop = minBy(stops, one => distance(one.at, [xNear(at[0], one.at[0]), at[1]]))!;
       made.set(key, read(stop, latLon(at), ms));
     }
     return made.get(key);

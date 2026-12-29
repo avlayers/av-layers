@@ -13,18 +13,21 @@ export function createSuccession(
   { listed, listOf, used, isWithdrawn, under }: Catalogue,
   api: ApiClient,
   requests: RequestCache,
-  now: () => number
+  now: () => number,
+  signal?: AbortSignal
 ) {
   /** Models whose newer run did not load at the last attempt. */
   const failed = new Set<ModelId>();
   /** Changes to newer runs once all visible data have loaded from them. Until then, and offline, the current ones are used. */
   async function switchTo(newer: Override, keep: () => void): Promise<void> {
     const isComplete = await requests.prefetch(read => under(newer, read));
+    signal?.throwIfAborted();
     if (!isComplete) throw new Error('The newer run did not load');
     keep();
   }
   async function switchRun(held: LiveRun): Promise<void> {
-    const next = runFrom(await api.latest(held.id), now);
+    const next = runFrom(await api.latest(held.id, { signal }), now);
+    signal?.throwIfAborted();
     if (isWithdrawn(next)) throw new Error('Run withdrawn');
     if (next.isStored && !held.isStored) throw new Error('The server did not answer');
     if (next.isStored || !(held.isStored || isNewer(versionIn(next), versionIn(held)))) return;
@@ -45,6 +48,7 @@ export function createSuccession(
       else mark(held, false);
       failed.delete(held.id);
     } catch (error) {
+      if (signal?.aborted) throw error;
       if (failed.has(held.id)) mark(held, true);
       failed.add(held.id);
       throw error;
@@ -55,16 +59,20 @@ export function createSuccession(
    * run is from the storage of the phone.
    */
   async function renew(): Promise<boolean> {
+    signal?.throwIfAborted();
     const before = valueOf(listed());
-    const entries = await api.catalog();
+    const entries = await api.catalog({ signal });
+    signal?.throwIfAborted();
     const next = listOf(entries, before);
     const errors: unknown[] = [];
     /* a failure of one model does not affect the others */
     const attempt = (go: Promise<void>): Promise<void> => go.catch((error: unknown) => void errors.push(error));
     for (const [id, held] of requests.held<LiveRun>('run')) {
+      if (signal?.aborted) break;
       const entry = next.entries.find(({ model }) => model === id);
       await attempt(renewRun(held, entry));
     }
+    signal?.throwIfAborted();
     const isWhole = before?.isStored && !next.isStored;
     if (before && (isWhole || !isOlderList(next.entries, before.entries)))
       await attempt(switchTo({ listed: next }, () => requests.replace('catalog', '', next)));

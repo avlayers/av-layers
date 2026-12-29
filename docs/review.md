@@ -113,6 +113,8 @@ its [gate](pilots.md#decision-gates) answers on that role's device.
 
 - **Starts from:** Does each role get its answer faster and with less
   reading? Does anything unknown, stale, or marginal read as fine?
+  Can the pilot reach the chosen altitude band from launch and land without
+  crossing the shelf when lift extends above it?
 - **Blocks:** the change brings a role to its leave condition or closer to it
   (one the unchanged app already meets is a `note`); a slower Gate 0–1 answer;
   place, time, model, or units lost on the way; a flagged, missing, or stale
@@ -126,8 +128,10 @@ certainty than the model has. Owns calibration and meteorological terms,
 symbols, and units.
 
 - **Starts from:** Is each value physically right for its height, time, and
-  model, and the same everywhere it appears? Do late, partial, or stale data
-  read as unknown? Would a pilot learn to ignore this warning?
+  model, and the same everywhere it appears? Can a wing glide beneath a shelf
+  and regain lift with the time and terrain clearance it has?
+  Do late, partial, or stale data read as unknown? Would a pilot learn
+  to ignore this warning?
 - **Blocks:** forecast values changed without versioning them and showing
   before and after on real cases; a rating or warning computed over a missing
   input; a quantity shown without a way to its unit, level, and valid time;
@@ -160,7 +164,8 @@ unreached is left to read.
 
 - **Starts from:** What are the contracts, and who owns each piece of state?
   What happens on cancellation, races, time zones, and hostile input? Does a
-  test fail without the fix?
+  test fail without the fix? Can an edit keep a matching request alive
+  without letting its reply overwrite the edit?
 - **Blocks:** a contract weakened or bypassed; a fix on a Gate 0–1 surface
   without a regression test; duplicated ownership; new infrastructure without
   a [decision record](decisions/README.md); unreached code left behind.

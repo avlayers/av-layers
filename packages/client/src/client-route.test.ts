@@ -4,11 +4,11 @@ import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, STAR_CHECK_GUSTS, STAR_CHECK_LOW_CLOUD, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_WET, finishStarRating, rateStarColumn, shownStars, starReasonCode } from '@av/soaring';
 import { reasonCode, starHour } from '~tests/hour-fixture';
 import { fixtureBuild } from '~tests/forecast-fixture';
-import { outlookPointBuild } from '~tests/client-point-fixture';
+import { hourlyOutlookPointBuild, outlookPointBuild } from '~tests/client-point-fixture';
 import { renderedFrames } from '@av/contracts/publication';
 import { ApiClient } from './client-api';
 import { prepareGridGeometry } from '@av/contracts/geometry';
-import { decodeRoutePack, encodeRoutePack, ROUTE_PACK_NULL, routePackDays, routePackNativeCells, routePackSurface, type RoutePack } from '@av/contracts/route-pack';
+import { decodeRoutePack, encodeRoutePack, ROUTE_PACK_NULL, routePackCells, routePackDays, routePackNativeCells, routePackSurface, type RoutePack } from '@av/contracts/route-pack';
 import { routePackHazardValues, routePackReads, routePackValues, routeSampleValues } from './client-route';
 
 it('uses sampled rain even without a packed gust and keeps sub-threshold gusts clear', () => {
@@ -132,7 +132,11 @@ it.each([1, 2] as const)('matches profile hazards on every frame of a v%i pack',
 });
 
 it('negotiates native categories and only falls back for an unsupported version query', async () => {
-  const build = fixtureBuild(), bytes = encodeRoutePack({ version: 1, buildId: build.manifest.buildId, block: [0, 0], columns: 1, rows: 1, layers: [], frames: [], scales: [], values: new Int16Array(), flags: new Uint8Array() });
+  const build = fixtureBuild(), grid = routePackSurface(build.manifest.surfaces)!.grid;
+  const [columns, rows] = routePackCells(grid, [0, 0]), all = renderedFrames(build.manifest);
+  const frames = all.slice(0, routePackDays(all, grid)[0]![1]).map(f => f.id);
+  const legacy: RoutePack = { version: 1, buildId: build.manifest.buildId, block: [0, 0], columns, rows, layers: [], frames, scales: [], values: new Int16Array(), flags: new Uint8Array() };
+  const bytes = encodeRoutePack(legacy);
   const fetchImpl = vi.fn<typeof fetch>(async input => String(input).endsWith('&version=2')
     ? Response.json({ title: 'invalid-query', detail: 'Unknown query parameter: version' }, { status: 400 })
     : new Response(bytes as Uint8Array<ArrayBuffer>));
@@ -143,6 +147,12 @@ it('negotiates native categories and only falls back for an unsupported version 
   fetchImpl.mockImplementation(async () => Response.json({ title: 'invalid-parameter', detail: 'Invalid route pack' }, { status: 400 }));
   await expect(api.routePack(build, [0, 0], 0)).rejects.toThrow('Invalid route pack');
   expect(fetchImpl).toHaveBeenCalledTimes(1);
+  for (const corrupt of [legacy, { ...legacy, version: 2 as const, frames: frames.map(() => 'wrong') }, { ...legacy, version: 2 as const, columns: columns + 1 }]) {
+    fetchImpl.mockImplementation(async () => new Response(encodeRoutePack(corrupt) as Uint8Array<ArrayBuffer>));
+    await expect(api.routePack(build, [0, 0], 0)).rejects.toThrow('route pack does not match pinned');
+  }
+  fetchImpl.mockImplementation(async () => new Response(bytes as Uint8Array<ArrayBuffer>, { headers: { 'x-av-device': '1' } }));
+  expect((await api.routePack(build, [0, 0], 0)).version).toBe(1);
 });
 
 it('leaves malformed native categories unknown without rejecting the route', () => {
@@ -197,6 +207,24 @@ it('reads route packs over the map frames and nothing at an outlook frame', () =
   });
   expect(new Set(packs.map(pack => pack.day))).toEqual(new Set(days.keys()));
   expect(routePackReads(build, build.manifest.frames.slice(40).map(frame => ({ ...point, frame: frame.id })))).toEqual({ reads: Array(32).fill(null), packs: [] });
+});
+
+it('rejects a same-build, same-size pack for the next day and admits a corrected retry', async () => {
+  const build = hourlyOutlookPointBuild(), grid = routePackSurface(build.manifest.surfaces)!.grid;
+  const [columns, rows] = routePackCells(grid, [0, 0]), all = renderedFrames(build.manifest);
+  const days = routePackDays(all, grid), day = days.findIndex(([, n], i) => n === days[i + 1]?.[1]);
+  expect(day).toBeGreaterThanOrEqual(0);
+  let served = day + 1;
+  const api = new ApiClient({ baseUrl: 'https://api.test', now: () => Date.parse(build.manifest.createdAt), fetchImpl: async () => {
+    const [start, count] = days[served]!;
+    return new Response(encodeRoutePack({
+      version: 2, buildId: build.manifest.buildId, block: [0, 0], columns, rows, layers: [], scales: [],
+      frames: all.slice(start, start + count).map(f => f.id), values: new Int16Array(), flags: new Uint8Array()
+    }) as Uint8Array<ArrayBuffer>);
+  } });
+  await expect(api.routePack(build, [0, 0], day)).rejects.toThrow('route pack does not match pinned');
+  served = day;
+  expect((await api.routePack(build, [0, 0], day)).frames[0]).toBe(all[days[day]![0]]!.id);
 });
 
 it('rejects a different build even with the former offline cycle header', async () => {

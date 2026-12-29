@@ -49,8 +49,8 @@ no-go.
   isobars, airspace. Experimental: convergence, [ridge lift](../science.md#ridge-lift), visibility
 - **Any point:** Windgram, Sounding, Meteogram, and every model side by side
 - **Launches:** those of ParaglidingEarth and OpenStreetMap, with the wind against their sectors
-- **XC:** [reach](../science.md#xc-reach) by hour or day, open or triangle, and suggested FAI, flat,
-  out-and-return and open tasks
+- **XC:** [reach](../science.md#xc-reach) by hour or day, open or triangle, for three classes of
+  paraglider and hang gliders, and suggested XContest tasks with their FAI sectors
 - **Routes:** the forecast at arrival along up to 30 turnpoints, or a wave section at one hour. To
   XCTrack, `.cup`, `.gpx` and `.kml`
 - **Terrain:** 3D view and glide reach

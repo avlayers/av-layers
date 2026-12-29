@@ -365,7 +365,7 @@ export async function verifyPublishedForecast(options: RetryOptions & { baseUrl:
 }
 
 /** The tools a deployed MCP Worker must list; `apps/mcp/src/server.ts` registers them. */
-const MCP_TOOLS = ['catalog', 'column', 'compare', 'find', 'point', 'resolve'] as const;
+const MCP_TOOLS = ['area', 'catalog', 'column', 'compare', 'find', 'point', 'reach', 'resolve', 'route', 'suggest'] as const;
 
 /** One JSON-RPC result from the MCP endpoint, read from a JSON body or the first SSE `data:` line. */
 async function mcpCall(origin: string, method: string, params: Record<string, unknown>, options: { fetchImpl?: typeof fetch; signal?: AbortSignal }): Promise<Record<string, unknown>> {
@@ -396,7 +396,8 @@ export async function verifyMcpDeployment(options: RetryOptions & { origin: stri
       { name: 'resolve', arguments: { name: 'Queenstown', country: 'NZ' } },
       // Annecy: launches on record. A run without its launch file still answers.
       { name: 'find', arguments: { lat: 45.9, lon: 6.15, radius_km: 10, days: 1 } },
-      { name: 'compare', arguments: { lat: 39, lon: -98, days: 1 } }
+      { name: 'compare', arguments: { lat: 39, lon: -98, days: 1 } },
+      { name: 'reach', arguments: { lat: 39, lon: -98, model: 'gfs' } }
     ]) {
       const result = await mcpCall(options.origin, 'tools/call', params, options);
       const call = z.object({ isError: z.boolean().optional(), content: z.array(z.object({ text: z.string().optional() })) }).parse(result);

@@ -2,11 +2,12 @@
 import type { ComponentType } from 'preact';
 import { valueOf } from '@av/feed';
 import { lengthOf, type Flight } from '@av/pilot';
+import { faiOverlay } from '@av/pilot/fai';
 import { Blank, Fab, IconButton, Loading, Sign, Svg } from '@av/ui';
 import { feed } from '../core/feed.ts';
 import { format } from '../core/format.ts';
 import { lazyUntilLoaded, loaded } from '../core/lazy.ts';
-import { keptRoute, selectTurn } from '../core/routes.ts';
+import { CLEARANCE, keptRoute, selectTurn } from '../core/routes.ts';
 import { isWide } from '../core/size.ts';
 import { ROUTE_PAGES, S, type RoutePage } from '../core/state.ts';
 import { Head, judged } from '../parts/Head.tsx';
@@ -76,6 +77,7 @@ function Hint() {
 /** Before there is a route: find an XC task, draw one, or open a saved one. */
 function NoLine() {
   const open = S.page === 'xc' || S.page === 'saved' ? S.page : '';
+  const Body = open ? PAGES[open].Body : null;
   return (
     <>
       <Head title="Route" sub={<Hint />}>
@@ -83,9 +85,9 @@ function NoLine() {
         {S.route.history.length > 0 && <IconButton act="route-undo" icon="undo" label="Undo" />}
       </Head>
       <Tabs of={NO_LINE_TABS} open={open} act="route-page" />
-      {open && (
+      {Body && (
         <section key={open} class="over">
-          {open === 'xc' ? <XcPage /> : <Saved />}
+          <Body flown={null} w={0} />
         </section>
       )}
     </>
@@ -95,18 +97,36 @@ function RouteHead({ flown, isOpen }: { readonly flown: Flight | null; readonly 
   const { distance, clock } = format();
   const { points } = S.route;
   const { id, name } = keptRoute(points) ?? {};
+  const warning = S.route.controlled && CLEARANCE;
   const isSaved = id !== undefined;
-  const length = distance(flown?.metres ?? lengthOf(points));
+  const rawM = flown?.metres ?? lengthOf(points);
+  const length = distance(rawM);
   const times = flown && `${clock(S.t)}–${clock(landsAt(flown))}`;
+  const [pts, badge, scoredM] = faiOverlay(points);
+  const xc =
+    flown &&
+    badge &&
+    `${badge}${Math.abs(scoredM - rawM) >= 100 ? ` ${distance(scoredM)} ·` : ''} ${Math.round(pts)} pt`;
+  const details = [name && length, times, xc].filter(Boolean).join(', ');
   const more = isOpen ? 'route-page:' : 'route-page:legs';
   return (
     <Head
       {...judged(verdictAlong(points))}
       why={null}
       title={name || length}
-      sub={[name && length, times].filter(Boolean).join(', ')}
+      sub={
+        warning ? (
+          <>
+            <b>{warning}</b>
+            <br />
+            {details}
+          </>
+        ) : (
+          details
+        )
+      }
       act={isWide() ? undefined : more}
-      name={`Route, ${name || length}`}
+      name={['Route', name || length, warning].filter(Boolean).join(', ')}
     >
       <IconButton
         act={isSaved ? `route-forget:${id}` : 'route-keep'}
@@ -139,13 +159,13 @@ function Picture({ flown, w }: PageProps) {
     </>
   );
 }
-function Page({ id, ...props }: PageProps & { readonly id: RoutePage }) {
-  const { Body } = PAGES[id];
+function Page(p: PageProps & { readonly id: RoutePage }) {
+  const { Body } = PAGES[p.id];
   return (
     <>
-      <Tabs of={TABS} open={id} act="route-page" />
-      <section key={id} class="over">
-        <Body {...props} />
+      <Tabs of={TABS} open={p.id} act="route-page" />
+      <section key={p.id} class="over">
+        <Body flown={p.flown} w={p.w} />
       </section>
     </>
   );

@@ -1,8 +1,8 @@
-import { baseUnitSystem, type DisplayUnits } from '@av/client';
+import { baseUnitSystem, SURFACE_VISIBILITY_BANDS_M, type DisplayUnits } from '@av/client';
 import { METRES_PER_MILE } from '@av/contracts/units';
 
 /** The upper edge of the reduced-visibility colours on the map, in metres. */
-export const REDUCED_VISIBILITY_M = 5_000;
+export const REDUCED_VISIBILITY_M = SURFACE_VISIBILITY_BANDS_M.reduced;
 
 /** Surface horizontal visibility in km/m (metric) or mi (imperial), floored to each tier's step and capped at the map limit (10 km). */
 export function formatVisibility(metres: number, units: DisplayUnits): { readonly text: string; readonly capped: boolean } {

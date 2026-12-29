@@ -1,7 +1,7 @@
 /** Checks for the launch itself, daylight, storms, rain and visibility. */
-import { isWet, type Hour } from '@av/sky';
+import { isWet, SURFACE_VISIBILITY_BANDS_M, type Hour } from '@av/sky';
 import type { Spot } from '../facts.ts';
-import { seen, shownRain } from '../units.ts';
+import { shownRain } from '../units.ts';
 import { care, FINE, MISSING, no, settle, unchecked, type Judgement, type Settled } from './judge.ts';
 
 /** Null for an open launch. */
@@ -32,13 +32,16 @@ export function rainCheck({ rain, risks }: Pick<Hour, 'rain' | 'risks'>): Judgem
  * Least visibility for flying by sight: in most airspace, and in all of it, m. The visibility of the forecast is the one at its ground, so up to
  * `near` above it a pilot has it too.
  */
-export const SIGHT = { care: 5000, no: 1500, near: 300 };
+export const SIGHT = {
+  care: SURFACE_VISIBILITY_BANDS_M.reduced,
+  no: SURFACE_VISIBILITY_BANDS_M.veryLow,
+  near: 300
+} as const;
 /** Check visibility even just above the modelled fog. Most models have no visibility, which is no reason for a mark. */
 export function sightCheck({ sight, ground }: Pick<Hour, 'sight' | 'ground'>, z: number): Judgement {
   if (sight === null) return FINE;
-  const far = seen(sight);
-  if (far >= SIGHT.care) return { ...FINE, value: sight };
-  return { ...(far < SIGHT.no && z <= ground + SIGHT.near ? no('sight') : care('sight')), value: sight };
+  if (sight >= SIGHT.care) return { ...FINE, value: sight };
+  return { ...(sight < SIGHT.no && z <= ground + SIGHT.near ? no('sight') : care('sight')), value: sight };
 }
 /** Storms and rain alone, for a driver on the ground. */
 export const rainCall = (hour: Pick<Hour, 'rain' | 'storm' | 'risks' | 'rough'>): Settled =>

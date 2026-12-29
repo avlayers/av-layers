@@ -1,10 +1,9 @@
-/**
- * Radially stratified 8-ring x 12-sector + radial-corridor land turnpoint graph and L1-cached `V x V` pairwise geodesic matrix.
- */
+/** Land turnpoints by ring and sector, radial probes and directed legs for the requested mode. */
 import { bearingDeg, destinationPoint, distanceM, lonNear } from '@av/contracts/geometry';
-import { MAX_SUGGESTED_ROUTE_M, type XcTurnpoint } from '@av/contracts/xc-route';
-import type { SolvedXcFields } from './grid-solver.ts';
+import { MAX_SUGGESTED_ROUTE_M, type XcQueryMode, type XcTurnpoint } from '@av/contracts/xc-route';
+import { isHardHazard, type SolvedXcFields } from './grid-solver.ts';
 import { locateLatticePoint, type LatticeLocation, type XcLattice } from './lattice.ts';
+import { wingFromSpeedKmh, type XcWingPolar } from './polar.ts';
 
 const RAD = Math.PI / 180;
 const round5 = (v: number) => Math.round(v * 1e5) / 1e5;
@@ -32,14 +31,22 @@ const RING_EDGES = [0.14, 0.23, 0.32, 0.41, 0.50, 0.59, 0.68, 0.78, 0.89, 1.0] a
 const SECTORS = 12;
 
 export function buildCandidateGraph(
-  lattice: XcLattice, solved: SolvedXcFields, originTp: XcTurnpoint, origLoc: LatticeLocation, daylightFrames: readonly number[]
+  lattice: XcLattice, solved: SolvedXcFields, originTp: XcTurnpoint, origLoc: LatticeLocation, daylightFrames: readonly number[],
+  polar: XcWingPolar = wingFromSpeedKmh(), mode: XcQueryMode = 'auto'
 ): CandidateGraph {
-  const { columns: C, rows: R, dxM, dyM, covered, land, hazard, windOnlyHazard, unavailable, climbMps, ceilingM, crestM, groundM, lats, lons, wrapLongitude: wrap, airspace } = lattice;
+  const { columns: C, rows: R, dxM, dyM, covered, land, hazard, unavailable, climbMps, ceilingM, crestM, groundM, lats, lons, wrapLongitude: wrap, airspace } = lattice;
   const cells = C * R;
-  const domRad = Math.max(20_000, 0.48 * Math.min(C * dxM, R * dyM));
-  const openCap = Math.min(MAX_SUGGESTED_ROUTE_M * 0.96, domRad * 1.08);
   const oRow = (origLoc.cell / C) | 0, oCol = origLoc.cell - oRow * C;
   const wrapCol = (c: number) => wrap ? (((c % C) + C) % C) : c;
+  let maxCornerM = 0;
+  for (const r of [0, R - 1]) {
+    for (const c of wrap ? [0, C - 1, (oCol + (C >> 1)) % C] : [0, C - 1]) {
+      const i = r * C + c;
+      maxCornerM = Math.max(maxCornerM, distanceM(originTp, { lat: lats[i]!, lon: lonNear(lons[i]!, 0) }));
+    }
+  }
+  const domRad = Math.min(MAX_SUGGESTED_ROUTE_M, Math.max(20_000, maxCornerM));
+  const openCap = Math.min(MAX_SUGGESTED_ROUTE_M * 0.96, domRad * 1.08);
   let peakM = solved.dayPeakOpenM[origLoc.cell]!;
   for (let dr = -1; dr <= 1; dr++) {
     const nr = oRow + dr;
@@ -61,19 +68,33 @@ export function buildCandidateGraph(
   const cellEnergy = (cell: number, airMax: number): number => {
     if (!covered[cell] || !land[cell] || airMax < crestM[cell]! + 150) return 0;
     let en = 0;
+    const lateStart = daylightFrames.length / 3;
     for (let k = 0; k < daylightFrames.length; k++) {
       const fc = daylightFrames[k]! * cells + cell;
       const ceil = Math.min(ceilingM[fc]!, airMax);
-      if (!(hazard[fc] && !windOnlyHazard?.[fc]) && !unavailable[fc] && climbMps[fc]! > 0.12 && ceil > crestM[cell]! + 150) {
-        en += climbMps[fc]! * Math.min(1.4, Math.max(0.4, (ceil - crestM[cell]!) / 800)) * (hazard[fc] ? 0.85 : 1);
+      if (!isHardHazard(lattice, fc, polar, true) && !unavailable[fc] && climbMps[fc]! > 0.12 && ceil > crestM[cell]! + 150) {
+        const persist = k >= lateStart ? 1.25 : 1;
+        en += climbMps[fc]! * Math.min(1.4, Math.max(0.4, (ceil - crestM[cell]!) / 800)) * (hazard[fc] ? 0.85 : 1) * persist;
       }
     }
     return en;
   };
 
+  const cellDangerFactor = (cell: number, lat: number, lon: number, airMax: number): number => {
+    if (!airspace?.touchesDanger) return 1;
+    let peak = -Infinity;
+    for (let k = 0; k < daylightFrames.length; k++) {
+      const ceil = Math.min(ceilingM[daylightFrames[k]! * cells + cell]!, airMax);
+      if (ceil > peak) peak = ceil;
+    }
+    if (!Number.isFinite(peak) || peak <= crestM[cell]! + 150) return 1;
+    const gRef = Number.isFinite(groundM[cell]!) ? groundM[cell]! : crestM[cell]!;
+    return airspace.touchesDanger(lat, lon, gRef, Math.min(peak, crestM[cell]! + 200), peak) ? 0.85 : 1;
+  };
+
   for (let cell = 0; cell < cells; cell++) {
     if (!covered[cell] || !land[cell]) continue;
-    const airMax = airspace ? airspace.maxAltitudeM(lats[cell]!, lons[cell]!, crestM[cell]!) : Infinity;
+    const airMax = airspace ? airspace.maxAltitudeM(lats[cell]!, lons[cell]!, Number.isFinite(groundM[cell]!) ? groundM[cell]! : crestM[cell]!) : Infinity;
     const en = cellEnergy(cell, airMax);
     energyField[cell] = en;
     if (cell === origLoc.cell || en <= 0.15) continue;
@@ -87,7 +108,7 @@ export function buildCandidateGraph(
     const rLo = ring === 0 ? 0.04 : RING_EDGES[ring - 1]!, rHi = RING_EDGES[ring]!;
     const bias = 1.2 - 0.35 * Math.min(1, Math.abs(frac - 0.5 * (rLo + rHi)) / Math.max(0.03, 0.5 * (rHi - rLo)));
     const slot = ring * SECTORS + (Math.floor(bearingDeg(originTp, pt) / (360 / SECTORS)) % SECTORS);
-    const score = en * bias;
+    const score = en * bias * cellDangerFactor(cell, pt.lat, pt.lon, airMax);
     if (score > (buckets[slot]?.score ?? 0)) {
       buckets[slot] = { tp, fx: cell % C, fy: (cell / C) | 0, clipped: false, distM, azDeg: bearingDeg(originTp, tp), score };
     }
@@ -119,9 +140,9 @@ export function buildCandidateGraph(
       if (!covered[adj] || !land[adj]) return false;
       for (let k = 0; k < daylightFrames.length; k++) {
         const off = daylightFrames[k]! * cells, rfc = off + refCell;
-        if (!(hazard[rfc] && !windOnlyHazard?.[rfc]) && !unavailable[rfc] && climbMps[rfc]! > 0.12 && ceilingM[rfc]! > crestM[refCell]! + 150) {
+        if (!isHardHazard(lattice, rfc, polar, true) && !unavailable[rfc] && climbMps[rfc]! > 0.12 && ceilingM[rfc]! > crestM[refCell]! + 150) {
           const afc = off + adj;
-          if ((hazard[afc] && !windOnlyHazard?.[afc]) || unavailable[afc]) return false;
+          if (isHardHazard(lattice, afc, polar, true) || unavailable[afc]) return false;
         }
       }
       return true;
@@ -144,12 +165,13 @@ export function buildCandidateGraph(
         const adjCol = Math.abs(dfx) > 0.15 ? colOf(endCol + Math.sign(dfx)) : endCol;
         const adjRow = Math.abs(dfy) > 0.15 ? Math.max(0, Math.min(R - 1, endRow + Math.sign(dfy))) : endRow;
         if (!safeAdj(endRow * C + adjCol, endCell) || !safeAdj(adjRow * C + endCol, endCell) || !safeAdj(adjRow * C + adjCol, endCell)) continue;
-        const en = airspace ? cellEnergy(endCell, airspace.maxAltitudeM(dest.lat, dest.lon, crestM[endCell]!)) : energyField[endCell]!;
+        const subAir = airspace ? airspace.maxAltitudeM(dest.lat, dest.lon, Number.isFinite(groundM[endCell]!) ? groundM[endCell]! : crestM[endCell]!) : Infinity;
+        const en = airspace ? cellEnergy(endCell, subAir) : energyField[endCell]!;
         if (en <= 0.15) continue;
         const tp: XcTurnpoint = { lat: round5(dest.lat), lon: round5(lonNear(dest.lon, 0)), groundM: Math.round(groundM[endCell]!) };
         const distM = distanceM(originTp, tp);
         if (distM < 4000 || distM > triMaxM) continue;
-        sub.push({ tp, fx: loc.fx, fy: loc.fy, clipped: false, distM, azDeg: bearingDeg(originTp, tp), score: en * ringBias });
+        sub.push({ tp, fx: loc.fx, fy: loc.fy, clipped: false, distM, azDeg: bearingDeg(originTp, tp), score: en * ringBias * cellDangerFactor(endCell, tp.lat, tp.lon, subAir) });
       }
     }
     sub.sort((a, b) => b.score - a.score);
@@ -168,11 +190,14 @@ export function buildCandidateGraph(
   };
 
   const bestBrg = solved.bestDayBearingDeg[origLoc.cell]!;
-  const axes = new Set<number>([0, 45, 90, 135, 180, 225, 270, 315]);
-  if (bestBrg >= 0) { axes.add((bestBrg + 360) % 360); axes.add((bestBrg + 180) % 360); }
-  for (const brg of axes) for (const fr of [0.30, 0.35, 0.42, 0.50, 0.58, 0.68, 0.78, 0.90]) probe(brg, triMaxM * fr, 5000, triMaxM * 1.02, 124);
+  const wantOpen = mode === 'auto' || mode === 'open';
+  if (wantOpen || mode === 'oar') {
+    const axes = new Set<number>([0, 45, 90, 135, 180, 225, 270, 315]);
+    if (bestBrg >= 0) { axes.add((bestBrg + 360) % 360); axes.add((bestBrg + 180) % 360); }
+    for (const brg of axes) for (const fr of [0.30, 0.35, 0.42, 0.50, 0.58, 0.68, 0.78, 0.90]) probe(brg, triMaxM * fr, 5000, triMaxM * 1.02, 124);
+  }
   const oarVertexLimit = picked.length + 1;
-  if (bestBrg >= 0) {
+  if (wantOpen && bestBrg >= 0) {
     for (const dAz of [0, -18, 18, -36, 36]) {
       for (const fr of [0.55, 0.72, 0.86, 0.96, 1.05]) probe((bestBrg + dAz + 360) % 360, Math.min(openCap, maxReachM * fr), 6000, MAX_SUGGESTED_ROUTE_M, 140);
     }
@@ -181,8 +206,8 @@ export function buildCandidateGraph(
   const vertices: CandidateVertex[] = [{ tp: originTp, fx: origLoc.fx, fy: origLoc.fy, clipped: origLoc.clipped, distM: 0, azDeg: 0, score: 0 }, ...picked];
   const V = vertices.length, pairDistM = new Float64Array(V * V), pairUx = new Float32Array(V * V), pairUy = new Float32Array(V * V);
   for (let u = 0; u < V; u++) {
-    const vu = vertices[u]!.tp;
-    for (let v = 0; v < V; v++) {
+    const vu = vertices[u]!.tp, end = mode === 'oar' && u !== 0 ? 1 : V;
+    for (let v = 0; v < end; v++) {
       if (u === v) continue;
       const idx = u * V + v, vv = vertices[v]!.tp, rad = bearingDeg(vu, vv) * RAD;
       pairDistM[idx] = distanceM(vu, vv); pairUx[idx] = Math.sin(rad); pairUy[idx] = Math.cos(rad);

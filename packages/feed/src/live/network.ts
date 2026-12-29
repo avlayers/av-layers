@@ -24,6 +24,8 @@ export const isMissedTerrain = ({ status, headers }: Response): boolean => statu
 const LIST = /\/v1\/catalog$/;
 /** Tiles of the map. An answer can be put together without some of them. */
 const TILE = /\/data\//;
+/** Optional XC tiles of a run. A missing tile degrades to coarse or offline without tripping the connection state. */
+const XC_TILE = /\/xc\//;
 /** The app counts as offline after this number of requests in a row without a response. */
 const MAX_LOST = 3;
 /** Timeout for data of a run from the phone, ms. What the phone has arrives at once, and the server did not answer when the run was loaded. */
@@ -77,6 +79,7 @@ export function connectNetwork({ fetchImpl, api, onChange }: NetworkOptions): Ne
   };
   /** Neither the phone nor the server has an answer. */
   const miss = (url: string): Response => {
+    if (XC_TILE.test(url)) return new Response(null, { status: 404, headers: { [MISS_HEADER]: '1' } });
     count(lostInARow + 1);
     if (!TILE.test(url)) throw new NoResponse('Not on the phone');
     missed++;

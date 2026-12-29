@@ -12,7 +12,7 @@ import type { PreviewIntent } from '../../stores/app-store';
 import { DEFAULT_THEME } from '../../themes/registry';
 import { effectiveMapTheme } from '../map/basemap';
 import type { LegendModel } from '../controls/legend-model';
-import { dispDist, WING_CHOICES } from './xc-choices';
+import { dispDist, WINDOW_CHOICES, WING_CHOICES, xcChoiceRow } from './xc-choices';
 import { resolveXcSettings } from './xc-settings';
 import { installXcField } from './xc-field';
 import { sampleXcRgba, XC_MIN_KM, xcStatusFor, type XcDisplay, type XcFailureState } from './xc-status';
@@ -49,39 +49,19 @@ export function xcLegend(
 
 function XcKeyControls({ intent, commands }: { readonly intent: PreviewIntent; readonly commands: PreviewCommands }) {
   const xc = resolveXcSettings(intent);
-  const row = <T extends string>(
-    label: string,
-    cur: T,
-    items: readonly (readonly [id: T, text: string, tip?: string, sym?: string])[],
-    pick: (v: T) => void
-  ) => (
-    <div class="more-row" role="group" aria-label={label}>
-      <span class="more-row-label">{label}</span>
-      <span class="more-choices">
-        {items.map(([id, text, tip, sym]) => (
-          <button key={id} id={`xc-${id}`} type="button" aria-pressed={cur === id} aria-label={tip ?? text} title={tip} onClick={() => pick(id)}>
-            {sym ? <><span aria-hidden="true">{`${sym} `}</span>{text}</> : text}
-          </button>
-        ))}
-      </span>
-    </div>
-  );
   return (
     <>
-      {row('Task', xc.xcShape, [
+      {xcChoiceRow('Task', xc.xcShape, [
         ['open', 'Open', 'Open distance', '→'],
         ['triangle', 'Triangle', 'Closed triangle', 'Δ']
       ], commands.setXcShape)}
-      {row('Wing', xc.xcPolar, WING_CHOICES, commands.setXcPolar)}
-      {row('Window', xc.xcWindow, [
-        ['hour', 'From hour'],
-        ['day', 'Day peak']
-      ], commands.setXcWindow)}
+      {xcChoiceRow('Wing', xc.xcPolar, WING_CHOICES, commands.setXcPolar)}
+      {xcChoiceRow('Window', xc.xcWindow, WINDOW_CHOICES, commands.setXcWindow)}
     </>
   );
 }
 
-export function xcKey(intent: PreviewIntent, xcFailed?: XcFailureState): {
+export function xcKey(intent: Parameters<typeof xcLegend>[0], xcFailed?: XcFailureState): {
   model: LegendModel;
   Ctrl: ComponentType<{ readonly intent: PreviewIntent; readonly commands: PreviewCommands }>;
   note: string;
@@ -102,6 +82,18 @@ export function installXcDistance(
     baseUrl: apiBaseUrl,
     request: services.mapSource.request,
     budget: services.preparationBudget,
+    relieve: bytes => {
+      const before = services.preparationBudget.used;
+      services.windCache.evictUnreferenced();
+      services.mapCache.evictUnreferenced();
+      services.gustCache.evictUnreferenced();
+      let left = bytes - (before - services.preparationBudget.used);
+      if (left > 0) {
+        live.sky?.relievePressure(left);
+        left = bytes - (before - services.preparationBudget.used);
+      }
+      if (left > 0) live.overlay?.relievePressure(left);
+    },
     build: computed(() => view.forecast.value.expired ? null : view.forecast.value.build),
     frame,
     timeZone: computed(() => view.forecast.value.timeZone),

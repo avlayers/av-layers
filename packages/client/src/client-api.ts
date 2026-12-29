@@ -1,13 +1,13 @@
-import { latestManifestPath, runPath } from '@av/contracts/paths';
+import { latestManifestPath, routePackPath, runPath } from '@av/contracts/paths';
 import { RollbackHistory } from './client-rollback.ts';
 import pRetry from 'p-retry';
 import { retryDelayMs, waitForRetry } from './client-retry.ts';
 import { DEFAULT_REQUEST_TIMEOUT_MS, isTransientStatus } from '@av/contracts/format';
 import { gridToGeographic } from '@av/contracts/geometry';
 import { isConvergenceLayer, SUPPORT_MASK, type LayerId } from '@av/contracts/layers';
-import { catalogSchema, clientLatestSchema, getProvenanceReference, sampleResponseV5Schema, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
+import { clientCatalogSchema, clientLatestSchema, getProvenanceReference, sampleResponseV5Schema, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
 import { projectClientManifest, projectKnownResponse } from '@av/contracts/manifest-client';
-import { decodeRoutePack, MAX_ROUTE_PACK_BYTES, type RoutePack } from '@av/contracts/route-pack';
+import { decodeRoutePack, routePackMatches, MAX_ROUTE_PACK_BYTES, type RoutePack } from '@av/contracts/route-pack';
 import { estimateProfileResponseBytes, MAX_POINT_RESPONSE_BYTES, MAX_SAMPLE_POINTS, multiPointSampleResponseSchema, sampleEchoMatches,
   profileResponseSchema, type MultiPointSampleResponse, type ProfileResponse } from '@av/contracts/point-products';
 import type { GeoPoint, PinnedBuild, SamplePayload, PointSeriesLoader, PointTerrain } from './client-types.ts';
@@ -21,6 +21,8 @@ import { ForecastCapacityError, schedulerTransport } from './client-request-sche
 const JSON_PARSED_ESTIMATE_PER_BYTE = 16;
 const JSON_UTF16_BYTES_PER_BYTE = 2;
 const DEVICE_HEADER = 'x-av-device';
+/** Matches the API's transient 503 `Retry-After: 1` interval when a catalog model failed a storage read. */
+const CATALOG_STORAGE_RETRY_MS = 1_000;
 
 /** Shared request whose priority can rise while queued, streaming or awaiting retry. */
 export interface RequestDemand {
@@ -186,7 +188,7 @@ function admit<T>(parse: () => T, message: string): T {
   catch (error) { throw new InvalidApiResponseError(error instanceof Error && error.message ? error.message : message); }
 }
 
-function pointPath(build: PinnedBuild, route: 'sample' | 'samples' | 'profile' | 'route-pack'): string {
+function pointPath(build: PinnedBuild, route: 'sample' | 'samples' | 'profile'): string {
   return `${runPath(build.manifest)}/${route}`;
 }
 
@@ -199,6 +201,7 @@ export class ForecastClient {
   private readonly onMetric: ApiClientOptions['onMetric'];
   private readonly budget: PreparationBudget | undefined;
   private readonly terrainCache = new PointTerrainCache();
+  private readonly catalogEntries = new Map<ModelId, CatalogModelEntry>();
   readonly rollbacks = new RollbackHistory();
 
   constructor(options: ApiClientOptions) {
@@ -287,16 +290,55 @@ export class ForecastClient {
     return (await this.catalogResponse(options)).models;
   }
 
+  private mergeCatalog(models: CatalogModelEntry[], fromDevice: boolean): { models: CatalogModelEntry[]; unread: boolean } {
+    const now = this.now();
+    let unread = false;
+    const merged = models.map(entry => {
+      if (fromDevice) {
+        delete entry.activation;
+        delete entry.rolledBackFrom;
+        return entry;
+      }
+      if (entry.available) {
+        this.rollbacks.observe(entry, now);
+        const expiresAt = entry.expiresAt ?? entry.freshness?.expiresAt;
+        if (expiresAt === undefined || Date.parse(expiresAt) > now) this.catalogEntries.set(entry.model, { ...entry });
+        return entry;
+      }
+      if (entry.error === 'storage-unavailable') {
+        const prior = this.catalogEntries.get(entry.model);
+        const priorExpiry = prior?.expiresAt ?? prior?.freshness?.expiresAt;
+        if (prior && (priorExpiry === undefined || Date.parse(priorExpiry) > now)
+          && (prior.latestBuildId === undefined || !this.isWithdrawn(entry.model, prior.latestBuildId))) {
+          return { ...prior };
+        }
+        this.catalogEntries.delete(entry.model);
+        unread = true;
+        return entry;
+      }
+      this.catalogEntries.delete(entry.model);
+      return entry;
+    });
+    return { models: merged, unread };
+  }
+
   /** The catalog with the Worker deployment that built it (absent from unmarked local Workers). */
   async catalogResponse(options: RequestOptions = {}): Promise<{ models: CatalogModelEntry[]; deploymentId?: string }> {
-    const { parsed, fromDevice } = await this.getJson('catalog', '/v1/catalog', options.signal,
-      (value, response) => ({ parsed: admit(() => catalogSchema.safeParse(projectKnownResponse(value)), 'catalog response does not match contract schema'), fromDevice: response.headers.has(DEVICE_HEADER) }), options.priority);
-    if (!parsed.success) throw new InvalidApiResponseError('catalog response does not match contract schema');
-    for (const entry of parsed.data.models) {
-      if (fromDevice) { delete entry.activation; delete entry.rolledBackFrom; }
-      else if (entry.available) this.rollbacks.observe(entry, this.now());
+    const read = async () => {
+      const { parsed, fromDevice } = await this.getJson('catalog', '/v1/catalog', options.signal,
+        (value, response) => ({ parsed: admit(() => clientCatalogSchema.safeParse(projectKnownResponse(value)), 'catalog response does not match contract schema'), fromDevice: response.headers.has(DEVICE_HEADER) }), options.priority);
+      if (!parsed.success) throw new InvalidApiResponseError('catalog response does not match contract schema');
+      const { models, unread } = this.mergeCatalog(parsed.data.models, fromDevice);
+      return { data: { ...parsed.data, models }, unread };
+    };
+    const first = await read();
+    if (!first.unread) return first.data;
+    await waitForRetry(CATALOG_STORAGE_RETRY_MS, options.signal);
+    try { return (await read()).data; }
+    catch (error) {
+      if (options.signal?.aborted) throw error;
+      return first.data;
     }
-    return parsed.data;
   }
 
   async latest(model: ModelId, options: RequestOptions & { requireLive?: boolean } = {}): Promise<PinnedBuild> {
@@ -504,19 +546,22 @@ export class ApiClient extends ForecastClient {
   /** Route pack for block `block` of `build`'s route grid over `routePackDays`' day `day`. */
   async routePack(build: PinnedBuild, block: readonly [number, number], day: number, signal?: AbortSignal, priority: RequestPriority | RequestDemand = 'foreground'): Promise<RoutePack> {
     assertNotExpired(build.manifest.expiresAt, this.now());
-    const url = `${pointPath(build, 'route-pack')}?block=${block[0]},${block[1]}&day=${day}`;
-    const read = (url: string) => this.get('route-pack', url, signal, 'application/octet-stream', async (response, aborted) => {
+    const root = runPath(build.manifest);
+    const read = (version: 1 | 2) => this.get('route-pack', routePackPath(root, block, day, version), signal, 'application/octet-stream', async (response, aborted) => {
       const { bytes } = await readBoundedBody(response, MAX_ROUTE_PACK_BYTES, aborted);
-      return admit(() => decodeRoutePack(bytes), 'route pack does not match its layout');
+      const pack = admit(() => decodeRoutePack(bytes), 'route pack does not match its layout');
+      if (!routePackMatches(pack, build.manifest, block, day)
+        || (version === 2 && pack.version !== 2 && !response.headers.has(DEVICE_HEADER))) {
+        throw new InvalidApiResponseError('route pack does not match pinned build or block, day or version');
+      }
+      assertNotExpired(build.manifest.expiresAt, this.now());
+      return pack;
     }, priority);
-    let pack;
-    try { pack = await read(`${url}&version=2`); }
+    try { return await read(2); }
     catch (error) {
       if (!(error instanceof ApiError) || error.status !== 400 || error.code !== 'invalid-query' || !error.message.includes('version')) throw error;
-      pack = await read(url);
+      return read(1);
     }
-    if (pack.buildId !== build.manifest.buildId || pack.block[0] !== block[0] || pack.block[1] !== block[1]) throw new InvalidApiResponseError('route pack does not match pinned build or block');
-    return pack;
   }
 
   async samples(build: PinnedBuild, request: MultiPointSampleRequest): Promise<MultiPointSampleResponse> {

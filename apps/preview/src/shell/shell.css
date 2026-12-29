@@ -12,20 +12,16 @@
   /* The bottom stack: Field dock, Place sheet, Clock. The float row (tools left, wind right) rides on its top edge. */
   .sh-bottom { inset: auto 0 0; }
   .sh-stack { display: flex; flex: 1 1 100%; flex-direction: column; align-items: center; min-width: 0; pointer-events: none; }
-  .sh-stack > * { pointer-events: auto; }
+  .sh-stack > *, .sh-float > * { pointer-events: auto; }
   .sh-float {
     position: absolute; inset: auto 0 100%; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px;
     padding: 0 max(var(--av-edge), env(safe-area-inset-right)) 10px max(var(--av-edge), env(safe-area-inset-left)); pointer-events: none;
     transition: opacity var(--av-fast) var(--av-ease), visibility 0s;
   }
-  .sh-float > * { pointer-events: auto; }
   .distance-scale { flex: none; align-self: flex-end; margin: 0 auto 2px 0; }
   /* A small phone on its side has the dock where the scale would lie. */
   @media (max-width: 760px) and (max-height: 560px) and (orientation: landscape) { .distance-scale { display: none; } }
-  /* Offline areas is for downloading only: the foot waits; locate stays in the right column. */
-  .app[data-packs] .sh-bottom { display: none; }
   /* Glide draws its own picture: the Fields step aside and its panel has the route step, so the route button's place under the model stays empty (an upright phone's peek takes it); peek stays. The scale would lie under a phone's panel. */
-  .app[data-glide] :is(.sh-dock, .sh-clock-ramp) { display: none; }
   .app[data-glide] .route-button { visibility: hidden; }
   /* Route takes a phone's foot, upright or on its side: peek and the wind stay, above its strip. */
   @media (max-width: 760px), (max-height: 560px) and (orientation: landscape) {
@@ -83,7 +79,7 @@
 
   /* Field dock: one row in thumb reach. The chosen Field is filled; each Field carries its ramp. */
   .sh-dock {
-    display: flex; align-items: center; gap: 2px; max-width: calc(100% - 2 * 8px); margin-bottom: 8px; padding: 4px;
+    display: flex; align-items: center; gap: 2px; max-width: calc(100% - 16px); margin-bottom: 8px; padding: 4px;
     border-radius: 24px; background: var(--av-surface-glass); box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); color: var(--av-text);
   }
   .sh-fields { display: flex; gap: 2px; min-width: 0; }
@@ -93,7 +89,7 @@
     transition: background var(--av-fast) var(--av-ease), color var(--av-fast) var(--av-ease);
   }
   @media (hover: hover) { .sh-dock-btn:hover:not(:disabled, [aria-pressed="true"]) { background: var(--av-surface-hover); } }
-  .sh-dock-btn[aria-pressed="true"] { background-color: var(--av-accent); color: var(--av-accent-on); }
+  .sh-dock-btn[aria-pressed="true"], .sh-wind-switch[aria-pressed="true"] { background-color: var(--av-accent); color: var(--av-accent-on); }
   /* An overlay that is on, or Layers holding the Field in view, is tinted and ringed; only a Field of the row is filled. */
   .sh-dock > .sh-dock-btn[aria-pressed="true"] { background-color: color-mix(in srgb, var(--av-accent) 14%, transparent); color: var(--av-accent); box-shadow: inset 0 0 0 2px var(--av-accent); }
   .sh-dock-btn:disabled { opacity: var(--av-disabled); cursor: default; }
@@ -102,7 +98,7 @@
   .sh-dock-btn[data-elsewhere][aria-pressed="true"] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--av-elsewhere) 4px 6px); }
   .sh-dock > .sh-dock-btn[data-elsewhere][aria-pressed="true"] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--av-accent) 40%, transparent) 4px 6px); }
   /* Busy for a moment (an hour stepping past, a pan) never starts the pulse. */
-  .sh-dock-btn[aria-busy="true"] .glyph { animation: sh-pulse 1s ease-in-out .3s infinite alternate; }
+  .sh-dock-btn[aria-busy="true"] .glyph, .sh-wind-switch[aria-busy="true"] .glyph { animation: sh-pulse 1s ease-in-out .3s infinite alternate; }
   .sh-ramp { position: absolute; inset: auto 11px 5px; height: 3px; border-radius: 2px; background: var(--swatch-bg, none); }
   .sh-dock-btn[aria-pressed="true"] .sh-ramp { box-shadow: 0 0 0 1px var(--av-accent-on); }
   /* The chosen Field opens its key; an active Clouds or Precip overlay opens its key from the caret corner. */
@@ -144,8 +140,6 @@
   .sh-wind-more::before { content: ""; position: absolute; inset: 7px 10px 7px auto; width: 3px; border-radius: 2px; background: var(--av-surface-track); }
   .sh-wind-more::after { content: ""; position: absolute; inset: 9px 13px 9px auto; width: 8px; background: repeating-linear-gradient(var(--av-text-muted) 0 1px, transparent 1px 6px); }
   .sh-wind-switch { border-top: 1px solid var(--av-border-subtle); border-radius: 0 0 24px 24px; }
-  .sh-wind-switch[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
-  .sh-wind-switch[aria-busy="true"] .glyph { animation: sh-pulse 1s ease-in-out .3s infinite alternate; }
   .sh-wind-track { user-select: none; position: relative; width: var(--wind-width); height: var(--wind-track); overflow: hidden; cursor: ns-resize; }
   .sh-wind-rail { position: absolute; inset: 8px 8px 8px auto; width: 3px; border-radius: 2px; background: var(--av-surface-track); }
   .sh-wind-rung { position: absolute; right: 11px; bottom: calc(8px + var(--at) * (100% - 16px)); width: 5px; height: 1px; background: var(--av-text-faint); }
@@ -164,7 +158,6 @@
     transition: bottom var(--av-fast) var(--av-ease);
     background: var(--av-surface-inverse); color: var(--av-text-inverse); font-size: var(--av-type-2); font-variant-numeric: tabular-nums; box-shadow: var(--av-shadow-raised);
   }
-  .sh-wind-pill[hidden] { display: none; }
   /* AGL or MSL above the switch: the unit the rungs read in, muted so it is not taken for a height. It keeps its strength while the wind is off: the Dry top Field reads in it too. `--ref-h` is 0 where it folds, and the pill follows. */
   .sh-ref {
     width: var(--wind-width); height: var(--ref-h); padding: 0; border: 0; overflow: hidden; box-shadow: inset 0 1px var(--av-border-subtle); background: none;
@@ -216,7 +209,6 @@
     border-radius: 24px 24px 0 0; background: var(--av-surface); color: var(--av-text); box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge);
     animation: sh-rise var(--av-mid) var(--av-ease);
   }
-  .sh-place[hidden] { display: none; }
   /* The open charts leave the map a margin narrower than the hover readout: it draws over them. */
   .app:has(.sh-bottom[data-place="detail"]) .map-readout { z-index: var(--av-z-toast); }
   /* A wide screen's sheet, or a phone's on its side, clears the tools and the wind column with its switch on the Clock beside it. */
@@ -337,7 +329,10 @@
   .sh-bottom[data-place="detail"]:has([data-split-time]) .ck-utc::before { content: "Map "; }
   .point-head-drag { position: absolute; inset: -8px 0 auto; height: 46px; cursor: grab; z-index: -1; touch-action: none; }
   .sh-place-bar { container-type: inline-size; position: relative; display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 44px; padding: 4px 0 0; }
-  .sh-place-bar[hidden], .ck-nowmark[hidden] { display: none; }
+  .app[data-packs] .sh-bottom, .app[data-glide] :is(.sh-dock, .sh-clock-ramp),
+  .sh-wind-pill[hidden], .sh-place[hidden], .sh-place-bar[hidden], .ck-nowmark[hidden],
+  .app[data-glide] .ck-ticks:not(.ck-fold), .ck-chip[data-link] .ck-lane,
+  .ck-note[hidden], .ck-read:has(.ck-note:not([hidden])) :is(.ck-utc, .ck-stars) { display: none; }
   .sh-place-bar .windgram-bar { order: 2; }
   .sh-quick-wind {
     position: absolute; inset: auto 8px 52px; z-index: var(--av-z-pop);
@@ -372,8 +367,6 @@
   .ck-date { min-width: 3.6em; font-weight: 650; color: var(--av-text-muted); white-space: nowrap; }
   .ck-time { font-size: min(1.7em, var(--av-type-5), var(--read-height)); font-weight: 750; line-height: 1; letter-spacing: -.01em; }
   .ck-utc, .ck-note { font-size: .85em; color: var(--av-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  /* The map still on another hour says so in place of the UTC and the stars. */
-  .ck-note[hidden], .ck-read:has(.ck-note:not([hidden])) :is(.ck-utc, .ck-stars) { display: none; }
   /* As wide as its longest value (`4½★` and the storm), so nothing beside it moves. */
   .ck-stars { flex: none; min-width: 3.7em; font-weight: 650; color: var(--av-text-muted); }
   .ck-stars[data-hazard], .ck-storm { color: var(--av-hazard); }
@@ -398,7 +391,6 @@
   .ck-hour { position: absolute; bottom: 1px; transform: translateX(-50%); line-height: 12px; color: var(--av-text-muted); }
   /* A tick at each hour's end under the ribbon, spaced by its span's scale (`--ck-hour`, set in clock.ts). */
   .ck-ticks { position: absolute; top: 31px; height: 3px; margin-left: 1px; background: repeating-linear-gradient(90deg, transparent 0 calc(var(--ck-hour) - 1px), var(--av-text-faint) calc(var(--ck-hour) - 1px) var(--ck-hour)); opacity: .6; }
-  .app[data-glide] .ck-ticks:not(.ck-fold) { display: none; }
   .ck-hour::before { content: ""; position: absolute; left: 50%; bottom: 13px; width: 1px; height: 4px; background: var(--av-text-faint); }
   .ck-night { position: absolute; top: 17px; height: 14px; background: color-mix(in srgb, var(--av-scrim) 30%, transparent); }
   .ck-ribbon { position: absolute; inset: 17px 0 auto; height: 14px; box-shadow: inset 0 0 0 1px var(--av-swatch-edge); }
@@ -421,17 +413,16 @@
     padding: 8px max(var(--av-edge), env(safe-area-inset-right)) calc(9px + env(safe-area-inset-bottom)) max(var(--av-edge), env(safe-area-inset-left));
   }
   .ck-chip {
-    position: relative; display: flex; flex: 1 1 0; flex-direction: column; align-items: stretch; gap: 3px; min-width: 0; height: 28px; padding: 0;
+    position: relative; display: flex; flex: 1; flex-direction: column; align-items: stretch; gap: 3px; min-width: 0; height: 28px; padding: 0;
     border: 0; background: none; color: var(--av-text-muted); font: inherit; font-weight: 650; cursor: pointer;
   }
   .sh-wind-rung > span, .ck-chip, .ck-day-name, .ck-hour { font-size: min(var(--av-type-1), var(--tick-height)); }
   /* Each day's target starts at the week bar's top edge, never in the tape above; a press anywhere on the bar takes the day by x. */
   .ck-chip::before { content: ""; position: absolute; inset: -8px -2px; }
   .ck-lane { position: relative; height: 6px; border-radius: 3px; background-color: var(--av-surface-track); }
-  .ck-chip[data-outlook] .ck-lane { background-color: transparent; box-shadow: inset 0 0 0 1px var(--av-border-subtle); }
+  .ck-chip[data-outlook] .ck-lane { background: none; box-shadow: inset 0 0 0 1px var(--av-border-subtle); }
   /* The seam to the global model: its name, no lane. */
-  .ck-chip[data-link] { flex: 0 0 auto; justify-content: flex-end; align-items: center; min-width: 40px; padding: 0 2px; color: var(--av-link); white-space: nowrap; }
-  .ck-chip[data-link] .ck-lane { display: none; }
+  .ck-chip[data-link] { flex: none; justify-content: flex-end; align-items: center; min-width: 40px; padding: 0 2px; color: var(--av-link); white-space: nowrap; }
   .ck-chip[data-selected] { color: var(--av-text); font-weight: 800; }
   .ck-chip[data-charted] .ck-chip-name { text-decoration: underline; text-underline-offset: 2px; }
   .ck-chip-mark { position: absolute; right: 2px; bottom: 0; }
@@ -449,8 +440,7 @@
     .sh-place { order: -1; animation-name: sh-fade; }
     .sh-bottom[data-place="glance"] .sh-place { padding: 0; background: none; box-shadow: none; animation: none; pointer-events: none; }
     .sh-bottom[data-place="glance"] .sh-place > :not([data-collapsed]) { pointer-events: auto; }
-    .sh-bottom[data-place="glance"] .sh-grip { display: none; }
-    .sh-stack:has(.sh-place[data-full]) .sh-dock { display: none; }
+    .sh-bottom[data-place="glance"] .sh-grip, .sh-stack:has(.sh-place[data-full]) .sh-dock { display: none; }
     .app:not([data-glide]):where(:has(.site-search-panel, > .sh-sheet[data-rail], .sh-place[data-full])) .toasts { top: calc(max(12px, env(safe-area-inset-top)) + 58px); left: calc(max(var(--av-edge), env(safe-area-inset-left)) + 52px); transform: none; align-items: flex-start; width: min(420px, 100% - 476px - var(--rail-inset)); }
     .point-card { --card-reserve: 248px; }
     .sh-bottom[data-place]:not(:has(.sh-place[data-full])) .sh-clock { border-radius: 24px 24px 0 0; box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); }

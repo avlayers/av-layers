@@ -22,7 +22,7 @@ const rowOf = (build: PinnedBuild, more: Partial<CatalogModelEntry> = {}): Catal
 };
 /** The entry of a model that the server could not read. */
 const unreadRow = ({ manifest: { model } }: PinnedBuild): CatalogModelEntry => ({
-  ...{ model, available: false, error: 'publication-unavailable', bounds: [-180, -90, 180, 90] },
+  ...{ model, available: false, error: 'storage-unavailable', bounds: [-180, -90, 180, 90] },
   nominalDxMeters: SPACING[model]!
 });
 const buildAt = (model: string, hours = 0, id = `${model}-${100 + hours}`): PinnedBuild =>
@@ -312,6 +312,50 @@ describe('over time', () => {
       ['gfs-100', false]
     ]);
   });
+  it('forwards the lifecycle AbortSignal to catalog/latest and aborts mid-renewal without mutating state', async () => {
+    const controller = new AbortController();
+    const builds = [buildAt('gfs')];
+    let rows = builds.map(build => rowOf(build));
+    const receivedSignals: (AbortSignal | undefined)[] = [];
+    const api = {
+      catalog: vi.fn(async (opts?: { signal?: AbortSignal }) => {
+        receivedSignals.push(opts?.signal);
+        return rows;
+      }),
+      latest: vi.fn(async (_model: string, opts?: { signal?: AbortSignal }) => {
+        receivedSignals.push(opts?.signal);
+        return new Promise<PinnedBuild>((resolve, reject) => {
+          if (!opts?.signal) {
+            resolve(builds[0]!);
+            return;
+          }
+          if (opts.signal === controller.signal) {
+            opts.signal.addEventListener('abort', () => reject(opts.signal!.reason as Error), { once: true });
+            return;
+          }
+          resolve(builds[0]!);
+        });
+      }),
+      isWithdrawn: () => false,
+      sample: vi.fn()
+    };
+    const requests = new RequestCache();
+    const storage = { setStored: vi.fn(), isListStored: () => false };
+    const runs = createRuns(api as unknown as ApiClient, requests, () => NOW, storage, controller.signal);
+    await until(() => expect(valueOf(runs.chain(PLACE, { model: null }))?.[0]?.build.manifest.buildId).toBe('gfs-100'));
+
+    rows = [rowOf(buildAt('gfs', 6))];
+    receivedSignals.length = 0;
+    const renewing = runs.renew();
+    await until(() => expect(receivedSignals).toHaveLength(2));
+    expect(receivedSignals).toEqual([controller.signal, controller.signal]);
+
+    const reason = new Error('disposed');
+    controller.abort(reason);
+    await expect(renewing).rejects.toBe(reason);
+    /* Must NOT mark the run as behind on abort */
+    expect(valueOf(runs.chain(PLACE, { model: null }))![0]!.isBehind).toBe(false);
+  });
 });
 
 describe('comparison of runs', () => {
@@ -334,10 +378,10 @@ describe('comparison of runs', () => {
   });
 });
 
-it('a run has the name and the grid of its model, also of one that the app does not know', () => {
+it('a run has the name, build identity and grid of its model, also of one that the app does not know', () => {
   const run = (model: string) => runFrom(buildOf({ model, id: 'a', cycle: CYCLE, hours: [] }), () => NOW);
-  expect(run('av-wrf')).toMatchObject({ name: 'WRF Caucasus', gridKm: 3, cycle: CYCLE, end: CYCLE });
-  expect(run('new-1')).toMatchObject({ name: 'NEW-1', gridKm: 28 });
+  expect(run('av-wrf')).toMatchObject({ name: 'WRF Caucasus', gridKm: 3, cycle: CYCLE, end: CYCLE, buildId: 'a' });
+  expect(run('new-1')).toMatchObject({ name: 'NEW-1', gridKm: 28, buildId: 'a' });
 });
 describe('the runs for a moment', () => {
   const clock = clockAt('UTC', CYCLE);

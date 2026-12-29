@@ -31,5 +31,6 @@ export const waitingFeed = (): Feed => ({
   winds: wait,
   lines: wait,
   airspace: wait,
+  layerLack: wait,
   areas: wait
 });

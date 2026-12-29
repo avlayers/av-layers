@@ -1,5 +1,5 @@
-import { afterEach, expect, it, vi } from 'vitest';
-import { loadVersions } from './index.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { formatGlidePolar, GLIDE_DEFAULT_POLAR, isDefaultGlidePolar, loadVersions, parseGlidePolar } from './index.ts';
 
 const answer = (reply: () => Promise<Response>) => vi.stubGlobal('fetch', vi.fn(reply));
 afterEach(() => vi.unstubAllGlobals());
@@ -22,4 +22,51 @@ it('is empty offline and where a page is served in its place', async () => {
     answer(reply);
     expect(await loadVersions()).toEqual([]);
   }
+});
+
+describe('glidePolar contract', () => {
+  it('round-trips full v2 ranges at two-decimal precision', () => {
+    for (const [wire, tuple] of [
+      ['8,36.64,2500,0.25,100', [8, 36.64, 2500, 0.25, 100]],
+      ['4,20,0,0,0', [4, 20, 0, 0, 0]],
+      ['20,80,3000,5,1000', [20, 80, 3000, 5, 1000]],
+      ['12.25,41.75,1500.5,1.35,304.8', [12.25, 41.75, 1500.5, 1.35, 304.8]]
+    ] as const) {
+      expect(parseGlidePolar(wire)).toEqual(tuple);
+      expect(formatGlidePolar(tuple)).toBe(wire);
+    }
+  });
+
+  it('clamps finite out-of-range inputs and normalizes negative zero', () => {
+    expect(parseGlidePolar('99,500,99999,9,9999')).toEqual([20, 80, 3000, 5, 1000]);
+    expect(parseGlidePolar('-1,5,-10,-2,-50')).toEqual([4, 20, 0, 0, 0]);
+    expect(parseGlidePolar('8,36,-0,-0,-0')).toEqual([8, 36, 0, 0, 0]);
+    expect(Object.is(parseGlidePolar('8,36,-0,-0,-0')![2], 0)).toBe(true);
+    expect(formatGlidePolar([99, 500, 99999, 9, 9999])).toBe('20,80,3000,5,1000');
+  });
+
+  it('returns null for missing, wrong-arity, blank, or non-finite tuples', () => {
+    for (const bad of [
+      null,
+      undefined,
+      '',
+      '8,36,10,0',
+      '8,36,10,0,0,1',
+      '8,,10,0,0',
+      '8, ,10,0,0',
+      '8,NaN,10,0,0',
+      '8,Infinity,10,0,0',
+      '8,-Infinity,10,0,0',
+      '8,abc,10,0,0'
+    ]) {
+      expect(parseGlidePolar(bad), String(bad)).toBeNull();
+    }
+  });
+
+  it('recognizes the omitted default polar at wire precision', () => {
+    expect(isDefaultGlidePolar(GLIDE_DEFAULT_POLAR)).toBe(true);
+    expect(isDefaultGlidePolar([8, 36.004, 10, 0, 0])).toBe(true);
+    expect(isDefaultGlidePolar([8, 36.01, 10, 0, 0])).toBe(false);
+    expect(isDefaultGlidePolar([8, 36, 2500, 0, 0])).toBe(false);
+  });
 });

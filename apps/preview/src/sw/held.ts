@@ -1,4 +1,4 @@
-import { latestManifestPath } from '@av/contracts/paths';
+import { latestManifestPath, legacyRoutePackUrls } from '@av/contracts/paths';
 import { expireDecisions, latestPointer, mergeDecision, rollbackDecisions, type Decisions, type Rollback } from '@av/client/rollback';
 import { retryDelayMs } from '@av/client/retry';
 import { packTileUnder } from '../features/map/dem';
@@ -298,9 +298,8 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
             const manifest = await heldLatest(build, `${url.origin}${latestManifestPath(build.model)}`, cache);
             if (manifest) return manifest;
           }
-          if (url.pathname.endsWith('/route-pack') && url.searchParams.get('version') === '2') {
-            const legacy = new URL(url); legacy.searchParams.delete('version');
-            const stored = await matchPack(cache, legacy.href);
+          for (const legacy of legacyRoutePackUrls(url)) {
+            const stored = await matchPack(cache, legacy);
             if (stored) return network(request, async () => markDevice(stored), 'legacy');
           }
         }

@@ -4,12 +4,14 @@ import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MODEL_IDS } from '@av/contracts/models';
 import { routeWeatherKey, routeWeatherLayout, routeWeatherPrefix } from '@av/contracts/route-weather';
+import { seriesPrefix } from '@av/contracts/wind-series';
 import { xcFileKey } from '@av/contracts/xc-file';
 import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
 import { MemoryStorage } from '~tests/memory-storage.js';
 import type * as BuildReader from '../apps/archive/src/build-reader.js';
 import { readBuildManifest } from '../apps/archive/src/build-reader.js';
 import { buildXcFile, readXcLattice } from '../apps/archive/src/xc-file.js';
+import { writeWindSeries } from '../apps/batch/src/wind-series.js';
 import { writeXcFile } from './xc-file.js';
 
 const reach = { bytes: Uint8Array.of(7, 8, 9), tiles: 2, detailTiles: 1, frames: 24, largestTile: 3 };
@@ -57,8 +59,8 @@ it('writes each retained build once and removes expired XC files', async () => {
   store.set(xcFileKey('gfs', gone), Uint8Array.of(0));
   store.set(other, Uint8Array.of(0));
 
-  expect(await writeXcFile(store, 'gfs')).toMatchObject({ status: 'written', buildId: latest, tiles: 2, bytes: 3, deleted: 1 });
-  expect(await writeXcFile(store, 'gfs', { buildId: older })).toMatchObject({ status: 'written', buildId: older, deleted: 0 });
+  expect(await writeXcFile(store, 'gfs', { allowNoAirspace: true })).toMatchObject({ status: 'written', buildId: latest, tiles: 2, bytes: 3, deleted: 1 });
+  expect(await writeXcFile(store, 'gfs', { buildId: older, allowNoAirspace: true })).toMatchObject({ status: 'written', buildId: older, deleted: 0 });
   expect(files(store)).toEqual([other, xcFileKey('gfs', older), xcFileKey('gfs', latest)].sort());
 
   store.set(xcFileKey('gfs', gone), Uint8Array.of(0));
@@ -73,16 +75,30 @@ it('rejects unretained builds and reports unavailable without pointer or mapData
   expect(await writeXcFile(published(false), 'gfs')).toEqual({ status: 'unavailable', buildId: latest, reason: 'no map data' });
 });
 
-it('withholds the immutable XC file if configured airspace is incomplete', async () => {
+it('requires valid airspace tiles by default and succeeds without airspace only when allowNoAirspace is true', async () => {
+  vi.stubEnv('VITE_AIRSPACE', '');
   const store = published(), airspaceDir = await mkdtemp(join(tmpdir(), 'xc-airspace-'));
   const write = () => writeXcFile(store, 'gfs', { airspaceDir });
   try {
+    // Missing airspaceDir / unset VITE_AIRSPACE rejects by default.
+    await expect(writeXcFile(store, 'gfs')).rejects.toThrow('Missing airspace directory');
+    await expect(writeXcFile(store, 'gfs', { airspaceDir: '' })).rejects.toThrow('Missing airspace directory');
+    await expect(writeXcFile(store, 'gfs', { airspaceDir: join(airspaceDir, 'missing') })).rejects.toThrow(/ENOENT|no such file/);
+    // Missing tiles.json rejects.
+    await expect(write()).rejects.toThrow('tiles.json');
+    // Listed tile missing rejects.
     await writeFile(join(airspaceDir, 'tiles.json'), '[0]');
     await expect(write()).rejects.toThrow('0.pbf');
+    // Unreadable / corrupt listed tile rejects.
     await mkdir(join(airspaceDir, '7', '0'), { recursive: true });
     await writeFile(join(airspaceDir, '7', '0', '0.pbf'), '');
     await expect(write()).rejects.toThrow('Invalid airspace tile');
     expect(files(store)).toEqual([]);
+
+    // Explicit opt-out succeeds for synthetic tests even if VITE_AIRSPACE is set in env.
+    vi.stubEnv('VITE_AIRSPACE', 'airspace-nonexistent');
+    expect(await writeXcFile(store, 'gfs', { allowNoAirspace: true })).toMatchObject({ status: 'written', buildId: latest });
+    expect(files(store)).toEqual([xcFileKey('gfs', latest)]);
   } finally {
     await rm(airspaceDir, { recursive: true, force: true });
   }
@@ -102,7 +118,7 @@ it.each(MODEL_IDS)('publishes and backfills route weather for %s without repeati
   const { store, index, part } = routeCopy(model);
   const stale = routeWeatherKey(routeWeatherPrefix(model, gone), 0);
   store.set(stale, Uint8Array.of(1));
-  expect(await writeXcFile(store, model)).toMatchObject({ status: 'written', routeWeather: { objects: 2 }, deleted: 1 });
+  expect(await writeXcFile(store, model, { allowNoAirspace: true })).toMatchObject({ status: 'written', routeWeather: { objects: 2 }, deleted: 1 });
   expect(store.bytes(stale)).toBeUndefined();
   await store.delete([index, part]);
   expect(await writeXcFile(store, model)).toMatchObject({ status: 'present', routeWeather: { objects: 2 } });
@@ -118,7 +134,7 @@ it('reports unsupported inputs and leaves reach available for a later backfill',
     await args[5]!(0, undefined);
     return reach;
   });
-  expect(await writeXcFile(store, 'icon-ch1')).toMatchObject({ status: 'written', routeWeather: 'unsupported inputs' });
+  expect(await writeXcFile(store, 'icon-ch1', { allowNoAirspace: true })).toMatchObject({ status: 'written', routeWeather: 'unsupported inputs' });
   expect(store.bytes(index)).toBeUndefined();
   expect(await writeXcFile(store, 'icon-ch1')).toMatchObject({ status: 'present', routeWeather: { objects: 2 } });
 });
@@ -132,7 +148,7 @@ it.each(['head', 'mkdtemp', 'append', 'read'])('publishes reach despite a route 
     await args[5]!(0, undefined, error);
     return reach;
   });
-  await expect(writeXcFile(store, 'gfs')).rejects.toBe(error);
+  await expect(writeXcFile(store, 'gfs', { allowNoAirspace: true })).rejects.toBe(error);
   expect(files(store)).toEqual([xcFileKey('gfs', latest)]);
   expect(store.bytes(part)).toBeUndefined();
   expect(store.bytes(index)).toBeUndefined();
@@ -147,7 +163,7 @@ it.each(['head', 'mkdtemp', 'append', 'read'])('publishes reach despite a route 
 it('resumes an interrupted route copy without solving reach twice, then skips both and prunes the directory first', async () => {
   const { store, index, part } = routeCopy();
   store.failKey = index;
-  await expect(writeXcFile(store, 'gfs')).rejects.toThrow('injected failure');
+  await expect(writeXcFile(store, 'gfs', { allowNoAirspace: true })).rejects.toThrow('injected failure');
   expect(store.bytes(part)).toBeDefined();
   expect(store.bytes(index)).toBeUndefined();
   expect(store.bytes(xcFileKey('gfs', latest))).toBeDefined();
@@ -169,4 +185,229 @@ it('resumes an interrupted route copy without solving reach twice, then skips bo
   expect(readBuildManifest).toHaveBeenCalledTimes(2);
   store.set(index, store.bytes(index)!);
   await expect(writeXcFile(store, 'gfs')).rejects.toThrow('index digest');
+});
+
+const [Z, A, B, C, D] = [
+  '20261130T180000Z-00000000-0000-4000-8000-000000000000',
+  '20261201T000000Z-aaaaaaaa-aaaa-4000-8000-000000000001',
+  '20261201T060000Z-bbbbbbbb-bbbb-4000-8000-000000000002',
+  '20261201T120000Z-cccccccc-cccc-4000-8000-000000000003',
+  '20261201T180000Z-dddddddd-dddd-4000-8000-000000000004'
+] as const;
+const ALL_IDS = [Z, A, B, C, D] as const;
+const ROUTE_INDEX_META = { metadata: { sha256: 'b'.repeat(64) } };
+
+function setTestPointer(store: MemoryStorage, latestBuildId: string, retained: readonly string[], model = 'gfs') {
+  store.set(`catalog/${model}/latest.json`, new TextEncoder().encode(JSON.stringify({
+    version: 1, model, latestBuildId, retained: retained.map(id => row(id, true, model))
+  })));
+}
+
+function seedIndexedCopies(store: MemoryStorage, ids: readonly string[] = ALL_IDS) {
+  for (const id of ids) {
+    const sPrefix = seriesPrefix('gfs', id), rPrefix = routeWeatherPrefix('gfs', id);
+    store.set(`${sPrefix}/index.json`, Uint8Array.of(1));
+    store.set(`${sPrefix}/fine/0/0-0.bin`, Uint8Array.of(2));
+    store.set(routeWeatherKey(rPrefix), Uint8Array.of(3), ROUTE_INDEX_META);
+    store.set(routeWeatherKey(rPrefix, 0), Uint8Array.of(4));
+  }
+  // Unrelated prefixes that neither writer may modify.
+  store.set(`${seriesPrefix('icon-eu', Z)}/index.json`, Uint8Array.of(5));
+  store.set(routeWeatherKey(routeWeatherPrefix('icon-eu', Z)), Uint8Array.of(6), ROUTE_INDEX_META);
+  store.set(`builds/gfs/${Z}/manifest.json`, Uint8Array.of(7));
+}
+
+function survivors(store: MemoryStorage, root: string, indexFile: string, partFile: string) {
+  const present = ALL_IDS.filter(id => store.bytes(`${root}${id}/${indexFile}`) !== undefined);
+  for (const id of ALL_IDS) {
+    const kept = present.includes(id);
+    expect(store.bytes(`${root}${id}/${partFile}`) !== undefined).toBe(kept);
+  }
+  return present;
+}
+
+it.each([
+  { label: 'A copied with B/BA -> D/DCBA', requested: A, before: [B, [B, A]], after: [D, [D, C, B, A]], expected: [A, B, C, D] },
+  { label: 'A copied with B/DCBA -> D/DCBA', requested: A, before: [B, [D, C, B, A]], after: [D, [D, C, B, A]], expected: [A, B, C, D] },
+  { label: 'A copied with B/CBA -> C/CBA', requested: A, before: [B, [C, B, A]], after: [C, [C, B, A]], expected: [A, B, C] },
+  { label: 'A copied with D/DCBA stable', requested: A, before: [D, [D, C, B, A]], after: [D, [D, C, B, A]], expected: [A, D] },
+  { label: 'A copied with B/DCBA -> B/CBA', requested: A, before: [B, [D, C, B, A]], after: [B, [C, B, A]], expected: [A, B, C] },
+  { label: 'B copied with B/BA -> C/CBA', requested: B, before: [B, [B, A]], after: [C, [C, B, A]], expected: [A, B, C] }
+] as const)('writeWindSeries and writeXcFile share identical survivors: $label', async ({ requested, before, after, expected }) => {
+  vi.stubEnv('VITE_AIRSPACE', '');
+
+  // Run writeWindSeries with headOverride switching the pointer on the requested index.
+  const seriesStore = new MemoryStorage();
+  seedIndexedCopies(seriesStore);
+  setTestPointer(seriesStore, before[0], before[1]);
+  const seriesBatches: string[][] = [];
+  const seriesBaseDelete = seriesStore.delete.bind(seriesStore);
+  seriesStore.delete = async keys => { seriesBatches.push([...keys]); await seriesBaseDelete(keys); };
+  const seriesIndexKey = `${seriesPrefix('gfs', requested)}/index.json`;
+  let seriesSwitched = false;
+  seriesStore.headOverride = (key, result) => {
+    if (key === seriesIndexKey && !seriesSwitched) {
+      seriesSwitched = true;
+      setTestPointer(seriesStore, after[0], after[1]);
+    }
+    return result;
+  };
+  const seriesOutcome = await writeWindSeries(seriesStore, 'gfs', { buildId: requested });
+  expect(seriesOutcome).toMatchObject({ status: 'present', buildId: requested });
+  expect(seriesSwitched).toBe(true);
+  const seriesSurviving = survivors(seriesStore, seriesPrefix('gfs', ''), 'index.json', 'fine/0/0-0.bin');
+
+  // Run writeXcFile with headOverride switching the pointer on the requested index.
+  const routeStore = new MemoryStorage();
+  seedIndexedCopies(routeStore);
+  routeStore.set(xcFileKey('gfs', requested), Uint8Array.of(9));
+  setTestPointer(routeStore, before[0], before[1]);
+  const routeBatches: string[][] = [];
+  const routeBaseDelete = routeStore.delete.bind(routeStore);
+  routeStore.delete = async keys => { routeBatches.push([...keys]); await routeBaseDelete(keys); };
+  const routeIndexKey = routeWeatherKey(routeWeatherPrefix('gfs', requested));
+  let routeSwitched = false;
+  routeStore.headOverride = (key, result) => {
+    if (key === routeIndexKey && !routeSwitched) {
+      routeSwitched = true;
+      setTestPointer(routeStore, after[0], after[1]);
+    }
+    return result;
+  };
+  const routeOutcome = await writeXcFile(routeStore, 'gfs', { buildId: requested });
+  expect(routeOutcome).toMatchObject({ status: 'present', buildId: requested });
+  expect(routeSwitched).toBe(true);
+  const routeSurviving = survivors(routeStore, routeWeatherPrefix('gfs', ''), 'index.bin', '0.bin');
+
+  expect(seriesSurviving).toEqual([...expected]);
+  expect(routeSurviving).toEqual([...expected]);
+  expect(routeSurviving).toEqual(seriesSurviving);
+
+  // Both writers delete top-level indexes before payload parts.
+  const keptSet = new Set<string>(expected);
+  const retired = ALL_IDS.filter(id => !keptSet.has(id));
+  expect(seriesBatches).toEqual([
+    expect.arrayContaining(retired.map(id => `${seriesPrefix('gfs', id)}/index.json`)),
+    expect.arrayContaining(retired.map(id => `${seriesPrefix('gfs', id)}/fine/0/0-0.bin`))
+  ]);
+  expect(routeBatches).toEqual([
+    expect.arrayContaining(retired.map(id => routeWeatherKey(routeWeatherPrefix('gfs', id)))),
+    expect.arrayContaining(retired.map(id => routeWeatherKey(routeWeatherPrefix('gfs', id), 0)))
+  ]);
+
+  // Unrelated prefixes (other models, builds, and the other copy format) stay intact.
+  for (const store of [seriesStore, routeStore]) {
+    expect(store.bytes(`${seriesPrefix('icon-eu', Z)}/index.json`)).toBeDefined();
+    expect(store.bytes(routeWeatherKey(routeWeatherPrefix('icon-eu', Z)))).toBeDefined();
+    expect(store.bytes(`builds/gfs/${Z}/manifest.json`)).toBeDefined();
+  }
+  expect(seriesStore.bytes(routeWeatherKey(routeWeatherPrefix('gfs', Z)))).toBeDefined();
+  expect(routeStore.bytes(`${seriesPrefix('gfs', Z)}/index.json`)).toBeDefined();
+});
+
+it('deletes nothing in writeWindSeries or writeXcFile when the pointer disappears between reads', async () => {
+  vi.stubEnv('VITE_AIRSPACE', '');
+
+  const seriesStore = new MemoryStorage();
+  seedIndexedCopies(seriesStore);
+  setTestPointer(seriesStore, B, [B, A]);
+  seriesStore.headOverride = (key, result) => {
+    if (key === `${seriesPrefix('gfs', A)}/index.json`) seriesStore.objects.delete('catalog/gfs/latest.json');
+    return result;
+  };
+  expect(await writeWindSeries(seriesStore, 'gfs', { buildId: A })).toMatchObject({ status: 'present', buildId: A, deleted: 0 });
+  expect(survivors(seriesStore, seriesPrefix('gfs', ''), 'index.json', 'fine/0/0-0.bin')).toEqual([...ALL_IDS]);
+
+  const routeStore = new MemoryStorage();
+  seedIndexedCopies(routeStore);
+  routeStore.set(xcFileKey('gfs', A), Uint8Array.of(9));
+  routeStore.set(xcFileKey('gfs', Z), Uint8Array.of(8));
+  setTestPointer(routeStore, B, [B, A]);
+  routeStore.headOverride = (key, result) => {
+    if (key === routeWeatherKey(routeWeatherPrefix('gfs', A))) routeStore.objects.delete('catalog/gfs/latest.json');
+    return result;
+  };
+  expect(await writeXcFile(routeStore, 'gfs', { buildId: A })).toMatchObject({ status: 'present', buildId: A, deleted: 0 });
+  expect(survivors(routeStore, routeWeatherPrefix('gfs', ''), 'index.bin', '0.bin')).toEqual([...ALL_IDS]);
+  expect(routeStore.bytes(xcFileKey('gfs', Z))).toBeDefined();
+});
+
+it('writeXcFile matches shared retention on newly written backfill, rollback, nested index.bin, failed index delete, and abort retry', async () => {
+  vi.stubEnv('VITE_AIRSPACE', '');
+  const mockManifest = (buildId: string) => {
+    const manifest = fixtureManifestV5({ model: 'gfs', buildId, mapData });
+    Object.assign(manifest.surfaces.find(s => s.kind === 'native')!.grid, { width: 8, height: 8 });
+    vi.mocked(readBuildManifest).mockResolvedValueOnce({ manifest, sha256: 'c'.repeat(64) });
+  };
+
+  // Newly written backfill of A with nested index.bin ignored and pointer moving B/DCBA -> D/DCBA.
+  const backfill = new MemoryStorage();
+  seedIndexedCopies(backfill, [Z, B, C, D]);
+  backfill.set(xcFileKey('gfs', A), Uint8Array.of(9));
+  // Nested index-like file under A must not prevent writing top-level A/index.bin.
+  backfill.set(`${routeWeatherPrefix('gfs', A)}/nested/index.bin`, Uint8Array.of(1), ROUTE_INDEX_META);
+  // Nested index-like file under Z must be deleted with parts (phase 2), not top-level indexes (phase 1).
+  backfill.set(`${routeWeatherPrefix('gfs', Z)}/nested/index.bin`, Uint8Array.of(2));
+  setTestPointer(backfill, B, [D, C, B, A]);
+  mockManifest(A);
+  let moved = false;
+  backfill.afterPut = key => {
+    if (moved || key !== routeWeatherKey(routeWeatherPrefix('gfs', A))) return;
+    moved = true;
+    setTestPointer(backfill, D, [D, C, B, A]);
+  };
+  const backfillBatches: string[][] = [];
+  const baseBackfillDelete = backfill.delete.bind(backfill);
+  backfill.delete = async keys => { backfillBatches.push([...keys]); await baseBackfillDelete(keys); };
+  expect(await writeXcFile(backfill, 'gfs', { buildId: A })).toMatchObject({ status: 'present', buildId: A, routeWeather: { objects: 2 }, deleted: 3 });
+  expect(survivors(backfill, routeWeatherPrefix('gfs', ''), 'index.bin', '0.bin')).toEqual([A, B, C, D]);
+  expect(backfillBatches).toEqual([
+    [routeWeatherKey(routeWeatherPrefix('gfs', Z))],
+    expect.arrayContaining([routeWeatherKey(routeWeatherPrefix('gfs', Z), 0), `${routeWeatherPrefix('gfs', Z)}/nested/index.bin`])
+  ]);
+  expect(backfillBatches[1]).toHaveLength(2);
+
+  // Concurrent rollback C/CBA -> A/CBA protects A, B, C and retires D and Z; failed index delete keeps payloads intact.
+  const rollback = new MemoryStorage();
+  seedIndexedCopies(rollback);
+  rollback.set(xcFileKey('gfs', C), Uint8Array.of(9));
+  setTestPointer(rollback, C, [C, B, A]);
+  rollback.headOverride = (key, result) => {
+    if (key === routeWeatherKey(routeWeatherPrefix('gfs', C))) setTestPointer(rollback, A, [C, B, A]);
+    return result;
+  };
+  const failedBatches: string[][] = [];
+  const baseRollbackDelete = rollback.delete.bind(rollback);
+  rollback.delete = async keys => {
+    failedBatches.push([...keys]);
+    throw new Error('route index delete failed');
+  };
+  await expect(writeXcFile(rollback, 'gfs', { buildId: C })).rejects.toThrow('route index delete failed');
+  expect(failedBatches).toEqual([expect.arrayContaining([
+    routeWeatherKey(routeWeatherPrefix('gfs', Z)),
+    routeWeatherKey(routeWeatherPrefix('gfs', D))
+  ])]);
+  expect(rollback.bytes(routeWeatherKey(routeWeatherPrefix('gfs', Z), 0))).toBeDefined();
+  expect(rollback.bytes(routeWeatherKey(routeWeatherPrefix('gfs', D), 0))).toBeDefined();
+
+  // Interrupt between deletion phases via abort, then retry to convergence.
+  setTestPointer(rollback, C, [C, B, A]);
+  const abortController = new AbortController();
+  const retryBatches: string[][] = [];
+  rollback.delete = async keys => {
+    retryBatches.push([...keys]);
+    await baseRollbackDelete(keys);
+    if (keys.includes(routeWeatherKey(routeWeatherPrefix('gfs', Z)))) abortController.abort(new Error('interrupted route prune'));
+  };
+  await expect(writeXcFile(rollback, 'gfs', { buildId: C, signal: abortController.signal })).rejects.toThrow('interrupted route prune');
+  expect(rollback.bytes(routeWeatherKey(routeWeatherPrefix('gfs', Z)))).toBeUndefined();
+  expect(rollback.bytes(routeWeatherKey(routeWeatherPrefix('gfs', Z), 0))).toBeDefined();
+
+  // Steady-state rollback retry (latest A, retained CBA) finishes removing Z/0.bin and D/0.bin, plus B since latest is now stable A.
+  rollback.headOverride = undefined;
+  rollback.delete = async keys => { retryBatches.push([...keys]); await baseRollbackDelete(keys); };
+  setTestPointer(rollback, A, [C, B, A]);
+  rollback.set(xcFileKey('gfs', A), Uint8Array.of(9));
+  expect(await writeXcFile(rollback, 'gfs', { buildId: A })).toMatchObject({ status: 'present', buildId: A, deleted: 4 });
+  expect(survivors(rollback, routeWeatherPrefix('gfs', ''), 'index.bin', '0.bin')).toEqual([A, C]);
 });

@@ -1,12 +1,11 @@
 import { sampleStatusName, SUPPORT_OVERDEVELOPED, type LayerId } from '@av/contracts/layers';
 import { cappedPeakNetClimbMps, cloudBaseM, pilotCeiling } from '@av/contracts/units';
 import { windFromComponents, type StarFactor } from '@av/soaring';
-import { gridSpacingM, nearerContributor, prepareGridGeometry, type GridGeometry } from '@av/contracts/geometry';
-import { planSample, publishedReduction, sampleCells, type Cell } from '@av/contracts/sample-reduction';
-import { renderedFrames } from '@av/contracts/publication';
-import { routePackDays, routePackSurface, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
+import { gridSpacingM, nearerContributor, nearestSampleCell, prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
+import { publishedReduction, sampleCells, type Cell } from '@av/contracts/sample-reduction';
+import { routePackLayout, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
 import type { FrameSample, FrameSampleLayer, PinnedBuild } from './client-types.ts';
-import { assessHour, completeHourChecks, type Advisory, type Hazard } from './client-assessment.ts';
+import { assessHour, completeHourChecks, type Advisory, type CautionId, type Hazard } from './client-assessment.ts';
 
 // Kept apart from client-view.ts so the route planner's reader loads with the planner, not at startup.
 
@@ -47,6 +46,8 @@ export interface RouteSampleValues {
   readonly otherHazards?: readonly StarFactor[];
   /** Non-hazard advisories from `assessHour` (`unstable`, `storm-risk`, `wet`). */
   readonly advisories: readonly Advisory[];
+  readonly cautions?: readonly CautionId[];
+  readonly stormLevel?: 1 | 2 | 3;
   /** Sub-hazard rain or wind/gust star cap from `assessHour` (`rain`, or `gusts` / `wind-low` / `wind-aloft` at `<= 2★`), else null. */
   readonly weatherCap?: RouteWeatherCap | null;
   /** The snapshot or its trailing weather could not be fully checked. */
@@ -107,6 +108,8 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>, build: Pin
     lowCloud: hour.lowCloud,
     thermalTopM: noLift ? null : read('thermal-top-msl'), lclM: read('surface-lcl-msl'),
     windFromDeg: wind.directionDeg, windMps: wind.speedMps, hazard, advisories: hour.advisories, weatherCap,
+    ...(hour.cautions?.length ? { cautions: hour.cautions } : {}),
+    ...(first?.id === 'storm' && first.level ? { stormLevel: first.level } : {}),
     ...(hour.hazards.length > 1 ? { otherHazards: hour.hazards.slice(1).map(routeHazard) } : {}),
     ...(trailingChecksIncomplete ? { trailingChecksIncomplete: true } : {}),
     ...(hazardChecksIncomplete ? { hazardChecksIncomplete: true } : {}),
@@ -131,7 +134,11 @@ interface Neighbour { readonly pack: string; readonly index: number; readonly ro
 type RoutePackRead = { readonly neighbours: readonly Neighbour[]; readonly frame: number; readonly frameId: string; readonly nativeCell: number | null } | null;
 
 const geometries = new WeakMap<object, GridGeometry | null>();
-const dayPlans = new WeakMap<object, Map<string, { day: number; frame: number }>>();
+function gridGeometry(grid: Grid): GridGeometry | null {
+  let geometry = geometries.get(grid);
+  if (geometry === undefined) { try { geometry = prepareGridGeometry(grid); } catch { geometry = null; } geometries.set(grid, geometry); }
+  return geometry;
+}
 const offsets = new WeakMap<readonly (string | number)[], Map<string | number, number>>();
 
 function offset(items: readonly (string | number)[], item: string | number) {
@@ -146,21 +153,12 @@ function offset(items: readonly (string | number)[], item: string | number) {
 
 /** The packs `points` need and where each point reads in them; a point with a null frame or off the grid reads nothing. */
 export function routePackReads(build: PinnedBuild, points: readonly { lat: number; lon: number; frame: string | null }[]): { reads: RoutePackRead[]; packs: RoutePackKey[] } {
-  const grid = routePackSurface(build.manifest.surfaces)?.grid, packs = new Map<string, RoutePackKey>();
-  if (!grid) return { reads: points.map(() => null), packs: [] };
-  let geometry = geometries.get(grid);
-  if (geometry === undefined) { try { geometry = prepareGridGeometry(grid); } catch { geometry = null; } geometries.set(grid, geometry); }
+  const layout = routePackLayout(build.manifest), packs = new Map<string, RoutePackKey>();
+  if (!layout) return { reads: points.map(() => null), packs: [] };
+  const { grid, slots: days } = layout, geometry = gridGeometry(grid);
   const { width, height } = grid;
-  let days = dayPlans.get(build.manifest);
-  if (!days) {
-    const frames = renderedFrames(build.manifest);
-    days = new Map();
-    for (const [day, [first, count]] of routePackDays(frames, grid).entries()) {
-      for (let frame = 0; frame < count; frame++) days.set(frames[first + frame]!.id, { day, frame });
-    }
-    dayPlans.set(build.manifest, days);
-  }
   const native = build.manifest.surfaces.find(surface => surface.kind === 'native');
+  const nativeGeometry = native ? gridGeometry(native.grid) : null;
   const reads = points.map(point => {
     if (point.frame === null) return null;
     const slot = days.get(point.frame);
@@ -179,9 +177,8 @@ export function routePackReads(build: PinnedBuild, points: readonly { lat: numbe
       const columns = Math.min(ROUTE_PACK_SIDE, width - block[0] * ROUTE_PACK_SIDE);
       neighbours.push({ pack: key, index: (row % ROUTE_PACK_SIDE) * columns + (column % ROUTE_PACK_SIDE), row, column, weight: (di ? fx : 1 - fx) * (dj ? fy : 1 - fy) });
     }
-    const contributors = native ? planSample(native.grid, point.lat, point.lon)?.contributors : undefined;
-    const donor = contributors?.reduce((best, cell) => nearerContributor(cell.weight, cell.row, cell.column, best.weight, best.row, best.column) ? cell : best);
-    return { neighbours, frame, frameId: point.frame, nativeCell: donor?.index ?? null };
+    const donor = native ? nearestSampleCell(native.grid, point.lat, point.lon, nativeGeometry) : null;
+    return { neighbours, frame, frameId: point.frame, nativeCell: donor ? donor.row * native!.grid.width + donor.column : null };
   });
   return { reads, packs: [...packs.values()] };
 }
@@ -203,7 +200,7 @@ export function routePackHazardValues(build: PinnedBuild, read: RoutePackRead, p
 
 function packValues(build: PinnedBuild, read: RoutePackRead, packs: ReadonlyMap<string, RoutePack>, wanted: readonly LayerId[]): RouteSampleValues | null {
   if (!read?.neighbours.length) return null;
-  const frame = read.frame, fine = routePackSurface(build.manifest.surfaces)?.kind === 'fine';
+  const frame = read.frame, fine = routePackLayout(build.manifest)?.isNative === false;
   let nativeDonors = false, legacy = false;
   for (const neighbour of read.neighbours) {
     const pack = packs.get(neighbour.pack);
@@ -253,8 +250,9 @@ function packValues(build: PinnedBuild, read: RoutePackRead, packs: ReadonlyMap<
   const value = routeSampleValues({ layers }, build);
   // Version 1 fine packs resampled categorical donors. Preserve a warning; completeness requires native data.
   if (legacy) {
-    const { otherHazards: _, ...rest } = value;
-    return { ...rest, hazard: isHazard(value) ? 'unknown' : 'hazard-data-missing', advisories: [], weatherCap: null };
+    const { otherHazards: _, hazardChecksIncomplete: __, ...rest } = value;
+    const hazard = isHazard(value) ? 'unknown' : 'hazard-data-missing';
+    return { ...rest, hazard, ...(hazard === 'unknown' && value.hazardChecksIncomplete ? { hazardChecksIncomplete: true } : {}), advisories: [], weatherCap: null };
   }
   return value;
 }

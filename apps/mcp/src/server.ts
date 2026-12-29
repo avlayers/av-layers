@@ -1,27 +1,35 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { ApiError, isGoneRun } from '@av/client';
+import { MAX_TURNPOINTS } from '@av/client/route/model';
+import { XC_POLARS } from '@av/contracts/layers';
+import { XC_QUERY_MODES } from '@av/contracts/xc-route';
 import { MODEL_IDS } from '@av/contracts/models';
 import { MELLOW } from './hours.ts';
 import { catalogAnswer, pointForecast } from './forecast.ts';
 import { columnForecast, MAX_SPAN_HOURS } from './column.ts';
-import { AREA_PARTS, AreaBusyError, areaForecast } from './area.ts';
+import { AREA_PARTS, AreaBusyError, areaForecast, slot } from './area.ts';
 import { CompareDateError, compareForecast } from './compare.ts';
 import { findLaunches } from './find.ts';
-import { AskError, PAST_DAYS } from './history.ts';
+import { PAST_DAYS } from './history.ts';
 import { LedgerUnavailableError } from './gate.ts';
 import { pointPlaces } from './places.ts';
 import { resolveName, resolveNear } from './resolve.ts';
 import { SiteIndexUnavailable } from './site-catalogue.ts';
 import { INSTRUCTIONS } from './instructions.ts';
-import { type LaunchClient, UpstreamLimitError, UpstreamUnreachableError } from './upstream.ts';
+import { TIMESTAMP } from './plan.ts';
+import { task } from './task.ts';
+import { reach, suggest } from './xc.ts';
+import { AskError, type Options } from './runs.ts';
+import { PLANNING_UNITS, type LaunchClient, UpstreamLimitError, UpstreamUnreachableError } from './upstream.ts';
 
 /** What tool calls share: the app's origin, the clock, and the spend gate. */
 interface ToolDeps {
   readonly appOrigin: string;
   readonly now: () => number;
+  readonly airspaceTag?: string;
   /** Runs `work` with a fresh metered client when the budget allows and charges what it spent; returns the refusal text otherwise. */
-  readonly gate: <T>(work: (api: LaunchClient) => Promise<T>) => Promise<{ value: T } | { refused: string }>;
+  readonly gate: <T>(work: (api: LaunchClient) => Promise<T>, units?: number) => Promise<{ value: T } | { refused: string }>;
 }
 
 const MODEL = z.enum(['auto', ...MODEL_IDS])
@@ -120,13 +128,18 @@ function explain(error: unknown, pinnedRun: boolean): string {
 /** The MCP server for one request. Every tool is read-only, so retries and parallel calls are harmless. */
 export function createServer(deps: ToolDeps): McpServer {
   const server = new McpServer({ name: 'av-layers', title: 'AV Layers forecast', version: '1.0.0' }, { instructions: INSTRUCTIONS, capabilities: { tools: { listChanged: false } } });
-  const run = async (work: (api: LaunchClient) => Promise<object>, pinnedRun = false) => {
+  const run = async (work: (api: LaunchClient) => Promise<object>, pinnedRun = false, units?: number) => {
     try {
-      const outcome = await deps.gate(work);
+      const outcome = await deps.gate(work, units);
       return 'refused' in outcome ? failure(outcome.refused) : result(outcome.value);
     } catch (error) {
       return failure(explain(error, pinnedRun));
     }
+  };
+
+  const planning = (signal: AbortSignal, pinnedRun: boolean, work: (api: LaunchClient, options: Options) => Promise<object>, heavy = true) => {
+    const options = { appOrigin: deps.appOrigin, now: deps.now, signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]) };
+    return run(api => slot(options.signal, () => work(api, options), true), pinnedRun, heavy ? PLANNING_UNITS : undefined);
   };
 
   server.registerTool('catalog', {
@@ -145,7 +158,7 @@ export function createServer(deps: ToolDeps): McpServer {
 
   server.registerTool('resolve', {
     title: 'Launches and towns',
-    description: 'Which place: named launches and towns (by name), or the launches near a point (lat, lon, radius_km), each launch with its height (altitude_msl_m) and where the wind may blow from (wind_directions). No weather: point and find give it. Ask the pilot to choose when ambiguous, truncated or similar in spelling. Never substitute a town for a launch. Include attribution.',
+    description: 'Which place: named launches and towns (by name), or the launches near a point (lat, lon, radius_km), each launch with catalogue restriction when known, height (altitude_msl_m) and wind_directions. No weather: point and find give it. Ask the pilot to choose when ambiguous, truncated or similar in spelling. Never substitute a town for a launch. Include attribution.',
     inputSchema: strictArgs({
       name: z.string().trim().max(128).regex(/\p{L}/u, 'Give a place name').optional(),
       lat: LAT.optional(), lon: LON.optional(),
@@ -208,14 +221,14 @@ export function createServer(deps: ToolDeps): McpServer {
 
   server.registerTool('area', {
     title: 'Storms, rain and lines around a place',
-    description: 'The sky around a place on one day, from the forecast map, with no launches: storm bolts and rain by distance and direction from the place, and Convergence lines on fine grids, today and coming days only. Use for "storms near me this afternoon", "where is it raining", "any convergence lines tomorrow"; for tonight at a camp pass include_night. Not for the weather at one place (point) or choosing launches (find). Report every storm hour and every not_known or not_evaluated part; when storm_bolts is none say "no storm bolts in the model", never "no storms" or "storm-free", and never call a storm approaching.',
+    description: 'For stronger lift north or south use parts ["lift"]. The sky around a place on one day, from the forecast map, with no launches: storm bolts and rain by distance and direction from the place, and Convergence lines on fine grids, today and coming days only. Use for "storms near me this afternoon", "where is it raining", "any convergence lines tomorrow"; for tonight at a camp pass include_night. Not for the weather at one place (point) or choosing launches (find). Report every storm hour and every not_known or not_evaluated part; when storm_bolts is none say "no storm bolts in the model", never "no storms" or "storm-free", and never call a storm approaching.',
     inputSchema: strictArgs({
       lat: LAT, lon: LON,
       radius_km: z.number().min(10).max(150).optional().describe('Straight-line radius, 10-150 km; default 50'),
       date: z.iso.date().refine(date => date < '9000', 'not a forecast date').optional().describe('Local day at the place, YYYY-MM-DD; today there by default'),
       include_night: z.boolean().optional().describe('Read on to the next sunrise (storms and rain only)'),
       detail: z.enum(['summary', 'hours']).optional().describe('summary (default) or hours, which adds each hour\'s rows'),
-      parts: z.array(z.enum(AREA_PARTS)).min(1).max(3).optional().describe('Any of storms, rain, convergence; default all three. Leaving out convergence reads less'),
+      parts: z.array(z.enum(AREA_PARTS)).min(1).max(AREA_PARTS.length).optional().describe('Defaults to storms, rain and convergence. Request lift for hourly compass sectors of median thermal velocity w* in daylight. Use read_share for coverage'),
       model: MODEL.optional(), run: RUN.optional()
     }).refine(pinned, PINNED),
     outputSchema: AREA_OUT,
@@ -243,10 +256,7 @@ export function createServer(deps: ToolDeps): McpServer {
     description: 'The air above one place through a day (date) or at one hour (time): wind and free-air temperature at heights above the model\'s ground and at a launch, summit or camp elevation (launch_msl_m); inversions and, through a day, when each strong one goes; every freezing-level crossing; wind shear between two heights (give shear_agl_m). Use it for inversions, freezing level, shear, summit or launch-height wind, and an expert\'s sounding (levels with time). Not for launch wind, gusts aloft, stars or flying windows (point), icing, or a tow verdict. A day defaults to sunrise to sunset; night or evening hours: set from_local_hour and to_local_hour, at most 18 hours; overnight takes two calls. To explain a point day or hour, pass its run and model.',
     inputSchema: strictArgs({
       lat: LAT, lon: LON,
-      time: z.string().regex(/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/)
-        .refine(time => !Number.isNaN(Date.parse(`${time.slice(0, 10)}T00:00:00Z`)) && new Date(`${time.slice(0, 10)}T00:00:00Z`).toISOString().startsWith(time.slice(0, 10)), 'not a calendar date')
-        .refine(time => !/[+-]\d{2}:\d{2}$/.test(time) || !Number.isNaN(Date.parse(time)), 'not a valid offset')
-        .optional().describe('One hour: an hour\'s valid_utc from point, or local time at the place such as 2026-06-14T13:00. Give time or date'),
+      time: TIMESTAMP.optional().describe('One hour: an hour\'s valid_utc from point, or local time at the place such as 2026-06-14T13:00. Include an offset for a repeated hour. Give time or date'),
       date: DATE.optional().describe('A local day at the place, YYYY-MM-DD, for its hours from one run. Give time or date'),
       from_local_hour: HOUR.optional().describe('First local hour of the day, 0-23; default the sunrise hour'),
       to_local_hour: HOUR.optional().describe('Last local hour of the day, 0-23; default the sunset hour'),
@@ -267,5 +277,57 @@ export function createServer(deps: ToolDeps): McpServer {
     annotations: READ_ONLY
   }, (args, ctx) => run(api => columnForecast(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal }), !!args.run));
 
+  const forecast = {
+    model: MODEL.optional(), run: RUN.optional(),
+    units: strictArgs({ system: z.enum(['metric', 'imperial']).optional(), wind: z.enum(['km/h', 'mph']).optional(), climb: z.enum(['m/s', 'ft/min']).optional() }, 'units')
+      .optional().describe('Display preferences for shared links. Tool fields keep their labelled units'),
+    start: TIMESTAMP.optional().describe('Departure, ISO with offset or local at the origin. Include offset for a repeated hour')
+  };
+  const launch = { ...forecast, lat: LAT, lon: LON, date: DATE.optional(), wing: z.enum(XC_POLARS).optional().describe('Wing preset, default pg-sport') };
+  const pace = {
+    speed_kmh: z.number().min(5).max(80).optional().describe('Average XC pace including climbs, km/h'),
+    speed_basis: z.enum(['still_air', 'ground']).optional().describe('still_air applies forecast wind. ground uses the supplied ground average')
+  };
+  const paired = (p: { speed_kmh?: number; speed_basis?: string }) => (p.speed_kmh === undefined) === (p.speed_basis === undefined);
+  const output = z.looseObject({ now_utc: z.string(), kind: z.string(), not_assessed: z.array(z.string()) });
+  server.registerTool('reach', {
+    title: 'XC distance and bearing',
+    description: 'Read the XC map for one wing at start or the civil day peak for date. map.linked_map gives a differing solar-day result at app_url. With an open start and pace, check one line to its first issue. Separate map distance from checked_km. Neither gives a landing field.',
+    inputSchema: strictArgs({ ...launch, ...pace, shape: z.enum(['open', 'triangle']).optional(),
+      headings: z.enum(['map_best', 'downwind']).optional().describe('One direction at the given pace, default map_best. Downwind uses departure layer wind')
+    }).refine(pinned, PINNED).refine(a => !(a.start && a.date), 'Give start or date')
+      .refine(paired, 'Give speed_kmh and speed_basis together')
+      .refine(a => !(a.speed_kmh || a.headings) || !!(a.start && a.speed_kmh && a.shape !== 'triangle'), 'A line needs start, open shape and pace'),
+    outputSchema: output, annotations: READ_ONLY
+  }, (args, ctx) => planning(ctx.mcpReq.signal, !!args.run, (api, options) => reach(api, args, options), !!args.speed_kmh));
+
+  server.registerTool('suggest', {
+    title: 'Find XC tasks from a launch',
+    description: 'Rank task proposals on a solar date or from the earliest start. Actual departures can be later. Check launch with point and the selected app_url with route before briefing. Report controlled_airspace, wind_advisory and danger_airspace before selection.',
+    inputSchema: strictArgs({ ...launch, mode: z.enum(XC_QUERY_MODES).optional().describe('auto ranks available shapes. oar means out and return'),
+      date: DATE.optional().describe('Solar day at launch, beginning at 03:00 solar time'),
+      include_controlled: z.boolean().optional().describe('Only on explicit pilot request. Allow controlled airspace and flag every proposal to check clearance.'),
+      launch_altitude_msl_m: ALTITUDE.optional(), solver_speed_kmh: z.number().int().min(5).max(85).optional().describe('Solver input instead of a preset. Speeds below 36 map to a wing trim near 35 km/h. Use route for exact pace')
+    }).refine(pinned, PINNED).refine(a => !(a.start && a.date), 'Give start or date')
+      .refine(a => !(a.solver_speed_kmh && a.wing), 'Choose one wing or custom speed'),
+    outputSchema: output, annotations: READ_ONLY
+  }, (args, ctx) => planning(ctx.mcpReq.signal, !!args.run, (api, options) => suggest(api, args, options)));
+
+  server.registerTool('route', {
+    title: 'Check a task and its arrival times',
+    description: 'Give ordered points, start and pace, or a Windmark route URL. Read the verdict, warnings, gaps and cached previews. Rerun each requested scenario with exact pace and time. Only supported ETAs count. Use legs for wind, lift, score and links.',
+    inputSchema: strictArgs({ ...forecast, ...pace,
+      points: z.array(strictArgs({ lat: LAT, lon: LON, name: z.string().trim().min(1).max(60).optional() }, 'turnpoint')).min(2).max(MAX_TURNPOINTS).optional(),
+      url: z.string().max(4096).optional(), detail: z.enum(['summary', 'legs']).optional(),
+      land_by: TIMESTAMP.optional().describe('Deadline with offset or local to origin'),
+      pickup: z.boolean().optional().describe('Only when the pilot confirms the final point as the retrieve destination'),
+      fixed_hour: z.boolean().optional().describe('Read the whole line at start, without flight timing'),
+      wave: z.boolean().optional().describe('Add Wave transect at departure'),
+      airspace: z.boolean().optional().describe('Add horizontal crossings where published. Keep attribution')
+    }).refine(pinned, PINNED).refine(a => !!a.points !== !!a.url, 'Give points or url')
+      .refine(paired, 'Give speed_kmh and speed_basis together')
+      .refine(a => !a.fixed_hour || !(a.speed_kmh || a.pickup || a.land_by), 'Use a timed route for pace, pickup or deadline'),
+    outputSchema: output, annotations: READ_ONLY
+  }, (args, ctx) => planning(ctx.mcpReq.signal, !!(args.run || args.url), (api, options) => task(api, args, { ...options, airspaceTag: deps.airspaceTag })));
   return server;
 }

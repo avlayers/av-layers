@@ -1,4 +1,5 @@
 /** Terrain heights, from the same tiles as the shading of the map. */
+import { decodeTerrarium, TERRAIN_TILE_SIZE } from '@av/client/terrain';
 import { metresPerUnit, WORLD, type Box, type Relief } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import { mix4 } from '@av/sky/math';
@@ -10,7 +11,7 @@ import type { RequestCache } from './requests.ts';
 
 /** Heights in metres, row by row from the north; null for a broken picture. */
 export type ReadHeights = (picture: Blob) => Promise<Int16Array | null>;
-export const TILE = 512;
+export const TILE = TERRAIN_TILE_SIZE;
 const COARSEST = 2;
 const FINEST = 12;
 const MAX_TILES = 20;
@@ -42,10 +43,14 @@ export function tilesFor([x0, y0, x1, y1]: Box, cell: number): Tiles {
 function quarterOf(tile: Int16Array, right: number, down: number): Int16Array {
   const half = TILE / 2;
   const [left, top] = [right * half, down * half];
-  const rows = Array.from({ length: half }, (_, j) =>
-    tile.subarray((top + j) * TILE + left, (top + j) * TILE + left + half)
-  );
-  if (rows.every(row => row.every(height => height === 0))) return SEA;
+  let isSea = true;
+  for (let j = 0; j < half && isSea; j++)
+    for (let i = 0; i < half; i++)
+      if (tile[(top + j) * TILE + left + i]) {
+        isSea = false;
+        break;
+      }
+  if (isSea) return SEA;
   const out = new Int16Array(TILE * TILE);
   const cached = (v: number): number => Math.max(0, Math.min(TILE - 1, v));
   for (let j = 0; j < TILE; j++)
@@ -93,13 +98,16 @@ export function createGround(
   const once = createPairCache();
   const load = async (path: string, z: number, signal: AbortSignal, publish: (value: Int16Array) => void) => {
     const answer = await fetchImpl(path, { signal });
-    if (isMissedTerrain(answer)) {
-      /* coarser ones until the server answers */
-      publish(NONE);
-      throw new NoResponse('Terrain not on the phone');
+    if (!answer.ok || answer.status === 204) {
+      void answer.body?.cancel().catch(() => {});
+      if (isMissedTerrain(answer)) {
+        /* coarser ones until the server answers */
+        publish(NONE);
+        throw new NoResponse('Terrain not on the phone');
+      }
+      if (z > COARSEST && (answer.status === 404 || answer.status === 204)) return NONE;
+      throw new Error(`ground ${answer.status}`);
     }
-    if (z > COARSEST && (answer.status === 404 || answer.status === 204)) return NONE;
-    if (!answer.ok || answer.status === 204) throw new Error(`ground ${answer.status}`);
     return (await read(await answer.blob())) ?? blank('failed');
   };
   const served = (z: number, x: number, y: number): Reading<Int16Array> => {
@@ -141,43 +149,4 @@ export function createGround(
   };
 }
 
-/** Terrarium tiles: red counts 256 m, green 1 m, from −32,768 m. */
-export function heightsOf(rgba: ArrayLike<number>): Int16Array {
-  const out = new Int16Array(rgba.length / 4);
-  for (let i = 0; i < out.length; i++) {
-    const metres = rgba[i * 4]! * 256 + rgba[i * 4 + 1]! - 32_768;
-    out[i] = metres < -500 ? 0 : metres;
-  }
-  return out;
-}
-function isCorruptImage(error: unknown): boolean {
-  return (
-    error instanceof TypeError ||
-    (error instanceof DOMException &&
-      (error.name === 'InvalidStateError' || error.name === 'EncodingError' || error.name === 'DataError'))
-  );
-}
-export const readPicture: ReadHeights = async picture => {
-  if (typeof createImageBitmap !== 'function') throw new Error('No decoder');
-  let image: ImageBitmap;
-  try {
-    image = await createImageBitmap(picture, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-  } catch (error) {
-    if (isCorruptImage(error)) return null;
-    throw error;
-  }
-  try {
-    if (image.width !== TILE || image.height !== TILE) return null;
-    const canvas =
-      typeof OffscreenCanvas === 'undefined'
-        ? Object.assign(document.createElement('canvas'), { width: TILE, height: TILE })
-        : new OffscreenCanvas(TILE, TILE);
-    const paper = canvas.getContext('2d', { willReadFrequently: true }) as
-      CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
-    if (!paper) throw new Error('No canvas');
-    paper.drawImage(image, 0, 0);
-    return heightsOf(paper.getImageData(0, 0, TILE, TILE).data);
-  } finally {
-    image.close();
-  }
-};
+export const readPicture: ReadHeights = decodeTerrarium;

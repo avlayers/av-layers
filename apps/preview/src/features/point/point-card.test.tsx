@@ -399,7 +399,7 @@ it('puts Sounding and Meteogram as named icons under Windgram; a long press name
   const actions = host.querySelector('.point-actions')!;
   expect([...actions.children].map(child => child.className)).toEqual(['point-action', 'point-action-icons']);
   const icons = [...actions.querySelectorAll<HTMLButtonElement>('.point-action-icons > button')];
-  expect(icons.map(icon => [icon.dataset.pointAction, icon.getAttribute('aria-label'), icon.textContent])).toEqual([['sounding', 'Sounding (Skew-T)', ''], ['meteogram', 'Meteogram', '']]);
+  expect(icons.map(icon => [icon.dataset.pointAction, icon.getAttribute('aria-label'), icon.textContent])).toEqual([['sounding', 'Sounding (Skew-T)', ''], ['meteogram', 'Meteogram', ''], ['route', 'Start or add to route', '']]);
   const meteogram = icons[1]!;
   meteogram.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true }));
   vi.advanceTimersByTime(500);

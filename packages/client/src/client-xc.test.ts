@@ -2,15 +2,16 @@ import { deflateRawSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 import { cleanOriginName } from '@av/contracts/xc-route';
 import { encodeXcTile } from '@av/contracts/xc-file';
-import { createForecastRequestScheduler, type ForecastRequestSpec, type PinnedBuild } from './index.ts';
-import { fetchRouteEstimate, fetchXcTile, routeEstimateQuery } from './client-xc.ts';
+import { createForecastRequestScheduler, ForecastCapacityError, type ForecastRequestSpec, type PinnedBuild } from './index.ts';
+import { fetchRouteEstimate, fetchXcTile, routeEstimateQuery, validateXcTile } from './client-xc.ts';
 
 const NOW = Date.parse('2026-12-27T12:00:00.000Z');
 const mockBuild = {
   manifest: {
     model: 'gfs',
     buildId: '20261227T060000Z-00000000-0000-0000-0000-000000000001',
-    expiresAt: '2026-12-28T06:00:00.000Z'
+    expiresAt: '2026-12-28T06:00:00.000Z',
+    frames: [{ id: 'f006', validTime: '2026-12-27T12:00:00.000Z' }]
   },
   expiresAtMs: Date.parse('2026-12-28T06:00:00.000Z')
 } as unknown as PinnedBuild;
@@ -60,6 +61,27 @@ describe('@av/client/xc', () => {
     expect(res.polar).toBe('hang-glider');
   });
 
+  it('keys requests by controlled airspace and rejects mismatched echoes in either direction', async () => {
+    const origin = { lat: 45, lon: 8, groundM: 600 };
+    const request = (controlled?: 'include', echo?: 'include') => fetchRouteEstimate({
+      baseUrl: 'https://api.windmark.test', now: () => NOW,
+      fetchImpl: async url => {
+        expect(new URL(String(url)).searchParams.get('controlled')).toBe(controlled ?? null);
+        return Response.json({
+          version: 1, model: mockBuild.manifest.model, buildId: mockBuild.manifest.buildId, origin,
+          localSolarDate: '2026-12-27', trimSpeedKmh: 35, controlled: echo, routes: [],
+          summary: {
+            maxOpenKm: 0, maxFaiTriangleKm: 0, maxFlatTriangleKm: 0, maxOutAndReturnKm: 0,
+            recommendedMode: null, bestStartFrame: null, bestBearingDeg: null, unflyableReason: 'hazard'
+          }
+        });
+      }
+    }, mockBuild, { ...origin, controlled });
+    await expect(request('include', 'include')).resolves.toMatchObject({ controlled: 'include' });
+    await expect(request('include')).rejects.toThrow('route-estimate mismatch');
+    await expect(request(undefined, 'include')).rejects.toThrow('route-estimate mismatch');
+  });
+
   it('decodes verified XC overview tiles and rejects mismatched tile addresses', async () => {
     const tileBytes = deflateRawSync(encodeXcTile({
       model: mockBuild.manifest.model,
@@ -88,6 +110,40 @@ describe('@av/client/xc', () => {
       now: () => NOW,
       fetchImpl: async () => new Response(tileBytes.slice(), { status: 200 })
     }, mockBuild, { z: 5, x: 1, y: 1 })).rejects.toThrow(/address/);
+
+    // validateXcTile checks tile.frames against renderedFrames(manifest)
+    expect(() => validateXcTile({ ...tile, frames: ['f007'] }, mockBuild.manifest, { z: 0, x: 0, y: 0 })).toThrow(/address/);
+    const withOutlook = {
+      ...mockBuild.manifest,
+      frames: [
+        { id: 'f006', validTime: '2026-12-27T12:00:00.000Z', intervalStart: '2026-12-27T11:00:00.000Z', intervalEnd: '2026-12-27T12:00:00.000Z' },
+        { id: 'f009', validTime: '2026-12-27T15:00:00.000Z', intervalStart: '2026-12-27T14:00:00.000Z', intervalEnd: '2026-12-27T15:00:00.000Z' }
+      ],
+      mapFrameCount: 1
+    };
+    expect(validateXcTile(tile, withOutlook, { z: 0, x: 0, y: 0 })).toBe(tile);
+  });
+
+  it('maps 404 x-av-miss to ApiError(device-miss) and skips retries on device builds or offline', async () => {
+    const missFetch = vi.fn(async () => new Response(JSON.stringify({ title: 'unknown-resource' }), {
+      status: 404,
+      headers: { 'x-av-miss': '1' }
+    }));
+    await expect(fetchXcTile({
+      baseUrl: 'https://api.windmark.test',
+      now: () => NOW,
+      fetchImpl: missFetch
+    }, mockBuild, { z: 0, x: 0, y: 0 })).rejects.toMatchObject({ status: 404, code: 'device-miss' });
+    expect(missFetch).toHaveBeenCalledTimes(1);
+
+    const dropFetch = vi.fn(async () => { throw new TypeError('Failed to fetch'); });
+    const deviceBuild = { ...mockBuild, fromDevice: true } as PinnedBuild;
+    await expect(fetchXcTile({
+      baseUrl: 'https://api.windmark.test',
+      now: () => NOW,
+      fetchImpl: dropFetch
+    }, deviceBuild, { z: 0, x: 0, y: 0 })).rejects.toThrow('Failed to fetch');
+    expect(dropFetch).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -162,4 +218,160 @@ it.each([11_950, 12_050])('returns a 503 at %i ms without starting another cold 
   const result = fetchRouteEstimate({ baseUrl: '', fetchImpl, now: () => clock }, mockBuild, { lat: 1, lon: 2 });
   await expect(result).rejects.toMatchObject({ status: 503, code: 'resource-limit' });
   expect(fetchImpl).toHaveBeenCalledOnce();
+});
+
+it('clears the XC deadline timer on completion and on caller abort', async () => {
+  vi.useFakeTimers();
+  try {
+    const tileBytes = deflateRawSync(encodeXcTile({
+      model: mockBuild.manifest.model,
+      buildId: mockBuild.manifest.buildId,
+      z: 0, x: 0, y: 0,
+      columns: 2, rows: 2,
+      bounds: [-180, -60, 180, 70],
+      polars: ['pg-club', 'pg-sport', 'pg-comp', 'hang-glider'],
+      frames: ['f006'],
+      activeFrames: [0],
+      cellFlags: new Uint8Array([3, 3, 3, 3]),
+      frameFlags: new Uint8Array([2, 2, 2, 2]),
+      openCodes: [new Uint8Array(4), new Uint8Array(4), new Uint8Array(4), new Uint8Array(4)],
+      closedCodes: [new Uint8Array(4), new Uint8Array(4), new Uint8Array(4), new Uint8Array(4)]
+    }));
+    await fetchXcTile({
+      baseUrl: 'https://api.windmark.test',
+      now: () => NOW,
+      fetchImpl: async () => new Response(tileBytes.slice(), { status: 200 })
+    }, mockBuild, { z: 0, x: 0, y: 0 });
+    expect(vi.getTimerCount()).toBe(0);
+
+    const ctrl = new AbortController();
+    const pending = fetchXcTile({
+      baseUrl: 'https://api.windmark.test',
+      now: () => NOW,
+      fetchImpl: (_url, init) => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+      })
+    }, mockBuild, { z: 0, x: 0, y: 0, signal: ctrl.signal });
+    expect(vi.getTimerCount()).toBe(1);
+    ctrl.abort(new DOMException('Cancelled', 'AbortError'));
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('does not retry ForecastCapacityError or AbortError and preserves capacity error properties', async () => {
+  const capErr = Object.assign(new ForecastCapacityError('capacity', 'Queue full'), { retryAfterMs: 2500 });
+  const syncRequest = vi.fn(() => { throw capErr; });
+  await expect(fetchRouteEstimate({
+    baseUrl: 'https://api.windmark.test', now: () => NOW, request: syncRequest
+  }, mockBuild, { lat: 1, lon: 2 })).rejects.toBe(capErr);
+  expect(syncRequest).toHaveBeenCalledOnce();
+
+  const asyncRequest = vi.fn(() => ({
+    response: Promise.reject(capErr),
+    settled: Promise.resolve(),
+    promote: vi.fn(),
+    cancel: vi.fn()
+  }));
+  await expect(fetchRouteEstimate({
+    baseUrl: 'https://api.windmark.test', now: () => NOW, request: asyncRequest
+  }, mockBuild, { lat: 1, lon: 2 })).rejects.toMatchObject({ name: 'ForecastCapacityError', code: 'capacity', retryAfterMs: 2500 });
+  expect(asyncRequest).toHaveBeenCalledOnce();
+
+  const abortFetch = vi.fn(async () => { throw new DOMException('Evicted', 'AbortError'); });
+  await expect(fetchRouteEstimate({
+    baseUrl: 'https://api.windmark.test', now: () => NOW, fetchImpl: abortFetch
+  }, mockBuild, { lat: 1, lon: 2 })).rejects.toMatchObject({ name: 'AbortError' });
+  expect(abortFetch).toHaveBeenCalledOnce();
+});
+
+it('applies a fresh per-attempt timeout on retry after a transient 503', async () => {
+  vi.useFakeTimers();
+  try {
+    let attempt = 0;
+    const body = JSON.stringify({
+      version: 1,
+      model: mockBuild.manifest.model,
+      buildId: mockBuild.manifest.buildId,
+      origin: { lat: 45, lon: 8, groundM: 600 },
+      localSolarDate: '2026-12-27',
+      trimSpeedKmh: 39,
+      summary: {
+        maxOpenKm: 0, maxFaiTriangleKm: 0, maxFlatTriangleKm: 0, maxOutAndReturnKm: 0,
+        recommendedMode: null, bestStartFrame: null, bestBearingDeg: null, unflyableReason: 'no-lift'
+      },
+      routes: []
+    });
+    const fetchImpl = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      attempt++;
+      const delayMs = attempt === 1 ? 150 : 300;
+      await new Promise<void>((resolve, reject) => {
+        const t = setTimeout(resolve, delayMs);
+        init?.signal?.addEventListener('abort', () => { clearTimeout(t); reject(init.signal?.reason); }, { once: true });
+      });
+      return attempt === 1
+        ? new Response(null, { status: 503, headers: { 'retry-after': '0' } })
+        : new Response(body, { status: 200 });
+    });
+    const pending = fetchRouteEstimate({
+      baseUrl: 'https://api.windmark.test', fetchImpl, requestTimeoutMs: 600, now: () => NOW
+    }, mockBuild, { lat: 45, lon: 8 });
+    // Attempt 1 (150ms) + retry backoff (400ms) = 550ms < 600ms, then attempt 2 (300ms) finishes at 850ms > 600ms.
+    await vi.advanceTimersByTimeAsync(900);
+    const res = await pending;
+    expect(attempt).toBe(2);
+    expect(res.summary.unflyableReason).toBe('no-lift');
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('accepts additive unknown fields in route-estimate responses for rolling deploy compatibility', async () => {
+  const payload = {
+    version: 1,
+    model: mockBuild.manifest.model,
+    buildId: mockBuild.manifest.buildId,
+    futureTopField: 'v2-extra',
+    origin: { lat: 45, lon: 8, name: 'Launch', groundM: 600, futureOriginField: true },
+    localSolarDate: '2026-12-27',
+    polar: 'pg-sport',
+    trimSpeedKmh: 39,
+    summary: {
+      maxOpenKm: 110, maxFaiTriangleKm: 0, maxFlatTriangleKm: 0, maxOutAndReturnKm: 0,
+      recommendedMode: 'open', bestStartFrame: 'f006', bestBearingDeg: 90, unflyableReason: null,
+      futureSummaryMetric: 42
+    },
+    routes: [{
+      mode: 'open',
+      closed: false,
+      distanceKm: 110,
+      xcMultiplier: 1,
+      xcPoints: 110,
+      legShares: [1],
+      startFrame: 'f006',
+      startTime: '2026-12-27T12:00:00.000Z',
+      arrivalTime: '2026-12-27T15:00:00.000Z',
+      durationMinutes: 180,
+      averageSpeedKmh: 36,
+      cruxClearanceM: 1200,
+      meanClimbMps: 1.9,
+      robustLate30m: true,
+      domainClipped: false,
+      futureRouteBadge: 'gold',
+      turnpoints: [
+        { lat: 45, lon: 8, name: 'Launch', groundM: 600, futureTpField: 1 },
+        { lat: 46, lon: 8, groundM: 500, futureTpField: 2 }
+      ]
+    }]
+  };
+  const res = await fetchRouteEstimate({
+    baseUrl: 'https://api.windmark.test',
+    now: () => NOW,
+    fetchImpl: async () => Response.json(payload)
+  }, mockBuild, { lat: 45, lon: 8 });
+  expect(res.routes).toHaveLength(1);
+  expect(res.routes[0]!.distanceKm).toBe(110);
 });

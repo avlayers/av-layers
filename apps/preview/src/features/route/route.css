@@ -24,7 +24,7 @@
 }
 .route-verdict, .route-xc-tag { display: inline-flex; flex: none; align-items: center; gap: 4px; justify-content: center; height: 20px; min-width: 24px; padding: 0 6px; border-radius: 6px; background: var(--av-surface-subtle); font-weight: 750; }
 :is(.route-verdict, .route-sens-pill)[data-tone="hazard"] { background: var(--av-hazard-fill); color: var(--av-halo); }
-:is(.route-verdict, .route-sens-pill)[data-tone="warn"] { background: var(--av-warn); color: var(--av-ink); }
+:is(.route-verdict, .route-sens-pill)[data-tone="warn"], .route-tz[data-fallback] { background: var(--av-warn); color: var(--av-ink); }
 :is(.route-verdict, .route-sens-pill)[data-tone="weak"] { color: var(--av-text-warn); }
 /* The ground above the ceiling: the card's below-launch red, as text so a filled red pill stays a hazard. */
 :is(.route-verdict, .route-sens-pill)[data-tone="below"] { color: var(--av-text-error); }
@@ -37,8 +37,7 @@
 .route-xc-tag[data-kind="flat"] { box-shadow: inset 0 0 0 1px var(--av-border); }
 .route-xc-body { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; padding: 8px 12px; border-top: 1px solid var(--av-border-subtle); }
 .route-xc-sub { display: block; font-size: 0.6875rem; }
-.route-tz { color: var(--av-text-muted); margin-left: 4px; padding: 1px 4px; border-radius: 4px; background: var(--av-surface-subtle); font-size: 0.63rem; vertical-align: 1px; }
-.route-tz[data-fallback] { background: var(--av-warn); color: var(--av-ink); }
+.route-tz { margin-left: 4px; padding: 1px 4px; border-radius: 4px; background: var(--av-surface-subtle); font-size: 0.63rem; vertical-align: 1px; }
 .route-step { color: var(--av-text-muted); flex: none; padding: 1px 5px; border-radius: 5px; background: var(--av-surface-subtle); font-size: 0.66rem; font-weight: 650; }
 /* ↻ and the dated shift action sit right after the summary, not out with the tools. */
 .route-summary:has(+ :is(.route-retry, .route-shift)) { flex: 0 1 auto; }
@@ -63,7 +62,7 @@
   min-height: 44px; border-radius: 12px; display: flex; align-items: center; gap: 6px; padding: 0 10px;
   font-weight: 600; font-size: 0.8125rem; text-align: left; text-decoration: none;
 }
-.route-pop > .route-send { position: relative; font-weight: 750; }
+.route-pop > .route-send { font-weight: 750; }
 .route-pop > .route-send[aria-expanded="true"] { background: var(--av-surface-subtle); }
 /* A task without its turnpoint heights stays off. */
 .route-strip button:disabled { cursor: default; }
@@ -84,7 +83,7 @@
 .route-speed { display: grid; gap: 10px; padding: 4px 4px 8px; }
 .route-speed-head, .route-suggest-bar { display: flex; align-items: center; gap: 6px; }
 .route-speed-mode { display: inline-flex; flex: 1; }
-.route-speed-mode > button { color: var(--av-text-muted); position: relative; flex: 1; height: 30px; padding: 0 6px; border-radius: var(--av-radius-pill); font-size: 0.72rem; }
+.route-speed-mode > button { color: var(--av-text-muted); flex: 1; height: 30px; padding: 0 6px; border-radius: var(--av-radius-pill); font-size: 0.72rem; }
 .route-speed-head > output { min-width: 72px; font-weight: 800; font-size: 1.06rem; line-height: 1; text-align: center; }
 .route-speed-head > button { width: 36px; height: 36px; border-radius: 50%; background: var(--av-surface-hover); font-size: 1rem; }
 .route-chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 4px; }
@@ -196,7 +195,7 @@
 .route-hour-chips { gap: 2px; padding: 8px 10px 8px 4px; }
 .route-hour-chip {
   min-width: 26px; flex: none; height: 30px; border-radius: 3px;
-  position: relative; padding: 0 3px; background: var(--swatch-bg, var(--av-surface-subtle)); color: var(--av-keycap-ink);
+  padding: 0 3px; background: var(--swatch-bg, var(--av-surface-subtle)); color: var(--av-keycap-ink);
 }
 .route-hour-chip[data-condition="weak"] { background: color-mix(in srgb, var(--swatch-bg) 80%, var(--av-halo)); }
 .route-hour-chip[data-condition="hazard"] {
@@ -252,7 +251,7 @@
 .wave-empty { display: grid; place-items: center; }
 
 /* The sheet: a grip, the answer with Undo and Close, the profile, then the tools at its foot. */
-.route-grip { position: relative; display: grid; place-items: center; width: 100%; height: 16px; cursor: grab; touch-action: none; }
+.route-grip { display: grid; place-items: center; width: 100%; height: 16px; cursor: grab; touch-action: none; }
 /* The grip takes a finger from the gap above the sheet. */
 .route-grip::before { inset: -14px 0 0; }
 .route-grip > i { width: 36px; height: 4px; border-radius: 2px; background: var(--av-surface-track); }
@@ -272,7 +271,7 @@
 .route-suggest-bar { position: relative; padding: 3px 0 6px; }
 .xc-spin { animation: toast-spin 0.85s linear infinite; }
 .route-suggest-modes { flex: 1; gap: 4px; }
-.route-suggest-pill { position: relative; flex: 1 0 auto; min-height: 32px; padding: 0 7px; background: none; font-size: 0.75rem; white-space: nowrap; }
+.route-suggest-pill { flex: 1 0 auto; flex-wrap: wrap; max-width: 100%; min-height: 32px; padding: 0 7px; background: none; font-size: 0.75rem; white-space: nowrap; }
 .route-suggest-pill::before { inset: -6px 0; }
 @media (hover: hover) {
   :is(.route-tool:not([aria-pressed="true"]):not(.route-menu[open] > *), .route-close):hover:not(:disabled) { background: var(--av-surface-track); }

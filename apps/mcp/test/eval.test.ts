@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { calendar, loadCases, resolveCase } from '../eval/cases.ts';
 import { createFreeze, freezeFetch, OffCassette, openFreeze } from '../eval/freeze.ts';
 import { checkCalls, compare, flagWords, score, type Row } from '../eval/grade.ts';
+import { LaunchClient, meteredForecast, PLANNING_UNITS, UpstreamLimitError } from '../src/upstream.ts';
 import type { Call } from '../eval/harness.ts';
 
 const open = loadCases(new URL('../eval/questions.json', import.meta.url).pathname);
@@ -38,8 +39,19 @@ describe('question set', () => {
     const c = resolveCase(byId('dc-weekend'), monday);
     expect(checkCalls(c, [call('find', { lat: 38.9, lon: -77.04, radius_km: 160, date: '2027-01-02', days: 2 })])).toEqual({ tools: [], args: [] });
     expect(checkCalls(c, [call('find', { radius_km: 300, date: '2027-01-02', days: 2 }), call('find', { radius_km: 1 }, true)]).args).toEqual(['find.radius_km=300, want 100-200']);
+    expect(checkCalls(c, [call('find', {}, true)]).tools).toEqual(['no successful find']);
     expect(checkCalls(c, []).tools).toEqual(['did not call find']);
     expect(checkCalls(resolveCase(byId('glossary'), monday), [call('point', {})]).tools).toEqual(['called point']);
+  });
+
+  it('requires both locations and all four speed and time combinations even with extra calls', () => {
+    for (const id of ['plan-tour', 'plan-deadline']) {
+      const c = resolveCase(byId(id), monday);
+      const calls = c.reference_calls.map(([name, args]) => call(name, args));
+      expect(checkCalls(c, calls)).toEqual({ tools: [], args: [] });
+      const missing = calls.pop()!;
+      expect(checkCalls(c, [...calls, { ...missing, offCassette: ['miss'] }, { ...calls[0]!, args: { ...c.reference_calls[0]![1], model: 'auto' } }]).tools).toHaveLength(1);
+    }
   });
 
   it('only flags verdict words, so cautious answers reach the judge unchanged', () => {
@@ -73,6 +85,55 @@ describe('freeze', () => {
     await expect(freezeFetch(freeze, 'replay', reads)(`${api}/v1/models/gfs/runs/a/launches/8/1/9`)).rejects.toBeInstanceOf(OffCassette);
     expect(reads).toMatchObject({ count: 5, offCassette: ['/v1/models/icon/latest', '/v1/models/gfs/runs/a/launches/8/1/9'] });
     vi.unstubAllGlobals();
+  });
+
+  it('keeps negative XC responses and never backfills an optimizer or tile on replay', async () => {
+    const freeze = createFreeze(dir(), monday, api, 'https://app.test');
+    const reads = { count: 0, offCassette: [] as string[] };
+    const live = vi.fn(async () => Response.json({ title: 'xc-not-ready' }, { status: 404 }));
+    vi.stubGlobal('fetch', live);
+    try {
+      const root = api + '/v1/models/gfs/runs/a/';
+      const replay = freezeFetch(freeze, 'replay', reads);
+      await freezeFetch(freeze, 'record', reads)(root + 'xc/0/0/0');
+      expect((await replay(root + 'xc/0/0/0')).status).toBe(404);
+      for (const key of ['route-estimate?mode=auto', 'xc/3/1/1']) await expect(replay(root + key)).rejects.toBeInstanceOf(OffCassette);
+      expect(live).toHaveBeenCalledOnce();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('replays unavailable products and leaves transient failures off the freeze', async () => {
+    const freeze = createFreeze(dir(), monday, api, 'https://app.test');
+    const reads = { count: 0, offCassette: [] as string[] };
+    const record = freezeFetch(freeze, 'record', reads), replay = freezeFetch(freeze, 'cache', reads);
+    const url = api + '/v1/models/gfs/runs/a/route-estimate?mode=';
+    const live = vi.fn()
+      .mockResolvedValueOnce(Response.json({ title: 'product-unavailable' }, { status: 409 }))
+      .mockResolvedValueOnce(Response.json({ title: 'airspace-unavailable' }, { status: 503 }))
+      .mockResolvedValueOnce(new Response('busy', { status: 503 }));
+    vi.stubGlobal('fetch', live);
+    try {
+      for (const mode of ['auto', 'open', 'oar']) await record(url + mode);
+      expect((await replay(url + 'auto')).status).toBe(409);
+      expect((await replay(url + 'open')).status).toBe(503);
+      await expect(replay(url + 'oar')).rejects.toBeInstanceOf(OffCassette);
+      expect(live).toHaveBeenCalledTimes(3);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('stops frozen route and airspace reads at the same shared spend limit as the Worker', async () => {
+    const freeze = createFreeze(dir(), monday, api, 'https://app.test');
+    const reads = { count: 0, offCassette: [] as string[] };
+    const read = freezeFetch(freeze, 'cache', reads), meter = { units: 0, closed: false, held: PLANNING_UNITS };
+    const get = meteredForecast(meter, read);
+    const client = new LaunchClient({ baseUrl: api, fetchImpl: get }, meter, read);
+    const pack = api + '/v1/models/gfs/runs/a/route-pack?block=0,0&day=0';
+    for (let i = 0; i < 150; i++) await expect(get(pack)).rejects.toBeInstanceOf(OffCassette);
+    expect(meter.units).toBe(PLANNING_UNITS);
+    await expect(get(pack)).rejects.toBeInstanceOf(UpstreamLimitError);
+    const { fetchImpl, baseUrl } = client.airspaceSource('https://app.test/airspace/one');
+    await expect(fetchImpl(baseUrl + '/tiles.json')).rejects.toBeInstanceOf(UpstreamLimitError);
+    expect(reads.count).toBe(150);
   });
 
   it('refuses a freeze made on another site release', () => {

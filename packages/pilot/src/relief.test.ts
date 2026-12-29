@@ -74,11 +74,12 @@ describe('a place on the terrain', () => {
         'Fort Funston (no PG)',
         'Stonehenge (Closed)',
         'Hang gliders only',
+        'STENGT FOR ALL FLYVING',
         'Elfer',
         'Beynes (private)',
         'Closeburn'
       ].map(closed)
-    ).toEqual([true, true, true, false, false, false]);
+    ).toEqual([true, true, true, true, false, false, false]);
   });
   it('accepts any listed directions', () => {
     const listed = (...sectors: Fit[]) => spotOn(ridge, { ...place, sectors })!;

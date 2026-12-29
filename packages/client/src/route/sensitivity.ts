@@ -2,7 +2,7 @@ import { routePackHazardValues, type RouteSampleValues } from '../client-route.t
 import type { PinnedBuild } from '../client-types.ts';
 import type { RouteForecast } from './forecast.ts';
 import { flightHazards, traverseRouteHazardCells } from './hazards.ts';
-import { flightVerdict, planFlight, type FlownRoute } from './hours.ts';
+import { flightVerdict, planFlight, type FlownRoute, type WeatherFlight } from './hours.ts';
 import { etaAt, flightMs, nearestFrame, pointAlong, type RouteFrame, type SpeedMode } from './model.ts';
 import type { ParentReading } from './parent.ts';
 import { integrateRouteSync, parentHazard, warnedParentByFrame, type Verdict } from './reading.ts';
@@ -35,7 +35,7 @@ const MIN_MPS = 5 / 3.6, HOUR_MS = 3_600_000;
 export function evaluateSensitivity(
   forecast: Pick<RouteForecast, 'readIfLoaded'>,
   build: PinnedBuild,
-  profile: FlownRoute,
+  profile: FlownRoute | WeatherFlight,
   frames: readonly RouteFrame[],
   lost?: ReadonlySet<string>
 ): SensitivityScenario[] {
@@ -91,7 +91,7 @@ export function evaluateSensitivity(
 }
 
 function focusTarget(
-  profile: FlownRoute,
+  profile: FlownRoute | WeatherFlight,
   samples: readonly { readonly atM: number; readonly etaMs: number }[],
   values: readonly (RouteSampleValues | null)[],
   hazardSpans: readonly { readonly startM: number; readonly hazard: string }[],

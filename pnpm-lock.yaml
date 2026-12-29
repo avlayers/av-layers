@@ -178,6 +178,9 @@ importers:
       lru-cache:
         specifier: 11.5.3
         version: 11.5.3
+      p-limit:
+        specifier: 7.3.3
+        version: 7.3.3
       p-map:
         specifier: 7.1.2
         version: 7.1.2
@@ -278,15 +281,24 @@ importers:
       '@av/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@av/pilot':
+        specifier: workspace:*
+        version: link:../../packages/pilot
       '@av/soaring':
         specifier: workspace:*
         version: link:../../packages/soaring
       '@av/solar':
         specifier: workspace:*
         version: link:../../packages/solar
+      '@av/versions':
+        specifier: workspace:*
+        version: link:../../packages/versions
       '@modelcontextprotocol/server':
         specifier: 2.6.0
         version: 2.6.0
+      p-limit:
+        specifier: 7.3.3
+        version: 7.3.3
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -339,9 +351,6 @@ importers:
       '@luma.gl/engine':
         specifier: 9.4.2
         version: 9.4.2(@luma.gl/core@9.4.2)(@luma.gl/shadertools@9.4.2(@luma.gl/core@9.4.2))
-      '@mapbox/vector-tile':
-        specifier: 3.0.0
-        version: 3.0.0
       '@preact/signals':
         specifier: 2.11.4
         version: 2.11.4(preact@10.29.8)
@@ -351,9 +360,6 @@ importers:
       maplibre-gl:
         specifier: 6.16.0
         version: 6.16.0
-      pbf:
-        specifier: 5.1.2
-        version: 5.1.2
       preact:
         specifier: 10.29.8
         version: 10.29.8(preact-render-to-string@6.8.3)
@@ -467,12 +473,18 @@ importers:
       '@av/solar':
         specifier: workspace:*
         version: link:../solar
+      '@mapbox/vector-tile':
+        specifier: 3.0.0
+        version: 3.0.0
       '@photostructure/tz-lookup':
         specifier: 11.8.0
         version: 11.8.0
       p-retry:
         specifier: 9.0.0
         version: 9.0.0
+      pbf:
+        specifier: 5.1.2
+        version: 5.1.2
 
   packages/contracts:
     dependencies:
@@ -516,6 +528,9 @@ importers:
         specifier: 5.1.2
         version: 5.1.2
     devDependencies:
+      '@av/xc':
+        specifier: workspace:*
+        version: link:../xc
       '@maplibre/geojson-vt':
         specifier: 6.3.0
         version: 6.3.0
@@ -558,6 +573,9 @@ importers:
 
   packages/pilot:
     dependencies:
+      '@av/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@av/sky':
         specifier: workspace:*
         version: link:../sky
@@ -606,7 +624,11 @@ importers:
 
   packages/thermodynamics: {}
 
-  packages/tokens: {}
+  packages/tokens:
+    dependencies:
+      '@av/contracts':
+        specifier: workspace:*
+        version: link:../contracts
 
   packages/ui:
     dependencies:
@@ -2985,13 +3007,13 @@ packages:
     resolution: {integrity: sha512-vkcDPrRZo1QZLbn5RLGPpg/WmIQ65qoWWhcGKf/b5eplkkarX0m9z8ppCat4mlOqUsWpyNuYgO3VRyrYHSzX5g==}
     engines: {node: '>= 0.8.0'}
 
-  probe-image-size@7.5.0:
-    resolution: {integrity: sha512-ietdx4XPgmnzHRZOq1/KtcnsBkL4bRsBe+Szj5Tuq1/KPqDG42OspG1IhJb7vz6Z9pSzhp0J6UPnw6hujJTWoQ==}
-
   prettier@3.10.3:
     resolution: {integrity: sha512-BTnIlluKDaNehpeqxmLdnGWzqQymkp9A7bk0oPcKBeXaTGreVa0Kc/Wmu/T1baKNCbxvDPBVCaRP4ZGCfL16QA==}
     engines: {node: '>=14'}
     hasBin: true
+
+  probe-image-size@7.5.0:
+    resolution: {integrity: sha512-ietdx4XPgmnzHRZOq1/KtcnsBkL4bRsBe+Szj5Tuq1/KPqDG42OspG1IhJb7vz6Z9pSzhp0J6UPnw6hujJTWoQ==}
 
   protocol-buffers-schema@3.6.1:
     resolution: {integrity: sha512-VG2K63Igkiv9p76tk1lilczEK1cT+kCjKtkdhw1dQZV3k3IXJbd3o6Ho8b9zJZaHSnT2hKe4I+ObmX9w6m5SmQ==}
@@ -5569,6 +5591,8 @@ snapshots:
 
   prelude-ls@1.2.1: {}
 
+  prettier@3.10.3: {}
+
   probe-image-size@7.5.0:
     dependencies:
       lodash.merge: 4.6.2
@@ -5576,8 +5600,6 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
     optional: true
-
-  prettier@3.10.3: {}
 
   protocol-buffers-schema@3.6.1: {}
 

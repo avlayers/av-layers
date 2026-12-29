@@ -1,7 +1,5 @@
-/** Local solar day framing rolling over at 03:00 local solar time. */
-
-const SOLAR_ROLLOVER_HOUR = 3;
-const DAY_MS = 86_400_000;
+import { solarDayWindow } from '@av/contracts/xc-day';
+export { solarDayIndex } from '@av/contracts/xc-day';
 
 export interface XcFrameMeta {
   readonly id: string;
@@ -9,21 +7,9 @@ export interface XcFrameMeta {
   readonly validMs: number;
 }
 
-/** Integer local solar day index rolling over at 03:00 local solar time at `lonDeg`. */
-export function solarDayIndex(lonDeg: number, refMs: number): number {
-  return Math.floor((refMs + (lonDeg / 15 - SOLAR_ROLLOVER_HOUR) * 3_600_000) / DAY_MS);
-}
-
-/**
- * Local solar day key (`YYYY-MM-DD`) and `[startMs, endMs)` bounds rolling over at 03:00 local solar time at `lonDeg`.
- * Keeps afternoon convective hours unbroken across `03:00 UTC` on global `wrapLongitude` grids (`GFS`).
- */
-function localSolarDayWindow(lonDeg: number, refMs: number): { date: string; startMs: number; endMs: number } {
-  const offsetMs = (lonDeg / 15 - SOLAR_ROLLOVER_HOUR) * 3_600_000;
-  const dayIndex = Math.floor((refMs + offsetMs) / DAY_MS);
-  const startMs = dayIndex * DAY_MS - offsetMs;
-  const date = new Date((dayIndex + 0.5) * DAY_MS).toISOString().slice(0, 10);
-  return { date, startMs, endMs: startMs + DAY_MS };
+function localSolarDayWindow(lonDeg: number, refMs: number) {
+  const { index, startMs, endMs } = solarDayWindow(lonDeg, refMs);
+  return { date: new Date(index * 86_400_000).toISOString().slice(0, 10), startMs, endMs };
 }
 
 /**
@@ -44,6 +30,24 @@ export function selectSolarDayFrames(
   }
   const clampedRefMs = Math.min(lastMs, Math.max(firstMs, refMs));
   const win = localSolarDayWindow(lonDeg, clampedRefMs);
+  const picked = frames.filter(f => f.validMs >= win.startMs && f.validMs < win.endMs);
+  return { date: win.date, frames: picked, outOfHorizon: !picked.length };
+}
+
+/**
+ * Chronological frames falling inside the local solar date `date` (`YYYY-MM-DD`) at `lonDeg`.
+ * Returns `outOfHorizon: true` and `frames: []` when no mapped frames belong to that local solar day.
+ */
+export function selectSolarDateFrames(
+  frames: readonly XcFrameMeta[],
+  lonDeg: number,
+  date: string
+): { date: string; frames: XcFrameMeta[]; outOfHorizon: boolean } {
+  const utcMidnight = Number.isFinite(lonDeg) && /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T00:00:00.000Z`) : NaN;
+  if (!Number.isFinite(utcMidnight) || new Date(utcMidnight).toISOString().slice(0, 10) !== date) {
+    return { date, frames: [], outOfHorizon: true };
+  }
+  const win = localSolarDayWindow(lonDeg, utcMidnight + Math.round((12 - lonDeg / 15) * 3_600_000));
   const picked = frames.filter(f => f.validMs >= win.startMs && f.validMs < win.endMs);
   return { date: win.date, frames: picked, outOfHorizon: !picked.length };
 }

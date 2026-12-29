@@ -8,17 +8,14 @@ import {
   SUPPORT_MASK,
   SUPPORT_OVERDEVELOPED
 } from '@av/contracts/layers';
-import { renderedFrames } from '@av/contracts/publication';
 import {
   ROUTE_NATIVE_LAYERS,
   ROUTE_PACK_NULL,
   ROUTE_PACK_SIDE,
-  routePackDays,
-  routePackSurface,
+  routePackLayout,
   type RoutePack
 } from '@av/contracts/route-pack';
 import { distance, latLon, type LatLon, type Pos } from '@av/pilot';
-import { perObject } from '@av/sky/cache';
 import { lackOf, valueOf, worstLack, type Reading } from '../../reading.ts';
 import type { Frames } from '../air.ts';
 import { cellAt, nativeGrid, type Cell } from '../cells.ts';
@@ -33,26 +30,8 @@ const blockOf = ({ column, row }: Cell): Block => [
 ];
 const keyOf = ([column, row]: Block, day: number): string => `${column},${row}|${day}`;
 
-/** Position of a frame in the packs of its day. */
-interface Slot {
-  readonly day: number;
-  readonly frame: number;
-}
-/** The grid of the packs of a run, and the slot of each frame. */
-interface Layout {
-  readonly grid: Grid;
-  readonly isNative: boolean;
-  readonly slots: ReadonlyMap<string, Slot>;
-}
-const layoutOf = perObject((build: PinnedBuild): Layout | null => {
-  const surface = routePackSurface(build.manifest.surfaces);
-  const frames = renderedFrames(build.manifest);
-  const slots = new Map<string, Slot>();
-  if (surface)
-    for (const [day, [first, count]] of routePackDays(frames, surface.grid).entries())
-      for (let frame = 0; frame < count; frame++) slots.set(frames[first + frame]!.id, { day, frame });
-  return surface ? { grid: surface.grid, isNative: surface.kind === 'native', slots } : null;
-});
+const layoutOf = (build: PinnedBuild) => routePackLayout(build.manifest);
+type Layout = NonNullable<ReturnType<typeof layoutOf>>;
 
 /** Blocks along a line, sampled every half cell. */
 function blocksUnder(points: readonly Pos[], grid: Grid): readonly Block[] {
@@ -143,7 +122,9 @@ function readerOf(build: PinnedBuild, layout: Layout, packs: Answers): Cells['at
       const slot = layout.slots.get(id);
       const pack = slot && packs.get(keyOf(blockOf(cell), slot.day));
       const value = pack ? valueOf(pack) : null;
-      return value && frameIn(value, layout, { cell, native: index, frame: slot!.frame });
+      return value && value.buildId === build.manifest.buildId && value.frames[slot!.frame] === id
+        ? frameIn(value, layout, { cell, native: index, frame: slot!.frame })
+        : null;
     };
     const now = frameOf(moment.now.id);
     const next = moment.next.id === moment.now.id ? now : frameOf(moment.next.id);

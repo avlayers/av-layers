@@ -24,3 +24,29 @@ export function buildIdTime(id: string): number {
   if (!Number.isFinite(time) || new Date(time).toISOString() !== iso) throw new Error('Invalid build ID timestamp');
   return time;
 }
+
+/**
+ * Counts complete kept runs from listed keys under `historyPrefix(model)`, oldest first: each needs both `.bin` and
+ * `.json.gz`, a valid `buildIdTime`, and no `.withdrawn`. Pass `complete = false` for a truncated lexical listing to
+ * omit any trailing run whose `.withdrawn` marker could still appear on a later page.
+ */
+export function historyRuns(model: ModelId) {
+  const prefix = historyPrefix(model), seen = new Map<string, number>();
+  let last = '';
+  return {
+    add(key: string) {
+      if (!key.startsWith(prefix)) return;
+      if (key > last) last = key;
+      const name = key.slice(prefix.length), dot = name.indexOf('.'), i = dot > 0 ? ['.bin', '.json.gz', '.withdrawn'].indexOf(name.slice(dot)) : -1;
+      if (i >= 0) seen.set(name.slice(0, dot), (seen.get(name.slice(0, dot)) ?? 0) | 1 << i);
+    },
+    runs(complete = true): { readonly buildId: string; readonly created: string }[] {
+      const out: { buildId: string; created: string }[] = [];
+      for (const buildId of [...seen.keys()].sort()) {
+        if (seen.get(buildId) !== 3 || !complete && last < `${prefix}${buildId}.withdrawn`) continue;
+        try { out.push({ buildId, created: new Date(buildIdTime(buildId)).toISOString() }); } catch {}
+      }
+      return out;
+    }
+  };
+}

@@ -127,6 +127,23 @@ describe('slopes of a view', () => {
     expect(await settled(slopesFrom(FILES), wide)).toEqual(blank('outside'));
     expect(await settled(slopesFrom({}), BOX)).toEqual(blank('failed'));
   });
+  it('cancels discarded non-OK response bodies', async () => {
+    let cancelled = 0;
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            cancel() {
+              cancelled++;
+            }
+          }),
+          { status: 404 }
+        )
+    );
+    const slopesOver = createSlopes({ requests: new RequestCache(), base: 'https://api.test', fetchImpl });
+    await until(() => expect(slopesOver(BOX)).toEqual(blank('failed')));
+    expect(cancelled).toBe(1);
+  });
 });
 
 describe('the ridge layer', () => {
@@ -229,7 +246,8 @@ describe('the ridge layer', () => {
     const [calm, still] = [await layer({ layers: {} }), await layer({ state: 'unavailable' })];
     expect([calm.answer, calm.held, still.answer, still.held]).toEqual([
       unserved('layer'),
-      { taken: 1, back: 1 },
+      /* short-circuits before loadAir when wind-gust-10m is absent from the manifest */
+      { taken: 0, back: 0 },
       blank('failed'),
       { taken: 2, back: 2 }
     ]);

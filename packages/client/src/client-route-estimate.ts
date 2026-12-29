@@ -13,6 +13,7 @@ interface RouteEstimateRequest {
   readonly lon: number;
   readonly time?: string;
   readonly mode?: XcQueryMode;
+  readonly controlled?: RouteEstimateResponse['controlled'];
   readonly polar?: XcPolarId;
   readonly speed?: number;
   readonly name?: string;
@@ -26,13 +27,16 @@ const roundInt = (n?: number) => Number.isFinite(n) ? String(Math.round(n!)) : u
 
 /** The planner and transport key the same serialized selection, including launch overrides. */
 export function routeEstimateQuery(r: RouteEstimateRequest): string {
-  if (!Number.isFinite(r.lat) || Math.abs(r.lat) > 90 || !Number.isFinite(r.lon) || Math.abs(r.lon) > 180
+  if (
+    !(Math.abs(r.lat) <= 90 && Math.abs(r.lon) <= 180)
     || (r.mode !== undefined && !(XC_QUERY_MODES as readonly string[]).includes(r.mode))
-    || (r.polar !== undefined && !isXcPolar(r.polar))) {
+    || (r.controlled !== undefined && r.controlled !== 'include')
+    || (r.polar !== undefined && !isXcPolar(r.polar))
+  ) {
     throw new RangeError('Invalid XC query');
   }
   const p = new URLSearchParams({ lat: r.lat.toFixed(5), lon: r.lon.toFixed(5) });
-  for (const [k, v] of [['time', r.time], ['mode', r.mode], ['polar', r.polar], ['name', cleanOriginName(r.name)], ['speed', roundInt(r.speed)], ['ground', roundInt(r.ground)]] as const) {
+  for (const [k, v] of [['time', r.time], ['mode', r.mode], ['controlled', r.controlled], ['polar', r.polar], ['name', cleanOriginName(r.name)], ['speed', roundInt(r.speed)], ['ground', roundInt(r.ground)]] as const) {
     if (v) p.set(k, v);
   }
   return p.toString();
@@ -43,7 +47,7 @@ export async function fetchRouteEstimate(o: XcClientOptions, build: PinnedBuild,
   let json: unknown;
   try { json = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new InvalidApiResponseError('Invalid JSON'); }
   const parsed = routeEstimateResponseSchema.safeParse(json), m = build.manifest;
-  if (!parsed.success || parsed.data.model !== m.model || parsed.data.buildId !== m.buildId) {
+  if (!parsed.success || parsed.data.model !== m.model || parsed.data.buildId !== m.buildId || parsed.data.controlled !== r.controlled) {
     throw new InvalidApiResponseError('route-estimate mismatch');
   }
   return parsed.data;

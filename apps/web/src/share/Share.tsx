@@ -61,8 +61,12 @@ define({
   send: () => sendLink(sharedLink(), async () => (await shotNow())?.text),
   'send-link': () => act(`copy-link:${sharedLink()}`),
   async 'send-picture'() {
-    const shot = await shotNow();
-    if (shot) await sendPicture(await pngOf(shot));
-    else toast('camera', 'Image not ready yet');
+    try {
+      const shot = await shotNow();
+      if (shot) await sendPicture(await pngOf(shot));
+      else toast('camera', 'Image not ready yet');
+    } catch {
+      toast('camera', 'Image could not be saved');
+    }
   }
 });

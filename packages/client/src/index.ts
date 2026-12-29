@@ -1,5 +1,5 @@
 export * from './client-types.ts';
-export { ApiClient, ApiError, assertNotExpired, ExpiredBuildError, ForecastClient, InvalidApiResponseError, isGoneRun, type ApiClientMetric } from './client-api.ts';
+export { ApiClient, ApiError, assertNotExpired, ExpiredBuildError, ForecastClient, InvalidApiResponseError, isGoneRun, readProblem, type ApiClientMetric } from './client-api.ts';
 export { readBoundedBody } from './client-body.ts';
 export { failureKind } from './client-failure.ts';
 export * from './client-auto.ts';
@@ -7,7 +7,7 @@ export { hasNativeProfiles, pointLiftExpectation, pointSelection } from './clien
 export { PointSeriesController, type PointSeriesContext } from './point-series-controller.ts';
 export * from './client-time.ts';
 export { classifyForecastDays, dayStars, daytime, outlookDayFigure, outlookDayName, wholeStars } from './client-outlook.ts';
-export { comparableRuns, outlookShiftKit, previousRun, type OutlookShift, type OutlookShiftKit } from './client-outlook-shift.ts';
+export { comparableRuns, eligibleRun, outlookShiftKit, previousRun, readableRuns, type OutlookShift, type OutlookShiftKit } from './client-outlook-shift.ts';
 export * from './client-view.ts';
 export { assessHour, boltLevel, buildGustHazardKmh, checkedHour, STORM_WORD_FACTORS, type CautionId, type HazardId, type HourAssessment } from './client-assessment.ts';
 /** @public The parts of an `HourAssessment`, for readers that name them. */
@@ -30,3 +30,4 @@ export type { MosaicBox, SeriesWarmTarget } from './client-numeric-mosaic.ts';
 export { siteDay, comparisonInstant, expectedDaylight } from './site-day.ts';
 export { circularSpreadDeg, isFineModel, modelCore, SPLIT, type ModelCore } from './model-cores.ts';
 export { compareModelDays, forcingLineage, hourSampleAt, isCleanPeak, isPeakHazard, strongestClimb, strongestHourClimb, type ModelDayPeak, type ModelDaysRow, type ModelHourSample } from './client-compare.ts';
+export { SURFACE_VISIBILITY_BANDS_M } from '@av/soaring';

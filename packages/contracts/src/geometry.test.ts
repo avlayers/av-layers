@@ -3,7 +3,7 @@ import { NORTHERN_LAMBERT, SOUTHERN_LAMBERT } from '~tests/lambert-fixtures.js';
 import { describe, expect, it } from 'vitest';
 import fixture from './fixtures/lambert.json';
 import { gridSchema } from './grid-schema.js';
-import { boundsOverlap, boundsOverlapFraction, earthVectorToGrid, geographicToGrid, gridOutline, gridToGeographic, gridVectorToEarth, prepareGridGeometry, withinGeographicBounds, type Grid, type LambertConformalGrid, type RotatedLatLonGrid } from './geometry.js';
+import { boundsOverlap, boundsOverlapFraction, earthVectorToGrid, geographicToGrid, gridOutline, gridToGeographic, gridVectorToEarth, nearestSampleCell, prepareGridGeometry, withinGeographicBounds, type Grid, type LambertConformalGrid, type RotatedLatLonGrid } from './geometry.js';
 import { isCovered, type CoverageMask } from './index.js';
 import { getProduct } from './products.js';
 import { latlon } from '~tests/science-fixtures.js';
@@ -182,5 +182,40 @@ describe('native spherical grid geometry', () => {
     expect(wide.some(line => line.some((point, index) => index > 0 && Math.min(point.lon, line[index - 1]!.lon) < 1 && Math.max(point.lon, line[index - 1]!.lon) > 180))).toBe(false);
     expect(gridOutline(getProduct('gfs')!.grid)).toEqual([]);
     expect(gridOutline({ ...INDEXED_GRID, width: 0 })).toEqual([]);
+  });
+
+  it('selects canonical nearestSampleCell for dy > 0, unit dimensions, and projected grids', () => {
+    const northUp = latlon({ width: 3, height: 3, lon0: 10, lat0: 46, dx: 1, dy: 1, wrapLongitude: false });
+    expect([
+      nearestSampleCell(northUp, 46.5, 10),
+      nearestSampleCell(northUp, 46.51, 10),
+      nearestSampleCell(northUp, 46.5, 10.5),
+      nearestSampleCell(northUp, 45.99, 10),
+      nearestSampleCell(northUp, 48.01, 10)
+    ]).toEqual([{ column: 0, row: 0 }, { column: 0, row: 1 }, { column: 0, row: 0 }, null, null]);
+
+    const oneByOne = latlon({ width: 1, height: 1, lon0: -180, lat0: 10, dx: 360, dy: -1, wrapLongitude: true });
+    const oneCol = latlon({ width: 1, height: 2, lon0: 10, lat0: 47, dx: 1, dy: -1, wrapLongitude: false });
+    const oneRowWrap = latlon({ width: 2, height: 1, lon0: 0, lat0: 10, dx: 180, dy: -1, wrapLongitude: true });
+    expect([
+      nearestSampleCell(oneByOne, 10, 179.875),
+      nearestSampleCell(oneByOne, 11, 0),
+      nearestSampleCell(oneCol, 46.5, 10),
+      nearestSampleCell(oneCol, 46.5, 10.1),
+      nearestSampleCell(oneRowWrap, 10, 270)
+    ]).toEqual([{ column: 0, row: 0 }, null, { column: 0, row: 0 }, null, { column: 0, row: 0 }]);
+
+    const hrdps: RotatedLatLonGrid = { kind: 'rotated-latlon', width: 2540, height: 1290, earthRadiusM: 6371229,
+      lon0: -14.82122, lat0: -12.302501, dx: 0.0225, dy: 0.0225, southPoleLatDeg: -36.08852, southPoleLonDeg: -114.694858, wrapLongitude: false };
+    for (const projected of [grid, hrdps] as const) {
+      const geom = prepareGridGeometry(projected);
+      const near = geom.gridToGeographic(10.4, 5.4)!, past = geom.gridToGeographic(10.6, 5.6)!;
+      expect(nearestSampleCell(projected, near.lat, near.lon)).toEqual({ column: 10, row: 5 });
+      expect(nearestSampleCell(projected, near.lat, near.lon, geom)).toEqual({ column: 10, row: 5 });
+      expect(nearestSampleCell(projected, past.lat, past.lon, geom)).toEqual({ column: 11, row: 6 });
+      expect(nearestSampleCell(projected, near.lat, near.lon, { ...geom, geographicToGrid: () => ({ x: 10.5, y: 5.5 }) })).toEqual({ column: 10, row: 5 });
+      expect(nearestSampleCell(projected, near.lat, near.lon, null)).toBeNull();
+    }
+    expect(nearestSampleCell({ ...grid, dxM: 0 }, 40, -100)).toBeNull();
   });
 });

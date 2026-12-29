@@ -55,7 +55,10 @@ export type SlopesOver = (box: Box) => Reading<Slopes>;
 export function createSlopes({ requests, base, fetchImpl }: SlopesOptions): SlopesOver {
   const load = async (file: string, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> => {
     const answer = await fetchImpl(`${base}/v1/terrain/ridge/${RELEASE}/${file}`, { signal });
-    if (!answer.ok) throw new Error(`ridge ${answer.status}`);
+    if (!answer.ok) {
+      void answer.body?.cancel().catch(() => {});
+      throw new Error(`ridge ${answer.status}`);
+    }
     return new Uint8Array(await answer.arrayBuffer());
   };
   const index = (): Reading<TileIndex> =>
@@ -65,10 +68,10 @@ export function createSlopes({ requests, base, fetchImpl }: SlopesOptions): Slop
       max: KEPT_TILES
     });
   return box => {
-    const catalogue = index();
-    if (catalogue.state !== 'ready') return catalogue;
     const block = tilesUnder(box, WIDE, MAX_TILES);
     if (!block) return blank('outside');
+    const catalogue = index();
+    if (catalogue.state !== 'ready') return catalogue;
     const { left, top, wide } = block;
     const answers = block.tiles.map(([x, y]): Known<Reading<Tile>> => {
       const kind = catalogue.value(x, y);

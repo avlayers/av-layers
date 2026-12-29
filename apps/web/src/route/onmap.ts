@@ -1,8 +1,10 @@
 /** The route on the map: its line in the colours of its verdicts, turnpoints to drag, and drawing by hand. */
 import { valueOf } from '@av/feed';
 import { trace, type MapDrag, type Stage } from '@av/map';
-import { between, passingAt, simplified, wayReason, type Flight, type Pos } from '@av/pilot';
+import { between, passingAt, simplified, wayReason, xNear, type Flight, type Pos } from '@av/pilot';
+import { faiOverlay } from '@av/pilot/fai';
 import { drawn } from '@av/tokens';
+import { FAI_DASHES, faiPalette } from '@av/tokens/fai';
 import { iconSvg, markSvg } from '@av/ui';
 import { placeNow } from '../core/bars.ts';
 import { format } from '../core/format.ts';
@@ -10,10 +12,11 @@ import { render } from '../core/frames.ts';
 import { selectTurn } from '../core/routes.ts';
 import { isWide } from '../core/size.ts';
 import { S } from '../core/state.ts';
+import { isSurfaceDark } from '../core/view.ts';
 import { dragWing, wingMark } from '../map/ride.ts';
 import { tool, type Extra } from '../map/tools.ts';
 import { runsOf } from '../paint/runs.ts';
-import { addPlace, addPoint, fromLaunch, hasSelection, pull, remember, setStart, settle } from './commands.ts';
+import { addPlace, addPoint, fromLaunch, hasSelection, pull, remember, settle, snapped } from './commands.ts';
 import { selectedPlace, reasonAt, routeNow, wingNow } from './flight.ts';
 import { ride } from './wing.ts';
 
@@ -55,11 +58,14 @@ function draw(from: Pos): MapDrag {
     }
   );
 }
-/** Moves a turnpoint between two parts of the line. */
+/** Moves a turnpoint between two parts of the line, snapping only the moved vertex. */
 const dragBetween = (before: readonly Pos[], after: readonly Pos[]): MapDrag =>
   drag(
     to => [...before, to, ...after],
-    () => (before.length ? S.route.points : fromLaunch(S.route.points))
+    () => {
+      const moved = S.route.points[before.length];
+      return moved ? [...before, snapped(moved), ...after] : S.route.points;
+    }
   );
 
 /* ---- the line ---- */
@@ -78,12 +84,45 @@ function drawLine(
   c.lineWidth = width;
   c.setLineDash([...dash]);
   c.beginPath();
+  const dx = points.length ? xNear(points[0]![0], stage.view.x) - points[0]![0] : 0;
   trace(
     c,
-    points.map(at => stage.at(...at))
+    points.map(([x, y]) => stage.at(x + dx, y))
   );
   c.stroke();
   c.setLineDash([]);
+}
+function drawFai(stage: Stage, points: readonly Pos[]): void {
+  const [, , , rings] = faiOverlay(points);
+  if (!rings.length) return;
+  const c = stage.sheet('lines');
+  const [halo, ...p] = faiPalette(isSurfaceDark());
+  c.save();
+  c.lineCap = 'round';
+  c.lineJoin = 'round';
+  rings.forEach((ring, i) => {
+    if (!ring?.length) return;
+    const col = p[i < 3 ? i : 3]!;
+    const dx = xNear(ring[0]![0], stage.view.x) - ring[0]![0];
+    c.beginPath();
+    trace(
+      c,
+      ring.map(([x, y]) => stage.at(x + dx, y))
+    );
+    c.closePath();
+    if (i < 4) {
+      c.fillStyle = i < 3 ? `${col}${p[4]}` : p[5];
+      c.fill();
+    }
+    c.setLineDash([...FAI_DASHES[i]!]);
+    c.strokeStyle = halo;
+    c.lineWidth = i > 3 ? 3.8 : 3.6;
+    c.stroke();
+    c.strokeStyle = i < 3 ? `${col}d9` : col;
+    c.lineWidth = i > 3 ? 1.8 : 1.6;
+    c.stroke();
+  });
+  c.restore();
 }
 /** In the colours of the verdicts, dashed where checks were not possible, and grey without a flight. */
 function drawRoute(stage: Stage, points: readonly Pos[], flown: Flight | null): void {
@@ -134,12 +173,11 @@ function turnMark(i: number, flown: Flight | null, wing: Pos | null): Extra {
 }
 function turnMarks(flown: Flight | null): readonly Extra[] {
   const { points } = S.route;
-  if (!points.length && S.page === 'xc') {
-    const at: Pos = valueOf(placeNow())?.at ?? [S.map.x, S.map.y];
+  if (!points.length && S.page === 'xc')
     return [
       {
         id: 'xc-start',
-        at,
+        at: valueOf(placeNow())?.at ?? [S.map.x, S.map.y],
         kind: 'turn',
         act: null,
         on: false,
@@ -147,7 +185,6 @@ function turnMarks(flown: Flight | null): readonly Extra[] {
         name: 'Start'
       }
     ];
-  }
   const last = points.length - 1;
   const [start, end] = [points[0], points[last]];
   const isClosed = last > 0 && Math.hypot(end![0] - start![0], end![1] - start![1]) < CLOSED;
@@ -199,10 +236,10 @@ tool('route', {
     /* on a phone a page covers a part of the map, and a tap beside it only closes it; without a line the head asks for the tap */
     if (S.page && hasLine && !isWide()) S.page = null;
     else if (hasSelection()) selectTurn(null);
-    else if (!hasLine && S.page === 'xc') setStart(at);
     else {
-      if (!hasLine) S.page = null;
-      addPoint(at);
+      const keepXc = !hasLine && S.page === 'xc';
+      if (!hasLine && !keepXc) S.page = null;
+      addPoint(at, keepXc);
     }
   },
   offer: { icon: 'route', label: 'Add turnpoint', take: addPlace },
@@ -221,7 +258,10 @@ tool('route', {
   },
   under(stage) {
     const { points } = S.route;
-    if (points.length > 1) drawRoute(stage, points, routeNow());
+    if (points.length > 1) {
+      drawFai(stage, points);
+      drawRoute(stage, points, routeNow());
+    }
   },
   marks() {
     const flown = routeNow();

@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import * as z from '@av/contracts/zod';
 import { profileRecordBytes, prepareShardedSamplePackLayout, resolveProductFrameHours } from '@av/forecast';
 import { getProduct } from '@av/contracts/models';
-import { artifactSchema, CELL_BYTES, createWholeDomainDescriptors, encodeBoundedJson, encodePagedSparseCoverage, isForcingCycle, isStarRatingLayer, matchesFrameIntervals, provenanceFrameReferenceSchema, publishesNativeProfiles, mapFrameCount, sameJsonValue, sourceIntervalHours, MAX_FORECAST_SHARDS, MAX_MANIFEST_BYTES, MAX_MODEL_WORKERS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_SAMPLE_VALUES, manifestV5Schema, parseBoundedJson, type ManifestV5, type ModelId } from '@av/contracts';
+import { artifactSchema, CELL_BYTES, createWholeDomainDescriptors, encodeBoundedJson, encodePagedSparseCoverage, isForcingCycle, isStarRatingLayer, matchesFrameIntervals, provenanceFrameReferenceSchema, publishesNativeProfiles, mapFrameCount, sameJsonValue, sameObjectRef, sourceIntervalHours, MAX_FORECAST_SHARDS, MAX_MANIFEST_BYTES, MAX_MODEL_WORKERS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_SAMPLE_VALUES, manifestV5Schema, parseBoundedJson, type ManifestV5, type ModelId } from '@av/contracts';
 import { assertForecastInputs, shardUploadCapacity, BUILD_BUDGETS, isForecastPlanDeadline, MAX_BUILD_LIFETIME_MS, MAX_V5_SHARD_BYTES, MAX_FORECAST_RECEIPT_ENTRIES } from './capacity.js';
 import { createBuildStamp, type BuildOptions } from './build.js';
 import { loadCoverage } from './coverage.js';
@@ -672,7 +672,7 @@ export async function verifyBuildReceipts(root: string, manifest: ManifestV5, st
   if (receipts.some(receipt => !receipt.objects)) throw new Error('Forecast shard lacks remote object receipts');
   const assembledWind = await assembleWindData(root, plan, whole, receipts, store, signal, true);
   const mapData = assembledWind?.reference;
-  if (manifest.mapData && (!mapData || manifest.mapData.sha256 !== mapData.sha256 || manifest.mapData.bytes !== mapData.bytes)) throw new Error('Manifest numeric wind identity mismatch');
+  if (manifest.mapData && (!mapData || !sameObjectRef(manifest.mapData, mapData))) throw new Error('Manifest numeric wind identity mismatch');
   if (plan.numericWind && assembledWind) onNumericReceipts?.(assembledWind.objects);
   const baseReceipts = await verifyPublicationReceipts({ root, manifest, store, plan, receipts, product: admitted.product, whole, signal });
   return [...baseReceipts, ...(assembledWind?.objects ?? [])];

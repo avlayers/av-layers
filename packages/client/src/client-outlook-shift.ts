@@ -1,4 +1,4 @@
-import type { ManifestV5, ModelPointer } from '@av/contracts/publication';
+import type { ManifestV5, ModelId, ModelPointer } from '@av/contracts/publication';
 import { classifyForecastDays, dayStars, daytime, wholeStars, type DayStars } from './client-outlook.ts';
 import type { PinnedBuild } from './client-types.ts';
 import type { PointHourStars } from './client-view.ts';
@@ -11,24 +11,46 @@ export interface OutlookShift { readonly now: ShiftStars; readonly was: ShiftSta
 
 /** A build and its hours' stars at one point, by frame id. */
 interface RunStars { readonly build: PinnedBuild; readonly stars: ReadonlyMap<string, PointHourStars> }
+type WithdrawalCheck = { isWithdrawn?(model: ModelId, buildId: string): boolean };
 
 const HOUR_MS = 3_600_000, EXPIRY_MARGIN_MS = 600_000, MAX_GAP_MS = 24 * HOUR_MS;
 
+/** Whether retained build `id` listed on `build` is eligible for automatic use: not withdrawn by the client or displaced by `build`'s own rollback. */
+export function eligibleRun(build: PinnedBuild, id: string, api?: WithdrawalCheck): boolean {
+  const { model, buildId } = build.manifest;
+  return !api?.isWithdrawn?.(model, id) && (!build.rolledBackFrom?.includes(id) || !!api?.isWithdrawn?.(model, buildId));
+}
+
+type Retained = ModelPointer['retained'][number];
+
+function readable(build: PinnedBuild, row: Retained, nowMs: number, api?: WithdrawalCheck) {
+  return Date.parse(row.expiresAt) - EXPIRY_MARGIN_MS > nowMs && eligibleRun(build, row.buildId, api);
+}
+
+function newestFirst(a: Retained, b: Retained): number {
+  return Date.parse(b.cycle) - Date.parse(a.cycle) || Date.parse(b.expiresAt) - Date.parse(a.expiresAt)
+    || (a.buildId === b.buildId ? 0 : a.buildId > b.buildId ? -1 : 1);
+}
+
+/** Readable retained runs including the current cycle, in the same order as previousRun. */
+export function readableRuns(build: PinnedBuild, nowMs: number, api?: WithdrawalCheck) {
+  return (build.retained ?? []).filter(row => readable(build, row, nowMs, api)).sort(newestFirst);
+}
+
 /**
- * The run `build`'s outlook is compared with: the newest retained build of an older cycle (the later build of a cycle
+ * The run `build`'s outlook is compared with: the newest eligible retained build of an older cycle (the later build of a cycle
  * built twice: the later expiry, then the later id), at most 24 h older, readable for 10 more minutes. Null for a run
  * opened by id, which has no `retained`, and after a longer gap. Recheck before each read of the previous run: it may
- * expire in between. `before` (a cycle, default the build's own) walks a chain: the pick is at least `minGapMs` and at
+ * expire or be withdrawn in between. `before` (a cycle, default the build's own) walks a chain: the pick is at least `minGapMs` and at
  * most `maxGapMs` older than it.
  */
-export function previousRun(build: PinnedBuild, nowMs: number, { before = build.manifest.cycle, minGapMs = 1, maxGapMs = MAX_GAP_MS }: { before?: string; minGapMs?: number; maxGapMs?: number } = {}): ModelPointer['retained'][number] | null {
+export function previousRun(build: PinnedBuild, nowMs: number, { before = build.manifest.cycle, minGapMs = 1, maxGapMs = MAX_GAP_MS, api }: { before?: string; minGapMs?: number; maxGapMs?: number; api?: WithdrawalCheck } = {}): Retained | null {
   const cycle = Date.parse(before);
-  let best: ModelPointer['retained'][number] | null = null;
+  let best: Retained | null = null;
   for (const entry of build.retained ?? []) {
-    const at = Date.parse(entry.cycle);
-    if (cycle - at < minGapMs || cycle - at > maxGapMs || Date.parse(entry.expiresAt) - EXPIRY_MARGIN_MS <= nowMs) continue;
-    const bestAt = best ? Date.parse(best.cycle) : -Infinity, later = best ? Date.parse(entry.expiresAt) - Date.parse(best.expiresAt) : 0;
-    if (at > bestAt || (at === bestAt && (later > 0 || (later === 0 && entry.buildId > best!.buildId)))) best = entry;
+    const gap = cycle - Date.parse(entry.cycle);
+    if (gap < minGapMs || gap > maxGapMs || !readable(build, entry, nowMs, api)) continue;
+    if (!best || newestFirst(entry, best) < 0) best = entry;
   }
   return best;
 }

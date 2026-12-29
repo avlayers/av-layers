@@ -211,17 +211,19 @@ export function traverseRouteHazardCells(
     readonly launchDwellMs?: number;
     readonly blockedAtM?: number | null;
     readonly maxCells?: number;
+    readonly fixed?: boolean;
   },
   shared?: { readonly samples: RouteSample[]; readonly seen: Map<string, number> }
 ): HazardTraversal {
   const cumulative = cumulativeM(points), length = cumulative.at(-1) ?? 0;
   const samples = shared?.samples ?? [], seen = shared?.seen ?? new Map<string, number>();
   const spans: NativeCellSpan[] = [], trailingSpans: NativeCellSpan[] = [];
-  const layerDescriptors = build.manifest.descriptors?.layers;
-  const precipTrailing = layerDescriptors?.['precip-rate']?.timeSupport === 'interval-mean';
-  const gustTrailing = layerDescriptors?.['wind-gust-10m']?.timeSupport === 'interval-maximum';
+  const { precipTrailing, gustTrailing } = intervalFields(build);
   const trailingInfo = precipTrailing || gustTrailing ? trailingIntervals(build, options.frames) : { intervals: [], zeroDuration: new Set<string>() };
-  const trailing = trailingInfo.intervals;
+  // A fixed snapshot never enters the interval starting at the selected instant.
+  const trailing = options.fixed
+    ? trailingInfo.intervals.filter(iv => iv.startMs < options.startMs && options.startMs <= iv.endMs)
+    : trailingInfo.intervals;
   const zeroDurationFrames = trailingInfo.zeroDuration;
   if (points.length < 2 || length <= 0 || !options.frames.length) {
     return { samples, spans, trailingSpans, precipTrailing, gustTrailing, zeroDurationFrames, truncated: false, truncatedFromM: null, reachedEndM: 0 };
@@ -263,10 +265,10 @@ export function traverseRouteHazardCells(
   const dwellMs = options.launchDwellMs && options.launchDwellMs > 0 ? options.launchDwellMs : 0;
   const recordCellSpan = (col: number, row: number, rawStartM: number, rawEndM: number): boolean => {
     const cellStartM = Math.min(rawStartM, reachedEndM), cellEndM = Math.min(rawEndM, reachedEndM);
-    const eta0 = cellStartM <= 0 && cellEndM > 0 && dwellMs > 0
+    const eta0 = options.fixed || (cellStartM <= 0 && cellEndM > 0 && dwellMs > 0)
       ? options.startMs
       : options.startMs + flightMs(cumulative, cellStartM, options.speedMps, options.legSpeedMps, options.speedSpans, dwellMs);
-    const eta1 = cellEndM <= 0 && dwellMs > 0
+    const eta1 = options.fixed ? options.startMs : cellEndM <= 0 && dwellMs > 0
       ? options.startMs + dwellMs
       : options.startMs + flightMs(cumulative, cellEndM, options.speedMps, options.legSpeedMps, options.speedSpans, dwellMs);
     if (!Number.isFinite(eta0) || !Number.isFinite(eta1)) return false;
@@ -335,8 +337,20 @@ export function traverseRouteHazardCells(
   return { samples, spans, trailingSpans, precipTrailing, gustTrailing, zeroDurationFrames, truncated, truncatedFromM, reachedEndM };
 }
 
-function isTrailingHazard(
-  hazard: StarFactor | 'unknown' | null | undefined,
+export function intervalFields(build: PinnedBuild) {
+  const layers = build.manifest.descriptors?.layers;
+  return { precipTrailing: layers?.['precip-rate']?.timeSupport === 'interval-mean',
+    gustTrailing: layers?.['wind-gust-10m']?.timeSupport === 'interval-maximum' };
+}
+
+/** Trailing fields cover (start, end]. A zero-duration snapshot applies at its own instant. */
+export function arrivalInterval(frames: PinnedBuild['manifest']['frames'], etaMs: number, validMs: number) {
+  return frames.find(f => Date.parse(f.intervalStart) < etaMs && etaMs <= Date.parse(f.intervalEnd))
+    ?? (etaMs === validMs ? frames.find(f => Date.parse(f.validTime) === validMs && f.intervalStart === f.intervalEnd) : undefined);
+}
+
+export function isTrailingHazard(
+  hazard: StarFactor | 'unknown' | 'storm-ring' | null | undefined,
   traversal: Pick<HazardTraversal, 'precipTrailing' | 'gustTrailing'>
 ): boolean {
   if (!hazard) return false;
@@ -346,6 +360,32 @@ function isTrailingHazard(
 }
 
 type TimeSupport = 'snapshot' | 'trailing' | 'all';
+
+/** All warnings with their original forecast frames, before the chart picks a single strongest one. */
+export type RouteIssueSink = (
+  kind: 'hazards' | 'cautions' | 'advisories' | 'unchecked', factor: string,
+  frame: string | null, startM: number, endM: number, level?: number
+) => void;
+
+function reportCell(
+  emit: RouteIssueSink, traversal: HazardTraversal, support: TimeSupport, value: RouteSampleValues | null | undefined,
+  frame: string | null, startM: number, endM = startM
+) {
+  const applies = (h: RouteSampleValues['hazard']) => support === 'all' || isTrailingHazard(h, traversal) === (support === 'trailing');
+  if (!value?.covered || value.hazard === 'hazard-data-missing') emit('unchecked', 'weather', frame, startM, endM);
+  if (!value) return;
+  if ((support !== 'trailing' && (value.hazardChecksIncomplete || value.boundaryIncomplete))
+    || (support !== 'snapshot' && value.trailingChecksIncomplete)) emit('unchecked', 'hazard-checks', frame, startM, endM);
+  const hazard = (h: RouteSampleValues['hazard']) => {
+    if (h && h !== 'hazard-data-missing' && applies(h)) emit('hazards', h, frame, startM, endM, h === 'storm' ? value.stormLevel : undefined);
+  };
+  hazard(value.hazard);
+  value.otherHazards?.forEach(hazard);
+  for (const h of value.cautions ?? []) if (applies(h)) emit('cautions', h, frame, startM, endM);
+  if (value.weatherCap && applies(value.weatherCap)) emit('cautions', value.weatherCap, frame, startM, endM);
+  for (const h of value.advisories) if (applies(h === 'wet' ? 'rain' : null)) emit('advisories', h, frame, startM, endM);
+  if (support !== 'trailing' && value.lowCloud) emit('cautions', 'low-cloud', frame, startM, endM);
+}
 
 function supportedHazard(value: RouteSampleValues, traversal: HazardTraversal, support: TimeSupport) {
   if (!value.hazard) return null;
@@ -362,12 +402,15 @@ function supportedHazard(value: RouteSampleValues, traversal: HazardTraversal, s
 export function flightHazards(
   traversal: HazardTraversal,
   flight: { samples: readonly RouteSample[]; values: readonly (RouteSampleValues | null)[] },
-  crossed: readonly (RouteSampleValues | null)[]
+  crossed: readonly (RouteSampleValues | null)[],
+  emit?: RouteIssueSink
 ) {
   const values = flight.values.map((value, i) => {
     const sample = flight.samples[i];
-    if (!value?.hazard || !sample?.frame || !Number.isFinite(sample.etaMs)) return value;
-    const support = traversal.zeroDurationFrames.has(sample.frame) ? 'all' : 'snapshot';
+    if (!sample || !Number.isFinite(sample.etaMs)) return value;
+    const support = sample.frame && traversal.zeroDurationFrames.has(sample.frame) ? 'all' : 'snapshot';
+    if (emit) reportCell(emit, traversal, support, value, sample.frame, sample.atM);
+    if (!value?.hazard || !sample.frame) return value;
     const hazard = supportedHazard(value, traversal, support);
     if (hazard === value.hazard && !value.otherHazards) return value;
     const { otherHazards: _, ...rest } = value;
@@ -376,7 +419,7 @@ export function flightHazards(
     const clearCap = support === 'snapshot' && ((traversal.precipTrailing && value.weatherCap === 'rain') || (traversal.gustTrailing && value.weatherCap === 'gusts'));
     return { ...rest, hazard, advisories, ...(clearCap ? { weatherCap: null } : {}) };
   });
-  const hazardSpans = collectHazardSpans(traversal, crossed);
+  const hazardSpans = collectHazardSpans(traversal, crossed, emit);
   const crossedChecksIncomplete = hazardSpans.some(s => s.hazard === 'hazard-data-missing')
     || traversal.spans.some(s => crossed[s.sampleIndex]?.hazardChecksIncomplete)
     || traversal.trailingSpans.some(s => crossed[s.sampleIndex]?.trailingChecksIncomplete);
@@ -389,7 +432,8 @@ export function flightHazards(
  */
 export function collectHazardSpans(
   traversal: HazardTraversal,
-  values: readonly (RouteSampleValues | null)[]
+  values: readonly (RouteSampleValues | null)[],
+  emit?: RouteIssueSink
 ): RouteHazardSpan[] {
   const out: RouteHazardSpan[] = [];
   const lastByHazard = new Map<StarFactor | 'unknown', number>();
@@ -406,6 +450,7 @@ export function collectHazardSpans(
   };
   const check = (span: NativeCellSpan, support: TimeSupport) => {
     const value = values[span.sampleIndex];
+    if (emit) reportCell(emit, traversal, support, value, traversal.samples[span.sampleIndex]?.frame ?? null, span.startM, span.endM);
     if (!value || !value.covered || value.hazard === 'hazard-data-missing') {
       push(span.startM, span.endM, 'hazard-data-missing', span.sampleIndex);
       return;
@@ -414,12 +459,14 @@ export function collectHazardSpans(
     if (hazard) push(span.startM, span.endM, hazard, span.sampleIndex);
     else if (support === 'trailing' && traversal.precipTrailing && value.precipMmHr !== null && value.precipMmHr >= STAR_RATING_PARAMETERS.rainHazardMmPerHour) {
       push(span.startM, span.endM, 'rain', span.sampleIndex);
+      emit?.('hazards', 'rain', traversal.samples[span.sampleIndex]?.frame ?? null, span.startM, span.endM);
     }
   };
   for (const span of traversal.spans) check(span, span.keepTrailing ? 'all' : 'snapshot');
   for (const span of traversal.trailingSpans) check(span, 'trailing');
   if (traversal.truncated && traversal.truncatedFromM !== null) {
     push(traversal.truncatedFromM, traversal.reachedEndM, 'hazard-data-missing');
+    emit?.('unchecked', 'cell-limit', null, traversal.truncatedFromM, traversal.reachedEndM);
   }
   return out;
 }

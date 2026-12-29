@@ -21,6 +21,8 @@ export const LAUNCH_HEAD_BYTES = 256 * 1024;
 /** A stored tile (the fullest, 329 launches over 104 GFS frames, takes about 425 kB), and one inflated. */
 export const LAUNCH_TILE_BYTES = 2 * 1024 * 1024;
 const LAUNCH_TILE_RAW_BYTES = 16 * 1024 * 1024;
+/** Height above the model's ground of the wind aloft stored in a launch file, m. */
+export const LAUNCH_FILE_WIND_AGL_M = 750;
 const MAGIC = 0x31_57_4c_41; // "ALW1"
 const FORMAT = { name: 'Launch', magic: MAGIC, headBytes: LAUNCH_HEAD_BYTES, tileBytes: LAUNCH_TILE_BYTES, rawBytes: LAUNCH_TILE_RAW_BYTES } as const;
 /** `marks` bits: the point forecast has the layer at this frame; its value is a blend of cells. */

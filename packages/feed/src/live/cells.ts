@@ -1,6 +1,6 @@
 /** Grids of a run, and the cell nearest to a place. */
 import type { PinnedBuild } from '@av/client';
-import { locateSampleCell, prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
+import { nearestSampleCell, prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import type { LatLon } from '@av/pilot';
 import { perObject } from '@av/sky/cache';
 
@@ -17,12 +17,9 @@ export interface Cell {
   readonly column: number;
   readonly row: number;
 }
-/** The nearer one of two cells. At the same distance it is the first, as on the server. */
-const nearer = (first: number, fraction: number): number => (fraction > 0.5 ? first + 1 : first);
-/** The nearest cell; null outside of the grid. */
+/** The nearest cell, matching the server's `nearerContributor` tie-break; null outside of the grid. */
 export function cellAt(grid: Grid, { lat, lon }: LatLon): Cell | null {
-  const cell = locateSampleCell(grid, lat, lon, geometryOf(grid));
-  return cell && { column: nearer(cell.column, cell.fractionX) % grid.width, row: nearer(cell.row, cell.fractionY) };
+  return nearestSampleCell(grid, lat, lon, geometryOf(grid));
 }
 export const keyOf = ({ column, row }: Cell): string => `${column},${row}`;
 /** The centre of a cell, where the server returns its own values, without those of the cells around it. */

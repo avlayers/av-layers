@@ -43,6 +43,7 @@ export function createRuns(outside: Outside) {
     const lastOf = (day: number): number => clock.ms(day * 24 + 23);
     return {
       model: id,
+      buildId: 'sample',
       name,
       gridKm,
       cycle: clock.ms(0) + start * HOUR_MS,

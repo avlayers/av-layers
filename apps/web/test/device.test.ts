@@ -1,6 +1,6 @@
 /** What the device stores: places, settings and areas for offline use, and that all of it can be deleted. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ready, valueOf, type Extent } from '@av/feed';
+import { LOADING, ready, valueOf, type Extent } from '@av/feed';
 import type { Box } from '@av/pilot';
 import { WIPE_KEY } from '@av/versions';
 import { S } from '../src/core/state.ts';
@@ -81,6 +81,20 @@ describe('the storage', () => {
     await go('open:kreuzjoch', 'save');
     dispatchEvent(new Event('pagehide'));
     expect(places()).toContain(S.site!.lat.toFixed(4));
+  });
+  it('keeps the original address while a linked schedule waits for its forecast', async () => {
+    await go('route', 'route-page:xc', 'route-xc:fai');
+    await pass(REST_MS);
+    const sent = location.search;
+    expect(sent).toContain('routeSchedule=');
+    use(changed({ week: () => LOADING }));
+    await go('route-page:legs');
+    await pass(REST_MS);
+    expect(location.search).toBe(sent);
+    use(feed);
+    await settle();
+    await pass(REST_MS);
+    expect(location.search).toContain('routeSchedule=');
   });
   it('leaves the address of an opened link as it is', async () => {
     const addressAfter = async (full: typeof S.full): Promise<string> => {

@@ -1,6 +1,6 @@
 /** Forecasts of places. An hour is null if no forecast has it, and undefined while it is loading. */
 import { choiceKey, known, valueOf, type Choice, type Reading, type Run, type Week } from '@av/feed';
-import { latLon, type LatLon, type Spot } from '@av/pilot';
+import { latLon, type LatLon, type Pos, type Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { fullHour, momentText, msOf } from './clock.ts';
 import { chosen, feed } from './feed.ts';
@@ -32,12 +32,13 @@ export function hasWeek(launch: Spot): boolean {
 /** The first and the last moment of the forecasts for a place, and the last one with map data, epoch ms; null while the runs are loading. */
 export function extentAt(place: LatLon): Readonly<Record<'start' | 'end' | 'mapUntil', number>> | null {
   const runs = valueOf(feed().runs(place));
-  if (!runs?.length) return null;
-  return {
-    start: Math.min(...runs.map(({ start }) => start)),
-    end: Math.max(...runs.map(({ end }) => end)),
-    mapUntil: Math.max(...runs.map(({ mapUntil }) => mapUntil))
-  };
+  return runs?.length
+    ? {
+        start: Math.min(...runs.map(r => r.start)),
+        end: Math.max(...runs.map(r => r.end)),
+        mapUntil: Math.max(...runs.map(r => r.mapUntil))
+      }
+    : null;
 }
 /** A place, or a launch by its id. */
 type Place = LatLon & { readonly id?: string };
@@ -54,11 +55,14 @@ export function runAt(place: LatLon, t: number, choice: Choice = chosen()): Run 
   const ms = fullHour(t);
   return valueOf(weekOf(place, choice, ms))?.run(ms) ?? null;
 }
+/** Route origin frozen to the pre-drag position while turnpoint 0 is being dragged. */
+export const stableOrigin = (points: readonly Pos[]): Pos | undefined =>
+  S.route.isDragged && points === S.route.points ? (S.route.history.at(-1)?.points[0] ?? points[0]) : points[0];
 /** The active run at the route start only when a scheduled route is open in the Route pane (frozen during drags). */
-export const routeRun = (): Run | null => {
-  if (S.pane !== 'route' || S.route.points.length < 2 || S.route.scheduledRun === null) return null;
-  const first = S.route.isDragged ? (S.route.history.at(-1)?.points[0] ?? S.route.points[0]!) : S.route.points[0]!;
-  return runAt(latLon(first), S.t);
+export const routeRun = (): Run | null | undefined => {
+  const first = stableOrigin(S.route.points);
+  if (S.pane !== 'route' || S.route.points.length < 2 || !S.route.scheduledRun || !first) return null;
+  return known(weekOf(latLon(first)))?.run(fullHour(S.t));
 };
 /** A run in words: `ICON-EU run 08:00`. */
 export const runText = ({ name, cycle }: Pick<Run, 'name' | 'cycle'>): string => `${name} run ${momentText(cycle)}`;

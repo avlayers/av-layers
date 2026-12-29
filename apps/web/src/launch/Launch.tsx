@@ -17,7 +17,7 @@ import { isDeep, scrollTo, showPage } from '../parts/pane/index.ts';
 import type { PaneView } from '../parts/panes.ts';
 import { Tabs } from '../parts/Tabs.tsx';
 import { Away } from './Away.tsx';
-import { GlideButton, LaunchHead, OfferButton, SaveButton, ShareButton } from './LaunchHead.tsx';
+import { GlideButton, LaunchHead, OfferButton, RouteButton, SaveButton, ShareButton } from './LaunchHead.tsx';
 import { LoadingPlace } from './LoadingPlace.tsx';
 import { Page, pageTabs } from './pages.tsx';
 
@@ -33,7 +33,14 @@ const ROOMY = 350;
 const PhoneHead = ({ spot }: { readonly spot: Spot }) => (
   <LaunchHead spot={spot} act={`page:${S.page ? '' : S.lastPage}`}>
     <SaveButton spot={spot} />
-    {offerBelow() ? <OfferButton /> : <GlideButton />}
+    {offerBelow() ? (
+      <OfferButton />
+    ) : (
+      <>
+        <GlideButton />
+        {paneWidth() >= (S.words ? 380 : ROOMY) && <RouteButton />}
+      </>
+    )}
     <ShareButton />
     {paneWidth() >= ROOMY && <StepButton />}
   </LaunchHead>

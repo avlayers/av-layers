@@ -123,6 +123,8 @@ export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> 
   // Launch marks and Ridge read the raw gust before any interval-maximum adjustment. Negative gusts are unavailable.
   'wind-gust-10m': { scale: 100, offset: 0, aggregate: 'max' },
   // 25 J/kg, 0 … 1.6 MJ/kg as the model's own parcel (surface-based, mixed-layer or most-unstable).
+  // Keep `aggregate: 'mean'` while 7-day retained mean-pooled builds exist so preview does not mislabel them `≤`;
+  // batch max-pools `cape-jkg` at XC strides (`stride² <= 64`) and averages above.
   'cape-jkg': { scale: 0.04, offset: 0, aggregate: 'mean' },
   // 1 m, −1,000 … 64,535 m MSL: the surface LCL, with the cloud tier and hilltop bits (`CLOUD_TIER_SHIFT`). The Cloud base Field draws it.
   'surface-lcl-msl': { scale: 1, offset: 1000, aggregate: 'cloud-base' },

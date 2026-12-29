@@ -25,9 +25,12 @@ curl -s https://mcp.windmark.app/mcp -H 'content-type: application/json' -H 'acc
 | `resolve` | Which launch or town |
 | `point` | The flying forecast at one place or a few |
 | `find` | Which launches around a place fly, day by day |
-| `area` | Storms, rain and convergence around a place |
+| `area` | Storms, rain, convergence and lift around a place |
 | `column` | The air above a place |
 | `compare` | Whether the models agree |
+| `reach` | How far a wing gets across country |
+| `suggest` | Which tasks work from a launch |
+| `route` | The forecast at arrival along a task |
 | `catalog` | The models and runs, and what a field or verdict means |
 
 All are read-only. `tools/list` describes each one with its arguments and limits.
@@ -35,9 +38,14 @@ All are read-only. `tools/list` describes each one with its arguments and limits
 [launch history](../../docs/operations.md#launch-file). The
 [question set](eval/README.md) scores what assistants make of the answers.
 
+`route` finds airspace crossings once `AV_MCP_AIRSPACE_TAG` names a verified
+[release](../../docs/operations.md#airspace-data). Set it only with approval to
+redistribute the data.
+
 ## Spend cap
 
-One API request costs one unit, retries included, and every tool call at least one.
+One API request costs one unit, a route pack 8 and a search for tasks 1,000, retries
+included. Every tool call costs at least one.
 A call reserves its maximum before it runs and returns what it did not use, so
 calls running at once stay within the cap. Once the month, the UTC day or the
 caller's share of the day is spent, further calls are refused.

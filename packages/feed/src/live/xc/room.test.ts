@@ -1,5 +1,5 @@
 /** Budget-eviction recovery (`withXcRoom`) and `laterXc` missing-part tracking tests. */
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { createForecastRequestScheduler, createPreparationBudget, WindDataCache } from '@av/client';
 import { xy } from '@av/pilot';
 import { blank } from '../../reading.ts';
@@ -9,6 +9,10 @@ import { RequestCache } from '../requests.ts';
 import { withXcRoom, type XcServer } from './tiles.ts';
 
 const NOW = Date.UTC(2026, 7, 13, 12);
+
+afterAll(() => {
+  vi.resetModules();
+});
 
 function makeServer(budgetBytes: number, fetchImpl: typeof fetch) {
   const budget = createPreparationBudget(budgetBytes);
@@ -148,5 +152,43 @@ describe('laterXc missing-part recovery', () => {
       live2.dispose();
     }
     expect(hasMissingParts()).toBe(false);
+  });
+
+  it('dispose() aborts in-flight renewals, settles zoned cleanly, and leaves zero timers or post-dispose callbacks', async () => {
+    vi.useFakeTimers();
+    try {
+      const signals: AbortSignal[] = [];
+      const fetchImpl = vi.fn((_input: string | URL | Request, init?: RequestInit) => {
+        if (init?.signal) signals.push(init.signal);
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal!.reason as Error), { once: true });
+        });
+      });
+      const live = createLiveFeed({
+        api: 'https://example.test',
+        fetch: fetchImpl as unknown as typeof fetch
+      });
+      const listener = vi.fn();
+      live.subscribe(listener);
+      /* Trigger an in-flight catalog/renewal request */
+      live.retry();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(signals.length).toBeGreaterThan(0);
+
+      listener.mockClear();
+      live.dispose();
+      await expect(live.zoned).resolves.toBeUndefined();
+      expect(signals.every(signal => signal.aborted)).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+
+      /* Post-dispose renew/retry must not schedule timers or fire callbacks */
+      live.renew();
+      live.retry();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect([listener.mock.calls.length, vi.getTimerCount(), hasMissingParts()]).toEqual([0, 0, false]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

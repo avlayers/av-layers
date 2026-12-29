@@ -40,7 +40,7 @@ Recent saved launches, and the one route with **Offline** on, download by themse
 If the list shows **Manual**, start them there. **Retained** marks an older run, kept because
 its model was unavailable.
 
-Satellite, Ridge, XC reach, route suggestions and Wave cross-sections need a connection.
+Satellite, Ridge, route suggestions and Wave cross-sections need a connection.
 
 ### Reports and privacy
 

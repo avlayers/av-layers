@@ -47,7 +47,7 @@ A pack is an area up to 250 km across, one of the last saved launches, or the ro
 Offline. It holds, for the rest of each run:
 
 - up to three of the finest models over the area, and a global one if none of them is
-- map data, wind aloft around saved launches and turnpoints, saved point forecasts and
+- map data, XC reach, wind aloft around saved launches and turnpoints, saved point forecasts and
   route weather
 - the basemap, terrain, launches and airspace
 

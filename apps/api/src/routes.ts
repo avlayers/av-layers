@@ -3,7 +3,7 @@ import { catalogSchema, clientLatestSchema, healthSchema, frameProvenanceSchema,
   profileResponseSchema, provenanceSchema, sampleResponseV5Schema } from '@av/contracts';
 import { transectResponseSchema } from '@av/contracts/transect';
 import { XC_POLARS } from '@av/contracts/xc-file';
-import { routeEstimateResponseSchema, XC_QUERY_MODES } from '@av/contracts/xc-route';
+import { controlledAirspaceSchema, routeEstimateResponseSchema, XC_QUERY_MODES } from '@av/contracts/xc-route';
 import { frameLayoutSchema, windFrameSchema } from '@av/contracts/wind-data';
 import { windSeriesLayoutSchema } from '@av/contracts/wind-series';
 
@@ -26,6 +26,8 @@ export interface Route {
 type ProblemStatus = 400 | 404 | 409 | 429 | 500 | 503;
 
 const param = z.string().check(z.minLength(1), z.maxLength(128));
+const shortQuery = z.string().check(z.maxLength(32));
+const textQuery = z.string().check(z.maxLength(128));
 const binary = z.string().register(z.globalRegistry, { format: 'binary' });
 const manifest = manifestV5Schema.clone().register(z.globalRegistry, { id: 'PublishedManifest' });
 // Problem statuses by route group. Every route answers 400 for an unknown query key and 503 when the isolate is full.
@@ -78,12 +80,12 @@ export const ROUTES = {
     ok(binary, 'The route packs of up to 8 blocks (`x,y;x,y`) for one local day, each as a `u32` little-endian length and its bytes, in the order asked; 512 KiB of values at most; layout in `@av/contracts/route-pack`', 'application/octet-stream'), point),
   routeEstimate: route('Sample', `${runRoot}/route-estimate`, run,
     z.object({
-      lat: z.string(), lon: z.string(), time: z.optional(z.string()),
-      mode: z.optional(z.enum(XC_QUERY_MODES)),
+      lat: shortQuery, lon: shortQuery, time: z.optional(textQuery),
+      mode: z.optional(z.enum(XC_QUERY_MODES)), controlled: controlledAirspaceSchema,
       polar: z.optional(z.enum(XC_POLARS)),
-      speed: z.optional(z.string()), name: z.optional(z.string()), ground: z.optional(z.string())
+      speed: z.optional(shortQuery), name: z.optional(textQuery), ground: z.optional(shortQuery)
     }),
-    ok(routeEstimateResponseSchema.clone().register(z.globalRegistry, { id: 'RouteEstimateResponse' }), 'Estimated achievable XC distances and suggested multi-mode task turnpoints'), point),
+    ok(routeEstimateResponseSchema.clone().register(z.globalRegistry, { id: 'RouteEstimateResponse' }), 'Estimated achievable XC distances and suggested multi-mode task turnpoints'), numeric),
   profile: route('Sample', `${runRoot}/profile`, run, located, ok(profileResponseSchema), numeric),
   transect: route('Sample', `${runRoot}/transect`, run, z.object({ points: z.string(), frame: z.optional(param), columns: z.optional(z.string()) }), ok(transectResponseSchema), numeric),
   paletteJson: route(null, '/v1/palettes/:id.json', z.object({ id: param }), none, ok(paletteSchema, 'Palette metadata'), model),

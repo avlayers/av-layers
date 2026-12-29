@@ -128,6 +128,7 @@ export function ridgeAt(maps: MapSource, slopesOver: SlopesOver, ms: number, box
   const seen = maps.viewAt(box, ms, choice);
   if (seen.state !== 'ready') return seen;
   const { frame, view } = seen.value;
+  if (!frame.run.build.manifest.layers.includes('wind-gust-10m')) return unserved('layer');
   const inView = slopesOver(box);
   const air = maps.read<AirAt>({
     kind: 'ridge',

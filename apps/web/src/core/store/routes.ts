@@ -1,31 +1,41 @@
 /** Routes: the open one and its speed, in the format of v1, and the saved ones. */
-import { ROUTE_KEY, ROUTE_MODE_KEY, ROUTE_SPEED_KEY } from '@av/versions';
+import { ROUTE_CONTROLLED_KEY, ROUTE_KEY, ROUTE_MODE_KEY, ROUTE_SPEED_KEY } from '@av/versions';
 import { decodeLine, encodePoints, isWithin, kmh, ROUTE_SPEEDS, toKmh } from '@av/pilot';
+import { perObject } from '@av/sky/cache';
 import { ownSpeed, S, type SavedRoute } from '../state.ts';
 import { ownValue } from './borrowed.ts';
 import { fieldsOf, Rows, type Entry } from './storage.ts';
 
-/** The open route as text; null without one. */
-function openRoute(): string | null {
-  const { points } = S.route;
-  return points.length > 1 ? encodePoints(points) : null;
+const encoded = perObject(encodePoints);
+/** Borrow a line and its warning together, even if a link only changes the warning. */
+function openRoute() {
+  const { points, controlled } = S.route;
+  const line = points.length > 1 ? encoded(points) : null;
+  return [line, controlled ? line : null] as const;
 }
 const OPEN = 'route';
 export const routesNow = () => ({ [OPEN]: openRoute() });
 
 function routeIn(row: unknown): SavedRoute | null {
-  const { id, name, route } = fieldsOf(row);
+  const { id, name, route, controlled } = fieldsOf(row);
   if (typeof id !== 'string' || typeof name !== 'string' || typeof route !== 'string') return null;
   const points = decodeLine(route);
-  return points && { id, name, points };
+  return points && { id, name, points, controlled: controlled === 'include' ? controlled : undefined };
 }
 const saved = new Rows(routeIn);
 export const ROUTES: readonly Entry[] = [
   {
     key: ROUTE_KEY,
-    write: () => ownValue(OPEN, openRoute()),
+    write: () => ownValue(OPEN, openRoute())[0],
     read(text) {
       S.route.points = decodeLine(text ?? '') ?? S.route.points;
+    }
+  },
+  {
+    key: ROUTE_CONTROLLED_KEY,
+    write: () => ownValue(OPEN, openRoute())[1],
+    read(text) {
+      S.route.controlled = text && text === openRoute()[0] ? 'include' : undefined;
     }
   },
   {
@@ -47,7 +57,7 @@ export const ROUTES: readonly Entry[] = [
     key: 'wm.routes.v1',
     isShared: true,
     isUserData: true,
-    write: () => saved.write(S.routes.map(({ id, name, points }) => ({ id, name, route: encodePoints(points) }))),
+    write: () => saved.write(S.routes.map(({ points, ...row }) => ({ ...row, route: encoded(points) }))),
     read(text) {
       S.routes = saved.read(text);
     }

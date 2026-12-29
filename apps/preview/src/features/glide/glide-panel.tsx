@@ -1,6 +1,7 @@
 import { baseUnitSystem, formatAltitude, formatClimbRate, windFromComponents, type DisplayUnits } from '@av/client';
 import { compassPoint, displayedWindSpeed, KPH_PER_MPS, METRES_PER_MILE, windSpeedUnitLabel } from '@av/contracts/units';
-import { useLayoutEffect, useMemo, useState } from 'preact/hooks';
+import { GLIDE_POLAR_RANGES } from '@av/versions';
+import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Glyph, type GlyphId } from '../../ui/glyphs';
 import { TermTip } from '../../ui/term-tip';
 import { distanceText, formatClearance } from '../../ui/distance';
@@ -127,18 +128,56 @@ function Inspection({ hit, pinned, onRelease, onRoute, onForecast, units, settin
   </div>;
 }
 
+const isStepAligned = (value: number, min: number, step: number): boolean =>
+  Math.abs(Math.round((value - min) / step) * step - (value - min)) < 1e-6;
+
+const roundGrid = (value: number): number => {
+  const rounded = Math.round(value * 100) / 100;
+  return rounded === 0 ? 0 : rounded;
+};
+
+function rangeControl(current: number, min: number, max: number, limit: number, step: number, wide: boolean): {
+  readonly min: number;
+  readonly max: number;
+  readonly step: number | 'any';
+} {
+  const effectiveMin = Math.min(min, current);
+  const effectiveMax = wide || current > max ? Math.max(limit, current) : max;
+  const effectiveStep = isStepAligned(current, effectiveMin, step)
+    ? step
+    : isStepAligned(current, effectiveMin, 0.01)
+      ? 0.01
+      : 'any';
+  return { min: effectiveMin, max: effectiveMax, step: effectiveStep };
+}
+
+function sliderValue(raw: number, current: number, min: number, max: number, step: number): number {
+  if (isStepAligned(current, min, step)) return raw;
+  const delta = raw - current;
+  if (delta === 0) return current;
+  const steps = (raw - min) / step;
+  const snapped = Math.abs(delta) <= 0.011
+    ? min + (delta > 0 ? Math.ceil(steps - 1e-6) : Math.floor(steps + 1e-6)) * step
+    : min + Math.round(steps) * step;
+  return roundGrid(Math.min(max, Math.max(min, snapped)));
+}
+
 export function GlidePanel(props: PanelProps) {
   const { settings, mode, at, wind, status, ground, units, area, judgement, onMode, onChange, onFit, on3D, onShare, onClose, onForecast, onRetry, returning, pending, hit } = props, minArrival = settings.minArrival;
   const [adjust, setAdjust] = useState(false);
+  const expanded = useRef(new Set<keyof GlideSettings>());
   const start = ground === null ? null : ground + settings.extraM;
   const alt = (m: number | null) => formatAltitude(m, units);
-  const airspeed = speed(settings.speedKmh / KPH_PER_MPS, units);
-  const sliders: readonly [string, keyof GlideSettings, number, number, number, string, ('agl' | 'extra-sink')?][] = [
-    ['Min arrival', 'minArrival', 0, 750, 50, alt(minArrival)],
-    ['Start AGL', 'extraM', 0, 1500, 10, '+' + alt(settings.extraM), 'agl'],
-    ['Glide ratio', 'ratio', 4, 14, 0.5, settings.ratio + ':1'],
-    ['Airspeed', 'speedKmh', 20, 60, 1, airspeed],
-    ['Extra sink', 'extraSinkMs', 0, 1.5, 0.1, '+' + formatClimbRate(settings.extraSinkMs, units), 'extra-sink']
+  const airspeed = windSpeedUnitLabel(units) === 'km/h' && Math.round(settings.speedKmh * 100) % 100 !== 0
+    ? `${Math.round(settings.speedKmh * 100) / 100} km/h`
+    : speed(settings.speedKmh / KPH_PER_MPS, units);
+  const sinkDigits = Math.round(settings.extraSinkMs * 100) % 10 !== 0 ? 2 : 1;
+  const sliders: readonly [string, keyof GlideSettings, number, number, number, number, string, ('agl' | 'extra-sink')?][] = [
+    ['Min arrival', 'minArrival', 0, 750, GLIDE_POLAR_RANGES[4][1], 50, alt(minArrival)],
+    ['Start AGL', 'extraM', 0, 1500, GLIDE_POLAR_RANGES[2][1], 10, '+' + alt(settings.extraM), 'agl'],
+    ['Glide ratio', 'ratio', 4, 14, GLIDE_POLAR_RANGES[0][1], 0.5, settings.ratio + ':1'],
+    ['Airspeed', 'speedKmh', 20, 60, GLIDE_POLAR_RANGES[1][1], 1, airspeed],
+    ['Extra sink', 'extraSinkMs', 0, 1.5, GLIDE_POLAR_RANGES[3][1], 0.1, '+' + formatClimbRate(settings.extraSinkMs, units, sinkDigits), 'extra-sink']
   ];
   const noData = status?.startsWith('No ');
   const warning = 'Launch · ' + (judgement?.word ?? 'Unchecked');
@@ -161,20 +200,24 @@ export function GlidePanel(props: PanelProps) {
     </div>
     <div class="glide-adjust">
       <button type="button" class="glide-row" aria-label="Wing settings" aria-expanded={adjust} onClick={() => setAdjust(!adjust)}>
-        <b>Wing · {settings.ratio}:1{settings.extraSinkMs ? ' ↓' + formatClimbRate(settings.extraSinkMs, units) : ''}</b>
+        <b>Wing · {settings.ratio}:1{settings.extraSinkMs ? ' ↓' + formatClimbRate(settings.extraSinkMs, units, sinkDigits) : ''}</b>
         <span>{minArrival > 0 ? '≥ ' + alt(minArrival) : '+' + alt(settings.extraM)}</span>
         {updating ? <span role="status">{updating}</span> : wind ? <b class="glide-wind" title={alt(Math.max(10, settings.extraM)) + ' AGL'}>
           {icon('wind', 16)}{windText(wind, units)}</b> : <span>{airspeed}</span>}
         {icon(adjust ? 'minus' : 'plus', 13)}
       </button>
       {adjust && <>
-        {sliders.map(([label, key, min, max, step, value, term]) => (
-          <div key={key} class="glide-range"><span>{term ? <TermTip term={term}>{label}</TermTip> : label}</span>
-            <input type="range" min={min} max={max} step={step} value={settings[key]} aria-label={label} aria-valuetext={value}
-              onInput={event => onChange({ ...settings, [key]: event.currentTarget.valueAsNumber })} />
-            <b>{value}</b>
-          </div>
-        ))}
+        {sliders.map(([label, key, min, max, limit, step, value, term]) => {
+          if (settings[key] > max) expanded.current.add(key);
+          const control = rangeControl(settings[key], min, max, limit, step, expanded.current.has(key));
+          return (
+            <div key={key} class="glide-range"><span>{term ? <TermTip term={term}>{label}</TermTip> : label}</span>
+              <input type="range" min={control.min} max={control.max} step={control.step} value={settings[key]} aria-label={label} aria-valuetext={value}
+                onInput={event => onChange({ ...settings, [key]: sliderValue(event.currentTarget.valueAsNumber, settings[key], control.min, control.max, step) })} />
+              <b>{value}</b>
+            </div>
+          );
+        })}
         <div class="glide-row glide-details"><span>Launch {alt(start)} MSL</span>
           <span>Sink {formatClimbRate(sinkMs(settings), units, 2)}</span></div>
       </>}

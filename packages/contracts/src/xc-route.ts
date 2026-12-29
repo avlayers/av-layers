@@ -1,4 +1,7 @@
+import { solarPosition } from '@av/solar';
+import { FAI_MIN_SHARE } from './fai.ts';
 import { XC_POLARS, XC_ROUTE_MODES, type XcPolarId, type XcRouteMode, type XcShapeMode, type XcWindowMode } from './layers.ts';
+import { solarDayIndex } from './xc-day.ts';
 import * as z from './zod.ts';
 
 export { type XcRouteMode, type XcShapeMode, type XcWindowMode };
@@ -26,7 +29,7 @@ export const XC_MULTIPLIERS: Readonly<Record<XcRouteMode, number>> = {
 };
 
 /** Published 28% FAI minimum leg share for scoring, and 28.5% planning floor leaving cylinder-tangent margin. */
-export const FAI_SCORE_MIN_LEG_SHARE = 0.28;
+export const FAI_SCORE_MIN_LEG_SHARE = FAI_MIN_SHARE;
 export const FAI_MIN_LEG_SHARE = 0.285;
 export const FLAT_MIN_LEG_SHARE = 0.15;
 
@@ -36,11 +39,14 @@ export const MAX_SUGGESTED_ROUTE_M = 495_000;
 /** Response size cap (1 MiB, matching docs/serving-budgets.md JSON product cap). */
 export const MAX_XC_RESPONSE_BYTES = 1024 * 1024;
 
-const finiteLon = z.number().check(z.gte(-180), z.lte(180));
-const finiteLat = z.number().check(z.gte(-90), z.lte(90));
-const nonNeg = z.number().check(z.gte(0));
-const posNum = z.number().check(z.gt(0));
-const idStr = z.string().check(z.minLength(1), z.maxLength(128));
+const num = z.number(), str = z.string(), bool = z.boolean();
+const opt = z.optional, nul = z.nullable, arr = z.array, obj = z.object;
+const rng = (a: number, b: number) => num.check(z.gte(a), z.lte(b));
+const latLon = { lat: rng(-90, 90), lon: rng(-180, 180) };
+const nonNeg = num.check(z.gte(0));
+const posNum = num.check(z.gt(0));
+const idStr = str.check(z.minLength(1), z.maxLength(128));
+const modeEn = z.enum(XC_ROUTE_MODES);
 
 export interface XcTurnpoint {
   readonly lat: number;
@@ -55,6 +61,7 @@ export interface SuggestedXcRoute {
   readonly distanceKm: number;
   readonly xcMultiplier: number;
   readonly xcPoints: number;
+  /** Per-flown-leg distance shares (`length === turnpoints.length - 1`). */
   readonly legShares: readonly number[];
   /** Per-leg achieved cruise ground speeds (km/h) from exact trajectory integration, preserving wind asymmetry in Route Planner. */
   readonly legSpeedsKmh?: readonly number[];
@@ -69,14 +76,22 @@ export interface SuggestedXcRoute {
   readonly meanClimbMps: number;
   readonly robustLate30m: boolean;
   readonly domainClipped: boolean;
+  /** Set when the trajectory crosses conditional `danger` airspace within its vertical bounds. */
+  readonly dangerAirspace?: boolean;
+  /** Set when the trajectory crosses relaxed wind-only model hazard cells. */
+  readonly windAdvisory?: boolean;
   readonly turnpoints: readonly XcTurnpoint[];
 }
 
 const UNFLYABLE_REASONS = ['hazard', 'unavailable', 'no-lift', 'outside-domain', 'no-daylight'] as const;
 export type UnflyableReason = (typeof UNFLYABLE_REASONS)[number];
 
+export const controlledAirspaceSchema = opt(z.literal('include'));
+
 export interface RouteEstimateResponse {
   readonly version: 1;
+  /** All returned tasks need a clearance check when the pilot includes controlled airspace. */
+  readonly controlled?: 'include';
   readonly model: string;
   readonly buildId: string;
   readonly origin: {
@@ -101,52 +116,73 @@ export interface RouteEstimateResponse {
   readonly routes: readonly SuggestedXcRoute[];
 }
 
-export const routeEstimateResponseSchema: z.ZodMiniType<RouteEstimateResponse> = z.strictObject({
+export const routeEstimateResponseSchema: z.ZodMiniType<RouteEstimateResponse> = obj({
   version: z.literal(1),
+  controlled: controlledAirspaceSchema,
   model: idStr,
   buildId: idStr,
-  origin: z.strictObject({
-    lat: finiteLat,
-    lon: finiteLon,
-    name: z.optional(z.string()),
-    groundM: z.nullable(z.number())
-  }),
+  origin: obj({ ...latLon, name: opt(str), groundM: nul(num) }),
   localSolarDate: idStr,
-  polar: z.optional(z.enum(XC_POLARS)),
+  polar: opt(z.enum(XC_POLARS)),
   trimSpeedKmh: posNum,
-  summary: z.strictObject({
+  summary: obj({
     maxOpenKm: nonNeg,
     maxFaiTriangleKm: nonNeg,
     maxFlatTriangleKm: nonNeg,
     maxOutAndReturnKm: nonNeg,
-    recommendedMode: z.nullable(z.enum(XC_ROUTE_MODES)),
-    bestStartFrame: z.nullable(z.string()),
-    bestBearingDeg: z.nullable(z.number()),
-    unflyableReason: z.nullable(z.enum(UNFLYABLE_REASONS))
+    recommendedMode: nul(modeEn),
+    bestStartFrame: nul(str),
+    bestBearingDeg: nul(num),
+    unflyableReason: nul(z.enum(UNFLYABLE_REASONS))
   }),
-  routes: z.array(z.strictObject({
-    mode: z.enum(XC_ROUTE_MODES),
-    closed: z.boolean(),
+  routes: arr(obj({
+    mode: modeEn,
+    closed: bool,
     distanceKm: nonNeg,
     xcMultiplier: posNum,
     xcPoints: nonNeg,
-    legShares: z.array(nonNeg),
-    legSpeedsKmh: z.optional(z.array(posNum)),
-    launchDwellSeconds: z.optional(nonNeg),
+    legShares: arr(nonNeg),
+    legSpeedsKmh: opt(arr(posNum)),
+    launchDwellSeconds: opt(nonNeg),
     startFrame: idStr,
     startTime: idStr,
     arrivalTime: idStr,
     durationMinutes: nonNeg,
     averageSpeedKmh: nonNeg,
-    cruxClearanceM: z.number(),
+    cruxClearanceM: num,
     meanClimbMps: nonNeg,
-    robustLate30m: z.boolean(),
-    domainClipped: z.boolean(),
-    turnpoints: z.array(z.strictObject({
-      lat: finiteLat,
-      lon: finiteLon,
-      name: z.optional(idStr),
-      groundM: z.optional(z.nullable(z.number()))
+    robustLate30m: bool,
+    domainClipped: bool,
+    dangerAirspace: opt(bool),
+    windAdvisory: opt(bool),
+    turnpoints: arr(obj({
+      ...latLon,
+      name: opt(idStr),
+      groundM: opt(nul(num))
     })).check(z.minLength(2))
   }))
 });
+
+const DAY_MS = 86_400_000;
+const iso = (ms: number): string => new Date(ms).toISOString();
+
+export function resolveXcEstimateTime(
+  selectedMs: number,
+  frames: readonly { readonly validMs: number }[],
+  lat: number,
+  lon: number,
+  startMode: XcWindowMode,
+  nowMs: number
+): string {
+  if (startMode === 'hour') return iso(selectedMs);
+  const rl = Number(Number(lon.toFixed(5)).toFixed(4)), cLon = rl === 180 ? -180 : rl;
+  const dIdx = solarDayIndex(cLon, selectedMs);
+  const sel = iso((dIdx + 0.5) * DAY_MS).slice(0, 10);
+  if (!frames.length) return sel;
+  const day = frames.filter(f => solarDayIndex(cLon, f.validMs) === dIdx);
+  if (!day.length) return iso(selectedMs);
+  const t0 = frames[0]!.validMs, t1 = frames.at(-1)!.validMs, b = Math.ceil(nowMs / 900_000) * 900_000;
+  if (dIdx === solarDayIndex(cLon, nowMs) && b > t0 && b <= t1 && day.some(f => f.validMs >= b && solarPosition(lat, cLon, f.validMs).isDaylight)) return iso(b);
+  const noon = Date.parse(sel) + Math.round((12 - cLon / 15) * 3_600_000);
+  return noon >= t0 && noon <= t1 ? sel : iso(day[0]!.validMs);
+}

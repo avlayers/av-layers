@@ -82,8 +82,9 @@ export async function prepareFixtureData(options: PrepareFixtureOptions = {}): P
 /**
  * Start the API and preview from `repoRoot` (default: this checkout) against seeded fixture data.
  * `built` serves a production build through `vite preview`, so the service worker runs.
+ * Pass `offlineFixture = false` to keep basemap, 3D terrain, Snowglobe, and XC controls active (with external hosts stubbed).
  */
-export async function startFixtureStack(data: FixtureData, repoRoot = REPO_ROOT, built = false): Promise<FixtureStack> {
+export async function startFixtureStack(data: FixtureData, repoRoot = REPO_ROOT, built = false, offlineFixture = true): Promise<FixtureStack> {
   const children: ChildProcess[] = [];
   const terminate = (signal: NodeJS.Signals) => {
     for (const child of children) {
@@ -111,7 +112,7 @@ export async function startFixtureStack(data: FixtureData, repoRoot = REPO_ROOT,
     ], { cwd: apiDir, stdio: 'inherit', detached: process.platform !== 'win32' }));
     const viteJs = join(previewDir, 'node_modules', 'vite', 'bin', 'vite.js'), outDir = join(data.root, 'preview-dist');
     const vite = { cwd: previewDir, stdio: 'inherit' as const, detached: process.platform !== 'win32',
-      env: { ...process.env, AV_API_BASE: `http://127.0.0.1:${apiPort}`, VITE_MODEL: data.model, VITE_OFFLINE_FIXTURE: 'true', VITE_BUILD_REVISION: 'smoke' } };
+      env: { ...process.env, AV_API_BASE: `http://127.0.0.1:${apiPort}`, VITE_MODEL: data.model, VITE_OFFLINE_FIXTURE: String(offlineFixture), VITE_BUILD_REVISION: 'smoke' } };
     if (built) {
       const exit = await new Promise<number | null>(done => spawn(process.execPath, [viteJs, 'build', '--outDir', outDir, '--logLevel', 'error'], vite).once('close', done));
       if (exit !== 0) throw new Error(`Preview build failed with exit code ${exit}`);

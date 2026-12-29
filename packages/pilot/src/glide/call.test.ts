@@ -10,6 +10,7 @@ import { distance, latLon, type Pos } from '../geo.ts';
 import { DEFAULT_LIMITS, kmh } from '../limits.ts';
 import type { Relief } from '../relief.ts';
 import { glideCall, zoneOnWay } from './call.ts';
+import type { Glide } from './glide.ts';
 import { glideTo } from './map.ts';
 
 const FIRM: Settled = { verdict: 'ok', reason: null, soft: false };
@@ -154,5 +155,151 @@ describe('the airspace', () => {
     expect(callOf({ zones: [open, closed] })).toMatchObject({ verdict: 'no', zone: closed });
     expect(callOf({ zones: [open] })).toMatchObject({ verdict: 'care', reason: 'airspace', soft: false, zone: open });
     expect(say({ hasAllZones: false })).toBe('ok? air-unchecked');
+  });
+  describe('segment terrain range', () => {
+    const rect = (x0: number, x1: number, y0: number, y1: number): readonly Pos[] => [
+      [x0, y0],
+      [x1, y0],
+      [x1, y1],
+      [x0, y1]
+    ];
+    /** Builds a clear synthetic glide along y = 0 from `[x, ground, z]` samples. */
+    function glideOf(samples: readonly (readonly [x: number, ground: number, z: number])[]): Glide {
+      const steps = samples.map(([x, g, z], i) => ({
+        metres: x,
+        minutes: i * 0.1,
+        z,
+        ground: g,
+        at: [x, 0] as const
+      }));
+      const first = steps[0]!;
+      const last = steps.at(-1)!;
+      return {
+        ok: true,
+        isFound: true,
+        path: [first.at, last.at],
+        steps,
+        stoppedAt: null,
+        arrivalHeight: last.z - last.ground,
+        metres: last.metres,
+        minutes: last.minutes,
+        neededRatio: last.metres / (first.z - last.z),
+        wingRatio: 9,
+        tailwind: 0,
+        hasWind: true,
+        lowest: null,
+        contact: null
+      };
+    }
+    const callOn = (glide: Glide, zones: readonly AirZone[]) =>
+      glideCall(
+        glide,
+        { airAt: () => air(CALM), goalHeight: 50, zones, hasAllZones: true, start: FIRM },
+        DEFAULT_LIMITS
+      );
+    const shelf = zoneOn([rect(5, 10, -2, 2)], {
+      name: 'Shelf',
+      kind: 'nogo',
+      floor: ground(250),
+      ceiling: ground(301)
+    });
+    const cap = zoneOn([rect(5, 10, -2, 2)], {
+      name: 'Cap',
+      kind: 'nogo',
+      floor: ground(100),
+      ceiling: ground(250)
+    });
+    const ascending = glideOf([
+      [0, 1000, 1260],
+      [60, 1030, 1253],
+      [120, 1030, 1246]
+    ]);
+    const descending = glideOf([
+      [0, 1030, 1260],
+      [60, 1000, 1253],
+      [120, 1000, 1246]
+    ]);
+
+    it('catches an AGL floor met near the lower start of an ascending segment', () => {
+      expect(callOn(ascending, [])).toMatchObject({ verdict: 'ok', reason: null, zone: null, metres: null });
+      expect(zoneOnWay(ascending, [shelf])).toEqual({ zone: shelf, metres: 60 });
+      expect(callOn(ascending, [shelf])).toMatchObject({
+        verdict: 'no',
+        reason: 'airspace',
+        zone: shelf,
+        metres: 60
+      });
+    });
+    it('catches an AGL ceiling met near the higher start of a descending segment', () => {
+      expect(callOn(descending, [])).toMatchObject({ verdict: 'ok', reason: null, zone: null, metres: null });
+      expect(zoneOnWay(descending, [cap])).toEqual({ zone: cap, metres: 60 });
+      expect(callOn(descending, [cap])).toMatchObject({
+        verdict: 'no',
+        reason: 'airspace',
+        zone: cap,
+        metres: 60
+      });
+    });
+    it('keeps flat ground, MSL shelves, holes, notices, closed-zone precedence, and below-goal descent unchanged', () => {
+      const flatHigh = glideOf([
+        [0, 1030, 1260],
+        [60, 1030, 1253],
+        [120, 1030, 1246]
+      ]);
+      const flatLow = glideOf([
+        [0, 1000, 1260],
+        [60, 1000, 1253],
+        [120, 1000, 1246]
+      ]);
+      expect(zoneOnWay(flatHigh, [shelf])).toBeNull();
+      expect(zoneOnWay(flatLow, [shelf])).toEqual({ zone: shelf, metres: 60 });
+      expect(zoneOnWay(flatLow, [cap])).toBeNull();
+      expect(zoneOnWay(flatHigh, [cap])).toEqual({ zone: cap, metres: 60 });
+
+      const mslAbove = zoneOn([rect(5, 10, -2, 2)], { kind: 'nogo', floor: sea(1280), ceiling: sea(1331) });
+      const mslBelow = zoneOn([rect(5, 10, -2, 2)], { kind: 'nogo', floor: sea(1100), ceiling: sea(1250) });
+      expect(zoneOnWay(ascending, [mslAbove])).toBeNull();
+      expect(zoneOnWay(ascending, [mslBelow])).toBeNull();
+
+      const withHole = zoneOn([rect(-10, 130, -20, 20), rect(-5, 125, -5, 5)], {
+        kind: 'nogo',
+        floor: ground(250),
+        ceiling: ground(301)
+      });
+      expect(zoneOnWay(ascending, [withHole])).toBeNull();
+      expect(zoneOnWay(ascending, [{ ...withHole, rings: [withHole.rings[0]!] }])).toMatchObject({ metres: 60 });
+
+      expect(zoneOnWay(ascending, [{ ...shelf, kind: 'notice' }])).toBeNull();
+      expect(callOn(ascending, [{ ...shelf, kind: 'notice' }])).toMatchObject({ verdict: 'ok', zone: null });
+
+      const caution = { ...shelf, name: 'Caution', kind: 'ctl' as const };
+      const laterClosed = zoneOn([rect(70, 80, -2, 2)], {
+        name: 'LaterClosed',
+        kind: 'nogo',
+        floor: ground(200),
+        ceiling: ground(301)
+      });
+      expect(zoneOnWay(ascending, [caution, laterClosed])).toEqual({ zone: laterClosed, metres: 120 });
+      expect(callOn(ascending, [caution, laterClosed])).toMatchObject({
+        verdict: 'no',
+        reason: 'airspace',
+        zone: laterClosed,
+        metres: 120
+      });
+      expect(zoneOnWay(ascending, [laterClosed, shelf])).toEqual({ zone: shelf, metres: 60 });
+
+      const belowGoal = zoneOn([rect(115, 125, -2, 2)], {
+        name: 'BelowGoal',
+        kind: 'nogo',
+        floor: ground(0),
+        ceiling: ground(100)
+      });
+      expect(callOn(ascending, [belowGoal])).toMatchObject({
+        verdict: 'no',
+        reason: 'airspace',
+        zone: belowGoal,
+        metres: 120
+      });
+    });
   });
 });

@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { SURFACE_VISIBILITY_BANDS_M } from '@av/sky';
+import { SIGHT } from './call/index.ts';
+import { fillQuantities } from './quantities.ts';
 import { formatter, IMPERIAL, METRIC, signed, UNITS, whole } from './units.ts';
 
 const metric = formatter(METRIC);
@@ -68,17 +71,32 @@ describe('numbers in the units of the pilot', () => {
     expect(steps.map(metric.drift)).toEqual(['0', '0.01', '0.08', '0.3', '1', '1.5']);
     expect(steps.map(imperial.drift)).toEqual(['0', '3', '16', '60', '190', '290']);
   });
-  it('round visibilities down, and long ones more', () => {
-    expect([800, 1500, 4900, 7900, 10_000, 12_600, 38_000].map(metric.sight)).toEqual([
-      '0.8',
-      '1.5',
-      '4.5',
-      '7',
-      '10',
-      '10',
-      '35'
+  it('round visibilities down without crossing warning bands in metric or imperial', () => {
+    const cases: readonly (readonly [metres: number, km: string, mi: string])[] = [
+      [0, '0', '0'],
+      [300, '0.3', '0.1'],
+      [800, '0.8', '0.4'],
+      [1480, '1.4', '0.9'],
+      [1486, '1.4', '0.9'],
+      [1499, '1.4', '0.9'],
+      [1500, '1.5', '0.9'],
+      [4900, '4.5', '3'],
+      [4951, '4.5', '3'],
+      [4999, '4.5', '3'],
+      [5000, '5', '3'],
+      [7900, '7', '4.5'],
+      [8000, '8', '4.5'],
+      [10_000, '10', '6'],
+      [12_600, '10', '7'],
+      [38_000, '35', '20']
+    ];
+    expect(cases.map(([m]) => [m, metric.sight(m), imperial.sight(m)])).toEqual(cases);
+    expect(
+      [METRIC, IMPERIAL].map(units => fillQuantities(`{distance ${SIGHT.no}} / {distance ${SIGHT.care}}`, units))
+    ).toEqual([
+      `${SURFACE_VISIBILITY_BANDS_M.veryLow / 1000} km / ${SURFACE_VISIBILITY_BANDS_M.reduced / 1000} km`,
+      '0.9 mi / 3 mi'
     ]);
-    expect([1500, 5000, 8000, 10_000].map(imperial.sight)).toEqual(['0.9', '3', '5', '6']);
   });
   it('have round steps for dials', () => {
     expect([metric, imperial].map(({ wind, turns }) => wind(5 * turns.wind))).toEqual(['5', '5']);

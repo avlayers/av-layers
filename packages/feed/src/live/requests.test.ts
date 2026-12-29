@@ -91,6 +91,48 @@ describe('requests', () => {
     expect(requests.latestLike('field', 'run|14|')).toEqual({ value: 'b' });
     expect(requests.latestLike('field', 'run|15|')).toBeNull();
   });
+  it('peek returns cached readings without starting or retrying any request', async () => {
+    const load = vi.fn(async () => 42);
+    expect(requests.peek(() => requests.read('field', 'k', load), true)).toBe(LOADING);
+    expect(requests.peek(() => requests.read('field', 'k', load), false)).toEqual(blank('offline'));
+    expect(load).not.toHaveBeenCalled();
+
+    requests.read('field', 'k', load);
+    await settle();
+    expect(requests.peek(() => requests.read('field', 'k', load), false)).toEqual(ready(42));
+    expect(load).toHaveBeenCalledTimes(1);
+
+    const fail = vi.fn(broken);
+    requests.read('field', 'err', fail);
+    await settle();
+    await pass(3000);
+    expect(requests.peek(() => requests.read('field', 'err', fail), true)).toEqual(blank('failed'));
+    expect(fail).toHaveBeenCalledTimes(1);
+
+    /* Stale cached offline failures downgrade to LOADING once online again, without starting a retry */
+    let online = false;
+    const offlineCache = new RequestCache(() => online);
+    const offlineLoad = vi.fn(unheard);
+    offlineCache.read('field', 'off', offlineLoad);
+    await settle();
+    expect(offlineCache.peek(() => offlineCache.read('field', 'off', offlineLoad), false)).toEqual(blank('offline'));
+    online = true;
+    expect(offlineCache.peek(() => offlineCache.read('field', 'off', offlineLoad), true)).toBe(LOADING);
+
+    online = false;
+    const partialLoad = vi.fn(async (_signal: AbortSignal, publish: (v: number) => void) => {
+      publish(7);
+      return unheard();
+    });
+    offlineCache.read('field', 'part', partialLoad);
+    await settle();
+    expect(offlineCache.peek(() => offlineCache.read('field', 'part', partialLoad), false)).toEqual(
+      ready(7, blank('offline'))
+    );
+    online = true;
+    expect(offlineCache.peek(() => offlineCache.read('field', 'part', partialLoad), true)).toEqual(ready(7, LOADING));
+    expect([offlineLoad.mock.calls.length, partialLoad.mock.calls.length]).toEqual([1, 1]);
+  });
   it('are limited in number per kind', async () => {
     const { calls, load } = byHand<number>();
     for (const key of ['1', '2', '3']) requests.read('a', key, load, { atOnce: 2 });

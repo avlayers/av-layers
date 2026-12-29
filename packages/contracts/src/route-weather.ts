@@ -1,5 +1,5 @@
 import { gridSpacingM, type Grid } from './geometry.ts';
-import { renderedFrames, type ManifestV5 } from './publication.ts';
+import { renderedFrames, sameObjectRef, type ManifestV5 } from './publication.ts';
 import { hexSlice } from './reader-digest.ts';
 
 /**
@@ -29,7 +29,9 @@ export function routeGrid(grid: Grid, targetStepM = ROUTE_STEP_M) {
   };
 }
 
-export const routeWeatherPrefix = (model: string, buildId: string): string => `route-weather/v1/${model}/${buildId}`;
+export const routeWeatherPrefix = (model: string, buildId: string): string => `route-weather/v2/${model}/${buildId}`;
+/** Previous route-weather prefix, exported solely for transitional pruning and storage tallying until v1 empties. */
+export const legacyRouteWeatherPrefix = (model: string, buildId: string): string => `route-weather/v1/${model}/${buildId}`;
 
 export const routeWeatherKey = (prefix: string, part?: number): string =>
   part === undefined ? `${prefix}/index.bin` : `${prefix}/${part}.bin`;
@@ -63,9 +65,9 @@ export function routeRecordIndex(layout: { spatial: boolean; windows: number }, 
 // Recreate the prefix from the admitted manifest. No dimensions, offsets or keys come from untrusted JSON.
 function directory(m: ManifestV5, map: Ref) {
   const layout = routeWeatherLayout(m);
-  if (!layout || (m.mapData && (m.mapData.bytes !== map.bytes || m.mapData.sha256 !== map.sha256))) throw new Error('Route weather identity mismatch');
+  if (!layout || (m.mapData && !sameObjectRef(m.mapData, map))) throw new Error('Route weather identity mismatch');
   const header = new TextEncoder().encode(JSON.stringify([
-    'route-weather/v1', m.model, m.buildId, map.bytes, map.sha256, m.expiresAt,
+    'route-weather/v2', m.model, m.buildId, map.bytes, map.sha256, m.expiresAt,
     m.surfaces.map(s => [s.kind, s.gridHash, s.grid.width, s.grid.height]),
     renderedFrames(m).map(f => [f.id, f.validTime]),
     ...(layout.spatial ? [['spatial', layout.stride, layout.cellBytes, layout.tile, layout.hours, layout.tilesPerPart]] : [])

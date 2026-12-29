@@ -5,7 +5,9 @@ import type { ManifestV5 } from '@av/contracts';
 import { OFFLINE_PRODUCT } from '@av/contracts/fixture-product';
 import { seriesPlaneBytes, seriesPrefix, untransposeSeriesWindow, windSeriesLayoutSchema } from '@av/contracts/wind-series';
 import { createApp } from '../src/index';
-import { apiRequest, bodyOf, encodeJson, limiter, workerEnv } from './api-env';
+import { inFlightAllocationBytes } from '../src/resources';
+import { ABSENT_MS } from '../src/tile-file';
+import { apiRequest, bodyOf, encodeJson, gate, limiter, waitContext, workerEnv } from './api-env';
 
 // The fixture build holds two frames and a dozen overview chunks: windows of one frame and parts of five chunks give it
 // two windows and three parts.
@@ -53,7 +55,7 @@ function serving(objects = stored.objects, changed?: (key: string, bytes: Uint8A
   });
   const app = createApp({ products: { [local.manifest.model]: OFFLINE_PRODUCT } }), env = workerEnv({ get }, { NUMERIC_RATE_LIMITER: limiter(), AV_RESPONSE_CACHE: 'off' });
   const runs = `/v1/models/${local.manifest.model}/runs/${local.manifest.buildId}`;
-  return { get, call: (path: string) => app.fetch(apiRequest(`${runs}${path}`, {}, { ip: '192.0.2.10' }), env, { waitUntil() {} } as never) };
+  return { get, call: (path: string, init?: RequestInit) => app.fetch(apiRequest(`${runs}${path}`, init ?? {}, { ip: '192.0.2.10' }), env, { waitUntil() {} } as never) };
 }
 const bytesOf = async (res: Response) => { expect(res.status, await res.clone().text()).toBe(200); return new Uint8Array(await res.arrayBuffer()); };
 
@@ -170,4 +172,210 @@ it('answers 404 without a copy, after a copy is removed, and 503 for a copy that
   }
   large.set(`${prefix}/index.json`, encodeJson(largeIndex));
   expect((await serving(large).call('/series')).status).toBe(200);
+});
+
+it('rejects present empty and malformed series indexes without negative caching while keeping bounded absence, transient retry, and abort semantics', async () => {
+  const indexKey = `${prefix}/index.json`, validIndex = stored.objects.get(indexKey)!;
+  const runs = `/v1/models/${local.manifest.model}/runs/${local.manifest.buildId}`;
+  const countIndexReads = (get: { mock: { calls: unknown[][] } }) => get.mock.calls.filter(([key]) => key === indexKey).length;
+
+  // 1. Present zero-byte index -> 503 publication-invalid (never negatively cached; immediate recovery on replacement).
+  {
+    const objects = new Map(stored.objects);
+    objects.set(indexKey, new Uint8Array(0));
+    const api = serving(objects);
+    for (const [i, path] of (['/series', '/series/pack?runs=fine:0:0'] as const).entries()) {
+      const res = await api.call(path);
+      expect(res.status, path).toBe(503);
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      expect(res.headers.get('retry-after')).toBeNull();
+      expect(await res.json()).toMatchObject({ title: 'publication-invalid' });
+      expect(countIndexReads(api.get)).toBe(i + 1);
+    }
+    objects.set(indexKey, validIndex);
+    const recoveredIndex = await api.call('/series');
+    expect(recoveredIndex.status).toBe(200);
+    expect(windSeriesLayoutSchema.parse(await recoveredIndex.json()).frames).toEqual(local.manifest.frames.map(frame => frame.id));
+    expect(countIndexReads(api.get)).toBe(3);
+    const recoveredPack = await api.call('/series/pack?runs=fine:0:0');
+    expect(recoveredPack.status).toBe(200);
+    await recoveredPack.arrayBuffer();
+    expect(countIndexReads(api.get)).toBe(3);
+  }
+
+  // 1b. Concurrent zero-byte reads coalesce to one R2 read, both answer 503 publication-invalid, and leave nothing cached.
+  {
+    const blocked = gate();
+    let indexReads = 0, useEmpty = true;
+    const get = vi.fn(async (key: string, options?: { range?: { offset: number; length: number } }) => {
+      if (key === indexKey) {
+        indexReads++;
+        if (useEmpty) {
+          blocked.open();
+          await blocked.released;
+          return { size: 0, body: bodyOf(new Uint8Array(0)) };
+        }
+      }
+      const file = stored.objects.get(key), range = options?.range;
+      if (!file) return null;
+      const bytes = Uint8Array.from(range ? file.subarray(range.offset, range.offset + range.length) : file);
+      return { size: file.length, ...(range ? { range } : {}), customMetadata: stored.metadata.get(key), body: bodyOf(bytes) };
+    });
+    const app = createApp({ products: { [local.manifest.model]: OFFLINE_PRODUCT } });
+    const env = workerEnv({ get }, { NUMERIC_RATE_LIMITER: limiter(), AV_RESPONSE_CACHE: 'off' });
+    const call = (path: string) => app.fetch(apiRequest(`${runs}${path}`, {}, { ip: '192.0.2.10' }), env, { waitUntil() {} } as never);
+    const p1 = call('/series');
+    await blocked.opened;
+    const p2 = call('/series/pack?runs=fine:0:0');
+    // Allow p2 to pass pinnedBuild() and attach to p1's in-flight binaryRead before releasing.
+    await new Promise(resolve => setTimeout(resolve, 25));
+    blocked.release();
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(indexReads).toBe(1);
+    for (const res of [r1, r2]) {
+      expect(res.status).toBe(503);
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      expect(await res.json()).toMatchObject({ title: 'publication-invalid' });
+    }
+    useEmpty = false;
+    expect((await call('/series')).status).toBe(200);
+    expect(indexReads).toBe(2);
+  }
+
+  // 2. Malformed nonempty index (bad JSON and bad schema) -> 503 publication-invalid, not negatively cached.
+  {
+    const objects = new Map(stored.objects);
+    const api = serving(objects);
+    let expectedReads = 0;
+    for (const bad of [new TextEncoder().encode('{'), encodeJson({ wrong: true })]) {
+      objects.set(indexKey, bad);
+      for (const path of ['/series', '/series/pack?runs=fine:0:0']) {
+        const res = await api.call(path);
+        expectedReads++;
+        expect(res.status, path).toBe(503);
+        expect(res.headers.get('cache-control')).toBe('no-store');
+        expect(res.headers.get('retry-after')).toBeNull();
+        expect(await res.json()).toMatchObject({ title: 'publication-invalid' });
+        expect(countIndexReads(api.get)).toBe(expectedReads);
+      }
+    }
+    objects.set(indexKey, validIndex);
+    expect((await api.call('/series')).status).toBe(200);
+    expect((await api.call('/series/pack?runs=fine:0:0')).status).toBe(200);
+    expect(countIndexReads(api.get)).toBe(expectedReads + 1);
+  }
+
+  // 3. Transient storage failure -> retryable 503 publication-unavailable, not negatively cached.
+  {
+    let failStorage = true;
+    let indexReads = 0;
+    const get = vi.fn(async (key: string, options?: { range?: { offset: number; length: number } }) => {
+      if (key === indexKey) {
+        indexReads++;
+        if (failStorage) throw new Error('r2 transient error');
+      }
+      const file = stored.objects.get(key), range = options?.range;
+      if (!file) return null;
+      const bytes = Uint8Array.from(range ? file.subarray(range.offset, range.offset + range.length) : file);
+      return { size: file.length, ...(range ? { range } : {}), customMetadata: stored.metadata.get(key), body: bodyOf(bytes) };
+    });
+    const app = createApp({ products: { [local.manifest.model]: OFFLINE_PRODUCT } });
+    const env = workerEnv({ get }, { NUMERIC_RATE_LIMITER: limiter(), AV_RESPONSE_CACHE: 'off' });
+    const call = (path: string) => app.fetch(apiRequest(`${runs}${path}`, {}, { ip: '192.0.2.10' }), env, { waitUntil() {} } as never);
+    for (const path of ['/series', '/series/pack?runs=fine:0:0']) {
+      const res = await call(path);
+      expect(res.status, path).toBe(503);
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      expect(res.headers.get('retry-after')).toBe('1');
+      expect(await res.json()).toMatchObject({ title: 'publication-unavailable' });
+    }
+    expect(indexReads).toBe(2);
+    failStorage = false;
+    expect((await call('/series')).status).toBe(200);
+    expect((await call('/series/pack?runs=fine:0:0')).status).toBe(200);
+    expect(indexReads).toBe(3);
+  }
+
+  // 4. Aborted request (pre-aborted and in-flight) -> 499, not negatively cached.
+  {
+    const blocked = gate();
+    let blockNextIndex = false;
+    let indexReads = 0;
+    const get = vi.fn(async (key: string, options?: { range?: { offset: number; length: number } }) => {
+      if (key === indexKey) {
+        indexReads++;
+        if (blockNextIndex) {
+          blockNextIndex = false;
+          blocked.open();
+          await blocked.released;
+        }
+      }
+      const file = stored.objects.get(key), range = options?.range;
+      if (!file) return null;
+      const bytes = Uint8Array.from(range ? file.subarray(range.offset, range.offset + range.length) : file);
+      return { size: file.length, ...(range ? { range } : {}), customMetadata: stored.metadata.get(key), body: bodyOf(bytes) };
+    });
+    const app = createApp({ products: { [local.manifest.model]: OFFLINE_PRODUCT } });
+    const env = workerEnv({ get }, { NUMERIC_RATE_LIMITER: limiter(), AV_RESPONSE_CACHE: 'off' });
+    const call = (path: string, init?: RequestInit, ctx = waitContext()) =>
+      app.fetch(apiRequest(`${runs}${path}`, init ?? {}, { ip: '192.0.2.10' }), env, ctx.ctx as never);
+
+    const preAborted = new AbortController();
+    preAborted.abort(new Error('client-aborted'));
+    const preRes = await call('/series', { signal: preAborted.signal });
+    expect(preRes.status).toBe(499);
+    expect(preRes.headers.get('cache-control')).toBe('no-store');
+    expect(indexReads).toBe(0);
+
+    blockNextIndex = true;
+    const inFlight = new AbortController(), ctx = waitContext();
+    const pending = call('/series/pack?runs=fine:0:0', { signal: inFlight.signal }, ctx);
+    await blocked.opened;
+    inFlight.abort(new Error('client-aborted-in-flight'));
+    const midRes = await pending;
+    expect(midRes.status).toBe(499);
+    expect(midRes.headers.get('cache-control')).toBe('no-store');
+    blocked.release();
+    await ctx.settle();
+
+    expect((await call('/series')).status).toBe(200);
+    expect((await call('/series/pack?runs=fine:0:0')).status).toBe(200);
+  }
+
+  // 5. Actual absent index (object === null) -> 404 with bounded negative caching for ABSENT_MS, recovering after TTL.
+  {
+    const now = Date.now();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(now);
+    try {
+      const objects = new Map(stored.objects);
+      objects.delete(indexKey);
+      const api = serving(objects);
+      const first = await api.call('/series');
+      expect(first.status).toBe(404);
+      expect(first.headers.get('cache-control')).toBe('no-store');
+      expect(await first.json()).toMatchObject({ title: 'unknown-resource' });
+      expect(countIndexReads(api.get)).toBe(1);
+
+      // Even after the copy lands, reads within ABSENT_MS hit the negative cache without re-reading R2.
+      objects.set(indexKey, validIndex);
+      vi.setSystemTime(now + ABSENT_MS - 1_000);
+      for (const path of ['/series', '/series/pack?runs=fine:0:0']) {
+        const cachedAbsent = await api.call(path);
+        expect(cachedAbsent.status, path).toBe(404);
+        expect(await cachedAbsent.json()).toMatchObject({ title: 'unknown-resource' });
+      }
+      expect(countIndexReads(api.get)).toBe(1);
+
+      // Past ABSENT_MS, the negative cache expires and both endpoints serve the published copy.
+      vi.setSystemTime(now + ABSENT_MS + 1);
+      expect((await api.call('/series')).status).toBe(200);
+      expect(countIndexReads(api.get)).toBe(2);
+      expect((await api.call('/series/pack?runs=fine:0:0')).status).toBe(200);
+      expect(countIndexReads(api.get)).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+  expect(inFlightAllocationBytes()).toBe(0);
 });

@@ -275,8 +275,8 @@ async function launchesBundle(base: string | undefined, config: ResolvedConfig, 
     define: { 'import.meta.env.LAUNCHES': true },
     plugins: [
       preact(), apiPreconnect(base),
-      browserBundleBudget({ entry: 66_200, firstForecast: 66_200, lazy: 159_800,
-        features: [{ entries: [/\/features\/packs\/launch-offline\.tsx$/], label: 'Launch downloads', limit: 19_800 }],
+      browserBundleBudget({ entry: 66_200, firstForecast: 66_200, lazy: 160_500,
+        features: [{ entries: [/\/features\/packs\/launch-offline\.tsx$/], label: 'Launch downloads', limit: 21_000 }],
         css: { entry: 5_800, firstForecast: 5_800, lazy: 13_000 } }),
       {
         name: 'launch-precache',
@@ -406,7 +406,7 @@ export default defineConfig(({ mode }) => ({
   // Budgets: gzip as CI builds (ci.yml's env). How a cap moves: docs/preview-performance.md#bundle-caps.
   // The first forecast counts MapLibre GL and the pinned @deck.gl/* and @luma.gl/* wind renderer; the MapLibre worker is
   // prefetched beside it.
-  plugins: [preact(), localTilesProxy(mode), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), basemapPreconnect(), contentSecurityPolicy(apiBase(mode), satelliteTilesEnv(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 794_600, lazy: 266_500,
+  plugins: [preact(), localTilesProxy(mode), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), basemapPreconnect(), contentSecurityPolicy(apiBase(mode), satelliteTilesEnv(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 794_600, lazy: 268_000,
     features: [
       { entries: [/\/app\/glide-wiring\.ts$/], label: 'Glide', limit: 16_100, css: 2_800 },
       { entries: [/\/features\/snowglobe\/snowglobe-view\.tsx$/], label: 'Snowglobe', limit: 58_500, css: 2_800 },
@@ -418,7 +418,7 @@ export default defineConfig(({ mode }) => ({
       // Layers, Key, Settings and Help: loaded after the first forecast.
       { entries: [/\/shell\/sheets\.tsx$/], label: 'Sheets', limit: 7_900, css: 3_500 }
     ],
-    worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_500, firstForecast: 18_500, lazy: 19_600 } }), {
+    worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_500, firstForecast: 18_500, lazy: 19_800 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {
@@ -433,7 +433,7 @@ export default defineConfig(({ mode }) => ({
     // The browser floor in README.md; CSS is lowered to it too.
     target: BROWSER_FLOOR,
     cssTarget: BROWSER_FLOOR,
-    sourcemap: true,
+    sourcemap: 'hidden',
     outDir: 'dist',
     rollupOptions: {
       input: ['index.html', 'windgram-fixtures.html'].map(page => fileURLToPath(new URL(page, import.meta.url))),
@@ -448,7 +448,7 @@ export default defineConfig(({ mode }) => ({
           const path = id.replaceAll('\\', '/');
           // A new lazy importer can split the entry's shared dependencies and pull other chunks into startup.
           if (/\/node_modules\/preact\/(?:jsx-runtime\/)?dist\//.test(path)
-            || /\/src\/(?:client-(?:auto|time)|site-version|wind-data|platform\/(?:storage|connection))\.ts$/.test(path)
+            || /\/src\/(?:client-(?:auto|outlook|time)|site-version|wind-data|platform\/(?:storage|connection))\.ts$/.test(path)
             || /\/features\/(?:airspace\/airspace-release|navigation\/(?:stored-view|query-model)|packs\/pack-shell|timeline\/timeline-model)\.ts$/.test(path)) return 'startup';
           if (path.endsWith('/src/ui/distance.ts')) return 'distance';
           if (path.endsWith('/src/platform/perf-readout.ts')) return 'perf-readout';

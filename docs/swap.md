@@ -73,10 +73,8 @@ has the same links on a phone and a desktop, and the steps for each question of 
 - The Convergence Field. v2 has its lines and the vertical velocity, which a link to the
   Field opens.
 - Satellite pictures of a season. v2 has the cloud-free ones.
-- XContest points of a route, its FAI sectors and its closing rings.
 - The five recent routes. v2 keeps those that the pilot saves.
 - The check of a WRF forecast against the model that drives it.
-- A switch for the hatching of hazards on XC reach. v2 always draws it.
 - Buttons for a slower wing and a later start. In v2 the speed is below the side view and the
   start on the time bar.
 - Links that open another forecast on the layer of the map. v2 opens Windy and Meteoblue with

@@ -1,11 +1,14 @@
 /** The way around airspace, below it or above it. */
 import { by } from '@av/sky/math';
-import { isPassed, limitsOn, worstZone, type AirZone, type Heights } from '../airspace.ts';
-import { within, type FlyingHeights } from './heights.ts';
+import { isCrossed, isPassed, limitsOn, limitsOver, worstZone, type AirZone, type Heights } from '../airspace.ts';
+import { climbTo, LOW, within, type FlyingHeights } from './heights.ts';
 import type { Piece } from './pieces.ts';
 
 /** Least free height between airspaces, m. */
 const MIN_FREE = 320;
+export const roomBelow = (zone: AirZone, ground: number): boolean =>
+  limitsOver(zone, ground)[0] >= ground + LOW + MIN_FREE;
+
 /** The greatest free height in one piece between two limits. Zones can overlap. */
 function freeBand([low, high]: Heights, taken: readonly Heights[]): Heights {
   let best: Heights = [low, low];
@@ -36,17 +39,26 @@ export function avoid(
   { from, to }: Pick<Piece, 'from' | 'to'>,
   ground: Heights,
   heights: FlyingHeights,
-  zones: readonly AirZone[]
+  zones: readonly AirZone[],
+  below?: ReadonlySet<AirZone>
 ): Avoiding {
   const { floor, high } = heights;
-  const met = zones.filter(zone => isPassed(zone, { from, to, ground, heights: [floor, high] }));
+  // The space below a shelf is fixed even where the top of lift changes.
+  let shelf = Infinity;
+  const met = zones.filter(zone => {
+    if (!below?.has(zone)) return isPassed(zone, { from, to, ground, heights: [floor, high] });
+    if (!isCrossed(zone, from, to)) return false;
+    shelf = Math.min(shelf, limitsOn(zone, ground)[0]);
+    return true;
+  });
   const taken = met.map(zone => limitsOn(zone, ground));
-  const [bottom, top] = freeBand([floor, high], taken);
+  const [bottom, top] = freeBand([floor, shelf === Infinity ? high : shelf], taken);
   if (top - bottom < MIN_FREE) return { ...NO_LIMITS, heights, zone: worstZone(met) };
-  const free = within(heights, [bottom, top]);
+  const lid = climbTo(top < high ? top : shelf);
+  const free = within(heights, [bottom, lid]);
   return {
     heights: free,
-    lid: top < high ? free.high : Infinity,
+    lid,
     base: bottom > floor ? bottom : -Infinity,
     zone: null
   };

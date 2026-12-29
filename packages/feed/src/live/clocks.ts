@@ -20,12 +20,22 @@ export class Clocks {
     this.now = now;
   }
   /** Until the time zones have loaded all places have the one of the device. */
-  async load(zones: () => Promise<ZoneOf>, onChange: () => void): Promise<void> {
-    this.zoneOf = await loadWithRetry(zones, () => {
-      this.lack = blank('failed');
-      onChange();
-    });
-    onChange();
+  load(zones: () => Promise<ZoneOf>, onChange: () => void, signal?: AbortSignal): Promise<void> {
+    return loadWithRetry(
+      zones,
+      () => {
+        this.lack = blank('failed');
+        onChange();
+      },
+      signal
+    ).then(
+      zoneOf => {
+        if (signal?.aborted) return;
+        this.zoneOf = zoneOf;
+        onChange();
+      },
+      () => {}
+    );
   }
   at({ lat, lon }: LatLon): Clock {
     const { lack, zoneOf } = this;

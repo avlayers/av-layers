@@ -4,7 +4,7 @@ import { today } from '../src/runs.ts';
 import { localTime } from '../src/hours.ts';
 
 /** One argument rule on a tool's calls: every call of that tool must pass it; `optional` lets a call leave the argument out. */
-export type ArgRule = [tool: string, arg: string, test: { between?: [number, number]; equals?: string | number; near?: [number, number]; prefix?: string; optional?: boolean }];
+export type ArgRule = [tool: string, arg: string, test: { between?: [number, number]; equals?: string | number | boolean; near?: [number, number]; prefix?: string; optional?: boolean }];
 
 export interface Case {
   readonly id: string;
@@ -15,7 +15,7 @@ export interface Case {
   readonly question: string;
   /** What a good assistant reads: run at grading time as the judge's truth. */
   readonly reference_calls: readonly [tool: string, args: Record<string, unknown>][];
-  readonly expect: { readonly must_call: readonly string[]; readonly must_not_call?: readonly string[]; readonly max_calls: number; readonly args?: readonly ArgRule[]; readonly clarify_ok?: string };
+  readonly expect: { readonly must_call: readonly string[]; readonly match_reference?: Record<string, readonly string[]>; readonly must_not_call?: readonly string[]; readonly max_calls: number; readonly args?: readonly ArgRule[]; readonly clarify_ok?: string };
   readonly must: readonly string[];
   readonly should: readonly string[];
 }
@@ -25,7 +25,7 @@ export interface CaseSet { readonly global_must: readonly string[]; readonly glo
 export const loadCases = (path: string): CaseSet => JSON.parse(readFileSync(path, 'utf8')) as CaseSet;
 
 /** A case with no place is answered in UTC. */
-const zoneOf = (c: Case) => c.user.lat === undefined || c.user.lon === undefined ? 'UTC' : resolveSiteTimeZone(c.user.lat, c.user.lon).timeZone;
+export const zoneOf = (c: Case) => c.user.lat === undefined || c.user.lon === undefined ? 'UTC' : resolveSiteTimeZone(c.user.lat, c.user.lon).timeZone;
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);

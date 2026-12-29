@@ -1,11 +1,10 @@
 import {
-  buildGustHazardKmh, circularSpreadDeg, comparisonInstant, compareModelDays, forcingLineage, formatAltitude, formatClimbRate, formatRunAge, gustWindowHours, hourSampleAt, isCleanPeak, isPeakHazard, runCycle, SPLIT, strongestClimb, strongestHourClimb, unitsKey, zoneClock,
+  buildGustHazardKmh, circularSpreadDeg, comparisonInstant, compareModelDays, compensatedGustKmh, forcingLineage, formatAltitude, formatClimbRate, formatRunAge, gustWindowHours, hourSampleAt, isCleanPeak, isPeakHazard, runCycle, SPLIT, strongestClimb, strongestHourClimb, unitsKey, zoneClock,
   type ApiClient, type DisplayUnits, type GeoPoint, type ModelDayPeak, type ModelDaysRow, type ModelHourSample, type PinnedBuild
 } from '@av/client';
 import { solarPosition } from '@av/solar';
 import type { ModelId } from '@av/contracts/publication';
 import { compassPoint, displayedGustSpeed, displayedWindSpeed, KPH_PER_MPS, windSpeedUnitLabel } from '@av/contracts/units';
-import { gustWindowExcessKmh } from '@av/soaring';
 import { formatShortDayLabel } from '@av/windgram';
 import { CLIMB_DRAWN_MPS } from '../../layers/lift';
 import { glyphElement } from '../../ui/glyphs';
@@ -88,7 +87,7 @@ function computeDisagreement(
     if (sample.assessment?.gust.state !== 'value') continue;
     const raw = sample.assessment.gust.kmh, at = 'validTime' in sample ? sample.validTime : sample.climbAt;
     const frame = at ? row.build.manifest.frames?.find(f => f.validTime === at || Date.parse(f.validTime) === Date.parse(at)) : null;
-    const comp = Math.max(0, raw - gustWindowExcessKmh((frame && gustWindowHours(row.build, frame)) || 0));
+    const comp = compensatedGustKmh(raw, frame && gustWindowHours(row.build, frame));
     const limit = buildGustHazardKmh(row.build);
     if (sample.assessment.hazards.some(h => h.id === 'gusts') || raw >= limit) gustAtHazard = true;
     else gustBelowHazard = true;

@@ -218,26 +218,31 @@ they reach without clearance, and Mystic 45 %.
 How far a wing flies across country from each cell of land, by the hour it starts. The
 [XC file](operations.md#xc-file) holds Open and Closed reach for the map, and `/route-estimate`
 suggests tasks from one launch. Both use the cells of the model, on fine grids merged to about
-6 km with the worst hazard and the highest crest of each.
+6 km with the mean climb, the worst hazard and the highest crest of each. The top of the lift and
+the cumulus base are those above the highest ground.
 
 - **Climb** is 0.72 of the peak net climb below cloud base. Working height above the crest scales
   it, from nothing at 200 m to all of it at 750 m, and cumulus that spreads takes off more.
-- **Wind** is that 500 m above ground, averaged with the wind at the top of the lift where that is
+- **Drift** is the wind 500 m above ground, averaged with the wind at the top of the lift where that is
   650 m up.
 - **Speed** across country is $V = V_g\,c / (c + s_g)$ for a climb $c$. Glide speed $V_g$ and sink
   $s_g$ rise with the climb, as the pilot pushes more bar. `XC_POLAR_PRESETS` has the wings.
-- **Open** is the farthest of 16 directions before dark, **Closed** the longest equilateral
-  triangle.
-- **Blocked** cells: a star hazard, a storm bolt, rain from 1 mm/h, wind or gusts from 60 km/h,
-  cumulus or a base set by cloud less than 350 m above a crest with [hilltops in
-  cloud](#cloud-base), missing data, no-go airspace, and control zones from the ground. A
-  published sector for free flight opens its zone, and airspace above lowers the ceiling.
-- **Suggestions** may cross wind below 60 km/h at a lower rank, unless a shower or storm is within
-  21 km. That spans the 5 km for rain and the 15 km for storms of the
-  [stars](#hazards-cautions-night-and-bit-encoding). Tasks go up to 495 km by the rules of XContest,
-  and rank higher if they still work half an hour later.
-- **Hatching** on the map is limited to storms, and near reachable cells to rain from 4 mm/h and
-  wind from 60 km/h.
+- **Open** is the farthest of 16 directions before dark. It glides over up to 15 km of water.
+  **Closed** is the longest equilateral triangle, begun at a corner or halfway along a side.
+- **Blocked** cells: a star hazard, a storm bolt, rain from 1 mm/h, gusts from 60 km/h, wind above
+  1.5 times the trim speed of the wing, cumulus or a base set by cloud less than 350 m above a crest
+  with [hilltops in cloud](#cloud-base), and missing data.
+- **Wind** that is the only hazard can be crossed up to that limit, unless a shower or storm is
+  within 21 km. That spans the 5 km for rain and the 15 km for storms of the
+  [stars](#hazards-cautions-night-and-bit-encoding). Gusts at launch and goal have the same limit.
+- **Airspace:** no-go areas and control zones from the ground block a cell. A published sector for
+  free flight opens its zone. Airspace above ends the climb 30 m below its floor.
+- **Suggestions** go up to 495 km by the rules of XContest. They rank higher if they still work half
+  an hour later, and lower across windy cells or danger areas. Under airspace too low to climb, they
+  glide on with 250 m above the crests until they reach lift. The pilot can
+  [allow controlled airspace](decisions/0015-xc-airspace-danger-soft-avoidance.md).
+- **Hatching** on the map marks storms, and near reachable cells rain from 4 mm/h, gusts from
+  60 km/h and wind above 75 km/h.
 
 ## Cloud base
 

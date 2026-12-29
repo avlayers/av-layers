@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
+import { routeWeatherKey, routeWeatherPrefix } from '@av/contracts/route-weather';
 import { seriesPrefix, windSeriesSchema } from '@av/contracts/wind-series';
 import { MemoryStorage } from '~tests/memory-storage.js';
-import { SERIES_SWEEP_GRACE_MS, seriesKept, sweepWindSeries, writeWindSeries } from './wind-series.js';
+import { isTopLevelIndexedCopyIndex, retainedIndexedCopies } from './indexed-copy-retention.js';
+import { SERIES_SWEEP_GRACE_MS, sweepWindSeries, writeWindSeries } from './wind-series.js';
 
 // Two chunks a part, so a three-chunk page splits; lift windows are half as long as fine's.
 vi.mock('@av/contracts/wind-series', async importOriginal => ({ ...await importOriginal<typeof import('@av/contracts/wind-series')>(), seriesPartSlots: () => 2, seriesWindow: (chunkBytes: number) => chunkBytes === 4 ? 6 : 12 }));
@@ -161,7 +163,7 @@ it('retains the active latestBuildId when copying another retained build after a
     ...(id === B ? { mapData: { sha256: sha(rootB), bytes: rootB.length } } : {})
   });
   const pointer = { version: 1 as const, model: 'gfs' as const, latestBuildId: A, retained: [A, B, C].map(entry) };
-  expect(seriesKept(pointer, B)).toEqual(new Set([A, B, C]));
+  expect(retainedIndexedCopies(pointer, B)).toEqual(new Set([A, B, C]));
   store.set('catalog/gfs/latest.json', json(pointer));
   store.set(`${seriesPrefix('gfs', Z)}/index.json`, Uint8Array.of(1));
   store.set(`${seriesPrefix('gfs', Z)}/fine/0/0-0.bin`, Uint8Array.of(2));
@@ -403,4 +405,132 @@ it('sweepWindSeries rejects invalid model slugs and negative grace windows', asy
   await expect(sweepWindSeries(store, 'GFS')).rejects.toThrow('Invalid model ID');
   await expect(sweepWindSeries(store, 'gfs', { graceMs: -1 })).rejects.toThrow('Invalid grace window');
   await expect(sweepWindSeries(store, 'gfs', { graceMs: Number.NaN })).rejects.toThrow('Invalid grace window');
+});
+
+it('ignores nested index.json files, leaves payloads intact on index delete failure, and converges after phase-boundary abort', async () => {
+  const root = seriesPrefix('gfs', '');
+  expect(isTopLevelIndexedCopyIndex(root, `${root}${Z}/index.json`, 'index.json')).toBe(true);
+  expect(isTopLevelIndexedCopyIndex(root, `${root}${Z}/fine/index.json`, 'index.json')).toBe(false);
+  expect(isTopLevelIndexedCopyIndex(root, `${root}index.json`, 'index.json')).toBe(false);
+  expect(isTopLevelIndexedCopyIndex(root, `${root}/index.json`, 'index.json')).toBe(false);
+
+  // A nested fine/index.json on the requested build never counts as a published top-level index.
+  const store = new Store();
+  publish(store, A);
+  store.set(`${seriesPrefix('gfs', A)}/fine/index.json`, Uint8Array.of(9));
+  // Retired build Z has both a top-level index and a nested index-like file plus payload parts.
+  store.set(`${seriesPrefix('gfs', Z)}/index.json`, Uint8Array.of(1));
+  store.set(`${seriesPrefix('gfs', Z)}/fine/index.json`, Uint8Array.of(2));
+  store.set(`${seriesPrefix('gfs', Z)}/fine/0/0-0.bin`, Uint8Array.of(3));
+  // Unrelated prefixes must never be touched.
+  const otherModel = `${seriesPrefix('icon-eu', Z)}/index.json`;
+  const otherCopy = routeWeatherKey(routeWeatherPrefix('gfs', Z));
+  store.set(otherModel, Uint8Array.of(4));
+  store.set(otherCopy, Uint8Array.of(5));
+
+  // Failed index delete leaves all payload parts (including nested index-like file) intact.
+  const failingStore = new Store();
+  for (const [k, v] of store.objects) failingStore.objects.set(k, { ...v });
+  failingStore.delete = async keys => {
+    failingStore.deletedBatches.push([...keys]);
+    throw new Error('index delete failed');
+  };
+  await expect(writeWindSeries(failingStore, 'gfs')).rejects.toThrow('index delete failed');
+  expect(failingStore.deletedBatches).toEqual([[`${seriesPrefix('gfs', Z)}/index.json`]]);
+  expect(failingStore.bytes(`${seriesPrefix('gfs', A)}/index.json`)).toBeDefined();
+  expect(failingStore.bytes(`${seriesPrefix('gfs', Z)}/index.json`)).toBeDefined();
+  expect(failingStore.bytes(`${seriesPrefix('gfs', Z)}/fine/index.json`)).toBeDefined();
+  expect(failingStore.bytes(`${seriesPrefix('gfs', Z)}/fine/0/0-0.bin`)).toBeDefined();
+
+  // Abort between deletion phases removes only the top-level index; retry removes remaining parts and nested file.
+  const abortController = new AbortController();
+  const baseDelete = store.delete.bind(store);
+  store.delete = async keys => {
+    await baseDelete(keys);
+    if (keys.includes(`${seriesPrefix('gfs', Z)}/index.json`)) abortController.abort(new Error('interrupted'));
+  };
+  await expect(writeWindSeries(store, 'gfs', { signal: abortController.signal })).rejects.toThrow('interrupted');
+  expect(store.deletedBatches).toEqual([[`${seriesPrefix('gfs', Z)}/index.json`]]);
+  expect(store.bytes(`${seriesPrefix('gfs', A)}/index.json`)).toBeDefined();
+  expect(store.bytes(`${seriesPrefix('gfs', Z)}/index.json`)).toBeUndefined();
+  expect(store.bytes(`${seriesPrefix('gfs', Z)}/fine/index.json`)).toBeDefined();
+  expect(store.bytes(`${seriesPrefix('gfs', Z)}/fine/0/0-0.bin`)).toBeDefined();
+
+  // Pre-aborted signal deletes nothing.
+  store.delete = baseDelete;
+  store.deletedBatches = [];
+  await expect(writeWindSeries(store, 'gfs', { signal: AbortSignal.abort(new Error('already aborted')) })).rejects.toThrow('already aborted');
+  expect(store.deletedBatches).toEqual([]);
+
+  // Retry converges and removes remaining payload parts (including nested fine/index.json) without touching unrelated prefixes.
+  expect(await writeWindSeries(store, 'gfs')).toMatchObject({ status: 'present', buildId: A, deleted: 2 });
+  expect(store.deletedBatches).toEqual([expect.arrayContaining([`${seriesPrefix('gfs', Z)}/fine/index.json`, `${seriesPrefix('gfs', Z)}/fine/0/0-0.bin`])]);
+  expect(store.bytes(`${seriesPrefix('gfs', Z)}/fine/index.json`)).toBeUndefined();
+  expect(store.bytes(`${seriesPrefix('gfs', Z)}/fine/0/0-0.bin`)).toBeUndefined();
+  expect(store.bytes(otherModel)).toBeDefined();
+  expect(store.bytes(otherCopy)).toBeDefined();
+});
+
+it('writeWindSeries newly written backfill protects changed latest and retires unrelated builds index-first', async () => {
+  const store = new Store();
+  publish(store, A);
+  const rootA = store.bytes(`builds/gfs/${A}/map-data.json`)!;
+  const entry = (id: string) => ({
+    buildId: id, manifestKey: `builds/gfs/${id}/manifest.json`, cycle: '2026-12-01T00:00:00.000Z', expiresAt: '2026-12-09T00:00:00.000Z',
+    ...(id === A ? { mapData: { sha256: sha(rootA), bytes: rootA.length } } : {})
+  });
+  store.set('catalog/gfs/latest.json', json({ version: 1, model: 'gfs', latestBuildId: B, retained: [D, C, B, A].map(entry) }));
+  for (const id of [Z, B, C, D]) {
+    store.set(`${seriesPrefix('gfs', id)}/index.json`, Uint8Array.of(1));
+    store.set(`${seriesPrefix('gfs', id)}/fine/0/0-0.bin`, Uint8Array.of(2));
+  }
+  let switched = false;
+  store.afterPut = key => {
+    if (switched || !key.startsWith(`${seriesPrefix('gfs', A)}/`)) return;
+    switched = true;
+    store.set('catalog/gfs/latest.json', json({ version: 1, model: 'gfs', latestBuildId: D, retained: [D, C, B, A].map(entry) }));
+  };
+  expect(await writeWindSeries(store, 'gfs', { buildId: A })).toMatchObject({ status: 'written', buildId: A, deleted: 2 });
+  const surviving = [Z, A, B, C, D].filter(id => store.bytes(`${seriesPrefix('gfs', id)}/index.json`) !== undefined);
+  expect(surviving).toEqual([A, B, C, D]);
+  expect(store.deletedBatches).toEqual([[`${seriesPrefix('gfs', Z)}/index.json`], [`${seriesPrefix('gfs', Z)}/fine/0/0-0.bin`]]);
+});
+
+it('sweepWindSeries treats nested index.json as a payload part, preserves payloads on index delete failure, and keeps dry-run parity', async () => {
+  const store = new Store();
+  setPointer(store, 'gfs', A, [C, B, A]);
+  for (const id of [A, C]) seedSeriesCopy(store, 'gfs', id, { indexed: true, lastModified: OLD_TIME });
+  seedSeriesCopy(store, 'gfs', Z, { indexed: true, lastModified: OLD_TIME });
+  store.set(`series/v1/gfs/${Z}/fine/index.json`, Uint8Array.of(9), { lastModified: OLD_TIME });
+  const unrelated = `series/v1/icon-eu/${Z}/index.json`;
+  store.set(unrelated, Uint8Array.of(8), { lastModified: OLD_TIME });
+
+  const snapshot = new Map(store.objects);
+  const dry = await sweepWindSeries(store, 'gfs', { dryRun: true, now: SWEEP_NOW });
+  expect(dry).toMatchObject({ dryRun: true, kept: [A, C], eligible: { builds: [Z], objects: 4 }, deleted: 0 });
+  expect(store.objects).toEqual(snapshot);
+
+  const failing = new Store();
+  for (const [k, v] of store.objects) failing.objects.set(k, { ...v });
+  failing.delete = async keys => {
+    failing.deletedBatches.push([...keys]);
+    throw new Error('sweep index delete failed');
+  };
+  await expect(sweepWindSeries(failing, 'gfs', { now: SWEEP_NOW })).rejects.toThrow('sweep index delete failed');
+  expect(failing.deletedBatches).toEqual([[`series/v1/gfs/${Z}/index.json`]]);
+  expect(failing.bytes(`series/v1/gfs/${Z}/fine/index.json`)).toBeDefined();
+  expect(failing.bytes(`series/v1/gfs/${Z}/fine/0/0-0.bin`)).toBeDefined();
+
+  const live = await sweepWindSeries(store, 'gfs', { now: SWEEP_NOW });
+  expect(live).toEqual({ ...dry, dryRun: false, deleted: 4 });
+  expect(store.deletedBatches).toEqual([
+    [`series/v1/gfs/${Z}/index.json`],
+    expect.arrayContaining([
+      `series/v1/gfs/${Z}/fine/index.json`,
+      `series/v1/gfs/${Z}/fine/0/0.idx`,
+      `series/v1/gfs/${Z}/fine/0/0-0.bin`
+    ])
+  ]);
+  expect(store.deletedBatches[1]).toHaveLength(3);
+  expect(store.bytes(unrelated)).toBeDefined();
 });

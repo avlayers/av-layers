@@ -1,16 +1,28 @@
-import { classifyForecastDays, lateRun, localMs, resolveAutoBuild, runCycle, zoneClock, type ApiClient, type GeoPoint, type PinnedBuild } from '@av/client';
+import { classifyForecastDays, LIFT_LAYERS, lateRun, localMs, resolveAutoBuild, runCycle, timeZoneOffsetMinutesAt, zoneClock, type ApiClient, type GeoPoint, type PinnedBuild } from '@av/client';
 import { withinGeographicBounds } from '@av/contracts/geometry';
-import type { LayerId } from '@av/contracts/layers';
 import { getProduct } from '@av/contracts/models';
 import { DEFAULT_MODEL } from '@av/contracts/model-options';
 import { renderedFrames, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
 import { round } from './hours.ts';
 
-/** What the app shows as its Lift field: Auto ranks models by these, so a tool picks the model the app would. */
-export const LIFT_LAYERS: readonly LayerId[] = ['usable-lift-agl', 'usable-lift-msl'];
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-export type Api = Pick<ApiClient, 'catalog' | 'latest' | 'run' | 'sample' | 'pointSeries' | 'profile'>;
+export class AskError extends Error {}
+
+const DAY = 86_400_000;
+
+/** Reject a missing or repeated civil time unless the caller chose the offset. */
+export function instant(time: string, zone: string): number {
+  if (/Z$|[+-]\d\d:\d\d$/.test(time)) return Date.parse(time);
+  const local = Date.parse(time + 'Z');
+  const offsets = new Set([local - DAY, local, local + DAY].map(ms => timeZoneOffsetMinutesAt(ms, zone)));
+  const matches = [...offsets].map(offset => local - offset * 60_000)
+    .filter(ms => ms + timeZoneOffsetMinutesAt(ms, zone) * 60_000 === local);
+  if (matches.length !== 1) throw new AskError('Ambiguous or missing local hour. Give an explicit UTC offset or Z');
+  return matches[0]!;
+}
+
+export type Api = Pick<ApiClient, 'catalog' | 'latest' | 'run' | 'sample' | 'pointSeries' | 'profile'> & Partial<Pick<ApiClient, 'isWithdrawn'>>;
 export type Place = Readonly<GeoPoint>;
 export interface Options { readonly appOrigin: string; readonly now: () => number; readonly signal: AbortSignal }
 
@@ -51,8 +63,11 @@ export const today = (now: number, timeZone: string) => zoneClock(now, timeZone)
 export const weekday = (day: string) => WEEKDAYS[new Date(`${day}T12:00:00Z`).getUTCDay()]!;
 
 /** The build `model` names, at `run` when given. */
-export const pinnedBuild = (api: Api, model: ModelId, run: string | undefined, signal: AbortSignal) =>
-  run ? api.run(model, run, { signal }) : api.latest(model, { signal });
+export async function pinnedBuild(api: Api, model: ModelId, run: string | undefined, signal: AbortSignal) {
+  const latest = await api.latest(model, { signal });
+  if (run && api.isWithdrawn?.(model, run)) throw new AskError('The selected run was withdrawn. Choose a new run');
+  return !run || run === latest.manifest.buildId ? latest : api.run(model, run, { signal });
+}
 
 /** Whether `model`'s domain holds the place. */
 export const covers = (model: ModelId, place: Place) => { const product = getProduct(model); return !product || withinGeographicBounds(place.lat, place.lon, product.bounds); };

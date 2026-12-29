@@ -5,6 +5,7 @@ import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from
 import { encodeTileMask, FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS, WIND_SPAN_MAX_TILES, fieldLayout, fieldLevelOffsets, fieldStrides, toBytePlanes } from '@av/contracts/wind-data';
 import { transposeSeriesWindow } from '@av/contracts/wind-series';
 import { fixtureBuild } from '~tests/forecast-fixture';
+import { NORTHERN_LAMBERT } from '~tests/lambert-fixtures';
 import { AreaBusyError, areaForecast, circleBox } from '../src/area.ts';
 import { framePackSpans, readFields } from '../src/fields.ts';
 import { LaunchClient, type Meter } from '../src/upstream.ts';
@@ -18,6 +19,7 @@ const signal = new AbortController().signal;
 /** A cell's rain (mm/h) and flags at native (x, y) and hour `h` (UTC): what the fake API serves, before any level joins cells. */
 interface Weather {
   rain?: (x: number, y: number, h: number) => { mmh: number; status?: number; bolt?: number };
+  lift?: (x: number, y: number, h: number) => { mps: number; status?: number };
   convergence?: (x: number, y: number, h: number) => { mps: number; status?: number };
 }
 
@@ -31,7 +33,7 @@ function build(grid: Grid = native, frames: number | number[] = 24, first = 0): 
   return pinned;
 }
 
-const FIELDS = { 'precip-rate': { scale: 100, offset: 0 }, 'bl-convergence': { scale: 1000, offset: 32768 } } as const;
+const FIELDS = { 'thermal-velocity': { scale: 100, offset: 1000 }, 'precip-rate': { scale: 100, offset: 0 }, 'bl-convergence': { scale: 1000, offset: 32768 } } as const;
 
 /**
  * The forecast API's map fields over `pinned`, from `weather`: a frame layout, a series copy (unless `series` is false) and both pack
@@ -54,7 +56,7 @@ function api(pinned: PinnedBuild, weather: Weather, { series = true, failSeries,
         const cell = weather.rain?.(x, y, h) ?? { mmh: 0 };
         view.setUint16(pos, Math.round(cell.mmh * scale) + offset, true); view.setUint8(pos + 2, (cell.status ?? STATUS_VALID) | ((cell.bolt ?? 0) << 2));
       } else {
-        const cell = weather.convergence?.(x, y, h) ?? { mps: 0 };
+        const cell = (layer === 'thermal-velocity' ? weather.lift : weather.convergence)?.(x, y, h) ?? { mps: 0 };
         view.setUint16(pos, Math.round(cell.mps * scale) + offset, true); view.setUint8(pos + 2, cell.status ?? STATUS_VALID);
       }
     }
@@ -311,19 +313,52 @@ it('counts tiles the model does not store as outside it', async () => {
   expect(answer.storms).toMatchObject({ storm_bolts: 'not_known' });
 });
 
+const world: Grid = { kind: 'regular-latlon', width: 1440, height: 721, lon0: -180, lat0: 90, dx: 0.25, dy: -0.25, earthRadiusM: 6371000, wrapLongitude: true };
+
 it('answers every rain sector on a coarse grid with a small circle', async () => {
-  const global: Grid = { kind: 'regular-latlon', width: 1440, height: 721, lon0: -180, lat0: 90, dx: 0.25, dy: -0.25, earthRadiusM: 6371000, wrapLongitude: true };
-  const answer = await areaForecast(api(build(global), {}).client, ask({ lat: 30, lon: 10, radius_km: 10, parts: ['rain'] }), options());
+  const answer = await areaForecast(api(build(world), {}).client, ask({ lat: 30, lon: 10, radius_km: 10, parts: ['rain'] }), options());
   if (answer.kind !== 'ok') throw new Error(answer.kind);
   expect(answer.rain).toMatchObject({ ring_resolution_km: 28, first_wet_hour_by_sector: Object.fromEntries(['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'].map(name => [name, 'dry'])) });
 });
 
 it('reads a circle across the antimeridian on a global grid', async () => {
-  const global: Grid = { kind: 'regular-latlon', width: 1440, height: 721, lon0: -180, lat0: 90, dx: 0.25, dy: -0.25, earthRadiusM: 6371000, wrapLongitude: true };
-  const answer = await areaForecast(api(build(global), {}).client, ask({ lat: 60, lon: 179.9, radius_km: 100, parts: ['storms'] }), options());
+  const answer = await areaForecast(api(build(world), {}).client, ask({ lat: 60, lon: 179.9, radius_km: 100, parts: ['storms'] }), options());
   if (answer.kind !== 'ok') throw new Error(answer.kind);
   expect(answer.basis.coverage_share).toBe(1);
   expect(answer.storms).toMatchObject({ storm_bolts: 'none' });
+});
+
+it.each([-180, -90, 0])('keeps the same storm and rain geometry across the seam with origin %i°', async lon0 => {
+  // Two wet columns at ±179.75°. The closer centre is 24.5 km away, less a 19.2 km half-diagonal.
+  const grid = { ...world, lon0 }, centre = ((180 - lon0) / grid.dx) % grid.width;
+  const { client, calls } = api(build(grid, [1]), { rain: x => {
+    const wet = x === centre + 1 || x === (centre + grid.width - 1) % grid.width;
+    return { mmh: wet ? 2 : 0, bolt: wet ? 2 : 0 };
+  } });
+  const answer = await areaForecast(client, ask({ lat: -17, lon: 179.98, radius_km: 45, parts: ['rain', 'storms'], detail: 'hours', include_night: true }), options());
+  expect(answer).toMatchObject({
+    basis: { coverage_share: 1, cell_km: 27.8, hours_unread: 'none' },
+    storms: { hours: [{ nearest_km: 5, direction_from_place: 'W', flagged_share: 0.54, read_share: 1 }] },
+    rain: { hours: [{ nearest_heavy_km: 5, direction_from_place: 'W', share_wet: 0.54, read_share: 1 }] }
+  });
+  expect(calls.length).toBeLessThanOrEqual(4);
+});
+
+it('reports a coarse storm cell covering the launch as here in both summaries', async () => {
+  const { client } = api(build(world, [1]), { rain: () => ({ mmh: 2, bolt: 2 }) });
+  const answer = await areaForecast(client, ask({ lat: -17, lon: 179.98, radius_km: 45, parts: ['rain', 'storms'], detail: 'hours', include_night: true }), options());
+  expect(answer).toMatchObject({
+    storms: { closest: { km: 0, direction_from_place: 'here' } },
+    rain: { hours: [{ nearest_heavy_km: 0, direction_from_place: 'here' }] }
+  });
+});
+
+it('uses native kilometres on projected and rotated fields', async () => {
+  const rotated: Grid = { ...native, kind: 'rotated-latlon', lon0: -1, lat0: -0.5, dy: 0.01, southPoleLatDeg: -43.5, southPoleLonDeg: 8, wrapLongitude: false };
+  for (const [grid, centre, km] of [[NORTHERN_LAMBERT, { lat: 40.2, lon: 44.5 }, 3], [rotated, place, 1.1]] as const) {
+    const answer = await areaForecast(api(build(grid, [12]), {}).client, ask({ ...centre, radius_km: 10, parts: ['rain'] }), options());
+    expect(answer).toMatchObject({ kind: 'ok', basis: { cell_km: km, coverage_share: 1 } });
+  }
 });
 
 it('traces a convergence line through the circle and reads no-lift cells as not evaluated', async () => {
@@ -538,4 +573,41 @@ it('clamps polar circleBox to [-90, 90] and [-180, 180] and reads near the pole 
     expect(answer.storms).toMatchObject({ storm_bolts: 'none' });
     expect(answer.rain).toMatchObject({ available: true, wet_hours: 'none' });
   }
+});
+
+it('reads thermal velocity only on request, by compass sector and daylight hour, within the area budget', async () => {
+  const pinned = build(), here = cellOf(place.lat, place.lon);
+  const { client, calls } = api(pinned, { lift: (x, y, h) => {
+    if (h === 13 || (h === 14 && y < here.y)) return { mps: 3, status: STATUS_UNAVAILABLE };
+    if (x < here.x) return { mps: 0 };
+    return { mps: 1.23 };
+  } });
+  const defaults = await areaForecast(client, ask({ radius_km: 20 }), options());
+  expect(defaults).not.toHaveProperty('lift');
+  expect(calls.some(path => path.includes('thermal-velocity'))).toBe(false);
+  calls.length = 0;
+  const result = await areaForecast(client, ask({ parts: ['lift'], radius_km: 20, include_night: true }), options(start + HOUR * 11));
+  expect(calls.length).toBeLessThanOrEqual(40);
+  expect(calls.some(path => path.includes('thermal-velocity'))).toBe(true);
+  expect(calls.some(path => path.includes('precip-rate') || path.includes('bl-convergence'))).toBe(false);
+  if (result.kind !== 'ok' || !result.lift?.available || !Array.isArray(result.lift.bands)) throw new Error('lift missing');
+  expect(result.lift).toMatchObject({ sectors: ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'], cell_km: 1.1, not_known_hours: ['15:00'] });
+  const bands = result.lift.bands;
+  expect(bands[0]!.local_time).toBe('14:00');
+  expect(bands[0]!.median_w_star_mps[2]).toBe(1.2);
+  expect(bands[0]!.median_w_star_mps[6]).toBe(0);
+  expect(bands[1]!.median_w_star_mps).toEqual(Array(8).fill('not_known'));
+  expect(bands[1]!.read_share).toEqual(Array(8).fill(0));
+  expect(bands[2]!.read_share[2]).toBeGreaterThan(0);
+  expect(bands[2]!.read_share[2]).toBeLessThan(1);
+  expect(bands.at(-1)!.local_time).toBe('21:00');
+});
+
+it('reports missing lift fields and unread daylight without substituting a zero', async () => {
+  const pinned = build(), req = ask({ parts: ['lift'], radius_km: 20 });
+  const failed = await areaForecast(api(pinned, {}, { failSeries: 503 }).client, req, options());
+  expect(failed).toMatchObject({ kind: 'ok', lift: { available: false, reason: 'unread' } });
+  delete pinned.manifest.mapData;
+  const absent = await areaForecast(api(pinned, {}).client, req, options());
+  expect(absent).toMatchObject({ kind: 'ok', lift: { available: false, reason: 'no_map_data' } });
 });

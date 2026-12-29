@@ -299,6 +299,36 @@ describe('PointCard + PointWindRibbon', () => {
     expect(host.querySelector('.point-sky svg')?.getAttribute('aria-label')).toBe('Thunderstorm');
   });
 
+  it('shows the informational visibility chip across the full boundary table in metric and imperial', () => {
+    const w = makeHourlyWorld(), point = w.store.view.point.value, series = point.series!;
+    const sample = starHour(4, 'climb', 0, { 'wind-gust-10m': 4, 'precip-rate': 0, 'cape-jkg': 10, 'storm-level': 0 });
+    const stars = { ...assessHour(sample, null), text: '4★ · Climb', windChecks: 'read' as const, hazardInputs: 'read' as const };
+    w.store.writer.point({ card: { ...point.card!, stars } });
+    const table: readonly (readonly [metres: number | null, metric: string | null, imperial: string | null])[] = [
+      [0, 'Surface visibility < 100 m', 'Surface visibility < 0.1 mi'],
+      [1480, 'Surface visibility 1 km', 'Surface visibility 0.9 mi'],
+      [1486, 'Surface visibility 1 km', 'Surface visibility 0.9 mi'],
+      [1499, 'Surface visibility 1 km', 'Surface visibility 0.9 mi'],
+      [1500, 'Surface visibility 1.5 km', 'Surface visibility 0.9 mi'],
+      [4951, 'Surface visibility 4.5 km', 'Surface visibility 3 mi'],
+      [4999, 'Surface visibility 4.5 km', 'Surface visibility 3 mi'],
+      [5000, null, null],
+      [null, null, null]
+    ];
+    for (const [metres, metricExpected, imperialExpected] of table) {
+      const visibility = { value: metres, status: metres === null ? 'unavailable' as const : 'valid' as const, support: 0, interpolated: false, surfaceId: 'gfs-native' };
+      const frames = series.frames.map(f => ({ ...f, layers: { ...f.layers, visibility } }));
+      w.store.writer.point({ series: { ...series, frames } });
+      for (const [units, expected] of [['metric', metricExpected], ['imperial', imperialExpected]] as const) {
+        w.store.writer.intent({ units });
+        render(<PointCard store={w.store} commands={w.as} />, host);
+        const chip = host.querySelector<HTMLButtonElement>('button.point-hazard');
+        expect(chip?.title ?? null, `${units} ${metres}`).toBe(expected);
+        if (chip) expect(chip.hasAttribute('data-caution'), `${units} ${metres}`).toBe(true);
+      }
+    }
+  });
+
   it('aligns sky, wind and speech with the point hour even when the map holds another hour', () => {
     const w = makeHourlyWorld();
     const show = () => render(<>

@@ -1,6 +1,6 @@
 /** Commands of the glide pane. */
 import { valueOf } from '@av/feed';
-import { isReached, latLon, type GlideMap, type Pos, type Spot } from '@av/pilot';
+import { isReached, latLon, routeLine, type GlideMap, type Pos, type Spot } from '@av/pilot';
 import { openPane } from '../core/navigation.ts';
 import { completeAt, isSamePlace, launchAt } from '../core/placeat.ts';
 import { act, define, positionIn } from '../core/run.ts';
@@ -71,8 +71,9 @@ define({
   /** `x,y`: from a launch or a place. `x,y;height;t`: from a place on the open route, m above the ground, at the time there. */
   'glide-from'(text) {
     const [place = '', height, t] = text.split(';');
-    const at = positionIn(place);
-    if (!at) return;
+    const raw = positionIn(place);
+    if (!raw) return;
+    const at = routeLine([raw])[0]!;
     if (height === undefined) openAt(at);
     else openGlide({ at, spot: null, height: Number(height), t: Number(t) });
   },

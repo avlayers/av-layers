@@ -13,24 +13,31 @@ import {
   type PreparationLease
 } from '@av/client';
 import { fetchXcTile } from '@av/client/xc';
+import { sampleXc, xcDaySpanKey, xcTileBytes } from '@av/client/xc-sample';
 import { normalizeLon } from '@av/contracts/geometry';
-import { XC_DETAIL_ZOOM, XC_OVERVIEW_ZOOM, xcTileAddr, xcTileBounds } from '@av/contracts/xc-file';
+import { XC_DETAIL_ZOOM, XC_OVERVIEW_ZOOM } from '@av/contracts/xc-file';
 import { latLon, WORLD, type Box, type LatLon } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
-import { clamp, HOUR_MS } from '@av/sky/math';
+import { clamp } from '@av/sky/math';
 import type { Clock } from '../../clock.ts';
 import type { Choice, Field, Run, XcOptions } from '../../feed.ts';
 import { blank, preparing, ready, worstLack, type Blank, type Reading } from '../../reading.ts';
 import { createFrameResolver, EVICTABLE_KINDS } from '../mapframe.ts';
+import { isNoResponse } from '../network.ts';
 import type { RequestCache } from '../requests.ts';
 import type { Runs } from '../runs/index.ts';
-import { evalTileAt, prepareTile, tileBytes, type PreparedTile, type Sampled } from './eval.ts';
+import { prepareTile, solarDayIndices, type PreparedTile } from './eval.ts';
 
+const MAX_OVERVIEW_TILES = 1;
 const MAX_DETAIL_TILES = 6;
+const MAX_DETAIL_CONCURRENCY = 2;
 /** Mercator viewport span (deg) at or below which `z=5` detail tiles load (~zoom 5.5+). */
 const DETAIL_MAX_SPAN_DEG = 45;
 const DETAIL_SIDE = 1 << XC_DETAIL_ZOOM;
-const SCRATCH: Sampled = { status: 'outside', km: 0, bearingDeg: null, peakMs: null };
+const DETAIL_MASK = DETAIL_SIDE - 1;
+const DETAIL_UNIT = WORLD / DETAIL_SIDE;
+const addrAt = (x: number, y: number): number =>
+  ((Math.floor(x / DETAIL_UNIT) & DETAIL_MASK) << 8) | clamp(Math.floor(y / DETAIL_UNIT), 0, DETAIL_MASK);
 
 export interface XcServer {
   readonly baseUrl: string;
@@ -46,35 +53,28 @@ export interface XcTilesOptions {
   readonly runs: Runs;
   readonly clockOf: (place: LatLon) => Clock;
   readonly isOnline: () => boolean;
+  readonly fetchTile?: typeof fetchXcTile;
 }
 
 /** Detail tile addresses (`(x << 8) | y` at `z=5`) overlapping Mercator `box`, closest to viewport center first. */
 function visibleDetailAddrs(
-  box: Box,
+  [x0, y0, x1, y1]: Box,
   available: ReadonlySet<number>
 ): { readonly wanted: readonly number[]; readonly truncated: boolean } {
-  if (!available.size) return { wanted: [], truncated: false };
-  const [x0, y0, x1, y1] = box;
-  if (Math.min(x1 - x0, y1 - y0) / 1024 > DETAIL_MAX_SPAN_DEG) return { wanted: [], truncated: false };
-  const tileUnits = WORLD / DETAIL_SIDE;
-  const ty0 = clamp(Math.floor(y0 / tileUnits), 0, DETAIL_SIDE - 1);
-  const ty1 = clamp(Math.floor(y1 / tileUnits), 0, DETAIL_SIDE - 1);
-  const txStart = Math.floor(x0 / tileUnits);
-  const txEnd = Math.min(txStart + DETAIL_SIDE - 1, Math.floor(x1 / tileUnits));
-  const mid = latLon([(x0 + x1) / 2, (y0 + y1) / 2]);
-  const cosLat = Math.max(0.15, Math.cos((mid.lat * Math.PI) / 180));
+  if (!available.size || Math.min(x1 - x0, y1 - y0) / 1024 > DETAIL_MAX_SPAN_DEG)
+    return { wanted: [], truncated: false };
+  const mx = (x0 + x1) * 0.5;
+  const my = (y0 + y1) * 0.5;
+  const ty0 = clamp(Math.floor(y0 / DETAIL_UNIT), 0, DETAIL_MASK);
+  const ty1 = clamp(Math.floor(y1 / DETAIL_UNIT), 0, DETAIL_MASK);
+  const tx0 = Math.floor(x0 / DETAIL_UNIT);
+  const tx1 = Math.min(tx0 + DETAIL_MASK, Math.floor(x1 / DETAIL_UNIT));
   const found: [number, number][] = [];
   for (let ty = ty0; ty <= ty1; ty++) {
-    for (let txRaw = txStart; txRaw <= txEnd; txRaw++) {
-      const tx = ((txRaw % DETAIL_SIDE) + DETAIL_SIDE) % DETAIL_SIDE;
-      const addr = (tx << 8) | ty;
-      if (!available.has(addr)) continue;
-      const [w, s, e, n] = xcTileBounds(XC_DETAIL_ZOOM, tx, ty);
-      let dLon = normalizeLon((w + e) * 0.5 - mid.lon);
-      if (dLon > 180) dLon -= 360;
-      const dx = dLon * cosLat;
-      const dy = (s + n) * 0.5 - mid.lat;
-      found.push([addr, dx * dx + dy * dy]);
+    for (let txRaw = tx0; txRaw <= tx1; txRaw++) {
+      const addr = ((txRaw & DETAIL_MASK) << 8) | ty;
+      if (available.has(addr))
+        found.push([addr, ((txRaw + 0.5) * DETAIL_UNIT - mx) ** 2 + ((ty + 0.5) * DETAIL_UNIT - my) ** 2]);
     }
   }
   const wanted = found
@@ -95,18 +95,19 @@ interface FieldSpec {
 }
 
 function buildField({ from, overview, details, approximate, frameId, ms, options }: FieldSpec): Field {
-  const sample = (x: number, y: number, needMeta: boolean): Sampled => {
-    const { lat, lon } = latLon([x, y]);
-    const src = details.get(xcTileAddr(lat, normalizeLon(lon))) ?? overview;
-    return evalTileAt(src, lat, lon, { frameId, refMs: ms, options, needMeta }, SCRATCH);
+  const sample = (x: number, y: number, needMeta: boolean) => {
+    const point = latLon([x, y]);
+    const lon = normalizeLon(point.lon);
+    const src = details.get(addrAt(x, y)) ?? overview;
+    const time = options.window === 'day' ? solarDayIndices(src, lon, ms) : src.byFrame.get(frameId);
+    return sampleXc(src, point.lat, lon, time, options.shape, src.tile.polars.indexOf(options.polar), needMeta);
   };
   return {
     from,
     approximate,
     approximateAt(x, y) {
       if (!approximate) return false;
-      const { lat, lon } = latLon([x, y]);
-      const addr = xcTileAddr(lat, normalizeLon(lon));
+      const addr = addrAt(x, y);
       return overview.detailSet.has(addr) && !details.has(addr);
     },
     at(x, y) {
@@ -130,12 +131,15 @@ function buildField({ from, overview, details, approximate, frameId, ms, options
 
 interface TileReq {
   readonly build: PinnedBuild;
+  readonly isStored: boolean;
   readonly z: number;
   readonly x: number;
   readonly y: number;
   readonly kind: 'xc-overview' | 'xc-detail';
   readonly key: string;
   readonly max: number;
+  readonly atOnce?: number;
+  readonly repeat: () => unknown;
 }
 
 /** Minimum budget headroom needed to admit a scheduler request without stalling (`client-request-scheduler` reserves 16 KiB). */
@@ -153,12 +157,14 @@ export async function withXcRoom<T>(
   signal: AbortSignal,
   load: () => Promise<T>
 ): Promise<T> {
+  signal.throwIfAborted();
   if (!server.budget.canReserve(ADMIT_BYTES, priority)) evictXcRoom(server, requests);
   try {
     return await load();
   } catch (error) {
     if (signal.aborted || !isCapacity(error)) throw error;
     evictXcRoom(server, requests);
+    signal.throwIfAborted();
     return load();
   }
 }
@@ -175,20 +181,92 @@ function reserveTile(
   return server.budget.reserve('xc-tiles', bytes, priority);
 }
 
-function tileFieldKey(
-  buildId: string,
-  details: ReadonlyMap<number, PreparedTile>,
-  approximate: boolean,
-  options: XcOptions,
-  frameId: string,
-  ms: number
-): string {
-  const timeKey = options.window === 'day' ? `d:${Math.floor(ms / HOUR_MS)}` : `h:${frameId}`;
+function tileFieldKey(buildId: string, { details, approximate, options, frameId, ms }: FieldSpec, box: Box): string {
+  const timeKey =
+    options.window === 'day' ? xcDaySpanKey(box[0] / 1024 - 180, box[2] / 1024 - 180, ms) : `h:${frameId}`;
   const keys = [...details.keys()].sort((a, b) => a - b).join(',');
   return [buildId, keys, approximate ? 1 : 0, options.shape, options.window, options.polar, timeKey].join('|');
 }
 
-export function createXcTiles({ server, requests, runs, clockOf, isOnline }: XcTilesOptions) {
+interface TileLoader {
+  readonly server: XcServer;
+  readonly requests: RequestCache;
+  readonly isOnline: () => boolean;
+  readonly fetchTile: typeof fetchXcTile;
+  readonly clientOpts: Pick<XcServer, 'baseUrl' | 'request' | 'now' | 'requestTimeoutMs'>;
+  /** Minimum detail tile size that failed memory reservation per `buildId`, to skip redundant sibling fetches/inflates. */
+  readonly cappedBytes: Map<string, number>;
+}
+
+function hasDetailRoom(
+  { server, requests, cappedBytes }: Pick<TileLoader, 'server' | 'requests' | 'cappedBytes'>,
+  buildId: string
+): boolean {
+  const minBytes = cappedBytes.get(buildId);
+  if (minBytes === undefined || server.budget.canReserve(minBytes, 'background')) return true;
+  evictXcRoom(server, requests);
+  return server.budget.canReserve(minBytes, 'background');
+}
+
+function recordDetailCap(cappedBytes: Map<string, number>, buildId: string, bytes: number): void {
+  if (cappedBytes.size >= 4 && !cappedBytes.has(buildId)) cappedBytes.clear();
+  const prev = cappedBytes.get(buildId);
+  if (prev === undefined || bytes < prev) cappedBytes.set(buildId, bytes);
+}
+
+function releaseCappedDetails(
+  { server, requests, cappedBytes }: Pick<TileLoader, 'server' | 'requests' | 'cappedBytes'>,
+  buildId: string
+): void {
+  const minBytes = cappedBytes.get(buildId);
+  if (minBytes === undefined || !server.budget.canReserve(minBytes, 'background')) return;
+  cappedBytes.delete(buildId);
+  for (const [key, tile] of requests.held<PreparedTile | null>('xc-detail')) {
+    if (tile === null && key.startsWith(`${buildId}|`)) requests.forget('xc-detail', key);
+  }
+}
+
+function xcLoadFailure(error: unknown, isStored: boolean): Blank | null {
+  if (error instanceof ApiError && error.status === 404) {
+    if (error.code === 'xc-not-ready') return preparing();
+    if (error.code === 'no-xc') return blank('outside');
+    if (error.code === 'device-miss') return blank('offline');
+  }
+  return isStored && isNoResponse(error) ? blank('offline') : null;
+}
+
+async function loadXcTile(
+  loader: TileLoader,
+  { build, isStored, z, x, y, kind }: Pick<TileReq, 'build' | 'isStored' | 'z' | 'x' | 'y' | 'kind'>,
+  signal: AbortSignal
+): Promise<PreparedTile | null | Blank> {
+  const { server, requests, isOnline, fetchTile, clientOpts, cappedBytes } = loader;
+  if (!isStored && !isOnline()) return blank('offline');
+  const priority = kind === 'xc-overview' ? 'foreground' : 'background';
+  const { buildId } = build.manifest;
+  if (kind === 'xc-detail' && !hasDetailRoom(loader, buildId)) return null;
+  try {
+    const tile = await withXcRoom(server, requests, priority, signal, () =>
+      fetchTile(clientOpts, build, { z, x, y, priority, signal })
+    );
+    signal.throwIfAborted();
+    const bytes = xcTileBytes(tile);
+    const lease = reserveTile(server, requests, bytes, priority);
+    if (lease) return prepareTile(tile, build, lease);
+    if (kind === 'xc-detail') {
+      recordDetailCap(cappedBytes, buildId, bytes);
+      return null;
+    }
+    return blank('failed');
+  } catch (error) {
+    if (signal.aborted) throw error;
+    const mapped = xcLoadFailure(error, isStored);
+    if (mapped) return mapped;
+    throw error;
+  }
+}
+
+export function createXcTiles({ server, requests, runs, clockOf, isOnline, fetchTile = fetchXcTile }: XcTilesOptions) {
   const { viewAt } = createFrameResolver({ runs, clockOf });
   const clientOpts = {
     baseUrl: server.baseUrl,
@@ -196,71 +274,69 @@ export function createXcTiles({ server, requests, runs, clockOf, isOnline }: XcT
     now: server.now,
     requestTimeoutMs: server.requestTimeoutMs
   };
+  const loader: TileLoader = { server, requests, isOnline, fetchTile, clientOpts, cappedBytes: new Map() };
   const fields = new Cache<string, Field>(24);
 
-  function readTile({ build, z, x, y, kind, key, max }: TileReq): Reading<PreparedTile> {
-    const priority = kind === 'xc-overview' ? 'foreground' : 'background';
-    const load = async (signal: AbortSignal): Promise<PreparedTile | Blank> => {
-      if (!isOnline()) return blank('offline');
-      try {
-        const tile = await withXcRoom(server, requests, priority, signal, () =>
-          fetchXcTile(clientOpts, build, { z, x, y, priority, signal })
-        );
-        if (signal.aborted) return blank('failed');
-        const lease = reserveTile(server, requests, tileBytes(tile), priority);
-        return lease ? prepareTile(tile, build, lease) : blank('failed');
-      } catch (error) {
-        if (signal.aborted) throw error;
-        if (error instanceof ApiError && error.status === 404) {
-          if (error.code === 'xc-not-ready') return preparing();
-          if (error.code === 'no-xc') return blank('outside');
-        }
-        throw error;
-      }
-    };
-    return requests.read<PreparedTile>(kind, key, load, {
-      max,
-      release: ({ lease }) => {
-        lease.release();
+  const readTile = (req: TileReq): Reading<PreparedTile | null> =>
+    requests.read<PreparedTile | null>(req.kind, req.key, signal => loadXcTile(loader, req, signal), {
+      max: req.max,
+      ...(req.atOnce !== undefined ? { atOnce: req.atOnce } : {}),
+      repeat: req.repeat,
+      release: tile => {
+        tile?.lease.release();
         fields.clear();
       }
     });
-  }
 
-  return (options: XcOptions, ms: number, box: Box, choice: Choice): Reading<Field> => {
+  const read = (options: XcOptions, ms: number, box: Box, choice: Choice): Reading<Field> => {
     const seen = viewAt(box, ms, choice);
     if (seen.state !== 'ready') return seen;
     const { frame } = seen.value;
-    if (frame.run.isStored) return blank('offline');
-    const { build } = frame.run;
+    const { build, isStored } = frame.run;
     const { buildId } = build.manifest;
+    const repeat = () => read(options, ms, box, choice);
 
-    const ovReading = readTile({ build, z: XC_OVERVIEW_ZOOM, x: 0, y: 0, kind: 'xc-overview', key: buildId, max: 4 });
+    const ovReading = readTile({
+      build,
+      isStored,
+      z: XC_OVERVIEW_ZOOM,
+      x: 0,
+      y: 0,
+      kind: 'xc-overview',
+      key: buildId,
+      max: MAX_OVERVIEW_TILES,
+      repeat
+    });
     if (ovReading.state !== 'ready') return ovReading;
     const overview = ovReading.value;
+    if (!overview) return blank('failed');
 
     const { wanted, truncated } = visibleDetailAddrs(box, overview.detailSet);
+    releaseCappedDetails(loader, buildId);
     const details = new Map<number, PreparedTile>();
     const lacks: (Reading<never> | null)[] = [];
     for (const addr of wanted) {
       const r = readTile({
         build,
+        isStored,
         z: XC_DETAIL_ZOOM,
         x: addr >> 8,
         y: addr & 255,
         kind: 'xc-detail',
         key: `${buildId}|${addr}`,
-        max: MAX_DETAIL_TILES
+        max: MAX_DETAIL_TILES,
+        atOnce: MAX_DETAIL_CONCURRENCY,
+        repeat
       });
-      if (r.state === 'ready') details.set(addr, r.value);
-      else lacks.push(r);
+      if (r.state === 'ready') {
+        if (r.value) details.set(addr, r.value);
+      } else lacks.push(r);
     }
     const approximate = truncated || (wanted.length > 0 && details.size < wanted.length);
     const frameId = frame.moment.now.id;
-    const fieldKey = tileFieldKey(buildId, details, approximate, options, frameId, ms);
-    const field = fields.of(fieldKey, () =>
-      buildField({ from: frame.run, overview, details, approximate, frameId, ms, options })
-    );
+    const spec: FieldSpec = { from: frame.run, overview, details, approximate, frameId, ms, options };
+    const field = fields.of(tileFieldKey(buildId, spec, box), () => buildField(spec));
     return ready(field, worstLack(lacks));
   };
+  return read;
 }

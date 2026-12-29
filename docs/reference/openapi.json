@@ -1694,11 +1694,14 @@
         "type": "object"
       },
       "RouteEstimateResponse": {
-        "additionalProperties": false,
         "properties": {
           "buildId": {
             "maxLength": 128,
             "minLength": 1,
+            "type": "string"
+          },
+          "controlled": {
+            "const": "include",
             "type": "string"
           },
           "localSolarDate": {
@@ -1712,7 +1715,6 @@
             "type": "string"
           },
           "origin": {
-            "additionalProperties": false,
             "properties": {
               "groundM": {
                 "type": [
@@ -1752,7 +1754,6 @@
           },
           "routes": {
             "items": {
-              "additionalProperties": false,
               "properties": {
                 "arrivalTime": {
                   "maxLength": 128,
@@ -1768,6 +1769,9 @@
                 },
                 "cruxClearanceM": {
                   "type": "number"
+                },
+                "dangerAirspace": {
+                  "type": "boolean"
                 },
                 "distanceKm": {
                   "minimum": 0,
@@ -1826,7 +1830,6 @@
                 },
                 "turnpoints": {
                   "items": {
-                    "additionalProperties": false,
                     "properties": {
                       "groundM": {
                         "type": [
@@ -1858,6 +1861,9 @@
                   },
                   "minItems": 2,
                   "type": "array"
+                },
+                "windAdvisory": {
+                  "type": "boolean"
                 },
                 "xcMultiplier": {
                   "exclusiveMinimum": 0,
@@ -1891,7 +1897,6 @@
             "type": "array"
           },
           "summary": {
-            "additionalProperties": false,
             "properties": {
               "bestBearingDeg": {
                 "type": [
@@ -2495,6 +2500,13 @@
                             "type": "string"
                           },
                           "error": {
+                            "enum": [
+                              "publication-unavailable",
+                              "storage-unavailable",
+                              "publication-invalid",
+                              "publication-incomplete",
+                              "not-retained"
+                            ],
                             "type": "string"
                           },
                           "expiresAt": {
@@ -4435,6 +4447,7 @@
             "name": "lat",
             "required": true,
             "schema": {
+              "maxLength": 32,
               "type": "string"
             }
           },
@@ -4443,6 +4456,7 @@
             "name": "lon",
             "required": true,
             "schema": {
+              "maxLength": 32,
               "type": "string"
             }
           },
@@ -4451,6 +4465,7 @@
             "name": "time",
             "required": false,
             "schema": {
+              "maxLength": 128,
               "type": "string"
             }
           },
@@ -4466,6 +4481,15 @@
                 "oar",
                 "open"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "controlled",
+            "required": false,
+            "schema": {
+              "const": "include",
               "type": "string"
             }
           },
@@ -4488,6 +4512,7 @@
             "name": "speed",
             "required": false,
             "schema": {
+              "maxLength": 32,
               "type": "string"
             }
           },
@@ -4496,6 +4521,7 @@
             "name": "name",
             "required": false,
             "schema": {
+              "maxLength": 128,
               "type": "string"
             }
           },
@@ -4504,6 +4530,7 @@
             "name": "ground",
             "required": false,
             "schema": {
+              "maxLength": 32,
               "type": "string"
             }
           }
@@ -4527,6 +4554,9 @@
           },
           "404": {
             "$ref": "#/components/responses/404"
+          },
+          "409": {
+            "$ref": "#/components/responses/409"
           },
           "429": {
             "$ref": "#/components/responses/429"

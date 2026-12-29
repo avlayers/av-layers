@@ -573,7 +573,10 @@ describe('lift pyramid', () => {
     // The launch marks' upper bound, (stored + 0.5) / 100, holds the published gust.
     expect([at(0, 5, 3), at(4, 2, 1), at(6, 1, 0)].map(cell => cell.stored)).toEqual([2124, 2124, 2124]);
     expect([at(0, 9, 3).status, at(0, 13, 3).status]).toEqual([STATUS_UNAVAILABLE, STATUS_UNAVAILABLE]);
-    expect(at(4, 4, 1)).toEqual({ stored: 500, status: STATUS_VALID });
+    // Conservative hazard propagation: one unavailable native gust cell marks its stride-2 and stride-4 parents unavailable.
+    expect(at(4, 4, 1)).toEqual({ stored: 0, status: STATUS_UNAVAILABLE });
+    expect(at(6, 2, 0)).toEqual({ stored: 0, status: STATUS_UNAVAILABLE });
+    expect(at(4, 0, 0)).toEqual({ stored: 500, status: STATUS_VALID });
   });
 
   it('publishes overview-terrain-m matching the terrain datum used by wind overviews', async () => {
@@ -747,6 +750,118 @@ describe('lift pyramid', () => {
     expect(at(4, 4, 1).status & (CLOUD_HILLS | CLOUD_LAND)).toBe(CLOUD_HILLS | CLOUD_LAND);
     expect(at(6, 2, 0)).toEqual({ stored: Math.round((15 * 3000 + 900) / 16) + 1000, status: STATUS_VALID | CLOUD_HILLS | CLOUD_LAND });
     expect(at(4, 5, 0).status).toBe(STATUS_VALID);
+  });
+
+  it('preserves a single unavailable cell and hazard flags in 2×2 and 4×4 coarse overviews for all hazard-critical fields (#1589)', async () => {
+    const tier = (t: number) => t << CLOUD_TIER_SHIFT;
+    // 1. surface-lcl-msl: single CLOUD_HILLS preserved (keeping tier mean for map overlays) and single STATUS_UNAVAILABLE preserved at stride 2 and 4.
+    const lcl = await writeMockedField('surface-lcl-msl', FIELD_ENCODINGS['surface-lcl-msl']!, (field, coverage) => {
+      field.values.fill(3000);
+      const cloud = field.cloud = new Uint8Array(field.values.length).fill(CLOUD_LAND);
+      const oHills = sparseCoverageLookup(coverage, 1, 1)!.offset;
+      field.values[oHills] = 850;
+      cloud[oHills] = tier(CLOUD_CUMULUS) | CLOUD_HILLS | CLOUD_LAND;
+      const oUnav = sparseCoverageLookup(coverage, 5, 1)!.offset;
+      field.flags[oUnav] = STATUS_UNAVAILABLE;
+    });
+    const lclAt = fieldAt(lcl.view);
+    expect(lclAt(4, 0, 0)).toEqual({ stored: Math.round((3 * 3000 + 850) / 4) + 1000, status: STATUS_VALID | CLOUD_HILLS | CLOUD_LAND });
+    expect(lclAt(6, 0, 0)).toEqual({ stored: Math.round((15 * 3000 + 850) / 16) + 1000, status: STATUS_VALID | CLOUD_HILLS | CLOUD_LAND });
+    expect(lclAt(4, 2, 0)).toEqual({ stored: 0, status: STATUS_UNAVAILABLE });
+    expect(lclAt(6, 1, 0)).toEqual({ stored: 0, status: STATUS_UNAVAILABLE });
+
+    // 2. precip-rate: keeps rain mean for map overlays + max storm level; single unavailable child preserves STATUS_UNAVAILABLE + storm level.
+    const rain = await writeMockedField('precip-rate', FIELD_ENCODINGS['precip-rate']!, (field, coverage) => {
+      const f = field as typeof field & { storm: Uint8Array };
+      f.storm = new Uint8Array(field.values.length);
+      field.values.fill(0);
+      const oWet = sparseCoverageLookup(coverage, 1, 1)!.offset;
+      field.values[oWet] = 6.4;
+      f.storm[oWet] = PRECIP_STORM;
+      const oUnav = sparseCoverageLookup(coverage, 5, 1)!.offset;
+      const oStorm = sparseCoverageLookup(coverage, 4, 1)!.offset;
+      field.flags[oUnav] = STATUS_UNAVAILABLE;
+      f.storm[oStorm] = PRECIP_LIGHTNING;
+    });
+    const rainAt = fieldAt(rain.view);
+    expect(rainAt(4, 0, 0)).toEqual({ stored: 160, status: STATUS_VALID | (PRECIP_STORM << 2) });
+    expect(rainAt(6, 0, 0)).toEqual({ stored: 40, status: STATUS_VALID | (PRECIP_STORM << 2) });
+    expect(rainAt(4, 2, 0)).toEqual({ stored: 0, status: STATUS_UNAVAILABLE | (PRECIP_LIGHTNING << 2) });
+    expect(rainAt(6, 1, 0)).toEqual({ stored: 0, status: STATUS_UNAVAILABLE | (PRECIP_LIGHTNING << 2) });
+
+    // 3. star-rating: single STATUS_UNAVAILABLE preserved; STATUS_NO_LIFT + STATUS_UNAVAILABLE preserves BOTH status and haz15.
+    const stars = await writeMockedField('star-rating', FIELD_ENCODINGS['star-rating']!, (field, coverage) => {
+      field.values.fill(4);
+      field.flags[sparseCoverageLookup(coverage, 1, 1)!.offset] = STATUS_UNAVAILABLE;
+      field.flags[sparseCoverageLookup(coverage, 5, 1)!.offset] = STATUS_UNAVAILABLE;
+      field.flags[sparseCoverageLookup(coverage, 4, 1)!.offset] = STATUS_NO_LIFT;
+    });
+    const starAt = fieldAt(stars.view);
+    expect(starAt(4, 0, 0)).toEqual({ stored: 0, status: STATUS_UNAVAILABLE });
+    expect(starAt(6, 0, 0)).toEqual({ stored: 0, status: STATUS_UNAVAILABLE });
+    expect(starAt(4, 2, 0).status & 3).toBe(STATUS_UNAVAILABLE);
+    expect((starAt(4, 2, 0).status >> 2) & 15).toBeGreaterThanOrEqual(1);
+    expect(starAt(6, 1, 0).status & 3).toBe(STATUS_UNAVAILABLE);
+    expect((starAt(6, 1, 0).status >> 2) & 15).toBeGreaterThanOrEqual(1);
+
+    // 4. cape-jkg: max-pooled convective pocket + conservative single-cell STATUS_UNAVAILABLE within FLOOR_CELLS (stride 2 and 4), while FIELD_ENCODINGS stays 'mean'.
+    expect(FIELD_ENCODINGS['cape-jkg']!.aggregate).toBe('mean');
+    const cape = await writeMockedField('cape-jkg', FIELD_ENCODINGS['cape-jkg']!, (field, coverage) => {
+      field.values.fill(0);
+      field.values[sparseCoverageLookup(coverage, 1, 1)!.offset] = 1200;
+      field.flags[sparseCoverageLookup(coverage, 5, 1)!.offset] = STATUS_UNAVAILABLE;
+    });
+    const capeAt = fieldAt(cape.view);
+    expect(capeAt(4, 0, 0)).toEqual({ stored: 48, status: STATUS_VALID });
+    expect(capeAt(6, 0, 0)).toEqual({ stored: 48, status: STATUS_VALID });
+    expect(capeAt(4, 2, 0)).toEqual({ stored: 0, status: STATUS_UNAVAILABLE });
+    expect(capeAt(6, 1, 0)).toEqual({ stored: 0, status: STATUS_UNAVAILABLE });
+  });
+
+  it('respects domain borders and falls back to majority unavailability (and CAPE mean) at continental stride 16 > FLOOR_CELLS (#1589)', async () => {
+    // Domain-border test on wind-gust-10m:
+    // - Stride-2 cell (0, 0) [x=0..1, y=0..1]: 1 covered unavailable (0, 0) + 3 outside -> STATUS_OUTSIDE.
+    // - Stride-2 cell (1, 0) [x=2..3, y=0..1]: 2 covered unavailable (2, 0),(3, 0) + 2 outside -> STATUS_UNAVAILABLE.
+    const borderInside = (x: number, y: number) => (x === 0 && y === 0) || ((x === 2 || x === 3) && y === 0);
+    const borderGust = await writeMockedField('wind-gust-10m', FIELD_ENCODINGS['wind-gust-10m']!, (gust, coverage) => {
+      for (const [x, y] of [[0, 0], [2, 0], [3, 0]] as const) gust.flags[sparseCoverageLookup(coverage, x, y)!.offset] = STATUS_UNAVAILABLE;
+    }, borderInside);
+    const borderAt = fieldAt(borderGust.view);
+    expect(borderAt(4, 0, 0)).toEqual({ stored: 0, status: STATUS_OUTSIDE });
+    expect(borderAt(4, 1, 0)).toEqual({ stored: 0, status: STATUS_UNAVAILABLE });
+
+    // Continental stride 16 (513 × 16 native -> field strides [1, 2, 4, 8, 16]; chunk offsets: s1=0..8, s2=9..13, s4=14..16, s8=17..18, s16=19).
+    const root = await temp.dir('av-field-stride16-'), plan = pyramidPlan(513, 16, 64), { native, fine } = plan;
+    const fineCov = dense(fine.width, fine.height, (x, y) => x < 64 && y < 64);
+    const nativeCov = dense(native.width, native.height, () => true);
+    const nativeStored = nativeCov.offsets[nativeCov.offsets.length - 1]!, activeIndices = indices(native.width * native.height);
+    const gust = { ...lift(nativeStored, 6), coverage: nativeCov };
+    const stars = { ...lift(nativeStored, 4), coverage: nativeCov };
+    const cape = { ...lift(nativeStored, 0), coverage: nativeCov };
+    // Single unavailable cell at (0, 0) inside stride-16 cell (0, 0) [x=0..15, y=0..15]:
+    // marks stride 2/4/8 unavailable, then recovers to STATUS_VALID at stride 16 (1/4 stride-8 children unavailable).
+    const o0 = sparseCoverageLookup(nativeCov, 0, 0)!.offset;
+    gust.flags[o0] = STATUS_UNAVAILABLE;
+    stars.flags[o0] = STATUS_UNAVAILABLE;
+    cape.flags[o0] = STATUS_UNAVAILABLE;
+    // Single CAPE pocket (1000 J/kg -> stored 40) at (16, 0) inside stride-16 cell (1, 0) [x=16..31, y=0..15]:
+    // max-pooled to 40 at strides 2/4/8, then averaged across the 4 stride-8 children (40 + 0 + 0 + 0) / 4 = 10 at stride 16.
+    cape.values[sparseCoverageLookup(nativeCov, 16, 0)!.offset] = 1000;
+    const msl = lift(stored(fineCov), 1500), writer = writerAt(root, plan, { activeIndices, fineCoverage: fineCov });
+    await writer.writeFrame(frameOf(activeIndices), 'f1', { msl, agl: msl }, prepare(plan, fineCov, nativeCov), terrainOf(fine.width * fine.height), undefined,
+      { 'wind-gust-10m': gust, 'star-rating': stars, 'cape-jkg': cape });
+    const gAt = fieldAt(await fieldShard(root, 'wind-gust-10m'));
+    const sAt = fieldAt(await fieldShard(root, 'star-rating'));
+    const cAt = fieldAt(await fieldShard(root, 'cape-jkg'));
+    // Stride 8 (chunk 17) preserves single-cell unavailability and max CAPE; stride 16 (chunk 19) falls back to majority status and CAPE mean.
+    expect(gAt(17, 0, 0)).toEqual({ stored: 0, status: STATUS_UNAVAILABLE });
+    expect(gAt(19, 0, 0)).toEqual({ stored: 600, status: STATUS_VALID });
+    expect(sAt(17, 0, 0)).toEqual({ stored: 0, status: STATUS_UNAVAILABLE });
+    expect(sAt(19, 0, 0)).toEqual({ stored: 80, status: STATUS_VALID });
+    expect(cAt(17, 0, 0)).toEqual({ stored: 0, status: STATUS_UNAVAILABLE });
+    expect(cAt(19, 0, 0)).toEqual({ stored: 0, status: STATUS_VALID });
+    expect(cAt(17, 2, 0)).toEqual({ stored: 40, status: STATUS_VALID });
+    expect(cAt(19, 1, 0)).toEqual({ stored: 10, status: STATUS_VALID });
   });
 
   it('treats halo cells as outside, keeps odd edge rows covered and aggregates each lift layer on its own', async () => {

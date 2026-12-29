@@ -1,12 +1,14 @@
 /* Big Hour Glance Loupe (#1021): floats above the scrubbed thumb with wind + gust + sky/precip icon. */
 @layer shell {
+  .hour-loupe, .hour-loupe-sub, .hour-loupe-wind {
+    display: flex;
+    align-items: center;
+  }
   .hour-loupe {
     position: fixed;
     left: 50%;
     bottom: calc(var(--av-clock-height) + 10px);
     z-index: var(--av-z-pop);
-    display: flex;
-    align-items: center;
     gap: 10px;
     padding: 7px 12px 7px 10px;
     border-radius: 19px;
@@ -57,8 +59,6 @@
     color: var(--av-text-muted);
   }
   .hour-loupe-sub {
-    display: flex;
-    align-items: center;
     gap: 4px;
   }
   .hour-loupe-sub[data-caution] {
@@ -69,8 +69,6 @@
     font-weight: 800;
   }
   .hour-loupe-wind {
-    display: flex;
-    align-items: center;
     gap: 5px;
   }
   .hour-loupe-dir {

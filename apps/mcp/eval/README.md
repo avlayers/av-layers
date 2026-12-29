@@ -20,7 +20,8 @@ Pass held-out cases with `--cases`; summaries give them as a count only.
 
 A freeze keeps the time, the API's answers about current runs, and every read of a
 run. A replay fetches a missing read live while its run is kept, so answer with
-main and the branch before the run's `expiresAt`. A run with over 10 % of its reads
+main and the branch before the run's `expiresAt`. XC tiles, suggested tasks and
+airspace come from the freeze alone. A run with over 10 % of its reads
 off the freeze is invalid.
 
 A freeze belongs to one site release and takes about 30 MB. Keep freezes and runs

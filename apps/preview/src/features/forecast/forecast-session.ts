@@ -1,5 +1,5 @@
 import {
-  ApiClient, assertNotExpired, AUTO_MODEL_ID, failureKind, isGoneRun, normalizePoint, rankCatalogModels, resolveAutoBuild,
+  ApiClient, assertNotExpired, AUTO_MODEL_ID, LIFT_LAYERS, failureKind, isGoneRun, normalizePoint, rankCatalogModels, resolveAutoBuild,
   type AutoForecastSelection, type GeoPoint, type PinnedBuild
 } from '@av/client';
 import type { GeographicBounds } from '@av/contracts/geometry';
@@ -7,7 +7,7 @@ import type { CatalogModelEntry, ModelId } from '@av/contracts/publication';
 import type { PreviewIntent, PreviewWriter } from '../../stores/app-store';
 import { isUnreachable as unreachable, modelDisplayName } from './forecast-controller';
 import { deviceWithdrawals } from '../packs/pack-flag';
-import { keptRequest, LIFT_LAYERS, numericAvailable, resumeModelFor } from './forecast-model';
+import { keptRequest, numericAvailable, resumeModelFor } from './forecast-model';
 import { committedFrame } from '../timeline/timeline-model';
 import { catalogUpdate, laterBuild, NEW_RUN_CHECK_MS } from './run-update';
 import { traceMark } from '../../platform/trace';

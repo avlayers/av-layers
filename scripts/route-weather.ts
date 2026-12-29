@@ -4,12 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { renderedFrames, type ManifestV5, type StoredModelPointer } from '@av/contracts';
-import { encodeRouteWeatherIndex, routeRecordIndex, routeWeatherKey, routeWeatherLayout, routeWeatherPrefix } from '@av/contracts/route-weather';
+import { encodeRouteWeatherIndex, legacyRouteWeatherPrefix, routeRecordIndex, routeWeatherKey, routeWeatherLayout, routeWeatherPrefix } from '@av/contracts/route-weather';
 import { runConcurrent } from '../apps/batch/src/concurrent.js';
 import { writeImmutable } from '../apps/batch/src/immutable-upload.js';
+import { pruneIndexedCopies } from '../apps/batch/src/indexed-copy-retention.js';
 import { sha256 } from '../apps/batch/src/local-file.js';
 import type { ObjectStorage } from '../apps/batch/src/storage.js';
-import { seriesKept } from '../apps/batch/src/wind-series.js';
 
 export async function needsRouteWeather(store: ObjectStorage, model: string, buildId: string, signal?: AbortSignal): Promise<boolean> {
   const head = await store.head(routeWeatherKey(routeWeatherPrefix(model, buildId)), signal);
@@ -86,16 +86,17 @@ export async function stageRouteWeather(
   return { onRouteFrame, publish, close: () => rm(dir, { recursive: true, force: true }) };
 }
 
-/** The XC job is serialized per model. Never retire a directory before removing its index. */
+/** The XC job is serialized per model. Never retire a directory before removing its top-level index. */
 export async function pruneRouteWeather(
-  store: ObjectStorage, before: StoredModelPointer, current: StoredModelPointer, buildId: string, signal?: AbortSignal
-) {
-  const root = routeWeatherPrefix(current.model, '');
-  const keep = new Set([...seriesKept(before, buildId), ...seriesKept(current, buildId)]);
-  const old = (await store.list(root, signal)).map(o => o.key).filter(key => !keep.has(key.slice(root.length).split('/')[0]!));
-  for (const index of [true, false]) {
-    const keys = old.filter(key => key.endsWith(routeWeatherKey('')) === index);
-    if (keys.length) await store.delete(keys, signal);
-  }
-  return old.length;
+  store: ObjectStorage, before: StoredModelPointer, current: StoredModelPointer | null, buildId: string, signal?: AbortSignal
+): Promise<number> {
+  const indexFile = routeWeatherKey('').slice(1);
+  const v2 = await pruneIndexedCopies(store, {
+    root: routeWeatherPrefix(before.model, ''), indexFile, before, after: current, buildId, signal
+  });
+  // Transitional v1 drain during route-weather/v1 -> v2 rollout; remove once route-weather/v1 empties (after 2027-01-05).
+  const v1 = await pruneIndexedCopies(store, {
+    root: legacyRouteWeatherPrefix(before.model, ''), indexFile, before, after: current, buildId, signal
+  });
+  return v2 + v1;
 }

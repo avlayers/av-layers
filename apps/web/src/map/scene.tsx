@@ -13,7 +13,7 @@ import {
   type Rect,
   type Stage
 } from '@av/map';
-import type { Pos } from '@av/pilot';
+import { xNear, type Pos } from '@av/pilot';
 import { mapStyle, markFonts, type MapStyle } from '@av/tokens';
 import { endDraw } from '../core/feed.ts';
 import { format } from '../core/format.ts';
@@ -88,7 +88,7 @@ const still = (extra: Extra): Extra => ({ ...extra, act: null, on: false, isBelo
 function placeExtras(stage: Stage, room: Room, extras: readonly Extra[]): readonly PlacedExtra[] {
   const { size } = stage;
   const seen = extras.flatMap(extra => {
-    const [px, py] = stage.at(...extra.at);
+    const [px, py] = stage.at(xNear(extra.at[0], stage.view.x), extra.at[1]);
     const [dx, dy] = extra.shift ?? [0, 0];
     const [x, y] = [px + dx, py + dy];
     const isIn = x >= -OUTSIDE && y >= -OUTSIDE && x <= size.w + OUTSIDE && y <= size.h + OUTSIDE;
@@ -104,7 +104,7 @@ function placeExtras(stage: Stage, room: Room, extras: readonly Extra[]): readon
 }
 /** Whether a place is on the free part of the map. */
 function isOn(stage: Stage, at: Pos): boolean {
-  const [x, y] = stage.at(...at);
+  const [x, y] = stage.at(xNear(at[0], stage.view.x), at[1]);
   const [from, to] = freeAt(stage.size, y);
   const [, floor] = edges(stage.size);
   return x > from - RIM && x < to + RIM && y > 4 && y < floor + RIM;

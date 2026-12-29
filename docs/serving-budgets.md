@@ -48,6 +48,10 @@ The layers of v1 lease memory from one `PreparationBudget`, halved on devices th
 runs the requests and keeps lanes free for what the pilot looks at. v2 sets its limits in
 `connectServer`.
 
+An XC tile unpacks to at most `XC_TILE_RAW_BYTES`. The largest measured is 24.4 MiB, ICON-EU
+with 120 daylight hours. Where a detail tile does not fit, the map stays on the overview.
+Deploy the readers before the archive writes tiles above their limit.
+
 ## Measure
 
 `pnpm test:integration apps/api` checks that 8 equal requests make one R2 read, even if the

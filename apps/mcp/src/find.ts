@@ -1,12 +1,12 @@
-import { expectedDaylight, isGoneRun, launchTileHours, localMs, siteDay, timeZoneOffsetMinutesAt, type PinnedBuild } from '@av/client';
+import { ApiError, eligibleRun, expectedDaylight, isGoneRun, launchTileHours, localMs, siteDay, timeZoneOffsetMinutesAt, type PinnedBuild } from '@av/client';
 import { ALL_GOOD } from '@av/client/launch-fit';
 import { SITE_TILES } from '@av/client/site-version';
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
 import { DEFAULT_MODEL } from '@av/contracts/model-options';
-import { appLink, autoPicker, basis, covers, dayFrames, today, weekday, type Api, type Options, type Place } from './runs.ts';
-import { applied, cause, daysRanked, dayWindows, GROUND_GAP_M, judgeHour, localTime, lowVisibility, nearness, NOT_ASSESSED, round, rulesOf, union, WINDOWS, withReason, type Goal, type JudgedHour, type Rules } from './hours.ts';
-import { AskError, askedDates, pastDays, pastModel } from './history.ts';
+import { AskError, appLink, autoPicker, basis, covers, dayFrames, today, weekday, type Api, type Options, type Place } from './runs.ts';
+import { applied, cause, daylightHourOpen, daylightOver, daysRanked, dayWindows, judgeHour, localTime, lowVisibility, nearness, NOT_ASSESSED, round, rulesOf, union, WINDOWS, windHeightUncertain, withReason, type Goal, type JudgedHour, type Rules } from './hours.ts';
+import { askedDates, pastDays, pastModel } from './history.ts';
 import { directions, distanceKm, nearbyLaunches, spot, spotOf, type NearLaunch } from './launches.ts';
 import { ATTRIBUTION } from './site-catalogue.ts';
 import { UpstreamLimitError, type LaunchClient } from './upstream.ts';
@@ -50,33 +50,37 @@ function groupBy<T, K>(items: readonly T[], key: (item: T) => K): Map<K, T[]> {
   return groups;
 }
 
-type Tile = readonly [x: number, y: number];
-const tileOf = ({ lat, lon }: Place) => { const { x, y } = launchTileAt(lat, lon); return `${x}/${y}`; };
-/** The z8 tiles that hold `launches`, nearest launch first. */
-const tilesOf = (launches: readonly NearLaunch[]): Tile[] =>
-  [...new Map(launches.map(launch => { const { x, y } = launchTileAt(launch.lat, launch.lon); return [tileOf(launch), [x, y] as const]; })).values()];
+type Tile = ReturnType<typeof launchTileAt>;
+const tileOf = ({ lat, lon }: Place) => launchTileAt(lat, lon);
+const tileKey = (place: Place) => { const { x, y } = tileOf(place); return `${x}/${y}`; };
 
 /** The newest run of `latest`'s model that has its launch file and still reaches the day, or null. `tried` keeps each run it opened, null for one without a file, no longer kept, or (told to `lost`) unreadable. `stop` says that time is up. */
-async function runWithLaunches(api: FindApi, latest: PinnedBuild, tile: Tile, reaches: (build: PinnedBuild) => boolean, tried: Map<string, PinnedBuild | null>, lost: (error: unknown) => void, stop: () => boolean, signal: AbortSignal): Promise<PinnedBuild | null> {
-  const { model, buildId } = latest.manifest;
-  const older = (latest.retained ?? []).map(row => row.buildId).filter(id => id < buildId).sort().reverse().slice(0, RUNS_TRIED - 1);
+async function runWithLaunches(api: FindApi, latest: PinnedBuild, tile: Tile, reaches: (build: PinnedBuild) => boolean, tried: Map<string, PinnedBuild | null>, lost: (error: unknown) => void, stop: () => boolean, signal: AbortSignal) {
+  const { model, buildId } = latest.manifest, ok = (id: string) => eligibleRun(latest, id, api);
+  const older = (latest.retained ?? []).map(row => row.buildId).filter(id => id < buildId && ok(id)).sort().reverse().slice(0, RUNS_TRIED - 1);
   for (const id of [buildId, ...older]) {
-    let build = tried.get(id);
+    if (!ok(id)) continue;
+    let build = tried.get(id), probe: LaunchTile | undefined;
     if (build === undefined) {
       if (stop()) return null;
       let opened: PinnedBuild | null = null;
       try {
         opened = id === buildId ? latest : await api.run(model, id, { signal });
-        build = await api.launchTile(opened, ...tile, signal) === 'not-ready' ? null : opened;
+        if (!ok(id)) continue;
+        const result = await api.launchTile(opened, tile.x, tile.y, signal);
+        build = result === 'not-ready' ? null : opened;
+        if (typeof result !== 'string') probe = result;
       } catch (error) {
         if (signal.aborted) throw error;
         // The run's other tiles may still read: `readRun` counts what does not.
-        build = isGoneRun(error) ? null : opened;
-        if (!build && !isGoneRun(error)) lost(error);
+        const gone = isGoneRun(error) || !ok(id);
+        build = gone ? null : opened;
+        if (!build && !gone) lost(error);
       }
+      if (!ok(id)) continue;
       tried.set(id, build);
     }
-    if (build && reaches(build)) return build;
+    if (build && reaches(build)) return { build, probe };
   }
   return null;
 }
@@ -86,10 +90,10 @@ const lastFrame = (day: DayFrames) => Math.max(...day.frames.values());
 
 /** One launch on one day, cut down to what an answer may show: a large radius judges thousands. */
 function judge(launch: NearLaunch, tile: LaunchTile, index: number, build: PinnedBuild, day: DayFrames, timeZone: string, light: ReturnType<typeof siteDay>, rules: Rules, now: number) {
-  const mapped = day.kind === 'map', lastMapped = lastFrame(day), dark = light.sun !== null && light.sun.sunset <= now;
+  const mapped = day.kind === 'map', lastMapped = lastFrame(day), over = daylightOver(light, now);
   const groundM = Number.isNaN(tile.groundM[index]!) ? null : tile.groundM[index]!;
-  const uncertain = groundM === null || launch.altitude === undefined || Math.abs(groundM - launch.altitude) > GROUND_GAP_M;
-  const hours = launchTileHours(tile, index, build, at => { const ms = day.frames.get(at) ?? day.tail.get(at); return ms !== undefined && !dark && light.daylight(ms) && ms + 3_600_000 > now; })
+  const uncertain = windHeightUncertain(groundM, launch.altitude);
+  const hours = over ? [] : launchTileHours(tile, index, build, at => { const ms = day.frames.get(at) ?? day.tail.get(at); return ms !== undefined && daylightHourOpen(light, ms, now); })
     .map(hour => {
       const tail = day.tail.size > 0 && Date.parse(hour.frame.validTime) > lastMapped, judged = judgeHour(hour, build, { timeZone, now, mapped: mapped && !tail, rules, launch, uncertain });
       // A point past the hourly map opens no window, yet its storm is the pilot's to know.
@@ -102,7 +106,7 @@ function judge(launch: NearLaunch, tile: LaunchTile, index: number, build: Pinne
   return {
     launch, groundM: round(groundM), uncertain, sunset: light.sun && localTime(light.sun.sunset, timeZone),
     /** Nothing of the day could be checked, as past the edge of a regional model's stars: the global model may. */
-    unread: hours.some(hour => hour.inHours) && hours.every(({ out, inHours }) => !inHours || out === 'unchecked'), windows: windows.slice(0, WINDOWS), more: Math.max(0, windows.length - WINDOWS), keptOut: windows.length ? null : cause(hours, dark || !light.sun),
+    unread: hours.some(hour => hour.inHours) && hours.every(({ out, inHours }) => !inHours || out === 'unchecked'), windows: windows.slice(0, WINDOWS), more: Math.max(0, windows.length - WINDOWS), keptOut: windows.length ? null : cause(hours, over),
     hazardHours: byId(hour => hour.hazards), cautionHours: byId(hour => hour.cautions), advisoryHours: byId(hour => hour.advisories), lowCloudHours: times(({ hour }) => !!hour.low_cloud),
     lowVisibilityHours: times(lowVisibility), visibilityRead: hours.length ? hours.some(({ visibilityM }) => visibilityM !== null) : null,
     uncheckedHours: times(({ hour, out }) => hour.checked === 'unknown' || out === 'unchecked'),
@@ -212,7 +216,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
   const { launches: near, nearest } = await nearbyLaunches(appOrigin, place, radius, request.country?.toUpperCase(), signal);
   // A closed launch has no direction either, so one without is counted and never suggested. One that takes any wind is no slope.
   let known = near.filter(launch => launch.wind && !(rules.goal === 'wind' && launch.wind === ALL_GOOD));
-  const first = tilesOf(known)[0];
+  const first = known[0] && tileOf(known[0]);
   const head = {
     now_utc: new Date(now).toISOString(),
     place: { ...place, time_zone: timeZone, time_zone_is_utc_fallback: zone.isUtcFallback, today: localToday },
@@ -224,7 +228,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
   }
 
   let budget = TILE_BUDGET, failed: unknown, read = 0, lostRun = false, lostGlobal = false;
-  const late = () => clock() - now > READ_MS;
+  const late = (at = clock()) => at - now > READ_MS;
   const lights = new Map<string, ReturnType<typeof siteDay>>();
   /** Daylight at `launch`, shared within 0.1°: sunset moves by about a minute at most, and working it out for each of thousands is most of the call's CPU. */
   const daylight = (date: string, launch: Place) => {
@@ -234,6 +238,8 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
     return light;
   };
   const pick = autoPicker(api, place, signal, clock, rules.xc ? dates : []), tried = new Map<string, PinnedBuild | null>(), runs = new Map<string, { build: PinnedBuild; superseded: boolean }>();
+  // One decoded tile for the next run to rank. All live probes use `first`.
+  let probe: { build: PinnedBuild; tile: LaunchTile } | undefined;
   /** `date` from `latest`, or from the newest run before it with a launch file; null when the run does not reach the day. */
   const plan = async (latest: PinnedBuild, date: string, only?: ReadonlySet<NearLaunch>): Promise<DayRead | 'not_ready' | null> => {
     const wanted = dayFrames(latest, date, timeZone);
@@ -241,8 +247,10 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
     // An earlier run may stop short of the day's flying hours: one that has no afternoon, or is over by now, cannot stand for the latest.
     const until = Math.min(lastFrame(wanted), Math.max(localMs(date, 13 * 60, timeZone), date === localToday ? now : 0));
     const reaches = (candidate: PinnedBuild) => { const day = dayFrames(candidate, date, timeZone); return day !== null && (day.kind === 'outlook' ? wanted.kind === 'outlook' || latest.manifest.model === DEFAULT_MODEL : lastFrame(day) >= until); };
-    const build = await runWithLaunches(api, latest, first, reaches, tried, error => { failed = error; lostRun = true; }, () => late() && (lostRun = true), signal);
-    if (!build) return 'not_ready';
+    const ready = await runWithLaunches(api, latest, first, reaches, tried, error => { failed = error; lostRun = true; }, () => late() && (lostRun = true), signal);
+    if (!ready) return 'not_ready';
+    const { build } = ready;
+    if (ready.probe) probe ??= { build, tile: ready.probe };
     runs.set(build.manifest.buildId, { build, superseded: build.manifest.buildId !== latest.manifest.buildId });
     return { build, date, day: dayFrames(build, date, timeZone)!, ...(only ? { only } : {}), judged: [], missing: new Set() };
   };
@@ -266,16 +274,30 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
     const miss = (launches: readonly NearLaunch[], kind: 'missing' | 'notCovered' | 'notKept' = 'missing') => {
       for (const row of days) for (const launch of launches) if (!row.only || row.only.has(launch)) (kind !== 'missing' && row.past ? row.past[kind] : row.missing).add(launch);
     };
-    const inside = wanted.filter(launch => covers(build.manifest.model, launch)), members = groupBy(inside, tileOf), tiles = tilesOf(inside);
+    const inside = wanted.filter(launch => covers(build.manifest.model, launch)), tiles = [...groupBy(inside, tileKey).values()];
     miss(wanted.filter(launch => !covers(build.manifest.model, launch)), 'notCovered');
-    for (const [x, y] of tiles.splice(budget)) miss(members.get(`${x}/${y}`)!);
+    for (const skipped of tiles.splice(budget)) miss(skipped);
     budget -= tiles.length;
-    await eachOf(tiles, async ([x, y]) => {
-      const here = members.get(`${x}/${y}`)!;
-      if (late()) { miss(here); return; }
+    // The nearest tile comes first. Release a mismatch before starting any read.
+    if (probe && (probe.build !== build || !tiles.length)) probe = undefined;
+    await eachOf(tiles, async here => {
+      const { x, y } = tileOf(here[0]!);
+      if (probe && (x !== first.x || y !== first.y)) probe = undefined;
+      signal.throwIfAborted();
+      const at = clock();
+      if (late(at)) { probe = undefined; miss(here); return; }
+      // A probe may expire while other days are planned. A withdrawn run can still be readable by ID.
+      if (!('kept' in build) && (build.expiresAtMs <= at || api.isWithdrawn?.(build.manifest.model, build.manifest.buildId))) {
+        probe = undefined;
+        failed ??= new ApiError(404, 'not-retained', 'Build is expired or not retained');
+        miss(here);
+        return;
+      }
       let tile: Awaited<ReturnType<FindApi['launchTile']>>;
-      try { tile = await api.launchTile(build, x, y, signal); }
-      catch (error) {
+      try {
+        if (probe) { tile = probe.tile; probe = undefined; }
+        else tile = await api.launchTile(build, x, y, signal);
+      } catch (error) {
         if (signal.aborted) throw error;
         // One lost tile, or a spent request limit, leaves its launches unread, not the pilot without an answer.
         failed = error; miss(here);
@@ -303,7 +325,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
     const issued = request.issued_days_before ?? 0, chosen = await pastModel(api, place, known, dates, timeZone, issued, signal), modelReason = chosen.reason;
     // Each past day has its own run, so a call reads its tiles once a day.
     const inModel = (radiusKm: number) => known.filter(launch => launch.distanceKm <= radiusKm && covers(chosen.model, launch));
-    const tiles = (radiusKm: number) => tilesOf(inModel(radiusKm)).length, tried = request.radius_km !== undefined ? [radius] : PAST_RADII;
+    const tiles = (radiusKm: number) => new Set(inModel(radiusKm).map(tileKey)).size, tried = request.radius_km !== undefined ? [radius] : PAST_RADII;
     // A radius with no launch in it is no answer: a wider one is refused with how many days fit there instead.
     const radiusKm = tried.find(km => tiles(km) > 0 && tiles(km) * Math.max(chosen.days, 1) <= TILE_BUDGET);
     if (radiusKm === undefined && !tiles(tried[0]!)) throw new AskError(`The kept forecast model here (${chosen.model}) covers none of the launches within ${tried[0]} km`);

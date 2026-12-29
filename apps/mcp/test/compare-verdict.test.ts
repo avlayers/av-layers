@@ -11,7 +11,7 @@ const coverTo = at(16);
 type Shape = Partial<Omit<CompareHour, 'ms' | 'local' | 'daylight'>>;
 function hour(ms: number, shape: Shape = {}): CompareHour {
   const clock = new Date(ms).getUTCHours();
-  return { ms, local: `${String(clock).padStart(2, '0')}:00`, daylight: clock <= 16, window: false, hazards: [], windHazards: [], stars: 1, gustKmh: 15, gustRawKmh: 20, gustLimitKmh: 50,
+  return { ms, local: `${String(clock).padStart(2, '0')}:00`, daylight: clock <= 16, window: false, hazards: [], windHazards: [], stars: 1, visibilityM: null, gustKmh: 15, gustRawKmh: 20, gustLimitKmh: 50,
     wind10m: { kmh: 12, fromDeg: 270 }, windBl: { kmh: 15, fromDeg: 270 }, liftTopMslM: 2500, noLift: false, out: 'no-soarable-lift', ...shape };
 }
 /** A model with a window from `from` to `to` (inclusive, local hours), and `edit` for any hour. */
@@ -39,6 +39,13 @@ describe('agreement', () => {
   it('agrees on a window two cores share, ending 3 h before dark', () => {
     const result = judge(swiss());
     expect(result).toMatchObject({ verdict: 'agree_window', agreed_hours: ['11:00', '12:00', '13:00', '14:00'], agreeing_cores: ['icon', 'fv3'], differ: [] });
+  });
+
+  it('uses the raw gust for a hazard straddle even when compensated peaks agree', () => {
+    const atLimit = { edit: () => ({ gustRawKmh: 50, gustKmh: 44 }) };
+    const below = { edit: () => ({ gustRawKmh: 44, gustKmh: 44 }) };
+    expect(judge([model('gfs', 'fv3', 28, [11, 14], atLimit), model('icon', 'icon', 13, [11, 14], below)]))
+      .toMatchObject({ verdict: 'split', differ: [{ what: 'gust', high: 'over_hazard_limit' }] });
   });
 
   it('one core alone never agrees', () => {
@@ -184,6 +191,167 @@ describe('agreement', () => {
     expect(result).toMatchObject({ verdict: 'agree_window', shared_hazards: { storm: { hours: ['17:00'], cores: ['fv3'] } } });
   });
 
+  it('staggered storms across families split at each exact hour, regardless of input order', () => {
+    const icon = model('icon-eu', 'icon', 7, [11, 14], { edit: clock => clock === 15 ? { hazards: ['storm'], window: false, out: 'storm' } : {} });
+    const gfs = model('gfs', 'fv3', 28, [11, 14], { edit: clock => clock === 16 ? { hazards: ['storm'], window: false, out: 'storm' } : {} });
+    const expected = {
+      verdict: 'split',
+      agreed_hours: [],
+      differ: [
+        { what: 'hazard', low: null, high: 'storm', models_low: ['gfs'], models_high: ['icon-eu'], hours: ['15:00'] },
+        { what: 'hazard', low: null, high: 'storm', models_low: ['icon-eu'], models_high: ['gfs'], hours: ['16:00'] }
+      ]
+    };
+    expect(judge([icon, gfs])).toMatchObject(expected);
+    expect(judge([gfs, icon])).toMatchObject(expected);
+  });
+
+  it('staggered storm-risk and eligible wind hazards split per hour', () => {
+    const risk = judge([
+      model('icon-eu', 'icon', 7, [11, 14], { edit: clock => clock === 15 ? { hazards: ['storm-risk'] } : {} }),
+      model('gfs', 'fv3', 28, [11, 14], { edit: clock => clock === 16 ? { hazards: ['storm-risk'] } : {} })
+    ]);
+    expect(risk).toMatchObject({
+      verdict: 'split',
+      differ: [
+        { what: 'hazard', low: null, high: 'storm-risk', models_low: ['gfs'], models_high: ['icon-eu'], hours: ['15:00'] },
+        { what: 'hazard', low: null, high: 'storm-risk', models_low: ['icon-eu'], models_high: ['gfs'], hours: ['16:00'] }
+      ]
+    });
+    const windy = judge([
+      model('icon-eu', 'icon', 7, [11, 14], { edit: clock => clock === 15 ? { windHazards: ['gusts'], window: false, out: 'gusts' } : {} }),
+      model('gfs', 'fv3', 28, [11, 14], { edit: clock => clock === 16 ? { windHazards: ['gusts'], window: false, out: 'gusts' } : {} })
+    ]);
+    expect(windy).toMatchObject({
+      verdict: 'split',
+      differ: [
+        { what: 'hazard', low: null, high: 'gusts', models_low: ['gfs'], models_high: ['icon-eu'], hours: ['15:00'] },
+        { what: 'hazard', low: null, high: 'gusts', models_low: ['icon-eu'], models_high: ['gfs'], hours: ['16:00'] }
+      ]
+    });
+  });
+
+  it('staggered storms within one family while a second family votes split per hour', () => {
+    const result = judge(swiss({
+      'icon-ch1': { edit: clock => clock === 15 ? { hazards: ['storm'], window: false, out: 'storm' } : {} },
+      'icon-ch2': { edit: clock => clock === 16 ? { hazards: ['storm'], window: false, out: 'storm' } : {} },
+      'icon-eu': { edit: clock => clock === 15 || clock === 16 ? { hazards: ['storm'], window: false, out: 'storm' } : {} },
+      gfs: { edit: clock => clock === 15 || clock === 16 ? { hazards: ['storm'], window: false, out: 'storm' } : {} }
+    }));
+    expect(result).toMatchObject({
+      verdict: 'split',
+      differ: [
+        { what: 'hazard', low: null, high: 'storm', models_low: ['icon-ch2'], models_high: ['icon-ch1', 'icon-eu', 'gfs'], hours: ['15:00'] },
+        { what: 'hazard', low: null, high: 'storm', models_low: ['icon-ch1'], models_high: ['icon-ch2', 'icon-eu', 'gfs'], hours: ['16:00'] }
+      ]
+    });
+  });
+
+  it('groups hazard splits only where both sides match', () => {
+    const sameSides = judge([
+      model('icon-eu', 'icon', 7, [11, 14], { edit: clock => clock === 15 || clock === 16 ? { hazards: ['storm'], window: false, out: 'storm' } : {} }),
+      model('gfs', 'fv3', 28, [11, 14])
+    ]);
+    expect(sameSides.differ).toEqual([{ what: 'hazard', low: null, high: 'storm', models_low: ['gfs'], models_high: ['icon-eu'], hours: ['15:00', '16:00'] }]);
+    const droppingLow = judge([
+      model('icon-ch1', 'icon', 1.1, [11, 14], { lastClock: 15 }),
+      model('icon-eu', 'icon', 7, [11, 14], { edit: clock => clock === 15 || clock === 16 ? { hazards: ['storm'], window: false, out: 'storm' } : {} }),
+      model('gfs', 'fv3', 28, [11, 14])
+    ]);
+    expect(droppingLow.differ).toEqual([
+      { what: 'hazard', low: null, high: 'storm', models_low: ['icon-ch1', 'gfs'], models_high: ['icon-eu'], hours: ['15:00'] },
+      { what: 'hazard', low: null, high: 'storm', models_low: ['gfs'], models_high: ['icon-eu'], hours: ['16:00'] }
+    ]);
+  });
+
+  it('compares hazards by exact UTC timestamp even when two instants share a local label', () => {
+    const icon = model('icon-eu', 'icon', 7, [11, 14], { edit: clock => clock === 15 ? { hazards: ['storm'], window: false, out: 'storm' } : {} });
+    const gfs = model('gfs', 'fv3', 28, [11, 14], { edit: clock => clock === 16 ? { hazards: ['storm'], window: false, out: 'storm' } : {} });
+    for (const m of [icon, gfs]) {
+      const h15 = m.hours.get(at(15))!, h16 = m.hours.get(at(16))!;
+      (m.hours as Map<number, CompareHour>).set(at(15), { ...h15, local: '15:00' });
+      (m.hours as Map<number, CompareHour>).set(at(16), { ...h16, local: '15:00' });
+    }
+    const result = judge([icon, gfs]);
+    expect(result).toMatchObject({
+      verdict: 'split',
+      differ: [
+        { what: 'hazard', low: null, high: 'storm', models_low: ['gfs'], models_high: ['icon-eu'], hours: ['15:00'] },
+        { what: 'hazard', low: null, high: 'storm', models_low: ['icon-eu'], models_high: ['gfs'], hours: ['15:00'] }
+      ]
+    });
+  });
+
+  it('keeps per-hour core membership when coverage changes across shared hazard hours', () => {
+    const twilight = (clock: number) => clock <= 15;
+    const icon = model('icon-eu', 'icon', 7, [11, 14], { lastClock: 15, edit: clock => ({ daylight: twilight(clock), ...clock === 15 ? { hazards: ['storm'], window: false, out: 'storm' } : {} } as Shape) });
+    const gfs = model('gfs', 'fv3', 28, [11, 14], { edit: clock => ({ daylight: twilight(clock), ...clock === 15 || clock === 16 ? { hazards: ['storm'], window: false, out: 'storm' } : {} } as Shape) });
+    const result = judge([icon, gfs]);
+    expect(result).toMatchObject({
+      verdict: 'agree_window',
+      agreed_hours: ['11:00', '12:00', '13:00', '14:00'],
+      shared_hazards: {
+        storm: {
+          hours: ['15:00', '16:00'],
+          cores: ['icon', 'fv3'],
+          cores_by_hour: { '15:00': ['icon', 'fv3'], '16:00': ['fv3'] }
+        }
+      }
+    });
+  });
+
+  it('keeps canonical core order when a multi-member family\'s leading model reaches its horizon mid-guard', () => {
+    const twilight = (clock: number) => clock <= 15;
+    const storm = (clocks: readonly number[]) => (clock: number) => ({ daylight: twilight(clock), ...clocks.includes(clock) ? { hazards: ['storm'], window: false, out: 'storm' } : {} } as Shape);
+    const result = judge([
+      model('icon-ch1', 'icon', 1.1, [11, 14], { lastClock: 15, edit: storm([15]) }),
+      model('gfs', 'fv3', 28, [11, 14], { lastClock: 17, edit: storm([15, 16, 17]) }),
+      model('icon-eu', 'icon', 7, [11, 14], { lastClock: 16, edit: storm([15, 16]) })
+    ]);
+    expect(result).toMatchObject({
+      verdict: 'agree_window',
+      agreed_hours: ['11:00', '12:00', '13:00', '14:00'],
+      shared_hazards: {
+        storm: {
+          hours: ['15:00', '16:00', '17:00'],
+          cores: ['icon', 'fv3'],
+          cores_by_hour: { '15:00': ['icon', 'fv3'], '16:00': ['icon', 'fv3'], '17:00': ['fv3'] }
+        }
+      }
+    });
+  });
+
+  it('same-hour storm agreement keeps summary fields without per-hour breakdown', () => {
+    const storm = { edit: (clock: number) => clock === 15 ? { hazards: ['storm'], window: false, out: 'storm' } : {} };
+    const result = judge([model('icon-eu', 'icon', 7, [11, 14], storm), model('gfs', 'fv3', 28, [11, 14], storm)]);
+    expect(result).toMatchObject({
+      verdict: 'agree_window',
+      agreed_hours: ['11:00', '12:00', '13:00', '14:00'],
+      shared_hazards: { storm: { hours: ['15:00'], cores: ['icon', 'fv3'] } }
+    });
+    expect('shared_hazards' in result && result.shared_hazards?.storm).not.toHaveProperty('cores_by_hour');
+  });
+
+  it('a far-ground model neither supplies a negative vote nor joins named cores on wind hazards', () => {
+    const gusty = { edit: (clock: number) => clock === 15 ? { windHazards: ['gusts'], window: false, out: 'gusts' } : {} };
+    const agreed = judge([
+      model('icon-eu', 'icon', 7, [11, 14], gusty),
+      model('hrdps', 'gem', 2.5, [11, 14], gusty),
+      model('gfs', 'fv3', 28, [11, 14], { windChecked: false })
+    ]);
+    expect(agreed).toMatchObject({
+      verdict: 'agree_window',
+      agreed_hours: ['11:00', '12:00', '13:00', '14:00'],
+      shared_hazards: { gusts: { hours: ['15:00'], cores: ['icon', 'gem'] } }
+    });
+    const farOnly = judge([
+      model('icon-eu', 'icon', 7, [11, 14]),
+      model('hrdps', 'gem', 2.5, [11, 14]),
+      model('gfs', 'fv3', 28, [11, 14], { windChecked: false, edit: clock => clock === 15 ? { windHazards: ['gusts'], window: false, out: 'gusts' } : {} })
+    ]);
+    expect(farOnly).toMatchObject({ verdict: 'not_judged', reason: 'wind_one_core', differ: [] });
+  });
+
   it('a far-ground family\'s window on lift stops agreement there is none', () => {
     const out = { edit: () => ({ out: 'no-soarable-lift' }) };
     const result = judge([model('icon-ch1', 'icon', 1.1, null, out), model('gfs', 'fv3', 28, null, out), model('hrdps', 'gem', 2.5, [11, 15], { windChecked: false })]);
@@ -193,11 +361,111 @@ describe('agreement', () => {
   it('a missing reference has no verdict', () => {
     expect(judge(swiss(), { reference: 'hrdps' })).toMatchObject({ verdict: 'not_judged', reason: 'reference_unread' });
   });
+
+  it('never agrees there is no window when fresh holders have a late single-hour window past coverTo', () => {
+    const lateDay = Date.parse('2026-06-21T16:00:00Z');
+    const lateAt = (clock: number) => lateDay + (clock - 16) * H;
+    const lateCoverTo = lateAt(18);
+    const makeLate = (name: string, core: ModelCore, gridKm: number, clocks: readonly number[], open: readonly number[], extra: { windChecked?: boolean } = {}): CompareModel => {
+      const map = new Map<number, CompareHour>();
+      for (const clock of clocks) {
+        const ms = lateAt(clock);
+        const isOpen = open.includes(clock);
+        map.set(ms, hour(ms, { daylight: clock <= 21, ...isOpen ? { window: true, stars: 3, out: null } : {} } as Shape));
+      }
+      return { model: name as CompareModel['model'], core, gridKm, stale: false, windChecked: extra.windChecked ?? true, lastMs: lateAt(23), hours: map };
+    };
+
+    // Fixture 1: only late daylight hours (19:00, 20:00, 21:00) past coverTo (18:00), each holding only a 20:00 window.
+    const lateOnlyHours = [19, 20, 21].map(lateAt);
+    const lateOnly = agreement({
+      hours: lateOnlyHours,
+      daylightHours: lateOnlyHours,
+      coverTo: lateCoverTo,
+      reference: 'icon-eu',
+      models: [makeLate('icon-eu', 'icon', 7, [19, 20, 21], [20]), makeLate('gfs', 'fv3', 28, [19, 20, 21], [20])],
+      soaring: true,
+      heightUnknown: false
+    });
+    expect(lateOnly).toMatchObject({ verdict: 'not_judged', reason: 'some_models_have_windows' });
+
+    // Fixture 2: earlier checked hours (16:00-18:00) present with no windows, plus a shared late 20:00 window past coverTo.
+    const fullEveningHours = [16, 17, 18, 19, 20, 21].map(lateAt);
+    const withEarlier = agreement({
+      hours: fullEveningHours,
+      daylightHours: fullEveningHours,
+      coverTo: lateCoverTo,
+      reference: 'icon-eu',
+      models: [makeLate('icon-eu', 'icon', 7, [16, 17, 18, 19, 20, 21], [20]), makeLate('gfs', 'fv3', 28, [16, 17, 18, 19, 20, 21], [20])],
+      soaring: true,
+      heightUnknown: false
+    });
+    expect(withEarlier).toMatchObject({ verdict: 'not_judged', reason: 'some_models_have_windows' });
+
+    // Two consecutive late windows (20:00-21:00) with adequate checks still agree.
+    const lateAgreed = agreement({
+      hours: lateOnlyHours,
+      daylightHours: lateOnlyHours,
+      coverTo: lateCoverTo,
+      reference: 'icon-eu',
+      models: [makeLate('icon-eu', 'icon', 7, [19, 20, 21], [20, 21]), makeLate('gfs', 'fv3', 28, [19, 20, 21], [20, 21])],
+      soaring: true,
+      heightUnknown: false
+    });
+    expect(lateAgreed).toMatchObject({ verdict: 'agree_window', agreed_hours: ['20:00', '21:00'], agreeing_cores: ['icon', 'fv3'] });
+
+    // A genuinely checked closed late evening (after 18:00) agrees there is no window and names >= 2 families.
+    const lateClosed = agreement({
+      hours: lateOnlyHours,
+      daylightHours: lateOnlyHours,
+      coverTo: lateCoverTo,
+      reference: 'icon-eu',
+      models: [makeLate('icon-eu', 'icon', 7, [19, 20, 21], []), makeLate('gfs', 'fv3', 28, [19, 20, 21], [])],
+      soaring: true,
+      heightUnknown: false
+    });
+    expect(lateClosed).toMatchObject({ verdict: 'agree_no_window', agreeing_cores: ['icon', 'fv3'] });
+
+    // After 18:00, a far-ground model still cannot supply the second wind vote on a closed evening.
+    const lateWindOneCore = agreement({
+      hours: lateOnlyHours,
+      daylightHours: lateOnlyHours,
+      coverTo: lateCoverTo,
+      reference: 'icon-eu',
+      models: [makeLate('icon-eu', 'icon', 7, [19, 20, 21], []), makeLate('gfs', 'fv3', 28, [19, 20, 21], [], { windChecked: false })],
+      soaring: true,
+      heightUnknown: false
+    });
+    expect(lateWindOneCore).toMatchObject({ verdict: 'not_judged', reason: 'wind_one_core' });
+  });
+
+  it('a missing middle hour across all families never proves absence', () => {
+    const daylightHours = hours.filter(ms => ms <= coverTo);
+    const gap = { held: (clock: number) => clock !== 12 };
+    const result = agreement({
+      hours: hours.filter(ms => ms !== at(12)),
+      daylightHours,
+      coverTo,
+      reference: 'icon-eu',
+      models: [model('icon-eu', 'icon', 7, null, gap), model('gfs', 'fv3', 28, null, gap)],
+      soaring: true,
+      heightUnknown: false
+    });
+    expect(result).toMatchObject({ verdict: 'not_judged', reason: 'unchecked_hours', unchecked_hours: ['12:00'] });
+  });
 });
 
 describe('trend', () => {
   const cover = hours.filter(ms => ms <= coverTo);
   const run = (id: string, ageH: number, m: CompareModel): TrendRun => ({ run: id, cycleMs: day - ageH * H, hours: m.hours });
+
+  it('compares compensated gust peaks before rounding the trend', () => {
+    const gust = (gustKmh: number | null) => model('gfs', 'fv3', 28, [11, 14], { edit: () => ({ gustKmh }) });
+    const earlier = run('b', 12, gust(5.06 * 3.6));
+    expect(trend([run('a', 6, gust(7.84 * 3.6)), earlier], cover, false, true).changes)
+      .toMatchObject([{ what: 'gust', was: 5.1, now: 7.8 }]);
+    expect(trend([run('a', 6, gust(null)), earlier], cover, false, true).changes).toEqual([]);
+  });
 
   it('holds steady over three runs 6 h apart', () => {
     const result = trend([run('a', 6, model('x', 'icon', 2, [11, 14])), run('b', 12, model('x', 'icon', 2, [11, 14])), run('c', 18, model('x', 'icon', 2, [11, 15]))], cover, false, true);

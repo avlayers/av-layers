@@ -11,7 +11,7 @@ const waitingForRun = (forecast: Forecast) => !forecast.build && (forecast.resol
 
 /** The open point's hours, otherwise one background sample at the settled map centre. */
 interface ClockStarsOptions {
-  readonly api: Pick<ApiClient, 'fieldSeries' | 'run'> | undefined;
+  readonly api: (Pick<ApiClient, 'fieldSeries' | 'run'> & Partial<Pick<ApiClient, 'isWithdrawn' | 'onWithdrawal'>>) | undefined;
   readonly forecast: () => Forecast;
   readonly centre: () => GeoPoint | null;
   /** The open point, whose hours `pointHours` gives. */
@@ -57,7 +57,8 @@ export function createClockStars(options: ClockStarsOptions): {
     const build = options.forecast().build;
     if (!options.api || !build?.retained || !(build.manifest.mapFrameCount! < build.manifest.frames.length)) { previous?.cancel(); return; }
     return importing ??= import('./previous-stars').then(({ createPreviousStars }) => {
-      previous = createPreviousStars({ api: options.api!, series: cache, changed: refresh });
+      if (options.signal.aborted) return undefined;
+      previous = createPreviousStars({ api: options.api!, series: cache, changed: refresh, signal: options.signal });
       refresh();
       return previous;
     }, () => undefined);

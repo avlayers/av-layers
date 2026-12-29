@@ -2,6 +2,7 @@ import { Window } from 'happy-dom';
 import { render } from 'preact';
 import { expect, it, vi } from 'vitest';
 import { GlidePanel } from './glide-panel';
+import { GLIDE_DEFAULT_SETTINGS } from './glide-settings';
 import type { footprint, inspectGlide } from './glide-view';
 
 const baseSettings = { ratio: 8, speedKmh: 36, extraM: 10, extraSinkMs: 0.5, minArrival: 0 };
@@ -157,6 +158,106 @@ it('omits the Pick arrival prompt and keeps legend and reading layout stable acr
     expect(slot).not.toBeNull();
     expect(slot?.getAttribute('aria-hidden')).toBe('true');
     expect(slot?.getAttribute('role')).toBeNull();
+  } finally {
+    render(null, host);
+    await win.happyDOM.close();
+  }
+});
+
+it('represents imported out-of-range and fine-step settings accurately without disturbing fresh defaults or unrelated edits', async () => {
+  const win = new Window();
+  vi.stubGlobal('document', win.document);
+  const host = document.createElement('div');
+  const imported = { ratio: 8, speedKmh: 36.64, extraM: 2500, extraSinkMs: 0.25, minArrival: 100 };
+  const onChange = vi.fn();
+  try {
+    render(<GlidePanel {...baseProps({ settings: imported, onChange })} />, host);
+    host.querySelector<HTMLButtonElement>('[aria-label="Wing settings"]')!.click();
+    await Promise.resolve();
+
+    const startInput = host.querySelector<HTMLInputElement>('[aria-label="Start AGL"]')!;
+    expect(startInput.value).toBe('2500');
+    expect(startInput.valueAsNumber).toBe(2500);
+    expect(startInput.max).toBe('3000');
+    expect(startInput.step).toBe('10');
+    expect(startInput.parentElement?.querySelector('b')?.textContent).toBe('+2,500 m');
+    expect(host.querySelector('.glide-details')?.textContent).toContain('Launch 3,300 m MSL');
+
+    const speedInput = host.querySelector<HTMLInputElement>('[aria-label="Airspeed"]')!;
+    expect(speedInput.value).toBe('36.64');
+    expect(speedInput.step).toBe('0.01');
+    expect(speedInput.parentElement?.querySelector('b')?.textContent).toBe('36.64 km/h');
+
+    const sinkInput = host.querySelector<HTMLInputElement>('[aria-label="Extra sink"]')!;
+    expect(sinkInput.value).toBe('0.25');
+    expect(sinkInput.step).toBe('0.01');
+    expect(sinkInput.parentElement?.querySelector('b')?.textContent).toBe('+0.25 m/s');
+
+    // Editing an unrelated slider leaves the other four imported fields intact.
+    const ratioInput = host.querySelector<HTMLInputElement>('[aria-label="Glide ratio"]')!;
+    ratioInput.value = '9.5';
+    ratioInput.dispatchEvent(new win.Event('input') as unknown as Event);
+    expect(onChange).toHaveBeenLastCalledWith({ ...imported, ratio: 9.5 });
+
+    // Dragging an expanded Start AGL slider below 1500 m keeps max at 3000 so dragging back up works without collapse.
+    const setAndInput = (input: HTMLInputElement, value: string) => {
+      input.value = value;
+      input.dispatchEvent(new win.Event('input') as unknown as Event);
+    };
+    let live = imported;
+    const sync = (next: typeof imported) => {
+      live = next;
+      render(<GlidePanel {...baseProps({ settings: live, onChange: sync })} />, host);
+    };
+    render(<GlidePanel {...baseProps({ settings: live, onChange: sync })} />, host);
+    setAndInput(host.querySelector<HTMLInputElement>('[aria-label="Start AGL"]')!, '1400');
+    expect(live.extraM).toBe(1400);
+    expect(host.querySelector<HTMLInputElement>('[aria-label="Start AGL"]')!.max).toBe('3000');
+    setAndInput(host.querySelector<HTMLInputElement>('[aria-label="Start AGL"]')!, '2000');
+    expect(live.extraM).toBe(2000);
+    expect(host.querySelector<HTMLInputElement>('[aria-label="Start AGL"]')!.value).toBe('2000');
+    expect(host.querySelector<HTMLInputElement>('[aria-label="Start AGL"]')!.max).toBe('3000');
+
+    // Imperial display renders accurately and fractional sliders snap back to ordinary steps on arrow press or drag.
+    let frac = { ratio: 8, speedKmh: 36.64, extraM: 304.8, extraSinkMs: 0.25, minArrival: 100 };
+    const syncFrac = (next: typeof frac) => {
+      frac = next;
+      render(<GlidePanel {...baseProps({ settings: frac, units: 'imperial', onChange: syncFrac })} />, host);
+    };
+    render(null, host);
+    render(<GlidePanel {...baseProps({ settings: frac, units: 'imperial', onChange: syncFrac })} />, host);
+    host.querySelector<HTMLButtonElement>('[aria-label="Wing settings"]')!.click();
+    await Promise.resolve();
+    expect(host.querySelector<HTMLInputElement>('[aria-label="Start AGL"]')!.parentElement?.querySelector('b')?.textContent).toBe('+1,000 ft');
+    expect(host.querySelector<HTMLInputElement>('[aria-label="Extra sink"]')!.parentElement?.querySelector('b')?.textContent).toBe('+50 ft/min');
+    expect(host.querySelector<HTMLInputElement>('[aria-label="Airspeed"]')!.parentElement?.querySelector('b')?.textContent).toBe('23 mph');
+    // Single-increment arrow press (+0.01) on 0.25 m/s steps to 0.3 m/s and restores ordinary 0.1 step.
+    setAndInput(host.querySelector<HTMLInputElement>('[aria-label="Extra sink"]')!, '0.26');
+    expect(frac.extraSinkMs).toBe(0.3);
+    expect(host.querySelector<HTMLInputElement>('[aria-label="Extra sink"]')!.step).toBe('0.1');
+    // Single-increment arrow press (-0.01) on 36.64 km/h steps down to 36 km/h and restores ordinary 1 km/h step.
+    setAndInput(host.querySelector<HTMLInputElement>('[aria-label="Airspeed"]')!, '36.63');
+    expect(frac.speedKmh).toBe(36);
+    expect(host.querySelector<HTMLInputElement>('[aria-label="Airspeed"]')!.step).toBe('1');
+    // Pointer drag on fractional Start AGL (304.8 m) snaps to the nearest ordinary 10 m step and restores step=10.
+    setAndInput(host.querySelector<HTMLInputElement>('[aria-label="Start AGL"]')!, '412.63');
+    expect(frac.extraM).toBe(410);
+    expect(host.querySelector<HTMLInputElement>('[aria-label="Start AGL"]')!.step).toBe('10');
+
+    // A fresh Glide (new mounted session) keeps its ordinary defaults, slider ranges and editing increments.
+    render(null, host);
+    render(<GlidePanel {...baseProps({ settings: GLIDE_DEFAULT_SETTINGS, onChange })} />, host);
+    host.querySelector<HTMLButtonElement>('[aria-label="Wing settings"]')!.click();
+    await Promise.resolve();
+    const fresh = (label: string) => {
+      const el = host.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
+      return { value: el.value, min: el.min, max: el.max, step: el.step };
+    };
+    expect(fresh('Min arrival')).toEqual({ value: '0', min: '0', max: '750', step: '50' });
+    expect(fresh('Start AGL')).toEqual({ value: '10', min: '0', max: '1500', step: '10' });
+    expect(fresh('Glide ratio')).toEqual({ value: '8', min: '4', max: '14', step: '0.5' });
+    expect(fresh('Airspeed')).toEqual({ value: '36', min: '20', max: '60', step: '1' });
+    expect(fresh('Extra sink')).toEqual({ value: '0', min: '0', max: '1.5', step: '0.1' });
   } finally {
     render(null, host);
     await win.happyDOM.close();

@@ -11,7 +11,7 @@ import { readLink } from '../src/core/link/index.ts';
 import { S } from '../src/core/state.ts';
 import { firstHour, lastHour } from '../src/core/time.ts';
 import { glideStart } from '../src/glide/start.ts';
-import { nextHour } from '../src/map/ahead.ts';
+import { lookAhead, nextHour } from '../src/map/ahead.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { hidesMap, isMapHidden } from '../src/parts/pane/index.ts';
@@ -289,18 +289,59 @@ describe('the next hour of the map', () => {
     saveData();
     expect((await requested())(NOON + 1)).toEqual([]);
   });
+  it('is skipped while the map is moving', async () => {
+    const asked = new Set<number>();
+    await open('layer:climb');
+    S.t = NOON - 1;
+    await settle();
+    S.t = NOON;
+    use(
+      changed({
+        field(id, ms, ...how) {
+          asked.add(clockNow().t(ms));
+          return feed.field(id, ms, ...how);
+        }
+      })
+    );
+    S.returnsTo = { x: S.map.x + 10, y: S.map.y, k: S.map.k };
+    lookAhead();
+    expect(asked.has(NOON + 1)).toBe(false);
+    S.returnsTo = null;
+    lookAhead();
+    expect(asked.has(NOON + 1)).toBe(true);
+  });
 });
 
-it('the open layer list loads what is on the map before the other layers', async () => {
-  const asked = new Set<string>();
+it('the open layer list loads only what is on the map, not the other layers or overlays', async () => {
+  const askedFields = new Set<string>();
+  const askedOther: string[] = [];
+  await open('layer:climb', 'over:rain');
   const field: Feed['field'] = (id, ...how) => {
-    asked.add(id);
+    askedFields.add(id);
     return feed.field(id, ...how);
   };
-  await open('layer:climb', 'over:rain', 'layers');
-  use(changed({ field }));
+  const wind: Feed['wind'] = (...how) => {
+    askedOther.push('wind');
+    return feed.wind(...how);
+  };
+  const lines: Feed['lines'] = (id, ...how) => {
+    askedOther.push(`lines:${id}`);
+    return feed.lines(id, ...how);
+  };
+  const xc: Feed['xc'] = (...how) => {
+    askedOther.push('xc');
+    return feed.xc(...how);
+  };
+  const airspace: Feed['airspace'] = view => {
+    if (view[2] - view[0] > 10) askedOther.push('airspace');
+    return feed.airspace(view);
+  };
+  use(changed({ field, wind, lines, xc, airspace }));
   await settle();
-  expect([[...asked].slice(0, 3).toSorted(), asked.size > 8]).toEqual([['climb', 'rain', 'storm'], true]);
+  askedFields.clear();
+  askedOther.length = 0;
+  await go('layers');
+  expect([[...askedFields].toSorted(), askedOther]).toEqual([['climb', 'rain', 'storm'], []]);
 });
 it('a draw asks once for the launches in view, and at once for another model', async () => {
   await open('open:elfer');

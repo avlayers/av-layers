@@ -2,7 +2,10 @@ import { INDEXED_PRODUCT } from '~tests/model-fixtures.js';
 import { mkdir, readFile, rm, truncate, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { MAX_PROVENANCE_BYTES, RETENTION_DAYS, createWholeDomainDescriptors, createRecipeIdentity, type ManifestV5, type ModelPointer } from '@av/contracts';
+import { MAX_PROVENANCE_BYTES, RETENTION_DAYS, TERRAIN_CLEARANCE_METHOD, canonicalGridJson, createWholeDomainDescriptors, createRecipeIdentity, terrainColumnMethodForProduct, type ManifestV5, type ModelPointer } from '@av/contracts';
+import { WIND_FINE_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, windLayout } from '@av/contracts/wind-data';
+import { getProduct } from '@av/contracts/models';
+import { PREPARED_TERRAIN_CELL_BYTES, PREPARED_TERRAIN_METHOD } from './terrain/sparse.js';
 import { workflowAuthority } from './authority.js';
 import { testAuthority } from '~tests/batch-fixtures.js';
 import { useTempDirs } from '~tests/temp-dirs.js';
@@ -1109,4 +1112,131 @@ it('records displaced previousBuildId on rollback and supersedes it on the next 
   const afterPublish = await readPointer(freshStore) as typeof current;
   expect(afterPublish.latestBuildId).toBe(manifest.buildId);
   expect(afterPublish.activations?.[0]).toMatchObject({ seq: 3, kind: 'publish', buildId: manifest.buildId, previousBuildId: olderId });
+});
+
+it('rejects independent digest and byte-length mapData conflicts on publish and rollback while preserving legacy manifests', async () => {
+  const { root, manifest: base } = await fixture();
+  const product = getProduct('gfs')!;
+  const native = base.surfaces[0]!, grid = native.grid;
+  const fineCoverage = await writeNativeCoverage(root, { grid, bounds: product.bounds, output: Uint8Array.of(7), halo: Uint8Array.of(0), tiles: Uint8Array.of(1), maxZoom: 0 }, { ...product, coverageId: product.coverageId, grid });
+  const prefix = `builds/gfs/${id}`;
+  const fineLayers = ['usable-lift-msl'] as const;
+  const fineSamplesKey = `${prefix}/surfaces/fine/samples/g0-b0.bin`;
+  const fineSamples = Buffer.alloc(3 * base.frames.length * 5);
+  await mkdir(dirname(localPath(root, fineSamplesKey)), { recursive: true });
+  await writeFile(localPath(root, fineSamplesKey), fineSamples);
+
+  const cells = fineCoverage.mask.coverage.offsets[fineCoverage.mask.coverage.blockIds.length]!;
+  const dataId = '1'.repeat(64), gridHash = sha256(Buffer.from(canonicalGridJson(grid)));
+  const terrainPrefix = `terrain/prepared/${sha256(Buffer.from(JSON.stringify({ dataId, gridHash, method: PREPARED_TERRAIN_METHOD, coverageHash: fineCoverage.hash, layoutVersion: 1, oceanCoverage: 'verified', sourceIntegrity: 'sha256-before-sampling-v1' })))}`;
+  const elevKey = `${terrainPrefix}/elevation-0.f32`, validKey = `${terrainPrefix}/valid-0.u8`, terrainKey = `${terrainPrefix}/manifest.json`;
+  const elevBytes = Buffer.alloc(cells * 4), validBytes = Buffer.alloc(cells, 1);
+  const terrainDescriptor = Buffer.from(JSON.stringify({
+    version: 2, dataId, method: PREPARED_TERRAIN_METHOD, grid, gridHash, coverageHash: fineCoverage.hash, layoutVersion: 1,
+    oceanCoverage: 'verified', sourceIntegrity: 'sha256-before-sampling-v1', cells,
+    source: { id: 'copernicus-glo90-2021', release: '2021', units: 'm', verticalDatum: 'EGM2008', surface: 'DSM', horizontalCrs: 'EPSG:4326' },
+    files: {
+      elevationM: [{ key: elevKey, bytes: elevBytes.length, sha256: sha256(elevBytes) }],
+      valid: [{ key: validKey, bytes: validBytes.length, sha256: sha256(validBytes) }]
+    }
+  }));
+  for (const [k, b] of [[elevKey, elevBytes], [validKey, validBytes], [terrainKey, terrainDescriptor]] as const) {
+    await mkdir(dirname(localPath(root, k)), { recursive: true });
+    await writeFile(localPath(root, k), b);
+  }
+
+  const windLay = windLayout(grid.width, grid.height, 16, 1), fineLay = windLayout(grid.width, grid.height, WIND_FINE_TILE_SIZE);
+  const liftStrides = liftOverviewStrides(grid);
+  const writeWind = async (key: string, data: Uint8Array) => {
+    await mkdir(dirname(localPath(root, key)), { recursive: true });
+    await writeFile(localPath(root, key), data);
+    return { bytes: data.byteLength, sha256: sha256(data) };
+  };
+  const frameRefs = [];
+  for (const frame of base.frames) {
+    const dir = `${prefix}/map-data/${frame.id}`;
+    const wChunk = new Uint8Array(windLay.chunkBytes), wIdx = Buffer.from(sha256(wChunk), 'hex');
+    const fChunk = new Uint8Array(fineLay.chunkBytes), fIdx = Buffer.from(sha256(fChunk), 'hex');
+    const wBinRef = await writeWind(`${dir}/wind-0.bin`, wChunk), wIdxRef = await writeWind(`${dir}/wind-0.idx`, wIdx);
+    const fBinRef = await writeWind(`${dir}/fine-0.bin`, fChunk), fIdxRef = await writeWind(`${dir}/fine-0.idx`, fIdx);
+    const lift = [];
+    for (const stride of liftStrides) {
+      const { total, chunkBytes } = liftOverviewLayout(grid, stride);
+      const lBin = new Uint8Array(total * chunkBytes), lIdx = new Uint8Array(total * 32);
+      for (let i = 0; i < total; i++) lIdx.set(Buffer.from(sha256(lBin.subarray(i * chunkBytes, (i + 1) * chunkBytes)), 'hex'), i * 32);
+      const lBinRef = await writeWind(`${dir}/lift-${stride}-0.bin`, lBin), lIdxRef = await writeWind(`${dir}/lift-${stride}-0.idx`, lIdx);
+      lift.push({ stride, shards: [{ ...lBinRef, indexSha256: lIdxRef.sha256, count: total }] });
+    }
+    const desc = Buffer.from(JSON.stringify({
+      version: 5, frame: frame.id, levels: 1, tileSize: 16, fineTileSize: WIND_FINE_TILE_SIZE,
+      wind: [{ ...wBinRef, indexSha256: wIdxRef.sha256, count: windLay.count }],
+      fine: [{ ...fBinRef, indexSha256: fIdxRef.sha256, count: fineLay.count }],
+      lift
+    }));
+    const descRef = await writeWind(`${dir}.json`, desc);
+    frameRefs.push({ id: frame.id, ...descRef });
+  }
+  const mapRoot = Buffer.from(JSON.stringify({ version: 1, model: 'gfs', buildId: id, frames: frameRefs }));
+  const mapDataRef = await writeWind(`${prefix}/map-data.json`, mapRoot);
+
+  const fineDesc = createWholeDomainDescriptors({ ...product, grid, layers: INDEXED_PRODUCT.layers });
+  const descriptors = {
+    ...base.descriptors,
+    layers: { ...base.descriptors.layers, 'usable-lift-msl': { ...fineDesc.layers['usable-lift-msl']!, delivery: 'samples-only' as const } },
+    methods: { ...base.descriptors.methods, [fineDesc.layers['usable-lift-msl']!.methodId]: fineDesc.methods[fineDesc.layers['usable-lift-msl']!.methodId]! }
+  };
+  const terrainRef = { dataId, key: terrainKey, sha256: sha256(terrainDescriptor), verticalDatum: 'EGM2008', surface: 'DSM', gridHash, coverageHash: fineCoverage.hash, layoutVersion: 1 as const };
+  const manifest: ManifestV5 = {
+    ...base,
+    descriptors,
+    layers: ['precip-rate', 'usable-lift-msl'],
+    method: { ...base.method, id: `${base.descriptors.layers['precip-rate']!.methodId}+${fineDesc.layers['usable-lift-msl']!.methodId}` },
+    source: { ...base.source, terrain: { dataId, key: terrainKey, sha256: terrainRef.sha256, arrayBytes: cells * PREPARED_TERRAIN_CELL_BYTES } },
+    tool: { ...base.tool, terrainMethod: terrainColumnMethodForProduct(product).id, terrainClearance: TERRAIN_CLEARANCE_METHOD.id },
+    surfaces: [
+      native,
+      {
+        id: 'fine', kind: 'fine', grid, gridHash, layers: [...fineLayers],
+        coverage: { id: product.coverageId, hash: fineCoverage.hash, maskKey: `coverage/${fineCoverage.hash}/manifest.json`, maxZoom: 0, gridHash },
+        samples: {
+          format: 'frame-group-block-shards-v1', blockSize: 16, channelOrder: 'frame-then-layer', blockCount: 1, storedCells: 3,
+          channelCount: base.frames.length, coverageHash: fineCoverage.hash,
+          shards: [{ group: 0, firstFrame: 0, frameCount: base.frames.length, blockShard: 0, firstBlock: 0, blockCount: 1, storedCells: 3, bytes: fineSamples.length, key: fineSamplesKey, sha256: sha256(fineSamples) }]
+        },
+        terrain: terrainRef
+      }
+    ],
+    mapData: mapDataRef
+  };
+
+  // Publish rejects independent digest and byte-length conflicts between manifest.mapData and local map-data.json.
+  for (const bad of [{ ...mapDataRef, sha256: 'f'.repeat(64) }, { ...mapDataRef, bytes: mapDataRef.bytes + 1 }]) {
+    await expect(publish(new MemoryStorage(), root, { ...manifest, mapData: bad }, { ...at, publishNumericWind: true }))
+      .rejects.toThrow('Manifest numeric wind identity mismatch');
+  }
+
+  // Matching publish succeeds.
+  const store = new MemoryStorage();
+  await publish(store, root, manifest, { ...at, publishNumericWind: true });
+
+  // Resume publish rejects independent retained.mapData digest and byte-length conflicts.
+  const committedPtr = storedPointer(store);
+  for (const bad of [{ ...mapDataRef, sha256: 'f'.repeat(64) }, { ...mapDataRef, bytes: mapDataRef.bytes + 1 }]) {
+    const mutated = structuredClone(committedPtr);
+    mutated.retained[0].mapData = bad;
+    store.objects.set(POINTER, { bytes: Buffer.from(JSON.stringify(mutated)), etag: '"mutated"', lastModified: new Date(now) });
+    await expect(publish(store, root, manifest, { ...at, publishNumericWind: true }))
+      .rejects.toThrow('Retained numeric wind identity mismatch');
+    // Rollback rejects independent retained.mapData digest and byte-length conflicts as well.
+    await expect(rollback(store, 'gfs', id, authority, now)).rejects.toThrow('Rollback wind identity mismatch');
+  }
+
+  // Restore matching pointer: rollback succeeds.
+  store.objects.set(POINTER, { bytes: Buffer.from(JSON.stringify(committedPtr)), etag: '"restored"', lastModified: new Date(now) });
+  await expect(rollback(store, 'gfs', id, authority, now)).resolves.toBeUndefined();
+
+  // Legacy manifest without mapData (retained entry still carries mapData): rollback preserves legacy behavior.
+  const legacyManifest = { ...manifest, mapData: undefined };
+  store.objects.set(MANIFEST, { bytes: Buffer.from(JSON.stringify(legacyManifest)), etag: '"legacy"', lastModified: new Date(now) });
+  await expect(rollback(store, 'gfs', id, authority, now)).resolves.toBeUndefined();
 });

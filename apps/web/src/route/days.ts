@@ -6,8 +6,9 @@ import { factsAt } from '../core/assessment.ts';
 import { barFrom, NO_BAR, offerOf, type Bar } from '../core/bar.ts';
 import { provideBars } from '../core/bars.ts';
 import { flightBars } from '../core/flightbars.ts';
+import { stableOrigin } from '../core/forecast.ts';
 import { S } from '../core/state.ts';
-import { awaited, climbOn, flight, flightKey, selectedPlace, stableOrigin } from './flight.ts';
+import { awaited, climbOn, flight, flightKey, selectedPlace } from './flight.ts';
 
 /** The mean lift where it is known. `ground` is the one at the start, m above the sea. */
 function liftAlong({ stretches }: Flight, ground: number) {

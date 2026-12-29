@@ -4,7 +4,7 @@ import { themeOption, type MapTheme } from '../../themes/registry';
 import { TERRAIN_RELIEF_ID } from '../map/basemap';
 import { drawnHeight } from '../map/terrain-view';
 import { DEM_TILE_SIZE, DEM_TILES } from '../map/dem';
-import { decodeTerrarium } from '../map/dem-decode';
+import { decodeTerrarium } from '@av/client/terrain';
 import { AIRSPACE_BAND_ID, airspaceBeforeId, airspaceLabelBeforeId, removeStyle } from '../sky/sky-layer-order';
 import { limitKey, TILE_ZOOM } from './airspace-format';
 import { airspaceTile, resetAirspacePresence } from './airspace-tiles';

@@ -61,8 +61,8 @@ A free-flight forecast centred on Europe, with ICON elsewhere: a well-known wind
 models, an XC planner with league scoring and XCTrack export, launches and airspace, in 17 languages.
 
 **Choose Meteo-Parapente** in Europe for 1–2.5 km models beyond the Alps, days 4 and 5, and a second
-model on the same screen. In the contiguous US, Canada and New Zealand's Southern Alps the 1–3 km
-models are in AV Layers.
+model on the same screen. AV Layers has 1–3 km models in the Alps, the contiguous US, Canada and
+New Zealand's Southern Alps.
 
 Annecy in [AV Layers](https://www.windmark.app/?lat=45.86&lon=6.21&z=10)
 and [Meteo-Parapente](https://meteo-parapente.com/#/45.86,6.21,10).

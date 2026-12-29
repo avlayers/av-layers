@@ -22,7 +22,7 @@ export const versionOf = ({ cycle, latestBuildId, rolledBackFrom }: CatalogModel
   rolledBackFrom
 });
 /** The server could not read its own storage. The next request can succeed. */
-export const isUnread = ({ error }: CatalogModelEntry): boolean => error === 'publication-unavailable';
+export const isUnread = ({ error }: CatalogModelEntry): boolean => error === 'storage-unavailable';
 /** A list in which a model that is not available keeps its last entry, until that run expires. */
 export const withLast = (
   list: readonly CatalogModelEntry[],
