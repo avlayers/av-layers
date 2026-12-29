@@ -208,6 +208,11 @@ function deltaDecodeInPlace(delta: Uint8Array, ref: Uint8Array): Uint8Array {
   return delta;
 }
 
+type TileHeader = z.infer<TileHeaderSchema>;
+function bodyBytes(h: TileHeader): number {
+  return h.columns * h.rows * (1 + h.activeFrames.length * (1 + h.polars.length * (h.hasDirPlanes ? 3 : 2)));
+}
+
 /** Raw tile bytes before `deflate-raw`: `u32` JSON length, JSON header, `cellFlags`, `frameFlags`, then delta-coded polar planes. */
 export function encodeXcTile(tile: XcTile): Uint8Array {
   const { model, buildId, z, x, y, bounds, columns, rows, frames, activeFrames, polars, detailTiles, cellFlags, frameFlags, openCodes, closedCodes, dirCodes } = tile;
@@ -226,8 +231,7 @@ export function encodeXcTile(tile: XcTile): Uint8Array {
     throw new RangeError('XC tile arrays differ from its header');
   }
   const json = new TextEncoder().encode(JSON.stringify(headerObj));
-  const planesPerPolar = hasDirPlanes ? 3 : 2;
-  const totalBytes = 4 + json.length + cells + slots * (1 + P * planesPerPolar);
+  const totalBytes = 4 + json.length + bodyBytes(headerObj);
   if (totalBytes > XC_TILE_RAW_BYTES) throw new RangeError('XC tile exceeds its budget');
   const out = new Uint8Array(totalBytes);
   new DataView(out.buffer).setUint32(0, json.length, true);
@@ -256,12 +260,15 @@ export function encodeXcTile(tile: XcTile): Uint8Array {
 }
 
 /** Inflates and validates one stored `deflate-raw` XC tile. */
-export async function decodeXcTile(stored: Uint8Array): Promise<XcTile> {
-  const { header: json, body: raw } = await inflateTile(FORMAT, stored);
-  const h = getTileHeaderSchema().parse(json);
-  validateTileHeader(h);
+export async function decodeXcTile(
+  stored: Uint8Array, admit?: (header: Readonly<TileHeader>, bytes: number) => void, signal?: AbortSignal
+): Promise<XcTile> {
+  const { header: h, body: raw } = await inflateTile(FORMAT, stored, json => {
+    const header = getTileHeaderSchema().parse(json);
+    validateTileHeader(header);
+    return { header, bytes: bodyBytes(header) };
+  }, admit, signal);
   const cells = h.columns * h.rows, slots = h.activeFrames.length * cells, P = h.polars.length, hasDir = h.hasDirPlanes === true;
-  if (raw.length !== cells + slots * (1 + P * (hasDir ? 3 : 2))) throw new RangeError('Invalid XC tile');
   let at = 0;
   const slice = (len: number) => raw.subarray(at, (at += len));
   const cellFlags = slice(cells), frameFlags = slice(slots), ref = Math.min(REFERENCE_POLAR_INDEX, P - 1);

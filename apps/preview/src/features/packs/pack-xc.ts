@@ -34,8 +34,9 @@ export async function syncBuildXc(ctx: XcSyncContext, signal: AbortSignal): Prom
       const bytes = new Uint8Array(await res.arrayBuffer());
       lane.throwIfAborted();
       // Drop the decoded XcTile before awaiting Cache API storage so 20-32 MiB raw buffers stay GC-eligible.
-      const detailTiles = await decodeValidatedXcTile(bytes, ctx.manifest, { z, x, y })
+      const detailTiles = await decodeValidatedXcTile(bytes, ctx.manifest, { z, x, y, signal: lane })
         .then(tile => (z === 0 ? [...new Set(tile.detailTiles)] : true));
+      lane.throwIfAborted();
       if (!cached) await ctx.cache.put(url, new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } }));
       return detailTiles;
     } catch {

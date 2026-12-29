@@ -10,7 +10,7 @@ import {
   ApiError, formatZoneTime, isUtcZone, localMs, zoneDateKey,
   type ForecastRequestHandle, type ForecastRequestSpec, type PinnedBuild, type PreparationBudget, type PreparationLease
 } from '@av/client';
-import { fetchXcTile } from '@av/client/xc';
+import { fetchXcTile, XcTileCapacityError } from '@av/client/xc';
 import {
   prepareXcTile as prepareBaseXcTile, sampleXc, solarDayIndices, xcDaySpanKey, type PreparedXcTile
 } from '@av/client/xc-sample';
@@ -108,8 +108,8 @@ export function installXcField(options: XcFieldOptions): () => void {
   const inflight = new Set<number>(), failed = new Set<number>(), capped = new Set<number>();
   let controller: AbortController | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
-  let overviewLease: PreparationLease | null = null;
-  let detailLease: PreparationLease | null = null;
+  /** One lease per admitted tile, including concurrent decodes. Address -1 is the overview. */
+  const leases = new Map<number, PreparationLease>();
   let scratchImage: ImageData | null = null;
   let cachedPaintKey: string | null = null;
   let uploadedPaintKey: string | null = null;
@@ -133,8 +133,8 @@ export function installXcField(options: XcFieldOptions): () => void {
     } else if (buildId) {
       revision++;
     }
-    overviewLease?.release(); overviewLease = null;
-    detailLease?.release(); detailLease = null;
+    for (const lease of leases.values()) lease.release();
+    leases.clear();
     onFailed(false);
     removeRaster();
   };
@@ -285,55 +285,32 @@ export function installXcField(options: XcFieldOptions): () => void {
     onVisible();
   };
 
-  const leaseAndPaint = (): boolean => {
-    const ok = Boolean(overview && active.peek());
-    if (ok && budget) {
-      const ovBytes = overview!.bytes;
-      const reserveOverview = (): boolean => {
-        if (overviewLease) return overviewLease.resize(ovBytes);
-        const next = budget.reserve('xc-tiles', ovBytes, 'foreground');
-        if (next?.bytes === ovBytes) { overviewLease = next; return true; }
-        next?.release();
-        return false;
-      };
-      let ovOk = reserveOverview();
-      if (!ovOk && relieve) {
-        relieve(ovBytes);
-        ovOk = reserveOverview();
-      }
-      if (!ovOk) {
-        overviewLease?.release(); overviewLease = null;
-        detailLease?.release(); detailLease = null;
-        details.clear(); overview = null; revision++;
-        removeRaster();
-        onFailed('failed');
-        return false;
-      }
-      while (details.size > 0) {
-        let detailBytes = 0;
-        for (const d of details.values()) detailBytes += d.bytes;
-        if (detailLease) {
-          if (detailLease.resize(detailBytes)) break;
-        } else {
-          const next = budget.reserve('xc-tiles', detailBytes, 'background');
-          if (next?.bytes === detailBytes) { detailLease = next; break; }
-          next?.release();
-        }
-        const oldest = details.keys().next().value!;
-        details.delete(oldest);
-        capped.add(oldest);
-        revision++;
-      }
-      if (!details.size) { detailLease?.release(); detailLease = null; }
-      paintCurrent();
-      return true;
-    } else if (ok) {
-      paintCurrent();
-      return true;
+  const release = (addr: number) => {
+    leases.get(addr)?.release();
+    leases.delete(addr);
+  };
+  const dropOldest = () => {
+    const oldest = details.keys().next().value!;
+    details.delete(oldest);
+    release(oldest);
+    revision++;
+    return oldest;
+  };
+  const reserve = (addr: number, bytes: number) => {
+    if (!budget) return true;
+    const priority = addr === -1 ? 'foreground' : 'background';
+    let lease = budget.reserve('xc-tiles', bytes, priority);
+    if (!lease && addr === -1 && relieve) {
+      relieve(bytes);
+      lease = budget.reserve('xc-tiles', bytes, priority);
     }
-    removeRaster();
-    onFailed('failed');
-    return false;
+    while (!lease && addr !== -1 && details.size) {
+      if (details.size === MAX_CACHED_DETAIL_TILES) dropOldest();
+      else capped.add(dropOldest());
+      lease = budget.reserve('xc-tiles', bytes, priority);
+    }
+    if (lease) leases.set(addr, lease);
+    return !!lease;
   };
 
   const requestVisibleDetails = (build: PinnedBuild, gen: number, signal: AbortSignal) => {
@@ -363,19 +340,27 @@ export function installXcField(options: XcFieldOptions): () => void {
       if (activeDetails >= MAX_CONCURRENT_DETAIL_FETCHES) break;
       inflight.add(addr);
       activeDetails++;
-      void fetchXcTile(clientOpts, build, { z: XC_DETAIL_ZOOM, x: addr >> 8, y: addr & 255, priority: 'background', signal }).then(tile => {
+      void fetchXcTile(clientOpts, build, { z: XC_DETAIL_ZOOM, x: addr >> 8, y: addr & 255, priority: 'background', signal,
+        reserve: bytes => isLive(signal, gen) && reserve(addr, bytes) }).then(tile => {
         if (!isLive(signal, gen)) return;
         inflight.delete(addr);
         failed.delete(addr);
-        while (details.size >= MAX_CACHED_DETAIL_TILES) details.delete(details.keys().next().value!);
+        while (details.size >= MAX_CACHED_DETAIL_TILES) dropOldest();
         details.set(addr, prepareXcTile(tile, build));
         revision++;
-        if (leaseAndPaint()) requestVisibleDetails(build, gen, signal);
-      }, () => {
+        paintCurrent();
+        requestVisibleDetails(build, gen, signal);
+      }, error => {
         if (!isLive(signal, gen)) return;
         inflight.delete(addr);
-        failed.add(addr);
-        if (hasVisibleDetailFailure(computeRenderBounds())) onFailed('coarse');
+        if (error instanceof XcTileCapacityError) capped.add(addr);
+        else {
+          failed.add(addr);
+          // A sibling may have been refused while we held this reservation.
+          if (leases.has(addr)) capped.clear();
+        }
+        release(addr);
+        paintCurrent();
         requestVisibleDetails(build, gen, signal);
       });
     }
@@ -392,13 +377,14 @@ export function installXcField(options: XcFieldOptions): () => void {
     }
     controller ??= new AbortController();
     const gen = session, sig = controller.signal;
-    const refresh = () => { if (leaseAndPaint()) requestVisibleDetails(build, gen, sig); };
+    const refresh = () => { paintCurrent(); requestVisibleDetails(build, gen, sig); };
 
     if (overview) { refresh(); return; }
     if (inflight.has(-1)) return;
     stopRetry();
     inflight.add(-1);
-    void fetchXcTile(clientOpts, build, { z: XC_OVERVIEW_ZOOM, x: 0, y: 0, priority: 'foreground', signal: sig }).then(ov => {
+    void fetchXcTile(clientOpts, build, { z: XC_OVERVIEW_ZOOM, x: 0, y: 0, priority: 'foreground', signal: sig,
+      reserve: bytes => isLive(sig, gen) && reserve(-1, bytes) }).then(ov => {
       if (!isLive(sig, gen)) return;
       inflight.delete(-1);
       overview = prepareXcTile(ov, build);
@@ -409,6 +395,7 @@ export function installXcField(options: XcFieldOptions): () => void {
     }, err => {
       if (!isLive(sig, gen)) return;
       inflight.delete(-1);
+      release(-1);
       removeRaster();
       const code = err instanceof ApiError && err.status === 404 ? err.code : '';
       const notReady = code === 'xc-not-ready';

@@ -12,7 +12,7 @@ import {
   type PreparationBudget,
   type PreparationLease
 } from '@av/client';
-import { fetchXcTile } from '@av/client/xc';
+import { fetchXcTile, XcTileCapacityError } from '@av/client/xc';
 import { sampleXc, xcDaySpanKey, xcTileBytes } from '@av/client/xc-sample';
 import { normalizeLon } from '@av/contracts/geometry';
 import { XC_DETAIL_ZOOM, XC_OVERVIEW_ZOOM } from '@av/contracts/xc-file';
@@ -245,21 +245,28 @@ async function loadXcTile(
   const priority = kind === 'xc-overview' ? 'foreground' : 'background';
   const { buildId } = build.manifest;
   if (kind === 'xc-detail' && !hasDetailRoom(loader, buildId)) return null;
+  const held: { lease?: PreparationLease } = {};
+  const reserve = (bytes: number) => {
+    const lease = reserveTile(server, requests, bytes, priority);
+    if (lease) held.lease = lease;
+    return !!lease;
+  };
   try {
     const tile = await withXcRoom(server, requests, priority, signal, () =>
-      fetchTile(clientOpts, build, { z, x, y, priority, signal })
+      fetchTile(clientOpts, build, { z, x, y, priority, signal, reserve })
     );
     signal.throwIfAborted();
-    const bytes = xcTileBytes(tile);
-    const lease = reserveTile(server, requests, bytes, priority);
-    if (lease) return prepareTile(tile, build, lease);
-    if (kind === 'xc-detail') {
-      recordDetailCap(cappedBytes, buildId, bytes);
+    /* A caller can also supply already decoded tiles. */
+    if (!held.lease && !reserve(xcTileBytes(tile))) throw new XcTileCapacityError(xcTileBytes(tile));
+    return prepareTile(tile, build, held.lease!);
+  } catch (error) {
+    held.lease?.release();
+    if (signal.aborted) throw error;
+    if (error instanceof XcTileCapacityError) {
+      if (kind === 'xc-overview') return blank('failed');
+      recordDetailCap(cappedBytes, buildId, error.bytes);
       return null;
     }
-    return blank('failed');
-  } catch (error) {
-    if (signal.aborted) throw error;
     const mapped = xcLoadFailure(error, isStored);
     if (mapped) return mapped;
     throw error;

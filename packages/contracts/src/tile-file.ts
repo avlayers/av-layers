@@ -62,25 +62,56 @@ export function tileRange(view: DataView, row: number): TileRange {
 }
 
 /** Both tile bodies start with a length-prefixed JSON header, followed by format-specific arrays. */
-export async function inflateTile(format: Format, stored: Uint8Array) {
-  const reader = new Blob([stored as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
-  const chunks: (Uint8Array | undefined)[] = [];
-  let total = 0;
-  for (let next = await reader.read(); !next.done; next = await reader.read()) {
-    total += next.value.length;
-    if (total > format.rawBytes) { await reader.cancel(); throw new RangeError(format.name === 'XC' ? 'XC tile too large' : 'Launch tile exceeds its budget'); }
-    chunks.push(next.value);
+export async function inflateTile<H>(
+  format: Format, stored: Uint8Array,
+  describe: (json: unknown) => { header: H; bytes: number },
+  admit?: (header: H, bytes: number) => void,
+  signal?: AbortSignal
+) {
+  if (stored.length > format.tileBytes) throw new RangeError(`${format.name} tile exceeds its budget`);
+  // A single deflate write can expand about a thousandfold before stream backpressure applies.
+  const inputStep = 1024;
+  let offset = 0;
+  const reader = new ReadableStream<Uint8Array<ArrayBuffer>>({
+    pull(controller) {
+      if (offset >= stored.length) return controller.close();
+      controller.enqueue(stored.subarray(offset, offset + inputStep) as Uint8Array<ArrayBuffer>);
+      offset += inputStep;
+    }
+  }).pipeThrough(new DecompressionStream('deflate-raw'), { signal }).getReader();
+  const invalid = () => new RangeError(format.name === 'XC' ? 'Invalid XC tile' : 'Launch tile bytes differ from its header');
+  let chunk: Uint8Array = new Uint8Array();
+  const read = async (size: number) => {
+    const out = new Uint8Array(size);
+    for (let at = 0; at < size;) {
+      if (!chunk.length) {
+        const next = await reader.read();
+        signal?.throwIfAborted();
+        if (next.done) throw invalid();
+        chunk = next.value;
+      }
+      const n = Math.min(chunk.length, size - at);
+      out.set(chunk.subarray(0, n), at);
+      chunk = chunk.subarray(n);
+      at += n;
+    }
+    return out;
+  };
+  try {
+    const length = new DataView((await read(4)).buffer).getUint32(0, true);
+    if (length > JSON_LIMIT) throw invalid();
+    const { header, bytes } = describe(parseBoundedJson(await read(length), JSON_TOKENS));
+    if (4 + length + bytes > format.rawBytes)
+      throw new RangeError(format.name === 'XC' ? 'XC tile too large' : 'Launch tile exceeds its budget');
+    signal?.throwIfAborted();
+    admit?.(header, bytes);
+    signal?.throwIfAborted();
+    const body = await read(bytes);
+    if (chunk.length || !(await reader.read()).done) throw invalid();
+    signal?.throwIfAborted();
+    return { header, body };
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    throw error;
   }
-  const raw = new Uint8Array(total);
-  let at = 0;
-  for (let i = 0; i < chunks.length; i++) {
-    const chunk = chunks[i]!;
-    raw.set(chunk, at);
-    at += chunk.length;
-    chunks[i] = undefined;
-  }
-  chunks.length = 0;
-  const json = raw.length < 4 ? Infinity : new DataView(raw.buffer).getUint32(0, true);
-  if (json > JSON_LIMIT || 4 + json > raw.length) throw new RangeError(format.name === 'XC' ? 'Short XC tile' : 'Launch tile is cut short');
-  return { header: parseBoundedJson(raw.subarray(4, 4 + json), JSON_TOKENS), body: raw.subarray(4 + json) };
 }

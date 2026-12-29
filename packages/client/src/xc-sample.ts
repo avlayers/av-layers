@@ -39,8 +39,10 @@ export interface PreparedXcTile {
   readonly point: Sample;
 }
 
+export const xcTileCharge = (bodyBytes: number): number => bodyBytes + 1024;
+
 export function xcTileBytes(tile: XcTile): number {
-  return tile.cellFlags.byteLength + tile.frameFlags.byteLength * (1 + tile.polars.length * (tile.dirCodes ? 3 : 2)) + 1024;
+  return xcTileCharge(tile.cellFlags.byteLength + tile.frameFlags.byteLength * (1 + tile.polars.length * (tile.dirCodes ? 3 : 2)));
 }
 
 /** Takes ownership of the tile and corrects legacy night flags once, before sampling. */
