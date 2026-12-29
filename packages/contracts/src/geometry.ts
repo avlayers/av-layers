@@ -58,6 +58,22 @@ export function nearerContributor(weight: number, row: number, column: number, b
   return weight > bestWeight || (weight === bestWeight && (row < bestRow || (row === bestRow && column < bestColumn)));
 }
 
+/** Canonical nearest contributor for `(lat, lon)`, using `planSample`'s wrapped columns and `nearerContributor` tie-break. */
+export function nearestSampleCell(grid: Grid, lat: number, lon: number, geometry?: GridGeometry | null): { readonly column: number; readonly row: number } | null {
+  const at = locateSampleCell(grid, lat, lon, geometry);
+  if (!at) return null;
+  let w = -1, row = 0, column = 0;
+  for (let dy = 0; dy < 2; dy++) {
+    if (dy && !at.fractionY) continue;
+    for (let dx = 0; dx < 2; dx++) {
+      if (dx && !at.fractionX) continue;
+      const r = at.row + dy, c = (at.column + dx) % grid.width, weight = (dy ? at.fractionY : 1 - at.fractionY) * (dx ? at.fractionX : 1 - at.fractionX);
+      if (nearerContributor(weight, r, c, w, row, column)) { w = weight; row = r; column = c; }
+    }
+  }
+  return { column, row };
+}
+
 function sampleGeometry(grid: Grid): GridGeometry | null {
   try { return prepareGridGeometry(grid); } catch { return null; }
 }

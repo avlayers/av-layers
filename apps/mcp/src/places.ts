@@ -1,5 +1,5 @@
 import type { PinnedBuild } from '@av/client';
-import { locateSampleCell } from '@av/contracts/geometry';
+import { nearestSampleCell } from '@av/contracts/geometry';
 import { pointForecast, type PointRequest } from './forecast.ts';
 import type { Api, Options, Place } from './runs.ts';
 import { applied } from './hours.ts';
@@ -43,8 +43,8 @@ function remembering(api: Api) {
 
 /** The run's own cell whose column a place reads: stars and wind aloft are that cell's. */
 function cellOf(build: PinnedBuild, { lat, lon }: Place): string | null {
-  const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid, at = grid && locateSampleCell(grid, lat, lon);
-  return at ? `${build.manifest.buildId}/${(at.column + (at.fractionX > 0.5 ? 1 : 0)) % grid.width}/${at.row + (at.fractionY > 0.5 ? 1 : 0)}` : null;
+  const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid, at = grid && nearestSampleCell(grid, lat, lon);
+  return at ? `${build.manifest.buildId}/${at.column}/${at.row}` : null;
 }
 
 /** The `point` tool for several places: each one's own forecast, in the order asked and never ranked. */

@@ -1,8 +1,8 @@
 import { sampleStatusName, SUPPORT_OVERDEVELOPED, type LayerId } from '@av/contracts/layers';
 import { cappedPeakNetClimbMps, cloudBaseM, pilotCeiling } from '@av/contracts/units';
 import { windFromComponents, type StarFactor } from '@av/soaring';
-import { gridSpacingM, nearerContributor, prepareGridGeometry, type GridGeometry } from '@av/contracts/geometry';
-import { planSample, publishedReduction, sampleCells, type Cell } from '@av/contracts/sample-reduction';
+import { gridSpacingM, nearerContributor, nearestSampleCell, prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
+import { publishedReduction, sampleCells, type Cell } from '@av/contracts/sample-reduction';
 import { routePackLayout, routePackSurface, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
 import type { FrameSample, FrameSampleLayer, PinnedBuild } from './client-types.ts';
 import { assessHour, completeHourChecks, type Advisory, type CautionId, type Hazard } from './client-assessment.ts';
@@ -134,6 +134,11 @@ interface Neighbour { readonly pack: string; readonly index: number; readonly ro
 type RoutePackRead = { readonly neighbours: readonly Neighbour[]; readonly frame: number; readonly frameId: string; readonly nativeCell: number | null } | null;
 
 const geometries = new WeakMap<object, GridGeometry | null>();
+function gridGeometry(grid: Grid): GridGeometry | null {
+  let geometry = geometries.get(grid);
+  if (geometry === undefined) { try { geometry = prepareGridGeometry(grid); } catch { geometry = null; } geometries.set(grid, geometry); }
+  return geometry;
+}
 const offsets = new WeakMap<readonly (string | number)[], Map<string | number, number>>();
 
 function offset(items: readonly (string | number)[], item: string | number) {
@@ -150,11 +155,10 @@ function offset(items: readonly (string | number)[], item: string | number) {
 export function routePackReads(build: PinnedBuild, points: readonly { lat: number; lon: number; frame: string | null }[]): { reads: RoutePackRead[]; packs: RoutePackKey[] } {
   const layout = routePackLayout(build.manifest), packs = new Map<string, RoutePackKey>();
   if (!layout) return { reads: points.map(() => null), packs: [] };
-  const { grid, slots: days } = layout;
-  let geometry = geometries.get(grid);
-  if (geometry === undefined) { try { geometry = prepareGridGeometry(grid); } catch { geometry = null; } geometries.set(grid, geometry); }
+  const { grid, slots: days } = layout, geometry = gridGeometry(grid);
   const { width, height } = grid;
   const native = build.manifest.surfaces.find(surface => surface.kind === 'native');
+  const nativeGeometry = native ? gridGeometry(native.grid) : null;
   const reads = points.map(point => {
     if (point.frame === null) return null;
     const slot = days.get(point.frame);
@@ -173,9 +177,8 @@ export function routePackReads(build: PinnedBuild, points: readonly { lat: numbe
       const columns = Math.min(ROUTE_PACK_SIDE, width - block[0] * ROUTE_PACK_SIDE);
       neighbours.push({ pack: key, index: (row % ROUTE_PACK_SIDE) * columns + (column % ROUTE_PACK_SIDE), row, column, weight: (di ? fx : 1 - fx) * (dj ? fy : 1 - fy) });
     }
-    const contributors = native ? planSample(native.grid, point.lat, point.lon)?.contributors : undefined;
-    const donor = contributors?.reduce((best, cell) => nearerContributor(cell.weight, cell.row, cell.column, best.weight, best.row, best.column) ? cell : best);
-    return { neighbours, frame, frameId: point.frame, nativeCell: donor?.index ?? null };
+    const donor = native ? nearestSampleCell(native.grid, point.lat, point.lon, nativeGeometry) : null;
+    return { neighbours, frame, frameId: point.frame, nativeCell: donor ? donor.row * native!.grid.width + donor.column : null };
   });
   return { reads, packs: [...packs.values()] };
 }
