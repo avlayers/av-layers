@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { assessLaunchFit, launchFit } from './client-launch-fit.js';
+import { LAUNCH_FILE_WIND_AGL_M } from '@av/contracts/launch-file';
+import { ALOFT_M, assessLaunchFit, launchFit } from './client-launch-fit.js';
 
 /** Good from the south-west, possible either side. */
 const wind = 2 << 10 | 1 << 8 | 1 << 12, at = (kmh: number, fromDeg: number) => ({ mps: kmh / 3.6, fromDeg }), calm = at(5, 225);
@@ -26,4 +27,8 @@ it.each([
 ])('says %s', (reason, site, ground, aloft, gust) => {
   expect(assessLaunchFit(site, ground, aloft, gust).reason).toBe(reason);
   expect(launchFit(site, ground, aloft, gust)).toBe(assessLaunchFit(site, ground, aloft, gust).fit);
+});
+
+it('uses the launch file published model-relative aloft wind height', () => {
+  expect(ALOFT_M).toBe(LAUNCH_FILE_WIND_AGL_M);
 });

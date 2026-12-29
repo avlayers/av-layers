@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { deriveSoaringViews, LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, starReasonCode } from '@av/soaring';
+import { LAUNCH_FILE_WIND_AGL_M } from '@av/contracts/launch-file';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { PALETTES, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED,
   SUPPORT_CLOUD_CAPPED, SUPPORT_PARCEL_CROSSING, paletteSchema, type LayerId } from '@av/contracts';
@@ -311,11 +312,12 @@ it('interpolates 750 m AGL wind only between adjacent valid levels (#544)', () =
     profile: { modelTerrainM, surfacePressureHpa: 955, status: 'valid' as const, levels },
   }, build).aloft;
 
-  // Target is 1,250 m MSL. Missing wind or height breaks the bracket.
-  for (const gap of [level(880, 1200, null, null), level(880, null, 1, 0), level(880, 1200, 3, null), level(880, 1250, null, null)]) {
+  // Target is 500 + LAUNCH_FILE_WIND_AGL_M (1,250 m MSL). Missing wind or height breaks the bracket.
+  expect(LAUNCH_FILE_WIND_AGL_M).toBe(750);
+  for (const gap of [level(880, 1200, null, null), level(880, null, 1, 0), level(880, 1200, 3, null), level(880, 500 + LAUNCH_FILE_WIND_AGL_M, null, null)]) {
     expect(aloftFor([level(940, 600, 5, 0), gap, level(780, 2200, -7, 0)])).toBeNull();
   }
-  expect(aloftFor([level(880, 1250, 6, 0), level(820, null, null, null)]))
+  expect(aloftFor([level(880, 500 + LAUNCH_FILE_WIND_AGL_M, 6, 0), level(820, null, null, null)]))
     .toMatchObject({ mps: expect.closeTo(6, 6), fromDeg: expect.closeTo(270, 6) });
 
   // Missing levels outside the enclosing adjacent bracket do not block valid interpolation.

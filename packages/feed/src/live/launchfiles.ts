@@ -4,7 +4,7 @@
  * launch.
  */
 import { launchTileHours, type PointFrame } from '@av/client';
-import { launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
+import { LAUNCH_FILE_WIND_AGL_M, launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
 import type { LatLon } from '@av/pilot';
 import { isCeiling, type Hour } from '@av/sky';
 import { perObject } from '@av/sky/cache';
@@ -20,11 +20,6 @@ import { runsWith, type LiveRun, type Runs } from './runs/index.ts';
 import type { ForecastClient } from './server.ts';
 import { createWeeks, type Weeks } from './weeks.ts';
 
-/**
- * Height of the only wind aloft above the ground of the model, and heights that have the same one, because a launch can be far above the ground of
- * a coarse model, m.
- */
-const ALOFT_M = [750, 2000, 3250] as const;
 /** Greatest number of cached tiles, and of simultaneous requests. A tile of the Alps has about 200 kB. */
 const MAX = 16;
 const AT_ONCE = 4;
@@ -43,12 +38,17 @@ const indexIn = (tile: LaunchTile, { lat, lon }: LatLon): number | undefined =>
   launchesIn(tile).get(`${Math.round(lat * 1e5)},${Math.round(lon * 1e5)}`);
 
 type LaunchHour = ReturnType<typeof launchTileHours>[number];
-/** A frame with the wind aloft as its only air. */
+/** A frame with the model ground and, where available, the launch file's single wind aloft at its published height. */
 function withAir({ frame, aloft }: LaunchHour, ground: number): PointFrame {
-  if (Number.isNaN(ground)) return frame;
-  const [uWindMps, vWindMps] = aloft ? vector({ speed: aloft.mps, from: aloft.fromDeg }) : [null, null];
+  if (!Number.isFinite(ground)) return frame;
   const unknown = { pressureHpa: null, temperatureC: null, dewPointC: null, omegaPaS: null };
-  const levels = ALOFT_M.map(up => ({ ...unknown, heightM: ground + up, uWindMps, vWindMps }));
+  const levels =
+    aloft && Number.isFinite(aloft.mps) && Number.isFinite(aloft.fromDeg)
+      ? (() => {
+          const [uWindMps, vWindMps] = vector({ speed: aloft.mps, from: aloft.fromDeg });
+          return [{ ...unknown, heightM: ground + LAUNCH_FILE_WIND_AGL_M, uWindMps, vWindMps }];
+        })()
+      : [];
   const profile = { status: 'valid', modelTerrainM: ground, surfacePressureHpa: null, levels };
   return { ...frame, profile } as PointFrame;
 }

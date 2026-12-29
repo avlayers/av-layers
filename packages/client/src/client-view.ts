@@ -8,6 +8,7 @@ import { gridSpacingM, normalizeLon, type Grid } from '@av/contracts/geometry';
 import { SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_PBL_CLOSURE, SUPPORT_CUMULUS,
   SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, CONVERGENCE_SWATCH_NEUTRAL, CONVERGENCE_SWATCH_TOP, convergenceTopMps, type LayerId } from '@av/contracts/layers';
 import { renderedFrames, type ManifestV5 } from '@av/contracts/publication';
+import { LAUNCH_FILE_WIND_AGL_M } from '@av/contracts/launch-file';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import type { PaletteSummary, PinnedBuild, FrameSample, FrameSampleLayer, GeoPoint, PointFrame } from './client-types.ts';
 import { FEET_PER_MINUTE_TO_MPS, NATIVE_DIAGNOSTIC_PARAMETERS, shearedLift, STAR_RATING_PARAMETERS, windFromComponents, type StarFactor } from '@av/soaring';
@@ -453,7 +454,7 @@ export function pointCardValues(
     gustWindowH: build && rawGustMps !== null ? gustWindowHours(build, frame) : null,
     precipWindowH,
     ...(precipOutlook ? { precipOutlook: true } : {}),
-    aloft: options?.aloft !== undefined ? options.aloft : profileWindAtAgl(frame.profile, 750),
+    aloft: options?.aloft !== undefined ? options.aloft : profileWindAtAgl(frame.profile, LAUNCH_FILE_WIND_AGL_M),
     ...(bands ?? {}),
     modelGroundM: frame.profile?.modelTerrainM ?? null,
     liftAglM: ceilingAglM,
