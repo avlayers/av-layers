@@ -389,15 +389,8 @@ export async function serveRouteEstimate(
       solveRelease?.();
       latticeRelease?.();
     }
-  }, `route-estimate-v9-${airspaceRep}`);
+  }, `route-estimate-v9-${airspaceRep}`, undefined, MAX_XC_RESPONSE_BYTES);
   if (metrics) metrics.estimateLookupMs ??= performance.now() - started;
-  if (baseRes.status === 200) {
-    const len = baseRes.headers.get('content-length');
-    if (len !== null && (!/^\d+$/.test(len) || Number(len) > MAX_XC_RESPONSE_BYTES)) {
-      void baseRes.body?.cancel().catch(() => {});
-      throw new ResourceLimitError('Route estimate exceeds byte budget');
-    }
-  }
   if (!name || baseRes.status !== 200 || !baseRes.body) return baseRes;
   const rawBytes = await readBoundedStream(baseRes.body, MAX_XC_RESPONSE_BYTES, undefined, { signal: req.signal });
   const unnamed = JSON.parse(new TextDecoder().decode(rawBytes)) as RouteEstimateResponse;

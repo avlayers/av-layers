@@ -41,6 +41,8 @@ describe('selectSolarDateFrames', () => {
     expect(selectSolarDateFrames(frames, 10, '2026-07-14')).toEqual({ date: '2026-07-14', frames: [], outOfHorizon: true });
     expect(selectSolarDateFrames(frames, 10, '2026-07-18')).toEqual({ date: '2026-07-18', frames: [], outOfHorizon: true });
     expect(selectSolarDateFrames(frames, 10, '2026-02-31')).toEqual({ date: '2026-02-31', frames: [], outOfHorizon: true });
+    expect(selectSolarDateFrames(frames, NaN, '2026-07-15')).toEqual({ date: '2026-07-15', frames: [], outOfHorizon: true });
+    expect(selectSolarDateFrames(frames, Infinity, '2026-07-15')).toEqual({ date: '2026-07-15', frames: [], outOfHorizon: true });
     expect(selectSolarDateFrames([], 10, '2026-07-15')).toEqual({ date: '2026-07-15', frames: [], outOfHorizon: true });
   });
 });

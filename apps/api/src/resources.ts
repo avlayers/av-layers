@@ -485,10 +485,25 @@ export function createBoundedResponse(size: number, create: () => Response, time
   try { response = create(); } catch (error) { lease.release(); throw error; }
   return wrapResponse(response, lease, timeoutMs, onShort);
 }
+const DECIMAL_SIZE = /^(?:0|[1-9]\d{0,6})$/;
 /** Wrap a streaming cache hit before reading it; API-created bodies already have a lease. */
-export function boundResponse(response: Response, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS): Response {
+export function boundResponse(response: Response, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, maxBytes?: number): Response {
   if (!response.body || bodyLeases.has(response.body)) return response;
-  const size = response.headers.has('content-length') ? Number(response.headers.get('content-length')) : 1024 * 1024;
+  const declared = response.headers.get('content-length');
+  let size: number;
+  if (declared !== null) {
+    if (!DECIMAL_SIZE.test(declared)) {
+      void response.body.cancel().catch(() => {});
+      throw new ResourceLimitError('Invalid cached response size');
+    }
+    size = Number(declared);
+  } else {
+    size = maxBytes !== undefined ? Math.min(1024 * 1024, maxBytes) : 1024 * 1024;
+  }
+  if (maxBytes !== undefined && size > maxBytes) {
+    void response.body.cancel().catch(() => {});
+    throw new ResourceLimitError('Outgoing response byte budget exceeded');
+  }
   try { return createBoundedResponse(size, () => response, timeoutMs); }
   catch (error) { void response.body.cancel().catch(() => {}); throw error; }
 }
@@ -496,14 +511,18 @@ export function boundResponse(response: Response, timeoutMs = DEFAULT_REQUEST_TI
  * Cache API streams can lose Content-Length; cache-owned metadata retains the reservation. A hit stored with its exact
  * length errors if it ends short, and calls `onShort` so the caller can drop the entry.
  */
-export function boundCachedResponse(response: Response, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, onShort?: () => void): Response {
+export function boundCachedResponse(response: Response, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, onShort?: () => void, maxBytes?: number): Response {
   const value = response.headers.get(CACHED_RESPONSE_BYTES);
-  if (value === null) return boundResponse(response, timeoutMs);
+  if (value === null) return boundResponse(response, timeoutMs, maxBytes);
   try {
-    if (!/^(?:0|[1-9]\d{0,6})$/.test(value)) throw new ResourceLimitError('Invalid cached response size');
+    if (!DECIMAL_SIZE.test(value)) throw new ResourceLimitError('Invalid cached response size');
+    const size = Number(value), cl = response.headers.get('content-length');
+    if (maxBytes !== undefined && (size > maxBytes || (cl !== null && (!DECIMAL_SIZE.test(cl) || Number(cl) > maxBytes)))) {
+      throw new ResourceLimitError('Outgoing response byte budget exceeded');
+    }
     const headers = new Headers(response.headers), exact = headers.get(CACHED_RESPONSE_EXACT) === '1';
     headers.delete(CACHED_RESPONSE_BYTES); headers.delete(CACHED_RESPONSE_EXACT);
-    return createBoundedResponse(Number(value), () => new Response(response.body, { status: response.status, statusText: response.statusText, headers }), timeoutMs, exact, onShort);
+    return createBoundedResponse(size, () => new Response(response.body, { status: response.status, statusText: response.statusText, headers }), timeoutMs, exact, onShort);
   } catch (error) { void response.body?.cancel().catch(() => {}); throw error; }
 }
 export function forkResponseForCache(response: Response, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS): { client: Response; cache: Response } {

@@ -1085,6 +1085,20 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect(overNamed.status).toBe(503);
       expect(await overNamed.json()).toMatchObject({ title: 'resource-limit' });
 
+      // Case 1b: oversized cached response where Cache API stripped `content-length` (retaining `x-av-cached-bytes`)
+      // also fails with 503 resource-limit on BOTH unnamed and named requests.
+      memCache.entries.set(cacheKey, {
+        ...entry,
+        bytes: overBytes,
+        headers: new Headers({ 'content-type': 'application/json; charset=utf-8', 'x-av-cached-bytes': String(overBytes.byteLength), 'x-av-cached-exact': '1', 'cache-control': 'public, max-age=3600' })
+      });
+      const strippedUnnamed = await fetchApi(f.app, `${base}?lat=9&lon=0`, cachedEnv);
+      expect(strippedUnnamed.status).toBe(503);
+      expect(await strippedUnnamed.json()).toMatchObject({ title: 'resource-limit' });
+      const strippedNamed = await fetchApi(f.app, `${base}?lat=9&lon=0&name=BigLaunch`, cachedEnv);
+      expect(strippedNamed.status).toBe(503);
+      expect(await strippedNamed.json()).toMatchObject({ title: 'resource-limit' });
+
       // Case 2: near-cap unnamed response succeeds, while attaching ?name= pushes it over MAX_XC_RESPONSE_BYTES -> 503.
       const templateRoute = sampleEst.routes[0]!;
       const routeBytes = new TextEncoder().encode(JSON.stringify(templateRoute)).byteLength + 1;

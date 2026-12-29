@@ -43,7 +43,7 @@ export function selectSolarDateFrames(
   lonDeg: number,
   date: string
 ): { date: string; frames: XcFrameMeta[]; outOfHorizon: boolean } {
-  const utcMidnight = /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T00:00:00.000Z`) : NaN;
+  const utcMidnight = Number.isFinite(lonDeg) && /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T00:00:00.000Z`) : NaN;
   if (!Number.isFinite(utcMidnight) || new Date(utcMidnight).toISOString().slice(0, 10) !== date) {
     return { date, frames: [], outOfHorizon: true };
   }
