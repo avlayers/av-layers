@@ -9,7 +9,7 @@ import type { BrowserContext, BrowserContextOptions, ConsoleMessage, Page } from
 import { buildWorker } from '../apps/preview/vite.config.js';
 import { LAUNCH, openBrowser } from './built-site.js';
 import { FIXTURE_BUILD_ARGS, startFixtureStack } from './fixture-stack.js';
-import { AIRSPACE_RELEASE, landAnswer } from './fixtures/alps-land.js';
+import { AIRSPACE_RELEASE, routeAlpsLand } from './fixtures/alps-land.js';
 import { prepareAlpsData } from './fixtures/alps.js';
 import { build, joinFronts, viteBuild } from './fronts.js';
 
@@ -99,14 +99,7 @@ async function openTab(context: BrowserContext, path: string, ready: string): Pr
 async function newDevice(options: BrowserContextOptions = PHONE) {
   const context = await browser.newContext(options);
   const received = new Set<string>();
-  for (const address of [...LAND, AIRSPACE])
-    await context.route(`${address}**`, async route => {
-      const answer = landAnswer(route.request().url());
-      if (!answer) return route.fulfill({ status: 404, body: '' });
-      received.add(address);
-      const { status, type: contentType, body } = answer;
-      return route.fulfill({ status, contentType, headers: { 'access-control-allow-origin': '*' }, body });
-    });
+  await routeAlpsLand(context, baseUrl, address => received.add(address));
   return { context, received };
 }
 async function until(isReached: () => boolean | Promise<boolean>): Promise<void> {

@@ -33,7 +33,8 @@ The [replay](research/worker-memory.md) measured a small working set.
   [hourly copy](operations.md#series-copy) for the models in `AV_ROUTE_SERIES`, then
   frames. A missing copy or a full pool moves on to the next. A wrong checksum fails the
   request. Browsers and the CDN never store the answer, because its address leaves out the
-  airspace release.
+  airspace release. See the [route forecast reuse study](research/route-forecast-reuse.md)
+  for measured read, byte, memory and browser timings across all configured models.
 - **MCP:** the [spend cap](../apps/mcp/README.md#spend-cap) counts its API requests.
 
 ## Bundles

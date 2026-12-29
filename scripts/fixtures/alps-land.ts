@@ -2,6 +2,7 @@
  * Height tiles, map tiles, airspace and ridge tiles for the Alpine test forecast, from the files of `@av/sample`. Tests use them as the
  * responses of the public tile hosts and of the airspace release.
  */
+import type { BrowserContext } from 'playwright';
 import { GeoJSONVT } from '@maplibre/geojson-vt';
 import { fromGeojsonVt } from '@maplibre/vt-pbf';
 import { PNG } from 'pngjs';
@@ -161,4 +162,22 @@ export function landAnswer(url: string): Answer | null {
     });
   const tiles = indexes.map(([name, index]) => [name, index.getTile(+z, +x, +y)] as const);
   return vectors(Object.fromEntries(tiles.filter(([, tile]) => tile)), 4096);
+}
+
+/** Intercept public basemap/DEM hosts and local airspace tiles with the Alpine fixture responses. */
+export async function routeAlpsLand(
+  context: BrowserContext,
+  baseUrl: string,
+  onHit?: (hostPrefix: string) => void
+): Promise<void> {
+  const prefixes = [LAND, HEIGHTS, `${baseUrl}/airspace/${AIRSPACE_RELEASE}/`];
+  for (const prefix of prefixes) {
+    await context.route(`${prefix}**`, async route => {
+      const reply = landAnswer(route.request().url());
+      if (!reply) return route.fulfill({ status: 404, body: '' });
+      onHit?.(prefix);
+      const { status, type: contentType, body } = reply;
+      return route.fulfill({ status, contentType, headers: { 'access-control-allow-origin': '*' }, body });
+    });
+  }
 }
