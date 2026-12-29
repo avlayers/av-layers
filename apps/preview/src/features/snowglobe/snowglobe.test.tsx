@@ -2090,6 +2090,7 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
     const pointSeriesCtrl = new PointSeriesController({ pointSeries: (_, pt) => makeSingleFlightLoader(pt, loaded.promise) });
     const apiPointSeries = vi.fn((_: unknown, pt: GeoPoint) => makeSingleFlightLoader(pt, Promise.resolve()));
     const setFocusSpy = vi.spyOn(SnowglobeRenderer.prototype, 'setPointFocus');
+    const setTerrain = vi.spyOn(SnowglobeRenderer.prototype, 'setTerrain');
 
     const store = createPreviewStore(createStartup('', null, false).initial);
     store.writer.intent({ units: 'metric' });
@@ -2131,7 +2132,7 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
         host
       );
     });
-    await vi.waitFor(() => { expect(host.querySelector('#snowglobe-view')).not.toBeNull(); });
+    await vi.waitFor(() => expect(setTerrain).toHaveBeenCalledWith(terrain));
 
     // Hop 1: Click terrain ~3.5 km away (`elevationM` was 960 m at Planfait; DEM at 3.5 km away is 480 m, series siteTerrain is 540 m)
     abortedLoads = 0;

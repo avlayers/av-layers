@@ -65,6 +65,63 @@ it('serves a verified forecast offline while the cold basemap listing is still p
   expect(network).not.toHaveBeenCalled();
 });
 
+it('drops an expired tile even when its read started while the run was live', async () => {
+  let at = EXPIRES;
+  const store = vi.fn(async () => db), read = deferred<PackStore>();
+  const worker = createHeldResponder({ store, caches: cacheStorage(), fetch: offline, now: () => at });
+  await worker.refresh();
+  store.mockReturnValueOnce(read.promise);
+  const tile = get(worker, `${RUN}/data/f000/lift-2/5`);
+  at += 3_600_000;
+  read.resolve(db);
+  expect((await tile).status).toBe(404);
+});
+
+it('checks a withdrawal that began during a cached layout read before serving it', async () => {
+  const cache = await cacheStorage().open(buildCache('build-a')), read = deferred<Response>(), registry = deferred<PackStore>();
+  cache.match = vi.fn(() => read.promise);
+  const store = vi.fn(async () => db);
+  const worker = createHeldResponder({ store, caches: { open: async () => cache }, fetch: async () => new Response('online') });
+  await worker.refresh();
+  const layout = get(worker, `${RUN}/data-layout`);
+  await waitFor(() => expect(cache.match).toHaveBeenCalledOnce());
+  await db.put('meta', JSON.stringify([['build-a', EXPIRES]]), 'withdrawn');
+  store.mockReturnValueOnce(registry.promise);
+  const refresh = worker.refresh();
+  read.resolve(new Response('withdrawn'));
+  registry.resolve(db);
+  expect(await (await layout).text()).toBe('online');
+  await refresh;
+});
+
+it('checks legacy pack expiry again after the network upgrade fails', async () => {
+  const route = `${RUN}/route-pack?block=90,45&day=1`;
+  const cache = cacheStorage({ [buildCache('build-a')]: { [route]: 'stored' } });
+  let at = EXPIRES;
+  const fetch = vi.fn(async () => { at += 3_600_000; return new Response(null, { status: 503 }); });
+  const worker = responder(fetch, cache, () => at);
+  expect((await get(worker, `${route}&version=2`)).status).toBe(404);
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+it('honours cancellation while a legacy route fallback waits for the registry', async () => {
+  const route = `${RUN}/route-pack?block=90,45&day=1`, url = `${route}&version=2`;
+  const caches = cacheStorage({ [buildCache('build-a')]: { [route]: 'stored' } });
+  const registry = deferred<PackStore>(), store = vi.fn(async () => db), abort = new AbortController();
+  const fetch = vi.fn(async () => {
+    store.mockReturnValueOnce(registry.promise);
+    void worker.refresh();
+    return new Response(null, { status: 503 });
+  });
+  const worker = createHeldResponder({ store, caches, fetch });
+  const reply = worker.respond(new Request(url, { signal: abort.signal }), new URL(url));
+  await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+  abort.abort();
+  registry.resolve(db);
+  await expect(reply).rejects.toMatchObject({ name: 'AbortError' });
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
 it('still waits for committed withdrawals when the basemap listing fails', async () => {
   const registry = deferred<PackStore>(), cache = await cacheStorage().open(ASSET_CACHE);
   const network = vi.fn(async () => new Response('online')), store = vi.fn(async () => db);

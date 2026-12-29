@@ -127,6 +127,23 @@ describe('the status chip', () => {
     await tap('.signal button');
     expect(chip()).toBeNull();
   });
+  it('uses the active start when an earlier model is listed but missing from the week', async () => {
+    await open('over:rain');
+    const start = clockNow().ms(14);
+    const week: Feed['week'] = (...how) =>
+      mapReading(feed.week(...how), source => ({
+        start,
+        at: ms => (ms < start ? null : source.at(ms)),
+        run: ms => (ms < start ? null : source.run(ms))
+      }));
+    await change({ week, ...layersAre(['storm'], blank('failed')) });
+    expect(chip()).toBe('Forecast starts 14:00. Missing on the map: rain. Now');
+    await change({ week: (...how) => ready(valueOf(week(...how))!, blank('failed')) });
+    expect(chip()).toBe('Forecast not loaded. Retry');
+    S.t = 14;
+    await change({ week });
+    expect(chip()).toBeNull();
+  });
   it('says that times are those of the device if the time zone of the place is not known', async () => {
     await open();
     await change({ clock: at => ({ ...feed.clock(at), lack: blank('failed') }) });

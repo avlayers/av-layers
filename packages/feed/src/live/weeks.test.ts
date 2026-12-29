@@ -63,10 +63,35 @@ describe('a week', () => {
 
   it('uses the finest run for a day, and the next one after its end', async () => {
     const week = await loaded(weeksOver(api));
+    // The longer fallback starts before the first run in the chain.
+    expect(week.start).toBe(CYCLE - 5 * HOUR);
     expect([14, 38, 86].map(t => week.at(ms(t))?.gust)).toEqual([6, 6, 9]);
     expect([14, 38, 86, 500].map(t => week.run(ms(t))?.name)).toEqual(['ICON-EU', 'ICON-EU', 'GFS', undefined]);
     expect(week.at(ms(14))).toMatchObject({ hour: 14, at: ms(14), rough: null });
     expect(week.at(ms(86))?.rough).toBe('outlook');
+  });
+  it('starts with the chosen forecast even when an older model is listed', async () => {
+    const noon = CYCLE + 12 * HOUR;
+    const ch = buildOf({ model: 'icon-ch1', id: 'older', cycle: CYCLE + 6 * HOUR, hours: firstHours(30) });
+    const eu = buildOf({ model: 'icon-eu', id: 'fine', cycle: noon, hours: firstHours(40) });
+    vi.spyOn(api, 'catalog').mockResolvedValue(
+      [ch, eu].map(({ manifest: { model, cycle } }) => ({ model, cycle, available: true }))
+    );
+    vi.spyOn(api, 'latest').mockImplementation(async model => (model === 'icon-ch1' ? ch : eu));
+    const parts = weeksOver(
+      api,
+      () => VIENNA,
+      () => CYCLE + 20 * HOUR
+    );
+    const auto = await loaded(parts);
+    expect(valueOf(parts.runs.over(PLACE))?.map(run => run.model)).toEqual(['icon-eu', 'icon-ch1']);
+    expect(auto.run(noon)).toBeNull();
+    expect(auto.start).toBe(noon + HOUR);
+    expect(auto.run(noon + HOUR / 2)?.model).toBe('icon-eu');
+    expect(auto.run(noon + HOUR)?.model).toBe('icon-eu');
+    const selected = await loaded(parts, { model: 'icon-ch1' });
+    expect(selected.start).toBe(CYCLE + 7 * HOUR);
+    expect(selected.run(noon)?.model).toBe('icon-ch1');
   });
   it('asks a run only for the hours that no finer one has, and for no more than a day of another model', async () => {
     const { weeks } = weeksOver(api);

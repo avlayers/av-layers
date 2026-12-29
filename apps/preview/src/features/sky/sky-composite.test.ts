@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { ApiClient, PinnedBuild } from '@av/client';
 import type { SynopticField } from './synoptic-sampler';
@@ -66,6 +66,7 @@ function create(options: { clouds?: boolean; rain?: boolean; isobars?: boolean; 
     fields: { load: options.load ?? (async () => 'unavailable'), dispose() {} } as never,
     onStatus: status => statuses.push(status)
   });
+  onTestFinished(() => sky.destroy());
   return { sky, statuses };
 }
 
@@ -97,7 +98,6 @@ describe('SkyComposite selection identity', () => {
     expect(sampler.loadNeeds.every(n => !n.needClouds)).toBe(true);
     sky.setVisibility({ cloudsVisible: false });
     expect(release).toHaveBeenCalledOnce();
-    sky.destroy();
   });
 
   it('uses the sampler and prepares later hours on a retained build with map data', async () => {
@@ -109,7 +109,6 @@ describe('SkyComposite selection identity', () => {
     expect(statuses.at(-1)).toEqual({ clouds: 'ready', coarseClouds: true });
     sky.prepare(numeric, 'f2');
     expect(sampler.loads.has('b1:f2')).toBe(true);
-    sky.destroy();
   });
 
   it('hides old paint and frees a masked replacement, ignoring a late hour', async () => {
@@ -128,7 +127,6 @@ describe('SkyComposite selection identity', () => {
     expect(statuses.at(-1)).toEqual({ clouds: 'unavailable' });
     expect(clouds.visible).toBe(false);
     expect(release).toHaveBeenCalledTimes(3);
-    sky.destroy();
   });
 
   it('hides the previous hour while the next loads, and keeps it hidden when the load returns nothing', async () => {
@@ -770,6 +768,5 @@ describe('SkyComposite without 2D canvas support', () => {
     expect(rain.paused).toBe(false);
     expect(rain.visible).toBe(true);
     expect(rain.cleared).toBe(clearedBefore);
-    sky.destroy();
   });
 });
