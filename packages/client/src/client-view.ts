@@ -11,7 +11,7 @@ import { renderedFrames, type ManifestV5 } from '@av/contracts/publication';
 import { LAUNCH_FILE_WIND_AGL_M } from '@av/contracts/launch-file';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import type { PaletteSummary, PinnedBuild, FrameSample, FrameSampleLayer, GeoPoint, PointFrame } from './client-types.ts';
-import { FEET_PER_MINUTE_TO_MPS, NATIVE_DIAGNOSTIC_PARAMETERS, shearedLift, STAR_RATING_PARAMETERS, windFromComponents, type StarFactor } from '@av/soaring';
+import { FEET_PER_MINUTE_TO_MPS, gustWindowExcessKmh, NATIVE_DIAGNOSTIC_PARAMETERS, shearedLift, STAR_RATING_PARAMETERS, windFromComponents, type StarFactor } from '@av/soaring';
 import { STAR_RATING_ANCHORS } from '@av/soaring/parameters';
 import { assessHour, boltLevel, hourStars, RING_SUPPRESSING_FACTORS, STORM_WORD_FACTORS, type HourAssessment } from './client-assessment.ts';
 import { runCycle } from './client-time.ts';
@@ -237,6 +237,15 @@ export type PointHourStars = number | 'hazard' | null;
 export function pointHourStars(frame: PointFrame, build: PinnedBuild | null = null): PointHourStars {
   const { status, stars } = hourStars(frame, build);
   return status === 'hazard' ? 'hazard' : stars;
+}
+
+export function surfaceVisibilityM(cell: FrameSampleLayer | undefined): number | null {
+  return cell?.status === 'valid' && !cell.interpolated && cell.value !== null && cell.value >= 0 && Number.isFinite(cell.value) ? cell.value : null;
+}
+
+/** Compare gusts over like periods. Hazard limits always use the published gust. */
+export function compensatedGustKmh(rawKmh: number, windowH: number | null | undefined): number {
+  return Math.max(0, rawKmh - gustWindowExcessKmh(windowH ?? 0));
 }
 
 /** Raw published launch gust speed in km/h (`mps * 3.6`). */

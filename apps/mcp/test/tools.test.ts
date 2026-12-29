@@ -491,6 +491,16 @@ describe('server', () => {
     }
   });
 
+  it('sends the same visibility warning in both forms of the comparison', async ({ onTestFinished }) => {
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('offline')));
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+    const api = client([], build, frame => { if (frame.layers.visibility) frame.layers.visibility.value = 200; });
+    const server = createMcpHandler(() => createServer({ ...options, appOrigin: 'https://test.invalid', gate: async work => ({ value: await work(api) }) }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0 });
+    const { result } = await read(await server.fetch(rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'compare', arguments: place } })));
+    expect(result.structuredContent.days[0].models).toContainEqual(expect.objectContaining({ model: 'gfs', min_visibility_m: 200, low_visibility_hours: expect.arrayContaining(['12:00']) }));
+    expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);
+  });
+
   describe('resolve', () => {
     const path = `/sites/${SITE_TILES.version}/index.json`;
     const index = readFileSync(new URL(`../../preview/public${path}`, import.meta.url), 'utf8');
