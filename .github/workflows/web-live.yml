@@ -65,7 +65,8 @@ jobs:
           ${{ fromJSON(needs.site.outputs.probe == 'true'
             && '["live:web --place Stubai", "live:marks --place Stubai"]'
             || '["live:web --shard 1/5", "live:web --shard 2/5", "live:web --shard 3/5", "live:web --shard 4/5", "live:web --shard 5/5",
-                 "live:marks", "speed:web --requests --device phone", "speed:web --requests --device desktop"]') }}
+                 "live:marks", "speed:web --requests --device phone --place Utah", "speed:web --requests --device phone --place Stubai",
+                 "speed:web --requests --device desktop"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
