@@ -133,6 +133,11 @@ function lattice(read: FieldRead, grid: Grid, geometry: GridGeometry, place: Pla
 }
 type Lattice = ReturnType<typeof lattice>;
 
+/** Points in a coarse cell can share its edge distance. Take the nearest sample for the bearing. */
+const closer = ({ edge, km }: Lattice, p: number, best: number) =>
+  best < 0 || edge[p]! < edge[best]! || (edge[p] === edge[best] && km[p]! < km[best]!);
+const directionOf = ({ km, sectors }: Lattice, p: number) => km[p]! < 2.5 ? 'here' : COMPASS[sectors[p]!]!;
+
 /** Hours as `HH:MM-HH:MM` spans of consecutive steps of the day (a lone hour as `HH:MM`). */
 function spans(hours: ReadonlyArray<{ index: number; label: string }>): string[] {
   const out: string[] = [];
@@ -323,7 +328,7 @@ function storms(read: FieldRead | null, field: Missing, circle: Lattice | null, 
   const ringFirst = new Map<number, string>(), ringUnknown = new Set<number>(early ? rings : []), boltHours: Hour[] = [], seen = new Set<number>(), rows: object[] = [];
   for (const hour of ahead) {
     const frame = read.frames.get(hour.id);
-    let known = 0, flagged = 0, top = 0, nearest = Infinity, nearestLevel = 0, direction = '';
+    let known = 0, flagged = 0, top = 0, best = -1, nearestLevel = 0;
     const ringRead = new Set(rings);
     for (let p = 0; p < circle.count; p++) {
       const texel = circle.texels[p]!, flags = frame && texel >= 0 && frame.read[texel] ? frame.mosaic.flags[texel]! : STATUS_OUTSIDE;
@@ -334,8 +339,9 @@ function storms(read: FieldRead | null, field: Missing, circle: Lattice | null, 
       known++;
       if (!bolt) continue;
       flagged++; top = Math.max(top, bolt); seen.add(bolt);
-      if (circle.edge[p]! < nearest) { nearest = circle.edge[p]!; nearestLevel = bolt; direction = circle.km[p]! < 2.5 ? 'here' : COMPASS[circle.sectors[p]!]!; }
+      if (closer(circle, p, best)) { best = p; nearestLevel = bolt; }
     }
+    const nearest = circle.edge[best] ?? Infinity, direction = best < 0 ? '' : directionOf(circle, best);
     if (known < circle.count) full = false;
     if (top) {
       boltHours.push(hour);
@@ -375,7 +381,7 @@ function rainPart(read: FieldRead | null, field: Missing, circle: Lattice | null
   const unknownBefore = Array<boolean>(8).fill(false), unknownSince = Array<boolean>(8).fill(false), wetHours: Hour[] = [], heavyNear: Hour[] = [], rows: object[] = [];
   for (const [index, hour] of ahead.entries()) {
     const frame = read.frames.get(hour.id);
-    let valid = 0, wet = 0, heavy = 0, top = 0, nearest = Infinity, direction = '';
+    let valid = 0, wet = 0, heavy = 0, top = 0, best = -1;
     const sectorValid = Array<number>(8).fill(0), sectorWet = Array<number>(8).fill(0), sectorAll = Array<number>(8).fill(0);
     for (let p = 0; p < circle.count; p++) {
       const s = circle.sectors[p]!, texel = circle.texels[p]!;
@@ -384,7 +390,7 @@ function rainPart(read: FieldRead | null, field: Missing, circle: Lattice | null
       const { mosaic } = frame, mmh = (mosaic.values[texel]! - mosaic.offset) / mosaic.scale;
       valid++; sectorValid[s]!++;
       if (mmh >= WET_MMH) { wet++; sectorWet[s]!++; }
-      if (mmh >= HEAVY_MMH) { heavy++; if (circle.edge[p]! < nearest) { nearest = circle.edge[p]!; direction = circle.km[p]! < 2.5 ? 'here' : COMPASS[s]!; } }
+      if (mmh >= HEAVY_MMH) { heavy++; if (closer(circle, p, best)) best = p; }
       top = Math.max(top, mmh);
     }
     if (valid < circle.count) gaps = true;
@@ -396,10 +402,11 @@ function rainPart(read: FieldRead | null, field: Missing, circle: Lattice | null
     }
     if (wet) wetHours.push(hour);
     if (wet && (!wettest || wet / valid > wettest.wet / wettest.valid)) wettest = { hour: hour.label, wet, valid };
+    const nearest = circle.edge[best] ?? Infinity;
     if (nearest <= heavyKm) heavyNear.push(hour);
     const shares = valid ? { share_wet: share(wet, valid), share_heavy: share(heavy, valid) } : { share_wet: 'not_known', share_heavy: 'not_known' };
     rows.push({ local_time: hour.label, read_share: share(valid, circle.count), ...shares, heaviest_cell_mmh: valid ? Math.round(top * 10) / 10 : 'not_known',
-      ...heavy ? { nearest_heavy_km: floorTo(nearest, 5), direction_from_place: direction } : {},
+      ...heavy ? { nearest_heavy_km: floorTo(nearest, 5), direction_from_place: directionOf(circle, best) } : {},
       share_wet_by_sector: Object.fromEntries(COMPASS.map((name, s) => [name, sectorValid[s] ? share(sectorWet[s]!, sectorValid[s]!) : 'not_known'])) });
   }
   // With an hour unread or outside the run, a dry answer is not known; a sector wet at the first or last hour read is wet_at_start or wet_to_end.

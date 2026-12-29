@@ -338,10 +338,19 @@ it.each([-180, -90, 0])('keeps the same storm and rain geometry across the seam 
   const answer = await areaForecast(client, ask({ lat: -17, lon: 179.98, radius_km: 45, parts: ['rain', 'storms'], detail: 'hours', include_night: true }), options());
   expect(answer).toMatchObject({
     basis: { coverage_share: 1, cell_km: 27.8, hours_unread: 'none' },
-    storms: { hours: [{ nearest_km: 5, direction_from_place: 'SW', flagged_share: 0.54, read_share: 1 }] },
-    rain: { hours: [{ nearest_heavy_km: 5, share_wet: 0.54, read_share: 1 }] }
+    storms: { hours: [{ nearest_km: 5, direction_from_place: 'W', flagged_share: 0.54, read_share: 1 }] },
+    rain: { hours: [{ nearest_heavy_km: 5, direction_from_place: 'W', share_wet: 0.54, read_share: 1 }] }
   });
   expect(calls.length).toBeLessThanOrEqual(4);
+});
+
+it('reports a coarse storm cell covering the launch as here in both summaries', async () => {
+  const { client } = api(build(world, [1]), { rain: () => ({ mmh: 2, bolt: 2 }) });
+  const answer = await areaForecast(client, ask({ lat: -17, lon: 179.98, radius_km: 45, parts: ['rain', 'storms'], detail: 'hours', include_night: true }), options());
+  expect(answer).toMatchObject({
+    storms: { closest: { km: 0, direction_from_place: 'here' } },
+    rain: { hours: [{ nearest_heavy_km: 0, direction_from_place: 'here' }] }
+  });
 });
 
 it('uses native kilometres on projected and rotated fields', async () => {
