@@ -100,7 +100,7 @@ interface SatelliteMeta {
 
 let metaState: {
   readonly byUrl: Map<string, SatelliteMeta>;
-  readonly loading: Map<string, Set<() => void>>;
+  readonly loading: Map<string, { readonly listeners: Set<() => void>; readonly promise: Promise<void> }>;
   readonly listeners: Set<() => void>;
   readonly revision: Signal<number>;
 } | null = null;
@@ -211,21 +211,23 @@ function parseMetaPayload(raw: unknown): SatelliteMeta | null {
   return { maxZoom, seasonalMaxZoom, tileSize, seasons, attribution, sources };
 }
 
-/** Lazily loads and validates `/v1/satellite/meta` when Satellite or Layers opens; retries automatically after transient failures. */
-export function ensureSatelliteMeta(onLoaded?: () => void, tilesUrl = SATELLITE_TILES): void {
+/**
+ * Lazily loads and validates `/v1/satellite/meta` when Satellite or Layers opens; retries automatically after transient failures.
+ * Returns the in-flight promise while metadata is loading, or `null` when metadata is already cached or inapplicable.
+ */
+export function ensureSatelliteMeta(onLoaded?: () => void, tilesUrl = SATELLITE_TILES): Promise<void> | null {
   const metaUrl = satelliteMetaUrl(tilesUrl);
-  if (!metaUrl) return;
+  if (!metaUrl) return null;
   const store = metaStore();
-  if (store.byUrl.has(metaUrl)) return;
-  if (typeof fetch !== 'function') return;
+  if (store.byUrl.has(metaUrl)) return null;
+  if (typeof fetch !== 'function') return null;
   const existing = store.loading.get(metaUrl);
   if (existing) {
-    if (onLoaded) existing.add(onLoaded);
-    return;
+    if (onLoaded) existing.listeners.add(onLoaded);
+    return existing.promise;
   }
   const listeners = new Set<() => void>(onLoaded ? [onLoaded] : []);
-  store.loading.set(metaUrl, listeners);
-  void fetch(metaUrl, { signal: AbortSignal.timeout(8_000) })
+  const promise = fetch(metaUrl, { signal: AbortSignal.timeout(8_000) })
     .then(res => res.ok ? res.json() : null)
     .then((data: unknown) => {
       store.loading.delete(metaUrl);
@@ -233,9 +235,15 @@ export function ensureSatelliteMeta(onLoaded?: () => void, tilesUrl = SATELLITE_
       if (!parsed) return;
       store.byUrl.set(metaUrl, parsed);
       store.revision.value++;
-      for (const fn of listeners) fn();
-      for (const fn of store.listeners) fn();
+      for (const fn of listeners) {
+        try { fn(); } catch { /* isolate caller */ }
+      }
+      for (const fn of store.listeners) {
+        try { fn(); } catch { /* isolate caller */ }
+      }
     }, () => { store.loading.delete(metaUrl); });
+  store.loading.set(metaUrl, { listeners, promise });
+  return promise;
 }
 
 /** Active licence attributions for the current camera bounds, zoom (clamped to overzoomed source ceiling), and mode. */

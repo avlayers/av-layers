@@ -358,3 +358,70 @@ it('resolves seasonal modes, caps seasonal maxzoom for z15+ overzoom, sanitizes 
     globalThis.fetch = origFetch;
   }
 });
+
+it('returns a shared promise while satellite metadata is pending and null when cached or inapplicable', async () => {
+  const origFetch = globalThis.fetch;
+  let resolveFetch!: (res: Response) => void;
+  const fetchMock = vi.fn(() => new Promise<Response>(resolve => { resolveFetch = resolve; }));
+  globalThis.fetch = fetchMock as unknown as typeof fetch;
+  try {
+    // Custom template without /v1/satellite/ has no metadata endpoint -> null, 0 fetches.
+    expect(ensureSatelliteMeta(undefined, 'https://custom-meta.example/tiles/{z}/{x}/{y}.jpg')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Two concurrent cold callers share one metadata fetch and receive the same Promise.
+    const coldTiles = 'https://meta-dedup.example/v1/satellite/{mode}/{z}/{x}/{y}';
+    const cb1 = vi.fn();
+    const cb2 = vi.fn();
+    const p1 = ensureSatelliteMeta(cb1, coldTiles);
+    const p2 = ensureSatelliteMeta(cb2, coldTiles);
+    expect(p1).toBeInstanceOf(Promise);
+    expect(p2).toBe(p1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    resolveFetch(new Response(JSON.stringify({ maxZoom: 19, seasonalMaxZoom: 14, tileSize: 256, seasons: true, attribution: 'Base', sources: [] }), { status: 200 }));
+    await p1;
+    expect(cb1).toHaveBeenCalledTimes(1);
+    expect(cb2).toHaveBeenCalledTimes(1);
+
+    // Warm read returns null, makes 0 new fetches, and never invokes callback synchronously.
+    const cbWarm = vi.fn();
+    expect(ensureSatelliteMeta(cbWarm, coldTiles)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(cbWarm).not.toHaveBeenCalled();
+
+    // A throwing listener never starves sibling listeners or rejects the shared promise.
+    const throwTiles = 'https://meta-throw.example/v1/satellite/{mode}/{z}/{x}/{y}';
+    const cbThrow = vi.fn(() => { throw new Error('boom'); });
+    const cbSibling = vi.fn();
+    const pThrow = ensureSatelliteMeta(cbThrow, throwTiles);
+    expect(ensureSatelliteMeta(cbSibling, throwTiles)).toBe(pThrow);
+    resolveFetch(new Response(JSON.stringify({ maxZoom: 19, seasonalMaxZoom: 14, tileSize: 256, seasons: true, attribution: 'Base', sources: [] }), { status: 200 }));
+    await expect(pThrow).resolves.toBeUndefined();
+    expect(cbThrow).toHaveBeenCalledTimes(1);
+    expect(cbSibling).toHaveBeenCalledTimes(1);
+    expect(ensureSatelliteMeta(undefined, throwTiles)).toBeNull();
+
+    // A rejected fetch cleans up loading state without rejecting and retries with a fresh promise.
+    const rejectTiles = 'https://meta-reject.example/v1/satellite/{mode}/{z}/{x}/{y}';
+    const cbFail = vi.fn();
+    let rejectFetch!: (err: unknown) => void;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((_res, rej) => { rejectFetch = rej; }));
+    const pFail = ensureSatelliteMeta(cbFail, rejectTiles);
+    expect(pFail).toBeInstanceOf(Promise);
+    rejectFetch(new Error('network down'));
+    await expect(pFail).resolves.toBeUndefined();
+    expect(cbFail).not.toHaveBeenCalled();
+
+    const cbRetry = vi.fn();
+    const pRetry = ensureSatelliteMeta(cbRetry, rejectTiles);
+    expect(pRetry).toBeInstanceOf(Promise);
+    expect(pRetry).not.toBe(pFail);
+    resolveFetch(new Response(JSON.stringify({ maxZoom: 19, seasonalMaxZoom: 14, tileSize: 256, seasons: true, attribution: 'Base', sources: [] }), { status: 200 }));
+    await expect(pRetry).resolves.toBeUndefined();
+    expect(cbRetry).toHaveBeenCalledTimes(1);
+    expect(ensureSatelliteMeta(undefined, rejectTiles)).toBeNull();
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
