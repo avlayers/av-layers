@@ -87,7 +87,7 @@ const sitePoint = (s: { readonly lat: number; readonly lon: number; readonly nam
 const parseSchedule = (pts: readonly Turnpoint[], b: RouteBriefing, fallbackRun: string | null) => {
   const legs = b.routeSpeedMode === 'ground' && b.routeLegSpeeds?.length === pts.length - 1 ? b.routeLegSpeeds.map(v => Math.max(0.5, v / 3.6)) : null;
   const dwell = b.routeSpeedMode === 'ground' && (b.routeLaunchDwellS ?? 0) > 0 ? Math.round(b.routeLaunchDwellS!) : 0;
-  return legs || dwell ? { legs, dwell, buildId: b.routeScheduleBuildId ?? fallbackRun } : null;
+  return legs || dwell ? { legs, dwell, buildId: b.routeScheduleBuildId ?? b.run ?? fallbackRun } : null;
 };
 
 /** Opens the planner on `points` (at least two), drawing the route on the map and its strip into `host.root`. */
@@ -164,7 +164,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const startKey = computed(() => hours.value.hours.map(item => item.frame).join());
   const activeSchedule = computed(() => {
     const pinned = build.value, requested = schedule.value;
-    const matches = !requested?.buildId || !pinned || requested.buildId === pinned.manifest.buildId;
+    const matches = !requested || (!!requested.buildId && (!pinned || requested.buildId === pinned.manifest.buildId));
     const active = matches ? requested : null;
     return {
       buildId: active?.buildId,
@@ -324,14 +324,14 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       host.hint('Routes stop at 500 km');
       return;
     }
-    pushUndo({
-      speedKmh: speedKmh.peek(),
-      speedMode: speedMode.peek(),
-      xcPolar: xcPolar.peek(),
-      startMs: startMs.peek(),
-      frameId: frame.peek()
-    });
     batch(() => {
+      pushUndo({
+        speedKmh: speedKmh.peek(),
+        speedMode: speedMode.peek(),
+        xcPolar: xcPolar.peek(),
+        startMs: startMs.peek(),
+        frameId: frame.peek()
+      });
       speedFor = taskSpeed;
       speedKmh.value = taskSpeed;
       speedMode.value = 'ground';
@@ -369,9 +369,9 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     undo() {
       pendingAutoApply = false;
       const last = undo.pop();
-      canUndo.value = undo.length > 0;
-      if (!last) return;
+      if (!last) { canUndo.value = false; return; }
       batch(() => {
+        canUndo.value = undo.length > 0;
         if (last.speedKmh !== undefined) speedFor = speedKmh.value = last.speedKmh;
         if (last.speedMode !== undefined) speedMode.value = last.speedMode;
         if (last.xcPolar && last.xcPolar !== xcPolar.peek()) host.store.writer.intent({ xcPolar: last.xcPolar });
@@ -425,7 +425,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     polar(id: XcPolarId) {
       pendingAutoApply = false;
       if (id === xcPolar.peek()) return;
-      batch(() => { suggestEnabled.value = true; host.store.writer.intent({ xcPolar: id }); });
+      batch(() => { clearSchedule(); suggestEnabled.value = true; host.store.writer.intent({ xcPolar: id }); });
     },
     speedMode(nextMode: SpeedMode) {
       if (nextMode === speedMode.peek() && !schedule.peek()) return;
@@ -559,7 +559,14 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     if (validMs === followedMs || validMs === departureMs.peek()) return;
     followedMs = null;
     const p = complete.peek(), along = p ? distanceAt(p.samples, validMs, p.speedSpans, p.startMs, p.launchDwellMs) : null;
-    if (mode.peek() === 'wave' || along === null || startMs.peek() === null) { startMs.value = validMs; host.changed(); return; }
+    if (mode.peek() === 'wave' || along === null || startMs.peek() === null) {
+      batch(() => {
+        if (validMs !== startMs.peek()) clearSchedule();
+        startMs.value = validMs;
+      });
+      host.changed();
+      return;
+    }
     editor.setCursor(pointAlong(p!.points, p!.cumulative, along));
   });
   const stopProfile = effect(() => {
@@ -882,12 +889,14 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     restoreBriefing(briefing) {
       pendingAutoApply = false;
       shownMs = msOf(frame.peek()); shownBuild = build.peek()?.manifest.buildId; shownRequested = briefing.validTime ?? view.intent.peek().requestedTime;
-      if (briefing.routeAt) startMs.value = Date.parse(briefing.routeAt);
-      if (briefing.routeSpeed != null) {
-        speedFor = speedKmh.value = briefing.routeSpeed;
-        speedMode.value = briefing.routeSpeedMode ?? 'air';
-      }
-      schedule.value = parseSchedule(points.peek(), briefing, view.intent.peek().requestedRun ?? null);
+      batch(() => {
+        if (briefing.routeAt) startMs.value = Date.parse(briefing.routeAt);
+        if (briefing.routeSpeed != null) {
+          speedFor = speedKmh.value = briefing.routeSpeed;
+          speedMode.value = briefing.routeSpeedMode ?? 'air';
+        }
+        schedule.value = parseSchedule(points.peek(), briefing, view.intent.peek().requestedRun ?? null);
+      });
     },
     add(point) {
       if (points.value.length >= MAX_TURNPOINTS) { full(); return; }
@@ -1126,7 +1135,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       if (encoded === null) { close(); return; }
       if (encoded === suspended?.encoded) {
         const mergedBriefing: RouteBriefing = briefing.routeSpeed != null
-          ? { ...suspended.briefing, routeSpeedMode: 'air', routeLegSpeeds: null, routeLaunchDwellS: null, ...briefing }
+          ? { ...suspended.briefing, routeSpeedMode: 'air', routeLegSpeeds: null, routeLaunchDwellS: null, routeScheduleBuildId: null, ...briefing }
           : { ...suspended.briefing, ...briefing };
         open(suspended.points, { fit, briefing: mergedBriefing, edits: suspended.edits, push });
         return;
