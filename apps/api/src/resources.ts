@@ -297,39 +297,51 @@ export function matchCache(cache: Cache, request: Request, metrics?: RequestMetr
 }
 
 export async function readBoundedStream(stream: ReadableStream<Uint8Array>, limit: number, ctx?: WaitContext, options: { signal?: AbortSignal; timeoutMs?: number; reserved?: boolean; exactLength?: boolean; allowView?: boolean } = {}): Promise<Uint8Array> {
-  let release: () => void;
-  try {
-    release = options.reserved || (options.exactLength && limit === 0)
-      ? () => {} : reserveAllocation(limit * (options.exactLength || options.allowView ? 1 : 2));
-  }
-  catch (error) { void stream.cancel(error).catch(() => {}); throw error; }
-  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let abort: (() => void) | undefined;
+  const { signal, exactLength, allowView, reserved, timeoutMs } = options;
+  let held = 0;
+  const hold = (n: number) => {
+    if (reserved || (exactLength && limit === 0)) return;
+    const d = n - held;
+    if (d < 0 && n > 0) reservedReadBytes += d;
+    else if (d || !held) reserveAllocation(d);
+    held = n;
+  };
+  let cap = !Number.isSafeInteger(limit) || limit < 0 ? -1 : exactLength ? limit : Math.min(limit, 16384);
+  try { hold(cap); }
+  catch (e) { void stream.cancel(e).catch(() => {}); throw e; }
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined, timer: ReturnType<typeof setTimeout> | undefined, abort: (() => void) | undefined;
   try {
     reader = stream.getReader();
-    const bytes = new Uint8Array(limit);
-    let length = 0, chunks = 0, failure: { reason: unknown } | undefined;
-    const cancel = (reason: unknown) => { failure = { reason }; void reader!.cancel(reason).catch(() => {}); };
-    abort = () => cancel(options.signal!.reason);
-    timer = setTimeout(() => cancel(new ResourceLimitError('Object body deadline exceeded')), options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
-    options.signal?.addEventListener('abort', abort, { once: true });
-    if (options.signal?.aborted) abort();
+    let bytes = new Uint8Array(cap), length = 0, chunks = 0, failure: { reason: unknown } | undefined;
+    const cancel = <E>(reason: E): E => { failure = { reason }; void reader!.cancel(reason).catch(() => {}); return reason; };
+    abort = () => cancel(signal!.reason);
+    timer = setTimeout(() => cancel(new ResourceLimitError('Object body deadline exceeded')), timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
+    signal?.addEventListener('abort', abort, { once: true });
+    if (signal?.aborted) abort();
     for (;;) {
       const next = await reader.read();
       if (failure) throw failure.reason;
       if (next.done) break;
-      if (++chunks > 65_536) { const error = new ResourceLimitError('Stream fragmentation exceeds budget'); cancel(error); throw error; }
-      if (ctx?.metrics) ctx.metrics.r2Bytes += next.value.byteLength;
-      if (length + next.value.byteLength > limit) {
-        const error = new ObjectSizeError('Response exceeds byte budget'); cancel(error); throw error;
+      if (++chunks > 65_536) throw cancel(new ResourceLimitError('Stream fragmentation exceeds budget'));
+      const n = next.value.byteLength;
+      if (ctx?.metrics) ctx.metrics.r2Bytes += n;
+      if (length + n > limit) throw cancel(new ObjectSizeError('Response exceeds byte budget'));
+      if (length + n > cap) {
+        let m = cap;
+        while (m < length + n) m = Math.min(limit, m * 2);
+        try { hold(cap + m); } catch (e) { throw cancel(e); }
+        const g = new Uint8Array(m);
+        g.set(bytes.subarray(0, length));
+        bytes = g; cap = m; hold(cap);
       }
-      bytes.set(next.value, length); length += next.value.byteLength;
+      bytes.set(next.value, length); length += n;
     }
-    if (options.exactLength && length !== limit) throw new StorageUnavailableError('Body ended before the object size');
-    if (length === limit) return bytes;
-    return options.allowView ? bytes.subarray(0, length) : bytes.slice(0, length);
-  } finally { clearTimeout(timer); if (abort) options.signal?.removeEventListener('abort', abort); release(); reader?.releaseLock(); }
+    if (exactLength && length !== limit) throw new StorageUnavailableError('Body ended before the object size');
+    if (length === cap) return bytes;
+    if (allowView) return bytes.subarray(0, length);
+    hold(cap + length);
+    return bytes.slice(0, length);
+  } finally { clearTimeout(timer); if (abort) signal?.removeEventListener('abort', abort); reservedReadBytes -= held; reader?.releaseLock(); }
 }
 
 export async function readObjectBytes(object: R2ObjectBody, limit: number, range: false | 'up-to' | 'exact' = false, ctx?: WaitContext, signal?: AbortSignal, reserved = false): Promise<Uint8Array> {

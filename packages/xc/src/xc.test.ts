@@ -2710,4 +2710,28 @@ describe('@av/xc space-time solver & task optimizer', () => {
     ], 8192);
     expect(bigBufIdx.maxAltitudeM(midLat, midLon, 100)).toBe(-Infinity);
   });
+
+  it('aborts mid-solve via checkpoint and deterministically bounds evaluations with maxEvaluations', () => {
+    const lattice = makeSyntheticLattice({ columns: 24, rows: 24, climbMps: 2.2, ceilingM: 2900, windU: 4, windV: 0 });
+    const origin = { lat: lattice.lats[12 * 24 + 12]!, lon: lattice.lons[12 * 24 + 12]! };
+
+    // Interrupt inside solveXcOpenGrid (after initial entry checkpoint + first frame/cell batch).
+    let gridChecks = 0;
+    expect(() => suggestXcRoutes(lattice, origin, {
+      checkpoint() { if (++gridChecks >= 5) throw new Error('mid-grid-abort'); }
+    })).toThrow('mid-grid-abort');
+    expect(gridChecks).toBe(5);
+
+    // Deterministic maxEvaluations caps chain evaluations even without a wall-clock check.
+    const solved = solveXcOpenGrid(lattice);
+    let cappedChecks = 0;
+    const capped = suggestXcRoutes(lattice, origin, {
+      solved,
+      maxEvaluations: 12,
+      checkpoint() { cappedChecks++; }
+    });
+    // Entry (1) + pre-graph (1) + at most 12 consider() checkpoints = <= 14.
+    expect(cappedChecks).toBeLessThanOrEqual(14);
+    expect(capped.routes.length).toBeGreaterThan(0);
+  });
 });

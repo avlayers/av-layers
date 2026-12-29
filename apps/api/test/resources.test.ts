@@ -167,6 +167,39 @@ it('allows a transient view of an unknown-length body without a second buffer', 
   expect(inFlightAllocationBytes()).toBe(0);
 });
 
+it('grows unknown-length streams from 16 KiB instead of reserving the full ceiling upfront', async () => {
+  // Leave 128 KiB free: two 512 KiB limits would fail upfront, but 15 KiB and 40 KiB payloads fit cleanly.
+  const release = reserveAllocation(32 * 1024 * 1024 - 128 * 1024);
+  try {
+    const small = new Uint8Array(15 * 1024).fill(3);
+    const view = await readBoundedStream(new Blob([small]).stream(), 512 * 1024, undefined, { allowView: true });
+    expect(view).toEqual(small);
+    expect(view.buffer.byteLength).toBe(16 * 1024);
+
+    // Growing across 16 -> 32 -> 64 KiB preserves every byte and still enforces the 512 KiB ceiling.
+    const medium = Uint8Array.from({ length: 40 * 1024 }, (_, i) => i & 0xff);
+    const chunked = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (let off = 0; off < medium.length; off += 10 * 1024) controller.enqueue(medium.subarray(off, off + 10 * 1024));
+        controller.close();
+      }
+    });
+    const grown = await readBoundedStream(chunked, 512 * 1024, undefined, { allowView: true });
+    expect(grown).toEqual(medium);
+    expect(grown.buffer.byteLength).toBe(64 * 1024);
+
+    // Growth beyond remaining pool headroom rejects with ResourceLimitError and cancels cleanly.
+    const cancel = vi.fn();
+    const tooBigForPool = new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new Uint8Array(100 * 1024)); },
+      cancel
+    });
+    await expect(readBoundedStream(tooBigForPool, 512 * 1024, undefined, { allowView: true })).rejects.toThrow('budget');
+    expect(cancel).toHaveBeenCalledOnce();
+  } finally { release(); }
+  expect(inFlightAllocationBytes()).toBe(0);
+});
+
 it('reserves one buffer for verified ranges and rejects short reads even under pressure', async () => {
   const release = reserveAllocation(32 * 1024 * 1024 - 4);
   const stored = { bytes: 100, sha256: 'a'.repeat(64) };

@@ -810,4 +810,127 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       vi.unstubAllGlobals();
     }
   });
+
+  it('expires isolate airspace caches after 1 h TTL and streams compressed tiles without full-limit reservations', async () => {
+    const { f } = makeFixtureWithMapData();
+    const bucket = estimateBucket(f);
+    const pushV = (out: number[], v: number) => { let n = v >>> 0; while (n >= 0x80) { out.push((n & 0x7f) | 0x80); n >>>= 7; } out.push(n); };
+    const wrapMsg = (tag: number, body: readonly number[]) => { const o: number[] = []; pushV(o, tag); pushV(o, body.length); o.push(...body); return o; };
+    const encS = (s: string) => [...new TextEncoder().encode(s)];
+    const zz = (n: number) => ((n << 1) ^ (n >> 31)) >>> 0;
+    const ctrTiles = airspaceTilesAround(9, 0, 40_000);
+    const makeTilePbf = (tx: number, ty: number, blocked: boolean) => {
+      const pt = (lat: number, lon: number) => {
+        const sin = Math.sin((lat * Math.PI) / 180);
+        return [
+          Math.round((((lon + 180) / 360) * 128 - tx) * 8192),
+          Math.round(((0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * 128 - ty) * 8192)
+        ] as const;
+      };
+      const [x0, y0] = pt(9.25, -0.25), [x1, y1] = pt(8.75, 0.25);
+      const geom: number[] = [];
+      pushV(geom, 9); pushV(geom, zz(x0)); pushV(geom, zz(y0));
+      pushV(geom, 26); pushV(geom, zz(x1 - x0)); pushV(geom, 0); pushV(geom, 0); pushV(geom, zz(y1 - y0)); pushV(geom, zz(x0 - x1)); pushV(geom, 0);
+      pushV(geom, 15);
+      const feat = [...wrapMsg(18, [0, 0, 1, 1, 2, 2, 3, 3, 4, 4]), 24, 3, ...wrapMsg(34, geom)];
+      const layer = [
+        120, 2, ...wrapMsg(10, encS('area')), 40, 128, 64,
+        ...['k', 'c', 'n', 'f', 't'].flatMap(k => wrapMsg(26, encS(k))),
+        ...(blocked
+          ? ['nogo', 'P', 'TTL PROHIBITED', '0 ft GND', 'UNL']
+          : ['notice', 'G', 'TTL CLEAR', '0 ft GND', '100 ft MSL']).flatMap(v => wrapMsg(34, wrapMsg(10, encS(v)))),
+        ...wrapMsg(18, feat)
+      ];
+      return Uint8Array.from(wrapMsg(26, layer));
+    };
+
+    const origFetch = globalThis.fetch;
+    let indexFetches = 0, tileFetches = 0, blocked = false;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const u = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (u === 'https://ttl-airspace.test/tiles.json') {
+        indexFetches++;
+        return new Response(JSON.stringify(ctrTiles.map(t => t.key)), { headers: { 'content-encoding': 'br' } });
+      }
+      const m = /^https:\/\/ttl-airspace\.test\/7\/(\d+)\/(\d+)\.pbf$/.exec(u);
+      if (m) {
+        tileFetches++;
+        return new Response(makeTilePbf(Number(m[1]), Number(m[2]), blocked), { headers: { 'content-encoding': 'br' } });
+      }
+      return origFetch(input, init);
+    });
+    try {
+      const env = workerEnv(bucket, {
+        AV_RESPONSE_CACHE: 'off',
+        AV_AIRSPACE_URL: 'https://ttl-airspace.test'
+      });
+      const path = `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`;
+
+      // Hold 31.25 MiB (leaving 768 KiB): two concurrent compressed 512 KiB-limit tiles would fail if reserving 512 KiB upfront,
+      // but growing from 16 KiB succeeds alongside lattice + weather reads.
+      const release = reserveAllocation(31 * 1024 * 1024 + 256 * 1024);
+      const first = await fetchApi(f.app, path, env).finally(release);
+      expect(first.status).toBe(200);
+      expect((await first.json() as { routes: unknown[] }).routes.length).toBeGreaterThan(0);
+      expect(indexFetches).toBe(1);
+      expect(tileFetches).toBe(ctrTiles.length);
+      expect(inFlightAllocationBytes()).toBe(0);
+
+      // Within 1 h TTL: isolate caches reuse tiles.json and decoded tiles without upstream fetches.
+      blocked = true;
+      vi.setSystemTime(NOW + 3_599_000);
+      const warm = await fetchApi(f.app, path, env);
+      expect(warm.status).toBe(200);
+      expect((await warm.json() as { routes: unknown[] }).routes.length).toBeGreaterThan(0);
+      expect(indexFetches).toBe(1);
+      expect(tileFetches).toBe(ctrTiles.length);
+
+      // Past 1 h TTL: isolate caches expire and pick up the updated PROHIBITED airspace.
+      vi.setSystemTime(NOW + 3_600_000);
+      const refreshed = await fetchApi(f.app, path, env);
+      expect(refreshed.status).toBe(200);
+      const refreshedBody = await refreshed.json() as { routes: unknown[]; summary: { unflyableReason: string | null } };
+      expect(refreshedBody.routes).toHaveLength(0);
+      expect(refreshedBody.summary.unflyableReason).toBe('hazard');
+      expect(indexFetches).toBe(2);
+      expect(tileFetches).toBe(ctrTiles.length * 2);
+      expect(inFlightAllocationBytes()).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('halts /route-estimate promptly when the request signal aborts or solver deadline is exceeded', async () => {
+    const { f } = makeFixtureWithMapData();
+    const bucket = estimateBucket(f);
+    const env = workerEnv(bucket, { AV_RESPONSE_CACHE: 'off', AV_ROUTE_WEATHER: 'off', AV_ROUTE_SERIES: 'off' });
+    const path = `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`;
+
+    const aborted = new AbortController();
+    aborted.abort(new Error('client-aborted'));
+    const abortedRes = await fetchApi(f.app, path, env, { init: { signal: aborted.signal } });
+    expect(abortedRes.status).toBe(499);
+    expect(abortedRes.headers.get('x-av-r2-reads')).toBe('0');
+
+    // Simulated deadline overrun right before suggestXcRoutes trips checkpoint and returns uncached 503 resource-limit.
+    let clock = 0;
+    const slowBucket = {
+      ...bucket,
+      async get(key: string, opts?: { range?: Range }) {
+        const res = await bucket.get(key, opts);
+        if (key.includes('map-data/')) clock = 20_000;
+        return res;
+      }
+    };
+    const perfSpy = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    try {
+      const timedOut = await fetchApi(f.app, path, workerEnv(slowBucket, { AV_RESPONSE_CACHE: 'off', AV_ROUTE_WEATHER: 'off', AV_ROUTE_SERIES: 'off' }));
+      expect(timedOut.status).toBe(503);
+      expect(timedOut.headers.get('cache-control')).toContain('no-store');
+      expect(await timedOut.json()).toMatchObject({ title: 'resource-limit' });
+    } finally {
+      perfSpy.mockRestore();
+    }
+    expect(inFlightAllocationBytes()).toBe(0);
+  });
 });

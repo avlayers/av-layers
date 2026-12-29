@@ -31,6 +31,7 @@ const BARE_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const STRICT_ISO_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 const AIRSPACE_RULE_VERSION = 'v2';
+const AIRSPACE_TTL_MS = 3_600_000;
 const airIdxCache = new ByteCache<string, ReadonlySet<number>>(4, ISOLATE_CACHE_BUDGETS.airspaceIndex);
 const airTileCache = new ByteCache<string, DecodedAirspaceTile>(128, ISOLATE_CACHE_BUDGETS.airspaceTiles);
 const airKeyCache = new Map<string, string>();
@@ -40,25 +41,25 @@ type AirspaceLoadResult =
   | { readonly status: 'unavailable' };
 
 function normalizeAirspaceUrl(raw?: string): string | undefined {
-  const trimmed = raw?.trim();
-  if (!trimmed) return undefined;
+  const t = raw?.trim();
+  if (!t) return;
   try {
-    const parsed = new URL(trimmed);
-    parsed.pathname = parsed.pathname.replace(/\/+$/, '') || '/';
-    return parsed.href.replace(/\/+$/, '');
+    const u = new URL(t);
+    u.pathname = u.pathname.replace(/\/+$/, '') || '/';
+    return u.href.replace(/\/+$/, '');
   } catch {
-    return trimmed.replace(/\/+$/, '') || trimmed;
+    return t.replace(/\/+$/, '') || t;
   }
 }
 
-async function airspaceRepresentation(normalizedUrl?: string): Promise<string> {
-  if (!normalizedUrl) return 'none';
-  const cachedKey = airKeyCache.get(normalizedUrl);
-  if (cachedKey) return cachedKey;
-  const hash = (await sha256Hex(new TextEncoder().encode(`${AIRSPACE_RULE_VERSION}\0${normalizedUrl}`))).slice(0, 16);
+async function airspaceRepresentation(url?: string): Promise<string> {
+  if (!url) return 'none';
+  let h = airKeyCache.get(url);
+  if (h) return h;
+  h = (await sha256Hex(new TextEncoder().encode(`${AIRSPACE_RULE_VERSION}\0${url}`))).slice(0, 16);
   if (airKeyCache.size >= 16) airKeyCache.clear();
-  airKeyCache.set(normalizedUrl, hash);
-  return hash;
+  airKeyCache.set(url, h);
+  return h;
 }
 
 async function loadWindowAirspace(base: string, tilesInWindow: ReturnType<typeof airspaceTilesAround>, signal: AbortSignal, limitIO: NonNullable<WaitContext['limitIO']>): Promise<AirspaceLoadResult> {
@@ -78,7 +79,7 @@ async function loadWindowAirspace(base: string, tilesInWindow: ReturnType<typeof
     let present = airIdxCache.get(base);
     if (!present) {
       present = airspaceTileKeys(new TextDecoder().decode(await read('tiles.json', 512 * 1024, signal)));
-      airIdxCache.set(base, present, 128 + present.size * 32);
+      airIdxCache.set(base, present, 128 + present.size * 32, Date.now() + AIRSPACE_TTL_MS);
     }
     const wanted = tilesInWindow.filter(t => present.has(t.key));
     const tiles = new Map<number, DecodedAirspaceTile>();
@@ -89,7 +90,7 @@ async function loadWindowAirspace(base: string, tilesInWindow: ReturnType<typeof
         tile = decodeAirspaceMvtTile(await read(`${AIRSPACE_TILE_ZOOM}/${t.x}/${t.y}.pbf`, 512 * 1024, sig));
         let bytes = 128 + tile.polys.length * 320 + tile.offsets.byteLength + tile.indices.byteLength;
         for (const poly of tile.polys) for (const ring of poly.rings) bytes += 128 + ring.byteLength;
-        airTileCache.set(key, tile, bytes);
+        airTileCache.set(key, tile, bytes, Date.now() + AIRSPACE_TTL_MS);
       }
       tiles.set(t.key, tile);
     });
@@ -120,15 +121,12 @@ function attachOriginName(est: RouteEstimateResponse, name: string): RouteEstima
   return {
     ...est,
     origin: { ...est.origin, name },
-    routes: est.routes.map(r => {
-      const lastIdx = r.turnpoints.length - 1;
-      return {
-        ...r,
-        turnpoints: r.turnpoints.map((tp, idx) =>
-          (idx === 0 || (r.closed && idx === lastIdx)) ? { ...tp, name } : tp
-        )
-      };
-    })
+    routes: est.routes.map(r => ({
+      ...r,
+      turnpoints: r.turnpoints.map((tp, i) =>
+        !i || (r.closed && i === r.turnpoints.length - 1) ? { ...tp, name } : tp
+      )
+    }))
   };
 }
 
@@ -364,6 +362,7 @@ export async function serveRouteEstimate(
       execSignal.throwIfAborted();
       const fullLattice = airspace?.status === 'complete' && airspace.index ? { ...lattice, airspace: airspace.index } : lattice;
       const solve = performance.now();
+      let steps = 0;
       const est = suggestXcRoutes(fullLattice, { lat, lon, groundM: ground }, {
         mode,
         ...(resolvedPolar.id !== 'custom' ? { polar: resolvedPolar.id } : { speedKmh: speed }),
@@ -371,7 +370,7 @@ export async function serveRouteEstimate(
         onAllocateBytes: bytes => { solveRelease = reserveAllocation(bytes); },
         checkpoint() {
           execSignal.throwIfAborted();
-          if (performance.now() - miss >= ESTIMATE_DEADLINE_MS) throw new ResourceLimitError('Route estimate deadline exceeded');
+          if (++steps > 40_000 || performance.now() - miss >= ESTIMATE_DEADLINE_MS) throw new ResourceLimitError('Route estimate deadline exceeded');
         }
       });
       execSignal.throwIfAborted();

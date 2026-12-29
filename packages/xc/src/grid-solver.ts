@@ -153,7 +153,8 @@ function stepOpenReachSubframe(
   dpNext: Float32Array,
   dpCur: Float32Array,
   cellPassableNext: Uint8Array,
-  at: Continuation
+  at: Continuation,
+  checkpoint?: () => void
 ): void {
   const {
     columns: C, rows: R, frames, covered, land, hazard, unavailable, daylight,
@@ -173,6 +174,7 @@ function stepOpenReachSubframe(
 
   dpCur.fill(0);
   for (let cell = 0; cell < cells; cell++) {
+    if (!(cell & 255)) checkpoint?.();
     const fc = curFOff + cell;
     if (!covered[cell] || hazard[fc] || unavailable[fc] || !daylight[fc]) continue;
     // Trailing-interval hazards (`(t_f, t_{f+1}]` stored on `f + 1`) apply throughout `[t_f, t_{f+1}]`
@@ -326,6 +328,7 @@ export function prepareSolvedLattice(raw: XcLattice, polar: XcWingPolar, opts?: 
   if (raw.airspace && cells > 0) {
     cov = raw.covered.slice(); ceil = raw.ceilingM.slice();
     for (let c = 0; c < cells; c++) {
+      if (!(c & 255)) opts?.checkpoint?.();
       if (!cov[c]) continue;
       const cRef = crest[c]!, gRef = Number.isFinite(raw.groundM[c]!) ? raw.groundM[c]! : cRef;
       const cap = c === triC && opts?.triangleCellAirMaxM !== undefined
@@ -411,7 +414,7 @@ export function solveXcOpenGrid(
     const subSteps = dtSec >= 5400 ? 2 : 1, subDt = dtSec / subSteps;
     for (let sub = subSteps - 1; sub >= 0; sub--) {
       const contFOff = sub === subSteps - 1 ? nextFOff : curFOff;
-      stepOpenReachSubframe(lattice, basis, polar, vAirField, f, subDt, contFOff, dpNext, dpCur, cellPassableNext, at);
+      stepOpenReachSubframe(lattice, basis, polar, vAirField, f, subDt, contFOff, dpNext, dpCur, cellPassableNext, at, options?.checkpoint);
     }
 
     for (let cell = 0; cell < cells; cell++) {
