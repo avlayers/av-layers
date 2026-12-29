@@ -1,6 +1,6 @@
 /** Values of map tiles at a place. Several cells are combined like on the server (`sampleCells`), so both have the same numbers. */
 import { fieldValue, type FieldMosaic, type LiftMosaic, type MosaicBox } from '@av/client';
-import { locateSampleCell, snapGridCoordinate, type Grid } from '@av/contracts/geometry';
+import { locateSampleCell, nearerContributor, snapGridCoordinate, type Grid } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import {
   sampleCells,
@@ -56,7 +56,8 @@ function cornersIn(grid: Grid, stride: number): CornersAt {
     const corners: Corner[] = [];
     for (const [below, right] of STEPS) {
       const weight = (right ? across : 1 - across) * (below ? down : 1 - down);
-      const [row, column] = [top + below, left + right];
+      const row = top + below;
+      const column = grid.wrapLongitude ? (((left + right) % world) + world) % world : left + right;
       if (weight) corners.push({ row, column, index: row * world + column, weight });
     }
     return corners;
@@ -100,14 +101,17 @@ function sampler(box: MosaicBox, grid: Grid, reduction: ReductionSpec, cellAt: (
     return contributors && sampleCells({ contributors }, contributors.map(read), reduction);
   };
 }
-/** The value of the nearest cell. At the same distance it is the first one, as on the server. */
+/** The value of the nearest cell, matching the server's `nearerContributor` tie-break. */
 function nearest({ mosaic, grid }: LayerTiles, valueAt: (index: number) => number | null): Reader {
   const cornersAt = cornersOf(grid, mosaic.stride);
   const indexOf = indexIn(mosaic, grid);
   return (lat, lon) => {
     const corners = cornersAt(lat, lon);
     if (!corners) return null;
-    const index = indexOf(corners.reduce((best, one) => (one.weight > best.weight ? one : best)));
+    const best = corners.reduce((a, b) =>
+      nearerContributor(b.weight, b.row, b.column, a.weight, a.row, a.column) ? b : a
+    );
+    const index = indexOf(best);
     return index < 0 ? null : valueAt(index);
   };
 }
