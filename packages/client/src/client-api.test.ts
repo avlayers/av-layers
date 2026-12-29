@@ -279,6 +279,99 @@ describe('bounded request lifecycle', () => {
     await client.catalog();
     expect(onWithdrawal).toHaveBeenCalledExactlyOnceWith('gfs');
   });
+  it('keeps an existing available catalog entry on storage-unavailable and replaces it on other errors', async () => {
+    const now = Date.parse(created);
+    const gfs = { model: 'gfs', available: true, latestBuildId: 'gfs-1', expiresAt };
+    const rrfs = { model: 'rrfs', available: true, latestBuildId: 'rrfs-1', expiresAt };
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ models: [gfs, rrfs] }))
+      .mockResolvedValueOnce(jsonResponse({ models: [gfs, { model: 'rrfs', available: false, error: 'storage-unavailable' }] }))
+      .mockResolvedValueOnce(jsonResponse({ models: [gfs, { model: 'rrfs', available: false, error: 'publication-unavailable' }] }));
+    const client = apiWith(fetchImpl, { now: () => now, retryDelayMs: 0 });
+    expect(await client.catalog()).toEqual([gfs, rrfs]);
+    expect(await client.catalog()).toEqual([gfs, rrfs]);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(await client.catalog()).toEqual([gfs, { model: 'rrfs', available: false, error: 'publication-unavailable' }]);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+  });
+  it('retries an unread storage-unavailable catalog entry once after 1 s and respects cancellation', async () => {
+    vi.useFakeTimers();
+    try {
+      let now = Date.parse(created);
+      const gfs = { model: 'gfs', available: true, latestBuildId: 'gfs-1', expiresAt };
+      const rrfs = { model: 'rrfs', available: true, latestBuildId: 'rrfs-1', expiresAt };
+      const unread = { model: 'rrfs', available: false, error: 'storage-unavailable' as const };
+      const fetchImpl = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(jsonResponse({ models: [gfs, unread] }))
+        .mockResolvedValueOnce(jsonResponse({ models: [gfs, rrfs] }));
+      const client = apiWith(fetchImpl, { now: () => now, retryDelayMs: 0 });
+      const first = client.catalog();
+      await vi.advanceTimersByTimeAsync(999);
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(first).resolves.toEqual([gfs, rrfs]);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+
+      // Once the prior entry has expired, storage-unavailable triggers one 1 s retry and stops if it still fails.
+      now = Date.parse(expiresAt);
+      fetchImpl.mockReset()
+        .mockResolvedValueOnce(jsonResponse({ models: [gfs, unread] }))
+        .mockResolvedValueOnce(jsonResponse({ models: [gfs, unread] }));
+      const expiredRetry = client.catalog();
+      await vi.advanceTimersByTimeAsync(1000);
+      await expect(expiredRetry).resolves.toEqual([gfs, unread]);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+
+      // Canceling during the 1 s retry wait aborts without issuing a second request.
+      fetchImpl.mockReset().mockResolvedValueOnce(jsonResponse({ models: [gfs, unread] }));
+      const controller = new AbortController();
+      const canceled = expect(client.catalog({ signal: controller.signal })).rejects.toThrow('navigated');
+      await vi.advanceTimersByTimeAsync(500);
+      controller.abort(new Error('navigated'));
+      await canceled;
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    } finally { vi.useRealTimers(); }
+  });
+  it('accepts unknown future catalog error strings without rejecting /v1/catalog', async () => {
+    const gfs = { model: 'gfs', available: true, latestBuildId: 'gfs-1', expiresAt };
+    const future = { model: 'rrfs', available: false, error: 'future-error' };
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse({ models: [gfs, future] }));
+    const client = apiWith(fetchImpl, { now: () => Date.parse(created), retryDelayMs: 0 });
+    await expect(client.catalog()).resolves.toEqual([gfs, future]);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+  it('never seeds or overwrites cached live catalog entries with device responses', async () => {
+    vi.useFakeTimers();
+    try {
+      const now = Date.parse(created);
+      const device = { headers: { 'x-av-device': '1' } };
+      const gfs = { model: 'gfs', available: true, latestBuildId: 'gfs-1', expiresAt };
+      const rrfsDevice = { model: 'rrfs', available: true, latestBuildId: 'rrfs-old', expiresAt };
+      const rrfsLive = { model: 'rrfs', available: true, latestBuildId: 'rrfs-new', expiresAt };
+      const rrfsUnread = { model: 'rrfs', available: false, error: 'storage-unavailable' as const };
+      const fetchImpl = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(jsonResponse({ models: [gfs, rrfsDevice] }, device))
+        .mockResolvedValueOnce(jsonResponse({ models: [gfs, rrfsUnread] }))
+        .mockResolvedValueOnce(jsonResponse({ models: [gfs, rrfsLive] }))
+        .mockResolvedValueOnce(jsonResponse({ models: [gfs, rrfsDevice] }, device))
+        .mockResolvedValueOnce(jsonResponse({ models: [gfs, rrfsUnread] }));
+      const client = apiWith(fetchImpl, { now: () => now, retryDelayMs: 0 });
+
+      // Device response does not seed the live cache, so a subsequent live storage-unavailable retries after 1 s.
+      expect(await client.catalog()).toEqual([gfs, rrfsDevice]);
+      const retried = client.catalog();
+      await vi.advanceTimersByTimeAsync(999);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(retried).resolves.toEqual([gfs, rrfsLive]);
+      expect(fetchImpl).toHaveBeenCalledTimes(3);
+
+      // A later device response does not overwrite the newer live cached entry.
+      expect(await client.catalog()).toEqual([gfs, rrfsDevice]);
+      expect(await client.catalog()).toEqual([gfs, rrfsLive]);
+      expect(fetchImpl).toHaveBeenCalledTimes(5);
+    } finally { vi.useRealTimers(); }
+  });
   it.each([true, false])('retains an overlapping block when the legacy decision expires first: %s', legacyFirst => {
     const { rollbacks } = apiWith(vi.fn());
     rollbacks.merge([['b', legacyFirst ? 5000 : 1000, 'rrfs', [1, 2], 'a'], ['b', legacyFirst ? 1000 : 5000]], 100);

@@ -2493,6 +2493,13 @@
                             "type": "string"
                           },
                           "error": {
+                            "enum": [
+                              "publication-unavailable",
+                              "storage-unavailable",
+                              "publication-invalid",
+                              "publication-incomplete",
+                              "not-retained"
+                            ],
                             "type": "string"
                           },
                           "expiresAt": {

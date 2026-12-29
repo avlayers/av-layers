@@ -9,9 +9,9 @@ let cache: MemoryCache;
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); cache = new MemoryCache(); vi.stubGlobal('caches', { default: cache }); });
 afterEach(() => { vi.useRealTimers(); });
 
-async function call(fixture: Fixture, path: string, options: { app?: ReturnType<typeof createApp>; cache?: 'off'; method?: string; deploymentId?: string } = {}): Promise<Response> {
+async function call(fixture: Fixture, path: string, options: { app?: ReturnType<typeof createApp>; cache?: 'off'; method?: string; deploymentId?: string; signal?: AbortSignal } = {}): Promise<Response> {
   const owners = waitContext(), env = workerEnv(fixture.bucket, { AV_RESPONSE_CACHE: options.cache, AV_DEPLOYMENT_ID: options.deploymentId });
-  const response = await (options.app ?? fixture.app).fetch(apiRequest(path, { method: options.method }), env, owners.ctx);
+  const response = await (options.app ?? fixture.app).fetch(apiRequest(path, { method: options.method, signal: options.signal }), env, owners.ctx);
   const bytes = await response.arrayBuffer();
   await Promise.all(owners.owners);
   return new Response(response.status === 304 ? null : bytes, { status: response.status, headers: response.headers });
@@ -139,7 +139,7 @@ it('rejects a pinned latest build expiring during edge lookup', async () => {
   expect(expired.headers.get('cache-control')).toBe('no-store');
 });
 
-it.each(['publication-invalid', 'publication-incomplete', 'not-retained'] as const)('isolates and recovers a catalog model with %s', async error => {
+it.each(['publication-invalid', 'publication-incomplete', 'not-retained'] as const)('isolates and recovers a catalog model with %s without retrying', async error => {
   const fixture = createV5Fixture(), other = createV5Fixture({ product: { ...fixture.product, modelId: 'rrfs' } });
   for (const [key, value] of other.objects) fixture.objects.set(key, value);
   const app = createApp({ products: { gfs: fixture.product, rrfs: other.product } });
@@ -154,7 +154,10 @@ it.each(['publication-invalid', 'publication-incomplete', 'not-retained'] as con
   const first = await call(fixture, '/v1/catalog', { app });
   expect(first.status).toBe(200);
   expect(first.headers.get('x-av-response-cache')).toBe('bypass');
+  expect(first.headers.get('cache-control')).toBe('no-store');
   expect(await first.json()).toMatchObject({ models: [{ model: 'gfs', available: true }, { model: 'rrfs', available: false, error }] });
+  expect(fixture.get.mock.calls.filter(([key]) => key === pointerKey)).toHaveLength(1);
+  expect(fixture.get.mock.calls.filter(([key]) => key === manifestKey)).toHaveLength(error === 'publication-incomplete' ? 1 : 0);
   expect(cache.puts).toBe(0);
   const latest = await call(fixture, '/v1/models/rrfs/latest', { app });
   expect(latest.status).toBe(error === 'not-retained' ? 404 : 503);
@@ -167,7 +170,50 @@ it.each(['publication-invalid', 'publication-incomplete', 'not-retained'] as con
   expect(await recovered.json()).toMatchObject({ models: [{ model: 'gfs', available: true }, { model: 'rrfs', available: true }] });
 });
 
-it('lists a model whose storage read failed as unavailable, uncached, beside the others', async () => {
+it.each(['pointer', 'manifest'] as const)('retries one failed %s storage read per model and lists the model available', async target => {
+  const fixture = createV5Fixture(), other = createV5Fixture({ product: { ...fixture.product, modelId: 'rrfs' } });
+  for (const [key, value] of other.objects) fixture.objects.set(key, value);
+  const app = createApp({ products: { gfs: fixture.product, rrfs: other.product } }), read = fixture.get.getMockImplementation()!;
+  const pointerKey = 'catalog/rrfs/latest.json', manifestKey = `builds/rrfs/${other.buildId}/manifest.json`;
+  const failKey = target === 'pointer' ? pointerKey : manifestKey;
+  let failedOnce = false;
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  fixture.get.mockImplementation(async (key, options) => {
+    if (key === failKey && !failedOnce) { failedOnce = true; throw new Error('R2 transient error'); }
+    return read(key, options);
+  });
+  const response = await call(fixture, '/v1/catalog', { app });
+  expect(response.status).toBe(200);
+  expect(response.headers.get('cache-control')).toContain('s-maxage=15,');
+  expect(await response.json()).toMatchObject({ models: [{ model: 'gfs', available: true }, { model: 'rrfs', available: true }] });
+  expect(fixture.get.mock.calls.filter(([key]) => key === pointerKey)).toHaveLength(target === 'pointer' ? 2 : 1);
+  expect(fixture.get.mock.calls.filter(([key]) => key === manifestKey)).toHaveLength(target === 'manifest' ? 2 : 1);
+  expect(logged).not.toHaveBeenCalled();
+  logged.mockRestore();
+});
+
+it('limits catalog storage retries to at most one per model and request', async () => {
+  const fixture = createV5Fixture(), other = createV5Fixture({ product: { ...fixture.product, modelId: 'rrfs' } });
+  for (const [key, value] of other.objects) fixture.objects.set(key, value);
+  const app = createApp({ products: { gfs: fixture.product, rrfs: other.product } }), read = fixture.get.getMockImplementation()!;
+  const pointerKey = 'catalog/rrfs/latest.json', manifestKey = `builds/rrfs/${other.buildId}/manifest.json`;
+  let pointerFailed = false, manifestFailed = false;
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  fixture.get.mockImplementation(async (key, options) => {
+    if (key === pointerKey && !pointerFailed) { pointerFailed = true; throw new Error('R2 pointer blip'); }
+    if (key === manifestKey && !manifestFailed) { manifestFailed = true; throw new Error('R2 manifest blip'); }
+    return read(key, options);
+  });
+  const response = await call(fixture, '/v1/catalog', { app });
+  expect(response.status).toBe(200);
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  expect(await response.json()).toMatchObject({ models: [{ model: 'gfs', available: true }, { model: 'rrfs', available: false, error: 'storage-unavailable' }] });
+  expect(fixture.get.mock.calls.filter(([key]) => key === pointerKey)).toHaveLength(2);
+  expect(fixture.get.mock.calls.filter(([key]) => key === manifestKey)).toHaveLength(1);
+  logged.mockRestore();
+});
+
+it('lists a model whose storage read failed twice as storage-unavailable, uncached, beside the others', async () => {
   const fixture = createV5Fixture(), other = createV5Fixture({ product: { ...fixture.product, modelId: 'rrfs' } });
   for (const [key, value] of other.objects) fixture.objects.set(key, value);
   const app = createApp({ products: { gfs: fixture.product, rrfs: other.product } }), read = fixture.get.getMockImplementation()!;
@@ -176,12 +222,73 @@ it('lists a model whose storage read failed as unavailable, uncached, beside the
   const failed = await call(fixture, '/v1/catalog', { app });
   expect(failed.status).toBe(200);
   expect(failed.headers.get('x-av-response-cache')).toBe('bypass');
-  expect(await failed.json()).toMatchObject({ models: [{ model: 'gfs', available: true }, { model: 'rrfs', available: false, error: 'publication-unavailable' }] });
+  expect(failed.headers.get('cache-control')).toBe('no-store');
+  expect(await failed.json()).toMatchObject({ models: [{ model: 'gfs', available: true }, { model: 'rrfs', available: false, error: 'storage-unavailable' }] });
+  expect(fixture.get.mock.calls.filter(([key]) => key === 'catalog/rrfs/latest.json')).toHaveLength(2);
   expect(cache.puts).toBe(0);
   fixture.get.mockImplementation(read);
   const recovered = await call(fixture, '/v1/catalog', { app });
   expect(await recovered.json()).toMatchObject({ models: [{ model: 'gfs', available: true }, { model: 'rrfs', available: true }] });
   expect(logged).toHaveBeenCalledWith('Storage read failed', expect.any(Error));
+  logged.mockRestore();
+});
+
+it('does not retry a missing pointer or a canceled or past-deadline catalog storage read', async () => {
+  const missing = createV5Fixture();
+  missing.objects.delete('catalog/gfs/latest.json');
+  const unpublished = await call(missing, '/v1/catalog');
+  expect(unpublished.status).toBe(200);
+  expect(await unpublished.json()).toMatchObject({ models: [{ model: 'gfs', available: false, error: 'publication-unavailable' }] });
+  expect(missing.get.mock.calls.filter(([key]) => key === 'catalog/gfs/latest.json')).toHaveLength(1);
+
+  const pastDeadline = createV5Fixture();
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  pastDeadline.get.mockImplementation(async () => { vi.setSystemTime(NOW + 15_000); throw new Error('R2 slow error'); });
+  const timedOut = await call(pastDeadline, '/v1/catalog');
+  expect(timedOut.status).toBe(200);
+  expect(timedOut.headers.get('cache-control')).toBe('no-store');
+  expect(await timedOut.json()).toMatchObject({ models: [{ model: 'gfs', available: false, error: 'storage-unavailable' }] });
+  expect(pastDeadline.get).toHaveBeenCalledTimes(1);
+  logged.mockRestore();
+
+  const aborted = createV5Fixture(), controller = new AbortController();
+  aborted.get.mockImplementation(async () => { controller.abort(new Error('gone')); throw new Error('R2 error'); });
+  const canceled = await call(aborted, '/v1/catalog', { signal: controller.signal });
+  expect(canceled.status).toBe(499);
+  expect(aborted.get).toHaveBeenCalledTimes(1);
+});
+
+it('keeps healthy catalog models listed when one model hits the catalog request deadline on retry', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  vi.setSystemTime(NOW);
+  const fixture = createV5Fixture(), other = createV5Fixture({ product: { ...fixture.product, modelId: 'rrfs' } });
+  for (const [key, value] of other.objects) fixture.objects.set(key, value);
+  const app = createApp({ products: { gfs: fixture.product, rrfs: other.product } }), read = fixture.get.getMockImplementation()!;
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  let rrfsCalls = 0, releaseHang!: () => void;
+  const hang = new Promise<null>(resolve => { releaseHang = () => resolve(null); });
+  fixture.get.mockImplementation(async (key, options) => {
+    if (key === 'catalog/rrfs/latest.json') {
+      rrfsCalls++;
+      if (rrfsCalls === 1) throw new Error('R2 transient error');
+      return hang;
+    }
+    return read(key, options);
+  });
+  const pending = call(fixture, '/v1/catalog', { app });
+  while (cache.internal.size < 2 || rrfsCalls < 2) await new Promise(resolve => setImmediate(resolve));
+  await vi.advanceTimersByTimeAsync(15_000);
+  releaseHang();
+  const response = await pending;
+  expect(response.status).toBe(200);
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  expect(response.headers.get('x-av-response-cache')).toBe('bypass');
+  expect(await response.json()).toMatchObject({
+    models: [{ model: 'gfs', available: true }, { model: 'rrfs', available: false, error: 'storage-unavailable' }]
+  });
+  expect(rrfsCalls).toBe(2);
+  expect(cache.puts).toBe(0);
+  expect(logged).toHaveBeenCalledWith('Storage read failed', expect.anything());
   logged.mockRestore();
 });
 
