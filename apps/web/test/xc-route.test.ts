@@ -349,6 +349,17 @@ describe('XC route finder in Route pane', () => {
     expect([S.route.scheduledRun, routeSpeedNow().schedule, hasSched()]).toEqual([null, null, false]);
     await go('show:pickup');
     expect(hold()).not.toBe('Landing, XC schedule');
+
+    /* Length-mismatched or non-positive legSpeeds fall back to ground speed instead of stranding Pickup */
+    for (const bad of [[8], [0, 8, 8], [-5, 8, 8]] as const) {
+      const patch = (est: XcEstimate) => ({
+        ...est,
+        routes: est.routes.map(r => (r.mode === 'fai' ? { ...r, legSpeeds: bad } : r))
+      });
+      use(changed({ xcRoutes: (...args) => mapReading(feed.xcRoutes(...args), patch) }));
+      await open('route', 'route-page:xc', 'route-xc:fai', 'show:pickup');
+      expect([S.route.scheduledRun, S.route.legSpeeds, hold()]).toEqual([null, null, 'Landing, ground speed']);
+    }
   });
 
   it('does not fetch week() on manual or legacy unscheduled routes without a launch/slope, and keeps drag origin frozen', async () => {
@@ -382,10 +393,7 @@ describe('XC route finder in Route pane', () => {
     probe();
     await settle();
     const near = (calls: readonly (readonly unknown[])[]) =>
-      calls.some(([p]) => {
-        const at = p as { lat: number; lon: number };
-        return Math.abs(at.lat - 47.65) < 0.05 && Math.abs(at.lon - 11.85) < 0.05;
-      });
+      calls.some(([p]) => Math.hypot((p as { lat: number }).lat - 47.65, (p as { lon: number }).lon - 11.85) < 0.05);
     expect([near(weekSpy.mock.calls), near(xcSpy.mock.calls)]).toEqual([false, false]);
     S.route.isDragged = false;
   });

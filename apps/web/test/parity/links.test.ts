@@ -6,7 +6,7 @@ import { GLIDE_DEFAULT_POLAR, GLIDE_POLAR_RANGES } from '@av/versions';
 import { encodeRoute } from '../../../../packages/client/src/route/model.ts';
 import { previewQuery, previewUrl } from '../../../preview/src/features/navigation/url-state';
 import { readLink, writeLink } from '../../src/core/link/index.ts';
-import { glideWing, reset, S } from '../../src/core/state.ts';
+import { glideWing, NEW_GLIDE, reset, S } from '../../src/core/state.ts';
 import { follow } from '../../src/places/follow.ts';
 
 const clock = clockAt('Europe/Vienna', Date.UTC(2026, 7, 13, 8));
@@ -127,7 +127,7 @@ describe('a link from v2 in v1', () => {
     Object.assign(S, {
       pane: 'glide',
       glide: {
-        ...S.glide,
+        ...NEW_GLIDE,
         from: { at: xy(47.1451, 11.3078), spot: null },
         goal: xy(47.0608, 11.247),
         startHeight: 50,
@@ -395,8 +395,9 @@ describe('in both directions', () => {
         units: c.v2Units ?? METRIC,
         pane: 'glide',
         wing,
-        glide: { ...S.glide, from, goal, startHeight: s.extraM, still: Boolean(c.still) }
+        glide: { ...NEW_GLIDE, from, goal, startHeight: s.extraM, still: Boolean(c.still) }
       });
+      expect(S.glide.wing, `${c.name} dir2 own wing`).toBeNull();
       const inV1 = previewQuery(writeLink(S, clock), false).glide!;
       expect(inV1.settings ?? defaultSettings, `${c.name} dir2 v2->v1`).toEqual(s);
       expectPolar(readLink(v1Search(inV1.settings ?? defaultSettings)).glide!.polar, s, `${c.name} dir2 v2->v1->v2`);

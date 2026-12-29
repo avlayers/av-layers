@@ -31,8 +31,14 @@ export function activeSchedule(
   run?: Pick<Run, 'model' | 'cycle' | 'buildId'> | null,
   selectedModel?: string | null
 ): ActiveSchedule | null {
-  if (!route.overGround || !route.legSpeeds || route.legSpeeds.length !== route.points.length - 1) return null;
-  if (route.scheduledStartMs === null || Math.abs(startMs - route.scheduledStartMs) >= 60_000) return null;
+  if (
+    route.points.length < 2 ||
+    !route.overGround ||
+    !route.legSpeeds ||
+    route.legSpeeds.length !== route.points.length - 1
+  )
+    return null;
+  if (route.scheduledStartMs === null || !(Math.abs(startMs - route.scheduledStartMs) < 60_000)) return null;
   const origin = route.scheduledRun;
   const polar = route.scheduledPolar;
   if (!polar || !origin?.buildId || !run || run.buildId !== origin.buildId) return null;
