@@ -6,10 +6,12 @@ a local PMTiles archive. Moving storage alone saves no client requests.
 
 ## Capacity and trigger
 
-The [production deploy at 4d889b11](https://github.com/avlayers/av-layers/actions/runs/50754663987/job/156620838600)
-used 11,652 of [20,000 Pages Free files](https://developers.cloudflare.com/pages/platform/limits/).
-Verified [two releases](../../.github/workflows/deploy.yml) on 21 December
-2026 UTC. Counts include each tag's `tiles.json`. Archive sizes exclude it.
+The [production deploy at
+4d889b11](https://github.com/avlayers/av-layers/actions/runs/50754663987/job/156620838600)
+used 11,652 of [20,000 Pages Free
+files](https://developers.cloudflare.com/pages/platform/limits/). Verified two
+releases on 21 December 2026 UTC. Counts include each tag's `tiles.json`.
+Archive sizes exclude it.
 
 | Tag | Pages files | Pages B | PMTiles v3 B | Index B |
 | --- | ---: | ---: | ---: | ---: |
@@ -23,10 +25,9 @@ at 14,445 files. Current headroom is 8,348, enough for that spare copy.
 
 ## One cold view and one offline download
 
-Use the z7 tiles touching 5–8°E, 45–46.5°N for the map and
-[6–7°E, 45–46°N](../../apps/preview/src/features/packs/pack-download-assets.test.ts)
-for the pack. Map x=65–66, pack x=66, both y=45–46. Both releases list
-both pack tiles. The test fixture deliberately omits 66/46.
+Use the z7 tiles touching 5–8°E, 45–46.5°N for the map and 6–7°E, 45–46°N for
+the pack. Map x=65–66, pack x=66, both y=45–46. Both releases list both pack
+tiles. The test fixture deliberately omits 66/46.
 
 | Tag date | Case | Client GETs | Pages wire B | Archive route B | Decoded B | R2 reads |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -62,11 +63,11 @@ before removing any Pages tiles. Route back to the staged static copies on
 failure. After removal, restore the previous Pages deployment before reverting
 routing. Keep both tags available through the transition.
 
-The [existing reader](../../apps/preview/src/features/airspace/airspace-tiles.ts)
-treats unlisted 7/0/0 as empty. A failed index or a failed range for a listed
-tile must leave coverage unknown and the pack incomplete. Return a retriable
-error and never cache a blank tile. The replay injects a failed tile read.
-The pack test covers missing indexes, listed 404s and recovery.
+The existing reader treats unlisted 7/0/0 as empty. A failed index or a failed
+range for a listed tile must leave coverage unknown and the pack incomplete.
+Return a retriable error and never cache a blank tile. The replay injects a
+failed tile read. The pack test covers missing indexes, listed 404s and
+recovery.
 
 <details>
 <summary>Repeat from the repository root while both tags are current</summary>

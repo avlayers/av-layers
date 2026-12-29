@@ -68,16 +68,14 @@ showers hazard, wet advisory or low-cloud flag once per frame.
 | GFS | 1,500 | 21 | 19 | 19 | 6 | 21 | 21 | 0 |
 | RRFS | 1,500 | 7 | 2 | 2 | 6 | 7 | 2 | 0 |
 
-Only Denver RRFS f034 (3,010 m, ½★) fell outside that union. Its
-0.125 mm/h at −9.15 °C already triggered the [snow icon](../../apps/preview/src/features/point/point-weather.tsx).
-A low-cloud flag need not produce a visible hazard. RRFS at KCHO
-(f032–036) gave 39–206 m with no thermals and no hazard. The distance
-still matters when thermal lift is absent.
-Both v19 eligible frames were at 60 km. The 14 other eligible frames
-lacked VIS. A synthetic 4★ window with a middle dip or gap exercises the
-conflict absent here. No extra hits, misses or false alerts can be
-estimated for AV at +12/+24 h. Per model the six older US pairs lack
-VIS and the six newer pairs had yet to mature.
+Only Denver RRFS f034 (3,010 m, ½★) fell outside that union. Its 0.125 mm/h at
+−9.15 °C already triggered the snow icon. A low-cloud flag need not produce a
+visible hazard. RRFS at KCHO (f032–036) gave 39–206 m with no thermals and no
+hazard. The distance still matters when thermal lift is absent. Both v19
+eligible frames were at 60 km. The 14 other eligible frames lacked VIS. A
+synthetic 4★ window with a middle dip or gap exercises the conflict absent here.
+No extra hits, misses or false alerts can be estimated for AV at +12/+24 h. Per
+model the six older US pairs lack VIS and the six newer pairs had yet to mature.
 
 ## Separate observation check
 

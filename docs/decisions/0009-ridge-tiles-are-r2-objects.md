@@ -6,8 +6,7 @@
 
 The ridge lift Field multiplies a static terrain response by the forecast wind
 ([research](../research/ridge-lift.md)). The response is built once per
-Mapterhorn release by [build.py](../../apps/batch/src/ridge/build.py) in
-format 2 ([README](../../apps/batch/src/ridge/README.md)): about 181k land z10
+Mapterhorn release in [format 2](../../apps/batch/src/ridge/README.md): about 181k land z10
 tiles, 23 GB. The Perdigão block (Portugal, 256 tiles) stored 158 tiles,
 26.4 MB (largest 284 KB), in 267 s on one process; 98 were flat.
 
@@ -15,17 +14,14 @@ A binary archive would require a dedicated reader.
 
 ## Decision
 
-- [ridge.yml](../../.github/workflows/ridge.yml) builds 16 shards of z6 blocks
-  against one pinned Mapterhorn ETag and writes each tile to
-  `terrain/ridge/<build>/10/<x>/<y>.ridge`, build id
-  `ridge-v2-<pin8>-<YYYYMMDDTHHMMZ>`. `manifest.bin` (built and stored z10
+- The Ridge workflow builds 16 shards of z6 blocks against one pinned Mapterhorn
+  ETag and writes each tile to `terrain/ridge/<build>/10/<x>/<y>.ridge`, build
+  id `ridge-v2-<pin8>-<YYYYMMDDTHHMMZ>`. `manifest.bin` (built and stored z10
   bitmaps) is written once, last, after every block is accounted for. Tile
   uploads refuse a build that already has a manifest.
-- [ridge.ts](../../apps/api/src/ridge.ts) serves the manifest and tiles as plain
-  R2 GETs, cached as immutable for a day; the build id in the path is the
-  cache key.
-- The [preview](../../apps/preview/src/features/ridge/ridge-release.ts) pins
-  the z10 build and adds a z11 detail build on the production API.
+- The API serves the manifest and tiles as plain R2 GETs, cached as immutable
+  for a day; the build id in the path is the cache key.
+- The app pins the z10 build and adds a z11 detail build on the production API.
 
 ## Close-up response
 

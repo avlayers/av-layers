@@ -7,12 +7,11 @@ needs an online refinement pass.
 
 ## Production reads · 21 December 2026 UTC
 
-[Base](../../apps/preview/src/features/ridge/ridge-release.ts)
-`ridge-v2-fa356a37-20261219T0000Z` includes a 13,274 B manifest.
-Detail `ridge-v3-fa356a37-20261220T164631Z` adds a 28,693 B manifest.
-Each row starts cold. Requests include manifests. Bytes are measured HTTP
-response bodies including the compressed payload. Storing them unchanged
-takes the same bytes before cache metadata and filesystem overhead.
+Base `ridge-v2-fa356a37-20261219T0000Z` includes a 13,274 B manifest. Detail
+`ridge-v3-fa356a37-20261220T164631Z` adds a 28,693 B manifest. Each row starts
+cold. Requests include manifests. Bytes are measured HTTP response bodies
+including the compressed payload. Storing them unchanged takes the same bytes
+before cache metadata and filesystem overhead.
 
 | Area | Option | Requests | Wire B | Stored body B | Flat / unbuilt / failed |
 | --- | --- | ---: | ---: | ---: | --- |
@@ -21,11 +20,10 @@ takes the same bytes before cache metadata and filesystem overhead.
 | Queenstown | z10 | 37 | 8,308,651 | 8,308,651 | 0 / 0 / 0 |
 | Queenstown | z10 + z11 | 63 | 11,962,710 | 11,962,710 | 0 / 0 / 0 |
 
-With z10 held, detail adds 37 requests and 6,221,501 B in the Alps or 26
-and 3,654,059 B in Queenstown. Both complete packs share two manifests,
-giving 135 unique GETs and 27,069,660 B together. Reuse by immutable build
-and path would cost zero requests and zero additional bytes on a full hit.
-The [current pack](../../apps/preview/src/features/packs/pack-assets.ts)
+With z10 held, detail adds 37 requests and 6,221,501 B in the Alps or 26 and
+3,654,059 B in Queenstown. Both complete packs share two manifests, giving 135
+unique GETs and 27,069,660 B together. Reuse by immutable build and path would
+cost zero requests and zero additional bytes on a full hit. The current pack
 holds Mapterhorn DEMs separately. Those keys save zero Ridge bytes.
 
 ### Footprint
@@ -36,13 +34,11 @@ West, south, east, north in degrees:
 - Alps `6.662399198, 45.680506648, 7.437600802, 46.219493352`
 - Queenstown `168.278679135, −45.299493352, 169.041320865, −44.760506648`
 
-For every intersecting map tile at z9, z10 and z11, union
-[responseTiles](../../apps/preview/src/features/ridge/ridge-tile.ts) with
-`u = v = Float32Array.of(-8, 8)` m/s. This includes all four 8 km margins.
-The four z9 tiles in each box alone reach 36 parents. Only the visible z11
-children need detail. The [worker](../../apps/preview/src/features/ridge/ridge.worker.ts)
-uses parents for lee. The packs span many views. A single refinement still
-fits at most 16 children and 64 decoded tiles overall.
+For every intersecting map tile at z9, z10 and z11, union `responseTiles` with
+`u = v = Float32Array.of(-8, 8)` m/s. This includes all four 8 km margins. The
+four z9 tiles in each box alone reach 36 parents. Only the visible z11 children
+need detail. The worker uses parents for lee. The packs span many views. A
+single refinement still fits at most 16 children and 64 decoded tiles overall.
 
 West-edge midpoint check at z10, `v = 0`. All returned parents were stored.
 
@@ -53,21 +49,19 @@ West-edge midpoint check at z10, `v = 0`. All returned parents were stored.
 
 ### Weather still needed
 
-[Ridge](../../apps/preview/src/features/ridge/ridge-field.ts) samples a 17 × 17
-lattice including the far edges of each whole map tile. For each saved map
-hour, [packTiles](../../packages/client/src/client-pack-plan.ts) includes
-surface and 100 m AGL wind overviews, fine cells and available field levels
-for 10 m gust and the stability bits in `surface-lcl-msl`. A point forecast
-alone supplies no lattice.
+Ridge samples a 17 × 17 lattice including the far edges of each whole map tile.
+For each saved map hour, `packTiles` includes surface and 100 m AGL wind
+overviews, fine cells and available field levels for 10 m gust and the stability
+bits in `surface-lcl-msl`. A point forecast alone supplies no lattice.
 
-For a geometry check, compare [tilesForBounds](../../packages/client/src/client-wind-sampling.ts)
-on the pack and the enclosing z9 tiles, using the configured grids without
-sparse masks. Count 64-cell spans with four cells of padding for stride-2 wind
-and two for stride-1 fields. At the west midpoints the single z9 tile fits.
-Across all four tiles ICON-EU lacks one of two chunks per wind height and
-one of two per field. WRF-NZ covers all four per height but lacks two of
-four per field. These are potential gaps before checking a run's masks,
-actual field levels and valid cells. The byte table excludes extra weather.
+For a geometry check, compare `tilesForBounds` on the pack and the enclosing z9
+tiles, using the configured grids without sparse masks. Count 64-cell spans with
+four cells of padding for stride-2 wind and two for stride-1 fields. At the west
+midpoints the single z9 tile fits. Across all four tiles ICON-EU lacks one of
+two chunks per wind height and one of two per field. WRF-NZ covers all four per
+height but lacks two of four per field. These are potential gaps before checking
+a run's masks, actual field levels and valid cells. The byte table excludes
+extra weather.
 
 A standalone pin defaults to z11 and can request native wind. A plain area
 packs none. For a saved launch at each centre, the ±0.06° detail box

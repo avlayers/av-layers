@@ -11,8 +11,7 @@ Lenschow thermal columns, sounding wind rungs, upslope ridge-lift arrows,
 OpenAIP airspace curtains, and a terrain-avoiding glide ring over the shared
 Clock.
 
-MapLibre GL JS renders the 2D map and its optional terrain pitch
-([terrain-view.ts](../../apps/preview/src/features/map/terrain-view.ts)), while
+MapLibre GL JS renders the 2D map and its optional terrain pitch, while
 `@deck.gl` / `@luma.gl` renders the 2D wind particle deck. Embedding a 3D
 `RG8` volumetric cloud raymarcher, local circular basin clipping, and custom
 subcloud orbit framing inside a MapLibre `CustomLayerInterface` couples shaders
@@ -22,33 +21,18 @@ the preview lazy feature budget.
 
 ## Decision
 
-Render the 30 km 3D basin in a focused lazy WebGL2 feature split across
-[snowglobe-shaders.ts](../../apps/preview/src/features/snowglobe/snowglobe-shaders.ts),
-[snowglobe-scene.ts](../../apps/preview/src/features/snowglobe/snowglobe-scene.ts),
-[snowglobe-gl.ts](../../apps/preview/src/features/snowglobe/snowglobe-gl.ts),
-and [snowglobe-pins.tsx](../../apps/preview/src/features/snowglobe/snowglobe-pins.tsx),
-loaded on demand as a single lazy chunk behind
-[snowglobe-view.tsx](../../apps/preview/src/features/snowglobe/snowglobe-view.tsx):
+Render the 30 km 3D basin in a focused WebGL2
+[feature](../../apps/preview/src/features/snowglobe/README.md), loaded on demand
+as a single lazy chunk:
 
 - **Lazy Gate 0–1 boundary:** the WebGL2 renderer, shaders, scene geometry
   builder, tile loaders, single-frame forecast loader, and stylesheet load only
   when the pilot opens `3D view` or visits a `&3d=1` link, keeping `Entry JS`,
   `First-forecast JS`, and `Service worker` within existing caps.
 - **Single-owner domain math & catalogs:** thermal profiles come from
-  `@av/soaring` and `@av/contracts/units`, glide reach and paths from
-  [glide-model.ts](../../apps/preview/src/features/glide/glide-model.ts), ridge
-  thresholds from
-  [ridge-rules.ts](../../apps/preview/src/features/ridge/ridge-rules.ts), launch
-  wind fit and hazard verdicts from
-  [launch-fit.ts](../../apps/preview/src/features/sites/launch-fit.ts) and
-  [site-hazards.ts](../../apps/preview/src/features/sites/site-hazards.ts),
-  launch POIs from
-  [site-catalog.ts](../../apps/preview/src/features/sites/site-catalog.ts),
-  Mercator helpers from
-  [mercator.ts](../../apps/preview/src/features/map/mercator.ts), route
-  kinematics from
-  [model.ts](../../packages/client/src/route/model.ts), and airspace limits from
-  [airspace-query.ts](../../apps/preview/src/features/airspace/airspace-query.ts).
+  `@av/soaring` and `@av/contracts/units`, route kinematics from `@av/client`.
+  Glide reach, ridge thresholds, launch fit, hazards, launches, Mercator helpers
+  and airspace limits come from the features of the 2D map that own them.
 - **On-demand single-frame loading & bounded WebGL2 lifecycle:** each selected
   Clock hour loads on demand (`100 ms` scrub debounce, `<= 16` cached
   `64 × 64 × 48` `RG8` frames + `64 × 64` lift/climb/LCL grids within `<= 8 MiB`), while mobile and cellular

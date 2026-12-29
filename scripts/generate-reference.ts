@@ -13,6 +13,16 @@ import { openApiDocument } from '../apps/api/src/openapi.js';
 const repository = fileURLToPath(new URL('../', import.meta.url));
 const regenerate = 'pnpm docs:generate';
 const code = (value: unknown) => `\`${typeof value === 'string' ? value : JSON.stringify(value)}\``;
+/** `1–72, 75–168 every 3` for the hours of a run. */
+function hourRanges(hours: readonly number[]): string {
+  const runs: string[] = [];
+  for (let start = 0, end = 0; start < hours.length; start = end + 1) {
+    const step = hours[start + 1]! - hours[start]!;
+    for (end = start; hours[end + 1]! - hours[end]! === step;) end++;
+    runs.push(end === start ? `${hours[start]}` : `${hours[start]}–${hours[end]}${step === 1 ? '' : ` every ${step}`}`);
+  }
+  return runs.join(', ');
+}
 const entries = (value: object) => Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
 function stable(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(stable);
@@ -24,19 +34,16 @@ export async function referenceArtifacts(): Promise<Record<string, string>> {
   const api = stable(openApiDocument()) as ReturnType<typeof openApiDocument>;
   const lines = [
     '# Generated reference', '',
-    'Generated from the source files linked below. After editing them, run:', '',
-    '```sh', regenerate, '```', '',
-    '`pnpm docs:check` checks generated files and local Markdown file targets.', '',
+    `Written from the code by \`${regenerate}\`. \`pnpm docs:check\` fails when it is out of date.`, '',
     '## Batch CLI', '',
-    'Invoke `pnpm exec node --import tsx apps/batch/src/cli.ts COMMAND` with the options below. See [development](development.md) for local usage and [operations](operations.md) for GitHub workflows.', '',
-    'Source: [command definitions](../apps/batch/src/commands.ts), consumed by [CLI](../apps/batch/src/cli.ts).', ''
+    'Invoke `pnpm exec node --import tsx apps/batch/src/cli.ts COMMAND` with the options below. See [development](development.md) for local usage and [operations](operations.md) for GitHub workflows.', ''
   ];
   for (const [command, options] of cliUsage()) lines.push(`- ${code(command)}: ${options.map(code).join(', ')}.`);
-  lines.push('', '## Terrain CLI', '', 'Run `pnpm terrain COMMAND`. `--out` is required. See the [terrain guide](../apps/batch/src/terrain/README.md).', '', 'Source: [terrain commands](../apps/batch/src/terrain/cli.ts).', '');
+  lines.push('', '## Terrain CLI', '', 'Run `pnpm terrain COMMAND`. `--out` is required. See the [terrain guide](../apps/batch/src/terrain/README.md).', '');
   for (const [command, options] of Object.entries(TERRAIN_COMMANDS)) lines.push(`- ${code(command)}: ${options.map(option => code(`--${option} <string>`)).join(', ')}.`);
-  lines.push('', 'Terrain reader limits ([source](../apps/batch/src/terrain/reader.ts)):', '');
+  lines.push('', 'Limits of the terrain reader:', '');
   for (const [name, value] of entries(TERRAIN_READ_LIMITS)) lines.push(`- ${code(name)}: ${code(value)}.`);
-  lines.push('', '## Configured models', '', 'Source: [model settings](../packages/contracts/config/models.json). See [deployments](operations.md#deployments) for live applications and runs.', '',
+  lines.push('', '## Configured models', '', 'From the [model configuration](../packages/contracts/config/models.json).', '',
     `Forecast trigger budget: ${FORECAST_PARALLELISM.jobs} shard jobs; default workers ${FORECAST_PARALLELISM.workers}.`, '');
   for (const model of [...MODEL_IDS].sort()) {
     const product = getProduct(model);
@@ -53,13 +60,12 @@ export async function referenceArtifacts(): Promise<Record<string, string>> {
       `- Coverage: ${code(product.coverageId)}. ${product.coverageDescription}`,
       `- Native tile zoom: 0–${product.maxNativeZoom}.`,
       `- Execution: ${product.execution.shards} target shards; at most ${product.execution.parallelism} simultaneous shard jobs; worker ceiling ${product.execution.workers}; ${product.expectedRunsPerDay} expected runs per day.`,
-      `- Candidate forecast lead hours: ${code(product.frameHours)}; interval: ${product.intervalHours} h; frame policy: ${code(product.capabilities.daylightFrames)}.`,
+      `- Candidate forecast lead hours: ${hourRanges(product.frameHours)}; interval: ${product.intervalHours} h; frame policy: ${code(product.capabilities.daylightFrames)}.`,
       ...(product.mapEndHour === undefined ? [] : [`- Map prefix ends at forecast hour ${product.mapEndHour}; native samples and profiles retain the full selected axis.`]),
       ...(product.tailFramesPerShard === undefined ? [] : [`- Frames after the map prefix (${product.frameHours.length - contracts.mapFrameCount(product)} of ${product.frameHours.length}) build ${product.tailFramesPerShard} per shard.`]),
       ...(product.intervalChange === undefined ? [] : [`- Source interval changes at hour ${product.intervalChange.fromHour} to ${product.intervalChange.hours} hours.`]),
       `- Vertical coordinate: ${code(product.capabilities.verticalCoordinate)}; maximum levels: ${product.capabilities.maxVerticalLevels}.`,
       `- Calculation methods: ${methods.map(method => code(method.id)).join(', ')}.`,
-      `- Required calculation inputs: ${[...new Set(methods.flatMap(method => method.requiredInputs))].map(code).join(', ')}.`,
       `- Layers: ${product.layers.map(code).join(', ')}.`,
       ...product.layers.flatMap(layer => {
         const definition = contracts.weatherFieldDefinition(product.modelId, layer);
@@ -68,7 +74,7 @@ export async function referenceArtifacts(): Promise<Record<string, string>> {
       `- Publication timing: cycle age at most ${product.freshness.maxCycleAgeHours} hours; remaining horizon at least ${product.freshness.minHorizonHours} hours.`,
       `- Monitoring: environments ${product.monitoring.environments.length ? product.monitoring.environments.map(code).join(', ') : 'none'}; cycle age at most ${product.monitoring.maxCycleAgeHours} hours; remaining horizon at least ${product.monitoring.minHorizonHours} hours.`, '');
   }
-  lines.push('## Scalar quantities and units', '', 'These [base layers](../packages/contracts/src/layers.ts) describe native quantities. [Whole-domain manifests](../packages/contracts/src/descriptors.ts) use the terrain-column method for both lift layers and measure AGL above the prepared terrain. See [the data guide](data.md).', '');
+  lines.push('## Scalar quantities and units', '', 'The native quantities. A published build takes both lift layers from the terrain-column method and measures AGL above the prepared terrain. The [data guide](data.md) says how to read them.', '');
   for (const [id, layer] of entries(contracts.LAYERS)) {
     lines.push(`### ${layer.label} (${id})`, '',
       `- Kind: ${code(layer.kind)}; quantity: ${code(layer.quantity)}; units: ${code(layer.units)}.`,
@@ -79,10 +85,10 @@ export async function referenceArtifacts(): Promise<Record<string, string>> {
   }
   lines.push('## Status and support encodings', '',
     `Public sample statuses: ${contracts.PUBLIC_SAMPLE_STATUSES.map(code).join(', ')}.`, '',
-    'Packed status and support bitmasks from [layer definitions](../packages/contracts/src/layers.ts):', '');
+    'Packed status and support bitmasks:', '');
   for (const [name, value] of entries(contracts).filter(([name]) => /^(STATUS_|SUPPORT_)/.test(name))) lines.push(`- ${code(name)}: ${code(value)}.`);
   lines.push('', '## Methods and normalized inputs', '',
-    'Source: [method definitions](../packages/contracts/src/methods.ts). See [science](science.md) and [extensions](extensions.md).', '');
+    '[Science](science.md) explains the methods.', '');
   for (const [id, method] of entries(contracts.METHODS)) {
     lines.push(`### ${id}`, '',
       `- Outputs: ${method.outputs.map(code).join(', ')}.`,
@@ -99,13 +105,12 @@ export async function referenceArtifacts(): Promise<Record<string, string>> {
     lines.push(`- ${code(id)}: ${code(input.quantity)}; units ${code(input.units)}; dimensions ${code(input.dimensions)}; vertical reference ${code(input.verticalReference)}; time support ${code(input.timeSupport)}; missingness ${code(input.missingness)}.`);
   }
   lines.push('', '## Resource limits', '',
-    'Configured limits from [capacity.ts](../apps/batch/src/capacity.ts) and [serving budgets](serving-budgets.md).', '',
-    'Complete-build limits:', '');
+    'Limits of a complete build. The API has its [serving budgets](serving-budgets.md).', '');
   for (const [name, value] of entries(BUILD_BUDGETS)) lines.push(`- ${code(name)}: ${code(value)}.`);
   lines.push('', 'Shared limits and storage constants:', '');
   for (const [name, value] of entries(contracts).filter(([name, value]) => typeof value === 'number' && /^(MAX_|DEFAULT_|CELL_BYTES$|SAMPLE_BLOCK_SIZE$|RETENTION_DAYS$)/.test(name))) lines.push(`- ${code(name)}: ${code(value)}.`);
   lines.push('', '## API reference', '',
-    'The checked-in [OpenAPI document](reference/openapi.json) is generated from the [route table](../apps/api/src/routes.ts); the Worker serves it at `/openapi.json` and interactively at `/docs`.', '');
+    'The API serves its [OpenAPI document](reference/openapi.json) at `/openapi.json`, and an interactive one at `/docs`.', '');
   for (const [path, operations] of entries(api.paths)) for (const method of Object.keys(operations).sort()) {
     if (['get', 'head', 'post', 'put', 'patch', 'delete', 'options'].includes(method)) lines.push(`- ${code(`${method.toUpperCase()} ${path}`)}.`);
   }

@@ -6,11 +6,11 @@ would have removed both donors ([#1421](https://github.com/avlayers/av-layers/is
 
 ## Daylight sample
 
-NOAA GFS 20 December 2026 12 UTC. Fluxes are **sensible / latent** in W/m².
-The [configured probes](../../packages/contracts/config/models.json) and Denver
-control (39.71, −104.91) snap to the nearest 0.025° cell. Heights are
-[Copernicus GLO-90](../../THIRD_PARTY_NOTICES.txt) sample centres in metres.
-Target class comes from site location. Karioitahi is the only water target.
+NOAA GFS 20 December 2026 12 UTC. Fluxes are **sensible / latent** in W/m². The
+configured probes and Denver control (39.71, −104.91) snap to the nearest 0.025°
+cell. Heights are [Copernicus GLO-90](../../THIRD_PARTY_NOTICES.txt) sample
+centres in metres. Target class comes from site location. Karioitahi is the only
+water target.
 
 | Site | Cell lat, lon | Height | Hour ending UTC | Water weight | Current | Same surface | Change |
 | --- | --- | ---: | --- | ---: | ---: | ---: | ---: |
@@ -19,11 +19,10 @@ Target class comes from site location. Karioitahi is the only water target.
 | Karioitahi | −37.300, 174.650 | 0 | 21 Dec 01 | 41% | 251.5 / 248.1 | 50.3 / 219.4 | −201.2 / −28.6 |
 | Denver | 39.700, −104.900 | 1662.215 | 20 Dec 21 | 0% | −4.6 / 13.5 | −4.6 / 13.5 | 0 / 0 |
 
-The [terrain column](../../packages/forecast/src/terrain-column.ts) uses ground
-weights. For these heights, multiply bilinear weight by
-`min(1, 1 − (HGT − height)/1000)` and normalize. For the diagnostic, renormalize
-over donors matching the target. All sampled fields were present. The replay
-assumes valid atmospheric profiles and stops at the flux inputs.
+The terrain column uses ground weights. For these heights, multiply bilinear
+weight by `min(1, 1 − (HGT − height)/1000)` and normalize. For the diagnostic,
+renormalize over donors matching the target. All sampled fields were present.
+The replay assumes valid atmospheric profiles and stops at the flux inputs.
 
 **Next step for [#336](https://github.com/avlayers/av-layers/issues/336)**.
 Compare both inputs against paired coastal land and buoy observations over

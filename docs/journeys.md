@@ -1,13 +1,11 @@
 # Journeys
 
-How a pilot gets from a question to its answer in v2 ([apps/web](../apps/web/README.md)),
-by the gates of [pilots.md](pilots.md). The part between the markers is written
-by [journeys.test.ts](../apps/web/test/journeys.test.ts), which makes every tap on
-a phone with the sample week. It fails if an answer is not on the screen, if
-there is no way back, or if this file is out of date. The sample fills the
-[gaps](../packages/feed/src/gaps.ts) of the live app: live v2 cannot save offline
-areas yet, and its map layers end with the model's map hours. After an intended
-change:
+How a pilot gets from a question to its answer in [v2](../apps/web/README.md), by the
+[decision gates](pilots.md). A test makes every tap below on a phone with the sample
+week, and writes them here. It fails if an answer is not on the screen, if there is no
+way back, or if this page is out of date. The sample fills the
+[gaps](../packages/feed/README.md) of the live app, which cannot save offline areas yet
+and ends its map layers with the model's map hours. After an intended change:
 
 ```sh
 pnpm vitest run --project web-app journeys -u
@@ -21,7 +19,7 @@ pnpm vitest run --project web-app journeys -u
   narrow phone without the arrow, drag the pane up.
 - Each question below has one view, and a screen has one button for each action.
   The test fails for a pane or a page that no question needs, so a new one starts
-  with its question in [journeys.ts](../apps/web/test/journeys.ts).
+  with its question.
 - One map, one time bar, one pane. The pane is over the lower part of the map,
   and on its right side on a wide screen or in landscape.
 - A wide screen starts with the map and the time bar. The list of launches opens
