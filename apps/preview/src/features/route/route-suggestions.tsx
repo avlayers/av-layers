@@ -1,5 +1,6 @@
 /** Route's lazy wing picker, task choices and conversion to a ground schedule. */
-import { baseUnitSystem, type DisplayUnits } from '@av/client';
+import { baseUnitSystem, localMs, zoneDateKey, type DisplayUnits, type PinnedBuild } from '@av/client';
+import type { Turnpoint } from '@av/client/route/model';
 import { unpackSuggestedRoute } from '@av/client/route/suggestion';
 import { DEFAULT_XC_POLAR, XC_ROUTE_MODES, type XcPolarId, type XcRouteMode } from '@av/contracts/layers';
 import { resolveXcEstimateTime, type RouteEstimateResponse, type XcWindowMode } from '@av/contracts/xc-route';
@@ -80,4 +81,23 @@ function XcSuggestBar({ estimate, suggesting, activeMode, units, timeZone, warni
   );
 }
 
-export const routeSuggestions = { fetchRouteEstimate, formatUnflyable, resolveXcEstimateTime, routeEstimateQuery, unpackSuggestedRoute, XcSuggestBar, XcWingRow };
+function buildSuggestQuery(
+  pinned: PinnedBuild,
+  { lat, lon, launchAltM: ground }: Turnpoint,
+  ms: number | null,
+  mode: XcWindowMode,
+  rZone: { readonly timeZone: string; readonly fallback: boolean },
+  frames: Parameters<typeof resolveXcEstimateTime>[1],
+  polar: XcPolarId,
+  controlled: RouteEstimateResponse['controlled']
+) {
+  const dk = ms !== null && mode === 'day' && (!rZone.fallback || Math.abs(lon) <= 22.5) ? zoneDateKey(ms, rZone.timeZone) : '';
+  const qMs = ms === null ? null : dk ? localMs(dk, 720, rZone.timeZone) : ms;
+  const time = qMs === null ? undefined : resolveXcEstimateTime(qMs, frames, lat, lon, mode, Date.now());
+  const params = { lat, lon, ground, polar, time, controlled };
+  let key: string | null = null;
+  try { key = `${pinned.manifest.buildId}|${routeEstimateQuery(params)}`; } catch {}
+  return { pinned, key, timeZone: rZone.timeZone, params };
+}
+
+export const routeSuggestions = { buildSuggestQuery, fetchRouteEstimate, formatUnflyable, resolveXcEstimateTime, routeEstimateQuery, unpackSuggestedRoute, XcSuggestBar, XcWingRow };

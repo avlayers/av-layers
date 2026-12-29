@@ -1,6 +1,6 @@
 import { batch, computed, effect, signal } from '@preact/signals';
 import { render } from 'preact';
-import { frameStepMs, hasNativeProfiles, localMs, zoneDateKey, type DisplayUnits, type PinnedBuild, type RouteSampleValues } from '@av/client';
+import { frameStepMs, hasNativeProfiles, type DisplayUnits, type PinnedBuild, type RouteSampleValues } from '@av/client';
 import { DEFAULT_XC_POLAR, type XcPolarId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import type { RouteEstimateResponse, SuggestedXcRoute, XcRouteMode, XcWindowMode } from '@av/contracts/xc-route';
@@ -107,6 +107,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const reseedOrigin = signal<Turnpoint | null>(null);
   let pendingAutoApply = false;
   const cancelReseed = () => { pendingAutoApply = false; reseedOrigin.value = null; };
+  const dropReseed = () => batch(() => { cancelReseed(); settled.value = null; suggesting.value = false; });
   const mode = signal<RouteMode>('xc');
   /** What the last read lost, and a count the pilot (or the network coming back) bumps to read again. */
   const failed = signal<'forecast' | 'terrain' | null>(null), offlineRouteDays = signal<number | null>(null), retries = signal(0);
@@ -130,15 +131,11 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const zoneLoaded = signal(0);
   let disposed = false;
   void host.zoneReady?.then(() => { if (!disposed) zoneLoaded.value++; });
-  const routeZone = computed(() => {
+  const zoneFor = (tp: Turnpoint | undefined) => {
     void zoneLoaded.value;
-    const first = points.value[0];
-    if (first && host.zoneAt) {
-      const resolved = host.zoneAt(first.lat, first.lon);
-      if (resolved) return resolved;
-    }
-    return { timeZone: view.forecast.value.timeZone, fallback: view.forecast.value.timeZoneFallback ?? false };
-  });
+    return (tp && host.zoneAt?.(tp.lat, tp.lon)) ?? { timeZone: view.forecast.value.timeZone, fallback: view.forecast.value.timeZoneFallback ?? false };
+  };
+  const routeZone = computed(() => zoneFor(points.value[0]));
   const timeZone = computed(() => routeZone.value.timeZone);
   const unitSystem = computed<DisplayUnits>(() => view.intent.value.units);
   const xcPolar = computed(() => view.intent.value.xcPolar ?? DEFAULT_XC_POLAR);
@@ -306,34 +303,20 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   };
   const suggestions = signal<typeof import('./route-suggestions').routeSuggestions | null>(null);
   const loadSuggestions = async () => suggestions.peek() ?? (suggestions.value = (await import('./route-suggestions')).routeSuggestions);
+  const canSuggest = () => { const b = build.value; return online.value && !!b && !b.fromDevice && !offlineFixture; };
   const suggestOrigin = computed(() => {
-    const pinned = build.value, reseed = reseedOrigin.value;
-    return ready.value && suggestEnabled.value && online.value && pinned && !pinned.fromDevice && !offlineFixture
-      ? (reseed ? originCoordKey(reseed) : origin.value)
-      : '';
+    const reseed = reseedOrigin.value;
+    return ready.value && suggestEnabled.value && canSuggest() ? (reseed ? originCoordKey(reseed) : origin.value) : '';
   });
   const query = computed(() => {
     const pinned = build.value, xc = suggestions.value;
     if (!suggestOrigin.value || !pinned || !xc) return null;
     const reseed = reseedOrigin.value, tp = reseed ?? points.peek()[0];
     if (!tp) return null;
-    const { lat, lon, launchAltM: ground } = tp, ms = reseed ? (msOf(frame.value) ?? departureMs.value) : (departureMs.value ?? msOf(frame.value)), mode = xcStart.value;
-    let rZone = routeZone.value;
-    if (reseed) {
-      void zoneLoaded.value;
-      rZone = host.zoneAt?.(reseed.lat, reseed.lon) ?? { timeZone: view.forecast.value.timeZone, fallback: view.forecast.value.timeZoneFallback ?? false };
-    }
-    const dk = ms !== null && mode === 'day' && (!rZone.fallback || Math.abs(lon) <= 22.5) ? zoneDateKey(ms, rZone.timeZone) : '';
-    const qMs = ms === null ? null : dk ? localMs(dk, 720, rZone.timeZone) : ms;
-    const time = qMs === null ? undefined : xc.resolveXcEstimateTime(qMs, runFrames.value, lat, lon, mode, Date.now());
-    return { pinned, timeZone: rZone.timeZone, params: { lat, lon, ground, polar: xcPolar.value, time, controlled: controlled.value } };
+    const ms = reseed ? (msOf(frame.value) ?? departureMs.value) : (departureMs.value ?? msOf(frame.value));
+    return xc.buildSuggestQuery(pinned, tp, ms, xcStart.value, reseed ? zoneFor(reseed) : routeZone.value, runFrames.value, xcPolar.value, controlled.value);
   });
-  const queryKey = computed(() => {
-    const q = query.value, xc = suggestions.value;
-    if (!q || !xc) return null;
-    try { return `${q.pinned.manifest.buildId}|${xc.routeEstimateQuery(q.params)}`; }
-    catch { return null; }
-  });
+  const queryKey = computed(() => query.value?.key ?? null);
   // Picking one alternative changes the departure. The others still belong to the original search.
   const estimate = computed(() => {
     const key = queryKey.value, saved = settled.value, chosen = pick.value;
@@ -343,13 +326,10 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const startOrigin = reseedOrigin.peek() ?? points.peek()[0], xc = suggestions.peek();
     const saved = settled.peek();
     if (!startOrigin || !xc || !saved) return;
-    if (Date.parse(build.peek()!.manifest.expiresAt) <= Date.now()) {
-      batch(() => { reseedOrigin.value = null; settled.value = null; });
-      return;
-    }
+    if (Date.parse(build.peek()!.manifest.expiresAt) <= Date.now()) { dropReseed(); return; }
     const { points: nextPts, taskSpeed, legSpeeds, dwellS, startMs: nextMs } = xc.unpackSuggestedRoute(route, startOrigin);
     if ((cumulativeM(nextPts).at(-1) ?? 0) > MAX_ROUTE_M) {
-      if (reseedOrigin.peek() !== null) batch(() => { reseedOrigin.value = null; settled.value = null; });
+      if (reseedOrigin.peek()) dropReseed();
       host.hint('Routes stop at 500 km');
       return;
     }
@@ -539,9 +519,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     suggestNow() {
       pendingAutoApply = true;
       batch(() => {
-        reseedOrigin.value = !inView(host.map, points.peek()) && online.peek() && build.peek() && !build.peek()!.fromDevice && !offlineFixture
-          ? (host.fresh()[0] ?? null)
-          : null;
+        reseedOrigin.value = !inView(host.map, points.peek()) && canSuggest() ? (host.fresh()[0] ?? null) : null;
         suggestEnabled.value = true;
         suggestTrigger.value++;
       });
@@ -869,37 +847,28 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       ...q.params, priority: explicit ? 'foreground' : 'background', signal: ctrl.signal
     }).then(result => {
       if (ctrl.signal.aborted) return;
-      if (!pendingAutoApply && reseedOrigin.peek() !== null) {
-        batch(() => { reseedOrigin.value = null; suggesting.value = false; });
-        mark('options');
-        return;
-      }
+      const reseeding = reseedOrigin.peek() !== null;
+      if (!pendingAutoApply && reseeding) { cancelReseed(); suggesting.value = false; mark('options'); return; }
       estimateCache.delete(reqKey); estimateCache.set(reqKey, result);
       if (estimateCache.size > 12) estimateCache.delete(estimateCache.keys().next().value!);
       const best = result.routes[0];
-      if (!best && reseedOrigin.peek() !== null) {
-        pendingAutoApply = false;
-        batch(() => { pick.value = null; settled.value = null; suggesting.value = false; reseedOrigin.value = null; });
-        mark('options');
-        if (explicit) host.hint(xc.formatUnflyable(result.summary, unitSystem.peek(), q.timeZone).text);
-        return;
-      }
-      suggesting.value = false;
-      pick.value = null;
-      settled.value = { key: reqKey, result };
+      batch(() => {
+        suggesting.value = false;
+        pick.value = null;
+        if (!best && reseeding) { cancelReseed(); settled.value = null; }
+        else settled.value = { key: reqKey, result };
+      });
       mark('options');
       if (best && pendingAutoApply) {
         pendingAutoApply = false;
         if (!result.controlled) applySuggested(best);
+      } else if (!best) {
+        pendingAutoApply = false;
+        if (explicit) host.hint(xc.formatUnflyable(result.summary, unitSystem.peek(), q.timeZone).text);
       }
-      if (!best && explicit) host.hint(xc.formatUnflyable(result.summary, unitSystem.peek(), q.timeZone).text);
     }, () => {
       if (ctrl.signal.aborted) return;
-      batch(() => {
-        if (reseedOrigin.peek() !== null) cancelReseed();
-        settled.value = null;
-        suggesting.value = false;
-      });
+      dropReseed();
       mark('failed');
       if (explicit || q.params.controlled) host.hint(SUGGEST_FAIL);
     });
