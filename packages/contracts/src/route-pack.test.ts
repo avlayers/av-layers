@@ -172,6 +172,13 @@ describe('routePackLayout and routePackMatches', () => {
     }
     expect(routePackMatches(valid, manifest, null as unknown as [number, number], 1)).toBe(false);
     expect(routePackMatches(valid, manifest, { 0: 1, 1: 1, length: 2 } as unknown as [number, number], 1)).toBe(false);
-    expect(routePackMatches(valid, manifest, new Array<number>(2) as unknown as [number, number], 1)).toBe(false);
+    const sparseBlock = new Array<number>(2) as unknown as [number, number];
+    const halfSparseBlock = new Array<number>(2);
+    halfSparseBlock[0] = 0;
+    expect(routePackMatches(valid, manifest, sparseBlock, 1)).toBe(false);
+    expect(routePackMatches({ ...valid, block: sparseBlock }, manifest, sparseBlock, 1)).toBe(false);
+    expect(routePackMatches({ ...valid, block: halfSparseBlock as unknown as [number, number] }, manifest, halfSparseBlock as unknown as [number, number], 1)).toBe(false);
+    expect(routePackMatches({ ...valid, block: sparseBlock }, null as unknown as Parameters<typeof routePackLayout>[0], sparseBlock, 1)).toBe(false);
+    expect(routePackMatches({ ...valid, block: halfSparseBlock as unknown as [number, number] }, null as unknown as Parameters<typeof routePackLayout>[0], halfSparseBlock as unknown as [number, number], 1)).toBe(false);
   });
 });

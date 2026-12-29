@@ -1,5 +1,5 @@
 export * from './client-types.ts';
-export { ApiClient, ApiError, assertNotExpired, ExpiredBuildError, ForecastClient, InvalidApiResponseError, isGoneRun, type ApiClientMetric } from './client-api.ts';
+export { ApiClient, ApiError, assertNotExpired, ExpiredBuildError, ForecastClient, InvalidApiResponseError, isGoneRun, readProblem, type ApiClientMetric } from './client-api.ts';
 export { readBoundedBody } from './client-body.ts';
 export { failureKind } from './client-failure.ts';
 export * from './client-auto.ts';
