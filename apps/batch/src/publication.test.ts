@@ -2,7 +2,7 @@ import { INDEXED_PRODUCT } from '~tests/model-fixtures.js';
 import { mkdir, readFile, rm, truncate, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { MAX_PROVENANCE_BYTES, RETENTION_DAYS, TERRAIN_CLEARANCE_METHOD, canonicalGridJson, createWholeDomainDescriptors, createRecipeIdentity, encodeBoundedJson, terrainColumnMethodForProduct, type ManifestV5, type ModelPointer } from '@av/contracts';
+import { MAX_PROVENANCE_BYTES, RETENTION_DAYS, TERRAIN_CLEARANCE_METHOD, canonicalGridJson, createWholeDomainDescriptors, createRecipeIdentity, terrainColumnMethodForProduct, type ManifestV5, type ModelPointer } from '@av/contracts';
 import { WIND_FINE_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, windLayout } from '@av/contracts/wind-data';
 import { getProduct } from '@av/contracts/models';
 import { PREPARED_TERRAIN_CELL_BYTES, PREPARED_TERRAIN_METHOD } from './terrain/sparse.js';
@@ -1128,10 +1128,10 @@ it('rejects independent digest and byte-length mapData conflicts on publish and 
 
   const cells = fineCoverage.mask.coverage.offsets[fineCoverage.mask.coverage.blockIds.length]!;
   const dataId = '1'.repeat(64), gridHash = sha256(Buffer.from(canonicalGridJson(grid)));
-  const terrainPrefix = `terrain/prepared/${sha256(encodeBoundedJson({ dataId, gridHash, method: PREPARED_TERRAIN_METHOD, coverageHash: fineCoverage.hash, layoutVersion: 1, oceanCoverage: 'verified', sourceIntegrity: 'sha256-before-sampling-v1' }))}`;
+  const terrainPrefix = `terrain/prepared/${sha256(Buffer.from(JSON.stringify({ dataId, gridHash, method: PREPARED_TERRAIN_METHOD, coverageHash: fineCoverage.hash, layoutVersion: 1, oceanCoverage: 'verified', sourceIntegrity: 'sha256-before-sampling-v1' })))}`;
   const elevKey = `${terrainPrefix}/elevation-0.f32`, validKey = `${terrainPrefix}/valid-0.u8`, terrainKey = `${terrainPrefix}/manifest.json`;
   const elevBytes = Buffer.alloc(cells * 4), validBytes = Buffer.alloc(cells, 1);
-  const terrainDescriptor = encodeBoundedJson({
+  const terrainDescriptor = Buffer.from(JSON.stringify({
     version: 2, dataId, method: PREPARED_TERRAIN_METHOD, grid, gridHash, coverageHash: fineCoverage.hash, layoutVersion: 1,
     oceanCoverage: 'verified', sourceIntegrity: 'sha256-before-sampling-v1', cells,
     source: { id: 'copernicus-glo90-2021', release: '2021', units: 'm', verticalDatum: 'EGM2008', surface: 'DSM', horizontalCrs: 'EPSG:4326' },
@@ -1139,7 +1139,7 @@ it('rejects independent digest and byte-length mapData conflicts on publish and 
       elevationM: [{ key: elevKey, bytes: elevBytes.length, sha256: sha256(elevBytes) }],
       valid: [{ key: validKey, bytes: validBytes.length, sha256: sha256(validBytes) }]
     }
-  });
+  }));
   for (const [k, b] of [[elevKey, elevBytes], [validKey, validBytes], [terrainKey, terrainDescriptor]] as const) {
     await mkdir(dirname(localPath(root, k)), { recursive: true });
     await writeFile(localPath(root, k), b);
@@ -1167,16 +1167,16 @@ it('rejects independent digest and byte-length mapData conflicts on publish and 
       const lBinRef = await writeWind(`${dir}/lift-${stride}-0.bin`, lBin), lIdxRef = await writeWind(`${dir}/lift-${stride}-0.idx`, lIdx);
       lift.push({ stride, shards: [{ ...lBinRef, indexSha256: lIdxRef.sha256, count: total }] });
     }
-    const desc = encodeBoundedJson({
+    const desc = Buffer.from(JSON.stringify({
       version: 5, frame: frame.id, levels: 1, tileSize: 16, fineTileSize: WIND_FINE_TILE_SIZE,
       wind: [{ ...wBinRef, indexSha256: wIdxRef.sha256, count: windLay.count }],
       fine: [{ ...fBinRef, indexSha256: fIdxRef.sha256, count: fineLay.count }],
       lift
-    });
+    }));
     const descRef = await writeWind(`${dir}.json`, desc);
     frameRefs.push({ id: frame.id, ...descRef });
   }
-  const mapRoot = encodeBoundedJson({ version: 1, model: 'gfs', buildId: id, frames: frameRefs });
+  const mapRoot = Buffer.from(JSON.stringify({ version: 1, model: 'gfs', buildId: id, frames: frameRefs }));
   const mapDataRef = await writeWind(`${prefix}/map-data.json`, mapRoot);
 
   const fineDesc = createWholeDomainDescriptors({ ...product, grid, layers: INDEXED_PRODUCT.layers });
@@ -1237,6 +1237,6 @@ it('rejects independent digest and byte-length mapData conflicts on publish and 
 
   // Legacy manifest without mapData (retained entry still carries mapData): rollback preserves legacy behavior.
   const legacyManifest = { ...manifest, mapData: undefined };
-  store.objects.set(MANIFEST, { bytes: encodeBoundedJson(legacyManifest), etag: '"legacy"', lastModified: new Date(now) });
+  store.objects.set(MANIFEST, { bytes: Buffer.from(JSON.stringify(legacyManifest)), etag: '"legacy"', lastModified: new Date(now) });
   await expect(rollback(store, 'gfs', id, authority, now)).resolves.toBeUndefined();
 });
