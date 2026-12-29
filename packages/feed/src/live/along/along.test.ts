@@ -1,19 +1,38 @@
 import { expect, it, vi } from 'vitest';
-import type { ApiClient, PinnedBuild, PointFrame } from '@av/client';
+import {
+  routePackReads,
+  routePackValues,
+  routeSampleValues,
+  type ApiClient,
+  type PinnedBuild,
+  type PointFrame
+} from '@av/client';
 import type { Grid } from '@av/contracts/geometry';
-import { STATUS_VALID } from '@av/contracts/layers';
+import { STATUS_VALID, SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import {
   ROUTE_LAYERS,
   ROUTE_NATIVE_LAYERS,
   ROUTE_PACK_SIDE,
   routePackDays,
+  routePackNativeCells,
   type RoutePack
 } from '@av/contracts/route-pack';
 import { latLon, xy, type LatLon, type Pos } from '@av/pilot';
 import { starReasonCode } from '@av/soaring';
 import { until } from '../../../test/until.ts';
 import { buildOf, CYCLE, firstHours, frameOf, HOUR, NO_STORAGE, NOW } from '../../../test/served.ts';
+import {
+  COL_0_DONOR,
+  COL_1439_DONOR,
+  contractWrapSample,
+  fineWrapPack,
+  GFS_WRAP_GRID,
+  MISSING_WRAP_DONOR,
+  nativeWrapPack,
+  wrapBuild,
+  type WrapDonor
+} from '../../../test/wrap.ts';
 import { clockAt } from '../../clock.ts';
 import { blank, lackOf, LOADING, valueOf } from '../../reading.ts';
 import { createDays } from '../days.ts';
@@ -220,4 +239,139 @@ it('returns the same result until new data arrive', async () => {
   const { along } = serve();
   const answer = await settled(along);
   expect(along()).toBe(answer);
+});
+
+const loadWrapRoute = async (
+  build: PinnedBuild,
+  route: readonly Pos[],
+  check: LatLon,
+  loader: ApiClient['routePack']
+) => {
+  const routePack = vi.fn(loader);
+  const packs = createPacks({ routePack }, new RequestCache());
+  const cells = await until(() => {
+    const current = packs(build, route, [NOON], () => null);
+    expect([current.lack, Boolean(current.at(check, NOON))]).toEqual([null, true]);
+    return current;
+  });
+  return { cells, routePack };
+};
+function expectWrapAgreement(
+  build: PinnedBuild,
+  frame: PointFrame,
+  client: ReturnType<typeof routePackValues>,
+  point: LatLon,
+  donorFor: (column: number) => WrapDonor
+) {
+  const feed = routeSampleValues(frame, build);
+  expect(frame.layers['star-rating']?.value ?? null).toBe(
+    contractWrapSample(build, 'star-rating', point, donorFor).value
+  );
+  expect(frame.layers['storm-level']?.value ?? null).toBe(
+    contractWrapSample(build, 'storm-level', point, donorFor).value
+  );
+  expect([feed.hazard, feed.advisories, Boolean(feed.hazardChecksIncomplete)]).toEqual([
+    client!.hazard,
+    client!.advisories,
+    Boolean(client!.hazardChecksIncomplete)
+  ]);
+  return feed;
+}
+
+it('selects the canonical donor on a native GFS wrap tie and matches contract and client, including missing donors', async () => {
+  const build = wrapBuild('gfs-wrap-native');
+  const pts = [179.874, 179.875, 179.876].map(lon => ({ lat: 10, lon }));
+  const [west, tie] = pts as [LatLon, LatLon];
+  for (const [label, col1439, col0, tieHazard, tieStorm, tieOd] of [
+    ['opposite-valid', COL_1439_DONOR, COL_0_DONOR, 'storm', 2, true],
+    ['missing-col0', COL_1439_DONOR, MISSING_WRAP_DONOR, 'hazard-data-missing', null, false],
+    ['missing-col1439', MISSING_WRAP_DONOR, COL_0_DONOR, 'storm', 2, true]
+  ] as const) {
+    const donorFor = (col: number) => (col === 0 ? col0 : col1439);
+    const packMap = new Map<string, RoutePack>();
+    const { cells, routePack } = await loadWrapRoute(
+      build,
+      [xy(west.lat, west.lon), xy(tie.lat, tie.lon)],
+      tie,
+      async (b, block, day) => {
+        const pack = nativeWrapPack(b, block, day, donorFor);
+        packMap.set(`${block[0]},${block[1]},${day}`, pack);
+        return pack;
+      }
+    );
+    expect(routePack, label).toHaveBeenCalledTimes(2);
+    const { reads } = routePackReads(
+      build,
+      pts.map(p => ({ ...p, frame: 'f11' }))
+    );
+    for (const [i, p] of pts.entries()) {
+      const frame = cells.at(p, NOON)!.now;
+      const client = routePackValues(build, reads[i]!, packMap)!;
+      const feed = expectWrapAgreement(build, frame, client, p, donorFor);
+      const wStar = contractWrapSample(build, 'thermal-velocity', p, donorFor);
+      expect([feed.overdeveloped, (wStar.support & SUPPORT_OVERDEVELOPED) !== 0]).toEqual([
+        client.overdeveloped,
+        client.overdeveloped
+      ]);
+      if (p === tie) {
+        expect([feed.hazard, frame.layers['storm-level']?.value ?? null, feed.overdeveloped]).toEqual([
+          tieHazard,
+          tieStorm,
+          tieOd
+        ]);
+        const mean = ((col1439['thermal-velocity'] ?? 0) + (col0['thermal-velocity'] ?? 0)) / 2;
+        expect(wStar.value).toBeCloseTo(mean, 6);
+        expect(client.wStarMps).toBeCloseTo(mean, 6);
+      }
+    }
+  }
+});
+
+it('selects the canonical native donor on a fine route across the wrap tie without changing continuous fine fields or fetch count', async () => {
+  const fine: Grid = {
+    ...{ kind: 'regular-latlon', lon0: 179.5, lat0: 10.5, dx: 0.0625, dy: -0.0625, width: 16, height: 16 },
+    ...{ earthRadiusM: 6_371_229, wrapLongitude: false }
+  };
+  const build = wrapBuild('gfs-wrap-fine', fine);
+  const pts = [179.8125, 179.875, 179.9375].map(lon => ({ lat: 10, lon }));
+  const [west, tie, east] = pts as [LatLon, LatLon, LatLon];
+  const nativeCells = routePackNativeCells(fine, GFS_WRAP_GRID, [0, 0]);
+  const [col1439Idx, col0Idx] = [320 * GFS_WRAP_GRID.width + 1439, 320 * GFS_WRAP_GRID.width];
+  expect(nativeCells).toEqual(expect.arrayContaining([col1439Idx, col0Idx]));
+  for (const [label, omit, tieHazard] of [
+    ['both', -1, 'storm'],
+    ['missing-col0', col0Idx, 'hazard-data-missing'],
+    ['missing-col1439', col1439Idx, 'storm']
+  ] as const) {
+    const pack = fineWrapPack(
+      build,
+      fine,
+      nativeCells.filter(c => c !== omit)
+    );
+    const { cells, routePack } = await loadWrapRoute(
+      build,
+      [xy(west.lat, west.lon), xy(east.lat, east.lon)],
+      tie,
+      async () => pack
+    );
+    expect(routePack, label).toHaveBeenCalledTimes(1);
+    const { reads, packs: keys } = routePackReads(
+      build,
+      pts.map(p => ({ ...p, frame: 'f11' }))
+    );
+    const byKey = new Map([[keys[0]!.key, pack]]);
+    const donorFor = (col: number) => {
+      if (320 * GFS_WRAP_GRID.width + col === omit) return MISSING_WRAP_DONOR;
+      return col === 0 ? COL_0_DONOR : COL_1439_DONOR;
+    };
+    for (const [i, p] of pts.entries()) {
+      const fineCol = 5 + i;
+      const client = routePackValues(build, reads[i]!, byKey)!;
+      const feed = expectWrapAgreement(build, cells.at(p, NOON)!.now, client, p, donorFor);
+      expect([feed.liftMslM, client.liftMslM]).toEqual([2000 + fineCol * 100, 2000 + fineCol * 100]);
+      expect(feed.wStarMps).toBeCloseTo(1 + fineCol * 0.2, 6);
+      expect(client.wStarMps).toBeCloseTo(1 + fineCol * 0.2, 6);
+      if (p === tie) expect(feed.hazard, label).toBe(tieHazard);
+    }
+  }
 });

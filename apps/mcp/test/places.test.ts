@@ -94,6 +94,15 @@ it('says which places the model cannot tell apart', async () => {
   expect(marks).toEqual([[undefined, undefined], [undefined, undefined], ['10.05', '10.05']]);
 });
 
+it('groups a longitude-wrap tie with column 0 and keeps either side on its nearest cell', async () => {
+  const at = (lon: number, label: string) => ({ lat: 10, lon, label });
+  const marks = rows(await ask({
+    places: [at(179.75, 'col-1439'), at(-180, 'col-0'), at(179.875, 'tie'), at(179.874, 'west-of-tie'), at(179.876, 'east-of-tie')],
+    days: 1
+  })).map(({ days }) => days[0]!.same_model_cell_as);
+  expect(marks).toEqual([undefined, undefined, 'col-0', 'col-1439', 'col-0']);
+});
+
 it('holds each place to its own wind, and lists only the asked hours', async () => {
   const [open, turned] = rows(await ask({ places: [south, { ...south, label: 'East dune', wind_from_deg: 45, wind_to_deg: 135 }], detail: 'hours', between: { from: '13:00', to: '15:00' } }));
   expect(open).toMatchObject({ launch_wind_direction: 'not_checked' });
