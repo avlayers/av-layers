@@ -1,6 +1,6 @@
 import { runPath } from '@av/contracts/paths';
 import { getProduct } from '@av/contracts/models';
-import { MAX_POINTER_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, canonicalGridJson, getProvenanceReference, manifestV5Schema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, planWholeDomainGrid, sameGrid, sha256Hex, type ManifestV5, type ModelId, type StoredModelPointer as ModelPointer, type ProductDefinition } from '@av/contracts';
+import { MAX_POINTER_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, canonicalGridJson, getProvenanceReference, manifestV5Schema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, planWholeDomainGrid, sameGrid, sameObjectRef, sha256Hex, type ManifestV5, type ModelId, type StoredModelPointer as ModelPointer, type ProductDefinition } from '@av/contracts';
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 import { validateId, ensureLive } from './http';
 import { publishedVariant } from './published-variant';
@@ -201,6 +201,32 @@ async function checkProduct(m: ManifestV5, product: ProductDefinition): Promise<
     if (!sameGrid(surface.grid, expected) || surface.gridHash !== gridHash || surface.coverage.gridHash !== gridHash
         || surface.coverage.id !== product.coverageId || surface.coverage.maxZoom > MAX_NATIVE_ZOOM) fail(503, 'publication-invalid', 'Publication surface does not match admitted product');
   }
+}
+
+type RetainedEntry = ModelPointer['retained'][number];
+type MapDataRef = NonNullable<RetainedEntry['mapData']>;
+
+/** Admitted map-data reference for required map routes; rejects manifest conflicts with 503 before cache lookup. */
+export function requireMapData(
+  m: ManifestV5,
+  entry: RetainedEntry,
+  onMissing: () => never = () => fail(409, 'product-unavailable', 'Numeric wind is unavailable for this build')
+): MapDataRef {
+  const mapData = entry.mapData;
+  if (!mapData) return onMissing();
+  if (m.mapData && !sameObjectRef(m.mapData, mapData)) {
+    fail(503, 'publication-invalid', 'Wind descriptor identity mismatch');
+  }
+  return mapData;
+}
+
+/** Admitted optional fine-terrain reference for `/profile`: requires both present and equal; rejects conflicts with 503. */
+export function optionalMapData(m: ManifestV5, entry: RetainedEntry): MapDataRef | undefined {
+  if (!m.mapData || !entry.mapData) return undefined;
+  if (!sameObjectRef(m.mapData, entry.mapData)) {
+    fail(503, 'publication-invalid', 'Wind descriptor identity mismatch');
+  }
+  return entry.mapData;
 }
 
 export function provenanceReference(m: ManifestV5) {

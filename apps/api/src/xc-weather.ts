@@ -1,4 +1,4 @@
-import { renderedFrames, ResourceLimitError, sha256Hex, type ManifestV5, type StoredModelPointer } from '@av/contracts';
+import { renderedFrames, ResourceLimitError, sameObjectRef, sha256Hex, type ManifestV5, type StoredModelPointer } from '@av/contracts';
 import {
   parseRouteWeatherIndex, routeWeatherKey, routeWeatherLayout, routeWeatherPrefix, ROUTE_INDEX_LIMIT, ROUTE_RANGE_LIMIT
 } from '@av/contracts/route-weather';
@@ -63,10 +63,13 @@ async function unpack(bytes: Uint8Array, recordBytes: number, signal: AbortSigna
 
 /** Scatter only the selected cells and hours into the existing XC reducer. A pruned copy falls back as a whole. */
 export function routeWeather(bucket: R2Bucket, m: ManifestV5, entry: Entry, frames: readonly XcFrameMeta[], ctx: WaitContext, signal: AbortSignal) {
+  if (entry.mapData && m.mapData && !sameObjectRef(m.mapData, entry.mapData)) {
+    fail(503, 'publication-invalid', 'Wind descriptor identity mismatch');
+  }
   const layout = routeWeatherLayout(m);
   if (!layout || !entry.mapData || !frames.length) return;
   const prefix = routeWeatherPrefix(m.model, m.buildId);
-  const key = routeWeatherKey(prefix), id = `${key}:${entry.mapData.sha256}`;
+  const key = routeWeatherKey(prefix), id = `${key}:${entry.mapData.sha256}:${entry.mapData.bytes}`;
   const { tile, hours, cellBytes, recordBytes } = layout;
   let release: (() => void) | undefined;
 
@@ -109,7 +112,7 @@ export function routeWeather(bucket: R2Bucket, m: ManifestV5, entry: Entry, fram
       await runBounded(jobs, 4, signal, async ({ first, bytes, records }, work) => {
         if (pruned) return;
         const part = routeWeatherKey(prefix, first.part);
-        const raw = await binaryRead(bucket, `${part}:${first.stored.sha256}:${first.offset}:${bytes}`, owner =>
+        const raw = await binaryRead(bucket, `${part}:${first.stored.sha256}:${first.stored.bytes}:${first.offset}:${bytes}`, owner =>
           readVerifiedRange(bucket, part, first.stored, first.offset, bytes, ctx, owner, () => { throw new PrunedRouteWeather(); }), ctx, work
         ).catch(error => {
           if (!(error instanceof PrunedRouteWeather)) throw error;

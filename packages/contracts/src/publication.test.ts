@@ -2,7 +2,14 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { fixtureManifestV5, nativeTileDescriptors, rasterFreeManifest } from '~tests/forecast-fixture.js';
 import { encodeBoundedJson, MAX_MANIFEST_BYTES, PROFILE_HEADER_BYTES, PROFILE_LEVEL_BYTES, PROFILE_PACK_FORMAT, methodDescriptorSchema, parseBoundedJson, TERRAIN_COLUMN_METHOD,
-  assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, manifestV5Schema, parseFrameProvenance, sampleResponseV5Schema, validateArtifactRecordsV5, validateSampleFlags, type ManifestV5 } from './index.js';
+  assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, manifestV5Schema, parseFrameProvenance, sameObjectRef, sampleResponseV5Schema, validateArtifactRecordsV5, validateSampleFlags, type ManifestV5 } from './index.js';
+
+it('compares present object references by both digest and byte length', () => {
+  const ref = { sha256: 'a'.repeat(64), bytes: 4096 };
+  expect(sameObjectRef(ref, { sha256: 'a'.repeat(64), bytes: 4096 })).toBe(true);
+  expect(sameObjectRef(ref, { sha256: 'b'.repeat(64), bytes: 4096 })).toBe(false);
+  expect(sameObjectRef(ref, { sha256: 'a'.repeat(64), bytes: 4097 })).toBe(false);
+});
 
 it('requires advertised precipitation support when API and rollback verify a frame receipt', () => {
   const manifest = fixtureManifestV5(), frame = manifest.frames[0]!;

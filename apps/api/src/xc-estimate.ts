@@ -17,8 +17,9 @@ import {
   resolveXcPolar, runBounded, selectSolarDateFrames, selectSolarDayFrames, suggestXcRoutes,
   type ChunkSpan, type DecodedAirspaceTile, type MapDataChunkProvider, type XcAirspaceIndex, type XcFrameMeta
 } from '@av/xc';
-import { cached, canonicalRequest, finish, taggedJson } from './http';
+import { cached, canonicalRequest, finish, mapCacheRepresentation, taggedJson } from './http';
 import { fail } from './problem';
+import { requireMapData } from './publication';
 import { ByteCache, ISOLATE_CACHE_BUDGETS, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, readBoundedStream, reserveAllocation, ResourceLimitError, type WaitContext } from './resources';
 import { PrunedRouteWeather, routeWeather } from './xc-weather';
 import { estimateSeries } from './xc-series';
@@ -190,7 +191,6 @@ export async function serveRouteEstimate(
   const native = m.surfaces.find((s): s is ForecastSurfaceV5 => s.kind === 'native');
   const fine = m.surfaces.find((s): s is ForecastSurfaceV5 => s.kind === 'fine') ?? native;
   if (!native || !fine) fail(404, 'not-found', 'Build has no sample grid');
-  if (!entry.mapData) fail(409, 'product-unavailable', 'Numeric map data is unavailable for this build');
 
   const frames: XcFrameMeta[] = renderedFrames(m).map(f => ({ id: f.id, validTime: f.validTime, validMs: Date.parse(f.validTime) }));
   if (!frames.length) fail(409, 'product-unavailable', 'Build has no mapped frames');
@@ -242,6 +242,8 @@ export async function serveRouteEstimate(
   } else {
     refMs = frames[Math.min(frames.length - 1, 12)]!.validMs;
   }
+
+  const mapData = requireMapData(m, entry, () => fail(409, 'product-unavailable', 'Numeric map data is unavailable for this build'));
 
   if (!withinGeographicBounds(lat, lon, m.descriptors.bounds)) fail(404, 'outside-domain', 'Origin outside model domain');
   const natGeom = prepareGridGeometry(native.grid);
@@ -389,7 +391,7 @@ export async function serveRouteEstimate(
       solveRelease?.();
       latticeRelease?.();
     }
-  }, `route-estimate-v9-${airspaceRep}`, undefined, MAX_XC_RESPONSE_BYTES);
+  }, mapCacheRepresentation(mapData, `route-estimate-v9-${airspaceRep}`), undefined, MAX_XC_RESPONSE_BYTES);
   if (metrics) metrics.estimateLookupMs ??= performance.now() - started;
   if (!name || baseRes.status !== 200 || !baseRes.body) return baseRes;
   const rawBytes = await readBoundedStream(baseRes.body, MAX_XC_RESPONSE_BYTES, undefined, { signal: req.signal });

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { deflateRawSync } from 'node:zlib';
 import pMap from 'p-map';
 import {
-  boundsOverlap, normalizeLon, parseBoundedJson, renderedFrames,
+  boundsOverlap, normalizeLon, parseBoundedJson, renderedFrames, sameObjectRef,
   type ForecastSurfaceV5, type GeographicBounds, type ManifestV5
 } from '@av/contracts';
 import { assertWindFrameLayout, parseWindFrame, WIND_INDEX_ENTRIES, windDataSchema, type WindFrame } from '@av/contracts/wind-data';
@@ -62,7 +62,7 @@ export async function readXcLattice(
   airspace?: XcAirspaceIndex,
   onRouteFrame?: RouteFrameSink
 ) {
-  if (manifest.mapData && (manifest.mapData.bytes !== mapDataRef.bytes || manifest.mapData.sha256 !== mapDataRef.sha256)) {
+  if (manifest.mapData && !sameObjectRef(manifest.mapData, mapDataRef)) {
     throw new Error(`Manifest mapData reference mismatch for ${manifest.model}/${manifest.buildId}`);
   }
   const prefix = `builds/${manifest.model}/${manifest.buildId}`;

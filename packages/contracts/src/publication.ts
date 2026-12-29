@@ -350,6 +350,14 @@ export function computeFreshness(
   };
 }
 
+/** Whether two present object references name the same digest and byte length. */
+export function sameObjectRef(
+  a: { readonly sha256: string; readonly bytes: number },
+  b: { readonly sha256: string; readonly bytes: number }
+): boolean {
+  return a.sha256 === b.sha256 && a.bytes === b.bytes;
+}
+
 /** Raster consumers use the ordered map prefix. */
 export function renderedFrames(manifest: { frames: ManifestV5['frames']; mapFrameCount?: number }): ManifestV5['frames'] {
   return manifest.mapFrameCount !== undefined ? manifest.frames.slice(0, manifest.mapFrameCount) : manifest.frames;

@@ -50,6 +50,10 @@ it('addresses every GFS record across part boundaries and binds the window to th
   expect(() => parseRouteWeatherIndex(bytes, { ...m, frames: frames.toReversed() }, map)).toThrow();
   expect(() => parseRouteWeatherIndex(bytes, { ...m, buildId: 'other' }, map)).toThrow();
   expect(() => parseRouteWeatherIndex(bytes, m, { ...map, sha256: 'b'.repeat(64) })).toThrow();
+  expect(() => parseRouteWeatherIndex(bytes, m, { ...map, bytes: map.bytes + 1 })).toThrow();
+  expect(() => parseRouteWeatherIndex(bytes, { ...m, mapData: { ...map, sha256: 'b'.repeat(64) } }, map)).toThrow('Route weather identity mismatch');
+  expect(() => parseRouteWeatherIndex(bytes, { ...m, mapData: { ...map, bytes: map.bytes + 1 } }, map)).toThrow('Route weather identity mismatch');
+  expect(parseRouteWeatherIndex(bytes, { ...m, mapData: undefined }, map)(0, 0)).toEqual({ part: 0, stored: shards[0], offset: 0, ...records[0] });
   expect(() => parseRouteWeatherIndex(bytes.subarray(0, -1), m, map)).toThrow();
   bytes.fill(0, bytes.length - 36);
   expect(() => parseRouteWeatherIndex(bytes, m, map)).toThrow();
