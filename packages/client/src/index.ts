@@ -13,7 +13,7 @@ export { assessHour, boltLevel, buildGustHazardKmh, checkedHour, STORM_WORD_FACT
 /** @public The parts of an `HourAssessment`, for readers that name them. */
 export type { Advisory, Hazard, MissingCheck } from './client-assessment.ts';
 export { isHazard, routePackReads, routePackValues, routeSampleValues, type RouteSampleValues } from './client-route.ts';
-export { launchTileHours, launchTilePath, readLaunchTile } from './client-launches.ts';
+export { launchTileHours, launchTilePath, launchTileRow, readLaunchTile, type LaunchHour } from './client-launches.ts';
 export * from './client-seam.ts';
 
 export { createForecastRequestScheduler, createForecastFetch, ForecastCapacityError, type ForecastRequestHandle, type ForecastRequestSpec, type RequestPriority } from './client-request-scheduler.ts';

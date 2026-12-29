@@ -10,7 +10,7 @@ import { RequestCache } from './requests.ts';
 import type { Runs } from './runs/index.ts';
 import { runFrom } from './runs/run.ts';
 
-it('warms each launch day once, including midnight intervals, then shares frames with the week', async () => {
+it('decodes the requested frames once through midnight and shares them with the week', async () => {
   const hours = firstHours(104);
   const build = buildOf({ model: 'icon-eu', id: 'file', cycle: CYCLE, hours });
   const run = runFrom(build, () => NOW);
@@ -42,23 +42,30 @@ it('warms each launch day once, including midnight intervals, then shares frames
   const choice = { model: null };
   const at = (offset: number) =>
     valueOf(files.hoursAt({ places: [PLACE], ms: CYCLE + offset * HOUR, choice, repeat() {} })[0]!);
-  const decode = vi.spyOn(client, 'launchTileHours');
-  const ids = () =>
-    decode.mock.results.flatMap(answer => (answer.type === 'return' ? answer.value.map(({ frame }) => frame.id) : []));
+  const ids: string[] = [];
+  const original = client.launchTileRow;
+  const decode = vi.spyOn(client, 'launchTileRow').mockImplementation((...args) => {
+    const read = original(...args);
+    return index => {
+      const hour = read(index);
+      ids.push(hour.frame.id);
+      return hour;
+    };
+  });
   try {
     const first = await until(() => {
       const hour = at(21.25); // 23:15 in Vienna
       expect(hour).toMatchObject({ u: 21, gust: 22, rain: 22 });
       return hour!;
     });
-    const today = ids();
-    expect(today).toContain('f22');
-    expect(today).not.toContain('f23');
-    expect(at(19)?.gust).toBe(19);
-    expect(ids()).toEqual(today);
+    expect(ids).toEqual(['f21', 'f22']);
+    const next = at(22);
+    expect(next?.gust).toBe(22);
+    expect(ids).toHaveLength(2);
     for (const hour of [22, 23, 24, 25, 26]) expect(at(hour)?.gust).toBe(hour);
     requests.beginDraw();
     expect(at(21.25)).toBe(first);
+    expect(at(22)).toBe(next);
     clock = clockAt('Asia/Kathmandu', NOW);
     requests.beginDraw();
     expect(at(21.25)).toMatchObject({ hour: 3, u: 21, gust: 22, rain: 22 });
@@ -67,7 +74,7 @@ it('warms each launch day once, including midnight intervals, then shares frames
     const week = valueOf(files.week(PLACE, among, choice));
     expect(week?.at(CYCLE + 21.25 * HOUR)).toEqual(at(21.25));
     expect(week?.at(CYCLE + 100 * HOUR)?.gust).toBe(100);
-    expect(new Set(ids()).size).toBe(ids().length);
+    expect(new Set(ids).size).toBe(ids.length);
     expect(launchTile).toHaveBeenCalledOnce();
   } finally {
     decode.mockRestore();
