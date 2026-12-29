@@ -1,11 +1,9 @@
 import type { LayerId } from '@av/contracts/layers';
-import type { PinnedBuild } from '@av/client';
+import { LIFT_LAYERS, type PinnedBuild } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import type { AltitudeReference } from '../../layers/registry';
 import { fieldOf } from '../controls/field-overlays';
 import { isLiftLayer, layerRecord, liftLayerFor, scalarLayer } from '../../layers/registry';
-
-export const LIFT_LAYERS: readonly LayerId[] = [liftLayerFor('agl'), liftLayerFor('msl')];
 
 export interface LayerOption { readonly id: 'lift' | LayerId; readonly label: string }
 

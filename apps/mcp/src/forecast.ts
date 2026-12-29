@@ -1,6 +1,6 @@
 import {
-  classifyForecastDays, eligibleRun, launchTileHours, pointCardValues, SURFACE_VISIBILITY_BANDS_M, type PointFrame, dayStars, daytime, expectedDaylight, localMs, pointHourStars,
-  resolveAutoBuild, siteDay, wholeStars, zoneClock, type PinnedBuild
+  classifyForecastDays, readableRuns, launchTileHours, pointCardValues, SURFACE_VISIBILITY_BANDS_M, type PointFrame, dayStars, daytime, expectedDaylight, localMs, pointHourStars,
+  LIFT_LAYERS, resolveAutoBuild, siteDay, wholeStars, zoneClock, type PinnedBuild
 } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { launchTileAt } from '@av/contracts/launch-file';
@@ -10,7 +10,7 @@ import { askedDates, keptList, pastDays, pastModel } from './history.ts';
 import { applied, cause, daylightHourOpen, daylightOver, daysRanked, dayWindows, hourOf, judgeHour, localTime, reading, round, lowVisibility, MELLOW, NOT_ASSESSED, rulesOf, WINDOWS, withReason, type Goal, type Hour, type Rules } from './hours.ts';
 import { launchByDeadline, directions, launchAt, siteAt, spot, spotOf, type LaunchAt, type NearLaunch } from './launches.ts';
 import { overnightRain } from './rain.ts';
-import { AskError, appLink, autoPicker, basis, covers, LIFT_LAYERS, pinnedBuild, today, weekday, type Api, type Options, type Place } from './runs.ts';
+import { AskError, appLink, autoPicker, basis, covers, pinnedBuild, today, weekday, type Api, type Options, type Place } from './runs.ts';
 import { ATTRIBUTION } from './site-catalogue.ts';
 import { UpstreamLimitError, type KeptBuild, type LaunchClient } from './upstream.ts';
 
@@ -367,12 +367,10 @@ function explain(words: readonly string[]) {
   return { glossary, ...(unknown.length ? { unknown_words: unknown } : {}), ...(later.length ? { ask_again: later } : {}) };
 }
 
-const MAX_RUNS = 12, RUN_EXPIRY_MARGIN_MS = 600_000;
-/** The runs of `model` still readable for 10 more minutes, newest first (a cycle built twice: the later expiry, then the later id, as previousRun), without rolled-back ones: what point's and column's `run` take. */
+const MAX_RUNS = 12;
 async function keptRuns(api: Api, model: string, now: number, signal: AbortSignal | undefined) {
   const latest = await api.latest(model, { signal });
-  const kept = (latest.retained ?? []).filter(row => eligibleRun(latest, row.buildId, api) && Date.parse(row.expiresAt) - RUN_EXPIRY_MARGIN_MS > now)
-    .sort((a, b) => Date.parse(b.cycle) - Date.parse(a.cycle) || Date.parse(b.expiresAt) - Date.parse(a.expiresAt) || b.buildId.localeCompare(a.buildId));
+  const kept = readableRuns(latest, now, api);
   return {
     runs: kept.slice(0, MAX_RUNS).map(row => ({ run: row.buildId, cycle_utc: row.cycle, expires_utc: row.expiresAt, ...(row.buildId === latest.manifest.buildId ? { latest: true } : {}) })),
     truncated: kept.length > MAX_RUNS

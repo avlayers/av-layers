@@ -5,9 +5,9 @@ import { renderedFrames } from '@av/contracts/publication';
 import { DEFAULT_SPEED_KMH } from '@av/client/route/model';
 import { hourOf, localTime } from './hours.ts';
 import { readAirspace, readWave } from './overlays.ts';
-import { instant, iso, mapLink, plan } from './plan.ts';
+import { iso, mapLink, plan } from './plan.ts';
 import { readRoute } from './route.ts';
-import { AskError, today, type Options, type Place } from './runs.ts';
+import { AskError, instant, today, type Options, type Place } from './runs.ts';
 import { driverLink, geometry, taskInput, taskLink, type Task } from './task-link.ts';
 import type { LaunchClient } from './upstream.ts';
 

@@ -256,7 +256,7 @@ export function createServer(deps: ToolDeps): McpServer {
     description: 'The air above one place through a day (date) or at one hour (time): wind and free-air temperature at heights above the model\'s ground and at a launch, summit or camp elevation (launch_msl_m); inversions and, through a day, when each strong one goes; every freezing-level crossing; wind shear between two heights (give shear_agl_m). Use it for inversions, freezing level, shear, summit or launch-height wind, and an expert\'s sounding (levels with time). Not for launch wind, gusts aloft, stars or flying windows (point), icing, or a tow verdict. A day defaults to sunrise to sunset; night or evening hours: set from_local_hour and to_local_hour, at most 18 hours; overnight takes two calls. To explain a point day or hour, pass its run and model.',
     inputSchema: strictArgs({
       lat: LAT, lon: LON,
-      time: TIMESTAMP.optional().describe('One hour: an hour\'s valid_utc from point, or local time at the place such as 2026-06-14T13:00. Give time or date'),
+      time: TIMESTAMP.optional().describe('One hour: an hour\'s valid_utc from point, or local time at the place such as 2026-06-14T13:00. Include an offset for a repeated hour. Give time or date'),
       date: DATE.optional().describe('A local day at the place, YYYY-MM-DD, for its hours from one run. Give time or date'),
       from_local_hour: HOUR.optional().describe('First local hour of the day, 0-23; default the sunrise hour'),
       to_local_hour: HOUR.optional().describe('Last local hour of the day, 0-23; default the sunset hour'),

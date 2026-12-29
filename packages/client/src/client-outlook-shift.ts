@@ -21,6 +21,22 @@ export function eligibleRun(build: PinnedBuild, id: string, api?: WithdrawalChec
   return !api?.isWithdrawn?.(model, id) && (!build.rolledBackFrom?.includes(id) || !!api?.isWithdrawn?.(model, buildId));
 }
 
+type Retained = ModelPointer['retained'][number];
+
+function readable(build: PinnedBuild, row: Retained, nowMs: number, api?: WithdrawalCheck) {
+  return Date.parse(row.expiresAt) - EXPIRY_MARGIN_MS > nowMs && eligibleRun(build, row.buildId, api);
+}
+
+function newestFirst(a: Retained, b: Retained): number {
+  return Date.parse(b.cycle) - Date.parse(a.cycle) || Date.parse(b.expiresAt) - Date.parse(a.expiresAt)
+    || (a.buildId === b.buildId ? 0 : a.buildId > b.buildId ? -1 : 1);
+}
+
+/** Readable retained runs including the current cycle, in the same order as previousRun. */
+export function readableRuns(build: PinnedBuild, nowMs: number, api?: WithdrawalCheck) {
+  return (build.retained ?? []).filter(row => readable(build, row, nowMs, api)).sort(newestFirst);
+}
+
 /**
  * The run `build`'s outlook is compared with: the newest eligible retained build of an older cycle (the later build of a cycle
  * built twice: the later expiry, then the later id), at most 24 h older, readable for 10 more minutes. Null for a run
@@ -28,14 +44,13 @@ export function eligibleRun(build: PinnedBuild, id: string, api?: WithdrawalChec
  * expire or be withdrawn in between. `before` (a cycle, default the build's own) walks a chain: the pick is at least `minGapMs` and at
  * most `maxGapMs` older than it.
  */
-export function previousRun(build: PinnedBuild, nowMs: number, { before = build.manifest.cycle, minGapMs = 1, maxGapMs = MAX_GAP_MS, api }: { before?: string; minGapMs?: number; maxGapMs?: number; api?: WithdrawalCheck } = {}): ModelPointer['retained'][number] | null {
+export function previousRun(build: PinnedBuild, nowMs: number, { before = build.manifest.cycle, minGapMs = 1, maxGapMs = MAX_GAP_MS, api }: { before?: string; minGapMs?: number; maxGapMs?: number; api?: WithdrawalCheck } = {}): Retained | null {
   const cycle = Date.parse(before);
-  let best: ModelPointer['retained'][number] | null = null;
+  let best: Retained | null = null;
   for (const entry of build.retained ?? []) {
-    const at = Date.parse(entry.cycle);
-    if (cycle - at < minGapMs || cycle - at > maxGapMs || Date.parse(entry.expiresAt) - EXPIRY_MARGIN_MS <= nowMs || !eligibleRun(build, entry.buildId, api)) continue;
-    const bestAt = best ? Date.parse(best.cycle) : -Infinity, later = best ? Date.parse(entry.expiresAt) - Date.parse(best.expiresAt) : 0;
-    if (at > bestAt || (at === bestAt && (later > 0 || (later === 0 && entry.buildId > best!.buildId)))) best = entry;
+    const gap = cycle - Date.parse(entry.cycle);
+    if (gap < minGapMs || gap > maxGapMs || !readable(build, entry, nowMs, api)) continue;
+    if (!best || newestFirst(entry, best) < 0) best = entry;
   }
   return best;
 }

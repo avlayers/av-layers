@@ -8,7 +8,7 @@ import type { PointFrame } from '@av/client';
 import { fixturePointFetch, retainedProfileBuild } from '~tests/client-point-fixture';
 import { fixtureBuild, fixtureLatest, fixtureManifestV5 } from '~tests/forecast-fixture';
 import { launchAt } from '../src/launches.ts';
-import { instant } from '../src/plan.ts';
+import { instant } from '../src/runs.ts';
 import { task } from '../src/task.ts';
 import { taskInput } from '../src/task-link.ts';
 import { reach, suggest } from '../src/xc.ts';
