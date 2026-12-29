@@ -173,8 +173,8 @@ checks a small working set. Production coverage sizing remains in #401.
 - 8 MiB transient parsed metadata
 - 22 MiB Worker runtime and stack headroom
 
-`pnpm --filter @av/api build` fails above 980,000 B unminified `dist/index.js`
-(about 965,000 B / 220 KiB gzip with XC tiles, compact route weather, retained-map cache binding, launch-history pair checks, and route-estimate safety/TTL guards) or if classic zod enters the bundle.
+`pnpm --filter @av/api build` fails above 1,005,000 B unminified `dist/index.js`
+(about 979,000 B / 225 KiB gzip on `main` with XC tiles, compact route weather, retained-map cache binding, launch-history pair checks, and route-estimate safety/TTL guards; headroom covers #1802 alpine pooling and #1803 unflyable diagnostics/OpenAPI) or if classic zod enters the bundle.
 `pnpm --filter @av/mcp build` fails above 950,000 B minified `dist/index.js`.
 The staging dry run grew from 803,196 B to 934,079 B (302 KiB gzip) with the
 shared XC, route, Wave and airspace readers. The SDK brings classic zod.
