@@ -201,7 +201,12 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   ): Promise<Response> {
     request.signal.throwIfAborted();
     const host = new URL(request.url).origin;
-    if (stored && now() < (down.get(host) ?? 0)) return stored();
+    const fallback = async () => {
+      const reply = await stored!();
+      request.signal.throwIfAborted();
+      return reply;
+    };
+    if (stored && now() < (down.get(host) ?? 0)) return fallback();
     const deadline = new AbortController(), timer = stored && setTimeout(() => deadline.abort(), begun ? BEGUN_WAIT_MS : DISCOVERY_WAIT_MS);
     const signal = AbortSignal.any([request.signal, deadline.signal]);
     try {
@@ -219,7 +224,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
           const text = await readText(response, signal);
           const parsed: unknown = JSON.parse(text);
           if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new SyntaxError();
-          if (!response.headers.has(DEVICE_HEADER) && await discover(parsed, policy.model)) return stored ? stored() : deviceMiss();
+          if (!response.headers.has(DEVICE_HEADER) && await discover(parsed, policy.model)) return stored ? fallback() : deviceMiss();
           request.signal.throwIfAborted();
           return decodedResponse(text, response);
         }
@@ -231,7 +236,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       // A long wait, or a terrain stall, is paid once: after it the stored copies answer first for a while, as after a failure.
       if (!deadline.signal.aborted || begun || policy === 'terrain') backoff(host, now() + NETWORK_DOWN_MS);
     } finally { clearTimeout(timer); }
-    return stored!();
+    return fallback();
   }
 
   const openBuild = (build: PackBuild) => deps.caches.open(buildCache(build.buildId));
@@ -240,6 +245,8 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   async function heldLatest(build: PackBuild, url: string, pinned?: Cache, retry = true): Promise<Response | undefined> {
     const response = await matchPack(pinned ?? await openBuild(build), url);
     const body = response?.ok && await response.json() as { pointer: { latestBuildId: string; retained: Array<{ buildId: string; expiresAt: string }>; rolledBackFrom?: unknown; activation?: unknown }; manifest: { buildId: string; expiresAt: string } };
+    if (pinned && !body) return;
+    while (registry) await registry;
     const live = pinned ? activeBuild(build) : current().latest.get(build.model);
     if (!live) return;
     if (live.buildId !== build.buildId) return retry ? heldLatest(live, url, undefined, false) : undefined;
@@ -255,6 +262,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   async function catalog(): Promise<Response> {
     const text = await (await deps.store()).get('meta', 'catalog');
     if (text === undefined) return deviceMiss();
+    while (registry) await registry;
     const state = current(), body = JSON.parse(text) as { models: Array<{ model: string }> };
     // Only models with a held run, each naming that run: it is available here whatever the API said of the model when the catalog was stored.
     const models = body.models.flatMap(entry => {
@@ -283,6 +291,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     },
     async respond(request, url) {
       while (registry) await registry;
+      request.signal.throwIfAborted();
       const item = target(url), at = now(), state = current(at);
       if (!item) return fetch(request);
       if (!('buildId' in item)) {
@@ -300,25 +309,30 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       if (!build) return fetch(request);
       // A stored copy that cannot be read is a miss: the network answers.
       try {
+        let hit: Uint8Array | string | Response | null | undefined;
         if (item.type === 'tiles') {
-          const bytes = await readTiles(await deps.store(), item.buildId, item.frame, item.kind, item.first, item.last);
-          if (bytes) return deviceReply(bytes);
+          hit = await readTiles(await deps.store(), item.buildId, item.frame, item.kind, item.first, item.last);
         } else if (item.type === 'point') {
-          const body = await readPoint(await deps.store(), item.buildId, item.route, item, item.frames, item.layers);
-          if (body) return deviceReply(body);
+          hit = await readPoint(await deps.store(), item.buildId, item.route, item, item.frames, item.layers);
         } else {
-          const cache = await openBuild(build), hit = await matchPack(cache, url.href);
-          if (hit) return markDevice(hit);
-          if (item.type === 'run') {
-            const manifest = await heldLatest(build, `${url.origin}${latestManifestPath(build.model)}`, cache);
-            if (manifest) return manifest;
-          }
-          for (const legacy of legacyRoutePackUrls(url)) {
+          const cache = await openBuild(build);
+          hit = await matchPack(cache, url.href);
+          if (!hit && item.type === 'run') hit = await heldLatest(build, `${url.origin}${latestManifestPath(build.model)}`, cache);
+          if (!hit) for (const legacy of legacyRoutePackUrls(url)) {
             const stored = await matchPack(cache, legacy);
-            if (stored) return network(request, async () => markDevice(stored), 'legacy');
+            if (stored) return network(request, async () => {
+              while (registry) await registry;
+              return activeBuild(build) ? markDevice(stored) : deviceMiss();
+            }, 'legacy');
           }
         }
+        // The run can expire or be withdrawn while storage reads are in flight.
+        if (hit) {
+          while (registry) await registry;
+          if (!request.signal.aborted && activeBuild(build)) return hit instanceof Response ? markDevice(hit) : deviceReply(hit);
+        }
       } catch { /* fall through */ }
+      request.signal.throwIfAborted();
       // What the device lacks is the network's to answer, however slowly; its failure reads as the API's 404, which the loaders draw as no data.
       try { return await fetch(request); }
       catch (error) { if (request.signal.aborted) throw error; return deviceMiss(); }
