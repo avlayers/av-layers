@@ -25,7 +25,7 @@ const PACK_MODELS = 3;
 /**
  * Parallel requests to the API, beside the map's own: as many as the connection turns into throughput. It starts where
  * production answers a fresh download three times as fast as at six, and a connection that slows narrows it to six
- * (docs/preview-performance.md). The basemap host gets four: OpenFreeMap asks for no more.
+ * (docs/research/offline-pack-sizing.md). The basemap host gets four: OpenFreeMap asks for no more.
  */
 /** The planner's data takes few lanes beside the forecast's, which matter more. OpenFreeMap's terms allow an offline download four requests at a time (https://openfreemap.org/tos/). */
 const API_LANES = { min: 6, start: 12, max: 16 }, EXTRA_LANES = 3, ASSET_LANES = 4, ASSET_TRIES = 3;
@@ -245,7 +245,7 @@ const spanBytes = (span: PackSpan): number => (span.last - span.first + 1) * spa
 const PACK_SPANS = 24, PACK_BYTES = WIND_PACK_MAX_BYTES / 2, PACK_QUERY = 1_800;
 /**
  * What one request to the series copy asks for: all the API allows. Its time is the storage read's wait, not its length:
- * production sent the same fresh chunks 1.7 times as fast two fine cells a request as one (docs/preview-performance.md).
+ * production sent the same fresh chunks 1.7 times as fast two fine cells a request as one (docs/research/offline-pack-sizing.md).
  * The API holds a response only while the edge takes it, so sixteen lanes of these met no busy answer there; one that
  * does is asked again, then read frame by frame.
  */

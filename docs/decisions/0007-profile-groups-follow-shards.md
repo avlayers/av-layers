@@ -4,10 +4,9 @@
 
 ## Context
 
-Each forecast shard writes its own native profile pack. `finalizeBuild` in
-[parallel.ts](../../apps/batch/src/parallel.ts) publishes one profile group per
-shard receipt. Scalars are repacked into 24-frame serving groups; profiles keep
-the shard groups.
+Each forecast shard writes its own native profile pack. `finalizeBuild`
+publishes one profile group per shard receipt. Scalars are repacked into
+24-frame serving groups; profiles keep the shard groups.
 
 The [current GFS schedule](../reference.md#configured-models) extends hourly
 maps to 72 h. The December 16 benchmark used 40 one-frame map groups and
@@ -32,7 +31,7 @@ GETs with all native layers. Quantiles are linear p50.
 - **R2 reads are slow, but they run in parallel.**
   - One R2 read stage costs 250-450 ms.
   - The reader runs a request's reads in parallel within the
-    [resource limits](../../apps/api/src/resources.ts), so read count barely
+    [serving limits](../serving-budgets.md), so read count barely
     affects latency until those limits queue.
   - A single 4-frame request took 454 ms in the Worker as four 1-frame groups and
     443 ms as one 4-frame group (n = 35).
@@ -43,8 +42,7 @@ GETs with all native layers. Quantiles are linear p50.
   - The selected hour reads one profile group under any layout.
 - **Grouping did not make loads faster in a live comparison.** GFS frames 40-71
   used 4-frame groups. Each round loaded frames 0-31 (1-frame groups) and
-  frames 40-71 at the same fresh cell, with
-  [client-point.ts](../../packages/client/src/client-point.ts) paging and
+  frames 40-71 at the same fresh cell, with the client's paging and
   alternating order (n = 26).
   - Reads fell from 44 to 12.
   - Completion did not change: paired median 12 ms, 13 of 26 rounds either way.
@@ -78,11 +76,11 @@ GETs with all native layers. Quantiles are linear p50.
   queueing.
 - R2 per-read latency falls below about 50 ms.
 
-If either happens, regroup in finalize, the way
-[serving-groups.ts](../../apps/batch/src/serving-groups.ts) regroups scalars.
-`mergeShardedSamplePacks` already merges profile records. `writeServingGroups`
-uses the scalar [CELL_BYTES](../../packages/contracts/src/format.ts). The
-hour-pack `objects` filter in `finalizeBuild` must also drop profile packs. Adopt only if all of these hold:
+If either happens, regroup in finalize, the way `writeServingGroups` regroups
+scalars. `mergeShardedSamplePacks` already merges profile records.
+`writeServingGroups` uses the scalar `CELL_BYTES`. The hour-pack `objects`
+filter in `finalizeBuild` must also drop profile packs. Adopt only if all of
+these hold:
 
 - Transects stay within the read budget.
 - The measured finalize delta is 60 s or less.
@@ -94,8 +92,8 @@ hour-pack `objects` filter in `finalizeBuild` must also drop profile packs. Adop
 AV_PROFILE_BENCH=1 pnpm test apps/api/test/profile.test.ts -t 'replays cold' --disableConsoleIntercept
 ```
 
-[Local Worker replay](../../apps/api/test/profile.test.ts) with 10 ms per physical
-bucket read, cold / repeat p50 ms over 20 trials (Node 22.23.4, 2026-12-15):
+Local Worker replay with 10 ms per physical bucket read, cold / repeat p50 ms
+over 20 trials (Node 22.23.4, 2026-12-15):
 
 | Request | Frames | Cold reads | Body B | TTFB | Transfer | Decode |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -107,5 +105,4 @@ bucket read, cold / repeat p50 ms over 20 trials (Node 22.23.4, 2026-12-15):
 
 Grouping 1 / 2 / 4 map frames per profile object cut 40-frame cold reads from 47
 to 27 / 17 (cold TTFB 134 / 102 / 89 ms; selected hour flat at 7 reads). Parallel
-72-frame paging in [client-point.ts](../../packages/client/src/client-point.ts)
-completed in 106 / 99 / 94 ms cold (5.3 / 4.5 / 3.3 ms warm).
+72-frame paging in the client completed in 106 / 99 / 94 ms cold (5.3 / 4.5 / 3.3 ms warm).

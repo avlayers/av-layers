@@ -4,7 +4,7 @@ import { catalogOf, loadRun, packModels, planRun, type BuildPlan, type CatalogEn
 import { ROUTE_STORED_RATIO, routePackUrls, summarizeRouteDays } from './pack-route';
 import { buildCache, hasPoint, pointKey, storedTiles, tileKey, type Pack, type RouteDays } from './pack-store';
 
-/** Stored bytes per raw chunk byte, and mean stored bytes per frame of a point forecast (docs/preview-performance.md). */
+/** Stored bytes per raw chunk byte, and mean stored bytes per frame of a point forecast (docs/research/offline-pack-sizing.md). */
 const STORED_RATIO = 0.3;
 export const POINT_FRAME_BYTES = 5_600;
 /** Production upper-bound XC tile sizes (#1663): `xc/0/0/0` overview and each intersecting `xc/5/{x}/{y}` detail tile. */

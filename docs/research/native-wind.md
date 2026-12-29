@@ -18,16 +18,17 @@ Chrome 159.0.8154.108, Metal on an Apple M4 Max, 390 × 844 CSS px at 1×,
 1,408 particles. Apply CDP network emulation to the API origin only at 625,000 B/s
 and 100 ms latency. Keep clouds and rain on. Alternate three pairs of cold opens.
 
-- A uses [WindTransport.fetchChunks](../../packages/client/src/client-wind-transport.ts)
-  unchanged. B locally sorts the already grouped uncached batches by descending
-  `batch[0].bytes * batch.length` immediately before lane assignment. Apply once
-  to the first foreground unpacked request containing wind on f009. Keep ties
-  stable. The four fine spans were already in flight.
-- Time the first [paint marks](../preview-performance.md#render-quality-and-trace-marks)
-  for lift and wind. At the end of [refit](../../apps/preview/src/features/sites/sites-layer.ts),
-  require native wind on the displayed build and hour, 12 visible launches
-  with sectors, all 12 final with gusts and no pending checks or samples.
-  Wait another 500 ms, then step right twice and left twice, repeating the checks.
+- A uses `WindTransport.fetchChunks` unchanged. B locally sorts the already
+  grouped uncached batches by descending `batch[0].bytes * batch.length`
+  immediately before lane assignment. Apply once to the first foreground
+  unpacked request containing wind on f009. Keep ties stable. The four fine
+  spans were already in flight.
+- Time the first [paint
+  marks](../preview-performance.md#render-quality-and-trace-marks) for lift and
+  wind. At the end of `refit`, require native wind on the displayed build and
+  hour, 12 visible launches with sectors, all 12 final with gusts and no pending
+  checks or samples. Wait another 500 ms, then step right twice and left twice,
+  repeating the checks.
 
 ## Results
 

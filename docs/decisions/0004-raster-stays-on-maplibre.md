@@ -10,13 +10,12 @@ numeric fields on the GPU and CPU.
 
 ## Context
 
-The lift and rain rasters run through a home-grown pipeline: the
-`features/raster/` overlay and overview, the palette remap worker
-(`tile-remap*`), the raster budget and crop, and `@av/client`'s raster tile
-transport with its request scheduler and preparation budget. deck.gl's
-`TileLayer` offers caching, request throttling and parent-tile fallback, and
-the plan proposed moving the raster onto it, ideally drawing value-encoded tiles
-so one shader colours them per theme.
+The lift and rain rasters run through a home-grown pipeline: an overlay and
+overview, a palette remap worker, the raster budget and crop, and `@av/client`'s
+raster tile transport with its request scheduler and preparation budget.
+deck.gl's `TileLayer` offers caching, request throttling and parent-tile
+fallback, and the plan proposed moving the raster onto it, ideally drawing
+value-encoded tiles so one shader colours them per theme.
 
 The owner chose one pull request with no new published files. Without value
 tiles a deck.gl layer would still need the palette lookup on the GPU, and it
@@ -54,8 +53,7 @@ overview, remap worker and raster budget can go in one change.
 [PR #172](https://github.com/avlayers/av-layers/pull/172) publishes value data
 for lift: map-data v4 fine cells carry stored MSL and AGL lift, and a lift
 pyramid (`lift-{stride}`) covers lower zooms. Lift now renders from those
-numeric mosaics on a deck.gl layer in the MapLibre context
-([lift-map-layer.ts](../../apps/preview/src/features/lift-map/lift-map-layer.ts)),
+numeric mosaics on a deck.gl layer in the MapLibre context,
 coloured per theme by one shader, and shares the preparation budget and
 request scheduler with wind. Rain stays on palette rasters through
 `RasterOverlay`, which also draws lift for builds without readable map-data.
@@ -64,8 +62,8 @@ lift layer only when the build has its raster template.
 
 ## Revisited, 2026-12-15
 
-Lift layers (`usable-lift-msl`, `usable-lift-agl`) are now `delivery: 'samples-only'`
-and no model emits lift `.pmtiles` archives; rain renders from numeric
-`precip-rate` `map-data` fields (`rain-field-source.ts`). `RasterOverlay` stays
-only as the compatibility reader until every retained pre-retirement raster
-build and offline pack expires (`pnpm release:matrix`, #478).
+Lift layers (`usable-lift-msl`, `usable-lift-agl`) are now `delivery:
+'samples-only'` and no model emits lift `.pmtiles` archives; rain renders from
+numeric `precip-rate` `map-data` fields. `RasterOverlay` stays only as the
+compatibility reader until every retained pre-retirement raster build and
+offline pack expires (`pnpm release:matrix`, #478).

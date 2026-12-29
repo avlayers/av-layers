@@ -16,7 +16,7 @@ interface Explanation {
   readonly how: string;
 }
 
-/** The cumulus base of GFS against reports of US airports, m (docs/data.md), and its storms against lightning (docs/science.md). */
+/** The cumulus base of GFS against reports of US airports, m (docs/science.md#cloud-base), and its storms against lightning (docs/science.md#storm-bolts). */
 export const CHECKED = {
   airports: 220,
   base: { tooHigh: 240, half: 380, far: 500 },

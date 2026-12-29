@@ -23,10 +23,9 @@ worsened median absolute high disagreement from 7 to 12 m. On a 269 km leg,
 zoom 9 used six tiles. An uncapped zoom 10 needed eleven for a 6 m higher
 maximum. Offline packs lack zoom 11 and its byte cost varies by route.
 
-The [point rule](../../apps/preview/src/features/point/point-session.ts)
-keeps valid forecast ground within 50 m inclusive. At JUN east, the map
-sample went from 3,514 to 3,512 m at zoom 11. Selected ground changed from
-3,563.07 to 3,512 m. At GUE west the choice shifted 69.38 m and switched
+The point rule keeps valid forecast ground within 50 m inclusive. At JUN east,
+the map sample went from 3,514 to 3,512 m at zoom 11. Selected ground changed
+from 3,563.07 to 3,512 m. At GUE west the choice shifted 69.38 m and switched
 back at zoom 12. These were the only two source switches from zoom 10 to 11.
 
 On a post-hoc grid from 0 to 5,000 m MSL every 50 m, four zoom 10 maxima fell below
@@ -37,9 +36,9 @@ The shared source leaves actual clearance and airspace misses unscored.
 ## 3D display check
 
 [#1520](https://github.com/avlayers/av-layers/issues/1520) uses the shaded
-relief source for a separate mesh on demand. The [camera](../../apps/preview/src/features/map/terrain-view.ts)
-scales the view. [Glide](../../apps/preview/src/features/glide/README.md#calculation)
-keeps its own ground samples and hides the airborne line on disagreement.
+relief source for a separate mesh on demand. The camera scales the view.
+[Glide](../../apps/preview/src/features/glide/README.md#calculation) keeps its
+own ground samples and hides the airborne line on disagreement.
 
 Little Berg, GFS 22 Dec 2026 06Z. At 10Z, from −29.05940, 29.39560 to
 −29.04485, 29.40630, turning the view preserved 602 ft AGL and 2.5 mi²
@@ -193,12 +192,11 @@ offsets remain uncertain. NZ heights use EGM2008, Idaho NAVD88. Decimals
 preserve replay results. On the Porirua flank the 17.06 m zoom 12 miss
 falls to 8.84 m against the newer survey.
 
-Reversing the same lines at zoom 10 changed 29 of 1,600 highs and 34 lows
-by up to 33 and 34 m. The [walk](../../apps/preview/src/features/route/route-ground.ts)
-assigns both diagonal neighbours to one distance and can miss part of a
-crossed cell. Intersecting cell spans with each interval cuts worst low
-excess to 25.44 m. Worst high shortfall stays 27.72 m. Bilinear sampling
-cuts median high shortfall to 10.82 m but increases the worst absolute
+Reversing the same lines at zoom 10 changed 29 of 1,600 highs and 34 lows by up
+to 33 and 34 m. The walk assigns both diagonal neighbours to one distance and
+can miss part of a crossed cell. Intersecting cell spans with each interval cuts
+worst low excess to 25.44 m. Worst high shortfall stays 27.72 m. Bilinear
+sampling cuts median high shortfall to 10.82 m but increases the worst absolute
 crest error to 13.51 m.
 
 Zooms 11 and 12 passed the 25% improvement screen on all and reserved legs,

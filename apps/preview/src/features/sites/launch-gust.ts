@@ -12,7 +12,7 @@ export type GustLoad = (build: PinnedBuild, frame: string, view: LiftView, sites
  * Reads launches' gust from the map's gust field at native cells, in the background, through `options.cache` (the gust's
  * own). It asks for native cells at any zoom (1 m/px; a coarser level reads none), unless the tile cap forces a coarser one.
  * Each read is its upper bound, half a storage step over the middle (and a hair for rounding), so a map fit is never
- * greener than `/samples`' (see README).
+ * greener than `/samples`'.
  */
 export function launchGust(options: ConstructorParameters<typeof FieldMapSource>[0]): GustReader {
   const source = new FieldMapSource(options);

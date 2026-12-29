@@ -11,18 +11,16 @@ dozen files and multiplied the combinations to test.
 
 ## Decision
 
-Keep stone, slate, chart and classic. Each theme is one record in
-`apps/preview/src/themes/` holding its basemap, lift and rain ramps, cloud style,
-isobar, cloud-contour and rain-edge colours, legends and picker glyph. Code
-outside that folder reads record fields and `DEFAULT_THEME`. Retired ids in
-links and saved preferences map to the nearest kept theme; the cloud and rain
-style pickers and their URL parameters are gone.
+Keep stone, slate, chart and classic. Each theme is [one
+record](../../apps/preview/src/themes/README.md) holding its basemap, lift and
+rain ramps, cloud style, isobar, cloud-contour and rain-edge colours, legends
+and picker glyph. Other code reads record fields and `DEFAULT_THEME`. Retired
+ids in links and saved preferences map to the nearest kept theme; the cloud and
+rain style pickers and their URL parameters are gone.
 
 ## Consequences
 
-- A new theme is one file plus one registry entry and a regenerated theme
-  golden (`UPDATE_THEME_GOLDEN=1`).
-- Kept themes render as before: `theme-golden.json` predates the change and
+- Kept themes render as before: the theme golden predates the change and
   `pnpm visual-check` compares 48 screenshots against the previous build.
 - Users of the retired themes and styles see the nearest kept look.
 
