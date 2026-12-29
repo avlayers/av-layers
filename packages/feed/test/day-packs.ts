@@ -2,7 +2,13 @@
 import { ApiClient, routePackReads, routePackValues, routeSampleValues, type PinnedBuild } from '@av/client';
 import type { Grid } from '@av/contracts/geometry';
 import { LAYERS, STATUS_VALID } from '@av/contracts/layers';
-import { encodeRoutePack, routePackCells, routePackLayout, routePackNativeCells } from '@av/contracts/route-pack';
+import {
+  decodeRoutePack,
+  encodeRoutePack,
+  routePackCells,
+  routePackLayout,
+  routePackNativeCells
+} from '@av/contracts/route-pack';
 import { xy, type LatLon } from '@av/pilot';
 import { STAR_CHECK_HAZARD_INPUT_MISSING, starReasonCode } from '@av/soaring';
 import { createPacks } from '../src/live/along/packs.ts';
@@ -229,6 +235,24 @@ export function daySwapHarness() {
       requests.retry();
     }
   };
+}
+
+/** Injects a mismatched `RoutePack` directly via a stubbed `api.routePack` to exercise `packs.ts` defense-in-depth. */
+export async function readStubbedMismatch(kind: 'wrong-day' | 'wrong-build') {
+  const build = gfsSwapBuild();
+  const layout = routePackLayout(build.manifest)!;
+  const pack = decodeRoutePack(
+    encodeRainPack(build, [90, 45], kind === 'wrong-day' ? layout.days[2]! : layout.days[1]!, { f003: 10 })
+  );
+  const bad = kind === 'wrong-build' ? { ...pack, buildId: 'other-build' } : pack;
+  const packs = createPacks({ routePack: async () => bad }, new RequestCache());
+  const f003Ms = CYCLE + 3 * HOUR;
+  const cells = await until(() => {
+    const current = packs(build, [xy(0, 0), xy(0, 0.05)], [f003Ms], () => null);
+    if (current.lack !== null) throw new Error('loading');
+    return current;
+  });
+  return cells.at({ lat: 0, lon: 0 }, f003Ms);
 }
 
 type AgreementCase = readonly [

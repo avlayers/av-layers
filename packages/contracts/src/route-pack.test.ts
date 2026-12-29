@@ -26,6 +26,48 @@ it('rejects a negative cell count even when native cells balance the payload len
   expect(() => decodeRoutePack(bothNegative)).toThrow(RangeError);
 });
 
+it('rejects malformed wire headers with RangeError from both routePackHeader and decodeRoutePack', () => {
+  const wire = (rawHeader: unknown) => {
+    const json = new TextEncoder().encode(JSON.stringify(rawHeader));
+    const pad = json.length % 2;
+    const out = new Uint8Array(8 + json.length + pad);
+    const view = new DataView(out.buffer);
+    view.setUint32(0, 0x50525641, true);
+    view.setUint32(4, json.length, true);
+    out.set(json, 8);
+    return out;
+  };
+  const valid = { version: 2, buildId: 'b', block: [0, 0], columns: 1, rows: 1, frames: ['f0'], layers: [], scales: [] };
+  expect(routePackHeader(wire(valid))).toEqual(valid);
+  for (const bad of [
+    null,
+    42,
+    'not-an-object',
+    { ...valid, buildId: 123 },
+    { ...valid, columns: 0 },
+    { ...valid, rows: 0 },
+    { ...valid, columns: 1.5 },
+    { ...valid, rows: 1.5 },
+    { ...valid, block: null },
+    { ...valid, block: [0] },
+    { ...valid, block: [0, -1] },
+    { ...valid, block: [0.5, 0] },
+    { ...valid, block: { 0: 0, 1: 0, length: 2 } },
+    { ...valid, frames: null },
+    { ...valid, frames: { length: 0 } },
+    { ...valid, layers: { length: 0 } },
+    { ...valid, scales: { length: 0 } },
+    { ...valid, native: null },
+    { ...valid, native: false },
+    { ...valid, native: {} },
+    { ...valid, native: { layers: { length: 0 }, cells: [], scales: [] } }
+  ]) {
+    const bytes = wire(bad);
+    expect(() => routePackHeader(bytes)).toThrow(RangeError);
+    expect(() => decodeRoutePack(bytes)).toThrow(RangeError);
+  }
+});
+
 describe('routePackDays', () => {
   it('keeps every star reason code (4080: all checks and flags, the last factor) exact in 16 bits', () => {
     const scale = routePackScale([4080, 12]);
@@ -81,7 +123,7 @@ describe('routePackLayout and routePackMatches', () => {
   it('checks headers and decoded packs against clipped block dimensions, exact ordered frames, and bounds', () => {
     const manifest = manifestFor(grid(10, false, 21, 19), hourly(52, '2026-10-30T01:00:00Z'), 52);
     const layout = routePackLayout(manifest)!;
-    // Day 0: 01:00Z (01:40 local) -> 2 frames? Centre 20°E (+1h20m): 01:00Z is 02:20 local (day 0), 02:00Z is 03:20 local (day 1, 24 frames), day 2 has 24 frames.
+    // Centre 20°E (+1h20m): 01:00Z is 02:20 local (day 0), 02:00Z is 03:20 local (day 1, 24 frames), day 2 has 24 frames.
     expect(layout.days[1]).toHaveLength(24);
     expect(layout.days[2]).toHaveLength(24);
     const edgeBlock: [number, number] = [1, 1];
@@ -112,9 +154,24 @@ describe('routePackLayout and routePackMatches', () => {
     expect(routePackMatches(valid, manifest, edgeBlock, 1.5)).toBe(false);
     expect(routePackMatches(valid, manifest, [2, 0], 1)).toBe(false);
     expect(routePackMatches(valid, manifest, [-1, 0], 1)).toBe(false);
-    // Malformed untrusted header fields return false without throwing TypeError.
-    expect(routePackMatches({ ...valid, block: null as unknown as [number, number] }, manifest, edgeBlock, 1)).toBe(false);
-    expect(routePackMatches({ ...valid, block: [1, 1, 0] as unknown as [number, number] }, manifest, edgeBlock, 1)).toBe(false);
-    expect(routePackMatches({ ...valid, frames: null as unknown as string[] }, manifest, edgeBlock, 1)).toBe(false);
+    // Malformed untrusted headers, unsupported versions, sparse frame lists, and non-array blocks return false without throwing.
+    const sparseFrames = new Array<string>(layout.days[1]!.length);
+    for (const badHeader of [
+      null,
+      undefined,
+      42,
+      'bad',
+      { ...valid, version: 0 },
+      { ...valid, version: 3 },
+      { ...valid, frames: sparseFrames },
+      { ...valid, block: null },
+      { ...valid, block: [1, 1, 0] },
+      { ...valid, frames: null }
+    ]) {
+      expect(routePackMatches(badHeader as unknown as RoutePack, manifest, edgeBlock, 1)).toBe(false);
+    }
+    expect(routePackMatches(valid, manifest, null as unknown as [number, number], 1)).toBe(false);
+    expect(routePackMatches(valid, manifest, { 0: 1, 1: 1, length: 2 } as unknown as [number, number], 1)).toBe(false);
+    expect(routePackMatches(valid, manifest, new Array<number>(2) as unknown as [number, number], 1)).toBe(false);
   });
 });

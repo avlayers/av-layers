@@ -1225,6 +1225,9 @@ describe('ApiClient.routePack', () => {
     const heldOk = apiWith(async () => new Response(encodeDayPack(regional, edgeBlock, layout.days[0]!, {}, { version: 1 }), { headers: { 'x-av-device': '1' } }),
       { now: () => Date.parse(regional.manifest.createdAt) });
     expect((await heldOk.routePack(regional, edgeBlock, 0)).version).toBe(1);
+    const heldWrongDay = apiWith(async () => new Response(encodeDayPack(regional, edgeBlock, layout.days[1]!, {}, { version: 1 }), { headers: { 'x-av-device': '1' } }),
+      { now: () => Date.parse(regional.manifest.createdAt) });
+    await expect(heldWrongDay.routePack(regional, edgeBlock, 0)).rejects.toBeInstanceOf(InvalidApiResponseError);
 
     // Transport cancellation stays intact.
     const cancelApi = apiWith(async (_url, init) => untilAbort(init), { now: () => Date.parse(regional.manifest.createdAt) });

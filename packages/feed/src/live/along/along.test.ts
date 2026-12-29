@@ -21,7 +21,7 @@ import {
 } from '@av/contracts/route-pack';
 import { latLon, xy, type LatLon, type Pos } from '@av/pilot';
 import { starReasonCode } from '@av/soaring';
-import { AGREEMENT_CASES, compareDayReaders, daySwapHarness } from '../../../test/day-packs.ts';
+import { AGREEMENT_CASES, compareDayReaders, daySwapHarness, readStubbedMismatch } from '../../../test/day-packs.ts';
 import { until } from '../../../test/until.ts';
 import { buildOf, CYCLE, firstHours, frameOf, HOUR, NO_STORAGE, NOW } from '../../../test/served.ts';
 import {
@@ -407,3 +407,7 @@ it.each(AGREEMENT_CASES)(
     expect(routePackLayout(build.manifest)).toBe(plan);
   }
 );
+
+it('refuses mismatched day or build packs in packs.ts even if a custom routePack stub bypasses ApiClient', async () => {
+  expect([await readStubbedMismatch('wrong-day'), await readStubbedMismatch('wrong-build')]).toEqual([null, null]);
+});
