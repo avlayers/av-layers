@@ -247,6 +247,10 @@ export function locateLatticePoint(lattice: XcLattice, lat: number, lon: number)
   return finish(best, bc + dE * b.dFxEast[best]! + dN * b.dFxNorth[best]!, br + dE * b.dFyEast[best]! + dN * b.dFyNorth[best]!);
 }
 
+// Inland windows read `star-rating` and `wind-gust-10m` at coarse strides (`stride <= 4`, within `FLOOR_CELLS`).
+// Known v6 wire-format limit: a coarse `wind-gust-10m` cell has one uint16 + 2-bit status, so if an extreme gust and
+// `STATUS_UNAVAILABLE` coexist in the same coarse block, conservative unavailability writes `STATUS_UNAVAILABLE` (value 0);
+// XC still blocks safely via `unavailable = 1`, while `severeHazard` downgrades to `severeUnavailable` unless another field is severe.
 const EDGE_SENSITIVE_HAZARD_FIELDS: ReadonlySet<string> = new Set(['star-rating', 'wind-gust-10m']);
 
 export interface ChunkSpan {
@@ -1001,8 +1005,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
 
           if (!lclLandHint[cell] && isKnown(lcl.cFl & STATUS_MASK) && (lcl.cFl & CLOUD_LAND) !== 0) lclLandHint[cell] = 1;
 
-          const starSt = star.noLift ? STATUS_NO_LIFT : star.st;
-          const starHaz = starSt === STATUS_NO_LIFT || star.haz15 >= 1;
+          const starHaz = star.noLift || star.st === STATUS_NO_LIFT || star.haz15 >= 1;
           const starMiss = (star.orFl & STAR_HAZARD_MISSING) !== 0, capeMiss = cape !== null && !isKnown(cape.st);
           const lowHills = (lcl.orFl & CLOUD_HILLS) !== 0 && (lcl.tier >= CLOUD_CUMULUS || (wStar.orFl & SUPPORT_CLOUD_CAPPED) !== 0);
           const lowHillsByLcl = lowHills && lcl.min !== null && lcl.min - cellCrest < LOW_CLOUD_CLEARANCE_M;
@@ -1046,7 +1049,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
           const cloudSup = lcl.tier === CLOUD_SPREADS ? SUPPORT_OVERDEVELOPED : lcl.tier === CLOUD_CUMULUS ? SUPPORT_CUMULUS : 0;
           const wSup = (wStar.orFl & CLOUD_SUPPORT_MASK) | cloudSup;
           const miss = !windOk || !isKnown(mslStatus) || !isKnown(wStar.st) || !isKnown(lcl.st)
-            || !isKnown(starSt) || !isKnown(gust.st) || !isKnown(precip.st) || capeMiss || starMiss;
+            || !isKnown(star.st) || !isKnown(gust.st) || !isKnown(precip.st) || capeMiss || starMiss;
           let cellCeil = NaN, cellClimb = 0;
           if (!miss && daylight[fc] === 1 && mslStatus === STATUS_VALID && aglVal > 0) {
             const base = cloudBaseM(lcl.st === STATUS_VALID ? lcl.val : null, wSup);
