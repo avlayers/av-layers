@@ -4684,4 +4684,159 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(resolveXcEstimateTime(Date.UTC(2026, 6, 15, 10, 0, 0), antiFrames, 0, 179.99999, 'day', Date.UTC(2026, 6, 10, 0, 0, 0))).toBe('2026-07-14');
     expect(resolveXcEstimateTime(Date.UTC(2026, 6, 15, 10, 0, 0), antiFrames, 0, -180, 'day', Date.UTC(2026, 6, 10, 0, 0, 0))).toBe('2026-07-14');
   });
+
+  it('ranks peak starts on zero-openM ties, keeps productive early starts in day mode, and falls back across climbable starts', () => {
+    const cols = 20, rows = 20, cells = cols * rows, F = 8, dxM = 8000, dyM = 8000;
+    const baseMs = Date.UTC(2026, 6, 15, 8, 0, 0);
+    const frames: XcFrameMeta[] = Array.from({ length: F }, (_, i) => {
+      const validMs = baseMs + i * 3_600_000;
+      return { id: `h${i}`, validTime: new Date(validMs).toISOString(), validMs };
+    });
+    const lat0 = -44.9, lon0 = 168.7;
+    const lats = Float64Array.from({ length: cells }, (_, i) => lat0 + (10 - Math.floor(i / cols)) * (dyM / 111_195));
+    const lons = Float64Array.from({ length: cells }, (_, i) => lon0 + ((i % cols) - 10) * (dxM / (111_195 * Math.cos(lat0 * Math.PI / 180))));
+    const makeBase = (): XcLattice => ({
+      model: 'icon', buildId: 'starts-tiebreak', localSolarDate: '2026-07-15',
+      columns: cols, rows, dxM, dyM, rowInvDx: computeRowInvDx(cols, rows, lats, lons, dxM),
+      wrapLongitude: false, frames, lats, lons,
+      groundM: new Float32Array(cells).fill(1100), crestM: new Float32Array(cells).fill(1150),
+      covered: new Uint8Array(cells).fill(1), land: new Uint8Array(cells).fill(1),
+      ceilingM: new Float32Array(F * cells).fill(2800), climbMps: new Float32Array(F * cells).fill(2.2),
+      windU: new Float32Array(F * cells).fill(1.0), windV: new Float32Array(F * cells),
+      hazard: new Uint8Array(F * cells), unavailable: new Uint8Array(F * cells),
+      daylight: new Uint8Array(F * cells).fill(1)
+    });
+
+    // 1. Flank gliding launch whose `solved.openM[oCell] === 0` at every hour (morning hours weak `0.35-0.75 m/s`, peak `f = 3..5` at `2.2 m/s`)
+    // Previously `activeStarts` tied at `0` and checked only chronological `[0, 1, 2]`, never evaluating midday peak `h3..h5`.
+    const flankLat = makeBase();
+    const oCell = 10 * cols + 10;
+    const origin = { lat: lats[oCell]!, lon: lons[oCell]!, groundM: 1100 };
+    for (let f = 0; f < 3; f++) {
+      // Weak morning thermals at origin; surrounding corridor has no lift on `f = 0..2` so only midday `f = 3..5` works cleanly
+      flankLat.climbMps[f * cells + oCell] = 0.35 + f * 0.2;
+      for (let i = 0; i < cells; i++) if (i !== oCell) flankLat.climbMps[f * cells + i] = 0;
+    }
+    const zeroOriginSolved = solveXcOpenGrid(flankLat, XC_POLAR_PRESETS['pg-sport'], { allowWindHazard: true });
+    for (let f = 0; f < F; f++) zeroOriginSolved.openM[f * cells + oCell] = 0;
+    zeroOriginSolved.dayPeakOpenM[oCell] = 0;
+    const dayFromZero = suggestXcRoutes(flankLat, origin, { polar: 'pg-sport', solved: zeroOriginSolved });
+    expect(dayFromZero.routes.length).toBeGreaterThan(0);
+    expect(dayFromZero.summary.unflyableReason).toBeNull();
+    expect(['h3', 'h4', 'h5']).toContain(dayFromZero.routes[0]!.startFrame);
+
+    // 2. Pure origin-proxy fallback when `solved.openM` is `0` across both origin AND its entire 3x3 neighborhood
+    const allZeroSolved = {
+      ...zeroOriginSolved,
+      openM: new Float32Array(F * cells),
+      triangleM: new Float32Array(F * cells),
+      dayPeakOpenM: new Float32Array(cells),
+      dayPeakTriangleM: new Float32Array(cells)
+    };
+    const pureProxy = suggestXcRoutes(flankLat, origin, { polar: 'pg-sport', solved: allZeroSolved });
+    expect(pureProxy.routes.length).toBeGreaterThan(0);
+    expect(['h3', 'h4', 'h5']).toContain(pureProxy.routes[0]!.startFrame);
+
+    // 3. Day mode keeps an earlier productive start (`h2`, `>= 60%` of peak) instead of wasting slot 0 on weak dawn `h0`,
+    // while explicit Hour mode (`preferredStartMs`) still prioritizes the requested hour (`h0`).
+    const earlyLat = makeBase();
+    const earlySolved = solveXcOpenGrid(earlyLat, XC_POLAR_PRESETS['pg-sport'], { allowWindHazard: true });
+    // Force `h0` to zero openM + weak climb, `h2` to 65% of peak (`65 km`), and `h4`/`h5` to higher synthetic `openM` (`100 km`)
+    // while `h4..h7` have weaker climb (`0.8 m/s`) so `h2` yields a strictly longer verified open route than `h4`/`h5`.
+    earlyLat.climbMps[0 * cells + oCell] = 0.25;
+    earlyLat.climbMps[1 * cells + oCell] = 0.30;
+    for (let f = 4; f < F; f++) earlyLat.climbMps.fill(0.8, f * cells, (f + 1) * cells);
+    earlySolved.openM[0 * cells + oCell] = 0;
+    earlySolved.openM[1 * cells + oCell] = 10_000;
+    earlySolved.openM[2 * cells + oCell] = 65_000;
+    earlySolved.openM[3 * cells + oCell] = 50_000;
+    earlySolved.openM[4 * cells + oCell] = 100_000;
+    earlySolved.openM[5 * cells + oCell] = 95_000;
+    const dayEarly = suggestXcRoutes(earlyLat, origin, { mode: 'open', polar: 'pg-sport', solved: earlySolved });
+    expect(dayEarly.routes[0]?.startFrame).toBe('h2');
+    const hourAtH0 = suggestXcRoutes(earlyLat, origin, {
+      mode: 'open', polar: 'pg-sport', preferredStartMs: frames[0]!.validMs, solved: earlySolved
+    });
+    expect(hourAtH0.routes[0]?.startFrame).toBe('h0');
+
+    // 4. Realistic-V (`48x48`, `V >= 120`) zero-route fallback across 4 blocked starts (`h0..h3`):
+    // `isLeg1Blocked` skips cached null first legs so blocked starts do not starve fallback before reaching open `h4`.
+    const bigLat = makeSyntheticLattice({ columns: 48, rows: 48, climbMps: 2.3, ceilingM: 2900, windU: 1.0, windV: 0 });
+    const bigCells = 48 * 48, bigO = 24 * 48 + 24;
+    for (let f = 0; f < 4; f++) {
+      for (let r = 22; r <= 26; r++) {
+        for (let c = 22; c <= 26; c++) {
+          const idx = r * 48 + c;
+          if (idx !== bigO) bigLat.hazard[f * bigCells + idx] = 1;
+        }
+      }
+    }
+    const bigSolved = solveXcOpenGrid(bigLat, XC_POLAR_PRESETS['pg-sport'], { allowWindHazard: true });
+    for (let f = 0; f < 4; f++) bigSolved.openM[f * bigCells + bigO] = 120_000 - f * 5000;
+    let bigSteps = 0;
+    const fbRes = suggestXcRoutes(
+      bigLat,
+      { lat: bigLat.lats[bigO]!, lon: bigLat.lons[bigO]!, groundM: 600 },
+      { polar: 'pg-sport', solved: bigSolved, checkpoint: () => { bigSteps++; } }
+    );
+    expect(fbRes.routes.length).toBeGreaterThan(0);
+    expect(fbRes.summary.unflyableReason).toBeNull();
+    expect(fbRes.routes[0]!.startFrame).toBe(bigLat.frames[4]!.id);
+    expect(bigSteps).toBeLessThan(10_000);
+
+    // 5. Un-climbable start hours (`canClimbOut === false`) are excluded before `activeStarts` selection:
+    // top 3 inflated starts (`h0..h2`) pass `validStarts` (`climbMps = 0.16`) but fail climb-out crossing into `h3` hazard,
+    // so only pre-filtering keeps `h4..h6` reachable inside 10 evals.
+    const unClimbLat = makeBase();
+    for (const f of [0, 1, 2]) unClimbLat.climbMps[f * cells + oCell] = 0.16;
+    unClimbLat.hazard[3 * cells + oCell] = 1;
+    const unClimbSolved = solveXcOpenGrid(unClimbLat, XC_POLAR_PRESETS['pg-sport'], { allowWindHazard: true });
+    unClimbSolved.openM[0 * cells + oCell] = 140_000;
+    unClimbSolved.openM[1 * cells + oCell] = 130_000;
+    unClimbSolved.openM[2 * cells + oCell] = 120_000;
+    const bounded = suggestXcRoutes(unClimbLat, origin, {
+      mode: 'open', polar: 'pg-sport', maxEvaluations: 10, solved: unClimbSolved
+    });
+    expect(bounded.routes.length).toBeGreaterThan(0);
+    expect(['h4', 'h5', 'h6']).toContain(bounded.routes[0]!.startFrame);
+
+    // 6. `diagnose` ignores an unclimbable sunset frame and combines trailing `hardHaz || unavailable`
+    const sunsetLat = makeBase();
+    // Only `h0` and sunset `h7` pass `validStarts`; `h1` is hazardous (blocking `h0` climb-out), while `h7` is sunset (`!canClimbOut`).
+    for (let f = 1; f < F - 1; f++) sunsetLat.climbMps[f * cells + oCell] = 0;
+    sunsetLat.climbMps[0 * cells + oCell] = 0.2;
+    sunsetLat.hazard[1 * cells + oCell] = 1;
+    const sunsetRes = suggestXcRoutes(sunsetLat, origin, { polar: 'pg-sport' });
+    expect(sunsetRes.routes).toHaveLength(0);
+    expect(sunsetRes.summary.unflyableReason).toBe('hazard');
+
+    // Mixed trailing `hardHaz` (after `h0`) + `unavailable` (after `h2`) -> reports `'hazard'`
+    const trailMixLat = makeBase();
+    for (let f = 0; f < F; f++) trailMixLat.climbMps[f * cells + oCell] = 0;
+    trailMixLat.climbMps[0 * cells + oCell] = 0.2;
+    trailMixLat.climbMps[2 * cells + oCell] = 0.2;
+    trailMixLat.hazard[1 * cells + oCell] = 1;
+    trailMixLat.unavailable[3 * cells + oCell] = 1;
+    const trailMixRes = suggestXcRoutes(trailMixLat, origin, { polar: 'pg-sport' });
+    expect(trailMixRes.routes).toHaveLength(0);
+    expect(trailMixRes.summary.unflyableReason).toBe('hazard');
+
+    // 7. `nbOpenScore` ignores unreachable high-crest neighbor (`crestM[ni] + 180 > ceilingM[fc]`)
+    const highNbLat = makeBase();
+    const highNbCell = oCell + 1;
+    highNbLat.crestM[highNbCell] = 2000;
+    // Morning `h0..h2` have low 1600 m CBL (`< 2000 + 180`, cannot reach `highNbCell`) and weak climb; `h4` has 2800 m CBL and strong climb
+    for (let f = 0; f < 3; f++) {
+      highNbLat.ceilingM[f * cells + oCell] = 1600;
+      highNbLat.climbMps[f * cells + oCell] = 0.6;
+      for (let i = 0; i < cells; i++) if (i !== oCell) highNbLat.climbMps[f * cells + i] = 0;
+    }
+    const highNbSolved = solveXcOpenGrid(highNbLat, XC_POLAR_PRESETS['pg-sport'], { allowWindHazard: true });
+    for (let f = 0; f < F; f++) highNbSolved.openM[f * cells + oCell] = 0;
+    // Inflate unreachable high-crest neighbor at `h0..h2` while reachable valley neighbors only open at `h4`
+    for (let f = 0; f < 3; f++) highNbSolved.openM[f * cells + highNbCell] = 200_000;
+    const highNbRes = suggestXcRoutes(highNbLat, origin, { polar: 'pg-sport', solved: highNbSolved });
+    expect(highNbRes.routes.length).toBeGreaterThan(0);
+    expect(['h3', 'h4', 'h5']).toContain(highNbRes.routes[0]!.startFrame);
+  });
 });

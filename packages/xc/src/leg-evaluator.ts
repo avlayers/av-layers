@@ -24,6 +24,8 @@ export function closedSubTriPts(x: number, y: number, z: number): number {
 
 interface ChainEvaluator {
   readonly maxRouteM: number;
+  canClimbOut(startFrameIdx: number): boolean;
+  isLeg1Blocked(startFrameIdx: number, vertexIdx: number): boolean;
   evalChain(chain: readonly number[], startFrameIdx: number, mode: XcRouteMode, departOffsetMs?: number): SuggestedXcRoute | null;
   simpleQuad(a: number, b: number, c: number): boolean;
   windHazardShare(route: SuggestedXcRoute): number;
@@ -332,17 +334,24 @@ export function createChainEvaluator(
   const launchCache = new Map<number, { readyMs: number; topAltM: number; minClearM: number; windHaz: boolean; danger: boolean } | null>();
   const leg1Cache = new Map<number, LegOutcome | null>();
 
-  const evalChain = (chain: readonly number[], f0: number, mode: XcRouteMode, departOffsetMs = 0): SuggestedXcRoute | null => {
-    if (chain.length < 2) return null;
-    const departMs = frames[f0]!.validMs + departOffsetMs;
-    const depFrameIdx = departOffsetMs ? frameAtMs(departMs) : f0;
+  const climbOutFor = (f0: number, departOffsetMs = 0) => {
     const slot = departOffsetMs === 0 ? 0 : departOffsetMs === 1_800_000 ? 1 : -1;
     const lKey = slot >= 0 ? f0 * 2 + slot : -1;
     let climbOut = lKey >= 0 ? launchCache.get(lKey) : undefined;
     if (climbOut === undefined) {
-      climbOut = climbOutAt(departMs);
+      climbOut = climbOutAt(frames[f0]!.validMs + departOffsetMs);
       if (lKey >= 0) launchCache.set(lKey, climbOut);
     }
+    return { climbOut, lKey };
+  };
+  const canClimbOut = (f0: number): boolean => climbOutFor(f0, 0).climbOut !== null;
+  const isLeg1Blocked = (f0: number, v: number): boolean => leg1Cache.get((f0 * 2 * V + v) * 2) === null;
+
+  const evalChain = (chain: readonly number[], f0: number, mode: XcRouteMode, departOffsetMs = 0): SuggestedXcRoute | null => {
+    if (chain.length < 2) return null;
+    const departMs = frames[f0]!.validMs + departOffsetMs;
+    const depFrameIdx = departOffsetMs ? frameAtMs(departMs) : f0;
+    const { climbOut, lKey } = climbOutFor(f0, departOffsetMs);
     if (!climbOut) return null;
 
     const launchDwellSeconds = Math.max(0, Math.round((climbOut.readyMs - departMs) / 1000));
@@ -453,5 +462,5 @@ export function createChainEvaluator(
     MAX_SUGGESTED_ROUTE_M,
     Math.max(5000, ((Math.max(nomMaxMs, delMaxMs) - frames[daylightFrames[0]!]!.validMs) / 1000) * maxGs + 100)
   );
-  return { maxRouteM, evalChain, simpleQuad, windHazardShare: r => routeWindShares.get(r) ?? 0, dangerShare: r => routeDangerShares.get(r) ?? 0, frameAtMs };
+  return { maxRouteM, canClimbOut, isLeg1Blocked, evalChain, simpleQuad, windHazardShare: r => routeWindShares.get(r) ?? 0, dangerShare: r => routeDangerShares.get(r) ?? 0, frameAtMs };
 }

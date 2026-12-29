@@ -135,8 +135,14 @@ export function suggestXcRoutes(
     if (oUnav === framesIn.length) return 'unavailable';
     const hasFocus = Boolean(focus?.length);
     if (hasFocus) {
-      if (focus!.every(f => f + 1 < F && hardHaz((f + 1) * cells + oCell, true))) return 'hazard';
-      if (focus!.every(f => f + 1 < F && unavailable[(f + 1) * cells + oCell] === 1)) return 'unavailable';
+      let nH = 0, nU = 0;
+      for (const f of focus!) {
+        if (f + 1 >= F) continue;
+        const nfc = (f + 1) * cells + oCell;
+        if (hardHaz(nfc, true)) nH++;
+        else if (unavailable[nfc] === 1) nU++;
+      }
+      if (nH + nU === focus!.length) return nH > 0 ? 'hazard' : 'unavailable';
     }
     const ringFrames = hasFocus ? focus! : core;
     const r0 = (oCell / C) | 0, c0 = oCell - r0 * C;
@@ -175,37 +181,108 @@ export function suggestXcRoutes(
   });
 
   const want = options.mode ?? 'auto';
-  const openScore = (f: number) => solved.openM[f * cells + oCell]! * (windOnlyHazard?.[f * cells + oCell] ? 0.88 : 1);
-  const hasTri = validStarts.some(f => solved.triangleM[f * cells + oCell]! > 0);
-  const closedScore = (f: number): number => {
-    const fc = f * cells + oCell, pen = windOnlyHazard?.[fc] ? 0.7 : 1;
-    if (hasTri) return solved.triangleM[fc]! * pen;
-    const vEff = Math.max(1.5, effectiveXcAirspeedMps(polar, climbMps[fc]!)), w0 = Math.hypot(windU[fc]!, windV[fc]!);
-    if (!Number.isFinite(w0)) return 0;
-    const nfc = (f + 1) * cells + oCell;
-    const w1 = f + 1 < F && daylight[nfc] && !unavailable[nfc] ? Math.hypot(windU[nfc]!, windV[nfc]!) : NaN;
-    const w = Number.isFinite(w1) ? Math.max(w0, 0.5 * (w0 + w1)) : w0;
-    return solved.openM[fc]! * (Math.max(0, vEff - w) / (vEff + w)) * pen;
-  };
-  const openRank = [...validStarts].sort((a, b) => openScore(b) - openScore(a));
-  const closedRank = [...validStarts].sort((a, b) => closedScore(b) - closedScore(a));
-  const activeStarts: number[] = [validStarts[0]!];
-  const addStart = (f: number | undefined) => { if (f !== undefined && activeStarts.length < 3 && !activeStarts.includes(f)) activeStarts.push(f); };
-  if (want === 'auto') { addStart(openRank[0]); addStart(closedRank[0]); }
-  for (const f of want === 'fai' || want === 'flat' || want === 'oar' ? closedRank : openRank) addStart(f);
+  const lastDayF = dayFrames.at(-1)!, lastDayMs = frames[lastDayF]!.validMs;
+  const trimAir = Math.max(1.5, polar.trimSpeedKmh / 3.6);
+  const oRow = (oCell / C) | 0, oCol = oCell - oRow * C;
+  const oNeighbors: number[] = [];
+  let peakOpenM = solved.dayPeakOpenM[oCell]!;
+  for (let dr = -1; dr <= 1; dr++) {
+    const nr = oRow + dr;
+    if (nr < 0 || nr >= R) continue;
+    for (let dc = -1; dc <= 1; dc++) {
+      const nc = wrapLongitude ? (((oCol + dc) % C) + C) % C : oCol + dc;
+      if (nc < 0 || nc >= C) continue;
+      const ni = nr * C + nc;
+      if (solved.dayPeakOpenM[ni]! > peakOpenM) peakOpenM = solved.dayPeakOpenM[ni]!;
+      if (ni !== oCell && covered[ni] && land[ni] && !oNeighbors.includes(ni)) oNeighbors.push(ni);
+    }
+  }
 
-  const lastDayMs = frames[dayFrames.at(-1)!]!.validMs;
   options.checkpoint?.();
   const graph = buildCandidateGraph(workLattice, solved, originTp, origLoc, dayFrames, polar);
-  const { maxRouteM, evalChain, simpleQuad, windHazardShare, dangerShare } = createChainEvaluator(workLattice, polar, graph, oCell, originGnd, dayFrames);
+  const { maxRouteM, canClimbOut, isLeg1Blocked, evalChain, simpleQuad, windHazardShare, dangerShare } = createChainEvaluator(workLattice, polar, graph, oCell, originGnd, dayFrames);
   const { vertices, triVertexLimit, oarVertexLimit, pairDistM } = graph;
   const V = vertices.length;
 
-  let evals = 0;
+  const climbableStarts = validStarts.filter(f => { options.checkpoint?.(); return canClimbOut(f); });
+  if (!climbableStarts.length) {
+    const nonSunset = validStarts.filter(f => f !== lastDayF);
+    return reply(diagnose(elig, nonSunset.length ? nonSunset : validStarts));
+  }
+
+  const hasTri = climbableStarts.some(f => solved.triangleM[f * cells + oCell]! > 0);
+  type StartMetric = { o: number; c: number; no: number; nc: number; po: number; pc: number; pb: number };
+  const metric = new Map<number, StartMetric>();
+  for (const f of climbableStarts) {
+    const fc = f * cells + oCell, fOff = f * cells;
+    const wh0 = Boolean(windOnlyHazard?.[fc]), oPen = wh0 ? 0.88 : 1, cPen = wh0 ? 0.7 : 1;
+    const vEff = Math.max(1.5, effectiveXcAirspeedMps(polar, climbMps[fc]!));
+    const w0 = Math.hypot(windU[fc]!, windV[fc]!);
+    const nfc = (f + 1) * cells + oCell;
+    const w1 = f + 1 < F && daylight[nfc] && !unavailable[nfc] ? Math.hypot(windU[nfc]!, windV[nfc]!) : NaN;
+    const w = Number.isFinite(w0) ? (Number.isFinite(w1) ? Math.max(w0, 0.5 * (w0 + w1)) : w0) : NaN;
+    const cRat = Number.isFinite(w) ? Math.max(0, vEff - w) / (vEff + w) : 0;
+    const bRat = Number.isFinite(w) ? vEff / (vEff + w) : 0;
+    const oM = solved.openM[fc]!, ceil0 = Math.min(ceilingM[fc]!, oAirMax);
+    let nbO = 0, nbC = 0;
+    for (const ni of oNeighbors) {
+      if (crestM[ni]! + 180 > ceil0) continue;
+      const d = solved.openM[fOff + ni]!;
+      if (d <= 0) continue;
+      const wh = wh0 || Boolean(windOnlyHazard?.[fOff + ni]);
+      const dO = d * (wh ? 0.88 : 1), dC = d * (wh ? 0.7 : 1);
+      if (dO > nbO) nbO = dO;
+      if (dC > nbC) nbC = dC;
+    }
+    const clF = Math.min(1, vEff / trimAir);
+    const rem = vEff * Math.max(1800, Math.min(14_400, (lastDayMs - frames[f]!.validMs) / 1000));
+    metric.set(f, {
+      o: oM * oPen,
+      c: hasTri ? solved.triangleM[fc]! * cPen : oM * cRat * cPen,
+      no: nbO * clF,
+      nc: nbC * clF * cRat,
+      po: rem * oPen,
+      pc: rem * cRat * cPen,
+      pb: rem * bRat * cPen
+    });
+  }
+  const openRank = [...climbableStarts].sort((a, b) => {
+    const ma = metric.get(a)!, mb = metric.get(b)!;
+    return mb.o - ma.o || mb.no - ma.no || mb.po - ma.po;
+  });
+  const closedRank = [...climbableStarts].sort((a, b) => {
+    const ma = metric.get(a)!, mb = metric.get(b)!;
+    return mb.c - ma.c || mb.nc - ma.nc || mb.pc - ma.pc || mb.pb - ma.pb;
+  });
+  const wantClosed = want === 'fai' || want === 'flat' || want === 'oar';
+  const primaryRank = wantClosed ? closedRank : openRank;
+  const activeStarts: number[] = [];
+  const addStart = (f: number | undefined) => { if (f !== undefined && activeStarts.length < 3 && !activeStarts.includes(f)) activeStarts.push(f); };
+  if (options.preferredStartMs != null && Number.isFinite(options.preferredStartMs)) {
+    addStart(climbableStarts[0]);
+    if (want === 'auto') { addStart(openRank[0]); addStart(closedRank[0]); }
+  } else {
+    if (want === 'auto') { addStart(openRank[0]); addStart(closedRank[0]); }
+    else addStart(primaryRank[0]);
+    const mTop = metric.get(primaryRank[0]!)!;
+    const key: keyof StartMetric = wantClosed
+      ? (mTop.c > 0 ? 'c' : mTop.nc > 0 ? 'nc' : mTop.pc > 0 ? 'pc' : 'pb')
+      : (mTop.o > 0 ? 'o' : mTop.no > 0 ? 'no' : 'po');
+    const minGood = mTop[key] * 0.6;
+    addStart(climbableStarts.find(f => metric.get(f)![key] >= minGood));
+  }
+  for (const f of primaryRank) addStart(f);
+
+  let evals = 0, skips = 0;
   const maxEvals = options.maxEvaluations ?? 36_000;
+  let evalCap = maxEvals;
   const best = new Map<XcRouteMode, SuggestedXcRoute>(), bestRank = new Map<XcRouteMode, number>(), bestWh = new Map<XcRouteMode, number>(), bestDn = new Map<XcRouteMode, number>();
   const consider = (chain: readonly number[], f0: number, mode: XcRouteMode) => {
-    if (evals >= maxEvals) return;
+    if (evals >= evalCap) return;
+    if (chain.length > 2 && chain[0] === 0 && isLeg1Blocked(f0, chain[1]!)) {
+      if ((++skips & 255) === 0) options.checkpoint?.();
+      return;
+    }
     evals++;
     options.checkpoint?.();
     const base = evalChain(chain, f0, mode, 0);
@@ -215,33 +292,28 @@ export function suggestXcRoutes(
     const lateOk = evalChain(chain, f0, mode, 1_800_000) !== null;
     const verified: SuggestedXcRoute = { ...base, robustLate30m: lateOk };
     const vr = rankRoute(verified, lastDayMs, lateOk, wh, dn);
-    if (vr > cur) { bestRank.set(mode, vr); bestWh.set(mode, wh); bestDn.set(mode, dn); best.set(mode, verified); }
+    if (vr > cur) { bestRank.set(mode, vr); bestWh.set(mode, wh); bestDn.set(mode, dn); best.set(mode, verified); evalCap = maxEvals; }
   };
 
   const wantOpen = want === 'auto' || want === 'open';
   const wantTri = want === 'auto' || want === 'fai' || want === 'flat';
-  for (let u = 1; u < V && evals < maxEvals; u++) {
-    const dM = pairDistM[u]!;
-    for (const f0 of activeStarts) {
-      if ((want === 'auto' || want === 'oar') && u < oarVertexLimit && dM * 2 <= maxRouteM) consider([0, u, 0], f0, 'oar');
-      if (wantOpen && dM <= maxRouteM) consider([0, u], f0, 'open');
+  const evalDirect = (starts: readonly number[]) => {
+    for (let u = 1; u < V && evals < evalCap; u++) {
+      const dM = pairDistM[u]!;
+      for (const f0 of starts) {
+        if ((want === 'auto' || want === 'oar') && u < oarVertexLimit && dM * 2 <= maxRouteM) consider([0, u, 0], f0, 'oar');
+        if (wantOpen && dM <= maxRouteM) consider([0, u], f0, 'open');
+      }
     }
-  }
+  };
+  evalDirect(activeStarts);
+  const remStarts = primaryRank.filter(f => !activeStarts.includes(f));
+  if (!best.size && remStarts.length) evalCap = Math.min(maxEvals, Math.max(evals + 1, Math.floor(maxEvals * 0.65)));
 
   const maxTriV = Math.min(V, triVertexLimit);
   const pairLim = wantOpen ? V : maxTriV;
   const openCut = bestRank.get('open') ?? -1;
   const minOpenM = openCut > 0 ? ((openCut - 0.1) / (XC_MULTIPLIERS.open * 1.2305)) * 1000 : 0;
-  const oRow = (oCell / C) | 0, oCol = oCell - oRow * C;
-  let peakOpenM = solved.dayPeakOpenM[oCell]!;
-  for (let dr = -1; dr <= 1; dr++) {
-    const nr = oRow + dr;
-    if (nr < 0 || nr >= R) continue;
-    for (let dc = -1; dc <= 1; dc++) {
-      const nc = wrapLongitude ? (((oCol + dc) % C) + C) % C : oCol + dc;
-      if (nc >= 0 && nc < C && solved.dayPeakOpenM[nr * C + nc]! > peakOpenM) peakOpenM = solved.dayPeakOpenM[nr * C + nc]!;
-    }
-  }
   const maxClosedM = Math.min(maxRouteM, Math.max(60_000, peakOpenM * 3.1));
   const openPairs: { mid: number; far: number; distM: number }[] = [];
   const triCands: { chains: readonly (readonly number[])[]; perimM: number; mult: number; mode: 'fai' | 'flat' }[] = [];
@@ -282,12 +354,15 @@ export function suggestXcRoutes(
   }
 
   openPairs.sort((a, b) => b.distM - a.distM);
-  for (const { mid, far, distM } of openPairs) {
-    if (evals >= maxEvals) break;
-    const cut = bestRank.get('open') ?? -1;
-    if (cut > 0 && (distM / 1000) * XC_MULTIPLIERS.open * 1.2305 + 0.1 <= cut) break;
-    for (const f0 of activeStarts) consider([0, mid, far], f0, 'open');
-  }
+  const evalOpenPairs = (starts: readonly number[]) => {
+    for (const { mid, far, distM } of openPairs) {
+      if (evals >= evalCap) break;
+      const cut = bestRank.get('open') ?? -1;
+      if (cut > 0 && (distM / 1000) * XC_MULTIPLIERS.open * 1.2305 + 0.1 <= cut) break;
+      for (const f0 of starts) consider([0, mid, far], f0, 'open');
+    }
+  };
+  evalOpenPairs(activeStarts);
 
   if (baselines.length) {
     const maxB = Math.max(10_000, maxClosedM * 0.52), bands: (typeof baselines)[] = Array.from({ length: 6 }, () => []);
@@ -328,22 +403,36 @@ export function suggestXcRoutes(
   }
 
   triCands.sort((a, b) => b.perimM * b.mult - a.perimM * a.mult);
-  for (const { chains, perimM, mult, mode: tMode } of triCands) {
-    if (evals >= maxEvals) break;
-    const upper = (perimM / 1000) * mult * 1.2305 + 0.1;
-    const cut = bestRank.get(tMode) ?? -1;
-    if (cut > 0 && upper <= cut) {
-      if (want !== 'auto') break;
-      const otherCut = bestRank.get(tMode === 'fai' ? 'flat' : 'fai') ?? -1;
-      if (otherCut > 0 && upper <= otherCut) break;
-      continue;
+  const evalTriCands = (starts: readonly number[]) => {
+    for (const { chains, perimM, mult, mode: tMode } of triCands) {
+      if (evals >= evalCap) break;
+      const upper = (perimM / 1000) * mult * 1.2305 + 0.1;
+      const cut = bestRank.get(tMode) ?? -1;
+      if (cut > 0 && upper <= cut) {
+        if (want !== 'auto') break;
+        const otherCut = bestRank.get(tMode === 'fai' ? 'flat' : 'fai') ?? -1;
+        if (otherCut > 0 && upper <= otherCut) break;
+        continue;
+      }
+      for (const f0 of starts) for (const ch of chains) consider(ch, f0, tMode);
     }
-    for (const f0 of activeStarts) for (const ch of chains) consider(ch, f0, tMode);
+  };
+  evalTriCands(activeStarts);
+
+  if (!best.size && evals < maxEvals) {
+    for (let i = 0; i < remStarts.length && evals < maxEvals; i++) {
+      evalCap = Math.min(maxEvals, evals + Math.max(1500, Math.floor((maxEvals - evals) / (remStarts.length - i))));
+      const s = [remStarts[i]!];
+      evalDirect(s);
+      evalOpenPairs(s);
+      evalTriCands(s);
+      if (best.size) break;
+    }
   }
 
   const routes = [...best.values()].sort((a, b) =>
     rankRoute(b, lastDayMs, b.robustLate30m, bestWh.get(b.mode) ?? 0, bestDn.get(b.mode) ?? 0)
     - rankRoute(a, lastDayMs, a.robustLate30m, bestWh.get(a.mode) ?? 0, bestDn.get(a.mode) ?? 0)
   );
-  return reply(routes.length ? null : diagnose(elig, validStarts), routes, best);
+  return reply(routes.length ? null : diagnose(elig, climbableStarts), routes, best);
 }
