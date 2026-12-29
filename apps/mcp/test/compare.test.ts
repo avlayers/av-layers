@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, type PinnedBuild } from '@av/client';
+import { ApiError, siteDay, type PinnedBuild } from '@av/client';
+import { getProduct } from '@av/contracts/models';
 import { fixtureLatest } from '~tests/forecast-fixture';
 import { fixturePointFetch, fixtureProfileBuild, retainedProfileBuild } from '~tests/client-point-fixture';
 import { reasonCode } from '~tests/hour-fixture';
@@ -279,5 +280,160 @@ describe('compare', () => {
     }), place, options);
     const midDay = midAns.days[0]!;
     expect(midDay.kind === 'compared' && midDay.trend).toMatchObject({ verdict: 'not_compared' });
+  });
+
+  it('cuts off live daylight at exact sunset, preserves lookahead before sunset, and avoids weather reads after sunset', async () => {
+    type FrameBody = { validTime: string; layers: Record<string, { value: number | null; status: string }> };
+    const sunset = siteDay('2026-10-30', 'Europe/Zurich', place).sun!.sunset;
+    const cloneModel = (model: 'icon-eu' | 'gfs'): PinnedBuild => {
+      const copy = JSON.parse(JSON.stringify(build).replaceAll('builds/gfs/', `builds/${model}/`)) as PinnedBuild;
+      (copy.manifest as { model: string }).model = model;
+      copy.manifest.source = { ...copy.manifest.source, model };
+      copy.manifest.mapData = { sha256: 'c'.repeat(64), bytes: 1024 };
+      return copy;
+    };
+    const shape = (openUtc: readonly number[], stormUtc: readonly number[] = []) => (frame: FrameBody) => {
+      const hour = new Date(frame.validTime).getUTCHours();
+      const set = (layer: string, value: number) => { const cell = frame.layers[layer]; if (cell && cell.value !== null) cell.value = value; };
+      const open = openUtc.includes(hour);
+      set('star-rating', open ? 3 : 0);
+      set('star-rating-reason', reasonCode(open ? 'climb' : 'no-thermals', 0));
+      set('storm-level', stormUtc.includes(hour) ? 2 : 0);
+      set('cape-jkg', 100); set('precip-rate', 0); set('wind-gust-10m', 6);
+      set('usable-lift-msl', open ? 3500 : 1500); set('usable-lift-agl', open ? 2000 : 0);
+      set('surface-lcl-msl', 4000); set('visibility', 20_000);
+    };
+    const multi = (runs: readonly PinnedBuild[], atNow: number, edit: (model: string, frame: FrameBody) => void, calls: string[] = []) =>
+      new LaunchClient({ baseUrl: 'https://api.test', now: () => atNow, fetchImpl: async input => {
+        const url = new URL(String(input)), model = url.pathname.split('/')[3] ?? '';
+        calls.push(url.pathname);
+        if (url.pathname.endsWith('/catalog')) return new Response(JSON.stringify({ models: runs.map(run => ({ model: run.manifest.model, available: true, cycle: run.manifest.cycle })) }), { headers: { 'content-type': 'application/json' } });
+        const run = runs.find(item => item.manifest.model === model);
+        if (!run) return new Response(JSON.stringify({ error: { code: 'not-found', message: 'none' } }), { status: 404, headers: { 'content-type': 'application/json' } });
+        const body = url.pathname.endsWith('/latest') ? fixtureLatest(run.manifest) : fixturePointFetch(run, url.href) as { frames: FrameBody[] };
+        if ('frames' in body) for (const frame of body.frames) edit(model, frame);
+        return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+      } });
+
+    // 1 second before sunset: 17:00 local (16:00 UTC) is still live and post-sunset lookahead (18:00 local = 17:00 UTC) splits on storm.
+    const runs = [cloneModel('icon-eu'), cloneModel('gfs')];
+    const req = { ...place, date: '2026-10-30', launch_altitude_msl_m: 1500 };
+    const beforeCalls: string[] = [];
+    const before = await compareForecast(multi(runs, sunset - 1000, (model, frame) => {
+      shape([16], model === 'icon-eu' ? [17] : [])(frame);
+    }, beforeCalls), req, { ...options, now: () => sunset - 1000 });
+    const beforeDay = before.days[0]!;
+    expect(beforeDay.kind).toBe('compared');
+    if (beforeDay.kind !== 'compared') return;
+    expect(beforeDay.models.every(m => m.windows.length === 1 && m.windows[0]!.from === '17:00' && m.windows[0]!.to === '17:00')).toBe(true);
+    expect(beforeDay.agreement).toMatchObject({ verdict: 'split', differ: [expect.objectContaining({ what: 'hazard', high: 'storm', models_high: ['icon-eu'], hours: ['18:00'] })] });
+    expect(beforeCalls.some(path => /\/(sample|profile)$/.test(path))).toBe(true);
+
+    // At sunset and 1 second after sunset: no live window remains, meaning says no daylight left, and zero weather pages are read.
+    for (const clock of [sunset, sunset + 1000]) {
+      const calls: string[] = [];
+      const ans = await compareForecast(client(calls), { ...place, date: '2026-10-30' }, { ...options, now: () => clock });
+      const day = ans.days[0]!;
+      expect(day.kind).toBe('compared');
+      if (day.kind !== 'compared') return;
+      expect(day.agreement).toMatchObject({ verdict: 'not_judged', reason: 'no_daylight_left' });
+      expect(day.meaning).toMatch(/^Agreement is not established: no daylight hours are left in the day/);
+      expect(day.models.every(m => m.windows.length === 0)).toBe(true);
+      expect(ans.requests_estimated).toBe(0);
+      expect(calls.filter(path => /\/(sample|profile)$/.test(path))).toEqual([]);
+    }
+
+    // Shared gap inside required coverage: both models omit 12:00 UTC (13:00 local) -> unchecked_hours, never agree_no_window.
+    const gapHours = Array.from({ length: 24 }, (_, i) => i + 1).filter(h => h !== 12);
+    const makeGapModel = (model: 'icon-eu' | 'gfs'): PinnedBuild => {
+      const base = fixtureProfileBuild({ frameHours: gapHours, mapFrameCount: gapHours.length });
+      const copy = JSON.parse(JSON.stringify(base).replaceAll('builds/gfs/', `builds/${model}/`)) as PinnedBuild;
+      (copy.manifest as { model: string }).model = model;
+      copy.manifest.source = { ...copy.manifest.source, model };
+      copy.manifest.mapData = { sha256: 'c'.repeat(64), bytes: 1024 };
+      return copy;
+    };
+    const gapRuns = [makeGapModel('icon-eu'), makeGapModel('gfs')];
+    const gapAns = await compareForecast(multi(gapRuns, now, (_model, frame) => shape([])(frame)), req, options);
+    const gapDay = gapAns.days[0]!;
+    expect(gapDay.kind).toBe('compared');
+    if (gapDay.kind !== 'compared') return;
+    expect(gapDay.agreement).toMatchObject({ verdict: 'not_judged', reason: 'unchecked_hours', unchecked_hours: ['13:00'] });
+    expect(gapDay.unread_models).toMatchObject({ 'icon-eu': '1_hours_missing', gfs: '1_hours_missing' });
+  });
+
+  it('handles polar day, polar night, and fractional UTC offsets consistently', async () => {
+    type FrameBody = { validTime: string; layers: Record<string, { value: number | null; status: string }> };
+    const shiftBuild = (model: 'icon-eu' | 'gfs', cycleIso: string): PinnedBuild => {
+      const base = fixtureProfileBuild({ frameHours: Array.from({ length: 48 }, (_, i) => i + 1), mapFrameCount: 48 });
+      const copy = JSON.parse(JSON.stringify(base).replaceAll('builds/gfs/', `builds/${model}/`)) as PinnedBuild;
+      const cycleMs = Date.parse(cycleIso);
+      (copy.manifest as { model: string }).model = model;
+      copy.manifest.cycle = cycleIso;
+      copy.manifest.createdAt = cycleIso;
+      copy.manifest.expiresAt = new Date(cycleMs + 72 * 3_600_000).toISOString();
+      copy.manifest.source = { ...copy.manifest.source, model };
+      copy.manifest.descriptors.bounds = [...getProduct(model)!.bounds];
+      copy.manifest.mapData = { sha256: 'c'.repeat(64), bytes: 1024 };
+      copy.manifest.frames = copy.manifest.frames.map((frame, i) => {
+        const ms = cycleMs + (i + 1) * 3_600_000;
+        return { ...frame, validTime: new Date(ms).toISOString(), intervalStart: new Date(ms - 3_600_000).toISOString(), intervalEnd: new Date(ms).toISOString() };
+      });
+      return copy;
+    };
+    const shape = (openUtc: readonly number[]) => (_model: string, frame: FrameBody) => {
+      const hour = new Date(frame.validTime).getUTCHours();
+      const set = (layer: string, value: number) => { const cell = frame.layers[layer]; if (cell && cell.value !== null) cell.value = value; };
+      const open = openUtc.includes(hour);
+      set('star-rating', open ? 3 : 0);
+      set('star-rating-reason', reasonCode(open ? 'climb' : 'no-thermals', 0));
+      set('storm-level', 0); set('cape-jkg', 100); set('precip-rate', 0); set('wind-gust-10m', 6);
+      set('usable-lift-msl', open ? 3500 : 1500); set('usable-lift-agl', open ? 2000 : 0);
+      set('surface-lcl-msl', 4000); set('visibility', 20_000);
+    };
+    const makeClient = (runs: readonly PinnedBuild[], atNow: number, edit: (model: string, frame: FrameBody) => void, calls: string[] = []) =>
+      new LaunchClient({ baseUrl: 'https://api.test', now: () => atNow, fetchImpl: async input => {
+        const url = new URL(String(input)), model = url.pathname.split('/')[3] ?? '';
+        calls.push(url.pathname);
+        if (url.pathname.endsWith('/catalog')) return new Response(JSON.stringify({ models: runs.map(run => ({ model: run.manifest.model, available: true, cycle: run.manifest.cycle })) }), { headers: { 'content-type': 'application/json' } });
+        const run = runs.find(item => item.manifest.model === model);
+        if (!run) return new Response(JSON.stringify({ error: { code: 'not-found', message: 'none' } }), { status: 404, headers: { 'content-type': 'application/json' } });
+        const body = url.pathname.endsWith('/latest') ? fixtureLatest(run.manifest) : fixturePointFetch(run, url.href) as { frames: FrameBody[] };
+        if ('frames' in body) for (const frame of body.frames) edit(model, frame);
+        return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+      } });
+
+    // Polar day in Tromso (2026-06-21, Europe/Oslo UTC+2, covered by icon-eu up to 70.5 N): after 18:00 local, reads remaining daylight through 23:00 local (21:00 UTC) instead of stopping at 18:00 + 3h.
+    const tromso = { lat: 69.65, lon: 18.95 };
+    const polarDayNow = Date.parse('2026-06-21T17:30:00Z'); // 19:30 local
+    const polarRuns = [shiftBuild('icon-eu', '2026-06-21T12:00:00Z')];
+    const polarOpen = await compareForecast(makeClient(polarRuns, polarDayNow, shape([20, 21])), { ...tromso, date: '2026-06-21', launch_altitude_msl_m: 1500 }, { ...options, now: () => polarDayNow });
+    const polarDay = polarOpen.days[0]!;
+    expect(polarDay.kind).toBe('compared');
+    if (polarDay.kind !== 'compared') return;
+    expect(polarDay.agreement).toMatchObject({ verdict: 'one_core' });
+    expect(polarDay.models).toEqual([expect.objectContaining({ model: 'icon-eu', state: 'read', windows: [{ from: '22:00', to: '23:00' }] })]);
+
+    // Polar night in Tromso (2026-12-21): no daylight left and zero weather page reads (requests_estimated === 0, no profile reads).
+    const polarNightNow = Date.parse('2026-12-21T10:00:00Z');
+    const polarNightRuns = [shiftBuild('icon-eu', '2026-12-21T06:00:00Z')];
+    const polarNightCalls: string[] = [];
+    const polarNight = await compareForecast(makeClient(polarNightRuns, polarNightNow, shape([]), polarNightCalls), { ...tromso, date: '2026-12-21' }, { ...options, now: () => polarNightNow });
+    expect(polarNight.days[0]).toMatchObject({ kind: 'compared', agreement: { verdict: 'not_judged', reason: 'no_daylight_left' } });
+    expect(polarNight.requests_estimated).toBe(0);
+    expect(polarNightCalls.filter(path => path.endsWith('/profile'))).toEqual([]);
+
+    // Fractional UTC offset (Australia/Adelaide, UTC+10:30 on 2026-10-30): 1s before sunset keeps the :30 window, at sunset cuts off with zero weather reads.
+    const adelaide = { lat: -34.9, lon: 138.6 };
+    const adelaideSunset = siteDay('2026-10-30', 'Australia/Adelaide', adelaide).sun!.sunset;
+    const adelaideRuns = [shiftBuild('gfs', '2026-10-30T00:00:00Z')];
+    const lastUtc = Math.floor(adelaideSunset / 3_600_000) * 3_600_000;
+    const beforeAdelaide = await compareForecast(makeClient(adelaideRuns, adelaideSunset - 1000, shape([new Date(lastUtc).getUTCHours()])), { ...adelaide, date: '2026-10-30', launch_altitude_msl_m: 1500 }, { ...options, now: () => adelaideSunset - 1000 });
+    expect(beforeAdelaide.days[0]).toMatchObject({ kind: 'compared', agreement: { verdict: 'one_core' }, models: [expect.objectContaining({ windows: [expect.objectContaining({ from: expect.stringMatching(/:30$/) })] })] });
+    const atAdelaideCalls: string[] = [];
+    const atAdelaide = await compareForecast(makeClient(adelaideRuns, adelaideSunset, shape([new Date(lastUtc).getUTCHours()]), atAdelaideCalls), { ...adelaide, date: '2026-10-30', launch_altitude_msl_m: 1500 }, { ...options, now: () => adelaideSunset });
+    expect(atAdelaide.days[0]).toMatchObject({ kind: 'compared', agreement: { verdict: 'not_judged', reason: 'no_daylight_left' } });
+    expect(atAdelaide.requests_estimated).toBe(0);
+    expect(atAdelaideCalls.filter(path => path.endsWith('/profile'))).toEqual([]);
   });
 });

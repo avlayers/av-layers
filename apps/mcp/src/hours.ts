@@ -1,4 +1,4 @@
-import { checkedHour, nativeCloud, pointCardValues, SURFACE_VISIBILITY_BANDS_M, wholeStars, zoneClock, type PinnedBuild, type PointFrame } from '@av/client';
+import { checkedHour, nativeCloud, pointCardValues, SURFACE_VISIBILITY_BANDS_M, wholeStars, zoneClock, type PinnedBuild, type PointFrame, type siteDay } from '@av/client';
 import { ALL_GOOD, assessLaunchFit, CALM_MPS, FIT_CROSS, FIT_OFF, FIT_ON, GUST_CROSS_KMH, sectorLevel } from '@av/client/launch-fit';
 import type { Site } from '@av/client/sites';
 import { CLOUD_SUPPORT_MASK, type LayerId } from '@av/contracts/layers';
@@ -120,6 +120,34 @@ const peak = (band: { readonly mps: number; readonly fromDeg: number | null; rea
 export function localTime(ms: number, timeZone: string): string | null {
   const clock = zoneClock(ms, timeZone);
   return clock ? `${String(Math.floor(clock.minute / 60)).padStart(2, '0')}:${String(clock.minute % 60).padStart(2, '0')}` : null;
+}
+
+type SiteDay = ReturnType<typeof siteDay>;
+
+/** Whether a daylight hour `ms` of `light` still has daylight left at `now`: in progress or ahead, before sunset and day end. */
+export function daylightHourOpen(light: SiteDay, ms: number, now: number): boolean {
+  if (!light.daylight(ms) || ms + HOUR_MS <= now || now >= light.end) return false;
+  if (light.sun) return now < light.sun.sunset;
+  return now < ms || light.daylight(now);
+}
+
+/** Whole UTC hours of `light` that still have daylight left at `now`, independent of which models answered. */
+export function remainingDaylightHours(light: SiteDay, now: number): number[] {
+  if (now >= light.end || (light.sun && now >= light.sun.sunset)) return [];
+  const hours: number[] = [];
+  const from = Math.max(Math.ceil((light.sun?.sunrise ?? light.start) / HOUR_MS) * HOUR_MS, Math.floor(now / HOUR_MS) * HOUR_MS);
+  const to = light.sun ? Math.min(light.end, light.sun.sunset + 1) : light.end;
+  for (let ms = from; ms < to; ms += HOUR_MS) if (daylightHourOpen(light, ms, now)) hours.push(ms);
+  return hours;
+}
+
+/** Whether no whole UTC daylight hour of `light` remains open at `now`. */
+export function daylightOver(light: SiteDay, now: number): boolean {
+  if (now >= light.end || (light.sun && now >= light.sun.sunset)) return true;
+  const from = Math.max(Math.ceil((light.sun?.sunrise ?? light.start) / HOUR_MS) * HOUR_MS, Math.floor(now / HOUR_MS) * HOUR_MS);
+  const to = light.sun ? Math.min(light.end, light.sun.sunset + 1) : light.end;
+  for (let ms = from; ms < to; ms += HOUR_MS) if (daylightHourOpen(light, ms, now)) return false;
+  return true;
 }
 
 /** What the hour's launch check needs: a catalogued launch, or a place with a height at most. */

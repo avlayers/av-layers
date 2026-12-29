@@ -7,7 +7,7 @@ import { launchTileAt } from '@av/contracts/launch-file';
 import { PRODUCTS } from '@av/contracts/models';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { askedDates, keptList, pastDays, pastModel } from './history.ts';
-import { applied, cause, daysRanked, dayWindows, hourOf, judgeHour, localTime, reading, round, lowVisibility, MELLOW, NOT_ASSESSED, rulesOf, WINDOWS, withReason, type Goal, type Hour, type Rules } from './hours.ts';
+import { applied, cause, daylightHourOpen, daylightOver, daysRanked, dayWindows, hourOf, judgeHour, localTime, reading, round, lowVisibility, MELLOW, NOT_ASSESSED, rulesOf, WINDOWS, withReason, type Goal, type Hour, type Rules } from './hours.ts';
 import { launchByDeadline, directions, launchAt, siteAt, spot, spotOf, type LaunchAt, type NearLaunch } from './launches.ts';
 import { overnightRain } from './rain.ts';
 import { AskError, appLink, autoPicker, basis, covers, LIFT_LAYERS, pinnedBuild, today, weekday, type Api, type Options, type Place } from './runs.ts';
@@ -187,11 +187,11 @@ export async function pointForecast(api: Api | PointApi, request: PointRequest, 
     const cardOf = (frame: PointFrame) => aloft ? pointCardValues(frame, build, { aloft: aloft.get(frame.id) ?? null }) : undefined;
     const read = (index: number) => hourOf(frames[index]!, build, timeZone, mapIds.has(frames[index]!.id), now, cardOf(frames[index]!), !light.daylight(Date.parse(frames[index]!.validTime)));
     const { site, uncertain, height } = siteAt(found, request, groundOf(build.manifest.buildId)), mapped = classified.kind === 'map';
-    const lastMapped = Math.max(...classified.map.map(index => Date.parse(frames[index]!.validTime))), over = light.sun !== null && light.sun.sunset <= now;
+    const lastMapped = Math.max(...classified.map.map(index => Date.parse(frames[index]!.validTime))), over = daylightOver(light, now);
     // The hours find judges: in daylight and not over. On a map day, one past the hourly map opens no window.
     const judged = over ? [] : indices.flatMap(index => {
       const frame = frames[index]!, ms = Date.parse(frame.validTime), tail = mapped && !mapIds.has(frame.id);
-      if (!light.daylight(ms) || ms + 3_600_000 <= now) return [];
+      if (!daylightHourOpen(light, ms, now)) return [];
       const hour = judgeHour(aloft ? { frame, aloft: aloft.get(frame.id) ?? null } : { frame }, build, { timeZone, now, mapped: mapped && !tail, rules, launch: site, uncertain });
       return [tail ? withReason(hour, { id: 'unchecked', kind: 'unchecked' }) : hour];
     });
@@ -221,7 +221,7 @@ export async function pointForecast(api: Api | PointApi, request: PointRequest, 
         ...(windows[0]?.xc ? { xc: windows[0].xc } : {})
       } : {}),
       ...(!mapped && windows.length ? { early_look: windows[0]!.shown } : {}),
-      ...(windows.length ? {} : { kept_out: cause(judged, over || !light.sun) }),
+      ...(windows.length ? {} : { kept_out: cause(judged, over) }),
       ...(mapped ? { rain_before_sunrise: await overnightRain(api, build, frames, place, { from: localMs(date, 0, timeZone) - EVENING_MS, to: light.sun?.sunrise ?? localMs(date, 6 * 60, timeZone), timeZone, now, signal: options.signal }) } : {}),
       launch_height: height, ...(uncertain ? { launch_wind_uncertain: true } : {}),
       low_visibility_hours: judged.filter(lowVisibility).flatMap(({ hour }) => hour.local_time ?? []), ...(judged.length && judged.every(({ visibilityM }) => visibilityM === null) ? { visibility_unread: true } : {}),

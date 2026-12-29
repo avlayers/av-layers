@@ -5,7 +5,7 @@ import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { gustWindowExcessKmh, windFromComponents } from '@av/soaring';
 import { agreement, trend, type CompareHour, type CompareModel, type TrendRun } from './compare-verdict.ts';
 import { autoPicker, basis, covers, today, weekday, type Api, type Options, type Place } from './runs.ts';
-import { GROUND_GAP_M, judgeHour, MELLOW, NOT_ASSESSED, round, rulesOf, type Rules } from './hours.ts';
+import { daylightHourOpen, GROUND_GAP_M, judgeHour, localTime, MELLOW, NOT_ASSESSED, remainingDaylightHours, round, rulesOf, type Rules } from './hours.ts';
 import { launchByDeadline, launchAt, siteAt, type LaunchAt } from './launches.ts';
 import { UpstreamLimitError } from './upstream.ts';
 
@@ -98,9 +98,15 @@ export async function compareForecast(api: Api, request: CompareRequest, options
   const admit = (frames: number) => { const need = cost(frames); if (spent + need > CEILING) return false; spent += need; return true; };
   const lookup: Promise<LaunchAt | null> = launchAt(options.appOrigin, place, signal).catch(() => null);
 
-  // Each day's daylight not yet past, and 3 h after sunset for what follows a late window.
-  const days = dates.map(date => { const light = siteDay(date, timeZone, place); return { date, light, end: (light.sun?.sunset ?? localMs(date, 18 * 60, timeZone)) + 3 * HOUR }; });
-  const wants = (ms: number) => ms + HOUR > now && days.some(({ light, end }) => ms >= light.start && ms <= end && (light.daylight(ms) || ms > (light.sun?.sunset ?? Infinity)));
+  // Each day's remaining daylight, and 3 h after the last live daylight hour for what follows a late window.
+  const days = dates.map(date => {
+    const light = siteDay(date, timeZone, place);
+    const daylightHours = remainingDaylightHours(light, now);
+    const lookaheadEnd = daylightHours.length ? daylightHours.at(-1)! + 3 * HOUR : -Infinity;
+    return { date, light, daylightHours, lookaheadEnd };
+  });
+  const wants = (ms: number) => ms + HOUR > now && days.some(({ light, daylightHours, lookaheadEnd }) =>
+    daylightHourOpen(light, ms, now) || (daylightHours.length > 0 && ms > daylightHours.at(-1)! && ms <= lookaheadEnd));
   const lastOf = (build: PinnedBuild) => Date.parse(renderedFrames(build.manifest).at(-1)?.validTime ?? '');
 
   /** One run's mapped frames at the place, or why they could not be read. */
@@ -151,7 +157,7 @@ export async function compareForecast(api: Api, request: CompareRequest, options
 
   /** One frame as `compare` weighs it: `judgeHour`'s verdict with, off the launch's height, the wind set aside. */
   const weigh = (frame: PointFrame, build: PinnedBuild, groundM: number | null, windChecked: boolean): CompareHour => {
-    const ms = Date.parse(frame.validTime), daylight = days.some(({ light }) => light.daylight(ms));
+    const ms = Date.parse(frame.validTime), daylight = days.some(({ light }) => daylightHourOpen(light, ms, now));
     const judged = judgeHour({ frame }, build, { timeZone, now, mapped: true, rules, launch: site, uncertain: groundM === null || !heightKnown || Math.abs(groundM - site.altitude!) > GROUND_GAP_M });
     const { hour } = judged, climbOver = rules.goal === 'mellow' && rules.limits?.max_climb_mps === undefined && (hour.climb_mps ?? 0) >= MELLOW.climb;
     const kept = judged.reasons.filter(reason => windChecked || reason.kind !== 'launch_fit' && !WIND_HAZARDS.has(reason.id) && !(WIND_REASONS.has(reason.id) && !(reason.id === 'above-mellow-limits' && climbOver)));
@@ -230,34 +236,33 @@ export async function compareForecast(api: Api, request: CompareRequest, options
 
   const spansOf = (list: readonly CompareHour[]) => list.reduce<CompareHour[][]>((out, hour) => { const last = out.at(-1); if (last && hour.ms - last.at(-1)!.ms === HOUR) last.push(hour); else out.push([hour]); return out; }, [])
     .map(run => ({ from: run[0]!.local, to: run.at(-1)!.local }));
-  const answerDays = days.map(({ date, light }) => {
+  const answerDays = days.map(({ date, light, daylightHours, lookaheadEnd }) => {
     const reference = references.get(date) ?? null, head = { date, weekday: weekday(date) };
     if (typeof reference === 'string') return { ...head, kind: 'not_read' as const, reason: reference, meaning: `The forecast point reads for this day could not be read (${reference}), so nothing was compared.` };
     if (!reference) return { ...head, kind: 'out_of_horizon' as const };
     const refModel = reference.manifest.model;
-    const hours = [...new Set(compared.flatMap(row => [...row.hours.keys()]))].filter(ms => ms >= light.start && ms < light.end + 3 * HOUR).sort((a, b) => a - b);
-    const left = hours.filter(ms => light.daylight(ms));
+    const over = !daylightHours.length;
+    const readHours = compared.flatMap(row => [...row.hours.keys()]).filter(ms => ms >= light.start && ms <= lookaheadEnd);
+    const hours = over ? [] : [...new Set([...daylightHours, ...readHours])].sort((a, b) => a - b);
     const coverTo = Math.min(localMs(date, 18 * 60, timeZone), light.sun?.sunset ?? Infinity);
-    // Over by the clock, as `wants` counts an hour: a day past a model's map is not over.
-    let over = compared.some(row => row.model === refModel);
-    for (let ms = Math.max(Math.floor(now / HOUR) * HOUR, Math.ceil(light.start / HOUR) * HOUR); over && ms < light.end; ms += HOUR) over = !light.daylight(ms);
-    const voted = agreement({ hours, coverTo, reference: refModel, models: voters, soaring: rules.goal === 'soaring', heightUnknown: !heightKnown && !fine, over });
-    const cover = hours.filter(ms => light.daylight(ms) && ms <= coverTo), chain = trends.get(refModel);
+    const label = (ms: number) => localTime(ms, timeZone) ?? new Date(ms).toISOString().slice(11, 16);
+    const voted = agreement({ hours, daylightHours, coverTo, reference: refModel, models: voters, soaring: rules.goal === 'soaring', heightUnknown: !heightKnown && !fine, over, label });
+    const cover = daylightHours.filter(ms => ms <= coverTo), chain = trends.get(refModel);
     const none = (reason: string) => ({ verdict: 'not_compared' as const, reason, changes: [], runs: [], span_hours: null });
     const chained = chain && !chain.reason ? trend(chain.runs, cover, !!request.since_run, rules.goal === 'soaring') : null;
     const moved = !chain ? none(!compared.some(row => row.model === refModel) ? 'reference_unread' : refModels.indexOf(refModel) >= TREND_MODELS ? 'trend_limit' : 'budget') : chain.reason ? none(chain.reason)
       : chained!.reason === 'fewer_than_2_runs' && chain.skipped ? { ...chained!, reason: chain.skipped } : chained!;
-    const gaps = Object.fromEntries(compared.flatMap(row => { const missing = hours.filter(ms => light.daylight(ms) && ms <= row.lastMs && !row.hours.has(ms)); return missing.length ? [[row.model, `${missing.length}_hours_missing`]] : []; }));
+    const gaps = Object.fromEntries(compared.flatMap(row => { const missing = daylightHours.filter(ms => ms <= row.lastMs && !row.hours.has(ms)); return missing.length ? [[row.model, `${missing.length}_hours_missing`]] : []; }));
     const notRead = { ...unread, ...gaps };
     return { ...head, kind: 'compared' as const, meaning: meaning(voted, moved, Object.keys(notRead), compared.filter(row => row.stale).map(row => row.model), height, direction),
       reference: { model: refModel, run: reference.manifest.buildId },
       // Daylight hours left in the day: a run that ends among them covers part of the day.
       models: compared.map(row => {
-        const day = hours.flatMap(ms => { const hour = row.hours.get(ms); return hour?.daylight ? [hour] : []; });
+        const day = daylightHours.flatMap(ms => { const hour = row.hours.get(ms); return hour ? [hour] : []; });
         const hazards = new Map<string, string[]>();
         for (const hour of day) for (const id of [...hour.hazards, ...row.windChecked ? hour.windHazards : []]) hazards.set(id, [...hazards.get(id) ?? [], hour.local]);
         return { model: row.model, run: row.run, core: row.core, grid_km: round(row.gridKm, 1), ground_m: round(row.groundM), age_hours: basis(row.build, now).age_hours,
-          state: row.stale ? 'stale' as const : !left.length ? (row.lastMs >= light.end ? 'read' as const : 'past_its_horizon' as const) : !day.length ? 'past_its_horizon' as const : row.lastMs < left.at(-1)! ? 'partial' as const : 'read' as const, ...row.windChecked ? {} : { wind: 'unchecked' as const },
+          state: row.stale ? 'stale' as const : !daylightHours.length ? (row.lastMs >= light.end ? 'read' as const : 'past_its_horizon' as const) : !day.length ? 'past_its_horizon' as const : row.lastMs < daylightHours.at(-1)! ? 'partial' as const : 'read' as const, ...row.windChecked ? {} : { wind: 'unchecked' as const },
           windows: spansOf(day.filter(hour => hour.window === true)), ...hazards.size ? { hazard_hours: Object.fromEntries(hazards) } : {} };
       }),
       ...Object.keys(notRead).length ? { unread_models: notRead } : {}, agreement: voted, trend: moved };

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMcpHandler } from '@modelcontextprotocol/server';
-import { launchGustKmh, pointCardValues, profileWindAtAgl, SURFACE_VISIBILITY_BANDS_M, type PinnedBuild, type PointFrame } from '@av/client';
+import { launchGustKmh, pointCardValues, profileWindAtAgl, siteDay, SURFACE_VISIBILITY_BANDS_M, type PinnedBuild, type PointFrame } from '@av/client';
 import { assessLaunchFit, FIT_CROSS, FIT_ON } from '@av/client/launch-fit';
 import { SUPPORT_CUMULUS, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, type LayerId } from '@av/contracts/layers';
 import { encodeLaunchTile, LAUNCH_INTERPOLATED, LAUNCH_LAYERS, LAUNCH_READ, launchTileAt } from '@av/contracts/launch-file';
@@ -416,6 +416,23 @@ it('offers nothing after sunset', async () => {
   const [before] = (await find(good, {}, undefined, Date.parse('2026-10-30T15:50:00Z'))).day.groups, [after] = (await find(good, {}, undefined, Date.parse('2026-10-30T16:20:00Z'))).day.groups;
   expect(before!.launches[0]).toMatchObject({ sunset: '17:08' });
   expect(after).toMatchObject({ launches: [], kept_out: { 'no-daylight-left': after!.launches_read } });
+});
+
+it('cuts off live windows at exact sunset in the Alpine fixture', async () => {
+  const launches = (await nearbyLaunches(options.appOrigin, place, 13, undefined, signal)).launches.filter(launch => launch.wind);
+  const target = launches.find(launch => launch.name.startsWith('Alp Languard')) ?? launches[0]!;
+  const cell = { lat: Math.round(target.lat * 10) / 10, lon: Math.round(target.lon * 10) / 10 };
+  const exactSunset = siteDay(near.date, 'Europe/Zurich', cell).sun!.sunset;
+  const { client } = api(good);
+  const runAt = async (clock: number) =>
+    ((await findLaunches(client, { ...near, lat: target.lat, lon: target.lon, radius_km: 1, days: 1 }, { ...options, now: () => clock })).days[0] as Extract<Awaited<ReturnType<typeof findLaunches>>['days'][number], { groups: unknown }>).groups[0]!;
+  const atBefore = await runAt(exactSunset - 1000);
+  const atSunset = await runAt(exactSunset);
+  const atAfter = await runAt(exactSunset + 1000);
+  expect(atBefore.launches.some(launch => 'windows' in launch && launch.windows.some(window => 'from' in window && window.from === '17:00' && window.to === '17:00'))).toBe(true);
+  for (const ended of [atSunset, atAfter]) {
+    expect(ended).toMatchObject({ launches: [], launches_with_window: 0, kept_out: { 'no-daylight-left': ended.launches_read } });
+  }
 });
 
 it('names the hours a window turns cross, and low visibility', async () => {
