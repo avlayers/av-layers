@@ -8,7 +8,6 @@ import {
   type Standing,
   type XcEstimate,
   type XcMode,
-  type XcPolar,
   type XcTask,
   type XcUnflyable
 } from '@av/feed';
@@ -27,16 +26,11 @@ import { define, named, toast } from '../core/run.ts';
 import { isWide } from '../core/size.ts';
 import { assign, ownSpeed, S } from '../core/state.ts';
 import { dayOf, exactHour } from '../core/time.ts';
+import { XC_WING_OPTIONS } from '../core/xc-wings.ts';
 import { remember, UNDO } from './commands.ts';
 import { forgetDays } from './days.ts';
 import { reliefOf } from './flight.ts';
 
-const XC_WINGS: readonly { readonly value: XcPolar; readonly show: string }[] = [
-  { value: 'pg-club', show: 'Club' },
-  { value: 'pg-sport', show: 'Sport' },
-  { value: 'pg-comp', show: 'Comp' },
-  { value: 'hang-glider', show: 'HG' }
-];
 const MODE_META: Readonly<Record<XcMode, { readonly glyph: string; readonly name: string }>> = {
   fai: { glyph: 'Δ', name: 'FAI triangle' },
   flat: { glyph: '▽', name: 'Flat triangle' },
@@ -277,7 +271,7 @@ export function XcFinder() {
   return (
     <div class="rows" data-scroll>
       <div class="xc-wing">
-        <Segments act="xc-polar:" label="Wing class" value={S.xc.polar} options={XC_WINGS} />
+        <Segments act="xc-polar:" label="Wing class" value={S.xc.polar} options={XC_WING_OPTIONS} />
       </div>
       <FinderBody reading={reading} />
     </div>

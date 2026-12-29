@@ -1,6 +1,6 @@
 /** XC route finder in the Route pane: tasks, schedule/polar persistence, Pickup ETA, and drag isolation. */
 import { describe, expect, it, vi } from 'vitest';
-import { blank, LOADING, mapReading, ready, type XcEstimate } from '@av/feed';
+import { blank, LOADING, mapReading, ready, XC_POLARS_LIST, type XcEstimate } from '@av/feed';
 import { fitView, toScreen, WHOLE_WORLD } from '@av/map';
 import { between, boxOf, distance, latLon, lengthOf, passingAt, WORLD, xy } from '@av/pilot';
 import { clockNow, msOf } from '../src/core/clock.ts';
@@ -8,6 +8,7 @@ import { routeRun } from '../src/core/forecast.ts';
 import { readLink, writeLink } from '../src/core/link/index.ts';
 import { activeSchedule, keptRoute } from '../src/core/routes.ts';
 import { S } from '../src/core/state.ts';
+import { XC_WING_OPTIONS } from '../src/core/xc-wings.ts';
 import { follow } from '../src/places/follow.ts';
 import { briefCall } from '../src/route/brief.ts';
 import { landsAt, routeNow, routeSpeedNow, selectedPlace, speedName, speedNow } from '../src/route/flight.ts';
@@ -36,6 +37,17 @@ describe('XC route finder in Route pane', () => {
   it('finds XC tasks, lets tapping the map change origin without closing XC, applies task with undo, and falls back to air mode when time shifts', async () => {
     resize(PHONE);
     await open('route', 'route-page:xc');
+    const wings = [...document.querySelectorAll('.xc-wing [data-act^="xc-polar:"]')];
+    expect(wings.map(el => [el.getAttribute('data-act'), el.textContent?.trim()])).toEqual(
+      XC_WING_OPTIONS.map(({ value, show }) => [`xc-polar:${value}`, show])
+    );
+    const wingState = [
+      S.xc.polar,
+      XC_WING_OPTIONS.map(o => o.value),
+      XC_WING_OPTIONS.map(o => o.show),
+      find('.xc-wing [data-act="xc-polar:pg-sport"]').getAttribute('aria-checked')
+    ];
+    expect(wingState).toEqual(['pg-sport', XC_POLARS_LIST, ['Club', 'Sport', 'Comp', 'HG'], 'true']);
     expect([document.querySelectorAll('.xc-task').length, textOf('.xc-task')]).toEqual([
       4,
       expect.stringContaining('FAI triangle')
@@ -78,24 +90,16 @@ describe('XC route finder in Route pane', () => {
     expect(activeSchedule(S.route, msOf(S.t), undefined, S.model)).toBeNull();
     expect(routeSpeedNow()).toEqual({ ...ownBefore, schedule: null });
     expect(speedNow()).toBeCloseTo(ownBefore.speed, 3);
-    expect([speedName(), out.includes('routeMode=ground'), out.includes('routeSchedule=')]).toEqual([
-      'Average speed',
-      false,
-      false
-    ]);
+    const afterShift = [speedName(), out.includes('routeMode=ground'), out.includes('routeSchedule=')];
+    expect(afterShift).toEqual(['Average speed', false, false]);
     expect(routeShot()?.svg).toContain('Average speed ');
 
     follow(parsed);
     expect(S.route.scheduledPolar).toBe('pg-sport');
     await go('xc-polar:hang-glider', 'route-undo');
     const after = S.route;
-    expect([after.points.length, S.t, after.legSpeeds, after.suggestedMode, S.xc.polar]).toEqual([
-      1,
-      tBefore,
-      null,
-      null,
-      'hang-glider'
-    ]);
+    const afterUndo = [after.points.length, S.t, after.legSpeeds, after.suggestedMode, S.xc.polar];
+    expect(afterUndo).toEqual([1, tBefore, null, null, 'hang-glider']);
   });
 
   it('detaches XC schedule on speed/ground edits, restores ownSpeed on geometry edits, and clears on route-clear', async () => {
@@ -108,12 +112,8 @@ describe('XC route finder in Route pane', () => {
     expect([S.route.legSpeeds, S.route.suggestedMode]).toEqual([null, null]);
 
     await go('route-xc:fai', 'route-turn');
-    expect([S.route.legSpeeds, S.route.suggestedMode, S.route.overGround, S.route.own]).toEqual([
-      null,
-      null,
-      ownBefore.overGround,
-      null
-    ]);
+    const afterTurn = [S.route.legSpeeds, S.route.suggestedMode, S.route.overGround, S.route.own];
+    expect(afterTurn).toEqual([null, null, ownBefore.overGround, null]);
     expect(S.route.speed).toBeCloseTo(ownBefore.speed, 3);
 
     await go('route-xc:oar');
