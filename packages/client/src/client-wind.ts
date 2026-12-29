@@ -750,6 +750,8 @@ export class WindDataSource {
     if (!seam) return this.sample(lat, lon, height, reference);
     const mode = overviewMode(height, reference, current.version);
     if (mode < 0) return this.sample(lat, lon, height, reference);
+    const weight = coreFeatherWeight(lat, lon, current.bounds);
+    if (weight >= 1) return this.sample(lat, lon, height, reference);
     const now = Date.now(), level = this.findLiveSeamLevel(current, seam, mode, now);
     if (!level) return this.sample(lat, lon, height, reference);
     if (!withinGeographicBounds(lat, lon, current.build.manifest.descriptors.bounds)) return empty('outside');
@@ -761,10 +763,9 @@ export class WindDataSource {
       const over = this.sampleOverviewAt(current, level, tileAt, lat, lon, surfaceAt);
       return over.status === 'valid' ? over : empty('outside');
     }
-    const weight = coreFeatherWeight(lat, lon, current.bounds);
     const detail = this.sample(lat, lon, height, reference);
     // Surface wind standing in for top of lift is not blended into the overview's top of lift.
-    if (weight >= 1 || detail.surface || detail.status === 'no-lift' || detail.status === 'outside') return detail;
+    if (detail.surface || detail.status === 'no-lift' || detail.status === 'outside') return detail;
     const over = this.sampleOverviewAt(current, level, tileAt, lat, lon, surfaceAt);
     if (detail.status !== 'valid' || detail.u === null || detail.v === null) {
       return over.status === 'valid' ? over : detail;
