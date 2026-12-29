@@ -46,11 +46,12 @@ const TIMEOUT_MS = 90_000;
 const NO_DATA = 'No data';
 
 /** The day controls update before the map requests a new frame for its pins. */
-async function ready({ day, target }: { day: number; target: string }): Promise<boolean> {
+function selectedDay(day: number): boolean {
   const hour = document.querySelector('.weekline-days')?.getAttribute('aria-valuenow');
   const selected = document.querySelector(`[data-key-act="day:${day}"][aria-selected="true"]`);
-  if (!selected && (!hour || Math.floor(Number(hour) / 24) !== day)) return false;
-  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  return !!selected || (!!hour && Math.floor(Number(hour) / 24) === day);
+}
+function ready(target: string): boolean {
   return (
     !!document.querySelector(target) &&
     ![...document.querySelectorAll('.mark[data-verdict=wait], [aria-label*="Loading"]')].some(
@@ -153,7 +154,11 @@ async function look(browser: Browser, { address, name, today }: Visit, screen: k
   page.on('pageerror', error => say(`error ${error.message}`, true));
   const settle = async (day: number, target = '.mark-pin[data-mark^="pin:"]'): Promise<void> => {
     try {
-      await page.waitForFunction(ready, { day, target }, { timeout: TIMEOUT_MS, polling: 100 });
+      await page.waitForFunction(selectedDay, day, { timeout: TIMEOUT_MS });
+      await page.evaluate(
+        () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+      );
+      await page.waitForFunction(ready, target, { timeout: TIMEOUT_MS, polling: 100 });
     } catch (cause) {
       throw new Error(`${name}, ${screen}: day ${day + 1} still loading ${target}`, { cause });
     }
@@ -164,13 +169,13 @@ async function look(browser: Browser, { address, name, today }: Visit, screen: k
   if (screen === 'desktop') {
     await page.locator('[data-act="board"]').click();
     await settle(0, '.wide-list .seven button');
-    const weeks = page.locator('.wide-list .seven button:not([aria-label$="Loading"])');
+    const weeks = await page.locator('.wide-list .seven button:not([aria-label$="Loading"])').count();
     /* in the evening today is over, and the newest run starts later */
     const isOver = isTooEarly(await statusOn(page));
     const blank = (await blanksOn(page, '.wide-list .seven')).filter(label => !isOver || !label.includes(`, ${today}`));
     say(
-      `list: ${await weeks.count()} days, ${blank.length} without data ${blank.slice(0, 3).join('; ')}`,
-      !blank.every(label => label.startsWith(NOT_SERVED))
+      `list: ${weeks} days, ${blank.length} without data ${blank.slice(0, 3).join('; ')}`,
+      !weeks || !blank.every(label => label.startsWith(NOT_SERVED))
     );
   }
   for (let day = 0; day < DAYS; day++) {
