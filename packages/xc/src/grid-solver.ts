@@ -237,6 +237,8 @@ function stepSubframe(
                 if (!rawOk || at.lastSafeM < minStepM) continue;
                 tot = gain * (at.lastSafeM / totM);
               } else if (canBonus) {
+                // Even an unobstructed terminal glide adds at most bonusM to this Float32 score.
+                if (Math.fround(gain + bonusM) < dpCur[cBase + m]!) continue;
                 const bE = bonusM * ux, bN = bonusM * uy, bGs = Math.max(1.5, Math.hypot(trimAir * ux + wu, trimAir * uy + wv));
                 tot += traceAdvectionRay(env, dest, eFx, eFy, eFx + bE * fxE + bN * fxN, eFy + bE * fyE + bN * fyN, bonusM, at.endAltM, trimSink / bGs, bGs, 150, true, true) ?? bonusM;
               }

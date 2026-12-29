@@ -370,11 +370,13 @@ function ctlCarvedCap(p: AirspacePoly, frees: readonly AirspacePoly[], ax: numbe
 /** The opt-in changes only this query's limits. Cached tiles and the 500 m step stay the same. */
 export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspaceTile>, controlled?: 'include'): XcAirspaceIndex {
   const limits = (kind: ZoneKind) => kind === 'nogo' || (kind === 'ctl' && controlled !== 'include');
-  let hasHard = false, hasDanger = false, lastFree = false;
+  let empty = true, hasLimits = false, hasDanger = false, lastFree = false;
   for (const tile of tiles.values()) {
     for (const p of tile.polys) {
+      if (p.kind === 'free') continue;
+      empty = false;
       if (p.kind === 'danger') hasDanger = true;
-      else if (p.kind !== 'free') hasHard = true;
+      else if (limits(p.kind)) hasLimits = true;
     }
   }
   const visitSegBins = (
@@ -419,10 +421,10 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
   };
 
   const idx: XcAirspaceIndex = {
-    empty: !hasHard && !hasDanger,
+    empty,
     maxAltitudeM(lat: number, lon: number, groundM: number): number {
       lastFree = false;
-      if (!hasHard) return Infinity;
+      if (!hasLimits) return Infinity;
       const { fx, fy } = worldTile(lat, lon), gx = Math.floor(fx), tx = ((gx % TILES) + TILES) % TILES;
       const ty = Math.min(TILES - 1, Math.max(0, Math.floor(fy)));
       const tile = tiles.get(airspaceTileKey(tx, ty));
@@ -463,7 +465,7 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
       return Number.isFinite(idx.maxAltitudeM(lat, lon, groundM)) && lastFree;
     },
     segmentMaxAltitudeM(lat0: number, lon0: number, lat1: number, lon1: number, groundM: number): number {
-      if (!hasHard) return Infinity;
+      if (!hasLimits) return Infinity;
       const g = Number.isFinite(groundM) ? groundM : 0;
       let cap = Infinity;
       visitSegBins(lat0, lon0, lat1, lon1, (tile, i0, i1, ax, ay, bx, by) => {

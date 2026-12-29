@@ -314,6 +314,26 @@ describe('@av/xc space-time solver & task optimizer', () => {
     }
   });
 
+  it('keeps the Auto vertex order and computes only launch legs for out-and-return', () => {
+    const lattice = makeSyntheticLattice({ columns: 16, rows: 16, windU: 1.8, windV: 0.9, climbMps: 2.1, ceilingM: 2900 });
+    const origin = { lat: 45.8, lon: 6.2, groundM: 600 }, polar = XC_POLAR_PRESETS['pg-sport'];
+    const args = [lattice, solveXcOpenGrid(lattice, polar), origin, locateLatticePoint(lattice, origin.lat, origin.lon), lattice.frames.map((_, f) => f), polar] as const;
+    const full = buildCandidateGraph(...args), V = full.vertices.length;
+    expect(full.triVertexLimit).toBeLessThan(full.oarVertexLimit);
+    expect(full.oarVertexLimit).toBeLessThan(V);
+    for (const mode of ['fai', 'flat', 'oar', 'open'] as const) {
+      const graph = buildCandidateGraph(...args, mode);
+      const n = mode === 'open' ? V : mode === 'oar' ? full.oarVertexLimit : full.triVertexLimit;
+      expect(graph.vertices).toEqual(full.vertices.slice(0, n));
+      expect(graph.pairDistM).toHaveLength(n * n);
+      expect(graph.pairDistM.filter(Boolean)).toHaveLength((n - 1) * (mode === 'oar' ? 2 : n));
+      for (const key of ['pairDistM', 'pairUx', 'pairUy'] as const) {
+        expect(graph[key].subarray(0, n)).toEqual(full[key].subarray(0, n));
+        expect(graph[key][(n - 1) * n]).toBe(full[key][(n - 1) * V]);
+      }
+    }
+  });
+
   it('blocks enclosed walls, oblique hazard cells, coarse self-loops, free launch climbs, and past departures (P0 #1, #5, #6, #8)', () => {
     // 1. Complete 5x5 enclosure around launch (hazard, unavailable, or 3,200 m terrain under 2,600 m ceiling)
     for (const wall of ['hazard', 'unavailable', 'terrain'] as const) {
@@ -1083,6 +1103,19 @@ describe('@av/xc space-time solver & task optimizer', () => {
       new Map([[123 * 128 + 81, decodeAirspaceMvtTile(encodeMvtTile(123, 81, stack, omitExtent))]]);
     const index = (stack: BoxZone[], omitExtent = false) => createXcAirspaceIndex(decoded(stack, omitExtent));
     const peak = (stack: BoxZone[], omitExtent = false) => index(stack, omitExtent).maxAltitudeM(-44.9289, 168.735, 1130);
+
+    it('keeps the short sampling step when all limits are controlled and included', () => {
+      const tiles = decoded([ctr]);
+      const included = createXcAirspaceIndex(tiles, 'include');
+      expect(included.empty).toBe(false);
+      expect(included.maxAltitudeM(-44.9289, 168.735, 1130)).toBe(Infinity);
+      expect(included.segmentMaxAltitudeM!(-44.9289, 168.735, -45.02, 168.74, 1130)).toBe(Infinity);
+      expect(createXcAirspaceIndex(tiles).maxAltitudeM(-44.9289, 168.735, 1130)).toBe(-Infinity);
+
+      tiles.set(124 * 128 + 81, decodeAirspaceMvtTile(encodeMvtTile(124, 81, [{ ...ctr, k: 'nogo' }])));
+      const mixed = createXcAirspaceIndex(tiles, 'include');
+      expect(mixed.segmentMaxAltitudeM!(-44.9289, 168.735, -44.9289, 168.76, 1130)).toBe(-Infinity);
+    });
 
     it('includes controlled zones only on request, preserving danger and overlapping no-go limits', () => {
       const point = [-44.9289, 168.735, 1130] as const;
@@ -4742,6 +4775,19 @@ describe('@av/xc space-time solver & task optimizer', () => {
     ];
     expect(resolveXcEstimateTime(Date.UTC(2026, 6, 15, 10, 0, 0), antiFrames, 0, 179.99999, 'day', Date.UTC(2026, 6, 10, 0, 0, 0))).toBe('2026-07-14');
     expect(resolveXcEstimateTime(Date.UTC(2026, 6, 15, 10, 0, 0), antiFrames, 0, -180, 'day', Date.UTC(2026, 6, 10, 0, 0, 0))).toBe('2026-07-14');
+  });
+
+  it('skips grid allocation when every start climbs into a hazard', () => {
+    const lattice = makeSyntheticLattice({ columns: 48, rows: 48, windU: 1.8, windV: 0.9, climbMps: 2.1, ceilingM: 2900 });
+    for (let f = 1; f < lattice.frames.length; f += 2) lattice.hazard[f * 48 * 48 + 24 * 48 + 24] = 1;
+
+    let allocated = 0;
+    const result = suggestXcRoutes(lattice, { lat: 45.8, lon: 6.2 }, {
+      mode: 'fai', polar: 'pg-sport', onAllocateBytes(bytes) { allocated += bytes; }
+    });
+    expect(result.routes).toHaveLength(0);
+    expect(result.summary.unflyableReason).toBe('hazard');
+    expect(allocated).toBe(0);
   });
 
   it('ranks peak starts on zero-openM ties, keeps productive early starts in day mode, and falls back across climbable starts', () => {
