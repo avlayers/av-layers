@@ -101,11 +101,11 @@ export interface RouteEstimateResponse {
   readonly routes: readonly SuggestedXcRoute[];
 }
 
-export const routeEstimateResponseSchema: z.ZodMiniType<RouteEstimateResponse> = z.strictObject({
+export const routeEstimateResponseSchema: z.ZodMiniType<RouteEstimateResponse> = z.object({
   version: z.literal(1),
   model: idStr,
   buildId: idStr,
-  origin: z.strictObject({
+  origin: z.object({
     lat: finiteLat,
     lon: finiteLon,
     name: z.optional(z.string()),
@@ -114,7 +114,7 @@ export const routeEstimateResponseSchema: z.ZodMiniType<RouteEstimateResponse> =
   localSolarDate: idStr,
   polar: z.optional(z.enum(XC_POLARS)),
   trimSpeedKmh: posNum,
-  summary: z.strictObject({
+  summary: z.object({
     maxOpenKm: nonNeg,
     maxFaiTriangleKm: nonNeg,
     maxFlatTriangleKm: nonNeg,
@@ -124,7 +124,7 @@ export const routeEstimateResponseSchema: z.ZodMiniType<RouteEstimateResponse> =
     bestBearingDeg: z.nullable(z.number()),
     unflyableReason: z.nullable(z.enum(UNFLYABLE_REASONS))
   }),
-  routes: z.array(z.strictObject({
+  routes: z.array(z.object({
     mode: z.enum(XC_ROUTE_MODES),
     closed: z.boolean(),
     distanceKm: nonNeg,
@@ -142,7 +142,7 @@ export const routeEstimateResponseSchema: z.ZodMiniType<RouteEstimateResponse> =
     meanClimbMps: nonNeg,
     robustLate30m: z.boolean(),
     domainClipped: z.boolean(),
-    turnpoints: z.array(z.strictObject({
+    turnpoints: z.array(z.object({
       lat: finiteLat,
       lon: finiteLon,
       name: z.optional(idStr),

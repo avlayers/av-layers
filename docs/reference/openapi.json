@@ -1694,7 +1694,6 @@
         "type": "object"
       },
       "RouteEstimateResponse": {
-        "additionalProperties": false,
         "properties": {
           "buildId": {
             "maxLength": 128,
@@ -1712,7 +1711,6 @@
             "type": "string"
           },
           "origin": {
-            "additionalProperties": false,
             "properties": {
               "groundM": {
                 "type": [
@@ -1752,7 +1750,6 @@
           },
           "routes": {
             "items": {
-              "additionalProperties": false,
               "properties": {
                 "arrivalTime": {
                   "maxLength": 128,
@@ -1826,7 +1823,6 @@
                 },
                 "turnpoints": {
                   "items": {
-                    "additionalProperties": false,
                     "properties": {
                       "groundM": {
                         "type": [
@@ -1891,7 +1887,6 @@
             "type": "array"
           },
           "summary": {
-            "additionalProperties": false,
             "properties": {
               "bestBearingDeg": {
                 "type": [

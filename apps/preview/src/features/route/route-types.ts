@@ -60,6 +60,8 @@ export interface RouteHost {
 export interface RouteBriefing {
   /** Map time from a restored link; it may be an arrival along the route. */
   readonly validTime?: string | null;
+  /** Pinned build id from a restored link (`run=`), scoping URL-restored leg schedules. */
+  readonly run?: string | null;
   readonly routeAt?: string | null;
   readonly routeSpeed?: number | null;
   readonly routeSpeedMode?: SpeedMode | null;

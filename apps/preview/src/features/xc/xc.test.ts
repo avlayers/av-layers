@@ -8,7 +8,7 @@ import {
   XC_DETAIL_ZOOM, XC_FRAME_DAYLIGHT, XC_FRAME_HAZARD, XC_FRAME_UNAVAILABLE, XC_POLARS,
   xcTileAddr, xcTileBounds, type XcPolarId, type XcTile
 } from '@av/contracts/xc-file';
-import type { PinnedBuild, PreparationBudget } from '@av/client';
+import { createPreparationBudget, type PinnedBuild, type PreparationBudget } from '@av/client';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { STAR_FIELD } from '../../layers/bands';
 import { toUnitPreferences } from '../../platform/units';
@@ -1006,6 +1006,83 @@ describe('XC reach Field & status formatting', () => {
       expect(retainedB.read(45, 0)).toBeNull();
       expect(latestDisplay!.read(45, 0)).toMatchObject({ status: 'valid', km: 80 });
       destroy();
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('reserves the active overview tile under foreground priority and survives background budget exhaustion', async () => {
+    const build = makeBuild('20261227T060000Z-00000000-0000-0000-0000-0000000000f1');
+    const detailAddr = (16 << 8) | 11;
+    const mkTileBytes = (z: number, x: number, y: number, km: number, detailTiles?: number[]) => deflateRawSync(encodeXcTile({
+      model: 'gfs', buildId: build.manifest.buildId, z, x, y,
+      columns: 2, rows: 2, bounds: [0, 40, 12, 50], polars: XC_POLARS,
+      frames: ['f001'], activeFrames: [0],
+      ...(detailTiles ? { detailTiles } : {}),
+      cellFlags: new Uint8Array(4).fill(XC_CELL_COVERED | XC_CELL_LAND),
+      frameFlags: new Uint8Array(4).fill(XC_FRAME_DAYLIGHT),
+      openCodes: XC_POLARS.map(() => new Uint8Array(4).fill(encodeXcKm(km))),
+      closedCodes: XC_POLARS.map(() => new Uint8Array(4).fill(encodeXcKm(km)))
+    }));
+    const ovBytes = mkTileBytes(0, 0, 0, 90, [detailAddr]);
+    const detBytes = mkTileBytes(5, 16, 11, 150);
+
+    const budget = createPreparationBudget(8192, { foregroundReserveBytes: 2048 });
+    const bgFiller = budget.reserve('prefetch', budget.backgroundLimit, 'background');
+    expect(bgFiller).not.toBeNull();
+    expect(budget.canReserve(1, 'background')).toBe(false);
+    const reserveSpy = vi.spyOn(budget, 'reserve');
+
+    const layers = new Set<string>(), sources = new Map<string, { updateImage: ReturnType<typeof vi.fn> }>();
+    const map = {
+      getBounds: () => ({ getWest: () => 5, getSouth: () => 45, getEast: () => 8, getNorth: () => 47 }),
+      getZoom: () => 6.2,
+      getStyle: () => ({ layers: [] }),
+      getSource: (id: string) => sources.get(id),
+      addSource: (id: string) => { sources.set(id, { updateImage: vi.fn() }); },
+      removeSource: (id: string) => { sources.delete(id); },
+      getLayer: (id: string) => (layers.has(id) ? { id } : undefined),
+      addLayer: (spec: { id: string }) => { layers.add(spec.id); },
+      removeLayer: (id: string) => { layers.delete(id); },
+      setPaintProperty: vi.fn(),
+      isMoving: () => false,
+      on: vi.fn(),
+      off: vi.fn()
+    } as unknown as MapLibreMap;
+
+    let detailFetches = 0;
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/xc/0/0/0')) return new Response(ovBytes.slice(), { status: 200 });
+      detailFetches++;
+      return new Response(detBytes.slice(), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      let latestDisplay: Parameters<Parameters<typeof installXcField>[0]['onDisplay']>[0] = null;
+      const failures: unknown[] = [];
+      const destroy = installXcField({
+        map, baseUrl: 'https://api.windmark.test', budget,
+        build: signal(build), frame: signal<string | null>('f001'), timeZone: signal('UTC'),
+        active: signal(true), shape: signal('open'), windowMode: signal('hour'),
+        polar: signal('pg-sport'), opacity: signal(0.8),
+        onDisplay: d => { latestDisplay = d; },
+        onFailed: s => failures.push(s),
+        onVisible: vi.fn()
+      });
+
+      await vi.waitFor(() => expect(detailFetches).toBe(1));
+      await vi.waitFor(() => expect(reserveSpy.mock.calls.some(c => c[0] === 'xc-tiles' && c[2] === 'background')).toBe(true));
+
+      expect(reserveSpy.mock.calls.some(c => c[0] === 'xc-tiles' && c[2] === 'foreground')).toBe(true);
+      expect(layers.has('av-xc-distance')).toBe(true);
+      expect(failures).not.toContain('failed');
+      // Detail tile was denied under exhausted background budget without evicting the foreground overview.
+      expect(latestDisplay!.read(46, 6)).toMatchObject({ status: 'valid', km: 90, approximate: true });
+
+      destroy();
+      bgFiller!.release();
+      expect(budget.used).toBe(0);
     } finally {
       globalThis.fetch = origFetch;
     }

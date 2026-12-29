@@ -85,7 +85,8 @@ export function installXcField(options: XcFieldOptions): () => void {
   const inflight = new Set<number>(), failed = new Set<number>(), capped = new Set<number>();
   let controller: AbortController | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
-  let lease: PreparationLease | null = null;
+  let overviewLease: PreparationLease | null = null;
+  let detailLease: PreparationLease | null = null;
   let scratchImage: ImageData | null = null;
   let cachedPaintKey: string | null = null;
   let uploadedPaintKey: string | null = null;
@@ -109,7 +110,8 @@ export function installXcField(options: XcFieldOptions): () => void {
     } else if (buildId) {
       revision++;
     }
-    lease?.release(); lease = null;
+    overviewLease?.release(); overviewLease = null;
+    detailLease?.release(); detailLease = null;
     onFailed(false);
     removeRaster();
   };
@@ -265,21 +267,36 @@ export function installXcField(options: XcFieldOptions): () => void {
   const leaseAndPaint = (): boolean => {
     const ok = Boolean(overview && active.peek());
     if (ok && budget) {
-      while (true) {
-        let total = overview!.bytes;
-        for (const d of details.values()) total += d.bytes;
-        if (lease ? lease.resize(total) : (lease = budget.reserve('xc-tiles', total, 'background'))?.bytes === total) {
-          paintCurrent();
-          return true;
+      const ovBytes = overview!.bytes;
+      const ovOk = overviewLease
+        ? overviewLease.resize(ovBytes)
+        : (overviewLease = budget.reserve('xc-tiles', ovBytes, 'foreground'))?.bytes === ovBytes;
+      if (!ovOk) {
+        overviewLease?.release(); overviewLease = null;
+        detailLease?.release(); detailLease = null;
+        details.clear(); overview = null; revision++;
+        removeRaster();
+        onFailed('failed');
+        return false;
+      }
+      while (details.size > 0) {
+        let detailBytes = 0;
+        for (const d of details.values()) detailBytes += d.bytes;
+        if (detailLease) {
+          if (detailLease.resize(detailBytes)) break;
+        } else {
+          const next = budget.reserve('xc-tiles', detailBytes, 'background');
+          if (next?.bytes === detailBytes) { detailLease = next; break; }
+          next?.release();
         }
-        const oldest = details.keys().next().value;
-        if (oldest === undefined) break;
+        const oldest = details.keys().next().value!;
         details.delete(oldest);
         capped.add(oldest);
         revision++;
       }
-      lease?.release(); lease = null;
-      details.clear(); overview = null; revision++;
+      if (!details.size) { detailLease?.release(); detailLease = null; }
+      paintCurrent();
+      return true;
     } else if (ok) {
       paintCurrent();
       return true;

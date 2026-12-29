@@ -2116,6 +2116,163 @@ describe('XC route suggestions', () => {
     }
   });
 
+  it('clears suggestedMode and schedule on wing change and timeline jump, and ignores unbound URL leg speeds', async () => {
+    const initial = makeBuild('gfs', '2026-03-30T00:00:00Z', 24, '20260330T000000Z-00000000-0000-4000-8000-000000000005');
+    initial.manifest.expiresAt = '2099-01-01T00:00:00.000Z';
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    store.writer.forecast({ build: initial, selectedFrame: 'h10', timeZone: 'UTC' });
+    const map = { ...mockMap(root), getCenter: () => ({ lat: 45, lng: 8 }) };
+    const ctx = routeContext(store, map);
+    const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+      root, hint: vi.fn(), snap: () => null, launch: () => null,
+      selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+    });
+    const A = { lat: 45, lon: 8, name: 'A' }, TP1 = { lat: 45, lon: 8.64 };
+    const api = vi.spyOn((await import('./route-suggestions')).routeSuggestions, 'fetchRouteEstimate').mockImplementation(async (_o, b, q) => ({
+      version: 1,
+      model: b.manifest.model, buildId: b.manifest.buildId, localSolarDate: '2026-03-30',
+      origin: { lat: 45, lon: 8, name: 'A', groundM: 600 },
+      polar: q.polar ?? 'pg-sport', trimSpeedKmh: 39,
+      routes: [{
+        mode: 'oar', turnpoints: [{ lat: 45, lon: 8, name: 'A', groundM: 600 }, { lat: 45, lon: 8.64, groundM: 600 }, { lat: 45, lon: 8, name: 'A', groundM: 600 }],
+        closed: true, distanceKm: 100, xcMultiplier: 1, xcPoints: 100,
+        legShares: [0.5, 0.5], legSpeedsKmh: [45, 18], launchDwellSeconds: 1800,
+        startFrame: 'h10', startTime: '2026-03-30T10:00:00.000Z',
+        arrivalTime: '2026-03-30T14:23:00.000Z', durationMinutes: 263,
+        averageSpeedKmh: 26, cruxClearanceM: 1100, meanClimbMps: 1.8,
+        robustLate30m: true, domainClipped: false
+      }],
+      summary: {
+        recommendedMode: 'oar', bestStartFrame: 'h10', bestBearingDeg: 90, unflyableReason: null,
+        maxOpenKm: 0, maxFaiTriangleKm: 0, maxFlatTriangleKm: 0, maxOutAndReturnKm: 100
+      }
+    }));
+
+    try {
+      session.fromPoint(A);
+      await waitFor(() => expect(host.querySelector('.route-suggest-pill[data-mode=oar]')).not.toBeNull());
+      host.querySelector<HTMLButtonElement>('.route-suggest-pill[data-mode=oar]')!.click();
+      await waitFor(() => expect(host.querySelector('.route-suggest-pill[data-mode=oar]')?.getAttribute('aria-pressed')).toBe('true'));
+      expect(session.briefing().routeLegSpeeds).toEqual([45, 18]);
+
+      // Wing change via polar() clears suggestedMode and stale schedule immediately.
+      host.querySelector<HTMLButtonElement>('.route-wing-choices button[aria-label="Hang glider"]')!.click();
+      expect(session.briefing()).toEqual({ routeAt: '2026-03-30T10:00:00.000Z', routeSpeed: 26, routeSpeedMode: 'ground' });
+      await waitFor(() => expect(host.querySelector('.route-suggest-pill[data-mode=oar]')?.getAttribute('aria-pressed')).toBe('false'));
+
+      // Re-apply, then jump the map timeline outside the flight via stopFollow: clears stale schedule.
+      host.querySelector<HTMLButtonElement>('.route-suggest-pill[data-mode=oar]')!.click();
+      expect(session.briefing().routeLegSpeeds).toEqual([45, 18]);
+      store.writer.forecast({ selectedFrame: 'h18' });
+      store.writer.intent({ requestedTime: '2026-03-30T18:00:00.000Z' });
+      expect(session.briefing()).toEqual({ routeAt: '2026-03-30T18:00:00.000Z', routeSpeed: 26, routeSpeedMode: 'ground' });
+
+      // URL-restored leg speeds without a matching run/buildId do not silently bind to an unrelated build,
+      // even when an explicit `run: null` arrives before `requestedRun` is cleared on history navigation.
+      const enc = encodeRoute([A, TP1, A]);
+      session.restore(null, false);
+      store.writer.intent({ requestedRun: initial.manifest.buildId });
+      session.restore(enc, false, {
+        run: null,
+        routeAt: '2026-03-30T10:00:00.000Z',
+        routeSpeed: 26,
+        routeSpeedMode: 'ground',
+        routeLegSpeeds: [45, 18],
+        routeLaunchDwellS: 1800
+      });
+      expect(session.briefing()).toEqual({ routeAt: '2026-03-30T10:00:00.000Z', routeSpeed: 26, routeSpeedMode: 'air' });
+
+      store.writer.intent({ requestedRun: null });
+      session.restore(null, false);
+      session.restore(enc, false, {
+        routeAt: '2026-03-30T10:00:00.000Z',
+        routeSpeed: 26,
+        routeSpeedMode: 'ground',
+        routeLegSpeeds: [45, 18],
+        routeLaunchDwellS: 1800
+      });
+      expect(session.briefing()).toEqual({ routeAt: '2026-03-30T10:00:00.000Z', routeSpeed: 26, routeSpeedMode: 'air' });
+
+      // URL-restored leg speeds WITH matching run= bind to that build and invalidate on model switch.
+      session.restore(null, false);
+      session.restore(enc, false, {
+        run: initial.manifest.buildId,
+        routeAt: '2026-03-30T10:00:00.000Z',
+        routeSpeed: 26,
+        routeSpeedMode: 'ground',
+        routeLegSpeeds: [45, 18],
+        routeLaunchDwellS: 1800
+      });
+      expect(session.briefing().routeLegSpeeds).toEqual([45, 18]);
+      const otherModel = makeBuild('icon-eu', '2026-03-30T00:00:00Z', 24, '20260330T000000Z-00000000-0000-4000-8000-000000000006');
+      store.writer.forecast({ build: otherModel, selectedFrame: 'h10', timeZone: 'UTC' });
+      expect(session.briefing()).toEqual({ routeAt: '2026-03-30T10:00:00.000Z', routeSpeed: 26, routeSpeedMode: 'air' });
+    } finally {
+      api.mockRestore();
+      session.restore(null, false);
+    }
+  });
+
+  it('batches applySuggested, Undo, and restoreBriefing to at most one profile recompute and zero extra suggestion fetches', async () => {
+    const { session, planner, build, button, settled, request } = suggestionSession();
+    const readSpy = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_, samples) => samples.map(() => null));
+    try {
+      await settled(111);
+      const fetchesAfterSettled = request.mock.calls.length;
+      readSpy.mockClear();
+
+      button('.route-suggest-pill[data-mode=open]').click();
+      await waitFor(() => expect(readSpy).toHaveBeenCalledTimes(1));
+      expect(request).toHaveBeenCalledTimes(fetchesAfterSettled);
+
+      await waitFor(() => expect(button('[aria-label="Undo"]').disabled).toBe(false));
+      readSpy.mockClear();
+      button('[aria-label="Undo"]').click();
+      await waitFor(() => expect(readSpy).toHaveBeenCalledTimes(1));
+      expect(request).toHaveBeenCalledTimes(fetchesAfterSettled);
+
+      readSpy.mockClear();
+      planner.restoreBriefing({
+        run: build.manifest.buildId,
+        routeAt: '2026-03-30T15:00:00.000Z',
+        routeSpeed: 31,
+        routeSpeedMode: 'ground',
+        routeLegSpeeds: [31],
+        routeLaunchDwellS: 900
+      });
+      await waitFor(() => expect(readSpy).toHaveBeenCalledTimes(1));
+      expect(request).toHaveBeenCalledTimes(fetchesAfterSettled);
+    } finally {
+      readSpy.mockRestore();
+      session.restore(null, false);
+    }
+  });
+
+  it.each([
+    ['hazard', 'Hazard at start', 'hazard'],
+    ['no-lift', 'No lift', 'muted'],
+    ['outside-domain', 'Outside coverage', 'muted'],
+    ['no-daylight', 'Night', 'muted'],
+    ['unavailable', 'No XC task', 'muted'],
+    [null, 'No XC task', 'muted']
+  ] as const)('surfaces terse %s status in the suggest bar when routes is empty', async (unflyableReason, label, tone) => {
+    const { session, build, suggest, respond } = suggestionSession();
+    try {
+      await suggest();
+      const empty = openEstimate(build.manifest.buildId, 0);
+      respond(Response.json({
+        ...empty,
+        routes: [],
+        summary: { ...empty.summary, recommendedMode: null, bestStartFrame: null, bestBearingDeg: null, unflyableReason }
+      }));
+      await waitFor(() => expect(host.querySelector('.route-suggest-empty')?.textContent).toBe(label));
+      const status = host.querySelector('.route-suggest-empty')!;
+      expect(status.getAttribute('role')).toBe('status');
+      expect(status.getAttribute('data-tone')).toBe(tone);
+      expect(host.querySelector('.route-suggest-pill')).toBeNull();
+    } finally { session.restore(null, false); }
+  });
+
   it('integrates per-leg suggested ground speeds without double-applying wind or blocking upwind O&R legs', async () => {
     const pts = [{ lat: 45, lon: 8 }, { lat: 45, lon: 8.86 }, { lat: 45, lon: 8 }];
     const frames = Array.from({ length: 8 }, (_, h) => ({

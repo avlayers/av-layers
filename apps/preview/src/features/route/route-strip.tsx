@@ -309,7 +309,7 @@ export function RouteStrip(props: StripProps) {
         <button type="button" class="route-close" aria-label="Undo" title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z" disabled={!props.canUndo} onClick={actions.undo}><Glyph id="undo" width={16} height={16} /></button>
         <button type="button" class="route-close" aria-label="Close the route" title="Close" onClick={actions.close}><Glyph id="close" width={12} height={12} /></button>
       </header>
-      {xc && (props.suggesting || props.estimate?.routes.length) ? (
+      {xc && (props.suggesting || props.estimate) ? (
         <xc.XcSuggestBar
           estimate={props.estimate ?? null}
           suggesting={props.suggesting ?? false}
