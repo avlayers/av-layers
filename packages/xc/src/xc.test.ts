@@ -17,8 +17,8 @@ import {
 } from './index.ts';
 import {
   CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_TIER_SHIFT,
-  encodeLift, encodeOverviewMode, FIELD_ENCODINGS, OVERVIEW_TERRAIN_ENCODING, PRECIP_STORM_SHIFT,
-  STAR_HAZARD_MISSING, STAR_HAZARD_SHIFT, toBytePlanes
+  encodeLift, encodeOverviewMode, FIELD_ENCODINGS, overviewMode, OVERVIEW_TERRAIN_ENCODING, PRECIP_STORM_SHIFT,
+  STAR_HAZARD_MISSING, STAR_HAZARD_SHIFT, toBytePlanes, WIND_LIFT_MODE
 } from '@av/contracts/wind-data';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CLOUD_CAPPED } from '@av/contracts/layers';
 
@@ -4172,5 +4172,92 @@ describe('@av/xc space-time solver & task optimizer', () => {
     let checks = 0;
     suggestXcRoutes(whLat, whOrig, { polar: 'pg-sport', solved: relaxedSolved, maxEvaluations: 8, checkpoint: () => { checks++; } });
     expect(checks).toBeLessThanOrEqual(10);
+  });
+
+  it('reads only contract-bound 500 m AGL and lift-top overview modes with distinct vectors and statuses', async () => {
+    const nativeGrid: RegularLatLonGrid = {
+      kind: 'regular-latlon', width: 8, height: 8, earthRadiusM: 6_371_229,
+      lon0: 6.0, lat0: 45.5, dx: 0.06, dy: 0.06, wrapLongitude: false
+    };
+    const fineGrid: RegularLatLonGrid = { ...nativeGrid, width: 16, height: 16, dx: 0.03, dy: 0.03 };
+    const frames: XcFrameMeta[] = [{ id: 'f001', validTime: '2026-07-15T12:00:00.000Z', validMs: Date.UTC(2026, 6, 15, 12) }];
+    const mode500 = overviewMode(500);
+    const seenSpans: Array<readonly { readonly start: number; readonly count: number }[]> = [];
+    const fields = [
+      { layer: 'overview-terrain-m', ...OVERVIEW_TERRAIN_ENCODING, value: 600 },
+      { layer: 'thermal-velocity', ...FIELD_ENCODINGS['thermal-velocity']!, value: 2.2 },
+      { layer: 'surface-lcl-msl', ...FIELD_ENCODINGS['surface-lcl-msl']!, value: 2800 },
+      { layer: 'star-rating', ...FIELD_ENCODINGS['star-rating']!, value: 4.0 },
+      { layer: 'precip-rate', ...FIELD_ENCODINGS['precip-rate']!, value: 0 },
+      { layer: 'wind-gust-10m', ...FIELD_ENCODINGS['wind-gust-10m']!, value: 6 },
+      { layer: 'cape-jkg', ...FIELD_ENCODINGS['cape-jkg']!, value: 150 }
+    ];
+    const provider: MapDataChunkProvider = {
+      async readFrame(frame) {
+        return {
+          version: 6, frame, levels: 1, tileSize: 16, fineTileSize: 64 as const, wind: [], fine: [],
+          lift: [{ stride: 2, shards: [] }], overview: [{ stride: 2, shards: [] }],
+          fields: fields.map(f => ({ layer: f.layer, scale: f.scale, offset: f.offset, levels: [{ stride: 1 }], shards: [] }))
+        };
+      },
+      async readSpans(_fr, kind, _s, chunkBytes, spans) {
+        if (kind === 'overview-2') seenSpans.push(spans);
+        const map = new Map<number, Uint8Array>();
+        for (const { start, count } of spans) for (let id = start; id < start + count; id++) {
+          if (kind === 'lift-2') {
+            const raw = new Uint8Array(chunkBytes), dv = new DataView(raw.buffer);
+            for (let i = 0; i < 1024; i++) {
+              dv.setUint16(i * 6, encodeLift(2600), true);
+              dv.setUint16(i * 6 + 2, encodeLift(2000), true);
+              dv.setUint8(i * 6 + 4, STATUS_VALID);
+            }
+            map.set(id, toBytePlanes(raw, 6));
+          } else if (kind === 'overview-2') {
+            const u = new Float32Array(1024), v = new Float32Array(1024), st = new Uint8Array(1024);
+            if (id === mode500) {
+              u.fill(6.0); v.fill(-2.0); st.fill(STATUS_VALID);
+              // Column wx = 1 has unavailable 500 m AGL wind; wx = 2 has NO_LIFT 500 m AGL wind.
+              for (let wy = 0; wy < 32; wy++) {
+                u[wy * 32 + 1] = 0; v[wy * 32 + 1] = 0; st[wy * 32 + 1] = STATUS_UNAVAILABLE;
+                u[wy * 32 + 2] = 0; v[wy * 32 + 2] = 0; st[wy * 32 + 2] = STATUS_NO_LIFT;
+              }
+            } else if (id === WIND_LIFT_MODE) {
+              u.fill(-2.0); v.fill(4.0); st.fill(STATUS_VALID);
+              // Column wx = 3 has unavailable lift-top wind.
+              for (let wy = 0; wy < 32; wy++) {
+                u[wy * 32 + 3] = 0; v[wy * 32 + 3] = 0; st[wy * 32 + 3] = STATUS_UNAVAILABLE;
+              }
+            } else {
+              // Poison decoy vectors on other modes (e.g. 750 m AGL) to verify XC never reads them.
+              u.fill(99); v.fill(-99); st.fill(STATUS_VALID);
+            }
+            map.set(id, encodeOverviewMode(u, v, st));
+          } else {
+            const fd = fields.find(f => `field-${f.layer}` === kind)!;
+            const raw = new Uint8Array(chunkBytes), dv = new DataView(raw.buffer);
+            for (let i = 0; i < 4096; i++) {
+              dv.setUint16(i * 3, Math.round(fd.value * fd.scale) + fd.offset, true);
+              dv.setUint8(i * 3 + 2, STATUS_VALID);
+            }
+            map.set(id, toBytePlanes(raw, 3));
+          }
+        }
+        return map;
+      }
+    };
+
+    const lat = await buildMapDataXcLattice({
+      model: 'test', buildId: 'b-1632', localSolarDate: '2026-07-15', nativeGrid, fineGrid, frames,
+      window: { lat: 45.7, lon: 6.2, radiusM: 50_000 }, provider
+    });
+    expect(seenSpans).toEqual([[{ start: mode500, count: 1 }, { start: WIND_LIFT_MODE, count: 1 }]]);
+    // wx = 0 (col 0): both valid -> average of (6, -2) and (-2, 4) = (2, 1)
+    expect([lat.windU[0], lat.windV[0], lat.unavailable[0]]).toEqual([2, 1, 0]);
+    // wx = 1 (col 2): 500 m AGL unavailable -> cell unavailable
+    expect([lat.windU[2], lat.windV[2], lat.unavailable[2]]).toEqual([0, 0, 1]);
+    // wx = 2 (col 4): 500 m AGL NO_LIFT, lift-top valid -> uses lift-top (-2, 4)
+    expect([lat.windU[4], lat.windV[4], lat.unavailable[4]]).toEqual([-2, 4, 0]);
+    // wx = 3 (col 6): lift-top unavailable -> cell unavailable
+    expect([lat.windU[6], lat.windV[6], lat.unavailable[6]]).toEqual([0, 0, 1]);
   });
 });
