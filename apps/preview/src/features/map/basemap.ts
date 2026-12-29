@@ -235,8 +235,12 @@ export function ensureSatelliteMeta(onLoaded?: () => void, tilesUrl = SATELLITE_
       if (!parsed) return;
       store.byUrl.set(metaUrl, parsed);
       store.revision.value++;
-      for (const fn of listeners) fn();
-      for (const fn of store.listeners) fn();
+      for (const fn of listeners) {
+        try { fn(); } catch { /* isolate caller */ }
+      }
+      for (const fn of store.listeners) {
+        try { fn(); } catch { /* isolate caller */ }
+      }
     }, () => { store.loading.delete(metaUrl); });
   store.loading.set(metaUrl, { listeners, promise });
   return promise;

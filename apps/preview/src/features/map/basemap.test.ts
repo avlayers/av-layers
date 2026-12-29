@@ -389,6 +389,38 @@ it('returns a shared promise while satellite metadata is pending and null when c
     expect(ensureSatelliteMeta(cbWarm, coldTiles)).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(cbWarm).not.toHaveBeenCalled();
+
+    // A throwing listener never starves sibling listeners or rejects the shared promise.
+    const throwTiles = 'https://meta-throw.example/v1/satellite/{mode}/{z}/{x}/{y}';
+    const cbThrow = vi.fn(() => { throw new Error('boom'); });
+    const cbSibling = vi.fn();
+    const pThrow = ensureSatelliteMeta(cbThrow, throwTiles);
+    expect(ensureSatelliteMeta(cbSibling, throwTiles)).toBe(pThrow);
+    resolveFetch(new Response(JSON.stringify({ maxZoom: 19, seasonalMaxZoom: 14, tileSize: 256, seasons: true, attribution: 'Base', sources: [] }), { status: 200 }));
+    await expect(pThrow).resolves.toBeUndefined();
+    expect(cbThrow).toHaveBeenCalledTimes(1);
+    expect(cbSibling).toHaveBeenCalledTimes(1);
+    expect(ensureSatelliteMeta(undefined, throwTiles)).toBeNull();
+
+    // A rejected fetch cleans up loading state without rejecting and retries with a fresh promise.
+    const rejectTiles = 'https://meta-reject.example/v1/satellite/{mode}/{z}/{x}/{y}';
+    const cbFail = vi.fn();
+    let rejectFetch!: (err: unknown) => void;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((_res, rej) => { rejectFetch = rej; }));
+    const pFail = ensureSatelliteMeta(cbFail, rejectTiles);
+    expect(pFail).toBeInstanceOf(Promise);
+    rejectFetch(new Error('network down'));
+    await expect(pFail).resolves.toBeUndefined();
+    expect(cbFail).not.toHaveBeenCalled();
+
+    const cbRetry = vi.fn();
+    const pRetry = ensureSatelliteMeta(cbRetry, rejectTiles);
+    expect(pRetry).toBeInstanceOf(Promise);
+    expect(pRetry).not.toBe(pFail);
+    resolveFetch(new Response(JSON.stringify({ maxZoom: 19, seasonalMaxZoom: 14, tileSize: 256, seasons: true, attribution: 'Base', sources: [] }), { status: 200 }));
+    await expect(pRetry).resolves.toBeUndefined();
+    expect(cbRetry).toHaveBeenCalledTimes(1);
+    expect(ensureSatelliteMeta(undefined, rejectTiles)).toBeNull();
   } finally {
     globalThis.fetch = origFetch;
   }

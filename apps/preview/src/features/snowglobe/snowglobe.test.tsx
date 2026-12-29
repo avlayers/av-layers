@@ -2931,11 +2931,14 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
       expect(seasonalTileUrls.every(u => /\/v1\/satellite\/q1\/11\//.test(u))).toBe(true);
       expect(retryCredits2).toEqual([['Copernicus Sentinel', 'Global Base']]);
 
-      // 7. Offline and Save-Data skip all metadata and tile requests.
+      // 7. Offline, Save-Data, and pre-aborted signals skip all metadata and tile requests.
       const gatedTiles = 'https://sg-gated.example/v1/satellite/{mode}/{z}/{x}/{y}';
       const gatedFetch = vi.spyOn(globalThis, 'fetch');
       gatedFetch.mockClear();
       const gatedUpdate = vi.fn();
+      const preAborted = new AbortController();
+      preAborted.abort();
+      await snowglobeTiles.loadSnowglobeSatellite(terrain, 'q1', '2026-01-20T12:00:00Z', false, preAborted.signal, gatedUpdate, gatedTiles);
       window.dispatchEvent(new Event('offline'));
       await snowglobeTiles.loadSnowglobeSatellite(terrain, 'q1', '2026-01-20T12:00:00Z', false, new AbortController().signal, gatedUpdate, gatedTiles);
       window.dispatchEvent(new Event('online'));
@@ -2943,6 +2946,30 @@ describe('snowglobe daylight progression, atmospheric invariants, and shell wiri
       await snowglobeTiles.loadSnowglobeSatellite(terrain, 'q1', '2026-01-20T12:00:00Z', false, new AbortController().signal, gatedUpdate, gatedTiles);
       expect(gatedFetch).not.toHaveBeenCalled();
       expect(gatedUpdate).not.toHaveBeenCalled();
+
+      // 8. Aborting after the 450 ms stall fallback suppresses late metadata credit updates.
+      vi.stubGlobal('navigator', { connection: { type: 'wifi', effectiveType: '4g', saveData: false } });
+      const lateAbortTiles = 'https://sg-late-abort.example/v1/satellite/{mode}/{z}/{x}/{y}';
+      let resolveLateAbortMeta!: (res: Response) => void;
+      vi.spyOn(globalThis, 'fetch').mockImplementation(input => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (url.endsWith('/v1/satellite/meta')) return new Promise<Response>(resolve => { resolveLateAbortMeta = resolve; });
+        return Promise.resolve(tileResponse());
+      });
+      const lateAbortAc = new AbortController();
+      const lateAbortCredits: Array<readonly string[]> = [];
+      const lateAbortDone = snowglobeTiles.loadSnowglobeSatellite(
+        terrain, 'q1', '2026-01-20T12:00:00Z', true, lateAbortAc.signal,
+        (_canvas, credits) => { lateAbortCredits.push(credits); },
+        lateAbortTiles
+      );
+      await vi.advanceTimersByTimeAsync(450);
+      await lateAbortDone;
+      expect(lateAbortCredits).toEqual([['Satellite imagery']]);
+      lateAbortAc.abort();
+      resolveLateAbortMeta(metaResponse(seasonalFixture(14)));
+      await flushMicrotasks();
+      expect(lateAbortCredits).toEqual([['Satellite imagery']]);
     } finally {
       vi.useRealTimers();
     }
