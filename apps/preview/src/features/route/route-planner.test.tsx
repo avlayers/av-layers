@@ -432,6 +432,14 @@ it('fits a copied or scanned briefing while keeping the original camera for navi
   try {
     session.restore(route, false, startup.query);
     expect(session.briefing().routeControlled).toBe(true);
+    session.suspend(false)?.();
+    expect(session.briefing().routeControlled).toBe(true);
+    session.suspend(false);
+    session.restore(route, false);
+    expect(session.briefing().routeControlled).toBeUndefined();
+    session.suspend(false);
+    session.restore(route, false, startup.query);
+    expect(session.briefing().routeControlled).toBe(true);
     const menu = host.querySelector('summary[aria-label="Download or share"]')!.parentElement as HTMLDetailsElement;
     menu.open = true;
     menu.dispatchEvent(new win.Event('toggle') as unknown as Event);

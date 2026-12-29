@@ -1199,9 +1199,12 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       }
       if (encoded === null) { close(); return; }
       if (encoded === suspended?.encoded) {
-        const mergedBriefing: RouteBriefing = briefing.routeSpeed != null
-          ? { ...suspended.briefing, routeSpeedMode: 'air', routeLegSpeeds: null, routeLaunchDwellS: null, routeScheduleBuildId: null, ...briefing }
-          : { ...suspended.briefing, ...briefing };
+        const mergedBriefing: RouteBriefing = {
+          ...suspended.briefing,
+          routeControlled: briefing.routeControlled,
+          ...(briefing.routeSpeed != null && { routeSpeedMode: 'air', routeLegSpeeds: null, routeLaunchDwellS: null, routeScheduleBuildId: null }),
+          ...briefing
+        };
         open(suspended.points, { fit, briefing: mergedBriefing, edits: suspended.edits, push });
         return;
       }
