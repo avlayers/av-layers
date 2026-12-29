@@ -1,7 +1,7 @@
 /** Mapterhorn Terrarium tiles: the basemap's relief, and the route profile's ground. Apart from the basemap, so the service worker reads them alone. */
 const ROOT = 'https://tiles.mapterhorn.com/';
 export const DEM_TILES = [`${ROOT}{z}/{x}/{y}.webp`];
-export const DEM_TILE_SIZE = 512;
+export { TERRAIN_TILE_SIZE as DEM_TILE_SIZE } from '@av/client/terrain';
 /** The finest terrain a pack holds and the route profile reads, so both work offline. Each zoom deeper quadruples a pack's terrain. */
 export const DEM_PACK_ZOOM = 10;
 

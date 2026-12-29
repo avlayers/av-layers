@@ -1,4 +1,5 @@
 /** Terrain heights, from the same tiles as the shading of the map. */
+import { decodeTerrarium, TERRAIN_TILE_SIZE } from '@av/client/terrain';
 import { metresPerUnit, WORLD, type Box, type Relief } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import { mix4 } from '@av/sky/math';
@@ -10,7 +11,7 @@ import type { RequestCache } from './requests.ts';
 
 /** Heights in metres, row by row from the north; null for a broken picture. */
 export type ReadHeights = (picture: Blob) => Promise<Int16Array | null>;
-export const TILE = 512;
+export const TILE = TERRAIN_TILE_SIZE;
 const COARSEST = 2;
 const FINEST = 12;
 const MAX_TILES = 20;
@@ -148,48 +149,4 @@ export function createGround(
   };
 }
 
-/** Terrarium tiles: red counts 256 m, green 1 m, from −32,768 m. */
-export function heightsOf(rgba: ArrayLike<number>): Int16Array {
-  const out = new Int16Array(rgba.length / 4);
-  for (let i = 0; i < out.length; i++) {
-    const metres = rgba[i * 4]! * 256 + rgba[i * 4 + 1]! - 32_768;
-    out[i] = metres < -500 ? 0 : metres;
-  }
-  return out;
-}
-function isCorruptImage(error: unknown): boolean {
-  return (
-    error instanceof TypeError ||
-    (error instanceof DOMException &&
-      (error.name === 'InvalidStateError' || error.name === 'EncodingError' || error.name === 'DataError'))
-  );
-}
-type ScratchPaper = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
-let scratch: ScratchPaper | null = null;
-let scratchCtor: typeof OffscreenCanvas | null | undefined;
-export const readPicture: ReadHeights = async picture => {
-  if (typeof createImageBitmap !== 'function') throw new Error('No decoder');
-  let image: ImageBitmap;
-  try {
-    image = await createImageBitmap(picture, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-  } catch (error) {
-    if (isCorruptImage(error)) return null;
-    throw error;
-  }
-  try {
-    if (image.width !== TILE || image.height !== TILE) return null;
-    const ctor = typeof OffscreenCanvas === 'undefined' ? null : OffscreenCanvas;
-    if (!scratch || scratchCtor !== ctor || scratch.isContextLost?.()) {
-      scratch = (
-        ctor ? new ctor(TILE, TILE) : Object.assign(document.createElement('canvas'), { width: TILE, height: TILE })
-      ).getContext('2d', { willReadFrequently: true }) as ScratchPaper | null;
-      scratchCtor = scratch ? ctor : undefined;
-    }
-    if (!scratch) throw new Error('No canvas');
-    scratch.globalCompositeOperation = 'copy';
-    scratch.drawImage(image, 0, 0);
-    return heightsOf(scratch.getImageData(0, 0, TILE, TILE).data);
-  } finally {
-    image.close();
-  }
-};
+export const readPicture: ReadHeights = decodeTerrarium;
