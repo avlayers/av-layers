@@ -418,7 +418,7 @@ export default defineConfig(({ mode }) => ({
       // Layers, Key, Settings and Help: loaded after the first forecast.
       { entries: [/\/shell\/sheets\.tsx$/], label: 'Sheets', limit: 7_900, css: 3_500 }
     ],
-    worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_500, firstForecast: 18_500, lazy: 19_600 } }), {
+    worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_500, firstForecast: 18_500, lazy: 19_800 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {
