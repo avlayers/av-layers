@@ -11,7 +11,7 @@ import { fixtureBuild, fixtureLatest, fixtureManifestV5 } from '~tests/forecast-
 import { starHour } from '~tests/hour-fixture';
 import { createServer } from '../src/server.ts';
 import { launchAt } from '../src/launches.ts';
-import { instant } from '../src/plan.ts';
+import { instant } from '../src/runs.ts';
 import { task } from '../src/task.ts';
 import { taskInput } from '../src/task-link.ts';
 import { reach, suggest } from '../src/xc.ts';

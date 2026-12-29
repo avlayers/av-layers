@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { instant } from '../src/plan.ts';
+import { instant } from '../src/runs.ts';
 import { createHash } from 'node:crypto';
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';

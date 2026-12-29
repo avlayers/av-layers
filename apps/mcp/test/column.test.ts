@@ -137,6 +137,22 @@ describe('column arguments', () => {
     return (JSON.parse(body) as { result: { isError?: boolean; content: { text: string }[]; structuredContent?: Record<string, unknown> } }).result;
   };
 
+  it('asks for an offset at a skipped or repeated local hour', async () => {
+    for (const time of ['2026-03-08T02:30', '2026-11-01T01:30']) {
+      const result = await call({ lat: 40.7, lon: -74, time });
+      expect(result.isError).toBe(true);
+      expect(result.content[0]!.text).toContain('offset');
+    }
+  });
+
+  it('preserves the requested instant before selecting an hourly frame', async () => {
+    const ny = { lat: 40.7, lon: -74 };
+    for (const time of ['2026-11-02T01:30:45.125', '2026-11-02T01:30:45.125-05:00', '2026-11-02T06:30:45.125Z', '2026-11-02T12:15:45.125+05:45']) {
+      expect((await call({ ...ny, time })).structuredContent).toMatchObject({ requested_utc: '2026-11-02T06:30:45.125Z' });
+    }
+    expect((await call({ ...ny, time: '2026-11-01T01:30-05:00' })).structuredContent).toMatchObject({ requested_utc: '2026-11-01T06:30:00.000Z' });
+  });
+
   it('refuses levels with a date, both or neither of time and date, over 18 hours, and unknown arguments', async () => {
     for (const [args, words] of [[{ date: '2026-10-30', levels: true }, 'once per hour'], [{}, 'time for one hour'], [{ date: '2026-10-30', time: '2026-10-30T12:00' }, 'not both'],
       [{ date: '2026-10-30', from_local_hour: 4, to_local_hour: 22 }, 'split'], [{ date: '2026-10-30', height: 3 }, 'height']] as const) {

@@ -1,13 +1,13 @@
-import { localMs, resolveAutoBuild, sampleFrameWindAtMsl, timeZoneOffsetMinutesAt, zoneClock, type PinnedBuild, type PointFrame } from '@av/client';
+import { localMs, LIFT_LAYERS, resolveAutoBuild, sampleFrameWindAtMsl, timeZoneOffsetMinutesAt, zoneClock, type PinnedBuild, type PointFrame } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { getProduct } from '@av/contracts/models';
 import { DEFAULT_MODEL } from '@av/contracts/model-options';
 import type { LayerId } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
 import type { ProfileResponse } from '@av/contracts/point-products';
-import { windFromComponents } from '@av/soaring';
+import { STAR_WIND_SOFTENING_PARAMETERS, windFromComponents } from '@av/soaring';
 import { sunriseSunsetInRange } from '@av/solar';
-import { appLink, autoPicker, basis, covers, LIFT_LAYERS, pinnedBuild, today, type Api, type Options, type Place } from './runs.ts';
+import { appLink, autoPicker, basis, covers, instant, pinnedBuild, today, type Api, type Options, type Place } from './runs.ts';
 import { degrees, localTime, round } from './hours.ts';
 
 type Frame = ProfileResponse['frames'][number];
@@ -18,12 +18,9 @@ export interface Layer { readonly base: number; readonly top: number; readonly r
 const HOUR_MS = 3_600_000;
 /** Inversions are looked for this far above the model's ground; a rise under MIN_RISE_C is noise. */
 const INVERSION_DEPTH_M = 4000, MIN_RISE_C = 0.3;
-/** docs/science.md: a lid under 200 m above the model's ground never shields, so breaks follow only higher tops. */
-const MIN_TRACKED_TOP_AGL_M = 200;
+const { inversionMinLidAglM, inversionMinRiseC, inversionMinGradientCPerM } = STAR_WIND_SOFTENING_PARAMETERS;
 /** A dry reach this close to the model's ground means no thermals. */
 const NO_THERMALS_AGL_M = 50;
-/** docs/science.md shielding test, its temperature part only: a rise of 1 °C at 0.2 °C/100 m or more. */
-const STRONG_RISE_C = 1, STRONG_GRADIENT_C_PER_M = 0.002;
 /** A span is at most this many local clock hours, so a day stays a few kilobytes. */
 export const MAX_SPAN_HOURS = 18;
 const DEFAULT_HEIGHTS_AGL_M = [500, 1000, 1500, 2000];
@@ -63,7 +60,7 @@ export function inversionLayers(levels: readonly Level[], groundM: number): Laye
   type Run = { base: number; top: number; t0: number; t1: number };
   const close = (run: Run | null): Run | null => {
     const rise = run ? run.t1 - run.t0 : 0;
-    if (run && rise >= MIN_RISE_C) layers.push({ base: run.base, top: run.top, rise, strong: rise >= STRONG_RISE_C && rise / (run.top - run.base) >= STRONG_GRADIENT_C_PER_M });
+    if (run && rise >= MIN_RISE_C) layers.push({ base: run.base, top: run.top, rise, strong: rise >= inversionMinRiseC && rise / (run.top - run.base) >= inversionMinGradientCPerM });
     return null;
   };
   let run: Run | null = null, lastTop: number | null = null;
@@ -94,7 +91,7 @@ interface TrackHour { readonly time: string; readonly ms: number; readonly layer
 
 /**
  * When each strong inversion goes, from the first valid hour at or after `fromMs`: a layer is tracked once it is strong with
- * its top MIN_TRACKED_TOP_AGL_M or more above ground for two valid hours in a row (the two lowest such, by when first seen).
+ * its top inversionMinLidAglM or more above ground for two valid hours in a row (the two lowest such, by when first seen).
  * Gone: the first of two valid hours in a row with no layer overlapping its last matched one within `spacing`, or the hour
  * the thermals' dry reach gets to its top. Invalid hours (`layers` null) are skipped; one miss at the span's end is not gone.
  */
@@ -115,7 +112,7 @@ export function inversionBreaks(hours: readonly TrackHour[], fromMs: number, spa
     const next = valid[index + 1];
     if (tracked.length >= 2 || !next || !finite(hour.groundM)) continue;
     for (const layer of hour.layers!) {
-      if (tracked.length >= 2 || !layer.strong || layer.top - hour.groundM < MIN_TRACKED_TOP_AGL_M || tracked.some(row => overlap(row.last, layer) > 0)) continue;
+      if (tracked.length >= 2 || !layer.strong || layer.top - hour.groundM < inversionMinLidAglM || tracked.some(row => overlap(row.last, layer) > 0)) continue;
       const confirmed = best(next, layer);
       if (confirmed?.strong) tracked.push({ first: layer, seen: hour.time, last: layer, at: hour.time, missed: null, gone: null, done: false });
     }
@@ -179,14 +176,6 @@ interface ColumnRequest extends Place {
   readonly time?: string; readonly date?: string; readonly from_local_hour?: number; readonly to_local_hour?: number;
   readonly heights_agl_m?: readonly number[]; readonly launch_msl_m?: number; readonly shear_agl_m?: readonly [number, number];
   readonly levels?: boolean; readonly model?: ModelId | 'auto'; readonly run?: string;
-}
-
-/** `time` as an instant: with an offset as written, without one as wall time at the place. */
-function instant(time: string, timeZone: string): number {
-  if (/(Z|[+-]\d{2}:\d{2})$/.test(time)) return Date.parse(time);
-  const [day, clock] = time.split('T') as [string, string];
-  const [hour, minute] = clock.split(':').map(Number) as [number, number];
-  return localMs(day, hour * 60 + minute, timeZone);
 }
 
 const hourOf = (ms: number, timeZone: string) => Math.floor((zoneClock(ms, timeZone)?.minute ?? 0) / 60);
