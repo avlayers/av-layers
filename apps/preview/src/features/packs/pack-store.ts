@@ -116,6 +116,7 @@ export type PackStore = IDBPDatabase<Schema>;
 
 /** The device has no room for the pack. */
 export class PackQuotaError extends Error { override name = 'PackQuotaError'; }
+export const quota = (error: unknown): never => { throw error instanceof DOMException && error.name === 'QuotaExceededError' ? new PackQuotaError('Storage is full') : error; };
 
 export const PACK_DATABASE = 'av-packs';
 /** Basemap, terrain, launch and font files of every pack, by URL. */
@@ -233,6 +234,8 @@ export const openPackStore = (closed: () => void = () => {}): Promise<PackStore>
 
 const through = async (bytes: Uint8Array, stream: CompressionStream | DecompressionStream): Promise<ArrayBuffer> =>
   new Response(new Blob([bytes as BlobPart]).stream().pipeThrough(stream)).arrayBuffer();
+export const deflateRaw = (bytes: Uint8Array): Promise<ArrayBuffer> | null =>
+  typeof CompressionStream === 'function' ? through(bytes, new CompressionStream('deflate-raw')) : null;
 
 /** Chunks of one kind as the API sends them: `first`, `first + 1`, …, each `tileBytes` of `span`. `frame` is theirs when it is not the one the call names. */
 interface TileSpan { readonly kind: string; readonly first: number; readonly span: Uint8Array; readonly tileBytes: number; readonly frame?: string }
@@ -245,8 +248,8 @@ export async function writeFrame(db: PackStore, buildId: string, frame: string, 
   const tiles = await Promise.all(spans.flatMap(({ kind, first, span, tileBytes, frame: own = frame }) => {
     if (span.length % tileBytes) throw new RangeError('Span is not a whole number of chunks');
     return Array.from({ length: span.length / tileBytes }, async (_, index): Promise<{ key: [string, string, string, number]; tile: StoredTile }> => {
-      const raw = span.subarray(index * tileBytes, (index + 1) * tileBytes);
-      return { key: [buildId, own, kind, first + index], tile: typeof CompressionStream === 'function' ? { bytes: await through(raw, new CompressionStream('deflate-raw')), rawBytes: tileBytes } : { bytes: raw.slice().buffer } };
+      const raw = span.subarray(index * tileBytes, (index + 1) * tileBytes), packed = deflateRaw(raw);
+      return { key: [buildId, own, kind, first + index], tile: packed ? { bytes: await packed, rawBytes: tileBytes } : { bytes: raw.slice().buffer } };
     });
   }));
   const tx = db.transaction('tiles', 'readwrite');
