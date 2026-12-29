@@ -255,36 +255,41 @@ export class RequestCache {
     try {
       for (;;) {
         if (this.disposed) return false;
-        /* One repeat can read a whole group. Snapshot it before any read replaces the options. */
-        const required = new Map<() => unknown, boolean>();
-        for (const entry of this.allEntries()) {
-          const { repeat } = entry.options;
-          if (!repeat || entry.lastRead < this.completeAt) continue;
-          this.pinned.add(entry);
-          required.set(repeat, !entry.failures || required.get(repeat) === true);
-        }
-        const running = new Set<Promise<void>>();
-        let complete = true;
-        for (const [repeat, wasAvailable] of required) {
-          const entries = new Set<Entry>();
-          this.prefetched = entries;
-          try {
-            under(repeat);
-          } finally {
-            this.prefetched = null;
-          }
-          for (const entry of entries) {
-            this.pinned.add(entry);
-            if (entry.running) running.add(entry.running);
-            if (wasAvailable && entry.failures && entry.lastRead < this.completeAt) complete = false;
-          }
-        }
+        const { complete, running } = this.prefetchPass(under);
         if (!running.size) return complete;
         await Promise.all(running);
       }
     } finally {
       this.pinned.clear();
     }
+  }
+
+  private prefetchPass(under: (read: () => void) => void) {
+    /* One repeat can read a whole group. Snapshot it before any read replaces the options. */
+    const required = new Map<() => unknown, boolean>();
+    for (const entry of this.allEntries()) {
+      const { repeat } = entry.options;
+      if (!repeat || entry.lastRead < this.completeAt) continue;
+      this.pinned.add(entry);
+      required.set(repeat, !entry.failures || required.get(repeat) === true);
+    }
+    const running = new Set<Promise<void>>();
+    let complete = true;
+    for (const [repeat, wasAvailable] of required) {
+      const entries = new Set<Entry>();
+      this.prefetched = entries;
+      try {
+        under(repeat);
+      } finally {
+        this.prefetched = null;
+      }
+      for (const entry of entries) {
+        this.pinned.add(entry);
+        if (entry.running) running.add(entry.running);
+        if (wasAvailable && entry.failures && entry.lastRead < this.completeAt) complete = false;
+      }
+    }
+    return { complete, running };
   }
 
   /** Ends all requests and releases held resources. */
