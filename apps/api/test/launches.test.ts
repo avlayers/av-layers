@@ -325,4 +325,123 @@ describe('the launch history', () => {
     expect((await (await request(f, base)).json() as { runs: unknown[]; from: string })).toMatchObject({ from: '2026-11-02', runs: [] });
     expect(lists).toEqual([`history/v1/${f.manifest.model}/`]);
   });
+
+  it('lists only complete non-withdrawn pairs (Fixture 1), ignores malformed keys and dates, and keeps direct not-kept reads', async () => {
+    const { f, base, answer } = await keptRun(), { model } = f.manifest;
+    const id = (hour: string, n: number) => `20261108T${hour}0000Z-00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
+    const a = id('01', 1), b = id('02', 2), c = id('03', 3), d = id('04', 4);
+    const oldComplete = '20261001T000000Z-00000000-0000-0000-0000-000000000005';
+    const badDate = '20260230T000000Z-00000000-0000-0000-0000-000000000006';
+    const objects = new Map<string, Uint8Array>();
+    const rawManifest = new TextDecoder().decode(gunzip(f.objects.get(historyKeys(model, f.buildId).manifest)!));
+    const manifestFor = (buildId: string) => gzipSync(rawManifest.replaceAll(f.buildId, buildId));
+    const fileBytes = f.objects.get(historyKeys(model, f.buildId).file)!;
+    // Fixture 1: A complete, B .bin only, C complete + .withdrawn, D .json.gz only.
+    objects.set(historyKeys(model, a).file, fileBytes);
+    objects.set(historyKeys(model, a).manifest, manifestFor(a));
+    objects.set(historyKeys(model, b).file, fileBytes);
+    objects.set(historyKeys(model, c).file, fileBytes);
+    objects.set(historyKeys(model, c).manifest, manifestFor(c));
+    objects.set(historyKeys(model, c).withdrawn, new Uint8Array(0));
+    objects.set(historyKeys(model, d).manifest, manifestFor(d));
+    // Older than 30 days (excluded by 30-day window) and malformed keys/dates (ignored).
+    objects.set(historyKeys(model, oldComplete).file, fileBytes);
+    objects.set(historyKeys(model, oldComplete).manifest, manifestFor(oldComplete));
+    objects.set(`history/v1/${model}/${badDate}.bin`, fileBytes);
+    objects.set(`history/v1/${model}/${badDate}.json.gz`, manifestFor(badDate));
+    objects.set(`history/v1/${model}/stray.txt`, new Uint8Array(1));
+    objects.set(`history/v1/${model}/${a}.bin.tmp`, new Uint8Array(1));
+
+    const ops: string[] = [];
+    const spyingBucket = {
+      get: async (key: string) => { ops.push(`get:${key}`); return null; },
+      head: async (key: string) => { ops.push(`head:${key}`); return null; },
+      list: async ({ prefix, startAfter = '', limit, cursor }: { prefix: string; startAfter?: string; limit: number; cursor?: string }) => {
+        ops.push(`list:${prefix}`);
+        const keys = [...objects.keys()].filter(key => key.startsWith(prefix) && key > (cursor ?? startAfter)).sort(), page = keys.slice(0, limit);
+        return { objects: page.map(key => ({ key })), truncated: keys.length > limit, ...keys.length > limit && { cursor: page.at(-1) } };
+      }
+    };
+    const listed = await fetchApi(f.app, base, workerEnv(spyingBucket, { NUMERIC_RATE_LIMITER: limiter() }));
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toEqual({ model, from: '2026-10-11', complete: true, runs: [{ buildId: a, created: '2026-11-08T01:00:00.000Z' }] });
+    expect(ops).toEqual([`list:history/v1/${model}/`]);
+
+    // Direct reads still return not-kept for withdrawn C, .bin-only B, and manifest-only D's launch tile.
+    const { x, y } = launchTileAt(pge[0]!.latE5 / 1e5, pge[0]!.lonE5 / 1e5);
+    expect(await answer(`${base}/${c}`, objects)).toEqual({ status: 404, body: expect.objectContaining({ title: 'not-kept' }) });
+    expect(await answer(`${base}/${c}/launches/8/${x}/${y}`, objects)).toEqual({ status: 404, body: expect.objectContaining({ title: 'not-kept' }) });
+    expect(await answer(`${base}/${b}`, objects)).toEqual({ status: 404, body: expect.objectContaining({ title: 'not-kept' }) });
+    expect(await answer(`${base}/${d}/launches/8/${x}/${y}`, objects)).toEqual({ status: 404, body: expect.objectContaining({ title: 'not-kept' }) });
+  });
+
+  it('handles page boundaries: omits trailing run on truncated page 5 (Fixture 2), excludes split withdrawal, includes untruncated final page, and surfaces list errors', async () => {
+    const { f, base } = await keptRun(), { model } = f.manifest;
+    const id = (hour: string, n: number) => `20261108T${hour}0000Z-00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
+    const a = id('01', 1), b = id('02', 2), c = id('03', 3);
+    const pagedBucket = (pages: readonly (readonly string[])[], failAt?: number) => {
+      const calls: string[] = [];
+      return {
+        calls,
+        bucket: {
+          get: async () => { calls.push('get'); return null; },
+          head: async () => { calls.push('head'); return null; },
+          list: async ({ cursor }: { cursor?: string }) => {
+            const index = cursor ? Number(cursor) : 0;
+            calls.push(`list:${index}`);
+            if (failAt === index) throw new Error('R2 list down');
+            const page = pages[index] ?? [];
+            const truncated = index + 1 < pages.length;
+            return { objects: page.map(key => ({ key })), truncated, ...truncated && { cursor: String(index + 1) } };
+          }
+        }
+      };
+    };
+
+    // Fixture 2 alone: file on page 4, manifest last on page 5, withdrawal on page 6 -> runs: [], complete: false.
+    const fixture2Only = pagedBucket([
+      [historyKeys(model, a).file],
+      [historyKeys(model, a).withdrawn],
+      [],
+      [historyKeys(model, b).file],
+      [historyKeys(model, b).manifest],
+      [historyKeys(model, b).withdrawn]
+    ]);
+    const resEmpty = await fetchApi(f.app, base, workerEnv(fixture2Only.bucket, { NUMERIC_RATE_LIMITER: limiter() }));
+    expect(resEmpty.status).toBe(200);
+    expect(await resEmpty.json()).toEqual({ model, from: '2026-10-11', runs: [], complete: false });
+    expect(fixture2Only.calls).toEqual(['list:0', 'list:1', 'list:2', 'list:3', 'list:4']);
+
+    // Fixture 2 with an earlier complete pair A and split withdrawal on B (pair on page 1, withdrawn on page 2), trailing C split across pages 4-5 with withdrawal on page 6.
+    const fixture2WithPrior = pagedBucket([
+      [historyKeys(model, a).file, historyKeys(model, a).manifest, historyKeys(model, b).file, historyKeys(model, b).manifest],
+      [historyKeys(model, b).withdrawn],
+      [],
+      [historyKeys(model, c).file],
+      [historyKeys(model, c).manifest],
+      [historyKeys(model, c).withdrawn]
+    ]);
+    const resPrior = await fetchApi(f.app, base, workerEnv(fixture2WithPrior.bucket, { NUMERIC_RATE_LIMITER: limiter() }));
+    expect(resPrior.status).toBe(200);
+    expect(await resPrior.json()).toEqual({ model, from: '2026-10-11', runs: [{ buildId: a, created: '2026-11-08T01:00:00.000Z' }], complete: false });
+    expect(fixture2WithPrior.calls).toEqual(['list:0', 'list:1', 'list:2', 'list:3', 'list:4']);
+
+    // Final untruncated page 5 with file on page 4 and manifest on page 5 -> included with complete: true!
+    const untruncated = pagedBucket([
+      [historyKeys(model, a).file, historyKeys(model, a).manifest],
+      [historyKeys(model, a).withdrawn],
+      [],
+      [historyKeys(model, b).file],
+      [historyKeys(model, b).manifest]
+    ]);
+    const resComplete = await fetchApi(f.app, base, workerEnv(untruncated.bucket, { NUMERIC_RATE_LIMITER: limiter() }));
+    expect(resComplete.status).toBe(200);
+    expect(await resComplete.json()).toEqual({ model, from: '2026-10-11', runs: [{ buildId: b, created: '2026-11-08T02:00:00.000Z' }], complete: true });
+
+    // Failed list returns 503 publication-unavailable.
+    const failed = pagedBucket([[historyKeys(model, a).file]], 0);
+    const resFailed = await fetchApi(f.app, base, workerEnv(failed.bucket, { NUMERIC_RATE_LIMITER: limiter() }));
+    expect(resFailed.status).toBe(503);
+    expect(await resFailed.json()).toMatchObject({ title: 'publication-unavailable' });
+  });
 });

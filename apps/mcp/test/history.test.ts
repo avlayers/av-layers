@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { ApiError } from '@av/client';
+import { historyKeys, historyRuns } from '@av/contracts/history';
 import { daysWithRuns, keptList, pastDays as days } from '../src/history.ts';
 import type { KeptBuild, KeptRuns, LaunchClient } from '../src/upstream.ts';
 
@@ -245,4 +246,24 @@ it('preserves qualifying post-08:00 partials, avoids unproven no_run before 20:0
   // When the earlier issue cutoff is covered and no run reaches the target day, issued_days_before returns no_run without needing coverage through the target day's evening.
   const shortIssued: KeptRuns = { from: '2026-11-28', complete: false, runs: [dec19Short, dec19Late].map(({ buildId, created }) => ({ buildId, created })) };
   expect((await pastDays(client([dec19Short, dec19Late], { list: shortIssued }).api, 'icon-ch1', ['2026-12-20'], zurich, signal, 1)).days).toEqual([{ date: '2026-12-20', kind: 'no_run' }]);
+});
+
+it('skips incomplete or withdrawn runs (Fixture 1) so historical selection chooses A without reading D', async () => {
+  const a = run('2026-12-20T03:00:00Z', '2026-12-20T03:00:00Z', 30);
+  const b = run('2026-12-20T04:00:00Z', '2026-12-20T04:00:00Z', 30);
+  const c = run('2026-12-20T05:00:00Z', '2026-12-20T05:00:00Z', 30);
+  const d = run('2026-12-20T06:00:00Z', '2026-12-20T06:00:00Z', 30);
+  const counter = historyRuns('icon-ch1');
+  for (const key of [
+    historyKeys('icon-ch1', a.buildId).file, historyKeys('icon-ch1', a.buildId).manifest,
+    historyKeys('icon-ch1', b.buildId).file,
+    historyKeys('icon-ch1', c.buildId).file, historyKeys('icon-ch1', c.buildId).manifest, historyKeys('icon-ch1', c.buildId).withdrawn,
+    historyKeys('icon-ch1', d.buildId).manifest
+  ]) counter.add(key);
+  const list: KeptRuns = { from: '2026-11-28', complete: true, runs: counter.runs() };
+  expect(list.runs).toEqual([{ buildId: a.buildId, created: '2026-12-20T03:00:00.000Z' }]);
+  expect(daysWithRuns(list, ['2026-12-20'], zurich, 30)).toBe(1);
+  const { api, keptRun } = client([a, b, c, d], { list });
+  expect((await pastDays(api, 'icon-ch1', ['2026-12-20'], zurich, signal)).days).toEqual([{ date: '2026-12-20', kind: 'kept', build: a.build }]);
+  expect(keptRun.mock.calls.map(([, id]) => id)).toEqual([a.buildId]);
 });

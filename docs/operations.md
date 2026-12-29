@@ -193,7 +193,10 @@ day's forecast can be read after its build expires. The
 large to read per question and without the 750 m wind. The API serves the last
 30 UTC days of it under `/v1/history/{model}/runs`
 ([history.ts](../apps/api/src/history.ts)); nothing prunes it; it grows by about
-0.2 GB a day (estimated). A run whose launch file was never written has no
+0.2 GB a day (estimated). Both that listing and the storage report count a run
+as kept only when both `.bin` and `.json.gz` are present without `.withdrawn`
+([history.ts](../packages/contracts/src/history.ts)); the storage report still
+counts every object and byte under `history/v1/{model}/`. A run whose launch file was never written has no
 history: dispatch it before its build expires. To withdraw one, write an empty
 `history/v1/{model}/{buildId}.withdrawn`, after which the job never copies the
 run and the API never serves it, then delete the history `.json.gz` and, after

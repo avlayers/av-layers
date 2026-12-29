@@ -1,11 +1,12 @@
 import { gunzipSync } from 'node:zlib';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SITE_TILES } from '@av/client/site-version';
-import { historyKeys } from '@av/contracts/history';
+import { historyKeys, historyRuns } from '@av/contracts/history';
 import { launchFileKey } from '@av/contracts/launch-file';
 import { MemoryStorage } from '~tests/memory-storage.js';
 import type * as BuildReader from '../apps/archive/src/build-reader.js';
 import { buildLaunchFile } from '../apps/archive/src/launch-file.js';
+import { storageReport } from '../apps/batch/src/storage-report.js';
 import { siteLaunches, writeLaunchFile } from './launch-file.js';
 
 // What the file holds is checked against the point forecast in apps/api/test/launches.test.ts.
@@ -13,7 +14,11 @@ vi.mock('../apps/archive/src/build-reader.js', async original => ({ ...await ori
 vi.mock('../apps/archive/src/launch-file.js', () => ({ buildLaunchFile: vi.fn(async () => ({ bytes: Uint8Array.of(1, 2), tiles: 1, launches: 3, largestTile: 1 })) }));
 afterEach(() => { vi.clearAllMocks(); });
 
-const [older, latest, gone] = ['20261227T000000Z-aaaaaaaa', '20261227T060000Z-bbbbbbbb', '20261226T000000Z-cccccccc'] as const;
+const [older, latest, gone] = [
+  '20261227T000000Z-00000000-0000-0000-0000-000000000001',
+  '20261227T060000Z-00000000-0000-0000-0000-000000000002',
+  '20261226T000000Z-00000000-0000-0000-0000-000000000003'
+] as const;
 const row = (buildId: string) => ({ buildId, manifestKey: `builds/gfs/${buildId}/manifest.json`, cycle: '2026-12-27T00:00:00Z', expiresAt: '2026-12-29T00:00:00Z' });
 function published() {
   const store = new MemoryStorage();
@@ -53,10 +58,22 @@ it('keeps each retained file with its manifest once, before any is removed, and 
   store.failKey = historyKeys('gfs', latest).manifest;
   await expect(writeLaunchFile(store, 'gfs', { history: true })).rejects.toThrow('injected failure');
   expect(store.bytes(launchFileKey('gfs', gone))).toBeDefined();
+  // Before retry, latest has only .bin in history: 1 object stored, 0 complete kept runs.
+  const beforeRetryReport = await storageReport(store, 'gfs', Date.parse('2026-12-27T12:00:00Z'));
+  expect(beforeRetryReport.history).toMatchObject({ objects: 1, runs: 0 });
+  const beforeRetryRuns = historyRuns('gfs');
+  for (const key of history()) beforeRetryRuns.add(key);
+  expect(beforeRetryRuns.runs()).toEqual([]);
   store.failKey = '';
   const { history: added } = await writeLaunchFile(store, 'gfs', { history: true });
   expect(added).toBeGreaterThan(0);
   expect(history()).toEqual([older, latest].flatMap(id => kept(id)).sort());
+  // After retry, both older and latest have complete pairs: 4 objects stored, 2 complete kept runs.
+  const afterRetryReport = await storageReport(store, 'gfs', Date.parse('2026-12-27T12:00:00Z'));
+  expect(afterRetryReport.history).toMatchObject({ objects: 4, runs: 2 });
+  const afterRetryRuns = historyRuns('gfs');
+  for (const key of history()) afterRetryRuns.add(key);
+  expect(afterRetryRuns.runs().map(item => item.buildId)).toEqual([older, latest]);
   for (const [id, bytes] of [[older, [9]], [latest, [1, 2]]] as const) {
     const keys = historyKeys('gfs', id);
     expect([...store.bytes(keys.file)!]).toEqual(bytes);

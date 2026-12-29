@@ -183,3 +183,49 @@ it('matches retainedIndexedCopies parity when latestBuildId is rolled back to an
   expect(expectedKept).toEqual(new Set([OLD, LATEST]));
   expect(report.series.removable).toEqual({ builds: 2, objects: 2, bytes: 7, unindexed: 1 });
 });
+
+it('counts only complete non-withdrawn launch-history pairs while still tallying every object, byte, and unknown size', async () => {
+  const store = new Store(), bytes = (n: number) => new Uint8Array(n);
+  const a = id(6, 10), b = id(6, 11), c = id(6, 12), d = id(6, 13);
+  // Fixture 1: A complete pair, B .bin only, C complete + .withdrawn, D .json.gz only -> 1 kept run, 7 objects.
+  for (const [key, size] of [
+    [`history/v1/gfs/${a}.bin`, 10], [`history/v1/gfs/${a}.json.gz`, 4],
+    [`history/v1/gfs/${b}.bin`, 9],
+    [`history/v1/gfs/${c}.bin`, 8], [`history/v1/gfs/${c}.json.gz`, 3], [`history/v1/gfs/${c}.withdrawn`, 0],
+    [`history/v1/gfs/${d}.json.gz`, 5]
+  ] as const) store.set(key, bytes(size));
+  const before = new Map(store.objects);
+  const fixture1 = await storageReport(store, 'gfs', NOW);
+  expect(store.objects).toEqual(before);
+  expect(fixture1.history).toEqual({ objects: 7, bytes: 39, runs: 1, unknownSizes: 0 });
+  expect(storageSummary(fixture1)).toContain('| Launch history (1 runs kept) | 7 | 0.00 |');
+
+  // Complete run older than 30 days counts in all-time storage report; malformed keys/dates and unknown sizes tally objects/bytes only.
+  const ancient = '20261001T000000Z-00000000-0000-0000-0000-000000000099';
+  const badDate = '20260230T000000Z-00000000-0000-0000-0000-000000000088';
+  for (const [key, size] of [
+    [`history/v1/gfs/${ancient}.bin`, 11], [`history/v1/gfs/${ancient}.json.gz`, 2],
+    [`history/v1/gfs/${badDate}.bin`, 6], [`history/v1/gfs/${badDate}.json.gz`, 7],
+    ['history/v1/gfs/stray.txt', 1], ['history/v1/gfs/not-a-build.bin', 2], [`history/v1/gfs/${a}.bin.tmp`, 3]
+  ] as const) store.set(key, bytes(size));
+  const withUnknown: ObjectStorage = {
+    get: store.get.bind(store), head: store.head.bind(store), put: store.put.bind(store), delete: store.delete.bind(store),
+    list: async prefix => (await store.list(prefix)).map(object =>
+      object.key === `history/v1/gfs/${ancient}.bin` || object.key === 'history/v1/gfs/stray.txt'
+        ? { key: object.key, lastModified: object.lastModified } : object)
+  };
+  const report = await storageReport(withUnknown, 'gfs', NOW);
+  expect(report.history).toEqual({ objects: 14, bytes: 59, runs: 2, unknownSizes: 2 });
+  expect(storageSummary(report)).toContain('2 objects listed without a size count as 0 B.');
+  expect(storageSummary(report)).toContain('| Launch history (2 runs kept) | 14 | 0.00 |');
+
+  // A failed history listing rejects cleanly.
+  const failing: ObjectStorage = {
+    ...withUnknown,
+    list: async prefix => {
+      if (prefix === 'history/v1/gfs/') throw new Error('R2 list failed');
+      return store.list(prefix);
+    }
+  };
+  await expect(storageReport(failing, 'gfs', NOW)).rejects.toThrow('R2 list failed');
+});
