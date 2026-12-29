@@ -1,10 +1,11 @@
 import { localMs, mosaicTexelAt, nextDay, siteDay, type PinnedBuild } from '@av/client';
 import { convergenceLines, extentM, LINE_MIN_CELLS, LINE_MIN_EXTENT_M } from '@av/client/convergence-lines';
 import { resolveSiteTimeZone } from '@av/client/timezone';
-import { distanceM, gridSpacingM, lonNear, METRES_PER_DEGREE, normalizeLon, prepareGridGeometry, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
+import { bearingDeg, destinationPoint, distanceM, gridSpacingM, lonNear, METRES_PER_DEGREE, normalizeLon, prepareGridGeometry, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { CONVERGENCE_LINE_LEVELS, CONVERGENCE_LINE_MAX_SPACING_M, convergenceScale, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_VALID } from '@av/contracts/layers';
 import { LIGHTNING_MODELS } from '@av/contracts/model-options';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
+import { STAR_RATING_PARAMETERS } from '@av/soaring';
 import { boltLevel } from '@av/contracts/wind-data';
 import { boxCells, readFields, type FieldMissing, type FieldRead } from './fields.ts';
 import { autoPicker, basis, covers, pinnedBuild, today, type Options, type Place } from './runs.ts';
@@ -33,7 +34,7 @@ const AREA_CELLS = 60, LINE_CELLS = 120;
 const AREA_CALLS = 4, AREA_WAIT_MS = 2_000, AREA_LEASE_MS = AREA_MS + 1_000, AREA_POLL_MS = 25;
 const RINGS_KM = [10, 25, 50, 100];
 /** Rain shares count cells at ≥ 0.1 mm/h (drawn) and ≥ 1 mm/h (the star rule's wet hours). */
-const WET_MMH = 0.1, HEAVY_MMH = 1;
+const WET_MMH = 0.1, HEAVY_MMH = STAR_RATING_PARAMETERS.rainHazardMmPerHour;
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
 const AXES = ['N-S', 'NE-SW', 'E-W', 'SE-NW'] as const;
 const LEVELS = ['none', 'dry_lightning', 'thunderstorm', 'thunderstorm_lightning_modelled'] as const;
@@ -84,32 +85,10 @@ export async function slot<T>(signal: AbortSignal, work: () => Promise<T>, exclu
 }
 
 const RAD = Math.PI / 180;
-const bearing = (from: Place, to: Place) => {
-  const dLon = (to.lon - from.lon) * RAD;
-  const y = Math.sin(dLon) * Math.cos(to.lat * RAD), x = Math.cos(from.lat * RAD) * Math.sin(to.lat * RAD) - Math.sin(from.lat * RAD) * Math.cos(to.lat * RAD) * Math.cos(dLon);
-  return (Math.atan2(y, x) / RAD + 360) % 360;
-};
 const sector = (deg: number) => Math.floor((deg + 22.5) / 45) % 8;
 const floorTo = (km: number, step: number) => Math.floor(km / step) * step;
 /** `count` of `of` to 2 decimals, never rounded to 0 or to 1 when it is neither. */
 const share = (count: number, of: number) => !count ? 0 : count >= of ? 1 : Math.min(0.99, Math.max(0.01, Math.round(count / of * 100) / 100));
-
-/** The point `km` from `from` toward `deg`, on the sphere. */
-function destination(from: Place, deg: number, km: number): Place {
-  const d = km * 1000 / (METRES_PER_DEGREE / RAD), b = deg * RAD, lat1 = from.lat * RAD, lon1 = from.lon * RAD;
-  const lat = Math.asin(Math.max(-1, Math.min(1, Math.sin(lat1) * Math.cos(d) + Math.cos(lat1) * Math.sin(d) * Math.cos(b))));
-  const lon = lon1 + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(lat1), Math.cos(d) - Math.sin(lat1) * Math.sin(lat));
-  return { lat: lat / RAD, lon: normalizeLon(lon / RAD) };
-}
-
-/** Kilometres a native cell spans along x and y at the place (a lat/lon grid's cells narrow away from the equator). */
-function cellSides(geometry: GridGeometry, place: Place, spacingM: number): { x: number; y: number } {
-  const at = geometry.geographicToGrid(place.lat, place.lon), d = 0.05;
-  const east = geometry.geographicToGrid(place.lat, normalizeLon(place.lon + d)), up = geometry.geographicToGrid(place.lat + d, place.lon);
-  if (!at || !east || !up) return { x: spacingM / 1000, y: spacingM / 1000 };
-  const kmEast = d * METRES_PER_DEGREE * Math.cos(place.lat * RAD) / 1000, kmNorth = d * METRES_PER_DEGREE / 1000;
-  return { x: kmEast / Math.max(1e-6, Math.hypot(east.x - at.x, east.y - at.y)), y: kmNorth / Math.max(1e-6, Math.hypot(up.x - at.x, up.y - at.y)) };
-}
 
 /** The lon/lat box around the circle, clamped at the poles and full longitude when it reaches a pole or spans 360°. @internal */
 export function circleBox(place: Place, km: number): GeographicBounds {
@@ -145,7 +124,7 @@ function lattice(read: FieldRead, grid: Grid, geometry: GridGeometry, place: Pla
   for (let u = -steps; u <= steps; u++) for (let v = -steps; v <= steps; v++) {
     const r = Math.hypot(u, v) * spacing;
     if (r > radiusKm) continue;
-    const deg = (Math.atan2(u, v) / RAD + 360) % 360, point = destination(place, deg, r), found = mosaicTexelAt(box, grid, geometry, point.lat, point.lon);
+    const deg = (Math.atan2(u, v) / RAD + 360) % 360, point = destinationPoint(place, deg, r * 1000), found = mosaicTexelAt(box, grid, geometry, point.lat, point.lon);
     const texel = found >= 0 && read.covered[found] ? found : -1;
     km[count] = r; edge[count] = texel >= 0 ? Math.max(0, Math.min(r, centreKm(texel) - halfDiagonal)) : r; sectors[count] = sector(deg); texels[count] = texel;
     count++;
@@ -214,7 +193,9 @@ export async function areaForecast(api: LaunchClient, request: AreaRequest, opti
   const afterAhead = afterRun.filter(hour => !hour.past), ahead = hours.filter(hour => !hour.past), past = all.filter(hour => hour.past);
 
   const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')!.grid, geometry = prepareGridGeometry(grid), spacingM = gridSpacingM(grid);
-  const sides = cellSides(geometry, place, spacingM), lines = parts.has('convergence') && spacingM <= CONVERGENCE_LINE_MAX_SPACING_M;
+  const metrics = geometry.rotationAndMetrics(place.lat, place.lon);
+  const sides = { x: (metrics?.metersPerColumn ?? spacingM) / 1000, y: (metrics?.metersPerRow ?? spacingM) / 1000 };
+  const lines = parts.has('convergence') && spacingM <= CONVERGENCE_LINE_MAX_SPACING_M;
   // Convergence lines read native cells: the largest radius whose padded box fits 120 cells (about 150 km on 3 km grids, 43 km on ICON-CH1 at 46°N).
   let lineRadiusKm = Math.min(radiusKm, (LINE_CELLS - 5) / 2 * Math.min(sides.x, sides.y));
   for (let i = 0, box = lines ? boxCells(grid, geometry, circleBox(place, lineRadiusKm), 1) : null; box && i < 4 && Math.max(box.width, box.height) > LINE_CELLS; i++) {
@@ -475,8 +456,8 @@ function convergencePart(read: FieldRead | null, field: Missing, circle: Lattice
       });
       return {
         bold: feature.properties.strong, extent_km: Math.round(extentM(points) / 1000),
-        axis: closed ? 'patch' : AXES[Math.floor((bearing({ lat: start[1], lon: start[0] }, { lat: end[1], lon: end[0] }) + 22.5) / 45) % 4]!,
-        nearest_km: floorTo(near, 2), direction_from_place: near < 1 ? 'here' : COMPASS[sector(bearing(place, { lat: at[1], lon: at[0] }))]!,
+        axis: closed ? 'patch' : AXES[Math.floor((bearingDeg({ lat: start[1], lon: start[0] }, { lat: end[1], lon: end[0] }) + 22.5) / 45) % 4]!,
+        nearest_km: floorTo(near, 2), direction_from_place: near < 1 ? 'here' : COMPASS[sector(bearingDeg(place, { lat: at[1], lon: at[0] }))]!,
         ...closed ? { centre: [round2((box[1] + box[3]) / 2), round2(normalizeLon((box[0] + box[2]) / 2))] } : { ends: [[round2(start[1]), round2(normalizeLon(start[0]))], [round2(end[1]), round2(normalizeLon(end[0]))]] },
         ...edge ? { cut_at_edge: true as const } : {}, near, box
       };

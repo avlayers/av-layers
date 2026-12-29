@@ -5,6 +5,7 @@ import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from
 import { encodeTileMask, FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS, WIND_SPAN_MAX_TILES, fieldLayout, fieldLevelOffsets, fieldStrides, toBytePlanes } from '@av/contracts/wind-data';
 import { transposeSeriesWindow } from '@av/contracts/wind-series';
 import { fixtureBuild } from '~tests/forecast-fixture';
+import { NORTHERN_LAMBERT } from '~tests/lambert-fixtures';
 import { AreaBusyError, areaForecast, circleBox } from '../src/area.ts';
 import { framePackSpans, readFields } from '../src/fields.ts';
 import { LaunchClient, type Meter } from '../src/upstream.ts';
@@ -312,19 +313,43 @@ it('counts tiles the model does not store as outside it', async () => {
   expect(answer.storms).toMatchObject({ storm_bolts: 'not_known' });
 });
 
+const world: Grid = { kind: 'regular-latlon', width: 1440, height: 721, lon0: -180, lat0: 90, dx: 0.25, dy: -0.25, earthRadiusM: 6371000, wrapLongitude: true };
+
 it('answers every rain sector on a coarse grid with a small circle', async () => {
-  const global: Grid = { kind: 'regular-latlon', width: 1440, height: 721, lon0: -180, lat0: 90, dx: 0.25, dy: -0.25, earthRadiusM: 6371000, wrapLongitude: true };
-  const answer = await areaForecast(api(build(global), {}).client, ask({ lat: 30, lon: 10, radius_km: 10, parts: ['rain'] }), options());
+  const answer = await areaForecast(api(build(world), {}).client, ask({ lat: 30, lon: 10, radius_km: 10, parts: ['rain'] }), options());
   if (answer.kind !== 'ok') throw new Error(answer.kind);
   expect(answer.rain).toMatchObject({ ring_resolution_km: 28, first_wet_hour_by_sector: Object.fromEntries(['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'].map(name => [name, 'dry'])) });
 });
 
 it('reads a circle across the antimeridian on a global grid', async () => {
-  const global: Grid = { kind: 'regular-latlon', width: 1440, height: 721, lon0: -180, lat0: 90, dx: 0.25, dy: -0.25, earthRadiusM: 6371000, wrapLongitude: true };
-  const answer = await areaForecast(api(build(global), {}).client, ask({ lat: 60, lon: 179.9, radius_km: 100, parts: ['storms'] }), options());
+  const answer = await areaForecast(api(build(world), {}).client, ask({ lat: 60, lon: 179.9, radius_km: 100, parts: ['storms'] }), options());
   if (answer.kind !== 'ok') throw new Error(answer.kind);
   expect(answer.basis.coverage_share).toBe(1);
   expect(answer.storms).toMatchObject({ storm_bolts: 'none' });
+});
+
+it.each([-180, -90, 0])('keeps the same storm and rain geometry across the seam with origin %i°', async lon0 => {
+  // Two wet columns at ±179.75°. The closer centre is 24.5 km away, less a 19.2 km half-diagonal.
+  const grid = { ...world, lon0 }, centre = ((180 - lon0) / grid.dx) % grid.width;
+  const { client, calls } = api(build(grid, [1]), { rain: x => {
+    const wet = x === centre + 1 || x === (centre + grid.width - 1) % grid.width;
+    return { mmh: wet ? 2 : 0, bolt: wet ? 2 : 0 };
+  } });
+  const answer = await areaForecast(client, ask({ lat: -17, lon: 179.98, radius_km: 45, parts: ['rain', 'storms'], detail: 'hours', include_night: true }), options());
+  expect(answer).toMatchObject({
+    basis: { coverage_share: 1, cell_km: 27.8, hours_unread: 'none' },
+    storms: { hours: [{ nearest_km: 5, direction_from_place: 'SW', flagged_share: 0.54, read_share: 1 }] },
+    rain: { hours: [{ nearest_heavy_km: 5, share_wet: 0.54, read_share: 1 }] }
+  });
+  expect(calls.length).toBeLessThanOrEqual(4);
+});
+
+it('uses native kilometres on projected and rotated fields', async () => {
+  const rotated: Grid = { ...native, kind: 'rotated-latlon', lon0: -1, lat0: -0.5, dy: 0.01, southPoleLatDeg: -43.5, southPoleLonDeg: 8, wrapLongitude: false };
+  for (const [grid, centre, km] of [[NORTHERN_LAMBERT, { lat: 40.2, lon: 44.5 }, 3], [rotated, place, 1.1]] as const) {
+    const answer = await areaForecast(api(build(grid, [12]), {}).client, ask({ ...centre, radius_km: 10, parts: ['rain'] }), options());
+    expect(answer).toMatchObject({ kind: 'ok', basis: { cell_km: km, coverage_share: 1 } });
+  }
 });
 
 it('traces a convergence line through the circle and reads no-lift cells as not evaluated', async () => {
