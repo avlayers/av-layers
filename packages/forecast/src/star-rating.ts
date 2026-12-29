@@ -5,13 +5,10 @@
  */
 import { PRECIP_DRY_LIGHTNING, PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
 import { acceptDirectScalar, gridSpacingM, lowCloudBandTop, sourceIntervalHours, weatherFieldDefinition, type Grid, type ProductDefinition } from '@av/contracts';
-import { dryLightningBolt, finishStarRating, rainHazard, stormBolt, STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_RATING_PARAMETERS as P, STORM_BOLT_PARAMETERS as B, type StarColumn, type StarModel, type StarRating } from '@av/soaring';
+import { CONVECTION_RESOLVING_SPACING_M, dryLightningBolt, finishStarRating, rainHazard, stormBolt, STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_RATING_PARAMETERS as P, STORM_BOLT_PARAMETERS as B, type StarColumn, type StarModel, type StarRating } from '@av/soaring';
 import { neighbourhood } from './convergence.js';
 import type { TerrainReference } from './terrain-reference.js';
 import type { AuxField, NormalizedFrame } from './inputs.js';
-
-/** Grids at or under this row spacing resolve convection, so their rain sits in cells. */
-const CONVECTION_RESOLVING_SPACING_M = 4500;
 
 /**
  * A product's star model at forecast `hour`: rain class from its spacing, CAPE parcel, gust window and low-cloud band

@@ -353,7 +353,7 @@ export function roseFit(values: PointCardValues | null, site: { wind?: number; w
 }
 
 /** The ground-wind dial with launch good/possible sectors around the rim. */
-export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ariaLabel, showSurface, expanded, loading, onToggle }: {
+export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ariaLabel, showSurface, expanded, loading, onToggle, idPrefix = 'point' }: {
   values: PointCardValues | null;
   units: DisplayUnits;
   sectors?: number;
@@ -364,6 +364,7 @@ export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ari
   expanded?: boolean;
   loading?: boolean;
   onToggle?: (() => void) | null;
+  idPrefix?: string;
 }) {
   const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null, gust = effectiveGust(values);
   const gustWindow = gust === null ? null : gustWindowLabel(values?.gustWindowH);
@@ -371,16 +372,17 @@ export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ari
   const { off, lee } = roseFit(values, { wind: sectors, windEstimated: sectorsEstimated });
   const face = off ? HAZARD_SWATCH : gustSwatch(mps === null ? null : gust ?? mps, values?.launchGustKmh, GUST_CROSS_KMH);
   const interactive = Boolean(onToggle);
+  const hatchId = `${idPrefix}-rose-hatch`;
   const svg = (
     <svg class="point-rose" data-lee={lee ? '' : undefined} viewBox="0 0 64 64" width="58" height="58"
       role={interactive ? undefined : 'img'} aria-label={interactive ? undefined : label} aria-hidden={interactive ? 'true' : undefined}
       style={face ? { '--swatch-ink': face.ink } : undefined}>
       <defs>
-        <pattern id="point-rose-hatch" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1.5" height="3" fill={LAUNCH_GREEN} /></pattern>
+        <pattern id={hatchId} width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1.5" height="3" fill={LAUNCH_GREEN} /></pattern>
       </defs>
       {sectors ? [0, 1, 2, 3, 4, 5, 6, 7].map(i => {
         const level = sectorLevel(sectors, i);
-        return level === 2 || level === 1 ? <path key={`s${i}`} d={sectorPath(i)} fill="none" stroke={level === 2 ? LAUNCH_GREEN : 'url(#point-rose-hatch)'} stroke-width="4.5" /> : null;
+        return level === 2 || level === 1 ? <path key={`s${i}`} d={sectorPath(i)} fill="none" stroke={level === 2 ? LAUNCH_GREEN : `url(#${hatchId})`} stroke-width="4.5" /> : null;
       }) : null}
       <circle cx="32" cy="32" r="23.5" class="rose-ring" data-hazard={hazard || lee ? '' : undefined} style={face ? { '--swatch-bg': face.bg } : undefined} />
       <circle cx="32" cy="32" r="19" class="rose-face" style={face ? { '--swatch-bg': face.bg } : undefined} />

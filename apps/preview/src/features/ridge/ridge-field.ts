@@ -19,12 +19,12 @@ import { planRasterCrop, type RasterCrop } from '../sky/raster-crop';
 import { removeStyle, ridgeBeforeId } from '../sky/sky-layer-order';
 import { indexAt, pixel, type RidgeDisplay } from './ridge-readout';
 import { RIDGE_BUILD, RIDGE_DETAIL_BUILD, RIDGE_MAX_TILES, RIDGE_MAX_ZOOM, RIDGE_MIN_ZOOM, RIDGE_VISIBLE_ZOOM } from './ridge-release';
-import { CLIMB_COLOURS, colourRidge, hatchIndex, LATTICE, ridgePalette, type RidgeImage, RidgeState, STABLE_LOST, TILE_PX } from './ridge-rules';
+import { CLIMB_COLOURS, colourRidge, hatchIndex, LATTICE, ridgePalette, RIDGE_WIND_AGL_M, type RidgeImage, RidgeState, STABLE_LOST, TILE_PX } from './ridge-rules';
 import type { RidgeBytes, RidgeJob, RidgeReply } from './ridge.worker';
 
 const ID = 'av-ridge', EARTH_M = 40_075_016.686;
 const timeout = (parent: AbortSignal, ms: number) => AbortSignal.any([parent, AbortSignal.timeout(ms)]);
-const WIND_50M_T = Math.log(50 / 10) / Math.log(100 / 10);
+const WIND_50M_T = Math.log(RIDGE_WIND_AGL_M / 10) / Math.log(100 / 10);
 const blend = (a: number | null, b: number | null) => a === null || b === null ? NaN : a + (b - a) * WIND_50M_T;
 const cells = LATTICE ** 2, plane = () => new Float32Array(cells).fill(NaN);
 const offsets = Array.from({ length: LATTICE }, (_, i) => i / (LATTICE - 1));

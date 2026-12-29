@@ -103,6 +103,8 @@ interface PointWindgramOptions {
   readonly compare?: PointCompareView;
   /** Holds the bar (Models, back to Top of Lift, key) in place of the card; read when the panel mounts, emptied when it goes. */
   readonly barHost?: HTMLElement;
+  /** Optional lazy-import wrapper so host stylesheet retry covers Sounding and Meteogram chunks. */
+  readonly importModule?: <T>(load: () => Promise<T>, scope: string) => Promise<T>;
   onFrame(id: string): void;
 }
 
@@ -586,7 +588,7 @@ function createPointWindgram(
       const marks = { usesDsm, southernHemisphere, storms, ...windgramKeyMarks(view) };
       const sig = `${nextKeySig}|${Object.values(marks).join()}`;
       if (keySignature !== sig) {
-        keyCard.innerHTML = renderWindgramKey(units, marks, theme);
+        keyCard.innerHTML = renderWindgramKey(units, { ...marks, idPrefix: `${idPrefix}-key` }, theme);
         keySummary.ariaLabel = 'Windgram key';
         keySignature = sig;
       }
@@ -604,10 +606,13 @@ function createPointWindgram(
 
   const forecastHourAt = (validAt: string): PublishedForecastHour | undefined => data.forecast.hours.find(hour => hour.validAt === validAt);
 
+  const loadModule = <T,>(load: () => Promise<T>, scope: string): Promise<T> =>
+    options.importModule ? options.importModule(load, scope) : load();
+
   /** Draws the Sounding of the selected hour on the day's axes, once its module has loaded. */
   const drawSounding = (dayKey: string, hours: readonly (PublishedForecastHour | undefined)[], selectedValidAt: string | null, keptPx: number | undefined, southern: boolean, keySig: string) => {
     const epoch = renderEpoch;
-    soundingModule ??= import('./sounding.ts').then(({ renderSounding, soundingKeyMarkup }) => ({ renderSounding, soundingKeyMarkup }));
+    soundingModule ??= loadModule(() => import('./sounding.ts'), 'sounding').then(({ renderSounding, soundingKeyMarkup }) => ({ renderSounding, soundingKeyMarkup }));
     soundingModule.then(module => {
       if (disposed || epoch !== renderEpoch || alt !== 'sounding') return;
       const timeZone = data.forecast.site.timeZone;
@@ -646,7 +651,7 @@ function createPointWindgram(
   /** Draws the Meteogram over the day view's days once its module has loaded; the cursor rests on the selected hour. */
   const drawMeteogram = (dayKeys: readonly string[], selectedValidAt: string | null, keptPx: number | undefined, southernHemisphere: boolean, keySig: string) => {
     const epoch = renderEpoch;
-    meteogramModule ??= import('./meteogram.ts').then(({ renderMeteogram, meteogramKeyMarkup }) => ({ renderMeteogram, meteogramKeyMarkup }));
+    meteogramModule ??= loadModule(() => import('./meteogram.ts'), 'meteogram').then(({ renderMeteogram, meteogramKeyMarkup }) => ({ renderMeteogram, meteogramKeyMarkup }));
     meteogramModule.then(module => {
       if (disposed || epoch !== renderEpoch || alt !== 'meteogram') return;
       const timeZone = data.forecast.site.timeZone;

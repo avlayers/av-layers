@@ -16,6 +16,6 @@ Rendering again into the same container refreshes the chart while the build and
 the point stay the same. A build without profiles gets a simpler chart of its
 sampled values.
 
-`SCENARIOS` holds the synthetic cases and `REAL_DAYS` the recorded ones. The
-**Examples** link in the chart key shows them all, and `pnpm windgram:example` records
-another day.
+`SCENARIOS` and `@av/windgram/guide-examples` serve the synthetic cases and chart keys;
+`REAL_DAYS` holds the recorded ones. The **Examples** link in the chart key shows them all,
+and `pnpm windgram:example` records another day.

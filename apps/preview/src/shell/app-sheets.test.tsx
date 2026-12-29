@@ -11,7 +11,7 @@ import { createPreviewStore } from '../stores/app-store';
 
 let host: HTMLElement;
 beforeEach(() => { vi.resetModules(); host = document.createElement('div'); document.body.append(host); });
-afterEach(() => { render(null, host); host.remove(); vi.doUnmock('./sheets'); });
+afterEach(() => { render(null, host); host.remove(); vi.doUnmock('./sheets'); vi.doUnmock('../features/guide/guide-view'); });
 const settings = () => ({ LayersSheet: () => null, KeySheet: () => null, SettingsSheet: () => <section data-sheet="settings" />, HelpSheet: () => null });
 
 /** The shell mounted on a fixture build, with `./sheets` loading as `sheets` says. */
@@ -150,4 +150,90 @@ it('redraws only the lines that follow the map when the hour, the scale or the p
   await waitFor(() => expect(host.querySelector('.distance-scale')!.textContent).toBe('5 km'));
   expect(host.querySelector('#map-controls')!.getAttribute('data-place')).toBe('glance');
   expect(drawn.mock.calls.length).toBe(before);
+});
+
+it('lazy-loads Guide from Settings and Help, keeps Settings mounted on load/failure, retries, and restores root focus', async () => {
+  let online = false;
+  vi.doMock('../features/guide/guide-view', () => {
+    if (!online) throw new Error('offline');
+    return {
+      GuideView: ({ onBack, onClose, backLabel }: { onBack: () => void; onClose: () => void; backLabel?: string }) => (
+        <section data-sheet="guide" data-back={backLabel}>
+          <button type="button" id="guide-back" onClick={onBack}>Back</button>
+          <button type="button" id="guide-close" onClick={onClose}>Close</button>
+        </section>
+      )
+    };
+  });
+  const { commands, button } = await mount(() => ({
+    LayersSheet: () => null,
+    KeySheet: () => null,
+    HelpSheet: ({ onGuide, guideLoading }: { onGuide?: () => void; guideLoading?: boolean }) => (
+      <section data-sheet="help"><button type="button" id="help-guide" aria-busy={guideLoading || undefined} onClick={onGuide}>Guide</button></section>
+    ),
+    SettingsSheet: ({ onGuide, guideLoading }: { onGuide: () => void; guideLoading?: boolean }) => (
+      <section data-sheet="settings"><button type="button" id="settings-guide" aria-busy={guideLoading || undefined} onClick={onGuide}>Guide</button></section>
+    )
+  }));
+  button('settings-open').focus();
+  button('settings-open').click();
+  await waitFor(() => expect(host.querySelector('#settings-guide')).not.toBeNull());
+  host.querySelector<HTMLButtonElement>('#settings-guide')!.click();
+  await waitFor(() => expect(commands.hint).toHaveBeenCalledWith("Couldn't load: try again"));
+  // Failure keeps Settings open for a 1-tap retry instead of dropping back to the map.
+  expect(host.querySelector('[data-sheet="settings"]')).not.toBeNull();
+  expect(host.querySelector('[data-sheet="guide"]')).toBeNull();
+
+  online = true;
+  vi.resetModules();
+  host.querySelector<HTMLButtonElement>('#settings-guide')!.click();
+  await waitFor(() => expect(host.querySelector('[data-sheet="guide"]')).not.toBeNull());
+  expect(host.querySelector('[data-sheet="guide"]')?.getAttribute('data-back')).toBe('Settings');
+  host.querySelector<HTMLButtonElement>('#guide-back')!.click();
+  await waitFor(() => expect(host.querySelector('[data-sheet="settings"]')).not.toBeNull());
+
+  // Re-open Guide and close it directly: root opener (#settings-open) receives focus back.
+  host.querySelector<HTMLButtonElement>('#settings-guide')!.click();
+  await waitFor(() => expect(host.querySelector('#guide-close')).not.toBeNull());
+  host.querySelector<HTMLButtonElement>('#guide-close')!.click();
+  await waitFor(() => expect(host.querySelector('[data-sheet="guide"]')).toBeNull());
+  expect(document.activeElement).toBe(button('settings-open'));
+
+  // Help -> Guide works too and labels Back as Help.
+  button('help-open').click();
+  await waitFor(() => expect(host.querySelector('#help-guide')).not.toBeNull());
+  host.querySelector<HTMLButtonElement>('#help-guide')!.click();
+  await waitFor(() => expect(host.querySelector('[data-sheet="guide"]')?.getAttribute('data-back')).toBe('Help'));
+});
+
+it('marks #help-open busy and expanded while Guide loads from Help, and cancels cleanly if closed mid-load', async () => {
+  const gate = deferred<{ GuideView: () => null }>();
+  vi.doMock('../features/guide/guide-view', () => gate.promise);
+  const { commands, button } = await mount(() => ({
+    LayersSheet: () => null,
+    KeySheet: () => null,
+    SettingsSheet: () => null,
+    HelpSheet: ({ onGuide, onClose, guideLoading }: { onGuide?: () => void; onClose: () => void; guideLoading?: boolean }) => (
+      <section data-sheet="help">
+        <button type="button" id="help-guide" aria-busy={guideLoading || undefined} onClick={onGuide}>Guide</button>
+        <button type="button" id="help-close" onClick={onClose}>Close</button>
+      </section>
+    )
+  }));
+  button('help-open').click();
+  await waitFor(() => expect(host.querySelector('#help-guide')).not.toBeNull());
+  host.querySelector<HTMLButtonElement>('#help-guide')!.click();
+  await waitFor(() => expect(host.querySelector('#help-guide')?.getAttribute('aria-busy')).toBe('true'));
+  expect(button('help-open').getAttribute('aria-busy')).toBe('true');
+  expect(button('help-open').getAttribute('aria-expanded')).toBe('true');
+  expect(button('settings-open').hasAttribute('aria-busy')).toBe(false);
+
+  // Toggling #help-open while Guide is loading from Help closes Help and cancels the pending open cleanly with no failure toast.
+  button('help-open').click();
+  await waitFor(() => expect(host.querySelector('[data-sheet="help"]')).toBeNull());
+  expect(button('help-open').hasAttribute('aria-busy')).toBe(false);
+  expect(button('help-open').getAttribute('aria-expanded')).toBe('false');
+  gate.reject(new Error('offline'));
+  await new Promise(resolve => setTimeout(resolve, 10));
+  expect(commands.hint).not.toHaveBeenCalled();
 });

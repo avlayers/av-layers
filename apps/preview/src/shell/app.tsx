@@ -19,6 +19,7 @@ import { PointCard } from '../features/point/point-card';
 import { PointPanel } from '../features/point/point-panel';
 import { SiteSearch } from '../features/sites/site-search-box';
 import { constrainedNetwork } from '../platform/connection';
+import { importWithStyles } from '../platform/import-with-styles';
 import type { PreviewStore } from '../stores/app-store';
 import { Glyph } from '../ui/glyphs';
 import { register } from '../app/dismiss-stack';
@@ -54,7 +55,7 @@ function Bottom({ store, children }: { store: PreviewStore; children: ComponentC
   return <div id="map-controls" class="map-controls sh-bottom" data-place={place}>{children}</div>;
 }
 
-type SheetId = 'layers' | 'key' | 'clouds' | 'rain' | 'settings' | 'help';
+type SheetId = 'layers' | 'key' | 'clouds' | 'rain' | 'settings' | 'help' | 'guide';
 /** How long after the first forecast draws the sheets' code is fetched. */
 const WARM_MS = 1500;
 
@@ -116,47 +117,22 @@ function MapTools({ store, commands }: { store: PreviewStore; commands: PreviewC
   return <PeekButton peeking={peeking} disabled={disabled} onPeek={commands.setPeeking} />;
 }
 
-const staleStyles = new Set<HTMLLinkElement>();
-let styleRetry: Promise<void> | null = null;
-
-/** Retries any failed stylesheet links left by a prior chunk fetch before running `importer`. */
-async function importWithStyles<T>(importer: () => Promise<T>): Promise<T> {
-  const note = (event: Event) => { if (event.target instanceof HTMLLinkElement && event.target.rel === 'stylesheet') staleStyles.add(event.target); };
-  document.addEventListener('error', note, true);
-  try {
-    // Vite's loader never asks again for a stylesheet whose request failed: a fresh copy of its link does, and concurrent callers wait for it.
-    while (styleRetry || staleStyles.size) {
-      styleRetry ??= (async () => {
-        const retrying = [...staleStyles];
-        staleStyles.clear();
-        const asked = await Promise.allSettled(retrying.filter(link => link.isConnected && !link.sheet).map(link => new Promise<void>((resolve, reject) => {
-          const copy = link.cloneNode() as HTMLLinkElement;
-          copy.addEventListener('load', () => resolve(), { once: true });
-          copy.addEventListener('error', () => { staleStyles.add(copy); reject(new Error('stylesheet')); }, { once: true });
-          link.replaceWith(copy);
-        })));
-        const lost = asked.find(result => result.status === 'rejected');
-        if (lost) throw lost.reason;
-      })().finally(() => { styleRetry = null; });
-      await styleRetry;
-    }
-    const loaded = await importer();
-    if (staleStyles.size) throw new Error('stylesheet');
-    return loaded;
-  } finally {
-    document.removeEventListener('error', note, true);
-  }
-}
-
 type WindRibbonView = typeof import('../features/point/point-wind-ribbon').PointWindRibbon;
 type HourLoupeView = typeof import('./hour-loupe').HourLoupe;
 type SnowglobeComponent = typeof import('../features/snowglobe/snowglobe-view').SnowglobeView;
+type GuideComponent = typeof import('../features/guide/guide-view').GuideView;
 
-function useSnowglobe(wanted: boolean, onFail: () => void): SnowglobeComponent | null {
-  const [View, setView] = useState<SnowglobeComponent | null>(null);
+/** Shared lazy stylesheet (`ui/key.css`) owned in one scope so Sheets, Guide, and Point Windgram never skip or cross-fail it. */
+const loadKeyCss = () => importWithStyles(() => import('../ui/key.css'), 'key-css');
+
+/** Loads a lazy full-screen view component on first demand, retrying failed stylesheets and clearing failure state. */
+function useLazyView<T>(wanted: boolean, importer: () => Promise<T>, onFail: () => void): T | null {
+  const [View, setView] = useState<T | null>(null);
   const pending = useRef<Promise<void> | null>(null);
+  const importerRef = useRef(importer);
+  importerRef.current = importer;
   const load = useCallback(() => pending.current ??= (async () => {
-    const loaded = await importWithStyles(async () => (await import('../features/snowglobe/snowglobe-view')).SnowglobeView);
+    const loaded = await importerRef.current();
     setView(() => loaded);
   })().catch(error => { pending.current = null; throw error; }), []);
   const waiting = wanted && !View;
@@ -169,12 +145,24 @@ function useSnowglobe(wanted: boolean, onFail: () => void): SnowglobeComponent |
   return View;
 }
 
+const loadGuideView = async (): Promise<GuideComponent> => {
+  const [mod, css] = await Promise.allSettled([
+    importWithStyles(async () => (await import('../features/guide/guide-view')).GuideView, 'guide'),
+    loadKeyCss()
+  ]);
+  if (mod.status === 'rejected') throw mod.reason;
+  if (css.status === 'rejected') throw css.reason;
+  return mod.value;
+};
+const loadSnowglobeView = (): Promise<SnowglobeComponent> =>
+  importWithStyles(async () => (await import('../features/snowglobe/snowglobe-view')).SnowglobeView, 'snowglobe');
+
 function useHourLoupe(pointOpen: boolean): HourLoupeView | null {
   const [Loupe, setLoupe] = useState<HourLoupeView | null>(null);
   useEffect(() => {
     if (!pointOpen || Loupe) return;
     let live = true;
-    void importWithStyles(async () => (await import('./hour-loupe')).HourLoupe)
+    void importWithStyles(async () => (await import('./hour-loupe')).HourLoupe, 'hour-loupe')
       .then(comp => { if (live) setLoupe(() => comp); })
       .catch(() => {});
     return () => { live = false; };
@@ -186,7 +174,7 @@ function usePointWindRibbon(pointOpen: boolean, wanted: boolean, onFail: () => v
   const [Ribbon, setRibbon] = useState<WindRibbonView | null>(null);
   const pending = useRef<Promise<void> | null>(null);
   const load = useCallback(() => pending.current ??= (async () => {
-    const PointWindRibbon = await importWithStyles(async () => (await import('../features/point/point-wind-ribbon')).PointWindRibbon);
+    const PointWindRibbon = await importWithStyles(async () => (await import('../features/point/point-wind-ribbon')).PointWindRibbon, 'point-wind-ribbon');
     setRibbon(() => PointWindRibbon);
   })().catch(error => { pending.current = null; throw error; }), []);
   useEffect(() => {
@@ -310,11 +298,16 @@ function useSheets(store: PreviewStore, wanted: boolean, onFail: () => void): Sh
   const [sheets, setSheets] = useState<Sheets | null>(null);
   const pending = useRef<Promise<void> | null>(null);
   const load = useCallback(() => pending.current ??= (async () => {
-    const loaded = await importWithStyles(async () => {
-      const { HelpSheet, KeySheet, LayersSheet, SettingsSheet } = await import('./sheets');
-      return { HelpSheet, KeySheet, LayersSheet, SettingsSheet };
-    });
-    setSheets(loaded);
+    const [mod, css] = await Promise.allSettled([
+      importWithStyles(async () => {
+        const { HelpSheet, KeySheet, LayersSheet, SettingsSheet } = await import('./sheets');
+        return { HelpSheet, KeySheet, LayersSheet, SettingsSheet };
+      }, 'sheets'),
+      loadKeyCss()
+    ]);
+    if (mod.status === 'rejected') throw mod.reason;
+    if (css.status === 'rejected') throw css.reason;
+    setSheets(mod.value);
   })().catch(error => { pending.current = null; throw error; }), []);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -345,24 +338,51 @@ export function App({ store, commands, services, Example }: {
   Example?: FirstVisitArea['Example'];
 }) {
   const [sheet, setSheet] = useState<SheetId | null>(null);
+  const [guideOrigin, setGuideOrigin] = useState<'settings' | 'help'>('settings');
   const [versions, setVersions] = useState<readonly AppVersion[]>([]);
+  const rootOpener = useRef<HTMLElement | null>(null);
+  const wasOpen = useRef(false);
   const snowglobe = useComputed(() => snowglobeOpen.value).value;
-  const close = useCallback(() => setSheet(null), []);
+  const openSheet = useCallback((next: SheetId | null | ((now: SheetId | null) => SheetId | null)) => {
+    setSheet(now => {
+      const target = typeof next === 'function' ? next(now) : next;
+      if (now === null && target !== null) rootOpener.current = document.activeElement as HTMLElement | null;
+      return target;
+    });
+  }, []);
+  const close = useCallback(() => openSheet(null), [openSheet]);
+  const openGuideFrom = useCallback((origin: 'settings' | 'help') => {
+    setGuideOrigin(origin);
+    openSheet('guide');
+  }, [openSheet]);
+  useEffect(() => {
+    if (wasOpen.current && sheet === null) {
+      const opener = rootOpener.current;
+      rootOpener.current = null;
+      const active = document.activeElement;
+      if (opener?.isConnected && (!active || active === document.body)) opener.focus({ preventScroll: true });
+    }
+    wasOpen.current = sheet !== null;
+  }, [sheet]);
   const handleCloseSnowglobe = useCallback(() => { closeSnowglobe(); }, []);
   const openPointSnowglobe = useCallback(() => { openSnowglobe(); }, []);
   const fail = useCallback(() => { close(); commands.hint("Couldn't load: try again"); }, [close, commands]);
+  const failGuide = useCallback(() => { openSheet(guideOrigin); commands.hint("Couldn't load: try again"); }, [openSheet, guideOrigin, commands]);
   const failSnowglobe = useCallback(() => { handleCloseSnowglobe(); commands.hint("Couldn't load: try again"); }, [handleCloseSnowglobe, commands]);
-  const sheets = useSheets(store, sheet !== null, fail);
-  const Snowglobe = useSnowglobe(snowglobe, failSnowglobe);
-  const loading = sheets ? null : sheet;
+  const sheets = useSheets(store, sheet !== null && sheet !== 'guide', fail);
+  const Guide = useLazyView(sheet === 'guide', loadGuideView, failGuide);
+  const Snowglobe = useLazyView(snowglobe, loadSnowglobeView, failSnowglobe);
+  const guideLoading = sheet === 'guide' && !Guide;
+  const helpOpen = sheet === 'help' || (guideLoading && guideOrigin === 'help');
+  const loading = guideLoading ? guideOrigin : sheets ? null : sheet;
   const dockLoading = loading === 'layers' || loading === 'key' || loading === 'clouds' || loading === 'rain' ? loading : null;
-  const dock = <FieldDock store={store} commands={commands} loading={dockLoading} onLayers={() => setSheet('layers')} onKey={overlay => setSheet(overlay ?? 'key')} />;
+  const dock = <FieldDock store={store} commands={commands} loading={dockLoading} onLayers={() => openSheet('layers')} onKey={overlay => openSheet(overlay ?? 'key')} />;
   return (
     <>
       <button type="button" id="forecast-here" class="sr-only-focusable" aria-keyshortcuts="F" onClick={() => commands.forecastAtCenter()}>Forecast at map centre</button>
       <div id="map" class="map" />
       <header id="topbar" class="topbar"><div class="topbar-row"><ModelPicker store={store} commands={commands} /></div><RouteButton store={store} commands={commands} /></header>
-      <TopRight store={store} commands={commands} help={sheet === 'help'} loading={loading} onSettings={() => { setSheet('settings'); void loadVersions().then(setVersions); }} onHelp={() => setSheet(now => now === 'help' ? null : 'help')} />
+      <TopRight store={store} commands={commands} help={helpOpen} loading={loading} onSettings={() => { openSheet('settings'); void loadVersions().then(setVersions); }} onHelp={() => openSheet(now => now === 'help' || (now === 'guide' && !Guide && guideOrigin === 'help') ? null : 'help')} />
       {snowglobe && Snowglobe ? <Snowglobe store={store} commands={commands} services={services} onClose={handleCloseSnowglobe} /> : null}
       <Bottom store={store}>
         <div class="sh-float">
@@ -372,15 +392,20 @@ export function App({ store, commands, services, Example }: {
         </div>
         <div id="map-dock" class="sh-stack">
           {dock}
-          <PlaceSheet store={store} commands={commands} onLayers={() => setSheet('layers')} onSnowglobe={!offlineFixture ? openPointSnowglobe : undefined} />
+          <PlaceSheet store={store} commands={commands} onLayers={() => openSheet('layers')} onSnowglobe={!offlineFixture ? openPointSnowglobe : undefined} />
           <footer id="clock-foot" class="sh-clock"><ClockRamp store={store} /><div id="clock" /></footer>
           <FrameStatus store={store} />
         </div>
       </Bottom>
-      {sheets && sheet === 'layers' ? <sheets.LayersSheet store={store} commands={commands} onClose={close} onKey={() => setSheet('key')} /> : null}
-      {sheets && (sheet === 'key' || sheet === 'clouds' || sheet === 'rain') ? <sheets.KeySheet store={store} commands={commands} overlay={sheet === 'key' ? undefined : sheet} onLayers={() => setSheet('layers')} onClose={close} /> : null}
-      {sheets && sheet === 'settings' ? <sheets.SettingsSheet store={store} commands={commands} versions={versions} onClose={close} onHelp={() => setSheet('help')} /> : null}
-      {sheets && sheet === 'help' ? <sheets.HelpSheet onClose={close} /> : null}
+      {sheets && sheet === 'layers' ? <sheets.LayersSheet store={store} commands={commands} onClose={close} onKey={() => openSheet('key')} /> : null}
+      {sheets && (sheet === 'key' || sheet === 'clouds' || sheet === 'rain') ? <sheets.KeySheet store={store} commands={commands} overlay={sheet === 'key' ? undefined : sheet} onLayers={() => openSheet('layers')} onClose={close} /> : null}
+      {sheets && (sheet === 'settings' || (guideLoading && guideOrigin === 'settings')) ? (
+        <sheets.SettingsSheet store={store} commands={commands} versions={versions} onClose={close} onGuide={() => openGuideFrom('settings')} onHelp={() => openSheet('help')} guideLoading={guideLoading} />
+      ) : null}
+      {sheets && (sheet === 'help' || (guideLoading && guideOrigin === 'help')) ? (
+        <sheets.HelpSheet onClose={close} onGuide={() => openGuideFrom('help')} guideLoading={guideLoading} />
+      ) : null}
+      {Guide && sheet === 'guide' ? <Guide store={store} onClose={close} onBack={() => openSheet(guideOrigin)} onHelp={() => openSheet('help')} backLabel={guideOrigin === 'help' ? 'Help' : 'Settings'} /> : null}
       <Toasts store={store} commands={commands}>{Example && <Example store={store} />}</Toasts>
       <Freshness store={store} />
       <div id="route-host" />

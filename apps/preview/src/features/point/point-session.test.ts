@@ -8,6 +8,7 @@ const render = vi.fn((_host: HTMLElement, _payload: unknown, _build: unknown, _o
 const dispose = vi.fn();
 vi.mock('@av/windgram', () => ({ renderPointWindgram: render, disposePointWindgram: dispose }));
 
+import { importWithStyles } from '../../platform/import-with-styles';
 import { createPointSession } from './point-session';
 
 const previous = { value: null as unknown, listeners: new Set<() => void>() };
@@ -666,6 +667,7 @@ describe('point card values', () => {
     await session.expand();
     expect(render).toHaveBeenCalledTimes(1);
     expect((render.mock.calls[0]?.[3] as { loading?: boolean }).loading).toBe(false);
+    expect((render.mock.calls[0]?.[3] as { importModule?: unknown }).importModule).toBe(importWithStyles);
     session.dispose();
   });
 });

@@ -1,6 +1,6 @@
 import type { ForecastRequestSpec, GeoPoint } from '@av/client';
 import { paraglidingExcludedName, type Site } from '@av/client/sites';
-import { setSnowglobeCacheTeardown } from '../../app/snowglobe-state';
+import { setSnowglobeCacheTeardown, SNOWGLOBE_RADIUS_M } from '../../app/snowglobe-state';
 import { constrainedNetwork, offWifi } from '../../platform/connection';
 import { lruSet } from '../../platform/lru';
 import { canDetectWifi, online } from '../../platform/network';
@@ -19,7 +19,7 @@ import {
 } from '../ridge/ridge-tile';
 import { shortenSiteLabel, tilesFor, type SiteCatalog } from '../sites/site-catalog';
 
-export const SNOWGLOBE_RADIUS_M = 15_000;
+export { SNOWGLOBE_RADIUS_M };
 export const SNOWGLOBE_EXAG = 1.24;
 export const TERRAIN_GRID = 177;
 export const FIELD_TEX_SIDE = 64;
