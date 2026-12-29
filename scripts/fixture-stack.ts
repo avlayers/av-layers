@@ -31,6 +31,9 @@ interface PrepareFixtureOptions {
   readonly frameHours?: readonly number[];
 }
 
+/** Disposable sites use Vite's fast minifier. verify:static and verify:alps measure the shipping Terser builds. */
+export const FIXTURE_BUILD_ARGS = ['--mode', 'fixture', '--minify', 'esbuild', '--sourcemap', 'false'] as const;
+
 const REPO_ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 
 async function freePort(): Promise<number> {
@@ -117,8 +120,7 @@ export async function startFixtureStack(
     const vite = { cwd: previewDir, stdio: 'inherit' as const, detached: process.platform !== 'win32',
       env: { ...process.env, AV_API_BASE: `http://127.0.0.1:${apiPort}`, VITE_MODEL: data.model, VITE_OFFLINE_FIXTURE: String(offlineFixture), VITE_BUILD_REVISION: 'smoke' } };
     if (built) {
-      /* Fixture browsers never load hidden source maps. Keep production minification and bundle budgets. */
-      const args = [viteJs, 'build', '--outDir', outDir, '--sourcemap', 'false', '--logLevel', 'error'];
+      const args = [viteJs, 'build', '--outDir', outDir, ...FIXTURE_BUILD_ARGS, '--logLevel', 'error'];
       /* The two apps build in separate directories against one API. Drain both before handling a failure. */
       const [preview, other] = await Promise.allSettled([
         new Promise<number | null>((done, fail) => spawn(process.execPath, args, vite)

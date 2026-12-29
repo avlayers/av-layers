@@ -55,9 +55,15 @@ export function reportBundle(rows: readonly (readonly [group: string, bytes: num
 
 /** gzip budgets for the preview bundle's JS and CSS; the entry may not reach MapLibre GL. @public (Vite config) */
 export function browserBundleBudget(limits: BundleLimits): Plugin {
+  let measureBytes = true;
   return {
     name: 'browser-bundle-budget',
     apply: 'build',
+    configResolved({ mode, build, env }) {
+      // Only a loopback smoke site built with esbuild has different byte counts. Keep its module and worker checks.
+      measureBytes = !(mode === 'fixture' && build.minify === 'esbuild' && env['VITE_BUILD_REVISION'] === 'smoke'
+        && /^http:\/\/127\.0\.0\.1:\d+$/.test(env['AV_API_BASE'] ?? ''));
+    },
     generateBundle(_options, bundle) {
       const closure = (roots: string[], dynamic = false) => {
         const seen = new Set<string>();
@@ -98,7 +104,7 @@ export function browserBundleBudget(limits: BundleLimits): Plugin {
         for (const id of [...output.imports, ...output.dynamicImports]) {
           if (isBuiltin(id)) this.error(`Browser chunk ${output.fileName} imports Node module ${id}`);
         }
-        if (!counted.has(output.fileName)) continue;
+        if (!measureBytes || !counted.has(output.fileName)) continue;
         const featureIdx = featureRoots.findIndex(roots => roots.has(output.fileName));
         const featureSpec = featureIdx >= 0 ? featureList[featureIdx] : undefined;
         for (const file of output.viteMetadata?.importedCss ?? []) {
@@ -113,6 +119,8 @@ export function browserBundleBudget(limits: BundleLimits): Plugin {
       }
       if (limits.firstForecastModules && first.size === entry.size) this.error('No first-forecast chunk matched; the entry must load the app dynamically');
       const worker = limits.worker && Object.values(bundle).find(output => output.type === 'asset' && limits.worker!.file.test(`/${output.fileName}`));
+      if (limits.worker && !worker) this.error('Browser worker missing');
+      if (!measureBytes) return;
       const workerBytes = worker?.type === 'asset' ? gzipSync(worker.source).byteLength : 0;
       const cssBytes = (files: Set<string>) => [...files].reduce((sum, file) => {
         const asset = bundle[file];

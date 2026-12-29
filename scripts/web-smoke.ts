@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import type { BrowserContext, BrowserContextOptions, ConsoleMessage, Page } from 'playwright';
 import { buildWorker } from '../apps/preview/vite.config.js';
 import { LAUNCH, openBrowser } from './built-site.js';
-import { startFixtureStack } from './fixture-stack.js';
+import { FIXTURE_BUILD_ARGS, startFixtureStack } from './fixture-stack.js';
 import { AIRSPACE_RELEASE, landAnswer } from './fixtures/alps-land.js';
 import { prepareAlpsData } from './fixtures/alps.js';
 import { build, joinFronts, viteBuild } from './fronts.js';
@@ -43,7 +43,7 @@ const trees = { v1: join(data.root, 'v1-front'), v2: join(data.root, 'v2-front')
 type Front = keyof typeof trees;
 let serving: Front | undefined;
 function buildWeb(apiUrl: string): Promise<void> {
-  const args = ['--outDir', web, '--emptyOutDir', '--sourcemap', 'false', '--logLevel', 'warn'];
+  const args = ['--outDir', web, '--emptyOutDir', ...FIXTURE_BUILD_ARGS, '--logLevel', 'warn'];
   const env = { ...process.env, AV_API_BASE: apiUrl, VITE_BUILD_REVISION: 'smoke', VITE_AIRSPACE: AIRSPACE_RELEASE };
   return build(() => viteBuild(args, env));
 }
