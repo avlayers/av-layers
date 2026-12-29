@@ -20,7 +20,7 @@ import {
   encodeLift, encodeOverviewMode, FIELD_ENCODINGS, OVERVIEW_TERRAIN_ENCODING, PRECIP_STORM_SHIFT,
   STAR_HAZARD_MISSING, STAR_HAZARD_SHIFT, toBytePlanes
 } from '@av/contracts/wind-data';
-import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CLOUD_CAPPED } from '@av/contracts/layers';
+import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CLOUD_CAPPED } from '@av/contracts/layers';
 
 function makeSyntheticLattice(opts: {
   lon0?: number;
@@ -3762,5 +3762,202 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(twilightGlide).not.toBeNull();
     expect(Date.parse(twilightGlide.arrivalTime)).toBeLessThanOrEqual(eFrames[1]!.validMs + 26 * 60_000);
     expect(twilightGlide.meanClimbMps).toBeLessThanOrEqual(0.4);
+  });
+
+  it('matches wholeDomain vs inland window hazard/unavailable on 1-cell low-cloud/unavailable inputs and checks all 4 atEdge corners (#1589)', async () => {
+    // High-res 64×64 regional grid (~1.5 km spacing -> xcStride = 4 -> 16×16 lattice), with stride 1, 2, 4 field pyramids.
+    const nativeGrid: RegularLatLonGrid = {
+      kind: 'regular-latlon', width: 64, height: 64, lat0: 46.0, lon0: 7.0,
+      dx: 0.02, dy: 0.0135, wrapLongitude: false, earthRadiusM: 6_371_229
+    };
+    const fineGrid: RegularLatLonGrid = { ...nativeGrid, width: 128, height: 128, dx: 0.01, dy: 0.00675 };
+    const frames: XcFrameMeta[] = [{ id: 'f012', validTime: '2026-07-15T12:00:00.000Z', validMs: Date.UTC(2026, 6, 15, 12) }];
+    const baseFields = [
+      { layer: 'overview-terrain-m', ...OVERVIEW_TERRAIN_ENCODING, value: 600 },
+      { layer: 'thermal-velocity', ...FIELD_ENCODINGS['thermal-velocity']!, value: 2.2 },
+      { layer: 'surface-lcl-msl', ...FIELD_ENCODINGS['surface-lcl-msl']!, value: 2600 },
+      { layer: 'star-rating', ...FIELD_ENCODINGS['star-rating']!, value: 4.0 },
+      { layer: 'precip-rate', ...FIELD_ENCODINGS['precip-rate']!, value: 0 },
+      { layer: 'wind-gust-10m', ...FIELD_ENCODINGS['wind-gust-10m']!, value: 7 },
+      { layer: 'cape-jkg', ...FIELD_ENCODINGS['cape-jkg']!, value: 100 }
+    ];
+    const shard = [{ count: 64, bytes: 1, sha256: 'a', indexSha256: 'b' }];
+    const levels = [{ stride: 1 }, { stride: 2 }, { stride: 4 }];
+
+    // Native cell specs per anomaly (each placed in a separate 4×4 lattice cell on row r = 8 -> native y = 32..35):
+    // c = 4 (x=16..19): 1-cell low-cloud ridge (CLOUD_HILLS | CLOUD_CUMULUS, LCL 850 m over 600 m crest)
+    // c = 5 (x=20..23): 1-cell unavailable surface-lcl-msl
+    // c = 6 (x=24..27): 1-cell unavailable wind-gust-10m
+    // c = 7 (x=28..31): 1-cell unavailable star-rating
+    // c = 8 (x=32..35): 1-cell STATUS_NO_LIFT + 1-cell STATUS_UNAVAILABLE star-rating
+    // c = 9 (x=36..39): 1-cell extreme gust (20 m/s)
+    // c = 10 (x=40..43): 1-cell unavailable cape-jkg
+    // c = 11 (x=44..47): clean flyable cell
+    // c = 12 (x=48..51): 1-cell high CAPE (500 J/kg) + 0.2 mm/h moist rain + moderate gust (15.3 m/s) -> convective, never windOnlyHazard
+    // Note: v6 coarse wind-gust-10m cells store a single uint16 + 2-bit status, so if an extreme gust and STATUS_UNAVAILABLE coexist
+    // in the same coarse block, conservative unavailability writes STATUS_UNAVAILABLE (blocking safely via unavailable=1 / severeUnavailable=1).
+    const nativeCell = (layer: string, x: number, y: number, defVal: number): [number, number] => {
+      if (y === 33) {
+        if (layer === 'surface-lcl-msl' && x === 17) return [850, STATUS_VALID | CLOUD_HILLS | (CLOUD_CUMULUS << CLOUD_TIER_SHIFT)];
+        if (layer === 'surface-lcl-msl' && x === 21) return [0, STATUS_UNAVAILABLE];
+        if (layer === 'wind-gust-10m' && x === 25) return [0, STATUS_UNAVAILABLE];
+        if (layer === 'star-rating' && x === 29) return [0, STATUS_UNAVAILABLE];
+        if (layer === 'star-rating' && x === 33) return [0, STATUS_NO_LIFT | (15 << STAR_HAZARD_SHIFT)];
+        if (layer === 'star-rating' && x === 34) return [0, STATUS_UNAVAILABLE];
+        if (layer === 'wind-gust-10m' && x === 37) return [20, STATUS_VALID];
+        if (layer === 'cape-jkg' && x === 41) return [0, STATUS_UNAVAILABLE];
+        if (layer === 'cape-jkg' && x === 49) return [500, STATUS_VALID];
+        if (layer === 'precip-rate' && x === 49) return [0.2, STATUS_VALID];
+        if (layer === 'wind-gust-10m' && x === 49) return [15.3, STATUS_VALID];
+      }
+      return [defVal, STATUS_VALID];
+    };
+
+    const readStrides = new Map<string, number[]>();
+    const makeMultiStrideProvider = (outsideLiftAt?: [number, number], coarseBenignGust = false): MapDataChunkProvider => ({
+      async readFrame(frameId) {
+        return {
+          version: 6, frame: frameId, levels: 1, tileSize: 16, fineTileSize: 64 as const,
+          wind: [], fine: [],
+          overview: [{ stride: 2, shards: shard }],
+          lift: [{ stride: 2, shards: shard }],
+          fields: baseFields.map(f => ({ layer: f.layer, scale: f.scale, offset: f.offset, levels, shards: shard }))
+        };
+      },
+      async readSpans(_fr, kind, _s, chunkBytes, spans) {
+        const map = new Map<number, Uint8Array>();
+        for (const sp of spans) for (let id = sp.start; id < sp.start + sp.count; id++) {
+          if (kind === 'lift-2') {
+            const raw = new Uint8Array(chunkBytes), dv = new DataView(raw.buffer);
+            const tx = (id % 2) * 32, ty = ((id / 2) | 0) * 32;
+            for (let i = 0; i < 1024; i++) {
+              const x = tx + (i % 32), y = ty + ((i / 32) | 0);
+              const isOut = outsideLiftAt && x === outsideLiftAt[0] && y === outsideLiftAt[1];
+              dv.setUint16(i * 6, encodeLift(2600), true);
+              dv.setUint16(i * 6 + 2, encodeLift(2000), true);
+              dv.setUint8(i * 6 + 4, isOut ? STATUS_OUTSIDE : STATUS_VALID);
+            }
+            map.set(id, toBytePlanes(raw, 6));
+          } else if (kind === 'overview-2') {
+            map.set(id, encodeOverviewMode(new Float32Array(1024).fill(3), new Float32Array(1024), new Uint8Array(1024).fill(STATUS_VALID)));
+          } else {
+            const fd = baseFields.find(f => `field-${f.layer}` === kind)!;
+            const stride = levels[id]!.stride;
+            (readStrides.get(fd.layer) ?? readStrides.set(fd.layer, []).get(fd.layer)!).push(stride);
+            // Match batch encoders (`encodeFieldLevel`, `encodeStarTile`): `surface-lcl-msl` and `precip-rate` are always read at stride 1.
+            if (stride > 1 && (fd.layer === 'surface-lcl-msl' || fd.layer === 'precip-rate')) {
+              throw new Error(`Unexpected coarse stride ${stride} read for ${fd.layer}`);
+            }
+            const raw = new Uint8Array(chunkBytes), dv = new DataView(raw.buffer);
+            const side = Math.ceil(64 / stride);
+            for (let cy = 0; cy < side; cy++) for (let cx = 0; cx < side; cx++) {
+              let anyUnav = false, maxVal = -Infinity, hazCnt = 0, valCnt = 0;
+              for (let dy = 0; dy < stride; dy++) for (let dx = 0; dx < stride; dx++) {
+                const [v, fl] = nativeCell(fd.layer, cx * stride + dx, cy * stride + dy, fd.value);
+                const st = fl & STATUS_MASK;
+                if (st === STATUS_UNAVAILABLE) anyUnav = true;
+                else if (st === STATUS_NO_LIFT) hazCnt++;
+                else if (st === STATUS_VALID) {
+                  valCnt++;
+                  if (v > maxVal) maxVal = v;
+                }
+              }
+              let val = fd.value, fl = STATUS_VALID;
+              if (stride === 1) {
+                [val, fl] = nativeCell(fd.layer, cx, cy, fd.value);
+              } else if (fd.layer === 'wind-gust-10m') {
+                if (coarseBenignGust) { val = fd.value; fl = STATUS_VALID; }
+                else if (anyUnav) { val = 0; fl = STATUS_UNAVAILABLE; }
+                else { val = maxVal; fl = STATUS_VALID; }
+              } else if (fd.layer === 'star-rating') {
+                const share = valCnt + hazCnt > 0 ? hazCnt / (valCnt + hazCnt) : 0;
+                const raw15 = Math.round(share * 15);
+                const haz15 = share > 0 && raw15 === 0 ? 1 : raw15;
+                if (valCnt + hazCnt === 0 || anyUnav) { val = 0; fl = STATUS_UNAVAILABLE | (haz15 << STAR_HAZARD_SHIFT); }
+                else { val = fd.value; fl = (share >= 0.5 ? STATUS_NO_LIFT : STATUS_VALID) | (haz15 << STAR_HAZARD_SHIFT); }
+              } else if (fd.layer === 'cape-jkg') {
+                if (anyUnav) { val = 0; fl = STATUS_UNAVAILABLE; }
+                else { val = maxVal; fl = STATUS_VALID; }
+              }
+              const pos = (cy * 64 + cx) * 3;
+              dv.setUint16(pos, (fl & STATUS_MASK) < STATUS_UNAVAILABLE ? Math.round(val * fd.scale) + fd.offset : 0, true);
+              dv.setUint8(pos + 2, fl);
+            }
+            map.set(id, toBytePlanes(raw, 3));
+          }
+        }
+        return map;
+      }
+    });
+
+    const whole = await buildMapDataXcLattice({
+      model: 'test', buildId: 'whole-1589', localSolarDate: '2026-07-15', nativeGrid, fineGrid, frames,
+      provider: makeMultiStrideProvider()
+    });
+    expect(readStrides.get('surface-lcl-msl')).toEqual([1]);
+    expect(readStrides.get('precip-rate')).toEqual([1]);
+    expect(readStrides.get('wind-gust-10m')).toEqual([1]);
+    expect(readStrides.get('star-rating')).toEqual([1]);
+    expect(readStrides.get('cape-jkg')).toEqual([4]);
+
+    readStrides.clear();
+    // Inland window centered on c = 8, r = 8 covering c = 4..12, r = 4..12 with zero STATUS_OUTSIDE cells.
+    const winOrigin = { lat: 46.0 + (8 * 4 + 1.5) * 0.0135, lon: 7.0 + (8 * 4 + 1.5) * 0.02, radiusM: 25_000 };
+    const inland = await buildMapDataXcLattice({
+      model: 'test', buildId: 'inland-1589', localSolarDate: '2026-07-15', nativeGrid, fineGrid, frames,
+      window: winOrigin, provider: makeMultiStrideProvider()
+    });
+    // Inland window keeps stride 1 for surface-lcl-msl/precip-rate and reads coarse stride 4 for wind-gust-10m/star-rating/cape-jkg.
+    expect(readStrides.get('surface-lcl-msl')).toEqual([1]);
+    expect(readStrides.get('precip-rate')).toEqual([1]);
+    expect(readStrides.get('wind-gust-10m')).toEqual([4]);
+    expect(readStrides.get('star-rating')).toEqual([4]);
+    expect(readStrides.get('cape-jkg')).toEqual([4]);
+
+    for (const [col, wantHaz, wantUnav, wantWindOnly] of [
+      [4, 1, 0, 0], // 1-cell low-cloud ridge
+      [5, 0, 1, 0], // 1-cell unavailable LCL
+      [6, 0, 1, 0], // 1-cell unavailable gust
+      [7, 0, 1, 0], // 1-cell unavailable star-rating
+      [8, 1, 1, 0], // 1-cell NO_LIFT + 1-cell UNAVAILABLE star-rating
+      [9, 1, 0, 0], // 1-cell extreme gust
+      [10, 0, 1, 0], // 1-cell unavailable CAPE
+      [11, 0, 0, 0], // clean flyable reference
+      [12, 1, 0, 0] // 1-cell max-pooled high CAPE + moist rain -> convective, never windOnlyHazard
+    ] as const) {
+      const lat = 46.0 + (8 * 4 + 1.5) * 0.0135, lon = 7.0 + (col * 4 + 1.5) * 0.02;
+      const wCell = locateLatticePoint(whole, lat, lon).cell;
+      const iCell = locateLatticePoint(inland, lat, lon).cell;
+      expect([whole.hazard[wCell], whole.unavailable[wCell], whole.windOnlyHazard![wCell]]).toEqual([wantHaz, wantUnav, wantWindOnly]);
+      expect([inland.hazard[iCell], inland.unavailable[iCell], inland.windOnlyHazard![iCell]]).toEqual([wantHaz, wantUnav, wantWindOnly]);
+      expect(inland.severeHazard![iCell]).toBe(whole.severeHazard![wCell]);
+      expect(inland.severeUnavailable![iCell]).toBe(whole.severeUnavailable![wCell]);
+    }
+
+    // Verify atEdge checks ALL 4 lift-footprint corners of cell (c = 9, r = 8) [lx = 36..39, ly = 32..35]:
+    // (lx0, ly0)=(36, 32), (lx1, ly0)=(39, 32), (lx0, ly1)=(36, 35), (lx1, ly1)=(39, 35).
+    for (const [label, corner] of [
+      ['top-left', [36, 32] as [number, number]],
+      ['top-right', [39, 32] as [number, number]],
+      ['bottom-left', [36, 35] as [number, number]],
+      ['bottom-right', [39, 35] as [number, number]],
+      ['none', undefined]
+    ] as const) {
+      readStrides.clear();
+      const lat = await buildMapDataXcLattice({
+        model: 'test', buildId: `edge-${label}`, localSolarDate: '2026-07-15', nativeGrid, fineGrid, frames,
+        window: winOrigin, provider: makeMultiStrideProvider(corner, true)
+      });
+      const gustCell = locateLatticePoint(lat, 46.0 + (8 * 4 + 1.5) * 0.0135, 7.0 + (9 * 4 + 1.5) * 0.02).cell;
+      if (corner) {
+        expect(readStrides.get('wind-gust-10m')).toEqual([1]);
+        expect(readStrides.get('star-rating')).toEqual([1]);
+        expect(lat.hazard[gustCell]).toBe(1); // detected native 20 m/s gust via stride-1 edge fallback
+      } else {
+        expect(readStrides.get('wind-gust-10m')).toEqual([4]);
+        expect(readStrides.get('star-rating')).toEqual([4]);
+        expect(lat.hazard[gustCell]).toBe(0); // stayed on coarse benign stride-4
+      }
+    }
   });
 });
