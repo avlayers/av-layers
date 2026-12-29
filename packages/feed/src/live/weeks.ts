@@ -4,7 +4,7 @@ import type { Hour } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import { hourOfDay, type Clock } from '../clock.ts';
 import { choiceKey, DAYS, type Choice, type Week } from '../feed.ts';
-import { blank, lackOf, ready, valueOf, worstLack, type Reading } from '../reading.ts';
+import { blank, lackOf, mapReading, ready, valueOf, worstLack, type Reading } from '../reading.ts';
 import { hourFrom, type Frames } from './air.ts';
 import { MAX_DAYS, type DayFrames, type DayOf } from './days.ts';
 import { momentIn, type Moment } from './frames.ts';
@@ -46,17 +46,22 @@ const dayAt = (clock: Clock, ms: number): number => Math.floor(clock.t(ms) / 24)
 /** A run for a day, and the hours that it has. */
 interface Leg {
   readonly run: LiveRun;
-  readonly moments: ReadonlyMap<number, Moment>;
+  readonly moments: readonly (readonly [number, Moment])[];
+  readonly ids: readonly string[];
 }
+const idsOf = (moments: Leg['moments']): readonly string[] => [
+  ...new Set(moments.flatMap(([, { now, next }]) => [now.id, next.id]))
+];
 /** The runs that have a day, in the order of their use. */
 function legsOn(chain: readonly LiveRun[], clock: Clock, day: number): readonly Leg[] {
   return inOrder(chain, clock.ms(day * 24 + FIRST_HOUR), clock).flatMap(run => {
-    const moments = new Map<number, Moment>();
+    const moments: [number, Moment][] = [];
     for (const hour of HOURS) {
       const moment = momentIn(run.build, clock.ms(day * 24 + hour));
-      if (moment) moments.set(hour, moment);
+      if (moment) moments.push([hour, moment]);
     }
-    return moments.size ? [{ run, moments }] : [];
+    if (!moments.length) return [];
+    return [{ run, moments, ids: idsOf(moments) }];
   });
 }
 /** What has been asked of a run for a day. */
@@ -140,23 +145,32 @@ export function createWeeks({ requests, runs, dayOf, clockOf }: WeeksOptions) {
     ask: (run: LiveRun, ids: readonly string[]) => Reading<DayFrames>
   ): readonly Part[] {
     const open = new Set(HOURS);
-    return all.flatMap(({ run, moments }): Part[] => {
-      const wanted = [...moments].filter(([hour]) => open.has(hour));
-      if (!wanted.length) return [];
-      const frames = ask(run, [...new Set(wanted.flatMap(([, { now, next }]) => [now.id, next.id]))]);
+    const parts: Part[] = [];
+    for (const { run, moments, ids } of all) {
+      const wanted = parts.length ? moments.filter(([hour]) => open.has(hour)) : moments;
+      if (!wanted.length) continue;
+      const frames = ask(run, wanted === moments ? ids : idsOf(wanted));
+      parts.push({ run, frames });
+      if (all.length === 1) return parts;
       const has = ({ id }: Moment['now']): boolean => frames.state === 'loading' || !!valueOf(frames)?.has(id);
       for (const [hour, { now, next }] of wanted) if (has(now) && has(next)) open.delete(hour);
-      return [{ run, frames }];
-    });
+      if (!open.size) break;
+    }
+    return parts;
   }
   /** `days` are the days that it has, counted from today, in the order in which they load. */
-  function weekFrom(asked: LatLon, choice: Choice, daysAt: (clock: Clock) => readonly number[]): Reading<LiveWeek> {
+  function weekFrom(
+    asked: LatLon,
+    choice: Choice,
+    daysAt: (clock: Clock) => readonly number[],
+    cache = true
+  ): Reading<LiveWeek> {
     const place = { lat: round5(asked.lat), lon: round5(asked.lon) };
     const chain = runs.chain(place, choice);
     if (chain.state !== 'ready') return chain;
     const clock = clockOf(place);
     const builds = chain.value.map(({ build }) => build.manifest.buildId).join('|');
-    const repeat = (): unknown => weekFrom(asked, choice, daysAt);
+    const repeat = (): unknown => weekFrom(asked, choice, daysAt, cache);
     const parts = new Map(
       daysAt(clock).map(day => {
         const all = legs.of([builds, clock.zone, clock.date(day)].join('|'), () => legsOn(chain.value, clock, day));
@@ -164,6 +178,7 @@ export function createWeeks({ requests, runs, dayOf, clockOf }: WeeksOptions) {
       })
     );
     const lack = lackOf(chain);
+    if (!cache) return readingOf({ parts, lack, clock, hourOf });
     const days = [...parts.keys()].toSorted((a, b) => a - b);
     const key = [place.lat, place.lon, builds, clock.zone, clock.date(0), days.join(), lack?.state].join('|');
     const answers = days.flatMap(day => parts.get(day)!.map(({ frames }) => frames));
@@ -179,6 +194,12 @@ export function createWeeks({ requests, runs, dayOf, clockOf }: WeeksOptions) {
           const days = Array.from({ length: DAYS }, (_, i) => from + i);
           return [...days.filter(day => day >= open), ...days.filter(day => day < open)];
         })
+      ),
+    /** A marker can read the tile directly. Keep only the hour when the tile leaves. */
+    hour: (place: LatLon, choice: Choice, ms: number) =>
+      mapReading(
+        weekFrom(place, choice, clock => [dayAt(clock, ms)], false),
+        week => week.at(ms)
       ),
     /** The day of a moment. */
     day: (place: LatLon, choice: Choice, ms: number): Reading<LiveWeek> =>

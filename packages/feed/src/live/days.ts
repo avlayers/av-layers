@@ -8,8 +8,8 @@ import type { Runs } from './runs/index.ts';
 import { isExcluded } from './runs/reach.ts';
 import type { LiveRun } from './runs/run.ts';
 
-/** Frames by their id. */
-export type DayFrames = ReadonlyMap<string, PointFrame>;
+/** A launch row knows which frames it has before decoding their values. */
+export type DayFrames = Pick<ReadonlyMap<string, PointFrame>, 'get' | 'has'>;
 /** Greatest number of cached days. The time bar has seven days of a place. */
 export const MAX_DAYS = 300;
 /** Simultaneous days, so that the open one does not share the connection with all others. */
