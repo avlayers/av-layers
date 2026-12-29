@@ -30,8 +30,8 @@ import { frameLayout, windChunk, windFrame, windSpanBytes, windSpans } from './w
 import { historyTile, launchTile } from './launches';
 import { historyUntil, keptManifest, keptRuns } from './history';
 import { seriesChunks, seriesIndex } from './wind-series';
-import { pointer, pointerCacheState, admit, manifest, provenanceReference, publicManifest, readProvenance, readProvenanceFrame } from './publication';
-import { asProblem, query, unknownQuery, response, json, taggedJson, finish, cached, canonicalRequest, edgeRevalidate, gzipOnSend, problemResponse, validIp, validateId, canceledRequest, handleError } from './http';
+import { pointer, pointerCacheState, admit, manifest, provenanceReference, publicManifest, readProvenance, readProvenanceFrame, requireMapData } from './publication';
+import { asProblem, query, unknownQuery, response, json, taggedJson, finish, cached, canonicalRequest, edgeRevalidate, gzipOnSend, mapCacheRepresentation, problemResponse, validIp, validateId, canceledRequest, handleError } from './http';
 import { admitProbe } from './probe';
 import { Problem, fail } from './problem';
 import { apiDocs } from './api-docs';
@@ -306,22 +306,26 @@ async function pinnedBuild(c: Context<Env>) {
 }
 const pinnedManifest = async (c: Context<Env>) => (await pinnedBuild(c)).manifest;
 
+const noSeries = (): never => fail(404, 'unknown-resource', 'No series copy of this build');
+
 app.get(ROUTES.dataLayout.path, async c => {
   query(new URL(c.req.url), []);
   const { entry, manifest: m } = await pinnedBuild(c);
+  const mapData = requireMapData(m, entry);
   return edgeRevalidate(await cached(c.req.raw, m.expiresAt, c.executionCtx, async () => {
     const bytes = await frameLayout(c.env.BUCKET, m, entry, c.executionCtx, c.req.raw.signal);
     return response(bytes, 'application/json; charset=utf-8', m.expiresAt, await sha256Hex(bytes));
-  }));
+  }, mapCacheRepresentation(mapData)));
 });
 app.get(ROUTES.dataFrame.path, async c => {
   query(new URL(c.req.url), []);
   const frame = validateId(requiredParam(c, 'frame'));
   const { entry, manifest: m } = await pinnedBuild(c);
+  const mapData = requireMapData(m, entry);
   return edgeRevalidate(await cached(c.req.raw, m.expiresAt, c.executionCtx, async () => {
     const loaded = await windFrame(c.env.BUCKET, m, entry, frame, c.executionCtx, c.req.raw.signal);
     return response(loaded.bytes as Uint8Array<ArrayBuffer>, 'application/json; charset=utf-8', m.expiresAt, loaded.sha256);
-  }));
+  }, mapCacheRepresentation(mapData)));
 });
 
 /** A chunk span as its URL names it (`kind`, then `tile` or `first-last`), or a 400. */
@@ -350,6 +354,8 @@ app.get(ROUTES.dataPack.path, async c => {
   if (named.length > 2048 || list.length > WIND_PACK_MAX_SPANS) fail(400, 'invalid-parameter', 'Invalid wind pack');
   const spans = list.map(item => { const at = item.indexOf(':'); return chunkSpan(item.slice(0, Math.max(0, at)), item.slice(at + 1)); });
   const { entry, manifest: m } = await pinnedBuild(c);
+  const mapData = requireMapData(m, entry);
+  const variant = mapCacheRepresentation(mapData);
   return gzipOnSend(edgeRevalidate(await cached(canonicalRequest(c.req.raw, url, { spans: named }), m.expiresAt, c.executionCtx, async () => {
     // Sized from the descriptor before any chunk is read.
     const { bytes, chunkBytes } = await windSpanBytes(c.env.BUCKET, m, entry, frame, spans, c.executionCtx, c.req.raw.signal);
@@ -368,18 +374,19 @@ app.get(ROUTES.dataPack.path, async c => {
     const body = new Uint8Array(bytes);
     await mapBounded(groups, PACK_READS, c.req.raw.signal, (group, reads) =>
       windSpans(c.env.BUCKET, m, entry, frame, group.kind, group.spans, c.executionCtx, reads, { body, at: group.at }));
-    return response(body, 'application/octet-stream', m.expiresAt, `pack-${frame}-${await sha256Hex(new TextEncoder().encode(named))}`);
-  })));
+    return response(body, 'application/octet-stream', m.expiresAt, `pack-${frame}-${await sha256Hex(new TextEncoder().encode(`${named}|${variant}`))}`);
+  }, variant)));
 });
 
 app.get(ROUTES.dataChunk.path, async c => {
   query(new URL(c.req.url), []);
   const frame = validateId(requiredParam(c, 'frame')), { kind, start, count } = chunkSpan(requiredParam(c, 'kind'), requiredParam(c, 'tile'));
   const { entry, manifest: m } = await pinnedBuild(c);
+  const mapData = requireMapData(m, entry);
   return gzipOnSend(edgeRevalidate(await cached(c.req.raw, m.expiresAt, c.executionCtx, async () => {
     const chunk = await windChunk(c.env.BUCKET, m, entry, frame, kind, start, c.executionCtx, c.req.raw.signal, count);
     return response(chunk as Uint8Array<ArrayBuffer>, 'application/octet-stream', m.expiresAt, chunk.etag);
-  })));
+  }, mapCacheRepresentation(mapData))));
 });
 
 /**
@@ -388,10 +395,11 @@ app.get(ROUTES.dataChunk.path, async c => {
  */
 get(ROUTES.series, async c => {
   const { entry, manifest: m } = await pinnedBuild(c);
+  const mapData = requireMapData(m, entry, noSeries);
   return edgeRevalidate(await cached(c.req.raw, m.expiresAt, c.executionCtx, async () => {
     const { index } = await seriesIndex(c.env.BUCKET, m, entry, c.executionCtx, c.req.raw.signal);
     return json({ frames: index.frames, kinds: index.kinds.map(kind => ({ kind: kind.kind, chunkBytes: kind.chunkBytes, window: kind.window, chunks: kind.pages.reduce((sum, page) => sum + page.count, 0) })) }, m.expiresAt);
-  }));
+  }, mapCacheRepresentation(mapData)));
 });
 /**
  * `GET …/series/pack?runs=kind:window:first-last,…`: chunks of the build's series copy, each as one window of frames,
@@ -411,14 +419,16 @@ app.get(ROUTES.seriesPack.path, async c => {
     return { kind: run[1]!, window: Number(run[2]), start, count: end - start + 1 };
   });
   const { entry, manifest: m } = await pinnedBuild(c);
+  const mapData = requireMapData(m, entry, noSeries);
+  const variant = mapCacheRepresentation(mapData);
   // `order=frame` keeps the cache key of a request that omits `order`.
   const canonical: Record<string, string> = { runs: named };
   if (order === 'plane') canonical.order = 'plane';
   return gzipOnSend(edgeRevalidate(await cached(canonicalRequest(c.req.raw, url, canonical), m.expiresAt, c.executionCtx, async () => {
     const bytes = await seriesChunks(c.env.BUCKET, m, entry, runs, c.executionCtx, c.req.raw.signal, order);
-    const tag = await sha256Hex(new TextEncoder().encode(order === 'plane' ? `${named}|plane` : named));
+    const tag = await sha256Hex(new TextEncoder().encode(order === 'plane' ? `${named}|plane|${variant}` : `${named}|${variant}`));
     return response(bytes, 'application/octet-stream', m.expiresAt, order === 'plane' ? `series-plane-${tag}` : `series-${tag}`);
-  })));
+  }, variant)));
 });
 async function liveTile(c: Context<Env>, read: typeof launchTile, version: string) {
   const { manifest: m } = await pinnedBuild(c);
@@ -497,7 +507,10 @@ get(
 
 get(
   ROUTES.profile,
-  async (c, url) => serveProfile(c.req.raw, c.env.BUCKET, c.executionCtx, await pinnedManifest(c), url)
+  async (c, url) => {
+    const { manifest: m, entry } = await pinnedBuild(c);
+    return serveProfile(c.req.raw, c.env.BUCKET, c.executionCtx, m, entry, url);
+  }
 );
 
 get(

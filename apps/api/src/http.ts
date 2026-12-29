@@ -127,6 +127,18 @@ export function finish(request: Request, res: Response, expiresAt?: string, edge
   return out;
 }
 
+/** Response cache representation variant for map-data-bound answers. Bump to invalidate cached variants. */
+const MAP_CACHE_VARIANT = 'map-v1';
+
+/** Builds a Cache API representation key bound to the admitted map-data digest and byte length. */
+export function mapCacheRepresentation(
+  mapData: { readonly sha256: string; readonly bytes: number } | undefined,
+  base?: string
+): string {
+  const suffix = mapData ? `${MAP_CACHE_VARIANT}:${mapData.sha256}:${mapData.bytes}` : `${MAP_CACHE_VARIANT}:none`;
+  return base ? `${base}:${suffix}` : suffix;
+}
+
 export async function cached(request: Request, expiresAt: string | undefined, ctx: WaitContext, build: () => Promise<Response>, representation?: string, edgeUntil?: number, maxBytes?: number): Promise<Response> {
   if (expiresAt) ensureLive(expiresAt);
   request.signal.throwIfAborted();

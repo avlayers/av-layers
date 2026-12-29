@@ -3,6 +3,7 @@ import { hexSlice, locateSampleCell, nearerContributor, prepareGridGeometry, sha
 import { renderedFrames } from '@av/contracts/publication';
 import { ensureLive } from './http';
 import { fail, UNREADABLE_MAP_DATA } from './problem';
+import { optionalMapData, requireMapData } from './publication';
 import { binaryRead, ByteCache, ISOLATE_CACHE_BUDGETS, perBucket, countCacheHit, mapBounded, parseBoundedJson, readVerifiedObject, readVerifiedRange, type WaitContext } from './resources';
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 
@@ -62,18 +63,14 @@ export async function verified(bucket: R2Bucket, key: string, ref: { bytes: numb
 
 /** `remember` false reads and checks a frame without filling the isolate caches chunk reads rely on. */
 async function loadFrame(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: string, ctx: WaitContext, signal: AbortSignal, remember = true) {
-  const mapData = entry.mapData;
-  if (!mapData) return fail(409, 'product-unavailable', 'Numeric wind is unavailable for this build');
-  if (m.mapData && (m.mapData.sha256 !== mapData.sha256 || m.mapData.bytes !== mapData.bytes)) {
-    return fail(503, 'publication-invalid', 'Wind descriptor identity mismatch');
-  }
+  const mapData = requireMapData(m, entry);
   const expectedFrames = renderedFrames(m).map(item => item.id);
   if (!expectedFrames.includes(frame)) return fail(404, 'unknown-resource', 'Unknown numeric frame');
   ensureLive(entry.expiresAt);
   const until = Date.parse(entry.expiresAt), prefix = `builds/${m.model}/${m.buildId}`;
   const rootBytes = await verified(bucket, `${prefix}/map-data.json`, mapData, WIND_ROOT_LIMIT, entry.expiresAt, ctx, signal);
   const rootCache = perBucket(parsedRoots, bucket, () => new ByteCache(32, ISOLATE_CACHE_BUDGETS.windRoots));
-  const rootKey = `${mapData.sha256}:${mapData.bytes}`;
+  const rootKey = `${m.model}:${m.buildId}:${mapData.sha256}:${mapData.bytes}`;
   let root = rootCache.get(rootKey);
   if (!root) {
     let parsed;
@@ -120,25 +117,22 @@ export async function windFrame(bucket: R2Bucket, m: ManifestV5, entry: Entry, f
 export async function frameLayout(bucket: R2Bucket, m: ManifestV5, entry: Entry, ctx: WaitContext, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
   signal.throwIfAborted();
   ensureLive(entry.expiresAt);
-  const mapData = entry.mapData;
-  if (!mapData) return fail(409, 'product-unavailable', 'Numeric wind is unavailable for this build');
-  if (m.mapData && (m.mapData.sha256 !== mapData.sha256 || m.mapData.bytes !== mapData.bytes)) {
-    return fail(503, 'publication-invalid', 'Wind descriptor identity mismatch');
-  }
+  const mapData = requireMapData(m, entry);
+  const native = m.surfaces.find(surface => surface.kind === 'native'), fine = m.surfaces.find(surface => surface.kind === 'fine');
+  if (!native || !fine) return fail(503, 'publication-invalid', 'Wind grid missing');
+  const expectedFrames = renderedFrames(m).map(item => item.id);
   const cache = perBucket(layouts, bucket, () => new ByteCache(32, ISOLATE_CACHE_BUDGETS.windLayouts));
-  const key = `${mapData.sha256}:${mapData.bytes}`, hit = cache.get(key), differ = () => fail(404, 'unknown-resource', 'Frame layouts differ in this build');
+  const key = JSON.stringify([m.model, m.buildId, mapData.sha256, mapData.bytes, native.gridHash, fine.gridHash, expectedFrames]);
+  const hit = cache.get(key), differ = () => fail(404, 'unknown-resource', 'Frame layouts differ in this build');
   // An empty entry records a build whose layouts differ.
   if (hit) { countCacheHit(ctx); return hit.length ? hit.slice() : differ(); }
   const prefix = `builds/${m.model}/${m.buildId}`, until = Date.parse(entry.expiresAt);
   const rootBytes = await verified(bucket, `${prefix}/map-data.json`, mapData, WIND_ROOT_LIMIT, entry.expiresAt, ctx, signal);
   let parsed: WindRoot;
   try { parsed = windDataSchema.parse(parseBoundedJson(rootBytes)); } catch { return fail(503, 'publication-invalid', UNREADABLE_MAP_DATA.root); }
-  const expectedFrames = renderedFrames(m).map(item => item.id);
   if (parsed.model !== m.model || parsed.buildId !== m.buildId || parsed.frames.length !== expectedFrames.length || parsed.frames.some((frame, i) => frame.id !== expectedFrames[i])) {
     return fail(503, 'publication-invalid', 'Wind descriptor identity mismatch');
   }
-  const native = m.surfaces.find(surface => surface.kind === 'native'), fine = m.surfaces.find(surface => surface.kind === 'fine');
-  if (!native || !fine) return fail(503, 'publication-invalid', 'Wind grid missing');
   let bytes: Uint8Array;
   if (parsed.layout === 'heterogeneous') {
     bytes = new Uint8Array(0);
@@ -194,7 +188,7 @@ export async function windSpans(bucket: R2Bucket, m: ManifestV5, entry: Entry, f
   const expected = wanted.map(index => hexSlice(indexes, index * 32, (index + 1) * 32));
   const key = `${prefix}/map-data/${frame}/${kind}-${page}.bin`;
   // The expected digests follow from the shard's index digest.
-  const bytes = await binaryRead(bucket, `wind-range:${key}:${shard.sha256}:${shard.indexSha256}:${offset}:${length}:${wanted.join()}`, async ownerSignal => {
+  const bytes = await binaryRead(bucket, `wind-range:${key}:${shard.sha256}:${shard.bytes}:${shard.indexSha256}:${offset}:${length}:${wanted.join()}`, async ownerSignal => {
     const read = await readVerifiedRange(bucket, key, shard, offset, length, ctx, ownerSignal, () => fail(503, 'publication-incomplete', 'Wind shard missing'));
     // One unbroken span is returned as read; spans apart are copied out of what lies between them.
     const whole = wanted.length === to - from, result = whole ? read : new Uint8Array(wanted.length * chunkBytes);
@@ -217,9 +211,10 @@ export async function windSpans(bucket: R2Bucket, m: ManifestV5, entry: Entry, f
 
 /** Static fine-grid DEM elevation (m MSL) at `(lat, lon)` from the build's numeric fine companion tiles, or null when absent or outside fine DEM coverage. */
 export async function readPointFineTerrainM(
-  bucket: R2Bucket, m: ManifestV5, lat: number, lon: number, ctx: WaitContext, signal: AbortSignal, concurrency = 4
+  bucket: R2Bucket, m: ManifestV5, entry: Entry, lat: number, lon: number, ctx: WaitContext, signal: AbortSignal, concurrency = 4
 ): Promise<number | null> {
-  if (!m.mapData) return null;
+  const mapData = optionalMapData(m, entry);
+  if (!mapData) return null;
   const fine = m.surfaces.find(surface => surface.kind === 'fine');
   const firstFrame = renderedFrames(m)[0]?.id;
   if (!fine || !firstFrame) return null;
@@ -238,7 +233,6 @@ export async function readPointFineTerrainM(
     }
   }
   if (!contributors.length) return null;
-  const entry: Entry = { buildId: m.buildId, manifestKey: `builds/${m.model}/${m.buildId}/manifest.json`, cycle: m.cycle, expiresAt: m.expiresAt, mapData: m.mapData };
   const { descriptor } = await loadFrame(bucket, m, entry, firstFrame, ctx, signal);
   if (!descriptor.fine?.length) return null;
   const { fineTileSize } = descriptor;
@@ -262,7 +256,7 @@ export async function readPointFineTerrainM(
   const until = Date.parse(entry.expiresAt);
   const views = new Map<number, DataView>();
   await mapBounded([...neededSlots], concurrency, signal, async (slot, reads) => {
-    const chunkKey = JSON.stringify(['fine-terrain-chunk', m.model, m.buildId, m.mapData!.sha256, firstFrame, slot]);
+    const chunkKey = JSON.stringify(['fine-terrain-chunk', m.model, m.buildId, mapData.sha256, mapData.bytes, firstFrame, slot]);
     let bytes = chunkCache.get(chunkKey);
     if (bytes) {
       countCacheHit(ctx);

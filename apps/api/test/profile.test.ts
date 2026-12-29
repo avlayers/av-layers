@@ -515,7 +515,7 @@ describe('native profile API', () => {
       .map(([req]) => new URL((req as Request).url))
       .filter(url => url.pathname.endsWith('/profile'));
     expect(profilePuts).toHaveLength(1);
-    expect(profilePuts[0]!.searchParams.get('__representation')).toBe('profile-v7');
+    expect(profilePuts[0]!.searchParams.get('__representation')).toBe('profile-v7:map-v1:none');
     const packedRh = nativeColumnHumidityAtHeight({
       terrainM: boundaryFrame.profile.modelTerrainM!,
       surfaceTemperatureC: 20, surfaceDewPointC: 14,
@@ -616,8 +616,13 @@ describe('native profile API', () => {
       return { id: frame.id, ...descRef };
     });
     const rootBytes = new TextEncoder().encode(JSON.stringify({ version: 1, model: 'gfs', buildId: f.buildId, frames: frameRefs }));
-    f.manifest.mapData = putObj(`${prefix}.json`, rootBytes);
+    const mapDataRef = putObj(`${prefix}.json`, rootBytes);
+    f.manifest.mapData = mapDataRef;
     storeManifest(f);
+    const ptrKey = 'catalog/gfs/latest.json';
+    const ptr = JSON.parse(new TextDecoder().decode(f.objects.get(ptrKey)!)) as { retained: Array<Record<string, unknown>> };
+    ptr.retained[0]!.mapData = mapDataRef;
+    f.objects.set(ptrKey, new TextEncoder().encode(JSON.stringify(ptr)));
 
     const atCell = (cell: { c: number; r: number }) => {
       const pt = fineGeom.gridToGeographic(cell.c, cell.r)!;
@@ -729,7 +734,7 @@ describe('native profile API', () => {
       .map(([req]) => new URL((req as Request).url))
       .filter(url => url.pathname.endsWith('/profile'));
     expect(profilePuts).toHaveLength(1);
-    expect(profilePuts[0]!.searchParams.get('__representation')).toBe('profile-v7');
+    expect(profilePuts[0]!.searchParams.get('__representation')).toBe(`profile-v7:map-v1:${f.manifest.mapData!.sha256}:${f.manifest.mapData!.bytes}`);
 
     // Deep valley (>1,000 m below donor terrain): true
     expect(valleyRes.frames.map(fr => fr.derived.belowGroundBridgeExceeded)).toEqual([true, true]);
@@ -894,8 +899,13 @@ describe('native profile API', () => {
       return { id: frame.id, ...descRef };
     });
     const rootBytes = new TextEncoder().encode(JSON.stringify({ version: 1, model: 'gfs', buildId: f.buildId, frames: frameRefs }));
-    f.manifest.mapData = putObj(`${prefix}.json`, rootBytes);
+    const mapDataRef = putObj(`${prefix}.json`, rootBytes);
+    f.manifest.mapData = mapDataRef;
     storeManifest(f);
+    const ptrKey = 'catalog/gfs/latest.json';
+    const ptr = JSON.parse(new TextDecoder().decode(f.objects.get(ptrKey)!)) as { retained: Array<Record<string, unknown>> };
+    ptr.retained[0]!.mapData = mapDataRef;
+    f.objects.set(ptrKey, new TextEncoder().encode(JSON.stringify(ptr)));
 
     // 1. Valley fine cell (12, 16) -> native donor (6, 8), fineTerrainM = 999 m -> belowGroundBridgeExceeded = true
     const valleyPt = finePoint(12, 16);
@@ -962,6 +972,90 @@ describe('native profile API', () => {
     expect(shifted.frames).toEqual(first.frames);
     expect(shiftedEtag).not.toBe(firstEtag);
 
+    assertReleased(f);
+  });
+
+  it('binds optional fine terrain to the retained entry, rejects conflicts with uncached 503, preserves donor reuse, and leaves /sample unaffected', async () => {
+    const f = attachNativeProfiles(createV5Fixture({ nativeLayers: layers, nativeValue }), {
+      levels: 2,
+      profile: () => ({
+        modelTerrainM: 2000, surfacePressureHpa: 800, status: 'valid',
+        levels: [
+          { pressureHpa: 750, heightM: 2500, temperatureC: 10, dewPointC: 4, uWindMps: 3, vWindMps: 4, omegaPaS: null },
+          { pressureHpa: 650, heightM: 3600, temperatureC: 2, dewPointC: -4, uWindMps: 5, vWindMps: 6, omegaPaS: null }
+        ]
+      })
+    });
+    const { atCell, valleyCell } = attachTerrain(f);
+    const savedRef = { ...f.manifest.mapData! };
+    const ptrKey = 'catalog/gfs/latest.json';
+    const setPointerMapData = (ref: { sha256: string; bytes: number } | undefined) => {
+      const ptr = JSON.parse(new TextDecoder().decode(f.objects.get(ptrKey)!)) as { retained: Array<Record<string, unknown>> };
+      if (ref) ptr.retained[0]!.mapData = ref; else delete ptr.retained[0]!.mapData;
+      f.objects.set(ptrKey, new TextEncoder().encode(JSON.stringify(ptr)));
+    };
+
+    const cache = new MemoryCache();
+    vi.stubGlobal('caches', { default: cache });
+    try {
+      const valleyQuery = atCell(valleyCell);
+      const env = workerEnv(f.bucket);
+
+      // 1. Matching manifest + retained mapData -> computes belowGroundBridgeExceeded: true and caches warm hits with 0 reads.
+      const coldRes = await fetchApi(f.app, path(f, valleyQuery), env);
+      const cold = await read(coldRes);
+      expect(cold.frames.map(fr => fr.derived.belowGroundBridgeExceeded)).toEqual([true, true]);
+      const callsAfterCold = f.get.mock.calls.length;
+      const warmRes = await fetchApi(f.app, path(f, valleyQuery), env);
+      expect(warmRes.headers.get('x-av-response-cache')).toBe('hit');
+      expect(warmRes.headers.get('x-av-r2-reads')).toBe('0');
+      expect(f.get.mock.calls).toHaveLength(callsAfterCold);
+      expect(await read(warmRes)).toEqual(cold);
+
+      // 2. Removed retained mapData after pointer refresh (+61 s) -> misses old terrain-bound response cache,
+      //    reuses donor-only payload with 0 donor range reads, and omits belowGroundBridgeExceeded from JSON.
+      setPointerMapData(undefined);
+      vi.advanceTimersByTime(61_000);
+      const rangesBeforeRemoved = ranges(f).length;
+      const removedRes = await fetchApi(f.app, path(f, valleyQuery), env);
+      expect(removedRes.headers.get('x-av-response-cache')).toBe('miss');
+      expect(ranges(f)).toHaveLength(rangesBeforeRemoved);
+      const removedText = await removedRes.clone().text();
+      expect(removedText).not.toContain('belowGroundBridgeExceeded');
+      const removed = await read(removedRes);
+      expect(removed.frames.map(fr => fr.derived.belowGroundBridgeExceeded)).toEqual([undefined, undefined]);
+
+      // 3. Conflicting retained digest AND independent byte-length conflict after pointer refresh -> uncached 503 publication-invalid,
+      //    while unrelated /sample control continues returning 200.
+      for (const bad of [{ ...savedRef, sha256: 'f'.repeat(64) }, { ...savedRef, bytes: savedRef.bytes + 1 }]) {
+        setPointerMapData(bad);
+        vi.advanceTimersByTime(61_000);
+        const putsBefore = cache.puts;
+        const badRes = await fetchApi(f.app, path(f, valleyQuery), env);
+        expect(badRes.status).toBe(503);
+        expect(badRes.headers.get('cache-control')).toBe('no-store');
+        expect(await badRes.json()).toMatchObject({ title: 'publication-invalid' });
+        expect(cache.puts).toBe(putsBefore);
+
+        const sampleRes = await fetchApi(f.app, `/v1/models/gfs/runs/${f.buildId}/sample?lat=8.8&lon=-115.3125&frame=h001&layers=sfc-temp-c`, env);
+        expect(sampleRes.status).toBe(200);
+        await sampleRes.arrayBuffer();
+      }
+
+      // 4. Omitted manifest mapData with present retained mapData (legacy) -> optional null terrain path, omits flag.
+      vi.stubGlobal('caches', { default: new MemoryCache() });
+      const legacy = attachNativeProfiles(createV5Fixture({ nativeLayers: layers, nativeValue }), { levels: 2 });
+      const legacyTerrain = attachTerrain(legacy);
+      delete legacy.manifest.mapData;
+      storeManifest(legacy);
+      const legacyRes = await fetchApi(legacy.app, path(legacy, legacyTerrain.atCell(legacyTerrain.valleyCell)), workerEnv(legacy.bucket));
+      const legacyText = await legacyRes.clone().text();
+      expect(legacyText).not.toContain('belowGroundBridgeExceeded');
+      expect((await read(legacyRes)).frames.map(fr => fr.derived.belowGroundBridgeExceeded)).toEqual([undefined, undefined]);
+      assertReleased(legacy);
+    } finally {
+      vi.unstubAllGlobals();
+    }
     assertReleased(f);
   });
 });

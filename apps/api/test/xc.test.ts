@@ -5,9 +5,9 @@ import deployment from '../wrangler.json' with { type: 'json' };
 import { gridToGeographic, LAYER_IDS, layerSurface, renderedFrames, STATUS_VALID, type LayerId, type ManifestV5 } from '@av/contracts';
 import {
   encodeLift, encodeOverviewMode, FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_ENCODINGS,
-  FIELD_TILE_SIZE, fieldKind, fieldLevelOffsets, fieldStrides, LIFT_OVERVIEW_CELL_BYTES,
+  FIELD_TILE_SIZE, FINE_CELL, FINE_CELL_OUTPUT, fieldKind, fieldLevelOffsets, fieldStrides, LIFT_OVERVIEW_CELL_BYTES,
   liftOverviewLayout, liftOverviewStrides, OVERVIEW_TERRAIN_ENCODING, OVERVIEW_TERRAIN_FIELD,
-  overviewStrides, toBytePlanes, WIND_FINE_CELL_BYTES, WIND_OVERVIEW_MODES, windLayout, windOverviewLayout
+  overviewStrides, toBytePlanes, WIND_FINE_CELL_BYTES, WIND_FINE_TILE_SIZE, WIND_OVERVIEW_MODES, windLayout, windOverviewLayout
 } from '@av/contracts/wind-data';
 import { decodeXcKm, XC_OVERVIEW_ZOOM, XC_POLARS, xcFileKey } from '@av/contracts/xc-file';
 import { MAX_XC_RESPONSE_BYTES, type RouteEstimateResponse } from '@av/contracts/xc-route';
@@ -16,10 +16,13 @@ import { taggedJson } from '../src/http';
 import { inFlightAllocationBytes, reserveAllocation, reserveOptionalAllocation, ResourceLimitError } from '../src/resources';
 import { airspaceTilesAround, suggestXcRoutes, type XcLattice } from '@av/xc';
 import { batchPageSpans } from '../src/xc-estimate';
+import { frameLayout } from '../src/wind-data';
+import { seriesChunks, seriesIndex } from '../src/wind-series';
+import { routeWeather } from '../src/xc-weather';
 import { fetchRouteEstimate, fetchXcTile } from '@av/client/xc';
 import type { PinnedBuild } from '@av/client';
-import { createV5Fixture, NOW } from './v5-fixture';
-import { fetchApi, limiter, MemoryCache, workerEnv } from './api-env';
+import { attachNativeProfiles, createV5Fixture, finePoint, NOW } from './v5-fixture';
+import { fetchApi, limiter, MemoryCache, storeManifest, workerEnv } from './api-env';
 
 const writerPath = '../../archive/src/xc-file.js';
 type Range = { offset: number; length: number };
@@ -1172,6 +1175,355 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
     const recovered = await fetchApi(f.app, path, env);
     expect(recovered.status).toBe(200);
     await recovered.arrayBuffer();
+    expect(inFlightAllocationBytes()).toBe(0);
+  });
+
+  it('rejects independent digest and byte-length conflicts in archive buildXcFile while preserving legacy manifests', async () => {
+    const { f, mapDataRef } = makeFixtureWithMapData();
+    const store: Store = {
+      get: async (key, range) => {
+        const b = f.objects.get(key);
+        return b ? { bytes: range ? b.subarray(range.offset, range.offset + range.length) : b, etag: sha(b) } : null;
+      },
+      head: async key => f.objects.has(key) ? { size: f.objects.get(key)!.length, etag: sha(f.objects.get(key)!) } : null
+    };
+    const withMap = { ...f.manifest, mapData: mapDataRef };
+    await expect(buildXcFile(store, { ...withMap, mapData: { ...mapDataRef, sha256: 'f'.repeat(64) } }, mapDataRef))
+      .rejects.toThrow('Manifest mapData reference mismatch');
+    await expect(buildXcFile(store, { ...withMap, mapData: { ...mapDataRef, bytes: mapDataRef.bytes + 1 } }, mapDataRef))
+      .rejects.toThrow('Manifest mapData reference mismatch');
+    // Matching manifest.mapData succeeds, and legacy omitted manifest.mapData succeeds.
+    expect((await buildXcFile(store, withMap, mapDataRef)).bytes.byteLength).toBeGreaterThan(0);
+    expect((await buildXcFile(store, { ...f.manifest, mapData: undefined }, mapDataRef)).bytes.byteLength).toBeGreaterThan(0);
+  });
+
+  it('binds cached and uncached map-dependent answers, directories, and profile fine terrain to the retained map reference', async () => {
+    const storePath = '../../../tests/memory-storage.js', seriesPath = '../../batch/src/wind-series.js';
+    type CopyStore = { set(key: string, value: Uint8Array, entry?: { metadata?: Record<string, string> }): void; objects: Map<string, { bytes: Uint8Array; metadata?: Record<string, string> }> };
+    const { MemoryStorage } = await import(storePath) as { MemoryStorage: new () => CopyStore };
+    const { writeWindSeries } = await import(seriesPath) as { writeWindSeries(store: CopyStore, model: string): Promise<{ status: string }> };
+
+    /** Build a complete fixture with map-data (with fine DEM valley cell), native profiles, published wind series, and published route weather. */
+    async function buildFullFixture(includeManifestMapData = true) {
+      const { f: base } = makeFixtureWithMapData();
+      const f = attachNativeProfiles(base, {
+        levels: 2,
+        profile: () => ({
+          modelTerrainM: 2000, surfacePressureHpa: 800, status: 'valid',
+          levels: [
+            { pressureHpa: 750, heightM: 2500, temperatureC: 10, dewPointC: 4, uWindMps: 3, vWindMps: 4, omegaPaS: null },
+            { pressureHpa: 650, heightM: 3600, temperatureC: 2, dewPointC: -4, uWindMps: 5, vWindMps: 6, omegaPaS: null }
+          ]
+        })
+      });
+      // Populate fine DEM chunks with valley cell (12, 16) at 999 m (2000 - 999 > 1000 -> belowGroundBridgeExceeded: true).
+      const fine = f.manifest.surfaces.find(s => s.kind === 'fine')!;
+      const prefix = `builds/${f.manifest.model}/${f.buildId}`;
+      const fineLay = windLayout(fine.grid.width, fine.grid.height, WIND_FINE_TILE_SIZE);
+      const fineTilesAcross = Math.ceil(fine.grid.width / WIND_FINE_TILE_SIZE);
+      const fineChunks = Array.from({ length: fineLay.count }, () => new Uint8Array(fineLay.chunkBytes));
+      const setFine = (col: number, row: number, elevM: number) => {
+        const tile = Math.floor(row / WIND_FINE_TILE_SIZE) * fineTilesAcross + Math.floor(col / WIND_FINE_TILE_SIZE);
+        const pos = ((row % WIND_FINE_TILE_SIZE) * WIND_FINE_TILE_SIZE + (col % WIND_FINE_TILE_SIZE)) * WIND_FINE_CELL_BYTES;
+        const view = new DataView(fineChunks[tile]!.buffer);
+        view.setInt16(pos + FINE_CELL.terrain, elevM, true);
+        view.setUint8(pos + FINE_CELL.mslFlags, STATUS_VALID);
+        view.setUint8(pos + FINE_CELL.aglFlags, STATUS_VALID);
+        view.setUint8(pos + FINE_CELL.packed, STATUS_VALID | FINE_CELL_OUTPUT);
+      };
+      for (let r = 0; r < fine.grid.height; r++) for (let c = 0; c < fine.grid.width; c++) setFine(c, r, 2000);
+      setFine(12, 16, 999);
+      const finePlanes = fineChunks.map(chunk => toBytePlanes(chunk, WIND_FINE_CELL_BYTES));
+      const fineBin = new Uint8Array(finePlanes.reduce((sum, c) => sum + c.byteLength, 0));
+      const fineIdx = new Uint8Array(finePlanes.length * 32);
+      for (let i = 0, off = 0; i < finePlanes.length; i++) {
+        fineBin.set(finePlanes[i]!, off);
+        off += finePlanes[i]!.byteLength;
+        fineIdx.set(createHash('sha256').update(finePlanes[i]!).digest(), i * 32);
+      }
+      const fineBinSha = sha(fineBin), fineIdxSha = sha(fineIdx);
+
+      const frameRefs = renderedFrames(f.manifest).map(fr => {
+        const dir = `${prefix}/map-data/${fr.id}`;
+        f.objects.set(`${dir}/fine-0.bin`, fineBin);
+        f.objects.set(`${dir}/fine-0.idx`, fineIdx);
+        f.shardSha.set(`${dir}/fine-0.bin`, fineBinSha);
+        f.shardSha.set(`${dir}/fine-0.idx`, fineIdxSha);
+        const desc = JSON.parse(new TextDecoder().decode(f.objects.get(`${dir}.json`)!)) as Record<string, unknown>;
+        desc.fine = [{ sha256: fineBinSha, bytes: fineBin.byteLength, indexSha256: fineIdxSha, count: fineLay.count }];
+        const descBytes = encJson(desc);
+        f.objects.set(`${dir}.json`, descBytes);
+        f.shardSha.set(`${dir}.json`, sha(descBytes));
+        return { id: fr.id, sha256: sha(descBytes), bytes: descBytes.byteLength };
+      });
+      const rootBytes = encJson({ version: 1, model: f.manifest.model, buildId: f.buildId, frames: frameRefs });
+      const mapDataRef = { sha256: sha(rootBytes), bytes: rootBytes.byteLength };
+      f.objects.set(`${prefix}/map-data.json`, rootBytes);
+      f.shardSha.set(`${prefix}/map-data.json`, mapDataRef.sha256);
+      if (includeManifestMapData) f.manifest.mapData = mapDataRef; else delete f.manifest.mapData;
+      storeManifest(f);
+
+      const ptrKey = `catalog/${f.manifest.model}/latest.json`;
+      const setPointer = (mutate: (entry: Record<string, unknown>) => void) => {
+        const ptr = JSON.parse(new TextDecoder().decode(f.objects.get(ptrKey)!)) as { retained: Array<Record<string, unknown>> };
+        mutate(ptr.retained[0]!);
+        const bytes = encJson(ptr);
+        f.objects.set(ptrKey, bytes);
+        f.shardSha.set(ptrKey, sha(bytes));
+      };
+      setPointer(row => { row.mapData = mapDataRef; });
+
+      // Publish series copy and route weather into the same object map.
+      const seriesStore = new MemoryStorage();
+      for (const [k, bytes] of f.objects) seriesStore.set(k, bytes, f.shardSha.has(k) ? { metadata: { sha256: f.shardSha.get(k)! } } : undefined);
+      expect(await writeWindSeries(seriesStore, f.manifest.model)).toMatchObject({ status: 'written' });
+      for (const [k, obj] of seriesStore.objects) if (k.startsWith('series/')) {
+        f.objects.set(k, obj.bytes);
+        if (obj.metadata?.sha256) f.shardSha.set(k, obj.metadata.sha256);
+      }
+      await publishRoutes(f);
+
+      const reads: string[] = [];
+      const bucket = {
+        get: async (key: string, opts?: { range?: Range }) => {
+          reads.push(key);
+          const whole = f.objects.get(key);
+          if (!whole) return null;
+          const part = opts?.range ? whole.slice(opts.range.offset, opts.range.offset + opts.range.length) : whole;
+          return { size: whole.length, ...(opts?.range ? { range: opts.range } : {}), customMetadata: { sha256: f.shardSha.get(key) }, body: new Blob([part as Uint8Array<ArrayBuffer>]).stream() };
+        },
+        head: async (key: string) => f.objects.has(key) ? { size: f.objects.get(key)!.length } : null
+      } as unknown as R2Bucket;
+
+      const basePath = `/v1/models/${f.manifest.model}/runs/${f.buildId}`;
+      const valley = finePoint(12, 16);
+      const routes = {
+        layout: `${basePath}/data-layout`,
+        frame: `${basePath}/data/h010`,
+        chunk: `${basePath}/data/h010/fine/0`,
+        pack: `${basePath}/data/h010/pack?spans=fine:0`,
+        series: `${basePath}/series`,
+        seriesPack: `${basePath}/series/pack?runs=fine:0:0`,
+        estimate: `${basePath}/route-estimate?lat=9&lon=0`,
+        profile: `${basePath}/profile?lat=${valley.lat}&lon=${valley.lon}&frame=h010`,
+        sample: `${basePath}/sample?lat=${valley.lat}&lon=${valley.lon}&frame=h010&layers=thermal-velocity`
+      } as const;
+      return { f, mapDataRef, bucket, reads, ptrKey, setPointer, routes };
+    }
+
+    const payloadReads = (reads: readonly string[], ptrKey: string) =>
+      reads.filter(key => key !== ptrKey && !key.endsWith('/manifest.json'));
+
+    // 1. Cold conflict (manifest digest and byte-length independently) on both cached and cache-disabled paths.
+    for (const responseCache of ['on', 'off'] as const) {
+      for (const mode of ['digest', 'bytes'] as const) {
+        const memCache = new MemoryCache();
+        vi.stubGlobal('caches', { default: memCache });
+        try {
+          const { f, mapDataRef, bucket, reads, ptrKey, routes } = await buildFullFixture(true);
+          f.manifest.mapData = mode === 'digest'
+            ? { ...mapDataRef, sha256: 'e'.repeat(64) }
+            : { ...mapDataRef, bytes: mapDataRef.bytes + 1 };
+          storeManifest(f);
+          const env = workerEnv(bucket, {
+            NUMERIC_RATE_LIMITER: limiter(), AV_ROUTE_WEATHER: '*', AV_ROUTE_SERIES: 'gfs', AV_RESPONSE_CACHE: responseCache
+          });
+          for (const key of ['layout', 'frame', 'chunk', 'pack', 'series', 'seriesPack', 'estimate', 'profile'] as const) {
+            const res = await fetchApi(f.app, routes[key], env);
+            expect(res.status, `cold ${responseCache} ${mode} ${key}`).toBe(503);
+            expect(res.headers.get('cache-control')).toBe('no-store');
+            expect(await res.json()).toMatchObject({ title: 'publication-invalid' });
+          }
+          expect(payloadReads(reads, ptrKey)).toHaveLength(0);
+          expect(memCache.puts).toBe(0);
+          const sampleRes = await fetchApi(f.app, routes.sample, env);
+          expect(sampleRes.status).toBe(200);
+          await sampleRes.arrayBuffer();
+        } finally {
+          vi.unstubAllGlobals();
+        }
+      }
+    }
+
+    // 2. Prime all 8 + sample on cached (MemoryCache) and cache-disabled paths, verify 0 warm payload reads,
+    //    then mutate retained digest / bytes / remove retained / expire pointer + advance clock 61 s.
+    for (const responseCache of ['on', 'off'] as const) {
+      const memCache = new MemoryCache();
+      vi.stubGlobal('caches', { default: memCache });
+      try {
+        const { f, mapDataRef, bucket, reads, ptrKey, setPointer, routes } = await buildFullFixture(true);
+        const env = workerEnv(bucket, {
+          NUMERIC_RATE_LIMITER: limiter(), AV_ROUTE_WEATHER: '*', AV_ROUTE_SERIES: 'gfs', AV_RESPONSE_CACHE: responseCache
+        });
+
+        // Cold prime
+        for (const key of ['layout', 'frame', 'chunk', 'pack', 'series', 'seriesPack', 'estimate', 'profile', 'sample'] as const) {
+          const res = await fetchApi(f.app, routes[key], env);
+          expect(res.status, `prime ${responseCache} ${key}`).toBe(200);
+          if (key === 'profile') {
+            const body = await res.json() as { frames: Array<{ derived: { belowGroundBridgeExceeded?: boolean } }> };
+            expect(body.frames[0]!.derived.belowGroundBridgeExceeded).toBe(true);
+          } else {
+            await res.arrayBuffer();
+          }
+        }
+
+        // Stable warm calls add ZERO payload reads when response cache is enabled;
+        // when cache-disabled, metadata/layout/series-index/profile still hit isolate caches with 0 reads.
+        reads.length = 0;
+        for (const key of ['layout', 'frame', 'series', 'profile'] as const) {
+          const res = await fetchApi(f.app, routes[key], env);
+          expect(res.status, `warm ${responseCache} ${key}`).toBe(200);
+          if (responseCache === 'on') expect(res.headers.get('x-av-response-cache'), key).toBe('hit');
+          await res.arrayBuffer();
+        }
+        expect(payloadReads(reads, ptrKey)).toHaveLength(0);
+        for (const key of ['chunk', 'pack', 'seriesPack', 'estimate', 'sample'] as const) {
+          const res = await fetchApi(f.app, routes[key], env);
+          expect(res.status, `warm ${responseCache} ${key}`).toBe(200);
+          if (responseCache === 'on') expect(res.headers.get('x-av-response-cache'), key).toBe('hit');
+          await res.arrayBuffer();
+        }
+        if (responseCache === 'on') expect(reads).toHaveLength(0);
+
+        // Mutate retained digest and byte-length independently, advance clock 61 s, verify fresh pointer read & uncached 503.
+        for (const bad of [{ ...mapDataRef, sha256: 'd'.repeat(64) }, { ...mapDataRef, bytes: mapDataRef.bytes + 1 }]) {
+          setPointer(row => { row.mapData = bad; });
+          vi.advanceTimersByTime(61_000);
+          reads.length = 0;
+          const putsBefore = memCache.puts;
+          for (const key of ['layout', 'frame', 'chunk', 'pack', 'series', 'seriesPack', 'estimate', 'profile'] as const) {
+            const res = await fetchApi(f.app, routes[key], env);
+            expect(res.status, `warm-conflict ${responseCache} ${key}`).toBe(503);
+            expect(res.headers.get('cache-control')).toBe('no-store');
+            expect(await res.json()).toMatchObject({ title: 'publication-invalid' });
+          }
+          expect(reads.filter(k => k === ptrKey)).toHaveLength(1);
+          expect(payloadReads(reads, ptrKey)).toHaveLength(0);
+          expect(memCache.puts).toBe(putsBefore);
+          const sampleRes = await fetchApi(f.app, routes.sample, env);
+          expect(sampleRes.status).toBe(200);
+          await sampleRes.arrayBuffer();
+        }
+
+        // Remove retained mapData, advance clock 61 s: 409 for wind/estimate, 404 for series, null terrain on profile (0 donor reads), 200 on sample.
+        setPointer(row => { delete row.mapData; });
+        vi.advanceTimersByTime(61_000);
+        reads.length = 0;
+        for (const key of ['layout', 'frame', 'chunk', 'pack', 'estimate'] as const) {
+          const res = await fetchApi(f.app, routes[key], env);
+          expect(res.status, `removed ${responseCache} ${key}`).toBe(409);
+          expect(res.headers.get('cache-control')).toBe('no-store');
+          expect(await res.json()).toMatchObject({ title: 'product-unavailable' });
+        }
+        for (const key of ['series', 'seriesPack'] as const) {
+          const res = await fetchApi(f.app, routes[key], env);
+          expect(res.status, `removed ${responseCache} ${key}`).toBe(404);
+          expect(res.headers.get('cache-control')).toBe('no-store');
+          expect(await res.json()).toMatchObject({ title: 'unknown-resource' });
+        }
+        const profileRemoved = await fetchApi(f.app, routes.profile, env);
+        expect(profileRemoved.status).toBe(200);
+        const profileRemovedText = await profileRemoved.text();
+        expect(profileRemovedText).not.toContain('belowGroundBridgeExceeded');
+        expect(reads.filter(k => k.includes('/profiles/') || k.includes('/samples/'))).toHaveLength(0);
+        const sampleAfterRemove = await fetchApi(f.app, routes.sample, env);
+        expect(sampleAfterRemove.status).toBe(200);
+        await sampleAfterRemove.arrayBuffer();
+
+        // Restore matching ref, then expire pointer: all routes return uncached 404 not-retained.
+        setPointer(row => { row.mapData = mapDataRef; });
+        vi.advanceTimersByTime(61_000);
+        const restored = await fetchApi(f.app, routes.layout, env);
+        expect(restored.status).toBe(200);
+        await restored.arrayBuffer();
+
+        vi.setSystemTime(Date.parse(f.manifest.expiresAt) + 61_000);
+        for (const key of ['layout', 'frame', 'chunk', 'pack', 'series', 'seriesPack', 'estimate', 'profile', 'sample'] as const) {
+          const res = await fetchApi(f.app, routes[key], env);
+          expect(res.status, `expired ${responseCache} ${key}`).toBe(404);
+          expect(res.headers.get('cache-control')).toBe('no-store');
+          expect(await res.json()).toMatchObject({ title: 'not-retained' });
+        }
+      } finally {
+        vi.setSystemTime(NOW);
+        vi.unstubAllGlobals();
+      }
+    }
+
+    // 3. Omitted manifest mapData (authorized legacy): warm hits succeed, then changing ONLY retained length + 61 s
+    //    must invalidate all 7 map-dependent routes (layout, frame, chunk, pack, series, seriesPack, estimate) on cached and cache-disabled paths.
+    for (const responseCache of ['on', 'off'] as const) {
+      const memCache = new MemoryCache();
+      vi.stubGlobal('caches', { default: memCache });
+      try {
+        const { f, mapDataRef, bucket, reads, ptrKey, setPointer, routes } = await buildFullFixture(false);
+        const env = workerEnv(bucket, {
+          NUMERIC_RATE_LIMITER: limiter(), AV_ROUTE_WEATHER: '*', AV_ROUTE_SERIES: 'gfs', AV_RESPONSE_CACHE: responseCache
+        });
+
+        for (const key of ['layout', 'frame', 'chunk', 'pack', 'series', 'seriesPack', 'estimate'] as const) {
+          const res = await fetchApi(f.app, routes[key], env);
+          expect(res.status, `legacy-prime ${responseCache} ${key}`).toBe(200);
+          await res.arrayBuffer();
+        }
+        const legacyProfile = await fetchApi(f.app, routes.profile, env);
+        expect(legacyProfile.status).toBe(200);
+        expect(await legacyProfile.text()).not.toContain('belowGroundBridgeExceeded');
+
+        reads.length = 0;
+        for (const key of ['layout', 'frame', 'series', 'profile'] as const) {
+          const res = await fetchApi(f.app, routes[key], env);
+          expect(res.status, `legacy-warm ${responseCache} ${key}`).toBe(200);
+          await res.arrayBuffer();
+        }
+        expect(payloadReads(reads, ptrKey)).toHaveLength(0);
+        for (const key of ['chunk', 'pack', 'seriesPack', 'estimate'] as const) {
+          const res = await fetchApi(f.app, routes[key], env);
+          expect(res.status, `legacy-warm ${responseCache} ${key}`).toBe(200);
+          await res.arrayBuffer();
+        }
+        if (responseCache === 'on') expect(payloadReads(reads, ptrKey)).toHaveLength(0);
+
+        setPointer(row => { row.mapData = { ...mapDataRef, bytes: mapDataRef.bytes + 1 }; });
+        vi.advanceTimersByTime(61_000);
+        reads.length = 0;
+        for (const key of ['layout', 'frame', 'chunk', 'pack', 'series', 'seriesPack', 'estimate'] as const) {
+          const res = await fetchApi(f.app, routes[key], env);
+          expect(res.status, `legacy-len-change ${responseCache} ${key}`).toBe(503);
+          expect(res.headers.get('cache-control')).toBe('no-store');
+          expect(await res.json()).toMatchObject({ title: 'publication-invalid' });
+        }
+        expect(reads.filter(k => k === ptrKey)).toHaveLength(1);
+        const legacyProfileAfter = await fetchApi(f.app, routes.profile, env);
+        expect(legacyProfileAfter.status).toBe(200);
+        expect(await legacyProfileAfter.text()).not.toContain('belowGroundBridgeExceeded');
+        const legacySample = await fetchApi(f.app, routes.sample, env);
+        expect(legacySample.status).toBe(200);
+        await legacySample.arrayBuffer();
+      } finally {
+        vi.setSystemTime(NOW);
+        vi.unstubAllGlobals();
+      }
+    }
+
+    // 4. Direct directory checks reject reordered rendered frame IDs even after warming isolate caches.
+    {
+      const { f, mapDataRef, bucket } = await buildFullFixture(true);
+      const entry = { buildId: f.buildId, manifestKey: `builds/${f.manifest.model}/${f.buildId}/manifest.json`, cycle: f.manifest.cycle, expiresAt: f.manifest.expiresAt, mapData: mapDataRef };
+      const ctx = { waitUntil() {} }, signal = new AbortController().signal;
+      // Warm isolate caches with valid manifest.
+      expect((await frameLayout(bucket, f.manifest, entry, ctx, signal)).byteLength).toBeGreaterThan(0);
+      const copy = await seriesIndex(bucket, f.manifest, entry, ctx, signal);
+      expect(copy.index.frames).toEqual(renderedFrames(f.manifest).map(fr => fr.id));
+      const reordered = { ...f.manifest, frames: [...f.manifest.frames].reverse() };
+      await expect(frameLayout(bucket, reordered, entry, ctx, signal)).rejects.toMatchObject({ status: 503, code: 'publication-invalid' });
+      await expect(seriesIndex(bucket, reordered, entry, ctx, signal)).rejects.toMatchObject({ status: 503, code: 'publication-invalid' });
+      await expect(seriesChunks(bucket, reordered, entry, [{ kind: 'fine', window: 0, start: 0, count: 1 }], ctx, signal, 'frame', { copy, concurrency: 1 }))
+        .rejects.toMatchObject({ status: 503, code: 'publication-invalid' });
+      expect(() => routeWeather(bucket, { ...f.manifest, mapData: { ...mapDataRef, bytes: mapDataRef.bytes + 1 } }, entry, [], ctx, signal))
+        .toThrow('Wind descriptor identity mismatch');
+    }
     expect(inFlightAllocationBytes()).toBe(0);
   });
 });
