@@ -5,7 +5,7 @@ import { retryDelayMs, waitForRetry } from './client-retry.ts';
 import { DEFAULT_REQUEST_TIMEOUT_MS, isTransientStatus } from '@av/contracts/format';
 import { gridToGeographic } from '@av/contracts/geometry';
 import { isConvergenceLayer, SUPPORT_MASK, type LayerId } from '@av/contracts/layers';
-import { catalogSchema, clientLatestSchema, getProvenanceReference, sampleResponseV5Schema, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
+import { clientCatalogSchema, clientLatestSchema, getProvenanceReference, sampleResponseV5Schema, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
 import { projectClientManifest, projectKnownResponse } from '@av/contracts/manifest-client';
 import { decodeRoutePack, routePackMatches, MAX_ROUTE_PACK_BYTES, type RoutePack } from '@av/contracts/route-pack';
 import { estimateProfileResponseBytes, MAX_POINT_RESPONSE_BYTES, MAX_SAMPLE_POINTS, multiPointSampleResponseSchema, sampleEchoMatches,
@@ -294,9 +294,13 @@ export class ForecastClient {
     const now = this.now();
     let unread = false;
     const merged = models.map(entry => {
-      if (fromDevice) { delete entry.activation; delete entry.rolledBackFrom; }
-      else if (entry.available) this.rollbacks.observe(entry, now);
+      if (fromDevice) {
+        delete entry.activation;
+        delete entry.rolledBackFrom;
+        return entry;
+      }
       if (entry.available) {
+        this.rollbacks.observe(entry, now);
         const expiresAt = entry.expiresAt ?? entry.freshness?.expiresAt;
         if (expiresAt === undefined || Date.parse(expiresAt) > now) this.catalogEntries.set(entry.model, { ...entry });
         return entry;
@@ -309,7 +313,7 @@ export class ForecastClient {
           return { ...prior };
         }
         this.catalogEntries.delete(entry.model);
-        if (!fromDevice) unread = true;
+        unread = true;
         return entry;
       }
       this.catalogEntries.delete(entry.model);
@@ -322,7 +326,7 @@ export class ForecastClient {
   async catalogResponse(options: RequestOptions = {}): Promise<{ models: CatalogModelEntry[]; deploymentId?: string }> {
     const read = async () => {
       const { parsed, fromDevice } = await this.getJson('catalog', '/v1/catalog', options.signal,
-        (value, response) => ({ parsed: admit(() => catalogSchema.safeParse(projectKnownResponse(value)), 'catalog response does not match contract schema'), fromDevice: response.headers.has(DEVICE_HEADER) }), options.priority);
+        (value, response) => ({ parsed: admit(() => clientCatalogSchema.safeParse(projectKnownResponse(value)), 'catalog response does not match contract schema'), fromDevice: response.headers.has(DEVICE_HEADER) }), options.priority);
       if (!parsed.success) throw new InvalidApiResponseError('catalog response does not match contract schema');
       const { models, unread } = this.mergeCatalog(parsed.data.models, fromDevice);
       return { data: { ...parsed.data, models }, unread };

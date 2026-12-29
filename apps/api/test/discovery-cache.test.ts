@@ -258,6 +258,40 @@ it('does not retry a missing pointer or a canceled or past-deadline catalog stor
   expect(aborted.get).toHaveBeenCalledTimes(1);
 });
 
+it('keeps healthy catalog models listed when one model hits the catalog request deadline on retry', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  vi.setSystemTime(NOW);
+  const fixture = createV5Fixture(), other = createV5Fixture({ product: { ...fixture.product, modelId: 'rrfs' } });
+  for (const [key, value] of other.objects) fixture.objects.set(key, value);
+  const app = createApp({ products: { gfs: fixture.product, rrfs: other.product } }), read = fixture.get.getMockImplementation()!;
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  let rrfsCalls = 0, releaseHang!: () => void;
+  const hang = new Promise<null>(resolve => { releaseHang = () => resolve(null); });
+  fixture.get.mockImplementation(async (key, options) => {
+    if (key === 'catalog/rrfs/latest.json') {
+      rrfsCalls++;
+      if (rrfsCalls === 1) throw new Error('R2 transient error');
+      return hang;
+    }
+    return read(key, options);
+  });
+  const pending = call(fixture, '/v1/catalog', { app });
+  while (cache.internal.size < 2 || rrfsCalls < 2) await new Promise(resolve => setImmediate(resolve));
+  await vi.advanceTimersByTimeAsync(15_000);
+  releaseHang();
+  const response = await pending;
+  expect(response.status).toBe(200);
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  expect(response.headers.get('x-av-response-cache')).toBe('bypass');
+  expect(await response.json()).toMatchObject({
+    models: [{ model: 'gfs', available: true }, { model: 'rrfs', available: false, error: 'storage-unavailable' }]
+  });
+  expect(rrfsCalls).toBe(2);
+  expect(cache.puts).toBe(0);
+  expect(logged).toHaveBeenCalledWith('Storage read failed', expect.anything());
+  logged.mockRestore();
+});
+
 it('marks only the catalog build expiring during edge lookup unavailable', async () => {
   const fixture = createV5Fixture(), other = createV5Fixture({ product: { ...fixture.product, modelId: 'rrfs' } });
   const expiry = new Date(NOW + 2000).toISOString();

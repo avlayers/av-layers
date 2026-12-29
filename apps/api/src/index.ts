@@ -217,10 +217,11 @@ get(
               } };
             } catch (caught) {
               // Retry a transient storage read at most once per model and request; an unavailable model leaves the others listed uncached.
-              if (caught instanceof StorageUnavailableError) {
-                signal.throwIfAborted();
-                if (!retried && Date.now() < deadlineAt) { retried = true; continue; }
-                console.error('Storage read failed', caught.cause ?? caught.message);
+              c.req.raw.signal.throwIfAborted();
+              const storage = caught instanceof StorageUnavailableError;
+              if (storage && !retried && !reqScope.signal.aborted && Date.now() < deadlineAt) { retried = true; continue; }
+              if (storage || (reqScope.signal.aborted && caught === reqScope.signal.reason)) {
+                console.error('Storage read failed', storage ? (caught.cause ?? caught.message) : caught);
                 return { observed: new Problem(503, 'storage-unavailable', 'Publication or archive unavailable'), row: unavailableCatalogModel(model, 'storage-unavailable') };
               }
               if (caught instanceof Problem && (CATALOG_MODEL_ERRORS as readonly string[]).includes(caught.code)) {

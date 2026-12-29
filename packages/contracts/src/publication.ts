@@ -161,7 +161,7 @@ export const CATALOG_MODEL_ERRORS = [
 ] as const;
 export type CatalogModelError = (typeof CATALOG_MODEL_ERRORS)[number];
 
-const catalogModelSchema = z.object({
+const catalogModelBase = {
   model: modelIdSchema,
   label: z.optional(z.string()),
   nominalDxMeters: z.optional(z.number().check(z.int(), z.positive())),
@@ -178,11 +178,16 @@ const catalogModelSchema = z.object({
   ageSeconds: z.optional(z.number()),
   freshness: z.optional(freshnessSchema),
   /** Point-only frames past the map's (the GFS outlook); absent while the map holds every frame. */
-  outlookFrames: z.optional(z.number().check(z.int(), z.positive())),
-  error: z.optional(z.enum(CATALOG_MODEL_ERRORS))
-});
+  outlookFrames: z.optional(z.number().check(z.int(), z.positive()))
+};
+const catalogModelSchema = z.object({ ...catalogModelBase, error: z.optional(z.enum(CATALOG_MODEL_ERRORS)) });
 export const catalogSchema = z.object({ models: z.array(catalogModelSchema).check(z.maxLength(256)), deploymentId: z.optional(z.string().check(z.maxLength(128))) });
-export type CatalogModelEntry = z.infer<typeof catalogModelSchema>;
+/** Forward-compatible catalog schema for clients: accepts future per-model error codes without rejecting `/v1/catalog`. */
+export const clientCatalogSchema = z.object({
+  models: z.array(z.object({ ...catalogModelBase, error: z.optional(z.string()) })).check(z.maxLength(256)),
+  deploymentId: z.optional(z.string().check(z.maxLength(128)))
+});
+export type CatalogModelEntry = z.infer<typeof clientCatalogSchema>['models'][number];
 
 export function validateArtifactRecordsV5(manifest: ManifestV5): void {
   validateV5Records(manifestV5BaseSchema.parse(manifest));
