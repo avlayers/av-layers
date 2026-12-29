@@ -279,6 +279,59 @@ describe('bounded request lifecycle', () => {
     await client.catalog();
     expect(onWithdrawal).toHaveBeenCalledExactlyOnceWith('gfs');
   });
+  it('keeps an existing available catalog entry on storage-unavailable and replaces it on other errors', async () => {
+    const now = Date.parse(created);
+    const gfs = { model: 'gfs', available: true, latestBuildId: 'gfs-1', expiresAt };
+    const rrfs = { model: 'rrfs', available: true, latestBuildId: 'rrfs-1', expiresAt };
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ models: [gfs, rrfs] }))
+      .mockResolvedValueOnce(jsonResponse({ models: [gfs, { model: 'rrfs', available: false, error: 'storage-unavailable' }] }))
+      .mockResolvedValueOnce(jsonResponse({ models: [gfs, { model: 'rrfs', available: false, error: 'publication-unavailable' }] }));
+    const client = apiWith(fetchImpl, { now: () => now, retryDelayMs: 0 });
+    expect(await client.catalog()).toEqual([gfs, rrfs]);
+    expect(await client.catalog()).toEqual([gfs, rrfs]);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(await client.catalog()).toEqual([gfs, { model: 'rrfs', available: false, error: 'publication-unavailable' }]);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+  });
+  it('retries an unread storage-unavailable catalog entry once after 1 s and respects cancellation', async () => {
+    vi.useFakeTimers();
+    try {
+      let now = Date.parse(created);
+      const gfs = { model: 'gfs', available: true, latestBuildId: 'gfs-1', expiresAt };
+      const rrfs = { model: 'rrfs', available: true, latestBuildId: 'rrfs-1', expiresAt };
+      const unread = { model: 'rrfs', available: false, error: 'storage-unavailable' as const };
+      const fetchImpl = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(jsonResponse({ models: [gfs, unread] }))
+        .mockResolvedValueOnce(jsonResponse({ models: [gfs, rrfs] }));
+      const client = apiWith(fetchImpl, { now: () => now, retryDelayMs: 0 });
+      const first = client.catalog();
+      await vi.advanceTimersByTimeAsync(999);
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(first).resolves.toEqual([gfs, rrfs]);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+
+      // Once the prior entry has expired, storage-unavailable triggers one 1 s retry and stops if it still fails.
+      now = Date.parse(expiresAt);
+      fetchImpl.mockReset()
+        .mockResolvedValueOnce(jsonResponse({ models: [gfs, unread] }))
+        .mockResolvedValueOnce(jsonResponse({ models: [gfs, unread] }));
+      const expiredRetry = client.catalog();
+      await vi.advanceTimersByTimeAsync(1000);
+      await expect(expiredRetry).resolves.toEqual([gfs, unread]);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+
+      // Canceling during the 1 s retry wait aborts without issuing a second request.
+      fetchImpl.mockReset().mockResolvedValueOnce(jsonResponse({ models: [gfs, unread] }));
+      const controller = new AbortController();
+      const canceled = expect(client.catalog({ signal: controller.signal })).rejects.toThrow('navigated');
+      await vi.advanceTimersByTimeAsync(500);
+      controller.abort(new Error('navigated'));
+      await canceled;
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    } finally { vi.useRealTimers(); }
+  });
   it.each([true, false])('retains an overlapping block when the legacy decision expires first: %s', legacyFirst => {
     const { rollbacks } = apiWith(vi.fn());
     rollbacks.merge([['b', legacyFirst ? 5000 : 1000, 'rrfs', [1, 2], 'a'], ['b', legacyFirst ? 1000 : 5000]], 100);

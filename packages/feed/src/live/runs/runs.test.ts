@@ -22,7 +22,7 @@ const rowOf = (build: PinnedBuild, more: Partial<CatalogModelEntry> = {}): Catal
 };
 /** The entry of a model that the server could not read. */
 const unreadRow = ({ manifest: { model } }: PinnedBuild): CatalogModelEntry => ({
-  ...{ model, available: false, error: 'publication-unavailable', bounds: [-180, -90, 180, 90] },
+  ...{ model, available: false, error: 'storage-unavailable', bounds: [-180, -90, 180, 90] },
   nominalDxMeters: SPACING[model]!
 });
 const buildAt = (model: string, hours = 0, id = `${model}-${100 + hours}`): PinnedBuild =>

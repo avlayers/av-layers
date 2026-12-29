@@ -4,6 +4,8 @@ import { latestPath } from '@av/contracts/paths';
 import { nominalGridSpacingMeters, PRODUCTS } from '@av/contracts/models';
 import {
   type ProductDefinition,
+  CATALOG_MODEL_ERRORS,
+  DEFAULT_REQUEST_TIMEOUT_MS,
   LAYER_IDS,
   MAX_RETAINED_BUILDS,
   PALETTES,
@@ -13,6 +15,7 @@ import {
   modelPointerSchema,
   ARTIFACT_MAX_ZOOM_CAPABILITY, MANIFEST_FORMAT_CAPABILITIES, readerDigest, sha256Hex,
   type CatalogModelEntry,
+  type CatalogModelError,
   type ModelId,
   type ModelPointer,
   type StoredModelPointer } from '@av/contracts';
@@ -24,14 +27,14 @@ import { serveProfile } from './profile';
 import { serveTransect } from './transect';
 import { paletteSvg } from './palette-svg';
 import { serveRidge } from './ridge';
-import { type RequestMetrics, boundResponse, mapBounded, r2WaitDuration, StorageUnavailableError, waitFor, type WaitContext } from './resources';
+import { type RequestMetrics, boundResponse, mapBounded, r2WaitDuration, ResourceLimitError, StorageUnavailableError, waitFor, type WaitContext } from './resources';
 import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS, WIND_SPAN_MAX_TILES } from '@av/contracts/wind-data';
 import { frameLayout, windChunk, windFrame, windSpanBytes, windSpans } from './wind-data';
 import { historyTile, launchTile } from './launches';
 import { historyUntil, keptManifest, keptRuns } from './history';
 import { seriesChunks, seriesIndex } from './wind-series';
 import { pointer, pointerCacheState, admit, manifest, provenanceReference, publicManifest, readProvenance, readProvenanceFrame, requireMapData } from './publication';
-import { asProblem, query, unknownQuery, response, json, taggedJson, finish, cached, canonicalRequest, edgeRevalidate, gzipOnSend, mapCacheRepresentation, problemResponse, validIp, validateId, canceledRequest, handleError } from './http';
+import { asProblem, ensureLive, query, unknownQuery, response, json, taggedJson, finish, cached, canonicalRequest, edgeRevalidate, gzipOnSend, mapCacheRepresentation, problemResponse, validIp, validateId, canceledRequest, handleError } from './http';
 import { admitProbe } from './probe';
 import { Problem, fail } from './problem';
 import { apiDocs } from './api-docs';
@@ -58,14 +61,21 @@ export function createApp({ products = Object.fromEntries(PRODUCTS.map(product =
 let discoveryConfig: Promise<string> | undefined;
 async function discovery(c: Context<Env>, build: () => unknown, observed: readonly (ModelPointer | Problem)[], expiries: readonly string[] = [], expiresAt?: string): Promise<Response> {
   const states = observed.map(pointerCacheState), now = Date.now();
-  const deadlines = states.map(state => state?.until ?? now);
+  if (states.some(state => !state)) {
+    if (expiresAt) ensureLive(expiresAt);
+    c.req.raw.signal.throwIfAborted();
+    const metrics = (c.executionCtx as WaitContext).metrics;
+    if (metrics) metrics.responseCache = 'bypass';
+    return finish(c.req.raw, await taggedJson(build()));
+  }
+  const deadlines = states.map(state => state!.until);
   for (const expiry of expiries) {
     const deadline = Date.parse(expiry);
     if (deadline > now) deadlines.push(deadline);
   }
   const until = deadlines.length ? Math.min(...deadlines) : now;
   const config = await (discoveryConfig ??= sha256Hex(new TextEncoder().encode(JSON.stringify(products))));
-  const representation = `discovery-v2:${config}:${c.env.AV_DEPLOYMENT_ID ?? 'local'}:${states.map(state => state?.identity ?? 'uncached').join(':')}`;
+  const representation = `discovery-v2:${config}:${c.env.AV_DEPLOYMENT_ID ?? 'local'}:${states.map(state => state!.identity).join(':')}`;
   return cached(c.req.raw, expiresAt, c.executionCtx, () => taggedJson(build()), representation, until);
 }
 const modelId = (c: Context<Env>): ModelId => {
@@ -148,7 +158,7 @@ const catalogMetadata = new Map(Object.entries(products).map(([model, product]) 
   bounds: [...product.bounds] as [number, number, number, number]
 }]));
 
-function unavailableCatalogModel(model: string, error: string): CatalogModelEntry {
+function unavailableCatalogModel(model: string, error: CatalogModelError): CatalogModelEntry {
   return { ...catalogMetadata.get(model)!, available: false, error };
 }
 
@@ -179,50 +189,66 @@ function rollbackFields(ptr: StoredModelPointer): Pick<ModelPointer, 'rolledBack
 get(
   ROUTES.catalog,
   async c => {
-    const results = await Promise.all(
-      Object.entries(products).map(async ([model, product]): Promise<{ row: CatalogModelEntry; observed: ModelPointer | Problem }> => {
-        try {
-          const signal = c.req.raw.signal;
-          const ptr = await pointer(c.env.BUCKET, model, false, c.executionCtx, signal);
-          const entry = await admit(c.env.BUCKET, model, ptr.latestBuildId, c.executionCtx, ptr, signal);
-          const m = await manifest(c.env.BUCKET, model, ptr.latestBuildId, entry, c.executionCtx, product, signal);
-          const freshness = computeFreshness(m), outlookFrames = m.frames.length - (m.mapFrameCount ?? m.frames.length);
-          return { observed: ptr, row: {
-            ...catalogMetadata.get(model)!,
-            available: true,
-            latest: latestPath(model),
-            latestBuildId: m.buildId,
-            ...rollbackFields(ptr),
-            cycle: m.cycle,
-            expiresAt: m.expiresAt,
-            surfaces: m.surfaces.map(({ id, kind, layers, coverage }) => ({ id, kind, layers, coverage })),
-            ageSeconds: freshness.ageSeconds,
-            freshness,
-            ...(outlookFrames > 0 ? { outlookFrames } : {})
-          } };
-        } catch (caught) {
-          // One model's storage read failing leaves the others listed; its Problem has no cache state, so the catalog is not cached.
-          const error = caught instanceof StorageUnavailableError ? asProblem(caught) : caught;
-          if (error instanceof Problem && ['publication-unavailable', 'publication-invalid', 'publication-incomplete', 'not-retained'].includes(error.code)) {
-            if (error.code === 'publication-invalid' || error.code === 'publication-incomplete') console.warn('Catalog publication unavailable', { model, code: error.code });
-            return { observed: error, row: unavailableCatalogModel(model, error.code) };
-          }
-          throw error;
-        }
-      })
-    );
-    // The Worker version that built this representation, so a deployment check can tell an old isolate's catalog apart.
-    const deployment = c.env.AV_DEPLOYMENT_ID ? { deploymentId: c.env.AV_DEPLOYMENT_ID } : {};
-    const expiries = results.flatMap(({ row }) => row.expiresAt === undefined ? [] : [row.expiresAt]);
-    const expiresAt = expiries.length ? new Date(Math.min(...expiries.map(Date.parse))).toISOString() : undefined;
+    const reqScope = new AbortController(), deadlineAt = Date.now() + DEFAULT_REQUEST_TIMEOUT_MS;
+    const deadlineTimer = setTimeout(() => reqScope.abort(new ResourceLimitError('Catalog read deadline exceeded')), DEFAULT_REQUEST_TIMEOUT_MS);
+    const signal = AbortSignal.any([c.req.raw.signal, reqScope.signal]);
     try {
-      return await discovery(c, () => ({ models: results.map(({ row }) => row), ...deployment }), results.map(({ observed }) => observed), expiries, expiresAt);
-    } catch (error) {
-      if (!(error instanceof Problem) || error.code !== 'not-retained') throw error;
-      const now = Date.now();
-      const models = results.map(({ row }) => row.expiresAt !== undefined && Date.parse(row.expiresAt) <= now
-        ? unavailableCatalogModel(row.model, 'not-retained') : row);
-      return finish(c.req.raw, json({ models, ...deployment }));
+      const results = await Promise.all(
+        Object.entries(products).map(async ([model, product]): Promise<{ row: CatalogModelEntry; observed: ModelPointer | Problem }> => {
+          let ptr: StoredModelPointer | undefined, retried = false;
+          for (;;) {
+            try {
+              ptr ??= await pointer(c.env.BUCKET, model, false, c.executionCtx, signal);
+              const entry = await admit(c.env.BUCKET, model, ptr.latestBuildId, c.executionCtx, ptr, signal);
+              const m = await manifest(c.env.BUCKET, model, ptr.latestBuildId, entry, c.executionCtx, product, signal);
+              const freshness = computeFreshness(m), outlookFrames = m.frames.length - (m.mapFrameCount ?? m.frames.length);
+              return { observed: ptr, row: {
+                ...catalogMetadata.get(model)!,
+                available: true,
+                latest: latestPath(model),
+                latestBuildId: m.buildId,
+                ...rollbackFields(ptr),
+                cycle: m.cycle,
+                expiresAt: m.expiresAt,
+                surfaces: m.surfaces.map(({ id, kind, layers, coverage }) => ({ id, kind, layers, coverage })),
+                ageSeconds: freshness.ageSeconds,
+                freshness,
+                ...(outlookFrames > 0 ? { outlookFrames } : {})
+              } };
+            } catch (caught) {
+              // Retry a transient storage read at most once per model and request; an unavailable model leaves the others listed uncached.
+              if (caught instanceof StorageUnavailableError) {
+                signal.throwIfAborted();
+                if (!retried && Date.now() < deadlineAt) { retried = true; continue; }
+                console.error('Storage read failed', caught.cause ?? caught.message);
+                return { observed: new Problem(503, 'storage-unavailable', 'Publication or archive unavailable'), row: unavailableCatalogModel(model, 'storage-unavailable') };
+              }
+              if (caught instanceof Problem && (CATALOG_MODEL_ERRORS as readonly string[]).includes(caught.code)) {
+                const code = caught.code as CatalogModelError;
+                if (code === 'publication-invalid' || code === 'publication-incomplete') console.warn('Catalog publication unavailable', { model, code });
+                return { observed: caught, row: unavailableCatalogModel(model, code) };
+              }
+              throw caught;
+            }
+          }
+        })
+      );
+      // The Worker version that built this representation, so a deployment check can tell an old isolate's catalog apart.
+      const deployment = c.env.AV_DEPLOYMENT_ID ? { deploymentId: c.env.AV_DEPLOYMENT_ID } : {};
+      const expiries = results.flatMap(({ row }) => row.expiresAt === undefined ? [] : [row.expiresAt]);
+      const expiresAt = expiries.length ? new Date(Math.min(...expiries.map(Date.parse))).toISOString() : undefined;
+      try {
+        return await discovery(c, () => ({ models: results.map(({ row }) => row), ...deployment }), results.map(({ observed }) => observed), expiries, expiresAt);
+      } catch (error) {
+        if (!(error instanceof Problem) || error.code !== 'not-retained') throw error;
+        const now = Date.now();
+        const models = results.map(({ row }) => row.expiresAt !== undefined && Date.parse(row.expiresAt) <= now
+          ? unavailableCatalogModel(row.model, 'not-retained') : row);
+        return finish(c.req.raw, json({ models, ...deployment }));
+      }
+    } finally {
+      clearTimeout(deadlineTimer);
+      reqScope.abort();
     }
   }
 );
