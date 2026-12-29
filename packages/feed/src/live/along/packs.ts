@@ -122,7 +122,9 @@ function readerOf(build: PinnedBuild, layout: Layout, packs: Answers): Cells['at
       const slot = layout.slots.get(id);
       const pack = slot && packs.get(keyOf(blockOf(cell), slot.day));
       const value = pack ? valueOf(pack) : null;
-      return value && frameIn(value, layout, { cell, native: index, frame: slot!.frame });
+      return value && value.buildId === build.manifest.buildId && value.frames[slot!.frame] === id
+        ? frameIn(value, layout, { cell, native: index, frame: slot!.frame })
+        : null;
     };
     const now = frameOf(moment.now.id);
     const next = moment.next.id === moment.now.id ? now : frameOf(moment.next.id);

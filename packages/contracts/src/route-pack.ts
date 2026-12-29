@@ -143,12 +143,15 @@ export function routePackLayout(manifest: PackManifest): PackLayout | null {
 
 /** Accept exactly the clipped block and ordered frame ids requested from this run. */
 export function routePackMatches(header: RoutePackHeader, manifest: PackManifest, block: readonly [number, number], day: number): boolean {
-  if (!Number.isInteger(day) || !block.every(i => Number.isInteger(i) && i >= 0)) return false;
+  if (!Number.isInteger(day) || day < 0 || !Array.isArray(block) || block.length !== 2
+    || !Number.isInteger(block[0]) || block[0] < 0 || !Number.isInteger(block[1]) || block[1] < 0) return false;
   const layout = routePackLayout(manifest), ids = layout?.days[day];
-  if (!layout || !ids || header.buildId !== manifest.buildId || header.block[0] !== block[0] || header.block[1] !== block[1]) return false;
+  if (!layout || !ids || !header || typeof header !== 'object' || (header.version !== 1 && header.version !== 2)
+    || !Array.isArray(header.block) || header.block.length !== 2 || !Array.isArray(header.frames)
+    || header.buildId !== manifest.buildId || header.block[0] !== block[0] || header.block[1] !== block[1]) return false;
   const [cols, rows] = routePackCells(layout.grid, block);
   return cols > 0 && rows > 0 && header.columns === cols && header.rows === rows
-    && header.frames.length === ids.length && header.frames.every((id, i) => id === ids[i]);
+    && header.frames.length === ids.length && ids.every((id, i) => header.frames[i] === id);
 }
 
 /**
@@ -215,6 +218,14 @@ function readPackLayout(bytes: Uint8Array) {
   const length = view.getUint32(4, true);
   if (8 + length > bytes.byteLength) throw new RangeError('Route pack header is cut short');
   const header = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + length))) as RoutePackHeader & { native?: Omit<NonNullable<RoutePack['native']>, 'values' | 'flags'> };
+  if (!header || typeof header !== 'object' || typeof header.buildId !== 'string'
+    || !Array.isArray(header.block) || header.block.length !== 2 || !header.block.every(i => Number.isSafeInteger(i) && i >= 0)
+    || !Array.isArray(header.frames) || !Array.isArray(header.layers) || !Array.isArray(header.scales)
+    || !Number.isSafeInteger(header.columns) || header.columns <= 0 || !Number.isSafeInteger(header.rows) || header.rows <= 0
+    || (header.native !== undefined && (!header.native || typeof header.native !== 'object'
+      || !Array.isArray(header.native.layers) || !Array.isArray(header.native.cells) || !Array.isArray(header.native.scales)))) {
+    throw new RangeError('Route pack does not match its header');
+  }
   const count = header.layers.length * header.frames.length * header.columns * header.rows, valuesAt = 8 + length + (length % 2);
   const nativeCount = header.native ? header.native.layers.length * header.frames.length * header.native.cells.length : 0;
   if ((header.version !== 1 && header.version !== 2) || (header.version === 1 && header.native) ||
