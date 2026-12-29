@@ -287,7 +287,9 @@ function parseCommandArgs(rawArgs: readonly string[]): { readonly kind: 'help'; 
   }
   const commandName = command as CommandName;
   const spec: CommandSpec = ARCHIVE_COMMANDS[commandName];
-  const allowed = new Set<OptionName>([...spec.required, ...(spec.optional ?? [])]);
+  const allowed = new Set<keyof typeof ARCHIVE_OPTIONS>(['help', ...spec.required, ...(spec.optional ?? [])]);
+  // Older scripts had to pass --archive even though compile-roster only reads --input.
+  if (commandName === 'compile-roster') allowed.add('archive');
   let parsed: ReturnType<typeof parseArgs<{ options: typeof ARCHIVE_OPTIONS; strict: true; allowPositionals: false; tokens: true }>>;
   try {
     parsed = parseArgs({
@@ -303,37 +305,27 @@ function parseCommandArgs(rawArgs: readonly string[]): { readonly kind: 'help'; 
     }
     throw error;
   }
-  const seen = new Set<OptionName>();
+  const seen = new Set<keyof typeof ARCHIVE_OPTIONS>();
   for (const token of parsed.tokens) {
     if (token.kind !== 'option') {
       throw new UsageError('Unexpected argument: --');
     }
-    if (token.name === 'help') continue;
-    const optionName = token.name as OptionName;
-    if (!allowed.has(optionName)) {
-      throw new UsageError(`${commandName} does not take --${optionName}`);
+    if (!allowed.has(token.name)) {
+      throw new UsageError(`${commandName} does not take --${token.name}`);
     }
-    if (seen.has(optionName)) {
-      throw new UsageError(`Duplicate flag: --${optionName}`);
+    if (seen.has(token.name)) {
+      throw new UsageError(`Duplicate flag: --${token.name}`);
     }
-    seen.add(optionName);
-    if (typeof token.value === 'string' && token.value.trim().length === 0) {
-      throw new UsageError(`Missing value for --${optionName}`);
+    seen.add(token.name);
+    if (token.value?.trim().length === 0) {
+      throw new UsageError(`Missing value for --${token.name}`);
     }
   }
-  if (parsed.values.help) {
+  const { help, ...values } = parsed.values;
+  if (help) {
     return { kind: 'help', usage: formatUsage(commandName) };
   }
-  const values: ParsedValues = {};
-  for (const option of seen) {
-    const raw = parsed.values[option];
-    if (typeof raw === 'string') values[option] = raw;
-  }
-  for (const option of spec.required) {
-    if (values[option] === undefined) {
-      throw new UsageError(`Missing --${option}`);
-    }
-  }
+  for (const option of spec.required) requiredOption(values, option);
   return { kind: 'command', command: commandName, values };
 }
 

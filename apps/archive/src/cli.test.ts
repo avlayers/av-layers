@@ -603,11 +603,6 @@ describe('archive CLI strict option parsing before I/O', () => {
       /benchmark-profiles does not take --archive/
     ],
     [
-      'wrong-command --archive on compile-roster',
-      ['compile-roster', '--archive', R2_ARCHIVE, '--input', MISSING_FILE],
-      /compile-roster does not take --archive/
-    ],
-    [
       'wrong-command --part on inspect',
       ['inspect', '--archive', R2_ARCHIVE, '--points', 'p.zst', '--part', 'c.zst'],
       /inspect does not take --part/
@@ -617,6 +612,7 @@ describe('archive CLI strict option parsing before I/O', () => {
       ['gust-study', '--input', MISSING_FILE, '--env', 'production'],
       /gust-study does not take --env/
     ],
+    ['duplicate help aliases', ['drain', '-h', '--help'], /Duplicate flag: --help/],
     [
       'unknown short flag',
       ['extract-profiles', '-x', 'range'],
@@ -811,10 +807,10 @@ describe('archive CLI strict option parsing before I/O', () => {
     expect(publicOnly.acceptedInputs).toHaveLength(1);
     expect(publicOnly.rejectedByNetwork).toBe(1);
 
-    await main(['compile-roster', '--input', stationsPath, '--public-domain-only=false']);
-    const explicitFalse = JSON.parse(logs.at(-1)!) as { coords: unknown[] };
-    expect(explicitFalse.coords).toHaveLength(2);
+    await main(['compile-roster', '--archive', R2_ARCHIVE, '--input', stationsPath, '--public-domain-only=false']);
+    expect(JSON.parse(logs.at(-1)!)).toEqual(rightsCleared);
     expect(spies.createR2ArchiveStore).not.toHaveBeenCalled();
+    expect(spies.createR2ReadOnlyStore).not.toHaveBeenCalled();
   });
 
   it('runs the scheduled forecast-archive run-cycle invocation against local fixtures without contacting R2', async () => {
