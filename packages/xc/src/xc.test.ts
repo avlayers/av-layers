@@ -4881,4 +4881,129 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(highNbRes.routes.length).toBeGreaterThan(0);
     expect(['h3', 'h4', 'h5']).toContain(highNbRes.routes[0]!.startFrame);
   });
+
+  it('pairs ridge lift, cumulus-filtered same-column LCL clearance, and ridge aloft-wind checks on xcStride > 1 without changing xcStride === 1 (#1802)', async () => {
+    // 1. xcStride = 4 (1.5 km native -> 6 km XC cell) synthetic alpine block modeled on WRF Treble Cone:
+    //    valley center (510 m terrain, 1897 m lift, 2052 m LCL) + west ridge pixel (1814 m terrain, 2538 m lift, 2257 m cumulus LCL).
+    const grid: RegularLatLonGrid = {
+      kind: 'regular-latlon', width: 16, height: 16, earthRadiusM: 6_371_229,
+      lon0: 168.8, lat0: -44.5, dx: 0.015, dy: -0.015, wrapLongitude: false
+    };
+    const fineGrid: RegularLatLonGrid = { ...grid, width: 32, height: 32, dx: 0.0075, dy: -0.0075 };
+    const localFrames: XcFrameMeta[] = [{ id: 'f035', validMs: Date.UTC(2026, 11, 29, 23), validTime: '2026-12-29T23:00:00.000Z' }];
+    const buildAlpine = async (opts: {
+      ridgeLclM: number;
+      dryBluePeak?: boolean;
+      shallowRidgeWind?: boolean;
+      majorityNoLift?: boolean;
+      nativeStride1?: boolean;
+    }) => {
+      const g: RegularLatLonGrid = opts.nativeStride1
+        ? { ...grid, width: 8, height: 8, dx: 0.06, dy: -0.06 } : grid;
+      const fg: RegularLatLonGrid = opts.nativeStride1
+        ? { ...g, width: 32, height: 32, dx: 0.015, dy: -0.015 } : fineGrid;
+      const provider: MapDataChunkProvider = {
+        async readFrame(frame) {
+          const layers = ['overview-terrain-m', 'thermal-velocity', 'surface-lcl-msl', 'star-rating', 'precip-rate', 'wind-gust-10m', 'cape-jkg'] as const;
+          return {
+            version: 6, frame, levels: 1, tileSize: 16, fineTileSize: 64, wind: [], fine: [],
+            lift: [{ stride: 2, shards: [] }],
+            overview: [{ stride: 2, shards: [] }],
+            fields: layers.map(layer => {
+              const enc = layer === 'overview-terrain-m' ? OVERVIEW_TERRAIN_ENCODING : FIELD_ENCODINGS[layer]!;
+              return { layer, scale: enc.scale, offset: enc.offset, levels: [{ stride: 1 }], shards: [] };
+            })
+          };
+        },
+        async readSpans(frame, kind, _shards, size, spans) {
+          const out = new Map<number, Uint8Array>();
+          const wTiles = Math.ceil(Math.ceil(g.width / 2) / 32) * Math.ceil(Math.ceil(g.height / 2) / 32);
+          for (const { start, count } of spans) for (let id = start; id < start + count; id++) {
+            if (kind === 'lift-2') {
+              const raw = new Uint8Array(size), dv = new DataView(raw.buffer);
+              const nLift = size / 6, liftSide = Math.round(Math.sqrt(nLift));
+              for (let i = 0; i < nLift; i++) {
+                const x = i % liftSide, y = Math.floor(i / liftSide);
+                const subX = x % 4, subY = y % 4;
+                const isRidge = opts.nativeStride1 ? (x % 2 === 1 && y % 2 === 1) : (subX === 0 && subY === 0);
+                let msl = 1897, agl = 1897 - 510, st = STATUS_VALID;
+                if (opts.majorityNoLift) {
+                  const isCenter = subX === 1 && subY === 1;
+                  if (isCenter) { msl = 1900; agl = 1390; st = STATUS_VALID; }
+                  else { msl = 1200; agl = 0; st = STATUS_NO_LIFT; }
+                } else if (isRidge) {
+                  msl = opts.shallowRidgeWind ? 1814 + 397 : 2538;
+                  agl = opts.shallowRidgeWind ? 397 : 2538 - 1814;
+                }
+                dv.setUint16(i * 6, encodeLift(msl), true);
+                dv.setUint16(i * 6 + 2, encodeLift(agl), true);
+                dv.setUint8(i * 6 + 4, st);
+              }
+              out.set(id, toBytePlanes(raw, 6));
+            } else if (kind === 'overview-2') {
+              const mode = Math.floor(id / wTiles);
+              const isTop = mode === WIND_LIFT_MODE;
+              const u = opts.shallowRidgeWind && isTop ? 19.5 : 2.0; // 70.2 km/h lift-top vs calm 7.2 km/h 500 m AGL
+              out.set(id, encodeOverviewMode(new Float32Array(1024).fill(u), new Float32Array(1024), new Uint8Array(1024)));
+            } else {
+              const fd = frame.fields!.find(f => kind === 'field-' + f.layer)!;
+              const raw = new Uint8Array(size), dv = new DataView(raw.buffer);
+              const nFld = size / 3, fldSide = Math.round(Math.sqrt(nFld));
+              for (let i = 0; i < nFld; i++) {
+                const x = i % fldSide, y = Math.floor(i / fldSide), subX = x % 4, subY = y % 4;
+                const isRidge = subX === 0 && subY === 0;
+                const isDryPeak = Boolean(opts.dryBluePeak) && subX === 3 && subY === 3;
+                let v = 0, fl = STATUS_VALID;
+                if (fd.layer === 'overview-terrain-m') v = isDryPeak ? 1950 : isRidge ? 1814 : 510;
+                else if (fd.layer === 'thermal-velocity') v = 2.6;
+                else if (fd.layer === 'surface-lcl-msl') {
+                  if (isDryPeak) { v = 3100; fl = STATUS_VALID | CLOUD_LAND; } // CLOUD_BLUE (tier 0)
+                  else { v = isRidge ? opts.ridgeLclM : 2052; fl = STATUS_VALID | CLOUD_LAND | CLOUD_HILLS | (CLOUD_CUMULUS << CLOUD_TIER_SHIFT); }
+                } else if (fd.layer === 'star-rating') v = 4;
+                else if (fd.layer === 'wind-gust-10m') v = 8;
+                else if (fd.layer === 'cape-jkg') v = 200;
+                dv.setUint16(i * 3, Math.max(0, Math.min(65535, Math.round(v * fd.scale) + fd.offset)), true);
+                dv.setUint8(i * 3 + 2, fl);
+              }
+              out.set(id, toBytePlanes(raw, 3));
+            }
+          }
+          return out;
+        }
+      };
+      return buildMapDataXcLattice({ model: 'wrf-nz-alps-1p5km', buildId: 'alpine-1802', localSolarDate: '2026-12-30', nativeGrid: g, fineGrid: fg, frames: localFrames, provider });
+    };
+
+    // (a) Ridge-coupled lift recovers positive climb and same-column minClr (443 m >= 350 m) clears false lowCloudHaz.
+    const clearLat = await buildAlpine({ ridgeLclM: 2257 });
+    const c1 = 1 * clearLat.columns + 1;
+    expect(clearLat.climbMps[c1]!).toBeGreaterThan(0.5);
+    expect(clearLat.hazard[c1]).toBe(0);
+
+    // Lowering ridge cumulus LCL to 2000 m (186 m < 350 m) trips hard non-relaxable lowCloudHaz.
+    const lowLat = await buildAlpine({ ridgeLclM: 2000 });
+    expect(lowLat.hazard[c1]).toBe(1);
+    expect(lowLat.windOnlyHazard![c1]).toBe(0);
+
+    // (b) Dry CLOUD_BLUE peak (1950 m, 3100 m LCL) does NOT override cumulus LCL (2000 m) or hide low-cloud hazard.
+    const dryPeakLat = await buildAlpine({ ridgeLclM: 2000, dryBluePeak: true });
+    expect(dryPeakLat.hazard[c1]).toBe(1);
+    expect(dryPeakLat.windOnlyHazard![c1]).toBe(0);
+    expect(dryPeakLat.ceilingM[c1]!).toBeLessThanOrEqual(2000);
+
+    // (c) Ridge-relative bestA = 397 m (< 650 m) with mslVal - sGnd = 1701 m >= 650 m STILL reads WIND_LIFT_MODE (70.2 km/h) and blocks.
+    const windyLat = await buildAlpine({ ridgeLclM: 2400, shallowRidgeWind: true });
+    expect(windyLat.hazard[c1]).toBe(1);
+    expect(windyLat.windLayerQ![c1]! * 0.25 * 3.6).toBeGreaterThanOrEqual(70);
+
+    // (d) 1 STATUS_VALID center + 15 STATUS_NO_LIFT neighbors -> STATUS_NO_LIFT (climbMps = 0, ceilingM = NaN).
+    const noLiftLat = await buildAlpine({ ridgeLclM: 2400, majorityNoLift: true });
+    expect(noLiftLat.climbMps[c1]).toBe(0);
+    expect(Number.isNaN(noLiftLat.ceilingM[c1])).toBe(true);
+
+    // (e) xcStride === 1 preserves exact center-pixel lift() (never promoted to off-center ridge pixel 2538 m).
+    const stride1Lat = await buildAlpine({ ridgeLclM: 2400, nativeStride1: true });
+    const s1c = 1 * stride1Lat.columns + 1;
+    expect(stride1Lat.ceilingM[s1c]!).toBeLessThanOrEqual(1900);
+  });
 });

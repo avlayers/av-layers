@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
+import { routeWeatherKey, routeWeatherPrefix } from '@av/contracts/route-weather';
 import { seriesPrefix, windSeriesSchema } from '@av/contracts/wind-series';
 import { MemoryStorage } from '~tests/memory-storage.js';
 import { isTopLevelIndexedCopyIndex, retainedIndexedCopies } from './indexed-copy-retention.js';
@@ -423,7 +424,7 @@ it('ignores nested index.json files, leaves payloads intact on index delete fail
   store.set(`${seriesPrefix('gfs', Z)}/fine/0/0-0.bin`, Uint8Array.of(3));
   // Unrelated prefixes must never be touched.
   const otherModel = `${seriesPrefix('icon-eu', Z)}/index.json`;
-  const otherCopy = `route-weather/v1/gfs/${Z}/index.bin`;
+  const otherCopy = routeWeatherKey(routeWeatherPrefix('gfs', Z));
   store.set(otherModel, Uint8Array.of(4));
   store.set(otherCopy, Uint8Array.of(5));
 

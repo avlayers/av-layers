@@ -218,13 +218,18 @@ pointer no longer retains. Until the file lands, the route answers 404
 missed; delete `xc/v1/{model}/` after retiring a model.
 
 For every configured model the [same job](../scripts/xc-file.ts) writes
-`route-weather/v1/{model}/{buildId}/` from its verified map reads.
+`route-weather/v2/{model}/{buildId}/` from its verified map reads (and drains
+transitional `route-weather/v1/` copies during retention).
 [Inputs](../packages/contracts/src/route-weather.ts) follow the XC grid.
 At native spacing each cell stores the original scalar codes. Finer grids
-also need the interior and coverage-edge hazard inputs for each XC cell.
-The writer reads the additional three field levels once per frame. The
+also need the interior and coverage-edge hazard inputs plus same-column LCL
+clearance (`minClr`) for each XC cell.
+The writer reads the additional two field levels once per frame. The
 route search chooses the resolution for each requested window and still
-evaluates daylight, crests, nearby hazards and airspace. A job reporting
+evaluates daylight, crests, nearby hazards and airspace. After deploying a
+prefix bump, trigger `forecast-series.yml` for active models to backfill
+`route-weather/v2/` immediately (existing `xc/v1` tiles refresh on the next
+scheduled cycle). A job reporting
 `unsupported layout` or `unsupported inputs` did not publish a copy. Check
 the grid, horizon, fields, terrain and strides against the contract.
 

@@ -2,7 +2,8 @@ import { expect, it } from 'vitest';
 import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
 import { mapFrameCount, PRODUCTS } from './products.js';
 import {
-  encodeRouteWeatherIndex, parseRouteWeatherIndex, routeWeatherLayout, ROUTE_INDEX_LIMIT
+  encodeRouteWeatherIndex, legacyRouteWeatherPrefix, parseRouteWeatherIndex, routeWeatherLayout,
+  routeWeatherPrefix, ROUTE_INDEX_LIMIT
 } from './route-weather.ts';
 
 it.each(PRODUCTS)('fits every rendered hour of $modelId in bounded route records and one index', product => {
@@ -54,6 +55,13 @@ it('addresses every GFS record across part boundaries and binds the window to th
   expect(() => parseRouteWeatherIndex(bytes, { ...m, mapData: { ...map, sha256: 'b'.repeat(64) } }, map)).toThrow('Route weather identity mismatch');
   expect(() => parseRouteWeatherIndex(bytes, { ...m, mapData: { ...map, bytes: map.bytes + 1 } }, map)).toThrow('Route weather identity mismatch');
   expect(parseRouteWeatherIndex(bytes, { ...m, mapData: undefined }, map)(0, 0)).toEqual({ part: 0, stored: shards[0], offset: 0, ...records[0] });
+  expect(routeWeatherPrefix('gfs', 'b1')).toBe('route-weather/v2/gfs/b1');
+  expect(legacyRouteWeatherPrefix('gfs', 'b1')).toBe('route-weather/v1/gfs/b1');
+  const v1Header = new Uint8Array(bytes);
+  const idx = new TextDecoder().decode(v1Header).indexOf('route-weather/v2');
+  expect(idx).toBeGreaterThanOrEqual(0);
+  v1Header[idx + 'route-weather/v'.length] = '1'.charCodeAt(0);
+  expect(() => parseRouteWeatherIndex(v1Header, m, map)).toThrow('Wrong route weather index');
   expect(() => parseRouteWeatherIndex(bytes.subarray(0, -1), m, map)).toThrow();
   bytes.fill(0, bytes.length - 36);
   expect(() => parseRouteWeatherIndex(bytes, m, map)).toThrow();

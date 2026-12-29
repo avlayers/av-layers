@@ -58,7 +58,7 @@ function writeNativeScalar(view: DataView, cell: number, field: number, code: nu
 
 function writeExtreme(view: DataView, at: number, layer: RouteField, sample: FootprintSample, value = sample.max) {
   const { scale, offset } = FIELD_ENCODINGS[layer]!;
-  if (value !== null) view.setUint16(at, Math.round(value * scale) + offset, true);
+  if (value !== null) view.setUint16(at, Math.max(0, Math.min(65535, Math.round(value * scale) + offset)), true);
   view.setUint8(at + 2, sample.st | (value === null ? MISSING : 0));
 }
 
@@ -73,11 +73,15 @@ function writePooledScalars(view: DataView, cell: number, thermal: FootprintSamp
 
 function writeHazards(view: DataView, cell: number, native: boolean, lcl: FootprintSample, star: FootprintSample, gust: FootprintSample) {
   const at = cell * ROUTE_POOLED_BYTES + (native ? NATIVE : INTERIOR);
-  view.setFloat64(at, lcl.val ?? NaN, true);
-  writeExtreme(view, at + 8, 'surface-lcl-msl', lcl, lcl.min);
-  view.setUint8(at + 11, lcl.cFl);
-  view.setUint8(at + 12, lcl.orFl);
-  view.setUint8(at + 13, lcl.tier);
+  if (native) {
+    view.setFloat64(at, lcl.val ?? NaN, true);
+    writeExtreme(view, at + 8, 'surface-lcl-msl', lcl, lcl.min);
+    view.setUint8(at + 11, lcl.cFl);
+    view.setUint8(at + 12, lcl.orFl);
+    view.setUint8(at + 13, lcl.tier);
+  } else {
+    view.setFloat32(at, lcl.minClr ?? NaN, true);
+  }
   view.setUint8(at + 14, star.st | star.haz15 << STAR_HAZARD_SHIFT | (star.orFl & STAR_HAZARD_MISSING) | (star.noLift ? 128 : 0));
   writeExtreme(view, at + 15, 'wind-gust-10m', gust);
 }

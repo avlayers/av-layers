@@ -1,6 +1,6 @@
 import { RETENTION_DAYS, type ModelId } from '@av/contracts';
 import { historyPrefix, historyRuns } from '@av/contracts/history';
-import { routeWeatherKey, routeWeatherPrefix } from '@av/contracts/route-weather';
+import { legacyRouteWeatherPrefix, routeWeatherKey, routeWeatherPrefix } from '@av/contracts/route-weather';
 import { seriesPrefix } from '@av/contracts/wind-series';
 import { isTopLevelIndexedCopyIndex, retainedIndexedCopies } from './indexed-copy-retention.js';
 import { cleanupEligible, readPointer, safeId } from './publication.js';
@@ -38,7 +38,7 @@ export interface StorageReport {
   history: Bytes & { runs: number; unknownSizes: number };
   /** `xc/v1/{model}/`: a 4-polar precomputed XC file a run; the xc job removes those of builds the pointer no longer retains. */
   xc: Bytes & { unknownSizes: number };
-  /** `route-weather/v1/{model}/`: totals, kept copies, projected removals for a stable pointer (`projectionLatestBuildId`), and unreferenced copies without a pointer. `indexed` checks top-level `index.bin` presence and cannot prove integrity. */
+  /** `route-weather/v2/{model}/` (plus transitional `v1` drain): totals, kept copies, projected removals for a stable pointer (`projectionLatestBuildId`), and unreferenced copies without a pointer. `indexed` checks top-level `index.bin` presence and cannot prove integrity. */
   routeWeather: IndexedCopyReport;
 }
 
@@ -54,38 +54,40 @@ function part(key: string, rest: readonly string[]): string {
 
 async function classifyIndexedCopies(
   store: ObjectStorage,
-  root: string,
+  roots: readonly string[],
   indexFile: string,
   hasPointer: boolean,
   keptIds: ReadonlySet<string>,
   signal?: AbortSignal
 ): Promise<IndexedCopyReport> {
   const total = empty();
-  const copies = new Map<string, Bytes & { indexed: boolean }>();
-  let unknownSizes = 0;
-  for (const object of await store.list(root, signal)) {
-    if (!object.key.startsWith(root)) continue;
-    const id = object.key.slice(root.length).split('/')[0]!;
-    const copy = copies.get(id) ?? { ...empty(), indexed: false };
-    if (object.size === undefined) unknownSizes++;
-    add(total, object.size);
-    add(copy, object.size);
-    copy.indexed ||= isTopLevelIndexedCopyIndex(root, object.key, indexFile);
-    copies.set(id, copy);
-  }
   const kept: IndexedCopyEntry[] = [];
   const removable: IndexedCopyBucket = { ...empty(), builds: 0, unindexed: 0 };
   const unreferenced: IndexedCopyBucket = { ...empty(), builds: 0, unindexed: 0 };
-  for (const [buildId, copy] of copies) {
-    if (keptIds.has(buildId)) {
-      kept.push({ buildId, ...copy });
-      continue;
+  let unknownSizes = 0;
+  for (const root of roots) {
+    const copies = new Map<string, Bytes & { indexed: boolean }>();
+    for (const object of await store.list(root, signal)) {
+      if (!object.key.startsWith(root)) continue;
+      const id = object.key.slice(root.length).split('/')[0]!;
+      const copy = copies.get(id) ?? { ...empty(), indexed: false };
+      if (object.size === undefined) unknownSizes++;
+      add(total, object.size);
+      add(copy, object.size);
+      copy.indexed ||= isTopLevelIndexedCopyIndex(root, object.key, indexFile);
+      copies.set(id, copy);
     }
-    const bucket = hasPointer ? removable : unreferenced;
-    bucket.builds++;
-    bucket.objects += copy.objects;
-    bucket.bytes += copy.bytes;
-    if (!copy.indexed) bucket.unindexed++;
+    for (const [buildId, copy] of copies) {
+      if (keptIds.has(buildId)) {
+        kept.push({ buildId, ...copy });
+        continue;
+      }
+      const bucket = hasPointer ? removable : unreferenced;
+      bucket.builds++;
+      bucket.objects += copy.objects;
+      bucket.bytes += copy.bytes;
+      if (!copy.indexed) bucket.unindexed++;
+    }
   }
   return {
     ...total,
@@ -131,8 +133,11 @@ export async function storageReport(store: ObjectStorage, model: ModelId, now = 
   // Read again: a build published during the builds listing drives the stable-pointer copy cleanup projection.
   const current = (await readPointer(store, model, signal)).pointer;
   const kept = current ? retainedIndexedCopies(current, current.latestBuildId) : new Set<string>();
-  const series = await classifyIndexedCopies(store, seriesPrefix(model, ''), 'index.json', Boolean(current), kept, signal);
-  const routeWeather = await classifyIndexedCopies(store, routeWeatherPrefix(model, ''), routeWeatherKey('').slice(1), Boolean(current), kept, signal);
+  const series = await classifyIndexedCopies(store, [seriesPrefix(model, '')], 'index.json', Boolean(current), kept, signal);
+  // Transitional v2 + v1 classification while route-weather/v1 drains; remove legacyRouteWeatherPrefix after 2027-01-05.
+  const routeWeather = await classifyIndexedCopies(
+    store, [routeWeatherPrefix(model, ''), legacyRouteWeatherPrefix(model, '')], routeWeatherKey('').slice(1), Boolean(current), kept, signal
+  );
   const total = async (prefix: string) => {
     const tally = { ...empty(), unknownSizes: 0 };
     for (const { size } of await store.list(prefix, signal)) { add(tally, size); if (size === undefined) tally.unknownSizes++; }
