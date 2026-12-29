@@ -119,9 +119,9 @@ export function browserBundleBudget(limits: BundleLimits): Plugin {
       }
       if (limits.firstForecastModules && first.size === entry.size) this.error('No first-forecast chunk matched; the entry must load the app dynamically');
       const worker = limits.worker && Object.values(bundle).find(output => output.type === 'asset' && limits.worker!.file.test(`/${output.fileName}`));
-      if (limits.worker && !worker) this.error('Browser worker missing');
-      if (!measureBytes) return;
       const workerBytes = worker?.type === 'asset' ? gzipSync(worker.source).byteLength : 0;
+      if (limits.worker && (!workerBytes || (measureBytes && workerBytes > limits.worker.limit))) this.error(`Browser worker budget exceeded or worker missing: ${workerBytes}/${limits.worker.limit} B gzip`);
+      if (!measureBytes) return;
       const cssBytes = (files: Set<string>) => [...files].reduce((sum, file) => {
         const asset = bundle[file];
         return sum + (asset?.type === 'asset' ? gzipSync(asset.source).byteLength : 0);
@@ -144,7 +144,6 @@ export function browserBundleBudget(limits: BundleLimits): Plugin {
         if (!bytes || bytes > f.limit) this.error(`${f.label} missing or over budget: ${bytes}/${f.limit} B gzip`);
         if (f.css && (!fCss || fCss > f.css)) this.error(`${f.label} CSS missing or over budget: ${fCss}/${f.css} B gzip`);
       }
-      if (limits.worker && (!workerBytes || workerBytes > limits.worker.limit)) this.error(`Browser worker budget exceeded or worker missing: ${workerBytes}/${limits.worker.limit} B gzip`);
       if (limits.css && (sizes.entry > limits.css.entry || sizes.firstForecast > limits.css.firstForecast || sizes.lazy > limits.css.lazy)) {
         this.error(`Browser CSS budget exceeded: entry ${sizes.entry}/${limits.css.entry}, first-forecast ${sizes.firstForecast}/${limits.css.firstForecast}, lazy ${sizes.lazy}/${limits.css.lazy} B gzip`);
       }
