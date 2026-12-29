@@ -138,11 +138,36 @@ async function checkPickup(browser: Browser, url: string): Promise<void> {
   await page.close();
 }
 
-const TRIES = 20;
-const stateOf = ({ S }: Demo): string => JSON.stringify(S);
-/** A draw can request another one. After a few of them the screen is complete. */
-async function settle(): Promise<void> {
-  for (let i = 0; i < 6; i++) await new Promise(done => requestAnimationFrame(() => setTimeout(done, 10)));
+/** The shell sets data-shell after every draw. Wait through any follow-up layout and lazy command. */
+async function draw(app: Demo, action: string | Start): Promise<string | null> {
+  const root = document.querySelector('[data-shell="ready"]')!;
+  const before = typeof action === 'string' ? JSON.stringify(app.S) : null;
+  let draws = 0;
+  const observer = new MutationObserver(() => draws++);
+  observer.observe(root, { attributeFilter: ['data-shell'] });
+  try {
+    if (typeof action !== 'string') {
+      app.reset(action);
+      app.render();
+    } else if (action.startsWith('?')) app.follow(action);
+    else app.act(action);
+    for (const end = performance.now() + 10_000; performance.now() < end;) {
+      const previous = draws;
+      await new Promise(requestAnimationFrame);
+      if (
+        !draws ||
+        draws !== previous ||
+        root.querySelector('.app > .loading, .page > .loading, .picture-wait > .loading')
+      )
+        continue;
+      if (before !== null && JSON.stringify(app.S) === before) continue;
+      const message = app.S.message;
+      return message && !message.done ? message.words : null;
+    }
+    return `${typeof action === 'string' ? action : 'reset'} did not draw or settle`;
+  } finally {
+    observer.disconnect();
+  }
 }
 async function checkOn(size: (typeof SIZES)[number], browser: Browser, url: string): Promise<string[]> {
   const isPhone = size.width < 1000;
@@ -158,31 +183,16 @@ async function checkOn(size: (typeof SIZES)[number], browser: Browser, url: stri
   await page.waitForSelector('[data-shell="ready"] :is(.timebar, .weekline)');
   const demo = await page.evaluateHandle(() => (globalThis as unknown as { windmark: Demo }).windmark);
   const routes = await demo.evaluate(app => app.S.routes);
-  const start = async (showsNames: boolean): Promise<void> => {
-    await demo.evaluate(
-      (app, change) => {
-        app.reset(change);
-        app.render();
-      },
-      { still: true, routes, showsNames }
-    );
-    await page.evaluate(settle);
+  const run = async (action: string | Start): Promise<void> => {
+    const problem = await demo.evaluate(draw, action);
+    if (problem) throw new Error(`${size.width}×${size.height} ${screen}: ${problem}`);
   };
-  await start(true);
+  await run({ still: true, routes, showsNames: true });
   for (const problem of await page.evaluate(coveredNames)) add(problem);
   for (const [name, acts] of Object.entries(SCREENS)) {
     screen = name;
-    await start(false);
-    for (const act of acts) {
-      const before = await demo.evaluate(stateOf);
-      await demo.evaluate((app, text) => (text.startsWith('?') ? app.follow(text) : app.act(text)), act);
-      /* the first time its code loads */
-      for (let i = 0; i < TRIES && (await demo.evaluate(stateOf)) === before; i++) await page.evaluate(settle);
-      await page.evaluate(settle);
-      if ((await demo.evaluate(stateOf)) === before) add(`${act} does nothing`);
-      const message = await demo.evaluate(app => app.S.message);
-      if (message && !message.done) add(message.words);
-    }
+    await run({ still: true, routes, showsNames: false });
+    for (const act of acts) await run(act);
     for (const check of [cutOff, covered, stuck, resized])
       for (const problem of await page.evaluate(check)) add(problem);
     if (!isPhone) for (const problem of await clickOnSliders(page)) add(problem);

@@ -120,8 +120,9 @@ pnpm verify
   `--url`.
 - `pnpm live:marks`: compares launches on the map of v2 with their pages, with
   the forecast of the API in `AV_API_BASE`. Fails if verdict or wind differ.
-  [web-live.yml](../.github/workflows/web-live.yml) runs both and `speed:web`
-  for pull requests.
+  [web-live.yml](../.github/workflows/web-live.yml) runs both on Stubai for
+  routine PRs. Changes to the web apps, API, shared packages, dependencies or
+  live checks run every region and `speed:web`, as do nightly and manual runs.
 - `pnpm smoke:screens`: opens every screen of v2 with the sample week on four
   screen sizes. It fails on an error or a button that is out of reach.
 - `pnpm smoke:resume`: on the fixture at phone size, an hour whose reads fail

@@ -4,6 +4,8 @@ name: Web, live
 on:
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: '17 4 * * *'
 permissions:
   contents: read
 concurrency:
@@ -16,13 +18,26 @@ env:
   VITE_SATELLITE_TILES: https://tiles.windmark.app/v1/satellite/{mode}/{z}/{x}/{y}
 jobs:
   live:
+    if: github.event_name != 'schedule' || github.repository == 'avlayers/av-layers'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 2
           persist-credentials: false
+      # Compare the PR merge commit with its first parent. A missing parent keeps the full run.
+      - name: Select production checks
+        if: github.event_name == 'pull_request'
+        id: scope
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- apps/{web,preview,api} packages \
+            scripts/{web-live,live-marks,web-speed,built-site,fronts,airspace-release}.ts \
+            package.json pnpm-lock.yaml pnpm-workspace.yaml .github/workflows/web-live.yml \
+            ':(exclude,glob)**/*.test.ts' ':(exclude,glob)**/*.test.tsx'; then
+            echo 'probe=true' >> "$GITHUB_OUTPUT"
+          fi
       - uses: ./.github/actions/setup
       - name: Ensure browser
         run: command -v google-chrome >/dev/null || pnpm exec playwright install --with-deps chromium
@@ -32,8 +47,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node --import tsx scripts/airspace-release.ts fetch --repo "$GITHUB_REPOSITORY" --dest apps/preview/public/airspace
       - run: pnpm build:site
-      - run: pnpm live:web
-      - run: pnpm live:marks
+      - run: pnpm live:web ${{ steps.scope.outputs.probe == 'true' && '--place Stubai' || '' }}
+      - run: pnpm live:marks ${{ steps.scope.outputs.probe == 'true' && '--place Stubai' || '' }}
         if: ${{ !cancelled() }}
       - run: pnpm speed:web --requests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.scope.outputs.probe != 'true' }}

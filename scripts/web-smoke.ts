@@ -2,7 +2,7 @@
  * `pnpm smoke:web`: v1 and v2 in one built site, as deployed, with the real API and the Alpine test forecast. First with v1 in front, then with
  * v2 in front, then back again.
  */
-import { cp, readFile, rm } from 'node:fs/promises';
+import { cp, readFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BrowserContext, BrowserContextOptions, ConsoleMessage, Page } from 'playwright';
@@ -38,17 +38,17 @@ const stack = await startFixtureStack(data, undefined, true);
 const { apiUrl, baseUrl } = stack;
 const site = stack.outDir!;
 const web = join(data.root, 'web-dist');
-/** v1 as built. */
-const plain = join(data.root, 'v1-dist');
+const trees = { v1: join(data.root, 'v1-front'), v2: join(data.root, 'v2-front') };
+type Front = keyof typeof trees;
+let serving: Front | undefined;
 function buildWeb(): Promise<void> {
   const args = ['--outDir', web, '--emptyOutDir', '--logLevel', 'warn'];
   const env = { ...process.env, AV_API_BASE: apiUrl, VITE_BUILD_REVISION: 'smoke', VITE_AIRSPACE: AIRSPACE_RELEASE };
   return build(() => viteBuild(args, env));
 }
-/** Joins the two builds again, as a deploy does. */
-async function deploy(front: 'v1' | 'v2'): Promise<void> {
-  await rm(site, { recursive: true, force: true });
-  await cp(plain, site, { recursive: true });
+/** Build each deployment's own manifest, assets and worker once, against the same local API. */
+async function prepare(front: Front): Promise<void> {
+  const site = trees[front];
   const isJoined = await joinFronts({
     front,
     site,
@@ -61,6 +61,13 @@ async function deploy(front: 'v1' | 'v2'): Promise<void> {
     }
   });
   if (!isJoined) throw new Error('The site has no v2');
+}
+
+/** Keep the same origin and clients across the six deploys, including rollbacks. */
+async function deploy(front: Front): Promise<void> {
+  if (serving) await rename(site, trees[serving]);
+  await rename(trees[front], site);
+  serving = front;
 }
 
 /* ---- devices ---- */
@@ -289,7 +296,10 @@ async function checkWayBack(name: string, renew: (page: Page) => Promise<unknown
 const browser = await openBrowser();
 try {
   await buildWeb();
-  await cp(site, plain, { recursive: true });
+  await cp(site, trees.v2, { recursive: true });
+  await rename(site, trees.v1);
+  await prepare('v1');
+  await prepare('v2');
   await deploy('v1');
   await checkWideRoute();
   await checkV2Offline();
@@ -301,6 +311,5 @@ try {
 } finally {
   await browser.close();
   await stack.close();
-  await rm(web, { recursive: true, force: true });
   await data.dispose();
 }
