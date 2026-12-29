@@ -97,8 +97,9 @@ export function json(value: unknown, expiresAt?: string, etag?: string): Respons
   return response(encodeJson(value), JSON_TYPE, expiresAt, etag);
 }
 /** `json` with the SHA-256 of its body as ETag. */
-export async function taggedJson(value: unknown, expiresAt?: string): Promise<Response> {
+export async function taggedJson(value: unknown, expiresAt?: string, maxBytes?: number): Promise<Response> {
   const body = encodeJson(value);
+  if (maxBytes !== undefined && body.byteLength > maxBytes) throw new ResourceLimitError('Response exceeds byte budget');
   return response(body, JSON_TYPE, expiresAt, await sha256Hex(body));
 }
 
