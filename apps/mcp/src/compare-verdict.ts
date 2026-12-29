@@ -13,6 +13,7 @@ export interface CompareHour {
   readonly hazards: readonly string[];
   readonly windHazards: readonly string[];
   readonly stars: number | null;
+  readonly visibilityM: number | null;
   /** Window-compensated gust, km/h; the raw gust and the run's own gust hazard limit, which the app tests it against. */
   readonly gustKmh: number | null;
   readonly gustRawKmh: number | null;

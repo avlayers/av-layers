@@ -6,7 +6,7 @@ import { PALETTES, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED,
   SUPPORT_CLOUD_CAPPED, SUPPORT_PARCEL_CROSSING, paletteSchema, type LayerId } from '@av/contracts';
 import { fixtureBuild, fixtureManifestV5 } from '~tests/forecast-fixture';
 import { starHour } from '~tests/hour-fixture';
-import { activePalettes, buildDiagnosticRows, pointCardValues, deriveTerrainM, formatAltitude, formatClimbRate, formatNumber, formatSupportFlags, layerMaxZoom, outsideCoverageLabel, pointFrameView, pointSeriesSelection, sampleFrameWindAtMsl, seriesTable, setNumberLanguage } from './client-view';
+import { activePalettes, buildDiagnosticRows, compensatedGustKmh, pointCardValues, deriveTerrainM, formatAltitude, formatClimbRate, formatNumber, formatSupportFlags, layerMaxZoom, outsideCoverageLabel, pointFrameView, pointSeriesSelection, sampleFrameWindAtMsl, seriesTable, setNumberLanguage, surfaceVisibilityM } from './client-view';
 
 
 it('formats independent physical support and cloud regime flags', () => {
@@ -245,6 +245,20 @@ it('keeps point dry top and paired no-lift status separate from the pilot ceilin
   // Cloud base at the ground leaves no depth to climb in, as the stars read it (`cloud-too-low`).
   expect(pointCardValues({ ...build.manifest.frames[0]!, layers: { ...layers, 'surface-lcl-msl': cell(1000) } })).toMatchObject({ liftAglM: 0, cloudBase: true, climbMps: null, noLift: false });
   expect(pointCardValues({ ...build.manifest.frames[0]!, layers: { ...layers, 'surface-lcl-msl': cell(1100) } }).climbMps).toBeGreaterThan(0);
+});
+
+it('accepts native surface visibility including zero, rejects interpolated or missing readings', () => {
+  const cell = { status: 'valid' as const, value: 0, interpolated: false, support: 0, surfaceId: 'native' };
+  expect(surfaceVisibilityM(cell)).toBe(0);
+  expect(surfaceVisibilityM({ ...cell, interpolated: true })).toBeNull();
+  expect(surfaceVisibilityM({ ...cell, value: -1 })).toBeNull();
+  expect(surfaceVisibilityM(undefined)).toBeNull();
+});
+
+it('normalizes interval gusts only for comparison and clamps at calm', () => {
+  expect([0, 1, 3].map(hours => compensatedGustKmh(36, hours))).toEqual([36, 33, 30]);
+  expect(compensatedGustKmh(3, 3)).toBe(0);
+  expect(compensatedGustKmh(5.06 * 3.6, null)).toBe(5.06 * 3.6);
 });
 
 it('gives the point card the raw published launch gust in km/h and records the interval-maximum window (#554)', () => {

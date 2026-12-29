@@ -1,4 +1,4 @@
-import { checkedHour, nativeCloud, pointCardValues, SURFACE_VISIBILITY_BANDS_M, wholeStars, zoneClock, type PinnedBuild, type PointFrame, type siteDay } from '@av/client';
+import { checkedHour, nativeCloud, pointCardValues, surfaceVisibilityM, SURFACE_VISIBILITY_BANDS_M, wholeStars, zoneClock, type PinnedBuild, type PointFrame, type siteDay } from '@av/client';
 import { ALL_GOOD, assessLaunchFit, CALM_MPS, FIT_CROSS, FIT_OFF, FIT_ON, GUST_CROSS_KMH, sectorLevel } from '@av/client/launch-fit';
 import type { Site } from '@av/client/sites';
 import { CLOUD_SUPPORT_MASK, type LayerId } from '@av/contracts/layers';
@@ -6,8 +6,8 @@ import { cloudBaseM } from '@av/contracts/units';
 
 /** Never assessed. `launch-fit` leaves the list where the launch's facing is known; `compare` assesses model agreement and run change. */
 export const NOT_ASSESSED = ['launch-fit', 'model-agreement', 'run-change', 'true-terrain', 'foehn', 'lee', 'wave', 'wind-shear-aloft', 'valley-wind', 'airspace'] as const;
-/** The model's ground this far from the launch leaves its wind uncertain. */
-export const GROUND_GAP_M = 300;
+export const windHeightUncertain = (groundM: number | null, heightM: number | undefined): boolean =>
+  groundM === null || heightM === undefined || Math.abs(groundM - heightM) > 300;
 /** Less lift than this above launch leaves little room to soar. */
 const LOW_LIFT_M = 300;
 /** Below this the app's visibility map marks the air as reduced. */
@@ -65,7 +65,7 @@ export const degrees = (deg: number | null | undefined): number | null => deg ==
  * An outlook hour skips the launch gust check, so it reads clear only as unknown.
  */
 export function hourOf(frame: PointFrame, build: PinnedBuild, timeZone: string, mapFrame: boolean, now: number, card = pointCardValues(frame, build), dark = false) {
-  const stars = card.stars, cloud = nativeCloud(frame), visibility = value(frame, 'visibility');
+  const stars = card.stars, cloud = nativeCloud(frame), visibility = surfaceVisibilityM(frame.layers.visibility);
   // A storm search cut short at a grid edge leaves the hour unchecked, though the app's verdict ignores it.
   const edge = !!stars?.boundaryIncomplete, verdict = stars ? checkedHour(stars) : 'unknown' as const;
   const storm = stars?.hazards.find(hazard => hazard.id === 'storm');
@@ -229,8 +229,8 @@ export function judgeHour({ frame, aloft: given }: { readonly frame: PointFrame;
   }
   const inHours = !between || hour.local_time !== null && hour.local_time >= between.from && hour.local_time < between.to;
   if (!inHours) out('outside-your-hours', 'limit');
-  return { hour, ms: Date.parse(frame.validTime), validTime: frame.validTime, suits, launchFit: faced || suits === null ? suits : 'not_checked' as const, crossing: fit === FIT_CROSS || gusty, fromSide, gusty, reasons, out: reasons[0]?.id ?? null, inHours, readings, liftAboveM,
-    baseAboveM: launch.altitude === undefined || baseM === null ? null : baseM - launch.altitude, visibilityM: value(frame, 'visibility'),
+  return { hour, ms: Date.parse(frame.validTime), validTime: frame.validTime, suits, launchFit: faced || suits === null ? suits : 'not_checked' as const, crossing: fit === FIT_CROSS || gusty, fromSide, gusty, reasons, out: reasons[0]?.id ?? null, inHours, readings, liftAboveM, gustRawKmh: card.launchGustKmh,
+    baseAboveM: launch.altitude === undefined || baseM === null ? null : baseM - launch.altitude, visibilityM: surfaceVisibilityM(frame.layers.visibility),
     /** An outlook hour counts without its climb and top of lift, so it says when they were not read. */
     unread: mapped || card.noLift ? [] : [...climb === null ? ['climb'] : [], ...card.liftMslM === null ? ['lift-top'] : []] };
 }
@@ -243,7 +243,12 @@ export const withReason = (hour: JudgedHour, reason: Reason): JudgedHour => ({ .
 const most = (values: readonly (number | null | undefined)[]) => values.reduce<number | null>((best, value) => value != null && (best === null || value > best) ? value : best, null);
 const least = (values: readonly (number | null)[]) => { const read = values.filter(value => value !== null); return read.length ? Math.min(...read) : null; };
 const foggy = ({ visibilityM }: JudgedHour) => visibilityM !== null && visibilityM < FOG_M;
-export const lowVisibility = ({ visibilityM }: JudgedHour) => visibilityM !== null && visibilityM < LOW_VISIBILITY_M;
+type Visibility = Pick<JudgedHour, 'visibilityM'>;
+export const lowVisibility = ({ visibilityM }: Visibility) => visibilityM !== null && visibilityM < LOW_VISIBILITY_M;
+export function minVisibility(hours: readonly Visibility[]) {
+  const visibility = least(hours.map(hour => hour.visibilityM));
+  return visibility !== null && visibility < LOW_VISIBILITY_M ? { min_visibility_m: floor10(visibility) } : {};
+}
 export const union = <T>(hours: readonly JudgedHour[], pick: (hour: JudgedHour['hour']) => readonly T[] | undefined) => [...new Set(hours.flatMap(({ hour }) => pick(hour) ?? []))];
 
 interface WindowOptions {
@@ -263,8 +268,7 @@ function windowOf(hours: readonly JudgedHour[], before: JudgedHour | undefined, 
   // Mellow wants the least gust, wind the steadiest air; an hour whose gust was not read comes last.
   const unrest = ({ hour: { wind_10m: { mps, gust_mps: gust } } }: JudgedHour) => mellow ? gust ?? mps ?? Infinity : gust === null || mps === null ? Infinity : (gust - mps) / Math.max(mps, 0.1);
   const best = ranked.reduce((a, b) => (!soaring ? unrest(b) < unrest(a) : ((b.hour.stars ?? 0) - (a.hour.stars ?? 0) || (b.hour.climb_mps ?? 0) - (a.hour.climb_mps ?? 0)) > 0) ? b : a);
-  const at = (keep: (hour: JudgedHour) => boolean) => hours.filter(keep).flatMap(({ hour }) => hour.local_time ?? []), visibility = least(hours.map(hour => hour.visibilityM));
-  const seen = visibility !== null && visibility < LOW_VISIBILITY_M ? { min_visibility_m: floor10(visibility) } : {};
+  const at = (keep: (hour: JudgedHour) => boolean) => hours.filter(keep).flatMap(({ hour }) => hour.local_time ?? []), seen = minVisibility(hours);
   const rated = facts.some(hour => hour.stars !== null);
   const cautions = union(hours, hour => hour.cautions), advisories = union(hours, hour => hour.advisories), lowCloud = facts.some(hour => hour.low_cloud);
   const wind = most(facts.map(hour => hour.wind_10m.mps)), liftAboveM = most(hours.map(hour => hour.liftAboveM)), baseAboveM = least(hours.map(hour => hour.baseAboveM));

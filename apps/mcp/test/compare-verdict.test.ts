@@ -11,7 +11,7 @@ const coverTo = at(16);
 type Shape = Partial<Omit<CompareHour, 'ms' | 'local' | 'daylight'>>;
 function hour(ms: number, shape: Shape = {}): CompareHour {
   const clock = new Date(ms).getUTCHours();
-  return { ms, local: `${String(clock).padStart(2, '0')}:00`, daylight: clock <= 16, window: false, hazards: [], windHazards: [], stars: 1, gustKmh: 15, gustRawKmh: 20, gustLimitKmh: 50,
+  return { ms, local: `${String(clock).padStart(2, '0')}:00`, daylight: clock <= 16, window: false, hazards: [], windHazards: [], stars: 1, visibilityM: null, gustKmh: 15, gustRawKmh: 20, gustLimitKmh: 50,
     wind10m: { kmh: 12, fromDeg: 270 }, windBl: { kmh: 15, fromDeg: 270 }, liftTopMslM: 2500, noLift: false, out: 'no-soarable-lift', ...shape };
 }
 /** A model with a window from `from` to `to` (inclusive, local hours), and `edit` for any hour. */
@@ -39,6 +39,13 @@ describe('agreement', () => {
   it('agrees on a window two cores share, ending 3 h before dark', () => {
     const result = judge(swiss());
     expect(result).toMatchObject({ verdict: 'agree_window', agreed_hours: ['11:00', '12:00', '13:00', '14:00'], agreeing_cores: ['icon', 'fv3'], differ: [] });
+  });
+
+  it('uses the raw gust for a hazard straddle even when compensated peaks agree', () => {
+    const atLimit = { edit: () => ({ gustRawKmh: 50, gustKmh: 44 }) };
+    const below = { edit: () => ({ gustRawKmh: 44, gustKmh: 44 }) };
+    expect(judge([model('gfs', 'fv3', 28, [11, 14], atLimit), model('icon', 'icon', 13, [11, 14], below)]))
+      .toMatchObject({ verdict: 'split', differ: [{ what: 'gust', high: 'over_hazard_limit' }] });
   });
 
   it('one core alone never agrees', () => {
@@ -451,6 +458,14 @@ describe('agreement', () => {
 describe('trend', () => {
   const cover = hours.filter(ms => ms <= coverTo);
   const run = (id: string, ageH: number, m: CompareModel): TrendRun => ({ run: id, cycleMs: day - ageH * H, hours: m.hours });
+
+  it('compares compensated gust peaks before rounding the trend', () => {
+    const gust = (gustKmh: number | null) => model('gfs', 'fv3', 28, [11, 14], { edit: () => ({ gustKmh }) });
+    const earlier = run('b', 12, gust(5.06 * 3.6));
+    expect(trend([run('a', 6, gust(7.84 * 3.6)), earlier], cover, false, true).changes)
+      .toMatchObject([{ what: 'gust', was: 5.1, now: 7.8 }]);
+    expect(trend([run('a', 6, gust(null)), earlier], cover, false, true).changes).toEqual([]);
+  });
 
   it('holds steady over three runs 6 h apart', () => {
     const result = trend([run('a', 6, model('x', 'icon', 2, [11, 14])), run('b', 12, model('x', 'icon', 2, [11, 14])), run('c', 18, model('x', 'icon', 2, [11, 15]))], cover, false, true);

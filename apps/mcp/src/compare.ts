@@ -1,11 +1,12 @@
-import { ApiError, buildGustHazardKmh, comparableRuns, eligibleRun, isFineModel, isGoneRun, lateRun, localMs, modelCore, nextDay, previousRun, siteDay, type PinnedBuild, type PointFrame } from '@av/client';
+import { ApiError, buildGustHazardKmh, comparableRuns, compensatedGustKmh, eligibleRun, isFineModel, isGoneRun, lateRun, localMs, modelCore, nextDay, previousRun, siteDay, type PinnedBuild, type PointFrame } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
+import { VISIBILITY_MODELS } from '@av/contracts/model-options';
 import { getProduct, MODEL_IDS } from '@av/contracts/models';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
-import { gustWindowExcessKmh, windFromComponents } from '@av/soaring';
+import { windFromComponents } from '@av/soaring';
 import { agreement, trend, type CompareHour, type CompareModel, type TrendRun } from './compare-verdict.ts';
 import { autoPicker, basis, covers, today, weekday, type Api, type Options, type Place } from './runs.ts';
-import { daylightHourOpen, GROUND_GAP_M, judgeHour, localTime, MELLOW, NOT_ASSESSED, remainingDaylightHours, round, rulesOf, type Rules } from './hours.ts';
+import { daylightHourOpen, judgeHour, localTime, lowVisibility, MELLOW, minVisibility, NOT_ASSESSED, remainingDaylightHours, round, rulesOf, windHeightUncertain, type Rules } from './hours.ts';
 import { launchByDeadline, launchAt, siteAt, type LaunchAt } from './launches.ts';
 import { UpstreamLimitError } from './upstream.ts';
 
@@ -53,6 +54,15 @@ const NOT_JUDGED: Readonly<Record<string, string>> = {
   launch_height_unknown: 'the launch height is unknown: give launch_altitude_msl_m'
 };
 const MOVED: Readonly<Record<string, string>> = { steady: 'held', better: 'improved', worse: 'got worse', shifting: 'shifted' };
+
+function visibilityOf(row: CompareModel, day: readonly CompareHour[], daylight: readonly number[], label: (ms: number) => string) {
+  if (!day.length || !VISIBILITY_MODELS.includes(row.model)) return {};
+  if (day.every(hour => hour.visibilityM === null)) return { visibility_unread: true };
+  const unread = daylight.filter(ms => ms <= row.lastMs && row.hours.get(ms)?.visibilityM == null);
+  const low = day.filter(lowVisibility);
+  return { ...minVisibility(low), ...low.length ? { low_visibility_hours: low.map(hour => hour.local) } : {},
+    ...unread.length ? { visibility_unread_hours: unread.map(label) } : {} };
+}
 
 /** The one sentence an assistant quotes for a day. */
 function meaning(voted: ReturnType<typeof agreement>, moved: { readonly verdict: string; readonly runs: readonly unknown[]; readonly span_hours: number | null }, unread: readonly string[], stale: readonly string[], height: string, direction: string): string {
@@ -112,11 +122,11 @@ export async function compareForecast(api: Api, request: CompareRequest, options
   /** One run's mapped frames at the place, or why they could not be read. */
   type Read = { readonly frames: readonly PointFrame[]; readonly groundM: number | null } | { readonly frames?: undefined; readonly unread: Unread };
   const why = (error: unknown): Unread => error instanceof UpstreamLimitError ? 'budget' : signal.aborted ? 'cut_off' : isGoneRun(error) ? 'expired' : 'failed';
-  const read = async (build: PinnedBuild): Promise<Read> => {
+  const read = async (build: PinnedBuild, visibility = false): Promise<Read> => {
     const wanted = renderedFrames(build.manifest).filter(frame => wants(Date.parse(frame.validTime)));
     if (!wanted.length) return { frames: [], groundM: null };
     if (!admit(wanted.length)) return { unread: 'budget' };
-    const loader = api.pointSeries(build, place, { terrain: false, visibility: true });
+    const loader = api.pointSeries(build, place, { terrain: false, visibility });
     try {
       const { frames } = await loader.load('forecast', signal, { only: new Set(wanted.map(frame => frame.id)) });
       return { frames, groundM: frames.find(frame => frame.profile?.modelTerrainM != null)?.profile?.modelTerrainM ?? null };
@@ -145,7 +155,7 @@ export async function compareForecast(api: Api, request: CompareRequest, options
   }));
   const out = (b: PinnedBuild) => !!api.isWithdrawn?.(b.manifest.model, b.manifest.buildId);
   const builds = latest.flatMap(build => build && !out(build) ? [build] : []);
-  const reads = await pool(builds.map(build => () => read(build)));
+  const reads = await pool(builds.map(build => () => read(build, VISIBILITY_MODELS.includes(build.manifest.model))));
   const found = await launchByDeadline(lookup);
 
   // The height wind is judged at: the launch's or the pilot's, else the finest read model's ground.
@@ -158,10 +168,10 @@ export async function compareForecast(api: Api, request: CompareRequest, options
   /** One frame as `compare` weighs it: `judgeHour`'s verdict with, off the launch's height, the wind set aside. */
   const weigh = (frame: PointFrame, build: PinnedBuild, groundM: number | null, windChecked: boolean): CompareHour => {
     const ms = Date.parse(frame.validTime), daylight = days.some(({ light }) => daylightHourOpen(light, ms, now));
-    const judged = judgeHour({ frame }, build, { timeZone, now, mapped: true, rules, launch: site, uncertain: groundM === null || !heightKnown || Math.abs(groundM - site.altitude!) > GROUND_GAP_M });
+    const judged = judgeHour({ frame }, build, { timeZone, now, mapped: true, rules, launch: site, uncertain: windHeightUncertain(groundM, site.altitude) });
     const { hour } = judged, climbOver = rules.goal === 'mellow' && rules.limits?.max_climb_mps === undefined && (hour.climb_mps ?? 0) >= MELLOW.climb;
     const kept = judged.reasons.filter(reason => windChecked || reason.kind !== 'launch_fit' && !WIND_HAZARDS.has(reason.id) && !(WIND_REASONS.has(reason.id) && !(reason.id === 'above-mellow-limits' && climbOver)));
-    const raw = hour.wind_10m.gust_mps === null ? null : hour.wind_10m.gust_mps * 3.6, gust = raw === null ? null : Math.max(0, raw - gustWindowExcessKmh(hour.wind_10m.gust_window_h ?? 0));
+    const raw = judged.gustRawKmh, gust = raw === null ? null : compensatedGustKmh(raw, hour.wind_10m.gust_window_h);
     // For mellow a wind caution keeps an hour out as a hazard does.
     const wind = [...hour.hazards, ...rules.goal === 'mellow' ? hour.cautions ?? [] : []].filter(id => WIND_HAZARDS.has(id));
     const u = frame.layers['bl-mean-wind-u'], v = frame.layers['bl-mean-wind-v'];
@@ -169,14 +179,14 @@ export async function compareForecast(api: Api, request: CompareRequest, options
     return {
       ms, local: hour.local_time ?? '', daylight, window: !daylight || kept.some(reason => reason.kind !== 'unchecked') ? false : kept.length ? null : true,
       hazards: [...hour.hazards.filter(id => !WIND_HAZARDS.has(id)), ...hour.advisories.filter(id => id === 'storm-risk')], windHazards: [...new Set(wind)],
-      stars: hour.stars, gustKmh: gust, gustRawKmh: raw, gustLimitKmh: buildGustHazardKmh(build),
+      stars: hour.stars, visibilityM: judged.visibilityM, gustKmh: gust, gustRawKmh: raw, gustLimitKmh: buildGustHazardKmh(build),
       wind10m: hour.wind_10m.mps === null || hour.wind_10m.from_deg === null ? null : { kmh: hour.wind_10m.mps * 3.6, fromDeg: hour.wind_10m.from_deg },
       windBl: bl && bl.speedMps !== null && bl.directionDeg !== null ? { kmh: bl.speedMps * 3.6, fromDeg: bl.directionDeg } : null,
       liftTopMslM: hour.lift_top_msl_m, noLift: !!hour.no_lift, out: kept[0]?.id ?? null
     };
   };
   const hoursOf = (build: PinnedBuild, frames: readonly PointFrame[], groundM: number | null, windChecked: boolean) => new Map(frames.map(frame => { const hour = weigh(frame, build, groundM, windChecked); return [hour.ms, hour] as const; }));
-  const windCheckedAt = (groundM: number | null) => groundM !== null && (heightKnown ? Math.abs(groundM - site.altitude!) <= GROUND_GAP_M : fine !== null && Math.abs(groundM - fine.groundM) <= GROUND_GAP_M);
+  const windCheckedAt = (groundM: number | null) => !windHeightUncertain(groundM, site.altitude ?? fine?.groundM);
 
   type Compared = CompareModel & { readonly run: string; readonly groundM: number | null; readonly build: PinnedBuild; readonly frames: readonly PointFrame[] };
   const compared: Compared[] = [], absent: CompareModel[] = [];
@@ -254,17 +264,17 @@ export async function compareForecast(api: Api, request: CompareRequest, options
       : chained!.reason === 'fewer_than_2_runs' && chain.skipped ? { ...chained!, reason: chain.skipped } : chained!;
     const gaps = Object.fromEntries(compared.flatMap(row => { const missing = daylightHours.filter(ms => ms <= row.lastMs && !row.hours.has(ms)); return missing.length ? [[row.model, `${missing.length}_hours_missing`]] : []; }));
     const notRead = { ...unread, ...gaps };
-    return { ...head, kind: 'compared' as const, meaning: meaning(voted, moved, Object.keys(notRead), compared.filter(row => row.stale).map(row => row.model), height, direction),
-      reference: { model: refModel, run: reference.manifest.buildId },
-      // Daylight hours left in the day: a run that ends among them covers part of the day.
-      models: compared.map(row => {
-        const day = daylightHours.flatMap(ms => { const hour = row.hours.get(ms); return hour ? [hour] : []; });
-        const hazards = new Map<string, string[]>();
-        for (const hour of day) for (const id of [...hour.hazards, ...row.windChecked ? hour.windHazards : []]) hazards.set(id, [...hazards.get(id) ?? [], hour.local]);
-        return { model: row.model, run: row.run, core: row.core, grid_km: round(row.gridKm, 1), ground_m: round(row.groundM), age_hours: basis(row.build, now).age_hours,
-          state: row.stale ? 'stale' as const : !daylightHours.length ? (row.lastMs >= light.end ? 'read' as const : 'past_its_horizon' as const) : !day.length ? 'past_its_horizon' as const : row.lastMs < daylightHours.at(-1)! ? 'partial' as const : 'read' as const, ...row.windChecked ? {} : { wind: 'unchecked' as const },
-          windows: spansOf(day.filter(hour => hour.window === true)), ...hazards.size ? { hazard_hours: Object.fromEntries(hazards) } : {} };
-      }),
+    const summaries = compared.map(row => {
+      const day = daylightHours.flatMap(ms => { const hour = row.hours.get(ms); return hour ? [hour] : []; });
+      const hazards = new Map<string, string[]>();
+      for (const hour of day) for (const id of [...hour.hazards, ...row.windChecked ? hour.windHazards : []]) hazards.set(id, [...hazards.get(id) ?? [], hour.local]);
+      return { model: row.model, run: row.run, core: row.core, grid_km: round(row.gridKm, 1), ground_m: round(row.groundM), age_hours: basis(row.build, now).age_hours,
+        state: row.stale ? 'stale' as const : !daylightHours.length ? (row.lastMs >= light.end ? 'read' as const : 'past_its_horizon' as const) : !day.length ? 'past_its_horizon' as const : row.lastMs < daylightHours.at(-1)! ? 'partial' as const : 'read' as const, ...row.windChecked ? {} : { wind: 'unchecked' as const },
+        windows: spansOf(day.filter(hour => hour.window === true)), ...hazards.size ? { hazard_hours: Object.fromEntries(hazards) } : {}, ...visibilityOf(row, day, daylightHours, label) };
+    });
+    const visibility = summaries.flatMap(row => 'min_visibility_m' in row ? [`${row.model.toUpperCase()}${row.state === 'stale' ? ' (late)' : ''} surface visibility down to ${row.min_visibility_m} m.`] : []);
+    return { ...head, kind: 'compared' as const, meaning: [...visibility, meaning(voted, moved, Object.keys(notRead), compared.filter(row => row.stale).map(row => row.model), height, direction)].join(' '),
+      reference: { model: refModel, run: reference.manifest.buildId }, models: summaries,
       ...Object.keys(notRead).length ? { unread_models: notRead } : {}, agreement: voted, trend: moved };
   });
   return {

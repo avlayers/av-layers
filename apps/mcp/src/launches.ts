@@ -4,7 +4,7 @@ import { ALL_GOOD, sectorLevel } from '@av/client/launch-fit';
 import { SITE_TILES } from '@av/client/site-version';
 import { distanceM } from '@av/contracts/geometry';
 import { launchTileAt } from '@av/contracts/launch-file';
-import { GROUND_GAP_M, type LaunchSite, type Rules } from './hours.ts';
+import { windHeightUncertain, type LaunchSite, type Rules } from './hours.ts';
 import type { Place } from './runs.ts';
 import { catalogue, SiteIndexUnavailable } from './site-catalogue.ts';
 
@@ -163,7 +163,7 @@ export function siteAt(found: LaunchAt | null, { launch_altitude_msl_m: given, l
   const wind = (launch?.windEstimated || launch?.wind === ALL_GOOD) && limits?.wind_from_deg !== undefined ? undefined : launch?.wind;
   const site: LaunchSite = { ...(wind ? { wind, ...(launch!.windEstimated ? { windEstimated: true } : {}) } : {}), ...(altitude === undefined ? {} : { altitude }) };
   // At a place of no known launch the model's ground is the place: what a higher launch would have is not known, and said.
-  return { site, uncertain: altitude === undefined || groundM === null || Math.abs(groundM - altitude) > GROUND_GAP_M,
+  return { site, uncertain: windHeightUncertain(groundM, altitude),
     height: given !== undefined ? 'given' : altitude === undefined ? 'not_checked' : launch ? 'catalogue' : 'model_ground',
     direction: wind ? launch!.windEstimated ? 'estimated_from_terrain' : 'checked' : limits?.wind_from_deg !== undefined ? 'your_directions' : 'not_checked' };
 }
