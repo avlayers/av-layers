@@ -13,7 +13,7 @@ import { boxRoutePackUrls, routePackUrls, routePackWork, type RoutePackPlanner, 
 import { syncBuildXc, type XcSync } from './pack-xc';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { isTerrain } from '../map/dem';
-import { terrariumPixels } from '../map/dem-decode';
+import { validateTerrarium } from '@av/client/terrain';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { SITE_TILES } from '../sites/site-tiles';
 import { airspaceIndexUrl, packAssets, packAssetUrls, terrainUrls, vectorMaxZoom, type PackAsset } from './pack-assets';
@@ -499,7 +499,7 @@ async function loadAirspaceTiles(deps: PackDownloadDeps, cache: Cache, signal: A
 // A device failure (e.g. no canvas) cannot diagnose damaged terrain. Repeating that request cannot help.
 async function validTerrain(response: Response | undefined) {
   const blob = response?.ok && await response.blob().catch(() => null);
-  try { return blob && await terrariumPixels(blob); }
+  try { return blob ? await validateTerrarium(blob) : false; }
   catch { throw new PackAssetError('Terrain unavailable'); }
 }
 

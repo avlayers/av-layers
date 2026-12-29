@@ -5,7 +5,7 @@ import { weatherContourBeforeId } from '../sky/sky-layer-order';
 import { AirspaceChannel } from './airspace-channel';
 import { airspaceFailedIn, strongFloorM } from './airspace-layer';
 import { DEM_TILE_SIZE } from '../map/dem';
-import * as demDecode from '../map/dem-decode';
+import * as terrain from '@av/client/terrain';
 import * as connection from '../../platform/connection';
 import type { ChannelView } from '../../channels/channel';
 
@@ -480,7 +480,7 @@ describe('AirspaceChannel', () => {
 
   it('fetches coarse z6 DEM tiles with cancellation, caches them, respects constrainedNetwork and terrainHidden, and retains floor on offline failure', async () => {
     const tile2800 = new Int16Array(DEM_TILE_SIZE * DEM_TILE_SIZE).fill(2800);
-    const decodeSpy = vi.spyOn(demDecode, 'decodeTerrarium').mockResolvedValue(tile2800);
+    const decodeSpy = vi.spyOn(terrain, 'decodeTerrarium').mockResolvedValue(tile2800);
     const constrainedSpy = vi.spyOn(connection, 'constrainedNetwork').mockReturnValue(false);
     let fetchOk = true;
     const signals: AbortSignal[] = [];

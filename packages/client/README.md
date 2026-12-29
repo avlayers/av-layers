@@ -52,7 +52,9 @@ descriptors. [`@av/windgram`](../windgram/README.md) owns point presentation.
   [`contours`](src/client-contours.ts) (contour lines of a grid),
   [`convergence-lines`](src/client-convergence-lines.ts) (Convergence line
   tracer),
-  [`site-squares`](src/site-squares.ts) (z6 tiles that have launches), and
+  [`site-squares`](src/site-squares.ts) (z6 tiles that have launches),
+  [`terrain`](src/terrain.ts) (browser Terrarium tile validation and height
+  decoding), and
   [`transect`](src/client-transect.ts) (atmospheric transect reader).
 
 ## Key behaviors
