@@ -2,7 +2,7 @@
  * `pnpm smoke:web`: v1 and v2 in one built site, as deployed, with the real API and the Alpine test forecast. First with v1 in front, then with
  * v2 in front, then back again.
  */
-import { cp, readFile, rename } from 'node:fs/promises';
+import { cp, readFile, rename, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BrowserContext, BrowserContextOptions, ConsoleMessage, Page } from 'playwright';
@@ -41,7 +41,6 @@ const { apiUrl, baseUrl } = stack;
 const site = stack.outDir!;
 const trees = { v1: join(data.root, 'v1-front'), v2: join(data.root, 'v2-front') };
 type Front = keyof typeof trees;
-let serving: Front | undefined;
 function buildWeb(apiUrl: string): Promise<void> {
   const args = ['--outDir', web, '--emptyOutDir', ...FIXTURE_BUILD_ARGS, '--logLevel', 'warn'];
   const env = { ...process.env, AV_API_BASE: apiUrl, VITE_BUILD_REVISION: 'smoke', VITE_AIRSPACE: AIRSPACE_RELEASE };
@@ -66,9 +65,10 @@ async function prepare(front: Front): Promise<void> {
 
 /** Keep the same origin and clients across the six deploys, including rollbacks. */
 async function deploy(front: Front): Promise<void> {
-  if (serving) await rename(site, trees[serving]);
-  await rename(trees[front], site);
-  serving = front;
+  // Keep the site readable between the preview server's file lookup and its stream open.
+  const next = `${site}.next`;
+  await symlink(trees[front], next, 'dir');
+  await rename(next, site);
 }
 
 /* ---- devices ---- */

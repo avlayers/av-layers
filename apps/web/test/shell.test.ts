@@ -142,21 +142,20 @@ describe('a key', () => {
     const held = { shiftKey: name.startsWith('Shift '), ctrlKey: name.startsWith('Ctrl ') };
     return press(NAMES[key] ?? key.toLowerCase(), held);
   };
-  it('does something if it is in the list of shortcuts', async () => {
+  /* Undo needs a change to a route. */
+  const listed = KEYS.flatMap(({ keys }) => keys).filter(name => name !== 'Ctrl Z');
+  it.each(listed)('runs the listed shortcut %s', async key => {
     const seen = (): string => JSON.stringify([S.map, S.t, S.theme, S.model, S.tall]);
-    /* undo needs a change to a route */
-    for (const key of KEYS.flatMap(({ keys }) => keys).filter(name => name !== 'Ctrl Z')) {
-      await open('open:elfer');
-      /* a button with the focus handles Enter and Space itself */
-      (focused() as HTMLElement | null)?.blur();
-      const heard = vi.fn();
-      const off = watch(heard);
-      const before = seen();
-      const { defaultPrevented } = await pressListed(key);
-      off();
-      expect([defaultPrevented, heard.mock.calls.length > 0 || seen() !== before], key).toEqual([true, true]);
-      dispatchEvent(new Event('blur'));
-    }
+    await open('open:elfer');
+    /* a button with the focus handles Enter and Space itself */
+    (focused() as HTMLElement | null)?.blur();
+    const heard = vi.fn();
+    const off = watch(heard);
+    const before = seen();
+    const { defaultPrevented } = await pressListed(key);
+    off();
+    expect([defaultPrevented, heard.mock.calls.length > 0 || seen() !== before]).toEqual([true, true]);
+    dispatchEvent(new Event('blur'));
   });
   it('that is held repeats a step, and runs any other command once', async () => {
     await open();
