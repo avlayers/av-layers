@@ -1,4 +1,4 @@
-/** Ridge lift by the rules of v1, without its hatching and its finer tiles. Method and validation: docs/research/ridge-lift.md. */
+/** Ridge lift by the rules of v1, with lower wind limits and without its hatching and finer tiles. Method and validation: docs/research/ridge-lift.md. */
 import {
   STABLE_MASK,
   STABLE_NONE,

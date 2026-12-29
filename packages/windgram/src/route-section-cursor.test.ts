@@ -63,7 +63,7 @@ describe('route section cursor', () => {
     expect(blind.describe(blind.near({ atM: 20_000, heightM: 1100, snap: null })!)).toMatch(/^[\d,]+ m above/);
   });
 
-  it.each([700, 850, 1000, null])('reads the Peak net row as its strongest climb and none above cloud base (%s)', cloudBaseM => {
+  it.each([700, 850, 1000, null])('reads the Peak net row as its strongest climb on the model\'s ground, and none above cloud base (%s)', cloudBaseM => {
     const climbMps = cappedPeakNetClimbMps(2, 2400, 1800, cloudBaseM)!;
     const { cursor } = setup([column(0, { liftMslM: 2400, thermalTopM: 2500, lclM: cloudBaseM ?? 2600, cloudBaseM, wStarMps: 2, climbMps }), column(40_000)]);
     const climbAt = (heightM: number) => Number(/Climb ([\d.]+)/.exec(cursor.describe(cursor.near({ atM: 0, heightM, snap: null })!))?.[1] ?? 0);

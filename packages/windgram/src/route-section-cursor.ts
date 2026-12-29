@@ -82,7 +82,10 @@ function windAt(input: RouteSectionInput, column: RouteSectionColumn, heightM: n
   return { speedKt: mpsToKnots(wind.speedMps!), directionDeg: wind.directionDeg };
 }
 
-/** A column's climb dome as the Windgram draws it: up to the pilot ceiling, shaped by the dry depth. */
+/**
+ * A column's climb dome as the Windgram draws it: from the route's terrain up to the pilot ceiling, shaped by the dry depth.
+ * `climbMps` counts from the model's ground, so the two peaks match where that is the terrain drawn.
+ */
 export const domeInputs = (column: RouteSectionColumn): Parameters<typeof resolveConvectiveEnvelope> => [
   Number.isFinite(column.groundM) ? column.groundM : null, pilotCeiling(column.liftMslM, column.cloudBaseM)?.m ?? null,
   column.thermalTopM, column.lclM, column.wStarMps, { dryUsableTopM: column.liftMslM }

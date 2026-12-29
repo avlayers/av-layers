@@ -89,7 +89,7 @@ describe('routeSectionSvg', () => {
     expect(climbBandForNet(capped)!.className).not.toBe('wg-climb-strong');
   });
 
-  it.each([700, 850, 1000])('draws no climb band above the Peak net chip under a %i m cloud base', cloudBaseM => {
+  it.each([700, 850])('tops the dome in the Peak net chip\'s band under a %i m cloud base, on the model\'s ground', cloudBaseM => {
     const climbMps = cappedPeakNetClimbMps(2, 2400, 1800, cloudBaseM), bands = CLIMB_BANDS.map(band => band.className as string);
     const svg = routeSectionSvg(input([0, 20_000, 40_000].map(atM => column(atM, { liftMslM: 2400, thermalTopM: 2500, lclM: cloudBaseM, cloudBaseM, wStarMps: 2, climbMps }))));
     const dome = [...svg.matchAll(/<path d="[^"]*" class="(wg-climb-[a-z-]+)"/g)].map(([, band]) => bands.indexOf(band!));

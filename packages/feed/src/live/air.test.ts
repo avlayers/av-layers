@@ -83,6 +83,7 @@ describe('an hour from the API', () => {
       lift: { base: 2600, top: 2600, clouds: 'cumulus' }
     });
     expect(hour.lift.climb).toBeCloseTo(peakNetClimbMps(1.8)!, 9);
+    expect(hourOf(frameOf('f1', { 'thermal-velocity': valid(0.5) }))!.lift.climb).toBe(0);
     /* −1 Pa/s is about 10 cm/s upwards */
     expect(hour.levels[0]!.up).toBeCloseTo(0.097, 2);
   });
