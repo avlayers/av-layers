@@ -2,6 +2,7 @@
 import type { ApiClient, PointFrame } from '@av/client';
 import type { LatLon } from '@av/pilot';
 import type { Reading } from '../reading.ts';
+import type { FrameRange } from './frames.ts';
 import { atPlace, loadCell, loadPlace } from './point.ts';
 import type { RequestCache } from './requests.ts';
 import type { Runs } from './runs/index.ts';
@@ -19,10 +20,16 @@ const FRAMES = 8;
 const inParts = (ids: readonly string[]): readonly (readonly string[])[] =>
   Array.from({ length: Math.ceil(ids.length / FRAMES) }, (_, i) => ids.slice(i * FRAMES, (i + 1) * FRAMES));
 
-/** `ids` are the frames of the day, in their order. `repeat` reads the same place from the newest run. */
+/** Point requests use just the needed hours. A resident tile can also serve the rest of the local day. */
+export interface DayPlan {
+  readonly ids: readonly string[];
+  readonly range: FrameRange;
+}
+
+/** `repeat` reads the same place from the newest run. */
 export const createDays =
   (api: Pick<ApiClient, 'profile' | 'sample'>, requests: RequestCache, leaveOut: Runs['leaveOut']) =>
-  (run: LiveRun, { lat, lon }: LatLon, ids: readonly string[], repeat: () => unknown): Reading<DayFrames> =>
+  (run: LiveRun, { lat, lon }: LatLon, { ids }: DayPlan, repeat: () => unknown): Reading<DayFrames> =>
     requests.read<DayFrames>(
       'day',
       `${run.build.manifest.buildId}|${lat},${lon}|${ids[0]}|${ids.at(-1)}`,

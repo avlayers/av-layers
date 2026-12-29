@@ -14,6 +14,7 @@ import type { Choice, Week } from '../feed.ts';
 import { mapReading, ready, valueOf, type Reading } from '../reading.ts';
 import { shareOf, valueIn } from './air.ts';
 import type { DayFrames, DayOf } from './days.ts';
+import type { FrameRange } from './frames.ts';
 import type { PlacesAt } from './placehours.ts';
 import type { RequestCache } from './requests.ts';
 import { runsWith, type LiveRun, type Runs } from './runs/index.ts';
@@ -84,31 +85,35 @@ export function createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDa
       { max: MAX, atOnce: AT_ONCE, repeat }
     );
   };
-  /** All frames of each launch of a tile that has been asked for. */
-  const made = perObject((_: LaunchTile) => new Map<number, DayFrames>());
-  function framesOf(tile: LaunchTile, i: number, { build }: LiveRun): DayFrames {
-    const known = made(tile).get(i);
-    if (known) return known;
-    const ground = tile.groundM[i]!;
-    const frames = new Map(launchTileHours(tile, i, build).map(hour => [hour.frame.id, withAir(hour, ground)]));
-    made(tile).set(i, frames);
+  /** Warm the day once. Adjacent days can share a frame for rain and gusts. */
+  const made = perObject((_: LaunchTile) => new Map<number, Map<string, PointFrame>>());
+  function framesOf(tile: LaunchTile, i: number, { build }: LiveRun, { from, until }: FrameRange): DayFrames {
+    const rows = made(tile);
+    const frames = rows.get(i) ?? new Map<string, PointFrame>();
+    while (from < until && frames.has(tile.frames[from]!)) from++;
+    if (from === until) return frames;
+    const missing = (k: number) => k >= from && k < until && !frames.has(tile.frames[k]!);
+    for (const hour of launchTileHours(tile, i, build, missing))
+      frames.set(hour.frame.id, withAir(hour, tile.groundM[i]!));
+    rows.set(i, frames);
     return frames;
   }
-  const framesIn = (tile: LaunchTile | null, run: LiveRun, place: LatLon): DayFrames | null => {
-    const i = tile ? indexIn(tile, place) : undefined;
-    return i === undefined ? null : framesOf(tile!, i, run);
-  };
   /**
    * The frames of a file, or those of `otherwise` if the run has no file yet, if its file failed to load, or if that does not have the launch or
    * not enough for the day.
    */
   const daysWith =
     (otherwise: DayOf, isEnough: (frames: DayFrames, ids: readonly string[]) => boolean = () => true): DayOf =>
-    (run, place, ids, repeat) => {
+    (run, place, plan, repeat) => {
       const tile = tileFor(run, place, repeat);
       if (tile.state === 'loading') return tile;
-      const frames = framesIn(valueOf(tile) ?? null, run, place);
-      return frames && isEnough(frames, ids) ? ready(frames) : otherwise(run, place, ids, repeat);
+      const data = valueOf(tile);
+      const row = data && indexIn(data, place);
+      if (data && row != null) {
+        const frames = framesOf(data, row, run, plan.range);
+        if (isEnough(frames, plan.ids)) return ready(frames);
+      }
+      return otherwise(run, place, plan, repeat);
     };
   const weeksWith = (dayOf: DayOf): Weeks => createWeeks({ requests, runs, dayOf, clockOf });
   /* a wide map has too many launches for whole forecasts: hours of a run without a file stay unknown */
@@ -123,7 +128,8 @@ export function createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDa
         if (chain.state !== 'ready') return chain;
         const [first] = runsWith(chain.value, ms, clockOf(place));
         const tile = first && tileFor(first.run, place, repeat);
-        if (!tile || (tile.state !== 'loading' && !framesIn(valueOf(tile) ?? null, first.run, place))) return null;
+        if (!tile || tile.state === 'blank') return null;
+        if (tile.state === 'ready' && (!tile.value || indexIn(tile.value, place) === undefined)) return null;
         return mapReading(forMarks.day(place, choice, ms), week => week.at(ms));
       });
     },

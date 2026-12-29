@@ -63,3 +63,12 @@ export function momentIn(build: PinnedBuild, ms: number): Moment | null {
   if (next.at - before.at > LONGEST_MS) return null;
   return { now: ms - before.at < next.at - ms ? before : next, next };
 }
+
+/** Frames for any moment in [start, end), including the nearest and interval frames across midnight. */
+export function frameRange(build: PinnedBuild, start: number, end: number) {
+  const { frames } = scheduleOf(build);
+  const first = momentIn(build, start)?.now.at ?? start;
+  const last = momentIn(build, end - 1)?.next.at ?? end - 1;
+  return { from: firstFrom(frames, first), until: firstFrom(frames, last + 1) } as const;
+}
+export type FrameRange = ReturnType<typeof frameRange>;

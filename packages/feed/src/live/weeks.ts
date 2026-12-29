@@ -6,8 +6,8 @@ import { hourOfDay, type Clock } from '../clock.ts';
 import { choiceKey, DAYS, type Choice, type Week } from '../feed.ts';
 import { blank, lackOf, ready, valueOf, worstLack, type Reading } from '../reading.ts';
 import { hourFrom, type Frames } from './air.ts';
-import { MAX_DAYS, type DayFrames, type DayOf } from './days.ts';
-import { momentIn, type Moment } from './frames.ts';
+import { MAX_DAYS, type DayFrames, type DayOf, type DayPlan } from './days.ts';
+import { frameRange, momentIn, type Moment } from './frames.ts';
 import { createPairCache } from './paircache.ts';
 import type { RequestCache } from './requests.ts';
 import { inOrder, type LiveRun, type Runs } from './runs/index.ts';
@@ -47,16 +47,24 @@ const dayAt = (clock: Clock, ms: number): number => Math.floor(clock.t(ms) / 24)
 interface Leg {
   readonly run: LiveRun;
   readonly moments: ReadonlyMap<number, Moment>;
+  readonly plan: DayPlan;
 }
+const idsOf = (moments: readonly Moment[]): readonly string[] => [
+  ...new Set(moments.flatMap(({ now, next }) => [now.id, next.id]))
+];
 /** The runs that have a day, in the order of their use. */
 function legsOn(chain: readonly LiveRun[], clock: Clock, day: number): readonly Leg[] {
+  const start = clock.ms(day * 24);
+  const end = clock.ms((day + 1) * 24);
   return inOrder(chain, clock.ms(day * 24 + FIRST_HOUR), clock).flatMap(run => {
     const moments = new Map<number, Moment>();
     for (const hour of HOURS) {
       const moment = momentIn(run.build, clock.ms(day * 24 + hour));
       if (moment) moments.set(hour, moment);
     }
-    return moments.size ? [{ run, moments }] : [];
+    if (!moments.size) return [];
+    const plan = { ids: idsOf([...moments.values()]), range: frameRange(run.build, start, end) };
+    return [{ run, moments, plan }];
   });
 }
 /** What has been asked of a run for a day. */
@@ -135,15 +143,17 @@ export function createWeeks({ requests, runs, dayOf, clockOf }: WeeksOptions) {
   /* returns the same week for the same answers, so drawings can compare it by identity */
   const weeks = new Cache<string, Reading<LiveWeek>>(MAX_WEEKS);
   /** Asks the runs of a day in their order, each only for the hours that are neither there nor on their way from an earlier one. */
-  function partsOn(
-    all: readonly Leg[],
-    ask: (run: LiveRun, ids: readonly string[]) => Reading<DayFrames>
-  ): readonly Part[] {
+  function partsOn(all: readonly Leg[], ask: (run: LiveRun, plan: DayPlan) => Reading<DayFrames>): readonly Part[] {
+    if (all.length === 1) {
+      const { run, plan } = all[0]!;
+      return [{ run, frames: ask(run, plan) }];
+    }
     const open = new Set(HOURS);
-    return all.flatMap(({ run, moments }): Part[] => {
+    return all.flatMap(({ run, moments, plan }): Part[] => {
       const wanted = [...moments].filter(([hour]) => open.has(hour));
       if (!wanted.length) return [];
-      const frames = ask(run, [...new Set(wanted.flatMap(([, { now, next }]) => [now.id, next.id]))]);
+      const ids = wanted.length === moments.size ? plan.ids : idsOf(wanted.map(([, moment]) => moment));
+      const frames = ask(run, { ids, range: plan.range });
       const has = ({ id }: Moment['now']): boolean => frames.state === 'loading' || !!valueOf(frames)?.has(id);
       for (const [hour, { now, next }] of wanted) if (has(now) && has(next)) open.delete(hour);
       return [{ run, frames }];
@@ -160,7 +170,7 @@ export function createWeeks({ requests, runs, dayOf, clockOf }: WeeksOptions) {
     const parts = new Map(
       daysAt(clock).map(day => {
         const all = legs.of([builds, clock.zone, clock.date(day)].join('|'), () => legsOn(chain.value, clock, day));
-        return [day, partsOn(all, (run, ids) => dayOf(run, place, ids, repeat))];
+        return [day, partsOn(all, (run, plan) => dayOf(run, place, plan, repeat))];
       })
     );
     const lack = lackOf(chain);
