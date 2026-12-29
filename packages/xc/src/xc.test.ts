@@ -12,10 +12,10 @@ import {
 } from '@av/contracts/xc-route';
 import { scoreRoute } from '@av/contracts/fai';
 import { buildCandidateGraph } from './candidate-graph.ts';
-import { createChainEvaluator } from './leg-evaluator.ts';
+import { createChainEvaluator, resolveOriginAir } from './leg-evaluator.ts';
 import {
   airspaceTilesAround, airspaceTilesForBox, buildMapDataXcLattice, classifyHardHazard, computeRowInvDx, createXcAirspaceIndex, decodeAirspaceMvtTile,
-  getLatticeMetricBasis, isHardHazard, locateLatticePoint, selectSolarDayFrames, xcHazardInputs,
+  getLatticeMetricBasis, isHardHazard, locateLatticePoint, oct8, selectSolarDayFrames, xcHazardInputs,
   DIRS, effectiveXcAirspeedMps, prepareSolvedLattice, solveXcGrid, solveXcOpenGrid, suggestXcRoutes, wingFromSpeedKmh,
   XC_HAZ_GUST, XC_HAZ_LOW_CLOUD, XC_HAZ_RAIN, XC_HAZ_STAR, XC_HAZ_STORM, XC_HAZ_WIND_ALOFT,
   XC_POLAR_PRESETS, XC_SEVERE_ROUTE, XC_SEVERE_STORM,
@@ -23,10 +23,11 @@ import {
 } from './index.ts';
 import {
   CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_TIER_SHIFT,
-  encodeLift, encodeOverviewMode, FIELD_ENCODINGS, overviewMode, OVERVIEW_TERRAIN_ENCODING, PRECIP_STORM_SHIFT,
-  STAR_HAZARD_MISSING, STAR_HAZARD_SHIFT, toBytePlanes, WIND_LIFT_MODE
+  encodeLift, encodeOverviewMode, FIELD_ENCODINGS, FIELD_TILE_SIZE, fieldLayout, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout,
+  overviewMode, OVERVIEW_TERRAIN_CREST_SHIFT, OVERVIEW_TERRAIN_CREST_STEP_M, OVERVIEW_TERRAIN_ENCODING, PRECIP_STORM_SHIFT,
+  STAR_HAZARD_MISSING, STAR_HAZARD_SHIFT, toBytePlanes, WIND_LIFT_MODE, WIND_OVERVIEW_CELLS
 } from '@av/contracts/wind-data';
-import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CLOUD_CAPPED } from '@av/contracts/layers';
+import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
 
 function makeSyntheticLattice(opts: {
   lon0?: number;
@@ -2815,20 +2816,21 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const corridor = { ...shelfLat, airspace: shelf(), covered: new Uint8Array(cells).fill(1, uCell, uCell + 9) };
     expect(suggestXcRoutes(corridor, uTp, { mode: 'open', polar: 'pg-sport' }).summary.maxOpenKm).toBe(56);
 
-    // 5. Normal 1600 m TMA over 2200 m origin `crestM` must NOT enable `flankGlidingLaunch`; `origin.groundM` clamped to `[groundM - 500, crestM + 500]`
+    // 5. Normal 1700 m TMA over 2200 m origin `crestM` on enclosed > lGnd + 150 terrain must NOT enable `carveoutFlank`,
+    //    whereas open valley flank (`crestM <= lGnd + 150`) flies out on the open valley hemisphere (`topoFlank`)
     const normalTmaIdx = makeIdx([
-      { k: 'ctl', c: 'C', n: 'NORMAL TMA', f: '1600 m MSL', t: '3000 m MSL', x0: 0, y0: 0, x1: 8192, y1: 8192 }
+      { k: 'ctl', c: 'C', n: 'NORMAL TMA', f: '1700 m MSL', t: '3000 m MSL', x0: 0, y0: 0, x1: 8192, y1: 8192 }
     ], 8192);
     expect(normalTmaIdx.hasFreeCarveout!(midLat, midLon, 1100)).toBe(false);
     const flankLat = makeSyntheticLattice({ columns: 9, rows: 9, lat0: midLat, lon0: midLon, climbMps: 2.3, ceilingM: 2800, windU: 0, windV: 0 });
     flankLat.groundM.fill(1100);
-    flankLat.crestM.fill(1200);
+    flankLat.crestM.fill(1300);
     const oFlank = locateLatticePoint(flankLat, midLat, midLon).cell;
     flankLat.crestM[oFlank] = 2200;
     const underTma = suggestXcRoutes({ ...flankLat, airspace: normalTmaIdx }, { lat: midLat, lon: midLon, groundM: 1100 });
     expect(underTma.routes).toHaveLength(0);
     expect(underTma.summary.unflyableReason).toBe('hazard');
-    // Conversely, an active `free` carve-out at launch DOES enable `flankGlidingLaunch` over `crestM = 2200`
+    // Conversely, an active `free` carve-out at launch DOES enable `carveoutFlank` over `crestM = 2200` even on enclosed `1300 m` hills
     const freeLaunchIdx = makeIdx([
       { k: 'ctl', c: 'C', n: 'LOCAL CTR', f: '0 ft GND', t: '8500 ft MSL', x0: 3600, y0: 3600, x1: 4592, y1: 4592 },
       { k: 'notice', c: 'G', n: 'LOCAL GLIDING', f: '0 ft GND', t: '5800 ft MSL', x0: 3600, y0: 3600, x1: 4592, y1: 4592 }
@@ -5461,5 +5463,661 @@ describe('@av/xc space-time solver & task optimizer', () => {
       expect(winLat.hazardMask![gustCell]! & XC_HAZ_STORM).toBe(0);
       expect(winLat.hazardMask![gustCell]! & XC_HAZ_GUST).toBe(XC_HAZ_GUST);
     }
+  });
+
+  it('pools Tekapo / Mt John alpine-lake shoreline cells at stride=1 w* without lake-LCL crush while keeping >75% water non-thermal', async () => {
+    // 1.5 km WRF NZ Alps grid (stride 4 -> 6 km XC cells = 4x4 native & 4x4 lift-2 texels), node-aligned fine (N-1)*2+1
+    const natG: RegularLatLonGrid = {
+      kind: 'regular-latlon', width: 49, height: 49, lat0: -43.7, lon0: 170.1, dx: 0.0185, dy: -0.0135,
+      wrapLongitude: false, earthRadiusM: 6_371_229
+    };
+    const fineG: RegularLatLonGrid = { ...natG, width: (natG.width - 1) * 2 + 1, height: (natG.height - 1) * 2 + 1, dx: 0.00925, dy: -0.00675 };
+    const nzFrames: XcFrameMeta[] = Array.from({ length: 6 }, (_, h) => {
+      const validMs = Date.UTC(2026, 11, 29, 23 + h); // 12:00..17:00 NZDT
+      return { id: `tk${h}`, validTime: new Date(validMs).toISOString(), validMs };
+    });
+    const liftCols = liftOverviewLayout(fineG, 2).columns, fldCols = fieldLayout(natG, 1).columns;
+    const baseFields = [
+      { layer: 'overview-terrain-m', ...OVERVIEW_TERRAIN_ENCODING },
+      { layer: 'thermal-velocity', ...FIELD_ENCODINGS['thermal-velocity']! },
+      { layer: 'surface-lcl-msl', ...FIELD_ENCODINGS['surface-lcl-msl']! },
+      { layer: 'star-rating', ...FIELD_ENCODINGS['star-rating']! },
+      { layer: 'precip-rate', ...FIELD_ENCODINGS['precip-rate']! },
+      { layer: 'wind-gust-10m', ...FIELD_ENCODINGS['wind-gust-10m']! },
+      { layer: 'cape-jkg', ...FIELD_ENCODINGS['cape-jkg']! }
+    ];
+    // Cell (c=6, r=6) = native [24..27]x[24..27]: Mt John shoreline (12/16 = 75% 710 m Lake Tekapo water + 4/16 = 25% 1030 m launch).
+    // Cell (c=5, r=6) = native [20..23]x[24..27]: wide Lake Tekapo (13/16 = 81.25% > 75% water + 3/16 land -> must stay 0 thermalling).
+    // Cell (c=0, r=6) = native [0..3]x[24..27]: 0 m open sea (CLOUD_LAND = 0 -> land = 0, 0 thermalling).
+    const inCell = (x: number, y: number, c: number, r: number) => x >= c * 4 && x < c * 4 + 4 && y >= r * 4 && y < r * 4 + 4;
+    const isShoreWater = (x: number, y: number) => inCell(x, y, 6, 6) && x < 27; // 12 of 16 pixels
+    const isShoreMount = (x: number, y: number) => inCell(x, y, 6, 6) && x === 27; // 4 of 16 pixels (25%)
+    const isWideLakeWater = (x: number, y: number) => inCell(x, y, 5, 6) && !(x === 20 && y < 27); // 13 of 16 pixels (>75%)
+    const isSea = (x: number) => x < 4;
+
+    const provider: MapDataChunkProvider = {
+      async readFrame(frameId) {
+        return {
+          version: 6, frame: frameId, levels: 1, tileSize: 64, fineTileSize: 64 as const, wind: [], fine: [],
+          overview: [{ stride: 2, shards: [] }], lift: [{ stride: 2, shards: [] }],
+          fields: baseFields.map(f => ({
+            layer: f.layer, scale: f.scale, offset: f.offset,
+            levels: f.layer === 'thermal-velocity' ? [{ stride: 1 }, { stride: 2 }, { stride: 4 }] : [{ stride: 1 }],
+            shards: []
+          }))
+        };
+      },
+      async readSpans(fr, kind, _s, size, spans) {
+        const map = new Map<number, Uint8Array>();
+        for (const sp of spans) for (let id = sp.start; id < sp.start + sp.count; id++) {
+          if (kind === 'lift-2') {
+            const raw = new Uint8Array(size), dv = new DataView(raw.buffer);
+            const tx = (id % liftCols) * LIFT_OVERVIEW_TILE_SIZE, ty = Math.floor(id / liftCols) * LIFT_OVERVIEW_TILE_SIZE;
+            for (let i = 0; i < LIFT_OVERVIEW_TILE_SIZE ** 2; i++) {
+              const x = tx + (i % LIFT_OVERVIEW_TILE_SIZE), y = ty + Math.floor(i / LIFT_OVERVIEW_TILE_SIZE);
+              const water = isShoreWater(x, y) || isWideLakeWater(x, y) || isSea(x);
+              const msl = isSea(x) ? 0 : water ? 710 : isShoreMount(x, y) ? 2050 : 2250;
+              const agl = water ? 0 : isShoreMount(x, y) ? 1020 : 1450;
+              dv.setUint16(i * 6, encodeLift(msl), true);
+              dv.setUint16(i * 6 + 2, encodeLift(agl), true);
+              dv.setUint8(i * 6 + 4, water ? STATUS_NO_LIFT : STATUS_VALID);
+            }
+            map.set(id, toBytePlanes(raw, 6));
+          } else if (kind === 'overview-2') {
+            map.set(id, encodeOverviewMode(
+              new Float32Array(WIND_OVERVIEW_CELLS).fill(1.5),
+              new Float32Array(WIND_OVERVIEW_CELLS).fill(-0.5),
+              new Uint8Array(WIND_OVERVIEW_CELLS).fill(STATUS_VALID)
+            ));
+          } else {
+            const fd = baseFields.find(f => `field-${f.layer}` === kind)!;
+            const coarse = id >= fieldLayout(natG, 1).total;
+            const raw = new Uint8Array(size), dv = new DataView(raw.buffer);
+            const tx = (id % fldCols) * FIELD_TILE_SIZE, ty = Math.floor(id / fldCols) * FIELD_TILE_SIZE;
+            for (let i = 0; i < FIELD_TILE_SIZE ** 2; i++) {
+              const x = tx + (i % FIELD_TILE_SIZE), y = ty + Math.floor(i / FIELD_TILE_SIZE);
+              const lakeWater = isShoreWater(x, y) || isWideLakeWater(x, y), sea = isSea(x);
+              let val = 0, fl = STATUS_VALID;
+              if (fd.layer === 'overview-terrain-m') val = sea ? 0 : lakeWater ? 710 : isShoreMount(x, y) ? 1030 : 800;
+              else if (fd.layer === 'thermal-velocity') {
+                // Coarse stride 2/4 levels carry diluted 0.55 m/s pre-average; stride=1 must be selected so 4/16 x 2.2 m/s pools to 2.2 m/s.
+                if (coarse) val = 0.55;
+                else if (sea || lakeWater) val = 0;
+                else { val = 2.2; fl = STATUS_VALID | SUPPORT_CUMULUS; }
+              } else if (fd.layer === 'surface-lcl-msl') {
+                if (sea) { val = 950; fl = STATUS_VALID; }
+                else if (lakeWater) { val = 1080; fl = STATUS_VALID | CLOUD_LAND; } // CLOUD_LAND=1 + CLOUD_BLUE + 1080 m cold-lake LCL
+                else { val = 2050; fl = STATUS_VALID | CLOUD_LAND | (CLOUD_CUMULUS << CLOUD_TIER_SHIFT); }
+              } else if (fd.layer === 'star-rating') val = 3.8;
+              else if (fd.layer === 'wind-gust-10m') val = 5.0;
+              else if (fd.layer === 'cape-jkg') val = 80;
+              dv.setUint16(i * 3, Math.round(val * fd.scale) + fd.offset, true);
+              dv.setUint8(i * 3 + 2, fl);
+            }
+            map.set(id, toBytePlanes(raw, 3));
+          }
+        }
+        return map;
+      }
+    };
+
+    const lat = await buildMapDataXcLattice({
+      model: 'wrf-nz-alps-1p5km', buildId: 'tekapo', localSolarDate: '2026-12-30',
+      nativeGrid: natG, fineGrid: fineG, frames: nzFrames, provider
+    });
+    const C = lat.columns, mtJohn = 6 * C + 6, wideLake = 6 * C + 5, seaCell = 6 * C + 0;
+    expect(lat.land[mtJohn]).toBe(1);
+    expect(lat.hazard[mtJohn]).toBe(0);
+    expect(lat.ceilingM[mtJohn]).toBeGreaterThanOrEqual(2000); // uncrushed ~2050 m cumulus cloud base, NOT 1080 m lake LCL
+    expect(lat.climbMps[mtJohn]).toBeGreaterThan(1.2); // pooled from 2.2 m/s stride-1 land thermals, NOT 0.55 m/s stride-4 dilution
+    expect(lat.climbMps[wideLake]).toBe(0); // 13/16 (>75%) water stays 0 thermalling
+    expect(lat.land[seaCell]).toBe(0);
+    expect(lat.climbMps[seaCell]).toBe(0);
+
+    const est = suggestXcRoutes(lat, { lat: lat.lats[mtJohn]!, lon: lat.lons[mtJohn]!, name: 'Mt John', groundM: 1030 }, { polar: 'pg-sport' });
+    expect(est.summary.unflyableReason).toBeNull();
+    expect(est.routes.length).toBeGreaterThan(0);
+    expect(est.summary.maxFaiTriangleKm).toBeGreaterThan(40);
+  });
+
+  it('preserves 4-connected diagonal knife-edge & OVERVIEW_TERRAIN_CREST_SHIFT ridges via span-th highest crestM while dropping 1..span-1 spires', async () => {
+    const day3: XcFrameMeta[] = [0, 1, 2].map(h => {
+      const validMs = Date.UTC(2026, 11, 30, 1 + h);
+      return { id: `r${h}`, validTime: new Date(validMs).toISOString(), validMs };
+    });
+    const baseFields = [
+      { layer: 'overview-terrain-m', ...OVERVIEW_TERRAIN_ENCODING },
+      { layer: 'thermal-velocity', ...FIELD_ENCODINGS['thermal-velocity']! },
+      { layer: 'surface-lcl-msl', ...FIELD_ENCODINGS['surface-lcl-msl']! },
+      { layer: 'star-rating', ...FIELD_ENCODINGS['star-rating']! },
+      { layer: 'precip-rate', ...FIELD_ENCODINGS['precip-rate']! },
+      { layer: 'wind-gust-10m', ...FIELD_ENCODINGS['wind-gust-10m']! },
+      { layer: 'cape-jkg', ...FIELD_ENCODINGS['cape-jkg']! }
+    ];
+    const buildWithTerrain = async (
+      natG: RegularLatLonGrid,
+      fineG: RegularLatLonGrid,
+      terrAt: (x: number, y: number) => [gnd: number, crestShiftSteps: number]
+    ) => {
+      const liftCols = liftOverviewLayout(fineG, 2).columns, fldCols = fieldLayout(natG, 1).columns;
+      const provider: MapDataChunkProvider = {
+        async readFrame(frameId) {
+          return {
+            version: 6, frame: frameId, levels: 1, tileSize: 64, fineTileSize: 64 as const, wind: [], fine: [],
+            overview: [{ stride: 1, shards: [] }], lift: [{ stride: 2, shards: [] }],
+            fields: baseFields.map(f => ({ layer: f.layer, scale: f.scale, offset: f.offset, levels: [{ stride: 1 }], shards: [] }))
+          };
+        },
+        async readSpans(_fr, kind, _s, size, spans) {
+          const map = new Map<number, Uint8Array>();
+          for (const sp of spans) for (let id = sp.start; id < sp.start + sp.count; id++) {
+            if (kind === 'lift-2') {
+              const raw = new Uint8Array(size), dv = new DataView(raw.buffer);
+              const tx = (id % liftCols) * LIFT_OVERVIEW_TILE_SIZE, ty = Math.floor(id / liftCols) * LIFT_OVERVIEW_TILE_SIZE;
+              for (let i = 0; i < LIFT_OVERVIEW_TILE_SIZE ** 2; i++) {
+                const x = tx + (i % LIFT_OVERVIEW_TILE_SIZE), y = ty + Math.floor(i / LIFT_OVERVIEW_TILE_SIZE);
+                const [gnd] = terrAt(x, y);
+                dv.setUint16(i * 6, encodeLift(2500), true);
+                dv.setUint16(i * 6 + 2, encodeLift(Math.max(100, 2500 - gnd)), true);
+                dv.setUint8(i * 6 + 4, STATUS_VALID);
+              }
+              map.set(id, toBytePlanes(raw, 6));
+            } else if (kind === 'overview-1') {
+              map.set(id, encodeOverviewMode(
+                new Float32Array(WIND_OVERVIEW_CELLS).fill(4.0),
+                new Float32Array(WIND_OVERVIEW_CELLS),
+                new Uint8Array(WIND_OVERVIEW_CELLS).fill(STATUS_VALID)
+              ));
+            } else {
+              const fd = baseFields.find(f => `field-${f.layer}` === kind)!;
+              const raw = new Uint8Array(size), dv = new DataView(raw.buffer);
+              const tx = (id % fldCols) * FIELD_TILE_SIZE, ty = Math.floor(id / fldCols) * FIELD_TILE_SIZE;
+              for (let i = 0; i < FIELD_TILE_SIZE ** 2; i++) {
+                const x = tx + (i % FIELD_TILE_SIZE), y = ty + Math.floor(i / FIELD_TILE_SIZE);
+                let val = 0, fl = STATUS_VALID;
+                if (fd.layer === 'overview-terrain-m') {
+                  const [gnd, steps] = terrAt(x, y);
+                  val = gnd;
+                  fl = STATUS_VALID | (Math.min(63, steps) << OVERVIEW_TERRAIN_CREST_SHIFT);
+                } else if (fd.layer === 'thermal-velocity') val = 2.4;
+                else if (fd.layer === 'surface-lcl-msl') { val = 2500; fl = STATUS_VALID | CLOUD_LAND | (CLOUD_CUMULUS << CLOUD_TIER_SHIFT); }
+                else if (fd.layer === 'star-rating') val = 4.0;
+                else if (fd.layer === 'wind-gust-10m') val = 4.0;
+                else if (fd.layer === 'cape-jkg') val = 50;
+                dv.setUint16(i * 3, Math.round(val * fd.scale) + fd.offset, true);
+                dv.setUint8(i * 3 + 2, fl);
+              }
+              map.set(id, toBytePlanes(raw, 3));
+            }
+          }
+          return map;
+        }
+      };
+      return buildMapDataXcLattice({ model: 'wrf', buildId: 'ridge', localSolarDate: '2026-12-30', nativeGrid: natG, fineGrid: fineG, frames: day3, provider });
+    };
+
+    // 1. 4x4 XC cells (span = 3): diagonal 4-connected knife-edge ridge across column c=6 (3 pixels/cell at 2600 m, ceiling=2500 m)
+    //    preserves full 2600 m barrier with 0 tunneling, while a 2-pixel isolated corner spire at (c=2, r=6) drops cleanly to 600 m.
+    const nat4: RegularLatLonGrid = { kind: 'regular-latlon', width: 49, height: 49, lat0: -44, lon0: 170, dx: 0.0185, dy: -0.0135, wrapLongitude: false, earthRadiusM: 6_371_229 };
+    const fine4: RegularLatLonGrid = { ...nat4, width: (nat4.width - 1) * 2 + 1, height: (nat4.height - 1) * 2 + 1, dx: 0.00925, dy: -0.00675 };
+    const lat4 = await buildWithTerrain(nat4, fine4, (x, y) => {
+      const c = (x / 4) | 0, r = (y / 4) | 0, lx = x & 3, ly = y & 3;
+      // 4-connected diagonal staircase through every cell in column c=6: (0,0),(1,0),(1,1),(2,1),(2,2),(3,2),(3,3) -> >=3 pixels/cell
+      if (c === 6 && (lx === ly || lx === ly + 1)) return [2600, 0];
+      // Isolated 2-pixel corner spire (span - 1 = 2) on launch cell (c=2, r=6)
+      if (c === 2 && r === 6 && lx === 0 && ly <= 1) return [2600, 0];
+      return [600, 0];
+    });
+    const C4 = lat4.columns, spireCell4 = 6 * C4 + 2;
+    expect(lat4.crestM[spireCell4]).toBe(850); // 2-pixel 2600 m corner spire dropped from crestM (clamped only to 850 m cell mean ground)!
+    for (let r = 0; r < lat4.rows - 1; r++) expect(lat4.crestM[r * C4 + 6]).toBe(2600); // 4-connected diagonal ridge preserved!
+    const solved4 = solveXcGrid(lat4, XC_POLAR_PRESETS['pg-sport']);
+    expect(solved4.dayPeakOpenM[spireCell4]!).toBeGreaterThan(10_000);
+    // Barrier at c=6 (~24 km east of c=2) blocks all eastward routes from tunneling past c=6
+    const est4 = suggestXcRoutes(lat4, { lat: lat4.lats[spireCell4]!, lon: lat4.lons[spireCell4]!, groundM: 600 }, { polar: 'pg-sport', solved: solved4 });
+    for (const r of est4.routes) for (const tp of r.turnpoints) expect(tp.lon).toBeLessThan(lat4.lons[6 * C4 + 6]!);
+
+    // 2. 2x2 XC cells (3 km native -> xcS=2, span = 2): OVERVIEW_TERRAIN_CREST_SHIFT fine-DEM ridge (2 pixels/cell -> preserved) vs 1-pixel spire (dropped)
+    const nat2: RegularLatLonGrid = { kind: 'regular-latlon', width: 25, height: 25, lat0: -44, lon0: 170, dx: 0.037, dy: -0.027, wrapLongitude: false, earthRadiusM: 6_371_229 };
+    const fine2: RegularLatLonGrid = { ...nat2, width: (nat2.width - 1) * 2 + 1, height: (nat2.height - 1) * 2 + 1, dx: 0.0185, dy: -0.0135 };
+    const steps1200 = Math.round(1200 / OVERVIEW_TERRAIN_CREST_STEP_M);
+    const lat2 = await buildWithTerrain(nat2, fine2, (x, y) => {
+      const c = (x / 2) | 0, r = (y / 2) | 0, lx = x & 1, ly = y & 1;
+      if (c === 6 && lx === ly) return [700, steps1200]; // 2 diagonal pixels/cell with +1200 m fine-DEM crest shift -> preserved!
+      if (c === 3 && r === 6 && lx === 0 && ly === 0) return [700, steps1200]; // 1 isolated corner spire pixel -> dropped!
+      return [700, 0];
+    });
+    expect(lat2.crestM[6 * lat2.columns + 6]).toBe(700 + steps1200 * OVERVIEW_TERRAIN_CREST_STEP_M);
+    expect(lat2.crestM[6 * lat2.columns + 3]).toBe(700);
+  });
+
+  it('handles steep alpine flanks, 8-octant safeExitMask, upper-ridge cloud shroud, zero-CAPE Divide wind+drizzle vs cold-pool showers, and Crown Terrace CTA', async () => {
+    const sport = XC_POLAR_PRESETS['pg-sport'];
+    const day6: XcFrameMeta[] = Array.from({ length: 6 }, (_, h) => {
+      const validMs = Date.UTC(2026, 11, 29, 22 + h); // 11:00..16:00 NZDT
+      return { id: `tc${h}`, validTime: new Date(validMs).toISOString(), validMs };
+    });
+    const baseFields = [
+      { layer: 'overview-terrain-m', ...OVERVIEW_TERRAIN_ENCODING },
+      { layer: 'thermal-velocity', ...FIELD_ENCODINGS['thermal-velocity']! },
+      { layer: 'surface-lcl-msl', ...FIELD_ENCODINGS['surface-lcl-msl']! },
+      { layer: 'star-rating', ...FIELD_ENCODINGS['star-rating']! },
+      { layer: 'precip-rate', ...FIELD_ENCODINGS['precip-rate']! },
+      { layer: 'wind-gust-10m', ...FIELD_ENCODINGS['wind-gust-10m']! },
+      { layer: 'cape-jkg', ...FIELD_ENCODINGS['cape-jkg']! }
+    ];
+
+    // 1. Live Treble Cone / Wanaka / Mt Roy 1.5 km WRF geometry (xcS = 4 -> 6 km cells):
+    //    - Divide west of Treble Cone (c <= 4): 2300 m crest, 0.20 mm/h zero-CAPE drizzle + 55 km/h wind starHaz -> must NOT dilate conv=1 onto Wanaka!
+    //    - Treble Cone launch cell (c = 5, r = 6): 1070 m launch on 2088 m ridge cell containing:
+    //        * Lake Wanaka pixel (278 m, CLOUD_LAND=1, CLOUD_BLUE, 1192 m LCL, w*=0),
+    //        * 321 m valley-shore pixel (< maxNatG - 400, 1658 m LCL, CLOUD_HILLS=1, CLOUD_CUMULUS),
+    //        * Upper-ridge convective pixels (2088 m, w*=2.3 m/s, 2600 m LCL CLOUD_CUMULUS),
+    //        * Frame tc0 dry shallow morning thermal (1850 m < 2088 m crest, base=2600 m -> pCeil.cloudBase === false -> lowCloudHaz === false!),
+    //        * Frames tc1..tc5 thermal top 2180 m (< 2088 + 350 = 2438 m!) + 55 km/h gust windOnlyHazard.
+    //    - Eastern Wanaka valley (c >= 6): 320 m valley floor, 2180 m ceiling, 52 km/h windOnlyHazard (relaxes for pg-sport / hang-glider).
+    const natG: RegularLatLonGrid = { kind: 'regular-latlon', width: 65, height: 49, lat0: -44.3, lon0: 168.7, dx: 0.0185, dy: -0.0135, wrapLongitude: false, earthRadiusM: 6_371_229 };
+    const fineG: RegularLatLonGrid = { ...natG, width: (natG.width - 1) * 2 + 1, height: (natG.height - 1) * 2 + 1, dx: 0.00925, dy: -0.00675 };
+    const liftCols = liftOverviewLayout(fineG, 2).columns, fldCols = fieldLayout(natG, 1).columns;
+    const mkTrebleProvider = (opts?: { summitShroud?: boolean; minorityShroud?: boolean; dryUpperRidge?: boolean; calmColdPool?: boolean }): MapDataChunkProvider => ({
+      async readFrame(frameId) {
+        return {
+          version: 6, frame: frameId, levels: 1, tileSize: 64, fineTileSize: 64 as const, wind: [], fine: [],
+          overview: [{ stride: 2, shards: [] }], lift: [{ stride: 2, shards: [] }],
+          fields: baseFields.map(f => ({ layer: f.layer, scale: f.scale, offset: f.offset, levels: [{ stride: 1 }], shards: [] }))
+        };
+      },
+      async readSpans(fr, kind, _s, size, spans) {
+        const map = new Map<number, Uint8Array>();
+        for (const sp of spans) for (let id = sp.start; id < sp.start + sp.count; id++) {
+          if (kind === 'lift-2') {
+            const raw = new Uint8Array(size), dv = new DataView(raw.buffer);
+            const tx = (id % liftCols) * LIFT_OVERVIEW_TILE_SIZE, ty = Math.floor(id / liftCols) * LIFT_OVERVIEW_TILE_SIZE;
+            for (let i = 0; i < LIFT_OVERVIEW_TILE_SIZE ** 2; i++) {
+              const x = tx + (i % LIFT_OVERVIEW_TILE_SIZE), y = ty + Math.floor(i / LIFT_OVERVIEW_TILE_SIZE);
+              const c = (x / 4) | 0, r = (y / 4) | 0, lx = x & 3, ly = y & 3;
+              if (c === 5 && r === 6 && lx === 3 && ly === 3) {
+                dv.setUint16(i * 6, encodeLift(278), true); dv.setUint16(i * 6 + 2, 0, true); dv.setUint8(i * 6 + 4, STATUS_NO_LIFT);
+                continue;
+              }
+              const gnd = c <= 4 ? 2300 : c === 5 && r === 6 ? (lx === 0 ? 2088 : lx <= 2 ? 950 : 321) : c === 5 ? 2250 : 320;
+              const msl = fr.frame === 'tc0' && c === 5 && r === 6 ? 1920 : c <= 4 ? 2400 : 2180;
+              const agl = Math.max(200, msl - Math.min(msl - 200, gnd));
+              dv.setUint16(i * 6, encodeLift(msl), true);
+              dv.setUint16(i * 6 + 2, encodeLift(agl), true);
+              dv.setUint8(i * 6 + 4, STATUS_VALID);
+            }
+            map.set(id, toBytePlanes(raw, 6));
+          } else if (kind === 'overview-2') {
+            map.set(id, encodeOverviewMode(
+              new Float32Array(WIND_OVERVIEW_CELLS).fill(2.5),
+              new Float32Array(WIND_OVERVIEW_CELLS).fill(0.5),
+              new Uint8Array(WIND_OVERVIEW_CELLS).fill(STATUS_VALID)
+            ));
+          } else {
+            const fd = baseFields.find(f => `field-${f.layer}` === kind)!;
+            const raw = new Uint8Array(size), dv = new DataView(raw.buffer);
+            const tx = (id % fldCols) * FIELD_TILE_SIZE, ty = Math.floor(id / fldCols) * FIELD_TILE_SIZE;
+            for (let i = 0; i < FIELD_TILE_SIZE ** 2; i++) {
+              const x = tx + (i % FIELD_TILE_SIZE), y = ty + Math.floor(i / FIELD_TILE_SIZE);
+              const c = (x / 4) | 0, r = (y / 4) | 0, lx = x & 3, ly = y & 3;
+              const tcCell = c === 5 && r === 6, divideRain = c === 4 && r === 6;
+              const lakePx = tcCell && lx === 3 && ly === 3, shorePx = tcCell && lx === 2 && ly === 3;
+              let val = 0, fl = STATUS_VALID;
+              if (fd.layer === 'overview-terrain-m') {
+                val = c <= 4 ? 2300 : tcCell ? (lakePx ? 278 : shorePx ? 321 : lx === 0 ? 2088 : 950) : c === 5 ? 2250 : 320;
+              } else if (fd.layer === 'thermal-velocity') {
+                val = lakePx ? 0 : 2.3;
+                const dryUpper = tcCell && opts?.dryUpperRidge && lx === 0;
+                const lowCu = tcCell && opts?.dryUpperRidge && lx >= 1 && !lakePx;
+                if (!lakePx) fl = STATUS_VALID | (dryUpper ? 0 : lowCu ? SUPPORT_CUMULUS | SUPPORT_CLOUD_CAPPED | SUPPORT_OVERDEVELOPED : SUPPORT_CUMULUS);
+              } else if (fd.layer === 'surface-lcl-msl') {
+                if (lakePx) { val = 1192; fl = STATUS_VALID | CLOUD_LAND; } // cold Lake Wanaka LCL
+                else if (shorePx || (tcCell && opts?.dryUpperRidge && lx >= 1)) {
+                  val = 1658; fl = STATUS_VALID | CLOUD_LAND | CLOUD_HILLS | (CLOUD_CUMULUS << CLOUD_TIER_SHIFT);
+                } else if (tcCell && (opts?.summitShroud || (opts?.minorityShroud && lx === 0 && ly <= 2))) {
+                  // Genuine 1.5 km summit cloud shroud where native CLOUD_HILLS=0 on upper-ridge pixels (2200 - 2088 = 112 m < 350 m)
+                  val = 2200; fl = STATUS_VALID | CLOUD_LAND | (CLOUD_CUMULUS << CLOUD_TIER_SHIFT);
+                } else if (tcCell && (opts?.dryUpperRidge || opts?.minorityShroud)) {
+                  val = 2280; fl = STATUS_VALID | CLOUD_LAND | (CLOUD_MAYBE << CLOUD_TIER_SHIFT);
+                } else { val = 2600; fl = STATUS_VALID | CLOUD_LAND | (CLOUD_CUMULUS << CLOUD_TIER_SHIFT); }
+              } else if (fd.layer === 'star-rating') {
+                val = divideRain ? 0 : 2.3;
+                if (divideRain || c >= 5) fl = divideRain ? STATUS_NO_LIFT : STATUS_VALID | (2 << STAR_HAZARD_SHIFT);
+              } else if (fd.layer === 'precip-rate') {
+                val = divideRain ? 0.20 : 0; // 0.20 mm/h (>= moistLim 0.10, < 0.50)
+              } else if (fd.layer === 'wind-gust-10m') {
+                val = divideRain ? (opts?.calmColdPool ? 5.0 : 15.3) : 14.5; // 55 km/h Divide wind vs 18 km/h calm cold-pool; 52.2 km/h Wanaka wind
+              } else if (fd.layer === 'cape-jkg') val = 0; // zero CAPE
+              dv.setUint16(i * 3, Math.round(val * fd.scale) + fd.offset, true);
+              dv.setUint8(i * 3 + 2, fl);
+            }
+            map.set(id, toBytePlanes(raw, 3));
+          }
+        }
+        return map;
+      }
+    });
+
+    const tcLat = await buildMapDataXcLattice({
+      model: 'wrf-nz-alps-1p5km', buildId: 'tc', localSolarDate: '2026-12-30',
+      nativeGrid: natG, fineGrid: fineG, frames: day6, provider: mkTrebleProvider()
+    });
+    const C = tcLat.columns, cells = C * tcLat.rows, tcIdx = 6 * C + 5;
+    expect(tcLat.crestM[tcIdx]).toBe(2088);
+    // Frame 0 dry shallow morning thermal (1850 m < 2088 m, pCeil.cloudBase === false) does NOT trigger lowCloudHaz and yields climbMps > 0 via continuous workM!
+    expect(tcLat.climbMps[tcIdx]).toBeGreaterThan(0.5);
+    expect(tcLat.hazard[tcIdx]).toBe(1); // from 52.2 km/h wind/starHaz only
+    expect(tcLat.windOnlyHazard![tcIdx]).toBe(1); // zero-CAPE windy Divide drizzle at (c=4, r=6) did NOT dilate conv=1!
+    expect(tcLat.windOnlyHazard![cells + tcIdx]).toBe(1);
+
+    // Outbound climb-out into 320 m eastern Wanaka valley AND inbound closed-task return succeed below 2088 + 350 = 2438 m,
+    // while westward back-wall piercing across c <= 4 (2300 m) and across Treble Cone's 2088 m west back-wall is strictly blocked!
+    const tcOrigin = { lat: tcLat.lats[tcIdx]!, lon: tcLat.lons[tcIdx]! + 0.012, name: 'Treble Cone', groundM: 1070 };
+    const tcAir = resolveOriginAir(tcLat, sport, tcIdx, tcOrigin.lat, tcOrigin.lon, 1070, locateLatticePoint(tcLat, tcOrigin.lat, tcOrigin.lon));
+    expect(tcAir.flank).toBe(true);
+    expect(tcAir.carveoutFlank).toBe(false);
+    expect((tcAir.safeExitMask & ((tcAir.safeExitMask << 4) | (tcAir.safeExitMask >>> 4)))).toBe(0);
+    expect(tcAir.safeExitMask & (1 << 0)).not.toBe(0); // East valley open
+    expect(tcAir.safeExitMask & (1 << 4)).toBe(0); // West back-wall closed
+
+    const tcSport = suggestXcRoutes(tcLat, tcOrigin, { polar: 'pg-sport' });
+    expect(tcSport.summary.unflyableReason).toBeNull();
+    expect(tcSport.routes.some(r => r.closed)).toBe(true);
+    expect(tcSport.routes.every(r => r.windAdvisory === true)).toBe(true);
+    for (const r of tcSport.routes) for (const tp of r.turnpoints) expect(tp.lon).toBeGreaterThanOrEqual(tcLat.lons[tcIdx]! - 1e-4);
+    const tcHg = suggestXcRoutes(tcLat, tcOrigin, { polar: 'hang-glider' });
+    expect(tcHg.routes.length).toBeGreaterThan(0);
+
+    // Even if western cells (c <= 4) had low 400 m terrain, BOTH thermal (va > 0) AND pure-glide (va === 0) rays from Treble Cone
+    // must be blocked westward by `safeExitMask` whenever `alt0 < 2088 + 350 = 2438 m`!
+    const westLow = {
+      ...tcLat,
+      groundM: tcLat.groundM.slice(), crestM: tcLat.crestM.slice(),
+      climbMps: tcLat.climbMps.slice(), ceilingM: tcLat.ceilingM.slice(),
+      windU: new Float32Array(tcLat.windU.length), windV: new Float32Array(tcLat.windV.length),
+      hazard: new Uint8Array(tcLat.hazard.length), windOnlyHazard: new Uint8Array(tcLat.hazard.length)
+    };
+    for (let i = 0; i < cells; i++) if (i !== tcIdx) { westLow.groundM[i] = 320; westLow.crestM[i] = 320; }
+    westLow.crestM[6 * C + 4] = 1500; // west neighbor > lGnd + 150 so safeExitMask points strictly east
+    westLow.ceilingM.fill(2250); // < 2088 + 350 = 2438 m!
+    const westAir = resolveOriginAir(westLow, sport, tcIdx, tcOrigin.lat, tcOrigin.lon, 1070, locateLatticePoint(westLow, tcOrigin.lat, tcOrigin.lon));
+    expect(westAir.safeExitMask & (1 << 4)).toBe(0);
+    let dpThermWest = -1, dpThermEast = -1;
+    solveXcOpenGrid(westLow, sport, {
+      triangleCell: tcIdx, triangleCellCrestM: westAir.effCrest, triangleCellExitMask: westAir.safeExitMask
+    }, ({ dpNext }, f, cell) => {
+      if (f === 1 && cell === tcIdx) { dpThermEast = dpNext[cell * DIRS + 4]!; dpThermWest = dpNext[cell * DIRS + 12]!; }
+      return 0;
+    });
+    expect(dpThermEast).toBeGreaterThan(20_000);
+    expect(dpThermWest).toBe(0); // va > 0 westward thermal ray blocked!
+    // Pure-glide (va === 0: climbMps = 0 on tcIdx, ceiling = 2250 -> workM > 600, < 2438 m): east glide succeeds, west glide blocked!
+    const glideOnly = { ...westLow, climbMps: westLow.climbMps.slice() };
+    for (let f = 0; f < day6.length; f++) glideOnly.climbMps[f * cells + tcIdx] = 0;
+    let dpGlideWest = -1, dpGlideEast = -1;
+    solveXcOpenGrid(glideOnly, sport, {
+      triangleCell: tcIdx, triangleCellCrestM: westAir.effCrest, triangleCellExitMask: westAir.safeExitMask
+    }, ({ dpNext }, f, cell) => {
+      if (f === 1 && cell === tcIdx) { dpGlideEast = dpNext[cell * DIRS + 4]!; dpGlideWest = dpNext[cell * DIRS + 12]!; }
+      return 0;
+    });
+    expect(dpGlideEast).toBeGreaterThan(5_000);
+    expect(dpGlideWest).toBe(0); // va === 0 pure-glide westward ray blocked!
+    // Direct flyLeg back-wall check: outbound leg due west across 2088 m back-wall at 2250 m ceiling is rejected by createChainEvaluator
+    const westTarget = 6 * C + 2;
+    const uTp = { lat: tcOrigin.lat, lon: tcOrigin.lon, groundM: 1070 }, wTp = { lat: westLow.lats[westTarget]!, lon: westLow.lons[westTarget]!, groundM: 320 };
+    const dWest = distanceM(uTp, wTp);
+    const westEv = createChainEvaluator(westLow, sport, {
+      vertices: [
+        { tp: uTp, fx: 5.2, fy: 6, clipped: false, distM: 0, azDeg: 0, score: 0 },
+        { tp: wTp, fx: 2, fy: 6, clipped: false, distM: dWest, azDeg: 270, score: 1 }
+      ],
+      triVertexLimit: 2, oarVertexLimit: 2,
+      pairDistM: Float64Array.of(0, dWest, dWest, 0),
+      pairUx: Float32Array.of(0, -1, 1, 0), pairUy: Float32Array.of(0, 0, 0, 0)
+    }, tcIdx, 1070, [0, 1, 2, 3, 4, 5]);
+    expect(westEv.evalChain([0, 1], 1, 'open')).toBeNull();
+
+    // 2. Genuine 1.5 km upper-ridge cloud shroud (both full & minority 3/16 summit shroud, CLOUD_HILLS = 0 on summit pixels, LCL 2200 m over 2088 m crest) stays hard-blocked,
+    //    while a drier CLOUD_MAYBE upper ridge (2605 m LCL) above 321 m shore cumulus (1658 m LCL) keeps 2180 m ceiling without false lowCloudHaz!
+    const shroudLat = await buildMapDataXcLattice({
+      model: 'wrf-nz-alps-1p5km', buildId: 'tc-shroud', localSolarDate: '2026-12-30',
+      nativeGrid: natG, fineGrid: fineG, frames: day6.slice(1, 3), provider: mkTrebleProvider({ summitShroud: true })
+    });
+    expect(shroudLat.hazard[tcIdx]).toBe(1);
+    expect(shroudLat.windOnlyHazard![tcIdx]).toBe(0);
+    const minShroudLat = await buildMapDataXcLattice({
+      model: 'wrf-nz-alps-1p5km', buildId: 'tc-min-shroud', localSolarDate: '2026-12-30',
+      nativeGrid: natG, fineGrid: fineG, frames: day6.slice(1, 3), provider: mkTrebleProvider({ minorityShroud: true })
+    });
+    expect(minShroudLat.hazard[tcIdx]).toBe(1);
+    expect(minShroudLat.windOnlyHazard![tcIdx]).toBe(0);
+    const dryRidgeLat = await buildMapDataXcLattice({
+      model: 'wrf-nz-alps-1p5km', buildId: 'tc-dry-ridge', localSolarDate: '2026-12-30',
+      nativeGrid: natG, fineGrid: fineG, frames: day6.slice(1, 3), provider: mkTrebleProvider({ dryUpperRidge: true })
+    });
+    expect(dryRidgeLat.ceilingM[tcIdx]).toBe(2180);
+    expect(dryRidgeLat.windOnlyHazard![tcIdx]).toBe(1);
+    expect(dryRidgeLat.climbMps[tcIdx]).toBeGreaterThanOrEqual(tcLat.climbMps[ cells + tcIdx ]! - 1e-4);
+
+    // 3. Calm-wind cold-pool shower (0.20 mm/h + starHaz + < 30 km/h wind at c=4, r=6) sets conv=1 and keeps Treble Cone windOnlyHazard=0!
+    const coldPoolLat = await buildMapDataXcLattice({
+      model: 'wrf-nz-alps-1p5km', buildId: 'tc-coldpool', localSolarDate: '2026-12-30',
+      nativeGrid: natG, fineGrid: fineG, frames: day6.slice(1, 3), provider: mkTrebleProvider({ calmColdPool: true })
+    });
+    expect(coldPoolLat.hazard[tcIdx]).toBe(1);
+    expect(coldPoolLat.windOnlyHazard![tcIdx]).toBe(0);
+
+    // 4. 45-deg diagonal valley flank (NE valley, SW massif), !covered[nb] domain-rim flank, off-center narrow 1-cell ridge & conical peak
+    const diagLat = makeSyntheticLattice({ columns: 9, rows: 9, lat0: -44.7, lon0: 169.1, climbMps: 2.2, ceilingM: 2150, windU: 0, windV: 0 });
+    diagLat.groundM.fill(400); diagLat.crestM.fill(400);
+    const oMid = 4 * 9 + 4; // north-up synthetic grid: dr = +1 is North, dc = +1 is East -> NE is octant k = 1 (dc=+1, dr=+1), SW is k = 5
+    diagLat.groundM[oMid] = 1100; diagLat.crestM[oMid] = 2050;
+    for (const [dc, dr] of [[-1, -1], [-1, 0], [0, -1], [-1, 1], [1, -1]] as const) diagLat.crestM[(4 + dr) * 9 + (4 + dc)] = 2200;
+    const neFlank = resolveOriginAir(diagLat, sport, oMid, diagLat.lats[oMid]!, diagLat.lons[oMid]!, 1100, { fx: 4, fy: 4 });
+    expect(neFlank.flank).toBe(true);
+    expect(neFlank.safeExitMask & (1 << oct8(1, 1))).not.toBe(0); // NE valley open
+    expect(neFlank.safeExitMask & (1 << oct8(-1, -1))).toBe(0); // SW massif blocked
+    expect((neFlank.safeExitMask & ((neFlank.safeExitMask << 4) | (neFlank.safeExitMask >>> 4)))).toBe(0);
+
+    // !covered[nb] domain-rim neighbor with crestM = 0 is ignored (neither triggers bogus flank nor skews repulsion vector)
+    const rimLat = makeSyntheticLattice({ columns: 9, rows: 9, lat0: -44.7, lon0: 169.1, climbMps: 2.2, ceilingM: 2150 });
+    rimLat.covered.fill(1); rimLat.land.fill(1); rimLat.groundM.fill(1600); rimLat.crestM.fill(1800);
+    for (let r = 0; r < 9; r++) { rimLat.covered[r * 9 + 3] = 0; rimLat.crestM[r * 9 + 3] = 0; rimLat.groundM[r * 9 + 3] = 0; }
+    rimLat.groundM[oMid] = 1100; rimLat.crestM[oMid] = 2100;
+    const rimNoFlank = resolveOriginAir(rimLat, sport, oMid, rimLat.lats[oMid]!, rimLat.lons[oMid]!, 1100, { fx: 4, fy: 4 });
+    expect(rimNoFlank.flank).toBe(false);
+    expect(rimNoFlank.safeExitMask).toBe(0);
+    expect(rimNoFlank.effCrest).toBe(2100);
+    // When East covered neighbor (c=5, r=4) is a 500 m valley, uncovered West (c=3, crestM=0) must NOT pull repulsion west
+    rimLat.crestM[4 * 9 + 5] = 500;
+    const rimEastFlank = resolveOriginAir(rimLat, sport, oMid, rimLat.lats[oMid]!, rimLat.lons[oMid]!, 1100, { fx: 4, fy: 4 });
+    expect(rimEastFlank.flank).toBe(true);
+    expect(rimEastFlank.safeExitMask).toBe(1 << 0);
+
+    // Narrow 1-cell N-S ridge (c=4 at 2000 m) between West valley (400 m) and East valley (400 m): sub-cell tap opens ONLY tapped side!
+    const spineLat = makeSyntheticLattice({ columns: 9, rows: 9, lat0: -44.7, lon0: 169.1, climbMps: 2.2, ceilingM: 1950 });
+    spineLat.covered.fill(1); spineLat.land.fill(1); spineLat.groundM.fill(400); spineLat.crestM.fill(400);
+    for (let r = 0; r < 9; r++) { spineLat.groundM[r * 9 + 4] = 1050; spineLat.crestM[r * 9 + 4] = 2000; }
+    const eastTap = resolveOriginAir(spineLat, sport, oMid, spineLat.lats[oMid]!, spineLat.lons[oMid]!, 1050, { fx: 4.25, fy: 4 });
+    const westTap = resolveOriginAir(spineLat, sport, oMid, spineLat.lats[oMid]!, spineLat.lons[oMid]!, 1050, { fx: 3.75, fy: 4 });
+    const centerPeak = resolveOriginAir(spineLat, sport, oMid, spineLat.lats[oMid]!, spineLat.lons[oMid]!, 1050, { fx: 4, fy: 4 });
+    expect(eastTap.safeExitMask & (1 << 0)).not.toBe(0);
+    expect(eastTap.safeExitMask & (1 << 4)).toBe(0);
+    expect(westTap.safeExitMask & (1 << 4)).not.toBe(0);
+    expect(westTap.safeExitMask & (1 << 0)).toBe(0);
+    for (const m of [eastTap.safeExitMask, westTap.safeExitMask, centerPeak.safeExitMask]) {
+      expect(m).not.toBe(0);
+      expect(m & ((m << 4) | (m >>> 4))).toBe(0);
+    }
+
+    // 5. Queenstown - Crown Terrace (lGnd = 600 m on 1600 m flank overlooking 310 m basin under 884 m buffered NZQN CTA = 284 m AGL < 350 m) stays 'hazard'!
+    const crownLat: XcLattice = {
+      ...diagLat,
+      airspace: { maxAltitudeM: (la, lo) => Math.hypot(la - diagLat.lats[oMid]!, lo - diagLat.lons[oMid]!) < 0.05 ? 884 : Infinity }
+    };
+    crownLat.groundM.fill(310); crownLat.crestM.fill(310);
+    crownLat.groundM[oMid] = 600; crownLat.crestM[oMid] = 1600;
+    const crownAir = resolveOriginAir(crownLat, sport, oMid, crownLat.lats[oMid]!, crownLat.lons[oMid]!, 600, { fx: 4.3, fy: 4 });
+    expect(crownAir.flank).toBe(false);
+    for (const p of ['pg-club', 'pg-sport', 'pg-comp', 'hang-glider'] as const) {
+      const crownEst = suggestXcRoutes(crownLat, { lat: crownLat.lats[oMid]!, lon: crownLat.lons[oMid]!, name: 'Crown Terrace', groundM: 600 }, { polar: p });
+      expect(crownEst.routes).toHaveLength(0);
+      expect(crownEst.summary.unflyableReason).toBe('hazard');
+    }
+  });
+
+  it('flags domainClipped on un-cropped regional borders and !covered edges while keeping interior, cropped windows, covered coastlines, and GFS sub-cells false', () => {
+    // 1. Regional non-wrapping lattice (Mt Hutt E-W corridor near eastern wrf-nz-alps-1p5km border, windowClipped.east = false)
+    const base = makeSyntheticLattice({ columns: 18, rows: 9, lat0: -43.5, lon0: 171.3, windU: 7.5, windV: 0, climbMps: 2.3, ceilingM: 2800 });
+    base.covered.fill(1); base.land.fill(1); base.groundM.fill(500); base.crestM.fill(650);
+    for (let c = 0; c < 18; c++) for (const r of [0, 1, 7, 8]) base.crestM[r * 18 + c] = 3200;
+    const mtHuttCell = 4 * 18 + 8; // E-W corridor flying east into col 16..17 border
+    const mtHuttOrigin = { lat: base.lats[mtHuttCell]!, lon: base.lons[mtHuttCell]!, name: 'Mt Hutt', groundM: 1200 };
+
+    const uncroppedEast: XcLattice = { ...base, windowClipped: { top: true, bottom: true, west: true, east: false } };
+    const eastEdgeEst = suggestXcRoutes(uncroppedEast, mtHuttOrigin, { mode: 'open', polar: 'pg-sport' });
+    expect(eastEdgeEst.routes.length).toBeGreaterThan(0);
+    expect(eastEdgeEst.routes[0]!.domainClipped).toBe(true);
+
+    // Same geometry when the window WAS cropped inside a larger domain (e.g. windowed GFS/ICON where east=true) -> domainClipped: false!
+    const croppedAll: XcLattice = { ...base, windowClipped: { top: true, bottom: true, west: true, east: true } };
+    const croppedEst = suggestXcRoutes(croppedAll, mtHuttOrigin, { mode: 'open', polar: 'pg-sport' });
+    expect(croppedEst.routes.length).toBeGreaterThan(0);
+    expect(croppedEst.routes[0]!.domainClipped).toBe(false);
+
+    // Interior flight away from un-cropped borders -> domainClipped: false
+    const calmInterior: XcLattice = {
+      ...makeSyntheticLattice({ columns: 24, rows: 24, lat0: -43.5, lon0: 171.0, windU: 0, windV: 0, climbMps: 1.5, ceilingM: 2400 }),
+      windowClipped: { top: false, bottom: false, west: false, east: false }
+    };
+    calmInterior.covered.fill(1); calmInterior.land.fill(1); calmInterior.groundM.fill(500); calmInterior.crestM.fill(600);
+    // Surround outer ring (<=3 or >=20) with high mountains / zero lift so tasks stay strictly in the interior [5..18]
+    for (let r = 0; r < 24; r++) for (let c = 0; c < 24; c++) {
+      if (c <= 3 || c >= 20 || r <= 3 || r >= 20) calmInterior.crestM[r * 24 + c] = 3200;
+      if (c >= 16) calmInterior.land[r * 24 + c] = 0; // covered sea coastline (covered=1, land=0) at c=16..23!
+    }
+    const coastTurnOrigin = { lat: calmInterior.lats[12 * 24 + 12]!, lon: calmInterior.lons[12 * 24 + 12]!, groundM: 500 };
+    const coastEst = suggestXcRoutes(calmInterior, coastTurnOrigin, { polar: 'pg-sport' });
+    expect(coastEst.routes.length).toBeGreaterThan(0);
+    expect(coastEst.routes.every(r => r.domainClipped === false)).toBe(true); // covered sea coastline is NOT a model edge!
+
+    // Uncovered neighbor (!covered[nb]) inside a cropped window DOES trigger domainClipped: true
+    const uncovInside: XcLattice = { ...croppedAll, covered: croppedAll.covered.slice() };
+    for (let r = 0; r < 9; r++) uncovInside.covered[r * 18 + 17] = 0;
+    const uncovEst = suggestXcRoutes(uncovInside, mtHuttOrigin, { mode: 'open', polar: 'pg-sport' });
+    expect(uncovEst.routes.length).toBeGreaterThan(0);
+    expect(uncovEst.routes[0]!.domainClipped).toBe(true);
+
+    // Coarse 22 km wrapped global GFS/ICON lattice with fractional sub-cell vertices -> domainClipped: false
+    const gfsCoarse: XcLattice = {
+      ...makeSyntheticLattice({ columns: 36, rows: 16, lat0: -44.5, lon0: 170.0, wrapLongitude: true, windU: 1.0, windV: 0, climbMps: 2.1, ceilingM: 2800 }),
+      dxM: 22_000, dyM: 24_000, windowClipped: { top: true, bottom: true, west: true, east: true }
+    };
+    gfsCoarse.covered.fill(1); gfsCoarse.land.fill(1); gfsCoarse.groundM.fill(500); gfsCoarse.crestM.fill(650);
+    const gfsCell = 8 * 36 + 18;
+    const gfsSolved = solveXcOpenGrid(gfsCoarse, XC_POLAR_PRESETS['pg-sport']);
+    const gfsOrigTp = { lat: gfsCoarse.lats[gfsCell]!, lon: lonNear(gfsCoarse.lons[gfsCell]!, 0), groundM: 500 };
+    const gfsGraph = buildCandidateGraph(gfsCoarse, gfsSolved, gfsOrigTp, locateLatticePoint(gfsCoarse, gfsOrigTp.lat, gfsOrigTp.lon), [0, 1, 2, 3], XC_POLAR_PRESETS['pg-sport']);
+    expect(gfsGraph.vertices.some(v => v.fx !== Math.round(v.fx) || v.fy !== Math.round(v.fy))).toBe(true);
+    expect(gfsGraph.vertices.every(v => v.clipped === false)).toBe(true);
+  });
+
+  it('maps node-aligned (N-1)*k+1 regional and wrapped GFS N*k fine grids to disjoint Voronoi bounds at -45S without 7-19 km shift', async () => {
+    const f1: XcFrameMeta[] = [{ id: 'v0', validTime: '2026-12-30T01:00:00.000Z', validMs: Date.UTC(2026, 11, 30, 1) }];
+    const baseFields = [
+      { layer: 'overview-terrain-m', ...OVERVIEW_TERRAIN_ENCODING },
+      { layer: 'thermal-velocity', ...FIELD_ENCODINGS['thermal-velocity']! },
+      { layer: 'surface-lcl-msl', ...FIELD_ENCODINGS['surface-lcl-msl']! },
+      { layer: 'star-rating', ...FIELD_ENCODINGS['star-rating']! },
+      { layer: 'precip-rate', ...FIELD_ENCODINGS['precip-rate']! },
+      { layer: 'wind-gust-10m', ...FIELD_ENCODINGS['wind-gust-10m']! },
+      { layer: 'cape-jkg', ...FIELD_ENCODINGS['cape-jkg']! }
+    ];
+    const runHotspot = async (natG: RegularLatLonGrid, fineG: RegularLatLonGrid, hotLx: number, hotLy: number, win?: { lat: number; lon: number; radiusM: number }) => {
+      const liftCols = liftOverviewLayout(fineG, 2).columns, fldCols = fieldLayout(natG, 1).columns;
+      const provider: MapDataChunkProvider = {
+        async readFrame(frameId) {
+          return {
+            version: 6, frame: frameId, levels: 1, tileSize: 64, fineTileSize: 64 as const, wind: [], fine: [],
+            overview: [{ stride: 1, shards: [] }], lift: [{ stride: 2, shards: [] }],
+            fields: baseFields.map(f => ({ layer: f.layer, scale: f.scale, offset: f.offset, levels: [{ stride: 1 }], shards: [] }))
+          };
+        },
+        async readSpans(_fr, kind, _s, size, spans) {
+          const map = new Map<number, Uint8Array>();
+          for (const sp of spans) for (let id = sp.start; id < sp.start + sp.count; id++) {
+            if (kind === 'lift-2') {
+              const raw = new Uint8Array(size), dv = new DataView(raw.buffer);
+              const tx = (id % liftCols) * LIFT_OVERVIEW_TILE_SIZE, ty = Math.floor(id / liftCols) * LIFT_OVERVIEW_TILE_SIZE;
+              for (let i = 0; i < LIFT_OVERVIEW_TILE_SIZE ** 2; i++) {
+                const lx = tx + (i % LIFT_OVERVIEW_TILE_SIZE), ly = ty + Math.floor(i / LIFT_OVERVIEW_TILE_SIZE);
+                const hot = lx === hotLx && ly === hotLy;
+                // Only the single lift-2 texel (hotLx, hotLy) has STATUS_VALID lift (and 2400 m ground spire); all others are STATUS_NO_LIFT at 500 m.
+                // Under disjoint Voronoi bounds, EXACTLY ONE XC cell can observe this texel!
+                dv.setUint16(i * 6, encodeLift(hot ? 2800 : 500), true);
+                dv.setUint16(i * 6 + 2, encodeLift(hot ? 400 : 0), true);
+                dv.setUint8(i * 6 + 4, hot ? STATUS_VALID : STATUS_NO_LIFT);
+              }
+              map.set(id, toBytePlanes(raw, 6));
+            } else if (kind === 'overview-1') {
+              map.set(id, encodeOverviewMode(new Float32Array(WIND_OVERVIEW_CELLS).fill(2), new Float32Array(WIND_OVERVIEW_CELLS), new Uint8Array(WIND_OVERVIEW_CELLS).fill(STATUS_VALID)));
+            } else {
+              const fd = baseFields.find(f => `field-${f.layer}` === kind)!;
+              const raw = new Uint8Array(size), dv = new DataView(raw.buffer);
+              const tx = (id % fldCols) * FIELD_TILE_SIZE;
+              for (let i = 0; i < FIELD_TILE_SIZE ** 2; i++) {
+                const _x = tx + (i % FIELD_TILE_SIZE);
+                let val = 0, fl = STATUS_VALID;
+                if (fd.layer === 'overview-terrain-m') val = 500;
+                else if (fd.layer === 'thermal-velocity') val = 2.4;
+                else if (fd.layer === 'surface-lcl-msl') { val = 2900; fl = STATUS_VALID | CLOUD_LAND | (CLOUD_CUMULUS << CLOUD_TIER_SHIFT); }
+                else if (fd.layer === 'star-rating') val = 4.0;
+                else if (fd.layer === 'wind-gust-10m') val = 4.0;
+                else if (fd.layer === 'cape-jkg') val = 50;
+                dv.setUint16(i * 3, Math.round(val * fd.scale) + fd.offset, true);
+                dv.setUint8(i * 3 + 2, fl);
+              }
+              map.set(id, toBytePlanes(raw, 3));
+            }
+          }
+          return map;
+        }
+      };
+      return buildMapDataXcLattice({ model: 'voronoi', buildId: 'v', localSolarDate: '2026-12-30', nativeGrid: natG, fineGrid: fineG, frames: f1, provider, ...(win ? { window: win } : {}) });
+    };
+
+    // 1. Regional (N-1)*2+1 grid at -45S (xcS = 2 -> 2x2 lift-2 texels/cell -> span = 2, and 25% of 4 = 1 texel -> climbMps > 0 on the unique owning cell!)
+    //    Use width=201 so legacy `201/101 = 1.99` drift would shift x=95 by 1 full texel into the wrong cell if not node-aligned!
+    const regNat: RegularLatLonGrid = { kind: 'regular-latlon', width: 101, height: 81, lat0: -43.0, lon0: 168.0, dx: 0.038, dy: -0.027, wrapLongitude: false, earthRadiusM: 6_371_229 };
+    const regFine: RegularLatLonGrid = { ...regNat, width: (regNat.width - 1) * 2 + 1, height: (regNat.height - 1) * 2 + 1, dx: 0.019, dy: -0.0135 };
+    const hotPt = prepareGridGeometry(fineGFrom(regFine)).gridToGeographic(95 * 2 + 0.5, 65 * 2 + 0.5)!;
+    function fineGFrom(g: RegularLatLonGrid) { return g; }
+    const regFull = await runHotspot(regNat, regFine, 95, 65);
+    const regHits = Array.from(regFull.climbMps).reduce<number[]>((acc, v, i) => (v > 0 && acc.push(i), acc), []);
+    expect(regHits).toHaveLength(1); // Strictly disjoint: texel (95, 65) belongs to 1 and only 1 XC cell!
+    expect(regHits[0]).toBe(locateLatticePoint(regFull, hotPt.lat, hotPt.lon).cell); // Zero shift at -45S!
+    const regWin = await runHotspot(regNat, regFine, 95, 65, { lat: hotPt.lat, lon: hotPt.lon, radiusM: 35_000 });
+    const regWinHits = Array.from(regWin.climbMps).reduce<number[]>((acc, v, i) => (v > 0 && acc.push(i), acc), []);
+    expect(regWinHits).toHaveLength(1);
+    expect(regWinHits[0]).toBe(locateLatticePoint(regWin, hotPt.lat, hotPt.lon).cell);
+
+    // 2. Wrapped global GFS grid: width = N * 2 (wrapped X), height = (M - 1) * 2 + 1 (clamped Y) at -45S, whole-domain AND regional window!
+    //    `xcS = 1` (`0.25 deg` ~ 27 km > 6 km targetStepM -> 1x1 native cell = 1x1 lift-2 texel!), where legacy `ky = 145/73 = 1.9863` shifted -45S by 1 texel!
+    const gfsNat: RegularLatLonGrid = { kind: 'regular-latlon', width: 144, height: 73, lat0: 90, lon0: -180, dx: 2.5, dy: -2.5, wrapLongitude: true, earthRadiusM: 6_371_229 };
+    const gfsFine: RegularLatLonGrid = { ...gfsNat, width: gfsNat.width * 2, height: (gfsNat.height - 1) * 2 + 1, dx: 1.25, dy: -1.25 };
+    // -45S is native row ny = 54 (90 - 54 * 2.5 = -45), lon +170E is native col nx = 140 (-180 + 140 * 2.5 = +170)
+    const gfsPt = { lat: -45, lon: 170 };
+    const gfsFull = await runHotspot(gfsNat, gfsFine, 140, 54);
+    const gfsHits = Array.from(gfsFull.climbMps).reduce<number[]>((acc, v, i) => (v > 0 && acc.push(i), acc), []);
+    expect(gfsHits).toHaveLength(1);
+    expect(gfsHits[0]).toBe(locateLatticePoint(gfsFull, gfsPt.lat, gfsPt.lon).cell);
+    // Regional crop window clears `wrapLongitude = false` on the cropped lattice while `natWrap` stays `true` -> exact same disjoint bounds!
+    const gfsWin = await runHotspot(gfsNat, gfsFine, 140, 54, { lat: -45, lon: 170, radiusM: 600_000 });
+    expect(gfsWin.wrapLongitude).toBe(false);
+    const gfsWinHits = Array.from(gfsWin.climbMps).reduce<number[]>((acc, v, i) => (v > 0 && acc.push(i), acc), []);
+    expect(gfsWinHits).toHaveLength(1);
+    expect(gfsWinHits[0]).toBe(locateLatticePoint(gfsWin, gfsPt.lat, gfsPt.lon).cell);
   });
 });

@@ -22,28 +22,23 @@ export const localBars = (spot: Spot, day: number, assess = (ms: number): Assess
   barsFrom(hoursThere(spot, day).map(assess), spot);
 
 let near: Reading<Spot> | null = null;
-/** The start of the open route. */
-const startOnly = (): Pos | undefined => (S.pane === 'route' ? S.route.points[0] : undefined);
 /** On the map, or under a pane of a phone. */
-const isStillThere = ({ at }: Spot): boolean => {
-  if (isInView(at)) return true;
-  if (isWide()) return false;
-  const box = wholeBox();
-  return isInBox(box, [xNear(at[0], (box[0] + box[2]) / 2), at[1]]);
-};
+const isStillThere = (at: Pos, box = wholeBox()): boolean =>
+  isInView(at) || (!isWide() && isInBox(box, [xNear(at[0], (box[0] + box[2]) / 2), at[1]]));
 /**
  * The place that stands for the view: the launch nearest to the start of a new route, else the one that the pilot had open last, else the one
  * nearest to the centre of the map. Without launches it is the start or the centre itself. A launch stands for the view as long as it is there,
  * and the one of the pilot again when it is back.
  */
 function nearest(): Reading<Spot> {
-  const start = startOnly();
+  const p0 = S.pane === 'route' && S.route.points[0];
+  const start = p0 && isStillThere(p0) ? p0 : undefined;
   const launches = viewFeed().launches(wholeBox());
   const all = valueOf(launches);
   /** As the feed has it now: a launch can get its ground and its sectors later. One that stands in must be in the list. */
   const current = (spot: Spot | null, isOwn: boolean): Spot | null => {
     const now = spot && (all?.find(({ id }) => id === spot.id) ?? (isOwn || !all ? spot : null));
-    return now && isStillThere(now) ? now : null;
+    return now && isStillThere(now.at) ? now : null;
   };
   const kept = start ? null : (current(S.lastSite, true) ?? current(S.standIn, false));
   if (kept) {

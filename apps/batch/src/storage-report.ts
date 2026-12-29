@@ -1,6 +1,6 @@
 import { RETENTION_DAYS, type ModelId } from '@av/contracts';
 import { historyPrefix, historyRuns } from '@av/contracts/history';
-import { legacyRouteWeatherPrefix, routeWeatherKey, routeWeatherPrefix } from '@av/contracts/route-weather';
+import { legacyRouteWeatherPrefixes, routeWeatherKey, routeWeatherPrefix } from '@av/contracts/route-weather';
 import { seriesPrefix } from '@av/contracts/wind-series';
 import { isTopLevelIndexedCopyIndex, retainedIndexedCopies } from './indexed-copy-retention.js';
 import { cleanupEligible, readPointer, safeId } from './publication.js';
@@ -38,7 +38,7 @@ export interface StorageReport {
   history: Bytes & { runs: number; unknownSizes: number };
   /** `xc/v1/{model}/`: a 4-polar precomputed XC file a run; the xc job removes those of builds the pointer no longer retains. */
   xc: Bytes & { unknownSizes: number };
-  /** `route-weather/v2/{model}/` (plus transitional `v1` drain): totals, kept copies, projected removals for a stable pointer (`projectionLatestBuildId`), and unreferenced copies without a pointer. `indexed` checks top-level `index.bin` presence and cannot prove integrity. */
+  /** `route-weather/v3/{model}/` (plus transitional `v2`/`v1` drain): totals, kept copies, projected removals for a stable pointer (`projectionLatestBuildId`), and unreferenced copies without a pointer. `indexed` checks top-level `index.bin` presence and cannot prove integrity. */
   routeWeather: IndexedCopyReport;
 }
 
@@ -134,9 +134,9 @@ export async function storageReport(store: ObjectStorage, model: ModelId, now = 
   const current = (await readPointer(store, model, signal)).pointer;
   const kept = current ? retainedIndexedCopies(current, current.latestBuildId) : new Set<string>();
   const series = await classifyIndexedCopies(store, [seriesPrefix(model, '')], 'index.json', Boolean(current), kept, signal);
-  // Transitional v2 + v1 classification while route-weather/v1 drains; remove legacyRouteWeatherPrefix after 2027-01-05.
+  // Transitional v3 + v2 + v1 classification while v1/v2 drain; remove legacyRouteWeatherPrefixes after 2027-01-06.
   const routeWeather = await classifyIndexedCopies(
-    store, [routeWeatherPrefix(model, ''), legacyRouteWeatherPrefix(model, '')], routeWeatherKey('').slice(1), Boolean(current), kept, signal
+    store, [routeWeatherPrefix(model, ''), ...legacyRouteWeatherPrefixes(model)], routeWeatherKey('').slice(1), Boolean(current), kept, signal
   );
   const total = async (prefix: string) => {
     const tally = { ...empty(), unknownSizes: 0 };

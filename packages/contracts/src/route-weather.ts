@@ -29,9 +29,12 @@ export function routeGrid(grid: Grid, targetStepM = ROUTE_STEP_M) {
   };
 }
 
-export const routeWeatherPrefix = (model: string, buildId: string): string => `route-weather/v2/${model}/${buildId}`;
-/** Previous route-weather prefix, exported solely for transitional pruning and storage tallying until v1 empties. */
-export const legacyRouteWeatherPrefix = (model: string, buildId: string): string => `route-weather/v1/${model}/${buildId}`;
+export const routeWeatherPrefix = (model: string, buildId: string): string => `route-weather/v3/${model}/${buildId}`;
+/** Previous route-weather prefixes, exported solely for transitional pruning and storage tallying until v1 and v2 empty. */
+export const legacyRouteWeatherPrefixes = (model: string, buildId = ''): readonly [string, string] => [
+  `route-weather/v2/${model}/${buildId}`,
+  `route-weather/v1/${model}/${buildId}`
+];
 
 export const routeWeatherKey = (prefix: string, part?: number): string =>
   part === undefined ? `${prefix}/index.bin` : `${prefix}/${part}.bin`;
@@ -67,7 +70,7 @@ function directory(m: ManifestV5, map: Ref) {
   const layout = routeWeatherLayout(m);
   if (!layout || (m.mapData && !sameObjectRef(m.mapData, map))) throw new Error('Route weather identity mismatch');
   const header = new TextEncoder().encode(JSON.stringify([
-    'route-weather/v2', m.model, m.buildId, map.bytes, map.sha256, m.expiresAt,
+    'route-weather/v3', m.model, m.buildId, map.bytes, map.sha256, m.expiresAt,
     m.surfaces.map(s => [s.kind, s.gridHash, s.grid.width, s.grid.height]),
     renderedFrames(m).map(f => [f.id, f.validTime]),
     ...(layout.spatial ? [['spatial', layout.stride, layout.cellBytes, layout.tile, layout.hours, layout.tilesPerPart]] : [])
