@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { pathToFileURL } from 'node:url';
-import { paraglidingExcludedName } from '@av/client/sites';
+import { closedSiteName, paraglidingExcludedName } from '@av/contracts/site-name';
 import { decodeIndex, TILE_ZOOM, tileKey } from '../apps/preview/src/features/sites/site-catalog';
 import { createSiteSlugIndex, slugShards } from '../apps/preview/src/features/sites/site-slug';
 import { widenSectors } from '../apps/preview/src/features/sites/site-facing';
@@ -185,7 +185,7 @@ export type TerrainFinder = (lat: number, lon: number) => LaunchTerrain | undefi
 const noTerrain: TerrainFinder = () => undefined;
 
 function closedLaunch(name: string | null | undefined, tags: SourceSite['tags']): boolean {
-  if (/\b(?:closed|stengt for all flyving)\b/i.test(name ?? '')) return true;
+  if (closedSiteName(name)) return true;
   if (!tags) return false;
   if ([tags.access, tags.status, tags.disused, tags.abandoned].some(value => value != null && typeof value !== 'string')) return true;
   if (tags.access === 'no' || tags.status === 'inactive' || tags.disused === 'yes' || tags.abandoned === 'yes') return true;

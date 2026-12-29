@@ -1,13 +1,13 @@
 import type { PinnedBuild } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
-import { intervalFields, isTrailingHazard } from '@av/client/route/hazards';
+import { arrivalInterval, intervalFields, isTrailingHazard } from '@av/client/route/hazards';
 import { renderedFrames } from '@av/contracts/publication';
 import { DEFAULT_SPEED_KMH } from '@av/client/route/model';
 import { hourOf, localTime } from './hours.ts';
 import { readAirspace, readWave } from './overlays.ts';
-import { instant, iso, mapLink, plan } from './plan.ts';
+import { iso, mapLink, plan } from './plan.ts';
 import { readRoute } from './route.ts';
-import { AskError, today, type Options, type Place } from './runs.ts';
+import { AskError, instant, today, type Options, type Place } from './runs.ts';
 import { driverLink, geometry, taskInput, taskLink, type Task } from './task-link.ts';
 import type { LaunchClient } from './upstream.ts';
 
@@ -22,24 +22,26 @@ async function pickupAt(api: LaunchClient, build: PinnedBuild, destination: Plac
   };
   const loader = api.pointSeries(build, { lat, lon }, { terrain: false, visibility: true });
   try {
-    const support = intervalFields(build), mapped = renderedFrames(build.manifest);
-    const interval = support.precipTrailing || support.gustTrailing
-      ? mapped.find(f => Date.parse(f.intervalStart) < ms && ms <= Date.parse(f.intervalEnd)) : undefined;
-    const only = new Set(mapped.filter(f => Date.parse(f.validTime) === Date.parse(valid) || f === interval).map(f => f.id));
+    const support = intervalFields(build), mapped = renderedFrames(build.manifest), validMs = Date.parse(valid);
+    const interval = support.precipTrailing || support.gustTrailing ? arrivalInterval(mapped, ms, validMs) : undefined;
+    const only = new Set(mapped.filter(f => Date.parse(f.validTime) === validMs || f === interval).map(f => f.id));
     const { frames } = await loader.load('forecast', options.signal, { only });
-    const row = frames.find(f => Date.parse(f.validTime) === Date.parse(valid));
+    const row = frames.find(f => Date.parse(f.validTime) === validMs);
     if (row) {
       const hour = hourOf(row, build, timeZone, true, options.now());
       const period = frames.find(f => f.id === interval?.id);
-      const trailing = period && hourOf(period, build, timeZone, true, options.now());
+      const trailing = period === row ? hour : period && hourOf(period, build, timeZone, true, options.now());
       const rain = support.precipTrailing ? trailing : hour, gust = support.gustTrailing ? trailing : hour;
       const wind_10m = { ...hour.wind_10m, gust_mps: gust?.wind_10m.gust_mps, gust_window_h: gust?.wind_10m.gust_window_h };
-      const hazards = [...hour.hazards.filter(h => !isTrailingHazard(h, support)),
-        ...(trailing?.hazards ?? []).filter(h => isTrailingHazard(h, support))];
+      const atArrival = <T extends typeof hour.hazards[number]>(snapshot: readonly T[] = [], later: readonly T[] = []) =>
+        [...snapshot.filter(h => !isTrailingHazard(h, support)), ...later.filter(h => isTrailingHazard(h, support))];
+      const missing_checks = hour.missing_checks.filter(id => id !== 'rain' && id !== 'gust');
+      if (rain?.rain_mm_h == null) missing_checks.push('rain');
+      if (wind_10m.gust_mps == null) missing_checks.push('gust');
       return { ...pickup, weather: { valid_utc: hour.valid_utc, wind_10m, gust_valid_utc: gust?.valid_utc,
         rain_mm_h: rain?.rain_mm_h, rain_window_h: rain?.rain_window_h, rain_valid_utc: rain?.valid_utc,
-        hazards, cautions: hour.cautions, visibility_m: hour.visibility_m,
-        missing_checks: [...hour.missing_checks, ...rain?.rain_mm_h == null ? ['rain'] : [], ...wind_10m.gust_mps == null ? ['gust'] : []] } };
+        hazards: atArrival(hour.hazards, trailing?.hazards), cautions: atArrival(hour.cautions, trailing?.cautions),
+        visibility_m: hour.visibility_m, missing_checks } };
     }
   } catch {
     options.signal.throwIfAborted();

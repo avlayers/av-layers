@@ -1,7 +1,7 @@
 /** The listed launches, from the files of the site, one per square. */
 import { SITE_SQUARES } from '@av/client/site-squares';
 import { SITE_TILES } from '@av/client/site-version';
-import { eachRow, validSection, type SiteIndex } from '@av/client/sites';
+import { eachRow, isShut, validSection, type SiteIndex } from '@av/client/sites';
 import { isInBox, placeId, WORLD, xNear, xy, type Box, type Listed, type Pos } from '@av/pilot';
 import type { Fit } from '@av/sky';
 import { Cache } from '@av/sky/cache';
@@ -25,11 +25,6 @@ type Section = NonNullable<SiteIndex['pge']>;
 /** Two bits for each of the eight wind directions. */
 const sectorsOf = (wind: number): readonly Fit[] =>
   Array.from({ length: 8 }, (_, i) => Math.min(2, (wind >> (i * 2)) & 3) as Fit);
-/** Closed launches have no wind directions. Files without the `shut` flag do not tell which launches without directions are closed. */
-function isShut({ shut, wind }: Section, i: number): boolean | null {
-  if (shut) return shut.includes(i);
-  return wind?.[i] ? false : null;
-}
 function rowsOf(section: Section): Row[] {
   const rows: Row[] = [];
   eachRow(section, (i, lat, lon) => {

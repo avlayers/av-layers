@@ -7,7 +7,7 @@ import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { MAX_SAMPLE_POINTS } from '@av/contracts/point-products';
 import { isForcingCycle, type ModelId } from '@av/contracts/publication';
 import { lruSet } from '../client-lru.ts';
-import { intervalFields } from './hazards.ts';
+import { arrivalInterval, intervalFields } from './hazards.ts';
 
 export type ParentReader = Partial<Pick<ApiClient, 'latest' | 'sample' | 'run' | 'samples' | 'isWithdrawn' | 'onWithdrawal'>>;
 export interface ParentReading {
@@ -147,10 +147,9 @@ function parentIntervals(locations: readonly (ParentPoint & { etaMs: number })[]
     if (!build) return;
     const support = intervalFields(build);
     if (!support.precipTrailing && !support.gustTrailing) return;
-    const frame = build.manifest.frames.find(f => Date.parse(f.intervalStart) < etaMs && etaMs <= Date.parse(f.intervalEnd));
+    const frame = arrivalInterval(build.manifest.frames, etaMs, validMs);
     const time = frame ? Date.parse(frame.validTime) : null;
     if (time === validMs) return;
-    if (time === null && etaMs === validMs && build.manifest.frames.some(f => Date.parse(f.validTime) === validMs && f.intervalStart === f.intervalEnd)) return;
     const index = time === null ? -1 : checks.length;
     if (time !== null) {
       checks.push({ ...lookup({ lat, lon, validMs: time, pinnedTo: build }), location: locations[i]! });

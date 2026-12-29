@@ -1,6 +1,6 @@
 import {
-  classifyForecastDays, eligibleRun, launchTileHours, pointCardValues, SURFACE_VISIBILITY_BANDS_M, type PointFrame, dayStars, daytime, expectedDaylight, localMs, pointHourStars,
-  resolveAutoBuild, siteDay, wholeStars, zoneClock, type PinnedBuild
+  classifyForecastDays, readableRuns, launchTileHours, pointCardValues, SURFACE_VISIBILITY_BANDS_M, type PointFrame, dayStars, daytime, expectedDaylight, localMs, pointHourStars,
+  LIFT_LAYERS, resolveAutoBuild, siteDay, wholeStars, zoneClock, type PinnedBuild
 } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { launchTileAt } from '@av/contracts/launch-file';
@@ -8,9 +8,9 @@ import { PRODUCTS } from '@av/contracts/models';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { askedDates, keptList, pastDays, pastModel } from './history.ts';
 import { applied, cause, daylightHourOpen, daylightOver, daysRanked, dayWindows, hourOf, judgeHour, localTime, reading, round, lowVisibility, MELLOW, NOT_ASSESSED, rulesOf, WINDOWS, withReason, type Goal, type Hour, type Rules } from './hours.ts';
-import { launchByDeadline, directions, launchAt, siteAt, spot, spotOf, type LaunchAt, type NearLaunch } from './launches.ts';
+import { launchByDeadline, directions, launchAt, launchName, siteAt, spot, spotOf, type LaunchAt, type NearLaunch } from './launches.ts';
 import { overnightRain } from './rain.ts';
-import { AskError, appLink, autoPicker, basis, covers, LIFT_LAYERS, pinnedBuild, today, weekday, type Api, type Options, type Place } from './runs.ts';
+import { AskError, appLink, autoPicker, basis, covers, pinnedBuild, today, weekday, type Api, type Options, type Place } from './runs.ts';
 import { ATTRIBUTION } from './site-catalogue.ts';
 import { UpstreamLimitError, type KeptBuild, type LaunchClient } from './upstream.ts';
 
@@ -250,14 +250,14 @@ export async function pointForecast(api: Api | PointApi, request: PointRequest, 
     days
   };
 }
-const named = ({ name, region, country, lat, lon }: NearLaunch) => ({ name, region, country, lat, lon });
+const named = (site: NearLaunch) => ({ ...launchName(site), region: site.region, country: site.country, lat: site.lat, lon: site.lon });
 /** What the catalogue knows of the place, and what it could not say. */
 function launchHead(found: LaunchAt | null) {
   if (!found) return { lookup_failed: true };
   const { launch, facingUnread, also, nearest } = found;
   if (!launch) return { none_within_100_m: true, ...(nearest ? { nearest: { ...named(nearest), distance_km: round(nearest.distanceKm, 1) } } : {}) };
   return { ...named(launch), altitude_msl_m: launch.altitude ?? null, ...(launch.wind ? { wind_directions: directions(launch) } : facingUnread ? { direction_unread: true } : { no_direction: true }),
-    also_here: also.map(other => ({ name: other.name, ...(other.wind ? { good: directions(other).good } : {}) })) };
+    also_here: also.map(other => ({ ...launchName(other), ...(other.wind ? { good: directions(other).good } : {}) })) };
 }
 
 /** What every field and verdict of the answers means; the instructions point here. */
@@ -313,9 +313,10 @@ const GLOSSARY = {
   find: 'Each day\'s groups rank the named launches of one run; a second group, on the coarser global model, holds launches the regional run does not reach or could not give: never compare ranks across groups. newer_run_available: the newest run has no launch file yet, so an earlier one was read. launches_without_direction are not ranked: closed sites are among them, and with goal wind the launches that take any wind, such as tow fields. launches_unread could not be read: say so. reason no_launch_with_known_direction: none can be checked against the wind; use point and ask which way the launch faces. also_within_3_km: up to five other launches there with a window, and where their wind should blow from. Without altitude_msl_m the launch\'s height is unknown: lift and cloudbase were not checked against it.',
   places: 'Several places, each its own forecast in the order asked, not ranked. Each day has its model_ground_m. same_model_cell_as: both places read one model cell that day: stars and wind aloft are the same data, and small differences in climb and 10 m wind are only interpolation. Lift can differ with the ground\'s height, and windows and reasons with each launch\'s height and facing: those differences count. Days with a different run are another model\'s: do not compare them closely. unread: time, request_limit or failed: ask for that place alone. With detail hours only the hours in between are listed; windows keep to them too, the summary is the whole day\'s.',
   windows: `Runs of daylight hours that count: every check made, no hazard, wind the launch takes, cloudbase above it, the pilot's limits kept and, for soaring, stars above 0 and lift above launch; for mellow, no caution, storm-risk or rain, wind under ${MELLOW.wind} km/h, gusts under ${MELLOW.gust}, climb under ${MELLOW.climb} m/s, and with launch_wind_uncertain the 750 m wind under ${MELLOW.wind} too; for wind, a known facing and at least min_wind_kmh, no stars or lift needed: the wind fits the slope, whether it carries a wing is not rated. from and to are the first and last hour that count: to 15:00 means until 16:00, or sunset if sooner. Times are the asked place's (own_time_zone: the launch's, when it differs); sunset is the launch's. hour_before and hour_after say what ends it (hourly-forecast-ends: the data stops, not the flying); without them the daylight, the run's start or the present hour does. The best two are listed, more_windows counts the rest; launches_with_window counts launches (on an early_look day, those with a usable three-hourly point). stars is the window's best; best_hour is the hour with most stars, then climb (mellow: least gusts; wind: steadiest), and launch_fit and from_deg are that hour's; hours under ${SURFACE_VISIBILITY_BANDS_M.veryLow} m of visibility count for none of these when the window has clearer ones; max_ and min_ values are the whole window's. cross_hours: wind from the side of the launch. gusty_hours: gusts of 30 km/h or more. min_cloudbase_above_launch_m: the lowest cumulus base; the real one can be a few hundred metres lower. min_visibility_m: shown under ${SURFACE_VISIBILITY_BANDS_M.reduced / 1000} km.`,
-  launch: 'In point: the catalogued launch within 100 m of the coordinates, whose facing and height the windows use. no_direction: the catalogue gives none, so any wind direction counted; it may be closed: say so before any window. direction_unread or lookup_failed: the facing (and height) could not be read: call again. none_within_100_m: only the wind\'s strength was judged; if nearest is the pilot\'s launch, call again with its coordinates. also_here: others at the spot, which the windows are not for. launch_wind_direction: checked, estimated_from_terrain (a guess: ask), your_directions (only limits.wind_from_deg to wind_to_deg; in point they replace a guessed facing or one that takes any wind, in find they are one more filter over every launch), not_checked. launch_height, what lift and cloudbase were compared with: given, catalogue, model_ground (the place itself, wrong for a summit or a launch on a slope) or not_checked.',
+  launch: 'In point: the catalogued launch within 100 m of the coordinates, whose facing and height the windows use. Report restriction first. no_direction: no catalogue facing, so only pilot direction limits apply. Check access before any window. direction_unread or lookup_failed: the facing (and height) could not be read: call again. none_within_100_m: only the wind\'s strength was judged; if nearest is the pilot\'s launch, call again with its coordinates. also_here: others at the spot, which the windows are not for. launch_wind_direction: checked, estimated_from_terrain (a guess: ask), your_directions (only limits.wind_from_deg to wind_to_deg; in point they replace a guessed facing or one that takes any wind, in find they are one more filter over every launch), not_checked. launch_height, what lift and cloudbase were compared with: given, catalogue, model_ground (the place itself, wrong for a summit or a launch on a slope) or not_checked.',
   rank: 'The two best hours\' stars (mellow: up to 4 hours that are not foggy, and light wind; wind: the same hours, and steady wind), half a star less for each of: a wind from the side, gusts from 30 km/h or an estimated facing at the best hour or for half the window, uncertain launch wind, a caution, an advisory, low cloud, low visibility, a hazard right before or after, under 300 m of lift (mellow and wind: of cloudbase) above launch.',
   launch_hours: `hazard_hours, caution_hours, advisory_hours, low_cloud_hours and low_visibility_hours (under ${SURFACE_VISIBILITY_BANDS_M.reduced / 1000} km; visibility_unread: the model gave none, so fog is unknown) cover the launch's remaining daylight, window or not; unchecked_hours could not be checked. partial_day: the run covers only part of the daylight hourly; hours after hourly_until were not checked, so empty lists do not clear them: say so. Where the run has three-hourly points there, they open no window but their hazards are listed.`,
+  restriction: 'closed: all craft. no_paragliding: PG excluded. unspecified: the catalogue flags a restriction without its scope. unknown: an older entry lacks access information. A missing restriction gives no permission.',
   resolve: 'altitude_msl_m: the launch\'s height from the site catalogue; left out when unknown: ask the pilot. distance_km: from the asked point. launches_in_radius: how many launches are within radius_km; candidates shows the 8 nearest (truncated: more exist). nearest_launch: the nearest launch with a known facing when none is within radius_km, left out when none is in the 3 nearest site tiles; it can be far away: give its distance. The same hill can be listed twice from two catalogues with different facings: say so.',
   launch_fit: 'The wind against the launch\'s facing, as the app\'s map marks it: on; cross (from the side); gusty (straight on, gusts from 30 km/h); estimated (straight on, if the facing guessed from terrain is right); calm (under 6 km/h); any-direction; not_checked (no facing known: only the wind\'s strength was judged, not the lee). wind_directions lists where the wind may blow from: good and possible sectors; estimated_from_terrain: guessed from the slope, not surveyed; in resolve, not_available: the catalogue gives none (closed, or no data), not_read: its tile could not be read in time. Without good sectors, ask the pilot which way the launch faces.',
   kept_out: 'What ruled out most midday hours (reasons): in point the day\'s commonest, in find the launches without a window by theirs: a hazard, the app\'s launch limits (wind-over-launch-limit from 28 km/h, gusts-over-launch-limit from 36, wind-aloft-over-launch-limit from 35 at 750 m, wind-aloft-from-behind from 20 over the crest), tailwind, light-tailwind (a light breeze from behind, not strong wind), unchecked, lift (no-soarable-lift, lift-below-launch), cloudbase-below-launch (cumulus base at or under launch: likely in cloud), for mellow a caution, storm-risk, wet or above-mellow-limits (wind, gust or climb), or no-daylight-left. launches_with_hazard_hours counts launches with any hour of each hazard or of storm-risk, window or not. closest_hour: the least bad hour when no launch has a window; it is not a window.',
@@ -367,12 +368,10 @@ function explain(words: readonly string[]) {
   return { glossary, ...(unknown.length ? { unknown_words: unknown } : {}), ...(later.length ? { ask_again: later } : {}) };
 }
 
-const MAX_RUNS = 12, RUN_EXPIRY_MARGIN_MS = 600_000;
-/** The runs of `model` still readable for 10 more minutes, newest first (a cycle built twice: the later expiry, then the later id, as previousRun), without rolled-back ones: what point's and column's `run` take. */
+const MAX_RUNS = 12;
 async function keptRuns(api: Api, model: string, now: number, signal: AbortSignal | undefined) {
   const latest = await api.latest(model, { signal });
-  const kept = (latest.retained ?? []).filter(row => eligibleRun(latest, row.buildId, api) && Date.parse(row.expiresAt) - RUN_EXPIRY_MARGIN_MS > now)
-    .sort((a, b) => Date.parse(b.cycle) - Date.parse(a.cycle) || Date.parse(b.expiresAt) - Date.parse(a.expiresAt) || b.buildId.localeCompare(a.buildId));
+  const kept = readableRuns(latest, now, api);
   return {
     runs: kept.slice(0, MAX_RUNS).map(row => ({ run: row.buildId, cycle_utc: row.cycle, expires_utc: row.expiresAt, ...(row.buildId === latest.manifest.buildId ? { latest: true } : {}) })),
     truncated: kept.length > MAX_RUNS

@@ -1,12 +1,12 @@
 import * as z from 'zod';
-import { resolveAutoBuild, timeZoneOffsetMinutesAt, type PinnedBuild } from '@av/client';
+import { LIFT_LAYERS, resolveAutoBuild, type PinnedBuild } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { nearestFrame } from '@av/client/route/model';
 import { appendLinkedUnits, type LinkedUnits } from '@av/client/route/link';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { mappedFrames } from './route.ts';
 import { localTime } from './hours.ts';
-import { AskError, appLink, basis, covers, LIFT_LAYERS, pinnedBuild, today, type Options, type Place } from './runs.ts';
+import { AskError, appLink, basis, covers, instant, pinnedBuild, today, type Options, type Place } from './runs.ts';
 import type { LaunchClient } from './upstream.ts';
 
 export const TIMESTAMP = z.string().regex(/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/)
@@ -22,19 +22,6 @@ export interface Selection {
 }
 
 export const iso = (ms: number) => new Date(ms).toISOString();
-const DAY = 86_400_000;
-
-/** Reject a missing or repeated civil time unless the caller chose the offset. */
-export function instant(time: string, zone: string): number {
-  if (/Z$|[+-]\d\d:\d\d$/.test(time)) return Date.parse(time);
-  const local = Date.parse(time + 'Z');
-  const offsets = new Set([local - DAY, local, local + DAY].map(ms => timeZoneOffsetMinutesAt(ms, zone)));
-  const matches = [...offsets].map(offset => local - offset * 60_000)
-    .filter(ms => ms + timeZoneOffsetMinutesAt(ms, zone) * 60_000 === local);
-  if (matches.length !== 1) throw new AskError('Ambiguous or missing local hour. Give an explicit UTC offset or Z');
-  return matches[0]!;
-}
-
 function mapFrame(build: PinnedBuild, ms: number) {
   const frames = renderedFrames(build.manifest);
   const id = nearestFrame(mappedFrames(build), ms);

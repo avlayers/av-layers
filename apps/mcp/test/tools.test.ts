@@ -530,6 +530,22 @@ describe('server', () => {
       expect(settle).toHaveBeenCalledWith('pilot', 1, 'call', expect.any(Number));
     });
 
+    it.each([
+      ['Fort Funston (no PG)', 'no_paragliding'],
+      ['6K - Haleakala Ranch (Closed)', 'closed']
+    ])('carries the restriction of %s through name and radius lookups', async (name, restriction) => {
+      vi.stubGlobal('fetch', files);
+      const { result } = await read(await handler().fetch(lookup({ name })));
+      const site = result.structuredContent.candidates[0];
+      expect(site).toMatchObject({ name, restriction, wind_directions: 'not_available' });
+      expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);
+      const near = await resolveNear(options.appOrigin, { lat: site.lat, lon: site.lon, radius_km: 1 }, options.signal);
+      expect(near.candidates[0]).toMatchObject({ ...site, distance_km: 0 });
+      vi.stubGlobal('fetch', (url: string) => url.endsWith(path) ? files(url) : new Response(null, { status: 503 }));
+      const named = await resolveName('https://tile-lost.test', { name }, options.signal);
+      expect(named.candidates[0]).toMatchObject({ name, restriction, wind_directions: 'not_read' });
+    });
+
     it('filters before capping launches and towns, folds accents, and leaves unknown areas absent', async () => {
       vi.stubGlobal('fetch', vi.fn(files));
       const find = async (name: string, country?: string) => (await read(await handler().fetch(lookup({ name, country })))).result.structuredContent;

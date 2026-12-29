@@ -158,7 +158,7 @@ export function createServer(deps: ToolDeps): McpServer {
 
   server.registerTool('resolve', {
     title: 'Launches and towns',
-    description: 'Which place: named launches and towns (by name), or the launches near a point (lat, lon, radius_km), each launch with its height (altitude_msl_m) and where the wind may blow from (wind_directions). No weather: point and find give it. Ask the pilot to choose when ambiguous, truncated or similar in spelling. Never substitute a town for a launch. Include attribution.',
+    description: 'Which place: named launches and towns (by name), or the launches near a point (lat, lon, radius_km), each launch with catalogue restriction when known, height (altitude_msl_m) and wind_directions. No weather: point and find give it. Ask the pilot to choose when ambiguous, truncated or similar in spelling. Never substitute a town for a launch. Include attribution.',
     inputSchema: strictArgs({
       name: z.string().trim().max(128).regex(/\p{L}/u, 'Give a place name').optional(),
       lat: LAT.optional(), lon: LON.optional(),
@@ -256,7 +256,7 @@ export function createServer(deps: ToolDeps): McpServer {
     description: 'The air above one place through a day (date) or at one hour (time): wind and free-air temperature at heights above the model\'s ground and at a launch, summit or camp elevation (launch_msl_m); inversions and, through a day, when each strong one goes; every freezing-level crossing; wind shear between two heights (give shear_agl_m). Use it for inversions, freezing level, shear, summit or launch-height wind, and an expert\'s sounding (levels with time). Not for launch wind, gusts aloft, stars or flying windows (point), icing, or a tow verdict. A day defaults to sunrise to sunset; night or evening hours: set from_local_hour and to_local_hour, at most 18 hours; overnight takes two calls. To explain a point day or hour, pass its run and model.',
     inputSchema: strictArgs({
       lat: LAT, lon: LON,
-      time: TIMESTAMP.optional().describe('One hour: an hour\'s valid_utc from point, or local time at the place such as 2026-06-14T13:00. Give time or date'),
+      time: TIMESTAMP.optional().describe('One hour: an hour\'s valid_utc from point, or local time at the place such as 2026-06-14T13:00. Include an offset for a repeated hour. Give time or date'),
       date: DATE.optional().describe('A local day at the place, YYYY-MM-DD, for its hours from one run. Give time or date'),
       from_local_hour: HOUR.optional().describe('First local hour of the day, 0-23; default the sunrise hour'),
       to_local_hour: HOUR.optional().describe('Last local hour of the day, 0-23; default the sunset hour'),
@@ -292,7 +292,7 @@ export function createServer(deps: ToolDeps): McpServer {
   const output = z.looseObject({ now_utc: z.string(), kind: z.string(), not_assessed: z.array(z.string()) });
   server.registerTool('reach', {
     title: 'XC distance and bearing',
-    description: 'Read the XC map for one wing at start or the civil day peak for date. With an open start and pace, check one line to its first issue. Separate map distance from checked_km. Neither gives a landing field.',
+    description: 'Read the XC map for one wing at start or the civil day peak for date. map.linked_map gives a differing solar-day result at app_url. With an open start and pace, check one line to its first issue. Separate map distance from checked_km. Neither gives a landing field.',
     inputSchema: strictArgs({ ...launch, ...pace, shape: z.enum(['open', 'triangle']).optional(),
       headings: z.enum(['map_best', 'downwind']).optional().describe('One direction at the given pace, default map_best. Downwind uses departure layer wind')
     }).refine(pinned, PINNED).refine(a => !(a.start && a.date), 'Give start or date')
@@ -303,7 +303,7 @@ export function createServer(deps: ToolDeps): McpServer {
 
   server.registerTool('suggest', {
     title: 'Find XC tasks from a launch',
-    description: 'Rank task proposals on a solar date or from the earliest start. Actual departures can be later. Check launch with point and the selected app_url with route before briefing. A proposal can cross wind warnings.',
+    description: 'Rank task proposals on a solar date or from the earliest start. Actual departures can be later. Check launch with point and the selected app_url with route before briefing. Report wind_advisory and danger_airspace for each proposal before selection.',
     inputSchema: strictArgs({ ...launch, mode: z.enum(XC_QUERY_MODES).optional().describe('auto ranks available shapes. oar means out and return'),
       date: DATE.optional().describe('Solar day at launch, beginning at 03:00 solar time'),
       launch_altitude_msl_m: ALTITUDE.optional(), solver_speed_kmh: z.number().int().min(5).max(85).optional().describe('Solver input instead of a preset. Speeds below 36 map to a wing trim near 35 km/h. Use route for exact pace')

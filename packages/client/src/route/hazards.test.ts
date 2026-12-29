@@ -4,13 +4,23 @@ import { STAR_CHECK_GUSTS, STAR_CHECK_HAZARD_INPUT_MISSING, STAR_CHECK_WIND_LOW,
 import { starHour } from '~tests/hour-fixture';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { RouteForecast } from './forecast.ts';
-import { applyHazardSpans, collectHazardSpans, traverseRouteHazardCells } from './hazards.ts';
+import { applyHazardSpans, arrivalInterval, collectHazardSpans, traverseRouteHazardCells } from './hazards.ts';
 import { flightScore, planFlight, readFlight } from './hours.ts';
 import { cumulativeM, planSamples, type RouteFrame } from './model.ts';
 import { clearedGround, crux, hazardRuns, integrateRoute, legWinds, verdict, type GroundLine } from './reading.ts';
 
 const HOUR = 3_600_000;
 const DEG_LAT_M = 111_194.92664455873;
+
+it('ends trailing fields at the exact boundary and keeps a zero-duration initial snapshot only at its instant', () => {
+  const [first, next] = fixtureBuild().manifest.frames;
+  const t = Date.parse(first!.validTime);
+  expect(arrivalInterval([first!, next!], t, t)).toBe(first);
+  expect(arrivalInterval([first!, next!], t + 1, t)).toBe(next);
+  const zero = { ...first!, intervalStart: first!.intervalEnd };
+  expect(arrivalInterval([zero], t, t)).toBe(zero);
+  expect(arrivalInterval([zero], t + 1, t)).toBeUndefined();
+});
 
 function sampleValue(overrides: Partial<RouteSampleValues> = {}): RouteSampleValues {
   return {

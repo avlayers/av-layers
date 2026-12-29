@@ -1,7 +1,8 @@
 import { readBoundedBody } from '@av/client';
-import { eachRow, paraglidingExcludedName, validSection, type Site, type SiteIndex } from '@av/client/sites';
+import { eachRow, isShut, validSection, type Site, type SiteIndex } from '@av/client/sites';
 import { ALL_GOOD, sectorLevel } from '@av/client/launch-fit';
 import { SITE_TILES } from '@av/client/site-version';
+import { closedSiteName, paraglidingExcludedName } from '@av/contracts/site-name';
 import { distanceM } from '@av/contracts/geometry';
 import { launchTileAt } from '@av/contracts/launch-file';
 import { windHeightUncertain, type LaunchSite, type Rules } from './hours.ts';
@@ -9,14 +10,27 @@ import type { Place } from './runs.ts';
 import { catalogue, SiteIndexUnavailable } from './site-catalogue.ts';
 
 /** A named launch near a place, with its wind sectors where the catalogue has them. */
-export interface NearLaunch extends Site { readonly distanceKm: number }
+export interface NearLaunch extends Site {
+  readonly distanceKm: number;
+  readonly restriction?: 'closed' | 'no_paragliding' | 'unspecified' | 'unknown';
+}
+
+const titleRestriction = (name: string) => closedSiteName(name) ? 'closed' : paraglidingExcludedName(name) ? 'no_paragliding' : undefined;
+export const launchName = ({ name, restriction }: Pick<NearLaunch, 'name' | 'restriction'>) => ({ name, restriction: restriction ?? titleRestriction(name) });
 
 export const distanceKm = (a: Place, b: Place): number => distanceM(a, b) / 1000;
 /** One key for a launch in the site index, its site tile and the launch file. */
 export const spot = (latE5: number, lonE5: number) => `${latE5},${lonE5}`;
 export const spotOf = ({ lat, lon }: Place) => spot(Math.round(lat * 1e5), Math.round(lon * 1e5));
 
-type Winds = ReadonlyMap<string, Pick<Site, 'wind' | 'windEstimated'>>;
+type Facing = Pick<NearLaunch, 'wind' | 'windEstimated' | 'restriction'>;
+type Winds = ReadonlyMap<string, Facing>;
+// Restrictions belong to the named launch even when another shares its coordinates.
+const siteKey = (site: Site) => spotOf(site) + ':' + site.name;
+function facing(site: Site, winds?: Winds): Facing | undefined {
+  const restriction = titleRestriction(site.name);
+  return restriction ? { restriction } : winds?.get(siteKey(site));
+}
 /** Site tiles of this release already read: a few regions stay warm. */
 const tiles = new Map<string, Winds>(), MAX_TILES = 16;
 
@@ -26,13 +40,15 @@ async function sectors(appOrigin: string, key: number, caller: AbortSignal): Pro
   if (known) return known;
   const signal = AbortSignal.any([caller, AbortSignal.timeout(5000)]), response = await fetch(url, { signal, redirect: 'manual' });
   if (response.status !== 200) { await response.body?.cancel(); throw new Error('Site tile unavailable'); }
-  const body = JSON.parse(new TextDecoder().decode((await readBoundedBody(response, 1024 * 1024, signal)).bytes)) as SiteIndex, winds = new Map<string, Pick<Site, 'wind' | 'windEstimated'>>();
+  const body = JSON.parse(new TextDecoder().decode((await readBoundedBody(response, 1024 * 1024, signal)).bytes)) as SiteIndex, winds = new Map<string, Facing>();
   const sections = [body.osm, body.pge].filter(validSection);
   if (!sections.length) throw new Error('Site tile invalid');
   // ParaglidingEarth last: its surveyed sectors win over an OpenStreetMap launch at the same spot.
   for (const section of sections) eachRow(section, (i, lat, lon) => {
-    const wind = section.wind?.[i];
-    if (wind && !paraglidingExcludedName(section.name[i]!)) winds.set(spotOf({ lat, lon }), { wind, ...(section.est?.[i] ? { windEstimated: true as const } : {}) });
+    const key = siteKey({ name: section.name[i]!, lat, lon }), shut = isShut(section, i), wind = section.wind?.[i];
+    if (shut) winds.set(key, { restriction: 'unspecified' });
+    else if (wind && winds.get(key)?.restriction !== 'unspecified') winds.set(key, { wind, ...(section.est?.[i] ? { windEstimated: true as const } : {}) });
+    else if (shut === null && !winds.has(key)) winds.set(key, { restriction: 'unknown' });
   });
   if (tiles.size >= MAX_TILES) tiles.delete(tiles.keys().next().value!);
   tiles.set(url, winds);
@@ -68,7 +84,7 @@ export async function launchWinds(appOrigin: string, sites: readonly Site[], sig
     }
   });
   return {
-    get: (site: Site) => loaded.get(keyOf(site))?.get(spotOf(site)),
+    get: (site: Site) => facing(site, loaded.get(keyOf(site))),
     read: (site: Site) => loaded.has(keyOf(site))
   };
 }
@@ -95,7 +111,7 @@ export async function nearbyLaunches(appOrigin: string, place: Place, radiusKm: 
         abort.abort(error);
         throw error;
       }
-      return { nearest: null, launches: ordered.map(({ site, km }) => ({ ...site, distanceKm: km, ...winds.get(keyOf(site))!.get(spotOf(site)) })) };
+      return { nearest: null, launches: ordered.map(({ site, km }) => ({ ...site, distanceKm: km, ...facing(site, winds.get(keyOf(site))) })) };
     }
     const winds = new Map<number, Winds>();
     for (const { site, km } of ordered) {
@@ -103,8 +119,8 @@ export async function nearbyLaunches(appOrigin: string, place: Place, radiusKm: 
       if (!winds.has(key) && winds.size === NEAREST_TILES) break;
       const known = winds.get(key) ?? await sectors(appOrigin, key, signal);
       winds.set(key, known);
-      const wind = known.get(spotOf(site));
-      if (wind) return { nearest: { ...site, distanceKm: km, ...wind }, launches: [] };
+      const wind = facing(site, known);
+      if (wind?.wind) return { nearest: { ...site, distanceKm: km, ...wind }, launches: [] };
     }
     return { nearest: null, launches: [] };
   } catch (error) {

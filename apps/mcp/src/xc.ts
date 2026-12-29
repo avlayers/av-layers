@@ -7,7 +7,7 @@ import { renderedFrames } from '@av/contracts/publication';
 import { solarDayIndex, solarDayWindow } from '@av/contracts/xc-day';
 import { solverTrimKmh, XC_POLAR_SPEEDS_KMH } from '@av/contracts/xc-file';
 import type { XcQueryMode } from '@av/contracts/xc-route';
-import { launchAt, launchByDeadline } from './launches.ts';
+import { launchAt, launchByDeadline, launchName } from './launches.ts';
 import { ATTRIBUTION } from './site-catalogue.ts';
 import { localTime } from './hours.ts';
 import { iso, mapLink, plan, type Selection } from './plan.ts';
@@ -94,12 +94,14 @@ export async function suggest(api: LaunchClient, args: Launch & { mode?: XcQuery
       start_utc: r.startTime, start_local: localTime(startMs, timeZone), arrival_utc: r.arrivalTime, duration_min: r.durationMinutes,
       average_ground_kmh: r.averageSpeedKmh, mean_climb_mps: r.meanClimbMps, optimizer_margin_m: r.cruxClearanceM,
       robust_late_30m: r.robustLate30m, domain_clipped: r.domainClipped,
+      ...r.windAdvisory ? { wind_advisory: true } : {},
+      ...r.dangerAirspace ? { danger_airspace: true } : {},
       app_url: taskLink(options, build, frame.validTime, points, pace, startMs, r.legSpeedsKmh, dwellS, estimate.polar)
     };
   });
   return { ...context, kind: tasks.length ? 'proposals' : 'no_task', reason: summary.unflyableReason,
     wing: estimate.polar ?? 'custom', solver_speed_kmh: speed, trim_kmh: estimate.trimSpeedKmh, optimizer_ground_msl_m: estimate.origin.groundM,
     launch_height: given !== undefined ? 'given' : site?.launch ? 'catalogue' : 'model_ground',
-    launch: site?.launch && { name: site.launch.name, attribution: ATTRIBUTION },
+    launch: site?.launch && { ...launchName(site.launch), attribution: ATTRIBUTION },
     open_bearing_deg: summary.bestBearingDeg, tasks, checks_needed: ['point', 'route'] };
 }

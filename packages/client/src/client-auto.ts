@@ -6,6 +6,7 @@ import type { ApiClient } from './client-api.js';
 import { lateRun, selectHostFrame, type FrameLike } from './client-time.js';
 import type { GeoPoint, PinnedBuild } from './client-types.js';
 
+export const LIFT_LAYERS: readonly LayerId[] = ['usable-lift-agl', 'usable-lift-msl'];
 export const AUTO_MODEL_ID = 'auto';
 /** The unset preview camera is zoom 2. A longitude span of 180° is at least half the world. */
 const GLOBE_MAX_ZOOM = 2;

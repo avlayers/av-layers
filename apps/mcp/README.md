@@ -39,7 +39,11 @@ and the [site catalogue](src/site-catalogue.ts) use the app's [`@av/client`](../
 | `suggest` | Ranked tasks from the optimizer on a solar day, including ground schedule, score and departure |
 | `route` | A linked task or ordered points at a given pace. Add legs, deadline, fixed hour, Wave, horizontal crossings or a confirmed pickup |
 
-For a new task, ask `suggest` with a wing and coordinates. The optimizer uses
+For `reach` by date, `map` covers the civil day. `map.linked_map` gives the
+solar-day reading at the link when it differs.
+
+For a new task, ask `suggest` with a wing and coordinates. Keep each proposal's
+wind and conditional danger-area warnings with it. The optimizer uses
 the supplied launch altitude, then the site catalogue, then model ground. Check `point` at
 the actual start and pass the chosen `app_url` to `route`. Keep the model and
 run. A changed schedule needs a fresh pace and basis. Read `first_issue`
@@ -58,7 +62,8 @@ The [question set](eval/README.md) scores answers given with these tools.
 
 Ask the pilot to choose among matches or confirm a similar spelling. A
 `truncated` list needs a narrower name or country. Empty `candidates` means no
-match. Keep the attribution. Use launch coordinates for launch forecasts.
+match. Keep the attribution. Give a launch's `restriction` before its weather
+or task, even with pilot wind limits. Use launch coordinates for forecasts.
 
 Each isolate reads the [versioned site index](../preview/src/features/sites/README.md)
 from `AV_APP_ORIGIN` on demand. One verified index stays warm. Missing or

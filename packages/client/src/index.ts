@@ -7,7 +7,7 @@ export { hasNativeProfiles, pointLiftExpectation, pointSelection } from './clien
 export { PointSeriesController, type PointSeriesContext } from './point-series-controller.ts';
 export * from './client-time.ts';
 export { classifyForecastDays, dayStars, daytime, outlookDayFigure, outlookDayName, wholeStars } from './client-outlook.ts';
-export { comparableRuns, eligibleRun, outlookShiftKit, previousRun, type OutlookShift, type OutlookShiftKit } from './client-outlook-shift.ts';
+export { comparableRuns, eligibleRun, outlookShiftKit, previousRun, readableRuns, type OutlookShift, type OutlookShiftKit } from './client-outlook-shift.ts';
 export * from './client-view.ts';
 export { assessHour, boltLevel, buildGustHazardKmh, checkedHour, STORM_WORD_FACTORS, type CautionId, type HazardId, type HourAssessment } from './client-assessment.ts';
 /** @public The parts of an `HourAssessment`, for readers that name them. */

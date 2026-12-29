@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RollbackHistory } from './client-rollback.ts';
-import { comparableRuns, cycleLabel, eligibleRun, outlookShifts, previousRun, shiftFigures, shiftTitle, shiftUp, shiftWas } from './client-outlook-shift.ts';
+import { comparableRuns, cycleLabel, eligibleRun, outlookShifts, previousRun, readableRuns, shiftFigures, shiftTitle, shiftUp, shiftWas } from './client-outlook-shift.ts';
 import type { PinnedBuild } from './client-types.ts';
 import type { PointHourStars } from './client-view.ts';
 
@@ -144,6 +144,15 @@ describe('previousRun', () => {
   const at = Date.parse('2026-12-11T04:30:00Z');
   const entry = (cycle: string, buildId: string, expiresAt = '2026-12-12T10:00:00Z') => ({ buildId, cycle, expiresAt, manifestKey: `builds/gfs/${buildId}/manifest.json` });
   const current = (retained?: ReturnType<typeof entry>[]) => ({ ...build('2026-12-10T12:00:00Z'), ...retained ? { retained } : {} });
+
+  it('includes the current cycle and ranks readable twins like previousRun', () => {
+    const cycle = '2026-12-10T06:00:00Z';
+    const build = current([entry(cycle, 'a'), entry(cycle, 'z', new Date(at + 600_000).toISOString()),
+      entry(cycle, 'b'), entry(cycle, 'c', new Date(at + 600_001).toISOString()), entry('2026-12-10T12:00:00Z', 'now')]);
+    const runs = readableRuns(build, at);
+    expect(runs.map(row => row.buildId)).toEqual(['now', 'b', 'a', 'c']);
+    expect(previousRun(build, at)).toEqual(runs[1]);
+  });
 
   it('takes the newest older cycle, the later build of a cycle built twice', () => {
     const retained = [entry('2026-12-10T12:00:00Z', '20261210T1621Z'), entry('2026-12-10T12:00:00Z', '20261210T1800Z'), entry('2026-12-10T06:00:00Z', '20261210T1021Z'),
