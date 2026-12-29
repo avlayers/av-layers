@@ -143,6 +143,12 @@ type Pt = GeoPt;
  * Extracts smoothed sea-level pressure isobar polylines and H/L synoptic centers
  * from a viewport `mslp-hpa` sample grid.
  */
+export const ISOBAR_STEP_HPA = 2;
+export const ISOBAR_MAJOR_STEP_HPA = ISOBAR_STEP_HPA * 2;
+export const ISOBAR_SYNOPTIC_STEP_HPA = 4;
+export const ISOBAR_SYNOPTIC_MAJOR_STEP_HPA = ISOBAR_SYNOPTIC_STEP_HPA * 2;
+export const ISOBAR_SYNOPTIC_ZOOM = 4.3;
+
 export function buildIsobarGeoJson(
   coarseMslp: Float32Array,
   cols: number,
@@ -167,7 +173,7 @@ export function buildIsobarGeoJson(
   }
   if (!(maxP > minP) || !Number.isFinite(minP)) return empty;
 
-  const minorStep = zoom < 4.3 ? 4 : 2;
+  const minorStep = zoom < ISOBAR_SYNOPTIC_ZOOM ? ISOBAR_SYNOPTIC_STEP_HPA : ISOBAR_STEP_HPA;
   const majorStep = minorStep * 2;
   const startHpa = Math.ceil(minP / minorStep) * minorStep;
   const endHpa = Math.floor(maxP / minorStep) * minorStep;

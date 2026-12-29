@@ -13,6 +13,7 @@ import { fieldOf, NO_LINES } from './field-overlays';
 import { formatModelResolutionKm, modelLabel } from './topbar-model';
 import { bandSwatches, rgba, swatchLand } from '../../layers/bands';
 import { canHideSink, CLIMB_DRAWN_MPS, CLOUD_COVER_CLEAR_PCT, layerRecord, scalarHelp, scalarLayer, scalarScale, type ScalarLayerRecord } from '../../layers/registry';
+import { visibilityBandLabels, visibilityThresholds } from '../../layers/visibility';
 import { sampleStops, stopLegendColors, themeLiftLegendColors } from '../../themes/palette';
 import { DEFAULT_THEME, themeOption, type MapTheme } from '../../themes/registry';
 import type { RasterSelection } from '../../channels/overlay-state';
@@ -94,20 +95,25 @@ export function displayUnit(unit: string, units: DisplayUnits): { unit: string; 
   return { unit, factor: 1, digits: 1 };
 }
 
+/** Total cloud cover ramp colours blended over `theme`'s land surface (shared by live Key and Guide). */
+export function cloudCoverRampColors(theme: MapTheme): string[] {
+  const { range: [low, high], stops } = scalarLayer('cloud-cover-total')!;
+  const values = Array.from({ length: SCALAR_LEGEND_STOPS }, (_, index) => low + (high - low) * index / (SCALAR_LEGEND_STOPS - 1));
+  const land = swatchLand(theme), pixel = new Uint8Array(4);
+  return values.map(value => {
+    sampleStops(stops[theme], value, pixel, 0);
+    const a = pixel[3]!, mix = (c: number, k: number) => Math.round((c * a + land[k]! * (255 - a)) / 255);
+    return rgba([mix(pixel[0]!, 0), mix(pixel[1]!, 1), mix(pixel[2]!, 2), 255]);
+  });
+}
+
 /** A layer drawn from its scalar field: the record's ramp at even steps of its range, in display units, and its help text. */
 function scalarLegend(build: PinnedBuild, layer: LayerId, units: DisplayUnits, theme: MapTheme, ascentOnly: boolean, linesVisible: boolean): LegendModel {
   const { range: [low, high], stops, help, bands } = scalarLayer(layer)!, descriptor = build.manifest.descriptors.layers[layer];
   if (bands && scalarLayer(layer)!.bandLabels) return labelledBandLegend(build, layer, units, theme);
   if (bands) return bandLegend(build, layer, bands, units, theme, ascentOnly, linesVisible);
   const values = Array.from({ length: SCALAR_LEGEND_STOPS }, (_, index) => low + (high - low) * index / (SCALAR_LEGEND_STOPS - 1));
-  const land = swatchLand(theme), pixel = new Uint8Array(4);
-  const colors = layer === 'cloud-cover-total'
-    ? values.map(value => {
-        sampleStops(stops[theme], value, pixel, 0);
-        const a = pixel[3]!, mix = (c: number, k: number) => Math.round((c * a + land[k]! * (255 - a)) / 255);
-        return rgba([mix(pixel[0]!, 0), mix(pixel[1]!, 1), mix(pixel[2]!, 2), 255]);
-      })
-    : stopLegendColors(stops[theme], values);
+  const colors = layer === 'cloud-cover-total' ? cloudCoverRampColors(theme) : stopLegendColors(stops[theme], values);
   const shown = displayUnit(descriptor.units, units);
   const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid ?? null;
   const km = grid ? Math.round(gridSpacingM(grid) / 100) / 10 : null;
@@ -179,7 +185,7 @@ function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarL
   const spacingM = grid ? gridSpacingM(grid) : null, km = spacingM ? Math.round(spacingM / 100) / 10 : null;
   if (layer === 'visibility') {
     const imperial = baseUnitSystem(units) === 'imperial';
-    const labels = imperial ? ['< 0.9', '0.9–3.1', '3.1–6.2'] : ['< 1.5', '1.5–5', '5–10'];
+    const labels = visibilityBandLabels(units);
     const colors = visibilitySwatches(theme);
     return {
       title: `${name} (${imperial ? 'mi' : 'km'})`,
@@ -187,7 +193,7 @@ function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarL
       banded: true,
       reference: scalarHelp(layer, build),
       note: 'Experimental · still calibrating from model visibility.',
-      noLift: imperial ? 'Clear: ≥ 6.2 mi' : 'Clear: ≥ 10 km',
+      noLift: `Clear: ≥ ${visibilityThresholds(units).clear}`,
       cutoff: km ? `${km} km grid` : ''
     };
   }

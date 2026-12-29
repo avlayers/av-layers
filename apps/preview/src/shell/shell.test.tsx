@@ -599,7 +599,7 @@ describe('sheets', () => {
       return event;
     };
     const cases = [
-      ['#settings-sheet', () => <SettingsSheet versions={[]} store={w.store} commands={w.as} onClose={vi.fn()} onHelp={vi.fn()} />],
+      ['#settings-sheet', () => <SettingsSheet versions={[]} store={w.store} commands={w.as} onClose={vi.fn()} onGuide={vi.fn()} onHelp={vi.fn()} />],
       ['#layers-sheet', () => <LayersSheet store={w.store} commands={w.as} onClose={vi.fn()} onKey={vi.fn()} />],
       ['#key-sheet', () => <KeySheet store={w.store} commands={w.as} onClose={vi.fn()} />],
       ['#help-sheet', () => <HelpSheet onClose={vi.fn()} />]
@@ -616,7 +616,7 @@ describe('sheets', () => {
 
     // Focus trap cycling in SettingsSheet (multiple controls + closed <details> summary as last tabbable).
     opener.focus();
-    render(<SettingsSheet versions={[]} store={w.store} commands={w.as} onClose={vi.fn()} onHelp={vi.fn()} />, host);
+    render(<SettingsSheet versions={[]} store={w.store} commands={w.as} onClose={vi.fn()} onGuide={vi.fn()} onHelp={vi.fn()} />, host);
     const sheet = focusedSheet('#settings-sheet');
     const close = sheet.querySelector<HTMLElement>('.sh-sheet-close')!;
     const summary = sheet.querySelector<HTMLElement>('details.more-about > summary')!;
@@ -728,7 +728,7 @@ describe('sheets', () => {
 
   it('opens the key from the chosen expert Field, chooses another, and offers Help from Settings', () => {
     const w = world(['usable-lift-msl', 'usable-lift-agl', 'surface-lcl-msl', 'cape-jkg'], { requestedLayer: 'cape-jkg', customLayer: 'cape-jkg' });
-    const onKey = vi.fn(), onClose = vi.fn(), onHelp = vi.fn();
+    const onKey = vi.fn(), onClose = vi.fn(), onGuide = vi.fn(), onHelp = vi.fn();
     render(<LayersSheet store={w.store} commands={w.as} onClose={onClose} onKey={onKey} />, host);
     host.querySelector<HTMLButtonElement>('.layers-tile[data-field="cape-jkg"]')!.click();
     expect(onKey).toHaveBeenCalledOnce();
@@ -736,7 +736,9 @@ describe('sheets', () => {
     expect(w.commands.selectLayer).toHaveBeenCalledWith('surface-lcl-msl');
     expect(onClose).toHaveBeenCalledOnce();
     render(null, host);
-    render(<SettingsSheet versions={[]} store={w.store} commands={w.as} onClose={onClose} onHelp={onHelp} />, host);
+    render(<SettingsSheet versions={[]} store={w.store} commands={w.as} onClose={onClose} onGuide={onGuide} onHelp={onHelp} />, host);
+    host.querySelector<HTMLButtonElement>('#settings-guide')!.click();
+    expect(onGuide).toHaveBeenCalledOnce();
     [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => /Help/.test(button.textContent ?? ''))!.click();
     expect(onHelp).toHaveBeenCalledOnce();
   });

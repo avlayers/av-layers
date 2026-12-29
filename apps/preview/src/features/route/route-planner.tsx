@@ -118,7 +118,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   });
   // A new route opens as the slim bar, leaving the map to the line; the grip brings up the profile.
   const sheet = signal<Sheet>(edits?.sheet ?? (fresh ? 'peek' : readSheet()));
-  void loadSection();
+  void loadSection().catch(() => {});
   const undo = edits?.undo ?? [], canUndo = signal(undo.length > 0);
   let forecast = new RouteForecast(host.api);
   // Narrow reads: a pan rewrites the forecast state's map centre, which must not reload the profile.

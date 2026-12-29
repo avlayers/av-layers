@@ -6,7 +6,7 @@ import { FIELD_ENCODINGS } from '@av/contracts/wind-data';
 import { themeOption, type MapTheme } from '../themes/registry';
 import type { RgbaStop } from '../themes/theme';
 import { bandStops, STAR_FIELD, type Band } from './bands';
-import { REDUCED_VISIBILITY_M } from './visibility';
+import { CLEAR_VISIBILITY_M, REDUCED_VISIBILITY_M } from './visibility';
 import { CLIMB_DRAWN_MPS, LIFT, type AltitudeReference } from './lift';
 
 export { CLIMB_DRAWN_MPS, isLiftLayer, type AltitudeReference } from './lift';
@@ -140,11 +140,11 @@ const CLOUD_BASE_RANGE = [0, 5000] as const;
 /** Visibility (m) in experimental map bands: magenta (<1.5 km), vermilion (1.5–5 km), steel blue (5–10 km), transparent ≥10 km. */
 const VISIBILITY_BANDS: readonly Band[] = [
   { from: -Infinity, color: '#7A1F7A', alpha: 215 }, { from: SURFACE_VISIBILITY_BANDS_M.veryLow, color: '#D94E2A', alpha: 205 },
-  { from: REDUCED_VISIBILITY_M, color: '#6A9BD1', alpha: 185 }, { from: 10000, color: '#FFFFFF', alpha: 0 }
+  { from: REDUCED_VISIBILITY_M, color: '#6A9BD1', alpha: 185 }, { from: CLEAR_VISIBILITY_M, color: '#FFFFFF', alpha: 0 }
 ];
 const VISIBILITY_BANDS_DARK: readonly Band[] = [
   { from: -Infinity, color: '#F28CF2', alpha: 220 }, { from: SURFACE_VISIBILITY_BANDS_M.veryLow, color: '#F27B50', alpha: 205 },
-  { from: REDUCED_VISIBILITY_M, color: '#4E79A8', alpha: 170 }, { from: 10000, color: '#FFFFFF', alpha: 0 }
+  { from: REDUCED_VISIBILITY_M, color: '#4E79A8', alpha: 170 }, { from: CLEAR_VISIBILITY_M, color: '#FFFFFF', alpha: 0 }
 ];
 const VISIBILITY_RANGE = [0, 10500] as const;
 const VISIBILITY = bandStops(VISIBILITY_BANDS, VISIBILITY_RANGE), VISIBILITY_DARK = bandStops(VISIBILITY_BANDS_DARK, VISIBILITY_RANGE);

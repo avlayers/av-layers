@@ -5,6 +5,8 @@
 export const TILE_PX = 512, LATTICE = 17;
 /** Straight-flight sink. */
 export const SINK_MPS = 1;
+/** Reference height AGL for Ridge upslope wind and speed limits. */
+export const RIDGE_WIND_AGL_M = 50;
 /** Ground with less local relief reads clear (owner decision 5; `RELIEF_MIN_M` in apps/batch/src/ridge/ridge.py). */
 export const RELIEF_MIN_M = 30;
 /** Area ruggedness attenuates lift. Only the local 50 m gradient can flag a cliff. */
