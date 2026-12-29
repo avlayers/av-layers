@@ -5,14 +5,14 @@
 import { valueOf } from '@av/feed';
 import { isOnlyNamed } from '@av/pilot';
 import { assessNow } from '../core/assessment.ts';
-import { hold, viewFeed } from '../core/feed.ts';
+import { hold } from '../core/feed.ts';
 import { nextFrame } from '../core/frames.ts';
 import { beforeDraw } from '../core/run.ts';
 import { siteNow } from '../core/placeat.ts';
 import { S, shownLayer } from '../core/state.ts';
 import { isMapCovered, viewBox } from '../core/view.ts';
 import { layerReading } from '../map/fields.ts';
-import { launchesInView } from '../map/launches.ts';
+import { launchesInView, readLaunches } from '../map/launches.ts';
 import { hidesMap, isMapHidden } from '../parts/pane/index.ts';
 
 /** Longest wait for the launch, which takes this long on a very weak connection and otherwise ends with an error, and for those in view, ms. */
@@ -29,7 +29,7 @@ function hasMap(): boolean {
   if (isMapCovered() || isMapHidden() || hidesMap()) return true;
   const layer = shownLayer();
   if (layer && layer !== 'xc' && layerReading(layer).state === 'loading') return false;
-  const all = viewFeed().launches(viewBox());
+  const all = readLaunches(viewBox());
   const shown = launchesInView();
   /* a launch that waits for its terrain does not count: the land loads after this and needs the same tiles */
   if (all.state === 'loading' || shown.some(({ spot, assessment }) => !isOnlyNamed(spot) && assessment.call.waiting))
