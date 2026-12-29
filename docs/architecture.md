@@ -100,4 +100,4 @@ grid, hours, units, status flags and sampling rule.
 | Weather along a route | Route packs, through `@av/client` | Version 2 keeps categories on native cells |
 | XC reach or suggested tasks | `@av/client`, or the lattice of `@av/xc` | Both share one weather reduction. Its pooled inputs cannot give back a cell or a profile |
 
-[#1606](https://github.com/avlayers/av-layers/issues/1606) tracks where callers still differ.
+[#1606](https://github.com/avlayers/av-layers/issues/1606) tracks where callers still differ; see the [route forecast reuse study](research/route-forecast-reuse.md) for the 10-model replay, caller substitution blockers and browser milestones.

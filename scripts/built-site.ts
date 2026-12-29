@@ -1,7 +1,7 @@
 /** The built site for the checks of v2, the browser that opens it, and the days of the places that they look at. */
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { chromium, type Browser } from 'playwright';
+import { chromium, type Browser, type BrowserContextOptions, type CDPSession } from 'playwright';
 import { preview } from 'vite';
 
 interface Site {
@@ -21,6 +21,42 @@ export async function openSite(address?: string): Promise<Site> {
 }
 /** 3D without a graphics card. */
 export const SOFTWARE_3D = ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
+/** Bytes per second in a Mbit/s. */
+const MEGABIT = 125_000;
+/** Simulated device viewport, network and CPU profile shared by browser speed and route replay scripts. */
+export interface DeviceProfile {
+  readonly screen: BrowserContextOptions;
+  /** Mbit/s down (up is one fifth), and RTT ms. */
+  readonly speed: number;
+  readonly latency: number;
+  /** CPU throttling divisor. */
+  readonly slowdown: number;
+}
+export const BROWSER_DEVICES = {
+  phone: {
+    screen: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true },
+    speed: 5,
+    latency: 100,
+    slowdown: 4
+  },
+  desktop: {
+    screen: { viewport: { width: 1440, height: 900 } },
+    speed: 50,
+    latency: 30,
+    slowdown: 1
+  }
+} as const satisfies Record<string, DeviceProfile>;
+/** Apply network and CPU emulation on an active CDP session. */
+export async function emulateDevice(tools: CDPSession, { speed, latency, slowdown }: DeviceProfile): Promise<void> {
+  await tools.send('Network.enable');
+  await tools.send('Network.emulateNetworkConditions', {
+    offline: false,
+    latency,
+    downloadThroughput: speed * MEGABIT,
+    uploadThroughput: (speed * MEGABIT) / 5
+  });
+  await tools.send('Emulation.setCPUThrottlingRate', { rate: slowdown });
+}
 /** The browser of Playwright, or else the installed one. */
 export const openBrowser = (args: string[] = []): Promise<Browser> =>
   chromium.launch({ args }).catch(() => chromium.launch({ args, channel: 'chrome' }));

@@ -36,7 +36,7 @@ export const FIXTURE_BUILD_ARGS = ['--mode', 'fixture', '--minify', 'esbuild', '
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 
-async function freePort(): Promise<number> {
+export async function freePort(): Promise<number> {
   return new Promise((resolvePort, rejectPort) => {
     const server = createServer();
     server.once('error', rejectPort);
@@ -47,7 +47,7 @@ async function freePort(): Promise<number> {
   });
 }
 
-async function waitForHttp(url: string, deadlineMs: number): Promise<void> {
+export async function waitForHttp(url: string, deadlineMs: number): Promise<void> {
   while (Date.now() < deadlineMs) {
     try {
       const response = await fetch(url, { signal: AbortSignal.timeout(500) });
