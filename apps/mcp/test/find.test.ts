@@ -36,7 +36,7 @@ const and = (edit: Edit): Edit => (frame, launch) => { good(frame, launch); edit
 const utcHour = (frame: PointFrame) => new Date(frame.validTime).getUTCHours();
 
 /** The forecast API over `runs` (newest first), with launch files that hold the runs' own point forecasts. */
-function api(edit: Edit, { runs = [build], kept, without = [], gone = [], rolledBackFrom, activation, onRun, leaveOut = () => false, failTile = () => false, failLatest, unrated = () => false }: { runs?: PinnedBuild[]; kept?: PinnedBuild[]; without?: PinnedBuild[]; gone?: PinnedBuild[]; rolledBackFrom?: readonly string[]; activation?: [number, number]; onRun?: (id: string, client: LaunchClient) => void; failTile?: (x: number) => boolean; failLatest?: string; unrated?: (run: PinnedBuild, launch: NearLaunch) => boolean; leaveOut?: (run: PinnedBuild, launch: NearLaunch) => boolean } = {}) {
+function api(edit: Edit, { runs = [build], kept, complete, without = [], gone = [], rolledBackFrom, activation, onRun, leaveOut = () => false, failTile = () => false, failLatest, unrated = () => false }: { runs?: PinnedBuild[]; kept?: PinnedBuild[]; complete?: (model: string) => boolean; without?: PinnedBuild[]; gone?: PinnedBuild[]; rolledBackFrom?: readonly string[]; activation?: [number, number]; onRun?: (id: string, client: LaunchClient) => void; failTile?: (x: number) => boolean; failLatest?: string; unrated?: (run: PinnedBuild, launch: NearLaunch) => boolean; leaveOut?: (run: PinnedBuild, launch: NearLaunch) => boolean } = {}) {
   // The calls the tool makes: a tile's own forecast reads, made to build it, are not among them.
   const calls: string[] = [];
   let building = 0;
@@ -46,7 +46,7 @@ function api(edit: Edit, { runs = [build], kept, without = [], gone = [], rolled
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
     if (url.pathname.startsWith('/v1/history/')) {
       if (!runs.some(item => item.manifest.model === model) || kept === undefined) return json({ type: 'urn:windy-av:not-found', title: 'not-found', status: 404 }, 404);
-      if (url.pathname.endsWith('/runs')) return json({ from: '2026-10-01', complete: true, runs: kept.filter(item => item.manifest.model === model).map(({ manifest: { buildId, createdAt } }) => ({ buildId, created: createdAt })) });
+      if (url.pathname.endsWith('/runs')) return json({ from: '2026-10-01', complete: complete?.(model!) ?? true, runs: kept.filter(item => item.manifest.model === model).map(({ manifest: { buildId, createdAt } }) => ({ buildId, created: createdAt })) });
       if (!kept.includes(run)) return json({ type: 'urn:windy-av:not-kept', title: 'not-kept', status: 404 }, 404);
     }
     if (url.pathname.endsWith('/catalog')) return json({ models: [...new Set(runs.map(item => item.manifest.model))].map(name => ({ model: name, available: true, cycle: runs.find(item => item.manifest.model === name)!.manifest.cycle })) });
@@ -1063,5 +1063,60 @@ describe('past days', () => {
     // No run kept yet, and an API without the history routes.
     expect((await find(good, {}, { kept: [] }, later)).answer.days).toEqual([expect.objectContaining({ kind: 'not_kept' })]);
     expect((await find(good, {}, { kept: undefined }, later)).answer.days).toEqual([expect.objectContaining({ kind: 'unread' })]);
+  });
+
+  it('skips a finer truncated model for an eligible complete model consistently in find and point', async () => {
+    const ch1 = copy({ model: 'icon-ch1', buildId: '20261030T050000Z-00000000-0000-4000-8000-000000000000', createdAt: '2026-10-30T05:00:00.000Z' });
+    const mixed = { runs: [ch1, build], kept: [ch1, build], complete: (model: string) => model !== 'icon-ch1' };
+    const { lat, lon } = await languard();
+
+    // Both find and point choose the fully listed eligible model (gfs) and never read the truncated finer model's manifest or tiles.
+    const found = await find(good, {}, mixed, later);
+    const pointApi = api(good, mixed);
+    const point = await pointForecast(pointApi.client, { lat, lon, date: '2026-10-30', days: 1 }, { ...options, now: () => later });
+    expect(found.answer).toMatchObject({ basis: 'forecast_not_observed', model: 'gfs', model_reason: 'finest_with_every_day', days: [{ date: '2026-10-30', kind: 'map', run: build.manifest.buildId }] });
+    expect(point).toMatchObject({ basis: 'forecast_not_observed', model: 'gfs', model_reason: 'finest_with_every_day', days: [{ date: '2026-10-30', kind: 'map', run: build.manifest.buildId }] });
+    expect(found.calls.filter(path => path.startsWith('/v1/history/icon-ch1/runs/'))).toEqual([]);
+    expect(pointApi.calls.filter(path => path.startsWith('/v1/history/icon-ch1/runs/'))).toEqual([]);
+
+    // Same consistent choice when asking the next day with issued_days_before: 1 (same issue date 2026-10-30).
+    const foundIssued = await find(good, { date: '2026-10-31', issued_days_before: 1 }, mixed, later);
+    const pointIssuedApi = api(good, mixed);
+    const pointIssued = await pointForecast(pointIssuedApi.client, { lat, lon, date: '2026-10-31', days: 1, issued_days_before: 1 }, { ...options, now: () => later });
+    expect(foundIssued.answer).toMatchObject({ basis: 'forecast_not_observed', model: 'gfs', model_reason: 'finest_with_every_day', days: [{ date: '2026-10-31', run: build.manifest.buildId }] });
+    expect(pointIssued).toMatchObject({ basis: 'forecast_not_observed', model: 'gfs', model_reason: 'finest_with_every_day', days: [{ date: '2026-10-31', run: build.manifest.buildId }] });
+    expect(foundIssued.calls.filter(path => path.startsWith('/v1/history/icon-ch1/runs/'))).toEqual([]);
+    expect(pointIssuedApi.calls.filter(path => path.startsWith('/v1/history/icon-ch1/runs/'))).toEqual([]);
+  });
+
+  it('emits no windows or rankings from unproven truncated days and keeps explicit point pins intact', async () => {
+    const ch1 = copy({ model: 'icon-ch1', buildId: '20261030T050000Z-00000000-0000-4000-8000-000000000000', createdAt: '2026-10-30T05:00:00.000Z' });
+    const truncatedOnly = { runs: [ch1], kept: [ch1], complete: () => false };
+    const { lat, lon } = await languard();
+
+    // When only the truncated model is present, find and point return unread with zero manifest/tile reads, no windows, and no rankings.
+    const unreadFind = await find(good, { goal: 'xc' }, truncatedOnly, later);
+    const unreadPointApi = api(good, truncatedOnly);
+    const unreadPoint = await pointForecast(unreadPointApi.client, { lat, lon, date: '2026-10-30', days: 1, goal: 'xc' }, { ...options, now: () => later });
+    expect(unreadFind.answer).toMatchObject({ basis: 'forecast_not_observed', model: 'icon-ch1', runs: {}, days: [{ date: '2026-10-30', kind: 'unread' }] });
+    expect(unreadFind.answer).not.toHaveProperty('days_ranked');
+    expect(unreadFind.answer.days[0]).not.toHaveProperty('groups');
+    expect(unreadFind.calls.filter(path => path.startsWith('/v1/history/icon-ch1/runs/'))).toEqual([]);
+    expect(unreadPoint).toMatchObject({ basis: 'forecast_not_observed', model: 'icon-ch1', runs: {}, days: [{ date: '2026-10-30', kind: 'unread' }] });
+    expect(unreadPoint).not.toHaveProperty('days_ranked');
+    expect(unreadPoint.days[0]).not.toHaveProperty('windows');
+    expect(unreadPointApi.calls.filter(path => path.startsWith('/v1/history/icon-ch1/runs/'))).toEqual([]);
+
+    // An empty truncated list also yields unread (never not_kept) with zero manifest reads.
+    const emptyTruncated = await find(good, {}, { runs: [ch1], kept: [], complete: () => false }, later);
+    expect(emptyTruncated.answer.days).toEqual([expect.objectContaining({ date: '2026-10-30', kind: 'unread' })]);
+    expect(emptyTruncated.calls.filter(path => path.startsWith('/v1/history/icon-ch1/runs/'))).toEqual([]);
+
+    // Explicit historical point run pins bypass list selection even when that model's list is truncated.
+    const pinnedApi = api(good, truncatedOnly);
+    const pinned = await pointForecast(pinnedApi.client, { lat, lon, date: '2026-10-30', days: 1, model: 'icon-ch1', run: ch1.manifest.buildId }, { ...options, now: () => later });
+    expect(pinned).toMatchObject({ basis: 'forecast_not_observed', model: 'icon-ch1', model_reason: 'asked_run', days: [{ date: '2026-10-30', kind: 'map', run: ch1.manifest.buildId }] });
+    expect((pinned.days[0] as unknown as { windows: unknown[] }).windows.length).toBeGreaterThan(0);
+    expect(pinnedApi.calls.some(path => path.endsWith('/runs'))).toBe(false);
   });
 });
