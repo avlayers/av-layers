@@ -102,8 +102,15 @@ The same job writes compact inputs for suggested tasks to `route-weather/v2/`. I
 `unsupported layout` or `unsupported inputs`, it wrote no copy: check the model's grid,
 horizon, fields and terrain. `AV_ROUTE_WEATHER` lists the models whose copies the API reads,
 `*` for all. Clear it to go back to the slower readers. After a wrong answer, also raise the
-number in `route-estimate-v…`, the cache key of the API. After a deploy that raises the version of
-the folder, start the job for each model.
+number in `route-estimate-v…`, the cache key of the API.
+
+After a deploy that raises the version of the folder:
+
+1. Start the job for each live build that has no copy yet, a few models at a time.
+2. Read `routeWeather` in the job's summary. A new copy reports its objects and bytes.
+3. After a minute, ask `/route-estimate` for a daylight hour nobody has asked for.
+   `X-Av-Response-Cache` says `miss`, and `Server-Timing` lists `route-weather`. If it does not,
+   ask once more on its own before you repeat the job: a busy Worker takes a slower reader.
 
 ### Lift map delivery
 
