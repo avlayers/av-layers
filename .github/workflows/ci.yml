@@ -9,7 +9,11 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  verify:
+  foundation:
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [verify:static, test:unit --shard=1/2, test:unit --shard=2/2]
     # Fork and Dependabot pull requests run untrusted code; keep them off the AWS runners.
     runs-on: &runner >-
       ${{ github.event_name == 'pull_request'
@@ -26,9 +30,9 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          actionlint: 'true'
+          actionlint: ${{ matrix.check == 'verify:static' && 'true' || 'false' }}
       - name: Verify foundation
-        run: pnpm verify:ci
+        run: pnpm ${{ matrix.check }}
         # Builds against production's API address and with an airspace release, so budgets and the preconnect check what deploy ships.
         env:
           AV_BUNDLE_REPORT: '1'
@@ -36,11 +40,18 @@ jobs:
           VITE_AIRSPACE: airspace-2026-12-14-1
           VITE_SATELLITE_TILES: https://tiles.windmark.app/v1/satellite/{mode}/{z}/{x}/{y}
       - name: Check airspace release manifest
-        if: github.repository == 'avlayers/av-layers'
+        if: matrix.check == 'verify:static' && github.repository == 'avlayers/av-layers'
         env:
           GH_TOKEN: ${{ github.token }}
         run: node --import tsx scripts/airspace-release.ts check --repo "$GITHUB_REPOSITORY"
   # Build the service worker alongside Python checks. The dev preview runs on the integration runner.
+  # Keep the existing required status. A failed or skipped matrix must fail this check.
+  verify:
+    needs: foundation
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - run: test "${{ needs.foundation.result }}" = success
   smoke:
     runs-on: *runner
     timeout-minutes: 30
@@ -86,7 +97,5 @@ jobs:
       - name: Integration tests
         run: pnpm test:integration
       - *browser
-      - name: Smoke numeric wind and a failed hour resuming online
-        run: pnpm smoke:resume --wind
-      - name: Smoke scrub bench at full wind quality
-        run: pnpm bench:scrub --fixture --profile full --steps 2 --fast 2
+      - name: Smoke numeric wind, offline recovery and full-quality scrubbing
+        run: pnpm smoke:resume --wind --scrub

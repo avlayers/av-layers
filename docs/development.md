@@ -69,8 +69,10 @@ A WRF model [reads the store of an av-wrf run](../apps/batch/src/wrf-zarr/README
 `pnpm format` fixes formatting. `pnpm docs:generate` rewrites the [reference](reference.md)
 after a change to an API schema, a model or a CLI option.
 
-For a pull request CI runs all but `smoke:lift-map` and `health`, with the [scrub
-benchmark](preview-performance.md) and the Python tests. The checks of v2 [hold nothing
+For a pull request CI runs all but `smoke:lift-map` and `health`, plus the Python
+tests. The required `verify` check waits for static checks and both unit shards.
+`pnpm smoke:resume --wind --scrub` uses one forecast for wind, recovery and
+the full-quality [scrub benchmark](preview-performance.md) in a fresh page. The checks of v2 [hold nothing
 up](swap.md) while v1 is in front. [Live checks](../.github/workflows/web-live.yml)
 cover Stubai on routine PRs. Changes to the web apps, API, shared packages,
 dependencies or live checks run every region and `speed:web`, as do nightly
