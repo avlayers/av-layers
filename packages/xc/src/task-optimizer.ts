@@ -8,7 +8,7 @@ import {
 import { buildCandidateGraph } from './candidate-graph.ts';
 import { isHardHazard, solveXcOpenGrid, type SolveXcGridOptions, type SolvedXcFields } from './grid-solver.ts';
 import { locateLatticePoint, type XcLattice } from './lattice.ts';
-import { closedSubTriPts, createChainEvaluator, resolveOriginAir } from './leg-evaluator.ts';
+import { closedSubTriPts, createChainEvaluator, prepareLaunch, resolveOriginAir } from './leg-evaluator.ts';
 import { effectiveXcAirspeedMps, resolveXcPolar } from './polar.ts';
 
 const round5 = (v: number) => Math.round(v * 1e5) / 1e5;
@@ -45,11 +45,9 @@ export function suggestXcRoutes(
   const origLoc = locateLatticePoint(lattice, origin.lat, origin.lon);
   const oCell = origLoc.cell;
   const oLat = round5(origin.lat), oLon = round5(normalizeLon(origin.lon));
-  const { gnd: originGnd, lGnd, airMax: oAirMax, minClr, effCrest } = resolveOriginAir(
-    lattice, polar, oCell, oLat, oLon, origin.groundM
-  );
+  const originAir = resolveOriginAir(lattice, polar, oCell, oLat, oLon, origin.groundM);
+  const { gnd: originGnd, airMax: oAirMax, reqAlt, effCrest } = originAir;
   const originTp = { lat: oLat, lon: oLon, ...(origin.name ? { name: origin.name } : {}), groundM: originGnd };
-  const reqAlt = Math.max(lGnd + 250, effCrest + minClr);
 
   const reply = (reason: UnflyableReason | null, routes: SuggestedXcRoute[] = [], best?: Map<XcRouteMode, SuggestedXcRoute>): RouteEstimateResponse => {
     const openR = best?.get('open'), topR = routes[0];
@@ -174,6 +172,14 @@ export function suggestXcRoutes(
   });
   if (!validStarts.length) return reply(diagnose(elig));
 
+  const launch = prepareLaunch(workLattice, polar, oCell, originTp, dayFrames, originAir);
+  const { lastDayF, lastDayMs } = launch;
+  const climbableStarts = validStarts.filter(launch.canClimbOut);
+  if (!climbableStarts.length) {
+    const nonSunset = validStarts.filter(f => f !== lastDayF);
+    return reply(diagnose(elig, nonSunset.length ? nonSunset : validStarts));
+  }
+
   const hasWh = Boolean(options.solved && !options.solved.allowWindHazard && windOnlyHazard && hazard.some((h, i) => h && !isHardHazard(workLattice, i, polar, true)));
   const solved = options.solved && !hasWh ? options.solved : solveXcOpenGrid(workLattice, polar, {
     checkpoint: options.checkpoint, onAllocateBytes: options.onAllocateBytes,
@@ -181,7 +187,6 @@ export function suggestXcRoutes(
   });
 
   const want = options.mode ?? 'auto';
-  const lastDayF = dayFrames.at(-1)!, lastDayMs = frames[lastDayF]!.validMs;
   const trimAir = Math.max(1.5, polar.trimSpeedKmh / 3.6);
   const oRow = (oCell / C) | 0, oCol = oCell - oRow * C;
   const oNeighbors: number[] = [];
@@ -199,16 +204,10 @@ export function suggestXcRoutes(
   }
 
   options.checkpoint?.();
-  const graph = buildCandidateGraph(workLattice, solved, originTp, origLoc, dayFrames, polar);
-  const { maxRouteM, canClimbOut, isLeg1Blocked, evalChain, simpleQuad, windHazardShare, dangerShare } = createChainEvaluator(workLattice, polar, graph, oCell, originGnd, dayFrames);
+  const graph = buildCandidateGraph(workLattice, solved, originTp, origLoc, dayFrames, polar, want);
+  const { maxRouteM, isLeg1Blocked, evalChain, simpleQuad, windHazardShare, dangerShare } = createChainEvaluator(workLattice, polar, graph, oCell, originGnd, dayFrames, launch);
   const { vertices, triVertexLimit, oarVertexLimit, pairDistM } = graph;
   const V = vertices.length;
-
-  const climbableStarts = validStarts.filter(canClimbOut);
-  if (!climbableStarts.length) {
-    const nonSunset = validStarts.filter(f => f !== lastDayF);
-    return reply(diagnose(elig, nonSunset.length ? nonSunset : validStarts));
-  }
 
   const hasTri = climbableStarts.some(f => solved.triangleM[f * cells + oCell]! > 0);
   type StartMetric = { o: number; c: number; no: number; nc: number; po: number; pc: number; pb: number };
@@ -296,12 +295,14 @@ export function suggestXcRoutes(
   };
 
   const wantOpen = want === 'auto' || want === 'open';
+  const wantOar = want === 'auto' || want === 'oar';
   const wantTri = want === 'auto' || want === 'fai' || want === 'flat';
   const evalDirect = (starts: readonly number[]) => {
+    if (!wantOpen && !wantOar) return;
     for (let u = 1; u < V && evals < evalCap; u++) {
       const dM = pairDistM[u]!;
       for (const f0 of starts) {
-        if ((want === 'auto' || want === 'oar') && u < oarVertexLimit && dM * 2 <= maxRouteM) consider([0, u, 0], f0, 'oar');
+        if (wantOar && u < oarVertexLimit && dM * 2 <= maxRouteM) consider([0, u, 0], f0, 'oar');
         if (wantOpen && dM <= maxRouteM) consider([0, u], f0, 'open');
       }
     }
@@ -310,7 +311,7 @@ export function suggestXcRoutes(
   const remStarts = primaryRank.filter(f => !activeStarts.includes(f));
   if (!best.size && remStarts.length) evalCap = Math.min(maxEvals, Math.max(evals + 1, Math.floor(maxEvals * 0.65)));
 
-  const maxTriV = Math.min(V, triVertexLimit);
+  const maxTriV = wantTri ? triVertexLimit : 0;
   const pairLim = wantOpen ? V : maxTriV;
   const openCut = bestRank.get('open') ?? -1;
   const minOpenM = openCut > 0 ? ((openCut - 0.1) / (XC_MULTIPLIERS.open * 1.2305)) * 1000 : 0;
@@ -333,7 +334,7 @@ export function suggestXcRoutes(
           if (distM > minOpenM && distM <= maxRouteM) openPairs.push({ mid, far, distM });
         }
       }
-      if (!wantTri || u >= maxTriV || v >= maxTriV) continue;
+      if (v >= maxTriV) continue;
       const d3 = pairDistM[u * V + v]!;
       if (dAz >= 22 && dAz <= 172) {
         const perimM = du + dv + d3;

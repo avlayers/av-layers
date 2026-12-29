@@ -1,8 +1,6 @@
-/**
- * Radially stratified 8-ring x 12-sector + radial-corridor land turnpoint graph and L1-cached `V x V` pairwise geodesic matrix.
- */
+/** Land turnpoints by ring and sector, radial probes and directed legs for the requested mode. */
 import { bearingDeg, destinationPoint, distanceM, lonNear } from '@av/contracts/geometry';
-import { MAX_SUGGESTED_ROUTE_M, type XcTurnpoint } from '@av/contracts/xc-route';
+import { MAX_SUGGESTED_ROUTE_M, type XcQueryMode, type XcTurnpoint } from '@av/contracts/xc-route';
 import { isHardHazard, type SolvedXcFields } from './grid-solver.ts';
 import { locateLatticePoint, type LatticeLocation, type XcLattice } from './lattice.ts';
 import { wingFromSpeedKmh, type XcWingPolar } from './polar.ts';
@@ -34,7 +32,7 @@ const SECTORS = 12;
 
 export function buildCandidateGraph(
   lattice: XcLattice, solved: SolvedXcFields, originTp: XcTurnpoint, origLoc: LatticeLocation, daylightFrames: readonly number[],
-  polar: XcWingPolar = wingFromSpeedKmh()
+  polar: XcWingPolar = wingFromSpeedKmh(), mode: XcQueryMode = 'auto'
 ): CandidateGraph {
   const { columns: C, rows: R, dxM, dyM, covered, land, hazard, unavailable, climbMps, ceilingM, crestM, groundM, lats, lons, wrapLongitude: wrap, airspace } = lattice;
   const cells = C * R;
@@ -192,11 +190,14 @@ export function buildCandidateGraph(
   };
 
   const bestBrg = solved.bestDayBearingDeg[origLoc.cell]!;
-  const axes = new Set<number>([0, 45, 90, 135, 180, 225, 270, 315]);
-  if (bestBrg >= 0) { axes.add((bestBrg + 360) % 360); axes.add((bestBrg + 180) % 360); }
-  for (const brg of axes) for (const fr of [0.30, 0.35, 0.42, 0.50, 0.58, 0.68, 0.78, 0.90]) probe(brg, triMaxM * fr, 5000, triMaxM * 1.02, 124);
+  const wantOpen = mode === 'auto' || mode === 'open';
+  if (wantOpen || mode === 'oar') {
+    const axes = new Set<number>([0, 45, 90, 135, 180, 225, 270, 315]);
+    if (bestBrg >= 0) { axes.add((bestBrg + 360) % 360); axes.add((bestBrg + 180) % 360); }
+    for (const brg of axes) for (const fr of [0.30, 0.35, 0.42, 0.50, 0.58, 0.68, 0.78, 0.90]) probe(brg, triMaxM * fr, 5000, triMaxM * 1.02, 124);
+  }
   const oarVertexLimit = picked.length + 1;
-  if (bestBrg >= 0) {
+  if (wantOpen && bestBrg >= 0) {
     for (const dAz of [0, -18, 18, -36, 36]) {
       for (const fr of [0.55, 0.72, 0.86, 0.96, 1.05]) probe((bestBrg + dAz + 360) % 360, Math.min(openCap, maxReachM * fr), 6000, MAX_SUGGESTED_ROUTE_M, 140);
     }
@@ -205,8 +206,8 @@ export function buildCandidateGraph(
   const vertices: CandidateVertex[] = [{ tp: originTp, fx: origLoc.fx, fy: origLoc.fy, clipped: origLoc.clipped, distM: 0, azDeg: 0, score: 0 }, ...picked];
   const V = vertices.length, pairDistM = new Float64Array(V * V), pairUx = new Float32Array(V * V), pairUy = new Float32Array(V * V);
   for (let u = 0; u < V; u++) {
-    const vu = vertices[u]!.tp;
-    for (let v = 0; v < V; v++) {
+    const vu = vertices[u]!.tp, end = mode === 'oar' && u !== 0 ? 1 : V;
+    for (let v = 0; v < end; v++) {
       if (u === v) continue;
       const idx = u * V + v, vv = vertices[v]!.tp, rad = bearingDeg(vu, vv) * RAD;
       pairDistM[idx] = distanceM(vu, vv); pairUx[idx] = Math.sin(rad); pairUy[idx] = Math.cos(rad);

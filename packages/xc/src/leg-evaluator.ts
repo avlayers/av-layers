@@ -2,7 +2,7 @@
 import { ddaGridSegment, lonNear, METRES_PER_DEGREE } from '@av/contracts/geometry';
 import {
   FAI_MIN_LEG_SHARE, FAI_SCORE_MIN_LEG_SHARE, FLAT_MIN_LEG_SHARE,
-  MAX_SUGGESTED_ROUTE_M, XC_MULTIPLIERS, type SuggestedXcRoute, type XcRouteMode
+  MAX_SUGGESTED_ROUTE_M, XC_MULTIPLIERS, type SuggestedXcRoute, type XcRouteMode, type XcTurnpoint
 } from '@av/contracts/xc-route';
 import type { CandidateGraph } from './candidate-graph.ts';
 import { isHardHazard } from './grid-solver.ts';
@@ -25,13 +25,11 @@ export function closedSubTriPts(x: number, y: number, z: number): number {
 
 interface ChainEvaluator {
   readonly maxRouteM: number;
-  canClimbOut(startFrameIdx: number): boolean;
   isLeg1Blocked(startFrameIdx: number, vertexIdx: number): boolean;
   evalChain(chain: readonly number[], startFrameIdx: number, mode: XcRouteMode, departOffsetMs?: number): SuggestedXcRoute | null;
   simpleQuad(a: number, b: number, c: number): boolean;
   windHazardShare(route: SuggestedXcRoute): number;
   dangerShare(route: SuggestedXcRoute): number;
-  frameAtMs(ms: number): number;
 }
 
 interface LegOutcome {
@@ -64,61 +62,20 @@ export function resolveOriginAir(
   const flank = Number.isFinite(airMax) && airMax >= lGnd + minClr && airMax < cCell + minClr
     && Boolean(airspace?.hasFreeCarveout?.(lat, lon, lGnd));
   const effCrest = flank ? Math.min(cCell, Math.max(lGnd, Number.isFinite(gCell) ? gCell : lGnd)) : cCell;
-  return { gnd, lGnd, airMax, minClr, flank, effCrest };
+  const reqAlt = Math.max(lGnd + 250, effCrest + minClr);
+  return { gnd, lGnd, airMax, reqAlt, flank, effCrest };
 }
 
-export function createChainEvaluator(
-  lattice: XcLattice,
-  polar: XcWingPolar,
-  graph: CandidateGraph,
-  originCell: number,
-  originGroundM: number | null,
-  daylightFrames: readonly number[]
-): ChainEvaluator {
-  const {
-    columns: C, rows: R, frames, covered, land, windOnlyHazard, unavailable, daylight,
-    ceilingM, climbMps, crestM, groundM, windU, windV, dxM, dyM, wrapLongitude, airspace
-  } = lattice;
-  const cells = C * R, F = frames.length;
-  const { vertices, pairDistM, pairUx, pairUy } = graph;
-  const V = vertices.length;
-  const gridSpec = { width: C, height: R, wrapLongitude };
-  const shoreSlopM = 0.55 * Math.hypot(dxM, dyM);
+/** Resolve launch once per departure, before allocating reach fields or turnpoint pairs. */
+export function prepareLaunch(
+  lattice: XcLattice, polar: XcWingPolar, originCell: number, oTp: XcTurnpoint, daylightFrames: readonly number[],
+  originAir: ReturnType<typeof resolveOriginAir>
+) {
+  const { columns, rows, frames, covered, land, windOnlyHazard, unavailable, daylight, ceilingM, climbMps, airspace } = lattice;
+  const cells = columns * rows, F = frames.length;
+  const { lGnd, airMax: oAir, reqAlt, flank, effCrest: oCrest } = originAir;
+  const lastDayF = daylightFrames.at(-1)!, lastDayMs = frames[lastDayF]!.validMs;
   const blocked = (fc: number, term: boolean): boolean => isHardHazard(lattice, fc, polar, true, term);
-  const oTp = vertices[0]!.tp, cosO = Math.max(0.05, Math.cos((oTp.lat * Math.PI) / 180));
-  const vEast = Float64Array.from(vertices, v => (lonNear(v.tp.lon, oTp.lon) - oTp.lon) * METRES_PER_DEGREE * cosO);
-  const vNorth = Float64Array.from(vertices, v => (v.tp.lat - oTp.lat) * METRES_PER_DEGREE);
-  const simpleQuad = (a: number, b: number, c: number): boolean => {
-    const ax = vEast[a]!, ay = vNorth[a]!, bx = vEast[b]!, by = vNorth[b]!, cx = vEast[c]!, cy = vNorth[c]!;
-    const s1 = ax * by - ay * bx, s2 = bx * cy - by * cx, s3 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
-    return s1 * s2 > 0 && s1 * s3 > 0;
-  };
-  const { lGnd, airMax: oAir, minClr, flank, effCrest: oCrest } = resolveOriginAir(
-    lattice, polar, originCell, oTp.lat, oTp.lon, originGroundM
-  );
-  const routeWindShares = new WeakMap<SuggestedXcRoute, number>();
-  const routeDangerShares = new WeakMap<SuggestedXcRoute, number>();
-
-  const lastIdx = daylightFrames.at(-1)!, lastDayMs = frames[lastIdx]!.validMs;
-  const stepMs = lastIdx > 0 ? Math.max(3_600_000, lastDayMs - frames[lastIdx - 1]!.validMs) : 3_600_000;
-  const twiMaxMs = lastDayMs + Math.min(2_400_000, Math.round(stepMs * 0.42));
-  const nomMaxMs = Math.min(frames[F - 1]!.validMs, twiMaxMs);
-  const delMaxMs = lastIdx < F - 1 ? nomMaxMs : twiMaxMs;
-
-  const trimAir = polar.trimSpeedKmh / 3.6, trimSink = polar.trimSinkMps;
-  const minGs = 1.8;
-  let maxW = 0, maxCl = 0;
-  for (let f = 0; f < F; f++) {
-    const fOff = f * cells;
-    for (let c = 0; c < cells; c++) {
-      const fc = fOff + c;
-      if (!daylight[fc]) continue;
-      const w = Math.hypot(windU[fc]!, windV[fc]!);
-      if (w > maxW) maxW = w;
-      if (climbMps[fc]! > maxCl) maxCl = climbMps[fc]!;
-    }
-  }
-  const maxGs = Math.max(effectiveXcAirspeedMps(polar, maxCl), trimAir) + maxW + 0.05;
 
   const frameAtMs = (ms: number): number => {
     let best = 0, bestD = Infinity;
@@ -149,7 +106,6 @@ export function createChainEvaluator(
 
   const climbOutAt = (depMs: number): { readyMs: number; topAltM: number; minClearM: number; windHaz: boolean; danger: boolean } | null => {
     if (!covered[originCell] || !land[originCell] || depMs > lastDayMs || oAir < lGnd + 200) return null;
-    const reqAlt = Math.max(lGnd + 250, oCrest + minClr);
     let windHaz = false, tMs = depMs, altM = lGnd;
     const done = (readyMs: number, topAltM: number) => ({
       readyMs, topAltM, minClearM: topAltM - oCrest, windHaz,
@@ -177,6 +133,74 @@ export function createChainEvaluator(
     }
     return altM >= reqAlt && spanSafe(originCell, depMs, Math.max(tMs, depMs + 2), false, true) ? done(tMs, altM) : null;
   };
+
+  const launchCache = new Map<number, ReturnType<typeof climbOutAt>>();
+
+  const climbOutFor = (f0: number, departOffsetMs = 0) => {
+    const slot = departOffsetMs === 0 ? 0 : departOffsetMs === 1_800_000 ? 1 : -1;
+    const lKey = slot >= 0 ? f0 * 2 + slot : -1;
+    let climbOut = lKey >= 0 ? launchCache.get(lKey) : undefined;
+    if (climbOut === undefined) {
+      climbOut = climbOutAt(frames[f0]!.validMs + departOffsetMs);
+      if (lKey >= 0) launchCache.set(lKey, climbOut);
+    }
+    return { climbOut, lKey };
+  };
+  const canClimbOut = (f0: number): boolean => climbOutFor(f0, 0).climbOut !== null;
+  return { canClimbOut, flank, oCrest, blocked, frameAtMs, spanSafe, climbOutFor, lastDayF, lastDayMs };
+}
+
+export function createChainEvaluator(
+  lattice: XcLattice,
+  polar: XcWingPolar,
+  graph: CandidateGraph,
+  originCell: number,
+  originGroundM: number | null,
+  daylightFrames: readonly number[],
+  launch?: ReturnType<typeof prepareLaunch>
+): ChainEvaluator {
+  const {
+    columns: C, rows: R, frames, covered, land, windOnlyHazard, unavailable, daylight,
+    ceilingM, climbMps, crestM, groundM, windU, windV, dxM, dyM, wrapLongitude, airspace
+  } = lattice;
+  const cells = C * R, F = frames.length;
+  const { vertices, pairDistM, pairUx, pairUy } = graph;
+  const V = vertices.length;
+  const gridSpec = { width: C, height: R, wrapLongitude };
+  const shoreSlopM = 0.55 * Math.hypot(dxM, dyM);
+  const oTp = vertices[0]!.tp, cosO = Math.max(0.05, Math.cos((oTp.lat * Math.PI) / 180));
+  const vEast = Float64Array.from(vertices, v => (lonNear(v.tp.lon, oTp.lon) - oTp.lon) * METRES_PER_DEGREE * cosO);
+  const vNorth = Float64Array.from(vertices, v => (v.tp.lat - oTp.lat) * METRES_PER_DEGREE);
+  const simpleQuad = (a: number, b: number, c: number): boolean => {
+    const ax = vEast[a]!, ay = vNorth[a]!, bx = vEast[b]!, by = vNorth[b]!, cx = vEast[c]!, cy = vNorth[c]!;
+    const s1 = ax * by - ay * bx, s2 = bx * cy - by * cx, s3 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    return s1 * s2 > 0 && s1 * s3 > 0;
+  };
+  const { flank, oCrest, blocked, frameAtMs, spanSafe, climbOutFor, lastDayF, lastDayMs } = launch ?? prepareLaunch(
+    lattice, polar, originCell, oTp, daylightFrames, resolveOriginAir(lattice, polar, originCell, oTp.lat, oTp.lon, originGroundM)
+  );
+  const routeWindShares = new WeakMap<SuggestedXcRoute, number>();
+  const routeDangerShares = new WeakMap<SuggestedXcRoute, number>();
+
+  const stepMs = lastDayF > 0 ? Math.max(3_600_000, lastDayMs - frames[lastDayF - 1]!.validMs) : 3_600_000;
+  const twiMaxMs = lastDayMs + Math.min(2_400_000, Math.round(stepMs * 0.42));
+  const nomMaxMs = Math.min(frames[F - 1]!.validMs, twiMaxMs);
+  const delMaxMs = lastDayF < F - 1 ? nomMaxMs : twiMaxMs;
+
+  const trimAir = polar.trimSpeedKmh / 3.6, trimSink = polar.trimSinkMps;
+  const minGs = 1.8;
+  let maxW = 0, maxCl = 0;
+  for (let f = 0; f < F; f++) {
+    const fOff = f * cells;
+    for (let c = 0; c < cells; c++) {
+      const fc = fOff + c;
+      if (!daylight[fc]) continue;
+      const w = Math.hypot(windU[fc]!, windV[fc]!);
+      if (w > maxW) maxW = w;
+      if (climbMps[fc]! > maxCl) maxCl = climbMps[fc]!;
+    }
+  }
+  const maxGs = Math.max(effectiveXcAirspeedMps(polar, maxCl), trimAir) + maxW + 0.05;
 
   const flyLeg = (u: number, v: number, depMs: number, alt0: number, isGoal: boolean, maxArrMs: number): LegOutcome | null => {
     const uv = u * V + v, distM = pairDistM[uv]!;
@@ -339,20 +363,7 @@ export function createChainEvaluator(
     };
   };
 
-  const launchCache = new Map<number, { readyMs: number; topAltM: number; minClearM: number; windHaz: boolean; danger: boolean } | null>();
   const leg1Cache = new Map<number, LegOutcome | null>();
-
-  const climbOutFor = (f0: number, departOffsetMs = 0) => {
-    const slot = departOffsetMs === 0 ? 0 : departOffsetMs === 1_800_000 ? 1 : -1;
-    const lKey = slot >= 0 ? f0 * 2 + slot : -1;
-    let climbOut = lKey >= 0 ? launchCache.get(lKey) : undefined;
-    if (climbOut === undefined) {
-      climbOut = climbOutAt(frames[f0]!.validMs + departOffsetMs);
-      if (lKey >= 0) launchCache.set(lKey, climbOut);
-    }
-    return { climbOut, lKey };
-  };
-  const canClimbOut = (f0: number): boolean => climbOutFor(f0, 0).climbOut !== null;
   const isLeg1Blocked = (f0: number, v: number): boolean => leg1Cache.get((f0 * 2 * V + v) * 2) === null;
 
   const evalChain = (chain: readonly number[], f0: number, mode: XcRouteMode, departOffsetMs = 0): SuggestedXcRoute | null => {
@@ -470,5 +481,5 @@ export function createChainEvaluator(
     MAX_SUGGESTED_ROUTE_M,
     Math.max(5000, ((Math.max(nomMaxMs, delMaxMs) - frames[daylightFrames[0]!]!.validMs) / 1000) * maxGs + 100)
   );
-  return { maxRouteM, canClimbOut, isLeg1Blocked, evalChain, simpleQuad, windHazardShare: r => routeWindShares.get(r) ?? 0, dangerShare: r => routeDangerShares.get(r) ?? 0, frameAtMs };
+  return { maxRouteM, isLeg1Blocked, evalChain, simpleQuad, windHazardShare: r => routeWindShares.get(r) ?? 0, dangerShare: r => routeDangerShares.get(r) ?? 0 };
 }
