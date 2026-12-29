@@ -99,6 +99,26 @@ function xcEstimateNow(): Reading<XcEstimate> {
   return feed().xcRoutes(origin, anchor.queryMs, S.xc.polar, chosen());
 }
 
+const scheduleOf = (estimate: XcEstimate, task: XcTask, points: readonly Pos[]) => {
+  const { legSpeeds, launchDwellS, startMs } = task;
+  const { model, cycle, buildId } = estimate.from;
+  if (
+    points.length < 2 ||
+    !buildId ||
+    legSpeeds?.length !== points.length - 1 ||
+    !legSpeeds.every(v => Number.isFinite(v) && v > 0)
+  ) {
+    return { legSpeeds: null, launchDwellS: 0, scheduledStartMs: null, scheduledRun: null, scheduledPolar: null };
+  }
+  return {
+    legSpeeds,
+    launchDwellS: launchDwellS ?? 0,
+    scheduledStartMs: startMs,
+    scheduledRun: { model, cycle, buildId },
+    scheduledPolar: estimate.polar
+  };
+};
+
 function applyTask(estimate: XcEstimate, task: XcTask): void {
   const points = task.turnpoints.map(tp => tp.at);
   if (!isSendable(points)) {
@@ -120,11 +140,7 @@ function applyTask(estimate: XcEstimate, task: XcTask): void {
     own,
     speed: clamp(task.averageSpeedMps, ...ROUTE_SPEEDS),
     overGround: true,
-    legSpeeds: task.legSpeeds ?? null,
-    launchDwellS: task.launchDwellS ?? 0,
-    scheduledStartMs: task.startMs,
-    scheduledRun: { model: estimate.from.model, cycle: estimate.from.cycle, buildId: estimate.from.buildId },
-    scheduledPolar: estimate.polar,
+    ...scheduleOf(estimate, task, points),
     suggestedMode: task.mode
   });
   const clock = clockNow();

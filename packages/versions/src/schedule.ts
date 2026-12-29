@@ -23,7 +23,7 @@ export function readSchedule<P extends string>(
   legs: number,
   polars: readonly P[]
 ): Schedule<P> | null {
-  if (!text || text.length > 256 || legs < 1 || legs > 12) return null;
+  if (!text || text.length > 256 || legs < 1 || legs > 12 || !Number.isSafeInteger(startMs)) return null;
   const [version, model = '', epoch = '', buildId = '', start, wing, average = '', dwell = '', ...parts] =
     text.split(',');
   if (version !== '1' || start !== String(startMs) || parts.length !== legs) return null;

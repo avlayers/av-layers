@@ -378,10 +378,10 @@ describe('comparison of runs', () => {
   });
 });
 
-it('a run has the name and the grid of its model, also of one that the app does not know', () => {
+it('a run has the name, build identity and grid of its model, also of one that the app does not know', () => {
   const run = (model: string) => runFrom(buildOf({ model, id: 'a', cycle: CYCLE, hours: [] }), () => NOW);
-  expect(run('av-wrf')).toMatchObject({ name: 'WRF Caucasus', gridKm: 3, cycle: CYCLE, end: CYCLE });
-  expect(run('new-1')).toMatchObject({ name: 'NEW-1', gridKm: 28 });
+  expect(run('av-wrf')).toMatchObject({ name: 'WRF Caucasus', gridKm: 3, cycle: CYCLE, end: CYCLE, buildId: 'a' });
+  expect(run('new-1')).toMatchObject({ name: 'NEW-1', gridKm: 28, buildId: 'a' });
 });
 describe('the runs for a moment', () => {
   const clock = clockAt('UTC', CYCLE);
