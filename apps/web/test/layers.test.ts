@@ -184,15 +184,16 @@ describe('V2 Layer Picker without eager fetches', () => {
   });
 
   it('preserves full live error and preparing badges for active layer and active overlays, and guards direct overlayLack', async () => {
-    await open('layer:xc', 'over:airspace', 'layers');
+    const lines = vi.fn(feed.lines.bind(feed));
     use(
       changed({
+        lines,
         xc: () => preparing(),
         airspace: () => blank('outside'),
         layerLack: what => (what === 'cape' ? unserved('layer') : null)
       })
     );
-    await settle();
+    await open('layer:xc', 'over:airspace', 'layers');
     expect([
       isBlank('layer:xc'),
       nameOf('.layers [data-act="layer:xc"]'),
@@ -201,9 +202,6 @@ describe('V2 Layer Picker without eager fetches', () => {
     ]).toEqual([true, 'XC reach, preparing xc', true, true]);
 
     /* Direct overlayLack call on an inactive overlay does not fetch */
-    const lines = vi.fn(feed.lines.bind(feed));
-    use(changed({ lines }));
-    await settle();
     lines.mockClear();
     expect(overlayLack('pressure')).toBeNull();
     expect(lines).not.toHaveBeenCalled();
