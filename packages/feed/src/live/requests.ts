@@ -84,43 +84,43 @@ async function onceSent<T>(signal: AbortSignal, load: () => Promise<T>): Promise
 }
 
 export class RequestCache {
-  private readonly kinds = new Map<string, Kind>();
-  private readonly listeners = new Set<() => void>();
-  private readonly isOnline: () => boolean;
-  private readonly clock: () => number;
-  private disposed = false;
-  private notifyTimer: ReturnType<typeof setTimeout> | undefined;
+  readonly #kinds = new Map<string, Kind>();
+  readonly #listeners = new Set<() => void>();
+  readonly #isOnline: () => boolean;
+  readonly #clock: () => number;
+  #disposed = false;
+  #notifyTimer: ReturnType<typeof setTimeout> | undefined;
   /** Start of the current series of reads. All of them have this time, however long it takes. Null between two of them. */
-  private seriesStart: number | null = null;
+  #seriesStart: number | null = null;
   /** Its number. */
-  private series = 0;
+  #series = 0;
   /** Start of the last draw, and of the last one that has ended, ms. */
-  private drawnAt = 0;
-  private completeAt = 0;
-  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  #drawnAt = 0;
+  #completeAt = 0;
+  #retryTimer: ReturnType<typeof setTimeout> | undefined;
   /** The requests of a running `prefetch`, and all answers that must stay until it ends. */
-  private prefetched: Set<Entry> | null = null;
+  #prefetched: Set<Entry> | null = null;
   /** Non-null during `peek`: the online state used when an entry is absent, without starting requests. */
-  private peeking: boolean | null = null;
-  private readonly pinned = new Set<Entry>();
+  #peeking: boolean | null = null;
+  readonly #pinned = new Set<Entry>();
   /** `clock` counts ms and never goes back, also if the clock of the device is changed. */
   constructor(isOnline = (): boolean => true, clock = (): number => performance.now()) {
-    this.isOnline = isOnline;
-    this.clock = clock;
+    this.#isOnline = isOnline;
+    this.#clock = clock;
   }
 
   subscribe(listener: () => void): () => void {
-    this.listeners.add(listener);
+    this.#listeners.add(listener);
     return () => {
-      this.listeners.delete(listener);
+      this.#listeners.delete(listener);
     };
   }
   /** Calls the listeners once for all answers of a task. A longer pause could miss the next frame, which takes long on a busy phone. */
   notify(): void {
-    if (this.disposed || this.notifyTimer) return;
-    this.notifyTimer = setTimeout(() => {
-      this.notifyTimer = undefined;
-      for (const listener of this.listeners) listener();
+    if (this.#disposed || this.#notifyTimer) return;
+    this.#notifyTimer = setTimeout(() => {
+      this.#notifyTimer = undefined;
+      for (const listener of this.#listeners) listener();
     });
   }
 
@@ -133,10 +133,10 @@ export class RequestCache {
     let madeIn = NaN;
     return (key, make) => {
       /* `prefetch` reads other runs in the same task */
-      if (this.prefetched) return make();
-      this.readTime();
-      if (this.series !== madeIn) made.clear();
-      madeIn = this.series;
+      if (this.#prefetched) return make();
+      this.#readTime();
+      if (this.#series !== madeIn) made.clear();
+      madeIn = this.#series;
       const known = made.get(key);
       if (known !== undefined) return known;
       const value = make();
@@ -147,20 +147,20 @@ export class RequestCache {
 
   /** Starts a draw of the whole screen. Reads of single parts, timers and calculations between two draws do not count as one. */
   beginDraw(): void {
-    this.seriesStart = null;
-    this.drawnAt = this.readTime();
+    this.#seriesStart = null;
+    this.#drawnAt = this.#readTime();
   }
   /** Ends it, once everything on the screen has been read. What it has not read is no longer needed. */
   endDraw(): void {
-    this.completeAt = this.drawnAt;
-    for (const { entries, max } of this.kinds.values())
+    this.#completeAt = this.#drawnAt;
+    for (const { entries, max } of this.#kinds.values())
       for (const [key, entry] of [...entries])
-        if (!this.isNeeded(entry) && (entry.running || entries.size > max)) this.remove(entries, key);
+        if (!this.#isNeeded(entry) && (entry.running || entries.size > max)) this.#remove(entries, key);
   }
   read<T>(name: string, key: string, load: Load<T>, options: ReadOptions<T> = {}): Reading<T> {
-    if (this.peeking !== null) return this.peeked<T>(name, key);
-    const now = this.readTime();
-    let kind = this.kinds.get(name);
+    if (this.#peeking !== null) return this.#peeked<T>(name, key);
+    const now = this.#readTime();
+    let kind = this.#kinds.get(name);
     if (!kind) {
       kind = {
         entries: new Map<string, Entry>(),
@@ -168,22 +168,22 @@ export class RequestCache {
         limiter: options.atOnce ? new Limiter(options.atOnce) : null,
         lastAsked: { at: -Infinity, isSoon: false }
       };
-      this.kinds.set(name, kind);
+      this.#kinds.set(name, kind);
     }
     const { entries } = kind;
     const held = entries.get(key);
     /* all launches of a wide view read the same runs in one draw */
-    if (held?.lastRead === now && !held.failures && !this.prefetched) return held.reading as Reading<T>;
+    if (held?.lastRead === now && !held.failures && !this.#prefetched) return held.reading as Reading<T>;
     /* the reads of `prefetch` do not count, because its answers are not visible */
-    const lastRead = this.prefetched ? (held?.lastRead ?? -Infinity) : now;
+    const lastRead = this.#prefetched ? (held?.lastRead ?? -Infinity) : now;
     const last = { load: load as Load<unknown>, options: options as ReadOptions<unknown>, lastRead };
     const entry: Entry = Object.assign(held ?? unread(), last);
     entries.delete(key);
     entries.set(key, entry);
-    this.prefetched?.add(entry);
+    this.#prefetched?.add(entry);
     const isDue = !held || (entry.failures > 0 && now >= entry.retryAt);
-    if (isDue && !entry.running && !this.disposed)
-      entry.running = this.load(kind, key, entry).finally(() => {
+    if (isDue && !entry.running && !this.#disposed)
+      entry.running = this.#load(kind, key, entry).finally(() => {
         entry.running = null;
       });
     return entry.reading as Reading<T>;
@@ -195,52 +195,52 @@ export class RequestCache {
     return found ? { value: found[1] } : null;
   }
   /** Runs `read` without starting, retrying, or recording any requests. Uncached entries return loading (or offline). */
-  peek<T>(read: () => T, isOnline = this.isOnline()): T {
-    const prev = this.peeking;
-    this.peeking = isOnline;
+  peek<T>(read: () => T, isOnline = this.#isOnline()): T {
+    const prev = this.#peeking;
+    this.#peeking = isOnline;
     try {
       return read();
     } finally {
-      this.peeking = prev;
+      this.#peeking = prev;
     }
   }
   /** Cached reading without starting a request, or null if this key has never been read. */
   known<T>(name: string, key: string): Reading<T> | null {
-    return this.entriesOf(name).has(key) ? this.peeked<T>(name, key) : null;
+    return this.#entriesOf(name).has(key) ? this.#peeked<T>(name, key) : null;
   }
   /** Keys and answers of a kind. */
   held<T>(name: string): readonly (readonly [key: string, value: T])[] {
-    return [...this.entriesOf(name)].flatMap(([key, { reading }]) =>
+    return [...this.#entriesOf(name)].flatMap(([key, { reading }]) =>
       reading.state === 'ready' ? [[key, reading.value as T] as const] : []
     );
   }
   /** Replaces an answer by a newer one. */
   replace(name: string, key: string, value: unknown): void {
-    const entry = this.entriesOf(name).get(key);
+    const entry = this.#entriesOf(name).get(key);
     if (entry?.reading.state !== 'ready') return;
     entry.reading = ready(value);
     this.notify();
   }
   /** Removes an answer, so that the next read requests it again. */
   forget(name: string, key: string): void {
-    const entries = this.entriesOf(name);
+    const entries = this.#entriesOf(name);
     if (!entries.has(key)) return;
-    this.remove(entries, key);
+    this.#remove(entries, key);
     this.notify();
   }
   /** Makes room: removes the answers of some kinds that nobody needs, or if all are needed, those that the running draw has not read yet. */
   clearHidden(names: readonly string[]): void {
     const all = names.flatMap(name => {
-      const entries = this.entriesOf(name);
+      const entries = this.#entriesOf(name);
       return [...entries].map(([key, entry]) => ({ entries, key, entry }));
     });
-    const hidden = all.filter(({ entry }) => !this.isNeeded(entry));
-    const later = all.filter(({ entry }) => !this.pinned.has(entry) && entry.lastRead < this.drawnAt);
-    for (const { entries, key } of hidden.length ? hidden : later) this.remove(entries, key);
+    const hidden = all.filter(({ entry }) => !this.#isNeeded(entry));
+    const later = all.filter(({ entry }) => !this.#pinned.has(entry) && entry.lastRead < this.#drawnAt);
+    for (const { entries, key } of hidden.length ? hidden : later) this.#remove(entries, key);
   }
   /** Repeats all failed requests at their next read. */
   retry(): void {
-    for (const entry of this.allEntries()) {
+    for (const entry of this.#allEntries()) {
       if (!entry.failures) continue;
       entry.retryAt = 0;
       entry.reading = entry.reading.state === 'ready' ? ready(entry.reading.value, LOADING) : LOADING;
@@ -254,39 +254,39 @@ export class RequestCache {
   async prefetch(under: (read: () => void) => void): Promise<boolean> {
     try {
       for (;;) {
-        if (this.disposed) return false;
-        const { complete, running } = this.prefetchPass(under);
+        if (this.#disposed) return false;
+        const { complete, running } = this.#prefetchPass(under);
         if (!running.size) return complete;
         await Promise.all(running);
       }
     } finally {
-      this.pinned.clear();
+      this.#pinned.clear();
     }
   }
 
-  private prefetchPass(under: (read: () => void) => void) {
+  #prefetchPass(under: (read: () => void) => void) {
     /* One repeat can read a whole group. Snapshot it before any read replaces the options. */
     const required = new Map<() => unknown, boolean>();
-    for (const entry of this.allEntries()) {
+    for (const entry of this.#allEntries()) {
       const { repeat } = entry.options;
-      if (!repeat || entry.lastRead < this.completeAt) continue;
-      this.pinned.add(entry);
+      if (!repeat || entry.lastRead < this.#completeAt) continue;
+      this.#pinned.add(entry);
       required.set(repeat, !entry.failures || required.get(repeat) === true);
     }
     const running = new Set<Promise<void>>();
     let complete = true;
     for (const [repeat, wasAvailable] of required) {
       const entries = new Set<Entry>();
-      this.prefetched = entries;
+      this.#prefetched = entries;
       try {
         under(repeat);
       } finally {
-        this.prefetched = null;
+        this.#prefetched = null;
       }
       for (const entry of entries) {
-        this.pinned.add(entry);
+        this.#pinned.add(entry);
         if (entry.running) running.add(entry.running);
-        if (wasAvailable && entry.failures && entry.lastRead < this.completeAt) complete = false;
+        if (wasAvailable && entry.failures && entry.lastRead < this.#completeAt) complete = false;
       }
     }
     return { complete, running };
@@ -294,69 +294,69 @@ export class RequestCache {
 
   /** Ends all requests and releases held resources. */
   dispose(): void {
-    if (this.disposed) return;
-    this.disposed = true;
-    clearTimeout(this.notifyTimer);
-    this.notifyTimer = undefined;
-    clearTimeout(this.retryTimer);
-    this.retryTimer = undefined;
-    this.listeners.clear();
-    for (const { controller, reading, options } of this.allEntries()) {
+    if (this.#disposed) return;
+    this.#disposed = true;
+    clearTimeout(this.#notifyTimer);
+    this.#notifyTimer = undefined;
+    clearTimeout(this.#retryTimer);
+    this.#retryTimer = undefined;
+    this.#listeners.clear();
+    for (const { controller, reading, options } of this.#allEntries()) {
       controller.abort();
       if (reading.state === 'ready') options.release?.(reading.value);
     }
-    this.kinds.clear();
+    this.#kinds.clear();
   }
 
-  private peeked<T>(name: string, key: string): Reading<T> {
-    const held = this.entriesOf(name).get(key);
-    if (!held) return (this.peeking ? LOADING : blank('offline')) as Reading<T>;
+  #peeked<T>(name: string, key: string): Reading<T> {
+    const held = this.#entriesOf(name).get(key);
+    if (!held) return (this.#peeking ? LOADING : blank('offline')) as Reading<T>;
     const { reading } = held;
-    if (this.peeking) {
+    if (this.#peeking) {
       if (reading.state === 'blank' && reading.why === 'offline') return LOADING;
       if (reading.state === 'ready' && reading.rest?.state === 'blank' && reading.rest.why === 'offline')
         return ready(reading.value as T, LOADING);
     }
     return reading as Reading<T>;
   }
-  private allEntries(): readonly Entry[] {
-    return [...this.kinds.values()].flatMap(({ entries }) => [...entries.values()]);
+  #allEntries(): readonly Entry[] {
+    return [...this.#kinds.values()].flatMap(({ entries }) => [...entries.values()]);
   }
-  private readTime(): number {
-    if (this.seriesStart === null) {
-      this.series++;
-      this.seriesStart = this.clock();
+  #readTime(): number {
+    if (this.#seriesStart === null) {
+      this.#series++;
+      this.#seriesStart = this.#clock();
       queueMicrotask(() => {
-        this.seriesStart = null;
+        this.#seriesStart = null;
       });
     }
-    return this.seriesStart;
+    return this.#seriesStart;
   }
-  private entriesOf(name: string): Kind['entries'] {
-    return this.kinds.get(name)?.entries ?? new Map<string, Entry>();
+  #entriesOf(name: string): Kind['entries'] {
+    return this.#kinds.get(name)?.entries ?? new Map<string, Entry>();
   }
-  private isNeeded(entry: Entry): boolean {
-    return this.pinned.has(entry) || entry.lastRead >= this.completeAt;
+  #isNeeded(entry: Entry): boolean {
+    return this.#pinned.has(entry) || entry.lastRead >= this.#completeAt;
   }
-  private remove(entries: Kind['entries'], key: string): void {
+  #remove(entries: Kind['entries'], key: string): void {
     const { controller, reading, options } = entries.get(key)!;
     entries.delete(key);
     controller.abort();
     if (reading.state === 'ready') options.release?.(reading.value);
   }
 
-  private async load(kind: Kind, key: string, entry: Entry): Promise<void> {
+  async #load(kind: Kind, key: string, entry: Entry): Promise<void> {
     const { signal } = entry.controller;
     const { options } = entry;
     let releaseSlot: (() => void) | undefined;
     try {
       const wait = options.wait ?? 0;
-      const at = wait ? this.readTime() : 0;
+      const at = wait ? this.#readTime() : 0;
       if (wait && at !== kind.lastAsked.at) kind.lastAsked = { at, isSoon: at - kind.lastAsked.at < wait };
       if (wait && kind.lastAsked.isSoon) {
         await pause(wait, signal);
-        if (!this.isNeeded(entry)) {
-          this.remove(kind.entries, key);
+        if (!this.#isNeeded(entry)) {
+          this.#remove(kind.entries, key);
           return;
         }
       }
@@ -373,7 +373,7 @@ export class RequestCache {
         const before = entry.reading.state === 'ready' ? entry.reading.value : null;
         return entry.load(signal, part => apply(ready(part, LOADING)), before);
       });
-      if (isBlank(value) && (value.why === 'failed' || value.why === 'offline')) this.fail(entry, value);
+      if (isBlank(value) && (value.why === 'failed' || value.why === 'offline')) this.#fail(entry, value);
       else {
         entry.failures = 0;
         apply(isBlank(value) ? value : ready(value));
@@ -381,32 +381,32 @@ export class RequestCache {
     } catch (error) {
       if (signal.aborted) return;
       if (isProgrammingError(error)) console.error(error);
-      this.fail(entry, blank(isNoResponse(error) && !this.isOnline() ? 'offline' : 'failed'));
+      this.#fail(entry, blank(isNoResponse(error) && !this.#isOnline() ? 'offline' : 'failed'));
     } finally {
       releaseSlot?.();
     }
   }
   /** Keeps a partial result. The rest is requested again after a pause. */
-  private fail(entry: Entry, problem: Blank): void {
+  #fail(entry: Entry, problem: Blank): void {
     if (entry.controller.signal.aborted) return;
     const waitMs = problem.preparing ? PREPARING_RETRY_MS : PAUSES[Math.min(entry.failures, PAUSES.length - 1)]!;
-    entry.retryAt = this.clock() + waitMs;
+    entry.retryAt = this.#clock() + waitMs;
     entry.failures++;
     entry.reading = entry.reading.state === 'ready' ? ready(entry.reading.value, problem) : problem;
     this.notify();
-    this.scheduleRetry();
+    this.#scheduleRetry();
   }
   /** Calls the listeners when a request can be repeated. The draw then reads its answer, which starts the request. */
-  private scheduleRetry(): void {
-    clearTimeout(this.retryTimer);
-    if (this.disposed) return;
-    const now = this.clock();
-    const due = this.allEntries().flatMap(({ failures, retryAt }) => (failures && retryAt > now ? [retryAt] : []));
+  #scheduleRetry(): void {
+    clearTimeout(this.#retryTimer);
+    if (this.#disposed) return;
+    const now = this.#clock();
+    const due = this.#allEntries().flatMap(({ failures, retryAt }) => (failures && retryAt > now ? [retryAt] : []));
     if (!due.length) return;
-    this.retryTimer = setTimeout(
+    this.#retryTimer = setTimeout(
       () => {
         this.notify();
-        this.scheduleRetry();
+        this.#scheduleRetry();
       },
       Math.min(...due) - now
     );
