@@ -1,6 +1,15 @@
 /** Fixtures for XC route tests, including a date-line-crossing task with wrapping terrain/weather/airspace. */
-import { blank, LOADING, mapReading, ready, type Feed, type Run, type XcEstimate } from '@av/feed';
-import { kmh, routeLine, xy, type Pos } from '@av/pilot';
+import {
+  blank,
+  LOADING,
+  mapReading,
+  ready,
+  type Feed,
+  type Run,
+  type XcEstimate,
+  type XcUnflyableDetail
+} from '@av/feed';
+import { IMPERIAL, kmh, METRIC, routeLine, xy, type Pos, type Units } from '@av/pilot';
 import { changed, feed } from './app.ts';
 
 export const withRun = (run: Run | null | undefined, offlineAlong = false): Feed =>
@@ -20,14 +29,87 @@ export const UNFLYABLE_CASES = [
   ['outside-domain', 'Outside coverage']
 ] as const;
 
-export const unflyableEstimate = (unflyableReason: XcEstimate['unflyableReason']): XcEstimate => ({
+const NZ_MIXED: Units = { ...IMPERIAL, wind: 'km/h', climb: 'm/s' };
+export const UNFLYABLE_DETAIL_CASES: readonly (readonly [
+  XcEstimate['unflyableReason'],
+  XcUnflyableDetail,
+  Units,
+  string,
+  string | null
+])[] = [
+  ['hazard', { cause: 'airspace-surface', scope: 'start' }, METRIC, 'Airspace', 'no'],
+  ['hazard', { cause: 'airspace-surface', scope: 'corridor' }, METRIC, 'Airspace nearby', 'no'],
+  [
+    'hazard',
+    { cause: 'airspace-ceiling', scope: 'start', ceilingM: 1981, ceilingDatum: 'MSL' },
+    IMPERIAL,
+    'Airspace 6500 ft',
+    'no'
+  ],
+  [
+    'hazard',
+    { cause: 'airspace-ceiling', scope: 'start', ceilingM: 1981, ceilingDatum: 'MSL' },
+    METRIC,
+    'Airspace 1980 m',
+    'no'
+  ],
+  [
+    'hazard',
+    { cause: 'airspace-ceiling', scope: 'start', ceilingM: 1981, ceilingDatum: 'MSL' },
+    NZ_MIXED,
+    'Airspace 6500 ft',
+    'no'
+  ],
+  ['hazard', { cause: 'airspace-ceiling', scope: 'start', flightLevel: 75 }, METRIC, 'Airspace FL75', 'no'],
+  [
+    'hazard',
+    { cause: 'airspace-ceiling', scope: 'start', ceilingM: 152, ceilingDatum: 'AGL' },
+    IMPERIAL,
+    'Airspace 500 ft AGL',
+    'no'
+  ],
+  ['hazard', { cause: 'storm', scope: 'start' }, METRIC, 'Thunderstorm', 'no'],
+  ['hazard', { cause: 'storm', scope: 'corridor' }, METRIC, 'Storms nearby', 'no'],
+  ['hazard', { cause: 'rain', scope: 'start' }, METRIC, 'Rain', 'no'],
+  ['hazard', { cause: 'rain', scope: 'corridor' }, METRIC, 'Rain nearby', 'no'],
+  ['hazard', { cause: 'low-cloud', scope: 'start' }, METRIC, 'Low cloud', 'no'],
+  ['hazard', { cause: 'low-cloud', scope: 'corridor' }, METRIC, 'Low cloud nearby', 'no'],
+  ['hazard', { cause: 'gusts', scope: 'start', windMps: kmh(60) }, METRIC, 'Gusts 60 km/h', 'no'],
+  ['hazard', { cause: 'gusts', scope: 'start', windMps: kmh(60) }, IMPERIAL, 'Gusts 38 mph', 'no'],
+  ['hazard', { cause: 'gusts', scope: 'start', windMps: kmh(60) }, { ...METRIC, wind: 'm/s' }, 'Gusts 16.7 m/s', 'no'],
+  ['hazard', { cause: 'gusts', scope: 'start', windMps: kmh(60) }, NZ_MIXED, 'Gusts 60 km/h', 'no'],
+  ['hazard', { cause: 'gusts', scope: 'corridor', windMps: kmh(65) }, METRIC, 'Gusts nearby', 'no'],
+  [
+    'hazard',
+    { cause: 'gusts', scope: 'start', windMps: kmh(61), validTime: '2026-08-13T11:00:00.000Z' },
+    METRIC,
+    'Gusts 61 km/h · 13:00',
+    'no'
+  ],
+  ['hazard', { cause: 'wind-aloft', scope: 'start', windMps: kmh(65) }, METRIC, 'Wind aloft 65 km/h', 'no'],
+  ['hazard', { cause: 'wind-aloft', scope: 'start', windMps: kmh(65) }, IMPERIAL, 'Wind aloft 40 mph', 'no'],
+  ['hazard', { cause: 'wind-aloft', scope: 'corridor', windMps: kmh(72) }, METRIC, 'Wind aloft nearby', 'no'],
+  ['hazard', { cause: 'hazard', scope: 'corridor' }, METRIC, 'Hazard nearby', 'no'],
+  ['no-lift', { cause: 'low-top', scope: 'start' }, METRIC, 'Low top', null],
+  ['no-lift', { cause: 'no-lift', scope: 'start' }, METRIC, 'No lift', null],
+  ['no-lift', { cause: 'no-route', scope: 'corridor' }, METRIC, 'No XC route', null],
+  ['unavailable', { cause: 'unavailable' }, METRIC, 'No forecast', null],
+  ['outside-domain', { cause: 'outside-domain' }, METRIC, 'Outside coverage', null],
+  ['no-daylight', { cause: 'no-daylight' }, METRIC, 'Night', null]
+];
+
+export const unflyableEstimate = (
+  unflyableReason: XcEstimate['unflyableReason'],
+  unflyableDetail?: XcEstimate['unflyableDetail']
+): XcEstimate => ({
   from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0 },
   polar: 'pg-sport',
   trimSpeedMps: kmh(39),
   localSolarDate: '2026-08-14',
   recommendedMode: null,
   routes: [],
-  unflyableReason
+  unflyableReason,
+  ...(unflyableDetail && { unflyableDetail })
 });
 
 export const mismatchRuns = (orig: Run) =>

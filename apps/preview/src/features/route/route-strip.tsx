@@ -321,6 +321,7 @@ export function RouteStrip(props: StripProps) {
           activeMode={props.suggestedMode ?? null}
           warning={props.estimate?.controlled ? CHECK_CLEARANCE : undefined}
           units={units}
+          timeZone={props.timeZone}
           onPick={actions.pickSuggested}
           onRefresh={actions.suggestNow}
         />

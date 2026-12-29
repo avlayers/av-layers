@@ -1994,8 +1994,12 @@ describe('XC route suggestions', () => {
     }
   });
 
-  it.each([['hazard', 'Hazard at start'], ['no-lift', 'No XC task found']] as const)(
-    'shows an explicit %s result after a mode edit without replacing the route', async (unflyableReason, message) => {
+  it.each([
+    ['hazard', undefined, 'Hazard at start'],
+    ['no-lift', undefined, 'No lift'],
+    ['hazard', { cause: 'gusts', scope: 'start', windKmh: 60 }, 'Gusts 60 km/h']
+  ] as const)(
+    'shows an explicit %s result after a mode edit without replacing the route', async (unflyableReason, unflyableDetail, message) => {
       const { session, planner, build, button, suggest, respond, hint, selectFrame } = suggestionSession();
       try {
         session.restore(session.encoded(), false, { routeSpeed: 33, routeSpeedMode: 'ground' });
@@ -2006,7 +2010,10 @@ describe('XC route suggestions', () => {
         const estimate = openEstimate(build.manifest.buildId, 0);
         respond(Response.json({
           ...estimate, routes: [],
-          summary: { ...estimate.summary, recommendedMode: null, bestStartFrame: null, bestBearingDeg: null, unflyableReason }
+          summary: {
+            ...estimate.summary, recommendedMode: null, bestStartFrame: null, bestBearingDeg: null, unflyableReason,
+            ...(unflyableDetail ? { unflyableDetail } : {})
+          }
         }));
         await waitFor(() => expect(hint).toHaveBeenCalledWith(message));
         expect(session.briefing().routeSpeedMode).toBe('air');
@@ -2410,13 +2417,15 @@ describe('XC route suggestions', () => {
   });
 
   it.each([
-    ['hazard', 'Hazard at start', 'hazard'],
-    ['no-lift', 'No lift', 'muted'],
-    ['outside-domain', 'Outside coverage', 'muted'],
-    ['no-daylight', 'Night', 'muted'],
-    ['unavailable', 'No XC task', 'muted'],
-    [null, 'No XC task', 'muted']
-  ] as const)('surfaces terse %s status in the suggest bar when routes is empty', async (unflyableReason, label, tone) => {
+    ['hazard', undefined, 'Hazard at start', 'hazard'],
+    ['no-lift', undefined, 'No lift', 'muted'],
+    ['outside-domain', undefined, 'Outside coverage', 'muted'],
+    ['no-daylight', undefined, 'Night', 'muted'],
+    ['unavailable', undefined, 'No forecast', 'muted'],
+    [null, undefined, 'No forecast', 'muted'],
+    ['hazard', { cause: 'airspace-ceiling', scope: 'start', ceilingM: 1981, ceilingDatum: 'MSL' }, 'Airspace 1,980 m', 'hazard'],
+    ['no-lift', { cause: 'no-route', scope: 'corridor' }, 'No XC route', 'muted']
+  ] as const)('surfaces terse %s status in the suggest bar when routes is empty', async (unflyableReason, unflyableDetail, label, tone) => {
     const { session, build, suggest, respond } = suggestionSession();
     try {
       await suggest();
@@ -2424,7 +2433,10 @@ describe('XC route suggestions', () => {
       respond(Response.json({
         ...empty,
         routes: [],
-        summary: { ...empty.summary, recommendedMode: null, bestStartFrame: null, bestBearingDeg: null, unflyableReason }
+        summary: {
+          ...empty.summary, recommendedMode: null, bestStartFrame: null, bestBearingDeg: null, unflyableReason,
+          ...(unflyableDetail ? { unflyableDetail } : {})
+        }
       }));
       await waitFor(() => expect(host.querySelector('.route-suggest-empty')?.textContent).toBe(label));
       const status = host.querySelector('.route-suggest-empty')!;

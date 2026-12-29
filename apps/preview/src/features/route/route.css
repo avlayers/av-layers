@@ -269,6 +269,7 @@
 .route-chevron { width: 6px; height: 6px; flex: none; border: solid var(--av-text-muted); border-width: 1.8px 1.8px 0 0; transform: translateY(2px) rotate(-45deg); }
 :is(.route-summary[aria-expanded="true"], .route-xc-head[aria-expanded="false"]) .route-chevron { transform: translateY(-1px) rotate(135deg); }
 .route-suggest-bar { position: relative; padding: 3px 0 6px; }
+.route-suggest-empty { flex-wrap: nowrap; padding: 4px 10px; gap: 5px; text-align: center; }
 .xc-spin { animation: toast-spin 0.85s linear infinite; }
 .route-suggest-modes { flex: 1; gap: 4px; }
 .route-suggest-pill { flex: 1 0 auto; flex-wrap: wrap; max-width: 100%; min-height: 32px; padding: 0 7px; background: none; font-size: 0.75rem; white-space: nowrap; }

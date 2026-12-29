@@ -853,7 +853,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       mark('options');
       const best = result.routes[0];
       if (best && pendingAutoApply && !result.controlled) applySuggested(best);
-      if (!best && explicit) host.hint(result.summary.unflyableReason === 'hazard' ? 'Hazard at start' : 'No XC task found');
+      if (!best && explicit) host.hint(xc.formatUnflyable(result.summary, unitSystem.peek(), timeZone.peek()).text);
     }, () => {
       if (ctrl.signal.aborted) return;
       settled.value = null;

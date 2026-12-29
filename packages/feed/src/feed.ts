@@ -10,6 +10,7 @@ import {
   type XcShapeMode,
   type XcWindowMode
 } from '@av/contracts/xc-polars';
+import type { UnflyableCause, UnflyableReason } from '@av/contracts/xc-route';
 import type { AirZone, AreaWind, Box, LatLon, Pos, Relief, Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { DAY_MS } from '@av/sky/math';
@@ -144,14 +145,24 @@ export interface XcTask {
   readonly windAdvisory?: boolean | undefined;
   readonly turnpoints: readonly XcTurnpoint[];
 }
-export type XcUnflyable = 'hazard' | 'unavailable' | 'no-lift' | 'outside-domain' | 'no-daylight';
+export type XcUnflyableCause = UnflyableCause;
+export interface XcUnflyableDetail {
+  readonly cause: XcUnflyableCause;
+  readonly scope?: 'start' | 'corridor' | undefined;
+  readonly ceilingM?: number | undefined;
+  readonly ceilingDatum?: 'MSL' | 'AGL' | undefined;
+  readonly flightLevel?: number | undefined;
+  readonly windMps?: number | undefined;
+  readonly validTime?: string | undefined;
+}
 export interface XcEstimate extends FromRun {
   readonly controlled?: 'include' | undefined;
   readonly polar: XcPolar;
   readonly trimSpeedMps: number;
   readonly localSolarDate: string;
   readonly recommendedMode: XcMode | null;
-  readonly unflyableReason: XcUnflyable | null;
+  readonly unflyableReason: UnflyableReason | null;
+  readonly unflyableDetail?: XcUnflyableDetail | undefined;
   readonly routes: readonly XcTask[];
 }
 /** Height of the wind on the map: at the surface, at the top of the lift, or in metres above the sea or the ground. */

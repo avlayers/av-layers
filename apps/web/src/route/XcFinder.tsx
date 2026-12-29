@@ -9,10 +9,11 @@ import {
   type XcEstimate,
   type XcMode,
   type XcTask,
-  type XcUnflyable,
+  type XcUnflyableCause,
+  type XcUnflyableDetail,
   type XcWindow
 } from '@av/feed';
-import { boxOf, GROUND_CELL, latLon, ROUTE_SPEEDS, routeLine, type Pos } from '@av/pilot';
+import { boxOf, GROUND_CELL, isTowField, latLon, ROUTE_SPEEDS, routeLine, type Format, type Pos } from '@av/pilot';
 import { clamp } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 import { Blank, Icon, Loading, Segments, Toggle } from '@av/ui';
@@ -40,10 +41,20 @@ const MODE_META: Readonly<Record<XcMode, readonly [string, string]>> = {
   oar: ['⇄', 'Out & return'],
   open: ['→', 'Open distance']
 };
-const UNFLYABLE: Readonly<Record<XcUnflyable, readonly [IconName, string]>> = {
-  hazard: ['hazard', 'Hazard at start'],
-  unavailable: ['help', 'No XC task'],
+type CauseRow = readonly [IconName, string, string?, 1?];
+const UNFLYABLE_CAUSE: Readonly<Record<XcUnflyableCause, CauseRow>> = {
+  'airspace-surface': ['air', 'Airspace', 'Airspace nearby', 1],
+  'airspace-ceiling': ['air', 'Airspace', 'Airspace nearby', 1],
+  storm: ['storm', 'Thunderstorm', 'Storms nearby', 1],
+  rain: ['rain', 'Rain', 'Rain nearby', 1],
+  'low-cloud': ['cloud', 'Low cloud', 'Low cloud nearby', 1],
+  gusts: ['gust', 'Gusts', 'Gusts nearby', 1],
+  'wind-aloft': ['aloft', 'Wind aloft', 'Wind aloft nearby', 1],
+  hazard: ['hazard', 'Hazard at start', 'Hazard nearby', 1],
+  'low-top': ['top', 'Low top'],
   'no-lift': ['sink', 'No lift'],
+  'no-route': ['route', 'No XC route'],
+  unavailable: ['help', 'No forecast'],
   'outside-domain': ['globe', 'Outside coverage'],
   'no-daylight': ['moon', 'Night']
 };
@@ -151,11 +162,54 @@ function taskNote(t: XcTask): readonly [IconName, string] | null {
   return t.robustLate30m ? null : ['clock', 'Tight window'];
 }
 
-const tileBlank = (icon: IconName, label: string, retry?: string) => (
-  <div class="wave-blank">
-    <Blank size="tile" icon={icon} label={label} {...(retry && { retry })} />
+function detailLabel(d: XcUnflyableDetail, fallback: string, fmt: Format, agl: boolean): string {
+  if (d.scope === 'corridor') return fallback;
+  if (d.cause === 'airspace-ceiling') {
+    if (d.flightLevel !== undefined) return `Airspace FL${d.flightLevel}`;
+    if (d.ceilingM !== undefined) {
+      let datum = '';
+      if (d.ceilingDatum === 'AGL') datum = ' AGL';
+      else if (agl) datum = ' MSL';
+      return `Airspace ${fmt.altitude(d.ceilingM)}${datum}`;
+    }
+  }
+  if (d.windMps !== undefined && d.windMps > 0) {
+    if (d.cause === 'gusts') {
+      const n = Math.ceil(d.windMps / fmt.step - 1e-6);
+      return `Gusts ${fmt.units.wind === 'm/s' ? (n / 10).toFixed(1) : n} ${fmt.units.wind}`;
+    }
+    if (d.cause === 'wind-aloft') return `Wind aloft ${fmt.wind(d.windMps)} ${fmt.units.wind}`;
+  }
+  return fallback;
+}
+
+function unflyableBlank(
+  { unflyableReason: why, unflyableDetail: d }: Pick<XcEstimate, 'unflyableReason' | 'unflyableDetail'>,
+  fmt: Format,
+  clock: ReturnType<typeof clockNow>,
+  agl: boolean
+): readonly [IconName, string, undefined, 'no'?] {
+  const cause: XcUnflyableCause = d?.cause ?? why ?? 'unavailable';
+  const [icon, base, near, haz] = UNFLYABLE_CAUSE[cause];
+  const fallback = d?.scope === 'corridor' && near ? near : base;
+  const text = d ? detailLabel(d, fallback, fmt, agl) : fallback;
+  const ms = d?.validTime ? Date.parse(d.validTime) : NaN;
+  const label = Number.isFinite(ms) ? `${text} · ${fmt.clock(clock.t(ms))}` : text;
+  return [icon, label, undefined, haz ? 'no' : undefined];
+}
+
+const tileBlank = (icon: IconName, label: string, retry?: string, verdict?: 'no') => (
+  <div class="wave-blank" role={retry ? undefined : 'status'}>
+    <Blank size="tile" icon={icon} label={label} {...(retry && { retry })} {...(verdict && { verdict })} />
   </div>
 );
+
+function originIsAgl(): boolean {
+  if (S.above) return true;
+  const first = stableOrigin(S.route.points);
+  const spot = valueOf(first ? launchOfTurnpoint(first) : placeNow());
+  return Boolean(spot && isTowField(spot));
+}
 
 function finderBody(r: Reading<XcEstimate>) {
   if (r.state === 'loading')
@@ -165,8 +219,8 @@ function finderBody(r: Reading<XcEstimate>) {
       </div>
     );
   if (r.state === 'blank') return tileBlank(...(BLANKS[r.why] ?? ['off', 'Not loaded', 'retry']));
-  const { from, polar, controlled, routes, unflyableReason: why } = r.value;
-  if (!routes.length) return tileBlank(...((why && UNFLYABLE[why]) ?? UNFLYABLE.unavailable));
+  const { from, polar, controlled, routes } = r.value;
+  if (!routes.length) return tileBlank(...unflyableBlank(r.value, format(), clockNow(), originIsAgl()));
   const s = activeSchedule(S.route, msOf(S.t), routeRun(), S.model);
   const active =
     !!s &&

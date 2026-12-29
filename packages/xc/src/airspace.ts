@@ -14,7 +14,7 @@ const EXTENT = 8192, TILES = 1 << AIRSPACE_TILE_ZOOM, FOOT_M = 0.3048, BUF_M = 3
 
 type ZoneKind = 'nogo' | 'ctl' | 'free' | 'danger';
 
-interface ParsedLimit { readonly mode: 0 | 1 | 2 | 3; readonly m: number; }
+interface ParsedLimit { readonly mode: 0 | 1 | 2 | 3; readonly m: number; readonly fl?: number; }
 interface AirspacePoly {
   readonly kind: ZoneKind;
   readonly floor: ParsedLimit;
@@ -31,9 +31,15 @@ export interface DecodedAirspaceTile {
   readonly offsets: Uint32Array;
   readonly indices: Uint16Array | Uint32Array;
 }
+type BlockingAirspace =
+  | { readonly kind: 'surface' }
+  | { readonly kind: 'ceiling'; readonly flightLevel: number }
+  | { readonly kind: 'ceiling'; readonly floorM: number; readonly datum: 'MSL' | 'AGL' };
+
 export interface XcAirspaceIndex {
   readonly empty?: boolean;
   maxAltitudeM(lat: number, lon: number, groundM: number): number;
+  readonly blockingCeiling?: (lat: number, lon: number, groundM: number) => BlockingAirspace | null;
   readonly hasFreeCarveout?: (lat: number, lon: number, groundM: number) => boolean;
   readonly segmentMaxAltitudeM?: (lat0: number, lon0: number, lat1: number, lon1: number, groundM: number) => number;
   readonly touchesDanger?: (lat: number, lon: number, groundM: number, altM: number, altHiM?: number) => boolean;
@@ -92,7 +98,7 @@ function parseLim(raw: string, isCeil: boolean, free = false): ParsedLimit {
   if (u === 'FL') {
     if (d !== 'STD') malformed();
     const std = v * 100 * FOOT_M;
-    return { mode: 1, m: isCeil && !free ? (std + 300) * 1.08 : Math.max(0, (std - 460) * 0.92) };
+    return { mode: 1, m: isCeil && !free ? (std + 300) * 1.08 : Math.max(0, (std - 460) * 0.92), fl: v };
   }
   if ((u !== 'ft' && u !== 'm') || (d !== 'GND' && d !== 'MSL')) malformed();
   return v === 0 ? { mode: 0, m: 0 } : { mode: d === 'GND' ? 2 : 1, m: u === 'ft' ? v * FOOT_M : v };
@@ -371,6 +377,7 @@ function ctlCarvedCap(p: AirspacePoly, frees: readonly AirspacePoly[], ax: numbe
 export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspaceTile>, controlled?: 'include'): XcAirspaceIndex {
   const limits = (kind: ZoneKind) => kind === 'nogo' || (kind === 'ctl' && controlled !== 'include');
   let empty = true, hasLimits = false, hasDanger = false, lastFree = false;
+  let lastLim: ParsedLimit | null = null;
   for (const tile of tiles.values()) {
     for (const p of tile.polys) {
       if (p.kind === 'free') continue;
@@ -424,6 +431,7 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
     empty,
     maxAltitudeM(lat: number, lon: number, groundM: number): number {
       lastFree = false;
+      lastLim = null;
       if (!hasLimits) return Infinity;
       const { fx, fy } = worldTile(lat, lon), gx = Math.floor(fx), tx = ((gx % TILES) + TILES) % TILES;
       const ty = Math.min(TILES - 1, Math.max(0, Math.floor(fy)));
@@ -442,24 +450,38 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
         const fM = evalLim(p.floor, g), cM = evalLim(p.ceil, g);
         if (cM <= g) continue;
         if (fM > g + 1) {
-          cap = Math.min(cap, fM - BUF_M);
+          const cand = fM - BUF_M;
+          if (cand < cap) { cap = cand; lastLim = p.floor; }
           continue;
         }
         if (p.kind === 'nogo') return -Infinity;
         // A taller overlapping wave box cannot cancel a gliding sector inside this control zone.
-        let freeTop = -Infinity;
+        let freeTop = -Infinity, freeLim: ParsedLimit | null = null;
         for (let j = i0; j < i1; j++) {
           const sector = polys[indices[j]!]!;
           if (sector.kind !== 'free') continue;
           const top = evalLim(sector.ceil, g);
-          if (top > g && top > freeTop && top <= cM + 1 && containsPt(sector, px, py)) freeTop = top;
+          if (top > g && top > freeTop && top <= cM + 1 && containsPt(sector, px, py)) {
+            freeTop = top;
+            freeLim = sector.ceil;
+          }
         }
         if (freeTop === -Infinity) return -Infinity;
-        freeCap = Math.min(freeCap, freeTop - BUF_M);
-        cap = Math.min(cap, freeCap);
+        const cand = freeTop - BUF_M;
+        freeCap = Math.min(freeCap, cand);
+        if (cand < cap) { cap = cand; lastLim = freeLim; }
       }
       lastFree = Number.isFinite(freeCap) && cap === freeCap;
       return cap;
+    },
+    blockingCeiling(lat: number, lon: number, groundM: number): BlockingAirspace | null {
+      const cap = idx.maxAltitudeM(lat, lon, groundM);
+      if (cap === -Infinity) return { kind: 'surface' };
+      if (!Number.isFinite(cap) || !lastLim) return null;
+      if (lastLim.fl !== undefined) {
+        return lastLim.fl >= 1 && lastLim.fl <= 999 ? { kind: 'ceiling', flightLevel: lastLim.fl } : null;
+      }
+      return { kind: 'ceiling', floorM: lastLim.m, datum: lastLim.mode === 2 ? 'AGL' : 'MSL' };
     },
     hasFreeCarveout(lat: number, lon: number, groundM: number): boolean {
       return Number.isFinite(idx.maxAltitudeM(lat, lon, groundM)) && lastFree;

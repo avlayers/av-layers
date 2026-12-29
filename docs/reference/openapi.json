@@ -1942,6 +1942,67 @@
                   }
                 ]
               },
+              "unflyableDetail": {
+                "properties": {
+                  "cause": {
+                    "enum": [
+                      "airspace-surface",
+                      "airspace-ceiling",
+                      "storm",
+                      "rain",
+                      "low-cloud",
+                      "gusts",
+                      "wind-aloft",
+                      "hazard",
+                      "low-top",
+                      "no-lift",
+                      "no-route",
+                      "unavailable",
+                      "outside-domain",
+                      "no-daylight"
+                    ],
+                    "type": "string"
+                  },
+                  "ceilingDatum": {
+                    "enum": [
+                      "MSL",
+                      "AGL"
+                    ],
+                    "type": "string"
+                  },
+                  "ceilingM": {
+                    "maximum": 30000,
+                    "minimum": -1000,
+                    "type": "number"
+                  },
+                  "flightLevel": {
+                    "maximum": 999,
+                    "minimum": 1,
+                    "type": "number"
+                  },
+                  "scope": {
+                    "enum": [
+                      "start",
+                      "corridor"
+                    ],
+                    "type": "string"
+                  },
+                  "validTime": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "windKmh": {
+                    "maximum": 500,
+                    "minimum": 0,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "cause"
+                ],
+                "type": "object"
+              },
               "unflyableReason": {
                 "anyOf": [
                   {

@@ -3,10 +3,13 @@ import { bearingDeg, normalizeLon } from '@av/contracts/geometry';
 import type { XcPolarId } from '@av/contracts/layers';
 import {
   FAI_MIN_LEG_SHARE, FAI_SCORE_MIN_LEG_SHARE, FLAT_MIN_LEG_SHARE, XC_MULTIPLIERS,
-  type RouteEstimateResponse, type SuggestedXcRoute, type UnflyableReason, type XcQueryMode, type XcRouteMode
+  type RouteEstimateResponse, type SuggestedXcRoute, type UnflyableDetail, type UnflyableReason, type XcQueryMode, type XcRouteMode
 } from '@av/contracts/xc-route';
 import { buildCandidateGraph } from './candidate-graph.ts';
-import { isHardHazard, solveXcOpenGrid, type SolveXcGridOptions, type SolvedXcFields } from './grid-solver.ts';
+import {
+  classifyHardHazard, isHardHazard, solveXcOpenGrid,
+  type HardHazardClassification, type SolveXcGridOptions, type SolvedXcFields, type WeatherHazardCause
+} from './grid-solver.ts';
 import { locateLatticePoint, type XcLattice } from './lattice.ts';
 import { closedSubTriPts, createChainEvaluator, prepareLaunch, resolveOriginAir } from './leg-evaluator.ts';
 import { effectiveXcAirspeedMps, resolveXcPolar } from './polar.ts';
@@ -46,10 +49,15 @@ export function suggestXcRoutes(
   const oCell = origLoc.cell;
   const oLat = round5(origin.lat), oLon = round5(normalizeLon(origin.lon));
   const originAir = resolveOriginAir(lattice, polar, oCell, oLat, oLon, origin.groundM);
-  const { gnd: originGnd, airMax: oAirMax, reqAlt, effCrest } = originAir;
+  const { gnd: originGnd, lGnd, airMax: oAirMax, reqAlt, effCrest } = originAir;
   const originTp = { lat: oLat, lon: oLon, ...(origin.name ? { name: origin.name } : {}), groundM: originGnd };
 
-  const reply = (reason: UnflyableReason | null, routes: SuggestedXcRoute[] = [], best?: Map<XcRouteMode, SuggestedXcRoute>): RouteEstimateResponse => {
+  const reply = (
+    reason: UnflyableReason | null,
+    routes: SuggestedXcRoute[] = [],
+    best?: Map<XcRouteMode, SuggestedXcRoute>,
+    detail?: UnflyableDetail
+  ): RouteEstimateResponse => {
     const openR = best?.get('open'), topR = routes[0];
     return {
       version: 1, model: lattice.model, buildId: lattice.buildId,
@@ -65,18 +73,19 @@ export function suggestXcRoutes(
         recommendedMode: topR?.mode ?? null,
         bestStartFrame: topR?.startFrame ?? null,
         bestBearingDeg: openR && openR.turnpoints.length >= 2 ? Math.round(bearingDeg(openR.turnpoints[0]!, openR.turnpoints.at(-1)!)) % 360 : null,
-        unflyableReason: reason
+        unflyableReason: reason,
+        ...(!routes.length && detail ? { unflyableDetail: detail } : {})
       },
       routes
     };
   };
 
-  if (!F) return reply('no-daylight');
-  if (origLoc.clipped || !covered[oCell]) return reply('outside-domain');
+  if (!F) return reply('no-daylight', [], undefined, { cause: 'no-daylight' });
+  if (origLoc.clipped || !covered[oCell]) return reply('outside-domain', [], undefined, { cause: 'outside-domain' });
   let workLattice = lattice;
   if (!land[oCell]) {
     const gIn = origin.groundM;
-    if (gIn != null && gIn >= -0.6 && gIn <= 1) return reply('outside-domain');
+    if (gIn != null && gIn >= -0.6 && gIn <= 1) return reply('outside-domain', [], undefined, { cause: 'outside-domain' });
     let coastalOk = Number.isFinite(crestM[oCell]!) && crestM[oCell]! > 0.5;
     if (!coastalOk && gIn != null && (gIn > 1 || gIn < -0.6)) {
       const r0 = (oCell / C) | 0, c0 = oCell - r0 * C;
@@ -92,7 +101,7 @@ export function suggestXcRoutes(
         }
       }
     }
-    if (!coastalOk) return reply('outside-domain');
+    if (!coastalOk) return reply('outside-domain', [], undefined, { cause: 'outside-domain' });
     const coastalLand = land.slice();
     coastalLand[oCell] = 1;
     workLattice = { ...lattice, land: coastalLand };
@@ -100,7 +109,7 @@ export function suggestXcRoutes(
 
   const dayFrames: number[] = [];
   for (let f = 0; f < F; f++) if (daylight[f * cells + oCell]) dayFrames.push(f);
-  if (!dayFrames.length) return reply('no-daylight');
+  if (!dayFrames.length) return reply('no-daylight', [], undefined, { cause: 'no-daylight' });
 
   let minF = 0;
   if (options.preferredStartMs != null && Number.isFinite(options.preferredStartMs)) {
@@ -108,43 +117,118 @@ export function suggestXcRoutes(
     for (let i = 0; i < F; i++) if (frames[i]!.validMs >= options.preferredStartMs) { minF = i; break; }
   }
   const elig = dayFrames.filter(f => f >= minF);
-  if (!elig.length) return reply('no-daylight');
-  if (oAirMax < reqAlt) return reply('hazard');
+  if (!elig.length) return reply('no-daylight', [], undefined, { cause: 'no-daylight' });
+  if (oAirMax < reqAlt) {
+    const blk = workLattice.airspace?.blockingCeiling?.(oLat, oLon, lGnd);
+    const boundedCeil = (m: number, datum: 'MSL' | 'AGL'): UnflyableDetail => {
+      const cm = Math.round(m);
+      return cm >= -1000 && cm <= 30_000
+        ? { cause: 'airspace-ceiling', scope: 'start', ceilingM: cm, ceilingDatum: datum }
+        : { cause: 'airspace-ceiling', scope: 'start' };
+    };
+    const detail: UnflyableDetail = blk
+      ? blk.kind === 'surface'
+        ? { cause: 'airspace-surface', scope: 'start' }
+        : 'flightLevel' in blk
+          ? blk.flightLevel >= 1 && blk.flightLevel <= 999
+            ? { cause: 'airspace-ceiling', scope: 'start', flightLevel: blk.flightLevel }
+            : { cause: 'airspace-ceiling', scope: 'start' }
+          : boundedCeil(blk.floorM, blk.datum)
+      : Number.isFinite(oAirMax)
+        ? boundedCeil(oAirMax, 'MSL')
+        : { cause: 'airspace-surface', scope: 'start' };
+    return reply('hazard', [], undefined, detail);
+  }
 
+  const HARD_PRIORITY: Readonly<Record<WeatherHazardCause, number>> = {
+    storm: 0, rain: 1, 'low-cloud': 2, gusts: 3, 'wind-aloft': 4, hazard: 5
+  };
+  type HazAcc = { cause: WeatherHazardCause | null; prio: number; windKmh: number; validTime?: string; direct: boolean };
+  const mkAcc = (): HazAcc => ({ cause: null, prio: 99, windKmh: 0, direct: false });
+  const accUpdate = (acc: HazAcc, cause: WeatherHazardCause, prio: number, w: number, direct: boolean, validTime?: string) => {
+    if (prio < acc.prio) {
+      acc.cause = cause; acc.prio = prio; acc.windKmh = w; acc.validTime = validTime; acc.direct = direct;
+    } else if (prio === acc.prio) {
+      if (w > acc.windKmh) {
+        acc.windKmh = w; acc.validTime = validTime; acc.direct = direct;
+      } else if (w === acc.windKmh && direct) {
+        acc.direct = true; acc.validTime = undefined;
+      } else if (!acc.direct && !acc.validTime && validTime) {
+        acc.validTime = validTime;
+      }
+    }
+  };
+  const pushAcc = (acc: HazAcc, hit: HardHazardClassification, validTime?: string) =>
+    accUpdate(acc, hit.cause, HARD_PRIORITY[hit.cause], hit.windKmh ?? 0, validTime === undefined, validTime);
+  const mergeAcc = (dst: HazAcc, src: HazAcc) => {
+    if (src.cause) accUpdate(dst, src.cause, src.prio, src.windKmh, src.direct, src.validTime);
+  };
+  const accDetail = (acc: HazAcc, scope: 'start' | 'corridor'): UnflyableDetail => ({
+    cause: acc.cause ?? 'hazard',
+    scope,
+    ...(acc.windKmh > 0 && (acc.cause === 'gusts' || acc.cause === 'wind-aloft') ? { windKmh: acc.windKmh } : {}),
+    ...(!acc.direct && acc.validTime ? { validTime: acc.validTime } : {})
+  });
+
+  const hasPreferred = options.preferredStartMs != null && Number.isFinite(options.preferredStartMs);
   const trim = dayFrames.length >= 6 ? Math.floor(dayFrames.length * 0.2) : 0;
   const coreDay = new Set(dayFrames.slice(trim, dayFrames.length - trim));
-  const diagnose = (framesIn: readonly number[], focus?: readonly number[]): UnflyableReason => {
+  const diagnose = (
+    framesIn: readonly number[],
+    focus?: readonly number[],
+    corridorTested = false
+  ): { readonly reason: UnflyableReason; readonly detail: UnflyableDetail } => {
     const coreIn = framesIn.filter(f => coreDay.has(f));
     const core = coreIn.length * 2 >= framesIn.length ? coreIn : framesIn;
     const coreSet = new Set(core);
-    let oHaz = 0, oUnav = 0, cHaz = 0, cUnav = 0, liftHaz = 0;
+    let oHaz = 0, oUnav = 0, cHaz = 0, cUnav = 0, liftHaz = 0, hasLowTop = false, hasReachableTop = false;
+    const oAcc = mkAcc(), cAcc = mkAcc(), liftAcc = mkAcc();
+    const selF = hasPreferred ? framesIn[0] : undefined;
     for (const f of framesIn) {
       const fc = f * cells + oCell, inCore = coreSet.has(f);
-      if (hardHaz(fc, true)) {
+      const hit = classifyHardHazard(workLattice, fc, polar, true, true);
+      if (hit) {
+        const vt = selF !== undefined && f !== selF ? frames[f]!.validTime : undefined;
         oHaz++;
-        if (inCore) cHaz++;
-        if (climbMps[fc]! > 0.15 && Math.min(ceilingM[fc]!, oAirMax) >= reqAlt) liftHaz++;
+        pushAcc(oAcc, hit, vt);
+        if (inCore) { cHaz++; pushAcc(cAcc, hit, vt); }
+        if (climbMps[fc]! > 0.15 && Math.min(ceilingM[fc]!, oAirMax) >= reqAlt) { liftHaz++; pushAcc(liftAcc, hit, vt); }
       } else if (unavailable[fc]) {
         oUnav++;
         if (inCore) cUnav++;
+      } else if (Number.isFinite(ceilingM[fc]!)) {
+        if (ceilingM[fc]! < reqAlt) hasLowTop = true;
+        else hasReachableTop = true;
       }
     }
-    if (oHaz > 0 && oHaz + oUnav === framesIn.length) return 'hazard';
-    if (oUnav === framesIn.length) return 'unavailable';
+    if (oHaz > 0 && oHaz + oUnav === framesIn.length) return { reason: 'hazard', detail: accDetail(oAcc, 'start') };
+    if (oUnav === framesIn.length) return { reason: 'unavailable', detail: { cause: 'unavailable' } };
     const hasFocus = Boolean(focus?.length);
     if (hasFocus) {
       let nH = 0, nU = 0;
+      const nextAcc = mkAcc();
+      let nextUnavTime: string | undefined;
       for (const f of focus!) {
         if (f + 1 >= F) continue;
         const nfc = (f + 1) * cells + oCell;
-        if (hardHaz(nfc, true)) nH++;
-        else if (unavailable[nfc] === 1) nU++;
+        const nHit = classifyHardHazard(workLattice, nfc, polar, true, true);
+        if (nHit) {
+          nH++;
+          pushAcc(nextAcc, nHit, frames[f + 1]!.validTime);
+        } else if (unavailable[nfc] === 1) {
+          nU++;
+          nextUnavTime ??= frames[f + 1]!.validTime;
+        }
       }
-      if (nH + nU === focus!.length) return nH > 0 ? 'hazard' : 'unavailable';
+      if (nH + nU === focus!.length) {
+        return nH > 0
+          ? { reason: 'hazard', detail: accDetail(nextAcc, 'start') }
+          : { reason: 'unavailable', detail: { cause: 'unavailable', ...(nextUnavTime ? { validTime: nextUnavTime } : {}) } };
+      }
     }
     const ringFrames = hasFocus ? focus! : core;
     const r0 = (oCell / C) | 0, c0 = oCell - r0 * C;
-    let ring = 0, rHaz = 0, rUnav = 0;
+    const ringCells: number[] = [];
     for (let dr = -2; dr <= 2; dr++) {
       const nr = r0 + dr;
       if (nr < 0 || nr >= R) continue;
@@ -153,31 +237,79 @@ export function suggestXcRoutes(
         const nc = wrapLongitude ? (((c0 + dc) % C) + C) % C : c0 + dc;
         if (nc < 0 || nc >= C) continue;
         const idx = nr * C + nc;
-        if (idx === oCell || !covered[idx] || !land[idx]) continue;
-        ring++;
-        if (ringFrames.every(f => hardHaz(f * cells + idx) || (hasFocus && f + 1 < F && hardHaz((f + 1) * cells + idx)))) rHaz++;
-        else if (ringFrames.every(f => unavailable[f * cells + idx] === 1 || (hasFocus && f + 1 < F && unavailable[(f + 1) * cells + idx] === 1))) rUnav++;
+        if (idx !== oCell && covered[idx] && land[idx]) ringCells.push(idx);
       }
     }
-    if (ring > 0 && rHaz + rUnav >= Math.ceil(ring * 0.6)) return rHaz > 0 ? 'hazard' : 'unavailable';
+    const ring = ringCells.length;
+    let rHaz = 0, rUnav = 0;
+    const ringAcc = mkAcc();
+    for (const idx of ringCells) {
+      let allHaz = true;
+      const cellAcc = mkAcc();
+      for (const f of ringFrames) {
+        const h0 = classifyHardHazard(workLattice, f * cells + idx, polar, true, false);
+        if (h0) {
+          pushAcc(cellAcc, h0, selF !== undefined && f !== selF ? frames[f]!.validTime : undefined);
+          continue;
+        }
+        const h1 = hasFocus && f + 1 < F ? classifyHardHazard(workLattice, (f + 1) * cells + idx, polar, true, false) : null;
+        if (h1) { pushAcc(cellAcc, h1, frames[f + 1]!.validTime); continue; }
+        allHaz = false;
+        break;
+      }
+      if (allHaz) {
+        rHaz++;
+        mergeAcc(ringAcc, cellAcc);
+      } else if (ringFrames.every(f => unavailable[f * cells + idx] === 1 || (hasFocus && f + 1 < F && unavailable[(f + 1) * cells + idx] === 1))) {
+        rUnav++;
+      }
+    }
+    if (ring > 0 && rHaz + rUnav >= Math.ceil(ring * 0.6)) {
+      return rHaz > 0
+        ? { reason: 'hazard', detail: accDetail(ringAcc, 'corridor') }
+        : { reason: 'unavailable', detail: { cause: 'unavailable' } };
+    }
     const coreShare = (n: number) => (n >= 2 && n * 3 >= core.length) || n * 2 >= core.length;
-    if (liftHaz > 0 || (cHaz > 0 && coreShare(cHaz + cUnav))) return 'hazard';
-    if (coreShare(cUnav)) return 'unavailable';
-    return 'no-lift';
+    if (liftHaz > 0 || (cHaz > 0 && coreShare(cHaz + cUnav))) {
+      return { reason: 'hazard', detail: accDetail(liftHaz > 0 ? liftAcc : cAcc, 'start') };
+    }
+    if (coreShare(cUnav)) return { reason: 'unavailable', detail: { cause: 'unavailable' } };
+    if (hasFocus) {
+      if (corridorTested && ring > 0 && workLattice.airspace) {
+        let rAir = 0, rAirSurface = false;
+        for (const idx of ringCells) {
+          const gRef = Number.isFinite(workLattice.groundM[idx]!) ? workLattice.groundM[idx]! : crestM[idx]!;
+          const cap = workLattice.airspace.maxAltitudeM(workLattice.lats[idx]!, workLattice.lons[idx]!, gRef);
+          if (cap < crestM[idx]! + polar.minClearanceM) {
+            rAir++;
+            if (cap === -Infinity) rAirSurface = true;
+          }
+        }
+        if (rAir >= Math.ceil(ring * 0.6)) {
+          return { reason: 'hazard', detail: { cause: rAirSurface ? 'airspace-surface' : 'airspace-ceiling', scope: 'corridor' } };
+        }
+      }
+      return { reason: 'no-lift', detail: { cause: 'no-route', scope: 'corridor' } };
+    }
+    return { reason: 'no-lift', detail: { cause: hasLowTop && !hasReachableTop ? 'low-top' : 'no-lift', scope: 'start' } };
   };
 
   const validStarts = elig.filter(f => {
     const fc = f * cells + oCell;
     return !hardHaz(fc, true) && !unavailable[fc] && climbMps[fc]! > 0.15 && Math.min(ceilingM[fc]!, oAirMax) >= reqAlt;
   });
-  if (!validStarts.length) return reply(diagnose(elig));
+  if (!validStarts.length) {
+    const d = diagnose(elig);
+    return reply(d.reason, [], undefined, d.detail);
+  }
 
   const launch = prepareLaunch(workLattice, polar, oCell, originTp, dayFrames, originAir);
   const { lastDayF, lastDayMs } = launch;
   const climbableStarts = validStarts.filter(launch.canClimbOut);
   if (!climbableStarts.length) {
     const nonSunset = validStarts.filter(f => f !== lastDayF);
-    return reply(diagnose(elig, nonSunset.length ? nonSunset : validStarts));
+    const d = diagnose(elig, nonSunset.length ? nonSunset : validStarts);
+    return reply(d.reason, [], undefined, d.detail);
   }
 
   const hasWh = Boolean(options.solved && !options.solved.allowWindHazard && windOnlyHazard && hazard.some((h, i) => h && !isHardHazard(workLattice, i, polar, true)));
@@ -435,5 +567,7 @@ export function suggestXcRoutes(
     rankRoute(b, lastDayMs, b.robustLate30m, bestWh.get(b.mode) ?? 0, bestDn.get(b.mode) ?? 0)
     - rankRoute(a, lastDayMs, a.robustLate30m, bestWh.get(a.mode) ?? 0, bestDn.get(a.mode) ?? 0)
   );
-  return reply(routes.length ? null : diagnose(elig, climbableStarts), routes, best);
+  if (routes.length) return reply(null, routes, best);
+  const d = diagnose(elig, climbableStarts, true);
+  return reply(d.reason, routes, best, d.detail);
 }

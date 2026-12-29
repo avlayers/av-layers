@@ -88,6 +88,34 @@ export type UnflyableReason = (typeof UNFLYABLE_REASONS)[number];
 
 export const controlledAirspaceSchema = opt(z.literal('include'));
 
+/** Closed contract enum of empty-route causes; adding a cause requires client-before-API cutover (like `UNFLYABLE_REASONS`). */
+export const UNFLYABLE_CAUSES = [
+  'airspace-surface', 'airspace-ceiling', 'storm', 'rain', 'low-cloud',
+  'gusts', 'wind-aloft', 'hazard', 'low-top', 'no-lift', 'no-route',
+  'unavailable', 'outside-domain', 'no-daylight'
+] as const;
+export type UnflyableCause = (typeof UNFLYABLE_CAUSES)[number];
+
+export interface UnflyableDetail {
+  readonly cause: UnflyableCause;
+  readonly scope?: 'start' | 'corridor';
+  readonly ceilingM?: number;
+  readonly ceilingDatum?: 'MSL' | 'AGL';
+  readonly flightLevel?: number;
+  readonly windKmh?: number;
+  readonly validTime?: string;
+}
+
+const unflyableDetailSchema = obj({
+  cause: z.enum(UNFLYABLE_CAUSES),
+  scope: opt(z.enum(['start', 'corridor'])),
+  ceilingM: opt(rng(-1000, 30_000)),
+  ceilingDatum: opt(z.enum(['MSL', 'AGL'])),
+  flightLevel: opt(rng(1, 999)),
+  windKmh: opt(rng(0, 500)),
+  validTime: opt(idStr)
+});
+
 export interface RouteEstimateResponse {
   readonly version: 1;
   /** All returned tasks need a clearance check when the pilot includes controlled airspace. */
@@ -112,6 +140,7 @@ export interface RouteEstimateResponse {
     readonly bestStartFrame: string | null;
     readonly bestBearingDeg: number | null;
     readonly unflyableReason: UnflyableReason | null;
+    readonly unflyableDetail?: UnflyableDetail;
   };
   readonly routes: readonly SuggestedXcRoute[];
 }
@@ -133,7 +162,8 @@ export const routeEstimateResponseSchema: z.ZodMiniType<RouteEstimateResponse> =
     recommendedMode: nul(modeEn),
     bestStartFrame: nul(str),
     bestBearingDeg: nul(num),
-    unflyableReason: nul(z.enum(UNFLYABLE_REASONS))
+    unflyableReason: nul(z.enum(UNFLYABLE_REASONS)),
+    unflyableDetail: opt(unflyableDetailSchema)
   }),
   routes: arr(obj({
     mode: modeEn,
@@ -161,7 +191,12 @@ export const routeEstimateResponseSchema: z.ZodMiniType<RouteEstimateResponse> =
       groundM: opt(nul(num))
     })).check(z.minLength(2))
   }))
-});
+}).check(z.refine(
+  r => (r.routes.length
+    ? r.summary.unflyableReason === null && !r.summary.unflyableDetail
+    : !r.summary.unflyableDetail || r.summary.unflyableReason !== null),
+  'Invalid unflyable summary'
+));
 
 const DAY_MS = 86_400_000;
 const iso = (ms: number): string => new Date(ms).toISOString();

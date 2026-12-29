@@ -10,7 +10,7 @@ import {
   overviewStrides, toBytePlanes, WIND_FINE_CELL_BYTES, WIND_FINE_TILE_SIZE, WIND_OVERVIEW_MODES, WIND_SPAN_MAX_BYTES, windLayout, windOverviewLayout
 } from '@av/contracts/wind-data';
 import { decodeXcKm, XC_OVERVIEW_ZOOM, XC_POLARS, xcFileKey } from '@av/contracts/xc-file';
-import { MAX_XC_RESPONSE_BYTES, type RouteEstimateResponse } from '@av/contracts/xc-route';
+import { MAX_XC_RESPONSE_BYTES, routeEstimateResponseSchema, type RouteEstimateResponse } from '@av/contracts/xc-route';
 import { parseRouteWeatherIndex, routeWeatherKey, routeWeatherPrefix } from '@av/contracts/route-weather';
 import { seriesPrefix } from '@av/contracts/wind-series';
 import { taggedJson } from '../src/http';
@@ -1881,5 +1881,58 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
     }
 
     expect(inFlightAllocationBytes()).toBe(0);
+  });
+
+  it('validates unflyableDetail schema invariants and returns schema-valid detail on empty /route-estimate responses (#1803)', async () => {
+    const { f } = makeFixtureWithMapData();
+    const path = `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`;
+    const okRes = await fetchApi(f.app, path, workerEnv(estimateBucket(f), { AV_RESPONSE_CACHE: 'off' }));
+    expect(okRes.status).toBe(200);
+    const populated = await okRes.json() as RouteEstimateResponse;
+    expect(routeEstimateResponseSchema.safeParse(populated).success).toBe(true);
+    expect(populated.summary.unflyableDetail).toBeUndefined();
+
+    // Cross-field schema invariants: routes.length > 0 forbids unflyableReason and unflyableDetail; unflyableDetail requires unflyableReason.
+    expect(populated.routes.length).toBeGreaterThan(0);
+    expect(routeEstimateResponseSchema.safeParse({
+      ...populated,
+      summary: { ...populated.summary, unflyableReason: 'hazard' }
+    }).success).toBe(false);
+    expect(routeEstimateResponseSchema.safeParse({
+      ...populated,
+      summary: { ...populated.summary, unflyableDetail: { cause: 'storm', scope: 'start' } }
+    }).success).toBe(false);
+    const emptyBase: RouteEstimateResponse = {
+      ...populated,
+      routes: [],
+      summary: { ...populated.summary, recommendedMode: null, bestStartFrame: null, bestBearingDeg: null, unflyableReason: null }
+    };
+    expect(routeEstimateResponseSchema.safeParse({
+      ...emptyBase,
+      summary: { ...emptyBase.summary, unflyableDetail: { cause: 'no-lift', scope: 'start' } }
+    }).success).toBe(false);
+    expect(routeEstimateResponseSchema.safeParse({
+      ...emptyBase,
+      summary: { ...emptyBase.summary, unflyableReason: 'hazard', unflyableDetail: { cause: 'airspace-ceiling', scope: 'start', ceilingM: -278, ceilingDatum: 'MSL' } }
+    }).success).toBe(true);
+    expect(routeEstimateResponseSchema.safeParse({
+      ...emptyBase,
+      summary: { ...emptyBase.summary, unflyableReason: 'hazard', unflyableDetail: { cause: 'airspace-ceiling', scope: 'start', flightLevel: 75 } }
+    }).success).toBe(true);
+
+    // Real empty /route-estimate response (in-horizon night run) unconditionally returns 200 with schema-valid unflyableDetail.
+    const { f: nightFix } = makeFixtureWithMapData({ model: { frameHours: [21, 22, 23], mapFrameCount: 3 } });
+    const nightFrame = nightFix.manifest.frames[0]!;
+    const nightRes = await fetchApi(
+      nightFix.app,
+      `/v1/models/${nightFix.manifest.model}/runs/${nightFix.buildId}/route-estimate?lat=9&lon=0&time=${nightFrame.validTime}`,
+      workerEnv(estimateBucket(nightFix), { AV_RESPONSE_CACHE: 'off' })
+    );
+    expect(nightRes.status).toBe(200);
+    const nightBody = await nightRes.json() as RouteEstimateResponse;
+    expect(routeEstimateResponseSchema.safeParse(nightBody).success).toBe(true);
+    expect(nightBody.routes).toHaveLength(0);
+    expect(nightBody.summary.unflyableReason).toBe('no-daylight');
+    expect(nightBody.summary.unflyableDetail).toEqual({ cause: 'no-daylight' });
   });
 });
