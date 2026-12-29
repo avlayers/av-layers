@@ -226,12 +226,21 @@ also need the interior and coverage-edge hazard inputs plus same-column LCL
 clearance (`minClr`) for each XC cell.
 The writer reads the additional two field levels once per frame. The
 route search chooses the resolution for each requested window and still
-evaluates daylight, crests, nearby hazards and airspace. After deploying a
-prefix bump, trigger `forecast-series.yml` for active models to backfill
-`route-weather/v2/` immediately (existing `xc/v1` tiles refresh on the next
-scheduled cycle). A job reporting
-`unsupported layout` or `unsupported inputs` did not publish a copy. Check
-the grid, horizon, fields, terrain and strides against the contract.
+evaluates daylight, crests, nearby hazards and airspace.
+
+After deploying a route-weather prefix change:
+
+1. Check active builds in `/v1/catalog` against scheduled Series, Launch and
+   XC jobs. [Dispatch the copy job](#series-copy) for each missing build,
+   staggering models. Existing `xc/v1` tiles refresh on the next cycle.
+2. Read `routeWeather` in the XC job summary. A new copy reports objects and
+   bytes even when the reach file says `present`. For `unsupported layout` or
+   `unsupported inputs`, check grid, horizon, fields, terrain and strides.
+3. Allow 60 s for cached directory misses to expire. For each build try a
+   fresh daylight `route-estimate` query. Confirm `X-Av-Response-Cache: miss`
+   and both `lattice` and `route-weather` in `Server-Timing`. Retry a fallback
+   in isolation before republishing. [Scratch pressure](serving-budgets.md#serving-resource-budgets)
+   can select a slower reader.
 
 [Publication](../scripts/route-weather.ts) stages one forecast frame at
 a time on disk (up to 3.40 GB on current grids). Immutable parts precede
@@ -319,6 +328,8 @@ Deploy sequence ([operations.ts](../scripts/operations.ts)):
    leaves the compatible Worker in place.
 5. Deploys and probes the [MCP Worker](../apps/mcp/README.md#deploy).
    MCP failures warn and leave the release green.
+
+For a route-weather prefix change, [backfill and verify active builds](#xc-file).
 
 A failed production deploy opens the issue `fix(api-ops): main deploy failing`,
 assigned to the pusher; later failures comment on it and the next production
