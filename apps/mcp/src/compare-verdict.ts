@@ -77,6 +77,8 @@ function windowsSplit(a: CompareModel, aHours: ReadonlySet<number>, b: CompareMo
 interface Input {
   /** Hourly valid times of the day left to judge (daylight, then up to 3 h after sunset), in order. */
   readonly hours: readonly number[];
+  /** Remaining daylight hours of the day, computed independently of which models answered. */
+  readonly daylightHours?: readonly number[];
   /** The reference daylight hours a no-window agreement must cover: to the earlier of 18:00 and sunset. */
   readonly coverTo: number;
   readonly reference: ModelId;
@@ -86,28 +88,33 @@ interface Input {
   readonly heightUnknown: boolean;
   /** The reference was read and the day's daylight is past by the clock. */
   readonly over?: boolean;
+  /** Local HH:MM formatter for hours no model holds. */
+  readonly label?: (ms: number) => string;
 }
 
 /** The agreement between independent cores over one day: verdict, why, the agreed and differing hours. */
-export function agreement({ hours, coverTo, reference, models, soaring, heightUnknown, over }: Input) {
-  const local = (ms: number) => models.find(model => model.hours.has(ms))?.hours.get(ms)?.local ?? new Date(ms).toISOString().slice(11, 16);
+export function agreement({ hours, daylightHours, coverTo, reference, models, soaring, heightUnknown, over, label }: Input) {
+  const local = (ms: number) => models.find(model => model.hours.has(ms))?.hours.get(ms)?.local ?? label?.(ms) ?? new Date(ms).toISOString().slice(11, 16);
   const refModel = models.find(model => model.model === reference);
   const cores = new Map<ModelCore, CompareModel[]>();
   for (const model of models) cores.set(model.core, [...cores.get(model.core) ?? [], model]);
   const coreList = [...cores.keys()];
-  const votes = new Map([...cores].map(([core, members]) => [core, new Map(hours.map(ms => [ms, coreVote(members, ms)]))]));
+  const daylight = daylightHours ? [...new Set(daylightHours)].sort((a, b) => a - b) : hours.filter(ms => models.some(model => model.hours.get(ms)?.daylight));
+  const daylightSet = new Set(daylight);
+  const allHours = daylightHours ? [...new Set([...hours, ...daylight])].sort((a, b) => a - b) : hours;
+  const votes = new Map([...cores].map(([core, members]) => [core, new Map(allHours.map(ms => [ms, coreVote(members, ms)]))]));
   const voting = (ms: number) => coreList.filter(core => votes.get(core)!.get(ms) === 'votes');
-  const daylight = hours.filter(ms => models.some(model => model.hours.get(ms)?.daylight));
   const shared = daylight.filter(ms => voting(ms).length >= 2);
   const holders = (ms: number) => models.filter(model => !model.stale && status(model, ms) === 'held');
   const checkedShared = shared.filter(ms => holders(ms).every(model => checked(model, ms)));
   const windCounts = (ms: number) => voting(ms).filter(core => cores.get(core)!.some(model => model.windChecked && !model.stale && status(model, ms) === 'held')).length >= 2;
   const base = { cores: Object.fromEntries([...cores].map(([core, members]) => [core, members.map(model => model.model)])), shared_hours: shared.map(local) };
-  const notJudged = (reason: NotJudged) => ({ ...base, verdict: 'not_judged' as Agreement, reason, agreed_hours: [] as string[], differ: [] as Differ[],
-    ...reason === 'unchecked_hours' ? { unchecked_hours: shared.filter(ms => !checkedShared.includes(ms)).map(local) } : {} });
+  const notJudged = (reason: NotJudged, unchecked?: readonly number[]) => ({ ...base, verdict: 'not_judged' as Agreement, reason, agreed_hours: [] as string[], differ: [] as Differ[],
+    ...reason === 'unchecked_hours' ? { unchecked_hours: (unchecked ?? shared.filter(ms => !checkedShared.includes(ms))).map(local) } : {} });
   if (over) return notJudged('no_daylight_left');
-  if (!refModel || !refModel.hours.size) return notJudged('reference_unread');
+  if (!refModel || !allHours.some(ms => refModel.hours.has(ms))) return notJudged('reference_unread');
   if (!daylight.length) return notJudged('no_daylight_left');
+  if (!daylight.some(ms => refModel.hours.has(ms))) return notJudged('reference_unread');
   if (!shared.length) {
     // Two cores exist but one is stopped: that, not a lone core, is why nothing is judged.
     const stopped = (reason: 'core_unread' | 'core_stale') => cores.size >= 2 && daylight.some(ms => [...votes.values()].some(row => row.get(ms) === reason || reason === 'core_unread' && row.get(ms) === 'unread'));
@@ -137,10 +144,10 @@ export function agreement({ hours, coverTo, reference, models, soaring, heightUn
   const agreedAt = shared.filter(ms => voting(ms).every(core => coreWindow(core, ms)) && holders(ms).some(model => model.hours.get(ms)!.window === true) && holders(ms).every(model => !fires(model, ms).length));
   const span = spans(agreedAt).filter(run => run.length >= 2).sort((a, b) => b.length - a.length)[0] ?? [];
   const windowOrRef = span.length ? span : [...windowHours(refModel, daylight)];
-  const watch = windowOrRef.length ? range(windowOrRef[0]!, windowOrRef.at(-1)! + AFTER).filter(ms => hours.includes(ms)) : [];
+  const watch = windowOrRef.length ? range(windowOrRef[0]!, windowOrRef.at(-1)! + AFTER).filter(ms => allHours.includes(ms)) : [];
   // Hazards are looked for over every fresh model's window too, so one just before the agreed hours is seen.
   const opened = [...windowOrRef, ...daylight.filter(ms => holders(ms).some(model => model.hours.get(ms)!.window === true))];
-  const guard = opened.length ? range(Math.min(...opened), Math.max(...opened) + AFTER).filter(ms => hours.includes(ms)) : [];
+  const guard = opened.length ? range(Math.min(...opened), Math.max(...opened) + AFTER).filter(ms => allHours.includes(ms)) : [];
 
   // Hazards one model fires at an hour that an eligible holder of that hour lacks; a wind-unchecked model's wind hazards never split.
   const sharedHazards = new Map<string, { ms: number; cores: ModelCore[] }[]>();
@@ -200,15 +207,17 @@ export function agreement({ hours, coverTo, reference, models, soaring, heightUn
   if (differ.length) return { ...base, verdict: 'split' as Agreement, reason: null, agreed_hours: [], differ };
 
   // What would stop an agreement on the hours it needs, in order.
-  const needed = span.length ? watch : hours.filter(ms => ms <= coverTo && daylight.includes(ms));
+  const cover = daylight.filter(ms => ms <= coverTo);
+  const needed = span.length ? watch : cover.length ? cover : daylight;
   for (const reason of ['core_unread', 'core_stale'] as const) if (needed.some(ms => [...votes.values()].some(row => row.get(ms) === reason))) return notJudged(reason);
   // A late run never makes agreement, but its hazard still stops one.
   if (guard.some(ms => models.some(model => model.stale && fires(model, ms).length))) return notJudged('core_stale');
   if (span.length) {
     if (shared.length < 3) return notJudged('under_3_shared_hours');
-    const after = watch.filter(ms => ms > span.at(-1)! && daylight.includes(ms));
+    const after = watch.filter(ms => ms > span.at(-1)! && daylightSet.has(ms));
     if (after.some(ms => voting(ms).length < 2)) return notJudged('after_window_unchecked');
-    if ([...span, ...after].some(ms => !checkedShared.includes(ms))) return notJudged('unchecked_hours');
+    const unchecked = [...span, ...after].filter(ms => !checkedShared.includes(ms));
+    if (unchecked.length) return notJudged('unchecked_hours', unchecked);
     if (heightUnknown) return notJudged('launch_height_unknown');
     // A far-ground model's wind hazard never splits, yet still stops a window agreement.
     if (!span.every(windCounts) || watch.some(ms => holders(ms).some(model => !model.windChecked && model.hours.get(ms)!.windHazards.length))) return notJudged('wind_one_core');
@@ -225,12 +234,15 @@ export function agreement({ hours, coverTo, reference, models, soaring, heightUn
     return { ...base, verdict: 'agree_window' as Agreement, reason: null, agreed_hours: span.map(local), agreeing_cores: agreeing, differ, stars_range: best.length ? [Math.min(...best), Math.max(...best)] : null, ...Object.keys(shared_hazards).length ? { shared_hazards } : {} };
   }
   if (checkedShared.length < 3) return notJudged(shared.length < 3 ? 'under_3_shared_hours' : 'unchecked_hours');
-  if (needed.some(ms => !checkedShared.includes(ms))) return notJudged('unchecked_hours');
+  const missing = needed.filter(ms => !checkedShared.includes(ms));
+  if (missing.length) return notJudged('unchecked_hours', missing);
   const washed = (ms: number) => voting(ms).filter(core => cores.get(core)!.some(model => !model.stale && (model.hours.get(ms)?.hazards.length ?? 0) > 0)).length >= 2;
   if (!needed.every(ms => windCounts(ms) || washed(ms))) return notJudged(heightUnknown ? 'launch_height_unknown' : 'wind_one_core');
-  // Windows too short or apart to split or agree on, or a far-ground model's on lift alone: still windows, so no agreement that there is none.
-  if (needed.some(ms => holders(ms).some(model => model.hours.get(ms)!.window === true))) return notJudged('some_models_have_windows');
-  return { ...base, verdict: 'agree_no_window' as Agreement, reason: null, agreed_hours: [], agreeing_cores: coreList.filter(core => needed.some(ms => voting(ms).includes(core))), differ };
+  // Windows too short or apart to split or agree on, or a far-ground model's on lift alone, anywhere in remaining daylight: still windows, so no agreement that there is none.
+  if (daylight.some(ms => holders(ms).some(model => model.hours.get(ms)!.window === true))) return notJudged('some_models_have_windows');
+  const agreeing = coreList.filter(core => needed.some(ms => voting(ms).includes(core)));
+  if (!needed.length || agreeing.length < 2) return notJudged('unchecked_hours');
+  return { ...base, verdict: 'agree_no_window' as Agreement, reason: null, agreed_hours: [], agreeing_cores: agreeing, differ };
 }
 
 type Trend = 'steady' | 'better' | 'worse' | 'shifting' | 'not_compared';

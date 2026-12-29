@@ -1,14 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMcpHandler } from '@modelcontextprotocol/server';
-import { ApiError, ExpiredBuildError } from '@av/client';
+import { ApiError, ExpiredBuildError, siteDay } from '@av/client';
 import { SITE_TILES } from '@av/client/site-version';
 import { renderedFrames } from '@av/contracts/publication';
 import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
 import type { PointFrame } from '@av/client';
 import { reasonCode } from '~tests/hour-fixture';
 import { fixtureLatest, fixtureManifestV5 } from '~tests/forecast-fixture';
-import { fixturePointFetch, retainedPointBuild, retainedProfileBuild } from '~tests/client-point-fixture';
+import { fixturePointFetch, fixtureProfileBuild, retainedPointBuild, retainedProfileBuild } from '~tests/client-point-fixture';
 import { catalogAnswer, pointForecast } from '../src/forecast.ts';
 import { hourColumn } from '../src/column.ts';
 import { resolveName, resolveNear } from '../src/resolve.ts';
@@ -22,11 +22,11 @@ const place = { lat: 46.5, lon: 10 };
 const build = retainedProfileBuild(), now = Date.parse(build.manifest.createdAt) + 3_600_000;
 build.manifest.mapData = fixtureManifestV5().mapData;
 
-function client(calls: string[] = [], run = build, edit?: (frame: PointFrame) => void) {
-  return new LaunchClient({ baseUrl: 'https://api.test', now: () => now, fetchImpl: async input => {
+function client(calls: string[] = [], run = build, edit?: (frame: PointFrame) => void, atNow = now) {
+  return new LaunchClient({ baseUrl: 'https://api.test', now: () => atNow, fetchImpl: async input => {
     const url = new URL(String(input));
     calls.push(url.pathname);
-    const body = url.pathname.endsWith('/catalog') ? { models: [{ model: 'gfs', available: true, cycle: run.manifest.cycle }] }
+    const body = url.pathname.endsWith('/catalog') ? { models: [{ model: run.manifest.model, available: true, cycle: run.manifest.cycle }] }
       : url.pathname.endsWith('/latest') ? fixtureLatest(run.manifest) : fixturePointFetch(run, url.href);
     if (edit && /\/(sample|profile)$/.test(url.pathname)) (body as { frames: PointFrame[] }).frames.forEach(edit);
     return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
@@ -264,6 +264,63 @@ describe('point', () => {
     // An outlook night is not checked, and says so; 06:00-21:00 stays the summary's.
     expect(early.night_unchecked_hours).toEqual(['01:00', '04:00', '22:00']);
     expect(day).not.toHaveProperty('night_warning_hours');
+  });
+
+  it('cuts off live windows at exact sunset in the Alpine fixture and handles polar day/night and fractional UTC offsets', async () => {
+    const good = ({ layers }: PointFrame) => {
+      const set = (layer: string, value: number) => { const cell = (layers as Record<string, { value: number | null }>)[layer]; if (cell && cell.value !== null) cell.value = value; };
+      set('star-rating', 3); set('star-rating-reason', reasonCode('climb', 0)); set('storm-level', 0); set('cape-jkg', 100);
+      set('precip-rate', 0); set('wind-gust-10m', 6); set('usable-lift-msl', 3500); set('usable-lift-agl', 2000);
+      set('surface-lcl-msl', 4000); set('visibility', 20_000);
+    };
+    const sunset = siteDay('2026-10-30', 'Europe/Zurich', place).sun!.sunset;
+    const at = async (clock: number, detail: 'hours' | 'day' = 'day') =>
+      (await pointForecast(client([], build, good), { ...place, model: 'gfs', date: '2026-10-30', days: 1, detail }, { ...options, now: () => clock })).days[0]!;
+    const before = await at(sunset - 1000, 'day');
+    expect(before).toMatchObject({ kind: 'map', sunset: '17:08', windows: [{ from: '17:00', to: '17:00' }], summary: { clear_hours: ['17:00'] } });
+    expect(before).not.toHaveProperty('kept_out');
+    for (const clock of [sunset, sunset + 1000]) {
+      const ended = await at(clock, 'day');
+      expect(ended).toMatchObject({ kind: 'map', sunset: '17:08', windows: [], kept_out: 'no-daylight-left' });
+    }
+
+    const shifted = (model: 'icon-eu' | 'gfs', cycleIso: string, frameCount = 48) => {
+      const base = fixtureProfileBuild({ frameHours: Array.from({ length: frameCount }, (_, i) => i + 1), mapFrameCount: frameCount });
+      const copy = JSON.parse(JSON.stringify(base).replaceAll('builds/gfs/', `builds/${model}/`)) as typeof base, cycleMs = Date.parse(cycleIso);
+      (copy.manifest as { model: string }).model = model;
+      copy.manifest.source = { ...copy.manifest.source, model };
+      copy.manifest.cycle = cycleIso;
+      copy.manifest.createdAt = cycleIso;
+      copy.manifest.expiresAt = new Date(cycleMs + 72 * 3_600_000).toISOString();
+      copy.manifest.mapData = fixtureManifestV5().mapData;
+      copy.manifest.frames = copy.manifest.frames.map((frame, i) => {
+        const ms = cycleMs + (i + 1) * 3_600_000;
+        return { ...frame, validTime: new Date(ms).toISOString(), intervalStart: new Date(ms - 3_600_000).toISOString(), intervalEnd: new Date(ms).toISOString() };
+      });
+      return copy;
+    };
+
+    // Polar day (Tromso 2026-06-21, covered by icon-eu): midnight-sun hours stay open after 18:00, and a short run is unchecked rather than no-daylight-left.
+    const tromso = { lat: 69.65, lon: 18.95 };
+    const polarNow = Date.parse('2026-06-21T17:30:00Z');
+    const polarOpen = (await pointForecast(client([], shifted('icon-eu', '2026-06-21T00:00:00Z'), good, polarNow), { ...tromso, model: 'icon-eu', date: '2026-06-21', days: 1, detail: 'day' }, { ...options, now: () => polarNow })).days[0]!;
+    expect(polarOpen).toMatchObject({ kind: 'map', windows: [{ from: '19:00', to: '23:00' }] });
+    const polarShort = (await pointForecast(client([], shifted('icon-eu', '2026-06-21T00:00:00Z', 16), good, polarNow), { ...tromso, model: 'icon-eu', date: '2026-06-21', days: 1, detail: 'day' }, { ...options, now: () => polarNow })).days[0]!;
+    expect(polarShort).toMatchObject({ kind: 'map', windows: [], kept_out: 'unchecked' });
+
+    // Polar night (Tromso 2026-12-21): no daylight left.
+    const polarNightNow = Date.parse('2026-12-21T10:00:00Z');
+    const polarNight = (await pointForecast(client([], shifted('icon-eu', '2026-12-21T00:00:00Z'), good, polarNightNow), { ...tromso, model: 'icon-eu', date: '2026-12-21', days: 1, detail: 'day' }, { ...options, now: () => polarNightNow })).days[0]!;
+    expect(polarNight).toMatchObject({ kind: 'map', windows: [], kept_out: 'no-daylight-left', summary: { clear_hours: [] } });
+
+    // Fractional UTC offset (Australia/Adelaide, UTC+10:30 on 2026-10-30): 1s before sunset keeps the :30 window, at sunset cuts off.
+    const adelaide = { lat: -34.9, lon: 138.6 };
+    const adelaideSunset = siteDay('2026-10-30', 'Australia/Adelaide', adelaide).sun!.sunset;
+    const adelaideBuild = shifted('gfs', '2026-10-29T12:00:00Z');
+    const adelaideBefore = (await pointForecast(client([], adelaideBuild, good, adelaideSunset - 1000), { ...adelaide, model: 'gfs', date: '2026-10-30', days: 1, detail: 'day' }, { ...options, now: () => adelaideSunset - 1000 })).days[0]!;
+    expect(adelaideBefore).toMatchObject({ kind: 'map', windows: [expect.objectContaining({ from: expect.stringMatching(/:30$/) })] });
+    const adelaideAt = (await pointForecast(client([], adelaideBuild, good, adelaideSunset), { ...adelaide, model: 'gfs', date: '2026-10-30', days: 1, detail: 'day' }, { ...options, now: () => adelaideSunset })).days[0]!;
+    expect(adelaideAt).toMatchObject({ kind: 'map', windows: [], kept_out: 'no-daylight-left' });
   });
 });
 

@@ -5,7 +5,7 @@ import { resolveSiteTimeZone } from '@av/client/timezone';
 import { launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
 import { DEFAULT_MODEL } from '@av/contracts/model-options';
 import { AskError, appLink, autoPicker, basis, covers, dayFrames, today, weekday, type Api, type Options, type Place } from './runs.ts';
-import { applied, cause, daysRanked, dayWindows, GROUND_GAP_M, judgeHour, localTime, lowVisibility, nearness, NOT_ASSESSED, round, rulesOf, union, WINDOWS, withReason, type Goal, type JudgedHour, type Rules } from './hours.ts';
+import { applied, cause, daylightHourOpen, daylightOver, daysRanked, dayWindows, GROUND_GAP_M, judgeHour, localTime, lowVisibility, nearness, NOT_ASSESSED, round, rulesOf, union, WINDOWS, withReason, type Goal, type JudgedHour, type Rules } from './hours.ts';
 import { askedDates, pastDays, pastModel } from './history.ts';
 import { directions, distanceKm, nearbyLaunches, spot, spotOf, type NearLaunch } from './launches.ts';
 import { ATTRIBUTION } from './site-catalogue.ts';
@@ -89,10 +89,10 @@ const lastFrame = (day: DayFrames) => Math.max(...day.frames.values());
 
 /** One launch on one day, cut down to what an answer may show: a large radius judges thousands. */
 function judge(launch: NearLaunch, tile: LaunchTile, index: number, build: PinnedBuild, day: DayFrames, timeZone: string, light: ReturnType<typeof siteDay>, rules: Rules, now: number) {
-  const mapped = day.kind === 'map', lastMapped = lastFrame(day), dark = light.sun !== null && light.sun.sunset <= now;
+  const mapped = day.kind === 'map', lastMapped = lastFrame(day), over = daylightOver(light, now);
   const groundM = Number.isNaN(tile.groundM[index]!) ? null : tile.groundM[index]!;
   const uncertain = groundM === null || launch.altitude === undefined || Math.abs(groundM - launch.altitude) > GROUND_GAP_M;
-  const hours = launchTileHours(tile, index, build, at => { const ms = day.frames.get(at) ?? day.tail.get(at); return ms !== undefined && !dark && light.daylight(ms) && ms + 3_600_000 > now; })
+  const hours = over ? [] : launchTileHours(tile, index, build, at => { const ms = day.frames.get(at) ?? day.tail.get(at); return ms !== undefined && daylightHourOpen(light, ms, now); })
     .map(hour => {
       const tail = day.tail.size > 0 && Date.parse(hour.frame.validTime) > lastMapped, judged = judgeHour(hour, build, { timeZone, now, mapped: mapped && !tail, rules, launch, uncertain });
       // A point past the hourly map opens no window, yet its storm is the pilot's to know.
@@ -105,7 +105,7 @@ function judge(launch: NearLaunch, tile: LaunchTile, index: number, build: Pinne
   return {
     launch, groundM: round(groundM), uncertain, sunset: light.sun && localTime(light.sun.sunset, timeZone),
     /** Nothing of the day could be checked, as past the edge of a regional model's stars: the global model may. */
-    unread: hours.some(hour => hour.inHours) && hours.every(({ out, inHours }) => !inHours || out === 'unchecked'), windows: windows.slice(0, WINDOWS), more: Math.max(0, windows.length - WINDOWS), keptOut: windows.length ? null : cause(hours, dark || !light.sun),
+    unread: hours.some(hour => hour.inHours) && hours.every(({ out, inHours }) => !inHours || out === 'unchecked'), windows: windows.slice(0, WINDOWS), more: Math.max(0, windows.length - WINDOWS), keptOut: windows.length ? null : cause(hours, over),
     hazardHours: byId(hour => hour.hazards), cautionHours: byId(hour => hour.cautions), advisoryHours: byId(hour => hour.advisories), lowCloudHours: times(({ hour }) => !!hour.low_cloud),
     lowVisibilityHours: times(lowVisibility), visibilityRead: hours.length ? hours.some(({ visibilityM }) => visibilityM !== null) : null,
     uncheckedHours: times(({ hour, out }) => hour.checked === 'unknown' || out === 'unchecked'),

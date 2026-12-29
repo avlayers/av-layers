@@ -354,6 +354,98 @@ describe('agreement', () => {
   it('a missing reference has no verdict', () => {
     expect(judge(swiss(), { reference: 'hrdps' })).toMatchObject({ verdict: 'not_judged', reason: 'reference_unread' });
   });
+
+  it('never agrees there is no window when fresh holders have a late single-hour window past coverTo', () => {
+    const lateDay = Date.parse('2026-06-21T16:00:00Z');
+    const lateAt = (clock: number) => lateDay + (clock - 16) * H;
+    const lateCoverTo = lateAt(18);
+    const makeLate = (name: string, core: ModelCore, gridKm: number, clocks: readonly number[], open: readonly number[], extra: { windChecked?: boolean } = {}): CompareModel => {
+      const map = new Map<number, CompareHour>();
+      for (const clock of clocks) {
+        const ms = lateAt(clock);
+        const isOpen = open.includes(clock);
+        map.set(ms, hour(ms, { daylight: clock <= 21, ...isOpen ? { window: true, stars: 3, out: null } : {} } as Shape));
+      }
+      return { model: name as CompareModel['model'], core, gridKm, stale: false, windChecked: extra.windChecked ?? true, lastMs: lateAt(23), hours: map };
+    };
+
+    // Fixture 1: only late daylight hours (19:00, 20:00, 21:00) past coverTo (18:00), each holding only a 20:00 window.
+    const lateOnlyHours = [19, 20, 21].map(lateAt);
+    const lateOnly = agreement({
+      hours: lateOnlyHours,
+      daylightHours: lateOnlyHours,
+      coverTo: lateCoverTo,
+      reference: 'icon-eu',
+      models: [makeLate('icon-eu', 'icon', 7, [19, 20, 21], [20]), makeLate('gfs', 'fv3', 28, [19, 20, 21], [20])],
+      soaring: true,
+      heightUnknown: false
+    });
+    expect(lateOnly).toMatchObject({ verdict: 'not_judged', reason: 'some_models_have_windows' });
+
+    // Fixture 2: earlier checked hours (16:00-18:00) present with no windows, plus a shared late 20:00 window past coverTo.
+    const fullEveningHours = [16, 17, 18, 19, 20, 21].map(lateAt);
+    const withEarlier = agreement({
+      hours: fullEveningHours,
+      daylightHours: fullEveningHours,
+      coverTo: lateCoverTo,
+      reference: 'icon-eu',
+      models: [makeLate('icon-eu', 'icon', 7, [16, 17, 18, 19, 20, 21], [20]), makeLate('gfs', 'fv3', 28, [16, 17, 18, 19, 20, 21], [20])],
+      soaring: true,
+      heightUnknown: false
+    });
+    expect(withEarlier).toMatchObject({ verdict: 'not_judged', reason: 'some_models_have_windows' });
+
+    // Two consecutive late windows (20:00-21:00) with adequate checks still agree.
+    const lateAgreed = agreement({
+      hours: lateOnlyHours,
+      daylightHours: lateOnlyHours,
+      coverTo: lateCoverTo,
+      reference: 'icon-eu',
+      models: [makeLate('icon-eu', 'icon', 7, [19, 20, 21], [20, 21]), makeLate('gfs', 'fv3', 28, [19, 20, 21], [20, 21])],
+      soaring: true,
+      heightUnknown: false
+    });
+    expect(lateAgreed).toMatchObject({ verdict: 'agree_window', agreed_hours: ['20:00', '21:00'], agreeing_cores: ['icon', 'fv3'] });
+
+    // A genuinely checked closed late evening (after 18:00) agrees there is no window and names >= 2 families.
+    const lateClosed = agreement({
+      hours: lateOnlyHours,
+      daylightHours: lateOnlyHours,
+      coverTo: lateCoverTo,
+      reference: 'icon-eu',
+      models: [makeLate('icon-eu', 'icon', 7, [19, 20, 21], []), makeLate('gfs', 'fv3', 28, [19, 20, 21], [])],
+      soaring: true,
+      heightUnknown: false
+    });
+    expect(lateClosed).toMatchObject({ verdict: 'agree_no_window', agreeing_cores: ['icon', 'fv3'] });
+
+    // After 18:00, a far-ground model still cannot supply the second wind vote on a closed evening.
+    const lateWindOneCore = agreement({
+      hours: lateOnlyHours,
+      daylightHours: lateOnlyHours,
+      coverTo: lateCoverTo,
+      reference: 'icon-eu',
+      models: [makeLate('icon-eu', 'icon', 7, [19, 20, 21], []), makeLate('gfs', 'fv3', 28, [19, 20, 21], [], { windChecked: false })],
+      soaring: true,
+      heightUnknown: false
+    });
+    expect(lateWindOneCore).toMatchObject({ verdict: 'not_judged', reason: 'wind_one_core' });
+  });
+
+  it('a missing middle hour across all families never proves absence', () => {
+    const daylightHours = hours.filter(ms => ms <= coverTo);
+    const gap = { held: (clock: number) => clock !== 12 };
+    const result = agreement({
+      hours: hours.filter(ms => ms !== at(12)),
+      daylightHours,
+      coverTo,
+      reference: 'icon-eu',
+      models: [model('icon-eu', 'icon', 7, null, gap), model('gfs', 'fv3', 28, null, gap)],
+      soaring: true,
+      heightUnknown: false
+    });
+    expect(result).toMatchObject({ verdict: 'not_judged', reason: 'unchecked_hours', unchecked_hours: ['12:00'] });
+  });
 });
 
 describe('trend', () => {
