@@ -304,13 +304,17 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   };
   const suggestions = signal<typeof import('./route-suggestions').routeSuggestions | null>(null);
   const loadSuggestions = async () => suggestions.peek() ?? (suggestions.value = (await import('./route-suggestions')).routeSuggestions);
+  const suggestOrigin = computed(() => {
+    const pinned = build.value;
+    return ready.value && suggestEnabled.value && online.value && pinned && !pinned.fromDevice && !offlineFixture ? origin.value : '';
+  });
   const query = computed(() => {
     const pinned = build.value, xc = suggestions.value;
-    if (!ready.value || !suggestEnabled.value || !online.value || !pinned || pinned.fromDevice || !origin.value || offlineFixture) return null;
+    if (!suggestOrigin.value || !pinned || !xc) return null;
     const { lat, lon, launchAltM: ground } = points.peek()[0]!, ms = departureMs.value ?? msOf(frame.value), mode = xcStart.value;
     const rZone = routeZone.value, dk = ms !== null && mode === 'day' && (!rZone.fallback || Math.abs(lon) <= 22.5) ? zoneDateKey(ms, rZone.timeZone) : '';
     const qMs = ms === null ? null : dk ? localMs(dk, 720, rZone.timeZone) : ms;
-    const time = qMs === null ? undefined : xc ? xc.resolveXcEstimateTime(qMs, runFrames.value, lat, lon, mode, Date.now()) : new Date(qMs).toISOString();
+    const time = qMs === null ? undefined : xc.resolveXcEstimateTime(qMs, runFrames.value, lat, lon, mode, Date.now());
     return { pinned, params: { lat, lon, ground, polar: xcPolar.value, time, controlled: controlled.value } };
   });
   const queryKey = computed(() => {
@@ -591,6 +595,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     followedMs = null;
     const p = complete.peek(), along = p ? distanceAt(p.samples, validMs, p.speedSpans, p.startMs, p.launchDwellMs) : null;
     if (mode.peek() === 'wave' || along === null || startMs.peek() === null) {
+      pendingAutoApply = false;
       batch(() => {
         if (validMs !== startMs.peek()) clearSchedule();
         startMs.value = validMs;
@@ -801,8 +806,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   let requested = 0;
   const SUGGEST_FAIL = "Couldn't suggest a route";
   const stopSuggest = effect(() => {
-    const q = query.value, xc = suggestions.value, trigger = suggestTrigger.value;
-    if (q && !xc) {
+    const xc = suggestions.value, trigger = suggestTrigger.value;
+    if (!xc && suggestOrigin.value) {
       suggesting.value = true;
       void loadSuggestions().catch(() => {
         suggesting.value = false;
@@ -813,13 +818,14 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const explicit = trigger !== requested;
     requested = trigger;
     if (!explicit) pendingAutoApply = false;
+    // Same-day edits can rebuild the parameters while the request stays current.
+    const reqKey = queryKey.value, q = query.peek();
     if (!q || !xc) {
       settled.value = pick.value = null;
       suggesting.value = false;
       if (explicit) host.hint(!online.peek() || build.peek()?.fromDevice ? `Offline: c${SUGGEST_FAIL.slice(1)}` : SUGGEST_FAIL);
       return;
     }
-    const reqKey = queryKey.value;
     if (!reqKey) { suggesting.value = false; return; }
     if (!explicit) {
       if (estimate.peek()) { suggesting.value = false; return; }

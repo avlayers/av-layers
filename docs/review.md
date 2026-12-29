@@ -164,7 +164,8 @@ unreached is left to read.
 
 - **Starts from:** What are the contracts, and who owns each piece of state?
   What happens on cancellation, races, time zones, and hostile input? Does a
-  test fail without the fix?
+  test fail without the fix? Can an edit keep a matching request alive
+  without letting its reply overwrite the edit?
 - **Blocks:** a contract weakened or bypassed; a fix on a Gate 0–1 surface
   without a regression test; duplicated ownership; new infrastructure without
   a [decision record](decisions/README.md); unreached code left behind.
