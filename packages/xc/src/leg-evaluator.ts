@@ -127,7 +127,12 @@ export function createChainEvaluator(
     for (let fi = fLo; fi <= fHi; fi++) {
       const fc = fi * cells + cell;
       if (unavailable[fc] || hardHaz(fc)) return false;
-      if (!daylight[fc] && !(isGoalEnd && fi === fHi && fi > fLo)) return false;
+      if (!daylight[fc]) {
+        if (!(isGoalEnd && fi === fHi && fi > fLo)) return false;
+        const prevMs = frames[fi - 1]!.validMs;
+        const stepMs = Math.max(3_600_000, frames[fi]!.validMs - prevMs);
+        if (t1Ms > prevMs + Math.min(2_400_000, Math.round(stepMs * 0.42))) return false;
+      }
     }
     return true;
   };
@@ -243,8 +248,11 @@ export function createChainEvaluator(
         const altEntry = altM;
         if (windOnlyHazard?.[fc]) windHazDistM += ds;
 
+        const darkNext = fLo + 1 < F && !daylight[(fLo + 1) * cells + cell];
+        const darkAfterNext = !darkNext && fLo + 2 < F && !daylight[(fLo + 2) * cells + cell];
+        const inTwilight = darkNext || (isGoal && tMs > lastDaylightMs);
         const cl = climbMps[fc]!, ceil = Math.min(ceilingM[fc]!, airMax);
-        const canThermal = cl > 0.15 && Number.isFinite(ceil) && ceil - crest >= polar.minClearanceM;
+        const canThermal = !inTwilight && cl > 0.15 && Number.isFinite(ceil) && ceil - crest >= polar.minClearanceM;
 
         // 1. Check pre-climb entry clearance against `crest` BEFORE crediting any thermal gain
         const entryClear = altM - crest;
@@ -258,12 +266,19 @@ export function createChainEvaluator(
           const gs = courseGroundSpeedMps(vEff, windU[fc]!, windV[fc]!, ux, uy, minLegGsMps);
           if (gs <= 0) return stop();
           dtSec = ds / gs;
-          if (ceil > altM + 1) {
-            const maxGain = Math.min(ceil - altM, cl * Math.max(90 * (ds / spanM), (ds / Math.max(4, vEff)) * 1.6));
-            dtSec += maxGain / cl;
-            altM += maxGain;
+          const darkSec = darkAfterNext ? Math.max(0, (tMs + dtSec * 1000 - frames[fLo + 1]!.validMs) / 1000) : 0;
+          if (darkSec > 0) {
+            altM -= trimSinkMps * darkSec;
+          } else if (ceil > altM + 1) {
+            let climbSec = Math.max(90 * (ds / spanM), (ds / Math.max(4, vEff)) * 1.6);
+            if (darkAfterNext) climbSec = Math.min(climbSec, Math.max(0, (frames[fLo + 1]!.validMs - (tMs + dtSec * 1000)) / 1000));
+            const maxGain = Math.min(ceil - altM, cl * climbSec);
+            if (maxGain > 0) {
+              dtSec += maxGain / cl;
+              altM += maxGain;
+            }
           }
-          climbWeightedSum += cl * ds;
+          climbWeightedSum += cl * ds * Math.max(0, 1 - darkSec / Math.max(1e-6, dtSec));
         } else if (canThermal && altM > ceil) {
           const gsGlide = courseGroundSpeedMps(trimAirMps, windU[fc]!, windV[fc]!, ux, uy, minLegGsMps);
           if (gsGlide <= 0) return stop();
@@ -276,9 +291,11 @@ export function createChainEvaluator(
             const vEff = effectiveXcAirspeedMps(polar, cl);
             const gsTherm = courseGroundSpeedMps(vEff, windU[fc]!, windV[fc]!, ux, uy, minLegGsMps);
             if (gsTherm <= 0) return stop();
-            dtSec = glideToCeilM / gsGlide + dTherm / gsTherm;
-            altM = ceil;
-            climbWeightedSum += cl * dTherm;
+            const thermSec = dTherm / gsTherm;
+            dtSec = glideToCeilM / gsGlide + thermSec;
+            const darkSec = darkAfterNext ? Math.min(thermSec, Math.max(0, (tMs + dtSec * 1000 - frames[fLo + 1]!.validMs) / 1000)) : 0;
+            altM = ceil - trimSinkMps * darkSec;
+            climbWeightedSum += cl * dTherm * Math.max(0, 1 - darkSec / Math.max(1e-6, thermSec));
           }
         } else {
           if (!(isGoal && distM - (segEndPos - ds) <= MAX_FINAL_GLIDE_M) && altM - crest < 550) return stop();
@@ -389,9 +406,9 @@ export function createChainEvaluator(
     const shares = legDists.map(d => d / totalM), minSh = Math.min(...shares);
     const closed = chain.length > 2 && chain[0] === chain.at(-1);
     if (mode === 'fai' && (!closed || chain.length !== 4 || minSh < FAI_MIN_LEG_SHARE)) return null;
-    if (mode === 'flat' && (!closed || chain.length !== 4 || minSh < FLAT_MIN_LEG_SHARE || minSh >= FAI_MIN_LEG_SHARE)) return null;
+    if (mode === 'flat' && (!closed || chain.length !== 4 || minSh < FLAT_MIN_LEG_SHARE || minSh >= FAI_SCORE_MIN_LEG_SHARE)) return null;
 
-    const xcMultiplier = closed && chain.length === 4 && minSh >= FAI_SCORE_MIN_LEG_SHARE ? XC_MULTIPLIERS.fai : XC_MULTIPLIERS[mode];
+    const xcMultiplier = XC_MULTIPLIERS[mode];
     const totalSec = Math.max(60, (tMs - departMs) / 1000);
     const hasDanger = climbOut.danger || dangerM > 0;
     const built: SuggestedXcRoute = {
