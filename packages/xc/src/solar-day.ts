@@ -33,3 +33,21 @@ export function selectSolarDayFrames(
   const picked = frames.filter(f => f.validMs >= win.startMs && f.validMs < win.endMs);
   return { date: win.date, frames: picked, outOfHorizon: !picked.length };
 }
+
+/**
+ * Chronological frames falling inside the local solar date `date` (`YYYY-MM-DD`) at `lonDeg`.
+ * Returns `outOfHorizon: true` and `frames: []` when no mapped frames belong to that local solar day.
+ */
+export function selectSolarDateFrames(
+  frames: readonly XcFrameMeta[],
+  lonDeg: number,
+  date: string
+): { date: string; frames: XcFrameMeta[]; outOfHorizon: boolean } {
+  const utcMidnight = Number.isFinite(lonDeg) && /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T00:00:00.000Z`) : NaN;
+  if (!Number.isFinite(utcMidnight) || new Date(utcMidnight).toISOString().slice(0, 10) !== date) {
+    return { date, frames: [], outOfHorizon: true };
+  }
+  const win = localSolarDayWindow(lonDeg, utcMidnight + Math.round((12 - lonDeg / 15) * 3_600_000));
+  const picked = frames.filter(f => f.validMs >= win.startMs && f.validMs < win.endMs);
+  return { date: win.date, frames: picked, outOfHorizon: !picked.length };
+}

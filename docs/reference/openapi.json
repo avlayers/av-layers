@@ -4430,6 +4430,7 @@
             "name": "lat",
             "required": true,
             "schema": {
+              "maxLength": 32,
               "type": "string"
             }
           },
@@ -4438,6 +4439,7 @@
             "name": "lon",
             "required": true,
             "schema": {
+              "maxLength": 32,
               "type": "string"
             }
           },
@@ -4446,6 +4448,7 @@
             "name": "time",
             "required": false,
             "schema": {
+              "maxLength": 128,
               "type": "string"
             }
           },
@@ -4483,6 +4486,7 @@
             "name": "speed",
             "required": false,
             "schema": {
+              "maxLength": 32,
               "type": "string"
             }
           },
@@ -4491,6 +4495,7 @@
             "name": "name",
             "required": false,
             "schema": {
+              "maxLength": 128,
               "type": "string"
             }
           },
@@ -4499,6 +4504,7 @@
             "name": "ground",
             "required": false,
             "schema": {
+              "maxLength": 32,
               "type": "string"
             }
           }
@@ -4522,6 +4528,9 @@
           },
           "404": {
             "$ref": "#/components/responses/404"
+          },
+          "409": {
+            "$ref": "#/components/responses/409"
           },
           "429": {
             "$ref": "#/components/responses/429"

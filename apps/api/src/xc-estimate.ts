@@ -14,7 +14,7 @@ import { solarPosition } from '@av/solar';
 import pLimit from 'p-limit';
 import {
   AIRSPACE_TILE_ZOOM, airspaceTileKeys, airspaceTilesAround, buildMapDataXcLattice, xcHazardInputs, createXcAirspaceIndex, decodeAirspaceMvtTile,
-  resolveXcPolar, runBounded, selectSolarDayFrames, suggestXcRoutes,
+  resolveXcPolar, runBounded, selectSolarDateFrames, selectSolarDayFrames, suggestXcRoutes,
   type ChunkSpan, type DecodedAirspaceTile, type MapDataChunkProvider, type XcAirspaceIndex, type XcFrameMeta
 } from '@av/xc';
 import { cached, canonicalRequest, finish, taggedJson } from './http';
@@ -27,8 +27,9 @@ import { windFrame, windSpans } from './wind-data';
 const WINDOW_RADIUS_M = 250_000;
 const FRAME_CONCURRENCY = 2, FIELD_CONCURRENCY = 2, BATCH_CONCURRENCY = 2;
 const MAX_BATCH_GAP_BYTES = 512 * 1024;
-const BARE_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
-const STRICT_ISO_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+const BARE_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const STRICT_ISO_TIME_RE = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(Z|([+-])(\d{2}):(\d{2}))$/;
+const STRICT_DECIMAL_RE = /^[+-]?\d+(?:\.\d+)?$/;
 
 const AIRSPACE_RULE_VERSION = 'v2';
 const AIRSPACE_TTL_MS = 3_600_000;
@@ -105,7 +106,7 @@ type Entry = StoredModelPointer['retained'][number];
 
 function numParam(url: URL, key: string, min: number, max: number): number {
   const raw = url.searchParams.get(key);
-  const val = raw === null || !raw.trim() ? NaN : Number(raw);
+  const val = raw !== null && STRICT_DECIMAL_RE.test(raw) ? Number(raw) : NaN;
   if (!Number.isFinite(val) || val < min || val > max) {
     fail(400, 'invalid-parameter', `${raw === null ? 'Missing' : 'Invalid'} ${key}`);
   }
@@ -210,7 +211,8 @@ export async function serveRouteEstimate(
 
   const hasTimeParam = url.searchParams.has('time');
   const rawTimeParam = url.searchParams.get('time');
-  let refMs: number;
+  let bareDate: string | null = null;
+  let refMs = 0;
   let preferredStartMs: number | null = null;
   if (hasTimeParam) {
     const trimmed = rawTimeParam?.trim() ?? '';
@@ -224,15 +226,18 @@ export async function serveRouteEstimate(
       if (!Number.isFinite(utcMidnight) || new Date(utcMidnight).toISOString().slice(0, 10) !== trimmed) {
         fail(400, 'invalid-parameter', 'Invalid time');
       }
-      refMs = utcMidnight + Math.round((12 - lon / 15) * 3_600_000);
-      preferredStartMs = null;
-    } else if (STRICT_ISO_TIME_RE.test(trimmed)) {
+      bareDate = trimmed;
+    } else {
+      const iso = STRICT_ISO_TIME_RE.exec(trimmed);
+      if (!iso) fail(400, 'invalid-parameter', 'Invalid time');
       const parsed = Date.parse(trimmed);
-      if (!Number.isFinite(parsed)) fail(400, 'invalid-parameter', 'Invalid time');
+      const offsetMs = iso[2] === 'Z' ? 0 : (iso[3] === '+' ? 1 : -1) * (Number(iso[4]) * 60 + Number(iso[5])) * 60_000;
+      if (!Number.isFinite(parsed) || (iso[2] !== 'Z' && (Number(iso[4]) > 23 || Number(iso[5]) > 59))
+        || new Date(parsed + offsetMs).toISOString().slice(0, 10) !== iso[1]) {
+        fail(400, 'invalid-parameter', 'Invalid time');
+      }
       refMs = parsed;
       preferredStartMs = parsed;
-    } else {
-      fail(400, 'invalid-parameter', 'Invalid time');
     }
   } else {
     refMs = frames[Math.min(frames.length - 1, 12)]!.validMs;
@@ -246,7 +251,9 @@ export async function serveRouteEstimate(
     fail(404, 'outside-domain', 'Origin outside model domain');
   }
 
-  const { date, frames: dayFrames, outOfHorizon } = selectSolarDayFrames(frames, lon, refMs);
+  const { date, frames: dayFrames, outOfHorizon } = bareDate !== null
+    ? selectSolarDateFrames(frames, lon, bareDate)
+    : selectSolarDayFrames(frames, lon, refMs);
   if (outOfHorizon || !dayFrames.length) {
     fail(400, 'invalid-parameter', 'Requested time is outside mapped forecast horizon');
   }
@@ -375,17 +382,17 @@ export async function serveRouteEstimate(
       });
       execSignal.throwIfAborted();
       if (metrics) metrics.solveMs = performance.now() - solve;
-      return await taggedJson(est, m.expiresAt);
+      return await taggedJson(est, m.expiresAt, MAX_XC_RESPONSE_BYTES);
     } finally {
       clearTimeout(deadlineTimer);
       reqScope.abort();
       solveRelease?.();
       latticeRelease?.();
     }
-  }, `route-estimate-v9-${airspaceRep}`);
+  }, `route-estimate-v9-${airspaceRep}`, undefined, MAX_XC_RESPONSE_BYTES);
   if (metrics) metrics.estimateLookupMs ??= performance.now() - started;
   if (!name || baseRes.status !== 200 || !baseRes.body) return baseRes;
   const rawBytes = await readBoundedStream(baseRes.body, MAX_XC_RESPONSE_BYTES, undefined, { signal: req.signal });
   const unnamed = JSON.parse(new TextDecoder().decode(rawBytes)) as RouteEstimateResponse;
-  return finish(req, await taggedJson(attachOriginName(unnamed, name), m.expiresAt), m.expiresAt);
+  return finish(req, await taggedJson(attachOriginName(unnamed, name), m.expiresAt, MAX_XC_RESPONSE_BYTES), m.expiresAt);
 }

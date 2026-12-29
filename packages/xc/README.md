@@ -9,7 +9,7 @@ import { buildMapDataXcLattice, solveXcGrid, suggestXcRoutes } from '@av/xc';
 ## Modules
 
 - [polar.ts](src/polar.ts): wing polars (`pg-club`, `pg-sport`, `pg-comp`, `hang-glider`), MacCready inter-thermal airspeed, and crosswind-compensated ground speed.
-- [solar-day.ts](src/solar-day.ts): 03:00 local solar day framing (`solarDayIndex`, `selectSolarDayFrames`).
+- [solar-day.ts](src/solar-day.ts): 03:00 local solar day framing (`solarDayIndex`, `selectSolarDayFrames`, `selectSolarDateFrames`).
 - [lattice.ts](src/lattice.ts): `XcLattice` construction from `map-data` pyramids (`buildMapDataXcLattice`), including each cell's climb, ceiling and hazards.
 - [route-inputs.ts](src/route-inputs.ts): compact cell codec for the archived [route weather](../../docs/operations.md#xc-file).
 - [airspace.ts](src/airspace.ts): OpenAIP tile decoder and ceiling index (`createXcAirspaceIndex`).

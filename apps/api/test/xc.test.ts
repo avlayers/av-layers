@@ -10,8 +10,10 @@ import {
   overviewStrides, toBytePlanes, WIND_FINE_CELL_BYTES, WIND_OVERVIEW_MODES, windLayout, windOverviewLayout
 } from '@av/contracts/wind-data';
 import { decodeXcKm, XC_OVERVIEW_ZOOM, XC_POLARS, xcFileKey } from '@av/contracts/xc-file';
+import { MAX_XC_RESPONSE_BYTES, type RouteEstimateResponse } from '@av/contracts/xc-route';
 import { parseRouteWeatherIndex, routeWeatherKey, routeWeatherPrefix } from '@av/contracts/route-weather';
-import { inFlightAllocationBytes, reserveAllocation, reserveOptionalAllocation } from '../src/resources';
+import { taggedJson } from '../src/http';
+import { inFlightAllocationBytes, reserveAllocation, reserveOptionalAllocation, ResourceLimitError } from '../src/resources';
 import { airspaceTilesAround, suggestXcRoutes, type XcLattice } from '@av/xc';
 import { batchPageSpans } from '../src/xc-estimate';
 import { fetchRouteEstimate, fetchXcTile } from '@av/client/xc';
@@ -931,6 +933,245 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
     } finally {
       perfSpy.mockRestore();
     }
+    expect(inFlightAllocationBytes()).toBe(0);
+  });
+
+  it('matches bare-date ?time=YYYY-MM-DD on 12Z Day-0 eastern-longitude runs and rejects truly out-of-horizon bare dates', async () => {
+    const { f } = makeFixtureWithMapData({ model: { frameHours: [12, 13, 14, 15, 16, 17, 18], mapFrameCount: 7 } });
+    const env = workerEnv(estimateBucket(f), { AV_RESPONSE_CACHE: 'off', AV_ROUTE_WEATHER: 'off', AV_ROUTE_SERIES: 'off' });
+    const base = `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate`;
+
+    // Eastern longitude (11.25°E): local solar noon on 2026-11-01 is 11:15Z < frames[0] (12:00Z),
+    // yet afternoon frames (12Z..18Z) belong to local solar date 2026-11-01.
+    const day0 = await fetchApi(f.app, `${base}?lat=9&lon=11.25&time=2026-11-01`, env);
+    expect(day0.status).toBe(200);
+    const body = await day0.json() as RouteEstimateResponse;
+    expect(body.localSolarDate).toBe('2026-11-01');
+    expect(body.routes.length).toBeGreaterThan(0);
+
+    // Far-eastern longitude (169.2°E, NZ): frames 12Z..15Z still belong to solar date 2026-11-01.
+    const nz = await fetchApi(f.app, `${base}?lat=9&lon=169.2&time=2026-11-01`, env);
+    expect(nz.status).toBe(200);
+    expect((await nz.json() as RouteEstimateResponse).localSolarDate).toBe('2026-11-01');
+
+    // Truly out-of-horizon bare dates (zero mapped frames on that local solar day) still return 400.
+    for (const date of ['2026-10-31', '2026-11-05']) {
+      const ooh = await fetchApi(f.app, `${base}?lat=9&lon=11.25&time=${date}`, env);
+      expect(ooh.status, date).toBe(400);
+    }
+  });
+
+  it('enforces strict decimal parsing, calendar round-trip, query maxLength, OpenAPI 409, and symmetric MAX_XC_RESPONSE_BYTES cap', async () => {
+    const { f } = makeFixtureWithMapData();
+    let r2Calls = 0;
+    const rawBucket = estimateBucket(f);
+    const bucket = {
+      ...rawBucket,
+      get: async (key: string, opts?: { range?: Range }) => { r2Calls++; return rawBucket.get(key, opts); }
+    };
+    const env = workerEnv(bucket, { AV_RESPONSE_CACHE: 'off', AV_ROUTE_WEATHER: 'off', AV_ROUTE_SERIES: 'off' });
+    const base = `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate`;
+
+    // Non-decimal numeric query params (hex, octal, binary, whitespace, scientific, trailing dot) return 400.
+    for (const q of [
+      'lat=0x8&lon=0',
+      'lat=9&lon=0o0',
+      'lat=9&lon=0b1',
+      'lat=%209&lon=0',
+      'lat=9%20&lon=0',
+      'lat=1e1&lon=0',
+      'lat=9.&lon=0',
+      'lat=9&lon=0&speed=0x28',
+      'lat=9&lon=0&ground=1e3',
+      'lat=9&lon=0&ground=%20100'
+    ]) {
+      const res = await fetchApi(f.app, `${base}?${q}`, env);
+      expect(res.status, q).toBe(400);
+    }
+
+    // Rolled-over calendar dates (bare date and ISO-8601 with Z or offset) return 400.
+    for (const badTime of [
+      '2026-02-31',
+      '2026-02-29',
+      '2026-04-31',
+      '2026-02-31T12:00:00Z',
+      '2026-02-29T12:00:00Z',
+      '2026-02-31T01:00:00+02:00',
+      '2026-11-01T24:00:00Z',
+      '2026-11-01T12:00:00+25:00'
+    ]) {
+      const res = await fetchApi(f.app, `${base}?lat=9&lon=0&time=${encodeURIComponent(badTime)}`, env);
+      expect(res.status, badTime).toBe(400);
+    }
+
+    // Valid offset-adjusted ISO timestamps crossing UTC midnight succeed.
+    for (const validTime of ['2026-11-01T14:00:00+02:00', '2026-10-31T23:00:00-13:00', '2026-11-02T00:00:00+12:00']) {
+      const res = await fetchApi(f.app, `${base}?lat=9&lon=0&time=${encodeURIComponent(validTime)}`, env);
+      expect(res.status, validTime).toBe(200);
+    }
+
+    // Valid signed decimals still succeed.
+    expect((await fetchApi(f.app, `${base}?lat=%2B9.0&lon=-0.5&speed=39&ground=500`, env)).status).toBe(200);
+
+    // Query maxLength bounds reject overlong inputs before touching R2.
+    r2Calls = 0;
+    for (const q of [
+      `lat=${'9'.repeat(33)}&lon=0`,
+      `lat=9&lon=${'0'.repeat(33)}`,
+      `lat=9&lon=0&time=${'a'.repeat(129)}`,
+      `lat=9&lon=0&speed=${'1'.repeat(33)}`,
+      `lat=9&lon=0&ground=${'1'.repeat(33)}`,
+      `lat=9&lon=0&name=${'x'.repeat(129)}`
+    ]) {
+      const res = await fetchApi(f.app, `${base}?${q}`, env);
+      expect(res.status, q).toBe(400);
+    }
+    expect(r2Calls).toBe(0);
+
+    // OpenAPI documents 409 and query maxLength bounds on /route-estimate.
+    const spec = await (await fetchApi(f.app, '/openapi.json', env)).json() as {
+      paths: Record<string, { get: { responses: Record<string, unknown>; parameters: Array<{ name: string; schema: { maxLength?: number } }> } }>;
+    };
+    const op = spec.paths['/v1/models/{model}/runs/{buildId}/route-estimate']!.get;
+    expect(op.responses['409']).toEqual({ $ref: '#/components/responses/409' });
+    const maxLenByName = Object.fromEntries(op.parameters.map(p => [p.name, p.schema.maxLength]));
+    expect(maxLenByName).toMatchObject({ lat: 32, lon: 32, time: 128, speed: 32, name: 128, ground: 32 });
+
+    // Missing mapData returns 409 product-unavailable as documented.
+    const ptrKey = `catalog/${f.manifest.model}/latest.json`;
+    const ptr = JSON.parse(new TextDecoder().decode(f.objects.get(ptrKey)!)) as { retained: Array<Record<string, unknown>> };
+    const savedMapData = ptr.retained[0]!.mapData;
+    delete ptr.retained[0]!.mapData;
+    const noMapObjects = new Map(f.objects).set(ptrKey, encJson(ptr));
+    const noMapBucket = {
+      get: async (key: string, opts?: { range?: Range }) => {
+        const whole = noMapObjects.get(key);
+        if (!whole) return null;
+        const part = opts?.range ? whole.slice(opts.range.offset, opts.range.offset + opts.range.length) : whole;
+        return { size: whole.length, ...(opts?.range ? { range: opts.range } : {}), customMetadata: { sha256: f.shardSha.get(key) }, body: new Blob([part as Uint8Array<ArrayBuffer>]).stream() };
+      },
+      head: async (key: string) => noMapObjects.has(key) ? { size: noMapObjects.get(key)!.length } : null
+    };
+    const noMapRes = await fetchApi(f.app, `${base}?lat=9&lon=0`, workerEnv(noMapBucket, { AV_RESPONSE_CACHE: 'off' }));
+    expect(noMapRes.status).toBe(409);
+    expect(await noMapRes.json()).toMatchObject({ title: 'product-unavailable' });
+    ptr.retained[0]!.mapData = savedMapData;
+
+    // Symmetric MAX_XC_RESPONSE_BYTES enforcement on both unnamed and named responses.
+    await expect(taggedJson({ pad: 'a'.repeat(MAX_XC_RESPONSE_BYTES) }, f.manifest.expiresAt, MAX_XC_RESPONSE_BYTES))
+      .rejects.toBeInstanceOf(ResourceLimitError);
+
+    const memCache = new MemoryCache();
+    vi.stubGlobal('caches', { default: memCache });
+    try {
+      const cachedEnv = workerEnv(estimateBucket(f), { AV_ROUTE_WEATHER: 'off', AV_ROUTE_SERIES: 'off' });
+      const first = await fetchApi(f.app, `${base}?lat=9&lon=0`, cachedEnv);
+      expect(first.status).toBe(200);
+      const sampleEst = await first.json() as RouteEstimateResponse;
+      const cacheKey = [...memCache.entries.keys()][0]!;
+      const entry = memCache.entries.get(cacheKey)!;
+
+      // Case 1: oversized cached response (> MAX_XC_RESPONSE_BYTES) fails on BOTH unnamed and named requests.
+      const overBytes = new Uint8Array(MAX_XC_RESPONSE_BYTES + 1);
+      memCache.entries.set(cacheKey, {
+        ...entry,
+        bytes: overBytes,
+        headers: new Headers({ 'content-type': 'application/json; charset=utf-8', 'content-length': String(overBytes.byteLength), 'cache-control': 'public, max-age=3600' })
+      });
+      const overUnnamed = await fetchApi(f.app, `${base}?lat=9&lon=0`, cachedEnv);
+      expect(overUnnamed.status).toBe(503);
+      expect(await overUnnamed.json()).toMatchObject({ title: 'resource-limit' });
+      const overNamed = await fetchApi(f.app, `${base}?lat=9&lon=0&name=BigLaunch`, cachedEnv);
+      expect(overNamed.status).toBe(503);
+      expect(await overNamed.json()).toMatchObject({ title: 'resource-limit' });
+
+      // Case 1b: oversized cached response where Cache API stripped `content-length` (retaining `x-av-cached-bytes`)
+      // also fails with 503 resource-limit on BOTH unnamed and named requests.
+      memCache.entries.set(cacheKey, {
+        ...entry,
+        bytes: overBytes,
+        headers: new Headers({ 'content-type': 'application/json; charset=utf-8', 'x-av-cached-bytes': String(overBytes.byteLength), 'x-av-cached-exact': '1', 'cache-control': 'public, max-age=3600' })
+      });
+      const strippedUnnamed = await fetchApi(f.app, `${base}?lat=9&lon=0`, cachedEnv);
+      expect(strippedUnnamed.status).toBe(503);
+      expect(await strippedUnnamed.json()).toMatchObject({ title: 'resource-limit' });
+      const strippedNamed = await fetchApi(f.app, `${base}?lat=9&lon=0&name=BigLaunch`, cachedEnv);
+      expect(strippedNamed.status).toBe(503);
+      expect(await strippedNamed.json()).toMatchObject({ title: 'resource-limit' });
+
+      // Case 2: near-cap unnamed response succeeds, while attaching ?name= pushes it over MAX_XC_RESPONSE_BYTES -> 503.
+      const templateRoute = sampleEst.routes[0]!;
+      const routeBytes = new TextEncoder().encode(JSON.stringify(templateRoute)).byteLength + 1;
+      const baseOverhead = new TextEncoder().encode(JSON.stringify({ ...sampleEst, routes: [] })).byteLength;
+      const count = Math.floor((MAX_XC_RESPONSE_BYTES - baseOverhead - 10) / routeBytes);
+      const nearCap: RouteEstimateResponse = { ...sampleEst, routes: Array.from({ length: count }, () => templateRoute) };
+      const nearBytes = new TextEncoder().encode(JSON.stringify(nearCap));
+      expect(nearBytes.byteLength).toBeLessThanOrEqual(MAX_XC_RESPONSE_BYTES);
+      memCache.entries.set(cacheKey, {
+        ...entry,
+        bytes: nearBytes,
+        headers: new Headers({ 'content-type': 'application/json; charset=utf-8', 'content-length': String(nearBytes.byteLength), 'cache-control': 'public, max-age=3600' })
+      });
+      const okUnnamed = await fetchApi(f.app, `${base}?lat=9&lon=0`, cachedEnv);
+      expect(okUnnamed.status).toBe(200);
+      await okUnnamed.arrayBuffer();
+      const overflowNamed = await fetchApi(f.app, `${base}?lat=9&lon=0&name=${'L'.repeat(64)}`, cachedEnv);
+      expect(overflowNamed.status).toBe(503);
+      expect(await overflowNamed.json()).toMatchObject({ title: 'resource-limit' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(inFlightAllocationBytes()).toBe(0);
+  });
+
+  it('returns retryable 503 publication-unavailable with Retry-After: 1 on truncated R2 XC range reads', async () => {
+    const { f, mapDataRef } = makeFixtureWithMapData();
+    const store: Store = {
+      get: async (key, range) => {
+        const b = f.objects.get(key);
+        return b ? { bytes: range ? b.subarray(range.offset, range.offset + range.length) : b, etag: sha(b) } : null;
+      },
+      head: async key => f.objects.has(key) ? { size: f.objects.get(key)!.length, etag: sha(f.objects.get(key)!) } : null
+    };
+    const built = await buildXcFile(store, f.manifest, mapDataRef);
+    const key = xcFileKey(f.manifest.model, f.buildId);
+    f.objects.set(key, built.bytes);
+
+    let mode: 'truncate-head' | 'truncate-tile' | 'normal' = 'truncate-head';
+    const bucket = {
+      get: async (k: string, opts?: { range?: Range }) => {
+        const whole = f.objects.get(k);
+        if (!whole) return null;
+        let part = opts?.range ? whole.slice(opts.range.offset, opts.range.offset + opts.range.length) : whole;
+        if (k === key && opts?.range) {
+          if (mode === 'truncate-head' && opts.range.offset === 0) part = part.slice(0, Math.max(1, part.length - 8));
+          if (mode === 'truncate-tile' && opts.range.offset > 0) part = part.slice(0, Math.max(1, part.length - 8));
+        }
+        return { size: whole.length, ...(opts?.range ? { range: opts.range } : {}), customMetadata: { sha256: f.shardSha.get(k) }, body: new Blob([part as Uint8Array<ArrayBuffer>]).stream() };
+      },
+      head: async (k: string) => f.objects.has(k) ? { size: f.objects.get(k)!.length } : null
+    };
+    const env = workerEnv(bucket, { NUMERIC_RATE_LIMITER: limiter(), AV_RESPONSE_CACHE: 'off' });
+    const path = `/v1/models/${f.manifest.model}/runs/${f.buildId}/xc/0/0/0`;
+
+    // Truncated header/index range read -> retryable 503 publication-unavailable with Retry-After: 1
+    const shortHead = await fetchApi(f.app, path, env);
+    expect(shortHead.status).toBe(503);
+    expect(shortHead.headers.get('retry-after')).toBe('1');
+    expect(await shortHead.json()).toMatchObject({ title: 'publication-unavailable' });
+
+    // Truncated tile range read -> retryable 503 publication-unavailable with Retry-After: 1 (and evicts cached index)
+    mode = 'truncate-tile';
+    const shortTile = await fetchApi(f.app, path, env);
+    expect(shortTile.status).toBe(503);
+    expect(shortTile.headers.get('retry-after')).toBe('1');
+    expect(await shortTile.json()).toMatchObject({ title: 'publication-unavailable' });
+
+    // Subsequent normal read succeeds
+    mode = 'normal';
+    const recovered = await fetchApi(f.app, path, env);
+    expect(recovered.status).toBe(200);
+    await recovered.arrayBuffer();
     expect(inFlightAllocationBytes()).toBe(0);
   });
 });

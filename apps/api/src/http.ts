@@ -97,8 +97,9 @@ export function json(value: unknown, expiresAt?: string, etag?: string): Respons
   return response(encodeJson(value), JSON_TYPE, expiresAt, etag);
 }
 /** `json` with the SHA-256 of its body as ETag. */
-export async function taggedJson(value: unknown, expiresAt?: string): Promise<Response> {
+export async function taggedJson(value: unknown, expiresAt?: string, maxBytes?: number): Promise<Response> {
   const body = encodeJson(value);
+  if (maxBytes !== undefined && body.byteLength > maxBytes) throw new ResourceLimitError('Response exceeds byte budget');
   return response(body, JSON_TYPE, expiresAt, await sha256Hex(body));
 }
 
@@ -126,7 +127,7 @@ export function finish(request: Request, res: Response, expiresAt?: string, edge
   return out;
 }
 
-export async function cached(request: Request, expiresAt: string | undefined, ctx: WaitContext, build: () => Promise<Response>, representation?: string, edgeUntil?: number): Promise<Response> {
+export async function cached(request: Request, expiresAt: string | undefined, ctx: WaitContext, build: () => Promise<Response>, representation?: string, edgeUntil?: number, maxBytes?: number): Promise<Response> {
   if (expiresAt) ensureLive(expiresAt);
   request.signal.throwIfAborted();
   const fresh = () => edgeUntil === undefined ? expiresAt !== undefined && ttl(expiresAt) > 0 : edgeUntil - Date.now() >= 1000;
@@ -143,7 +144,7 @@ export async function cached(request: Request, expiresAt: string | undefined, ct
   if (hit && edgeUntil !== undefined && !fresh()) { void hit.body?.cancel().catch(() => {}); hit = undefined; }
   if (ctx.metrics) ctx.metrics.responseCache = hit ? 'hit' : 'miss';
   // A hit that ends short of its stored length errors; dropping it lets the next request rebuild.
-  if (hit) { countCacheHit(ctx); return finish(request, boundCachedResponse(hit, undefined, () => ctx.waitUntil(cache!.delete(key).catch(() => false))), expiresAt, edgeUntil); }
+  if (hit) { countCacheHit(ctx); return finish(request, boundCachedResponse(hit, undefined, () => ctx.waitUntil(cache!.delete(key).catch(() => false)), maxBytes), expiresAt, edgeUntil); }
   let result = await build();
   if (expiresAt || edgeUntil !== undefined) result.headers.set('cache-control', cacheControl(expiresAt, edgeUntil));
   if (edgeUntil !== undefined) result.headers.set('date', new Date().toUTCString());
