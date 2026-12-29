@@ -143,12 +143,12 @@ export function routePackLayout(manifest: PackManifest): PackLayout | null {
 
 const isArr = Array.isArray;
 const isObj = (v: unknown): v is object => Boolean(v) && typeof v === 'object';
-const isPair = (v: unknown): v is readonly [number, number] => isArr(v) && v.length === 2;
 const nat = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
+const isPair = (v: unknown): v is readonly [number, number] => isArr(v) && v.length === 2 && nat(v[0]) && nat(v[1]);
 
 /** Accept exactly the clipped block and ordered frame ids requested from this run. */
 export function routePackMatches(header: RoutePackHeader, manifest: PackManifest, block: readonly [number, number], day: number): boolean {
-  const layout = nat(day) && isPair(block) && block.every(nat) ? routePackLayout(manifest) : null;
+  const layout = nat(day) && isPair(block) ? routePackLayout(manifest) : null;
   const ids = layout?.days[day];
   if (!layout || !ids || !isObj(header) || (header.version !== 1 && header.version !== 2)
     || !isPair(header.block) || !isArr(header.frames)
@@ -225,7 +225,7 @@ function readPackLayout(bytes: Uint8Array) {
   const n = header?.native;
   const bad = () => { throw new RangeError('Route pack does not match its header'); };
   if (!isObj(header) || typeof header.buildId !== 'string'
-    || !isPair(header.block) || !header.block.every(nat)
+    || !isPair(header.block)
     || ![header.frames, header.layers, header.scales].every(isArr)
     || !nat(header.columns) || !header.columns || !nat(header.rows) || !header.rows
     || (n !== undefined && (!isObj(n) || ![n.layers, n.cells, n.scales].every(isArr)))) bad();

@@ -213,7 +213,7 @@ export async function hasValidRoutePack(
   signal: AbortSignal,
   damaged?: Set<string>
 ): Promise<boolean> {
-  let invalid = false;
+  const key = routeKey(pack);
   for (const url of [pack.url, ...legacyRoutePackUrls(pack.url)]) {
     signal.throwIfAborted();
     const hit = await cache.match(url);
@@ -222,15 +222,17 @@ export async function hasValidRoutePack(
     if (hit.ok && (!enc || enc === 'deflate-raw')) {
       try {
         const source = enc ? new Response(hit.body!.pipeThrough(new DecompressionStream('deflate-raw'))) : hit;
-        if (admitRoutePack((await readBoundedBody(source, packLimit(pack, allowV1), signal)).bytes, manifest, pack, allowV1)) return true;
-      } catch (error) { if (signal.aborted) throw error; }
+        if (admitRoutePack((await readBoundedBody(source, packLimit(pack, allowV1), signal)).bytes, manifest, pack, allowV1)) {
+          damaged?.delete(key);
+          return true;
+        }
+      } catch { signal.throwIfAborted(); }
     }
     drop(hit);
     if (!damaged) return false;
+    damaged.add(key);
     await cache.delete(url);
-    invalid = true;
   }
-  if (invalid) damaged!.add(routeKey(pack));
   return false;
 }
 

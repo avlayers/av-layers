@@ -17,7 +17,7 @@ import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
 import { createEstimator } from './pack-estimate';
 import { routePackBounds } from './pack-ids';
-import { ROUTE_STORED_RATIO, routePackUrls } from './pack-route';
+import { hasValidRoutePack, ROUTE_STORED_RATIO, routePackUrls } from './pack-route';
 import { createPacks } from './packs';
 import { buildCache, heldBuilds, openPackStore, PackQuotaError, packWhole, type PackStore } from './pack-store';
 
@@ -1149,7 +1149,7 @@ it('rejects wrong-day, reordered, truncated, wrong-block/run, wrong-version, cor
 
 it('repairs preseeded bad hits online without discarding good blocks, keeps bad blocks unavailable/retryable offline and after interrupted replacement, and preserves zero-network valid current/legacy hits (#1624)', async () => {
   const fx = gfsIdentityFixture('20261030T000000Z-77777777-7777-4777-8777-777777777770');
-  const { buildId, manifest, layout, root, twoBounds, encodePack, makeFetch } = fx;
+  const { buildId, manifest, layout, root, oneBounds, twoBounds, encodePack, makeFetch } = fx;
   const day1 = layout.days[1]!, day2 = layout.days[2]!;
   const block0: [number, number] = [90, 45], block1: [number, number] = [91, 45];
   const day1Url0 = `${root}/route-pack?block=90,45&day=1&version=2`;
@@ -1244,6 +1244,54 @@ it('repairs preseeded bad hits online without discarding good blocks, keeps bad 
   expect(repairAfterAbort.seen.filter(url => url.includes('route-pack'))).toEqual([day1Url0]);
   expect(repairAfterAbort.seen.filter(url => url.includes('/data/'))).toEqual([]);
 
+  // 3c. Abort immediately during/after cache.delete of a preseeded bad hit still records damaged and marks shared packs incomplete while keeping disjoint packs whole.
+  const disjointBounds: GeographicBounds = [2.2, -1.0, 2.8, -0.4];
+  expect([...new Set(routePackUrls(root, manifest, { bounds: disjointBounds }, NOW).reads.map(r => r.block))]).toEqual(['91,45']);
+  const sharedPack = await createPack(db, { id: 'gfs-shared-90', name: 'Shared 90,45', bounds: oneBounds }, NOW);
+  const disjointPack = await createPack(db, { id: 'gfs-disjoint-91', name: 'Disjoint 91,45', bounds: disjointBounds }, NOW);
+  expect((await syncPack(deps(makeFetch(oneBounds).fetchImpl, caches), sharedPack.id, live)).whole).toBe(true);
+  expect((await syncPack(deps(makeFetch(disjointBounds).fetchImpl, caches), disjointPack.id, live)).whole).toBe(true);
+
+  buildStore.set(day1Url0, new Response(wrongDay0, { headers: { 'content-type': 'application/octet-stream' } }));
+  const abortOnDelete = new AbortController();
+  const baseOpen = caches.open.bind(caches);
+  const deleteAbortCaches = {
+    ...caches,
+    open: async (name: string) => {
+      const c = await baseOpen(name);
+      if (name !== buildCache(buildId)) return c;
+      return {
+        ...c,
+        delete: async (url: string) => {
+          const deleted = await c.delete(url);
+          if (url === day1Url0) abortOnDelete.abort(new DOMException('aborted right after eviction', 'AbortError'));
+          return deleted;
+        }
+      } as unknown as Cache;
+    }
+  } as unknown as typeof caches;
+  await expect(syncPack(deps(makeFetch(twoBounds).fetchImpl, deleteAbortCaches), pack.id, abortOnDelete.signal)).rejects.toMatchObject({ name: 'AbortError' });
+  expect(buildStore.has(day1Url0)).toBe(false);
+  expect(new Uint8Array(await buildStore.get(day1Url1)!.clone().arrayBuffer())).toEqual(goodBlock1Before);
+  const packAfterDeleteAbort = (await db.get('packs', pack.id))!;
+  expect(packAfterDeleteAbort.whole).toBe(false);
+  expect(packWhole(packAfterDeleteAbort, NOW)).toBe(false);
+  expect(packAfterDeleteAbort.builds[0]!.missing?.route).toContain('90,45@1');
+  const sharedAfterDeleteAbort = (await db.get('packs', sharedPack.id))!;
+  expect(sharedAfterDeleteAbort.whole).toBe(false);
+  expect(packWhole(sharedAfterDeleteAbort, NOW)).toBe(false);
+  expect(sharedAfterDeleteAbort.builds[0]!.missing?.route).toContain('90,45@1');
+  const disjointAfterDeleteAbort = (await db.get('packs', disjointPack.id))!;
+  expect(disjointAfterDeleteAbort.whole).toBe(true);
+  expect(packWhole(disjointAfterDeleteAbort, NOW)).toBe(true);
+  expect(disjointAfterDeleteAbort.builds[0]!.missing).toBeUndefined();
+  await deletePack(deps(makeFetch(oneBounds).fetchImpl, caches), sharedPack.id, false);
+  await deletePack(deps(makeFetch(disjointBounds).fetchImpl, caches), disjointPack.id, false);
+
+  const repairAfterDeleteAbort = makeFetch(twoBounds);
+  expect((await syncPack(deps(repairAfterDeleteAbort.fetchImpl, caches), pack.id, live)).whole).toBe(true);
+  expect(repairAfterDeleteAbort.seen.filter(url => url.includes('route-pack'))).toEqual([day1Url0]);
+
   // Cold restart sees the repaired day 1 (f003 wet = 10 mm/h rain hazard, f004 dry = clean null hazard) and v2 flags.
   const coldRepaired = createHeldResponder({ store: async () => db, caches, fetch: offlineFetch, now: () => NOW });
   const repairedApi = new ApiClient({
@@ -1289,6 +1337,21 @@ it('repairs preseeded bad hits online without discarding good blocks, keeps bad 
   // Format 1 on a fine grid leaves hazard completeness unknown (wet -> 'unknown', dry -> 'hazard-data-missing').
   expect(routePackValues(pinned, samplePts.reads[0]!, new Map([['90,45,1', legacyPack0]]))).toMatchObject({ covered: true, precipMmHr: 10, hazard: 'unknown' });
   expect(routePackValues(pinned, samplePts.reads[1]!, new Map([['90,45,1', legacyPack0]]))).toMatchObject({ covered: true, precipMmHr: 0, hazard: 'hazard-data-missing' });
+
+  // Corrupt v2 entry shadowing a valid legacy v1 entry: holds() rejects it (hasValidRoutePack returns false),
+  // resync evicts only the corrupt v2 key, and satisfies the sync from the valid legacy v1 entry with zero network.
+  const day1Read0 = routePackUrls(root, manifest, { bounds: oneBounds }, NOW).reads.find(r => r.day === 1)!;
+  const buildCacheHandle = await caches.open(buildCache(buildId));
+  buildStore.set(day1Url0, new Response(wrongDay0, { headers: { 'content-type': 'application/octet-stream' } }));
+  expect(await hasValidRoutePack(buildCacheHandle, manifest, day1Read0, live)).toBe(false);
+  const shadowNet = makeFetch(twoBounds);
+  const unshadowed = await syncPack(deps(shadowNet.fetchImpl, caches), pack.id, live);
+  expect(unshadowed.whole).toBe(true);
+  expect(unshadowed.builds[0]!.missing).toBeUndefined();
+  expect(shadowNet.seen.filter(url => url.includes('route-pack'))).toEqual([]);
+  expect(buildStore.has(day1Url0)).toBe(false);
+  expect(buildStore.has(legacyLit0)).toBe(true);
+  expect(await hasValidRoutePack(buildCacheHandle, manifest, day1Read0, live)).toBe(true);
 
   // Preseed a wrong-day legacy hit on 90,45 while 91,45 stays valid legacy -> repairs only 90,45.
   buildStore.set(legacyLit0, new Response(encodePack(block0, day2, { version: 1 })));
