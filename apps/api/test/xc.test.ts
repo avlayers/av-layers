@@ -899,13 +899,19 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       const airEnv = workerEnv(bucket, {
         NUMERIC_RATE_LIMITER: limiter(), SAMPLE_RATE_LIMITER: limiter(), AV_AIRSPACE_URL: 'https://airspace.test'
       });
-      const inside = () => fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`, airEnv);
+      const path = `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`;
+      const inside = () => fetchApi(f.app, path, airEnv);
+      const included = (env = airEnv) => fetchApi(f.app, path + '&controlled=include', env);
+      expect((await fetchApi(f.app, path + '&controlled=ignore', airEnv)).status).toBe(400);
+      expect((await included({ ...airEnv, AV_AIRSPACE_URL: ' ' })).status).toBe(503);
       for (fault of ['index', 'keys', 'tile', 'truncated', 'empty', 'short', 'over', 'limit']) {
         const failed = await inside();
         expect(failed.status, fault).toBe(503);
         expect(failed.headers.get('cache-control')).toContain('no-store');
         expect(await failed.json()).toMatchObject({ title: 'airspace-unavailable' });
       }
+      fault = 'tile';
+      expect((await included()).status).toBe(503);
       fault = '';
       // Cold airspace must fit beside two large weather windows.
       const release = reserveAllocation(30 * 1024 * 1024);
@@ -918,12 +924,18 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       const insideBody = await insideCtr.json() as { routes: unknown[]; summary: { unflyableReason: string | null } };
       expect(insideBody.routes).toHaveLength(0);
       expect(insideBody.summary.unflyableReason).toBe('hazard');
+      expect(insideBody).not.toHaveProperty('controlled');
+      const optIn = await included();
+      expect(optIn.headers.get('x-av-response-cache')).toBe('miss');
+      const optInBody = await optIn.json() as RouteEstimateResponse;
+      expect(optInBody.controlled).toBe('include');
+      expect(optInBody.routes.length).toBeGreaterThan(0);
+      expect((await included()).headers.get('x-av-response-cache')).toBe('hit');
       const repeat = await inside();
       expect(repeat.headers.get('x-av-response-cache')).toBe('hit');
       expect(await repeat.json()).toEqual(insideBody);
 
-      const next = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`,
-        { ...airEnv, AV_AIRSPACE_URL: 'https://next.test' });
+      const next = await fetchApi(f.app, path, { ...airEnv, AV_AIRSPACE_URL: 'https://next.test' });
       expect(next.headers.get('x-av-response-cache')).toBe('miss');
       expect((await next.json() as { routes: unknown[] }).routes.length).toBeGreaterThan(0);
 
@@ -995,7 +1007,7 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
     });
     try {
       const path = `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`;
-      const call = (airspaceUrl: string) => fetchApi(f.app, path, workerEnv(bucket, {
+      const call = (airspaceUrl: string, query = '') => fetchApi(f.app, path + query, workerEnv(bucket, {
         NUMERIC_RATE_LIMITER: limiter(), SAMPLE_RATE_LIMITER: limiter(), AV_AIRSPACE_URL: airspaceUrl
       }));
 
@@ -1042,6 +1054,8 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect(normalizedHit.status).toBe(200);
       expect(normalizedHit.headers.get('x-av-response-cache')).toBe('hit');
       expect(cache.puts).toBe(4);
+      const included = await call('https://origin-a.test/airspace/shared-tag', '&controlled=include');
+      expect(await included.json()).toMatchObject({ controlled: 'include', routes: [], summary: { unflyableReason: 'hazard' } });
       // Cache representation uses a hash rather than leaking raw URL or final segment only.
       for (const key of cache.internal.keys()) {
         expect(key).not.toContain('shared-tag');

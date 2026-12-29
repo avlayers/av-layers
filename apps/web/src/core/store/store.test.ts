@@ -179,6 +179,30 @@ describe('the last position of the device', () => {
 
 describe('settings from a link', () => {
   const KEPT = [xy(47, 11), xy(47.1, 11.1)];
+  it('keeps the clearance warning on the stored line through borrowing and restores no search setting', () => {
+    const { store, own } = phoneWith();
+    open(store);
+    S.route.points = KEPT;
+    S.route.controlled = 'include';
+    S.route.includeControlled = 'include';
+    S.routes = [{ id: 'a', name: 'XC', points: KEPT, controlled: 'include' }];
+    save(store);
+    expect(own.get('av.route.controlled')).toBe(encodePoints(KEPT));
+    borrowSettings(() => {
+      S.route.controlled = undefined;
+    });
+    save(store);
+    open(store);
+    expect([S.route.controlled, S.route.includeControlled, S.routes[0]?.controlled]).toEqual([
+      'include',
+      undefined,
+      'include'
+    ]);
+    store.setItem('av.route.v1', encodePoints([xy(46, 10), xy(46.1, 10.1)]));
+    open(store);
+    expect(S.route.controlled).toBeUndefined();
+  });
+
   it('apply to the visit and are not stored', () => {
     const { store } = phoneWith();
     open(store);

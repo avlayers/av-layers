@@ -433,7 +433,7 @@ export default defineConfig(({ mode }) => ({
     // The browser floor in README.md; CSS is lowered to it too.
     target: BROWSER_FLOOR,
     cssTarget: BROWSER_FLOOR,
-    sourcemap: true,
+    sourcemap: 'hidden',
     outDir: 'dist',
     rollupOptions: {
       input: ['index.html', 'windgram-fixtures.html'].map(page => fileURLToPath(new URL(page, import.meta.url))),

@@ -1,5 +1,5 @@
 /** The state of the app: one plain object. The screen is drawn from it, and commands change it. */
-import type { FieldId, Run, WindHeight, XcMode, XcOptions, XcPolar, XcShape, XcWindow } from '@av/feed';
+import type { FieldId, Run, WindHeight, XcEstimate, XcMode, XcOptions, XcPolar, XcShape, XcWindow } from '@av/feed';
 import type { View } from '@av/map';
 import {
   DEFAULT_LIMITS,
@@ -109,8 +109,20 @@ interface GlideState {
   wing: GlideSettings | null;
 }
 
+export const NO_SCHEDULE = {
+  legSpeeds: null,
+  launchDwellS: 0,
+  scheduledStartMs: null,
+  scheduledRun: null,
+  scheduledPolar: null,
+  suggestedMode: null
+};
+
 /** The open route. Distances and times are calculated from it (route/flight.ts). */
 export interface RouteState {
+  /** Search choice for this visit. A link can only carry the warning on the selected line. */
+  includeControlled?: XcEstimate['controlled'];
+  controlled?: XcEstimate['controlled'];
   points: readonly Pos[];
   /** Average speed with the climbs, m/s: in still air, or over the ground with `overGround`. */
   speed: number;
@@ -141,6 +153,7 @@ export interface RouteState {
   history: readonly RouteStep[];
 }
 export interface RouteStep {
+  readonly controlled?: XcEstimate['controlled'];
   readonly points: readonly Pos[];
   readonly along: number | null;
   readonly speed: number;
@@ -165,6 +178,7 @@ export interface Extent {
   readonly max: number;
 }
 export interface SavedRoute {
+  readonly controlled?: XcEstimate['controlled'];
   readonly id: string;
   readonly name: string;
   readonly points: readonly Pos[];
@@ -396,12 +410,7 @@ const initial = (): State => ({
     speed: kmh(20),
     overGround: false,
     own: null,
-    legSpeeds: null,
-    launchDwellS: 0,
-    scheduledStartMs: null,
-    scheduledRun: null,
-    scheduledPolar: null,
-    suggestedMode: null,
+    ...NO_SCHEDULE,
     selected: null,
     along: null,
     drawing: false,

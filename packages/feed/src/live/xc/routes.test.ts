@@ -142,6 +142,18 @@ describe('live XC route estimates', () => {
     await vi.advanceTimersByTimeAsync(400);
     expect(fetchRouteEstimate).toHaveBeenCalledTimes(2);
     expect(valueOf(h.routes(origin, t0 + HOUR, 'pg-sport', { model: null }))!.routes[0]!.windAdvisory).toBe(true);
+
+    const read = vi.spyOn(h.requests, 'read');
+    fetchRouteEstimate.mockResolvedValueOnce({ ...sampleResponse(t0), controlled: 'include' });
+    const included = () => h.routes(origin, t0, 'pg-sport', { model: null }, 'hour', 'include');
+    expect(included().state).toBe('loading');
+    await vi.advanceTimersByTimeAsync(500);
+    const allowed = included();
+    const repeat = read.mock.calls.findLast(([tag]) => tag === 'xc-routes')?.[3]?.repeat;
+    expect(repeat?.()).toBe(allowed);
+    expect(valueOf(allowed)?.controlled).toBe('include');
+    expect(valueOf(h.routes(origin, t0, 'pg-sport', { model: null }))).toBe(est);
+    expect(fetchRouteEstimate.mock.calls.at(-1)?.[2].controlled).toBe('include');
   });
 
   it('maps 404 outside-domain and 409 product-unavailable cleanly and recovers offline on retry', async () => {

@@ -21,10 +21,19 @@ import { representative } from '../core/bars.ts';
 import { format } from '../core/format.ts';
 import { closeRelief } from '../core/navigation.ts';
 import { isSamePlace } from '../core/placeat.ts';
-import { clearSchedule, isSameLine, keepRoute, keptRoute, openRoute, selectTurn, showLine } from '../core/routes.ts';
+import { isSameLine, keepRoute, keptRoute, openRoute, selectTurn, showLine } from '../core/routes.ts';
 import { act, define, named, positionIn, toast } from '../core/run.ts';
 import { isWide } from '../core/size.ts';
-import { assign, openPlace, ownSpeed, ROUTE_PAGES, S, type RouteStep, type SavedRoute } from '../core/state.ts';
+import {
+  assign,
+  NO_SCHEDULE,
+  openPlace,
+  ownSpeed,
+  ROUTE_PAGES,
+  S,
+  type RouteStep,
+  type SavedRoute
+} from '../core/state.ts';
 import { flyTo, inSight } from '../map/camera.ts';
 import { launchesInView } from '../map/launches.ts';
 import { nameOfLine } from '../map/near.ts';
@@ -42,13 +51,14 @@ function lay(points: readonly Pos[], from: Pick<RouteStep, 'points' | 'along'>):
   const { along } = from;
   const hasWing = along !== null && points.length > 1;
   const wing = hasWing ? metresTo(points, placeOn(from.points, along), { metres: along, within: 0 }) : null;
-  assign(S.route, { points, along: wing });
+  assign(S.route, { points, controlled: undefined, along: wing });
 }
 const MAX_UNDO = 30;
 /** The undo of a message about a route. */
 const UNDO = 'route-undo';
 const STEP_KEYS = [
   'points',
+  'controlled',
   'along',
   'speed',
   'overGround',
@@ -72,6 +82,12 @@ export function remember(removed?: SavedRoute, extra?: Pick<RouteStep, 't'>): vo
   };
   S.route.history = [...S.route.history, step].slice(-MAX_UNDO);
 }
+export function beginTask(points: readonly Pos[]): boolean {
+  if (!checkSendable(points)) return false;
+  remember(undefined, { t: S.t });
+  forgetDays();
+  return true;
+}
 /** Takes the last step back. */
 function restore(): RouteStep | undefined {
   const { history } = S.route;
@@ -91,12 +107,10 @@ function detachNow(): void {
   if (!hasLinked()) return;
   remember();
   const { speed, overGround } = routeSpeedNow();
-  assign(S.route, { speed, overGround });
-  clearSchedule();
+  assign(S.route, { speed, overGround, ...NO_SCHEDULE });
 }
 function clearLinked(): void {
-  assign(S.route, { ...ownSpeed(S), own: null });
-  clearSchedule();
+  assign(S.route, { ...ownSpeed(S), own: null, ...NO_SCHEDULE });
 }
 function checkSendable(line: readonly Pos[]): boolean {
   if (isSendable(line)) return true;
@@ -166,16 +180,17 @@ function heightAt(at: Pos, z: number | null): number {
 }
 
 /* ---- the pane ---- */
-function setRoute(points: readonly Pos[]): void {
+function setRoute(points: readonly Pos[], controlled?: SavedRoute['controlled']): void {
   const line = withoutRepeats(points);
   if (!checkSendable(line)) return;
   const prev = S.route.points;
-  const diff = !isSameLine(line, prev);
+  const diff = controlled !== S.route.controlled || !isSameLine(line, prev);
   const isLost = prev.length > 1 && !keptRoute(prev) && diff;
   if (diff || S.route.own || hasLinked()) {
     remember();
     clearLinked();
     lay(line, S.route);
+    S.route.controlled = controlled;
   }
   if (isLost) toast('route', 'Route replaced', UNDO);
   S.route.drawing = false;
@@ -212,7 +227,7 @@ define({
     const route = S.routes.find(one => one.id === id);
     if (!route) return;
     const { page } = S;
-    setRoute(route.points);
+    setRoute(route.points, route.controlled);
     /* the wide layout has room for the list too, so the next one is a click away */
     if (isWide()) S.page = page;
   },
@@ -283,10 +298,6 @@ define({
   },
   /** Moves the wing to a distance from the start, m. */
   'route-at': metres => moveWing(Number(metres)),
-  'xc-snap'() {
-    remember(undefined, { t: S.t });
-    forgetDays();
-  },
   /** The windgram at the selected place, at the hour and the height of the wing there. */
   'route-here'() {
     const place = selectedPlace();

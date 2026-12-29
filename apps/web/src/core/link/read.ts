@@ -41,6 +41,7 @@ import { scaleOfZoom } from './zoom.ts';
 const PLAIN_ZOOM = 9;
 
 interface LinkedRoute {
+  readonly controlled: 'include' | undefined;
   readonly points: readonly Pos[];
   readonly start: number | null;
   /** m/s. */
@@ -129,7 +130,14 @@ function routeIn(query: URLSearchParams): LinkedRoute | null {
     speed !== null && start !== null
       ? readSchedule(query.get('routeSchedule'), start, points.length - 1, XC_POLARS_LIST)
       : null;
-  return { points, start, speed, overGround, schedule };
+  return {
+    points,
+    start,
+    speed,
+    overGround,
+    schedule,
+    controlled: query.get('routeControlled') === '1' ? 'include' : undefined
+  };
 }
 function polarIn(query: URLSearchParams): LinkedGlide['polar'] {
   const [ratio, speed, startHeight, sink, goalHeight] = parseGlidePolar(query.get('glidePolar')) ?? GLIDE_DEFAULT_POLAR;

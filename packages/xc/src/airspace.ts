@@ -367,7 +367,9 @@ function ctlCarvedCap(p: AirspacePoly, frees: readonly AirspacePoly[], ax: numbe
   return carved;
 }
 
-export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspaceTile>): XcAirspaceIndex {
+/** The opt-in changes only this query's limits. Cached tiles and the 500 m step stay the same. */
+export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspaceTile>, controlled?: 'include'): XcAirspaceIndex {
+  const limits = (kind: ZoneKind) => kind === 'nogo' || (kind === 'ctl' && controlled !== 'include');
   let hasHard = false, hasDanger = false, lastFree = false;
   for (const tile of tiles.values()) {
     for (const p of tile.polys) {
@@ -434,7 +436,7 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
       let cap = Infinity, freeCap = Infinity;
       for (let k = i0; k < i1; k++) {
         const p = polys[indices[k]!]!;
-        if (p.kind === 'free' || p.kind === 'danger' || !containsPt(p, px, py)) continue;
+        if (!limits(p.kind) || !containsPt(p, px, py)) continue;
         const fM = evalLim(p.floor, g), cM = evalLim(p.ceil, g);
         if (cM <= g) continue;
         if (fM > g + 1) {
@@ -469,7 +471,7 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
         const x0 = Math.min(ax, bx), x1 = Math.max(ax, bx), y0 = Math.min(ay, by), y1 = Math.max(ay, by);
         for (let k = i0; k < i1; k++) {
           const p = polys[indices[k]!]!;
-          if (p.kind === 'free' || p.kind === 'danger') continue;
+          if (!limits(p.kind)) continue;
           const fM = evalLim(p.floor, g), cM = evalLim(p.ceil, g);
           if (cM <= g || !segHitsPoly(p, ax, ay, bx, by, x0, y0, x1, y1)) continue;
           if (fM > g + 1) {

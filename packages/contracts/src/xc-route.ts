@@ -86,8 +86,12 @@ export interface SuggestedXcRoute {
 const UNFLYABLE_REASONS = ['hazard', 'unavailable', 'no-lift', 'outside-domain', 'no-daylight'] as const;
 export type UnflyableReason = (typeof UNFLYABLE_REASONS)[number];
 
+export const controlledAirspaceSchema = opt(z.literal('include'));
+
 export interface RouteEstimateResponse {
   readonly version: 1;
+  /** All returned tasks need a clearance check when the pilot includes controlled airspace. */
+  readonly controlled?: 'include';
   readonly model: string;
   readonly buildId: string;
   readonly origin: {
@@ -114,6 +118,7 @@ export interface RouteEstimateResponse {
 
 export const routeEstimateResponseSchema: z.ZodMiniType<RouteEstimateResponse> = obj({
   version: z.literal(1),
+  controlled: controlledAirspaceSchema,
   model: idStr,
   buildId: idStr,
   origin: obj({ ...latLon, name: opt(str), groundM: nul(num) }),

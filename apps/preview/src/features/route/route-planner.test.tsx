@@ -6,7 +6,7 @@ import { CLIMB_BANDS, climbBandForNet, thermalVelocityForNetClimb } from '@av/co
 import { starReasonCode } from '@av/soaring';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
-import { ROUTE_KEY } from '@av/versions';
+import { ROUTE_CONTROLLED_KEY, ROUTE_KEY } from '@av/versions';
 import { northbound, departureBuild, delayedStorm } from '~tests/route-flight-fixture';
 import { mockMap } from '~tests/route-map-fixture';
 import { fixtureBuild } from '~tests/forecast-fixture';
@@ -418,7 +418,7 @@ it('discards cancelled or two-finger strokes while keeping the route and Undo', 
 
 it('fits a copied or scanned briefing while keeping the original camera for navigation', async () => {
   const route = encodeRoute([{ lat: 45, lon: 8 }, { lat: 45.5, lon: 8.5 }]);
-  const url = new URL('https://www.windmark.app/?lat=45&lon=8&z=11&model=gfs&units=metric&routeSpeed=55');
+  const url = new URL('https://www.windmark.app/?lat=45&lon=8&z=11&model=gfs&units=metric&routeSpeed=55&routeControlled=1');
   url.searchParams.set('route', route);
   const link = url.href, writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal('location', url);
@@ -431,6 +431,7 @@ it('fits a copied or scanned briefing while keeping the original camera for navi
   });
   try {
     session.restore(route, false, startup.query);
+    expect(session.briefing().routeControlled).toBe(true);
     const menu = host.querySelector('summary[aria-label="Download or share"]')!.parentElement as HTMLDetailsElement;
     menu.open = true;
     menu.dispatchEvent(new win.Event('toggle') as unknown as Event);
@@ -1636,7 +1637,9 @@ describe('XC route suggestions', () => {
       const url = new URL(spec.url);
       const original = url.pathname.includes(build.manifest.buildId) && url.searchParams.get('lon') === '8.00000' && url.searchParams.get('ground') === '0';
       const response = !original ? Promise.resolve(new Response(null, { status: 404 }))
-        : spec.priority === 'foreground' ? pending : Promise.resolve(Response.json(openEstimate(build.manifest.buildId)));
+        : spec.priority === 'foreground' ? pending : Promise.resolve(Response.json(url.searchParams.get('controlled') === 'include'
+          ? { ...openEstimate(build.manifest.buildId, 120), controlled: 'include' }
+          : openEstimate(build.manifest.buildId)));
       return { response, settled: response.then(() => {}), promote() {}, cancel() {} };
     });
     const ctx = routeContext(store, map, request);
@@ -1671,6 +1674,89 @@ describe('XC route suggestions', () => {
     const finish = () => respond(Response.json(openEstimate(build.manifest.buildId, 222)));
     return { build, store, session, planner, selectFrame, hint, request, button, settled, suggest, respond, finish };
   }
+
+  const include = () => [...host.querySelectorAll('button')].find(b => b.textContent === 'Include controlled airspace')!;
+
+  it('requires a pick for controlled airspace and keeps the warning with an unscheduled route through undo and reopen', async () => {
+    vi.stubGlobal('localStorage', win.localStorage);
+    const { session, planner, button, settled, build, respond } = suggestionSession();
+    const task = () => button('.route-suggest-pill[data-mode=open]');
+    try {
+      await settled(111);
+      const initial = session.encoded();
+      expect(include().getAttribute('aria-pressed')).toBe('false');
+      include().click();
+      await settled(120);
+      expect(task().textContent).toContain('Check clearance');
+      button('.route-suggest-btn').click();
+      const estimate = openEstimate(build.manifest.buildId, 133);
+      respond(Response.json({ ...estimate, controlled: 'include', routes: [{ ...estimate.routes[0], windAdvisory: true, dangerAirspace: true }] }));
+      await settled(133);
+      expect(session.encoded()).toBe(initial);
+      expect(task().getAttribute('aria-label')).toContain('Check clearance, Danger, Windy');
+      task().click();
+      const picked = session.encoded();
+      expect(session.briefing().routeLegSpeeds).toBeUndefined();
+      expect(session.briefing().routeControlled).toBe(true);
+      expect(win.localStorage.getItem(ROUTE_CONTROLLED_KEY)).toBe(picked);
+
+      include().click();
+      await settled(111);
+      expect(task().getAttribute('aria-pressed')).toBe('false');
+      expect(task().textContent).not.toContain('Check clearance');
+      button('[aria-label="Faster"]').click();
+      button('.route-summary').click();
+      await waitFor(() => expect(host.querySelector('[data-sheet=peek] > [role=status]')?.textContent).toBe('Check clearance'));
+      planner.edit([...planner.points()]);
+      expect(session.briefing().routeControlled).toBe(true);
+      planner.edit([...planner.points()].reverse());
+      expect(session.briefing().routeControlled).toBeUndefined();
+      expect(win.localStorage.getItem(ROUTE_CONTROLLED_KEY)).toBeNull();
+      button('[aria-label="Undo"]').click();
+      expect(session.briefing().routeControlled).toBe(true);
+
+      session.restore(null, false);
+      session.toggle();
+      expect(session.encoded()).toEqual(picked);
+      expect(session.briefing().routeControlled).toBe(true);
+      expect(include().getAttribute('aria-pressed')).toBe('false');
+      session.restore(initial, false);
+      expect(session.briefing().routeControlled).toBeUndefined();
+      const menu = host.querySelector<HTMLDetailsElement>('#route-more')!;
+      menu.open = true;
+      menu.dispatchEvent(new win.Event('toggle') as unknown as Event);
+      await waitFor(() => expect(button('.route-recent button')).not.toBeNull());
+      button('.route-recent button').click();
+      expect(session.encoded()).toBe(picked);
+      expect(session.briefing().routeControlled).toBe(true);
+    } finally { session.restore(null, false); vi.unstubAllGlobals(); }
+  });
+
+  it('cancels a controlled search on opt-out and never enables it from a route link', async () => {
+    const { session, button, settled, build, request, respond } = suggestionSession();
+    try {
+      await settled(111);
+      include().click();
+      await settled(120);
+      button('.route-suggest-btn').click();
+      const spec = await waitFor(() => {
+        const call = request.mock.calls.find(([r]) => r.priority === 'foreground');
+        expect(call).toBeDefined();
+        return call![0];
+      });
+      expect(new URL(spec.url).searchParams.get('controlled')).toBe('include');
+      include().click();
+      respond(Response.json({ ...openEstimate(build.manifest.buildId, 140), controlled: 'include' }));
+      await settled(111);
+      expect(spec.init!.signal!.aborted).toBe(true);
+      const route = session.encoded();
+      session.restore(route, false, { routeControlled: true });
+      expect(session.briefing().routeControlled).toBe(true);
+      expect(include().getAttribute('aria-pressed')).toBe('false');
+      session.restore(route, false);
+      expect(session.briefing().routeControlled).toBeUndefined();
+    } finally { session.restore(null, false); }
+  });
 
   it.each([
     ['Air', {}], ['Ground', { routeLegSpeeds: [18] }], ['Ground', { routeLaunchDwellS: 1800 }]

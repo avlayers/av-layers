@@ -61,6 +61,27 @@ describe('@av/client/xc', () => {
     expect(res.polar).toBe('hang-glider');
   });
 
+  it('keys requests by controlled airspace and rejects mismatched echoes in either direction', async () => {
+    const origin = { lat: 45, lon: 8, groundM: 600 };
+    const request = (controlled?: 'include', echo?: 'include') => fetchRouteEstimate({
+      baseUrl: 'https://api.windmark.test', now: () => NOW,
+      fetchImpl: async url => {
+        expect(new URL(String(url)).searchParams.get('controlled')).toBe(controlled ?? null);
+        return Response.json({
+          version: 1, model: mockBuild.manifest.model, buildId: mockBuild.manifest.buildId, origin,
+          localSolarDate: '2026-12-27', trimSpeedKmh: 35, controlled: echo, routes: [],
+          summary: {
+            maxOpenKm: 0, maxFaiTriangleKm: 0, maxFlatTriangleKm: 0, maxOutAndReturnKm: 0,
+            recommendedMode: null, bestStartFrame: null, bestBearingDeg: null, unflyableReason: 'hazard'
+          }
+        });
+      }
+    }, mockBuild, { ...origin, controlled });
+    await expect(request('include', 'include')).resolves.toMatchObject({ controlled: 'include' });
+    await expect(request('include')).rejects.toThrow('route-estimate mismatch');
+    await expect(request(undefined, 'include')).rejects.toThrow('route-estimate mismatch');
+  });
+
   it('decodes verified XC overview tiles and rejects mismatched tile addresses', async () => {
     const tileBytes = deflateRawSync(encodeXcTile({
       model: mockBuild.manifest.model,

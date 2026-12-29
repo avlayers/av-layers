@@ -1079,10 +1079,30 @@ describe('@av/xc space-time solver & task optimizer', () => {
     ];
 
     const ctr = zones[0]!, gliding = zones[1]!;
-    const index = (stack: BoxZone[], omitExtent = false) => createXcAirspaceIndex(
-      new Map([[123 * 128 + 81, decodeAirspaceMvtTile(encodeMvtTile(123, 81, stack, omitExtent))]])
-    );
+    const decoded = (stack: BoxZone[], omitExtent = false) =>
+      new Map([[123 * 128 + 81, decodeAirspaceMvtTile(encodeMvtTile(123, 81, stack, omitExtent))]]);
+    const index = (stack: BoxZone[], omitExtent = false) => createXcAirspaceIndex(decoded(stack, omitExtent));
     const peak = (stack: BoxZone[], omitExtent = false) => index(stack, omitExtent).maxAltitudeM(-44.9289, 168.735, 1130);
+
+    it('includes controlled zones only on request, preserving danger and overlapping no-go limits', () => {
+      const point = [-44.9289, 168.735, 1130] as const;
+      const segment = [-44.9289, 168.735, -45.0211, 168.7392, 1130] as const;
+      const stack = [ctr, gliding, { ...ctr, f: '1500 m MSL' }, { ...ctr, k: 'danger' }];
+      const limits = (extra: BoxZone[], cap = 1470) => {
+        const tiles = decoded([...stack, ...extra]);
+        const included = createXcAirspaceIndex(tiles, 'include');
+        expect(included.hasFreeCarveout!(...point)).toBe(false);
+        expect(included.touchesDanger!(...point, 1200)).toBe(true);
+        expect(included.segmentTouchesDanger!(...segment, 1200)).toBe(true);
+        const strict = createXcAirspaceIndex(tiles);
+        expect(strict.maxAltitudeM(...point)).toBe(cap);
+        expect(strict.segmentMaxAltitudeM!(...segment)).toBe(-Infinity);
+        return [included.maxAltitudeM(...point), included.segmentMaxAltitudeM!(...segment)];
+      };
+      expect(limits([])).toEqual([Infinity, Infinity]);
+      expect(limits([{ ...ctr, k: 'nogo', f: '2000 m MSL' }])).toEqual([1970, 1970]);
+      expect(limits([{ ...ctr, k: 'nogo' }], -Infinity)).toEqual([-Infinity, -Infinity]);
+    });
 
     it('excludes MATZ by short or full name and matches a free sector to each controlled ceiling', () => {
       for (const name of [{ n: 'CONINGSBY', short: 'MATZ CONINGSBY' }, { n: 'CONINGSBY MATZ', short: 'CONINGSBY' }]) {

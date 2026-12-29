@@ -65,6 +65,7 @@ export interface RouteBriefing {
   readonly validTime?: string | null;
   /** Pinned build id from a restored link (`run=`), scoping URL-restored leg schedules. */
   readonly run?: string | null;
+  readonly routeControlled?: boolean;
   readonly routeAt?: string | null;
   readonly routeSpeed?: number | null;
   readonly routeSpeedMode?: SpeedMode | null;
@@ -143,6 +144,7 @@ export interface RoutePlannerModule {
 
 /** A route closed lately: its turnpoints, the launch it starts on, and when it closed. */
 export interface RecentRoute {
+  readonly routeControlled?: boolean;
   readonly points: readonly Turnpoint[];
   readonly name: string | null;
   readonly savedMs: number | null;

@@ -14,7 +14,7 @@ import { iso, mapLink, plan, type Selection } from './plan.ts';
 import { readReach } from './reach.ts';
 import { readCorridor } from './route.ts';
 import type { Options, Place } from './runs.ts';
-import { taskLink, type Pace } from './task-link.ts';
+import { clearanceWarning, taskLink, type Pace } from './task-link.ts';
 import type { LaunchClient } from './upstream.ts';
 
 interface Launch extends Place, Selection { wing?: XcPolarId }
@@ -38,7 +38,7 @@ export async function reach(api: LaunchClient, args: Launch & Pace & { shape?: X
   return { ...head, kind: 'reach', wing, shape, window, map, line, app_url: url.href, not_assessed: unchecked };
 }
 
-export async function suggest(api: LaunchClient, args: Launch & { mode?: XcQueryMode; solver_speed_kmh?: number; launch_altitude_msl_m?: number }, options: Options) {
+export async function suggest(api: LaunchClient, args: Launch & { mode?: XcQueryMode; include_controlled?: boolean; solver_speed_kmh?: number; launch_altitude_msl_m?: number }, options: Options) {
   const { lat, lon, mode = 'auto', solver_speed_kmh: speed, launch_altitude_msl_m: given } = args;
   const origin = { lat, lon }, polar = speed ? undefined : args.wing ?? DEFAULT_XC_POLAR;
   const selected = await plan(api, origin, args, options);
@@ -64,7 +64,7 @@ export async function suggest(api: LaunchClient, args: Launch & { mode?: XcQuery
   let estimate;
   try {
     estimate = await fetchRouteEstimate({ ...api.xcOptions, retry: false }, build,
-      { lat, lon, mode, polar, speed, ground, time, signal: options.signal });
+      { lat, lon, mode, polar, speed, ground, time, controlled: args.include_controlled ? 'include' : undefined, signal: options.signal });
   } catch (error) {
     if (error instanceof ApiError && ['outside-domain', 'product-unavailable', 'airspace-unavailable'].includes(error.code)) {
       return { ...context, kind: 'unavailable', reason: error.code };
@@ -74,6 +74,7 @@ export async function suggest(api: LaunchClient, args: Launch & { mode?: XcQuery
   const mismatch = () => new InvalidApiResponseError('Route estimate differs from request');
   const same = (p: Place) => Math.abs(p.lat - lat) < 0.00006 && Math.abs(normalizeLon(p.lon - lon)) < 0.00006;
   const { routes, summary } = estimate;
+  const routeControlled = estimate.controlled === 'include';
   if (!same(estimate.origin) || estimate.localSolarDate !== solar_date || (polar && polar !== estimate.polar)
     || estimate.trimSpeedKmh !== (polar ? XC_POLAR_SPEEDS_KMH[polar] : Math.round(solverTrimKmh(speed!) * 10) / 10)
     || (ground !== undefined && estimate.origin.groundM !== Math.round(ground))
@@ -87,13 +88,14 @@ export async function suggest(api: LaunchClient, args: Launch & { mode?: XcQuery
       || !(Date.parse(r.arrivalTime) > startMs) || (mode !== 'auto' && r.mode !== mode)
       || !same(r.turnpoints[0]!) || r.closed !== (r.mode !== 'open') || (r.closed && !same(r.turnpoints.at(-1)!))
       || !okShares || r.legSpeedsKmh?.length !== points.length - 1) throw mismatch();
-    const pace = { speed_kmh: taskSpeed, speed_basis: 'ground' as const, units: args.units };
+    const pace = { routeControlled, speed_kmh: taskSpeed, speed_basis: 'ground' as const, units: args.units };
     return {
       rank: i+1, mode: r.mode, distance_km: r.distanceKm, points: r.xcPoints, multiplier: r.xcMultiplier,
       turnpoints: points, leg_shares: r.legShares, leg_speeds_kmh: r.legSpeedsKmh, launch_dwell_s: dwellS,
       start_utc: r.startTime, start_local: localTime(startMs, timeZone), arrival_utc: r.arrivalTime, duration_min: r.durationMinutes,
       average_ground_kmh: r.averageSpeedKmh, mean_climb_mps: r.meanClimbMps, optimizer_margin_m: r.cruxClearanceM,
       robust_late_30m: r.robustLate30m, domain_clipped: r.domainClipped,
+      ...routeControlled ? clearanceWarning : {},
       ...r.windAdvisory ? { wind_advisory: true } : {},
       ...r.dangerAirspace ? { danger_airspace: true } : {},
       app_url: taskLink(options, build, frame.validTime, points, pace, startMs, r.legSpeedsKmh, dwellS, estimate.polar)

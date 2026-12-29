@@ -59,6 +59,7 @@ function routeParts(state: State, clock: Clock, run?: Pick<Run, 'model' | 'cycle
   const { speed, overGround } = unscheduledSpeed(route);
   return {
     routeAt: timeText(startMs),
+    routeControlled: flag(!!route.controlled),
     routeSpeed: kmhText(speed),
     routeMode: overGround ? 'ground' : undefined,
     routeSchedule: schedule ? encodeSchedule({ ...schedule, speed: route.speed, startMs }) : undefined,

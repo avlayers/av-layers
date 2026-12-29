@@ -173,6 +173,7 @@ export function previewUrl(pathname: string, state: Partial<XcSettings> & {
   glide?: GlideUrlState | null;
   /** The open route, encoded. */
   route?: string | null;
+  routeControlled?: boolean;
   routeAt?: string | null;
   routeSpeed?: number | null;
   routeSpeedMode?: SpeedMode | null;

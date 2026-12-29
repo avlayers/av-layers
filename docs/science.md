@@ -452,13 +452,15 @@ in each cell.
 - **Map hatching** (`XC_FRAME_HAZARD`) marks hard hazards only: daylight storm
   bolts anywhere, and rain >= 4 mm/h, 10 m gust >= 60 km/h, or aloft layer wind
   > 75 km/h within 50 km of a cell with at least 10 km of reach.
-- **Airspace**: no-go areas and control zones from the surface block a cell. A
+- **Airspace**. By default, surface no-go areas and control zones block a cell. A
   published free-flight sector opens a control zone to 30 m below the sector's
   ceiling. Elevated shelves cap climbs 30 m below their floor. Where a shelf
   alone prevents thermalling, [task legs](../packages/xc/src/leg-evaluator.ts)
   can glide at trim with 250 m of crest clearance until they regain working
   height in lift before the turn or enter final glide. Conditional danger
-  zones rank lower and carry a `Danger` cue.
+  zones rank lower and carry a `Danger` cue. Task suggestions can
+  [include controlled airspace](decisions/0015-xc-airspace-danger-soft-avoidance.md).
+  Every such proposal carries a clearance check. No-go limits still apply.
 - **Tasks** ([xc-route.ts](../packages/contracts/src/xc-route.ts)): up to
   495 km, including 2-turnpoint vertex triangles and non-self-intersecting
   3-turnpoint ridge-baseline closed triangles (`d(0,a) + d(c,0) <= 1.05 *

@@ -152,8 +152,7 @@ function mapReaders(
   return {
     field: (id, ms, view, choice, step) => readers()?.maps.field(id, ms, view, choice, step) ?? LOADING,
     xc: (options, ms, view, choice) => fromXc(readXc(), r => r.xc(options, ms, view, choice)),
-    xcRoutes: (origin, ms, polar, choice, startMode) =>
-      isOnline() ? fromXc(readXc(), r => r.xcRoutes(origin, ms, polar, choice, startMode)) : blank('offline'),
+    xcRoutes: (...args) => (isOnline() ? fromXc(readXc(), r => r.xcRoutes(...args)) : blank('offline')),
     wind: (height, ms, view, choice, step) => readers()?.maps.wind(height, ms, view, choice, step) ?? LOADING,
     winds: (ms, view, choice) => readers()?.maps.winds(ms, view, choice) ?? LOADING,
     lines: (id, ms, view, choice) => readers()?.maps.lines(id, ms, view, choice) ?? LOADING,
