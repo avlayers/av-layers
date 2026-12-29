@@ -454,8 +454,11 @@ in each cell.
   > 75 km/h within 50 km of a cell with at least 10 km of reach.
 - **Airspace**: no-go areas and control zones from the surface block a cell. A
   published free-flight sector opens a control zone to 30 m below the sector's
-  ceiling. Shelves above cap the ceiling; conditional danger zones rank lower
-  and carry a `Danger` cue.
+  ceiling. Elevated shelves cap climbs 30 m below their floor. Where a shelf
+  alone prevents thermalling, [task legs](../packages/xc/src/leg-evaluator.ts)
+  can glide at trim with 250 m of crest clearance until they regain working
+  height in lift before the turn or enter final glide. Conditional danger
+  zones rank lower and carry a `Danger` cue.
 - **Tasks** ([xc-route.ts](../packages/contracts/src/xc-route.ts)): up to
   495 km, including 2-turnpoint vertex triangles and non-self-intersecting
   3-turnpoint ridge-baseline closed triangles (`d(0,a) + d(c,0) <= 1.05 *

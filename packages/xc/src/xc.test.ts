@@ -2692,6 +2692,45 @@ describe('@av/xc space-time solver & task optimizer', () => {
     );
     expect(lowShelfEv.evalChain([0, 1], 0, 'open')).toBeNull();
 
+    // A 1,750 m shelf over a 1,400 m crest leaves 320 m after the buffer. One 500 m glide costs 52 m.
+    const shelf = (from = 6600, to = 6900, cap = 1720): NonNullable<XcLattice['airspace']> => {
+      const west = uTp.lon + (vTp.lon - uTp.lon) * from / legDistM;
+      const east = uTp.lon + (vTp.lon - uTp.lon) * to / legDistM;
+      return {
+        maxAltitudeM: (_, lon) => lon >= west && lon <= east ? cap : Infinity,
+        segmentMaxAltitudeM: (_, a, _lat, b) => Math.min(a, b) <= east && Math.max(a, b) >= west ? cap : Infinity
+      };
+    };
+    const across = (change: Partial<XcLattice> = {}) => createChainEvaluator(
+      { ...shelfLat, airspace: shelf(), ...change }, sport, shelfGraph, uCell, 1200, [0, 1, 2, 3]
+    ).evalChain([0, 1], 0, 'open');
+    expect(across()).toMatchObject({ cruxClearanceM: 268, distanceKm: 28 });
+    expect(across({ airspace: shelf(6600, 7900) })).toBeNull();
+    expect(across({ airspace: shelf(6600, 6900, 1700) })).toBeNull();
+    expect(across({ windU: shelfLat.windU.slice().fill(-5) })).toBeNull();
+    const overShelf = uCell + 1;
+    for (const [field, value] of [['climbMps', 0], ['ceilingM', 1749], ['hazard', 1], ['unavailable', 1], ['daylight', 0]] as const) {
+      const changed = shelfLat[field].slice();
+      for (let f = 0; f < F; f++) changed[f * cells + overShelf] = value;
+      expect(across({ [field]: changed }), field).toBeNull();
+    }
+    const water = shelfLat.land.slice();
+    water[overShelf] = 0;
+    expect(across({ land: water })).toBeNull();
+    // A lower valley after the shelf restores terrain clearance but still needs lift before the next glide.
+    const valley = shelfLat.crestM.slice(), noLift = shelfLat.climbMps.slice();
+    valley[midCell] = 1000;
+    for (let f = 0; f < F; f++) noLift[f * cells + midCell] = 0;
+    const edge = { airspace: shelf(10_100, 10_400), groundM: valley, crestM: valley };
+    expect(across(edge)).not.toBeNull();
+    expect(across({ ...edge, climbMps: noLift })).toBeNull();
+    const turn = createChainEvaluator({ ...shelfLat, airspace: shelf(27_600, 27_900) }, sport, shelfGraph, uCell, 1200, [0, 1, 2, 3]);
+    expect(turn.evalChain([0, 1], 0, 'open')).not.toBeNull();
+    expect(turn.evalChain([0, 1, 0], 0, 'oar')).toBeNull();
+    expect(turn.isLeg1Blocked(0, 1)).toBe(true);
+    const corridor = { ...shelfLat, airspace: shelf(), covered: new Uint8Array(cells).fill(1, uCell, uCell + 9) };
+    expect(suggestXcRoutes(corridor, uTp, { mode: 'open', polar: 'pg-sport' }).summary.maxOpenKm).toBe(56);
+
     // 5. Normal 1600 m TMA over 2200 m origin `crestM` must NOT enable `flankGlidingLaunch`; `origin.groundM` clamped to `[groundM - 500, crestM + 500]`
     const normalTmaIdx = makeIdx([
       { k: 'ctl', c: 'C', n: 'NORMAL TMA', f: '1600 m MSL', t: '3000 m MSL', x0: 0, y0: 0, x1: 8192, y1: 8192 }
