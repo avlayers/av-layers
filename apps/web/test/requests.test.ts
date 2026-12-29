@@ -1,6 +1,7 @@
 /** What is requested, and when: first what the pilot looks at, then the rest. */
 import { describe, expect, it, vi } from 'vitest';
-import { blank, LOADING, mapReading, ready, type Feed } from '@av/feed';
+import { blank, LOADING, mapReading, ready, valueOf, type Feed } from '@av/feed';
+import { WHOLE_WORLD } from '@av/map';
 import { bareSpot, type Box } from '@av/pilot';
 import { assessHour } from '../src/core/assessment.ts';
 import { clockNow, msOf } from '../src/core/clock.ts';
@@ -10,9 +11,10 @@ import { launchHour } from '../src/core/launchhours.ts';
 import { readLink } from '../src/core/link/index.ts';
 import { S } from '../src/core/state.ts';
 import { firstHour, lastHour } from '../src/core/time.ts';
+import { viewBox } from '../src/core/view.ts';
 import { glideStart } from '../src/glide/start.ts';
 import { lookAhead, nextHour } from '../src/map/ahead.ts';
-import { launchesInView } from '../src/map/launches.ts';
+import { isTooWide, launchesInView } from '../src/map/launches.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { hidesMap, isMapHidden } from '../src/parts/pane/index.ts';
 import { follow as followLink } from '../src/places/follow.ts';
@@ -47,6 +49,19 @@ describe('the first look', () => {
     const isLate = await lookWith(UNKNOWN);
     await pass(5100, 500);
     expect(isLate()).toBe(true);
+  });
+  it('finishes at a wide zoom even when the catalogue has launches in the view', async () => {
+    resize(PHONE);
+    await open();
+    /* Before the basemap loads, the sample sheet's zoom limits do not apply. */
+    vi.spyOn(mapStage()!, 'range', 'get').mockReturnValue(WHOLE_WORLD);
+    await go('?lat=47.1&lon=11.3&z=6');
+    expect(isTooWide()).toBe(true);
+    expect(valueOf(feed.launches(viewBox()))?.length).toBeGreaterThan(0);
+    expect(launchesInView()).toHaveLength(0);
+    const isDone = look(false);
+    await settle();
+    expect(isDone()).toBe(true);
   });
   it('waits for the layer', async () => {
     await open('layer:climb');
