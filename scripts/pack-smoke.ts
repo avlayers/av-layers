@@ -612,7 +612,7 @@ async function checkArea() {
   await page.locator('#settings-open').click();
   check('Settings opens offline', await page.locator('#settings-sheet').waitFor({ timeout: 10_000 }).then(() => true, () => false));
   await page.keyboard.press('Escape');
-  await page.locator('#settings-sheet').waitFor({ state: 'detached', timeout: 5_000 }).catch(() => {});
+  await page.locator('#settings-sheet').waitFor({ state: 'detached', timeout: 5_000 });
   // Offline Cloud cover and Visibility render real stored chunks with valid hover readouts.
   const cloudOffline = await checkOfflineField(page, 'cloud-cover-total', 'Cloud cover', /\d+\s*%/);
   check('Cloud cover renders non-empty offline', cloudOffline.ok, cloudOffline.detail);
