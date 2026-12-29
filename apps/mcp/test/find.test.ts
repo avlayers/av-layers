@@ -11,6 +11,7 @@ import { STAR_CHECK_LOW_CLOUD, STAR_FLAG_WET } from '@av/soaring';
 import { fixtureLatest, fixtureManifestV5 } from '~tests/forecast-fixture';
 import { fixturePointFetch, fixtureProfileBuild, retainedProfileBuild } from '~tests/client-point-fixture';
 import { reasonCode } from '~tests/hour-fixture';
+import { compareForecast } from '../src/compare.ts';
 import { findLaunches } from '../src/find.ts';
 import { catalogAnswer, pointForecast } from '../src/forecast.ts';
 import { INSTRUCTIONS } from '../src/instructions.ts';
@@ -280,8 +281,13 @@ it.each([1, 3])('opens and ranks a live run with one tile read and decode for %i
 it.each(['expired', 'withdrawn'])('rejects a run %s between its probe and ranking', async state => {
   const expiry = now + 1000, run = copy({ expiresAt: new Date(expiry).toISOString() });
   const { client, calls } = api(good, { runs: [run] }), probed = () => calls.some(path => path.includes('/launches/'));
-  const clock = () => state === 'expired' && probed() ? expiry : now;
-  vi.spyOn(client, 'isWithdrawn').mockImplementation((model, id) => state === 'withdrawn' && probed() && model === run.manifest.model && id === run.manifest.buildId);
+  const clock = () => {
+    if (!probed()) return now;
+    if (state === 'expired') return expiry;
+    // The ranker's deadline check runs after the run selector's own withdrawal check.
+    client.rollbacks.observe({ model: 'gfs', latestBuildId: 'replacement', rolledBackFrom: [run.manifest.buildId], activation: [1, 4] }, now);
+    return now;
+  };
   await expect(findLaunches(client, { ...near, radius_km: 20, days: 1 }, { ...options, now: clock })).rejects.toMatchObject({ status: 404, code: 'not-retained' });
   expect(calls.filter(path => path.includes('/launches/'))).toHaveLength(1);
 });
@@ -332,11 +338,11 @@ it('excludes displaced older runs from launch fallbacks without opening them, fi
   expect(during.day.groups[0]!.run).toBe(older2.manifest.buildId);
   expect(during.calls.some(path => path.includes(`${older1.manifest.buildId}/launches/`))).toBe(false);
 
-  // Clean control: no rollback picks older1 with the same request count and no extra discovery calls.
+  // Clean control: read the older manifest and its tile once each.
   const clean = await find(good, {}, { runs: [build, older1], without: [build] });
   expect(clean.day.groups[0]!.run).toBe(older1.manifest.buildId);
   expect(clean.calls.filter(path => path.endsWith('/latest'))).toHaveLength(1);
-  expect(clean.calls.filter(path => path.includes(older1.manifest.buildId))).toHaveLength(3);
+  expect(clean.calls.filter(path => path.includes(older1.manifest.buildId))).toHaveLength(2);
 });
 
 it('ranks launches past a regional model\'s edge on their own, from the global model', async () => {
@@ -850,6 +856,30 @@ it('counts the windows it leaves out, and opens none past the hourly map or afte
   const { day: found } = await find(broken);
   expect(found.groups[0]!.launches[0]).toMatchObject({ more_windows: 2 });
   expect((await pointAt(good, {}, Date.parse(`${near.date}T18:00:00Z`))).day).toMatchObject({ windows: [], kept_out: 'no-daylight-left' });
+});
+
+it('keeps a tile restriction with pilot directions and excludes the site from ranking', async () => {
+  const { lat, lon } = await languard();
+  vi.stubGlobal('fetch', siteFiles(section => { section.shut = (section.name as string[]).map((_, i) => i); }));
+  const here = { ...options, appOrigin: release() };
+  const { client } = api(good);
+  const point = await pointForecast(client, { lat, lon, model: 'gfs', days: 1, limits: { wind_from_deg: 180, wind_to_deg: 270 } }, here);
+  expect(point).toMatchObject({ launch: { restriction: 'unspecified', no_direction: true }, launch_wind_direction: 'your_directions' });
+  expect(await compareForecast(client, { lat, lon, days: 1 }, here)).toMatchObject({
+    launch: { name: 'Alp Languard-2550', restriction: 'unspecified' }, attribution: expect.stringContaining('ParaglidingEarth')
+  });
+  expect(await findLaunches(client, { ...near, days: 1 }, here)).toMatchObject({ reason: 'no_launch_with_known_direction' });
+});
+
+it('matches a restriction to its own name at coincident coordinates and preserves legacy gaps', async () => {
+  const names = ['Field', 'Tow', 'Slope', 'Bare'];
+  const sites = names.map(name => ({ name, lat: 0, lon: 0 }));
+  vi.stubGlobal('fetch', async () => Response.json({
+    pge: { name: names.slice(0, 3), lat: [0, 0, 0], lon: [0, 0, 0], wind: [0, 2, 0], shut: [0] },
+    osm: { name: ['Field', 'Bare'], lat: [0, 0], lon: [0, 0], wind: [8, 0] }
+  }));
+  const winds = await launchWinds(release(), sites, signal);
+  expect(sites.map(winds.get)).toEqual([{ restriction: 'unspecified' }, { wind: 2 }, undefined, { restriction: 'unknown' }]);
 });
 
 it('says when a launch has no direction, could not be read, or is only guessed', async () => {

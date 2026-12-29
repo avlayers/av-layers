@@ -61,6 +61,12 @@ export function eachRow(section: SiteSection, row: (i: number, lat: number, lon:
   for (let i = 0; i < section.name.length; i++) { y += section.lat[i]!; x += section.lon[i]!; row(i, y / 1e5, x / 1e5); }
 }
 
+/** Closed launches have no wind directions. Files without the `shut` flag do not tell which launches without directions are closed. */
+export function isShut({ shut, wind }: SiteSection, i: number): boolean | null {
+  if (shut) return shut.includes(i);
+  return wind?.[i] ? false : null;
+}
+
 export function decodeIndex(body: SiteIndex): { sites: Site[]; places: Site[] } {
   const sites: Site[] = [], places: Site[] = [], regions = Array.isArray(body.regions) ? body.regions : [];
   const area = (section: SiteSection, i: number) => {
