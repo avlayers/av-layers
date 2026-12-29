@@ -71,6 +71,18 @@ export function buildCandidateGraph(
     return en;
   };
 
+  const cellDangerFactor = (cell: number, lat: number, lon: number, airMax: number): number => {
+    if (!airspace?.touchesDanger) return 1;
+    let peak = -Infinity;
+    for (let k = 0; k < daylightFrames.length; k++) {
+      const ceil = Math.min(ceilingM[daylightFrames[k]! * cells + cell]!, airMax);
+      if (ceil > peak) peak = ceil;
+    }
+    if (!Number.isFinite(peak) || peak <= crestM[cell]! + 150) return 1;
+    const gRef = Number.isFinite(groundM[cell]!) ? groundM[cell]! : crestM[cell]!;
+    return airspace.touchesDanger(lat, lon, gRef, Math.min(peak, crestM[cell]! + 200), peak) ? 0.85 : 1;
+  };
+
   for (let cell = 0; cell < cells; cell++) {
     if (!covered[cell] || !land[cell]) continue;
     const airMax = airspace ? airspace.maxAltitudeM(lats[cell]!, lons[cell]!, Number.isFinite(groundM[cell]!) ? groundM[cell]! : crestM[cell]!) : Infinity;
@@ -87,7 +99,7 @@ export function buildCandidateGraph(
     const rLo = ring === 0 ? 0.04 : RING_EDGES[ring - 1]!, rHi = RING_EDGES[ring]!;
     const bias = 1.2 - 0.35 * Math.min(1, Math.abs(frac - 0.5 * (rLo + rHi)) / Math.max(0.03, 0.5 * (rHi - rLo)));
     const slot = ring * SECTORS + (Math.floor(bearingDeg(originTp, pt) / (360 / SECTORS)) % SECTORS);
-    const score = en * bias;
+    const score = en * bias * cellDangerFactor(cell, pt.lat, pt.lon, airMax);
     if (score > (buckets[slot]?.score ?? 0)) {
       buckets[slot] = { tp, fx: cell % C, fy: (cell / C) | 0, clipped: false, distM, azDeg: bearingDeg(originTp, tp), score };
     }
@@ -144,12 +156,13 @@ export function buildCandidateGraph(
         const adjCol = Math.abs(dfx) > 0.15 ? colOf(endCol + Math.sign(dfx)) : endCol;
         const adjRow = Math.abs(dfy) > 0.15 ? Math.max(0, Math.min(R - 1, endRow + Math.sign(dfy))) : endRow;
         if (!safeAdj(endRow * C + adjCol, endCell) || !safeAdj(adjRow * C + endCol, endCell) || !safeAdj(adjRow * C + adjCol, endCell)) continue;
-        const en = airspace ? cellEnergy(endCell, airspace.maxAltitudeM(dest.lat, dest.lon, Number.isFinite(groundM[endCell]!) ? groundM[endCell]! : crestM[endCell]!)) : energyField[endCell]!;
+        const subAir = airspace ? airspace.maxAltitudeM(dest.lat, dest.lon, Number.isFinite(groundM[endCell]!) ? groundM[endCell]! : crestM[endCell]!) : Infinity;
+        const en = airspace ? cellEnergy(endCell, subAir) : energyField[endCell]!;
         if (en <= 0.15) continue;
         const tp: XcTurnpoint = { lat: round5(dest.lat), lon: round5(lonNear(dest.lon, 0)), groundM: Math.round(groundM[endCell]!) };
         const distM = distanceM(originTp, tp);
         if (distM < 4000 || distM > triMaxM) continue;
-        sub.push({ tp, fx: loc.fx, fy: loc.fy, clipped: false, distM, azDeg: bearingDeg(originTp, tp), score: en * ringBias });
+        sub.push({ tp, fx: loc.fx, fy: loc.fy, clipped: false, distM, azDeg: bearingDeg(originTp, tp), score: en * ringBias * cellDangerFactor(endCell, tp.lat, tp.lon, subAir) });
       }
     }
     sub.sort((a, b) => b.score - a.score);

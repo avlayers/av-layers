@@ -69,6 +69,8 @@ export interface SuggestedXcRoute {
   readonly meanClimbMps: number;
   readonly robustLate30m: boolean;
   readonly domainClipped: boolean;
+  /** Set when the trajectory crosses conditional `danger` airspace within its vertical bounds. */
+  readonly dangerAirspace?: boolean;
   readonly turnpoints: readonly XcTurnpoint[];
 }
 
@@ -142,6 +144,7 @@ export const routeEstimateResponseSchema: z.ZodMiniType<RouteEstimateResponse> =
     meanClimbMps: nonNeg,
     robustLate30m: z.boolean(),
     domainClipped: z.boolean(),
+    dangerAirspace: z.optional(z.boolean()),
     turnpoints: z.array(z.object({
       lat: finiteLat,
       lon: finiteLon,

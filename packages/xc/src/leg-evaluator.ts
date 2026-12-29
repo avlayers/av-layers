@@ -25,6 +25,7 @@ const round1 = (v: number) => Math.round(v * 10) / 10;
 interface ChainEvaluator {
   evalChain(chain: readonly number[], startFrameIdx: number, mode: XcRouteMode, departOffsetMs?: number): SuggestedXcRoute | null;
   windHazardShare(route: SuggestedXcRoute): number;
+  dangerShare(route: SuggestedXcRoute): number;
   frameAtMs(ms: number): number;
 }
 
@@ -34,6 +35,7 @@ interface LegOutcome {
   readonly clr: number;
   readonly clW: number;
   readonly whM: number;
+  readonly dangerM: number;
   readonly dist: number;
   readonly clip: boolean;
 }
@@ -82,6 +84,7 @@ export function createChainEvaluator(
     lattice, polar, originCell, originTp.lat, originTp.lon, originGroundM, 500
   );
   const routeWindShares = new WeakMap<SuggestedXcRoute, number>();
+  const routeDangerShares = new WeakMap<SuggestedXcRoute, number>();
 
   const lastDayIdx = daylightFrames.at(-1)!;
   const lastDaylightMs = frames[lastDayIdx]!.validMs;
@@ -133,11 +136,14 @@ export function createChainEvaluator(
    * Simulates initial thermal climb from `launchGnd` at `departMs` up to working top in `originCell`,
    * stepping across frame boundaries when climbs take longer than one forecast interval.
    */
-  const simulateLaunchClimb = (departMs: number): { readyMs: number; topAltM: number; minClearM: number; windHaz: boolean } | null => {
+  const simulateLaunchClimb = (departMs: number): { readyMs: number; topAltM: number; minClearM: number; windHaz: boolean; danger: boolean } | null => {
     if (!covered[originCell] || !land[originCell] || departMs > lastDaylightMs || oAirMax < lGnd + 200) return null;
     const reqSafeAlt = Math.max(lGnd + 250, effCrest + minClr);
     let windHaz = false;
-    const done = (readyMs: number, topAltM: number) => ({ readyMs, topAltM, minClearM: topAltM - effCrest, windHaz });
+    const done = (readyMs: number, topAltM: number) => ({
+      readyMs, topAltM, minClearM: topAltM - effCrest, windHaz,
+      danger: Boolean(airspace && !airspace.empty && airspace.touchesDanger?.(originTp.lat, originTp.lon, lGnd, lGnd, topAltM))
+    });
     let tMs = departMs, altM = lGnd;
 
     for (let guard = 0; guard < 16; guard++) {
@@ -178,7 +184,7 @@ export function createChainEvaluator(
     const endCell = endRow * C + endCol;
     if (!covered[endCell] || !land[endCell]) return null;
 
-    let tMs = departMs, altM = startAltM, minClear = 32_000, climbWeightedSum = 0, windHazDistM = 0, aborted = false;
+    let tMs = departMs, altM = startAltM, minClear = 32_000, climbWeightedSum = 0, windHazDistM = 0, dangerDistM = 0, aborted = false;
     let fLo = 0, fNear = frameAtMs(departMs);
     const stepF = () => {
       while (fLo + 1 < F && frames[fLo + 1]!.validMs <= tMs + 1) fLo++;
@@ -211,12 +217,18 @@ export function createChainEvaluator(
         if (!daylight[fc] || unavailable[fc] || hardHaz(fc) || (!isGoal && tMs > lastDaylightMs)) return stop();
 
         let airMax = Infinity;
+        const altBeforeAir = altM;
+        let segLat0 = 0, segLon0 = 0, segLat1 = 0, segLon1 = 0;
         if (airspace && !airspace.empty) {
-          const midF = (segEndPos - 0.5 * ds) / distM, endF = segEndPos / distM;
-          airMax = Math.min(
-            airspace.maxAltitudeM(latA + dLat * midF, lonA + dLon * midF, airGnd),
-            airspace.maxAltitudeM(latA + dLat * endF, lonA + dLon * endF, airGnd)
-          );
+          const startF = (segEndPos - ds) / distM, endF = segEndPos / distM;
+          segLat0 = latA + dLat * startF; segLon0 = lonA + dLon * startF;
+          segLat1 = latA + dLat * endF; segLon1 = lonA + dLon * endF;
+          airMax = airspace.segmentMaxAltitudeM
+            ? airspace.segmentMaxAltitudeM(segLat0, segLon0, segLat1, segLon1, airGnd)
+            : Math.min(
+              airspace.maxAltitudeM(latA + dLat * ((segEndPos - 0.5 * ds) / distM), lonA + dLon * ((segEndPos - 0.5 * ds) / distM), airGnd),
+              airspace.maxAltitudeM(segLat1, segLon1, airGnd)
+            );
           if (airMax < crest + (atFinalArrival ? 120 : 180)) return stop();
           if (altM > airMax) {
             const tDescMs = tMs + ((altM - airMax) / Math.max(1.5, polar.maxSpeedSinkMps)) * 1000;
@@ -228,6 +240,7 @@ export function createChainEvaluator(
             if (!daylight[fc] || unavailable[fc] || hardHaz(fc)) return stop();
           }
         }
+        const altEntry = altM;
         if (windOnlyHazard?.[fc]) windHazDistM += ds;
 
         const cl = climbMps[fc]!, ceil = Math.min(ceilingM[fc]!, airMax);
@@ -281,6 +294,16 @@ export function createChainEvaluator(
         const exitClear = altM - crest;
         if (exitClear < (atFinalArrival ? 100 : 180)) return stop();
         if (exitClear < minClear) minClear = exitClear;
+        if (airspace && !airspace.empty) {
+          const altLo = Math.min(altBeforeAir, altEntry, altM), altHi = Math.max(altBeforeAir, altEntry, altM);
+          const hitDanger = airspace.segmentTouchesDanger
+            ? airspace.segmentTouchesDanger(segLat0, segLon0, segLat1, segLon1, airGnd, altLo, altHi)
+            : Boolean(
+              airspace.touchesDanger?.(0.5 * (segLat0 + segLat1), 0.5 * (segLon0 + segLon1), airGnd, altLo, altHi)
+              || airspace.touchesDanger?.(segLat1, segLon1, airGnd, altLo, altHi)
+            );
+          if (hitDanger) dangerDistM += ds;
+        }
         tMs = tNextMs;
         stepF();
       }
@@ -299,11 +322,11 @@ export function createChainEvaluator(
     }
     return {
       arr: tMs, alt: altM, clr: minClear < 32_000 ? Math.round(minClear) : 400,
-      clW: climbWeightedSum, whM: windHazDistM, dist: distM, clip: clipped
+      clW: climbWeightedSum, whM: windHazDistM, dangerM: dangerDistM, dist: distM, clip: clipped
     };
   };
 
-  const launchCache = new Map<number, { readyMs: number; topAltM: number; minClearM: number; windHaz: boolean } | null>();
+  const launchCache = new Map<number, { readyMs: number; topAltM: number; minClearM: number; windHaz: boolean; danger: boolean } | null>();
   const leg1Cache = new Map<number, LegOutcome | null>();
 
   const evalChain = (chain: readonly number[], f0: number, mode: XcRouteMode, departOffsetMs = 0): SuggestedXcRoute | null => {
@@ -328,7 +351,7 @@ export function createChainEvaluator(
     if (remM < 5000 || remM > MAX_SUGGESTED_ROUTE_M || remM > Math.max(0, (maxArr - tMs) / 1000) * maxPossibleGsMps) return null;
 
     let altM = climbOut.topAltM, minClear = Math.round(climbOut.minClearM);
-    let clW = 0, whM = climbOut.windHaz ? 4000 : 0, clipped = false, totalM = 0;
+    let clW = 0, whM = climbOut.windHaz ? 4000 : 0, dangerM = 0, clipped = false, totalM = 0;
     const legDists = new Array<number>(numLegs), legSpeedsKmh = new Array<number>(numLegs);
 
     for (let i = 0; i < numLegs; i++) {
@@ -358,6 +381,7 @@ export function createChainEvaluator(
       if (out.clr < minClear) minClear = out.clr;
       clW += out.clW;
       whM += out.whM;
+      dangerM += out.dangerM;
       if (out.clip) clipped = true;
     }
 
@@ -369,6 +393,7 @@ export function createChainEvaluator(
 
     const xcMultiplier = closed && chain.length === 4 && minSh >= FAI_SCORE_MIN_LEG_SHARE ? XC_MULTIPLIERS.fai : XC_MULTIPLIERS[mode];
     const totalSec = Math.max(60, (tMs - departMs) / 1000);
+    const hasDanger = climbOut.danger || dangerM > 0;
     const built: SuggestedXcRoute = {
       mode, closed,
       distanceKm: Math.max(1, Math.round(totalM / 1000)),
@@ -386,11 +411,13 @@ export function createChainEvaluator(
       meanClimbMps: round1(clW / Math.max(1, totalM)),
       robustLate30m: true,
       domainClipped: clipped,
+      ...(hasDanger ? { dangerAirspace: true } : {}),
       turnpoints: chain.map(idx => vertices[idx]!.tp)
     };
     routeWindShares.set(built, Math.min(1, whM / Math.max(1, totalM + 4000)));
+    routeDangerShares.set(built, hasDanger ? Math.min(1, (dangerM + (climbOut.danger ? 4000 : 0)) / Math.max(1, totalM + 4000)) : 0);
     return built;
   };
 
-  return { evalChain, windHazardShare: r => routeWindShares.get(r) ?? 0, frameAtMs };
+  return { evalChain, windHazardShare: r => routeWindShares.get(r) ?? 0, dangerShare: r => routeDangerShares.get(r) ?? 0, frameAtMs };
 }
