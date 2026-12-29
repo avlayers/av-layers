@@ -1,5 +1,6 @@
 import { deflateRawSync } from 'node:zlib';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { deferred } from '~tests/client-fetch';
 import { decodeValidatedXcTile } from '@av/client/xc';
 import { xcTileBytes } from '@av/client/xc-sample';
 import { encodeXcTile, xcTileBounds } from '@av/contracts/xc-file';
@@ -72,3 +73,69 @@ it.each(['truncated', 'cancelled'])('releases a reservation after a %s compresse
   });
   expect(fetch).toHaveBeenCalledOnce();
 });
+
+it.each(['pending', 'retained', 'offline', 'same draw', 'peek', 'prefetch', 'overview'])(
+  'keeps visible detail after a pan under pressure (%s)',
+  async mode => {
+    const started = deferred();
+    const finish = deferred();
+    const fetch = vi.fn(async (_options: unknown, _build: unknown, request: Request) => {
+      const { z, x, y } = request;
+      if (x === 17) await started.promise;
+      const tile = z ? makeXcTestTile(build, { z, x, y, bounds: xcTileBounds(z, x, y) }) : overview;
+      const decoded = await decodeValidatedXcTile(deflateRawSync(encodeXcTile(tile)), build.manifest, request);
+      if (x === 16) {
+        started.resolve();
+        await finish.promise;
+      }
+      return decoded;
+    });
+    const h = createXcTestHarness(fetch, { builds: [build], budgetBytes: 2 * charge });
+    const west = boxAround(47, 5, 1);
+    const east = boxAround(47, 16, 1);
+    let view = zoomed;
+    let approximate: boolean | undefined;
+    const read = (box: typeof view) => valueOf(h.tiles(DEFAULT_XC_OPTS, t, box, { model: null }))?.approximate;
+    const draw = () => {
+      h.requests.beginDraw();
+      approximate = read(view);
+      if (mode === 'same draw' && view === east) read(west);
+      h.requests.endDraw();
+    };
+    h.requests.subscribe(draw);
+    draw();
+    await vi.waitFor(() => expect(h.requests.held('xc-detail').some(([, tile]) => tile === null)).toBe(true));
+    if (mode !== 'pending') {
+      finish.resolve();
+      await vi.waitFor(() => expect(h.requests.held('xc-detail')).toHaveLength(2));
+    }
+    // A return to a known area starts no fresh coverage check that might trigger another draw.
+    read(east);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(approximate).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    if (mode === 'offline') h.setOnline(false);
+    if (mode === 'peek' || mode === 'prefetch') {
+      h.requests.beginDraw();
+      if (mode === 'peek') h.requests.peek(() => read(east));
+      else await h.requests.prefetch(repeat => repeat());
+      h.requests.endDraw();
+    } else {
+      view = mode === 'overview' ? boxAround(47, 10, 80) : east;
+      draw();
+    }
+    finish.resolve();
+    if (mode === 'pending' || mode === 'retained') {
+      // Let only a feed notification redraw the map, as on a stationary screen.
+      await vi.waitFor(() => expect(approximate).toBe(false));
+      expect(fetch).toHaveBeenCalledTimes(4);
+    } else {
+      await vi.advanceTimersByTimeAsync(200);
+      expect(h.requests.peek(() => read(west))).toBe(false);
+      expect(fetch).toHaveBeenCalledTimes(3);
+    }
+    expect(h.budget.used).toBe(h.budget.limit);
+    h.requests.dispose();
+    expect(h.budget.used).toBe(0);
+  }
+);

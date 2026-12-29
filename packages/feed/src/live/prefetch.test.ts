@@ -110,7 +110,10 @@ describe('prefetching a newer run', () => {
     await settle();
     const switching = requests.prefetch(under);
     await settle();
-    draw(() => read('east', async () => run));
+    draw(() => {
+      read('east', async () => run);
+      requests.trim('west');
+    });
     requests.clearHidden(['west']);
     expect(drop).not.toHaveBeenCalled();
     calls[0]!('new');

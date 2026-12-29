@@ -193,9 +193,15 @@ interface TileLoader {
   readonly requests: RequestCache;
   readonly isOnline: () => boolean;
   readonly fetchTile: typeof fetchXcTile;
-  readonly clientOpts: Pick<XcServer, 'baseUrl' | 'request' | 'now' | 'requestTimeoutMs'>;
   /** Minimum detail tile size that failed memory reservation per `buildId`, to skip redundant sibling fetches/inflates. */
   readonly cappedBytes: Map<string, number>;
+}
+
+function release({ cappedBytes, requests }: TileLoader, lease?: PreparationLease) {
+  if (!lease) return;
+  lease.release();
+  // An aborted decode has no answer to notify the map that a refused detail now fits.
+  if (cappedBytes.size) requests.notify();
 }
 
 function hasDetailRoom(
@@ -240,7 +246,7 @@ async function loadXcTile(
   { build, isStored, z, x, y, kind }: Pick<TileReq, 'build' | 'isStored' | 'z' | 'x' | 'y' | 'kind'>,
   signal: AbortSignal
 ): Promise<PreparedTile | null | Blank> {
-  const { server, requests, isOnline, fetchTile, clientOpts, cappedBytes } = loader;
+  const { server, requests, isOnline, fetchTile, cappedBytes } = loader;
   if (!isStored && !isOnline()) return blank('offline');
   const priority = kind === 'xc-overview' ? 'foreground' : 'background';
   const { buildId } = build.manifest;
@@ -253,14 +259,14 @@ async function loadXcTile(
   };
   try {
     const tile = await withXcRoom(server, requests, priority, signal, () =>
-      fetchTile(clientOpts, build, { z, x, y, priority, signal, reserve })
+      fetchTile(server, build, { z, x, y, priority, signal, reserve })
     );
     signal.throwIfAborted();
     /* A caller can also supply already decoded tiles. */
     if (!held.lease && !reserve(xcTileBytes(tile))) throw new XcTileCapacityError(xcTileBytes(tile));
     return prepareTile(tile, build, held.lease!);
   } catch (error) {
-    held.lease?.release();
+    release(loader, held.lease);
     if (signal.aborted) throw error;
     if (error instanceof XcTileCapacityError) {
       if (kind === 'xc-overview') return blank('failed');
@@ -275,13 +281,7 @@ async function loadXcTile(
 
 export function createXcTiles({ server, requests, runs, clockOf, isOnline, fetchTile = fetchXcTile }: XcTilesOptions) {
   const { viewAt } = createFrameResolver({ runs, clockOf });
-  const clientOpts = {
-    baseUrl: server.baseUrl,
-    request: server.request,
-    now: server.now,
-    requestTimeoutMs: server.requestTimeoutMs
-  };
-  const loader: TileLoader = { server, requests, isOnline, fetchTile, clientOpts, cappedBytes: new Map() };
+  const loader: TileLoader = { server, requests, isOnline, fetchTile, cappedBytes: new Map() };
   const fields = new Cache<string, Field>(24);
 
   const readTile = (req: TileReq): Reading<PreparedTile | null> =>
@@ -290,7 +290,7 @@ export function createXcTiles({ server, requests, runs, clockOf, isOnline, fetch
       ...(req.atOnce !== undefined ? { atOnce: req.atOnce } : {}),
       repeat: req.repeat,
       release: tile => {
-        tile?.lease.release();
+        release(loader, tile?.lease);
         fields.clear();
       }
     });
@@ -337,6 +337,7 @@ export function createXcTiles({ server, requests, runs, clockOf, isOnline, fetch
       });
       if (r.state === 'ready') {
         if (r.value) details.set(addr, r.value);
+        else if (isOnline()) requests.trim('xc-detail');
       } else lacks.push(r);
     }
     const approximate = truncated || (wanted.length > 0 && details.size < wanted.length);

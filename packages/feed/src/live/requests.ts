@@ -53,6 +53,7 @@ interface Kind {
   /** Ordered by the last read. */
   readonly entries: Map<string, Entry>;
   readonly max: number;
+  trimAt?: number;
   readonly limiter: Limiter | null;
   /** The last draw with new requests that can wait: its time, ms, and whether it came soon after the one before. */
   lastAsked: { readonly at: number; readonly isSoon: boolean };
@@ -150,12 +151,17 @@ export class RequestCache {
     this.#seriesStart = null;
     this.#drawnAt = this.#readTime();
   }
+  /** A visible read needs space. Wait for all other parts of this draw before evicting hidden answers. */
+  trim(name: string): void {
+    if (!this.#prefetched && this.#peeking === null) this.#kinds.get(name)!.trimAt = this.#drawnAt;
+  }
   /** Ends it, once everything on the screen has been read. What it has not read is no longer needed. */
   endDraw(): void {
     this.#completeAt = this.#drawnAt;
-    for (const { entries, max } of this.#kinds.values())
+    for (const { entries, max, trimAt } of this.#kinds.values())
       for (const [key, entry] of [...entries])
-        if (!this.#isNeeded(entry) && (entry.running || entries.size > max)) this.#remove(entries, key);
+        if (!this.#isNeeded(entry) && (entry.running || entries.size > max || trimAt === this.#drawnAt))
+          this.#remove(entries, key);
   }
   read<T>(name: string, key: string, load: Load<T>, options: ReadOptions<T> = {}): Reading<T> {
     if (this.#peeking !== null) return this.#peeked<T>(name, key);
@@ -230,13 +236,11 @@ export class RequestCache {
   }
   /** Makes room: removes the answers of some kinds that nobody needs, or if all are needed, those that the running draw has not read yet. */
   clearHidden(names: readonly string[]): void {
-    const all = names.flatMap(name => {
-      const entries = this.#entriesOf(name);
-      return [...entries].map(([key, entry]) => ({ entries, key, entry }));
-    });
-    const hidden = all.filter(({ entry }) => !this.#isNeeded(entry));
-    const later = all.filter(({ entry }) => !this.#pinned.has(entry) && entry.lastRead < this.#drawnAt);
-    for (const { entries, key } of hidden.length ? hidden : later) this.#remove(entries, key);
+    const groups = names.map(name => this.#entriesOf(name));
+    const hidden = groups.some(entries => [...entries.values()].some(entry => !this.#isNeeded(entry)));
+    const since = hidden ? this.#completeAt : this.#drawnAt;
+    for (const entries of groups)
+      for (const [key, entry] of entries) if (!this.#isNeeded(entry, since)) this.#remove(entries, key);
   }
   /** Repeats all failed requests at their next read. */
   retry(): void {
@@ -335,8 +339,8 @@ export class RequestCache {
   #entriesOf(name: string): Kind['entries'] {
     return this.#kinds.get(name)?.entries ?? new Map<string, Entry>();
   }
-  #isNeeded(entry: Entry): boolean {
-    return this.#pinned.has(entry) || entry.lastRead >= this.#completeAt;
+  #isNeeded(entry: Entry, since = this.#completeAt): boolean {
+    return this.#pinned.has(entry) || entry.lastRead >= since;
   }
   #remove(entries: Kind['entries'], key: string): void {
     const { controller, reading, options } = entries.get(key)!;
