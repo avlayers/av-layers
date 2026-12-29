@@ -94,6 +94,8 @@ export async function suggest(api: LaunchClient, args: Launch & { mode?: XcQuery
       start_utc: r.startTime, start_local: localTime(startMs, timeZone), arrival_utc: r.arrivalTime, duration_min: r.durationMinutes,
       average_ground_kmh: r.averageSpeedKmh, mean_climb_mps: r.meanClimbMps, optimizer_margin_m: r.cruxClearanceM,
       robust_late_30m: r.robustLate30m, domain_clipped: r.domainClipped,
+      ...r.windAdvisory ? { wind_advisory: true } : {},
+      ...r.dangerAirspace ? { danger_airspace: true } : {},
       app_url: taskLink(options, build, frame.validTime, points, pace, startMs, r.legSpeedsKmh, dwellS, estimate.polar)
     };
   });

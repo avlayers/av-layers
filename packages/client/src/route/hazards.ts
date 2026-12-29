@@ -343,6 +343,12 @@ export function intervalFields(build: PinnedBuild) {
     gustTrailing: layers?.['wind-gust-10m']?.timeSupport === 'interval-maximum' };
 }
 
+/** Trailing fields cover (start, end]. A zero-duration snapshot applies at its own instant. */
+export function arrivalInterval(frames: PinnedBuild['manifest']['frames'], etaMs: number, validMs: number) {
+  return frames.find(f => Date.parse(f.intervalStart) < etaMs && etaMs <= Date.parse(f.intervalEnd))
+    ?? (etaMs === validMs ? frames.find(f => Date.parse(f.validTime) === validMs && f.intervalStart === f.intervalEnd) : undefined);
+}
+
 export function isTrailingHazard(
   hazard: StarFactor | 'unknown' | 'storm-ring' | null | undefined,
   traversal: Pick<HazardTraversal, 'precipTrailing' | 'gustTrailing'>
