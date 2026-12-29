@@ -48,6 +48,15 @@ describe('overlayNotices', () => {
     }) as never;
 
     expect(overlayStatus(viewFor(null, 'day'))).toEqual({ frameStatus: 'XC reach · Day peak', tileError: '' });
+    expect(overlayStatus(viewFor(null, 'hour'))).toEqual({ frameStatus: 'XC reach', tileError: '' });
+    const nightBuild = { manifest: { frames: [{ id: 'f000', validTime: '2026-07-15T01:00:00Z' }] } };
+    const nightView = {
+      forecast: { value: { pendingModel: null, resolving: false, expired: false, timeZone: 'UTC', build: nightBuild, selectedFrame: 'f000', mapCenter: { lat: 46.7, lng: 7.8 } } },
+      intent: { value: { liftVisible: true, ridge: false, xcDistance: true, xcWindow: 'hour' } },
+      notices: { value: { xcFailed: null } },
+      overlay: { value: idle }
+    } as never;
+    expect(overlayStatus(nightView)).toEqual({ frameStatus: 'XC reach · Night', tileError: '' });
     expect(overlayStatus(viewFor('coarse'))).toEqual({ frameStatus: 'Showing coarse XC overview', tileError: '' });
     expect(overlayTileError(viewFor('coarse'))).toBe('');
 

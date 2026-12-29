@@ -378,7 +378,7 @@ export function App({ store, commands, services, Example }: {
         </div>
       </Bottom>
       {sheets && sheet === 'layers' ? <sheets.LayersSheet store={store} commands={commands} onClose={close} onKey={() => setSheet('key')} /> : null}
-      {sheets && (sheet === 'key' || sheet === 'clouds' || sheet === 'rain') ? <sheets.KeySheet store={store} commands={commands} overlay={sheet === 'key' ? undefined : sheet} onClose={close} /> : null}
+      {sheets && (sheet === 'key' || sheet === 'clouds' || sheet === 'rain') ? <sheets.KeySheet store={store} commands={commands} overlay={sheet === 'key' ? undefined : sheet} onLayers={() => setSheet('layers')} onClose={close} /> : null}
       {sheets && sheet === 'settings' ? <sheets.SettingsSheet store={store} commands={commands} versions={versions} onClose={close} onHelp={() => setSheet('help')} /> : null}
       {sheets && sheet === 'help' ? <sheets.HelpSheet onClose={close} /> : null}
       <Toasts store={store} commands={commands}>{Example && <Example store={store} />}</Toasts>

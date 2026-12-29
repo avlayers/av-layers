@@ -13,12 +13,12 @@ import {
   type PreparationLease
 } from '@av/client';
 import { fetchXcTile } from '@av/client/xc';
-import { sampleXc, xcTileBytes } from '@av/client/xc-sample';
+import { sampleXc, xcDaySpanKey, xcTileBytes } from '@av/client/xc-sample';
 import { normalizeLon } from '@av/contracts/geometry';
-import { XC_DETAIL_ZOOM, XC_OVERVIEW_ZOOM, xcTileAddr, xcTileBounds } from '@av/contracts/xc-file';
+import { XC_DETAIL_ZOOM, XC_OVERVIEW_ZOOM } from '@av/contracts/xc-file';
 import { latLon, WORLD, type Box, type LatLon } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
-import { clamp, HOUR_MS } from '@av/sky/math';
+import { clamp } from '@av/sky/math';
 import type { Clock } from '../../clock.ts';
 import type { Choice, Field, Run, XcOptions } from '../../feed.ts';
 import { blank, preparing, ready, worstLack, type Blank, type Reading } from '../../reading.ts';
@@ -34,6 +34,10 @@ const MAX_DETAIL_CONCURRENCY = 2;
 /** Mercator viewport span (deg) at or below which `z=5` detail tiles load (~zoom 5.5+). */
 const DETAIL_MAX_SPAN_DEG = 45;
 const DETAIL_SIDE = 1 << XC_DETAIL_ZOOM;
+const DETAIL_MASK = DETAIL_SIDE - 1;
+const DETAIL_UNIT = WORLD / DETAIL_SIDE;
+const addrAt = (x: number, y: number): number =>
+  ((Math.floor(x / DETAIL_UNIT) & DETAIL_MASK) << 8) | clamp(Math.floor(y / DETAIL_UNIT), 0, DETAIL_MASK);
 
 export interface XcServer {
   readonly baseUrl: string;
@@ -54,31 +58,23 @@ export interface XcTilesOptions {
 
 /** Detail tile addresses (`(x << 8) | y` at `z=5`) overlapping Mercator `box`, closest to viewport center first. */
 function visibleDetailAddrs(
-  box: Box,
+  [x0, y0, x1, y1]: Box,
   available: ReadonlySet<number>
 ): { readonly wanted: readonly number[]; readonly truncated: boolean } {
-  if (!available.size) return { wanted: [], truncated: false };
-  const [x0, y0, x1, y1] = box;
-  if (Math.min(x1 - x0, y1 - y0) / 1024 > DETAIL_MAX_SPAN_DEG) return { wanted: [], truncated: false };
-  const tileUnits = WORLD / DETAIL_SIDE;
-  const ty0 = clamp(Math.floor(y0 / tileUnits), 0, DETAIL_SIDE - 1);
-  const ty1 = clamp(Math.floor(y1 / tileUnits), 0, DETAIL_SIDE - 1);
-  const txStart = Math.floor(x0 / tileUnits);
-  const txEnd = Math.min(txStart + DETAIL_SIDE - 1, Math.floor(x1 / tileUnits));
-  const mid = latLon([(x0 + x1) / 2, (y0 + y1) / 2]);
-  const cosLat = Math.max(0.15, Math.cos((mid.lat * Math.PI) / 180));
+  if (!available.size || Math.min(x1 - x0, y1 - y0) / 1024 > DETAIL_MAX_SPAN_DEG)
+    return { wanted: [], truncated: false };
+  const mx = (x0 + x1) * 0.5;
+  const my = (y0 + y1) * 0.5;
+  const ty0 = clamp(Math.floor(y0 / DETAIL_UNIT), 0, DETAIL_MASK);
+  const ty1 = clamp(Math.floor(y1 / DETAIL_UNIT), 0, DETAIL_MASK);
+  const tx0 = Math.floor(x0 / DETAIL_UNIT);
+  const tx1 = Math.min(tx0 + DETAIL_MASK, Math.floor(x1 / DETAIL_UNIT));
   const found: [number, number][] = [];
   for (let ty = ty0; ty <= ty1; ty++) {
-    for (let txRaw = txStart; txRaw <= txEnd; txRaw++) {
-      const tx = ((txRaw % DETAIL_SIDE) + DETAIL_SIDE) % DETAIL_SIDE;
-      const addr = (tx << 8) | ty;
-      if (!available.has(addr)) continue;
-      const [w, s, e, n] = xcTileBounds(XC_DETAIL_ZOOM, tx, ty);
-      let dLon = normalizeLon((w + e) * 0.5 - mid.lon);
-      if (dLon > 180) dLon -= 360;
-      const dx = dLon * cosLat;
-      const dy = (s + n) * 0.5 - mid.lat;
-      found.push([addr, dx * dx + dy * dy]);
+    for (let txRaw = tx0; txRaw <= tx1; txRaw++) {
+      const addr = ((txRaw & DETAIL_MASK) << 8) | ty;
+      if (available.has(addr))
+        found.push([addr, ((txRaw + 0.5) * DETAIL_UNIT - mx) ** 2 + ((ty + 0.5) * DETAIL_UNIT - my) ** 2]);
     }
   }
   const wanted = found
@@ -102,7 +98,7 @@ function buildField({ from, overview, details, approximate, frameId, ms, options
   const sample = (x: number, y: number, needMeta: boolean) => {
     const point = latLon([x, y]);
     const lon = normalizeLon(point.lon);
-    const src = details.get(xcTileAddr(point.lat, lon)) ?? overview;
+    const src = details.get(addrAt(x, y)) ?? overview;
     const time = options.window === 'day' ? solarDayIndices(src, lon, ms) : src.byFrame.get(frameId);
     return sampleXc(src, point.lat, lon, time, options.shape, src.tile.polars.indexOf(options.polar), needMeta);
   };
@@ -111,8 +107,7 @@ function buildField({ from, overview, details, approximate, frameId, ms, options
     approximate,
     approximateAt(x, y) {
       if (!approximate) return false;
-      const { lat, lon } = latLon([x, y]);
-      const addr = xcTileAddr(lat, normalizeLon(lon));
+      const addr = addrAt(x, y);
       return overview.detailSet.has(addr) && !details.has(addr);
     },
     at(x, y) {
@@ -186,15 +181,9 @@ function reserveTile(
   return server.budget.reserve('xc-tiles', bytes, priority);
 }
 
-function tileFieldKey(
-  buildId: string,
-  details: ReadonlyMap<number, PreparedTile>,
-  approximate: boolean,
-  options: XcOptions,
-  frameId: string,
-  ms: number
-): string {
-  const timeKey = options.window === 'day' ? `d:${Math.floor(ms / HOUR_MS)}` : `h:${frameId}`;
+function tileFieldKey(buildId: string, { details, approximate, options, frameId, ms }: FieldSpec, box: Box): string {
+  const timeKey =
+    options.window === 'day' ? xcDaySpanKey(box[0] / 1024 - 180, box[2] / 1024 - 180, ms) : `h:${frameId}`;
   const keys = [...details.keys()].sort((a, b) => a - b).join(',');
   return [buildId, keys, approximate ? 1 : 0, options.shape, options.window, options.polar, timeKey].join('|');
 }
@@ -345,10 +334,8 @@ export function createXcTiles({ server, requests, runs, clockOf, isOnline, fetch
     }
     const approximate = truncated || (wanted.length > 0 && details.size < wanted.length);
     const frameId = frame.moment.now.id;
-    const fieldKey = tileFieldKey(buildId, details, approximate, options, frameId, ms);
-    const field = fields.of(fieldKey, () =>
-      buildField({ from: frame.run, overview, details, approximate, frameId, ms, options })
-    );
+    const spec: FieldSpec = { from: frame.run, overview, details, approximate, frameId, ms, options };
+    const field = fields.of(tileFieldKey(buildId, spec, box), () => buildField(spec));
     return ready(field, worstLack(lacks));
   };
   return read;

@@ -32,9 +32,9 @@ export function createMaps({ fetchFile, ...options }: MapOptions) {
     xcLack(ms: number, box: Box, choice: Choice): Reading<unknown> {
       const seen = maps.viewAt(box, ms, choice);
       if (seen.state !== 'ready') return seen;
-      const { run } = seen.value.frame;
-      if (run.isStored) return requests.known('xc-overview', run.build.manifest.buildId) ?? LOADING;
-      return requests.read('xc-overview', run.build.manifest.buildId, NEVER_LOAD);
+      const { isStored, build } = seen.value.frame.run;
+      const id = build.manifest.buildId;
+      return isStored ? (requests.known('xc-overview', id) ?? LOADING) : requests.read('xc-overview', id, NEVER_LOAD);
     },
     hours: createHours(maps, createColumns({ api, requests, leaveOut: runs.leaveOut })),
     dispose: () => maps.dispose()

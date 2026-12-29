@@ -624,7 +624,11 @@ importers:
 
   packages/thermodynamics: {}
 
-  packages/tokens: {}
+  packages/tokens:
+    dependencies:
+      '@av/contracts':
+        specifier: workspace:*
+        version: link:../contracts
 
   packages/ui:
     dependencies:

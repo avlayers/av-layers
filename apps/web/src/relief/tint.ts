@@ -27,19 +27,25 @@ const NO_HAZARD: readonly Rect[] = [];
 function lostOver(world: World, part: Part, colours: Drawn | null): readonly Rect[] {
   const area = areaOf(world, part);
   const lost = lostIn(area);
-  const make = (): readonly Rect[] => [...lostParts(area.box, lost.at), ...summitsIn(colours)];
-  return lostOn.of(part, make, [...area.box, ...lost.fields, colours?.grid]);
+  return lostOn.of(part, () => [...lostParts(area.box, lost.at), ...summitsIn(colours)], [
+    ...area.box,
+    ...lost.fields,
+    colours?.grid
+  ]);
 }
 function hazardOver(world: World, part: Part): readonly Rect[] {
-  if (shownLayer() !== 'xc') {
+  if (shownLayer() !== 'xc' || !S.xc.hatches) {
     hazardOn.clear();
     return NO_HAZARD;
   }
   const area = areaOf(world, part);
   const field = valueOf(layerAt('xc', xcHour(), area));
   const check = field?.hazardAt;
-  if (!field || !check) return hazardOn.of(part, () => NO_HAZARD, [NO_HAZARD]);
-  return hazardOn.of(part, () => lostParts(area.box, check), [...area.box, field]);
+  return hazardOn.of(
+    part,
+    () => (check ? lostParts(area.box, check) : NO_HAZARD),
+    check ? [...area.box, field] : [NO_HAZARD]
+  );
 }
 
 export function tintOver(world: World, redraw: () => void): Tint {

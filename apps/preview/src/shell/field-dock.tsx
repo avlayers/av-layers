@@ -5,6 +5,7 @@ import type { PreviewCommands } from '../app/preview-commands';
 import { fixture } from '../app/services';
 import { CLOUD_COVER_OVERLAY, cloudsPrecluded, convergenceLayer, fieldOf, ROW_FIELDS, type Field } from '../features/controls/field-overlays';
 import { fieldNotes, legendModel, spectrumGradientCss, visibilitySwatches } from '../features/controls/legend-model';
+import { xcSolarNight } from '../features/controls/notices-model';
 import { controlsDisabled, validatedCustomLayer } from '../features/forecast/forecast-model';
 import { climbGradient, RIDGE_EXPERIMENTAL_LABEL, ridgeStatusFor } from '../features/ridge/ridge-status';
 import { xcGradient, xcStatusFor, type XcFailureState } from '../features/xc/xc-status';
@@ -90,14 +91,16 @@ export function ClockRamp({ store }: { store: PreviewStore }) {
   const snap = useSelect(() => {
     const intent = store.view.intent.value, forecast = store.view.forecast.value, notices = store.view.notices.value;
     const cloudNote = store.view.overlay.value.displayed?.layer === 'surface-lcl-msl' && intent.liftVisible ? notices.cloudNote : '';
+    const xcMuted = Boolean(intent.xcDistance) && (Boolean(xcStatusFor(true, notices.xcFailed)) || (intent.xcWindow !== 'hour' && xcSolarNight(forecast)));
     return {
       model: intent.model, reference: intent.reference, terrainWave: intent.terrainWave, units: intent.units, theme: effectiveMapTheme(intent.theme, intent.satelliteActive),
       ridge: intent.ridge, xcDistance: intent.xcDistance, requestedLayer: intent.requestedLayer, liftVisible: intent.liftVisible, peeking: intent.peeking,
-      build: forecast.build, layers: forecast.layers, ridgeFar: notices.ridgeFar, ridgeFailed: notices.ridgeFailed, xcFailed: notices.xcFailed, cloudNote
+      build: forecast.build, layers: forecast.layers,
+      ridgeFar: notices.ridgeFar, ridgeFailed: notices.ridgeFailed, xcMuted, cloudNote
     };
   });
   const fill = snap.ridge ? climbGradient : snap.xcDistance ? xcGradient : fieldRampFor(snap, snap.requestedLayer ?? 'lift');
-  return <i class="sh-clock-ramp" data-muted={snap.liftVisible && !snap.peeking && !(snap.ridge ? ridgeStatusFor(snap.ridge, snap.ridgeFar, snap.ridgeFailed) : snap.xcDistance ? xcStatusFor(Boolean(snap.xcDistance), snap.xcFailed) : snap.cloudNote) ? undefined : ''} style={fill ? { '--swatch-bg': fill } : undefined} aria-hidden="true" />;
+  return <i class="sh-clock-ramp" data-muted={snap.liftVisible && !snap.peeking && !(snap.ridge ? ridgeStatusFor(snap.ridge, snap.ridgeFar, snap.ridgeFailed) : snap.xcDistance ? snap.xcMuted : snap.cloudNote) ? undefined : ''} style={fill ? { '--swatch-bg': fill } : undefined} aria-hidden="true" />;
 }
 
 /**
@@ -113,7 +116,7 @@ export function FieldDock({ store, commands, loading = null, onLayers, onKey }: 
       build: forecast.build, layers: forecast.layers, expired: forecast.expired, mapFailed: forecast.mapFailed,
       pendingModel: forecast.pendingModel, resolving: forecast.resolving,
       model: intent.model, reference: intent.reference, requestedLayer: intent.requestedLayer, customLayer: intent.customLayer,
-      units: intent.units, theme: effectiveMapTheme(intent.theme, intent.satelliteActive), liftVisible: intent.liftVisible, ridge: intent.ridge, xcDistance: intent.xcDistance,
+      units: intent.units, theme: effectiveMapTheme(intent.theme, intent.satelliteActive), liftVisible: intent.liftVisible, ridge: intent.ridge, xcDistance: intent.xcDistance, xcWindow: intent.xcWindow,
       cloudsVisible: intent.cloudsVisible, rainVisible: intent.rainVisible, terrainWave: intent.terrainWave, peeking: intent.peeking,
       skyClouds: notices.skyStatus.clouds, skyRain: notices.skyStatus.rain, cloudNote,
       ridgeFar: notices.ridgeFar, ridgeFailed: notices.ridgeFailed, xcFailed: notices.xcFailed
@@ -195,10 +198,14 @@ export function FieldDock({ store, commands, loading = null, onLayers, onKey }: 
       <i class="sh-dock-rule" aria-hidden="true" />
       {overlay('clouds', snap.cloudsVisible)}
       {overlay('rain', snap.rainVisible)}
-      <button id="layers-open" type="button" class="sh-dock-btn" aria-haspopup="dialog" data-elsewhere={why || (expert && !expert.has) ? '' : undefined}
-        aria-label={expert ? `Layers · ${expert.record.title}` : 'Layers'} aria-description={why} title={why ?? 'Layers'} aria-pressed={expert ? true : undefined} aria-busy={loading === 'layers' || expert && loading === 'key' || undefined} onClick={onLayers}>
+      <button id="layers-open" type="button" class="sh-dock-btn" aria-haspopup="dialog" data-key={expert ? '' : undefined} data-elsewhere={why || (expert && !expert.has) ? '' : undefined}
+        aria-label={expert ? `Layers · ${expert.record.title}` : 'Layers'} aria-description={why}
+        title={why ?? (snap.xcDistance && !snap.ridge && snap.xcWindow !== 'hour' ? 'Layers · XC reach (Day peak)' : 'Layers')}
+        aria-pressed={expert ? true : undefined} aria-busy={loading === 'layers' || expert && loading === 'key' || undefined}
+        onClick={event => { if (expert && (event.target as Element).closest('.sh-key-hit')) onKey(); else onLayers(); }}>
         <Glyph id="field" width={22} height={22} />
         {expert ? <span class="sh-ramp" style={expert.fill ? { '--swatch-bg': expert.fill } : undefined} aria-hidden="true" /> : null}
+        {expert ? <i class="sh-key-hit" title="Key" aria-hidden="true" /> : null}
       </button>
     </div>
   );

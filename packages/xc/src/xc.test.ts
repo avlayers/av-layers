@@ -6,7 +6,11 @@ import { bearingDeg, ddaGridSegment, distanceM, lonNear, prepareGridGeometry, ty
 import { cappedPeakNetClimbMps } from '@av/contracts/units';
 import { DEFAULT_HORIZON_DEG, solarPosition } from '@av/solar';
 import { XC_POLAR_SPEEDS_KMH, XC_POLARS } from '@av/contracts/xc-file';
-import { FAI_MIN_LEG_SHARE, FAI_SCORE_MIN_LEG_SHARE, MAX_SUGGESTED_ROUTE_M, routeEstimateResponseSchema } from '@av/contracts/xc-route';
+import {
+  FAI_MIN_LEG_SHARE, FAI_SCORE_MIN_LEG_SHARE, MAX_SUGGESTED_ROUTE_M,
+  resolveXcEstimateTime, routeEstimateResponseSchema
+} from '@av/contracts/xc-route';
+import { scoreRoute } from '@av/contracts/fai';
 import { buildCandidateGraph } from './candidate-graph.ts';
 import { createChainEvaluator } from './leg-evaluator.ts';
 import {
@@ -144,10 +148,10 @@ describe('@av/xc space-time solver & task optimizer', () => {
       if (f === 0 && cell === center) reach = Array.from(dpNext.subarray(cell * DIRS, (cell + 1) * DIRS), Math.round);
       return 0;
     });
-    // Metres clockwise from north. Both heading ties and the origin weight matter near the wall.
+    // Metres clockwise from north. Both heading ties and the origin weight matter near the wall (`c <= 1` sea has 0 thermal airspeed).
     expect(reach).toEqual([
       153430, 75316, 90842, 93435, 104674, 152837, 179633, 203327,
-      211700, 189937, 178925, 141305, 137254, 121948, 142381, 142037
+      211700, 189936, 178942, 141305, 137254, 121965, 142397, 142036
     ]);
   });
 
@@ -1194,6 +1198,8 @@ describe('@av/xc space-time solver & task optimizer', () => {
               if (scenario === 'severe-bl-wind') {
                 u[2 * 32 + 2] = 22; // 79.2 km/h (> 75 km/h max polar ceiling) -> hard XC_SEVERE_ROUTE
                 u[2 * 32 + 4] = 18; // 64.8 km/h (60..75 km/h) -> windOnlyHazard (hard-blocked for PG, flyable for HG)
+                u[2 * 32 + 5] = id === 4 ? 10 : -18; // sheared +36 / -64.8 km/h (vector mean -14.4 km/h, maxLayer 64.8 km/h)
+                u[2 * 32 + 6] = id === 4 ? 10 : -22; // sheared +36 / -79.2 km/h (vector mean -21.6 km/h, maxLayer 79.2 km/h > 75 km/h)
               }
               map.set(id, encodeOverviewMode(u, new Float32Array(1024), new Uint8Array(1024).fill(STATUS_VALID)));
             } else {
@@ -1307,7 +1313,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(coldPool.windOnlyHazard?.[c32]).toBe(0); // cold-pool shower (0.6 mm/h + star hazard) keeps neighbor gust hard
 
     const severeBl = await buildScenario('severe-bl-wind');
-    const c42 = 2 * severeBl.columns + 4;
+    const c42 = 2 * severeBl.columns + 4, c52 = 2 * severeBl.columns + 5;
     expect(severeBl.hazard[c22]).toBe(1);
     expect(severeBl.severeHazard?.[c22]).toBe(XC_SEVERE_ROUTE);
     expect(severeBl.windOnlyHazard?.[c22]).toBe(0); // > 75 km/h BL gale (XC_SEVERE_ROUTE) stays hard for all polars
@@ -1316,6 +1322,17 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(severeBl.windOnlyHazard?.[c42]).toBe(1); // 64.8 km/h BL wind delegates to per-polar 1.5x trim ceiling
     expect(isHardHazard(severeBl, c42, XC_POLAR_PRESETS['pg-comp'], true)).toBe(true);
     expect(isHardHazard(severeBl, c42, XC_POLAR_PRESETS['hang-glider'], true)).toBe(false);
+    // Directional wind shear cannot hide behind vector-mean cancellation
+    expect(severeBl.windU[c52]).toBeCloseTo(-4, 2);
+    expect(severeBl.hazard[c52]).toBe(1);
+    expect(severeBl.windOnlyHazard?.[c52]).toBe(1);
+    expect(isHardHazard(severeBl, c52, XC_POLAR_PRESETS['pg-comp'], true)).toBe(true);
+    expect(isHardHazard(severeBl, c52, XC_POLAR_PRESETS['hang-glider'], true)).toBe(false);
+    expect(severeBl.windU[c62]).toBeCloseTo(-6, 2);
+    expect(severeBl.severeHazard?.[c62]).toBe(XC_SEVERE_ROUTE);
+    expect(severeBl.windOnlyHazard?.[c62]).toBe(0);
+    expect(shroud.windLayerQ?.[c32]).toBe(12); // 3.0 m/s aloft cruise
+    expect(shroud.windTermQ?.[c32]).toBe(62); // ceil(55 / 3.6 * 4) = 62 (15.5 m/s > 54 km/h pg-club ceiling)
   });
 
   it('solves closed triangles on coarse GFS-like corridors safely over land and diagnoses core-day hazards/outages/airspace', () => {
@@ -4356,5 +4373,315 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(estCalm.routes.length).toBeGreaterThan(0);
     expect(estCalm.routes.every(r => r.windAdvisory === undefined && !('windAdvisory' in r))).toBe(true);
     expect(() => routeEstimateResponseSchema.parse(estCalm)).not.toThrow();
+  });
+
+  it('discovers ridge-baseline 3-TP closed FAI triangles, bridges 1-cell river gaps, rejects bowties, and aligns scoreRoute', () => {
+    // V-shaped alpine massif: 95 km East-West main ridge (`r = 16, c = 5..27`) tapering south to `(r = 7, c = 15..17)` across a 1-cell
+    // river valley at `r = 13`. Any 2-TP `[0, u, v, 0]` FAI triangle from `(16, 16)` is capped <= 127 km, whereas a 3-TP ridge-baseline
+    // FAI triangle (`Launch -> East ridge -> South apex -> West ridge -> Launch`) spans the full E-W baseline (> 150 km)!
+    const ridge = makeSyntheticLattice({ columns: 32, rows: 32, windU: 0.4, windV: 0, climbMps: 2.2, ceilingM: 2900 });
+    const C = 32, cells = C * C, origCell = 16 * C + 16;
+    for (let r = 0; r < C; r++) {
+      for (let c = 0; c < C; c++) {
+        const idx = r * C + c;
+        const inWall = r > 16 || r < 7 || Math.abs(c - 16) > 1 + (r - 7) * 1.1;
+        ridge.covered[idx] = 1;
+        ridge.land[idx] = 1;
+        ridge.groundM[idx] = 600;
+        ridge.crestM[idx] = inWall ? 3400 : 750;
+        if (!inWall && r === 13) {
+          // 1-cell non-thermal river valley at row 13 (`segM ~ 4.4 km <= 7.5 km`, entry margin 2900 - 750 = 2150 m >= 600 m)
+          for (let f = 0; f < ridge.frames.length; f++) ridge.climbMps[f * cells + idx] = 0;
+        }
+      }
+    }
+
+    const gridSolved = solveXcGrid(ridge, XC_POLAR_PRESETS['pg-sport'], { triangleCell: origCell });
+    expect(gridSolved.dayPeakTriangleM[origCell]!).toBeGreaterThan(25_000);
+
+    const origin = { lat: ridge.lats[origCell]!, lon: ridge.lons[origCell]!, name: 'Ridge Launch', groundM: 750 };
+    const est = suggestXcRoutes(ridge, origin, { mode: 'fai', polar: 'pg-sport', solved: gridSolved });
+    expect(routeEstimateResponseSchema.safeParse(est).success).toBe(true);
+    const fai = est.routes.find(r => r.mode === 'fai');
+    expect(fai).toBeDefined();
+    expect(fai!.turnpoints.length).toBe(5);
+    expect(fai!.legShares).toHaveLength(4);
+    expect(fai!.legSpeedsKmh).toHaveLength(4);
+    expect(fai!.legShares.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 2);
+    expect(fai!.xcMultiplier).toBe(1.6);
+
+    const scored = scoreRoute(fai!.turnpoints);
+    expect(scored.kind).toBe('fai');
+    expect(scored.closed).toBe(true);
+    expect(scored.triangle).not.toBeNull();
+    const [t0, t1, t2] = scored.triangle!;
+    const triLegs = [distanceM(t0, t1), distanceM(t1, t2), distanceM(t2, t0)];
+    const triPerim = triLegs[0]! + triLegs[1]! + triLegs[2]!;
+    expect(Math.min(...triLegs) / triPerim).toBeGreaterThanOrEqual(FAI_MIN_LEG_SHARE);
+    expect(Math.round(scored.scoredDistanceM / 1000)).toBe(fai!.distanceKm);
+
+    // Explicitly verify figure-8 bowtie 5-TP chain is rejected by createChainEvaluator
+    const dayFrames = ridge.frames.map((_, i) => i);
+    const graph = buildCandidateGraph(ridge, gridSolved, { lat: origin.lat, lon: origin.lon, groundM: 750 }, locateLatticePoint(ridge, origin.lat, origin.lon), dayFrames, XC_POLAR_PRESETS['pg-sport']);
+    const { evalChain } = createChainEvaluator(ridge, XC_POLAR_PRESETS['pg-sport'], graph, origCell, 750, dayFrames);
+    // Find east (`az ~ 90`) and west (`az ~ 270`) baseline vertices and a south-west vertex that creates a crossing figure-8
+    const eastIdx = graph.vertices.findIndex((v, i) => i > 0 && v.distM > 10_000 && v.azDeg > 80 && v.azDeg < 105);
+    const westIdx = graph.vertices.findIndex((v, i) => i > 0 && v.distM > 10_000 && v.azDeg > 255 && v.azDeg < 280);
+    if (eastIdx > 0 && westIdx > 0) {
+      // Collinear/reversed `[0, east, west, east, 0]` or crossing loop must return null
+      expect(evalChain([0, eastIdx, westIdx, eastIdx, 0], 1, 'fai')).toBeNull();
+    }
+  });
+
+  it('scales windOnlyHazard by wing polar, blocks >=50 km/h terminal surface gusts, admits elevated coastal launches, caps open-sea crossings, and calibrates resolveXcEstimateTime', () => {
+    // 1. Brisk 56 km/h (15.56 m/s) windOnlyHazard day: Club (1.5x trim ceiling 54 km/h) withholds launch, Hang Glider (75 km/h) flies
+    const brisk = makeSyntheticLattice({ columns: 28, rows: 28, windU: 56 / 3.6, windV: 0, climbMps: 2.2, ceilingM: 2800 });
+    const cells = 28 * 28, origIdx = 14 * 28 + 8;
+    const wh = new Uint8Array(brisk.frames.length * cells).fill(1);
+    brisk.hazard.fill(1);
+    const briskLat: XcLattice = { ...brisk, windOnlyHazard: wh };
+    const orig = { lat: briskLat.lats[origIdx]!, lon: briskLat.lons[origIdx]!, groundM: 650 };
+
+    const clubBrisk = suggestXcRoutes(briskLat, orig, { polar: 'pg-club' });
+    expect(clubBrisk.routes).toHaveLength(0);
+    expect(clubBrisk.summary.unflyableReason).toBe('hazard');
+
+    const hgBrisk = suggestXcRoutes(briskLat, orig, { polar: 'hang-glider' });
+    expect(hgBrisk.routes.length).toBeGreaterThan(0);
+
+    // 2. Coastal launch whose nearest cell quantized to `land = 0` offshore (`groundM = 45 m`, neighbor `land = 1`) closes O&R / FAI tasks,
+    // while multi-cell open ocean (`25+ km` continuous `!land`) blocks sea crossings
+    const coast = makeSyntheticLattice({ columns: 28, rows: 28, windU: 0.5, windV: 0, climbMps: 2.1, ceilingM: 2800 });
+    for (let r = 0; r < 28; r++) {
+      for (let c = 0; c < 28; c++) {
+        const isSea = c < 10;
+        coast.land[r * 28 + c] = isSea ? 0 : 1;
+        coast.groundM[r * 28 + c] = isSea ? 0 : 400;
+        coast.crestM[r * 28 + c] = isSea ? 0 : 500;
+      }
+    }
+    const cliffCell = 14 * 28 + 9; // 1 cell offshore from `c = 10` land
+    const coastEst = suggestXcRoutes(coast, { lat: coast.lats[cliffCell]!, lon: coast.lons[cliffCell]!, groundM: 45 }, { polar: 'pg-sport' });
+    expect(coastEst.routes.some(r => r.closed)).toBe(true);
+    // Open-sea points 1 cell offshore (`groundM = 0` or omitted with `crestM = 0`) and deep ocean (`c = 4`) return `'outside-domain'`
+    const nearSeaZero = suggestXcRoutes(coast, { lat: coast.lats[cliffCell]!, lon: coast.lons[cliffCell]!, groundM: 0 }, { polar: 'pg-sport' });
+    expect(nearSeaZero.summary.unflyableReason).toBe('outside-domain');
+    const nearSeaNoGnd = suggestXcRoutes(coast, { lat: coast.lats[cliffCell]!, lon: coast.lons[cliffCell]! }, { polar: 'pg-sport' });
+    expect(nearSeaNoGnd.summary.unflyableReason).toBe('outside-domain');
+    const deepSea = suggestXcRoutes(coast, { lat: coast.lats[14 * 28 + 4]!, lon: coast.lons[14 * 28 + 4]!, groundM: 0 }, { polar: 'pg-sport' });
+    expect(deepSea.summary.unflyableReason).toBe('outside-domain');
+
+    // 3. `resolveXcEstimateTime`: future day -> bare `YYYY-MM-DD`, today midday -> 15-min bucket, today post-sunset -> bare `YYYY-MM-DD`,
+    // afternoon `18Z` run (`frames[0]` at `15:00Z` > `12:00` solar noon at `lon = 0`) -> `frames[0]` ISO timestamp (no 400)
+    const dayFrames = Array.from({ length: 10 }, (_, h) => ({ validMs: Date.UTC(2026, 6, 15, 8 + h, 0, 0) }));
+    const selMidday = Date.UTC(2026, 6, 15, 14, 0, 0);
+    expect(resolveXcEstimateTime(selMidday, dayFrames, 47, 0, 'hour', Date.UTC(2026, 6, 15, 9, 10, 0))).toBe('2026-07-15T14:00:00.000Z');
+    expect(resolveXcEstimateTime(selMidday, dayFrames, 47, 0, 'day', Date.UTC(2026, 6, 14, 18, 0, 0))).toBe('2026-07-15');
+    expect(resolveXcEstimateTime(selMidday, dayFrames, 47, 0, 'day', Date.UTC(2026, 6, 15, 9, 7, 0))).toBe('2026-07-15T09:15:00.000Z');
+    expect(resolveXcEstimateTime(selMidday, dayFrames, 47, 0, 'day', Date.UTC(2026, 6, 15, 22, 30, 0))).toBe('2026-07-15');
+    const aftFrames = Array.from({ length: 5 }, (_, h) => ({ validMs: Date.UTC(2026, 6, 15, 15 + h, 0, 0) }));
+    expect(resolveXcEstimateTime(Date.UTC(2026, 6, 15, 16, 0, 0), aftFrames, 47, 0, 'day', Date.UTC(2026, 6, 15, 22, 30, 0))).toBe('2026-07-15T15:00:00.000Z');
+
+    // 4. Directional wind shear (`windLayerQ = 252` = `63 m/s` > `MAX_ALOFT_WIND_CEILING_MPS`) blocks even when `windU` cancels to `4 m/s`
+    const shearLat: XcLattice = {
+      ...makeSyntheticLattice({ columns: 12, rows: 12, windU: 4.0, windV: 0, climbMps: 2.3, ceilingM: 2800 }),
+      hazard: new Uint8Array(12 * 12 * 8).fill(1),
+      windOnlyHazard: new Uint8Array(12 * 12 * 8).fill(1),
+      windLayerQ: new Uint8Array(12 * 12 * 8).fill(252)
+    };
+    expect(isHardHazard(shearLat, 0, XC_POLAR_PRESETS['hang-glider'], true)).toBe(true);
+
+    // 5. `56.7 km/h` surface `gustHaz` (`windTermQ = 63` = `15.75 m/s` > `pg-club` `54 km/h` ceiling, <= `pg-sport` `58.5 km/h` ceiling)
+    // with calm `4 m/s` BL wind blocks `pg-club` at launch & terminal goal while `pg-sport` flies (`windAdvisory: true`) and `pg-club` overflies mid-course aloft
+    const gustField = makeSyntheticLattice({ columns: 24, rows: 24, windU: 4.0, windV: 0, climbMps: 2.3, ceilingM: 2800 });
+    const gCells = 24 * 24, gOrig = 12 * 24 + 6;
+    const gWh = new Uint8Array(gustField.frames.length * gCells).fill(1);
+    const gLq = new Uint8Array(gustField.frames.length * gCells).fill(16);
+    const gTq = new Uint8Array(gustField.frames.length * gCells).fill(63);
+    gustField.hazard.fill(1);
+    const allGustLat: XcLattice = { ...gustField, windOnlyHazard: gWh, windLayerQ: gLq, windTermQ: gTq };
+    const clubBlockedLaunch = suggestXcRoutes(allGustLat, { lat: allGustLat.lats[gOrig]!, lon: allGustLat.lons[gOrig]!, groundM: 650 }, { polar: 'pg-club' });
+    expect(clubBlockedLaunch.routes).toHaveLength(0);
+    expect(clubBlockedLaunch.summary.unflyableReason).toBe('hazard');
+    const sportFliesLaunch = suggestXcRoutes(allGustLat, { lat: allGustLat.lats[gOrig]!, lon: allGustLat.lons[gOrig]!, groundM: 650 }, { polar: 'pg-sport' });
+    expect(sportFliesLaunch.routes.length).toBeGreaterThan(0);
+    expect(sportFliesLaunch.routes.every(r => r.windAdvisory === true)).toBe(true);
+
+    // Calm launch (`gOrig`) + calm downwind landfall, with `56.7 km/h` `gustHaz` (`windTermQ = 63`) only in mid-course column `c = 12`: `pg-club` aloft overflight succeeds!
+    const midGustHaz = new Uint8Array(gustField.frames.length * gCells);
+    const midWh = new Uint8Array(gustField.frames.length * gCells);
+    const midTq = new Uint8Array(gustField.frames.length * gCells).fill(16);
+    for (let f = 0; f < gustField.frames.length; f++) {
+      for (let r = 0; r < 24; r++) {
+        const fc = f * gCells + r * 24 + 12;
+        midGustHaz[fc] = 1;
+        midWh[fc] = 1;
+        midTq[fc] = 63;
+      }
+    }
+    const midGustLat: XcLattice = { ...gustField, hazard: midGustHaz, windOnlyHazard: midWh, windLayerQ: gLq, windTermQ: midTq };
+    const clubOverflies = suggestXcRoutes(midGustLat, { lat: midGustLat.lats[gOrig]!, lon: midGustLat.lons[gOrig]!, groundM: 650 }, { polar: 'pg-club' });
+    expect(clubOverflies.routes.some(r => r.mode === 'open' && r.distanceKm > 35)).toBe(true);
+    const midGustSolved = solveXcGrid(midGustLat, XC_POLAR_PRESETS['pg-club'], { allowWindHazard: true });
+    expect(midGustSolved.dayPeakOpenM[gOrig]!).toBeGreaterThan(35_000);
+
+    // Surrounding ring (`hypot(c - 6, r - 12) >= 3`) of `56.7 km/h` `gustHaz` blocks `pg-club` terminal open-reach landings beyond the 2-cell calm pocket while `pg-sport` flies out
+    const ringGustHaz = new Uint8Array(gustField.frames.length * gCells);
+    const ringWh = new Uint8Array(gustField.frames.length * gCells);
+    const ringTq = new Uint8Array(gustField.frames.length * gCells).fill(16);
+    for (let f = 0; f < gustField.frames.length; f++) {
+      for (let r = 0; r < 24; r++) {
+        for (let c = 0; c < 24; c++) {
+          if (Math.hypot(c - 6, r - 12) < 3) continue;
+          const fc = f * gCells + r * 24 + c;
+          ringGustHaz[fc] = 1;
+          ringWh[fc] = 1;
+          ringTq[fc] = 63;
+        }
+      }
+    }
+    const ringGustLat: XcLattice = { ...gustField, hazard: ringGustHaz, windOnlyHazard: ringWh, windLayerQ: gLq, windTermQ: ringTq };
+    const ringClubSolved = solveXcGrid(ringGustLat, XC_POLAR_PRESETS['pg-club'], { allowWindHazard: true });
+    expect(ringClubSolved.dayPeakOpenM[gOrig]!).toBeLessThan(20_000);
+    const ringSportSolved = solveXcGrid(ringGustLat, XC_POLAR_PRESETS['pg-sport'], { allowWindHazard: true });
+    expect(ringSportSolved.dayPeakOpenM[gOrig]!).toBeGreaterThan(35_000);
+
+    // Afternoon `56.7 km/h` `gustHaz` arriving at launch (`f >= 2`) keeps morning `f = 0` (`[t_0, t_1]`) flyable in both `solveXcGrid` and `suggestXcRoutes`,
+    // zeroes `f = 1` launch readout via trailing `(t_1, t_2]` terminal gust, and rejects multi-hour closed-triangle return landing at `f >= 2`
+    const aftGustHaz = new Uint8Array(gustField.frames.length * gCells);
+    const aftWh = new Uint8Array(gustField.frames.length * gCells);
+    const aftTq = new Uint8Array(gustField.frames.length * gCells).fill(16);
+    for (let f = 2; f < gustField.frames.length; f++) {
+      const fc = f * gCells + gOrig;
+      aftGustHaz[fc] = 1;
+      aftWh[fc] = 1;
+      aftTq[fc] = 63;
+    }
+    const aftGustLat: XcLattice = { ...gustField, hazard: aftGustHaz, windOnlyHazard: aftWh, windLayerQ: gLq, windTermQ: aftTq };
+    const aftSolved = solveXcGrid(aftGustLat, XC_POLAR_PRESETS['pg-club'], { allowWindHazard: true, triangleCell: gOrig });
+    expect(aftSolved.openM[gOrig]!).toBeGreaterThan(20_000);
+    expect(aftSolved.openM[gCells + gOrig]!).toBe(0);
+    const aftEst = suggestXcRoutes(aftGustLat, { lat: aftGustLat.lats[gOrig]!, lon: aftGustLat.lons[gOrig]!, groundM: 650 }, { polar: 'pg-club' });
+    expect(aftEst.routes.some(r => r.mode === 'open' && r.startFrame === aftGustLat.frames[0]!.id)).toBe(true);
+    // Any `winLen >= 2` from `f = 0` checks `h3 >= 2` (terminal-blocked), while `winLen = 1` is `1` hour (`<= 1 * maxCircuitGsMps < 40 km`)
+    expect(aftSolved.openM[2 * gCells + gOrig]!).toBe(0);
+
+    // 6. Directional wind shear (`u500 = +10 m/s`, `uTop = -17.5 m/s` = `63 km/h` -> vector mean `-3.75 m/s`, `maxLayerMps = 17.5 m/s`)
+    // sets `severeHazard = XC_SEVERE_ROUTE` and refuses `windOnlyHazard` relaxation!
+    // Also: open-water cells (`land = 0`) with bled `climbMps > 0` never thermal over water (25+ km sea stays uncrossable),
+    // 1-cell non-thermal valley gap into a `2,650 m` exit ridge crest rejects terrain collision in `solveXcGrid`,
+    // and `resolveXcEstimateTime` at `lon = 179.99999` canonicalizes `+180 -> -180` matching `/route-estimate`.
+    const bledSea = makeSyntheticLattice({ columns: 24, rows: 12, windU: 2.0, windV: 0, climbMps: 2.5, ceilingM: 2500 });
+    for (let r = 0; r < 12; r++) {
+      for (let c = 0; c < 24; c++) {
+        const isWater = c <= 2 || (c >= 5 && c <= 16); // narrow 2-col land strip `c = 3..4` beside 54 km wide sea with bled climbMps = 2.5!
+        bledSea.land[r * 24 + c] = isWater ? 0 : 1;
+        bledSea.groundM[r * 24 + c] = isWater ? 0 : 400;
+        bledSea.crestM[r * 24 + c] = isWater ? 0 : 450;
+      }
+    }
+    const seaSolved = solveXcGrid(bledSea, XC_POLAR_PRESETS['pg-sport']);
+    // West shore (`c = 3`, ~9 km inland) cannot cross 54 km of water or form closed triangles over sea even though `climbMps = 2.5` bled onto water cells
+    expect(seaSolved.dayPeakOpenM[6 * 24 + 3]!).toBeLessThan(32_000);
+    expect(seaSolved.dayPeakTriangleM[6 * 24 + 4]!).toBeLessThan(25_000);
+    // Water cells themselves have strictly zero reach and zero triangle distance across all frames
+    for (let c = 5; c <= 16; c++) {
+      expect(seaSolved.dayPeakOpenM[6 * 24 + c]).toBe(0);
+      expect(seaSolved.dayPeakTriangleM[6 * 24 + c]).toBe(0);
+    }
+    const seaEst = suggestXcRoutes(bledSea, { lat: bledSea.lats[6 * 24 + 3]!, lon: bledSea.lons[6 * 24 + 3]!, groundM: 400 }, { polar: 'pg-sport', solved: seaSolved });
+    for (const r of seaEst.routes) {
+      for (const tp of r.turnpoints) expect(tp.lon).toBeLessThan(bledSea.lons[6 * 24 + 6]!);
+    }
+
+    // 1-cell non-thermal valley gap (`c = 8`) followed by a `2,650 m` sheer exit wall (`ceil = 2,800 m` -> `< 350 m` clearance) blocks eastbound triangle
+    const wallGap = makeSyntheticLattice({ columns: 18, rows: 18, windU: 0, windV: 0, climbMps: 2.4, ceilingM: 2800 });
+    const wOrig = 9 * 18 + 7;
+    for (let r = 0; r < 18; r++) {
+      for (let c = 0; c < 18; c++) {
+        const idx = r * 18 + c;
+        if (c < 7) {
+          for (let f = 0; f < wallGap.frames.length; f++) wallGap.climbMps[f * 324 + idx] = 0;
+        } else if (c === 8) {
+          for (let f = 0; f < wallGap.frames.length; f++) wallGap.climbMps[f * 324 + idx] = 0;
+        } else if (c >= 9) {
+          wallGap.crestM[idx] = 2650; // 2800 - 2650 = 150 m < 350 m minClearanceM!
+        }
+      }
+    }
+    const wallSolved = solveXcGrid(wallGap, XC_POLAR_PRESETS['pg-sport'], { triangleCell: wOrig });
+    expect(wallSolved.dayPeakTriangleM[wOrig]).toBe(0);
+
+    // Shrunk ridge T-triangles (`vLegM < tLegM - 500`) re-verify inward-shifted oblique chords against interior hazard/unavailable walls,
+    // and late-afternoon storms on `maxWin` step down cleanly to shorter pre-storm windows without prematurely latching `triedT`
+    const shrunkT = makeSyntheticLattice({ columns: 36, rows: 36, windU: 0, windV: 0, climbMps: 3.2, ceilingM: 3100 });
+    const sCells = 36 * 36, sOrig = 18 * 36 + 20;
+    for (let r = 0; r < 36; r++) {
+      for (let c = 0; c < 36; c++) {
+        const idx = r * 36 + c;
+        if (r > 18) shrunkT.crestM[idx] = 3200; // sheer ridge wall south of `r = 18` so 60° vertex sectors are pinched and T-triangle goes north
+        else if (r < 18) {
+          for (let f = 0; f < shrunkT.frames.length; f++) shrunkT.climbMps[f * sCells + idx] = 0.45; // weaker valley climb shrinks `vLegM < tLegM`
+        }
+        if (r >= 15 && r <= 17 && c >= 15 && c <= 25 && c !== 20) {
+          for (let f = 0; f < shrunkT.frames.length; f++) {
+            shrunkT.hazard[f * sCells + idx] = 1;
+            shrunkT.unavailable[f * sCells + idx] = 1;
+          }
+        }
+      }
+    }
+    const shrunkSolved = solveXcGrid(shrunkT, XC_POLAR_PRESETS['pg-sport'], { triangleCell: sOrig });
+    expect(shrunkSolved.dayPeakTriangleM[sOrig]).toBe(0);
+
+    const preStormRidge = makeSyntheticLattice({ columns: 28, rows: 24, windU: 0, windV: 0, climbMps: 2.3, ceilingM: 2900 });
+    const pCells = 28 * 24, pOrig = 14 * 28 + 14;
+    for (let r = 15; r < 24; r++) {
+      for (let c = 0; c < 28; c++) preStormRidge.crestM[r * 28 + c] = 3100; // north-facing ridge launch along `r = 14`
+    }
+    // Late-afternoon storm on final frame `f = 7` breaks `winLen = maxWin`, requiring step-down to pre-storm `winLen = 6`
+    preStormRidge.hazard.fill(1, 7 * pCells, 8 * pCells);
+    const preStormSolved = solveXcGrid(preStormRidge, XC_POLAR_PRESETS['pg-sport'], { triangleCell: pOrig });
+    expect(preStormSolved.dayPeakTriangleM[pOrig]!).toBeGreaterThan(30_000);
+
+    // Asymmetric ridge-baseline launch (`r = 16, c = 21` near east end of `c = 8..22` ridge with valley `r = 9..16`)
+    // never emits a 5-TP closed triangle `[0, a, b, c, 0]` dominated by a 2-TP sub-triangle (`△(0, a, b)`, `△(0, b, c)`, or `△(0, a, c)`) under `scoreRoute`
+    const asymRidge = makeSyntheticLattice({ columns: 32, rows: 32, windU: 0, windV: 0, climbMps: 2.6, ceilingM: 3100 });
+    for (let r = 0; r < 32; r++) {
+      for (let c = 0; c < 32; c++) {
+        const idx = r * 32 + c;
+        const flyable = c >= 8 && c <= 22 && r >= 9 && r <= 16;
+        if (!flyable) asymRidge.crestM[idx] = 3300;
+        else if (r >= 15) asymRidge.crestM[idx] = 1500;
+        else asymRidge.crestM[idx] = 650;
+      }
+    }
+    const asymOrig = 16 * 32 + 21;
+    const asymEst = suggestXcRoutes(
+      asymRidge,
+      { lat: asymRidge.lats[asymOrig]!, lon: asymRidge.lons[asymOrig]!, groundM: 1500 },
+      { polar: 'pg-sport' }
+    );
+    const asymTris = asymEst.routes.filter(r => r.mode === 'fai' || r.mode === 'flat');
+    expect(asymTris.length).toBeGreaterThan(0);
+    for (const r of asymTris) {
+      const scored = scoreRoute(r.turnpoints);
+      expect(scored.kind).toBe(r.mode);
+      expect(scored.closed).toBe(true);
+      expect(Math.max(1, Math.round(scored.scoredDistanceM / 1000))).toBe(r.distanceKm);
+      expect(Math.round(Math.round(scored.scoredDistanceM / 10) * scored.multiplier) / 100).toBe(r.xcPoints);
+      if (r.turnpoints.length === 5) {
+        expect(scored.triangle).toEqual([r.turnpoints[1], r.turnpoints[2], r.turnpoints[3]]);
+      }
+    }
+
+    // Antimeridian `179.99999` rounds to `+180` -> canonicalized to `-180` (`-12 h` solar offset: `2026-07-15T10:00Z` -> `2026-07-14T22:00` -> `'2026-07-14'`)
+    const antiFrames = [
+      { validMs: Date.UTC(2026, 6, 14, 22, 0, 0) },
+      { validMs: Date.UTC(2026, 6, 15, 1, 0, 0) },
+      { validMs: Date.UTC(2026, 6, 15, 10, 0, 0) }
+    ];
+    expect(resolveXcEstimateTime(Date.UTC(2026, 6, 15, 10, 0, 0), antiFrames, 0, 179.99999, 'day', Date.UTC(2026, 6, 10, 0, 0, 0))).toBe('2026-07-14');
+    expect(resolveXcEstimateTime(Date.UTC(2026, 6, 15, 10, 0, 0), antiFrames, 0, -180, 'day', Date.UTC(2026, 6, 10, 0, 0, 0))).toBe('2026-07-14');
   });
 });

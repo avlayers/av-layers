@@ -26,9 +26,11 @@ const roundInt = (n?: number) => Number.isFinite(n) ? String(Math.round(n!)) : u
 
 /** The planner and transport key the same serialized selection, including launch overrides. */
 export function routeEstimateQuery(r: RouteEstimateRequest): string {
-  if (!Number.isFinite(r.lat) || Math.abs(r.lat) > 90 || !Number.isFinite(r.lon) || Math.abs(r.lon) > 180
+  if (
+    !(Math.abs(r.lat) <= 90 && Math.abs(r.lon) <= 180)
     || (r.mode !== undefined && !(XC_QUERY_MODES as readonly string[]).includes(r.mode))
-    || (r.polar !== undefined && !isXcPolar(r.polar))) {
+    || (r.polar !== undefined && !isXcPolar(r.polar))
+  ) {
     throw new RangeError('Invalid XC query');
   }
   const p = new URLSearchParams({ lat: r.lat.toFixed(5), lon: r.lon.toFixed(5) });

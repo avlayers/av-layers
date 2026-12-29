@@ -7,11 +7,13 @@
 import type { ImageSource, Map as MapLibreMap } from 'maplibre-gl';
 import { computed, effect, untracked, type ReadonlySignal } from '@preact/signals';
 import {
-  ApiError, formatZoneTime, localMs, nextDay, zoneDateKey,
+  ApiError, formatZoneTime, isUtcZone, localMs, zoneDateKey,
   type ForecastRequestHandle, type ForecastRequestSpec, type PinnedBuild, type PreparationBudget, type PreparationLease
 } from '@av/client';
 import { fetchXcTile } from '@av/client/xc';
-import { prepareXcTile, sampleXc, xcDay } from '@av/client/xc-sample';
+import {
+  prepareXcTile as prepareBaseXcTile, sampleXc, solarDayIndices, xcDaySpanKey, type PreparedXcTile
+} from '@av/client/xc-sample';
 import { boundsOverlap, type GeographicBounds } from '@av/contracts/geometry';
 import {
   XC_DETAIL_ZOOM, XC_OVERVIEW_ZOOM,
@@ -45,13 +47,32 @@ const spanLon = (w: number, e: number) => (e >= w ? e - w : 360 - w + e);
 const RAD = Math.PI / 180;
 const GLYPH_HALO_32 = 0xb92a170f, GLYPH_CORE_32 = 0xf2ffffff;
 
-type PreparedTile = ReturnType<typeof prepareXcTile> & {
+type PreparedTile = PreparedXcTile & {
   pIdx: number;
-  time: number | ReturnType<typeof xcDay> | undefined;
+  aIdx: number | undefined;
 };
 
-function prepareTile(tile: XcTile, build: PinnedBuild): PreparedTile {
-  return { ...prepareXcTile(tile, build), pIdx: -1, time: undefined };
+export function prepareXcTile(tile: XcTile, build: PinnedBuild): PreparedTile {
+  return Object.assign(prepareBaseXcTile(tile, build), { pIdx: -2, aIdx: -2 });
+}
+
+/** Evaluates `(lat, lon)` over a prepared XC tile without heap allocation. */
+export function evalXcTileAt(
+  prep: PreparedTile,
+  lat: number,
+  lon: number,
+  frameId: string,
+  refMs: number,
+  shape: XcShapeMode,
+  windowMode: XcWindowMode,
+  polar: XcPolarId,
+  needMeta: boolean
+) {
+  const pIdx = !needMeta && prep.pIdx > -2 ? prep.pIdx : prep.tile.polars.indexOf(polar);
+  const time = windowMode === 'day'
+    ? solarDayIndices(prep, lon, refMs)
+    : (!needMeta && prep.aIdx !== -2 ? prep.aIdx : prep.byFrame.get(frameId));
+  return sampleXc(prep, lat, lon, time, shape, pIdx, needMeta);
 }
 
 interface XcFieldOptions {
@@ -148,15 +169,12 @@ export function installXcField(options: XcFieldOptions): () => void {
     const shape = shapeSig.peek(), windowMode = windowSig.peek(), polar = polarSig.peek(), tz = timeZone.peek();
     const hatches = hatchesSig?.peek() ?? true, theme = themeSig?.peek() ?? DEFAULT_THEME;
     const frameValidMs = Date.parse(build.manifest.frames.find(f => f.id === frame)?.validTime ?? '');
-    const refMs = Number.isFinite(frameValidMs) ? frameValidMs : Date.now(), dk = zoneDateKey(refMs, tz);
-    const dayBounds: readonly [number, number] = dk ? [localMs(dk, 0, tz), localMs(nextDay(dk), 0, tz)] : [refMs - 43_200_000, refMs + 43_200_000];
-    const timeFor = (t: PreparedTile) => {
-      if (windowMode !== 'day') return t.byFrame.get(frame);
-      const old = t.time;
-      return typeof old === 'object' && old.startMs === dayBounds[0] && old.endMs === dayBounds[1] ? old : xcDay(t, ...dayBounds);
-    };
+    const rawMs = Number.isFinite(frameValidMs) ? frameValidMs : Date.now();
     const renderBounds = computeRenderBounds();
-    const paintKey = `${bid}|${revision}|${hatches ? theme : 0}|${renderBounds.map(v => v.toFixed(4))}|${shape}|${polar}|${windowMode === 'day' ? `d:${dayBounds}` : frame}`;
+    const cLon = lonNear((renderBounds[0] + renderBounds[2]) * 0.5, 0);
+    const dk = windowMode === 'day' && (!isUtcZone(tz) || Math.abs(cLon) <= 22.5) ? zoneDateKey(rawMs, tz) : '';
+    const refMs = dk ? localMs(dk, 720, tz) : rawMs;
+    const paintKey = `${bid}|${revision}|${hatches ? theme : 0}|${renderBounds.map(v => v.toFixed(4))}|${shape}|${polar}|${windowMode === 'day' ? xcDaySpanKey(renderBounds[0], renderBounds[2], refMs) : frame}`;
 
     let src = map.getSource<ImageSource>(SOURCE_ID);
     const op = opacity.peek();
@@ -173,9 +191,10 @@ export function installXcField(options: XcFieldOptions): () => void {
         const out32 = new Uint32Array(buf.data.buffer);
         out32.fill(0);
 
-        for (const t of [ov, ...details.values()]) {
+        const tiles = [ov, ...details.values()];
+        for (const t of tiles) {
           t.pIdx = t.tile.polars.indexOf(polar);
-          t.time = timeFor(t);
+          t.aIdx = windowMode === 'day' ? -2 : t.byFrame.get(frame);
         }
 
         const yN = mercY(north), ySpan = yN - mercY(south);
@@ -185,7 +204,7 @@ export function installXcField(options: XcFieldOptions): () => void {
         const sampleAt = (lat: number, ty: number, px: number, meta: boolean) => {
           const lon = lonNear(west + px * invW, 0);
           const t = hasDetails ? (details.get((clamp((((lon + 180) / 360) * DETAIL_N) | 0, 0, DETAIL_N - 1) << 8) | ty) ?? ov) : ov;
-          return sampleXc(t, lat, lon, t.time, shape, t.pIdx, meta);
+          return evalXcTileAt(t, lat, lon, frame, refMs, shape, windowMode, polar, meta);
         };
 
         for (let py = 0; py < outH; py++) {
@@ -250,7 +269,7 @@ export function installXcField(options: XcFieldOptions): () => void {
       read(lat: number, lon: number): XcReading | null {
         if (gen !== session) return null;
         const wLon = lonNear(lon, 0), tileSrc = details.get(xcTileAddr(lat, wLon)) ?? ov;
-        const s = sampleXc(tileSrc, lat, wLon, timeFor(tileSrc), shape, tileSrc.tile.polars.indexOf(polar), true);
+        const s = evalXcTileAt(tileSrc, lat, wLon, frame, refMs, shape, windowMode, polar, true);
         const t = windowMode === 'day' && s.peakMs !== null ? formatZoneTime(s.peakMs, tz, 'local') : '';
         const ok = s.status === 'valid';
         return {
@@ -349,7 +368,7 @@ export function installXcField(options: XcFieldOptions): () => void {
         inflight.delete(addr);
         failed.delete(addr);
         while (details.size >= MAX_CACHED_DETAIL_TILES) details.delete(details.keys().next().value!);
-        details.set(addr, prepareTile(tile, build));
+        details.set(addr, prepareXcTile(tile, build));
         revision++;
         if (leaseAndPaint()) requestVisibleDetails(build, gen, signal);
       }, () => {
@@ -382,7 +401,7 @@ export function installXcField(options: XcFieldOptions): () => void {
     void fetchXcTile(clientOpts, build, { z: XC_OVERVIEW_ZOOM, x: 0, y: 0, priority: 'foreground', signal: sig }).then(ov => {
       if (!isLive(sig, gen)) return;
       inflight.delete(-1);
-      overview = prepareTile(ov, build);
+      overview = prepareXcTile(ov, build);
       detailSet.clear();
       for (const a of ov.detailTiles ?? []) detailSet.add(a);
       revision++;

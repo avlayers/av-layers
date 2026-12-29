@@ -12,7 +12,7 @@ import type { PreviewIntent } from '../../stores/app-store';
 import { DEFAULT_THEME } from '../../themes/registry';
 import { effectiveMapTheme } from '../map/basemap';
 import type { LegendModel } from '../controls/legend-model';
-import { dispDist, WING_CHOICES } from './xc-choices';
+import { dispDist, WINDOW_CHOICES, WING_CHOICES } from './xc-choices';
 import { resolveXcSettings } from './xc-settings';
 import { installXcField } from './xc-field';
 import { sampleXcRgba, XC_MIN_KM, xcStatusFor, type XcDisplay, type XcFailureState } from './xc-status';
@@ -59,7 +59,7 @@ function XcKeyControls({ intent, commands }: { readonly intent: PreviewIntent; r
       <span class="more-row-label">{label}</span>
       <span class="more-choices">
         {items.map(([id, text, tip, sym]) => (
-          <button key={id} id={`xc-${id}`} type="button" aria-pressed={cur === id} aria-label={tip ?? text} title={tip} onClick={() => pick(id)}>
+          <button key={id} id={`xc-${id}`} type="button" aria-pressed={cur === id} aria-label={text === 'HG' && tip ? `HG: ${tip}` : tip ?? text} title={tip} onClick={() => pick(id)}>
             {sym ? <><span aria-hidden="true">{`${sym} `}</span>{text}</> : text}
           </button>
         ))}
@@ -73,10 +73,7 @@ function XcKeyControls({ intent, commands }: { readonly intent: PreviewIntent; r
         ['triangle', 'Triangle', 'Closed triangle', 'Δ']
       ], commands.setXcShape)}
       {row('Wing', xc.xcPolar, WING_CHOICES, commands.setXcPolar)}
-      {row('Window', xc.xcWindow, [
-        ['hour', 'From hour'],
-        ['day', 'Day peak']
-      ], commands.setXcWindow)}
+      {row('Window', xc.xcWindow, WINDOW_CHOICES, commands.setXcWindow)}
     </>
   );
 }

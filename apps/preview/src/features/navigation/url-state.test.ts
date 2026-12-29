@@ -374,18 +374,20 @@ describe('share link contract extensions (#1040)', () => {
     expect(parsed.xcHatches).toBe(false);
 
     const base = { model: 'icon-eu', reference: 'agl', lat: 46.41, lon: 8.13, zoom: 9, xcDistance: true } as const;
-    const defaults = { xcShape: 'open', xcWindow: 'hour', xcPolar: 'pg-sport' } as const;
+    const defaults = { xcShape: 'open', xcWindow: 'day', xcPolar: 'pg-sport' } as const;
     const defaultXcUrl = previewUrl('/', base);
     expect(defaultXcUrl).toEqual(previewUrl('/', { ...base, ...defaults, xcHatches: true }));
     expect(previewQuery(defaultXcUrl.slice(1), false)).toMatchObject(defaults);
-    expect(previewUrl('/', { ...base, ...defaults, xcHatches: false, ridge: true })).not.toContain('xc');
+      expect(previewQuery('?xc=1&xcWin=hour', false).xcWindow).toBe('hour');
+      expect(previewUrl('/', { ...base, ...defaults, xcHatches: false, ridge: true })).not.toContain('xc');
 
-    const saved = { xcShape: 'triangle', xcWindow: 'day', xcPolar: 'hang-glider', xcHatches: false };
-    const storage = { getItem: (key: string) => key === 'av.fields.v1' ? JSON.stringify(saved) : null, setItem: () => {} };
-    const startup = (search: string) => createStartup(search, storage, false).initial.intent;
-    expect(startup('')).toMatchObject(saved);
-    expect(startup(defaultXcUrl.slice(1))).toMatchObject({ ...defaults, xcHatches: true });
-    expect(startup('?xc=1')).toMatchObject({ ...defaults, xcHatches: true });
+      const saved = { xcShape: 'triangle', xcWindow: 'hour', xcPolar: 'hang-glider', xcHatches: false, xcStart: 'hour' };
+      const storage = { getItem: (key: string) => key === 'av.fields.v1' ? JSON.stringify(saved) : null, setItem: () => {} };
+      const startup = (search: string) => createStartup(search, storage, false).initial.intent;
+      expect(startup('')).toMatchObject(saved);
+      expect(startup(defaultXcUrl.slice(1))).toMatchObject({ ...defaults, xcHatches: true });
+      expect(startup('?xc=1')).toMatchObject({ ...defaults, xcHatches: true });
+      expect(startup('?xc=1&xcWin=hour')).toMatchObject({ ...defaults, xcWindow: 'hour', xcHatches: true });
     expect(startup('?xc=1&xcShape=flat&xcWin=week&xcWing=jet')).toMatchObject({ ...defaults, xcHatches: true });
     expect(startup('?xc=1&xcShape=triangle&xcHaz=0')).toMatchObject({ ...defaults, xcShape: 'triangle', xcHatches: false });
 

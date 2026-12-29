@@ -73,6 +73,18 @@ describe('RouteXcCard', () => {
     expect(root.querySelectorAll('.route-xc-body .route-xc-val')[1]?.textContent).toBe('≈1:00');
     expect(root.querySelectorAll('.route-xc-body .route-xc-lbl')[1]?.textContent).toContain('Still air');
   });
+
+  it('displays scored triangle perimeter rather than raw entry-leg polyline distance on 5-point triangles', () => {
+    const launch: Turnpoint = { lat: 46.35, lon: 7.9 };
+    const tp1: Turnpoint = { lat: 46.5, lon: 7.9 };
+    const [lon2, lat2] = destination(tp1, 0, 20_000);
+    const [lon3, lat3] = destination(tp1, Math.PI / 3, 20_000);
+    const pts: Turnpoint[] = [launch, tp1, { lat: lat2, lon: lon2 }, { lat: lat3, lon: lon3 }, tp1];
+    const root = mount(<RouteXcCard points={pts} units="metric" duration={{ text: '2:40' }} open onToggle={() => {}} />);
+    // Scored triangle perimeter is ~60.0 km (96.0 pt at 1.6x), omitting the ~16.7 km entry leg
+    expect(root.querySelector('.route-xc-head .route-xc-val')?.textContent).toBe('60.0 km');
+    expect(root.querySelector('.route-xc-body .route-xc-val')?.textContent).toBe('96.0 pt');
+  });
 });
 
 const baseDuration = (over: Partial<XcDurationInput> = {}): XcDurationInput => ({

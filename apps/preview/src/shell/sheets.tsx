@@ -39,7 +39,7 @@ const TABBABLE = ':is(a[href],button,input:not([type=hidden]),select,textarea,su
  * and focus returns to what opened it. On a wide screen it stands on the Clock, over the dock that opened it,
  * or drops beside the right rail (`rail`).
  */
-function Sheet({ id, title, badge, rail, clear, onClose, children }: { id: string; title: string; badge?: string; rail?: boolean; clear?: boolean; onClose: () => void; children: ComponentChildren }) {
+function Sheet({ id, title, badge, rail, clear, onLayers, onClose, children }: { id: string; title: string; badge?: string; rail?: boolean; clear?: boolean; onLayers?: () => void; onClose: () => void; children: ComponentChildren }) {
   const sheet = useRef<HTMLElement>(null), scrim = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = sheet.current, opener = document.activeElement as HTMLElement | null;
@@ -91,6 +91,7 @@ function Sheet({ id, title, badge, rail, clear, onClose, children }: { id: strin
         <button type="button" class="sh-grip" tabIndex={-1} aria-hidden="true" onClick={onClose}><i aria-hidden="true" /></button>
         <header class="sh-sheet-head">
           <h2>{title}{badge ? <span class="exp-badge">{badge}</span> : null}</h2>
+          {onLayers ? <button type="button" class="sh-sheet-btn" aria-label="Layers" title="Layers" onClick={onLayers}><Glyph id="field" width={16} height={16} /></button> : null}
           <button type="button" class="sh-sheet-close" aria-label="Close" onClick={onClose}><Glyph id="close" width={13} height={13} /></button>
         </header>
         <div class="sh-sheet-body">{children}</div>
@@ -185,7 +186,7 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
  * The drawn Field's key (what it is, its ramp with numbers, opacity and Ascent only as rows, the keys of the overlays
  * in view, then Convergence's Terrain and wave), or an active overlay's key (its legend and on/off switch).
  */
-export function KeySheet({ store, commands, overlay, onClose }: Props & { readonly overlay?: 'clouds' | 'rain' }) {
+export function KeySheet({ store, commands, overlay, onLayers, onClose }: Props & { readonly overlay?: 'clouds' | 'rain'; readonly onLayers?: () => void }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, channel = overlay && WEATHER_CHANNELS[overlay];
   const special = intent.ridge ? 'ridge' : intent.xcDistance ? 'xc-distance' : null;
   const activeField = fieldButton(special ?? intent.requestedLayer ?? 'lift');
@@ -193,8 +194,9 @@ export function KeySheet({ store, commands, overlay, onClose }: Props & { readon
   const precluded = overlay === 'clouds' && cloudsPrecluded(intent);
   const on = overlay === 'clouds' ? intent.cloudsVisible && !precluded : intent.rainVisible;
   const idle = precluded ? CLOUD_COVER_OVERLAY : overlay && on && !intent.peeking && store.view.notices.value.skyStatus[overlay] === 'unavailable' ? unavail(title) : null;
+  const badge = !overlay ? (special === 'xc-distance' && intent.xcWindow !== 'hour' ? 'Day peak' : activeField.experimental ? RIDGE_EXPERIMENTAL_LABEL : undefined) : undefined;
   return (
-    <Sheet id="key-sheet" title={title} badge={!overlay && activeField.experimental ? RIDGE_EXPERIMENTAL_LABEL : undefined} clear onClose={onClose}>
+    <Sheet id="key-sheet" title={title} badge={badge} clear onLayers={!overlay ? onLayers : undefined} onClose={onClose}>
       <div class="sh-key" data-overlay={overlay}>
         {!overlay && special === 'ridge' ? switchRow('toggle-ridge-hatches', 'Hazard hatching', null, intent.ridgeHatches, null, () => commands.setRidgeHatches(!intent.ridgeHatches)) : null}
         {!overlay && special === 'xc-distance' ? switchRow('toggle-xc-hatches', 'Hazard hatching', null, intent.xcHatches !== false, null, () => commands.setXcHatches(intent.xcHatches === false)) : null}

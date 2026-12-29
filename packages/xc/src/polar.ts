@@ -47,10 +47,7 @@ export function aloftWindCeilingMps(polar: XcWingPolar): number {
 /** Fastest preset wing's aloft wind hard-veto ceiling (m/s, `75 km/h` for `hang-glider`). */
 export const MAX_ALOFT_WIND_CEILING_MPS = Math.max(...ORDERED_PRESETS.map(aloftWindCeilingMps));
 
-/**
- * Maps a trim airspeed or Route Planner task average onto an `XcWingPolar`.
- * Matches `XC_POLAR_PRESETS[id]` identically at `XC_POLAR_SPEEDS_KMH[id]` (`36, 39, 42, 50 km/h`).
- */
+/** Monotonically maps trim or Route Planner speed (`5..85 km/h`) onto an `XcWingPolar`, matching `XC_POLAR_PRESETS` at preset speeds. */
 export function wingFromSpeedKmh(speedKmh = XC_POLAR_SPEEDS_KMH[DEFAULT_XC_POLAR]): XcWingPolar {
   const raw = Number.isFinite(speedKmh) ? Math.max(5, Math.min(85, speedKmh)) : XC_POLAR_SPEEDS_KMH[DEFAULT_XC_POLAR];
   const s = solverTrimKmh(raw);
@@ -132,4 +129,9 @@ export function courseGroundSpeedMps(
   if (Math.abs(cross) >= airSpeedMps) return 0;
   const gs = Math.sqrt(airSpeedMps * airSpeedMps - cross * cross) + windU * courseUx + windV * courseUy;
   return gs >= minGroundSpeedMps ? gs : 0;
+}
+
+/** Maximum 10 m surface gust speed (m/s) allowed inside a `windOnlyHazard` cell at launch or final goal landing (`1.5×` trim; `>= 60 km/h` is hard-blocked everywhere). */
+export function maxTerminalGustMps(polar: XcWingPolar): number {
+  return aloftWindCeilingMps(polar);
 }

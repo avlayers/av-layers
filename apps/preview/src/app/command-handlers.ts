@@ -228,8 +228,9 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
         'replace',
         windChanged ? () => live.wind!.set({ style: cur.windStyle, visible: overlays!.wind, paused: cur.windPaused, height: cur.windHeight }, 'defer') : undefined
       );
-      const last = asStartField(to);
-      if (last) preferences.setFields({ ...preferences.fields(), last });
+      const prevFields = preferences.fields();
+      const last = asStartField(to) ?? (prevFields.last === 'xc-distance' ? 'lift' : prevFields.last);
+      if (last !== prevFields.last) preferences.setFields({ ...prevFields, last });
     },
     selectRidge() {
       if (!RIDGE_BUILD) return;
@@ -239,6 +240,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     selectXcDistance() {
       if (!ctx.intent().ridge && !ctx.intent().xcDistance) state.previousField = fieldOf(chosen());
       showLayer({ xcDistance: true, ridge: false });
+      preferences.setFields({ ...preferences.fields(), last: 'xc-distance' });
     },
     setXcShape: xcShape => setXc({ xcShape }),
     setXcWindow: xcWindow => setXc({ xcWindow }),

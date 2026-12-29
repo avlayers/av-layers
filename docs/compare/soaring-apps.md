@@ -10,8 +10,9 @@ model since September 2026, and GFS where its own model stops. Built around
 sailplanes, with hang glider and paraglider settings, launch suitability, email
 alerts, and a connection for Claude, ChatGPT and other MCP clients.
 
-**Choose AV Layers** for a free forecast, stars through the day, `.cup` and
-XCTrack export, and offline use on iPhone.
+**Choose AV Layers** for a free forecast, stars through the day, four-class XC
+reach and suggested XContest tasks, `.cup` and XCTrack export, and offline use
+on iPhone.
 
 **Choose SkySight** for ridge lift at 100 m, wave maps and 3D wave, task speed
 and best start time, soaring maps to 5 days, LXNAV, Oudie and SeeYou overlays,
@@ -32,7 +33,8 @@ ICON, ICON-EU, ICON-D2, AROME, RAP, HRRR and RRFS. The next hours open without
 an account.
 
 **Choose AV Layers** for every forecast hour free, launch wind fit, stars
-through the day, convergence, airspace, XCTrack export and offline use.
+through the day, four-class XC reach and suggested tasks, convergence,
+airspace, XCTrack export and offline use.
 
 **Choose XC Skies** for HRRR updated every hour in the US, ICON-D2 and AROME
 in Europe, radiosondes, and earlier runs overlaid on PointCast.
@@ -54,7 +56,8 @@ LXNAV and FLARM. ECMWF 9 km, ICON-CH1 1 km, ICON-D2, AROME, HRRR, HRDPS, GFS
 and ICON. Pro unlocks more days and the ridge, wave, convergence and XC layers.
 
 **Choose AV Layers** for every model, day and layer free with no account, stars,
-free suggested tasks, and offline map areas.
+four-class XC reach, free suggested XContest tasks with FAI sectors, and offline
+map areas.
 
 **Choose Airmass** for ridge and wave maps, XC speed from your polar, ECMWF,
 live traffic, and flight-computer task files.
@@ -76,9 +79,10 @@ ICON-CH2, ICON-D2 and AROME among them), 5 days, an XC planner with league
 scoring and XCTrack export, ParaglidingEarth launches and openAIP airspace, in
 17 languages.
 
-**Choose AV Layers** in the contiguous US, Canada and New Zealand's Southern Alps for
-1–3 km models, and anywhere for stars through the day, launch wind fit, the
-forecast at arrival along a route, and offline use.
+**Choose AV Layers** in the Alps (ICON-CH1 1 km, ICON-CH2 2 km), the contiguous
+US, Canada and New Zealand's Southern Alps for 1–3 km models, and anywhere for
+stars through the day, launch wind fit, four-class XC reach, suggested tasks,
+the forecast at arrival along a route, and offline use.
 
 **Choose Meteo-Parapente** in Europe for 1–2.5 km models beyond the Alps, days
 4 and 5, and a second model on the same screen.

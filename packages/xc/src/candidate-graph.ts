@@ -70,11 +70,13 @@ export function buildCandidateGraph(
   const cellEnergy = (cell: number, airMax: number): number => {
     if (!covered[cell] || !land[cell] || airMax < crestM[cell]! + 150) return 0;
     let en = 0;
+    const lateStart = daylightFrames.length / 3;
     for (let k = 0; k < daylightFrames.length; k++) {
       const fc = daylightFrames[k]! * cells + cell;
       const ceil = Math.min(ceilingM[fc]!, airMax);
       if (!isHardHazard(lattice, fc, polar, true) && !unavailable[fc] && climbMps[fc]! > 0.12 && ceil > crestM[cell]! + 150) {
-        en += climbMps[fc]! * Math.min(1.4, Math.max(0.4, (ceil - crestM[cell]!) / 800)) * (hazard[fc] ? 0.85 : 1);
+        const persist = k >= lateStart ? 1.25 : 1;
+        en += climbMps[fc]! * Math.min(1.4, Math.max(0.4, (ceil - crestM[cell]!) / 800)) * (hazard[fc] ? 0.85 : 1) * persist;
       }
     }
     return en;

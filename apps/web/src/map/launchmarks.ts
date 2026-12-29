@@ -37,10 +37,8 @@ function valueReader(): (shown: Shown) => string | null {
   return ({ assessment, spot }) => textAt?.(assessment, spot) ?? null;
 }
 const isBlank = ({ assessment: { facts, call } }: Shown): boolean => facts === null && !call.waiting;
-function layerSpoken(layer: NonNullable<ReturnType<typeof shownLayer>>, value: string): string {
-  if (!isXcHazard(value)) return `${LAYERS[layer].name} ${withUnit(layer, value)}`;
-  return `${LAYERS[layer].name} ${value === 'Day hazard' ? 'day hazard' : 'hazard'}`;
-}
+const layerSpoken = (layer: NonNullable<ReturnType<typeof shownLayer>>, value: string): string =>
+  `${LAYERS[layer].name} ${isXcHazard(value) ? value.replace('XC ', '').toLowerCase() : withUnit(layer, value)}`;
 function textsOf({ spot, assessment: { call } }: Shown, value: string | null, isChosen: boolean) {
   const layer = shownLayer();
   const ofLayer = layer && value !== null ? [layerSpoken(layer, value)] : [];

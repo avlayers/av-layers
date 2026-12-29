@@ -1,9 +1,9 @@
 import { batch, computed, effect, signal } from '@preact/signals';
 import { render } from 'preact';
-import { frameStepMs, hasNativeProfiles, type DisplayUnits, type PinnedBuild, type RouteSampleValues } from '@av/client';
+import { frameStepMs, hasNativeProfiles, localMs, zoneDateKey, type DisplayUnits, type PinnedBuild, type RouteSampleValues } from '@av/client';
 import { DEFAULT_XC_POLAR, type XcPolarId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
-import type { RouteEstimateResponse, SuggestedXcRoute, XcRouteMode } from '@av/contracts/xc-route';
+import type { RouteEstimateResponse, SuggestedXcRoute, XcRouteMode, XcWindowMode } from '@av/contracts/xc-route';
 import { solarPosition } from '@av/solar';
 import type { Map } from 'maplibre-gl';
 import { barbImage, createRouteEditor, windMarkPlacement } from './route-editor';
@@ -137,6 +137,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const timeZone = computed(() => routeZone.value.timeZone);
   const unitSystem = computed<DisplayUnits>(() => view.intent.value.units);
   const xcPolar = computed(() => view.intent.value.xcPolar ?? DEFAULT_XC_POLAR);
+  const xcStart = computed<XcWindowMode>(() => view.intent.value.xcStart ?? 'day');
+  const estimateCache = new globalThis.Map<string, RouteEstimateResponse>();
   const runFrames = computed(() => {
     const pinned = build.value;
     return pinned ? renderedFrames(pinned.manifest).flatMap(item => item.id ? [{ id: item.id, validMs: Date.parse(item.validTime), stepMs: frameStepMs(pinned.manifest, item) }] : []) : [];
@@ -298,10 +300,13 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const suggestions = signal<typeof import('./route-suggestions').routeSuggestions | null>(null);
   const loadSuggestions = async () => suggestions.peek() ?? (suggestions.value = (await import('./route-suggestions')).routeSuggestions);
   const query = computed(() => {
-    const pinned = build.value;
+    const pinned = build.value, xc = suggestions.value;
     if (!ready.value || !suggestEnabled.value || !online.value || !pinned || pinned.fromDevice || !origin.value || offlineFixture) return null;
-    const { lat, lon, launchAltM: ground } = points.peek()[0]!, ms = departureMs.value ?? msOf(frame.value);
-    return { pinned, params: { lat, lon, ground, polar: xcPolar.value, time: ms === null ? undefined : new Date(ms).toISOString() } };
+    const { lat, lon, launchAltM: ground } = points.peek()[0]!, ms = departureMs.value ?? msOf(frame.value), mode = xcStart.value;
+    const rZone = routeZone.value, dk = ms !== null && mode === 'day' && (!rZone.fallback || Math.abs(lon) <= 22.5) ? zoneDateKey(ms, rZone.timeZone) : '';
+    const qMs = ms === null ? null : dk ? localMs(dk, 720, rZone.timeZone) : ms;
+    const time = qMs === null ? undefined : xc ? xc.resolveXcEstimateTime(qMs, runFrames.value, lat, lon, mode, Date.now()) : new Date(qMs).toISOString();
+    return { pinned, params: { lat, lon, ground, polar: xcPolar.value, time } };
   });
   const queryKey = computed(() => {
     const q = query.value, xc = suggestions.value;
@@ -426,6 +431,13 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       pendingAutoApply = false;
       if (id === xcPolar.peek()) return;
       batch(() => { clearSchedule(); suggestEnabled.value = true; host.store.writer.intent({ xcPolar: id }); });
+      host.saveXc?.({ xcPolar: id });
+    },
+    xcStart(next: XcWindowMode) {
+      pendingAutoApply = false;
+      if (next === xcStart.peek()) return;
+      batch(() => { clearSchedule(); suggestEnabled.value = true; host.store.writer.intent({ xcStart: next }); });
+      host.saveXc?.({ xcStart: next });
     },
     speedMode(nextMode: SpeedMode) {
       if (nextMode === speedMode.peek() && !schedule.peek()) return;
@@ -770,32 +782,49 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   let requested = 0;
   const SUGGEST_FAIL = "Couldn't suggest a route";
   const stopSuggest = effect(() => {
-    const q = query.value, explicit = suggestTrigger.value !== requested;
-    requested = suggestTrigger.peek();
+    const q = query.value, xc = suggestions.value, trigger = suggestTrigger.value;
+    if (q && !xc) {
+      suggesting.value = true;
+      void loadSuggestions().catch(() => {
+        suggesting.value = false;
+        if (suggestTrigger.peek() !== requested) { requested = suggestTrigger.peek(); host.hint(SUGGEST_FAIL); }
+      });
+      return;
+    }
+    const explicit = trigger !== requested;
+    requested = trigger;
     if (!explicit) pendingAutoApply = false;
-    if (!q) {
+    if (!q || !xc) {
       settled.value = pick.value = null;
       suggesting.value = false;
       if (explicit) host.hint(!online.peek() || build.peek()?.fromDevice ? `Offline: c${SUGGEST_FAIL.slice(1)}` : SUGGEST_FAIL);
       return;
     }
-    if (!explicit && estimate.peek()) { suggesting.value = false; return; }
-    if (explicit) settled.value = pick.value = null;
+    const reqKey = queryKey.value;
+    if (!reqKey) { suggesting.value = false; return; }
+    if (!explicit) {
+      if (estimate.peek()) { suggesting.value = false; return; }
+      const cached = estimateCache.get(reqKey);
+      if (cached) {
+        estimateCache.delete(reqKey); estimateCache.set(reqKey, cached);
+        pick.value = null; settled.value = { key: reqKey, result: cached }; suggesting.value = false;
+        return;
+      }
+    } else {
+      settled.value = pick.value = null;
+    }
     const ctrl = new AbortController();
     suggesting.value = true;
     mark('suggest');
-    void loadSuggestions().then(({ fetchRouteEstimate }) => {
-      ctrl.signal.throwIfAborted();
-      return fetchRouteEstimate({ baseUrl: apiBaseUrl, request: host.request }, q.pinned, {
-        ...q.params, priority: explicit ? 'foreground' : 'background', signal: ctrl.signal
-      });
+    void xc.fetchRouteEstimate({ baseUrl: apiBaseUrl, request: host.request }, q.pinned, {
+      ...q.params, priority: explicit ? 'foreground' : 'background', signal: ctrl.signal
     }).then(result => {
       if (ctrl.signal.aborted) return;
-      const key = queryKey.peek();
       suggesting.value = false;
-      if (!key) return;
+      estimateCache.delete(reqKey); estimateCache.set(reqKey, result);
+      if (estimateCache.size > 12) estimateCache.delete(estimateCache.keys().next().value!);
       pick.value = null;
-      settled.value = { key, result };
+      settled.value = { key: reqKey, result };
       mark('options');
       const best = result.routes[0];
       if (best && pendingAutoApply) applySuggested(best);
@@ -826,7 +855,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
           points={points.value} profile={chart.value} verdict={score.value?.shown ?? null} current={!!profile.value} taskBlocked={taskBlocked.value} loading={loading.value} speedKmh={speedKmh.value} speedMode={activeSchedule.value.mode} sheet={sheet.value}
           units={unitSystem.value} theme={intent.windgramTheme} airspace={AIRSPACE_TAG !== '' && intent.airspaceVisible} timeZone={timeZone.value} timeZoneFallback={routeZone.value.fallback}
           drawing={drawing.value} adding={adding.value} firstRun={firstRun.value} canUndo={canUndo.value} actions={actions}
-          xc={suggestions.value} estimate={estimate.value} suggesting={suggesting.value} suggestedMode={pick.value?.applied === queryKey.value ? pick.value?.mode : null} xcPolar={xcPolar.value}
+          xc={suggestions.value} estimate={estimate.value} suggesting={suggesting.value}
+          suggestedMode={pick.value?.applied === queryKey.value ? pick.value?.mode : null} xcPolar={xcPolar.value} xcStart={xcStart.value}
           taskHeights={taskGround.value?.points === points.value ? taskGround.value.turnpointGround : undefined}
           hours={hours.value} selectedFrame={msOf(start.value) === departureMs.value ? start.value : null} hourConditions={shownHourConditions.value}
           sensitivity={sensitivity.value} canStepEarlier={canStep(-15)} canStepLater={canStep(15)}
@@ -1016,6 +1046,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       winds: new RouteWinds(apiBaseUrl, ctx.services.windCache, ctx.services.forecastScheduler.fetch),
       fresh: () => { const line = defaultLine(map); return atLaunch(map, line, deps.launch) ?? line; },
       changed: (edited = true) => { settling(); remember(planner?.points() ?? points, edited); ops.writeUrl('replace'); },
+      saveXc: patch => { ctx.startup.preferences?.setFields({ ...ctx.startup.preferences.fields(), ...patch }); ops.writeUrl('replace'); },
       selectFrame: deps.selectFrame, openPoint: deps.openPoint, openGlide: deps.openGlide, closePoint: deps.closePoint, jumped: deps.jumped,
       shareUrl: deps.shareUrl, share: deps.share,
       recent: () => readRecent().flatMap(item => {

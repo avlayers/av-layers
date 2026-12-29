@@ -154,6 +154,35 @@ it('uses the optimizer longitude at the date line, including five-decimal client
   expect(await suggest(client(() => Response.json(response)), request, options)).toMatchObject({ kind: 'no_task', solar_date: '2026-10-29' });
 });
 
+it('accepts 5-turnpoint ridge-baseline closed FAI triangles with either 4-leg or legacy 3-side legShares across rolling deploys', async () => {
+  const ridgeTps = [
+    origin,
+    { lat: 46.4048, lon: 8.215 },
+    { lat: 46.555, lon: 8.096 },
+    { lat: 46.4048, lon: 7.977 },
+    origin
+  ];
+  for (const legShares of [[0.17, 0.33, 0.33, 0.17], [0.34, 0.33, 0.33]]) {
+    const res: RouteEstimateResponse = {
+      ...estimate,
+      summary: { ...estimate.summary, maxFaiTriangleKm: 56, recommendedMode: 'fai' },
+      routes: [{
+        ...estimate.routes[0]!,
+        mode: 'fai',
+        closed: true,
+        distanceKm: 56,
+        xcMultiplier: 1.6,
+        xcPoints: 89.6,
+        legShares,
+        legSpeedsKmh: [24, 27, 25, 23],
+        turnpoints: ridgeTps
+      }]
+    };
+    const answer = await suggest(client(() => Response.json(res)), { ...origin, start, model }, options);
+    expect(answer).toMatchObject({ kind: 'proposals', tasks: [{ mode: 'fai', distance_km: 56 }] });
+  }
+});
+
 it('handles DST gaps, repeated hours, half-hour offsets and the date line', () => {
   for (const time of ['2026-03-08T02:30', '2026-11-01T01:30']) expect(() => instant(time, 'America/New_York')).toThrow('offset');
   expect(instant('2026-11-01T01:30-04:00', 'America/New_York')).toBe(Date.parse('2026-11-01T05:30Z'));

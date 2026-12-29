@@ -68,7 +68,7 @@ type ResolvedDisplay = Pick<PreviewIntent, 'units' | 'opacityChoices' | 'theme' 
 function startLayer(query: PreviewQuery, preferences: Pick<Preferences, 'fields'>): LayerId | null {
   if (query.layer) return query.layer;
   const { last, more } = preferences.fields();
-  return query.camera !== null || !last || last === 'lift' ? null : last === 'bl-convergence' ? convergenceLayer(more.terrainWave) : last;
+  return query.camera !== null || !last || last === 'lift' || last === 'xc-distance' ? null : last === 'bl-convergence' ? convergenceLayer(more.terrainWave) : last;
 }
 
 /**
@@ -76,7 +76,7 @@ function startLayer(query: PreviewQuery, preferences: Pick<Preferences, 'fields'
  * flag was written) that flag's old default; without a view link, the Field's remembered dock toggles and the Layers switches.
  * A link to Convergence says whether terrain and wave draw.
  */
-function resolveOverlays(query: PreviewQuery, preferences: Pick<Preferences, 'wind' | 'fields'>): OverlaySet & MoreSet {
+function resolveOverlays(query: PreviewQuery, preferences: Pick<Preferences, 'wind' | 'fields'>, offline = false): OverlaySet & MoreSet {
   const field = fieldOf(startLayer(query, preferences)) ?? 'lift';
   const flags = [query.cloudsVisible, query.rainVisible, query.isobarsVisible, query.convergenceLinesVisible, query.ascentOnly, query.windVisible];
   // Links write every flag; one from before wrote only those off their defaults, so a missing flag means that default.
@@ -86,7 +86,9 @@ function resolveOverlays(query: PreviewQuery, preferences: Pick<Preferences, 'wi
   const stored = fields.sets[field], legacyWind = fresh ? preferences.wind()?.visible : undefined;
   const base = oldLink ? { wind: legacyWind ?? true, clouds: true, rain: true, isobars: false, convergenceLines: false, ascentOnly: false }
     : { ...stored ?? { ...DEFAULT_OVERLAYS[field], ...(field === 'lift' && legacyWind !== undefined ? { wind: legacyWind } : {}) }, ...fields.more };
-  const fieldShown = (query.liftVisible ?? true) && !(query.ridge && RIDGE_BUILD !== '') && !query.xcDistance;
+  const storedXc = !offline && (typeof navigator === 'undefined' || navigator.onLine !== false)
+    && query.camera === null && !query.layer && query.liftVisible !== false && preferences.fields().last === 'xc-distance';
+  const fieldShown = (query.liftVisible ?? true) && !(query.ridge && RIDGE_BUILD !== '') && !(query.xcDistance || storedXc);
   return {
     wind: query.windVisible ?? base.wind, clouds: fieldShown && field === 'cloud-cover-total' ? false : query.cloudsVisible ?? base.clouds, rain: query.rainVisible ?? base.rain,
     isobars: query.isobarsVisible ?? base.isobars, convergenceLines: query.convergenceLinesVisible ?? base.convergenceLines,
@@ -101,12 +103,18 @@ function resolveOverlays(query: PreviewQuery, preferences: Pick<Preferences, 'wi
 }
 
 /** Resolve startup display settings. History restore keeps the current Layers and Settings choices. */
-export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preferences, 'units' | 'defaultUnits' | 'opacityChoices' | 'theme' | 'windgramTheme' | 'wind' | 'fields'>): ResolvedDisplay {
+export function resolveDisplay(
+  query: PreviewQuery,
+  preferences: Pick<Preferences, 'units' | 'defaultUnits' | 'opacityChoices' | 'theme' | 'windgramTheme' | 'wind' | 'fields'>,
+  offline = false
+): ResolvedDisplay {
   const storedWind = preferences.wind(query.reference), theme = query.theme ?? preferences.theme() ?? DEFAULT_THEME, opacityChoices = preferences.opacityChoices();
   const fields = preferences.fields();
-  const overlays = resolveOverlays(query, preferences);
-  const satActive = satelliteActive({ satelliteVisible: overlays.satellite }, typeof navigator === 'undefined' || navigator.onLine !== false);
-  const xcActive = Boolean(query.xcDistance) && !(query.ridge && RIDGE_BUILD !== '');
+  const overlays = resolveOverlays(query, preferences, offline);
+  const netOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+  const satActive = satelliteActive({ satelliteVisible: overlays.satellite }, netOnline);
+  const restoredXc = !offline && netOnline && query.camera === null && !query.layer && query.liftVisible !== false && fields.last === 'xc-distance';
+  const xcActive = (Boolean(query.xcDistance) || restoredXc) && !(query.ridge && RIDGE_BUILD !== '');
   return {
     // A pilot's saved unit preference takes precedence over shared URL units; explicit URL units apply when none is saved.
     units: mergeUnitPreferences(preferences.units(), query.units, preferences.defaultUnits()),
@@ -118,7 +126,7 @@ export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preference
     liftVisible: query.liftVisible ?? true,
     ridge: query.ridge && RIDGE_BUILD !== '',
     xcDistance: xcActive,
-    ...resolveXcSettings(query, query.xcDistance ? undefined : fields),
+    ...resolveXcSettings(query, query.xcDistance ? { xcStart: fields.xcStart } : fields),
     ...overlayIntent(overlays), ...moreIntent(overlays),
     satelliteActive: satActive,
     satelliteSeason: query.satelliteSeason ?? fields.satSeason ?? 'base',
@@ -192,7 +200,7 @@ export function createStartup(search: string, storage: StorageLike | null, offli
   const bare = bareOpen(new URLSearchParams(search), offline), stored = bare ? readStoredView(storage)?.camera ?? null : null;
   const firstVisit = bare && !stored && !offline, area = firstVisit ? first : null;
   const camera = query.camera ?? stored ?? (area && firstVisitCamera(area));
-  const storedWind = preferences.wind(query.reference), display = resolveDisplay(query, preferences);
+  const storedWind = preferences.wind(query.reference), display = resolveDisplay(query, preferences, offline);
   const model = initialModel(query.model, offline);
   const initialPointViewMode: PointViewMode = (query.site && !query.route && query.view && query.span) || (preferences.pointViewMode() ?? '3d');
   const initialFixedHeight = query.reference === 'agl' && typeof display.windHeight === 'number'

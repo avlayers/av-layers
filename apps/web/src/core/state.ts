@@ -1,5 +1,5 @@
 /** The state of the app: one plain object. The screen is drawn from it, and commands change it. */
-import type { FieldId, Run, WindHeight, XcMode, XcOptions, XcPolar } from '@av/feed';
+import type { FieldId, Run, WindHeight, XcMode, XcOptions, XcPolar, XcShape, XcWindow } from '@av/feed';
 import type { View } from '@av/map';
 import {
   DEFAULT_LIMITS,
@@ -70,6 +70,10 @@ export interface LinkedMoment {
   readonly zone: string;
 }
 
+export interface XcState extends XcOptions {
+  readonly hatches: boolean;
+  readonly start: XcWindow;
+}
 /** Range of the opacity of the colours. */
 export const OPACITY: ValueRange = [0.15, 1];
 export interface MapState extends Record<Overlay, boolean>, View {
@@ -298,11 +302,19 @@ export interface State {
   saved: readonly Spot[];
   /** The position of the pilot and its time, epoch ms. */
   me: { readonly at: Pos; readonly ms: number } | null;
-  xc: XcOptions;
+  xc: XcState;
   map: MapState;
 }
 
-export const NEW_XC: XcOptions = { shape: 'open', window: 'hour', polar: 'pg-sport' };
+export const NEW_XC: XcState = { shape: 'open', window: 'day', polar: 'pg-sport', hatches: true, start: 'day' };
+export const XC_SHAPES: readonly XcShape[] = ['open', 'triangle'];
+export const XC_WINDOWS: readonly XcWindow[] = ['hour', 'day'];
+export const XC_WING_NAMES: Readonly<Record<XcPolar, string>> = {
+  'pg-club': 'Club',
+  'pg-sport': 'Sport',
+  'pg-comp': 'Comp',
+  'hang-glider': 'HG'
+};
 
 /** Height above the ground of a start from a slope, m. */
 export const OFF_SLOPE = 10;

@@ -1,3 +1,4 @@
+import type { XcPolarId, XcWindowMode } from '@av/contracts/layers';
 import type { RouteWinds } from './route-winds';
 import type { ApiClient, ForecastRequestHandle, ForecastRequestSpec } from '@av/client';
 import type { Map } from 'maplibre-gl';
@@ -51,6 +52,8 @@ export interface RouteHost {
   retryOffline?(): void;
   /** The map jumped to frame a route starting at `at`. */
   jumped?(at: { lat: number; lon: number }): void;
+  /** Persists XC wing/start changes into `preferences.fields` and updates the URL. */
+  saveXc?(patch: { readonly xcPolar?: XcPolarId; readonly xcStart?: XcWindowMode }): void;
   /** Canonical share URL for the open route (`routeFit=1`, stamped `t=` and pinned `run=`). */
   shareUrl?(): string;
   /** Invokes the system share sheet (or clipboard fallback) for the open route. */

@@ -14,27 +14,22 @@ import { LAYERS, withUnit, xcHazardText } from './layers.ts';
 import { mapStage } from './MapView.tsx';
 
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
-const dirOf = (deg: number): string => COMPASS[Math.round(deg / 45) & 7]!;
 
 function xcContent(at: Pos): ComponentChildren {
-  const field = valueOf(layerAt('xc', xcHour()));
-  if (!field) return null;
-  if (field.hazardAt?.(...at))
+  const f = valueOf(layerAt('xc', xcHour()));
+  if (!f) return null;
+  if (f.hazardAt?.(...at))
     return (
       <span>
         <Mark kind="no" size="sm" /> {xcHazardText()}
       </span>
     );
-  const value = field.at(...at);
-  if (value == null || value < 1000) return null;
-  const isApprox = field.approximateAt ? field.approximateAt(...at) : Boolean(field.approximate);
-  const prefix = `${S.xc.shape === 'triangle' ? 'Δ ' : ''}${isApprox ? '≈' : ''}`;
-  const dist = `${LAYERS.xc.format!(value)} ${LAYERS.xc.unit()}`;
-  const deg = S.xc.shape === 'open' && value >= 10_000 ? (field.bearingAt?.(...at) ?? null) : null;
-  const dir = deg !== null ? ` · ${dirOf(deg)}` : '';
-  const peakMs = S.xc.window === 'day' ? (field.peakAt?.(...at) ?? null) : null;
-  const peak = peakMs !== null ? ` @ ${format().clock(clockNow().t(peakMs))}` : '';
-  return `${prefix}${dist}${dir}${peak}`;
+  const v = f.at(...at);
+  if (v == null || v < 1000) return null;
+  const approx = f.approximateAt?.(...at) ?? f.approximate;
+  const deg = S.xc.shape === 'open' && v >= 10_000 ? f.bearingAt?.(...at) : undefined;
+  const peak = S.xc.window === 'day' ? f.peakAt?.(...at) : undefined;
+  return `${S.xc.shape === 'triangle' ? 'Δ ' : ''}${approx ? '≈' : ''}${withUnit('xc', LAYERS.xc.step(v))}${deg != null ? ` · ${COMPASS[Math.round(deg / 45) & 7]}` : ''}${peak != null ? ` @ ${format().clock(clockNow().t(peak))}` : ''}`;
 }
 /** The value of the layer with its unit. Null without one, and for the wind, which is beside it anyway. */
 function layerContent(at: Pos): ComponentChildren {
@@ -50,14 +45,15 @@ function layerContent(at: Pos): ComponentChildren {
 const ROOM = 60;
 export function Pointer() {
   useBeat();
+  const stage = mapStage()!;
   const mouse = useMouse(
-    () => mapStage()!.el,
+    () => stage.el,
     target => !target.closest('[data-mark]')
   );
   if (!mouse) return null;
-  const { size } = mapStage()!;
-  const [x, y] = [mouse.x * size.w, mouse.y * size.h];
-  const at = mapStage()!.toWorld(x, y);
+  const x = mouse.x * stage.size.w;
+  const y = mouse.y * stage.size.h;
+  const at = stage.toWorld(x, y);
   const content = layerContent(at);
   const blow = S.map.wind || shownLayer() === 'speed' ? windNow()?.(...at) : null;
   if (!content && !blow) return null;

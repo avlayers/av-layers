@@ -19,5 +19,5 @@ export const POINT_ACTIONS: readonly PointAction[] = [
   { id: 'sounding', label: 'Sounding', hint: 'Sounding (Skew-T)', glyph: 'sounding', icon: true },
   { id: 'meteogram', label: 'Meteogram', hint: 'Meteogram', glyph: 'meteogram', icon: true },
   { id: 'models', label: 'Models', hint: 'Compare models at this point', glyph: 'models', inMenu: true },
-  { id: 'route', label: 'Route', hint: 'Start a route here, or add this point to it', glyph: 'route', inMenu: true }
+  { id: 'route', label: 'Route', hint: 'Start or add to route', glyph: 'route', icon: true }
 ];
