@@ -12,8 +12,10 @@ import {
 import { decodeXcKm, XC_OVERVIEW_ZOOM, XC_POLARS, xcFileKey } from '@av/contracts/xc-file';
 import { MAX_XC_RESPONSE_BYTES, type RouteEstimateResponse } from '@av/contracts/xc-route';
 import { parseRouteWeatherIndex, routeWeatherKey, routeWeatherPrefix } from '@av/contracts/route-weather';
+import { seriesPrefix } from '@av/contracts/wind-series';
 import { taggedJson } from '../src/http';
 import { inFlightAllocationBytes, reserveAllocation, reserveOptionalAllocation, ResourceLimitError } from '../src/resources';
+import { ABSENT_MS } from '../src/tile-file';
 import { airspaceTilesAround, suggestXcRoutes, type XcLattice } from '@av/xc';
 import { batchPageSpans } from '../src/xc-estimate';
 import { frameLayout } from '../src/wind-data';
@@ -22,7 +24,7 @@ import { routeWeather } from '../src/xc-weather';
 import { fetchRouteEstimate, fetchXcTile } from '@av/client/xc';
 import type { PinnedBuild } from '@av/client';
 import { attachNativeProfiles, createV5Fixture, finePoint, NOW } from './v5-fixture';
-import { fetchApi, limiter, MemoryCache, storeManifest, workerEnv } from './api-env';
+import { apiRequest, fetchApi, gate, limiter, MemoryCache, storeManifest, waitContext, workerEnv } from './api-env';
 
 const writerPath = '../../archive/src/xc-file.js';
 type Range = { offset: number; length: number };
@@ -447,6 +449,239 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
     f.objects.delete(key);
     const pruned = await read(f.manifest.model);
     expect(await pruned.text()).toBe(task);
+  });
+
+  it('surfaces empty or malformed series indexes as 503 on eligible /route-estimate without negative caching, matching compact route-weather control', async () => {
+    const { f } = makeFixtureWithMapData();
+    const model = f.manifest.model, path = `/v1/models/${model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`;
+    const seriesIndexKey = `${seriesPrefix(model, f.buildId)}/index.json`;
+    const compactIndexKey = routeWeatherKey(routeWeatherPrefix(model, f.buildId));
+
+    const storePath = '../../../tests/memory-storage.js', seriesPath = '../../batch/src/wind-series.js';
+    type CopyStore = { set(key: string, value: Uint8Array): void; objects: Map<string, { bytes: Uint8Array }> };
+    const { MemoryStorage } = await import(storePath) as { MemoryStorage: new () => CopyStore };
+    const { writeWindSeries } = await import(seriesPath) as { writeWindSeries(store: CopyStore, model: string): Promise<{ status: string }> };
+    const store = new MemoryStorage();
+    for (const [key, bytes] of f.objects) store.set(key, bytes);
+    expect(await writeWindSeries(store, model)).toMatchObject({ status: 'written' });
+    for (const [key, { bytes }] of store.objects) if (key.startsWith('series/')) {
+      f.objects.set(key, bytes);
+      f.shardSha.set(key, sha(bytes));
+    }
+    const validSeriesIndex = f.objects.get(seriesIndexKey)!;
+
+    const baselineRes = await fetchApi(f.app, path, workerEnv(estimateBucket(f), { AV_RESPONSE_CACHE: 'off', AV_ROUTE_WEATHER: 'off', AV_ROUTE_SERIES: 'off' }));
+    expect(baselineRes.status).toBe(200);
+    const baseline = await baselineRes.text();
+
+    const makeSeriesEnv = (opts: { failIndex?: () => boolean; blockIndex?: () => Promise<void> } = {}) => {
+      const base = estimateBucket(f);
+      let indexReads = 0;
+      const bucket = {
+        ...base,
+        async get(key: string, options?: { range?: Range }) {
+          if (key === seriesIndexKey) {
+            indexReads++;
+            if (opts.failIndex?.()) throw new Error('r2 transient series index error');
+            if (opts.blockIndex) await opts.blockIndex();
+          }
+          return base.get(key, options);
+        }
+      };
+      const env = workerEnv(bucket, { AV_RESPONSE_CACHE: 'off', AV_ROUTE_WEATHER: 'off', AV_ROUTE_SERIES: model });
+      return {
+        env,
+        reads: () => indexReads,
+        call: (init?: RequestInit) => fetchApi(f.app, path, env, init ? { init } : undefined)
+      };
+    };
+
+    // 1. Present zero-byte series index -> 503 publication-invalid (never masked as fallback, never negatively cached).
+    {
+      const api = makeSeriesEnv();
+      f.objects.set(seriesIndexKey, new Uint8Array(0));
+      for (const attempt of [1, 2]) {
+        const res = await api.call();
+        expect(res.status, `empty attempt ${attempt}`).toBe(503);
+        expect(res.headers.get('cache-control')).toBe('no-store');
+        expect(res.headers.get('retry-after')).toBeNull();
+        expect(await res.json()).toMatchObject({ title: 'publication-invalid' });
+        expect(api.reads()).toBe(attempt);
+      }
+      f.objects.set(seriesIndexKey, validSeriesIndex);
+      const recovered = await api.call();
+      expect(recovered.status).toBe(200);
+      expect(recovered.headers.get('server-timing')).toContain('series');
+      expect(await recovered.text()).toBe(baseline);
+      expect(api.reads()).toBe(3);
+    }
+
+    // 2. Malformed nonempty series index -> 503 publication-invalid, immediate recovery on valid replacement.
+    {
+      const api = makeSeriesEnv();
+      for (const [i, bad] of ([new TextEncoder().encode('{'), encJson({ version: 1 })] as const).entries()) {
+        f.objects.set(seriesIndexKey, bad);
+        const res = await api.call();
+        expect(res.status).toBe(503);
+        expect(res.headers.get('cache-control')).toBe('no-store');
+        expect(await res.json()).toMatchObject({ title: 'publication-invalid' });
+        expect(api.reads()).toBe(i + 1);
+      }
+      f.objects.set(seriesIndexKey, validSeriesIndex);
+      const recovered = await api.call();
+      expect(recovered.status).toBe(200);
+      expect(recovered.headers.get('server-timing')).toContain('series');
+      expect(await recovered.text()).toBe(baseline);
+      expect(api.reads()).toBe(3);
+    }
+
+    // 3. Transient storage error on series index -> retryable 503 publication-unavailable, not masked or negatively cached.
+    {
+      let failing = true;
+      const api = makeSeriesEnv({ failIndex: () => failing });
+      const failed = await api.call();
+      expect(failed.status).toBe(503);
+      expect(failed.headers.get('cache-control')).toBe('no-store');
+      expect(failed.headers.get('retry-after')).toBe('1');
+      expect(await failed.json()).toMatchObject({ title: 'publication-unavailable' });
+      expect(api.reads()).toBe(1);
+      failing = false;
+      const recovered = await api.call();
+      expect(recovered.status).toBe(200);
+      expect(recovered.headers.get('server-timing')).toContain('series');
+      expect(await recovered.text()).toBe(baseline);
+      expect(api.reads()).toBe(2);
+    }
+
+    // 4. Aborted /route-estimate while series index is in flight -> 499 immediately, does not negatively cache absence.
+    {
+      const blocked = gate();
+      let block = true;
+      const api = makeSeriesEnv({
+        blockIndex: async () => {
+          if (!block) return;
+          block = false;
+          blocked.open();
+          await blocked.released;
+        }
+      });
+      const ctrl = new AbortController(), ctx = waitContext();
+      const pending = f.app.fetch(apiRequest(path, { signal: ctrl.signal }), api.env, ctx.ctx as never);
+      await blocked.opened;
+      ctrl.abort(new Error('client-aborted'));
+      const aborted = await pending;
+      expect(aborted.status).toBe(499);
+      expect(aborted.headers.get('cache-control')).toBe('no-store');
+      blocked.release();
+      await ctx.settle();
+      const ok = await api.call();
+      expect(ok.status).toBe(200);
+      expect(ok.headers.get('server-timing')).toContain('series');
+      expect(await ok.text()).toBe(baseline);
+    }
+
+    // 5. Actual missing series index (object === null) -> clean fallback, bounded negative cache for ABSENT_MS, then recovery.
+    {
+      const api = makeSeriesEnv();
+      f.objects.delete(seriesIndexKey);
+      const miss = await api.call();
+      expect(miss.status).toBe(200);
+      expect(miss.headers.get('server-timing')).not.toContain('series');
+      expect(await miss.text()).toBe(baseline);
+      expect(api.reads()).toBe(1);
+
+      f.objects.set(seriesIndexKey, validSeriesIndex);
+      vi.setSystemTime(NOW + ABSENT_MS - 1_000);
+      const cachedAbsent = await api.call();
+      expect(cachedAbsent.status).toBe(200);
+      expect(cachedAbsent.headers.get('server-timing')).not.toContain('series');
+      expect(await cachedAbsent.text()).toBe(baseline);
+      expect(api.reads()).toBe(1);
+
+      vi.setSystemTime(NOW + ABSENT_MS + 1);
+      const recovered = await api.call();
+      expect(recovered.status).toBe(200);
+      expect(recovered.headers.get('server-timing')).toContain('series');
+      expect(await recovered.text()).toBe(baseline);
+      expect(api.reads()).toBe(2);
+    }
+
+    // 6. Control: compact route-weather directory (`xc-weather.ts`) has the same semantics for zero-byte, malformed, and absent.
+    vi.setSystemTime(NOW);
+    await publishRoutes(f);
+    const validCompactIndex = f.objects.get(compactIndexKey)!, validCompactSha = f.shardSha.get(compactIndexKey)!;
+    const makeCompactEnv = () => {
+      const base = estimateBucket(f);
+      let indexReads = 0;
+      const bucket = {
+        ...base,
+        async get(key: string, options?: { range?: Range }) {
+          if (key === compactIndexKey) indexReads++;
+          return base.get(key, options);
+        }
+      };
+      const env = workerEnv(bucket, { AV_RESPONSE_CACHE: 'off', AV_ROUTE_WEATHER: model, AV_ROUTE_SERIES: 'off' });
+      return { reads: () => indexReads, call: () => fetchApi(f.app, path, env) };
+    };
+
+    {
+      const api = makeCompactEnv();
+      // Present zero-byte compact directory (even with matching sha256 metadata) -> 503 publication-invalid, not negatively cached.
+      const empty = new Uint8Array(0);
+      f.objects.set(compactIndexKey, empty);
+      f.shardSha.set(compactIndexKey, sha(empty));
+      const emptyRes = await api.call();
+      expect(emptyRes.status).toBe(503);
+      expect(emptyRes.headers.get('cache-control')).toBe('no-store');
+      expect(await emptyRes.json()).toMatchObject({ title: 'publication-invalid' });
+      expect(api.reads()).toBe(1);
+
+      // Malformed nonempty compact directory (with matching sha256 metadata) -> 503 publication-invalid, not cached.
+      const malformed = new Uint8Array([1, 2, 3, 4]);
+      f.objects.set(compactIndexKey, malformed);
+      f.shardSha.set(compactIndexKey, sha(malformed));
+      const badRes = await api.call();
+      expect(badRes.status).toBe(503);
+      expect(badRes.headers.get('cache-control')).toBe('no-store');
+      expect(await badRes.json()).toMatchObject({ title: 'publication-invalid' });
+      expect(api.reads()).toBe(2);
+
+      // Immediate recovery without restarting isolate or advancing time.
+      f.objects.set(compactIndexKey, validCompactIndex);
+      f.shardSha.set(compactIndexKey, validCompactSha);
+      const ok = await api.call();
+      expect(ok.status).toBe(200);
+      expect(ok.headers.get('server-timing')).toContain('route-weather');
+      expect(await ok.text()).toBe(baseline);
+      expect(api.reads()).toBe(3);
+    }
+
+    {
+      const api = makeCompactEnv();
+      f.objects.delete(compactIndexKey);
+      const miss = await api.call();
+      expect(miss.status).toBe(200);
+      expect(miss.headers.get('server-timing')).not.toContain('route-weather');
+      expect(await miss.text()).toBe(baseline);
+      expect(api.reads()).toBe(1);
+
+      f.objects.set(compactIndexKey, validCompactIndex);
+      f.shardSha.set(compactIndexKey, validCompactSha);
+      vi.setSystemTime(NOW + ABSENT_MS - 1_000);
+      const cachedAbsent = await api.call();
+      expect(cachedAbsent.status).toBe(200);
+      expect(cachedAbsent.headers.get('server-timing')).not.toContain('route-weather');
+      expect(api.reads()).toBe(1);
+
+      vi.setSystemTime(NOW + ABSENT_MS + 1);
+      const recovered = await api.call();
+      expect(recovered.status).toBe(200);
+      expect(recovered.headers.get('server-timing')).toContain('route-weather');
+      expect(await recovered.text()).toBe(baseline);
+      expect(api.reads()).toBe(2);
+    }
+
+    expect(inFlightAllocationBytes()).toBe(0);
   });
 
   it('limits the estimate to usable departure frames and rejects out-of-domain coordinates before reading weather', async () => {

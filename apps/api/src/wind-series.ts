@@ -6,12 +6,11 @@ import { ensureLive } from './http';
 import { fail, Problem } from './problem';
 import { requireMapData } from './publication';
 import { binaryRead, ByteCache, ISOLATE_CACHE_BUDGETS, countCacheHit, getR2Object, mapBounded, parseBoundedJson, perBucket, readObjectBytes, readVerifiedRange, type WaitContext } from './resources';
+import { ABSENT_MS } from './tile-file';
 import { verified } from './wind-data';
 
 type Entry = StoredModelPointer['retained'][number];
 interface Copy { index: WindSeries; kinds: Map<string, WindSeries['kinds'][number]> }
-/** A build without a copy is asked about again after this long: the copy lands minutes after the build publishes. */
-const ABSENT_MS = 60_000;
 /**
  * The longest range one read covers, as a frame pack's: a range read is charged twice its length against the isolate's
  * read budget, which map loads share. A longer run is read in pieces; a chunk longer than this is one piece.
@@ -38,7 +37,10 @@ export async function seriesIndex(bucket: R2Bucket, m: ManifestV5, entry: Entry,
     const objectKey = `${seriesPrefix(m.model, m.buildId)}/index.json`;
     const bytes = await binaryRead(bucket, JSON.stringify(['series-index', objectKey, mapData.sha256, mapData.bytes]), async ownerSignal => {
       const object = await getR2Object(bucket, objectKey, ctx);
-      return object ? readObjectBytes(object, SERIES_INDEX_LIMIT, false, ctx, ownerSignal) : new Uint8Array(0);
+      if (!object) return new Uint8Array(0);
+      const raw = await readObjectBytes(object, SERIES_INDEX_LIMIT, false, ctx, ownerSignal);
+      if (!raw.length) return fail(503, 'publication-invalid', 'Invalid series index');
+      return raw;
     }, ctx, signal);
     ensureLive(entry.expiresAt);
     if (!bytes.length) cache.set(key, copy = { absent: true }, 64, Date.now() + ABSENT_MS);
