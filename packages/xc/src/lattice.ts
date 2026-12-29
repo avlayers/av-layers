@@ -43,6 +43,13 @@ const SEVERE_WIND_KMH = STAR_RATING_PARAMETERS.extremeAloftKmh;
 export const XC_SEVERE_ROUTE = 1;
 /** Bit 1: active storm (`precip.storm >= 1`), shown anywhere in daylight. */
 export const XC_SEVERE_STORM = 2;
+/** Per-cell-frame hazard cause bitmask populated on windowed lattices for `unflyableDetail` classification. */
+export const XC_HAZ_STORM = 1;
+export const XC_HAZ_RAIN = 2;
+export const XC_HAZ_LOW_CLOUD = 4;
+export const XC_HAZ_GUST = 8;
+export const XC_HAZ_WIND_ALOFT = 16;
+export const XC_HAZ_STAR = 32;
 const RAD = Math.PI / 180;
 
 export interface GridMetricBasis {
@@ -75,6 +82,8 @@ export interface XcLattice {
   readonly windU: Float32Array;
   readonly windV: Float32Array;
   readonly hazard: Uint8Array;
+  /** Optional per-cell-frame cause bitmask (`XC_HAZ_*`), populated on windowed `/route-estimate` lattices. */
+  readonly hazardMask?: Uint8Array;
   /** `1` where `hazard` comes solely from non-extreme model wind/gust thresholds (no storm, heavy rain, or low-cloud shrouding). */
   readonly windOnlyHazard?: Uint8Array;
   /** `0.25 m/s`-quantized `max(speed500m, speedTop)` per frame-cell so directional shear cannot hide behind a vector-mean BL wind. */
@@ -612,10 +621,11 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
     return { fx: (gx - (c0 * xcStride + centerHalf)) / xcStride, fy: (g.y - (r0 * xcStride + centerHalf)) / xcStride };
   };
 
+  const full = !opts.window;
   const cells = columns * rows;
-  // Coordinates and metric basis, ground and masks, then four fields and eight flags/quantized bytes per frame.
+  // Coordinates and metric basis, ground and masks, then four fields and eight (nine windowed) flags/quantized bytes per frame.
   const active = Math.min(F, opts.frameConcurrency ?? 4);
-  const estBytes = cells * (32 + 19 + 2 * active + F * (16 + 8))
+  const estBytes = cells * (32 + 19 + 2 * active + F * (16 + (full ? 8 : 9)))
     + (columns + rows) * (20 + 12 * active) + 4 * (rows + Math.min(columns, 120) * Math.min(rows, 60));
   const releaseAlloc = opts.onAllocateBytes?.(estBytes);
   try {
@@ -652,6 +662,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
     const ceilingM = new Float32Array(F * cells).fill(NaN), climbMps = new Float32Array(F * cells);
     const windU = new Float32Array(F * cells), windV = new Float32Array(F * cells);
     const hazard = new Uint8Array(F * cells), windOnlyHazard = new Uint8Array(F * cells);
+    const hazardMask = full ? undefined : new Uint8Array(F * cells);
     const windLayerQ = new Uint8Array(F * cells), windTermQ = new Uint8Array(F * cells);
     const severeHazard = new Uint8Array(F * cells), severeUnavailable = new Uint8Array(F * cells);
     const unavailable = new Uint8Array(F * cells), daylight = new Uint8Array(F * cells);
@@ -659,7 +670,7 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
     const baseLattice: XcLattice = {
       model, buildId, localSolarDate, columns, rows, dxM, dyM, rowInvDx, wrapLongitude, frames,
       lats, lons, groundM, crestM, covered, land, ceilingM, climbMps, windU, windV,
-      hazard, windOnlyHazard, windLayerQ, windTermQ, severeHazard, severeUnavailable, unavailable, daylight, projectToLattice,
+      hazard, ...(hazardMask ? { hazardMask } : {}), windOnlyHazard, windLayerQ, windTermQ, severeHazard, severeUnavailable, unavailable, daylight, projectToLattice,
       ...(opts.airspace ? { airspace: opts.airspace } : {})
     };
     let metricBasis: GridMetricBasis;
@@ -682,7 +693,6 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
 
     fillLatticeDaylight(baseLattice, natG, xcStride, colNx, rowNy);
 
-    const full = !opts.window;
     const capture = full && targetStepM === ROUTE_STEP_M ? opts.capture : undefined;
     const read = !full && targetStepM === ROUTE_STEP_M ? await opts.readRouteWindow?.(
       colNx0.map(x => Math.floor(x / xcStride)), rowNy0.map(y => Math.floor(y / xcStride))
@@ -946,6 +956,11 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
             if (cellHaz || lowByLcl) {
               covered[cell] = 1;
               hazard[fc] = 1;
+              if (gust.max !== null && gust.max > 0) windTermQ[fc] = Math.min(255, Math.ceil(gust.max * 4));
+              if (hazardMask) {
+                hazardMask[fc] = (storm ? XC_HAZ_STORM : 0) | (rainHaz ? XC_HAZ_RAIN : 0)
+                  | (lowByLcl ? XC_HAZ_LOW_CLOUD : 0) | (gustHaz ? XC_HAZ_GUST : 0) | (starHaz ? XC_HAZ_STAR : 0);
+              }
               localHard[cell] = 1;
               if (!isKnown(prec.st) || starMiss) conv[cell] = 1;
               const fMiss = !isKnown(prec.st) || !isKnown(gust.st) || starMiss || capeMiss;
@@ -1005,6 +1020,12 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
           if (sevBits) severeHazard[fc] = sevBits;
           else if (miss) severeUnavailable[fc] = 1;
           if (cellHaz || lowCloudHaz || aloftWindHaz || sevWind) hazard[fc] = 1;
+          if (hazardMask) {
+            const aloftBit = aloftWindHaz || (windOk && effAloftMps > MAX_ALOFT_WIND_CEILING_MPS);
+            hazardMask[fc] = (storm ? XC_HAZ_STORM : 0) | (rainHaz ? XC_HAZ_RAIN : 0)
+              | (lowCloudHaz ? XC_HAZ_LOW_CLOUD : 0) | (gustHaz ? XC_HAZ_GUST : 0)
+              | (aloftBit ? XC_HAZ_WIND_ALOFT : 0) | (starHaz ? XC_HAZ_STAR : 0);
+          }
           if (miss) unavailable[fc] = 1;
           if (Number.isFinite(cellCeil)) ceilingM[fc] = cellCeil;
           climbMps[fc] = cellClimb;

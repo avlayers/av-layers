@@ -78,7 +78,7 @@ export async function suggest(api: LaunchClient, args: Launch & { mode?: XcQuery
   if (!same(estimate.origin) || estimate.localSolarDate !== solar_date || (polar && polar !== estimate.polar)
     || estimate.trimSpeedKmh !== (polar ? XC_POLAR_SPEEDS_KMH[polar] : Math.round(solverTrimKmh(speed!) * 10) / 10)
     || (ground !== undefined && estimate.origin.groundM !== Math.round(ground))
-    || routes.length !== new Set(routes.map(r => r.mode)).size || (routes.length && summary.unflyableReason)) throw mismatch();
+    || routes.length !== new Set(routes.map(r => r.mode)).size || (routes.length && (summary.unflyableReason || summary.unflyableDetail))) throw mismatch();
   const tasks = routes.map((r, i) => {
     const { points, taskSpeed, dwellS, startMs } = unpackSuggestedRoute(r, origin);
     const frame = frames.find(f => f.id === r.startFrame);
@@ -101,7 +101,18 @@ export async function suggest(api: LaunchClient, args: Launch & { mode?: XcQuery
       app_url: taskLink(options, build, frame.validTime, points, pace, startMs, r.legSpeedsKmh, dwellS, estimate.polar)
     };
   });
+  const raw = !tasks.length ? summary.unflyableDetail : undefined;
+  const validMs = raw?.validTime ? Date.parse(raw.validTime) : NaN;
+  const detail = raw ? {
+    cause: raw.cause,
+    ...raw.scope ? { scope: raw.scope } : {},
+    ...raw.ceilingM !== undefined ? (raw.ceilingDatum === 'AGL' ? { ceiling_agl_m: raw.ceilingM } : { ceiling_msl_m: raw.ceilingM }) : {},
+    ...raw.flightLevel !== undefined ? { flight_level: raw.flightLevel } : {},
+    ...raw.windKmh !== undefined ? { wind_kmh: raw.windKmh } : {},
+    ...raw.validTime ? { valid_utc: raw.validTime, ...(Number.isFinite(validMs) ? { valid_local: localTime(validMs, timeZone) } : {}) } : {}
+  } : undefined;
   return { ...context, kind: tasks.length ? 'proposals' : 'no_task', reason: summary.unflyableReason,
+    ...detail ? { detail } : {},
     wing: estimate.polar ?? 'custom', solver_speed_kmh: speed, trim_kmh: estimate.trimSpeedKmh, optimizer_ground_msl_m: estimate.origin.groundM,
     launch_height: given !== undefined ? 'given' : site?.launch ? 'catalogue' : 'model_ground',
     launch: site?.launch && { ...launchName(site.launch), attribution: ATTRIBUTION },

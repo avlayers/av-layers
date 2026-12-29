@@ -54,6 +54,7 @@ export type {
   XcPolar,
   XcShape,
   XcTask,
-  XcUnflyable,
+  XcUnflyableCause,
+  XcUnflyableDetail,
   XcWindow
 } from './feed.ts';

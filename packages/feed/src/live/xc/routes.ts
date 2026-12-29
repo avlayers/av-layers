@@ -6,7 +6,7 @@ import { resolveXcEstimateTime, type RouteEstimateResponse } from '@av/contracts
 import { lengthOf, routeLine, type LatLon } from '@av/pilot';
 import { perObject } from '@av/sky/cache';
 import type { Clock } from '../../clock.ts';
-import type { Choice, Standing, XcEstimate, XcPolar, XcWindow } from '../../feed.ts';
+import type { Choice, Standing, XcEstimate, XcPolar, XcUnflyableDetail, XcWindow } from '../../feed.ts';
 import { blank, unserved, type Blank, type Reading } from '../../reading.ts';
 import { isShown } from '../mapframe.ts';
 import { DELAY_MS, type RequestCache } from '../requests.ts';
@@ -27,8 +27,15 @@ const validFramesOf = perObject((run: LiveRun) =>
   run.build.manifest.frames.map(f => ({ validMs: Date.parse(f.validTime) })).filter(f => f.validMs <= run.mapUntil)
 );
 
+function toUnflyableDetail(d: RouteEstimateResponse['summary']['unflyableDetail']): XcUnflyableDetail | undefined {
+  if (!d) return undefined;
+  const { windKmh, ...rest } = d;
+  return windKmh !== undefined ? { ...rest, windMps: windKmh * KMH_TO_MPS } : rest;
+}
+
 function toEstimate(res: RouteEstimateResponse, run: LiveRun, origin: Standing, polar: XcPolar): XcEstimate {
   const originPlace: LatLon = { lat: origin.lat, lon: lonNear(origin.lon, 0) };
+  const unflyableDetail = toUnflyableDetail(res.summary.unflyableDetail);
   return {
     from: run,
     controlled: res.controlled,
@@ -37,6 +44,7 @@ function toEstimate(res: RouteEstimateResponse, run: LiveRun, origin: Standing, 
     localSolarDate: res.localSolarDate,
     recommendedMode: res.summary.recommendedMode,
     unflyableReason: res.summary.unflyableReason,
+    ...(unflyableDetail && { unflyableDetail }),
     routes: res.routes.map(r => {
       const last = r.turnpoints.length - 1;
       const pts = routeLine(r.turnpoints.map((tp, i) => (i === 0 || (r.closed && i === last) ? originPlace : tp)));

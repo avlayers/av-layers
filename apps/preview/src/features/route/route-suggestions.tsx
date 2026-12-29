@@ -4,7 +4,7 @@ import { unpackSuggestedRoute } from '@av/client/route/suggestion';
 import { DEFAULT_XC_POLAR, XC_ROUTE_MODES, type XcPolarId, type XcRouteMode } from '@av/contracts/layers';
 import { resolveXcEstimateTime, type RouteEstimateResponse, type XcWindowMode } from '@av/contracts/xc-route';
 import { Glyph } from '../../ui/glyphs';
-import { dispDist, UNFLYABLE_TIP, WINDOW_CHOICES, WING_CHOICES, xcChoiceRow, xcTaskCue } from '../xc/xc-choices';
+import { dispDist, formatUnflyable, WINDOW_CHOICES, WING_CHOICES, xcChoiceRow, xcTaskCue } from '../xc/xc-choices';
 import { fetchRouteEstimate, routeEstimateQuery } from '@av/client/xc';
 
 const MODE_META: Readonly<Record<XcRouteMode, readonly [string, string]>> = {
@@ -25,28 +25,28 @@ function XcWingRow({ xcPolar = DEFAULT_XC_POLAR, xcStart = 'day', onPolar, onSta
   );
 }
 
-function XcSuggestBar({ estimate, suggesting, activeMode, units, warning, onPick, onRefresh }: {
+function XcSuggestBar({ estimate, suggesting, activeMode, units, timeZone, warning, onPick, onRefresh }: {
   readonly estimate: RouteEstimateResponse | null;
   readonly suggesting: boolean;
   readonly activeMode: XcRouteMode | null;
   readonly units: DisplayUnits;
+  readonly timeZone?: string;
   readonly warning?: string;
   readonly onPick?: (mode: XcRouteMode) => void;
   readonly onRefresh?: () => void;
 }) {
   if (!estimate && !suggesting) return null;
   const imperial = baseUnitSystem(units) === 'imperial', unit = imperial ? 'mi' : 'km';
-  const emptyReason = !suggesting && estimate && !estimate.routes.length
-    ? UNFLYABLE_TIP[estimate.summary.unflyableReason ?? 'unavailable']
+  const empty = !suggesting && estimate && !estimate.routes.length
+    ? formatUnflyable(estimate.summary, units, timeZone)
     : null;
-  const isHazard = emptyReason !== null && estimate?.summary.unflyableReason === 'hazard';
-  const btnTip = suggesting ? 'Finding routes…' : emptyReason ? `${emptyReason} · Suggest route` : 'Suggest route';
+  const btnTip = suggesting ? 'Finding routes…' : empty ? `${empty.label} · Suggest route` : 'Suggest route';
   return (
     <div class="route-suggest-bar" aria-busy={suggesting ? 'true' : undefined}>
-      {emptyReason ? (
-        <div class="route-sens-pill route-suggest-empty" role="status" data-tone={isHazard ? 'hazard' : 'muted'}>
-          {isHazard ? <Glyph id="warn" width={14} height={14} /> : null}
-          <span>{emptyReason}</span>
+      {empty ? (
+        <div class="route-sens-pill route-suggest-empty" role="status" data-tone={empty.tone} title={empty.text !== empty.label ? empty.text : undefined}>
+          {empty.glyph ? <Glyph id={empty.glyph} width={14} height={14} /> : null}
+          <span>{empty.text}</span>
         </div>
       ) : (
         <div class="route-suggest-modes" role="group" aria-label="Suggested tasks">
@@ -80,4 +80,4 @@ function XcSuggestBar({ estimate, suggesting, activeMode, units, warning, onPick
   );
 }
 
-export const routeSuggestions = { fetchRouteEstimate, resolveXcEstimateTime, routeEstimateQuery, unpackSuggestedRoute, XcSuggestBar, XcWingRow };
+export const routeSuggestions = { fetchRouteEstimate, formatUnflyable, resolveXcEstimateTime, routeEstimateQuery, unpackSuggestedRoute, XcSuggestBar, XcWingRow };

@@ -281,3 +281,28 @@ it('handles DST gaps, repeated hours, half-hour offsets and the date line', () =
   expect(() => read(link.href + '&routeAt=2026-02-30T12:00Z')).toThrow();
   expect(() => taskInput({ start, points: [origin, { ...origin, lat: origin.lat + 0.000001 }] }, options.appOrigin)).toThrow('distinct');
 });
+
+it('maps unflyableDetail to snake_case fields on no_task and rejects populated routes carrying unflyableDetail (#1803)', async () => {
+  const emptySummary = { ...estimate.summary, recommendedMode: null, bestStartFrame: null, bestBearingDeg: null };
+  for (const [unflyableDetail, expected] of [
+    [{ cause: 'airspace-ceiling', scope: 'start', ceilingM: 1981, ceilingDatum: 'MSL' }, { cause: 'airspace-ceiling', scope: 'start', ceiling_msl_m: 1981 }],
+    [{ cause: 'airspace-ceiling', scope: 'start', ceilingM: 152, ceilingDatum: 'AGL' }, { cause: 'airspace-ceiling', scope: 'start', ceiling_agl_m: 152 }],
+    [{ cause: 'airspace-ceiling', scope: 'start', flightLevel: 75 }, { cause: 'airspace-ceiling', scope: 'start', flight_level: 75 }],
+    [{ cause: 'gusts', scope: 'start', windKmh: 62, validTime: '2026-10-30T13:00:00.000Z' }, { cause: 'gusts', scope: 'start', wind_kmh: 62, valid_utc: '2026-10-30T13:00:00.000Z', valid_local: '14:00' }]
+  ] as const) {
+    const res = { ...estimate, routes: [], summary: { ...emptySummary, unflyableReason: 'hazard' as const, unflyableDetail } };
+    const answer = await suggest(client(() => Response.json(res)), { ...origin, model, start }, options);
+    expect(answer).toMatchObject({ kind: 'no_task', reason: 'hazard', detail: expected });
+  }
+  const withoutDetail = { ...estimate, routes: [], summary: { ...emptySummary, unflyableReason: 'no-lift' as const } };
+  const legacy = await suggest(client(() => Response.json(withoutDetail)), { ...origin, model, start }, options);
+  expect(legacy).toMatchObject({ kind: 'no_task', reason: 'no-lift' });
+  expect(legacy).not.toHaveProperty('detail');
+
+  // Populated routes carrying unflyableDetail are rejected by schema/invariant check.
+  const contradictory = {
+    ...estimate,
+    summary: { ...estimate.summary, unflyableDetail: { cause: 'storm' as const, scope: 'start' as const } }
+  };
+  await expect(suggest(client(() => Response.json(contradictory)), { ...origin, model, start }, options)).rejects.toThrow();
+});

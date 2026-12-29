@@ -1,6 +1,9 @@
 /** Barrier-safe Float32 space-time reach solver (`solveXcOpenGrid`) over `ddaGridSegment` and `getLatticeMetricBasis`. */
 import { ddaGridSegment, lonNear } from '@av/contracts/geometry';
-import { getLatticeMetricBasis, type GridMetricBasis, type XcLattice } from './lattice.ts';
+import {
+  getLatticeMetricBasis, XC_HAZ_GUST, XC_HAZ_LOW_CLOUD, XC_HAZ_RAIN, XC_HAZ_STORM, XC_HAZ_WIND_ALOFT, XC_SEVERE_STORM,
+  type GridMetricBasis, type XcLattice
+} from './lattice.ts';
 import { aloftWindCeilingMps, effectiveXcAirspeedMps, maxTerminalGustMps, wingFromSpeedKmh, type XcWingPolar } from './polar.ts';
 import { solarDayIndex } from './solar-day.ts';
 
@@ -316,6 +319,73 @@ export function isHardHazard(
   if (!lattice.hazard[fc]) return false;
   if (!allowWindHazard || !Number.isFinite(speedSq) || !lattice.windOnlyHazard?.[fc]) return true;
   return terminal && (lattice.windTermQ?.[fc] ?? 0) * 0.25 > maxTerminalGustMps(polar);
+}
+
+export type WeatherHazardCause = 'storm' | 'rain' | 'low-cloud' | 'gusts' | 'wind-aloft' | 'hazard';
+
+export interface HardHazardClassification {
+  readonly cause: WeatherHazardCause;
+  readonly windKmh?: number;
+}
+
+const ceilKmh = (mps: number): number | undefined => {
+  if (!Number.isFinite(mps) || mps <= 0) return undefined;
+  const v = Math.min(500, Math.ceil(mps * 3.6 - 1e-6));
+  return v > 0 ? v : undefined;
+};
+
+/**
+ * Classifies a cell-frame hard hazard with strict boolean equivalence to `isHardHazard`,
+ * enforcing meteorological priority (`storm -> rain -> low-cloud -> gusts -> wind-aloft -> hazard`)
+ * so convective storms with strong aloft wind report `storm` instead of `wind-aloft`.
+ */
+export function classifyHardHazard(
+  lattice: Pick<XcLattice, 'hazard' | 'hazardMask' | 'severeHazard' | 'windOnlyHazard' | 'windLayerQ' | 'windTermQ' | 'windU' | 'windV'>,
+  fc: number,
+  polar: XcWingPolar,
+  allowWindHazard = false,
+  terminal = false
+): HardHazardClassification | null {
+  const ceil = aloftWindCeilingMps(polar);
+  const wu = lattice.windU[fc]!, wv = lattice.windV[fc]!;
+  const speedSq = wu * wu + wv * wv;
+  const layerMps = (lattice.windLayerQ?.[fc] ?? 0) * 0.25;
+  const aloftExceeded = speedSq > ceil * ceil || layerMps > ceil;
+  const hasHazard = Boolean(lattice.hazard[fc]);
+  const relaxedWind = allowWindHazard && Number.isFinite(speedSq) && Boolean(lattice.windOnlyHazard?.[fc]);
+  const aloftVal = () => ceilKmh(Math.max(Number.isFinite(speedSq) ? Math.sqrt(speedSq) : 0, layerMps));
+  const termMps = (lattice.windTermQ?.[fc] ?? 0) * 0.25;
+  const gustHard = termMps * 3.6 >= 60 || (terminal && termMps > maxTerminalGustMps(polar));
+  const gustHit = (): HardHazardClassification => {
+    const windKmh = ceilKmh(termMps);
+    return windKmh !== undefined ? { cause: 'gusts', windKmh } : { cause: 'gusts' };
+  };
+  const aloftHit = (): HardHazardClassification => {
+    const windKmh = aloftVal();
+    return windKmh !== undefined ? { cause: 'wind-aloft', windKmh } : { cause: 'wind-aloft' };
+  };
+
+  if (hasHazard && !relaxedWind) {
+    const mask = lattice.hazardMask?.[fc];
+    if (mask !== undefined) {
+      if (mask & XC_HAZ_STORM) return { cause: 'storm' };
+      if (mask & XC_HAZ_RAIN) return { cause: 'rain' };
+      if (mask & XC_HAZ_LOW_CLOUD) return { cause: 'low-cloud' };
+      if ((mask & XC_HAZ_GUST) && gustHard) return gustHit();
+      if (aloftExceeded) return aloftHit();
+      if (mask & XC_HAZ_GUST) return gustHit();
+      if (mask & XC_HAZ_WIND_ALOFT) return aloftHit();
+      return { cause: 'hazard' };
+    }
+    if ((lattice.severeHazard?.[fc] ?? 0) & XC_SEVERE_STORM) return { cause: 'storm' };
+    if (gustHard) return gustHit();
+    if (aloftExceeded) return aloftHit();
+    return { cause: 'hazard' };
+  }
+
+  if (aloftExceeded) return aloftHit();
+  if (hasHazard && relaxedWind && terminal && termMps > maxTerminalGustMps(polar)) return gustHit();
+  return null;
 }
 
 /** Apply this wing's airspace and hazard limits without mutating the shared source arrays. @public */
