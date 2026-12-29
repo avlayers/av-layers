@@ -1,5 +1,5 @@
 /** The layer picker: one coloured layer, any number of overlays, and the map style. */
-import { blank, worstLack, type MapItem, type Reading, type XcPolar, type XcShape, type XcWindow } from '@av/feed';
+import { blank, worstLack, type MapItem, type Reading, type XcShape, type XcWindow } from '@av/feed';
 import { mix } from '@av/sky/math';
 import { land, type LandName } from '@av/tokens';
 import { Icon, Segments, Slider, spoken, Svg, Toggle } from '@av/ui';
@@ -12,6 +12,7 @@ import { whyMissing, type Lack } from '../core/lack.ts';
 import { middle, OPACITY, OVERLAYS, S, type Overlay } from '../core/state.ts';
 import { slider } from '../core/touch.ts';
 import { viewArea } from '../core/view.ts';
+import { XC_WING_OPTIONS } from '../core/xc-wings.ts';
 import { layerReading, windArea, xcHour } from '../map/fields.ts';
 import { isTooWide } from '../map/launches.ts';
 import { COLOURS, LAYERS, type Colour } from '../map/layers.ts';
@@ -81,19 +82,13 @@ const XC_WINDOWS: readonly { readonly value: XcWindow; readonly show: string }[]
   { value: 'hour', show: 'Hour' },
   { value: 'day', show: 'Day' }
 ];
-const XC_WINGS: readonly { readonly value: XcPolar; readonly show: string }[] = [
-  { value: 'pg-club', show: 'Club' },
-  { value: 'pg-sport', show: 'Sport' },
-  { value: 'pg-comp', show: 'Comp' },
-  { value: 'hang-glider', show: 'HG' }
-];
 const XcOptions = () => (
   <div class="xc-options" role="group" aria-label="XC reach options">
     <div>
       <Segments act="xc-shape:" label="Task shape" value={S.xc.shape} options={XC_SHAPES} />
       <Segments act="xc-win:" label="Time window" value={S.xc.window} options={XC_WINDOWS} />
     </div>
-    <Segments act="xc-polar:" label="Wing class" value={S.xc.polar} options={XC_WINGS} />
+    <Segments act="xc-polar:" label="Wing class" value={S.xc.polar} options={XC_WING_OPTIONS} />
   </div>
 );
 const FADE_STEP = 0.1;

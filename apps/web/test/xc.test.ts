@@ -1,10 +1,11 @@
 /** XC reach layer, picker options, legend/status/pointer/launch-marks, and 3D hazard tint stability. */
 import { describe, expect, it, vi } from 'vitest';
-import { blank, preparing, ready, type Field } from '@av/feed';
+import { blank, preparing, ready, XC_POLARS_LIST, type Field } from '@av/feed';
 import { xy } from '@av/pilot';
 import { msOf } from '../src/core/clock.ts';
 import { S } from '../src/core/state.ts';
 import { restore, save } from '../src/core/store/index.ts';
+import { XC_WING_NAMES, XC_WING_OPTIONS } from '../src/core/xc-wings.ts';
 import { scalesOf, xcHour } from '../src/map/fields.ts';
 import { COLOURS } from '../src/map/layers.ts';
 import { tintOver } from '../src/relief/tint.ts';
@@ -30,6 +31,23 @@ describe('XC reach layer and picker', () => {
     expect(xcSpy).toHaveBeenCalled();
     expect(has('.xc-options')).toBe(true);
     expect(S.map.layer).toBe('xc');
+    expect(S.xc.polar).toBe('pg-sport');
+
+    const wingButtons = [...document.querySelectorAll('.xc-options [data-act^="xc-polar:"]')];
+    expect(wingButtons.map(el => el.getAttribute('data-act'))).toEqual(XC_POLARS_LIST.map(id => `xc-polar:${id}`));
+    expect(wingButtons.map(el => el.textContent?.trim())).toEqual(['Club', 'Sport', 'Comp', 'HG']);
+    expect(XC_WING_OPTIONS.map(({ value, show }) => [value, show])).toEqual([
+      ['pg-club', 'Club'],
+      ['pg-sport', 'Sport'],
+      ['pg-comp', 'Comp'],
+      ['hang-glider', 'HG']
+    ]);
+    for (const id of XC_POLARS_LIST) {
+      await go(`xc-polar:${id}`);
+      expect(S.xc.polar).toBe(id);
+      expect(find(`.xc-options [data-act="xc-polar:${id}"]`).getAttribute('aria-checked')).toBe('true');
+      expect(textOf('.key-source')).toContain(XC_WING_NAMES[id]);
+    }
 
     await go('xc-shape:triangle');
     await go('xc-win:day');
@@ -96,6 +114,18 @@ describe('XC reach layer and picker', () => {
     await go('layer:call');
     expect(S.map.layer).toBe('call');
     expect(has('.key')).toBe(false);
+
+    /* Linked wing selection populates the map key, Layers selector, and XcFinder selector from one label source */
+    await open('?xc=1&xcWing=hang-glider');
+    expect(S.xc.polar).toBe('hang-glider');
+    expect(textOf('.key-source')).toContain(XC_WING_NAMES['hang-glider']);
+    await go('layers');
+    expect(find('.xc-options [data-act="xc-polar:hang-glider"]').getAttribute('aria-checked')).toBe('true');
+    await go('route', 'route-page:xc');
+    expect(find('.xc-wing [data-act="xc-polar:hang-glider"]').getAttribute('aria-checked')).toBe('true');
+    await go('xc-polar:pg-club');
+    expect(textOf('.key-source')).toContain(XC_WING_NAMES['pg-club']);
+    expect(find('.xc-wing [data-act="xc-polar:pg-club"]').getAttribute('aria-checked')).toBe('true');
   });
 
   it('switches XC colour ramps between light and dark satellite maps and sets data-dark on the legend', async () => {

@@ -314,12 +314,14 @@ export function validateSampleCell(view: DataView, offset: number, spec: LayerSp
 }
 
 export const XC_MIN_KM = 10;
-export const XC_POLARS = ['pg-club', 'pg-sport', 'pg-comp', 'hang-glider'] as const;
-export type XcPolarId = (typeof XC_POLARS)[number];
-export const DEFAULT_XC_POLAR = 'pg-sport' satisfies XcPolarId;
-export const isXcPolar = (value: unknown): value is XcPolarId => (XC_POLARS as readonly unknown[]).includes(value);
-export const XC_ROUTE_MODES = ['fai', 'flat', 'oar', 'open'] as const;
-export type XcRouteMode = (typeof XC_ROUTE_MODES)[number];
-export type XcShapeMode = 'open' | 'triangle';
-export type XcWindowMode = 'hour' | 'day';
+export {
+  DEFAULT_XC_POLAR,
+  isXcPolar,
+  XC_POLARS,
+  XC_ROUTE_MODES,
+  type XcPolarId,
+  type XcRouteMode,
+  type XcShapeMode,
+  type XcWindowMode
+} from './xc-polars.ts';
 

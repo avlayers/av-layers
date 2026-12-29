@@ -1,6 +1,6 @@
 /** The legend of the layer on the map. A tap opens the layer picker, a swipe the next layer. A model that the pilot has chosen is named. */
 import { useRef } from 'preact/hooks';
-import { lackOf, valueOf, type XcPolar } from '@av/feed';
+import { lackOf, valueOf } from '@av/feed';
 import { clamp } from '@av/sky/math';
 import { widthOf } from '@av/sky/svg';
 import { colorAt, drawn, type Scale } from '@av/tokens';
@@ -12,6 +12,7 @@ import { frame, textScale } from '../core/size.ts';
 import { S, shownLayer } from '../core/state.ts';
 import { inSteps, slider } from '../core/touch.ts';
 import { isSurfaceDark } from '../core/view.ts';
+import { XC_WING_NAMES } from '../core/xc-wings.ts';
 import { layerReading, scalesOf } from '../map/fields.ts';
 import { LAYERS, type Colour } from '../map/layers.ts';
 
@@ -30,12 +31,6 @@ interface Cell {
 const MANY = 6;
 /** Eight steps have no room for the zero of `0.3`. */
 const bare = (text: string): string => text.replace(/^0(?=\.)/, '');
-const XC_POLAR_NAME: Readonly<Record<XcPolar, string>> = {
-  'pg-club': 'Club',
-  'pg-sport': 'Sport',
-  'pg-comp': 'Comp',
-  'hang-glider': 'HG'
-};
 /** Labels begin at their colour, including on scales that only label every fourth or eighth step. */
 function withRoom(cells: readonly Cell[], width: number): readonly Cell[] {
   let next = 0;
@@ -66,7 +61,7 @@ function xcSummary(
   fromName: string | undefined,
   isMissing: boolean
 ): { readonly mode: string; readonly footer: string | null } {
-  const polar = XC_POLAR_NAME[S.xc.polar];
+  const polar = XC_WING_NAMES[S.xc.polar];
   const shape = S.xc.shape === 'triangle' ? 'triangle' : 'open';
   const mode = [shape, S.xc.window, polar, approximate ? 'coarse' : null].filter(Boolean).join(', ');
   if (isMissing) return { mode, footer: null };

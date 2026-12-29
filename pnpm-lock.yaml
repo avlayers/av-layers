@@ -528,6 +528,9 @@ importers:
         specifier: 5.1.2
         version: 5.1.2
     devDependencies:
+      '@av/xc':
+        specifier: workspace:*
+        version: link:../xc
       '@maplibre/geojson-vt':
         specifier: 6.3.0
         version: 6.3.0

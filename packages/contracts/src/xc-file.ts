@@ -1,9 +1,9 @@
-import { XC_POLARS, type XcPolarId } from './layers.ts';
+import { XC_POLARS, XC_POLAR_SPEEDS_KMH, type XcPolarId } from './xc-polars.ts';
 import * as z from './zod.ts';
 import { normalizeLon, type GeographicBounds } from './geometry.ts';
 import { encodeTileFile, inflateTile, parseTileFile, ROW_BYTES, tileRange, type TileRange } from './tile-file.ts';
 
-export { XC_POLARS, type XcPolarId };
+export { XC_POLARS, XC_POLAR_SPEEDS_KMH, type XcPolarId };
 
 /**
  * The precomputed XC distance file of a build: whole-domain reachable Open and Closed-circuit distances and optimal
@@ -22,13 +22,6 @@ export const XC_TILE_RAW_BYTES = 32 * 1024 * 1024;
 const MAGIC = 0x31_43_58_41; // "AXC1"
 const FORMAT = { name: 'XC', magic: MAGIC, headBytes: XC_HEAD_BYTES, tileBytes: XC_TILE_BYTES, rawBytes: XC_TILE_RAW_BYTES } as const;
 
-/** Canonical horizontal bar/cruise speeds (km/h) corresponding to `XC_POLARS`, used for continuous bracket interpolation. */
-export const XC_POLAR_SPEEDS_KMH: Readonly<Record<XcPolarId, number>> = {
-  'pg-club': 36,
-  'pg-sport': 39,
-  'pg-comp': 42,
-  'hang-glider': 50
-};
 /** A low task average still needs a wing that can penetrate a headwind. */
 export function solverTrimKmh(speedKmh: number): number {
   return speedKmh < 36 ? 34.5 + ((speedKmh - 5) / 31) * 1.5 : speedKmh;

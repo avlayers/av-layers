@@ -2,6 +2,14 @@
  * The interface between the app and its data. Every method returns what is loaded, starts loading what is missing, and
  * notifies subscribers when an answer changes. `live/` implements it with the servers, @av/sample with a fixed week for tests.
  */
+import {
+  XC_POLARS,
+  XC_ROUTE_MODES,
+  type XcPolarId,
+  type XcRouteMode,
+  type XcShapeMode,
+  type XcWindowMode
+} from '@av/contracts/xc-polars';
 import type { AirZone, AreaWind, Box, LatLon, Pos, Relief, Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { DAY_MS } from '@av/sky/math';
@@ -95,12 +103,12 @@ export interface Field extends FromRun {
 }
 
 /** XC reach options shared between the XC map layer and the Route XC finder. */
-export type XcShape = 'open' | 'triangle';
-export type XcWindow = 'hour' | 'day';
-export type XcPolar = 'pg-club' | 'pg-sport' | 'pg-comp' | 'hang-glider';
-export type XcMode = 'fai' | 'flat' | 'oar' | 'open';
-export const XC_POLARS_LIST = ['pg-club', 'pg-sport', 'pg-comp', 'hang-glider'] as const satisfies readonly XcPolar[];
-export const XC_MODES_LIST = ['fai', 'flat', 'oar', 'open'] as const satisfies readonly XcMode[];
+export type XcShape = XcShapeMode;
+export type XcWindow = XcWindowMode;
+export type XcPolar = XcPolarId;
+export type XcMode = XcRouteMode;
+export const XC_POLARS_LIST = XC_POLARS;
+export const XC_MODES_LIST = XC_ROUTE_MODES;
 export interface XcOptions {
   readonly shape: XcShape;
   readonly window: XcWindow;
