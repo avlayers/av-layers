@@ -29,7 +29,7 @@ import { paletteSvg } from './palette-svg';
 import { serveRidge } from './ridge';
 import { type RequestMetrics, boundResponse, mapBounded, r2WaitDuration, ResourceLimitError, StorageUnavailableError, waitFor, type WaitContext } from './resources';
 import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS, WIND_SPAN_MAX_TILES } from '@av/contracts/wind-data';
-import { frameLayout, windChunk, windFrame, windSpanBytes, windSpans } from './wind-data';
+import { frameLayout, windChunk, windFrame, windSpanBytes, windSpanRanges, windSpans } from './wind-data';
 import { historyTile, launchTile } from './launches';
 import { historyUntil, keptManifest, keptRuns } from './history';
 import { seriesChunks, seriesIndex } from './wind-series';
@@ -389,15 +389,7 @@ app.get(ROUTES.dataPack.path, async c => {
     if (bytes > WIND_PACK_MAX_BYTES) fail(400, 'invalid-parameter', 'Wind pack exceeds byte budget');
     // Neighbouring spans of one shard are one R2 read: a download names a shard's chunks in order. Each group's bytes
     // go to `at`, where the spans before it end.
-    const groups: Array<{ kind: string; spans: Array<{ start: number; count: number }>; at: number }> = [];
-    let at = 0;
-    for (const [i, span] of spans.entries()) {
-      const group = groups.at(-1), head = group?.spans[0], tail = group?.spans.at(-1);
-      if (group && head && tail && group.kind === span.kind && Math.floor(head.start / WIND_INDEX_ENTRIES) === Math.floor(span.start / WIND_INDEX_ENTRIES)
-        && span.start >= tail.start + tail.count && (span.start + span.count - head.start) * chunkBytes[i]! <= PACK_RANGE_BYTES) group.spans.push(span);
-      else groups.push({ kind: span.kind, spans: [span], at });
-      at += span.count * chunkBytes[i]!;
-    }
+    const groups = windSpanRanges(spans, chunkBytes, { maxRangeBytes: PACK_RANGE_BYTES });
     const body = new Uint8Array(bytes);
     await mapBounded(groups, PACK_READS, c.req.raw.signal, (group, reads) =>
       windSpans(c.env.BUCKET, m, entry, frame, group.kind, group.spans, c.executionCtx, reads, { body, at: group.at }));

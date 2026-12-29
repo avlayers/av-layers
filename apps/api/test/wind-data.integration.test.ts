@@ -9,7 +9,7 @@ import { createApp } from '../src/index';
 import * as windData from '../src/wind-data';
 import { frameLayout, windChunk, windFrame } from '../src/wind-data';
 import { binaryRead } from '../src/resources';
-import { apiRequest, bodyOf, encodeJson, gate, limiter, r2Object, requestMetrics, workerEnv } from './api-env';
+import { apiRequest, bodyOf, encodeJson, gate, limiter, r2Object, requestMetrics, waitContext, workerEnv } from './api-env';
 
 type Local = { root: string; manifest: ManifestV5; dispose(): Promise<void> };
 type Numeric = { reference: { bytes: number; sha256: string }; objects: Array<{ key: string; sha256: string; bytes: number }> };
@@ -496,4 +496,100 @@ it('reuses cached parsed root and frame descriptors across chunk requests withou
     await frameOf(store.bucket);
     expect(parseSpy).not.toHaveBeenCalled();
   } finally { parseSpy.mockRestore(); }
+});
+
+it('serves bounded frame packs with exact range reads and handles checksum failure, abort, and cold fallback', async () => {
+  const base = `/v1/models/${local.manifest.model}/runs/${local.manifest.buildId}/data/${firstFrame()}`;
+  const querySpans = 'lift-2:0,overview-2:0,overview-2:2-3,overview-2:1,overview-2:1,wind:0-0';
+
+  // Ground truth: read each span alone and concatenate in request order.
+  const ground = serving();
+  const groundEnv = workerEnv({ get: ground.get }, { NUMERIC_RATE_LIMITER: limiter(), AV_RESPONSE_CACHE: 'off' });
+  const single = async (path: string) => {
+    const res = await ground.app.fetch(apiRequest(`${base}/${path}`, {}, { ip: '192.0.2.20' }), groundEnv, ctx);
+    expect(res.status, path).toBe(200);
+    return new Uint8Array(await res.arrayBuffer());
+  };
+  const parts = await Promise.all(['lift-2/0', 'overview-2/0', 'overview-2/2-3', 'overview-2/1', 'overview-2/1', 'wind/0-0'].map(single));
+  const expected = Uint8Array.from(parts.flatMap(part => [...part]));
+
+  // 1. Cold pack request: exact ordered bytes, exact R2 range reads (5 planned groups; the two concurrent identical
+  //    `overview-2:1` groups coalesce in `binaryRead` into 1 R2 range read -> 4 R2 range reads total), all <= 256 KiB.
+  const cold = serving();
+  const coldEnv = workerEnv({ get: cold.get }, { NUMERIC_RATE_LIMITER: limiter(), AV_RESPONSE_CACHE: 'off' });
+  const packRes = await cold.app.fetch(apiRequest(`${base}/pack?spans=${querySpans}`, {}, { ip: '192.0.2.20' }), coldEnv, ctx);
+  expect(packRes.status).toBe(200);
+  expect(Number(packRes.headers.get('x-av-coalesced'))).toBeGreaterThanOrEqual(1);
+  expect(new Uint8Array(await packRes.arrayBuffer())).toEqual(expected);
+  const packRanges = cold.get.mock.calls
+    .filter(([, options]) => Boolean(options?.range))
+    .map(([key, options]) => ({ key: String(key).split('/').at(-1)!, offset: options!.range!.offset, length: options!.range!.length }));
+  expect(packRanges).toHaveLength(4);
+  expect(packRanges.every(range => range.length <= 256 * 1024)).toBe(true);
+  expect(packRanges.sort((a, b) => a.key.localeCompare(b.key) || a.offset - b.offset || a.length - b.length)).toEqual([
+    { key: 'lift-2-0.bin', offset: 0, length: parts[0]!.length },
+    { key: 'overview-2-0.bin', offset: 0, length: 4 * WIND_OVERVIEW_CHUNK_BYTES },
+    { key: 'overview-2-0.bin', offset: WIND_OVERVIEW_CHUNK_BYTES, length: WIND_OVERVIEW_CHUNK_BYTES },
+    { key: 'wind-0.bin', offset: 0, length: parts[5]!.length }
+  ]);
+
+  // 2. Checksum failure on a joined pack range read: 503 publication-invalid, uncached, then clean recovery.
+  let corrupt = true;
+  const faultStore = bucket();
+  const faultApi = serving({
+    ...faultStore,
+    get: async (key: string, options?: { range?: { offset: number; length: number } }) => {
+      const object = await faultStore.get(key, options);
+      return object && corrupt && key.endsWith('overview-2-0.bin') && options?.range?.length === 4 * WIND_OVERVIEW_CHUNK_BYTES
+        ? flipped(object) : object;
+    }
+  });
+  const faultEnv = workerEnv({ get: faultApi.get }, { NUMERIC_RATE_LIMITER: limiter(), AV_RESPONSE_CACHE: 'off' });
+  const failed = await faultApi.app.fetch(apiRequest(`${base}/pack?spans=${querySpans}`, {}, { ip: '192.0.2.20' }), faultEnv, ctx);
+  expect(failed.status).toBe(503);
+  expect(failed.headers.get('cache-control')).toBe('no-store');
+  expect(await failed.json()).toMatchObject({ title: 'publication-invalid' });
+  corrupt = false;
+  const recovered = await faultApi.app.fetch(apiRequest(`${base}/pack?spans=${querySpans}`, {}, { ip: '192.0.2.20' }), faultEnv, ctx);
+  expect(recovered.status).toBe(200);
+  expect(new Uint8Array(await recovered.arrayBuffer())).toEqual(expected);
+
+  // 3. Request abort mid-pack range read: 499 immediately, followed by clean recovery on a new request.
+  const abortStore = bucket(), held = gate();
+  let hold = true;
+  const abortApi = serving({
+    ...abortStore,
+    get: async (key: string, options?: { range?: { offset: number; length: number } }) => {
+      const object = await abortStore.get(key, options);
+      if (object && hold && key.endsWith('overview-2-0.bin') && options?.range) {
+        hold = false;
+        held.open();
+        return heldBody(object, held.released);
+      }
+      return object;
+    }
+  });
+  const abortEnv = workerEnv({ get: abortApi.get }, { NUMERIC_RATE_LIMITER: limiter(), AV_RESPONSE_CACHE: 'off' });
+  const ctrl = new AbortController(), wait = waitContext();
+  const pending = abortApi.app.fetch(apiRequest(`${base}/pack?spans=${querySpans}`, { signal: ctrl.signal }, { ip: '192.0.2.20' }), abortEnv, wait.ctx as never);
+  await held.opened;
+  ctrl.abort(new Error('pack-aborted'));
+  const aborted = await pending;
+  expect(aborted.status).toBe(499);
+  held.release();
+  await wait.settle();
+  const afterAbort = await abortApi.app.fetch(apiRequest(`${base}/pack?spans=${querySpans}`, {}, { ip: '192.0.2.20' }), abortEnv, ctx);
+  expect(afterAbort.status).toBe(200);
+  expect(new Uint8Array(await afterAbort.arrayBuffer())).toEqual(expected);
+
+  // 4. Cold fallback: an absent chunk fails the pack with 404 before any `.bin` range read, allowing span-by-span fallback.
+  const missing = serving();
+  const missingEnv = workerEnv({ get: missing.get }, { NUMERIC_RATE_LIMITER: limiter(), AV_RESPONSE_CACHE: 'off' });
+  const missRes = await missing.app.fetch(apiRequest(`${base}/pack?spans=wind:0,wind:511`, {}, { ip: '192.0.2.20' }), missingEnv, ctx);
+  expect(missRes.status).toBe(404);
+  expect(missing.get.mock.calls.filter(([, options]) => Boolean(options?.range))).toHaveLength(0);
+  const fallbackRes = await missing.app.fetch(apiRequest(`${base}/wind/0`, {}, { ip: '192.0.2.20' }), missingEnv, ctx);
+  expect(fallbackRes.status).toBe(200);
+  expect(new Uint8Array(await fallbackRes.arrayBuffer())).toEqual(parts[5]!);
+  expect(missing.get.mock.calls.filter(([, options]) => Boolean(options?.range))).toHaveLength(1);
 });

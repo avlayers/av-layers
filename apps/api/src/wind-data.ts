@@ -166,6 +166,63 @@ export async function windSpanBytes(bucket: R2Bucket, m: ManifestV5, entry: Entr
   return { bytes, chunkBytes };
 }
 
+interface WindSpan {
+  readonly kind?: string;
+  readonly start: number;
+  readonly count: number;
+}
+interface WindSpanRange<S extends WindSpan> {
+  readonly kind: string;
+  readonly page: number;
+  readonly spans: S[];
+  readonly at: number;
+  readonly offset: number;
+  readonly length: number;
+}
+interface WindSpanRangeLimits {
+  readonly maxRangeBytes: number;
+  readonly maxGapBytes?: number;
+}
+
+/**
+ * Groups ordered chunk spans into shard-local `windSpans` reads while preserving request order and
+ * destination offsets (`at`). Starts a new group at any kind, page, or chunk-width change, any
+ * overlap or descending span, or when joining exceeds `maxRangeBytes` or `maxGapBytes`. Valid
+ * standalone spans wider than `maxRangeBytes` remain single-span groups.
+ */
+export function windSpanRanges<S extends WindSpan>(
+  spans: readonly S[],
+  chunkBytes: number | readonly number[],
+  limits: WindSpanRangeLimits
+): WindSpanRange<S>[] {
+  if (typeof chunkBytes !== 'number' && chunkBytes.length !== spans.length) {
+    throw new RangeError('Span chunk byte widths must match span count');
+  }
+  const maxGapBytes = limits.maxGapBytes ?? limits.maxRangeBytes;
+  const groups: Array<{ kind: string; page: number; spans: S[]; at: number; offset: number; length: number }> = [];
+  let at = 0, curWidth = 0;
+  for (let i = 0; i < spans.length; i++) {
+    const span = spans[i]!;
+    const width = typeof chunkBytes === 'number' ? chunkBytes : chunkBytes[i]!;
+    const kind = span.kind ?? '';
+    const page = Math.floor(span.start / WIND_INDEX_ENTRIES);
+    const group = groups.at(-1), head = group?.spans[0], tail = group?.spans.at(-1);
+    const gapTiles = tail ? span.start - (tail.start + tail.count) : -1;
+    const combinedBytes = head ? (span.start + span.count - head.start) * width : 0;
+    if (group && head && tail && group.kind === kind && group.page === page && curWidth === width
+      && gapTiles >= 0 && gapTiles * width <= maxGapBytes && combinedBytes <= limits.maxRangeBytes) {
+      group.spans.push(span);
+      group.length = combinedBytes;
+    } else {
+      const base = page * WIND_INDEX_ENTRIES;
+      groups.push({ kind, page, spans: [span], at, offset: (span.start - base) * width, length: span.count * width });
+      curWidth = width;
+    }
+    at += span.count * width;
+  }
+  return groups;
+}
+
 export async function windChunk(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: string, kind: string, tile: number, ctx: WaitContext, signal: AbortSignal, count = 1): Promise<Uint8Array<ArrayBuffer> & { etag?: string }> {
   return windSpans(bucket, m, entry, frame, kind, [{ start: tile, count }], ctx, signal);
 }

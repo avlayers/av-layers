@@ -7,7 +7,7 @@ import {
   encodeLift, encodeOverviewMode, FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_ENCODINGS,
   FIELD_TILE_SIZE, FINE_CELL, FINE_CELL_OUTPUT, fieldKind, fieldLevelOffsets, fieldStrides, LIFT_OVERVIEW_CELL_BYTES,
   liftOverviewLayout, liftOverviewStrides, OVERVIEW_TERRAIN_ENCODING, OVERVIEW_TERRAIN_FIELD,
-  overviewStrides, toBytePlanes, WIND_FINE_CELL_BYTES, WIND_FINE_TILE_SIZE, WIND_OVERVIEW_MODES, windLayout, windOverviewLayout
+  overviewStrides, toBytePlanes, WIND_FINE_CELL_BYTES, WIND_FINE_TILE_SIZE, WIND_OVERVIEW_MODES, WIND_SPAN_MAX_BYTES, windLayout, windOverviewLayout
 } from '@av/contracts/wind-data';
 import { decodeXcKm, XC_OVERVIEW_ZOOM, XC_POLARS, xcFileKey } from '@av/contracts/xc-file';
 import { MAX_XC_RESPONSE_BYTES, type RouteEstimateResponse } from '@av/contracts/xc-route';
@@ -1759,6 +1759,113 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect(() => routeWeather(bucket, { ...f.manifest, mapData: { ...mapDataRef, bytes: mapDataRef.bytes + 1 } }, entry, [], ctx, signal))
         .toThrow('Wind descriptor identity mismatch');
     }
+    expect(inFlightAllocationBytes()).toBe(0);
+  });
+
+  it('reads bounded XC map-data spans without extra reads and handles checksum failure, abort, and cold fallback', async () => {
+    const { f } = makeFixtureWithMapData();
+    const path = `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`;
+
+    // 1. Direct map-data baseline with range-read instrumentation.
+    const measure = async (envOverrides: Record<string, string>) => {
+      const base = estimateBucket(f);
+      const binRanges: Array<{ key: string; offset: number; length: number }> = [];
+      const bucket = {
+        ...base,
+        async get(key: string, options?: { range?: Range }) {
+          if (key.endsWith('.bin') && options?.range) {
+            binRanges.push({ key, offset: options.range.offset, length: options.range.length });
+          }
+          return base.get(key, options);
+        }
+      };
+      const res = await fetchApi(f.app, path, workerEnv(bucket, { AV_RESPONSE_CACHE: 'off', ...envOverrides }));
+      expect(res.status).toBe(200);
+      return { text: await res.text(), binRanges };
+    };
+
+    const direct = await measure({ AV_ROUTE_WEATHER: 'off', AV_ROUTE_SERIES: 'off' });
+    expect(direct.binRanges).toHaveLength(41);
+    expect(direct.binRanges.every(r => r.length > 0 && r.length <= WIND_SPAN_MAX_BYTES)).toBe(true);
+
+    // 2. Cold fallback when both route-weather and series copies are enabled but absent in storage:
+    //    exact same ordered JSON response and exact same `.bin` range reads with zero extra reads.
+    const fallback = await measure({ AV_ROUTE_WEATHER: f.manifest.model, AV_ROUTE_SERIES: f.manifest.model });
+    expect(fallback.text).toBe(direct.text);
+    const sortRanges = (list: typeof direct.binRanges) =>
+      [...list].sort((a, b) => a.key.localeCompare(b.key) || a.offset - b.offset || a.length - b.length);
+    expect(sortRanges(fallback.binRanges)).toEqual(sortRanges(direct.binRanges));
+
+    // 3. Checksum failure on a `.bin` range read: 503 publication-invalid, uncached, and clean recovery.
+    {
+      const base = estimateBucket(f);
+      let corrupt = true;
+      const targetKey = direct.binRanges[0]!.key;
+      const bucket = {
+        ...base,
+        async get(key: string, options?: { range?: Range }) {
+          const obj = await base.get(key, options);
+          if (obj && corrupt && key === targetKey && options?.range) {
+            const raw = new Uint8Array(await new Response(obj.body).arrayBuffer());
+            raw[0] ^= 1;
+            return { ...obj, body: new Blob([raw]).stream() };
+          }
+          return obj;
+        }
+      };
+      const env = workerEnv(bucket, { AV_RESPONSE_CACHE: 'off', AV_ROUTE_WEATHER: 'off', AV_ROUTE_SERIES: 'off' });
+      const failed = await fetchApi(f.app, path, env);
+      expect(failed.status).toBe(503);
+      expect(failed.headers.get('cache-control')).toBe('no-store');
+      expect(await failed.json()).toMatchObject({ title: 'publication-invalid' });
+      corrupt = false;
+      const recovered = await fetchApi(f.app, path, env);
+      expect(recovered.status).toBe(200);
+      expect(await recovered.text()).toBe(direct.text);
+    }
+
+    // 4. Abort mid-`.bin` range read: 499 immediately, releases allocations, and clean follow-up succeeds.
+    {
+      const base = estimateBucket(f);
+      const held = gate();
+      let hold = true;
+      const bucket = {
+        ...base,
+        async get(key: string, options?: { range?: Range }) {
+          const obj = await base.get(key, options);
+          if (obj && hold && key.endsWith('.bin') && options?.range) {
+            hold = false;
+            held.open();
+            const raw = new Uint8Array(await new Response(obj.body).arrayBuffer());
+            return {
+              ...obj,
+              body: new ReadableStream<Uint8Array>({
+                async start(controller) {
+                  await held.released;
+                  controller.enqueue(raw);
+                  controller.close();
+                }
+              })
+            };
+          }
+          return obj;
+        }
+      };
+      const env = workerEnv(bucket, { AV_RESPONSE_CACHE: 'off', AV_ROUTE_WEATHER: 'off', AV_ROUTE_SERIES: 'off' });
+      const ctrl = new AbortController(), wait = waitContext();
+      const pending = f.app.fetch(apiRequest(path, { signal: ctrl.signal }), env, wait.ctx as never);
+      await held.opened;
+      ctrl.abort(new Error('xc-range-aborted'));
+      const aborted = await pending;
+      expect(aborted.status).toBe(499);
+      expect(aborted.headers.get('cache-control')).toBe('no-store');
+      held.release();
+      await wait.settle();
+      const ok = await fetchApi(f.app, path, env);
+      expect(ok.status).toBe(200);
+      expect(await ok.text()).toBe(direct.text);
+    }
+
     expect(inFlightAllocationBytes()).toBe(0);
   });
 });
