@@ -1,5 +1,5 @@
 /** XC distance at a point on a decoded tile. Callers choose a frame or their own day window. */
-import { withinGeographicBounds } from '@av/contracts/geometry';
+import { normalizeLon, withinGeographicBounds } from '@av/contracts/geometry';
 import { XC_MIN_KM, type XcShapeMode } from '@av/contracts/layers';
 import {
   decodeXcBearing, decodeXcKm, XC_CELL_COVERED, XC_CELL_LAND,
@@ -35,8 +35,8 @@ export function xcTileBytes(tile: XcTile): number {
 /** Takes ownership of the tile and corrects legacy night flags once, before sampling. */
 export function prepareXcTile(tile: XcTile, build: PinnedBuild): PreparedTile {
   const msById = new Map(build.manifest.frames.map(f => [f.id, Date.parse(f.validTime)]));
-  const byFrame = new Map<string, number>(), validMs = new Float64Array(tile.activeFrames.length);
-  for (const id of tile.frames) if (msById.has(id)) byFrame.set(id, -1);
+  const byFrame = new Map<string, number>(), validMs = new Float64Array(tile.activeFrames.length).fill(NaN);
+  for (const id of tile.frames) if (Number.isFinite(msById.get(id))) byFrame.set(id, -1);
   const [w, s, e, n] = tile.bounds, { columns, rows, frameFlags } = tile, cells = columns * rows;
   const dLon = spanLon(w, e) / (columns - 1), dLat = (n - s) / (rows - 1);
   tile.activeFrames.forEach((f, a) => {
@@ -47,7 +47,10 @@ export function prepareXcTile(tile: XcTile, build: PinnedBuild): PreparedTile {
     // Strip stale night hazards once at tile load so paints run zero trig per pixel.
     for (let i = 0, aOff = a * cells; i < cells; i++) {
       const ff = frameFlags[aOff + i]!;
-      if ((ff & XC_FRAME_HAZARD) && !solarPosition(n - ((i / columns) | 0) * dLat, w + (i % columns) * dLon, ms!).isDaylight) {
+      if (
+        (ff & (XC_FRAME_DAYLIGHT | XC_FRAME_HAZARD)) === (XC_FRAME_DAYLIGHT | XC_FRAME_HAZARD)
+        && !solarPosition(n - ((i / columns) | 0) * dLat, w + (i % columns) * dLon, ms!).isDaylight
+      ) {
         frameFlags[aOff + i] = ff & ~XC_FRAME_DAYLIGHT;
       }
     }
@@ -58,15 +61,10 @@ export function prepareXcTile(tile: XcTile, build: PinnedBuild): PreparedTile {
 /** Day peak over active frames in [startMs, endMs). Prepare once per tile and day. */
 export function xcDay(prep: PreparedTile, startMs: number, endMs: number) {
   const active: number[] = [];
-  let stepMs = Infinity, prev = NaN;
   prep.validMs.forEach((ms, a) => {
-    if (ms >= startMs && ms < endMs) {
-      if (ms > prev) stepMs = Math.min(stepMs, ms - prev);
-      prev = ms;
-      active.push(a);
-    }
+    if (ms >= startMs && ms < endMs) active.push(a);
   });
-  return { startMs, endMs, active, stepMs };
+  return { startMs, endMs, active };
 }
 
 function result(out: Sample, status: Sample['status']): Sample {
@@ -117,11 +115,13 @@ export function sampleXc(
   out.night = false;
   out.km = 0; out.bearingDeg = null; out.peakMs = null;
   const { tile, validMs } = prep;
+  if (lon < -180 || lon > 180) lon = normalizeLon(lon);
   if (!withinGeographicBounds(lat, lon, tile.bounds)) return result(out, 'outside');
   const [west, south, east, north] = tile.bounds;
+  const qLon = lon === 180 && west === -180 && east < 180 ? -180 : lon;
   const { columns, rows, cellFlags, frameFlags } = tile, maxC = columns - 1, maxR = rows - 1;
   const lonSpan = spanLon(west, east);
-  const fx = lonSpan > 0 ? clamp((spanLon(west, lon) / lonSpan) * maxC, 0, maxC) : 0;
+  const fx = lonSpan > 0 ? clamp((spanLon(west, qLon) / lonSpan) * maxC, 0, maxC) : 0;
   const fy = north > south ? clamp(((north - lat) / (north - south)) * maxR, 0, maxR) : 0;
   const c0 = fx | 0, c1 = Math.min(maxC, c0 + 1), tx = fx - c0;
   const r0 = fy | 0, r1 = Math.min(maxR, r0 + 1), ty = fy - r0;
@@ -138,14 +138,18 @@ export function sampleXc(
 
   if (typeof time !== 'number') {
     const dayIdx = time.active;
-    let validCnt = 0, hazCnt = 0, unavCnt = 0, bestKm = -1, bestAIdx = -1;
+    let validCnt = 0, hazCnt = 0, unavCnt = 0, bestKm = -1, bestAIdx = -1, stepMs = Infinity, prevMs = NaN;
     for (let k = 0; k < dayIdx.length; k++) {
       const aIdx = dayIdx[k]!, v = sampleHourKm(cellFlags, frameFlags, codes, aIdx * cells, near, c0, c1, r0Off, r1Off, tx, ty);
+      if (v === -1) continue;
+      const ms = validMs[aIdx]!;
+      if (ms > prevMs) stepMs = Math.min(stepMs, ms - prevMs);
+      prevMs = ms;
       if (v === -3) hazCnt++;
       else if (v === -2) unavCnt++;
-      else if (v >= 0) { validCnt++; if (v > bestKm) { bestKm = v; bestAIdx = aIdx; } }
+      else { validCnt++; if (v > bestKm) { bestKm = v; bestAIdx = aIdx; } }
     }
-    if (bestKm < XC_MIN_KM && (hazCnt >= 2 || (hazCnt > 0 && (validCnt + hazCnt + unavCnt <= 2 || time.stepMs >= 10_800_000)))) {
+    if (bestKm < XC_MIN_KM && (hazCnt >= 2 || (hazCnt > 0 && (validCnt + hazCnt + unavCnt <= 2 || stepMs >= 10_800_000)))) {
       return result(out, 'hazard');
     }
     if (unavCnt > 0 && (bestKm < XC_MIN_KM || unavCnt >= validCnt)) return result(out, 'unavailable');
