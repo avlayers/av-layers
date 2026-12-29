@@ -24,6 +24,8 @@ import { LaunchClient, UpstreamLimitError } from '../src/upstream.ts';
 const place = { lat: 46.5, lon: 10 }, near = { ...place, radius_km: 13, date: '2026-10-30' };
 const build = retainedProfileBuild(), now = Date.parse(build.manifest.createdAt) + 3_600_000;
 build.manifest.mapData = fixtureManifestV5().mapData;
+const today = fixtureProfileBuild({ frameHours: Array.from({ length: 24 }, (_, i) => i + 1), mapFrameCount: 24 });
+today.manifest.mapData = build.manifest.mapData;
 const signal = new AbortController().signal, options = { appOrigin: 'https://windmark.app', now: () => now, signal };
 
 const STATUS: Record<string, number> = { valid: STATUS_VALID, unavailable: STATUS_UNAVAILABLE, 'outside-domain': STATUS_OUTSIDE };
@@ -37,14 +39,25 @@ const good: Edit = ({ layers }) => {
 const and = (edit: Edit): Edit => (frame, launch) => { good(frame, launch); edit(frame, launch); };
 const utcHour = (frame: PointFrame) => new Date(frame.validTime).getUTCHours();
 
+/** The sample and profile fixtures are uniform. Load them once per run before editing the weather of each launch. */
+const templates = new WeakMap<PinnedBuild, Promise<readonly PointFrame[]>>();
+function template(run: PinnedBuild) {
+  let frames = templates.get(run);
+  if (!frames) {
+    const source = new LaunchClient({ baseUrl: 'https://api.test', now: () => now,
+      fetchImpl: async input => Response.json(fixturePointFetch(run, String(input))) });
+    frames = source.pointSeries(run, place, { terrain: false, visibility: true }).load('forecast', signal).then(result => result.frames);
+    templates.set(run, frames);
+  }
+  return frames;
+}
+
 /** The forecast API over `runs` (newest first), with launch files that hold the runs' own point forecasts. */
 function api(edit: Edit, { runs = [build], kept, complete, without = [], gone = [], rolledBackFrom, activation, onRun, leaveOut = () => false, failTile = () => false, failLatest, unrated = () => false }: { runs?: PinnedBuild[]; kept?: PinnedBuild[]; complete?: (model: string) => boolean; without?: PinnedBuild[]; gone?: PinnedBuild[]; rolledBackFrom?: readonly string[]; activation?: [number, number]; onRun?: (id: string, client: LaunchClient) => void; failTile?: (x: number) => boolean; failLatest?: string; unrated?: (run: PinnedBuild, launch: NearLaunch) => boolean; leaveOut?: (run: PinnedBuild, launch: NearLaunch) => boolean } = {}) {
-  // The calls the tool makes: a tile's own forecast reads, made to build it, are not among them.
   const calls: string[] = [];
-  let building = 0;
   const client = new LaunchClient({ baseUrl: 'https://api.test', now: () => now, fetchImpl: async input => {
     const url = new URL(String(input)), [, , , model, , id] = url.pathname.split('/'), run = runs.find(item => item.manifest.model === model && (!id || item.manifest.buildId === id))!;
-    if (!building) calls.push(url.pathname);
+    calls.push(url.pathname);
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
     if (url.pathname.startsWith('/v1/history/')) {
       if (!runs.some(item => item.manifest.model === model) || kept === undefined) return json({ type: 'urn:windy-av:not-found', title: 'not-found', status: 404 }, 404);
@@ -67,8 +80,7 @@ function api(edit: Edit, { runs = [build], kept, complete, without = [], gone = 
       const { launches } = await nearbyLaunches(options.appOrigin, place, 20, undefined, signal);
       const members = launches.filter(launch => { const { x, y } = launchTileAt(launch.lat, launch.lon); return x === Number(tile[1]) && y === Number(tile[2]) && !leaveOut(run, launch); });
       if (!members.length) return json({ title: 'no-launches' }, 404);
-      building++;
-      try { return new Response(await tileOf(run, members) as Uint8Array<ArrayBuffer>); } finally { building--; }
+      return new Response(tileOf(run, members, await template(run)) as Uint8Array<ArrayBuffer>);
     }
     if (/\/(sample|profile)$/.test(url.pathname)) {
       const body = fixturePointFetch(run, url.href) as { frames: PointFrame[] }, at = { lat: Number(url.searchParams.get('lat')), lon: Number(url.searchParams.get('lon')) };
@@ -76,16 +88,16 @@ function api(edit: Edit, { runs = [build], kept, complete, without = [], gone = 
       return json(body);
     }
     if (gone.includes(run)) return json({ type: 'urn:windy-av:not-retained', title: 'not-retained', detail: 'Build is expired or not retained', status: 404 }, 404);
-    if (id && !building) onRun?.(id, client);
+    if (id) onRun?.(id, client);
     return json(run.manifest);
   } });
-  const series = async (run: PinnedBuild, launch: { lat: number; lon: number }) => (await client.pointSeries(run, launch, { terrain: false, visibility: true }).load('forecast', signal)).frames;
-  async function tileOf(run: PinnedBuild, launches: readonly NearLaunch[]): Promise<Uint8Array> {
-    const frames = await Promise.all(launches.map(async launch => {
-      const read = structuredClone(await series(run, launch)) as PointFrame[];
+  function tileOf(run: PinnedBuild, launches: readonly NearLaunch[], source: readonly PointFrame[]) {
+    const frames = launches.map(launch => {
+      const read = structuredClone(source);
+      read.forEach(frame => edit(frame, launch));
       if (unrated(run, launch)) for (const { layers } of read) if (layers['star-rating']) Object.assign(layers['star-rating'], { value: null, status: 'outside-domain' });
       return read;
-    })), flat = frames.flat(), layers = LAUNCH_LAYERS.filter(layer => flat[0]!.layers[layer]), winds = flat.map(frame => profileWindAtAgl(frame.profile, LAUNCH_FILE_WIND_AGL_M));
+    }), flat = frames.flat(), layers = LAUNCH_LAYERS.filter(layer => flat[0]!.layers[layer]), winds = flat.map(frame => profileWindAtAgl(frame.profile, LAUNCH_FILE_WIND_AGL_M));
     const cells = layers.map(layer => flat.map(frame => frame.layers[layer]));
     return deflateRawSync(encodeLaunchTile({ model: run.manifest.model, buildId: run.manifest.buildId, sites: 'a1', frames: run.manifest.frames.map(frame => frame.id), layers, pge: launches.length, osm: 0,
       latE5: Int32Array.from(launches, launch => Math.round(launch.lat * 1e5)), lonE5: Int32Array.from(launches, launch => Math.round(launch.lon * 1e5)),
@@ -95,7 +107,7 @@ function api(edit: Edit, { runs = [build], kept, complete, without = [], gone = 
       states: cells.map(row => Uint8Array.from(row, cell => cell ? (STATUS[cell.status] ?? STATUS_NO_LIFT) | cell.support : 0)),
       marks: cells.map(row => Uint8Array.from(row, cell => cell ? LAUNCH_READ | (cell.interpolated ? LAUNCH_INTERPOLATED : 0) : 0)) }));
   }
-  return { client, calls, series };
+  return { client, calls };
 }
 /** `build` of another model or age. */
 function copy(changes: Partial<PinnedBuild['manifest']>, of = build): PinnedBuild {
@@ -106,8 +118,11 @@ function copy(changes: Partial<PinnedBuild['manifest']>, of = build): PinnedBuil
 beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(readFileSync(new URL(`../../preview/public${new URL(url).pathname}`, import.meta.url))))); });
 afterEach(() => { vi.unstubAllGlobals(); });
 
+// Only multi-day, historical and outlook requests need the full 384-hour run.
+const runFor = ({ date = near.date, days = 1 }: { date?: string; days?: number }) =>
+  date === near.date && days === 1 ? today : build;
 const find = async (edit: Edit, request: Partial<Parameters<typeof findLaunches>[1]> = {}, setup?: Parameters<typeof api>[1], at = now) => {
-  const { client, calls } = api(edit, setup), answer = await findLaunches(client, { ...near, days: 1, ...request }, { ...options, now: () => at });
+  const { client, calls } = api(edit, setup ?? { runs: [runFor(request)] }), answer = await findLaunches(client, { ...near, days: 1, ...request }, { ...options, now: () => at });
   return { answer, calls, day: answer.days[0] as Extract<(typeof answer.days)[number], { groups: unknown }>, client };
 };
 
@@ -131,12 +146,12 @@ it('ranks launches facing the wind, and each window is the point forecast\'s own
 
   // Every listed launch: the same hours, from the point tool and the app's own launch check.
   for (const launch of launches) {
-    const point = await pointForecast(client, { lat: launch.lat, lon: launch.lon, model: 'gfs', date: near.date, days: 1 }, options), series = await client.pointSeries(build, launch, { terrain: false }).load('forecast', signal);
+    const point = await pointForecast(client, { lat: launch.lat, lon: launch.lon, model: 'gfs', date: near.date, days: 1 }, options), series = await client.pointSeries(today, launch, { terrain: false }).load('forecast', signal);
     // One rule: the point tool's windows are find's.
     expect((point.days[0] as { windows?: unknown }).windows).toEqual((launch as unknown as { windows: unknown }).windows);
     const forecast = point.days[0]!, site = (await nearbyLaunches(options.appOrigin, launch, 5, undefined, signal)).launches[0]!;
     const usable = (forecast.kind === 'map' ? forecast.hours! : []).filter(hour => {
-      const frame = series.frames.find(row => row.validTime === hour.valid_utc)!, card = pointCardValues(frame, build);
+      const frame = series.frames.find(row => row.validTime === hour.valid_utc)!, card = pointCardValues(frame, today);
       const { fit, reason } = assessLaunchFit(site, { mps: card.windMps!, fromDeg: card.windFromDeg! }, card.aloft ?? null, launchGustKmh(frame.layers['wind-gust-10m']!.value!));
       return hour.checked === 'clear' && (fit === FIT_ON || fit === FIT_CROSS || reason === 'calm') && hour.stars! > 0 && hour.lift_top_msl_m! > site.altitude!;
     });
@@ -549,7 +564,7 @@ const release = (() => { let n = 0; return () => `https://release-${n++}.test`; 
 const languard = async () => (await nearbyLaunches(options.appOrigin, place, 20, undefined, signal)).launches.find(launch => launch.name === 'Alp Languard-2550')!;
 const pointAt = async (edit: Edit, request: Partial<Parameters<typeof pointForecast>[1]> = {}, at = now) => {
   const { lat, lon } = await languard();
-  const answer = await pointForecast(api(edit).client, { lat, lon, model: 'gfs', date: near.date, days: 1, ...request }, { ...options, now: () => at });
+  const answer = await pointForecast(api(edit, { runs: [runFor(request)] }).client, { lat, lon, model: 'gfs', date: near.date, days: 1, ...request }, { ...options, now: () => at });
   return { answer, day: answer.days[0] as Extract<(typeof answer.days)[number], { kind: 'map' | 'outlook' }> };
 };
 const reasonsOf = ({ day }: Awaited<ReturnType<typeof pointAt>>) => [...new Set(day.hours!.flatMap(hour => (hour as { reasons?: string[] }).reasons ?? []))];

@@ -15,6 +15,11 @@ const web = [
 // These share one page with the whole app (apps/web/test/app.ts).
 const webApp = ['apps/web/test/*.test.{ts,tsx}'];
 const webIntegration = ['scripts/alps*.integration.test.ts'];
+// These Node tests can share imports. Keep mock-heavy app tests and product config reloads in fresh workers.
+const shared = [
+  '{apps/archive,packages/{client,forecast,soaring,solar,thermodynamics,versions}}/**/*.test.ts',
+  'packages/contracts/src/!(products).test.ts'
+];
 const unit = { testTimeout: 10_000, hookTimeout: 30_000 };
 const slow = { testTimeout: 30_000, hookTimeout: 30_000 };
 
@@ -27,7 +32,14 @@ export default defineConfig({
     restoreMocks: true,
     maxWorkers: Math.min(8, availableParallelism()),
     projects: [
-      { extends: true, test: { name: 'unit', include, exclude: [...configDefaults.exclude, ...integration, ...web], ...unit } },
+      {
+        extends: true,
+        test: { name: 'unit', include, exclude: [...configDefaults.exclude, ...integration, ...web, ...shared], ...unit }
+      },
+      {
+        extends: true,
+        test: { name: 'unit-shared', include: shared, exclude: [...configDefaults.exclude, ...integration, ...web], isolate: false, ...unit }
+      },
       { extends: true, test: { name: 'web', include: web, exclude: [...configDefaults.exclude, ...webApp], isolate: false, ...unit } },
       {
         extends: true,

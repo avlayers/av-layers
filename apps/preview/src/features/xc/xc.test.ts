@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { deflateRawSync } from 'node:zlib';
+import { waitFor } from '~tests/wait-for';
 import { batch, signal } from '@preact/signals';
 import { describe, expect, it, vi } from 'vitest';
 import { withinGeographicBounds, type GeographicBounds } from '@av/contracts/geometry';
@@ -154,17 +155,17 @@ describe('XC reach Field & status formatting', () => {
         onVisible: vi.fn()
       });
 
-      await vi.waitFor(() => expect(layers.has('av-xc-distance')).toBe(true));
+      await waitFor(() => expect(layers.has('av-xc-distance')).toBe(true));
       // Deactivate and re-activate without throwing on null controller
       active.value = false;
       expect(layers.has('av-xc-distance')).toBe(false);
       active.value = true;
-      await vi.waitFor(() => expect(layers.has('av-xc-distance')).toBe(true));
+      await waitFor(() => expect(layers.has('av-xc-distance')).toBe(true));
 
       // Switch to a new build whose XC file is 404 not-ready: stale layer & display clear immediately
       failB = true;
       buildSig.value = buildB;
-      await vi.waitFor(() => expect(failures.at(-1)).toBe('not-ready'));
+      await waitFor(() => expect(failures.at(-1)).toBe('not-ready'));
       expect(layers.has('av-xc-distance')).toBe(false);
       expect(displays.at(-1)).toBeNull();
 
@@ -252,7 +253,7 @@ describe('XC reach Field & status formatting', () => {
         onFailed: vi.fn(), onVisible: vi.fn()
       });
 
-      await vi.waitFor(() => expect(layers.has('av-xc-distance')).toBe(true));
+      await waitFor(() => expect(layers.has('av-xc-distance')).toBe(true));
       expect(latestDisplay!.read(45, -2)).toMatchObject({ status: 'valid', km: 72 });
       frame.value = 'f002';
       expect(latestDisplay!.read(45, -2)).toMatchObject({ status: 'hazard', km: null });
@@ -288,7 +289,7 @@ describe('XC reach Field & status formatting', () => {
         polar: signal('pg-sport'), opacity: signal(0.8),
         onDisplay: vi.fn(), onFailed: s => deniedFailures.push(s), onVisible: vi.fn()
       });
-      await vi.waitFor(() => expect(deniedFailures.at(-1)).toBe('failed'));
+      await waitFor(() => expect(deniedFailures.at(-1)).toBe('failed'));
       expect(layers.has('av-xc-distance')).toBe(false);
       destroyDenied();
     } finally {
@@ -400,8 +401,8 @@ describe('XC reach Field & status formatting', () => {
         onVisible: vi.fn()
       });
 
-      await vi.waitFor(() => expect(detailFetchCount).toBe(6), { timeout: 5000 });
-      await vi.waitFor(() => expect(updateImage.mock.calls.length).toBe(7), { timeout: 5000 });
+      await waitFor(() => expect(detailFetchCount).toBe(6), 5000);
+      await waitFor(() => expect(updateImage.mock.calls.length).toBe(7), 5000);
       // Western side (lon -8) has 0 km dawn + 2 hazard hours -> Day peak reports 'hazard'
       expect(latestDisplay!.read(48, -8)).toMatchObject({ status: 'hazard', km: null });
       // Eastern side (lon 18) has 0 km dawn + 2 unavailable hours -> Day peak reports 'unavailable'
@@ -435,7 +436,7 @@ describe('XC reach Field & status formatting', () => {
         polar: signal('pg-sport'), opacity: signal(0.8),
         onDisplay: vi.fn(), onFailed: s => siblingFailures.push(s), onVisible: vi.fn()
       });
-      await vi.waitFor(() => expect(siblingFailures.at(-1)).toBe('coarse'));
+      await waitFor(() => expect(siblingFailures.at(-1)).toBe('coarse'));
       destroySibling();
     } finally {
       globalThis.fetch = origFetch;
@@ -508,7 +509,7 @@ describe('XC reach Field & status formatting', () => {
         polar: signal('pg-sport'), opacity: signal(0.8),
         onDisplay: d => { display = d; }, onFailed: s => failures.push(s), onVisible: vi.fn()
       });
-      await vi.waitFor(() => expect(readAt(46, 6)?.km).toBe(130));
+      await waitFor(() => expect(readAt(46, 6)?.km).toBe(130));
       expect(layers.has('av-xc-distance')).toBe(true);
       expect(failures.at(-1)).toBe(false);
       destroy1();
@@ -525,7 +526,7 @@ describe('XC reach Field & status formatting', () => {
         polar: signal('pg-sport'), opacity: signal(0.8),
         onDisplay: d => { display = d; }, onFailed: s => coarseFailures.push(s), onVisible: vi.fn()
       });
-      await vi.waitFor(() => expect(coarseFailures.at(-1)).toBe('coarse'));
+      await waitFor(() => expect(coarseFailures.at(-1)).toBe('coarse'));
       expect(layers.has('av-xc-distance')).toBe(true);
       expect(readAt(46, 6)).toMatchObject({ km: 80, approximate: true });
       destroy2();
@@ -540,7 +541,7 @@ describe('XC reach Field & status formatting', () => {
         polar: signal('pg-sport'), opacity: signal(0.8),
         onDisplay: vi.fn(), onFailed: s => missFailures.push(s), onVisible: vi.fn()
       });
-      await vi.waitFor(() => expect(missFailures.at(-1)).toBe('offline'));
+      await waitFor(() => expect(missFailures.at(-1)).toBe('offline'));
       expect(layers.has('av-xc-distance')).toBe(false);
       expect(missFetch).toHaveBeenCalledTimes(1);
       destroy3();
@@ -554,7 +555,7 @@ describe('XC reach Field & status formatting', () => {
         polar: signal('pg-sport'), opacity: signal(0.8),
         onDisplay: vi.fn(), onFailed: s => noXcFailures.push(s), onVisible: vi.fn()
       });
-      await vi.waitFor(() => expect(noXcFailures.at(-1)).toBe('failed'));
+      await waitFor(() => expect(noXcFailures.at(-1)).toBe('failed'));
       destroy4();
     } finally {
       globalThis.fetch = origFetch;
@@ -648,7 +649,7 @@ describe('XC reach Field & status formatting', () => {
         onDisplay: d => { latestDisplay = d; }, onFailed: vi.fn(), onVisible: vi.fn()
       });
 
-      await vi.waitFor(() => expect(updateImage).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(updateImage).toHaveBeenCalledTimes(1));
       // 02:00Z in Europe is night: leaked DAYLIGHT|HAZARD paints 0 hazard pixels and reads as valid 0.
       expect(countNonZeroPixels()).toBe(0);
       expect(latestDisplay!.read(45, 10)).toMatchObject({ status: 'valid', km: 0 });
@@ -709,7 +710,7 @@ describe('XC reach Field & status formatting', () => {
           active: signal(true), shape: signal('open'), windowMode: signal('day'), polar: signal('pg-sport'),
           hatches: signal(true), opacity: signal(0.8), onDisplay: d => { disp = d; }, onFailed: vi.fn(), onVisible: vi.fn()
         });
-        await vi.waitFor(() => expect(disp).not.toBeNull());
+        await waitFor(() => expect(disp).not.toBeNull());
         expect(disp!.read(50, 0)).toMatchObject({ status: 'hazard', km: null });
         stop();
       }
@@ -741,7 +742,7 @@ describe('XC reach Field & status formatting', () => {
         active: signal(true), shape: signal('open'), windowMode: signal('hour'), polar: signal('pg-sport'),
         hatches: signal(true), opacity: signal(0.8), onDisplay: d => { nightDisp = d; }, onFailed: vi.fn(), onVisible: vi.fn()
       });
-      await vi.waitFor(() => expect(nightDisp).not.toBeNull());
+      await waitFor(() => expect(nightDisp).not.toBeNull());
       expect(nightDisp!.read(45, 5)).toMatchObject({ status: 'valid', km: 0 });
       expect(countNonZeroPixels()).toBe(0);
       nightOnlyFrame.value = 'f002';
@@ -964,7 +965,7 @@ describe('XC reach Field & status formatting', () => {
           onDisplay: vi.fn(), onFailed: vi.fn(), onVisible: vi.fn()
         });
 
-        await vi.waitFor(() => expect(updateImage.mock.calls.length).toBe(1 + expectedDetails.size), { timeout: 5000 });
+        await waitFor(() => expect(updateImage.mock.calls.length).toBe(1 + expectedDetails.size), 5000);
 
         const asBytes = (a: ArrayBufferView) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
         const snapshots = new Map<string, Uint8Array>();
@@ -1076,13 +1077,13 @@ describe('XC reach Field & status formatting', () => {
 
       // Resolve Build B and verify retained display returns null once superseded by Build A.
       resolveB(new Response(bytesB.slice(), { status: 200 }));
-      await vi.waitFor(() => expect(latestDisplay?.build.manifest.buildId).toBe(buildB.manifest.buildId));
+      await waitFor(() => expect(latestDisplay?.build.manifest.buildId).toBe(buildB.manifest.buildId));
       const retainedB = latestDisplay!;
       expect(retainedB.read(45, 0)).toMatchObject({ status: 'valid', km: 140 });
 
       globalThis.fetch = (async () => new Response(bytesA.slice(), { status: 200 })) as typeof fetch;
       buildSig.value = buildA;
-      await vi.waitFor(() => expect(latestDisplay?.build.manifest.buildId).toBe(buildA.manifest.buildId));
+      await waitFor(() => expect(latestDisplay?.build.manifest.buildId).toBe(buildA.manifest.buildId));
       expect(retainedB.read(45, 0)).toBeNull();
       expect(latestDisplay!.read(45, 0)).toMatchObject({ status: 'valid', km: 80 });
       destroy();
@@ -1151,8 +1152,8 @@ describe('XC reach Field & status formatting', () => {
         onVisible: vi.fn()
       });
 
-      await vi.waitFor(() => expect(detailFetches).toBe(1));
-      await vi.waitFor(() => expect(reserveSpy.mock.calls.some(c => c[0] === 'xc-tiles' && c[2] === 'background')).toBe(true));
+      await waitFor(() => expect(detailFetches).toBe(1));
+      await waitFor(() => expect(reserveSpy.mock.calls.some(c => c[0] === 'xc-tiles' && c[2] === 'background')).toBe(true));
 
       expect(reserveSpy.mock.calls.some(c => c[0] === 'xc-tiles' && c[2] === 'foreground')).toBe(true);
       expect(layers.has('av-xc-distance')).toBe(true);
@@ -1270,7 +1271,7 @@ describe('XC reach Field & status formatting', () => {
         onVisible: vi.fn()
       });
 
-      await vi.waitFor(() => expect(completedDetails).toBe(detailAddrs.length), { timeout: 5000 });
+      await waitFor(() => expect(completedDetails).toBe(detailAddrs.length), 5000);
       expect(relieve).toHaveBeenCalledTimes(1);
       expect(maxInFlightDetails).toBeLessThanOrEqual(2);
       expect(layers.has('av-xc-distance')).toBe(true);
