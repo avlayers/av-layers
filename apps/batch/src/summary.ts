@@ -1,5 +1,5 @@
-import { coverageIndices, LAYER_IDS, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_PARCEL_CROSSING, SUPPORT_PBL_CLOSURE, SUPPORT_PROFILE_TOP, type CoverageMask, type LayerId } from '@av/contracts';
-import { fieldOffset, type GridField } from '@av/forecast';
+import { coverageIndices, LAYER_IDS, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_PARCEL_CROSSING, SUPPORT_PBL_CLOSURE, SUPPORT_PROFILE_TOP, type CoverageMask, type LayerId, type SparseCoverage } from '@av/contracts';
+import { fieldOffset, type GridField, type PackedGridField } from '@av/forecast';
 
 export function summarizeFields(
   fields: Partial<Record<LayerId, GridField>>,
@@ -8,13 +8,24 @@ export function summarizeFields(
   layers: readonly LayerId[] = LAYER_IDS.filter(layer => fields[layer] !== undefined),
   invalidCounts?: Partial<Record<LayerId, number>>
 ) {
+  const packed = new Map<SparseCoverage, Uint32Array>();
+  function offsetsFor(field: GridField | PackedGridField) {
+    if (!('coverage' in field)) return outputIndices;
+    let offsets = packed.get(field.coverage);
+    if (!offsets) {
+      offsets = outputIndices.map(index => fieldOffset(field, index, mask.grid.width));
+      packed.set(field.coverage, offsets);
+    }
+    return offsets;
+  }
+
   return Object.fromEntries(layers.map(layer => {
     const field = fields[layer];
     if (!field) throw new Error(`Missing derived field for layer ${layer}`);
     const counts = { valid: 0, noLift: 0, unavailable: 0, outside: 0, parcelCrossing: 0, profileTop: 0, pblClosure: 0 };
     let min = Infinity, max = -Infinity, total = 0;
-    for (const i of outputIndices) {
-      const offset = fieldOffset(field, i, mask.grid.width), flags = field.flags[offset], status = flags & STATUS_MASK;
+    for (const offset of offsetsFor(field)) {
+      const flags = field.flags[offset], status = flags & STATUS_MASK;
       if (status === STATUS_VALID) {
         const value = field.values[offset];
         if (!Number.isFinite(value)) throw new Error(`Non-finite valid sample in ${layer}`);

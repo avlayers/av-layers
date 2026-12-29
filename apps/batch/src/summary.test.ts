@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, type CoverageMask, type LayerId } from '@av/contracts';
-import type { GridField } from '@av/forecast';
+import { describe, expect, it, vi } from 'vitest';
+import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_PARCEL_CROSSING, SUPPORT_PBL_CLOSURE, SUPPORT_PROFILE_TOP, type CoverageMask, type LayerId } from '@av/contracts';
+import * as forecast from '@av/forecast';
+import type { GridField, PackedGridField } from '@av/forecast';
+import { nativeSparseMask, sparseActiveIndices } from './whole-domain/coverage.js';
 import { summarizeFields } from './summary.js';
 
 describe('per-frame scientific summaries', () => {
@@ -15,5 +17,56 @@ describe('per-frame scientific summaries', () => {
     rain.flags.fill(STATUS_UNAVAILABLE);
     expect(summarizeFields(fields, mask)['precip-rate']).toMatchObject({ valid: 0, unavailable: 4, min: null, max: null, mean: null, noValidOutput: true });
     expect(summarizeFields(fields, mask, undefined, ['precip-rate'], { 'precip-rate': 3 })['precip-rate']).toMatchObject({ invalidValues: 3, valid: 0 });
+  });
+});
+
+describe('packed field summaries', () => {
+  const mask: CoverageMask = {
+    grid: { kind: 'regular-latlon', earthRadiusM: 6371229, width: 8, height: 1, lon0: 0, lat0: 0, dx: 1, dy: -1, wrapLongitude: false },
+    output: Uint8Array.of(0b01111010), halo: Uint8Array.of(0b00000101), tiles: Uint8Array.of(1), maxZoom: 0
+  };
+  // Only 1, 3, 4, 5 and 6 are outputs. Reading a halo as a valid sample would throw.
+  const dense: GridField = {
+    values: Float32Array.of(NaN, 1e20, NaN, 1, -1e20, NaN, NaN, NaN),
+    flags: Uint8Array.of(STATUS_VALID, STATUS_VALID | SUPPORT_PARCEL_CROSSING, STATUS_VALID,
+      STATUS_VALID | SUPPORT_PROFILE_TOP, STATUS_VALID | SUPPORT_PBL_CLOSURE, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID)
+  };
+  function pack(halo = mask.halo): PackedGridField {
+    const { coverage } = nativeSparseMask({ ...mask, halo });
+    const indices = [...sparseActiveIndices(coverage)];
+    return { coverage, values: Float32Array.from(indices, i => dense.values[i]), flags: Uint8Array.from(indices, i => dense.flags[i]) };
+  }
+
+  it('resolves each offset once per layout even with equal-size masks and shifted halos', () => {
+    const a = pack(), b = pack(Uint8Array.of(0b10000100));
+    const mixed = { 'sfc-temp-c': a, 'cape-jkg': b, 'mslp-hpa': { ...a }, 'precip-rate': dense };
+    const layers = ['precip-rate', 'sfc-temp-c', 'cape-jkg', 'mslp-hpa'] as const;
+    const invalid = { 'cape-jkg': 2 };
+    const reference = summarizeFields(Object.fromEntries(layers.map(id => [id, dense])), mask, undefined, layers, invalid);
+    const lookup = vi.spyOn(forecast, 'fieldOffset');
+    const result = summarizeFields(mixed, mask, undefined, layers, invalid);
+    expect(lookup).toHaveBeenCalledTimes(2 * 5);
+    lookup.mockRestore();
+    expect(Object.keys(result)).toEqual(layers);
+    expect(result).toStrictEqual(reference);
+    expect(result['sfc-temp-c']).toMatchObject({ mean: 0, parcelCrossing: 1, profileTop: 1, pblClosure: 1 });
+  });
+
+  it('follows each partial list in order, even when reordering changes the sum', () => {
+    const fields = { 'cape-jkg': pack() };
+    const read = (...indices: number[]) => summarizeFields(fields, mask, Uint32Array.from(indices))['cape-jkg'];
+    expect(read(4, 1, 3).mean).toBe(1 / 3);
+    expect(read(1, 3, 4).mean).toBe(0);
+    expect(read(5, 6)).toMatchObject({ noLift: 1, unavailable: 1, noValidOutput: true, min: null, max: null, mean: null });
+    expect(read()).toMatchObject({ valid: 0, noLift: 0, unavailable: 0, noValidOutput: true });
+  });
+
+  it('rejects missing layers, absent cells and non-finite values even on reused offsets', () => {
+    const field = pack();
+    expect(() => summarizeFields({}, mask, undefined, ['cape-jkg'])).toThrow('Missing derived field for layer cape-jkg');
+    expect(() => summarizeFields({ 'cape-jkg': field }, mask, Uint32Array.of(7))).toThrow('outside active coverage');
+    const bad = { ...field, values: field.values.slice().fill(Infinity) };
+    expect(() => summarizeFields({ 'sfc-temp-c': field, 'cape-jkg': bad }, mask, undefined, ['sfc-temp-c', 'cape-jkg']))
+      .toThrow('Non-finite valid sample in cape-jkg');
   });
 });
