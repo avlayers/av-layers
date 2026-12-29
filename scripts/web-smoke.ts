@@ -33,16 +33,17 @@ function check(isOk: unknown, what: string): void {
 }
 
 /* ---- the site ---- */
-const data = await prepareAlpsData();
-const stack = await startFixtureStack(data, undefined, true);
+/* The run is nine hours old. Opening the link shows this hour in daylight or the next local noon in the dark. */
+const data = await prepareAlpsData({ frameHours: Array.from({ length: 26 }, (_, i) => i + 8) });
+const web = join(data.root, 'web-dist');
+const stack = await startFixtureStack(data, undefined, true, true, buildWeb);
 const { apiUrl, baseUrl } = stack;
 const site = stack.outDir!;
-const web = join(data.root, 'web-dist');
 const trees = { v1: join(data.root, 'v1-front'), v2: join(data.root, 'v2-front') };
 type Front = keyof typeof trees;
 let serving: Front | undefined;
-function buildWeb(): Promise<void> {
-  const args = ['--outDir', web, '--emptyOutDir', '--logLevel', 'warn'];
+function buildWeb(apiUrl: string): Promise<void> {
+  const args = ['--outDir', web, '--emptyOutDir', '--sourcemap', 'false', '--logLevel', 'warn'];
   const env = { ...process.env, AV_API_BASE: apiUrl, VITE_BUILD_REVISION: 'smoke', VITE_AIRSPACE: AIRSPACE_RELEASE };
   return build(() => viteBuild(args, env));
 }
@@ -74,8 +75,6 @@ async function deploy(front: Front): Promise<void> {
 /** Tiles of the land and airspace. The files of the fixture replace them. */
 const LAND = ['https://tiles.openfreemap.org/', 'https://tiles.mapterhorn.com/'] as const;
 const AIRSPACE = `${baseUrl}/airspace/${AIRSPACE_RELEASE}/`;
-/** Those of `LAND` that a phone has received tiles from. */
-const received = new Set<string>();
 /** Logged for a tile that does not exist, and without a signal. A missing file of the site itself is an error. */
 function isExpected(message: ConsoleMessage): boolean {
   const { url } = message.location();
@@ -97,8 +96,9 @@ async function openTab(context: BrowserContext, path: string, ready: string): Pr
   await page.locator(ready).first().waitFor();
   return { page, errors };
 }
-async function newDevice(options: BrowserContextOptions = PHONE): Promise<BrowserContext> {
+async function newDevice(options: BrowserContextOptions = PHONE) {
   const context = await browser.newContext(options);
+  const received = new Set<string>();
   for (const address of [...LAND, AIRSPACE])
     await context.route(`${address}**`, async route => {
       const answer = landAnswer(route.request().url());
@@ -107,7 +107,7 @@ async function newDevice(options: BrowserContextOptions = PHONE): Promise<Browse
       const { status, type: contentType, body } = answer;
       return route.fulfill({ status, contentType, headers: { 'access-control-allow-origin': '*' }, body });
     });
-  return context;
+  return { context, received };
 }
 async function until(isReached: () => boolean | Promise<boolean>): Promise<void> {
   const end = Date.now() + TIMEOUT_MS;
@@ -146,7 +146,7 @@ async function checkOffline(context: BrowserContext, page: Page): Promise<void> 
 /* ---- checks ---- */
 /** The linked route is fitted before the map mounts. The side pane must leave room for the line. */
 async function checkWideRoute(): Promise<void> {
-  const context = await newDevice({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+  const { context } = await newDevice({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
   const path = `/v2/?${PLACE}&route=%7B_w%7EGwp_dAzmO%7EzJ%7BmO_%7BJkz%40_fH&routeSpeed=20`;
   const { page } = await openTab(context, path, '[data-id="turn-1"]');
   const distance = await page.evaluate(() => {
@@ -175,7 +175,7 @@ async function openLaunch(page: Page): Promise<string> {
   return new URL(page.url()).search;
 }
 /** v1 in front and v2 at `/v2/`. Returns a tab with v1. */
-async function checkSideBySide(context: BrowserContext): Promise<Page> {
+async function checkSideBySide(context: BrowserContext, received: ReadonlySet<string>): Promise<Page> {
   const html = await readFile(join(site, 'v2/index.html'), 'utf8');
   check((html.match(/rel="modulepreload"/g) ?? []).length > 2, 'v2 preloads the modules of its first look');
   const { page, errors } = await openTab(context, `/v2/?${PLACE}&airspace=1`, V2);
@@ -238,7 +238,7 @@ async function reloadUntil(page: Page, ready: string, max = 4): Promise<number> 
 }
 /** With v1 in front, opening `/v2/` registers `/sw.js`, caches `/v2/precache.json`, and reloads `/v2/` offline. */
 async function checkV2Offline(): Promise<void> {
-  const context = await newDevice();
+  const { context } = await newDevice();
   /* v1 sets this on phones that store forecasts, so the worker registers in a browser tab too */
   await context.addInitScript(() => localStorage.setItem('av.packs', '1'));
   const { page, errors } = await openTab(context, `/v2/?${PLACE}`, V2);
@@ -277,7 +277,7 @@ async function checkSwap(context: BrowserContext, page: Page): Promise<void> {
 }
 /** v2 installs its own worker, and an open v2 becomes v1 again if the swap is undone. */
 async function checkWayBack(name: string, renew: (page: Page) => Promise<unknown>): Promise<void> {
-  const context = await newDevice();
+  const { context } = await newDevice();
   /* v1 sets this on phones that store forecasts */
   await context.addInitScript(() => localStorage.setItem('av.packs', '1'));
   await deploy('v2');
@@ -295,16 +295,13 @@ async function checkWayBack(name: string, renew: (page: Page) => Promise<unknown
 
 const browser = await openBrowser();
 try {
-  await buildWeb();
   await cp(site, trees.v2, { recursive: true });
   await rename(site, trees.v1);
-  await prepare('v1');
-  await prepare('v2');
+  await Promise.all([prepare('v1'), prepare('v2')]);
   await deploy('v1');
-  await checkWideRoute();
-  await checkV2Offline();
-  const context = await newDevice();
-  await checkSwap(context, await checkSideBySide(context));
+  const { context, received } = await newDevice();
+  const [page] = await Promise.all([checkSideBySide(context, received), checkWideRoute(), checkV2Offline()]);
+  await checkSwap(context, page);
   await context.close();
   await checkWayBack('a pause', leaveAndReturn);
   await checkWayBack('a reload', page => reloadUntil(page, V1));

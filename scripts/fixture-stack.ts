@@ -84,7 +84,10 @@ export async function prepareFixtureData(options: PrepareFixtureOptions = {}): P
  * `built` serves a production build through `vite preview`, so the service worker runs.
  * Pass `offlineFixture = false` to keep basemap, 3D terrain, Snowglobe, and XC controls active (with external hosts stubbed).
  */
-export async function startFixtureStack(data: FixtureData, repoRoot = REPO_ROOT, built = false, offlineFixture = true): Promise<FixtureStack> {
+export async function startFixtureStack(
+  data: FixtureData, repoRoot = REPO_ROOT, built = false, offlineFixture = true,
+  buildAlongside?: (apiUrl: string) => Promise<void>
+): Promise<FixtureStack> {
   const children: ChildProcess[] = [];
   const terminate = (signal: NodeJS.Signals) => {
     for (const child of children) {
@@ -114,8 +117,17 @@ export async function startFixtureStack(data: FixtureData, repoRoot = REPO_ROOT,
     const vite = { cwd: previewDir, stdio: 'inherit' as const, detached: process.platform !== 'win32',
       env: { ...process.env, AV_API_BASE: `http://127.0.0.1:${apiPort}`, VITE_MODEL: data.model, VITE_OFFLINE_FIXTURE: String(offlineFixture), VITE_BUILD_REVISION: 'smoke' } };
     if (built) {
-      const exit = await new Promise<number | null>(done => spawn(process.execPath, [viteJs, 'build', '--outDir', outDir, '--logLevel', 'error'], vite).once('close', done));
-      if (exit !== 0) throw new Error(`Preview build failed with exit code ${exit}`);
+      /* Fixture browsers never load hidden source maps. Keep production minification and bundle budgets. */
+      const args = [viteJs, 'build', '--outDir', outDir, '--sourcemap', 'false', '--logLevel', 'error'];
+      /* The two apps build in separate directories against one API. Drain both before handling a failure. */
+      const [preview, other] = await Promise.allSettled([
+        new Promise<number | null>((done, fail) => spawn(process.execPath, args, vite)
+          .once('error', fail).once('close', done)),
+        buildAlongside?.(vite.env.AV_API_BASE)
+      ]);
+      if (preview.status === 'rejected') throw preview.reason;
+      if (preview.value !== 0) throw new Error(`Preview build failed with exit code ${preview.value}`);
+      if (other.status === 'rejected') throw other.reason;
     }
     /* chosen after the build: by then another program can use an earlier one */
     const webPort = await freePort();
