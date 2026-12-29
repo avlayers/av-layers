@@ -1169,13 +1169,12 @@ describe('XC reach Field & status formatting', () => {
       else await heldWest;
       releaseRefusal.resolve();
       if (mode === 'zoom out') { zoom = 8; settle(); }
-      if (mode === 'impossible') await expect(requests.mock.results[3]?.value).rejects.toBeInstanceOf(xcClient.XcTileCapacityError);
-      else await waitFor(() => expect(display?.read(45, lon)?.km).toBe(140));
+      if (mode !== 'impossible') await waitFor(() => expect(display?.read(45, lon)?.km).toBe(140));
       settle();
-      expect(display!.read(45, 5)?.km).toBeCloseTo(mode === 'warm' ? 90 : 60);
+      expect(display!.read(45, 5)?.km).toBeCloseTo(mode === 'warm' || mode === 'impossible' ? 90 : 60);
       expect(display!.read(45, lon)?.km).toBe(mode === 'impossible' ? 60 : 140);
-      expect(fetch).toHaveBeenCalledTimes(fits ? 3 : 4);
-      expect(budget.used).toBe(mode === 'impossible' ? xcTileBytes(overview) : budget.limit);
+      expect(fetch).toHaveBeenCalledTimes(fits || mode === 'impossible' ? 3 : 4);
+      expect(budget.used).toBe(budget.limit);
     } finally {
       resume.resolve();
       releaseRefusal.resolve();
