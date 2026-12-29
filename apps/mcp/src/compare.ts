@@ -1,4 +1,4 @@
-import { ApiError, buildGustHazardKmh, comparableRuns, isFineModel, isGoneRun, lateRun, localMs, modelCore, nextDay, previousRun, siteDay, type PinnedBuild, type PointFrame } from '@av/client';
+import { ApiError, buildGustHazardKmh, comparableRuns, eligibleRun, isFineModel, isGoneRun, lateRun, localMs, modelCore, nextDay, previousRun, siteDay, type PinnedBuild, type PointFrame } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { getProduct, MODEL_IDS } from '@av/contracts/models';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
@@ -137,13 +137,14 @@ export async function compareForecast(api: Api, request: CompareRequest, options
       return null;
     }
   }));
-  const builds = latest.flatMap((build, i) => build && !api.isWithdrawn?.(models[i]!, build.manifest.buildId) ? [build] : []);
+  const out = (b: PinnedBuild) => !!api.isWithdrawn?.(b.manifest.model, b.manifest.buildId);
+  const builds = latest.flatMap(build => build && !out(build) ? [build] : []);
   const reads = await pool(builds.map(build => () => read(build)));
   const found = await launchByDeadline(lookup);
 
   // The height wind is judged at: the launch's or the pilot's, else the finest read model's ground.
   const dx = (model: ModelId) => getProduct(model)?.nominalDxMeters ?? Infinity;
-  const fine = builds.flatMap((build, i) => { const row = reads[i]!; return row.frames && row.groundM !== null && isFineModel(build.manifest.model) ? [{ model: build.manifest.model, groundM: row.groundM }] : []; })
+  const fine = builds.flatMap((build, i) => { const row = reads[i]!; return row.frames && row.groundM !== null && isFineModel(build.manifest.model) && !out(build) ? [{ model: build.manifest.model, groundM: row.groundM }] : []; })
     .sort((a, b) => dx(a.model) - dx(b.model))[0] ?? null;
   const { site, height, direction } = siteAt(found, request, fine?.groundM ?? null);
   const heightKnown = site.altitude !== undefined;
@@ -180,9 +181,10 @@ export async function compareForecast(api: Api, request: CompareRequest, options
     const core = coreOf(model, build);
     if (core) absent.push({ model, core, gridKm: dx(model) / 1000, stale: false, windChecked: false, lastMs: build ? lastOf(build) : Infinity, hours: new Map() });
   };
-  models.forEach((model, i) => { const build = latest[i]; if (!build) { if (!absentRun.has(model)) leaveOut(model, null, unread[model] ?? 'failed'); } else if (api.isWithdrawn?.(model, build.manifest.buildId)) leaveOut(model, build, 'rolled_back'); });
+  models.forEach((model, i) => { const build = latest[i]; if (!build) { if (!absentRun.has(model)) leaveOut(model, null, unread[model] ?? 'failed'); } else if (out(build)) leaveOut(model, build, 'rolled_back'); });
   builds.forEach((build, i) => {
     const row = reads[i]!, model = build.manifest.model, core = coreOf(model, build);
+    if (out(build)) return;
     if (!row.frames) { leaveOut(model, build, row.unread); return; }
     if (!core) { unread[model] = 'failed'; return; }
     // A domain's box can hold the place while its data does not: such a model is no model here.
@@ -202,25 +204,22 @@ export async function compareForecast(api: Api, request: CompareRequest, options
     const newest = compared.find(row => row.model === model);
     if (!newest) continue;
     const runs: TrendRun[] = [{ run: newest.run, cycleMs: Date.parse(newest.build.manifest.cycle), hours: hoursOf(newest.build, newest.frames, newest.groundM, true) }];
-    const since = request.since_run, kept = newest.build.retained ?? [];
+    const since = request.since_run, kept = newest.build.retained ?? [], ok = (id: string) => eligibleRun(newest.build, id, api);
     if (since === newest.run) { trends.set(model, { runs, reason: 'since_run_is_newest' }); continue; }
-    if (since && !kept.some(entry => entry.buildId === since)) { trends.set(model, { runs, reason: compared.some(row => row.run === since || row.build.retained?.some(entry => entry.buildId === since)) ? 'since_run_other_model' : 'since_run_gone' }); continue; }
+    if (since && (!kept.some(entry => entry.buildId === since) || !ok(since))) { trends.set(model, { runs, reason: compared.some(row => row.model !== model && (row.run === since || row.build.retained?.some(entry => entry.buildId === since))) ? 'since_run_other_model' : 'since_run_gone' }); continue; }
     const picks: string[] = since ? [since] : [];
-    // A rolled-back run is passed over while walking, the gap still counted from the last run taken.
-    for (let before = newest.build.manifest.cycle, taken = Date.parse(before); !since && picks.length < 2;) {
-      const minGapMs = Math.max(1, CHAIN_GAP_MS - (taken - Date.parse(before)));
-      const entry = previousRun(newest.build, now, { before, minGapMs, maxGapMs: KEPT_MS - (Date.parse(newest.build.manifest.cycle) - Date.parse(before)) });
+    for (let before = newest.build.manifest.cycle; !since && picks.length < 2;) {
+      const entry = previousRun(newest.build, now, { before, minGapMs: CHAIN_GAP_MS, maxGapMs: KEPT_MS - (Date.parse(newest.build.manifest.cycle) - Date.parse(before)), api });
       if (!entry) break;
-      before = entry.cycle;
-      if (!api.isWithdrawn?.(model, entry.buildId)) { picks.push(entry.buildId); taken = Date.parse(entry.cycle); }
+      picks.push(entry.buildId); before = entry.cycle;
     }
     const older = await pool(picks.map(id => async (): Promise<TrendRun | Unread | 'rated_differently'> => {
       try {
         const build = await api.run(model, id, { signal });
-        if (api.isWithdrawn?.(model, id)) return 'expired';
+        if (!ok(id)) return 'expired';
         if (!comparableRuns(newest.build, build)) return 'rated_differently';
         const row = await read(build);
-        return row.frames ? { run: id, cycleMs: Date.parse(build.manifest.cycle), hours: hoursOf(build, row.frames, row.groundM, true) } : row.unread;
+        return !ok(id) ? 'expired' : row.frames ? { run: id, cycleMs: Date.parse(build.manifest.cycle), hours: hoursOf(build, row.frames, row.groundM, true) } : row.unread;
       } catch (error) { if (options.signal.aborted) throw error; return why(error); }
     }));
     const got = older.filter((run): run is TrendRun => typeof run === 'object'), missed = older.filter((run): run is Unread | 'rated_differently' => typeof run === 'string');

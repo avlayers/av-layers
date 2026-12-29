@@ -340,6 +340,24 @@ describe('catalog', () => {
     expect(await catalogAnswer(client(calls), { place: null, model: 'icon' }, options)).toMatchObject({ models: [{ model: 'icon', available: false }], runs: [], truncated: false });
     expect(calls).toEqual(['/v1/catalog']);
     expect(JSON.stringify(answer).length).toBeLessThan(4096);
+
+    // Catalog also excludes runs known withdrawn by the client (e.g. from /v1/catalog) before slicing MAX_RUNS, and honors ordered restoration.
+    const catalogWithdrawnId = `${m.buildId}-old00`;
+    const withdrawnApi = new LaunchClient({ baseUrl: 'https://api.test', now: () => now, fetchImpl: async input => {
+      const url = new URL(String(input));
+      const body = url.pathname.endsWith('/catalog')
+        ? { models: [{ model: 'gfs', available: true, cycle: m.cycle, latestBuildId: m.buildId, rolledBackFrom: [catalogWithdrawnId], activation: [1, 2] }] }
+        : (() => { const latest = fixtureLatest(m); latest.pointer!.retained = [entry(m.buildId, cycle, Date.parse(m.expiresAt)), ...older]; return latest; })();
+      return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+    } });
+    const filtered = await catalogAnswer(withdrawnApi, { place: null, model: 'gfs' }, options);
+    expect(filtered.runs!.map(row => row.run)).not.toContain(catalogWithdrawnId);
+    expect(filtered.runs).toHaveLength(12);
+    expect(filtered.runs![1]!.run).toBe(`${m.buildId}-old01`);
+
+    withdrawnApi.rollbacks.observe({ model: 'gfs', latestBuildId: catalogWithdrawnId, rolledBackFrom: [m.buildId], activation: [1, 3] }, now);
+    const restored = await catalogAnswer(withdrawnApi, { place: null, model: 'gfs' }, options);
+    expect(restored.runs!.map(row => row.run)).toContain(catalogWithdrawnId);
   });
 });
 

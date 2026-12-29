@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import type { PinnedBuild } from '@av/client';
+import { RollbackHistory } from '@av/client/rollback';
 import { retainedProfileBuild } from '~tests/client-point-fixture';
 import type { Api } from '../src/runs.ts';
 import { overnightRain } from '../src/rain.ts';
@@ -15,10 +16,15 @@ const frames = (rate: Rate, from = 1, to = 24) => Array.from({ length: to - from
 });
 const row = (hours: number, buildId: string) => ({ buildId, cycle: new Date(cycle + hours * HOUR).toISOString(), expiresAt: new Date(cycle + 48 * HOUR).toISOString() });
 /** An API whose earlier run began `hours` before this one. */
-function api(rate: Rate, retained = [row(0, 'now'), row(-6, 'short'), row(-12, 'long'), row(-18, 'older')]) {
+function api(rate: Rate, retained = [row(0, 'now'), row(-6, 'short'), row(-12, 'long'), row(-18, 'older')], extra: { rolledBackFrom?: readonly string[]; rollbacks?: RollbackHistory } = {}) {
   const earlier = frames(rate, -11, 12), sample = vi.fn(async (_: PinnedBuild, { frames: ids }: { frames?: 'all' | readonly string[] }) => ({ frames: earlier.filter(frame => ids!.includes(frame.id)) }));
-  const latest = vi.fn(async () => ({ ...build, retained })), run = vi.fn(async (_: string, buildId: string) => ({ ...build, manifest: { ...build.manifest, buildId, frames: earlier } }));
-  return { client: { latest, run, sample } as unknown as Api, latest, run, sample };
+  const latest = vi.fn(async () => ({ ...build, retained, ...(extra.rolledBackFrom ? { rolledBackFrom: extra.rolledBackFrom } : {}) }));
+  const run = vi.fn(async (_: string, buildId: string) => ({ ...build, manifest: { ...build.manifest, buildId, frames: earlier } }));
+  const client = {
+    latest, run, sample,
+    ...(extra.rollbacks ? { isWithdrawn: (model: string, id: string) => extra.rollbacks!.isWithdrawn(model, id) } : {})
+  } as unknown as Api;
+  return { client, latest, run, sample };
 }
 const rain = (rate: Rate, client: Api, times = night) => overnightRain(client, build, frames(rate), { lat: 46, lon: 9 }, times);
 
@@ -61,4 +67,54 @@ it('does not wait long for an earlier run, and stops with its caller', async () 
   expect(await rain(() => 0, client)).toMatchObject({ mm_partial: 0, hours_not_read: 7 });
   expect(Date.now() - started).toBeLessThan(4_500);
   await expect(rain(() => 0, client, { ...night, signal: AbortSignal.abort() })).rejects.toThrow();
+});
+
+it('excludes displaced and withdrawn earlier runs without opening them, uses eligible substitutes, and rechecks before committing', async () => {
+  const partial = { from: '18:00', to: '07:00', mm_partial: 0, hours_not_read: 7 };
+  // Reproduction: pinned build with displaced retained `long` at -12 h and no substitute reports partial rain without opening `long`.
+  const noSub = api(hour => hour <= 0 ? 2 : 50, [row(0, 'now'), row(-6, 'short'), row(-12, 'long')], { rolledBackFrom: ['long'] });
+  expect(await rain(() => 0, noSub.client)).toEqual(partial);
+  expect(noSub.run).not.toHaveBeenCalled();
+
+  // With a second eligible candidate (`older` at -18 h), selects it without opening displaced `long`.
+  const withSub = api(hour => hour <= 0 ? 2 : 50, [row(0, 'now'), row(-6, 'short'), row(-12, 'long'), row(-18, 'older')], { rolledBackFrom: ['long'] });
+  expect(await rain(() => 0, withSub.client)).toEqual({ from: '18:00', to: '07:00', mm: 14, from_run: 'older' });
+  expect(withSub.run.mock.calls.map(call => call[1])).toEqual(['older']);
+
+  // Same-cycle alternative: later build displaced, earlier same-cycle build selected.
+  const sameCycle = api(hour => hour <= 0 ? 2 : 50, [
+    row(0, 'now'),
+    { ...row(-12, 'long-v2'), expiresAt: new Date(cycle + 50 * HOUR).toISOString() },
+    row(-12, 'long-v1')
+  ], { rolledBackFrom: ['long-v2'] });
+  expect(await rain(() => 0, sameCycle.client)).toEqual({ from: '18:00', to: '07:00', mm: 14, from_run: 'long-v1' });
+  expect(sameCycle.run.mock.calls.map(call => call[1])).toEqual(['long-v1']);
+
+  // Discovery during pending `sample` rejects the withdrawn run before committing.
+  const duringSample = new RollbackHistory();
+  const mid = api(hour => hour <= 0 ? 2 : 50, [row(0, 'now'), row(-12, 'long')], { rollbacks: duringSample });
+  mid.sample.mockImplementationOnce(async (_b, { frames: ids }) => {
+    duringSample.observe({ model: build.manifest.model, latestBuildId: build.manifest.buildId, rolledBackFrom: ['long'], activation: [1, 2] }, night.now);
+    return { frames: frames(hour => hour <= 0 ? 2 : 50, -11, 12).filter(frame => ids!.includes(frame.id)) };
+  });
+  expect(await rain(() => 0, mid.client)).toEqual(partial);
+
+  // Discovery during pending `run` stops before calling `sample`.
+  const duringRun = new RollbackHistory();
+  const midRun = api(hour => hour <= 0 ? 2 : 50, [row(0, 'now'), row(-12, 'long')], { rollbacks: duringRun });
+  midRun.run.mockImplementationOnce(async (_m, buildId) => {
+    duringRun.observe({ model: build.manifest.model, latestBuildId: build.manifest.buildId, rolledBackFrom: ['long'], activation: [1, 2] }, night.now);
+    return { ...build, manifest: { ...build.manifest, buildId, frames: frames(() => 2, -11, 12) } };
+  });
+  expect(await rain(() => 0, midRun.client)).toEqual(partial);
+  expect(midRun.sample).not.toHaveBeenCalled();
+
+  // Unrelated model withdrawal does not block GFS, and valid ordered restoration recovers against delayed stale discovery.
+  const ordered = new RollbackHistory();
+  ordered.observe({ model: 'icon', latestBuildId: 'other', rolledBackFrom: ['long'], activation: [1, 2] }, night.now);
+  ordered.observe({ model: build.manifest.model, latestBuildId: build.manifest.buildId, rolledBackFrom: ['long'], activation: [1, 2] }, night.now);
+  ordered.observe({ model: build.manifest.model, latestBuildId: 'long', rolledBackFrom: [build.manifest.buildId], activation: [1, 3] }, night.now);
+  ordered.observe({ model: build.manifest.model, latestBuildId: build.manifest.buildId, rolledBackFrom: ['long'], activation: [1, 2] }, night.now);
+  const restored = api(hour => hour <= 0 ? 2 : 50, [row(0, 'now'), row(-12, 'long')], { rolledBackFrom: ['long'], rollbacks: ordered });
+  expect(await rain(() => 0, restored.client)).toEqual({ from: '18:00', to: '07:00', mm: 14, from_run: 'long' });
 });

@@ -1,4 +1,4 @@
-import { precipWindowHours, type PinnedBuild, type PointFrame } from '@av/client';
+import { eligibleRun, precipWindowHours, type PinnedBuild, type PointFrame } from '@av/client';
 import type { Api, Place } from './runs.ts';
 import { localTime, round } from './hours.ts';
 
@@ -29,13 +29,13 @@ export async function overnightRain(api: Api, build: PinnedBuild, frames: readon
   if (Date.parse(build.manifest.cycle) > from && !('kept' in build)) {
     const reads = AbortSignal.any([signal, AbortSignal.timeout(EARLIER_MS)]);
     try {
-      const { model } = build.manifest, retained = build.retained ?? (await api.latest(model, { signal: reads })).retained ?? [];
-      const older = retained.filter(row => Date.parse(row.cycle) <= from && Date.parse(row.expiresAt) - EXPIRY_MARGIN_MS > now).sort((a, b) => Date.parse(b.cycle) - Date.parse(a.cycle) || Date.parse(b.expiresAt) - Date.parse(a.expiresAt))[0];
-      if (older) {
-        const run = await api.run(model, older.buildId, { signal: reads });
-        const wanted = run.manifest.frames.filter(frame => Date.parse(frame.validTime) > from && Date.parse(frame.intervalStart) < own.startMs).map(frame => frame.id);
+      const { model } = build.manifest, ptr = build.retained ? build : await api.latest(model, { signal: reads }), ok = (id: string) => eligibleRun(ptr, id, api);
+      const id = (ptr.retained ?? []).filter(row => Date.parse(row.cycle) <= from && Date.parse(row.expiresAt) - EXPIRY_MARGIN_MS > now && ok(row.buildId)).sort((a, b) => Date.parse(b.cycle) - Date.parse(a.cycle) || Date.parse(b.expiresAt) - Date.parse(a.expiresAt))[0]?.buildId;
+      if (id) {
+        const run = await api.run(model, id, { signal: reads });
+        const wanted = ok(id) ? run.manifest.frames.filter(frame => Date.parse(frame.validTime) > from && Date.parse(frame.intervalStart) < own.startMs).map(frame => frame.id) : [];
         const before = wanted.length ? fallen((await api.sample(run, { ...place, frames: wanted, layers: ['precip-rate'], signal: reads })).frames, run, from, own.startMs) : null;
-        if (before?.coveredMs) { mm += before.mm; coveredMs += before.coveredMs; earlierRun = older.buildId; }
+        if (before?.coveredMs && ok(id)) { mm += before.mm; coveredMs += before.coveredMs; earlierRun = id; }
       }
     } catch (error) {
       // The hours stay unread, and said.

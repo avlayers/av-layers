@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { comparableRuns, cycleLabel, outlookShifts, previousRun, shiftFigures, shiftTitle, shiftUp, shiftWas } from './client-outlook-shift.ts';
+import { RollbackHistory } from './client-rollback.ts';
+import { comparableRuns, cycleLabel, eligibleRun, outlookShifts, previousRun, shiftFigures, shiftTitle, shiftUp, shiftWas } from './client-outlook-shift.ts';
 import type { PinnedBuild } from './client-types.ts';
 import type { PointHourStars } from './client-view.ts';
 
@@ -12,7 +13,7 @@ function build(cycle: string, { mapEnd = 72, end = 168, hash = 'a', coverage = '
   const start = Date.parse(cycle), hours = HOURS.filter(hour => hour <= end);
   const frames = hours.map(hour => ({ id: `f${String(hour).padStart(3, '0')}`, validTime: iso(start + hour * HOUR),
     intervalStart: iso(start + (hour - (hour <= mapEnd ? 1 : 3)) * HOUR), intervalEnd: iso(start + hour * HOUR) }));
-  return { manifest: { cycle, frames, mapFrameCount: hours.filter(hour => hour <= mapEnd).length, method: { id: 'm', hash },
+  return { manifest: { model: 'gfs', buildId: 'current', cycle, frames, mapFrameCount: hours.filter(hour => hour <= mapEnd).length, method: { id: 'm', hash },
     descriptors: { layers: { 'star-rating': { methodId: method } }, methods: { [method]: params } },
     surfaces: [{ kind: 'native', layers: ['star-rating'], coverage: { hash: coverage } }] } } as unknown as PinnedBuild;
 }
@@ -167,6 +168,42 @@ describe('previousRun', () => {
     const retained = [entry('2026-12-10T06:00:00Z', 'a'), entry('2026-12-10T00:00:00Z', 'b'), entry('2026-12-09T18:00:00Z', 'c'), entry('2026-12-09T12:00:00Z', 'd')];
     expect(previousRun(current(retained), at, { minGapMs: 6 * 3_600_000 })?.buildId).toBe('a');
     expect(previousRun(current(retained), at, { before: '2026-12-10T06:00:00Z', minGapMs: 12 * 3_600_000, maxGapMs: 42 * 3_600_000 })?.buildId).toBe('c');
+  });
+
+  it('excludes pointer-displaced and withdrawn runs, honors same-cycle alternatives, unrelated models, legacy pointers and ordered restoration', () => {
+    const retained = [
+      entry('2026-12-10T06:00:00Z', 'b06-new', '2026-12-12T11:00:00Z'),
+      entry('2026-12-10T06:00:00Z', 'b06-old', '2026-12-12T10:00:00Z'),
+      entry('2026-12-10T00:00:00Z', 'b00', '2026-12-12T04:00:00Z')
+    ];
+    // Pointer displacement without a live client picks the same-cycle alternative, then falls back to an older cycle.
+    const displaced = { ...current(retained), rolledBackFrom: ['b06-new'] };
+    expect(eligibleRun(displaced, 'b06-new')).toBe(false);
+    expect(eligibleRun(displaced, 'b06-old')).toBe(true);
+    expect(previousRun(displaced, at)?.buildId).toBe('b06-old');
+    expect(previousRun({ ...current(retained), rolledBackFrom: ['b06-new', 'b06-old'] }, at)?.buildId).toBe('b00');
+    expect(previousRun({ ...current([retained[0]!]), rolledBackFrom: ['b06-new'] }, at)).toBeNull();
+
+    // Live RollbackHistory: ignores unrelated model, honors legacy withdrawal, and recovers on ordered restoration despite delayed stale discovery.
+    const rollbacks = new RollbackHistory();
+    rollbacks.observe({ model: 'icon', latestBuildId: 'other', rolledBackFrom: ['b06-new'], activation: [1, 2] }, at);
+    expect(previousRun(current(retained), at, { api: rollbacks })?.buildId).toBe('b06-new');
+
+    rollbacks.observe({ model: 'gfs', latestBuildId: 'current', rolledBackFrom: ['b06-new'], activation: [1, 2] }, at);
+    expect(previousRun(current(retained), at, { api: rollbacks })?.buildId).toBe('b06-old');
+
+    // Valid ordered restoration ([1, 3]) supersedes [1, 2], even against a stale rollback pointer and delayed stale discovery.
+    rollbacks.observe({ model: 'gfs', latestBuildId: 'b06-new', rolledBackFrom: ['current'], activation: [1, 3] }, at);
+    rollbacks.observe({ model: 'gfs', latestBuildId: 'current', rolledBackFrom: ['b06-new'], activation: [1, 2] }, at);
+    expect(eligibleRun(displaced, 'b06-new', rollbacks)).toBe(true);
+    expect(previousRun(displaced, at, { api: rollbacks })?.buildId).toBe('b06-new');
+
+    // Legacy pointer without activation stays withdrawn until expiry.
+    const legacy = new RollbackHistory();
+    legacy.observe({ model: 'gfs', latestBuildId: 'current', rolledBackFrom: ['b06-new'] }, at);
+    legacy.observe({ model: 'gfs', latestBuildId: 'b06-new', rolledBackFrom: ['current'], activation: [2, 1] }, at);
+    expect(eligibleRun(current(retained), 'b06-new', legacy)).toBe(false);
+    expect(previousRun(current(retained), at, { api: legacy })?.buildId).toBe('b06-old');
   });
 });
 
