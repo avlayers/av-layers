@@ -267,6 +267,8 @@ describe('standalone /launches boot under blocked or missing storage', () => {
       else await waitFor(() => expect(app.getAttribute('data-chrome')).toBe('dark'));
     }
     release();
+    // Let the real page module load before timing the in-memory UI update.
+    await vi.dynamicImportSettled();
     if (failed) {
       await waitFor(() => expect(app.querySelector('h1')?.textContent).toBe('Launch failed to load'));
       expect(shards()).toBe(1);
