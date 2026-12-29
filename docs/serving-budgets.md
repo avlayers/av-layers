@@ -104,7 +104,7 @@ These are v1's ([apps/preview](../apps/preview/README.md)).
 | Lift and Field mosaics | <= 1 MiB fetch (`MOSAIC_VIEW_MAX_BYTES`), <= 2 MiB mosaic; <= 8 active mosaics (3 horizon loaded, rest warmed 4 at a time), <= 64 coarse mosaics, 2 parked views; 16 MiB / 4,096-entry chunk cache; shared by Lift and other Fields | [lift-map-overlay.ts](../apps/preview/src/features/lift-map/lift-map-overlay.ts) |
 | Numeric wind & gusts | 32 MiB / 4,096-entry wind cache, 8 MiB GPU display lease, up to 12 foreground / 4 background requests per load (64-tile stripes <= 1 MiB); 2 MiB / 256-entry launch-gust cache | [client-wind-transport.ts](../packages/client/src/client-wind-transport.ts), [wind-deck.ts](../apps/preview/src/features/wind/wind-deck.ts), [launch-gust.ts](../apps/preview/src/features/sites/launch-gust.ts) |
 | Ridge | Up to 64 decoded terrain tiles (36.25 MiB) across both levels, a 1 MiB index on first refinement, one hour preparing at a time. Optional z11 reads cover up to 16 visible tiles after the selected view settles. Up to 32 indexed images including pending wind grids (14 B per sample) within 32 MiB or 20% of the background budget, whichever is smaller. One active RGBA image, ≤ 4096 px per edge. | [ridge-field.ts](../apps/preview/src/features/ridge/ridge-field.ts) |
-| XC reach | One decoded `0/0/0` overview tile plus up to 6 cached `5/x/y` detail tiles (<= 2 MiB wire, <= 32 MiB decoded raw each via `XC_TILE_RAW_BYTES`; 4-polar summer-solstice 100-active-frame sizes: `ICON-EU` `180×86` overview 19.21 MiB / `128×128` detail 20.33 MiB, `GFS` `180×60` overview 13.40 MiB / `48×48` detail 2.86 MiB) reserved by exact decoded size (`xcTileBytes`) under `preparationBudget` (evicting detail tiles under 4 GiB / 128 MiB pressure while keeping the overview inside the 24 MiB foreground reserve), and one active viewport `ImageData` (<= 640×640 RGBA8, ~1.6 MiB); released on deactivation. | [xc-field.ts](../apps/preview/src/features/xc/xc-field.ts), [xc-file.ts](../packages/contracts/src/xc-file.ts) |
+| XC reach | One decoded `0/0/0` overview tile plus up to 6 cached `5/x/y` detail tiles (<= 2 MiB wire, <= 32 MiB decoded raw each via `XC_TILE_RAW_BYTES`), reserved by exact decoded size (`xcTileBytes`) under `preparationBudget`, plus one active viewport `ImageData` (<= 640×640 RGBA8, ~1.6 MiB); released on deactivation. See XC reach notes below. | [xc-field.ts](../apps/preview/src/features/xc/xc-field.ts), [xc-file.ts](../packages/contracts/src/xc-file.ts) |
 | Sky bitmaps (LRU) | Clouds <= 16.5 MiB (48 × 352×256 RGBA8); rain cuffs <= 9.19 MiB (48 × 224×224 RGBA8) | [cloud-layer.ts](../apps/preview/src/features/sky/cloud-layer.ts), [rain-cuff-layer.ts](../apps/preview/src/features/sky/rain-cuff-layer.ts) |
 | 3D basin (Snowglobe) | <= 16 Mercator tiles per pass across DEM, satellite, and ridge (single `z11` satellite pass on mobile/cellular, zero offline or on `Save-Data` / `2G`); <= 16 cached DEM tiles (<= 8 MiB), shared `SiteCatalog` site tiles, and <= 16 cached 3D frames (`64×64×48` `RG8` cloud volumes + `64×64` lift/climb/LCL grids, <= 8 MiB total), freed on close; single-frame on-demand `/samples` (`2` requests per hour with `100 ms` scrub debounce) | [snowglobe-view.tsx](../apps/preview/src/features/snowglobe/snowglobe-view.tsx), [snowglobe-tiles.ts](../apps/preview/src/features/snowglobe/snowglobe-tiles.ts), [snowglobe-data.ts](../apps/preview/src/features/snowglobe/snowglobe-data.ts) |
 
@@ -112,6 +112,46 @@ Under memory pressure, lift mosaics evict parked views, then previews, then
 pending-release, then retained, keeping the active frame.
 [Glide](../apps/preview/src/features/glide/README.md) shares the wind cache and
 warms one pin/frame at a time.
+
+### XC reach decoded tile budgets
+
+`XC_TILE_RAW_BYTES` ([xc-file.ts](../packages/contracts/src/xc-file.ts)) caps
+decompressed 4-polar `AXC1` tiles at **32 MiB** (wire cap stays `<= 2 MiB` via
+`XC_TILE_BYTES`). Exact measured summer-solstice decoded raw sizes (4 polars,
+with bearing planes):
+
+- `ICON-EU`: 100 active frames — `180×86` overview **19.21 MiB**, `128×128`
+  detail **20.33 MiB**; 120 active frames — overview **23.05 MiB**, detail
+  **24.39 MiB** (headroom to 157 active frames on `128×128`).
+- `GFS`: 100 active frames — `180×60` overview **13.40 MiB**, `48×48` detail
+  **2.86 MiB**; 120 active frames — overview **16.08 MiB**, detail **3.43 MiB**.
+
+Client and Worker memory guards:
+
+- **v1 Preview** ([xc-field.ts](../apps/preview/src/features/xc/xc-field.ts),
+  [xc-install.tsx](../apps/preview/src/features/xc/xc-install.tsx)):
+  `overviewLease` reserves foreground priority and invokes cache/overlay relief
+  (evicting unreferenced wind/map/gust chunks, then sky/overlay pressure) when
+  warm background caches plus the 8 MiB foreground Wind display lease leave less
+  than the overview tile size free on a 4 GiB / 128 MiB device. Detail tiles
+  load at `<= 2` concurrent fetches/inflates and evict oldest tiles under
+  `backgroundLimit` pressure. Offline pack sync
+  ([pack-xc.ts](../apps/preview/src/features/packs/pack-xc.ts)) serializes tile
+  validation to 1 lane and drops decoded `XcTile` buffers before Cache API
+  writes.
+- **v2 Feed** ([tiles.ts](../packages/feed/src/live/xc/tiles.ts)):
+  `xc-overview` caches `max: 1` tile, `xc-detail` bounds concurrency to
+  `atOnce: 2`, and on memory-constrained devices (e.g., 2 GiB / 64 MiB total
+  where a 20–24 MiB detail tile cannot fit beside the overview and map/wind)
+  budget-denied detail tiles stay cleanly on the coarse overview without
+  entering a retry fetch/inflate loop.
+- **MCP Worker** ([reach.ts](../apps/mcp/src/reach.ts),
+  [server.ts](../apps/mcp/src/server.ts)): `slot(..., true)` serializes `reach`
+  to 1 concurrent tile decode per isolate so transient inflate buffers stay
+  within the 128 MiB Cloudflare Worker isolate limit.
+- **Deploy order**: deploy `32 MiB` decoders (`apps/preview`, `apps/web`,
+  `apps/mcp`) before enabling `> 79` active frames in `apps/archive` or
+  `models.json`.
 
 ## Flying sites
 

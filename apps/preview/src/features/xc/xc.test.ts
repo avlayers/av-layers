@@ -1167,4 +1167,125 @@ describe('XC reach Field & status formatting', () => {
       globalThis.fetch = origFetch;
     }
   });
+
+  it('invokes cache relief when a 20+ MiB overview tile meets 8 MiB foreground wind plus warm background caches on a 128 MiB budget and bounds detail fetches to <= 2 in flight', async () => {
+    const MIB = 1024 * 1024;
+    const activeCount = 100;
+    const frames = Array.from({ length: activeCount }, (_, i) => ({
+      id: `f${String(i + 1).padStart(3, '0')}`,
+      validTime: new Date(Date.UTC(2026, 5, 21, i)).toISOString(),
+      intervalStart: new Date(Date.UTC(2026, 5, 21, i) - 3_600_000).toISOString(),
+      intervalEnd: new Date(Date.UTC(2026, 5, 21, i)).toISOString()
+    }));
+    const expiresAtMs = futureExpiresMs();
+    const bigBuild = {
+      manifest: {
+        model: 'icon-eu',
+        buildId: '20260621T060000Z-00000000-0000-0000-0000-0000000000f2',
+        expiresAt: new Date(expiresAtMs).toISOString(),
+        frames
+      },
+      expiresAtMs
+    } as unknown as PinnedBuild;
+
+    // 180x86 x 100 active frames = ~19.21 MiB raw overview; exceeds 16 MiB remaining under 104 MiB bg + 8 MiB fg wind.
+    const cols = 180, rows = 86, cells = cols * rows, slots = activeCount * cells;
+    const detailAddrs = [((16 << 8) | 10), ((16 << 8) | 11), ((17 << 8) | 10), ((17 << 8) | 11)];
+    const ovRaw = encodeXcTile({
+      model: 'icon-eu', buildId: bigBuild.manifest.buildId, z: 0, x: 0, y: 0,
+      bounds: [-23.5, 29.5, 62.5, 70.5], columns: cols, rows,
+      frames: frames.map(f => f.id), activeFrames: Array.from({ length: activeCount }, (_, i) => i),
+      polars: XC_POLARS, detailTiles: detailAddrs,
+      cellFlags: new Uint8Array(cells).fill(XC_CELL_COVERED | XC_CELL_LAND),
+      frameFlags: new Uint8Array(slots).fill(XC_FRAME_DAYLIGHT),
+      openCodes: XC_POLARS.map(() => new Uint8Array(slots).fill(encodeXcKm(110))),
+      closedCodes: XC_POLARS.map(() => new Uint8Array(slots).fill(encodeXcKm(80))),
+      dirCodes: XC_POLARS.map(() => new Uint8Array(slots).fill(encodeXcBearing(90)))
+    });
+    expect(ovRaw.byteLength).toBeGreaterThan(19 * MIB);
+    const ovWire = deflateRawSync(ovRaw, { level: 1 });
+    const makeSmallDetail = (addr: number) => deflateRawSync(encodeXcTile({
+      model: 'icon-eu', buildId: bigBuild.manifest.buildId, z: 5, x: addr >> 8, y: addr & 255,
+      bounds: xcTileBounds(5, addr >> 8, addr & 255), columns: 2, rows: 2,
+      frames: frames.map(f => f.id), activeFrames: [0],
+      polars: XC_POLARS,
+      cellFlags: new Uint8Array(4).fill(XC_CELL_COVERED | XC_CELL_LAND),
+      frameFlags: new Uint8Array(4).fill(XC_FRAME_DAYLIGHT),
+      openCodes: XC_POLARS.map(() => new Uint8Array(4).fill(encodeXcKm(140))),
+      closedCodes: XC_POLARS.map(() => new Uint8Array(4).fill(encodeXcKm(100)))
+    }));
+    const detWireByAddr = new Map(detailAddrs.map(a => [a, makeSmallDetail(a)]));
+
+    // 4 GiB mobile budget (128 MiB total, 24 MiB fg reserve): 8 MiB fg Wind + 104 MiB warm bg caches -> only 16 MiB free!
+    const budget = createPreparationBudget(128 * MIB, { foregroundReserveBytes: 24 * MIB });
+    const fgWind = budget.reserve('wind-display', 8 * MIB, 'foreground')!;
+    const bgWarm = budget.reserve('wind-cache', 32 * MIB, 'background')!;
+    const bgOther = budget.reserve('other-bg', 64 * MIB, 'background')!;
+    expect(budget.used).toBe(104 * MIB);
+    const bgRest = budget.reserve('sky', 8 * MIB, 'foreground')!; // 112 MiB used -> only 16 MiB free (< 19.21 MiB overview)
+    const relieve = vi.fn(() => { bgWarm.release(); });
+
+    const layers = new Set<string>(), sources = new Map<string, { updateImage: ReturnType<typeof vi.fn> }>();
+    const map = {
+      getBounds: () => ({ getWest: () => 5, getSouth: () => 45, getEast: () => 15, getNorth: () => 52 }),
+      getZoom: () => 6.2,
+      getStyle: () => ({ layers: [] }),
+      getSource: (id: string) => sources.get(id),
+      addSource: (id: string) => { sources.set(id, { updateImage: vi.fn() }); },
+      removeSource: (id: string) => { sources.delete(id); },
+      getLayer: (id: string) => (layers.has(id) ? { id } : undefined),
+      addLayer: (spec: { id: string }) => { layers.add(spec.id); },
+      removeLayer: (id: string) => { layers.delete(id); },
+      setPaintProperty: vi.fn(),
+      isMoving: () => false,
+      on: vi.fn(),
+      off: vi.fn()
+    } as unknown as MapLibreMap;
+
+    let inFlightDetails = 0, maxInFlightDetails = 0, completedDetails = 0;
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const u = String(input);
+      if (u.endsWith('/xc/0/0/0')) return new Response(ovWire.slice(), { status: 200 });
+      inFlightDetails++;
+      maxInFlightDetails = Math.max(maxInFlightDetails, inFlightDetails);
+      await new Promise(resolve => setTimeout(resolve, 15));
+      inFlightDetails--;
+      completedDetails++;
+      const m = /\/xc\/5\/(\d+)\/(\d+)$/.exec(u);
+      const addr = m ? (Number(m[1]) << 8) | Number(m[2]) : detailAddrs[0]!;
+      return new Response(detWireByAddr.get(addr)!.slice(), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      let latestDisplay: Parameters<Parameters<typeof installXcField>[0]['onDisplay']>[0] = null;
+      const failures: unknown[] = [];
+      const destroy = installXcField({
+        map, baseUrl: 'https://api.windmark.test', budget, relieve,
+        build: signal(bigBuild), frame: signal<string | null>('f001'), timeZone: signal('UTC'),
+        active: signal(true), shape: signal('open'), windowMode: signal('hour'),
+        polar: signal('pg-sport'), opacity: signal(0.8),
+        onDisplay: d => { latestDisplay = d; },
+        onFailed: s => failures.push(s),
+        onVisible: vi.fn()
+      });
+
+      await vi.waitFor(() => expect(completedDetails).toBe(detailAddrs.length), { timeout: 5000 });
+      expect(relieve).toHaveBeenCalledTimes(1);
+      expect(maxInFlightDetails).toBeLessThanOrEqual(2);
+      expect(layers.has('av-xc-distance')).toBe(true);
+      expect(failures).not.toContain('failed');
+      const reading = latestDisplay!.read(47, 8);
+      expect(reading?.status).toBe('valid');
+      expect(reading?.km).toBeCloseTo(140, 6);
+
+      destroy();
+      fgWind.release();
+      bgOther.release();
+      bgRest.release();
+      expect(budget.used).toBe(0);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
 });

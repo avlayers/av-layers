@@ -102,6 +102,18 @@ export function installXcDistance(
     baseUrl: apiBaseUrl,
     request: services.mapSource.request,
     budget: services.preparationBudget,
+    relieve: bytes => {
+      const before = services.preparationBudget.used;
+      services.windCache.evictUnreferenced();
+      services.mapCache.evictUnreferenced();
+      services.gustCache.evictUnreferenced();
+      let left = bytes - (before - services.preparationBudget.used);
+      if (left > 0) {
+        live.sky?.relievePressure(left);
+        left = bytes - (before - services.preparationBudget.used);
+      }
+      if (left > 0) live.overlay?.relievePressure(left);
+    },
     build: computed(() => view.forecast.value.expired ? null : view.forecast.value.build),
     frame,
     timeZone: computed(() => view.forecast.value.timeZone),

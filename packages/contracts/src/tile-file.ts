@@ -64,7 +64,7 @@ export function tileRange(view: DataView, row: number): TileRange {
 /** Both tile bodies start with a length-prefixed JSON header, followed by format-specific arrays. */
 export async function inflateTile(format: Format, stored: Uint8Array) {
   const reader = new Blob([stored as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
-  const chunks: Uint8Array[] = [];
+  const chunks: (Uint8Array | undefined)[] = [];
   let total = 0;
   for (let next = await reader.read(); !next.done; next = await reader.read()) {
     total += next.value.length;
@@ -73,7 +73,13 @@ export async function inflateTile(format: Format, stored: Uint8Array) {
   }
   const raw = new Uint8Array(total);
   let at = 0;
-  for (const chunk of chunks) { raw.set(chunk, at); at += chunk.length; }
+  for (let i = 0; i < chunks.length; i++) {
+    const chunk = chunks[i]!;
+    raw.set(chunk, at);
+    at += chunk.length;
+    chunks[i] = undefined;
+  }
+  chunks.length = 0;
   const json = raw.length < 4 ? Infinity : new DataView(raw.buffer).getUint32(0, true);
   if (json > JSON_LIMIT || 4 + json > raw.length) throw new RangeError(format.name === 'XC' ? 'Short XC tile' : 'Launch tile is cut short');
   return { header: parseBoundedJson(raw.subarray(4, 4 + json), JSON_TOKENS), body: raw.subarray(4 + json) };
