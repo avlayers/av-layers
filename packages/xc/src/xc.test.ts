@@ -33,6 +33,7 @@ function makeSyntheticLattice(opts: {
   lat0?: number;
   columns?: number;
   rows?: number;
+  frameCount?: number;
   windU?: number;
   windV?: number;
   afternoonBlowoutFromFrame?: number;
@@ -46,7 +47,7 @@ function makeSyntheticLattice(opts: {
   const columns = opts.columns ?? 32, rows = opts.rows ?? 32, cells = columns * rows;
   const lon0 = opts.lon0 ?? 6.2, lat0 = opts.lat0 ?? 45.8;
   const baseUtcHour = Math.round(10 - lon0 / 15);
-  const frames: XcFrameMeta[] = Array.from({ length: 8 }, (_, i) => {
+  const frames: XcFrameMeta[] = Array.from({ length: opts.frameCount ?? 8 }, (_, i) => {
     const validMs = Date.UTC(2026, 6, 15, baseUtcHour + i, 0, 0);
     return { id: `f0${10 + i}`, validTime: new Date(validMs).toISOString(), validMs };
   });
@@ -2868,6 +2869,39 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(bigBufIdx.maxAltitudeM(midLat, midLon, 100)).toBe(-Infinity);
   });
 
+  it('keeps a short open dogleg above the cutoff when the longer direct route fails the late replay', () => {
+    const lattice = makeSyntheticLattice({ columns: 15, rows: 15, windU: 0, windV: 0, climbMps: 1.6, ceilingM: 2800 });
+    const center = 7 * 15 + 7, origin = { lat: lattice.lats[center]!, lon: lattice.lons[center]!, groundM: 600 };
+    const winner = () => suggestXcRoutes(lattice, origin, { mode: 'open', preferredStartMs: lattice.frames[1]!.validMs }).routes[0]!;
+    // The far end of the north corridor becomes hazardous in the afternoon.
+    lattice.crestM.fill(3200);
+    for (let r = 7; r < 15; r++) lattice.crestM[r * 15 + 7] = 700;
+    for (let f = 4; f < lattice.frames.length; f++) {
+      for (let r = 13; r < 15; r++) lattice.hazard[(f * 15 + r) * 15 + 7] = 1;
+    }
+    expect(winner()).toMatchObject({ xcPoints: 31.13, robustLate30m: false });
+    // Open a second corridor. Its dogleg clears the direct route's pruning threshold by about 540 m.
+    lattice.crestM.fill(700, 5 * 15 + 8, 5 * 15 + 12);
+    lattice.crestM.fill(700, 6 * 15 + 7, 6 * 15 + 13);
+    const dogleg = winner();
+    expect(dogleg).toMatchObject({ xcPoints: 27.52, robustLate30m: true });
+    expect(dogleg.turnpoints).toHaveLength(3);
+  });
+
+  it('keeps the first winner and mode on equal verified ranks', () => {
+    // Both routes get the full arrival bonus. The tailwind rules out returning from the last two cells.
+    const lattice = makeSyntheticLattice({ columns: 11, rows: 11, frameCount: 13, windU: 0, windV: 0, climbMps: 2, ceilingM: 2800 });
+    const center = 5 * 11 + 5, origin = { lat: lattice.lats[center]!, lon: lattice.lons[center]!, groundM: 600 };
+    lattice.hazard.fill(1);
+    for (let i = center; i < lattice.hazard.length; i += 11 * 11) {
+      lattice.hazard.fill(0, i, i + 5);
+      lattice.windU.fill(9.5, i + 3, i + 5);
+    }
+    const result = suggestXcRoutes(lattice, origin, { polar: 'pg-club' });
+    expect(result.routes.map(r => [r.mode, r.xcPoints, r.turnpoints.length])).toEqual([['open', 17.06, 2], ['oar', 17.06, 3]]);
+    expect(result.summary.recommendedMode).toBe('open');
+  });
+
   it('aborts mid-solve via checkpoint and deterministically bounds evaluations with maxEvaluations', () => {
     const lattice = makeSyntheticLattice({ columns: 24, rows: 24, climbMps: 2.2, ceilingM: 2900, windU: 4, windV: 0 });
     const origin = { lat: lattice.lats[12 * 24 + 12]!, lon: lattice.lons[12 * 24 + 12]! };
@@ -2887,9 +2921,9 @@ describe('@av/xc space-time solver & task optimizer', () => {
       maxEvaluations: 12,
       checkpoint() { cappedChecks++; }
     });
-    // Entry (1) + pre-graph (1) + at most 12 consider() checkpoints = <= 14.
-    expect(cappedChecks).toBeLessThanOrEqual(14);
-    expect(capped.routes.length).toBeGreaterThan(0);
+    // Two setup checkpoints, then all 12 permitted evaluations.
+    expect(cappedChecks).toBe(14);
+    expect(capped.routes.map(r => [r.mode, r.xcPoints])).toEqual([['oar', 69.42], ['open', 34.71]]);
   });
 
   it('prevents windOnlyHazard from downgrading missing inputs, fringe storms, null CAPE, clipped borders, concurrency, and global seams (#1588)', async () => {
