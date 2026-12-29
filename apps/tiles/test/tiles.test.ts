@@ -851,6 +851,8 @@ describe('@av/tiles multi-source & seasonal router', () => {
     const BYTES_CDSE_B = bytesOf(8);
     const BYTES_KEY_A = bytesOf(9);
     const BYTES_KEY_B = bytesOf(10);
+    const BYTES_LINZ_HEX_A = bytesOf(11);
+    const BYTES_LINZ_HEX_B = bytesOf(12);
 
     const calls = new Map<string, number>();
     const bump = (key: string) => { calls.set(key, (calls.get(key) ?? 0) + 1); };
@@ -866,6 +868,8 @@ describe('@av/tiles multi-source & seasonal router', () => {
       if (url.includes('22222222-2222-2222-2222-222222222222')) { bump('cdse-b'); return new Response(BYTES_CDSE_B, { status: 200, headers: { 'content-type': 'image/jpeg' } }); }
       if (url.includes('k=dummy-key-a')) { bump('key-a'); return new Response(BYTES_KEY_A, { status: 200, headers: { 'content-type': 'image/webp' } }); }
       if (url.includes('k=dummy-key-b')) { bump('key-b'); return new Response(BYTES_KEY_B, { status: 200, headers: { 'content-type': 'image/webp' } }); }
+      if (url.includes('k=0123456789abcdef0123456789abcdef')) { bump('linz-hex-a'); return new Response(BYTES_LINZ_HEX_A, { status: 200, headers: { 'content-type': 'image/webp' } }); }
+      if (url.includes('k=fedcba9876543210fedcba9876543210')) { bump('linz-hex-b'); return new Response(BYTES_LINZ_HEX_B, { status: 200, headers: { 'content-type': 'image/webp' } }); }
       if (url.includes('api.maptiler.com') && url.includes('key=dummy-mt')) { bump('mt'); return new Response(BYTES_A, { status: 200, headers: { 'content-type': 'image/jpeg' } }); }
       if (url.includes('api.mapbox.com') && url.includes('access_token=dummy-mb')) { bump('mb'); return new Response(BYTES_B, { status: 200, headers: { 'content-type': 'image/jpeg' } }); }
       throw new Error(`Unexpected upstream URL: ${url}`);
@@ -952,8 +956,10 @@ describe('@av/tiles multi-source & seasonal router', () => {
       AV_DEPLOYMENT_ID: 'deploy-99',
       SATELLITE_TILE_URL: 'https://unused.example/{z}/{x}/{y}.webp'
     };
-    expect(resolveCatalog(replA).ok && resolveCatalog(replAUnrelated).ok &&
-      resolveCatalog(replA).catalog?.cacheFingerprint === resolveCatalog(replAUnrelated).catalog?.cacheFingerprint).toBe(true);
+    const catReplA = resolveCatalog(replA);
+    const catReplAUnrelated = resolveCatalog(replAUnrelated);
+    expect(catReplA.ok && catReplAUnrelated.ok &&
+      catReplA.catalog?.cacheFingerprint === catReplAUnrelated.catalog?.cacheFingerprint).toBe(true);
 
     const r1 = await fetchTile('/v1/satellite/base/4/2/5', replA);
     expect(r1.res.headers.get('x-av-tile-cache')).toBe('miss');
@@ -986,8 +992,10 @@ describe('@av/tiles multi-source & seasonal router', () => {
       CDSE_WMTS_INSTANCE_ID: '22222222-2222-2222-2222-222222222222'
     };
     // Unused CDSE_WMTS_INSTANCE_ID (shadowed by SATELLITE_SEASONAL_URL) must not rotate cacheFingerprint.
-    expect(resolveCatalog(seasA).ok && resolveCatalog(seasAOtherUnusedCdse).ok &&
-      resolveCatalog(seasA).catalog?.cacheFingerprint === resolveCatalog(seasAOtherUnusedCdse).catalog?.cacheFingerprint).toBe(true);
+    const catSeasA = resolveCatalog(seasA);
+    const catSeasAOther = resolveCatalog(seasAOtherUnusedCdse);
+    expect(catSeasA.ok && catSeasAOther.ok &&
+      catSeasA.catalog?.cacheFingerprint === catSeasAOther.catalog?.cacheFingerprint).toBe(true);
 
     const seasB: TilesEnv = { ...extA, SATELLITE_SEASONAL_URL: 'https://seasonal-b.example/{season}/{year}/{z}/{x}/{y}.webp' };
     const sq1 = await fetchTile('/v1/satellite/q1/6/32/21', seasA);
@@ -1123,6 +1131,45 @@ describe('@av/tiles multi-source & seasonal router', () => {
     expect(k4.res.headers.get('x-av-tile-cache')).toBe('hit');
     expect(k4.bytes).toEqual(BYTES_KEY_A);
     expect(calls.get('key-a')).toBe(1);
+
+    // 8. Custom rule explicitly bound via keyEnv: "LINZ_API_KEY" with two distinct non-ULID secrets must not collide in memoKey or cache.
+    const linzKeyEnvConfig = JSON.stringify({
+      rules: [{ id: 'custom-linz-auth', url: 'https://auth.example/{z}/{x}/{y}.webp?k={key}', attribution: 'LINZ Custom', keyEnv: 'LINZ_API_KEY' }]
+    });
+    const linzHexEnvA: TilesEnv = {
+      ...baseHeadersEnv,
+      SATELLITE_CONFIG: linzKeyEnvConfig,
+      LINZ_API_KEY: '0123456789abcdef0123456789abcdef'
+    };
+    const linzHexEnvB: TilesEnv = {
+      ...baseHeadersEnv,
+      SATELLITE_CONFIG: linzKeyEnvConfig,
+      LINZ_API_KEY: 'fedcba9876543210fedcba9876543210'
+    };
+    const catLinzHexA = resolveCatalog(linzHexEnvA);
+    const catLinzHexB = resolveCatalog(linzHexEnvB);
+    expect(catLinzHexA.ok && catLinzHexB.ok &&
+      catLinzHexA.catalog?.cacheFingerprint !== catLinzHexB.catalog?.cacheFingerprint).toBe(true);
+
+    const lh1 = await fetchTile('/v1/satellite/base/4/2/8', linzHexEnvA);
+    expect(lh1.res.headers.get('x-av-tile-cache')).toBe('miss');
+    expect(lh1.bytes).toEqual(BYTES_LINZ_HEX_A);
+    expect(calls.get('linz-hex-a')).toBe(1);
+
+    const lh2 = await fetchTile('/v1/satellite/base/4/2/8', linzHexEnvB);
+    expect(lh2.res.headers.get('x-av-tile-cache')).toBe('miss');
+    expect(lh2.bytes).toEqual(BYTES_LINZ_HEX_B);
+    expect(calls.get('linz-hex-b')).toBe(1);
+
+    const lh3 = await fetchTile('/v1/satellite/base/4/2/8', { ...linzHexEnvB, LINZ_API_KEY: '  fedcba9876543210fedcba9876543210\n' });
+    expect(lh3.res.headers.get('x-av-tile-cache')).toBe('hit');
+    expect(lh3.bytes).toEqual(BYTES_LINZ_HEX_B);
+    expect(calls.get('linz-hex-b')).toBe(1);
+
+    const lh4 = await fetchTile('/v1/satellite/base/4/2/8', linzHexEnvA);
+    expect(lh4.res.headers.get('x-av-tile-cache')).toBe('hit');
+    expect(lh4.bytes).toEqual(BYTES_LINZ_HEX_A);
+    expect(calls.get('linz-hex-a')).toBe(1);
   });
 
   it('prevents false 304s across providers sharing an upstream ETag, isolates cooldowns across source replacements, and leaks zero private inputs', async () => {

@@ -618,28 +618,6 @@ function createOpenSentinelSeasonalRule(): SatelliteRule {
   };
 }
 
-interface RoutingInputs {
-  readonly localDev: boolean;
-  readonly regional: string;
-  readonly seasonal: string;
-  readonly config: string;
-  readonly linz: string;
-  readonly linzValid: string | null;
-  readonly maptiler: string;
-  readonly mapbox: string;
-  readonly cdse: string;
-  readonly tileUrl: string;
-  readonly apiKey: string;
-  readonly maxZoom: string;
-  readonly tileSize: string;
-  readonly attr: string | undefined;
-  readonly seasonalUrl: string;
-  readonly seasonalKey: string;
-  readonly seasonalAttr: string | undefined;
-  readonly seasonalMaxZoom: string;
-  readonly memoKey: string;
-}
-
 function trimEnv(raw: string | undefined): string {
   return raw?.trim() ?? '';
 }
@@ -649,20 +627,17 @@ function secretFingerprintSalt(env: TilesEnv): string {
   for (const [k, v] of Object.entries(env)) {
     if (!SECRET_ENV_RE.test(k) || typeof v !== 'string') continue;
     const raw = v.trim();
-    if (!raw) continue;
-    const eff = k === 'LINZ_API_KEY' ? (normalizeLinzApiKey(raw) ?? 'linz-daily-ulid') : raw;
-    out.push(`${k}=${fnv1aHex(eff)}`);
+    if (raw) out.push(`${k}=${fnv1aHex(raw)}`);
   }
   return out.sort().join('&');
 }
 
-function effectiveRoutingInputs(env: TilesEnv): RoutingInputs {
+function effectiveRoutingInputs(env: TilesEnv) {
   const localDev = env.AV_LOCAL_DEVELOPMENT === 'true';
   const regional = trimEnv(env.AV_REGIONAL_ORTHO);
   const seasonal = trimEnv(env.AV_SEASONAL_PRESET);
   const config = trimEnv(env.SATELLITE_CONFIG);
   const linz = trimEnv(env.LINZ_API_KEY);
-  const linzValid = normalizeLinzApiKey(linz);
   const maptiler = trimEnv(env.MAPTILER_API_KEY);
   const mapbox = trimEnv(env.MAPBOX_ACCESS_TOKEN);
   const cdse = trimEnv(env.CDSE_WMTS_INSTANCE_ID);
@@ -680,9 +655,6 @@ function effectiveRoutingInputs(env: TilesEnv): RoutingInputs {
     regional,
     seasonal,
     config,
-    linz ? (linzValid ?? 'linz-daily-ulid') : '',
-    maptiler ? '1' : '',
-    mapbox ? '1' : '',
     cdse,
     tileUrl,
     maxZoom,
@@ -693,234 +665,197 @@ function effectiveRoutingInputs(env: TilesEnv): RoutingInputs {
     seasonalMaxZoom,
     secretFingerprintSalt(env)
   ]);
-  return {
-    localDev,
-    regional,
-    seasonal,
-    config,
-    linz,
-    linzValid,
-    maptiler,
-    mapbox,
-    cdse,
-    tileUrl,
-    apiKey,
-    maxZoom,
-    tileSize,
-    attr,
-    seasonalUrl,
-    seasonalKey,
-    seasonalAttr,
-    seasonalMaxZoom,
-    memoKey
-  };
-}
 
-function buildPresetRules(env: TilesEnv, inputs: RoutingInputs): { rules: SatelliteRule[]; preferredTileSize: 256 | 512; error?: string } {
-  const {
-    localDev,
-    regional,
-    seasonal,
-    linz,
-    linzValid,
-    maptiler,
-    mapbox,
-    cdse,
-    tileUrl,
-    apiKey,
-    maxZoom,
-    tileSize,
-    attr,
-    seasonalUrl,
-    seasonalKey,
-    seasonalAttr,
-    seasonalMaxZoom
-  } = inputs;
-  const rules: SatelliteRule[] = [];
-  let globalTileSize: 256 | 512 = 256;
-  const regionalEnabled = regional !== 'off' && (
-    regional === 'on' ||
-    regional === 'linz-only' ||
-    localDev ||
-    Boolean(linz)
-  );
-  const seasonalEnabled = Boolean(
-    seasonalUrl ||
-    cdse ||
-    seasonal === 'open' ||
-    (localDev && seasonal !== 'off' && !tileUrl)
-  );
-  const uses256Grid = regionalEnabled || seasonalEnabled;
+  function buildPresets(): { rules: SatelliteRule[]; preferredTileSize: 256 | 512; error?: string } {
+    const linzValid = normalizeLinzApiKey(linz);
+    const rules: SatelliteRule[] = [];
+    let globalTileSize: 256 | 512 = 256;
+    const regionalEnabled = regional !== 'off' && (
+      regional === 'on' ||
+      regional === 'linz-only' ||
+      localDev ||
+      Boolean(linz)
+    );
+    const seasonalEnabled = Boolean(
+      seasonalUrl ||
+      cdse ||
+      seasonal === 'open' ||
+      (localDev && seasonal !== 'off' && !tileUrl)
+    );
+    const uses256Grid = regionalEnabled || seasonalEnabled;
 
-  // 1. Global base layer (priority 10..12).
-  if (tileUrl) {
-    globalTileSize = tileSize === '512' ? 512 : 256;
-    const compiled = compileStaticRule({
-      id: 'custom',
-      url: tileUrl,
-      attribution: attr ?? 'Satellite imagery',
-      minZoom: 0,
-      maxZoom: clampZoom(maxZoom, 20),
-      priority: 10,
-      fallback: false
-    }, env, localDev, () => apiKey, apiKey);
-    if (typeof compiled === 'string') return { rules: [], preferredTileSize: 256, error: compiled };
-    rules.push(compiled);
-  } else if (mapbox || maptiler) {
-    globalTileSize = 512;
-    const both = Boolean(mapbox && maptiler);
-    if (mapbox) {
-      const mbSuffix = uses256Grid ? '.jpg90' : '@2x.jpg90';
+    // 1. Global base layer (priority 10..12).
+    if (tileUrl) {
+      globalTileSize = tileSize === '512' ? 512 : 256;
       const compiled = compileStaticRule({
-        id: 'mapbox',
-        url: `https://api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}${mbSuffix}?access_token={key}`,
-        attribution: '<a href="https://www.mapbox.com/about/maps/" target="_blank">© Mapbox</a> © Maxar',
+        id: 'custom',
+        url: tileUrl,
+        attribution: attr ?? 'Satellite imagery',
         minZoom: 0,
-        maxZoom: 20,
-        priority: both ? 12 : 10,
-        keyEnv: 'MAPBOX_ACCESS_TOKEN',
-        fallback: both
-      }, env, localDev);
+        maxZoom: clampZoom(maxZoom, 20),
+        priority: 10,
+        fallback: false
+      }, env, localDev, () => apiKey, apiKey);
       if (typeof compiled === 'string') return { rules: [], preferredTileSize: 256, error: compiled };
       rules.push(compiled);
-    }
-    if (maptiler) {
+    } else if (mapbox || maptiler) {
+      globalTileSize = 512;
+      const both = Boolean(mapbox && maptiler);
+      if (mapbox) {
+        const mbSuffix = uses256Grid ? '.jpg90' : '@2x.jpg90';
+        const compiled = compileStaticRule({
+          id: 'mapbox',
+          url: `https://api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}${mbSuffix}?access_token={key}`,
+          attribution: '<a href="https://www.mapbox.com/about/maps/" target="_blank">© Mapbox</a> © Maxar',
+          minZoom: 0,
+          maxZoom: 20,
+          priority: both ? 12 : 10,
+          keyEnv: 'MAPBOX_ACCESS_TOKEN',
+          fallback: both
+        }, env, localDev);
+        if (typeof compiled === 'string') return { rules: [], preferredTileSize: 256, error: compiled };
+        rules.push(compiled);
+      }
+      if (maptiler) {
+        const compiled = compileStaticRule({
+          id: 'maptiler',
+          url: 'https://api.maptiler.com/tiles/satellite-v2/{z}/{x}/{y}.jpg?key={key}',
+          attribution: '<a href="https://www.maptiler.com/copyright/" target="_blank">© MapTiler</a>',
+          minZoom: 0,
+          maxZoom: 20,
+          priority: 10,
+          keyEnv: 'MAPTILER_API_KEY',
+          fallback: false
+        }, env, localDev);
+        if (typeof compiled === 'string') return { rules: [], preferredTileSize: 256, error: compiled };
+        rules.push(compiled);
+      }
+    } else if (localDev) {
       const compiled = compileStaticRule({
-        id: 'maptiler',
-        url: 'https://api.maptiler.com/tiles/satellite-v2/{z}/{x}/{y}.jpg?key={key}',
-        attribution: '<a href="https://www.maptiler.com/copyright/" target="_blank">© MapTiler</a>',
+        id: 'local-world-imagery',
+        url: 'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        attribution: 'Esri, Maxar, Earthstar Geographics',
         minZoom: 0,
-        maxZoom: 20,
+        maxZoom: 19,
         priority: 10,
-        keyEnv: 'MAPTILER_API_KEY',
+        missingEtags: [ARCGIS_MISSING_ETAG],
         fallback: false
       }, env, localDev);
       if (typeof compiled === 'string') return { rules: [], preferredTileSize: 256, error: compiled };
       rules.push(compiled);
     }
-  } else if (localDev) {
-    const compiled = compileStaticRule({
-      id: 'local-world-imagery',
-      url: 'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-      attribution: 'Esri, Maxar, Earthstar Geographics',
-      minZoom: 0,
-      maxZoom: 19,
-      priority: 10,
-      missingEtags: [ARCGIS_MISSING_ETAG],
-      fallback: false
-    }, env, localDev);
-    if (typeof compiled === 'string') return { rules: [], preferredTileSize: 256, error: compiled };
-    rules.push(compiled);
-  }
 
-  if (rules.length === 0) return { rules: [], preferredTileSize: 256 };
+    if (rules.length === 0) return { rules: [], preferredTileSize: 256 };
 
-  // 2. Open high-resolution national orthophoto overrides (priority 40..50), cascading to global base at borders/offshore.
-  if (regionalEnabled) {
-    const linzRule = compileStaticRule({
-      id: 'linz-nz',
-      url: 'https://basemaps.linz.govt.nz/v1/tiles/aerial/WebMercatorQuad/{z}/{x}/{y}.webp?api={key}',
-      attribution: '<a href="https://www.linz.govt.nz/data/licensing-and-using-data/attributing-linz-data" target="_blank">CC BY 4.0 LINZ</a>',
-      minZoom: 8,
-      maxZoom: 19,
-      bounds: [[166.2, -47.5, 178.7, -34.0], [-177.3, -44.5, -175.7, -43.6]],
-      priority: 50,
-      missingEtags: [LINZ_EMPTY_ETAG],
-      fallback: true
-    }, env, localDev, (nowMs) => linzValid ?? linzDailyClientKey(nowMs), linzValid ?? 'linz-daily-ulid');
-    if (typeof linzRule === 'string') return { rules: [], preferredTileSize: 256, error: linzRule };
-    rules.push(linzRule);
-  }
-  if (regionalEnabled && regional !== 'linz-only') {
-    const nationalConfigs: readonly SatelliteRuleConfig[] = [
-      {
-        id: 'swisstopo-ch',
-        url: 'https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg',
-        attribution: '<a href="https://www.swisstopo.admin.ch/" target="_blank">© swisstopo</a>',
-        minZoom: 14,
+    // 2. Open high-resolution national orthophoto overrides (priority 40..50), cascading to global base at borders/offshore.
+    if (regionalEnabled) {
+      const linzRule = compileStaticRule({
+        id: 'linz-nz',
+        url: 'https://basemaps.linz.govt.nz/v1/tiles/aerial/WebMercatorQuad/{z}/{x}/{y}.webp?api={key}',
+        attribution: '<a href="https://www.linz.govt.nz/data/licensing-and-using-data/attributing-linz-data" target="_blank">CC BY 4.0 LINZ</a>',
+        minZoom: 8,
         maxZoom: 19,
-        bounds: [[5.95, 45.81, 10.50, 47.81]],
+        bounds: [[166.2, -47.5, 178.7, -34.0], [-177.3, -44.5, -175.7, -43.6]],
         priority: 50,
+        missingEtags: [LINZ_EMPTY_ETAG],
         fallback: true
-      },
-      {
-        id: 'ign-fr',
-        url: 'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image/jpeg&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}',
-        attribution: '<a href="https://www.ign.fr/" target="_blank">© IGN</a>',
-        minZoom: 14,
-        maxZoom: 19,
-        bounds: [[-5.15, 41.33, 9.56, 51.09]],
-        priority: 45,
-        fallback: true
-      },
-      {
-        id: 'usgs-us',
-        url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}',
-        attribution: 'USGS',
-        minZoom: 13,
-        maxZoom: 16,
-        bounds: [[-124.8, 24.5, -66.9, 49.4]],
-        priority: 40,
-        fallback: true
+      }, env, localDev, (nowMs) => linzValid ?? linzDailyClientKey(nowMs), linzValid ?? 'linz-daily-ulid');
+      if (typeof linzRule === 'string') return { rules: [], preferredTileSize: 256, error: linzRule };
+      rules.push(linzRule);
+    }
+    if (regionalEnabled && regional !== 'linz-only') {
+      const nationalConfigs: readonly SatelliteRuleConfig[] = [
+        {
+          id: 'swisstopo-ch',
+          url: 'https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg',
+          attribution: '<a href="https://www.swisstopo.admin.ch/" target="_blank">© swisstopo</a>',
+          minZoom: 14,
+          maxZoom: 19,
+          bounds: [[5.95, 45.81, 10.50, 47.81]],
+          priority: 50,
+          fallback: true
+        },
+        {
+          id: 'ign-fr',
+          url: 'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image/jpeg&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}',
+          attribution: '<a href="https://www.ign.fr/" target="_blank">© IGN</a>',
+          minZoom: 14,
+          maxZoom: 19,
+          bounds: [[-5.15, 41.33, 9.56, 51.09]],
+          priority: 45,
+          fallback: true
+        },
+        {
+          id: 'usgs-us',
+          url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}',
+          attribution: 'USGS',
+          minZoom: 13,
+          maxZoom: 16,
+          bounds: [[-124.8, 24.5, -66.9, 49.4]],
+          priority: 40,
+          fallback: true
+        }
+      ];
+      for (const cfg of nationalConfigs) {
+        const compiled = compileStaticRule(cfg, env, localDev);
+        if (typeof compiled === 'string') return { rules: [], preferredTileSize: 256, error: compiled };
+        rules.push(compiled);
       }
-    ];
-    for (const cfg of nationalConfigs) {
-      const compiled = compileStaticRule(cfg, env, localDev);
-      if (typeof compiled === 'string') return { rules: [], preferredTileSize: 256, error: compiled };
-      rules.push(compiled);
     }
+
+    // 3. Seasonal quarterly cloudless mosaics (`q1`..`q4`, priority 75..80).
+    const seasonalSeasons: readonly SatelliteMode[] = ['q1', 'q2', 'q3', 'q4'];
+    if (seasonalUrl) {
+      const effSeasonalKey = seasonalKey || apiKey;
+      const seasonalRule = compileStaticRule({
+        id: 'custom-seasonal',
+        url: seasonalUrl,
+        attribution: seasonalAttr ?? 'Contains modified Copernicus Sentinel data',
+        minZoom: 0,
+        maxZoom: clampZoom(seasonalMaxZoom, 14),
+        seasons: seasonalSeasons,
+        priority: 80,
+        fallback: true
+      }, env, localDev, () => effSeasonalKey, effSeasonalKey);
+      if (typeof seasonalRule === 'string') return { rules: [], preferredTileSize: 256, error: seasonalRule };
+      rules.push(seasonalRule);
+    } else if (cdse) {
+      if (!/^[a-f0-9-]{16,64}$/i.test(cdse)) {
+        return { rules: [], preferredTileSize: 256, error: 'Invalid CDSE_WMTS_INSTANCE_ID' };
+      }
+      const cdseRule = compileStaticRule({
+        id: 'cdse-s2-quarterly',
+        url: `https://sh.dataspace.copernicus.eu/ogc/wmts/${cdse}?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=TRUE-COLOR&STYLE=default&FORMAT=image/jpeg&TILEMATRIXSET=PopularWebMercator256&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&TIME={year}-{month}-01/{quarterEnd}`,
+        attribution: 'Contains modified Copernicus Sentinel data',
+        minZoom: 0,
+        maxZoom: 14,
+        seasons: seasonalSeasons,
+        priority: 80,
+        fallback: true
+      }, env, localDev);
+      if (typeof cdseRule === 'string') return { rules: [], preferredTileSize: 256, error: cdseRule };
+      rules.push(cdseRule);
+    } else if (seasonal === 'open' || (localDev && seasonal !== 'off' && !tileUrl)) {
+      const modis = compileStaticRule({
+        id: 'modis-seasonal',
+        url: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_L3_SurfaceReflectance_Bands143_8Day/default/{modisDate}/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpg',
+        attribution: 'NASA EOSDIS GIBS',
+        minZoom: 0,
+        maxZoom: 8,
+        seasons: seasonalSeasons,
+        priority: 75,
+        fallback: true
+      }, env, localDev);
+      if (typeof modis === 'string') return { rules: [], preferredTileSize: 256, error: modis };
+      rules.push(modis, createOpenSentinelSeasonalRule());
+    }
+
+    // Keep 256 px tile grid whenever 256 px regional or seasonal sources join the catalog, so every WMTS/XYZ level aligns 1:1.
+    const preferredTileSize: 256 | 512 = uses256Grid ? 256 : globalTileSize;
+    return { rules, preferredTileSize };
   }
 
-  // 3. Seasonal quarterly cloudless mosaics (`q1`..`q4`, priority 75..80).
-  const seasonalSeasons: readonly SatelliteMode[] = ['q1', 'q2', 'q3', 'q4'];
-  if (seasonalUrl) {
-    const effSeasonalKey = seasonalKey || apiKey;
-    const seasonalRule = compileStaticRule({
-      id: 'custom-seasonal',
-      url: seasonalUrl,
-      attribution: seasonalAttr ?? 'Contains modified Copernicus Sentinel data',
-      minZoom: 0,
-      maxZoom: clampZoom(seasonalMaxZoom, 14),
-      seasons: seasonalSeasons,
-      priority: 80,
-      fallback: true
-    }, env, localDev, () => effSeasonalKey, effSeasonalKey);
-    if (typeof seasonalRule === 'string') return { rules: [], preferredTileSize: 256, error: seasonalRule };
-    rules.push(seasonalRule);
-  } else if (cdse) {
-    if (!/^[a-f0-9-]{16,64}$/i.test(cdse)) {
-      return { rules: [], preferredTileSize: 256, error: 'Invalid CDSE_WMTS_INSTANCE_ID' };
-    }
-    const cdseRule = compileStaticRule({
-      id: 'cdse-s2-quarterly',
-      url: `https://sh.dataspace.copernicus.eu/ogc/wmts/${cdse}?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=TRUE-COLOR&STYLE=default&FORMAT=image/jpeg&TILEMATRIXSET=PopularWebMercator256&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&TIME={year}-{month}-01/{quarterEnd}`,
-      attribution: 'Contains modified Copernicus Sentinel data',
-      minZoom: 0,
-      maxZoom: 14,
-      seasons: seasonalSeasons,
-      priority: 80,
-      fallback: true
-    }, env, localDev);
-    if (typeof cdseRule === 'string') return { rules: [], preferredTileSize: 256, error: cdseRule };
-    rules.push(cdseRule);
-  } else if (seasonal === 'open' || (localDev && seasonal !== 'off' && !tileUrl)) {
-    const modis = compileStaticRule({
-      id: 'modis-seasonal',
-      url: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_L3_SurfaceReflectance_Bands143_8Day/default/{modisDate}/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpg',
-      attribution: 'NASA EOSDIS GIBS',
-      minZoom: 0,
-      maxZoom: 8,
-      seasons: seasonalSeasons,
-      priority: 75,
-      fallback: true
-    }, env, localDev);
-    if (typeof modis === 'string') return { rules: [], preferredTileSize: 256, error: modis };
-    rules.push(modis, createOpenSentinelSeasonalRule());
-  }
-
-  // Keep 256 px tile grid whenever 256 px regional or seasonal sources join the catalog, so every WMTS/XYZ level aligns 1:1.
-  const preferredTileSize: 256 | 512 = uses256Grid ? 256 : globalTileSize;
-  return { rules, preferredTileSize };
+  return { localDev, config, memoKey, buildPresets };
 }
 
 function finalizeCatalog(
@@ -1017,7 +952,7 @@ export function resolveCatalog(env: TilesEnv): CatalogResolution {
       let preferredTileSize: 256 | 512 = cfg.tileSize ?? 256;
       let presetError: string | undefined;
       if (cfg.extendPresets) {
-        const presets = buildPresetRules(env, inputs);
+        const presets = inputs.buildPresets();
         if (presets.error) presetError = presets.error;
         else {
           for (const preset of presets.rules) {
@@ -1031,7 +966,7 @@ export function resolveCatalog(env: TilesEnv): CatalogResolution {
         : { ok: true, catalog: finalizeCatalog(compiledRules, preferredTileSize, cfg.maxZoom) };
     }
   } else {
-    const presets = buildPresetRules(env, inputs);
+    const presets = inputs.buildPresets();
     result = presets.error
       ? { ok: false, error: presets.error }
       : { ok: true, catalog: finalizeCatalog(presets.rules, presets.preferredTileSize, undefined) };
