@@ -26,6 +26,7 @@ import {
 import { STAR_RATING_PARAMETERS } from '@av/soaring';
 import { createRegularGridDaylightTester, DEFAULT_HORIZON_DEG, solarPosition } from '@av/solar';
 import type { XcAirspaceIndex } from './airspace.ts';
+import { MAX_ALOFT_WIND_CEILING_MPS } from './polar.ts';
 import {
   EMPTY_SAMPLE, routeInputs, routeTerrain, WIND_500M_AGL_MODE, writeHazards, writeNativeScalar, writePooledScalars, writeRouteCell, ROUTE_FIELDS,
   type FootprintSample, type Lift, type PooledScalar, type RouteField, type RouteScalar, type Wind
@@ -37,7 +38,7 @@ const LOW_CLOUD_CLEARANCE_M = 350;
 /** Severe route-blocking thresholds painted as `XC_FRAME_HAZARD` (aligned with Stars v19 `extremeAloftKmh`). */
 const SEVERE_RAIN_MM_H = 4;
 const SEVERE_WIND_KMH = STAR_RATING_PARAMETERS.extremeAloftKmh;
-/** Bit 0: heavy rain (>= 4 mm/h) or extreme gusts/BL wind (>= 60 km/h), shown near flyable XC corridors. */
+/** Bit 0: heavy rain (>= 4 mm/h), severe 10 m gusts (>= 60 km/h), or aloft gales (> max polar 1.5x trim, 75 km/h), shown near flyable XC corridors. */
 export const XC_SEVERE_ROUTE = 1;
 /** Bit 1: active storm (`precip.storm >= 1`), shown anywhere in daylight. */
 export const XC_SEVERE_STORM = 2;
@@ -1062,14 +1063,16 @@ export async function buildMapDataXcLattice(opts: BuildMapDataXcLatticeOptions):
             }
           }
           const lowCloudHaz = lowHillsByLcl || (lowHills && Number.isFinite(cellCeil) && cellCeil - cellCrest < LOW_CLOUD_CLEARANCE_M);
-          const severeWind = gustKmh >= SEVERE_WIND_KMH || (windOk && Math.hypot(windU[fc]!, windV[fc]!) * 3.6 >= SEVERE_WIND_KMH);
+          const windMps = windOk ? Math.hypot(windU[fc]!, windV[fc]!) : 0;
+          const aloftWindHaz = windOk && windMps * 3.6 >= SEVERE_WIND_KMH;
+          const severeWind = gustKmh >= SEVERE_WIND_KMH || (windOk && windMps > MAX_ALOFT_WIND_CEILING_MPS);
           const severeRoute = rain >= SEVERE_RAIN_MM_H || severeWind;
           if (convPrecip || lowCloudHaz || severeWind || miss || (starHaz && (rClip || (cW && c < rRadC) || (cE && c >= columns - rRadC)))) localHard[cell] = 1;
           if (convPrecip) convective[cell] = 1;
           const severeBits = daylight[fc] ? ((storm ? XC_SEVERE_STORM : 0) | (severeRoute ? XC_SEVERE_ROUTE : 0)) : 0;
           if (severeBits) severeHazard[fc] = severeBits;
           else if (miss) severeUnavailable[fc] = 1;
-          if (cellHaz || lowCloudHaz || severeWind) hazard[fc] = 1;
+          if (cellHaz || lowCloudHaz || aloftWindHaz || severeWind) hazard[fc] = 1;
           if (miss) unavailable[fc] = 1;
           if (Number.isFinite(cellCeil)) ceilingM[fc] = cellCeil;
           climbMps[fc] = cellClimb;

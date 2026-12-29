@@ -12,7 +12,7 @@ import {
   XC_POLARS, xcTileBounds, type XcTile
 } from '@av/contracts/xc-file';
 import {
-  buildMapDataXcLattice, captureRouteFrames, xcHazardInputs, locateLatticePoint, solveXcGrid, XC_POLAR_PRESETS,
+  buildMapDataXcLattice, captureRouteFrames, isHardHazard, xcHazardInputs, locateLatticePoint, solveXcGrid, XC_POLAR_PRESETS,
   XC_SEVERE_ROUTE, XC_SEVERE_STORM,
   type ChunkSpan, type MapDataChunkProvider, type XcAirspaceIndex, type XcFrameMeta
 } from '@av/xc';
@@ -194,14 +194,14 @@ export async function buildXcFile(
 ): Promise<BuildXcFileOutcome> {
   signal?.throwIfAborted();
   const { lattice, native } = await readXcLattice(store, manifest, mapDataRef, signal, airspace, onRouteFrame);
-  const { columns, rows, dyM, rowInvDx, wrapLongitude, covered, land, hazard, severeHazard, severeUnavailable, unavailable, daylight, frames } = lattice;
+  const { columns, rows, dyM, rowInvDx, wrapLongitude, covered, land, severeHazard, severeUnavailable, unavailable, daylight, frames } = lattice;
   const mapUnavail = severeUnavailable ?? unavailable;
   const F = frames.length, cells = columns * rows, totalSlots = F * cells;
 
   // Quantize each polar immediately so Float32/Int16 buffers are freed before solving the next polar (-2.14 GB peak RSS on GFS)
   const quantizedByPolar: QuantizedPolarPlanes[] = XC_POLARS.map(id => {
     signal?.throwIfAborted();
-    const sv = solveXcGrid(lattice, XC_POLAR_PRESETS[id]);
+    const sv = solveXcGrid(lattice, XC_POLAR_PRESETS[id], { allowWindHazard: true });
     const open = new Uint8Array(totalSlots);
     const closed = new Uint8Array(totalSlots);
     const dir = new Uint8Array(totalSlots);
@@ -284,7 +284,10 @@ export async function buildXcFile(
       }
     }
   } else {
-    mapHazard.set(hazard);
+    const maxPolar = XC_POLAR_PRESETS[XC_POLARS.at(-1)!];
+    for (let fc = 0; fc < totalSlots; fc++) {
+      if (daylight[fc] && isHardHazard(lattice, fc, maxPolar, true)) mapHazard[fc] = 1;
+    }
   }
   const frameIds = frames.map(fr => fr.id);
 
@@ -414,7 +417,7 @@ export async function buildXcFile(
         else if (tileUnavail) ff |= XC_FRAME_UNAVAILABLE;
         frameFlags[slot] = ff;
 
-        if (!tileHaz && !tileUnavail && centerCov && !hazard[fc] && land[sc]) {
+        if (!tileHaz && !tileUnavail && centerCov && land[sc]) {
           for (let p = 0; p < P; p++) {
             const qp = quantizedByPolar[p]!;
             openCodes[p]![slot] = qp.open[fc]!;

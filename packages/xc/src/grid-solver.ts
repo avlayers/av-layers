@@ -7,7 +7,7 @@
  */
 import { ddaGridSegment, lonNear } from '@av/contracts/geometry';
 import { getLatticeMetricBasis, type GridMetricBasis, type XcLattice } from './lattice.ts';
-import { effectiveXcAirspeedMps, wingFromSpeedKmh, type XcWingPolar } from './polar.ts';
+import { aloftWindCeilingMps, effectiveXcAirspeedMps, wingFromSpeedKmh, type XcWingPolar } from './polar.ts';
 import { solarDayIndex } from './solar-day.ts';
 
 const RAD = Math.PI / 180;
@@ -314,13 +314,36 @@ interface OpenReachFrameContext {
   readonly dayIds: Int32Array;
 }
 
+/**
+ * Single source of truth for cell-frame hard hazards across grid reach, triangle fields, candidate graphs,
+ * leg evaluation, archive `xc/v1` tiles, and `/route-estimate` diagnostics.
+ */
+export function isHardHazard(
+  lattice: Pick<XcLattice, 'hazard' | 'windOnlyHazard' | 'windU' | 'windV'>,
+  fc: number,
+  polar: XcWingPolar,
+  allowWindHazard = false
+): boolean {
+  const ceil = aloftWindCeilingMps(polar);
+  const wu = lattice.windU[fc]!, wv = lattice.windV[fc]!;
+  const speedSq = wu * wu + wv * wv;
+  if (speedSq > ceil * ceil) return true;
+  if (!lattice.hazard[fc]) return false;
+  if (!allowWindHazard || !Number.isFinite(speedSq)) return true;
+  return !lattice.windOnlyHazard?.[fc];
+}
+
 /** Apply this wing's airspace and hazard limits without mutating the shared source arrays. @public */
 export function prepareSolvedLattice(raw: XcLattice, polar: XcWingPolar, opts?: SolveXcGridOptions): XcLattice {
   const triC = opts?.triangleCell, cells = raw.columns * raw.rows, F = raw.frames.length;
+  const allowWh = Boolean(opts?.allowWindHazard);
   let haz = raw.hazard;
-  if (opts?.allowWindHazard && raw.windOnlyHazard) {
-    const wh = raw.windOnlyHazard;
-    haz = Uint8Array.from(haz, (h, i) => (h && !wh[i] ? 1 : 0));
+  for (let i = 0; i < haz.length; i++) {
+    const h = isHardHazard(raw, i, polar, allowWh) ? 1 : 0;
+    if (h !== haz[i]) {
+      if (haz === raw.hazard) haz = raw.hazard.slice();
+      haz[i] = h;
+    }
   }
   let cov = raw.covered, ceil = raw.ceilingM, crest = raw.crestM;
   if (triC !== undefined && opts?.triangleCellCrestM !== undefined && opts.triangleCellCrestM < raw.crestM[triC]!) {
@@ -353,7 +376,7 @@ export function solveXcOpenGrid(
 ): SolvedXcFields {
   // Two direction buffers, daily fields, longitude and passability, plus the optional launch and airspace copies.
   const staticBytes = 8 * DIRS + 12 + 8 + 1 + 4 + (rawLattice.airspace ? 1 : 0);
-  const frameBytes = 10 + 8 + (options?.allowWindHazard ? 1 : 0) + (rawLattice.airspace ? 4 : 0);
+  const frameBytes = 10 + 8 + 1 + (rawLattice.airspace ? 4 : 0);
   options?.onAllocateBytes?.(rawLattice.columns * rawLattice.rows * (staticBytes + rawLattice.frames.length * frameBytes)
     + 4 * rawLattice.frames.length + 48);
   const allowWindHazard = Boolean(options?.allowWindHazard);

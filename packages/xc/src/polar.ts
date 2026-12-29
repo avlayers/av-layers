@@ -36,6 +36,17 @@ export const XC_POLAR_PRESETS: Readonly<Record<XcPolarId, XcWingPolar>> = {
 
 const ORDERED_PRESETS: readonly XcWingPolar[] = XC_POLARS.map(id => XC_POLAR_PRESETS[id]);
 
+/** Maximum aloft wind speed as a multiple of polar trim airspeed (`1.5×` trim) permitted when relaxing wind-only hazards. */
+const ALOFT_WIND_TRIM_MULT = 1.5;
+
+/** Polar-relative aloft wind hard-veto ceiling (m/s). */
+export function aloftWindCeilingMps(polar: XcWingPolar): number {
+  return (polar.trimSpeedKmh / 3.6) * ALOFT_WIND_TRIM_MULT;
+}
+
+/** Fastest preset wing's aloft wind hard-veto ceiling (m/s, `75 km/h` for `hang-glider`). */
+export const MAX_ALOFT_WIND_CEILING_MPS = Math.max(...ORDERED_PRESETS.map(aloftWindCeilingMps));
+
 /**
  * Maps a trim airspeed or Route Planner task average onto an `XcWingPolar`.
  * Matches `XC_POLAR_PRESETS[id]` identically at `XC_POLAR_SPEEDS_KMH[id]` (`36, 39, 42, 50 km/h`).

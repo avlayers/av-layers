@@ -426,18 +426,24 @@ in each cell.
 - **Reach**: Open is the farthest of 16 directions before daylight ends. Closed is the longest equilateral triangle, legs of at least 1.5 km.
   Thermalling needs 350 m between the crest and the ceiling.
 - **Blocked cells**: any star hard hazard, any storm bolt, rain >= 1 mm/h, gust
-  at the build's star hazard (50 km/h), gust or wind >= 60 km/h, or a cumulus or
-  cloud-capped base under 350 m above the crest on a
+  at the build's star hazard (50 km/h), 10 m gust >= 60 km/h, aloft wind
+  >= 60 km/h, or a cumulus or cloud-capped base under 350 m above the crest on a
   [hilltop-bit](#cloud-base) cell. Missing inputs block too.
-- **Convective dilation**: suggestions may cross cells blocked only by star
-  hazards such as wind below 60 km/h, at a lower rank, unless a convective cell
-  lies within 21 km. Convective means a storm bolt, rain >= 1 mm/h, or rain
-  >= 0.1 mm/h with CAPE >= 180 J/kg, missing CAPE or a star hazard. The 21 km
-  spans the stars' 5 km rain and 15 km storm radii. Stored reach keeps every
-  blocked cell.
-- **Map hatching** marks less than the solver blocks: daylight storm bolts
-  anywhere, and rain >= 4 mm/h or gust or wind >= 60 km/h within 50 km of a cell
-  with at least 10 km of reach.
+- **Wind-hazard parity & aloft-wind ceiling** ([polar.ts](../packages/xc/src/polar.ts), [grid-solver.ts](../packages/xc/src/grid-solver.ts)):
+  both stored reach (`xc/v1`) and `/route-estimate` evaluate hazards through
+  `isHardHazard` with `allowWindHazard: true`. Wind-only model hazards outside
+  the 21 km convective dilation radius (including 60–75 km/h aloft wind with
+  calm 10 m gusts) may be crossed only up to `1.5 ×` polar trim airspeed
+  (`54 / 58.5 / 63 / 75 km/h` for `pg-club` / `pg-sport` / `pg-comp` /
+  `hang-glider`); aloft winds strictly above `1.5 ×` trim speed (and 10 m gusts
+  >= 60 km/h) are always hard-vetoed. Convective means a storm bolt, rain
+  >= 1 mm/h, or rain >= 0.1 mm/h with CAPE >= 180 J/kg, missing CAPE or a star
+  hazard; the 21 km dilation spans the stars' 5 km rain and 15 km storm radii.
+  Suggestions rank wind-only hazard corridors lower and mark them with
+  `windAdvisory: true`.
+- **Map hatching** (`XC_FRAME_HAZARD`) marks hard hazards only: daylight storm
+  bolts anywhere, and rain >= 4 mm/h, 10 m gust >= 60 km/h, or aloft wind
+  > 75 km/h within 50 km of a cell with at least 10 km of reach.
 - **Airspace**: no-go areas and control zones from the surface block a cell. A
   published free-flight sector opens a control zone to 30 m below the sector's
   ceiling. Shelves above cap the ceiling.

@@ -58,6 +58,7 @@ function toEstimate(res: RouteEstimateResponse, run: LiveRun, origin: Standing, 
       meanClimbMps: route.meanClimbMps,
       robustLate30m: route.robustLate30m,
       domainClipped: route.domainClipped,
+      ...(route.windAdvisory ? { windAdvisory: true } : {}),
       turnpoints
     };
   });

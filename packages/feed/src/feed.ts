@@ -140,6 +140,7 @@ export interface XcTask {
   readonly meanClimbMps: number;
   readonly robustLate30m: boolean;
   readonly domainClipped: boolean;
+  readonly windAdvisory?: boolean | undefined;
   readonly turnpoints: readonly XcTurnpoint[];
 }
 export type XcUnflyable = 'hazard' | 'unavailable' | 'no-lift' | 'outside-domain' | 'no-daylight';
