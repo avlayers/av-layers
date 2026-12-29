@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { KREUZJOCH, NEDER } from '../test/zones.ts';
-import { between, distance, type Pos } from './geo.ts';
-import { isSendable, MAX_LENGTH_M, MAX_POINTS, metresTo, placeOn, simplified, withoutRepeats } from './line.ts';
+import { between, boxOf, distance, latLon, lengthOf, WORLD, xNear, xy, type Pos } from './geo.ts';
+import {
+  isSendable,
+  MAX_LENGTH_M,
+  MAX_POINTS,
+  metresTo,
+  placeOn,
+  routeLine,
+  simplified,
+  stopsOn,
+  withoutRepeats
+} from './line.ts';
+import { decodeLine, encodeLine, encodePoints } from './polyline.ts';
 
 const [ax, ay] = KREUZJOCH;
 describe('a line', () => {
@@ -69,5 +80,73 @@ describe('a line drawn by hand', () => {
       [2, 0]
     ];
     expect(simplified(collinear, -1)).toEqual([collinear[0], collinear.at(-1)]);
+  });
+});
+
+describe('a line across the date line', () => {
+  const east = [
+    { lat: 65.9, lon: 179.9 },
+    { lat: 65.9, lon: -179.9 }
+  ] as const;
+  const west = [
+    { lat: 65.9, lon: -179.9 },
+    { lat: 65.9, lon: 179.9 }
+  ] as const;
+  const loop = [east[0], east[1], east[0]] as const;
+
+  it('unwraps both directions and closed loops to continuous world copies with canonical latLon', () => {
+    for (const places of [east, west, loop]) {
+      const line = routeLine(places);
+      expect(line[0]![0]).toBeGreaterThanOrEqual(0);
+      expect(line[0]![0]).toBeLessThan(WORLD);
+      const [x0, , x1] = boxOf(line);
+      expect(x1 - x0).toBeLessThan(300);
+      expect(isSendable(line)).toBe(true);
+      const expectedM = places.length === 3 ? 18_162 : 9_081;
+      expect(Math.abs(lengthOf(line) - expectedM) / expectedM).toBeLessThan(0.01);
+      expect(line.map(latLon).map(({ lon }) => lon)).toEqual(places.map(({ lon }) => expect.closeTo(lon, 6) as number));
+      for (const { lon } of line.map(latLon)) expect(lon >= -180 && lon < 180).toBe(true);
+      expect(encodePoints(line)).toBe(encodeLine(places));
+      expect(decodeLine(encodeLine(places))).toEqual(line);
+    }
+    const closed = routeLine(loop);
+    expect(closed[2]).toEqual(closed[0]);
+  });
+
+  it('keeps midpoints, stops, and nearest-point lookups continuous across ±180°', () => {
+    const line = routeLine(east);
+    const mid = placeOn(line, lengthOf(line) / 2);
+    expect(Math.abs(latLon(mid).lon)).toBeGreaterThan(179.99);
+    const stops = stopsOn(line, 3000);
+    expect(stops.length).toBeLessThanOrEqual(5);
+    for (const stop of stops) expect(Math.abs(latLon(stop).lon)).toBeGreaterThan(179.89);
+    /* metresTo handles a query in the opposite world copy */
+    expect(metresTo(line, xy(65.9, -179.9), { metres: 0, within: 0 })).toBeCloseTo(lengthOf(line), 0);
+    expect(xNear(xy(65.9, -179.9)[0], line[0]![0])).toBeCloseTo(line[1]![0], 6);
+  });
+
+  it('deduplicates +180°/-180° repeats and rejects truly oversized crossings', () => {
+    expect(withoutRepeats([xy(65.9, 180), xy(65.9, -180)])).toHaveLength(1);
+    expect(
+      decodeLine(
+        encodeLine([
+          { lat: 65.9, lon: 180 },
+          { lat: 65.9, lon: -180 }
+        ])
+      )
+    ).toBeNull();
+    expect(
+      decodeLine(
+        encodeLine([
+          { lat: 65.9, lon: 179.9 },
+          { lat: 65.9, lon: -165 }
+        ])
+      )
+    ).toBeNull();
+    const tooMany = Array.from({ length: MAX_POINTS + 1 }, (_, i) => ({
+      lat: 65.9,
+      lon: i % 2 ? -179.95 : 179.95
+    }));
+    expect(decodeLine(encodeLine(tooMany))).toBeNull();
   });
 });

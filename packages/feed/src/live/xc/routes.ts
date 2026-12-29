@@ -1,9 +1,9 @@
 /** On-demand XC task suggestions (`fai`, `flat`, `oar`, `open`) from `/route-estimate`. */
 import { ApiError } from '@av/client';
 import { fetchRouteEstimate } from '@av/client/xc';
-import { normalizeLon } from '@av/contracts/geometry';
+import { lonNear } from '@av/contracts/longitude';
 import type { RouteEstimateResponse } from '@av/contracts/xc-route';
-import { lengthOf, xy, type LatLon } from '@av/pilot';
+import { lengthOf, routeLine, type LatLon } from '@av/pilot';
 import type { Clock } from '../../clock.ts';
 import type { Choice, Standing, XcEstimate, XcPolar, XcTask } from '../../feed.ts';
 import { blank, unserved, type Blank, type Reading } from '../../reading.ts';
@@ -22,20 +22,19 @@ interface XcRoutesOptions {
 }
 
 const KMH_TO_MPS = 1 / 3.6;
-const wrapLon = (lon: number): number => (lon >= -180 && lon <= 180 ? lon : normalizeLon(lon));
 
 function toEstimate(res: RouteEstimateResponse, run: LiveRun, origin: Standing, polar: XcPolar): XcEstimate {
-  const originPos = xy(origin.lat, wrapLon(origin.lon));
+  const originPlace: LatLon = { lat: origin.lat, lon: lonNear(origin.lon, 0) };
   const routes: XcTask[] = res.routes.map(route => {
     const last = route.turnpoints.length - 1;
-    const turnpoints = route.turnpoints.map((tp, i) => {
-      const isOrigin = i === 0 || (route.closed && i === last);
-      return {
-        at: isOrigin ? originPos : xy(tp.lat, tp.lon),
-        ...(tp.name ? { name: tp.name } : {}),
-        ...(tp.groundM !== undefined ? { groundM: tp.groundM } : {})
-      };
-    });
+    const positions = routeLine(
+      route.turnpoints.map((tp, i) => (i === 0 || (route.closed && i === last) ? originPlace : tp))
+    );
+    const turnpoints = route.turnpoints.map((tp, i) => ({
+      at: positions[i]!,
+      ...(tp.name ? { name: tp.name } : {}),
+      ...(tp.groundM !== undefined ? { groundM: tp.groundM } : {})
+    }));
     const legSpeeds =
       route.legSpeedsKmh?.length === turnpoints.length - 1
         ? route.legSpeedsKmh.map(v => Math.max(0.5, v * KMH_TO_MPS))
@@ -88,7 +87,7 @@ export function createXcRoutes({
     requestTimeoutMs: server.requestTimeoutMs
   };
   const read = (origin: Standing, ms: number, polar: XcPolar, choice: Choice): Reading<XcEstimate> => {
-    const lon = wrapLon(origin.lon);
+    const lon = lonNear(origin.lon, 0);
     const place = lon === origin.lon ? origin : { ...origin, lon };
     const chain = runs.chain(place, choice, true);
     if (chain.state !== 'ready') return chain;

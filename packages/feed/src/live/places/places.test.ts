@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SITE_TILES } from '@av/client/site-version';
-import { bareSpot, isBare, xy, type Box, type Relief } from '@av/pilot';
+import { bareSpot, isBare, WORLD, xy, type Box, type Relief } from '@av/pilot';
 import { until } from '../../../test/until.ts';
 import { blank, LOADING, ready, valueOf, type Reading } from '../../reading.ts';
 import { RequestCache } from '../requests.ts';
@@ -209,6 +209,37 @@ describe('launches on a slow connection', () => {
       return value!;
     });
     expect(list.filter(places.isLost).map(({ name }) => name)).toEqual(['Elfer']);
+  });
+  it('finds launches across ±180° from adjacent world copies without mutating cached rows', async () => {
+    const fiji = { lat: -35.5, lon: 179.9 };
+    const [fx, fy] = xy(fiji.lat, fiji.lon);
+    const key = 63 * 64 + Math.floor(fy / (WORLD / 64));
+    const file = {
+      pge: { name: ['Fiji Ridge'], lat: deltas([fiji.lat]), lon: deltas([fiji.lon]), wind: [0b11], est: [0], ref: [1] }
+    };
+    const places = createPlaces({
+      requests: new RequestCache(),
+      base: '',
+      relief: () => ready({ at: () => 500 }),
+      landAfter: Promise.resolve(),
+      fetchImpl: (async (url: string | URL | Request) =>
+        String(url).endsWith(`/${key}.json`)
+          ? Response.json(file)
+          : new Response(null, { status: 404 })) as typeof fetch
+    });
+    const westBox: Box = [-300, fy - 200, 300, fy + 200];
+    places.launches(westBox);
+    const fromWest = await until(() => {
+      const value = valueOf(places.launches(westBox));
+      expect(value).toHaveLength(1);
+      return value!;
+    });
+    expect(fromWest[0]!.name).toBe('Fiji Ridge');
+    /* Cached Row.at stays canonical inside [0, WORLD) */
+    expect(fromWest[0]!.at[0]).toBeCloseTo(fx, 4);
+    /* Also visible from the east side straddling WORLD */
+    const eastBox: Box = [WORLD - 300, fy - 200, WORLD + 300, fy + 200];
+    expect(valueOf(places.launches(eastBox))?.map(({ name }) => name)).toEqual(['Fiji Ridge']);
   });
 });
 describe('any other place', () => {

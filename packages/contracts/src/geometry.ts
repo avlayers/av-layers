@@ -1,5 +1,7 @@
 import type { Grid, LambertConformalGrid, RotatedLatLonGrid } from './grid-schema.js';
+import { lonNear } from './longitude.ts';
 export type { Grid, LambertConformalGrid, RegularLatLonGrid, RotatedLatLonGrid } from './grid-schema.js';
+export { lonNear };
 
 export const MAX_GRID_DIMENSION = 0x7fffffff;
 export const LAMBERT_GRID_FIELDS = ['kind', 'width', 'height', 'earthRadiusM', 'centralMeridianDeg', 'latitudeOfOriginDeg',
@@ -24,8 +26,6 @@ export function distanceM(a: GeographicPoint, b: GeographicPoint): number {
   return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-/** `lon` moved by whole turns to within 180° of `near`: the world copy under the camera, or a short leg across ±180°. `lonNear(lon, 0)` wraps it. */
-export const lonNear = (lon: number, near: number): number => lon - 360 * Math.round((lon - near) / 360);
 const wrapRadians = (value: number) => ((value + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
 const wrapDegrees = (value: number) => ((value + 180) % 360 + 360) % 360 - 180;
 export const snapGridCoordinate = (value: number): number => Math.abs(value - Math.round(value)) <= 1e-10 ? Math.round(value) : value;

@@ -74,7 +74,10 @@ export function clampView(view: View, size: Size, range: Range): void {
   view.k = hold(view.k, Math.max(min, right / (x1 - x0), floor / (y1 - y0)), max);
   const w = right / 2 / view.k;
   const h = floor / 2 / view.k;
-  view.x = hold(view.x, x0 + w - behind.left / view.k, x1 - w + behind.right / view.k);
+  const wraps = x1 - x0 >= WORLD;
+  view.x = wraps
+    ? hold(view.x, x0 - WORLD / 2, x1 + WORLD / 2)
+    : hold(view.x, x0 + w - behind.left / view.k, x1 - w + behind.right / view.k);
   view.y = hold(view.y, y0 + h - over / view.k, y1 - h);
 }
 /** Zooms by `factor` and keeps the place under a pixel. */

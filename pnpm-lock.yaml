@@ -570,6 +570,9 @@ importers:
 
   packages/pilot:
     dependencies:
+      '@av/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@av/sky':
         specifier: workspace:*
         version: link:../sky

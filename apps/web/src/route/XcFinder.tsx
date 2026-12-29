@@ -12,7 +12,7 @@ import {
   type XcTask,
   type XcUnflyable
 } from '@av/feed';
-import { isSendable, latLon, MAX_LENGTH_M, MAX_POINTS, ROUTE_SPEEDS, type Pos } from '@av/pilot';
+import { isSendable, latLon, MAX_LENGTH_M, MAX_POINTS, ROUTE_SPEEDS, routeLine, type Pos } from '@av/pilot';
 import { clamp } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 import { Blank, Icon, Loading, Segments } from '@av/ui';
@@ -120,7 +120,7 @@ const scheduleOf = (estimate: XcEstimate, task: XcTask, points: readonly Pos[]) 
 };
 
 function applyTask(estimate: XcEstimate, task: XcTask): void {
-  const points = task.turnpoints.map(tp => tp.at);
+  const points = routeLine(task.turnpoints.map(tp => tp.at));
   if (!isSendable(points)) {
     toast('route', `At most ${MAX_POINTS} turnpoints, ${format().distance(MAX_LENGTH_M)}`);
     return;

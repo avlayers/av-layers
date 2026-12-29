@@ -1,5 +1,5 @@
 /** Airspace over a view, from the tiles of the site. */
-import type { Box } from '@av/pilot';
+import { WORLD, type Box, type Pos } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import type { Airspace } from '../../feed.ts';
 import { blank, joined, unserved, valueOf, type Reading } from '../../reading.ts';
@@ -19,6 +19,16 @@ const ACROSS = 2 ** ZOOM;
 /** Greatest number of tiles of a view. The longest route fits. */
 const MAX_TILES = 16;
 const KEPT_TILES = 32;
+
+const shiftLine = (line: readonly Pos[], dx: number): readonly Pos[] => line.map(([x, y]) => [x + dx, y]);
+const shiftPart = (part: Part, dx: number): Part =>
+  dx
+    ? {
+        ...part,
+        rings: part.rings.map(ring => shiftLine(ring, dx)),
+        edges: part.edges.map(edge => shiftLine(edge, dx))
+      }
+    : part;
 
 /** Joins the parts of an airspace from several tiles. */
 function zonesOf(parts: readonly Part[]): Airspace[] {
@@ -60,10 +70,18 @@ export function createAirspace({
       async signal => partsOf(await (await load(`${ZOOM}/${x}/${y}.pbf`, signal)).arrayBuffer(), x, y),
       { max: KEPT_TILES }
     );
-  /* returns the same list for the same loaded tiles, so drawings can compare it by identity */
+  /* returns the same list for the same loaded tiles and world copies, so drawings can compare it by identity */
   const lists = new Cache<string, readonly Airspace[]>(12);
-  const listOf = (key: string, parts: readonly (readonly Part[] | null)[]): readonly Airspace[] =>
-    lists.of(key, () => zonesOf(parts.flatMap(part => part ?? [])), parts);
+  const listOf = (
+    key: string,
+    parts: readonly (readonly Part[] | null)[],
+    shifts: readonly number[]
+  ): readonly Airspace[] =>
+    lists.of(
+      key,
+      () => zonesOf(parts.flatMap((part, i) => (part ?? []).map(one => shiftPart(one, shifts[i]!)))),
+      parts
+    );
   return view => {
     /* a build without a release has no airspace data, which is not the same as no airspace */
     if (!release) return blank('failed');
@@ -71,8 +89,18 @@ export function createAirspace({
     if (!block) return blank('outside');
     const known = filled();
     if (known.state !== 'ready') return known;
-    const present = block.tiles.filter(([x, y]) => known.value.has(x * ACROSS + y));
-    const answers = present.map(at => tile(...at));
-    return joined(answers, () => listOf(present.map(([x, y]) => `${x},${y}`).join(';'), answers.map(valueOf)));
+    const present = block.tiles.flatMap(([x, y], i) => {
+      if (!known.value.has(x * ACROSS + y)) return [];
+      const rawX = block.left + (i % block.wide);
+      return [{ x, y, rawX, dx: Math.floor(rawX / ACROSS) * WORLD }];
+    });
+    const answers = present.map(({ x, y }) => tile(x, y));
+    return joined(answers, () =>
+      listOf(
+        present.map(({ rawX, y }) => `${rawX},${y}`).join(';'),
+        answers.map(valueOf),
+        present.map(({ dx }) => dx)
+      )
+    );
   };
 }

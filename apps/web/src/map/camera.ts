@@ -11,7 +11,7 @@ import {
   type Size,
   type View
 } from '@av/map';
-import type { Pos } from '@av/pilot';
+import { WORLD, xNear, type Pos } from '@av/pilot';
 import { clamp, easeInOut, mix } from '@av/sky/math';
 import { durations, heights } from '@av/tokens';
 import { render } from '../core/frames.ts';
@@ -63,12 +63,15 @@ const insets = (): Insets => ({
   left: S.map.wind ? 58 : 0
 });
 
+const wraps = (): boolean => screen.range.box[2] - screen.range.box[0] >= WORLD;
+const nearX = (x: number, near: number): number => (wraps() ? xNear(x, near) : x);
+
 /** The size of the map once the pane has its next one. */
 const settled = (): Size => ({ ...screen.size, ...rests() });
 /** How far a place is outside of the free part of the map, across and down, px. The free part ends this far from its edges. */
 function outside([x, y]: Pos, { top, right, bottom, left }: Insets): Pos {
   const size = settled();
-  const [px, py] = toScreen(S.map, size, x, y);
+  const [px, py] = toScreen(S.map, size, nearX(x, S.map.x), y);
   const [from, to] = freeAt(size, py - right);
   const [, floor] = edges(size);
   return [px - clamp(px, from + left, to - right), py - clamp(py, top, floor - bottom)];
@@ -90,7 +93,7 @@ function move({ x, y, k }: View, ms: number): void {
   isOwn = true;
   pushed = null;
   const view = S.map;
-  const from = { x: view.x, y: view.y, k: view.k };
+  const from = { x: nearX(view.x, x), y: view.y, k: view.k };
   /* the 3D view covers the map and has a camera of its own */
   if (isStill() || S.relief) {
     stopAnimation('camera');
@@ -129,8 +132,15 @@ export function lookAt(at: Pos, k: number): void {
 function fitTo(points: readonly Pos[], { pad, max }: Pick<Extent, 'pad' | 'max'>): void {
   if (!points.length) return;
   const to: View = fitView(points, settled(), screen.range, { pad, max, over: insets() });
-  const { x, y, k } = S.map;
-  if (Math.hypot(to.x - x, to.y - y) * to.k < 2 && Math.abs(to.k / k - 1) < 0.01) return;
+  const x = nearX(S.map.x, to.x);
+  const { y, k } = S.map;
+  if (Math.hypot(to.x - x, to.y - y) * to.k < 2 && Math.abs(to.k / k - 1) < 0.01) {
+    if (x !== S.map.x) {
+      S.map.x = to.x;
+      render();
+    }
+    return;
+  }
   move(to, durations.fit);
 }
 /** The places of the open pane that stay in sight when it grows. The layers are picked for the map as it is. */
