@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { cleanOriginName } from '@av/contracts/xc-route';
 import { encodeXcTile } from '@av/contracts/xc-file';
 import { createForecastRequestScheduler, ForecastCapacityError, type ForecastRequestSpec, type PinnedBuild } from './index.ts';
-import { fetchRouteEstimate, fetchXcTile, routeEstimateQuery, validateXcTile } from './client-xc.ts';
+import { decodeValidatedXcTile, XcTileCapacityError, fetchRouteEstimate, fetchXcTile, routeEstimateQuery, validateXcTile } from './client-xc.ts';
 
 const NOW = Date.parse('2026-12-27T12:00:00.000Z');
 const mockBuild = {
@@ -104,6 +104,11 @@ describe('@av/client/xc', () => {
       fetchImpl: async () => new Response(tileBytes.slice(), { status: 200 })
     }, mockBuild, { z: 0, x: 0, y: 0 });
     expect(tile.columns).toBe(2);
+    const reserve = vi.fn(() => false);
+    await expect(decodeValidatedXcTile(tileBytes, mockBuild.manifest, { z: 5, x: 1, y: 1, reserve })).rejects.toThrow(/address/);
+    expect(reserve).not.toHaveBeenCalled();
+    await expect(decodeValidatedXcTile(tileBytes, mockBuild.manifest, { z: 0, x: 0, y: 0, reserve })).rejects.toBeInstanceOf(XcTileCapacityError);
+    expect(reserve).toHaveBeenCalledExactlyOnceWith(4 + 4 * 9 + 1024);
 
     await expect(fetchXcTile({
       baseUrl: 'https://api.windmark.test',

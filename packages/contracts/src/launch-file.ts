@@ -117,11 +117,12 @@ export function encodeLaunchTile(tile: LaunchTile): Uint8Array {
 }
 
 /** Inflates and reads one stored tile. */
-export async function decodeLaunchTile(stored: Uint8Array): Promise<LaunchTile> {
-  const { header: json, body: raw } = await inflateTile(FORMAT, stored);
-  const header = tileSchema.parse(json);
+export async function decodeLaunchTile(stored: Uint8Array, signal?: AbortSignal): Promise<LaunchTile> {
+  const { header, body: raw } = await inflateTile(FORMAT, stored, json => {
+    const h = tileSchema.parse(json);
+    return { header: h, bytes: (h.pge + h.osm) * (12 + h.frames.length * (8 + h.layers.length * 6)) };
+  }, undefined, signal);
   const launches = header.pge + header.osm, hours = launches * header.frames.length;
-  if (raw.length !== launches * 12 + hours * (8 + header.layers.length * 6)) throw new RangeError('Launch tile bytes differ from its header');
   let at = 0;
   const planes = (cells: number) => { const array = fromBytePlanes(raw.subarray(at, at + cells * 4), 4); at += cells * 4; return array.buffer as ArrayBuffer; };
   const bytes = () => { const array = raw.subarray(at, at + hours); at += hours; return array; };

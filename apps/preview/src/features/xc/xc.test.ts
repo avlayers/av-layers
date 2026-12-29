@@ -139,8 +139,9 @@ describe('XC reach Field & status formatting', () => {
       const active = signal(true), buildSig = signal<PinnedBuild | null>(buildA), frame = signal<string | null>('f001');
       const displays: unknown[] = [];
       const failures: unknown[] = [];
+      const budget = createPreparationBudget(8192);
       const destroy = installXcField({
-        map: mockMap,
+        map: mockMap, budget,
         baseUrl: 'https://api.windmark.test',
         build: buildSig,
         frame,
@@ -156,6 +157,7 @@ describe('XC reach Field & status formatting', () => {
       });
 
       await waitFor(() => expect(layers.has('av-xc-distance')).toBe(true));
+      expect(budget.used).toBeGreaterThan(0);
       // Deactivate and re-activate without throwing on null controller
       active.value = false;
       expect(layers.has('av-xc-distance')).toBe(false);
@@ -168,6 +170,7 @@ describe('XC reach Field & status formatting', () => {
       await waitFor(() => expect(failures.at(-1)).toBe('not-ready'));
       expect(layers.has('av-xc-distance')).toBe(false);
       expect(displays.at(-1)).toBeNull();
+      expect(budget.used).toBe(0);
 
       destroy();
     } finally {

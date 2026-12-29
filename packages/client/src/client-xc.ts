@@ -5,6 +5,7 @@ import { decodeXcTile, XC_TILE_BYTES, type XcTile } from '@av/contracts/xc-file'
 import { InvalidApiResponseError } from './client-api.ts';
 import type { RequestPriority } from './client-request-scheduler.ts';
 import type { PinnedBuild } from './client-types.ts';
+import { xcTileCharge } from './xc-sample.ts';
 import { fetchBuildBytes, type XcClientOptions } from './client-xc-bytes.ts';
 
 export { fetchRouteEstimate, routeEstimateQuery } from './client-route-estimate.ts';
@@ -19,14 +20,21 @@ interface XcTileRequest extends XcTileIdentity {
   readonly priority?: RequestPriority;
   readonly signal?: AbortSignal;
   readonly now?: number;
+  /** Called after identity and size checks, immediately before allocating the decoded body. */
+  readonly reserve?: (bytes: number) => boolean;
+}
+
+/** A local refusal keeps the coarse map usable without retrying the download. */
+export class XcTileCapacityError extends Error {
+  constructor(readonly bytes: number) { super('XC tile does not fit'); }
 }
 
 /** Validates decoded XC tile identity, polars, and rendered frame list against `manifest`. */
-export function validateXcTile(
-  tile: XcTile,
+export function validateXcTile<T extends Pick<XcTile, 'model' | 'buildId' | 'z' | 'x' | 'y' | 'polars' | 'frames'>>(
+  tile: T,
   manifest: Pick<PinnedBuild['manifest'], 'model' | 'buildId' | 'frames' | 'mapFrameCount'>,
   expected: XcTileIdentity
-): XcTile {
+): T {
   const frames = renderedFrames(manifest);
   if (
     tile.model !== manifest.model
@@ -47,11 +55,20 @@ export function validateXcTile(
 export async function decodeValidatedXcTile(
   bytes: Uint8Array,
   manifest: Pick<PinnedBuild['manifest'], 'model' | 'buildId' | 'frames' | 'mapFrameCount'>,
-  expected: XcTileIdentity
+  expected: XcTileRequest
 ): Promise<XcTile> {
   if (bytes.length > XC_TILE_BYTES) throw new InvalidApiResponseError('Invalid XC tile');
-  const tile = await decodeXcTile(bytes).catch(() => { throw new InvalidApiResponseError('Invalid XC tile'); });
-  return validateXcTile(tile, manifest, expected);
+  try {
+    return await decodeXcTile(bytes, (header, size) => {
+      validateXcTile(header, manifest, expected);
+      const charge = xcTileCharge(size);
+      if (expected.reserve && !expected.reserve(charge)) throw new XcTileCapacityError(charge);
+    }, expected.signal);
+  } catch (error) {
+    expected.signal?.throwIfAborted();
+    if (error instanceof XcTileCapacityError || error instanceof InvalidApiResponseError) throw error;
+    throw new InvalidApiResponseError('Invalid XC tile');
+  }
 }
 
 export async function fetchXcTile(o: XcClientOptions, build: PinnedBuild, r: XcTileRequest): Promise<XcTile> {

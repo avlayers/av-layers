@@ -61,9 +61,15 @@ it('refuses a damaged file or tile', async () => {
   const moved = file.slice(), json = new DataView(moved.buffer).getUint32(4, true);
   moved[12 + json + 4]!++;
   expect(() => parseLaunchFile(moved)).toThrow('Invalid launch file index');
-  await expect(decodeLaunchTile(deflateRawSync(raw.subarray(0, -1)))).rejects.toThrow('differ from its header');
+  await expect(decodeLaunchTile(deflateRawSync(raw.subarray(0, -1)))).rejects.toThrow('Invalid Launch tile');
   await expect(decodeLaunchTile(deflateRawSync(raw).subarray(0, 40))).rejects.toThrow();
-  await expect(decodeLaunchTile(deflateRawSync(new Uint8Array(17 * 1024 * 1024)))).rejects.toThrow('exceeds its budget');
+  // A valid header alone suffices to reject an oversized body.
+  const large = new TextEncoder().encode(JSON.stringify({ ...header, layers: tile.layers, pge: 100_000, osm: 100_000, frames: Array.from({ length: 10 }, (_, i) => 'f' + i) }));
+  const prefix = new Uint8Array(4 + large.length);
+  new DataView(prefix.buffer).setUint32(0, large.length, true);
+  prefix.set(large, 4);
+  await expect(decodeLaunchTile(deflateRawSync(prefix))).rejects.toThrow('exceeds its budget');
+  await expect(decodeLaunchTile(deflateRawSync(new Uint8Array(17 * 1024 * 1024)))).rejects.toThrow();
   expect(() => encodeLaunchTile({ ...tile, marks: [] })).toThrow('differ from its header');
 });
 

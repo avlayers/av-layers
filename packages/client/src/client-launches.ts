@@ -7,7 +7,7 @@ export const launchTilePath = (run: string, x: number, y: number) => `${run}/lau
 
 export async function readLaunchTile(response: Response, signal: AbortSignal): Promise<LaunchTile> {
   const { bytes } = await readBoundedBody(response, LAUNCH_TILE_BYTES, signal);
-  return decodeLaunchTile(bytes);
+  return decodeLaunchTile(bytes, signal);
 }
 
 export interface LaunchHour {

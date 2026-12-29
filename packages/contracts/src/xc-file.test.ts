@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { deflateRawSync } from 'node:zlib';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   decodeXcBearing, decodeXcKm, decodeXcTile, encodeXcBearing, encodeXcFile, encodeXcKm, encodeXcTile, parseXcFile,
   XC_CELL_COVERED, XC_CELL_LAND, XC_DETAIL_ZOOM, XC_FRAME_DAYLIGHT,
@@ -78,6 +78,13 @@ describe('xc-file binary contract', () => {
     expect([...decoded.closedCodes[0]!]).toEqual([...closedCodes[0]!]);
     expect([...decoded.closedCodes[3]!]).toEqual([...closedCodes[3]!]);
     expect(decoded.dirCodes).toEqual(dirCodes);
+    const admit = vi.fn();
+    for (const bad of [ovRaw.subarray(0, 3), ovRaw.subarray(0, 5), Uint8Array.of(255,255,255,255)])
+      await expect(decodeXcTile(deflateRawSync(bad), admit)).rejects.toThrow();
+    expect(admit).not.toHaveBeenCalled();
+    for (const bad of [ovRaw.subarray(0, -1), new Uint8Array([...ovRaw, 0])])
+      await expect(decodeXcTile(deflateRawSync(bad), admit)).rejects.toThrow('Invalid XC tile');
+    expect(admit).toHaveBeenCalledTimes(2);
     const legacy = { ...decoded, dirCodes: undefined };
     expect(await decodeXcTile(deflateRawSync(encodeXcTile(legacy)))).toEqual(legacy);
     expect(xcTileAddr(46.41, 8.13, XC_DETAIL_ZOOM)).toBe((16 << 8) | 11);
@@ -184,7 +191,19 @@ describe('xc-file binary contract', () => {
     const detRaw = encodeXcTile(iconDetail);
     expect(detRaw.byteLength).toBeGreaterThan(OLD_CAP_BYTES);
     expect(detRaw.byteLength).toBeLessThan(XC_TILE_RAW_BYTES * 0.8);
-    const detDecoded = await decodeXcTile(deflateRawSync(detRaw, { level: 1 }));
+    const compressed = deflateRawSync(detRaw, { level: 1 });
+    const bodyBytes = detRaw.length - 4 - new DataView(detRaw.buffer).getUint32(0, true);
+    const admit = vi.fn();
+    const detDecoded = await decodeXcTile(compressed, admit);
+    expect(admit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ columns: 128, rows: 128 }), bodyBytes);
+    expect(detDecoded.cellFlags.buffer.byteLength).toBe(bodyBytes);
+    expect(detDecoded.dirCodes![3]!.buffer).toBe(detDecoded.cellFlags.buffer);
+    expect(sha(encodeXcTile(detDecoded))).toBe(sha(detRaw));
+    const abort = new AbortController();
+    await expect(decodeXcTile(compressed, () => abort.abort(), abort.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    const late = new AbortController();
+    await expect(decodeXcTile(compressed, () => queueMicrotask(() => late.abort()), late.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(decodeXcTile(new Uint8Array(XC_TILE_BYTES + 1))).rejects.toThrow('exceeds its budget');
     expect(detDecoded.activeFrames).toHaveLength(120);
     expect(detDecoded.closedCodes[0]![detDecoded.frameFlags.length - 1]).toBe(iconDetail.closedCodes[0]![iconDetail.frameFlags.length - 1]);
     expect(detDecoded.dirCodes![0]![detDecoded.frameFlags.length - 1]).toBe(iconDetail.dirCodes![0]![iconDetail.frameFlags.length - 1]);
@@ -195,7 +214,12 @@ describe('xc-file binary contract', () => {
       bounds: xcTileBounds(XC_DETAIL_ZOOM, 16, 11), columns: 128, rows: 128, activeCount: 158
     });
     expect(() => encodeXcTile(oversized)).toThrow('XC tile exceeds its budget');
-    await expect(decodeXcTile(deflateRawSync(new Uint8Array(XC_TILE_RAW_BYTES + 1), { level: 1 }))).rejects.toThrow('XC tile too large');
+    const prefix = detRaw.slice(0, detRaw.length - bodyBytes);
+    const json = new TextDecoder().decode(prefix.subarray(4)).replace('"columns":128', '"columns":256');
+    prefix.set(new TextEncoder().encode(json), 4);
+    await expect(decodeXcTile(deflateRawSync(prefix), admit)).rejects.toThrow('XC tile exceeds its budget');
+    expect(admit).toHaveBeenCalledTimes(1);
+    await expect(decodeXcTile(deflateRawSync(new Uint8Array(XC_TILE_RAW_BYTES + 1), { level: 1 }))).rejects.toThrow();
 
     // Realistic non-zero diurnal/spatial gradient at 100 active frames compresses well inside XC_TILE_BYTES (2 MiB) and XC_TILE_RAW_BYTES (32 MiB).
     const gCols = 128, gRows = 128, gCells = gCols * gRows, gActive = 100, gSlots = gActive * gCells;
