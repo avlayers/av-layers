@@ -1,47 +1,24 @@
 /** XC route finder in the Route pane: tasks, schedule/polar persistence, Pickup ETA, and drag isolation. */
 import { describe, expect, it, vi } from 'vitest';
-import { blank, LOADING, mapReading, ready, type Run, type XcEstimate } from '@av/feed';
-import { distance, kmh, passingAt, xy } from '@av/pilot';
+import { blank, LOADING, mapReading, ready, type XcEstimate } from '@av/feed';
+import { fitView, toScreen, WHOLE_WORLD } from '@av/map';
+import { between, boxOf, distance, latLon, lengthOf, passingAt, WORLD, xy } from '@av/pilot';
 import { clockNow, msOf } from '../src/core/clock.ts';
 import { routeRun } from '../src/core/forecast.ts';
 import { readLink, writeLink } from '../src/core/link/index.ts';
-import { activeSchedule } from '../src/core/routes.ts';
+import { activeSchedule, keptRoute } from '../src/core/routes.ts';
 import { S } from '../src/core/state.ts';
 import { follow } from '../src/places/follow.ts';
 import { briefCall } from '../src/route/brief.ts';
-import { landsAt, routeNow, routeSpeedNow, speedName, speedNow } from '../src/route/flight.ts';
+import { landsAt, routeNow, routeSpeedNow, selectedPlace, speedName, speedNow } from '../src/route/flight.ts';
 import { routeShot } from '../src/share/shot/route.ts';
 import { writeBack } from '../src/shell/writeback.ts';
-import {
-  changed,
-  DESKTOP,
-  feed,
-  find,
-  go,
-  has,
-  NOON,
-  open,
-  pass,
-  PHONE,
-  resize,
-  root,
-  settle,
-  textOf,
-  textsOf,
-  use
-} from './app.ts';
+import { crossingFeed, mismatchRuns, UNFLYABLE_CASES, unflyableEstimate, withRun } from './xc-crossing.ts';
+import * as app from './app.ts';
 
-const withRun = (run: Run | null | undefined, offlineAlong = false): void =>
-  use(
-    changed({
-      week: (...args) => {
-        if (run === undefined) return LOADING;
-        if (run === null) return blank('offline');
-        return mapReading(feed.week(...args), week => ({ ...week, run: () => run }));
-      },
-      ...(offlineAlong ? { along: () => blank('offline') } : {})
-    })
-  );
+const { changed, DESKTOP, feed, find, go, has, NOON, open, pass, PHONE, resize, root, settle, textOf, textsOf, use } =
+  app;
+const applyRun = (...args: Parameters<typeof withRun>): void => use(withRun(...args));
 
 describe('XC route finder in Route pane', () => {
   it('renders NoLine with Freehand + Tabs (XC & Saved) cleanly at 320 px with S.words = true', async () => {
@@ -200,21 +177,8 @@ describe('XC route finder in Route pane', () => {
       expect.stringContaining('Not loaded'),
       true
     ]);
-    const base = {
-      from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0 },
-      polar: 'pg-sport' as const,
-      trimSpeedMps: kmh(39),
-      localSolarDate: '2026-08-14',
-      recommendedMode: null,
-      routes: []
-    };
-    for (const [unflyableReason, label] of [
-      ['hazard', 'Hazard at start'],
-      ['no-lift', 'No lift'],
-      ['no-daylight', 'Night'],
-      ['outside-domain', 'Outside coverage']
-    ] as const) {
-      use(changed({ xcRoutes: () => ready({ ...base, unflyableReason } satisfies XcEstimate) }));
+    for (const [reason, label] of UNFLYABLE_CASES) {
+      use(changed({ xcRoutes: () => ready(unflyableEstimate(reason)) }));
       await settle();
       expect(textOf('.wave-blank')).toContain(label);
     }
@@ -266,20 +230,14 @@ describe('XC route finder in Route pane', () => {
     expect(landsAt(routeNow()!)).toBeCloseTo(schedLand, 2);
 
     /* Compare profile timing, applied-task state, and re-shared fields across all mismatch causes */
-    withRun({ ...orig, buildId: 'replacement' });
+    applyRun({ ...orig, buildId: 'replacement' });
     await settle();
     const plainLand = landsAt(routeNow()!);
     expect(Math.abs(plainLand - schedLand)).toBeGreaterThan(0.05);
 
     S.model = null;
-    for (const [label, run, hasAlong] of [
-      ['Auto switch', { ...orig, model: 'gfs', name: 'GFS' }, true],
-      ['new cycle', { ...orig, cycle: cycle + 3_600_000 }, true],
-      ['replacement build', { ...orig, buildId: 'replacement' }, true],
-      ['loading', undefined, false],
-      ['missing data', null, false]
-    ] as const) {
-      withRun(run);
+    for (const [label, run, hasAlong] of mismatchRuns(orig)) {
+      applyRun(run);
       await settle();
       const out = link();
       const got = [routeSpeedNow(), out.includes('routeSchedule='), out.includes('routeMode=ground'), pressed()];
@@ -323,19 +281,13 @@ describe('XC route finder in Route pane', () => {
     expect([Boolean(eta), expectedH > 0, S.t >= NOON - 6, hold()]).toEqual([true, true, true, 'Landing, XC schedule']);
 
     const when = () => textOf('.pickup-when');
-    for (const [label, run] of [
-      ['loading', undefined],
-      ['missing data', null],
-      ['Auto switch', { ...orig, model: 'gfs', name: 'GFS' }],
-      ['new cycle', { ...orig, cycle: orig.cycle + 3_600_000 }],
-      ['replacement build', { ...orig, buildId: 'replacement' }]
-    ] as const) {
-      withRun(run, true);
+    for (const [label, run] of mismatchRuns(orig)) {
+      applyRun(run, true);
       await settle();
       const got = [routeSpeedNow(), hasSched(), dir(), when(), has('.pickup-note, [data-act="send-driver"]')];
       expect(got, label).toEqual([{ ...own, schedule: null }, false, dest, 'Arrival unavailable', false]);
     }
-    withRun(orig, true);
+    applyRun(orig, true);
     await settle();
     const ok = [hold(), textOf('.pickup-when b'), has('[data-act="send-driver"]')];
     expect(ok).toEqual(['Landing, XC schedule', eta, true]);
@@ -428,7 +380,7 @@ describe('XC route finder in Route pane', () => {
       expect(landsAt(routeNow()!)).toBeCloseTo(schedLand, 2);
 
       const own = await coldLoad();
-      withRun({ ...orig, buildId: 'replacement' });
+      applyRun({ ...orig, buildId: 'replacement' });
       await settle();
       await pass(300);
       const after = [routeSpeedNow(), urlHas('routeSchedule='), urlHas('routeMode=ground')];
@@ -437,5 +389,57 @@ describe('XC route finder in Route pane', () => {
       use(feed);
       history.replaceState(null, '', '/');
     }
+  });
+
+  it('applies, edits, undoes, saves, reopens, and inspects a date-line-crossing XC task', async () => {
+    resize(DESKTOP);
+    await open('route', 'route-page:xc');
+    use(crossingFeed(msOf(NOON)));
+    await settle();
+    await go('route-xc:oar');
+    await settle();
+
+    const pts = S.route.points;
+    const [x0, , x1] = boxOf(pts);
+    const mid = latLon(between(pts[0]!, pts[1]!, 0.5));
+    const view = fitView(pts, { ...DESKTOP, below: 0 }, WHOLE_WORLD);
+    const durationH = landsAt(routeNow()!) - S.t;
+    expect([
+      pts.length,
+      lengthOf(pts) > 17_500 && lengthOf(pts) < 19_000,
+      x1 - x0 < 300,
+      Math.abs(mid.lon) > 179.95,
+      view.k > 1,
+      pts.every(p => {
+        const [px] = toScreen(view, { ...DESKTOP, below: 0 }, ...p);
+        return px > 20 && px < DESKTOP.w - 20;
+      }),
+      durationH > 0.5 && durationH < 2
+    ]).toEqual([3, true, true, true, true, true, true]);
+
+    /* Edit (bend + reverse) and undo back to the crossing task */
+    await go('route-bend:0');
+    expect([S.route.points.length, Math.abs(latLon(S.route.points[1]!).lon) > 179.95]).toEqual([4, true]);
+    await go('route-turn');
+    expect([S.route.points[0]![0] >= 0 && S.route.points[0]![0] < WORLD, lengthOf(S.route.points) < 19_000]).toEqual([
+      true,
+      true
+    ]);
+    await go('route-undo', 'route-undo');
+    expect(S.route.points).toEqual(pts);
+
+    /* Save, clear, reopen from Saved, round-trip link, and inspect turnpoint + briefCall */
+    await go('route-keep');
+    const saved = keptRoute(pts)!;
+    await go('route-clear', `route-load:${saved.id}`);
+    const parsed = readLink(writeLink(S, clockNow(), { run: routeRun() }));
+    await go('route-pick:1');
+    expect([
+      S.route.points,
+      parsed.route?.points.length,
+      parsed.route!.points.every(p => latLon(p).lon >= -180 && latLon(p).lon < 180),
+      briefCall(S.route.points).verdict !== undefined
+    ]).toEqual([pts, 3, true, true]);
+    expect(latLon(selectedPlace()!.at).lon).toBeCloseTo(-179.9, 5);
   });
 });

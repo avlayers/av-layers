@@ -10,7 +10,9 @@ import {
   metresTo,
   placeOn,
   ROUTE_SPEEDS,
+  routeLine,
   withoutRepeats,
+  WORLD,
   type Pos
 } from '@av/pilot';
 import { clamp, minBy, stepped } from '@av/sky/math';
@@ -129,7 +131,7 @@ function undo(): void {
 }
 /** Replaces the line, unless the new one is too long to be saved and sent. */
 function change(points: readonly Pos[]): void {
-  const line = withoutRepeats(points);
+  const line = withoutRepeats(routeLine(points));
   if (!isSendable(line)) {
     toast('route', `At most ${MAX_POINTS} turnpoints, ${format().distance(MAX_LENGTH_M)}`);
     return;
@@ -140,10 +142,15 @@ function change(points: readonly Pos[]): void {
     endLinked();
     clearSchedule();
   }
+  if (points.length && line.length) {
+    const shift = Math.round((line[0]![0] - points[0]![0]) / WORLD);
+    if (shift) S.map.x += shift * WORLD;
+  }
   lay(line, S.route);
 }
 /** Shows a line while it is dragged, which began with `remember`. */
-export const pull = (points: readonly Pos[]): void => lay(withoutRepeats(points), S.route.history.at(-1) ?? S.route);
+export const pull = (points: readonly Pos[]): void =>
+  lay(withoutRepeats(routeLine(points)), S.route.history.at(-1) ?? S.route);
 /** Ends a drag that began with `remember`: one step for undo. */
 export function settle(points: readonly Pos[]): void {
   restore();
@@ -152,8 +159,9 @@ export function settle(points: readonly Pos[]): void {
 /** A tap this close to a launch selects the launch, m; less on a closer map. */
 const SNAP_M = 700;
 function snapped(at: Pos): Pos {
-  const nearest = minBy(launchesInView(), ({ spot }) => distance(spot.at, at))?.spot.at;
-  return nearest && distance(nearest, at) < SNAP_M / Math.max(1, S.map.k) ? nearest : at;
+  const base = routeLine([at])[0]!;
+  const nearest = minBy(launchesInView(), ({ spot }) => distance(spot.at, base))?.spot.at;
+  return nearest && distance(nearest, base) < SNAP_M / Math.max(1, S.map.k) ? nearest : at;
 }
 /** Moves the start of a line that was drawn or dragged to the launch it is meant for. */
 export const fromLaunch = ([start, ...rest]: readonly Pos[]): readonly Pos[] =>
@@ -189,7 +197,7 @@ function endLinked(): void {
   assign(S.route, { ...ownSpeed(S), own: null });
 }
 function setRoute(points: readonly Pos[]): void {
-  const line = withoutRepeats(points);
+  const line = withoutRepeats(routeLine(points));
   if (!isSendable(line)) {
     toast('route', `At most ${MAX_POINTS} turnpoints, ${format().distance(MAX_LENGTH_M)}`);
     return;

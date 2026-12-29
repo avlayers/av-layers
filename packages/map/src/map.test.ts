@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gridRelief, metresPerUnit, WORLD, xy, type Pos } from '@av/pilot';
+import { gridRelief, metresPerUnit, routeLine, WORLD, xy, type Pos } from '@av/pilot';
 import {
   clampView,
   edges,
@@ -74,6 +74,25 @@ describe.each<[string, Size]>([
       expect(px > 30 && px < right - 30 && py > 20 && py < floor - 14, `${px} ${py}`).toBe(true);
     }
     expect(fitView([[196_000, 131_000]], size, alps).k).toBe(7);
+  });
+  it('fits a short route crossing the date line without a world-spanning box', () => {
+    for (const points of [
+      routeLine([
+        { lat: 65.9, lon: 179.9 },
+        { lat: 65.9, lon: -179.9 }
+      ]),
+      routeLine([
+        { lat: 65.9, lon: -179.9 },
+        { lat: 65.9, lon: 179.9 }
+      ])
+    ]) {
+      const view = fitView(points, size, WHOLE_WORLD);
+      expect(view.k).toBeGreaterThan(1);
+      for (const p of points) {
+        const [px, py] = toScreen(view, size, ...p);
+        expect(px > 20 && px < right - 20 && py > 20 && py < floor - 14, `${px} ${py}`).toBe(true);
+      }
+    }
   });
   it('shows them beside what lies over a small map', () => {
     const over = { top: 62, right: 26, bottom: 78, left: 58 };

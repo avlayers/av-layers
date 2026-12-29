@@ -10,6 +10,7 @@
     "./format": "./src/format.ts",
     "./units": "./src/units.ts",
     "./geometry": "./src/geometry.ts",
+    "./longitude": "./src/longitude.ts",
     "./coverage-query": "./src/coverage-query.ts",
     "./sparse-coverage": "./src/sparse-coverage.ts",
     "./layers": "./src/layers.ts",

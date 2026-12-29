@@ -1,6 +1,6 @@
 /** Places by their position: the launch there, or the place itself. */
 import { LOADING, mapReading, ready, valueOf, whole, type Reading } from '@av/feed';
-import { distance, isBare, isOnlyNamed, squareAround, xy, type Pos, type Spot } from '@av/pilot';
+import { distance, isBare, isOnlyNamed, routeLine, squareAround, xNear, xy, type Pos, type Spot } from '@av/pilot';
 import { minBy } from '@av/sky/math';
 import { feed } from './feed.ts';
 import { S, type RequestedPlace } from './state.ts';
@@ -9,8 +9,9 @@ import { S, type RequestedPlace } from './state.ts';
 const AROUND = 2;
 /** The nearest launch within some metres; null if there is none. */
 function launchWithin(metres: number, at: Pos): Reading<Spot | null> {
-  const around = feed().launches(squareAround(at, AROUND));
-  const away = (spot: Spot): number => distance(spot.at, at);
+  const base = routeLine([at])[0]!;
+  const around = feed().launches(squareAround(base, AROUND));
+  const away = (spot: Spot): number => distance(spot.at, base);
   const nearest = minBy(valueOf(around) ?? [], away);
   return nearest && away(nearest) < metres ? ready(nearest) : mapReading(whole(around), () => null);
 }
@@ -28,7 +29,8 @@ export const launchOfTurnpoint = (at: Pos): Reading<Spot | null> => launchWithin
 
 /** Two positions this close together are the same place for the app, m. */
 const SAME_M = 20;
-export const isSamePlace = (one: Pos, other: Pos): boolean => distance(one, other) < SAME_M;
+export const isSamePlace = (one: Pos, other: Pos): boolean =>
+  distance(one, [xNear(other[0], one[0]), other[1]]) < SAME_M;
 
 /** Keep the listed launch and its restrictions while its terrain loads. Only an unlisted position is a pin. */
 export function requestedPlace(place: RequestedPlace): Reading<Spot> {

@@ -1,4 +1,5 @@
 /** Routes as files and codes for flight instruments. Unknown heights are left out, because 0 would be a valid height. */
+import { lonNear } from '@av/contracts/longitude';
 import type { LatLon } from './geo.ts';
 import { encodeNumbers } from './polyline.ts';
 
@@ -17,18 +18,19 @@ const NAME_LETTERS = 12;
 export function waypoints(
   points: readonly (LatLon & { readonly name?: string; readonly alt: number | null })[]
 ): readonly Waypoint[] {
+  const canonical = points.map(point => ({ ...point, lon: lonNear(point.lon, 0) }));
   const used = new Set<string>();
-  const first = points[0];
-  const last = points.at(-1);
-  const loop = points.length > 2 && first!.lat === last!.lat && first!.lon === last!.lon;
+  const first = canonical[0];
+  const last = canonical.at(-1);
+  const loop = canonical.length > 2 && first!.lat === last!.lat && first!.lon === last!.lon;
   const claim = (name: string): string => {
     const key = name.toLowerCase();
     if (!name || used.has(key)) return '';
     used.add(key);
     return name;
   };
-  const own = points.map(({ name = '' }, i) =>
-    loop && i === points.length - 1
+  const own = canonical.map(({ name = '' }, i) =>
+    loop && i === canonical.length - 1
       ? ''
       : claim(
           name
@@ -38,13 +40,13 @@ export function waypoints(
             .trim()
         )
   );
-  const names = points.map((_, i) => {
-    if (loop && i === points.length - 1) return '';
+  const names = canonical.map((_, i) => {
+    if (loop && i === canonical.length - 1) return '';
     let name = own[i]!;
     for (let n = i + 1; !name; n++) name = claim(`TP${String(n).padStart(2, '0')}`);
     return name;
   });
-  return points.map(({ lat, lon, alt }, i) => ({
+  return canonical.map(({ lat, lon, alt }, i) => ({
     lat,
     lon,
     alt: alt === null ? null : Math.round(alt),
@@ -55,11 +57,11 @@ export function waypoints(
 /** The content of an XCTrack code (task format 2); null while a height is missing, because the format needs all of them. */
 export function xctrackCode(points: readonly Waypoint[]): string | null {
   if (points.some(({ alt }) => alt === null)) return null;
-  return `XCTSK:${JSON.stringify({ taskType: 'CLASSIC', version: 2, t: points.map(({ name, lat, lon, alt }) => ({ n: name, z: encodeNumbers([lon * 1e5, lat * 1e5, alt!, RADIUS]) })) })}`;
+  return `XCTSK:${JSON.stringify({ taskType: 'CLASSIC', version: 2, t: points.map(({ name, lat, lon, alt }) => ({ n: name, z: encodeNumbers([lonNear(lon, 0) * 1e5, lat * 1e5, alt!, RADIUS]) })) })}`;
 }
 /** Opens the route in XCTrack on the device. */
 export const xctrackLink = (points: readonly LatLon[]): string =>
-  `https://xctrack.org/xcplanner?${new URLSearchParams({ route: points.map(({ lat, lon }) => `${lat.toFixed(5)},${lon.toFixed(5)}`).join(':') })}`;
+  `https://xctrack.org/xcplanner?${new URLSearchParams({ route: points.map(({ lat, lon }) => `${lat.toFixed(5)},${lonNear(lon, 0).toFixed(5)}`).join(':') })}`;
 
 const xml = (text: string): string => text.replace(/[<>&'"]/g, letter => `&#${letter.charCodeAt(0)};`);
 const round6 = (v: number): number => Math.round(v * 1e6) / 1e6;

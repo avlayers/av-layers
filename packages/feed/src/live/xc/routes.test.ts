@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, createPreparationBudget, type ApiClient } from '@av/client';
 import type { fetchRouteEstimate as fetchRouteEstimateFn } from '@av/client/xc';
 import type { RouteEstimateResponse } from '@av/contracts/xc-route';
-import { lengthOf, xy } from '@av/pilot';
+import { between, boxOf, latLon, lengthOf, xy } from '@av/pilot';
 import { buildOf, CYCLE, firstHours, HOUR, NO_STORAGE, NOW, PLACE } from '../../../test/served.ts';
 import { clockAt } from '../../clock.ts';
 import { valueOf } from '../../reading.ts';
@@ -287,5 +287,55 @@ describe('live XC route estimates', () => {
     expect(after.state).toBe('ready');
     expect(valueOf(after)!.from.cycle).toBe(CYCLE + 6 * HOUR);
     expect(fetchRouteEstimate).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps date-line-crossing XC tasks continuous with short length, canonical requests, and midpoints near ±180°', async () => {
+    const h = harness();
+    const t0 = Date.parse(h.build.manifest.frames[0]!.validTime);
+    const origin = { lat: 65.9, lon: 179.9, alt: 420 };
+    const crossing: RouteEstimateResponse = {
+      ...sampleResponse(t0),
+      origin: { lat: origin.lat, lon: origin.lon, groundM: 420 },
+      routes: [
+        {
+          ...sampleResponse(t0).routes[0]!,
+          mode: 'oar',
+          closed: true,
+          distanceKm: 18.2,
+          legShares: [0.5, 0.5],
+          legSpeedsKmh: [21.6, 25.2],
+          turnpoints: [
+            { lat: 65.9002, lon: 179.9001, name: 'Anadyr', groundM: 420 },
+            { lat: 65.9, lon: -179.9, name: 'Far Turn', groundM: 610 },
+            { lat: 65.9002, lon: 179.9001, name: 'Anadyr', groundM: 420 }
+          ]
+        }
+      ]
+    };
+    fetchRouteEstimate.mockResolvedValue(crossing);
+
+    for (let i = 0; i < 3; i++) {
+      h.routes({ ...origin, lon: origin.lon + 360 }, t0, 'pg-sport', { model: null });
+      await vi.advanceTimersByTimeAsync(50);
+    }
+    await vi.advanceTimersByTimeAsync(400);
+    const est = valueOf(h.routes(origin, t0, 'pg-sport', { model: null }))!;
+    const req = fetchRouteEstimate.mock.calls[0]![2] as { lon: number };
+    expect(req.lon).toBeCloseTo(179.9, 5);
+    const task = est.routes[0]!;
+    const pts = task.turnpoints.map(tp => tp.at);
+    const [x0, , x1] = boxOf(pts);
+    expect(x1 - x0).toBeLessThan(300);
+    expect(task.metres).toBeCloseTo(lengthOf(pts), 1);
+    expect(task.metres).toBeGreaterThan(17_500);
+    expect(task.metres).toBeLessThan(19_000);
+    expect(pts[0]).toEqual(xy(origin.lat, origin.lon));
+    expect(pts[2]).toEqual(pts[0]);
+    expect(task.turnpoints.map(tp => tp.name)).toEqual(['Anadyr', 'Far Turn', 'Anadyr']);
+    expect(task.turnpoints.map(tp => tp.groundM)).toEqual([420, 610, 420]);
+    expect(task.legSpeeds).toHaveLength(2);
+    const mid = latLon(between(pts[0]!, pts[1]!, 0.5));
+    expect(Math.abs(mid.lon)).toBeGreaterThan(179.95);
+    expect(latLon(pts[1]!).lon).toBeCloseTo(-179.9, 5);
   });
 });
