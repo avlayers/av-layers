@@ -92,82 +92,66 @@ function makeFixtureWithMapData(opts?: { readonly nativeWidth?: number; readonly
   const fChunkTotal = fieldLevelOffsets(native.grid, fLevels).at(-1)!;
   const wLay = windLayout(native.grid.width, native.grid.height, 16, 1);
 
-  const putShard = (key: string, chunks: Uint8Array[]) => {
-    const total = chunks.reduce((s, c) => s + c.length, 0);
-    const buf = new Uint8Array(total);
-    const idxBuf = new Uint8Array(chunks.length * 32);
-    let off = 0;
-    chunks.forEach((c, i) => {
-      buf.set(c, off);
-      off += c.length;
-      idxBuf.set(createHash('sha256').update(c).digest(), i * 32);
-    });
-    const idxKey = key.replace(/\.bin$/, '.idx');
-    f.objects.set(key, buf);
-    f.objects.set(idxKey, idxBuf);
-    f.shardSha.set(key, sha(buf));
-    f.shardSha.set(idxKey, sha(idxBuf));
-    return [{ sha256: sha(buf), bytes: buf.length, indexSha256: sha(idxBuf), count: chunks.length }];
+  // Weather is uniform across chunks and frames. Hash one chunk and build one shard per field.
+  const shards = new Map<string, { bytes: Uint8Array; digest: string }>();
+  const putShard = (key: string, count: number, chunk: Uint8Array) => {
+    const bytes = new Uint8Array(count * chunk.length), index = new Uint8Array(count * 32);
+    const digest = createHash('sha256').update(chunk).digest();
+    for (let i = 0; i < count; i++) {
+      bytes.set(chunk, i * chunk.length);
+      index.set(digest, i * 32);
+    }
+    const sha256 = sha(bytes), indexSha256 = sha(index);
+    shards.set(key + '.bin', { bytes, digest: sha256 });
+    shards.set(key + '.idx', { bytes: index, digest: indexSha256 });
+    return [{ sha256, bytes: bytes.length, indexSha256, count }];
   };
+  const wind = putShard('wind-0', wLay.count, new Uint8Array(wLay.chunkBytes));
+  const fineCount = Math.ceil(fine.grid.width / 64) * Math.ceil(fine.grid.height / 64);
+  const fineShards = putShard('fine-0', fineCount, new Uint8Array(64 * 64 * WIND_FINE_CELL_BYTES));
 
+  const rawLift = new Uint8Array(32 * 32 * LIFT_OVERVIEW_CELL_BYTES), view = new DataView(rawLift.buffer);
+  for (let p = 0; p < rawLift.length; p += LIFT_OVERVIEW_CELL_BYTES) {
+    view.setUint16(p, encodeLift(2700), true);
+    view.setUint16(p + 2, encodeLift(2100), true);
+    view.setUint8(p + 4, STATUS_VALID);
+    view.setUint8(p + 5, STATUS_VALID);
+  }
+  const liftChunk = toBytePlanes(rawLift, LIFT_OVERVIEW_CELL_BYTES);
+  const lift = lStrides.map(stride => ({
+    stride, shards: putShard(`lift-${stride}-0`, liftOverviewLayout(fine.grid, stride).total, liftChunk)
+  }));
+  const modeChunk = encodeOverviewMode(new Float32Array(1024).fill(5.5), new Float32Array(1024).fill(0.5), new Uint8Array(1024).fill(STATUS_VALID));
+  const overview = oStrides.map(stride => ({
+    stride, shards: putShard(`overview-${stride}-0`, windOverviewLayout(native.grid, stride, 6).tiles * WIND_OVERVIEW_MODES, modeChunk)
+  }));
+
+  const makeField = (layer: string, { scale, offset }: { scale: number; offset: number }, val: number) => {
+    const stored = Math.round(val * scale) + offset;
+    const raw = new Uint8Array(FIELD_CHUNK_BYTES), dv = new DataView(raw.buffer);
+    for (let i = 0; i < FIELD_TILE_SIZE ** 2; i++) {
+      dv.setUint16(i * FIELD_CELL_BYTES, stored, true);
+      dv.setUint8(i * FIELD_CELL_BYTES + 2, STATUS_VALID);
+    }
+    return { layer, scale, offset, levels: fLevels, shards: putShard(`${fieldKind(layer)}-0`, fChunkTotal, toBytePlanes(raw, FIELD_CELL_BYTES)) };
+  };
+  const fields = [
+    makeField(OVERVIEW_TERRAIN_FIELD, OVERVIEW_TERRAIN_ENCODING, 600),
+    makeField('thermal-velocity', FIELD_ENCODINGS['thermal-velocity']!, 2.4),
+    makeField('surface-lcl-msl', FIELD_ENCODINGS['surface-lcl-msl']!, 2900),
+    makeField('star-rating', FIELD_ENCODINGS['star-rating']!, 4.5),
+    makeField('precip-rate', FIELD_ENCODINGS['precip-rate']!, 0),
+    makeField('wind-gust-10m', FIELD_ENCODINGS['wind-gust-10m']!, 7),
+    makeField('cape-jkg', FIELD_ENCODINGS['cape-jkg']!, 450)
+  ];
   const frameRefs = mapFrames.map(fr => {
     const dir = `${prefix}/map-data/${fr.id}`;
-    const windShards = putShard(`${dir}/wind-0.bin`, Array.from({ length: wLay.count }, () => new Uint8Array(wLay.chunkBytes)));
-    const fineCount = Math.ceil(fine.grid.width / 64) * Math.ceil(fine.grid.height / 64);
-    const fineShards = putShard(`${dir}/fine-0.bin`, Array.from({ length: fineCount }, () => new Uint8Array(64 * 64 * WIND_FINE_CELL_BYTES)));
-
-    const lift = lStrides.map(stride => {
-      const lay = liftOverviewLayout(fine.grid, stride);
-      const chunks = Array.from({ length: lay.total }, () => {
-        const raw = new Uint8Array(32 * 32 * LIFT_OVERVIEW_CELL_BYTES), v = new DataView(raw.buffer);
-        for (let i = 0; i < 1024; i++) {
-          const p = i * LIFT_OVERVIEW_CELL_BYTES;
-          v.setUint16(p, encodeLift(2700), true);
-          v.setUint16(p + 2, encodeLift(2100), true);
-          v.setUint8(p + 4, STATUS_VALID);
-          v.setUint8(p + 5, STATUS_VALID);
-        }
-        return toBytePlanes(raw, LIFT_OVERVIEW_CELL_BYTES);
-      });
-      return { stride, shards: putShard(`${dir}/lift-${stride}-0.bin`, chunks) };
-    });
-
-    const overview = oStrides.map(stride => {
-      const lay = windOverviewLayout(native.grid, stride, 6);
-      const u = new Float32Array(1024).fill(5.5), v = new Float32Array(1024).fill(0.5), st = new Uint8Array(1024).fill(STATUS_VALID);
-      const modeChunk = encodeOverviewMode(u, v, st);
-      const chunks = Array.from({ length: lay.tiles * WIND_OVERVIEW_MODES }, () => modeChunk);
-      return { stride, shards: putShard(`${dir}/overview-${stride}-0.bin`, chunks) };
-    });
-
-    const makeField = (layer: string, scale: number, offset: number, val: number) => {
-      const stored = Math.round(val * scale) + offset;
-      const chunks = Array.from({ length: fChunkTotal }, () => {
-        const raw = new Uint8Array(FIELD_CHUNK_BYTES), dv = new DataView(raw.buffer);
-        for (let i = 0; i < FIELD_TILE_SIZE ** 2; i++) {
-          dv.setUint16(i * FIELD_CELL_BYTES, stored, true);
-          dv.setUint8(i * FIELD_CELL_BYTES + 2, STATUS_VALID);
-        }
-        return toBytePlanes(raw, FIELD_CELL_BYTES);
-      });
-      return {
-        layer, scale, offset,
-        levels: fLevels,
-        shards: putShard(`${dir}/${fieldKind(layer)}-0.bin`, chunks)
-      };
-    };
-
-    const fields = [
-      makeField(OVERVIEW_TERRAIN_FIELD, OVERVIEW_TERRAIN_ENCODING.scale, OVERVIEW_TERRAIN_ENCODING.offset, 600),
-      makeField('thermal-velocity', FIELD_ENCODINGS['thermal-velocity']!.scale, FIELD_ENCODINGS['thermal-velocity']!.offset, 2.4),
-      makeField('surface-lcl-msl', FIELD_ENCODINGS['surface-lcl-msl']!.scale, FIELD_ENCODINGS['surface-lcl-msl']!.offset, 2900),
-      makeField('star-rating', FIELD_ENCODINGS['star-rating']!.scale, FIELD_ENCODINGS['star-rating']!.offset, 4.5),
-      makeField('precip-rate', FIELD_ENCODINGS['precip-rate']!.scale, FIELD_ENCODINGS['precip-rate']!.offset, 0),
-      makeField('wind-gust-10m', FIELD_ENCODINGS['wind-gust-10m']!.scale, FIELD_ENCODINGS['wind-gust-10m']!.offset, 7),
-      makeField('cape-jkg', FIELD_ENCODINGS['cape-jkg']!.scale, FIELD_ENCODINGS['cape-jkg']!.offset, 450)
-    ];
-
-    const descBytes = encJson({ version: 6, frame: fr.id, levels: 1, tileSize: 16, fineTileSize: 64, wind: windShards, fine: fineShards, overview, lift, fields });
+    for (const [file, { bytes, digest }] of shards) {
+      // Corruption of any one frame must leave the others intact.
+      f.objects.set(`${dir}/${file}`, bytes.slice());
+      f.shardSha.set(`${dir}/${file}`, digest);
+    }
+    const descBytes = encJson({ version: 6, frame: fr.id, levels: 1, tileSize: 16, fineTileSize: 64, wind, fine: fineShards, overview, lift, fields });
     f.objects.set(`${dir}.json`, descBytes);
     f.shardSha.set(`${dir}.json`, sha(descBytes));
     return { id: fr.id, sha256: sha(descBytes), bytes: descBytes.length };

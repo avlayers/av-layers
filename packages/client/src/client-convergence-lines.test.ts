@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 import type { FieldMosaic } from './client-field-map.ts';
 import { prepareGridGeometry, type Grid } from '@av/contracts/geometry';
 import { STATUS_NO_LIFT } from '@av/contracts/layers';
-import { convergenceLines, halve } from './client-convergence-lines.ts';
+import { convergenceLines, halve, type ConvergenceLineCollection } from './client-convergence-lines.ts';
 
 // 15 × 15 cells of 0.01° (about 1.1 km, 16.7 km north to south): the fine scale class, 1 m/s per ramp unit.
 const size = 15, mid = 7;
@@ -263,5 +263,13 @@ it('traces a recorded real day as the map drew it before the tracer moved', () =
     values: new Uint16Array(values.buffer, values.byteOffset, values.byteLength / 2).slice(), flags: new Uint8Array(flags) };
   const lines = convergenceLines(recorded, 'bl-convergence', fixture.grid);
   expect(lines.features.length).toBe(10);
-  expect(lines).toEqual(fixture.lines);
+  // Projection math differs by a few last bits on arm64. Compare every vertex to within 0.1 micrometres.
+  const expected: ConvergenceLineCollection = fixture.lines;
+  expect(lines).toEqual({
+    ...expected,
+    features: expected.features.map(line => ({
+      ...line,
+      geometry: { ...line.geometry, coordinates: line.geometry.coordinates.map(point => point.map(n => expect.closeTo(n, 12))) }
+    }))
+  });
 });

@@ -15,6 +15,13 @@ const web = [
 // These share one page with the whole app (apps/web/test/app.ts).
 const webApp = ['apps/web/test/*.test.{ts,tsx}'];
 const webIntegration = ['scripts/alps*.integration.test.ts'];
+// These Node tests can share imports. Keep mock-heavy app tests and product config reloads in fresh workers.
+const shared = [
+  '{apps/archive,packages/{client,forecast,soaring,solar,thermodynamics,versions}}/**/*.test.ts',
+  'packages/contracts/src/!(products).test.ts'
+];
+// Measure the full solver only when competing test workers have finished.
+const timing = ['packages/xc/src/xc.test.ts'];
 const unit = { testTimeout: 10_000, hookTimeout: 30_000 };
 const slow = { testTimeout: 30_000, hookTimeout: 30_000 };
 
@@ -27,7 +34,15 @@ export default defineConfig({
     restoreMocks: true,
     maxWorkers: Math.min(8, availableParallelism()),
     projects: [
-      { extends: true, test: { name: 'unit', include, exclude: [...configDefaults.exclude, ...integration, ...web], ...unit } },
+      {
+        extends: true,
+        test: { name: 'unit', include, exclude: [...configDefaults.exclude, ...integration, ...web, ...shared, ...timing], ...unit }
+      },
+      {
+        extends: true,
+        test: { name: 'unit-shared', include: shared, exclude: [...configDefaults.exclude, ...integration, ...web], isolate: false, ...unit }
+      },
+      { extends: true, test: { name: 'unit-timing', include: timing, sequence: { groupOrder: 1 }, ...unit } },
       { extends: true, test: { name: 'web', include: web, exclude: [...configDefaults.exclude, ...webApp], isolate: false, ...unit } },
       {
         extends: true,
@@ -46,7 +61,8 @@ export default defineConfig({
         extends: true,
         test: { name: 'integration', include: integration, exclude: [...configDefaults.exclude, ...webIntegration], ...slow }
       },
-      { extends: true, test: { name: 'web-integration', include: webIntegration, ...slow } }
+      // Vitest sorts by project name. Start the two long Alpine builds before the many web-app files.
+      { extends: true, test: { name: 'web-alps', include: webIntegration, ...slow } }
     ]
   }
 });

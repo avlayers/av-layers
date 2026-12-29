@@ -1,10 +1,12 @@
 /** Labels on the colour scales of a phone. */
+import { h, render } from 'preact';
 import { expect, it } from 'vitest';
 import { IMPERIAL, METRIC } from '@av/pilot';
 import { widthOf } from '@av/sky/svg';
 import { S } from '../src/core/state.ts';
+import { Key } from '../src/layers/Key.tsx';
 import { COLOURS } from '../src/map/layers.ts';
-import { open, resize, settle, textOf, textsOf } from './app.ts';
+import { open, resize, textOf } from './app.ts';
 
 it.each([
   [320, 128],
@@ -12,15 +14,18 @@ it.each([
   [390, 166]
 ])('keeps every legend legible at %i px', async (w, room) => {
   resize({ w, h: 568 });
-  await open();
+  await open('layer:climb');
+  expect(textOf('.key b')).toMatch(/[a-z]/);
+  // Check every scale in the actual legend without repainting the map underneath.
+  const legend = document.createElement('div');
   for (const units of [METRIC, IMPERIAL])
     for (const id of [...COLOURS, 'agl'] as const) {
       S.units = units;
       S.above = id === 'agl';
       S.map.layer = id === 'agl' ? 'top' : id;
-      await settle();
-      expect(textOf('.key b'), id).toMatch(/[a-z]/);
-      const steps = textsOf('.key-steps > u');
+      render(h(Key, {}), legend);
+      expect(legend.querySelector('.key b')?.textContent, id).toMatch(/[a-z]/);
+      const steps = Array.from(legend.querySelectorAll('.key-steps > u'), el => el.textContent);
       const numbered = steps.flatMap((text, i) => (text ? [i] : []));
       expect(numbered.length, id).toBeGreaterThan(0);
       if (id === 'xc' && units === IMPERIAL)
@@ -31,4 +36,5 @@ it.each([
         widthOf(steps[i]!, 'xs') + 2 > (((numbered[n + 1] ?? Infinity) - i) * room) / steps.length;
       expect(numbered.filter(isTouching), `${id}, ${units.wind}`).toEqual([]);
     }
+  render(null, legend);
 });

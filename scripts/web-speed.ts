@@ -1,7 +1,8 @@
 /**
  * `pnpm speed:web [--url <site>] [--device <name>]… [--place <name>]… [--requests]`: how long v1 and v2 take on a mid-range phone with a slow
  * connection and on a desktop, as tables. Without `--url` it serves the site of `pnpm build:site`. The forecasts come from the API that the
- * site was built for. `--requests` lists what v2 has received before the first forecast, and in every step after it, with the work of the server.
+ * site was built for. The interaction measurements run with Stubai.
+ * `--requests` lists what v2 has received before the first forecast, and in every step after it, with the work of the server.
  */
 import { appendFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -216,6 +217,8 @@ const { values: options } = parseArgs({
     requests: { type: 'boolean', default: false }
   }
 });
+for (const name of options.device) if (!Object.hasOwn(DEVICES, name)) throw new Error(`Unknown device: ${name}`);
+for (const name of options.place) if (!Object.hasOwn(PLACES, name)) throw new Error(`Unknown place: ${name}`);
 function printRequests(what: string, received: readonly Received[]): void {
   const lines = received
     .toSorted((a, b) => a.start - b.start)
@@ -315,7 +318,8 @@ try {
     const rows: Row[] = [];
     for (const [place, query] of Object.entries(PLACES))
       if (options.place.includes(place)) rows.push(...(await visitRows(test, place, query)));
-    print(device, [...rows, ...(await handRows(test, PLACES.Stubai))]);
+    if (options.place.includes('Stubai')) rows.push(...(await handRows(test, PLACES.Stubai)));
+    print(device, rows);
   }
 } finally {
   await browser.close();

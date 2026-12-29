@@ -50,6 +50,8 @@ const TOTAL_ONLY = 24 + 11;
 let alps: Alps;
 beforeAll(async () => {
   alps = await openAlps({
+    // Only tomorrow's weather is read. Include the hours around it for the storm check and clock changes.
+    frameHours: Array.from({ length: 17 }, (_, i) => 29 + i),
     hour: (hour, cell) => WEATHER[cell.t - 24]?.hour(hour.ground, cell) ?? hour,
     isMissing: (field, { t }) => t === TOTAL_ONLY && /^cloud(Low|Mid|High)/.test(field)
   });

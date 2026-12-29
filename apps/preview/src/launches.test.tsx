@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { Window } from 'happy-dom';
 import type { PinnedBuild, PointSeries } from '@av/client';
+import { deferred } from '~tests/client-fetch';
 import { fixtureBuild, mockDiscovery } from '~tests/forecast-fixture';
 import { starHour } from '~tests/hour-fixture';
 import type { StorageLike } from './platform/storage';
@@ -239,10 +240,12 @@ describe('standalone /launches boot under blocked or missing storage', () => {
     ['named', 1, 1], ['retry', 1, 2], ['changed', 1, 2], ['query', 1, 1],
     ['coordinate', 0, 0], ['offline', 0, 1], ['saved', 0, 1]
   ] as const)('starts only a cold online name beside the page import (%s)', async (mode, early, total) => {
-    let release!: () => void;
-    const page = new Promise<void>(resolve => { release = resolve; });
-    const importing = vi.fn(async () => { await page; return vi.importActual('./features/launches/launch-page'); });
-    vi.doMock('./features/launches/launch-page', importing);
+    const requested = deferred();
+    const page = deferred<typeof import('./features/launches/launch-page')>();
+    vi.doMock('./features/launches/launch-page', () => {
+      requested.resolve();
+      return page.promise;
+    });
     const name = 'fr-haute-savoie-col-de-la-forclaz', slug = mode === 'coordinate' ? '@45.806,6.246' : name;
     let failed = mode === 'retry';
     const fetcher = vi.fn(async (input: RequestInfo | URL) => {
@@ -258,7 +261,7 @@ describe('standalone /launches boot under blocked or missing storage', () => {
         Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: win!.localStorage });
       } else blockStorage();
     });
-    await waitFor(() => expect(importing).toHaveBeenCalled());
+    await requested.promise;
     expect(shards()).toBe(early);
     if (mode === 'changed' || mode === 'query') {
       win!.history.pushState(null, '', mode === 'changed' ? '/launches/missing' : '?model=gfs&theme=slate');
@@ -266,7 +269,8 @@ describe('standalone /launches boot under blocked or missing storage', () => {
       if (mode === 'changed') await waitFor(() => expect(shards()).toBe(2));
       else await waitFor(() => expect(app.getAttribute('data-chrome')).toBe('dark'));
     }
-    release();
+    // Hold the page through the prefetch assertions, then await the actual module before checking the UI.
+    page.resolve(await vi.importActual('./features/launches/launch-page'));
     if (failed) {
       await waitFor(() => expect(app.querySelector('h1')?.textContent).toBe('Launch failed to load'));
       expect(shards()).toBe(1);

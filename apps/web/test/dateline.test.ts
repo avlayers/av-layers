@@ -1,5 +1,5 @@
 /** Date-line regressions: dragging/drawing/snapping across ±180°, launches & hit-testing, far-side glide, and camera wraps. */
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { mapReading, ready, type Feed } from '@av/feed';
 import { Room, toScreen, WHOLE_WORLD, type Stage } from '@av/map';
 import {
@@ -18,15 +18,17 @@ import {
 import { representative } from '../src/core/bars.ts';
 import { launchOfTurnpoint } from '../src/core/placeat.ts';
 import { S } from '../src/core/state.ts';
-import { setView } from '../src/core/view.ts';
+import { setView, viewArea } from '../src/core/view.ts';
 import { glideStart } from '../src/glide/start.ts';
 import { flyTo, inSight, setScreen } from '../src/map/camera.ts';
+import { sampleStep } from '../src/map/fields.ts';
 import { updateLaunches } from '../src/map/launches.ts';
 import { placeLaunches } from '../src/map/launchmarks.ts';
 import { mapStage } from '../src/map/MapView.tsx';
+import { publishView } from '../src/map/scene.tsx';
 import { openTool } from '../src/map/tools.ts';
 import { launchNear } from '../src/places/known.ts';
-import { changed, DESKTOP, feed, go, NOON, open, pass, resize, restore, settle, use } from './app.ts';
+import { changed, DESKTOP, feed, go, NOON, open, pass, resize, settle, use } from './app.ts';
 
 const LAT = 65.9;
 const [, Y] = xy(LAT, 179.9);
@@ -67,29 +69,26 @@ function dateLineFeed(launches: readonly Spot[] = [WEST_LAUNCH, EAST_LAUNCH]): F
   });
 }
 
-let restoreRange: (() => void) | null = null;
-
 function setWorldScreen(size = { ...DESKTOP, below: 0 }): void {
-  const stage = mapStage();
-  const land = stage?.land as { range: typeof WHOLE_WORLD } | null | undefined;
-  if (land && !restoreRange) {
-    const prev = land.range;
-    land.range = WHOLE_WORLD;
-    restoreRange = () => {
-      land.range = prev;
-      if (stage) {
-        setScreen({
-          get size() {
-            return stage.size;
-          },
-          get range() {
-            return stage.range;
-          },
-          redraw: () => stage.redraw()
-        });
-      }
-    };
-  }
+  const stage = mapStage()!;
+  const land = stage.land as { range: typeof WHOLE_WORLD } | null;
+  const prev = land?.range;
+  if (land) land.range = WHOLE_WORLD;
+  onTestFinished(() => {
+    if (land && prev) land.range = prev;
+    setScreen({
+      get size() {
+        return stage.size;
+      },
+      get range() {
+        return stage.range;
+      },
+      redraw: () => stage.redraw()
+    });
+    /* The shared page would otherwise sample every subsequent raster at step 1. */
+    publishView(stage);
+    expect(viewArea().step).toBe(sampleStep(stage));
+  });
   setScreen({ size, range: WHOLE_WORLD, redraw() {} });
   setView('map', {
     get box(): Box {
@@ -114,12 +113,6 @@ function setWorldScreen(size = { ...DESKTOP, below: 0 }): void {
     }
   });
 }
-
-afterEach(() => {
-  restoreRange?.();
-  restoreRange = null;
-  restore();
-});
 
 describe('date-line map, drag, launch, glide, and camera regressions', () => {
   it('keeps TP0 drag across ±180°, freehand draw in adjacent copies, and launch-snapping on screen', async () => {

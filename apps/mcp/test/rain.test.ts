@@ -63,9 +63,10 @@ it('never calls a night dry that it did not read', async () => {
 it('does not wait long for an earlier run, and stops with its caller', async () => {
   const { client, run } = api(() => 2);
   run.mockImplementation((async (_: string, __: string, { signal: reads }: { signal: AbortSignal }) => new Promise((_done, fail) => { if (reads.aborted) fail(reads.reason as Error); reads.addEventListener('abort', () => { fail(reads.reason as Error); }); })) as never);
-  const started = Date.now();
+  const soon = AbortSignal.timeout(1);
+  const deadline = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(soon);
   expect(await rain(() => 0, client)).toMatchObject({ mm_partial: 0, hours_not_read: 7 });
-  expect(Date.now() - started).toBeLessThan(4_500);
+  expect(deadline).toHaveBeenCalledWith(3_000);
   await expect(rain(() => 0, client, { ...night, signal: AbortSignal.abort() })).rejects.toThrow();
 });
 

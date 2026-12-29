@@ -1,5 +1,5 @@
 /**
- * `pnpm live:web [--url <site>] [--place <name>]…`: opens v2 with the forecasts of the API that the site was built for, and lists what has no
+ * `pnpm live:web [--url <site>] [--place <name>]… [--shard i/n]`: opens v2 with the forecasts of the API that the site was built for, and lists what has no
  * data: launches on the map on seven days, the weeks of the list, and the pages of a launch. Fails for a map without launches, for a launch
  * without a verdict, and for a week or a page without data. One place for each model.
  */
@@ -43,24 +43,21 @@ const NOT_SERVED = 'Kazbegi, ';
 const NAMED = 4;
 const DAYS = 7;
 const TIMEOUT_MS = 90_000;
-/** Without a change for this time the page has loaded, ms. */
-const REST_MS = 2000;
 const NO_DATA = 'No data';
 
-/** Waits until nothing loads. Returns false after `TIMEOUT_MS`. */
-async function settle(page: Page): Promise<boolean> {
-  /* rows of a list load once they are on the screen */
-  const isLoading = () =>
-    [...document.querySelectorAll('.mark[data-verdict=wait], [aria-label*="Loading"]')].some(
+/** The day controls update before the map requests a new frame for its pins. */
+function selectedDay(day: number): boolean {
+  const hour = document.querySelector('.weekline-days')?.getAttribute('aria-valuenow');
+  const selected = document.querySelector(`[data-key-act="day:${day}"][aria-selected="true"]`);
+  return !!selected || (!!hour && Math.floor(Number(hour) / 24) === day);
+}
+function ready(target: string): boolean {
+  return (
+    !!document.querySelector(target) &&
+    ![...document.querySelectorAll('.mark[data-verdict=wait], [aria-label*="Loading"]')].some(
       el => el.getBoundingClientRect().top < innerHeight
-    );
-  const end = Date.now() + TIMEOUT_MS;
-  let rested = 0;
-  while (Date.now() < end && rested < REST_MS) {
-    await page.waitForTimeout(250);
-    rested = (await page.evaluate(isLoading)) ? 0 : rested + 250;
-  }
-  return rested >= REST_MS;
+    )
+  );
 }
 /** The status chip says so after the last hour of the maps. */
 const isMapOver = async (page: Page): Promise<boolean> =>
@@ -155,24 +152,37 @@ async function look(browser: Browser, { address, name, today }: Visit, screen: k
   const refused = watchRequests(page);
   watchModels(page, say);
   page.on('pageerror', error => say(`error ${error.message}`, true));
+  const settle = async (day: number, target = '.mark-pin[data-mark^="pin:"]'): Promise<void> => {
+    try {
+      await page.waitForFunction(selectedDay, day, { timeout: TIMEOUT_MS });
+      await page.evaluate(
+        () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+      );
+      await page.waitForFunction(ready, target, { timeout: TIMEOUT_MS, polling: 100 });
+    } catch (cause) {
+      throw new Error(`${name}, ${screen}: day ${day + 1} still loading ${target}`, { cause });
+    }
+  };
   await page.goto(address);
   await page.waitForSelector('[data-shell="ready"]', { timeout: TIMEOUT_MS });
-  if (!(await settle(page))) say('still loading', true);
+  await settle(0);
   if (screen === 'desktop') {
     await page.locator('[data-act="board"]').click();
-    await settle(page);
-    const weeks = page.locator('.wide-list .seven button:not([aria-label$="Loading"])');
+    await settle(0, '.wide-list .seven button');
+    const weeks = await page.locator('.wide-list .seven button:not([aria-label$="Loading"])').count();
     /* in the evening today is over, and the newest run starts later */
     const isOver = isTooEarly(await statusOn(page));
     const blank = (await blanksOn(page, '.wide-list .seven')).filter(label => !isOver || !label.includes(`, ${today}`));
     say(
-      `list: ${await weeks.count()} days, ${blank.length} without data ${blank.slice(0, 3).join('; ')}`,
-      !blank.every(label => label.startsWith(NOT_SERVED))
+      `list: ${weeks} days, ${blank.length} without data ${blank.slice(0, 3).join('; ')}`,
+      !weeks || !blank.every(label => label.startsWith(NOT_SERVED))
     );
   }
   for (let day = 0; day < DAYS; day++) {
-    if (day) await page.keyboard.press('PageDown');
-    await settle(page);
+    if (day) {
+      await page.keyboard.press('PageDown');
+      await settle(day);
+    }
     const [marks, isOver] = [await marksOn(page), await isMapOver(page)];
     const isEmpty = !Object.keys(marks).length;
     const blank = [...(marks['unknown'] ?? []), ...(marks['point'] ?? [])];
@@ -184,28 +194,38 @@ async function look(browser: Browser, { address, name, today }: Visit, screen: k
     );
   }
   for (let day = 1; day < DAYS; day++) await page.keyboard.press('PageUp');
-  await settle(page);
+  await settle(0);
   const pin = page.locator(LAUNCH).first();
   if (await pin.count()) {
     await pin.evaluate((el: HTMLElement) => el.click());
-    await settle(page);
+    await settle(0, '[data-pane-page="launch"], .wide-side .sky');
     const blank = await blanksOn(page, '[data-pane-page="launch"], .wide-side');
     say(`launch: ${blank.join('; ') || 'complete'}`, blank.length > 0);
-  }
+  } else say('no launch to open', true);
   for (const [answer, count] of refused) say(`${count} × ${answer}`);
   await context.close();
 }
 
 const { values: options } = parseArgs({
-  options: { url: { type: 'string' }, place: { type: 'string', multiple: true, default: Object.keys(PLACES) } }
+  options: {
+    url: { type: 'string' },
+    place: { type: 'string', multiple: true, default: Object.keys(PLACES) },
+    shard: { type: 'string', default: '1/1' }
+  }
 });
+for (const name of options.place) if (!Object.hasOwn(PLACES, name)) throw new Error(`Unknown place: ${name}`);
+const [part, total] = options.shard.split('/').map(Number);
+if (!part || !total || part > total || total > options.place.length || !/^[1-9]\d*\/[1-9]\d*$/.test(options.shard))
+  throw new Error(`Invalid place shard: ${options.shard}`);
+const places = options.place.filter((_, index) => index % total === part - 1);
 const { url, close } = await openSite(options.url);
 const browser = await openBrowser(SOFTWARE_3D);
 try {
-  for (const [name, place] of Object.entries(PLACES))
-    if (options.place.includes(name))
-      for (const screen of ['desktop', 'phone'] as const)
-        await look(browser, { address: url + linkTo(place), name, today: todayAt(place.lon) }, screen);
+  for (const name of places) {
+    const place = PLACES[name]!;
+    for (const screen of ['desktop', 'phone'] as const)
+      await look(browser, { address: url + linkTo(place), name, today: todayAt(place.lon) }, screen);
+  }
 } finally {
   await browser.close();
   await close();

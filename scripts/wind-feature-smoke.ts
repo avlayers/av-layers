@@ -533,6 +533,8 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions, shar
       await closeSheet(page);
     });
 
+    // Release the desktop map's running WebGL layers before opening the phone contexts.
+    await page.close();
     checks.push(...await runCompactViewportSmoke(browser, pageUrl, timeoutMs, pageErrors));
 
     if (pageErrors.length) {

@@ -70,10 +70,16 @@ describe('declarative workflows', () => {
     // operations.ts deploys a green commit that main moved past; one run at a time keeps production moving forward.
     expect(workflow('deploy.yml').concurrency).toEqual({ group: "deploy-${{ inputs.environment || 'production' }}", 'cancel-in-progress': false });
     const ci = record(workflow('ci.yml').jobs);
-    expect(steps(ci.verify).some(step => step.run === 'pnpm verify:ci')).toBe(true);
+    expect(ci.verify).toMatchObject({ needs: 'foundation', if: 'always()' });
+    expect(steps(ci.verify)[0]?.run).toBe('test "${{ needs.foundation.result }}" = success');
+    expect(ci.foundation).toMatchObject({ strategy: { matrix: { check: ['verify:static', 'test:unit --shard=1/2', 'test:unit --shard=2/2'] } } });
+    expect(steps(ci.foundation).some(step => step.run === 'pnpm ${{ matrix.check }}')).toBe(true);
     expect(steps(ci.integration).some(step => step.run === 'pnpm test:integration')).toBe(true);
-    const runs = [...steps(ci.smoke), ...steps(ci.integration)].map(step => step.run).join('\n');
-    for (const command of ['smoke:packs', 'smoke:resume --wind', 'bench:scrub --fixture --profile full']) {
+    expect(ci.smoke).toMatchObject({ needs: 'packs', if: 'always()' });
+    expect(steps(ci.smoke)[0]?.run).toBe('test "${{ needs.packs.result }}" = success');
+    expect(ci.packs).toMatchObject({ strategy: { matrix: { group: ['shell', 'area'] } } });
+    const runs = [...steps(ci.packs), ...steps(ci.integration)].map(step => step.run).join('\n');
+    for (const command of ['smoke:packs --group shell', 'smoke:packs --group area', 'smoke:resume --wind --scrub']) {
       expect(runs).toContain('pnpm ' + command);
     }
   });
@@ -84,7 +90,9 @@ describe('declarative workflows', () => {
       const step = steps(record(jobs)[job]).find(({ run }) => run === command);
       return { ...record(env ?? {}), ...record(step?.env ?? {}) };
     };
-    expect(envOf('web.yml', 'web', 'pnpm verify:web')).toEqual(envOf('ci.yml', 'verify', 'pnpm verify:ci'));
+    const command = 'pnpm ${{ matrix.check }}';
+    expect(record(workflow('web.yml').jobs).web).toMatchObject({ strategy: { matrix: { check: ['test:web', 'verify:alps', 'smoke:screens', 'smoke:web'] } } });
+    expect(envOf('web.yml', 'web', command)).toEqual(envOf('ci.yml', 'foundation', command));
     const callers = files.filter(name => Object.values(record(workflow(name).jobs)).some(job => record(job).uses === './.github/workflows/web.yml'));
     expect(callers).toEqual(FRONT === 'v1' ? [] : ['ci.yml']);
   });
