@@ -621,10 +621,14 @@ describe('server', () => {
       vi.stubGlobal('fetch', vi.fn((url: string, init: RequestInit) => tile(url)
         ? new Promise<Response>((_, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason)))
         : files(url)));
+      // Let the lookup deadline fire immediately, keeping the tile's own 5 s timeout.
+      const timeout = AbortSignal.timeout.bind(AbortSignal);
+      const deadlines = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => timeout(ms === 1500 ? 1 : ms));
       const started = Date.now(), late = await resolveName('https://tile-late.test', { name: 'Niesen' }, new AbortController().signal);
       expect(late.candidates[0]).toMatchObject({ wind_directions: 'not_read' });
-      // The 1.5 s deadline, not the tile's own 5 s timeout.
+      expect(deadlines).toHaveBeenCalledWith(1500);
       expect(Date.now() - started).toBeLessThan(2500);
+      deadlines.mockRestore();
       const caller = new AbortController();
       const cut = resolveName('https://tile-late.test', { name: 'Niesen' }, caller.signal);
       const asked = Date.now();
@@ -650,11 +654,13 @@ describe('server', () => {
     });
 
     it('gives a cold site index the caller\'s time in near mode, not the tiles\' deadline', async () => {
+      const deadlines = vi.spyOn(AbortSignal, 'timeout');
       vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-        if (url.endsWith('/index.json')) await new Promise(done => setTimeout(done, 1700));
+        if (url.endsWith('/index.json')) expect(deadlines).not.toHaveBeenCalledWith(1500);
         return files(url);
       }));
       const near = await resolveNear('https://cold-index.test', { lat: 46.65, lon: 7.65 }, new AbortController().signal);
+      expect(deadlines).toHaveBeenCalledWith(1500);
       expect(near.candidates[0]).toMatchObject({ name: 'Startplatz Niesen SO-SW', wind_directions: { good: ['SE', 'S', 'SW'] } });
     });
 

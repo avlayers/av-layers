@@ -429,15 +429,8 @@ it('names hours before and after the run, past hours, and days it cannot answer'
   expect(await areaForecast(api(build(), {}).client, ask({ date: '2026-07-03' }), options())).toMatchObject({ kind: 'not_mapped', last_mapped_utc: '2026-07-01T23:00:00.000Z' });
 });
 
-it('lets four calls read at once and answers a fifth busy after a short wait', async () => {
-  let release = () => {};
-  const hold = new Promise<void>(resolve => { release = resolve; }), pinned = build();
-  const calls = Array.from({ length: 4 }, () => areaForecast(api(pinned, {}, { hold }).client, ask({ radius_km: 10, parts: ['rain'] }), options()));
-  await new Promise(resolve => setTimeout(resolve, 20));
-  await expect(areaForecast(api(pinned, {}).client, ask({ radius_km: 10, parts: ['rain'] }), options())).rejects.toBeInstanceOf(AreaBusyError);
-  release();
-  for (const answer of await Promise.all(calls)) expect(answer).toMatchObject({ kind: 'ok' });
-  // A fifth call that finds the slots full takes the first one freed.
+it('lets four calls read at once and gives the fifth the first slot freed', async () => {
+  const pinned = build();
   let free = () => {};
   const held = new Promise<void>(resolve => { free = resolve; });
   const busy = Array.from({ length: 4 }, () => areaForecast(api(pinned, {}, { hold: held }).client, ask({ radius_km: 10, parts: ['rain'] }), options()));

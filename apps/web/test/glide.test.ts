@@ -152,7 +152,6 @@ describe('the verdict', () => {
     const before = barsNow();
     for (const [i, hour] of dayHours().entries()) {
       S.t = hour;
-      await settle();
       expect([before[i], barNow().verdict], `${hour}:00`).toEqual([barNow(), glideNow()!.verdict]);
     }
     expect(new Set(before.map(({ verdict }) => verdict)).size).toBeGreaterThan(1);
