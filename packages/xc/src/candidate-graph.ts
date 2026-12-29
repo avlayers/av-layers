@@ -36,10 +36,17 @@ export function buildCandidateGraph(
 ): CandidateGraph {
   const { columns: C, rows: R, dxM, dyM, covered, land, hazard, windOnlyHazard, unavailable, climbMps, ceilingM, crestM, groundM, lats, lons, wrapLongitude: wrap, airspace } = lattice;
   const cells = C * R;
-  const domRad = Math.max(20_000, 0.48 * Math.min(C * dxM, R * dyM));
-  const openCap = Math.min(MAX_SUGGESTED_ROUTE_M * 0.96, domRad * 1.08);
   const oRow = (origLoc.cell / C) | 0, oCol = origLoc.cell - oRow * C;
   const wrapCol = (c: number) => wrap ? (((c % C) + C) % C) : c;
+  let maxCornerM = 0;
+  for (const r of [0, R - 1]) {
+    for (const c of wrap ? [0, C - 1, (oCol + (C >> 1)) % C] : [0, C - 1]) {
+      const i = r * C + c;
+      maxCornerM = Math.max(maxCornerM, distanceM(originTp, { lat: lats[i]!, lon: lonNear(lons[i]!, 0) }));
+    }
+  }
+  const domRad = Math.min(MAX_SUGGESTED_ROUTE_M, Math.max(20_000, maxCornerM));
+  const openCap = Math.min(MAX_SUGGESTED_ROUTE_M * 0.96, domRad * 1.08);
   let peakM = solved.dayPeakOpenM[origLoc.cell]!;
   for (let dr = -1; dr <= 1; dr++) {
     const nr = oRow + dr;

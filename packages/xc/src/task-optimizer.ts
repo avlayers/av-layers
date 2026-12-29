@@ -14,7 +14,7 @@ import { buildCandidateGraph } from './candidate-graph.ts';
 import { solveXcOpenGrid, type SolveXcGridOptions, type SolvedXcFields } from './grid-solver.ts';
 import { locateLatticePoint, type XcLattice } from './lattice.ts';
 import { createChainEvaluator, resolveOriginAir } from './leg-evaluator.ts';
-import { resolveXcPolar } from './polar.ts';
+import { effectiveXcAirspeedMps, resolveXcPolar } from './polar.ts';
 
 const round5 = (v: number) => Math.round(v * 1e5) / 1e5;
 
@@ -41,14 +41,14 @@ export function suggestXcRoutes(
 ): RouteEstimateResponse {
   options.checkpoint?.();
   const polar = resolveXcPolar(options.polar, options.speedKmh);
-  const { columns: C, rows: R, frames, covered, land, hazard, windOnlyHazard, unavailable, daylight, ceilingM, climbMps, groundM, wrapLongitude } = lattice;
+  const { columns: C, rows: R, frames, covered, land, hazard, windOnlyHazard, unavailable, daylight, ceilingM, climbMps, windU, windV, wrapLongitude } = lattice;
   const cells = C * R, F = frames.length;
   const hardHaz = (fc: number): boolean => Boolean(hazard[fc] && !windOnlyHazard?.[fc]);
   const origLoc = locateLatticePoint(lattice, origin.lat, origin.lon);
   const oCell = origLoc.cell;
   const oLat = round5(origin.lat), oLon = round5(normalizeLon(origin.lon));
   const { gnd: originGnd, lGnd, airMax: oAirMax, minClr, effCrest } = resolveOriginAir(
-    lattice, polar, oCell, oLat, oLon, origin.groundM, groundM[oCell]!
+    lattice, polar, oCell, oLat, oLon, origin.groundM
   );
   const originTp = { lat: oLat, lon: oLon, ...(origin.name ? { name: origin.name } : {}), groundM: originGnd };
   const reqAlt = Math.max(lGnd + 250, effCrest + minClr);
@@ -146,17 +146,31 @@ export function suggestXcRoutes(
   });
   if (!validStarts.length) return reply(diagnose(elig));
 
-  const solved = options.solved ?? solveXcOpenGrid(lattice, polar, {
+  const hasWh = Boolean(options.solved && !options.solved.allowWindHazard && windOnlyHazard && hazard.some((h, i) => h && windOnlyHazard[i]));
+  const solved = options.solved && !hasWh ? options.solved : solveXcOpenGrid(lattice, polar, {
     checkpoint: options.checkpoint, onAllocateBytes: options.onAllocateBytes,
     triangleCell: oCell, triangleCellCrestM: effCrest, triangleCellAirMaxM: oAirMax, allowWindHazard: true
   });
 
-  const ranked = [...validStarts].sort((a, b) => {
-    const wa = windOnlyHazard?.[a * cells + oCell] ? 0.88 : 1, wb = windOnlyHazard?.[b * cells + oCell] ? 0.88 : 1;
-    return solved.openM[b * cells + oCell]! * wb - solved.openM[a * cells + oCell]! * wa;
-  });
+  const want = options.mode ?? 'auto';
+  const openScore = (f: number) => solved.openM[f * cells + oCell]! * (windOnlyHazard?.[f * cells + oCell] ? 0.88 : 1);
+  const hasTri = validStarts.some(f => solved.triangleM[f * cells + oCell]! > 0);
+  const closedScore = (f: number): number => {
+    const fc = f * cells + oCell, pen = windOnlyHazard?.[fc] ? 0.7 : 1;
+    if (hasTri) return solved.triangleM[fc]! * pen;
+    const vEff = Math.max(1.5, effectiveXcAirspeedMps(polar, climbMps[fc]!)), w0 = Math.hypot(windU[fc]!, windV[fc]!);
+    if (!Number.isFinite(w0)) return 0;
+    const nfc = (f + 1) * cells + oCell;
+    const w1 = f + 1 < F && daylight[nfc] && !unavailable[nfc] ? Math.hypot(windU[nfc]!, windV[nfc]!) : NaN;
+    const w = Number.isFinite(w1) ? Math.max(w0, 0.5 * (w0 + w1)) : w0;
+    return solved.openM[fc]! * (Math.max(0, vEff - w) / (vEff + w)) * pen;
+  };
+  const openRank = [...validStarts].sort((a, b) => openScore(b) - openScore(a));
+  const closedRank = [...validStarts].sort((a, b) => closedScore(b) - closedScore(a));
   const activeStarts: number[] = [validStarts[0]!];
-  for (const f of ranked) if (activeStarts.length < 3 && !activeStarts.includes(f)) activeStarts.push(f);
+  const addStart = (f: number | undefined) => { if (f !== undefined && activeStarts.length < 3 && !activeStarts.includes(f)) activeStarts.push(f); };
+  if (want === 'auto') { addStart(openRank[0]); addStart(closedRank[0]); }
+  for (const f of want === 'fai' || want === 'flat' || want === 'oar' ? closedRank : openRank) addStart(f);
 
   const lastDayMs = frames[dayFrames.at(-1)!]!.validMs;
   options.checkpoint?.();
@@ -182,39 +196,43 @@ export function suggestXcRoutes(
     if (vr > cur) { bestRank.set(mode, vr); bestWh.set(mode, wh); bestDn.set(mode, dn); best.set(mode, verified); }
   };
 
-  const want = options.mode ?? 'auto';
+  const wantOpen = want === 'auto' || want === 'open';
+  const wantTri = want === 'auto' || want === 'fai' || want === 'flat';
   for (let u = 1; u < V && evals < maxEvals; u++) {
     const dM = pairDistM[u]!;
     for (const f0 of activeStarts) {
       if ((want === 'auto' || want === 'oar') && u < oarVertexLimit && dM * 2 <= MAX_SUGGESTED_ROUTE_M) consider([0, u, 0], f0, 'oar');
-      if (want === 'auto' || want === 'open') consider([0, u], f0, 'open');
+      if (wantOpen) consider([0, u], f0, 'open');
     }
   }
 
   const maxTriV = Math.min(V, triVertexLimit);
+  const pairLim = wantOpen ? V : maxTriV;
+  const openCut = bestRank.get('open') ?? -1;
+  const minOpenM = openCut > 0 ? ((openCut - 0.1) / (XC_MULTIPLIERS.open * 1.2305)) * 1000 : 0;
   const openPairs: { mid: number; far: number; distM: number }[] = [];
   const triPairs: { u: number; v: number; perimM: number; mult: number; mode: 'fai' | 'flat' }[] = [];
-  for (let u = 1; u < maxTriV; u++) {
+  for (let u = 1; u < pairLim; u++) {
     const au = vertices[u]!, du = pairDistM[u]!;
-    for (let v = u + 1; v < maxTriV; v++) {
+    for (let v = u + 1; v < pairLim; v++) {
       const av = vertices[v]!, dv = pairDistM[v]!;
       let dAz = Math.abs(au.azDeg - av.azDeg);
       if (dAz > 180) dAz = 360 - dAz;
-      if ((want === 'auto' || want === 'open') && dAz <= 55) {
-        const [mid, far] = du < dv ? [u, v] : [v, u];
-        const farD = pairDistM[far]!, midD = pairDistM[mid]!;
-        const distM = midD + pairDistM[mid * V + far]!;
-        if (distM <= MAX_SUGGESTED_ROUTE_M && farD > midD * 1.25) openPairs.push({ mid, far, distM });
+      if (wantOpen && dAz <= 55) {
+        const mid = du < dv ? u : v, far = du < dv ? v : u, midD = du < dv ? du : dv;
+        if (pairDistM[far]! > midD * 1.25) {
+          const distM = midD + pairDistM[mid * V + far]!;
+          if (distM > minOpenM && distM <= MAX_SUGGESTED_ROUTE_M) openPairs.push({ mid, far, distM });
+        }
       }
-      if ((want === 'auto' || want === 'fai' || want === 'flat') && dAz >= 22 && dAz <= 148) {
+      if (wantTri && u < maxTriV && v < maxTriV && dAz >= 22 && dAz <= 172) {
         const d3 = pairDistM[u * V + v]!, perimM = du + dv + d3;
         if (perimM > MAX_SUGGESTED_ROUTE_M) continue;
         const minSh = Math.min(du, dv, d3) / perimM;
         if (minSh < FLAT_MIN_LEG_SHARE) continue;
         if (minSh >= FAI_SCORE_MIN_LEG_SHARE && minSh < FAI_MIN_LEG_SHARE) continue;
         const tMode = minSh >= FAI_MIN_LEG_SHARE ? 'fai' : 'flat';
-        const mult = XC_MULTIPLIERS[tMode];
-        if (want === 'auto' || want === tMode) triPairs.push({ u, v, perimM, mult, mode: tMode });
+        if (want === 'auto' || want === tMode) triPairs.push({ u, v, perimM, mult: XC_MULTIPLIERS[tMode], mode: tMode });
       }
     }
   }

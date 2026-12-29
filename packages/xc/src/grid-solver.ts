@@ -25,6 +25,7 @@ export interface SolvedXcFields {
   readonly dayPeakTriangleM: Float32Array;
   readonly bestStartFrameIdx: Int16Array;
   readonly bestDayBearingDeg: Int16Array;
+  readonly allowWindHazard?: boolean;
 }
 
 function wrapCol(c: number, C: number): number {
@@ -355,6 +356,7 @@ export function solveXcOpenGrid(
   const frameBytes = 10 + 8 + (options?.allowWindHazard ? 1 : 0) + (rawLattice.airspace ? 4 : 0);
   options?.onAllocateBytes?.(rawLattice.columns * rawLattice.rows * (staticBytes + rawLattice.frames.length * frameBytes)
     + 4 * rawLattice.frames.length + 48);
+  const allowWindHazard = Boolean(options?.allowWindHazard);
   const lattice = prepareSolvedLattice(rawLattice, polar, options);
   const { columns: C, rows: R, frames, covered, land, hazard, unavailable, daylight, ceilingM, climbMps, crestM, lons } = lattice;
   const cells = C * R, F = frames.length;
@@ -362,7 +364,7 @@ export function solveXcOpenGrid(
   const bearingDeg = new Int16Array(F * cells).fill(-1);
   const dayPeakOpenM = new Float32Array(cells), dayPeakTriangleM = new Float32Array(cells);
   const bestStartFrameIdx = new Int16Array(cells).fill(-1), bestDayBearingDeg = new Int16Array(cells).fill(-1);
-  if (!F || !cells) return { openM, triangleM, bearingDeg, dayPeakOpenM, dayPeakTriangleM, bestStartFrameIdx, bestDayBearingDeg };
+  if (!F || !cells) return { openM, triangleM, bearingDeg, dayPeakOpenM, dayPeakTriangleM, bestStartFrameIdx, bestDayBearingDeg, allowWindHazard };
 
   const basis = getLatticeMetricBasis(lattice);
   const frameDtSec = Float32Array.from({ length: F }, (_, f) =>
@@ -442,5 +444,5 @@ export function solveXcOpenGrid(
     }
   }
 
-  return { openM, triangleM, bearingDeg, dayPeakOpenM, dayPeakTriangleM, bestStartFrameIdx, bestDayBearingDeg };
+  return { openM, triangleM, bearingDeg, dayPeakOpenM, dayPeakTriangleM, bestStartFrameIdx, bestDayBearingDeg, allowWindHazard };
 }

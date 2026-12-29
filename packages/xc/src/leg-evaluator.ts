@@ -41,7 +41,7 @@ interface LegOutcome {
 }
 
 export function resolveOriginAir(
-  lattice: XcLattice, polar: XcWingPolar, cell: number, lat: number, lon: number, rawGnd: number | null | undefined, fallbackGnd: number
+  lattice: XcLattice, polar: XcWingPolar, cell: number, lat: number, lon: number, rawGnd: number | null | undefined
 ) {
   const { covered, groundM, crestM, airspace } = lattice;
   const gCell = groundM[cell]!, cCell = crestM[cell]!;
@@ -53,7 +53,7 @@ export function resolveOriginAir(
       if (Number.isFinite(cCell) && gnd > cCell + 500) gnd = cCell + 500;
     }
   } else gnd = Number.isFinite(gCell) ? Math.round(gCell) : null;
-  const lGnd = gnd ?? fallbackGnd;
+  const lGnd = gnd ?? 500;
   const airMax = airspace ? airspace.maxAltitudeM(lat, lon, lGnd) : Infinity;
   const minClr = Math.max(250, polar.minClearanceM);
   const flank = Number.isFinite(airMax) && airMax >= lGnd + minClr && airMax < cCell + minClr
@@ -81,7 +81,7 @@ export function createChainEvaluator(
   const hardHaz = (fc: number): boolean => Boolean(hazard[fc] && !windOnlyHazard?.[fc]);
   const originTp = vertices[0]!.tp;
   const { lGnd, airMax: oAirMax, minClr, flank, effCrest } = resolveOriginAir(
-    lattice, polar, originCell, originTp.lat, originTp.lon, originGroundM, 500
+    lattice, polar, originCell, originTp.lat, originTp.lon, originGroundM
   );
   const routeWindShares = new WeakMap<SuggestedXcRoute, number>();
   const routeDangerShares = new WeakMap<SuggestedXcRoute, number>();
@@ -96,16 +96,19 @@ export function createChainEvaluator(
   const trimAirMps = polar.trimSpeedKmh / 3.6;
   const trimSinkMps = polar.trimSinkMps;
   const minLegGsMps = 1.8;
-  let maxWindMps = 0;
+  let maxWindMps = 0, maxClimbMps = 0;
   for (let f = 0; f < F; f++) {
     const fOff = f * cells;
     for (let c = 0; c < cells; c++) {
-      if (!daylight[fOff + c]) continue;
-      const w = Math.hypot(windU[fOff + c]!, windV[fOff + c]!);
+      const fc = fOff + c;
+      if (!daylight[fc]) continue;
+      const w = Math.hypot(windU[fc]!, windV[fc]!);
       if (w > maxWindMps) maxWindMps = w;
+      if (climbMps[fc]! > maxClimbMps) maxClimbMps = climbMps[fc]!;
     }
   }
-  const maxPossibleGsMps = Math.max(polar.cruiseCapMps, trimAirMps) + maxWindMps + 0.05;
+  // `integrateLegExact` only flies at `effectiveXcAirspeedMps(polar, cl)` or `trimAirMps` (never `polar.maxSpeedKmh / 3.6`); update if speed-bar glide is added.
+  const maxPossibleGsMps = Math.max(effectiveXcAirspeedMps(polar, maxClimbMps), trimAirMps) + maxWindMps + 0.05;
 
   const frameAtMs = (ms: number): number => {
     let best = 0, bestDiff = Infinity;
