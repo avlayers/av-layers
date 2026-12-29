@@ -1,5 +1,5 @@
 import { RETENTION_DAYS, type ModelId } from '@av/contracts';
-import { historyPrefix } from '@av/contracts/history';
+import { historyPrefix, historyRuns } from '@av/contracts/history';
 import { routeWeatherPrefix } from '@av/contracts/route-weather';
 import { isTopLevelIndexedCopyIndex, retainedIndexedCopies } from './indexed-copy-retention.js';
 import { cleanupEligible, readPointer, safeId } from './publication.js';
@@ -20,7 +20,7 @@ export interface StorageReport {
   series: { kept: (Bytes & { buildId: string; indexed: boolean })[]; removable: Bytes & { builds: number; unindexed: number }; unreferenced?: Bytes & { builds: number; unindexed: number }; unknownSizes: number };
   /** `launches/v1/{model}/`: a file a run; the launch job removes those of builds the pointer no longer retains. */
   launches: Bytes & { unknownSizes: number };
-  /** `history/v1/{model}/`: the launch files of kept runs and their manifests, kept for past days; nothing removes them yet. */
+  /** `history/v1/{model}/`: complete kept runs (both `.bin` and `.json.gz`, not `.withdrawn`) and all stored objects and bytes; nothing removes them yet. */
   history: Bytes & { runs: number; unknownSizes: number };
   /** `xc/v1/{model}/`: a 4-polar precomputed XC file a run; the xc job removes those of builds the pointer no longer retains. */
   xc: Bytes & { unknownSizes: number };
@@ -89,8 +89,9 @@ export async function storageReport(store: ObjectStorage, model: ModelId, now = 
     for (const { size } of await store.list(prefix, signal)) { add(tally, size); if (size === undefined) tally.unknownSizes++; }
     return tally;
   };
-  const history = { ...empty(), runs: 0, unknownSizes: 0 };
-  for (const { key, size } of await store.list(historyPrefix(model), signal)) { add(history, size); if (key.endsWith('.bin')) history.runs++; if (size === undefined) history.unknownSizes++; }
+  const history = { ...empty(), runs: 0, unknownSizes: 0 }, keptHistory = historyRuns(model);
+  for (const { key, size } of await store.list(historyPrefix(model), signal)) { add(history, size); keptHistory.add(key); if (size === undefined) history.unknownSizes++; }
+  history.runs = keptHistory.runs().length;
   return {
     model, observedAt: new Date(now).toISOString(), latestBuildId: pointer?.latestBuildId ?? null, builds, ...cleanupBlocked && { cleanupBlocked },
     series: {
