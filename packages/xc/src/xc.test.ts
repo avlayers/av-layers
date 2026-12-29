@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { createProductDescriptors } from '@av/contracts';
 import { getProduct } from '@av/contracts/models';
 import { cumulativeM, decodeRoute, encodeRoute, flightMs, pointAlong } from '@av/client/route/model';
-import { ddaGridSegment, distanceM, lonNear, prepareGridGeometry, type LambertConformalGrid, type RegularLatLonGrid, type RotatedLatLonGrid } from '@av/contracts/geometry';
+import { bearingDeg, ddaGridSegment, distanceM, lonNear, prepareGridGeometry, type LambertConformalGrid, type RegularLatLonGrid, type RotatedLatLonGrid } from '@av/contracts/geometry';
 import { cappedPeakNetClimbMps } from '@av/contracts/units';
 import { DEFAULT_HORIZON_DEG, solarPosition } from '@av/solar';
 import { XC_POLAR_SPEEDS_KMH, XC_POLARS } from '@av/contracts/xc-file';
-import { FAI_MIN_LEG_SHARE, FAI_SCORE_MIN_LEG_SHARE, routeEstimateResponseSchema } from '@av/contracts/xc-route';
+import { FAI_MIN_LEG_SHARE, FAI_SCORE_MIN_LEG_SHARE, MAX_SUGGESTED_ROUTE_M, routeEstimateResponseSchema } from '@av/contracts/xc-route';
 import { buildCandidateGraph } from './candidate-graph.ts';
 import { createChainEvaluator } from './leg-evaluator.ts';
 import {
@@ -3959,5 +3959,218 @@ describe('@av/xc space-time solver & task optimizer', () => {
         expect(lat.hazard[gustCell]).toBe(0); // stayed on coarse benign stride-4
       }
     }
+  });
+
+  it('discovers full-length narrow E-W valley flat triangles with dAz > 148 deg (#1593)', () => {
+    const cols = 31, rows = 15, cells = cols * rows, F = 8, dxM = 4000, dyM = 4000;
+    const baseMs = Date.UTC(2026, 6, 15, 9, 0, 0);
+    const frames: XcFrameMeta[] = Array.from({ length: F }, (_, i) => {
+      const validMs = baseMs + i * 3_600_000;
+      return { id: `v${i}`, validTime: new Date(validMs).toISOString(), validMs };
+    });
+    const lat0 = 46.5, lon0 = 8.0;
+    const lats = Float64Array.from({ length: cells }, (_, i) => lat0 + (7 - Math.floor(i / cols)) * (dyM / 111_195));
+    const lons = Float64Array.from({ length: cells }, (_, i) => lon0 + ((i % cols) - 15) * (dxM / (111_195 * Math.cos(lat0 * Math.PI / 180))));
+    const crestM = new Float32Array(cells).fill(3400);
+    const groundM = new Float32Array(cells).fill(600);
+    // Open narrow 2-row E-W valley floor (rows 6..7, 4 km N-S separation) so full-length flat triangles need dAz ≈ 162°
+    for (let c = 3; c <= 27; c++) { crestM[6 * cols + c] = 700; crestM[7 * cols + c] = 700; }
+    const valleyLat: XcLattice = {
+      model: 'icon-ch1', buildId: 'valley-1593', localSolarDate: '2026-07-15',
+      columns: cols, rows, dxM, dyM, rowInvDx: computeRowInvDx(cols, rows, lats, lons, dxM),
+      wrapLongitude: false, frames, lats, lons, groundM, crestM,
+      covered: new Uint8Array(cells).fill(1), land: new Uint8Array(cells).fill(1),
+      ceilingM: new Float32Array(F * cells).fill(2800), climbMps: new Float32Array(F * cells).fill(2.4),
+      windU: new Float32Array(F * cells), windV: new Float32Array(F * cells),
+      hazard: new Uint8Array(F * cells), unavailable: new Uint8Array(F * cells),
+      daylight: new Uint8Array(F * cells).fill(1)
+    };
+    const oCell = 6 * cols + 15;
+    const res = suggestXcRoutes(valleyLat, { lat: lats[oCell]!, lon: lons[oCell]!, groundM: 600 }, { mode: 'flat', polar: 'pg-sport' });
+    const flat = res.routes.find(r => r.mode === 'flat');
+    expect(flat).toBeDefined();
+    expect(flat!.distanceKm).toBeGreaterThan(100);
+    const az1 = bearingDeg(flat!.turnpoints[0]!, flat!.turnpoints[1]!);
+    const az2 = bearingDeg(flat!.turnpoints[0]!, flat!.turnpoints[2]!);
+    let dAz = Math.abs(az1 - az2);
+    if (dAz > 180) dAz = 360 - dAz;
+    expect(dAz).toBeGreaterThan(148);
+    expect(dAz).toBeLessThanOrEqual(172);
+  });
+
+  it('discovers long eastward tasks from western-edge regional origins without domRad halving (#1593)', () => {
+    const cols = 60, rows = 20, cells = cols * rows, F = 8, dxM = 4000, dyM = 4000;
+    const baseMs = Date.UTC(2026, 6, 15, 9, 0, 0);
+    const frames: XcFrameMeta[] = Array.from({ length: F }, (_, i) => {
+      const validMs = baseMs + i * 3_600_000;
+      return { id: `r${i}`, validTime: new Date(validMs).toISOString(), validMs };
+    });
+    const lat0 = 46.5, lon0 = 7.0;
+    const lats = Float64Array.from({ length: cells }, (_, i) => lat0 + (10 - Math.floor(i / cols)) * (dyM / 111_195));
+    const lons = Float64Array.from({ length: cells }, (_, i) => lon0 + (i % cols) * (dxM / (111_195 * Math.cos(lat0 * Math.PI / 180))));
+    const rectLat: XcLattice = {
+      model: 'icon-ch1', buildId: 'border-1593', localSolarDate: '2026-07-15',
+      columns: cols, rows, dxM, dyM, rowInvDx: computeRowInvDx(cols, rows, lats, lons, dxM),
+      wrapLongitude: false, frames, lats, lons,
+      groundM: new Float32Array(cells).fill(600), crestM: new Float32Array(cells).fill(700),
+      covered: new Uint8Array(cells).fill(1), land: new Uint8Array(cells).fill(1),
+      ceilingM: new Float32Array(F * cells).fill(3000), climbMps: new Float32Array(F * cells).fill(2.6),
+      windU: new Float32Array(F * cells).fill(4.0), windV: new Float32Array(F * cells),
+      hazard: new Uint8Array(F * cells), unavailable: new Uint8Array(F * cells),
+      daylight: new Uint8Array(F * cells).fill(1)
+    };
+    const oCell = 10 * cols + 2; // 8 km from western border, 228 km to eastern edge (old symmetric domRad capped at ~38 km)
+    const res = suggestXcRoutes(rectLat, { lat: lats[oCell]!, lon: lons[oCell]!, groundM: 600 }, { polar: 'pg-sport' });
+    expect(res.summary.maxOpenKm).toBeGreaterThan(150);
+    expect(res.summary.maxOutAndReturnKm).toBeGreaterThan(110);
+  });
+
+  it('diversifies activeStarts to find calm midday FAI triangles despite strong morning wind (#1593)', () => {
+    const cols = 48, rows = 28, cells = cols * rows, F = 8, dxM = 5000, dyM = 5000;
+    const baseMs = Date.UTC(2026, 6, 15, 8, 0, 0);
+    const frames: XcFrameMeta[] = Array.from({ length: F }, (_, i) => {
+      const validMs = baseMs + i * 3_600_000;
+      return { id: `m${i}`, validTime: new Date(validMs).toISOString(), validMs };
+    });
+    const lat0 = 45.8, lon0 = 6.2;
+    const lats = Float64Array.from({ length: cells }, (_, i) => lat0 + (14 - Math.floor(i / cols)) * (dyM / 111_195));
+    const lons = Float64Array.from({ length: cells }, (_, i) => lon0 + ((i % cols) - 10) * (dxM / (111_195 * Math.cos(lat0 * Math.PI / 180))));
+    const windU = new Float32Array(F * cells).fill(0.5);
+    const climbMps = new Float32Array(F * cells).fill(2.2);
+    // Frames 0..3: strong morning wind (10.5 m/s -> huge downwind openM, impossible upwind closure); frames 4..7: calm midday
+    for (let f = 0; f < 4; f++) {
+      windU.fill(10.5, f * cells, (f + 1) * cells);
+      climbMps.fill(1.6, f * cells, (f + 1) * cells);
+    }
+    const lat: XcLattice = {
+      model: 'icon-eu', buildId: 'starts-1593', localSolarDate: '2026-07-15',
+      columns: cols, rows, dxM, dyM, rowInvDx: computeRowInvDx(cols, rows, lats, lons, dxM),
+      wrapLongitude: false, frames, lats, lons,
+      groundM: new Float32Array(cells).fill(600), crestM: new Float32Array(cells).fill(700),
+      covered: new Uint8Array(cells).fill(1), land: new Uint8Array(cells).fill(1),
+      ceilingM: new Float32Array(F * cells).fill(2800), climbMps,
+      windU, windV: new Float32Array(F * cells),
+      hazard: new Uint8Array(F * cells), unavailable: new Uint8Array(F * cells),
+      daylight: new Uint8Array(F * cells).fill(1)
+    };
+    const oCell = 14 * cols + 10;
+    const origin = { lat: lats[oCell]!, lon: lons[oCell]!, groundM: 600 };
+    const solved = solveXcOpenGrid(lat, XC_POLAR_PRESETS['pg-sport'], { allowWindHazard: true });
+    // Confirm all 4 windy morning frames strictly outrank calm midday frame 4 on downwind openM
+    for (let f = 0; f < 4; f++) expect(solved.openM[f * cells + oCell]!).toBeGreaterThan(solved.openM[4 * cells + oCell]!);
+
+    const res = suggestXcRoutes(lat, origin, { polar: 'pg-sport' });
+    const open = res.routes.find(r => r.mode === 'open');
+    const fai = res.routes.find(r => r.mode === 'fai');
+    expect(open).toBeDefined();
+    expect(open!.startFrame).toBe('m0');
+    expect(fai).toBeDefined();
+    expect(fai!.startFrame).toBe('m4');
+    expect(fai!.distanceKm).toBeGreaterThan(50);
+
+    // Pre-solved solveXcGrid with triangleM = 0 on high-openM sheltered morning frames must not mix openM fallback with midday triangleM > 0
+    const triSolved = solveXcGrid(lat, XC_POLAR_PRESETS['pg-sport'], { triangleCell: oCell, allowWindHazard: true });
+    const mixedLat: XcLattice = { ...lat, windU: lat.windU.slice() };
+    for (let f = 0; f < 4; f++) {
+      triSolved.openM[f * cells + oCell] = 200_000;
+      triSolved.triangleM[f * cells + oCell] = 0;
+      mixedLat.windU[f * cells + oCell] = 0.5; // sheltered origin would score ~180k under openM fallback if mixed with triangleM
+    }
+    expect(triSolved.triangleM[4 * cells + oCell]!).toBeGreaterThan(0);
+    const triRes = suggestXcRoutes(mixedLat, origin, { mode: 'fai', polar: 'pg-sport', solved: triSolved });
+    const triFai = triRes.routes.find(r => r.mode === 'fai');
+    expect(triFai).toBeDefined();
+    expect(triFai!.startFrame).toBe('m4');
+
+    // Unavailable next-frame NaN wind (f=3 after valid start f=2) must not poison closedRank sorting in heuristic mode
+    const nanWindLat: XcLattice = {
+      ...lat,
+      windU: lat.windU.slice(),
+      windV: lat.windV.slice(),
+      unavailable: lat.unavailable.slice()
+    };
+    nanWindLat.unavailable[3 * cells + oCell] = 1;
+    nanWindLat.windU[3 * cells + oCell] = Number.NaN;
+    nanWindLat.windV[3 * cells + oCell] = Number.NaN;
+    const nanWindRes = suggestXcRoutes(nanWindLat, origin, { polar: 'pg-sport' });
+    const nanWindFai = nanWindRes.routes.find(r => r.mode === 'fai');
+    expect(nanWindFai).toBeDefined();
+    expect(nanWindFai!.startFrame).toBe('m4');
+    expect(nanWindFai!.distanceKm).toBeGreaterThan(50);
+  });
+
+  it('supports 2-leg open pairs across full V, 500 m lGnd NaN fallback, and mismatched solved allowWindHazard guard (#1593)', () => {
+    // 1. 2-leg open route across full V: far vertex > 245 km (MAX_SUGGESTED_ROUTE_M * 0.49) only exists at index >= triVertexLimit
+    const cols = 45, rows = 15, cells = cols * rows, F = 8, dxM = 10_000, dyM = 10_000;
+    const baseMs = Date.UTC(2026, 6, 15, 9, 0, 0);
+    const frames: XcFrameMeta[] = Array.from({ length: F }, (_, i) => {
+      const validMs = baseMs + i * 3_600_000;
+      return { id: `o${i}`, validTime: new Date(validMs).toISOString(), validMs };
+    });
+    const lat0 = 45.0, lon0 = 5.0;
+    const lats = Float64Array.from({ length: cells }, (_, i) => lat0 + (7 - Math.floor(i / cols)) * (dyM / 111_195));
+    const lons = Float64Array.from({ length: cells }, (_, i) => lon0 + (i % cols) * (dxM / (111_195 * Math.cos(lat0 * Math.PI / 180))));
+    const hazard = new Uint8Array(F * cells);
+    // Hazard barrier midway blocks direct 1-leg east flight while leaving a northern bypass around it
+    for (let f = 0; f < F; f++) {
+      for (let r = 5; r <= 9; r++) for (let c = 16; c <= 18; c++) hazard[f * cells + r * cols + c] = 1;
+    }
+    const longLat: XcLattice = {
+      model: 'icon-eu', buildId: 'full-v-1593', localSolarDate: '2026-07-15',
+      columns: cols, rows, dxM, dyM, rowInvDx: computeRowInvDx(cols, rows, lats, lons, dxM),
+      wrapLongitude: false, frames, lats, lons,
+      groundM: new Float32Array(cells).fill(600), crestM: new Float32Array(cells).fill(700),
+      covered: new Uint8Array(cells).fill(1), land: new Uint8Array(cells).fill(1),
+      ceilingM: new Float32Array(F * cells).fill(3200), climbMps: new Float32Array(F * cells).fill(2.8),
+      windU: new Float32Array(F * cells).fill(12.0), windV: new Float32Array(F * cells),
+      hazard, unavailable: new Uint8Array(F * cells), daylight: new Uint8Array(F * cells).fill(1)
+    };
+    const oCell = 7 * cols + 2;
+    const longRes = suggestXcRoutes(longLat, { lat: lats[oCell]!, lon: lons[oCell]!, groundM: 600 }, { mode: 'open', polar: 'hang-glider' });
+    const longOpen = longRes.routes.find(r => r.mode === 'open');
+    expect(longOpen).toBeDefined();
+    expect(longOpen!.turnpoints).toHaveLength(3);
+    expect(distanceM(longOpen!.turnpoints[0]!, longOpen!.turnpoints[2]!)).toBeGreaterThan(MAX_SUGGESTED_ROUTE_M * 0.49);
+
+    // 2. lGnd NaN fallback matches leg-evaluator's 500 m when groundM[oCell] is NaN and origin.groundM is omitted
+    const nanLat = makeSyntheticLattice({ columns: 20, rows: 20, climbMps: 2.2, ceilingM: 2800, windU: 1.0, windV: 0 });
+    const nanOrigCell = 10 * 20 + 10;
+    nanLat.groundM[nanOrigCell] = Number.NaN;
+    const seenGnds: number[] = [];
+    const nanRes = suggestXcRoutes(
+      { ...nanLat, airspace: { maxAltitudeM: (_la, _lo, g) => { seenGnds.push(g); return g + 2200; } } },
+      { lat: nanLat.lats[nanOrigCell]!, lon: nanLat.lons[nanOrigCell]! },
+      { mode: 'open', polar: 'pg-sport' }
+    );
+    expect(seenGnds).toContain(500);
+    expect(seenGnds.every(Number.isFinite)).toBe(true);
+    expect(nanRes.origin.groundM).toBeNull();
+    expect(nanRes.routes.length).toBeGreaterThan(0);
+
+    // 3. Caller-supplied solved with mismatched allowWindHazard re-solves instead of silently capping at 24 km
+    const whBase = makeSyntheticLattice({ columns: 24, rows: 24, climbMps: 2.2, ceilingM: 2800, windU: 2.0, windV: 0 });
+    const whCells = whBase.columns * whBase.rows;
+    const whLat: XcLattice = {
+      ...whBase,
+      hazard: new Uint8Array(whBase.frames.length * whCells).fill(1),
+      windOnlyHazard: new Uint8Array(whBase.frames.length * whCells).fill(1)
+    };
+    const whOrigCell = 12 * 24 + 12;
+    const whOrig = { lat: whLat.lats[whOrigCell]!, lon: whLat.lons[whOrigCell]!, groundM: 600 };
+    const strictSolved = solveXcOpenGrid(whLat, XC_POLAR_PRESETS['pg-sport']);
+    expect(strictSolved.allowWindHazard).toBe(false);
+    expect(strictSolved.dayPeakOpenM[whOrigCell]!).toBe(0);
+
+    const freshRes = suggestXcRoutes(whLat, whOrig, { polar: 'pg-sport' });
+    const guardedRes = suggestXcRoutes(whLat, whOrig, { polar: 'pg-sport', solved: strictSolved });
+    expect(guardedRes.summary.maxOpenKm).toBeGreaterThan(40);
+    expect(guardedRes).toEqual(freshRes);
+
+    // Matching allowWindHazard: true solved is reused without re-solving
+    const relaxedSolved = solveXcOpenGrid(whLat, XC_POLAR_PRESETS['pg-sport'], { allowWindHazard: true });
+    expect(relaxedSolved.allowWindHazard).toBe(true);
+    let checks = 0;
+    suggestXcRoutes(whLat, whOrig, { polar: 'pg-sport', solved: relaxedSolved, maxEvaluations: 8, checkpoint: () => { checks++; } });
+    expect(checks).toBeLessThanOrEqual(10);
   });
 });
