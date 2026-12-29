@@ -48,6 +48,8 @@ export interface Cell {
 }
 /** Changes to the weather of the sample week. */
 export interface Changes {
+  /** Forecast hours to publish, counted from the start of the run. */
+  readonly frameHours?: readonly number[];
   readonly hour?: (hour: Hour, cell: Cell) => Hour;
   /** Whether a surface field has no value. */
   readonly isMissing?: (field: string, cell: Cell) => boolean;
@@ -297,11 +299,12 @@ export async function prepareAlpsData(changes: Changes = {}, start?: number) {
   const now = Date.now();
   const clock = clockAt('Europe/Vienna', now);
   const cycleMs = start === undefined ? (Math.floor(now / HOUR_MS) - AGE) * HOUR_MS : clock.ms(start);
+  const product = changes.frameHours ? { ...ALPS_PRODUCT, frameHours: changes.frameHours } : ALPS_PRODUCT;
   const manifestPath = await buildForecast({
     out,
-    product: ALPS_PRODUCT,
-    mask: denseFixtureMask(ALPS_PRODUCT, ALPS_PRODUCT.grid),
-    provider: provider(cycleMs, clock.t, ALPS_PRODUCT.grid, changes),
+    product,
+    mask: denseFixtureMask(product, product.grid),
+    provider: provider(cycleMs, clock.t, product.grid, changes),
     wholeDomain: await domain(out),
     deriveOptions: { daylightOnly: false },
     numericWind: true
@@ -310,7 +313,7 @@ export async function prepareAlpsData(changes: Changes = {}, start?: number) {
     manifestPath,
     persistTo: join(root, 'state'),
     fixture: true,
-    trustedProduct: ALPS_PRODUCT
+    trustedProduct: product
   });
   await addLaunchFile(out, seeded.persistTo, seeded.manifest);
   return {
