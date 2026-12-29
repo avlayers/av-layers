@@ -382,6 +382,66 @@ describe('prefetching a newer run', () => {
     await settle();
     expect([isWhole, calls.length]).toEqual([true, 4]);
   });
+  it.each([10, 50, 100])('replays a shared read once per pass for %i visible cells', async count => {
+    const load = vi.fn(async () => 1);
+    let reads = 0;
+    const repeat = () => {
+      for (let cell = 0; cell < count; cell++) {
+        reads++;
+        requests.read('cells', run + cell, load, { repeat });
+      }
+    };
+    draw(repeat);
+    await settle();
+    reads = 0;
+    load.mockClear();
+    expect(await requests.prefetch(under)).toBe(true);
+    expect(reads).toBe(2 * count);
+    expect(load).toHaveBeenCalledTimes(count);
+  });
+  it.each([
+    [true, false],
+    [false, true],
+    [true, true]
+  ])('checks every working member of one read (old failures %s and %s)', async (first, second) => {
+    const both = () => {
+      for (const [i, failed] of [first, second].entries())
+        requests.read('cells', run + i, failed || run === 'new' ? broken : async () => 1, { repeat: both });
+    };
+    draw(both);
+    await settle();
+    expect(await requests.prefetch(under)).toBe(first && second);
+  });
+  it('keeps distinct callbacks even when the first one rereads the second key', async () => {
+    const load = async () => 1;
+    const second = vi.fn();
+    const first = () => requests.read('a', 'second', load, { repeat: first });
+    draw(() => {
+      requests.read('a', 'first', load, { repeat: first });
+      requests.read('a', 'second', load, { repeat: second });
+    });
+    await settle();
+    expect(await requests.prefetch(under)).toBe(true);
+    expect(second).toHaveBeenCalledOnce();
+  });
+  it('rechecks the visible set after a pan and releases the previous group', async () => {
+    const { calls, load } = byHand<string>();
+    const drop = vi.fn();
+    const west = () =>
+      requests.read('west', run, run === 'old' ? async () => 'old' : load, { repeat: west, release: drop });
+    draw(west);
+    await settle();
+    const switching = requests.prefetch(under);
+    await settle();
+    draw(() => read('east', async () => run));
+    requests.clearHidden(['west']);
+    expect(drop).not.toHaveBeenCalled();
+    calls[0]!.done('new');
+    expect(await switching).toBe(true);
+    expect(requests.held('a').map(([key]) => key)).toContain('new east');
+    requests.clearHidden(['west']);
+    expect(drop.mock.calls.flat().sort()).toEqual(['new', 'old']);
+  });
   it('fails if an answer is missing that existed before', async () => {
     let isBroken = false;
     const load = async () => (isBroken ? broken() : 1);

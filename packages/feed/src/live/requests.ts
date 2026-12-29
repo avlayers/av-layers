@@ -255,25 +255,31 @@ export class RequestCache {
     try {
       for (;;) {
         if (this.disposed) return false;
-        const shown = this.allEntries().filter(entry => entry.options.repeat && entry.lastRead >= this.completeAt);
-        for (const entry of shown) this.pinned.add(entry);
-        const repeated = shown.map(({ failures, options }) => {
+        /* One repeat can read a whole group. Snapshot it before any read replaces the options. */
+        const required = new Map<() => unknown, boolean>();
+        for (const entry of this.allEntries()) {
+          const { repeat } = entry.options;
+          if (!repeat || entry.lastRead < this.completeAt) continue;
+          this.pinned.add(entry);
+          required.set(repeat, !entry.failures || required.get(repeat) === true);
+        }
+        const running = new Set<Promise<void>>();
+        let complete = true;
+        for (const [repeat, wasAvailable] of required) {
           const entries = new Set<Entry>();
           this.prefetched = entries;
           try {
-            under(options.repeat!);
+            under(repeat);
           } finally {
             this.prefetched = null;
           }
-          for (const entry of entries) this.pinned.add(entry);
-          return { hasFailed: failures > 0, entries: [...entries] };
-        });
-        const running = repeated.flatMap(({ entries }) => entries).flatMap(({ running: load }) => load ?? []);
-        if (!running.length)
-          return repeated.every(
-            ({ hasFailed, entries }) =>
-              hasFailed || entries.every(entry => !entry.failures || entry.lastRead >= this.completeAt)
-          );
+          for (const entry of entries) {
+            this.pinned.add(entry);
+            if (entry.running) running.add(entry.running);
+            if (wasAvailable && entry.failures && entry.lastRead < this.completeAt) complete = false;
+          }
+        }
+        if (!running.size) return complete;
         await Promise.all(running);
       }
     } finally {
