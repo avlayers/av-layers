@@ -43,15 +43,16 @@ export function avoid(
   below?: ReadonlySet<AirZone>
 ): Avoiding {
   const { floor, high } = heights;
-  const met = zones.filter(zone => isPassed(zone, { from, to, ground, heights: [floor, high] }));
-  // A change in lift can bring high just below a shelf. Keep the setback across its whole footprint.
+  // The space below a shelf is fixed even where the top of lift changes.
   let shelf = Infinity;
-  if (below)
-    for (const zone of below) {
-      if (isCrossed(zone, from, to)) shelf = Math.min(shelf, limitsOn(zone, ground)[0]);
-    }
+  const met = zones.filter(zone => {
+    if (!below?.has(zone)) return isPassed(zone, { from, to, ground, heights: [floor, high] });
+    if (!isCrossed(zone, from, to)) return false;
+    shelf = Math.min(shelf, limitsOn(zone, ground)[0]);
+    return true;
+  });
   const taken = met.map(zone => limitsOn(zone, ground));
-  const [bottom, top] = freeBand([floor, Math.min(high, shelf)], taken);
+  const [bottom, top] = freeBand([floor, shelf === Infinity ? high : shelf], taken);
   if (top - bottom < MIN_FREE) return { ...NO_LIMITS, heights, zone: worstZone(met) };
   const lid = climbTo(top < high ? top : shelf);
   const free = within(heights, [bottom, lid]);

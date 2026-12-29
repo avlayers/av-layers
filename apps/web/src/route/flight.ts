@@ -175,8 +175,7 @@ export function reasonAt(flown: Flight, part: RoutePart): number {
   if (part.reason !== 'airspace') return middleOf(part);
   /* a metre inside, because its ends belong to its neighbours too */
   const ends = [part.metres + 1, part.metres + part.length - 1] as const;
-  const corners = flown.way.map(([metres]) => metres).filter(metres => metres > ends[0] && metres < ends[1]);
-  return minBy([...ends, ...corners], metres => -(passingAt(flown, metres).z ?? 0))!;
+  return minBy(ends, metres => -(passingAt(flown, metres).z ?? 0))!;
 }
 /** The parts of a route with a warning, one for each reason and each airspace: first the one that decides the verdict, then along the way. */
 export function warningsOn({ worst, stretches }: Flight): readonly RoutePart[] {

@@ -107,10 +107,18 @@ describe('airspace along the route', () => {
       expect(Math.max(...inside.map(([, z]) => z))).toBeLessThanOrEqual(1900);
       expect(flown.way.some(([m, z], i, way) => i > 0 && m === way[i - 1]![0] && z < way[i - 1]![1])).toBe(false);
     });
-    it('keeps the setback when lift falls just above the shelf floor', () => {
-      const flown = across([shelf(0)], ([at]) => (at - x >= 10 ? over(lift(2099, 2)) : high));
+    it.each([1720, 2000])('keeps the setback as lift falls near the %i m floor', floor => {
+      const flown = across([shelf(0, { floor: sea(floor) })], ([at]) =>
+        at - x >= 10 ? over(lift(floor + 99, 2)) : high
+      );
       expect(flown.verdict).toBe('ok');
-      expect(heightOn(flown.way, flown.metres / 15)).toBeCloseTo(1900);
+      expect(heightOn(flown.way, flown.metres / 15)).toBeCloseTo(floor - 100);
+    });
+    it('requires room above the highest terrain throughout the crossing', () => {
+      const air: Weather = ([at]) => (at - x >= 10 ? over(lift(2099, 2)) : high);
+      const ridge: Country['groundAt'] = ([at]) => (at - x > 14 && at - x < 19 ? 1500 : GROUND);
+      const flown = flyRoute([KREUZJOCH, [x + 180, y]], 11, { ...options, zones: [shelf(0)] }, country(air, ridge));
+      expect(inWords(flown)).toBe('no airspace');
     });
     it('allows rounding in the glide to a landing beneath the shelf', () => {
       const wing = { ...options.wing, ratio: 11 };

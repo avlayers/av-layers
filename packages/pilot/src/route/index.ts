@@ -15,7 +15,6 @@ import {
   climbTo,
   flyingHeights,
   heightOn,
-  heightsNeeded,
   meanHeight,
   passagesOn,
   SAME,
@@ -120,29 +119,11 @@ interface InFlight extends Flown {
 }
 /** The state of the wing between two pieces. */
 type State = Pick<InFlight, 't' | 'metres' | 'arriving'>;
-function progressOn(
-  piece: Piece,
-  u: number,
-  v: number,
-  {
-    speed,
-    overGround,
-    legSpeeds,
-    polarWing,
-    wing
-  }: Pick<RouteOptions, 'speed' | 'overGround' | 'legSpeeds' | 'polarWing' | 'wing'>
-): { readonly made: number; readonly sinks: number; readonly isStuck: boolean } {
-  const { leg, length, east, north } = piece;
-  const rawLeg = overGround ? legSpeeds?.[leg - 1] : undefined;
-  const scheduled = rawLeg !== undefined && Number.isFinite(rawLeg) && rawLeg > 0 ? rawLeg : undefined;
-  const made = scheduled ?? (overGround ? speed : speedOver(speed, u, v, east, north));
-  const trimLoss = loss(wing, u, v, east, north);
-  const barLoss = polarWing ? loss(polarWing, u, v, east, north) : Infinity;
-  const sinks = length * Math.min(trimLoss, barLoss);
-  const isStuck = made === 0 || !Number.isFinite(sinks);
-  return { made, sinks, isStuck };
-}
 type PathOptions = RouteOptions & { readonly below?: ReadonlySet<AirZone> };
+function groundSpeed({ speed, legSpeeds }: RouteOptions, leg: number): number {
+  const scheduled = legSpeeds?.[leg - 1];
+  return scheduled !== undefined && Number.isFinite(scheduled) && scheduled > 0 ? scheduled : speed;
+}
 function flyPiece(
   piece: Piece,
   { t, metres, arriving: before }: State,
@@ -167,7 +148,12 @@ function flyPiece(
     : { ...NO_LIMITS, heights: null };
   const wind = air && heights && windAt(air.hour, meanHeight(heights));
   const [u, v] = wind ? [wind.u, wind.v] : [0, 0];
-  const { made, sinks, isStuck } = progressOn(piece, u, v, options);
+  const { speed, overGround, polarWing, wing } = options;
+  const made = overGround ? groundSpeed(options, leg) : speedOver(speed, u, v, east, north);
+  const trimLoss = loss(wing, u, v, east, north);
+  const barLoss = polarWing ? loss(polarWing, u, v, east, north) : Infinity;
+  const sinks = length * Math.min(trimLoss, barLoss);
+  const isStuck = made === 0 || !Number.isFinite(sinks);
   return {
     ...{ from, to, middle, leg, length, metres, t, speed: made || SLOWEST },
     ...{ air, ground, top, heights, ...airspace, wind, tailwind: u * east + v * north },
@@ -197,8 +183,6 @@ interface Place extends Passage {
   /** It begins at the start, and ends at the landing. */
   readonly isFirst: boolean;
   readonly isLast: boolean;
-  /** The least height at its beginning from which the landing is in reach. */
-  readonly needs: number;
 }
 /** The worst zone at the start and the landing, in a climb and on a glide, or the one that leaves too little height. */
 function zoneOn(
@@ -211,7 +195,7 @@ function zoneOn(
     from,
     to,
     ground: extentOf(grounds),
-    heights: [Math.min(climbs, ends), Math.max(climbs, ends)]
+    heights: extentOf([climbs, ends])
   } as const;
   const met = [
     zone,
@@ -229,11 +213,14 @@ function judged(
   place: Place,
   { zones, hasAllZones, limits }: Pick<RouteOptions, 'zones' | 'hasAllZones' | 'limits'>
 ): Stretch {
-  const { heights, ground, top, wind, tailwind } = flown;
+  const { heights, ground } = flown;
   if (!over || !grounds || !heights || ground === null) return { ...flown, ...NOTHING };
   const met = zoneOn({ ...flown, zone }, grounds, place, zones);
   const input = {
-    ...{ over, ground, top, wind, tailwind, isStuck },
+    ...flown,
+    over,
+    ground,
+    isStuck,
     heights: extentOf([place.comes, place.climbs, place.ends]),
     airspace: met ?? (hasAllZones ? null : undefined),
     isLastGlide: arriving >= place.needs
@@ -241,23 +228,14 @@ function judged(
   return { ...flown, zone: met, ...judge(input, limits) };
 }
 
-/** The least height for the landing, piece by piece. Airspace over the landing itself cannot be passed above. */
-function needsOf(flown: readonly InFlight[], landing: number | null, zones: readonly AirZone[]): readonly number[] {
-  const zone = landing === null ? null : zoneOnGround(flown.at(-1)!.to, landing, zones);
-  const before = zone ? flown.findLastIndex(({ from, to }) => !isCrossed(zone, from, to)) : flown.length;
-  const pieces = flown.map((one, i) => (i <= before ? one : { ...one, base: -Infinity }));
-  return heightsNeeded(pieces, landing);
-}
-
 function trace(pieces: readonly Piece[], first: State, ends: Flight['ends'], country: Country, options: PathOptions) {
   const { flown, landing } = flyPieces(pieces, first, country, options);
-  const needs = needsOf(flown, ends[1], options.zones);
-  const passages = passagesOn(
-    flown.map((one, i) => ({ ...one, needs: needs[i]! })),
-    ends
-  );
+  // The glide cannot pass above the zone containing its landing.
+  const landingZone = ends[1] === null ? null : zoneOnGround(flown.at(-1)!.to, ends[1], options.zones);
+  const before = landingZone ? flown.findLastIndex(({ from, to }) => !isCrossed(landingZone, from, to)) : flown.length;
+  const passages = passagesOn(flown, ends, before);
   const stretches = flown.map((one, i) => {
-    const place = { ...passages[i]!, isFirst: i === 0, isLast: i === flown.length - 1, needs: needs[i]! };
+    const place = { ...passages[i]!, isFirst: i === 0, isLast: i === flown.length - 1 };
     const part = judged(one, place, options);
     if (!place.isLast) return part;
     const at = country.airAt(one.to, landing.t);
@@ -337,24 +315,15 @@ interface Passing {
 /** The place at a distance from the start, m. */
 export function passingAt({ stretches, way, times, launchAir }: Flight, metres: number): Passing {
   const stretch = stretches.find(one => metres <= one.metres + one.length) ?? stretches.at(-1)!;
-  /* At launch, show launch departure time and pre-dwell launch weather. */
-  if (metres <= 0 && stretch === stretches[0]) {
-    const z = way[0]![1];
-    return {
-      stretch: { ...stretch, air: launchAir, wind: launchAir && windAt(launchAir.hour, z) },
-      at: stretch.from,
-      t: times[0]!,
-      z: launchAir && z
-    };
-  }
-  /* The marker is rounded to a metre. At the goal show the weather at arrival. */
-  if (stretch.landing && metres >= stretch.metres + stretch.length - SAME) {
-    const { air } = stretch.landing;
-    const z = way.at(-1)![1];
+  /* Launch uses pre-dwell weather. At the rounded goal marker use arrival weather. */
+  const launch = metres <= 0;
+  if (launch || (stretch.landing && metres >= stretch.metres + stretch.length - SAME)) {
+    const air = launch ? launchAir : stretch.landing!.air;
+    const z = way.at(launch ? 0 : -1)![1];
     return {
       stretch: { ...stretch, air, wind: air && windAt(air.hour, z) },
-      at: stretch.to,
-      t: timeIn(stretch, 1),
+      at: launch ? stretch.from : stretch.to,
+      t: launch ? times[0]! : timeIn(stretch, 1),
       z: air && z
     };
   }

@@ -40,53 +40,36 @@ export function within(heights: FlyingHeights, [bottom, top]: Heights): FlyingHe
 }
 export const meanHeight = ({ low, high }: FlyingHeights): number => (low + high) / 2;
 
-interface Sinking {
-  /** Heights of the ground at equal distances from its beginning to its end; null if they are not known. */
+interface Stretch {
   readonly grounds: readonly number[] | null;
-  /** The least height above airspace; -Infinity without any. */
-  readonly base: number;
-  readonly sinks: number;
-}
-/** The least height at the beginning of every stretch from which the wing glides to the landing, over all ridges and all airspace on the way. */
-export function heightsNeeded(stretches: readonly Sinking[], landing: number | null): readonly number[] {
-  let next = landing === null ? Infinity : landing + CLEARANCE;
-  return stretches
-    .toReversed()
-    .map(({ grounds, base, sinks }) => {
-      if (!Number.isFinite(sinks)) {
-        next = Infinity;
-        return next;
-      }
-      const over = grounds?.map((ground, i) => ground + CLEARANCE + (sinks * i) / (grounds.length - 1)) ?? [Infinity];
-      next = Math.max(Math.max(next, base) + sinks, ...over);
-      return next;
-    })
-    .toReversed();
-}
-
-interface Climbing {
   readonly heights: FlyingHeights | null;
-  /** Top of the lift; null without any. */
   readonly top: number | null;
-  /** The greatest height below airspace; Infinity without any. */
+  readonly base: number;
   readonly lid: number;
   readonly sinks: number;
-  readonly needs: number;
 }
 const UNKNOWN = flyingHeights(0, null);
-/** The greatest height at the beginning of every stretch from which the wing glides below the airspace ahead. */
-function heightsAllowed(stretches: readonly Climbing[]): readonly number[] {
-  let next = Infinity;
-  return stretches
-    .toReversed()
-    .map(({ lid, sinks }) => {
-      next = Math.min(lid, next + sinks);
-      return next;
-    })
-    .toReversed();
+/** At each entry, the height needed to glide to goal and the highest one allowed by the shelves ahead. */
+function glideLimits(stretches: readonly Stretch[], landing: number | null, before: number) {
+  let needs = landing === null ? Infinity : landing + CLEARANCE;
+  let allowed = Infinity;
+  const limits = [];
+  for (let i = stretches.length - 1; i >= 0; i--) {
+    const { grounds, base, lid, sinks } = stretches[i]!;
+    allowed = Math.min(lid, allowed + sinks);
+    needs = Math.max(needs, i <= before ? base : -Infinity) + sinks;
+    if (!grounds || !Number.isFinite(sinks)) needs = Infinity;
+    else
+      for (const [j, ground] of grounds.entries()) {
+        needs = Math.max(needs, ground + CLEARANCE + (sinks * j) / (grounds.length - 1));
+      }
+    limits[i] = { needs, allowed };
+  }
+  return limits;
 }
 /** The heights of the wing on a stretch: as it comes, after a climb there, and at the end. */
 export interface Passage {
+  readonly needs: number;
   readonly comes: number;
   readonly climbs: number;
   readonly ends: number;
@@ -96,25 +79,27 @@ export interface Passage {
  * way then only stays above the ground.
  */
 export function passagesOn(
-  stretches: readonly Climbing[],
-  [from, to]: readonly [start: number | null, end: number | null]
+  stretches: readonly Stretch[],
+  [from, to]: readonly [start: number | null, end: number | null],
+  before: number
 ): readonly Passage[] {
   let z = (from ?? 0) + AT_START;
   let isClimbing = true;
-  const allowed = heightsAllowed(stretches);
-  return stretches.map(({ heights, top, sinks, needs }, i) => {
+  const limits = glideLimits(stretches, to, before);
+  return stretches.map(({ heights, top, sinks }, i) => {
+    const { needs, allowed } = limits[i]!;
     const { floor, low, high } = heights ?? UNKNOWN;
     const comes = z;
     const isLastGlide = z >= needs;
     if (!isLastGlide && (isClimbing || z < low || z - sinks < floor)) {
       /* The minimum band for sampling wind may extend above the lift. Do not climb to its top there. */
       const reachable = top === null ? high : Math.max(floor, comes, climbTo(top));
-      z = Math.min(high, reachable, allowed[i]!);
+      z = Math.min(high, reachable, allowed);
     }
     const climbs = top === null ? Math.min(comes, z) : z;
     isClimbing = z - sinks < low;
     z = isLastGlide ? z - sinks : Math.max(z - sinks, floor);
-    return { comes, climbs, ends: i === stretches.length - 1 ? (to ?? 0) + AT_END : z };
+    return { needs, comes, climbs, ends: i === stretches.length - 1 ? (to ?? 0) + AT_END : z };
   });
 }
 /** Metres along the route, and height above the sea. */
