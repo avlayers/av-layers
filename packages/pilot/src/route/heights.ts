@@ -31,11 +31,11 @@ export function flyingHeights(ground: number, top: number | null, arriving = -In
   const high = Math.max(climbed, arriving);
   return { floor, low: Math.max(floor, high - (arriving > climbed ? sinks : USED)), high };
 }
-/** The same heights in a free band, below airspace as far as below the top of the lift. */
+/** The same heights in a free band after the setback below airspace. */
 export function within(heights: FlyingHeights, [bottom, top]: Heights): FlyingHeights {
   const { floor, low, high } = heights;
   if (bottom <= floor && top >= high) return heights;
-  const end = top < high ? top - UNDER_TOP : high;
+  const end = Math.min(high, top);
   return { floor: bottom, low: Math.max(bottom, Math.min(low, end - LEAST)), high: end };
 }
 export const meanHeight = ({ low, high }: FlyingHeights): number => (low + high) / 2;

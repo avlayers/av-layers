@@ -113,6 +113,8 @@ its [gate](pilots.md#decision-gates) answers on that role's device.
 
 - **Starts from:** Does each role get its answer faster and with less
   reading? Does anything unknown, stale, or marginal read as fine?
+  Can the pilot reach the chosen altitude band from launch and land without
+  crossing the shelf when lift extends above it?
 - **Blocks:** the change brings a role to its leave condition or closer to it
   (one the unchanged app already meets is a `note`); a slower Gate 0–1 answer;
   place, time, model, or units lost on the way; a flagged, missing, or stale
