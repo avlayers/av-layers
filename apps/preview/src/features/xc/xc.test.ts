@@ -24,17 +24,22 @@ import { sampleXcRgba, XC_MIN_KM, xcHtml, xcStatusFor } from './xc-status';
 const metricUnits = toUnitPreferences('metric');
 const imperialUnits = toUnitPreferences('imperial');
 
-const makeBuild = (buildId: string): PinnedBuild => ({
-  manifest: {
-    model: 'gfs',
-    buildId,
-    expiresAt: '2026-12-29T00:00:00.000Z',
-    frames: [
-      { id: 'f001', validTime: '2026-12-27T13:00:00.000Z', intervalStart: '2026-12-27T12:00:00.000Z', intervalEnd: '2026-12-27T13:00:00.000Z' }
-    ]
-  },
-  expiresAtMs: Date.parse('2026-12-29T00:00:00.000Z')
-} as unknown as PinnedBuild);
+const futureExpiresMs = () => Date.now() + 86_400_000;
+
+const makeBuild = (buildId: string): PinnedBuild => {
+  const expiresAtMs = futureExpiresMs();
+  return {
+    manifest: {
+      model: 'gfs',
+      buildId,
+      expiresAt: new Date(expiresAtMs).toISOString(),
+      frames: [
+        { id: 'f001', validTime: '2026-12-27T13:00:00.000Z', intervalStart: '2026-12-27T12:00:00.000Z', intervalEnd: '2026-12-27T13:00:00.000Z' }
+      ]
+    },
+    expiresAtMs
+  } as unknown as PinnedBuild;
+};
 
 describe('XC reach Field & status formatting', () => {
   it('maintains WCAG contrast across the distance ramp and distinguishes water, outside, approximate, and peak time', () => {
@@ -562,11 +567,12 @@ describe('XC reach Field & status formatting', () => {
     // Triangle mode with hatches disabled omits `marks` entirely so LayerKey does not mount an empty div.
     expect(xcLegend({ units: metricUnits, xcShape: 'triangle', xcWindow: 'hour', xcPolar: 'pg-sport', xcHatches: false }).marks).toBeUndefined();
 
+    const nightExpiresAtMs = futureExpiresMs();
     const nightBuild = {
       manifest: {
         model: 'icon-eu',
         buildId: 'xc-night-1',
-        expiresAt: '2026-12-29T00:00:00.000Z',
+        expiresAt: new Date(nightExpiresAtMs).toISOString(),
         frames: [
           { id: 'f001', validTime: '2026-12-27T02:00:00.000Z', intervalStart: '2026-12-27T01:00:00.000Z', intervalEnd: '2026-12-27T02:00:00.000Z' },
           { id: 'f002', validTime: '2026-12-27T11:00:00.000Z', intervalStart: '2026-12-27T10:00:00.000Z', intervalEnd: '2026-12-27T11:00:00.000Z' },
@@ -574,7 +580,7 @@ describe('XC reach Field & status formatting', () => {
           { id: 'f004', validTime: '2026-12-27T13:00:00.000Z', intervalStart: '2026-12-27T12:00:00.000Z', intervalEnd: '2026-12-27T13:00:00.000Z' }
         ]
       },
-      expiresAtMs: Date.parse('2026-12-29T00:00:00.000Z')
+      expiresAtMs: nightExpiresAtMs
     } as unknown as PinnedBuild;
 
     const cellFlags = new Uint8Array(4).fill(XC_CELL_COVERED | XC_CELL_LAND);
