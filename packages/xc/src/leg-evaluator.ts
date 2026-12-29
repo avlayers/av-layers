@@ -11,6 +11,7 @@ import { courseGroundSpeedMps, effectiveXcAirspeedMps, type XcWingPolar } from '
 
 /** Maximum non-thermal final glide distance (m) into goal. */
 const MAX_FINAL_GLIDE_M = 12_000;
+const GLIDE_CLEARANCE_M = 250;
 const SUBSTEP_MAX_M = 2500;
 // Match Route Planner hazard traversal on projected grids.
 const PROJECTED_STEP_M = 10_000;
@@ -186,7 +187,7 @@ export function createChainEvaluator(
     if (!covered[endCell] || !land[endCell]) return null;
 
     let tMs = depMs, altM = alt0, minClear = 32_000, clSum = 0, whDist = 0, dangerDistM = 0, waterM = 0, aborted = false;
-    let fLo = 0, fNear = frameAtMs(depMs);
+    let fLo = 0, fNear = frameAtMs(depMs), shelfGlide = false;
     const stepF = () => {
       while (fLo + 1 < F && frames[fLo + 1]!.validMs <= tMs + 1) fLo++;
       while (fNear + 1 < F && Math.abs(frames[fNear + 1]!.validMs - tMs) < Math.abs(frames[fNear]!.validMs - tMs)) fNear++;
@@ -206,7 +207,7 @@ export function createChainEvaluator(
       const crest = ((u === 0 || (isGoal && v === 0)) && cell === originCell && flank) ? oCrest : crestM[cell]!;
       const airGnd = Number.isFinite(groundM[cell]!) ? groundM[cell]! : crest;
       const spanM = endM - startM;
-      if (spanM <= 1e-3) return altM - crest < (cornerGoal ? 120 : 180) ? stop() : true;
+      if (spanM <= 1e-3) return altM - crest < (shelfGlide ? GLIDE_CLEARANCE_M : cornerGoal ? 120 : 180) ? stop() : true;
 
       const subN = Math.max(1, Math.ceil(spanM / stepCapM)), ds = spanM / subN, isLand = land[cell] === 1;
       if (isLand) waterM = 0;
@@ -251,10 +252,16 @@ export function createChainEvaluator(
         const darkNext = fLo + 1 < F && !daylight[(fLo + 1) * cells + cell];
         const darkAfterNext = !darkNext && fLo + 2 < F && !daylight[(fLo + 2) * cells + cell];
         const inTwilight = darkNext || tMs > lastDayMs;
-        const cl = climbMps[fc]!, ceil = Math.min(ceilingM[fc]!, airMax);
-        const canTherm = isLand && !inTwilight && cl > 0.15 && Number.isFinite(ceil) && ceil - crest >= polar.minClearanceM;
+        const cl = climbMps[fc]!, top = ceilingM[fc]!, ceil = Math.min(top, airMax);
+        const lift = isLand && !inTwilight && cl > 0.15 && Number.isFinite(ceil);
+        const canTherm = lift && ceil - crest >= polar.minClearanceM;
         const entClr = altM - crest;
-        if (entClr < (atGoal ? 120 : canTherm ? 200 : 250)) return stop();
+        // Only a shelf over usable lift permits a low glide en route. Recover before the next turn.
+        if (shelfGlide || (!canTherm && entClr < 550)) {
+          shelfGlide = !(isGoal && distM - (segEnd - ds) <= MAX_FINAL_GLIDE_M);
+          if (shelfGlide && !(lift && Number.isFinite(top) && top - crest >= polar.minClearanceM)) return stop();
+        }
+        if (entClr < (atGoal ? 120 : canTherm && !shelfGlide ? 200 : GLIDE_CLEARANCE_M)) return stop();
         if (entClr < minClear) minClear = entClr;
 
         let dtSec: number;
@@ -288,7 +295,6 @@ export function createChainEvaluator(
             clSum += cl * dT * Math.max(0, 1 - darkSec / Math.max(1e-6, thermSec));
           }
         } else {
-          if (!(isGoal && distM - (segEnd - ds) <= MAX_FINAL_GLIDE_M) && altM - crest < 550) return stop();
           const gs = courseGroundSpeedMps(trimAir, windU[fc]!, windV[fc]!, ux, uy, minGs);
           if (gs <= 0) return stop();
           dtSec = ds / gs; altM -= trimSink * dtSec;
@@ -297,7 +303,8 @@ export function createChainEvaluator(
         const tNext = tMs + dtSec * 1000;
         if (tNext > maxArrMs || (!isGoal && tNext > lastDayMs) || !spanSafe(cell, tMs, tNext, isGoal, term, fLo)) return stop();
         const exClr = altM - crest;
-        if (exClr < (atGoal ? 100 : 180)) return stop();
+        if (exClr < (shelfGlide ? GLIDE_CLEARANCE_M : atGoal ? 100 : 180)) return stop();
+        if (shelfGlide && canTherm && exClr >= polar.minClearanceM) shelfGlide = false;
         if (exClr < minClear) minClear = exClr;
         if (airspace && !airspace.empty) {
           const altLo = Math.min(altBeforeAir, altEntry, altM), altHi = Math.max(altBeforeAir, altEntry, altM);
@@ -325,6 +332,7 @@ export function createChainEvaluator(
       if (!end || !ddaGridSegment(gridSpec, x, y, end.fx, end.fy, from, to, visit, { pinchCorners: true }) || aborted) return null;
       x = end.fx; y = end.fy; from = to;
     }
+    if (shelfGlide) return null;
     return {
       arr: tMs, alt: altM, clr: minClear < 32_000 ? Math.round(minClear) : 400,
       clW: clSum, whM: whDist, dangerM: dangerDistM, dist: distM, clip: clipped

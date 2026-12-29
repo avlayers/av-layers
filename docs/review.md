@@ -126,8 +126,10 @@ certainty than the model has. Owns calibration and meteorological terms,
 symbols, and units.
 
 - **Starts from:** Is each value physically right for its height, time, and
-  model, and the same everywhere it appears? Do late, partial, or stale data
-  read as unknown? Would a pilot learn to ignore this warning?
+  model, and the same everywhere it appears? Can a wing glide beneath a shelf
+  and regain lift with the time and terrain clearance it has?
+  Do late, partial, or stale data read as unknown? Would a pilot learn
+  to ignore this warning?
 - **Blocks:** forecast values changed without versioning them and showing
   before and after on real cases; a rating or warning computed over a missing
   input; a quantity shown without a way to its unit, level, and valid time;
