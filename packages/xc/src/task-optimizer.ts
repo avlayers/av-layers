@@ -211,8 +211,9 @@ export function suggestXcRoutes(
         if (perimM > MAX_SUGGESTED_ROUTE_M) continue;
         const minSh = Math.min(du, dv, d3) / perimM;
         if (minSh < FLAT_MIN_LEG_SHARE) continue;
+        if (minSh >= FAI_SCORE_MIN_LEG_SHARE && minSh < FAI_MIN_LEG_SHARE) continue;
         const tMode = minSh >= FAI_MIN_LEG_SHARE ? 'fai' : 'flat';
-        const mult = minSh >= FAI_SCORE_MIN_LEG_SHARE ? XC_MULTIPLIERS.fai : XC_MULTIPLIERS[tMode];
+        const mult = XC_MULTIPLIERS[tMode];
         if (want === 'auto' || want === tMode) triPairs.push({ u, v, perimM, mult, mode: tMode });
       }
     }
