@@ -1,9 +1,8 @@
 const LENSCHOW_SHAPE = 0.8;
-const SINK_RATE_MPS = 1.2;
 
 /** Dry-column validation and Lenschow defaults shared with method descriptors. */
 export const DEFAULT_SOARING_PARAMETERS = /* @__PURE__ */ Object.freeze({
-  sinkRateMps: SINK_RATE_MPS,
+  sinkRateMps: 1.2,
   minimumThermalVelocityMps: 0,
   lenschowScale: 4,
   lenschowShape: LENSCHOW_SHAPE,
@@ -92,7 +91,7 @@ export const STAR_RATING_ANCHORS = /* @__PURE__ */ Object.freeze({
 } as const);
 
 export const STAR_RATING_PARAMETERS = /* @__PURE__ */ Object.freeze({
-  sinkRateMps: SINK_RATE_MPS,
+  sinkRateMps: DEFAULT_SOARING_PARAMETERS.sinkRateMps,
   minimumStars: 0.5,
   cloudBonusStars: 0.25,
   cloudScaleM: 300,

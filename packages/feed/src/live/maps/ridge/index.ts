@@ -1,4 +1,4 @@
-/** Ridge lift by the rules of v1, with lower wind limits and without its hatching and finer tiles. Method and validation: docs/research/ridge-lift.md. */
+/** Ridge lift by the rules of v1, without its hatching and its finer tiles. Method and validation: docs/research/ridge-lift.md. */
 import {
   STABLE_MASK,
   STABLE_NONE,
@@ -22,8 +22,8 @@ import type { Face } from './tile.ts';
 /** The wind above a slope is interpolated on a logarithmic scale between 10 m and 100 m. */
 const UPPER_M = 100;
 const SHARE = Math.log(RIDGE.above / 10) / Math.log(UPPER_M / 10);
-/** Wind and gusts from which the air at a slope is too turbulent for ridge lift, m/s. */
-const ROUGH = { wind: kmh(32), gust: kmh(42) };
+/** Wind and gusts from which the air at a slope is too turbulent for ridge lift, as in v1, m/s. */
+const ROUGH = { wind: kmh(36), gust: kmh(44) };
 /** Least height of a hill with ridge lift, m. */
 const MIN_RELIEF = 30;
 /** Updraft per m/s of wind above which the flow separates and the lift is not known. */

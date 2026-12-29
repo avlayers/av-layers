@@ -57,7 +57,9 @@ describe('ridge lift at a slope', () => {
   it('is zero if the wind is too strong', () => {
     const inWind = (wind: number, gust: number) =>
       climbOn(face(0.5), { ...air, wind: [kmh(wind), 0], gust: kmh(gust) });
-    expect([inWind(32, 40), inWind(25, 42), inWind(31, 41)! > 2]).toEqual([0, 0, true]);
+    expect([inWind(36, 40), inWind(25, 44)]).toEqual([0, 0]);
+    expect(inWind(32, 42)).toBeGreaterThan(2);
+    expect(inWind(35, 43)).toBeGreaterThan(2);
   });
   it('is zero if stable air flows around the hill, in light wind only', () => {
     const climbIn = (stability: number | null, wind: number) =>
