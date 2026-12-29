@@ -1,13 +1,13 @@
 /** Status chip over the map: offline, saved data, failed requests, a substitute model, or an outdated run. */
 import { lackOf, valueOf, type Reading, type Run } from '@av/feed';
-import { REASONS, type LatLon } from '@av/pilot';
+import { REASONS } from '@av/pilot';
 import { HOUR_MS } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Loading } from '@av/ui';
 import { forecastPlace } from '../core/bars.ts';
-import { clockNow, dayText, momentText, msOf, nowT } from '../core/clock.ts';
+import { clockNow, dayText, fullHour, momentText, msOf, nowT } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';
-import { extentAt, runAt, weekOf } from '../core/forecast.ts';
+import { extentAt, weekOf } from '../core/forecast.ts';
 import { S, shownLayer } from '../core/state.ts';
 import { dayOf, hourOf } from '../core/time.ts';
 import { layerReading } from '../map/fields.ts';
@@ -32,21 +32,24 @@ function offline(run: Run | null | undefined): Status {
     : { icon, from: '', label: name };
 }
 /** The time is before the first hour of the forecasts, or after their last one. */
-const outOf = (what: 'starts' | 'ends', ms: number): Status => ({
-  icon: 'clock',
-  from: what === 'ends' ? `–${momentText(ms)}` : `${momentText(ms)}–`,
-  label: `Forecast ${what} ${momentText(ms)}`,
-  act: 'now',
-  action: 'Now'
-});
+function outOf(what: 'starts' | 'ends', ms: number): Status {
+  const time = momentText(ms);
+  return {
+    icon: 'clock',
+    from: what === 'ends' ? `–${time}` : `${time}–`,
+    label: `Forecast ${what} ${time}`,
+    act: 'now',
+    action: 'Now'
+  };
+}
 /** Why a place has no forecast at this time. */
-function noForecast(at: LatLon, lack: Reading<never> | null): Status | null {
+function noForecast(extent: ReturnType<typeof extentAt>, lack: Reading<never> | null, first?: number): Status | null {
   if (lack?.state === 'loading') return null;
   if (lack?.state === 'blank' && lack.why === 'outside')
     return { icon: 'globe', from: '', label: 'No forecast for this area' };
-  const extent = extentAt(at);
-  const ms = clockNow().ms(S.t);
-  if (extent && ms < extent.start) return outOf('starts', extent.start);
+  const ms = msOf(S.t);
+  const start = first ?? extent?.start;
+  if (start !== undefined && ms < start) return outOf('starts', start);
   if (extent && ms > extent.end) return outOf('ends', extent.end);
   return lack && { icon: 'off', from: '', label: 'Forecast not loaded' };
 }
@@ -69,17 +72,12 @@ const WRONG_TIMES: Status = {
   from: '',
   label: 'Time zone not loaded. Times in the time zone of the device'
 };
-/** After the last hour with map data: the last day that has it at the open hour. Null before that. */
-function lastMapDay(at: LatLon): number | null {
-  const until = extentAt(at)?.mapUntil;
-  return until === undefined || clockNow().ms(S.t) <= until ? null : dayOf(clockNow().t(until) - hourOf(S.t));
+/** After the last map hour, name the final day that has data at the open hour. */
+function mapOver(until?: number): Status | null {
+  if (until === undefined || msOf(S.t) <= until) return null;
+  const last = dayText(dayOf(clockNow().t(until) - hourOf(S.t)));
+  return { icon: 'layers', from: `–${last}`, label: `No map after ${last}` };
 }
-/** It only says so: a tap that changed the day would take the pilot from the day that was asked for. */
-const mapOver = (day: number): Status => ({
-  icon: 'layers',
-  from: `–${dayText(day)}`,
-  label: `No map after ${dayText(day)}`
-});
 
 /** Honest XC status when the main forecast is fine: preparing, unavailable offline, failed, or coarse overview. */
 function xcStatus(): Status | null {
@@ -96,19 +94,6 @@ function xcStatus(): Status | null {
   return null;
 }
 
-/** What is wrong with the forecast of the place; null if nothing is. */
-function statusOf(at: LatLon | null, lack: Reading<never> | null, zone: Reading<never> | null): Status | null {
-  if (zone?.state === 'blank') return WRONG_TIMES;
-  const run = at && runAt(at, S.t);
-  /* the map can have a forecast that the place does not have */
-  if (!feed().online) return offline(run ?? (at && valueOf(feed().runs(at))?.[0]));
-  if (!at || !run) return at && noForecast(at, lack);
-  /* the server did not answer in time, although other requests get through */
-  if (run.isStored)
-    return { icon: 'nosignal', from: ageText(run), label: `Saved forecast from ${momentText(run.cycle)}` };
-  const lastDay = lastMapDay(at);
-  return (lastDay === null ? doubt(run, lack) : mapOver(lastDay)) ?? xcStatus();
-}
 interface Lost {
   readonly icon: IconName;
   readonly name: string;
@@ -133,7 +118,7 @@ interface ChipProps {
 function Chip({ of: { icon, from, label, act, action = 'Retry' }, lost }: ChipProps) {
   if (!label && !lost.length) return null;
   const names = lost.flatMap(({ name, hint }) => (hint ? [] : [name]));
-  const hints = lost.flatMap(({ hint }) => hint ?? []);
+  const hints = lost.map(item => item.hint);
   const isHint = !label && !names.length;
   const missing = names.length ? `Missing on the map: ${names.join(', ')}` : '';
   const wrong = [label, missing, ...hints].filter(Boolean).join('. ');
@@ -156,14 +141,28 @@ function Chip({ of: { icon, from, label, act, action = 'Retry' }, lost }: ChipPr
 const FINE: Status = { icon: 'off', from: '', label: '' };
 export function Signal() {
   const at = forecastPlace();
-  const lack = at && lackOf(weekOf(at));
+  const reading = at && weekOf(at);
   const { lack: zone } = clockNow();
   const waits = zone?.state === 'loading' || isScreenLoading();
-  const isMapOver = at !== null && lastMapDay(at) !== null;
+  const extent = at && extentAt(at);
+  const end = mapOver(extent?.mapUntil);
+  function statusOf(): Status | null {
+    if (zone?.state === 'blank') return WRONG_TIMES;
+    const week = reading && valueOf(reading);
+    const run = week?.run(fullHour(S.t));
+    /* the map can have a forecast that the place does not have */
+    if (!feed().online) return offline(run ?? (at && valueOf(feed().runs(at))?.[0]));
+    const lack = reading && lackOf(reading);
+    if (!run) return at && noForecast(extent, lack, lack ? undefined : week?.start);
+    /* the server did not answer in time, although other requests get through */
+    if (run.isStored)
+      return { icon: 'nosignal', from: ageText(run), label: `Saved forecast from ${momentText(run.cycle)}` };
+    return end ?? doubt(run, lack) ?? xcStatus();
+  }
   return (
     <>
       {waits && <Loading label="Loading the forecast" />}
-      <Chip of={statusOf(at, lack, zone ?? null) ?? FINE} lost={lostOverlays(isMapOver)} />
+      <Chip of={statusOf() ?? FINE} lost={lostOverlays(!!end)} />
     </>
   );
 }

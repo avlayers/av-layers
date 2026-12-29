@@ -48,6 +48,8 @@ export const daysOf = ({ cycle, end }: Pick<Run, 'cycle' | 'end'>): number =>
 export const DAYS = 7;
 /** The forecast of a place. All times in the feed are epoch ms. */
 export interface Week {
+  /** First forecast hour among the runs chosen for this place, when known. */
+  readonly start?: number;
   /** The air at a moment: null if no run has it, undefined while it is loading. */
   at(ms: number): Hour | null | undefined;
   /** The run of a moment: the finest one that has it. */
