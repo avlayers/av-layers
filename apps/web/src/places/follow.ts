@@ -4,9 +4,9 @@ import { formatGlidePolar } from '@av/versions';
 import { missedMoment, missedText, showMoment } from '../core/clock.ts';
 import type { Linked } from '../core/link/index.ts';
 import { openPage, openPane } from '../core/navigation.ts';
-import { clearSchedule, isSameLine, keepRoute, keptRoute, openRoute } from '../core/routes.ts';
+import { isSameLine, keepRoute, keptRoute, openRoute, scheduled } from '../core/routes.ts';
 import { toast } from '../core/run.ts';
-import { assign, NEW_MAP, ownSpeed, S, type GlideSettings } from '../core/state.ts';
+import { assign, NEW_MAP, NO_SCHEDULE, ownSpeed, S, type GlideSettings } from '../core/state.ts';
 import { PLACE_SCALE, requestPlace } from './open.ts';
 
 function followMap({ camera, theme, model, layer, xc, height, above, map }: Linked): void {
@@ -34,23 +34,20 @@ function followRoute({ points, ...linked }: NonNullable<Linked['route']>): void 
   const { points: before } = S.route;
   if (before.length > 1 && !isSameLine(before, points) && !keptRoute(before)) keepRoute(before, REPLACED);
   const own = ownSpeed(S);
-  const { overGround } = linked;
+  const { overGround, schedule } = linked;
   const speed = linked.speed ?? own.speed;
-  const isOwn = overGround === own.overGround && isNear(speed, own.speed) && !linked.schedule;
-  S.route = { ...S.route, points, overGround, speed, own: isOwn ? null : own };
-  clearSchedule(S.route);
-  if (linked.schedule) {
-    const { model, cycle, buildId, legSpeeds, launchDwellS, startMs, polar } = linked.schedule;
-    assign(S.route, {
-      speed: linked.schedule.speed,
-      overGround: true,
-      legSpeeds,
-      launchDwellS,
-      scheduledStartMs: startMs,
-      scheduledRun: { model, cycle, buildId },
-      scheduledPolar: polar
-    });
-  }
+  const isOwn = overGround === own.overGround && isNear(speed, own.speed) && !schedule;
+  S.route = {
+    ...S.route,
+    points,
+    controlled: linked.controlled,
+    includeControlled: undefined,
+    overGround: !!schedule || overGround,
+    speed: schedule?.speed ?? speed,
+    own: isOwn ? null : own,
+    ...NO_SCHEDULE,
+    ...(schedule && scheduled(schedule, schedule.polar, schedule.startMs, schedule.legSpeeds, schedule.launchDwellS))
+  };
   openRoute();
 }
 function centreOn({ lat, lon }: LatLon): void {

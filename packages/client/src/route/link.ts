@@ -69,6 +69,7 @@ export function routeParams(params: URLSearchParams) {
   return {
     /** The route planner's encoded turnpoints (`@av/client/route/model`), validated when the planner decodes it. */
     route,
+    ...(route && params.get('routeControlled') === '1' ? { routeControlled: true } : {}),
     routeAt: route && departure && Number.isFinite(Date.parse(departure)) ? new Date(departure).toISOString() : null,
     routeSpeed: route ? routeSpeed : null,
     routeSpeedMode: route && routeSpeed !== null ? routeModeParam as SpeedMode : null,
@@ -86,12 +87,14 @@ export function appendRouteParams(params: URLSearchParams, state: {
   routeLegSpeeds?: readonly number[] | null;
   routeLaunchDwellS?: number | null;
   routeFit?: boolean;
+  routeControlled?: boolean;
 }) {
   const set = (k: string, v: string | number | false | null | undefined) => {
     if (v !== false && v != null && v !== '') params.set(k, String(v));
   };
   if (state.route) {
     set('routeAt', state.routeAt);
+    set('routeControlled', state.routeControlled && '1');
     if (state.routeSpeed != null) {
       set('routeSpeed', state.routeSpeed);
       if (state.routeSpeedMode === 'ground') {

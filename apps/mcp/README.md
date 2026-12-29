@@ -36,7 +36,7 @@ and the [site catalogue](src/site-catalogue.ts) use the app's [`@av/client`](../
 | `area` | Storm bolts, rain and convergence lines. Request `parts: ["lift"]` for hourly compass sectors of median thermal velocity in daylight |
 | `column` | The sounding at a place and hour, or through a day |
 | `reach` | XC map by hour or civil day. With an open departure and pilot pace, one line along the map bearing or downwind |
-| `suggest` | Ranked tasks from the optimizer on a solar day, including ground schedule, score and departure |
+| `suggest` | Ranked tasks from the optimizer on a solar day, including ground schedule, score and departure. Explicit `include_controlled` marks every proposal and linked task with `check_clearance` |
 | `route` | A linked task or ordered points at a given pace. Add legs, deadline, fixed hour, Wave, horizontal crossings or a confirmed pickup |
 
 For `reach` by date, `map` covers the civil day. `map.linked_map` gives the

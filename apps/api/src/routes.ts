@@ -3,7 +3,7 @@ import { catalogSchema, clientLatestSchema, healthSchema, frameProvenanceSchema,
   profileResponseSchema, provenanceSchema, sampleResponseV5Schema } from '@av/contracts';
 import { transectResponseSchema } from '@av/contracts/transect';
 import { XC_POLARS } from '@av/contracts/xc-file';
-import { routeEstimateResponseSchema, XC_QUERY_MODES } from '@av/contracts/xc-route';
+import { controlledAirspaceSchema, routeEstimateResponseSchema, XC_QUERY_MODES } from '@av/contracts/xc-route';
 import { frameLayoutSchema, windFrameSchema } from '@av/contracts/wind-data';
 import { windSeriesLayoutSchema } from '@av/contracts/wind-series';
 
@@ -81,7 +81,7 @@ export const ROUTES = {
   routeEstimate: route('Sample', `${runRoot}/route-estimate`, run,
     z.object({
       lat: shortQuery, lon: shortQuery, time: z.optional(textQuery),
-      mode: z.optional(z.enum(XC_QUERY_MODES)),
+      mode: z.optional(z.enum(XC_QUERY_MODES)), controlled: controlledAirspaceSchema,
       polar: z.optional(z.enum(XC_POLARS)),
       speed: z.optional(shortQuery), name: z.optional(textQuery), ground: z.optional(shortQuery)
     }),

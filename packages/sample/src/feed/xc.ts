@@ -163,7 +163,7 @@ function buildSampleField(
   };
 }
 
-interface EstimateQuery {
+interface EstimateQuery extends Pick<XcEstimate, 'controlled'> {
   readonly origin: Standing;
   readonly polar: XcPolar;
   readonly ms: number;
@@ -171,7 +171,7 @@ interface EstimateQuery {
 }
 
 function buildSampleEstimate(from: Weather, run: Run, outside: Outside, query: EstimateQuery): XcEstimate {
-  const { origin, polar, ms, startMode } = query;
+  const { origin, polar, ms, startMode, controlled } = query;
   const t = outside.clock.t(ms);
   const slot = slotOf(t);
   const day = dayOf(slot);
@@ -179,6 +179,7 @@ function buildSampleEstimate(from: Weather, run: Run, outside: Outside, query: E
   const [lx, ly] = local(at);
   const base = {
     from: run,
+    controlled,
     polar,
     trimSpeedMps: POLAR_TRIM[polar],
     localSolarDate: outside.clock.date(day)
@@ -245,7 +246,8 @@ export function createSampleXc(outside: Outside, runs: Runs, maps: Maps) {
     ms: number,
     polar: XcPolar,
     choice: Choice,
-    startMode: XcWindow = 'hour'
+    startMode: XcWindow = 'hour',
+    controlled?: XcEstimate['controlled']
   ): Reading<XcEstimate> {
     const shut = outside.shut(origin);
     if (shut) return shut;
@@ -256,6 +258,7 @@ export function createSampleXc(outside: Outside, runs: Runs, maps: Maps) {
       return ready({
         from: runs.on(day, choice) ?? runs.all()[0]!,
         polar,
+        controlled,
         trimSpeedMps: POLAR_TRIM[polar],
         localSolarDate: outside.clock.date(day),
         recommendedMode: null,
@@ -268,11 +271,12 @@ export function createSampleXc(outside: Outside, runs: Runs, maps: Maps) {
       origin.lon.toFixed(4),
       startMode === 'day' ? `d${day}` : slot,
       polar,
+      controlled,
       choiceKey(choice)
     ].join('|');
     return mapReading(maps.over(startMode === 'day' ? day * 24 + 12 : t, choice), from =>
       estimates.of(key, () =>
-        buildSampleEstimate(from, runs.on(day, choice)!, outside, { origin, polar, ms, startMode })
+        buildSampleEstimate(from, runs.on(day, choice)!, outside, { origin, polar, ms, startMode, controlled })
       )
     );
   }

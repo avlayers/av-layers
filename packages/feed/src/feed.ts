@@ -146,6 +146,7 @@ export interface XcTask {
 }
 export type XcUnflyable = 'hazard' | 'unavailable' | 'no-lift' | 'outside-domain' | 'no-daylight';
 export interface XcEstimate extends FromRun {
+  readonly controlled?: 'include' | undefined;
   readonly polar: XcPolar;
   readonly trimSpeedMps: number;
   readonly localSolarDate: string;
@@ -276,7 +277,14 @@ export interface Feed {
   /** Precomputed 4-polar XC reach over a view, in m (with optional hazard/bearing/peak metadata). */
   xc(options: XcOptions, ms: number, view: Box, choice: Choice): Reading<Field>;
   /** Suggested XC tasks (`fai`, `flat`, `oar`, `open`) from `origin` starting at or after `ms` (or across its solar day when `startMode` is `'day'`). */
-  xcRoutes(origin: Standing, ms: number, polar: XcPolar, choice: Choice, startMode?: XcWindow): Reading<XcEstimate>;
+  xcRoutes(
+    origin: Standing,
+    ms: number,
+    polar: XcPolar,
+    choice: Choice,
+    startMode?: XcWindow,
+    controlled?: XcEstimate['controlled']
+  ): Reading<XcEstimate>;
   /** The same. For places farther apart than the cells of the model it can be the mean of some cells. */
   wind(height: WindHeight, ms: number, view: Box, choice: Choice, step: number): Reading<WindField>;
   winds(ms: number, view: Box, choice: Choice): Reading<AreaWind>;

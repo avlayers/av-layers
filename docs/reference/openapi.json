@@ -1700,6 +1700,10 @@
             "minLength": 1,
             "type": "string"
           },
+          "controlled": {
+            "const": "include",
+            "type": "string"
+          },
           "localSolarDate": {
             "maxLength": 128,
             "minLength": 1,
@@ -4477,6 +4481,15 @@
                 "oar",
                 "open"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "controlled",
+            "required": false,
+            "schema": {
+              "const": "include",
               "type": "string"
             }
           },

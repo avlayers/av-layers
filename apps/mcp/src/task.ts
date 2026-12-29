@@ -8,7 +8,7 @@ import { readAirspace, readWave } from './overlays.ts';
 import { iso, mapLink, plan } from './plan.ts';
 import { readRoute } from './route.ts';
 import { AskError, instant, today, type Options, type Place } from './runs.ts';
-import { driverLink, geometry, taskInput, taskLink, type Task } from './task-link.ts';
+import { clearanceWarning, driverLink, geometry, taskInput, taskLink, type Task } from './task-link.ts';
 import type { LaunchClient } from './upstream.ts';
 
 /** Snapshot wind and the rain and gust interval containing arrival. */
@@ -52,8 +52,9 @@ async function pickupAt(api: LaunchClient, build: PinnedBuild, destination: Plac
 export async function task(api: LaunchClient, args: Task, options: Options & { airspaceTag?: string }) {
   const input = taskInput(args, options.appOrigin);
   const { points, speed_kmh, speed_basis, legSpeeds, dwellS, units } = input;
+  const warning = input.routeControlled ? clearanceWarning : {};
   const selected = await plan(api, points[0]!, input, options);
-  if (selected.failure) return { ...selected.failure, not_assessed: ['route'] };
+  if (selected.failure) return { ...selected.failure, ...warning, not_assessed: ['route'] };
   const { build, ms, head, frame, timeZone } = selected;
   const { schedule } = input;
   if (schedule && (schedule.model !== build.manifest.model || schedule.buildId !== build.manifest.buildId || schedule.cycle !== Date.parse(build.manifest.cycle))) {
@@ -64,14 +65,14 @@ export async function task(api: LaunchClient, args: Task, options: Options & { a
   const route = await readRoute(api, build, { points, startMs: ms, speedKmh: speed_kmh ?? DEFAULT_SPEED_KMH,
     speedBasis: speed_basis, legSpeedsKmh: legSpeeds, dwellS, detail: args.detail, fixed: args.fixed_hour, landByMs }, options);
   const last = route.turnpoints.at(-1)!;
-  const app_url = taskLink(options, build, frame.validTime, points, args.fixed_hour ? { units } : input, ms, legSpeeds, dwellS, input.wing);
+  const app_url = taskLink(options, build, frame.validTime, points, args.fixed_hour ? { units, routeControlled: input.routeControlled } : input, ms, legSpeeds, dwellS, input.wing);
   const pickup = !args.pickup ? undefined : route.supported && last.eta_utc && last.valid_utc && Date.parse(last.eta_utc) >= options.now()
     ? { ...await pickupAt(api, build, last, last.eta_utc, last.valid_utc, options), ...driverLink(app_url, build) } : { available: false, reason: 'arrival_unconfirmed' };
   const wave = args.wave ? await readWave(api, build, points, frame.id, options) : undefined;
   const airspace = args.airspace ? await readAirspace(points, options, options.airspaceTag
     ? api.airspaceSource(options.appOrigin + '/airspace/' + options.airspaceTag) : undefined) : undefined;
   return {
-    ...head, kind: 'route', ...route, pickup, wave, airspace,
+    ...head, kind: 'route', ...route, ...warning, pickup, wave, airspace,
     ...airspace?.available ? { not_assessed: route.not_assessed.filter(v => v !== 'airspace').concat(airspace.not_assessed) } : {},
     ...!args.fixed_hour ? { speed_kmh, speed_basis, leg_speeds_kmh: legSpeeds, launch_dwell_s: dwellS,
       schedule_source: legSpeeds || dwellS ? 'link' : undefined } : {},

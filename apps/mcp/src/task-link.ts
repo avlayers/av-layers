@@ -32,14 +32,16 @@ export function geometry(points: readonly Turnpoint[]) {
     closing_gap_m: Math.round(score.closingGapM), multiplier: score.multiplier, points: Math.round(score.points * 100) / 100 };
 }
 
+export const clearanceWarning = { controlled_airspace: 'check_clearance' } as const;
+
 export function taskLink(options: Options, build: PinnedBuild, valid: string, points: readonly Turnpoint[],
-  args: Selection & Pace, startMs: number, legSpeeds?: readonly number[], dwellS?: number, wing?: XcPolarId | null) {
+  args: Selection & Pace & { routeControlled?: boolean }, startMs: number, legSpeeds?: readonly number[], dwellS?: number, wing?: XcPolarId | null) {
   const url = mapLink(options, build, points[0]!, valid, args.units), params = url.searchParams;
   params.delete('site');
   if (wing) params.set('xcWing', wing);
   const route = encodeRoute(points);
   params.set('route', route);
-  appendRouteParams(params, { route, routeAt: iso(startMs), routeSpeed: args.speed_kmh,
+  appendRouteParams(params, { route, routeControlled: args.routeControlled, routeAt: iso(startMs), routeSpeed: args.speed_kmh,
     routeSpeedMode: args.speed_basis === 'ground' ? 'ground' : 'air', routeLegSpeeds: legSpeeds, routeLaunchDwellS: dwellS, routeFit: true });
   const written = routeParams(params);
   if (!written.route || !decodeRoute(written.route) || (legSpeeds && !written.routeLegSpeeds)
@@ -81,6 +83,7 @@ function readLink(url: string, origin: string) {
     || (model !== undefined && model !== 'auto' && !MODEL_IDS.some(id => id === model))
     || (run !== undefined && (!/^[\w-]{1,128}$/.test(run) || !model || model === 'auto'))
     || (params.has('units') && !units?.system) || (params.has('climb') && !units?.climb) || (params.has('wunit') && !units?.wind)
+    || (params.has('routeControlled') && !state.routeControlled)
     || (params.has('routeAt') && (!state.routeAt || !TIMESTAMP.safeParse(params.get('routeAt')).success || !/(Z|[+-]\d\d:\d\d)$/.test(params.get('routeAt')!)))
     || (params.has('routeSpeed') && !state.routeSpeed)
     || (params.has('routeMode') && (!state.routeSpeed || !['air','ground'].includes(params.get('routeMode')!)))
@@ -117,7 +120,7 @@ export function taskInput(args: Task, origin: string) {
   const speed_basis = args.speed_basis ?? (schedule || link?.routeSpeedMode === 'ground' ? 'ground' : 'still_air');
   if (!speed_kmh && !args.fixed_hour) throw new AskError('Give speed_kmh and speed_basis');
   return { start, points, speed_kmh, speed_basis, model, run, units: args.units ? { ...link?.units, ...args.units } : link?.units,
-    schedule, wing: changed ? undefined : link?.wing,
+    schedule, routeControlled: link?.routeControlled, wing: changed ? undefined : link?.wing,
     legSpeeds: changed ? undefined : schedule?.legSpeeds.map(kmh) ?? link?.routeLegSpeeds ?? undefined,
     dwellS: changed ? undefined : schedule?.launchDwellS || link?.routeLaunchDwellS || undefined };
 }

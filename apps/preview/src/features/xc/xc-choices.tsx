@@ -28,3 +28,24 @@ export function xcTaskCue(found: SuggestedXcRoute): readonly ['grid-edge' | 'war
 }
 
 export const dispDist = (km: number, imp: boolean) => Math.round(imp ? (km * 1000) / METRES_PER_MILE : km);
+
+export function xcChoiceRow<T extends string>(
+  label: string,
+  cur: T,
+  items: readonly (readonly [id: T, text: string, tip?: string, sym?: string])[],
+  pick: (v: T) => void,
+  route = false
+) {
+  return (
+    <div class={route ? 'route-speed-head' : 'more-row'} role="group" aria-label={label}>
+      <span class={route ? 'route-pop-label' : 'more-row-label'}>{label}</span>
+      <span class={route ? 'route-wing-choices route-speed-mode' : 'more-choices'}>
+        {items.map(([id, text, tip, sym]) => (
+          <button key={id} id={route ? undefined : `xc-${id}`} type="button" aria-pressed={cur === id} aria-label={text === 'HG' && tip ? `HG: ${tip}` : tip ?? text} title={tip} onClick={() => pick(id)}>
+            {sym ? <><span aria-hidden="true">{`${sym} `}</span>{text}</> : text}
+          </button>
+        ))}
+      </span>
+    </div>
+  );
+}

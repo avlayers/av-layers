@@ -99,7 +99,7 @@ export default defineConfig(({ command, mode }) => ({
     terserOptions: { ecma: 2020, safari10: false, compress: { passes: 3, inline: 1 } },
     target: BROWSER_FLOOR,
     cssTarget: BROWSER_FLOOR,
-    sourcemap: true,
+    sourcemap: 'hidden',
     rollupOptions: {
       output: {
         chunkFileNames: 'assets/w-[hash].js',

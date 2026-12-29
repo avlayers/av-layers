@@ -59,25 +59,33 @@ export function unscheduledSpeed(route: ScheduledRoute): Pick<RouteState, 'speed
   if (!route.legSpeeds) return route;
   return route.own ?? { speed: route.speed, overGround: false };
 }
-export const clearSchedule = (route: RouteState = S.route): void =>
-  assign(route, {
-    legSpeeds: null,
-    launchDwellS: 0,
-    scheduledStartMs: null,
-    scheduledRun: null,
-    scheduledPolar: null,
-    suggestedMode: null
-  });
+/** Timing from an XC task or its link. */
+export function scheduled(
+  { model, cycle, buildId }: Pick<Run, 'model' | 'cycle' | 'buildId'>,
+  scheduledPolar: ActiveSchedule['polar'],
+  startMs: number,
+  legSpeeds: readonly number[],
+  launchDwellS = 0
+) {
+  return {
+    legSpeeds,
+    launchDwellS,
+    scheduledStartMs: startMs,
+    scheduledRun: { model, cycle, buildId },
+    scheduledPolar
+  };
+}
 
 /** A line as part of a cache key, rounded to 0.1 units (7 m). */
 export const lineKey = (points: readonly Pos[]): string => points.map(at => at.map(v => v.toFixed(1)).join()).join(';');
 export const isSameLine = (a: readonly Pos[], b: readonly Pos[]): boolean => lineKey(a) === lineKey(b);
-/** The saved route with this line. */
+export const CLEARANCE = 'Check clearance';
+/** The saved route with this line and warning. */
 export const keptRoute = (line: readonly Pos[]): SavedRoute | undefined =>
-  S.routes.find(({ points }) => isSameLine(points, line));
+  S.routes.find(({ points, controlled }) => controlled === S.route.controlled && isSameLine(points, line));
 /** Adds a line to the saved routes. */
 export function keepRoute(points: readonly Pos[], name: string): void {
-  S.routes = [{ id: `r${Date.now().toString(36)}`, name, points }, ...S.routes];
+  S.routes = [{ id: `r${Date.now().toString(36)}`, name, points, controlled: S.route.controlled }, ...S.routes];
 }
 
 /** The map shows the whole line. */

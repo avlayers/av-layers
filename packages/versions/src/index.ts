@@ -14,6 +14,8 @@ export const FIX_KEY = 'av.fix.v1';
 export const SAVED_PLACES_KEY = 'av.places.v1';
 export const LEGACY_PLACES_KEY = 'preview-favorite-sites';
 export const ROUTE_KEY = 'av.route.v1';
+/** Encoded open route chosen with controlled airspace included. */
+export const ROUTE_CONTROLLED_KEY = 'av.route.controlled';
 export const ROUTE_SPEED_KEY = 'av.route.speed';
 export const ROUTE_MODE_KEY = 'av.route.speedMode';
 export const PACKS_KEY = 'av.packs';

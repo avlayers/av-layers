@@ -132,7 +132,7 @@ export function createSampleFeed({ assets, now = SAMPLE_NOW, ...conditions }: Sa
     relief: () => ready(relief),
     field: (id, ms, _view, choice) => maps.field(id, clock.t(ms), choice),
     xc: (options, ms, _view, choice) => xc.xc(options, ms, choice),
-    xcRoutes: (origin, ms, polar, choice, startMode) => xc.xcRoutes(origin, ms, polar, choice, startMode),
+    xcRoutes: xc.xcRoutes,
     wind: (height, ms, _view, choice) => maps.wind(height, clock.t(ms), choice),
     winds: (ms, _view, choice) => maps.winds(clock.t(ms), choice),
     lines: (id, ms, _view, choice) => maps.lines(id, clock.t(ms), choice),

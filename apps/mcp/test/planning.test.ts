@@ -50,10 +50,10 @@ function clearLine() {
 }
 afterEach(() => { vi.restoreAllMocks(); });
 
-it('keeps each optimizer warning with its proposal in the tool text and structured result', async () => {
+it.each([false, true])('keeps optimizer warnings with each proposal in tool text and structured results (include controlled %s)', async include_controlled => {
   const open = estimate.routes[0]!, triangle = [...points, { lat: 46.5, lon: 8.3 }, origin];
   const circuit = { ...open, closed: true, legShares: [0.34, 0.33, 0.33], legSpeedsKmh: [25, 26, 27], turnpoints: triangle };
-  const api = client(() => Response.json({ ...estimate, routes: [
+  const api = client(() => Response.json({ ...estimate, controlled: include_controlled ? 'include' : undefined, routes: [
     { ...open, windAdvisory: true, dangerAirspace: false },
     { ...circuit, mode: 'fai', dangerAirspace: true },
     { ...circuit, mode: 'flat', windAdvisory: true, dangerAirspace: true },
@@ -62,7 +62,7 @@ it('keeps each optimizer warning with its proposal in the tool text and structur
   const handler = createMcpHandler(() => createServer({ ...options, gate: async work => ({ value: await work(api) }) }));
   const response = await handler.fetch(new Request('https://mcp.test/mcp', { method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'suggest', arguments: { ...origin, model, start } } }) }));
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'suggest', arguments: { ...origin, model, start, include_controlled } } }) }));
   const body = await response.text(), { result } = JSON.parse(/^data: (.*)$/m.exec(body)?.[1] ?? body);
   expect(result.structuredContent).toEqual(JSON.parse(result.content[0].text));
   const tasks = result.structuredContent.tasks;
@@ -72,11 +72,33 @@ it('keeps each optimizer warning with its proposal in the tool text and structur
     { rank: 3, mode: 'flat', wind_advisory: true, danger_airspace: true },
     { rank: 4, mode: 'oar' }
   ]);
+  for (const proposal of tasks) {
+    expect(proposal.controlled_airspace).toBe(include_controlled ? 'check_clearance' : undefined);
+    expect(new URL(proposal.app_url).searchParams.get('routeControlled')).toBe(include_controlled ? '1' : null);
+  }
   expect(tasks[0]).not.toHaveProperty('danger_airspace');
   expect(tasks[1]).not.toHaveProperty('wind_advisory');
   expect(tasks[3]).not.toHaveProperty('danger_airspace');
   expect(tasks[3]).not.toHaveProperty('wind_advisory');
   expect(result.structuredContent.not_assessed).toContain('airspace');
+});
+
+it('carries the clearance check through a pickup link, fresh pace and fixed-hour briefing', async () => {
+  const calls: URL[] = [], api = client(() => Response.json({ ...estimate, controlled: 'include' }), calls);
+  const answer = await suggest(api, { ...origin, start, model, include_controlled: true }, options);
+  expect(calls.find(u => u.pathname.endsWith('/route-estimate'))?.searchParams.get('controlled')).toBe('include');
+  if (!('tasks' in answer)) throw new Error('missing tasks');
+  const url = answer.tasks[0]!.app_url;
+  clearLine();
+  const picked = await task(api, { url, pickup: true }, options);
+  if (!('pickup' in picked) || !picked.pickup || !('driver_url' in picked.pickup)) throw new Error('missing driver link');
+  const driver = picked.pickup.driver_url!;
+  expect(taskInput({ url: driver }, options.appOrigin)).toMatchObject({ routeControlled: true });
+  for (const result of [picked, await task(api, { url, speed_kmh: 31, speed_basis: 'ground' }, options),
+    await task(api, { url, fixed_hour: true }, options)]) {
+    expect(result).toMatchObject({ controlled_airspace: 'check_clearance', app_url: expect.stringContaining('routeControlled=1') });
+  }
+  expect(() => taskInput({ url: url.replace('routeControlled=1', 'routeControlled=0') }, options.appOrigin)).toThrow('complete');
 });
 
 it('hands an actual optimizer departure and scheduled ground speeds to the planner, retaining mixed units', async () => {
@@ -86,6 +108,8 @@ it('hands an actual optimizer departure and scheduled ground speeds to the plann
   expect(calls.filter(u => u.pathname.endsWith('/route-estimate')).map(u => u.searchParams.get('time'))).toEqual(['2026-10-30T11:30:00.000Z']);
   if (!('tasks' in answer)) throw new Error('missing tasks');
   const url = answer.tasks[0]!.app_url, params = new URL(url).searchParams;
+  expect(calls.find(u => u.pathname.endsWith('/route-estimate'))?.searchParams.has('controlled')).toBe(false);
+  expect(params.has('routeControlled')).toBe(false);
   expect(routeParams(params)).toMatchObject({ routeLegSpeeds: [25.25], routeAt: start, routeLaunchDwellS: 300 });
   expect(parseLinkedUnits(params)).toEqual({ system: 'imperial', wind: 'km/h' });
   expect(taskInput({ url }, options.appOrigin)).toMatchObject({ model, run: buildId, points, speed_basis: 'ground' });

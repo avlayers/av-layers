@@ -64,7 +64,7 @@ async function airspaceRepresentation(url?: string): Promise<string> {
   return h;
 }
 
-async function loadWindowAirspace(base: string, tilesInWindow: ReturnType<typeof airspaceTilesAround>, signal: AbortSignal, limitIO: NonNullable<WaitContext['limitIO']>): Promise<AirspaceLoadResult> {
+async function loadWindowAirspace(base: string, tilesInWindow: ReturnType<typeof airspaceTilesAround>, signal: AbortSignal, limitIO: NonNullable<WaitContext['limitIO']>, controlled?: RouteEstimateResponse['controlled']): Promise<AirspaceLoadResult> {
   const read = (path: string, limit: number, sig: AbortSignal) => limitIO(async () => {
     sig.throwIfAborted();
     const res = await fetch(`${base}/${path}`, { signal: sig });
@@ -96,7 +96,7 @@ async function loadWindowAirspace(base: string, tilesInWindow: ReturnType<typeof
       }
       tiles.set(t.key, tile);
     });
-    return { status: 'complete', index: tiles.size ? createXcAirspaceIndex(tiles) : undefined };
+    return { status: 'complete', index: tiles.size ? createXcAirspaceIndex(tiles, controlled) : undefined };
   } catch {
     signal.throwIfAborted();
     return { status: 'unavailable' };
@@ -190,6 +190,7 @@ export async function serveRouteEstimate(
 
   const mode = (url.searchParams.get('mode') ?? 'auto') as XcQueryMode;
   if (!(XC_QUERY_MODES as readonly string[]).includes(mode)) fail(400, 'invalid-parameter', 'Invalid mode');
+  const controlled = url.searchParams.get('controlled') === 'include' ? 'include' : undefined;
   const name = cleanOriginName(url.searchParams.get('name'));
   const ground = url.searchParams.has('ground') ? Math.round(numParam(url, 'ground', -500, 9000)) : undefined;
 
@@ -250,6 +251,7 @@ export async function serveRouteEstimate(
     lon: lon.toFixed(4),
     date,
     mode,
+    ...(controlled ? { controlled } : {}),
     ...(resolvedPolar.id !== 'custom' ? { polar: resolvedPolar.id } : { speed: String(speed) }),
     ...(preferredStartMs !== null ? { startMin: String(Math.ceil(preferredStartMs / 60_000)) } : {}),
     ...(ground !== undefined ? { ground: String(ground) } : {})
@@ -259,6 +261,7 @@ export async function serveRouteEstimate(
   const baseCacheReq = name ? new Request(canon.url, { signal: req.signal }) : canon;
 
   const normalizedAirspaceUrl = normalizeAirspaceUrl(airspaceUrl);
+  if (controlled && !normalizedAirspaceUrl) fail(503, 'airspace-unavailable', 'Airspace unavailable');
   const airspaceRep = await airspaceRepresentation(normalizedAirspaceUrl);
   const started = performance.now(), metrics = ctx.metrics;
   const baseRes = await cached(baseCacheReq, m.expiresAt, ctx, async () => {
@@ -326,7 +329,7 @@ export async function serveRouteEstimate(
         onWindow(grid) {
           if (!normalizedAirspaceUrl || coverage) return;
           const tiles = airspaceTilesAround(lat, lon, WINDOW_RADIUS_M, grid);
-          coverage = loadWindowAirspace(normalizedAirspaceUrl, tiles, execSignal, limitIO).then(result => {
+          coverage = loadWindowAirspace(normalizedAirspaceUrl, tiles, execSignal, limitIO, controlled).then(result => {
             if (result.status !== 'complete') fail(503, 'airspace-unavailable', 'Airspace unavailable');
             return result;
           }).finally(() => { if (metrics) metrics.airspaceMs = performance.now() - miss; });
@@ -368,7 +371,7 @@ export async function serveRouteEstimate(
       });
       execSignal.throwIfAborted();
       if (metrics) metrics.solveMs = performance.now() - solve;
-      return await taggedJson(est, m.expiresAt, MAX_XC_RESPONSE_BYTES);
+      return await taggedJson(controlled ? { ...est, controlled } : est, m.expiresAt, MAX_XC_RESPONSE_BYTES);
     } finally {
       clearTimeout(deadlineTimer);
       reqScope.abort();

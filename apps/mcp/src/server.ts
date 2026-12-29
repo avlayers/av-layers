@@ -303,9 +303,10 @@ export function createServer(deps: ToolDeps): McpServer {
 
   server.registerTool('suggest', {
     title: 'Find XC tasks from a launch',
-    description: 'Rank task proposals on a solar date or from the earliest start. Actual departures can be later. Check launch with point and the selected app_url with route before briefing. Report wind_advisory and danger_airspace for each proposal before selection.',
+    description: 'Rank task proposals on a solar date or from the earliest start. Actual departures can be later. Check launch with point and the selected app_url with route before briefing. Report controlled_airspace, wind_advisory and danger_airspace before selection.',
     inputSchema: strictArgs({ ...launch, mode: z.enum(XC_QUERY_MODES).optional().describe('auto ranks available shapes. oar means out and return'),
       date: DATE.optional().describe('Solar day at launch, beginning at 03:00 solar time'),
+      include_controlled: z.boolean().optional().describe('Only on explicit pilot request. Allow controlled airspace and flag every proposal to check clearance.'),
       launch_altitude_msl_m: ALTITUDE.optional(), solver_speed_kmh: z.number().int().min(5).max(85).optional().describe('Solver input instead of a preset. Speeds below 36 map to a wing trim near 35 km/h. Use route for exact pace')
     }).refine(pinned, PINNED).refine(a => !(a.start && a.date), 'Give start or date')
       .refine(a => !(a.solver_speed_kmh && a.wing), 'Choose one wing or custom speed'),

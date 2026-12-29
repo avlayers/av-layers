@@ -31,12 +31,13 @@ function toEstimate(res: RouteEstimateResponse, run: LiveRun, origin: Standing, 
   const originPlace: LatLon = { lat: origin.lat, lon: lonNear(origin.lon, 0) };
   return {
     from: run,
+    controlled: res.controlled,
     polar: res.polar ?? polar,
     trimSpeedMps: res.trimSpeedKmh * KMH_TO_MPS,
     localSolarDate: res.localSolarDate,
     recommendedMode: res.summary.recommendedMode,
     unflyableReason: res.summary.unflyableReason,
-    routes: res.routes.map(({ windAdvisory, dangerAirspace, ...r }) => {
+    routes: res.routes.map(r => {
       const last = r.turnpoints.length - 1;
       const pts = routeLine(r.turnpoints.map((tp, i) => (i === 0 || (r.closed && i === last) ? originPlace : tp)));
       const turnpoints = r.turnpoints.map((tp, i) => ({
@@ -55,8 +56,6 @@ function toEstimate(res: RouteEstimateResponse, run: LiveRun, origin: Standing, 
         startMs: Date.parse(r.startTime),
         arrivalMs: Date.parse(r.arrivalTime),
         averageSpeedMps: r.averageSpeedKmh * KMH_TO_MPS,
-        ...(dangerAirspace && { dangerAirspace: true }),
-        ...(windAdvisory && { windAdvisory: true }),
         turnpoints
       };
     })
@@ -76,7 +75,8 @@ export function createXcRoutes({
     ms: number,
     polar: XcPolar,
     choice: Choice,
-    startMode: XcWindow = 'hour'
+    startMode: XcWindow = 'hour',
+    controlled?: XcEstimate['controlled']
   ): Reading<XcEstimate> => {
     const lon = lonNear(origin.lon, 0);
     const place = lon === origin.lon ? origin : { ...origin, lon };
@@ -91,7 +91,7 @@ export function createXcRoutes({
     const g = Math.round(place.alt ?? NaN);
     const ground = g >= -500 && g <= 9000 ? g : undefined;
     const time = resolveXcEstimateTime(ms, validFramesOf(run), place.lat, lon, startMode, server.now());
-    const key = `${run.build.manifest.buildId}|${place.lat.toFixed(4)}|${lon.toFixed(4)}|${ground ?? ''}|${startMode === 'day' ? time : Math.ceil(ms / 60_000)}|${polar}`;
+    const key = `${run.build.manifest.buildId}|${place.lat.toFixed(4)}|${lon.toFixed(4)}|${ground ?? ''}|${startMode === 'day' ? time : Math.ceil(ms / 60_000)}|${polar}|${controlled ?? ''}`;
 
     return requests.read<XcEstimate>(
       'xc-routes',
@@ -105,6 +105,7 @@ export function createXcRoutes({
               lon,
               time,
               polar,
+              ...(controlled && { controlled }),
               ...(ground !== undefined && { ground }),
               priority: 'foreground',
               signal
@@ -120,7 +121,7 @@ export function createXcRoutes({
           throw error;
         }
       },
-      { max: 12, wait: DELAY_MS, repeat: () => read(origin, ms, polar, choice, startMode) }
+      { max: 12, wait: DELAY_MS, repeat: () => read(origin, ms, polar, choice, startMode, controlled) }
     );
   };
   return read;
