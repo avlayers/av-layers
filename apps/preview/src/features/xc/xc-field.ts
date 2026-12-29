@@ -340,7 +340,7 @@ export function installXcField(options: XcFieldOptions): () => void {
       const kept = details.get(addr);
       if (kept) { details.delete(addr); details.set(addr, kept); continue; }
       if (inflight.has(addr) || failed.has(addr) || capped.has(addr)) continue;
-      if (details.size === 0 && capped.size > 0) break;
+      if (capped.size > 0) break;
       if (activeDetails >= MAX_CONCURRENT_DETAIL_FETCHES) break;
       inflight.add(addr);
       activeDetails++;

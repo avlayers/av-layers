@@ -225,6 +225,18 @@ function recordDetailCap(cappedBytes: Map<string, number>, buildId: string, byte
   if (prev === undefined || bytes < prev) cappedBytes.set(buildId, bytes);
 }
 
+function releaseCappedDetails(
+  { server, requests, cappedBytes }: Pick<TileLoader, 'server' | 'requests' | 'cappedBytes'>,
+  buildId: string
+): void {
+  const minBytes = cappedBytes.get(buildId);
+  if (minBytes === undefined || !server.budget.canReserve(minBytes, 'background')) return;
+  cappedBytes.delete(buildId);
+  for (const [key, tile] of requests.held<PreparedTile | null>('xc-detail')) {
+    if (tile === null && key.startsWith(`${buildId}|`)) requests.forget('xc-detail', key);
+  }
+}
+
 function xcLoadFailure(error: unknown, isStored: boolean): Blank | null {
   if (error instanceof ApiError && error.status === 404) {
     if (error.code === 'xc-not-ready') return preparing();
@@ -311,6 +323,7 @@ export function createXcTiles({ server, requests, runs, clockOf, isOnline, fetch
     if (!overview) return blank('failed');
 
     const { wanted, truncated } = visibleDetailAddrs(box, overview.detailSet);
+    releaseCappedDetails(loader, buildId);
     const details = new Map<number, PreparedTile>();
     const lacks: (Reading<never> | null)[] = [];
     for (const addr of wanted) {

@@ -319,7 +319,7 @@ describe('live XC tiles', () => {
     expect(fAfter).not.toBe(fBefore);
   });
 
-  it('stays cleanly on the coarse overview without a retry loop when a 20+ MiB detail tile cannot fit in a 64 MiB (2 GiB) budget', async () => {
+  it('stays cleanly on coarse overview without retrying on a 64 MiB (2 GiB) budget and recovers detail tiles once memory frees', async () => {
     const MIB = 1024 * 1024;
     const hours = firstHours(100);
     const build = buildOf({ model: 'icon-eu', id: 'eu-100', cycle: CYCLE, hours });
@@ -327,7 +327,7 @@ describe('live XC tiles', () => {
     // Simulate held map/wind memory (26 MiB) leaving 38 MiB free: fits 19.2 MiB overview, leaves ~18.8 MiB (< 20.3 MiB detail).
     const heldMap = h.budget.reserve('wind-cache', 26 * MIB, 'foreground')!;
     const activeFrames = Array.from({ length: 100 }, (_, i) => i);
-    const addrs = [(16 << 8) | 10, (16 << 8) | 11, (17 << 8) | 10, (17 << 8) | 11];
+    const addrs = [(16 << 8) | 11, (17 << 8) | 11];
     const ov = makeTile(build, {
       bounds: [-23.5, 29.5, 62.5, 70.5],
       columns: 180,
@@ -343,7 +343,8 @@ describe('live XC tiles', () => {
         bounds: xcTileBounds(XC_DETAIL_ZOOM, x, y),
         columns: 128,
         rows: 128,
-        activeFrames
+        activeFrames,
+        fill: ({ openCodes }) => openCodes[1]!.fill(encodeXcKm(140))
       });
     fetchXcTile.mockImplementation((_opts: unknown, _b: unknown, req: { z: number; x: number; y: number }) =>
       Promise.resolve(req.z === 0 ? ov : detailTile(req.x, req.y))
@@ -366,7 +367,14 @@ describe('live XC tiles', () => {
       expect(hasFailed(reading)).toBe(false);
     }
     expect(fetchXcTile.mock.calls.length).toBe(callsAfterSettle);
+
+    // Once held memory frees up (44.8 MiB free >= 2 × 20.3 MiB detail), cached nulls clear and detail tiles recover cleanly.
     heldMap.release();
+    const recovered = await h.settle(DEFAULT_OPTS, t0, zoomed);
+    expect(recovered.state).toBe('ready');
+    expect(hasFailed(recovered)).toBe(false);
+    expect(valueOf(recovered)!.approximate).toBe(false);
+    expect(valueOf(recovered)!.at(...xy(47, 10))).toBeCloseTo(140_000, -2);
   });
 });
 
