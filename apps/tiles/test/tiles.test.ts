@@ -186,9 +186,12 @@ describe('@av/tiles multi-source & seasonal router', () => {
       })
     );
 
-    // Warm hit + weak ETag 304 revalidation across second allowed origin.
+    // Warm hit + weak ETag 304 revalidation across second allowed origin using the worker's public representation validator.
+    const missEtag = miss.headers.get('etag');
+    expect(missEtag).toBeTruthy();
+    expect(missEtag).not.toBe('W/"tile-v1"');
     const hit304 = await worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/3/4/5', {
-      headers: { origin: 'https://windy-av-preview.pages.dev', 'cf-connecting-ip': '2001:db8:abcd:12::99', 'if-none-match': '"tile-v1"' }
+      headers: { origin: 'https://windy-av-preview.pages.dev', 'cf-connecting-ip': '2001:db8:abcd:12::99', 'if-none-match': `W/${missEtag}` }
     }), baseEnv, ctx);
     expect(hit304.status).toBe(304);
     expect(hit304.headers.get('x-av-tile-cache')).toBe('hit');
@@ -834,5 +837,479 @@ describe('@av/tiles multi-source & seasonal router', () => {
       '2001:0db8:abcd:0012::/64',
       '2001:0db8:abcd:0012::/64'
     ]);
+  });
+
+  it('keys tile cache by effective imagery sources across presets, extendPresets, explicit replacement, seasonal modes, trimmed env vars, and custom keyEnv bindings', async () => {
+    const bytesOf = (tag: number) => new Uint8Array([82, 73, 70, 70, tag, 0, 0, 0, 87, 69, 66, 80, tag]);
+    const BYTES_A = bytesOf(1);
+    const BYTES_B = bytesOf(2);
+    const BYTES_Q1_2026 = bytesOf(3);
+    const BYTES_Q2_2026 = bytesOf(4);
+    const BYTES_Q1_2027_A = bytesOf(5);
+    const BYTES_Q1_2027_B = bytesOf(6);
+    const BYTES_CDSE_A = bytesOf(7);
+    const BYTES_CDSE_B = bytesOf(8);
+    const BYTES_KEY_A = bytesOf(9);
+    const BYTES_KEY_B = bytesOf(10);
+
+    const calls = new Map<string, number>();
+    const bump = (key: string) => { calls.set(key, (calls.get(key) ?? 0) + 1); };
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.startsWith('https://a.example/')) { bump('a'); return new Response(BYTES_A, { status: 200, headers: { 'content-type': 'image/webp' } }); }
+      if (url.startsWith('https://b.example/')) { bump('b'); return new Response(BYTES_B, { status: 200, headers: { 'content-type': 'image/webp' } }); }
+      if (url.startsWith('https://seasonal-a.example/q1/2026/')) { bump('sa-q1-2026'); return new Response(BYTES_Q1_2026, { status: 200, headers: { 'content-type': 'image/webp' } }); }
+      if (url.startsWith('https://seasonal-a.example/q2/2026/')) { bump('sa-q2-2026'); return new Response(BYTES_Q2_2026, { status: 200, headers: { 'content-type': 'image/webp' } }); }
+      if (url.startsWith('https://seasonal-a.example/q1/2027/')) { bump('sa-q1-2027'); return new Response(BYTES_Q1_2027_A, { status: 200, headers: { 'content-type': 'image/webp' } }); }
+      if (url.startsWith('https://seasonal-b.example/q1/2027/')) { bump('sb-q1-2027'); return new Response(BYTES_Q1_2027_B, { status: 200, headers: { 'content-type': 'image/webp' } }); }
+      if (url.includes('11111111-1111-1111-1111-111111111111')) { bump('cdse-a'); return new Response(BYTES_CDSE_A, { status: 200, headers: { 'content-type': 'image/jpeg' } }); }
+      if (url.includes('22222222-2222-2222-2222-222222222222')) { bump('cdse-b'); return new Response(BYTES_CDSE_B, { status: 200, headers: { 'content-type': 'image/jpeg' } }); }
+      if (url.includes('k=dummy-key-a')) { bump('key-a'); return new Response(BYTES_KEY_A, { status: 200, headers: { 'content-type': 'image/webp' } }); }
+      if (url.includes('k=dummy-key-b')) { bump('key-b'); return new Response(BYTES_KEY_B, { status: 200, headers: { 'content-type': 'image/webp' } }); }
+      if (url.includes('api.maptiler.com') && url.includes('key=dummy-mt')) { bump('mt'); return new Response(BYTES_A, { status: 200, headers: { 'content-type': 'image/jpeg' } }); }
+      if (url.includes('api.mapbox.com') && url.includes('access_token=dummy-mb')) { bump('mb'); return new Response(BYTES_B, { status: 200, headers: { 'content-type': 'image/jpeg' } }); }
+      throw new Error(`Unexpected upstream URL: ${url}`);
+    });
+
+    const cache = memoryCache();
+    let nowMs = Date.parse('2026-10-15T12:00:00Z');
+    const worker = createTilesWorker({ fetchImpl, cache, now: () => nowMs });
+    const pending: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (p: Promise<unknown>) => { pending.push(p); } };
+    const fetchTile = async (path: string, env: TilesEnv) => {
+      const res = await worker.fetch(new Request(`https://tiles.windmark.app${path}`, {
+        headers: { origin: 'https://www.windmark.app' }
+      }), env, ctx);
+      await Promise.all(pending.splice(0));
+      return { res, bytes: new Uint8Array(await res.arrayBuffer()) };
+    };
+
+    const baseHeadersEnv: TilesEnv = { AV_ALLOWED_ORIGINS: 'https://www.windmark.app', AV_REGIONAL_ORTHO: 'off' };
+
+    // 1. Preset-only: A -> B misses, next B hits, rollback to A hits A.
+    const presetA: TilesEnv = { ...baseHeadersEnv, SATELLITE_TILE_URL: 'https://a.example/{z}/{x}/{y}.webp' };
+    const presetB: TilesEnv = { ...baseHeadersEnv, SATELLITE_TILE_URL: 'https://b.example/{z}/{x}/{y}.webp' };
+    const p1 = await fetchTile('/v1/satellite/base/4/2/3', presetA);
+    expect(p1.res.headers.get('x-av-tile-cache')).toBe('miss');
+    expect(p1.bytes).toEqual(BYTES_A);
+    expect(calls.get('a')).toBe(1);
+
+    const p2 = await fetchTile('/v1/satellite/base/4/2/3', presetB);
+    expect(p2.res.headers.get('x-av-tile-cache')).toBe('miss');
+    expect(p2.bytes).toEqual(BYTES_B);
+    expect(calls.get('b')).toBe(1);
+
+    const p3 = await fetchTile('/v1/satellite/base/4/2/3', presetB);
+    expect(p3.res.headers.get('x-av-tile-cache')).toBe('hit');
+    expect(p3.bytes).toEqual(BYTES_B);
+    expect(calls.get('b')).toBe(1);
+
+    const p4 = await fetchTile('/v1/satellite/base/4/2/3', presetA);
+    expect(p4.res.headers.get('x-av-tile-cache')).toBe('hit');
+    expect(p4.bytes).toEqual(BYTES_A);
+    expect(calls.get('a')).toBe(1);
+
+    // 2. Extension (`{"extendPresets":true,"rules":[]}`): changing SATELLITE_TILE_URL changes cacheFingerprint, not /meta ETag.
+    const extConfig = JSON.stringify({ extendPresets: true, rules: [] });
+    const extA: TilesEnv = { ...presetA, SATELLITE_CONFIG: extConfig };
+    const extB: TilesEnv = { ...presetB, SATELLITE_CONFIG: extConfig };
+    const catExtA = resolveCatalog(extA);
+    const catExtB = resolveCatalog(extB);
+    expect(catExtA.ok && catExtB.ok && catExtA.catalog?.cacheFingerprint !== catExtB.catalog?.cacheFingerprint).toBe(true);
+    expect(catExtA.ok && catExtB.ok && catExtA.catalog?.publicFingerprint === catExtB.catalog?.publicFingerprint).toBe(true);
+
+    const e1 = await fetchTile('/v1/satellite/base/4/2/4', extA);
+    expect(e1.res.headers.get('x-av-tile-cache')).toBe('miss');
+    expect(e1.bytes).toEqual(BYTES_A);
+    expect(calls.get('a')).toBe(2);
+
+    const e2 = await fetchTile('/v1/satellite/base/4/2/4', extB);
+    expect(e2.res.headers.get('x-av-tile-cache')).toBe('miss');
+    expect(e2.bytes).toEqual(BYTES_B);
+    expect(calls.get('b')).toBe(2);
+
+    const e3 = await fetchTile('/v1/satellite/base/4/2/4', extB);
+    expect(e3.res.headers.get('x-av-tile-cache')).toBe('hit');
+    expect(e3.bytes).toEqual(BYTES_B);
+    expect(calls.get('b')).toBe(2);
+
+    const e4 = await fetchTile('/v1/satellite/base/4/2/4', extA);
+    expect(e4.res.headers.get('x-av-tile-cache')).toBe('hit');
+    expect(e4.bytes).toEqual(BYTES_A);
+    expect(calls.get('a')).toBe(2);
+
+    // 3. Explicit replacement (`extendPresets` omitted): same rule id & attribution, different URLs; unrelated env vars don't rotate cache.
+    const replA: TilesEnv = {
+      ...baseHeadersEnv,
+      SATELLITE_CONFIG: JSON.stringify({ rules: [{ id: 'sat', url: 'https://a.example/{z}/{x}/{y}.webp', attribution: 'Sat' }] })
+    };
+    const replB: TilesEnv = {
+      ...baseHeadersEnv,
+      SATELLITE_CONFIG: JSON.stringify({ rules: [{ id: 'sat', url: 'https://b.example/{z}/{x}/{y}.webp', attribution: 'Sat' }] })
+    };
+    const replAUnrelated: TilesEnv = {
+      ...replA,
+      AV_DEPLOYMENT_ID: 'deploy-99',
+      SATELLITE_TILE_URL: 'https://unused.example/{z}/{x}/{y}.webp'
+    };
+    expect(resolveCatalog(replA).ok && resolveCatalog(replAUnrelated).ok &&
+      resolveCatalog(replA).catalog?.cacheFingerprint === resolveCatalog(replAUnrelated).catalog?.cacheFingerprint).toBe(true);
+
+    const r1 = await fetchTile('/v1/satellite/base/4/2/5', replA);
+    expect(r1.res.headers.get('x-av-tile-cache')).toBe('miss');
+    expect(r1.bytes).toEqual(BYTES_A);
+    expect(calls.get('a')).toBe(3);
+
+    const r2 = await fetchTile('/v1/satellite/base/4/2/5', replB);
+    expect(r2.res.headers.get('x-av-tile-cache')).toBe('miss');
+    expect(r2.bytes).toEqual(BYTES_B);
+    expect(calls.get('b')).toBe(3);
+
+    const r3 = await fetchTile('/v1/satellite/base/4/2/5', replB);
+    expect(r3.res.headers.get('x-av-tile-cache')).toBe('hit');
+    expect(r3.bytes).toEqual(BYTES_B);
+    expect(calls.get('b')).toBe(3);
+
+    const r4 = await fetchTile('/v1/satellite/base/4/2/5', replAUnrelated);
+    expect(r4.res.headers.get('x-av-tile-cache')).toBe('hit');
+    expect(r4.bytes).toEqual(BYTES_A);
+    expect(calls.get('a')).toBe(3);
+
+    // 4. Seasonal quarter/year isolation + changed inherited SATELLITE_SEASONAL_URL under extendPresets.
+    const seasA: TilesEnv = {
+      ...extA,
+      SATELLITE_SEASONAL_URL: 'https://seasonal-a.example/{season}/{year}/{z}/{x}/{y}.webp',
+      CDSE_WMTS_INSTANCE_ID: '11111111-1111-1111-1111-111111111111'
+    };
+    const seasAOtherUnusedCdse: TilesEnv = {
+      ...seasA,
+      CDSE_WMTS_INSTANCE_ID: '22222222-2222-2222-2222-222222222222'
+    };
+    // Unused CDSE_WMTS_INSTANCE_ID (shadowed by SATELLITE_SEASONAL_URL) must not rotate cacheFingerprint.
+    expect(resolveCatalog(seasA).ok && resolveCatalog(seasAOtherUnusedCdse).ok &&
+      resolveCatalog(seasA).catalog?.cacheFingerprint === resolveCatalog(seasAOtherUnusedCdse).catalog?.cacheFingerprint).toBe(true);
+
+    const seasB: TilesEnv = { ...extA, SATELLITE_SEASONAL_URL: 'https://seasonal-b.example/{season}/{year}/{z}/{x}/{y}.webp' };
+    const sq1 = await fetchTile('/v1/satellite/q1/6/32/21', seasA);
+    expect(sq1.res.headers.get('x-av-tile-cache')).toBe('miss');
+    expect(sq1.bytes).toEqual(BYTES_Q1_2026);
+    expect(calls.get('sa-q1-2026')).toBe(1);
+
+    const sq2 = await fetchTile('/v1/satellite/q2/6/32/21', seasA);
+    expect(sq2.res.headers.get('x-av-tile-cache')).toBe('miss');
+    expect(sq2.bytes).toEqual(BYTES_Q2_2026);
+    expect(calls.get('sa-q2-2026')).toBe(1);
+
+    // Advance into 2027-05 so completed Q1 switches from 2026 to 2027.
+    nowMs = Date.parse('2027-05-01T12:00:00Z');
+    const sq1NextYearA = await fetchTile('/v1/satellite/q1/6/32/21', seasA);
+    expect(sq1NextYearA.res.headers.get('x-av-tile-cache')).toBe('miss');
+    expect(sq1NextYearA.bytes).toEqual(BYTES_Q1_2027_A);
+    expect(calls.get('sa-q1-2027')).toBe(1);
+
+    const sq1NextYearB = await fetchTile('/v1/satellite/q1/6/32/21', seasB);
+    expect(sq1NextYearB.res.headers.get('x-av-tile-cache')).toBe('miss');
+    expect(sq1NextYearB.bytes).toEqual(BYTES_Q1_2027_B);
+    expect(calls.get('sb-q1-2027')).toBe(1);
+
+    const sq1NextYearBHit = await fetchTile('/v1/satellite/q1/6/32/21', seasB);
+    expect(sq1NextYearBHit.res.headers.get('x-av-tile-cache')).toBe('hit');
+    expect(sq1NextYearBHit.bytes).toEqual(BYTES_Q1_2027_B);
+    expect(calls.get('sb-q1-2027')).toBe(1);
+
+    const sq1NextYearRollback = await fetchTile('/v1/satellite/q1/6/32/21', seasA);
+    expect(sq1NextYearRollback.res.headers.get('x-av-tile-cache')).toBe('hit');
+    expect(sq1NextYearRollback.bytes).toEqual(BYTES_Q1_2027_A);
+    expect(calls.get('sa-q1-2027')).toBe(1);
+
+    // 5. CDSE selection when used under extendPresets: A -> B misses, B hits, rollback to A hits.
+    const cdseA: TilesEnv = { ...extA, CDSE_WMTS_INSTANCE_ID: '11111111-1111-1111-1111-111111111111' };
+    const cdseB: TilesEnv = { ...extA, CDSE_WMTS_INSTANCE_ID: '22222222-2222-2222-2222-222222222222' };
+    const c1 = await fetchTile('/v1/satellite/q1/6/32/22', cdseA);
+    expect(c1.res.headers.get('x-av-tile-cache')).toBe('miss');
+    expect(c1.bytes).toEqual(BYTES_CDSE_A);
+    expect(calls.get('cdse-a')).toBe(1);
+
+    const c2 = await fetchTile('/v1/satellite/q1/6/32/22', cdseB);
+    expect(c2.res.headers.get('x-av-tile-cache')).toBe('miss');
+    expect(c2.bytes).toEqual(BYTES_CDSE_B);
+    expect(calls.get('cdse-b')).toBe(1);
+
+    const c3 = await fetchTile('/v1/satellite/q1/6/32/22', cdseB);
+    expect(c3.res.headers.get('x-av-tile-cache')).toBe('hit');
+    expect(c3.bytes).toEqual(BYTES_CDSE_B);
+    expect(calls.get('cdse-b')).toBe(1);
+
+    const c4 = await fetchTile('/v1/satellite/q1/6/32/22', cdseA);
+    expect(c4.res.headers.get('x-av-tile-cache')).toBe('hit');
+    expect(c4.bytes).toEqual(BYTES_CDSE_A);
+    expect(calls.get('cdse-a')).toBe(1);
+
+    // 6. Trimmed whitespace across all 6 routing env vars (padded values hit cache; whitespace-only acts as unset).
+    const trimmedClean: TilesEnv = {
+      ...baseHeadersEnv,
+      SATELLITE_TILE_URL: 'https://a.example/{z}/{x}/{y}.webp',
+      SATELLITE_SEASONAL_URL: 'https://seasonal-a.example/{season}/{year}/{z}/{x}/{y}.webp'
+    };
+    const trimmedPadded: TilesEnv = {
+      ...baseHeadersEnv,
+      SATELLITE_TILE_URL: '  https://a.example/{z}/{x}/{y}.webp\n',
+      SATELLITE_SEASONAL_URL: '\thttps://seasonal-a.example/{season}/{year}/{z}/{x}/{y}.webp  ',
+      CDSE_WMTS_INSTANCE_ID: '   ',
+      LINZ_API_KEY: '   ',
+      MAPBOX_ACCESS_TOKEN: '   ',
+      MAPTILER_API_KEY: '   '
+    };
+    const tClean = await fetchTile('/v1/satellite/base/4/2/6', trimmedClean);
+    expect(tClean.res.headers.get('x-av-tile-cache')).toBe('miss');
+    expect(tClean.bytes).toEqual(BYTES_A);
+    const aCallsBeforePad = calls.get('a') ?? 0;
+    const tPad = await fetchTile('/v1/satellite/base/4/2/6', trimmedPadded);
+    expect(tPad.res.headers.get('x-av-tile-cache')).toBe('hit');
+    expect(tPad.bytes).toEqual(BYTES_A);
+    expect(calls.get('a')).toBe(aCallsBeforePad);
+
+    // Whitespace-only LINZ/CDSE/SATELLITE_TILE_URL/MAPBOX/SATELLITE_SEASONAL_URL leave MapTiler 512px preset clean, and padded Mapbox/MapTiler/CDSE/LINZ match clean configs.
+    const mtClean = resolveCatalog({ MAPTILER_API_KEY: 'dummy-mt' });
+    const mtWhitespace = resolveCatalog({
+      MAPTILER_API_KEY: '  dummy-mt\n',
+      MAPBOX_ACCESS_TOKEN: '   ',
+      LINZ_API_KEY: '   ',
+      SATELLITE_TILE_URL: '   ',
+      SATELLITE_SEASONAL_URL: '   ',
+      CDSE_WMTS_INSTANCE_ID: '   '
+    });
+    expect(mtClean.ok && mtWhitespace.ok).toBe(true);
+    expect(mtWhitespace.ok && mtWhitespace.catalog?.tileSize).toBe(512);
+    expect(mtWhitespace.ok && mtWhitespace.catalog?.sources.map(s => s.id)).toEqual(['maptiler']);
+    expect(mtClean.ok && mtWhitespace.ok && mtClean.catalog?.cacheFingerprint === mtWhitespace.catalog?.cacheFingerprint).toBe(true);
+
+    const mbCdseClean = resolveCatalog({
+      MAPBOX_ACCESS_TOKEN: 'dummy-mb',
+      CDSE_WMTS_INSTANCE_ID: '11111111-1111-1111-1111-111111111111',
+      LINZ_API_KEY: 'd01kda03s800123456789abcdef'
+    });
+    const mbCdsePadded = resolveCatalog({
+      MAPBOX_ACCESS_TOKEN: '  dummy-mb\n',
+      CDSE_WMTS_INSTANCE_ID: '  11111111-1111-1111-1111-111111111111\t',
+      LINZ_API_KEY: '  D01KDA03S800123456789ABCDEF\n'
+    });
+    expect(mbCdseClean.ok && mbCdsePadded.ok && mbCdseClean.catalog?.cacheFingerprint === mbCdsePadded.catalog?.cacheFingerprint).toBe(true);
+
+    // 7. Custom keyEnv (SECRET_ENV_RE) binding invalidates memoization & cache on rotation, hits on trimmed value, and rolls back cleanly.
+    const keyEnvConfig = JSON.stringify({
+      rules: [{ id: 'custom-auth', url: 'https://auth.example/{z}/{x}/{y}.webp?k={key}', attribution: 'Auth', keyEnv: 'CUSTOM_TILE_API_KEY' }]
+    });
+    const keyEnvA = { ...baseHeadersEnv, SATELLITE_CONFIG: keyEnvConfig, CUSTOM_TILE_API_KEY: 'dummy-key-a' } as TilesEnv;
+    const keyEnvB = { ...baseHeadersEnv, SATELLITE_CONFIG: keyEnvConfig, CUSTOM_TILE_API_KEY: 'dummy-key-b' } as TilesEnv;
+    const keyEnvBPadded = { ...baseHeadersEnv, SATELLITE_CONFIG: keyEnvConfig, CUSTOM_TILE_API_KEY: '  dummy-key-b\n' } as TilesEnv;
+
+    const k1 = await fetchTile('/v1/satellite/base/4/2/7', keyEnvA);
+    expect(k1.res.headers.get('x-av-tile-cache')).toBe('miss');
+    expect(k1.bytes).toEqual(BYTES_KEY_A);
+    expect(calls.get('key-a')).toBe(1);
+
+    const k2 = await fetchTile('/v1/satellite/base/4/2/7', keyEnvB);
+    expect(k2.res.headers.get('x-av-tile-cache')).toBe('miss');
+    expect(k2.bytes).toEqual(BYTES_KEY_B);
+    expect(calls.get('key-b')).toBe(1);
+
+    const k3 = await fetchTile('/v1/satellite/base/4/2/7', keyEnvBPadded);
+    expect(k3.res.headers.get('x-av-tile-cache')).toBe('hit');
+    expect(k3.bytes).toEqual(BYTES_KEY_B);
+    expect(calls.get('key-b')).toBe(1);
+
+    const k4 = await fetchTile('/v1/satellite/base/4/2/7', keyEnvA);
+    expect(k4.res.headers.get('x-av-tile-cache')).toBe('hit');
+    expect(k4.bytes).toEqual(BYTES_KEY_A);
+    expect(calls.get('key-a')).toBe(1);
+  });
+
+  it('prevents false 304s across providers sharing an upstream ETag, isolates cooldowns across source replacements, and leaks zero private inputs', async () => {
+    const BYTES_A = new Uint8Array([82, 73, 70, 70, 11, 0, 0, 0, 87, 69, 66, 80, 11]);
+    const BYTES_B = new Uint8Array([82, 73, 70, 70, 22, 0, 0, 0, 87, 69, 66, 80, 22]);
+    const BYTES_SEAS_B = new Uint8Array([82, 73, 70, 70, 33, 0, 0, 0, 87, 69, 66, 80, 33]);
+    const SHARED_UPSTREAM_ETAG = '"shared-provider-etag"';
+
+    let callsA = 0;
+    let callsB = 0;
+    let callsSeasA = 0;
+    let callsSeasB = 0;
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.startsWith('https://private-a.example/')) {
+        callsA += 1;
+        return new Response(BYTES_A, { status: 200, headers: { 'content-type': 'image/webp', etag: SHARED_UPSTREAM_ETAG } });
+      }
+      if (url.startsWith('https://private-b.example/')) {
+        callsB += 1;
+        return new Response(BYTES_B, { status: 200, headers: { 'content-type': 'image/webp', etag: SHARED_UPSTREAM_ETAG } });
+      }
+      if (url.startsWith('https://seasonal-cool-a.example/')) {
+        callsSeasA += 1;
+        return new Response('rate limited', { status: 429 });
+      }
+      if (url.startsWith('https://seasonal-cool-b.example/')) {
+        callsSeasB += 1;
+        return new Response(BYTES_SEAS_B, { status: 200, headers: { 'content-type': 'image/webp', etag: SHARED_UPSTREAM_ETAG } });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const cache = memoryCache();
+    const nowMs = Date.parse('2026-10-15T12:00:00Z');
+    const worker = createTilesWorker({ fetchImpl, cache, now: () => nowMs });
+    const pending: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (p: Promise<unknown>) => { pending.push(p); } };
+    const extConfig = JSON.stringify({ extendPresets: true, rules: [] });
+
+    const envA: TilesEnv = {
+      AV_ALLOWED_ORIGINS: 'https://www.windmark.app',
+      AV_REGIONAL_ORTHO: 'off',
+      SATELLITE_CONFIG: extConfig,
+      SATELLITE_TILE_URL: 'https://private-a.example/secret-path/{z}/{x}/{y}.webp?k={key}',
+      SATELLITE_API_KEY: 'dummy-super-secret-val'
+    };
+    const envB: TilesEnv = {
+      ...envA,
+      SATELLITE_TILE_URL: 'https://private-b.example/secret-path/{z}/{x}/{y}.webp?k={key}'
+    };
+
+    // 1. Provider A miss produces representation-specific public ETag (not raw upstream ETag).
+    const resA = await worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/base/5/10/11', {
+      headers: { origin: 'https://www.windmark.app' }
+    }), envA, ctx);
+    await Promise.all(pending.splice(0));
+    expect(resA.status).toBe(200);
+    expect(new Uint8Array(await resA.arrayBuffer())).toEqual(BYTES_A);
+    const etagA = resA.headers.get('etag');
+    expect(etagA).toBeTruthy();
+    expect(etagA).not.toBe(SHARED_UPSTREAM_ETAG);
+    expect(callsA).toBe(1);
+
+    // 2. Conditional request to Provider B carrying A's public validator returns B's bytes (200), not a false 304.
+    const resB = await worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/base/5/10/11', {
+      headers: { origin: 'https://www.windmark.app', 'if-none-match': etagA! }
+    }), envB, ctx);
+    await Promise.all(pending.splice(0));
+    expect(resB.status).toBe(200);
+    expect(resB.headers.get('x-av-tile-cache')).toBe('miss');
+    expect(new Uint8Array(await resB.arrayBuffer())).toEqual(BYTES_B);
+    const etagB = resB.headers.get('etag');
+    expect(etagB).toBeTruthy();
+    expect(etagB).not.toBe(etagA);
+    expect(etagB).not.toBe(SHARED_UPSTREAM_ETAG);
+    expect(callsB).toBe(1);
+
+    // Raw upstream ETag is never accepted as a matching validator.
+    const rawUpstreamCheck = await worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/base/5/10/11', {
+      headers: { origin: 'https://www.windmark.app', 'if-none-match': SHARED_UPSTREAM_ETAG }
+    }), envB, ctx);
+    expect(rawUpstreamCheck.status).toBe(200);
+    expect(rawUpstreamCheck.headers.get('x-av-tile-cache')).toBe('hit');
+    expect(callsB).toBe(1);
+
+    // 3. Equivalent weak validator for B returns 304 on hit and on miss (cache off).
+    const hitWeak304 = await worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/base/5/10/11', {
+      headers: { origin: 'https://www.windmark.app', 'if-none-match': `W/${etagB}` }
+    }), envB, ctx);
+    expect(hitWeak304.status).toBe(304);
+    expect(hitWeak304.headers.get('x-av-tile-cache')).toBe('hit');
+    expect(callsB).toBe(1);
+
+    const missWeak304 = await worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/base/5/10/11', {
+      headers: { origin: 'https://www.windmark.app', 'if-none-match': `W/${etagB}` }
+    }), { ...envB, AV_TILE_CACHE: 'off' }, ctx);
+    expect(missWeak304.status).toBe(304);
+    expect(missWeak304.headers.get('x-av-tile-cache')).toBe('miss');
+    expect(callsB).toBe(2);
+
+    // 4. A cooled seasonal source (429) must not silence its replacement URL under extendPresets.
+    const coolEnvA: TilesEnv = { ...envA, SATELLITE_SEASONAL_URL: 'https://seasonal-cool-a.example/{season}/{z}/{x}/{y}.webp' };
+    const coolEnvB: TilesEnv = { ...envA, SATELLITE_SEASONAL_URL: 'https://seasonal-cool-b.example/{season}/{z}/{x}/{y}.webp' };
+
+    const cooled1 = await worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/q1/6/32/20', {
+      headers: { origin: 'https://www.windmark.app' }
+    }), coolEnvA, ctx);
+    expect(cooled1.status).toBe(200);
+    expect(cooled1.headers.get('x-av-tile-source')).toBe('custom');
+    expect(cooled1.headers.get('x-av-tile-degraded')).toBe('1');
+    expect(callsSeasA).toBe(1);
+
+    const cooled2 = await worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/q1/6/32/21', {
+      headers: { origin: 'https://www.windmark.app' }
+    }), coolEnvA, ctx);
+    expect(cooled2.status).toBe(200);
+    expect(cooled2.headers.get('x-av-tile-degraded')).toBe('1');
+    expect(callsSeasA).toBe(1); // Still cooling down for A.
+
+    const replacement = await worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/q1/6/32/21', {
+      headers: { origin: 'https://www.windmark.app' }
+    }), coolEnvB, ctx);
+    await Promise.all(pending.splice(0));
+    expect(replacement.status).toBe(200);
+    expect(replacement.headers.get('x-av-tile-source')).toBe('custom-seasonal');
+    expect(replacement.headers.get('x-av-tile-degraded')).toBeNull();
+    expect(new Uint8Array(await replacement.arrayBuffer())).toEqual(BYTES_SEAS_B);
+    expect(callsSeasB).toBe(1);
+
+    // 5. Public /v1/satellite/meta revalidation stays independent of private inputs, and no response/header leaks URLs, secrets, bindings, or cacheFingerprint.
+    const secretBindingEnv = {
+      ...envA,
+      SATELLITE_CONFIG: JSON.stringify({
+        extendPresets: true,
+        rules: [{ id: 'extra', url: 'https://private-a.example/extra/{z}/{x}/{y}.webp?k={key}', attribution: 'Extra', keyEnv: 'CUSTOM_SECRET_TOKEN', bounds: [[0, 0, 1, 1]] }]
+      }),
+      CUSTOM_SECRET_TOKEN: 'dummy-custom-binding-secret'
+    } as TilesEnv;
+    const catMetaA = resolveCatalog(envA);
+    const catMetaB = resolveCatalog(envB);
+    const catSecret = resolveCatalog(secretBindingEnv);
+    expect(catMetaA.ok && catMetaB.ok && catSecret.ok).toBe(true);
+
+    const metaA = await worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/meta', {
+      headers: { origin: 'https://www.windmark.app' }
+    }), envA);
+    const metaAEtag = metaA.headers.get('etag');
+    expect(metaA.status).toBe(200);
+    expect(metaAEtag).toBeTruthy();
+
+    // Changing only private SATELLITE_TILE_URL keeps /meta ETag unchanged and revalidates with 304.
+    const metaB304 = await worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/meta', {
+      headers: { origin: 'https://www.windmark.app', 'if-none-match': `W/${metaAEtag}` }
+    }), envB);
+    expect(metaB304.status).toBe(304);
+
+    // Changing public attribution updates /meta ETag and returns 200.
+    const metaChanged = await worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/meta', {
+      headers: { origin: 'https://www.windmark.app', 'if-none-match': metaAEtag! }
+    }), { ...envB, SATELLITE_ATTRIBUTION: 'Updated Attribution' });
+    expect(metaChanged.status).toBe(200);
+    expect(metaChanged.headers.get('etag')).not.toBe(metaAEtag);
+
+    const metaSecret = await worker.fetch(new Request('https://tiles.windmark.app/v1/satellite/meta', {
+      headers: { origin: 'https://www.windmark.app' }
+    }), secretBindingEnv);
+    const healthSecret = await worker.fetch(new Request('https://tiles.windmark.app/healthz'), secretBindingEnv);
+    const serialized = [
+      await metaSecret.text(),
+      await healthSecret.text(),
+      ...[...metaSecret.headers.entries(), ...healthSecret.headers.entries(), ...resA.headers.entries(), ...resB.headers.entries()].map(([k, v]) => `${k}:${v}`)
+    ].join('\n');
+
+    for (const forbidden of [
+      'private-a.example',
+      'private-b.example',
+      'secret-path',
+      'dummy-super-secret-val',
+      'CUSTOM_SECRET_TOKEN',
+      'dummy-custom-binding-secret',
+      catMetaA.ok ? catMetaA.catalog!.cacheFingerprint : '',
+      catMetaB.ok ? catMetaB.catalog!.cacheFingerprint : '',
+      catSecret.ok ? catSecret.catalog!.cacheFingerprint : ''
+    ]) {
+      expect(forbidden).toBeTruthy();
+      expect(serialized).not.toContain(forbidden);
+    }
   });
 });

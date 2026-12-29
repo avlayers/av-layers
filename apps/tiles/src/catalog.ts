@@ -82,6 +82,7 @@ export interface MosaicSearchCacheEntry {
 export interface SatelliteRule extends SatelliteSourceMeta {
   readonly priority: number;
   readonly fallback: boolean;
+  readonly cacheKey: string;
   matches(mode: SatelliteMode, z: number, tileBounds: GeoBBox): boolean;
   resolveUrl(
     mode: SatelliteMode,
@@ -356,7 +357,8 @@ function validateBounds(bounds: unknown): readonly GeoBBox[] | string {
   return checked;
 }
 
-function fnv1aHex(input: string): string {
+/** @internal */
+export function fnv1aHex(input: string): string {
   let hash = 0x811c9dc5;
   for (let i = 0; i < input.length; i++) {
     hash ^= input.charCodeAt(i);
@@ -369,7 +371,8 @@ function compileStaticRule(
   config: SatelliteRuleConfig,
   env: TilesEnv,
   localDev: boolean,
-  dynamicKey?: (nowMs?: number) => string
+  dynamicKey?: (nowMs?: number) => string,
+  keySalt?: string
 ): SatelliteRule | string {
   if (typeof config.id !== 'string' || !RULE_ID_RE.test(config.id)) return `Invalid rule id "${String(config.id)}"`;
   if (typeof config.url !== 'string' || !config.url) return `Rule "${config.id}" requires a url template`;
@@ -415,6 +418,23 @@ function compileStaticRule(
   const minBytes = typeof config.minBytes === 'number' && config.minBytes > 0 ? config.minBytes : 0;
   const priority = typeof config.priority === 'number' && Number.isFinite(config.priority) ? config.priority : 50;
   const fallback = config.fallback !== false;
+  const effectiveKeySalt = keySalt !== undefined
+    ? (keySalt ? fnv1aHex(keySalt) : '')
+    : (config.keyEnv ? `${config.keyEnv}=${staticKey ? fnv1aHex(staticKey) : ''}` : '');
+  const cacheKey = fnv1aHex(JSON.stringify([
+    config.id,
+    config.url,
+    subdomains ?? null,
+    minZoom,
+    maxZoom,
+    bounds ?? null,
+    seasons ?? null,
+    priority,
+    fallback,
+    etagSet ? [...etagSet] : null,
+    minBytes,
+    effectiveKeySalt
+  ]));
 
   return {
     id: config.id,
@@ -425,6 +445,7 @@ function compileStaticRule(
     ...(seasons ? { seasons } : {}),
     priority,
     fallback,
+    cacheKey,
     matches(mode, z, tileBounds) {
       if (z < minZoom || z > maxZoom) return false;
       if (seasonSet && !seasonSet.has(mode)) return false;
@@ -582,6 +603,7 @@ function createOpenSentinelSeasonalRule(): SatelliteRule {
     seasons,
     priority: 80,
     fallback: true,
+    cacheKey: 'sentinel2-seasonal',
     matches(mode, z) {
       return z >= 9 && z <= 14 && seasonSet.has(mode);
     },
@@ -596,42 +618,158 @@ function createOpenSentinelSeasonalRule(): SatelliteRule {
   };
 }
 
-function buildPresetRules(env: TilesEnv): { rules: SatelliteRule[]; preferredTileSize: 256 | 512; error?: string } {
+interface RoutingInputs {
+  readonly localDev: boolean;
+  readonly regional: string;
+  readonly seasonal: string;
+  readonly config: string;
+  readonly linz: string;
+  readonly linzValid: string | null;
+  readonly maptiler: string;
+  readonly mapbox: string;
+  readonly cdse: string;
+  readonly tileUrl: string;
+  readonly apiKey: string;
+  readonly maxZoom: string;
+  readonly tileSize: string;
+  readonly attr: string | undefined;
+  readonly seasonalUrl: string;
+  readonly seasonalKey: string;
+  readonly seasonalAttr: string | undefined;
+  readonly seasonalMaxZoom: string;
+  readonly memoKey: string;
+}
+
+function trimEnv(raw: string | undefined): string {
+  return raw?.trim() ?? '';
+}
+
+function secretFingerprintSalt(env: TilesEnv): string {
+  const out: string[] = [];
+  for (const [k, v] of Object.entries(env)) {
+    if (!SECRET_ENV_RE.test(k) || typeof v !== 'string') continue;
+    const raw = v.trim();
+    if (!raw) continue;
+    const eff = k === 'LINZ_API_KEY' ? (normalizeLinzApiKey(raw) ?? 'linz-daily-ulid') : raw;
+    out.push(`${k}=${fnv1aHex(eff)}`);
+  }
+  return out.sort().join('&');
+}
+
+function effectiveRoutingInputs(env: TilesEnv): RoutingInputs {
   const localDev = env.AV_LOCAL_DEVELOPMENT === 'true';
+  const regional = trimEnv(env.AV_REGIONAL_ORTHO);
+  const seasonal = trimEnv(env.AV_SEASONAL_PRESET);
+  const config = trimEnv(env.SATELLITE_CONFIG);
+  const linz = trimEnv(env.LINZ_API_KEY);
+  const linzValid = normalizeLinzApiKey(linz);
+  const maptiler = trimEnv(env.MAPTILER_API_KEY);
+  const mapbox = trimEnv(env.MAPBOX_ACCESS_TOKEN);
+  const cdse = trimEnv(env.CDSE_WMTS_INSTANCE_ID);
+  const tileUrl = trimEnv(env.SATELLITE_TILE_URL);
+  const apiKey = trimEnv(env.SATELLITE_API_KEY);
+  const maxZoom = trimEnv(env.SATELLITE_MAX_ZOOM);
+  const tileSize = trimEnv(env.SATELLITE_TILE_SIZE);
+  const attr = env.SATELLITE_ATTRIBUTION === undefined ? undefined : env.SATELLITE_ATTRIBUTION.trim();
+  const seasonalUrl = trimEnv(env.SATELLITE_SEASONAL_URL);
+  const seasonalKey = trimEnv(env.SATELLITE_SEASONAL_KEY);
+  const seasonalAttr = env.SATELLITE_SEASONAL_ATTRIBUTION === undefined ? undefined : env.SATELLITE_SEASONAL_ATTRIBUTION.trim();
+  const seasonalMaxZoom = trimEnv(env.SATELLITE_SEASONAL_MAX_ZOOM);
+  const memoKey = JSON.stringify([
+    localDev ? '1' : '',
+    regional,
+    seasonal,
+    config,
+    linz ? (linzValid ?? 'linz-daily-ulid') : '',
+    maptiler ? '1' : '',
+    mapbox ? '1' : '',
+    cdse,
+    tileUrl,
+    maxZoom,
+    tileSize,
+    attr ?? null,
+    seasonalUrl,
+    seasonalAttr ?? null,
+    seasonalMaxZoom,
+    secretFingerprintSalt(env)
+  ]);
+  return {
+    localDev,
+    regional,
+    seasonal,
+    config,
+    linz,
+    linzValid,
+    maptiler,
+    mapbox,
+    cdse,
+    tileUrl,
+    apiKey,
+    maxZoom,
+    tileSize,
+    attr,
+    seasonalUrl,
+    seasonalKey,
+    seasonalAttr,
+    seasonalMaxZoom,
+    memoKey
+  };
+}
+
+function buildPresetRules(env: TilesEnv, inputs: RoutingInputs): { rules: SatelliteRule[]; preferredTileSize: 256 | 512; error?: string } {
+  const {
+    localDev,
+    regional,
+    seasonal,
+    linz,
+    linzValid,
+    maptiler,
+    mapbox,
+    cdse,
+    tileUrl,
+    apiKey,
+    maxZoom,
+    tileSize,
+    attr,
+    seasonalUrl,
+    seasonalKey,
+    seasonalAttr,
+    seasonalMaxZoom
+  } = inputs;
   const rules: SatelliteRule[] = [];
   let globalTileSize: 256 | 512 = 256;
-  const regionalEnabled = env.AV_REGIONAL_ORTHO !== 'off' && (
-    env.AV_REGIONAL_ORTHO === 'on' ||
-    env.AV_REGIONAL_ORTHO === 'linz-only' ||
+  const regionalEnabled = regional !== 'off' && (
+    regional === 'on' ||
+    regional === 'linz-only' ||
     localDev ||
-    Boolean(env.LINZ_API_KEY)
+    Boolean(linz)
   );
   const seasonalEnabled = Boolean(
-    env.SATELLITE_SEASONAL_URL ||
-    env.CDSE_WMTS_INSTANCE_ID ||
-    env.AV_SEASONAL_PRESET === 'open' ||
-    (localDev && env.AV_SEASONAL_PRESET !== 'off' && !env.SATELLITE_TILE_URL)
+    seasonalUrl ||
+    cdse ||
+    seasonal === 'open' ||
+    (localDev && seasonal !== 'off' && !tileUrl)
   );
   const uses256Grid = regionalEnabled || seasonalEnabled;
 
   // 1. Global base layer (priority 10..12).
-  if (env.SATELLITE_TILE_URL) {
-    globalTileSize = env.SATELLITE_TILE_SIZE === '512' ? 512 : 256;
+  if (tileUrl) {
+    globalTileSize = tileSize === '512' ? 512 : 256;
     const compiled = compileStaticRule({
       id: 'custom',
-      url: env.SATELLITE_TILE_URL,
-      attribution: env.SATELLITE_ATTRIBUTION ?? 'Satellite imagery',
+      url: tileUrl,
+      attribution: attr ?? 'Satellite imagery',
       minZoom: 0,
-      maxZoom: clampZoom(env.SATELLITE_MAX_ZOOM, 20),
+      maxZoom: clampZoom(maxZoom, 20),
       priority: 10,
       fallback: false
-    }, env, localDev, () => env.SATELLITE_API_KEY?.trim() ?? '');
+    }, env, localDev, () => apiKey, apiKey);
     if (typeof compiled === 'string') return { rules: [], preferredTileSize: 256, error: compiled };
     rules.push(compiled);
-  } else if (env.MAPBOX_ACCESS_TOKEN || env.MAPTILER_API_KEY) {
+  } else if (mapbox || maptiler) {
     globalTileSize = 512;
-    const both = Boolean(env.MAPBOX_ACCESS_TOKEN && env.MAPTILER_API_KEY);
-    if (env.MAPBOX_ACCESS_TOKEN) {
+    const both = Boolean(mapbox && maptiler);
+    if (mapbox) {
       const mbSuffix = uses256Grid ? '.jpg90' : '@2x.jpg90';
       const compiled = compileStaticRule({
         id: 'mapbox',
@@ -646,7 +784,7 @@ function buildPresetRules(env: TilesEnv): { rules: SatelliteRule[]; preferredTil
       if (typeof compiled === 'string') return { rules: [], preferredTileSize: 256, error: compiled };
       rules.push(compiled);
     }
-    if (env.MAPTILER_API_KEY) {
+    if (maptiler) {
       const compiled = compileStaticRule({
         id: 'maptiler',
         url: 'https://api.maptiler.com/tiles/satellite-v2/{z}/{x}/{y}.jpg?key={key}',
@@ -679,8 +817,7 @@ function buildPresetRules(env: TilesEnv): { rules: SatelliteRule[]; preferredTil
 
   // 2. Open high-resolution national orthophoto overrides (priority 40..50), cascading to global base at borders/offshore.
   if (regionalEnabled) {
-    const validLinzKey = normalizeLinzApiKey(env.LINZ_API_KEY);
-    const linz = compileStaticRule({
+    const linzRule = compileStaticRule({
       id: 'linz-nz',
       url: 'https://basemaps.linz.govt.nz/v1/tiles/aerial/WebMercatorQuad/{z}/{x}/{y}.webp?api={key}',
       attribution: '<a href="https://www.linz.govt.nz/data/licensing-and-using-data/attributing-linz-data" target="_blank">CC BY 4.0 LINZ</a>',
@@ -690,11 +827,11 @@ function buildPresetRules(env: TilesEnv): { rules: SatelliteRule[]; preferredTil
       priority: 50,
       missingEtags: [LINZ_EMPTY_ETAG],
       fallback: true
-    }, env, localDev, (nowMs) => validLinzKey ?? linzDailyClientKey(nowMs));
-    if (typeof linz === 'string') return { rules: [], preferredTileSize: 256, error: linz };
-    rules.push(linz);
+    }, env, localDev, (nowMs) => linzValid ?? linzDailyClientKey(nowMs), linzValid ?? 'linz-daily-ulid');
+    if (typeof linzRule === 'string') return { rules: [], preferredTileSize: 256, error: linzRule };
+    rules.push(linzRule);
   }
-  if (regionalEnabled && env.AV_REGIONAL_ORTHO !== 'linz-only') {
+  if (regionalEnabled && regional !== 'linz-only') {
     const nationalConfigs: readonly SatelliteRuleConfig[] = [
       {
         id: 'swisstopo-ch',
@@ -736,27 +873,27 @@ function buildPresetRules(env: TilesEnv): { rules: SatelliteRule[]; preferredTil
 
   // 3. Seasonal quarterly cloudless mosaics (`q1`..`q4`, priority 75..80).
   const seasonalSeasons: readonly SatelliteMode[] = ['q1', 'q2', 'q3', 'q4'];
-  if (env.SATELLITE_SEASONAL_URL) {
-    const seasonal = compileStaticRule({
+  if (seasonalUrl) {
+    const effSeasonalKey = seasonalKey || apiKey;
+    const seasonalRule = compileStaticRule({
       id: 'custom-seasonal',
-      url: env.SATELLITE_SEASONAL_URL,
-      attribution: env.SATELLITE_SEASONAL_ATTRIBUTION ?? 'Contains modified Copernicus Sentinel data',
+      url: seasonalUrl,
+      attribution: seasonalAttr ?? 'Contains modified Copernicus Sentinel data',
       minZoom: 0,
-      maxZoom: clampZoom(env.SATELLITE_SEASONAL_MAX_ZOOM, 14),
+      maxZoom: clampZoom(seasonalMaxZoom, 14),
       seasons: seasonalSeasons,
       priority: 80,
       fallback: true
-    }, env, localDev, () => env.SATELLITE_SEASONAL_KEY?.trim() ?? env.SATELLITE_API_KEY?.trim() ?? '');
-    if (typeof seasonal === 'string') return { rules: [], preferredTileSize: 256, error: seasonal };
-    rules.push(seasonal);
-  } else if (env.CDSE_WMTS_INSTANCE_ID?.trim()) {
-    const cdseInstance = env.CDSE_WMTS_INSTANCE_ID.trim();
-    if (!/^[a-f0-9-]{16,64}$/i.test(cdseInstance)) {
+    }, env, localDev, () => effSeasonalKey, effSeasonalKey);
+    if (typeof seasonalRule === 'string') return { rules: [], preferredTileSize: 256, error: seasonalRule };
+    rules.push(seasonalRule);
+  } else if (cdse) {
+    if (!/^[a-f0-9-]{16,64}$/i.test(cdse)) {
       return { rules: [], preferredTileSize: 256, error: 'Invalid CDSE_WMTS_INSTANCE_ID' };
     }
-    const cdse = compileStaticRule({
+    const cdseRule = compileStaticRule({
       id: 'cdse-s2-quarterly',
-      url: `https://sh.dataspace.copernicus.eu/ogc/wmts/${cdseInstance}?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=TRUE-COLOR&STYLE=default&FORMAT=image/jpeg&TILEMATRIXSET=PopularWebMercator256&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&TIME={year}-{month}-01/{quarterEnd}`,
+      url: `https://sh.dataspace.copernicus.eu/ogc/wmts/${cdse}?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=TRUE-COLOR&STYLE=default&FORMAT=image/jpeg&TILEMATRIXSET=PopularWebMercator256&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&TIME={year}-{month}-01/{quarterEnd}`,
       attribution: 'Contains modified Copernicus Sentinel data',
       minZoom: 0,
       maxZoom: 14,
@@ -764,9 +901,9 @@ function buildPresetRules(env: TilesEnv): { rules: SatelliteRule[]; preferredTil
       priority: 80,
       fallback: true
     }, env, localDev);
-    if (typeof cdse === 'string') return { rules: [], preferredTileSize: 256, error: cdse };
-    rules.push(cdse);
-  } else if (env.AV_SEASONAL_PRESET === 'open' || (localDev && env.AV_SEASONAL_PRESET !== 'off' && !env.SATELLITE_TILE_URL)) {
+    if (typeof cdseRule === 'string') return { rules: [], preferredTileSize: 256, error: cdseRule };
+    rules.push(cdseRule);
+  } else if (seasonal === 'open' || (localDev && seasonal !== 'off' && !tileUrl)) {
     const modis = compileStaticRule({
       id: 'modis-seasonal',
       url: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_L3_SurfaceReflectance_Bands143_8Day/default/{modisDate}/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpg',
@@ -789,9 +926,7 @@ function buildPresetRules(env: TilesEnv): { rules: SatelliteRule[]; preferredTil
 function finalizeCatalog(
   rawRules: readonly SatelliteRule[],
   tileSize: 256 | 512,
-  explicitMaxZoom: number | undefined,
-  publicSalt: string,
-  secretSalt: string
+  explicitMaxZoom: number | undefined
 ): SatelliteCatalog | null {
   if (rawRules.length === 0) return null;
   const sorted = rawRules
@@ -819,8 +954,8 @@ function finalizeCatalog(
   }));
   const globalCredits = [...new Set(sorted.filter(r => !r.bounds && (!r.seasons || r.seasons.includes('base'))).map(r => r.attribution))];
   const attribution = (globalCredits.length ? globalCredits : [...new Set(sorted.map(r => r.attribution))]).join(' · ');
-  const publicFingerprint = fnv1aHex(JSON.stringify({ tileSize, maxZoom, seasonalMaxZoom, sources, salt: publicSalt }));
-  const cacheFingerprint = fnv1aHex(`${publicFingerprint}:${secretSalt}`);
+  const publicFingerprint = fnv1aHex(JSON.stringify([maxZoom, seasonalMaxZoom, tileSize, seasons, attribution, sources]));
+  const cacheFingerprint = fnv1aHex(JSON.stringify([tileSize, maxZoom, seasonalMaxZoom, sorted.map(r => r.cacheKey)]));
 
   return {
     publicFingerprint,
@@ -843,56 +978,18 @@ function finalizeCatalog(
 
 const memoizedCatalogs = new Map<string, CatalogResolution>();
 
-function envMemoSignature(env: TilesEnv): string {
-  return JSON.stringify([
-    env.AV_LOCAL_DEVELOPMENT ?? '',
-    env.AV_REGIONAL_ORTHO ?? '',
-    env.AV_SEASONAL_PRESET ?? '',
-    env.SATELLITE_CONFIG ?? '',
-    env.LINZ_API_KEY ?? '',
-    env.MAPTILER_API_KEY ?? '',
-    env.MAPBOX_ACCESS_TOKEN ?? '',
-    env.CDSE_WMTS_INSTANCE_ID ?? '',
-    env.SATELLITE_TILE_URL ?? '',
-    env.SATELLITE_API_KEY ?? '',
-    env.SATELLITE_MAX_ZOOM ?? '',
-    env.SATELLITE_TILE_SIZE ?? '',
-    env.SATELLITE_ATTRIBUTION ?? '',
-    env.SATELLITE_SEASONAL_URL ?? '',
-    env.SATELLITE_SEASONAL_KEY ?? '',
-    env.SATELLITE_SEASONAL_ATTRIBUTION ?? '',
-    env.SATELLITE_SEASONAL_MAX_ZOOM ?? ''
-  ]);
-}
-
-function secretFingerprintSalt(env: TilesEnv): string {
-  const entries = Object.entries(env)
-    .filter(([k, v]) => SECRET_ENV_RE.test(k) && typeof v === 'string')
-    .map(([k, v]) => {
-      const raw = String(v).trim();
-      if (!raw) return null;
-      const effective = k === 'LINZ_API_KEY' ? (normalizeLinzApiKey(raw) ?? 'linz-daily-ulid') : raw;
-      return [k, effective] as const;
-    })
-    .filter((item): item is readonly [string, string] => item !== null)
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([k, effective]) => `${k}=${fnv1aHex(effective)}`);
-  return entries.join('&');
-}
-
 /** Compiles and memoizes the active `SatelliteCatalog` from `SATELLITE_CONFIG` JSON and Worker environment presets. */
 export function resolveCatalog(env: TilesEnv): CatalogResolution {
-  const memoKey = envMemoSignature(env);
+  const inputs = effectiveRoutingInputs(env);
+  const memoKey = inputs.memoKey;
   const hit = memoizedCatalogs.get(memoKey);
   if (hit) return hit;
 
-  const localDev = env.AV_LOCAL_DEVELOPMENT === 'true';
-  const secretSalt = secretFingerprintSalt(env);
   let result: CatalogResolution;
 
-  if (env.SATELLITE_CONFIG) {
+  if (inputs.config) {
     let parsed: unknown;
-    try { parsed = JSON.parse(env.SATELLITE_CONFIG); } catch { return { ok: false, error: 'SATELLITE_CONFIG is invalid JSON' }; }
+    try { parsed = JSON.parse(inputs.config); } catch { return { ok: false, error: 'SATELLITE_CONFIG is invalid JSON' }; }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return { ok: false, error: 'SATELLITE_CONFIG must be a JSON object' };
     }
@@ -908,7 +1005,7 @@ export function resolveCatalog(env: TilesEnv): CatalogResolution {
     let failed: string | null = null;
     for (const rawRule of cfg.rules) {
       if (!rawRule || typeof rawRule !== 'object') { failed = 'Invalid rule object in SATELLITE_CONFIG'; break; }
-      const compiled = compileStaticRule(rawRule, env, localDev);
+      const compiled = compileStaticRule(rawRule, env, inputs.localDev);
       if (typeof compiled === 'string') { failed = compiled; break; }
       if (seenIds.has(compiled.id)) { failed = `Duplicate rule id "${compiled.id}"`; break; }
       seenIds.add(compiled.id);
@@ -920,7 +1017,7 @@ export function resolveCatalog(env: TilesEnv): CatalogResolution {
       let preferredTileSize: 256 | 512 = cfg.tileSize ?? 256;
       let presetError: string | undefined;
       if (cfg.extendPresets) {
-        const presets = buildPresetRules(env);
+        const presets = buildPresetRules(env, inputs);
         if (presets.error) presetError = presets.error;
         else {
           for (const preset of presets.rules) {
@@ -931,22 +1028,13 @@ export function resolveCatalog(env: TilesEnv): CatalogResolution {
       }
       result = presetError
         ? { ok: false, error: presetError }
-        : { ok: true, catalog: finalizeCatalog(compiledRules, preferredTileSize, cfg.maxZoom, env.SATELLITE_CONFIG, secretSalt) };
+        : { ok: true, catalog: finalizeCatalog(compiledRules, preferredTileSize, cfg.maxZoom) };
     }
   } else {
-    const presets = buildPresetRules(env);
+    const presets = buildPresetRules(env, inputs);
     result = presets.error
       ? { ok: false, error: presets.error }
-      : {
-          ok: true,
-          catalog: finalizeCatalog(
-            presets.rules,
-            presets.preferredTileSize,
-            undefined,
-            `${env.SATELLITE_TILE_URL ?? ''}|${env.SATELLITE_SEASONAL_URL ?? ''}|${env.CDSE_WMTS_INSTANCE_ID ?? ''}`,
-            secretSalt
-          )
-        };
+      : { ok: true, catalog: finalizeCatalog(presets.rules, presets.preferredTileSize, undefined) };
   }
 
   if (memoizedCatalogs.size >= 8) {

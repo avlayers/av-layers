@@ -1,5 +1,6 @@
 import {
   completedSeasonYear,
+  fnv1aHex,
   MAX_SUPPORTED_ZOOM,
   parseSatelliteMode,
   resolveCatalog,
@@ -141,6 +142,13 @@ function matchesIfNoneMatch(header: string | null, etag: string | null): boolean
   });
 }
 
+async function tileRepresentationEtag(contentType: string, bytes: Uint8Array): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as BufferSource));
+  let hex = '';
+  for (let i = 0; i < 16; i++) hex += digest[i]!.toString(16).padStart(2, '0');
+  return `"t-${fnv1aHex(contentType)}-${hex}"`;
+}
+
 type ReadBodyResult =
   | { readonly ok: true; readonly bytes: Uint8Array }
   | { readonly ok: false; readonly reason: 'too-large' | 'read-failed' };
@@ -242,7 +250,6 @@ type CascadeOutcome =
       readonly kind: 'tile';
       readonly bytes: Uint8Array;
       readonly contentType: string;
-      readonly etag: string | null;
       readonly sourceId: string;
       readonly degraded: boolean;
     }
@@ -410,7 +417,6 @@ async function fetchCascade(
       kind: 'tile',
       bytes: bodyResult.bytes,
       contentType,
-      etag: upstream.headers.get('etag'),
       sourceId: rule.id,
       degraded
     };
@@ -705,13 +711,14 @@ export function createTilesWorker(options: WorkerOptions = {}) {
         return finish(jsonResponse(502, { code: outcome.code, message: outcome.message }, cors));
       }
 
+      const etag = await tileRepresentationEtag(outcome.contentType, outcome.bytes);
       const baseHeaders = new Headers({
         'content-type': outcome.contentType,
         'cache-control': outcome.degraded ? DEGRADED_CACHE_CONTROL : TILE_CACHE_CONTROL,
         'x-content-type-options': 'nosniff',
-        'x-av-tile-source': outcome.sourceId
+        'x-av-tile-source': outcome.sourceId,
+        etag
       });
-      if (outcome.etag) baseHeaders.set('etag', outcome.etag);
 
       // Write non-degraded tiles into the 7-day Workers Cache while keeping transient regional/seasonal fallbacks short-lived.
       if (cache && !outcome.degraded) {
@@ -724,7 +731,7 @@ export function createTilesWorker(options: WorkerOptions = {}) {
       responseHeaders.set('x-av-tile-mode', mode);
       if (outcome.degraded) responseHeaders.set('x-av-tile-degraded', '1');
 
-      if (matchesIfNoneMatch(ifNoneMatch, outcome.etag)) {
+      if (matchesIfNoneMatch(ifNoneMatch, etag)) {
         return new Response(null, { status: 304, headers: responseHeaders });
       }
       return finish(new Response(outcome.bytes as BodyInit, { status: 200, headers: responseHeaders }));
