@@ -1,7 +1,7 @@
 import { resolvedClimbUnit, resolvedWindUnit } from '@av/client';
 import type { AppVersion } from '@av/versions';
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { attachSheetDrag } from './sheet-drag';
 import { MODAL_CLOSE_PX } from './gesture-tokens';
 import { register } from '../app/dismiss-stack';
@@ -41,7 +41,7 @@ const TABBABLE = ':is(a[href],button,input:not([type=hidden]),select,textarea,su
  */
 function Sheet({ id, title, badge, rail, clear, onLayers, onClose, children }: { id: string; title: string; badge?: string; rail?: boolean; clear?: boolean; onLayers?: () => void; onClose: () => void; children: ComponentChildren }) {
   const sheet = useRef<HTMLElement>(null), scrim = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = sheet.current, opener = document.activeElement as HTMLElement | null;
     if (!el) return;
     el.focus({ preventScroll: true });
