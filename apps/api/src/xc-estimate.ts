@@ -3,7 +3,7 @@ import { ESTIMATE_DEADLINE_MS } from '@av/contracts/format';
 import { prepareGridGeometry, withinGeographicBounds } from '@av/contracts/geometry';
 import { renderedFrames } from '@av/contracts/publication';
 import { InvalidRouteWeather } from '@av/contracts/route-weather';
-import { WIND_INDEX_ENTRIES, WIND_SPAN_MAX_BYTES } from '@av/contracts/wind-data';
+import { WIND_SPAN_MAX_BYTES } from '@av/contracts/wind-data';
 import { DEFAULT_XC_POLAR, isXcPolar } from '@av/contracts/layers';
 import { XC_POLAR_SPEEDS_KMH } from '@av/contracts/xc-file';
 import {
@@ -23,7 +23,7 @@ import { requireMapData } from './publication';
 import { ByteCache, ISOLATE_CACHE_BUDGETS, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, readBoundedStream, reserveAllocation, ResourceLimitError, type WaitContext } from './resources';
 import { PrunedRouteWeather, routeWeather } from './xc-weather';
 import { estimateSeries } from './xc-series';
-import { windFrame, windSpans } from './wind-data';
+import { windFrame, windSpanRanges, windSpans } from './wind-data';
 
 const WINDOW_RADIUS_M = 250_000;
 const FRAME_CONCURRENCY = 2, FIELD_CONCURRENCY = 2, BATCH_CONCURRENCY = 2;
@@ -151,23 +151,7 @@ function selectDaylightKeyframes(dayFrames: readonly XcFrameMeta[], lat: number,
 
 /** Coalesces ascending same-page `ChunkSpan`s within `MAX_BATCH_GAP_BYTES` and `WIND_SPAN_MAX_BYTES`. */
 export function batchPageSpans(spans: readonly ChunkSpan[], chunkBytes: number): ChunkSpan[][] {
-  const batches: ChunkSpan[][] = [];
-  for (const sp of spans) {
-    const page = Math.floor(sp.start / WIND_INDEX_ENTRIES);
-    const cur = batches.at(-1);
-    if (cur) {
-      const first = cur[0]!, prev = cur.at(-1)!;
-      const curPage = Math.floor(first.start / WIND_INDEX_ENTRIES);
-      const gapBytes = (sp.start - (prev.start + prev.count)) * chunkBytes;
-      const combinedSpanBytes = (sp.start + sp.count - first.start) * chunkBytes;
-      if (page === curPage && gapBytes <= MAX_BATCH_GAP_BYTES && combinedSpanBytes <= WIND_SPAN_MAX_BYTES) {
-        cur.push(sp);
-        continue;
-      }
-    }
-    batches.push([sp]);
-  }
-  return batches;
+  return windSpanRanges(spans, chunkBytes, { maxRangeBytes: WIND_SPAN_MAX_BYTES, maxGapBytes: MAX_BATCH_GAP_BYTES }).map(group => group.spans);
 }
 
 /**
