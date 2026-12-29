@@ -103,7 +103,8 @@ export function installXcField(options: XcFieldOptions): () => void {
     opacity, onDisplay, onFailed, onVisible
   } = options;
   const clientOpts = { baseUrl, ...(request ? { request } : {}) };
-  let buildId = '', overview: PreparedTile | null = null, targetSig = '', revision = 0, session = 0;
+  let buildId = '', overview: PreparedTile | null = null, revision = 0, session = 0;
+  let targets: number[] = [];
   const detailSet = new Set<number>(), details = new Map<number, PreparedTile>();
   const inflight = new Set<number>(), failed = new Set<number>(), capped = new Set<number>();
   let controller: AbortController | null = null;
@@ -127,7 +128,7 @@ export function installXcField(options: XcFieldOptions): () => void {
   const clearLayer = (dropTiles = false) => {
     stopRetry();
     controller?.abort(); controller = null;
-    inflight.clear(); details.clear(); failed.clear(); capped.clear(); targetSig = '';
+    inflight.clear(); details.clear(); failed.clear(); capped.clear(); targets = [];
     if (dropTiles || budget || !active.peek()) {
       session++; buildId = ''; overview = null; detailSet.clear(); revision = 0;
     } else if (buildId) {
@@ -290,13 +291,16 @@ export function installXcField(options: XcFieldOptions): () => void {
     leases.delete(addr);
   };
   const dropOldest = () => {
-    const oldest = details.keys().next().value!;
+    const oldest = [...details.keys()].find(addr => !targets.includes(addr)) ?? details.keys().next().value!;
+    if (targets.includes(oldest)) capped.add(oldest);
     details.delete(oldest);
     release(oldest);
     revision++;
-    return oldest;
   };
   const reserve = (addr: number, bytes: number) => {
+    const target = targets.includes(addr);
+    // Late offscreen responses may warm free slots, but never displace visible detail.
+    if (!target && details.size === MAX_CACHED_DETAIL_TILES) return false;
     if (!budget) return true;
     const priority = addr === -1 ? 'foreground' : 'background';
     let lease = budget.reserve('xc-tiles', bytes, priority);
@@ -304,12 +308,13 @@ export function installXcField(options: XcFieldOptions): () => void {
       relieve(bytes);
       lease = budget.reserve('xc-tiles', bytes, priority);
     }
-    while (!lease && addr !== -1 && details.size) {
-      if (details.size === MAX_CACHED_DETAIL_TILES) dropOldest();
-      else capped.add(dropOldest());
+    while (!lease && target && details.size) {
+      dropOldest();
       lease = budget.reserve('xc-tiles', bytes, priority);
     }
     if (lease) leases.set(addr, lease);
+    // Capacity can return before the decoder finishes cancelling the refused stream.
+    else if (target) capped.add(addr);
     return !!lease;
   };
 
@@ -328,8 +333,10 @@ export function installXcField(options: XcFieldOptions): () => void {
       candidates.push([addr, dLon * dLon + dLat * dLat]);
     }
     const targetAddrs = candidates.sort((a, b) => a[1] - b[1] || a[0] - b[0]).slice(0, MAX_CACHED_DETAIL_TILES).map(c => c[0]);
-    const sig = `${targetAddrs}`;
-    if (sig !== targetSig) { targetSig = sig; capped.clear(); }
+    if (targetAddrs.length !== targets.length || targetAddrs.some((addr, i) => addr !== targets[i])) {
+      targets = targetAddrs;
+      capped.clear();
+    }
 
     let activeDetails = inflight.size - (inflight.has(-1) ? 1 : 0);
     for (const addr of targetAddrs) {
@@ -345,16 +352,17 @@ export function installXcField(options: XcFieldOptions): () => void {
         if (!isLive(signal, gen)) return;
         inflight.delete(addr);
         failed.delete(addr);
-        while (details.size >= MAX_CACHED_DETAIL_TILES) dropOldest();
         details.set(addr, prepareXcTile(tile, build));
+        if (details.size > MAX_CACHED_DETAIL_TILES) dropOldest();
+        // A tile that finished offscreen can now be evicted to fit the visible detail.
+        if (!targets.includes(addr)) capped.clear();
         revision++;
         paintCurrent();
         requestVisibleDetails(build, gen, signal);
       }, error => {
         if (!isLive(signal, gen)) return;
         inflight.delete(addr);
-        if (error instanceof XcTileCapacityError) capped.add(addr);
-        else {
+        if (!(error instanceof XcTileCapacityError)) {
           failed.add(addr);
           // A sibling may have been refused while we held this reservation.
           if (leases.has(addr)) capped.clear();

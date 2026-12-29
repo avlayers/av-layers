@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { deflateRawSync } from 'node:zlib';
+import { bytesResponse, deferred, fakeFetch } from '~tests/client-fetch';
 import { waitFor } from '~tests/wait-for';
 import { batch, signal } from '@preact/signals';
 import { describe, expect, it, vi } from 'vitest';
@@ -10,6 +11,8 @@ import {
   xcTileAddr, xcTileBounds, type XcPolarId, type XcTile
 } from '@av/contracts/xc-file';
 import { createPreparationBudget, type PinnedBuild, type PreparationBudget } from '@av/client';
+import * as xcClient from '@av/client/xc';
+import { xcTileBytes } from '@av/client/xc-sample';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { STAR_FIELD } from '../../layers/bands';
 import { toUnitPreferences } from '../../platform/units';
@@ -20,7 +23,7 @@ import { fieldChoice } from '../../shell/field-dock';
 import { rgbInk } from '../point/tier-colours';
 import { installXcField } from './xc-field';
 import { xcLegend } from './xc-install';
-import { sampleXcRgba, XC_MIN_KM, xcHtml, xcStatusFor } from './xc-status';
+import { sampleXcRgba, XC_MIN_KM, xcHtml, xcStatusFor, type XcDisplay } from './xc-status';
 
 const metricUnits = toUnitPreferences('metric');
 const imperialUnits = toUnitPreferences('imperial');
@@ -1093,6 +1096,90 @@ describe('XC reach Field & status formatting', () => {
     } finally {
       globalThis.fetch = origFetch;
     }
+  });
+
+  it.each(['pressure', 'warm', 'impossible', 'late refusal', 'zoom out', 'late fetch'])('settles visible XC detail after an in-flight pan (%s)', async mode => {
+    const build = makeBuild('20261227T060000Z-00000000-0000-0000-0000-0000000000f1');
+    const tile = (x: number, km: number): XcTile => ({
+      model: 'gfs', buildId: build.manifest.buildId,
+      ...(x ? { z: 5, x, y: 11, bounds: xcTileBounds(5, x, 11) } :
+        { z: 0, x: 0, y: 0, bounds: [0, 40, 23, 50], detailTiles: [xcTileAddr(45, 5), xcTileAddr(45, 16)] }),
+      columns: 2, rows: 2, polars: XC_POLARS, frames: ['f001'], activeFrames: [0],
+      cellFlags: new Uint8Array(4).fill(XC_CELL_COVERED | XC_CELL_LAND),
+      frameFlags: new Uint8Array(4).fill(XC_FRAME_DAYLIGHT),
+      openCodes: XC_POLARS.map(() => new Uint8Array(4).fill(encodeXcKm(km))),
+      closedCodes: XC_POLARS.map(() => new Uint8Array(4).fill(encodeXcKm(km)))
+    });
+    const overview = tile(0, 60), west = tile(16, 90);
+    // Direction planes make the eastern tile too large even after eviction.
+    const east = mode === 'impossible' ? { ...tile(17, 140), dirCodes: XC_POLARS.map(() => new Uint8Array(4)) } : tile(17, 140);
+    const budget = createPreparationBudget(xcTileBytes(overview) + xcTileBytes(west) + (mode === 'warm' ? xcTileBytes(east) : 0));
+    const fetch = fakeFetch(url => {
+      const t = url.endsWith('/0/0/0') ? overview : url.endsWith('/16/11') ? west : east;
+      return bytesResponse(deflateRawSync(encodeXcTile(t)));
+    });
+    vi.stubGlobal('fetch', fetch);
+
+    // Hold the western response before or after admission while the eastern tile loads.
+    const { fetchXcTile } = xcClient, westPending = deferred(), resume = deferred();
+    const refused = deferred(), releaseRefusal = deferred();
+    const requests = vi.spyOn(xcClient, 'fetchXcTile').mockImplementation(async (...args) => {
+      try {
+        const holdWest = args[2].x === west.x;
+        if (holdWest && mode === 'late fetch') { westPending.resolve(); await resume.promise; }
+        const decoded = await fetchXcTile(...args);
+        if (holdWest && mode !== 'late fetch') { westPending.resolve(); await resume.promise; }
+        return decoded;
+      } catch (error) {
+        if (mode === 'late refusal') { refused.resolve(); await releaseRefusal.promise; }
+        throw error;
+      }
+    });
+    let lon = 5, zoom = 8, settle!: () => void, display: XcDisplay | null = null;
+    const map = {
+      getBounds: () => ({ getWest: () => lon - 1, getEast: () => lon + 1, getSouth: () => 44, getNorth: () => 46 }),
+      getZoom: () => zoom, getStyle: () => ({ layers: [] }),
+      getSource: () => ({ updateImage: vi.fn() }), getLayer: () => ({}), setPaintProperty: vi.fn(),
+      on: (ev: string, fn: () => void) => { if (ev === 'moveend') settle = fn; }, off: vi.fn()
+    } as unknown as MapLibreMap;
+    const destroy = installXcField({
+      map, baseUrl: 'https://api.windmark.test', budget,
+      build: signal(build), frame: signal('f001'), timeZone: signal('UTC'),
+      active: signal(true), shape: signal('open'), windowMode: signal('hour'),
+      polar: signal('pg-sport'), opacity: signal(0.8),
+      onDisplay: d => { display = d; }, onFailed: vi.fn(), onVisible: vi.fn()
+    });
+    try {
+      await westPending.promise;
+      settle();
+      expect(budget.used).toBe(xcTileBytes(overview) + (mode === 'late fetch' ? 0 : xcTileBytes(west)));
+      lon = 16;
+      settle();
+      const firstEast = requests.mock.results[2]!.value, fits = mode === 'warm' || mode === 'late fetch';
+      if (mode === 'late refusal') await refused.promise;
+      else if (fits) await expect(firstEast).resolves.toMatchObject({ x: east.x });
+      else await expect(firstEast).rejects.toBeInstanceOf(xcClient.XcTileCapacityError);
+      if (mode === 'zoom out') { zoom = 4; settle(); }
+      resume.resolve();
+      const heldWest = requests.mock.results[1]!.value;
+      if (mode === 'late fetch') await expect(heldWest).rejects.toBeInstanceOf(xcClient.XcTileCapacityError);
+      else await heldWest;
+      releaseRefusal.resolve();
+      if (mode === 'zoom out') { zoom = 8; settle(); }
+      if (mode === 'impossible') await expect(requests.mock.results[3]?.value).rejects.toBeInstanceOf(xcClient.XcTileCapacityError);
+      else await waitFor(() => expect(display?.read(45, lon)?.km).toBe(140));
+      settle();
+      expect(display!.read(45, 5)?.km).toBeCloseTo(mode === 'warm' ? 90 : 60);
+      expect(display!.read(45, lon)?.km).toBe(mode === 'impossible' ? 60 : 140);
+      expect(fetch).toHaveBeenCalledTimes(fits ? 3 : 4);
+      expect(budget.used).toBe(mode === 'impossible' ? xcTileBytes(overview) : budget.limit);
+    } finally {
+      resume.resolve();
+      releaseRefusal.resolve();
+      destroy();
+      requests.mockRestore();
+    }
+    expect(budget.used).toBe(0);
   });
 
   it('reserves the active overview tile under foreground priority and survives background budget exhaustion', async () => {
