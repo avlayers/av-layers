@@ -1,5 +1,5 @@
 import type { Grid, LambertConformalGrid, RotatedLatLonGrid } from './grid-schema.js';
-import { lonNear } from './longitude.js';
+import { lonNear } from './longitude.ts';
 export type { Grid, LambertConformalGrid, RegularLatLonGrid, RotatedLatLonGrid } from './grid-schema.js';
 export { lonNear };
 
