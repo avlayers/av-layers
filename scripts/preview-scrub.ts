@@ -4,6 +4,7 @@
 // loaded box, zooms in, zooms out and pans back, each until in-flight requests settle.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright';
 import { prepareFixtureData, startFixtureStack } from './fixture-stack.js';
 import {
@@ -94,25 +95,28 @@ async function waitForFinalRequestedPaint(page: Page, firstPressAt: number, time
   }, { since: firstPressAt, requireWind }, { timeout: timeoutMs }).catch(() => undefined);
 }
 
-const options = parseScrubOptions(process.argv.slice(2));
-let fixtureData: Awaited<ReturnType<typeof prepareFixtureData>> | null = null;
-let fixtureStack: Awaited<ReturnType<typeof startFixtureStack>> | null = null;
-let browser: Browser | null = null;
-try {
-  if (options.fixture) {
-    const fixtureFrames = Math.max(8, options.steps + options.fast + 1);
-    const frameHours = Array.from({ length: fixtureFrames }, (_, index) => index + 1);
-    fixtureData = await prepareFixtureData({ frameHours });
-    fixtureStack = await startFixtureStack(fixtureData);
-  }
-  const expectedBuildId = fixtureData?.buildId ?? null;
-  const initialValidTime = fixtureData?.frames[0]?.validTime ?? null;
-  const baseUrl = fixtureStack
-    ? `${fixtureStack.baseUrl}/?lat=40&lon=-100&z=3${initialValidTime ? `&t=${encodeURIComponent(initialValidTime)}` : ''}`
-    : options.url!;
-  const targetUrl = scrubUrl(baseUrl, options.profile);
+type Options = ReturnType<typeof parseScrubOptions>;
+type Data = Awaited<ReturnType<typeof prepareFixtureData>>;
 
-  browser = await launchBrowser();
+/** Enough frames for the forward presses and at least eight to exercise prefetch. */
+export function scrubHours(options: Options): number[] {
+  return Array.from({ length: Math.max(8, options.steps + options.fast + 1) }, (_, index) => index + 1);
+}
+
+/** Start a fresh browser even when sharing the fixture with the resume smoke. */
+export async function runScrub(options: Options, fixture?: { data: Data; baseUrl: string }): Promise<void> {
+  const baseUrl = fixture
+    ? `${fixture.baseUrl}/?lat=40&lon=-100&z=3&t=${encodeURIComponent(fixture.data.frames[0]!.validTime)}`
+    : options.url!;
+  const browser = await launchBrowser();
+  try {
+    await measure(browser, options, scrubUrl(baseUrl, options.profile), fixture?.data.buildId ?? null);
+  } finally {
+    await browser.close();
+  }
+}
+
+async function measure(browser: Browser, options: Options, targetUrl: string, expectedBuildId: string | null): Promise<void> {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const tracker = createRequestTracker();
   page.on('request', request => tracker.onStart(request, request.url()));
@@ -293,8 +297,20 @@ try {
     for (const problem of problems) console.error(`FAIL ${problem}`);
     process.exitCode = 1;
   }
-} finally {
-  await browser?.close();
-  await fixtureStack?.close();
-  await fixtureData?.dispose();
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const options = parseScrubOptions(process.argv.slice(2));
+  if (!options.fixture) await runScrub(options);
+  else {
+    const data = await prepareFixtureData({ frameHours: scrubHours(options) });
+    let stack: Awaited<ReturnType<typeof startFixtureStack>> | undefined;
+    try {
+      stack = await startFixtureStack(data);
+      await runScrub(options, { data, baseUrl: stack.baseUrl });
+    } finally {
+      await stack?.close();
+      await data.dispose();
+    }
+  }
 }

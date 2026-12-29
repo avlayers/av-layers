@@ -1,14 +1,16 @@
 // Resume smoke check: the preview on the synthetic fixture at a phone's size, touch and time zone.
-// Usage: node --import tsx scripts/resume-smoke.ts [--chrome /path/to/chrome] [--wind]
+// Usage: node --import tsx scripts/resume-smoke.ts [--chrome /path/to/chrome] [--wind] [--scrub]
 // Checks: the time shown is the time in the link; an hour whose reads fail on the network shows the hour before, marked
 // unavailable; once the browser is back online that hour loads without another tap. Phone layout is the compact-viewport
 // smoke's, offline packs pack-smoke's. Other hosts (basemap, fonts, terrain) answer empty, so a run asks nothing of them.
 import { parseArgs } from 'node:util';
 import { chromium, type Page } from 'playwright';
+import { parseScrubOptions } from './preview-scrub-marks.js';
+import { runScrub, scrubHours } from './preview-scrub.js';
 import { runWindFeatureSmoke } from './wind-feature-smoke.js';
 import { prepareFixtureData, startFixtureStack } from './fixture-stack.js';
 
-const { values } = parseArgs({ options: { chrome: { type: 'string' }, wind: { type: 'boolean' } } });
+const { values } = parseArgs({ options: { chrome: { type: 'string' }, wind: { type: 'boolean' }, scrub: { type: 'boolean' } } });
 const checks: Array<{ name: string; ok: boolean; detail?: string }> = [];
 const check = (name: string, ok: boolean, detail?: string) => { checks.push({ name, ok, ...(detail ? { detail } : {}) }); };
 
@@ -21,7 +23,8 @@ async function eventually(test: () => Promise<boolean>, ms = 15_000): Promise<bo
   return test();
 }
 
-const data = await prepareFixtureData();
+const scrub = values.scrub ? parseScrubOptions(['--fixture', '--profile', 'full', '--steps', '2', '--fast', '2']) : null;
+const data = await prepareFixtureData(scrub ? { frameHours: scrubHours(scrub) } : {});
 const stack = await startFixtureStack(data);
 const args = process.platform === 'linux' ? ['--no-sandbox'] : undefined;
 const browser = values.chrome ? await chromium.launch({ executablePath: values.chrome, args })
@@ -43,7 +46,9 @@ try {
   await context.route(url => url.href.startsWith(`${stack.apiUrl}/`) && /\/data\/f002\b|\/data-layout$/.test(url.pathname), route => offline ? route.abort('internetdisconnected') : route.fallback());
   const page = await context.newPage(), errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto(`${stack.baseUrl}/?lat=40&lon=-100&z=7`);
+  // The scrub fixture is longer. Start on its first hour so the next tap still requests f002.
+  const start = scrub ? `&t=${encodeURIComponent(data.frames[0]!.validTime)}` : '';
+  await page.goto(`${stack.baseUrl}/?lat=40&lon=-100&z=7${start}`);
   await page.waitForFunction(() => performance.getEntriesByName('av:presented').length > 0, undefined, { timeout: 60_000 });
 
   const first = await readout(page);
@@ -67,6 +72,10 @@ try {
   check('the failed hour loads once the network is back, without another tap', resumed, (await readout(page)).text);
 
   check('no page errors', errors.length === 0, errors.join(' | '));
+  if (scrub && checks.every(item => item.ok)) {
+    await context.close();
+    await runScrub(scrub, { data, baseUrl: stack.baseUrl });
+  }
 } finally {
   await browser.close().catch(() => {});
   await stack.close();
