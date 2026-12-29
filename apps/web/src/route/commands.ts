@@ -13,6 +13,7 @@ import {
   routeLine,
   withoutRepeats,
   WORLD,
+  xNear,
   type Pos
 } from '@av/pilot';
 import { clamp, minBy, stepped } from '@av/sky/math';
@@ -129,9 +130,14 @@ function undo(): void {
   if (removed) S.routes = [removed, ...S.routes];
   else if (!S.route.points.every(inSight)) showLine();
 }
+function shiftMapFor(from: readonly Pos[], to: readonly Pos[]): void {
+  if (!from.length || !to.length) return;
+  const shift = Math.round((to[0]![0] - from[0]![0]) / WORLD);
+  if (shift) S.map.x += shift * WORLD;
+}
 /** Replaces the line, unless the new one is too long to be saved and sent. */
 function change(points: readonly Pos[]): void {
-  const line = withoutRepeats(routeLine(points));
+  const line = withoutRepeats(points);
   if (!isSendable(line)) {
     toast('route', `At most ${MAX_POINTS} turnpoints, ${format().distance(MAX_LENGTH_M)}`);
     return;
@@ -142,15 +148,16 @@ function change(points: readonly Pos[]): void {
     endLinked();
     clearSchedule();
   }
-  if (points.length && line.length) {
-    const shift = Math.round((line[0]![0] - points[0]![0]) / WORLD);
-    if (shift) S.map.x += shift * WORLD;
-  }
+  shiftMapFor(points, line);
   lay(line, S.route);
 }
-/** Shows a line while it is dragged, which began with `remember`. */
-export const pull = (points: readonly Pos[]): void =>
-  lay(withoutRepeats(routeLine(points)), S.route.history.at(-1) ?? S.route);
+/** Shows a line while it is dragged, keeping it in the drag's world copy until `settle`. */
+export function pull(points: readonly Pos[]): void {
+  const line = withoutRepeats(points);
+  const shift = points.length && line.length ? Math.round((points[0]![0] - line[0]![0]) / WORLD) * WORLD : 0;
+  const shown = shift ? line.map(([x, y]): Pos => [x + shift, y]) : line;
+  lay(shown, S.route.history.at(-1) ?? S.route);
+}
 /** Ends a drag that began with `remember`: one step for undo. */
 export function settle(points: readonly Pos[]): void {
   restore();
@@ -159,9 +166,9 @@ export function settle(points: readonly Pos[]): void {
 /** A tap this close to a launch selects the launch, m; less on a closer map. */
 const SNAP_M = 700;
 function snapped(at: Pos): Pos {
-  const base = routeLine([at])[0]!;
-  const nearest = minBy(launchesInView(), ({ spot }) => distance(spot.at, base))?.spot.at;
-  return nearest && distance(nearest, base) < SNAP_M / Math.max(1, S.map.k) ? nearest : at;
+  const away = (pos: Pos): number => distance([xNear(pos[0], at[0]), pos[1]], at);
+  const nearest = minBy(launchesInView(), ({ spot }) => away(spot.at))?.spot.at;
+  return nearest && away(nearest) < SNAP_M / Math.max(1, S.map.k) ? [xNear(nearest[0], at[0]), nearest[1]] : at;
 }
 /** Moves the start of a line that was drawn or dragged to the launch it is meant for. */
 export const fromLaunch = ([start, ...rest]: readonly Pos[]): readonly Pos[] =>
@@ -197,7 +204,7 @@ function endLinked(): void {
   assign(S.route, { ...ownSpeed(S), own: null });
 }
 function setRoute(points: readonly Pos[]): void {
-  const line = withoutRepeats(routeLine(points));
+  const line = withoutRepeats(points);
   if (!isSendable(line)) {
     toast('route', `At most ${MAX_POINTS} turnpoints, ${format().distance(MAX_LENGTH_M)}`);
     return;
@@ -300,8 +307,9 @@ define({
     const place = selectedPlace();
     if (!place) return;
     const { at, t, z } = place;
-    act(`glide-from:${at.join()};${heightAt(at, z)};${t}`);
-    flyTo(at, AT_GLIDE);
+    const base = routeLine([at])[0]!;
+    act(`glide-from:${base.join()};${heightAt(at, z)};${t}`);
+    flyTo(base, AT_GLIDE);
   },
   /** Moves the wing to a distance from the start, m. */
   'route-at': metres => moveWing(Number(metres)),

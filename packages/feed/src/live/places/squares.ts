@@ -2,7 +2,7 @@
 import { SITE_SQUARES } from '@av/client/site-squares';
 import { SITE_TILES } from '@av/client/site-version';
 import { eachRow, validSection, type SiteIndex } from '@av/client/sites';
-import { isInBox, placeId, WORLD, xy, type Box, type Listed, type Pos } from '@av/pilot';
+import { isInBox, placeId, WORLD, xNear, xy, type Box, type Listed, type Pos } from '@av/pilot';
 import type { Fit } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import { blank, lackOf, ready, worstLack, type Reading } from '../../reading.ts';
@@ -83,8 +83,9 @@ export function createSquares(requests: RequestCache, load: LoadSites) {
     );
   };
   const inside = (answers: readonly Reading<readonly Row[]>[], box: Box): Reading<readonly Row[]> => {
+    const mid = (box[0] + box[2]) / 2;
     const rows = answers.flatMap(answer =>
-      answer.state === 'ready' ? answer.value.filter(({ at }) => isInBox(box, at)) : []
+      answer.state === 'ready' ? answer.value.filter(({ at }) => isInBox(box, [xNear(at[0], mid), at[1]])) : []
     );
     const lack = worstLack(answers.map(lackOf));
     return lack && !rows.length ? lack : ready(rows, lack);

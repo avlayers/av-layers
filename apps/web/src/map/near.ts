@@ -1,7 +1,7 @@
 /** Names of places on the map, and of lines between them. */
 import { valueOf } from '@av/feed';
 import { isSummit, isTown, type Name } from '@av/map';
-import { distance, latLon, routeLine, type Pos } from '@av/pilot';
+import { distance, latLon, xNear, type Pos } from '@av/pilot';
 import { minBy } from '@av/sky/math';
 import { launchOfTurnpoint } from '../core/placeat.ts';
 import { mapStage } from './MapView.tsx';
@@ -9,18 +9,16 @@ import { mapStage } from './MapView.tsx';
 const SUMMIT_M = 600;
 const VILLAGE_M = 3000;
 const landNames = (): readonly Name[] => mapStage()?.land?.names() ?? [];
+const awayFrom = (a: Pos, b: Pos): number => distance([xNear(a[0], b[0]), a[1]], b);
 /** The town nearest to a position, at any distance. */
-export const townNear = (at: Pos): string | null => {
-  const base = routeLine([at])[0]!;
-  return minBy(landNames().filter(isTown), one => distance(one.at, base))?.text ?? null;
-};
+export const townNear = (at: Pos): string | null =>
+  minBy(landNames().filter(isTown), one => awayFrom(one.at, at))?.text ?? null;
 /** The summit at a place, else the nearest village, else its coordinates. */
 export function nameAround(at: Pos): string {
-  const base = routeLine([at])[0]!;
   const names = landNames();
   const nearest = (list: readonly Name[], reach: number): string | null => {
-    const name = minBy(list, one => distance(one.at, base));
-    return name && distance(name.at, base) < reach ? name.text : null;
+    const name = minBy(list, one => awayFrom(one.at, at));
+    return name && awayFrom(name.at, at) < reach ? name.text : null;
   };
   const { lat, lon } = latLon(at);
   return (

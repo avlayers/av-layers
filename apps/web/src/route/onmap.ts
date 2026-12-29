@@ -1,7 +1,7 @@
 /** The route on the map: its line in the colours of its verdicts, turnpoints to drag, and drawing by hand. */
 import { valueOf } from '@av/feed';
 import { trace, type MapDrag, type Stage } from '@av/map';
-import { between, passingAt, simplified, wayReason, type Flight, type Pos } from '@av/pilot';
+import { between, passingAt, simplified, wayReason, xNear, type Flight, type Pos } from '@av/pilot';
 import { drawn } from '@av/tokens';
 import { iconSvg, markSvg } from '@av/ui';
 import { placeNow } from '../core/bars.ts';
@@ -78,9 +78,10 @@ function drawLine(
   c.lineWidth = width;
   c.setLineDash([...dash]);
   c.beginPath();
+  const dx = points.length ? xNear(points[0]![0], stage.view.x) - points[0]![0] : 0;
   trace(
     c,
-    points.map(at => stage.at(...at))
+    points.map(([x, y]) => stage.at(x + dx, y))
   );
   c.stroke();
   c.setLineDash([]);

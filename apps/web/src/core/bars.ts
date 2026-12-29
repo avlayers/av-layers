@@ -1,6 +1,6 @@
 /** The bars of the time bar: of the open launch, of the open pane, or of the launch that stands for the view. */
 import { LOADING, mapReading, ready, valueOf, type Choice, type Reading } from '@av/feed';
-import { isInBox, latLon, type LatLon, type Pos, type Spot } from '@av/pilot';
+import { isInBox, latLon, xNear, type LatLon, type Pos, type Spot } from '@av/pilot';
 import { minBy } from '@av/sky/math';
 import { assessAt, assessDay, type Assessment } from './assessment.ts';
 import { barOf, hillsOf, NO_BAR, soonBars, type Bar, type Bars } from './bar.ts';
@@ -25,7 +25,12 @@ let near: Reading<Spot> | null = null;
 /** The start of the open route. */
 const startOnly = (): Pos | undefined => (S.pane === 'route' ? S.route.points[0] : undefined);
 /** On the map, or under a pane of a phone. */
-const isStillThere = ({ at }: Spot): boolean => isInView(at) || (!isWide() && isInBox(wholeBox(), at));
+const isStillThere = ({ at }: Spot): boolean => {
+  if (isInView(at)) return true;
+  if (isWide()) return false;
+  const box = wholeBox();
+  return isInBox(box, [xNear(at[0], (box[0] + box[2]) / 2), at[1]]);
+};
 /**
  * The place that stands for the view: the launch nearest to the start of a new route, else the one that the pilot had open last, else the one
  * nearest to the centre of the map. Without launches it is the start or the centre itself. A launch stands for the view as long as it is there,
@@ -48,7 +53,7 @@ function nearest(): Reading<Spot> {
   /* while the map moves every place on the way would load */
   if (near && isMapMoving()) return near;
   const [x, y] = start ?? [S.map.x, S.map.y];
-  const launch = minBy(all ?? [], ({ at }) => Math.hypot(at[0] - x, at[1] - y));
+  const launch = minBy(all ?? [], ({ at }) => Math.hypot(xNear(at[0], x) - x, at[1] - y));
   const centre = (): Reading<Spot> => (launches.state === 'loading' ? launches : feed().spot(latLon([x, y])));
   near = launch ? ready(launch) : centre();
   S.standIn = launch ?? null;

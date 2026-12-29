@@ -1,5 +1,5 @@
 /** Finds places by id, or by a touch on the map. */
-import type { Pos, Spot } from '@av/pilot';
+import { xNear, type Pos, type Spot } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import { minBy } from '@av/sky/math';
 import { S } from '../core/state.ts';
@@ -22,7 +22,7 @@ export const isSaved = ({ id }: Spot): boolean => S.saved.some(one => one.id ===
 /** A touch this close to a launch selects it, px. */
 const TOUCH_PX = 23;
 export function launchNear([x, y]: Pos): Spot | null {
-  const away = ({ at }: Spot): number => Math.hypot(at[0] - x, at[1] - y);
+  const away = ({ at }: Spot): number => Math.hypot(xNear(at[0], x) - x, at[1] - y);
   const nearest = minBy(
     launchesInView().map(({ spot }) => spot),
     away

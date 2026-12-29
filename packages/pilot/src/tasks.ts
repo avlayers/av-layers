@@ -128,5 +128,5 @@ export const taskFile = (
 ): { readonly name: string; readonly type: string; readonly text: string } => ({
   name: `route.${format}`,
   type: FILES[format].type,
-  text: FILES[format].text(points)
+  text: FILES[format].text(points.map(point => ({ ...point, lon: lonNear(point.lon, 0) })))
 });
