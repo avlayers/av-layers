@@ -1,4 +1,5 @@
 import { waitFor } from '~tests/wait-for.js';
+import { deferred } from '~tests/client-fetch';
 import { routeSampleValues, type ForecastRequestSpec, type RouteSampleValues } from '@av/client';
 import type { RouteEstimateResponse } from '@av/contracts/xc-route';
 import { SUPPORT_CUMULUS } from '@av/contracts/layers';
@@ -1685,6 +1686,69 @@ describe('XC route suggestions', () => {
 
   const include = () => [...host.querySelectorAll('button')].find(b => b.textContent === 'Include controlled airspace')!;
 
+  it('keeps one background estimate across nonlaunch edits', async () => {
+    const { session, planner, request, build, settled } = suggestionSession();
+    const { promise: response, resolve } = deferred<Response>();
+    request.mockImplementationOnce(() => ({ response, settled: response.then(() => {}), promote() {}, cancel() {} }));
+    try {
+      await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+      const [spec] = request.mock.calls[0]!;
+      expect(spec.priority).toBe('background');
+      for (let i = 0; i < 5; i++) planner.add({ lat: 45.1 + i * 0.12, lon: 8.1 });
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(spec.init!.signal!.aborted).toBe(false);
+      resolve(Response.json(openEstimate(build.manifest.buildId)));
+      await settled(111);
+      expect(planner.points()).toHaveLength(7);
+    } finally { session.restore(null, false); }
+  });
+
+  it.each(['turnpoint', 'map time'] as const)('refreshes day choices without replacing a newer %s', async which => {
+    const { session, planner, store, suggest, request, finish, settled, selectFrame } = suggestionSession();
+    try {
+      const signal = await suggest();
+      if (which === 'turnpoint') planner.add({ lat: 45.1, lon: 8.1 });
+      else {
+        store.writer.forecast({ selectedFrame: 'h18' });
+        store.writer.intent({ requestedTime: '2026-03-30T18:00:00.000Z' });
+        expect(session.briefing().routeAt).toBe('2026-03-30T18:00:00.000Z');
+      }
+      const edited = planner.points(), before = session.briefing();
+      expect(signal.aborted).toBe(false);
+      finish();
+      await settled(222);
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(planner.points()).toBe(edited);
+      expect(session.briefing()).toEqual(before);
+      expect(selectFrame).not.toHaveBeenCalled();
+    } finally { session.restore(null, false); }
+  });
+
+  it('keeps a departure selected while Suggest controls load', async () => {
+    const controls = await import('./route-suggestions'), gate = deferred();
+    vi.doMock('./route-suggestions', () => gate.promise.then(() => controls));
+    const { session, button, store, request, finish, settled, selectFrame } = suggestionSession();
+    try {
+      session.suspend(false)!();
+      const before = session.encoded();
+      button('[title="Suggest XC route"]').click();
+      store.writer.forecast({ selectedFrame: 'h18' });
+      store.writer.intent({ requestedTime: '2026-03-30T18:00:00.000Z' });
+      expect(request).not.toHaveBeenCalled();
+      gate.resolve();
+      finish();
+      await settled(222);
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(session.encoded()).toBe(before);
+      expect(session.briefing().routeAt).toBe('2026-03-30T18:00:00.000Z');
+      expect(selectFrame).not.toHaveBeenCalled();
+    } finally {
+      gate.resolve();
+      session.restore(null, false);
+      vi.doUnmock('./route-suggestions');
+    }
+  });
+
   it('requires a pick for controlled airspace and keeps the warning with an unscheduled route through undo and reopen', async () => {
     vi.stubGlobal('localStorage', win.localStorage);
     const { session, planner, button, settled, build, respond } = suggestionSession();
@@ -1966,13 +2030,15 @@ describe('XC route suggestions', () => {
     } finally { session.restore(null, false); }
   });
 
-  it.each(['close', 'move', 'height', 'build'] as const)('discards the old foreground response on %s', async change => {
+  it.each(['close', 'move', 'height', 'build', 'model'] as const)('discards the old foreground response on %s', async change => {
     const { session, planner, store, build, suggest, finish, selectFrame, button } = suggestionSession();
     try {
       const signal = await suggest();
       if (change === 'close') session.restore(null, false);
-      else if (change === 'build') {
-        store.writer.forecast({ build: { ...build, manifest: { ...build.manifest, buildId: '20260330T000000Z-00000000-0000-4000-8000-000000000002' } } });
+      else if (change === 'build' || change === 'model') {
+        const next = makeBuild(change === 'build' ? 'gfs' : 'icon-eu', '2026-03-30T00:00:00Z', 24, '20260330T000000Z-00000000-0000-4000-8000-000000000002');
+        next.manifest.expiresAt = build.manifest.expiresAt;
+        store.writer.forecast({ build: next });
       } else {
         const [launch, finish] = planner.points();
         planner.edit([{ ...launch!, ...(change === 'move' ? { lon: 8.1 } : { launchAltM: 456 }) }, finish!]);
