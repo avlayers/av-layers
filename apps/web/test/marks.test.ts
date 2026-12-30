@@ -1,7 +1,10 @@
 /** The marks of the launches on the map, and the picker of what else is on it. */
 import { expect, it } from 'vitest';
+import { blank, LOADING, mapReading } from '@av/feed';
+import { bareSpot } from '@av/pilot';
+import { assessAll, assessHour } from '../src/core/assessment.ts';
 import { S } from '../src/core/state.ts';
-import { go, open, settle, textOf, textsOf } from './app.ts';
+import { changed, feed, find, findAll, go, open, settle, textOf, textsOf, use } from './app.ts';
 
 it('of launches are signs, except for the chosen one, which has its name and its value', async () => {
   const labels = (): readonly (string | null)[] =>
@@ -47,4 +50,51 @@ it('gives the ring back to the launch of the pilot when it is on the map again, 
   };
   const away = await ringAt(6000);
   expect([away === 'elfer', await ringAt(6040), await ringAt(0)]).toEqual([false, away, 'elfer']);
+});
+
+it('keeps a named launch waiting for its height while its neighbors get verdicts', async () => {
+  const mark = () => find('.mark-pin[data-id=elfer]').getAttribute('aria-label')?.split(', ')[1];
+  const withoutHeight = (state: 'pending' | 'lost' | 'closed', alone = false) =>
+    changed({
+      launches: view =>
+        mapReading(feed.launches(view), spots =>
+          spots
+            .filter(spot => spot.id === 'elfer' || (!alone && spot.id === 'seegrube'))
+            .map(spot => (spot.id === 'elfer' ? bareSpot({ ...spot, alt: 0, closed: state === 'closed' }) : spot))
+        ),
+      launchHours: (...args) =>
+        mapReading(feed.launchHours(...args), hours => {
+          const known = new Map(alone ? [] : hours);
+          if (state === 'lost') known.set('elfer', null);
+          else known.delete('elfer');
+          return known;
+        })
+    });
+  use(withoutHeight('pending'));
+  await open('layer:top');
+  expect(mark()).toBe('Loading');
+  expect(findAll('.mark-pin .mark[data-verdict=ok]').length).toBeGreaterThan(0);
+  await settle();
+  expect(mark()).toBe('Loading');
+  use(feed);
+  await settle();
+  expect(mark()).toBe('In limits');
+  for (const [state, verdict] of [
+    ['pending', 'Loading'],
+    ['lost', 'No launch data'],
+    ['closed', 'No-go']
+  ] as const) {
+    use(withoutHeight(state, true));
+    await settle();
+    expect(mark()).toBe(verdict);
+  }
+});
+
+it('keeps a saved launch without terrain unavailable during a weather refresh', async () => {
+  use(changed({ spot: () => blank('failed'), hoursAt: () => LOADING }));
+  await open();
+  const spot = bareSpot({ id: 'saved', lat: 47.1, lon: 11.32, name: 'Saved', area: '', kind: 'launch' });
+  const [saved] = assessAll([spot]);
+  expect(saved!.call.reason).toBe('start-unchecked');
+  expect(assessHour(spot, undefined).call.reason).toBe('start-unchecked');
 });
