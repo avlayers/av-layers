@@ -7,7 +7,7 @@
  * - Caps flight ceilings beneath overhanging controlled/no-go shelves (`CTA`, `TMA`, `LTA`, `UTA`, restricted shelves) and
  *   normalizes legacy OpenAIP New Zealand Class B `CFZ` (dropped) and Class A `MBZ` (`radio`, non-limiting).
  * - Retains conditional `danger` polygons (`k === 'danger'`) for soft avoidance and cockpit flagging without hard-blocking.
- * - Enforces exact segment-polygon intersection against hard-blocked `nogo`/`ctl` polygons and vertical-bound checks for `danger`.
+ * - Traces each leg once against the polygons it meets, so a step along it looks up its height limit and danger contact.
  */
 export const AIRSPACE_TILE_ZOOM = 7;
 const EXTENT = 8192, TILES = 1 << AIRSPACE_TILE_ZOOM, FOOT_M = 0.3048, BUF_M = 30, RAD = Math.PI / 180;
@@ -36,14 +36,19 @@ type BlockingAirspace =
   | { readonly kind: 'ceiling'; readonly flightLevel: number }
   | { readonly kind: 'ceiling'; readonly floorM: number; readonly datum: 'MSL' | 'AGL' };
 
+/** The airspace along one leg. `t0` and `t1` are shares of the leg, 0 to 1. */
+interface LegAirspace {
+  maxAltitudeM(t0: number, t1: number, groundM: number): number;
+  touchesDanger(t0: number, t1: number, groundM: number, altLoM: number, altHiM: number): boolean;
+}
+
 export interface XcAirspaceIndex {
   readonly empty?: boolean;
   maxAltitudeM(lat: number, lon: number, groundM: number): number;
   readonly blockingCeiling?: (lat: number, lon: number, groundM: number) => BlockingAirspace | null;
   readonly hasFreeCarveout?: (lat: number, lon: number, groundM: number) => boolean;
-  readonly segmentMaxAltitudeM?: (lat0: number, lon0: number, lat1: number, lon1: number, groundM: number) => number;
+  readonly traceLeg?: (lat0: number, lon0: number, lat1: number, lon1: number) => LegAirspace;
   readonly touchesDanger?: (lat: number, lon: number, groundM: number, altM: number, altHiM?: number) => boolean;
-  readonly segmentTouchesDanger?: (lat0: number, lon0: number, lat1: number, lon1: number, groundM: number, altLoM: number, altHiM?: number) => boolean;
 }
 
 const airspaceTileKey = (x: number, y: number): number => x * TILES + y;
@@ -307,17 +312,6 @@ function segsIntersect(ax: number, ay: number, bx: number, by: number, cx: numbe
   return !((d3 > 0 && d4 > 0) || (d3 < 0 && d4 < 0));
 }
 
-function segHitsPoly(p: AirspacePoly, ax: number, ay: number, bx: number, by: number, x0: number, y0: number, x1: number, y1: number): boolean {
-  if (x1 < p.x0 || x0 > p.x1 || y1 < p.y0 || y0 > p.y1) return false;
-  if (containsPt(p, ax, ay) || containsPt(p, bx, by)) return true;
-  for (const ring of p.rings) {
-    for (let i = 0, n = ring.length, j = n - 2; i < n; j = i, i += 2) {
-      if (segsIntersect(ax, ay, bx, by, ring[i]!, ring[i + 1]!, ring[j]!, ring[j + 1]!)) return true;
-    }
-  }
-  return false;
-}
-
 function pushSegPolyTs(p: AirspacePoly, ax: number, ay: number, bx: number, by: number, out: number[]): void {
   const sdx = bx - ax, sdy = by - ay;
   for (const ring of p.rings) {
@@ -337,40 +331,54 @@ function pushSegPolyTs(p: AirspacePoly, ax: number, ay: number, bx: number, by: 
   }
 }
 
-function ctlCarvedCap(p: AirspacePoly, frees: readonly AirspacePoly[], ax: number, ay: number, bx: number, by: number, g: number): number {
-  const ts = [0, 1];
-  pushSegPolyTs(p, ax, ay, bx, by, ts);
-  const ctlCrossings = ts.slice(2);
-  for (const f of frees) pushSegPolyTs(f, ax, ay, bx, by, ts);
-  ts.sort((a, b) => a - b);
-  let carved = Infinity, anyIn = false;
-  const bestFreeAt = (mx: number, my: number) => {
+/** A stretch of a leg inside a polygon, both ends included. A corner touch has no length. */
+interface Span { readonly p: AirspacePoly; readonly t0: number; t1: number; }
+
+/** Append the stretches of `a` to `b` inside `p`, scaled to `tA..tB` of the leg. */
+function pushSpans(p: AirspacePoly, ax: number, ay: number, bx: number, by: number, tA: number, tB: number, out: Span[]): void {
+  if (Math.max(ax, bx) < p.x0 || Math.min(ax, bx) > p.x1 || Math.max(ay, by) < p.y0 || Math.min(ay, by) > p.y1) return;
+  const cuts: number[] = [];
+  pushSegPolyTs(p, ax, ay, bx, by, cuts);
+  if (!cuts.length) {
+    if (containsPt(p, ax, ay)) out.push({ p, t0: tA, t1: tB });
+    return;
+  }
+  cuts.sort((a, b) => a - b);
+  const at = (c: number) => tA + (tB - tA) * c;
+  const touch = (c: number) => out.push({ p, t0: at(c), t1: at(c) });
+  let open: Span | undefined, covered = true; // `covered`: the last cut already ends a stretch
+  for (let i = 0; i <= cuts.length; i++) {
+    const c0 = i ? cuts[i - 1]! : 0, c1 = cuts[i] ?? 1, tm = 0.5 * (c0 + c1);
+    if (c1 - c0 <= 1e-9) {
+      if (!i) covered = false;
+      else if (i === cuts.length && !covered) touch(c0);
+    } else if (containsPt(p, ax + (bx - ax) * tm, ay + (by - ay) * tm)) {
+      if (open) open.t1 = at(c1);
+      else out.push(open = { p, t0: at(c0), t1: at(c1) });
+      covered = true;
+    } else {
+      if (!covered) touch(c0);
+      open = undefined;
+      covered = false;
+    }
+  }
+}
+
+/** Height limit where free-flight sectors open a control zone over all of `t0..t1`, else `-Infinity`. A sector that is only touched stays shut. */
+function carvedCap(frees: readonly Span[], t0: number, t1: number, g: number, zoneTopM: number): number {
+  const open = frees.filter(f => {
+    const top = evalLim(f.p.ceil, g);
+    return f.t1 > f.t0 && f.t0 <= t1 && f.t1 >= t0 && top > g && top <= zoneTopM + 1;
+  });
+  const topAt = (t: number) => {
     let best = -Infinity;
-    for (const f of frees) {
-      const top = evalLim(f.ceil, g);
-      if (top > best && containsPt(f, mx, my)) best = top;
-    }
-    return best;
+    for (const f of open) if (f.t0 <= t && f.t1 >= t) best = Math.max(best, evalLim(f.p.ceil, g));
+    return best - BUF_M;
   };
-  for (let i = 0; i < ts.length - 1; i++) {
-    const t0 = ts[i]!, t1 = ts[i + 1]!;
-    if (t1 - t0 <= 1e-7) continue;
-    const tm = 0.5 * (t0 + t1), mx = ax + (bx - ax) * tm, my = ay + (by - ay) * tm;
-    if (!containsPt(p, mx, my)) continue;
-    anyIn = true;
-    const best = bestFreeAt(mx, my);
-    if (best === -Infinity) return -Infinity;
-    carved = Math.min(carved, best - BUF_M);
-  }
-  if (!anyIn) {
-    if (!ctlCrossings.length) return -Infinity;
-    for (const t of ctlCrossings) {
-      const best = bestFreeAt(ax + (bx - ax) * t, ay + (by - ay) * t);
-      if (best === -Infinity) return -Infinity;
-      carved = Math.min(carved, best - BUF_M);
-    }
-  }
-  return carved;
+  const ts = [t0, ...open.flatMap(f => [f.t0, f.t1]).filter(t => t > t0 && t < t1), t1].sort((a, b) => a - b);
+  let cap = Infinity;
+  for (let i = 1; i < ts.length; i++) if (ts[i]! - ts[i - 1]! > 1e-9) cap = Math.min(cap, topAt(0.5 * (ts[i]! + ts[i - 1]!)));
+  return cap === Infinity ? topAt(t0) : cap;
 }
 
 /** The opt-in changes only this query's limits. Cached tiles and the 500 m step stay the same. */
@@ -388,7 +396,7 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
   }
   const visitSegBins = (
     lat0: number, lon0: number, lat1: number, lon1: number,
-    fn: (tile: DecodedAirspaceTile, i0: number, i1: number, ax: number, ay: number, bx: number, by: number) => boolean
+    fn: (tile: DecodedAirspaceTile, i0: number, i1: number, ax: number, ay: number, bx: number, by: number, u0: number, u1: number) => void
   ) => {
     const w0 = worldTile(lat0, lon0), fy1 = worldTile(lat1, lon1).fy;
     const dLon = ((((lon1 - lon0 + 180) % 360) + 360) % 360) - 180;
@@ -403,15 +411,16 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
         const lax = (fx0 - gx) * EXTENT, lay = (fy0 - gy) * EXTENT;
         const lbx = (fx1 - gx) * EXTENT, lby = (fy1 - gy) * EXTENT;
         if (!clipSeg(lax, lay, lbx, lby, 0, 0, EXTENT, EXTENT)) continue;
-        const sx0 = lax + (lbx - lax) * clipT0, sy0 = lay + (lby - lay) * clipT0;
-        const sx1 = lax + (lbx - lax) * clipT1, sy1 = lay + (lby - lay) * clipT1;
+        const u0 = clipT0, u1 = clipT1;
+        const sx0 = lax + (lbx - lax) * u0, sy0 = lay + (lby - lay) * u0;
+        const sx1 = lax + (lbx - lax) * u1, sy1 = lay + (lby - lay) * u1;
         const bx0 = Math.max(0, Math.min(15, Math.min(sx0, sx1) >> 9));
         const bx1 = Math.max(0, Math.min(15, Math.max(sx0, sx1) >> 9));
         const by0 = Math.max(0, Math.min(15, Math.min(sy0, sy1) >> 9));
         const by1 = Math.max(0, Math.min(15, Math.max(sy0, sy1) >> 9));
         if (bx0 === bx1 && by0 === by1) {
           const b = by0 * 16 + bx0, i0 = tile.offsets[b]!, i1 = tile.offsets[b + 1]!;
-          if (i0 < i1 && !fn(tile, i0, i1, sx0, sy0, sx1, sy1)) return;
+          if (i0 < i1) fn(tile, i0, i1, sx0, sy0, sx1, sy1, u0, u1);
           continue;
         }
         for (let by = by0; by <= by1; by++) {
@@ -420,7 +429,7 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
             if (i0 === i1 || !clipSeg(sx0, sy0, sx1, sy1, bx * 512, by * 512, (bx + 1) * 512, (by + 1) * 512)) continue;
             const ax = sx0 + (sx1 - sx0) * clipT0, ay = sy0 + (sy1 - sy0) * clipT0;
             const bxe = sx0 + (sx1 - sx0) * clipT1, bye = sy0 + (sy1 - sy0) * clipT1;
-            if (!fn(tile, i0, i1, ax, ay, bxe, bye)) return;
+            fn(tile, i0, i1, ax, ay, bxe, bye, u0 + (u1 - u0) * clipT0, u0 + (u1 - u0) * clipT1);
           }
         }
       }
@@ -486,38 +495,46 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
     hasFreeCarveout(lat: number, lon: number, groundM: number): boolean {
       return Number.isFinite(idx.maxAltitudeM(lat, lon, groundM)) && lastFree;
     },
-    segmentMaxAltitudeM(lat0: number, lon0: number, lat1: number, lon1: number, groundM: number): number {
-      if (!hasLimits) return Infinity;
-      const g = Number.isFinite(groundM) ? groundM : 0;
-      let cap = Infinity;
-      visitSegBins(lat0, lon0, lat1, lon1, (tile, i0, i1, ax, ay, bx, by) => {
-        const { polys, indices } = tile;
-        const x0 = Math.min(ax, bx), x1 = Math.max(ax, bx), y0 = Math.min(ay, by), y1 = Math.max(ay, by);
-        for (let k = i0; k < i1; k++) {
-          const p = polys[indices[k]!]!;
-          if (!limits(p.kind)) continue;
-          const fM = evalLim(p.floor, g), cM = evalLim(p.ceil, g);
-          if (cM <= g || !segHitsPoly(p, ax, ay, bx, by, x0, y0, x1, y1)) continue;
-          if (fM > g + 1) {
-            cap = Math.min(cap, fM - BUF_M);
-            continue;
+    traceLeg(lat0: number, lon0: number, lat1: number, lon1: number): LegAirspace {
+      const caps: Span[] = [], frees: Span[] = [], dangers: Span[] = [];
+      const dLat = lat1 - lat0, dLon = ((((lon1 - lon0 + 180) % 360) + 360) % 360) - 180;
+      // Short enough that a straight piece on the tile stays within 3 m of the leg.
+      const n = empty ? 0 : Math.max(1, Math.ceil(Math.abs(dLat) / 0.05));
+      for (let i = 0; i < n; i++) {
+        const tA = i / n, tB = (i + 1) / n;
+        visitSegBins(lat0 + dLat * tA, lon0 + dLon * tA, lat0 + dLat * tB, lon0 + dLon * tB, (tile, i0, i1, ax, ay, bx, by, u0, u1) => {
+          for (let k = i0; k < i1; k++) {
+            const p = tile.polys[tile.indices[k]!]!, out = p.kind === 'danger' ? dangers : p.kind === 'free' ? frees : limits(p.kind) ? caps : null;
+            if (out) pushSpans(p, ax, ay, bx, by, tA + (tB - tA) * u0, tA + (tB - tA) * u1, out);
           }
-          if (p.kind === 'nogo') { cap = -Infinity; return false; }
-          const frees: AirspacePoly[] = [];
-          for (let j = i0; j < i1; j++) {
-            const sector = polys[indices[j]!]!;
-            if (sector.kind !== 'free') continue;
-            const top = evalLim(sector.ceil, g);
-            if (top > g && top <= cM + 1 && segHitsPoly(sector, ax, ay, bx, by, x0, y0, x1, y1)) frees.push(sector);
+        });
+      }
+      for (const list of [caps, dangers]) list.sort((a, b) => a.t0 - b.t0);
+      return {
+        maxAltitudeM(t0: number, t1: number, groundM: number): number {
+          const g = Number.isFinite(groundM) ? groundM : 0;
+          let cap = Infinity;
+          for (const s of caps) {
+            if (s.t0 > t1) break;
+            if (s.t1 < t0) continue;
+            const fM = evalLim(s.p.floor, g), cM = evalLim(s.p.ceil, g);
+            if (cM <= g) continue;
+            if (fM > g + 1) cap = Math.min(cap, fM - BUF_M);
+            else cap = Math.min(cap, s.p.kind === 'nogo' ? -Infinity : carvedCap(frees, Math.max(s.t0, t0), Math.min(s.t1, t1), g, cM));
+            if (cap === -Infinity) break;
           }
-          if (!frees.length) { cap = -Infinity; return false; }
-          const carved = ctlCarvedCap(p, frees, ax, ay, bx, by, g);
-          if (carved === -Infinity) { cap = -Infinity; return false; }
-          cap = Math.min(cap, carved);
+          return cap;
+        },
+        touchesDanger(t0: number, t1: number, groundM: number, altLoM: number, altHiM: number): boolean {
+          const g = Number.isFinite(groundM) ? groundM : 0;
+          for (const s of dangers) {
+            if (s.t0 > t1) break;
+            const cM = evalLim(s.p.ceil, g);
+            if (s.t1 >= t0 && cM > g && altHiM >= evalLim(s.p.floor, g) && altLoM <= cM) return true;
+          }
+          return false;
         }
-        return true;
-      });
-      return cap;
+      };
     },
     touchesDanger(lat: number, lon: number, groundM: number, altM: number, altHiM = altM): boolean {
       if (!hasDanger) return false;
@@ -539,24 +556,6 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
         if (cM > g && hi >= fM && lo <= cM && containsPt(p, px, py)) return true;
       }
       return false;
-    },
-    segmentTouchesDanger(lat0: number, lon0: number, lat1: number, lon1: number, groundM: number, altLoM: number, altHiM = altLoM): boolean {
-      if (!hasDanger) return false;
-      const g = Number.isFinite(groundM) ? groundM : 0;
-      const lo = Math.min(altLoM, altHiM), hi = Math.max(altLoM, altHiM);
-      let hit = false;
-      visitSegBins(lat0, lon0, lat1, lon1, (tile, i0, i1, ax, ay, bx, by) => {
-        const { polys, indices } = tile;
-        const x0 = Math.min(ax, bx), x1 = Math.max(ax, bx), y0 = Math.min(ay, by), y1 = Math.max(ay, by);
-        for (let k = i0; k < i1; k++) {
-          const p = polys[indices[k]!]!;
-          if (p.kind !== 'danger') continue;
-          const fM = evalLim(p.floor, g), cM = evalLim(p.ceil, g);
-          if (cM > g && hi >= fM && lo <= cM && segHitsPoly(p, ax, ay, bx, by, x0, y0, x1, y1)) { hit = true; return false; }
-        }
-        return true;
-      });
-      return hit;
     }
   };
   return idx;

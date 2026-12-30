@@ -1113,28 +1113,61 @@ describe('@av/xc space-time solver & task optimizer', () => {
       const included = createXcAirspaceIndex(tiles, 'include');
       expect(included.empty).toBe(false);
       expect(included.maxAltitudeM(-44.9289, 168.735, 1130)).toBe(Infinity);
-      expect(included.segmentMaxAltitudeM!(-44.9289, 168.735, -45.02, 168.74, 1130)).toBe(Infinity);
+      expect(included.traceLeg!(-44.9289, 168.735, -45.02, 168.74).maxAltitudeM(0, 1, 1130)).toBe(Infinity);
       expect(createXcAirspaceIndex(tiles).maxAltitudeM(-44.9289, 168.735, 1130)).toBe(-Infinity);
 
       tiles.set(124 * 128 + 81, decodeAirspaceMvtTile(encodeMvtTile(124, 81, [{ ...ctr, k: 'nogo' }])));
       const mixed = createXcAirspaceIndex(tiles, 'include');
-      expect(mixed.segmentMaxAltitudeM!(-44.9289, 168.735, -44.9289, 168.76, 1130)).toBe(-Infinity);
+      expect(mixed.traceLeg!(-44.9289, 168.735, -44.9289, 168.76).maxAltitudeM(0, 1, 1130)).toBe(-Infinity);
+    });
+
+    it('gives each step of a traced leg the limits found at points along it', () => {
+      const stack: BoxZone[] = [
+        ...zones,
+        { k: 'nogo', c: 'P', n: 'P1', f: '0 ft GND', t: '4000 ft MSL', s: -45.24, nLat: -45.16, w: 168.4, e: 168.62 },
+        { k: 'danger', c: 'D', n: 'D1', f: '0 ft GND', t: '6000 ft MSL', s: -44.88, nLat: -44.7, w: 168.5, e: 168.95 }
+      ];
+      const air = createXcAirspaceIndex(new Map([123, 124].map(x => [x * 128 + 81, decodeAirspaceMvtTile(encodeMvtTile(x, 81, stack))])));
+      let seed = 1, equal = 0, steps = 0;
+      const random = (lo: number, hi: number) => { seed = (seed * 48271) % 2147483647; return lo + (hi - lo) * seed / 2147483647; };
+      const seen = new Set<string>();
+      for (let i = 0; i < 60; i++) {
+        const la0 = random(-45.4, -44.5), lo0 = random(168.2, 169.4), dLa = random(-45.4, -44.5) - la0, dLo = random(168.2, 169.4) - lo0;
+        const leg = air.traceLeg!(la0, lo0, la0 + dLa, lo0 + dLo), n = 40, samples = 24;
+        for (let k = 0; k < n; k++) {
+          let cap = Infinity, danger = false;
+          for (let j = 0; j <= samples; j++) {
+            const t = (k + j / samples) / n;
+            cap = Math.min(cap, air.maxAltitudeM(la0 + dLa * t, lo0 + dLo * t, 400));
+            danger ||= air.touchesDanger!(la0 + dLa * t, lo0 + dLo * t, 400, 900, 1200);
+          }
+          const got = leg.maxAltitudeM(k / n, (k + 1) / n, 400), hit = leg.touchesDanger(k / n, (k + 1) / n, 400, 900, 1200);
+          // Points can only miss a corner that the leg cuts.
+          expect(got).toBeLessThanOrEqual(cap);
+          expect(hit || !danger).toBe(true);
+          seen.add(`${got === -Infinity ? 'blocked' : Math.round(got)}`).add(`danger ${hit}`);
+          steps++;
+          if (got === cap && hit === danger) equal++;
+        }
+      }
+      expect(equal / steps).toBeGreaterThan(0.99);
+      expect(seen).toEqual(new Set(['Infinity', 'blocked', '1646', '2866', 'danger true', 'danger false']));
     });
 
     it('includes controlled zones only on request, preserving danger and overlapping no-go limits', () => {
       const point = [-44.9289, 168.735, 1130] as const;
-      const segment = [-44.9289, 168.735, -45.0211, 168.7392, 1130] as const;
+      const segment = [-44.9289, 168.735, -45.0211, 168.7392] as const;
       const stack = [ctr, gliding, { ...ctr, f: '1500 m MSL' }, { ...ctr, k: 'danger' }];
       const limits = (extra: BoxZone[], cap = 1470) => {
         const tiles = decoded([...stack, ...extra]);
         const included = createXcAirspaceIndex(tiles, 'include');
         expect(included.hasFreeCarveout!(...point)).toBe(false);
         expect(included.touchesDanger!(...point, 1200)).toBe(true);
-        expect(included.segmentTouchesDanger!(...segment, 1200)).toBe(true);
+        expect(included.traceLeg!(...segment).touchesDanger(0, 1, 1130, 1200, 1200)).toBe(true);
         const strict = createXcAirspaceIndex(tiles);
         expect(strict.maxAltitudeM(...point)).toBe(cap);
-        expect(strict.segmentMaxAltitudeM!(...segment)).toBe(-Infinity);
-        return [included.maxAltitudeM(...point), included.segmentMaxAltitudeM!(...segment)];
+        expect(strict.traceLeg!(...segment).maxAltitudeM(0, 1, 1130)).toBe(-Infinity);
+        return [included.maxAltitudeM(...point), included.traceLeg!(...segment).maxAltitudeM(0, 1, 1130)];
       };
       expect(limits([])).toEqual([Infinity, Infinity]);
       expect(limits([{ ...ctr, k: 'nogo', f: '2000 m MSL' }])).toEqual([1970, 1970]);
@@ -2783,7 +2816,10 @@ describe('@av/xc space-time solver & task optimizer', () => {
       const east = uTp.lon + (vTp.lon - uTp.lon) * to / legDistM;
       return {
         maxAltitudeM: (_, lon) => lon >= west && lon <= east ? cap : Infinity,
-        segmentMaxAltitudeM: (_, a, _lat, b) => Math.min(a, b) <= east && Math.max(a, b) >= west ? cap : Infinity
+        traceLeg: (_, a, _lat, b) => ({
+          maxAltitudeM: (t0, t1) => Math.min(a + (b - a) * t0, a + (b - a) * t1) <= east && Math.max(a + (b - a) * t0, a + (b - a) * t1) >= west ? cap : Infinity,
+          touchesDanger: () => false
+        })
       };
     };
     const across = (change: Partial<XcLattice> = {}) => createChainEvaluator(
@@ -3482,7 +3518,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       }
       // Exact segment-polygon intersection catches it and rejects the leg!
       const f0 = 2000 / legDistM, f1 = 2500 / legDistM;
-      expect(wedgeIdx.segmentMaxAltitudeM!(uTp.lat, uTp.lon + (vTp.lon - uTp.lon) * f0, uTp.lat, uTp.lon + (vTp.lon - uTp.lon) * f1, 500)).toBe(-Infinity);
+      expect(wedgeIdx.traceLeg!(uTp.lat, uTp.lon + (vTp.lon - uTp.lon) * f0, uTp.lat, uTp.lon + (vTp.lon - uTp.lon) * f1).maxAltitudeM(0, 1, 500)).toBe(-Infinity);
       const ev = createChainEvaluator({ ...latGrid, airspace: wedgeIdx }, XC_POLAR_PRESETS['pg-sport'], graph, uCell, 500, [0, 1, 2, 3]);
       expect(ev.evalChain([0, 1], 0, 'open')).toBeNull();
     }
@@ -3498,9 +3534,9 @@ describe('@av/xc space-time solver & task optimizer', () => {
     ])]]));
     const [laIn, loIn] = tileToGeo(tx, ty, 4000, 2500);
     const [laNorthOut, loNorthOut] = tileToGeo(tx, ty, 4000, 1000);
-    expect(carveIdx.segmentMaxAltitudeM!(laIn, loIn, laNorthOut, loNorthOut, 1130)).toBeCloseTo(5500 * 0.3048 - 30, 1);
+    expect(carveIdx.traceLeg!(laIn, loIn, laNorthOut, loNorthOut).maxAltitudeM(0, 1, 1130)).toBeCloseTo(5500 * 0.3048 - 30, 1);
     const [laEastUncarved, loEastUncarved] = tileToGeo(tx, ty, 6500, 2500);
-    expect(carveIdx.segmentMaxAltitudeM!(laIn, loIn, laEastUncarved, loEastUncarved, 1130)).toBe(-Infinity);
+    expect(carveIdx.traceLeg!(laIn, loIn, laEastUncarved, loEastUncarved).maxAltitudeM(0, 1, 1130)).toBe(-Infinity);
 
     // 3. Antimeridian segment intersection (`179.99°E -> -179.99°E` and unwrapped `180.01°E`) detects nogo straddling tile 127 / tile 0
     const antiTiles = new Map<number, DecodedAirspaceTile>([
@@ -3509,8 +3545,8 @@ describe('@av/xc space-time solver & task optimizer', () => {
     ]);
     const antiIdx = createXcAirspaceIndex(antiTiles);
     const [antiLat] = tileToGeo(0, 64, 6, 4100);
-    expect(antiIdx.segmentMaxAltitudeM!(antiLat, 179.95, antiLat, -179.95, 100)).toBe(-Infinity);
-    expect(antiIdx.segmentMaxAltitudeM!(antiLat, 179.95, antiLat, 180.05, 100)).toBe(-Infinity);
+    expect(antiIdx.traceLeg!(antiLat, 179.95, antiLat, -179.95).maxAltitudeM(0, 1, 100)).toBe(-Infinity);
+    expect(antiIdx.traceLeg!(antiLat, 179.95, antiLat, 180.05).maxAltitudeM(0, 1, 100)).toBe(-Infinity);
 
     // 4. Degenerate/zero-length segment on a south/east `ctl`+`free` boundary must never return `Infinity`
     const sharedEdgeIdx = createXcAirspaceIndex(new Map([[tileKey, makeTile([
@@ -3519,13 +3555,13 @@ describe('@av/xc space-time solver & task optimizer', () => {
     ])]]));
     const [laEastEdge, loEastEdge] = tileToGeo(tx, ty, 6000, 4000);
     const [laSouthEdge, loSouthEdge] = tileToGeo(tx, ty, 4000, 6000);
-    expect(sharedEdgeIdx.segmentMaxAltitudeM!(laEastEdge, loEastEdge, laEastEdge, loEastEdge, 1130)).toBe(-Infinity);
-    expect(sharedEdgeIdx.segmentMaxAltitudeM!(laSouthEdge, loSouthEdge, laSouthEdge, loSouthEdge, 1130)).toBe(-Infinity);
+    expect(sharedEdgeIdx.traceLeg!(laEastEdge, loEastEdge, laEastEdge, loEastEdge).maxAltitudeM(0, 1, 1130)).toBe(-Infinity);
+    expect(sharedEdgeIdx.traceLeg!(laSouthEdge, loSouthEdge, laSouthEdge, loSouthEdge).maxAltitudeM(0, 1, 1130)).toBe(-Infinity);
     const widerFreeIdx = createXcAirspaceIndex(new Map([[tileKey, makeTile([
       { k: 'ctl', c: 'C', n: 'INNER CTR', f: '0 ft GND', t: '7500 ft MSL', pts: [[2000, 2000], [6000, 2000], [6000, 6000], [2000, 6000]] },
       { k: 'notice', c: 'G', n: 'WIDER FREE', f: '0 ft GND', t: '5500 ft MSL', pts: [[1500, 1500], [6500, 1500], [6500, 6500], [1500, 6500]] }
     ])]]));
-    expect(widerFreeIdx.segmentMaxAltitudeM!(laEastEdge, loEastEdge, laEastEdge, loEastEdge, 1130)).toBeCloseTo(5500 * 0.3048 - 30, 1);
+    expect(widerFreeIdx.traceLeg!(laEastEdge, loEastEdge, laEastEdge, loEastEdge).maxAltitudeM(0, 1, 1130)).toBeCloseTo(5500 * 0.3048 - 30, 1);
 
     // 5. Adjacent and overlapping `notice` carve-outs covering a `ctl` segment continuously never false-block at the join
     for (const [x1, x2] of [[4000, 4000], [4200, 3800]] as const) {
@@ -3536,7 +3572,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       ])]]));
       const [laW, loW] = tileToGeo(tx, ty, 2500, 3000);
       const [laE, loE] = tileToGeo(tx, ty, 5500, 3000);
-      expect(joinedIdx.segmentMaxAltitudeM!(laW, loW, laE, loE, 1000)).toBeCloseTo(5000 * 0.3048 - 30, 1);
+      expect(joinedIdx.traceLeg!(laW, loW, laE, loE).maxAltitudeM(0, 1, 1000)).toBeCloseTo(5000 * 0.3048 - 30, 1);
     }
 
     // 6. Concave U-shaped `ctl` and multi-ring (hole) `ctl` with multiple disjoint `t`-intervals
@@ -3549,13 +3585,13 @@ describe('@av/xc space-time solver & task optimizer', () => {
       { k: 'ctl', c: 'C', n: 'U-CTR', f: '0 ft GND', t: '7500 ft MSL', pts: uShapePts },
       { k: 'notice', c: 'G', n: 'LEFT-ARM', f: '0 ft GND', t: '5500 ft MSL', pts: [[1800, 1800], [3200, 1800], [3200, 3200], [1800, 3200]] }
     ])]]));
-    expect(uOneArm.segmentMaxAltitudeM!(laU0, loU0, laU1, loU1, 1000)).toBe(-Infinity);
+    expect(uOneArm.traceLeg!(laU0, loU0, laU1, loU1).maxAltitudeM(0, 1, 1000)).toBe(-Infinity);
     const uBothArms = createXcAirspaceIndex(new Map([[tileKey, makeTile([
       { k: 'ctl', c: 'C', n: 'U-CTR', f: '0 ft GND', t: '7500 ft MSL', pts: uShapePts },
       { k: 'notice', c: 'G', n: 'LEFT-ARM', f: '0 ft GND', t: '5500 ft MSL', pts: [[1800, 1800], [3200, 1800], [3200, 3200], [1800, 3200]] },
       { k: 'notice', c: 'G', n: 'RIGHT-ARM', f: '0 ft GND', t: '5000 ft MSL', pts: [[4800, 1800], [6200, 1800], [6200, 3200], [4800, 3200]] }
     ])]]));
-    expect(uBothArms.segmentMaxAltitudeM!(laU0, loU0, laU1, loU1, 1000)).toBeCloseTo(5000 * 0.3048 - 30, 1);
+    expect(uBothArms.traceLeg!(laU0, loU0, laU1, loU1).maxAltitudeM(0, 1, 1000)).toBeCloseTo(5000 * 0.3048 - 30, 1);
 
     const holeRings: readonly (readonly (readonly [number, number])[])[] = [
       [[1000, 1000], [7000, 1000], [7000, 7000], [1000, 7000]],
@@ -3567,11 +3603,11 @@ describe('@av/xc space-time solver & task optimizer', () => {
     ])]]));
     const [laHoleW, loHoleW] = tileToGeo(tx, ty, 3000, 4000);
     const [laHoleE, loHoleE] = tileToGeo(tx, ty, 5000, 4000);
-    expect(holeIdx.segmentMaxAltitudeM!(laHoleW, loHoleW, laHoleE, loHoleE, 1000)).toBe(Infinity);
+    expect(holeIdx.traceLeg!(laHoleW, loHoleW, laHoleE, loHoleE).maxAltitudeM(0, 1, 1000)).toBe(Infinity);
     const [laOutW, loOutW] = tileToGeo(tx, ty, 500, 4000);
     const [laOutE, loOutE] = tileToGeo(tx, ty, 7500, 4000);
-    expect(holeIdx.segmentMaxAltitudeM!(laOutW, loOutW, laHoleE, loHoleE, 1000)).toBeCloseTo(5500 * 0.3048 - 30, 1);
-    expect(holeIdx.segmentMaxAltitudeM!(laOutW, loOutW, laOutE, loOutE, 1000)).toBe(-Infinity);
+    expect(holeIdx.traceLeg!(laOutW, loOutW, laHoleE, loHoleE).maxAltitudeM(0, 1, 1000)).toBeCloseTo(5500 * 0.3048 - 30, 1);
+    expect(holeIdx.traceLeg!(laOutW, loOutW, laOutE, loOutE).maxAltitudeM(0, 1, 1000)).toBe(-Infinity);
   });
 
   it('retains 3h late-day reach and propagates trace endAltM into continuation and terminal glide bonus (#1591)', () => {
@@ -3864,10 +3900,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const trackedEmpty = {
       ...emptyAir,
       maxAltitudeM: (la: number, lo: number, g: number) => { probeCalls++; return emptyAir.maxAltitudeM(la, lo, g); },
-      segmentMaxAltitudeM: (la0: number, lo0: number, la1: number, lo1: number, g: number) => {
-        probeCalls++;
-        return emptyAir.segmentMaxAltitudeM!(la0, lo0, la1, lo1, g);
-      }
+      traceLeg: (la0: number, lo0: number, la1: number, lo1: number) => { probeCalls++; return emptyAir.traceLeg!(la0, lo0, la1, lo1); }
     };
     const evEmpty = createChainEvaluator({ ...base, airspace: trackedEmpty }, XC_POLAR_PRESETS['pg-sport'], {
       vertices: [

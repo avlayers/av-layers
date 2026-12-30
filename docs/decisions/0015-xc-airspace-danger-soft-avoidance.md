@@ -12,12 +12,12 @@ OpenAIP tiles encode five area kinds (`ctl`, `nogo`, `notice`, `radio`, `danger`
 
 ## Decision
 
-- Retain `k === 'danger'` polygons as a distinct `danger` kind in `decodeAirspaceMvtTile` and query vertical overlap `[floor, ceil]` against local `groundM` via `touchesDanger` and `segmentTouchesDanger`.
+- Retain `k === 'danger'` polygons as a distinct `danger` kind in `decodeAirspaceMvtTile` and query vertical overlap `[floor, ceil]` against local `groundM` via `touchesDanger`, at a point or along a leg from `traceLeg`.
 - Never hard-block `danger` in `maxAltitudeM`, the reach solver, or the legs of a task. Integrate legs across `danger` zones, accumulate `dangerDistM`, and apply a soft ranking penalty to tasks and turnpoint buckets so clear corridors outrank equivalent `danger`-crossing routes while `danger`-crossing routes remain available when no clear corridor exists.
 - Expose an optional `dangerAirspace?: boolean` flag on `SuggestedXcRoute` and `routeEstimateResponseSchema`, emitted only when `true`, and render a terse `Danger` badge with warning glyph on affected suggested route buttons.
 - Keep non-MATZ surface `notice` / gliding carve-outs (`NZG*`/`GLD`) active inside controlled zones up to their published ceiling; MATZ exclusion stays enforced via `n` and `s` tags (#1587).
 - The pilot can request `controlled=include` for one estimate with complete airspace coverage. Relax only `ctl` floors and surface limits. Echo the option on the estimate, keep caches separate and show `Check clearance` on every resulting task, including shared links (#1810).
-- Enforce exact segment-polygon intersection (`segmentMaxAltitudeM`) against hard-blocked `nogo` and `ctl` polygons across tile and antimeridian boundaries, clipping against qualifying `free` carve-outs along each sub-segment so carve-out corridors stay open while un-carved corners are rejected.
+- Enforce exact leg-polygon intersection (`traceLeg`) against hard-blocked `nogo` and `ctl` polygons across tile and antimeridian boundaries, clipping against qualifying `free` carve-outs along each sub-segment so carve-out corridors stay open while un-carved corners are rejected.
 
 ## Consequences
 

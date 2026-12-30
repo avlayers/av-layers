@@ -369,6 +369,8 @@ export async function serveRouteEstimate(
           if (++steps > 40_000 || performance.now() - miss >= ESTIMATE_DEADLINE_MS) throw new ResourceLimitError('Route estimate deadline exceeded');
         }
       });
+      // The Worker clock stands still during the solve and catches up on the next turn.
+      await new Promise(resolve => setTimeout(resolve, 0));
       execSignal.throwIfAborted();
       if (metrics) metrics.solveMs = performance.now() - solve;
       return await taggedJson(controlled ? { ...est, controlled } : est, m.expiresAt, MAX_XC_RESPONSE_BYTES);

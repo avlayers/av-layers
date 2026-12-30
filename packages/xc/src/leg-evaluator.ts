@@ -217,6 +217,22 @@ export function createChainEvaluator(
   }
   const maxGs = Math.max(effectiveXcAirspeedMps(polar, maxCl), trimAir) + maxW + 0.05;
 
+  type LegAir = ReturnType<NonNullable<NonNullable<XcLattice['airspace']>['traceLeg']>>;
+  const legAirs = new Map<number, LegAir>();
+  const legAirOf = (uv: number, lat0: number, lon0: number, dLat: number, dLon: number): LegAir | undefined => {
+    if (!air || air.empty) return undefined;
+    let legAir = legAirs.get(uv);
+    if (!legAir) {
+      const at = (t: number) => [lat0 + dLat * t, lon0 + dLon * t] as const;
+      legAir = air.traceLeg?.(lat0, lon0, lat0 + dLat, lon0 + dLon) ?? {
+        maxAltitudeM: (t0, t1, g) => Math.min(air.maxAltitudeM(...at(0.5 * (t0 + t1)), g), air.maxAltitudeM(...at(t1), g)),
+        touchesDanger: (t0, t1, g, lo, hi) => Boolean(air.touchesDanger?.(...at(0.5 * (t0 + t1)), g, lo, hi) || air.touchesDanger?.(...at(t1), g, lo, hi))
+      };
+      legAirs.set(uv, legAir);
+    }
+    return legAir;
+  };
+
   const flyLeg = (u: number, v: number, depMs: number, alt0: number, isGoal: boolean, maxArrMs: number): LegOutcome | null => {
     const uv = u * V + v, distM = pairDistM[uv]!;
     if (distM < 2500 || distM > MAX_SUGGESTED_ROUTE_M) return null;
@@ -237,7 +253,7 @@ export function createChainEvaluator(
     const useOCrest = (u === 0 || (isGoal && v === 0)) && (carveoutFlank || (flank && (safeExitMask & (1 << oct8(ox, oy))) !== 0));
     const clipped = vu.clipped || vv.clipped;
     const latA = vu.tp.lat, lonA = vu.tp.lon, dLat = vv.tp.lat - latA, dLon = lonNear(vv.tp.lon, lonA) - lonA;
-    const stepCapM = air && !air.empty ? 500 : SUBSTEP_MAX_M;
+    const legAir = legAirOf(uv, latA, lonA, dLat, dLon), stepCapM = legAir ? 500 : SUBSTEP_MAX_M;
     const stop = () => { aborted = true; return false; };
 
     const visit = (col: number, row: number, startM: number, endM: number) => {
@@ -263,14 +279,10 @@ export function createChainEvaluator(
           if (waterM - shoreSlopM > Math.min(15_000, Math.max(0, altM - 150) * polar.glideRatio * 0.7)) return stop();
         }
 
-        let airMax = Infinity, sLa0 = 0, sLo0 = 0, sLa1 = 0, sLo1 = 0;
-        const altPre = altM;
-        if (air && !air.empty) {
-          const f0 = (segEnd - ds) / distM, f1 = segEnd / distM, fm = (segEnd - 0.5 * ds) / distM;
-          sLa0 = latA + dLat * f0; sLo0 = lonA + dLon * f0; sLa1 = latA + dLat * f1; sLo1 = lonA + dLon * f1;
-          airMax = air.segmentMaxAltitudeM
-            ? air.segmentMaxAltitudeM(sLa0, sLo0, sLa1, sLo1, airGnd)
-            : Math.min(air.maxAltitudeM(latA + dLat * fm, lonA + dLon * fm, airGnd), air.maxAltitudeM(sLa1, sLo1, airGnd));
+        let airMax = Infinity;
+        const altPre = altM, t0 = (segEnd - ds) / distM, t1 = segEnd / distM;
+        if (legAir) {
+          airMax = legAir.maxAltitudeM(t0, t1, airGnd);
           if (airMax < crest + (atGoal ? 120 : 180)) return stop();
           if (altM > airMax) {
             const tDescMs = tMs + ((altM - airMax) / Math.max(1.5, polar.maxSpeedSinkMps)) * 1000;
@@ -335,13 +347,7 @@ export function createChainEvaluator(
         if (exClr < (shelfGlide ? GLIDE_CLEARANCE_M : atGoal ? 100 : 180)) return stop();
         if (shelfGlide && canTherm && exClr >= polar.minClearanceM) shelfGlide = false;
         if (exClr < minClear) minClear = exClr;
-        if (air && !air.empty) {
-          const loA = Math.min(altPre, altEnt, altM), hiA = Math.max(altPre, altEnt, altM);
-          const hit = air.segmentTouchesDanger
-            ? air.segmentTouchesDanger(sLa0, sLo0, sLa1, sLo1, airGnd, loA, hiA)
-            : Boolean(air.touchesDanger?.(0.5 * (sLa0 + sLa1), 0.5 * (sLo0 + sLo1), airGnd, loA, hiA) || air.touchesDanger?.(sLa1, sLo1, airGnd, loA, hiA));
-          if (hit) dngM += ds;
-        }
+        if (legAir?.touchesDanger(t0, t1, airGnd, Math.min(altPre, altEnt, altM), Math.max(altPre, altEnt, altM))) dngM += ds;
         tMs = tNext; stepF();
       }
       return true;
