@@ -232,7 +232,7 @@ export const openPackStore = (closed: () => void = () => {}): Promise<PackStore>
   terminated: closed
 });
 
-const through = async (bytes: Uint8Array, stream: CompressionStream | DecompressionStream): Promise<ArrayBuffer> =>
+const through = (bytes: Uint8Array | ArrayBuffer, stream: CompressionStream | DecompressionStream): Promise<ArrayBuffer> =>
   new Response(new Blob([bytes as BlobPart]).stream().pipeThrough(stream)).arrayBuffer();
 export const deflateRaw = (bytes: Uint8Array): Promise<ArrayBuffer> | null =>
   typeof CompressionStream === 'function' ? through(bytes, new CompressionStream('deflate-raw')) : null;
@@ -263,8 +263,16 @@ export const writeTiles = (db: PackStore, buildId: string, frame: string, kind: 
 export async function readTiles(db: PackStore, buildId: string, frame: string, kind: string, first: number, last: number): Promise<Uint8Array | null> {
   const stored = await db.getAll('tiles', IDBKeyRange.bound([buildId, frame, kind, first], [buildId, frame, kind, last]));
   if (stored.length !== last - first + 1) return null;
-  const parts = await Promise.all(stored.map(async tile => tile.rawBytes === undefined ? tile.bytes : through(new Uint8Array(tile.bytes), new DecompressionStream('deflate-raw'))));
-  return parts.length === 1 ? new Uint8Array(parts[0]!) : new Uint8Array(await new Blob(parts).arrayBuffer());
+  let total = 0, offset = 0;
+  const parts = await Promise.all(stored.map(async tile => {
+    const part = new Uint8Array(tile.rawBytes === undefined ? tile.bytes : await through(tile.bytes, new DecompressionStream('deflate-raw')));
+    total += part.length;
+    return part;
+  }));
+  if (first === last) return parts[0]!;
+  const out = new Uint8Array(total);
+  for (const part of parts) { out.set(part, offset); offset += part.length; }
+  return out;
 }
 
 /** The stored chunks of a build, as `tileKey` names them, so a resumed download fetches the rest: one read for the whole run. */
@@ -392,10 +400,14 @@ export async function deviceDecisions(db: PackStore) {
   if ([...decisions.values()].some(d => !d[4])) {
     const catalog = await tx.store.get('catalog');
     if (!catalog) return decisions.values();
-    const { models } = JSON.parse(catalog);
+    let parsed: unknown;
+    try { parsed = JSON.parse(catalog); } catch { return decisions.values(); }
+    const models = parsed && typeof parsed === 'object' ? (parsed as { models?: unknown }).models : undefined;
+    if (!Array.isArray(models)) return decisions.values();
     for (const d of decisions.values()) if (!d[4]) {
-      const target = models.find((row: { rolledBackFrom?: string[] }) => row.rolledBackFrom?.includes(d[0]))?.latestBuildId;
-      if (target && target !== d[0]) d[4] = target;
+      const target = models.find((row: { rolledBackFrom?: unknown; latestBuildId?: unknown }) =>
+        Array.isArray(row?.rolledBackFrom) && row.rolledBackFrom.includes(d[0]))?.latestBuildId;
+      if (typeof target === 'string' && target && target !== d[0]) d[4] = target;
     }
   }
   return decisions.values();
