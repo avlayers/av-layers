@@ -201,36 +201,34 @@ export const routeEstimateResponseSchema: z.ZodMiniType<RouteEstimateResponse> =
 const DAY_MS = 86_400_000;
 const iso = (ms: number): string => new Date(ms).toISOString();
 
-export function resolveXcEstimateTime(
+export function resolveXcEstimateTime(...args: Parameters<typeof xcEstimateStart>): string {
+  return xcEstimateStart(...args).time;
+}
+
+/** The estimator accepts a date or instant. A null start has no usable map coverage. */
+export function xcEstimateStart(
   selectedMs: number,
   frames: readonly { readonly validMs: number }[],
   lat: number,
   lon: number,
   startMode: XcWindowMode,
   nowMs: number
-): string {
-  return startMode === 'hour' ? iso(selectedMs) : xcDayStart(selectedMs, frames, lat, lon, nowMs).time;
-}
-
-/** The query and its mapped start. A date alone asks the estimator to choose the start. */
-export function xcDayStart(
-  selectedMs: number,
-  frames: readonly { readonly validMs: number }[],
-  lat: number,
-  lon: number,
-  nowMs: number
 ): { time: string; atMs: number | null } {
+  const instant = (atMs: number) => ({ time: iso(atMs), atMs });
+  if (startMode === 'hour') return instant(selectedMs);
   const rl = Number(Number(lon.toFixed(5)).toFixed(4)), cLon = rl === 180 ? -180 : rl;
   const dIdx = solarDayIndex(cLon, selectedMs);
   const sel = iso((dIdx + 0.5) * DAY_MS).slice(0, 10);
   if (!frames.length) return { time: sel, atMs: null };
   const day = frames.filter(f => solarDayIndex(cLon, f.validMs) === dIdx);
   if (!day.length) return { time: iso(selectedMs), atMs: null };
-  const t0 = frames[0]!.validMs, t1 = frames.at(-1)!.validMs, b = Math.ceil(nowMs / 900_000) * 900_000;
-  if (dIdx === solarDayIndex(cLon, nowMs) && b > t0 && b <= t1 && day.some(f => f.validMs >= b && solarPosition(lat, cLon, f.validMs).isDaylight)) return { time: iso(b), atMs: b };
+  const t0 = frames[0]!.validMs, t1 = frames.at(-1)!.validMs;
+  const today = dIdx === solarDayIndex(cLon, nowMs);
+  const bucket = Math.ceil(nowMs / 900_000) * 900_000;
+  const daylight = day.some(f => (!today || f.validMs >= bucket) && solarPosition(lat, cLon, f.validMs).isDaylight);
+  if (today && bucket > t0 && bucket <= t1 && daylight) return instant(bucket);
   const noon = Date.parse(sel) + Math.round((12 - cLon / 15) * 3_600_000);
-  if (noon >= t0 && noon <= t1) return { time: sel, atMs: noon };
+  if (noon >= t0 && noon <= t1) return { time: sel, atMs: daylight || selectedMs >= t0 ? noon : null };
   const first = day[0]!.validMs;
-  const hasLight = day.some(f => solarPosition(lat, cLon, f.validMs).isDaylight);
-  return { time: iso(first), atMs: hasLight ? first : null };
+  return { time: iso(first), atMs: daylight ? first : null };
 }

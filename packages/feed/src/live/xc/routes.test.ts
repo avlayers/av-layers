@@ -413,6 +413,8 @@ describe('live XC route estimates', () => {
   it.each([
     { hours: [6, 7, 8, 9, 10, 11, 12, 13], shown: 4 },
     { hours: [7, 8, 9, 10, 17, 18], shown: 6 },
+    { hours: [13, 14, 15, 16, 17, 18], shown: 2 },
+    { hours: [11, 12, 13, 14], shown: 4 },
     { hours: [20, 21, 22, 23], shown: 4 }
   ])('skips unmapped, gapped or night-only coverage $hours', async ({ hours, shown }) => {
     vi.setSystemTime(CYCLE + 16 * HOUR);
