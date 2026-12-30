@@ -63,6 +63,9 @@ interface SuggestXcOptions extends Pick<SolveXcGridOptions, 'checkpoint' | 'onAl
   readonly maxEvaluations?: number;
 }
 
+/** Start hours searched in full before the others get a turn. */
+const MAX_STARTS = 5;
+
 function rankRoute(r: SuggestedXcRoute, lastDaylightMs: number, robust: boolean, windHazShare: number, dangerShare: number): number {
   const dangerFactor = r.dangerAirspace ? 0.85 - 0.15 * dangerShare : 1;
   const base = r.xcPoints * Math.min(MAX_CLEARANCE_BOOST, Math.max(0.75, r.cruxClearanceM / 600)) * (robust ? MAX_ROBUST_BOOST : 0.93) * (1 - 0.20 * windHazShare) * dangerFactor;
@@ -429,7 +432,7 @@ export function suggestXcRoutes(
   const wantClosed = want === 'fai' || want === 'flat' || want === 'oar';
   const primaryRank = wantClosed ? closedRank : openRank;
   const activeStarts: number[] = [];
-  const addStart = (f: number | undefined) => { if (f !== undefined && activeStarts.length < 3 && !activeStarts.includes(f)) activeStarts.push(f); };
+  const addStart = (f: number | undefined) => { if (f !== undefined && activeStarts.length < MAX_STARTS && !activeStarts.includes(f)) activeStarts.push(f); };
   if (options.preferredStartMs != null && Number.isFinite(options.preferredStartMs)) {
     addStart(climbableStarts[0]);
     if (want === 'auto') { addStart(openRank[0]); addStart(closedRank[0]); }
