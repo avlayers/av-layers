@@ -26,8 +26,7 @@ const [command, ...rest] = positionals;
 const need = (value: string | undefined, name: string) => value ?? fail(`--${name} is required`);
 function fail(message: string): never { console.error(message); process.exit(2); }
 
-/** Every case file asked for, open set first; ids are unique across them. */
-/** The cases asked at `now`: a case whose `after` day has not come is left out. */
+/** Every case file asked for, open set first (ids are unique across them), without cases whose `after` day has not come at `now`. */
 function sets(now: number): { set: CaseSet; c: Case; heldOut: boolean }[] {
   const all = [OPEN, ...(opt.cases ?? [])].flatMap(path => { const set = loadCases(path); return set.cases.filter(c => due(c, now)).map(c => ({ set, c, heldOut: path !== OPEN })); });
   const only = opt.only?.split(',');
