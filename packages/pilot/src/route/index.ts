@@ -134,7 +134,7 @@ function flyPiece(
   const grounds = groundsOn(piece, groundAt);
   const extent = grounds && extentOf(grounds);
   const ground = extent && extent[1];
-  const over = airAt(middle, t);
+  const over = airAt(middle, t, metres + length / 2);
   const air = over?.air ?? null;
   const top = air?.lift?.top ?? null;
   const { heights, ...airspace } = extent
@@ -238,7 +238,7 @@ function trace(pieces: readonly Piece[], first: State, ends: Flight['ends'], cou
     const place = { ...passages[i]!, isFirst: i === 0, isLast: i === flown.length - 1 };
     const part = judged(one, place, options);
     if (!place.isLast) return part;
-    const at = country.airAt(one.to, landing.t);
+    const at = country.airAt(one.to, landing.t, landing.metres);
     const goal = landingCall(at, place.ends, ends[1], options.limits);
     const calls = [part, goal];
     return { ...part, ...settle(calls), landing: { air: at?.air ?? null, decides: decisive(calls) === goal } };
@@ -285,7 +285,7 @@ export function flyRoute(points: readonly Pos[], start: number, options: RouteOp
     }
   }
   const { stretches, passages, landing } = path;
-  const launchAir = dwellS > 0 ? (country.airAt(points[0]!, start)?.air ?? null) : (stretches[0]?.air ?? null);
+  const launchAir = dwellS > 0 ? (country.airAt(points[0]!, start, 0)?.air ?? null) : (stretches[0]?.air ?? null);
   const places = [{ ...options.launch, middle: points[0]!, metres: 0, length: 0, zone: null }, ...stretches];
   const worst = worstOf(places);
   const { verdict, soft } = settle(places);

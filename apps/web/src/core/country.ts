@@ -12,7 +12,7 @@ interface KnownCountry extends Country {
   /** Whether a part of the forecast that was read so far is still loading. */
   isLoading(): boolean;
 }
-export function countryOf(relief: Relief, air: Along): KnownCountry {
+export function countryOf(relief: Relief, air: Along) {
   let isLoading = false;
   return {
     groundAt: at => relief.at(...at),
@@ -22,5 +22,5 @@ export function countryOf(relief: Relief, air: Along): KnownCountry {
       return hour ? airOver(hour, latLon(at), msOf(t)) : null;
     },
     isLoading: () => isLoading
-  };
+  } satisfies KnownCountry;
 }
