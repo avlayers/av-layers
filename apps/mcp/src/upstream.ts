@@ -22,7 +22,7 @@ const exactly = (bytes: number) => async (response: Response, aborted: AbortSign
   return body;
 };
 
-/** A model's kept runs, oldest first, from the first UTC day `from`; `complete` false when the list stopped short of the newest. */
+/** A model's kept runs, oldest first, from the first UTC day `from`; `complete` false when the list stopped short of its window's end. */
 export interface KeptRuns { readonly runs: readonly { readonly buildId: string; readonly created: string }[]; readonly from: string; /** When the oldest kept run was made, whatever the window. */ readonly first?: string; readonly complete: boolean }
 /** A kept run's build: never expires, and its tiles come from the launch history. */
 export type KeptBuild = PinnedBuild & { readonly kept: true };

@@ -1,7 +1,9 @@
 import { expect, it, vi } from 'vitest';
 import { ApiError } from '@av/client';
 import { historyKeys, historyRuns } from '@av/contracts/history';
-import { daysWithRuns, keptList, PAST_DAYS, pastDays as days, pastDaysFit, pastFits, pastLists, pastModel, runMonths } from '../src/history.ts';
+import { daysWithRuns, keptList, PAST_DAYS, pastDays as days, pastDaysFit, pastFits, pastLists, pastModel, reachOf, runMonths } from '../src/history.ts';
+import { PRODUCTS } from '@av/contracts/models';
+import { covers } from '../src/runs.ts';
 import { nearRow } from '../src/launches.ts';
 import type { KeptBuild, KeptRuns, LaunchClient } from '../src/upstream.ts';
 
@@ -63,12 +65,12 @@ it('takes the first run made during the day, and leaves days after a list cut sh
   expect((await pastDays(cut.api, 'icon-ch1', ['2026-12-20', '2026-12-21'], zurich, signal)).days.map(day => day.kind)).toEqual(['kept', 'unread']);
 });
 
-it('tries two morning runs and one made during the day, and leaves a day with more to try unread', async () => {
+it('tries three runs a day, the last of them one made during the day, and leaves a day with more to try unread', async () => {
   const short = ['04', '05', '06'].map(hour => run(`2026-12-20T${hour}:00:00Z`, `2026-12-20T${hour}:00:00Z`, 4)), good = run('2026-12-20T02:00:00Z', '2026-12-20T02:00:00Z', 30);
   const { api, keptRun } = client([good, ...short]);
-  // A third morning run was never tried: the day is unread, not without a run.
+  // A fourth morning run was never tried: the day is unread, not without a run.
   expect((await pastDays(api, 'icon-ch1', ['2026-12-20'], zurich, signal)).days).toEqual([{ date: '2026-12-20', kind: 'unread', reason: 'runs_untried' }]);
-  expect(keptRun).toHaveBeenCalledTimes(2);
+  expect(keptRun).toHaveBeenCalledTimes(3);
   // The model was down and came back at 10:00: the morning's tries leave one for the run made during the day.
   const back = run('2026-12-20T09:00:00Z', '2026-12-20T09:00:00Z', 30), recovered = client([...short, back]);
   expect((await pastDays(recovered.api, 'icon-ch1', ['2026-12-20'], zurich, signal)).days).toEqual([{ date: '2026-12-20', kind: 'kept', build: back.build, hourlyFrom: Date.parse('2026-12-20T09:00:00Z') }]);
@@ -361,4 +363,28 @@ it('skips incomplete or withdrawn runs (Fixture 1) so historical selection choos
   const { api, keptRun } = client([a, b, c, d], { list });
   expect((await pastDays(api, 'icon-ch1', ['2026-12-20'], zurich, signal)).days).toEqual([{ date: '2026-12-20', kind: 'kept', build: a.build }]);
   expect(keptRun.mock.calls.map(([, id]) => id)).toEqual([a.buildId]);
+});
+
+it('gives the morning runs every try when no run was made during the day', async () => {
+  const short = ['05', '06'].map(hour => run(`2026-12-20T${hour}:00:00Z`, `2026-12-20T${hour}:00:00Z`, 4)), good = run('2026-12-20T02:00:00Z', '2026-12-20T02:00:00Z', 30), { api, keptRun } = client([good, ...short]);
+  expect((await pastDays(api, 'icon-ch1', ['2026-12-20'], zurich, signal)).days).toEqual([{ date: '2026-12-20', kind: 'kept', build: good.build }]);
+  expect(keptRun).toHaveBeenCalledTimes(3);
+});
+
+it('counts a run only as far as it is hourly: a week-long model\'s run of four days ago has no day', async () => {
+  const gfs = PRODUCTS.find(product => product.modelId === 'gfs')!, old = { buildId: 'o', created: '2026-12-16T05:00:00Z' }, list = { from: '', complete: true, runs: [old] };
+  expect(reachOf(gfs, false)).toBe(72);
+  expect(reachOf(gfs, true)).toBe(168);
+  expect(daysWithRuns(list, ['2026-12-20'], zurich, reachOf(gfs, false))).toBe(0);
+  // As an early look issued four days before, it has.
+  expect(daysWithRuns(list, ['2026-12-20'], zurich, reachOf(gfs, true), 4)).toBe(1);
+});
+
+it('chooses among the models it could list when the widest one could not be', async () => {
+  // Off Hawaii's coast: a launch only GFS covers, and GFS's list fails.
+  const place = { lat: 22, lon: -134 }, covering = PRODUCTS.filter(product => covers(product.modelId, place)).map(product => product.modelId);
+  const keptRuns = vi.fn(async (model: string, _signal: AbortSignal, month?: string) => { if (model === 'gfs') throw new Error('down'); return { from: `${month}-01`, complete: true, runs: [] }; });
+  const lists = await pastLists({ keptRuns } as unknown as LaunchClient, place, ['2027-01-30'], 'UTC', 0, signal);
+  if (covering.length > 1) expect(pastModel(lists, [{ lat: -40, lon: 100 }]).model).not.toBe('gfs');
+  expect(() => pastModel(lists, [{ lat: -40, lon: 100 }])).not.toThrow();
 });

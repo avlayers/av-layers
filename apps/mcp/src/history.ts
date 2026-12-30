@@ -94,6 +94,9 @@ export function runMonths(dates: readonly string[], horizonHours: number): strin
   return months;
 }
 
+/** How far a model's runs can speak for a day: its whole horizon as an early look (`issued`), its hourly map for an ordinary day. */
+export const reachOf = (product: (typeof PRODUCTS)[number], issued: boolean): number => issued ? Math.max(...product.frameHours) : product.mapEndHour ?? Math.max(...product.frameHours);
+
 /** `model`'s kept runs of `months` as one list, or null when one could not be read: the days are then unread. A month cut short ends the list there. */
 export async function keptList(api: Pick<LaunchClient, 'keptRuns'>, model: string, months: readonly string[], signal: AbortSignal): Promise<KeptRuns | null> {
   const lists = await Promise.all(months.map(month => api.keptRuns(model, signal, month).catch(() => { signal.throwIfAborted(); return null; })));
@@ -103,7 +106,11 @@ export async function keptList(api: Pick<LaunchClient, 'keptRuns'>, model: strin
   return { from: read[0]!.from, ...first === undefined ? {} : { first }, complete: cut < 0, runs: [...runs.values()].sort((a, b) => a.created < b.created ? -1 : a.created > b.created ? 1 : 0) };
 }
 
-/** Whether a run made at `ms` may speak for the day: by its issue-day 08:00 when asked as issued, else by 08:00 or hourly by 13:00; and its `horizonHours` reach the evening. */
+/**
+ * Whether a run made at `ms` may speak for the day: by its issue-day 08:00 when asked as issued, else by 08:00 or hourly by
+ * 13:00; and its `reachHours` hold the evening. An ordinary day must be hourly, so its reach is the model's hourly map
+ * (`reachOf`): a week-long model's run of four days ago has the day only three-hourly.
+ */
 const maySpeak = (ms: number, day: ReturnType<typeof dayCutoff>, horizonHours: number, issued: boolean): boolean =>
   (ms <= day.cutoff || (!issued && firstHour(ms) <= day.afternoon)) && ms + horizonHours * HOUR_MS >= day.evening;
 
@@ -155,12 +162,13 @@ export async function pastDays(api: Pick<LaunchClient, 'keptRun'>, model: string
       untried ||= candidates.length > most;
       return null;
     };
-    const before = able.filter(run => run.ms <= cutoff).reverse();
-    const full = issuedDaysBefore ? await pick(before, RUNS_TRIED, build => reaches(build, morning, evening)) : await pick(before, RUNS_TRIED - 1, build => hourly(build, morning, evening));
+    // A run made during the day keeps the last try for itself; with none, the morning's runs have them all.
+    const before = able.filter(run => run.ms <= cutoff).reverse(), during = issuedDaysBefore ? [] : able.filter(run => run.ms > morning);
+    const full = issuedDaysBefore ? await pick(before, RUNS_TRIED, build => reaches(build, morning, evening)) : await pick(before, during.length ? RUNS_TRIED - 1 : RUNS_TRIED, build => hourly(build, morning, evening));
     if (full) return { date, kind: 'kept', build: full };
-    if (!issuedDaysBefore) {
+    if (during.length) {
       // Issued during the day: the first made after 08:00 leaves the fewest hours out, hourly from its first frame after it was made until 20:00.
-      const during = able.filter(run => run.ms > morning), later = await pick(during, 1, build => hourly(build, firstHour(during[0]!.ms), evening));
+      const later = await pick(during, 1, build => hourly(build, firstHour(during[0]!.ms), evening));
       if (later) return { date, kind: 'kept', build: later, hourlyFrom: firstHour(during[0]!.ms) };
     }
     if (unread || (!issuedDaysBefore && !coversBefore(history, evening))) return { date, kind: 'unread' };
@@ -211,7 +219,7 @@ export async function pastLists(api: Pick<LaunchClient, 'keptRuns'>, place: Plac
   const models = PRODUCTS.filter(product => covers(product.modelId, place)).sort((a, b) => a.nominalDxMeters - b.nominalDxMeters);
   let requests = 0;
   const rows = await Promise.all(models.map(async product => {
-    const horizonHours = Math.max(...product.frameHours), months = runMonths(dates, horizonHours), list = await keptList(api, product.modelId, months, signal);
+    const horizonHours = reachOf(product, !!issued), months = runMonths(dates, horizonHours), list = await keptList(api, product.modelId, months, signal);
     requests += months.length;
     return { model: product.modelId as ModelId, list, horizonHours, days: daysWithRuns(list, dates, timeZone, horizonHours, issued) };
   }));
@@ -229,6 +237,8 @@ export async function pastLists(api: Pick<LaunchClient, 'keptRuns'>, place: Plac
 export function pastModel({ rows, dayCount }: Awaited<ReturnType<typeof pastLists>>, launches: readonly Place[]) {
   const lists = rows.map(row => ({ ...row, covered: launches.filter(launch => covers(row.model, launch)).length }));
   const listed = lists.filter(row => row.list), widest = Math.max(...lists.map(row => row.covered)), from = (listed.length ? listed : lists).filter(row => row.covered >= 0.9 * widest);
-  const chosen = from.find(row => row.days === dayCount) ?? from.reduce((best, row) => row.days > best.days ? row : best);
+  // No listed model covers enough of them (the widest could not be read): any listed one, then any at all.
+  const pool = from.length ? from : listed.length ? listed : lists;
+  const chosen = pool.find(row => row.days === dayCount) ?? pool.reduce((best, row) => row.days > best.days ? row : best);
   return { ...chosen, reason: !listed.length ? 'history_unread' as const : chosen.days === dayCount ? 'finest_with_every_day' as const : 'most_days' as const };
 }
