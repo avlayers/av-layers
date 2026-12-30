@@ -1,7 +1,7 @@
 import { waitFor } from '~tests/wait-for.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getProduct } from '@av/contracts/models';
-import { LAYERS, MAX_SAMPLE_POINTS, MAX_SAMPLE_RANGE_BYTES, layerSurface, multiPointSampleResponseSchema, sampleResponseV5Schema } from '@av/contracts';
+import { CELL_BYTES, LAYERS, MAX_SAMPLE_POINTS, MAX_SAMPLE_RANGE_BYTES, layerSurface, multiPointSampleResponseSchema, sampleResponseV5Schema } from '@av/contracts';
 import { serveSample, serveSamples } from '../src/sample';
 import { coverageMemory } from '../src/coverage';
 import { inFlightAllocationBytes, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST } from '../src/resources';
@@ -128,6 +128,33 @@ describe('version-5 batch samples', () => {
     expect(result.points).toHaveLength(64);
     expect(rangeBytes(fixture)).toBeLessThanOrEqual(MAX_SAMPLE_RANGE_BYTES);
     expectDrained(fixture);
+  });
+
+  it('reads one span per contributing cell for nearby channels and individual records across wide gaps', async () => {
+    const nativeLayers = getProduct('gfs')!.layers.filter(layer => layerSurface(layer) === 'native');
+    const frameHours = Array.from({ length: 24 }, (_, i) => i + 1);
+    const nativeValue = (layer: typeof nativeLayers[number], frame: number, x: number, y: number) =>
+      x === 0 && y === 0 ? null : frame + x / 100 + y / 10000 + nativeLayers.indexOf(layer);
+    const options = { frameHours, nativeLayers, nativeValue, nativeActive: () => true };
+    const packed = createV5Fixture(options), hourly = createV5Fixture({ ...options, sampleGroupFrames: 1 });
+    const points = Array.from({ length: 48 }, (_, i) => nativePoint(i % 8 * 4 + 0.25, Math.floor(i / 8) * 3 + 0.25));
+    const coordinates = coords([...points, points[0]!]), contributors = points.length * 4;
+    const check = async (selection: string, reads: number, bytes: number) => {
+      packed.get.mockClear();
+      const result = await batch(packed, coordinates, selection), reference = await batch(hourly, coordinates, selection);
+      expect(await body(result)).toEqual(await body(reference));
+      expect(result.headers.get('etag')).toBe(reference.headers.get('etag'));
+      expect(numericReads(packed)).toHaveLength(reads);
+      expect(rangeBytes(packed)).toBe(bytes);
+      expect(bytes).toBeLessThanOrEqual(MAX_SAMPLE_RANGE_BYTES);
+      expectDrained(packed, hourly);
+    };
+    const perChannel = contributors * CELL_BYTES;
+    const layers = ['cloud-cover-total', 'cloud-cover-low', 'mslp-hpa'] as const;
+    const channels = layers.map(layer => nativeLayers.indexOf(layer));
+    await check('&frame=h001,h002,h003,h004,h005&layers=mslp-hpa', contributors, perChannel * (4 * nativeLayers.length + 1));
+    await check(`&frame=h001&layers=${layers.join(',')}`, contributors, perChannel * (Math.max(...channels) - Math.min(...channels) + 1));
+    await check('&frame=h001,h002,h003,h004,h024&layers=mslp-hpa', contributors * 5, perChannel * 5);
   });
 
   it('keeps compacted timeline and scattered point values identical to one-frame groups', async () => {
