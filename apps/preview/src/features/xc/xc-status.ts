@@ -1,6 +1,6 @@
 /** Minimal XC reach gradient, status, and hover readout formatting without loading tile drawing code. */
 import { baseUnitSystem, type DisplayUnits, type PinnedBuild } from '@av/client';
-import { XC_MIN_KM } from '@av/contracts/layers';
+import { XC_MAX_KM, XC_MIN_KM } from '@av/contracts/layers';
 import { compassPoint, METRES_PER_MILE } from '@av/contracts/units';
 import type { XcShapeMode } from '@av/contracts/xc-route';
 import { rgba } from '../../layers/bands';
@@ -88,5 +88,5 @@ export function xcHtml(reading: XcReading, units: DisplayUnits): string {
   const dir = reading.shape === 'open' && reading.bearingDeg !== null && km >= XC_MIN_KM ? ` ${compassPoint(reading.bearingDeg)}` : '';
   const peak = reading.peakTimeLabel ? ` · ${reading.peakTimeLabel}` : '';
   const [r, g, b] = sampleXcRgba(Math.max(XC_MIN_KM + 5, km));
-  return swatchHtml(`${prefix}${approx}${num} ${unit}${dir}${peak}`, { bg: `rgb(${r}, ${g}, ${b})`, ink: rgbInk(r, g, b) });
+  return swatchHtml(`${prefix}${approx}${num}${Math.round(km) >= XC_MAX_KM ? '+' : ''} ${unit}${dir}${peak}`, { bg: `rgb(${r}, ${g}, ${b})`, ink: rgbInk(r, g, b) });
 }

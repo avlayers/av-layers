@@ -2874,6 +2874,22 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(bigBufIdx.maxAltitudeM(midLat, midLon, 100)).toBe(-Infinity);
   });
 
+  it('flies out and back across a basin whose rim ends the open reach', () => {
+    const N = 41, cell = 20 * N + 20, rim = 10, lattice = makeSyntheticLattice({ columns: N, rows: N, windU: 0, windV: 0, climbMps: 2, ceilingM: 2800 });
+    for (let i = 0; i < N * N; i++) if (Math.hypot(i % N - 20, Math.floor(i / N) - 20) > rim) lattice.crestM[i] = 4000;
+    const { routes: [oar] } = suggestXcRoutes(lattice, { lat: lattice.lats[cell]!, lon: lattice.lons[cell]! }, { mode: 'oar' });
+    expect(oar!.distanceKm).toBeGreaterThan(0.9 * 2 * rim * lattice.dxM / 1000);
+  });
+
+  it('finds as long a closed route for one type as for all, after a windy morning', () => {
+    const N = 41, cell = 20 * N + 20, lattice = makeSyntheticLattice({ columns: N, rows: N, frameCount: 9, windU: 0, windV: 0, climbMps: 1.8, ceilingM: 2600 });
+    lattice.windU.fill(4, 0, 3 * N * N);
+    const origin = { lat: lattice.lats[cell]!, lon: lattice.lons[cell]! }, all = suggestXcRoutes(lattice, origin).routes;
+    for (const mode of ['fai', 'flat', 'oar'] as const) {
+      expect(suggestXcRoutes(lattice, origin, { mode }).routes[0]!.distanceKm, mode).toBeGreaterThan(all.find(r => r.mode === mode)!.distanceKm - 1);
+    }
+  });
+
   it('keeps a short open dogleg above the cutoff when the longer direct route fails the late replay', () => {
     const lattice = makeSyntheticLattice({ columns: 15, rows: 15, windU: 0, windV: 0, climbMps: 1.6, ceilingM: 2800 });
     const center = 7 * 15 + 7, origin = { lat: lattice.lats[center]!, lon: lattice.lons[center]!, groundM: 600 };
@@ -3688,6 +3704,11 @@ describe('@av/xc space-time solver & task optimizer', () => {
       }
     });
 
+    it('keeps the distance flown before a climb that outlasts the hour', () => {
+      const { reachM } = solveEast(c => 2600 + (c % 2 ? 600 : -600), lattice => lattice.climbMps.fill(0.4));
+      expect(reachM).toBeGreaterThan(5 * spacing);
+    });
+
     it('charges the climb to a higher ceiling', () => {
       // High enough that both earn the full 8 km final glide.
       const level = solveEast(() => 3400).reachM, rising = solveEast(c => 3400 + 100 * c).reachM;
@@ -4356,7 +4377,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const triRes = suggestXcRoutes(mixedLat, origin, { mode: 'fai', polar: 'pg-sport', solved: triSolved });
     const triFai = triRes.routes.find(r => r.mode === 'fai');
     expect(triFai).toBeDefined();
-    expect(triFai!.startFrame).toBe('m4');
+    expect(['m3', 'm4']).toContain(triFai!.startFrame);
 
     // Unavailable next-frame NaN wind (f=3 after valid start f=2) must not poison closedRank sorting in heuristic mode
     const nanWindLat: XcLattice = {

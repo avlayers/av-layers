@@ -59,7 +59,7 @@ export function buildCandidateGraph(
       if (nc >= 0 && nc < C) peakM = Math.max(peakM, solved.dayPeakOpenM[nr * C + nc]!);
     }
   }
-  // A closed route turns at most half its length from launch.
+  // Triangles turn at most half the reach away. Out and return can go on to the open rings where terrain, not time, ends the reach.
   const maxReachM = Math.max(24_000, Math.min(openCap, peakM * 1.15)), triMaxM = Math.min(Math.max(24_000, maxReachM / 2), domRad * 1.03);
   const triScaleM = Math.max(28_000, triMaxM), nRings = RING_EDGES.length;
   const wantOpen = mode === 'auto' || mode === 'open', edges = [...RING_EDGES, ...OPEN_RING_EDGES];
@@ -94,7 +94,7 @@ export function buildCandidateGraph(
     const en = eFld[cell] = cellEnergy(cell, airMax);
     if (cell === origLoc.cell || en <= 0.15) continue;
     const pt = { lat: lats[cell]!, lon: lonNear(lons[cell]!, 0) }, rawD = distanceM(originTp, pt);
-    if (rawD < 3500 || rawD > (wantOpen ? maxReachM : triMaxM)) continue;
+    if (rawD < 3500 || rawD > (wantOpen || mode === 'oar' ? maxReachM : triMaxM)) continue;
     const tp = makeTp(cell), distM = distanceM(originTp, tp), frac = rawD / triScaleM;
     let ring = rawD > triMaxM ? nRings : 0;
     const last = rawD > triMaxM ? edges.length - 1 : nRings - 1;
@@ -182,8 +182,8 @@ export function buildCandidateGraph(
     if (bestBrg >= 0) { axes.add((bestBrg + 360) % 360); axes.add((bestBrg + 180) % 360); }
     for (const brg of axes) for (const fr of [0.30, 0.35, 0.42, 0.50, 0.58, 0.68, 0.78, 0.90]) probe(brg, triMaxM * fr, 5000, triMaxM * 1.02, 124);
   }
-  const oarVertexLimit = picked.length + 1;
   for (const item of buckets.slice(nRings * SECTORS)) if (item) { picked.push(item); seen.add(item.fy * C + item.fx); }
+  const oarVertexLimit = picked.length + 1;
   if (wantOpen && bestBrg >= 0) {
     for (const dAz of [0, -18, 18, -36, 36]) {
       for (const fr of [0.55, 0.72, 0.86, 0.96, 1.05]) probe((bestBrg + dAz + 360) % 360, Math.min(openCap, maxReachM * fr), 6000, MAX_SUGGESTED_ROUTE_M, 188);

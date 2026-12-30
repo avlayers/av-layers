@@ -46,7 +46,7 @@ interface SuggestXcOptions extends Pick<SolveXcGridOptions, 'checkpoint' | 'onAl
   readonly maxEvaluations?: number;
 }
 
-/** Start hours searched in full before the others get a turn. */
+/** Start hours searched for open routes, alone or with the rest. The others get a turn if these find nothing. */
 const MAX_STARTS = 5;
 
 function rankRoute(r: SuggestedXcRoute, lastDaylightMs: number, robust: boolean, windHazShare: number, dangerShare: number): number {
@@ -411,22 +411,19 @@ export function suggestXcRoutes(
   });
   const wantClosed = want === 'fai' || want === 'flat' || want === 'oar';
   const primaryRank = wantClosed ? closedRank : openRank;
-  const activeStarts: number[] = [];
+  const activeStarts: number[] = wantClosed ? [...closedRank] : [];
   const addStart = (f: number | undefined) => { if (f !== undefined && activeStarts.length < MAX_STARTS && !activeStarts.includes(f)) activeStarts.push(f); };
-  if (options.preferredStartMs != null && Number.isFinite(options.preferredStartMs)) {
-    addStart(climbableStarts[0]);
+  if (!wantClosed) {
+    const hasPreferred = options.preferredStartMs != null && Number.isFinite(options.preferredStartMs);
+    if (hasPreferred) addStart(climbableStarts[0]);
     if (want === 'auto') { addStart(openRank[0]); addStart(closedRank[0]); }
-  } else {
-    if (want === 'auto') { addStart(openRank[0]); addStart(closedRank[0]); }
-    else addStart(primaryRank[0]);
-    const mTop = metric.get(primaryRank[0]!)!;
-    const key: keyof StartMetric = wantClosed
-      ? (mTop.c > 0 ? 'c' : mTop.nc > 0 ? 'nc' : mTop.pc > 0 ? 'pc' : 'pb')
-      : (mTop.o > 0 ? 'o' : mTop.no > 0 ? 'no' : 'po');
-    const minGood = mTop[key] * 0.6;
-    addStart(climbableStarts.find(f => metric.get(f)![key] >= minGood));
+    else if (!hasPreferred) addStart(openRank[0]);
+    if (!hasPreferred) {
+      const mTop = metric.get(openRank[0]!)!, key: keyof StartMetric = mTop.o > 0 ? 'o' : mTop.no > 0 ? 'no' : 'po';
+      addStart(climbableStarts.find(f => metric.get(f)![key] >= mTop[key] * 0.6));
+    }
+    for (const f of openRank) addStart(f);
   }
-  for (const f of primaryRank) addStart(f);
 
   let evals = 0, skips = 0;
   const maxEvals = options.maxEvaluations ?? 36_000;

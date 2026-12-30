@@ -790,10 +790,10 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect(r2Gets).toBe(readsAfterFirst);
 
       // A stale pre-bump route-estimate-v16 Cache API entry never satisfies v17 requests.
-      const v16Entry = memCache.entries.get(v17Key!)!;
+      const v17Entry = memCache.entries.get(v17Key!)!;
       memCache.entries.clear();
       memCache.entries.set(v17Key!.replace('route-estimate-v17-', 'route-estimate-v16-'), {
-        ...v16Entry,
+        ...v17Entry,
         bytes: encJson({ poisoned: true })
       });
       const c3 = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0`, cachedEnv);
