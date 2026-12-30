@@ -1,6 +1,8 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { ESLint } from 'eslint';
 import { describe, expect, it } from 'vitest';
+import { isLook, LOOK_PACKAGES } from './lint-layers.ts';
 
 const eslint = new ESLint({ cwd: fileURLToPath(new URL('..', import.meta.url)) });
 async function problems(filePath: string, code: string): Promise<string[]> {
@@ -36,18 +38,63 @@ describe('the layers of v2', () => {
     ['apps/web/src/launch/index.ts', "import '../glide/index.ts';", 'glide is not a lower layer than launch'],
     [SKY, "import '@av/ui';", 'ui is not a lower layer than sky'],
     ['packages/air/src/read/index.ts', "import('@av/pilot/limits');", 'pilot is not a lower layer than air'],
-    ['packages/air/src/rules.ts', "import { scales } from '@av/tokens';", 'tokens is not a lower layer than air'],
-    ['packages/pilot/src/glide.ts', "import { icons } from '@av/tokens/icons';", 'tokens is not a lower layer than pilot'],
-    ['packages/feed/src/open.ts', "import { paintDay } from '@av/sky';", 'sky is not a lower layer than feed'],
+    ['packages/air/src/read/index.ts', "import '@av/feed';", 'feed is not a lower layer than air'],
     [SKY, "import '../../../pilot/src/index.ts';", 'Import a package by its name'],
     ['packages/ui/src/pane.ts', "import '@av/map';", 'map is not a lower layer than ui'],
-    ['packages/client/src/index.ts', "import '@av/sky';", 'sky is not a lower layer than client'],
-    ['packages/radar/src/index.ts', "import '@av/sky';", 'sky is not a lower layer than radar']
+    ['packages/client/src/index.ts', "import '@av/sky';", 'client serves every front end and cannot import @av/sky'],
+    ['packages/radar/src/index.ts', "import '@av/sky';", 'radar serves every front end and cannot import @av/sky']
   ])('does not let %s contain %s', async (file, code, message) => {
     expect(await problems(file, code)).toEqual([expect.stringContaining(message)]);
   });
 
   it('knows every folder of the app', async () => {
     expect(await problems('apps/web/src/radar/index.ts', 'export {};')).toEqual([expect.stringContaining('Add radar to WEB_FOLDERS')]);
+  });
+});
+
+describe('the packages that any front end can use', () => {
+  it.each([
+    ['packages/air/src/rules.ts', "import { scales } from '@av/tokens';"],
+    ['packages/pilot/src/glide.ts', "import { icons } from '@av/tokens/icons';"],
+    ['packages/feed/src/open.ts', "import type { Frame } from '@av/sky';"],
+    ['packages/client/src/index.ts', "export { meteogram } from '@av/windgram';"],
+    ['packages/radar/src/index.ts', "import { signal } from '@preact/signals';"],
+    ['packages/radar/src/index.ts', "import { h } from 'preact';"],
+    ['packages/radar/src/index.ts', "const load = () => import('maplibre-gl');"],
+    ['packages/pilot/src/glide.ts', "import '@av/web/src/app.ts';"],
+    ['packages/client/src/index.ts', "import type { App } from '@av/preview';"],
+    ['packages/air/src/rules.ts', "import './look.css';"],
+    ['packages/air/src/rules.ts', "import look from './look.css?inline';"]
+  ])('do not let %s contain %s', async (file, code) => {
+    expect(await problems(file, code)).toEqual([expect.stringContaining('serves every front end')]);
+  });
+
+  it.each(['import.meta.env.VITE_API_BASE', "import.meta['env'].VITE_API_BASE", '(({ env }) => env)(import.meta)'])(
+    'take the settings of a build as arguments and do not read %s',
+    async value => {
+      const code = `export const base = ${value};`;
+      expect(await problems('packages/feed/src/open.ts', code)).toEqual([expect.stringContaining('Take the setting as an argument')]);
+      expect(await problems('packages/map/src/open.ts', code)).toEqual([]);
+    }
+  );
+
+  it('can find their own files', async () => {
+    expect(await problems('packages/feed/src/open.ts', "export const at = new URL('a.json', import.meta.url);")).toEqual([]);
+  });
+
+  it('do not depend on a look', () => {
+    const root = new URL('../packages/', import.meta.url);
+    const found = readdirSync(root)
+      // A package of another branch leaves its node_modules behind.
+      .filter(name => !LOOK_PACKAGES.includes(name) && existsSync(new URL(`${name}/package.json`, root)))
+      .flatMap(name => {
+        type Names = Readonly<Record<string, string>>;
+        const { dependencies, peerDependencies, optionalDependencies } = JSON.parse(
+          readFileSync(new URL(`${name}/package.json`, root), 'utf8')
+        ) as Readonly<Record<string, Names | undefined>>;
+        return Object.keys({ ...dependencies, ...peerDependencies, ...optionalDependencies })
+          .filter(isLook).map(one => `${name} → ${one}`);
+      });
+    expect(found).toEqual([]);
   });
 });

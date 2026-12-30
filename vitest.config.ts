@@ -7,10 +7,10 @@ const include = ['{packages,apps,scripts,tests}/**/*.test.{ts,tsx}'];
 const integration = [
   '{packages,apps,scripts,tests}/**/*.integration.test.ts'
 ];
-// v2 and the packages that only v2 uses. Their failures do not stop a deploy (docs/swap.md).
+// v2 and its packages. Their failures do not stop a deploy (docs/swap.md).
 const web = [
   `{apps/web,packages/{${V2_PACKAGES.flat().join(',')}}}/**/*.test.{ts,tsx}`,
-  'scripts/{lint-layers,skies}.test.ts'
+  'scripts/skies.test.ts'
 ];
 // These share one page with the whole app (apps/web/test/app.ts).
 const webApp = ['apps/web/test/*.test.{ts,tsx}'];
