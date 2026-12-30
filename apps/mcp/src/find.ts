@@ -369,7 +369,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
     }
     const within = near.filter(launch => launch.distanceKm <= radiusKm);
     known = known.filter(launch => launch.distanceKm <= radiusKm);
-    const { days: pastRows } = await pastDays(api, chosen.model, chosen.list, dates, timeZone, chosen.horizonHours, signal, issued, lists.keptSince);
+    const { days: pastRows } = await pastDays(api, chosen.model, chosen.list, dates, timeZone, chosen.horizonHours, signal, issued, lists);
     const rows = pastRows.map(row => row.kind !== 'kept' ? { row } : { row, read: {
       build: row.build, date: row.date, day: dayFrames(row.build, row.date, timeZone)!, judged: [], missing: new Set<NearLaunch>(),
       past: { now: row.hourlyFrom ?? localMs(row.date, 0, timeZone), ...row.hourlyFrom === undefined ? {} : { hourlyFrom: row.hourlyFrom }, notCovered: new Set<NearLaunch>(), notKept: new Set<NearLaunch>() }

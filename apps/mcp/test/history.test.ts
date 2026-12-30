@@ -9,11 +9,11 @@ import type { KeptBuild, KeptRuns, LaunchClient } from '../src/upstream.ts';
 
 const HOUR = 3_600_000, signal = new AbortController().signal;
 /** A kept run made at `created`, hourly from `firstHour` (UTC) for `hours` frames, then 3-hourly frames past its map. */
-function run(created: string, firstHour: string, hours: number, tail = 0) {
+function run(created: string, firstHour: string, hours: number, tail = 0, model = 'icon-ch1') {
   const id = `${created.replace(/[-:]/g, '').slice(0, 15)}Z-00000000-0000-0000-0000-${created.slice(11, 13)}0000000000`;
   const start = Date.parse(firstHour), frames = [...Array.from({ length: hours }, (_, i) => start + i * HOUR), ...Array.from({ length: tail }, (_, i) => start + (hours + 2 + i * 3) * HOUR)];
   return { buildId: id, created, build: { kept: true, templates: {}, expiresAtMs: Infinity,
-    manifest: { model: 'icon-ch1', buildId: id, mapFrameCount: hours, frames: frames.map((ms, i) => ({ id: `f${i}`, validTime: new Date(ms).toISOString() })) } } as unknown as KeptBuild };
+    manifest: { model, buildId: id, mapFrameCount: hours, frames: frames.map((ms, i) => ({ id: `f${i}`, validTime: new Date(ms).toISOString() })) } } as unknown as KeptBuild };
 }
 function client(runs: ReturnType<typeof run>[], options: { list?: KeptRuns | null | Error; failing?: string } = {}) {
   const keptRun = vi.fn(async (_model: string, buildId: string) => {
@@ -29,7 +29,7 @@ function client(runs: ReturnType<typeof run>[], options: { list?: KeptRuns | nul
 const zurich = 'Europe/Zurich';
 /** ICON-CH1 as the tests read it: a 120-hour reach unless a test says less. */
 const pastDays = async (api: LaunchClient, model: string, dates: readonly string[], timeZone: string, abort: AbortSignal, issued = 0, horizonHours = 120) =>
-  days(api, model, await keptList(api, model, ['2026-12'], abort), dates, timeZone, horizonHours, abort, issued);
+  days(api, model, await keptList(api, model, ['2026-12'], abort), dates, timeZone, horizonHours, abort, issued, 'asked_model');
 
 // Zurich is UTC+1 in December: 08:00-20:00 local is 07:00-19:00Z.
 it('takes the newest run made by 08:00 local that covers the day hourly, and reads each manifest once', async () => {
@@ -55,6 +55,34 @@ it('asks for the run issued days before, and counts the tail past the map as not
   // Friday's run reaches Sunday only 3-hourly: that is what it gave two days before, as an early look.
   expect((await pastDays(api, 'icon-ch1', ['2026-12-20'], zurich, signal, 2)).days).toEqual([{ date: '2026-12-20', kind: 'kept', build: friday.build }]);
   expect((await pastDays(api, 'icon-ch1', ['2026-12-20'], zurich, signal, 3)).days).toEqual([{ date: '2026-12-20', kind: 'not_kept' }]);
+});
+
+it('reads an explicitly issued morning forecast without counting its partial day for Auto', async () => {
+  const model = 'rrfs', zone = 'America/New_York', dates = ['2026-12-31'], issued = 3;
+  const horizon = reachOf(PRODUCTS.find(product => product.modelId === model)!, true);
+  expect(horizon).toBe(84);
+  const morning = run('2026-12-28T08:56:59Z', '2026-12-28T07:00:00Z', horizon, 0, model);
+  const tooLate = run('2026-12-28T13:00:01Z', '2026-12-28T13:00:00Z', horizon, 0, model);
+  const { api, keptRun } = client([morning, tooLate]), list = await keptList(api, model, ['2026-12'], signal);
+  expect(daysWithRuns(list, dates, zone, horizon, issued)).toBe(0);
+  const auto = await days(api, model, list, dates, zone, horizon, signal, issued, { keptSince: null });
+  expect(auto.days).toEqual([{ date: dates[0], kind: 'no_run' }]);
+  const answer = await pastDays(api, model, dates, zone, signal, issued, horizon);
+  expect(answer.days).toEqual([{ date: dates[0], kind: 'kept', build: morning.build }]);
+  expect(morning.build.manifest.frames.at(-1)!.validTime).toBe('2026-12-31T18:00:00.000Z');
+  expect(keptRun.mock.calls.map(([, id]) => id)).toEqual([morning.buildId]);
+});
+
+it('skips unreachable issued runs, checks actual daytime overlap and leaves an unproven cutoff unread', async () => {
+  const early = run('2026-12-18T21:59:59Z', '2026-12-18T21:00:00Z', 33);
+  const short = run('2026-12-19T02:00:00Z', '2026-12-19T01:00:00Z', 30);
+  const ask = (api: LaunchClient) => pastDays(api, 'icon-ch1', ['2026-12-20'], zurich, signal, 1, 33);
+  const complete = client([early, short]);
+  expect((await ask(complete.api)).days).toEqual([{ date: '2026-12-20', kind: 'no_run' }]);
+  expect(complete.keptRun.mock.calls.map(([, id]) => id)).toEqual([short.buildId]);
+  const cut = client([short], { list: { from: '2026-12-01', complete: false, runs: [short] } });
+  expect((await ask(cut.api)).days).toEqual([{ date: '2026-12-20', kind: 'unread' }]);
+  expect(cut.keptRun).not.toHaveBeenCalled();
 });
 
 it('takes the first run made during the day, and leaves days after a list cut short unread', async () => {
