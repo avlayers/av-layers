@@ -4,13 +4,14 @@ import { signal } from '@preact/signals';
 import { Window } from 'happy-dom';
 import type { ModelId } from '@av/contracts/publication';
 import type { PackState } from '../../app/pack-wiring';
-import { fallbackCycle, hasRoom, heldBoxes, RowState, scrim, shade, StorageStatus } from './pack-panel';
+import { fallbackCycle, hasRoom, heldBoxes, RowState, scrim, shade, StorageStatus, through } from './pack-panel';
 import { KEEP_TEXT, keepNoted, keepToasted } from './ios-keep';
 import { KeepNote } from './keep-note';
 import { packFetch } from './browser-packs';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { SITE_TILES } from '../sites/site-tiles';
-import { packAge, type Pack, type PackBuild } from './pack-store';
+import * as packStore from './pack-store';
+import { packAge, servedBuilds, type Pack, type PackBuild } from './pack-store';
 import type { Packs } from './packs';
 
 it('waits for foreground reads to drain and lets cancellation interrupt that wait', async () => {
@@ -92,6 +93,46 @@ describe('fallbackCycle', () => {
     // Both models differ from served: picks the newest fallback cycle.
     const bothFallback = pack('route-both', [icon06, gfs12]);
     expect(fallbackCycle(bothFallback, [launchA, launchB, bothFallback], now)).toBe('12Z');
+    // Threading a precomputed served map produces identical results without recomputing servedBuilds.
+    const served = servedBuilds([launchA, launchB, mixed], now);
+    const spy = vi.spyOn(packStore, 'servedBuilds');
+    try {
+      expect(fallbackCycle(mixed, [launchA, launchB, mixed], now)).toBe('12Z');
+      expect(spy).toHaveBeenCalledTimes(1);
+      spy.mockClear();
+      expect(fallbackCycle(mixed, [launchA, launchB, mixed], now, served)).toBe('12Z');
+      expect(fallbackCycle(launchA, [launchA, launchB, mixed], now, served)).toBeNull();
+      expect(spy).not.toHaveBeenCalled();
+    } finally { spy.mockRestore(); }
+  });
+});
+
+describe('through formatter memoization', () => {
+  it('reuses cached Intl.DateTimeFormat instances per timezone, defaults undefined to UTC, and stays bounded at 32 entries', () => {
+    const utcDefault = through();
+    expect(through(undefined)).toBe(utcDefault);
+    expect(through('UTC')).toBe(utcDefault);
+    expect(utcDefault.format(Date.parse('2026-12-24T00:00:00.000Z'))).toContain('UTC');
+
+    const paris = through('Europe/Paris');
+    expect(through('Europe/Paris')).toBe(paris);
+    expect(paris).not.toBe(utcDefault);
+    expect(paris.format(Date.parse('2026-12-24T00:00:00.000Z'))).toContain('01:00');
+
+    // Fill beyond the 32-entry cap with valid IANA zones; oldest entry is evicted so cache stays bounded.
+    const zones = [
+      'Pacific/Midway', 'Pacific/Honolulu', 'America/Anchorage', 'America/Los_Angeles', 'America/Denver',
+      'America/Chicago', 'America/New_York', 'America/Halifax', 'America/Sao_Paulo', 'Atlantic/Azores',
+      'Europe/London', 'Europe/Berlin', 'Europe/Zurich', 'Europe/Athens', 'Europe/Helsinki', 'Europe/Moscow',
+      'Asia/Dubai', 'Asia/Karachi', 'Asia/Kolkata', 'Asia/Dhaka', 'Asia/Bangkok', 'Asia/Singapore',
+      'Asia/Shanghai', 'Asia/Tokyo', 'Asia/Seoul', 'Australia/Adelaide', 'Australia/Sydney', 'Pacific/Auckland',
+      'Pacific/Fiji', 'Africa/Cairo', 'Africa/Johannesburg', 'America/Argentina/Buenos_Aires', 'America/Toronto'
+    ];
+    for (const zone of zones) expect(through(zone)).toBeInstanceOf(Intl.DateTimeFormat);
+    // After 33 distinct zones, the earlier UTC entry was evicted and a fresh instance is constructed.
+    const utcRefreshed = through('UTC');
+    expect(utcRefreshed).not.toBe(utcDefault);
+    expect(through()).toBe(utcRefreshed);
   });
 });
 
@@ -941,5 +982,43 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     finishSync();
     await pendingSync;
     env.fakeMap.emit('remove');
+  });
+
+  it('hoists servedBuilds out of pack list rendering, sorting, and progress effects', async () => {
+    const t0 = Date.parse('2026-12-03T12:00:00.000Z');
+    const packs = Array.from({ length: 12 }, (_, i) => makePack(`p-${i}`, `Area ${i}`, [i, 45, i + 1, 46], [{
+      model: 'gfs',
+      buildId: i < 10 ? 'gfs-00z' : 'gfs-12z',
+      cycle: i < 10 ? '2026-12-03T00:00:00.000Z' : '2026-12-03T12:00:00.000Z',
+      throughMs: t0 + 24 * 3_600_000,
+      held: true,
+      heldAt: t0 - i * 1_000
+    }], t0 - i * 1_000));
+    const env = await mountSession({ now: t0, packs, online: true, model: 'gfs' });
+    const storeMod = await import('./pack-store');
+    const spy = vi.spyOn(storeMod, 'servedBuilds');
+    try {
+      const session = env.panelMod.createPackSession({
+        root: env.root as unknown as HTMLElement,
+        map: env.fakeMap as never,
+        launch: () => null,
+        launches: () => ({ saved: [], recent: [] }),
+        model: env.activeModel,
+        opened: () => {},
+        progress: env.progress,
+        hint: () => {}
+      });
+      // Initial mount observes stopProgress (1), stopMarks (1), and draw (1) — selectHeldBuilds calls servedBuilds intra-module: O(1), not O(N).
+      expect(spy.mock.calls.length).toBeGreaterThan(0);
+      expect(spy.mock.calls.length).toBeLessThanOrEqual(4);
+      spy.mockClear();
+
+      // Opening the panel sorts 12 packs (listed) and renders 12 rows including stopped fallback rows: O(1) servedBuilds calls (paint-only draw skips servedBuilds).
+      session.toggle();
+      expect(spy.mock.calls.length).toBeGreaterThan(0);
+      expect(spy.mock.calls.length).toBeLessThanOrEqual(2);
+      expect(env.host.querySelectorAll('.packs-list > li')).toHaveLength(12);
+      env.fakeMap.emit('remove');
+    } finally { spy.mockRestore(); }
   });
 });

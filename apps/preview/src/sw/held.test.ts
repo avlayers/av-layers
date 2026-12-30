@@ -1523,3 +1523,19 @@ it('preserves literal and percent-escaped legacy route-pack keys with exact prio
   // Confirm no cache-wide scan (.keys()) was ever called on build caches.
   expect(keysSpy).not.toHaveBeenCalled();
 });
+
+it.each([
+  ['invalid JSON', '{not-json'],
+  ['null JSON', 'null'],
+  ['array JSON', '[]'],
+  ['missing models', '{}'],
+  ['non-array models', '{"models":{"gfs":{}}}'],
+  ['null model entry', '{"models":[null]}']
+] as const)('returns deviceMiss instead of throwing when cached meta/catalog is corrupt (%s)', async (_label, corrupt) => {
+  await db.put('meta', corrupt, 'catalog');
+  const held = responder(offline);
+  const res = await get(held, catalogUrl);
+  expect(res.status).toBe(404);
+  expect(res.headers.get(MISS_HEADER)).toBe('1');
+  expect(res.headers.has(DEVICE_HEADER)).toBe(false);
+});

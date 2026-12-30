@@ -41,7 +41,7 @@ export function targetHeight(plan: SamplePlan, height: number | 'lift', referenc
   if (height !== 'lift' && (!Number.isFinite(height) || height < 0)) throw new RangeError('Invalid AGL height');
   let missing = false, allNoLift = true, noLiftWeight = 0, nearest = 0;
   for (let i = 0; i < plan.contributors.length; i++) {
-    const status = flags[i] & STATUS_MASK, item = planContributors[1][i], best = plan.contributors[nearest];
+    const status = flags[i] & STATUS_MASK, item = plan.contributors[i], best = plan.contributors[nearest];
     if (height !== 'lift' && (status === STATUS_NO_LIFT || (flags[i] & SUPPORT_MASK) !== 0)) throw new RangeError('Terrain cell has lift status or support');
     missing ||= status >= STATUS_UNAVAILABLE; allNoLift &&= status === STATUS_NO_LIFT;
     if (status === STATUS_NO_LIFT) noLiftWeight += item.weight;
