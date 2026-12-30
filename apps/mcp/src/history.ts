@@ -232,9 +232,8 @@ export async function pastLists(api: Pick<LaunchClient, 'keptRuns'>, place: Plac
 
 /**
  * One model for every past day of a call: among those covering at least 90% of the `launches` the widest-covering model
- * covers (a small domain would answer "where" for part of the circle only), the finest with, by the same measure, at
- * least 90% of the days the best-kept has: one missed day in a long stretch does not hand every day to a coarser model
- * (its missing days say `no_run`). A model whose list could not be read is chosen
+ * covers (a small domain would answer "where" for part of the circle only), the finest with a run each day, else the one
+ * with the most days. A model whose list could not be read is chosen
  * only when none could: its days are then unread.
  */
 export function pastModel({ rows, dayCount }: Awaited<ReturnType<typeof pastLists>>, launches: readonly Place[]) {
@@ -242,6 +241,6 @@ export function pastModel({ rows, dayCount }: Awaited<ReturnType<typeof pastList
   const listed = lists.filter(row => row.list), widest = Math.max(...lists.map(row => row.covered)), from = (listed.length ? listed : lists).filter(row => row.covered >= 0.9 * widest);
   // No listed model covers enough of them (the widest could not be read): any listed one, then any at all.
   const pool = from.length ? from : listed.length ? listed : lists;
-  const most = Math.max(...pool.map(row => row.days)), chosen = pool.find(row => row.days >= 0.9 * most)!;
-  return { ...chosen, reason: !listed.length ? 'history_unread' as const : chosen.days === dayCount ? 'finest_with_every_day' as const : chosen.days === most ? 'most_days' as const : 'finest_with_most_days' as const };
+  const chosen = pool.find(row => row.days === dayCount) ?? pool.reduce((best, row) => row.days > best.days ? row : best);
+  return { ...chosen, reason: !listed.length ? 'history_unread' as const : chosen.days === dayCount ? 'finest_with_every_day' as const : 'most_days' as const };
 }

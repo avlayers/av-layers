@@ -388,11 +388,3 @@ it('chooses among the models it could list when the widest one could not be', as
   if (covering.length > 1) expect(pastModel(lists, [{ lat: -40, lon: 100 }]).model).not.toBe('gfs');
   expect(() => pastModel(lists, [{ lat: -40, lon: 100 }])).not.toThrow();
 });
-
-it('keeps the finer model for a stretch it misses a day of, and leaves it for one it misses much of', () => {
-  const row = (model: string, days: number) => ({ model, days, list: { from: '', complete: true, runs: [] }, horizonHours: 72 }), launches = [{ lat: 46.5, lon: 9.9 }];
-  const choose = (fine: number) => pastModel({ rows: [row('icon-ch1', fine), row('gfs', 14)], requests: 2, dayCount: 14, keptSince: null } as unknown as Awaited<ReturnType<typeof pastLists>>, launches);
-  expect(choose(14)).toMatchObject({ model: 'icon-ch1', reason: 'finest_with_every_day' });
-  expect(choose(13)).toMatchObject({ model: 'icon-ch1', reason: 'finest_with_most_days' });
-  expect(choose(12)).toMatchObject({ model: 'gfs', reason: 'finest_with_every_day' });
-});
