@@ -1,13 +1,20 @@
 import { expect, it, vi } from 'vitest';
+import { deferred } from '~tests/client-fetch';
+import { ApiClient, type PinnedBuild } from '@av/client';
 import { bareSpot, type Box, type Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
-import { slope } from '../../../pilot/test/noon.ts';
+import { field, say, slope } from '../../../pilot/test/noon.ts';
+import { buildOf, CYCLE, firstHours, frameOf, HOUR, NO_STORAGE, NOW, PLACE, valid } from '../../test/served.ts';
+import { until } from '../../test/until.ts';
+import { clockAt } from '../clock.ts';
 import type { Standing } from '../feed.ts';
-import { blank, lackOf, LOADING, ready, unserved, type Reading } from '../reading.ts';
+import { blank, known, lackOf, LOADING, ready, unserved, type Reading } from '../reading.ts';
 import { createLaunchHours } from './launches.ts';
 import type { LaunchFiles } from './launchfiles.ts';
 import type { Maps } from './maps/index.ts';
-import type { PlaceHours } from './placehours.ts';
+import { createPlaceHours, type PlaceHours } from './placehours.ts';
+import { RequestCache } from './requests.ts';
+import { createRuns } from './runs/index.ts';
 import type { Places } from './places/index.ts';
 
 const BEST = { model: null };
@@ -131,4 +138,74 @@ it('returns a list in its order, without the places that are still loading', () 
   expect(hoursAt([fine, high, low], 7, BEST)).toEqual(ready([hourOf('46.4'), undefined, hourOf('47.1')], LOADING));
   expect(hoursOver([], { page: () => blank('outside') }).hoursAt([low, high], 7, BEST)).toEqual(blank('outside'));
   expect(hoursOver([]).hoursAt([], 7, BEST)).toEqual(ready([]));
+});
+
+it.each([false, true])('drops withdrawn hours during rollback (replacement fails: %s)', async fails => {
+  const api = new ApiClient({ baseUrl: 'https://api.test', now: () => NOW });
+  const build = (model: string, id: string, cycle = CYCLE) => buildOf({ model, id, cycle, hours: firstHours(48) });
+  const old = build('gfs', 'old', CYCLE + 6 * HOUR);
+  const replacement = build('gfs', 'replacement');
+  const nearby = build('icon-eu', 'nearby');
+  const gate = deferred<PinnedBuild>();
+  const latest = vi.fn(async (model: string) => {
+    if (model === 'icon-eu') return nearby;
+    return api.isWithdrawn('gfs', 'old') ? gate.promise : old;
+  });
+  const sample = vi.fn(async (run: PinnedBuild, { frames }: { frames: readonly string[] }) => ({
+    frames: frames.map(id => frameOf(id, { 'wind-gust-10m': valid(run === replacement ? 29 : 6) }))
+  }));
+  Object.assign(api, {
+    latest,
+    sample,
+    profile: sample,
+    catalog: async () => [
+      { model: 'gfs', available: true, bounds: [-180, -90, 180, 47], nominalDxMeters: 25_000 },
+      { model: 'icon-eu', available: true, bounds: [-180, 47, 180, 90], nominalDxMeters: 7000 }
+    ]
+  });
+  const requests = new RequestCache();
+  const controller = new AbortController();
+  const runs = createRuns(api, requests, () => NOW, NO_STORAGE, controller.signal);
+  const weeks = { day: () => LOADING, week: () => LOADING };
+  const single = createPlaceHours({ api, requests, runs, weeks, clockOf: () => clockAt('Europe/Vienna', NOW) });
+  const spot = field({ id: 'field', ...PLACE, lat: 46.9 });
+  const other = field({ id: 'other', ...PLACE });
+  const all = [spot, other];
+  const places = { launches: () => ready(all), isLost: () => false } as unknown as Places;
+  const files = { week: weeks.week, hoursAt: vi.fn() };
+  const hours = createLaunchHours(places, { single, maps: () => null, files });
+  const ms = CYCLE + 12 * HOUR;
+  const draw = () => {
+    requests.beginDraw();
+    const map = known(hours.launchHours(VIEW, ms, BEST));
+    const list = known(hours.hoursAt(all, ms, BEST));
+    requests.endDraw();
+    const verdict = (h: Hour | null | undefined) => h && say(h, { at: spot });
+    return [verdict(map?.get(spot.id)), verdict(list?.[0]), map?.get(other.id)?.gust, list?.[1]?.gust];
+  };
+  try {
+    const initial = ['ok? storm-unchecked', 'ok? storm-unchecked', 6, 6];
+    await until(() => expect(draw()).toEqual(initial));
+    expect(draw()).toEqual(initial);
+    expect(sample).toHaveBeenCalledTimes(2);
+    const notify = vi.spyOn(requests, 'notify');
+    api.rollbacks.observe(
+      { model: 'gfs', latestBuildId: 'replacement', rolledBackFrom: ['old'], activation: [1, 2] },
+      NOW
+    );
+    expect(notify).toHaveBeenCalledOnce();
+    const renewal = runs.renew();
+    await until(() => expect(latest).toHaveBeenCalledTimes(3));
+    for (let i = 0; i < 3; i++) expect(draw()).toEqual([undefined, undefined, 6, 6]);
+    if (fails) gate.reject(new Error('offline'));
+    else gate.resolve(replacement);
+    await renewal;
+    const verdict = fails ? null : 'no gust-far';
+    await until(() => expect(draw()).toEqual([verdict, verdict, 6, 6]));
+    expect(sample).toHaveBeenCalledTimes(fails ? 2 : 3);
+    expect(latest).toHaveBeenCalledTimes(3);
+  } finally {
+    controller.abort();
+    requests.dispose();
+  }
 });

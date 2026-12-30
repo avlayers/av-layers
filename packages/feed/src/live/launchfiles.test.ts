@@ -9,6 +9,7 @@ import { buildOf, CYCLE, firstHours, HOUR, NOW, PLACE } from '../../test/served.
 import { until } from '../../test/until.ts';
 import { clockAt } from '../clock.ts';
 import { LOADING, ready, valueOf } from '../reading.ts';
+import { standIn } from '../standin.ts';
 import type { DayOf } from './days.ts';
 import { createLaunchFiles } from './launchfiles.ts';
 import { RequestCache } from './requests.ts';
@@ -145,6 +146,18 @@ async function loadBoth(): Promise<{ readonly byWeek: Hour; readonly byMap: Hour
   });
   return { byWeek, byMap };
 }
+
+it('checks the launch file run before its hour stands in', async () => {
+  const withdrawn = vi.spyOn(FINE, 'isWithdrawn');
+  try {
+    const { byMap, byWeek } = await loadBoth();
+    expect([standIn(byMap), standIn(byWeek)]).toEqual([byMap, byWeek]);
+    withdrawn.mockReturnValue(true);
+    expect([standIn(byMap), standIn(byWeek)]).toEqual([undefined, undefined]);
+  } finally {
+    withdrawn.mockRestore();
+  }
+});
 
 describe('a list', () => {
   const weekOf = (files = start(), among: readonly LatLon[] = LAUNCHES, launch = LAUNCH) =>

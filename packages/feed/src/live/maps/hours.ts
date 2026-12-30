@@ -9,6 +9,7 @@ import { RULES, type Hour, type Level, type Storm } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import type { Standing } from '../../feed.ts';
 import { blank, lackOf, ready, worstLack, type Blank, type Reading } from '../../reading.ts';
+import { fromRun } from '../../standin.ts';
 import { bandsFrom, baseOver, shareOf } from '../air.ts';
 import { viewOf } from '../view.ts';
 import type { Column } from './column.ts';
@@ -153,7 +154,8 @@ export function createHours(maps: MapSource, columns: Columns) {
       const { lat, lon, alt } = place;
       const when = { at: frame.at, hour: maps.hourOf(place, frame.at), validAt: frame.moment.now.at };
       const key = [frame.name, when.at, when.hour, lat, lon, alt].join('|');
-      return hours.of(key, () => hourAt(read, when, place, column), [read, column]) ?? outside;
+      const make = () => fromRun(hourAt(read, when, place, column), frame.run.isWithdrawn);
+      return hours.of(key, make, [read, column]) ?? outside;
     };
     return ready(hourOver, worstLack([lackOf(answer), lack]));
   };

@@ -5,6 +5,7 @@ import { Cache } from '@av/sky/cache';
 import { hourOfDay, type Clock } from '../clock.ts';
 import { choiceKey, DAYS, type Choice, type Week } from '../feed.ts';
 import { blank, lackOf, mapReading, ready, valueOf, worstLack, type Reading } from '../reading.ts';
+import { fromRun } from '../standin.ts';
 import { hourFrom, type Frames } from './air.ts';
 import { MAX_DAYS, type DayFrames, type DayOf } from './days.ts';
 import { momentIn, type Moment } from './frames.ts';
@@ -21,7 +22,7 @@ type HourOf = (run: LiveRun, frames: Frames, when: Moment, ms: number, clock: Cl
 /** Caches the calculated hour for its frames, moment and time zone. */
 export function createHourOf(): HourOf {
   const once = createPairCache();
-  return ({ build }, frames, { now, next }, ms, clock) => {
+  return ({ build, isWithdrawn }, frames, { now, next }, ms, clock) => {
     const made = once(frames.now, frames.next, () => new Map<string, Hour | null>());
     const key = `${ms}|${clock.zone}`;
     const cached = made.get(key);
@@ -32,7 +33,7 @@ export function createHourOf(): HourOf {
       validAt: now.at,
       rough: next.shown ? null : ('outlook' as const)
     };
-    const hour = hourFrom(frames, build, when);
+    const hour = fromRun(hourFrom(frames, build, when), isWithdrawn);
     made.set(key, hour);
     return hour;
   };
