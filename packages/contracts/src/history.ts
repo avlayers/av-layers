@@ -10,7 +10,9 @@ export const historyKeys = (model: ModelId, buildId: string) => ({
   file: `history/v1/${model}/${buildId}.bin`, manifest: `history/v1/${model}/${buildId}.json.gz`, withdrawn: `history/v1/${model}/${buildId}.withdrawn`
 });
 export const historyPrefix = (model: ModelId): string => `history/v1/${model}/`;
-/** UTC days, ending today, that a list of kept runs covers. */
+/** The UTC month the history began: no list reaches before it. */
+export const HISTORY_FIRST_MONTH = '2026-12';
+/** UTC days, ending today, that a list of kept runs covers when no month is asked: what a client from before months reads. */
 export const HISTORY_LIST_DAYS = 30;
 
 /** A build ID as publication writes it: its creation time to the second, then a UUID. */

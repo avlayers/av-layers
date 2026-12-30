@@ -2822,6 +2822,14 @@
               "minLength": 1,
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2832,6 +2840,9 @@
                   "properties": {
                     "complete": {
                       "type": "boolean"
+                    },
+                    "first": {
+                      "type": "string"
                     },
                     "from": {
                       "type": "string"
@@ -2868,7 +2879,7 @@
                 }
               }
             },
-            "description": "The model's kept runs created in the 30 UTC days ending today, oldest first: each production run's launch file and manifest outlive the build. Cached to the end of the UTC hour"
+            "description": "The model's kept runs, oldest first, created in the UTC `month` (YYYY-MM, from 2026-12 to next month), or without it in the 30 UTC days ending today: each production run's launch file and manifest outlive the build, without end, and with a month `first` is when the oldest kept run was made. `complete` is false when the list stopped short of the window's end. Cached to the end of the UTC hour"
           },
           "304": {
             "description": "Not modified"

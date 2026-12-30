@@ -1,3 +1,4 @@
+import type { LaunchTile } from '@av/contracts/launch-file';
 import { readBoundedBody } from '@av/client';
 import { eachRow, isShut, validSection, type Site, type SiteIndex } from '@av/client/sites';
 import { ALL_GOOD, sectorLevel } from '@av/client/launch-fit';
@@ -183,3 +184,20 @@ export function siteAt(found: LaunchAt | null, { launch_altitude_msl_m: given, l
     height: given !== undefined ? 'given' : altitude === undefined ? 'not_checked' : launch ? 'catalogue' : 'model_ground',
     direction: wind ? launch!.windEstimated ? 'estimated_from_terrain' : 'checked' : limits?.wind_from_deg !== undefined ? 'your_directions' : 'not_checked' };
 }
+
+/** The row of an older catalogue's tile at `launch`, as the catalogue tells one launch from the next (`SAME_LAUNCH_KM`): the nearest; undefined when none is. */
+export function nearRow(tile: Pick<LaunchTile, 'latE5' | 'lonE5'>, launch: { lat: number; lon: number }): number | undefined {
+  let best: number | undefined, bestKm = SAME_LAUNCH_KM;
+  for (let i = 0; i < tile.latE5.length; i++) { const km = distanceKm(launch, { lat: tile.latE5[i]! / 1e5, lon: tile.lonE5[i]! / 1e5 }); if (km <= bestKm) { best = i; bestKm = km; } }
+  return best;
+}
+
+/** Launch-file tiles a call unpacks at once: a full tile takes megabytes. */
+export const LAUNCH_TILE_READS = 4;
+/** Runs `work` over `items`, `LAUNCH_TILE_READS` at a time. */
+export async function eachOf<T>(items: readonly T[], work: (item: T) => Promise<void>, at = LAUNCH_TILE_READS): Promise<void> {
+  const queue = [...items];
+  await Promise.all(Array.from({ length: at }, async () => { for (let item = queue.shift(); item !== undefined; item = queue.shift()) await work(item); }));
+}
+/** Launches this close share their weather: `find` lists the best one of them, and a past `point` reads the one this near the place. */
+export const SAME_PLACE_KM = 3;
