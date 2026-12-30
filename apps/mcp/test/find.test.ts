@@ -1222,6 +1222,19 @@ describe('past days', () => {
     expect(long.calls.length).toBeLessThanOrEqual(200);
   }, 30_000);
 
+  it('where no model has every day: a day another model kept is no_run, and the days a refusal names are taken', async () => {
+    // A finer model kept from day 2, the coarser ones' last run on day 9, which leaves them without day 12: the finer has as many days and is chosen.
+    const daily = dayRuns('2026-07-24', 12).reverse(), fine = daily.slice(1).map(run => copy({ model: 'icon-ch1' }, run)), coarse = daily.slice(0, 9);
+    const runs = [build, ...[...coarse, ...fine, ...coarse.map(run => copy({ model: 'icon-eu' }, run))].reverse()], setup = { runs, kept: runs };
+    const { answer } = await find(good, { radius_km: 13, days: 12, date: '2026-07-24' }, setup, later);
+    expect(answer).toMatchObject({ model: 'icon-ch1', model_reason: 'most_days', kept_since: '2026-07-24' });
+    expect(answer.days.map(day => day.kind)).toEqual(['no_run', ...Array.from({ length: 11 }, () => 'map')]);
+    // Near Nice at 300 km the finer model covers fewer tiles than the one fewer days choose: the days named are for that one.
+    const ask = (days: number) => find(good, { lat: 43.75, lon: 7.3, radius_km: 300, days, date: '2026-07-24' }, setup, later);
+    const refusal = await ask(12).catch((error: Error) => error.message), named = Number(/ask (\d+) days at a time/.exec(refusal as string)![1]);
+    expect((await ask(named)).answer.days).toHaveLength(named);
+  }, 30_000);
+
   it('asks the API only for the runs that can speak for the days, however far back', async () => {
     const { calls, answer } = await find(good, { date: '2026-10-30' }, { kept: [build] }, later + 200 * 86_400_000);
     expect(answer.days[0]).toMatchObject({ date: '2026-10-30', kind: 'map' });

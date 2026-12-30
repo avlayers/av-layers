@@ -6,7 +6,7 @@ import { launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
 import { DEFAULT_MODEL } from '@av/contracts/model-options';
 import { AskError, appLink, autoPicker, basis, covers, dayFrames, today, weekday, type Api, type Options, type Place } from './runs.ts';
 import { applied, cause, daylightHourOpen, daylightOver, daysRanked, dayWindows, judgeHour, localTime, lowVisibility, nearness, NOT_ASSESSED, round, rulesOf, union, WINDOWS, windHeightUncertain, withReason, type Goal, type JudgedHour, type Rules } from './hours.ts';
-import { askedDates, FULL_DAYS, pastDays, pastDaysFit, pastFits, pastLists, pastModel } from './history.ts';
+import { askedDates, firstDays, FULL_DAYS, pastDays, pastDaysFit, pastFits, pastLists, pastModel } from './history.ts';
 import { directions, distanceKm, eachOf, LAUNCH_TILE_READS as TILE_READS, nearbyLaunches, nearRow, SAME_PLACE_KM, spot, spotOf, type NearLaunch } from './launches.ts';
 import { ATTRIBUTION } from './site-catalogue.ts';
 import { UpstreamLimitError, type LaunchClient } from './upstream.ts';
@@ -358,11 +358,18 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
     if (!count) throw new AskError(`The kept forecast model here (${chosen.model}) covers none of the launches within ${radius} km: ask a wider radius_km`);
     if (!fits(runDays, count)) {
       const fit = narrowed(), narrower = fit.widest >= MIN_RADIUS_KM && fit.inModel.some(launch => launch.distanceKm <= fit.widest);
-      throw new AskError(`Too many launches over ${dates.length} past days at ${radius} km: ask ${atATime(daysFit(count))}${narrower ? `, or radius_km ${fit.widest}` : ''}`);
+      // The days named are asked next, and fewer days can choose a model with more tiles in the circle: named for the model they choose.
+      const inside = known.filter(launch => launch.distanceKm <= radius);
+      let days = Math.max(daysFit(count), 1);
+      for (; days > 1; days--) {
+        const fewer = pastModel(firstDays(lists, days), inside);
+        if (fits(Math.max(fewer.days, 1), tilesIn(inside.filter(launch => covers(fewer.model, launch))))) break;
+      }
+      throw new AskError(`Too many launches over ${dates.length} past days at ${radius} km: ask ${atATime(days)}${narrower ? `, or radius_km ${fit.widest}` : ''}`);
     }
     const within = near.filter(launch => launch.distanceKm <= radiusKm);
     known = known.filter(launch => launch.distanceKm <= radiusKm);
-    const { days: pastRows } = await pastDays(api, chosen.model, chosen.list, dates, timeZone, chosen.horizonHours, signal, issued);
+    const { days: pastRows } = await pastDays(api, chosen.model, chosen.list, dates, timeZone, chosen.horizonHours, signal, issued, lists.keptSince);
     const rows = pastRows.map(row => row.kind !== 'kept' ? { row } : { row, read: {
       build: row.build, date: row.date, day: dayFrames(row.build, row.date, timeZone)!, judged: [], missing: new Set<NearLaunch>(),
       past: { now: row.hourlyFrom ?? localMs(row.date, 0, timeZone), ...row.hourlyFrom === undefined ? {} : { hourlyFrom: row.hourlyFrom }, notCovered: new Set<NearLaunch>(), notKept: new Set<NearLaunch>() }

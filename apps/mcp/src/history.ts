@@ -134,7 +134,7 @@ export function daysWithRuns(list: KeptRuns | null, dates: readonly string[], ti
  * day is), from its kept runs `list`. Only runs that may speak for the day are tried (`maySpeak`), and at most `RUNS_TRIED`
  * manifests a day: the last of them is kept for a run made during the day.
  */
-export async function pastDays(api: Pick<LaunchClient, 'keptRun'>, model: string, list: KeptRuns | null, dates: readonly string[], timeZone: string, horizonHours: number, signal: AbortSignal, issuedDaysBefore = 0): Promise<PastDays> {
+export async function pastDays(api: Pick<LaunchClient, 'keptRun'>, model: string, list: KeptRuns | null, dates: readonly string[], timeZone: string, horizonHours: number, signal: AbortSignal, issuedDaysBefore = 0, historySince: string | null = null): Promise<PastDays> {
   if (!list) return { keptSince: null, days: dates.map(date => ({ date, kind: 'unread' })) };
   const history = inspectList(list), { runs } = history;
   // The oldest kept run, whatever months the list covers; an API that does not say lists from its first.
@@ -148,8 +148,9 @@ export async function pastDays(api: Pick<LaunchClient, 'keptRun'>, model: string
   };
   const days = await Promise.all(dates.map(async (date): Promise<PastDay> => {
     const day = dayCutoff(date, timeZone, issuedDaysBefore), { morning, evening, cutoff } = day;
-    // Asked as issued days before, the day the run was made must be kept too.
-    if (day.issuedDay < keptSince) return { date, kind: 'not_kept' };
+    // Asked as issued days before, the day the run was made must be kept too. Before this model's first run but not the
+    // history's (`historySince`, the first of any model here), the day is kept, by another model: `no_run`.
+    if (day.issuedDay < keptSince) return { date, kind: day.issuedDay < (historySince ?? keptSince) ? 'not_kept' : 'no_run' };
     // An incomplete list must pass 08:00 local on the issue day before any candidate can be proved newest.
     if (!coversThrough(history, cutoff)) return { date, kind: 'unread' };
     const able = runs.filter(run => maySpeak(run.ms, day, horizonHours, !!issuedDaysBefore));
@@ -227,7 +228,13 @@ export async function pastLists(api: Pick<LaunchClient, 'keptRuns'>, place: Plac
   if (!rows.length) throw new AskError('No forecast model covers this place');
   // The history goes back as far as any of them does.
   const firsts = rows.flatMap(row => row.list?.first !== undefined ? [Date.parse(row.list.first)] : row.list?.runs[0] ? [Date.parse(row.list.runs[0].created)] : []);
-  return { rows, requests, dayCount: dates.length, keptSince: firsts.length ? localDay(Math.min(...firsts), timeZone) : null };
+  return { rows, requests, dayCount: dates.length, keptSince: firsts.length ? localDay(Math.min(...firsts), timeZone) : null, dates, timeZone, issued };
+}
+
+/** `lists` as they would count for the first `count` of their days: the model chosen for fewer days can differ. */
+export function firstDays(lists: Awaited<ReturnType<typeof pastLists>>, count: number): Awaited<ReturnType<typeof pastLists>> {
+  const dates = lists.dates.slice(0, count);
+  return { ...lists, dates, dayCount: dates.length, rows: lists.rows.map(row => ({ ...row, days: daysWithRuns(row.list, dates, lists.timeZone, row.horizonHours, lists.issued) })) };
 }
 
 /**
