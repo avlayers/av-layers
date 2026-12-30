@@ -266,8 +266,8 @@ describe('any other place', () => {
   it.each(['reconnect', 'dispose'])('tracks a missing search module until %s without reloading names', async action => {
     const requests = new RequestCache();
     const fetchIndex = vi.fn(async () => Response.json(index));
-    const matcher = await import('./search.ts');
-    const load = vi.fn(async () => matcher).mockRejectedValueOnce(new Error('offline'));
+    const { search } = await import('./search.ts');
+    const load = vi.fn(async () => search).mockRejectedValueOnce(new Error('offline'));
     const find = createFind(requests, sitesFrom('', fetchIndex), load);
     vi.useFakeTimers();
     try {
