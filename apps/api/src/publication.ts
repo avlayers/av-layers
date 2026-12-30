@@ -17,7 +17,7 @@ const pointerStates = new WeakMap<ModelPointer | Problem, { until: number; ident
 const manifestCache = new WeakMap<R2Bucket, ByteCache<string, ManifestV5>>();
 /** Parsed build manifests, live and kept (`history:` keys), under one budget. */
 export const manifestEntries = (bucket: R2Bucket) => perBucket(manifestCache, bucket, () => new ByteCache(64, ISOLATE_CACHE_BUDGETS.manifest));
-interface ManifestRead { manifest: ManifestV5; bytes: number; write?: { key: string; bytes: Uint8Array } }
+interface ManifestRead { manifest: ManifestV5; bytes: number; write?: { key: string; bytes: Uint8Array; verifiedSha256?: string } }
 const pendingManifests = new WeakMap<R2Bucket, MaterializedReads<ManifestRead>>();
 export const manifestReads = (bucket: R2Bucket) => perBucket(pendingManifests, bucket, () => new MaterializedReads(4));
 export const manifestBytes = (manifest: ManifestV5) => estimateJsonBytes(manifest) + 128;
@@ -129,7 +129,7 @@ export async function manifest(
     loaded = await manifestReads(bucket).run(cacheKey, async signal => {
       const key = `manifest:${entry.manifestKey}:${entry.cycle}:${entry.expiresAt}`;
       const shared = await matchStorageBytes(key, MAX_MANIFEST_BYTES, ctx, signal);
-      let raw: Uint8Array | undefined, published: ManifestV5 | undefined;
+      let raw: Uint8Array | undefined, published: ManifestV5 | undefined, verifiedSha256: string | undefined;
       if (shared && shared.until === Date.parse(entry.expiresAt)) {
         try {
           const parsed = manifestV5Schema.parse(parseBoundedJson(shared.bytes, MAX_MANIFEST_JSON_TOKENS));
@@ -143,7 +143,10 @@ export async function manifest(
         if (!object) fail(503, 'publication-incomplete', 'Manifest is missing');
         const read = await readMetadata(object, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, ctx, signal, 'Invalid or oversized manifest');
         raw = read.bytes;
-        if (probeDigest && await sha256Hex(raw) !== probeDigest) fail(503, 'publication-invalid', 'Candidate manifest digest mismatch');
+        if (probeDigest) {
+          if (await sha256Hex(raw) !== probeDigest) fail(503, 'publication-invalid', 'Candidate manifest digest mismatch');
+          verifiedSha256 = probeDigest;
+        }
         const value = read.value;
         const parsed = manifestV5Schema.safeParse(value);
         if (!parsed.success) fail(503, 'publication-invalid', 'Invalid manifest');
@@ -152,7 +155,7 @@ export async function manifest(
       provenanceReference(published);
       signal.throwIfAborted();
       const bytes = manifestBytes(published);
-      return { manifest: published, bytes, write: raw !== shared?.bytes ? { key, bytes: raw! } : undefined };
+      return { manifest: published, bytes, write: raw !== shared?.bytes ? { key, bytes: raw!, verifiedSha256 } : undefined };
     }, ctx, waiterSignal);
     m = loaded.manifest;
   }
@@ -164,9 +167,9 @@ export async function manifest(
   await waitFor(validateProduct(m, product), waiterSignal);
   ensureLive(m.expiresAt);
   if (loaded?.write) {
-    const { key, bytes } = loaded.write;
+    const { key, bytes, verifiedSha256 } = loaded.write;
     loaded.write = undefined;
-    const stored = storeStorageBytes(key, { bytes, until: Date.parse(m.expiresAt) }, ctx);
+    const stored = storeStorageBytes(key, { bytes, until: Date.parse(m.expiresAt), verifiedSha256 }, ctx);
     if (ctx) ctx.waitUntil(stored); else await stored;
   }
   if (loaded) entries.set(cacheKey, m, loaded.bytes, Date.parse(m.expiresAt));
