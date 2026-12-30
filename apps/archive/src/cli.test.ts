@@ -1,14 +1,16 @@
 import { spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeBoundedJson, MAX_POINTER_BYTES, type StoredModelPointer } from '@av/contracts';
 import type { RunArchiveCycleSummary } from './cycle.js';
+import { sha256Hex } from './storage.js';
 
 const spies = vi.hoisted(() => ({
   readFile: vi.fn(),
+  open: vi.fn(),
   createR2ArchiveStore: vi.fn(),
   createR2ReadOnlyStore: vi.fn(),
   extractBuildProfiles: vi.fn(),
@@ -16,6 +18,7 @@ const spies = vi.hoisted(() => ({
   runArchiveCycle: vi.fn(),
   originals: {} as {
     readFile?: typeof import('node:fs/promises').readFile;
+    open?: typeof import('node:fs/promises').open;
     createR2ArchiveStore?: typeof import('./r2-store.js').createR2ArchiveStore;
     createR2ReadOnlyStore?: typeof import('./r2-store.js').createR2ReadOnlyStore;
     extractBuildProfiles?: typeof import('./profiles.js').extractBuildProfiles;
@@ -27,8 +30,10 @@ const spies = vi.hoisted(() => ({
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
   spies.originals.readFile = actual.readFile;
+  spies.originals.open = actual.open;
   spies.readFile.mockImplementation(actual.readFile);
-  return { ...actual, readFile: spies.readFile };
+  spies.open.mockImplementation(actual.open);
+  return { ...actual, readFile: spies.readFile, open: spies.open };
 });
 
 vi.mock('./r2-store.js', async importOriginal => {
@@ -65,10 +70,11 @@ vi.mock('./cycle.js', async importOriginal => {
   return { ...actual, runArchiveCycle: spies.runArchiveCycle };
 });
 
-import { main } from './cli.js';
+import { createLocalDirStore, main } from './cli.js';
 
 function resetSpies(): void {
   spies.readFile.mockReset().mockImplementation(spies.originals.readFile!);
+  spies.open.mockReset().mockImplementation(spies.originals.open!);
   spies.createR2ArchiveStore.mockReset().mockImplementation(spies.originals.createR2ArchiveStore!);
   spies.createR2ReadOnlyStore.mockReset().mockImplementation(spies.originals.createR2ReadOnlyStore!);
   spies.extractBuildProfiles.mockReset().mockImplementation(spies.originals.extractBuildProfiles!);
@@ -865,5 +871,266 @@ describe('archive CLI strict option parsing before I/O', () => {
     const help = spawnSync(process.execPath, ['--import', 'tsx', cliPath, '--', '--help'], { encoding: 'utf8' });
     expect(help.status).toBe(0);
     expect(help.stdout).toContain('Usage: pnpm --filter @av/archive run archive --');
+  });
+});
+
+describe('createLocalDirStore', () => {
+  const tempDirs: string[] = [];
+
+  beforeEach(() => {
+    resetSpies();
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    for (const dir of tempDirs.splice(0)) {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('supports range reads, full reads, clamping, empty ranges, maxBytes, and head/get ETag parity', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'av-local-store-'));
+    tempDirs.push(dir);
+    const store = createLocalDirStore(dir);
+
+    // Multi-chunk payload (> 64 KiB) to exercise chunked stream hashing.
+    const payload = new Uint8Array(180_000);
+    for (let i = 0; i < payload.length; i++) payload[i] = (i * 31 + 7) & 0xff;
+    const expectedDigest = sha256Hex(payload);
+    await store.put('shards/blob.bin', payload, { ifNoneMatch: '*' });
+    await mkdir(join(dir, 'subdir'), { recursive: true });
+
+    const head = await store.head('shards/blob.bin');
+    expect(head).toEqual({ size: payload.byteLength, etag: expectedDigest, metadata: { sha256: expectedDigest } });
+
+    const full = await store.get('shards/blob.bin');
+    expect(full).toEqual({ bytes: payload, etag: expectedDigest });
+
+    const mid = await store.get('shards/blob.bin', { offset: 70_000, length: 128 }, 128);
+    expect(mid).toEqual({ bytes: payload.slice(70_000, 70_128), etag: expectedDigest });
+
+    // Clamped past EOF
+    const tail = await store.get('shards/blob.bin', { offset: payload.byteLength - 10, length: 64 }, 10);
+    expect(tail).toEqual({ bytes: payload.slice(payload.byteLength - 10), etag: expectedDigest });
+
+    // Starting at/past EOF and zero-length range return empty bytes with matching full-file ETag
+    expect(await store.get('shards/blob.bin', { offset: payload.byteLength, length: 16 })).toEqual({ bytes: new Uint8Array(0), etag: expectedDigest });
+    expect(await store.get('shards/blob.bin', { offset: payload.byteLength + 100, length: 16 })).toEqual({ bytes: new Uint8Array(0), etag: expectedDigest });
+    expect(await store.get('shards/blob.bin', { offset: 12, length: 0 })).toEqual({ bytes: new Uint8Array(0), etag: expectedDigest });
+
+    // maxBytes errors and edge cases
+    await expect(store.get('shards/blob.bin', undefined, 100)).rejects.toThrow('Object exceeds maxBytes');
+    await expect(store.get('shards/blob.bin', { offset: 0, length: 200 }, 100)).rejects.toThrow('Object slice exceeds maxBytes');
+    await expect(store.get('shards/blob.bin', { offset: -1, length: 10 })).rejects.toThrow(RangeError);
+    await expect(store.get('shards/blob.bin', { offset: 0, length: -1 })).rejects.toThrow(RangeError);
+    expect(await store.get('missing.bin')).toBeNull();
+    expect(await store.head('missing.bin')).toBeNull();
+    expect(await store.get('subdir')).toBeNull();
+    expect(await store.head('subdir')).toBeNull();
+    await expect(store.get('../escape.bin')).rejects.toThrow('Path escapes store root');
+    expect(spies.readFile).not.toHaveBeenCalled();
+  });
+
+  it('reuses cached digests on unchanged stat, reads only the requested byte range, and always closes handles', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'av-local-store-cache-'));
+    tempDirs.push(dir);
+    const store = createLocalDirStore(dir);
+
+    const payload = new Uint8Array(150_000);
+    for (let i = 0; i < payload.length; i++) payload[i] = (i * 17) & 0xff;
+    const expectedDigest = sha256Hex(payload);
+    await writeLocalObject(dir, 'big.bin', payload);
+
+    let totalBytesRead = 0;
+    let openHandles = 0;
+    spies.open.mockImplementation(async (...args: Parameters<typeof import('node:fs/promises').open>) => {
+      const handle = await spies.originals.open!(...args);
+      openHandles++;
+      const origRead = handle.read.bind(handle);
+      const origClose = handle.close.bind(handle);
+      handle.read = (async (...readArgs: Parameters<typeof handle.read>) => {
+        const res = await origRead(...readArgs);
+        totalBytesRead += res.bytesRead;
+        return res;
+      }) as typeof handle.read;
+      handle.close = (async () => {
+        openHandles--;
+        return origClose();
+      }) as typeof handle.close;
+      return handle;
+    });
+
+    // Cold head() opens and stream-hashes the file once.
+    const head1 = await store.head('big.bin');
+    expect(head1).toEqual({ size: payload.byteLength, etag: expectedDigest, metadata: { sha256: expectedDigest } });
+    expect(spies.open).toHaveBeenCalledTimes(1);
+    expect(totalBytesRead).toBe(payload.byteLength);
+    expect(openHandles).toBe(0);
+
+    // Warm head() hits digest cache without opening the file at all.
+    const head2 = await store.head('big.bin');
+    expect(head2).toEqual(head1);
+    expect(spies.open).toHaveBeenCalledTimes(1);
+
+    // Range get() after warm head() reads ONLY the requested 64 bytes and reuses cached ETag.
+    totalBytesRead = 0;
+    const rangeHit = await store.get('big.bin', { offset: 80_000, length: 64 }, 64);
+    expect(rangeHit).toEqual({ bytes: payload.slice(80_000, 80_064), etag: expectedDigest });
+    expect(totalBytesRead).toBe(64);
+    expect(openHandles).toBe(0);
+
+    // Even when maxBytes rejects, the handle is still closed in finally.
+    await expect(store.get('big.bin', { offset: 0, length: 128 }, 64)).rejects.toThrow('Object slice exceeds maxBytes');
+    expect(openHandles).toBe(0);
+    expect(spies.readFile).not.toHaveBeenCalled();
+  });
+
+  it('invalidates cached digests when file content, size, mtime, or inode changes', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'av-local-store-inval-'));
+    tempDirs.push(dir);
+    const store = createLocalDirStore(dir);
+    const fullPath = join(dir, 'mutable.bin');
+
+    const v1 = new TextEncoder().encode('version-one-bytes');
+    await writeFile(fullPath, v1);
+    const d1 = sha256Hex(v1);
+    expect(await store.head('mutable.bin')).toEqual({ size: v1.byteLength, etag: d1, metadata: { sha256: d1 } });
+    expect(await store.get('mutable.bin', { offset: 0, length: 7 })).toEqual({ bytes: v1.slice(0, 7), etag: d1 });
+
+    // Size + content change invalidates cache.
+    const v2 = new TextEncoder().encode('version-two-longer-bytes');
+    await writeFile(fullPath, v2);
+    const d2 = sha256Hex(v2);
+    expect(await store.head('mutable.bin')).toEqual({ size: v2.byteLength, etag: d2, metadata: { sha256: d2 } });
+    expect(await store.get('mutable.bin', { offset: 0, length: 7 })).toEqual({ bytes: v2.slice(0, 7), etag: d2 });
+
+    // Same-size content change with explicit mtime bump invalidates cache.
+    const v3 = new TextEncoder().encode('VERSION-TWO-LONGER-BYTES');
+    expect(v3.byteLength).toBe(v2.byteLength);
+    await writeFile(fullPath, v3);
+    const future = new Date(Date.now() + 60_000);
+    await utimes(fullPath, future, future);
+    const d3 = sha256Hex(v3);
+    expect(await store.head('mutable.bin')).toEqual({ size: v3.byteLength, etag: d3, metadata: { sha256: d3 } });
+    expect(await store.get('mutable.bin', { offset: 0, length: 7 })).toEqual({ bytes: v3.slice(0, 7), etag: d3 });
+
+    // Atomic rename replacement (new inode, same size & mtime) invalidates cache.
+    const v4 = new TextEncoder().encode('atomic!-two-longer-bytes');
+    expect(v4.byteLength).toBe(v3.byteLength);
+    const tmpPath = join(dir, 'mutable.bin.tmp');
+    await writeFile(tmpPath, v4);
+    await utimes(tmpPath, future, future);
+    await rename(tmpPath, fullPath);
+    const d4 = sha256Hex(v4);
+    expect(await store.head('mutable.bin')).toEqual({ size: v4.byteLength, etag: d4, metadata: { sha256: d4 } });
+    expect(await store.get('mutable.bin', { offset: 0, length: 7 })).toEqual({ bytes: v4.slice(0, 7), etag: d4 });
+  });
+
+  it('reassembles short handle.read() chunks across readHandleBytes and digestHandle', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'av-local-store-short-'));
+    tempDirs.push(dir);
+    const store = createLocalDirStore(dir);
+
+    const payload = new Uint8Array(257);
+    for (let i = 0; i < payload.length; i++) payload[i] = (i * 29 + 3) & 0xff;
+    const expectedDigest = sha256Hex(payload);
+    await writeLocalObject(dir, 'chunked.bin', payload);
+
+    let readCalls = 0;
+    let openHandles = 0;
+    spies.open.mockImplementation(async (...args: Parameters<typeof import('node:fs/promises').open>) => {
+      const handle = await spies.originals.open!(...args);
+      openHandles++;
+      const origRead = handle.read.bind(handle);
+      const origClose = handle.close.bind(handle);
+      handle.read = (async (buffer: Uint8Array, offset: number, length: number, position: number | null) => {
+        readCalls++;
+        // Force short reads of at most 19 bytes so loops must advance offsets and positions accurately.
+        return origRead(buffer, offset, Math.min(length, 19), position);
+      }) as typeof handle.read;
+      handle.close = (async () => {
+        openHandles--;
+        return origClose();
+      }) as typeof handle.close;
+      return handle;
+    });
+
+    // Cold range read exercises short reads in both readHandleBytes and digestHandle.
+    const rangeRes = await store.get('chunked.bin', { offset: 37, length: 80 });
+    expect(rangeRes).toEqual({ bytes: payload.slice(37, 117), etag: expectedDigest });
+    expect(readCalls).toBeGreaterThan(10);
+    expect(openHandles).toBe(0);
+
+    // Cold head() on a fresh store exercises short reads in digestHandle.
+    readCalls = 0;
+    const freshStore = createLocalDirStore(dir);
+    const headRes = await freshStore.head('chunked.bin');
+    expect(headRes).toEqual({ size: payload.byteLength, etag: expectedDigest, metadata: { sha256: expectedDigest } });
+    expect(readCalls).toBeGreaterThan(10);
+    expect(openHandles).toBe(0);
+
+    // Full get() exercises short reads in readHandleBytes.
+    readCalls = 0;
+    const fullRes = await freshStore.get('chunked.bin');
+    expect(fullRes).toEqual({ bytes: payload, etag: expectedDigest });
+    expect(readCalls).toBeGreaterThan(10);
+    expect(openHandles).toBe(0);
+  });
+
+  it('aborts pre-aborted and mid-read get() and head() calls cleanly without leaking file handles', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'av-local-store-abort-'));
+    tempDirs.push(dir);
+    const payload = new Uint8Array(200_000);
+    for (let i = 0; i < payload.length; i++) payload[i] = i & 0xff;
+    await writeLocalObject(dir, 'abortable.bin', payload);
+
+    let openHandles = 0;
+    let activeAbort: AbortController | undefined;
+    spies.open.mockImplementation(async (...args: Parameters<typeof import('node:fs/promises').open>) => {
+      const handle = await spies.originals.open!(...args);
+      openHandles++;
+      const origRead = handle.read.bind(handle);
+      const origClose = handle.close.bind(handle);
+      let reads = 0;
+      handle.read = (async (buffer: Uint8Array, offset: number, length: number, position: number | null) => {
+        reads++;
+        const res = await origRead(buffer, offset, Math.min(length, 32_768), position);
+        if (reads === 1 && activeAbort) activeAbort.abort(new Error('mid-read-cancel'));
+        return res;
+      }) as typeof handle.read;
+      handle.close = (async () => {
+        openHandles--;
+        return origClose();
+      }) as typeof handle.close;
+      return handle;
+    });
+
+    const preAborted = new AbortController();
+    preAborted.abort(new Error('pre-aborted'));
+    const store = createLocalDirStore(dir);
+    await expect(store.head('abortable.bin', preAborted.signal)).rejects.toThrow('pre-aborted');
+    await expect(store.get('abortable.bin', undefined, undefined, preAborted.signal)).rejects.toThrow('pre-aborted');
+    await expect(store.get('abortable.bin', { offset: 0, length: 64 }, undefined, preAborted.signal)).rejects.toThrow('pre-aborted');
+    expect(spies.open).not.toHaveBeenCalled();
+    expect(openHandles).toBe(0);
+
+    // Mid-read abort during cold head() digest hashing.
+    activeAbort = new AbortController();
+    await expect(createLocalDirStore(dir).head('abortable.bin', activeAbort.signal)).rejects.toThrow('mid-read-cancel');
+    expect(openHandles).toBe(0);
+
+    // Mid-read abort during full get().
+    activeAbort = new AbortController();
+    await expect(createLocalDirStore(dir).get('abortable.bin', undefined, undefined, activeAbort.signal)).rejects.toThrow('mid-read-cancel');
+    expect(openHandles).toBe(0);
+
+    // Mid-read abort during range get() (both readHandleBytes and digestHandle).
+    activeAbort = new AbortController();
+    await expect(createLocalDirStore(dir).get('abortable.bin', { offset: 0, length: 65_536 }, undefined, activeAbort.signal)).rejects.toThrow('mid-read-cancel');
+    expect(openHandles).toBe(0);
+
+    activeAbort = new AbortController();
+    await expect(createLocalDirStore(dir).get('abortable.bin', { offset: 0, length: 64 }, undefined, activeAbort.signal)).rejects.toThrow('mid-read-cancel');
+    expect(openHandles).toBe(0);
   });
 });

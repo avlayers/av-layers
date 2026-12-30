@@ -53,7 +53,7 @@ export async function verified(bucket: R2Bucket, key: string, ref: { bytes: numb
     });
     if (remember) cache.set(cacheKey, bytes, bytes.byteLength, until);
     // A stalled optional cache fill would hold a route estimate's read slot indefinitely.
-    if (!ctx.limitIO) ctx.waitUntil(storeStorageBytes(sharedKey, { bytes, until }, ctx));
+    if (!ctx.limitIO) ctx.waitUntil(storeStorageBytes(sharedKey, { bytes, until, verifiedSha256: ref.sha256 }, ctx));
     return bytes;
   }, ctx, signal);
   // A remembering caller may have joined a read a layout build started.
