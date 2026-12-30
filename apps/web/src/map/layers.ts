@@ -1,4 +1,5 @@
 /** The coloured layers of the map: names, colours and number formats, for the picker, the key, the map and the marks. */
+import { XC_MAX_KM } from '@av/feed';
 import { aloftBounds, launchBounds, signed, strainIn, type Spot, type Verdict } from '@av/pilot';
 import { UNKNOWN, rises, RULES, verdictOf } from '@av/sky';
 import { overLimit, scales, type Scale } from '@av/tokens';
@@ -137,7 +138,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     scale: (_s, dark = isSurfaceDark()) => XC_SCALES[(format().units.distance === 'mi' ? 2 : 0) + Number(dark)]!,
     unit: () => format().units.distance,
     step: xcStep,
-    format: v => (v < 1000 ? NOTHING : xcStep(v))
+    format: v => (v < 1000 ? NOTHING : `${xcStep(v)}${Math.round(v / 1000) >= XC_MAX_KM ? '+' : ''}`)
   },
   speed: {
     name: 'Wind speed',

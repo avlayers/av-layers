@@ -190,7 +190,7 @@ export function prepareLaunch(
 }
 
 export function createChainEvaluator(
-  lattice: XcLattice, polar: XcWingPolar, graph: CandidateGraph, originCell: number, originGroundM: number | null,
+  lattice: XcLattice, polar: XcWingPolar, graph: Pick<CandidateGraph, 'vertices' | 'pairDistM' | 'pairUx' | 'pairUy'>, originCell: number, originGroundM: number | null,
   daylightFrames: readonly number[], launch?: ReturnType<typeof prepareLaunch>
 ): ChainEvaluator {
   const {

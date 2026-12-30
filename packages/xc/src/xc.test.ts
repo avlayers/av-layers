@@ -250,7 +250,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
 
     expect(liveEst.routes.map(r => r.mode)).toEqual(expect.arrayContaining(['fai', 'flat', 'oar', 'open']));
     expect(solved.dayPeakTriangleM[24 * 48 + 24]!).toBeGreaterThan(80_000);
-    expect(liveMs).toBeLessThan(1000);
+    expect(liveMs).toBeLessThan(600);
     expect(gridMs).toBeLessThan(2000);
   });
 
@@ -577,7 +577,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     }));
     const length = distanceM(vertices[0]!.tp, vertices[1]!.tp);
     const graph = {
-      vertices, triVertexLimit: 2, oarVertexLimit: 2, pairDistM: Float64Array.of(0, length, length, 0),
+      vertices, pairDistM: Float64Array.of(0, length, length, 0),
       pairUx: Float32Array.of(0, 1, -1, 0), pairUy: new Float32Array(4)
     };
     const fly = () => createChainEvaluator({ ...grid, projectToLattice }, XC_POLAR_PRESETS['hang-glider'],
@@ -609,7 +609,6 @@ describe('@av/xc space-time solver & task optimizer', () => {
         { tp: { lat: slope.lats[center12]!, lon: slope.lons[center12]!, groundM: 600 }, fx: 12, fy: 12, clipped: false, distM: 0, azDeg: 0, score: 0 },
         { tp: { lat: slope.lats[eastCell]!, lon: slope.lons[eastCell]!, groundM: 600 }, fx: 18, fy: 12, clipped: false, distM: 25_800, azDeg: 90, score: 1 }
       ],
-      triVertexLimit: 2, oarVertexLimit: 2,
       pairDistM: Float64Array.from([0, 25_800, 25_800, 0]),
       pairUx: Float32Array.from([0, 1, -1, 0]),
       pairUy: Float32Array.from([0, 0, 0, 0])
@@ -665,7 +664,6 @@ describe('@av/xc space-time solver & task optimizer', () => {
         { tp: { lat: diagWall.lats[center12]!, lon: diagWall.lons[center12]!, groundM: 600 }, fx: 12, fy: 12, clipped: false, distM: 0, azDeg: 0, score: 0 },
         { tp: { lat: diagWall.lats[neCell]!, lon: diagWall.lons[neCell]!, groundM: 600 }, fx: 18, fy: 18, clipped: false, distM: dDist, azDeg: 45, score: 1 }
       ],
-      triVertexLimit: 2, oarVertexLimit: 2,
       pairDistM: Float64Array.from([0, dDist, dDist, 0]),
       pairUx: Float32Array.from([0, Math.SQRT1_2, -Math.SQRT1_2, 0]),
       pairUy: Float32Array.from([0, Math.SQRT1_2, -Math.SQRT1_2, 0])
@@ -688,7 +686,6 @@ describe('@av/xc space-time solver & task optimizer', () => {
         { tp: { lat: ringGoal.lats[center12]!, lon: ringGoal.lons[center12]!, groundM: 500 }, fx: 12, fy: 12, clipped: false, distM: 0, azDeg: 0, score: 0 },
         { tp: { lat: ringGoal.lats[goalCell]!, lon: ringGoal.lons[goalCell]!, groundM: 500 }, fx: 15, fy: 12, clipped: false, distM: gDist, azDeg: 90, score: 1 }
       ],
-      triVertexLimit: 2, oarVertexLimit: 2,
       pairDistM: Float64Array.from([0, gDist, gDist, 0]),
       pairUx: Float32Array.from([0, 1, -1, 0]),
       pairUy: Float32Array.from([0, 0, 0, 0])
@@ -2197,7 +2194,6 @@ describe('@av/xc space-time solver & task optimizer', () => {
         { tp: uTp, fx: 1, fy: 1, clipped: false, distM: 0, azDeg: 0, score: 0 },
         { tp: vTp, fx: 2, fy: 1, clipped: false, distM: dM, azDeg: 90, score: 1 }
       ],
-      triVertexLimit: 2, oarVertexLimit: 2,
       pairDistM: Float64Array.of(0, dM, dM, 0),
       pairUx: Float32Array.of(0, 1, -1, 0),
       pairUy: Float32Array.of(0, 0, 0, 0)
@@ -2518,7 +2514,6 @@ describe('@av/xc space-time solver & task optimizer', () => {
         { tp: uTp, fx: 1, fy: 2, clipped: false, distM: 0, azDeg: 0, score: 0 },
         { tp: vTp, fx: 9, fy: 2, clipped: false, distM: dM, azDeg: 90, score: 1 }
       ],
-      triVertexLimit: 2, oarVertexLimit: 2,
       pairDistM: Float64Array.of(0, dM, dM, 0),
       pairUx: Float32Array.of(0, 1, -1, 0),
       pairUy: Float32Array.of(0, 0, 0, 0)
@@ -2809,7 +2804,6 @@ describe('@av/xc space-time solver & task optimizer', () => {
         { tp: uTp, fx: 1, fy: 2, clipped: false, distM: 0, azDeg: 0, score: 0 },
         { tp: vTp, fx: 5, fy: 2, clipped: false, distM: legDistM, azDeg: 90, score: 1 }
       ],
-      triVertexLimit: 2, oarVertexLimit: 2,
       pairDistM: Float64Array.of(0, legDistM, legDistM, 0),
       pairUx: Float32Array.of(0, 1, -1, 0),
       pairUy: Float32Array.of(0, 0, 0, 0)
@@ -2865,7 +2859,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const around = [...shelfGraph.vertices, { tp: viaTp, fx: 3, fy: 4, clipped: false, distM: distanceM(uTp, viaTp), azDeg: 135, score: 1 }];
     const pairs = around.flatMap(a => around.map(b => ({ m: distanceM(a.tp, b.tp), deg: bearingDeg(a.tp, b.tp) * Math.PI / 180 })));
     const aroundGraph = {
-      vertices: around, triVertexLimit: 3, oarVertexLimit: 3,
+      vertices: around,
       pairDistM: Float64Array.from(pairs, p => p.m), pairUx: Float32Array.from(pairs, p => Math.sin(p.deg)), pairUy: Float32Array.from(pairs, p => Math.cos(p.deg))
     };
     for (const order of [[[0, 1], [0, 2, 1]], [[0, 2, 1], [0, 1]]]) {
@@ -2973,6 +2967,22 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(bigBufIdx.maxAltitudeM(midLat, midLon, 100)).toBe(-Infinity);
   });
 
+  it('flies out and back across a basin whose rim ends the open reach', () => {
+    const N = 41, cell = 20 * N + 20, rim = 10, lattice = makeSyntheticLattice({ columns: N, rows: N, windU: 0, windV: 0, climbMps: 2, ceilingM: 2800 });
+    for (let i = 0; i < N * N; i++) if (Math.hypot(i % N - 20, Math.floor(i / N) - 20) > rim) lattice.crestM[i] = 4000;
+    const { routes: [oar] } = suggestXcRoutes(lattice, { lat: lattice.lats[cell]!, lon: lattice.lons[cell]! }, { mode: 'oar' });
+    expect(oar!.distanceKm).toBeGreaterThan(0.9 * 2 * rim * lattice.dxM / 1000);
+  });
+
+  it('finds as long a closed route for one type as for all, after a windy morning', () => {
+    const N = 41, cell = 20 * N + 20, lattice = makeSyntheticLattice({ columns: N, rows: N, frameCount: 9, windU: 0, windV: 0, climbMps: 1.8, ceilingM: 2600 });
+    lattice.windU.fill(4, 0, 3 * N * N);
+    const origin = { lat: lattice.lats[cell]!, lon: lattice.lons[cell]! }, all = suggestXcRoutes(lattice, origin).routes;
+    for (const mode of ['fai', 'flat', 'oar'] as const) {
+      expect(suggestXcRoutes(lattice, origin, { mode }).routes[0]!.distanceKm, mode).toBeGreaterThan(all.find(r => r.mode === mode)!.distanceKm - 1);
+    }
+  });
+
   it('keeps a short open dogleg above the cutoff when the longer direct route fails the late replay', () => {
     const lattice = makeSyntheticLattice({ columns: 15, rows: 15, windU: 0, windV: 0, climbMps: 1.6, ceilingM: 2800 });
     const center = 7 * 15 + 7, origin = { lat: lattice.lats[center]!, lon: lattice.lons[center]!, groundM: 600 };
@@ -2996,7 +3006,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const lattice = makeSyntheticLattice({ columns: 32, rows: 32, windU: 0, windV: 0, climbMps: 1.6, ceilingM: 2400 });
     const cell = 16 * 32 + 16, { routes, alternatives = [], ...rest } = suggestXcRoutes(lattice, { lat: lattice.lats[cell]!, lon: lattice.lons[cell]! });
     expect(routeEstimateResponseSchema.parse({ ...rest, routes, alternatives }).alternatives).toEqual(alternatives);
-    expect(new Set(alternatives.map(r => r.mode))).toEqual(new Set(routes.map(r => r.mode)));
+    expect(alternatives.map(r => r.mode).sort()).toEqual(['fai', 'fai', 'flat', 'flat', 'oar', 'oar', 'open', 'open']);
     const lineOf = ({ turnpoints }: SuggestedXcRoute) => turnpoints.slice(1).flatMap((b, i) => Array.from({ length: 201 }, (_, k) => {
       const a = turnpoints[i]!, t = k / 200;
       return { lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t };
@@ -3030,6 +3040,11 @@ describe('@av/xc space-time solver & task optimizer', () => {
     lattice.crestM.fill(700, 14 * C, 19 * C);
     const { routes, alternatives } = suggestXcRoutes(lattice, { lat: lattice.lats[cell]!, lon: lattice.lons[cell]! }, { mode: 'open' });
     expect([routes.length, alternatives]).toEqual([1, undefined]);
+  });
+
+  it('keeps every type when the budget runs short', () => {
+    const { routes } = suggestXcRoutes(makeSyntheticLattice({}), { lat: 45.8, lon: 6.2 }, { maxEvaluations: 4500 });
+    expect(new Set(routes.map(r => r.mode))).toEqual(new Set(['fai', 'flat', 'oar', 'open']));
   });
 
   it('moves open turnpoints off the candidate rings to follow a narrow bend of lift', () => {
@@ -3608,7 +3623,6 @@ describe('@av/xc space-time solver & task optimizer', () => {
         { tp: uTp, fx: 1, fy: 1, clipped: false, distM: 0, azDeg: 0, score: 0 },
         { tp: vTp, fx: 4, fy: 1, clipped: false, distM: legDistM, azDeg: 90, score: 1 }
       ],
-      triVertexLimit: 2, oarVertexLimit: 2,
       pairDistM: Float64Array.of(0, legDistM, legDistM, 0),
       pairUx: Float32Array.of(0, 1, -1, 0),
       pairUy: Float32Array.of(0, 0, 0, 0)
@@ -3846,6 +3860,11 @@ describe('@av/xc space-time solver & task optimizer', () => {
       }
     });
 
+    it('keeps the distance flown before a climb that outlasts the hour', () => {
+      const { reachM } = solveEast(c => 2600 + (c % 2 ? 600 : -600), lattice => lattice.climbMps.fill(0.4));
+      expect(reachM).toBeGreaterThan(5 * spacing);
+    });
+
     it('charges the climb to a higher ceiling', () => {
       // High enough that both earn the full 8 km final glide.
       const level = solveEast(() => 3400).reachM, rising = solveEast(c => 3400 + 100 * c).reachM;
@@ -4029,7 +4048,6 @@ describe('@av/xc space-time solver & task optimizer', () => {
         { tp: aTp, fx: gA.x, fy: gA.y, clipped: false, distM: 0, azDeg: 0, score: 0 },
         { tp: bTp, fx: gB.x, fy: gB.y, clipped: false, distM, azDeg: 90, score: 1 }
       ],
-      triVertexLimit: 2, oarVertexLimit: 2,
       pairDistM: Float64Array.of(0, distM, distM, 0),
       pairUx: Float32Array.of(0, 1, -1, 0),
       pairUy: new Float32Array(4)
@@ -4076,7 +4094,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
           pairUy[u * 3 + v] = dy / mag;
         }
       }
-      const ev = createChainEvaluator(base, XC_POLAR_PRESETS['pg-sport'], { vertices: verts, triVertexLimit: 3, oarVertexLimit: 3, pairDistM, pairUx, pairUy }, oCell, 600, [0, 1, 2, 3, 4, 5, 6, 7]);
+      const ev = createChainEvaluator(base, XC_POLAR_PRESETS['pg-sport'], { vertices: verts, pairDistM, pairUx, pairUy }, oCell, 600, [0, 1, 2, 3, 4, 5, 6, 7]);
       return { ev, minSh: Math.min(d01, d12, d20) / (d01 + d12 + d20) };
     };
     // bDeg = 46.2° -> chord / (2R + chord) ≈ 0.2825, strictly inside [0.28, 0.285)
@@ -4115,7 +4133,6 @@ describe('@av/xc space-time solver & task optimizer', () => {
         { tp: oTp, fx: 16, fy: 16, clipped: false, distM: 0, azDeg: 0, score: 0 },
         { tp: { lat: base.lats[16 * cols + 20]!, lon: base.lons[16 * cols + 20]!, groundM: 600 }, fx: 20, fy: 16, clipped: false, distM: 17_200, azDeg: 90, score: 1 }
       ],
-      triVertexLimit: 2, oarVertexLimit: 2,
       pairDistM: Float64Array.of(0, 17_200, 17_200, 0),
       pairUx: Float32Array.of(0, 1, -1, 0),
       pairUy: new Float32Array(4)
@@ -4166,7 +4183,6 @@ describe('@av/xc space-time solver & task optimizer', () => {
         { tp: eOrigTp, fx: 2, fy: 2, clipped: false, distM: 0, azDeg: 0, score: 0 },
         { tp: eGoalTp, fx: 6, fy: 2, clipped: false, distM: eDistM, azDeg: 90, score: 1 }
       ],
-      triVertexLimit: 2, oarVertexLimit: 2,
       pairDistM: Float64Array.of(0, eDistM, eDistM, 0),
       pairUx: Float32Array.of(0, 1, -1, 0),
       pairUy: new Float32Array(4)
@@ -4511,7 +4527,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const triRes = suggestXcRoutes(mixedLat, origin, { mode: 'fai', polar: 'pg-sport', solved: triSolved });
     const triFai = triRes.routes.find(r => r.mode === 'fai');
     expect(triFai).toBeDefined();
-    expect(triFai!.startFrame).toBe('m4');
+    expect(['m3', 'm4']).toContain(triFai!.startFrame);
 
     // Unavailable next-frame NaN wind (f=3 after valid start f=2) must not poison closedRank sorting in heuristic mode
     const nanWindLat: XcLattice = {
@@ -6114,7 +6130,6 @@ describe('@av/xc space-time solver & task optimizer', () => {
         { tp: uTp, fx: 5.2, fy: 6, clipped: false, distM: 0, azDeg: 0, score: 0 },
         { tp: wTp, fx: 2, fy: 6, clipped: false, distM: dWest, azDeg: 270, score: 1 }
       ],
-      triVertexLimit: 2, oarVertexLimit: 2,
       pairDistM: Float64Array.of(0, dWest, dWest, 0),
       pairUx: Float32Array.of(0, -1, 1, 0), pairUy: Float32Array.of(0, 0, 0, 0)
     }, tcIdx, 1070, [0, 1, 2, 3, 4, 5]);

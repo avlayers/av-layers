@@ -3,7 +3,7 @@ import { ApiError, expectedDaylight, siteDay, zoneDateKey, type PinnedBuild } fr
 import { fetchXcTile } from '@av/client/xc';
 import { prepareXcTile, sampleXc, solarDayIndices, xcDay } from '@av/client/xc-sample';
 import { normalizeLon } from '@av/contracts/geometry';
-import { XC_MIN_KM, type XcShapeMode, type XcWindowMode } from '@av/contracts/layers';
+import { XC_MAX_KM, XC_MIN_KM, type XcShapeMode, type XcWindowMode } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { XC_DETAIL_ZOOM, XC_OVERVIEW_ZOOM, xcTileAddr, type XcPolarId } from '@av/contracts/xc-file';
 import { localTime } from './hours.ts';
@@ -21,6 +21,8 @@ interface ReachInput extends Place {
 interface Reading {
   status: ReturnType<typeof sampleXc>['status'] | 'night' | 'not_ready';
   distance_km?: number;
+  /** The map holds no longer distance. */
+  at_least?: true;
   bearing_deg?: number;
   peak_utc?: string;
   peak_local?: string;
@@ -40,6 +42,7 @@ function reading({ status, km, night, bearingDeg, peakMs }: ReturnType<typeof sa
   if (night) return { status: 'night' };
   if (status !== 'valid') return { status };
   const result: Reading = { status, distance_km: km < 1 ? 0 : Math.round(km) };
+  if (Math.round(km) >= XC_MAX_KM) result.at_least = true;
   if (km >= XC_MIN_KM && shape === 'open' && bearingDeg !== null) result.bearing_deg = bearingDeg;
   if (peakMs !== null) {
     result.peak_utc = new Date(peakMs).toISOString();

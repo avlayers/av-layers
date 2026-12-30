@@ -29,6 +29,7 @@ export {
   RIDGE,
   SURFACE_M,
   windHeight,
+  XC_MAX_KM,
   XC_MODES_LIST,
   XC_POLARS_LIST
 } from './feed.ts';

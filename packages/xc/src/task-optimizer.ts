@@ -70,7 +70,7 @@ interface SuggestXcOptions extends Pick<SolveXcGridOptions, 'checkpoint' | 'onAl
   readonly maxEvaluations?: number;
 }
 
-/** Start hours searched in full before the others get a turn. */
+/** Start hours searched for open routes, alone or with the rest. The others get a turn if these find nothing. */
 const MAX_STARTS = 5;
 
 function rankRoute(r: SuggestedXcRoute, lastDaylightMs: number, robust: boolean, windHazShare: number, dangerShare: number): number {
@@ -438,22 +438,19 @@ export function suggestXcRoutes(
   });
   const wantClosed = want === 'fai' || want === 'flat' || want === 'oar';
   const primaryRank = wantClosed ? closedRank : openRank;
-  const activeStarts: number[] = [];
+  const activeStarts: number[] = wantClosed ? [...closedRank] : [];
   const addStart = (f: number | undefined) => { if (f !== undefined && activeStarts.length < MAX_STARTS && !activeStarts.includes(f)) activeStarts.push(f); };
-  if (options.preferredStartMs != null && Number.isFinite(options.preferredStartMs)) {
-    addStart(climbableStarts[0]);
+  if (!wantClosed) {
+    const hasPreferred = options.preferredStartMs != null && Number.isFinite(options.preferredStartMs);
+    if (hasPreferred) addStart(climbableStarts[0]);
     if (want === 'auto') { addStart(openRank[0]); addStart(closedRank[0]); }
-  } else {
-    if (want === 'auto') { addStart(openRank[0]); addStart(closedRank[0]); }
-    else addStart(primaryRank[0]);
-    const mTop = metric.get(primaryRank[0]!)!;
-    const key: keyof StartMetric = wantClosed
-      ? (mTop.c > 0 ? 'c' : mTop.nc > 0 ? 'nc' : mTop.pc > 0 ? 'pc' : 'pb')
-      : (mTop.o > 0 ? 'o' : mTop.no > 0 ? 'no' : 'po');
-    const minGood = mTop[key] * 0.6;
-    addStart(climbableStarts.find(f => metric.get(f)![key] >= minGood));
+    else if (!hasPreferred) addStart(openRank[0]);
+    if (!hasPreferred) {
+      const mTop = metric.get(openRank[0]!)!, key: keyof StartMetric = mTop.o > 0 ? 'o' : mTop.no > 0 ? 'no' : 'po';
+      addStart(climbableStarts.find(f => metric.get(f)![key] >= mTop[key] * 0.6));
+    }
+    for (const f of openRank) addStart(f);
   }
-  for (const f of primaryRank) addStart(f);
 
   let evals = 0, skips = 0;
   const maxEvals = options.maxEvaluations ?? 36_000;
@@ -553,11 +550,15 @@ export function suggestXcRoutes(
   }
 
   openPairs.sort((a, b) => b.distM - a.distM);
-  const evalOpenPairs = (starts: readonly number[]) => {
-    for (const { mid, far, distM } of openPairs) {
+  /** Candidates the current starts have flown. A second pass with a lower `share` of the best rank takes the rest. */
+  const tried = new Set<object>();
+  const evalOpenPairs = (starts: readonly number[], share = 1) => {
+    for (const pair of openPairs) {
       if (evals >= evalCap) break;
-      const cut = cutOf('open');
+      const { mid, far, distM } = pair, cut = share * (best.get('open')?.rank ?? -1);
       if (cut > 0 && rankUpperBound(distM, XC_MULTIPLIERS.open) <= cut) break;
+      if (tried.has(pair)) continue;
+      tried.add(pair);
       for (const f0 of starts) consider([0, mid, far], f0, 'open');
     }
   };
@@ -602,29 +603,33 @@ export function suggestXcRoutes(
   }
 
   triCands.sort((a, b) => b.perimM * b.mult - a.perimM * a.mult);
-  const evalTriCands = (starts: readonly number[]) => {
-    for (const { chains, perimM, mult, mode: tMode } of triCands) {
+  const evalTriCands = (starts: readonly number[], share = 1) => {
+    for (const cand of triCands) {
       if (evals >= evalCap) break;
-      const upper = rankUpperBound(perimM, mult);
-      const cut = cutOf(tMode);
+      const { chains, perimM, mult, mode: tMode } = cand, upper = rankUpperBound(perimM, mult);
+      const cut = share * (best.get(tMode)?.rank ?? -1);
       if (cut > 0 && upper <= cut) {
         if (want !== 'auto') break;
-        const otherCut = cutOf(tMode === 'fai' ? 'flat' : 'fai');
+        const otherCut = share * (best.get(tMode === 'fai' ? 'flat' : 'fai')?.rank ?? -1);
         if (otherCut > 0 && upper <= otherCut) break;
         continue;
       }
+      if (tried.has(cand)) continue;
+      tried.add(cand);
       for (const f0 of starts) for (const ch of chains) consider(ch, f0, tMode);
     }
   };
   evalTriCands(activeStarts);
 
+  let starts = activeStarts;
   if (!best.size && evals < maxEvals) {
     for (let i = 0; i < remStarts.length && evals < maxEvals; i++) {
       evalCap = Math.min(maxEvals, evals + Math.max(1500, Math.floor((maxEvals - evals) / (remStarts.length - i))));
-      const s = [remStarts[i]!];
-      evalDirect(s);
-      evalOpenPairs(s);
-      evalTriCands(s);
+      starts = [remStarts[i]!];
+      tried.clear();
+      evalDirect(starts);
+      evalOpenPairs(starts);
+      evalTriCands(starts);
       if (best.size) break;
     }
   }
@@ -644,7 +649,7 @@ export function suggestXcRoutes(
           return [...found.values()];
         };
         const mids = around(mid), local = [vertices[0]!, ...mids, ...around(far)], from = pool.length;
-        const ev = createChainEvaluator(workLattice, polar, { vertices: local, triVertexLimit: 0, oarVertexLimit: 0, ...linkVertices(local, 'open') }, oCell, originGnd, dayFrames, launch);
+        const ev = createChainEvaluator(workLattice, polar, { vertices: local, ...linkVertices(local, 'open') }, oCell, originGnd, dayFrames, launch);
         for (let v = 1 + mids.length; v < local.length; v++) {
           consider([0, v], at.f0, 'open', ev);
           for (let u = 1; u <= mids.length; u++) if (keepsGoing(local[u]!, local[v]!)) consider([0, u, v], at.f0, 'open', ev);
@@ -655,6 +660,11 @@ export function suggestXcRoutes(
       }
     }
   };
+  // The routes near the best take what the search for the best leaves of the budget.
+  if (best.size) {
+    evalOpenPairs(starts, ALTERNATIVE_RANK);
+    evalTriCands(starts, ALTERNATIVE_RANK);
+  }
   if (best.has('open')) refineOpen();
 
   const byRank = (list: Iterable<FlownRoute>) => [...list].sort((a, b) => b.rank - a.rank).map(entry => entry.route);
