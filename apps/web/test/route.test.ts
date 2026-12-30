@@ -17,6 +17,7 @@ import {
 } from '@av/pilot';
 import { blow, noon } from '../../../packages/pilot/test/noon.ts';
 import { clockNow, msOf, timeText } from '../src/core/clock.ts';
+import * as files from '../src/core/files.ts';
 import { beat, drawNow, render } from '../src/core/frames.ts';
 import { S } from '../src/core/state.ts';
 import { lastHour } from '../src/core/time.ts';
@@ -356,4 +357,19 @@ it('has the wind at a landing from above the ground there, not the one at 10 m',
     eachHour(hour => ({ ...calm(hour), levels: calm(hour).levels.map(level => ({ ...level, ...blow(45, 60) })) }))
   );
   expect(reason).toMatch(/^(wind|aloft)/);
+});
+
+it('sends the launch height to the instrument even when relief disagrees', async () => {
+  await fly(changed({ relief: () => ready({ at: () => 1200 }) }, calmWeek()));
+  const saved = vi.spyOn(files, 'saveFile').mockImplementation(() => {});
+  try {
+    await go('route-page:send', 'route-file:xctsk');
+    expect(saved).toHaveBeenCalledOnce();
+    const [file, name] = saved.mock.calls[0]!;
+    expect(name).toBe('route.xctsk');
+    expect(file.type).toBe('application/xctsk');
+    expect(JSON.parse(await file.text()).turnpoints[0].waypoint).toMatchObject({ name: 'Elfer', altSmoothed: 1790 });
+  } finally {
+    saved.mockRestore();
+  }
 });

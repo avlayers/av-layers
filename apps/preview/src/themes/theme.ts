@@ -1,3 +1,4 @@
+import type { ExpressionSpecification } from 'maplibre-gl';
 import { LIFT_EDGES, SKY_COVER_TIERS } from '@av/contracts/layers';
 
 export const DAYLIGHT = { darkChrome: false, basemap: { airspaceControl: '#2f5fd0', airspaceNoGo: '#c4267d', airspaceCaution: '#6d28d9' } } as const;
@@ -64,7 +65,7 @@ interface CloudContourTokens {
 /** Paint tokens for the DEM relief, hillshade and OpenFreeMap vector layers. */
 export interface BasemapTokens {
   readonly ocean: string;
-  readonly relief: unknown[];
+  readonly relief: ExpressionSpecification;
   readonly baseShadow: string;
   readonly baseHighlight: string;
   readonly baseAccent: string;

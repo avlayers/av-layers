@@ -1,5 +1,6 @@
-import { FINE_CELL, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, WIND_SPAN_MAX_BYTES, assertWindFrameLayout, decodeTileMask, interleaveBytePlanesInPlace, parseFrameLayout, planarChunks, windFrameLayout, windFrameParts, windDataSchema, windLayout, parseWindFrame, type WindFrame } from '@av/contracts/wind-data';
-import { hexSlice, locateSampleCell, nearerContributor, prepareGridGeometry, sha256Hex, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, type ManifestV5, type StoredModelPointer } from '@av/contracts';
+import { fineTerrainSlots, sampleFineTerrain, validFineTerrain, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, WIND_SPAN_MAX_BYTES, assertWindFrameLayout, decodeTileMask, interleaveBytePlanesInPlace, parseFrameLayout, planarChunks, windFrameLayout, windFrameParts, windDataSchema, windLayout, parseWindFrame, type WindFrame } from '@av/contracts/wind-data';
+import { planPreparedSample } from '@av/contracts/sample-reduction';
+import { hexSlice, prepareGridGeometry, sha256Hex, type ManifestV5, type StoredModelPointer } from '@av/contracts';
 import { renderedFrames } from '@av/contracts/publication';
 import { ensureLive } from './http';
 import { fail, UNREADABLE_MAP_DATA } from './problem';
@@ -53,7 +54,7 @@ export async function verified(bucket: R2Bucket, key: string, ref: { bytes: numb
     });
     if (remember) cache.set(cacheKey, bytes, bytes.byteLength, until);
     // A stalled optional cache fill would hold a route estimate's read slot indefinitely.
-    if (!ctx.limitIO) ctx.waitUntil(storeStorageBytes(sharedKey, { bytes, until }, ctx));
+    if (!ctx.limitIO) ctx.waitUntil(storeStorageBytes(sharedKey, { bytes, until, verifiedSha256: ref.sha256 }, ctx));
     return bytes;
   }, ctx, signal);
   // A remembering caller may have joined a read a layout build started.
@@ -61,16 +62,20 @@ export async function verified(bucket: R2Bucket, key: string, ref: { bytes: numb
   return bytes;
 }
 
-/** `remember` false reads and checks a frame without filling the isolate caches chunk reads rely on. */
-async function loadFrame(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: string, ctx: WaitContext, signal: AbortSignal, remember = true) {
+function mapSource(m: ManifestV5, entry: Entry) {
   const mapData = requireMapData(m, entry);
-  const expectedFrames = renderedFrames(m).map(item => item.id);
-  if (!expectedFrames.includes(frame)) return fail(404, 'unknown-resource', 'Unknown numeric frame');
-  ensureLive(entry.expiresAt);
-  const until = Date.parse(entry.expiresAt), prefix = `builds/${m.model}/${m.buildId}`;
-  const rootBytes = await verified(bucket, `${prefix}/map-data.json`, mapData, WIND_ROOT_LIMIT, entry.expiresAt, ctx, signal);
+  return { mapData, rootKey: `${m.model}:${m.buildId}:${mapData.sha256}:${mapData.bytes}`, prefix: `builds/${m.model}/${m.buildId}` };
+}
+
+function gridsOf(m: ManifestV5) {
+  const native = m.surfaces.find(surface => surface.kind === 'native'), fine = m.surfaces.find(surface => surface.kind === 'fine');
+  if (!native || !fine) return fail(503, 'publication-invalid', 'Wind grid missing');
+  return { native, fine };
+}
+
+/** Both the layout and frame readers check the verified root against the requested build, including on a parse cache hit. */
+function rootFor(bucket: R2Bucket, rootKey: string, rootBytes: Uint8Array, until: number, m: ManifestV5, expectedFrames: readonly string[]) {
   const rootCache = perBucket(parsedRoots, bucket, () => new ByteCache(32, ISOLATE_CACHE_BUDGETS.windRoots));
-  const rootKey = `${m.model}:${m.buildId}:${mapData.sha256}:${mapData.bytes}`;
   let root = rootCache.get(rootKey);
   if (!root) {
     let parsed;
@@ -84,10 +89,21 @@ async function loadFrame(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: s
   if (root.model !== m.model || root.buildId !== m.buildId || root.frameIds.length !== expectedFrames.length || root.frameIds.some((id, i) => id !== expectedFrames[i])) {
     return fail(503, 'publication-invalid', 'Wind descriptor identity mismatch');
   }
+  return root;
+}
+
+/** `remember` false reads and checks a frame without filling the isolate caches chunk reads rely on. */
+async function loadFrame(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: string, ctx: WaitContext, signal: AbortSignal, remember = true) {
+  const { mapData, rootKey, prefix } = mapSource(m, entry);
+  const expectedFrames = renderedFrames(m).map(item => item.id);
+  if (!expectedFrames.includes(frame)) return fail(404, 'unknown-resource', 'Unknown numeric frame');
+  ensureLive(entry.expiresAt);
+  const until = Date.parse(entry.expiresAt);
+  const rootBytes = await verified(bucket, `${prefix}/map-data.json`, mapData, WIND_ROOT_LIMIT, entry.expiresAt, ctx, signal);
+  const root = rootFor(bucket, rootKey, rootBytes, until, m, expectedFrames);
   const ref = root.framesById.get(frame)!;
   const bytes = await verified(bucket, `${prefix}/map-data/${frame}.json`, ref, WIND_FRAME_LIMIT, entry.expiresAt, ctx, signal, remember);
-  const native = m.surfaces.find(surface => surface.kind === 'native'), fine = m.surfaces.find(surface => surface.kind === 'fine');
-  if (!native || !fine) return fail(503, 'publication-invalid', 'Wind grid missing');
+  const { native, fine } = gridsOf(m);
   const frameCache = perBucket(parsedFrames, bucket, () => new ByteCache(128, ISOLATE_CACHE_BUDGETS.windFrames));
   const frameKey = `${ref.sha256}:${ref.bytes}:${native.gridHash}:${fine.gridHash}`;
   let parsedFrame = frameCache.get(frameKey);
@@ -117,27 +133,22 @@ export async function windFrame(bucket: R2Bucket, m: ManifestV5, entry: Entry, f
 export async function frameLayout(bucket: R2Bucket, m: ManifestV5, entry: Entry, ctx: WaitContext, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
   signal.throwIfAborted();
   ensureLive(entry.expiresAt);
-  const mapData = requireMapData(m, entry);
-  const native = m.surfaces.find(surface => surface.kind === 'native'), fine = m.surfaces.find(surface => surface.kind === 'fine');
-  if (!native || !fine) return fail(503, 'publication-invalid', 'Wind grid missing');
+  const { mapData, rootKey, prefix } = mapSource(m, entry);
+  const { native, fine } = gridsOf(m);
   const expectedFrames = renderedFrames(m).map(item => item.id);
-  const cache = perBucket(layouts, bucket, () => new ByteCache(32, ISOLATE_CACHE_BUDGETS.windLayouts));
   const key = JSON.stringify([m.model, m.buildId, mapData.sha256, mapData.bytes, native.gridHash, fine.gridHash, expectedFrames]);
+  const cache = perBucket(layouts, bucket, () => new ByteCache(32, ISOLATE_CACHE_BUDGETS.windLayouts));
   const hit = cache.get(key), differ = () => fail(404, 'unknown-resource', 'Frame layouts differ in this build');
   // An empty entry records a build whose layouts differ.
   if (hit) { countCacheHit(ctx); return hit.length ? hit.slice() : differ(); }
-  const prefix = `builds/${m.model}/${m.buildId}`, until = Date.parse(entry.expiresAt);
+  const until = Date.parse(entry.expiresAt);
   const rootBytes = await verified(bucket, `${prefix}/map-data.json`, mapData, WIND_ROOT_LIMIT, entry.expiresAt, ctx, signal);
-  let parsed: WindRoot;
-  try { parsed = windDataSchema.parse(parseBoundedJson(rootBytes)); } catch { return fail(503, 'publication-invalid', UNREADABLE_MAP_DATA.root); }
-  if (parsed.model !== m.model || parsed.buildId !== m.buildId || parsed.frames.length !== expectedFrames.length || parsed.frames.some((frame, i) => frame.id !== expectedFrames[i])) {
-    return fail(503, 'publication-invalid', 'Wind descriptor identity mismatch');
-  }
+  const { layout } = rootFor(bucket, rootKey, rootBytes, until, m, expectedFrames);
   let bytes: Uint8Array;
-  if (parsed.layout === 'heterogeneous') {
+  if (layout === 'heterogeneous') {
     bytes = new Uint8Array(0);
-  } else if (parsed.layout) {
-    const layoutBytes = await verified(bucket, `${prefix}/map-data/layout.json`, parsed.layout, WIND_FRAME_LIMIT, entry.expiresAt, ctx, signal);
+  } else if (layout) {
+    const layoutBytes = await verified(bucket, `${prefix}/map-data/layout.json`, layout, WIND_FRAME_LIMIT, entry.expiresAt, ctx, signal);
     try {
       assertWindFrameLayout(parseFrameLayout(layoutBytes), { native: native.grid, fine: fine.grid });
     } catch { return fail(503, 'publication-invalid', 'Invalid wind layout'); }
@@ -275,44 +286,20 @@ export async function readPointFineTerrainM(
   const fine = m.surfaces.find(surface => surface.kind === 'fine');
   const firstFrame = renderedFrames(m)[0]?.id;
   if (!fine || !firstFrame) return null;
-  const located = locateSampleCell(fine.grid, lat, lon, prepareGridGeometry(fine.grid));
-  if (!located) return null;
-  const { column: x0, row: y0, fractionX: fx, fractionY: fy } = located;
-  const contributors: Array<{ row: number; column: number; weight: number }> = [];
-  for (let dy = 0; dy <= 1; dy++) {
-    for (let dx = 0; dx <= 1; dx++) {
-      if ((dx && fx === 0) || (dy && fy === 0)) continue;
-      contributors.push({
-        row: y0 + dy,
-        column: (x0 + dx) % fine.grid.width,
-        weight: (dy ? fy : 1 - fy) * (dx ? fx : 1 - fx)
-      });
-    }
-  }
-  if (!contributors.length) return null;
+  const plan = planPreparedSample(fine.grid, prepareGridGeometry(fine.grid), lat, lon);
+  if (!plan) return null;
   const { descriptor } = await loadFrame(bucket, m, entry, firstFrame, ctx, signal);
   if (!descriptor.fine?.length) return null;
   const { fineTileSize } = descriptor;
   const fineTotal = windLayout(fine.grid.width, fine.grid.height, fineTileSize);
-  const tilesAcross = Math.ceil(fine.grid.width / fineTileSize);
   const mask = decodeTileMask(descriptor.fineMask, fineTotal.count);
-  const resolveSlot = mask ? (logical: number) => mask.slot(logical) : (logical: number) => logical;
-  const slotByLogical = new Map<number, number>();
-  const neededSlots = new Set<number>();
-  for (const item of contributors) {
-    const logical = Math.floor(item.row / fineTileSize) * tilesAcross + Math.floor(item.column / fineTileSize);
-    if (!slotByLogical.has(logical)) {
-      const slot = resolveSlot(logical);
-      slotByLogical.set(logical, slot);
-      if (slot >= 0) neededSlots.add(slot);
-    }
-  }
-  const tileBytes = fineTileSize * fineTileSize * WIND_FINE_CELL_BYTES;
+  const neededSlots = fineTerrainSlots(fine.grid, plan, mask);
+  const tileBytes = fineTotal.chunkBytes;
   const planar = planarChunks(descriptor);
   const chunkCache = windObjects(bucket);
   const until = Date.parse(entry.expiresAt);
   const views = new Map<number, DataView>();
-  await mapBounded([...neededSlots], concurrency, signal, async (slot, reads) => {
+  await mapBounded(neededSlots, concurrency, signal, async (slot, reads) => {
     const chunkKey = JSON.stringify(['fine-terrain-chunk', m.model, m.buildId, mapData.sha256, mapData.bytes, firstFrame, slot]);
     let bytes = chunkCache.get(chunkKey);
     if (bytes) {
@@ -325,38 +312,7 @@ export async function readPointFineTerrainM(
     }
     views.set(slot, new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength));
   });
-  const elevations = new Float64Array(contributors.length);
-  const statuses = new Uint8Array(contributors.length);
-  let nearest = 0, nearestOutput = 0;
-  for (let i = 0; i < contributors.length; i++) {
-    const item = contributors[i]!, best = contributors[nearest]!;
-    const logical = Math.floor(item.row / fineTileSize) * tilesAcross + Math.floor(item.column / fineTileSize);
-    const slot = slotByLogical.get(logical) ?? -1;
-    let packed = STATUS_OUTSIDE, elevation = 0;
-    if (slot >= 0) {
-      const view = views.get(slot)!;
-      const pos = ((item.row % fineTileSize) * fineTileSize + (item.column % fineTileSize)) * WIND_FINE_CELL_BYTES;
-      packed = view.getUint8(pos + FINE_CELL.packed);
-      if ((packed & ~(STATUS_MASK | 16)) !== 0 || (packed & STATUS_MASK) === STATUS_NO_LIFT || view.getUint8(pos + 9) !== 0) {
-        fail(503, 'publication-invalid', 'Invalid fine terrain cell');
-      }
-      elevation = view.getInt16(pos + FINE_CELL.terrain, true);
-    }
-    elevations[i] = elevation;
-    statuses[i] = packed & STATUS_MASK;
-    if (i === 0 || nearerContributor(item.weight, item.row, item.column, best.weight, best.row, best.column)) {
-      nearest = i;
-      nearestOutput = (packed >> 4) & 1;
-    }
-  }
-  if (!nearestOutput) return null;
-  let anyMissing = false;
-  for (let i = 0; i < contributors.length; i++) if (statuses[i]! >= STATUS_UNAVAILABLE) anyMissing = true;
-  if (anyMissing || contributors.length === 1) {
-    const idx = anyMissing ? nearest : 0;
-    return statuses[idx] === STATUS_VALID ? elevations[idx]! : null;
-  }
-  let blended = 0;
-  for (let i = 0; i < contributors.length; i++) blended += elevations[i]! * contributors[i]!.weight;
-  return blended;
+  const terrain = sampleFineTerrain(fine.grid, plan, mask, views, validFineTerrain);
+  if (terrain === 'invalid') fail(503, 'publication-invalid', 'Invalid fine terrain cell');
+  return terrain.elevationM;
 }

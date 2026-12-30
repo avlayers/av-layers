@@ -104,7 +104,8 @@ interface HeldResponder {
  * copies answer when it fails, errors or takes longer than `DISCOVERY_WAIT_MS`.
  */
 export function createHeldResponder(deps: { store: () => Promise<PackStore>; caches: Pick<CacheStorage, 'open'>; fetch: typeof fetch; now?: () => number; channel?: BroadcastChannel }): HeldResponder {
-  const { fetch, now = Date.now } = deps;
+  const { caches, channel, fetch, now = Date.now, store } = deps;
+  const openAssets = () => caches.open(ASSET_CACHE);
   type Held = ReturnType<typeof selectHeldBuilds>;
   let held = selectHeldBuilds([], now()), nextExpiry = Infinity;
   /** Hosts that failed lately, and until when their stored copies answer first. */
@@ -128,7 +129,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   async function reload(refresh = false) {
     const ticket = turn;
     expireDecisions(pending, now());
-    const db = await deps.store(), sent = new Map(pending);
+    const db = await store(), sent = new Map(pending);
     if (refresh && ticket !== turn) return;
     let snapshot;
     try {
@@ -146,10 +147,10 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       decisions = snapshot.decisions;
       track(snapshot.packs);
     }
-    if (snapshot.changed) deps.channel?.postMessage('changed');
+    if (snapshot.changed) channel?.postMessage('changed');
   }
 
-  const listAssets = async () => (await deps.caches.open(ASSET_CACHE)).keys();
+  const listAssets = async () => (await openAssets()).keys();
   function refresh() {
     const ticket = ++turn;
     registry = reload(true).catch(() => {}).finally(() => { if (ticket === turn) registry = undefined; });
@@ -239,7 +240,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     return fallback();
   }
 
-  const openBuild = (build: PackBuild) => deps.caches.open(buildCache(build.buildId));
+  const openBuild = (build: PackBuild) => caches.open(buildCache(build.buildId));
 
   /** A pin can use any active run. Discovery follows a replacement once if it changed during the read. */
   async function heldLatest(build: PackBuild, url: string, pinned?: Cache, retry = true): Promise<Response | undefined> {
@@ -260,17 +261,23 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   }
 
   async function catalog(): Promise<Response> {
-    const text = await (await deps.store()).get('meta', 'catalog');
-    if (text === undefined) return deviceMiss();
-    while (registry) await registry;
-    const state = current(), body = JSON.parse(text) as { models: Array<{ model: string }> };
-    // Only models with a held run, each naming that run: it is available here whatever the API said of the model when the catalog was stored.
-    const models = body.models.flatMap(entry => {
-      const build = state.latest.get(entry.model);
-      // The stored entry's freshness, error and rollback provenance describe the run the API had, which may be another.
-      return build ? [{ ...entry, freshness: undefined, error: undefined, rolledBackFrom: undefined, activation: undefined, available: true, latestBuildId: build.buildId, cycle: build.cycle, expiresAt: heldExpiry(build) }] : [];
-    });
-    return fromDevice({ ...body, models });
+    const text = await (await store()).get('meta', 'catalog');
+    if (text) {
+      while (registry) await registry;
+      try {
+        const state = current(), body = JSON.parse(text) as { models?: Array<{ model: string }> } | null;
+        if (Array.isArray(body?.models)) return fromDevice({
+          ...body,
+          // Only models with a held run, each naming that run: it is available here whatever the API said of the model when the catalog was stored.
+          models: body.models.flatMap(entry => {
+            const build = state.latest.get(entry.model);
+            // The stored entry's freshness, error and rollback provenance describe the run the API had, which may be another.
+            return build ? [{ ...entry, freshness: undefined, error: undefined, rolledBackFrom: undefined, activation: undefined, available: true, latestBuildId: build.buildId, cycle: build.cycle, expiresAt: heldExpiry(build) }] : [];
+          })
+        });
+      } catch { /* corrupt catalog */ }
+    }
+    return deviceMiss();
   }
 
   // After the last run is masked, a delayed download still needs the next rollback order.
@@ -311,9 +318,9 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       try {
         let hit: Uint8Array | string | Response | null | undefined;
         if (item.type === 'tiles') {
-          hit = await readTiles(await deps.store(), item.buildId, item.frame, item.kind, item.first, item.last);
+          hit = await readTiles(await store(), item.buildId, item.frame, item.kind, item.first, item.last);
         } else if (item.type === 'point') {
-          hit = await readPoint(await deps.store(), item.buildId, item.route, item, item.frames, item.layers);
+          hit = await readPoint(await store(), item.buildId, item.route, item, item.frames, item.layers);
         } else {
           const cache = await openBuild(build);
           hit = await matchPack(cache, url.href);
@@ -340,7 +347,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     holdsAsset: url => !!indexing || assets.has(assetKey(url)) || heldUnder(url),
     async asset(request) {
       while (indexing) await indexing;
-      const stored = assets.get(assetKey(request.url)), hit = stored ? await matchPack(await deps.caches.open(ASSET_CACHE), stored).catch(() => undefined) : undefined;
+      const stored = assets.get(assetKey(request.url)), hit = stored ? await matchPack(await openAssets(), stored).catch(() => undefined) : undefined;
       // Terrain over a held tile reads as missing when the network fails or stalls, so the map climbs to the held one;
       // a stall marks the host down, or each finer zoom pays the wait in turn.
       if (!hit) return heldUnder(request.url) ? network(request, async () => new Response(null, { status: 404 }), 'terrain') : fetch(request);

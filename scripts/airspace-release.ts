@@ -15,7 +15,7 @@ import { VectorTile } from '@mapbox/vector-tile';
 import pRetry from 'p-retry';
 import { PbfReader } from 'pbf';
 import * as z from 'zod';
-import { AIRSPACE_PRODUCTION_TAG_RE as PRODUCTION_TAG_RE, AIRSPACE_MAX_STALE_DAYS as MAX_STALE_DAYS, TILE_FORMAT, TILE_ZOOM } from '../apps/preview/src/features/airspace/airspace-format.js';
+import { AIRSPACE_PRODUCTION_TAG_RE as PRODUCTION_TAG_RE, AIRSPACE_MAX_STALE_DAYS as MAX_STALE_DAYS, TILE_FORMAT, TILE_ZOOM } from '@av/contracts/airspace';
 
 const execFile = promisify(execFileCallback);
 

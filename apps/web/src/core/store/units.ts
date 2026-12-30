@@ -4,8 +4,9 @@
  */
 import { LEGACY_UNITS_KEY, UNIT_KEYS } from '@av/versions';
 import { IMPERIAL, METRIC, UNITS, type Units } from '@av/pilot';
+import { oneOf, windUnit } from '../choices.ts';
 import { S } from '../state.ts';
-import { each, oneOf } from './readers.ts';
+import { each } from './readers.ts';
 import { fieldsIn, type Entry } from './storage.ts';
 
 /** American English is the default in many countries, so imperial units also need a time zone of the United States. */
@@ -17,7 +18,7 @@ export const defaultUnits = (language: string, zone: string): Units =>
 const reader = each<Units>({
   height: oneOf(UNITS.height),
   distance: oneOf(UNITS.distance),
-  wind: oneOf(UNITS.wind),
+  wind: windUnit,
   climb: oneOf(UNITS.climb),
   temp: oneOf(UNITS.temp)
 });

@@ -4,7 +4,6 @@ import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 import pMap from 'p-map';
 import * as z from 'zod';
 import {
-  manifestV5Schema,
   MAX_MANIFEST_BYTES,
   MAX_MANIFEST_JSON_TOKENS,
   modelIdSchema,
@@ -15,6 +14,7 @@ import {
   type ModelId
 } from '@av/contracts';
 import { getProduct, MODEL_IDS, PRODUCTS, type Environment } from '@av/contracts/models';
+import { readBuildCandidate } from './build-reader.js';
 import {
   advanceCompactionCheckpoint,
   DEFAULT_MAX_COMPACT_DAYS_PER_CYCLE,
@@ -878,16 +878,13 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
     const needProfiles = extractProfiles && rosterSnapshot !== null;
     if (!needGrid && !needPoints && !needProfiles) continue;
 
-    let manifest: ManifestV5;
-    let sourceManifestSha256: string;
+    let candidate;
     try {
-      const liveManObj = await liveStore.get(liveManifestKey, undefined, MAX_MANIFEST_BYTES, signal);
-      if (!liveManObj) {
+      candidate = await readBuildCandidate({ liveStore, model, buildId, signal });
+      if (!candidate) {
         pendingGrids.delete(key); // Expired from live serving bucket.
         continue;
       }
-      sourceManifestSha256 = sha256Hex(liveManObj.bytes);
-      manifest = manifestV5Schema.parse(parseBoundedJson(liveManObj.bytes, MAX_MANIFEST_JSON_TOKENS));
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       pointExtractionFailedModels.add(model);
@@ -895,10 +892,12 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
       continue;
     }
 
+    const { manifest, sha256: sourceManifestSha256 } = candidate;
+
     // 3a. Regional WRF full-grid capture (`av-wrf#44`), isolated from point/profile errors.
     if (needGrid) {
       try {
-        await archiveBuildGrid({ liveStore, archiveStore, environment, model, buildId, now: () => new Date(now()), signal });
+        await archiveBuildGrid({ ...candidate.source, archiveStore, environment, now: () => new Date(now()) });
         pendingGrids.delete(key);
         gridsArchived.push({ model, buildId });
       } catch (error) {
@@ -934,17 +933,14 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
             lateCycles.set(model, dates);
           }
           const genMan = await extractBuildPoints({
-            liveStore,
+            ...candidate.source,
             archiveStore,
             environment,
-            model,
-            buildId,
             roster: rosterSnapshot.coordinates,
             rosterHash: rosterSnapshot.rosterHash,
             readMode,
             omitUncoveredPoints: true,
-            now: now(),
-            signal
+            now: now()
           });
           pointsExtracted.push({ model, buildId, rowCount: genMan.rowCount, readMode });
         }
@@ -973,16 +969,13 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
         const profManKey = `profiles/v1/${environment}/${model}/${buildId}/gen-${genHash}/manifest.json`;
         if (!(await archiveStore.head(profManKey, signal))) {
           const profMan = await extractBuildProfiles({
-            liveStore,
+            ...candidate.source,
             archiveStore,
             environment,
-            model,
-            buildId,
             roster: rosterSnapshot.coordinates,
             rosterHash: rosterSnapshot.rosterHash,
             readMode,
-            now: () => new Date(now()),
-            signal
+            now: () => new Date(now())
           });
           profilesExtracted.push({ model, buildId, donorCount: profMan.donorCount, readMode });
         }

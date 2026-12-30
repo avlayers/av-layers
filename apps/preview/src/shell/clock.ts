@@ -81,6 +81,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   /** An hour reached the map uncommitted (`'none'`) since the last commit: the gesture owes one. */
   let owed = false;
   let chips: HTMLElement[] = [], lanes: Lane[] = [], band: HTMLElement | null = null, laneWidth = 0, placedDay = '', metrics: { tape: number; needle: number; start: number; end: number; day: number; left: number } | null = null;
+  let readKey: { index: number; frameId: string | undefined; ms: number | undefined; count: number; timeZone: string; paint: StarPaint | null; told: boolean } | null = null;
   let drag: { id: number; x: number; ms: number; moved: number; lastX: number; lastT: number; v: number; week: boolean; y: number } | null = null;
 
   host.replaceChildren();
@@ -389,41 +390,54 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   /** Moves the tape under the needle and the bracket over the week bar; no layout is read on the scrub path beyond two widths. */
   function place(): void {
     css(track, 'transform', `translate3d(${(-x(needleMs)).toFixed(2)}px,0,0)`);
-    const index = win.selectedIndex, frame = win.frames[index], formatsNow = formats();
-    if (frame) {
-      const ms = win.framesMs[index]!, date = formatsNow.date.formatToParts(ms);
-      text(dayText, `${date.find(part => part.type === 'weekday')?.value ?? ''} ${date.find(part => part.type === 'day')?.value ?? ''}`);
-      text(timeText, formatsNow.time.format(ms));
-      text(utcText, win.timeZone === 'UTC' ? 'UTC' : `${formatsNow.utc.format(ms)}Z`);
-      const stars = paint?.state === 'ready' ? paint.stars.get(frame.id) ?? null : null;
-      const storm = typeof stars == 'number' && !!paint!.storms?.has(frame.id);
-      const caution = typeof stars === 'number' ? paint?.cautions?.get(frame.id) ?? null : null;
-      const nextGlyph: GlyphId = storm || !caution ? 'storm' : CAUTION_GLYPH[caution];
-      if (nextGlyph !== markGlyphId) {
-        markGlyphId = nextGlyph;
-        markGlyph.replaceChildren(...Array.from(glyphElement(doc, nextGlyph).childNodes));
+    const index = win.selectedIndex, frame = win.frames[index], ms = frame ? win.framesMs[index] : undefined;
+    const count = win.frames.length, timeZone = win.timeZone;
+    if (
+      !readKey
+      || readKey.index !== index
+      || readKey.frameId !== frame?.id
+      || readKey.ms !== ms
+      || readKey.count !== count
+      || readKey.timeZone !== timeZone
+      || readKey.paint !== paint
+      || readKey.told !== told
+    ) {
+      readKey = { index, frameId: frame?.id, ms, count, timeZone, paint, told };
+      if (frame) {
+        const formatsNow = formats(), date = formatsNow.date.formatToParts(ms!);
+        text(dayText, `${date.find(part => part.type === 'weekday')?.value ?? ''} ${date.find(part => part.type === 'day')?.value ?? ''}`);
+        text(timeText, formatsNow.time.format(ms!));
+        text(utcText, timeZone === 'UTC' ? 'UTC' : `${formatsNow.utc.format(ms!)}Z`);
+        const stars = paint?.state === 'ready' ? paint.stars.get(frame.id) ?? null : null;
+        const storm = typeof stars == 'number' && !!paint!.storms?.has(frame.id);
+        const caution = typeof stars === 'number' ? paint?.cautions?.get(frame.id) ?? null : null;
+        const nextGlyph: GlyphId = storm || !caution ? 'storm' : CAUTION_GLYPH[caution];
+        if (nextGlyph !== markGlyphId) {
+          markGlyphId = nextGlyph;
+          markGlyph.replaceChildren(...Array.from(glyphElement(doc, nextGlyph).childNodes));
+        }
+        const rating = (stars === 'hazard' ? ', hazard' : typeof stars === 'number' && stars >= 0.5 ? `, ${starFigure(stars)} ${stars === 1 ? 'star' : 'stars'}` : '')
+          + (caution ? `, ${CAUTION_SPEECH[caution]}` : '') + (storm ? ', storm risk' : '');
+        text(figureText, stars === 'hazard' ? '⚠' : typeof stars === 'number' && stars >= 0.5 ? `${starFigure(stars)}★` : '');
+        starText.toggleAttribute('data-hazard', stars === 'hazard');
+        starText.toggleAttribute('data-caution', caution !== null);
+        starText.toggleAttribute('data-storm', storm);
+        attr(tape, 'aria-valuetext', `${dayText.textContent}, ${timeText.textContent}${timeZone === 'UTC' ? ' UTC' : ` ${utcText.textContent}`}${rating}${starState() === 'unavailable' ? ', stars unavailable' : ''}`);
+        attr(tape, 'aria-valuenow', String(index));
+        attr(tape, 'aria-valuemin', '0');
+        attr(tape, 'aria-valuemax', String(count - 1));
+      } else {
+        for (const part of [dayText, timeText, utcText, figureText]) text(part, '');
+        starText.toggleAttribute('data-hazard', false);
+        starText.toggleAttribute('data-caution', false);
+        starText.toggleAttribute('data-storm', false);
+        attr(tape, 'aria-valuetext', 'No forecast time');
+        attr(tape, 'aria-valuenow', '0');
+        attr(tape, 'aria-valuemax', '0');
       }
-      const rating = (stars === 'hazard' ? ', hazard' : typeof stars === 'number' && stars >= 0.5 ? `, ${starFigure(stars)} ${stars === 1 ? 'star' : 'stars'}` : '')
-        + (caution ? `, ${CAUTION_SPEECH[caution]}` : '') + (storm ? ', storm risk' : '');
-      text(figureText, stars === 'hazard' ? '⚠' : typeof stars === 'number' && stars >= 0.5 ? `${starFigure(stars)}★` : '');
-      starText.toggleAttribute('data-hazard', stars === 'hazard');
-      starText.toggleAttribute('data-caution', caution !== null);
-      starText.toggleAttribute('data-storm', storm);
-      attr(tape, 'aria-valuetext', `${dayText.textContent}, ${timeText.textContent}${win.timeZone === 'UTC' ? ' UTC' : ` ${utcText.textContent}`}${rating}${starState() === 'unavailable' ? ', stars unavailable' : ''}`);
-      attr(tape, 'aria-valuenow', String(index));
-      attr(tape, 'aria-valuemin', '0');
-      attr(tape, 'aria-valuemax', String(win.frames.length - 1));
-      const current = nowIndex();
-      now.toggleAttribute('disabled', win.off() || current < 0 || current === index);
-    } else {
-      for (const part of [dayText, timeText, utcText, figureText]) text(part, '');
-      starText.toggleAttribute('data-caution', false);
-      starText.toggleAttribute('data-storm', false);
-      attr(tape, 'aria-valuetext', 'No forecast time');
-      attr(tape, 'aria-valuenow', '0');
-      attr(tape, 'aria-valuemax', '0');
-      now.toggleAttribute('disabled', true);
     }
+    const current = frame ? nowIndex() : -1;
+    now.toggleAttribute('disabled', !frame || win.off() || current < 0 || current === index);
     const selectedDay = win.selectedDay(), geo = measure();
     if (selectedDay !== placedDay) { placedDay = selectedDay; for (const chip of chips) { const on = chip.dataset.day === selectedDay && !('link' in chip.dataset); chip.toggleAttribute('data-selected', on); if (on) chip.setAttribute('aria-current', 'date'); else chip.removeAttribute('aria-current'); } rove(); cells(selectedDay); }
     if (geo) {

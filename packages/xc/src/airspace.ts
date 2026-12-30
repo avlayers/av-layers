@@ -1,16 +1,11 @@
-/**
- * Zero-dependency OpenAIP `z7` Mapbox Vector Tile (`area` layer) decoder and fast spatial ceiling index (`XcAirspaceIndex`).
- * Enforces identical classification rules to `apps/preview/src/features/airspace/{airspace-format,airspace-query}.ts`:
- * - Hard blocks surface `nogo` (Prohibited, Restricted, TRA/TSA) and un-exempted surface `ctl` (airport CTR/ATZ, Class A–D).
- * - Honors official free-flight / gliding carve-out sectors (`k === 'notice'`, surface floor, finite ceiling, non-MATZ,
- *   such as `NZG755, CORONET PEAK` `SFC–5500 ft` inside `NZA756, QUEENSTOWN, CTR` `SFC–7500 ft`) up to their published ceiling.
- * - Caps flight ceilings beneath overhanging controlled/no-go shelves (`CTA`, `TMA`, `LTA`, `UTA`, restricted shelves) and
- *   normalizes legacy OpenAIP New Zealand Class B `CFZ` (dropped) and Class A `MBZ` (`radio`, non-limiting).
- * - Retains conditional `danger` polygons (`k === 'danger'`) for soft avoidance and cockpit flagging without hard-blocking.
- * - Enforces exact segment-polygon intersection against hard-blocked `nogo`/`ctl` polygons and vertical-bound checks for `danger`.
- */
-export const AIRSPACE_TILE_ZOOM = 7;
-const EXTENT = 8192, TILES = 1 << AIRSPACE_TILE_ZOOM, FOOT_M = 0.3048, BUF_M = 30, RAD = Math.PI / 180;
+/** Decode the published area layer and index the ceilings that constrain XC routes. */
+import {
+  AIRSPACE_KINDS, ceilingHighM, floorLowM, limitMetres, nzLegacy, parseLimitKey, tileKey as airspaceTileKey,
+  TILE_EXTENT as EXTENT, TILE_ZOOM as AIRSPACE_TILE_ZOOM
+} from '@av/contracts/airspace';
+
+export { AIRSPACE_TILE_ZOOM };
+const TILES = 1 << AIRSPACE_TILE_ZOOM, BUF_M = 30, RAD = Math.PI / 180;
 
 type ZoneKind = 'nogo' | 'ctl' | 'free' | 'danger';
 
@@ -45,8 +40,6 @@ export interface XcAirspaceIndex {
   readonly touchesDanger?: (lat: number, lon: number, groundM: number, altM: number, altHiM?: number) => boolean;
   readonly segmentTouchesDanger?: (lat0: number, lon0: number, lat1: number, lon1: number, groundM: number, altLoM: number, altHiM?: number) => boolean;
 }
-
-const airspaceTileKey = (x: number, y: number): number => x * TILES + y;
 
 function worldTile(lat: number, lon: number) {
   const cLat = Math.max(-85.05, Math.min(85.05, lat)), s = Math.sin(cLat * RAD);
@@ -92,16 +85,13 @@ export function airspaceTileKeys(json: string): Set<number> {
 
 function parseLim(raw: string, isCeil: boolean, free = false): ParsedLimit {
   if (!isCeil && raw === '') return { mode: 0, m: 0 };
-  if (isCeil && raw === 'UNL') return { mode: 3, m: Infinity };
-  const [vStr, u, d, extra] = raw.split(' '), v = Number(vStr);
-  if (!vStr || !Number.isFinite(v) || v < 0 || extra !== undefined) malformed();
-  if (u === 'FL') {
-    if (d !== 'STD') malformed();
-    const std = v * 100 * FOOT_M;
-    return { mode: 1, m: isCeil && !free ? (std + 300) * 1.08 : Math.max(0, (std - 460) * 0.92), fl: v };
+  const limit = parseLimitKey(raw, malformed);
+  if (limit.u === 'UNL') return isCeil ? { mode: 3, m: Infinity } : malformed();
+  if (limit.u === 'FL') {
+    // An allowed sector can only grant clearance up to the lower bound of its ceiling.
+    return { mode: 1, m: isCeil && !free ? ceilingHighM(limit, 0) : floorLowM(limit), fl: limit.v };
   }
-  if ((u !== 'ft' && u !== 'm') || (d !== 'GND' && d !== 'MSL')) malformed();
-  return v === 0 ? { mode: 0, m: 0 } : { mode: d === 'GND' ? 2 : 1, m: u === 'ft' ? v * FOOT_M : v };
+  return limit.v === 0 ? { mode: 0, m: 0 } : { mode: limit.d === 'GND' ? 2 : 1, m: limitMetres(limit) };
 }
 
 const evalLim = (lim: ParsedLimit, g: number) => lim.mode === 0 ? g : lim.mode === 2 ? lim.m + g : lim.m;
@@ -195,8 +185,8 @@ export function decodeAirspaceMvtTile(bytes: Uint8Array): DecodedAirspaceTile {
         if (key === 'k') k = val; else if (key === 'c') c = val; else if (key === 'n') n = val; else if (key === 's') short = val;
         else if (key === 'f') fStr = val; else if (key === 't') tStr = val;
       }
-      if (pos !== ts1 || fStr === undefined || !['ctl', 'nogo', 'notice', 'radio', 'danger'].includes(k) || !n) malformed();
-      if (k === 'ctl' && ((c === 'B' && /^NZC\d.*\bCFZ\b/i.test(n)) || (c === 'A' && /^NZB\d.*\bMBZ\b/i.test(n)))) continue;
+      if (pos !== ts1 || fStr === undefined || !AIRSPACE_KINDS.some(kind => kind === k) || !n) malformed();
+      if (k === 'ctl' && nzLegacy(n, c)) continue;
       const floor = parseLim(fStr, false), ceil = parseLim(tStr, true, k === 'notice');
       if (floor.mode === 0 && ceil.mode === 0) malformed();
       const kind: ZoneKind | null = k === 'nogo' ? 'nogo'

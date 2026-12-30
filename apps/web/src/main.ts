@@ -45,7 +45,7 @@ function run(root: HTMLElement): void {
     feed: waitingFeed(),
     begin() {
       if (startsAtHome) {
-        firstPlace();
+        firstPlace(zone);
         S.t = startHour(true);
       }
       borrowSettings(() => follow(link));

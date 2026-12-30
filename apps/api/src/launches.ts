@@ -3,10 +3,9 @@ import { historyKeys } from '@av/contracts/history';
 import { LAUNCH_HEAD_BYTES, LAUNCH_ZOOM, launchFileKey, parseLaunchFile, type LaunchFileIndex } from '@av/contracts/launch-file';
 import { ensureLive } from './http';
 import { fail } from './problem';
-import { ByteCache, countCacheHit, ISOLATE_CACHE_BUDGETS, perBucket, type WaitContext } from './resources';
-import { ABSENT_MS, tileRanges, validTile, type TileAddress } from './tile-file';
+import { ByteCache, ISOLATE_CACHE_BUDGETS, perBucket, type WaitContext } from './resources';
+import { readTileFile, validTile, type TileAddress } from './tile-file';
 
-const HEADER_BYTES = 8 * 1024;
 const indexes = new WeakMap<R2Bucket, ByteCache<string, LaunchFileIndex | 'absent'>>();
 const notReady = (): never => fail(404, 'launches-not-ready', 'This run has no launch file yet');
 const notKept = (): never => fail(404, 'not-kept', 'This run is not kept');
@@ -27,25 +26,12 @@ export function historyTile(bucket: R2Bucket, m: ManifestV5, until: number, tile
 async function readTile(bucket: R2Bucket, { key: file, manifest: m, until, missing }: { key: string; manifest: ManifestV5; until: number; missing: () => never }, address: TileAddress, ctx: WaitContext, signal: AbortSignal): Out {
   if (!validTile(address, LAUNCH_ZOOM)) fail(400, 'invalid-tile', 'Invalid launch tile address');
   const cache = perBucket(indexes, bucket, () => new ByteCache(16, ISOLATE_CACHE_BUDGETS.launchIndexes));
-  const { range, verified } = tileRanges(bucket, 'launches', file, ctx, signal);
-  let index = cache.get(file);
-  if (index) countCacheHit(ctx);
-  else {
-    const head = await range(0, LAUNCH_HEAD_BYTES);
-    if (!head.length) cache.set(file, index = 'absent', 64, Date.now() + ABSENT_MS);
-    else {
-      try { index = parseLaunchFile(head); } catch { return fail(503, 'publication-invalid', 'Invalid launch file'); }
-      const { header, bytes } = index;
-      if (header.model !== m.model || header.buildId !== m.buildId || header.frames.length !== m.frames.length || header.frames.some((id, i) => id !== m.frames[i]!.id)) {
-        return fail(503, 'publication-invalid', 'Launch file identity mismatch');
-      }
-      cache.set(file, index, bytes + HEADER_BYTES, until);
-    }
-  }
-  if (index === 'absent') return missing();
-  const tile = index.tile(Number(address.x), Number(address.y));
-  if (!tile) return fail(404, 'no-launches', `No named launch of site catalogue ${index.header.sites} in this tile is inside the model`);
-  const result = await verified(tile, () => cache.delete(file), missing);
+  const result = await readTileFile(bucket, file, m, ctx, signal, {
+    kind: 'launches', cache, headBytes: LAUNCH_HEAD_BYTES, headerCharge: 8 * 1024, parse: parseLaunchFile,
+    frames: () => m.frames, until, missing,
+    tile: index => index.tile(Number(address.x), Number(address.y))
+      ?? fail(404, 'no-launches', `No named launch of site catalogue ${index.header.sites} in this tile is inside the model`)
+  });
   signal.throwIfAborted();
   return result;
 }

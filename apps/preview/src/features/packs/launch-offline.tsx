@@ -7,23 +7,22 @@ import { iosBrowserTab, keepNoted, keepToasted } from './ios-keep';
 import { KeepNote } from './keep-note';
 import { SHELL_CACHE } from './pack-shell';
 import { launchPack } from './pack-ids';
-import { hasPoint, keptUntil, openPackStore, pointKey, servedBuilds, type Pack } from './pack-store';
-import { SITE_TILES } from '../sites/site-tiles';
+import { hasPoint, keptUntil, withPackStore, pointKey, servedBuilds, type Pack } from './pack-store';
+import { SITE_TILES } from '@av/client/site-version';
 import type { Site } from '../sites/site-catalog';
 import { parseSpotSlug } from '../sites/site-slug';
 
 export { fromPack, readWithdrawals } from './held-parent';
 
 export async function savedLaunch(slug: string): Promise<Site | null> {
-  const db = await openPackStore();
-  try {
+  return withPackStore(async db => {
     const spot = parseSpotSlug(slug);
     for (const pack of await db.getAll('packs')) {
       const detail = pack.launch;
       if (detail && (spot ? pointKey(spot) === pointKey(detail.site) : detail.version === SITE_TILES.version && detail.slug === slug.toLowerCase())) return detail.site;
     }
     return null;
-  } finally { db.close(); }
+  });
 }
 
 export async function forgetLaunch(api: string, site: Site): Promise<void> {
@@ -41,10 +40,7 @@ async function ready(pack: Pack, all: readonly Pack[], site: Site, buildId?: str
   if (!assets || !(await (await cache.match('/launches.html', { ignoreSearch: true }))?.text())?.includes(assets)) return 0;
   const held = new Set((await cache.keys()).map(request => new URL(request.url).pathname));
   if (!assets.split(' ').every(file => held.has(file))) return 0;
-  const db = await openPackStore();
-  try {
-    return await hasPoint(db, buildId, site) ? keptUntil(run) : 0;
-  } finally { db.close(); }
+  return await withPackStore(db => hasPoint(db, buildId, site)) ? keptUntil(run) : 0;
 }
 
 export function LaunchDownload({ site, slug, api, starred, buildId }: { site: Site; slug: string; api: string; starred: boolean; buildId?: string }) {

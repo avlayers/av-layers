@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  tileKey,
-  airspaceKind, airspaceLimit, boxText, ceilingHighM, floorLowM, floorText, icaoClass, labelPriority, limitKey, limitText, parseLimitKey, shortName, tagText
-} from './airspace-format';
+import { tileKey, ceilingHighM, floorLowM, floorText, limitKey, limitText, parseLimitKey } from '@av/contracts/airspace';
+import { airspaceKind, airspaceLimit, icaoClass, labelPriority, shortName } from './airspace-source.js';
 
 /** Height of a pressure level in a column with surface pressure `p0` hPa and ISA + `dt` °C at every level (hypsometric, layer by layer). */
 function trueHeightM(fl: number, p0: number, dt: number): number {
@@ -125,26 +123,16 @@ describe('text', () => {
     expect(limitText({ u: 'UNL' })).toBe('UNL');
   });
 
-  it('writes a chart box\'s limits with feet bare', () => {
-    expect(boxText({ v: 4000, u: 'ft', d: 'MSL' })).toBe('4000');
-    expect(boxText({ v: 1000, u: 'ft', d: 'GND' })).toBe('1000 AGL');
-    expect(boxText({ v: 600, u: 'm', d: 'MSL' })).toBe('600m');
-    expect(boxText({ v: 125, u: 'FL', d: 'STD' })).toBe('FL125');
-    expect(boxText({ v: 0, u: 'ft', d: 'GND' })).toBe('SFC');
-  });
-
   it('labels the floor, or SFC–ceiling from the ground', () => {
     expect(floorText({ v: 0, u: 'ft', d: 'GND' }, { v: 4000, u: 'ft', d: 'MSL' })).toBe('SFC–4000ft');
     expect(floorText({ v: 0, u: 'm', d: 'GND' }, { v: 300, u: 'm', d: 'GND' })).toBe('SFC–300m AGL');
     expect(floorText({ v: 95, u: 'FL', d: 'STD' }, { v: 195, u: 'FL', d: 'STD' })).toBe('FL95');
   });
 
-  it('reads tile limit strings back, and tags short name, class and floor', () => {
+  it('reads tile limit strings back', () => {
     for (const limit of [{ v: 4000, u: 'ft', d: 'MSL' }, { v: 95, u: 'FL', d: 'STD' }, { v: 300, u: 'm', d: 'GND' }, { u: 'UNL' }] as const) {
       expect(parseLimitKey(limitKey(limit))).toEqual(limit);
     }
-    expect(tagText('CTR ANNECY', 'D', { v: 0, u: 'ft', d: 'GND' }, { v: 4000, u: 'ft', d: 'MSL' })).toBe('CTR ANNECY D SFC–4000ft');
-    expect(tagText('R 99', '', { v: 500, u: 'ft', d: 'GND' }, { v: 1000, u: 'ft', d: 'GND' })).toBe('R 99 500ft AGL');
   });
 
   it('puts no-go and caution labels first, then the lower floor', () => {

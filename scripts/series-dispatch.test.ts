@@ -1,9 +1,9 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { useTempDirs } from '~tests/temp-dirs.js';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
-import { readDispatchReceipts } from './dispatch-receipts.js';
-import { listPublishedArtifacts, seriesCopies, seriesDispatchMatrix } from './series-dispatch.js';
+import { expect, it, vi } from 'vitest';
+import { isArchiveTriggerArtifact, isPublishedArtifact, listDispatchArtifacts, readDispatchReceipts } from './dispatch-receipts.js';
+import { seriesCopies, seriesDispatchMatrix } from './series-dispatch.js';
 
 const temp = useTempDirs();
 
@@ -25,6 +25,9 @@ it('reads published artifacts and refuses a mismatched or repeated model', async
   expect(seriesCopies([{ name: 'forecast-published-gfs', body: copy }])).toEqual({ include: [copy] });
   expect(() => seriesCopies([{ name: 'forecast-published-icon', body: copy }])).toThrow('differs from its model');
   expect(() => seriesCopies([{ name: 'forecast-published-gfs', body: copy }, { name: 'forecast-published-gfs', body: copy }])).toThrow('Duplicate published build');
+  for (const buildId of [undefined, '', 'bad']) {
+    expect(() => seriesCopies([{ name: 'forecast-published-gfs', body: { ...copy, buildId } }])).toThrow();
+  }
   const root = await temp.dir();
   const read = (...names: string[]) => readDispatchReceipts(root, JSON.stringify(names), 4096);
   const gfs = 'forecast-published-gfs', icon = 'forecast-published-icon';
@@ -45,18 +48,34 @@ it('reads published artifacts and refuses a mismatched or repeated model', async
   expect(seriesCopies(await read(gfs, icon))).toEqual({ include: [copy, { ...copy, model: 'icon' }] });
 });
 
-it('lists unexpired published artifacts and follows the next page', async () => {
-  const calls: string[] = [];
-  const response = (artifacts: { name: string; expired: boolean }[], link: string | null) => ({
-    ok: true, status: 200, json: async () => ({ artifacts }), headers: { get: (name: string) => name === 'link' ? link : null }
+it.each([
+  { matches: isPublishedArtifact, expected: ['forecast-published-gfs', 'forecast-published-icon'] },
+  { matches: isArchiveTriggerArtifact, expected: ['forecast-published-gfs', 'maintenance-rollback-42', 'forecast-published-icon'] }
+])('paginates unexpired artifacts for $matches', async ({ matches, expected }) => {
+  const url = 'https://api.github.com/repos/owner/repo/actions/runs/123/artifacts?per_page=100';
+  const next = `${url}&page=2`;
+  const init = { headers: { Authorization: 'Bearer token', Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' } };
+  const page = (names: string[], link: string | null = null) => ({
+    ok: true, status: 200, headers: { get: (name: string) => name === 'link' ? link : null },
+    json: async () => ({ artifacts: names.map(name => ({ name, expired: name === 'forecast-published-old' })) })
   });
-  const fetchImpl = async (url: string) => {
-    calls.push(url);
-    if (calls.length === 1) return response([{ name: 'forecast-published-gfs', expired: false }], '<https://api.github.com/runs?page=2>; rel="next"');
-    return response([{ name: 'forecast-published-icon', expired: false }, { name: 'forecast-published-old', expired: true }, { name: 'forecast-gfs-1', expired: false }], null);
-  };
-  await expect(listPublishedArtifacts('123', 'owner/repo', 'token', fetchImpl)).resolves.toEqual(['forecast-published-gfs', 'forecast-published-icon']);
-  expect(calls[0]).toContain('/repos/owner/repo/actions/runs/123/artifacts');
-  await expect(listPublishedArtifacts('123', 'owner/repo/extra', 'token', fetchImpl)).rejects.toThrow('repository');
-  await expect(listPublishedArtifacts('123', 'owner/repo', 'token', async () => ({ ok: false, status: 403, json: async () => ({}), headers: { get: () => null } }))).rejects.toThrow('403');
+  const fetch = vi.fn(async (request: string) => request === url
+    ? page(['forecast-published-gfs', 'forecast-published-old', 'maintenance-rollback-42'], `<${url}>; rel="prev", <${next}>; rel="next"`)
+    : page(['maintenance-report-42', 'forecast-published-icon']));
+  expect(await listDispatchArtifacts('123', 'owner/repo', 'token', matches, fetch)).toEqual(expected);
+  expect(fetch.mock.calls).toEqual([[url, init], [next, init]]);
+  for (const [run, repo, token] of [['0', 'owner/repo', 'token'], ['123', 'owner/repo/extra', 'token'], ['123', 'owner/repo', '']]) {
+    await expect(listDispatchArtifacts(run, repo, token, matches, fetch)).rejects.toThrow('repository');
+  }
+  expect(fetch).toHaveBeenCalledTimes(2);
+  const list = (get: Parameters<typeof listDispatchArtifacts>[4]) => listDispatchArtifacts('123', 'owner/repo', 'token', matches, get);
+  for (const pages of [10, 11]) {
+    let calls = 0;
+    const listed = list(async () => page([], ++calls < pages ? `<${next}>; rel="next"` : null));
+    if (pages === 10) await expect(listed).resolves.toEqual([]);
+    else await expect(listed).rejects.toThrow('exceeded 10 pages');
+    expect(calls).toBe(10);
+  }
+  await expect(list(async () => ({ ...page([]), ok: false, status: 403 }))).rejects.toThrow('403');
+  await expect(list(async () => ({ ...page([]), json: async () => ({ artifacts: [{ name: 'missing-expired' }] }) }))).rejects.toThrow();
 });

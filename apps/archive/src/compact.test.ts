@@ -68,16 +68,14 @@ describe('immutable generation-based compactor', () => {
     const spatialMap = new Map(pts.map(p => [p.coordId, p.spatialCellId]));
 
     const m1 = seedPointGeneration(store, '20261214T060000Z-11111111-1111-4111-8111-111111111111', 'a'.repeat(64), pts);
-    const first = await compactPointGenerations({
-      archiveStore: store,
-      environment: 'production',
-      model: 'gfs',
-      partitionKey: '2026-12-14',
-      sourceManifestKeys: [m1],
-      spatialCellByCoordId: spatialMap,
-      maxPartRows: 2,
+    const options = {
+      archiveStore: store, environment: 'production', model: 'gfs', partitionKey: '2026-12-14',
+      sourceManifestKeys: [m1], spatialCellByCoordId: spatialMap, maxPartRows: 2,
       now: () => new Date('2026-12-14T08:00:00.000Z')
-    });
+    } as const;
+    await expect(compactPointGenerations({ ...options, archiveStore: { ...store, head: async () => null } })).rejects.toThrow('sibling missing');
+    expect([...store.raw.keys()].filter(k => k.endsWith('.json') && !k.startsWith('runs/'))).toEqual([]);
+    const first = await compactPointGenerations(options);
 
     expect(first.catalog.seq).toBe(1);
     expect(first.catalog.previousCompactionId).toBeNull();

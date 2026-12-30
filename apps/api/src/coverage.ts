@@ -56,7 +56,7 @@ async function readVerifiedBlob(bucket: R2Bucket, key: string, digest: string, l
     reserved
   });
   if (storageKey) {
-    const stored = storeStorageBytes(storageKey, { bytes, until: Date.now() + COVERAGE_BLOB_CACHE_TTL_MS }, ctx);
+    const stored = storeStorageBytes(storageKey, { bytes, until: Date.now() + COVERAGE_BLOB_CACHE_TTL_MS, verifiedSha256: digest }, ctx);
     if (ctx) ctx.waitUntil(stored);
     else await stored;
   }
@@ -320,7 +320,7 @@ async function loadPagedPointCoverage(bucket: R2Bucket, surface: ForecastSurface
         const origin = i * PAGED_SPARSE_BLOCK_BYTES;
         records.push({
           id: view.getUint32(origin, true), prefix: view.getUint32(origin + 4, true),
-          output: bytes.slice(origin + 8, origin + 40), halo: bytes.slice(origin + 40, origin + 72)
+          output: bytes.subarray(origin + 8, origin + 40), halo: bytes.subarray(origin + 40, origin + 72)
         });
       }
     }

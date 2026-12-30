@@ -1,6 +1,8 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GeographicBounds } from '@av/contracts/geometry';
+import { validFrameSpan, WIND_OVERVIEW_CHUNK_BYTES } from '@av/contracts/wind-data';
+import * as plan from '@av/client/pack-plan';
 import { packSpans, packTiles } from '@av/client/pack-plan';
 import { A, API, BOUNDS, cacheStorage, chunkFill, createPackNetwork, gridsOf, layoutOf, live, manifestOf, NOW } from '~tests/pack-download-fixture';
 import * as assets from './pack-assets';
@@ -109,6 +111,35 @@ it('reads a run with a series copy window by window, each chunk stored under its
   await checkChunks(tiles, 7);
 });
 
+it.each([0, 508])('bounds frame retries when a one-frame series tail disappears at overview chunk %i', async first => {
+  // 72 consecutive overview chunks fit one series request (368,640 B), even across the 511/512 page boundary.
+  const chunks = Array.from({ length: 72 }, (_, i) => ({ kind: 'overview-2', tile: first + i, bytes: WIND_OVERVIEW_CHUNK_BYTES }));
+  const planned = vi.spyOn(plan, 'packTiles').mockReturnValue(chunks);
+  const retries: number[] = [], refused: string[] = [];
+  const net = network({ buildId: A, status: url => {
+    if (url.includes('/series/pack')) return 404;
+    // The fixture checks each span in a frame pack under its individual chunk URL too.
+    const span = /\/overview-2\/(\d+)(?:-(\d+))?$/.exec(url);
+    if (!span) return;
+    const start = Number(span[1]), end = Number(span[2] ?? span[1]);
+    if (!validFrameSpan(start, end)) { refused.push(span[0]); return 400; }
+    for (let tile = start; tile <= end; tile++) retries.push(tile);
+  } });
+  try {
+    const pack = await createPack(db, { name: 'Tail', bounds: BOUNDS }, NOW);
+    const later = Date.parse(manifest.frames.at(-1)!.validTime) + 1_800_000;
+    const fetchImpl: typeof fetch = (input, init) => String(input).endsWith('/series')
+      ? Promise.resolve(Response.json({ frames, kinds: [{ kind: 'overview-2', window: frames.length - 1, chunks: first + chunks.length, chunkBytes: WIND_OVERVIEW_CHUNK_BYTES }] }))
+      : net.fetchImpl(input, init);
+    const done = await syncPack({ ...deps(fetchImpl), now: () => later }, pack.id, live);
+    expect(net.seen.filter(url => url.includes('/series/pack'))).toHaveLength(1);
+    expect(refused).toEqual([]);
+    expect(retries.sort((a, b) => a - b)).toEqual(chunks.map(chunk => chunk.tile));
+    expect(done.whole).toBe(true);
+    await checkChunks(chunks, frames.length - 1);
+  } finally { planned.mockRestore(); }
+});
+
 it('reads neighbouring chunks as one run, and native wind for a detail area frame by frame beside the copy', async () => {
   const area = { bounds: [2, 41, 11, 50] as GeographicBounds, detail: [BOUNDS] }, tiles = packTiles(layoutOf(manifest), gridsOf(manifest), area.bounds, { detail: area.detail });
   const net = network({ buildId: A, series: 3, area }), pack = await createPack(db, { id: 'wide', name: 'Wide', ...area }, NOW), progress: number[] = [];
@@ -124,6 +155,7 @@ it('reads neighbouring chunks as one run, and native wind for a detail area fram
   let largest = 0;
   for (const url of series) {
     const runs = url.split('runs=')[1]!.split(',').map(run => run.split(':') as [string, string, string]);
+    expect(runs.length).toBeLessThanOrEqual(24);
     const bytes = runs.reduce((sum, [kind, window, chunks]) => { const [first, last = first] = chunks.split('-').map(Number) as [number, number?]; expect(Math.floor(first / 512)).toBe(Math.floor(last / 512));
       return sum + (last - first + 1) * tiles.find(tile => tile.kind === kind)!.bytes * Math.min(kind === 'fine' ? 3 : 6, 8 - Number(window) * (kind === 'fine' ? 3 : 6)); }, 0);
     expect(bytes).toBeLessThanOrEqual(512 * 1024);
@@ -160,6 +192,11 @@ it('reads frame by frame the kinds a copy lacks, and all of a run whose copy is 
   await deletePack(deps(part.fetchImpl), pack.id);
   for (const change of [
     (layout: { frames: string[] }) => ({ ...layout, frames: layout.frames.slice(1) }),
+    (layout: { frames: string[] }) => ({ ...layout, frames: [...layout.frames].reverse() }),
+    (layout: { frames: string[] }) => ({ ...layout, frames: [...layout.frames, layout.frames[0]] }),
+    (layout: { kinds: object[] }) => ({ ...layout, kinds: [...layout.kinds, layout.kinds[0]] }),
+    (layout: { kinds: object[] }) => ({ ...layout, kinds: [...layout.kinds, { ...layout.kinds[0], kind: 'wind' }] }),
+    (layout: { kinds: object[] }) => ({ ...layout, kinds: layout.kinds.map(kind => ({ ...kind, chunks: undefined })) }),
     (layout: { kinds: Array<{ window: number }> }) => ({ ...layout, kinds: layout.kinds.map(kind => ({ ...kind, window: 0 })) }),
     () => ({ frames: 'none' }), () => null
   ]) {

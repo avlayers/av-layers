@@ -9,6 +9,17 @@ import { WindDataCache } from './client-wind-cache.ts';
 
 const url = 'https://api.test/v1/models/m/runs/b/data/f001/field-star-rating/7', bytes = 4096, later = () => Date.now() + 60_000;
 
+it('refreshes an unavailable build without displacing another until the cache fills', () => {
+  const cache = new WindDataCache();
+  for (let i = 0; i < 64; i++) cache.markBuildUnavailable(String(i), 0);
+  cache.markBuildUnavailable('0', 1);
+  expect(cache.isBuildUnavailable('1', 1)).toBe(true);
+  cache.markBuildUnavailable('64', 1);
+  expect(cache.isBuildUnavailable('1', 1)).toBe(false);
+  expect(cache.isBuildUnavailable('0', 30_000)).toBe(true);
+  expect(cache.isBuildUnavailable('0', 30_001)).toBe(false);
+});
+
 it('serves a fresh entry for a chunk whose cancelled fill is still settling, and keeps it when that fill ends', async () => {
   const cache = new WindDataCache();
   const first = cache.take(url, bytes, later());

@@ -15,13 +15,13 @@ import { attachSheetDrag } from '../../shell/sheet-drag';
 import { SHEET_FAR_PX } from '../../shell/gesture-tokens';
 import { Glyph, type GlyphId } from '../../ui/glyphs';
 import { shareLink } from '../navigation/share-link';
-import { cumulativeM, flightMs, type SpeedMode, type Turnpoint } from '@av/client/route/model';
+import { cumulativeM, flightMs, TASK_FORMATS, type TaskFormat, type SpeedMode, type Turnpoint } from '@av/client/route/model';
 import { groundArrivalRangeMs, roughArrival, type Condition, type Verdict } from '@av/client/route/reading';
 import type { SensitivityId, SensitivityScenario } from '@av/client/route/sensitivity';
 import { distanceText } from '../../ui/distance';
 import { CONDITION_COLOUR } from './route-colour';
 import { arrivalCoverage, clockText, coarseClockText, RouteProfileChart, type RouteProfile } from './route-profile';
-import type { RouteFormat, Waypoint } from './route-export';
+import type { Waypoint } from './route-export';
 import type { RecentRoute } from './route-types';
 import type { WaveTransect } from './wave-transect';
 import type { routeSuggestions } from './route-suggestions';
@@ -165,7 +165,7 @@ function shortDate(ms: number, timeZone: string): string {
 }
 
 /** A task carries every turnpoint's height. */
-const TASK_FORMATS: ReadonlySet<RouteFormat> = new Set(['xctsk', 'cup']);
+const NEED_HEIGHT: ReadonlySet<TaskFormat> = new Set(['xctsk', 'cup']);
 const NO_HEIGHTS = 'No ground heights';
 const EXPORT_FAILED = 'Export unavailable';
 const KM_PER_MILE = METRES_PER_MILE / 1000;
@@ -475,13 +475,13 @@ function Download({ start, distance, offlineSupported, offline, packable, offlin
   const [waiting, setWaiting] = useState(false);
   const saving = useRef(0);
   useLayoutEffect(() => () => { saving.current = -1; }, []);
-  const save = async (format: RouteFormat) => {
-    const id = ++saving.current, needsHeight = TASK_FORMATS.has(format);
+  const save = async (format: TaskFormat) => {
+    const id = ++saving.current, needsHeight = NEED_HEIGHT.has(format);
     setWaiting(needsHeight);
     try {
-      const [points, { download, routeFile }] = await Promise.all([actions.waypoints(needsHeight), import('./route-export')]);
+      const [points, { download, taskFile }] = await Promise.all([actions.waypoints(needsHeight), import('./route-export')]);
       if (id !== saving.current || points === undefined) return;
-      if (points) download(routeFile(format, points)); else actions.hint(NO_HEIGHTS);
+      if (points) download(taskFile(format, points)); else actions.hint(NO_HEIGHTS);
     } catch {
       if (id === saving.current) actions.hint(EXPORT_FAILED);
     } finally {
@@ -539,9 +539,9 @@ function Download({ start, distance, offlineSupported, offline, packable, offlin
           </>
         ) : null}
         <div class="route-row" role="group" aria-label="Download">
-          {(['xctsk', 'cup', 'gpx', 'kml'] as const).map(format => (
-            <button key={format} type="button" title={taskBlocked && TASK_FORMATS.has(format) ? NO_HEIGHTS : `Download .${format}`} disabled={taskBlocked && TASK_FORMATS.has(format)}
-              data-tone={taskBlocked && TASK_FORMATS.has(format) ? 'warn' : undefined} data-dismiss onClick={() => void save(format)}>{`.${format}`}</button>
+          {TASK_FORMATS.map(format => (
+            <button key={format} type="button" title={taskBlocked && NEED_HEIGHT.has(format) ? NO_HEIGHTS : `Download .${format}`} disabled={taskBlocked && NEED_HEIGHT.has(format)}
+              data-tone={taskBlocked && NEED_HEIGHT.has(format) ? 'warn' : undefined} data-dismiss onClick={() => void save(format)}>{`.${format}`}</button>
           ))}
         </div>
         <hr />
@@ -559,15 +559,15 @@ function Download({ start, distance, offlineSupported, offline, packable, offlin
 }
 
 async function prepareTask(actions: RouteActions) {
-  const [waypoints, { xctrackQrText, xctrackLink, qrSvg, routeFile, download }] =
+  const [waypoints, { xctrackCode, xctrackLink, qrSvg, taskFile, download }] =
     await Promise.all([actions.waypoints(true), import('./route-export')]);
   return waypoints && {
     qr() {
-      const text = xctrackQrText(waypoints);
+      const text = xctrackCode(waypoints);
       return text && (qrSvg(text) ?? '');
     },
     link: () => xctrackLink(waypoints),
-    file: () => routeFile('xctsk', waypoints),
+    file: () => taskFile('xctsk', waypoints),
     download
   };
 }

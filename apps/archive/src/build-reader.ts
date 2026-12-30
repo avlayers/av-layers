@@ -1,7 +1,8 @@
 import pMap from 'p-map';
 import {
-  assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, decodeSparseCoverage, manifestV5Schema, MAX_COVERAGE_DESCRIPTOR_BYTES,
-  MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SPARSE_COVERAGE_BYTES, parseBoundedJson, sameGrid, sparseCoverageDescriptorSchema,
+  assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, decodeSparseCoverage, getProvenanceReference, manifestV5Schema, MAX_COVERAGE_DESCRIPTOR_BYTES,
+  MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_SPARSE_COVERAGE_BYTES,
+  parseBoundedJson, parseFrameProvenance, parseProvenance, sameGrid, sparseCoverageDescriptorSchema,
   type ForecastSurfaceV5, type ManifestV5, type ModelId, type SparseCoverageMask
 } from '@av/contracts';
 import { sha256Hex, type ArchiveReadStore } from './storage.js';
@@ -16,12 +17,65 @@ export type BuildStore = Pick<ArchiveReadStore, 'get' | 'head'>;
 interface ByteRange { readonly offset: number; readonly length: number }
 interface Shard { readonly key: string; readonly bytes: number; readonly sha256: string }
 
+const loaded = Symbol('archive build');
+export interface BuildSource<T extends BuildStore = ArchiveReadStore> {
+  readonly liveStore: T;
+  readonly model: ModelId;
+  readonly buildId: string;
+  readonly signal?: AbortSignal;
+  readonly [loaded]?: {
+    readonly source: BuildSource<T>;
+    readonly manifest: ManifestV5;
+    readonly bytes: Uint8Array;
+    readonly sha256: string;
+    readonly mismatch: boolean;
+  };
+}
+
+/** Keep the original bytes with this candidate. Only pending writers report identity failures. */
+export async function readBuildCandidate<T extends BuildStore>(source: BuildSource<T>) {
+  const { liveStore, model, buildId, signal } = source;
+  const object = await liveStore.get(`builds/${model}/${buildId}/manifest.json`, undefined, MAX_MANIFEST_BYTES, signal);
+  if (!object) return null;
+  const { bytes } = object, manifest = manifestV5Schema.parse(parseBoundedJson(bytes, MAX_MANIFEST_JSON_TOKENS));
+  const sha256 = sha256Hex(bytes), mismatch = manifest.model !== model || manifest.buildId !== buildId;
+  const identity = { liveStore, model, buildId };
+  return { manifest, sha256, source: { ...identity, signal, [loaded]: { source: identity, manifest, bytes, sha256, mismatch } } };
+}
+
+export async function writerBuild(source: BuildSource<BuildStore>) {
+  const { liveStore, model, buildId, signal } = source;
+  signal?.throwIfAborted();
+  const input = source[loaded] ?? (await readBuildCandidate(source))?.source[loaded];
+  if (!input) throw new Error(`Missing build manifest: builds/${model}/${buildId}/manifest.json`);
+  if (input.source.liveStore !== liveStore || input.source.model !== model || input.source.buildId !== buildId) throw new Error('Archive candidate changed');
+  const { manifest, bytes, sha256 } = input;
+  if (input.mismatch) throw new Error(`Build manifest identity mismatch: expected ${model}/${buildId}, got ${manifest.model}/${manifest.buildId}`);
+  return { manifest, bytes, sha256 };
+}
+
 export async function readBuildManifest(store: BuildStore, model: ModelId, buildId: string, signal?: AbortSignal): Promise<{ manifest: ManifestV5; sha256: string }> {
-  const key = `builds/${model}/${buildId}/manifest.json`, object = await store.get(key, undefined, MAX_MANIFEST_BYTES, signal);
-  if (!object) throw new Error(`Missing build manifest: ${key}`);
-  const manifest = manifestV5Schema.parse(parseBoundedJson(object.bytes, MAX_MANIFEST_JSON_TOKENS));
-  if (manifest.model !== model || manifest.buildId !== buildId) throw new Error(`Build manifest identity mismatch: expected ${model}/${buildId}, got ${manifest.model}/${manifest.buildId}`);
-  return { manifest, sha256: sha256Hex(object.bytes) };
+  const { manifest, sha256 } = await writerBuild({ liveStore: store, model, buildId, signal });
+  return { manifest, sha256 };
+}
+
+export async function readBuildProvenance(store: BuildStore, manifest: ManifestV5, signal?: AbortSignal) {
+  const { key, sha256 } = getProvenanceReference(manifest);
+  const object = await store.get(key, undefined, MAX_PROVENANCE_BYTES, signal);
+  if (!object) throw new Error(`Provenance index missing: ${key}`);
+  if (sha256Hex(object.bytes) !== sha256) throw new Error(`Provenance index hash mismatch: ${key}`);
+  const { frames } = parseProvenance(parseBoundedJson(object.bytes, MAX_PROVENANCE_JSON_TOKENS), manifest);
+  async function* readFrames() {
+    for (const [i, ref] of frames.entries()) {
+      const frame = await store.get(ref.key, undefined, Math.min(ref.bytes, MAX_PROVENANCE_BYTES), signal);
+      if (!frame || frame.bytes.byteLength !== ref.bytes || sha256Hex(frame.bytes) !== ref.sha256) {
+        throw new Error(`Frame provenance missing or hash mismatch: ${ref.key}`);
+      }
+      const { intervals } = parseFrameProvenance(parseBoundedJson(frame.bytes, MAX_PROVENANCE_JSON_TOKENS), manifest, manifest.frames[i]!);
+      yield { frame: ref.frame, bytes: frame.bytes, intervals };
+    }
+  }
+  return { bytes: object.bytes, sha256, frames: readFrames() };
 }
 
 /** The surface's coverage, checked against the hashes and grid its manifest names. */

@@ -780,3 +780,60 @@ it('labels local hours and keeps 25 hours on the day the clocks go back', () => 
   expect(Number.parseFloat(day.style.width)).toBe(25 * PX_PER_HOUR);
   expect([...day.querySelectorAll('.ck-hour')].map(label => label.textContent)).toEqual(['03', '06', '09', '12', '15', '18', '21']);
 });
+
+it('skips read-row Intl formatting on sub-hour scrub moves while keeping track motion, index changes, and Now accurate', () => {
+  const clock = world();
+  const formatToPartsSpy = vi.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts');
+  const formatDesc = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, 'format')!;
+  let formatCalls = 0;
+  Object.defineProperty(Intl.DateTimeFormat.prototype, 'format', {
+    ...formatDesc,
+    get(this: Intl.DateTimeFormat) {
+      const fn = formatDesc.get!.call(this) as (date?: Date | number) => string;
+      return (date?: Date | number) => { formatCalls++; return fn(date); };
+    }
+  });
+  try {
+    // Sub-hour drag moves within the same selected hour (staying under half an hour = 9 px past slop).
+    clock.pointer(clock.tape, 'pointerdown', CENTRE);
+    clock.tick();
+    clock.pointer(clock.tape, 'pointermove', CENTRE - 6);
+    clock.tick();
+    clock.pointer(clock.tape, 'pointermove', CENTRE - 7);
+    clock.tick();
+    clock.pointer(clock.tape, 'pointermove', CENTRE - 8);
+    expect(clock.selected()).toBe(30);
+    expect(clock.needle()).toBeCloseTo(30 + 8 / PX_PER_HOUR, 5);
+    expect(formatToPartsSpy).not.toHaveBeenCalled();
+    expect(formatCalls).toBe(0);
+
+    // Crossing into the next hour updates the read row and runs the formatters once.
+    clock.tick();
+    clock.pointer(clock.tape, 'pointermove', CENTRE - PX_PER_HOUR - 4);
+    expect(clock.read()).toBe('07:00');
+    expect(formatToPartsSpy).toHaveBeenCalledTimes(1);
+    expect(formatCalls).toBeGreaterThan(0);
+
+    formatToPartsSpy.mockClear();
+    formatCalls = 0;
+    // Hold briefly so release settles (instead of coasting) across multiple rAF steps on the same hour.
+    clock.run(120);
+    clock.pointer(clock.tape, 'pointerup', CENTRE - PX_PER_HOUR - 4);
+    clock.run(700);
+    expect(clock.selected()).toBe(31);
+    expect(clock.needle()).toBe(31);
+    expect(formatToPartsSpy).not.toHaveBeenCalled();
+    expect(formatCalls).toBe(0);
+
+    // Advancing system time updates Now's disabled state via markNow() without stale caching.
+    clock.show(10);
+    clock.run(700);
+    expect(clock.now.disabled).toBe(true);
+    vi.setSystemTime(DAY0 + 12.5 * HOUR);
+    clock.tick(61_000);
+    expect(clock.now.disabled).toBe(false);
+  } finally {
+    formatToPartsSpy.mockRestore();
+    Object.defineProperty(Intl.DateTimeFormat.prototype, 'format', formatDesc);
+  }
+});

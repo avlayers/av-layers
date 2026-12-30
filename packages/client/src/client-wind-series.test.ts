@@ -3,9 +3,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { PinnedBuild } from './client-types.ts';
 import type { SeriesWarmTarget } from './client-numeric-mosaic.ts';
 import { fixtureBuild } from '~tests/forecast-fixture.ts';
-import { jsonResponse, bytesResponse, streamResponse } from '~tests/client-fetch.ts';
+import { jsonResponse, bytesResponse, slowCancelResponse, streamResponse } from '~tests/client-fetch.ts';
 import { seriesPlaneBytes, transposeSeriesWindow } from '@av/contracts/wind-series';
-import { resetSeriesWarmCache, warmSeriesWindow } from './client-wind-series.ts';
+import { resetSeriesWarmCache, seriesRequest, seriesWindows, warmSeriesWindow } from './client-wind-series.ts';
 
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@av/contracts/format';
 import { createForecastRequestScheduler } from './client-request-scheduler.ts';
@@ -55,6 +55,40 @@ it('untransposes a plane-major window into the per-frame chunk keys and skips a 
   const calls = fetchImpl.mock.calls.length;
   await warmSeriesWindow({ source, build: pinned, frames, bounds, metresPerPixel: 1000 });
   expect(fetchImpl.mock.calls.length).toBe(calls);
+});
+
+it('checks held chunks once per requested hour and decodes the short final window in stored order', async () => {
+  resetSeriesWarmCache();
+  const pinned = build(), frames = ['f0', 'f1', 'f2', 'f3', 'f4'];
+  pinned.manifest.frames = frames.map(id => ({ ...pinned.manifest.frames[0]!, id }));
+  pinned.manifest.mapFrameCount = frames.length;
+  const fetchImpl = vi.fn<typeof fetch>(async input => {
+    if (String(input).endsWith('/series')) return jsonResponse({ frames, kinds: [{ kind: 'fine', chunkBytes: 20, window: 2, chunks: 3 }] });
+    return bytesResponse(new Uint8Array(80).fill(1, 0, 40).fill(4, 40));
+  });
+  const source = target(fetchImpl), progress = vi.fn();
+  source.seriesTasks = async () => [0, 1, 2].map(tile => ({ kind: 'fine', tile, bytes: 20 }));
+  source.hasChunk = vi.fn((_build, id, _kind, tile) => tile === 0 || (id !== 'f4' && tile === 2));
+  await warmSeriesWindow({ source, build: pinned, frames: ['f0', 'f1', 'f4'], bounds, metresPerPixel: 1000, onProgress: progress });
+  expect(source.hasChunk).toHaveBeenCalledTimes(8);
+  expect(fetchImpl).toHaveBeenCalledTimes(2);
+  expect(String(fetchImpl.mock.calls[1]![0])).toContain('/series/pack?runs=fine%3A0%3A1%2Cfine%3A2%3A1-2&order=plane');
+  expect([...source.seeded.keys()]).toEqual(['f0/fine/1', 'f1/fine/1', 'f4/fine/1', 'f4/fine/2']);
+  expect(source.seeded.get('f4/fine/2')).toEqual(new Uint8Array(20).fill(4));
+  expect(progress).toHaveBeenCalledWith(['f0', 'f1', 'f4']);
+});
+
+it('bounds decoded series queries, inclusive ranges and bytes at the Worker limits', () => {
+  const [window] = seriesWindows(['a', 'b'], { kind: 'fine', window: 2, chunkBytes: 512, chunks: 513 }, new Set(['b']));
+  const one = { ...window!, first: 0, last: 0 };
+  expect(seriesRequest([{ ...one, last: 511 }])).toEqual({ runs: 'fine:0:0-511', bytes: 524288 });
+  expect(seriesRequest([{ ...one, last: 511 }, one])).toBeNull();
+  expect(seriesRequest([{ ...one, last: 512, cellBytes: 1 }])).toBeNull();
+  expect(seriesRequest([{ ...one, first: 513, last: 513 }])).toBeNull();
+  const names = Array.from({ length: 32 }, (_, i) => ({ ...one, kind: 'field-' + 'a'.repeat(i ? 53 : 54) }));
+  expect(seriesRequest(names)?.runs.length).toBe(2048);
+  expect(seriesRequest([...names.slice(1), names[0]!, one])).toBeNull();
+  expect(seriesRequest([...names.slice(1), { ...names[0]!, kind: names[0]!.kind + 'a' }])).toBeNull();
 });
 
 it('remembers a missing series copy and ignores an aborted fill', async () => {
@@ -137,9 +171,11 @@ it.each(['error', 'oversized'] as const)('releases an %s series pack without see
 });
 
 
-it('rejects a series layout whose frame order differs from the pinned build', async () => {
+it.each([
+  { frames: ['f1', 'f0'], kinds: 1 }, { frames: ['f0', 'f0'], kinds: 1 }, { frames: ['f0', 'f1'], kinds: 2 }
+])('rejects ambiguous or mismatched series layouts %o', async ({ frames, kinds }) => {
   resetSeriesWarmCache();
-  const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse({ frames: ['f1', 'f0'], kinds: [{ kind: 'fine', chunkBytes: 20, window: 2, chunks: 1 }] }));
+  const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse({ frames, kinds: Array(kinds).fill({ kind: 'fine', chunkBytes: 20, window: 2, chunks: 1 }) }));
   const source = target(fetchImpl);
   await warmSeriesWindow({ source, build: build(), frames: ['f0', 'f1'], bounds, metresPerPixel: 1000 });
   expect(fetchImpl).toHaveBeenCalledOnce();
@@ -249,4 +285,40 @@ it('starts a fresh layout read for a warm that follows the last caller aborting'
   const urls = fetchImpl.mock.calls.map(([input]) => new URL(String(input)).pathname);
   expect(urls.filter(path => path.endsWith('/series'))).toHaveLength(2);
   expect(urls.at(-1)).toMatch(/\/series\/pack$/);
+});
+
+it.each(['abort', 'timeout'])('keeps the retry layout when a late 404 follows %s', async mode => {
+  resetSeriesWarmCache();
+  vi.useFakeTimers();
+  const late = slowCancelResponse({ status: 404 }), first = new AbortController();
+  const frames = ['f0', 'f1'];
+  let layouts = 0, packs = 0;
+  const source = target(async input => {
+    if (String(input).endsWith('/series')) {
+      if (++layouts === 1) return late.response;
+      return jsonResponse({ frames, kinds: [{ kind: 'fine', chunkBytes: 20, window: 2, chunks: 1 }] });
+    }
+    packs++;
+    return bytesResponse(new Uint8Array(40));
+  });
+  const request = { source, build: build(), frames, bounds, metresPerPixel: 1000 };
+  const initial = warmSeriesWindow({ ...request, signal: first.signal });
+  await vi.advanceTimersByTimeAsync(1);
+  expect(late.cancel).toHaveBeenCalledOnce();
+  // A second waiter outlives the shared layout deadline by 1 ms.
+  const other = mode === 'timeout' ? warmSeriesWindow(request) : undefined;
+  if (other) await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS - 1);
+  else first.abort();
+  await initial;
+  const retry = warmSeriesWindow(request);
+  await vi.advanceTimersByTimeAsync(0);
+  expect([layouts, packs]).toEqual([2, 1]);
+  await retry;
+  late.release();
+  await vi.advanceTimersByTimeAsync(0);
+  await other;
+  source.seeded.clear();
+  await warmSeriesWindow(request);
+  expect([layouts, packs]).toEqual([2, 2]);
+  expect(source.seeded.size).toBe(2);
 });

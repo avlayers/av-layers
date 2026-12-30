@@ -3,7 +3,7 @@
  * above them only the wind at one height. That is enough for a mark, and for a row of a list on a day without low cloud, but not for the page of a
  * launch.
  */
-import { launchTileRow, type LaunchHour, type PointFrame } from '@av/client';
+import { launchTileIndex, launchTileRow, type LaunchHour, type PointFrame } from '@av/client';
 import { LAUNCH_FILE_WIND_AGL_M, launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
 import type { LatLon } from '@av/pilot';
 import { isCeiling, type Hour } from '@av/sky';
@@ -27,15 +27,6 @@ const AT_ONCE = 4;
 const MOST_TILES = 6;
 /** Least number of launches of a list in a tile. For fewer their whole forecasts are smaller than the file. */
 const LEAST_LAUNCHES = 4;
-
-/** Index of each launch by its position in 1e-5 degrees. */
-const launchesIn = perObject(({ latE5, lonE5 }: LaunchTile): ReadonlyMap<string, number> => {
-  const found = new Map<string, number>();
-  latE5.forEach((lat, i) => found.set(`${lat},${lonE5[i]}`, i));
-  return found;
-});
-const indexIn = (tile: LaunchTile, { lat, lon }: LatLon): number | undefined =>
-  launchesIn(tile).get(`${Math.round(lat * 1e5)},${Math.round(lon * 1e5)}`);
 
 /** A frame with the model ground and, where available, the launch file's single wind aloft at its published height. */
 function withAir({ frame, aloft }: LaunchHour, ground: number): PointFrame {
@@ -115,7 +106,7 @@ export function createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDa
       const answer = tileFor(run, place, repeat);
       if (answer.state === 'loading') return answer;
       const tile = valueOf(answer);
-      const i = tile && indexIn(tile, place);
+      const i = tile && launchTileIndex(tile, place, 'last');
       if (tile && i != null) {
         const { rows } = made(tile);
         let row = rows.get(i);
@@ -149,7 +140,8 @@ export function createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDa
         const [first] = runsWith(chain.value, ms, clockOf(place));
         const tile = first && tileFor(first.run, place, repeat);
         if (!tile || tile.state === 'blank') return null;
-        if (tile.state === 'ready' && (!tile.value || indexIn(tile.value, place) === undefined)) return null;
+        if (tile.state === 'ready' && (!tile.value || launchTileIndex(tile.value, place, 'last') === undefined))
+          return null;
         return forMarks.hour(place, choice, ms);
       });
     },

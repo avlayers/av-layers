@@ -1,4 +1,6 @@
-import { appendFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import type { Stats } from 'node:fs';
+import { appendFile, mkdir, open, readdir, readFile, stat, writeFile, type FileHandle } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -25,31 +27,130 @@ import { buildVerificationEligibilityMatrix, generateHoldoutSplits, type Generat
 import { archiveStationObservations, readArchivedObservations, type RawStationObservation, type StationObsFetchSource } from './station-obs.js';
 import { listedObjects, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
-function createLocalDirStore(rootDir: string): ArchiveWriteStore {
+const LOCAL_DIGEST_CACHE_MAX = 1024;
+const LOCAL_HASH_CHUNK_BYTES = 64 * 1024;
+
+interface LocalDigestEntry {
+  readonly dev: number;
+  readonly ino: number;
+  readonly size: number;
+  readonly mtimeMs: number;
+  readonly ctimeMs: number;
+  readonly sha256: string;
+}
+
+const sameFileStat = (
+  a: { dev: number; ino: number; size: number; mtimeMs: number; ctimeMs: number },
+  b: { dev: number; ino: number; size: number; mtimeMs: number; ctimeMs: number }
+): boolean => a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs;
+
+async function readHandleBytes(handle: FileHandle, start: number, length: number, signal?: AbortSignal): Promise<Uint8Array> {
+  const bytes = new Uint8Array(length);
+  let readTotal = 0;
+  while (readTotal < length) {
+    signal?.throwIfAborted();
+    const { bytesRead } = await handle.read(bytes, readTotal, length - readTotal, start + readTotal);
+    if (bytesRead === 0) break;
+    readTotal += bytesRead;
+  }
+  signal?.throwIfAborted();
+  return readTotal === length ? bytes : bytes.slice(0, readTotal);
+}
+
+/** @internal */
+export function createLocalDirStore(rootDir: string): ArchiveWriteStore {
   const root = resolve(rootDir);
+  const digestCache = new Map<string, LocalDigestEntry>();
   const safePath = (key: string): string => {
     const full = resolve(root, key);
     if (full !== root && !full.startsWith(`${root}${sep}`)) throw new Error(`Path escapes store root: ${key}`);
     return full;
+  };
+  const getCachedDigest = (filePath: string, info: Stats): string | undefined => {
+    const cached = digestCache.get(filePath);
+    if (!cached || !sameFileStat(cached, info)) return undefined;
+    digestCache.delete(filePath);
+    digestCache.set(filePath, cached);
+    return cached.sha256;
+  };
+  const setCachedDigest = (filePath: string, entry: LocalDigestEntry): void => {
+    if (digestCache.has(filePath)) digestCache.delete(filePath);
+    else if (digestCache.size >= LOCAL_DIGEST_CACHE_MAX) {
+      const oldest = digestCache.keys().next().value;
+      if (oldest !== undefined) digestCache.delete(oldest);
+    }
+    digestCache.set(filePath, entry);
+  };
+  const digestHandle = async (handle: FileHandle, filePath: string, info: Stats, signal?: AbortSignal): Promise<string> => {
+    signal?.throwIfAborted();
+    const cached = getCachedDigest(filePath, info);
+    if (cached !== undefined) return cached;
+    const hash = createHash('sha256');
+    if (info.size > 0) {
+      const chunk = Buffer.allocUnsafe(Math.min(LOCAL_HASH_CHUNK_BYTES, info.size));
+      let position = 0;
+      for (;;) {
+        signal?.throwIfAborted();
+        const { bytesRead } = await handle.read(chunk, 0, chunk.byteLength, position);
+        if (bytesRead === 0) break;
+        hash.update(bytesRead === chunk.byteLength ? chunk : chunk.subarray(0, bytesRead));
+        position += bytesRead;
+      }
+    }
+    signal?.throwIfAborted();
+    const sha256 = hash.digest('hex');
+    const after = await handle.stat();
+    signal?.throwIfAborted();
+    if (sameFileStat(info, after)) {
+      setCachedDigest(filePath, { dev: info.dev, ino: info.ino, size: info.size, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs, sha256 });
+    }
+    return sha256;
   };
   return {
     async get(key, range, maxBytes, signal) {
       signal?.throwIfAborted();
       try {
         const filePath = safePath(key);
-        const file = await stat(filePath);
-        if (!file.isFile()) return null;
-        if (!range && maxBytes !== undefined && file.size > maxBytes) {
-          throw new Error(`Object exceeds maxBytes (${file.size} > ${maxBytes}): ${key}`);
+        const handle = await open(filePath, 'r');
+        try {
+          signal?.throwIfAborted();
+          const info = await handle.stat();
+          signal?.throwIfAborted();
+          if (!info.isFile()) return null;
+          if (!range) {
+            if (maxBytes !== undefined && info.size > maxBytes) {
+              throw new Error(`Object exceeds maxBytes (${info.size} > ${maxBytes}): ${key}`);
+            }
+            const bytes = await readHandleBytes(handle, 0, info.size, signal);
+            const cached = bytes.byteLength === info.size ? getCachedDigest(filePath, info) : undefined;
+            const etag = cached ?? sha256Hex(bytes);
+            if (cached === undefined && bytes.byteLength === info.size) {
+              const after = await handle.stat();
+              signal?.throwIfAborted();
+              if (sameFileStat(info, after)) {
+                setCachedDigest(filePath, { dev: info.dev, ino: info.ino, size: info.size, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs, sha256: etag });
+              }
+            }
+            return { bytes, etag };
+          }
+          if (!Number.isSafeInteger(range.offset) || range.offset < 0 || !Number.isSafeInteger(range.length) || range.length < 0) {
+            throw new RangeError(`Invalid byte range for ${key}`);
+          }
+          const start = Math.min(info.size, range.offset);
+          const end = Math.max(start, Math.min(info.size, range.offset + range.length));
+          const sliceLength = end - start;
+          if (maxBytes !== undefined && sliceLength > maxBytes) {
+            throw new Error(`Object slice exceeds maxBytes (${sliceLength} > ${maxBytes}): ${key}`);
+          }
+          const bytes = await readHandleBytes(handle, start, sliceLength, signal);
+          const etag = await digestHandle(handle, filePath, info, signal);
+          return { bytes, etag };
+        } finally {
+          await handle.close();
         }
-        const bytes = await readFile(filePath);
-        const slice = range ? bytes.subarray(range.offset, range.offset + range.length) : bytes;
-        if (maxBytes !== undefined && slice.byteLength > maxBytes) {
-          throw new Error(`Object slice exceeds maxBytes (${slice.byteLength} > ${maxBytes}): ${key}`);
-        }
-        return { bytes: new Uint8Array(slice), etag: sha256Hex(bytes) };
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === 'ENOENT' || code === 'EISDIR') return null;
         throw error;
       }
     },
@@ -57,12 +158,27 @@ function createLocalDirStore(rootDir: string): ArchiveWriteStore {
       signal?.throwIfAborted();
       try {
         const filePath = safePath(key);
-        const file = await stat(filePath);
-        if (!file.isFile()) return null;
-        const digest = sha256Hex(await readFile(filePath));
-        return { size: file.size, etag: digest, metadata: { sha256: digest } };
+        const info = await stat(filePath);
+        signal?.throwIfAborted();
+        if (!info.isFile()) return null;
+        const cached = getCachedDigest(filePath, info);
+        if (cached !== undefined) {
+          return { size: info.size, etag: cached, metadata: { sha256: cached } };
+        }
+        const handle = await open(filePath, 'r');
+        try {
+          signal?.throwIfAborted();
+          const handleInfo = await handle.stat();
+          signal?.throwIfAborted();
+          if (!handleInfo.isFile()) return null;
+          const digest = await digestHandle(handle, filePath, handleInfo, signal);
+          return { size: handleInfo.size, etag: digest, metadata: { sha256: digest } };
+        } finally {
+          await handle.close();
+        }
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === 'ENOENT' || code === 'EISDIR') return null;
         throw error;
       }
     },
@@ -98,6 +214,7 @@ function createLocalDirStore(rootDir: string): ArchiveWriteStore {
       await mkdir(dirname(full), { recursive: true });
       try {
         await writeFile(full, bytes, { flag: condition.ifNoneMatch === '*' ? 'wx' : 'w' });
+        digestCache.delete(full);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
           throw Object.assign(new Error('PreconditionFailed'), { name: 'PreconditionFailed', $metadata: { httpStatusCode: 412 } });

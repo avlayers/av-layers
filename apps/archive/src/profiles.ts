@@ -29,9 +29,10 @@ import {
   type NativeProfile,
   type SamplePlan
 } from '@av/forecast';
-import { readBuildManifest, readShard, readSurfaceMask } from './build-reader.js';
+import { readShard, readSurfaceMask, writerBuild, type BuildSource } from './build-reader.js';
+import { generationPartKey, readGenerationParts } from './generation-parts.js';
 import { computeGenerationHash, type RosterCoordinate } from './extract.js';
-import { createMemoryArchiveStore, putImmutableVerified, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
+import { createMemoryArchiveStore, putImmutableVerified, sha256Hex, verifyArchiveSiblings, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
 const MAX_DECOMPRESSED_PROFILES_BYTES = 128 * 1024 * 1024;
 const DEFAULT_MAX_PROFILE_PART_UNCOMPRESSED_BYTES = 48 * 1024 * 1024;
@@ -126,12 +127,9 @@ function validateRosterCoordinates(roster: readonly RosterCoordinate[]): void {
   }
 }
 
-interface ExtractBuildProfilesOptions {
-  readonly liveStore: ArchiveReadStore;
+interface ExtractBuildProfilesOptions extends BuildSource {
   readonly archiveStore: ArchiveWriteStore;
   readonly environment: Environment;
-  readonly model: ModelId;
-  readonly buildId: string;
   readonly roster: readonly RosterCoordinate[];
   readonly rosterHash: string;
   readonly readMode?: 'whole' | 'range';
@@ -139,7 +137,6 @@ interface ExtractBuildProfilesOptions {
   readonly schemaVersion?: string;
   readonly extractorVersion?: string;
   readonly now?: () => Date;
-  readonly signal?: AbortSignal;
 }
 
 /** Extract each native profile and the scalars used to derive its soaring diagnostics. */
@@ -162,7 +159,7 @@ export async function extractBuildProfiles(options: ExtractBuildProfilesOptions)
   }
   validateRosterCoordinates(roster);
 
-  const { manifest, sha256: sourceManifestSha256 } = await readBuildManifest(liveStore, model, buildId, signal);
+  const { manifest, sha256: sourceManifestSha256 } = await writerBuild(options);
 
   const surface = manifest.surfaces.find(s => s.kind === 'native');
   if (!surface?.profiles) {
@@ -179,14 +176,11 @@ export async function extractBuildProfiles(options: ExtractBuildProfilesOptions)
     inputIntegrity: expectedIntegrity
   });
   const prefix = `profiles/v1/${environment}/${model}/${buildId}/gen-${generationHash}`;
-  const profilesKey = `${prefix}/profiles.json.zst`;
   const genManifestKey = `${prefix}/manifest.json`;
 
   const existing = await archiveStore.get(genManifestKey, undefined, MAX_MANIFEST_BYTES, signal);
   if (existing) {
-    const parsed = profileArchiveManifestSchema.parse(
-      parseBoundedJson(existing.bytes, PROFILE_MANIFEST_JSON_TOKENS, PROFILE_MANIFEST_CONTAINER_ENTRIES)
-    );
+    const parsed = parseProfileArchiveManifest(existing.bytes);
     if (
       parsed.environment !== environment
       || parsed.model !== model
@@ -198,14 +192,13 @@ export async function extractBuildProfiles(options: ExtractBuildProfilesOptions)
       || parsed.extractorVersion !== extractorVersion
       || parsed.readMode !== readMode
       || parsed.integrity !== expectedIntegrity
-      || parsed.files.profiles.key !== profilesKey
+      || parsed.files.profiles.key !== generationPartKey(prefix, 'profiles')
     ) {
       throw new Error(`Existing profile archive manifest mismatch at ${genManifestKey}`);
     }
     const existingAdditional = parsed.files.additionalProfiles ?? [];
     for (let i = 0; i < existingAdditional.length; i++) {
-      const expectedPartKey = `${prefix}/profiles-part-${String(i + 1).padStart(4, '0')}.json.zst`;
-      if (existingAdditional[i]!.key !== expectedPartKey) {
+      if (existingAdditional[i]!.key !== generationPartKey(prefix, 'profiles', i + 1)) {
         throw new Error(`Existing profile archive manifest additionalProfiles key mismatch at ${genManifestKey}`);
       }
     }
@@ -350,9 +343,7 @@ export async function extractBuildProfiles(options: ExtractBuildProfilesOptions)
     if (partIdx > MAX_ADDITIONAL_PROFILE_PARTS) {
       throw new RangeError(`Profile generation exceeds maximum part count (${MAX_ADDITIONAL_PROFILE_PARTS + 1})`);
     }
-    const partKey = partIdx === 0
-      ? profilesKey
-      : `${prefix}/profiles-part-${String(partIdx).padStart(4, '0')}.json.zst`;
+    const partKey = generationPartKey(prefix, 'profiles', partIdx);
     const rawJson = Buffer.from(`${currentHeader}${partRowsJson.join(',') || ''}]}`, 'utf8');
     const compressed = new Uint8Array(zstdCompressSync(rawJson));
     const res = await putImmutableVerified(archiveStore, partKey, compressed, 'application/zstd', signal);
@@ -410,13 +401,7 @@ export async function extractBuildProfiles(options: ExtractBuildProfilesOptions)
   }
   await flushProfilePart(partDigests.length === 0);
 
-  const heads = await Promise.all(partDigests.map(p => archiveStore.head(p.key, signal)));
-  for (let i = 0; i < partDigests.length; i++) {
-    const h = heads[i];
-    if (!h || (h.size >= 0 && h.size !== partDigests[i]!.bytes)) {
-      throw new Error(`Archived profiles payload missing prior to manifest commit: ${partDigests[i]!.key}`);
-    }
-  }
+  await verifyArchiveSiblings(archiveStore, partDigests, signal);
 
   const primaryProfiles = partDigests[0]!;
   const additionalProfiles = partDigests.length > 1 ? partDigests.slice(1) : undefined;
@@ -459,20 +444,14 @@ export async function extractBuildProfiles(options: ExtractBuildProfilesOptions)
     { extracted_at: genManifest.extractedAt },
     existingBytes => {
       try {
-        const parsed = profileArchiveManifestSchema.parse(
-          parseBoundedJson(existingBytes, PROFILE_MANIFEST_JSON_TOKENS, PROFILE_MANIFEST_CONTAINER_ENTRIES)
-        );
+        const parsed = parseProfileArchiveManifest(existingBytes);
         return JSON.stringify(stripExtractedAt(parsed)) === expectedProfileCore;
       } catch {
         return false;
       }
     }
   );
-  return manRes.existingBytes
-    ? profileArchiveManifestSchema.parse(
-        parseBoundedJson(manRes.existingBytes, PROFILE_MANIFEST_JSON_TOKENS, PROFILE_MANIFEST_CONTAINER_ENTRIES)
-      )
-    : genManifest;
+  return manRes.existingBytes ? parseProfileArchiveManifest(manRes.existingBytes) : genManifest;
 }
 
 /** Stream and verify each compressed profile part (`files.profiles` + `files.additionalProfiles`) one part at a time. */
@@ -482,32 +461,16 @@ export async function forEachArchivedProfilesPart(
   onPart: (payload: ArchivedProfilesPayload, partIndex: number) => Promise<void> | void,
   signal?: AbortSignal
 ): Promise<void> {
-  const expectedPrefix = `profiles/v1/${profMan.environment}/${profMan.model}/${profMan.buildId}/gen-${profMan.generationHash}/`;
+  const prefix = `profiles/v1/${profMan.environment}/${profMan.model}/${profMan.buildId}/gen-${profMan.generationHash}`;
   const parts = [profMan.files.profiles, ...(profMan.files.additionalProfiles ?? [])];
-  let observedRows = 0;
-  for (let i = 0; i < parts.length; i++) {
-    signal?.throwIfAborted();
-    const part = parts[i]!;
-    const expectedKey = i === 0
-      ? `${expectedPrefix}profiles.json.zst`
-      : `${expectedPrefix}profiles-part-${String(i).padStart(4, '0')}.json.zst`;
-    if (part.key !== expectedKey) {
-      throw new Error(`Profile generation part key outside prefix: ${part.key}`);
-    }
-    if (part.bytes > MAX_DECOMPRESSED_PROFILES_BYTES) {
-      throw new Error(`Profile generation part exceeds size budget: ${part.bytes}`);
-    }
-    const obj = await archiveStore.get(part.key, undefined, part.bytes, signal);
-    if (!obj || obj.bytes.byteLength !== part.bytes || sha256Hex(obj.bytes) !== part.sha256) {
-      throw new Error(`Profiles missing or corrupt: ${part.key}`);
-    }
-    const decoded = decodeProfilesZst(obj.bytes);
-    observedRows += decoded.rows.length;
-    await onPart(decoded, i);
-  }
-  if (profMan.rowCount !== undefined && observedRows !== profMan.rowCount) {
-    throw new Error(`Profile generation rowCount mismatch: expected ${profMan.rowCount}, got ${observedRows}`);
-  }
+  await readGenerationParts(archiveStore, {
+    prefix, kind: 'profiles', parts, maxBytes: MAX_DECOMPRESSED_PROFILES_BYTES, rowCount: profMan.rowCount
+  }, async (bytes, index) => {
+    const payload = decodeProfilesZst(bytes);
+    const rows = payload.rows.length;
+    await onPart(payload, index);
+    return rows;
+  }, signal);
 }
 
 interface ProfileBenchmarkModeResult {
