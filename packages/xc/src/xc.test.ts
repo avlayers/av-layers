@@ -8,14 +8,14 @@ import { DEFAULT_HORIZON_DEG, solarPosition } from '@av/solar';
 import { XC_POLAR_SPEEDS_KMH, XC_POLARS } from '@av/contracts/xc-file';
 import {
   FAI_MIN_LEG_SHARE, FAI_SCORE_MIN_LEG_SHARE, MAX_SUGGESTED_ROUTE_M,
-  resolveXcEstimateTime, routeEstimateResponseSchema
+  resolveXcEstimateTime, routeEstimateResponseSchema, xcEstimateStart
 } from '@av/contracts/xc-route';
 import { scoreRoute } from '@av/contracts/fai';
 import { buildCandidateGraph } from './candidate-graph.ts';
 import { createChainEvaluator, resolveOriginAir } from './leg-evaluator.ts';
 import {
   airspaceTilesAround, airspaceTilesForBox, buildMapDataXcLattice, classifyHardHazard, computeRowInvDx, createXcAirspaceIndex, decodeAirspaceMvtTile,
-  getLatticeMetricBasis, isHardHazard, locateLatticePoint, oct8, selectSolarDayFrames, xcHazardInputs,
+  getLatticeMetricBasis, isHardHazard, locateLatticePoint, oct8, selectSolarDayFrames, solarDayIndex, xcHazardInputs,
   DIRS, effectiveXcAirspeedMps, prepareSolvedLattice, solveXcGrid, solveXcOpenGrid, suggestXcRoutes, wingFromSpeedKmh,
   XC_HAZ_GUST, XC_HAZ_LOW_CLOUD, XC_HAZ_RAIN, XC_HAZ_STAR, XC_HAZ_STORM, XC_HAZ_WIND_ALOFT,
   XC_POLAR_PRESETS, XC_SEVERE_ROUTE, XC_SEVERE_STORM,
@@ -209,6 +209,32 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const solved = solveXcGrid(global, XC_POLAR_PRESETS['pg-sport']);
     // Column 0 (-180°) flying west (`windU = -4`) wraps into column 35 (+170°) without domain clipping!
     expect(solved.dayPeakOpenM[8 * 36]!).toBeGreaterThan(40_000);
+  });
+
+  it('clamps only within half a frame step and keeps an exact fractional longitude across year end', () => {
+    const start = Date.parse('2026-12-31T15:43:12Z');
+    const frames = Array.from({ length: 26 }, (_, i) => {
+      const validMs = start + (i - 1) * 3_600_000;
+      return { id: String(i), validMs, validTime: new Date(validMs).toISOString() };
+    });
+    const select = (ms: number) => selectSolarDayFrames(frames, 169.2, ms);
+    expect(solarDayIndex(169.2, start)).toBe(20819);
+    expect(select(start - 1)).toEqual({ date: '2026-12-31', frames: frames.slice(0, 1), outOfHorizon: false });
+    expect(select(start)).toEqual({ date: '2027-01-01', frames: frames.slice(1, 25), outOfHorizon: false });
+    expect(select(start + 1)).toEqual(select(start));
+    expect(select(start - 5_400_000).frames).toEqual(frames.slice(0, 1));
+    expect(select(start - 5_400_001).outOfHorizon).toBe(true);
+    expect(select(start + 88_200_000).frames).toEqual(frames.slice(-1));
+    expect(select(start + 88_200_001).outOfHorizon).toBe(true);
+    expect(selectSolarDayFrames([], 169.2, start)).toEqual({ date: '2027-01-01', frames: [], outOfHorizon: true });
+  });
+
+  it('checks XC Day coverage at solar noon for the canonical route longitude', () => {
+    const noon = Date.parse('2027-01-01T00:43:12Z');
+    const start = (frames: number[]) => xcEstimateStart(noon, frames.map(validMs => ({ validMs })), -45, 169.20001, 'day', noon - 86_400_000);
+    expect(start([noon - 1, noon])).toEqual({ time: '2027-01-01', atMs: noon });
+    expect(start([noon + 1])).toEqual({ time: '2027-01-01T00:43:12.001Z', atMs: noon + 1 });
+    expect(start([])).toEqual({ time: '2027-01-01', atMs: null });
   });
 
   it('keeps New Zealand afternoon frames across 03:00 UTC in one unbroken local solar day', () => {
@@ -1043,7 +1069,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
 
   describe('OpenAIP ceilings', () => {
     interface BoxZone {
-      readonly k: string; readonly c: string; readonly n: string; readonly f: string; readonly t: string;
+      readonly k: string; readonly c: string; readonly n: string; readonly f?: string; readonly t: string;
       readonly short?: string; readonly s: number; readonly nLat: number; readonly w: number; readonly e: number;
     }
     const pushVar = (out: number[], v: number) => {
@@ -1073,6 +1099,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
         const [x0, y0] = mercPt(z.nLat, z.w, tx, ty, extent), [x1, y1] = mercPt(z.s, z.e, tx, ty, extent);
         const tags: number[] = [];
         for (const [ki, sv] of [[0, z.k], [1, z.c], [2, z.n], [3, z.f], [4, z.t], [5, z.short ?? z.n]] as const) {
+          if (sv === undefined) continue;
           pushVar(tags, ki); pushVar(tags, valIdx(sv));
         }
         const geom: number[] = [];
@@ -1194,11 +1221,22 @@ describe('@av/xc space-time solver & task optimizer', () => {
       expect(tiles.some(tile => tile.x === 69)).toBe(true);
     });
 
-    it('routes Coronet Peak around Queenstown Airport CTR through NZG755', () => {
-      for (const bad of [{ f: 'UNL' }, { t: '-1 ft MSL' }, { t: '0 ft GND' }, { t: '7500 ft' }, { f: 'bad' }, { n: '' }, { k: 'unknown' }]) {
+    it('keeps conservative flight levels distinct from surface and rejects malformed limits', () => {
+      const limits = (f: string, t: string) => decodeAirspaceMvtTile(encodeMvtTile(123, 81, [{ ...ctr, f, t }])).polys[0]!;
+      for (const floor of ['0 m GND', '0 m MSL']) {
+        expect(limits(floor, '95 FL STD')).toMatchObject({ floor: { mode: 0, m: 0 }, ceil: { mode: 1, m: expect.closeTo(3451.248, 5) } });
+      }
+      expect(limits('95 FL STD', 'UNL').floor).toEqual({ mode: 1, m: expect.closeTo(2240.752, 5), fl: 95 });
+      expect(limits('0 FL STD', 'UNL').floor).toEqual({ mode: 1, m: 0, fl: 0 });
+      const { f: _floor, ...missingFloor } = ctr;
+      expect(() => decodeAirspaceMvtTile(encodeMvtTile(123, 81, [missingFloor]))).toThrow('Invalid airspace tile');
+      for (const bad of [{ f: '95 FL MSL' }, { f: '10 m GND extra' }, { f: 'UNL' }, { t: '-1 ft MSL' }, { t: '0 ft GND' }, { t: '7500 ft' }, { f: 'bad' }, { n: '' }, { k: 'unknown' }]) {
         const tile = encodeMvtTile(123, 81, [{ ...zones[0]!, ...bad }]);
         expect(() => decodeAirspaceMvtTile(tile)).toThrow('Invalid airspace tile');
       }
+    });
+
+    it('routes Coronet Peak around Queenstown Airport CTR through NZG755', () => {
       const tiles = new Map<number, DecodedAirspaceTile>();
       for (const t of airspaceTilesForBox(-45.4, -44.5, 168.2, 169.4)) {
         tiles.set(t.key, decodeAirspaceMvtTile(encodeMvtTile(t.x, t.y, zones)));

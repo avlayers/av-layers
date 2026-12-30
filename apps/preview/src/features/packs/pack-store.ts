@@ -5,7 +5,7 @@ import type { Site } from '../sites/site-catalog';
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { MISS_HEADER } from '../../platform/discovery';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
-import { SITE_TILES } from '../sites/site-tiles';
+import { SITE_TILES } from '@av/client/site-version';
 
 /** Forecast chunk, route-block, and point classes whose absence leaves a stored build incomplete. */
 type PackMissingClass = 'lift' | 'fine' | 'overview' | 'field' | 'wind' | 'route' | 'points';
@@ -116,7 +116,11 @@ export type PackStore = IDBPDatabase<Schema>;
 
 /** The device has no room for the pack. */
 export class PackQuotaError extends Error { override name = 'PackQuotaError'; }
-export const quota = (error: unknown): never => { throw error instanceof DOMException && error.name === 'QuotaExceededError' ? new PackQuotaError('Storage is full') : error; };
+
+export const storageFull = (error: unknown) => error instanceof DOMException && error.name === 'QuotaExceededError';
+export function quota(error: unknown): never {
+  throw storageFull(error) ? new PackQuotaError('Storage is full') : error;
+}
 
 export const PACK_DATABASE = 'av-packs';
 /** Basemap, terrain, launch and font files of every pack, by URL. */
@@ -232,6 +236,13 @@ export const openPackStore = (closed: () => void = () => {}): Promise<PackStore>
   terminated: closed
 });
 
+/** Short-lived reads own a connection until their last operation settles. */
+export async function withPackStore<T>(read: (db: PackStore) => Promise<T>): Promise<T> {
+  const db = await openPackStore();
+  try { return await read(db); }
+  finally { db.close(); }
+}
+
 const through = (bytes: Uint8Array | ArrayBuffer, stream: CompressionStream | DecompressionStream): Promise<ArrayBuffer> =>
   new Response(new Blob([bytes as BlobPart]).stream().pipeThrough(stream)).arrayBuffer();
 export const deflateRaw = (bytes: Uint8Array): Promise<ArrayBuffer> | null =>
@@ -242,9 +253,9 @@ interface TileSpan { readonly kind: string; readonly first: number; readonly spa
 
 /**
  * Stores `spans` of one frame, or each of its own, in one transaction. Map chunks are mostly empty cells and planes, so they are
- * deflated where the browser can. Returns the bytes stored.
+ * deflated where the browser can. Update the caller's inventory only after commit. Returns the bytes stored.
  */
-export async function writeFrame(db: PackStore, buildId: string, frame: string, spans: readonly TileSpan[]): Promise<number> {
+export async function writeFrame(db: PackStore, buildId: string, frame: string, spans: readonly TileSpan[], held?: Set<string>): Promise<number> {
   const tiles = await Promise.all(spans.flatMap(({ kind, first, span, tileBytes, frame: own = frame }) => {
     if (span.length % tileBytes) throw new RangeError('Span is not a whole number of chunks');
     return Array.from({ length: span.length / tileBytes }, async (_, index): Promise<{ key: [string, string, string, number]; tile: StoredTile }> => {
@@ -254,6 +265,7 @@ export async function writeFrame(db: PackStore, buildId: string, frame: string, 
   }));
   const tx = db.transaction('tiles', 'readwrite');
   await Promise.all([...tiles.map(({ key, tile }) => tx.store.put(tile, key)), tx.done]);
+  if (held) for (const { key: [, id, kind, slot] } of tiles) held.add(tileKey(id, kind, slot));
   return tiles.reduce((sum, { tile }) => sum + tile.bytes.byteLength, 0);
 }
 /** Stores one span: see `writeFrame`. */

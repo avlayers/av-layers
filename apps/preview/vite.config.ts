@@ -1,6 +1,6 @@
-import { decodeIndex } from './src/features/sites/site-catalog';
+import { decodeIndex } from '@av/client/sites';
 import { createSiteSlugIndex, slugShards } from './src/features/sites/site-slug';
-import { SITE_TILES } from './src/features/sites/site-tiles';
+import { SITE_TILES } from '@av/client/site-version';
 import preact from '@preact/preset-vite';
 import { browserBundleBudget, reportBundle } from '../../scripts/browser-bundle.js';
 import { build, defaultClientConditions, defineConfig, loadEnv, type Plugin, type ResolvedConfig } from 'vite';

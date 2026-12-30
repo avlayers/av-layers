@@ -2,7 +2,7 @@
 import * as z from './zod.ts';
 import { MAX_PROFILE_LEVELS, MAX_SAMPLE_RANGE_BYTES } from './format.js';
 import { MAX_POINT_RESPONSE_BYTES } from './point-products.js';
-import { frameSchema, modelIdSchema } from './publication.js';
+import { frameSchema, modelIdSchema, timestampSchema } from './publication.js';
 
 export const MAX_TRANSECT_COLUMNS = 64;
 export const DEFAULT_TRANSECT_COLUMNS = 48;
@@ -47,9 +47,9 @@ export const transectResponseSchema = z.strictObject({
   version: z.literal(1),
   model: modelIdSchema,
   buildId: z.string(),
-  cycle: z.iso.datetime(),
-  createdAt: z.iso.datetime(),
-  expiresAt: z.iso.datetime(),
+  cycle: timestampSchema,
+  createdAt: timestampSchema,
+  expiresAt: timestampSchema,
   frame: frameSchema,
   gridKm: z.number().check(z.positive()),
   waveCapable: z.boolean(),

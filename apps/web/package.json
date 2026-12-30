@@ -9,6 +9,7 @@
     "build": "vite build"
   },
   "dependencies": {
+    "@av/client": "workspace:*",
     "@av/feed": "workspace:*",
     "@av/map": "workspace:*",
     "@av/pilot": "workspace:*",

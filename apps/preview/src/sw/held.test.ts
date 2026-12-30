@@ -8,7 +8,7 @@ import { fixtureBuild, fixtureLatest } from '~tests/forecast-fixture';
 import { ASSET_CACHE, buildCache, heldBuilds, openPackStore, packCoverage, packWhole, readTiles, servedBuilds, storedTiles, sweepPackStore, writePoint, writeTiles, type Pack, type PackBuild, type PackStore } from '../features/packs/pack-store';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 import { createPacks } from '../features/packs/packs';
-import { SITE_TILES } from '../features/sites/site-tiles';
+import { SITE_TILES } from '@av/client/site-version';
 import { DEM_TILES } from '../features/map/dem';
 import { createHeldResponder } from './held';
 import { DEVICE_HEADER, MISS_HEADER, PACK_CHANNEL } from '../platform/discovery';
@@ -1367,11 +1367,14 @@ it('inflates deflate-raw cached route packs (v2 and legacy fallback) and passes 
   expect(deflated.byteLength).toBeLessThan(raw.byteLength);
 
   const v2Url = `${RUN}/route-pack?block=1%2C2&day=0&version=2`;
-  const legacyCompressedUrl = `${RUN}/route-pack?block=3%2C4&day=0`;
+  // The client and downloader use literal commas. Older cache keys may have URL-encoded ones.
+  const legacyCompressedUrl = `${RUN}/route-pack?block=3,4&day=0`;
+  const encoded = `${RUN}/route-pack?block=7%2C8&day=0`;
   const legacyPlainUrl = `${RUN}/route-pack?block=5%2C6&day=0&version=2`;
   const entries = new Map<string, Response>([
     [v2Url, new Response(deflated, { headers: { 'content-type': 'application/octet-stream', 'x-av-enc': 'deflate-raw' } })],
     [legacyCompressedUrl, new Response(deflated, { headers: { 'content-type': 'application/octet-stream', 'x-av-enc': 'deflate-raw' } })],
+    [encoded, new Response(raw)],
     [legacyPlainUrl, new Response(raw, { headers: { 'content-type': 'application/octet-stream' } })]
   ]);
   const caches = {
@@ -1399,6 +1402,8 @@ it('inflates deflate-raw cached route packs (v2 and legacy fallback) and passes 
   expect(legacyFallbackRes.headers.get(DEVICE_HEADER)).toBe('1');
   expect(legacyFallbackRes.headers.get('x-av-enc')).toBeNull();
   expect(new Uint8Array(await legacyFallbackRes.arrayBuffer())).toEqual(raw);
+  const encodedFallback = await get(held, `${RUN}/route-pack?block=7,8&day=0&version=2`);
+  expect(new Uint8Array(await encodedFallback.arrayBuffer())).toEqual(raw);
 
   // Legacy uncompressed route-pack entry passes through unchanged.
   const plainRes = await get(held, legacyPlainUrl);

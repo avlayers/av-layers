@@ -1,4 +1,5 @@
 /** Barrier-safe Float32 space-time reach solver (`solveXcOpenGrid`) over `ddaGridSegment` and `getLatticeMetricBasis`. */
+import { solarDayIndex } from '@av/contracts/xc-day';
 import { ddaGridSegment, lonNear } from '@av/contracts/geometry';
 import {
   getLatticeMetricBasis, oct8, wrapDx,
@@ -6,7 +7,6 @@ import {
   type GridMetricBasis, type XcLattice
 } from './lattice.ts';
 import { aloftWindCeilingMps, effectiveXcAirspeedMps, maxTerminalGustMps, wingFromSpeedKmh, type XcWingPolar } from './polar.ts';
-import { solarDayIndex } from './solar-day.ts';
 
 const RAD = Math.PI / 180;
 export const DIRS = 16;

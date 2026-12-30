@@ -1,4 +1,4 @@
-import { framePath, historyRunPath, historyRunsPath, runPath } from '@av/contracts/paths';
+import { frameLayoutPath, framePackPath, framePath, historyRunPath, historyRunsPath, runPath, seriesPackPath, seriesPath } from '@av/contracts/paths';
 import { ApiClient, ApiError, InvalidApiResponseError, launchTilePath, readBoundedBody, readLaunchTile, type PinnedBuild } from '@av/client';
 import { projectClientManifest } from '@av/contracts/manifest-client';
 import type { LaunchTile } from '@av/contracts/launch-file';
@@ -50,13 +50,13 @@ export class LaunchClient extends ApiClient {
 
   /** The map-data layout every frame of the run shares (`/data-layout`). */
   dataLayout(build: PinnedBuild, signal: AbortSignal): Promise<FrameLayout> {
-    return this.getJson('fields', `${runPath(build.manifest)}/data-layout`, signal, value => frameLayoutSchema.parse(value));
+    return this.getJson('fields', frameLayoutPath(runPath(build.manifest)), signal, value => frameLayoutSchema.parse(value));
   }
 
   /** The run's series copy layout, or null before the run has one (404). */
   async seriesLayout(build: PinnedBuild, signal: AbortSignal): Promise<WindSeriesLayout | null> {
     try {
-      return await this.get('fields', `${runPath(build.manifest)}/series`, signal, 'application/json', async (response, aborted) =>
+      return await this.get('fields', seriesPath(runPath(build.manifest)), signal, 'application/json', async (response, aborted) =>
         windSeriesLayoutSchema.parse(JSON.parse(new TextDecoder().decode((await readBoundedBody(response, SERIES_INDEX_LIMIT, aborted)).bytes))), 'foreground');
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) return null;
@@ -64,15 +64,14 @@ export class LaunchClient extends ApiClient {
     }
   }
 
-  /** `runs` (`kind:window:first-last`, comma separated) of the series copy, plane order, exactly `bytes` long. */
-  seriesPack(build: PinnedBuild, runs: string, bytes: number, signal: AbortSignal): Promise<Uint8Array> {
-    const query = new URLSearchParams({ runs, order: 'plane' });
-    return this.get('fields', `${runPath(build.manifest)}/series/pack?${query}`, signal, 'application/octet-stream', exactly(bytes), 'foreground');
+  /** The selected series windows in plane order. */
+  seriesPack(build: PinnedBuild, { runs, bytes }: { runs: string; bytes: number }, signal: AbortSignal): Promise<Uint8Array> {
+    return this.get('fields', seriesPackPath(runPath(build.manifest), runs, 'plane'), signal, 'application/octet-stream', exactly(bytes), 'foreground');
   }
 
   /** `spans` (`kind:first-last`, comma separated) of one frame, exactly `bytes` long. */
-  framePack(build: PinnedBuild, frame: string, spans: string, bytes: number, signal: AbortSignal): Promise<Uint8Array> {
-    return this.get('fields', `${framePath(runPath(build.manifest), frame)}/pack?${new URLSearchParams({ spans })}`, signal, 'application/octet-stream', exactly(bytes), 'foreground');
+  framePack(build: PinnedBuild, frame: string, spans: readonly string[], bytes: number, signal: AbortSignal): Promise<Uint8Array> {
+    return this.get('fields', framePackPath(framePath(runPath(build.manifest), frame), spans, 'encoded'), signal, 'application/octet-stream', exactly(bytes), 'foreground');
   }
 
   /**

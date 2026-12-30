@@ -3,7 +3,7 @@ import { mkdir, open, rm, writeFile, type FileHandle } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { sparseCoverageLookup, type SparseCoverage } from '@av/contracts/sparse-coverage';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK } from '@av/contracts/layers';
-import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FIELD_TILE_SIZE, FINE_CELL, LIFT_VALUE_OFFSET, OVERVIEW_TERRAIN_CREST_SHIFT, OVERVIEW_TERRAIN_CREST_STEP_M, OVERVIEW_TERRAIN_ENCODING, OVERVIEW_TERRAIN_FIELD, fieldKind, fieldLayout, fieldLevelOffsets, fieldStrides, fromBytePlanes, toBytePlanes, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_MASK, CLOUD_TIER_SHIFT, STABLE_MASK, STABLE_SHIFT, STABLE_STRONG, STABLE_UNKNOWN, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT, STAR_HAZARD_MISSING, STAR_HAZARD_SHIFT, WIND_FRAME_VERSION, decodeLift, encodeLift, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_LIFT_MODE, WIND_MSL_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewStrides, windOverviewLayout, windFrameLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, parseFrameLayout, windDataSchema, windLayout, type FieldEncoding, type FrameLayout, type WindFrame } from '@av/contracts/wind-data';
+import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FIELD_TILE_SIZE, FINE_CELL, FINE_CELL_OUTPUT, LIFT_VALUE_OFFSET, OVERVIEW_TERRAIN_CREST_SHIFT, OVERVIEW_TERRAIN_CREST_STEP_M, OVERVIEW_TERRAIN_ENCODING, OVERVIEW_TERRAIN_FIELD, fieldKind, fieldLayout, fieldLevelOffsets, fieldStrides, fromBytePlanes, toBytePlanes, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_MASK, CLOUD_TIER_SHIFT, STABLE_MASK, STABLE_SHIFT, STABLE_STRONG, STABLE_UNKNOWN, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT, STAR_HAZARD_MISSING, STAR_HAZARD_SHIFT, WIND_FRAME_VERSION, decodeLift, encodeLift, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_FINE_TILE_SIZE, WIND_HEIGHTS, WIND_LIFT_MODE, WIND_MSL_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewStrides, windOverviewLayout, windFrameLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, parseFrameLayout, windDataSchema, windLayout, type FieldEncoding, type FrameLayout, type WindFrame } from '@av/contracts/wind-data';
 import { SAMPLE_BLOCK_SIZE, encodeBoundedJson, parseBoundedJson, renderedFrames, sameGrid, sameJsonValue, type ManifestV5, type WholeDomainGrid } from '@av/contracts';
 import { decodeStarReason, STAR_CHECK_HAZARD_INPUT_MISSING, STAR_CHECK_WIND_PROFILE_MISSING } from '@av/forecast';
 import { encodeWindColumns, normalizedWindColumn } from '@av/forecast/wind';
@@ -58,10 +58,10 @@ function selectActiveTiles(grid: WholeDomainGrid['native'], size: number, kind: 
 export function estimateWindData(maxLevels: number, plan: WindGrids, capacity: WindCapacity, sparsity?: WindSparsity) {
   const tileSize = maxLevels <= 77 ? 16 : 8;
   if (!Number.isSafeInteger(maxLevels) || maxLevels < 1 || maxLevels > 256 || !Number.isSafeInteger(capacity.mapFrames) || capacity.mapFrames < 1 || capacity.mapFrames > 256 || !Number.isSafeInteger(capacity.numericBytes) || capacity.numericBytes < 0 || !Number.isSafeInteger(capacity.estimatedPeakBytes) || capacity.estimatedPeakBytes < 0) throw new Error('Invalid wind capacity');
-  const windSel = selectActiveTiles(plan.native, tileSize, 'wind', sparsity), fineSel = selectActiveTiles(plan.fine, 64, 'fine', sparsity);
+  const windSel = selectActiveTiles(plan.native, tileSize, 'wind', sparsity), fineSel = selectActiveTiles(plan.fine, WIND_FINE_TILE_SIZE, 'fine', sparsity);
   if (windSel.count > WIND_INDEX_ENTRIES * WIND_FRAME_MAX_PAGES || fineSel.count > WIND_INDEX_ENTRIES * WIND_FRAME_MAX_PAGES) throw new Error('Wind grid exceeds index budget');
   const wind = windLayout(plan.native.width, plan.native.height, tileSize, maxLevels, windSel.count);
-  const fine = windLayout(plan.fine.width, plan.fine.height, 64, undefined, fineSel.count);
+  const fine = windLayout(plan.fine.width, plan.fine.height, WIND_FINE_TILE_SIZE, undefined, fineSel.count);
   const overviews = overviewStrides(plan.native).map(stride => windOverviewLayout(plan.native, stride));
   const overviewBytes = overviews.reduce((sum, item) => sum + item.count * (item.chunkBytes + 32), 0);
   const lifts = liftOverviewStrides(plan.fine).map(stride => {
@@ -105,7 +105,7 @@ function liftCell(field: GridField, offset: number | undefined): { stored: numbe
 
 /** One fine tile: int16 terrain, uint16 MSL and AGL lift, both flag bytes and the packed terrain status. */
 export function encodeFineTargets(prepared: Pick<WholeDomainPrepared, 'plan' | 'fine'>, terrain: WindTerrain, lift: WindLift, x0: number, y0: number): Uint8Array {
-  const grid = prepared.plan.fine, size = 64, data = new Uint8Array(size * size * WIND_FINE_CELL_BYTES);
+  const grid = prepared.plan.fine, size = WIND_FINE_TILE_SIZE, data = new Uint8Array(size * size * WIND_FINE_CELL_BYTES);
   const view = new DataView(data.buffer);
   for (let i = 0; i < size * size; i++) {
     const x = x0 + i % size, y = y0 + Math.floor(i / size);
@@ -119,7 +119,7 @@ export function encodeFineTargets(prepared: Pick<WholeDomainPrepared, 'plan' | '
     view.setUint16(pos + FINE_CELL.liftAgl, agl.stored, true);
     view.setUint8(pos + FINE_CELL.mslFlags, msl.flags);
     view.setUint8(pos + FINE_CELL.aglFlags, agl.flags);
-    view.setUint8(pos + FINE_CELL.packed, terrainStatus | (cell?.output ? 16 : 0));
+    view.setUint8(pos + FINE_CELL.packed, terrainStatus | (cell?.output ? FINE_CELL_OUTPUT : 0));
   }
   return data;
 }
@@ -163,7 +163,7 @@ export function aggregateLift(inputs: readonly LiftCell[], count = inputs.length
 function selectLiftTiles(fine: WholeDomainGrid['fine'], stride: number, fineSel: TileSelection): TileSelection {
   const layout = liftOverviewLayout(fine, stride);
   if (!fineSel.tiles) return { total: layout.total, count: layout.total };
-  const fineColumns = Math.ceil(fine.width / 64), span = stride / 2, present = new Uint8Array(Math.ceil(layout.total / 8));
+  const fineColumns = Math.ceil(fine.width / WIND_FINE_TILE_SIZE), span = stride / 2, present = new Uint8Array(Math.ceil(layout.total / 8));
   for (const tile of fineSel.tiles) {
     const t = Math.floor(Math.floor(tile / fineColumns) / span) * layout.columns + Math.floor((tile % fineColumns) / span);
     present[t >> 3] |= 1 << (t & 7);
@@ -198,7 +198,7 @@ const setOutside = (cell: LiftCell): void => { cell.value = 0; cell.flags = STAT
 
 /** Reads a fine cell's two lift layers into `msl` and `agl`; halo cells (no output bit) count as outside. */
 function fineLift(view: DataView, pos: number, msl: LiftCell, agl: LiftCell): void {
-  if ((view.getUint8(pos + FINE_CELL.packed) & 16) === 0) { setOutside(msl); setOutside(agl); return; }
+  if ((view.getUint8(pos + FINE_CELL.packed) & FINE_CELL_OUTPUT) === 0) { setOutside(msl); setOutside(agl); return; }
   msl.value = decodeLift(view.getUint16(pos + FINE_CELL.liftMsl, true)); msl.flags = view.getUint8(pos + FINE_CELL.mslFlags);
   agl.value = decodeLift(view.getUint16(pos + FINE_CELL.liftAgl, true)); agl.flags = view.getUint8(pos + FINE_CELL.aglFlags);
 }
@@ -217,7 +217,7 @@ async function encodeLiftTile(fine: WholeDomainGrid['fine'], stride: number, tx:
   const size = LIFT_OVERVIEW_TILE_SIZE, bytes = new Uint8Array(size * size * LIFT_OVERVIEW_CELL_BYTES), view = new DataView(bytes.buffer);
   const level = liftOverviewLayout(fine, stride);
   const child = stride === 2
-    ? { kind: 'fine', size: 64, width: fine.width, height: fine.height, cellBytes: WIND_FINE_CELL_BYTES, decode: fineLift }
+    ? { kind: 'fine', size: WIND_FINE_TILE_SIZE, width: fine.width, height: fine.height, cellBytes: WIND_FINE_CELL_BYTES, decode: fineLift }
     : { kind: `lift-${stride / 2}`, size, ...liftOverviewLayout(fine, stride / 2), cellBytes: LIFT_OVERVIEW_CELL_BYTES, decode: liftChild };
   const columns = Math.ceil(child.width / child.size), rows = Math.ceil(child.height / child.size);
   const tiles = new Map<number, DataView | null>();
@@ -742,7 +742,7 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
     if (frames.length >= capacity.mapFrames || frame.hgtM.length < 1 || frame.hgtM.length > maxLevels || !sameGrid(prepared.plan.native, plan.native) || !sameGrid(prepared.plan.fine, plan.fine)) throw new Error('Wind frame exceeds admitted capacity');
     const frameSparsity: WindSparsity = sparsity ?? { activeIndices: frame.activeIndices, fineCoverage: prepared.fine?.mask.coverage };
     const windSel = selectActiveTiles(prepared.plan.native, tileSize, 'wind', frameSparsity);
-    const fineSel = selectActiveTiles(prepared.plan.fine, 64, 'fine', frameSparsity);
+    const fineSel = selectActiveTiles(prepared.plan.fine, WIND_FINE_TILE_SIZE, 'fine', frameSparsity);
     const frameObjects: typeof objects = [];
     await mkdir(resolve(directory, id), { recursive: true });
     const slots = frame.activeIndices;
@@ -771,7 +771,7 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
       return new DataView(fromBytePlanes(data, cellBytes).buffer);
     };
     const readChild = (kind: string, tile: number): Promise<DataView | null> => kind === 'fine'
-      ? readStored(kind, fineSel, tile, 64 * 64 * WIND_FINE_CELL_BYTES, WIND_FINE_CELL_BYTES)
+      ? readStored(kind, fineSel, tile, WIND_FINE_TILE_SIZE ** 2 * WIND_FINE_CELL_BYTES, WIND_FINE_CELL_BYTES)
       : readStored(kind, liftSels.get(Number(kind.slice(5)))!, tile, LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_CELL_BYTES);
     /** Parents read whole tiles. Publication reads one contiguous mode plane at a time. */
     const writeOverviewScratch = async (stride: number): Promise<void> => {
@@ -795,7 +795,7 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
       const liftLayout = kind.startsWith('lift-') ? liftOverviewLayout(plan.fine, stride!, liftSels.get(stride!)!.count) : undefined;
       const overview = stride === undefined || liftLayout ? undefined : windOverviewLayout(plan.native, stride);
       const sel = overview ? undefined : liftLayout ? liftSels.get(stride!) : kind === 'wind' ? windSel : fineSel;
-      const size = overview || liftLayout ? WIND_OVERVIEW_TILE_SIZE : kind === 'wind' ? tileSize : 64;
+      const size = overview || liftLayout ? WIND_OVERVIEW_TILE_SIZE : kind === 'wind' ? tileSize : WIND_FINE_TILE_SIZE;
       const grid = liftLayout ?? overview ?? (kind === 'wind' ? prepared.plan.native : prepared.plan.fine);
       const width = Math.ceil(grid.width / size);
       const { count } = liftLayout ?? overview ?? windLayout(grid.width, grid.height, size, kind === 'wind' ? frame.hgtM.length + 1 : undefined, sel?.count);
@@ -901,7 +901,7 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
       await Promise.all(strides.map(stride => rm(resolve(directory, id, `overview-${stride}.scratch`), { force: true })));
     }
     const data = windFrameSchema.parse({
-      version: WIND_FRAME_VERSION, frame: id, levels: frame.hgtM.length + 1, tileSize, fineTileSize: 64,
+      version: WIND_FRAME_VERSION, frame: id, levels: frame.hgtM.length + 1, tileSize, fineTileSize: WIND_FINE_TILE_SIZE,
       ...(windSel.mask ? { windMask: windSel.mask } : {}), ...(fineSel.mask ? { fineMask: fineSel.mask } : {}),
       wind, fine, overview, lift: liftLevels, ...(fields.length ? { fields } : {})
     });

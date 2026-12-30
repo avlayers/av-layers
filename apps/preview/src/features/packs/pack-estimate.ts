@@ -1,6 +1,7 @@
 import { legacyRoutePackUrls } from '@av/contracts/paths';
 import { xcTileAddr } from '@av/contracts/xc-file';
-import { catalogOf, loadRun, packModels, planRun, type BuildPlan, type CatalogEntry, type EstimateDeps, type Run } from './pack-download';
+import { packModels, type CatalogEntry } from '@av/client/pack-plan';
+import { catalogOf, loadRun, planRun, type BuildPlan, type EstimateDeps, type Run } from './pack-download';
 import { ROUTE_STORED_RATIO, routePackUrls, summarizeRouteDays } from './pack-route';
 import { buildCache, hasPoint, pointKey, storedTiles, tileKey, type Pack, type RouteDays } from './pack-store';
 

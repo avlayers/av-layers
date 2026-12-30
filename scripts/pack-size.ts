@@ -1,6 +1,6 @@
 // Live size measurement of an offline pack against an API deployment:
 // map-data tiles (wire gzip, per-chunk deflate-raw IDB bytes, pack-estimate comparison, series plane-order probe),
-// route packs (Cache Storage uncompressed bytes vs deflate-raw and MAX_ROUTE_PACKS overflow),
+// route packs (raw vs deflate-raw and overflow under the historical pack limit),
 // /profile + /sample point JSON bytes per frame, xc/0/0/0 + xc/5/{x}/{y} tiles, and launches/8/{x}/{y} tiles.
 //
 // Usage:
@@ -13,9 +13,10 @@ import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { parseArgs } from 'node:util';
 import { brotliDecompressSync, deflateRawSync, gunzipSync, inflateSync } from 'node:zlib';
-import { boundsOverlap, normalizeLon, prepareGridGeometry, type GeographicBounds, type Grid } from '@av/contracts/geometry';
+import { normalizeLon, prepareGridGeometry, type GeographicBounds, type Grid } from '@av/contracts/geometry';
 import { decodeLaunchTile, LAUNCH_ZOOM } from '@av/contracts/launch-file';
 import { projectClientManifest } from '@av/contracts/manifest-client';
+import { frameChunkPath, frameLayoutPath, framePackPath, framePath, latestManifestPath, runPath, seriesPackPath, seriesPath } from '@av/contracts/paths';
 import { maxProfileFrames } from '@av/contracts/point-products';
 import { renderedFrames } from '@av/contracts/publication';
 import {
@@ -28,31 +29,21 @@ import {
   routePackNativeCells,
   routePackSurface
 } from '@av/contracts/route-pack';
-import { parseFrameLayout, WIND_PACK_MAX_BYTES } from '@av/contracts/wind-data';
+import { parseFrameLayout } from '@av/contracts/wind-data';
+import { windSeriesLayoutSchema } from '@av/contracts/wind-series';
 import { decodeXcTile, XC_DETAIL_ZOOM } from '@av/contracts/xc-file';
-import { packSpans, packTiles, type PackSpan } from '@av/client/pack-plan';
-import { pointSelection } from '../packages/client/src/client-point.ts';
+import { pointSelection } from '@av/client';
+import { batchFrameSpans, packModels, packSpan, packSpans, packTiles, spanBytes, type CatalogEntry, type PackSpan } from '@av/client/pack-plan';
+import { seriesMatchesFrames, seriesRequest, seriesWindows } from '@av/client/series';
 
 const ESTIMATE_STORED_RATIO = 0.3;
 const ESTIMATE_POINT_FRAME_BYTES = 5_600;
-const PACK_MODELS = 3;
-const MAX_ROUTE_PACKS = 240;
+const BASELINE_ROUTE_PACKS = 240;
 const BOX_STEPS = 8;
-const PACK_SPANS = 24;
-const PACK_BYTES = WIND_PACK_MAX_BYTES / 2;
-const PACK_QUERY = 1_800;
 const DETAIL_HALF_DEG = 0.06;
 const KM_PER_DEGREE = 111.32;
 const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_RETRIES = 4;
-
-interface CatalogEntry {
-  readonly model: string;
-  readonly available?: boolean;
-  readonly latestBuildId?: string;
-  readonly nominalDxMeters?: number;
-  readonly bounds?: GeographicBounds;
-}
 
 interface HttpResult {
   readonly status: number;
@@ -61,11 +52,6 @@ interface HttpResult {
   readonly contentEncoding: string;
   readonly retryAfter?: string;
   readonly problemTitle?: string;
-}
-
-interface SeriesLayout {
-  readonly frames: readonly string[];
-  readonly kinds: ReadonlyArray<{ readonly kind: string; readonly chunkBytes: number; readonly window: number }>;
 }
 
 const argv = process.argv.slice(2);
@@ -266,39 +252,38 @@ const pickSpread = <T>(items: readonly T[], count: number): T[] => {
   return Array.from({ length: count }, (_, index) => items[Math.floor(((index + 0.5) * items.length) / count)]!);
 };
 
-const isGlobal = (box: GeographicBounds | undefined): boolean => !box || box[2] - box[0] >= 359;
-
-function selectPackModels(catalog: readonly CatalogEntry[], area: GeographicBounds): CatalogEntry[] {
-  const reach = catalog
-    .filter(entry => entry.available && entry.latestBuildId && (isGlobal(entry.bounds) || boundsOverlap(entry.bounds, area)))
-    .sort((a, b) => (a.nominalDxMeters ?? Infinity) - (b.nominalDxMeters ?? Infinity));
-  const picked = reach.slice(0, PACK_MODELS);
-  const fallback = reach.find(entry => isGlobal(entry.bounds));
-  return fallback && !picked.includes(fallback) ? [...picked, fallback] : picked;
-}
-
-const spanPath = (span: PackSpan): string => `${span.kind}/${span.first}${span.last > span.first ? `-${span.last}` : ''}`;
-const spanBytes = (span: PackSpan): number => (span.last - span.first + 1) * span.bytes;
-
-function batchFrameSpans(spans: readonly PackSpan[]): PackSpan[][] {
-  const batches: PackSpan[][] = [];
-  for (let from = 0; from < spans.length; ) {
-    let to = from;
-    let bytes = 0;
-    let query = 0;
-    while (
-      to < spans.length &&
-      to - from < PACK_SPANS &&
-      (bytes += spanBytes(spans[to]!)) <= PACK_BYTES &&
-      (query += spanPath(spans[to]!).length + 1) <= PACK_QUERY
-    ) {
-      to++;
-    }
-    const batch = spans.slice(from, Math.max(to, from + 1));
-    from += batch.length;
-    batches.push(batch);
-  }
-  return batches;
+/** Compare orders for the first window only when the app could read that same span. */
+async function measureSeries(root: string, frames: readonly { id: string }[], spans: readonly PackSpan[]) {
+  const response = await fetchUrl(seriesPath(root));
+  if (response.status !== 200) return null;
+  const parsed = windSeriesLayoutSchema.safeParse(JSON.parse(new TextDecoder().decode(response.body)));
+  if (!parsed.success || !seriesMatchesFrames(parsed.data, frames)) return null;
+  const series = parsed.data;
+  const candidate =
+    series.kinds.find(k => k.kind === 'fine' && spans.some(s => s.kind === k.kind)) ??
+    series.kinds.find(k => spans.some(s => s.kind === k.kind));
+  if (!candidate) return null;
+  const span = spans.find(s => s.kind === candidate.kind && s.bytes === candidate.chunkBytes);
+  if (!span) return null;
+  const [window] = seriesWindows(series.frames, candidate, new Set([series.frames[0]!]));
+  if (!window) return null;
+  const request = seriesRequest([{ ...window, first: span.first, last: span.last }]);
+  if (!request) return null;
+  const frameUrl = seriesPackPath(root, request.runs, 'frame');
+  const planeUrl = seriesPackPath(root, request.runs, 'plane');
+  const [frame, plane] = concurrency === 1
+    ? [await fetchUrl(frameUrl), await fetchUrl(planeUrl)]
+    : await Promise.all([fetchUrl(frameUrl), fetchUrl(planeUrl)]);
+  if (frame.status !== 200 || plane.status !== 200 || frame.body.byteLength !== request.bytes || plane.body.byteLength !== request.bytes) return null;
+  return {
+    kind: span.kind,
+    windowFrames: window.frames.length,
+    tiles: span.last - span.first + 1,
+    rawBytes: frame.body.byteLength,
+    frameWireBytes: frame.wireBytes,
+    planeWireBytes: plane.wireBytes,
+    planeSavingsPct: frame.wireBytes > 0 ? round2(((frame.wireBytes - plane.wireBytes) / frame.wireBytes) * 100) : 0
+  };
 }
 
 /** Per-chunk deflate-raw byte total matching `writeFrame` in `pack-store.ts`. */
@@ -414,7 +399,7 @@ function planRouteBox(
   let formulaBytesTotal = 0;
   let formulaBytesCapped = 0;
   days.forEach(([, count], day) => {
-    const withinCap = cappedPacks + blocks.size <= MAX_ROUTE_PACKS;
+    const withinCap = cappedPacks + blocks.size <= BASELINE_ROUTE_PACKS;
     if (withinCap) cappedPacks += blocks.size;
     else omittedPacks += blocks.size;
     for (const block of blocks) {
@@ -443,10 +428,10 @@ const kb = (bytes: number) => round2(bytes / 1e3);
 
 const catalogBody = await fetchOk(`${api}/v1/catalog`);
 const catalog = JSON.parse(new TextDecoder().decode(catalogBody.body)) as { models: CatalogEntry[] };
-const selectedEntries = args.models
+const selectedEntries: Pick<CatalogEntry, 'model' | 'nominalDxMeters'>[] = args.models
   ? args.models.split(',').map(id => catalog.models.find(entry => entry.model === id) ?? { model: id })
   : args['pack-models']
-    ? selectPackModels(catalog.models, bounds)
+    ? packModels(catalog.models, bounds)
     : catalog.models;
 
 const box250 = boxAround(point.lat, point.lon, 250 / 2 / KM_PER_DEGREE);
@@ -477,7 +462,7 @@ const jsonReport: {
 for (const entry of selectedEntries) {
   const model = entry.model;
   const started = Date.now();
-  const latestRes = await fetchOk(`${api}/v1/models/${model}/latest?expand=manifest`);
+  const latestRes = await fetchOk(api + latestManifestPath(model));
   const latest = JSON.parse(new TextDecoder().decode(latestRes.body)) as { manifest: unknown };
   const { manifest } = projectClientManifest(latest.manifest);
   const native = manifest.surfaces.find(surface => surface.kind === 'native')?.grid;
@@ -486,8 +471,8 @@ for (const entry of selectedEntries) {
     console.error(`${model}: no map data`);
     continue;
   }
-  const root = `${api}/v1/models/${model}/runs/${manifest.buildId}`;
-  const layout = parseFrameLayout((await fetchOk(`${root}/data-layout`)).body);
+  const root = api + runPath({ model, buildId: manifest.buildId });
+  const layout = parseFrameLayout((await fetchOk(frameLayoutPath(root))).body);
   const tiles = packTiles(layout, { native, fine }, bounds, detail ? { detail: [detail] } : {});
   const spans = packSpans(tiles);
   const mapFrames = renderedFrames(manifest);
@@ -505,9 +490,11 @@ for (const entry of selectedEntries) {
 
   const workItems = pickedFrames.flatMap(frame => batches.map(batch => ({ frameId: frame.id, batch })));
   await pool(workItems, concurrency, async ({ frameId, batch }) => {
+    const frame = framePath(root, frameId);
     const trySingleSpan = async (span: PackSpan) => {
       sampledRequests++;
-      const res = await fetchUrl(`${root}/data/${frameId}/${spanPath(span)}`);
+      const url = frameChunkPath(frame, span.kind, span.first, span.last);
+      const res = await fetchUrl(url);
       if (res.status === 200) {
         sampledWireBytes += res.wireBytes;
         const stat = byKind.get(span.kind)!;
@@ -518,7 +505,8 @@ for (const entry of selectedEntries) {
       if (res.status === 404 && span.first < span.last) {
         for (let tile = span.first; tile <= span.last; tile++) {
           sampledRequests++;
-          const one = await fetchUrl(`${root}/data/${frameId}/${span.kind}/${tile}`);
+          const tileUrl = frameChunkPath(frame, span.kind, tile);
+          const one = await fetchUrl(tileUrl);
           if (one.status === 200) {
             sampledWireBytes += one.wireBytes;
             const stat = byKind.get(span.kind)!;
@@ -527,7 +515,7 @@ for (const entry of selectedEntries) {
           } else if (one.status === 404) {
             byKind.get(span.kind)!.missing++;
           } else {
-            throw new Error(`${one.status} ${root}/data/${frameId}/${span.kind}/${tile}`);
+            throw new Error(`${one.status} ${tileUrl}`);
           }
         }
         return;
@@ -536,13 +524,13 @@ for (const entry of selectedEntries) {
         byKind.get(span.kind)!.missing += span.last - span.first + 1;
         return;
       }
-      throw new Error(`${res.status} ${root}/data/${frameId}/${spanPath(span)}`);
+      throw new Error(`${res.status} ${url}`);
     };
 
     if (batch.length > 1) {
       sampledRequests++;
-      const query = batch.map(span => spanPath(span).replace('/', ':')).join(',');
-      const res = await fetchUrl(`${root}/data/${frameId}/pack?spans=${query}`);
+      const url = framePackPath(frame, batch.map(packSpan));
+      const res = await fetchUrl(url);
       if (res.status === 200) {
         sampledWireBytes += res.wireBytes;
         let offset = 0;
@@ -557,7 +545,7 @@ for (const entry of selectedEntries) {
         return;
       }
       if (res.status !== 404 && res.status !== 400) {
-        throw new Error(`${res.status} ${root}/data/${frameId}/pack?spans=${query}`);
+        throw new Error(`${res.status} ${url}`);
       }
     }
     for (const span of batch) await trySingleSpan(span);
@@ -589,58 +577,18 @@ for (const entry of selectedEntries) {
     });
   }
 
-  // 1b. Series order=frame vs order=plane probe (#1643 coordination).
-  let seriesProbe: {
-    kind: string;
-    windowFrames: number;
-    tiles: number;
-    rawBytes: number;
-    frameWireBytes: number;
-    planeWireBytes: number;
-    planeSavingsPct: number;
-  } | null = null;
-  const seriesRes = await fetchUrl(`${root}/series`);
-  if (seriesRes.status === 200) {
-    const series = JSON.parse(new TextDecoder().decode(seriesRes.body)) as SeriesLayout;
-    const candidate =
-      series.kinds.find(k => k.kind === 'fine' && spans.some(s => s.kind === k.kind)) ??
-      series.kinds.find(k => spans.some(s => s.kind === k.kind));
-    if (candidate) {
-      const span = spans.find(s => s.kind === candidate.kind)!;
-      const runParam = `${span.kind}:0:${span.first}${span.last > span.first ? `-${span.last}` : ''}`;
-      const [frameRes, planeRes] =
-        concurrency === 1
-          ? [
-              await fetchUrl(`${root}/series/pack?runs=${runParam}`),
-              await fetchUrl(`${root}/series/pack?runs=${runParam}&order=plane`)
-            ]
-          : await Promise.all([
-              fetchUrl(`${root}/series/pack?runs=${runParam}`),
-              fetchUrl(`${root}/series/pack?runs=${runParam}&order=plane`)
-            ]);
-      if (frameRes.status === 200 && planeRes.status === 200) {
-        const savings = frameRes.wireBytes > 0 ? ((frameRes.wireBytes - planeRes.wireBytes) / frameRes.wireBytes) * 100 : 0;
-        seriesProbe = {
-          kind: span.kind,
-          windowFrames: Math.min(candidate.window, series.frames.length),
-          tiles: span.last - span.first + 1,
-          rawBytes: frameRes.body.byteLength,
-          frameWireBytes: frameRes.wireBytes,
-          planeWireBytes: planeRes.wireBytes,
-          planeSavingsPct: round2(savings)
-        };
-        seriesRows.push({
-          model,
-          kind: seriesProbe.kind,
-          windowFrames: seriesProbe.windowFrames,
-          tiles: seriesProbe.tiles,
-          rawKB: kb(seriesProbe.rawBytes),
-          frameWireKB: kb(seriesProbe.frameWireBytes),
-          planeWireKB: kb(seriesProbe.planeWireBytes),
-          planeSavingsPct: seriesProbe.planeSavingsPct
-        });
-      }
-    }
+  const seriesProbe = await measureSeries(root, mapFrames, spans);
+  if (seriesProbe) {
+    seriesRows.push({
+      model,
+      kind: seriesProbe.kind,
+      windowFrames: seriesProbe.windowFrames,
+      tiles: seriesProbe.tiles,
+      rawKB: kb(seriesProbe.rawBytes),
+      frameWireKB: kb(seriesProbe.frameWireBytes),
+      planeWireKB: kb(seriesProbe.planeWireBytes),
+      planeSavingsPct: seriesProbe.planeSavingsPct
+    });
   }
 
   // 2. Route packs (sample representative block@day entries and extrapolate to box and 250 km box).
@@ -1014,7 +962,7 @@ if (args.json) {
     console.table(seriesRows);
   }
   if (routeRows.length) {
-    console.log('=== Route Packs (Cache Storage Raw vs deflate-raw & 250 km Extrapolation) ===');
+    console.log(`=== Route Packs (raw vs deflate-raw, historical ${BASELINE_ROUTE_PACKS}-pack cap, 250 km extrapolation) ===`);
     console.table(routeRows);
   }
   if (pointRows.length) {

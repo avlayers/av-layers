@@ -9,7 +9,7 @@ import { KEEP_TEXT, keepNoted, keepToasted } from './ios-keep';
 import { KeepNote } from './keep-note';
 import { packFetch } from './browser-packs';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
-import { SITE_TILES } from '../sites/site-tiles';
+import { SITE_TILES } from '@av/client/site-version';
 import * as packStore from './pack-store';
 import { packAge, servedBuilds, type Pack, type PackBuild } from './pack-store';
 import type { Packs } from './packs';

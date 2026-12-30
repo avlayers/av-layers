@@ -1,3 +1,4 @@
+import { frameChunkPath, framePath } from '@av/contracts/paths';
 import type { GeographicBounds, Grid } from '@av/contracts/geometry';
 import type { TileMask, FrameLayout } from '@av/contracts/wind-data';
 import type { PinnedBuild } from './client-types.ts';
@@ -5,7 +6,7 @@ import type { PreparationBudget, PreparationLease } from './client-preparation-b
 import type { RequestPriority } from './client-request-scheduler.ts';
 import { tileCellsForBounds } from './client-wind-sampling.ts';
 import { WindCapacityError, type WindDataCache } from './client-wind-cache.ts';
-import { WindFormatError, frameRoot, loadWindFrame } from './client-wind-descriptor.ts';
+import { WindFormatError, loadWindFrame, runRoot } from './client-wind-descriptor.ts';
 import { WindTransport, type WindChunkTask, type WindTransportOptions } from './client-wind-transport.ts';
 
 /** One view of map-data to load as a mosaic. */
@@ -184,7 +185,7 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
   }
 
   private chunkUrl(build: PinnedBuild, frame: string, kind: string, tile: number): string {
-    return `${frameRoot(this.options.baseUrl, build.manifest, frame)}/${kind}/${tile}`;
+    return frameChunkPath(framePath(runRoot(this.options.baseUrl, build), frame), kind, tile);
   }
 
   /**
@@ -231,10 +232,9 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
     const native = manifest.surfaces.find(surface => surface.kind === 'native'), fine = manifest.surfaces.find(surface => surface.kind === 'fine'), grid = this.gridFor(build);
     if (!native || !fine || !grid) return 'unavailable';
     request.signal.throwIfAborted();
-    const root = frameRoot(this.options.baseUrl, manifest, frame);
     const transport = new WindTransport(this.options.cache, this.budget, this.options, request.priority, request.preferBackground);
     let layout: Awaited<ReturnType<typeof loadWindFrame>>;
-    try { layout = await loadWindFrame(transport, this.options.cache, { root, frame, buildId: manifest.buildId, expiresAtMs: build.expiresAtMs, native: native.grid, fine: fine.grid, signal: request.signal }); }
+    try { layout = await loadWindFrame(transport, this.options.cache, { run: runRoot(this.options.baseUrl, build), frame, build, native: native.grid, fine: fine.grid, signal: request.signal }); }
     catch (error) {
       transport.releaseAll();
       if (!(error instanceof WindFormatError)) throw error;
@@ -246,7 +246,7 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
     try {
       const levels = this.levelsFor(layout.descriptor, request, grid);
       if (!levels.length && !this.disposed && this.buildLacks(layout.descriptor)) this.markUnsupported(manifest.buildId);
-      const plan = levels.length ? this.choose(request, levels, layout.descriptor, grid, root, transport, coarsen) : null;
+      const plan = levels.length ? this.choose(request, levels, layout.descriptor, grid, layout.root, transport, coarsen) : null;
       if (!plan) transport.releaseAll();
       return plan ?? 'unavailable';
     } catch (error) { transport.releaseAll(); throw error; }

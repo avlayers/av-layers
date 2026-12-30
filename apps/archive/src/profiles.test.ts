@@ -223,6 +223,7 @@ describe('native profile donor extraction & benchmark harness', () => {
       liveStore: live, archiveStore: wholeStore, environment: 'production', model: 'gfs', buildId, roster, rosterHash, readMode: 'whole'
     });
     expect(wholeMan.integrity).toBe('object-sha256');
+    expect(wholeMan.files.profiles.key).toBe(`profiles/v1/production/gfs/${buildId}/gen-${wholeMan.generationHash}/profiles.json.zst`);
     expect(wholeMan.rosterCount).toBe(4);
     expect(wholeMan.donorCount).toBe(2); // deduplicated!
 
@@ -294,26 +295,32 @@ describe('native profile donor extraction & benchmark harness', () => {
       liveStore: driftLive, archiveStore: createMemoryArchiveStore(), environment: 'production', model: 'gfs', buildId, roster, rosterHash, readMode: 'range'
     })).rejects.toThrow('ETag changed');
 
-    // 3. Multi-part profile splitting streams bounded Zstd JSON parts and round-trips identically.
+  });
+
+  it('resumes numbered profile parts and reads historical generations without row totals', async () => {
+    const { live, buildId } = buildSyntheticProfileFixture();
     const multiRoster = [
       { coordId: 'near-halo', latE5: 4680000, lonE5: 1020000 },
       { coordId: 'interior-a', latE5: 4652000, lonE5: 1052000 }
     ];
     const multiStore = createMemoryArchiveStore();
-    const multiMan = await extractBuildProfiles({
-      liveStore: live,
-      archiveStore: multiStore,
-      environment: 'production',
-      model: 'gfs',
-      buildId,
-      roster: multiRoster,
-      rosterHash: 'd'.repeat(64),
-      maxPartUncompressedBytes: 900
-    });
-    expect(multiMan.files.additionalProfiles?.length).toBeGreaterThan(0);
-    const parsedMan = parseProfileArchiveManifest(
-      multiStore.raw.get(`profiles/v1/production/gfs/${buildId}/gen-${multiMan.generationHash}/manifest.json`)!.bytes
-    );
+    const options = {
+      liveStore: live, archiveStore: multiStore, environment: 'production', model: 'gfs', buildId, roster: multiRoster,
+      rosterHash: 'b'.repeat(64), maxPartUncompressedBytes: 1400, now: () => new Date(0)
+    } as const;
+    for (const size of [0, -2]) {
+      const archiveStore = { ...multiStore, head: async () => ({ size, etag: 'wrong' }) };
+      await expect(extractBuildProfiles({ ...options, archiveStore })).rejects.toThrow('size mismatch');
+      expect([...multiStore.raw.keys()].some(k => k.endsWith('/manifest.json'))).toBe(false);
+    }
+    const multiMan = await extractBuildProfiles({ ...options, archiveStore: { ...multiStore, head: async () => ({ size: -1, etag: 'omitted' }) } });
+    const prefix = `profiles/v1/production/gfs/${buildId}/gen-${multiMan.generationHash}`;
+    expect([...multiStore.raw.keys()]).toEqual(['profiles.json.zst', 'profiles-part-0001.json.zst',
+      'profiles-part-0002.json.zst', 'manifest.json'].map(file => `${prefix}/${file}`));
+    expect(await extractBuildProfiles(options)).toEqual(multiMan);
+    const stored = multiStore.raw.get(`${prefix}/manifest.json`)!;
+    const parsedMan = parseProfileArchiveManifest(stored.bytes);
+    delete parsedMan.rowCount;
     let totalStreamedRows = 0;
     let firstPartDonors = 0;
     await forEachArchivedProfilesPart(multiStore, parsedMan, (part, idx) => {
@@ -323,5 +330,8 @@ describe('native profile donor extraction & benchmark harness', () => {
     });
     expect(firstPartDonors).toBe(2);
     expect(totalStreamedRows).toBe(4);
+    parsedMan.files.additionalProfiles!.reverse();
+    stored.bytes = encodeBoundedJson(parsedMan, MAX_MANIFEST_BYTES);
+    await expect(extractBuildProfiles(options)).rejects.toThrow('additionalProfiles key mismatch');
   });
 });

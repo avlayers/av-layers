@@ -3,6 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as z from 'zod';
 import { buildIdSchema, canonicalGridJson, MAX_PROFILE_LEVELS, prepareGridGeometry, SAMPLE_BLOCK_SIZE as B, STATUS_MASK, STATUS_VALID, type WholeDomainGrid } from '@av/contracts';
+import { frameChunkPath, framePath, runPath } from '@av/contracts/paths';
 import { getProduct } from '@av/contracts/models';
 import {
   assertWindFrameLayout, decodeTileMask, FINE_CELL, interleaveBytePlanesInPlace, parseWindFrame, planarChunks, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, windLayout
@@ -36,7 +37,7 @@ async function terrain(plan: WholeDomainGrid, rows: Profile[], cache: string, ap
     const path = join(cache, `${model}-${buildId}-${id}-${slot ?? 'frame'}`);
     try { return await readLocalFile(path, limit); }
     catch (error) { if (!api || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-    const url = `${api}/v1/models/${model}/runs/${buildId}/data/${id}${slot === undefined ? '' : '/fine/' + slot}`;
+    const root = framePath(api + runPath({ model, buildId }), id), url = slot === undefined ? root : frameChunkPath(root, 'fine', slot);
     const response = await fetch(url, { signal: AbortSignal.timeout(15_000), redirect: 'error' });
     if (!response.ok) throw new Error(`${url} returned ${response.status}`);
     const { bytes } = await readBoundedBody(response, limit);

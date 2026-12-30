@@ -1,6 +1,8 @@
 /** Values and wind of the view, cached between frames. */
 import {
   mapReading,
+  solarDayIndex,
+  solarDayWindow,
   valueOf,
   type Field,
   type FieldId,
@@ -32,21 +34,23 @@ export const sampleStep = ({ view }: Stage): number => gridStep(view.k, SAMPLES)
 const dataKey = (): string => `${S.model ?? ''}|${S.above}|${dataVersion()}`;
 /** Active XC options as part of a cache key. */
 export const xcKey = (): string => `${S.xc.shape}|${S.xc.window}|${S.xc.polar}`;
-const sPos = (q: number, m: number): number => m / 86_400_000 + q / 24 - 0.125;
 /** Single integer hour used everywhere for XC evaluation (anchored to midday in Day mode; clamps only within the same solar & calendar day at 12:00+ solar). */
 export function xcHour(): number {
   if (S.xc.window !== 'day') return nearestHour(mapMoment());
   const day = dayOf(mapHour());
   const noon = noonOf(day);
   const ms = msOf(noon);
-  const ext = extentAt(middle());
+  const place = middle();
+  const ext = extentAt(place);
   const c = ext ? clamp(ms, ext.start, Math.min(ext.end, ext.mapUntil)) : ms;
   if (c === ms) return noon;
   const h = (c > ms ? Math.ceil : Math.floor)(clockNow().t(c));
   const m = msOf(h);
-  const q = Math.round(middle().lon / 15);
-  const same = (k: number) => Math.floor(sPos(k, m)) === Math.floor(sPos(k, ms));
-  return dayOf(h) === day && (c > ms || sPos(q, m) % 1 >= 0.375) && same(q) && same(q - 1) ? h : noon;
+  const centre = Math.round(place.lon / 15) * 15;
+  const same = (lon: number) => solarDayIndex(lon, m) === solarDayIndex(lon, ms);
+  return dayOf(h) === day && (c > ms || m >= solarDayWindow(centre, ms).noonMs) && same(centre) && same(centre - 15)
+    ? h
+    : noon;
 }
 /** The height of the wind, as part of a key. */
 export function heightKey(): string {

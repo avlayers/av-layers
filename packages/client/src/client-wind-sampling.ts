@@ -1,40 +1,17 @@
-import { nearerContributor, normalizeLon, prepareGridGeometry, snapGridCoordinate, withinGeographicBounds, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
+import { nearerContributor, normalizeLon, prepareGridGeometry, withinGeographicBounds, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK } from '@av/contracts/layers';
-import type { SamplePlan } from '@av/contracts/sample-reduction';
-import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, interleaveBytePlanesInPlace, validateOverviewMode, type TileMask } from '@av/contracts/wind-data';
+import { planPreparedSample, sampleScratch, type SamplePlan } from '@av/contracts/sample-reduction';
+import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, interleaveBytePlanesInPlace, validFineTerrain, validateOverviewMode, windSlot, type TileMask } from '@av/contracts/wind-data';
 import { decodePackedWindChunk, type PackedWindChunk } from '@av/forecast/wind';
 
 export const MAX_CHUNKS = 64;
 
 // Scratch shared by every sample on the main thread; callers reset lengths after use.
-const plans: SamplePlan[] = Array.from({ length: 2 }, () => ({ contributors: Array.from({ length: 4 }, () => ({ index: 0, row: 0, column: 0, weight: 0 })), byteRange: { offset: 0, length: 0 } }));
-const planContributors = plans.map(plan => [...plan.contributors]);
-export const chunks: (PackedWindChunk | undefined)[] = [], offsets: number[] = [], values = new Float64Array(4), flags = new Uint8Array(4);
+const plans = [/* @__PURE__ */ sampleScratch(), /* @__PURE__ */ sampleScratch()];
+export const chunks: (PackedWindChunk | undefined)[] = [], offsets: number[] = [], values = /* @__PURE__ */ new Float64Array(4), flags = /* @__PURE__ */ new Uint8Array(4);
 
 export function samplingPlan(grid: Grid, geometry: GridGeometry, lat: number, lon: number, slot: number): SamplePlan | null {
-  if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isSafeInteger(grid.width) || !Number.isSafeInteger(grid.height) || grid.width <= 0 || grid.height <= 0) return null;
-  let x: number, y: number;
-  if (grid.kind === 'regular-latlon') {
-    if (!Number.isFinite(grid.lon0) || !Number.isFinite(grid.lat0) || !Number.isFinite(grid.dx) || !Number.isFinite(grid.dy) || !grid.dx || !grid.dy || lat < -90 || lat > 90) return null;
-    x = snapGridCoordinate((lon - grid.lon0) / grid.dx); y = snapGridCoordinate((lat - grid.lat0) / grid.dy);
-    if (grid.wrapLongitude) x = snapGridCoordinate(((x % grid.width) + grid.width) % grid.width);
-  } else {
-    const point = geometry.geographicToGrid(lat, lon);
-    if (!point) return null;
-    x = point.x; y = point.y;
-  }
-  if (!Number.isFinite(x) || !Number.isFinite(y) || (!grid.wrapLongitude && (x < 0 || x > grid.width - 1)) || y < 0 || y > grid.height - 1) return null;
-  const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0, plan = plans[slot];
-  let count = 0;
-  for (let dy = 0; dy <= 1; dy++) for (let dx = 0; dx <= 1; dx++) {
-    if ((dx && fx === 0) || (dy && fy === 0)) continue;
-    const item = planContributors[slot][count++];
-    item.row = y0 + dy; item.column = (x0 + dx) % grid.width; item.index = item.row * grid.width + item.column;
-    item.weight = (dy ? fy : 1 - fy) * (dx ? fx : 1 - fx);
-    plan.contributors[count - 1] = item;
-  }
-  plan.contributors.length = count;
-  return plan;
+  return planPreparedSample(grid, geometry, lat, lon, plans[slot]);
 }
 
 export function targetHeight(plan: SamplePlan, height: number | 'lift', reference: 'agl' | 'msl' = 'agl'): { value: number | null; status: number } {
@@ -71,11 +48,6 @@ export function targetHeight(plan: SamplePlan, height: number | 'lift', referenc
 export interface WindSampleGrid {
   readonly latitudes: readonly number[];
   readonly longitudes: readonly number[];
-}
-
-export function windSlot(grid: Grid, size: number, mask: TileMask | undefined, item: SamplePlan['contributors'][number]): number {
-  const tile = Math.floor(item.row / size) * Math.ceil(grid.width / size) + Math.floor(item.column / size);
-  return mask ? mask.slot(tile) : tile;
 }
 
 /** Exact bilinear donors for fixed samples. Consume each scratch plan before projecting the next point. */
@@ -158,8 +130,7 @@ const validLiftFlags = (flags: number): boolean => (flags & ~(STATUS_MASK | SUPP
 
 /** A v4 fine cell: packed uses bits 0–1 and 4 only, terrain is never no-lift, both lift flag bytes are valid. */
 export function validFineCell(view: DataView, pos: number): boolean {
-  const packed = view.getUint8(pos + FINE_CELL.packed);
-  return (packed & ~(STATUS_MASK | 16)) === 0 && (packed & STATUS_MASK) !== STATUS_NO_LIFT && view.getUint8(pos + 9) === 0
+  return validFineTerrain(view, pos)
     && validLiftFlags(view.getUint8(pos + FINE_CELL.mslFlags)) && validLiftFlags(view.getUint8(pos + FINE_CELL.aglFlags));
 }
 

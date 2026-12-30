@@ -1,9 +1,10 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { pointLiftExpectation, type PointFrame } from '@av/client';
 import { STAR_FLAG_STORM } from '@av/soaring';
 import { fixtureProfileBuild, outlookPointBuild } from '~tests/client-point-fixture.ts';
-import type { createPointForecast } from './from-av-profile.ts';
-import { createPointDataSource } from './point-data.ts';
+import { fixture, merged, point, siteTerrain } from '~tests/windgram-harness.ts';
+import * as profiles from './from-av-profile.ts';
+import { createPointDataSource, preparePointData } from './point-data.ts';
 
 const VALID_REASON = { status: 'valid', value: 3 };
 
@@ -17,7 +18,7 @@ it('leaves hours the star rating calls hazardous out of the best day', () => {
     site: { timeZone: 'UTC' },
     hours: frames.map(({ validTime }) => ({ validAt: validTime, mapLift: { mslM: hours.get(validTime)! }, modelTerrainM: 0,
       thermalVelocityMps: 2, surface: { windSpeedMps: 3 }, levels: [] }))
-  })) as unknown as ReturnType<typeof createPointForecast>;
+  })) as unknown as ReturnType<typeof profiles.createPointForecast>;
   const frame = (id: string, status: string, value: number) => ({ id, layers: { 'star-rating': { status, value }, 'star-rating-reason': VALID_REASON } }) as unknown as PointFrame;
   const derive = (status: string) => createPointDataSource(build, toForecast, pointLiftExpectation(build), () => 2)(
     { frames: [frame(first!.id, status, 3.5), frame(second!.id, 'valid', 2)], siteTerrain: undefined }, {});
@@ -31,7 +32,7 @@ it('ranks map days only and stars the best one before the outlook frames load', 
   const toForecast = ((shown: typeof frames) => ({
     site: { timeZone: 'UTC' },
     hours: shown.map(({ validTime }) => ({ validAt: validTime, mapLift: { mslM: 2000 }, modelTerrainM: 0, thermalVelocityMps: 2, surface: { windSpeedMps: 3 }, levels: [] }))
-  })) as unknown as ReturnType<typeof createPointForecast>;
+  })) as unknown as ReturnType<typeof profiles.createPointForecast>;
   const frame = (id: string, value: number) => ({ id, layers: { 'star-rating': { status: 'valid', value }, 'star-rating-reason': VALID_REASON } }) as unknown as PointFrame;
   const derive = createPointDataSource(build, toForecast, pointLiftExpectation(build), () => 2);
   const tail = frames.slice(40).map(({ id }) => frame(id, 5)), mapped = map.map(({ id, validTime }) => frame(id, validTime.startsWith('2026-11-01') ? 3 : 2));
@@ -51,7 +52,7 @@ it('never ranks an outlook stub, even when its night map frame rates highest', (
   const toForecast = ((shown: typeof frames) => ({
     site: { timeZone: 'UTC' },
     hours: shown.map(({ validTime }) => ({ validAt: validTime, mapLift: { mslM: 2000 }, modelTerrainM: 0, thermalVelocityMps: 2, surface: { windSpeedMps: 3 }, levels: [] }))
-  })) as unknown as ReturnType<typeof createPointForecast>;
+  })) as unknown as ReturnType<typeof profiles.createPointForecast>;
   const frame = (id: string, value: number | 'hazard') => ({ id, layers: { 'star-rating': value === 'hazard' ? { status: 'hazard', value: null } : { status: 'valid', value }, 'star-rating-reason': VALID_REASON } }) as unknown as PointFrame;
   // The 2 Nov 00:00 map frame and the whole stub day rate 5; map days rate 1; a 3 Nov storm names that day.
   const loaded = frames.map(({ id, validTime }, index) => frame(id, validTime.startsWith('2026-11-03T12') ? 'hazard' : index >= 39 ? 5 : 1));
@@ -70,7 +71,7 @@ it('ranks a map day on its afternoon tail frames when the map ends at local midd
   const toForecast = ((shown: typeof frames) => ({
     site: { timeZone },
     hours: shown.map(({ validTime }) => ({ validAt: validTime, mapLift: { mslM: 2000 }, modelTerrainM: 0, thermalVelocityMps: 2, surface: { windSpeedMps: 3 }, levels: [] }))
-  })) as unknown as ReturnType<typeof createPointForecast>;
+  })) as unknown as ReturnType<typeof profiles.createPointForecast>;
   // Daylight hours: 2 on 31 Oct and 1 Nov, 3 on Monday 2 Nov (map to 13:00, tail at 16:00 and 19:00), 5 on outlook days.
   const stars = (index: number, validTime: string) => {
     const { day, hour } = local(validTime);
@@ -100,7 +101,7 @@ it('excludes storm-ring 1★ hours and missing checks from bestDayKey (#556)', (
     hours: shown.map(({ validTime }) => ({
       validAt: validTime, mapLift: { mslM: 2500 }, modelTerrainM: 0, thermalVelocityMps: 2, surface: { windSpeedMps: 3 }, levels: []
     }))
-  })) as unknown as ReturnType<typeof createPointForecast>;
+  })) as unknown as ReturnType<typeof profiles.createPointForecast>;
   const make = (id: string, layers: Record<string, { status: string; value: number | null }>) => ({ id, layers }) as unknown as PointFrame;
   const derive = createPointDataSource(build, toForecast, pointLiftExpectation(build), () => 2);
 
@@ -120,4 +121,29 @@ it('excludes storm-ring 1★ hours and missing checks from bestDayKey (#556)', (
       ? make(id, { 'star-rating': { status: 'valid', value: 3 }, 'star-rating-reason': { status: 'valid', value: 12 } })
       : make(id, { 'star-rating': { status: 'valid', value: 4 }, 'star-rating-reason': VALID_REASON, 'storm-level': { status: 'unavailable', value: null } }));
   expect(derive({ frames: missingChecks, siteTerrain: undefined }, {}).bestDayKey).toBeNull();
+});
+
+it('probes once per mount and reuses the calendar across scrub, frame and terrain updates', () => {
+  const fix = fixture([14, 18, 22, 38, 42, 46]), frames = merged(fix);
+  const original = profiles.createPointForecast;
+  const calls: number[] = [];
+  const factory = vi.spyOn(profiles, 'createPointForecast').mockImplementation((...params) => {
+    const convert = original(...params);
+    return (...args) => { calls.push(args[0].length); return convert(...args); };
+  });
+  try {
+    const input = { frames: frames.slice(0, 2) }, options = { totalFrames: frames.length };
+    const { derive, selection } = preparePointData(fix.build, input, { point, timeZone: 'America/New_York' });
+    const data = derive(input, options);
+    expect(derive({ frames: [...input.frames] }, options)).toBe(data);
+    expect(selection.frame(data, 'f038')?.validTime).toBe(frames[3]!.validTime);
+    expect(selection.step(data, null, 1)).toBeUndefined();
+    expect(selection.step(data, 'f018', 1)).toBe('f022');
+    expect(derive({ frames }, options).days).toBe(data.days);
+    expect(derive({ frames, siteTerrain: siteTerrain(900) }, options).days).toBe(data.days);
+    expect(factory).toHaveBeenCalledTimes(1);
+    expect(calls).toEqual([0, 6, 6, 6]);
+  } finally {
+    factory.mockRestore();
+  }
 });

@@ -8,7 +8,7 @@ import { downloadPoints } from './pack-points';
 import { heldFrames, MAX_EXTRA_POINTS, servedRuns } from './point-inventory';
 import { createPack, deletePack, syncLaunchPack, syncPack, type PackDownloadDeps } from './pack-download';
 import { createEstimator, POINT_FRAME_BYTES } from './pack-estimate';
-import { ASSET_CACHE, assetKey, hasPoint, clearPackStore, openPackStore, PackQuotaError, packBasemap, packHeld, packWhole, pointKey, readPacks, servedBuilds, sweepPackStore, type Pack, type PackBuild, type PackPoint, type PackStore, type RouteDays } from './pack-store';
+import { ASSET_CACHE, assetKey, hasPoint, clearPackStore, openPackStore, PackQuotaError, storageFull, packBasemap, packHeld, packWhole, pointKey, readPacks, servedBuilds, sweepPackStore, type Pack, type PackBuild, type PackPoint, type PackStore, type RouteDays } from './pack-store';
 import { PACK_CHANNEL } from '../../platform/discovery';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { lonNear } from '../map/mercator';
@@ -334,7 +334,7 @@ export function createPacks(env: Environment): Packs {
           broadcast();
           targets.delete(id);
         } catch (error) {
-          if (!signal.aborted) patch({ failed: error instanceof PackQuotaError || (error instanceof DOMException && error.name === 'QuotaExceededError') ? 'full' : 'network' });
+          if (!signal.aborted) patch({ failed: error instanceof PackQuotaError || storageFull(error) ? 'full' : 'network' });
         } finally { await sweepPackStore(db, env.caches, (env.now ?? Date.now)()); }
       }, true, id);
     },

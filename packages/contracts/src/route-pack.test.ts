@@ -83,6 +83,11 @@ describe('routePackDays', () => {
     expect(routePackDays(hourly(30, '2026-12-03T01:00:00Z'), grid(-180, true))).toEqual([[0, 2], [2, 24], [26, 4]]);
   });
 
+  it('keeps the persisted split at the grid centre or UTC across year end', () => {
+    expect(routePackDays(hourly(3, '2026-12-31T15:43:11.999Z', 1), grid(159.2))).toEqual([[0, 1], [1, 2]]);
+    expect(routePackDays(hourly(3, '2027-01-01T02:59:59.999Z', 1), grid(-180, true))).toEqual([[0, 1], [1, 2]]);
+  });
+
   it('caps a pack at 24 frames', () => {
     expect(routePackDays(hourly(60, '2026-12-03T03:00:00Z', 1_800_000), grid(-180, true))).toEqual([[0, 24], [24, 24], [48, 12]]);
   });

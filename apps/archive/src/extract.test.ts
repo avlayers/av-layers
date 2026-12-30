@@ -215,6 +215,7 @@ describe('generation-scoped archive extraction', () => {
     const man1 = await extractBuildPoints({ liveStore: live, archiveStore: archive, environment: 'production', model: 'gfs', buildId, roster, rosterHash, readMode: 'whole-shard', now: 1_700_000_000_000 });
     expect(man1.inputIntegrity).toBe('object-sha256');
     expect(man1.rowCount).toBe(4);
+    expect(man1.files.points.key).toBe(`runs/production/gfs/${buildId}/${man1.generationHash}/points.json.zst`);
     expect(man1.surfaces).toEqual([
       { id: 'fine', kind: 'fine', coveredPoints: 1 },
       { id: 'native', kind: 'native', coveredPoints: 1 }
@@ -344,18 +345,20 @@ describe('generation-scoped archive extraction', () => {
       { coordId: 'cov-2', latE5: 4680000, lonE5: 1020000 },
       { coordId: 'uncovered', latE5: 1000000, lonE5: 1000000 }
     ];
-    const man = await extractBuildPoints({
-      liveStore: live,
-      archiveStore: archive,
-      environment: 'production',
-      model: 'gfs',
-      buildId,
-      roster,
-      rosterHash: 'a'.repeat(64),
-      readMode: 'range',
-      omitUncoveredPoints: true,
-      maxPartUncompressedBytes: 420
-    });
+    const options = {
+      liveStore: live, archiveStore: archive, environment: 'production', model: 'gfs', buildId, roster,
+      rosterHash: 'a'.repeat(64), readMode: 'range', omitUncoveredPoints: true, maxPartUncompressedBytes: 420, now: 0
+    } as const;
+    for (const failed of ['points.json.zst', 'descriptors.json']) {
+      const archiveStore = { ...archive, head: (key: string) => key.endsWith(failed) ? Promise.resolve(null) : archive.head(key) };
+      await expect(extractBuildPoints({ ...options, archiveStore })).rejects.toThrow(failed);
+      expect([...archive.raw.keys()].some(k => k.endsWith('/manifest.json'))).toBe(false);
+    }
+    const man = await extractBuildPoints(options);
+    const prefix = `runs/production/gfs/${buildId}/${man.generationHash}`;
+    expect([...archive.raw.keys()]).toEqual(['points.json.zst', 'points-part-0001.json.zst', 'points-part-0002.json.zst',
+      'points-part-0003.json.zst', 'descriptors.json', 'manifest.json'].map(file => `${prefix}/${file}`));
+    expect(await extractBuildPoints(options)).toEqual(man);
     expect(man.omitUncoveredPoints).toBe(true);
     expect(man.pointCount).toBe(2); // uncovered point omitted!
     expect(man.rowCount).toBe(4);
@@ -383,17 +386,6 @@ describe('generation-scoped archive extraction', () => {
       }
     };
     archive.raw.set(manKey, { bytes: encodeBoundedJson(tampered, MAX_MANIFEST_BYTES), etag: 'tampered' });
-    await expect(extractBuildPoints({
-      liveStore: live,
-      archiveStore: archive,
-      environment: 'production',
-      model: 'gfs',
-      buildId,
-      roster,
-      rosterHash: 'a'.repeat(64),
-      readMode: 'range',
-      omitUncoveredPoints: true,
-      maxPartUncompressedBytes: 420
-    })).rejects.toThrow('additionalPoints key mismatch');
+    await expect(extractBuildPoints(options)).rejects.toThrow('additionalPoints key mismatch');
   });
 });

@@ -1,4 +1,5 @@
-import { ApiError, eligibleRun, expectedDaylight, isGoneRun, launchTileHours, localMs, siteDay, timeZoneOffsetMinutesAt, type PinnedBuild } from '@av/client';
+import pMap from 'p-map';
+import { ApiError, eligibleRun, expectedDaylight, isGoneRun, launchTileHours, launchTileIndex, localMs, siteDay, timeZoneOffsetMinutesAt, type PinnedBuild } from '@av/client';
 import { ALL_GOOD } from '@av/client/launch-fit';
 import { SITE_TILES } from '@av/client/site-version';
 import { resolveSiteTimeZone } from '@av/client/timezone';
@@ -7,7 +8,7 @@ import { DEFAULT_MODEL } from '@av/contracts/model-options';
 import { AskError, appLink, autoPicker, basis, covers, dayFrames, today, weekday, type Api, type Options, type Place } from './runs.ts';
 import { applied, cause, daylightHourOpen, daylightOver, daysRanked, dayWindows, judgeHour, localTime, lowVisibility, nearness, NOT_ASSESSED, round, rulesOf, union, WINDOWS, windHeightUncertain, withReason, type Goal, type JudgedHour, type Rules } from './hours.ts';
 import { askedDates, firstDays, FULL_DAYS, pastDays, pastDaysFit, pastFits, pastLists, pastModel } from './history.ts';
-import { directions, distanceKm, eachOf, LAUNCH_TILE_READS as TILE_READS, nearbyLaunches, nearRow, SAME_PLACE_KM, spot, spotOf, type NearLaunch } from './launches.ts';
+import { directions, distanceKm, LAUNCH_TILE_READS as TILE_READS, nearbyLaunches, nearRow, SAME_PLACE_KM, type NearLaunch } from './launches.ts';
 import { ATTRIBUTION } from './site-catalogue.ts';
 import { UpstreamLimitError, type LaunchClient } from './upstream.ts';
 
@@ -280,7 +281,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
     budget -= tiles.length;
     // The nearest tile comes first. Release a mismatch before starting any read.
     if (probe && (probe.build !== build || !tiles.length)) probe = undefined;
-    await eachOf(tiles, async here => {
+    await pMap(tiles, async here => {
       const { x, y } = tileOf(here[0]!);
       if (probe && (x !== first.x || y !== first.y)) probe = undefined;
       signal.throwIfAborted();
@@ -306,10 +307,9 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
       read++;
       // A kept run's file without the tile holds none of these launches: from an older catalogue, or a run kept before them.
       if (typeof tile === 'string') { miss(here, 'kept' in build ? 'notKept' : 'missing'); return; }
-      const rows = new Map(Array.from({ length: tile.latE5.length }, (_, i) => [spot(tile.latE5[i]!, tile.lonE5[i]!), i]));
       for (const launch of here) {
         // A file from an older catalogue has a launch since corrected at its old spot, within 100 m; one added since is not kept, not outside the model.
-        const row = rows.get(spotOf(launch)) ?? (tile.sites === SITE_TILES.version ? undefined : nearRow(tile, launch));
+        const row = launchTileIndex(tile, launch, 'last') ?? (tile.sites === SITE_TILES.version ? undefined : nearRow(tile, launch));
         if (row === undefined) { miss([launch], tile.sites === SITE_TILES.version ? 'missing' : 'notKept'); continue; }
         for (const { date, day, only, judged, missing, past: kept } of days) {
           if (only && !only.has(launch)) continue;
@@ -318,7 +318,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
           if (item.unread && build.manifest.model !== DEFAULT_MODEL && !(launch.altitude === undefined && rules.limits?.min_lift_above_launch_m !== undefined)) missing.add(launch); else judged.push(item);
         }
       }
-    }, reads);
+    }, { concurrency: reads });
   };
 
   if (past) {
@@ -378,7 +378,7 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
     // Two runs at a time, TILE_READS tiles at once in all; the tile budget is taken before any read.
     // Newest first: when time runs out, the oldest days are the ones left unread.
     const queue = [...groupBy(reads, ({ build }) => build.manifest.buildId).values()].reverse();
-    await Promise.all([0, 1].map(async () => { for (let next = queue.shift(); next; next = queue.shift()) await readRun(next, TILE_READS / 2); }));
+    await pMap(queue, days => readRun(days, TILE_READS / 2), { concurrency: 2 });
     if (!read && failed) throw failed;
     const most = dates.length > FULL_DAYS ? 1 : LISTED;
     const days = rows.map(({ row, read: kept }) => {

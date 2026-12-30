@@ -2,7 +2,7 @@ import { sampleStatusName, SUPPORT_OVERDEVELOPED, type LayerId } from '@av/contr
 import { cappedPeakNetClimbMps, cloudBaseM, pilotCeiling } from '@av/contracts/units';
 import { windFromComponents, type StarFactor } from '@av/soaring';
 import { gridSpacingM, nearerContributor, nearestSampleCell, prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
-import { publishedReduction, sampleCells, type Cell } from '@av/contracts/sample-reduction';
+import { planPreparedSample, publishedReduction, sampleCells, sampleScratch, type Cell } from '@av/contracts/sample-reduction';
 import { routePackLayout, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
 import type { FrameSample, FrameSampleLayer, PinnedBuild } from './client-types.ts';
 import { assessHour, completeHourChecks, type Advisory, type CautionId, type Hazard } from './client-assessment.ts';
@@ -133,11 +133,16 @@ interface Neighbour { readonly pack: string; readonly index: number; readonly ro
 /** Where one point reads: the grid cells around it in the packs of its hour, or null off the grid. */
 type RoutePackRead = { readonly neighbours: readonly Neighbour[]; readonly frame: number; readonly frameId: string; readonly nativeCell: number | null } | null;
 
-const geometries = new WeakMap<object, GridGeometry | null>();
-function gridGeometry(grid: Grid): GridGeometry | null {
-  let geometry = geometries.get(grid);
-  if (geometry === undefined) { try { geometry = prepareGridGeometry(grid); } catch { geometry = null; } geometries.set(grid, geometry); }
-  return geometry;
+const geometries = new WeakMap<Grid, { grid: Grid; geometry: GridGeometry } | null>();
+function preparedGrid(source: Grid) {
+  let prepared = geometries.get(source);
+  if (prepared === undefined) {
+    // The regular fast path also reads the grid directly. Pin it with its prepared projection.
+    const grid = { ...source };
+    try { prepared = { grid, geometry: prepareGridGeometry(grid) }; } catch { prepared = null; }
+    geometries.set(source, prepared);
+  }
+  return prepared;
 }
 const offsets = new WeakMap<readonly (string | number)[], Map<string | number, number>>();
 
@@ -154,31 +159,27 @@ function offset(items: readonly (string | number)[], item: string | number) {
 /** The packs `points` need and where each point reads in them; a point with a null frame or off the grid reads nothing. */
 export function routePackReads(build: PinnedBuild, points: readonly { lat: number; lon: number; frame: string | null }[]): { reads: RoutePackRead[]; packs: RoutePackKey[] } {
   const layout = routePackLayout(build.manifest), packs = new Map<string, RoutePackKey>();
-  if (!layout) return { reads: points.map(() => null), packs: [] };
-  const { grid, slots: days } = layout, geometry = gridGeometry(grid);
-  const { width, height } = grid;
+  const prepared = layout && preparedGrid(layout.grid);
+  if (!layout || !prepared) return { reads: points.map(() => null), packs: [] };
+  const { grid, geometry } = prepared, { width } = grid, scratch = sampleScratch(), days = layout.slots;
   const native = build.manifest.surfaces.find(surface => surface.kind === 'native');
-  const nativeGeometry = native ? gridGeometry(native.grid) : null;
+  const donorGrid = native && preparedGrid(native.grid);
   const reads = points.map(point => {
     if (point.frame === null) return null;
     const slot = days.get(point.frame);
     if (!slot) return null;
-    const { day, frame } = slot, at = geometry?.geographicToGrid(point.lat, point.lon);
-    if (!at || at.y < 0 || at.y > height - 1 || (!grid.wrapLongitude && (at.x < 0 || at.x > width - 1))) return null;
-    const x = grid.wrapLongitude ? ((at.x % width) + width) % width : at.x;
-    const i0 = Math.floor(x), j0 = Math.floor(at.y), fx = x - i0, fy = at.y - j0;
+    const { day, frame } = slot;
+    const plan = planPreparedSample(grid, geometry, point.lat, point.lon, scratch);
+    if (!plan) return null;
     const neighbours: Neighbour[] = [];
-    // The cells and weights `planSample` takes.
-    for (const [di, dj] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
-      if ((di && fx === 0) || (dj && fy === 0)) continue;
-      const column = (i0 + di) % width, row = j0 + dj;
+    for (const { row, column, weight } of plan.contributors) {
       const block: [number, number] = [Math.floor(column / ROUTE_PACK_SIDE), Math.floor(row / ROUTE_PACK_SIDE)], key = `${block[0]},${block[1]},${day}`;
       if (!packs.has(key)) packs.set(key, { block, day, key });
       const columns = Math.min(ROUTE_PACK_SIDE, width - block[0] * ROUTE_PACK_SIDE);
-      neighbours.push({ pack: key, index: (row % ROUTE_PACK_SIDE) * columns + (column % ROUTE_PACK_SIDE), row, column, weight: (di ? fx : 1 - fx) * (dj ? fy : 1 - fy) });
+      neighbours.push({ pack: key, index: (row % ROUTE_PACK_SIDE) * columns + (column % ROUTE_PACK_SIDE), row, column, weight });
     }
-    const donor = native ? nearestSampleCell(native.grid, point.lat, point.lon, nativeGeometry) : null;
-    return { neighbours, frame, frameId: point.frame, nativeCell: donor ? donor.row * native!.grid.width + donor.column : null };
+    const donor = donorGrid ? nearestSampleCell(donorGrid.grid, point.lat, point.lon, donorGrid.geometry) : null;
+    return { neighbours, frame, frameId: point.frame, nativeCell: donor ? donor.row * donorGrid!.grid.width + donor.column : null };
   });
   return { reads, packs: [...packs.values()] };
 }

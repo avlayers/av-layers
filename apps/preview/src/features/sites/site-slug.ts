@@ -1,7 +1,6 @@
 import type { GeoPoint } from '@av/client';
 import { spotKey } from './saved-places';
-import { SiteCatalog, type Site } from './site-catalog';
-import { SITE_TILES } from './site-tiles';
+import type { SiteCatalog, Site } from './site-catalog';
 
 const SPOT_SLUG = /^@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/;
 const FOLD_EXTRA: Readonly<Record<string, string>> = {
@@ -120,7 +119,8 @@ export function catalogSlugIndex(catalog: SiteCatalog): SiteSlugIndex | null {
 
 const bucket = (slug: string) => hash32(slug) & 15;
 const filename = (i: number) => `slug-${i.toString(16)}.json`;
-type SlugRow = [lat: number, lon: number, altitude: number, name: string, region: string, country: string, english?: string, regionEnglish?: string];
+export const slugFile = (slug: string) => filename(bucket(slug));
+export type SlugRow = [lat: number, lon: number, altitude: number, name: string, region: string, country: string, english?: string, regionEnglish?: string];
 
 /** Partition the canonical slugs after resolving collisions across the full index. */
 export function slugShards(index: SiteSlugIndex): Map<string, string> {
@@ -133,25 +133,4 @@ export function slugShards(index: SiteSlugIndex): Map<string, string> {
     shards[bucket(slug)]![slug] = row;
   }
   return new Map(shards.map((rows, i) => [filename(i), JSON.stringify(rows)]));
-}
-
-/** Named links start with one shard. A cached or pre-shard deployment can still serve the world index. */
-export class LaunchCatalog extends SiteCatalog {
-  async resolveSlug(raw: string): Promise<Site | null | undefined> {
-    const slug = raw.trim().toLowerCase();
-    if (!this.worldLoaded) {
-      const path = `/sites/${SITE_TILES.version}/${filename(bucket(slug))}`;
-      const rows = await this.fetcher(path).catch(() => null) as Record<string, SlugRow> | null;
-      if (rows && Object.hasOwn(rows, slug) && Array.isArray(rows[slug])) {
-        const [lat, lon, altitude, name, region, country, english, regionEnglish] = rows[slug]!;
-        if (Number.isInteger(lat) && Math.abs(lat) <= 85e5 && Number.isInteger(lon) && Math.abs(lon) <= 180e5 && typeof name === 'string' && name) {
-          return { lat: lat / 1e5, lon: lon / 1e5, name, ...(altitude ? { altitude } : {}),
-            ...(region ? { region } : {}), ...(country ? { country } : {}), ...(english ? { english } : {}),
-            ...(regionEnglish ? { regionEnglish } : {}) };
-        }
-      }
-      await this.loadWorld();
-    }
-    return catalogSlugIndex(this)?.find(slug);
-  }
 }

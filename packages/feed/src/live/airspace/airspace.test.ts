@@ -26,7 +26,7 @@ const index = new GeoJSONVT(
   {
     type: 'FeatureCollection',
     features: [
-      zone('across', {}, square(11.1, 47.2, 11.4, 47.3)),
+      zone('across', { f: '' }, square(11.1, 47.2, 11.4, 47.3)),
       zone(
         'ring',
         { k: 'nogo', c: '', s: 'LF-R 45', t: '1000 ft GND' },
@@ -74,6 +74,7 @@ const read = async (): Promise<readonly Airspace[]> => {
 describe('airspace from the tiles of the site', () => {
   it('joins the parts of an airspace, with borders only at its real edges', async () => {
     const across = (await read()).find(({ name }) => name === 'across')!;
+    expect(across.floor).toEqual({ metres: 0, overGround: false });
     const inside = (lat: number, lon: number) => across.rings.filter(ring => inRing(xy(lat, lon), ring)).length;
     expect([
       inside(47.25, 11.2),
@@ -163,6 +164,8 @@ describe('airspace from the tiles of the site', () => {
     expect(cancelled).toBe(1);
   });
   it('uses the reference of each limit, and the greatest height of a flight level', () => {
+    expect(boundOf('0 m GND')).toEqual({ metres: 0, overGround: true });
+    expect(boundOf('0 m MSL')).toEqual({ metres: 0, overGround: false });
     expect(boundOf('UNL').metres).toBe(Infinity);
     expect(boundOf('95 FL STD')).toEqual({ metres: expect.closeTo(3451, 0) as number, overGround: false, level: 95 });
     expect(boundOf('1000 ft GND')).toEqual({ metres: 304.8, overGround: true });

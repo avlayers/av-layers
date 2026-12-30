@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { GeographicBounds, Grid } from '@av/contracts/geometry';
 import { encodeTileMask, fieldLayout, fieldLevelOffsets, fieldStrides, liftOverviewStrides, overviewStrides, windLayout, windOverviewLayout, WIND_OVERVIEW_MODES, type FrameLayout } from '@av/contracts/wind-data';
-import { packSpans, packTiles } from './client-pack-plan.ts';
+import { batchFrameSpans, packSpan, packSpans, packTiles } from './client-pack-plan.ts';
 import { tilesForBounds } from './client-wind-sampling.ts';
 import { spanStripe } from './client-wind-transport.ts';
 
@@ -59,4 +59,20 @@ it('groups chunks into the transport spans', () => {
 
 it('rejects a box wider than half the globe', () => {
   expect(() => packTiles(layout, { native, fine }, [-91, 0, 90, 10])).toThrow(RangeError);
+});
+
+it('keeps offline frame batches in order across span, byte and query limits', () => {
+  const spans = Array.from({ length: 25 }, (_, i) => ({ kind: 'fine', first: i * 2, last: i * 2, bytes: 1024, steps: i }));
+  const batches = batchFrameSpans(spans);
+  expect(batches.map(batch => batch.length)).toEqual([24, 1]);
+  expect(batches.flat()).toEqual(spans);
+  expect(batches[1]!.map(packSpan)).toEqual(['fine:48']);
+  const large = { ...spans[0]!, last: 1, bytes: 128 * 1024 };
+  expect(batchFrameSpans([large, spans[1]!]).map(batch => batch.length)).toEqual([1, 1]);
+  // Each range costs 75 characters including its separator.
+  const range = { ...spans[0]!, kind: 'field-' + 'a'.repeat(56), first: 10000, last: 10001 };
+  expect(packSpan(range).length + 1).toBe(75);
+  const full = Array.from({ length: 24 }, () => range);
+  expect(batchFrameSpans(full)).toHaveLength(1);
+  expect(batchFrameSpans([...full.slice(0, 23), { ...range, kind: range.kind + 'b' }]).map(batch => batch.length)).toEqual([23, 1]);
 });

@@ -3,11 +3,7 @@ import { useTempDirs } from '~tests/temp-dirs.js';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { isArchiveTriggerArtifact, readDispatchReceipts } from './dispatch-receipts.js';
-import {
-  archiveDispatchMatrix,
-  archiveTargetsFromArtifacts,
-  listArchiveTriggerArtifacts
-} from './archive-dispatch.js';
+import { archiveDispatchMatrix, archiveTargetsFromArtifacts } from './archive-dispatch.js';
 
 const temp = useTempDirs();
 
@@ -35,7 +31,7 @@ describe('archive-dispatch', () => {
     }
   });
 
-  it('validates dispatch inputs and filters trigger artifacts across pagination', async () => {
+  it('validates dispatch inputs and rollback names', () => {
     expect(archiveDispatchMatrix({ environment: 'staging', models: 'gfs, rrfs ,gfs' })).toEqual({
       include: [{ environment: 'staging', models: 'gfs,rrfs' }]
     });
@@ -43,18 +39,13 @@ describe('archive-dispatch', () => {
     expect(isArchiveTriggerArtifact('forecast-published-gfs')).toBe(true);
     expect(isArchiveTriggerArtifact('maintenance-rollback-42')).toBe(true);
     expect(isArchiveTriggerArtifact('maintenance-report-42')).toBe(false);
+  });
 
-    const listed = await listArchiveTriggerArtifacts('12345', 'avlayers/av-layers', 'tok', async url => ({
-      ok: true,
-      status: 200,
-      headers: { get: () => (url.includes('page=2') ? null : '<https://api.github.com/next?page=2>; rel="next"') },
-      json: async () => ({
-        artifacts: url.includes('page=2')
-          ? [{ name: 'maintenance-rollback-12345', expired: false }, { name: 'maintenance-cleanup-12345', expired: false }]
-          : [{ name: 'forecast-published-gfs', expired: false }, { name: 'forecast-published-rrfs', expired: true }]
-      })
-    }));
-    expect(listed).toEqual(['forecast-published-gfs', 'maintenance-rollback-12345']);
+  it('deduplicates published models without requiring a build pin and rejects a different model name', () => {
+    const body = { model: 'gfs', environment: 'staging' }, name = 'forecast-published-gfs';
+    expect(archiveTargetsFromArtifacts([{ name, body }, { name, body: { ...body, buildId: 'old' } }]))
+      .toEqual({ include: [{ environment: 'staging', models: 'gfs' }] });
+    expect(() => archiveTargetsFromArtifacts([{ name: 'forecast-published-icon', body }])).toThrow('differs from its model');
   });
 
   it('reads single publication and rollback receipts in the same download directory', async () => {

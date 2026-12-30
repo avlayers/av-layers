@@ -4,19 +4,12 @@ import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import * as z from 'zod';
 import { environmentSchema, getProduct } from '@av/contracts/models';
-import { isArchiveTriggerArtifact, publishedArtifactPattern, readDispatchReceipts, rollbackArtifactPattern } from './dispatch-receipts.js';
+import { isArchiveTriggerArtifact, isPublishedArtifact, isRollbackArtifact, listDispatchArtifacts, publishedReceipt, readDispatchReceipts, receiptModel } from './dispatch-receipts.js';
 
 const ARTIFACT_FILE_LIMIT = 16 * 1024;
-const repoPattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
-const runPattern = /^[1-9]\d{0,19}$/;
-const publishedSchema = z.object({
-  model: z.string().refine(model => getProduct(model) !== undefined, 'Unknown forecast model'),
-  environment: environmentSchema
-});
-
 const maintenanceRollbackSchema = z.object({
   action: z.literal('rollback'),
-  model: z.string().refine(model => getProduct(model) !== undefined, 'Unknown forecast model'),
+  model: receiptModel,
   authority: z.object({ environment: environmentSchema, model: z.string(), runId: z.string() }),
   rollbackOutcome: z.enum(['not-applicable', 'not-attempted', 'unconfirmed', 'confirmed']).optional(),
   activation: z.unknown().optional()
@@ -29,44 +22,6 @@ export interface ArchiveTarget {
 
 export interface ArchiveMatrix {
   readonly include: readonly ArchiveTarget[];
-}
-
-/** Unexpired `forecast-published-*` and `maintenance-rollback-*` artifact names on a workflow run. */
-export async function listArchiveTriggerArtifacts(
-  runId: string,
-  repo: string,
-  token: string,
-  fetchImpl: (url: string, init: { headers: Record<string, string> }) => Promise<{
-    ok: boolean;
-    status: number;
-    json: () => Promise<unknown>;
-    headers: { get(name: string): string | null };
-  }> = fetch
-): Promise<string[]> {
-  if (!runPattern.test(runId) || !repoPattern.test(repo) || token === '') {
-    throw new Error('Artifact list requires a run, a repository and a token');
-  }
-  const names: string[] = [];
-  let url: string | undefined = `https://api.github.com/repos/${repo}/actions/runs/${runId}/artifacts?per_page=100`;
-  for (let page = 0; page < 10 && url; page++) {
-    const response = await fetchImpl(url, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28'
-      }
-    });
-    if (!response.ok) throw new Error(`Artifact list failed: ${response.status}`);
-    const body = z.object({
-      artifacts: z.array(z.object({ name: z.string(), expired: z.boolean() }))
-    }).parse(await response.json());
-    for (const artifact of body.artifacts) {
-      if (!artifact.expired && isArchiveTriggerArtifact(artifact.name)) names.push(artifact.name);
-    }
-    url = response.headers.get('link')?.split(',').find(part => part.includes('rel="next"'))?.match(/<([^>]+)>/)?.[1];
-  }
-  if (url) throw new Error('Artifact list exceeded 10 pages');
-  return names;
 }
 
 export function archiveDispatchMatrix(input: { environment: string; models: string }): ArchiveMatrix {
@@ -85,25 +40,22 @@ export function archiveTargetsFromArtifacts(
   entries: readonly { readonly name: string; readonly body: unknown }[]
 ): ArchiveMatrix {
   const byEnv = new Map<'staging' | 'production', Set<string>>();
+  function add(environment: ArchiveTarget['environment'], model: string) {
+    let set = byEnv.get(environment);
+    if (!set) { set = new Set(); byEnv.set(environment, set); }
+    set.add(model);
+  }
   for (const entry of entries) {
-    if (publishedArtifactPattern.test(entry.name)) {
-      const { model, environment } = publishedSchema.parse(entry.body);
-      if (entry.name !== `forecast-published-${model}`) {
-        throw new Error('Published artifact name differs from its model');
-      }
-      let set = byEnv.get(environment);
-      if (!set) { set = new Set(); byEnv.set(environment, set); }
-      set.add(model);
-    } else if (rollbackArtifactPattern.test(entry.name)) {
+    if (isPublishedArtifact(entry.name)) {
+      const { model, environment } = publishedReceipt(entry);
+      add(environment, model);
+    } else if (isRollbackArtifact(entry.name)) {
       const parsed = maintenanceRollbackSchema.parse(entry.body);
       if (entry.name !== `maintenance-rollback-${parsed.authority.runId}` || parsed.model !== parsed.authority.model) {
         throw new Error('Rollback artifact differs from its publication authority');
       }
       if (parsed.activation === undefined && parsed.rollbackOutcome !== 'unconfirmed') continue;
-      const environment = parsed.authority.environment;
-      let set = byEnv.get(environment);
-      if (!set) { set = new Set(); byEnv.set(environment, set); }
-      set.add(parsed.model);
+      add(parsed.authority.environment, parsed.model);
     }
   }
   const include: ArchiveTarget[] = [];
@@ -120,13 +72,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const output = process.env.GITHUB_OUTPUT;
   if (!output) throw new Error('GITHUB_OUTPUT is required');
   if (process.argv[2] === 'list') {
-    const names = await listArchiveTriggerArtifacts(
-      process.env.RUN_ID ?? '',
-      process.env.GITHUB_REPOSITORY ?? '',
-      process.env.GH_TOKEN ?? ''
-    );
-    const foundPublished = names.some(name => publishedArtifactPattern.test(name));
-    const foundRollback = names.some(name => rollbackArtifactPattern.test(name));
+    const names = await listDispatchArtifacts(process.env.RUN_ID ?? '', process.env.GITHUB_REPOSITORY ?? '', process.env.GH_TOKEN ?? '', isArchiveTriggerArtifact);
+    const foundPublished = names.some(isPublishedArtifact);
+    const foundRollback = names.some(isRollbackArtifact);
     appendFileSync(output, `names=${JSON.stringify(names)}\nfound_published=${foundPublished}\nfound_rollback=${foundRollback}\n`);
   } else {
     const event = process.env.ARCHIVE_EVENT;

@@ -2,7 +2,7 @@ import { waitFor } from '~tests/wait-for.js';
 import 'fake-indexeddb/auto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
-import { SITE_TILES } from '../sites/site-tiles';
+import { SITE_TILES } from '@av/client/site-version';
 import * as download from './pack-download';
 import { createLaunchPacks, createPacks, followsSaved } from './packs';
 import { ASSET_CACHE, buildCache, hasPoint, markPoint, openPackStore, PackQuotaError, pointKey, readPoint, readTiles, writePoint, writeTiles, type PackBuild, type PackPoint } from './pack-store';
@@ -515,7 +515,7 @@ it('dedupes cached map assets and returns incremental delta with headroom from p
 
   // Caching the shared site index reduces the incremental map estimate without any extra network calls.
   const callsBefore = fetchImpl.mock.calls.length;
-  const { SITE_TILES } = await import('../sites/site-tiles');
+  const { SITE_TILES } = await import('@av/client/site-version');
   assetUrls.set(`https://app.test/sites/${SITE_TILES.version}/index.json`, new Response('{}'));
   const saved = { launches: [launch], recent: [launch, other, { lat: 47, lon: 6.9 }], route: null };
   const second = await packs.estimate(bounds, controller.signal, saved);

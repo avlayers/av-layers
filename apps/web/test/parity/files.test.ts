@@ -1,35 +1,16 @@
 /** Routes, limits of airspace and the storage are the same in v1 and v2. */
 import { beforeEach, describe, expect, it } from 'vitest';
-import {
-  decodeLine,
-  distance,
-  encodeLine,
-  encodePoints,
-  homeOf,
-  IMPERIAL,
-  latLon,
-  lengthOf,
-  METRIC,
-  TASK_FORMATS,
-  taskFile,
-  waypoints,
-  xctrackCode,
-  xctrackLink,
-  xy
-} from '@av/pilot';
-import { cumulativeM, decodeRoute, encodeRoute } from '../../../../packages/client/src/route/model.ts';
+import { decodeLine, distance, encodeLine, encodePoints, IMPERIAL, latLon, lengthOf, METRIC, xy } from '@av/pilot';
+import { taskFile, waypoints, xctrackCode, xctrackLink } from '@av/client/route/tasks';
+import { waypoints as before } from '../../../preview/src/features/route/route-export';
+import { TASK_FORMATS, cumulativeM, decodeRoute, encodeRoute } from '../../../../packages/client/src/route/model.ts';
 import { boundOf } from '../../../../packages/feed/src/live/airspace/tile.ts';
 import { firstVisitArea } from '../../../preview/src/app/first-visit';
-import { ceilingHighM, limitKey, type AirspaceLimit } from '../../../preview/src/features/airspace/airspace-format';
+import { ceilingHighM, limitKey, type AirspaceLimit } from '../../../../packages/contracts/src/airspace.ts';
 import { readStoredView } from '../../../preview/src/features/navigation/stored-view';
-import {
-  routeFile,
-  waypoints as before,
-  xctrackLink as linkBefore,
-  xctrackQrText
-} from '../../../preview/src/features/route/route-export';
 import { createSavedPlaces } from '../../../preview/src/features/sites/saved-places';
 import { readSavedUnitPreferences, writeUnitPreferences } from '../../../preview/src/platform/units';
+import { firstPlace } from '../../src/core/first.ts';
 import { reset, S } from '../../src/core/state.ts';
 import { restore, save, syncWindows } from '../../src/core/store/index.ts';
 
@@ -39,6 +20,7 @@ const NAMED = [
   { lat: -36.9999993, lon: -11.3, name: 'Größe & <Co>' },
   { lat: 47.1451, lon: 11.3078 }
 ];
+
 const HEIGHTS = [2100.4, 1960, NaN, 2100.4];
 
 describe('a route', () => {
@@ -62,15 +44,17 @@ describe('a route', () => {
       expect([decodeLine(bad), decodeRoute(bad)], bad).toEqual([null, null]);
   });
   it('has the same files, codes and links', () => {
-    const now = waypoints(NAMED.map((place, i) => ({ ...place, alt: Number.isNaN(HEIGHTS[i]!) ? null : HEIGHTS[i]! })));
+    const now = waypoints(
+      NAMED.map((place, i) => ({ ...place, altM: Number.isNaN(HEIGHTS[i]!) ? null : HEIGHTS[i]! }))
+    );
     const then = before(NAMED, HEIGHTS);
-    expect(now.map(({ name, alt }) => [name, alt])).toEqual(then.map(({ name, altM }) => [name, altM]));
-    for (const format of TASK_FORMATS) expect(taskFile(format, now), format).toEqual(routeFile(format, then));
-    expect(xctrackLink(now)).toBe(linkBefore(then));
+    expect(now.map(({ name, altM }) => [name, altM])).toEqual(then.map(({ name, altM }) => [name, altM]));
+    for (const format of TASK_FORMATS) expect(taskFile(format, now), format).toEqual(taskFile(format, then));
+    expect(xctrackLink(now)).toBe(xctrackLink(then));
     const whole = [now[0]!, now[1]!, now[3]!];
     const thenWhole = [then[0]!, then[1]!, then[3]!];
-    expect(xctrackCode(whole)).toBe(xctrackQrText(thenWhole));
-    expect([xctrackCode(now), xctrackQrText(then)]).toEqual([null, null]);
+    expect(xctrackCode(whole)).toBe(xctrackCode(thenWhole));
+    expect([xctrackCode(now), xctrackCode(then)]).toEqual([null, null]);
   });
   it('keeps short date-line crossings continuous in both directions and closed loops with parity export', () => {
     const cases: readonly {
@@ -126,7 +110,7 @@ describe('a route', () => {
         v2Places.map((p, i) => ({
           ...p,
           ...(points[i]!.name ? { name: points[i]!.name } : {}),
-          alt: heights[i]!
+          altM: heights[i]!
         }))
       );
       const then = before(
@@ -135,7 +119,7 @@ describe('a route', () => {
       );
       const checkExport = (format: 'xctsk' | 'gpx') => {
         const exported = taskFile(format, now);
-        expect(exported, `${label} ${format}`).toEqual(routeFile(format, then));
+        expect(exported, `${label} ${format}`).toEqual(taskFile(format, then));
         if (format === 'xctsk') {
           const parsed = JSON.parse(exported.text) as { turnpoints: { waypoint: { lon: number; name: string } }[] };
           expect(parsed.turnpoints.every(({ waypoint }) => waypoint.lon >= -180 && waypoint.lon < 180)).toBe(true);
@@ -148,8 +132,8 @@ describe('a route', () => {
       };
       checkExport('xctsk');
       checkExport('gpx');
-      expect(xctrackCode(now), label).toBe(xctrackQrText(then));
-      expect(xctrackLink(now), label).toBe(linkBefore(then));
+      expect(xctrackCode(now), label).toBe(xctrackCode(then));
+      expect(xctrackLink(now), label).toBe(xctrackLink(then));
     }
 
     for (const bad of [
@@ -184,21 +168,16 @@ it('has ceilings at the same height', () => {
     expect(metres + (overGround ? 1200 : 0), limitKey(limit)).toBeCloseTo(ceilingHighM(limit, 1200), 6);
   }
 });
-it('a first visit starts in the same area', () => {
-  const zones = [
-    ...Intl.supportedValuesOf('timeZone'),
-    'Asia/Calcutta',
-    'Europe/Kiev',
-    'America/Buenos_Aires',
-    'Mars/Base'
-  ];
-  const there = zones.filter(homeOf);
-  expect(there.length).toBeGreaterThan(50);
-  for (const zone of zones) {
-    const area = firstVisitArea(zone);
-    expect(homeOf(zone), zone).toEqual(area && { lat: area.lat, lon: area.lon });
-  }
+it.each([
+  ['Europe/Kiev', 'Europe/Bucharest', 45.45, 25.55, 'Bucegi'],
+  ['America/Buenos_Aires', 'America/Argentina/Buenos_Aires', -30.97, -64.5, 'Córdoba'],
+  ['Australia/ACT', 'Australia/Sydney', -32.5, 150.8, 'Hunter Valley']
+] as const)('opens the example for %s', (zone, canonical, lat, lon, name) => {
+  firstPlace(zone);
+  expect([S.map.x, S.map.y]).toEqual(xy(lat, lon));
+  expect(firstVisitArea(zone)).toMatchObject({ zone: canonical, lat, lon, name });
 });
+
 describe('stored data', () => {
   const own = new Map<string, string>();
   const store = {

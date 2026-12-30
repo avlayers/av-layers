@@ -1,4 +1,4 @@
-import { framePath, runPath } from '@av/contracts/paths';
+import { frameLayoutPath, framePath, runPath } from '@av/contracts/paths';
 import type { Grid } from '@av/contracts/geometry';
 import { WIND_FRAME_LIMIT, assertWindFrameLayout, decodeTileMask, parseWindFrame, parseFrameLayout, windLayout, type TileMask, type WindFrame, type FrameLayout } from '@av/contracts/wind-data';
 import type { PreparationBudget } from './client-preparation-budget.ts';
@@ -8,6 +8,7 @@ import { WindTransport, type WindTransportOptions } from './client-wind-transpor
 
 /** A validated frame layout with its tile layouts and the cache entry that holds its bytes. */
 interface WindFrameLayout {
+  readonly root: string;
   readonly entry: CachedBytes;
   readonly descriptor: FrameLayout;
   readonly windMask?: TileMask;
@@ -45,7 +46,7 @@ type Read = { entry: CachedBytes; layout: FrameLayout } | 'product-unavailable' 
 /** Read one JSON descriptor at `url` through the shared cache; `frame` null reads a build layout. */
 async function readDescriptor(transport: WindTransport, cache: WindDataCache, url: string, frame: string | null, request: LoadRequest): Promise<Read> {
   const grids = { native: request.native, fine: request.fine };
-  const entry = transport.hold(cache.take(url, WIND_FRAME_LIMIT, request.expiresAtMs, transport.foreground));
+  const entry = transport.hold(cache.take(url, WIND_FRAME_LIMIT, request.build.expiresAtMs, transport.foreground));
   const pending = entry.used === null ? entry.pending ?? cache.start([entry], async owner => {
     const used = await transport.read(url, 'application/json', [entry], owner);
     if (typeof used === 'number') {
@@ -62,9 +63,7 @@ async function readDescriptor(transport: WindTransport, cache: WindDataCache, ur
   } catch (error) { transport.release(entry); throw error; }
 }
 
-/** The URL of `frame`'s descriptor: every numeric load of the frame reads and caches it here. */
-export const frameRoot = (baseUrl: string, manifest: { model: string; buildId: string }, frame: string): string =>
-  `${baseUrl.replace(/\/+$/, '')}${framePath(runPath(manifest), frame)}`;
+export const runRoot = (baseUrl: string, { manifest }: PinnedBuild) => baseUrl.replace(/\/+$/, '') + runPath(manifest);
 
 /**
  * Starts reading `frame`'s descriptor into `source.cache` so a later `loadWindFrame` of that frame joins it.
@@ -74,16 +73,16 @@ export const frameRoot = (baseUrl: string, manifest: { model: string; buildId: s
 export async function prefetchWindFrame(source: WindTransportOptions & { baseUrl: string; cache: WindDataCache; budget?: PreparationBudget }, build: PinnedBuild, frame: string, signal: AbortSignal): Promise<void> {
   const { manifest } = build, native = manifest.surfaces.find(s => s.kind === 'native'), fine = manifest.surfaces.find(s => s.kind === 'fine');
   if (!manifest.mapData || !native || !fine || build.expiresAtMs <= Date.now()) return;
-  const transport = new WindTransport(source.cache, source.budget, source, 'background'), root = frameRoot(source.baseUrl, manifest, frame);
-  try { await readDescriptor(transport, source.cache, root, frame, { root, frame, buildId: manifest.buildId, expiresAtMs: build.expiresAtMs, native: native.grid, fine: fine.grid, signal }); }
+  const transport = new WindTransport(source.cache, source.budget, source, 'background'), run = runRoot(source.baseUrl, build);
+  try { await readDescriptor(transport, source.cache, framePath(run, frame), frame, { run, frame, build, native: native.grid, fine: fine.grid, signal }); }
   catch { /* the joining load reads again */ }
   finally { transport.releaseAll(); }
 }
 
-interface LoadRequest { root: string; frame: string; buildId: string; expiresAtMs: number; native: Grid; fine: Grid; signal: AbortSignal }
+interface LoadRequest { run: string; frame: string; build: PinnedBuild; native: Grid; fine: Grid; signal: AbortSignal }
 
 /**
- * Load the layout for the frame at `root` through the shared cache and check it against the
+ * Load the layout for the frame of `run` through the shared cache and check it against the
  * manifest grids. Every frame of a build normally shares one layout, served once per build. A
  * loaded layout wins; otherwise a loaded frame descriptor; otherwise background loads wait for the
  * layout and foreground loads, or background loads promoted while waiting, read the frame's own
@@ -92,9 +91,9 @@ interface LoadRequest { root: string; frame: string; buildId: string; expiresAtM
  * Returns `null` when the frame is missing or the build's product is unavailable, which it records.
  */
 export async function loadWindFrame(transport: WindTransport, cache: WindDataCache, request: LoadRequest): Promise<WindFrameLayout | null> {
-  const { native, fine } = request, layoutUrl = request.root.replace(/\/data\/[^/]+$/, '/data-layout');
+  const { native, fine, run, frame } = request, { buildId } = request.build.manifest, root = framePath(run, frame), layoutUrl = frameLayoutPath(run);
   let read: Read = null;
-  if (cache.hasReady(layoutUrl, WIND_FRAME_LIMIT) || (!transport.foreground && !cache.isLayoutMissing(request.buildId) && !cache.hasReady(request.root, WIND_FRAME_LIMIT))) {
+  if (cache.hasReady(layoutUrl, WIND_FRAME_LIMIT) || (!transport.foreground && !cache.isLayoutMissing(buildId) && !cache.hasReady(root, WIND_FRAME_LIMIT))) {
     let unsubscribe = () => {};
     try {
       const layout = readDescriptor(transport, cache, layoutUrl, null, request);
@@ -102,26 +101,26 @@ export async function loadWindFrame(transport: WindTransport, cache: WindDataCac
       const first = promoted ? await Promise.race([layout, promoted]) : await layout;
       if (first === 'promoted') {
         // The layout keeps loading for later frames; the transport holds it until its next releaseAll.
-        void layout.then(result => { if (result === null) cache.markLayoutMissing(request.buildId); }, error => { if (error instanceof WindFormatError) cache.markLayoutMissing(request.buildId); });
+        void layout.then(result => { if (result === null) cache.markLayoutMissing(buildId); }, error => { if (error instanceof WindFormatError) cache.markLayoutMissing(buildId); });
         read = null;
       } else {
         read = first;
-        if (read === null) cache.markLayoutMissing(request.buildId);
+        if (read === null) cache.markLayoutMissing(buildId);
       }
     } catch (error) {
       request.signal.throwIfAborted();
-      if (error instanceof WindFormatError) cache.markLayoutMissing(request.buildId);
+      if (error instanceof WindFormatError) cache.markLayoutMissing(buildId);
       read = null;
     } finally { unsubscribe(); }
   }
-  read ??= await readDescriptor(transport, cache, request.root, request.frame, request);
-  if (read === 'product-unavailable') { cache.markBuildUnavailable(request.buildId); return null; }
+  read ??= await readDescriptor(transport, cache, root, request.frame, request);
+  if (read === 'product-unavailable') { cache.markBuildUnavailable(buildId); return null; }
   if (!read) return null;
   const { entry, layout: descriptor } = read;
   const windTotal = windLayout(native.width, native.height, descriptor.tileSize, descriptor.levels);
   const fineTotal = windLayout(fine.width, fine.height, descriptor.fineTileSize);
   return {
-    entry, descriptor,
+    root, entry, descriptor,
     windMask: decodeTileMask(descriptor.windMask, windTotal.count) ?? undefined,
     fineMask: decodeTileMask(descriptor.fineMask, fineTotal.count) ?? undefined,
     windBytes: windTotal.chunkBytes, fineBytes: fineTotal.chunkBytes

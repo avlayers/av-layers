@@ -11,7 +11,7 @@ import type { LaunchPageProps } from './features/launches/launch-page';
 import { launchDirectoryUrl, parseLaunchRoute, syncBrowserPath, type LaunchRoute } from './features/launches/launch-route';
 import { hasPacks } from './features/packs/pack-flag';
 import { createSavedPlaces } from './features/sites/saved-places';
-import { LaunchCatalog } from './features/sites/site-slug';
+import { LaunchCatalog } from './features/sites/launch-catalog';
 import { reloadOnDeploy } from './platform/deploy-reload';
 import { readStored, safeStorage, writeStored } from './platform/storage';
 import { resolveUnits, toUnitPreferences, writeUnitPreferences, type LinkedUnits } from './platform/units';

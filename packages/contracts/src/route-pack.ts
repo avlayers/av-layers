@@ -6,7 +6,8 @@
  */
 import { renderedFrames, type ManifestV5 } from './publication.js';
 import { SAMPLE_BLOCK_SIZE } from './format.js';
-import { locateSampleCell, prepareGridGeometry, type Grid } from './geometry.js';
+import { planPreparedSample, sampleScratch } from './sample-reduction.js';
+import { prepareGridGeometry, type Grid } from './geometry.js';
 import { STAR_RATING_LAYER_IDS, type LayerId } from './layers.js';
 
 /**
@@ -179,15 +180,11 @@ export interface RoutePack extends RoutePackHeader {
 /** Native contributors surrounding this pack's fine cells, bounded by four per pack cell. */
 export function routePackNativeCells(grid: Grid, native: Grid, block: readonly [number, number]): number[] {
   const [columns, rows] = routePackCells(grid, block), geometry = prepareGridGeometry(grid), nativeGeometry = prepareGridGeometry(native);
-  const cells = new Set<number>();
+  const cells = new Set<number>(), scratch = sampleScratch();
   for (let row = 0; row < rows; row++) for (let column = 0; column < columns; column++) {
     const point = geometry.gridToGeographic(block[0] * ROUTE_PACK_SIDE + column, block[1] * ROUTE_PACK_SIDE + row);
-    const at = point && locateSampleCell(native, point.lat, point.lon, nativeGeometry);
-    if (!at) continue;
-    for (const dy of [0, 1]) for (const dx of [0, 1]) {
-      if ((dx && at.fractionX === 0) || (dy && at.fractionY === 0)) continue;
-      cells.add((at.row + dy) * native.width + (at.column + dx) % native.width);
-    }
+    const plan = point && planPreparedSample(native, nativeGeometry, point.lat, point.lon, scratch);
+    if (plan) for (const cell of plan.contributors) cells.add(cell.index);
   }
   return [...cells].sort((a, b) => a - b);
 }
