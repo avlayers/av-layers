@@ -1,5 +1,5 @@
 /** Applies a link to the state. Settings that the link does not contain are kept. */
-import { latLon, toKmh, xy, type LatLon, type Pos } from '@av/pilot';
+import { latLon, toKmh, xy, type LatLon } from '@av/pilot';
 import { formatGlidePolar } from '@av/versions';
 import { missedMoment, missedText, showMoment } from '../core/clock.ts';
 import type { Linked } from '../core/link/index.ts';
@@ -101,11 +101,4 @@ export function follow(link: Linked): void {
 export function tellMissed(): void {
   const missed = S.sent ? null : missedMoment();
   if (missed !== null) toast('history', missedText(missed));
-}
-
-/** The linked landing stays useful even when the linked day is outside the forecast. */
-export function missedPickup(): Pos | null {
-  const { linked } = S;
-  if (!linked?.pickup || linked.pickup !== pickupPlan() || linked.t !== S.t || missedMoment() === null) return null;
-  return S.pane === 'route' ? S.route.points.at(-1)! : S.glide.goal;
 }

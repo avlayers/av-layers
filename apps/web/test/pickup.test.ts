@@ -1,6 +1,7 @@
 /** The driver keeps the landing while the linked departure is outside the forecast. */
 import { describe, expect, it, vi } from 'vitest';
 import { clockAt, LOADING } from '@av/feed';
+import { xy } from '@av/pilot';
 import { S } from '../src/core/state.ts';
 import { tellMissed } from '../src/places/follow.ts';
 import { linkTo } from '../src/share/send.ts';
@@ -73,6 +74,43 @@ describe('a pickup link', () => {
     await settle();
     expect(textOf('.pickup-when b')).toBe('Thu 20, 14:10');
   });
+  it.each([
+    { day: 13, origin: 'Lisbon' },
+    { day: 20, origin: 'Lisbon' },
+    { day: 20, origin: 'Madrid' }
+  ])(
+    'keeps the departure instant across the Spanish border on August $day from $origin time',
+    async ({ day, origin }) => {
+      const at = (hour: number) => {
+        const now = Date.UTC(2026, 7, 13, hour, 30);
+        use(changed({ clock: ({ lat }) => clockAt(lat > 42.1 ? 'Europe/Madrid' : 'Europe/Lisbon', now) }));
+      };
+      at(21);
+      await open('route');
+      const north = origin === 'Lisbon';
+      S.route.points = north ? [xy(42.02, -8.69), xy(42.46, -8.72)] : [xy(42.18, -8.69), xy(41.74, -8.72)];
+      S.route.overGround = true;
+      [S.map.x, S.map.y] = xy(north ? 42.24 : 41.96, -8.72);
+      S.t = north ? 13 : 12;
+      await settle();
+      const link = pickupLink().replaceAll('08-13T', `08-${day}T`);
+      await open(link);
+      if (day === 20) {
+        unavailable();
+        at(22);
+        await settle();
+        if (north) {
+          unavailable();
+          at(23);
+          await settle();
+        }
+      }
+      expect(textOf('.pickup-when b')).toContain(`Thu ${day}`);
+      expect(new URLSearchParams(pickupLink()).get('routeAt')).toBe(`2026-08-${day}T11:00:00Z`);
+      await go('shut', 'later:1', 'show:pickup');
+      expect(new URLSearchParams(pickupLink()).get('routeAt')).toBe(`2026-08-${day}T12:00:00Z`);
+    }
+  );
   it('allows a different plan at the same clock time', async () => {
     await open('route', 'route-load:stubai');
     await open(pickupLink().replaceAll('08-13T', '08-12T'));

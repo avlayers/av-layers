@@ -7,22 +7,28 @@ import { lightHours } from './light.ts';
 import { middle, pickupPlan, S, type LinkedMoment } from './state.ts';
 import { dayHours, dayOf, DAYS, exactHour, heldToDay, hourOf, nearestHour, setDayHours, roundedHour } from './time.ts';
 
-let cached: { readonly key: string; readonly clock: Clock; readonly version: number } | null = null;
+let cached: { readonly key: string | LatLon; readonly clock: Clock; readonly version: number } | null = null;
 /** The next draw reads the time again. */
 export const tick = (): void => {
   if (cached) cached = { ...cached, version: -1 };
 };
 /** The clock at the last `syncClock`, which `S.t` belongs to. */
 export const clockNow = (): Clock => cached?.clock ?? feed().clock(middle());
+/** A pickup stays on the departure clock across time zones, including edits to the departure. */
+function pickupOrigin(): LatLon | null {
+  const { linked } = S;
+  if (!linked?.pickup || linked.pickup !== pickupPlan()) return null;
+  if (linked.t !== S.t) S.linked = { ...linked, t: S.t, ms: msOf(S.t) };
+  return linked.place;
+}
 /**
  * Changes to the clock of the place that is open now, with its daylight hours. Another place keeps the hour; a time zone that has loaded keeps
  * the moment. Every draw begins with it.
  */
 export function syncClock(): void {
-  const { linked } = S;
-  if (linked?.pickup && linked.t !== S.t && linked.pickup === pickupPlan()) S.linked = null;
-  const at = middle();
-  const key = `${at.lat.toFixed(1)},${at.lon.toFixed(1)}`;
+  const origin = pickupOrigin();
+  const at = origin ?? middle();
+  const key = origin ?? `${at.lat.toFixed(1)},${at.lon.toFixed(1)}`;
   const same = cached?.key === key ? cached : null;
   if (same?.version === dataVersion()) return;
   const clock = feed().clock(at);
@@ -30,7 +36,7 @@ export function syncClock(): void {
   const before = same?.clock ?? clock;
   const hasOtherHours = setDayHours(...lightHours(at, clock));
   const newDay = before.date(0) !== clock.date(0);
-  const isCorrected = correctHour(newDay);
+  const isCorrected = correctHour(!same || newDay);
   const isOther = hasOtherHours || before.zone !== clock.zone || newDay;
   if (isOther && !isCorrected) keepMoment(before, clock);
   if (isOther || isCorrected) {
@@ -54,10 +60,10 @@ export function showMoment(moment: Omit<LinkedMoment, 't' | 'zone'>): void {
 /** The moment of the opened link if it cannot be shown, epoch ms. Until time zones are loaded, days are those of the device. */
 export const missedMoment = (): number | null => (S.linked && !isShowable(S.linked) ? S.linked.ms : null);
 /** A time zone correction or a new day can bring a pickup into range. */
-function correctHour(newDay: boolean): boolean {
+function correctHour(checkPickup: boolean): boolean {
   const { linked } = S;
   if (linked?.t !== S.t || (linked.pickup && linked.pickup !== pickupPlan())) return false;
-  if (!(newDay && linked.pickup) && feed().clock(linked.place).zone === linked.zone) return false;
+  if (!(checkPickup && linked.pickup) && feed().clock(linked.place).zone === linked.zone) return false;
   showMoment(linked);
   return isShowable(linked);
 }
