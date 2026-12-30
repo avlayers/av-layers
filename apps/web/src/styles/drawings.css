@@ -537,6 +537,9 @@
     stroke: var(--wm-plan-text);
     stroke-width: 3;
   }
+  .route-thumb-start {
+    fill: var(--wm-ink);
+  }
 
   .wind-sign {
     --wind: currentcolor;

@@ -37,11 +37,16 @@ describe('XC whole-day defaults, FAI score badge, and 1-tap Launch -> Route', ()
     const pressed = () =>
       [...document.querySelectorAll('.xc-task[aria-pressed="true"]')].map(row => row.getAttribute('data-act'));
     expect(pressed()).toEqual(['route-xc:open']);
-    expect(textOf('[data-act="route-xc:open"]')).toContain('SW · ');
+    const row = (id: string) => document.querySelector(`[data-act="route-xc:${id}"]`)!;
+    expect(row('open').getAttribute('aria-label')).toContain(', SW, ');
+    expect(row('open.1').getAttribute('aria-label')).toContain(', NW, ');
+    expect(row('open').querySelector('svg')!.innerHTML).not.toBe(row('open.1').querySelector('svg')!.innerHTML);
     await go('route-xc:open.1');
     expect(S.route.points).not.toEqual(best);
     expect([S.route.suggestedMode, pressed()]).toEqual(['open', ['route-xc:open.1']]);
-    expect(textOf('[data-act="route-xc:open.1"]')).toContain('NW · ');
+    const seen = vi.spyOn(Element.prototype, 'scrollIntoView');
+    await go('route-page:legs', 'route-page:xc');
+    expect(seen.mock.contexts).toEqual([row('open.1')]);
   });
 
   it('defaults to Day start window, toggles to Hour, surfaces XContest points, FAI score badge, Danger/Model-edge cues, and opens Route from Launch in 1 tap', async () => {

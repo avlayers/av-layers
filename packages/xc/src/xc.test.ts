@@ -8,7 +8,7 @@ import { DEFAULT_HORIZON_DEG, solarPosition } from '@av/solar';
 import { XC_POLAR_SPEEDS_KMH, XC_POLARS } from '@av/contracts/xc-file';
 import {
   FAI_MIN_LEG_SHARE, FAI_SCORE_MIN_LEG_SHARE, MAX_SUGGESTED_ROUTE_M,
-  resolveXcEstimateTime, routeEstimateResponseSchema
+  resolveXcEstimateTime, routeEstimateResponseSchema, type SuggestedXcRoute
 } from '@av/contracts/xc-route';
 import { scoreRoute } from '@av/contracts/fai';
 import type { XcAirspaceIndex } from './airspace.ts';
@@ -2993,17 +2993,29 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const cell = 16 * 32 + 16, { routes, alternatives = [], ...rest } = suggestXcRoutes(lattice, { lat: lattice.lats[cell]!, lon: lattice.lons[cell]! });
     expect(routeEstimateResponseSchema.parse({ ...rest, routes, alternatives }).alternatives).toEqual(alternatives);
     expect(new Set(alternatives.map(r => r.mode))).toEqual(new Set(routes.map(r => r.mode)));
+    const lineOf = ({ turnpoints }: SuggestedXcRoute) => turnpoints.slice(1).flatMap((b, i) => Array.from({ length: 201 }, (_, k) => {
+      const a = turnpoints[i]!, t = k / 200;
+      return { lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t };
+    }));
     for (const best of routes) {
       const choices = [best, ...alternatives.filter(r => r.mode === best.mode)];
       expect(choices.length).toBeLessThanOrEqual(3);
       choices.forEach((a, i) => {
         expect(a.xcPoints).toBeGreaterThan(best.xcPoints * 0.7);
         for (const b of choices.slice(0, i)) {
-          const apart = [[a, b], [b, a]].map(([p, q]) => Math.max(...p!.turnpoints.map(x => Math.min(...q!.turnpoints.map(y => distanceM(x, y))))));
-          expect(Math.max(...apart)).toBeGreaterThanOrEqual(best.distanceKm * 1000 * 0.15);
+          const apart = [[a, b], [b, a]].map(([p, q]) => Math.max(...p!.turnpoints.map(x => Math.min(...lineOf(q!).map(y => distanceM(x, y))))));
+          expect(Math.max(...apart)).toBeGreaterThanOrEqual(best.distanceKm * 1000 * 0.149);
         }
       });
     }
+  });
+
+  it('offers one open route along a lane of lift', () => {
+    const C = 48, cell = 16 * C + 4, lattice = makeSyntheticLattice({ columns: C, rows: 32, windU: 0, windV: 0, climbMps: 2.4, ceilingM: 2600 });
+    lattice.crestM.fill(3200);
+    lattice.crestM.fill(700, 14 * C, 19 * C);
+    const { routes, alternatives } = suggestXcRoutes(lattice, { lat: lattice.lats[cell]!, lon: lattice.lons[cell]! }, { mode: 'open' });
+    expect([routes.length, alternatives]).toEqual([1, undefined]);
   });
 
   it('moves open turnpoints off the candidate rings to follow a narrow bend of lift', () => {

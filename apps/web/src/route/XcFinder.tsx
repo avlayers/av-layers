@@ -16,7 +16,8 @@ import {
 import { bearing, distance, pointName, ROUTE_SPEEDS, routeLine, type Format } from '@av/pilot';
 import { clamp } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
-import { Blank, Icon, Loading, Segments, Toggle } from '@av/ui';
+import { Blank, Icon, Loading, Segments, Svg, Toggle } from '@av/ui';
+import { useEffect, useRef } from 'preact/hooks';
 import { clockNow, msOf } from '../core/clock.ts';
 import { chosen, feed } from '../core/feed.ts';
 import { routeRun } from '../core/forecast.ts';
@@ -28,6 +29,7 @@ import { assign, NO_SCHEDULE, ownSpeed, S } from '../core/state.ts';
 import { dayOf, exactHour } from '../core/time.ts';
 import { XC_WING_OPTIONS } from '../core/xc-wings.ts';
 import { beginTask, xcOrigin, type NamedStanding } from './commands.ts';
+import { thumb } from './Saved.tsx';
 
 const XC_WINDOWS = [
   { value: 'hour', show: 'Hour' },
@@ -208,10 +210,9 @@ const tileBlank = (icon: IconName, label: string, retry?: string, verdict?: 'no'
 );
 const labelOf = (...parts: readonly (string | false | undefined)[]) => parts.filter(Boolean).join(', ');
 const noteChip = ([id, text]: readonly [IconName, string]) => (
-  <>
-    {' · '}
+  <small key={id}>
     <Icon id={id} size="xs" /> {text}
-  </>
+  </small>
 );
 
 function isActiveEstimate({ from, polar, controlled }: XcEstimate): boolean {
@@ -243,9 +244,11 @@ function finderBody(r: Reading<XcEstimate>, fromName: string | false | undefined
   const { clock, wind, units } = fmt;
   const rowOf = (m: XcMode, task: XcTask | undefined, rank: number) => {
     const [glyph, name] = MODE_META[m];
+    const notes = task ? taskNotes(task) : [];
     const head = (
       <b>
         <span aria-hidden="true">{glyph}</span> {!rank && name}
+        {notes.map(noteChip)}
       </b>
     );
     if (!task)
@@ -258,37 +261,36 @@ function finderBody(r: Reading<XcEstimate>, fromName: string | false | undefined
     const id = rank ? `${m}.${rank}` : m;
     const dist = fmt.distance(task.metres);
     const pts = `${Math.round(task.xcPoints)} pt`;
-    const sub = `${heading(task)} · ${clock(c.t(task.startMs))}–${clock(c.t(task.arrivalMs))} · ${wind(task.averageSpeedMps)} ${units.wind}`;
-    const notes = taskNotes(task);
+    const line = task.turnpoints.map(tp => tp.at);
+    const sub = `${clock(c.t(task.startMs))}–${clock(c.t(task.arrivalMs))} · ${wind(task.averageSpeedMps)} ${units.wind}`;
     const pressed =
-      active &&
-      (!S.route.suggestedMode || S.route.suggestedMode === m) &&
-      isSameLine(
-        S.route.points,
-        task.turnpoints.map(tp => tp.at)
-      );
+      active && (!S.route.suggestedMode || S.route.suggestedMode === m) && isSameLine(S.route.points, line);
     return (
       <button
         key={id}
         class="xc-task"
         data-act={`route-xc:${id}`}
         aria-pressed={pressed}
-        aria-label={labelOf(name, dist, pts, sub, controlled && CLEARANCE, ...notes.map(([, text]) => text), fromName)}
+        aria-label={labelOf(
+          name,
+          heading(task),
+          dist,
+          pts,
+          sub,
+          controlled && CLEARANCE,
+          ...notes.map(([, text]) => text),
+          fromName
+        )}
       >
+        <Svg of={thumb(line)} />
         <span>
-          {!rank && head}
-          <small>
-            {rank > 0 && head}
-            {sub}
-          </small>
+          {head}
+          <small>{sub}</small>
           {controlled && <small>{CLEARANCE}</small>}
         </span>
         <span>
           <strong>{dist}</strong>
-          <small>
-            {pts}
-            {notes.map(noteChip)}
-          </small>
+          <small>{pts}</small>
         </span>
       </button>
     );
@@ -303,8 +305,13 @@ function finderBody(r: Reading<XcEstimate>, fromName: string | false | undefined
 const INCLUDE = 'Include controlled airspace';
 export function XcFinder() {
   const [origin, inView] = xcOrigin();
+  const rows = useRef<HTMLDivElement>(null);
+  useEffect(
+    () => rows.current?.querySelector('.xc-task[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' }),
+    []
+  );
   return (
-    <div class="rows" data-scroll>
+    <div class="rows" data-scroll ref={rows}>
       <div class="xc-wing">
         <Segments act="xc-polar:" label="Wing class" value={S.xc.polar} options={XC_WING_OPTIONS} />
         <Segments act="xc-start:" label="Start window" value={S.xc.start} options={XC_WINDOWS} />

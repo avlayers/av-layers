@@ -1,5 +1,5 @@
 /** Multi-mode (`fai`, `flat`, `oar`, `open`) XC task optimizer over `buildCandidateGraph` and `createChainEvaluator`. */
-import { bearingDeg, destinationPoint, distanceM, normalizeLon } from '@av/contracts/geometry';
+import { bearingDeg, destinationPoint, distanceM, METRES_PER_DEGREE, normalizeLon, type GeographicPoint } from '@av/contracts/geometry';
 import type { XcPolarId } from '@av/contracts/layers';
 import {
   FAI_MIN_LEG_SHARE, FAI_SCORE_MIN_LEG_SHARE, FLAT_MIN_LEG_SHARE, XC_MULTIPLIERS,
@@ -29,7 +29,7 @@ const RANK_PRUNE_ALLOWANCE = 0.1;
 
 /** An alternative ranks at least this share of the best of its type, */
 const ALTERNATIVE_RANK = 0.85;
-/** and has a turnpoint this share of the best route's length away from the routes before it. */
+/** and has a turnpoint this share of the best route's length away from the line of the routes before it, or they have one from its line. */
 const ALTERNATIVE_APART = 0.15;
 const MAX_ALTERNATIVES = 2;
 /** The finer open search moves the turnpoints of `REFINE_SEEDS` routes by a share of the route, halved once no move ranks higher. */
@@ -41,6 +41,13 @@ const turnDeg = (a: CandidateVertex, b: CandidateVertex): number => {
 };
 /** Whether an open route through `mid` carries on away from launch to `far`. */
 const keepsGoing = (mid: CandidateVertex, far: CandidateVertex): boolean => turnDeg(mid, far) <= 55 && far.distM > mid.distM * 1.25;
+
+/** Metres from `at` to the leg `a`–`b`, on the plane around `at`. */
+function offLegM(at: GeographicPoint, a: GeographicPoint, b: GeographicPoint): number {
+  const k = Math.cos(at.lat * Math.PI / 180), [ax, bx] = [a, b].map(p => normalizeLon(p.lon - at.lon) * k) as [number, number], ay = a.lat - at.lat, by = b.lat - at.lat;
+  const dx = bx - ax, dy = by - ay, t = Math.min(1, Math.max(0, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(ax + t * dx, ay + t * dy) * METRES_PER_DEGREE;
+}
 
 interface FlownRoute {
   readonly route: SuggestedXcRoute;
@@ -474,9 +481,9 @@ export function suggestXcRoutes(
     pool.push(flown);
     if (flown.rank > (best.get(mode)?.rank ?? -1)) { best.set(mode, flown); evalCap = maxEvals; }
   };
-  /** Whether some turnpoint of either route is `m` metres from every turnpoint of the other. */
+  /** Whether some turnpoint of either route is `m` metres from the line of the other. */
   const isApart = (a: SuggestedXcRoute, b: SuggestedXcRoute, m: number) =>
-    [[a, b], [b, a]].some(([p, q]) => p!.turnpoints.some(x => q!.turnpoints.every(y => distanceM(x, y) >= m)));
+    [[a.turnpoints, b.turnpoints], [b.turnpoints, a.turnpoints]].some(([p, q]) => p!.some(x => q!.every((y, i) => !i || offLegM(x, q![i - 1]!, y) >= m)));
   /** The best route of one type and up to `n` more, best first, that each go to a different place. */
   const choices = (mode: XcRouteMode, n: number) => {
     const top = best.get(mode)!, kept = [top], apartM = top.route.distanceKm * 1000 * ALTERNATIVE_APART;
