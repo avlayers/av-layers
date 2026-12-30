@@ -8,6 +8,8 @@ export const XC_ROUTE_MODES = ['fai', 'flat', 'oar', 'open'] as const;
 export type XcRouteMode = (typeof XC_ROUTE_MODES)[number];
 export type XcShapeMode = 'open' | 'triangle';
 export type XcWindowMode = 'hour' | 'day';
+/** XC files hold longer flights as this distance. */
+export const XC_MAX_KM = 540;
 
 interface XcPolarSpec {
   readonly trimSpeedKmh: number;

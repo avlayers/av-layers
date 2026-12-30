@@ -112,7 +112,7 @@ export type XcPolar = XcPolarId;
 export type XcMode = XcRouteMode;
 export const XC_POLARS_LIST = XC_POLARS;
 export const XC_MODES_LIST = XC_ROUTE_MODES;
-export { XC_MAX_KM } from '@av/contracts/layers';
+export { XC_MAX_KM } from '@av/contracts/xc-polars';
 export interface XcOptions {
   readonly shape: XcShape;
   readonly window: XcWindow;

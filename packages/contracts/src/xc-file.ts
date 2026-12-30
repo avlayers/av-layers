@@ -1,6 +1,5 @@
-import { XC_POLARS, XC_POLAR_SPEEDS_KMH, type XcPolarId } from './xc-polars.ts';
+import { XC_MAX_KM, XC_POLARS, XC_POLAR_SPEEDS_KMH, type XcPolarId } from './xc-polars.ts';
 import * as z from './zod.ts';
-import { XC_MAX_KM } from './layers.ts';
 import { normalizeLon, type GeographicBounds } from './geometry.ts';
 import { encodeTileFile, inflateTile, parseTileFile, ROW_BYTES, tileRange, type TileRange } from './tile-file.ts';
 
