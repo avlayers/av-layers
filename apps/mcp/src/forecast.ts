@@ -1,5 +1,6 @@
+import pMap from 'p-map';
 import {
-  classifyForecastDays, readableRuns, launchTileHours, pointCardValues, SURFACE_VISIBILITY_BANDS_M, type PointFrame, dayStars, daytime, expectedDaylight, localMs, pointHourStars,
+  classifyForecastDays, readableRuns, launchTileHours, launchTileIndex, pointCardValues, SURFACE_VISIBILITY_BANDS_M, type PointFrame, dayStars, daytime, expectedDaylight, localMs, pointHourStars,
   LIFT_LAYERS, resolveAutoBuild, siteDay, wholeStars, zoneClock, type PinnedBuild
 } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
@@ -9,7 +10,7 @@ import { PRODUCTS } from '@av/contracts/models';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { AFTERNOON, askedDates, FULL_DAYS, keptList, MORNING, pastDays, pastDaysFit, pastFits, pastLists, pastModel, reachOf, runMonths } from './history.ts';
 import { applied, cause, daylightHourOpen, daylightOver, daysRanked, dayWindows, hourOf, judgeHour, localTime, reading, round, lowVisibility, MELLOW, NOT_ASSESSED, rulesOf, WINDOWS, withReason, type Goal, type Hour, type Rules } from './hours.ts';
-import { launchByDeadline, directions, distanceKm, eachOf, launchAt, nearbyLaunches, launchName, nearRow, SAME_PLACE_KM, siteAt, spot, spotOf, type LaunchAt, type NearLaunch } from './launches.ts';
+import { launchByDeadline, directions, distanceKm, LAUNCH_TILE_READS, launchAt, nearbyLaunches, launchName, nearRow, SAME_PLACE_KM, siteAt, type LaunchAt, type NearLaunch } from './launches.ts';
 import { overnightRain } from './rain.ts';
 import { AskError, appLink, autoPicker, basis, covers, pinnedBuild, today, weekday, type Api, type Options, type Place } from './runs.ts';
 import { ATTRIBUTION } from './site-catalogue.ts';
@@ -118,9 +119,8 @@ async function keptHours(api: PointApi, build: KeptBuild, launch: Place, signal:
   // Not ready means the API cannot tell yet: unread, not missing.
   if (tile === 'not-ready') throw new Error('kept launch file not ready');
   if (typeof tile === 'string') return null;
-  const exact = Array.from({ length: tile.latE5.length }, (_, i) => spot(tile.latE5[i]!, tile.lonE5[i]!)).indexOf(spotOf(launch));
   // An older catalogue's file has a launch since corrected at its old spot.
-  const index = exact >= 0 ? exact : tile.sites === SITE_TILES.version ? undefined : nearRow(tile, launch);
+  const index = launchTileIndex(tile, launch, 'first') ?? (tile.sites === SITE_TILES.version ? undefined : nearRow(tile, launch));
   if (index === undefined) return null;
   const hours = launchTileHours(tile, index, build);
   return { frames: hours.map(hour => hour.frame as PointFrame), aloft: new Map(hours.map(hour => [hour.frame.id, hour.aloft])), groundM: Number.isNaN(tile.groundM[index]!) ? null : tile.groundM[index]! };
@@ -160,14 +160,14 @@ export async function pointForecast(api: Api | PointApi, request: PointRequest, 
   const clockOf = (date: string) => { const row = pastRows.get(date); return !row ? now : 'hourlyFrom' in row && row.hourlyFrom !== undefined ? row.hourlyFrom : localMs(date, 0, timeZone); };
   // A failed read leaves its days unread, not the whole answer lost; so does the request cap. Newest first, a few tiles at a time.
   const keptRead = new Map<string, Awaited<ReturnType<typeof keptHours>> | 'unread' | 'budget'>();
-  if (past && at?.launch) await eachOf([...builds].reverse(), async ([id, build]) => {
+  if (past && at?.launch) await pMap([...builds].reverse(), async ([id, build]) => {
     keptRead.set(id, await keptHours(api as PointApi, build as KeptBuild, at.launch!, options.signal).catch(error => {
       options.signal.throwIfAborted();
       if (error instanceof UpstreamLimitError) return 'budget' as const;
       console.error('MCP kept launch file failed', String(error));
       return 'unread' as const;
     }));
-  });
+  }, { concurrency: LAUNCH_TILE_READS });
   const series = new Map(past ? [...keptRead].map(([id, read]) => [id, typeof read === 'object' && read ? read.frames : []] as const) : await Promise.all([...builds].map(async ([id, build]) => {
     const loader = api.pointSeries(build, place, { terrain: false, visibility: true });
     // Only the asked days' hours, and the evenings before for the rain: a whole run is up to seven days of pages.

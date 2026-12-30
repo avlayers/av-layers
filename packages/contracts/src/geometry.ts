@@ -14,6 +14,23 @@ export interface GeographicPoint { lat: number; lon: number }
 
 const RAD = Math.PI / 180;
 
+/** Web Mercator's latitude limit: `atan(sinh(π))` in degrees. */
+export const MERCATOR_MAX_LAT = 85.0511287798066;
+
+export function mercY(lat: number): number {
+  const clamped = Math.max(-MERCATOR_MAX_LAT, Math.min(MERCATOR_MAX_LAT, lat));
+  return Math.asinh(Math.tan(clamped * RAD));
+}
+
+export function invMercY(my: number): number {
+  return Math.atan(Math.sinh(my)) / RAD;
+}
+
+/** Pixel row of `lat` in a Mercator world `size` pixels square, north at 0. */
+export const worldY = (lat: number, size: number): number => (1 - mercY(lat) / Math.PI) / 2 * size;
+/** Latitude of pixel row `y` in a Mercator world `size` pixels (or tiles) square. */
+export const tileLat = (y: number, size: number): number => invMercY(Math.PI * (1 - 2 * y / size));
+
 /** MapLibre's Earth radius (`LngLat.distanceTo`), the one radius every route and map distance uses. */
 export const EARTH_RADIUS_M = 6_371_008.8;
 /** Ground metres per degree of latitude (and of longitude at the equator). */
@@ -33,11 +50,11 @@ export const snapGridCoordinate = (value: number): number => Math.abs(value - Ma
 interface LocatedSampleCell { column: number; row: number; fractionX: number; fractionY: number }
 
 /** Index of the cell that `planSample` would read. A miss is outside that grid. */
-export function locateSampleCell(grid: Grid, lat: number, lon: number, geometry?: GridGeometry | null): LocatedSampleCell | null {
+export function locateSampleCell(grid: Grid, lat: number, lon: number, geometry?: GridGeometry | null, out?: LocatedSampleCell): LocatedSampleCell | null {
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isSafeInteger(grid.width) || !Number.isSafeInteger(grid.height) || grid.width <= 0 || grid.height <= 0) return null;
   let x: number, y: number;
   if (grid.kind === 'regular-latlon') {
-    if (![grid.lon0, grid.lat0, grid.dx, grid.dy].every(Number.isFinite) || grid.dx === 0 || grid.dy === 0 || lat < -90 || lat > 90) return null;
+    if (!Number.isFinite(grid.lon0) || !Number.isFinite(grid.lat0) || !Number.isFinite(grid.dx) || !Number.isFinite(grid.dy) || grid.dx === 0 || grid.dy === 0 || lat < -90 || lat > 90) return null;
     x = snapGridCoordinate((lon - grid.lon0) / grid.dx);
     y = snapGridCoordinate((lat - grid.lat0) / grid.dy);
     if (grid.wrapLongitude) x = snapGridCoordinate(((x % grid.width) + grid.width) % grid.width);
@@ -51,7 +68,9 @@ export function locateSampleCell(grid: Grid, lat: number, lon: number, geometry?
   if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
   if ((!grid.wrapLongitude && (x < 0 || x > grid.width - 1)) || y < 0 || y > grid.height - 1) return null;
   const column = Math.floor(x), row = Math.floor(y);
-  return { column, row, fractionX: x - column, fractionY: y - row };
+  if (!out) return { column, row, fractionX: x - column, fractionY: y - row };
+  out.column = column; out.row = row; out.fractionX = x - column; out.fractionY = y - row;
+  return out;
 }
 
 export function nearerContributor(weight: number, row: number, column: number, bestWeight: number, bestRow: number, bestColumn: number): boolean {

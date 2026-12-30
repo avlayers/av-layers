@@ -1,7 +1,7 @@
 # `@av/versions`
 
 What v1 and v2 share while [both are deployed](../../docs/swap.md): the version
-switch, storage keys and link defaults.
+switch, storage keys, link defaults and [first-visit areas](src/homes.ts).
 
 ```ts
 import { loadVersions } from '@av/versions';

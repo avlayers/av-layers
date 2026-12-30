@@ -3,7 +3,7 @@ import { GeoJSONVT } from '@maplibre/geojson-vt';
 import { fromGeojsonVt } from '@maplibre/vt-pbf';
 import type { PinnedBuild } from '@av/client';
 import { inTile } from '@av/client/route/airspace';
-import { tileKey, TILE_EXTENT, TILE_ZOOM } from '@av/client/route/airspace-format';
+import { tileKey, TILE_EXTENT, TILE_ZOOM } from '@av/contracts/airspace';
 import { DEFAULT_TRANSECT_COLUMNS } from '@av/contracts/transect';
 import { LaunchClient } from '../src/upstream.ts';
 import { readAirspace, readWave } from '../src/overlays.ts';

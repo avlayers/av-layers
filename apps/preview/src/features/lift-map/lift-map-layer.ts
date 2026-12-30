@@ -115,11 +115,6 @@ precision highp float;
 in vec2 positions;
 in vec2 texCoords;
 out vec2 v_tex;
-// texelLines (lift-colour.ts).
-float texelLines(uint flag) {
-  float share = float((flag >> ${STAR_HAZARD_SHIFT}u) & 15u) / 15.0;
-  return share > 0.0 ? max(0.5, min(1.0, share / 0.5)) : 0.0;
-}
 
 void main(void) {
   vec4 commonPosition;

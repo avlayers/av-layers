@@ -274,15 +274,15 @@ export function satelliteActive(view: { readonly satelliteVisible?: boolean }, i
 
 const HILLSHADE = {
   'hillshade-method': 'multidirectional' as const,
-  'hillshade-illumination-direction': [315, 270, 355, 30] as never,
-  'hillshade-illumination-altitude': [30, 35, 35, 45] as never
+  'hillshade-illumination-direction': [315, 270, 355, 30],
+  'hillshade-illumination-altitude': [30, 35, 35, 45]
 };
 
-function hillshadeRamp(low: unknown, high: unknown): unknown[] {
+function hillshadeRamp(low: number | ExpressionSpecification, high: number | ExpressionSpecification): ExpressionSpecification {
   return ['interpolate', ['linear'], ['zoom'], 12, low, 15, high];
 }
 
-function multidirectionalColorRamp([low, high]: readonly [string, string]): unknown[] {
+function multidirectionalColorRamp([low, high]: readonly [string, string]): ExpressionSpecification {
   return hillshadeRamp(['literal', [low, low, low, low]], ['literal', [high, high, high, high]]);
 }
 
@@ -397,7 +397,7 @@ function basemapLayers(theme: MapTheme, hidden = false, satellite = false): Laye
   const layout = hidden ? { visibility: 'none' as const } : undefined;
   return [
     { id: TERRAIN_BG_ID, type: 'background', paint: { 'background-color': t.ocean } },
-    { id: TERRAIN_RELIEF_ID, type: 'color-relief', source: TERRAIN_SOURCE_ID, layout, paint: { 'color-relief-color': t.relief as never, 'color-relief-opacity': 1 } },
+    { id: TERRAIN_RELIEF_ID, type: 'color-relief', source: TERRAIN_SOURCE_ID, layout, paint: { 'color-relief-color': t.relief, 'color-relief-opacity': 1 } },
     {
       id: TERRAIN_HILLSHADE_BASE_ID,
       type: 'hillshade',
@@ -405,8 +405,8 @@ function basemapLayers(theme: MapTheme, hidden = false, satellite = false): Laye
       layout,
       paint: {
         ...HILLSHADE,
-        'hillshade-shadow-color': [t.baseShadow, t.baseShadow, t.baseShadow, t.baseShadow] as never,
-        'hillshade-highlight-color': [t.baseHighlight, t.baseHighlight, t.baseHighlight, t.baseHighlight] as never,
+        'hillshade-shadow-color': [t.baseShadow, t.baseShadow, t.baseShadow, t.baseShadow],
+        'hillshade-highlight-color': [t.baseHighlight, t.baseHighlight, t.baseHighlight, t.baseHighlight],
         'hillshade-accent-color': t.baseAccent,
         'hillshade-exaggeration': t.baseExaggeration
       }
@@ -427,10 +427,10 @@ function basemapLayers(theme: MapTheme, hidden = false, satellite = false): Laye
       paint: {
         ...HILLSHADE,
         'hillshade-illumination-anchor': 'map',
-        'hillshade-shadow-color': multidirectionalColorRamp(t.topShadow) as never,
-        'hillshade-highlight-color': multidirectionalColorRamp(t.topHighlight) as never,
+        'hillshade-shadow-color': multidirectionalColorRamp(t.topShadow),
+        'hillshade-highlight-color': multidirectionalColorRamp(t.topHighlight),
         'hillshade-accent-color': t.topAccent,
-        'hillshade-exaggeration': hillshadeRamp(...t.topExaggeration) as never
+        'hillshade-exaggeration': hillshadeRamp(...t.topExaggeration)
       }
     },
     ...buildOverlayLayers(t)

@@ -16,6 +16,7 @@
     "@av/versions": "workspace:*",
     "@modelcontextprotocol/server": "2.6.0",
     "p-limit": "7.3.3",
+    "p-map": "7.1.2",
     "zod": "catalog:"
   },
   "devDependencies": {

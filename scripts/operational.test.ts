@@ -155,11 +155,9 @@ describe('declarative workflows', () => {
       expect(record(jobs[name]).environment).toBe('${{ inputs.environment }}');
       expect(stepSecret(jobs[name], run)).toBe('${{ secrets.R2_SECRET_ACCESS_KEY }}');
     }
-    for (const [name, run] of [['series', 'pnpm operations forecast-series'], ['launches', 'pnpm operations launch-file'], ['xc', 'pnpm operations xc-file']]) {
-      const copy = record(record(workflow('forecast-series.yml').jobs)[name]);
-      expect(copy.environment).toBe('${{ matrix.environment }}');
-      expect(stepSecret(copy, run)).toBe('${{ secrets.R2_SECRET_ACCESS_KEY }}');
-    }
+    const copy = record(record(workflow('forecast-series.yml').jobs).copy);
+    expect(copy.environment).toBe('${{ matrix.build.environment }}');
+    expect(stepSecret(copy, 'pnpm operations "$WRITER"')).toBe('${{ secrets.R2_SECRET_ACCESS_KEY }}');
     const maintenance = record(record(workflow('maintenance.yml').jobs).maintain);
     expect(maintenance.environment).toBe("${{ inputs.environment || 'production' }}");
     expect(stepSecret(maintenance, 'pnpm operations maintenance')).toBe('${{ secrets.R2_SECRET_ACCESS_KEY }}');
@@ -184,17 +182,37 @@ describe('declarative workflows', () => {
     expect(record(pin.with).name).toBe('forecast-published-${{ env.MODEL }}');
     const series = workflow('forecast-series.yml'), jobs = record(series.jobs);
     expect(record(series.on).workflow_run).toEqual({ workflows: ['Forecast'], types: ['completed'] });
-    for (const [name, group, run] of [['series', 'forecast-series', 'forecast-series'], ['launches', 'launch-file', 'launch-file'], ['xc', 'xc-file', 'xc-file']]) {
-      const copy = record(jobs[name]);
-      // Neither waits for the other: the launch file lands even when the larger copy fails.
-      expect(copy.needs).toBe('discover');
-      expect(record(copy.concurrency)).toEqual({ group: `${group}-\${{ matrix.environment }}-\${{ matrix.model }}`, 'cancel-in-progress': false });
-      expect(copy.environment).toBe('${{ matrix.environment }}');
-      expect(record(copy.env).SERIES_BUILD_ID).toBe('${{ matrix.buildId }}');
-      expect(record(copy.env).RESUME_RUN_ID).toBe('');
-      expect(copy.permissions).toEqual({ contents: 'read' });
-      expect(steps(copy).find(step => step.run === `pnpm operations ${run}`)).toBeTruthy();
-    }
+    const copy = record(jobs.copy);
+    expect(Object.keys(jobs)).toEqual(['discover', 'copy']);
+    expect(copy.needs).toBe('discover');
+    expect(copy.if).toBe("${{ needs.discover.result == 'success' && needs.discover.outputs.count != '0' }}");
+    expect(copy.strategy).toEqual({
+      'fail-fast': false,
+      matrix: {
+        build: '${{ fromJSON(needs.discover.outputs.matrix).include }}',
+        writer: [
+          { command: 'forecast-series', label: 'Series copy', timeout: 45 },
+          { command: 'launch-file', label: 'Launch file', timeout: 90 },
+          { command: 'xc-file', label: 'XC file', timeout: 30 }
+        ]
+      }
+    });
+    expect(copy.name).toBe('${{ matrix.writer.label }} ${{ matrix.build.model }}');
+    expect(copy['timeout-minutes']).toBe('${{ matrix.writer.timeout }}');
+    expect(copy.concurrency).toEqual({
+      group: '${{ matrix.writer.command }}-${{ matrix.build.environment }}-${{ matrix.build.model }}', 'cancel-in-progress': false
+    });
+    expect(copy.env).toEqual({
+      TARGET_ENV: '${{ matrix.build.environment }}', MODEL: '${{ matrix.build.model }}',
+      SERIES_BUILD_ID: '${{ matrix.build.buildId }}', RESUME_RUN_ID: ''
+    });
+    expect(copy.permissions).toEqual({ contents: 'read' });
+    const copySteps = steps(copy);
+    expect(copySteps).toHaveLength(4);
+    expect(copySteps[0]).toMatchObject({ uses: expect.stringMatching(/^actions\/checkout@/), with: { ref: '${{ github.sha }}', 'persist-credentials': false } });
+    expect(copySteps[1]).toEqual({ uses: './.github/actions/setup' });
+    expect(copySteps[2]).toMatchObject({ if: "matrix.writer.command == 'xc-file'", env: { GH_TOKEN: '${{ github.token }}' }, run: expect.stringContaining('airspace-release.ts fetch') });
+    expect(copySteps[3]).toMatchObject({ run: 'pnpm operations "$WRITER"', env: { WRITER: '${{ matrix.writer.command }}' } });
     const discover = record(jobs.discover);
     expect(String(discover.if)).toContain("github.event.workflow_run.head_branch == 'main'");
     expect(steps(discover).find(step => step.run === 'node --import tsx scripts/series-dispatch.ts list')?.env).toMatchObject({ GH_TOKEN: '${{ github.token }}' });
@@ -313,7 +331,7 @@ describe('declarative workflows', () => {
       "${{ inputs.cycle || '' }}": '', "${{ inputs['allow-same-cycle'] || false }}": flag, "${{ inputs['resume-run-id'] || '' }}": resume,
       "${{ inputs['retain-full-artifacts'] || false }}": flag, "${{ inputs['wind-data'] }}": flag,
       '${{ inputs.action }}': build ? 'rollback' : 'cleanup', "${{ inputs['build-id'] }}": build, '${{ matrix.shard.id }}': '0',
-      '${{ matrix.environment }}': environment, '${{ matrix.model }}': DEFAULT_MODEL, '${{ matrix.buildId }}': build,
+      '${{ matrix.build.environment }}': environment, '${{ matrix.build.model }}': DEFAULT_MODEL, '${{ matrix.build.buildId }}': build,
       '${{ vars.API_BASE_URL }}': 'https://api.example/', '${{ vars.PAGES_PROJECT_NAME }}': 'windy-av-preview',
       '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}': '0'.repeat(32), '${{ secrets.CLOUDFLARE_API_TOKEN }}': 'token', '${{ secrets.FORECAST_SHARD_CREDENTIAL_KEY }}': 'ab'.repeat(32),
       '${{ secrets.R2_ACCESS_KEY_ID }}': 'access', '${{ secrets.R2_SECRET_ACCESS_KEY }}': 'secret', [terrainCatalog]: '{}'
@@ -324,16 +342,20 @@ describe('declarative workflows', () => {
       const file = workflow(name);
       for (const job of Object.values(record(file.jobs)).map(record)) {
         for (const step of job.steps ? steps(job) : []) {
-          const operation = /^pnpm operations ([\w-]+)$/.exec(String(step.run))?.[1] as Operation | undefined;
-          if (!operation) continue;
-          const env: Record<string, unknown> = { ...record(file.env ?? {}), ...record(job.env ?? {}), ...record(step.env ?? {}) };
-          const read = Object.fromEntries(OPERATION_ENV[operation].filter(key => key in env).map(key => {
-            const value = String(env[key]);
-            if (!(value in values)) throw new Error(`${name} ${operation} ${key}: no representative value for ${value}`);
-            return [key, values[value]];
-          }));
-          expect(() => parseWorkflowEnv(OPERATION_ENV[operation], { ...runner, ...read }), `${name} ${operation}`).not.toThrow();
-          checked.add(operation);
+          const literal = /^pnpm operations ([\w-]+)$/.exec(String(step.run))?.[1];
+          const operations = step.run === 'pnpm operations "$WRITER"'
+            ? list(record(record(job.strategy).matrix).writer).map(writer => record(writer).command)
+            : literal ? [literal] : [];
+          for (const operation of operations as Operation[]) {
+            const env = { ...record(file.env ?? {}), ...record(job.env ?? {}), ...record(step.env ?? {}) };
+            const read = Object.fromEntries(OPERATION_ENV[operation].filter(key => key in env).map(key => {
+              const value = String(env[key]);
+              if (!(value in values)) throw new Error(`${name} ${operation} ${key}: no representative value for ${value}`);
+              return [key, values[value]];
+            }));
+            expect(() => parseWorkflowEnv(OPERATION_ENV[operation], { ...runner, ...read }), `${name} ${operation}`).not.toThrow();
+            checked.add(operation);
+          }
         }
       }
     }

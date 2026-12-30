@@ -1,10 +1,11 @@
 import type { GeoPoint } from '@av/client';
-import { decodeIndex, eachRow, paraglidingExcludedName, validSection, type Site, type SiteIndex } from '@av/client/sites';
-import { SITE_TILE_MASK, SITE_TILES } from './site-tiles';
-import { distanceM, EARTH_RADIUS_M, lonNear, worldY } from '../map/mercator';
+import { hasSiteTile } from '@av/client/site-inventory';
+import { decodeIndex, eachRow, SITE_ZOOM, siteTileAt as tileKey, siteTileKey, paraglidingExcludedName, validSection, type Site, type SiteIndex } from '@av/client/sites';
+import { SITE_TILES } from '@av/client/site-version';
+import { distanceM, EARTH_RADIUS_M, worldY } from '../map/mercator';
 import { sameSavedSpot, spotKey, type SavedPlace } from './saved-places';
 
-export { decodeIndex, type Site } from '@av/client/sites';
+export { type Site } from '@av/client/sites';
 
 /** A tile's launches from every source, as columns. */
 interface SiteTile {
@@ -16,8 +17,6 @@ interface SiteTile {
   readonly ref: Uint32Array;
 }
 
-/** Tiles are z6 Web Mercator tiles; `pnpm sites:build` writes one file per non-empty tile. */
-export const TILE_ZOOM = 6;
 const SITE_LABEL_CHARS = 28;
 const TRAILING_SITE_BRACKET = /\s*(\([^()]*\)|\[[^[\]]*\])\s*$/;
 const SITE_RESTRICTION_KEYWORD = /\b(?:no[\s-]*fly|closed|do[\s-]+not[\s-]+fly|prohibited|banned|forbidden|restricted|private|permit|stengt)\b/i;
@@ -41,32 +40,22 @@ export function shortenSiteLabel(name: string): string {
   }
   return `${trimmed.slice(0, SITE_LABEL_CHARS - 1).trimEnd()}…`;
 }
-const N = 2 ** TILE_ZOOM;
-export const hasSiteTile = (key: number): boolean =>
-  Number.isInteger(key) && key >= 0 && key < N * N && (SITE_TILE_MASK[key >> 5]! & (1 << (key & 31))) !== 0;
+const N = 2 ** SITE_ZOOM;
 const RAD = Math.PI / 180;
 /** Tiles one view asks for, nearest the centre first. */
 const MAX_TILES = 24;
 const RETRY_MS = 60_000;
 
-const tileX = (lon: number) => Math.min(N - 1, Math.floor((lonNear(lon, 0) + 180) / 360 * N));
-/** Fractional tile row of `lat`. */
-const rowOf = (lat: number): number => worldY(lat, N);
-const tileY = (lat: number) => Math.min(N - 1, Math.max(0, Math.floor(rowOf(lat))));
-
-/** The z6 Web Mercator tile holding `lat`, `lon`, as `x * 64 + y`. */
-export function tileKey(lat: number, lon: number): number {
-  return tileX(lon) * N + tileY(lat);
-}
+const rowOf = (lat: number) => worldY(lat, N);
 
 /** Published tiles covering `bounds` padded by half its size on every side, nearest `center` first. */
 export function tilesFor(bounds: { west: number; south: number; east: number; north: number }, center: GeoPoint, published?: ReadonlySet<number>): number[] {
   const x0 = (bounds.west + 180) / 360 * N, x1 = (bounds.east + 180) / 360 * N;
   const y0 = rowOf(bounds.north), y1 = rowOf(bounds.south), padX = (x1 - x0) / 2, padY = (y1 - y0) / 2;
-  const cx = tileX(center.lon), cy = tileY(center.lat), keys = new Map<number, number>();
+  const centerKey = tileKey(center.lat, center.lon), cx = Math.floor(centerKey / N), cy = centerKey % N, keys = new Map<number, number>();
   for (let x = Math.floor(x0 - padX); x <= Math.floor(x1 + padX) && x - Math.floor(x0 - padX) < N; x++) {
     for (let y = Math.max(0, Math.floor(y0 - padY)); y <= Math.min(N - 1, Math.floor(y1 + padY)); y++) {
-      const wrapped = ((x % N) + N) % N, key = wrapped * N + y;
+      const wrapped = ((x % N) + N) % N, key = siteTileKey(wrapped, y);
       const dx = Math.min(Math.abs(wrapped - cx), N - Math.abs(wrapped - cx));
       if (published?.has(key) ?? hasSiteTile(key)) keys.set(key, Math.min(keys.get(key) ?? Infinity, dx * dx + (y - cy) ** 2));
     }

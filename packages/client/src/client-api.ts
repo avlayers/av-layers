@@ -391,7 +391,7 @@ export class ForecastClient {
     validatePoint(point);
     const result = await this.terrainCache.read(this.baseUrl, this.fetchImpl, build, point, {
       signal: options.signal,
-      timeoutMs: Math.min(this.requestTimeoutMs, 2_500),
+      timeoutMs: this.requestTimeoutMs,
     });
     assertNotExpired(build.manifest.expiresAt, this.now());
     return result;

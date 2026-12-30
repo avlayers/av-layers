@@ -144,7 +144,7 @@ export function createPackNetwork(tileJsonUrl: string) {
       };
       // A run with a series copy, which never holds native wind: fine in windows of `state.series` frames and the other kinds in twice as many, each chunk as its frames in order.
       const size = (kind: string) => state.series! * (kind === 'fine' ? 1 : 2);
-      if (state.series && url === `${root}/series`) return Response.json({ frames, kinds: [...new Set(tiles().map(tile => tile.kind))].filter(kind => kind !== 'wind').map(kind => ({ kind, chunkBytes: tiles().find(tile => tile.kind === kind)!.bytes, window: size(kind) })) });
+      if (state.series && url === `${root}/series`) return Response.json({ frames, kinds: [...new Set(tiles().map(tile => tile.kind))].filter(kind => kind !== 'wind').map(kind => ({ kind, chunkBytes: tiles().find(tile => tile.kind === kind)!.bytes, chunks: Math.max(...tiles().filter(tile => tile.kind === kind).map(tile => tile.tile)) + 1, window: size(kind) })) });
       const windowed = /\/series\/pack\?runs=(.+)$/.exec(url);
       if (state.series && url.startsWith(root) && windowed) {
         const runs = windowed[1]!.split(',').map(run => {

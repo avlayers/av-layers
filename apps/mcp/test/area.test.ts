@@ -124,6 +124,18 @@ const ask = (request: Record<string, unknown> = {}) => ({ ...place, date, model:
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
+it('keeps adjacent tiles across an index page in separate spans of one fallback request', async () => {
+  // At 33 tiles per row, tile columns 16 and 17 on row 15 are slots 511 and 512.
+  const pinned = build({ ...native, width: 33 * 64, height: 16 * 64 }, 1);
+  const { client, calls } = api(pinned, {}, { series: false });
+  const [rain] = await readFields(client, pinned, [{
+    layer: 'precip-rate', frames: ['h000'], bounds: [17.8, 37, 17.96, 37.16], native: true, maxCells: 60
+  }], 40, signal);
+  expect(calls.filter(url => url.includes('/pack?')).map(url => new URL(url, 'https://api.test').searchParams.get('spans')))
+    .toEqual(['field-precip-rate:511-511,field-precip-rate:512-512']);
+  expect(rain && 'frames' in rain && rain.frames.has('h000')).toBe(true);
+});
+
 it('reads both fields from three tile-windows a pack and decodes what the API stored', async () => {
   const pinned = build(), { client, calls } = api(pinned, { rain: x => ({ mmh: x / 100 }) });
   const [rain] = await readFields(client, pinned, [{ layer: 'precip-rate', bounds: [7.9, 46.4, 8.35, 46.6], frames: ['h010', 'h011', 'h013'], maxCells: 60 }], 40, signal);
@@ -141,6 +153,26 @@ it('reads both fields from three tile-windows a pack and decodes what the API st
   expect(calls.some(call => /\/data\/[^/]+\/pack/.test(call))).toBe(false);
 });
 
+it('reads a short final window and falls back on duplicate kinds or reordered frames', async () => {
+  const pinned = build(native, 14), bounds = [7.95, 46.45, 8.05, 46.55] as const;
+  const asks = [{ layer: 'precip-rate' as const, bounds, frames: ['h013'], maxCells: 60 }];
+  for (const mismatch of ['none', 'kinds', 'frames']) {
+    const { client, calls } = api(pinned, { rain: (_x, _y, h) => ({ mmh: h }) });
+    const load = client.seriesLayout.bind(client);
+    client.seriesLayout = async (...args) => {
+      const layout = (await load(...args))!;
+      if (mismatch === 'kinds') layout.kinds.push(layout.kinds[0]!);
+      if (mismatch === 'frames') layout.frames.reverse();
+      return layout;
+    };
+    const [rain] = await readFields(client, pinned, asks, 40, signal);
+    if (!rain || !('frames' in rain)) throw new Error('not read');
+    expect(rain.frames.get('h013')!.mosaic.values).toContain(1300);
+    expect(calls.at(-1)).toContain(mismatch === 'none' ? '/series/pack?runs=field-precip-rate%3A1%3A1&order=plane' : '/data/h013/pack?spans=');
+    expect(calls).toHaveLength(3);
+  }
+});
+
 it('picks the finest level whose padded box fits, a coarser one for a wider circle', async () => {
   const pinned = build(), { client } = api(pinned, {});
   const [wide] = await readFields(client, pinned, [{ layer: 'precip-rate', bounds: [7.3, 46.1, 8.7, 46.9], frames: ['h010'], maxCells: 60 }], 40, signal);
@@ -148,6 +180,21 @@ it('picks the finest level whose padded box fits, a coarser one for a wider circ
   expect(wide).toMatchObject({ stride: 4 });
   const [lines] = await readFields(client, pinned, [{ layer: 'bl-convergence', bounds: [7.3, 46.1, 8.7, 46.9], frames: ['h010'], maxCells: 120, native: true }], 40, signal);
   expect(lines).toEqual({ layer: 'bl-convergence', missing: 'too-large' });
+});
+
+it('preserves ordered, escaped frame spans, including explicit singletons', async () => {
+  const pinned = build(), { client, calls } = api(pinned, {}, { series: false });
+  const bounds = [7.95, 46.45, 8.05, 46.55] as const;
+  await readFields(client, pinned, [
+    { layer: 'precip-rate', bounds, frames: ['h010', 'h011'], maxCells: 60 },
+    { layer: 'bl-convergence', bounds, frames: ['h010'], maxCells: 60 }
+  ], 40, signal);
+  const root = `/v1/models/gfs/runs/${pinned.manifest.buildId}`;
+  expect(calls).toEqual([
+    `${root}/data-layout`, `${root}/series`,
+    `${root}/data/h010/pack?spans=field-precip-rate%3A1-1%2Cfield-bl-convergence%3A1-1`,
+    `${root}/data/h011/pack?spans=field-precip-rate%3A1-1`
+  ]);
 });
 
 it('falls back to one frame pack an hour where the series copy is missing, and only on 404 or 400', async () => {
@@ -168,6 +215,19 @@ it('falls back to one frame pack an hour where the series copy is missing, and o
   expect(busy.calls.filter(call => /\/data\/[^/]+\/pack/.test(call))).toHaveLength(0);
 });
 
+it('spends the remaining budget on the earliest requested hours when series packs fail in reverse order', async () => {
+  const pinned = build(), frames = ['h002', 'h005', 'h012', 'h013'];
+  const { client, calls, meter } = api(pinned, {}, { failSeries: 404 }), pack = client.seriesPack.bind(client);
+  vi.spyOn(client, 'seriesPack').mockImplementationOnce(async (...args) => {
+    try { return await pack(...args); }
+    finally { await new Promise<void>(resolve => setImmediate(resolve)); }
+  });
+  const [rain] = await readFields(client, pinned, [{ layer: 'precip-rate', bounds: [7.55, 46.6, 8.45, 46.8], frames, maxCells: 120, native: true }], 10, signal);
+  expect(meter.units).toBe(6);
+  expect(calls.slice(4).map(path => path.split('/').at(-2))).toEqual(frames.slice(0, 2));
+  expect(rain && 'frames' in rain && [...rain.frames.keys()].sort()).toEqual(frames.slice(0, 2));
+});
+
 it('stops at the request limit and names what it left unread', async () => {
   const pinned = build(), { client, meter } = api(pinned, {}, { series: false });
   const [read] = await readFields(client, pinned, [{ layer: 'precip-rate', bounds: [7.95, 46.45, 8.05, 46.55], frames: pinned.manifest.frames.map(frame => frame.id), maxCells: 60 }], 6, signal);
@@ -178,6 +238,47 @@ it('stops at the request limit and names what it left unread', async () => {
   if (answer.kind !== 'ok') return;
   // 24 frame packs fit under 40 requests: every hour of a night read is read.
   expect(answer.basis.hours_unread).toBe('none');
+});
+
+it('settles the four started frame reads on cancellation and spends no more units', async () => {
+  const pinned = build(), frames = pinned.manifest.frames.map(frame => frame.id), stop = new AbortController();
+  const { client, calls, meter } = api(pinned, {}, { series: false }), read = client.framePack.bind(client);
+  let active = 0, peak = 0;
+  const started = vi.spyOn(client, 'framePack').mockImplementation(async (...args) => {
+    peak = Math.max(peak, ++active);
+    try {
+      const reading = read(...args);
+      if (active === 4) stop.abort();
+      return await reading;
+    } finally { active--; }
+  });
+  await readFields(client, pinned, [{ layer: 'precip-rate', bounds: [7.95, 46.45, 8.05, 46.55], frames, maxCells: 60 }], 200, stop.signal);
+  meter.closed = true;
+  expect([peak, active]).toEqual([4, 0]);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(started).toHaveBeenCalledTimes(4);
+  expect(meter.units).toBe(6);
+  expect(calls.slice(2).map(path => path.split('/').at(-2))).toEqual(frames.slice(0, 4));
+});
+
+it('prioritizes the earliest frames when the fields have different window widths', async () => {
+  const pinned = build(), frames = pinned.manifest.frames.map(frame => frame.id), { client, meter } = api(pinned, {});
+  const load = client.seriesLayout.bind(client);
+  client.seriesLayout = async (...args) => {
+    const layout = (await load(...args))!;
+    layout.kinds.find(kind => kind.kind === 'field-precip-rate')!.window = 6;
+    return layout;
+  };
+  const packs = vi.spyOn(client, 'seriesPack').mockImplementation(async (_build, { bytes }) => {
+    meter.units++;
+    await new Promise<void>(resolve => setImmediate(resolve));
+    return new Uint8Array(bytes);
+  });
+  const area = { bounds: [7.55, 46.6, 8.45, 46.8] as const, frames, maxCells: 120, native: true };
+  const reads = await readFields(client, pinned, [{ ...area, layer: 'precip-rate' }, { ...area, layer: 'bl-convergence' }], 10, signal);
+  expect(meter.units).toBe(5);
+  expect(packs.mock.calls.map(([, { runs }]) => runs.split(',')[0])).toEqual(['field-bl-convergence:0:0', 'field-precip-rate:0:0', 'field-precip-rate:1:0']);
+  for (const read of reads) expect(read && 'frames' in read && [...read.frames.keys()].sort()).toEqual(frames.slice(0, 12));
 });
 
 it('keeps every pack within the API limits, and a cut read loses the late hours of both fields', async () => {
@@ -196,8 +297,10 @@ it('keeps every pack within the API limits, and a cut read loses the late hours 
   const windows = full.calls.filter(call => call.includes('/series/pack')).map(call => new URLSearchParams(call.split('?')[1]).get('runs')!.split(',').map(run => Number(run.split(':')[1])));
   expect(windows.flat()).toEqual([...windows.flat()].sort((a, b) => a - b));
   const first = windows.filter(pack => pack.every(window => window === 0)).length;
-  const { client } = api(pinned, {});
+  const { client, calls, meter } = api(pinned, {});
   const cut = await readFields(client, pinned, asks, (2 + first) * 2, signal);
+  expect(meter.units).toBe(5);
+  expect(calls).toEqual(full.calls.slice(0, 5));
   for (const read of cut) expect(read && 'frames' in read && [...read.frames.keys()].sort()).toEqual(frames.slice(0, 12));
 });
 
@@ -248,8 +351,8 @@ it('reads and unpacks framePack spans straddling the 511..512 shard boundary wit
     expect((mosaic.values[texel]! - mosaic.offset) / mosaic.scale).toBeCloseTo(col / 10, 5);
   }
   // The fake handler enforces chunkSpan()'s 512-tile page and WIND_SPAN_MAX_TILES bounds with HTTP 400.
-  await expect(client.framePack(pinned, 'h010', 'field-precip-rate:511-512', 2 * FIELD_CHUNK_BYTES, signal)).rejects.toMatchObject({ status: 400 });
-  await expect(client.framePack(pinned, 'h010', `field-precip-rate:0-${WIND_SPAN_MAX_TILES}`, (WIND_SPAN_MAX_TILES + 1) * FIELD_CHUNK_BYTES, signal)).rejects.toMatchObject({ status: 400 });
+  await expect(client.framePack(pinned, 'h010', ['field-precip-rate:511-512'], 2 * FIELD_CHUNK_BYTES, signal)).rejects.toMatchObject({ status: 400 });
+  await expect(client.framePack(pinned, 'h010', [`field-precip-rate:0-${WIND_SPAN_MAX_TILES}`], (WIND_SPAN_MAX_TILES + 1) * FIELD_CHUNK_BYTES, signal)).rejects.toMatchObject({ status: 400 });
   // End-to-end areaForecast centered on the 511|512 seam (x = 2048, y = 800) reads every hour and detects the bolt on tile 512.
   const answer = await areaForecast(api(pinned, weather, { series: false }).client, ask({ lat: 42, lon: 20.48, radius_km: 15, parts: ['storms'] }), options());
   if (answer.kind !== 'ok') throw new Error(answer.kind);

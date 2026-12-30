@@ -13,7 +13,7 @@ on:
   # A change to the build makes a new draft at merge.
   push:
     branches: [main]
-    paths: [scripts/airspace*.ts, apps/preview/src/features/airspace/airspace-format.ts, apps/preview/public/sites/**, .github/workflows/airspace.yml]
+    paths: [scripts/airspace*.ts, packages/contracts/src/airspace.ts, apps/preview/public/sites/**, .github/workflows/airspace.yml]
   release:
     types: [published]
 permissions: {}

@@ -3,7 +3,7 @@
 //   export dir: <cc>.geojson files written by `pnpm airspace:fetch`
 //   previous out dir: the last published build; the build fails when the data shrinks past `shrinkGuard`
 //   --accept-shrink: publish a shrink a person has checked
-// Writes <out dir>/tiles/7/<x>/<y>.pbf (layers `area` and `label`, contract in features/airspace/airspace-format.ts)
+// Writes <out dir>/tiles/7/<x>/<y>.pbf (layers `area` and `label`, contract in @av/contracts/airspace)
 // with tiles/tiles.json (the tiles that exist, x * 128 + y), format (`TILE_FORMAT`),
 // counts.json (kept airspaces per country), index.json (the next build's diff base), report.json (rejected and
 // dropped records) and diff.md (rejected records, then added, removed and changed airspaces by name).
@@ -23,10 +23,12 @@ import BufferOp from 'jsts/org/locationtech/jts/operation/buffer/BufferOp.js';
 import IndexedPointInAreaLocator from 'jsts/org/locationtech/jts/algorithm/locate/IndexedPointInAreaLocator.js';
 import MaximumInscribedCircle from 'jsts/org/locationtech/jts/algorithm/construct/MaximumInscribedCircle.js';
 import {
-  airspaceKind, airspaceLimit, floorLowM, floorText, TILE_FORMAT, tileKey, icaoClass, nzLegacy, isSurface, labelPriority, limitKey, limitMetres, shortName,
+  floorLowM, floorText, TILE_FORMAT, tileKey, nzLegacy, isSurface, limitKey, limitMetres,
   TILE_EXTENT, TILE_ZOOM, type AirspaceLimit, type AreaProps, type LabelProps
-} from '../apps/preview/src/features/airspace/airspace-format';
-import { SiteCatalog } from '../apps/preview/src/features/sites/site-catalog';
+} from '@av/contracts/airspace';
+import { airspaceKind, airspaceLimit, icaoClass, labelPriority, shortName } from './airspace-source.js';
+import { decodeIndex } from '@av/client/sites';
+import { SITE_TILES } from '@av/client/site-version';
 
 /** The openAIP fields the build reads. */
 export interface OpenAipAirspace {
@@ -302,10 +304,8 @@ export function diff(before: AirspaceIndex, after: AirspaceIndex): string {
 
 /** Named launch positions from the flying-site search index. */
 async function readLaunches(): Promise<Launch[]> {
-  const catalog = new SiteCatalog(async url => JSON.parse(await readFile(join('apps/preview/public', url), 'utf8')) as unknown);
-  await catalog.loadWorld();
-  if (!catalog.worldLoaded) throw new Error('flying-site index did not load');
-  return catalog.named().map(site => ({ lat: site.lat, lon: site.lon }));
+  const path = join('apps/preview/public/sites', SITE_TILES.version, 'index.json');
+  return decodeIndex(JSON.parse(await readFile(path, 'utf8'))).sites.map(({ lat, lon }) => ({ lat, lon }));
 }
 
 async function main(dir: string, out: string, previous: string | undefined, acceptShrink: boolean) {

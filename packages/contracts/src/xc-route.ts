@@ -1,7 +1,7 @@
 import { solarPosition } from '@av/solar';
 import { FAI_MIN_SHARE } from './fai.ts';
 import { XC_POLARS, XC_ROUTE_MODES, type XcPolarId, type XcRouteMode, type XcShapeMode, type XcWindowMode } from './layers.ts';
-import { solarDayIndex } from './xc-day.ts';
+import { solarDayIndex, solarDayWindow } from './xc-day.ts';
 import * as z from './zod.ts';
 
 export { type XcRouteMode, type XcShapeMode, type XcWindowMode };
@@ -223,7 +223,7 @@ export function xcEstimateStart(
   const instant = (atMs: number) => ({ time: iso(atMs), atMs });
   if (startMode === 'hour') return instant(selectedMs);
   const rl = Number(Number(lon.toFixed(5)).toFixed(4)), cLon = rl === 180 ? -180 : rl;
-  const dIdx = solarDayIndex(cLon, selectedMs);
+  const { index: dIdx, noonMs } = solarDayWindow(cLon, selectedMs);
   const sel = iso((dIdx + 0.5) * DAY_MS).slice(0, 10);
   if (!frames.length) return { time: sel, atMs: null };
   const day = frames.filter(f => solarDayIndex(cLon, f.validMs) === dIdx);
@@ -233,7 +233,7 @@ export function xcEstimateStart(
   const bucket = Math.ceil(nowMs / 900_000) * 900_000;
   const daylight = day.some(f => (!today || f.validMs >= bucket) && solarPosition(lat, cLon, f.validMs).isDaylight);
   if (today && bucket > t0 && bucket <= t1 && daylight) return instant(bucket);
-  const noon = Date.parse(sel) + Math.round((12 - cLon / 15) * 3_600_000);
+  const noon = Math.round(noonMs);
   if (noon >= t0 && noon <= t1) return { time: sel, atMs: daylight || selectedMs >= t0 ? noon : null };
   const first = day[0]!.validMs;
   return { time: iso(first), atMs: daylight ? first : null };

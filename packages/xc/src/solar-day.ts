@@ -21,17 +21,13 @@ export function selectSolarDayFrames(
   lonDeg: number,
   refMs: number
 ): { date: string; frames: XcFrameMeta[]; outOfHorizon: boolean } {
-  if (!frames.length) return { date: localSolarDayWindow(lonDeg, refMs).date, frames: [], outOfHorizon: true };
-  const firstMs = frames[0]!.validMs, lastMs = frames.at(-1)!.validMs;
+  const firstMs = frames[0]?.validMs ?? Infinity, lastMs = frames.at(-1)?.validMs ?? -Infinity;
   const firstStepMs = frames.length > 1 ? Math.max(1_800_000, frames[1]!.validMs - firstMs) : 3_600_000;
   const lastStepMs = frames.length > 1 ? Math.max(1_800_000, lastMs - frames.at(-2)!.validMs) : 3_600_000;
-  if (refMs < firstMs - firstStepMs * 0.5 || refMs > lastMs + lastStepMs * 0.5) {
-    return { date: localSolarDayWindow(lonDeg, refMs).date, frames: [], outOfHorizon: true };
-  }
-  const clampedRefMs = Math.min(lastMs, Math.max(firstMs, refMs));
-  const win = localSolarDayWindow(lonDeg, clampedRefMs);
-  const picked = frames.filter(f => f.validMs >= win.startMs && f.validMs < win.endMs);
-  return { date: win.date, frames: picked, outOfHorizon: !picked.length };
+  const outside = !frames.length || refMs < firstMs - firstStepMs * 0.5 || refMs > lastMs + lastStepMs * 0.5;
+  const { date, startMs, endMs } = localSolarDayWindow(lonDeg, outside ? refMs : Math.min(lastMs, Math.max(firstMs, refMs)));
+  const picked = outside ? [] : frames.filter(f => f.validMs >= startMs && f.validMs < endMs);
+  return { date, frames: picked, outOfHorizon: !picked.length };
 }
 
 /**

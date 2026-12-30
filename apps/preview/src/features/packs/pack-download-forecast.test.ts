@@ -15,7 +15,7 @@ import { fromPack } from './held-parent';
 import { createHeldResponder } from '../../sw/held';
 import * as staticAssets from './pack-assets';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
-import { SITE_TILES } from '../sites/site-tiles';
+import { SITE_TILES } from '@av/client/site-version';
 import { createPack, deletePack, syncLaunchPack, syncPack, type PackDownloadDeps } from './pack-download';
 import { ASSET_CACHE, buildCache, buildMissing, hasPoint, heldBuilds, openPackStore, packAge, PackQuotaError, packRetained, packWhole, readPoint, readTiles, servedBuilds, storedTiles, trimPacks, type PackBuildMissing, type PackStore } from './pack-store';
 
@@ -190,6 +190,7 @@ it('stores a run so the worker can serve it, and resumes without fetching what i
   const chunks = resumed.seen.filter(url => url.includes('/pack?'));
   // What the first call stored is not asked for again: its first three frame packs arrived before the failure.
   const stored = [...first].filter(url => url.includes('/pack?')).slice(0, 3);
+  expect(stored).toContain(`${API}/v1/models/gfs/runs/${A}/data/f003/pack?spans=overview-2:2817,overview-2:3093`);
   expect(stored).toHaveLength(3);
   expect(chunks.filter(url => stored.includes(url))).toEqual([]);
   expect(chunks.length).toBeGreaterThan(0);

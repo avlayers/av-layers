@@ -1,35 +1,13 @@
-import { locateSampleCell, nearerContributor, normalizeLon, prepareGridGeometry, withinGeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
-import { frameRoot } from './client-wind-descriptor.ts';
+import { frameChunkPath, framePath } from '@av/contracts/paths';
+import { normalizeLon, prepareGridGeometry, withinGeographicBounds } from '@av/contracts/geometry';
+import { runRoot } from './client-wind-descriptor.ts';
 import { validFineCell } from './client-wind-sampling.ts';
-import { STATUS_MASK, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
-import { FINE_CELL, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, assertWindFrameLayout, decodeTileMask, interleaveBytePlanesInPlace, parseWindFrame, planarChunks, windLayout } from '@av/contracts/wind-data';
+import { planPreparedSample } from '@av/contracts/sample-reduction';
+import { fineTerrainSlots, sampleFineTerrain, type TileMask, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, assertWindFrameLayout, decodeTileMask, interleaveBytePlanesInPlace, parseWindFrame, planarChunks, windLayout } from '@av/contracts/wind-data';
 import type { GeoPoint, PinnedBuild, PointTerrain } from './client-types.ts';
+import { coalescedFetch, type InFlightTask } from './client-inflight.ts';
 import { readBoundedBody } from './client-body.ts';
 import { lruSet } from './client-lru.ts';
-
-interface Contributor {
-  readonly row: number;
-  readonly column: number;
-  readonly weight: number;
-}
-
-function planFineContributors(grid: Grid, geometry: GridGeometry, lat: number, lon: number): Contributor[] | null {
-  const located = locateSampleCell(grid, lat, lon, geometry);
-  if (!located) return null;
-  const { column: x0, row: y0, fractionX: fx, fractionY: fy } = located;
-  const contributors: Contributor[] = [];
-  for (let dy = 0; dy <= 1; dy++) {
-    for (let dx = 0; dx <= 1; dx++) {
-      if ((dx && fx === 0) || (dy && fy === 0)) continue;
-      contributors.push({
-        row: y0 + dy,
-        column: (x0 + dx) % grid.width,
-        weight: (dy ? fy : 1 - fy) * (dx ? fx : 1 - fx),
-      });
-    }
-  }
-  return contributors.length ? contributors : null;
-}
 
 function createFineCompanionView(stored: Uint8Array, expectedBytes: number, planar: boolean): DataView {
   if (stored.byteLength !== expectedBytes) throw new Error('Fine terrain chunk length mismatch');
@@ -57,161 +35,20 @@ async function readBoundedBytes(
   return (await readBoundedBody(res, maxBytes, signal)).bytes;
 }
 
-/** Evaluates fine-grid terrain elevation from 1..4 fine companion tiles, independent of weather status. */
-export function evaluateFineTerrainContributors(args: {
-  contributors: readonly Contributor[];
-  fineGridWidth: number;
-  fineTileSize: number;
-  resolveSlot: (logicalTile: number) => number;
-  tiles: ReadonlyMap<number, DataView>;
-  surfaceId: string;
-  surface: string | null;
-  verticalDatum: string | null;
-}): PointTerrain {
-  const { contributors, fineGridWidth, fineTileSize, resolveSlot, tiles, surfaceId, surface, verticalDatum } = args;
-  const meta = { surfaceId, surface, verticalDatum };
-  const tilesAcross = Math.ceil(fineGridWidth / fineTileSize);
-  const elevations = new Float64Array(contributors.length);
-  const terrainStatuses = new Uint8Array(contributors.length);
-  let nearest = 0;
-  let nearestOutput = 0;
-
-  for (let i = 0; i < contributors.length; i++) {
-    const item = contributors[i]!;
-    const best = contributors[nearest]!;
-    const logical = Math.floor(item.row / fineTileSize) * tilesAcross + Math.floor(item.column / fineTileSize);
-    const slot = resolveSlot(logical);
-    let packed = STATUS_OUTSIDE;
-    let elevation = 0;
-    if (slot >= 0) {
-      const view = tiles.get(slot);
-      if (!view) return { elevationM: null, status: 'unavailable', interpolated: false, ...meta };
-      const pos = ((item.row % fineTileSize) * fineTileSize + (item.column % fineTileSize)) * WIND_FINE_CELL_BYTES;
-      if (!validFineCell(view, pos)) throw new Error('Invalid fine terrain companion chunk');
-      packed = view.getUint8(pos + FINE_CELL.packed);
-      elevation = view.getInt16(pos + FINE_CELL.terrain, true);
-    }
-    elevations[i] = elevation;
-    terrainStatuses[i] = packed & STATUS_MASK;
-    if (i === 0 || nearerContributor(item.weight, item.row, item.column, best.weight, best.row, best.column)) {
-      nearest = i;
-      nearestOutput = (packed >> 4) & 1;
-    }
-  }
-
-  if (!nearestOutput) {
-    return { elevationM: null, status: 'outside-domain', interpolated: false, ...meta };
-  }
-
-  let anyMissingTerrain = false;
-  for (let i = 0; i < contributors.length; i++) {
-    if (terrainStatuses[i]! >= STATUS_UNAVAILABLE) anyMissingTerrain = true;
-  }
-
-  if (anyMissingTerrain || contributors.length === 1) {
-    const idx = anyMissingTerrain ? nearest : 0;
-    const status = terrainStatuses[idx]!;
-    return status === STATUS_VALID
-      ? { elevationM: elevations[idx]!, status: 'valid', interpolated: false, ...meta }
-      : { elevationM: null, status: status === STATUS_OUTSIDE ? 'outside-domain' : 'unavailable', interpolated: false, ...meta };
-  }
-
-  let blended = 0;
-  for (let i = 0; i < contributors.length; i++) {
-    blended += elevations[i]! * contributors[i]!.weight;
-  }
-  return { elevationM: blended, status: 'valid', interpolated: true, ...meta };
-}
-
 interface CachedDescriptor {
-  readonly fineTileSize: number;
   readonly chunkBytes: number;
   readonly planar: boolean;
-  readonly resolveSlot: (logical: number) => number;
+  readonly mask: TileMask | null;
 }
 
 const MAX_POINT_TERRAIN_ENTRIES = 64;
 const MAX_CACHED_DESCRIPTORS = 16;
 const MAX_CACHED_FINE_TILES = 16;
-const DEFAULT_TERRAIN_DEADLINE_MS = 2_500;
+const MAX_TERRAIN_DEADLINE_MS = 2_500;
 
 interface PointTerrainReadOptions {
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
-}
-
-interface InFlightTask<T> {
-  promise: Promise<T>;
-  readonly controller: AbortController;
-  waiters: number;
-}
-
-function coalescedFetch<T>(
-  inFlight: Map<string, InFlightTask<T>>,
-  key: string,
-  run: (signal: AbortSignal) => Promise<T>,
-  waiterSignal?: AbortSignal,
-): Promise<T> {
-  waiterSignal?.throwIfAborted();
-  let task = inFlight.get(key);
-  if (!task || task.controller.signal.aborted) {
-    const controller = new AbortController();
-    const created: InFlightTask<T> = {
-      promise: undefined as unknown as Promise<T>,
-      controller,
-      waiters: 0,
-    };
-    created.promise = run(controller.signal).finally(() => {
-      if (inFlight.get(key) === created) inFlight.delete(key);
-    });
-    void created.promise.catch(() => {});
-    inFlight.set(key, created);
-    task = created;
-  }
-  task.waiters += 1;
-  const activeTask = task;
-  if (!waiterSignal) {
-    return activeTask.promise.finally(() => {
-      activeTask.waiters = Math.max(0, activeTask.waiters - 1);
-    });
-  }
-  return new Promise<T>((resolve, reject) => {
-    let released = false;
-    const release = (aborted: boolean) => {
-      if (released) return;
-      released = true;
-      activeTask.waiters = Math.max(0, activeTask.waiters - 1);
-      if (aborted && activeTask.waiters === 0) {
-        if (inFlight.get(key) === activeTask) inFlight.delete(key);
-        activeTask.controller.abort(waiterSignal.reason);
-      }
-    };
-    const onAbort = () => {
-      release(true);
-      reject(waiterSignal.reason ?? new DOMException('Aborted', 'AbortError'));
-    };
-    if (waiterSignal.aborted) {
-      onAbort();
-      return;
-    }
-    waiterSignal.addEventListener('abort', onAbort, { once: true });
-    activeTask.promise.then(
-      value => {
-        waiterSignal.removeEventListener('abort', onAbort);
-        if (!released) {
-          release(false);
-          resolve(value);
-        }
-      },
-      error => {
-        waiterSignal.removeEventListener('abort', onAbort);
-        if (!released) {
-          release(false);
-          reject(error);
-        }
-      },
-    );
-  });
 }
 
 /** Bounded cache for static fine-surface point terrain lookups across a client lifetime. */
@@ -227,13 +64,8 @@ export class PointTerrainCache {
     fetchImpl: typeof fetch,
     build: PinnedBuild,
     point: GeoPoint,
-    signalOrOptions?: AbortSignal | PointTerrainReadOptions,
+    { signal: callerSignal, timeoutMs = MAX_TERRAIN_DEADLINE_MS }: PointTerrainReadOptions = {},
   ): Promise<PointTerrain | null> {
-    const callerSignal = signalOrOptions instanceof AbortSignal ? signalOrOptions : signalOrOptions?.signal;
-    const rawTimeoutMs = signalOrOptions instanceof AbortSignal ? undefined : signalOrOptions?.timeoutMs;
-    const deadlineMs = rawTimeoutMs !== undefined && Number.isFinite(rawTimeoutMs) && rawTimeoutMs > 0
-      ? rawTimeoutMs
-      : DEFAULT_TERRAIN_DEADLINE_MS;
     callerSignal?.throwIfAborted();
     const fine = build.manifest.surfaces.find(s => s.kind === 'fine');
     const native = build.manifest.surfaces.find(s => s.kind === 'native');
@@ -259,25 +91,26 @@ export class PointTerrainCache {
       return lruSet(this.points, pointKey, outside, MAX_POINT_TERRAIN_ENTRIES);
     }
 
-    const contributors = planFineContributors(fine.grid, prepareGridGeometry(fine.grid), point.lat, point.lon);
-    if (!contributors) return lruSet(this.points, pointKey, outside, MAX_POINT_TERRAIN_ENTRIES);
+    const plan = planPreparedSample(fine.grid, prepareGridGeometry(fine.grid), point.lat, point.lon);
+    if (!plan) return lruSet(this.points, pointKey, outside, MAX_POINT_TERRAIN_ENTRIES);
 
     const deadlineController = new AbortController();
     const timer = setTimeout(
       () => deadlineController.abort(new DOMException('Fine terrain deadline exceeded', 'TimeoutError')),
-      deadlineMs,
+      Math.min(timeoutMs, MAX_TERRAIN_DEADLINE_MS),
     );
     const signal = callerSignal ? AbortSignal.any([callerSignal, deadlineController.signal]) : deadlineController.signal;
 
     try {
-      const root = frameRoot(baseUrl, build.manifest, firstFrame);
+      const root = framePath(runRoot(baseUrl, build), firstFrame);
       let descriptor = this.descriptors.get(build.manifest.buildId);
       if (!descriptor) {
         descriptor = await coalescedFetch(
           this.inFlightDescriptors,
           build.manifest.buildId,
-          async sharedSignal => {
+          async ({ signal: sharedSignal }) => {
             const rawDesc = await readBoundedBytes(fetchImpl, root, 'application/json', WIND_FRAME_LIMIT, sharedSignal);
+            sharedSignal.throwIfAborted();
             if (rawDesc === 'unavailable') {
               return lruSet(this.descriptors, build.manifest.buildId, 'unavailable', MAX_CACHED_DESCRIPTORS);
             }
@@ -290,10 +123,9 @@ export class PointTerrainCache {
               this.descriptors,
               build.manifest.buildId,
               {
-                fineTileSize: parsed.fineTileSize,
                 chunkBytes: fineTotal.chunkBytes,
                 planar: planarChunks(parsed),
-                resolveSlot: mask ? logical => mask.slot(logical) : logical => logical,
+                mask,
               },
               MAX_CACHED_DESCRIPTORS,
             );
@@ -303,26 +135,20 @@ export class PointTerrainCache {
       }
       if (descriptor === 'unavailable') return null;
 
-      const { fineTileSize, chunkBytes, planar, resolveSlot } = descriptor;
-      const tilesAcross = Math.ceil(fine.grid.width / fineTileSize);
-      const neededSlots = new Set<number>();
-      for (const item of contributors) {
-        const logical = Math.floor(item.row / fineTileSize) * tilesAcross + Math.floor(item.column / fineTileSize);
-        const slot = resolveSlot(logical);
-        if (slot >= 0) neededSlots.add(slot);
-      }
-
+      const { chunkBytes, planar, mask } = descriptor;
+      const neededSlots = fineTerrainSlots(fine.grid, plan, mask);
       const tileMap = new Map<number, DataView>();
       await Promise.all(
-        [...neededSlots].map(async slot => {
+        neededSlots.map(async slot => {
           const tileKey = `${build.manifest.buildId}:${slot}`;
           let view: DataView | 'unavailable' | undefined = this.tiles.get(tileKey);
           if (!view) {
             view = await coalescedFetch(
               this.inFlightTiles,
               tileKey,
-              async sharedSignal => {
-                const bytes = await readBoundedBytes(fetchImpl, `${root}/fine/${slot}`, 'application/octet-stream', chunkBytes, sharedSignal);
+              async ({ signal: sharedSignal }) => {
+                const bytes = await readBoundedBytes(fetchImpl, frameChunkPath(root, 'fine', slot), 'application/octet-stream', chunkBytes, sharedSignal);
+                sharedSignal.throwIfAborted();
                 if (bytes === 'unavailable') return 'unavailable';
                 return lruSet(this.tiles, tileKey, createFineCompanionView(bytes, chunkBytes, planar), MAX_CACHED_FINE_TILES);
               },
@@ -334,16 +160,9 @@ export class PointTerrainCache {
       );
       signal.throwIfAborted();
 
-      const evaluated = evaluateFineTerrainContributors({
-        contributors,
-        fineGridWidth: fine.grid.width,
-        fineTileSize,
-        resolveSlot,
-        tiles: tileMap,
-        surfaceId: fine.id,
-        surface,
-        verticalDatum,
-      });
+      const terrain = sampleFineTerrain(fine.grid, plan, mask, tileMap, validFineCell);
+      if (terrain === 'invalid') throw new Error('Invalid fine terrain companion chunk');
+      const evaluated = { ...terrain, surfaceId: fine.id, surface, verticalDatum };
       if (evaluated.status === 'valid' || evaluated.status === 'outside-domain') {
         return lruSet(this.points, pointKey, evaluated, MAX_POINT_TERRAIN_ENTRIES);
       }

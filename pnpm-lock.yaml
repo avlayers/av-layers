@@ -299,6 +299,9 @@ importers:
       p-limit:
         specifier: 7.3.3
         version: 7.3.3
+      p-map:
+        specifier: 7.1.2
+        version: 7.1.2
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -406,6 +409,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@av/client':
+        specifier: workspace:*
+        version: link:../../packages/client
       '@av/feed':
         specifier: workspace:*
         version: link:../../packages/feed

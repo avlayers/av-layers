@@ -6,7 +6,7 @@ import { Window } from 'happy-dom';
 import { renderToString } from 'preact-render-to-string';
 import { createStartup } from '../../app/startup';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
-import { SITE_TILES } from '../sites/site-tiles';
+import { SITE_TILES } from '@av/client/site-version';
 import { packWhole, servedBuilds, type Pack } from '../packs/pack-store';
 import { RouteStrip, type RouteActions } from './route-strip';
 import { verdictBadge } from './route-verdict';

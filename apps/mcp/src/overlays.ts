@@ -1,7 +1,7 @@
 /** Optional fixed-hour Wave section and versioned horizontal airspace crossings. */
 import { readBoundedBody, type PinnedBuild } from '@av/client';
 import { crossingLimits, decodeAirspaceParts, routeCrossings, TILES } from '@av/client/route/airspace';
-import { AIRSPACE_MAX_STALE_DAYS, AIRSPACE_PRODUCTION_TAG_RE, isSurface, tileKey, TILE_ZOOM, type AreaProps } from '@av/client/route/airspace-format';
+import { AIRSPACE_MAX_STALE_DAYS, AIRSPACE_PRODUCTION_TAG_RE, isSurface, tileKey, TILE_ZOOM, type AreaProps } from '@av/contracts/airspace';
 import { cumulativeM, type Turnpoint } from '@av/client/route/model';
 import { altitudeRange, detectLeeRotorBands, extractCloudCells, isRouteWaveCapable, W_MASK_MPS } from '@av/client/route/wave';
 import { fetchTransect } from '@av/client/transect';

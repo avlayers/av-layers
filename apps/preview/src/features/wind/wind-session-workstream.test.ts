@@ -172,7 +172,7 @@ function harness({ lowMemory = false, budget, bounds = { west: -110, east: -90, 
   const session = createWindSession({
     apiBaseUrl: 'https://api.test', lowMemory, scheduler, cache, budget, field, publish, selectedPending, relieveDisplay,
     map: { getCenter: () => ({ lat: 40.2, lng: 44.5 }), getZoom: () => zoom, getBounds: () => ({ getWest: () => bounds.west, getEast: () => bounds.east, getSouth: () => bounds.south, getNorth: () => bounds.north }) },
-    overlay: { setWindActive: vi.fn() }, state: () => state, shownHour: () => shown, replacementFailed: () => false
+    state: () => state, shownHour: () => shown, replacementFailed: () => false
   });
   opened.push(session);
   return { session: session as ProposedSession, state, build, frames, scheduler, cache, field, publish, selectedPending, relieveDisplay,
@@ -864,7 +864,7 @@ function horizon(budget?: PreparationBudget) {
   const cache = { allocatedBytes: 1024, isBuildUnavailable: () => false, clear: vi.fn(), evictUnreferenced: vi.fn(() => 0), onRelease: null as null | (() => void) };
   const session = createWindSession({ apiBaseUrl: 'https://api.test', lowMemory: true, budget, cache, field,
     map: { getCenter: () => ({ lat: 40.2, lng: 44.5 }), getZoom: () => 8, getBounds: () => ({ getWest: () => bounds[0]!, getSouth: () => bounds[1]!, getEast: () => bounds[2]!, getNorth: () => bounds[3]! }) },
-    scheduler: { fetch }, overlay: { setWindActive: vi.fn() }, state: () => state,
+    scheduler: { fetch }, state: () => state,
     shownHour: () => ({ build: state.build, frame: state.selectedFrame }), replacementFailed: () => false,
     publish
   });

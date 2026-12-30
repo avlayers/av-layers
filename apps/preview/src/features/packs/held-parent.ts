@@ -4,13 +4,9 @@ import { ForecastClient, hasNativeProfiles, type GeoPoint, type PinnedBuild } fr
 import { projectClientManifest } from '@av/contracts/manifest-client';
 import { apiBaseUrl } from '../../app/services';
 import { parentLayers, parentReading, type ParentReading } from '@av/client/route/parent';
-import { buildCache, deviceDecisions, hasPoint, heldBuilds, keptUntil, openPackStore, readPacks, readPoint, type RouteDays } from './pack-store';
+import { buildCache, deviceDecisions, hasPoint, heldBuilds, keptUntil, readPacks, readPoint, withPackStore, type RouteDays } from './pack-store';
 
-export async function readWithdrawals() {
-  const db = await openPackStore();
-  try { return await deviceDecisions(db); }
-  finally { db.close(); }
-}
+export const readWithdrawals = () => withPackStore(deviceDecisions);
 
 /** Held capped route-pack day count when the route's time window falls outside held coverage for `buildId` over `points`, or null. */
 export async function heldRouteHorizon(
@@ -21,8 +17,7 @@ export async function heldRouteHorizon(
   now = Date.now()
 ): Promise<number | null> {
   if (!globalThis.indexedDB || !points.length) return null;
-  const db = await openPackStore();
-  try {
+  return withPackStore(async db => {
     let best: RouteDays | null = null;
     for (const pack of await readPacks(db)) {
       if (pack.line?.length) continue;
@@ -42,15 +37,14 @@ export async function heldRouteHorizon(
       || (best.throughMs !== undefined && maxMs > best.throughMs))
       ? best.held
       : null;
-  } finally { db.close(); }
+  });
 }
 
 /** Read exact records only from the parent's served pack. Keep misses unknown and never fall through to the network. */
 export async function fromPack(child: PinnedBuild, locations: readonly (GeoPoint & { validMs: number })[], readings: ParentReading[], signal: AbortSignal) {
   const model = child.manifest.source?.forcingModel;
   if (typeof model !== 'string' || !globalThis.indexedDB || !globalThis.caches || signal.aborted) return readings;
-  const db = await openPackStore();
-  try {
+  return withPackStore(async db => {
     const run = (await heldBuilds(db)).latest.get(model);
     if (!run?.held) return readings;
     const baseUrl = apiBaseUrl.replace(/\/+$/, '');
@@ -79,5 +73,5 @@ export async function fromPack(child: PinnedBuild, locations: readonly (GeoPoint
       if (hit && !signal.aborted) readings[index] = parentReading(reading, build, hit);
     }
     return readings;
-  } finally { db.close(); }
+  });
 }

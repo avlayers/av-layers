@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { build, tiles, type OpenAipAirspace } from '../../../../../scripts/airspace';
 import { cumulativeM } from '@av/client/route/model';
-import { airspaceAlong, airspaceAt, nearbyAirspaceDistanceM } from './airspace-query';
+import { boxText, tagText, airspaceAlong, airspaceAt, nearbyAirspaceDistanceM } from './airspace-query';
 import { airspaceSlice } from './airspace-slice';
 
 const { served, failing } = vi.hoisted(() => ({ served: new Map<string, Uint8Array>(), failing: new Set<string>() }));
@@ -33,6 +33,17 @@ describe('airspace query', () => {
     { record: record({ _id: 'p1', type: 3, icaoClass: 8, name: 'P 7', upperLimit: FT(3000) }), geometry: square(6.6, 45.7, 0.6) }
   ]);
   for (const [key, bytes] of tiles(result.areas, result.labels)) served.set(key, bytes);
+
+  it('reads both zero datums as surface while preserving the flight level', async () => {
+    const source = build([0, 1].map(referenceDatum => ({
+      record: record({ _id: String(referenceDatum), lowerLimit: { value: 0, unit: 0, referenceDatum }, upperLimit: FL(95) }),
+      geometry: square(32, 45, 5)
+    })));
+    for (const [key, bytes] of tiles(source.areas, source.labels)) served.set(key, bytes);
+    const zones = await airspaceAt(45, 32);
+    expect(zones).toHaveLength(2);
+    for (const zone of zones) expect(zone).toMatchObject({ floor: null, ceiling: { fl: 95, m: expect.closeTo(3451.248, 5) } });
+  });
 
   it('keeps both class G equipment codes through tile encoding without inferring from names', async () => {
     const source = build([5, 6, 20].map(type => ({
@@ -326,5 +337,20 @@ describe('airspace query', () => {
     expect(antiShelf!.fromM).toBeGreaterThan(0);
     // Avoid unused warning for east helper
     expect(east(25.0, 0)).toBe(25.0);
+  });
+});
+
+describe('chart text', () => {
+  it('writes a chart box\'s limits with feet bare', () => {
+    expect(boxText({ v: 4000, u: 'ft', d: 'MSL' })).toBe('4000');
+    expect(boxText({ v: 1000, u: 'ft', d: 'GND' })).toBe('1000 AGL');
+    expect(boxText({ v: 600, u: 'm', d: 'MSL' })).toBe('600m');
+    expect(boxText({ v: 125, u: 'FL', d: 'STD' })).toBe('FL125');
+    expect(boxText({ v: 0, u: 'ft', d: 'GND' })).toBe('SFC');
+  });
+
+  it('tags short name, class and floor', () => {
+    expect(tagText('CTR ANNECY', 'D', { v: 0, u: 'ft', d: 'GND' }, { v: 4000, u: 'ft', d: 'MSL' })).toBe('CTR ANNECY D SFC–4000ft');
+    expect(tagText('R 99', '', { v: 500, u: 'ft', d: 'GND' }, { v: 1000, u: 'ft', d: 'GND' })).toBe('R 99 500ft AGL');
   });
 });

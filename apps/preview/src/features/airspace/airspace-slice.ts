@@ -2,7 +2,7 @@ import { flightLevelM } from '@av/windgram/airspace';
 import {
   ceilingHighM, floorLowM, isSurface, limitMetres, limitText, tileKey,
   type AirspaceLimit, type AreaProps
-} from './airspace-format';
+} from '@av/contracts/airspace';
 import { airspaceBetween, inTile, limits, metresPerTileUnit, overIn, tilesAround } from './airspace-query';
 import { resetAirspacePresence } from './airspace-tiles';
 

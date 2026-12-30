@@ -23,7 +23,8 @@ try {
 - `priority: 'background'` marks speculative reads. They yield to the reads a
   pilot waits for.
 - Subpaths such as `@av/client/wind` and `@av/client/route/*` keep a bundle to
-  what it uses.
+  what it uses. Both maps use the same [instrument exports](src/route/tasks.ts)
+  and [site tile inventory](src/site-inventory.ts).
 
 [`@av/contracts`](../contracts/README.md) owns the schemas,
 [serving budgets](../../docs/serving-budgets.md#browser) the cache
