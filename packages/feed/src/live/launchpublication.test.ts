@@ -11,6 +11,7 @@ import { clockAt } from '../clock.ts';
 import { LOADING, ready, valueOf } from '../reading.ts';
 import { createDays } from './days.ts';
 import { createLaunchFiles } from './launchfiles.ts';
+import { NoResponse } from './network.ts';
 import { RequestCache } from './requests.ts';
 import type { Runs } from './runs/index.ts';
 import { runFrom, type LiveRun } from './runs/run.ts';
@@ -62,7 +63,7 @@ describe('a launch file published after the run', () => {
       requests.beginDraw();
       requests.endDraw();
     };
-    return { requests, draw, hide, point, file };
+    return { requests, draw, hide, point, file, api };
   }
   it('keeps point days during a single recheck, then uses the file for all eight launches', async () => {
     const { requests, draw, point, file } = open();
@@ -94,6 +95,47 @@ describe('a launch file published after the run', () => {
       expect(point).toHaveBeenCalledTimes(52);
     } finally {
       gate.resolve(new Response());
+      requests.dispose();
+    }
+  });
+  it('keeps the fallback after a failed recheck and waits for an online read after a minute', async () => {
+    const { requests, draw, api } = open();
+    const tile = vi.spyOn(api, 'launchTile');
+    const settle = () => requests.prefetch(repeat => repeat());
+    try {
+      await until(() => expect(draw(0).days[0]?.temp).toBe(20));
+      tile.mockRejectedValue(new NoResponse('lost connection'));
+      draw(60_000);
+      expect(await settle()).toBe(true);
+      for (const at of [62_000, 67_000]) {
+        draw(at, LAUNCHES, false);
+        await settle();
+      }
+      expect(tile).toHaveBeenCalledTimes(2);
+      requests.retry();
+      await until(() => expect(draw(68_000, all, false).days.at(-1)?.temp).toBe(20));
+      draw(119_999, all);
+      await settle();
+      draw(120_000, all, false);
+      await settle();
+      expect(tile).toHaveBeenCalledTimes(2);
+      tile.mockResolvedValue(tileOf(run, all));
+      await until(() => expect(draw(120_001, all).days.at(-1)?.temp).toBeNull());
+      expect(tile).toHaveBeenCalledTimes(3);
+    } finally {
+      requests.dispose();
+    }
+  });
+  it('still retries a first failure normally when no pending file was known', async () => {
+    const { requests, draw, api } = open();
+    const tile = vi.spyOn(api, 'launchTile').mockRejectedValueOnce(new NoResponse('lost connection'));
+    try {
+      await until(() => expect(draw(0).days[0]?.temp).toBe(20));
+      expect(tile).toHaveBeenCalledOnce();
+      tile.mockResolvedValue(tileOf(run, all));
+      await until(() => expect(draw(2_000).days[0]?.temp).toBeNull());
+      expect(tile).toHaveBeenCalledTimes(2);
+    } finally {
       requests.dispose();
     }
   });

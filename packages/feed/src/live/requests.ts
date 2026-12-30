@@ -412,6 +412,14 @@ export class RequestCache {
   /** Keeps a partial result. The rest is requested again after a pause. */
   #fail(entry: Entry, problem: Blank): void {
     if (entry.controller.signal.aborted) return;
+    /* A failed refresh leaves the pending answer usable, including its offline fallback. */
+    const { refreshPendingAfter } = entry.options;
+    if (refreshPendingAfter && entry.reading.state === 'ready' && entry.reading.value === undefined) {
+      entry.retryAt = this.#clock() + refreshPendingAfter;
+      entry.reading = ready(undefined);
+      this.notify();
+      return;
+    }
     const waitMs = problem.preparing ? PREPARING_RETRY_MS : PAUSES[Math.min(entry.failures, PAUSES.length - 1)]!;
     entry.retryAt = this.#clock() + waitMs;
     entry.failures++;
