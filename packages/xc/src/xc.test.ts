@@ -1219,6 +1219,12 @@ describe('@av/xc space-time solver & task optimizer', () => {
         expect(blocked([ring], [3900, 2050], [5100, 2110])).toEqual(Array(10).fill(true));
       });
 
+      it('leaves the leg open past an edge it runs almost along', () => {
+        const ring = [3024, 3715, 3204, 3795, 3204, 3965, 3024, 3965];
+        const steps = blocked([ring], [2904.6040124370224, 3661.9351166386764], [3333.368335754559, 3852.4970381131375]);
+        expect(steps).toEqual([0, 0, 1, 1, 1, 1, 1, 0, 0, 0].map(Boolean));
+      });
+
       it('keeps it shut across an edge that two of its parts share', () => {
         const parts = [[1000, 1000, 4200, 1000, 4200, 7000, 1000, 7000], [4200, 1000, 7000, 1000, 7000, 7000, 4200, 7000]];
         expect(blocked(parts, [3700, 4000], [5200, 4100])).toEqual(Array(10).fill(true));

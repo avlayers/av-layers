@@ -310,8 +310,11 @@ function pushSegPolyTs(p: AirspacePoly, ax: number, ay: number, bx: number, by: 
       const cx = ring[i]!, cy = ring[i + 1]!, dx = ring[j]!, dy = ring[j + 1]!;
       if (!segsIntersect(ax, ay, bx, by, cx, cy, dx, dy)) continue;
       const rdx = dx - cx, rdy = dy - cy, den = sdx * rdy - sdy * rdx;
-      if (Math.abs(den) > 1e-9) out.push(Math.max(0, Math.min(1, ((cx - ax) * rdy - (cy - ay) * rdx) / den)));
-      else if (Math.abs(sdx) >= Math.abs(sdy) && Math.abs(sdx) > 1e-9) {
+      if (Math.abs(den) > 1e-9) {
+        // Held to the edge: a near-parallel edge meets the leg's line far away.
+        const u = Math.max(0, Math.min(1, ((cx - ax) * sdy - (cy - ay) * sdx) / den));
+        out.push(Math.max(0, Math.min(1, ((cx + rdx * u - ax) * sdx + (cy + rdy * u - ay) * sdy) / (sdx * sdx + sdy * sdy))));
+      } else if (Math.abs(sdx) >= Math.abs(sdy) && Math.abs(sdx) > 1e-9) {
         out.push(Math.max(0, Math.min(1, (cx - ax) / sdx)), Math.max(0, Math.min(1, (dx - ax) / sdx)));
       } else if (Math.abs(sdy) > 1e-9) {
         out.push(Math.max(0, Math.min(1, (cy - ay) / sdy)), Math.max(0, Math.min(1, (dy - ay) / sdy)));
