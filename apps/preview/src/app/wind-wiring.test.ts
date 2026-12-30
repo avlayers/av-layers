@@ -108,7 +108,6 @@ function harness() {
   });
   let shownHour: { build: typeof build; frame: string } | null = { build, frame: frames[0]! };
   const raster = {
-    setWindActive: vi.fn(),
     refresh: vi.fn(),
     relievePressure: vi.fn(() => false)
   } as unknown as LiftSurface;

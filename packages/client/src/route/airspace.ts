@@ -1,7 +1,7 @@
 /** Read horizontal crossings from the route chart's openAIP vector tiles. */
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
-import { ceilingHighM, floorLowM, isSurface, limitMetres, nzLegacy, parseLimitKey, tileKey, TILE_EXTENT, TILE_ZOOM, type AirspaceLimit, type AreaProps } from './airspace-format.ts';
+import { AIRSPACE_KINDS, ceilingHighM, floorLowM, isSurface, limitMetres, nzLegacy, parseLimitKey, tileKey, TILE_EXTENT, TILE_ZOOM, type AirspaceLimit, type AreaProps } from '@av/contracts/airspace';
 import { pathBetween, pointAlong, type Turnpoint } from './model.ts';
 
 /** One part of an airspace in its z7 tile: properties, rings and their bounds, tile units. */
@@ -54,7 +54,7 @@ export function decodeAirspaceParts(bytes: Uint8Array | ArrayBuffer | null): rea
   for (let i = 0; i < layer.length; i++) {
     const f = layer.feature(i), p = f.properties as unknown as AreaProps;
     if (f.type !== 3 || !p.id || typeof p.id !== 'string' || typeof p.n !== 'string' || typeof p.s !== 'string'
-      || typeof p.c !== 'string' || !/^[A-G]?$/.test(p.c) || !['ctl', 'nogo', 'danger', 'notice', 'radio'].includes(p.k)
+      || typeof p.c !== 'string' || !/^[A-G]?$/.test(p.c) || !AIRSPACE_KINDS.includes(p.k)
       || (p.e !== undefined && p.e !== 5 && p.e !== 6) || limits(p).floor.u === 'UNL') throw new Error('Invalid airspace polygon');
     const nz = p.k === 'ctl' ? nzLegacy(p.n, p.c) : null;
     if (nz === 'cfz') continue;

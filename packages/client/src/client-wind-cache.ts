@@ -1,5 +1,7 @@
+import { frameChunkPath, framePath, runSuffix } from '@av/contracts/paths';
 import { WIND_FRAME_LIMIT, type FrameLayout } from '@av/contracts/wind-data';
 import type { PackedWindChunk } from '@av/forecast/wind';
+import { lruSet } from './client-lru.ts';
 import type { PreparationBudget, PreparationLease } from './client-preparation-budget.ts';
 import type { ForecastRequestHandle } from './client-request-scheduler.ts';
 
@@ -153,7 +155,7 @@ export class WindDataCache {
     }
     return (resources, horizon, responseBytes = 0) => {
       const expected = new Map<string, number>([['', WIND_FRAME_LIMIT]]);
-      for (const resource of resources) expected.set(`/${resource.kind}/${resource.tile}`, resource.bytes);
+      for (const resource of resources) expected.set(frameChunkPath('', resource.kind, resource.tile), resource.bytes);
       const groups: Array<{ current: boolean; first: number; backed: number; free: number }> = [];
       for (const [id, group] of frames) {
         let first = -1, backed = 0, free = 0;
@@ -202,12 +204,7 @@ export class WindDataCache {
   }
 
   markBuildUnavailable(buildId: string, now = Date.now()): void {
-    if (!this.unavailableBuilds.has(buildId) && this.unavailableBuilds.size >= 64) {
-      const oldest = this.unavailableBuilds.keys().next().value;
-      if (oldest !== undefined) this.unavailableBuilds.delete(oldest);
-    }
-    this.unavailableBuilds.delete(buildId);
-    this.unavailableBuilds.set(buildId, now + UNAVAILABLE_BUILD_TTL_MS);
+    lruSet(this.unavailableBuilds, buildId, now + UNAVAILABLE_BUILD_TTL_MS, 64);
   }
 
   failureRemaining(url: string, now = Date.now()): number {
@@ -233,7 +230,7 @@ export class WindDataCache {
   clearFailures(): void { for (const url of this.failures.keys()) this.clearFailure(url); }
   /** Lifts cooldowns for one build's `frame` (descriptor and chunks), leaving other frames and builds untouched. */
   clearFailuresFor(buildId: string, frame: string): void {
-    const marker = `/runs/${encodeURIComponent(buildId)}/data/${encodeURIComponent(frame)}`;
+    const marker = framePath(runSuffix(buildId), frame);
     for (const url of this.failures.keys()) {
       const at = url.indexOf(marker);
       if (at >= 0) {

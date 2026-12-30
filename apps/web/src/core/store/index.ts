@@ -2,11 +2,10 @@
  * Settings and saved data in the local storage. Places, the open route, the last view and the units have the keys and the formats of v1, so
  * both versions share them. An entry is written only if it changed in this window, so windows do not overwrite each other.
  */
-import { zoomOf } from '@av/map';
-import { latLon, validPosition, xy } from '@av/pilot';
+import { validPosition, xy } from '@av/pilot';
 import { DAY_MS, MINUTE_MS } from '@av/sky/math';
 import { FIX_KEY, VIEW_KEY, WIPE_KEY } from '@av/versions';
-import { scaleOfZoom } from '../link/index.ts';
+import { scaleOfZoom, viewParts } from '../link/index.ts';
 import { S } from '../state.ts';
 import { borrow } from './borrowed.ts';
 import { PLACES } from './places.ts';
@@ -19,10 +18,7 @@ export { localStore, type Store } from './storage.ts';
 
 const VIEW: Entry = {
   key: VIEW_KEY,
-  write() {
-    const { lat, lon } = latLon([S.map.x, S.map.y]);
-    return JSON.stringify({ lat: lat.toFixed(4), lon: lon.toFixed(4), z: zoomOf(S.map.k).toFixed(2) });
-  },
+  write: () => JSON.stringify(viewParts(S.map)),
   read(text) {
     const { lat, lon, z } = fieldsIn(text);
     const at = validPosition(Number(lat), Number(lon));

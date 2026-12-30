@@ -122,7 +122,7 @@ export function createPointFeature({ root, getWind, publish, ...options }: Point
     syncViewMode() { session?.syncViewMode?.(); },
     async expand() { await ensure(); await session?.expand(); },
     collapse() { session?.collapse(); },
-    followMapFrame(frameId) { session?.followMapFrame(frameId); session?.updateSelection(); syncWind(); },
+    followMapFrame(frameId) { session?.followMapFrame(frameId); syncWind(); },
     async showFrame(id) { await session?.showFrame(id); },
     syncWind,
     async loadRange() { await session?.loadRange(); },

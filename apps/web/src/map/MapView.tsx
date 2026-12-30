@@ -62,15 +62,7 @@ function create(): Stage {
   );
   made.el.setAttribute('role', 'region');
   made.el.setAttribute('aria-label', 'Map');
-  setScreen({
-    get size() {
-      return made.size;
-    },
-    get range() {
-      return made.range;
-    },
-    redraw: () => made.redraw()
-  });
+  setScreen(made);
   onCover(follow);
   onBeat(place => {
     if (place === 'map') made.redraw();

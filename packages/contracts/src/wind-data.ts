@@ -1,7 +1,8 @@
 import * as z from './zod.ts';
 import { parseBoundedJson, ResourceLimitError } from './json.ts';
-import type { Grid } from './geometry.ts';
-import type { LayerId } from './layers.ts';
+import { nearerContributor, type Grid } from './geometry.ts';
+import type { SamplePlan } from './sample-reduction.ts';
+import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_VALID, type LayerId } from './layers.ts';
 
 export const WIND_HEIGHTS = [20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000] as const;
 export const WIND_MSL_HEIGHTS = [100, 250, 500, 750, 1000, 1500, 2000, 2500, 3000, 3500, 4500, 5500] as const;
@@ -21,11 +22,17 @@ export const WIND_CHUNK_LIMIT = 256 * 1024;
 export const WIND_INDEX_ENTRIES = 512;
 /** One chunk-span request: at most this many tiles of one index page and this many bytes. */
 export const WIND_SPAN_MAX_TILES = 64, WIND_SPAN_MAX_BYTES = 1024 * 1024;
+/** A frame span has inclusive endpoints in a single index page. Series runs use a separate length limit. */
+export function validFrameSpan(first: number, last: number): boolean {
+  return Number.isSafeInteger(first) && Number.isSafeInteger(last) && first >= 0 && last >= first
+    && last - first < WIND_SPAN_MAX_TILES && Math.floor(first / WIND_INDEX_ENTRIES) === Math.floor(last / WIND_INDEX_ENTRIES);
+}
+
 /**
- * One frame-pack request (`data/{frame}/pack?spans=`): at most this many spans of one frame and this many bytes in all.
+ * Shared frame and series pack limits on spans, response bytes and decoded query value length.
  * The API holds a response's bytes four times over against 16 MiB an isolate, so a pack stays small enough for a dozen at once.
  */
-export const WIND_PACK_MAX_SPANS = 32, WIND_PACK_MAX_BYTES = 512 * 1024;
+export const WIND_PACK_MAX_SPANS = 32, WIND_PACK_MAX_BYTES = 512 * 1024, WIND_PACK_MAX_QUERY_CHARS = 2048;
 export const WIND_ROOT_LIMIT = 1024 * 1024;
 export const WIND_FRAME_LIMIT = 32 * 1024;
 export const WIND_FRAME_MAX_PAGES = 128;
@@ -148,6 +155,73 @@ export const FINE_CELL = { terrain: 0, liftMsl: 2, liftAgl: 4, mslFlags: 6, aglF
 /** `FINE_CELL.packed` bit set on output cells; halo cells lack it. */
 export const FINE_CELL_OUTPUT = 16;
 export const WIND_FINE_TILE_SIZE = 64;
+
+type GridCell = { readonly row: number; readonly column: number };
+
+/** A stored chunk slot, or -1 when the mask excludes this tile. */
+export function windSlot(grid: Grid, size: number, mask: TileMask | null | undefined, item: GridCell): number {
+  const tile = Math.floor(item.row / size) * Math.ceil(grid.width / size) + Math.floor(item.column / size);
+  return mask ? mask.slot(tile) : tile;
+}
+
+/** Byte offset of a cell in its interleaved fine chunk. */
+export const fineCellOffset = (item: GridCell): number =>
+  ((item.row % WIND_FINE_TILE_SIZE) * WIND_FINE_TILE_SIZE + item.column % WIND_FINE_TILE_SIZE) * WIND_FINE_CELL_BYTES;
+
+/** Terrain has no lift state. Its packed byte carries only status and the output bit. */
+export function validFineTerrain(view: DataView, pos: number): boolean {
+  const packed = view.getUint8(pos + FINE_CELL.packed);
+  return (packed & ~(STATUS_MASK | FINE_CELL_OUTPUT)) === 0 && (packed & STATUS_MASK) !== STATUS_NO_LIFT && view.getUint8(pos + 9) === 0;
+}
+
+/** Distinct fine DEM tiles a point needs, in contributor order. */
+export function fineTerrainSlots(grid: Grid, plan: SamplePlan, mask: TileMask | null): number[] {
+  const slots: number[] = [];
+  for (const cell of plan.contributors) {
+    const slot = windSlot(grid, WIND_FINE_TILE_SIZE, mask, cell);
+    if (slot >= 0 && !slots.includes(slot)) slots.push(slot);
+  }
+  return slots;
+}
+
+interface FineTerrain {
+  readonly elevationM: number | null;
+  readonly status: 'valid' | 'outside-domain' | 'unavailable';
+  readonly interpolated: boolean;
+}
+
+/** Static fine DEM in m MSL. A masked donor permits nearest fallback. A missing tile withholds the sample. */
+export function sampleFineTerrain(
+  grid: Grid, plan: SamplePlan, mask: TileMask | null, tiles: ReadonlyMap<number, DataView>,
+  validCell: (view: DataView, pos: number) => boolean
+): FineTerrain | 'invalid' {
+  let nearest = plan.contributors[0]!, nearestPacked = STATUS_OUTSIDE, nearestM = 0;
+  let missing = false, blended = 0;
+  for (const cell of plan.contributors) {
+    const slot = windSlot(grid, WIND_FINE_TILE_SIZE, mask, cell);
+    let packed = STATUS_OUTSIDE, elevationM = 0;
+    if (slot >= 0) {
+      const view = tiles.get(slot);
+      if (!view) return { elevationM: null, status: 'unavailable', interpolated: false };
+      const pos = fineCellOffset(cell);
+      if (!validCell(view, pos)) return 'invalid';
+      packed = view.getUint8(pos + FINE_CELL.packed);
+      elevationM = view.getInt16(pos + FINE_CELL.terrain, true);
+    }
+    missing ||= (packed & STATUS_MASK) !== STATUS_VALID;
+    blended += elevationM * cell.weight;
+    if (cell === nearest || nearerContributor(cell.weight, cell.row, cell.column, nearest.weight, nearest.row, nearest.column)) {
+      nearest = cell;
+      nearestPacked = packed;
+      nearestM = elevationM;
+    }
+  }
+  const status = nearestPacked & STATUS_MASK;
+  if (!(nearestPacked & FINE_CELL_OUTPUT) || status === STATUS_OUTSIDE) return { elevationM: null, status: 'outside-domain', interpolated: false };
+  if (status !== STATUS_VALID) return { elevationM: null, status: 'unavailable', interpolated: false };
+  const interpolated = !missing && plan.contributors.length > 1;
+  return { elevationM: interpolated ? blended : nearestM, status: 'valid', interpolated };
+}
 
 /** True when a descriptor's fine and lift chunks are stored as byte planes. */
 export const planarChunks = (frame: Pick<FrameLayout, 'version'>): boolean => frame.version >= 5;

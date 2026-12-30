@@ -1,4 +1,4 @@
-import { tileKey, TILE_ZOOM } from './airspace-format';
+import { tileKey, TILE_ZOOM } from '@av/contracts/airspace';
 import { AIRSPACE_TAG } from './airspace-release';
 
 let presence: Promise<ReadonlySet<number>> | null = null, presenceFailed = false, forget: ReturnType<typeof setTimeout> | undefined;

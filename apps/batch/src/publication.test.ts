@@ -9,6 +9,7 @@ import { PREPARED_TERRAIN_CELL_BYTES, PREPARED_TERRAIN_METHOD } from './terrain/
 import { workflowAuthority } from './authority.js';
 import { testAuthority } from '~tests/batch-fixtures.js';
 import { useTempDirs } from '~tests/temp-dirs.js';
+import { waitFor } from '~tests/wait-for.js';
 import { writeImmutable, uploadBounded } from './immutable-upload.js';
 import { BUILD_BUDGETS } from './capacity.js';
 import { writeNativeCoverage } from './whole-domain/coverage.js';
@@ -1239,4 +1240,311 @@ it('rejects independent digest and byte-length mapData conflicts on publish and 
   const legacyManifest = { ...manifest, mapData: undefined };
   store.objects.set(MANIFEST, { bytes: Buffer.from(JSON.stringify(legacyManifest)), etag: '"legacy"', lastModified: new Date(now) });
   await expect(rollback(store, 'gfs', id, authority, now)).resolves.toBeUndefined();
+});
+
+describe('concurrent rollback verification', () => {
+  /** Builds a published fixture with `frameCount` frames and `shardCount` sample shards. */
+  async function largePublished(frameCount = 12, shardCount = 6) {
+    const root = await temp.dir('av-rollback-concurrent-');
+    const bytes = Buffer.from('test artifact contents long enough to exercise a 32-byte tail range'.padEnd(120, '.'));
+    const hash = sha256(bytes), prefix = `builds/gfs/${id}`, cycle = '2026-10-30T00:00:00.000Z';
+    const validAt = (hour: number) => new Date(Date.parse(cycle) + hour * 3600000).toISOString();
+    const frames = Array.from({ length: frameCount }, (_, i) => {
+      const hour = (i + 1) * 3, end = validAt(hour);
+      return { id: `f${String(hour).padStart(3, '0')}`, validTime: end, intervalStart: validAt(hour - 3), intervalEnd: end };
+    });
+    const layers = ['precip-rate'] as const, grid = { kind: 'regular-latlon' as const, width: 3, height: 1, earthRadiusM: 6371229,
+      lat0: 0, lon0: 0, dx: 1, dy: -1, wrapLongitude: false };
+    const product = { ...INDEXED_PRODUCT, grid, layers: [...layers] };
+    const coverage = await writeNativeCoverage(root, { grid, bounds: product.bounds, output: Uint8Array.of(7), halo: Uint8Array.of(0), tiles: Uint8Array.of(1), maxZoom: 0 }, product);
+    const { gridHash } = coverage.descriptor;
+    const current = createWholeDomainDescriptors({ ...product, layers: INDEXED_PRODUCT.layers });
+    const { delivery: _delivery, ...rain } = current.layers['precip-rate']!;
+    const descriptors = { ...current, layers: { ...current.layers, 'precip-rate': { ...rain, palette: 'lift' as const } } };
+    const artifacts = frames.map(frame => ({ layer: layers[0], frame: frame.id, tilesKey: `${prefix}/${layers[0]}/${frame.id}.pmtiles`, tilesSha256: hash }));
+    const framesPerGroup = frameCount / shardCount;
+    const shardBytes = Buffer.alloc(3 * framesPerGroup * layers.length * 5, 1), shardHash = sha256(shardBytes);
+    const shards = Array.from({ length: shardCount }, (_, group) => {
+      const key = `${prefix}/surfaces/native/samples/g${group}-b0.bin`;
+      return { group, firstFrame: group * framesPerGroup, frameCount: framesPerGroup, blockShard: 0, firstBlock: 0, blockCount: 1, storedCells: 3, bytes: shardBytes.byteLength, key, sha256: shardHash };
+    });
+    const provenanceFrames = await Promise.all(frames.map(async frame => {
+      const hour = Number(frame.id.slice(1)), key = `${prefix}/provenance/${frame.id}.json`;
+      const window = { start: frame.intervalStart, end: frame.intervalEnd };
+      const chunk = Buffer.from(JSON.stringify({ version: 1, model: 'gfs', buildId: id, cycle, frame, hour,
+        intervals: { profileTime: frame.validTime, fluxWindow: window, precipitationWindow: window }, receipt: {} }));
+      const path = localPath(root, key);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, chunk);
+      return { frame: frame.id, hour, key, bytes: chunk.byteLength, sha256: sha256(chunk) };
+    }));
+    for (const key of artifacts.map(a => a.tilesKey)) {
+      const path = localPath(root, key);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, bytes);
+    }
+    for (const shard of shards) {
+      const path = localPath(root, shard.key);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, shardBytes);
+    }
+    const provenanceKey = `${prefix}/provenance.json`, receipt = Buffer.from(JSON.stringify({ version: 2, model: 'gfs', buildId: id, cycle, provider: 'NOAA', frames: provenanceFrames }));
+    await writeFile(localPath(root, provenanceKey), receipt);
+    const manifest: ManifestV5 = { version: 5, descriptors, recipe: createRecipeIdentity(product, hash), model: 'gfs', buildId: id,
+      cycle, createdAt: '2026-10-30T06:00:00.000Z', expiresAt: '2026-11-06T06:00:00.000Z', method: { id: descriptors.layers[layers[0]]!.methodId, hash },
+      frames, layers: [...layers], artifacts, source: { provider: 'NOAA', provenanceKey, provenanceSha256: sha256(receipt) }, tool: { useStoredMslNoLift: true }, palettes: ['lift'], metrics: {},
+      surfaces: [{ id: 'native', kind: 'native', grid, gridHash, layers: [...layers], coverage: { id: product.coverageId, hash: coverage.hash, maskKey: `coverage/${coverage.hash}/manifest.json`, maxZoom: 0, gridHash },
+        samples: { format: 'frame-group-block-shards-v1', blockSize: 16, channelOrder: 'frame-then-layer', blockCount: 1, storedCells: 3,
+          channelCount: frames.length, coverageHash: coverage.hash, shards } }] };
+    const store = new MemoryStorage();
+    await publish(store, root, manifest, at);
+    return { root, manifest, store };
+  }
+
+  it('bounds concurrent provenance, shard, and artifact verification during rollback', async () => {
+    const { manifest, store } = await largePublished(12, 6);
+    const get = store.get.bind(store), head = store.head.bind(store);
+    let provActive = 0, provPeak = 0, provStarted = 0;
+    let shardActive = 0, shardPeak = 0, shardStarted = 0;
+    let artActive = 0, artPeak = 0, artStarted = 0;
+    let releaseProv!: () => void, releaseShard!: () => void, releaseArt!: () => void;
+    const provGate = new Promise<void>(resolve => { releaseProv = resolve; });
+    const shardGate = new Promise<void>(resolve => { releaseShard = resolve; });
+    const artGate = new Promise<void>(resolve => { releaseArt = resolve; });
+
+    store.get = async (key, range, maxBytes, signal) => {
+      if (key.includes('/provenance/f')) {
+        provActive++; provPeak = Math.max(provPeak, provActive); provStarted++;
+        try { await provGate; return await get(key, range, maxBytes, signal); }
+        finally { provActive--; }
+      }
+      return get(key, range, maxBytes, signal);
+    };
+    store.head = async key => {
+      if (key.includes('/samples/')) {
+        shardActive++; shardPeak = Math.max(shardPeak, shardActive); shardStarted++;
+        try { await shardGate; return await head(key); }
+        finally { shardActive--; }
+      }
+      if (key.endsWith('.pmtiles')) {
+        artActive++; artPeak = Math.max(artPeak, artActive); artStarted++;
+        try { await artGate; return await head(key); }
+        finally { artActive--; }
+      }
+      return head(key);
+    };
+
+    const run = rollback(store, 'gfs', id, authority, now);
+    await waitFor(() => expect(provStarted).toBe(8));
+    expect(provPeak).toBe(8);
+    releaseProv();
+
+    await waitFor(() => expect(shardStarted).toBe(4));
+    expect(shardPeak).toBe(4);
+    releaseShard();
+
+    await waitFor(() => expect(artStarted).toBe(8));
+    expect(artPeak).toBe(8);
+    releaseArt();
+
+    await run;
+    expect(provStarted).toBe(manifest.frames.length);
+    expect(shardStarted).toBe(manifest.surfaces[0]!.samples.shards.length);
+    expect(artStarted).toBe(manifest.artifacts.length);
+    expect(provPeak).toBe(8);
+    expect(shardPeak).toBe(4);
+    expect(artPeak).toBe(8);
+  });
+
+  it.each(['corrupt-shard', 'missing-artifact', 'corrupt-provenance'] as const)('fails fast without admitting remaining work on %s', async defect => {
+    const { manifest, store } = await largePublished(12, 6);
+    const before = store.objects.get(POINTER)!.bytes.slice();
+    const get = store.get.bind(store), head = store.head.bind(store);
+    let release!: () => void, started = 0, settled = false;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+
+    if (defect === 'corrupt-shard') {
+      const target = manifest.surfaces[0]!.samples.shards[0]!.key;
+      store.objects.get(target)!.bytes[0] ^= 1;
+      store.head = async key => {
+        if (key.includes('/samples/')) {
+          started++;
+          if (key !== target) await gate;
+        }
+        return head(key);
+      };
+    } else if (defect === 'missing-artifact') {
+      const target = manifest.artifacts[0]!.tilesKey;
+      store.objects.delete(target);
+      store.head = async key => {
+        if (key.endsWith('.pmtiles')) {
+          started++;
+          if (key !== target) await gate;
+        }
+        return head(key);
+      };
+    } else {
+      const target = `builds/gfs/${id}/provenance/${manifest.frames[0]!.id}.json`;
+      store.objects.get(target)!.bytes[0] ^= 1;
+      store.get = async (key, range, maxBytes, signal) => {
+        if (key.includes('/provenance/f')) {
+          started++;
+          if (key !== target) await gate;
+        }
+        return get(key, range, maxBytes, signal);
+      };
+    }
+
+    const expectedLimit = defect === 'corrupt-shard' ? 4 : 8;
+    const expectedError = defect === 'corrupt-shard' ? 'Remote object corrupt'
+      : defect === 'missing-artifact' ? 'Remote object missing or invalid size or metadata'
+        : 'Rollback provenance missing or corrupt';
+    const work = rollback(store, 'gfs', id, authority, now).catch(error => error).finally(() => { settled = true; });
+    await waitFor(() => expect(started).toBe(expectedLimit));
+    expect(settled).toBe(false);
+    release();
+    expect(await work).toMatchObject({ message: expect.stringContaining(expectedError) });
+    expect(started).toBe(expectedLimit);
+    expect(store.objects.get(POINTER)!.bytes).toEqual(before);
+  });
+
+  it('propagates abort during concurrent provenance, shard, and artifact verification without writing pointer', async () => {
+    for (const stage of ['provenance', 'shard', 'artifact'] as const) {
+      const { store } = await largePublished(12, 6);
+      const before = store.objects.get(POINTER)!.bytes.slice();
+      const controller = new AbortController();
+      const get = store.get.bind(store), head = store.head.bind(store);
+      let started = 0;
+      if (stage === 'provenance') {
+        store.get = async (key, range, maxBytes, signal) => {
+          if (key.includes('/provenance/f')) {
+            started++;
+            controller.abort(new Error('abort provenance'));
+            signal?.throwIfAborted();
+          }
+          return get(key, range, maxBytes, signal);
+        };
+      } else {
+        const match = stage === 'shard' ? (key: string) => key.includes('/samples/') : (key: string) => key.endsWith('.pmtiles');
+        (store as ObjectStorage).head = async (key, signal) => {
+          if (match(key)) {
+            started++;
+            controller.abort(new Error(`abort ${stage}`));
+            signal?.throwIfAborted();
+          }
+          return head(key);
+        };
+      }
+      await expect(rollback(store, 'gfs', id, authority, now, { signal: controller.signal }))
+        .rejects.toThrow(`abort ${stage}`);
+      expect(started).toBeLessThanOrEqual(stage === 'shard' ? 4 : 8);
+      expect(store.objects.get(POINTER)!.bytes).toEqual(before);
+    }
+  });
+
+  it.each(['corrupt-shard', 'missing-artifact', 'corrupt-provenance'] as const)(
+    'aborts sibling in-flight reads promptly on %s while rethrowing the root cause',
+    async defect => {
+      const { manifest, store } = await largePublished(12, 6);
+      const before = store.objects.get(POINTER)!.bytes.slice();
+      const get = store.get.bind(store), head = store.head.bind(store);
+      let started = 0, siblingAborts = 0;
+      const waitAbort = (signal?: AbortSignal) => new Promise<never>((_resolve, reject) => {
+        const abortError = () => new DOMException('The operation was aborted', 'AbortError');
+        if (signal?.aborted) { siblingAborts++; reject(abortError()); return; }
+        signal?.addEventListener('abort', () => { siblingAborts++; reject(abortError()); }, { once: true });
+      });
+
+      if (defect === 'corrupt-shard') {
+        const target = manifest.surfaces[0]!.samples.shards[0]!.key;
+        store.objects.get(target)!.bytes[0] ^= 1;
+        (store as ObjectStorage).head = async (key, signal) => {
+          if (key.includes('/samples/')) {
+            started++;
+            if (key !== target) return waitAbort(signal);
+          }
+          return head(key);
+        };
+      } else if (defect === 'missing-artifact') {
+        const target = manifest.artifacts[0]!.tilesKey;
+        store.objects.delete(target);
+        (store as ObjectStorage).head = async (key, signal) => {
+          if (key.endsWith('.pmtiles')) {
+            started++;
+            if (key !== target) return waitAbort(signal);
+          }
+          return head(key);
+        };
+      } else {
+        const target = `builds/gfs/${id}/provenance/${manifest.frames[0]!.id}.json`;
+        store.objects.get(target)!.bytes[0] ^= 1;
+        store.get = async (key, range, maxBytes, signal) => {
+          if (key.includes('/provenance/f')) {
+            started++;
+            if (key !== target) return waitAbort(signal);
+          }
+          return get(key, range, maxBytes, signal);
+        };
+      }
+
+      const expectedLimit = defect === 'corrupt-shard' ? 4 : 8;
+      const expectedError = defect === 'corrupt-shard' ? 'Remote object corrupt'
+        : defect === 'missing-artifact' ? 'Remote object missing or invalid size or metadata'
+          : 'Rollback provenance missing or corrupt';
+      await expect(rollback(store, 'gfs', id, authority, now)).rejects.toThrow(expectedError);
+      expect(started).toBe(expectedLimit);
+      expect(siblingAborts).toBe(expectedLimit - 1);
+      expect(store.objects.get(POINTER)!.bytes).toEqual(before);
+    }
+  );
+
+  it('aligns out-of-order provenance completions with manifest.frames[index]', async () => {
+    const { manifest, store } = await largePublished(12, 6);
+    const get = store.get.bind(store);
+    const frame0Key = `builds/gfs/${id}/provenance/${manifest.frames[0]!.id}.json`;
+    let releaseFrame0!: () => void, completedOthers = 0;
+    const frame0Gate = new Promise<void>(resolve => { releaseFrame0 = resolve; });
+    store.get = async (key, range, maxBytes, signal) => {
+      if (key === frame0Key) await frame0Gate;
+      const result = await get(key, range, maxBytes, signal);
+      if (key.includes('/provenance/f') && key !== frame0Key) {
+        completedOthers++;
+        if (completedOthers === manifest.frames.length - 1) releaseFrame0();
+      }
+      return result;
+    };
+    await expect(rollback(store, 'gfs', id, authority, now)).resolves.toBeUndefined();
+    expect(completedOthers).toBe(manifest.frames.length - 1);
+
+    // Corrupt a non-zero frame index (frame 5) with frame 4's payload while frame 0 is still delayed behind later frames.
+    const provKey = manifest.source.provenanceKey;
+    const provDoc = JSON.parse(Buffer.from(store.objects.get(provKey)!.bytes).toString()) as {
+      frames: Array<{ frame: string; hour: number; key: string; bytes: number; sha256: string }>;
+    };
+    const frame4Bytes = store.objects.get(provDoc.frames[4]!.key)!.bytes;
+    const frame5Key = provDoc.frames[5]!.key;
+    store.objects.set(frame5Key, { bytes: Buffer.from(frame4Bytes), etag: md5Etag(frame4Bytes), lastModified: new Date(now) });
+    provDoc.frames[5]!.bytes = frame4Bytes.byteLength;
+    provDoc.frames[5]!.sha256 = sha256(frame4Bytes);
+    const updatedProv = Buffer.from(JSON.stringify(provDoc));
+    store.objects.set(provKey, { bytes: updatedProv, etag: md5Etag(updatedProv), lastModified: new Date(now) });
+    const updatedManifest = Buffer.from(JSON.stringify({ ...manifest, source: { ...manifest.source, provenanceSha256: sha256(updatedProv) } }));
+    store.objects.set(MANIFEST, { bytes: updatedManifest, etag: md5Etag(updatedManifest), lastModified: new Date(now) });
+
+    completedOthers = 0;
+    let releaseSecond!: () => void;
+    const secondGate = new Promise<void>(resolve => { releaseSecond = resolve; });
+    store.get = async (key, range, maxBytes, signal) => {
+      if (key === frame0Key) {
+        await new Promise<void>((resolve, reject) => {
+          if (signal?.aborted) { reject(signal.reason); return; }
+          signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+          void secondGate.then(resolve);
+        });
+      }
+      return get(key, range, maxBytes, signal);
+    };
+    await expect(rollback(store, 'gfs', id, authority, now)).rejects.toThrow(/provenance|frame|hour/i);
+    releaseSecond();
+  });
 });

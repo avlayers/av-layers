@@ -21,7 +21,7 @@ import {
   type GitHubRelease,
   type ReleaseClient
 } from './airspace-release.js';
-import { TILE_EXTENT, TILE_FORMAT, TILE_ZOOM, tileKey } from '../apps/preview/src/features/airspace/airspace-format.js';
+import { TILE_EXTENT, TILE_FORMAT, TILE_ZOOM, tileKey } from '@av/contracts/airspace';
 
 const execFile = promisify(execFileCallback);
 
@@ -594,4 +594,11 @@ describe('checkAirspaceReleases and check CLI', () => {
     await expect(runCli(['check', '--repo', 'avlayers/av-layers', '--format', '0'], client)).rejects.toThrow(/Invalid --format value/);
     await expect(runCli(['check', '--repo', 'avlayers/av-layers', '--format', 'abc'], client)).rejects.toThrow(/Invalid --format value/);
   });
+});
+
+it('refreshes the draft when the publisher or its tile contract changes', async () => {
+  const workflow = await readFile('.github/workflows/airspace.yml', 'utf8');
+  const paths = workflow.split('  push:')[1]?.split('  release:')[0];
+  expect(paths).toContain('scripts/airspace*.ts');
+  expect(paths).toContain('packages/contracts/src/airspace.ts');
 });

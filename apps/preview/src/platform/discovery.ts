@@ -1,3 +1,5 @@
+import { framePath, runSuffix } from '@av/contracts/paths';
+
 /** Marks the worker's stored copy of an API response (discovery, pack tiles, stored points, cached build files). */
 export const DEVICE_HEADER = 'x-av-device';
 /** Marks the worker's own 404 for something the device lacks, so a download never takes it for the API's. */
@@ -18,7 +20,7 @@ let misses: Map<string, number> | undefined;
 
 /** Whether the device lately lacked a native wind chunk anywhere in `buildId`: a pack holds them only near saved launches. */
 export function windDetailMissed(buildId: string): boolean {
-  const run = `/runs/${encodeURIComponent(buildId)}/data/`, now = Date.now();
+  const run = framePath(runSuffix(buildId), ''), now = Date.now();
   for (const [url, until] of misses ?? []) {
     if (until <= now) misses!.delete(url);
     else if (url.includes(run) && url.includes('/wind/')) return true;

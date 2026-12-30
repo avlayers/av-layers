@@ -111,6 +111,7 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
 
   const coarse = container.ownerDocument.defaultView?.matchMedia?.(COARSE_MEDIA);
   let frame = 0, timer: ReturnType<typeof setTimeout> | 0 = 0, at: { lat: number; lon: number } | null = null, turn: number | null = null;
+  let lastField = '', lastWind = '', lastTag = '', lastParts: string | null = null;
   const hide = () => {
     root.hidden = true; at = null;
     if (timer) clearTimeout(timer);
@@ -127,11 +128,12 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
     const units = options.units(), readout = options.read(at.lat, at.lon);
     const parts = reticleParts(readout, options.wind(at.lat, at.lon), options.height(), units, options.hazards, options.reference?.() ?? 'agl');
     north.setAttribute('transform', `rotate(${windArrow(map, at.lat, at.lon, 180)} 22 22)`);
-    field.innerHTML = parts.field;
-    wind.innerHTML = parts.wind;
-    tag.textContent = parts.tag;
+    if (parts.field !== lastField) { lastField = parts.field; field.innerHTML = parts.field; }
+    if (parts.wind !== lastWind) { lastWind = parts.wind; wind.innerHTML = parts.wind; }
+    if (parts.tag !== lastTag) { lastTag = parts.tag; tag.textContent = parts.tag; }
     chip.toggleAttribute('data-ridge', readout?.layer === 'ridge');
-    chip.dataset.parts = [parts.field ? 'field' : '', parts.wind ? 'wind' : ''].filter(Boolean).join(' ');
+    const chipParts = parts.field ? (parts.wind ? 'field wind' : 'field') : parts.wind ? 'wind' : '';
+    if (chipParts !== lastParts) { lastParts = chipParts; chip.dataset.parts = chipParts; }
     // Downwind: the arrow points where the wind goes, 180° from where it comes, in the wind's barb colour.
     // Calm fades it but keeps it turning, so it comes back already pointing the right way.
     if (parts.fromDeg !== null) {

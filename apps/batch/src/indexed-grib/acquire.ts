@@ -92,6 +92,7 @@ interface AcquisitionContext {
   transport: IndexedGribTransport; sampler: IndexedGribFieldSampler; signal: AbortSignal;
   fail: (reason: unknown) => void; fetchConcurrency: number; prefetchBytes: number;
   stats: IndexedGribAcquisitionStats; raw: Map<string, Omit<LoadedField, 'inspected'>>;
+  windRotations?: { cos: Float64Array; sin: Float64Array };
 }
 
 export async function createIndexedGribAcquisitionSession(source: IndexedSource, options: IndexedGribAcquisitionSessionOptions, transportStats?: IndexedGribTransportStats): Promise<IndexedGribAcquisitionSession> {
@@ -125,13 +126,13 @@ export async function createIndexedGribAcquisitionSession(source: IndexedSource,
       validateHour(source, hour); signal.throwIfAborted();
       active = acquireFrame(context, hour, target);
       try { return await active; }
-      catch (error) { closed = true; controller.abort(error); context.raw.clear(); await sampler.close(); throw error; }
+      catch (error) { closed = true; controller.abort(error); context.raw.clear(); context.windRotations = undefined; await sampler.close(); throw error; }
       finally { active = undefined; }
     },
     close() {
       closing ??= (async () => {
         closed = true; controller.abort(new IndexedGribError('invalid-option', 'Indexed GRIB acquisition session is closed'));
-        context.raw.clear(); signal.removeEventListener('abort', cancelDecoder);
+        context.raw.clear(); context.windRotations = undefined; signal.removeEventListener('abort', cancelDecoder);
         const [decoder] = await Promise.allSettled([sampler.close(), active]);
         if (decoder.status === 'rejected') throw decoder.reason;
       })();
@@ -366,17 +367,36 @@ async function acquireFrame(context: AcquisitionContext, hour: number, target?: 
       }
       auxiliaryReceipts.get(spec.key)!.normalization!.density = 'same-level-specific-humidity-or-dry';
     }
+    const getWindRotations = () => {
+      if (context.windRotations) return context.windRotations;
+      const width = source.grid.width;
+      const cos = new Float64Array(activeIndices.length);
+      const sin = new Float64Array(activeIndices.length);
+      for (let i = 0; i < activeIndices.length; i++) {
+        const index = activeIndices[i]!;
+        const x = index % width;
+        const point = source.geometry.gridToGeographic(x, (index - x) / width);
+        const rotation = point && source.geometry.rotationAndMetrics(point.lat, point.lon);
+        if (!rotation) throw new IndexedGribError('unsupported-grid', 'Auxiliary wind rotation unavailable');
+        cos[i] = rotation.cos;
+        sin[i] = rotation.sin;
+      }
+      return (context.windRotations = { cos, sin });
+    };
     const normalizeWind = (u: AuxField | undefined, v: AuxField | undefined, uKey: string, vKey: string) => {
       if (!u || !v) return;
       const relative = auxiliaryReceipts.get(uKey)?.grid.uvRelativeToGrid;
       if (relative !== auxiliaryReceipts.get(vKey)?.grid.uvRelativeToGrid) throw new IndexedGribError('source-conflict', 'Auxiliary wind component reference mismatch');
+      if (!relative) {
+        for (let i = 0; i < activeIndices.length; i++) {
+          if (u.missing[i] || v.missing[i]) { u.missing[i] = v.missing[i] = 1; u.values[i] = v.values[i] = NaN; }
+        }
+        return;
+      }
+      const { cos, sin } = getWindRotations();
       for (let i = 0; i < activeIndices.length; i++) {
         if (u.missing[i] || v.missing[i]) { u.missing[i] = v.missing[i] = 1; u.values[i] = v.values[i] = NaN; continue; }
-        if (!relative) continue;
-        const index = activeIndices[i]!, point = source.geometry.gridToGeographic(index % source.grid.width, Math.floor(index / source.grid.width));
-        const rotation = point && source.geometry.rotationAndMetrics(point.lat, point.lon);
-        if (!rotation) throw new IndexedGribError('unsupported-grid', 'Auxiliary wind rotation unavailable');
-        const earth = gridVectorToEarth(u.values[i]!, v.values[i]!, rotation);
+        const earth = gridVectorToEarth(u.values[i]!, v.values[i]!, { cos: cos[i]!, sin: sin[i]! });
         u.values[i] = earth.east; v.values[i] = earth.north;
       }
     };

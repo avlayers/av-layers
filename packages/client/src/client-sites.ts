@@ -1,5 +1,17 @@
+import { lonNear, worldY } from '@av/contracts/geometry';
 export { paraglidingExcludedName } from '@av/contracts/site-name';
 import type { GeoPoint } from './client-types.ts';
+
+export const SITE_ZOOM = 6;
+const SIDE = 2 ** SITE_ZOOM;
+export const siteTileKey = (x: number, y: number) => x * SIDE + y;
+
+/** The catalogue wraps longitude at the date line and clamps the polar rows. */
+export function siteTileAt(lat: number, lon: number): number {
+  const x = Math.min(SIDE - 1, Math.floor((lonNear(lon, 0) + 180) / 360 * SIDE));
+  const y = Math.min(SIDE - 1, Math.max(0, Math.floor(worldY(lat, SIDE))));
+  return siteTileKey(x, y);
+}
 
 /** One source's launches in a file written by `pnpm sites:build` (see README); the optional columns are absent where no row has a value. */
 interface SiteSection {

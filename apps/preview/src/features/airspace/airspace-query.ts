@@ -1,16 +1,22 @@
 import { limitsFlight, type ChartAirspace } from '@av/windgram/airspace';
 import type { RouteAirspace } from '@av/windgram/route-section';
 import {
-  boxText, ceilingHighM, limitText, floorLowM, isSurface, limitMetres, tagText, tileKey, TILE_EXTENT,
+  ceilingHighM, limitText, floorLowM, floorText, isSurface, limitMetres, tileKey, TILE_EXTENT,
   type AirspaceLimit, type AreaProps
-} from './airspace-format';
+} from '@av/contracts/airspace';
 import { airspaceTile, resetAirspacePresence } from './airspace-tiles';
 import type { Turnpoint } from '@av/client/route/model';
 import { contains, crossingLimits, decodeAirspaceParts, inTile, limits, overIn, routeCrossings, TILES, world, type Part } from '@av/client/route/airspace';
 export { airspaceBetween, inTile, limits, overIn } from '@av/client/route/airspace';
 
 export { flightLevelM, limitsFlight, UNKNOWN_AIRSPACE } from '@av/windgram/airspace';
-export { ceilingHighM, floorLowM, isSurface, limitMetres, tagText, TILE_EXTENT } from './airspace-format';
+export { ceilingHighM, floorLowM, isSurface, limitMetres, TILE_EXTENT } from '@av/contracts/airspace';
+
+/** A limit as a chart's box prints it: feet bare, `FL125`, `1500 AGL`, `600m`, `SFC`, `UNL`. */
+export const boxText = (limit: AirspaceLimit) => limitText(limit).replace(/^(\d+)ft/, '$1');
+
+/** The one tag format of the charts: short name, class, and the floor (`floorText`): `CTR ANNECY D SFC–4000ft`. */
+export const tagText = (short: string, cls: string, floor: AirspaceLimit, ceiling: AirspaceLimit) => [short, cls, floorText(floor, ceiling)].filter(Boolean).join(' ');
 
 const CACHED = 16;
 const parts = new Map<number, Promise<readonly Part[]>>();

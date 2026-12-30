@@ -1,8 +1,11 @@
+import pMap from 'p-map';
+import { renderedFrames } from '@av/contracts/publication';
+import { frameSpan } from '@av/contracts/paths';
 import { ApiError, copyFieldChunk, placeTiles, tileCellsForBounds, validateFieldChunk, type FieldMosaic, type PinnedBuild } from '@av/client';
-import { seriesMatchesBuild } from '@av/client/series';
+import { seriesMatchesFrames, seriesRequest, seriesWindows, type SeriesRun } from '@av/client/series';
 import { prepareGridGeometry, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { STATUS_OUTSIDE, type LayerId } from '@av/contracts/layers';
-import { decodeTileMask, FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, WIND_INDEX_ENTRIES, WIND_SPAN_MAX_TILES, fieldKind, fieldLayout, fieldLevelOffsets, type FrameLayout } from '@av/contracts/wind-data';
+import { decodeTileMask, FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, fieldKind, fieldLayout, fieldLevelOffsets, validFrameSpan, type FrameLayout } from '@av/contracts/wind-data';
 import { untransposeSeriesWindow, type WindSeriesLayout } from '@av/contracts/wind-series';
 import type { LaunchClient } from './upstream.ts';
 
@@ -112,25 +115,14 @@ function decoded(decode: () => void): void {
   try { decode(); } catch { /* unread */ }
 }
 
-/** Runs `tasks` `PARALLEL` at a time. */
-async function pool(tasks: ReadonlyArray<() => Promise<void>>): Promise<void> {
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(PARALLEL, tasks.length) }, async () => { while (next < tasks.length) await tasks[next++]!(); }));
-}
-
-/**
- * Groups each item's tile `slots` into contiguous `framePack` spans that stay inside one `WIND_INDEX_ENTRIES`-tile
- * shard page and at most `WIND_SPAN_MAX_TILES` tiles each. @internal
- */
+/** Group adjacent slots by plan, checking the global tile numbers against the API's frame limits. @internal */
 export function framePackSpans<T extends { readonly first: number }>(items: Iterable<readonly [T, Iterable<number>]>): Array<{ plan: T; slots: number[] }> {
   const spans: Array<{ plan: T; slots: number[] }> = [];
   for (const [item, wanted] of items) {
     const sorted = [...wanted].sort((a, b) => a - b);
     for (const slot of sorted) {
       const last = spans.at(-1);
-      if (last && last.plan === item && last.slots.at(-1) === slot - 1
-        && Math.floor((item.first + slot) / WIND_INDEX_ENTRIES) === Math.floor((item.first + last.slots[0]!) / WIND_INDEX_ENTRIES)
-        && last.slots.length < WIND_SPAN_MAX_TILES) last.slots.push(slot);
+      if (last?.plan === item && last.slots.at(-1) === slot - 1 && validFrameSpan(item.first + last.slots[0]!, item.first + slot)) last.slots.push(slot);
       else spans.push({ plan: item, slots: [slot] });
     }
   }
@@ -151,10 +143,11 @@ export async function readFields(api: LaunchClient, build: PinnedBuild, asks: re
   if (!build.manifest.mapData || !grid) return none('no-map-data');
   // Each request may retry once, so it holds two units until it settles: the meter (or, unmetered, two a request) never passes `limit`.
   const start = api.meter?.units ?? 0;
-  let held = 0, sent = 0;
+  // Stop a pass at the first denied request. A later hour must not slip in as earlier reservations settle.
+  let held = 0, sent = 0, cut = false;
   const metered = async <T>(request: () => Promise<T>): Promise<T | null> => {
     const used = api.meter ? api.meter.units - start : sent - held;
-    if (signal.aborted || used + held + 2 > limit) return null;
+    if (cut || signal.aborted || used + held + 2 > limit) { cut = true; return null; }
     held += 2; sent += 2;
     try { return await request(); } finally { held -= 2; }
   };
@@ -173,7 +166,7 @@ export async function readFields(api: LaunchClient, build: PinnedBuild, asks: re
     try { series = await metered(() => api.seriesLayout(build, signal)); }
     catch { seriesFailed = true; }
   }
-  if (series && !seriesMatchesBuild(series, build)) series = null;
+  if (series && !seriesMatchesFrames(series, renderedFrames(build.manifest))) series = null;
 
   // Frame → plan → tile slots to read from that frame's pack.
   const fallback = new Map<string, Map<Plan, Set<number>>>();
@@ -184,50 +177,55 @@ export async function readFields(api: LaunchClient, build: PinnedBuild, asks: re
       plans.set(item, set); fallback.set(frame, plans);
     }
   };
-  type Run = { plan: Plan; window: number; slot: number; frames: readonly string[] };
+  type Run = SeriesRun & { plan: Plan; slot: number };
   const runs: Run[] = [];
   for (const item of live) {
     const spec = series?.kinds.find(kind => kind.kind === item.kind && kind.chunkBytes === FIELD_CHUNK_BYTES);
     if (!series || !spec) { if (!seriesFailed) fallBack(item, item.ask.frames, item.slots); continue; }
-    const windows = new Set(item.ask.frames.map(frame => Math.floor(series!.frames.indexOf(frame) / spec.window)).filter(window => window >= 0));
-    for (const window of windows) for (const slot of item.slots) runs.push({ plan: item, window, slot, frames: series.frames.slice(window * spec.window, (window + 1) * spec.window) });
+    for (const window of seriesWindows(series.frames, spec, new Set(item.ask.frames))) for (const slot of item.slots) {
+      const tile = item.first + slot;
+      runs.push({ ...window, plan: item, slot, first: tile, last: tile });
+    }
   }
-  // A fixed order, so the same ask names the same packs and the API's cache serves the second caller; windows first, so a
-  // read cut by `limit` loses the late hours of every field together.
-  runs.sort((a, b) => a.window - b.window || a.plan.kind.localeCompare(b.plan.kind) || a.slot - b.slot);
+  // Order by first frame because fields can store different window widths. Stable ties keep pack URLs cacheable.
+  runs.sort((a, b) => a.at - b.at || a.plan.kind.localeCompare(b.plan.kind) || a.slot - b.slot);
   const packs: Run[][] = [];
   for (const run of runs) {
     const last = packs.at(-1);
     if (last && last.length < RUNS_PER_PACK) last.push(run);
     else packs.push([run]);
   }
-  await pool(packs.map(pack => async () => {
-    const bytes = pack.reduce((sum, run) => sum + run.frames.length * FIELD_CHUNK_BYTES, 0);
+  await pMap(packs, async pack => {
+    const request = seriesRequest(pack);
+    const retry = () => { for (const run of pack) fallBack(run.plan, run.take, [run.slot]); };
+    if (!request) return retry();
     let body: Uint8Array | null;
-    try { body = await metered(() => api.seriesPack(build, pack.map(run => `${run.plan.kind}:${run.window}:${run.plan.first + run.slot}`).join(','), bytes, signal)); }
+    try { body = await metered(() => api.seriesPack(build, request, signal)); }
     catch (error) {
-      if (absent(error)) for (const run of pack) fallBack(run.plan, run.frames.filter(frame => run.plan.ask.frames.includes(frame)), [run.slot]);
+      if (absent(error)) retry();
       return;
     }
     if (!body) return;
     let offset = 0;
     for (const run of pack) {
-      const size = run.frames.length * FIELD_CHUNK_BYTES, window = body.subarray(offset, offset + size);
-      offset += size;
+      const window = body.subarray(offset, offset + run.cellBytes);
+      offset += run.cellBytes;
       decoded(() => {
         const major = untransposeSeriesWindow(window, run.frames.length, FIELD_CELL_BYTES);
         run.frames.forEach((frame, index) => {
-          if (run.plan.ask.frames.includes(frame)) place(run.plan, build, frame, run.slot, validateFieldChunk(major.subarray(index * FIELD_CHUNK_BYTES, (index + 1) * FIELD_CHUNK_BYTES)));
+          if (run.take.includes(frame)) place(run.plan, build, frame, run.slot, validateFieldChunk(major.subarray(index * FIELD_CHUNK_BYTES, (index + 1) * FIELD_CHUNK_BYTES)));
         });
       });
     }
-  }));
-  await pool([...fallback].map(([frame, items]) => async () => {
-    const spans = framePackSpans(items);
+  }, { concurrency: PARALLEL });
+  // Spend the remaining budget in forecast order, even when later windows fail first.
+  cut = false;
+  if (fallback.size) await pMap(build.manifest.frames.filter(frame => fallback.has(frame.id)), async ({ id: frame }) => {
+    const spans = framePackSpans(fallback.get(frame)!);
     const tiles = spans.reduce((sum, span) => sum + span.slots.length, 0);
     let body: Uint8Array | null;
     try {
-      body = await metered(() => api.framePack(build, frame, spans.map(({ plan: item, slots }) => `${item.kind}:${item.first + slots[0]!}-${item.first + slots.at(-1)!}`).join(','), tiles * FIELD_CHUNK_BYTES, signal));
+      body = await metered(() => api.framePack(build, frame, spans.map(({ plan: item, slots }) => frameSpan(item.kind, item.first + slots[0]!, item.first + slots.at(-1)!, 'range')), tiles * FIELD_CHUNK_BYTES, signal));
     } catch { return; }
     if (!body) return;
     let at = 0;
@@ -236,7 +234,7 @@ export async function readFields(api: LaunchClient, build: PinnedBuild, asks: re
       at += FIELD_CHUNK_BYTES;
       decoded(() => place(item, build, frame, slot, validateFieldChunk(chunk)));
     }
-  }));
+  }, { concurrency: PARALLEL });
   return plans.map(item => 'out' in item
     ? { layer: item.ask.layer, stride: item.stride, box: { originX: item.box.x, originY: item.box.y, width: item.box.width, height: item.box.height, stride: item.stride }, covered: item.covered, frames: item.out }
     : item);

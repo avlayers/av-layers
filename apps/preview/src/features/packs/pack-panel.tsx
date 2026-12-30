@@ -81,17 +81,14 @@ const boxes = (rects: readonly (readonly [number, number, number, number])[]): G
 });
 
 /** What the whole packs cover, as boxes that do not overlap: areas downloaded over each other shade once. A refresh leaves the shade: it holds a stored run throughout. */
-export const shade = (packs: readonly Pack[], now: number): GeoJSON.FeatureCollection => {
-  const served = servedBuilds(packs, now);
-  return boxes(coverage(packs.filter(pack => packWhole(pack, now, served)).map(pack => pack.bounds)));
-};
+export const shade = (packs: readonly Pack[], now: number, served: ReadonlyMap<string, string> = servedBuilds(packs, now)): GeoJSON.FeatureCollection =>
+  boxes(coverage(packs.filter(pack => packWhole(pack, now, served)).map(pack => pack.bounds)));
 /** Boxes whose stored run the device draws: the served run, and a moved pack's previous box until the new area is filled. */
-export const heldBoxes = (packs: readonly Pack[], now: number, model?: string | null): readonly (readonly [number, number, number, number])[] => {
-  const served = servedBuilds(packs, now);
-  return packs.flatMap(pack => { const box = packCoverage(pack, served, now, model); return box ? [box] : []; });
-};
+export const heldBoxes = (packs: readonly Pack[], now: number, model?: string | null, served: ReadonlyMap<string, string> = servedBuilds(packs, now)): readonly (readonly [number, number, number, number])[] =>
+  packs.flatMap(pack => { const box = packCoverage(pack, served, now, model); return box ? [box] : []; });
 /** The map outside held coverage: dimmed offline so the pilot sees where stored forecasts end. */
-export const scrim = (packs: readonly Pack[], now: number, model?: string | null): GeoJSON.FeatureCollection => boxes(uncovered(heldBoxes(packs, now, model)));
+export const scrim = (packs: readonly Pack[], now: number, model?: string | null, served: ReadonlyMap<string, string> = servedBuilds(packs, now)): GeoJSON.FeatureCollection =>
+  boxes(uncovered(heldBoxes(packs, now, model, served)));
 
 const centre = ([west, south, east, north]: GeographicBounds): PackPoint => ({
   lat: (south + north) / 2, lon: lonNear((west + (east < west ? east + 360 : east)) / 2, 0)
@@ -132,18 +129,19 @@ const facts = ({ bounds: [west, south, east, north] }: Pack): string => {
 };
 
 /** Whether `pack` is whole in the run the device serves. */
-const ready = (pack: Pack, packs: readonly Pack[], now = Date.now()): boolean => packWhole(pack, now, servedBuilds(packs, now));
+const ready = (pack: Pack, packs: readonly Pack[], now = Date.now(), served: ReadonlyMap<string, string> = servedBuilds(packs, now)): boolean =>
+  packWhole(pack, now, served);
 /**
  * Whether a worker is active for this scope, which serves what is stored on the next load. Without one (a registration that
  * failed, or one still installing) nothing draws offline, so no area shows its check.
  */
 const shell = signal(false);
-const statusOf = (pack: Pack, state: Packs['state']['value'], now = Date.now()): PackStatus =>
-  state.active?.id === pack.id ? 'active' : shell.value && ready(pack, state.packs, now) ? 'whole' : state.busy ? 'waiting' : 'stopped';
+const statusOf = (pack: Pack, state: Packs['state']['value'], now = Date.now(), served: ReadonlyMap<string, string> = servedBuilds(state.packs, now)): PackStatus =>
+  state.active?.id === pack.id ? 'active' : shell.value && ready(pack, state.packs, now, served) ? 'whole' : state.busy ? 'waiting' : 'stopped';
 /** The list's order: what is downloading, what waits, what stopped, then the newest area first. */
 const ORDER: readonly PackStatus[] = ['active', 'waiting', 'stopped', 'whole'];
-const listed = (packs: readonly Pack[], state: Packs['state']['value'], now = Date.now()): Pack[] =>
-  [...packs].sort((a, b) => ORDER.indexOf(statusOf(a, state, now)) - ORDER.indexOf(statusOf(b, state, now)) || b.createdAt - a.createdAt);
+const listed = (packs: readonly Pack[], state: Packs['state']['value'], now = Date.now(), served: ReadonlyMap<string, string> = servedBuilds(state.packs, now)): Pack[] =>
+  [...packs].sort((a, b) => ORDER.indexOf(statusOf(a, state, now, served)) - ORDER.indexOf(statusOf(b, state, now, served)) || b.createdAt - a.createdAt);
 const percent = (active: NonNullable<Packs['state']['value']['active']>): string => `${active.total ? Math.floor(active.done / active.total * 100) : 0}%`;
 
 /** Delete takes two presses on the same spot: the first arms it for `ARMED_MS`. */
@@ -159,8 +157,8 @@ function DeleteButton({ name, onDelete }: { name: string; onDelete(): void }) {
 }
 
 /** The pack's own cycle label (e.g. `12Z`) when it holds a live run that differs from the globally served one. */
-export const fallbackCycle = (pack: Pack, packs: readonly Pack[], now: number): string | null => {
-  const served = servedBuilds(packs, now), live = pack.builds.filter(build => build.held && keptUntil(build) > now);
+export const fallbackCycle = (pack: Pack, packs: readonly Pack[], now: number, served: ReadonlyMap<string, string> = servedBuilds(packs, now)): string | null => {
+  const live = pack.builds.filter(build => build.held && keptUntil(build) > now);
   const satisfied = new Set(live.filter(build => served.get(build.model) === build.buildId).map(build => build.model));
   const fallback = live.filter(build => !satisfied.has(build.model));
   if (!fallback.length) return null;
@@ -169,21 +167,23 @@ export const fallbackCycle = (pack: Pack, packs: readonly Pack[], now: number): 
 };
 
 /** A row's state, in the slot beside its name: the percent over a bar, a waiting mark, the age of what it holds, or retry. */
-export function RowState({ pack, state, onRetry, now = Date.now(), status = statusOf(pack, state, now) }: {
-  pack: Pack; state: Packs['state']['value']; onRetry(): void; now?: number; status?: PackStatus;
+export function RowState({ pack, state, onRetry, now = Date.now(), served, status }: {
+  pack: Pack; state: Packs['state']['value']; onRetry(): void; now?: number; status?: PackStatus; served?: ReadonlyMap<string, string>;
 }) {
+  const resolvedServed = served ?? (status === undefined || status === 'stopped' ? servedBuilds(state.packs, now) : undefined);
+  const resolvedStatus = status ?? statusOf(pack, state, now, resolvedServed);
   const last = age(pack, now);
-  if (status === 'active') return (
+  if (resolvedStatus === 'active') return (
     <span class="packs-state" data-status="active">
       <span>{percent(state.active!)}</span>
       <progress aria-label={`Downloading ${pack.name}`} max={Math.max(1, state.active!.total)} value={state.active!.done} />
     </span>
   );
-  if (status === 'waiting') return <span class="packs-state" data-status="waiting" role="img" aria-label="Waiting"><Glyph id="busy" width={16} height={16} /></span>;
+  if (resolvedStatus === 'waiting') return <span class="packs-state" data-status="waiting" role="img" aria-label="Waiting"><Glyph id="busy" width={16} height={16} /></span>;
   const label = (cycle: string | null) => cycle ? `${cycle} · ${last!.text}` : last!.text;
   // Stopped short: the forecasts it holds still say how old they are (and their own cycle when different from the served run), beside the retry.
-  if (status === 'stopped') {
-    const cycle = fallbackCycle(pack, state.packs, now) ?? last?.cycle ?? null;
+  if (resolvedStatus === 'stopped') {
+    const cycle = fallbackCycle(pack, state.packs, now, resolvedServed) ?? last?.cycle ?? null;
     return (
       <>
         {last ? (
@@ -205,8 +205,8 @@ export function RowState({ pack, state, onRetry, now = Date.now(), status = stat
 }
 
 /** A pack's state at its corner on the map, so each area says where it stands with the panel closed: percent, waiting, held, or retry. */
-function Mark({ pack, state, pending, now, place, onRetry }: { pack: Pack; state: Packs['state']['value']; pending: boolean; now: number; place(mark: HTMLElement): void; onRetry(): void }) {
-  const status = pending ? 'waiting' : statusOf(pack, state, now), [west, south, east, north] = pack.bounds, at = `${west},${north},${east < west ? east + 360 : east},${south}`;
+function Mark({ pack, state, pending, now, served, place, onRetry }: { pack: Pack; state: Packs['state']['value']; pending: boolean; now: number; served: ReadonlyMap<string, string>; place(mark: HTMLElement): void; onRetry(): void }) {
+  const status = pending ? 'waiting' : statusOf(pack, state, now, served), [west, south, east, north] = pack.bounds, at = `${west},${north},${east < west ? east + 360 : east},${south}`;
   // An area that follows a star or the route says so only while it is not whole: the Settings button's mark covers the rest.
   if (status === 'whole' && followsSaved(pack)) return null;
   const mark = { class: 'packs-mark', 'data-at': at, 'data-status': status, ref: (el: HTMLElement | null) => { if (el) place(el); } };
@@ -249,9 +249,22 @@ type Size = Awaited<ReturnType<Packs['estimate']>>;
 interface Kept { readonly frame: string; readonly id: string }
 
 const pointName = (deps: PackSessionDeps, point: PackPoint) => deps.launch(point, 1)?.name ?? pointKey(point);
-const through = (timeZone = 'UTC') => new Intl.DateTimeFormat(undefined, {
-  weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone, timeZoneName: timeZone === 'UTC' ? 'short' : undefined
-});
+const THROUGH_CACHE_MAX = 32;
+const throughCache = new Map<string, Intl.DateTimeFormat>();
+/** @internal */
+export const through = (timeZone = 'UTC'): Intl.DateTimeFormat => {
+  const cached = throughCache.get(timeZone);
+  if (cached) return cached;
+  const format = new Intl.DateTimeFormat(undefined, {
+    weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone, timeZoneName: timeZone === 'UTC' ? 'short' : undefined
+  });
+  if (throughCache.size >= THROUGH_CACHE_MAX) {
+    const oldest = throughCache.keys().next().value;
+    if (oldest !== undefined) throughCache.delete(oldest);
+  }
+  throughCache.set(timeZone, format);
+  return format;
+};
 const windgrams = (count: number) => `${count} Windgram${count === 1 ? '' : 's'}`;
 const ROUTE_SHORT_MS = 12 * 3_600_000;
 function routeDaysLabel(days: RouteDays | undefined, now: number, format?: (ms: number) => string): { text: string; short: string } | null {
@@ -329,18 +342,21 @@ function Windgrams({ packs, pack, pin, deps }: { packs: Packs; pack: Pack; pin: 
   }, [packs, pack, fresh, point.lat, point.lon]);
   return (
     <div class="packs-windgrams">
-      {rows.map(({ point: at, models }) => (
-        <div key={pointKey(at)}>
-          <strong>{name(at)}</strong>
-          {models.length ? models.map(run => (
-            <div key={run.buildId}>
-              <span>{modelLabel(run.model)}</span>
-              <time>{through(deps.zone?.(at)).format(run.throughMs)}</time>
-              <span>{run.status}</span>
-            </div>
-          )) : <span>Queued</span>}
-        </div>
-      ))}
+      {rows.map(({ point: at, models }) => {
+        const fmt = models.length ? through(deps.zone?.(at)) : null;
+        return (
+          <div key={pointKey(at)}>
+            <strong>{name(at)}</strong>
+            {fmt ? models.map(run => (
+              <div key={run.buildId}>
+                <span>{modelLabel(run.model)}</span>
+                <time>{fmt.format(run.throughMs)}</time>
+                <span>{run.status}</span>
+              </div>
+            )) : <span>Queued</span>}
+          </div>
+        );
+      })}
       {fresh && full ? (
         <select aria-label="Replace point" value={replace} onChange={event => setReplace(event.currentTarget.value)}>
           <option value="">Replace point</option>
@@ -384,20 +400,21 @@ function Panel({ packs, tab, pin, deps, onPolicy, bounds, bytes, stale, kept, li
 }) {
   void clock.value;
   const now = Date.now(), state = packs.state.value, { packs: held, active, failed, usage, quota, persisted, busy } = state;
+  const served = servedBuilds(held, now);
   const room = hasRoom(bytes.value, usage, quota);
   // The pack this frame was downloaded as: the button shows its state in place of its label.
   // Or an area that covers it and is downloading, or stopped before it held a run: a second press, after a reload too, makes no second area.
   const mine = (kept.value && bounds.value && kept.value.frame === bounds.value.join() ? held.find(pack => pack.id === kept.value!.id) : undefined)
-    ?? (bounds.value ? held.find(pack => !ready(pack, held, now) && (busy || !pack.builds.some(build => build.held)) && covers([pack.bounds], bounds.value!)) : undefined);
+    ?? (bounds.value ? held.find(pack => !ready(pack, held, now, served) && (busy || !pack.builds.some(build => build.held)) && covers([pack.bounds], bounds.value!)) : undefined);
   // Between the press and the pack's first listing the button already waits, so a second press cannot make a second pack.
   // A frame the held areas already cover has nothing to download.
-  const status = mine ? statusOf(mine, state, now) : kept.value && bounds.value && kept.value.frame === bounds.value.join() ? 'waiting'
-    : shell.value && bounds.value && covers(held.filter(pack => ready(pack, held, now)).map(pack => pack.bounds), bounds.value) ? 'whole' : null, overall = packs.progress();
-  const stopped = !busy && (failed !== null || (held.length > 0 && !shell.value) || held.some(pack => !ready(pack, held, now)));
+  const status = mine ? statusOf(mine, state, now, served) : kept.value && bounds.value && kept.value.frame === bounds.value.join() ? 'waiting'
+    : shell.value && bounds.value && covers(held.filter(pack => ready(pack, held, now, served)).map(pack => pack.bounds), bounds.value) ? 'whole' : null, overall = packs.progress();
+  const stopped = !busy && (failed !== null || (held.length > 0 && !shell.value) || held.some(pack => !ready(pack, held, now, served)));
   // Ordered when the list opens or an area comes or goes: a row never moves under the finger as its download ends.
   const ids = held.map(pack => pack.id).join();
   // eslint-disable-next-line react-hooks/exhaustive-deps -- re-ordered only on open or a change of areas, never on progress
-  const order = useMemo(() => listed(held, state, now).map(pack => pack.id), [listOpen.value, ids]);
+  const order = useMemo(() => listed(held, state, now, served).map(pack => pack.id), [listOpen.value, ids]);
   const [expanded, setExpanded] = useState('');
   const keep = keepNoted(tab, held.length);
   const wifiDetect = canDetectWifi();
@@ -429,24 +446,22 @@ function Panel({ packs, tab, pin, deps, onPolicy, bounds, bytes, stale, kept, li
             </div>
             {listOpen.value && next && !busy ? <Transfer packs={packs} pack={next} download={onRetry} /> : null}
             <ul class="packs-list">
-              {(() => {
-                const served = servedBuilds(held, now);
-                return order.flatMap(id => held.find(pack => pack.id === id) ?? []).map(pack => {
-                  const route = routeDaysLabel(packRouteDays(pack, now, served), now);
-                  return (
-                    <li key={pack.id} data-picked={picked.value === pack.id ? '' : undefined}>
-                      <button type="button" class="packs-name" aria-expanded={expanded === pack.id} onClick={() => { setExpanded(expanded === pack.id ? '' : pack.id); onFly(pack); }}><span>{pack.name}<small>{facts(pack)} · {windgrams(pack.points?.length ?? 0)}</small>{route ? <small>{route.text}</small> : null}</span></button>
-                      {/* The map, held once and kept: apart from the forecasts beside it, which are what a refresh fetches. */}
-                      <span class="packs-part" data-held={packMap(pack) ? '' : undefined} data-tone={packMap(pack) || statusOf(pack, state, now) !== 'stopped' ? undefined : 'warn'} role="img" aria-label={packMap(pack) ? 'Map downloaded' : 'Map not downloaded'}><Glyph id="terrain" width={16} height={16} /></span>
-                      <RowState pack={pack} state={state} now={now} onRetry={() => onRetry(pack.id)} />
-                      {followsSaved(pack)
-                        ? <span class="packs-tool packs-saved"><Glyph id={pack.id === 'route' ? 'route-planner' : 'star'} width={18} height={18} /></span>
-                        : <DeleteButton name={pack.name} onDelete={() => onDelete(pack)} />}
-                      {expanded === pack.id && listOpen.value && pin.value ? <Windgrams key={clock.value} packs={packs} pack={pack} pin={pin.value} deps={deps} /> : null}
-                    </li>
-                  );
-                });
-              })()}
+              {order.flatMap(id => held.find(pack => pack.id === id) ?? []).map(pack => {
+                const rowStatus = statusOf(pack, state, now, served);
+                const route = routeDaysLabel(packRouteDays(pack, now, served), now);
+                return (
+                  <li key={pack.id} data-picked={picked.value === pack.id ? '' : undefined}>
+                    <button type="button" class="packs-name" aria-expanded={expanded === pack.id} onClick={() => { setExpanded(expanded === pack.id ? '' : pack.id); onFly(pack); }}><span>{pack.name}<small>{facts(pack)} · {windgrams(pack.points?.length ?? 0)}</small>{route ? <small>{route.text}</small> : null}</span></button>
+                    {/* The map, held once and kept: apart from the forecasts beside it, which are what a refresh fetches. */}
+                    <span class="packs-part" data-held={packMap(pack) ? '' : undefined} data-tone={packMap(pack) || rowStatus !== 'stopped' ? undefined : 'warn'} role="img" aria-label={packMap(pack) ? 'Map downloaded' : 'Map not downloaded'}><Glyph id="terrain" width={16} height={16} /></span>
+                    <RowState pack={pack} state={state} now={now} status={rowStatus} served={served} onRetry={() => onRetry(pack.id)} />
+                    {followsSaved(pack)
+                      ? <span class="packs-tool packs-saved"><Glyph id={pack.id === 'route' ? 'route-planner' : 'star'} width={18} height={18} /></span>
+                      : <DeleteButton name={pack.name} onDelete={() => onDelete(pack)} />}
+                    {expanded === pack.id && listOpen.value && pin.value ? <Windgrams key={clock.value} packs={packs} pack={pack} pin={pin.value} deps={deps} /> : null}
+                  </li>
+                );
+              })}
             </ul>
             <StorageStatus usage={usage} quota={quota} persisted={persisted} failed={failed} />
           </div>
@@ -508,20 +523,20 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   });
   const stopProgress = effect(() => {
     void clock.value;
-    const state = packs.state.value, { packs: held, busy, failed, active } = state, fraction = packs.progress(), served = shell.value;
+    const state = packs.state.value, { packs: held, busy, failed, active } = state, fraction = packs.progress(), workerReady = shell.value;
     // Whole percents: the progress marks redraw at most a hundred times a download.
-    const now = Date.now(), states = new Map<string, PackState>();
+    const now = Date.now(), served = servedBuilds(held, now), states = new Map<string, PackState>();
     for (const pack of held) {
-      const status = statusOf(pack, state, now);
+      const status = statusOf(pack, state, now, served);
       states.set(pack.id, status === 'active'
         ? { status, percent: active!.total ? Math.floor(active!.done / active!.total * 100) : 0 }
         : { status });
     }
-    const models = served ? new Set(selectHeldBuilds(held, now).latest.keys()) as ReadonlySet<ModelId> : new Set<ModelId>();
+    const models = workerReady ? new Set(selectHeldBuilds(held, now).latest.keys()) as ReadonlySet<ModelId> : new Set<ModelId>();
     deps.progress(
       fraction === null ? (busy ? 0 : null) : Math.floor(fraction * 100) / 100,
-      !busy && (failed !== null || (held.length > 0 && !served) || held.some(pack => !ready(pack, held, now))),
-      served && held.length > 0 && held.every(pack => ready(pack, held, now)),
+      !busy && (failed !== null || (held.length > 0 && !workerReady) || held.some(pack => !ready(pack, held, now, served))),
+      workerReady && held.length > 0 && held.every(pack => ready(pack, held, now, served)),
       states,
       models
     );
@@ -541,9 +556,13 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     return packs.sync(places, route, route ? ROUTE_PACK : undefined);
   };
   const resume = (refresh = false) => {
-    clock.value = Date.now();
+    const now = Date.now();
+    clock.value = now;
     const { packs: held, busy, failed } = packs.state.value;
-    if (!busy && failed !== 'full' && autoDownload(syncPolicy()) && (refresh || failed || held.some(pack => !ready(pack, held)))) void sync();
+    if (!busy && failed !== 'full' && autoDownload(syncPolicy())) {
+      const served = !refresh && !failed ? servedBuilds(held, now) : undefined;
+      if (refresh || failed || held.some(pack => !ready(pack, held, now, served))) void sync();
+    }
   };
   const catchUp = () => {
     if (!autoDownload(syncPolicy())) packs.cancel(true);
@@ -589,31 +608,37 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   map.on('move', move);
   // Listed, the pressed area is the stored one.
   const stopPending = effect(() => { const next = pending.value; if (next && packs.state.value.packs.some(pack => pack.id === next.id)) pending.value = null; });
-  const stopMarks = effect(() => { void clock.value; const state = packs.state.value, now = Date.now(); render(<>{areas().map(pack => <Mark key={pack.id} pack={pack} state={state} pending={pack === pending.value} now={now} place={place} onRetry={() => retry(pack.id)} />)}</>, marks); });
+  const stopMarks = effect(() => {
+    void clock.value;
+    const state = packs.state.value, now = Date.now(), served = servedBuilds(state.packs, now);
+    render(<>{areas().map(pack => <Mark key={pack.id} pack={pack} state={state} pending={pack === pending.value} now={now} served={served} place={place} onRetry={() => retry(pack.id)} />)}</>, marks);
+  });
 
   let drawn: readonly Pack[] | null = null, drawnModel: ModelId | null = null, drawnClock = -1;
   const draw = () => {
     const list = areas(), tick = clock.peek(), now = Date.now(), model = deps.model?.peek() ?? null;
+    let served: Map<string, string> | undefined;
+    const getServed = () => (served ??= servedBuilds(list, now));
     try {
       const source = map.getSource<maplibregl.GeoJSONSource>(SOURCE);
       if (source) {
         if (drawn !== list) {
           source.setData(outline(list));
-          map.getSource<maplibregl.GeoJSONSource>(HELD)?.setData(shade(list, now));
-          map.getSource<maplibregl.GeoJSONSource>(SCRIM)?.setData(scrim(list, now, model));
+          map.getSource<maplibregl.GeoJSONSource>(HELD)?.setData(shade(list, now, getServed()));
+          map.getSource<maplibregl.GeoJSONSource>(SCRIM)?.setData(scrim(list, now, model, getServed()));
         } else if (drawnClock !== tick) {
-          map.getSource<maplibregl.GeoJSONSource>(HELD)?.setData(shade(list, now));
-          map.getSource<maplibregl.GeoJSONSource>(SCRIM)?.setData(scrim(list, now, model));
+          map.getSource<maplibregl.GeoJSONSource>(HELD)?.setData(shade(list, now, getServed()));
+          map.getSource<maplibregl.GeoJSONSource>(SCRIM)?.setData(scrim(list, now, model, getServed()));
         } else if (drawnModel !== model) {
-          map.getSource<maplibregl.GeoJSONSource>(SCRIM)?.setData(scrim(list, now, model));
+          map.getSource<maplibregl.GeoJSONSource>(SCRIM)?.setData(scrim(list, now, model, getServed()));
         }
       } else {
         const style = getComputedStyle(deps.root);
         const colour = style.getPropertyValue('--av-accent').trim() || 'currentColor';
         const ink = style.getPropertyValue('--av-ink').trim() || '#16324f';
-        map.addSource(SCRIM, { type: 'geojson', data: scrim(list, now, model) });
+        map.addSource(SCRIM, { type: 'geojson', data: scrim(list, now, model, getServed()) });
         map.addLayer({ id: SCRIM, type: 'fill', source: SCRIM, paint: { 'fill-color': ink, 'fill-antialias': false } });
-        map.addSource(HELD, { type: 'geojson', data: shade(list, now) });
+        map.addSource(HELD, { type: 'geojson', data: shade(list, now, getServed()) });
         // Edge to edge without seams: the boxes share their sides.
         map.addLayer({ id: HELD, type: 'fill', source: HELD, paint: { 'fill-color': colour, 'fill-antialias': false } });
         map.addSource(SOURCE, { type: 'geojson', data: outline(list) });
@@ -625,7 +650,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
       map.setPaintProperty(LAYER, 'line-width', ['case', mine, 4, open ? 2 : 1]);
       map.setPaintProperty(LAYER, 'line-opacity', ['case', mine, 1, open ? 1 : 0.55]);
       map.setPaintProperty(HELD, 'fill-opacity', open ? 0.22 : 0);
-      map.setPaintProperty(SCRIM, 'fill-opacity', !online.value && !open && shell.value && heldBoxes(list, now, model).length > 0 ? 0.42 : 0);
+      map.setPaintProperty(SCRIM, 'fill-opacity', !online.value && !open && shell.value && heldBoxes(list, now, model, getServed()).length > 0 ? 0.42 : 0);
       // Later overlays join above these: the dim stays over the map, and the outlines stay over the dim.
       map.moveLayer(SCRIM); map.moveLayer(HELD); map.moveLayer(LAYER);
       drawn = list;

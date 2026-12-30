@@ -1,3 +1,4 @@
+import pMap from 'p-map';
 import { ApiError, buildGustHazardKmh, comparableRuns, compensatedGustKmh, eligibleRun, isFineModel, isGoneRun, lateRun, localMs, modelCore, nextDay, previousRun, siteDay, type PinnedBuild, type PointFrame } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { VISIBILITY_MODELS } from '@av/contracts/model-options';
@@ -34,13 +35,6 @@ type Unread = 'budget' | 'cut_off' | 'expired' | 'failed';
 
 /** Requests a run's read costs: its manifest, then sample and profile pages for `frames` (about 36 a page, the first frame alone). */
 const cost = (frames: number) => 1 + 2 * (1 + Math.ceil(Math.max(0, frames - 1) / 36));
-
-/** Runs `jobs` `AT_ONCE` at a time, in order. */
-async function pool<T>(jobs: readonly (() => Promise<T>)[]): Promise<T[]> {
-  const out: T[] = [], queue = jobs.map((job, i) => [job, i] as const);
-  await Promise.all(Array.from({ length: AT_ONCE }, async () => { for (let next = queue.shift(); next; next = queue.shift()) out[next[1]] = await next[0](); }));
-  return out;
-}
 
 const NOT_JUDGED: Readonly<Record<string, string>> = {
   reference_unread: 'the forecast point and find use could not be read',
@@ -124,6 +118,7 @@ export async function compareForecast(api: Api, request: CompareRequest, options
   type Read = { readonly frames: readonly PointFrame[]; readonly groundM: number | null } | { readonly frames?: undefined; readonly unread: Unread };
   const why = (error: unknown): Unread => error instanceof UpstreamLimitError ? 'budget' : signal.aborted ? 'cut_off' : isGoneRun(error) ? 'expired' : 'failed';
   const read = async (build: PinnedBuild, visibility = false): Promise<Read> => {
+    options.signal.throwIfAborted();
     const wanted = renderedFrames(build.manifest).filter(frame => wants(Date.parse(frame.validTime)));
     if (!wanted.length) return { frames: [], groundM: null };
     if (!admit(wanted.length)) return { unread: 'budget' };
@@ -156,7 +151,7 @@ export async function compareForecast(api: Api, request: CompareRequest, options
   }));
   const out = (b: PinnedBuild) => !!api.isWithdrawn?.(b.manifest.model, b.manifest.buildId);
   const builds = latest.flatMap(build => build && !out(build) ? [build] : []);
-  const reads = await pool(builds.map(build => () => read(build, VISIBILITY_MODELS.includes(build.manifest.model))));
+  const reads = await pMap(builds, build => read(build, VISIBILITY_MODELS.includes(build.manifest.model)), { concurrency: AT_ONCE });
   const found = await launchByDeadline(lookup);
 
   // The height wind is judged at: the launch's or the pilot's, else the finest read model's ground.
@@ -230,7 +225,7 @@ export async function compareForecast(api: Api, request: CompareRequest, options
       if (!entry) break;
       picks.push(entry.buildId); before = entry.cycle;
     }
-    const older = await pool(picks.map(id => async (): Promise<TrendRun | Unread | 'rated_differently'> => {
+    const older = await pMap(picks, async (id): Promise<TrendRun | Unread | 'rated_differently'> => {
       try {
         const build = await api.run(model, id, { signal });
         if (!ok(id)) return 'expired';
@@ -238,7 +233,7 @@ export async function compareForecast(api: Api, request: CompareRequest, options
         const row = await read(build);
         return !ok(id) ? 'expired' : row.frames ? { run: id, cycleMs: Date.parse(build.manifest.cycle), hours: hoursOf(build, row.frames, row.groundM, true) } : row.unread;
       } catch (error) { if (options.signal.aborted) throw error; return why(error); }
-    }));
+    }, { concurrency: AT_ONCE });
     const got = older.filter((run): run is TrendRun => typeof run === 'object'), missed = older.filter((run): run is Unread | 'rated_differently' => typeof run === 'string');
     const reason: ChainReason | undefined = !since || got.length ? undefined : missed[0] === 'rated_differently' ? 'since_run_rated_differently' : missed[0] === 'expired' ? 'since_run_gone' : missed[0] === 'budget' ? 'budget' : 'since_run_unread';
     const skipped: Skipped | undefined = missed.includes('budget') ? 'budget' : missed.includes('rated_differently') ? 'rated_differently' : missed.some(run => run === 'cut_off' || run === 'failed') ? 'runs_unread' : undefined;

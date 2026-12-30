@@ -17,6 +17,7 @@ import {
   type StoredModelPointer
 } from '@av/contracts';
 import { getProduct } from '@av/contracts/models';
+import { profileRecordBytes, writeProfileRecord } from '@av/forecast';
 import { readCompactionCheckpoint } from './compact-checkpoint.js';
 import { compactPointGenerations, resolveLatestCompactionCatalog } from './compact.js';
 import { readArchivedRosterCoordinates, runArchiveCycle } from './cycle.js';
@@ -207,13 +208,75 @@ function seedSyntheticLiveModelBuild(
 }
 
 describe('end-to-end runArchiveCycle orchestrator', () => {
-  it('keeps missing regional grids in the live backlog until committed, even across a deferred retry', async () => {
-    const live = createMemoryArchiveStore(), archive = createMemoryArchiveStore();
-    const model = 'wrf-va-1km', buildId = '20261214T120000Z-11111111-1111-4111-8111-111111111111';
-    seedSyntheticLiveModelBuild(live, model, buildId, '2026-12-14T12:00:00.000Z', '2026-12-15T12:00:00.000Z',
+  const model = 'wrf-va-1km', buildId = '20261214T120000Z-11111111-1111-4111-8111-111111111111';
+  const manifestKey = `builds/${model}/${buildId}/manifest.json`;
+  function regional() {
+    const liveStore = createMemoryArchiveStore(), archiveStore = createMemoryArchiveStore();
+    seedSyntheticLiveModelBuild(liveStore, model, buildId, '2026-12-14T12:00:00.000Z', '2026-12-15T12:00:00.000Z',
       { lon0: -79, lat0: 39.2, dx: 0.4, dy: -0.4 });
-    const options = { environment: 'production', models: [model], liveStore: live, archiveStore: archive,
+    return { environment: 'production', models: [model], liveStore, archiveStore,
       includeLaunches: false, now: () => Date.parse('2026-12-15T09:00:00Z') } as const;
+  }
+
+  it('archives one source verbatim across grids, points and native profiles and reloads next cycle', async () => {
+    const options = { ...regional(), extractProfiles: true }, { liveStore, archiveStore } = options;
+    const original = liveStore.raw.get(manifestKey)!;
+    const manifest: ManifestV5 = JSON.parse(Buffer.from(original.bytes).toString());
+    const native = manifest.surfaces[1]!, recordBytes = profileRecordBytes(1), bytes = new Uint8Array(16 * recordBytes);
+    for (let i = 0; i < bytes.length; i += recordBytes) {
+      writeProfileRecord(bytes.subarray(i, i + recordBytes), { status: 'unavailable', modelTerrainM: null, levels: [] });
+    }
+    const key = `builds/${model}/${buildId}/surfaces/native/profiles/g0-b0.bin`;
+    liveStore.raw.set(key, { bytes, etag: 'native' });
+    manifest.tool.profileDewpointReference = 'liquid-vapor-pressure';
+    native.profiles = {
+      format: 'native-column-profile-v1', blockSize: SAMPLE_BLOCK_SIZE, levelCount: 1, recordBytes,
+      coverageHash: native.coverage.hash, blockCount: 1, storedCells: 16,
+      groups: [{ firstFrame: 0, frameCount: 1, shards: [{ firstBlock: 0, blockCount: 1, storedCells: 16, key, bytes: bytes.length, sha256: sha256Hex(bytes) }] }]
+    };
+    original.bytes = Buffer.from(JSON.stringify(manifest, null, 2));
+    const get = vi.spyOn(liveStore, 'get');
+    const summary = await runArchiveCycle(options);
+    expect(summary.failures).toEqual([]);
+    expect(summary.profilesExtracted).toHaveLength(1);
+    expect(summary.pointsExtracted).toHaveLength(1);
+    expect(get.mock.calls.filter(([k]) => k === manifestKey)).toHaveLength(1);
+    expect(archiveStore.raw.get(`grids/v1/production/${model}/${buildId}/manifest.json`)?.bytes).toEqual(new Uint8Array(original.bytes));
+    const generations = [...archiveStore.raw].filter(([k]) => /^(runs|profiles)\//.test(k) && k.endsWith('/manifest.json'));
+    expect(generations).toHaveLength(2);
+    for (const [, part] of generations) expect(JSON.parse(Buffer.from(part.bytes).toString()).sourceManifestSha256).toBe(sha256Hex(original.bytes));
+    expect((await runArchiveCycle(options)).profilesExtracted).toEqual([]);
+    expect(get.mock.calls.filter(([k]) => k === manifestKey)).toHaveLength(2);
+  });
+
+  it.each(['missing', 'malformed', 'oversized', 'identity', 'grid only', 'archived points'])('preserves checkpoint and writer attribution on %s input', async defect => {
+    const options = regional(), { liveStore, archiveStore } = options;
+    if (defect === 'archived points') await runArchiveCycle({ ...options, archiveRegionalGrids: false });
+    if (defect === 'missing') {
+      const get = liveStore.get;
+      liveStore.get = (key, ...args) => key === manifestKey ? Promise.resolve(null) : get(key, ...args);
+    } else if (defect === 'malformed' || defect === 'oversized') {
+      liveStore.raw.get(manifestKey)!.bytes = defect === 'oversized' ? new Uint8Array(MAX_MANIFEST_BYTES + 1) : Buffer.from('{');
+    } else {
+      const other = createMemoryArchiveStore();
+      seedSyntheticLiveModelBuild(other, 'gfs', buildId, '2026-12-14T12:00:00.000Z', '2026-12-15T12:00:00.000Z',
+        { lon0: -79, lat0: 39.2, dx: 0.4, dy: -0.4 });
+      liveStore.raw.set(manifestKey, other.raw.get(`builds/gfs/${buildId}/manifest.json`)!);
+    }
+    const summary = await runArchiveCycle({ ...options, autoCompactYesterday: true, extractPoints: defect !== 'grid only' });
+    const failures = defect === 'missing' ? [] : defect === 'malformed' || defect === 'oversized' ? ['manifest']
+      : defect === 'identity' ? ['grid', 'points'] : ['grid'];
+    expect(summary.failures.map(f => f.split('(')[0])).toEqual(failures);
+    expect(summary.gridsArchived).toEqual([]);
+    expect(summary.pointsExtracted).toEqual([]);
+    expect([...archiveStore.raw.keys()].some(k => k.startsWith('grids/'))).toBe(false);
+    const checkpoint = await readCompactionCheckpoint(archiveStore, 'production', model);
+    expect(checkpoint !== null).toBe(['grid only', 'archived points', 'missing'].includes(defect));
+  });
+
+  it('keeps missing regional grids in the live backlog until committed, even across a deferred retry', async () => {
+    const options = regional(), { liveStore: live, archiveStore: archive } = options;
+    const get = vi.spyOn(live, 'get');
     const failed = await runArchiveCycle({ ...options, archiveStore: { ...archive, async put(key, ...args) {
       if (key.startsWith('grids/')) throw new Error('grid write interrupted');
       return archive.put(key, ...args);
@@ -222,6 +285,7 @@ describe('end-to-end runArchiveCycle orchestrator', () => {
     expect(failed.pointsExtracted).toHaveLength(1);
     const deferred = await runArchiveCycle({ ...options, maxDurationMs: 0 });
     expect(deferred.deferredBuilds).toBe(1);
+    expect(get.mock.calls.filter(([k]) => k === manifestKey)).toHaveLength(1);
     for (const summary of [failed, deferred]) {
       expect(summary.models[model]).toMatchObject({ archivedBuilds: 0, recoverableBuilds: 1, expiringSoonBuilds: 1 });
       expect(summary).toMatchObject({ recoverableBuilds: 1, expiringSoonBuilds: 1 });
@@ -229,7 +293,9 @@ describe('end-to-end runArchiveCycle orchestrator', () => {
     const disabled = await runArchiveCycle({ ...options, archiveRegionalGrids: false });
     expect(disabled.models[model]?.archivedBuilds).toBe(1);
     live.raw.delete(`catalog/${model}/latest.json`);
+    get.mockClear();
     const rolledOff = await runArchiveCycle({ ...options, maxDurationMs: 0 });
+    expect(get.mock.calls.some(([k]) => k === manifestKey)).toBe(false);
     expect(rolledOff.models[model]).toMatchObject({ archivedBuilds: 0, recoverableBuilds: 1, expiringSoonBuilds: 0 });
     const unavailable = async () => { throw new Error('metadata unavailable'); };
     const blockedGrids = { ...archive, head: (key: string) => key.startsWith('grids/') ? unavailable() : archive.head(key) };
@@ -285,6 +351,7 @@ describe('end-to-end runArchiveCycle orchestrator', () => {
       etag: 'st-act'
     });
 
+    const get = vi.spyOn(live, 'get');
     // Run 1: soft deadline 0ms still drains ledgers cleanly while deferring build capture!
     const deferred = await runArchiveCycle({
       liveStore: live,
@@ -329,6 +396,9 @@ describe('end-to-end runArchiveCycle orchestrator', () => {
 
     expect(summary.failures).toEqual([]);
     expect(summary.deferredBuilds).toBe(0);
+    for (const key of [`builds/gfs/${gfsBuildId}/manifest.json`, `builds/wrf-va-1km/${wrfBuildId}/manifest.json`]) {
+      expect(get.mock.calls.filter(([k]) => k === key)).toEqual([[key, undefined, MAX_MANIFEST_BYTES, undefined]]);
+    }
     expect(summary.recoverableBuilds).toBe(0);
     expect(summary.expiringSoonBuilds).toBe(0);
     expect(summary.permanentlyLostBuilds).toBe(0);

@@ -2,12 +2,12 @@ import { waitFor } from '~tests/wait-for.js';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiClient } from './client-api';
 import { MAX_POINT_RESPONSE_BYTES, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CUMULUS, estimateProfileResponseBytes, manifestV5Schema, maxProfileFrames } from '@av/contracts';
-import { WIND_FINE_CELL_BYTES, encodeLift, liftOverviewLayout, liftOverviewStrides, toBytePlanes, windLayout } from '@av/contracts/wind-data';
+import { WIND_FINE_CELL_BYTES, encodeTileMask, liftOverviewLayout, liftOverviewStrides, toBytePlanes, windLayout } from '@av/contracts/wind-data';
 import { pointLiftExpectation, pointSelection, pointSeriesSelection } from './client-point';
-import { evaluateFineTerrainContributors, PointTerrainCache } from './client-point-terrain';
+import { PointTerrainCache } from './client-point-terrain';
 import type { PinnedBuild, PointSeries } from './client-types';
 import { fixturePointBuild, fixturePointFetch, fixtureProfileBuild, hourlyOutlookPointBuild, outlookPointBuild, retainedProfileBuild, retainedPointBuild, fixturePointSample, fixtureProfileResponse } from '~tests/client-point-fixture';
-import { bytesResponse, deferred, fakeFetch, jsonResponse, untilAbort } from '~tests/client-fetch';
+import { bytesResponse, deferred, fakeFetch, jsonResponse, slowCancelResponse, untilAbort } from '~tests/client-fetch';
 import { nativeTileDescriptors } from '~tests/forecast-fixture';
 
 const point = { lat: 32.9, lon: -117.25 }, API = 'https://api.test';
@@ -611,61 +611,96 @@ describe('weather-independent static fine-tile point terrain (Finding 2)', () =>
     }
     return view;
   }
-  const terrain = (tiles: Map<number, DataView>, contributors: { row: number; column: number; weight: number }[]) => evaluateFineTerrainContributors({
-    contributors, fineGridWidth: 128, fineTileSize: 64, resolveSlot: logical => logical, tiles, surfaceId: 'icon-eu-fine', surface: 'DSM', verticalDatum: 'EGM2008'
+  function terrainDescriptor(build: PinnedBuild, fineMask?: string, count?: number) {
+    const native = build.manifest.surfaces.find(s => s.kind === 'native')!, fine = build.manifest.surfaces.find(s => s.kind === 'fine')!;
+    const makeShards = (layout: ReturnType<typeof windLayout>) => Array.from({ length: layout.pages }, (_, page) => ({
+      sha256: 'a'.repeat(64), indexSha256: 'b'.repeat(64), count: layout.pageCount(page), bytes: layout.pageCount(page) * layout.chunkBytes
+    }));
+    return {
+      version: 4 as const, frame: 'f001', levels: 4, tileSize: 16, fineTileSize: 64 as const,
+      wind: makeShards(windLayout(native.grid.width, native.grid.height, 16, 4)), fineMask, fine: makeShards(windLayout(fine.grid.width, fine.grid.height, 64, undefined, count)),
+      lift: liftOverviewStrides(fine.grid).map(stride => ({ stride, shards: makeShards(liftOverviewLayout(fine.grid, stride, stride === 2 ? count : undefined)) }))
+    };
+  }
+
+  function terrainReader(tiles: DataView[], mask?: number) {
+    const build = fixtureProfileBuild({ frameHours: [1] });
+    const fine = build.manifest.surfaces.find(s => s.kind === 'fine')!;
+    fine.grid = { kind: 'regular-latlon', width: 128, height: 128, dx: 1, dy: 1, lon0: 0, lat0: -40, wrapLongitude: false, earthRadiusM: 6371000 };
+    build.manifest.descriptors.bounds = [0, -40, 127, 87];
+    const descriptor = terrainDescriptor(build, mask ? encodeTileMask(Uint8Array.of(mask), 4) : undefined, mask ? tiles.length : undefined);
+    const cache = new PointTerrainCache();
+    const fetchImpl = fakeFetch(url => {
+      if (url.endsWith('/data/f001')) return jsonResponse(descriptor);
+      const view = tiles[Number(url.split('/').at(-1))];
+      return view ? bytesResponse(new Uint8Array(view.buffer)) : new Response(null, { status: 404 });
+    });
+    const at = (col: number, row: number, signal?: AbortSignal) => cache.read(API, fetchImpl, build, { lat: row - 40, lon: col }, { signal });
+    return { at, fetchImpl, fine };
+  }
+
+  it.each([404, 409])('keeps the retried terrain descriptor after a cancelled read returns %s', async status => {
+    const tile = makeTileView((_row, _col, view, offset) => view.setInt16(offset, 999, true));
+    const { at, fetchImpl } = terrainReader([tile, tile]);
+    const first = new AbortController(), late = slowCancelResponse({ status });
+    fetchImpl.mockResolvedValueOnce(late.response);
+    const initial = at(0, 0, first.signal);
+    await waitFor(() => expect(late.cancel).toHaveBeenCalledOnce());
+    first.abort();
+    await expect(initial).rejects.toMatchObject({ name: 'AbortError' });
+    expect(await at(0, 0)).toMatchObject({ elevationM: 999 });
+    late.release();
+    // Let the cancelled read settle before requesting the next tile.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(await at(64, 0)).toMatchObject({ elevationM: 999 });
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
   });
 
-  it('keeps 1,240 m bilinear DSM elevation invariant when a weather donor is unavailable or no-lift, and handles missing terrain donors, 0 m sea level, coverage edges, and 4-tile corners', () => {
-    const contributors = [{ row: 0, column: 0, weight: 0.36 }, { row: 0, column: 1, weight: 0.24 }, { row: 1, column: 0, weight: 0.24 }, { row: 1, column: 1, weight: 0.16 }];
-    const dsm = [[1000, 1200], [1400, 1600]];
-    const evalWith = (tile: DataView) => terrain(new Map([[0, tile]]), contributors);
-    // Hour 1: last weather donor marked STATUS_UNAVAILABLE while terrain donor stays STATUS_VALID
-    const hour1 = evalWith(makeTileView((r, c, view, pos) => {
-      view.setInt16(pos, dsm[r]?.[c] ?? 500, true);
-      const liftStatus = r === 1 && c === 1 ? STATUS_UNAVAILABLE : STATUS_NO_LIFT;
-      view.setUint8(pos + 6, liftStatus); view.setUint8(pos + 7, liftStatus);
+  it('blends terrain independently of lift, rejecting invalid packed and lift bytes', async () => {
+    const tile = makeTileView((r, c, view, pos) => {
+      view.setInt16(pos, [[1000, 1200], [1400, 1600]][r]?.[c] ?? 0, true);
+      if (r === 1 && c === 1) view.setUint8(pos + 6, STATUS_UNAVAILABLE);
+    }, STATUS_NO_LIFT);
+    const { at, fine } = terrainReader([tile]);
+    expect(await at(0.4, 0.4)).toMatchObject({
+      status: 'valid', elevationM: expect.closeTo(1240, 6), interpolated: true, surfaceId: fine.id,
+      surface: fine.terrain?.surface, verticalDatum: fine.terrain?.verticalDatum
+    });
+    tile.setUint8(65 * 10 + 8, STATUS_UNAVAILABLE | 16);
+    const missing = terrainReader([tile]);
+    expect(await missing.at(0.4, 0.4)).toMatchObject({ elevationM: 1000, status: 'valid', interpolated: false });
+    expect(await missing.at(1, 1)).toMatchObject({ elevationM: null, status: 'unavailable', interpolated: false });
+    for (const [offset, byte] of [[6, 7], [7, 7], [8, 32], [8, 17], [9, 1]] as const) {
+      const bad = new DataView(tile.buffer.slice(0));
+      bad.setUint8(offset, byte);
+      await expect(terrainReader([bad]).at(0.4, 0.4)).rejects.toThrow('Invalid fine terrain companion chunk');
+    }
+  });
+
+  it('keeps negative and zero ground, slope, nearest output and the four-tile corner across cache hits', async () => {
+    const tiles = [2100, 2200, 2300, 2588].map(elevation => makeTileView((r, c, view, pos) => {
+      view.setInt16(pos, r === 16 ? [0, -75, 999, 2000][c - 10] ?? elevation : elevation, true);
+      if (r === 17 && c === 12) view.setUint8(pos + 8, STATUS_OUTSIDE);
     }));
-    // Hour 2: all four weather donors valid
-    const hour2 = evalWith(makeTileView((r, c, view, pos) => {
-      const elev = dsm[r]?.[c] ?? 500;
-      view.setInt16(pos, elev, true);
-      view.setUint16(pos + 2, encodeLift(elev + 300), true);
-    }));
-    expect(hour1).toMatchObject({ status: 'valid', interpolated: true, surfaceId: 'icon-eu-fine', surface: 'DSM', verticalDatum: 'EGM2008' });
-    expect(hour1.elevationM).toBeCloseTo(1240, 6);
-    expect(hour2.elevationM).toBeCloseTo(1240, 6);
-    // Missing terrain donor falls back to nearest contributor (1,000 m, interpolated: false)
-    expect(evalWith(makeTileView((r, c, view, pos) => {
-      view.setInt16(pos, dsm[r]?.[c] ?? 0, true);
-      view.setUint8(pos + 8, (r === 1 && c === 1 ? STATUS_UNAVAILABLE : STATUS_VALID) | 0x10);
-    }, STATUS_UNAVAILABLE))).toMatchObject({ elevationM: 1000, status: 'valid', interpolated: false });
-    // Valid 0 m sea-level elevation stays numeric zero
-    expect(evalWith(makeTileView((_r, _c, view, pos) => view.setInt16(pos, 0, true), STATUS_NO_LIFT))).toMatchObject({ elevationM: 0, status: 'valid', interpolated: true });
-    // Nearest contributor outside coverage mask returns outside-domain
-    expect(evalWith(makeTileView((r, c, view, pos) => {
-      view.setInt16(pos, 500, true);
-      if (r === 0 && c === 0) view.setUint8(pos + 8, STATUS_OUTSIDE);
-    }, STATUS_OUTSIDE))).toMatchObject({ elevationM: null, status: 'outside-domain', interpolated: false });
-    // Four-tile corner seam across row 63..64 and column 63..64
-    const corner = (row: number, col: number, elevation: number) => makeTileView((r, c, view, pos) => { if (r === row && c === col) view.setInt16(pos, elevation, true); });
-    const cornerResult = terrain(new Map([[0, corner(63, 63, 2100)], [1, corner(63, 0, 2200)], [2, corner(0, 63, 2300)], [3, corner(0, 0, 2588)]]),
-      [{ row: 63, column: 63, weight: 0.25 }, { row: 63, column: 64, weight: 0.25 }, { row: 64, column: 63, weight: 0.25 }, { row: 64, column: 64, weight: 0.25 }]);
-    expect(cornerResult.interpolated).toBe(true);
-    expect(cornerResult.elevationM).toBeCloseTo(2297, 4);
+    const { at, fetchImpl } = terrainReader(tiles);
+    expect(await at(63.5, 63.5)).toMatchObject({ elevationM: 2297, interpolated: true });
+    expect(await at(10, 16)).toMatchObject({ elevationM: 0 });
+    expect(await at(11, 16)).toMatchObject({ elevationM: -75 });
+    expect(await at(12, 16)).toMatchObject({ elevationM: 999 });
+    expect(await at(12.2, 16)).toMatchObject({ elevationM: expect.closeTo(1199.2, 6) });
+    expect(await at(12, 16.8)).toMatchObject({ elevationM: null, status: 'outside-domain' });
+    expect(fetchImpl).toHaveBeenCalledTimes(5);
+    const sparse = terrainReader([tiles[0]!, tiles[2]!], 0b0101);
+    expect(await sparse.at(63.5, 63.5)).toMatchObject({ elevationM: 2100, interpolated: false });
+    expect(await sparse.at(63.9, 63.5)).toMatchObject({ status: 'outside-domain' });
+    expect(sparse.fetchImpl).toHaveBeenCalledTimes(3);
+    expect(await terrainReader(tiles.slice(0, 3)).at(63.5, 63.5)).toMatchObject({ status: 'unavailable' });
   });
 
   it('loads fine-tile siteTerrain via ApiClient.pointSeries independently of interpolated weather, caches across loads, handles 404 companion, and aborts stale point switches', async () => {
     const build = fixtureProfileBuild({ frameHours: [1, 2], mapFrameCount: 2 });
     build.manifest.mapData = { sha256: 'c'.repeat(64), bytes: 512 };
-    const native = build.manifest.surfaces.find(s => s.kind === 'native')!, fine = build.manifest.surfaces.find(s => s.kind === 'fine')!;
-    const makeShards = (layout: ReturnType<typeof windLayout>) => Array.from({ length: layout.pages }, (_, page) => ({
-      sha256: 'a'.repeat(64), indexSha256: 'b'.repeat(64), count: layout.pageCount(page), bytes: layout.pageCount(page) * layout.chunkBytes
-    }));
-    const descriptor = {
-      version: 4 as const, frame: 'f001', levels: 4, tileSize: 16, fineTileSize: 64 as const,
-      wind: makeShards(windLayout(native.grid.width, native.grid.height, 16, 4)), fine: makeShards(windLayout(fine.grid.width, fine.grid.height, 64)),
-      lift: liftOverviewStrides(fine.grid).map(stride => ({ stride, shards: makeShards(liftOverviewLayout(fine.grid, stride)) }))
-    };
+    const descriptor = terrainDescriptor(build);
     const fineTileBytes = new Uint8Array(64 * 64 * WIND_FINE_CELL_BYTES), fineTileView = new DataView(fineTileBytes.buffer);
     for (let i = 0; i < fineTileBytes.byteLength; i += WIND_FINE_CELL_BYTES) {
       fineTileView.setInt16(i, 2297, true);
@@ -744,7 +779,7 @@ describe('weather-independent static fine-tile point terrain (Finding 2)', () =>
       throw new Error('Unexpected URL');
     });
     const abortFirst = new AbortController();
-    const firstRead = sharedCache.read(API, coalescedFetchImpl, build, araPoint, abortFirst.signal);
+    const firstRead = sharedCache.read(API, coalescedFetchImpl, build, araPoint, { signal: abortFirst.signal });
     const secondRead = sharedCache.read(API, coalescedFetchImpl, build, { lat: 40.42, lon: 44.46 });
     await waitFor(() => expect(descFetches).toBe(1));
     abortFirst.abort(new DOMException('Aborted', 'AbortError'));

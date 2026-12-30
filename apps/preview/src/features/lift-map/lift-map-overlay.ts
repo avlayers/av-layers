@@ -412,9 +412,6 @@ export class LiftMapOverlay implements LiftSurface {
     if (this.previews.size || this.retained.size) this.options.onPreviewsChanged?.();
   }
 
-  /** Numeric mosaics do not depend on the wind display. */
-  setWindActive(): void {}
-
   relievePressure(requiredBytes = 1): boolean {
     let freed = 0;
     while (freed < requiredBytes && this.parked.length) freed += this.dropParked();

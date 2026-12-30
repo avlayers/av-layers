@@ -1,7 +1,9 @@
 /** Export of a route: a QR code and a link for XCTrack, task files, and coordinates to copy. */
 import { encode } from 'uqr';
 import { valueOf } from '@av/feed';
-import { latLon, TASK_FORMATS, taskFile, waypoints, xctrackCode, xctrackLink, type Waypoint } from '@av/pilot';
+import { TASK_FORMATS } from '@av/client/route/model';
+import { taskFile, waypoints, xctrackCode, xctrackLink, type Waypoint } from '@av/client/route/tasks';
+import { latLon } from '@av/pilot';
 import { drawing, path } from '@av/sky/svg';
 import { Icon, Svg } from '@av/ui';
 import { saveFile } from '../core/files.ts';
@@ -17,7 +19,7 @@ function turnpoints(): readonly Waypoint[] {
     points.map(at => {
       const launch = valueOf(launchOfTurnpoint(at));
       const alt = launch?.alt ?? relief?.at(...at) ?? null;
-      return { ...latLon(at), alt, ...(launch ? { name: launch.name } : {}) };
+      return { ...latLon(at), altM: alt, ...(launch ? { name: launch.name } : {}) };
     })
   );
 }

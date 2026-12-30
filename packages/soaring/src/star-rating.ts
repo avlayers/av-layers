@@ -83,11 +83,15 @@ export interface StarRatingInput {
   /**
    * Max wind (m/s) from ground through a confirmed dynamically stable capping inversion lid (`ΔT >= 1 °C`, lid at least
    * 200 m AGL, at or above `ridgeM`, and at or above usable lift) when levels are complete; null otherwise.
+   * When passed as a callback from `starInput`, it borrows `columnReader`'s mutable column buffer and is valid only
+   * until the next `columnReader.read()` call.
    */
-  readonly subInversionWindMps?: number | null;
+  readonly subInversionWindMps?: number | null | (() => number | null);
   /**
    * The lowest height from the clear band's base where the wind reaches a speed (m/s): Infinity if never, null without
    * wind data. Used to distinguish lower-climb gales from gales beginning high in a deep climb.
+   * When passed from `starInput`, it borrows `columnReader`'s mutable column buffer and is valid only until the next
+   * `columnReader.read()` call.
    */
   readonly clearWindReachM?: (thresholdMps: number) => number | null;
   readonly capeJkg: number | null;
@@ -214,20 +218,35 @@ export function rateStarColumnWithLimits(input: StarRatingInput, model: StarMode
   const clearTriggered = wclearHazard >= Math.min(clearCautionKmh, hardClearKmh);
   const columnTriggered = wlow >= Math.min(columnCautionKmh, hardColumnKmh) && Math.max(wridge, wclearHazard) >= Math.min(columnCautionKmh, hardColumnKmh);
   const aloftTriggered = ridgeTriggered || clearTriggered || columnTriggered;
-  const subInversionKmh = !windMissing && finite(input.subInversionWindMps) ? input.subInversionWindMps * KMH : null;
-  const lowShielded = subInversionKmh !== null && subInversionKmh < lowCautionKmh;
-  const ridgeShielded = subInversionKmh !== null && subInversionKmh < ridgeCautionKmh;
+  let subInversionLoaded = false;
+  let subInversionKmh: number | null = null;
+  const getSubInversionKmh = (): number | null => {
+    if (!subInversionLoaded) {
+      subInversionLoaded = true;
+      const raw = typeof input.subInversionWindMps === 'function' ? input.subInversionWindMps() : input.subInversionWindMps;
+      subInversionKmh = finite(raw) ? raw * KMH : null;
+    }
+    return subInversionKmh;
+  };
+  const isLowShielded = (): boolean => {
+    const v = getSubInversionKmh();
+    return v !== null && v < lowCautionKmh;
+  };
+  const isRidgeShielded = (): boolean => {
+    const v = getSubInversionKmh();
+    return v !== null && v < ridgeCautionKmh;
+  };
   const clearHardFloorKmh = Math.min(hardRidgeKmh, hardClearKmh);
   const clearReach = clearTriggered && wclearHazard >= clearHardFloorKmh && wclearHazard < hardClearKmh
     && !windMissing && finite(zM) && input.clearWindReachM
     ? input.clearWindReachM(clearHardFloorKmh / KMH) : null;
   const clearHighReach = !windMissing && finite(zM) && finite(clearReach)
     && clearReach >= Math.max(zM! + W.clearSoftMinAglM, input.ridgeM + W.clearSoftMinAglM);
-  const hardLow = (strict || windMissing) ? lowTriggered : surfaceGale || wlow >= (lowShielded ? Math.max(hardLowKmh, P.extremeAloftKmh) : hardLowKmh);
+  const hardLow = (strict || windMissing) ? lowTriggered : surfaceGale || (wlow >= hardLowKmh && (wlow >= P.extremeAloftKmh || !isLowShielded()));
   const hardGust = gust !== null && gust >= hardGustKmh;
-  const hardRidge = (strict || windMissing) ? ridgeTriggered : wridge >= (ridgeShielded ? Math.max(hardRidgeKmh, P.extremeAloftKmh) : hardRidgeKmh);
+  const hardRidge = (strict || windMissing) ? ridgeTriggered : (wridge >= hardRidgeKmh && (wridge >= P.extremeAloftKmh || !isRidgeShielded()));
   const hardClear = (strict || windMissing) ? clearTriggered : wclearHazard >= (clearHighReach ? hardClearKmh : Math.min(hardRidgeKmh, hardClearKmh));
-  const hardColumn = (strict || windMissing) ? columnTriggered : (!lowShielded && wlow >= hardColumnKmh && Math.max(wridge, wclearHazard) >= hardColumnKmh);
+  const hardColumn = (strict || windMissing) ? columnTriggered : (wlow >= hardColumnKmh && Math.max(wridge, wclearHazard) >= hardColumnKmh && !isLowShielded());
   const hardAloft = hardColumn || hardRidge || hardClear;
   out.checks = (lowTriggered ? STAR_CHECK_WIND_LOW : 0) | (gustTriggered ? STAR_CHECK_GUSTS : 0)
     | (aloftTriggered ? STAR_CHECK_WIND_ALOFT : 0) | (windMissing ? STAR_CHECK_WIND_PROFILE_MISSING : 0);
