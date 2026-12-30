@@ -1337,6 +1337,25 @@ describe('past days', () => {
     expect((await find(good, {}, { kept: undefined }, later)).answer.days).toEqual([expect.objectContaining({ kind: 'unread' })]);
   });
 
+  it('returns only a named 33-hour run’s issued hours while Auto and find keep the longer forecast', async () => {
+    const ch1 = copy({ model: 'icon-ch1', buildId: '20261030T021201Z-00000000-0000-4000-8000-000000000000', createdAt: '2026-10-30T02:12:01.000Z' },
+      fixtureProfileBuild({ frameHours: Array.from({ length: 33 }, (_, i) => i + 1), mapFrameCount: 33 }));
+    const runs = [ch1, build], setup = { runs, kept: runs }, { lat, lon } = await languard();
+    const request = { lat, lon, date: '2026-10-31', days: 1, issued_days_before: 1 };
+    const clock = { ...options, now: () => later }, named = api(good, setup);
+    const answer = await pointForecast(named.client, { ...request, model: 'icon-ch1' }, clock);
+    expect(answer).toMatchObject({ model_reason: 'asked_model', days: [{ kind: 'map', run: ch1.manifest.buildId, partial: true }] });
+    const day = answer.days[0]!;
+    expect('hours' in day && day.hours?.map(hour => hour.local_time)).toEqual(['06:00', '07:00', '08:00', '09:00', '10:00']);
+    const pinned = await pointForecast(named.client, { ...request, model: 'icon-ch1', run: ch1.manifest.buildId }, clock);
+    expect(answer.days).toEqual(pinned.days);
+
+    const auto = api(good, setup), point = await pointForecast(auto.client, request, clock);
+    const found = await find(good, { date: request.date, issued_days_before: 1 }, setup, later);
+    for (const result of [point, found.answer]) expect(result).toMatchObject({ model: 'gfs', days: [{ run: build.manifest.buildId }] });
+    expect([...auto.calls, ...found.calls].filter(path => path.startsWith('/v1/history/icon-ch1/runs/'))).toEqual([]);
+  });
+
   it('skips a finer truncated model for an eligible complete model consistently in find and point', async () => {
     const ch1 = copy({ model: 'icon-ch1', buildId: '20261030T050000Z-00000000-0000-4000-8000-000000000000', createdAt: '2026-10-30T05:00:00.000Z' });
     const mixed = { runs: [ch1, build], kept: [ch1, build], complete: (model: string) => model !== 'icon-ch1' };

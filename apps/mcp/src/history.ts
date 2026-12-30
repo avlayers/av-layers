@@ -109,11 +109,11 @@ export async function keptList(api: Pick<LaunchClient, 'keptRuns'>, model: strin
 
 /**
  * Whether a run made at `ms` may speak for the day: by its issue-day 08:00 when asked as issued, else by 08:00 or hourly by
- * 13:00; and its `reachHours` hold the evening. An ordinary day must be hourly, so its reach is the model's hourly map
- * (`reachOf`): a week-long model's run of four days ago has the day only three-hourly.
+ * 13:00. Auto and find count and budget for runs that can reach the evening. Only an issued point with a named model
+ * may settle for the morning, subject to the manifest holding a daytime frame.
  */
-const maySpeak = (ms: number, day: ReturnType<typeof dayCutoff>, horizonHours: number, issued: boolean): boolean =>
-  (ms <= day.cutoff || (!issued && firstHour(ms) <= day.afternoon)) && ms + horizonHours * HOUR_MS >= day.evening;
+const maySpeak = (ms: number, day: ReturnType<typeof dayCutoff>, horizonHours: number, issued: boolean, through = day.evening): boolean =>
+  (ms <= day.cutoff || (!issued && firstHour(ms) <= day.afternoon)) && ms + horizonHours * HOUR_MS >= through;
 
 /**
  * Local days of `dates` on which `list` proves its issue-day 08:00 cutoff is covered and has a run that may speak for it
@@ -134,7 +134,7 @@ export function daysWithRuns(list: KeptRuns | null, dates: readonly string[], ti
  * day is), from its kept runs `list`. Only runs that may speak for the day are tried (`maySpeak`), and at most `RUNS_TRIED`
  * manifests a day: the last of them is kept for a run made during the day.
  */
-export async function pastDays(api: Pick<LaunchClient, 'keptRun'>, model: string, list: KeptRuns | null, dates: readonly string[], timeZone: string, horizonHours: number, signal: AbortSignal, issuedDaysBefore = 0, historySince: string | null = null): Promise<PastDays> {
+export async function pastDays(api: Pick<LaunchClient, 'keptRun'>, model: string, list: KeptRuns | null, dates: readonly string[], timeZone: string, horizonHours: number, signal: AbortSignal, issuedDaysBefore: number, selection: 'asked_model' | { readonly keptSince: string | null }): Promise<PastDays> {
   if (!list) return { keptSince: null, days: dates.map(date => ({ date, kind: 'unread' })) };
   const history = inspectList(list), { runs } = history;
   // The oldest kept run, whatever months the list covers; an API that does not say lists from its first.
@@ -146,14 +146,16 @@ export async function pastDays(api: Pick<LaunchClient, 'keptRun'>, model: string
     if (!build) builds.set(buildId, build = api.keptRun(model, buildId, signal).catch(() => { signal.throwIfAborted(); return 'unread' as const; }));
     return build;
   };
+  const historySince = selection === 'asked_model' ? keptSince : selection.keptSince ?? keptSince;
   const days = await Promise.all(dates.map(async (date): Promise<PastDay> => {
     const day = dayCutoff(date, timeZone, issuedDaysBefore), { morning, evening, cutoff } = day;
     // Asked as issued days before, the day the run was made must be kept too. Before this model's first run but not the
     // history's (`historySince`, the first of any model here), the day is kept, by another model: `no_run`.
-    if (day.issuedDay < keptSince) return { date, kind: day.issuedDay < (historySince ?? keptSince) ? 'not_kept' : 'no_run' };
+    if (day.issuedDay < keptSince) return { date, kind: day.issuedDay < historySince ? 'not_kept' : 'no_run' };
     // An incomplete list must pass 08:00 local on the issue day before any candidate can be proved newest.
     if (!coversThrough(history, cutoff)) return { date, kind: 'unread' };
-    const able = runs.filter(run => maySpeak(run.ms, day, horizonHours, !!issuedDaysBefore));
+    const through = issuedDaysBefore && selection === 'asked_model' ? morning : evening;
+    const able = runs.filter(run => maySpeak(run.ms, day, horizonHours, !!issuedDaysBefore, through));
     let unread = false, untried = false;
     /** The first of `candidates`, up to `most`, that `fits`. A manifest that does not fit is let go: a long call holds only the runs it reads. */
     const pick = async (candidates: readonly { buildId: string }[], most: number, fits: (build: KeptBuild) => boolean): Promise<KeptBuild | null> => {
