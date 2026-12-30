@@ -168,9 +168,10 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const fai = est.routes.find(r => r.mode === 'fai')!;
     expect(fai).toBeDefined();
     expect(fai.closed).toBe(true);
-    expect(fai.turnpoints).toHaveLength(4);
-    expect(fai.turnpoints[0]).toEqual(fai.turnpoints[3]);
-    expect(Math.min(...fai.legShares)).toBeGreaterThanOrEqual(FAI_MIN_LEG_SHARE);
+    expect(fai.turnpoints[0]).toEqual(fai.turnpoints.at(-1));
+    // Launch lies on one side of the triangle.
+    const [first, second, third, home] = fai.legShares;
+    expect(Math.min(first! + home!, second!, third!)).toBeGreaterThanOrEqual(FAI_MIN_LEG_SHARE);
   });
 
   it('captures polar wind-blowout cliff: pg-club gets 0 km closed triangle while hang-glider penetrates upwind', () => {
@@ -2885,7 +2886,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     }
     expect(winner()).toMatchObject({ xcPoints: 31.13, robustLate30m: false });
     // Open a second corridor. Its dogleg clears the direct route's pruning threshold by about 540 m.
-    lattice.crestM.fill(700, 5 * 15 + 8, 5 * 15 + 12);
+    lattice.crestM.fill(700, 5 * 15 + 8, 5 * 15 + 11);
     lattice.crestM.fill(700, 6 * 15 + 7, 6 * 15 + 13);
     const dogleg = winner();
     expect(dogleg).toMatchObject({ xcPoints: 27.52, robustLate30m: true });
@@ -2927,7 +2928,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     });
     // Two setup checkpoints, then all 12 permitted evaluations.
     expect(cappedChecks).toBe(14);
-    expect(capped.routes.map(r => [r.mode, r.xcPoints])).toEqual([['oar', 69.42], ['open', 34.71]]);
+    expect(capped.routes.map(r => [r.mode, r.xcPoints])).toEqual([['oar', 75.6], ['open', 37.8]]);
   });
 
   it('prevents windOnlyHazard from downgrading missing inputs, fringe storms, null CAPE, clipped borders, concurrency, and global seams (#1588)', async () => {
@@ -3669,13 +3670,13 @@ describe('@av/xc space-time solver & task optimizer', () => {
       lattice.land.fill(1); lattice.groundM.fill(600); lattice.crestM.fill(750);
       for (let i = 0; i < hours * cells; i++) lattice.ceilingM[i] = ceiling(i % cells % columns);
       edit?.(lattice);
-      let reachM = 0;
-      const solved = solveXcGrid(lattice, polar);
+      /** Reach due east from each column of the middle row. */
+      const reaches: number[] = [];
       solveXcOpenGrid(lattice, polar, undefined, ({ dpNext }, f, cell) => {
-        if (f === 0 && cell === origin) reachM = dpNext[cell * DIRS + east]!;
+        if (f === 0 && Math.floor(cell / columns) === 6) reaches[cell % columns] = dpNext[cell * DIRS + east]!;
         return 0;
       });
-      return { reachM, closedM: solved.triangleM[origin]! };
+      return { reachM: reaches[origin % columns]!, reaches };
     };
 
     it('keeps flying when the next cell has a higher ceiling', () => {
@@ -3704,6 +3705,40 @@ describe('@av/xc space-time solver & task optimizer', () => {
         const { reachM } = solveEast(c => 2300 + 12 * c, block);
         expect(reachM).toBeGreaterThan(wallM * 0.6);
         expect(reachM).toBeLessThanOrEqual(wallM + 1);
+      }
+    });
+
+    it('counts a flight that ends over water to the last shore', () => {
+      const shore = 30, lake = (lattice: XcLattice) => { for (let i = 0; i < cells; i++) if (i % columns >= shore) lattice.land[i] = 0; };
+      const { reaches } = solveEast(c => 2000 + 60 * Math.min(c, shore), lake);
+      for (let column = 18; column < shore - 1; column++) {
+        const shoreM = (shore - 0.5 - column) * spacing;
+        expect(reaches[column]).toBeGreaterThan(shoreM * 0.98);
+        expect(reaches[column]).toBeLessThanOrEqual(shoreM + 1);
+      }
+    });
+
+    it('fits the largest triangle that can fly home across a gap in lift', () => {
+      const size = 61, count = size * size, middle = 30 * size + 30, step = 4000;
+      const axis = new Float32Array(count).fill(1 / step), zero = new Float32Array(count);
+      const triangleM = (gapM: number) => {
+        const lattice: XcLattice = {
+          ...makeSyntheticLattice({ columns: size, rows: size, windU: 0, windV: 0, climbMps: 2, ceilingM: 2600 }),
+          dxM: step, dyM: step, metricBasis: { dFxEast: axis, dFyNorth: axis, dFyEast: zero, dFxNorth: zero }
+        };
+        lattice.land.fill(1); lattice.groundM.fill(600); lattice.crestM.fill(750);
+        for (let i = 0; i < lattice.hazard.length; i++) {
+          const cell = i % count, offM = Math.hypot(cell % size - 30, Math.floor(cell / size) - 30) * step;
+          if (offM > 46_000) lattice.hazard[i] = 1;
+          // High enough to glide out across the gap, too low beyond it to glide back.
+          if (offM >= gapM + step) lattice.ceilingM[i] = 1300;
+          else if (offM >= gapM) { lattice.climbMps[i] = 0; lattice.crestM[cell] = 1000; }
+        }
+        return solveXcGrid(lattice, polar, { triangleCell: middle }).triangleM[middle]!;
+      };
+      for (const [gapM, fitsM] of [[10_000, 34_000], [14_000, 35_000]] as const) {
+        expect(triangleM(gapM)).toBeGreaterThan(fitsM);
+        expect(triangleM(gapM)).toBeLessThan(3 * (gapM + step));
       }
     });
   });
@@ -4305,7 +4340,8 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(open).toBeDefined();
     expect(open!.startFrame).toBe('m0');
     expect(fai).toBeDefined();
-    expect(fai!.startFrame).toBe('m4');
+    // Climbs last of the morning wind, or starts once it has dropped.
+    expect(['m3', 'm4']).toContain(fai!.startFrame);
     expect(fai!.distanceKm).toBeGreaterThan(50);
 
     // Pre-solved solveXcGrid with triangleM = 0 on high-openM sheltered morning frames must not mix openM fallback with midday triangleM > 0

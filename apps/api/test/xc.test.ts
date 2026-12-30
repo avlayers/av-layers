@@ -779,9 +779,9 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect(c1.status).toBe(200);
       expect((await c1.json() as { origin: { name?: string } }).origin.name).toBe('LaunchOne');
       expect(memCache.puts).toBe(1);
-      const [v16Key] = memCache.entries.keys();
-      expect(v16Key).toBeDefined();
-      expect(new URL(v16Key!).searchParams.get('__representation')).toMatch(/^route-estimate-v17-none:map-v1:/);
+      const [v17Key] = memCache.entries.keys();
+      expect(v17Key).toBeDefined();
+      expect(new URL(v17Key!).searchParams.get('__representation')).toMatch(/^route-estimate-v17-none:map-v1:/);
       expect([...memCache.internal.keys()].some(url => decodeURIComponent(url).includes('/wind:'))).toBe(false);
       const readsAfterFirst = r2Gets;
       const c2 = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0&speed=39&name=LaunchTwo`, cachedEnv);
@@ -789,10 +789,10 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect((await c2.json() as { origin: { name?: string } }).origin.name).toBe('LaunchTwo');
       expect(r2Gets).toBe(readsAfterFirst);
 
-      // A stale pre-bump route-estimate-v15 Cache API entry never satisfies v16 requests.
-      const v16Entry = memCache.entries.get(v16Key!)!;
+      // A stale pre-bump route-estimate-v16 Cache API entry never satisfies v17 requests.
+      const v16Entry = memCache.entries.get(v17Key!)!;
       memCache.entries.clear();
-      memCache.entries.set(v16Key!.replace('route-estimate-v17-', 'route-estimate-v15-'), {
+      memCache.entries.set(v17Key!.replace('route-estimate-v17-', 'route-estimate-v16-'), {
         ...v16Entry,
         bytes: encJson({ poisoned: true })
       });
@@ -801,7 +801,7 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect(c3.headers.get('x-av-response-cache')).toBe('miss');
       expect(await c3.json()).not.toHaveProperty('poisoned');
       expect(memCache.puts).toBe(2);
-      expect(memCache.entries.has(v16Key!)).toBe(true);
+      expect(memCache.entries.has(v17Key!)).toBe(true);
     } finally {
       vi.unstubAllGlobals();
     }

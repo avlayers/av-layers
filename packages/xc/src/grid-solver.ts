@@ -157,7 +157,7 @@ function traceAdvectionRay(
       if (altM > ceil && sink > 0) altM -= Math.min(seg, rem, (altM - ceil) / sink) * sink;
       else if (altM < ceil) {
         const cost = ((ceil - altM) / cl) * Math.max(1.5, gs);
-        if (rem <= cost) { altM += (rem / Math.max(1.5, gs)) * cl; return endStep(sM); }
+        if (rem <= cost) return endStep(sM);
         rem -= cost; altM = ceil;
       }
       const tk = Math.min(seg, rem);
@@ -211,7 +211,7 @@ function stepSubframe(
         const eFx = Math.fround(frac < 1 ? c + (tFx - c) * frac : tFx), eFy = Math.fround(frac < 1 ? r + (tFy - r) * frac : tFy);
         const canCont = stopM === null && prepareContinuation(at, okNext, vAir, contOff, crestM, triC, rawTriCrestM, at.endAltM, minClr, C, R, wrap, cell, eFx, eFy);
 
-        let dest = -1, rawOk = false, stepOk = false, canBonus = false;
+        let dest = -1, stepOk = false, canBonus = false;
         for (let off = -3; off <= 2; off++) {
           const m = (k * 2 + off + DIRS) % DIRS, ux = DIR_UX[m]!, uy = DIR_UY[m]!, gain = dx * ux + dy * uy;
           if (gain <= 0) continue;
@@ -224,12 +224,11 @@ function stepSubframe(
                 stepNeighbors(c, r, eFx, eFy, C, R, wrap);
                 dest = STEP_NB[0]!;
                 const fwd = STEP_NB[1]!, fwdOk = fwd !== cell && land[fwd] === 1 && okNext[fwd] === 1 && at.endAltM - (fwd === triC ? rawTriCrestM : crestM[fwd]!) >= minClr;
-                rawOk = (dest !== cell && land[dest] === 1) || fwdOk;
-                stepOk = rawOk && safeEnd(dest !== cell && land[dest] === 1 ? dest : fwd);
+                stepOk = dest !== cell ? safeEnd(dest) : fwdOk && safeEnd(fwd);
                 canBonus = stepOk && bonusM > 100 && clMps[cOff + dest]! > 0.15;
               }
               if (!stepOk) {
-                if (!rawOk || at.lastSafeM < minStep) continue;
+                if (at.lastSafeM < minStep) continue;
                 tot = gain * (at.lastSafeM / legM);
               } else if (canBonus) {
                 // Even an unobstructed terminal glide adds at most bonusM to this Float32 score.

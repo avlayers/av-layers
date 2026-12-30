@@ -28,6 +28,8 @@ export interface CandidateGraph {
 }
 
 const RING_EDGES = [0.14, 0.23, 0.32, 0.41, 0.50, 0.59, 0.68, 0.78, 0.89, 1.0] as const;
+/** Rings past the farthest turnpoint of a closed route, for open routes only. */
+const OPEN_RING_EDGES = [1.25, 1.5, 1.75, 2.05] as const;
 const SECTORS = 12;
 
 export function buildCandidateGraph(
@@ -57,9 +59,11 @@ export function buildCandidateGraph(
       if (nc >= 0 && nc < C) peakM = Math.max(peakM, solved.dayPeakOpenM[nr * C + nc]!);
     }
   }
-  const maxReachM = Math.max(24_000, Math.min(openCap, peakM * 1.15)), triMaxM = Math.min(maxReachM, domRad * 1.03, MAX_SUGGESTED_ROUTE_M * 0.49);
+  // A closed route turns at most half its length from launch.
+  const maxReachM = Math.max(24_000, Math.min(openCap, peakM * 1.15)), triMaxM = Math.min(Math.max(24_000, maxReachM / 2), domRad * 1.03);
   const triScaleM = Math.max(28_000, triMaxM), nRings = RING_EDGES.length;
-  const buckets: (CandidateVertex | undefined)[] = new Array(nRings * SECTORS), eFld = new Float32Array(cells);
+  const wantOpen = mode === 'auto' || mode === 'open', edges = [...RING_EDGES, ...OPEN_RING_EDGES];
+  const buckets: (CandidateVertex | undefined)[] = new Array(edges.length * SECTORS), eFld = new Float32Array(cells);
   const makeTp = (cell: number): XcTurnpoint => ({ lat: round5(lats[cell]!), lon: round5(lonNear(lons[cell]!, 0)), groundM: Math.round(gM[cell]!) });
   const cellEnergy = (cell: number, airMax: number): number => {
     if (!cov[cell] || !land[cell] || airMax < crM[cell]! + minClr) return 0;
@@ -90,11 +94,12 @@ export function buildCandidateGraph(
     const en = eFld[cell] = cellEnergy(cell, airMax);
     if (cell === origLoc.cell || en <= 0.15) continue;
     const pt = { lat: lats[cell]!, lon: lonNear(lons[cell]!, 0) }, rawD = distanceM(originTp, pt);
-    if (rawD < 3500 || rawD > triMaxM) continue;
+    if (rawD < 3500 || rawD > (wantOpen ? maxReachM : triMaxM)) continue;
     const tp = makeTp(cell), distM = distanceM(originTp, tp), frac = rawD / triScaleM;
-    let ring = nRings - 1;
-    for (let i = 0; i < nRings; i++) if (frac <= RING_EDGES[i]!) { ring = i; break; }
-    const rLo = ring === 0 ? 0.04 : RING_EDGES[ring - 1]!, rHi = RING_EDGES[ring]!;
+    let ring = rawD > triMaxM ? nRings : 0;
+    const last = rawD > triMaxM ? edges.length - 1 : nRings - 1;
+    while (ring < last && frac > edges[ring]!) ring++;
+    const rLo = ring === 0 ? 0.04 : edges[ring - 1]!, rHi = edges[ring]!;
     const bias = 1.2 - 0.35 * Math.min(1, Math.abs(frac - 0.5 * (rLo + rHi)) / Math.max(0.03, 0.5 * (rHi - rLo)));
     const slot = ring * SECTORS + (Math.floor(bearingDeg(originTp, pt) / (360 / SECTORS)) % SECTORS);
     const score = en * bias * dngFac(cell, pt.lat, pt.lon, airMax);
@@ -105,7 +110,7 @@ export function buildCandidateGraph(
   }
 
   const picked: CandidateVertex[] = [];
-  for (const item of buckets) if (item) picked.push(item);
+  for (const item of buckets.slice(0, nRings * SECTORS)) if (item) picked.push(item);
   picked.sort((a, b) => b.score - a.score);
   if (picked.length > 96) picked.length = 96;
   const seen = new Set<number>([origLoc.cell]);
@@ -172,16 +177,16 @@ export function buildCandidateGraph(
   };
 
   const bestBrg = solved.bestDayBearingDeg[origLoc.cell]!;
-  const wantOpen = mode === 'auto' || mode === 'open';
   if (wantOpen || mode === 'oar') {
     const axes = new Set<number>([0, 45, 90, 135, 180, 225, 270, 315]);
     if (bestBrg >= 0) { axes.add((bestBrg + 360) % 360); axes.add((bestBrg + 180) % 360); }
     for (const brg of axes) for (const fr of [0.30, 0.35, 0.42, 0.50, 0.58, 0.68, 0.78, 0.90]) probe(brg, triMaxM * fr, 5000, triMaxM * 1.02, 124);
   }
   const oarVertexLimit = picked.length + 1;
+  for (const item of buckets.slice(nRings * SECTORS)) if (item) { picked.push(item); seen.add(item.fy * C + item.fx); }
   if (wantOpen && bestBrg >= 0) {
     for (const dAz of [0, -18, 18, -36, 36]) {
-      for (const fr of [0.55, 0.72, 0.86, 0.96, 1.05]) probe((bestBrg + dAz + 360) % 360, Math.min(openCap, maxReachM * fr), 6000, MAX_SUGGESTED_ROUTE_M, 140);
+      for (const fr of [0.55, 0.72, 0.86, 0.96, 1.05]) probe((bestBrg + dAz + 360) % 360, Math.min(openCap, maxReachM * fr), 6000, MAX_SUGGESTED_ROUTE_M, 188);
     }
   }
 
