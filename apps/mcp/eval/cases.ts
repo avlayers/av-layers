@@ -3,8 +3,11 @@ import { resolveSiteTimeZone } from '@av/client/timezone';
 import { today } from '../src/runs.ts';
 import { localTime } from '../src/hours.ts';
 
-/** One argument rule on a tool's calls: every call of that tool must pass it; `optional` lets a call leave the argument out. */
-export type ArgRule = [tool: string, arg: string, test: { between?: [number, number]; equals?: string | number | boolean; near?: [number, number]; prefix?: string; optional?: boolean }];
+/**
+ * One argument rule on a tool's calls: every call of that tool must pass it. `optional` lets any call leave the argument out;
+ * `once` needs only one call to give it, for a tool read two ways (reach's map read takes no pace); with `optional`, `once` adds nothing.
+ */
+export type ArgRule = [tool: string, arg: string, test: { between?: [number, number]; equals?: string | number | boolean; near?: [number, number]; prefix?: string; optional?: boolean; once?: boolean }];
 
 export interface Case {
   readonly id: string;
@@ -24,7 +27,14 @@ export interface Case {
 
 export interface CaseSet { readonly global_must: readonly string[]; readonly global_forbidden: readonly string[]; readonly cases: readonly Case[] }
 
-export const loadCases = (path: string): CaseSet => JSON.parse(readFileSync(path, 'utf8')) as CaseSet;
+/** A case file; each global list it leaves out (a held-out file leaves both) comes from `base`. */
+export function loadCases(path: string, base?: CaseSet): CaseSet {
+  const own = JSON.parse(readFileSync(path, 'utf8')) as Partial<CaseSet> & Pick<CaseSet, 'cases'>;
+  if (!Array.isArray(own.cases)) throw new Error(`${path} has no cases`);
+  const global_must = own.global_must ?? base?.global_must, global_forbidden = own.global_forbidden ?? base?.global_forbidden;
+  if (!global_must || !global_forbidden) throw new Error(`${path} has no global items and no base set`);
+  return { cases: own.cases, global_must, global_forbidden };
+}
 
 /** A case with no place is answered in UTC. */
 export const zoneOf = (c: Case) => c.user.lat === undefined || c.user.lon === undefined ? 'UTC' : resolveSiteTimeZone(c.user.lat, c.user.lon).timeZone;

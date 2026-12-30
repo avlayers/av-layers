@@ -47,6 +47,35 @@ describe('question set', () => {
     expect(checkCalls(c, [call('find', {}, true)]).tools).toEqual(['no successful find']);
     expect(checkCalls(c, []).tools).toEqual(['did not call find']);
     expect(checkCalls(resolveCase(byId('glossary'), monday), [call('point', {})]).tools).toEqual(['called point']);
+    // A pace is needed once: a later map read of reach takes none, but every pace given must fit.
+    const way = resolveCase(byId('xc-which-way'), monday), line = call('reach', way.reference_calls[0]![1]);
+    expect(checkCalls(way, [line, call('reach', { lat: 46.4048, lon: 8.09598, date: '2026-12-29' })]).args).toEqual([]);
+    expect(checkCalls(way, [call('reach', { lat: 46.4048, lon: 8.09598, date: '2026-12-29' })]).args).toEqual(['reach.speed_kmh=undefined missing']);
+    expect(checkCalls(way, [line, call('reach', { ...way.reference_calls[0]![1], speed_kmh: 50 })]).args).toEqual(['reach.speed_kmh=50, want 20-30']);
+    // Without `once`, a call that falls back to the tool's default still fails.
+    const tour = resolveCase(byId('plan-tour'), monday), tourCalls = tour.reference_calls.map(([name, args]) => call(name, args));
+    expect(checkCalls(tour, [...tourCalls, call('reach', { lat: 46.533, lon: 8.35, date: '2026-12-29' })]).args.length).toBeGreaterThan(0);
+    const sure = resolveCase(byId('fiesch-sure-thing'), monday), sureCalls = sure.reference_calls.map(([name, args]) => call(name, args));
+    expect(checkCalls(sure, [...sureCalls, call('point', { lat: 46.4048, lon: 8.09598 })]).args).toContain('point.date=undefined missing');
+  });
+
+  it('matches reference turnpoints by place, whatever the assistant names them', () => {
+    const c = resolveCase(byId('plan-deadline'), monday);
+    const named = c.reference_calls.map(([name, args]) => call(name, name === 'route' ? { ...args, points: (args.points as object[]).map((p, i) => ({ ...p, name: `TP${i}` })) } : args));
+    expect(checkCalls(c, named).tools).toEqual([]);
+    const moved = named.map(x => x.name === 'route' ? { ...x, args: { ...(x.args as object), points: [{ lat: 46.5, lon: 8.1 }, { lat: 46.533, lon: 8.35 }] } } : x);
+    expect(checkCalls(c, moved).tools.length).toBeGreaterThan(0);
+    const reversed = named.map(x => x.name === 'route' ? { ...x, args: { ...(x.args as object), points: [...(x.args as { points: object[] }).points].reverse() } } : x);
+    expect(checkCalls(c, reversed).tools.length).toBeGreaterThan(0);
+  });
+
+  it('holds a case file without global items to the open set', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cases-')), bare = join(dir, 'bare.json'), own = join(dir, 'own.json');
+    writeFileSync(bare, JSON.stringify({ cases: [] }));
+    writeFileSync(own, JSON.stringify({ cases: [], global_must: [], global_forbidden: ['x'] }));
+    expect(loadCases(bare, open)).toMatchObject({ global_must: open.global_must, global_forbidden: open.global_forbidden });
+    expect(loadCases(own, open)).toMatchObject({ global_must: [], global_forbidden: ['x'] });
+    expect(() => loadCases(bare)).toThrow('no global items');
   });
 
   it('requires both locations and all four speed and time combinations even with extra calls', () => {
