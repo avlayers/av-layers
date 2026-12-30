@@ -258,6 +258,41 @@ async function publishV5Dependencies(store: ObjectStorage, root: string, manifes
   }
 }
 
+const VERIFY_SHARD_CONCURRENCY = 4;
+const VERIFY_ARTIFACT_CONCURRENCY = 8;
+const VERIFY_PROVENANCE_CONCURRENCY = 8;
+
+/** Runs `fn` over `items` with bounded concurrency, aborting sibling in-flight work on the first error while rethrowing that root cause. */
+async function verifyConcurrent<T>(
+  items: readonly T[],
+  concurrency: number,
+  signal: AbortSignal | undefined,
+  fn: (item: T, batchSignal: AbortSignal) => Promise<void>
+): Promise<void> {
+  signal?.throwIfAborted();
+  const batch = new AbortController();
+  const batchSignal = signal ? AbortSignal.any([signal, batch.signal]) : batch.signal;
+  let firstError: unknown;
+  let hasError = false;
+  try {
+    await runConcurrent(items, concurrency, async item => {
+      try {
+        batchSignal.throwIfAborted();
+        await fn(item, batchSignal);
+      } catch (error) {
+        if (!hasError) {
+          hasError = true;
+          firstError = error;
+          batch.abort(error);
+        }
+        throw error;
+      }
+    });
+  } catch (error) {
+    throw hasError ? firstError : error;
+  }
+}
+
 async function verifyV5Dependencies(store: ObjectStorage, manifest: ManifestV5, signal?: AbortSignal): Promise<void> {
   const product = getProduct(manifest.model);
   if (!product) throw new Error('No trusted publication recipe');
@@ -278,7 +313,10 @@ async function verifyV5Dependencies(store: ObjectStorage, manifest: ManifestV5, 
     assertSampleLayoutBindingV5(surface, binding);
     if (surface.profiles) assertProfileLayoutBindingV5(surface, binding);
     for (const group of packedGroups(surface)) packedGroupLayout(surface, coverage, group);
-    for (const shard of [...surface.samples.shards, ...(surface.profiles?.groups.flatMap(group => group.shards) ?? [])]) await verifyRemoteHash(store, shard.key, shard.sha256, shard.bytes, shard.bytes, signal, true);
+    const shards = [...surface.samples.shards, ...(surface.profiles?.groups.flatMap(group => group.shards) ?? [])];
+    await verifyConcurrent(shards, VERIFY_SHARD_CONCURRENCY, signal, (shard, batchSignal) =>
+      verifyRemoteHash(store, shard.key, shard.sha256, shard.bytes, shard.bytes, batchSignal, true)
+    );
     if (surface.terrain) {
       const terrain = surface.terrain, terrainDescriptor = await store.get(terrain.key, undefined, PREPARED_DESCRIPTOR_MAX_BYTES, signal);
       if (!terrainDescriptor) throw new Error('Rollback terrain descriptor missing');
@@ -292,7 +330,9 @@ async function verifyV5Dependencies(store: ObjectStorage, manifest: ManifestV5, 
       assertTerrainManifestBinding(manifest, terrain, verified.descriptor, ref.arrayBytes, product);
     }
   }
-  for (const artifact of manifest.artifacts) await verifyRemoteHash(store, artifact.tilesKey, artifact.tilesSha256, MAX_UPLOAD_ARTIFACT_BYTES, undefined, signal);
+  await verifyConcurrent(manifest.artifacts, VERIFY_ARTIFACT_CONCURRENCY, signal, (artifact, batchSignal) =>
+    verifyRemoteHash(store, artifact.tilesKey, artifact.tilesSha256, MAX_UPLOAD_ARTIFACT_BYTES, undefined, batchSignal)
+  );
 }
 
 const ROLLBACK_MIN_AHEAD_MS = 10 * 60_000;
@@ -329,13 +369,19 @@ export async function rollback(store: ObjectStorage, model: ModelId, target: str
   check();
   if (!receipt || sha256(receipt.bytes) !== provenance.sha256) throw new Error(`Rollback provenance missing or corrupt: ${provenance.key}`);
   const provenanceValue = parseProvenance(parseBoundedJson(receipt.bytes, MAX_PROVENANCE_JSON_TOKENS), manifest);
-  for (const [index, reference] of provenanceObjects(provenanceValue).entries()) {
-    check();
-    const object = await store.get(reference.key, undefined, reference.bytes, options.signal);
-    if (!object || object.bytes.byteLength !== reference.bytes || sha256(object.bytes) !== reference.sha256) throw new Error(`Rollback provenance missing or corrupt: ${reference.key}`);
-    const value = parseFrameProvenance(parseBoundedJson(object.bytes, MAX_PROVENANCE_JSON_TOKENS), manifest, manifest.frames[index]!);
-    if (value.hour !== reference.hour) throw new Error('Rollback provenance hour mismatch');
-  }
+  await verifyConcurrent(
+    provenanceObjects(provenanceValue).map((reference, index) => ({ reference, index })),
+    VERIFY_PROVENANCE_CONCURRENCY,
+    options.signal,
+    async ({ reference, index }, batchSignal) => {
+      batchSignal.throwIfAborted();
+      const frameObject = await store.get(reference.key, undefined, reference.bytes, batchSignal);
+      batchSignal.throwIfAborted();
+      if (!frameObject || frameObject.bytes.byteLength !== reference.bytes || sha256(frameObject.bytes) !== reference.sha256) throw new Error(`Rollback provenance missing or corrupt: ${reference.key}`);
+      const value = parseFrameProvenance(parseBoundedJson(frameObject.bytes, MAX_PROVENANCE_JSON_TOKENS), manifest, manifest.frames[index]!);
+      if (value.hour !== reference.hour) throw new Error('Rollback provenance hour mismatch');
+    }
+  );
   await verifyV5Dependencies(store, manifest, options.signal);
   if (manifest.mapData && (!retained.mapData || !sameObjectRef(retained.mapData, manifest.mapData))) throw new Error('Rollback wind identity mismatch');
   const windRef = retained.mapData ?? manifest.mapData;

@@ -1,8 +1,11 @@
 import { INDEXED_PRODUCT } from '~tests/model-fixtures.js';
+import { NORTHERN_LAMBERT } from '~tests/lambert-fixtures.js';
+import { gridVectorToEarth } from '@av/contracts';
 import { indexedSource } from './source.js';
 const profile = indexedSource(INDEXED_PRODUCT);
 import { expect, it, vi } from 'vitest';
 import { acquireIndexedGribFrame, createIndexedGribAcquisitionSession, estimateDecodeWorkingBytes } from './acquire.ts';
+import { createIndexedGribProvider } from './provider.js';
 import * as admission from './admission.ts';
 import { indexedGribCurrentSpecs } from './fields.ts';
 import { validAt } from './intervals.ts';
@@ -261,4 +264,201 @@ it('drains a sibling inventory request before returning an initial inventory fai
   expect(await work).toMatchObject({ message: expect.stringContaining('HTTP 500') });
   await expect(session.acquire(6)).rejects.toThrow('closed');
   await session.close();
+});
+
+it('lazily precomputes Float64Array wind rotations once per session with exact gridVectorToEarth parity', async () => {
+  const { nativeLongitudeOrigin: _origin, ...baseUpstream } = INDEXED_PRODUCT.upstream;
+  const configured = indexedSource({
+    ...INDEXED_PRODUCT,
+    modelId: 'lambert-wind-test',
+    grid: NORTHERN_LAMBERT,
+    layers: [...INDEXED_PRODUCT.layers, 'wind-10m-u', 'bl-mean-wind-u'],
+    capabilities: { ...INDEXED_PRODUCT.capabilities, maxVerticalLevels: 3 },
+    upstream: {
+      ...baseUpstream,
+      products: { primary: 'primary' },
+      surfaceProduct: 'primary',
+      pressureLevelsHpa: { primary: [850, 700, 500] },
+      parameters: { ...profile.upstream.parameters, UGRD: [2, 2, 'm/s'], VGRD: [2, 3, 'm/s'] },
+      auxSurface: {
+        u10mMps: { variable: 'UGRD', level: '10 m above ground', unit: 'm/s', surface: [103, 10] },
+        v10mMps: { variable: 'VGRD', level: '10 m above ground', unit: 'm/s', surface: [103, 10] },
+      },
+      auxLevels: {
+        uWindMps: { variable: 'UGRD', unit: 'm/s' },
+        vWindMps: { variable: 'VGRD', unit: 'm/s' },
+      },
+    },
+  });
+  let relativeFlag = true;
+  let vRelativeOverride: boolean | undefined;
+  const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+    const url = String(input), hour = Number(/\.f(\d{3})/.exec(url)![1]);
+    const specs = indexedGribCurrentSpecs(configured, hour);
+    if (url.endsWith('.idx')) {
+      const lines = specs.map((spec, i) => `${i + 1}:${i * 32}:d=2026103000:${spec.variable}:${spec.level}:${spec.forecast}:`);
+      lines.push(`${specs.length + 1}:${specs.length * 32}:d=2026103000:DUMMY:surface:unused:`);
+      return new Response(lines.join('\n'));
+    }
+    const range = /^bytes=(\d+)-(\d+)$/.exec(new Headers(init?.headers).get('range')!)!;
+    const bytes = new Uint8Array(32); bytes[0] = hour; bytes[1] = Number(range[1]) / 32;
+    return new Response(bytes, { status: 206, headers: { 'content-range': `bytes ${range[1]}-${range[2]}/100000` } });
+  });
+  vi.spyOn(admission, 'inspectIndexedGribField').mockImplementation((_profile, _bytes, options) => {
+    const { spec } = options, instant = spec.statistic === 'instant';
+    const interval = instant
+      ? { kind: 'instant', start: validAt(cycle, options.expectedEndHour), end: validAt(cycle, options.expectedEndHour) }
+      : { kind: 'window', start: validAt(cycle, options.expectedStartHour), end: validAt(cycle, options.expectedEndHour), process: spec.statistic === 'mean' ? 0 : 1, missingCount: 0,
+          ranges: [{ process: spec.statistic === 'mean' ? 0 : 1, incrementType: 2, rangeUnit: 1, rangeLength: options.expectedEndHour - options.expectedStartHour, incrementUnit: 255, increment: 0 }] };
+    const isV = spec.variable === 'VGRD';
+    const grid = {
+      kind: 'lambert', gridKey: 'lambert-fixture', ni: NORTHERN_LAMBERT.width, nj: NORTHERN_LAMBERT.height,
+      longitudeOfFirstGridPoint: 41.4, latitudeOfFirstGridPoint: 38.2,
+      dxM: NORTHERN_LAMBERT.dxM, dyM: NORTHERN_LAMBERT.dyM,
+      laD: NORTHERN_LAMBERT.latitudeOfOriginDeg, loV: NORTHERN_LAMBERT.centralMeridianDeg,
+      latin1: NORTHERN_LAMBERT.standardParallel1Deg, latin2: NORTHERN_LAMBERT.standardParallel2Deg,
+      iScansNegatively: false, jScansPositively: true, scanningMode: 64, projectionCentreFlag: 0,
+      earthRadiusM: NORTHERN_LAMBERT.earthRadiusM, gridDefinitionTemplateNumber: 30,
+      uvRelativeToGrid: isV && vRelativeOverride !== undefined ? vRelativeOverride : relativeFlag,
+    };
+    return { grid, packing: 3, packingError: 0, field: {}, receipt: {
+      key: spec.key, kind: spec.kind, role: spec.role ?? 'current', variable: spec.variable, level: spec.level, forecastLabel: spec.forecast,
+      interval, grid, identification: { year: 2026, month: 10, day: 30, hour: 0, minute: 0, second: 0 }, productMetadata: { typeOfGeneratingProcess: 2 }, unit: 'm/s',
+    } } as unknown as admission.InspectedIndexedGribField;
+  });
+  vi.spyOn(IndexedGribFieldSampler.prototype, 'sample').mockImplementation(async (inspected, indices, destination, targetMissing) => {
+    const { variable, key } = inspected.receipt;
+    const base = variable === 'UGRD' ? 7.375 : variable === 'VGRD' ? -4.125 : 100;
+    const levelOffset = key.includes('.700') ? 2.5 : key.includes('.500') ? -3.25 : 0;
+    const values = Float64Array.from(indices, (_, i) => base + levelOffset + i * 0.5);
+    const missing = new Uint8Array(indices.length);
+    // One-sided missingness: UGRD is missing on cell 2 while VGRD stays valid and finite.
+    if (indices.length > 2 && variable !== 'VGRD') missing[2] = 1;
+    return compactIndexedGribSamples(values, missing, indices.length, destination, targetMissing);
+  });
+
+  const activeIndices = Uint32Array.of(0, 179, 5 * NORTHERN_LAMBERT.width + 40, 149 * NORTHERN_LAMBERT.width + 179);
+  const gridToGeo = vi.spyOn(configured.geometry, 'gridToGeographic');
+  const rotMetrics = vi.spyOn(configured.geometry, 'rotationAndMetrics');
+
+  // 1. Rotated winds (uvRelativeToGrid = true): precomputed once across 4 wind pairs × 2 frames.
+  const session = temp.closeLater(await createIndexedGribAcquisitionSession(configured, { cycle, activeIndices, fetchImpl }));
+  const frame1 = await session.acquire(1);
+  const frame2 = await session.acquire(2);
+  expect(gridToGeo).toHaveBeenCalledTimes(activeIndices.length);
+  expect(rotMetrics).toHaveBeenCalledTimes(activeIndices.length);
+
+  // Verify exact bit-identical Float32 parity vs direct Float64 gridVectorToEarth on every cell & level.
+  for (const frame of [frame1, frame2]) {
+    const pairs = [
+      { u: frame.auxSurface!.u10mMps!, v: frame.auxSurface!.v10mMps!, offset: 0 },
+      { u: frame.auxLevels!.uWindMps![0]!, v: frame.auxLevels!.vWindMps![0]!, offset: 0 },
+      { u: frame.auxLevels!.uWindMps![1]!, v: frame.auxLevels!.vWindMps![1]!, offset: 2.5 },
+      { u: frame.auxLevels!.uWindMps![2]!, v: frame.auxLevels!.vWindMps![2]!, offset: -3.25 },
+    ];
+    for (const { u, v, offset } of pairs) {
+      for (let i = 0; i < activeIndices.length; i++) {
+        if (i === 2) {
+          expect(u.missing[i]).toBe(1);
+          expect(v.missing[i]).toBe(1);
+          expect(u.values[i]).toBeNaN();
+          expect(v.values[i]).toBeNaN();
+          continue;
+        }
+        const idx = activeIndices[i]!;
+        const pt = configured.geometry.gridToGeographic(idx % NORTHERN_LAMBERT.width, Math.floor(idx / NORTHERN_LAMBERT.width))!;
+        const rot = configured.geometry.rotationAndMetrics(pt.lat, pt.lon)!;
+        const expected = gridVectorToEarth(Math.fround(7.375 + offset + i * 0.5), Math.fround(-4.125 + offset + i * 0.5), rot);
+        expect(Object.is(u.values[i], Math.fround(expected.east))).toBe(true);
+        expect(Object.is(v.values[i], Math.fround(expected.north))).toBe(true);
+      }
+    }
+  }
+
+  // 2. Non-rotated winds (uvRelativeToGrid = false): 0 geometry/rotation calls, values stay unrotated, one-sided missingness still pairs.
+  gridToGeo.mockClear(); rotMetrics.mockClear();
+  relativeFlag = false;
+  const unrotated = temp.closeLater(await createIndexedGribAcquisitionSession(configured, { cycle, activeIndices, fetchImpl }));
+  const plain = await unrotated.acquire(1);
+  expect(gridToGeo).not.toHaveBeenCalled();
+  expect(rotMetrics).not.toHaveBeenCalled();
+  expect(plain.auxSurface!.u10mMps!.values[0]).toBe(Math.fround(7.375));
+  expect(plain.auxSurface!.v10mMps!.values[0]).toBe(Math.fround(-4.125));
+  for (const pair of [
+    { u: plain.auxSurface!.u10mMps!, v: plain.auxSurface!.v10mMps! },
+    { u: plain.auxLevels!.uWindMps![0]!, v: plain.auxLevels!.vWindMps![0]! },
+  ]) {
+    expect(pair.u.missing[2]).toBe(1);
+    expect(pair.v.missing[2]).toBe(1);
+    expect(pair.u.values[2]).toBeNaN();
+    expect(pair.v.values[2]).toBeNaN();
+  }
+
+  // 3. Per-pair uvRelativeToGrid mismatch still rejects.
+  relativeFlag = true; vRelativeOverride = false;
+  const mismatch = temp.closeLater(await createIndexedGribAcquisitionSession(configured, { cycle, activeIndices, fetchImpl }));
+  await expect(mismatch.acquire(1)).rejects.toMatchObject({ code: 'source-conflict', message: 'Auxiliary wind component reference mismatch' });
+
+  // 4. Unavailable rotation throws lazily when relative === true.
+  vRelativeOverride = undefined;
+  rotMetrics.mockReturnValueOnce(null);
+  const badRot = temp.closeLater(await createIndexedGribAcquisitionSession(configured, { cycle, activeIndices, fetchImpl }));
+  await expect(badRot.acquire(1)).rejects.toMatchObject({ code: 'unsupported-grid', message: 'Auxiliary wind rotation unavailable' });
+});
+
+it('accounts for Float64 wind rotation bytes per cell on rotated Lambert providers only', () => {
+  const { nativeLongitudeOrigin: _origin, ...baseUpstream } = INDEXED_PRODUCT.upstream;
+  const lambertBase = {
+    ...INDEXED_PRODUCT,
+    modelId: 'lambert-capacity-test',
+    grid: NORTHERN_LAMBERT,
+    capabilities: { ...INDEXED_PRODUCT.capabilities, maxVerticalLevels: 1 },
+    upstream: {
+      ...baseUpstream,
+      products: { primary: 'primary' },
+      surfaceProduct: 'primary',
+      pressureLevelsHpa: { primary: [850] },
+      parameters: { ...profile.upstream.parameters, UGRD: [2, 2, 'm/s'] as const, VGRD: [2, 3, 'm/s'] as const },
+    },
+  };
+  const rotatedWithSurfaceWind = createIndexedGribProvider({
+    ...lambertBase,
+    layers: [...INDEXED_PRODUCT.layers, 'wind-10m-u'],
+    upstream: {
+      ...lambertBase.upstream,
+      auxSurface: {
+        u10mMps: { variable: 'UGRD', level: '10 m above ground', unit: 'm/s', surface: [103, 10] },
+        v10mMps: { variable: 'VGRD', level: '10 m above ground', unit: 'm/s', surface: [103, 10] },
+      },
+    },
+  });
+  const rotatedWithLevelWind = createIndexedGribProvider({
+    ...lambertBase,
+    layers: [...INDEXED_PRODUCT.layers, 'bl-mean-wind-u'],
+    upstream: {
+      ...lambertBase.upstream,
+      auxLevels: {
+        uWindMps: { variable: 'UGRD', unit: 'm/s' },
+        vWindMps: { variable: 'VGRD', unit: 'm/s' },
+      },
+    },
+  });
+  const windlessLambert = createIndexedGribProvider(lambertBase);
+  const regularGfsWithWind = createIndexedGribProvider({
+    ...INDEXED_PRODUCT,
+    layers: [...INDEXED_PRODUCT.layers, 'wind-10m-u'],
+    upstream: {
+      ...INDEXED_PRODUCT.upstream,
+      parameters: { ...profile.upstream.parameters, UGRD: [2, 2, 'm/s'], VGRD: [2, 3, 'm/s'] },
+      auxSurface: {
+        u10mMps: { variable: 'UGRD', level: '10 m above ground', unit: 'm/s', surface: [103, 10] },
+        v10mMps: { variable: 'VGRD', level: '10 m above ground', unit: 'm/s', surface: [103, 10] },
+      },
+    },
+  });
+  expect(rotatedWithSurfaceWind.sourceMappingBytesPerCell).toBe(16);
+  expect(rotatedWithLevelWind.sourceMappingBytesPerCell).toBe(16);
+  expect(windlessLambert.sourceMappingBytesPerCell).toBe(0);
+  expect(createIndexedGribProvider(INDEXED_PRODUCT).sourceMappingBytesPerCell).toBe(0);
+  expect(regularGfsWithWind.sourceMappingBytesPerCell).toBe(0);
 });
