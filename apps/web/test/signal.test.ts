@@ -108,8 +108,12 @@ describe('the status chip', () => {
     expect(chip()).toBe('No signal. Forecast from 08:00. Retry');
     await change(runIs({ cycle: TODAY, isStored: true }));
     expect(chip()).toBe('Saved forecast from 08:00. Retry');
+    await change(runIs({ cycle: TODAY }));
+    expect(chip()).toBeNull();
     await change(runIs({ cycle: TODAY, isBehind: true }));
     expect(chip()).toBe('Newer forecast not loaded. Showing 08:00. Retry');
+    await change(runIs({ cycle: TODAY }));
+    expect(chip()).toBeNull();
   });
   it('has the first hour of the forecast at a time before it', async () => {
     await open();
