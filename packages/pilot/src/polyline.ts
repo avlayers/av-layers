@@ -1,6 +1,6 @@
 /** Encoded polylines (Google's algorithm) for links. */
-import { latLon, validPosition, xy, type LatLon, type Pos } from './geo.ts';
-import { isSendable, MAX_POINTS, withoutRepeats } from './line.ts';
+import { latLon, validPosition, type LatLon, type Pos } from './geo.ts';
+import { isSendable, MAX_POINTS, routeLine, withoutRepeats } from './line.ts';
 
 const SCALE = 1e5;
 
@@ -49,7 +49,7 @@ function decodeNumbers(text: string): number[] | null {
 export function decodeLine(text: string): readonly Pos[] | null {
   const steps = decodeNumbers(text);
   if (!steps || steps.length % 2 || steps.length < 4 || steps.length > MAX_POINTS * 2) return null;
-  const points: Pos[] = [];
+  const places: LatLon[] = [];
   let lat = 0;
   let lon = 0;
   for (let i = 0; i < steps.length; i += 2) {
@@ -57,9 +57,9 @@ export function decodeLine(text: string): readonly Pos[] | null {
     lon += steps[i + 1]!;
     const place = validPosition(lat / SCALE, lon / SCALE);
     if (!place) return null;
-    points.push(xy(place.lat, place.lon));
+    places.push(place);
   }
-  const line = withoutRepeats(points);
+  const line = withoutRepeats(routeLine(places));
   return line.length > 1 && isSendable(line) ? line : null;
 }
 export const encodePoints = (points: readonly Pos[]): string => encodeLine(points.map(latLon));

@@ -145,8 +145,22 @@ function preloadFirstForecast(): Plugin {
     transformIndexHtml: {
       order: 'post',
       handler(_html, { bundle, chunk }) {
-        if (!bundle || chunk?.facadeModuleId !== fileURLToPath(new URL('index.html', import.meta.url))) return [];
+        if (!bundle || !chunk?.facadeModuleId) return [];
         const chunks = new Map(Object.values(bundle).flatMap(item => item.type === 'chunk' ? [[item.fileName, item] as const] : []));
+        if (chunk.facadeModuleId === fileURLToPath(new URL('windgram-fixtures.html', import.meta.url))) {
+          // Guard the auxiliary fixtures entry against a chunk-merge back-import cycle (deadlocks if entry awaits it).
+          const seen = new Set<string>(), visit = (file: string) => {
+            if (seen.has(file)) return;
+            seen.add(file);
+            for (const next of chunks.get(file)?.imports ?? []) {
+              if (next === chunk.fileName) throw new Error(`Auxiliary entry windgram-fixtures.html back-imported through ${file}`);
+              visit(next);
+            }
+          };
+          for (const file of chunk.dynamicImports) visit(file);
+          return [];
+        }
+        if (chunk.facadeModuleId !== fileURLToPath(new URL('index.html', import.meta.url))) return [];
         const loaded = new Set<string>(), visit = (file: string) => {
           if (loaded.has(file)) return;
           loaded.add(file);
@@ -186,12 +200,15 @@ function serviceWorker(base: string | undefined): Plugin {
     async writeBundle(_options, bundle) {
       const page = Object.values(bundle).find(item => item.type === 'chunk' && item.facadeModuleId === fileURLToPath(new URL('index.html', import.meta.url)));
       if (!page) return;
-      // Everything the page can load: its chunks and their styles, and the worker scripts, which the bundle emits as assets.
+      // Everything the page can load: its chunks and their styles (including dynamic-only pure-CSS assets whose empty JS
+      // chunk Vite deletes before writeBundle), and the worker scripts emitted as assets.
+      const cssAssets = Object.keys(bundle).filter(file => bundle[file]?.type === 'asset' && file.endsWith('.css'));
       const files = new Set<string>(), visit = (file: string) => {
         const item = bundle[file];
         if (files.has(file) || item?.type !== 'chunk') return;
         files.add(file);
         for (const style of item.viteMetadata?.importedCss ?? []) files.add(style);
+        for (const style of cssAssets) if (item.code.includes(style)) files.add(style);
         for (const next of [...item.imports, ...item.dynamicImports]) visit(next);
       };
       visit(page.fileName);
@@ -275,8 +292,8 @@ async function launchesBundle(base: string | undefined, config: ResolvedConfig, 
     define: { 'import.meta.env.LAUNCHES': true },
     plugins: [
       preact(), apiPreconnect(base),
-      browserBundleBudget({ entry: 66_200, firstForecast: 66_200, lazy: 159_800,
-        features: [{ entries: [/\/features\/packs\/launch-offline\.tsx$/], label: 'Launch downloads', limit: 19_800 }],
+      browserBundleBudget({ entry: 66_200, firstForecast: 66_200, lazy: 160_500,
+        features: [{ entries: [/\/features\/packs\/launch-offline\.tsx$/], label: 'Launch downloads', limit: 21_000 }],
         css: { entry: 5_800, firstForecast: 5_800, lazy: 13_000 } }),
       {
         name: 'launch-precache',
@@ -298,7 +315,7 @@ async function launchesBundle(base: string | undefined, config: ResolvedConfig, 
     ],
     build: {
       modulePreload: { polyfill: false },
-      outDir: dist, emptyOutDir: false, minify: 'terser', target: BROWSER_FLOOR, cssTarget: BROWSER_FLOOR, sourcemap: true,
+      outDir: dist, emptyOutDir: false, minify: config.build.minify, target: BROWSER_FLOOR, cssTarget: BROWSER_FLOOR, sourcemap: Boolean(config.build.sourcemap),
       terserOptions,
       rollupOptions: { output: { assetFileNames, chunkFileNames: 'assets/l-[hash].js', experimentalMinChunkSize: 8192 }, input: fileURLToPath(new URL('launches.html', import.meta.url)) }
     }
@@ -406,7 +423,7 @@ export default defineConfig(({ mode }) => ({
   // Budgets: gzip as CI builds (ci.yml's env). How a cap moves: docs/preview-performance.md#bundle-caps.
   // The first forecast counts MapLibre GL and the pinned @deck.gl/* and @luma.gl/* wind renderer; the MapLibre worker is
   // prefetched beside it.
-  plugins: [preact(), localTilesProxy(mode), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), basemapPreconnect(), contentSecurityPolicy(apiBase(mode), satelliteTilesEnv(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 794_600, lazy: 266_500,
+  plugins: [preact(), localTilesProxy(mode), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), basemapPreconnect(), contentSecurityPolicy(apiBase(mode), satelliteTilesEnv(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 794_600, lazy: 270_000,
     features: [
       { entries: [/\/app\/glide-wiring\.ts$/], label: 'Glide', limit: 16_100, css: 2_800 },
       { entries: [/\/features\/snowglobe\/snowglobe-view\.tsx$/], label: 'Snowglobe', limit: 58_500, css: 2_800 },
@@ -415,10 +432,12 @@ export default defineConfig(({ mode }) => ({
       { entries: [/\/features\/ridge\/ridge-install\.ts$/], label: 'Ridge', limit: 4_800 },
       { entries: [/\/features\/xc\/xc-install\.tsx$/, /\/features\/route\/route-suggestions\.tsx$/], label: 'XC reach', limit: 9_600 },
       { entries: [/\/features\/route\/route-xc-card\.tsx$/], label: 'FAI rings', limit: 4_500 },
+      // Lazy Guide dialog, lightweight chart keys, and synthetic Windgram example generator, loaded on Settings -> Guide.
+      { entries: [/\/features\/guide\/guide-view\.tsx$/, /\/packages\/windgram\/src\/fixtures\/guide-examples\.ts$/], label: 'Guide', limit: 21_500, css: 3_300 },
       // Layers, Key, Settings and Help: loaded after the first forecast.
-      { entries: [/\/shell\/sheets\.tsx$/], label: 'Sheets', limit: 7_600, css: 3_500 }
+      { entries: [/\/shell\/sheets\.tsx$/], label: 'Sheets', limit: 7_900, css: 3_500 }
     ],
-    worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_500, firstForecast: 18_500, lazy: 19_600 } }), {
+    worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_500, firstForecast: 18_500, lazy: 19_800 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {
@@ -433,7 +452,7 @@ export default defineConfig(({ mode }) => ({
     // The browser floor in README.md; CSS is lowered to it too.
     target: BROWSER_FLOOR,
     cssTarget: BROWSER_FLOOR,
-    sourcemap: true,
+    sourcemap: 'hidden',
     outDir: 'dist',
     rollupOptions: {
       input: ['index.html', 'windgram-fixtures.html'].map(page => fileURLToPath(new URL(page, import.meta.url))),
@@ -448,10 +467,17 @@ export default defineConfig(({ mode }) => ({
           const path = id.replaceAll('\\', '/');
           // A new lazy importer can split the entry's shared dependencies and pull other chunks into startup.
           if (/\/node_modules\/preact\/(?:jsx-runtime\/)?dist\//.test(path)
-            || /\/src\/(?:client-(?:auto|time)|site-version|wind-data|platform\/(?:storage|connection))\.ts$/.test(path)
+            || /\/src\/(?:client-(?:auto|outlook|time)|site-version|wind-data|platform\/(?:storage|connection))\.ts$/.test(path)
             || /\/features\/(?:airspace\/airspace-release|navigation\/(?:stored-view|query-model)|packs\/pack-shell|timeline\/timeline-model)\.ts$/.test(path)) return 'startup';
           if (path.endsWith('/src/ui/distance.ts')) return 'distance';
           if (path.endsWith('/src/platform/perf-readout.ts')) return 'perf-readout';
+          // Keep Guide's synthetic examples and chart keys in their dynamic entry chunk so auxiliary gallery.ts never splits them into Lazy JS.
+          if (/\/packages\/(?:windgram\/src\/(?:chart-keys|fixtures\/(?:guide-examples|scenarios|sounding))|soaring\/src\/(?:column|native))\.ts$/.test(path)) return 'guide-examples';
+          // Auxiliary windgram-fixtures.html modules stay isolated so experimentalMinChunkSize never merges app chunks into them.
+          // `windgram-theme.ts` stays here only while `fixtures/gallery.ts` is its sole runtime importer (all app code uses `import type`).
+          const realFixture = /\/packages\/windgram\/src\/fixtures\/real\/([^/]+)\.json$/.exec(path);
+          if (realFixture) return `fixture-${realFixture[1]}`;
+          if (/\/packages\/windgram\/src\/(?:fixtures\/(?:gallery|real)|windgram-theme)\.ts$/.test(path)) return 'windgram-fixtures';
           // Both modules load together on every first forecast.
           if (FIRST_FORECAST_MODULES.test(path)) return 'forecast';
           // The deck chunk imports Vite's preload helper; alone, the helper keeps app code and stylesheet hashes out of the deck chunk's name.

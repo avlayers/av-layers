@@ -5,8 +5,7 @@
 ## Context
 
 Audit item API-04 ([#401](https://github.com/avlayers/av-layers/issues/401))
-showed that `readVerifiedRange` in
-[resources.ts](../../apps/api/src/resources.ts) would serve a different shard of
+showed that `readVerifiedRange` would serve a different shard of
 the same size if its `customMetadata.sha256` were forged to the old digest. It
 proposed carrying each shard's verified R2 ETag into the manifest for
 conditional reads (`onlyIf`), or giving scalar and profile records chunk
@@ -14,18 +13,14 @@ digests. The `/sample` half (body SHA-256 ETag) shipped in #414.
 
 No path inside the system can change a published key's bytes:
 
-- Every `builds/` write goes through `writeImmutable`
-  ([immutable-upload.ts](../../apps/batch/src/immutable-upload.ts)) with
-  `If-None-Match: *`; shard storage in
-  [parallel.ts](../../apps/batch/src/parallel.ts) refuses any other condition.
+- Every `builds/` write goes through `writeImmutable` with
+  `If-None-Match: *`; shard storage refuses any other condition.
   After a write error (including R2's 409 resends) the remote object is hashed
   against the local bytes and a mismatch fails the build.
-- Every build has a fresh `buildId` with a random UUID
-  ([build.ts](../../apps/batch/src/build.ts)), so a same-cycle rebuild writes
+- Every build has a fresh `buildId` with a random UUID, so a same-cycle rebuild writes
   new keys.
-- Cleanup deletes only unreferenced builds older than `RETENTION_DAYS`
-  ([publication.ts](../../apps/batch/src/publication.ts)), and such builds
-  cannot be republished. A deleted shard reads as 503
+- Cleanup deletes only unreferenced builds older than `RETENTION_DAYS`, and
+  such builds cannot be republished. A deleted shard reads as 503
   `publication-incomplete`, never as other bytes.
 - The API already requires the object's size and stored SHA-256 to match the
   manifest.

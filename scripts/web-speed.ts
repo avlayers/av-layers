@@ -1,45 +1,40 @@
 /**
  * `pnpm speed:web [--url <site>] [--device <name>]… [--place <name>]… [--requests]`: how long v1 and v2 take on a mid-range phone with a slow
  * connection and on a desktop, as tables. Without `--url` it serves the site of `pnpm build:site`. The forecasts come from the API that the
- * site was built for. `--requests` lists what v2 has received before the first forecast, and in every step after it, with the work of the server.
+ * site was built for. The interaction measurements run with Stubai.
+ * `--requests` lists what v2 has received before the first forecast, and in every step after it, with the work of the server.
  */
 import { appendFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import type { Browser, BrowserContextOptions, CDPSession, Page } from 'playwright';
+import type { Browser, CDPSession, Page } from 'playwright';
 import { VERSIONS_FILE, type AppVersion } from '../packages/versions/src/index.js';
-import { LAUNCH, openBrowser, openSite, SOFTWARE_3D } from './built-site.js';
+import {
+  BROWSER_DEVICES,
+  emulateDevice,
+  LAUNCH,
+  openBrowser,
+  openSite,
+  SOFTWARE_3D,
+  type DeviceProfile
+} from './built-site.js';
 
-interface Device {
+interface Device extends DeviceProfile {
   readonly title: string;
-  readonly screen: BrowserContextOptions;
-  /** Mbit/s down, a fifth of it up, and ms. */
-  readonly speed: number;
-  readonly latency: number;
-  /** How many times slower than the CPU of this machine. */
-  readonly slowdown: number;
   /** What a tap on a launch opens. */
   readonly opens: string;
 }
 const DEVICES: Readonly<Record<string, Device>> = {
   phone: {
+    ...BROWSER_DEVICES.phone,
     title: 'Phone, 5 Mbit/s, CPU ÷ 4',
-    screen: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true },
-    speed: 5,
-    latency: 100,
-    slowdown: 4,
     opens: 'Open a launch'
   },
   desktop: {
+    ...BROWSER_DEVICES.desktop,
     title: 'Desktop, 50 Mbit/s',
-    screen: { viewport: { width: 1440, height: 900 } },
-    speed: 50,
-    latency: 30,
-    slowdown: 1,
     opens: 'Open a launch and its windgram'
   }
 };
-/** Bytes per second in a Mbit/s. */
-const MEGABIT = 125_000;
 const PLACES = { Utah: 'lat=40.4800&lon=-111.9000&z=10', Stubai: 'lat=47.1200&lon=11.3300&z=10.6' };
 /** Visits of which the median counts. */
 const VISITS = 3;
@@ -99,12 +94,8 @@ function workOf(headers: Readonly<Record<string, string>>): string {
   return ms ? `${of.get('x-av-response-cache')}, ${Math.round(Number(ms))} ms, ${of.get('x-av-r2-reads')} reads` : '';
 }
 /** Opens an address for the first time. */
-async function visit(
-  browser: Browser,
-  { screen, speed, latency, slowdown }: Device,
-  url: string
-): Promise<Slow & Visit> {
-  const context = await browser.newContext(screen);
+async function visit(browser: Browser, device: Device, url: string): Promise<Slow & Visit> {
+  const context = await browser.newContext(device.screen);
   await context.addInitScript(watchForecast);
   const page = await context.newPage();
   const tools = await context.newCDPSession(page);
@@ -124,14 +115,7 @@ async function visit(
     const server = work.get(requestId) ?? '';
     if (own) received.push({ url: own.url, start: own.at - first, end: timestamp - first, bytes, server });
   });
-  await tools.send('Network.enable');
-  await tools.send('Network.emulateNetworkConditions', {
-    offline: false,
-    latency,
-    downloadThroughput: speed * MEGABIT,
-    uploadThroughput: (speed * MEGABIT) / 5
-  });
-  await tools.send('Emulation.setCPUThrottlingRate', { rate: slowdown });
+  await emulateDevice(tools, device);
   await page.goto(url, { waitUntil: 'commit' });
   const shown = await page
     .waitForFunction(() => (globalThis as { shownAt?: number }).shownAt, undefined, {
@@ -216,6 +200,8 @@ const { values: options } = parseArgs({
     requests: { type: 'boolean', default: false }
   }
 });
+for (const name of options.device) if (!Object.hasOwn(DEVICES, name)) throw new Error(`Unknown device: ${name}`);
+for (const name of options.place) if (!Object.hasOwn(PLACES, name)) throw new Error(`Unknown place: ${name}`);
 function printRequests(what: string, received: readonly Received[]): void {
   const lines = received
     .toSorted((a, b) => a.start - b.start)
@@ -315,7 +301,8 @@ try {
     const rows: Row[] = [];
     for (const [place, query] of Object.entries(PLACES))
       if (options.place.includes(place)) rows.push(...(await visitRows(test, place, query)));
-    print(device, [...rows, ...(await handRows(test, PLACES.Stubai))]);
+    if (options.place.includes('Stubai')) rows.push(...(await handRows(test, PLACES.Stubai)));
+    print(device, rows);
   }
 } finally {
   await browser.close();

@@ -6,11 +6,10 @@ takes three separate readings. Use these tasks to compare prototypes for
 
 ## First screen
 
-[Annecy – Planfait](../../apps/preview/src/features/launches/launch-page.tsx),
-960 m, Monday 21 December 2026 13:00 CET. ICON-EU 00Z
-`20261221T034140Z-1da40883-6a0d-48a1-b526-87e62ce8a80d`. Heights and
-positions below are CSS pixels from a fresh page, before scrolling.
-Count only whole day buttons and simultaneous hours with wind and gust.
+Annecy – Planfait, 960 m, Monday 21 December 2026 13:00 CET. ICON-EU 00Z
+`20261221T034140Z-1da40883-6a0d-48a1-b526-87e62ce8a80d`. Heights and positions
+below are CSS pixels from a fresh page, before scrolling. Count only whole day
+buttons and simultaneous hours with wind and gust.
 
 | Capture | Days | Hours | Bar / reading area / dock | Windgram visible | Models top |
 |---|---:|---:|---:|---:|---:|

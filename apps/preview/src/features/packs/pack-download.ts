@@ -10,20 +10,21 @@ import { batchFrameSpans, PACK_SPANS, packModels, packSpan, packSpans, packTiles
 import { retryDelayMs, waitForRetry } from '@av/client/retry';
 import { pool } from './pack-pool';
 import { downloadPoints } from './pack-points';
-import { boxRoutePackUrls, PAST_FRAME_MS, routePackUrls, routePackWork, type RoutePackPlanner, type RoutePackRead } from './pack-route';
+import { boxRoutePackUrls, PAST_FRAME_MS, drop, hasValidRoutePack, routeKey, routePackUrls, routePackWork, type RoutePackPlanner, type RoutePackRead } from './pack-route';
+import { syncBuildXc, type XcSync } from './pack-xc';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { isTerrain } from '../map/dem';
-import { terrariumPixels } from '../map/dem-decode';
+import { validateTerrarium } from '@av/client/terrain';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { SITE_TILES } from '@av/client/site-version';
 import { airspaceIndexUrl, packAssets, packAssetUrls, terrainUrls, vectorMaxZoom, type PackAsset } from './pack-assets';
 import { DEVICE_HEADER, PACK_CHANNEL } from '../../platform/discovery';
-import { ASSET_CACHE, assetKey, buildCache, buildMissing, discard, fromApi, keptUntil, legacyRouteUrl, packAssetsCurrent, packBasemap, PackQuotaError, quota, pointKey, readPacks, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, trimPacks, withdrawn, writeFrame, type Pack, type PackBuild, type PackBuildMissing, type PackStore } from './pack-store';
+import { ASSET_CACHE, assetKey, buildCache, buildMissing, fromApi, keptUntil, packAssetsCurrent, packBasemap, PackQuotaError, pointKey, quota, readPacks, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, trimPacks, withdrawn, writeFrame, type Pack, type PackBuild, type PackBuildMissing, type PackStore } from './pack-store';
 
 /**
  * Parallel requests to the API, beside the map's own: as many as the connection turns into throughput. It starts where
  * production answers a fresh download three times as fast as at six, and a connection that slows narrows it to six
- * (docs/preview-performance.md). The basemap host gets four: OpenFreeMap asks for no more.
+ * (docs/research/offline-pack-sizing.md). The basemap host gets four: OpenFreeMap asks for no more.
  */
 /** The planner's data takes few lanes beside the forecast's, which matter more. OpenFreeMap's terms allow an offline download four requests at a time (https://openfreemap.org/tos/). */
 const API_LANES = { min: 6, start: 12, max: 16 }, EXTRA_LANES = 3, ASSET_LANES = 4, ASSET_TRIES = 3;
@@ -44,6 +45,13 @@ export interface PackDownloadDeps {
 
 /** A map host's refusal of a file, which asking again will not change. */
 class PackAssetError extends Error {}
+const nowOf = (deps: { readonly now?: () => number }) => (deps.now ?? Date.now)();
+const bytesOf = async (response: Response) => new Uint8Array(await response.arrayBuffer());
+async function markPacks(store: PackStore, patch: (area: Pack) => Pack | undefined): Promise<void> {
+  const tx = store.transaction('packs', 'readwrite');
+  const areas = await tx.store.getAll();
+  await Promise.all([tx.done, ...areas.map(area => { const next = patch(area); return next && tx.store.put(next); })]);
+}
 
 /** One model's current run as the API describes it: what a plan for any area starts from. */
 export interface Run {
@@ -58,6 +66,7 @@ export interface Run {
 
 export interface BuildPlan {
   readonly build: PackBuild;
+  readonly manifest: Run['manifest'];
   readonly root: string;
   readonly latestUrl: string;
   /** Responses the worker replays whole: the layout and each frame's descriptor. */
@@ -91,16 +100,10 @@ async function storedManifest(response: Response | undefined, model: string, bui
   } catch { /* refetch */ }
 }
 
-const readLayout = async (response: Response) => parseFrameLayout(new Uint8Array(await response.arrayBuffer()));
+const readLayout = async (response: Response) => parseFrameLayout(await bytesOf(response));
 
 function cachedLayout(response?: Response) {
   return response?.ok ? readLayout(response).catch(() => null) : null;
-}
-
-function plannedTiles(manifest: Run['manifest'], layout: FrameLayout, pack: Pick<Pack, 'bounds' | 'detail'>) {
-  const native = manifest.surfaces.find(surface => surface.kind === 'native')?.grid;
-  const fine = manifest.surfaces.find(surface => surface.kind === 'fine')?.grid;
-  return native && fine ? packTiles(layout, { native, fine }, pack.bounds, { detail: pack.detail }) : [];
 }
 
 export async function loadRun(deps: EstimateDeps, entry: CatalogEntry, signal: AbortSignal): Promise<Run> {
@@ -179,18 +182,23 @@ function missingTileClasses(frames: readonly string[], spans: readonly PackSpan[
   }
   return result;
 }
+const surfaceGrid = (manifest: Run['manifest'], kind: 'native' | 'fine') => manifest.surfaces.find(surface => surface.kind === kind)?.grid;
+function areaTiles(manifest: Run['manifest'], layout: FrameLayout | null, pack: Pick<Pack, 'bounds' | 'detail'>) {
+  const native = surfaceGrid(manifest, 'native'), fine = surfaceGrid(manifest, 'fine');
+  return native && fine && layout ? packTiles(layout, { native, fine }, pack.bounds, { detail: pack.detail }) : [];
+}
+
 /** What holding `run` for the pack takes, or null when the run has no map data inside it. */
 export function planRun(run: Run, pack: Pick<Pack, 'bounds' | 'detail' | 'line'>, now: number, planRoute: RoutePackPlanner): BuildPlan | null {
   const { manifest, root, layout } = run;
-  if (!layout) return null;
-  const tiles = plannedTiles(manifest, layout, pack);
+  const tiles = areaTiles(manifest, layout, pack);
   const rendered = renderedFrames(manifest), shown = plannedFrames(rendered, now);
   if (!tiles.length || !shown.length) return null;
   const frames = shown.map(frame => frame.id);
   const route = planRoute(root, manifest, pack, now);
   return {
     build: { model: run.entry.model, buildId: manifest.buildId, cycle: manifest.cycle, throughMs: Date.parse(shown.at(-1)!.validTime), held: false, ...(route.routeDays ? { routeDays: route.routeDays } : {}) },
-    root, frames, rendered, pointFrames: manifest.frames.length, spans: packSpans(tiles), latest: run.latest, latestUrl: run.latestUrl,
+    manifest, root, frames, rendered, pointFrames: manifest.frames.length, spans: packSpans(tiles), latest: run.latest, latestUrl: run.latestUrl,
     documents: [frameLayoutPath(root), ...frames.map(frame => framePath(root, frame))],
     extras: route.reads,
     rawBytes: tiles.reduce((sum, tile) => sum + tile.bytes, 0) * frames.length
@@ -199,7 +207,7 @@ export function planRun(run: Run, pack: Pick<Pack, 'bounds' | 'detail' | 'line'>
 
 async function recordWithdrawals(deps: EstimateDeps, rows: readonly Rollback[]) {
   if (!deps.store) return;
-  const now = (deps.now ?? Date.now)();
+  const now = nowOf(deps);
   const changes = rows.flatMap(row => rollbackDecisions(row, now));
   if (!changes.length) return;
   const db = typeof deps.store === 'function' ? await deps.store() : deps.store;
@@ -221,14 +229,14 @@ export type EstimateDeps = ApiDeps & {
 };
 
 async function packBytes(response: Response, expected: number): Promise<Uint8Array> {
-  const bytes = new Uint8Array(await response.arrayBuffer());
+  const bytes = await bytesOf(response);
   if (bytes.length !== expected) throw new Error(`Short pack ${response.url}`);
   return bytes;
 }
 
 /**
  * What one request to the series copy asks for: all the API allows. Its time is the storage read's wait, not its length:
- * production sent the same fresh chunks 1.7 times as fast two fine cells a request as one (docs/preview-performance.md).
+ * production sent the same fresh chunks 1.7 times as fast two fine cells a request as one (docs/research/offline-pack-sizing.md).
  * The API holds a response only while the edge takes it, so sixteen lanes of these met no busy answer there; one that
  * does is asked again, then read frame by frame.
  */
@@ -269,13 +277,19 @@ async function ask(deps: ApiDeps, url: string, signal: AbortSignal): Promise<Res
   for (let attempt = 1; ; attempt++) {
     const response = fromApi(await reach(deps, url, FRESH, signal));
     if ((response.status !== 503 && response.status !== 429) || attempt === BUSY_TRIES) return response;
-    discard(response);
+    drop(response);
     await pause(deps, 4 ** (attempt - 1), signal, response.headers.get('retry-after'));
   }
 }
 
 /** Stores every document and chunk of `plan` not yet stored, returning any unresolved required chunk or route-block keys. */
-async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: AbortSignal, step: () => void): Promise<PackBuildMissing | undefined> {
+async function downloadBuild(
+  deps: PackDownloadDeps,
+  plan: BuildPlan,
+  signal: AbortSignal,
+  step: () => void,
+  planRoute: RoutePackPlanner
+): Promise<PackBuildMissing | undefined> {
   const cache = await deps.caches.open(buildCache(plan.build.buildId)), { buildId } = plan.build;
   const work: Array<{ steps: number; run(signal: AbortSignal): Promise<void> }> = plan.documents.map(url => ({ steps: 1, run: async lane => {
     if (await cache.match(url)) return;
@@ -285,7 +299,7 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
   } }));
   // The planner's data: small stored objects, so it downloads beside the forecast hours, not ahead of them. A request
   // waits on its storage reads however many packs it names, so the packs of a day go as many together as the API takes.
-  const { items: beside, missing: missingRoute } = routePackWork(cache, plan.root, buildId, plan.extras, (url, lane) => ask(deps, url, lane));
+  const { items: beside, missing: missingRoute, damaged: damagedRoute } = routePackWork(cache, plan.root, plan.manifest, plan.extras, (url, lane) => ask(deps, url, lane));
   /** Whether the API answered a chunk absent, and whether any chunk was stored: a run with chunks absent and none on the device is gone. */
   let absent = false;
   const held = await storedTiles(deps.store, buildId);
@@ -342,7 +356,7 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
       if (response.ok) {
         const layout = windSeriesLayoutSchema.parse(await response.json());
         if (seriesMatchesFrames(layout, plan.rendered)) series = layout;
-      } else discard(response);
+      } else drop(response);
     } catch { signal.throwIfAborted(); }
     const { kinds, frames: ids } = series ?? { kinds: [], frames: [] };
     interface Batch { at: number; steps: number; bytes: number; runs: SeriesRun[] }
@@ -394,7 +408,7 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
       }
       // The copy went or is not what its index says: these chunks, and those of every request after, frame by frame.
       // An API still busy after `ask`'s tries says nothing of the copy: only these chunks go frame by frame.
-      discard(response);
+      drop(response);
       if (response?.status !== 503 && response?.status !== 429) copy = false;
       for (const frame of plan.frames) for (const item of packs(frame, runs.filter(run => run.take.includes(frame)))) await item.run(lane);
     } });
@@ -434,6 +448,14 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
   const lanes = { ...API_LANES, ...(deps.now ? { now: deps.now } : {}) };
   // Once the forecast hours are stored their lanes take what is left of the planner's data, so it never holds a run back.
   await Promise.allSettled([pool(work, lanes, both, run).then(() => pool(beside, lanes, both, run)), pool(beside, EXTRA_LANES, both, run)]);
+  // An evicted invalid route pack that was not replaced before stopping leaves every held area needing it incomplete and retryable.
+  if (damagedRoute.size) await markPacks(deps.store, area => {
+    const b = area.builds.find(x => x.buildId === buildId && x.held);
+    const keys = b ? planRoute(plan.root, plan.manifest, area, nowOf(deps)).reads.map(routeKey).filter(k => damagedRoute.has(k)) : [];
+    if (!keys.length) return;
+    const route = [...new Set([...(b!.missing?.route ?? []), ...keys])];
+    return { ...area, whole: false, builds: area.builds.map(x => x === b ? { ...x, missing: { ...x.missing, route } } : x) };
+  }).catch(() => {});
   signal.throwIfAborted();
   if (failure) throw failure.error;
   // A run deleted under the download answers every chunk absent: never held, so the next sync asks the API again.
@@ -475,7 +497,7 @@ async function loadAirspaceTiles(deps: PackDownloadDeps, cache: Cache, signal: A
 // A device failure (e.g. no canvas) cannot diagnose damaged terrain. Repeating that request cannot help.
 async function validTerrain(response: Response | undefined) {
   const blob = response?.ok && await response.blob().catch(() => null);
-  try { return blob && await terrariumPixels(blob); }
+  try { return blob ? await validateTerrarium(blob) : false; }
   catch { throw new PackAssetError('Terrain unavailable'); }
 }
 
@@ -499,7 +521,7 @@ async function fetchAsset(deps: PackDownloadDeps, cache: Cache, key: string, { u
         damaged?.delete(key);
         return index;
       }
-      discard(response);
+      drop(response);
       // Open-sea tiles and sparse font ranges can answer 404 or 204. A known bad tile still needs a replacement.
       if (!required && !repair && (response.status === 404 || response.status === 204)) return;
       if ((response.status < 500 && response.status !== 429) || attempt === ASSET_TRIES) throw new PackAssetError(`${response.status} ${url}`);
@@ -515,14 +537,14 @@ async function planAssets(deps: PackDownloadDeps, pack: Pack, packs: readonly Pa
   const cache = await deps.caches.open(ASSET_CACHE);
   let tileJson: { tiles: string[]; maxzoom?: number }, fresh = false;
   try {
-    if ((deps.now ?? Date.now)() < tileJsonDown && await cache.match(VECTOR_TILEJSON_URL)) throw new Error('basemap down');
+    if (nowOf(deps) < tileJsonDown && await cache.match(VECTOR_TILEJSON_URL)) throw new Error('basemap down');
     const response = await deps.fetch(VECTOR_TILEJSON_URL, { ...FRESH, signal: AbortSignal.any([signal, AbortSignal.timeout(TILEJSON_MS)]) });
     if (!response.ok) throw new Error(`basemap ${response.status}`);
     tileJson = await response.json() as { tiles: string[] };
     fresh = true;
   } catch (error) {
     signal.throwIfAborted();
-    if (error instanceof DOMException && error.name === 'TimeoutError') tileJsonDown = (deps.now ?? Date.now)() + TILEJSON_DOWN_MS;
+    if (error instanceof DOMException && error.name === 'TimeoutError') tileJsonDown = nowOf(deps) + TILEJSON_DOWN_MS;
     const stored = await cache.match(VECTOR_TILEJSON_URL);
     if (!stored) throw error;
     tileJson = await stored.json() as { tiles: string[] };
@@ -558,10 +580,7 @@ async function planAssets(deps: PackDownloadDeps, pack: Pack, packs: readonly Pa
       finally {
         // The pool has drained, even on cancellation. A shared failure affects every area still needing that tile.
         if (damaged.size) {
-          const tx = deps.store.transaction('packs', 'readwrite');
-          const areas = await tx.store.getAll();
-          await Promise.all([tx.done, ...areas.map(area => terrainUrls(area.bounds).some(key => damaged.has(key))
-            && tx.store.put({ ...area, whole: false, map: false }))]).catch(quota);
+          await markPacks(deps.store, area => terrainUrls(area.bounds).some(key => damaged.has(key)) ? { ...area, whole: false, map: false } : undefined).catch(quota);
         }
       }
     },
@@ -576,12 +595,13 @@ const announce = (): void => { if (typeof BroadcastChannel === 'function') { con
 /** The pack was deleted, or its area changed, while it downloaded. */
 class PackChangedError extends Error { override name = 'PackChangedError'; }
 
-async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSignal, onProgress: (progress: PackProgress) => void, planRoute: RoutePackPlanner): Promise<Pack> {
+async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSignal, onProgress: (progress: PackProgress) => void, planRoute: RoutePackPlanner, syncXc?: XcSync): Promise<Pack> {
   const now = deps.now ?? Date.now;
   const first = await deps.store.get('packs', id);
   if (!first) throw new PackChangedError(`No pack ${id}`);
   let pack = first;
   const required = new Set<string>();
+  const pendingXc: Array<{ readonly buildId: string; readonly root: string; readonly manifest: Run['manifest'] }> = [];
   /** Rewrites the pack's runs in one transaction, unless another tab deleted or moved the pack meanwhile; `patch` records how far the area is filled. */
   const save = async (builds: (current: readonly PackBuild[]) => readonly PackBuild[], patch: Pick<Pack, 'moved' | 'whole' | 'map' | 'airspaceTag' | 'siteVersion' | 'syncedAt' | 'checkedAt'> = {}) => {
     const tx = deps.store.transaction(['packs', 'meta'], 'readwrite'), store = tx.objectStore('packs');
@@ -615,19 +635,17 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
       if (frames.length) {
         const layout = await cachedLayout(layoutRes);
         if (!layout) return false;
-        const tiles = plannedTiles(resolved, layout, pack);
+        const tiles = areaTiles(resolved, layout, pack);
         if (tiles.length && Object.keys(missingTileClasses(frames, packSpans(tiles), await storedTiles(deps.store, buildId))).length) return false;
       }
     }
     const route = planRoute(root, resolved, pack, now());
-    const heldDays = heldBuild.routeDays, wantDays = route.routeDays;
-    if (heldDays?.held !== wantDays?.held || heldDays?.total !== wantDays?.total || heldDays?.fromMs !== wantDays?.fromMs || heldDays?.throughMs !== wantDays?.throughMs) return false;
-    for (const item of route.reads) {
-      if (!cachedUrls.has(item.url) && !cachedUrls.has(legacyRouteUrl(item.url))) return false;
-    }
+    if (JSON.stringify(heldBuild.routeDays) !== JSON.stringify(route.routeDays)) return false;
+    for (const item of route.reads) if (!await hasValidRoutePack(cache, resolved, item, signal)) return false;
     const tx = deps.store.transaction(['packs', 'meta']);
     const [active, text] = await Promise.all([tx.objectStore('packs').get(id), tx.objectStore('meta').get('withdrawn')]);
     if (withdrawn(text).has(buildId) || !active?.builds.some(b => b.model === model && b.buildId === buildId && b.held && !buildMissing(b))) return false;
+    if (syncXc && heldBuild.pendingOptional?.xc) pendingXc.push({ buildId, root, manifest: resolved });
     required.add(buildId);
     return true;
   };
@@ -671,16 +689,20 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
         if (error instanceof PackQuotaError) throw error;
         return false;
       });
+    const runXc = (buildId: string, root: string, manifest: Run['manifest']): Promise<boolean> =>
+      syncXc ? deps.caches.open(buildCache(buildId)).then(cache => syncXc({ cache, root, manifest, bounds: pack.bounds, ask: (url, lane) => ask(deps, url, lane) }, signal)) : Promise.resolve(true);
     try {
       for (const plan of plans) {
-        let missing = await downloadBuild(deps, plan, signal, step);
-        if (points.length && (!missing || !hasFallback(pack.builds, plan.build.model, plan.build.buildId, now()))) {
+        let missing = await downloadBuild(deps, plan, signal, step, planRoute);
+        const fallbackNow = hasFallback(pack.builds, plan.build.model, plan.build.buildId, now());
+        if (points.length && (!missing || !fallbackNow)) {
           checkedPoints.add(plan.build.buildId);
           if (!await fetchPoints(plan.build)) {
             pointsMissed = true;
             missing = { ...missing, points: points.map(pointKey) };
           }
         }
+        const xcDone = fallbackNow && missing ? false : await runXc(plan.build.buildId, plan.root, plan.manifest);
         const staged = missing ? { ...plan.build, missing } : plan.build;
         // Promote once required hourly chunks and points pass; keep a complete eligible fallback active otherwise.
         await save(current => {
@@ -696,20 +718,28 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
           required.add(plan.build.buildId);
           return [
             ...current.filter(build => build.held ? build.buildId !== plan.build.buildId : build.model !== plan.build.model),
-            { ...staged, held: true, heldAt: now() }
+            { ...staged, held: true, heldAt: now(), ...(xcDone ? {} : { pendingOptional: { xc: true } }) }
           ];
         });
         announce();
       }
+      // Best-effort top-up for held builds whose optional XC tiles were not ready on an earlier sync.
+      const clearedXc = new Set<string>();
+      for (const { buildId, root, manifest } of pendingXc) if (await runXc(buildId, root, manifest)) clearedXc.add(buildId);
       // Keep the last held run when the catalog lists a model as unavailable.
       const takes = (build: PackBuild) => wanted.some(entry => entry.model === build.model), kept = (build: PackBuild) => takes(build) || !models.some(entry => entry.model === build.model && entry.available);
       const markRetained = (build: PackBuild): PackBuild => {
-        if (takes(build)) {
-          if (!build.retained) return build;
-          const { retained: _retained, ...fresh } = build;
+        let next = build;
+        if (clearedXc.has(build.buildId) && build.pendingOptional) {
+          const { pendingOptional: _p, ...rest } = build;
+          next = rest;
+        }
+        if (takes(next)) {
+          if (!next.retained) return next;
+          const { retained: _retained, ...fresh } = next;
           return fresh;
         }
-        return build.held ? { ...build, retained: true } : build;
+        return next.held ? { ...next, retained: true } : next;
       };
       // A moved pack that keeps such a run stays moved: that run holds the old area, which it goes on serving (`covered`).
       stale = Boolean(first.moved) && (unpromoted || pack.builds.some(build => kept(build) && !takes(build) && build.held && keptUntil(build) > now()));
@@ -754,10 +784,10 @@ async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSig
  * A replacement missing required chunks, route blocks or point forecasts keeps a complete fallback in service.
  */
 export function syncPack(deps: PackDownloadDeps, id: string, signal: AbortSignal, onProgress: (progress: PackProgress) => void = () => {}): Promise<Pack> {
-  return syncPackWith(deps, id, signal, onProgress, routePackUrls);
+  return syncPackWith(deps, id, signal, onProgress, routePackUrls, syncBuildXc);
 }
 
-/** Standalone launch sync: uses box-only route planning so `launches.html` drops route polyline sampling. */
+/** Standalone launch sync: uses box-only route planning and omits XC tile sync so `launches.html` drops route polyline sampling and `decodeXcTile`. */
 export function syncLaunchPack(deps: PackDownloadDeps, id: string, signal: AbortSignal, onProgress: (progress: PackProgress) => void = () => {}): Promise<Pack> {
   return syncPackWith(deps, id, signal, onProgress, boxRoutePackUrls);
 }
@@ -792,7 +822,7 @@ export async function deletePack(deps: Pick<PackDownloadDeps, 'store' | 'caches'
   if (id) await deps.store.delete('packs', id);
   try {
     if (!sweep) return;
-    const packs = await sweepPackStore(deps.store, deps.caches, (deps.now ?? Date.now)());
+    const packs = await sweepPackStore(deps.store, deps.caches, nowOf(deps));
     // The map files only this pack needed go now, so its space is free at once; those other packs share stay.
     // A moved pack still draws from its old area's files until a sync fills the new one, so nothing goes while one waits.
     // Without the stored basemap document the tiles cannot be named. Either way, and if the browser refuses, the next sync drops them.

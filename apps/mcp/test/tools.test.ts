@@ -1,14 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMcpHandler } from '@modelcontextprotocol/server';
-import { ApiError, ExpiredBuildError } from '@av/client';
+import { ApiError, ExpiredBuildError, siteDay } from '@av/client';
 import { SITE_TILES } from '@av/client/site-version';
 import { renderedFrames } from '@av/contracts/publication';
 import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
 import type { PointFrame } from '@av/client';
 import { reasonCode } from '~tests/hour-fixture';
 import { fixtureLatest, fixtureManifestV5 } from '~tests/forecast-fixture';
-import { fixturePointFetch, retainedPointBuild, retainedProfileBuild } from '~tests/client-point-fixture';
+import { fixturePointFetch, fixtureProfileBuild, retainedPointBuild, retainedProfileBuild } from '~tests/client-point-fixture';
 import { catalogAnswer, pointForecast } from '../src/forecast.ts';
 import { hourColumn } from '../src/column.ts';
 import { resolveName, resolveNear } from '../src/resolve.ts';
@@ -22,11 +22,11 @@ const place = { lat: 46.5, lon: 10 };
 const build = retainedProfileBuild(), now = Date.parse(build.manifest.createdAt) + 3_600_000;
 build.manifest.mapData = fixtureManifestV5().mapData;
 
-function client(calls: string[] = [], run = build, edit?: (frame: PointFrame) => void) {
-  return new LaunchClient({ baseUrl: 'https://api.test', now: () => now, fetchImpl: async input => {
+function client(calls: string[] = [], run = build, edit?: (frame: PointFrame) => void, atNow = now) {
+  return new LaunchClient({ baseUrl: 'https://api.test', now: () => atNow, fetchImpl: async input => {
     const url = new URL(String(input));
     calls.push(url.pathname);
-    const body = url.pathname.endsWith('/catalog') ? { models: [{ model: 'gfs', available: true, cycle: run.manifest.cycle }] }
+    const body = url.pathname.endsWith('/catalog') ? { models: [{ model: run.manifest.model, available: true, cycle: run.manifest.cycle }] }
       : url.pathname.endsWith('/latest') ? fixtureLatest(run.manifest) : fixturePointFetch(run, url.href);
     if (edit && /\/(sample|profile)$/.test(url.pathname)) (body as { frames: PointFrame[] }).frames.forEach(edit);
     return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
@@ -265,6 +265,63 @@ describe('point', () => {
     expect(early.night_unchecked_hours).toEqual(['01:00', '04:00', '22:00']);
     expect(day).not.toHaveProperty('night_warning_hours');
   });
+
+  it('cuts off live windows at exact sunset in the Alpine fixture and handles polar day/night and fractional UTC offsets', async () => {
+    const good = ({ layers }: PointFrame) => {
+      const set = (layer: string, value: number) => { const cell = (layers as Record<string, { value: number | null }>)[layer]; if (cell && cell.value !== null) cell.value = value; };
+      set('star-rating', 3); set('star-rating-reason', reasonCode('climb', 0)); set('storm-level', 0); set('cape-jkg', 100);
+      set('precip-rate', 0); set('wind-gust-10m', 6); set('usable-lift-msl', 3500); set('usable-lift-agl', 2000);
+      set('surface-lcl-msl', 4000); set('visibility', 20_000);
+    };
+    const sunset = siteDay('2026-10-30', 'Europe/Zurich', place).sun!.sunset;
+    const at = async (clock: number, detail: 'hours' | 'day' = 'day') =>
+      (await pointForecast(client([], build, good), { ...place, model: 'gfs', date: '2026-10-30', days: 1, detail }, { ...options, now: () => clock })).days[0]!;
+    const before = await at(sunset - 1000, 'day');
+    expect(before).toMatchObject({ kind: 'map', sunset: '17:08', windows: [{ from: '17:00', to: '17:00' }], summary: { clear_hours: ['17:00'] } });
+    expect(before).not.toHaveProperty('kept_out');
+    for (const clock of [sunset, sunset + 1000]) {
+      const ended = await at(clock, 'day');
+      expect(ended).toMatchObject({ kind: 'map', sunset: '17:08', windows: [], kept_out: 'no-daylight-left' });
+    }
+
+    const shifted = (model: 'icon-eu' | 'gfs', cycleIso: string, frameCount = 48) => {
+      const base = fixtureProfileBuild({ frameHours: Array.from({ length: frameCount }, (_, i) => i + 1), mapFrameCount: frameCount });
+      const copy = JSON.parse(JSON.stringify(base).replaceAll('builds/gfs/', `builds/${model}/`)) as typeof base, cycleMs = Date.parse(cycleIso);
+      (copy.manifest as { model: string }).model = model;
+      copy.manifest.source = { ...copy.manifest.source, model };
+      copy.manifest.cycle = cycleIso;
+      copy.manifest.createdAt = cycleIso;
+      copy.manifest.expiresAt = new Date(cycleMs + 72 * 3_600_000).toISOString();
+      copy.manifest.mapData = fixtureManifestV5().mapData;
+      copy.manifest.frames = copy.manifest.frames.map((frame, i) => {
+        const ms = cycleMs + (i + 1) * 3_600_000;
+        return { ...frame, validTime: new Date(ms).toISOString(), intervalStart: new Date(ms - 3_600_000).toISOString(), intervalEnd: new Date(ms).toISOString() };
+      });
+      return copy;
+    };
+
+    // Polar day (Tromso 2026-06-21, covered by icon-eu): midnight-sun hours stay open after 18:00, and a short run is unchecked rather than no-daylight-left.
+    const tromso = { lat: 69.65, lon: 18.95 };
+    const polarNow = Date.parse('2026-06-21T17:30:00Z');
+    const polarOpen = (await pointForecast(client([], shifted('icon-eu', '2026-06-21T00:00:00Z'), good, polarNow), { ...tromso, model: 'icon-eu', date: '2026-06-21', days: 1, detail: 'day' }, { ...options, now: () => polarNow })).days[0]!;
+    expect(polarOpen).toMatchObject({ kind: 'map', windows: [{ from: '19:00', to: '23:00' }] });
+    const polarShort = (await pointForecast(client([], shifted('icon-eu', '2026-06-21T00:00:00Z', 16), good, polarNow), { ...tromso, model: 'icon-eu', date: '2026-06-21', days: 1, detail: 'day' }, { ...options, now: () => polarNow })).days[0]!;
+    expect(polarShort).toMatchObject({ kind: 'map', windows: [], kept_out: 'unchecked' });
+
+    // Polar night (Tromso 2026-12-21): no daylight left.
+    const polarNightNow = Date.parse('2026-12-21T10:00:00Z');
+    const polarNight = (await pointForecast(client([], shifted('icon-eu', '2026-12-21T00:00:00Z'), good, polarNightNow), { ...tromso, model: 'icon-eu', date: '2026-12-21', days: 1, detail: 'day' }, { ...options, now: () => polarNightNow })).days[0]!;
+    expect(polarNight).toMatchObject({ kind: 'map', windows: [], kept_out: 'no-daylight-left', summary: { clear_hours: [] } });
+
+    // Fractional UTC offset (Australia/Adelaide, UTC+10:30 on 2026-10-30): 1s before sunset keeps the :30 window, at sunset cuts off.
+    const adelaide = { lat: -34.9, lon: 138.6 };
+    const adelaideSunset = siteDay('2026-10-30', 'Australia/Adelaide', adelaide).sun!.sunset;
+    const adelaideBuild = shifted('gfs', '2026-10-29T12:00:00Z');
+    const adelaideBefore = (await pointForecast(client([], adelaideBuild, good, adelaideSunset - 1000), { ...adelaide, model: 'gfs', date: '2026-10-30', days: 1, detail: 'day' }, { ...options, now: () => adelaideSunset - 1000 })).days[0]!;
+    expect(adelaideBefore).toMatchObject({ kind: 'map', windows: [expect.objectContaining({ from: expect.stringMatching(/:30$/) })] });
+    const adelaideAt = (await pointForecast(client([], adelaideBuild, good, adelaideSunset), { ...adelaide, model: 'gfs', date: '2026-10-30', days: 1, detail: 'day' }, { ...options, now: () => adelaideSunset })).days[0]!;
+    expect(adelaideAt).toMatchObject({ kind: 'map', windows: [], kept_out: 'no-daylight-left' });
+  });
 });
 
 describe('catalog', () => {
@@ -340,6 +397,24 @@ describe('catalog', () => {
     expect(await catalogAnswer(client(calls), { place: null, model: 'icon' }, options)).toMatchObject({ models: [{ model: 'icon', available: false }], runs: [], truncated: false });
     expect(calls).toEqual(['/v1/catalog']);
     expect(JSON.stringify(answer).length).toBeLessThan(4096);
+
+    // Catalog also excludes runs known withdrawn by the client (e.g. from /v1/catalog) before slicing MAX_RUNS, and honors ordered restoration.
+    const catalogWithdrawnId = `${m.buildId}-old00`;
+    const withdrawnApi = new LaunchClient({ baseUrl: 'https://api.test', now: () => now, fetchImpl: async input => {
+      const url = new URL(String(input));
+      const body = url.pathname.endsWith('/catalog')
+        ? { models: [{ model: 'gfs', available: true, cycle: m.cycle, latestBuildId: m.buildId, rolledBackFrom: [catalogWithdrawnId], activation: [1, 2] }] }
+        : (() => { const latest = fixtureLatest(m); latest.pointer!.retained = [entry(m.buildId, cycle, Date.parse(m.expiresAt)), ...older]; return latest; })();
+      return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+    } });
+    const filtered = await catalogAnswer(withdrawnApi, { place: null, model: 'gfs' }, options);
+    expect(filtered.runs!.map(row => row.run)).not.toContain(catalogWithdrawnId);
+    expect(filtered.runs).toHaveLength(12);
+    expect(filtered.runs![1]!.run).toBe(`${m.buildId}-old01`);
+
+    withdrawnApi.rollbacks.observe({ model: 'gfs', latestBuildId: catalogWithdrawnId, rolledBackFrom: [m.buildId], activation: [1, 3] }, now);
+    const restored = await catalogAnswer(withdrawnApi, { place: null, model: 'gfs' }, options);
+    expect(restored.runs!.map(row => row.run)).toContain(catalogWithdrawnId);
   });
 });
 
@@ -386,8 +461,44 @@ describe('server', () => {
 
   it('lists read-only tools to a 2025-era client without a handshake', async () => {
     const { result } = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })));
-    expect(result.tools.map((tool: { name: string }) => tool.name).sort()).toEqual(['area', 'catalog', 'column', 'compare', 'find', 'point', 'resolve']);
+    expect(result.tools.map((tool: { name: string }) => tool.name).sort()).toEqual(['area', 'catalog', 'column', 'compare', 'find', 'point', 'reach', 'resolve', 'route', 'suggest']);
     expect(result.tools.every((tool: { annotations: { readOnlyHint: boolean } }) => tool.annotations.readOnlyHint)).toBe(true);
+  });
+
+  it.each([false, true])('serves XC tools with the modern protocol %s', async modern => {
+    const version = '2026-07-28';
+    const _meta = modern ? { 'io.modelcontextprotocol/protocolVersion': version, 'io.modelcontextprotocol/clientCapabilities': {},
+      'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1' } } : undefined;
+    for (const [name, args] of Object.entries({
+      reach: { ...place, date: '2099-10-30' }, suggest: { ...place, start: '2099-10-30T12:00' },
+      route: { points: [place, { ...place, lon: 10.1 }], start: '2099-10-30T12:00Z', speed_basis: 'ground', speed_kmh: 25 }
+    })) {
+      const body = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: { ...args, model: 'gfs' }, _meta } };
+      const response = await read(await handler().fetch(rpc(body, modern ? {
+        'mcp-protocol-version': version, 'mcp-method': 'tools/call', 'mcp-name': name, accept: 'application/json'
+      } : {})));
+      expect(response, JSON.stringify(response)).toMatchObject({ result: { structuredContent: { kind: 'not_mapped', model: 'gfs' } } });
+    }
+  });
+
+  it('refuses partial pace, fixed-hour deadlines and ambiguous XC inputs', async () => {
+    for (const [name, args] of [
+      ['reach', { ...place, speed_kmh: 25 }], ['suggest', { ...place, wing: 'pg-club', solver_speed_kmh: 45 }],
+      ['route', { url: 'https://windmark.app', fixed_hour: true, land_by: '2026-10-30T17:00' }]
+    ]) {
+      const { result } = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })));
+      expect(result.isError).toBe(true);
+    }
+  });
+
+  it('sends the same visibility warning in both forms of the comparison', async ({ onTestFinished }) => {
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('offline')));
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+    const api = client([], build, frame => { if (frame.layers.visibility) frame.layers.visibility.value = 200; });
+    const server = createMcpHandler(() => createServer({ ...options, appOrigin: 'https://test.invalid', gate: async work => ({ value: await work(api) }) }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0 });
+    const { result } = await read(await server.fetch(rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'compare', arguments: place } })));
+    expect(result.structuredContent.days[0].models).toContainEqual(expect.objectContaining({ model: 'gfs', min_visibility_m: 200, low_visibility_hours: expect.arrayContaining(['12:00']) }));
+    expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);
   });
 
   describe('resolve', () => {
@@ -417,6 +528,22 @@ describe('server', () => {
       expect(calls).toEqual([]);
       expect(settle).toHaveBeenCalledTimes(2);
       expect(settle).toHaveBeenCalledWith('pilot', 1, 'call', expect.any(Number));
+    });
+
+    it.each([
+      ['Fort Funston (no PG)', 'no_paragliding'],
+      ['6K - Haleakala Ranch (Closed)', 'closed']
+    ])('carries the restriction of %s through name and radius lookups', async (name, restriction) => {
+      vi.stubGlobal('fetch', files);
+      const { result } = await read(await handler().fetch(lookup({ name })));
+      const site = result.structuredContent.candidates[0];
+      expect(site).toMatchObject({ name, restriction, wind_directions: 'not_available' });
+      expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);
+      const near = await resolveNear(options.appOrigin, { lat: site.lat, lon: site.lon, radius_km: 1 }, options.signal);
+      expect(near.candidates[0]).toMatchObject({ ...site, distance_km: 0 });
+      vi.stubGlobal('fetch', (url: string) => url.endsWith(path) ? files(url) : new Response(null, { status: 503 }));
+      const named = await resolveName('https://tile-lost.test', { name }, options.signal);
+      expect(named.candidates[0]).toMatchObject({ name, restriction, wind_directions: 'not_read' });
     });
 
     it('filters before capping launches and towns, folds accents, and leaves unknown areas absent', async () => {
@@ -494,10 +621,14 @@ describe('server', () => {
       vi.stubGlobal('fetch', vi.fn((url: string, init: RequestInit) => tile(url)
         ? new Promise<Response>((_, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason)))
         : files(url)));
+      // Let the lookup deadline fire immediately, keeping the tile's own 5 s timeout.
+      const timeout = AbortSignal.timeout.bind(AbortSignal);
+      const deadlines = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => timeout(ms === 1500 ? 1 : ms));
       const started = Date.now(), late = await resolveName('https://tile-late.test', { name: 'Niesen' }, new AbortController().signal);
       expect(late.candidates[0]).toMatchObject({ wind_directions: 'not_read' });
-      // The 1.5 s deadline, not the tile's own 5 s timeout.
+      expect(deadlines).toHaveBeenCalledWith(1500);
       expect(Date.now() - started).toBeLessThan(2500);
+      deadlines.mockRestore();
       const caller = new AbortController();
       const cut = resolveName('https://tile-late.test', { name: 'Niesen' }, caller.signal);
       const asked = Date.now();
@@ -523,11 +654,13 @@ describe('server', () => {
     });
 
     it('gives a cold site index the caller\'s time in near mode, not the tiles\' deadline', async () => {
+      const deadlines = vi.spyOn(AbortSignal, 'timeout');
       vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-        if (url.endsWith('/index.json')) await new Promise(done => setTimeout(done, 1700));
+        if (url.endsWith('/index.json')) expect(deadlines).not.toHaveBeenCalledWith(1500);
         return files(url);
       }));
       const near = await resolveNear('https://cold-index.test', { lat: 46.65, lon: 7.65 }, new AbortController().signal);
+      expect(deadlines).toHaveBeenCalledWith(1500);
       expect(near.candidates[0]).toMatchObject({ name: 'Startplatz Niesen SO-SW', wind_directions: { good: ['SE', 'S', 'SW'] } });
     });
 

@@ -1,15 +1,13 @@
 /** The view and the settings in a link. Values that are missing or not valid are null, and the setting of the pilot is kept. */
-import { windHeight, type WindHeight, type XcOptions, type XcPolar } from '@av/feed';
+import { windHeight, XC_POLARS_LIST, type WindHeight, type XcPolar } from '@av/feed';
 import {
   decodeLine,
-  GLIDE_RANGES,
   isWithin,
   kmh,
   LIMIT_RANGES,
   METRIC,
   ROUTE_SPEEDS,
   validPosition,
-  WING_RANGES,
   xy,
   type LatLon,
   type Pos,
@@ -18,7 +16,8 @@ import {
 } from '@av/pilot';
 import { clamp } from '@av/sky/math';
 import type { LandName } from '@av/tokens';
-import { GLIDE_DEFAULT_POLAR } from '@av/versions';
+import { readSchedule } from '@av/versions/schedule';
+import { GLIDE_DEFAULT_POLAR, parseGlidePolar } from '@av/versions';
 import { landFrom, windUnit, xcPolar, xcShape, xcWindow } from '../choices.ts';
 import { placeName } from '../placename.ts';
 import {
@@ -30,7 +29,8 @@ import {
   type LayerId,
   type Overlay,
   type SenderLimits,
-  type Span
+  type Span,
+  type XcState
 } from '../state.ts';
 import { layerFrom, OVERLAY_NAMES, pageFrom, windStyleFrom } from './names.ts';
 import { scaleOfZoom } from './zoom.ts';
@@ -39,14 +39,13 @@ import { scaleOfZoom } from './zoom.ts';
 const PLAIN_ZOOM = 9;
 
 interface LinkedRoute {
+  readonly controlled: 'include' | undefined;
   readonly points: readonly Pos[];
   readonly start: number | null;
   /** m/s. */
   readonly speed: number | null;
   readonly overGround: boolean;
-  readonly legSpeeds: readonly number[] | null;
-  readonly launchDwellS: number;
-  readonly polar: XcPolar | null;
+  readonly schedule: ReturnType<typeof readSchedule<XcPolar>>;
 }
 interface LinkedGlide {
   readonly from: LatLon;
@@ -70,7 +69,7 @@ export interface Linked {
   readonly route: LinkedRoute | null;
   readonly glide: LinkedGlide | null;
   readonly layer: LayerId | null;
-  readonly xc: Partial<XcOptions> | null;
+  readonly xc: Partial<Omit<XcState, 'start'>> | null;
   readonly theme: LandName | null;
   readonly map: Readonly<Partial<Record<Overlay | 'flow' | 'marks', boolean>>>;
   readonly height: WindHeight | null;
@@ -117,14 +116,6 @@ function modelIn(query: URLSearchParams): Linked['model'] {
   if (model === 'auto') return null;
   return /^[a-z0-9-]{2,24}$/.test(model) ? model : undefined;
 }
-const ROUTE_LEG_KMH: ValueRange = [1.8, 150];
-const MAX_DWELL_S = 43_200;
-function legSpeedsIn(text: string | null, legs: number): readonly number[] | null {
-  if (!text || legs < 1 || legs > 12) return null;
-  const parts = numbersOf(text, legs);
-  if (!parts || parts.some(v => !isWithin(v, ROUTE_LEG_KMH))) return null;
-  return parts.map(kmh);
-}
 function routeIn(query: URLSearchParams): LinkedRoute | null {
   const points = decodeLine(query.get('route') ?? '');
   if (!points) return null;
@@ -132,24 +123,25 @@ function routeIn(query: URLSearchParams): LinkedRoute | null {
   const rawSpeed = kmh(numberOf(query.get('routeSpeed')) ?? NaN);
   const speed = isWithin(rawSpeed, ROUTE_SPEEDS) ? rawSpeed : null;
   const overGround = query.get('routeMode') === 'ground';
-  const hasSchedule = overGround && speed !== null && start !== null;
-  const legSpeeds = hasSchedule ? legSpeedsIn(query.get('routeLegs'), points.length - 1) : null;
-  const rawDwell = legSpeeds ? numberOf(query.get('routeDwell')) : null;
-  const launchDwellS = rawDwell !== null && rawDwell > 0 && rawDwell <= MAX_DWELL_S ? Math.round(rawDwell) : 0;
-  const polar = legSpeeds ? xcPolar(query.get('routePolar'), null) : null;
-  return { points, start, speed, overGround, legSpeeds, launchDwellS, polar };
+  const schedule =
+    speed !== null && start !== null
+      ? readSchedule(query.get('routeSchedule'), start, points.length - 1, XC_POLARS_LIST)
+      : null;
+  return {
+    points,
+    start,
+    speed,
+    overGround,
+    schedule,
+    controlled: query.get('routeControlled') === '1' ? 'include' : undefined
+  };
 }
 function polarIn(query: URLSearchParams): LinkedGlide['polar'] {
-  const numbers = numbersOf(query.get('glidePolar'), 5) ?? GLIDE_DEFAULT_POLAR;
-  const [ratio, speed, startHeight, sink, goalHeight] = numbers as readonly [number, number, number, number, number];
+  const [ratio, speed, startHeight, sink, goalHeight] = parseGlidePolar(query.get('glidePolar')) ?? GLIDE_DEFAULT_POLAR;
   return {
-    wing: {
-      ratio: clamp(ratio, ...WING_RANGES.ratio),
-      speed: clamp(kmh(speed), ...WING_RANGES.speed),
-      sink: clamp(sink, ...WING_RANGES.sink)
-    },
-    startHeight: clamp(startHeight, ...GLIDE_RANGES.start),
-    goalHeight: clamp(goalHeight, ...GLIDE_RANGES.goal)
+    wing: { ratio, speed: kmh(speed), sink },
+    startHeight,
+    goalHeight
   };
 }
 function glideIn(query: URLSearchParams): LinkedGlide | null {
@@ -171,15 +163,20 @@ function layerIn(query: URLSearchParams, camera: Linked['camera']): LayerId | nu
   const name = query.get('layer');
   return name === null && camera ? NEW_MAP.layer : layerFrom(name ?? '');
 }
-function xcIn(query: URLSearchParams): Partial<XcOptions> | null {
-  const shape = xcShape(query.get('xcShape'), undefined);
-  const window = xcWindow(query.get('xcWin'), undefined);
-  const polar = xcPolar(query.get('xcWing'), undefined);
-  if (query.get('xc') === '1') {
-    return { shape: shape ?? NEW_XC.shape, window: window ?? NEW_XC.window, polar: polar ?? NEW_XC.polar };
-  }
-  if (!shape && !window && !polar) return null;
-  return { ...(shape ? { shape } : {}), ...(window ? { window } : {}), ...(polar ? { polar } : {}) };
+function xcIn(q: URLSearchParams): Linked['xc'] {
+  const shape = xcShape(q.get('xcShape'), undefined);
+  const window = xcWindow(q.get('xcWin'), undefined);
+  const polar = xcPolar(q.get('xcWing'), undefined);
+  const h = q.get('xcHaz');
+  const picked = {
+    ...(shape && { shape }),
+    ...(window && { window }),
+    ...(polar && { polar }),
+    ...((h === '0' || h === '1') && { hatches: h === '1' })
+  };
+  if (q.get('xc') !== '1') return Object.keys(picked).length ? picked : null;
+  const { start: _, ...base } = NEW_XC;
+  return { ...base, ...picked };
 }
 function mapIn(query: URLSearchParams): Linked['map'] {
   const overlays = OVERLAYS.flatMap(id => {

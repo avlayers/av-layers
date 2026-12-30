@@ -24,6 +24,7 @@ import { searchSites } from '../sites/site-search';
 const mocks = vi.hoisted(() => ({
   catalog: vi.fn(),
   hasPacks: vi.fn(() => false),
+  savedLaunch: vi.fn<(slug: string) => Promise<Site | null>>(),
   deviceWithdrawals: vi.fn(),
   latest: vi.fn(),
   run: vi.fn(),
@@ -46,6 +47,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../packs/pack-flag', () => ({ hasPacks: mocks.hasPacks, packsSupported: () => true, deviceWithdrawals: mocks.deviceWithdrawals }));
+vi.mock('../packs/launch-offline', () => ({ savedLaunch: mocks.savedLaunch }));
 
 vi.mock('@av/client', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/client')>();
@@ -2041,6 +2043,73 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
   });
 });
 
+describe('LaunchPage site lookup', () => {
+  it.each(['found', 'missing', 'failed', 'offline'])('opens a stored launch before the online lookup (%s)', async outcome => {
+    const stored = { ...SITE, name: 'Stored launch' };
+    mocks.hasPacks.mockReturnValue(true);
+    mocks.savedLaunch.mockResolvedValue(stored);
+    mocks.latest.mockResolvedValue(makeBuild());
+    const catalog = makeCatalog();
+    const result = deferred<Site | null | undefined>();
+    const resolve = vi.spyOn(catalog, 'resolveSlug').mockReturnValue(result.promise);
+    if (outcome === 'offline') Object.defineProperty(win.navigator, 'onLine', { value: false });
+    mountPage({ catalog });
+    await flushEffects();
+    expect(mocks.savedLaunch).toHaveBeenCalledWith('annecy');
+    expect(host.querySelector('h1')?.textContent).toBe(stored.name);
+    expect(mocks.seriesLoad).toHaveBeenCalledOnce();
+    if (outcome === 'offline') {
+      expect(resolve).not.toHaveBeenCalled();
+      return;
+    }
+    expect(resolve).toHaveBeenCalledWith('annecy');
+    expect(mocks.savedLaunch).toHaveBeenCalledBefore(resolve);
+    result.resolve(outcome === 'found' ? SITE : outcome === 'missing' ? null : undefined);
+    await flushEffects();
+    expect(host.querySelector('h1')?.textContent).toBe(outcome === 'found' ? SITE.name : stored.name);
+    expect(mocks.seriesLoad).toHaveBeenCalledOnce();
+  });
+
+  it('ignores a late tile from the previous launch', async () => {
+    const first = { ...SITE, name: 'First', lat: SITE.lat + 1 };
+    const tile = deferred<readonly Site[]>();
+    const catalog = makeCatalog();
+    vi.spyOn(catalog, 'resolveSlug').mockResolvedValueOnce(first);
+    vi.spyOn(catalog, 'loadTile').mockReturnValueOnce(tile.promise);
+    vi.spyOn(catalog, 'launchAt').mockImplementation(point => point.lat === first.lat ? first : SITE);
+    mocks.latest.mockResolvedValue(makeBuild());
+    mountPage({ catalog, route: makeRoute({ slug: 'first' }) });
+    await flushEffects();
+    expect(host.querySelector('h1')?.textContent).toBe(first.name);
+    expect(mocks.seriesLoad).toHaveBeenCalledOnce();
+    mountPage({ catalog });
+    await flushEffects();
+    expect(host.querySelector('h1')?.textContent).toBe(SITE.name);
+    tile.resolve([first]);
+    await flushEffects();
+    expect(host.querySelector('h1')?.textContent).toBe(SITE.name);
+    expect(mocks.seriesLoad).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops the opening lookup on unmount without requesting the tile or forecast', async () => {
+    const lookup = deferred<Site>();
+    const catalog = makeCatalog();
+    const resolve = vi.spyOn(catalog, 'resolveSlug');
+    const tile = vi.spyOn(catalog, 'loadTile');
+    mountPage({ catalog, lookup: lookup.promise });
+    await flushEffects();
+    mountPage({ catalog, lookup: null });
+    await flushEffects();
+    expect(host.textContent).toContain('Loading launch');
+    render(null, host);
+    lookup.resolve(SITE);
+    await flushEffects();
+    expect(resolve).not.toHaveBeenCalled();
+    expect(tile).not.toHaveBeenCalled();
+    expect(mocks.latest).not.toHaveBeenCalled();
+  });
+});
+
 describe('LaunchPage index load failure and retry (#688)', () => {
   const WOODSTOCK_WORLD = {
     regions: [['Virginia', 'US']],
@@ -2912,16 +2981,23 @@ describe('LaunchPage audit cleanups (#943)', () => {
     expect(host.querySelector('.launch-summary .point-sheared')).toBeNull();
   });
 
-  it('fetches the launch altitude for a named coordinate while the forecast is pending', async () => {
+  it.each(['loaded', 'failed'])('fetches altitude for a named coordinate while the forecast is pending (index %s)', async outcome => {
     mocks.latest.mockReturnValueOnce(deferred<PinnedBuild>().promise);
     const catalog = makeCatalog();
-    const loadWorld = vi.fn(async () => { Object.assign(catalog, { worldLoaded: true }); });
+    const world = deferred<void>();
+    const loadWorld = vi.fn(async () => { await world.promise; Object.assign(catalog, { worldLoaded: outcome === 'loaded' }); });
     Object.assign(catalog, { worldLoaded: false, loadWorld, at: () => catalog.worldLoaded ? SITE : { ...SITE, altitude: undefined } });
     mountPage({ catalog, route: makeRoute({ slug: '@45.806,6.246', spot: { lat: SITE.lat, lon: SITE.lon } }) });
     await flushEffects();
     expect(mocks.latest).toHaveBeenCalledOnce();
     expect(loadWorld).toHaveBeenCalledOnce();
-    expect(host.querySelector('.launch-sub')?.textContent).toMatch(/1.?260 m/);
+    const altitudeVisible = () => /1.?260 m/.test(host.querySelector('.launch-sub')?.textContent ?? '');
+    expect(altitudeVisible()).toBe(false);
+    world.resolve();
+    await flushEffects();
+    expect(host.querySelector('h1')?.textContent).toBe(SITE.name);
+    expect(altitudeVisible()).toBe(outcome === 'loaded');
+    expect(mocks.latest).toHaveBeenCalledOnce();
   });
 
   it.each(['ready', 'failed', 'stalled'] as const)('waits for weather before Nearby on a %s launch forecast', async outcome => {

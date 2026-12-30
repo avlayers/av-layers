@@ -1,4 +1,4 @@
-// Replay only against a local fixture Worker. See docs/serving-budgets.md.
+// Replay only against a local fixture Worker. See docs/research/worker-memory.md.
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as wait } from 'node:timers/promises';

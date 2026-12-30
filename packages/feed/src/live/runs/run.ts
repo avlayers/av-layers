@@ -13,15 +13,17 @@ export interface LiveRun extends Run {
   readonly id: ModelId;
   readonly isStored: boolean;
   readonly isBehind: boolean;
+  readonly isWithdrawn: () => boolean;
 }
 /** Size of a grid cell, km: in steps of 0.5 below 5 km, whole above it. */
 const gridOf = (metres: number): number => (metres < 5000 ? Math.round(metres / 500) / 2 : Math.round(metres / 1000));
-export function runFrom(build: PinnedBuild, now: () => number, isBehind = false): LiveRun {
+export function runFrom(build: PinnedBuild, now: () => number, isWithdrawn = () => false, isBehind = false): LiveRun {
   const { manifest } = build;
   const { model } = manifest;
   const option = MODEL_OPTIONS.find(({ modelId }) => modelId === model);
   return {
     id: model,
+    buildId: manifest.buildId,
     model,
     name: option?.label ?? model.toUpperCase(),
     gridKm: gridOf(option?.nominalDxMeters ?? UNLISTED_GRID),
@@ -31,6 +33,7 @@ export function runFrom(build: PinnedBuild, now: () => number, isBehind = false)
     mapUntil: Date.parse(renderedFrames(manifest).at(-1)?.validTime ?? manifest.cycle),
     isStored: build.fromDevice === true,
     isBehind,
+    isWithdrawn,
     /* a run can become outdated while the app is open */
     get late() {
       return lateRun(model, manifest.cycle, now());

@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SITE_TILES } from '@av/client/site-version';
-import { bareSpot, isBare, xy, type Box, type Relief } from '@av/pilot';
+import { bareSpot, isBare, WORLD, xy, type Box, type Relief } from '@av/pilot';
 import { until } from '../../../test/until.ts';
 import { blank, LOADING, ready, valueOf, type Reading } from '../../reading.ts';
+import { hasMissingParts } from '../../retry.ts';
 import { RequestCache } from '../requests.ts';
+import { createFind } from './find.ts';
+import { sitesFrom } from './squares.ts';
 import { createPlaces } from './index.ts';
 
 const ELFER = { lat: 47.0986, lon: 11.3243 };
@@ -183,6 +186,23 @@ describe('launches on a slow connection', () => {
     });
     expect(valueOf(places.launches(both))?.map(({ name }) => name)).toEqual(['Elfer']);
   });
+  it('cancels discarded non-JSON and error response bodies', async () => {
+    let cancelled = 0;
+    const other = (): Response =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          cancel() {
+            cancelled++;
+          }
+        }),
+        { status: 502, headers: { 'content-type': 'text/html' } }
+      );
+    const { places } = setUp({ other });
+    const beside: Box = [ex - 500, ey - 20, ex - 400, ey + 20];
+    places.launches(beside);
+    await until(() => expect(places.launches(beside)).toEqual(blank('failed')));
+    expect(cancelled).toBe(1);
+  });
   it('are missing only where their terrain failed', async () => {
     const { places } = setUp({ relief: () => ready(holed, blank('failed')) });
     places.launches(here);
@@ -192,6 +212,37 @@ describe('launches on a slow connection', () => {
       return value!;
     });
     expect(list.filter(places.isLost).map(({ name }) => name)).toEqual(['Elfer']);
+  });
+  it('finds launches across ±180° from adjacent world copies without mutating cached rows', async () => {
+    const fiji = { lat: -35.5, lon: 179.9 };
+    const [fx, fy] = xy(fiji.lat, fiji.lon);
+    const key = 63 * 64 + Math.floor(fy / (WORLD / 64));
+    const file = {
+      pge: { name: ['Fiji Ridge'], lat: deltas([fiji.lat]), lon: deltas([fiji.lon]), wind: [0b11], est: [0], ref: [1] }
+    };
+    const places = createPlaces({
+      requests: new RequestCache(),
+      base: '',
+      relief: () => ready({ at: () => 500 }),
+      landAfter: Promise.resolve(),
+      fetchImpl: (async (url: string | URL | Request) =>
+        String(url).endsWith(`/${key}.json`)
+          ? Response.json(file)
+          : new Response(null, { status: 404 })) as typeof fetch
+    });
+    const westBox: Box = [-300, fy - 200, 300, fy + 200];
+    places.launches(westBox);
+    const fromWest = await until(() => {
+      const value = valueOf(places.launches(westBox));
+      expect(value).toHaveLength(1);
+      return value!;
+    });
+    expect(fromWest[0]!.name).toBe('Fiji Ridge');
+    /* Cached Row.at stays canonical inside [0, WORLD) */
+    expect(fromWest[0]!.at[0]).toBeCloseTo(fx, 4);
+    /* Also visible from the east side straddling WORLD */
+    const eastBox: Box = [WORLD - 300, fy - 200, WORLD + 300, fy + 200];
+    expect(valueOf(places.launches(eastBox))?.map(({ name }) => name)).toEqual(['Fiji Ridge']);
   });
 });
 describe('any other place', () => {
@@ -211,6 +262,37 @@ describe('any other place', () => {
     expect(spotOver(LOADING)).toBe(LOADING);
     expect(spotOver(ready(holed, blank('failed')))).toEqual(blank('failed'));
     expect(spotOver(ready({ at: () => null }))).toEqual(blank('outside'));
+  });
+  it.each(['reconnect', 'dispose'])('tracks a missing search module until %s without reloading names', async action => {
+    const requests = new RequestCache();
+    const fetchIndex = vi.fn(async () => Response.json(index));
+    const { search } = await import('./search.ts');
+    const load = vi.fn(async () => search).mockRejectedValueOnce(new Error('offline'));
+    const find = createFind(requests, sitesFrom('', fetchIndex), load);
+    vi.useFakeTimers();
+    try {
+      expect(find('elf', ELFER)).toBe(LOADING);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(hasMissingParts()).toBe(true);
+      if (action === 'dispose') requests.dispose();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(hasMissingParts()).toBe(false);
+      expect(load).toHaveBeenCalledTimes(action === 'dispose' ? 1 : 2);
+      if (action === 'reconnect') expect(valueOf(find('elf', ELFER))?.[0]?.name).toBe('Elfer');
+      expect(fetchIndex).toHaveBeenCalledTimes(1);
+    } finally {
+      requests.dispose();
+      vi.useRealTimers();
+    }
+  });
+  it('shares one index across searches while the first result is loading', async () => {
+    const { places, asked } = setUp();
+    expect(asked).toHaveLength(0);
+    expect(places.find('elf', ELFER)).toBe(LOADING);
+    expect(places.find('neus', ELFER)).toBe(LOADING);
+    await until(() => expect(valueOf(places.find('neus', ELFER))?.[0]?.kind).toBe('town'));
+    expect(valueOf(places.find('elf', ELFER))?.[0]?.name).toBe('Elfer');
+    expect(asked).toEqual([expect.stringMatching(/index\.json$/)]);
   });
   it('is found by the start of its name, launches first', async () => {
     const { places } = setUp();

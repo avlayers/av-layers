@@ -1,16 +1,13 @@
 import { deflateRawSync } from 'node:zlib';
 import { pointSelection, profileWindAtAgl } from '@av/client';
 import { CELL_BYTES, STATUS_OUTSIDE, type ManifestV5 } from '@av/contracts';
-import { encodeLaunchFile, encodeLaunchTile, LAUNCH_INTERPOLATED, LAUNCH_LAYERS, LAUNCH_READ, launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
+import { encodeLaunchFile, encodeLaunchTile, LAUNCH_FILE_WIND_AGL_M, LAUNCH_INTERPOLATED, LAUNCH_LAYERS, LAUNCH_READ, launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
 import {
   donorPlan, packedChannelCellsFromRange, packedRecordsFromRange, planSample, planShardedPackedSample, prepareShardedSamplePackLayout,
   profileDonorFromPlan, publishedReduction, readProfileRecord, SAMPLE_SHARD_TARGET_BYTES, sampleCells, sampleGroups, samplingCovered, type Sample, type SamplePlan
 } from '@av/forecast';
 import { readShard, readSurfaceMask, type BuildStore } from './build-reader.js';
 import { sha256Hex } from './storage.js';
-
-/** Height above the model's ground of the wind a launch is judged by, as the point card reads it. */
-const ALOFT_AGL_M = 750;
 
 /** The launches lie scattered through every shard, and a read costs money where its bytes don't: far fewer, larger reads. */
 const JOINING = { gap: 4 * 1024 * 1024, span: 8 * 1024 * 1024 };
@@ -99,7 +96,7 @@ export async function buildLaunchFile(store: BuildStore, manifest: ManifestV5, l
     }
     for (const [shard, items] of byShard) await readShard(store, group.shards[shard]!, items, 'range', ({ launches, packed }, bytes) => {
       for (const frame of channels) {
-        const column = readProfileRecord(packedRecordsFromRange(packed, bytes, frame)[0]!), aloft = profileWindAtAgl(column, ALOFT_AGL_M);
+        const column = readProfileRecord(packedRecordsFromRange(packed, bytes, frame)[0]!), aloft = profileWindAtAgl(column, LAUNCH_FILE_WIND_AGL_M);
         for (const launch of launches) {
           if (column.modelTerrainM !== null) groundM[launch] = column.modelTerrainM;
           if (!aloft) continue;

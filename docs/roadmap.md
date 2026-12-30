@@ -12,12 +12,10 @@ should help.
 | [P0 · Launch blockers](https://github.com/avlayers/av-layers/issues?q=is%3Aissue+is%3Aopen+label%3A%22P0%3Alaunch-blocker%22) | Correct XC estimates, airspace limits and hazard flags. Reach the app from the bare domain. |
 | [P1 · Pre-launch](https://github.com/avlayers/av-layers/issues?q=is%3Aissue+is%3Aopen+label%3A%22P1%3Apre-launch%22) | Keep routes, offline packs, shared links and MCP answers on the right forecast and hazard rules. Compare both web apps. |
 
-The public entry point is [www.windmark.app](https://www.windmark.app/), with v1
-at `/` and the redesign, v2, at `/v2/`.
 [The comparison](https://github.com/avlayers/av-layers/issues/1583) informs the
-owner's choice of default; [the swap](swap.md#before-the-swap) lists what v2 still needs.
-[Apex routing](https://github.com/avlayers/av-layers/issues/691) tracks bare-domain
-links.
+owner's choice of default; [the swap](swap.md#before-the-swap) lists what v2
+still needs. [Apex routing](https://github.com/avlayers/av-layers/issues/691)
+tracks bare-domain links.
 
 ## Next
 
@@ -26,7 +24,7 @@ links.
 - **Choosing a site.** Compare
   [live observations](https://github.com/avlayers/av-layers/issues/299)
   with the forecast, account for [run age and lead time](https://github.com/avlayers/av-layers/issues/1078)
-  and improve the [launch page](https://github.com/avlayers/av-layers/issues/1034).
+  ([study](research/auto-wrf.md)) and improve the [launch page](https://github.com/avlayers/av-layers/issues/1034).
 - **Reading the map.** Review [hazard marks](https://github.com/avlayers/av-layers/issues/1022)
   and [layer selection](https://github.com/avlayers/av-layers/issues/1029).
   The online [Ridge Field](research/ridge-lift.md) needs
@@ -63,19 +61,12 @@ links.
 
 ## Constraints
 
-1. **Sample flags are full**: all bits in
-   [`layers.ts`](../packages/contracts/src/layers.ts) are assigned; new flags go
-   on `/profile` metadata or a dedicated channel.
-2. **Map-data field slots are bounded**: new map fields must keep HRDPS frames
-   within the descriptor cap
-   ([`wind-data.ts`](../packages/contracts/src/wind-data.ts)) and RRFS builds
-   within the [numeric byte budget](../apps/batch/src/capacity.ts).
-3. **`apps/api` serves immutable builds**: live observations, nowcasts, and
-   airspace use separate Workers or static assets and never mutate published
-   builds, `?run=` links, or [offline packs](decisions/0006-service-worker.md).
-4. **Static terrain stays static**: time-invariant 90 m DEM properties and the
-   ridge response tiles ([ADR 0009](decisions/0009-ridge-tiles-are-r2-objects.md))
-   live in reusable `terrain/` assets or client shaders.
-5. **Startup JS stays flat**: new diagnostics load as lazy chunks under
-   [preview budgets](preview-performance.md) and
-   [ADR 0002](decisions/0002-libraries-and-kept-infrastructure.md).
+1. **Sample flags are full.** A new flag goes on `/profile` metadata or into a channel of its own.
+2. **Map data is nearly full.** A new field has to fit a frame of HRDPS into `WIND_FRAME_LIMIT` and
+   a build of RRFS into `BUILD_BUDGETS`.
+3. **Published builds never change.** Observations, nowcasts and airspace come from other Workers
+   or static files, so `?run=` links and [offline packs](decisions/0006-service-worker.md) hold.
+4. **Terrain is stored once.** What does not change with the hour, such as the
+   [ridge tiles](decisions/0009-ridge-tiles-are-r2-objects.md), is a reusable file or a shader.
+5. **The first load stays its size.** A new tool loads when it is opened, inside its
+   [cap](preview-performance.md#bundle-caps).

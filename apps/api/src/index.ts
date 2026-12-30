@@ -4,6 +4,8 @@ import { latestPath } from '@av/contracts/paths';
 import { nominalGridSpacingMeters, PRODUCTS } from '@av/contracts/models';
 import {
   type ProductDefinition,
+  CATALOG_MODEL_ERRORS,
+  DEFAULT_REQUEST_TIMEOUT_MS,
   LAYER_IDS,
   MAX_RETAINED_BUILDS,
   PALETTES,
@@ -13,6 +15,7 @@ import {
   modelPointerSchema,
   ARTIFACT_MAX_ZOOM_CAPABILITY, MANIFEST_FORMAT_CAPABILITIES, readerDigest, sha256Hex,
   type CatalogModelEntry,
+  type CatalogModelError,
   type ModelId,
   type ModelPointer,
   type StoredModelPointer } from '@av/contracts';
@@ -24,14 +27,14 @@ import { serveProfile } from './profile';
 import { serveTransect } from './transect';
 import { paletteSvg } from './palette-svg';
 import { serveRidge } from './ridge';
-import { type RequestMetrics, boundResponse, mapBounded, r2WaitDuration, StorageUnavailableError, waitFor, type WaitContext } from './resources';
+import { type RequestMetrics, boundResponse, mapBounded, r2WaitDuration, ResourceLimitError, StorageUnavailableError, waitFor, type WaitContext } from './resources';
 import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_QUERY_CHARS, WIND_PACK_MAX_SPANS, validFrameSpan } from '@av/contracts/wind-data';
-import { frameLayout, windChunk, windFrame, windSpanBytes, windSpans } from './wind-data';
+import { frameLayout, windChunk, windFrame, windSpanBytes, windSpanRanges, windSpans } from './wind-data';
 import { historyTile, launchTile } from './launches';
 import { historyUntil, keptManifest, keptRuns } from './history';
 import { seriesChunks, seriesIndex } from './wind-series';
-import { pointer, pointerCacheState, admit, manifest, provenanceReference, publicManifest, readProvenance, readProvenanceFrame } from './publication';
-import { asProblem, query, unknownQuery, response, json, taggedJson, finish, cached, canonicalRequest, edgeRevalidate, gzipOnSend, problemResponse, validIp, validateId, canceledRequest, handleError } from './http';
+import { pointer, pointerCacheState, admit, manifest, provenanceReference, publicManifest, readProvenance, readProvenanceFrame, requireMapData } from './publication';
+import { asProblem, ensureLive, query, unknownQuery, response, json, taggedJson, finish, cached, canonicalRequest, edgeRevalidate, gzipOnSend, mapCacheRepresentation, problemResponse, validIp, validateId, canceledRequest, handleError } from './http';
 import { admitProbe } from './probe';
 import { Problem, fail } from './problem';
 import { apiDocs } from './api-docs';
@@ -58,14 +61,21 @@ export function createApp({ products = Object.fromEntries(PRODUCTS.map(product =
 let discoveryConfig: Promise<string> | undefined;
 async function discovery(c: Context<Env>, build: () => unknown, observed: readonly (ModelPointer | Problem)[], expiries: readonly string[] = [], expiresAt?: string): Promise<Response> {
   const states = observed.map(pointerCacheState), now = Date.now();
-  const deadlines = states.map(state => state?.until ?? now);
+  if (states.some(state => !state)) {
+    if (expiresAt) ensureLive(expiresAt);
+    c.req.raw.signal.throwIfAborted();
+    const metrics = (c.executionCtx as WaitContext).metrics;
+    if (metrics) metrics.responseCache = 'bypass';
+    return finish(c.req.raw, await taggedJson(build()));
+  }
+  const deadlines = states.map(state => state!.until);
   for (const expiry of expiries) {
     const deadline = Date.parse(expiry);
     if (deadline > now) deadlines.push(deadline);
   }
   const until = deadlines.length ? Math.min(...deadlines) : now;
   const config = await (discoveryConfig ??= sha256Hex(new TextEncoder().encode(JSON.stringify(products))));
-  const representation = `discovery-v2:${config}:${c.env.AV_DEPLOYMENT_ID ?? 'local'}:${states.map(state => state?.identity ?? 'uncached').join(':')}`;
+  const representation = `discovery-v2:${config}:${c.env.AV_DEPLOYMENT_ID ?? 'local'}:${states.map(state => state!.identity).join(':')}`;
   return cached(c.req.raw, expiresAt, c.executionCtx, () => taggedJson(build()), representation, until);
 }
 const modelId = (c: Context<Env>): ModelId => {
@@ -148,7 +158,7 @@ const catalogMetadata = new Map(Object.entries(products).map(([model, product]) 
   bounds: [...product.bounds] as [number, number, number, number]
 }]));
 
-function unavailableCatalogModel(model: string, error: string): CatalogModelEntry {
+function unavailableCatalogModel(model: string, error: CatalogModelError): CatalogModelEntry {
   return { ...catalogMetadata.get(model)!, available: false, error };
 }
 
@@ -179,50 +189,67 @@ function rollbackFields(ptr: StoredModelPointer): Pick<ModelPointer, 'rolledBack
 get(
   ROUTES.catalog,
   async c => {
-    const results = await Promise.all(
-      Object.entries(products).map(async ([model, product]): Promise<{ row: CatalogModelEntry; observed: ModelPointer | Problem }> => {
-        try {
-          const signal = c.req.raw.signal;
-          const ptr = await pointer(c.env.BUCKET, model, false, c.executionCtx, signal);
-          const entry = await admit(c.env.BUCKET, model, ptr.latestBuildId, c.executionCtx, ptr, signal);
-          const m = await manifest(c.env.BUCKET, model, ptr.latestBuildId, entry, c.executionCtx, product, signal);
-          const freshness = computeFreshness(m), outlookFrames = m.frames.length - (m.mapFrameCount ?? m.frames.length);
-          return { observed: ptr, row: {
-            ...catalogMetadata.get(model)!,
-            available: true,
-            latest: latestPath(model),
-            latestBuildId: m.buildId,
-            ...rollbackFields(ptr),
-            cycle: m.cycle,
-            expiresAt: m.expiresAt,
-            surfaces: m.surfaces.map(({ id, kind, layers, coverage }) => ({ id, kind, layers, coverage })),
-            ageSeconds: freshness.ageSeconds,
-            freshness,
-            ...(outlookFrames > 0 ? { outlookFrames } : {})
-          } };
-        } catch (caught) {
-          // One model's storage read failing leaves the others listed; its Problem has no cache state, so the catalog is not cached.
-          const error = caught instanceof StorageUnavailableError ? asProblem(caught) : caught;
-          if (error instanceof Problem && ['publication-unavailable', 'publication-invalid', 'publication-incomplete', 'not-retained'].includes(error.code)) {
-            if (error.code === 'publication-invalid' || error.code === 'publication-incomplete') console.warn('Catalog publication unavailable', { model, code: error.code });
-            return { observed: error, row: unavailableCatalogModel(model, error.code) };
-          }
-          throw error;
-        }
-      })
-    );
-    // The Worker version that built this representation, so a deployment check can tell an old isolate's catalog apart.
-    const deployment = c.env.AV_DEPLOYMENT_ID ? { deploymentId: c.env.AV_DEPLOYMENT_ID } : {};
-    const expiries = results.flatMap(({ row }) => row.expiresAt === undefined ? [] : [row.expiresAt]);
-    const expiresAt = expiries.length ? new Date(Math.min(...expiries.map(Date.parse))).toISOString() : undefined;
+    const reqScope = new AbortController(), deadlineAt = Date.now() + DEFAULT_REQUEST_TIMEOUT_MS;
+    const deadlineTimer = setTimeout(() => reqScope.abort(new ResourceLimitError('Catalog read deadline exceeded')), DEFAULT_REQUEST_TIMEOUT_MS);
+    const signal = AbortSignal.any([c.req.raw.signal, reqScope.signal]);
     try {
-      return await discovery(c, () => ({ models: results.map(({ row }) => row), ...deployment }), results.map(({ observed }) => observed), expiries, expiresAt);
-    } catch (error) {
-      if (!(error instanceof Problem) || error.code !== 'not-retained') throw error;
-      const now = Date.now();
-      const models = results.map(({ row }) => row.expiresAt !== undefined && Date.parse(row.expiresAt) <= now
-        ? unavailableCatalogModel(row.model, 'not-retained') : row);
-      return finish(c.req.raw, json({ models, ...deployment }));
+      const results = await Promise.all(
+        Object.entries(products).map(async ([model, product]): Promise<{ row: CatalogModelEntry; observed: ModelPointer | Problem }> => {
+          let ptr: StoredModelPointer | undefined, retried = false;
+          for (;;) {
+            try {
+              ptr ??= await pointer(c.env.BUCKET, model, false, c.executionCtx, signal);
+              const entry = await admit(c.env.BUCKET, model, ptr.latestBuildId, c.executionCtx, ptr, signal);
+              const m = await manifest(c.env.BUCKET, model, ptr.latestBuildId, entry, c.executionCtx, product, signal);
+              const freshness = computeFreshness(m), outlookFrames = m.frames.length - (m.mapFrameCount ?? m.frames.length);
+              return { observed: ptr, row: {
+                ...catalogMetadata.get(model)!,
+                available: true,
+                latest: latestPath(model),
+                latestBuildId: m.buildId,
+                ...rollbackFields(ptr),
+                cycle: m.cycle,
+                expiresAt: m.expiresAt,
+                surfaces: m.surfaces.map(({ id, kind, layers, coverage }) => ({ id, kind, layers, coverage })),
+                ageSeconds: freshness.ageSeconds,
+                freshness,
+                ...(outlookFrames > 0 ? { outlookFrames } : {})
+              } };
+            } catch (caught) {
+              // Retry a transient storage read at most once per model and request; an unavailable model leaves the others listed uncached.
+              c.req.raw.signal.throwIfAborted();
+              const storage = caught instanceof StorageUnavailableError;
+              if (storage && !retried && !reqScope.signal.aborted && Date.now() < deadlineAt) { retried = true; continue; }
+              if (storage || (reqScope.signal.aborted && caught === reqScope.signal.reason)) {
+                console.error('Storage read failed', storage ? (caught.cause ?? caught.message) : caught);
+                return { observed: new Problem(503, 'storage-unavailable', 'Publication or archive unavailable'), row: unavailableCatalogModel(model, 'storage-unavailable') };
+              }
+              if (caught instanceof Problem && (CATALOG_MODEL_ERRORS as readonly string[]).includes(caught.code)) {
+                const code = caught.code as CatalogModelError;
+                if (code === 'publication-invalid' || code === 'publication-incomplete') console.warn('Catalog publication unavailable', { model, code });
+                return { observed: caught, row: unavailableCatalogModel(model, code) };
+              }
+              throw caught;
+            }
+          }
+        })
+      );
+      // The Worker version that built this representation, so a deployment check can tell an old isolate's catalog apart.
+      const deployment = c.env.AV_DEPLOYMENT_ID ? { deploymentId: c.env.AV_DEPLOYMENT_ID } : {};
+      const expiries = results.flatMap(({ row }) => row.expiresAt === undefined ? [] : [row.expiresAt]);
+      const expiresAt = expiries.length ? new Date(Math.min(...expiries.map(Date.parse))).toISOString() : undefined;
+      try {
+        return await discovery(c, () => ({ models: results.map(({ row }) => row), ...deployment }), results.map(({ observed }) => observed), expiries, expiresAt);
+      } catch (error) {
+        if (!(error instanceof Problem) || error.code !== 'not-retained') throw error;
+        const now = Date.now();
+        const models = results.map(({ row }) => row.expiresAt !== undefined && Date.parse(row.expiresAt) <= now
+          ? unavailableCatalogModel(row.model, 'not-retained') : row);
+        return finish(c.req.raw, json({ models, ...deployment }));
+      }
+    } finally {
+      clearTimeout(deadlineTimer);
+      reqScope.abort();
     }
   }
 );
@@ -306,22 +333,26 @@ async function pinnedBuild(c: Context<Env>) {
 }
 const pinnedManifest = async (c: Context<Env>) => (await pinnedBuild(c)).manifest;
 
+const noSeries = (): never => fail(404, 'unknown-resource', 'No series copy of this build');
+
 app.get(ROUTES.dataLayout.path, async c => {
   query(new URL(c.req.url), []);
   const { entry, manifest: m } = await pinnedBuild(c);
+  const mapData = requireMapData(m, entry);
   return edgeRevalidate(await cached(c.req.raw, m.expiresAt, c.executionCtx, async () => {
     const bytes = await frameLayout(c.env.BUCKET, m, entry, c.executionCtx, c.req.raw.signal);
     return response(bytes, 'application/json; charset=utf-8', m.expiresAt, await sha256Hex(bytes));
-  }));
+  }, mapCacheRepresentation(mapData)));
 });
 app.get(ROUTES.dataFrame.path, async c => {
   query(new URL(c.req.url), []);
   const frame = validateId(requiredParam(c, 'frame'));
   const { entry, manifest: m } = await pinnedBuild(c);
+  const mapData = requireMapData(m, entry);
   return edgeRevalidate(await cached(c.req.raw, m.expiresAt, c.executionCtx, async () => {
     const loaded = await windFrame(c.env.BUCKET, m, entry, frame, c.executionCtx, c.req.raw.signal);
     return response(loaded.bytes as Uint8Array<ArrayBuffer>, 'application/json; charset=utf-8', m.expiresAt, loaded.sha256);
-  }));
+  }, mapCacheRepresentation(mapData)));
 });
 
 /** A chunk span as its URL names it (`kind`, then `tile` or `first-last`), or a 400. */
@@ -350,36 +381,31 @@ app.get(ROUTES.dataPack.path, async c => {
   if (named.length > WIND_PACK_MAX_QUERY_CHARS || list.length > WIND_PACK_MAX_SPANS) fail(400, 'invalid-parameter', 'Invalid wind pack');
   const spans = list.map(item => { const at = item.indexOf(':'); return chunkSpan(item.slice(0, Math.max(0, at)), item.slice(at + 1)); });
   const { entry, manifest: m } = await pinnedBuild(c);
+  const mapData = requireMapData(m, entry);
+  const variant = mapCacheRepresentation(mapData);
   return gzipOnSend(edgeRevalidate(await cached(canonicalRequest(c.req.raw, url, { spans: named }), m.expiresAt, c.executionCtx, async () => {
     // Sized from the descriptor before any chunk is read.
     const { bytes, chunkBytes } = await windSpanBytes(c.env.BUCKET, m, entry, frame, spans, c.executionCtx, c.req.raw.signal);
     if (bytes > WIND_PACK_MAX_BYTES) fail(400, 'invalid-parameter', 'Wind pack exceeds byte budget');
     // Neighbouring spans of one shard are one R2 read: a download names a shard's chunks in order. Each group's bytes
     // go to `at`, where the spans before it end.
-    const groups: Array<{ kind: string; spans: Array<{ start: number; count: number }>; at: number }> = [];
-    let at = 0;
-    for (const [i, span] of spans.entries()) {
-      const group = groups.at(-1), head = group?.spans[0], tail = group?.spans.at(-1);
-      if (group && head && tail && group.kind === span.kind && Math.floor(head.start / WIND_INDEX_ENTRIES) === Math.floor(span.start / WIND_INDEX_ENTRIES)
-        && span.start >= tail.start + tail.count && (span.start + span.count - head.start) * chunkBytes[i]! <= PACK_RANGE_BYTES) group.spans.push(span);
-      else groups.push({ kind: span.kind, spans: [span], at });
-      at += span.count * chunkBytes[i]!;
-    }
+    const groups = windSpanRanges(spans, chunkBytes, { maxRangeBytes: PACK_RANGE_BYTES });
     const body = new Uint8Array(bytes);
     await mapBounded(groups, PACK_READS, c.req.raw.signal, (group, reads) =>
       windSpans(c.env.BUCKET, m, entry, frame, group.kind, group.spans, c.executionCtx, reads, { body, at: group.at }));
-    return response(body, 'application/octet-stream', m.expiresAt, `pack-${frame}-${await sha256Hex(new TextEncoder().encode(named))}`);
-  })));
+    return response(body, 'application/octet-stream', m.expiresAt, `pack-${frame}-${await sha256Hex(new TextEncoder().encode(`${named}|${variant}`))}`);
+  }, variant)));
 });
 
 app.get(ROUTES.dataChunk.path, async c => {
   query(new URL(c.req.url), []);
   const frame = validateId(requiredParam(c, 'frame')), { kind, start, count } = chunkSpan(requiredParam(c, 'kind'), requiredParam(c, 'tile'));
   const { entry, manifest: m } = await pinnedBuild(c);
+  const mapData = requireMapData(m, entry);
   return gzipOnSend(edgeRevalidate(await cached(c.req.raw, m.expiresAt, c.executionCtx, async () => {
     const chunk = await windChunk(c.env.BUCKET, m, entry, frame, kind, start, c.executionCtx, c.req.raw.signal, count);
     return response(chunk as Uint8Array<ArrayBuffer>, 'application/octet-stream', m.expiresAt, chunk.etag);
-  })));
+  }, mapCacheRepresentation(mapData))));
 });
 
 /**
@@ -388,10 +414,11 @@ app.get(ROUTES.dataChunk.path, async c => {
  */
 get(ROUTES.series, async c => {
   const { entry, manifest: m } = await pinnedBuild(c);
+  const mapData = requireMapData(m, entry, noSeries);
   return edgeRevalidate(await cached(c.req.raw, m.expiresAt, c.executionCtx, async () => {
     const { index } = await seriesIndex(c.env.BUCKET, m, entry, c.executionCtx, c.req.raw.signal);
     return json({ frames: index.frames, kinds: index.kinds.map(kind => ({ kind: kind.kind, chunkBytes: kind.chunkBytes, window: kind.window, chunks: kind.pages.reduce((sum, page) => sum + page.count, 0) })) }, m.expiresAt);
-  }));
+  }, mapCacheRepresentation(mapData)));
 });
 /**
  * `GET …/series/pack?runs=kind:window:first-last,…`: chunks of the build's series copy, each as one window of frames,
@@ -411,14 +438,16 @@ app.get(ROUTES.seriesPack.path, async c => {
     return { kind: run[1]!, window: Number(run[2]), start, count: end - start + 1 };
   });
   const { entry, manifest: m } = await pinnedBuild(c);
+  const mapData = requireMapData(m, entry, noSeries);
+  const variant = mapCacheRepresentation(mapData);
   // `order=frame` keeps the cache key of a request that omits `order`.
   const canonical: Record<string, string> = { runs: named };
   if (order === 'plane') canonical.order = 'plane';
   return gzipOnSend(edgeRevalidate(await cached(canonicalRequest(c.req.raw, url, canonical), m.expiresAt, c.executionCtx, async () => {
     const bytes = await seriesChunks(c.env.BUCKET, m, entry, runs, c.executionCtx, c.req.raw.signal, order);
-    const tag = await sha256Hex(new TextEncoder().encode(order === 'plane' ? `${named}|plane` : named));
+    const tag = await sha256Hex(new TextEncoder().encode(order === 'plane' ? `${named}|plane|${variant}` : `${named}|${variant}`));
     return response(bytes, 'application/octet-stream', m.expiresAt, order === 'plane' ? `series-plane-${tag}` : `series-${tag}`);
-  })));
+  }, variant)));
 });
 async function liveTile(c: Context<Env>, read: typeof launchTile, version: string) {
   const { manifest: m } = await pinnedBuild(c);
@@ -435,21 +464,22 @@ get(ROUTES.xc, c => liveTile(c, xcTile, 'xc-v1'));
  * The launch history (`@av/contracts/history`): kept runs, a kept run's manifest and its launch tiles, after the build expires.
  * Answers are cached to the end of the UTC hour, keyed by deployment, so a withdrawn run is served for an hour at most.
  */
-const kept = (c: Context<Env>, build: (until: number) => Promise<Response>) => {
+const kept = (c: Context<Env>, url: URL, params: Record<string, string>, build: (until: number) => Promise<Response>) => {
   const until = historyUntil();
-  return cached(c.req.raw, undefined, c.executionCtx, () => build(until), `history-v1:${c.env.AV_DEPLOYMENT_ID ?? 'local'}:${until}`, until);
+  // Keyed on the query the route reads alone: no other spelling of a request is a second entry, each a miss that lists the bucket.
+  return cached(canonicalRequest(c.req.raw, url, params), undefined, c.executionCtx, () => build(until), `history-v1:${c.env.AV_DEPLOYMENT_ID ?? 'local'}:${until}`, until);
 };
-get(ROUTES.historyRuns, async c => {
-  const model = modelId(c);
-  return edgeRevalidate(await kept(c, async () => taggedJson(await keptRuns(c.env.BUCKET, model, c.executionCtx, c.req.raw.signal))));
+get(ROUTES.historyRuns, async (c, url) => {
+  const model = modelId(c), month = url.searchParams.get('month') ?? undefined;
+  return edgeRevalidate(await kept(c, url, month ? { month } : {}, async () => taggedJson(await keptRuns(c.env.BUCKET, model, month, c.executionCtx, c.req.raw.signal))));
 });
-get(ROUTES.historyRun, async c => {
+get(ROUTES.historyRun, async (c, url) => {
   const model = modelId(c), buildId = requiredParam(c, 'buildId');
-  return edgeRevalidate(await kept(c, async until => json(await keptManifest(c.env.BUCKET, model, buildId, until, c.executionCtx, c.req.raw.signal), undefined, `kept-${buildId}`)));
+  return edgeRevalidate(await kept(c, url, {}, async until => json(await keptManifest(c.env.BUCKET, model, buildId, until, c.executionCtx, c.req.raw.signal), undefined, `kept-${buildId}`)));
 });
-get(ROUTES.historyLaunches, async c => {
+get(ROUTES.historyLaunches, async (c, url) => {
   const model = modelId(c), buildId = requiredParam(c, 'buildId'), tile = { z: requiredParam(c, 'z'), x: requiredParam(c, 'x'), y: requiredParam(c, 'y') };
-  return edgeRevalidate(await kept(c, async until => {
+  return edgeRevalidate(await kept(c, url, {}, async until => {
     const m = await keptManifest(c.env.BUCKET, model, buildId, until, c.executionCtx, c.req.raw.signal);
     const { bytes, sha256 } = await historyTile(c.env.BUCKET, m, until, tile, c.executionCtx, c.req.raw.signal);
     return response(bytes, 'application/octet-stream', undefined, sha256);
@@ -497,7 +527,10 @@ get(
 
 get(
   ROUTES.profile,
-  async (c, url) => serveProfile(c.req.raw, c.env.BUCKET, c.executionCtx, await pinnedManifest(c), url)
+  async (c, url) => {
+    const { manifest: m, entry } = await pinnedBuild(c);
+    return serveProfile(c.req.raw, c.env.BUCKET, c.executionCtx, m, entry, url);
+  }
 );
 
 get(

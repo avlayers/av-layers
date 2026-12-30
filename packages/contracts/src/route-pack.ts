@@ -4,6 +4,7 @@
  * (client) own the bytes; `routePackBlocks` counts the packs over a grid. `version=2` adds native categorical
  * donors. Version 1 stays readable; fine-grid categories leave hazard completeness unknown.
  */
+import { renderedFrames, type ManifestV5 } from './publication.js';
 import { SAMPLE_BLOCK_SIZE } from './format.js';
 import { planPreparedSample, sampleScratch } from './sample-reduction.js';
 import { prepareGridGeometry, type Grid } from './geometry.js';
@@ -114,6 +115,50 @@ interface RoutePackHeader {
   readonly scales: readonly number[];
 }
 
+interface PackLayout {
+  readonly grid: Grid;
+  readonly isNative: boolean;
+  readonly slots: ReadonlyMap<string, { day: number; frame: number }>;
+  readonly days: readonly (readonly string[])[];
+}
+type PackManifest = Pick<ManifestV5, 'buildId' | 'surfaces' | 'frames' | 'mapFrameCount'>;
+const layouts = new WeakMap<PackManifest, PackLayout>();
+
+/** One day's ordered ids and each frame's inverse lookup, shared by admission and both route readers. */
+export function routePackLayout(manifest: PackManifest): PackLayout | null {
+  const prior = layouts.get(manifest);
+  if (prior) return prior;
+  const surface = routePackSurface(manifest.surfaces);
+  if (!surface) return null;
+  const frames = renderedFrames(manifest), slots = new Map<string, { day: number; frame: number }>();
+  const days = routePackDays(frames, surface.grid).map(([first, count], day) =>
+    Array.from({ length: count }, (_, frame) => {
+      const id = frames[first + frame]!.id;
+      slots.set(id, { day, frame });
+      return id;
+    }));
+  const layout = { grid: surface.grid, isNative: surface.kind === 'native', slots, days };
+  layouts.set(manifest, layout);
+  return layout;
+}
+
+const isArr = Array.isArray;
+const isObj = (v: unknown): v is object => Boolean(v) && typeof v === 'object';
+const nat = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
+const isPair = (v: unknown): v is readonly [number, number] => isArr(v) && v.length === 2 && nat(v[0]) && nat(v[1]);
+
+/** Accept exactly the clipped block and ordered frame ids requested from this run. */
+export function routePackMatches(header: RoutePackHeader, manifest: PackManifest, block: readonly [number, number], day: number): boolean {
+  const layout = nat(day) && isPair(block) ? routePackLayout(manifest) : null;
+  const ids = layout?.days[day];
+  if (!layout || !ids || !isObj(header) || (header.version !== 1 && header.version !== 2)
+    || !isPair(header.block) || !isArr(header.frames)
+    || header.buildId !== manifest.buildId || header.block[0] !== block[0] || header.block[1] !== block[1]) return false;
+  const [cols, rows] = routePackCells(layout.grid, block);
+  return cols > 0 && rows > 0 && header.columns === cols && header.rows === rows
+    && header.frames.length === ids.length && ids.every((id, i) => header.frames[i] === id);
+}
+
 /**
  * One pack: `values` and `flags` hold layer-major, then frame, then cell (row-major) entries. Each entry is the
  * `/samples` sample at the cell's centre, a no-lift sample keeping its own value; a flag is the sample's status
@@ -168,27 +213,34 @@ export function encodeRoutePack(pack: RoutePack): Uint8Array {
   return out;
 }
 
-function routePackLayout(bytes: Uint8Array) {
+function readPackLayout(bytes: Uint8Array) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (bytes.byteLength < 8 || view.getUint32(0, true) !== MAGIC) throw new RangeError('Not a route pack');
   const length = view.getUint32(4, true);
   if (8 + length > bytes.byteLength) throw new RangeError('Route pack header is cut short');
   const header = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + length))) as RoutePackHeader & { native?: Omit<NonNullable<RoutePack['native']>, 'values' | 'flags'> };
+  const n = header?.native;
+  const bad = () => { throw new RangeError('Route pack does not match its header'); };
+  if (!isObj(header) || typeof header.buildId !== 'string'
+    || !isPair(header.block)
+    || ![header.frames, header.layers, header.scales].every(isArr)
+    || !nat(header.columns) || !header.columns || !nat(header.rows) || !header.rows
+    || (n !== undefined && (!isObj(n) || ![n.layers, n.cells, n.scales].every(isArr)))) bad();
   const count = header.layers.length * header.frames.length * header.columns * header.rows, valuesAt = 8 + length + (length % 2);
-  const nativeCount = header.native ? header.native.layers.length * header.frames.length * header.native.cells.length : 0;
-  if ((header.version !== 1 && header.version !== 2) || (header.version === 1 && header.native) ||
-      ![count, nativeCount].every(n => Number.isSafeInteger(n) && n >= 0) ||
-      header.scales.length !== header.layers.length || (header.native && (header.native.scales.length !== header.native.layers.length || header.native.cells.length > ROUTE_PACK_SIDE ** 2 * 4)) || valuesAt + (count + nativeCount) * 3 !== bytes.byteLength) throw new RangeError('Route pack does not match its header');
+  const nativeCount = n ? n.layers.length * header.frames.length * n.cells.length : 0;
+  if ((header.version !== 1 && header.version !== 2) || (header.version === 1 && n) ||
+      !nat(count) || !nat(nativeCount) ||
+      header.scales.length !== header.layers.length || (n && (n.scales.length !== n.layers.length || n.cells.length > ROUTE_PACK_SIDE ** 2 * 4)) || valuesAt + (count + nativeCount) * 3 !== bytes.byteLength) bad();
   return { header, view, valuesAt, count, nativeCount };
 }
 
 /** Validate the full pack before caching it without allocating cell arrays. */
 export function routePackHeader(bytes: Uint8Array): RoutePackHeader {
-  return routePackLayout(bytes).header;
+  return readPackLayout(bytes).header;
 }
 
 export function decodeRoutePack(bytes: Uint8Array): RoutePack {
-  const { header, view, valuesAt, count, nativeCount } = routePackLayout(bytes);
+  const { header, view, valuesAt, count, nativeCount } = readPackLayout(bytes);
   const values = new Int16Array(count);
   for (let i = 0; i < count; i++) values[i] = view.getInt16(valuesAt + i * 2, true);
   let native: RoutePack['native'];

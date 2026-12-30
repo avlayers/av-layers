@@ -15,7 +15,14 @@ export async function generateOfflineFixture(out: string, now = Date.now(), fram
   const provider = syntheticProvider(product.grid, { id: 'synthetic-offline', provider: 'SYNTHETIC offline fixture; not weather data', cycle,
     intervalHours: product.intervalHours, edit(frame, hour) {
       const field = (base: number) => ({ values: Float32Array.from(frame.activeIndices, index => base + hour * 0.5 + (index % product.grid.width) * 0.2), missing: new Uint8Array(frame.activeIndices.length) });
-      frame.auxSurface = { u10mMps: field(4), v10mMps: field(2) };
+      const scalar = (at: (index: number) => number) => ({ values: Float32Array.from(frame.activeIndices, at), missing: new Uint8Array(frame.activeIndices.length) });
+      frame.auxSurface = {
+        u10mMps: field(4),
+        v10mMps: field(2),
+        cloudTotalPct: scalar(index => Math.min(100, 35 + (hour % 6) * 6 + (index % product.grid.width) * 4)),
+        cloudLowPct: scalar(index => Math.min(100, 20 + (hour % 6) * 5 + (index % product.grid.width) * 3)),
+        visibilityM: scalar(index => 2500 + (hour % 4) * 500 + (index % product.grid.width) * 600)
+      };
       frame.auxLevels = { uWindMps: [field(6), field(9), field(12)], vWindMps: [field(3), field(5), field(7)] };
     } });
   return buildForecast({ out, product, mask, provider, wholeDomain: await syntheticWholeDomain(out, product), deriveOptions: { daylightOnly: false }, numericWind: true });

@@ -261,6 +261,8 @@ function activeInterval(intervals: readonly FrameInterval[], t: number): { reado
 /** Result of causally integrating a route forward from `(atM = 0, etaMs = startMs)` to `length`. */
 interface CausalRouteResult {
   readonly unforecastM: number;
+  /** From here on a computed airspeed ETA relies on at least one assumed wind. */
+  readonly unforecastFromM: number | null;
   readonly legs: LegWind[];
   readonly legSpeedMps: (number | null)[];
   readonly speedSpans: SpeedSpan[];
@@ -308,7 +310,7 @@ function createCausalState(
     samples: stillSamples.map(sample => ({ ...sample, etaMs: Infinity, frame: null as string | null })),
     values: stillSamples.map((): RouteSampleValues | null => null),
     speedSpans, pushSpan,
-    x: 0, elapsedMs: Math.max(0, plan.launchDwellMs ?? 0), nextSample: 1, unforecastM: 0,
+    x: 0, elapsedMs: Math.max(0, plan.launchDwellMs ?? 0), nextSample: 1, unforecastM: 0, unforecastFromM: null as number | null,
     blocked: false, blockedX: Infinity, blockedMs: Infinity, blockedFrame: null as string | null, blockedLeg: -1,
     maxSteps: (segments.length + intervals.length + 2) * 4, steps: 0
   };
@@ -346,7 +348,11 @@ function stepCausal(
   }
   state.pushSpan(state.x, x1, v);
   stat.distM += dx; stat.dtSec += dtSec;
-  if (wind) addWind(stat, wind, state.x, x1, dx); else state.unforecastM += dx;
+  if (wind) addWind(stat, wind, state.x, x1, dx);
+  else {
+    state.unforecastFromM ??= state.x;
+    state.unforecastM += dx;
+  }
   return { blocked: false, v, x1, nextElapsedMs };
 }
 
@@ -359,13 +365,13 @@ function finishCausal(state: CausalState, speedMps: number, unreached: (RouteSam
     return stat.dtSec > 0 ? stat.distM / stat.dtSec : speedMps;
   });
   return {
-    legs, legSpeedMps, speedSpans: state.speedSpans, blockedAtM: state.blocked && !wholeLegBlocked ? state.blockedX : null,
+    legs, legSpeedMps, unforecastFromM: state.unforecastFromM, speedSpans: state.speedSpans, blockedAtM: state.blocked && !wholeLegBlocked ? state.blockedX : null,
     blockedFrame: state.blocked ? state.blockedFrame : null,
     samples: state.samples, values: state.values, unreached, unforecastM: state.unforecastM
   };
 }
 
-const EMPTY_CAUSAL: CausalRouteResult = { unforecastM: 0, legs: [], legSpeedMps: [], speedSpans: [], blockedAtM: null, blockedFrame: null, samples: [], values: [], unreached: [] };
+const EMPTY_CAUSAL: CausalRouteResult = { unforecastM: 0, unforecastFromM: null, legs: [], legSpeedMps: [], speedSpans: [], blockedAtM: null, blockedFrame: null, samples: [], values: [], unreached: [] };
 
 type CausalQuery = readonly [index: number, frame: string | null, etaMs: number];
 
@@ -550,11 +556,12 @@ const NAMED_SHARE = 0.1, NAMED_MIN_M = 2000;
 /**
  * Pick one verdict for the route. A known hazard in a reached sample, crossed cell or parent model
  * takes priority over gaps elsewhere. `groundM` is the terrain each sample must clear (`clearedGround`).
+ * A null line evaluates weather alone and leaves terrain clearance unassessed.
  */
 export function verdict(
   samples: readonly RouteSample[],
   values: readonly (RouteSampleValues | null)[],
-  groundM: readonly (number | null)[],
+  groundM: readonly (number | null)[] | null,
   legs: readonly LegWind[],
   lengthM: number,
   speedMps: number,
@@ -587,7 +594,7 @@ export function verdict(
     }
   }
   const span: Record<Condition, number> = { hazard: 0, nolift: 0, low: 0, unstable: 0, advisory: 0, weak: 0, good: 0, none: 0 };
-  const sampleConditions = values.map((value, i) => condition(value, groundM[i] === undefined ? NaN : groundM[i]!));
+  const sampleConditions = values.map((value, i) => condition(value, groundM === null ? null : groundM[i] === undefined ? NaN : groundM[i]!));
   const runs = conditionRuns(samples, sampleConditions, lengthM);
   for (const [start, end, kind] of runs) span[kind] += end - start;
   const named = Math.max(NAMED_MIN_M, NAMED_SHARE * lengthM), trailing = runs.at(-1);
@@ -633,7 +640,7 @@ export function verdict(
   let lowest: { m: number; cloudBase: boolean } | null = null;
   for (const [i, value] of values.entries()) {
     const ceiling = value ? pilotCeiling(value.liftMslM, value.cloudBaseM) : null;
-    if (ceiling && groundM[i] !== null && (!lowest || ceiling.m < lowest.m)) lowest = ceiling;
+    if (ceiling && groundM?.[i] !== null && (!lowest || ceiling.m < lowest.m)) lowest = ceiling;
   }
   if (crossedChecksIncomplete || samples.some((sample, i) => Number.isFinite(sample.etaMs) && !!values[i]?.hazardChecksIncomplete)) return { kind: 'unchecked', m: lowest?.m ?? null };
   return lowest ? { kind: 'ceiling', ...lowest } : { kind: 'weak' };

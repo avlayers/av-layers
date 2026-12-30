@@ -1,4 +1,4 @@
-/** Readiness marks the preview bench pairs by `detail`; docs/preview-performance.md lists them. */
+/** Readiness marks the preview bench pairs by `detail`; docs/preview-performance.md says how to read them. */
 type TraceMark = 'av:requested' | 'av:metadata-ready' | 'av:bytes-ready' | 'av:prepared' | 'av:uploaded' | 'av:painted' | 'av:presented' | 'av:settled' | 'av:cleared' | 'av:launches';
 
 /** `launches`: launches in view with wind sectors, split into final, pending, and unsupported, ms from the new hour, and dev builds' demotions. */

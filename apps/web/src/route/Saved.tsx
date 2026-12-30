@@ -5,7 +5,7 @@ import { drawing, path } from '@av/sky/svg';
 import { Icon, IconButton, Mark, Svg } from '@av/ui';
 import { markOf } from '../core/assessment.ts';
 import { format } from '../core/format.ts';
-import { isSameLine, keptRoute } from '../core/routes.ts';
+import { CLEARANCE, isSameLine, keptRoute } from '../core/routes.ts';
 import { S, type SavedRoute } from '../core/state.ts';
 import { useLoadedRows } from '../parts/loadedRows.ts';
 import { briefCall } from './brief.ts';
@@ -33,15 +33,16 @@ interface SavedRowProps {
   readonly route: SavedRoute;
   readonly isLoaded: boolean;
 }
-function SavedRow({ route: { id, name, points }, isLoaded }: SavedRowProps) {
+function SavedRow({ route: { id, name, points, controlled }, isLoaded }: SavedRowProps) {
   const length = format().distance(lengthOf(points));
-  const isHere = isSameLine(points, S.route.points);
+  const isHere = controlled === S.route.controlled && isSameLine(points, S.route.points);
+  const title = controlled ? `${CLEARANCE} · ${name}` : name;
   const call = isLoaded ? callOf(points, isHere) : WAITING;
   return (
     <div class="route-row" data-here={isHere ? '' : undefined}>
-      <button data-act={`route-load:${id}`} aria-label={`${name}, ${length}`}>
+      <button data-act={`route-load:${id}`} aria-label={`${title}, ${length}`}>
         <Svg of={thumb(points)} />
-        <b>{name}</b>
+        <b>{title}</b>
         <span>
           {length}
           <Mark kind={markOf(call)} soft={call.soft} />

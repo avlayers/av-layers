@@ -1,5 +1,5 @@
 /** The state of the app: one plain object. The screen is drawn from it, and commands change it. */
-import type { FieldId, Run, WindHeight, XcMode, XcOptions, XcPolar } from '@av/feed';
+import type { FieldId, Run, WindHeight, XcEstimate, XcMode, XcOptions, XcPolar, XcShape, XcWindow } from '@av/feed';
 import type { View } from '@av/map';
 import {
   DEFAULT_LIMITS,
@@ -66,10 +66,16 @@ export interface LinkedMoment {
   readonly place: LatLon;
   /** Not only the nearest full hour. */
   readonly isExact: boolean;
+  /** The route points or glide goal opened by a driver link. */
+  readonly pickup?: readonly Pos[] | Pos | null;
   readonly t: number;
   readonly zone: string;
 }
 
+export interface XcState extends XcOptions {
+  readonly hatches: boolean;
+  readonly start: XcWindow;
+}
 /** Range of the opacity of the colours. */
 export const OPACITY: ValueRange = [0.15, 1];
 export interface MapState extends Record<Overlay, boolean>, View {
@@ -105,8 +111,20 @@ interface GlideState {
   wing: GlideSettings | null;
 }
 
+export const NO_SCHEDULE = {
+  legSpeeds: null,
+  launchDwellS: 0,
+  scheduledStartMs: null,
+  scheduledRun: null,
+  scheduledPolar: null,
+  suggestedMode: null
+};
+
 /** The open route. Distances and times are calculated from it (route/flight.ts). */
 export interface RouteState {
+  /** Search choice for this visit. A link can only carry the warning on the selected line. */
+  includeControlled?: XcEstimate['controlled'];
+  controlled?: XcEstimate['controlled'];
   points: readonly Pos[];
   /** Average speed with the climbs, m/s: in still air, or over the ground with `overGround`. */
   speed: number;
@@ -119,9 +137,9 @@ export interface RouteState {
   launchDwellS: number;
   /** Departure epoch ms for which `legSpeeds` and `launchDwellS` were computed; null if none. */
   scheduledStartMs: number | null;
-  /** Forecast run for which an XC suggestion was computed; null for linked routes or manual lines. */
-  scheduledRun: Pick<Run, 'model' | 'cycle'> | null;
-  /** Wing polar used for an XC suggestion; null for linked routes or manual lines. */
+  /** Forecast run for which an XC suggestion was computed; null for manual lines. */
+  scheduledRun: Pick<Run, 'model' | 'cycle' | 'buildId'> | null;
+  /** Wing polar used for an XC suggestion; null for manual lines. */
   scheduledPolar: XcPolar | null;
   /** Suggested XC mode currently applied (`fai`, `flat`, `oar`, `open`), or null. */
   suggestedMode: XcMode | null;
@@ -137,6 +155,7 @@ export interface RouteState {
   history: readonly RouteStep[];
 }
 export interface RouteStep {
+  readonly controlled?: XcEstimate['controlled'];
   readonly points: readonly Pos[];
   readonly along: number | null;
   readonly speed: number;
@@ -145,7 +164,7 @@ export interface RouteStep {
   readonly legSpeeds: readonly number[] | null;
   readonly launchDwellS: number;
   readonly scheduledStartMs: number | null;
-  readonly scheduledRun: Pick<Run, 'model' | 'cycle'> | null;
+  readonly scheduledRun: Pick<Run, 'model' | 'cycle' | 'buildId'> | null;
   readonly scheduledPolar: XcPolar | null;
   readonly suggestedMode: XcMode | null;
   /** Restored only when the step changed time (e.g. applying a suggested XC task). */
@@ -161,6 +180,7 @@ export interface Extent {
   readonly max: number;
 }
 export interface SavedRoute {
+  readonly controlled?: XcEstimate['controlled'];
   readonly id: string;
   readonly name: string;
   readonly points: readonly Pos[];
@@ -298,11 +318,19 @@ export interface State {
   saved: readonly Spot[];
   /** The position of the pilot and its time, epoch ms. */
   me: { readonly at: Pos; readonly ms: number } | null;
-  xc: XcOptions;
+  xc: XcState;
   map: MapState;
 }
 
-export const NEW_XC: XcOptions = { shape: 'open', window: 'hour', polar: 'pg-sport' };
+export const NEW_XC: XcState = { shape: 'open', window: 'day', polar: 'pg-sport', hatches: true, start: 'day' };
+export const XC_SHAPES: readonly XcShape[] = ['open', 'triangle'];
+export const XC_WINDOWS: readonly XcWindow[] = ['hour', 'day'];
+export const XC_WING_NAMES: Readonly<Record<XcPolar, string>> = {
+  'pg-club': 'Club',
+  'pg-sport': 'Sport',
+  'pg-comp': 'Comp',
+  'hang-glider': 'HG'
+};
 
 /** Height above the ground of a start from a slope, m. */
 export const OFF_SLOPE = 10;
@@ -384,12 +412,7 @@ const initial = (): State => ({
     speed: kmh(20),
     overGround: false,
     own: null,
-    legSpeeds: null,
-    launchDwellS: 0,
-    scheduledStartMs: null,
-    scheduledRun: null,
-    scheduledPolar: null,
-    suggestedMode: null,
+    ...NO_SCHEDULE,
     selected: null,
     along: null,
     drawing: false,
@@ -460,8 +483,13 @@ export const ownSpeed = ({ route }: State): Pick<RouteState, 'speed' | 'overGrou
 /** The settings of the open glide. */
 export const glideWing = ({ glide, wing }: State): GlideSettings => glide.wing ?? wing;
 
+/** A new line or glide goal replaces the plan from a driver link. */
+export function pickupPlan(): readonly Pos[] | Pos | null {
+  if (S.pane === 'route') return S.route.points;
+  return S.pane === 'glide' ? S.glide.goal : null;
+}
 /** The open place, also while it is loading, or else the centre of the map. */
-export const middle = (): LatLon => S.requested ?? S.site ?? latLon([S.map.x, S.map.y]);
+export const middle = (): LatLon => S.requested ?? openPlace(S) ?? latLon([S.map.x, S.map.y]);
 /** Greatest age of a position of the device, ms. */
 const POSITION_MS = 10 * MINUTE_MS;
 export const positionNow = (): Pos | null => (S.me && Date.now() - S.me.ms < POSITION_MS ? S.me.at : null);

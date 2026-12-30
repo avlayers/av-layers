@@ -1,8 +1,9 @@
 import { resolvedWindUnit, shortTimeZoneNameAt, timeZoneOffsetMinutesAt, type DisplayUnits, type PinnedBuild, type WindSpeedUnit } from '@av/client';
 import type { XcPolarId, XcRouteMode } from '@av/contracts/layers';
 import { METRES_PER_MILE } from '@av/contracts/units';
-import type { RouteEstimateResponse } from '@av/contracts/xc-route';
+import type { RouteEstimateResponse, XcWindowMode } from '@av/contracts/xc-route';
 import type { WindgramTheme } from '@av/windgram';
+import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { PackState } from '../../app/pack-wiring';
 import { openRouteSnowglobe, syncRouteSnowglobe } from '../../app/snowglobe-state';
@@ -31,6 +32,7 @@ export type RouteMode = 'xc' | 'wave';
 
 /** How much of the strip shows: the head, the head and the profile, or a taller profile. */
 export type Sheet = 'peek' | 'half' | 'full';
+const CHECK_CLEARANCE = 'Check clearance';
 const SHEET_WORD: Readonly<Record<Sheet, string>> = { full: 'large', half: 'small', peek: 'hidden' };
 
 export interface RouteActions {
@@ -40,7 +42,7 @@ export interface RouteActions {
   draw(): void;
   add(): void;
   recent(): readonly RecentRoute[];
-  openRecent(route: readonly Turnpoint[]): void;
+  openRecent(route: RecentRoute): void;
   closeLoop(): void;
   reverse(): void;
   clear(): void;
@@ -65,6 +67,9 @@ export interface RouteActions {
   suggestNow?(): void;
   /** Selects the aircraft wing polar used for XC task suggestions. */
   polar?(id: XcPolarId): void;
+  /** Selects the departure window (`'hour'` or `'day'`) for XC task suggestions. */
+  xcStart?(mode: XcWindowMode): void;
+  toggleControlled?(): void;
   close(): void;
   hint(text: string): void;
   /** Canonical share URL for the open route (`routeFit=1`). */
@@ -139,6 +144,9 @@ interface StripProps {
   readonly xc?: typeof routeSuggestions | null;
   readonly suggestedMode?: XcRouteMode | null;
   readonly xcPolar?: XcPolarId;
+  readonly xcStart?: XcWindowMode;
+  readonly controlled?: boolean;
+  readonly routeControlled?: boolean;
   readonly actions: RouteActions;
 }
 
@@ -274,11 +282,7 @@ export function RouteStrip(props: StripProps) {
       canStepUp: () => sheetRef.current !== 'full',
       canStepDown: () => sheetRef.current !== 'peek',
       farPx: SHEET_FAR_PX,
-      onStep: (dir, steps) => {
-        const idx = HEIGHTS.indexOf(sheetRef.current);
-        const next = HEIGHTS[Math.max(0, Math.min(2, idx + (dir === 'up' ? steps : -steps)))]!;
-        if (next !== sheetRef.current) actions.sheet(next);
-      }
+      onStep: (dir, steps) => stepSheet(sheetRef.current, dir === 'up' ? steps : -steps, actions.sheet)
     });
   }, [actions]);
   const drawLabel = props.drawing ? 'Stop drawing' : 'Draw', drawGlyph = props.drawing ? 'close' : 'draw', drawSize = props.drawing ? 14 : 18;
@@ -309,12 +313,15 @@ export function RouteStrip(props: StripProps) {
         <button type="button" class="route-close" aria-label="Undo" title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z" disabled={!props.canUndo} onClick={actions.undo}><Glyph id="undo" width={16} height={16} /></button>
         <button type="button" class="route-close" aria-label="Close the route" title="Close" onClick={actions.close}><Glyph id="close" width={12} height={12} /></button>
       </header>
-      {xc && (props.suggesting || props.estimate?.routes.length) ? (
+      {props.routeControlled ? <span class="route-verdict" data-tone="warn" role="status"><Glyph id="warn" width={14} height={14} />{CHECK_CLEARANCE}</span> : null}
+      {xc && !props.drawing && !props.adding && (props.suggesting || props.estimate) ? (
         <xc.XcSuggestBar
           estimate={props.estimate ?? null}
           suggesting={props.suggesting ?? false}
           activeMode={props.suggestedMode ?? null}
+          warning={props.estimate?.controlled ? CHECK_CLEARANCE : undefined}
           units={units}
+          timeZone={props.timeZone}
           onPick={actions.pickSuggested}
           onRefresh={actions.suggestNow}
         />
@@ -366,7 +373,12 @@ export function RouteStrip(props: StripProps) {
           <details id="route-more" class="pop route-menu" onToggle={event => setMenuOpen((event.currentTarget as HTMLDetailsElement).open)}>
             <summary class="route-tool" aria-label="More route tools" title="More"><Glyph id="ellipsis" width={18} height={18} /></summary>
             <div class="route-pop pop-body">
-              <Speed kmh={props.speedKmh} mode={props.speedMode ?? 'air'} units={units} xcPolar={props.xcPolar} WingComp={xc?.XcWingRow} onSpeed={actions.speed} onMode={m => actions.speedMode?.(m)} onPolar={actions.polar} />
+              <Speed kmh={props.speedKmh} mode={props.speedMode ?? 'air'} units={units} onSpeed={actions.speed} onMode={m => actions.speedMode?.(m)}>
+                {xc && actions.polar ? <xc.XcWingRow xcPolar={props.xcPolar} xcStart={props.xcStart} onPolar={actions.polar} onStart={actions.xcStart} /> : null}
+                <span class="route-speed-mode">
+                  <button type="button" aria-pressed={props.controlled} onClick={actions.toggleControlled}>Include controlled airspace</button>
+                </span>
+              </Speed>
               <div class="route-grid" role="group" aria-label="Route tools">
                 <Tool glyph="fit" label="Fit" onClick={actions.fit} />
                 <Tool glyph={props.suggesting ? 'busy' : 'xc-distance'} spin={props.suggesting} label={props.suggesting ? 'Finding…' : 'Suggest'} title="Suggest XC route" disabled={!online.value || props.suggesting} onClick={() => actions.suggestNow?.()} />
@@ -387,13 +399,17 @@ export function RouteStrip(props: StripProps) {
 
 /** The sheet's heights, least first. */
 const HEIGHTS: readonly Sheet[] = ['peek', 'half', 'full'];
+function stepSheet(sheet: Sheet, by: number, onSheet: RouteActions['sheet']) {
+  const next = HEIGHTS[Math.max(0, Math.min(2, HEIGHTS.indexOf(sheet) + by))]!;
+  if (next !== sheet) onSheet(next);
+}
 
 /**
  * The sheet's grip, as on the Place sheet: a tap folds the profile away or brings back the height last open,
  * drags run through the shared elastic `sheetDrag` controller on RouteStrip, and up/down arrow keys step it.
  */
 function Grip({ sheet, opened, onSheet }: { sheet: Sheet; opened: Sheet; onSheet(next: Sheet): void }) {
-  const step = (by: number) => { const next = HEIGHTS[Math.max(0, Math.min(2, HEIGHTS.indexOf(sheet) + by))]!; if (next !== sheet) onSheet(next); };
+  const step = (by: number) => stepSheet(sheet, by, onSheet);
   const tap = () => onSheet(sheet === 'peek' ? opened : 'peek');
   return (
     <button type="button" class="route-grip" aria-label={`Profile height: ${SHEET_WORD[sheet]}`} aria-expanded={sheet !== 'peek'} aria-controls="route-profile"
@@ -626,9 +642,9 @@ function XcTrack({ actions, taskBlocked: blocked, points, taskHeights }: TaskPro
 const SPEED_PRESETS: Readonly<Record<WindSpeedUnit, readonly number[]>> = { 'km/h': [15, 20, 25, 30, 40, 55], mph: [10, 12, 15, 20, 25, 34] };
 
 /** Cruise speed: Air|Ground mode toggle, − / + a shown unit, 5–80 km/h presets, and optional XC wing polar. */
-function Speed({ kmh, mode, units, xcPolar, WingComp, onSpeed, onMode, onPolar }: {
-  kmh: number; mode: SpeedMode; units: DisplayUnits; xcPolar?: XcPolarId; WingComp?: typeof routeSuggestions.XcWingRow;
-  onSpeed(kmh: number): void; onMode(mode: SpeedMode): void; onPolar?: (id: XcPolarId) => void;
+function Speed({ kmh, mode, units, children, onSpeed, onMode }: {
+  kmh: number; mode: SpeedMode; units: DisplayUnits; children: ComponentChildren;
+  onSpeed(kmh: number): void; onMode(mode: SpeedMode): void;
 }) {
   const wind = resolvedWindUnit(units), unit = wind === 'mph' ? KM_PER_MILE : 1, shown = Math.round(kmh / unit);
   return (
@@ -646,7 +662,7 @@ function Speed({ kmh, mode, units, xcPolar, WingComp, onSpeed, onMode, onPolar }
       <div class="route-chips">
         {SPEED_PRESETS[wind].map(value => <button key={value} type="button" aria-pressed={shown === value} onClick={() => onSpeed(value * unit)}>{value}</button>)}
       </div>
-      {onPolar && WingComp ? <WingComp xcPolar={xcPolar} onPolar={onPolar} /> : null}
+      {children}
     </div>
   );
 }
@@ -761,11 +777,11 @@ function Recent({ actions, units }: { actions: RouteActions; units: DisplayUnits
         const length = cumulativeM(route.points).at(-1) ?? 0, turnpoints = Math.max(0, route.points.length - 2), start = route.points[0]!;
         const name = route.name ?? `${Math.abs(start.lat).toFixed(2)}°${start.lat < 0 ? 'S' : 'N'} ${Math.abs(start.lon).toFixed(2)}°${start.lon < 0 ? 'W' : 'E'}`;
         return (
-          <button key={i} type="button" data-dismiss onClick={() => actions.openRecent(route.points)}>
+          <button key={i} type="button" data-dismiss onClick={() => actions.openRecent(route)}>
             <span class="route-recent-start" aria-hidden="true"><Glyph id={closed(route.points) ? 'loop' : 'play'} width={12} height={12} /></span>
             <span class="route-recent-name">{name}</span>
             <span class="route-recent-meta">{distanceText(length, units)}{turnpoints ? ` · ${turnpoints} TP` : ''}</span>
-            <span class="route-recent-when">{savedWhen(route.savedMs)}</span>
+            <span class="route-recent-when">{savedWhen(route.savedMs)}{route.routeControlled && <><br />{CHECK_CLEARANCE}</>}</span>
           </button>
         );
       })}

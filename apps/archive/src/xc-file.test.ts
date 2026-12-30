@@ -12,11 +12,12 @@ import {
   WIND_OVERVIEW_MODES, windLayout, windOverviewLayout
 } from '@av/contracts/wind-data';
 import {
-  decodeXcTile, parseXcFile, XC_FRAME_DAYLIGHT, XC_FRAME_HAZARD, XC_FRAME_UNAVAILABLE,
+  decodeXcKm, decodeXcTile, parseXcFile, XC_FRAME_DAYLIGHT, XC_FRAME_HAZARD, XC_FRAME_UNAVAILABLE,
   XC_OVERVIEW_ZOOM
 } from '@av/contracts/xc-file';
+import { suggestXcRoutes } from '@av/xc';
 import type { BuildStore } from './build-reader.js';
-import { buildXcFile } from './xc-file.js';
+import { buildXcFile, readXcLattice } from './xc-file.js';
 
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const encJson = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
@@ -359,5 +360,125 @@ describe('buildXcFile hazard refinement, corridor gating, and daylight invariant
     expect(stormHits).toBeGreaterThanOrEqual(1);
     // Isolated 1-cell gust at lon +45° (x = 210) stays localized (does not smear across a wide swath).
     expect(gustHits).toBeLessThanOrEqual(2);
+  });
+
+  it('aborts promptly on AbortSignal before reads, between polar solves, and across detail tiles (#1681)', async () => {
+    const { store, manifest, mapDataRef } = buildSyntheticStore({
+      width: 12, height: 6, lat0: 46.5, lon0: 6.0, dLat: -0.15, dLon: 0.2,
+      frameTimes: ['2026-07-15T12:00:00Z'],
+      cellAt: () => ({ wStar: 2.2, liftMsl: 2600, liftAgl: 2000 })
+    });
+
+    // 1. Pre-aborted signal fails immediately with zero store reads
+    let reads = 0;
+    const countingStore: BuildStore = {
+      async get(key, range, maxBytes, sig) { reads++; return store.get(key, range, maxBytes, sig); },
+      async head(key, sig) { return store.head(key, sig); }
+    };
+    const preAborted = new AbortController();
+    preAborted.abort(new Error('pre-aborted'));
+    await expect(buildXcFile(countingStore, manifest, mapDataRef, preAborted.signal)).rejects.toThrow('pre-aborted');
+    expect(reads).toBe(0);
+
+    // 2. Abort triggered during polar 0 solve stops before subsequent polars finish
+    const midPolar = new AbortController();
+    let airProbes = 0;
+    const abortingAirspace = {
+      maxAltitudeM() {
+        airProbes++;
+        if (airProbes === 1) midPolar.abort(new Error('abort-mid-polars'));
+        return Infinity;
+      }
+    };
+    await expect(buildXcFile(store, manifest, mapDataRef, midPolar.signal, abortingAirspace)).rejects.toThrow('abort-mid-polars');
+    // Only polar 0 ran (1 lattice grid pass of 72 cells), not all 4 polars (288 calls)
+    expect(airProbes).toBeLessThan(12 * 6 * 2);
+
+    // 3. Bullet 4b dropped: a single unavailable fringe cell in overview pooling STILL marks XC_FRAME_UNAVAILABLE
+    const { store: poolStore, manifest: poolManifest, mapDataRef: poolRef } = buildSyntheticStore({
+      width: 240, height: 4, lat0: 46.0, lon0: 0.0, dLat: -0.2, dLon: 0.2,
+      frameTimes: ['2026-07-15T12:00:00Z'],
+      cellAt: (_f, x) => x === 120
+        ? { wStar: 2.2, liftMsl: 2600, liftAgl: 2000, gustStatus: STATUS_UNAVAILABLE }
+        : { wStar: 2.2, liftMsl: 2600, liftAgl: 2000 }
+    });
+    const built = await buildXcFile(poolStore, poolManifest, poolRef);
+    const idx = parseXcFile(built.bytes);
+    const ov = idx.tile(XC_OVERVIEW_ZOOM, 0, 0)!;
+    const tile = await decodeXcTile(built.bytes.subarray(ov.offset, ov.offset + ov.bytes));
+    let unavPixels = 0;
+    for (let i = 0; i < tile.frameFlags.length; i++) {
+      if ((tile.frameFlags[i]! & XC_FRAME_UNAVAILABLE) !== 0) unavPixels++;
+    }
+    expect(unavPixels).toBeGreaterThan(0);
+  });
+
+  it('aligns archive xc/v1 reach with /route-estimate on flyable windOnlyHazard cells and blocks aloft gales (#1597)', async () => {
+    // 22x8 grid at ~46°N, dLon = 0.15° (~11.6 km), dLat = -0.12° (~13.3 km), 4 daylight hours.
+    // Wind overview pyramid uses stride = 2, so column boundaries align on even x:
+    // - Cols 0..7: flyable windOnlyHazard corridor (45 km/h aloft, 52 km/h 10 m gust -> hazard=1, windOnlyHazard=1, severeHazard=0).
+    // - Cols 8..9: 56 km/h aloft + 52 km/h gust (windOnlyHazard=1 -> blocked for pg-club > 54 km/h, flyable for pg-sport <= 58.5 km/h).
+    // - Cols 10..15: 65 km/h aloft + calm 10 m gust (18 km/h) -> windOnlyHazard=1, severeHazard=0 -> blocked for pg-club/pg-sport/pg-comp, flyable for hang-glider (<= 75 km/h).
+    // - Cols 16..21: 85 km/h aloft gale + calm 10 m gust (18 km/h) -> 0 km for all polars + XC_FRAME_HAZARD near corridor.
+    const { store, manifest, mapDataRef } = buildSyntheticStore({
+      width: 22, height: 8, lat0: 47.0, lon0: 5.0, dLat: -0.12, dLon: 0.15,
+      frameTimes: ['2026-07-15T10:00:00Z', '2026-07-15T11:00:00Z', '2026-07-15T12:00:00Z', '2026-07-15T13:00:00Z'],
+      cellAt: (_f, x) => {
+        if (x <= 7) return { wStar: 2.5, liftMsl: 2800, liftAgl: 2200, windU: 45 / 3.6, windV: 0, gustMps: 52 / 3.6 };
+        if (x <= 9) return { wStar: 2.5, liftMsl: 2800, liftAgl: 2200, windU: 56 / 3.6, windV: 0, gustMps: 52 / 3.6 };
+        if (x <= 15) return { wStar: 2.5, liftMsl: 2800, liftAgl: 2200, windU: 65 / 3.6, windV: 0, gustMps: 5 };
+        return { wStar: 2.5, liftMsl: 2800, liftAgl: 2200, windU: 85 / 3.6, windV: 0, gustMps: 5 };
+      }
+    });
+
+    const built = await buildXcFile(store, manifest, mapDataRef);
+    const { lattice } = await readXcLattice(store, manifest, mapDataRef);
+    const idx = parseXcFile(built.bytes);
+    const ov = idx.tile(XC_OVERVIEW_ZOOM, 0, 0)!;
+    const tile = await decodeXcTile(built.bytes.subarray(ov.offset, ov.offset + ov.bytes));
+    const midRow = tile.rows >> 1;
+    const slotAt = (col: number) => midRow * tile.columns + col; // activeFrame 0 (10:00Z)
+
+    // Flyable windOnlyHazard cell (col 2, 45 km/h aloft): positive reach on archive tile (no XC_FRAME_HAZARD) matching /route-estimate
+    expect(tile.frameFlags[slotAt(2)]! & XC_FRAME_HAZARD).toBe(0);
+    for (let p = 0; p < tile.polars.length; p++) {
+      expect(decodeXcKm(tile.openCodes[p]![slotAt(2)]!)).toBeGreaterThan(20);
+    }
+    const latRow = lattice.rows >> 1;
+    const cell45 = latRow * lattice.columns + 2;
+    const est45 = suggestXcRoutes(lattice, { lat: lattice.lats[cell45]!, lon: lattice.lons[cell45]!, groundM: 600 }, { polar: 'pg-sport' });
+    expect(est45.summary.unflyableReason).toBeNull();
+    expect(est45.summary.maxOpenKm).toBeGreaterThan(20);
+    expect(est45.routes.every(r => r.windAdvisory === true)).toBe(true);
+
+    // Per-polar ceiling cell (col 8, 56 km/h aloft): pg-club (0) blocked (> 54 km/h), pg-sport (1) flyable (<= 58.5 km/h)
+    expect(tile.frameFlags[slotAt(8)]! & XC_FRAME_HAZARD).toBe(0);
+    expect(decodeXcKm(tile.openCodes[0]![slotAt(8)]!)).toBe(0);
+    expect(decodeXcKm(tile.openCodes[1]![slotAt(8)]!)).toBeGreaterThan(0);
+
+    // 65 km/h aloft cell (col 11, calm 10 m gust): real map-data lattice keeps XC_FRAME_HAZARD=0, blocks PG polars, and flies hang-glider (> 20 km)
+    expect(tile.frameFlags[slotAt(11)]! & XC_FRAME_HAZARD).toBe(0);
+    expect(decodeXcKm(tile.openCodes[0]![slotAt(11)]!)).toBe(0);
+    expect(decodeXcKm(tile.openCodes[1]![slotAt(11)]!)).toBe(0);
+    expect(decodeXcKm(tile.openCodes[2]![slotAt(11)]!)).toBe(0);
+    expect(decodeXcKm(tile.openCodes[3]![slotAt(11)]!)).toBeGreaterThan(20);
+    const cell65 = latRow * lattice.columns + 11;
+    const est65Sport = suggestXcRoutes(lattice, { lat: lattice.lats[cell65]!, lon: lattice.lons[cell65]!, groundM: 600 }, { polar: 'pg-sport' });
+    expect(est65Sport.routes).toHaveLength(0);
+    expect(est65Sport.summary.unflyableReason).toBe('hazard');
+    const est65Hg = suggestXcRoutes(lattice, { lat: lattice.lats[cell65]!, lon: lattice.lons[cell65]!, groundM: 600 }, { polar: 'hang-glider' });
+    expect(est65Hg.summary.unflyableReason).toBeNull();
+    expect(est65Hg.summary.maxOpenKm).toBeGreaterThan(20);
+    expect(est65Hg.routes.every(r => r.windAdvisory === true)).toBe(true);
+
+    // 85 km/h aloft gale (col 17, adjacent to HG-flyable col 15): 0 km for ALL polars + XC_FRAME_HAZARD set
+    expect(tile.frameFlags[slotAt(17)]! & XC_FRAME_HAZARD).toBe(XC_FRAME_HAZARD);
+    for (let p = 0; p < tile.polars.length; p++) {
+      expect(decodeXcKm(tile.openCodes[p]![slotAt(17)]!)).toBe(0);
+    }
+    const cell85 = latRow * lattice.columns + 17;
+    const est85 = suggestXcRoutes(lattice, { lat: lattice.lats[cell85]!, lon: lattice.lons[cell85]!, groundM: 600 }, { polar: 'hang-glider' });
+    expect(est85.routes).toHaveLength(0);
+    expect(est85.summary.unflyableReason).toBe('hazard');
   });
 });

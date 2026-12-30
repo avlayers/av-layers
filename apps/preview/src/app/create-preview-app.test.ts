@@ -59,7 +59,7 @@ vi.mock('../features/map/map-controller', () => ({
   createMapCamera: () => ({ home: { lat: 40, lng: -100 }, followsPlace: () => false, sync: () => ({ center: map.getCenter(), changed: false }), offsetMinutes: () => 0, scale: () => ({ width: 1, text: '' }), focusRegion() {} }),
   maplibregl: { GPUInitializationError: class extends Error {} }
 }));
-vi.mock('../features/lift-map/lift-map-overlay', () => ({ LiftMapOverlay: class { constructor(_map: unknown, kinds: { source: unknown }[], onState: (state: OverlayState) => void, options: typeof mocks.liftOptions) { mocks.liftState = onState; mocks.liftKinds = kinds; mocks.liftOptions = options; } get deviceUnavailable() { return mocks.liftDevice; } get retryable() { return mocks.liftRetryable; } draws(layer: string) { return layer.startsWith('usable-lift'); } groupFor(layer: string) { return layer.startsWith('usable-lift') ? 'lift' : null; } unavailable(build: { manifest: { mapData?: unknown } }) { return mocks.liftUnavailable || !build.manifest.mapData; } hold() {} retry() { mocks.liftRetry(); } select(...args: unknown[]) { mocks.liftSelect(...args); } update(view: unknown) { mocks.liftUpdate(view); } isPrepared() { return false; } prepare() {} preferPreviewFrames() {} drawPreview() { return 'pending'; } refresh() {} setWindActive() {} setOpacity() {} setTheme() {} relievePressure() { return false; } clear() { mocks.liftClear(); } destroy() {} } }));
+vi.mock('../features/lift-map/lift-map-overlay', () => ({ LiftMapOverlay: class { constructor(_map: unknown, kinds: { source: unknown }[], onState: (state: OverlayState) => void, options: typeof mocks.liftOptions) { mocks.liftState = onState; mocks.liftKinds = kinds; mocks.liftOptions = options; } get deviceUnavailable() { return mocks.liftDevice; } get retryable() { return mocks.liftRetryable; } draws(layer: string) { return layer.startsWith('usable-lift'); } groupFor(layer: string) { return layer.startsWith('usable-lift') ? 'lift' : null; } unavailable(build: { manifest: { mapData?: unknown } }) { return mocks.liftUnavailable || !build.manifest.mapData; } hold() {} retry() { mocks.liftRetry(); } select(...args: unknown[]) { mocks.liftSelect(...args); } update(view: unknown) { mocks.liftUpdate(view); } isPrepared() { return false; } prepare() {} preferPreviewFrames() {} drawPreview() { return 'pending'; } refresh() {} setOpacity() {} setTheme() {} relievePressure() { return false; } clear() { mocks.liftClear(); } destroy() {} } }));
 vi.mock('../features/lift-map/convergence-lines-channel', async original => ({ ...await original<object>(), ConvergenceLinesChannel: class { follow() {} update() {} preferFrames() {} clear() {} destroy() {} } }));
 let reportSky: (status: SkyStatus) => void;
 const skyPrefer = vi.fn();
@@ -1761,6 +1761,20 @@ it('syncs map channels when Snowglobe opens and closes, and on cold 3D startup',
     expect(mocks.windOverlayUpdate.mock.calls[0]?.[0]).toMatchObject({ windPaused: false, rainVisible: true });
     expect((mocks.windOverlayUpdate.mock.calls[0]?.[0] as { occluded?: boolean }).occluded).toBeUndefined();
     expect((mocks.skyUpdate.mock.calls[0]?.[0] as { occluded?: boolean }).occluded).toBeUndefined();
+
+    // Opening Snowglobe via explicit flush hook holds the history layer BEFORE stamping &3d=1 on the URL.
+    await Promise.resolve();
+    test.writes.length = 0;
+    snowglobeOpen.value = true;
+    expect(test.location.search).not.toContain('3d=1');
+    await Promise.resolve();
+    expect(test.location.search).toContain('3d=1');
+    const pushIdx = test.writes.findIndex(w => w.mode === 'push');
+    const stampIdx = test.writes.findIndex(w => w.mode === 'replace' && w.url.includes('3d=1'));
+    expect(pushIdx).toBeGreaterThanOrEqual(0);
+    expect(stampIdx).toBeGreaterThan(pushIdx);
+    snowglobeOpen.value = false;
+    await Promise.resolve();
     test.app.dispose();
 
     // Cold ?3d=1 startup starts occluded before forecast data loads, and resumes cleanly on close.

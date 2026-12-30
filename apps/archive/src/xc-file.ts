@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { deflateRawSync } from 'node:zlib';
 import pMap from 'p-map';
 import {
-  boundsOverlap, normalizeLon, parseBoundedJson, renderedFrames,
+  boundsOverlap, normalizeLon, parseBoundedJson, renderedFrames, sameObjectRef,
   type ForecastSurfaceV5, type GeographicBounds, type ManifestV5
 } from '@av/contracts';
 import { assertWindFrameLayout, parseWindFrame, WIND_INDEX_ENTRIES, windDataSchema, type WindFrame } from '@av/contracts/wind-data';
@@ -12,7 +12,7 @@ import {
   XC_POLARS, xcTileBounds, type XcTile
 } from '@av/contracts/xc-file';
 import {
-  buildMapDataXcLattice, captureRouteFrames, xcHazardInputs, locateLatticePoint, solveXcGrid, XC_POLAR_PRESETS,
+  buildMapDataXcLattice, captureRouteFrames, isHardHazard, xcHazardInputs, locateLatticePoint, solveXcGrid, XC_POLAR_PRESETS,
   XC_SEVERE_ROUTE, XC_SEVERE_STORM,
   type ChunkSpan, type MapDataChunkProvider, type XcAirspaceIndex, type XcFrameMeta
 } from '@av/xc';
@@ -62,7 +62,7 @@ export async function readXcLattice(
   airspace?: XcAirspaceIndex,
   onRouteFrame?: RouteFrameSink
 ) {
-  if (manifest.mapData && (manifest.mapData.bytes !== mapDataRef.bytes || manifest.mapData.sha256 !== mapDataRef.sha256)) {
+  if (manifest.mapData && !sameObjectRef(manifest.mapData, mapDataRef)) {
     throw new Error(`Manifest mapData reference mismatch for ${manifest.model}/${manifest.buildId}`);
   }
   const prefix = `builds/${manifest.model}/${manifest.buildId}`;
@@ -192,14 +192,16 @@ export async function buildXcFile(
   airspace?: XcAirspaceIndex,
   onRouteFrame?: RouteFrameSink
 ): Promise<BuildXcFileOutcome> {
+  signal?.throwIfAborted();
   const { lattice, native } = await readXcLattice(store, manifest, mapDataRef, signal, airspace, onRouteFrame);
-  const { columns, rows, dyM, rowInvDx, wrapLongitude, covered, land, hazard, severeHazard, severeUnavailable, unavailable, daylight, frames } = lattice;
+  const { columns, rows, dyM, rowInvDx, wrapLongitude, covered, land, severeHazard, severeUnavailable, unavailable, daylight, frames } = lattice;
   const mapUnavail = severeUnavailable ?? unavailable;
   const F = frames.length, cells = columns * rows, totalSlots = F * cells;
 
   // Quantize each polar immediately so Float32/Int16 buffers are freed before solving the next polar (-2.14 GB peak RSS on GFS)
   const quantizedByPolar: QuantizedPolarPlanes[] = XC_POLARS.map(id => {
-    const sv = solveXcGrid(lattice, XC_POLAR_PRESETS[id]);
+    signal?.throwIfAborted();
+    const sv = solveXcGrid(lattice, XC_POLAR_PRESETS[id], { allowWindHazard: true });
     const open = new Uint8Array(totalSlots);
     const closed = new Uint8Array(totalSlots);
     const dir = new Uint8Array(totalSlots);
@@ -212,6 +214,7 @@ export async function buildXcFile(
   });
 
   // Paint active thunderstorms anywhere in daylight; paint heavy rain / extreme wind only within 50 km of flyable XC reach.
+  signal?.throwIfAborted();
   const mapStorm = new Uint8Array(totalSlots);
   const mapHazard = new Uint8Array(totalSlots);
   if (severeHazard) {
@@ -281,7 +284,10 @@ export async function buildXcFile(
       }
     }
   } else {
-    mapHazard.set(hazard);
+    const maxPolar = XC_POLAR_PRESETS[XC_POLARS.at(-1)!];
+    for (let fc = 0; fc < totalSlots; fc++) {
+      if (daylight[fc] && isHardHazard(lattice, fc, maxPolar, true)) mapHazard[fc] = 1;
+    }
   }
   const frameIds = frames.map(fr => fr.id);
 
@@ -411,7 +417,7 @@ export async function buildXcFile(
         else if (tileUnavail) ff |= XC_FRAME_UNAVAILABLE;
         frameFlags[slot] = ff;
 
-        if (!tileHaz && !tileUnavail && centerCov && !hazard[fc] && land[sc]) {
+        if (!tileHaz && !tileUnavail && centerCov && land[sc]) {
           for (let p = 0; p < P; p++) {
             const qp = quantizedByPolar[p]!;
             openCodes[p]![slot] = qp.open[fc]!;
@@ -446,6 +452,7 @@ export async function buildXcFile(
     const tSide = lattice.dxM >= 15_000 ? 48 : DETAIL_SIDE;
     for (let tx = 0; tx < nTiles; tx++) {
       for (let ty = 0; ty < nTiles; ty++) {
+        signal?.throwIfAborted();
         const tb = xcTileBounds(XC_DETAIL_ZOOM, tx, ty);
         if (!boundsOverlap(ovBounds, tb)) continue;
         const built = projectTile(XC_DETAIL_ZOOM, tx, ty, tb, tSide, tSide);
@@ -453,6 +460,8 @@ export async function buildXcFile(
       }
     }
   }
+
+  signal?.throwIfAborted();
 
   const ovLonSpan = ovBounds[2] >= ovBounds[0] ? ovBounds[2] - ovBounds[0] : 360 - (ovBounds[0] - ovBounds[2]);
   const ovLatSpan = Math.max(0.5, ovBounds[3] - ovBounds[1]);

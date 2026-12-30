@@ -14,7 +14,7 @@ import {
 import { gridStep, type Stage } from '@av/map';
 import type { Spot } from '@av/pilot';
 import { Cache, perObject } from '@av/sky/cache';
-import { mix } from '@av/sky/math';
+import { clamp, mix } from '@av/sky/math';
 import type { Scale } from '@av/tokens';
 import type { Assessment } from '../core/assessment.ts';
 import { clockNow, fullHour, msOf } from '../core/clock.ts';
@@ -34,36 +34,23 @@ export const sampleStep = ({ view }: Stage): number => gridStep(view.k, SAMPLES)
 const dataKey = (): string => `${S.model ?? ''}|${S.above}|${dataVersion()}`;
 /** Active XC options as part of a cache key. */
 export const xcKey = (): string => `${S.xc.shape}|${S.xc.window}|${S.xc.polar}`;
-/** True when `aMs` and `bMs` share the same 03:00 solar day across both the centre zone and the zone to its west. */
-function sameSolarDay(aMs: number, bMs: number, lonDeg: number): boolean {
-  const centre = Math.round(lonDeg / 15) * 15;
-  return (
-    solarDayIndex(centre, aMs) === solarDayIndex(centre, bMs) &&
-    solarDayIndex(centre - 15, aMs) === solarDayIndex(centre - 15, bMs)
-  );
-}
 /** Single integer hour used everywhere for XC evaluation (anchored to midday in Day mode; clamps only within the same solar & calendar day at 12:00+ solar). */
 export function xcHour(): number {
   if (S.xc.window !== 'day') return nearestHour(mapMoment());
   const day = dayOf(mapHour());
   const noon = noonOf(day);
-  const place = middle();
-  const extent = extentAt(place);
-  if (!extent) return noon;
   const ms = msOf(noon);
-  const clock = clockNow();
-  if (ms < extent.start) {
-    const start = Math.ceil(clock.t(extent.start));
-    return dayOf(start) === day && sameSolarDay(msOf(start), ms, place.lon) ? start : noon;
-  }
-  const limit = Math.min(extent.end, extent.mapUntil);
-  if (ms > limit) {
-    const end = Math.floor(clock.t(limit));
-    const endMs = msOf(end);
-    const { noonMs } = solarDayWindow(Math.round(place.lon / 15) * 15, ms);
-    return dayOf(end) === day && endMs >= noonMs && sameSolarDay(endMs, ms, place.lon) ? end : noon;
-  }
-  return noon;
+  const place = middle();
+  const ext = extentAt(place);
+  const c = ext ? clamp(ms, ext.start, Math.min(ext.end, ext.mapUntil)) : ms;
+  if (c === ms) return noon;
+  const h = (c > ms ? Math.ceil : Math.floor)(clockNow().t(c));
+  const m = msOf(h);
+  const centre = Math.round(place.lon / 15) * 15;
+  const same = (lon: number) => solarDayIndex(lon, m) === solarDayIndex(lon, ms);
+  return dayOf(h) === day && (c > ms || m >= solarDayWindow(centre, ms).noonMs) && same(centre) && same(centre - 15)
+    ? h
+    : noon;
 }
 /** The height of the wind, as part of a key. */
 export function heightKey(): string {
@@ -81,7 +68,7 @@ const keyOf = ({ box, step }: Area): string => [dataKey(), ...box.map(Math.round
 /** Least distance of two winds in a drawing, px: trails, barbs and numbers. */
 const WINDS = 36;
 /** The view for the drawn winds. With the speed as the coloured layer they are the ones of the colours. */
-function windArea(): Area {
+export function windArea(): Area {
   const area = viewArea();
   return shownLayer() === 'speed' ? area : { ...area, step: gridStep(viewScale(), WINDS) };
 }
@@ -163,23 +150,16 @@ export function valueReader(id: Colour): ValueAt | null {
 }
 /** The value of a layer at a launch, as text: from its own forecast if the layer has one there, else from the map. */
 export function textReader(id: Colour): (assessment: Assessment, spot: Spot) => string | null {
-  const { at, step, ...info } = LAYERS[id];
+  const { at, step, format: fmt = step } = LAYERS[id];
   if (at) return at;
   /* the wind at a launch is not the one 10 m above the ground of the model */
   if (id === 'speed' && S.map.height.kind === 'surface')
     return ({ facts }) => (facts?.wind ? step(facts.wind.speed) : null);
-  if (id === 'xc') {
-    const field = valueOf(layerAt('xc', xcHour()));
-    return (_, spot) => {
-      if (!field) return null;
-      if (field.hazardAt?.(...spot.at)) return xcHazardText();
-      const value = field.at(...spot.at);
-      return value == null ? null : (info.format ?? step)(value);
-    };
-  }
-  const read = valueReader(id);
-  return (_, spot) => {
-    const value = read?.(...spot.at) ?? null;
-    return value === null ? null : (info.format ?? step)(value);
+  const xc = id === 'xc' ? valueOf(layerAt('xc', xcHour())) : null;
+  const read = id === 'xc' ? xc?.at : valueReader(id);
+  return (_, { at: pos }) => {
+    if (xc?.hazardAt?.(...pos)) return xcHazardText();
+    const v = read?.(...pos);
+    return v == null ? null : fmt(v);
   };
 }

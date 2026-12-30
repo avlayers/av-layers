@@ -1,0 +1,187 @@
+/** V2 XC lockstep parity: Day start window default, Hour override, Launch -> Route 1-tap, FAI score badge, and Danger/cues. */
+import { describe, expect, it, vi } from 'vitest';
+import { clockAt, LOADING, mapReading, ready } from '@av/feed';
+import { xy } from '@av/pilot';
+import { clockNow } from '../src/core/clock.ts';
+import { leaveSections } from '../src/core/navigation.ts';
+import { middle, S } from '../src/core/state.ts';
+import { barsName } from '../src/core/bars.ts';
+import { keptRoute } from '../src/core/routes.ts';
+import { inViewRoute, xcOrigin } from '../src/route/commands.ts';
+import { handOver } from '../src/map/camera.ts';
+import { changed, DESKTOP, feed, go, open, PHONE, resize, setLine, settle, textOf, use } from './app.ts';
+import { unflyableEstimate } from './xc-crossing.ts';
+
+describe('XC whole-day defaults, FAI score badge, and 1-tap Launch -> Route', () => {
+  it('keeps the origin and selected date when Day redraws from a noon anchor', async () => {
+    const read = vi.fn(feed.xcRoutes.bind(feed));
+    use(changed({ xcRoutes: read }));
+    await open('route', 'route-page:xc', 'xc-start:hour', 'day:1');
+    const [place] = read.mock.calls.at(-1)!;
+    const t = S.t;
+    const clock = feed.clock(place);
+    const date = clockNow().date(1);
+    read.mockClear();
+    await go('xc-start:day');
+    await settle();
+    expect(read.mock.calls.length).toBeGreaterThan(1);
+    for (const [origin, ms, , , mode] of read.mock.calls)
+      expect([origin, ms, mode]).toEqual([place, clock.ms(clock.day(date) * 24 + 12), 'day']);
+    expect([S.t, clockNow().date(Math.floor(S.t / 24))]).toEqual([t, date]);
+  });
+
+  it('defaults to Day start window, toggles to Hour, surfaces XContest points, FAI score badge, Danger/Model-edge cues, and opens Route from Launch in 1 tap', async () => {
+    resize(PHONE);
+    await open('open:elfer');
+    const launchAt = S.site!.at;
+    await go('route-from');
+    expect([S.pane, S.page, S.route.points]).toEqual(['route', 'xc', [launchAt]]);
+
+    /* Day mode finds tasks even when timeline is at night (02:00), whereas Hour mode reports Night */
+    S.t = 2;
+    await settle();
+    expect(document.querySelectorAll('.xc-task')).toHaveLength(4);
+    expect(textOf('.xc-task')).toMatch(/\d+ pt/);
+
+    use(
+      changed({
+        xcRoutes: (...args) =>
+          mapReading(feed.xcRoutes(...args), est => ({
+            ...est,
+            routes: est.routes.map((r, i) => {
+              if (i === 0) return { ...r, dangerAirspace: true };
+              return i === 1 ? { ...r, windAdvisory: true, domainClipped: true } : r;
+            })
+          }))
+      })
+    );
+    await settle();
+    expect(textOf('.xc-task')).toContain('Danger');
+    const rows = [...document.querySelectorAll('.xc-task:not([disabled])')];
+    expect(rows[1]?.textContent).toContain('Windy');
+    expect(rows[1]?.textContent).toContain('Model edge');
+    expect(rows[1]?.getAttribute('aria-label')).toContain('Windy, Model edge');
+    use(feed);
+
+    await go('xc-start:hour');
+    await settle();
+    expect(textOf('.wave-blank')).toContain('Night');
+
+    await go('xc-start:day');
+    await settle();
+    await go('route-xc:fai');
+    await settle();
+    expect(textOf('.head small')).toMatch(/FAI \d+ pt/);
+
+    /* Desktop S.words = true: persisted off-screen route resets in place on Search -> go-launch -> Route */
+    resize(DESKTOP);
+    await open(setLine(xy(47.39, 11.18), xy(47.41, 11.22)), 'close');
+    S.words = true;
+    await go('show:search', 'go-launch:47.16,11.86,Mt John');
+    const atSearch = [S.map.x, S.map.y] as const;
+    await go('route');
+    expect([S.route.points, [S.map.x, S.map.y]]).toEqual([[], atSearch]);
+
+    /* Manual pan/zoom inside Route before Leave still resumes off-screen Rofan on Route, while panning after Leave resets */
+    await open('open:elfer', 'route', 'route-load:rofan');
+    const rofanLen = S.route.points.length;
+    S.map.x += 12;
+    handOver();
+    leaveSections();
+    await settle();
+    await go('leave', 'route');
+    expect(S.route.points.length).toBe(rofanLen);
+    await go('leave');
+    Object.assign(S.map, { x: S.map.x - 900, k: 8 });
+    handOver();
+    leaveSections();
+    await settle();
+    await go('route');
+    expect(S.route.points).toEqual([]);
+
+    /* Cross-timezone Launch -> Route -> XC pan updates middle() and queries origin's local solar day */
+    const now = Date.UTC(2026, 7, 13, 8, 6);
+    const laClock = clockAt('America/Los_Angeles', now);
+    const nzClock = clockAt('Pacific/Auckland', now);
+    const tzAt = ({ lon }: { readonly lon: number }) => (lon > 11.6 ? nzClock : laClock);
+    const xcSpy = vi.fn(feed.xcRoutes.bind(feed));
+    use(changed({ clock: tzAt, xcRoutes: xcSpy }));
+    await open('open:elfer', 'route-from');
+    const east = xy(47.16, 11.86);
+    Object.assign(S.map, { x: east[0], y: east[1], k: 8 });
+    handOver();
+    leaveSections();
+    await settle();
+    expect(middle().lon).toBeCloseTo(11.86, 1);
+    const [pannedOrig, pannedQMs] = xcSpy.mock.calls.at(-1)!;
+    expect(pannedOrig.lon).toBeCloseTo(11.86, 1);
+    expect(((nzClock.t(pannedQMs) % 24) + 24) % 24).toBeCloseTo(12, 1);
+
+    /* Async timezone upgrade on the same calendar date refreshes qMs, and offline skips relief DEM fetches */
+    let tzLoaded = false;
+    const pendingNzClock = { ...laClock, lack: LOADING };
+    use(
+      changed({
+        clock: ({ lon }: { readonly lon: number }) => {
+          if (lon <= 11.6) return laClock;
+          return tzLoaded ? nzClock : pendingNzClock;
+        },
+        xcRoutes: xcSpy
+      })
+    );
+    await settle();
+    tzLoaded = true;
+    use(changed({ clock: tzAt, xcRoutes: xcSpy }));
+    await settle();
+    const [, upgradedQMs] = xcSpy.mock.calls.at(-1)!;
+    expect(((nzClock.t(upgradedQMs) % 24) + 24) % 24).toBeCloseTo(12, 1);
+
+    /* Unflyable trailing-hour timestamp uses panned origin's timezone (14:00 NZST vs 19:00 PDT) */
+    use(
+      changed({
+        clock: tzAt,
+        xcRoutes: () =>
+          ready(
+            unflyableEstimate('hazard', {
+              cause: 'gusts',
+              scope: 'start',
+              windMps: 62 / 3.6,
+              validTime: '2026-08-13T02:00:00.000Z'
+            })
+          )
+      })
+    );
+    await settle();
+    expect(textOf('.wave-blank')).toContain('14:00');
+
+    const reliefSpy = vi.fn(feed.relief.bind(feed));
+    use(changed({ online: false, relief: reliefSpy }));
+    Object.assign(S.map, { x: east[0] + 15, y: east[1] - 10, k: 8 });
+    handOver();
+    leaveSections();
+    await settle();
+    expect(reliefSpy).not.toHaveBeenCalled();
+    expect(textOf('.wave-blank')).toContain('No signal');
+    use(feed);
+  });
+
+  it('releases the origin in the empty corner of a saved route and restores it along a visible leg', async () => {
+    resize(DESKTOP);
+    const panTo = async ([x, y]: readonly number[], k: number) => {
+      Object.assign(S.map, { x, y, k });
+      await settle();
+    };
+    const start = xy(47.16, 11.2);
+    const end = xy(47.41, 11.86);
+    await open(setLine(start, xy(47.41, 11.2), end), 'route-keep', 'route-page:xc');
+    const line = S.route.points;
+    S.extent = null;
+    await panTo(xy(47.16, 11.86), 8);
+    expect([inViewRoute(), xcOrigin()[1], barsName() === 'Start']).toEqual([false, false, false]);
+    expect(xcOrigin()[0]?.lon).toBeCloseTo(11.86, 1);
+    await panTo(xy(47.41, 11.6), 8);
+    expect([inViewRoute(), xcOrigin()[1], barsName()]).toEqual([true, true, 'Start']);
+    expect(xcOrigin()[0]?.lon).toBeCloseTo(11.2, 1);
+    expect(keptRoute(line)?.points).toEqual(line);
+  });
+});

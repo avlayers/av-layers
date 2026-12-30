@@ -62,17 +62,18 @@ interface PointPlan {
   shard: ForecastSurfaceV5['samples']['shards'][number] | undefined;
   cells: Map<number, Cell[]>;
 }
+type RangeMode = 'span' | 'rows' | 'cells' | 'records';
 interface SamplePart { plan: PointPlan; packed: PackedSamplePlan; contributors: number[] }
 interface SampleRange extends PackedRange { parts: SamplePart[] }
 
-function sampleParts(plan: PointPlan, mode: 'span' | 'rows' | 'records'): SamplePart[] {
+function sampleParts(plan: PointPlan, mode: RangeMode): SamplePart[] {
   const packed = plan.packed!;
   const all = packed.contributorRanks.map((_, index) => index);
   if (mode === 'span') return [{ plan, packed, contributors: all }];
   const groups: number[][] = [];
   for (const index of all) {
     const previous = groups.at(-1)?.[0];
-    if (mode === 'records' || previous === undefined || plan.plan!.contributors[previous]!.row !== plan.plan!.contributors[index]!.row) groups.push([]);
+    if (mode !== 'rows' || previous === undefined || plan.plan!.contributors[previous]!.row !== plan.plan!.contributors[index]!.row) groups.push([]);
     groups.at(-1)!.push(index);
   }
   const channels = mode === 'records' ? packed.channels.map(channel => [channel]) : [packed.channels];
@@ -85,7 +86,7 @@ function sampleParts(plan: PointPlan, mode: 'span' | 'rows' | 'records'): Sample
   }));
 }
 
-function sampleRanges(plans: PointPlan[], mode: 'span' | 'rows' | 'records' = 'span', gapBytes = 0): SampleRange[] {
+function sampleRanges(plans: PointPlan[], mode: RangeMode, gapBytes = 0): SampleRange[] {
   const byShard = new Map<string, SamplePart[]>();
   for (const plan of plans) {
     if (!plan.packed || !plan.shard) continue;
@@ -193,7 +194,11 @@ export async function readSampleValues(
       if (rows.length === ranges.length || rangeBytes(ranges) > maxBytes
           || rows.length <= MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST && rangeBytes(ranges) - rangeBytes(rows) >= 4096) ranges = rows;
     }
-    if (rangeBytes(ranges) > maxBytes) ranges = sampleRanges(plans, 'records');
+    if (rangeBytes(ranges) > maxBytes) {
+      // Spanning selected channels within a cell saves a read for each gap it bridges.
+      ranges = sampleRanges(plans, 'cells');
+      if (rangeBytes(ranges) > maxBytes) ranges = sampleRanges(plans, 'records');
+    }
     await readPackedRanges(bucket, ctx, request.signal, m.expiresAt, 'sample', ranges, (range, bytes) => {
       for (const part of range.parts) {
         const selected = part.packed.byteRange, offset = selected.offset - range.offset;

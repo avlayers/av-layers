@@ -67,6 +67,7 @@ export class WindDeck {
   private attached = false;
   private readonly unsubscribeRender: () => void;
   private atlas?: WindBarbAtlas;
+  private atlases: Partial<Record<2 | 4, WindBarbAtlas>> = {};
   private terrain?: WindTerrain;
   private field: WindField | null = null;
   private prepared: WindPreparedGrid | null = null;
@@ -154,10 +155,19 @@ export class WindDeck {
   }
 
   relievePressure(): boolean {
-    if (this.particles <= 1024) return false;
-    this.particles = 1024;
-    this.render();
-    return true;
+    let relieved = false;
+    for (const key of [2, 4] as const) {
+      if (this.atlases[key] && this.atlases[key] !== this.atlas) {
+        delete this.atlases[key];
+        relieved = true;
+      }
+    }
+    if (this.particles > 1024) {
+      this.particles = 1024;
+      this.render();
+      relieved = true;
+    }
+    return relieved;
   }
 
   destroy(): void {
@@ -171,6 +181,8 @@ export class WindDeck {
     this.unsubscribeRender();
     if (this.attached) this.deck.detach('wind');
     this.terrain?.destroy();
+    this.atlas = undefined;
+    this.atlases = {};
     this.attached = false;
     this.lease?.release();
     this.lease = null;
@@ -416,7 +428,7 @@ export class WindDeck {
     const sampleNorth = Math.min(MAX_LAT, vn + padLat);
 
     const scale = terrainRaised(this.map) ? 2 : 4;
-    if (this.atlas?.scale !== scale) this.atlas = new WindBarbAtlas(scale);
+    this.atlas = (this.atlases[scale] ??= new WindBarbAtlas(scale));
     this.features = this.sampleBarbs(this.atlas, sampleWest, sampleSouth, sampleEast, sampleNorth, zoom);
     const stat: BarbFeature[] = [];
     const dyn: BarbFeature[] = [];

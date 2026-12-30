@@ -21,6 +21,8 @@ export const LAUNCH_HEAD_BYTES = 256 * 1024;
 /** A stored tile (the fullest, 329 launches over 104 GFS frames, takes about 425 kB), and one inflated. */
 export const LAUNCH_TILE_BYTES = 2 * 1024 * 1024;
 const LAUNCH_TILE_RAW_BYTES = 16 * 1024 * 1024;
+/** Height above the model's ground of the wind aloft stored in a launch file, m. */
+export const LAUNCH_FILE_WIND_AGL_M = 750;
 const MAGIC = 0x31_57_4c_41; // "ALW1"
 const FORMAT = { name: 'Launch', magic: MAGIC, headBytes: LAUNCH_HEAD_BYTES, tileBytes: LAUNCH_TILE_BYTES, rawBytes: LAUNCH_TILE_RAW_BYTES } as const;
 /** `marks` bits: the point forecast has the layer at this frame; its value is a blend of cells. */
@@ -115,11 +117,12 @@ export function encodeLaunchTile(tile: LaunchTile): Uint8Array {
 }
 
 /** Inflates and reads one stored tile. */
-export async function decodeLaunchTile(stored: Uint8Array): Promise<LaunchTile> {
-  const { header: json, body: raw } = await inflateTile(FORMAT, stored);
-  const header = tileSchema.parse(json);
+export async function decodeLaunchTile(stored: Uint8Array, signal?: AbortSignal): Promise<LaunchTile> {
+  const { header, body: raw } = await inflateTile(FORMAT, stored, json => {
+    const h = tileSchema.parse(json);
+    return { header: h, bytes: (h.pge + h.osm) * (12 + h.frames.length * (8 + h.layers.length * 6)) };
+  }, undefined, signal);
   const launches = header.pge + header.osm, hours = launches * header.frames.length;
-  if (raw.length !== launches * 12 + hours * (8 + header.layers.length * 6)) throw new RangeError('Launch tile bytes differ from its header');
   let at = 0;
   const planes = (cells: number) => { const array = fromBytePlanes(raw.subarray(at, at + cells * 4), 4); at += cells * 4; return array.buffer as ArrayBuffer; };
   const bytes = () => { const array = raw.subarray(at, at + hours); at += hours; return array; };

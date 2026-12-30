@@ -1,3 +1,4 @@
+import type { XcPolarId, XcWindowMode } from '@av/contracts/layers';
 import type { RouteWinds } from './route-winds';
 import type { ApiClient, ForecastRequestHandle, ForecastRequestSpec } from '@av/client';
 import type { Map } from 'maplibre-gl';
@@ -51,6 +52,8 @@ export interface RouteHost {
   retryOffline?(): void;
   /** The map jumped to frame a route starting at `at`. */
   jumped?(at: { lat: number; lon: number }): void;
+  /** Persists XC wing/start changes into `preferences.fields` and updates the URL. */
+  saveXc?(patch: { readonly xcPolar?: XcPolarId; readonly xcStart?: XcWindowMode }): void;
   /** Canonical share URL for the open route (`routeFit=1`, stamped `t=` and pinned `run=`). */
   shareUrl?(): string;
   /** Invokes the system share sheet (or clipboard fallback) for the open route. */
@@ -60,6 +63,9 @@ export interface RouteHost {
 export interface RouteBriefing {
   /** Map time from a restored link; it may be an arrival along the route. */
   readonly validTime?: string | null;
+  /** Pinned build id from a restored link (`run=`), scoping URL-restored leg schedules. */
+  readonly run?: string | null;
+  readonly routeControlled?: boolean;
   readonly routeAt?: string | null;
   readonly routeSpeed?: number | null;
   readonly routeSpeedMode?: SpeedMode | null;
@@ -138,6 +144,7 @@ export interface RoutePlannerModule {
 
 /** A route closed lately: its turnpoints, the launch it starts on, and when it closed. */
 export interface RecentRoute {
+  readonly routeControlled?: boolean;
   readonly points: readonly Turnpoint[];
   readonly name: string | null;
   readonly savedMs: number | null;

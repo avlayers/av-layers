@@ -6,9 +6,8 @@ Replay [#1032](https://github.com/avlayers/av-layers/issues/1032) on a synthetic
 pnpm test scripts/cost-study.test.ts
 ```
 
-The [fixture](../../scripts/cost-study.test.ts) reconciles 28 final days per
-provider against independent usage and total controls. Raising the AWS usage
-control by one cent rejects the month.
+The fixture reconciles 28 final days per provider against independent usage and
+total controls. Raising the AWS usage control by one cent rejects the month.
 
 | Source | Usage or fixed | Credit | Refund | Tax | Total |
 |---|---:|---:|---:|---:|---:|

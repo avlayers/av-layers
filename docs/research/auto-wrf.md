@@ -8,15 +8,14 @@ observations can tell which model served the drive decision better.
 
 ## Rule under test
 
-Start with [Auto](../../packages/client/src/client-auto.ts) at a point, asking
-for rain at an exact rendered hour. When WRF answers, try its newer
-[configured parent](../../packages/contracts/src/model-options.ts) if either
-limit is **exceeded**. Switch only on a valid Field at the same point and hour.
-Keep WRF on missing forcing or unreadable offline samples.
+Start with Auto at a point, asking for rain at an exact rendered hour. When WRF
+answers, try its newer configured parent if either limit is **exceeded**. Switch
+only on a valid Field at the same point and hour. Keep WRF on missing forcing or
+unreadable offline samples.
 
 - Age gap = parent cycle − WRF forcing cycle. This compares the runs a pilot
-  sees via [runCycle](../../packages/client/src/client-time.ts). The existing
-  late limit still uses the WRF **model** cycle.
+  sees via `runCycle`. The existing late limit still uses the WRF **model**
+  cycle.
 - Lead = valid hour − WRF forcing cycle, including spin-up.
 - Publication is four hours after each model cycle in this synthetic replay.
   It determines availability. All listed runs have arrived.
@@ -51,13 +50,11 @@ gaps. A 6 h limit already switches at one missed 12 h cycle. Both 12 and 18 h
 wait until the next cycle. At H12 the selector needed three probes (W36 Field
 and Lift, H12 Field). The alternative used the held build's forcing.
 
-All three WRF map horizons end at cycle +72 h. The day-three sample is 48 h
-from now, leaving two further WRF hours in NZ and Virginia. From V85 through
-V96 in NZ or V108 in Virginia only the parent covers the requested hour
-within the pair (one P24 probe). At V97 or V109 respectively neither covers it
-(zero probes). The
-[configured windows](../../packages/contracts/config/models.json) are upper
-bounds. Actual runs can end earlier.
+All three WRF map horizons end at cycle +72 h. The day-three sample is 48 h from
+now, leaving two further WRF hours in NZ and Virginia. From V85 through V96 in
+NZ or V108 in Virginia only the parent covers the requested hour within the pair
+(one P24 probe). At V97 or V109 respectively neither covers it (zero probes).
+The configured windows are upper bounds. Actual runs can end earlier.
 
 ### When WRF must stay
 

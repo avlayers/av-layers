@@ -1,11 +1,12 @@
 /** Applies a link to the state. Settings that the link does not contain are kept. */
-import { latLon, xy, type LatLon } from '@av/pilot';
+import { latLon, toKmh, xy, type LatLon } from '@av/pilot';
+import { formatGlidePolar } from '@av/versions';
 import { missedMoment, missedText, showMoment } from '../core/clock.ts';
 import type { Linked } from '../core/link/index.ts';
 import { openPage, openPane } from '../core/navigation.ts';
-import { clearSchedule, isSameLine, keepRoute, keptRoute, openRoute } from '../core/routes.ts';
+import { isSameLine, keepRoute, keptRoute, openRoute, scheduled } from '../core/routes.ts';
 import { toast } from '../core/run.ts';
-import { assign, NEW_MAP, ownSpeed, S, type GlideSettings } from '../core/state.ts';
+import { assign, NEW_MAP, NO_SCHEDULE, ownSpeed, pickupPlan, S, type GlideSettings } from '../core/state.ts';
 import { PLACE_SCALE, requestPlace } from './open.ts';
 
 function followMap({ camera, theme, model, layer, xc, height, above, map }: Linked): void {
@@ -33,27 +34,29 @@ function followRoute({ points, ...linked }: NonNullable<Linked['route']>): void 
   const { points: before } = S.route;
   if (before.length > 1 && !isSameLine(before, points) && !keptRoute(before)) keepRoute(before, REPLACED);
   const own = ownSpeed(S);
-  const { overGround } = linked;
+  const { overGround, schedule } = linked;
   const speed = linked.speed ?? own.speed;
-  const isOwn = overGround === own.overGround && isNear(speed, own.speed) && !linked.legSpeeds;
-  S.route = { ...S.route, points, overGround, speed, own: isOwn ? null : own };
-  clearSchedule(S.route);
-  if (linked.legSpeeds && linked.start !== null) {
-    assign(S.route, {
-      legSpeeds: linked.legSpeeds,
-      launchDwellS: linked.launchDwellS,
-      scheduledStartMs: linked.start,
-      scheduledPolar: linked.polar
-    });
-  }
+  const isOwn = overGround === own.overGround && isNear(speed, own.speed) && !schedule;
+  S.route = {
+    ...S.route,
+    points,
+    controlled: linked.controlled,
+    includeControlled: undefined,
+    overGround: !!schedule || overGround,
+    speed: schedule?.speed ?? speed,
+    own: isOwn ? null : own,
+    ...NO_SCHEDULE,
+    ...(schedule && scheduled(schedule, schedule.polar, schedule.startMs, schedule.legSpeeds, schedule.launchDwellS))
+  };
   openRoute();
 }
 function centreOn({ lat, lon }: LatLon): void {
   [S.map.x, S.map.y] = xy(lat, lon);
   S.map.k = PLACE_SCALE;
 }
-const isOwnWing = (wing: GlideSettings): boolean =>
-  (Object.keys(wing) as (keyof GlideSettings)[]).every(key => isNear(wing[key], S.wing[key]));
+const wireWing = ({ ratio, speed, sink, goalHeight }: GlideSettings): string =>
+  formatGlidePolar([ratio, toKmh(speed), 0, sink, goalHeight]);
+const isOwnWing = (wing: GlideSettings): boolean => wireWing(wing) === wireWing(S.wing);
 function followGlide({ from, to, still, polar }: NonNullable<Linked['glide']>, camera: Linked['camera']): void {
   const wing = { ...polar.wing, goalHeight: polar.goalHeight };
   S.glide = {
@@ -85,7 +88,8 @@ export function follow(link: Linked): void {
   /* the hours of a day are those of the place that is open now */
   const start = route?.start ?? null;
   const ms = start ?? link.at;
-  if (ms !== null) showMoment({ ms, place, isExact: start !== null });
+  const pickup = toDriver ? pickupPlan() : null;
+  if (ms !== null) showMoment({ ms, place, isExact: start !== null, pickup });
   if (limits || sent !== null) S.senderLimits = limits;
   if (sent !== null && site) {
     S.sent = { ms: sent };

@@ -20,6 +20,7 @@
     "pbf": "5.1.2"
   },
   "devDependencies": {
+    "@av/xc": "workspace:*",
     "@maplibre/geojson-vt": "6.3.0",
     "@maplibre/vt-pbf": "4.3.3"
   }

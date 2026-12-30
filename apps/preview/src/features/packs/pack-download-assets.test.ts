@@ -27,7 +27,9 @@ let db: PackStore;
 beforeEach(async () => {
   vi.stubGlobal('CompressionStream', undefined);
   // The fake host sends 'asset' for each valid tile. Exercise the real shape and opacity checks.
-  const data = new Uint8ClampedArray(4 * DEM_TILE_SIZE ** 2).fill(255);
+  const opaque = new Uint8ClampedArray(4 * DEM_TILE_SIZE ** 2).fill(255);
+  const translucent = new Uint8ClampedArray(opaque);
+  translucent[translucent.length - 1] = 128;
   vi.stubGlobal('createImageBitmap', async (blob: Blob) => {
     const body = await blob.text();
     if (body === 'device') throw new DOMException('decoder unavailable', 'NotSupportedError');
@@ -35,10 +37,16 @@ beforeEach(async () => {
     if (body === 'broken-type') throw new TypeError('The image could not be decoded');
     if (body === 'broken-encoding') throw new DOMException('bad image', 'EncodingError');
     if (body === 'broken-data') throw new DOMException('truncated image', 'DataError');
-    return { width: body === 'asset' ? DEM_TILE_SIZE : 1, height: DEM_TILE_SIZE, close() {} };
+    return { body, width: body === 'asset' || body === 'translucent' ? DEM_TILE_SIZE : 1, height: DEM_TILE_SIZE, close() {} };
   });
   vi.stubGlobal('OffscreenCanvas', class {
-    getContext() { return { drawImage() {}, getImageData: () => ({ data }) }; }
+    private body = 'asset';
+    getContext() {
+      return {
+        drawImage: (bitmap: { body?: string }) => { this.body = bitmap.body ?? 'asset'; },
+        getImageData: () => ({ data: this.body === 'translucent' ? translucent : opaque })
+      };
+    }
   });
   db = await openPackStore();
 });
@@ -122,19 +130,21 @@ it('repairs only damaged terrain, including a changed body behind valid headers'
   const net = network({ buildId: A }), env = deps(net.fetchImpl);
   const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
   const cache = await env.caches.open(ASSET_CACHE);
-  const [good, small, broken, brokenType, brokenEncoding, brokenData] = packAssetUrls(BOUNDS, '', env.origin).filter(isTerrain);
+  const [good, small, translucentTile, broken, brokenType, brokenEncoding, brokenData] = packAssetUrls(BOUNDS, '', env.origin).filter(isTerrain);
   await cache.put(good!, new Response('asset'));
   await cache.put(small!, new Response('small'));
+  await cache.put(translucentTile!, new Response('translucent'));
   await cache.put(broken!, new Response('broken'));
   await cache.put(brokenType!, new Response('broken-type'));
   await cache.put(brokenEncoding!, new Response('broken-encoding'));
   await cache.put(brokenData!, new Response('broken-data'));
   expect((await syncPack(env, pack.id, live)).whole).toBe(true);
   expect(net.seen).not.toContain(good);
-  for (const tile of [small!, broken!, brokenType!, brokenEncoding!, brokenData!]) {
+  for (const tile of [small!, translucentTile!, broken!, brokenType!, brokenEncoding!, brokenData!]) {
     expect(net.past.filter(url => url === `${tile}?repair`)).toHaveLength(1);
     expect(await (await cache.match(tile))!.text()).toBe('asset');
   }
+  expect([...(await heldBuilds(db, NOW)).builds.values()].map(build => build.held)).toEqual([true]);
 
   const idle = network({ buildId: A });
   await syncPack(deps(idle.fetchImpl, env.caches), pack.id, live);

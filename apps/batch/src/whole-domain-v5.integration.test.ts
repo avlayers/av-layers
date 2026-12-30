@@ -1157,6 +1157,9 @@ describe('whole-domain v5 production', () => {
       frames: product.frameHours.length, nativeLayers: 1, fineLayers: 2, columns, terrainBytes: active.length * 5, maxLevels: 3, retainedGeometryFields: 0 };
     const admitted = admitWholeDomain(input);
     expect(admitted.violations).toEqual([]);
+    const packed = admitWholeDomain({ ...input, nativeLayers: input.nativeLayers + 2,
+      product: { ...product, layers: [...product.layers, 'sfc-temp-c', 'cape-jkg'] } });
+    expect(packed.workingSet.indices - admitted.workingSet.indices).toBe(active.byteLength);
     const mappingInput = wholeDomainCapacityInput(product, { maxLevels: 3, sourceMappingBytesPerCell: 4 }, {
       plan, native: { mask: native }, nativeMask, fine: { mask: fine }, acquisitionActive: active, columns,
       terrain: { arrayBytes: input.terrainBytes }

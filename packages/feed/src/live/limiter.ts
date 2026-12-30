@@ -15,32 +15,35 @@ export class Limiter {
 
   /** Waits for a slot. Resolves with the function that releases it. */
   async take(signal: AbortSignal, seen: Waiting['lastRead']): Promise<() => void> {
-    if (this.running >= this.max) await this.wait(signal, seen);
+    signal.throwIfAborted();
+    if (this.running >= this.max)
+      await new Promise<void>((done, stop) => {
+        const onAbort = (): void => {
+          if (this.waiting.delete(own)) stop(signal.reason as Error);
+        };
+        const own: Waiting = {
+          lastRead: seen,
+          start: () => {
+            signal.removeEventListener('abort', onAbort);
+            done();
+          }
+        };
+        this.waiting.add(own);
+        signal.addEventListener('abort', onAbort, { once: true });
+      });
     else this.running++;
     let isHeld = true;
     return () => {
-      if (isHeld) this.next();
+      if (!isHeld) return;
       isHeld = false;
+      let first: Waiting | null = null;
+      for (const one of this.waiting) if (!first || one.lastRead() > first.lastRead()) first = one;
+      if (!first) {
+        this.running--;
+        return;
+      }
+      this.waiting.delete(first);
+      first.start();
     };
-  }
-  /** Resolves with a released slot. */
-  private wait(signal: AbortSignal, seen: Waiting['lastRead']): Promise<void> {
-    return new Promise((done, stop) => {
-      const own: Waiting = { lastRead: seen, start: done };
-      this.waiting.add(own);
-      signal.addEventListener('abort', () => {
-        if (this.waiting.delete(own)) stop(signal.reason as Error);
-      });
-    });
-  }
-  private next(): void {
-    let first: Waiting | null = null;
-    for (const one of this.waiting) if (!first || one.lastRead() > first.lastRead()) first = one;
-    if (!first) {
-      this.running--;
-      return;
-    }
-    this.waiting.delete(first);
-    first.start();
   }
 }

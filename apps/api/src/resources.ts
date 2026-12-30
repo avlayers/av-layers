@@ -23,7 +23,9 @@ export const ISOLATE_CACHE_BUDGETS = {
   // Every configured fine and native mask stays resident (worker.test.ts): ~21.8 MiB with ICON-CH, and the budgets now
   // fill MAX_ISOLATE_CACHE_BYTES, so the next regional model needs masks that don't all stay resident, not another bump.
   coverage: 22 * 1024 * 1024,
-  windObjects: 2 * 1024 * 1024,
+  windObjects: 1536 * 1024,
+  airspaceIndex: 128 * 1024,
+  airspaceTiles: 384 * 1024,
   windRoots: 256 * 1024,
   windFrames: 512 * 1024,
   windLayouts: 256 * 1024,
@@ -81,7 +83,13 @@ export interface RequestMetrics {
   buildId?: string;
   problemCode?: string;
 }
-export interface WaitContext { waitUntil(promise: Promise<unknown>): void; metrics?: RequestMetrics; responseCacheEnabled?: boolean; cacheOrigin?: string }
+export interface WaitContext {
+  waitUntil(promise: Promise<unknown>): void;
+  metrics?: RequestMetrics;
+  responseCacheEnabled?: boolean;
+  cacheOrigin?: string;
+  limitIO?<T>(read: () => Promise<T>): Promise<T>;
+}
 export function countCacheHit(ctx?: WaitContext): void { if (ctx?.metrics) ctx.metrics.cacheHits++; }
 
 const activeR2Waits = new WeakMap<RequestMetrics, { started: number; count: number }>();
@@ -289,39 +297,51 @@ export function matchCache(cache: Cache, request: Request, metrics?: RequestMetr
 }
 
 export async function readBoundedStream(stream: ReadableStream<Uint8Array>, limit: number, ctx?: WaitContext, options: { signal?: AbortSignal; timeoutMs?: number; reserved?: boolean; exactLength?: boolean; allowView?: boolean } = {}): Promise<Uint8Array> {
-  let release: () => void;
-  try {
-    release = options.reserved || (options.exactLength && limit === 0)
-      ? () => {} : reserveAllocation(limit * (options.exactLength || options.allowView ? 1 : 2));
-  }
-  catch (error) { void stream.cancel(error).catch(() => {}); throw error; }
-  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let abort: (() => void) | undefined;
+  const { signal, exactLength, allowView, reserved, timeoutMs } = options;
+  let held = 0;
+  const hold = (n: number) => {
+    if (reserved || (exactLength && limit === 0)) return;
+    const d = n - held;
+    if (d < 0 && n > 0) reservedReadBytes += d;
+    else if (d || !held) reserveAllocation(d);
+    held = n;
+  };
+  let cap = !Number.isSafeInteger(limit) || limit < 0 ? -1 : exactLength ? limit : Math.min(limit, 16384);
+  try { hold(cap); }
+  catch (e) { void stream.cancel(e).catch(() => {}); throw e; }
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined, timer: ReturnType<typeof setTimeout> | undefined, abort: (() => void) | undefined;
   try {
     reader = stream.getReader();
-    const bytes = new Uint8Array(limit);
-    let length = 0, chunks = 0, failure: { reason: unknown } | undefined;
-    const cancel = (reason: unknown) => { failure = { reason }; void reader!.cancel(reason).catch(() => {}); };
-    abort = () => cancel(options.signal!.reason);
-    timer = setTimeout(() => cancel(new ResourceLimitError('Object body deadline exceeded')), options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
-    options.signal?.addEventListener('abort', abort, { once: true });
-    if (options.signal?.aborted) abort();
+    let bytes = new Uint8Array(cap), length = 0, chunks = 0, failure: { reason: unknown } | undefined;
+    const cancel = <E>(reason: E): E => { failure = { reason }; void reader!.cancel(reason).catch(() => {}); return reason; };
+    abort = () => cancel(signal!.reason);
+    timer = setTimeout(() => cancel(new ResourceLimitError('Object body deadline exceeded')), timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
+    signal?.addEventListener('abort', abort, { once: true });
+    if (signal?.aborted) abort();
     for (;;) {
       const next = await reader.read();
       if (failure) throw failure.reason;
       if (next.done) break;
-      if (++chunks > 65_536) { const error = new ResourceLimitError('Stream fragmentation exceeds budget'); cancel(error); throw error; }
-      if (ctx?.metrics) ctx.metrics.r2Bytes += next.value.byteLength;
-      if (length + next.value.byteLength > limit) {
-        const error = new ObjectSizeError('Response exceeds byte budget'); cancel(error); throw error;
+      if (++chunks > 65_536) throw cancel(new ResourceLimitError('Stream fragmentation exceeds budget'));
+      const n = next.value.byteLength;
+      if (ctx?.metrics) ctx.metrics.r2Bytes += n;
+      if (length + n > limit) throw cancel(new ObjectSizeError('Response exceeds byte budget'));
+      if (length + n > cap) {
+        let m = cap;
+        while (m < length + n) m = Math.min(limit, m * 2);
+        try { hold(cap + m); } catch (e) { throw cancel(e); }
+        const g = new Uint8Array(m);
+        g.set(bytes.subarray(0, length));
+        bytes = g; cap = m; hold(cap);
       }
-      bytes.set(next.value, length); length += next.value.byteLength;
+      bytes.set(next.value, length); length += n;
     }
-    if (options.exactLength && length !== limit) throw new StorageUnavailableError('Body ended before the object size');
-    if (length === limit) return bytes;
-    return options.allowView ? bytes.subarray(0, length) : bytes.slice(0, length);
-  } finally { clearTimeout(timer); if (abort) options.signal?.removeEventListener('abort', abort); release(); reader?.releaseLock(); }
+    if (exactLength && length !== limit) throw new StorageUnavailableError('Body ended before the object size');
+    if (length === cap) return bytes;
+    if (allowView) return bytes.subarray(0, length);
+    hold(cap + length);
+    return bytes.slice(0, length);
+  } finally { clearTimeout(timer); if (abort) signal?.removeEventListener('abort', abort); reservedReadBytes -= held; reader?.releaseLock(); }
 }
 
 export async function readObjectBytes(object: R2ObjectBody, limit: number, range: false | 'up-to' | 'exact' = false, ctx?: WaitContext, signal?: AbortSignal, reserved = false): Promise<Uint8Array> {
@@ -465,10 +485,25 @@ export function createBoundedResponse(size: number, create: () => Response, time
   try { response = create(); } catch (error) { lease.release(); throw error; }
   return wrapResponse(response, lease, timeoutMs, onShort);
 }
+const DECIMAL_SIZE = /^(?:0|[1-9]\d{0,6})$/;
 /** Wrap a streaming cache hit before reading it; API-created bodies already have a lease. */
-export function boundResponse(response: Response, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS): Response {
+export function boundResponse(response: Response, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, maxBytes?: number): Response {
   if (!response.body || bodyLeases.has(response.body)) return response;
-  const size = response.headers.has('content-length') ? Number(response.headers.get('content-length')) : 1024 * 1024;
+  const declared = response.headers.get('content-length');
+  let size: number;
+  if (declared !== null) {
+    if (!DECIMAL_SIZE.test(declared)) {
+      void response.body.cancel().catch(() => {});
+      throw new ResourceLimitError('Invalid cached response size');
+    }
+    size = Number(declared);
+  } else {
+    size = maxBytes !== undefined ? Math.min(1024 * 1024, maxBytes) : 1024 * 1024;
+  }
+  if (maxBytes !== undefined && size > maxBytes) {
+    void response.body.cancel().catch(() => {});
+    throw new ResourceLimitError('Outgoing response byte budget exceeded');
+  }
   try { return createBoundedResponse(size, () => response, timeoutMs); }
   catch (error) { void response.body.cancel().catch(() => {}); throw error; }
 }
@@ -476,14 +511,18 @@ export function boundResponse(response: Response, timeoutMs = DEFAULT_REQUEST_TI
  * Cache API streams can lose Content-Length; cache-owned metadata retains the reservation. A hit stored with its exact
  * length errors if it ends short, and calls `onShort` so the caller can drop the entry.
  */
-export function boundCachedResponse(response: Response, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, onShort?: () => void): Response {
+export function boundCachedResponse(response: Response, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, onShort?: () => void, maxBytes?: number): Response {
   const value = response.headers.get(CACHED_RESPONSE_BYTES);
-  if (value === null) return boundResponse(response, timeoutMs);
+  if (value === null) return boundResponse(response, timeoutMs, maxBytes);
   try {
-    if (!/^(?:0|[1-9]\d{0,6})$/.test(value)) throw new ResourceLimitError('Invalid cached response size');
+    if (!DECIMAL_SIZE.test(value)) throw new ResourceLimitError('Invalid cached response size');
+    const size = Number(value), cl = response.headers.get('content-length');
+    if (maxBytes !== undefined && (size > maxBytes || (cl !== null && (!DECIMAL_SIZE.test(cl) || Number(cl) > maxBytes)))) {
+      throw new ResourceLimitError('Outgoing response byte budget exceeded');
+    }
     const headers = new Headers(response.headers), exact = headers.get(CACHED_RESPONSE_EXACT) === '1';
     headers.delete(CACHED_RESPONSE_BYTES); headers.delete(CACHED_RESPONSE_EXACT);
-    return createBoundedResponse(Number(value), () => new Response(response.body, { status: response.status, statusText: response.statusText, headers }), timeoutMs, exact, onShort);
+    return createBoundedResponse(size, () => new Response(response.body, { status: response.status, statusText: response.statusText, headers }), timeoutMs, exact, onShort);
   } catch (error) { void response.body?.cancel().catch(() => {}); throw error; }
 }
 export function forkResponseForCache(response: Response, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS): { client: Response; cache: Response } {
@@ -519,5 +558,6 @@ const MAX_BINARY_READ_WAITERS = 192;
 const MAX_BINARY_READ_QUEUED = 128;
 export function binaryRead(bucket: R2Bucket, key: string, load: (signal: AbortSignal) => Promise<Uint8Array>, ctx: WaitContext, waiterSignal?: AbortSignal): Promise<Uint8Array> {
   const reads = perBucket(binaryReads, bucket, () => new MaterializedReads(MAX_BINARY_READ_CONCURRENCY, DEFAULT_REQUEST_TIMEOUT_MS, MAX_BINARY_READ_WAITERS, MAX_BINARY_READ_QUEUED));
-  return reads.run(key, load, ctx, waiterSignal);
+  const { limitIO } = ctx;
+  return reads.run(key, limitIO ? signal => limitIO(() => load(signal)) : load, ctx, waiterSignal);
 }

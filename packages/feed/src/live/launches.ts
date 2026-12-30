@@ -2,12 +2,13 @@
  * The hour at the launches of the map and at the places of a list: like on their pages, or for many launches from their files, or else from the
  * tiles of the map. Each place uses the run of its own forecast.
  */
-import { isOnlyNamed, type Box } from '@av/pilot';
+import { isOnlyNamed, xNear, type Box } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { Cache } from '@av/sky/cache';
 import { by, mix } from '@av/sky/math';
 import { choiceKey, type Choice, type Standing } from '../feed.ts';
 import { known, lackOf, LOADING, mapReading, ready, valueOf, worstLack, type Reading } from '../reading.ts';
+import { standIn } from '../standin.ts';
 import type { LaunchFiles } from './launchfiles.ts';
 import type { Maps } from './maps/index.ts';
 import type { MapFrame } from './maps/source.ts';
@@ -71,7 +72,10 @@ function createStandIns() {
     if (hour === null) return reading as Reading<null>;
     const key = `${moment}|${lat},${lon}`;
     const held = last.get(key);
-    if (hour === undefined) return held ? ready(held, LOADING) : LOADING;
+    if (hour === undefined) {
+      const previous = standIn(held);
+      return previous ? ready(previous, LOADING) : LOADING;
+    }
     if (held !== hour) last.put(key, hour);
     return reading as Reading<Hour>;
   };
@@ -103,7 +107,7 @@ export function createLaunchHours(places: Places, sources: Sources) {
     const [x, y] = [mix(view[0], view[2], 0.5), mix(view[1], view[3], 0.5)];
     const spots = all.value
       .filter(spot => !isOnlyNamed(spot))
-      .toSorted(by(({ at }) => Math.hypot(at[0] - x, at[1] - y)));
+      .toSorted(by(({ at }) => Math.hypot(xNear(at[0], x) - x, at[1] - y)));
     const repeat = (): unknown => launchHours(view, ms, choice, step);
     const request = { places: spots, ms, choice, view, step, repeat };
     const answers = complete(hoursOf(sources, request), request);

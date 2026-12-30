@@ -1,6 +1,6 @@
 /** Aircraft polars, MacCready speed-to-fly, and crosswind-crabbed ground speed. */
-import { DEFAULT_XC_POLAR } from '@av/contracts/layers';
-import { XC_POLAR_SPEEDS_KMH, type XcPolarId } from '@av/contracts/xc-file';
+import { solverTrimKmh } from '@av/contracts/xc-file';
+import { DEFAULT_XC_POLAR, XC_POLARS, XC_POLAR_SPECS, XC_POLAR_SPEEDS_KMH, type XcPolarId } from '@av/contracts/xc-polars';
 
 export interface XcWingPolar {
   readonly id: XcPolarId | 'custom';
@@ -13,42 +13,44 @@ export interface XcWingPolar {
   readonly minClearanceM: number;
 }
 
-export const XC_POLAR_PRESETS: Readonly<Record<XcPolarId, XcWingPolar>> = {
-  'pg-club': {
-    id: 'pg-club', trimSpeedKmh: XC_POLAR_SPEEDS_KMH['pg-club'], trimSinkMps: 1.16,
-    maxSpeedKmh: 47, maxSpeedSinkMps: 2.05, cruiseCapMps: 47 / 3.6, glideRatio: 8.6, minClearanceM: 350
-  },
-  'pg-sport': {
-    id: 'pg-sport', trimSpeedKmh: XC_POLAR_SPEEDS_KMH['pg-sport'], trimSinkMps: 1.12,
-    maxSpeedKmh: 53, maxSpeedSinkMps: 2.1, cruiseCapMps: 53 / 3.6, glideRatio: 9.7, minClearanceM: 350
-  },
-  'pg-comp': {
-    id: 'pg-comp', trimSpeedKmh: XC_POLAR_SPEEDS_KMH['pg-comp'], trimSinkMps: 1.06,
-    maxSpeedKmh: 60, maxSpeedSinkMps: 2.2, cruiseCapMps: 60 / 3.6, glideRatio: 11.0, minClearanceM: 350
-  },
-  'hang-glider': {
-    id: 'hang-glider', trimSpeedKmh: XC_POLAR_SPEEDS_KMH['hang-glider'], trimSinkMps: 1.15,
-    maxSpeedKmh: 82, maxSpeedSinkMps: 2.85, cruiseCapMps: 82 / 3.6, glideRatio: 12.1, minClearanceM: 350
-  }
+const preset = (id: XcPolarId, trimSinkMps: number, glideRatio: number, minClearanceM = 350): XcWingPolar => {
+  const { trimSpeedKmh, maxSpeedKmh, maxSpeedSinkMps } = XC_POLAR_SPECS[id];
+  return {
+    id,
+    trimSpeedKmh,
+    trimSinkMps,
+    maxSpeedKmh,
+    maxSpeedSinkMps,
+    cruiseCapMps: maxSpeedKmh / 3.6,
+    glideRatio,
+    minClearanceM
+  };
 };
 
-const ORDERED_PRESETS: readonly XcWingPolar[] = [
-  XC_POLAR_PRESETS['pg-club'],
-  XC_POLAR_PRESETS['pg-sport'],
-  XC_POLAR_PRESETS['pg-comp'],
-  XC_POLAR_PRESETS['hang-glider']
-];
+export const XC_POLAR_PRESETS: Readonly<Record<XcPolarId, XcWingPolar>> = {
+  'pg-club': preset('pg-club', 1.16, 8.6),
+  'pg-sport': preset('pg-sport', 1.12, 9.7),
+  'pg-comp': preset('pg-comp', 1.06, 11.0),
+  'hang-glider': preset('hang-glider', 1.15, 12.1)
+};
 
-/**
- * Monotonically maps a trim airspeed (`30..85 km/h`) or Route Planner task speed (`5..29 km/h` mapped smoothly into
- * `32..39 km/h` wing trim without capping upwind penetration below wing airspeed) onto an `XcWingPolar`.
- * Matches `XC_POLAR_PRESETS[id]` identically at `XC_POLAR_SPEEDS_KMH[id]` (`36, 39, 42, 50 km/h`).
- */
+const ORDERED_PRESETS: readonly XcWingPolar[] = XC_POLARS.map(id => XC_POLAR_PRESETS[id]);
+
+/** Maximum aloft wind speed as a multiple of polar trim airspeed (`1.5×` trim) permitted when relaxing wind-only hazards. */
+const ALOFT_WIND_TRIM_MULT = 1.5;
+
+/** Polar-relative aloft wind hard-veto ceiling (m/s). */
+export function aloftWindCeilingMps(polar: XcWingPolar): number {
+  return (polar.trimSpeedKmh / 3.6) * ALOFT_WIND_TRIM_MULT;
+}
+
+/** Fastest preset wing's aloft wind hard-veto ceiling (m/s, `75 km/h` for `hang-glider`). */
+export const MAX_ALOFT_WIND_CEILING_MPS = Math.max(...ORDERED_PRESETS.map(aloftWindCeilingMps));
+
+/** Monotonically maps trim or Route Planner speed (`5..85 km/h`) onto an `XcWingPolar`, matching `XC_POLAR_PRESETS` at preset speeds. */
 export function wingFromSpeedKmh(speedKmh = XC_POLAR_SPEEDS_KMH[DEFAULT_XC_POLAR]): XcWingPolar {
   const raw = Number.isFinite(speedKmh) ? Math.max(5, Math.min(85, speedKmh)) : XC_POLAR_SPEEDS_KMH[DEFAULT_XC_POLAR];
-  // Route Planner speeds below 36 km/h represent achieved XC task averages (e.g. 20 km/h default -> 35.2 km/h PG trim);
-  // map continuously into 34.5..36.0 km/h wing trim so penetration stays physical and strictly monotonic across 5..85 km/h.
-  const s = raw < 36 ? 34.5 + ((raw - 5) / 31) * 1.5 : raw;
+  const s = solverTrimKmh(raw);
   for (const p of ORDERED_PRESETS) {
     if (Math.abs(s - p.trimSpeedKmh) < 0.05) return p;
   }
@@ -127,4 +129,9 @@ export function courseGroundSpeedMps(
   if (Math.abs(cross) >= airSpeedMps) return 0;
   const gs = Math.sqrt(airSpeedMps * airSpeedMps - cross * cross) + windU * courseUx + windV * courseUy;
   return gs >= minGroundSpeedMps ? gs : 0;
+}
+
+/** Maximum 10 m surface gust speed (m/s) allowed inside a `windOnlyHazard` cell at launch or final goal landing (`1.5×` trim; `>= 60 km/h` is hard-blocked everywhere). */
+export function maxTerminalGustMps(polar: XcWingPolar): number {
+  return aloftWindCeilingMps(polar);
 }

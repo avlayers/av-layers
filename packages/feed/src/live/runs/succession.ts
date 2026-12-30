@@ -5,37 +5,39 @@ import { valueOf } from '../../reading.ts';
 import type { RequestCache } from '../requests.ts';
 import type { Catalogue, Override } from './catalogue.ts';
 import { isNewer, isOlderList, isUnread, versionOf, type Version } from './newer.ts';
-import { runFrom, type LiveRun } from './run.ts';
+import type { LiveRun } from './run.ts';
 
 const versionIn = ({ build: { manifest, rolledBackFrom } }: LiveRun): Version => ({ ...manifest, rolledBackFrom });
 
 export function createSuccession(
-  { listed, listOf, used, isWithdrawn, under }: Catalogue,
+  { listed, listOf, used, from, under }: Catalogue,
   api: ApiClient,
   requests: RequestCache,
-  now: () => number
+  signal?: AbortSignal
 ) {
   /** Models whose newer run did not load at the last attempt. */
   const failed = new Set<ModelId>();
   /** Changes to newer runs once all visible data have loaded from them. Until then, and offline, the current ones are used. */
   async function switchTo(newer: Override, keep: () => void): Promise<void> {
     const isComplete = await requests.prefetch(read => under(newer, read));
+    signal?.throwIfAborted();
     if (!isComplete) throw new Error('The newer run did not load');
     keep();
   }
   async function switchRun(held: LiveRun): Promise<void> {
-    const next = runFrom(await api.latest(held.id), now);
-    if (isWithdrawn(next)) throw new Error('Run withdrawn');
+    const next = from(await api.latest(held.id, { signal }));
+    signal?.throwIfAborted();
+    if (next.isWithdrawn()) throw new Error('Run withdrawn');
     if (next.isStored && !held.isStored) throw new Error('The server did not answer');
     if (next.isStored || !(held.isStored || isNewer(versionIn(next), versionIn(held)))) return;
     await switchTo({ run: next }, () => requests.replace('run', held.id, used(next)));
   }
   const mark = (held: LiveRun, isBehind: boolean): void => {
-    if (held.isBehind !== isBehind) requests.replace('run', held.id, runFrom(held.build, now, isBehind));
+    if (held.isBehind !== isBehind) requests.replace('run', held.id, from(held.build, isBehind));
   };
   /** Changes to the newer run of a list, if it has one. After a second failure in a row the run is marked as outdated. */
   async function renewRun(held: LiveRun, entry: CatalogModelEntry | undefined): Promise<void> {
-    if (isWithdrawn(held)) {
+    if (held.isWithdrawn()) {
       requests.forget('run', held.id);
       return;
     }
@@ -45,6 +47,7 @@ export function createSuccession(
       else mark(held, false);
       failed.delete(held.id);
     } catch (error) {
+      if (signal?.aborted) throw error;
       if (failed.has(held.id)) mark(held, true);
       failed.add(held.id);
       throw error;
@@ -55,16 +58,20 @@ export function createSuccession(
    * run is from the storage of the phone.
    */
   async function renew(): Promise<boolean> {
+    signal?.throwIfAborted();
     const before = valueOf(listed());
-    const entries = await api.catalog();
+    const entries = await api.catalog({ signal });
+    signal?.throwIfAborted();
     const next = listOf(entries, before);
     const errors: unknown[] = [];
     /* a failure of one model does not affect the others */
     const attempt = (go: Promise<void>): Promise<void> => go.catch((error: unknown) => void errors.push(error));
     for (const [id, held] of requests.held<LiveRun>('run')) {
+      if (signal?.aborted) break;
       const entry = next.entries.find(({ model }) => model === id);
       await attempt(renewRun(held, entry));
     }
+    signal?.throwIfAborted();
     const isWhole = before?.isStored && !next.isStored;
     if (before && (isWhole || !isOlderList(next.entries, before.entries)))
       await attempt(switchTo({ listed: next }, () => requests.replace('catalog', '', next)));

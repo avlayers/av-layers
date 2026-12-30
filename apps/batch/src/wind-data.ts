@@ -9,6 +9,7 @@ import { decodeStarReason, STAR_CHECK_HAZARD_INPUT_MISSING, STAR_CHECK_WIND_PROF
 import { encodeWindColumns, normalizedWindColumn } from '@av/forecast/wind';
 import type { NormalizedFrame } from '@av/forecast/inputs';
 import type { GridField } from '@av/forecast/sampler';
+import { sparseActiveIndices } from './whole-domain/coverage.js';
 import type { WholeDomainPrepared } from './whole-domain/prepare.js';
 import { BUILD_BUDGETS, MAX_FORECAST_RECEIPT_ENTRIES, MAX_V5_SHARD_BYTES } from './capacity.js';
 import { readLocalFile, sha256 } from './local-file.js';
@@ -84,7 +85,8 @@ export function estimateWindData(maxLevels: number, plan: WindGrids, capacity: W
   const uploadBytes = 2 * shardBytes;
   // Sequential post-loop wind upload runs after archivesAndValidation frees its buffers.
   const postLoopOverlap = Math.min(uploadBytes, capacity.workingSet?.archivesAndValidation ?? 0);
-  const peakWithWindBytes = capacity.estimatedPeakBytes + 8 * 1024 * 1024 + uploadBytes - postLoopOverlap;
+  const scalarOffsets = plan.native.width * plan.native.height * Uint32Array.BYTES_PER_ELEMENT;
+  const peakWithWindBytes = capacity.estimatedPeakBytes + scalarOffsets + 8 * 1024 * 1024 + uploadBytes - postLoopOverlap;
   if (windChunkBytes > WIND_CHUNK_LIMIT || shardBytes > MAX_V5_SHARD_BYTES || frameDescriptorBytes > WIND_FRAME_LIMIT || rootDescriptorBytes > WIND_ROOT_LIMIT || !Number.isSafeInteger(encodedBytes) || !Number.isSafeInteger(capacity.numericBytes + encodedBytes) || capacity.numericBytes + encodedBytes > BUILD_BUDGETS.numericBytes || peakWithWindBytes > BUILD_BUDGETS.workingSetBytes) throw new Error('Wind data exceeds build capacity');
   return { tileSize, encodedBytes, objects, shardBytes, peakWithWindBytes, frameDescriptorBytes, fieldPages, fieldMasks };
 }
@@ -265,20 +267,33 @@ function selectFieldLevels(native: WholeDomainGrid['native'], sparsity?: WindSpa
 
 const writeFieldCell = (view: DataView, pos: number, stored: number, flags: number): void => { view.setUint16(pos, stored, true); view.setUint8(pos + 2, flags); };
 
+type ScalarIndex = ReturnType<typeof scalarIndex>;
+
+/** One scratch table per writer. Zero marks halo, support and outside cells; packed offset zero is a valid output. */
+export function scalarIndex(coverage: SparseCoverage, scratch?: Uint32Array) {
+  const { width, height } = coverage;
+  const offsets = scratch?.fill(0) ?? new Uint32Array(width * height);
+  for (const index of sparseActiveIndices(coverage)) {
+    const cell = sparseCoverageLookup(coverage, index % width, Math.floor(index / width));
+    if (cell?.output) offsets[index] = cell.offset + 1;
+  }
+  return { coverage, offsets, offsetAt: (x: number, y: number) => x < width && y < height ? offsets[y * width + x]! - 1 : -1 };
+}
+
 // Read native contributors once per level. Averaging rounded child percentages loses small patches.
-function encodeCoverTile(native: WholeDomainGrid['native'], coverage: SparseCoverage, field: GridField & { coverage?: SparseCoverage },
+function encodeCoverTile({ coverage, offsetAt }: ScalarIndex, field: GridField & { coverage?: SparseCoverage },
   stride: number, tx: number, ty: number): Uint8Array {
   if (field.coverage && field.coverage !== coverage) throw new Error('Cloud cover needs native coverage');
   const size = FIELD_TILE_SIZE, bytes = new Uint8Array(FIELD_CHUNK_BYTES), view = new DataView(bytes.buffer);
   for (let i = 0; i < size * size; i++) {
     const x0 = (tx * size + i % size) * stride, y0 = (ty * size + Math.floor(i / size)) * stride;
-    const x1 = Math.min(native.width, x0 + stride), y1 = Math.min(native.height, y0 + stride);
+    const x1 = Math.min(coverage.width, x0 + stride), y1 = Math.min(coverage.height, y0 + stride);
     let sum = 0, max = 0, count = 0, coveredCount = 0;
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
-      const cell = sparseCoverageLookup(coverage, x, y);
-      if (!cell?.output) continue;
+      const offset = offsetAt(x, y);
+      if (offset < 0) continue;
       coveredCount++;
-      const at = field.coverage ? cell.offset : y * native.width + x, raw = field.values[at]!;
+      const at = field.coverage ? offset : y * coverage.width + x, raw = field.values[at]!;
       if ((field.flags[at]! & STATUS_MASK) !== STATUS_VALID || !(raw >= -1e-4 && raw <= 100 + 1e-4)) continue;
       const value = Math.min(100, Math.max(0, raw));
       sum += value; max = Math.max(max, value); count++;
@@ -303,16 +318,16 @@ function encodeCoverTile(native: WholeDomainGrid['native'], coverage: SparseCove
  * the cell's packed offset; a dense field (`deriveFrame`'s precip-rate) at y × width + x. A valid cell
  * carries the field's `storm` level in its flags.
  */
-function encodeFieldBase(native: WholeDomainGrid['native'], coverage: SparseCoverage, field: GridField & { coverage?: SparseCoverage }, encoding: FieldEncoding, tx: number, ty: number): Uint8Array {
+function encodeFieldBase({ coverage, offsetAt }: ScalarIndex, field: GridField & { coverage?: SparseCoverage }, encoding: FieldEncoding, tx: number, ty: number): Uint8Array {
   if (field.coverage && field.coverage !== coverage) throw new Error('A packed native field must use the native output coverage');
   const packed = field.coverage !== undefined;
-  if (!packed && field.values.length !== native.width * native.height) throw new Error('A dense native field must cover the whole native grid');
+  if (!packed && field.values.length !== coverage.width * coverage.height) throw new Error('A dense native field must cover the whole native grid');
   const size = FIELD_TILE_SIZE, bytes = new Uint8Array(FIELD_CHUNK_BYTES), view = new DataView(bytes.buffer);
   for (let i = 0; i < size * size; i++) {
     const x = tx * size + i % size, y = ty * size + Math.floor(i / size), pos = i * FIELD_CELL_BYTES;
-    const cell = x < native.width && y < native.height ? sparseCoverageLookup(coverage, x, y) : undefined;
-    if (!cell?.output) { writeFieldCell(view, pos, 0, STATUS_OUTSIDE); continue; }
-    const at = packed ? cell.offset : y * native.width + x, flags = field.flags[at]!, status = flags & STATUS_MASK;
+    const offset = offsetAt(x, y);
+    if (offset < 0) { writeFieldCell(view, pos, 0, STATUS_OUTSIDE); continue; }
+    const at = packed ? offset : y * coverage.width + x, flags = field.flags[at]!, status = flags & STATUS_MASK;
     if (status >= STATUS_UNAVAILABLE) { writeFieldCell(view, pos, 0, flags & (STATUS_MASK | SUPPORT_MASK)); continue; }
     const stored = Math.round(field.values[at]! * encoding.scale) + encoding.offset;
     if (!Number.isFinite(stored) || stored < 0 || stored > 0xffff) writeFieldCell(view, pos, 0, (flags & SUPPORT_MASK) | STATUS_UNAVAILABLE);
@@ -323,6 +338,10 @@ function encodeFieldBase(native: WholeDomainGrid['native'], coverage: SparseCove
 
 /** Levels whose cells span at most this many native cells keep a lone star hazard (as one fifteenth) and a lone Cloud base hilltop. */
 const FLOOR_CELLS = 64;
+/** Hazard-critical scalar fields whose coarse overviews propagate any covered `STATUS_UNAVAILABLE` child within `FLOOR_CELLS` (`stride <= 8`) rather than majority-voting. */
+const CONSERVATIVE_UNAVAILABLE_FIELDS: ReadonlySet<string> = new Set([
+  'surface-lcl-msl', 'wind-gust-10m', 'precip-rate', 'star-rating', 'cape-jkg'
+]);
 
 /**
  * One star rating tile at `stride` (1 is native), from the native cells under each cell: outside when
@@ -330,14 +349,14 @@ const FLOOR_CELLS = 64;
  * and the second-best valid stars, so one stray cell does not set the area's best.
  */
 function encodeStarTile(
-  native: WholeDomainGrid['native'],
-  coverage: SparseCoverage,
+  { coverage, offsetAt }: ScalarIndex,
   field: GridField & { coverage?: SparseCoverage },
   encoding: FieldEncoding,
   stride: number,
   tx: number,
   ty: number,
-  reason?: GridField & { coverage?: SparseCoverage }
+  reason?: GridField & { coverage?: SparseCoverage },
+  anyUnavailable = stride * stride <= FLOOR_CELLS
 ): Uint8Array {
   if (!field.coverage || field.coverage !== coverage) throw new Error('The star rating must be packed on the native output coverage');
   const useReason = Boolean(reason && (!reason.coverage || reason.coverage === coverage));
@@ -346,11 +365,11 @@ function encodeStarTile(
     const x0 = (tx * size + i % size) * stride, y0 = (ty * size + Math.floor(i / size)) * stride, pos = i * FIELD_CELL_BYTES;
     let valid = 0, hazard = 0, unavailable = 0, outside = 0, best = -1, second = -1, missingHazard = 0;
     for (let y = y0; y < y0 + stride; y++) for (let x = x0; x < x0 + stride; x++) {
-      const cell = x < native.width && y < native.height ? sparseCoverageLookup(coverage, x, y) : undefined;
-      if (!cell?.output) { outside++; continue; }
-      const status = field.flags[cell.offset]! & STATUS_MASK, value = field.values[cell.offset]!;
+      const offset = offsetAt(x, y);
+      if (offset < 0) { outside++; continue; }
+      const status = field.flags[offset]! & STATUS_MASK, value = field.values[offset]!;
       if (useReason) {
-        const rOff = reason!.coverage ? cell.offset : y * native.width + x;
+        const rOff = reason!.coverage ? offset : y * coverage.width + x;
         const rSt = reason!.flags[rOff]! & STATUS_MASK, rVal = reason!.values[rOff]!;
         const code = Number.isFinite(rVal) ? Math.round(rVal) : -1;
         const dec = code >= 0 ? decodeStarReason(code) : null;
@@ -361,16 +380,24 @@ function encodeStarTile(
       }
       if (status === STATUS_NO_LIFT) hazard++;
       else if (status === STATUS_VALID && Number.isFinite(value)) {
-        valid++;
-        if (value > best) { second = best; best = value; } else if (value > second) second = value;
+        const stored = Math.round(value * encoding.scale) + encoding.offset;
+        if (stored < 0 || stored > 0xffff) unavailable++;
+        else {
+          valid++;
+          if (value > best) { second = best; best = value; } else if (value > second) second = value;
+        }
       } else unavailable++;
     }
     const covered = valid + hazard + unavailable;
     if (covered === 0 || covered < outside) { writeFieldCell(view, pos, 0, STATUS_OUTSIDE); continue; }
-    if (valid + hazard === 0) { writeFieldCell(view, pos, 0, STATUS_UNAVAILABLE | missingHazard); continue; }
-    const share = hazard / (valid + hazard);
+    const share = valid + hazard > 0 ? hazard / (valid + hazard) : 0;
     let fifteenths = Math.round(share * 15);
     if (share > 0 && fifteenths === 0 && stride * stride <= FLOOR_CELLS) fifteenths = 1;
+    // Hazard-critical: any unavailable covered child within `FLOOR_CELLS` marks the cell unavailable while preserving hazard share and missing-reason bits; continental strides fall back to majority-unavailable.
+    if (valid + hazard === 0 || (anyUnavailable ? unavailable > 0 : unavailable > valid + hazard)) {
+      writeFieldCell(view, pos, 0, STATUS_UNAVAILABLE | (fifteenths << STAR_HAZARD_SHIFT) | missingHazard);
+      continue;
+    }
     const value = second >= 0 ? second : Math.max(0, best);
     writeFieldCell(view, pos, Math.round(value * encoding.scale) + encoding.offset, (share >= 0.5 ? STATUS_NO_LIFT : STATUS_VALID) | (fifteenths << STAR_HAZARD_SHIFT) | missingHazard);
   }
@@ -379,14 +406,23 @@ function encodeStarTile(
 
 /**
  * One Cloud base (surface-LCL) tile at `stride` (1 is native), from the native cells under each cell and their `cloud` bits:
- * outside when outside cells outnumber covered ones, unavailable when unavailable cells outnumber valid ones. Tier: cumulus when at least half the
- * valid cells have it (spreads out when half of those spread), else maybe when cumulus and maybe reach half, else blue.
+ * outside when outside cells outnumber covered ones, unavailable when any covered cell is unavailable within `FLOOR_CELLS`
+ * (or unavailable cells outnumber valid ones at coarser strides). Tier: cumulus when at least half the valid cells have it
+ * (spreads out when half of those spread), else maybe when cumulus and maybe reach half, else blue.
  * Hilltops: any cell while a cell spans at most `FLOOR_CELLS` native cells, then a quarter of the valid cells.
  * Land: half the valid cells, or wherever the hilltop bit is kept, so a coastal range keeps its hatch. The base is the mean of
  * the cells of the chosen tier and above (all valid cells for blue). Stable air (`STABLE_SHIFT`): unknown unless half the valid
  * cells know it, then the strongest class half of those reach.
  */
-export function encodeCloudTile(native: WholeDomainGrid['native'], coverage: SparseCoverage, field: GridField & { coverage?: SparseCoverage }, encoding: FieldEncoding, stride: number, tx: number, ty: number): Uint8Array {
+export function encodeCloudTile(
+  { coverage, offsetAt }: ScalarIndex,
+  field: GridField & { coverage?: SparseCoverage },
+  encoding: FieldEncoding,
+  stride: number,
+  tx: number,
+  ty: number,
+  anyUnavailable = stride * stride <= FLOOR_CELLS
+): Uint8Array {
   if (!field.coverage || field.coverage !== coverage) throw new Error('The Cloud base field must be packed on the native output coverage');
   const cloud = field.cloud;
   if (!cloud) throw new Error('The Cloud base field needs its cloud bits (the star pass)');
@@ -397,11 +433,12 @@ export function encodeCloudTile(native: WholeDomainGrid['native'], coverage: Spa
     let valid = 0, unavailable = 0, outside = 0, hills = 0, land = 0;
     count.fill(0); sum.fill(0); stable.fill(0);
     for (let y = y0; y < y0 + stride; y++) for (let x = x0; x < x0 + stride; x++) {
-      const cell = x < native.width && y < native.height ? sparseCoverageLookup(coverage, x, y) : undefined;
-      if (!cell?.output) { outside++; continue; }
-      const status = field.flags[cell.offset]! & STATUS_MASK, value = field.values[cell.offset]!;
-      if (status !== STATUS_VALID || !Number.isFinite(value)) { unavailable++; continue; }
-      const bits = cloud[cell.offset]!, tier = (bits & CLOUD_TIER_MASK) >> CLOUD_TIER_SHIFT;
+      const offset = offsetAt(x, y);
+      if (offset < 0) { outside++; continue; }
+      const status = field.flags[offset]! & STATUS_MASK, value = field.values[offset]!;
+      const cellStored = Number.isFinite(value) ? Math.round(value * encoding.scale) + encoding.offset : -1;
+      if (status !== STATUS_VALID || cellStored < 0 || cellStored > 0xffff) { unavailable++; continue; }
+      const bits = cloud[offset]!, tier = (bits & CLOUD_TIER_MASK) >> CLOUD_TIER_SHIFT;
       valid++; count[tier]!++; sum[tier]! += value;
       if (bits & CLOUD_HILLS) hills++;
       if (bits & CLOUD_LAND) land++;
@@ -409,8 +446,8 @@ export function encodeCloudTile(native: WholeDomainGrid['native'], coverage: Spa
     }
     const covered = valid + unavailable;
     if (covered === 0 || covered < outside) { writeFieldCell(view, pos, 0, STATUS_OUTSIDE); continue; }
-    // As `aggregateLift`: unavailable once unavailable cells outnumber valid ones.
-    if (valid === 0 || unavailable > valid) { writeFieldCell(view, pos, 0, STATUS_UNAVAILABLE); continue; }
+    // Hazard-critical within `FLOOR_CELLS`: any unavailable covered child marks the cell unavailable; continental strides fall back to majority-unavailable.
+    if (valid === 0 || (anyUnavailable ? unavailable > 0 : unavailable > valid)) { writeFieldCell(view, pos, 0, STATUS_UNAVAILABLE); continue; }
     const drawn = count[CLOUD_CUMULUS]! + count[CLOUD_SPREADS]!, maybe = count[CLOUD_MAYBE]!;
     const tier = drawn * 2 >= valid ? (count[CLOUD_SPREADS]! * 2 >= drawn ? CLOUD_SPREADS : CLOUD_CUMULUS) : (drawn + maybe) * 2 >= valid ? CLOUD_MAYBE : 0;
     let n = 0, total = 0;
@@ -430,11 +467,22 @@ export function encodeCloudTile(native: WholeDomainGrid['native'], coverage: Spa
 
 /**
  * Aggregates up to four stored field cells by `encoding.aggregate`. Status and support follow
- * `aggregateLift`; `max` then keeps the largest valid stored value, which is the most positive value;
- * `rain` keeps the mean and gives a covered cell the strongest storm level of its covered children.
+ * `aggregateLift`, except hazard-critical fields within `FLOOR_CELLS` (`anyUnavailable`) propagate
+ * `STATUS_UNAVAILABLE` from any covered child; `max` keeps the largest valid stored value; `min`
+ * keeps the smallest; `rain` keeps the mean and gives a covered cell the strongest storm level of
+ * its covered children.
  */
-function aggregateField(inputs: readonly LiftCell[], encoding: FieldEncoding, count = inputs.length): LiftCell {
+function aggregateField(inputs: readonly LiftCell[], encoding: FieldEncoding, count = inputs.length, anyUnavailable = false): LiftCell {
   const cell = aggregateLift(inputs, count);
+  if (anyUnavailable && (cell.flags & STATUS_MASK) !== STATUS_OUTSIDE) {
+    for (let i = 0; i < count; i++) {
+      if ((inputs[i]!.flags & STATUS_MASK) === STATUS_UNAVAILABLE) {
+        cell.value = 0;
+        cell.flags = STATUS_UNAVAILABLE;
+        break;
+      }
+    }
+  }
   if (encoding.aggregate === 'rain') {
     if ((cell.flags & STATUS_MASK) === STATUS_OUTSIDE) return cell;
     let level = 0;
@@ -496,7 +544,7 @@ function encodeOverviewTerrainBase(plan: WindGrids, fineCoverage: SparseCoverage
 }
 
 /** One field level tile: each cell aggregates 2×2 stored cells of the level below (`aggregateField`). */
-async function encodeFieldLevel(native: WholeDomainGrid['native'], encoding: FieldEncoding, stride: number, tx: number, ty: number, read: (tile: number) => Promise<DataView | null>, signal?: AbortSignal): Promise<Uint8Array> {
+async function encodeFieldLevel(native: WholeDomainGrid['native'], encoding: FieldEncoding, stride: number, tx: number, ty: number, read: (tile: number) => Promise<DataView | null>, signal?: AbortSignal, anyUnavailable = false): Promise<Uint8Array> {
   const size = FIELD_TILE_SIZE, bytes = new Uint8Array(FIELD_CHUNK_BYTES), view = new DataView(bytes.buffer);
   const level = fieldLayout(native, stride), child = fieldLayout(native, stride / 2), tiles = new Map<number, DataView | null>();
   for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
@@ -516,7 +564,7 @@ async function encodeFieldLevel(native: WholeDomainGrid['native'], encoding: Fie
       const at = ((cy % size) * size + cx % size) * FIELD_CELL_BYTES;
       input.value = data.getUint16(at, true); input.flags = data.getUint8(at + 2);
     }
-    const cell = aggregateField(inputs, encoding, n);
+    const cell = aggregateField(inputs, encoding, n, anyUnavailable);
     writeFieldCell(view, pos, (cell.flags & STATUS_MASK) < STATUS_UNAVAILABLE ? cell.value : 0, cell.flags);
   }
   return bytes;
@@ -680,6 +728,14 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
   const frames: Array<{ id: string; bytes: number; sha256: string }> = [];
   const layoutTexts: string[] = [];
   const objects: WindObject[] = [];
+  let indexed: ScalarIndex | undefined;
+  const outputs = (coverage: SparseCoverage) => {
+    if (indexed?.coverage !== coverage) {
+      if (coverage.width !== plan.native.width || coverage.height !== plan.native.height) throw new Error('Invalid native coverage dimensions');
+      indexed = scalarIndex(coverage, indexed?.offsets);
+    }
+    return indexed;
+  };
   async function writeFrame(frame: NormalizedFrame, id: string, lift: WindLift, prepared: WholeDomainPrepared, terrain: WindTerrain, frameSignal?: AbortSignal, native?: Partial<Record<string, GridField>>) {
     const signal = frameSignal && signalOuter ? AbortSignal.any([signalOuter, frameSignal]) : frameSignal ?? signalOuter;
     signal?.throwIfAborted();
@@ -793,25 +849,30 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
      * back from the chunks already written.
      */
     const writeField = async (layer: string, field: GridField | undefined, encoding: FieldEncoding) => {
-      const kind = fieldKind(layer), shards = await writeShards(kind, fieldOffsets.at(-1)!, async chunk => {
+      const kind = fieldKind(layer), conservative = CONSERVATIVE_UNAVAILABLE_FIELDS.has(layer);
+      const shards = await writeShards(kind, fieldOffsets.at(-1)!, async chunk => {
         let index = 0;
         while (chunk >= fieldOffsets[index + 1]!) index++;
         const stride = fieldStrideList[index]!, sel = fieldSels[index]!, slot = chunk - fieldOffsets[index]!;
         const columns = fieldLayout(plan.native, stride).columns, tile = sel.tiles ? sel.tiles[slot]! : slot, tx = tile % columns, ty = Math.floor(tile / columns);
+        const withinFloor = stride * stride <= FLOOR_CELLS, anyUnavailable = conservative && withinFloor;
+        // `cape-jkg` stays `'mean'` in `FIELD_ENCODINGS` while retained v6 mean-pooled builds remain live so preview
+        // does not mislabel them `≤`; batch max-pools it at XC strides (`stride² <= FLOOR_CELLS`) and averages above.
+        const levelEncoding = layer === 'cape-jkg' && withinFloor ? { ...encoding, aggregate: 'max' as const } : encoding;
         const cells = !field
           ? (stride === 1 ? encodeOverviewTerrainBase(plan, prepared.fine.mask.coverage, terrain, slotFor, tx, ty)
-            : await encodeFieldLevel(plan.native, encoding, stride, tx, ty, async child => {
+            : await encodeFieldLevel(plan.native, levelEncoding, stride, tx, ty, async child => {
               const childSlot = slotOf(fieldSels[index - 1]!, child);
               return childSlot < 0 ? null : readChunk(kind, fieldOffsets[index - 1]! + childSlot, FIELD_CHUNK_BYTES, FIELD_CELL_BYTES);
             }, signal))
-          : encoding.aggregate === 'cover' ? encodeCoverTile(plan.native, prepared.native.mask.coverage, field, stride, tx, ty)
-          : encoding.aggregate === 'stars' ? encodeStarTile(plan.native, prepared.native.mask.coverage, field, encoding, stride, tx, ty, native?.['star-rating-reason'])
-          : encoding.aggregate === 'cloud-base' ? encodeCloudTile(plan.native, prepared.native.mask.coverage, field, encoding, stride, tx, ty)
-          : stride === 1 ? encodeFieldBase(plan.native, prepared.native.mask.coverage, field, encoding, tx, ty)
-          : await encodeFieldLevel(plan.native, encoding, stride, tx, ty, async child => {
+          : levelEncoding.aggregate === 'cover' ? encodeCoverTile(outputs(prepared.native.mask.coverage), field, stride, tx, ty)
+          : levelEncoding.aggregate === 'stars' ? encodeStarTile(outputs(prepared.native.mask.coverage), field, levelEncoding, stride, tx, ty, native?.['star-rating-reason'], anyUnavailable)
+          : levelEncoding.aggregate === 'cloud-base' ? encodeCloudTile(outputs(prepared.native.mask.coverage), field, levelEncoding, stride, tx, ty, anyUnavailable)
+          : stride === 1 ? encodeFieldBase(outputs(prepared.native.mask.coverage), field, levelEncoding, tx, ty)
+          : await encodeFieldLevel(plan.native, levelEncoding, stride, tx, ty, async child => {
             const childSlot = slotOf(fieldSels[index - 1]!, child);
             return childSlot < 0 ? null : readChunk(kind, fieldOffsets[index - 1]! + childSlot, FIELD_CHUNK_BYTES, FIELD_CELL_BYTES);
-          }, signal);
+          }, signal, anyUnavailable);
         return toBytePlanes(cells, FIELD_CELL_BYTES);
       });
       return { levels: fieldLevelList, shards };

@@ -8,10 +8,12 @@ import { RequestCache } from './requests.ts';
 import { connectServer, ForecastClient } from './server.ts';
 
 const API = 'https://api.test';
-it('treats a missing launch tile as absent and rejects an oversized one', async () => {
+it('distinguishes a pending launch file from a missing tile and rejects an oversized one', async () => {
   const cancel = vi.fn();
   const fetchImpl = vi
     .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ title: 'launches-not-ready' }, { status: 404 }))
+    .mockResolvedValueOnce(Response.json({ title: 'no-launches' }, { status: 404 }))
     .mockResolvedValueOnce(Response.json({ title: 'not-found' }, { status: 404 }))
     .mockResolvedValueOnce(
       new Response(new ReadableStream({ cancel }), {
@@ -21,6 +23,8 @@ it('treats a missing launch tile as absent and rejects an oversized one', async 
   const client = new ForecastClient({ baseUrl: API, fetchImpl });
   const build = buildOf({ model: 'gfs', id: 'a/b', cycle: CYCLE, hours: [1] });
   const tile = () => client.launchTile(build, 3, 5, new AbortController().signal);
+  expect(await tile()).toBeUndefined();
+  expect(await tile()).toBeNull();
   expect(await tile()).toBeNull();
   expect(fetchImpl).toHaveBeenCalledWith(
     'https://api.test/v1/models/gfs/runs/a%2Fb/launches/8/3/5',

@@ -37,3 +37,38 @@ it('tracks manually marked missing lazy chunks until cleared', () => {
     clearMissingPart(token);
   }
 });
+
+it('cancels retry timers and clears missing-part tracking when aborted', async () => {
+  const controller = new AbortController();
+  const onFail = vi.fn();
+  const load = vi.fn(async () => {
+    throw new Error('offline');
+  });
+  const pending = loadWithRetry(load, onFail, controller.signal);
+  await vi.advanceTimersByTimeAsync(10);
+  expect([load.mock.calls.length, onFail.mock.calls.length, hasMissingParts()]).toEqual([1, 1, true]);
+  expect(vi.getTimerCount()).toBe(1);
+
+  const reason = new Error('disposed');
+  controller.abort(reason);
+  await expect(pending).rejects.toBe(reason);
+  expect([hasMissingParts(), vi.getTimerCount()]).toEqual([false, 0]);
+
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(load).toHaveBeenCalledTimes(1);
+});
+
+it('rejects immediately on a pre-aborted signal without calling load or onFail', async () => {
+  const controller = new AbortController();
+  const reason = new Error('already gone');
+  controller.abort(reason);
+  const load = vi.fn(async () => 'ok');
+  const onFail = vi.fn();
+  await expect(loadWithRetry(load, onFail, controller.signal)).rejects.toBe(reason);
+  expect([load.mock.calls.length, onFail.mock.calls.length, hasMissingParts(), vi.getTimerCount()]).toEqual([
+    0,
+    0,
+    false,
+    0
+  ]);
+});

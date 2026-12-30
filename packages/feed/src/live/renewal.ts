@@ -11,6 +11,7 @@ const AGAIN_MS = MINUTE_MS;
 const SOON_MS = 5000;
 export function createRenewal({ now, renew }: RenewalOptions) {
   let isLooking = false;
+  let stopped = false;
   let last = now();
   let pause = EVERY_MS;
   let hasFailed = false;
@@ -22,14 +23,17 @@ export function createRenewal({ now, renew }: RenewalOptions) {
   };
   /** Looks now. Only one request runs at a time. */
   function renewNow(): void {
-    if (isLooking) return;
+    if (stopped || isLooking) return;
+    clearTimeout(soon);
     isLooking = true;
     renew().then(
       isComplete => {
+        if (stopped) return;
         hasFailed = false;
         end(isComplete ? EVERY_MS : AGAIN_MS);
       },
       () => {
+        if (stopped) return;
         if (!hasFailed) soon = setTimeout(renewNow, SOON_MS);
         hasFailed = true;
         end(AGAIN_MS);
@@ -45,6 +49,7 @@ export function createRenewal({ now, renew }: RenewalOptions) {
       if (waited < 0 || waited >= pause) renewNow();
     },
     stop(): void {
+      stopped = true;
       clearTimeout(soon);
     }
   };

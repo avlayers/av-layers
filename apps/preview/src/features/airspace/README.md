@@ -1,49 +1,27 @@
 # Airspace
 
-openAIP airspace (CC BY-NC 4.0) cut into vector tiles for the map, point card,
-launch forecast, Windgram, XC profile and 3D view. The API reads the same tiles
-for [route suggestions](../../../../../packages/xc/src/airspace.ts).
+[openAIP](https://www.openaip.net) airspace (CC BY-NC 4.0) as vector tiles. The map, the
+charts, the point card and the API's route suggestions read the same ones.
 
 ```sh
-pnpm airspace:fetch output/airspace/raw    # per-country exports; with OPENAIP_API_KEY, verified against API
+pnpm airspace:fetch output/airspace/raw    # per-country exports; with OPENAIP_API_KEY, checked against the API
 pnpm airspace:build output/airspace/raw output/airspace/next [previous build dir] [--accept-shrink]
 ```
 
-## Build and format
+A record with bad data, or of a type the build does not know, is left out and listed in
+the report. Given the previous build, the build stops when a country is missing or too many
+areas are gone; `--accept-shrink` lets a checked loss through.
 
 - [`@av/contracts/airspace`](../../../../../packages/contracts/src/airspace.ts) owns the tile format, published limits and conservative bounds.
 - [OpenAIP rules](../../../../../scripts/airspace-source.ts) classify records, normalize limits and build labels.
-- [scripts/airspace.ts](../../../../../scripts/airspace.ts) writes the release,
-  tile inventory and diff. Given a previous build, `shrinkGuard` checks missing
-  country exports, global losses and losses in countries meeting its size threshold.
-- Area tile v2 stores OpenAIP type for TMZ and RMZ in `e` so point cards list
-  equipment requirements beside flight limits and charts draw dashed bounds; v1
-  radio zones stay generic.
 
-## Runtime
+A tile that the release does not list is empty. A listed tile that fails to load leaves its
+airspace unknown, which the app shows. Limits are read conservatively: the lowest floor
+and the highest ceiling.
 
-- [airspace-channel.ts](airspace-channel.ts) lazy-loads
-  [airspace-layer.ts](airspace-layer.ts) when `Layers → Airspace` (`Z`) is enabled.
-  Tiles load from `/airspace/<AIRSPACE_TAG>/7/<x>/<y>.pbf` via the `av-airspace`
-  protocol. A tile outside `tiles.json` is empty. A failed read of a listed
-  tile or the index leaves coverage unknown.
-- Rendering: z7 shows strong edges, no-go and ground-up tints (floor <= 3,500 m above
-  local terrain); z8 adds MATZ/gliding/free-flight notice and high-floor edges;
-  z10 adds quiet tints and floor labels. The threshold uses terrain in metres
-  before display exaggeration. While 3D loads it uses the same coarse DEM as 2D.
-  Layer order lives in
-  [sky-layer-order.ts](../sky/sky-layer-order.ts).
-- Tap the point card's airspace or nearby badge to rotate a
-  [cross-section](airspace-inspector.tsx). The Windgram projects flight levels
-  with hourly pressure. The [XC profile](airspace-query.ts) uses conservative
-  lower and upper bounds and checks crossings between samples. Terrain gaps
-  leave affected AGL boundaries unknown.
-- [Offline packs](../packs/pack-assets.ts) store tiles for the deployed tag.
-  After a release, a pack needs the new tiles to count as complete.
+To see a build, copy its `tiles/` to `apps/preview/public/airspace/<tag>/` and start the app
+with `VITE_AIRSPACE=<tag>`. [Operations](../../../../../docs/operations.md#airspace-data)
+publishes it. An offline pack is complete only with the tiles of the deployed tag.
 
-For local runs, copy `tiles/` to `apps/preview/public/airspace/<tag>/` and set
-`VITE_AIRSPACE=<tag>`. See
-[operations](../../../../../docs/operations.md#airspace-data) for publishing.
-
-[Delivery study](../../../../../docs/research/airspace-delivery.md) compares
-Pages files with an archive behind the same tile URLs.
+[Airspace delivery](../../../../../docs/research/airspace-delivery.md) compares these files
+with a single archive.

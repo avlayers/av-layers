@@ -1,10 +1,10 @@
 import { resolvedClimbUnit, resolvedWindUnit } from '@av/client';
 import type { AppVersion } from '@av/versions';
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { attachSheetDrag } from './sheet-drag';
 import { MODAL_CLOSE_PX } from './gesture-tokens';
-import { register } from '../app/dismiss-stack';
+import { register, trapModalFocus } from '../app/dismiss-stack';
 import { packsFailed, packsHeld, packsOpen, packsProgress } from '../app/pack-wiring';
 import type { PreviewCommands } from '../app/preview-commands';
 import { fixture } from '../app/services';
@@ -25,23 +25,20 @@ import { CHART_THEMES } from '../themes/windgram';
 import { Glyph, type GlyphId } from '../ui/glyphs';
 import { fieldChoice, useFieldIntent } from './field-dock';
 import { Help } from './help';
-import '../ui/key.css';
 import '../features/controls/key.css';
 import '../features/controls/sheet-rows.css';
 import './sheets.css';
 
 interface Props { readonly store: PreviewStore; readonly commands: PreviewCommands; readonly onClose: () => void }
 
-const TABBABLE = ':is(a[href],button,input:not([type=hidden]),select,textarea,summary,[tabindex]):not(:disabled)';
-
 /**
  * A modal sheet over the foot of the map: Escape, its ✕, or a press outside closes it, Tab cycles inside it,
  * and focus returns to what opened it. On a wide screen it stands on the Clock, over the dock that opened it,
  * or drops beside the right rail (`rail`).
  */
-function Sheet({ id, title, badge, rail, clear, onClose, children }: { id: string; title: string; badge?: string; rail?: boolean; clear?: boolean; onClose: () => void; children: ComponentChildren }) {
+function Sheet({ id, title, badge, rail, clear, onLayers, onClose, children }: { id: string; title: string; badge?: string; rail?: boolean; clear?: boolean; onLayers?: () => void; onClose: () => void; children: ComponentChildren }) {
   const sheet = useRef<HTMLElement>(null), scrim = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = sheet.current, opener = document.activeElement as HTMLElement | null;
     if (!el) return;
     el.focus({ preventScroll: true });
@@ -56,24 +53,7 @@ function Sheet({ id, title, badge, rail, clear, onClose, children }: { id: strin
       onProgress: p => { if (scrim.current) scrim.current.style.setProperty('--sh-drag-progress', String(p)); },
       onStep: dir => { if (dir === 'down') onClose(); }
     });
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Tab' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
-      const nodes = [...el.querySelectorAll<HTMLElement>(TABBABLE)].filter(node => {
-        if (Number(node.getAttribute('tabindex')) < 0 || node.closest('[hidden],[inert]')) return false;
-        const details = node.closest('details:not([open])');
-        if (details && node.closest('summary')?.parentElement !== details) return false;
-        for (let cur: HTMLElement | null = node; cur && cur !== el; cur = cur.parentElement) {
-          const s = getComputedStyle(cur);
-          if (s.display === 'none' || (cur === node && s.visibility === 'hidden')) return false;
-        }
-        return true;
-      });
-      const active = document.activeElement as HTMLElement | null, first = nodes[0], last = nodes[nodes.length - 1];
-      if (!nodes.length || active === (event.shiftKey ? first : last) || active === el || !el.contains(active)) {
-        event.preventDefault();
-        ((event.shiftKey ? last : first) ?? el).focus({ preventScroll: true });
-      }
-    };
+    const onKeyDown = (event: KeyboardEvent) => trapModalFocus(el, event);
     document.addEventListener('keydown', onKeyDown);
     // Focus returns to the opener unless what the sheet started (Offline areas) has taken it.
     return () => {
@@ -91,6 +71,7 @@ function Sheet({ id, title, badge, rail, clear, onClose, children }: { id: strin
         <button type="button" class="sh-grip" tabIndex={-1} aria-hidden="true" onClick={onClose}><i aria-hidden="true" /></button>
         <header class="sh-sheet-head">
           <h2>{title}{badge ? <span class="exp-badge">{badge}</span> : null}</h2>
+          {onLayers ? <button type="button" class="sh-sheet-btn" aria-label="Layers" title="Layers" onClick={onLayers}><Glyph id="field" width={16} height={16} /></button> : null}
           <button type="button" class="sh-sheet-close" aria-label="Close" onClick={onClose}><Glyph id="close" width={13} height={13} /></button>
         </header>
         <div class="sh-sheet-body">{children}</div>
@@ -185,7 +166,7 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
  * The drawn Field's key (what it is, its ramp with numbers, opacity and Ascent only as rows, the keys of the overlays
  * in view, then Convergence's Terrain and wave), or an active overlay's key (its legend and on/off switch).
  */
-export function KeySheet({ store, commands, overlay, onClose }: Props & { readonly overlay?: 'clouds' | 'rain' }) {
+export function KeySheet({ store, commands, overlay, onLayers, onClose }: Props & { readonly overlay?: 'clouds' | 'rain'; readonly onLayers?: () => void }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, channel = overlay && WEATHER_CHANNELS[overlay];
   const special = intent.ridge ? 'ridge' : intent.xcDistance ? 'xc-distance' : null;
   const activeField = fieldButton(special ?? intent.requestedLayer ?? 'lift');
@@ -193,8 +174,9 @@ export function KeySheet({ store, commands, overlay, onClose }: Props & { readon
   const precluded = overlay === 'clouds' && cloudsPrecluded(intent);
   const on = overlay === 'clouds' ? intent.cloudsVisible && !precluded : intent.rainVisible;
   const idle = precluded ? CLOUD_COVER_OVERLAY : overlay && on && !intent.peeking && store.view.notices.value.skyStatus[overlay] === 'unavailable' ? unavail(title) : null;
+  const badge = !overlay ? (special === 'xc-distance' && intent.xcWindow !== 'hour' ? 'Day peak' : activeField.experimental ? RIDGE_EXPERIMENTAL_LABEL : undefined) : undefined;
   return (
-    <Sheet id="key-sheet" title={title} badge={!overlay && activeField.experimental ? RIDGE_EXPERIMENTAL_LABEL : undefined} clear onClose={onClose}>
+    <Sheet id="key-sheet" title={title} badge={badge} clear onLayers={!overlay ? onLayers : undefined} onClose={onClose}>
       <div class="sh-key" data-overlay={overlay}>
         {!overlay && special === 'ridge' ? switchRow('toggle-ridge-hatches', 'Hazard hatching', null, intent.ridgeHatches, null, () => commands.setRidgeHatches(!intent.ridgeHatches)) : null}
         {!overlay && special === 'xc-distance' ? switchRow('toggle-xc-hatches', 'Hazard hatching', null, intent.xcHatches !== false, null, () => commands.setXcHatches(intent.xcHatches === false)) : null}
@@ -208,12 +190,12 @@ export function KeySheet({ store, commands, overlay, onClose }: Props & { readon
 }
 
 /** What is on the screen, group by group, and the keys that reach it. */
-export function HelpSheet({ onClose }: Pick<Props, 'onClose'>) {
-  return <Sheet id="help-sheet" title="Help" rail onClose={onClose}><Help /></Sheet>;
+export function HelpSheet({ onClose, onGuide, guideLoading }: Pick<Props, 'onClose'> & { readonly onGuide?: () => void; readonly guideLoading?: boolean }) {
+  return <Sheet id="help-sheet" title="Help" rail onClose={onClose}><Help onGuide={onGuide} guideLoading={guideLoading} /></Sheet>;
 }
 
-/** One home for how the app looks and behaves: units, map and chart themes, offline areas, help, about. */
-export function SettingsSheet({ store, commands, versions, onClose, onHelp }: Props & { readonly versions: readonly AppVersion[]; readonly onHelp: () => void }) {
+/** One home for how the app looks and behaves: units, map and chart themes, offline areas, guide, help, about. */
+export function SettingsSheet({ store, commands, versions, onClose, onGuide, onHelp, guideLoading }: Props & { readonly versions: readonly AppVersion[]; readonly onGuide: () => void; readonly onHelp: () => void; readonly guideLoading?: boolean }) {
   const intent = store.view.intent.value, u = intent.units;
   const [about, setAbout] = useState<typeof import('../features/controls/about') | null>(null);
   const progress = packsProgress.value, failed = packsFailed.value, held = packsHeld.value && progress === null;
@@ -234,6 +216,7 @@ export function SettingsSheet({ store, commands, versions, onClose, onHelp }: Pr
           {packState ? <span class="packs-row-state">{packState}</span> : null}
         </button>
       ) : null}
+      <button id="settings-guide" type="button" class="more-row" aria-haspopup="dialog" aria-busy={guideLoading || undefined} onClick={onGuide}>{rowLabel('Guide', 'book')}</button>
       <button id="settings-help" type="button" class="more-row" aria-haspopup="dialog" onClick={onHelp}>{rowLabel('Help', 'info')}</button>
       {versions[1] ? seg('Version', 'Version', versions.map(({ name, path }) => [undefined, name, name === 'v1', () => location.assign(path + location.search)])) : null}
       <details class="more-about" onToggle={event => {

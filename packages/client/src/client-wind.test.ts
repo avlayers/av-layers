@@ -2475,14 +2475,19 @@ it('feathers core-box detail smoothly into cached overview for map rendering wit
   expect(fetcher.mock.calls.some(([url]) => String(url).includes('/overview-'))).toBe(false);
 
   const field = source.field('surface');
+  const peeks = vi.spyOn(cache, 'peekReady');
   // Core interior (beyond the 10% feather band) stays pure detail for both field() and sample().
   expect(field.sample(15, 15)).toEqual({ status: STATUS_VALID, u: 10, v: 4 });
   expect(source.sample(15, 15, 'surface')).toEqual({ status: 'valid', u: 10, v: 4 });
+
+  expect(peeks).not.toHaveBeenCalled();
 
   // Traverse across the east core seam from interior (lon 18.5) through feather band (19..20) into overview (20.5).
   const eastLons = [18.5, 19.0, 19.25, 19.5, 19.75, 20.0, 20.25, 20.5];
   const eastU = eastLons.map(lon => field.sample(15, lon).u!);
   const eastV = eastLons.map(lon => field.sample(15, lon).v!);
+  expect(peeks).toHaveBeenCalled();
+  peeks.mockRestore();
   expect(eastU[0]).toBeCloseTo(10, 4);
   expect(eastU[1]).toBeCloseTo(10, 4);
   expect(eastU[3]).toBeCloseTo(6, 4); // midpoint of smoothstep feather: 0.5 * 10 + 0.5 * 2

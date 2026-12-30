@@ -56,7 +56,9 @@ const mapNow = (): Settings => ({
   ...lookReader(S, S),
   ...mapReader(S.map, S.map),
   xcShape: S.xc.shape,
-  xcWindow: S.xc.window
+  xcWindow: S.xc.window,
+  xcHatches: S.xc.hatches,
+  xcStart: S.xc.start
 });
 
 export const settingsNow = (): Settings => ({ ...pilotNow(), ...mapNow() });
@@ -75,8 +77,7 @@ export const SETTINGS: readonly Entry[] = [
       S.limits = limits(fields['limits'], DEFAULT_LIMITS);
       /* the storage can be cleared, or damaged */
       S.hasLimits &&= isComplete(fields['limits']);
-      const polar = xcPolar(fields['xcPolar'], S.xc.polar);
-      if (polar !== S.xc.polar) S.xc = { ...S.xc, polar };
+      S.xc = { ...S.xc, polar: xcPolar(fields['xcPolar'], S.xc.polar) };
     }
   },
   {
@@ -86,9 +87,14 @@ export const SETTINGS: readonly Entry[] = [
       const fields = fieldsIn(text);
       assign(S, lookReader(fields, S));
       assign(S.map, mapReader(fields, S.map));
-      const shape = xcShape(fields['xcShape'], S.xc.shape);
-      const window = xcWindow(fields['xcWin'] ?? fields['xcWindow'], S.xc.window);
-      if (shape !== S.xc.shape || window !== S.xc.window) S.xc = { ...S.xc, shape, window };
+      const { shape, window: win, hatches, start } = S.xc;
+      S.xc = {
+        ...S.xc,
+        shape: xcShape(fields['xcShape'], shape),
+        window: xcWindow(fields['xcWindow'], win),
+        hatches: flag(fields['xcHatches'], hatches),
+        start: xcWindow(fields['xcStart'], start)
+      };
     }
   }
 ];

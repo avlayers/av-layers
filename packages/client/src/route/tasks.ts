@@ -1,4 +1,5 @@
 /** Routes as files and codes for flight instruments. Unknown heights are left out, because 0 would be a valid height. */
+import { lonNear } from '@av/contracts/longitude';
 import { encodeIntegers, type TaskFormat, type Turnpoint } from './model.ts';
 
 export interface Waypoint {
@@ -14,8 +15,9 @@ const NAME_LETTERS = 12;
 
 /** Unique names of at most 12 letters; `TP01` for a point without one. The end of a closed route has the name of its start. */
 export function waypoints<T extends Turnpoint & { readonly altM: number | null }>(
-  points: readonly T[], fallbackName?: (point: Turnpoint) => string | undefined
-): (Omit<T, 'name' | 'altM'> & Waypoint)[] {
+  input: readonly T[], fallbackName?: (point: Turnpoint) => string | undefined
+): (Omit<T, 'name' | 'altM' | 'lon'> & Waypoint)[] {
+  const points = input.map(point => ({ ...point, lon: lonNear(point.lon, 0) }));
   const used = new Set<string>();
   const last = points.length - 1;
   const closing = last >= 2 && points[0]!.lat === points[last]!.lat && points[0]!.lon === points[last]!.lon ? last : -1;
@@ -42,11 +44,11 @@ export function waypoints<T extends Turnpoint & { readonly altM: number | null }
 /** The content of an XCTrack code (task format 2); null while a height is missing, because the format needs all of them. */
 export function xctrackCode(points: readonly Waypoint[]): string | null {
   if (points.some(({ altM }) => altM === null)) return null;
-  return `XCTSK:${JSON.stringify({ taskType: 'CLASSIC', version: 2, t: points.map(({ name, lat, lon, altM }) => ({ n: name, z: encodeIntegers([lon * 1e5, lat * 1e5, altM!, RADIUS]) })) })}`;
+  return `XCTSK:${JSON.stringify({ taskType: 'CLASSIC', version: 2, t: points.map(({ name, lat, lon, altM }) => ({ n: name, z: encodeIntegers([lonNear(lon, 0) * 1e5, lat * 1e5, altM!, RADIUS]) })) })}`;
 }
 /** Opens the route in XCTrack on the device. */
 export const xctrackLink = (points: readonly Turnpoint[]): string =>
-  `https://xctrack.org/xcplanner?${new URLSearchParams({ route: points.map(({ lat, lon }) => `${lat.toFixed(5)},${lon.toFixed(5)}`).join(':') })}`;
+  `https://xctrack.org/xcplanner?${new URLSearchParams({ route: points.map(({ lat, lon }) => `${lat.toFixed(5)},${lonNear(lon, 0).toFixed(5)}`).join(':') })}`;
 
 const xml = (text: string): string => text.replace(/[<>&'"]/g, letter => `&#${letter.charCodeAt(0)};`);
 const round6 = (v: number): number => Math.round(v * 1e6) / 1e6;
@@ -113,5 +115,5 @@ export const taskFile = (
 ): { readonly name: string; readonly type: string; readonly text: string } => ({
   name: `route.${format}`,
   type: FILES[format].type,
-  text: FILES[format].text(points)
+  text: FILES[format].text(points.map(point => ({ ...point, lon: lonNear(point.lon, 0) })))
 });

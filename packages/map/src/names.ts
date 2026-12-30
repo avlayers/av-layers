@@ -1,5 +1,5 @@
 /** Names of towns and summits, and the highest and lowest values in view. */
-import type { Pos } from '@av/pilot';
+import { xNear, type Pos } from '@av/pilot';
 import { drawn, type MapStyle } from '@av/tokens';
 import { edges, toScreen, type Size, type View } from './camera.ts';
 import { textWidth, writeOn } from './pen.ts';
@@ -57,7 +57,7 @@ export function writeNames(
   c.textAlign = 'left';
   const shown = names.filter(({ rank }) => k >= FROM[rank][wordy ? 1 : 0]).sort((a, b) => a.rank - b.rank);
   for (const name of shown) {
-    const [x, y] = toScreen(view, size, ...name.at);
+    const [x, y] = toScreen(view, size, xNear(name.at[0], view.x), name.at[1]);
     if (x < 0 || y < 0 || x > right || y > floor + 20) continue;
     const summit = isSummit(name);
     const high = summit && (wordy || k > HEIGHTS_FROM) ? name.height : undefined;

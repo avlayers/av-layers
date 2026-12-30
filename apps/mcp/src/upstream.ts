@@ -5,8 +5,11 @@ import type { LaunchTile } from '@av/contracts/launch-file';
 import { frameLayoutSchema, type FrameLayout } from '@av/contracts/wind-data';
 import { SERIES_INDEX_LIMIT, windSeriesLayoutSchema, type WindSeriesLayout } from '@av/contracts/wind-series';
 
-/** Most API requests one tool call may make; past this the call stops. A 7-day `point` on one model makes a few, Auto adds a catalog and each covering model's latest; `find` keeps its own tile budget under it. */
+/** Most API requests one tool call may make; past this the call stops. A 7-day `point` on one model makes a few, Auto adds a catalog and each covering model's latest; a past call plans its days and tiles to fit it (`pastFits`). */
 export const MAX_UPSTREAM_REQUESTS = 200;
+// The optimizer runs once per call, including a cold search.
+const ESTIMATE_UNITS = 1000;
+export const PLANNING_UNITS = MAX_UPSTREAM_REQUESTS + ESTIMATE_UNITS;
 
 export class UpstreamLimitError extends Error {
   constructor() { super(`A tool call may make at most ${MAX_UPSTREAM_REQUESTS} forecast requests`); }
@@ -19,15 +22,31 @@ const exactly = (bytes: number) => async (response: Response, aborted: AbortSign
   return body;
 };
 
-/** A model's kept runs, oldest first, from the first UTC day `from`; `complete` false when the list stopped short of the newest. */
-export interface KeptRuns { readonly runs: readonly { readonly buildId: string; readonly created: string }[]; readonly from: string; readonly complete: boolean }
+/** A model's kept runs, oldest first, from the first UTC day `from`; `complete` false when the list stopped short of its window's end. */
+export interface KeptRuns { readonly runs: readonly { readonly buildId: string; readonly created: string }[]; readonly from: string; /** When the oldest kept run was made, whatever the window. */ readonly first?: string; readonly complete: boolean }
 /** A kept run's build: never expires, and its tiles come from the launch history. */
 export type KeptBuild = PinnedBuild & { readonly kept: true };
 
 /** The forecast API's client, with the launch file's tiles and the map's numeric fields. */
 export class LaunchClient extends ApiClient {
   /** The requests this client has made, retries included, when it is metered. */
-  constructor(options: ConstructorParameters<typeof ApiClient>[0], readonly meter?: Meter) { super(options); }
+  readonly xcOptions: ConstructorParameters<typeof ApiClient>[0];
+
+  constructor(options: ConstructorParameters<typeof ApiClient>[0], readonly meter?: Meter, private readonly assetFetch: typeof fetch = fetch) {
+    super(options);
+    this.xcOptions = options;
+  }
+
+  /** Only versioned airspace assets use this transport. Never forward the caller's IP to Pages. */
+  airspaceSource(baseUrl: string) {
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const request = new Request(input, { ...init, redirect: 'manual' });
+      if (!request.url.startsWith(baseUrl + '/')) throw new RangeError('Unexpected airspace origin');
+      if (this.meter) charge(this.meter, 1);
+      return this.assetFetch(request);
+    };
+    return { baseUrl, fetchImpl };
+  }
 
   /** The map-data layout every frame of the run shares (`/data-layout`). */
   dataLayout(build: PinnedBuild, signal: AbortSignal): Promise<FrameLayout> {
@@ -72,17 +91,22 @@ export class LaunchClient extends ApiClient {
     }
   }
 
-  /** A model's kept runs of the last 30 UTC days, oldest first (`GET /v1/history/{model}/runs`); null from an API without the route, which leaves past days unread. */
-  async keptRuns(model: string, signal: AbortSignal): Promise<KeptRuns | null> {
+  /**
+   * A model's kept runs made in a UTC `month` (YYYY-MM), oldest first (`GET /v1/history/{model}/runs`), with `first`, when its
+   * oldest kept run was made; null from an API without the route, which leaves past days unread. An API from before months
+   * refuses the query: it is asked once more for what it lists, its last 30 days.
+   */
+  async keptRuns(model: string, signal: AbortSignal, month?: string): Promise<KeptRuns | null> {
+    const list = (query: string) => this.getJson('run', `${historyRunsPath(model)}${query}`, signal, value => {
+      const list = value as { from?: unknown; first?: unknown; complete?: unknown; runs?: unknown };
+      if (typeof list?.from !== 'string' || typeof list.complete !== 'boolean' || !Array.isArray(list.runs) || (list.first !== undefined && !(typeof list.first === 'string' && Number.isFinite(Date.parse(list.first))))
+        || !list.runs.every(run => typeof run?.buildId === 'string' && typeof run.created === 'string' && Number.isFinite(Date.parse(run.created)))) {
+        throw new InvalidApiResponseError('kept runs do not match contract schema');
+      }
+      return list as KeptRuns;
+    });
     try {
-      return await this.getJson('run', historyRunsPath(model), signal, value => {
-        const list = value as { from?: unknown; complete?: unknown; runs?: unknown };
-        if (typeof list?.from !== 'string' || typeof list.complete !== 'boolean' || !Array.isArray(list.runs)
-          || !list.runs.every(run => typeof run?.buildId === 'string' && typeof run.created === 'string' && Number.isFinite(Date.parse(run.created)))) {
-          throw new InvalidApiResponseError('kept runs do not match contract schema');
-        }
-        return list as KeptRuns;
-      });
+      return await list(month ? `?month=${month}` : '').catch(error => { if (month && error instanceof ApiError && error.status === 400 && error.code === 'invalid-query') return list(''); throw error; });
     } catch (error) {
       if (error instanceof ApiError && error.status === 404 && error.code === 'not-found') return null;
       throw error;
@@ -107,7 +131,23 @@ export class LaunchClient extends ApiClient {
 }
 
 /** Counts every request a tool call makes, retries included: the units the budget charges. Closed once the call is settled. */
-export interface Meter { units: number; closed: boolean }
+export interface Meter { units: number; closed: boolean; attempts?: number; held?: number }
+
+function charge(meter: Meter, cost: number) {
+  const attempts = meter.attempts ?? meter.units;
+  if (meter.closed || attempts >= MAX_UPSTREAM_REQUESTS || meter.units + cost > (meter.held ?? MAX_UPSTREAM_REQUESTS)) throw new UpstreamLimitError();
+  meter.attempts = attempts + 1;
+  meter.units += cost;
+}
+
+/** Charge live and frozen API reads before starting the fetch. */
+export function meteredForecast(meter: Meter, send: (request: Request) => Promise<Response>): typeof fetch {
+  return async (input, init) => {
+    const request = new Request(input, init), path = new URL(request.url).pathname;
+    charge(meter, path.endsWith('/route-estimate') ? ESTIMATE_UNITS : path.endsWith('/route-pack') ? 8 : 1);
+    return send(request);
+  };
+}
 
 /** The service binding failed before the API answered: a `TypeError`, so the client retries it as a network failure. */
 export class UpstreamUnreachableError extends TypeError {}
@@ -118,17 +158,14 @@ export class UpstreamUnreachableError extends TypeError {}
  * caller's address on, which keeps the API's per-address limits in force for assistant traffic.
  */
 export function upstreamClient(api: Fetcher, callerIp: string, meter: Meter, origin = 'https://api.internal'): LaunchClient {
-  const fetchImpl: typeof fetch = (input, init) => {
-    if (meter.closed || meter.units >= MAX_UPSTREAM_REQUESTS) return Promise.reject(new UpstreamLimitError());
-    meter.units++;
-    const request = new Request(input, init);
+  const fetchImpl = meteredForecast(meter, request => {
     request.headers.set('cf-connecting-ip', callerIp);
     return api.fetch(request).catch((error: unknown) => {
       if ((error as Error)?.name === 'AbortError') throw error;
       // p-retry retries a TypeError only with a known network message.
       throw new UpstreamUnreachableError('Network connection lost', { cause: error });
     });
-  };
+  });
   // The binding ignores the host; the API's public origin keeps its cache keys shared with the app's reads.
   return new LaunchClient({ baseUrl: origin, fetchImpl }, meter);
 }

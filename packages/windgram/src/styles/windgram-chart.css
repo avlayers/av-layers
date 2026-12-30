@@ -13,6 +13,7 @@
     display: block;
     width: 100%;
     height: auto;
+    color: #162434;
     font-family: Arial, Helvetica, sans-serif;
     touch-action: none;
     user-select: none;
@@ -33,6 +34,7 @@
   .windgram :is(.wg-as, .wg-as-tag) { --wg-as: #2f5fd0; }
   .windgram :is(.wg-as, .wg-as-tag)[data-nogo] { --wg-as: #c4267d; }
   .windgram :is(.wg-as, .wg-as-tag)[data-caution] { --wg-as: #6d28d9; }
+  .windgram:is([data-wg-theme="navy"], [data-wg-theme="window"]) { color: #e2e8f0; }
   .windgram:is([data-wg-theme="navy"], [data-wg-theme="window"]) :is(.wg-as, .wg-as-tag) { --wg-as: #7aa2ff; }
   .windgram:is([data-wg-theme="navy"], [data-wg-theme="window"]) :is(.wg-as, .wg-as-tag)[data-nogo] { --wg-as: #f06bb5; }
   .windgram:is([data-wg-theme="navy"], [data-wg-theme="window"]) :is(.wg-as, .wg-as-tag)[data-caution] { --wg-as: #c084fc; }
@@ -220,17 +222,17 @@
   }
 
   .windgram[data-wg-theme="navy"] .wg-lift { fill: #fbbf24; }
-  .windgram[data-wg-theme="navy"] .wg-inversion-weak { fill: #2a3358; fill-opacity: 0.9; }
-  .windgram[data-wg-theme="navy"] .wg-inversion-strong { fill: #414e8c; fill-opacity: 0.9; }
   .windgram[data-wg-theme="navy"] .wg-temperature-back { fill: #16324f; stroke: #cbd5e1; stroke-opacity: 0.4; }
   .windgram[data-wg-theme="navy"] .wg-freezing-mark { fill: #16324f; }
   .windgram[data-wg-theme="navy"] .wg-tol-halo { stroke: #0b1b28; }
-  .windgram[data-wg-theme="navy"] .wg-tol-core { stroke: #ffffff; }
   .windgram[data-wg-theme="navy"] .wg-tol-node { fill: #ffffff; stroke: #0b1b28; }
   .windgram[data-wg-theme="navy"] .wg-grid { stroke: #cbd5e1; opacity: 0.2; }
-  .windgram[data-wg-theme="navy"] .route-section-ground { fill: #3a495d; stroke: #cbd5e1; stroke-opacity: 0.75; }
-  .windgram[data-wg-theme="navy"] pattern rect[fill="#a7a4c0"] { fill: #1e2e42; }
-  .windgram[data-wg-theme="navy"] pattern path[stroke="#77758f"] { stroke: #3b4a5f; }
+  .windgram:is([data-wg-theme="navy"], [data-wg-theme="window"]) .wg-inversion-weak { fill: #2a3358; fill-opacity: 0.9; }
+  .windgram:is([data-wg-theme="navy"], [data-wg-theme="window"]) .wg-inversion-strong { fill: #414e8c; fill-opacity: 0.9; }
+  .windgram:is([data-wg-theme="navy"], [data-wg-theme="window"]) .wg-tol-core { stroke: #ffffff; }
+  .windgram:is([data-wg-theme="navy"], [data-wg-theme="window"]) .route-section-ground { fill: #3a495d; stroke: #cbd5e1; stroke-opacity: 0.75; }
+  .windgram:is([data-wg-theme="navy"], [data-wg-theme="window"]) pattern rect[fill="#a7a4c0"] { fill: #1e2e42; }
+  .windgram:is([data-wg-theme="navy"], [data-wg-theme="window"]) pattern path[stroke="#77758f"] { stroke: #3b4a5f; }
 
   /* Paper and Window: axes in the app's type, hours once, lift in its band. */
   .windgram[data-wg-theme="paper"],
@@ -340,15 +342,9 @@
 
   .windgram[data-wg-theme="window"] .wg-grid { stroke: #94a3b8; opacity: 0.2; }
   .windgram[data-wg-theme="window"] .wg-hourline { stroke: #94a3b8; opacity: 0.1; }
-  .windgram[data-wg-theme="window"] .wg-inversion-weak { fill: #2a3358; fill-opacity: 0.9; }
-  .windgram[data-wg-theme="window"] .wg-inversion-strong { fill: #414e8c; fill-opacity: 0.9; }
   .windgram[data-wg-theme="window"] .wg-tol-halo { stroke: #0b1420; stroke-opacity: 0.9; }
-  .windgram[data-wg-theme="window"] .wg-tol-core { stroke: #ffffff; }
   .windgram[data-wg-theme="window"] .wg-tol-node { fill: #ffffff; stroke: #0b1420; }
   .windgram[data-wg-theme="window"] .wg-temperature-back { fill: #1e2e42; stroke: #94a3b8; stroke-opacity: 0.45; }
   .windgram[data-wg-theme="window"] .wg-freezing-mark { fill: #0f1a26; }
-  .windgram[data-wg-theme="window"] .route-section-ground { fill: #3a495d; stroke: #cbd5e1; stroke-opacity: 0.75; }
   .windgram[data-wg-theme="window"] .route-section-crux-back { fill: #0b1b28; }
-  .windgram[data-wg-theme="window"] pattern rect[fill="#a7a4c0"] { fill: #1e2e42; }
-  .windgram[data-wg-theme="window"] pattern path[stroke="#77758f"] { stroke: #3b4a5f; }
 }

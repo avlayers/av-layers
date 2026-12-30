@@ -1,26 +1,4 @@
-const LENSCHOW_SHAPE = 0.8;
-
-/** Dry-column validation and Lenschow defaults shared with method descriptors. */
-export const DEFAULT_SOARING_PARAMETERS = /* @__PURE__ */ Object.freeze({
-  sinkRateMps: 1.2,
-  minimumThermalVelocityMps: 0,
-  lenschowScale: 4,
-  lenschowShape: LENSCHOW_SHAPE,
-  /** Height fraction of the profile's peak, 1/(4b): published so the descriptor states it. */
-  lenschowPeakZeta: 1 / (4 * LENSCHOW_SHAPE),
-  saturationRelativeTolerance: 1e-6,
-  minimumSurfaceTemperatureC: -100,
-  maximumSurfaceTemperatureC: 60,
-  minimumSurfacePressureHpa: 100,
-  maximumSurfacePressureHpa: 1100,
-  minimumProfileTemperatureC: -120,
-  maximumProfileTemperatureC: 60,
-  maximumProfileGapM: 1000,
-  crossingFloat32UnitRoundoff: 2 ** -24,
-  crossingEpsilonMultiplier: 8,
-  /** Root-solve iteration cap for `usableLiftDepthM`; the published key keeps its name so reader digests hold. */
-  maximumBisectionIterations: 60
-} as const);
+export { DEFAULT_SOARING_PARAMETERS } from './defaults.js';
 
 /** Native Windgrams V2 closures; source moments belong to one normalized frame. */
 export const NATIVE_DIAGNOSTIC_PARAMETERS = /* @__PURE__ */ Object.freeze({
@@ -59,6 +37,9 @@ export const CONVERGENCE_PARAMETERS = /* @__PURE__ */ Object.freeze({
   aloftReachCells: 1,
   maximumAloftRemovalSpacingM: 4500
 } as const);
+
+/** Grids at or under this row spacing resolve convection, so their rain sits in cells. */
+export const CONVECTION_RESOLVING_SPACING_M = 4500;
 
 /** The star rating's launch-gust anchors (km/h): a launch fit reads the same speeds. */
 export const STAR_GUST_ANCHORS = [[24, 5], [30, 3], [36, 1], [40, 0.5]] as const;

@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
-  decodeStarReason, finishStarRating, gustWindowExcessKmh, STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_CHECK_GUSTS, STAR_CHECK_HAZARD_INPUT_MISSING, STAR_CHECK_LOW_CLOUD, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, rainHazard, rateStarColumn, shownStars, starLiftTopM, starReasonCode, storedStars, stormBolt,
+  decodeStarReason, finishStarRating, gustWindowExcessKmh, STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_CHECK_GUSTS, STAR_CHECK_HAZARD_INPUT_MISSING, STAR_CHECK_LOW_CLOUD, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, rainHazard, rateStarColumn, rateStarColumnWithLimits, shownStars, starLiftTopM, starReasonCode, storedStars, stormBolt,
   STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, type StarModel, type StarRatingInput
 } from './star-rating.js';
 
@@ -592,5 +592,62 @@ describe('star reason code Int16 budget and gust window excess', () => {
     expect(gustWindowExcessKmh(0)).toBe(0);
     expect(gustWindowExcessKmh(1)).toBe(3);
     expect(gustWindowExcessKmh(3)).toBe(6);
+  });
+});
+
+describe('lazy subInversionWindMps callback', () => {
+  const sledder: Case = { w: 0, h: 0, cuPot: -400, relief: 600, ridge: 700 };
+
+  it('skips the callback below severe thresholds, on surface gales, above extreme wind, in strict mode, or when wind is missing', () => {
+    const cases: Array<[Case, Partial<StarRatingInput>, Parameters<typeof rateStarColumnWithLimits>[3]]> = [
+      // Moderate wind below severe thresholds
+      [{ ...sledder, wlow: 30, near: 42 }, {}, undefined],
+      // Extreme low & ridge wind (>= 60 km/h) without column gale
+      [{ ...sledder, wlow: 60, near: 20 }, {}, undefined],
+      [{ ...sledder, wlow: 20, near: 60 }, {}, undefined],
+      // Surface gale (>= 45 km/h 10 m wind) with low wind below column gale
+      [{ ...sledder, w10: 46, wlow: 54, near: 20 }, {}, undefined],
+      // Incomplete wind profile
+      [{ ...sledder, near: 54 }, { windProfileMissing: true }, undefined],
+      // Strict limits mode
+      [{ ...sledder, near: 54 }, {}, { strict: true }],
+      // Custom limits raising thresholds above the wind
+      [{ ...sledder, wlow: 54, near: 20 }, {}, { lowKmh: 55 }],
+      [{ ...sledder, wlow: 20, near: 58 }, {}, { ridgeKmh: 60 }],
+      [{ ...sledder, wlow: 46, near: 46 }, {}, { columnKmh: Infinity }],
+    ];
+    for (const [c, extra, limits] of cases) {
+      const cb = vi.fn(() => kmh(22));
+      const lazy = rateStarColumnWithLimits({ ...input(c), ...extra, subInversionWindMps: cb }, PARAMETERISED, true, limits);
+      const eager = rateStarColumnWithLimits({ ...input(c), ...extra, subInversionWindMps: kmh(22) }, PARAMETERISED, true, limits);
+      expect(cb).not.toHaveBeenCalled();
+      expect(lazy).toEqual(eager);
+    }
+  });
+
+  it('invokes the callback at most once when severe thresholds trigger and matches eager ratings across default and custom limits', () => {
+    const triggered: Array<[Case, Parameters<typeof rateStarColumnWithLimits>[3]]> = [
+      [{ ...sledder, near: 54 }, undefined],
+      [{ ...sledder, near: 20, wlow: 54 }, undefined],
+      // Triggers hardLow, hardRidge, and hardColumn simultaneously: callback still runs only once.
+      [{ ...sledder, wlow: 54, near: 54 }, undefined],
+      // Full-column gale (46 km/h low + 46 km/h aloft) below 50 km/h single-band hard thresholds.
+      [{ ...sledder, wlow: 46, near: 46 }, undefined],
+      // Custom lowered lowKmh / ridgeKmh / columnKmh limits.
+      [{ ...sledder, wlow: 47, near: 20 }, { lowKmh: 45 }],
+      [{ ...sledder, wlow: 20, near: 47 }, { ridgeKmh: 45 }],
+      [{ ...sledder, wlow: 56, near: 20 }, { lowKmh: 55 }],
+      [{ ...sledder, wlow: 40, near: 40 }, { columnKmh: 38 }],
+    ];
+    for (const [c, limits] of triggered) {
+      for (const value of [kmh(22), kmh(36), null]) {
+        const cb = vi.fn(() => value);
+        const lazyCol = rateStarColumnWithLimits({ ...input(c), subInversionWindMps: cb }, PARAMETERISED, true, limits);
+        const eagerCol = rateStarColumnWithLimits({ ...input(c), subInversionWindMps: value }, PARAMETERISED, true, limits);
+        expect(cb).toHaveBeenCalledTimes(1);
+        expect(lazyCol).toEqual(eagerCol);
+        expect(finishStarRating(lazyCol, 0, 0)).toEqual(finishStarRating(eagerCol, 0, 0));
+      }
+    }
   });
 });

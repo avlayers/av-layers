@@ -27,6 +27,7 @@ export function boundOf(text: string): Bound {
   return { metres, overGround: limit.u !== 'UNL' && limit.d === 'GND' };
 }
 const floorOf = ({ f, lo }: Props): Bound => {
+  if (f === '') return { metres: lo, overGround: false };
   const floor = boundOf(f);
   return floor.overGround ? floor : { ...floor, metres: lo };
 };

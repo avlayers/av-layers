@@ -1,14 +1,16 @@
 import { waitFor } from '~tests/wait-for.js';
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from 'vitest';
+import { sha256Hex } from '@av/contracts';
 import { admit, manifest, pointer, pointerCacheState } from '../src/publication';
 import { matchStorageBytes, storeStorageBytes } from '../src/storage-cache';
+import { verified } from '../src/wind-data';
 import { CACHE_MATCH_TIMEOUT_MS, inFlightAllocationBytes, reserveAllocation, type WaitContext } from '../src/resources';
-import { MemoryCache, narrowBounds, requestMetrics } from './api-env';
+import { MemoryCache, narrowBounds, r2Object, requestMetrics } from './api-env';
 import { NOW, createV5Fixture } from './v5-fixture';
 
 let cache: MemoryCache, cacheMatch: MockInstance<MemoryCache['match']>, cachePut: MockInstance<MemoryCache['put']>;
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); cache = new MemoryCache(); cacheMatch = vi.spyOn(cache, 'match'); cachePut = vi.spyOn(cache, 'put'); vi.stubGlobal('caches', { default: cache }); });
-afterEach(() => { vi.useRealTimers(); });
+afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 function context(origin = 'https://api.test') {
   const pending: Promise<unknown>[] = [];
   const ctx: WaitContext = { cacheOrigin: origin, metrics: requestMetrics(), waitUntil(promise) { pending.push(promise); } };
@@ -172,4 +174,61 @@ it('validates coalesced manifest callers independently and publishes bytes once 
   const second = createV5Fixture(), visitor = context();
   await load(second, visitor.ctx);
   await visitor.settle(); expect(second.get).not.toHaveBeenCalled();
+});
+
+it('reuses a valid 64-hex sha256 in storeStorageBytes and falls back to hashing when absent or malformed', async () => {
+  const owner = context();
+  const payload = new TextEncoder().encode('verified-storage-payload');
+  const expectedDigest = await sha256Hex(payload);
+  const digestSpy = vi.spyOn(crypto.subtle, 'digest');
+
+  await storeStorageBytes('verified-key', { bytes: payload, until: NOW + 60_000, verifiedSha256: expectedDigest }, owner.ctx);
+  expect(digestSpy).not.toHaveBeenCalled();
+  const storedValid = cache.internal.get('https://api.test/__av-storage/v1/verified-key');
+  expect(storedValid?.headers.get('x-av-sha256')).toBe(expectedDigest);
+  const matchedValid = await matchStorageBytes('verified-key', payload.byteLength, owner.ctx, new AbortController().signal);
+  expect(matchedValid).toMatchObject({ bytes: payload, until: NOW + 60_000, sha256: expectedDigest });
+
+  const malformed = [undefined, '', 'short', 'g'.repeat(64), expectedDigest.toUpperCase()];
+  for (const [index, bad] of malformed.entries()) {
+    digestSpy.mockClear();
+    const key = `fallback-${index}`;
+    await storeStorageBytes(key, { bytes: payload, until: NOW + 60_000, verifiedSha256: bad }, owner.ctx);
+    expect(digestSpy).toHaveBeenCalledTimes(1);
+    const stored = cache.internal.get(`https://api.test/__av-storage/v1/${key}`);
+    expect(stored?.headers.get('x-av-sha256')).toBe(expectedDigest);
+    const matched = await matchStorageBytes(key, payload.byteLength, owner.ctx, new AbortController().signal);
+    expect(matched).toMatchObject({ bytes: payload, until: NOW + 60_000, sha256: expectedDigest });
+  }
+});
+
+it('avoids rehashing already-verified wind objects and probed manifests when populating storage-cache', async () => {
+  const owner = context();
+  const windBytes = new Uint8Array([10, 20, 30, 40, 50]);
+  const windDigest = await sha256Hex(windBytes);
+  const bucket = { get: vi.fn(async () => r2Object(windBytes)) } as unknown as R2Bucket;
+  const expiresAt = new Date(NOW + 60_000).toISOString();
+  const digestSpy = vi.spyOn(crypto.subtle, 'digest');
+
+  const loadedWind = await verified(bucket, 'builds/gfs/b1/map-data.json', { bytes: windBytes.byteLength, sha256: windDigest }, 1024, expiresAt, owner.ctx, new AbortController().signal);
+  await owner.settle();
+  expect(loadedWind).toEqual(windBytes);
+  // One SHA-256 in readVerifiedObject; zero rehash in storeStorageBytes.
+  expect(digestSpy).toHaveBeenCalledTimes(1);
+  const windCacheEntry = [...cache.internal.values()][0];
+  expect(windCacheEntry?.headers.get('x-av-sha256')).toBe(windDigest);
+
+  // Verified probeDigest in manifest() also skips rehash in storeStorageBytes.
+  cache.internal.clear();
+  const fixture = createV5Fixture();
+  const entry = retained(fixture);
+  const manifestBytes = fixture.objects.get(entry.manifestKey)!;
+  const manifestDigest = await sha256Hex(manifestBytes);
+  digestSpy.mockClear();
+  await manifest(fixture.bucket, fixture.manifest.model, fixture.buildId, entry, owner.ctx, fixture.product, undefined, manifestDigest);
+  await owner.settle();
+  const manifestCacheEntry = [...cache.internal.values()][0];
+  expect(manifestCacheEntry?.headers.get('x-av-sha256')).toBe(manifestDigest);
+  // Digest calls: 1 for probeDigest verification + 1 per surface gridHash in checkProduct; 0 extra in storeStorageBytes.
+  expect(digestSpy).toHaveBeenCalledTimes(1 + fixture.manifest.surfaces.length);
 });

@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import { deflateRawSync } from 'node:zlib';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   decodeXcBearing, decodeXcKm, decodeXcTile, encodeXcBearing, encodeXcFile, encodeXcKm, encodeXcTile, parseXcFile,
   XC_CELL_COVERED, XC_CELL_LAND, XC_DETAIL_ZOOM, XC_FRAME_DAYLIGHT,
-  XC_FRAME_HAZARD, XC_FRAME_UNAVAILABLE, XC_OVERVIEW_ZOOM, XC_POLARS, xcFileKey, xcTileAddr, xcTileBounds, type XcTile
+  XC_FRAME_HAZARD, XC_FRAME_UNAVAILABLE, XC_OVERVIEW_ZOOM, XC_POLARS, XC_TILE_BYTES, XC_TILE_RAW_BYTES,
+  xcFileKey, xcTileAddr, xcTileBounds, type XcTile
 } from './xc-file.ts';
 
 const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
@@ -77,6 +78,13 @@ describe('xc-file binary contract', () => {
     expect([...decoded.closedCodes[0]!]).toEqual([...closedCodes[0]!]);
     expect([...decoded.closedCodes[3]!]).toEqual([...closedCodes[3]!]);
     expect(decoded.dirCodes).toEqual(dirCodes);
+    const admit = vi.fn();
+    for (const bad of [ovRaw.subarray(0, 3), ovRaw.subarray(0, 5), Uint8Array.of(255,255,255,255)])
+      await expect(decodeXcTile(deflateRawSync(bad), admit)).rejects.toThrow();
+    expect(admit).not.toHaveBeenCalled();
+    for (const bad of [ovRaw.subarray(0, -1), new Uint8Array([...ovRaw, 0])])
+      await expect(decodeXcTile(deflateRawSync(bad), admit)).rejects.toThrow('Invalid XC tile');
+    expect(admit).toHaveBeenCalledTimes(2);
     const legacy = { ...decoded, dirCodes: undefined };
     expect(await decodeXcTile(deflateRawSync(encodeXcTile(legacy)))).toEqual(legacy);
     expect(xcTileAddr(46.41, 8.13, XC_DETAIL_ZOOM)).toBe((16 << 8) | 11);
@@ -116,5 +124,151 @@ describe('xc-file binary contract', () => {
     expect(index.tile(5, 16, 11)?.sha256).toBe(high.sha256);
     expect(index.tile(0, 0, 0)?.sha256).toBe(low.sha256);
     expect(index.tile(5, 16, 12)).toBeUndefined();
+  });
+
+  it('roundtrips full 4-polar summer-solstice overview and detail tiles past 100 active frames while rejecting tiles over XC_TILE_RAW_BYTES', async () => {
+    const OLD_CAP_BYTES = 16 * 1024 * 1024;
+    const makeFullTile = (opts: {
+      model: string;
+      z: number;
+      x: number;
+      y: number;
+      bounds: readonly [number, number, number, number];
+      columns: number;
+      rows: number;
+      activeCount: number;
+      detailTiles?: readonly number[];
+    }): XcTile => {
+      const { model, z, x, y, bounds, columns, rows, activeCount, detailTiles } = opts;
+      const cells = columns * rows, slots = activeCount * cells;
+      const frames = Array.from({ length: activeCount }, (_, i) => `f${String(i + 1).padStart(3, '0')}`);
+      const activeFrames = Array.from({ length: activeCount }, (_, i) => i);
+      const cellFlags = new Uint8Array(cells).fill(XC_CELL_COVERED | XC_CELL_LAND);
+      const frameFlags = new Uint8Array(slots).fill(XC_FRAME_DAYLIGHT);
+      const openCodes = XC_POLARS.map(() => new Uint8Array(slots));
+      const closedCodes = XC_POLARS.map(() => new Uint8Array(slots));
+      const dirCodes = XC_POLARS.map(() => new Uint8Array(slots));
+      // Spot-populate first, middle, and final frames across all 4 polars to verify delta roundtrip without slowing deflate.
+      const marks = [0, (activeCount >> 1) * cells + (cells >> 1), slots - 1];
+      for (const [p, id] of XC_POLARS.entries()) {
+        for (const [k, idx] of marks.entries()) {
+          openCodes[p]![idx] = encodeXcKm(60 + p * 30 + k * 15);
+          closedCodes[p]![idx] = encodeXcKm(40 + p * 25 + k * 10);
+          dirCodes[p]![idx] = encodeXcBearing(id === 'hang-glider' ? 315 : 45 + k * 90);
+        }
+      }
+      return {
+        model,
+        buildId: '20260621T060000Z-00000000-0000-0000-0000-000000000001',
+        z, x, y,
+        bounds: [...bounds],
+        columns, rows, frames, activeFrames,
+        polars: XC_POLARS,
+        ...(detailTiles ? { detailTiles } : {}),
+        cellFlags, frameFlags, openCodes, closedCodes, dirCodes
+      };
+    };
+
+    // ICON-EU 0/0/0 overview (180x86, 100 active frames) and 5/x/y detail (128x128, 120 active frames) both exceed the legacy 16 MiB cap.
+    const iconOverview = makeFullTile({
+      model: 'icon-eu', z: XC_OVERVIEW_ZOOM, x: 0, y: 0,
+      bounds: [-23.5, 29.5, 62.5, 70.5], columns: 180, rows: 86, activeCount: 100,
+      detailTiles: Array.from({ length: 63 }, (_, i) => ((14 + (i % 9)) << 8) | (7 + Math.floor(i / 9)))
+    });
+    const ovRaw = encodeXcTile(iconOverview);
+    expect(ovRaw.byteLength).toBeGreaterThan(OLD_CAP_BYTES);
+    expect(ovRaw.byteLength).toBeLessThan(XC_TILE_RAW_BYTES * 0.7);
+    const ovDecoded = await decodeXcTile(deflateRawSync(ovRaw, { level: 1 }));
+    expect(ovDecoded.activeFrames).toHaveLength(100);
+    expect(ovDecoded.detailTiles).toHaveLength(63);
+    expect(ovDecoded.openCodes[3]![ovDecoded.frameFlags.length - 1]).toBe(iconOverview.openCodes[3]![iconOverview.frameFlags.length - 1]);
+    expect(ovDecoded.dirCodes![3]![0]).toBe(iconOverview.dirCodes![3]![0]);
+
+    const iconDetail = makeFullTile({
+      model: 'icon-eu', z: XC_DETAIL_ZOOM, x: 16, y: 11,
+      bounds: xcTileBounds(XC_DETAIL_ZOOM, 16, 11), columns: 128, rows: 128, activeCount: 120
+    });
+    const detRaw = encodeXcTile(iconDetail);
+    expect(detRaw.byteLength).toBeGreaterThan(OLD_CAP_BYTES);
+    expect(detRaw.byteLength).toBeLessThan(XC_TILE_RAW_BYTES * 0.8);
+    const compressed = deflateRawSync(detRaw, { level: 1 });
+    const bodyBytes = detRaw.length - 4 - new DataView(detRaw.buffer).getUint32(0, true);
+    const admit = vi.fn();
+    const detDecoded = await decodeXcTile(compressed, admit);
+    expect(admit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ columns: 128, rows: 128 }), bodyBytes);
+    expect(detDecoded.cellFlags.buffer.byteLength).toBe(bodyBytes);
+    expect(detDecoded.dirCodes![3]!.buffer).toBe(detDecoded.cellFlags.buffer);
+    expect(sha(encodeXcTile(detDecoded))).toBe(sha(detRaw));
+    const abort = new AbortController();
+    await expect(decodeXcTile(compressed, () => abort.abort(), abort.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    const late = new AbortController();
+    await expect(decodeXcTile(compressed, () => queueMicrotask(() => late.abort()), late.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(decodeXcTile(new Uint8Array(XC_TILE_BYTES + 1))).rejects.toThrow('exceeds its budget');
+    expect(detDecoded.activeFrames).toHaveLength(120);
+    expect(detDecoded.closedCodes[0]![detDecoded.frameFlags.length - 1]).toBe(iconDetail.closedCodes[0]![iconDetail.frameFlags.length - 1]);
+    expect(detDecoded.dirCodes![0]![detDecoded.frameFlags.length - 1]).toBe(iconDetail.dirCodes![0]![iconDetail.frameFlags.length - 1]);
+
+    // Oversized tile past XC_TILE_RAW_BYTES (128x128 x 158 active frames = ~33.67 MB > 32 MiB) is still rejected on encode and decode.
+    const oversized = makeFullTile({
+      model: 'icon-eu', z: XC_DETAIL_ZOOM, x: 16, y: 11,
+      bounds: xcTileBounds(XC_DETAIL_ZOOM, 16, 11), columns: 128, rows: 128, activeCount: 158
+    });
+    expect(() => encodeXcTile(oversized)).toThrow('XC tile exceeds its budget');
+    const prefix = detRaw.slice(0, detRaw.length - bodyBytes);
+    const json = new TextDecoder().decode(prefix.subarray(4)).replace('"columns":128', '"columns":256');
+    prefix.set(new TextEncoder().encode(json), 4);
+    await expect(decodeXcTile(deflateRawSync(prefix), admit)).rejects.toThrow('XC tile exceeds its budget');
+    expect(admit).toHaveBeenCalledTimes(1);
+    await expect(decodeXcTile(deflateRawSync(new Uint8Array(XC_TILE_RAW_BYTES + 1), { level: 1 }))).rejects.toThrow();
+
+    // Realistic non-zero diurnal/spatial gradient at 100 active frames compresses well inside XC_TILE_BYTES (2 MiB) and XC_TILE_RAW_BYTES (32 MiB).
+    const gCols = 128, gRows = 128, gCells = gCols * gRows, gActive = 100, gSlots = gActive * gCells;
+    const gOpen = XC_POLARS.map(() => new Uint8Array(gSlots));
+    const gClosed = XC_POLARS.map(() => new Uint8Array(gSlots));
+    const gDir = XC_POLARS.map(() => new Uint8Array(gSlots));
+    for (let a = 0; a < gActive; a++) {
+      const hour = a % 24;
+      const diurnal = hour >= 9 && hour <= 18 ? Math.sin(((hour - 9) / 9) * Math.PI) : 0;
+      const baseOff = a * gCells;
+      for (let r = 0; r < gRows; r++) {
+        const rOff = baseOff + r * gCols;
+        const latWave = 0.6 + 0.4 * Math.sin(r * 0.05 + a * 0.1);
+        for (let c = 0; c < gCols; c++) {
+          const idx = rOff + c;
+          const baseKm = diurnal > 0 ? Math.round(140 * diurnal * latWave * (0.5 + 0.5 * Math.cos(c * 0.04))) : 0;
+          const brg = baseKm >= 10 ? encodeXcBearing((225 + Math.floor((r + c) / 16) * 11.25) % 360) : 0;
+          for (let p = 0; p < XC_POLARS.length; p++) {
+            const scale = 0.8 + p * 0.15;
+            gOpen[p]![idx] = encodeXcKm(baseKm * scale);
+            gClosed[p]![idx] = encodeXcKm(baseKm * scale * 0.7);
+            gDir[p]![idx] = brg;
+          }
+        }
+      }
+    }
+    const gradRaw = encodeXcTile({
+      model: 'icon-eu',
+      buildId: '20260621T060000Z-00000000-0000-0000-0000-000000000001',
+      z: XC_DETAIL_ZOOM, x: 16, y: 11,
+      bounds: xcTileBounds(XC_DETAIL_ZOOM, 16, 11),
+      columns: gCols, rows: gRows,
+      frames: Array.from({ length: gActive }, (_, i) => `f${String(i + 1).padStart(3, '0')}`),
+      activeFrames: Array.from({ length: gActive }, (_, i) => i),
+      polars: XC_POLARS,
+      cellFlags: new Uint8Array(gCells).fill(XC_CELL_COVERED | XC_CELL_LAND),
+      frameFlags: new Uint8Array(gSlots).fill(XC_FRAME_DAYLIGHT),
+      openCodes: gOpen,
+      closedCodes: gClosed,
+      dirCodes: gDir
+    });
+    expect(gradRaw.byteLength).toBeGreaterThan(OLD_CAP_BYTES);
+    expect(gradRaw.byteLength).toBeLessThan(XC_TILE_RAW_BYTES);
+    const gradWire = deflateRawSync(gradRaw, { level: 6 });
+    expect(gradWire.byteLength).toBeLessThan(XC_TILE_BYTES);
+    const gradDecoded = await decodeXcTile(gradWire);
+    const probe = 14 * gCells + 64 * gCols + 64;
+    expect(gradDecoded.openCodes[3]![probe]).toBe(gOpen[3]![probe]);
+    expect(gradDecoded.closedCodes[0]![probe]).toBe(gClosed[0]![probe]);
+    expect(gradDecoded.dirCodes![1]![probe]).toBe(gDir[1]![probe]);
   });
 });

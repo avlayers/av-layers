@@ -1,7 +1,7 @@
 import { sha256Hex, type ManifestV5 } from '@av/contracts';
 import type { LaunchFileIndex } from '@av/contracts/launch-file';
 import type { XcFileIndex } from '@av/contracts/xc-file';
-import { fail } from './problem';
+import { fail, Problem } from './problem';
 import { binaryRead, countCacheHit, getR2Object, readObjectBytes, StorageUnavailableError, type ByteCache, type WaitContext } from './resources';
 
 /** A post-publish file can appear minutes after the build lands. */
@@ -23,10 +23,16 @@ export async function readTileFile<T extends LaunchFileIndex | XcFileIndex>(
   }
 ) {
   const { kind, cache, missing } = options;
-  const range = (offset: number, length: number) => binaryRead(bucket, JSON.stringify([kind, file, offset, length]), async owner => {
+  const range = (offset: number, length: number, exact = false) => binaryRead(bucket, JSON.stringify([kind, file, offset, length, exact]), async owner => {
     const object = await getR2Object(bucket, file, ctx, { range: { offset, length } });
     if (!object || !('body' in object)) return new Uint8Array(0);
-    return readObjectBytes(object, length, 'up-to', ctx, owner);
+    const knownSize = Number.isSafeInteger(object.size) && object.size >= 0;
+    if (exact && knownSize && object.size < offset + length) {
+      void object.body.cancel().catch(() => {});
+      return fail(503, 'publication-invalid', kind === 'xc' ? 'XC tile truncated in storage' : 'Launch tile truncated in storage');
+    }
+    const expected = exact ? length : knownSize ? Math.min(length, Math.max(0, object.size - offset)) : length;
+    return readObjectBytes(object, expected, 'exact', ctx, owner);
   }, ctx, signal);
 
   let index = cache.get(file);
@@ -46,11 +52,11 @@ export async function readTileFile<T extends LaunchFileIndex | XcFileIndex>(
   }
   if (index === 'absent') return missing();
   const tile = options.tile(index);
-  const bytes = await range(tile.offset, tile.bytes).catch((error: unknown) => {
-    if (error instanceof StorageUnavailableError) cache.delete(file);
+  const bytes = await range(tile.offset, tile.bytes, true).catch((error: unknown) => {
+    if (error instanceof StorageUnavailableError || error instanceof Problem) cache.delete(file);
     throw error;
   });
-  if (await sha256Hex(bytes) !== tile.sha256) {
+  if (!bytes.length || await sha256Hex(bytes) !== tile.sha256) {
     cache.delete(file);
     if (!bytes.length) return missing();
     return fail(503, 'publication-invalid', kind === 'xc' ? 'XC tile digest mismatch' : 'Launch tile digest mismatch');

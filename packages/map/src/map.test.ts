@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gridRelief, metresPerUnit, WORLD, xy, type Pos } from '@av/pilot';
+import { gridRelief, metresPerUnit, routeLine, WORLD, xy, type Pos } from '@av/pilot';
 import {
   clampView,
   edges,
@@ -17,6 +17,7 @@ import {
 } from './camera.ts';
 import { paintGrid, placesOver, sampleGrid } from './colours.ts';
 import { placeLabel, placeMarks, type MarkRequest } from './marks.ts';
+import { writeNames, type Name } from './names.ts';
 import { Room, type Rect } from './room.ts';
 import { peaks, spread, type Value } from './values.ts';
 
@@ -74,6 +75,25 @@ describe.each<[string, Size]>([
       expect(px > 30 && px < right - 30 && py > 20 && py < floor - 14, `${px} ${py}`).toBe(true);
     }
     expect(fitView([[196_000, 131_000]], size, alps).k).toBe(7);
+  });
+  it('fits a short route crossing the date line without a world-spanning box', () => {
+    for (const points of [
+      routeLine([
+        { lat: 65.9, lon: 179.9 },
+        { lat: 65.9, lon: -179.9 }
+      ]),
+      routeLine([
+        { lat: 65.9, lon: -179.9 },
+        { lat: 65.9, lon: 179.9 }
+      ])
+    ]) {
+      const view = fitView(points, size, WHOLE_WORLD);
+      expect(view.k).toBeGreaterThan(1);
+      for (const p of points) {
+        const [px, py] = toScreen(view, size, ...p);
+        expect(px > 20 && px < right - 20 && py > 20 && py < floor - 14, `${px} ${py}`).toBe(true);
+      }
+    }
   });
   it('shows them beside what lies over a small map', () => {
     const over = { top: 62, right: 26, bottom: 78, left: 58 };
@@ -201,6 +221,49 @@ describe('marks of launches', () => {
     expect(placeLabel(label, phone, new Room([[], [area]]))?.side).toBe('left');
     expect(place([wish('a', 110, 100)], false, new Room([[], [area]]))).toHaveLength(1);
     expect(placeLabel({ ...label, wide: 400 }, phone, new Room())).toBeNull();
+  });
+});
+
+describe('map names across the date line', () => {
+  it('draws town names on both sides of ±180° at view.x = WORLD, 0, and WORLD + 500', () => {
+    const lat = 65.9;
+    const names: readonly Name[] = [
+      { text: 'WestTown', at: xy(lat, 179.9), rank: 1 },
+      { text: 'EastTown', at: xy(lat, -179.9), rank: 1 }
+    ];
+    const y = names[0]!.at[1];
+    const size: Size = { w: 1280, h: 720, below: 0 };
+    const style = {
+      city: { font: '12px sans', color: '#000', halo: '#fff', haloWidth: 2 },
+      town: { font: '12px sans', color: '#000', halo: '#fff', haloWidth: 2 },
+      village: { font: '12px sans', color: '#000', halo: '#fff', haloWidth: 2 },
+      summit: { font: '12px sans', color: '#000', halo: '#fff', haloWidth: 2 }
+    };
+    const drawAt = (vx: number) => {
+      const drawn: { text: string; x: number }[] = [];
+      const c = {
+        textAlign: 'left',
+        font: '',
+        lineWidth: 0,
+        strokeStyle: '',
+        fillStyle: '',
+        lineJoin: '',
+        measureText: (t: string) => ({ width: t.length * 7 }),
+        strokeText: () => {},
+        fillText: (text: string, x: number) => drawn.push({ text, x })
+      } as unknown as CanvasRenderingContext2D;
+      writeNames(c, names, { view: { x: vx, y, k: 1 }, size }, new Room(), {
+        style,
+        wordy: true,
+        height: m => `${m} m`
+      });
+      return drawn;
+    };
+    for (const vx of [WORLD, 0, WORLD + 500]) {
+      const drawn = drawAt(vx);
+      expect(drawn.map(({ text }) => text).sort(), `view.x=${vx}`).toEqual(['EastTown', 'WestTown']);
+      for (const { x } of drawn) expect(x > 0 && x < size.w, `view.x=${vx}`).toBe(true);
+    }
   });
 });
 

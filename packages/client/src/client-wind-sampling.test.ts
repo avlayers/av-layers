@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest';
 import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, decodeTileMask, encodeLift, encodeTileMask } from '@av/contracts/wind-data';
-import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_VALID, SUPPORT_CUMULUS } from '@av/contracts/layers';
-import { planSample } from '@av/contracts/sample-reduction';
+import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CUMULUS } from '@av/contracts/layers';
 import { prepareGridGeometry } from '@av/contracts/geometry';
-import { samplingPlan, tileCellsForBounds, tilesForBounds, tilesForSamples, validFineCell, validateChunk } from './client-wind-sampling.ts';
+import { planSample, type SamplePlan } from '@av/contracts/sample-reduction';
+import { flags, samplingPlan, targetHeight, tileCellsForBounds, tilesForBounds, tilesForSamples, validFineCell, validateChunk, values } from './client-wind-sampling.ts';
 
 const liftTile = () => {
   const bytes = new Uint8Array(LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES), view = new DataView(bytes.buffer);
@@ -74,4 +74,56 @@ it('isolates fine and native scratch plans on projected grids and keeps prepared
   expect(samplingPlan(lambert, native, a.lat, a.lon, 0)!.contributors.map(c => c.index)).toEqual([495, 496, 527, 528]);
   expect(planSample(lambert, a.lat, a.lon)!.contributors.map(c => c.index)).toEqual([487, 488, 519, 520]);
   expect(right).toEqual(planSample(rotated, b.lat, b.lon));
+});
+
+it('targetHeight reads weights and coordinates from the passed plan, not scratch slot 1', () => {
+  const grid = { kind: 'regular-latlon' as const, width: 8, height: 8, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false };
+  const geometry = prepareGridGeometry(grid);
+  // Populate slot 1 with contributor 0 heavily weighted (0.81) and contributor 3 tiny (0.01).
+  const slot1 = samplingPlan(grid, geometry, 0.1, 0.1, 1)!;
+  expect(slot1.contributors[0]!.weight).toBeCloseTo(0.81, 6);
+  // Populate slot 0 with the opposite weighting: contributor 0 tiny (0.01), contributor 3 heavily weighted (0.81).
+  const slot0 = samplingPlan(grid, geometry, 3.9, 3.9, 0)!;
+  expect(slot0.contributors[3]!.weight).toBeCloseTo(0.81, 6);
+
+  // 1. Missing contributor: nearest selection must use slot 0's weights (contributor 3), not slot 1's (contributor 0).
+  values.set([100, 0, 200, 900]);
+  flags.set([STATUS_VALID, STATUS_UNAVAILABLE, STATUS_VALID, STATUS_VALID]);
+  expect(targetHeight(slot0, 100, 'agl')).toEqual({ value: 1000, status: STATUS_VALID });
+
+  // 2. Lift no-lift weight threshold must sum slot 0's contributor weights, not slot 1's.
+  values.set([0, 1200, 1400, 1600]);
+  flags.set([STATUS_NO_LIFT, STATUS_VALID, STATUS_VALID, STATUS_VALID]);
+  const validLift = targetHeight(slot0, 'lift');
+  expect(validLift.status).toBe(STATUS_VALID);
+  expect(validLift.value).toBeCloseTo(1200 * 0.09 + 1400 * 0.09 + 1600 * 0.81, 6);
+
+  flags.set([STATUS_VALID, STATUS_VALID, STATUS_VALID, STATUS_NO_LIFT]);
+  expect(targetHeight(slot0, 'lift')).toEqual({ value: null, status: STATUS_NO_LIFT });
+
+  // 3. Standalone SamplePlan (independent of scratch slots) uses its own weights and row/column tie-breakers.
+  // With equal weights and a missing third contributor, tie-break prefers smaller (row, column) -> contributor 1.
+  const standaloneWithMissing: SamplePlan = {
+    contributors: [
+      { index: 10, row: 5, column: 5, weight: 0.4 },
+      { index: 1, row: 1, column: 2, weight: 0.4 },
+      { index: 2, row: 2, column: 2, weight: 0.2 }
+    ],
+    byteRange: { offset: 0, length: 0 }
+  };
+  values.set([300, 700, 0, 0]);
+  flags.set([STATUS_VALID, STATUS_VALID, STATUS_UNAVAILABLE, 0]);
+  expect(targetHeight(standaloneWithMissing, 50, 'agl')).toEqual({ value: 750, status: STATUS_VALID });
+
+  // Standalone lift check: weight 0.6 of STATUS_NO_LIFT exceeds 0.5 threshold regardless of slot 1.
+  const standaloneLift: SamplePlan = {
+    contributors: [
+      { index: 0, row: 0, column: 0, weight: 0.4 },
+      { index: 1, row: 0, column: 1, weight: 0.6 }
+    ],
+    byteRange: { offset: 0, length: 0 }
+  };
+  values.set([1500, 0, 0, 0]);
+  flags.set([STATUS_VALID, STATUS_NO_LIFT, 0, 0]);
+  expect(targetHeight(standaloneLift, 'lift')).toEqual({ value: null, status: STATUS_NO_LIFT });
 });

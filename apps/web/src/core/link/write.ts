@@ -1,9 +1,11 @@
 /** Writes the link to the current view. */
 import type { Clock, Run } from '@av/feed';
 import { encodePoints, latLon, METRIC, placeId, toKmh, type LatLon } from '@av/pilot';
+import { formatGlidePolar } from '@av/versions';
+import { encodeSchedule } from '@av/versions/schedule';
 import { HOUR_MS } from '@av/sky/math';
 import { limitsOf, limitUnit } from '../limits.ts';
-import { effectiveRouteSpeed } from '../routes.ts';
+import { activeSchedule, unscheduledSpeed } from '../routes.ts';
 import { glideWing, launchPage, NEW_MAP, OVERLAYS, type State } from '../state.ts';
 import { nearestHour } from '../time.ts';
 import { layerName, OVERLAY_NAMES, windStyleName } from './names.ts';
@@ -27,9 +29,12 @@ function mapParts({ map, model, above, xc }: State): Parts {
     field: map.layer === 'call' ? '0' : undefined,
     ridge: flag(map.layer === 'ridge'),
     xc: flag(isXc),
-    xcShape: isXc ? xc.shape : undefined,
-    xcWin: isXc ? xc.window : undefined,
-    xcWing: isXc ? xc.polar : undefined,
+    ...(isXc && {
+      xcShape: xc.shape,
+      xcWin: xc.window,
+      xcWing: xc.polar,
+      xcHaz: xc.hatches ? undefined : '0'
+    }),
     layer:
       map.layer === 'call' || map.layer === 'ridge' || isXc || map.layer === NEW_MAP.layer
         ? undefined
@@ -46,18 +51,18 @@ function windParts({ map }: State): Parts {
     wheight: 'metres' in height ? String(height.metres) : { top: 'lift', surface: 'surface' }[height.kind]
   };
 }
-function routeParts(state: State, clock: Clock, run?: Pick<Run, 'model' | 'cycle'> | null): Parts | null {
+function routeParts(state: State, clock: Clock, run?: Pick<Run, 'model' | 'cycle' | 'buildId'> | null): Parts | null {
   const { route, t } = state;
   if (state.pane !== 'route' || route.points.length < 2) return null;
   const startMs = clock.ms(t);
-  const { speed, overGround, schedule } = effectiveRouteSpeed(route, startMs, run, state.model);
+  const schedule = activeSchedule(route, startMs, run, state.model);
+  const { speed, overGround } = unscheduledSpeed(route);
   return {
     routeAt: timeText(startMs),
+    routeControlled: flag(!!route.controlled),
     routeSpeed: kmhText(speed),
     routeMode: overGround ? 'ground' : undefined,
-    routeLegs: schedule ? schedule.legSpeeds.map(kmhText).join(',') : undefined,
-    routeDwell: schedule && schedule.launchDwellS > 0 ? String(Math.round(schedule.launchDwellS)) : undefined,
-    routePolar: schedule && route.scheduledPolar ? route.scheduledPolar : undefined,
+    routeSchedule: schedule ? encodeSchedule({ ...schedule, speed: route.speed, startMs }) : undefined,
     route: encodePoints(route.points)
   };
 }
@@ -69,7 +74,7 @@ function glideParts(state: State): Parts | null {
   return (
     from && {
       glideMode: glide.still ? 'still' : undefined,
-      glidePolar: [rounded(ratio), kmhText(speed), ...[glide.startHeight, sink, goalHeight].map(rounded)].join(),
+      glidePolar: formatGlidePolar([ratio, toKmh(speed), glide.startHeight, sink, goalHeight]),
       glide: placeId(from),
       glideTo: glide.goal ? placeId(latLon(glide.goal)) : undefined
     }
@@ -108,7 +113,7 @@ export interface Sending {
   /** Opens the page for the driver. */
   readonly toDriver?: boolean;
   /** Active forecast run at the route start, used to check whether an XC schedule is still fresh. */
-  readonly run?: Pick<Run, 'model' | 'cycle'> | null;
+  readonly run?: Pick<Run, 'model' | 'cycle' | 'buildId'> | null;
 }
 export function writeLink(state: State, clock: Clock, { sent, toDriver = false, run }: Sending = {}): string {
   const parts: Parts = {

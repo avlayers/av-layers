@@ -65,7 +65,7 @@ export interface HourAssessment {
 const WIND_CHECKS_STAR_METHOD_VERSION = 8, LOW_CLOUD_CHECK_STAR_METHOD_VERSION = 13, V15_CHECKS_STAR_METHOD_VERSION = 15;
 const WIND_CHECKS: readonly (readonly [number, CautionId])[] = [[STAR_CHECK_WIND_LOW, 'wind-low'], [STAR_CHECK_GUSTS, 'gusts'], [STAR_CHECK_WIND_ALOFT, 'wind-aloft']];
 const CAUTION_FACTORS: ReadonlySet<StarFactor | null> = new Set<CautionId>(['gusts', 'wind-low', 'wind-aloft']);
-const [, , [GUST_CAUTION_KMH]] = STAR_GUST_ANCHORS;
+export const GUST_CAUTION_KMH = STAR_GUST_ANCHORS[2][0];
 /** The star method's version from its id (`nativeMethodId('star-rating')`); 0 for an id of any other shape, so the bits stay unread. */
 const starMethodVersion = (methodId: string | undefined): number => Number(/^native-star-rating(?:-model-levels)?-v(\d+)$/.exec(methodId ?? '')?.[1] ?? 0);
 

@@ -8,6 +8,8 @@ import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
+import { useSelect } from '../../stores/use-select';
+import { controlsDisabled } from '../forecast/forecast-model';
 import { Glyph } from '../../ui/glyphs';
 import { SLOP_PX } from '../../shell/gesture-tokens';
 import type { Swatch } from './tier-colours';
@@ -128,38 +130,61 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
   /** When true, mounts as a temporary quick-glance popup even while the Windgram panel is expanded. */
   readonly quick?: boolean;
 }) {
-  const point = store.view.point.value, forecast = store.view.forecast.value, intent = store.view.intent.value;
+  const snap = useSelect(() => {
+    const point = store.view.point.value, forecast = store.view.forecast.value, intent = store.view.intent.value;
+    return {
+      open: point.open,
+      expanded: point.expanded,
+      failed: point.failed,
+      outside: point.outside,
+      busy: point.busy,
+      series: point.series,
+      seriesBuild: point.seriesBuild,
+      validMs: point.validMs,
+      at: point.at,
+      elevationM: point.elevationM,
+      elevationModel: point.elevationModel,
+      site: point.site,
+      build: forecast.build,
+      selectedFrame: forecast.selectedFrame,
+      timeZone: forecast.timeZone,
+      disabled: controlsDisabled(forecast),
+      windHeight: intent.windHeight,
+      reference: intent.reference,
+      units: intent.units
+    };
+  });
   const uid = useMemo(() => `pwr-${++nextUid}`, []);
   const colsRef = useRef<HTMLDivElement>(null);
   const scrubRef = useRef<{ id: number; x0: number; y0: number; locked: boolean; lastId: string | null } | null>(null);
 
-  const build = point.seriesBuild ?? forecast.build;
-  const fallbackMs = forecast.selectedFrame && build
-    ? Date.parse(build.manifest.frames.find(f => f.id === forecast.selectedFrame)?.validTime ?? '')
+  const build = snap.seriesBuild ?? snap.build;
+  const fallbackMs = snap.selectedFrame && build
+    ? Date.parse(build.manifest.frames.find(f => f.id === snap.selectedFrame)?.validTime ?? '')
     : NaN;
-  const selectedMs = point.validMs != null && Number.isFinite(point.validMs) ? point.validMs : (Number.isFinite(fallbackMs) ? fallbackMs : null);
-  const dayKey = selectedMs !== null ? zoneDateKey(selectedMs, forecast.timeZone) : '';
+  const selectedMs = snap.validMs != null && Number.isFinite(snap.validMs) ? snap.validMs : (Number.isFinite(fallbackMs) ? fallbackMs : null);
+  const dayKey = selectedMs !== null ? zoneDateKey(selectedMs, snap.timeZone) : '';
 
   const seriesModel = useMemo(() => build && dayKey ? buildPointWindRibbonSeries({
-    series: point.series, build, dayKey, timeZone: forecast.timeZone, point: point.at,
-    windHeight: intent.windHeight, reference: intent.reference, units: intent.units,
-    loading: point.busy, elevationM: point.elevationModel ? null : point.elevationM, site: point.site
-  }) : null, [point.series, build, dayKey, forecast.timeZone, point.at, intent.windHeight, intent.reference, intent.units, point.busy, point.elevationModel, point.elevationM, point.site]);
+    series: snap.series, build, dayKey, timeZone: snap.timeZone, point: snap.at,
+    windHeight: snap.windHeight, reference: snap.reference, units: snap.units,
+    loading: snap.busy, elevationM: snap.elevationModel ? null : snap.elevationM, site: snap.site
+  }) : null, [snap.series, build, dayKey, snap.timeZone, snap.at, snap.windHeight, snap.reference, snap.units, snap.busy, snap.elevationModel, snap.elevationM, snap.site]);
 
   const model = useMemo(() => resolvePointWindRibbonView(seriesModel, {
-    selectedFrameId: forecast.selectedFrame, selectedMs
-  }), [seriesModel, forecast.selectedFrame, selectedMs]);
+    selectedFrameId: snap.selectedFrame, selectedMs
+  }), [seriesModel, snap.selectedFrame, selectedMs]);
 
   // A tow pilot compares the two visible AGL levels back and forth. Only an outside choice replaces the pair.
   const last = useRef<{ anchor: WindHeight; rungs: readonly WindRungOption[] } | null>(null);
-  const anchor = intent.reference === 'agl' && last.current?.rungs.some(rung => rung.height === intent.windHeight)
-    ? last.current.anchor : intent.windHeight;
-  const rungs = useMemo(() => buildWindRungs(intent.windHeight, intent.reference, intent.units, model?.groundM ?? null, anchor),
-    [intent.windHeight, intent.reference, intent.units, model?.groundM, anchor]);
+  const anchor = snap.reference === 'agl' && last.current?.rungs.some(rung => rung.height === snap.windHeight)
+    ? last.current.anchor : snap.windHeight;
+  const rungs = useMemo(() => buildWindRungs(snap.windHeight, snap.reference, snap.units, model?.groundM ?? null, anchor),
+    [snap.windHeight, snap.reference, snap.units, model?.groundM, anchor]);
   useLayoutEffect(() => {
-    last.current = intent.reference === 'agl' ? { anchor, rungs } : null;
-  }, [anchor, rungs, intent.reference]);
-  const open = point.open && (quick || !point.expanded) && !point.failed && !point.outside;
+    last.current = snap.reference === 'agl' ? { anchor, rungs } : null;
+  }, [anchor, rungs, snap.reference]);
+  const open = snap.open && (quick || !snap.expanded) && !snap.failed && !snap.outside;
   // Freeze the hour positions under a captured finger until release.
   const [dragging, setDragging] = useState(false);
   const strip = useSelectedStrip('.pw-grid [data-selected]', open && !dragging ? model?.cells[model.selectedIndex]?.id : null, model?.columns);
@@ -197,17 +222,21 @@ export function PointWindRibbon({ store, commands, onClose, quick = false }: {
   };
 
   const selected = model.cells[model.selectedIndex];
-  const sliderText = selected ? spokenHour(selected, model.surfaceMode, model.levelWord, model.unitLabel) : selectedMs === null ? '' : cardHour(selectedMs, forecast.timeZone);
-  const disabled = !forecast.build || forecast.expired || forecast.mapFailed || forecast.pendingModel !== null;
+  const sliderText = selected ? spokenHour(selected, model.surfaceMode, model.levelWord, model.unitLabel) : selectedMs === null ? '' : cardHour(selectedMs, snap.timeZone);
+  const disabled = snap.disabled;
   const hiId = `${uid}-hi`, loId = `${uid}-lo`;
 
   return (
-    <div id="point-wind-ribbon" class="pw-ribbon" data-mode={model.surfaceMode ? 'sfc' : 'sky'} role="region" aria-label="Day wind forecast" aria-busy={point.busy || undefined}>
+    <div id="point-wind-ribbon" class="pw-ribbon" data-mode={model.surfaceMode ? 'sfc' : 'sky'} role="region" aria-label="Day wind forecast" aria-busy={snap.busy || undefined}>
       <div class="pw-rail" role="group" aria-label="Wind height">
         {rungs.map(rung => (
           <button key={String(rung.height)} type="button" class="pw-rung" data-wind-rung={String(rung.height)} data-below={rung.belowTerrain ? '' : undefined}
             disabled={disabled} aria-pressed={rung.active} aria-label={typeof rung.height === 'number' ? rung.title : WIND_ENDS[rung.height].name} title={rung.title}
-            onClick={() => { if (rung.height !== intent.windHeight) commands.setWind({ style: intent.windStyle, visible: intent.windVisible, paused: intent.windPaused, height: rung.height }); }}>
+            onClick={() => {
+              if (rung.height === snap.windHeight) return;
+              const { windStyle, windVisible, windPaused } = store.view.intent.peek();
+              commands.setWind({ style: windStyle, visible: windVisible, paused: windPaused, height: rung.height });
+            }}>
             {rung.shortLabel}
           </button>
         ))}

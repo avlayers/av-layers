@@ -1,5 +1,5 @@
 import { RollbackHistory } from '@av/client/rollback';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { AUTO_MODEL_ID, PointSeriesController, zoneClock, type GeoPoint, type PinnedBuild, type PointSeries, type PointSeriesLoader } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import { outlookPointBuild } from '~tests/client-point-fixture';
@@ -119,7 +119,11 @@ function setup({ from = AUTO_MODEL_ID, site = false, outside = false, zoom = 10,
     onWindgramExit: () => state.outlook?.exit?.()
   });
   onTestFinished(() => { wiring.feature.dispose(); ctx.forecastSession.dispose(); });
-  const flush = async () => { await vi.advanceTimersByTimeAsync(0); };
+  const flush = async () => {
+    await vi.advanceTimersByTimeAsync(0);
+    // Cold imports (including Windgram's stylesheet) run outside the fake timer queue.
+    await vi.dynamicImportSettled();
+  };
   /** Settles every point load asked for so far, and those they start, until none is pending. */
   const settleAll = async () => {
     let idle = 0;
@@ -172,7 +176,6 @@ function setup({ from = AUTO_MODEL_ID, site = false, outside = false, zoom = 10,
 }
 
 describe('the regional link to the GFS outlook', () => {
-  beforeAll(async () => { await import('@av/windgram'); await import('../features/lazy'); });
   beforeEach(() => vi.useFakeTimers({ now: NOW }));
   afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
 

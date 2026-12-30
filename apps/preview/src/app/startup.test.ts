@@ -34,6 +34,14 @@ describe('resolveDisplay', () => {
     expect(overlays('', memoryStorage({ [FIELDS_STORAGE_KEY]: JSON.stringify({ sets: {}, last: 'thermal-velocity' }) }))).toEqual([true, false, false, false, true, true, true]);
   });
 
+  it('restores XC reach as the last Field when online, and falls back to Lift when offline', () => {
+    const xcStored = memoryStorage({ [FIELDS_STORAGE_KEY]: JSON.stringify({ sets: {}, last: 'xc-distance', xcShape: 'triangle', xcWindow: 'hour', xcStart: 'hour' }) });
+    const onlineDisplay = createStartup('', xcStored, false).initial.intent;
+    expect([onlineDisplay.xcDistance, onlineDisplay.xcShape, onlineDisplay.xcWindow, onlineDisplay.xcStart]).toEqual([true, 'triangle', 'hour', 'hour']);
+    const offlineDisplay = createStartup('', xcStored, true).initial.intent;
+    expect([offlineDisplay.xcDistance, offlineDisplay.customLayer]).toEqual([false, null]);
+  });
+
   it('opens Convergence as the Terrain and wave switch says', () => {
     const last = (terrainWave?: boolean) => createStartup('', memoryStorage({ [FIELDS_STORAGE_KEY]: JSON.stringify({ sets: {}, ...terrainWave === undefined ? {} : { more: { terrainWave } }, last: 'bl-convergence' }) }), true).initial.intent;
     expect([last().customLayer, last(true).customLayer, last(false).customLayer]).toEqual(['bl-w', 'bl-w', 'bl-convergence']);

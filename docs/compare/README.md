@@ -1,43 +1,39 @@
 # AV Layers and other soaring forecasts
 
-AV Layers is a free, open-source forecast map for paraglider and hang glider
-pilots, with no ads or accounts.
-
-Checked 2026-12-28, except where a page gives another date.
+AV Layers is a free, open-source forecast map for paraglider and hang glider pilots, with no ads
+or accounts. Checked 2026-12-28.
 [Report a wrong fact](https://github.com/avlayers/av-layers/issues/new).
 
-Head to head · [Windy](windy.md) · [meteoblue](meteoblue.md) ·
-[SkySight, XC Skies, Airmass and Meteo-Parapente](soaring-apps.md) ·
-[Fickle Sports and GlideOrNot](site-finders.md).
+Head to head: [Windy](windy.md) · [meteoblue](meteoblue.md) ·
+[SkySight, XC Skies, Airmass, Meteo-Parapente](soaring-apps.md) ·
+[Fickle Sports, GlideOrNot](site-finders.md)
 
 | AV Layers · WRF-NZ Alps 1.5 km | Windy · ECMWF 9 km, free tier |
 |---|---|
 | ![AV Layers dry thermal top over Wānaka and Queenstown, 16:00 Tue 29 Dec](img/av-nz-dry-top.webp) | ![Windy Thermals over Wānaka and Queenstown, 16:00 Tue 29 Dec](img/windy-nz-thermals.webp) |
 
-Thermal tops over Wānaka and Queenstown, 16:00 NZDT, Tue 29 Dec. The 1.5 km
-run covers the central Southern Alps. Where no regional model runs, AV Layers
-uses GFS 28 km, as in the
-[Governador Valadares pairs](windy.md#same-place-same-hour). Windy: source
-windy.com. AV Layers: basemap © OpenStreetMap contributors, OpenMapTiles,
-OpenFreeMap; terrain Mapterhorn; launches ParaglidingEarth.
+Thermal tops over Wānaka and Queenstown, Tue 29 Dec, 16:00 NZDT. Where no regional model runs,
+AV Layers uses [GFS 28 km](windy.md#same-place-same-hour). Windy: source windy.com. AV Layers:
+basemap © OpenStreetMap contributors, OpenMapTiles, OpenFreeMap; terrain Mapterhorn; launches
+ParaglidingEarth.
 
 ## Which one for you
 
-| Pilot | Best fit | Why |
-|---|---|---|
-| Club pilot: which hours at my launch | AV Layers; Burnair in Switzerland | AV Layers: stars by the hour and the forecast wind against the launch's sectors, on one card. Burnair: today's launch forecast free, with live wind and webcams |
-| Which of my sites this week | Fickle Sports, GlideOrNot; AV Layers v2 | Fickle Sports: sites within a drive, ranked by day. GlideOrNot: sites within 320 km that fit your limits, with email alerts. [AV Layers v2](https://www.windmark.app/v2/): launches in view, best first, against your limits |
-| Local flying, North America | AV Layers; SkySight, XC Skies, Airmass | AV Layers: RRFS 3 km and HRDPS 2.5 km, free. SkySight: its own 1–2 km model (paid). XC Skies: HRRR and RRFS 3 km. Airmass: HRRR 3 km and HRDPS 2.5 km |
-| Local flying, Alps | AV Layers, Meteo-Parapente, Soaringmeteo, Airmass, XC Skies, SkySight, Burnair | AV Layers: ICON-CH1 1 km for 33 h, then ICON-CH2 2 km. Meteo-Parapente: ICON-CH1, ICON-CH2, ICON-D2 and AROME. Soaringmeteo: WRF 2 km, free. Airmass: ICON-CH1, ICON-D2 and AROME. XC Skies: ICON-D2 and AROME. SkySight: 1–2 km (paid). Burnair: valley winds (paid) |
-| Local flying, rest of Europe | Meteo-Parapente, SkySight, RASP UK | 1–2.5 km models. AV Layers runs ICON-EU 7 km here |
-| XC, next 3 days | AV Layers, SkySight, Airmass | AV Layers: XC reach for four wing classes, suggested tasks, and the forecast at arrival along a route. SkySight and Airmass Pro: XC speed and distance for your glider, and suggested tasks |
-| XC, next week | meteoblue, Airmass, SkySight, Windy | meteoblue: 14-day point forecast. Airmass Pro: soaring maps up to 16 days. SkySight: soaring maps to 5 days. Windy: free maps to 5 days. AV Layers: GFS points to 7 days |
-| Hike and fly, no signal | AV Layers | Points, routes and map areas, free. Airmass keeps one task; SkySight Inflight (Android, paid) works offline |
-| Sailplane task, flight computer | SkySight, Airmass, TopMeteo | Forecasts for sailplanes, with LXNAV and SeeYou links |
-| Ridge or wave | SkySight, Airmass; AV Layers | SkySight and Airmass Pro: ridge and wave maps. AV Layers: an experimental ridge map, and a wave section along a route where a [1–3 km model](#models-and-horizon) other than HRDPS runs, free |
-| Travelling | AV Layers, Windy, Soaringmeteo | AV Layers: GFS 28 km from 55°S to 65°N, except China, Russia, Greenland and [most of Africa](../reference.md#gfs-gfs-soaring). Windy: ECMWF 9 km worldwide. Soaringmeteo: six world regions at 25 km |
-| Reading the sky yourself | Windy, meteoblue | Windy: radiosondes beside model soundings. meteoblue: about 24 models side by side |
-| Asking an AI assistant | AV Layers, SkySight | AV Layers: [forecast tools](../../apps/mcp/README.md) for any MCP client, free. SkySight: [Claude, ChatGPT and other MCP clients](https://skysight.io/api/assistants), with a subscription or trial |
+| You want | Look at |
+|---|---|
+| Which hours at my launch | **AV Layers**: stars by the hour, and the wind against the launch's sectors. In Switzerland also **Burnair**: today's launch forecast, live wind and webcams, free |
+| Which of my sites this week | **Fickle Sports**: sites within a drive, ranked by day. **GlideOrNot**: sites within 320 km that fit your limits, by email too. **AV Layers v2**: launches in view, against your limits |
+| Local flying, North America | **AV Layers**: RRFS 3 km and HRDPS 2.5 km, free. **Airmass**: HRRR 3 km and HRDPS 2.5 km. **XC Skies**: HRRR and RRFS 3 km. **SkySight**: its own 1–2 km model (paid) |
+| Local flying, Alps | **AV Layers**: ICON-CH1 1 km for 33 h, then ICON-CH2 2 km. **Meteo-Parapente**: both, ICON-D2 and AROME. **Airmass**: ICON-CH1, ICON-D2 and AROME. **XC Skies**: ICON-D2 and AROME. **Soaringmeteo**: WRF 2 km, free. **SkySight**: 1–2 km (paid). **Burnair**: valley winds (paid) |
+| Local flying, rest of Europe | **Meteo-Parapente**, **SkySight**, **RASP UK**: 1–2.5 km models. **AV Layers** has ICON-EU 7 km here |
+| XC, next 3 days | **AV Layers**: reach for four wings, suggested tasks, the forecast at arrival along a route. **SkySight**, **Airmass Pro**: speed and distance for your glider, suggested tasks |
+| XC, next week | **meteoblue**: points to 14 days. **Airmass Pro**: maps to 16 days. **SkySight**, **Windy** (free): maps to 5 days. **AV Layers**: points to 7 days |
+| Hike and fly, no signal | **AV Layers**: points, routes and areas, free. **Airmass**: one task. **SkySight Inflight**: Android, paid |
+| Sailplane task, flight computer | **SkySight**, **Airmass**, **TopMeteo**: sailplane forecasts, with LXNAV and SeeYou links |
+| Ridge or wave | **SkySight**, **Airmass Pro**: maps of both. **AV Layers**: an experimental ridge map, and a wave section along a route on a [1–3 km model](#models-and-horizon) other than HRDPS, free |
+| Travelling | **AV Layers**: GFS 28 km from 55°S to 65°N, except China, Russia, Greenland and [most of Africa](../reference.md#gfs-gfs-soaring). **Windy**: ECMWF 9 km worldwide. **Soaringmeteo**: six regions at 25 km |
+| Reading the sky yourself | **Windy**: radiosondes beside model soundings. **meteoblue**: about 24 models side by side |
+| Asking an AI assistant | **AV Layers**: [tools](../../apps/mcp/README.md) for any MCP client, free. **SkySight**: [the same](https://skysight.io/api/assistants), with a subscription or trial |
 
 ## What AV Layers does
 
@@ -45,29 +41,22 @@ OpenFreeMap; terrain Mapterhorn; launches ParaglidingEarth.
 |---|---|---|---|
 | ![AV Layers star map around Governador Valadares](img/av-gv-stars.webp) | ![AV Layers launch card, Governador Valadares, 15:00](img/av-gv-phone.webp) | ![AV Layers route profile from Governador Valadares, 81.3 km, from 12:00](img/av-gv-route.webp) | ![AV Layers v2, the same launch at 15:00, marked no-go for wind direction](img/av-gv-v2.webp) |
 
-Governador Valadares, Brazil, Tue 29 Dec, GFS 28 km. At 15:00 the launch rates
-4★ while the wind misses its sectors: the card's dial turns red, and v2, which
-reads the wind at launch height, calls it a no-go.
+Governador Valadares, Brazil, Tue 29 Dec, GFS 28 km. At 15:00 the launch rates 4★ while the wind
+misses its sectors: the dial turns red, and v2, which reads the wind at launch height, calls it a
+no-go.
 
-- **Stars.** Daylight hours rated up to 5★ for paraglider thermal soaring, with
-  hazards marked, on the map and the Clock ([how](../science.md#star-rating)).
-- **Launch fit.** ParaglidingEarth and OpenStreetMap launches with their wind
-  sectors drawn round the forecast wind.
-- **Any point.** Windgram, Sounding, Meteogram and Models.
-- **XC.** [Reach](../science.md#xc-reach) by hour or day, open or triangle, and
-  suggested FAI, flat, out-and-return and open tasks.
-- **Routes.** The forecast at arrival along up to 30 turnpoints, or a wave
-  section at one hour. Export `.xctsk`, `.cup`, `.gpx`, `.kml` or an XCTrack QR.
-- **Terrain.** 3D view, glide reach, [ridge lift](../science.md#ridge-lift).
-- **Offline.** Points, routes and map areas
-  ([what needs a connection](../../README.md#before-losing-signal)).
-- **Also on the map.** Convergence and visibility (both experimental), cloud
-  base and cover, CAPE, storms, isobars, airspace.
-
-[v2](https://www.windmark.app/v2/), the redesign, adds your own wind and gust
-limits, a ranked launch list, saved routes with a verdict, up to five
-forecast runs side by side, and a pickup page for your driver. Offline
-downloads are in v1.
+- **Map:** climb, tops, [stars](../science.md#star-rating), cloud, CAPE, storms, wind by height,
+  isobars, airspace. Experimental: convergence, [ridge lift](../science.md#ridge-lift), visibility
+- **Any point:** Windgram, Sounding, Meteogram, and every model side by side
+- **Launches:** those of ParaglidingEarth and OpenStreetMap, with the wind against their sectors
+- **XC:** [reach](../science.md#xc-reach) by hour or day, open or triangle, for three classes of
+  paraglider and hang gliders, and suggested XContest tasks with their FAI sectors
+- **Routes:** the forecast at arrival along up to 30 turnpoints, or a wave section at one hour. To
+  XCTrack, `.cup`, `.gpx` and `.kml`
+- **Terrain:** 3D view and glide reach
+- **Offline:** [points, routes and areas](../../README.md#before-losing-signal)
+- **[v2](https://www.windmark.app/v2/):** your own wind and gust limits, a ranked list of launches,
+  saved routes with a verdict, up to five runs side by side, a pickup page for your driver
 
 ### Models and horizon
 
@@ -81,8 +70,7 @@ downloads are in v1.
 | New Zealand | WRF 1.5 km (central Southern Alps), ICON 13 km | 72 h |
 | Northern Virginia, Caucasus | WRF 1 km, WRF 3 km | 72 h |
 
-Hours count from the model run. GFS and ICON-CH2 points continue
-3-hourly after 72 h.
+Hours count from the model run. After 72 h the points come every 3 h.
 [Exact areas](../reference.md#configured-models).
 
 ## Feature by feature
@@ -138,13 +126,9 @@ plans.
 
 ## Where AV Layers falls short
 
-- **Europe outside the Alps** has ICON-EU 7 km. Others run 1–2.5 km.
-- **No ECMWF**, and no sailplane polars.
-- **Maps end** 33 to 84 h after the model run.
-- **Ridge** still needs [flight-track calibration](https://github.com/avlayers/av-layers/issues/1149).
-- **No live stations** or radiosondes.
-- **No alerts** or drive times.
-- **Web app only**, in English.
+Besides the gaps in the tables: 7 km in Europe outside the Alps, no ECMWF, no sailplane polars, no
+drive times, English only. Ridge still needs
+[flight-track calibration](https://github.com/avlayers/av-layers/issues/1149).
 
 ## Others
 
@@ -157,6 +141,4 @@ plans.
 | [DHV weather](https://www.dhv.de/wetter/dhv-wetter/) | Germany and the Alps | Free | Forecast written for free flight, in German |
 | [Paraglidable](https://paraglidable.com/) | World | Free | Odds of flying and of XC for 10 days |
 
-## Sources
-
-Each head-to-head lists its sources. The others: their linked pages.
+Each head-to-head has its sources.

@@ -1,10 +1,11 @@
 /** XC reach layer, picker options, legend/status/pointer/launch-marks, and 3D hazard tint stability. */
 import { describe, expect, it, vi } from 'vitest';
-import { blank, preparing, ready, type Field } from '@av/feed';
+import { blank, mapReading, preparing, ready, XC_POLARS_LIST, type Field, type XcEstimate } from '@av/feed';
 import { xy } from '@av/pilot';
 import { msOf } from '../src/core/clock.ts';
 import { S } from '../src/core/state.ts';
 import { restore, save } from '../src/core/store/index.ts';
+import { XC_WING_NAMES, XC_WING_OPTIONS } from '../src/core/xc-wings.ts';
 import { scalesOf, xcHour } from '../src/map/fields.ts';
 import { COLOURS } from '../src/map/layers.ts';
 import { tintOver } from '../src/relief/tint.ts';
@@ -30,14 +31,48 @@ describe('XC reach layer and picker', () => {
     expect(xcSpy).toHaveBeenCalled();
     expect(has('.xc-options')).toBe(true);
     expect(S.map.layer).toBe('xc');
+    expect(S.xc.polar).toBe('pg-sport');
+
+    const wingButtons = [...document.querySelectorAll('.xc-options [data-act^="xc-polar:"]')];
+    expect(wingButtons.map(el => el.getAttribute('data-act'))).toEqual(XC_POLARS_LIST.map(id => `xc-polar:${id}`));
+    expect(wingButtons.map(el => el.textContent?.trim())).toEqual(['Club', 'Sport', 'Comp', 'HG']);
+    expect(XC_WING_OPTIONS.map(({ value, show }) => [value, show])).toEqual([
+      ['pg-club', 'Club'],
+      ['pg-sport', 'Sport'],
+      ['pg-comp', 'Comp'],
+      ['hang-glider', 'HG']
+    ]);
+    for (const id of XC_POLARS_LIST) {
+      await go(`xc-polar:${id}`);
+      expect(S.xc.polar).toBe(id);
+      expect(find(`.xc-options [data-act="xc-polar:${id}"]`).getAttribute('aria-checked')).toBe('true');
+      expect(textOf('.key-source')).toContain(XC_WING_NAMES[id]);
+    }
 
     await go('xc-shape:triangle');
+    await go('xc-win:hour');
     await go('xc-win:day');
     await go('xc-polar:pg-comp');
-    expect(S.xc).toEqual({ shape: 'triangle', window: 'day', polar: 'pg-comp' });
+    expect(S.xc).toEqual({ shape: 'triangle', window: 'day', polar: 'pg-comp', hatches: true, start: 'day' });
     expect(textOf('.key-source')).toContain('Δ Day · Comp');
     expect(textOf('.key-source')).toContain('Hazard');
     expect(document.querySelector('.key')?.getAttribute('aria-label')).toContain('hazard areas');
+
+    /* Toggling hazard hatching hides visual legend swatch while keeping safety readouts active */
+    await go('xc-haz');
+    expect(S.xc.hatches).toBe(false);
+    expect(textOf('.key-source')).not.toContain('Hazard');
+    expect(document.querySelector('.key')?.getAttribute('aria-label')).not.toContain('hazard areas');
+    await go('xc-haz');
+    expect(S.xc.hatches).toBe(true);
+
+    /* Hour mode shows Night in legend on dark solar frames */
+    await go('xc-win:hour');
+    S.t = 2;
+    await settle();
+    expect(textOf('.key-source')).toContain('Δ Night · Comp');
+    S.t = 12;
+    await go('xc-win:day');
 
     /* Day mode xcHour stays anchored to midday, clamps only within the same solar & calendar day at 12:00+ solar, and never leaks across days */
     S.t = 6;
@@ -91,15 +126,30 @@ describe('XC reach layer and picker', () => {
       setItem: (k: string, v: string) => void map.set(k, v),
       removeItem: (k: string) => void map.delete(k)
     };
+    await go('xc-haz');
+    await go('xc-start:hour');
     save(mem);
-    S.xc = { shape: 'open', window: 'hour', polar: 'pg-sport' };
+    S.xc = { shape: 'open', window: 'hour', polar: 'pg-sport', hatches: true, start: 'day' };
     restore(mem, { language: 'en-US', zone: 'Europe/Vienna', now: Date.now() });
-    expect(S.xc).toEqual({ shape: 'triangle', window: 'day', polar: 'pg-comp' });
+    expect(S.xc).toEqual({ shape: 'triangle', window: 'day', polar: 'pg-comp', hatches: false, start: 'hour' });
+    S.xc = { ...S.xc, hatches: true, start: 'day' };
 
     /* None toggle clears coloured layer cleanly */
     await go('layer:call');
     expect(S.map.layer).toBe('call');
     expect(has('.key')).toBe(false);
+
+    /* Linked wing selection populates the map key, Layers selector, and XcFinder selector from one label source */
+    await open('?xc=1&xcWing=hang-glider');
+    expect(S.xc.polar).toBe('hang-glider');
+    expect(textOf('.key-source')).toContain(XC_WING_NAMES['hang-glider']);
+    await go('layers');
+    expect(find('.xc-options [data-act="xc-polar:hang-glider"]').getAttribute('aria-checked')).toBe('true');
+    await go('route', 'route-page:xc');
+    expect(find('.xc-wing [data-act="xc-polar:hang-glider"]').getAttribute('aria-checked')).toBe('true');
+    await go('xc-polar:pg-club');
+    expect(textOf('.key-source')).toContain(XC_WING_NAMES['pg-club']);
+    expect(find('.xc-wing [data-act="xc-polar:pg-club"]').getAttribute('aria-checked')).toBe('true');
   });
 
   it('switches XC colour ramps between light and dark satellite maps and sets data-dark on the legend', async () => {
@@ -158,7 +208,7 @@ describe('XC reach layer and picker', () => {
     S.map.numbers = true;
     await settle();
     const markTexts = [...document.querySelectorAll('.mark-pin')].map(el => el.getAttribute('aria-label') ?? '');
-    expect(markTexts.some(label => label.includes('XC reach hazard') && !label.includes('hazard km'))).toBe(true);
+    expect(markTexts.some(label => /XC reach (?:day )?hazard/.test(label) && !label.includes('hazard km'))).toBe(true);
   });
 
   it('keeps 3D tintOver().key referentially stable for non-XC layers and releases XC hazard on deactivation', async () => {
@@ -174,7 +224,32 @@ describe('XC reach layer and picker', () => {
     expect(k1.length).toBe(k2.length);
     for (let i = 0; i < k1.length; i++) expect(k1[i]).toBe(k2[i]);
 
-    /* Activating XC with a hazard field computes hazard rects; deactivating returns to NO_HAZARD reference */
+    /* Valid zero (e.g. night or isolated Day-mode hazard) keeps 3D hazard and no-data rects empty */
+    const calmField: Field = {
+      from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0 },
+      at: () => null,
+      hazardAt: () => false
+    };
+    use(changed({ xc: () => ready(calmField) }));
+    S.map.layer = 'xc';
+    await settle();
+    const kCalm = tintOver(world, () => {}).key;
+    expect(kCalm[4]).toEqual([]);
+    expect(kCalm[6]).toEqual([]);
+
+    /* Missingness (`at() === undefined`, `hazardAt() === false`) hatches 3D no-data without hazard */
+    const unavField: Field = {
+      from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0 },
+      at: () => undefined,
+      hazardAt: () => false
+    };
+    use(changed({ xc: () => ready(unavField) }));
+    await settle();
+    const kUnav = tintOver(world, () => {}).key;
+    expect((kUnav[4] as readonly unknown[]).length).toBeGreaterThan(0);
+    expect(kUnav[6]).toEqual([]);
+
+    /* Activating XC with a hazard field computes non-empty hazard rects; deactivating returns to NO_HAZARD reference */
     const hazField: Field = {
       from: { model: 'icon-d2', name: 'ICON-D2', cycle: 0 },
       at: () => null,
@@ -184,6 +259,7 @@ describe('XC reach layer and picker', () => {
     S.map.layer = 'xc';
     await settle();
     const kXc = tintOver(world, () => {}).key;
+    expect((kXc[6] as readonly unknown[]).length).toBeGreaterThan(0);
     expect(kXc[6]).not.toBe(k1[6]);
     /* When fine is blank and wide has a hazard Field, tintOver().key stays referentially stable across frames */
     const smallSpan = 500;
@@ -200,5 +276,23 @@ describe('XC reach layer and picker', () => {
     const kBack = tintOver(world, () => {}).key;
     expect(kBack[6]).toBe(k1[6]);
     expect(kBack[7]).toBe(k1[7]);
+  });
+
+  it('renders terse Windy note in XcFinder when windAdvisory is true and omits it when absent (#1597)', async () => {
+    await open('route', 'route-page:xc');
+    const patchWind = (est: XcEstimate) => ({
+      ...est,
+      routes: est.routes.map(r =>
+        r.mode === 'open' ? { ...r, windAdvisory: true } : { ...r, windAdvisory: undefined }
+      )
+    });
+    use(changed({ xcRoutes: (...args) => mapReading(feed.xcRoutes(...args), patchWind) }));
+    await settle();
+    const openRow = find('[data-act="route-xc:open"]');
+    const faiRow = find('[data-act="route-xc:fai"]');
+    expect(openRow.textContent).toContain('Windy');
+    expect(openRow.getAttribute('aria-label')).toContain('Windy');
+    expect(faiRow.textContent).not.toContain('Windy');
+    expect(faiRow.getAttribute('aria-label')).not.toContain('Windy');
   });
 });

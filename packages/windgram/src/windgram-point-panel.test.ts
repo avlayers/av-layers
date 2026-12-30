@@ -678,4 +678,28 @@ describe('Point windgram Sounding view', () => {
     expect(profileStatus.hidden).toBe(true);
     disposePointWindgram(root);
   });
+
+  it('routes Sounding and Meteogram lazy imports through options.importModule with matching scopes', async () => {
+    vi.resetModules();
+    const { renderPointWindgram: freshRender, disposePointWindgram: freshDispose } = await import('./point-windgram.ts');
+    const { build, sample, profile } = fixture([14, 15]);
+    const root = document.createElement('div');
+    const scopes: string[] = [];
+    const importModule = <T,>(load: () => Promise<T>, scope: string): Promise<T> => {
+      scopes.push(scope);
+      return load();
+    };
+    freshRender(root, { frames: merged({ sample, profile }) }, build, {
+      point, frameId: 'f014', unitSystem: 'metric', viewMode: '1d', totalFrames: 2, onFrame: vi.fn(), importModule
+    });
+    try {
+      root.querySelector<HTMLButtonElement>('[data-point-view="sounding"]')!.click();
+      await vi.dynamicImportSettled();
+      root.querySelector<HTMLButtonElement>('[data-point-view="meteogram"]')!.click();
+      await vi.dynamicImportSettled();
+      expect(scopes).toEqual(['sounding', 'meteogram']);
+    } finally {
+      freshDispose(root);
+    }
+  });
 });

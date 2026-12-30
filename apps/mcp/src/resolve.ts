@@ -1,5 +1,5 @@
 import { matchSites, type Site } from '@av/client/sites';
-import { launchWinds, nearbyLaunches, directions, type NearLaunch } from './launches.ts';
+import { launchName, launchWinds, nearbyLaunches, directions, type NearLaunch } from './launches.ts';
 import { ATTRIBUTION, catalogue, SiteIndexUnavailable } from './site-catalogue.ts';
 
 const MAX_MATCHES = 8;
@@ -7,13 +7,11 @@ const MAX_MATCHES = 8;
 const TILE_DEADLINE_MS = 1500;
 const MAX_NEAR = 8;
 
-type Facing = ReturnType<typeof directions> | 'not_available' | 'not_read';
-const facing = (site: Site, winds: Awaited<ReturnType<typeof launchWinds>>): Facing => {
-  const wind = winds.get(site);
-  return wind ? directions(wind) : winds.read(site) ? 'not_available' : 'not_read';
-};
 const town = ({ name, lat, lon, region, country }: Site) => ({ kind: 'town' as const, name, lat, lon, region, country });
-const launch = (site: Site, wind: Facing) => ({ kind: 'launch' as const, name: site.name, lat: site.lat, lon: site.lon, region: site.region, country: site.country, altitude_msl_m: site.altitude ?? null, wind_directions: wind });
+const launch = (site: Site & Pick<NearLaunch, 'restriction'>, read = true) => ({
+  kind: 'launch' as const, ...launchName(site), lat: site.lat, lon: site.lon, region: site.region, country: site.country,
+  altitude_msl_m: site.altitude ?? null, wind_directions: site.wind ? directions(site) : read ? 'not_available' : 'not_read'
+});
 
 async function index(appOrigin: string, signal: AbortSignal) {
   return catalogue(appOrigin, signal).catch((error: unknown) => {
@@ -46,7 +44,7 @@ export async function resolveName(appOrigin: string, args: { name: string; count
   signal.throwIfAborted();
   const count = matches?.ranked.reduce((sum, group) => sum + group.length, matches.towns.length) ?? 0;
   return {
-    candidates: picked.map(({ kind, site }) => kind === 'town' ? town(site) : launch(site, facing(site, winds))),
+    candidates: picked.map(({ kind, site }) => kind === 'town' ? town(site) : launch({ ...site, ...winds.get(site) }, winds.read(site))),
     truncated: count > picked.length, similar: !!matches?.similar && count > 0, attribution: ATTRIBUTION
   };
 }
@@ -57,7 +55,7 @@ export async function resolveNear(appOrigin: string, args: { lat: number; lon: n
   // The index under the caller's signal, as a name lookup reads it: the deadline is for the tiles.
   await index(appOrigin, signal);
   const { launches, nearest } = await nearbyLaunches(appOrigin, args, radius, args.country?.toUpperCase(), AbortSignal.any([signal, AbortSignal.timeout(TILE_DEADLINE_MS)]));
-  const shown = (site: NearLaunch) => ({ ...launch(site, site.wind ? directions(site) : 'not_available'), distance_km: Math.round(site.distanceKm * 10) / 10 });
+  const shown = (site: NearLaunch) => ({ ...launch(site), distance_km: Math.round(site.distanceKm * 10) / 10 });
   return {
     radius_km: radius, launches_in_radius: launches.length, candidates: launches.slice(0, MAX_NEAR).map(shown), truncated: launches.length > MAX_NEAR,
     ...(nearest ? { nearest_launch: shown(nearest) } : {}), attribution: ATTRIBUTION

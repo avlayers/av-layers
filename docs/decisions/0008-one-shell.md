@@ -13,12 +13,11 @@ the running build, and asked for a full swap with no flag.
 
 ## Decision
 
-- [`apps/preview/src/shell/`](../../apps/preview/src/shell/app.tsx) is the only shell.
-  Time has one place (the Clock, a continuous tape under a fixed needle), the
-  Field one (the Field dock), wind one (the wind column, with AGL | MSL), and
-  everything secondary opens as a sheet (Layers, Key, Settings, Help), loaded
-  after the first forecast draws. Vite's loader never asks again for a
-  stylesheet whose request failed, so `useSheets` in `shell/app.tsx` does.
+- v1 has one shell. Time has one place (the Clock, a continuous tape under a
+  fixed needle), the Field one (the Field dock), wind one (the wind column, with
+  AGL | MSL), and everything secondary opens as a sheet (Layers, Key, Settings,
+  Help), loaded after the first forecast draws. Vite's loader never asks again
+  for a stylesheet whose request failed, so `useSheets` does.
 - The old shell was deleted in the same change: the compact timeline, the
   Field row, the `⋯` menu, the wind slider and their tests.
 - Controllers keep finding their hosts by id (`#map`, `#clock`,
@@ -29,11 +28,9 @@ the running build, and asked for a full swap with no flag.
   tapped place above the bottom stack, and the overlays' day-preview drawing,
   which went with the old timeline.
 - Shell styles sit in their own cascade layer, `shell`, after `features`
-  ([DESIGN.md](../../apps/preview/DESIGN.md#layers-and-files)). `shell.css`
-  says where each view sits and styles the shell's own controls (`sh-`, the
-  Clock's `ck-`); a view's look stays in the sheet beside it.
-- The sheets have their own bundle budget row
-  ([vite.config.ts](../../apps/preview/vite.config.ts)).
+  ([design](../../apps/preview/DESIGN.md#layers)). It places each view and styles
+  the shell's own controls. A view's look stays beside the view.
+- The sheets have their own [bundle cap](../preview-performance.md#bundle-caps).
 
 ## Where each control went
 

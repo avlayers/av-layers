@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { blank } from '@av/feed';
 import { watch } from '../src/core/run.ts';
 import { S } from '../src/core/state.ts';
+import { ownValue } from '../src/core/store/borrowed.ts';
+import { borrowSettings } from '../src/core/store/index.ts';
 import { KEYS } from '../src/pages/more/Keys.tsx';
 import { SCREENS } from './screens.ts';
 import {
@@ -140,21 +142,20 @@ describe('a key', () => {
     const held = { shiftKey: name.startsWith('Shift '), ctrlKey: name.startsWith('Ctrl ') };
     return press(NAMES[key] ?? key.toLowerCase(), held);
   };
-  it('does something if it is in the list of shortcuts', async () => {
+  /* Undo needs a change to a route. */
+  const listed = KEYS.flatMap(({ keys }) => keys).filter(name => name !== 'Ctrl Z');
+  it.each(listed)('runs the listed shortcut %s', async key => {
     const seen = (): string => JSON.stringify([S.map, S.t, S.theme, S.model, S.tall]);
-    /* undo needs a change to a route */
-    for (const key of KEYS.flatMap(({ keys }) => keys).filter(name => name !== 'Ctrl Z')) {
-      await open('open:elfer');
-      /* a button with the focus handles Enter and Space itself */
-      (focused() as HTMLElement | null)?.blur();
-      const heard = vi.fn();
-      const off = watch(heard);
-      const before = seen();
-      const { defaultPrevented } = await pressListed(key);
-      off();
-      expect([defaultPrevented, heard.mock.calls.length > 0 || seen() !== before], key).toEqual([true, true]);
-      dispatchEvent(new Event('blur'));
-    }
+    await open('open:elfer');
+    /* a button with the focus handles Enter and Space itself */
+    (focused() as HTMLElement | null)?.blur();
+    const heard = vi.fn();
+    const off = watch(heard);
+    const before = seen();
+    const { defaultPrevented } = await pressListed(key);
+    off();
+    expect([defaultPrevented, heard.mock.calls.length > 0 || seen() !== before]).toEqual([true, true]);
+    dispatchEvent(new Event('blur'));
   });
   it('that is held repeats a step, and runs any other command once', async () => {
     await open();
@@ -329,4 +330,14 @@ it('names are escaped in drawings', async () => {
   S.site = { ...S.site!, name: 'Alm <1> & "Co" > 2' };
   await go('page:windgram');
   expect(namesOf('svg[aria-label]').filter(name => name!.startsWith('Alm <1> & "Co" > 2')).length).toBeGreaterThan(0);
+});
+it('treats next-model as the pilot’s own choice even when cycling back to a borrowed model', async () => {
+  await open();
+  borrowSettings(() => {
+    S.model = 'gfs';
+  });
+  expect(ownValue('model', S.model)).toBeNull();
+  await go('next-model');
+  while (S.model !== 'gfs') await go('next-model');
+  expect(ownValue('model', S.model)).toBe('gfs');
 });

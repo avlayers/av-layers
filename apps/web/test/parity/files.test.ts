@@ -1,7 +1,9 @@
 /** Routes, limits of airspace and the storage are the same in v1 and v2. */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { decodeLine, distance, encodeLine, IMPERIAL, METRIC, xy } from '@av/pilot';
-import { decodeRoute, encodeRoute } from '../../../../packages/client/src/route/model.ts';
+import { decodeLine, distance, encodeLine, encodePoints, IMPERIAL, latLon, lengthOf, METRIC, xy } from '@av/pilot';
+import { taskFile, waypoints, xctrackCode, xctrackLink } from '@av/client/route/tasks';
+import { waypoints as before } from '../../../preview/src/features/route/route-export';
+import { TASK_FORMATS, cumulativeM, decodeRoute, encodeRoute } from '../../../../packages/client/src/route/model.ts';
 import { boundOf } from '../../../../packages/feed/src/live/airspace/tile.ts';
 import { firstVisitArea } from '../../../preview/src/app/first-visit';
 import { ceilingHighM, limitKey, type AirspaceLimit } from '../../../../packages/contracts/src/airspace.ts';
@@ -18,6 +20,8 @@ const NAMED = [
   { lat: -36.9999993, lon: -11.3, name: 'Größe & <Co>' },
   { lat: 47.1451, lon: 11.3078 }
 ];
+
+const HEIGHTS = [2100.4, 1960, NaN, 2100.4];
 
 describe('a route', () => {
   it('has the same text in a link', () => {
@@ -38,6 +42,116 @@ describe('a route', () => {
       ])
     ])
       expect([decodeLine(bad), decodeRoute(bad)], bad).toEqual([null, null]);
+  });
+  it('has the same files, codes and links', () => {
+    const now = waypoints(
+      NAMED.map((place, i) => ({ ...place, altM: Number.isNaN(HEIGHTS[i]!) ? null : HEIGHTS[i]! }))
+    );
+    const then = before(NAMED, HEIGHTS);
+    expect(now.map(({ name, altM }) => [name, altM])).toEqual(then.map(({ name, altM }) => [name, altM]));
+    for (const format of TASK_FORMATS) expect(taskFile(format, now), format).toEqual(taskFile(format, then));
+    expect(xctrackLink(now)).toBe(xctrackLink(then));
+    const whole = [now[0]!, now[1]!, now[3]!];
+    const thenWhole = [then[0]!, then[1]!, then[3]!];
+    expect(xctrackCode(whole)).toBe(xctrackCode(thenWhole));
+    expect([xctrackCode(now), xctrackCode(then)]).toEqual([null, null]);
+  });
+  it('keeps short date-line crossings continuous in both directions and closed loops with parity export', () => {
+    const cases: readonly {
+      readonly label: string;
+      readonly points: readonly { readonly lat: number; readonly lon: number; readonly name?: string }[];
+      readonly heights: readonly number[];
+    }[] = [
+      {
+        label: 'eastbound',
+        points: [
+          { lat: 65.9, lon: 179.9, name: 'Anadyr' },
+          { lat: 65.9, lon: -179.9 }
+        ],
+        heights: [420, 610]
+      },
+      {
+        label: 'westbound',
+        points: [
+          { lat: 65.9, lon: -179.9, name: 'Bering' },
+          { lat: 65.9, lon: 179.9 }
+        ],
+        heights: [610, 420]
+      },
+      {
+        label: 'closed out-and-return',
+        points: [
+          { lat: 65.9, lon: 179.9, name: 'Anadyr' },
+          { lat: 65.9, lon: -179.9 },
+          { lat: 65.9, lon: 179.9 }
+        ],
+        heights: [420, 610, 420]
+      }
+    ];
+
+    for (const { label, points, heights } of cases) {
+      const encoded = encodeRoute(points);
+      expect(encodeLine(points), label).toBe(encoded);
+      const v1 = decodeRoute(encoded);
+      const v2 = decodeLine(encoded);
+      expect([v1 !== null, v2 !== null], label).toEqual([true, true]);
+      expect(encodePoints(v2!), label).toBe(encoded);
+      const v2Places = v2!.map(latLon);
+      for (const [i, p] of v2Places.entries()) {
+        expect(p.lon >= -180 && p.lon < 180, `${label}[${i}]`).toBe(true);
+        expect(p.lat, `${label}[${i}]`).toBeCloseTo(v1![i]!.lat, 5);
+        expect(p.lon, `${label}[${i}]`).toBeCloseTo(v1![i]!.lon, 5);
+      }
+      const v1M = cumulativeM(v1!).at(-1)!;
+      const v2M = lengthOf(v2!);
+      expect(Math.abs(v2M - v1M) / v1M, label).toBeLessThan(0.01);
+
+      const now = waypoints(
+        v2Places.map((p, i) => ({
+          ...p,
+          ...(points[i]!.name ? { name: points[i]!.name } : {}),
+          altM: heights[i]!
+        }))
+      );
+      const then = before(
+        v1!.map((p, i) => ({ ...p, ...(points[i]!.name ? { name: points[i]!.name } : {}) })),
+        heights
+      );
+      const checkExport = (format: 'xctsk' | 'gpx') => {
+        const exported = taskFile(format, now);
+        expect(exported, `${label} ${format}`).toEqual(taskFile(format, then));
+        if (format === 'xctsk') {
+          const parsed = JSON.parse(exported.text) as { turnpoints: { waypoint: { lon: number; name: string } }[] };
+          expect(parsed.turnpoints.every(({ waypoint }) => waypoint.lon >= -180 && waypoint.lon < 180)).toBe(true);
+          if (points.length === 3)
+            expect(parsed.turnpoints[2]!.waypoint.name).toBe(parsed.turnpoints[0]!.waypoint.name);
+          return;
+        }
+        expect(exported.text).toContain('lon="179.900000"');
+        expect(exported.text).toContain('lon="-179.900000"');
+      };
+      checkExport('xctsk');
+      checkExport('gpx');
+      expect(xctrackCode(now), label).toBe(xctrackCode(then));
+      expect(xctrackLink(now), label).toBe(xctrackLink(then));
+    }
+
+    for (const bad of [
+      '',
+      '?',
+      '~~~~~~~~',
+      encodeRoute([
+        { lat: 65.9, lon: 179.9 },
+        { lat: 65.9, lon: -165 }
+      ]),
+      encodeRoute(Array.from({ length: 31 }, (_, i) => ({ lat: 65.9, lon: i % 2 ? -179.95 : 179.95 }))),
+      encodeRoute([
+        { lat: 65.9, lon: 180.01 },
+        { lat: 65.9, lon: 179.9 }
+      ])
+    ]) {
+      expect([decodeLine(bad), decodeRoute(bad)], bad).toEqual([null, null]);
+    }
   });
 });
 it('has ceilings at the same height', () => {

@@ -5,7 +5,7 @@ import { ApiClient } from '@av/client';
 import { deferred } from '~tests/client-fetch';
 import { fixturePointSample, fixtureProfileBuild, fixtureProfileResponse } from '~tests/client-point-fixture';
 import { fixtureBuild, fixtureLatest } from '~tests/forecast-fixture';
-import { buildCache, heldBuilds, openPackStore, packCoverage, packWhole, readTiles, servedBuilds, storedTiles, sweepPackStore, writePoint, writeTiles, type Pack, type PackBuild, type PackStore } from '../features/packs/pack-store';
+import { ASSET_CACHE, buildCache, heldBuilds, openPackStore, packCoverage, packWhole, readTiles, servedBuilds, storedTiles, sweepPackStore, writePoint, writeTiles, type Pack, type PackBuild, type PackStore } from '../features/packs/pack-store';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 import { createPacks } from '../features/packs/packs';
 import { SITE_TILES } from '@av/client/site-version';
@@ -40,6 +40,143 @@ afterEach(async () => { vi.useRealTimers(); db.close(); await new Promise(resolv
 const responder = (fetchImpl: typeof fetch, caches = cacheStorage(), now?: () => number) => createHeldResponder({ store: async () => db, caches, fetch: fetchImpl, ...(now ? { now } : {}) });
 const get = (held: ReturnType<typeof responder>, url: string) => held.respond(new Request(url), new URL(url));
 const offline: typeof fetch = async () => { throw new TypeError('Failed to fetch'); };
+
+it('serves a verified forecast offline while the cold basemap listing is still pending', async () => {
+  const map = new Request('https://tiles.test/map'), keys = deferred<Request[]>(), registry = deferred<PackStore>();
+  const cache = await cacheStorage({ [ASSET_CACHE]: { [map.url]: 'basemap' } }).open(ASSET_CACHE);
+  cache.keys = vi.fn(() => keys.promise);
+  const network = vi.fn(offline), store = vi.fn(async () => db).mockReturnValueOnce(registry.promise);
+  const worker = createHeldResponder({ store, caches: { open: async () => cache }, fetch: network });
+  const tile = get(worker, `${RUN}/data/f000/lift-2/5`), mapped = vi.fn((response: Response) => response.text());
+  const asset = worker.asset(map).then(mapped);
+  await waitFor(() => expect(cache.keys).toHaveBeenCalledOnce());
+  expect(store).toHaveBeenCalledOnce();
+  expect(network).not.toHaveBeenCalled();
+
+  registry.resolve(db);
+  const response = await tile;
+  expect(response.status).toBe(200);
+  expect(response.headers.get(DEVICE_HEADER)).toBe('1');
+  expect(new Uint8Array(await response.arrayBuffer())).toEqual(chunk(5));
+  expect(mapped).not.toHaveBeenCalled();
+
+  keys.resolve([map]);
+  expect(await asset).toBe('basemap');
+  expect(network).not.toHaveBeenCalled();
+});
+
+it('drops an expired tile even when its read started while the run was live', async () => {
+  let at = EXPIRES;
+  const store = vi.fn(async () => db), read = deferred<PackStore>();
+  const worker = createHeldResponder({ store, caches: cacheStorage(), fetch: offline, now: () => at });
+  await worker.refresh();
+  store.mockReturnValueOnce(read.promise);
+  const tile = get(worker, `${RUN}/data/f000/lift-2/5`);
+  at += 3_600_000;
+  read.resolve(db);
+  expect((await tile).status).toBe(404);
+});
+
+it('checks a withdrawal that began during a cached layout read before serving it', async () => {
+  const cache = await cacheStorage().open(buildCache('build-a')), read = deferred<Response>(), registry = deferred<PackStore>();
+  cache.match = vi.fn(() => read.promise);
+  const store = vi.fn(async () => db);
+  const worker = createHeldResponder({ store, caches: { open: async () => cache }, fetch: async () => new Response('online') });
+  await worker.refresh();
+  const layout = get(worker, `${RUN}/data-layout`);
+  await waitFor(() => expect(cache.match).toHaveBeenCalledOnce());
+  await db.put('meta', JSON.stringify([['build-a', EXPIRES]]), 'withdrawn');
+  store.mockReturnValueOnce(registry.promise);
+  const refresh = worker.refresh();
+  read.resolve(new Response('withdrawn'));
+  registry.resolve(db);
+  expect(await (await layout).text()).toBe('online');
+  await refresh;
+});
+
+it('checks legacy pack expiry again after the network upgrade fails', async () => {
+  const route = `${RUN}/route-pack?block=90,45&day=1`;
+  const cache = cacheStorage({ [buildCache('build-a')]: { [route]: 'stored' } });
+  let at = EXPIRES;
+  const fetch = vi.fn(async () => { at += 3_600_000; return new Response(null, { status: 503 }); });
+  const worker = responder(fetch, cache, () => at);
+  expect((await get(worker, `${route}&version=2`)).status).toBe(404);
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+it('honours cancellation while a legacy route fallback waits for the registry', async () => {
+  const route = `${RUN}/route-pack?block=90,45&day=1`, url = `${route}&version=2`;
+  const caches = cacheStorage({ [buildCache('build-a')]: { [route]: 'stored' } });
+  const registry = deferred<PackStore>(), store = vi.fn(async () => db), abort = new AbortController();
+  const fetch = vi.fn(async () => {
+    store.mockReturnValueOnce(registry.promise);
+    void worker.refresh();
+    return new Response(null, { status: 503 });
+  });
+  const worker = createHeldResponder({ store, caches, fetch });
+  const reply = worker.respond(new Request(url, { signal: abort.signal }), new URL(url));
+  await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+  abort.abort();
+  registry.resolve(db);
+  await expect(reply).rejects.toMatchObject({ name: 'AbortError' });
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+it('still waits for committed withdrawals when the basemap listing fails', async () => {
+  const registry = deferred<PackStore>(), cache = await cacheStorage().open(ASSET_CACHE);
+  const network = vi.fn(async () => new Response('online')), store = vi.fn(async () => db);
+  const worker = createHeldResponder({ store, caches: { open: async () => cache }, fetch: network });
+  await worker.refresh();
+  await db.put('meta', JSON.stringify([['build-a', EXPIRES]]), 'withdrawn');
+  store.mockReturnValueOnce(registry.promise);
+  cache.keys = vi.fn().mockRejectedValue(new Error('no cache'));
+  const finished = vi.fn(), refresh = worker.refresh().then(finished);
+  const tile = get(worker, `${RUN}/data/f000/lift-2/5`);
+  await waitFor(() => expect(cache.keys).toHaveBeenCalledOnce());
+  expect(finished).not.toHaveBeenCalled();
+  expect(network).not.toHaveBeenCalled();
+
+  registry.resolve(db);
+  expect(await (await tile).text()).toBe('online');
+  await refresh;
+  expect(worker.handles(new URL(RUN))).toBe(false);
+});
+
+it.each(['first', 'last'])('honours the newer withdrawal when the first registry opens %s', async order => {
+  const old = deferred<PackStore>(), latest = deferred<PackStore>();
+  const store = vi.fn(async () => db).mockReturnValueOnce(old.promise).mockReturnValueOnce(latest.promise);
+  const worker = createHeldResponder({ store, caches: cacheStorage(), fetch: async () => new Response('online') });
+  const tile = get(worker, `${RUN}/data/f000/lift-2/5`), refresh = worker.refresh();
+  if (order === 'first') old.resolve(db);
+  await db.put('meta', JSON.stringify([['build-a', EXPIRES]]), 'withdrawn');
+  latest.resolve(db);
+  await refresh;
+  if (order === 'last') {
+    // Let an obsolete read see the original registry, with the run still present.
+    await db.delete('meta', 'withdrawn');
+    old.resolve(db);
+  }
+  expect(await (await tile).text()).toBe('online');
+  expect(worker.handles(new URL(RUN))).toBe(false);
+});
+
+it.each(['first', 'last', 'rejected'])('uses only the latest asset index when the cold listing finishes %s', async order => {
+  const old = deferred<Request[]>(), latest = deferred<Request[]>(), map = new Request('https://tiles.test/map');
+  const cache = await cacheStorage({ [ASSET_CACHE]: { [map.url]: 'basemap' } }).open(ASSET_CACHE);
+  cache.keys = vi.fn().mockReturnValueOnce(old.promise).mockReturnValueOnce(latest.promise);
+  const worker = createHeldResponder({ store: async () => db, caches: { open: async () => cache }, fetch: offline });
+  const asset = worker.asset(map), finished = vi.fn(), refresh = worker.refresh().then(finished);
+  await waitFor(() => expect(cache.keys).toHaveBeenCalledTimes(2));
+  if (order === 'first') old.resolve([]);
+  expect((await get(worker, `${RUN}/data/f000/lift-2/5`)).status).toBe(200);
+  expect(finished).not.toHaveBeenCalled();
+  latest.resolve([map]);
+  await refresh;
+  if (order === 'rejected') old.reject(new Error('no cache'));
+  else if (order === 'last') old.resolve([]);
+  expect(await (await asset).text()).toBe('basemap');
+  expect(worker.holdsAsset(map.url)).toBe(true);
+});
 
 it('answers a held chunk and a held span with the bytes the API sends', async () => {
   const network = vi.fn(offline), held = responder(network);
@@ -1273,4 +1410,137 @@ it('inflates deflate-raw cached route packs (v2 and legacy fallback) and passes 
   expect(plainRes.status).toBe(200);
   expect(plainRes.headers.get(DEVICE_HEADER)).toBe('1');
   expect(new Uint8Array(await plainRes.arrayBuffer())).toEqual(raw);
+});
+
+it('preserves literal and percent-escaped legacy route-pack keys with exact priority, online upgrade, cancellation, and isolation (#1622)', async () => {
+  const literal = `${RUN}/route-pack?block=90,45&day=1`;
+  const escaped = `${RUN}/route-pack?block=90%2C45&day=1`;
+  const v2 = `${literal}&version=2`;
+
+  // 1. Literal-only, escaped-only, and both literal+escaped legacy fixtures:
+  //    offline hit with DEVICE_HEADER, offline restart with a fresh responder, online upgrade without DEVICE_HEADER, and non-2xx fallback.
+  for (const [label, entries, expectedOffline] of [
+    ['literal-only', { [literal]: 'literal-legacy' }, 'literal-legacy'],
+    ['escaped-only', { [escaped]: 'escaped-legacy' }, 'escaped-legacy'],
+    ['both', { [literal]: 'literal-legacy', [escaped]: 'escaped-legacy' }, 'literal-legacy']
+  ] as const) {
+    const caches = cacheStorage({ [buildCache('build-a')]: { ...entries } });
+
+    const offRes = await get(responder(offline, caches), v2);
+    expect(offRes.status, label).toBe(200);
+    expect(offRes.headers.get(DEVICE_HEADER), label).toBe('1');
+    expect(await offRes.text(), label).toBe(expectedOffline);
+
+    // Offline restart (new responder instance reading the same DB and CacheStorage).
+    const restarted = responder(offline, caches);
+    await restarted.refresh();
+    const restartRes = await get(restarted, v2);
+    expect(restartRes.status, `${label} restart`).toBe(200);
+    expect(restartRes.headers.get(DEVICE_HEADER), `${label} restart`).toBe('1');
+    expect(await restartRes.text(), `${label} restart`).toBe(expectedOffline);
+
+    // Online upgrade when only legacy is held: network 200 wins without DEVICE_HEADER.
+    const live = vi.fn<typeof fetch>(async () => new Response('live-v2'));
+    const liveRes = await get(responder(live, caches), v2);
+    expect(liveRes.status, `${label} online`).toBe(200);
+    expect(liveRes.headers.has(DEVICE_HEADER), `${label} online`).toBe(false);
+    expect(await liveRes.text(), `${label} online`).toBe('live-v2');
+    expect(live, `${label} online`).toHaveBeenCalledOnce();
+
+    // Online 400/404/503 falls back to the held legacy answer with DEVICE_HEADER.
+    for (const status of [400, 404, 503]) {
+      const fbRes = await get(responder(async () => new Response('err', { status }), caches), v2);
+      expect(fbRes.status, `${label} ${status}`).toBe(200);
+      expect(fbRes.headers.get(DEVICE_HEADER), `${label} ${status}`).toBe('1');
+      expect(await fbRes.text(), `${label} ${status}`).toBe(expectedOffline);
+    }
+  }
+
+  // 2. Exact version=2 key always takes priority over both legacy keys without touching the network.
+  const exactNet = vi.fn<typeof fetch>(async () => new Response('live-v2'));
+  const exactCaches = cacheStorage({
+    [buildCache('build-a')]: { [literal]: 'literal-legacy', [escaped]: 'escaped-legacy', [v2]: 'exact-v2' }
+  });
+  const exactRes = await get(responder(exactNet, exactCaches), v2);
+  expect(exactRes.status).toBe(200);
+  expect(exactRes.headers.get(DEVICE_HEADER)).toBe('1');
+  expect(await exactRes.text()).toBe('exact-v2');
+  expect(exactNet).not.toHaveBeenCalled();
+
+  // 3. Cancellation: pre-aborted and in-flight abort reject without serving stored legacy or re-fetching.
+  const literalCaches = cacheStorage({ [buildCache('build-a')]: { [literal]: 'literal-legacy' } });
+  const preAbort = new AbortController();
+  preAbort.abort(new DOMException('pre-aborted', 'AbortError'));
+  const neverFetch = vi.fn<typeof fetch>();
+  await expect(responder(neverFetch, literalCaches).respond(new Request(v2, { signal: preAbort.signal }), new URL(v2))).rejects.toThrow('pre-aborted');
+  expect(neverFetch).not.toHaveBeenCalled();
+
+  const inflightAbort = new AbortController();
+  const stalledFetch = vi.fn<typeof fetch>((_input, init) => new Promise((_resolve, reject) => {
+    init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason ?? new DOMException('aborted', 'AbortError')), { once: true });
+  }));
+  const heldAbort = responder(stalledFetch, literalCaches);
+  await heldAbort.refresh();
+  const pending = heldAbort.respond(new Request(v2, { signal: inflightAbort.signal }), new URL(v2));
+  await waitFor(() => expect(stalledFetch).toHaveBeenCalledTimes(1));
+  inflightAbort.abort(new DOMException('cancelled', 'AbortError'));
+  await expect(pending).rejects.toThrow('cancelled');
+  expect(stalledFetch).toHaveBeenCalledTimes(1);
+
+  // 4. True absence, non-v2 transitions, no cache-wide scan, and isolation across builds, blocks, days, and origins.
+  await db.put('packs', pack([build(), build({ buildId: 'build-b', cycle: '2026-12-03T18:00:00.000Z' })]));
+  const keysSpy = vi.fn(async () => []);
+  const isolatedContents: Record<string, Record<string, string>> = {
+    [buildCache('build-a')]: {
+      [literal]: 'literal-legacy',
+      [escaped]: 'escaped-legacy',
+      [`https://other.test/v1/models/gfs/runs/build-a/route-pack?block=12,34&day=0`]: 'other-origin'
+    },
+    [buildCache('build-b')]: {}
+  };
+  const baseIsolated = cacheStorage(isolatedContents);
+  const isolatedCaches: typeof baseIsolated = {
+    ...baseIsolated,
+    open: async (name: string) => {
+      const cache = await baseIsolated.open(name);
+      return { ...cache, keys: name.startsWith('av-build-') ? keysSpy : cache.keys } as unknown as Cache;
+    }
+  };
+  const isolatedHeld = responder(offline, isolatedCaches);
+  for (const missUrl of [
+    `${RUN}/route-pack?block=90,46&day=1&version=2`, // other block
+    `${RUN}/route-pack?block=45,90&day=1&version=2`, // swapped block
+    `${RUN}/route-pack?block=90,45&day=0&version=2`, // other day
+    `${RUN}/route-pack?block=90,45&day=2&version=2`, // other day
+    `${API}/v1/models/gfs/runs/build-b/route-pack?block=90,45&day=1&version=2`, // other build
+    `${literal}&version=1`, // non-v2 transition
+    `${literal}&version=3`, // non-v2 transition
+    `${literal}&version=2&version=2`, // duplicate version param
+    `${API}/v1/models/gfs/runs/build-a/route-pack?block=12,34&day=0&version=2`, // seeded only on other.test
+    `https://other.test/v1/models/gfs/runs/build-a/route-pack?block=90,45&day=1&version=2`, // seeded only on api.test
+    `${API}/v1/models/gfs/runs/build-a/route-pack?block=99,88&day=0&version=2` // truly absent
+  ]) {
+    const res = await get(isolatedHeld, missUrl);
+    expect(res.status, missUrl).toBe(404);
+    expect(res.headers.get(MISS_HEADER), missUrl).toBe('1');
+    expect(res.headers.has(DEVICE_HEADER), missUrl).toBe(false);
+  }
+  // Confirm no cache-wide scan (.keys()) was ever called on build caches.
+  expect(keysSpy).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['invalid JSON', '{not-json'],
+  ['null JSON', 'null'],
+  ['array JSON', '[]'],
+  ['missing models', '{}'],
+  ['non-array models', '{"models":{"gfs":{}}}'],
+  ['null model entry', '{"models":[null]}']
+] as const)('returns deviceMiss instead of throwing when cached meta/catalog is corrupt (%s)', async (_label, corrupt) => {
+  await db.put('meta', corrupt, 'catalog');
+  const held = responder(offline);
+  const res = await get(held, catalogUrl);
+  expect(res.status).toBe(404);
+  expect(res.headers.get(MISS_HEADER)).toBe('1');
+  expect(res.headers.has(DEVICE_HEADER)).toBe(false);
 });

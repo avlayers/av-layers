@@ -1,6 +1,7 @@
 /** What is requested, and when: first what the pilot looks at, then the rest. */
 import { describe, expect, it, vi } from 'vitest';
-import { blank, LOADING, mapReading, ready, type Feed } from '@av/feed';
+import { blank, LOADING, mapReading, ready, valueOf, type Feed } from '@av/feed';
+import { WHOLE_WORLD } from '@av/map';
 import { bareSpot, type Box } from '@av/pilot';
 import { assessHour } from '../src/core/assessment.ts';
 import { clockNow, msOf } from '../src/core/clock.ts';
@@ -10,9 +11,10 @@ import { launchHour } from '../src/core/launchhours.ts';
 import { readLink } from '../src/core/link/index.ts';
 import { S } from '../src/core/state.ts';
 import { firstHour, lastHour } from '../src/core/time.ts';
+import { viewBox } from '../src/core/view.ts';
 import { glideStart } from '../src/glide/start.ts';
-import { nextHour } from '../src/map/ahead.ts';
-import { launchesInView } from '../src/map/launches.ts';
+import { lookAhead, nextHour } from '../src/map/ahead.ts';
+import { isTooWide, launchesInView } from '../src/map/launches.ts';
 import { mapStage } from '../src/map/MapView.tsx';
 import { hidesMap, isMapHidden } from '../src/parts/pane/index.ts';
 import { follow as followLink } from '../src/places/follow.ts';
@@ -47,6 +49,19 @@ describe('the first look', () => {
     const isLate = await lookWith(UNKNOWN);
     await pass(5100, 500);
     expect(isLate()).toBe(true);
+  });
+  it('finishes at a wide zoom even when the catalogue has launches in the view', async () => {
+    resize(PHONE);
+    await open();
+    /* Before the basemap loads, the sample sheet's zoom limits do not apply. */
+    vi.spyOn(mapStage()!, 'range', 'get').mockReturnValue(WHOLE_WORLD);
+    await go('?lat=47.1&lon=11.3&z=6');
+    expect(isTooWide()).toBe(true);
+    expect(valueOf(feed.launches(viewBox()))?.length).toBeGreaterThan(0);
+    expect(launchesInView()).toHaveLength(0);
+    const isDone = look(false);
+    await settle();
+    expect(isDone()).toBe(true);
   });
   it('waits for the layer', async () => {
     await open('layer:climb');
@@ -289,18 +304,59 @@ describe('the next hour of the map', () => {
     saveData();
     expect((await requested())(NOON + 1)).toEqual([]);
   });
+  it('is skipped while the map is moving', async () => {
+    const asked = new Set<number>();
+    await open('layer:climb');
+    S.t = NOON - 1;
+    await settle();
+    S.t = NOON;
+    use(
+      changed({
+        field(id, ms, ...how) {
+          asked.add(clockNow().t(ms));
+          return feed.field(id, ms, ...how);
+        }
+      })
+    );
+    S.returnsTo = { x: S.map.x + 10, y: S.map.y, k: S.map.k };
+    lookAhead();
+    expect(asked.has(NOON + 1)).toBe(false);
+    S.returnsTo = null;
+    lookAhead();
+    expect(asked.has(NOON + 1)).toBe(true);
+  });
 });
 
-it('the open layer list loads what is on the map before the other layers', async () => {
-  const asked = new Set<string>();
+it('the open layer list loads only what is on the map, not the other layers or overlays', async () => {
+  const askedFields = new Set<string>();
+  const askedOther: string[] = [];
+  await open('layer:climb', 'over:rain');
   const field: Feed['field'] = (id, ...how) => {
-    asked.add(id);
+    askedFields.add(id);
     return feed.field(id, ...how);
   };
-  await open('layer:climb', 'over:rain', 'layers');
-  use(changed({ field }));
+  const wind: Feed['wind'] = (...how) => {
+    askedOther.push('wind');
+    return feed.wind(...how);
+  };
+  const lines: Feed['lines'] = (id, ...how) => {
+    askedOther.push(`lines:${id}`);
+    return feed.lines(id, ...how);
+  };
+  const xc: Feed['xc'] = (...how) => {
+    askedOther.push('xc');
+    return feed.xc(...how);
+  };
+  const airspace: Feed['airspace'] = view => {
+    if (view[2] - view[0] > 10) askedOther.push('airspace');
+    return feed.airspace(view);
+  };
+  use(changed({ field, wind, lines, xc, airspace }));
   await settle();
-  expect([[...asked].slice(0, 3).toSorted(), asked.size > 8]).toEqual([['climb', 'rain', 'storm'], true]);
+  askedFields.clear();
+  askedOther.length = 0;
+  await go('layers');
+  expect([[...askedFields].toSorted(), askedOther]).toEqual([['climb', 'rain', 'storm'], []]);
 });
 it('a draw asks once for the launches in view, and at once for another model', async () => {
   await open('open:elfer');

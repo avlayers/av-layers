@@ -15,10 +15,12 @@ export {
   type Reading
 } from './reading.ts';
 export { BESIDE, covers, reaches, type Areas, type Extent, type SavedArea } from './areas.ts';
-export { solarDayIndex, solarDayWindow } from '@av/contracts/xc-solar';
+export { solarDayIndex, solarDayWindow } from '@av/contracts/xc-day';
 export { clockAt, dayName, type Clock } from './clock.ts';
 export { hasMissingParts, loadWithRetry } from './retry.ts';
 export { HEIGHT_TILES } from './terrain.ts';
+export { XC_POLAR_WINGS } from './xc-wings.ts';
+export { standIn } from './standin.ts';
 export { waitingFeed } from './waiting.ts';
 export {
   bordersOf,
@@ -29,7 +31,6 @@ export {
   SURFACE_M,
   windHeight,
   XC_MODES_LIST,
-  XC_POLAR_WINGS,
   XC_POLARS_LIST
 } from './feed.ts';
 export type {
@@ -43,6 +44,7 @@ export type {
   Found,
   LineId,
   Lines,
+  MapItem,
   Run,
   Standing,
   Week,
@@ -54,6 +56,7 @@ export type {
   XcPolar,
   XcShape,
   XcTask,
-  XcUnflyable,
+  XcUnflyableCause,
+  XcUnflyableDetail,
   XcWindow
 } from './feed.ts';

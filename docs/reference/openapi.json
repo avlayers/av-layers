@@ -1694,11 +1694,14 @@
         "type": "object"
       },
       "RouteEstimateResponse": {
-        "additionalProperties": false,
         "properties": {
           "buildId": {
             "maxLength": 128,
             "minLength": 1,
+            "type": "string"
+          },
+          "controlled": {
+            "const": "include",
             "type": "string"
           },
           "localSolarDate": {
@@ -1712,7 +1715,6 @@
             "type": "string"
           },
           "origin": {
-            "additionalProperties": false,
             "properties": {
               "groundM": {
                 "type": [
@@ -1752,7 +1754,6 @@
           },
           "routes": {
             "items": {
-              "additionalProperties": false,
               "properties": {
                 "arrivalTime": {
                   "maxLength": 128,
@@ -1768,6 +1769,9 @@
                 },
                 "cruxClearanceM": {
                   "type": "number"
+                },
+                "dangerAirspace": {
+                  "type": "boolean"
                 },
                 "distanceKm": {
                   "minimum": 0,
@@ -1826,7 +1830,6 @@
                 },
                 "turnpoints": {
                   "items": {
-                    "additionalProperties": false,
                     "properties": {
                       "groundM": {
                         "type": [
@@ -1858,6 +1861,9 @@
                   },
                   "minItems": 2,
                   "type": "array"
+                },
+                "windAdvisory": {
+                  "type": "boolean"
                 },
                 "xcMultiplier": {
                   "exclusiveMinimum": 0,
@@ -1891,7 +1897,6 @@
             "type": "array"
           },
           "summary": {
-            "additionalProperties": false,
             "properties": {
               "bestBearingDeg": {
                 "type": [
@@ -1936,6 +1941,67 @@
                     "type": "null"
                   }
                 ]
+              },
+              "unflyableDetail": {
+                "properties": {
+                  "cause": {
+                    "enum": [
+                      "airspace-surface",
+                      "airspace-ceiling",
+                      "storm",
+                      "rain",
+                      "low-cloud",
+                      "gusts",
+                      "wind-aloft",
+                      "hazard",
+                      "low-top",
+                      "no-lift",
+                      "no-route",
+                      "unavailable",
+                      "outside-domain",
+                      "no-daylight"
+                    ],
+                    "type": "string"
+                  },
+                  "ceilingDatum": {
+                    "enum": [
+                      "MSL",
+                      "AGL"
+                    ],
+                    "type": "string"
+                  },
+                  "ceilingM": {
+                    "maximum": 30000,
+                    "minimum": -1000,
+                    "type": "number"
+                  },
+                  "flightLevel": {
+                    "maximum": 999,
+                    "minimum": 1,
+                    "type": "number"
+                  },
+                  "scope": {
+                    "enum": [
+                      "start",
+                      "corridor"
+                    ],
+                    "type": "string"
+                  },
+                  "validTime": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "windKmh": {
+                    "maximum": 500,
+                    "minimum": 0,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "cause"
+                ],
+                "type": "object"
               },
               "unflyableReason": {
                 "anyOf": [
@@ -2495,6 +2561,13 @@
                             "type": "string"
                           },
                           "error": {
+                            "enum": [
+                              "publication-unavailable",
+                              "storage-unavailable",
+                              "publication-invalid",
+                              "publication-incomplete",
+                              "not-retained"
+                            ],
                             "type": "string"
                           },
                           "expiresAt": {
@@ -2749,6 +2822,14 @@
               "minLength": 1,
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2759,6 +2840,9 @@
                   "properties": {
                     "complete": {
                       "type": "boolean"
+                    },
+                    "first": {
+                      "type": "string"
                     },
                     "from": {
                       "type": "string"
@@ -2795,7 +2879,7 @@
                 }
               }
             },
-            "description": "The model's kept runs created in the 30 UTC days ending today, oldest first: each production run's launch file and manifest outlive the build. Cached to the end of the UTC hour"
+            "description": "The model's kept runs, oldest first, created in the UTC `month` (YYYY-MM, from 2026-12 to next month), or without it in the 30 UTC days ending today: each production run's launch file and manifest outlive the build, without end, and with a month `first` is when the oldest kept run was made. `complete` is false when the list stopped short of the window's end. Cached to the end of the UTC hour"
           },
           "304": {
             "description": "Not modified"
@@ -4429,6 +4513,7 @@
             "name": "lat",
             "required": true,
             "schema": {
+              "maxLength": 32,
               "type": "string"
             }
           },
@@ -4437,6 +4522,7 @@
             "name": "lon",
             "required": true,
             "schema": {
+              "maxLength": 32,
               "type": "string"
             }
           },
@@ -4445,6 +4531,7 @@
             "name": "time",
             "required": false,
             "schema": {
+              "maxLength": 128,
               "type": "string"
             }
           },
@@ -4460,6 +4547,15 @@
                 "oar",
                 "open"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "controlled",
+            "required": false,
+            "schema": {
+              "const": "include",
               "type": "string"
             }
           },
@@ -4482,6 +4578,7 @@
             "name": "speed",
             "required": false,
             "schema": {
+              "maxLength": 32,
               "type": "string"
             }
           },
@@ -4490,6 +4587,7 @@
             "name": "name",
             "required": false,
             "schema": {
+              "maxLength": 128,
               "type": "string"
             }
           },
@@ -4498,6 +4596,7 @@
             "name": "ground",
             "required": false,
             "schema": {
+              "maxLength": 32,
               "type": "string"
             }
           }
@@ -4521,6 +4620,9 @@
           },
           "404": {
             "$ref": "#/components/responses/404"
+          },
+          "409": {
+            "$ref": "#/components/responses/409"
           },
           "429": {
             "$ref": "#/components/responses/429"

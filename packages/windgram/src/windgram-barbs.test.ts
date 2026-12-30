@@ -3,6 +3,9 @@ import { displayedWindSpeed, quantizedBarbSpeed } from '@av/contracts/units';
 import { barbGeometry } from './wind-barb.ts';
 import { windBarbGlyph } from './windgram-glyphs.ts';
 import { resolveWindgramPresentation } from './windgram-presentation.ts';
+import { buildWindgramView } from './windgram-view.ts';
+import { SCENARIOS } from './fixtures/scenarios.ts';
+import { scenarioForecast } from './fixtures/sounding.ts';
 import { mpsToKnots } from './windgram-format.ts';
 
 it('mirrors the pennant and feathers south of the equator without reversing the staff', () => {
@@ -63,4 +66,12 @@ it('compresses extreme knot pennants inside a mobile staff', () => {
     for (const [, y] of glyph.points) expect(y).toBeGreaterThanOrEqual(-22);
     for (const [, y] of glyph.points) expect(y).toBeLessThanOrEqual(0);
   }
+});
+
+it('expands the left axis margin past 52 px for 10,000+ ft labels without clipping', () => {
+  expect(resolveWindgramPresentation({ altitudeLabels: ['9,000'] }).left).toBe(52);
+  expect(resolveWindgramPresentation({ altitudeLabels: ['10,000'] }).left).toBe(60);
+  expect(resolveWindgramPresentation({ altitudeLabels: ['35,000'] }).left).toBe(60);
+  const forecast = scenarioForecast(SCENARIOS[0]!);
+  expect(buildWindgramView(forecast, { unitSystem: 'imperial', heightRange: 'full', timeZone: 'UTC' }).left).toBe(60);
 });

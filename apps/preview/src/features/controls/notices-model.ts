@@ -1,9 +1,22 @@
-import { formatZoneTime } from '@av/client';
+import { formatZoneTime, type PinnedBuild } from '@av/client';
+import { renderedFrames } from '@av/contracts/publication';
+import { solarPosition } from '@av/solar';
 import type { PreviewStore } from '../../stores/app-store';
 import type { OverlayState } from '../../channels/overlay-state';
 import { xcStatusFor } from '../xc/xc-status';
 
 type View = PreviewStore['view'];
+
+export function xcSolarNight(forecast: {
+  readonly build: PinnedBuild | null;
+  readonly selectedFrame: string | null;
+  readonly mapCenter?: { readonly lat: number; readonly lng: number } | null;
+}): boolean {
+  const { build, selectedFrame, mapCenter } = forecast;
+  if (!build || !selectedFrame || !mapCenter) return false;
+  const f = renderedFrames(build.manifest).find(item => item.id === selectedFrame);
+  return !!f && !solarPosition(mapCenter.lat, mapCenter.lng, Date.parse(f.validTime)).isDaylight;
+}
 
 /** One toast; hidden while `text` is empty. */
 interface ToastItem {
@@ -46,7 +59,7 @@ export function overlayNotices(state: OverlayState, ctx: StatusContext): { frame
 export function overlayStatus(view: View): { frameStatus: string; tileError: string } {
   const { pendingModel, resolving, expired, timeZone } = view.forecast.value, intent = view.intent.value;
   const xcFail = intent.xcDistance ? xcStatusFor(true, view.notices.value.xcFailed) : null;
-  const xcLabel = xcFail ?? (intent.xcWindow === 'day' ? 'XC reach · Day peak' : 'XC reach');
+  const xcLabel = xcFail ?? (intent.xcWindow !== 'hour' ? 'XC reach · Day peak' : xcSolarNight(view.forecast.value) ? 'XC reach · Night' : 'XC reach');
   const base = overlayNotices(view.overlay.value, {
     pendingModel, resolving, expired, timeZone,
     fieldHidden: !intent.liftVisible ? 'Field hidden' : intent.ridge ? 'Ridge' : intent.xcDistance ? xcLabel : undefined

@@ -22,6 +22,11 @@ export interface RouteDays {
   readonly throughMs?: number;
 }
 
+/** Optional best-effort artifacts waiting for a later online top-up; never withholds `whole` or build promotion. */
+interface PackOptionalPending {
+  readonly xc?: boolean;
+}
+
 /** A held run can have gaps (`missing`) when the pack has no complete fallback. */
 export interface PackBuild {
   readonly model: string;
@@ -38,6 +43,8 @@ export interface PackBuild {
   readonly retained?: boolean;
   /** Set when planned route packs were capped below the run's full local days. */
   readonly routeDays?: RouteDays;
+  /** Optional best-effort artifacts still to top up when online. */
+  readonly pendingOptional?: PackOptionalPending;
 }
 
 export const buildMissing = (build: Pick<PackBuild, 'missing'>): boolean =>
@@ -110,10 +117,6 @@ export type PackStore = IDBPDatabase<Schema>;
 /** The device has no room for the pack. */
 export class PackQuotaError extends Error { override name = 'PackQuotaError'; }
 
-export function discard(response: Response | null) {
-  void response?.body?.cancel().catch(() => {});
-}
-
 export const storageFull = (error: unknown) => error instanceof DOMException && error.name === 'QuotaExceededError';
 export function quota(error: unknown): never {
   throw storageFull(error) ? new PackQuotaError('Storage is full') : error;
@@ -122,8 +125,6 @@ export function quota(error: unknown): never {
 export const PACK_DATABASE = 'av-packs';
 /** Basemap, terrain, launch and font files of every pack, by URL. */
 export const ASSET_CACHE = 'av-assets-v1';
-/** Keep the literal commas in route block keys. URLSearchParams re-encodes them as %2C. */
-export const legacyRouteUrl = (url: string) => url.replace(/[?&]version=2$/, '');
 /**
  * What a map file is stored and matched under: a basemap tile's address without its host's dated version
  * (`/planet/20261122_124456_pt/8/1/2.pbf`), so a new version neither misses the stored tile nor fetches it again.
@@ -242,8 +243,10 @@ export async function withPackStore<T>(read: (db: PackStore) => Promise<T>): Pro
   finally { db.close(); }
 }
 
-const through = async (bytes: Uint8Array, stream: CompressionStream | DecompressionStream): Promise<ArrayBuffer> =>
+const through = (bytes: Uint8Array | ArrayBuffer, stream: CompressionStream | DecompressionStream): Promise<ArrayBuffer> =>
   new Response(new Blob([bytes as BlobPart]).stream().pipeThrough(stream)).arrayBuffer();
+export const deflateRaw = (bytes: Uint8Array): Promise<ArrayBuffer> | null =>
+  typeof CompressionStream === 'function' ? through(bytes, new CompressionStream('deflate-raw')) : null;
 
 /** Chunks of one kind as the API sends them: `first`, `first + 1`, …, each `tileBytes` of `span`. `frame` is theirs when it is not the one the call names. */
 interface TileSpan { readonly kind: string; readonly first: number; readonly span: Uint8Array; readonly tileBytes: number; readonly frame?: string }
@@ -256,8 +259,8 @@ export async function writeFrame(db: PackStore, buildId: string, frame: string, 
   const tiles = await Promise.all(spans.flatMap(({ kind, first, span, tileBytes, frame: own = frame }) => {
     if (span.length % tileBytes) throw new RangeError('Span is not a whole number of chunks');
     return Array.from({ length: span.length / tileBytes }, async (_, index): Promise<{ key: [string, string, string, number]; tile: StoredTile }> => {
-      const raw = span.subarray(index * tileBytes, (index + 1) * tileBytes);
-      return { key: [buildId, own, kind, first + index], tile: typeof CompressionStream === 'function' ? { bytes: await through(raw, new CompressionStream('deflate-raw')), rawBytes: tileBytes } : { bytes: raw.slice().buffer } };
+      const raw = span.subarray(index * tileBytes, (index + 1) * tileBytes), packed = deflateRaw(raw);
+      return { key: [buildId, own, kind, first + index], tile: packed ? { bytes: await packed, rawBytes: tileBytes } : { bytes: raw.slice().buffer } };
     });
   }));
   const tx = db.transaction('tiles', 'readwrite');
@@ -272,8 +275,16 @@ export const writeTiles = (db: PackStore, buildId: string, frame: string, kind: 
 export async function readTiles(db: PackStore, buildId: string, frame: string, kind: string, first: number, last: number): Promise<Uint8Array | null> {
   const stored = await db.getAll('tiles', IDBKeyRange.bound([buildId, frame, kind, first], [buildId, frame, kind, last]));
   if (stored.length !== last - first + 1) return null;
-  const parts = await Promise.all(stored.map(async tile => tile.rawBytes === undefined ? tile.bytes : through(new Uint8Array(tile.bytes), new DecompressionStream('deflate-raw'))));
-  return parts.length === 1 ? new Uint8Array(parts[0]!) : new Uint8Array(await new Blob(parts).arrayBuffer());
+  let total = 0, offset = 0;
+  const parts = await Promise.all(stored.map(async tile => {
+    const part = new Uint8Array(tile.rawBytes === undefined ? tile.bytes : await through(tile.bytes, new DecompressionStream('deflate-raw')));
+    total += part.length;
+    return part;
+  }));
+  if (first === last) return parts[0]!;
+  const out = new Uint8Array(total);
+  for (const part of parts) { out.set(part, offset); offset += part.length; }
+  return out;
 }
 
 /** The stored chunks of a build, as `tileKey` names them, so a resumed download fetches the rest: one read for the whole run. */
@@ -401,10 +412,14 @@ export async function deviceDecisions(db: PackStore) {
   if ([...decisions.values()].some(d => !d[4])) {
     const catalog = await tx.store.get('catalog');
     if (!catalog) return decisions.values();
-    const { models } = JSON.parse(catalog);
+    let parsed: unknown;
+    try { parsed = JSON.parse(catalog); } catch { return decisions.values(); }
+    const models = parsed && typeof parsed === 'object' ? (parsed as { models?: unknown }).models : undefined;
+    if (!Array.isArray(models)) return decisions.values();
     for (const d of decisions.values()) if (!d[4]) {
-      const target = models.find((row: { rolledBackFrom?: string[] }) => row.rolledBackFrom?.includes(d[0]))?.latestBuildId;
-      if (target && target !== d[0]) d[4] = target;
+      const target = models.find((row: { rolledBackFrom?: unknown; latestBuildId?: unknown }) =>
+        Array.isArray(row?.rolledBackFrom) && row.rolledBackFrom.includes(d[0]))?.latestBuildId;
+      if (typeof target === 'string' && target && target !== d[0]) d[4] = target;
     }
   }
   return decisions.values();

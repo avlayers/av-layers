@@ -1,13 +1,13 @@
-import { VectorTile } from '@mapbox/vector-tile';
-import { PbfReader } from 'pbf';
 import { limitsFlight, type ChartAirspace } from '@av/windgram/airspace';
 import type { RouteAirspace } from '@av/windgram/route-section';
 import {
-  ceilingHighM, limitText, floorLowM, floorText, nzLegacy, isSurface, limitMetres, parseLimitKey, tileKey, TILE_EXTENT, TILE_ZOOM,
+  ceilingHighM, limitText, floorLowM, floorText, isSurface, limitMetres, tileKey, TILE_EXTENT,
   type AirspaceLimit, type AreaProps
 } from '@av/contracts/airspace';
 import { airspaceTile, resetAirspacePresence } from './airspace-tiles';
-import { pathBetween, pointAlong, type Turnpoint } from '@av/client/route/model';
+import type { Turnpoint } from '@av/client/route/model';
+import { contains, crossingLimits, decodeAirspaceParts, inTile, limits, overIn, routeCrossings, TILES, world, type Part } from '@av/client/route/airspace';
+export { airspaceBetween, inTile, limits, overIn } from '@av/client/route/airspace';
 
 export { flightLevelM, limitsFlight, UNKNOWN_AIRSPACE } from '@av/windgram/airspace';
 export { ceilingHighM, floorLowM, isSurface, limitMetres, TILE_EXTENT } from '@av/contracts/airspace';
@@ -18,132 +18,18 @@ export const boxText = (limit: AirspaceLimit) => limitText(limit).replace(/^(\d+
 /** The one tag format of the charts: short name, class, and the floor (`floorText`): `CTR ANNECY D SFC–4000ft`. */
 export const tagText = (short: string, cls: string, floor: AirspaceLimit, ceiling: AirspaceLimit) => [short, cls, floorText(floor, ceiling)].filter(Boolean).join(' ');
 
-/** One part of an airspace in its z7 tile: properties, rings and their bounds, tile units. */
-interface Part {
-  readonly props: AreaProps;
-  readonly rings: readonly (readonly { x: number; y: number }[])[];
-  readonly box: readonly [number, number, number, number];
-}
-
-const TILES = 2 ** TILE_ZOOM, CACHED = 16;
+const CACHED = 16;
 const parts = new Map<number, Promise<readonly Part[]>>();
-
-/** `lat`/`lon` in tiles at `TILE_ZOOM`, unclamped. */
-function world(lat: number, lon: number) {
-  const sin = Math.sin(lat * Math.PI / 180);
-  return { fx: (lon + 180) / 360 * TILES, fy: (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * TILES };
-}
-
-/** The tile under `lat`/`lon` and the point's place in it, tile units (x wrapped modulo `TILES` for ±180°). */
-export function inTile(lat: number, lon: number) {
-  const { fx, fy } = world(lat, lon);
-  const gx = Math.floor(fx), x = ((gx % TILES) + TILES) % TILES;
-  const y = Math.min(TILES - 1, Math.max(0, Math.floor(fy)));
-  return { x, y, px: (fx - gx) * TILE_EXTENT, py: (fy - y) * TILE_EXTENT };
-}
 
 /** A tile's airspace parts (including `notice`, excluding legacy NZ CFZ), decoded once; the last few tiles stay cached. */
 function partsIn(x: number, y: number): Promise<readonly Part[]> {
   const key = tileKey(x, y), cached = parts.get(key);
   if (cached) { parts.delete(key); parts.set(key, cached); return cached; }
-  const loading = airspaceTile(x, y).then(bytes => {
-    const layer = bytes && new VectorTile(new PbfReader(bytes)).layers.area;
-    if (!layer) return [];
-    const out: Part[] = [];
-    for (let i = 0; i < layer.length; i++) {
-      const f = layer.feature(i), p = f.properties as unknown as AreaProps;
-      const nz = p.k === 'ctl' ? nzLegacy(p.n, p.c) : null;
-      if (nz === 'cfz') continue;
-      if (nz) { p.k = 'radio'; p.c = 'G'; p.e = 6; }
-      out.push({ props: p, rings: f.loadGeometry(), box: f.bbox() as [number, number, number, number] });
-    }
-    return out;
-  });
+  const loading = airspaceTile(x, y).then(decodeAirspaceParts);
   loading.catch(() => parts.delete(key));
   parts.set(key, loading);
   if (parts.size > CACHED) parts.delete(parts.keys().next().value!);
   return loading;
-}
-
-/** Even-odd over every ring, so holes and multi-part features count right. */
-function contains({ rings, box }: Part, px: number, py: number): boolean {
-  if (px < box[0] || py < box[1] || px > box[2] || py > box[3]) return false;
-  let inside = false;
-  for (const ring of rings) {
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const a = ring[i]!, b = ring[j]!;
-      if ((a.y > py) !== (b.y > py) && px < (b.x - a.x) * (py - a.y) / (b.y - a.y) + a.x) inside = !inside;
-    }
-  }
-  return inside;
-}
-
-/** Rows of a part's ring edges for `crosses`, built on first use: a route step only tests the edges in its rows. */
-const BAND = 128;
-const edgeBands = new WeakMap<Part, Map<number, number[]>>();
-function bandsOf(part: Part): Map<number, number[]> {
-  let bands = edgeBands.get(part);
-  if (bands) return bands;
-  bands = new Map();
-  for (const ring of part.rings) {
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const a = ring[i]!, b = ring[j]!;
-      for (let band = Math.floor(Math.min(a.y, b.y) / BAND); band <= Math.floor(Math.max(a.y, b.y) / BAND); band++) {
-        const row = bands.get(band) ?? [];
-        row.push(a.x, a.y, b.x, b.y);
-        bands.set(band, row);
-      }
-    }
-  }
-  edgeBands.set(part, bands);
-  return bands;
-}
-
-/** Whether segment p–q meets any ring edge of `part` (tile units). */
-function crosses(part: Part, px: number, py: number, qx: number, qy: number): boolean {
-  const { box } = part, loX = Math.min(px, qx), hiX = Math.max(px, qx), loY = Math.min(py, qy), hiY = Math.max(py, qy);
-  if (hiX < box[0] || hiY < box[1] || loX > box[2] || loY > box[3]) return false;
-  const side = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) => Math.sign((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
-  const bands = bandsOf(part);
-  for (let band = Math.floor(loY / BAND); band <= Math.floor(hiY / BAND); band++) {
-    const row = bands.get(band);
-    if (!row) continue;
-    for (let k = 0; k < row.length; k += 4) {
-      const ax = row[k]!, ay = row[k + 1]!, bx = row[k + 2]!, by = row[k + 3]!;
-      if (Math.max(ax, bx) < loX || Math.min(ax, bx) > hiX || Math.max(ay, by) < loY || Math.min(ay, by) > hiY) continue;
-      if (side(px, py, qx, qy, ax, ay) !== side(px, py, qx, qy, bx, by) && side(ax, ay, bx, by, px, py) !== side(ax, ay, bx, by, qx, qy)) return true;
-    }
-  }
-  return false;
-}
-
-/**
- * Airspace the route's line between two reads (`line`, turnpoints included) passes through without either read inside it
- * (`skipA`, `skipB`): a corner or a narrow strip between reads. The line is placed in the first read's tile (`tile`, with
- * its `parts`), whose buffer holds parts reaching a read step past it.
- */
-export function airspaceBetween(tile: { x: number; y: number }, parts: readonly Part[], line: readonly { lat: number; lon: number }[], skipA: readonly AreaProps[], skipB: readonly AreaProps[], includeNotice = false): AreaProps[] {
-  const found: AreaProps[] = [];
-  for (let k = 1; k < line.length; k++) {
-    const a = line[k - 1]!, b = line[k]!;
-    if (Math.abs(b.lon - a.lon) > 180) continue;
-    const p = world(a.lat, a.lon), q = world(b.lat, b.lon);
-    const px = (p.fx - tile.x) * TILE_EXTENT, py = (p.fy - tile.y) * TILE_EXTENT, qx = (q.fx - tile.x) * TILE_EXTENT, qy = (q.fy - tile.y) * TILE_EXTENT;
-    const loX = Math.min(px, qx), hiX = Math.max(px, qx), loY = Math.min(py, qy), hiY = Math.max(py, qy);
-    for (const part of parts) {
-      const { box, props } = part, id = props.id;
-      if (!includeNotice && props.k === 'notice') continue;
-      if (hiX < box[0] || hiY < box[1] || loX > box[2] || loY > box[3]) continue;
-      if (!skipA.some(other => other.id === id) && !skipB.some(other => other.id === id) && !found.some(other => other.id === id) && crosses(part, px, py, qx, qy)) found.push(props);
-    }
-  }
-  return found;
-}
-
-/** Airspace of a tile's `parts` over tile position `px`, `py`, one per openAIP airspace. */
-export function overIn(parts: readonly Part[], px: number, py: number, includeNotice = false): AreaProps[] {
-  const seen = new Set<string>();
-  return parts.filter(part => (includeNotice || part.props.k !== 'notice') && contains(part, px, py) && !seen.has(part.props.id) && seen.add(part.props.id)).map(part => part.props);
 }
 
 /** Airspace over `point`, one per openAIP airspace. */
@@ -160,8 +46,6 @@ function identity(props: AreaProps, floor: AirspaceLimit, ceiling: AirspaceLimit
   return { kind, tag, equipment } as const;
 }
 
-export const limits = (props: AreaProps) => ({ floor: parseLimitKey(props.f), ceiling: parseLimitKey(props.t) });
-
 /** Airspace over the point for the Windgram, lowest floor first: flight levels drawn on each hour's pressure, AGL on the chart's ground. */
 export async function airspaceAt(lat: number, lon: number): Promise<ChartAirspace[]> {
   resetAirspacePresence();
@@ -173,9 +57,6 @@ export async function airspaceAt(lat: number, lon: number): Promise<ChartAirspac
     return { ...identity(props, floor, ceiling), cls: props.c, floor: isSurface(floor) ? null : chartLimit(floor, false), ceiling: chartLimit(ceiling, true) };
   });
 }
-
-/** Route reads at least this often, m (at most `MAX_READS`); same-airspace stretches this close join. */
-const READ_STEP_M = 100, MAX_READS = 4000, JOIN_M = 500;
 
 /** Airspace along a route: the zones in the tiles that loaded, and the stretches (`[fromM, toM]`) whose tile failed. */
 interface RouteAirspaceRead {
@@ -197,42 +78,8 @@ export async function airspaceAlong(
   { groundAt, ground, groundLow = ground }: { readonly groundAt: readonly number[]; readonly ground: ArrayLike<number>; readonly groundLow?: ArrayLike<number> }
 ): Promise<RouteAirspaceRead> {
   resetAirspacePresence();
-  const length = route.cumulative.at(-1) ?? 0, count = Math.ceil(length / Math.max(READ_STEP_M, length / MAX_READS)) + 1;
-  const reads = Array.from({ length: count }, (_, i) => length * i / Math.max(1, count - 1));
-  const at = reads.map(atM => pointAlong(route.points, route.cumulative, atM)), cells = at.map(({ lat, lon }) => inTile(lat, lon));
-  // Each tile the route crosses, loaded once before any read, so a long route can't push its first tiles out of the cache.
-  const keys = [...new Set(cells.map(cell => tileKey(cell.x, cell.y)))];
-  const loaded = await Promise.all(keys.map(key => partsIn(Math.floor(key / TILES), key % TILES).catch(() => null)));
-  const tileParts = new Map(keys.map((key, i) => [key, loaded[i]!]));
-  const partsAt = (i: number) => tileParts.get(tileKey(cells[i]!.x, cells[i]!.y))!;
-  const over = cells.map((cell, i) => overIn(partsAt(i) ?? [], cell.px, cell.py));
-  // Airspace the line crosses between two reads with neither inside covers the span between them; the line follows any
-  // turnpoint between the two. Not where either read's tile failed: that stretch is unknown.
-  const turns = route.cumulative.slice(1, -1);
-  const between = at.slice(1).map((next, i) => !partsAt(i) || !partsAt(i + 1) ? [] : airspaceBetween(cells[i]!, partsAt(i)!,
-    turns.some(m => m > reads[i]! && m < reads[i + 1]!) ? pathBetween(route.points, route.cumulative, reads[i]!, reads[i + 1]!).map(([lon, lat]) => ({ lat, lon })) : [at[i]!, next],
-    over[i]!, over[i + 1]!));
-  const half = (reads[1] ?? 0) / 2, groundStep = (groundAt[1] ?? 0) - (groundAt[0] ?? 0);
-  const unknown: [number, number][] = [];
-  reads.forEach((atM, i) => {
-    if (partsAt(i)) return;
-    const fromM = Math.max(0, atM - half), toM = Math.min(length, atM + half), last = unknown.at(-1);
-    if (last && fromM <= last[1] + 0.01) last[1] = toM; else unknown.push([fromM, toM]);
-  });
-  const runs = new Map<string, { props: AreaProps; fromM: number; toM: number; spans: [number, number][] }[]>();
-  const add = (props: AreaProps, fromM: number, toM: number) => {
-    const own = runs.get(props.id) ?? [], last = own.at(-1);
-    if (last && fromM - last.toM <= JOIN_M && !unknown.some(([a, b]) => a < fromM && b > last.toM)) {
-      last.toM = Math.max(last.toM, toM);
-      const span = last.spans.at(-1)!;
-      if (fromM <= span[1] + 0.01) span[1] = Math.max(span[1], toM); else last.spans.push([fromM, toM]);
-    } else own.push({ props, fromM, toM, spans: [[fromM, toM]] });
-    runs.set(props.id, own);
-  };
-  over.forEach((list, i) => {
-    for (const props of list) add(props, Math.max(0, reads[i]! - half), Math.min(length, reads[i]! + half));
-    for (const props of between[i] ?? []) add(props, reads[i]!, reads[i + 1]!);
-  });
+  const { runs, unknown } = await routeCrossings(route, partsIn);
+  const groundStep = (groundAt[1] ?? 0) - (groundAt[0] ?? 0);
   const groundIn = (fromM: number, toM: number) => {
     let low = Infinity, high = -Infinity;
     for (const [i, at] of groundAt.entries()) {
@@ -243,16 +90,14 @@ export async function airspaceAlong(
     }
     return { low: Number.isFinite(low) ? low : null, high: Number.isFinite(high) ? high : null };
   };
-  const zones = [...runs.values()].flat().map(({ props, fromM, toM, spans }) => {
-    const { floor, ceiling } = limits(props), { low, high } = groundIn(fromM, toM), kind = props.k as ChartAirspace['kind'];
-    const agl = (limit: AirspaceLimit) => limit.u !== 'UNL' && limit.u !== 'FL' && limit.d === 'GND', unknownTop = agl(ceiling) && high === null;
-    const unknownFloor = agl(floor) && !isSurface(floor) && low === null;
-    const missing = unknownFloor || unknownTop, area = identity(props, floor, ceiling);
+  const zones = runs.map(({ props, fromM, toM, spans }) => {
+    const { low, high } = groundIn(fromM, toM), kind = props.k as ChartAirspace['kind'];
+    const { floor, ceiling, missing, floorM, ceilingM } = crossingLimits(props, low, high);
+    const area = identity(props, floor, ceiling);
     const tag = missing && !area.equipment && !isSurface(floor) ? `${area.tag}–${limitText(ceiling)}` : area.tag;
     return {
       ...area, tag, fromM, toM, ...spans.length > 1 ? { spans } : {},
-      floorM: isSurface(floor) || unknownFloor ? null : agl(floor) ? limitMetres(floor) + (low ?? 0) : floorLowM(floor),
-      ceilingM: unknownTop || ceiling.u === 'UNL' ? null : ceilingHighM(ceiling, high ?? 0),
+      floorM, ceilingM,
       ...missing ? { terrainMissing: true } : {},
       ...floor.u === 'FL' ? { flFloor: true } : {},
       boxed: limitsFlight(kind, props.c, ceiling.u === 'UNL') && !missing

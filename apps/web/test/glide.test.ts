@@ -9,7 +9,7 @@ import { clockNow } from '../src/core/clock.ts';
 import { format } from '../src/core/format.ts';
 import { writeLink } from '../src/core/link/index.ts';
 import { leaveSections } from '../src/core/navigation.ts';
-import { S } from '../src/core/state.ts';
+import { glideWing, S } from '../src/core/state.ts';
 import { dayHours } from '../src/core/time.ts';
 import { launchesInView } from '../src/map/launches.ts';
 import { glideNow, lowPlace } from '../src/glide/model.ts';
@@ -152,7 +152,6 @@ describe('the verdict', () => {
     const before = barsNow();
     for (const [i, hour] of dayHours().entries()) {
       S.t = hour;
-      await settle();
       expect([before[i], barNow().verdict], `${hour}:00`).toEqual([barNow(), glideNow()!.verdict]);
     }
     expect(new Set(before.map(({ verdict }) => verdict)).size).toBeGreaterThan(1);
@@ -222,6 +221,15 @@ it('has the same result after its link is opened', async () => {
     await open(writeLink(S, clockNow(), { sent: Date.now() }));
     expect(result()).toEqual(own);
   }
+});
+it('keeps explicit linked wing settings even when close to the personal wing', async () => {
+  await glideIn();
+  S.wing = { ratio: 8, speed: kmh(36), sink: 0.2, goalHeight: 100 };
+  await go('?glide=47.09860,11.32430&glidePolar=8,36.15,2500,0.24,100');
+  expect(S.glide.startHeight).toBe(2500);
+  expect(glideWing(S)).toEqual({ ratio: 8, speed: kmh(36.15), sink: 0.24, goalHeight: 100 });
+  expect(S.wing).toEqual({ ratio: 8, speed: kmh(36), sink: 0.2, goalHeight: 100 });
+  expect(writeLink(S, clockNow())).toContain('glidePolar=8,36.15,2500,0.24,100');
 });
 it('from a turnpoint starts at the height and the time of the route there', async () => {
   use(calmWeek());

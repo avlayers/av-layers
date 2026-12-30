@@ -29,8 +29,8 @@ it('carries isobars over from the per-Field sets stored before the Layers switch
 it('starts with terrain and wave, ascent only, convergence lines and launches on, and Ridge hatching, airspace and satellite off', () => {
   expect(DEFAULT_MORE).toEqual({ isobars: false, convergenceLines: true, terrainWave: true, ascentOnly: true, ridgeHatches: false, airspace: false, launches: true, satellite: false });
   expect(parseStoredFields(JSON.stringify({ more: { launches: false } })).more.launches).toBe(false);
-  expect(parseStoredFields(JSON.stringify({ more: { satellite: true }, satSeason: 'q1', xcShape: 'triangle', xcWindow: 'day', xcPolar: 'hang-glider', xcHatches: false }))).toMatchObject({
-    more: { ...DEFAULT_MORE, satellite: true }, satSeason: 'q1', xcShape: 'triangle', xcWindow: 'day', xcPolar: 'hang-glider', xcHatches: false
+  expect(parseStoredFields(JSON.stringify({ more: { satellite: true }, satSeason: 'q1', xcShape: 'triangle', xcWindow: 'day', xcPolar: 'hang-glider', xcHatches: false, xcStart: 'hour', last: 'xc-distance' }))).toMatchObject({
+    more: { ...DEFAULT_MORE, satellite: true }, satSeason: 'q1', xcShape: 'triangle', xcWindow: 'day', xcPolar: 'hang-glider', xcHatches: false, xcStart: 'hour', last: 'xc-distance'
   });
   expect(parseStoredFields(JSON.stringify({ satSeason: 'bogus', xcPolar: 'jet' })).satSeason).toBeUndefined();
   expect(parseStoredFields(JSON.stringify({ xcPolar: 'jet' })).xcPolar).toBeUndefined();
@@ -38,7 +38,7 @@ it('starts with terrain and wave, ascent only, convergence lines and launches on
 
 it('names the Field of a drawn layer, and the layer Convergence draws', () => {
   expect([fieldOf(null), fieldOf('bl-convergence'), fieldOf('bl-w'), fieldOf('cape-jkg'), fieldOf('usable-lift-agl'), fieldOf('precip-rate')]).toEqual(['lift', 'bl-convergence', 'bl-convergence', 'cape-jkg', null, null]);
-  expect([asStartField('star-rating'), asStartField('lift'), asStartField('ridge'), asStartField('cape-jkg'), asStartField(null)]).toEqual(['star-rating', 'lift', null, null, null]);
+  expect([asStartField('star-rating'), asStartField('lift'), asStartField('xc-distance'), asStartField('ridge'), asStartField('cape-jkg'), asStartField(null)]).toEqual(['star-rating', 'lift', 'xc-distance', null, null, null]);
   expect([convergenceLayer(true), convergenceLayer(false)]).toEqual(['bl-w', 'bl-convergence']);
 });
 

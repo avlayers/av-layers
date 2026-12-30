@@ -20,14 +20,12 @@ composites stop at `z14` (`z8` for MODIS) and return `404` over open water.
   `Vary: Origin, Referer` when `Origin` is absent) and `TILE_RATE_LIMITER`
   (`2,400 req / 60 s` per client IPv4 or IPv6 `/64`). The forecast API bundle,
   routes, and memory pools stay isolated from external tile traffic.
-- [catalog.ts](../../apps/tiles/src/catalog.ts) compiles a priority-ordered
-  table of `SatelliteRule` entries (`mode × zoom × GeoBBox`), configured through
-  environment presets (`MAPTILER_API_KEY`, `MAPBOX_ACCESS_TOKEN`,
-  `LINZ_API_KEY`, `CDSE_WMTS_INSTANCE_ID`, `SATELLITE_TILE_URL`,
-  `SATELLITE_SEASONAL_URL`, `AV_REGIONAL_ORTHO`, `AV_SEASONAL_PRESET`) or a
-  schema-validated `SATELLITE_CONFIG` JSON object referencing Worker secrets via
-  `keyEnv`. Upstream URLs and redirects (`<= 2` hops) are validated against
-  HTTPS and public-host rules.
+- The Worker compiles a priority-ordered table of `SatelliteRule` entries (`mode
+  × zoom × GeoBBox`), configured through [environment
+  presets](../../apps/tiles/README.md#environment-presets) or a schema-validated
+  `SATELLITE_CONFIG` JSON object referencing Worker secrets via `keyEnv`.
+  Upstream URLs and redirects (`<= 2` hops) are validated against HTTPS and
+  public-host rules.
 - Coverage misses (`404`, `204`, WMTS `400`, or provider placeholder `ETag`s)
   and peer global-base failovers cascade to the next matching rule and cache in
   programmatic `caches.default` for seven days under a fingerprint that hashes
@@ -56,7 +54,7 @@ composites stop at `z14` (`z8` for MODIS) and return `404` over open water.
   Swisstopo, IGN, USGS), quarterly seasonal mosaics (`q1`–`q4`), and commercial
   global imagery behind one `VITE_SATELLITE_TILES` URL without redeploying
   `@av/preview`. When `vars.VITE_SATELLITE_TILES` is configured,
-  [operations.ts](../../scripts/operations.ts) deploys and verifies `@av/tiles`
+  [the deploy](../operations.md#deploy-the-api-and-clients) verifies `@av/tiles`
   ahead of Pages promotion and rolls it back on `/healthz` failure.
 - Satellite imagery remains online-only (`0 B` network, `0` preconnects, and `0`
   mounted MapLibre sources while switched off; cached DEM relief remains

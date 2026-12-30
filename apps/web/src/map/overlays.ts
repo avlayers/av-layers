@@ -49,9 +49,9 @@ export const OVERLAY_INFO: Readonly<Record<Overlay, OverlayInfo>> = {
   },
   pressure: { name: 'Isobars', label: 'Isobars, MSL pressure', icon: 'iso', from: t => [linesReading('pressure', t)] }
 };
-/** Why an overlay is empty or incomplete: loading or not available. Null if it is complete. */
+/** Why an active overlay is empty or incomplete: loading or not available. Null if it is complete or not drawn. */
 export const overlayLack = (id: Overlay): Reading<never> | null =>
-  worstLack(OVERLAY_INFO[id].from(mapHour()).map(lackOf));
+  S.map[id] && canDraw(id) && !isMapHidden() ? worstLack(OVERLAY_INFO[id].from(mapHour()).map(lackOf)) : null;
 const ONLY_FLAT: ReadonlySet<Overlay> = new Set(['meeting', 'pressure']);
 /** The 3D view does not have all overlays. */
 export const canDraw = (id: Overlay): boolean => !(isIn3d() && ONLY_FLAT.has(id));

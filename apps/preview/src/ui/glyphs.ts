@@ -60,6 +60,10 @@ const MAP_GLYPHS = import.meta.env.LAUNCHES ? null : ({
     path('M4.2 16.2a8.3 8.3 0 1 1 15.6 0'),
     path('M5.5 16.2 9.8 10.5l2.7 3.2 2.4-2.5 3.6 5'),
     path('M4.8 16.2h14.4M7 19.5h10')
+  ),
+  book: row(
+    path('M3 5.5A2.5 2.5 0 0 1 5.5 3H12v16.5H5.5A2.5 2.5 0 0 0 3 22V5.5Z'),
+    path('M21 5.5A2.5 2.5 0 0 0 18.5 3H12v16.5h6.5A2.5 2.5 0 0 1 21 22V5.5Z')
   )
 } satisfies Record<string, GlyphRecord>);
 

@@ -1,6 +1,20 @@
 /** Lines on the map: the limits of a route, and simplification of lines drawn by hand. */
+import { lonNear } from '@av/contracts/longitude';
 import { minBy } from '@av/sky/math';
-import { between, distance, lengthOf, nearestOn, type Pos } from './geo.ts';
+import {
+  between,
+  distance,
+  doMeet,
+  isInBox,
+  lengthOf,
+  nearestOn,
+  WORLD,
+  xNear,
+  xy,
+  type Box,
+  type LatLon,
+  type Pos
+} from './geo.ts';
 
 /** The greatest number of points and length of a link, the same as in v1. */
 export const MAX_POINTS = 30;
@@ -8,10 +22,53 @@ export const MAX_LENGTH_M = 500_000;
 /** Two points this close together count as one, m. */
 const SAME_POINT_M = 1;
 
+const isPos = (point: Pos | LatLon): point is Pos => Array.isArray(point);
+
+/** A route in continuous world coordinates meets a view if a point is inside or a leg crosses an edge. */
+export function lineInBox(points: readonly Pos[], box: Box): boolean {
+  const [left, top, right, bottom] = box;
+  const middle = (left + right) / 2;
+  if (points.some(([x, y]) => isInBox(box, [xNear(x, middle), y]))) return true;
+  const corners: readonly Pos[] = [
+    [left, top],
+    [right, top],
+    [right, bottom],
+    [left, bottom]
+  ];
+  for (let i = 1; i < points.length; i++) {
+    const [x, y] = points[i - 1]!;
+    const [u, v] = points[i]!;
+    // Move the whole leg to the visible world, including across the date line.
+    const mid = (x + u) / 2;
+    const dx = xNear(mid, middle) - mid;
+    const a: Pos = [x + dx, y];
+    const b: Pos = [u + dx, v];
+    if (corners.some((corner, j) => doMeet(a, b, corner, corners[(j + 1) % corners.length]!))) return true;
+  }
+  return false;
+}
+
+/** Converts geographic or world turnpoints into one continuous line across ±180°, starting in the canonical world copy. */
+export function routeLine(points: readonly (Pos | LatLon)[]): readonly Pos[] {
+  if (!points.length) return [];
+  let near = WORLD / 2;
+  return points.map(point => {
+    if (isPos(point)) {
+      const x = xNear(point[0], near);
+      near = x;
+      return x === point[0] ? point : [x, point[1]];
+    }
+    const lon = lonNear(point.lon, near / 1024 - 180);
+    const pos = xy(point.lat, lon);
+    near = pos[0];
+    return pos;
+  });
+}
+
 /** Removes points that are at the same place as the one before. */
 export function withoutRepeats(points: readonly Pos[]): readonly Pos[] {
   const line: Pos[] = [];
-  for (const at of points) {
+  for (const at of routeLine(points)) {
     const before = line.at(-1);
     if (!before || distance(before, at) >= SAME_POINT_M) line.push(at);
   }
@@ -58,7 +115,8 @@ export function metresTo(points: readonly Pos[], at: Pos, from: From): number {
   let start = 0;
   const places = points.slice(1).map((b, i) => {
     const a = points[i]!;
-    const { share, off } = nearestOn(a, b, at);
+    const near: Pos = [xNear(at[0], (a[0] + b[0]) / 2), at[1]];
+    const { share, off } = nearestOn(a, b, near);
     const metres = start + distance(a, b) * share;
     start += distance(a, b);
     return { metres, off };

@@ -109,6 +109,19 @@ it('drops a tap that is followed at once by a tap on a mark', () => {
   vi.advanceTimersByTime(600);
   expect(heard).toEqual(['press']);
 });
+it('clears firstTap on a mark tap so a following map tap does not trigger double-tap zoom', () => {
+  const { heard, say, onMark } = picture();
+  say('down', [50, 50]);
+  say('up', [50, 50]);
+  vi.advanceTimersByTime(50);
+  onMark('down', [50, 50]);
+  onMark('up', [50, 50]);
+  vi.advanceTimersByTime(50);
+  say('down', [50, 50]);
+  say('up', [50, 50]);
+  vi.advanceTimersByTime(300);
+  expect(heard).toEqual(['press', 'tap 50,50']);
+});
 it.each([
   ['the right button', { button: 2 }],
   ['Shift', { shiftKey: true }]
@@ -232,4 +245,109 @@ it('ends a movement that the system cancels', () => {
   say('cancel', [50, 50]);
   vi.advanceTimersByTime(300);
   expect(heard).toEqual(['take 90,50', 'leave']);
+});
+it('caches the element rect for active pointers and clears it when touches end', () => {
+  const { el, heard, say } = picture();
+  let box = new DOMRect(0, 0, 400, 400);
+  const rect = vi.fn(() => box);
+  el.getBoundingClientRect = rect;
+  say('down', [50, 50]);
+  for (let i = 1; i <= 10; i++) say('move', [50 + i * 10, 50]);
+  expect(rect).toHaveBeenCalledTimes(1);
+  /* a second finger reuses the active gesture rect until every touch ends */
+  say('down', [200, 50], 2);
+  say('move', [250, 50], 2);
+  say('up', [250, 50], 2);
+  say('move', [170, 50]);
+  expect(rect).toHaveBeenCalledTimes(1);
+  say('up', [170, 50]);
+  /* after all touches end, a new gesture re-measures the moved element */
+  box = new DOMRect(100, 20, 400, 400);
+  say('down', [150, 70]);
+  say('up', [150, 70]);
+  vi.advanceTimersByTime(300);
+  expect(rect).toHaveBeenCalledTimes(2);
+  expect(heard.at(-1)).toBe('tap 50,50');
+  /* pointercancel clears the cached rect too */
+  say('down', [150, 70]);
+  say('cancel', [150, 70]);
+  box = new DOMRect(20, 10, 400, 400);
+  say('down', [70, 60]);
+  say('up', [70, 60]);
+  vi.advanceTimersByTime(300);
+  expect(rect).toHaveBeenCalledTimes(4);
+  expect(heard.at(-1)).toBe('tap 50,50');
+});
+it('measures the element rect fresh on wheel events instead of reusing a stale pointerdown rect', () => {
+  const el = document.createElement('div');
+  Object.defineProperty(el, 'clientWidth', { value: 400 });
+  let box = new DOMRect(0, 0, 400, 400);
+  const rect = vi.fn(() => box);
+  el.getBoundingClientRect = rect;
+  const zooms: (Point | null)[] = [];
+  new Gestures<Point>(el, {
+    placeAt: at => at,
+    touchStart: () => false,
+    drag() {},
+    pinch() {},
+    zoom: (_by, at) => zooms.push(at),
+    tap() {},
+    doubleTap() {},
+    release() {}
+  });
+  const send = (type: string, clientX: number, clientY: number): void => {
+    el.dispatchEvent(new PointerEvent(`pointer${type}`, { pointerId: 1, clientX, clientY, bubbles: true }));
+  };
+  const wheel = (clientX: number, clientY: number): void => {
+    const event = new WheelEvent('wheel', { deltaY: -100, bubbles: true });
+    Object.defineProperties(event, { clientX: { value: clientX }, clientY: { value: clientY } });
+    el.dispatchEvent(event);
+  };
+  send('down', 100, 100);
+  send('up', 100, 100);
+  /* element moves before a wheel event */
+  box = new DOMRect(80, 40, 400, 400);
+  wheel(180, 140);
+  expect(zooms).toEqual([[100, 100]]);
+  /* even while a pointer is down, wheel measures fresh */
+  send('down', 180, 140);
+  box = new DOMRect(20, 10, 400, 400);
+  wheel(120, 110);
+  send('up', 180, 140);
+  expect(zooms).toEqual([
+    [100, 100],
+    [100, 100]
+  ]);
+  expect(rect).toHaveBeenCalledTimes(4);
+});
+it('re-measures when a sole active pointerdown replaces an uncaptured touch with the same pointerId', () => {
+  const { el, heard, onMark, say } = picture({ hasButton: true });
+  let box = new DOMRect(0, 0, 400, 400);
+  const rect = vi.fn(() => box);
+  el.getBoundingClientRect = rect;
+  /* uncaptured button pointerdown whose pointerup happens off-element */
+  onMark('down', [10, 10], 1);
+  /* element shifts before the next gesture reuses pointerId 1 */
+  box = new DOMRect(100, 50, 400, 400);
+  say('down', [160, 120], 1);
+  say('up', [160, 120], 1);
+  vi.advanceTimersByTime(300);
+  expect(rect).toHaveBeenCalledTimes(2);
+  expect(heard).toEqual(['tap 60,70']);
+});
+it('clears an active touch and its cached rect on lostpointercapture', () => {
+  const { el, heard, say } = picture();
+  let box = new DOMRect(0, 0, 400, 400);
+  const rect = vi.fn(() => box);
+  el.getBoundingClientRect = rect;
+  say('down', [50, 50]);
+  el.dispatchEvent(new PointerEvent('lostpointercapture', { pointerId: 1, bubbles: true }));
+  vi.advanceTimersByTime(300);
+  expect(heard).toEqual([]);
+  box = new DOMRect(40, 20, 400, 400);
+  say('down', [90, 70]);
+  say('up', [90, 70]);
+  vi.advanceTimersByTime(300);
+  expect(rect).toHaveBeenCalledTimes(2);
+  expect(heard).toEqual(['tap 50,50']);
 });

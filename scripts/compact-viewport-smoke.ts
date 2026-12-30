@@ -417,7 +417,8 @@ async function verifyLargeText(browser: Browser, baseUrl: string, viewport: { wi
       await page.touchscreen.tap(Math.round(mapBox.x + mapBox.width * 0.4), Math.round(mapBox.y + mapBox.height * 0.35));
       await summary.waitFor({ state: 'visible', timeout: 3000 }).catch(() => {});
     }
-    await page.waitForTimeout(500);
+    await summary.locator('.point-verdict').waitFor({ state: 'attached', timeout: timeoutMs });
+    await settleFrames(page);
     const place = await coveredTopControls(page, viewport.width < 300 ? TOP_CONTROLS.slice(0, 2) : TOP_CONTROLS);
     assert(place.length === 0, `${tag} place open: ${place.join(', ')}`);
     if (viewport.width >= 300) {

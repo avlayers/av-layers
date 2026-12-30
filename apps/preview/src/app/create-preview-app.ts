@@ -59,7 +59,7 @@ import { installMapReticle, reticleParts, visibleCentre, type MapReticle } from 
 import { COARSE_MEDIA } from '../platform/layout';
 import type { GlideOpenOptions } from '../features/glide/glide-settings';
 import { createPointWiring } from './point-wiring';
-import { closeSnowglobe, flushSnowglobeBrowserUrl, resetSnowglobeState, snowglobeOpen } from './snowglobe-state';
+import { closeSnowglobe, flushSnowglobeBrowserUrl, resetSnowglobeState, setSnowglobeUrlFlushHook, snowglobeOpen } from './snowglobe-state';
 import type { PreviewCommands } from './preview-commands';
 import { installShortcuts } from './shortcuts';
 import { singleKeysEnabled } from '../features/controls/single-keys';
@@ -564,18 +564,31 @@ export function createPreviewApp(options: {
     };
     const syncLayerDepth = layerDepth(ctx.history);
     const popovers = createDismissStack(document, signal, () => syncLayerDepth(popovers.depth + (snowglobeOpen.peek() ? 1 : 0)));
+    let snowglobeHistoryScheduled = false;
+    let pendingUrlFlush: (() => void) | null = null;
+    const scheduleSnowglobeHistorySync = (flush: () => void = flushSnowglobeBrowserUrl) => {
+      pendingUrlFlush = flush;
+      if (snowglobeHistoryScheduled) return;
+      snowglobeHistoryScheduled = true;
+      queueMicrotask(() => {
+        snowglobeHistoryScheduled = false;
+        const runFlush = pendingUrlFlush ?? flushSnowglobeBrowserUrl;
+        pendingUrlFlush = null;
+        if (!signal.aborted) {
+          syncLayerDepth(popovers.depth + (snowglobeOpen.peek() ? 1 : 0));
+          runFlush();
+        }
+      });
+    };
+    setSnowglobeUrlFlushHook(scheduleSnowglobeHistorySync);
+    signal.addEventListener('abort', () => setSnowglobeUrlFlushHook(null), { once: true });
     let wasSnowglobe = snowglobeOpen.peek();
     signal.addEventListener('abort', effect(() => {
       const open = snowglobeOpen.value;
       if (open === wasSnowglobe) return;
       wasSnowglobe = open;
       untracked(() => ops.syncChannels());
-      queueMicrotask(() => {
-        if (!signal.aborted) {
-          syncLayerDepth(popovers.depth + (snowglobeOpen.peek() ? 1 : 0));
-          flushSnowglobeBrowserUrl();
-        }
-      });
+      scheduleSnowglobeHistorySync();
     }), { once: true });
     publishClearances(root, signal);
     installShortcuts({

@@ -5,7 +5,7 @@ import { drawing } from '@av/sky/svg';
 import { timeText } from '../../core/clock.ts';
 import { runAt } from '../../core/forecast.ts';
 import { format } from '../../core/format.ts';
-import { keptRoute } from '../../core/routes.ts';
+import { CLEARANCE, keptRoute } from '../../core/routes.ts';
 import { S } from '../../core/state.ts';
 import { miniLine } from '../../map/mini.ts';
 import { nameOfLine } from '../../map/near.ts';
@@ -32,7 +32,11 @@ export function routeShot(): Shot | null {
       [drawing('', { width: SHOT_W, height: MAP_H }, miniLine(points, SHOT_W, MAP_H)), MAP_H],
       [routeProfile(flown, { points, relief, zones: zonesOf(points).zones }, SHOT_W, SIDE_H), SIDE_H]
     ],
-    facts: [`${speedName()} ${wind(speedNow())} ${units.wind}`, `Limits: ${limitsText()}`],
+    facts: [
+      ...(S.route.controlled ? [CLEARANCE] : []),
+      `${speedName()} ${wind(speedNow())} ${units.wind}`,
+      `Limits: ${limitsText()}`
+    ],
     run: runAt(latLon(points[0]!), S.t)
   });
 }

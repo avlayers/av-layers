@@ -2,10 +2,9 @@
 import { valueOf, XC_POLARS_LIST } from '@av/feed';
 import { clamp } from '@av/sky/math';
 import { land, plainLand } from '@av/tokens';
-import { XC_SHAPES, XC_WINDOWS } from '../core/choices.ts';
 import { feed } from '../core/feed.ts';
 import { define, named } from '../core/run.ts';
-import { assign, middle, OPACITY, OVERLAYS, S, type LayerId } from '../core/state.ts';
+import { assign, middle, OPACITY, OVERLAYS, S, XC_SHAPES, XC_WINDOWS, type LayerId } from '../core/state.ts';
 import { choose } from '../core/store/borrowed.ts';
 import { COLOURS, type Colour } from '../map/layers.ts';
 import { mapStyles } from '../map/photo.ts';
@@ -29,6 +28,10 @@ function show(id: LayerId): void {
   /* the speed layer shows with the moving lines */
   if (map.layer === 'speed' && !map.wind) assign(map, { wind: true, flow: true });
 }
+const setXc = (patch: Partial<typeof S.xc>, key: string): void => {
+  S.xc = { ...S.xc, ...patch };
+  choose(key);
+};
 /** The last map style without pictures. */
 let drawnLand = plainLand;
 define({
@@ -87,17 +90,11 @@ define({
   'next-model'() {
     const runs = valueOf(feed().runs(middle())) ?? [];
     S.model = next([null, ...runs.map(({ model }) => model)], S.model, 1);
+    choose('model');
   },
-  'xc-shape'(value) {
-    S.xc = { ...S.xc, shape: named(XC_SHAPES, value) };
-    choose('xcShape');
-  },
-  'xc-win'(value) {
-    S.xc = { ...S.xc, window: named(XC_WINDOWS, value) };
-    choose('xcWindow');
-  },
-  'xc-polar'(value) {
-    S.xc = { ...S.xc, polar: named(XC_POLARS_LIST, value) };
-    choose('xcPolar');
-  }
+  'xc-shape': v => setXc({ shape: named(XC_SHAPES, v) }, 'xcShape'),
+  'xc-win': v => setXc({ window: named(XC_WINDOWS, v) }, 'xcWindow'),
+  'xc-polar': v => setXc({ polar: named(XC_POLARS_LIST, v) }, 'xcPolar'),
+  'xc-haz': () => setXc({ hatches: !S.xc.hatches }, 'xcHatches'),
+  'xc-start': v => setXc({ start: named(XC_WINDOWS, v) }, 'xcStart')
 });

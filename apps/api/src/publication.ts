@@ -1,6 +1,6 @@
 import { runPath } from '@av/contracts/paths';
 import { getProduct } from '@av/contracts/models';
-import { MAX_POINTER_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, canonicalGridJson, getProvenanceReference, manifestV5Schema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, planWholeDomainGrid, sameGrid, sha256Hex, type ManifestV5, type ModelId, type StoredModelPointer as ModelPointer, type ProductDefinition } from '@av/contracts';
+import { MAX_POINTER_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, canonicalGridJson, getProvenanceReference, manifestV5Schema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, planWholeDomainGrid, sameGrid, sameObjectRef, sha256Hex, type ManifestV5, type ModelId, type StoredModelPointer as ModelPointer, type ProductDefinition } from '@av/contracts';
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 import { validateId, ensureLive } from './http';
 import { publishedVariant } from './published-variant';
@@ -17,8 +17,10 @@ const pointerStates = new WeakMap<ModelPointer | Problem, { until: number; ident
 const manifestCache = new WeakMap<R2Bucket, ByteCache<string, ManifestV5>>();
 /** Parsed build manifests, live and kept (`history:` keys), under one budget. */
 export const manifestEntries = (bucket: R2Bucket) => perBucket(manifestCache, bucket, () => new ByteCache(64, ISOLATE_CACHE_BUDGETS.manifest));
-interface ManifestRead { manifest: ManifestV5; bytes: number; write?: { key: string; bytes: Uint8Array } }
-const manifestReads = new WeakMap<R2Bucket, MaterializedReads<ManifestRead>>();
+interface ManifestRead { manifest: ManifestV5; bytes: number; write?: { key: string; bytes: Uint8Array; verifiedSha256?: string } }
+const pendingManifests = new WeakMap<R2Bucket, MaterializedReads<ManifestRead>>();
+export const manifestReads = (bucket: R2Bucket) => perBucket(pendingManifests, bucket, () => new MaterializedReads(4));
+export const manifestBytes = (manifest: ManifestV5) => estimateJsonBytes(manifest) + 128;
 
 const productValidations = new WeakMap<ManifestV5, { product: ProductDefinition; pending: Promise<void> }>();
 
@@ -124,11 +126,10 @@ export async function manifest(
   if (m) countCacheHit(ctx);
   let loaded: ManifestRead | undefined;
   if (!m) {
-    const reads = perBucket(manifestReads, bucket, () => new MaterializedReads(4));
-    loaded = await reads.run(cacheKey, async signal => {
+    loaded = await manifestReads(bucket).run(cacheKey, async signal => {
       const key = `manifest:${entry.manifestKey}:${entry.cycle}:${entry.expiresAt}`;
       const shared = await matchStorageBytes(key, MAX_MANIFEST_BYTES, ctx, signal);
-      let raw: Uint8Array | undefined, published: ManifestV5 | undefined;
+      let raw: Uint8Array | undefined, published: ManifestV5 | undefined, verifiedSha256: string | undefined;
       if (shared && shared.until === Date.parse(entry.expiresAt)) {
         try {
           const parsed = manifestV5Schema.parse(parseBoundedJson(shared.bytes, MAX_MANIFEST_JSON_TOKENS));
@@ -142,7 +143,10 @@ export async function manifest(
         if (!object) fail(503, 'publication-incomplete', 'Manifest is missing');
         const read = await readMetadata(object, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, ctx, signal, 'Invalid or oversized manifest');
         raw = read.bytes;
-        if (probeDigest && await sha256Hex(raw) !== probeDigest) fail(503, 'publication-invalid', 'Candidate manifest digest mismatch');
+        if (probeDigest) {
+          if (await sha256Hex(raw) !== probeDigest) fail(503, 'publication-invalid', 'Candidate manifest digest mismatch');
+          verifiedSha256 = probeDigest;
+        }
         const value = read.value;
         const parsed = manifestV5Schema.safeParse(value);
         if (!parsed.success) fail(503, 'publication-invalid', 'Invalid manifest');
@@ -150,8 +154,8 @@ export async function manifest(
       } else countCacheHit(ctx);
       provenanceReference(published);
       signal.throwIfAborted();
-      const bytes = estimateJsonBytes(published) + 128;
-      return { manifest: published, bytes, write: raw !== shared?.bytes ? { key, bytes: raw! } : undefined };
+      const bytes = manifestBytes(published);
+      return { manifest: published, bytes, write: raw !== shared?.bytes ? { key, bytes: raw!, verifiedSha256 } : undefined };
     }, ctx, waiterSignal);
     m = loaded.manifest;
   }
@@ -163,9 +167,9 @@ export async function manifest(
   await waitFor(validateProduct(m, product), waiterSignal);
   ensureLive(m.expiresAt);
   if (loaded?.write) {
-    const { key, bytes } = loaded.write;
+    const { key, bytes, verifiedSha256 } = loaded.write;
     loaded.write = undefined;
-    const stored = storeStorageBytes(key, { bytes, until: Date.parse(m.expiresAt) }, ctx);
+    const stored = storeStorageBytes(key, { bytes, until: Date.parse(m.expiresAt), verifiedSha256 }, ctx);
     if (ctx) ctx.waitUntil(stored); else await stored;
   }
   if (loaded) entries.set(cacheKey, m, loaded.bytes, Date.parse(m.expiresAt));
@@ -201,6 +205,32 @@ async function checkProduct(m: ManifestV5, product: ProductDefinition): Promise<
     if (!sameGrid(surface.grid, expected) || surface.gridHash !== gridHash || surface.coverage.gridHash !== gridHash
         || surface.coverage.id !== product.coverageId || surface.coverage.maxZoom > MAX_NATIVE_ZOOM) fail(503, 'publication-invalid', 'Publication surface does not match admitted product');
   }
+}
+
+type RetainedEntry = ModelPointer['retained'][number];
+type MapDataRef = NonNullable<RetainedEntry['mapData']>;
+
+/** Admitted map-data reference for required map routes; rejects manifest conflicts with 503 before cache lookup. */
+export function requireMapData(
+  m: ManifestV5,
+  entry: RetainedEntry,
+  onMissing: () => never = () => fail(409, 'product-unavailable', 'Numeric wind is unavailable for this build')
+): MapDataRef {
+  const mapData = entry.mapData;
+  if (!mapData) return onMissing();
+  if (m.mapData && !sameObjectRef(m.mapData, mapData)) {
+    fail(503, 'publication-invalid', 'Wind descriptor identity mismatch');
+  }
+  return mapData;
+}
+
+/** Admitted optional fine-terrain reference for `/profile`: requires both present and equal; rejects conflicts with 503. */
+export function optionalMapData(m: ManifestV5, entry: RetainedEntry): MapDataRef | undefined {
+  if (!m.mapData || !entry.mapData) return undefined;
+  if (!sameObjectRef(m.mapData, entry.mapData)) {
+    fail(503, 'publication-invalid', 'Wind descriptor identity mismatch');
+  }
+  return entry.mapData;
 }
 
 export function provenanceReference(m: ManifestV5) {

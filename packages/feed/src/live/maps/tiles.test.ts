@@ -4,7 +4,7 @@ import type { Grid } from '@av/contracts/geometry';
 import { LAYERS, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import type { ReductionSpec } from '@av/contracts/sample-reduction';
 import { encodeLift } from '@av/contracts/wind-data';
-import { bits, dryLift, lowest, numbers, type LayerTiles, type LiftTiles } from './tiles.ts';
+import { bits, dryLift, isEmptyIn, lowest, numbers, type LayerTiles, type LiftTiles } from './tiles.ts';
 
 /** Two by two cells of 0.1°, from the first one at 47° N 11° E to the north and east. */
 const GRID: Grid = {
@@ -88,4 +88,40 @@ it('finds the cells of a wide view', () => {
 it('has no values without tiles, which is not the same as no lift', () => {
   expect([numbers(null), lowest(null), bits(null, 8, 3)].map(read => read(47, 11))).toEqual([null, null, null]);
   expect(dryLift(null)(47, 11)).toEqual({ top: null, depth: null, isNone: false });
+});
+it('uses the canonical column-0 donor at the GFS longitude-wrap tie for nearest layers, flags, lowest, and empty checks', () => {
+  const gfs: Grid = {
+    ...{ kind: 'regular-latlon', lon0: -180, lat0: 90, dx: 0.25, dy: -0.25, width: 1440, height: 721 },
+    ...{ earthRadiusM: 6_371_229, wrapLongitude: true }
+  };
+  /* 2x1 mosaic spanning column 1439 (index 0) and column 0 (index 1) at row 320 (10° N) */
+  const box = { stride: 1, originX: 1439, originY: 320, width: 2, height: 1 };
+  const cells: Cells = [
+    [100, STATUS_VALID],
+    [400, STATUS_VALID | 8]
+  ];
+  const stepTiles = layerOf(cells, box, { grid: gfs, reduction: { ...FIELD, nearest: true } });
+  const readNearest = numbers(stepTiles);
+  const readBits = bits(stepTiles, 8, 3);
+  const readLowest = lowest(layerOf(cells, box, { grid: gfs }));
+  const emptyTiles = layerOf(
+    [
+      [0, STATUS_VALID],
+      [0, STATUS_NO_LIFT]
+    ],
+    box,
+    { grid: gfs }
+  );
+  const readEmpty = isEmptyIn(emptyTiles);
+
+  /* At exact wrap tie (10° N, 179.875° E), column 0 beats column 1439; either side stays on its nearer column. */
+  expect([readNearest(10, 179.874), readNearest(10, 179.875), readNearest(10, 179.876)]).toEqual([100, 400, 400]);
+  expect([readBits(10, 179.874), readBits(10, 179.875), readBits(10, 179.876)]).toEqual([0, 1, 1]);
+  expect([readEmpty(10, 179.874), readEmpty(10, 179.875), readEmpty(10, 179.876)]).toEqual([false, true, true]);
+  /* Continuous `numbers` still blends 50/50 -> 250; `lowest` takes min(col 0 = 400, blended = 250) = 250 at the tie. */
+  expect([readLowest(10, 179.874), readLowest(10, 179.875), readLowest(10, 179.876)]).toEqual([
+    100,
+    expect.closeTo(250, 6),
+    expect.closeTo(251.2, 6)
+  ]);
 });

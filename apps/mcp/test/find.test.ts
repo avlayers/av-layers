@@ -2,27 +2,34 @@ import { readFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMcpHandler } from '@modelcontextprotocol/server';
-import { launchGustKmh, pointCardValues, profileWindAtAgl, type PinnedBuild, type PointFrame } from '@av/client';
+import { launchGustKmh, pointCardValues, profileWindAtAgl, siteDay, SURFACE_VISIBILITY_BANDS_M, type PinnedBuild, type PointFrame } from '@av/client';
 import { assessLaunchFit, FIT_CROSS, FIT_ON } from '@av/client/launch-fit';
 import { SUPPORT_CUMULUS, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, type LayerId } from '@av/contracts/layers';
 import * as launchFile from '@av/contracts/launch-file';
-import { encodeLaunchTile, LAUNCH_INTERPOLATED, LAUNCH_LAYERS, LAUNCH_READ, launchTileAt } from '@av/contracts/launch-file';
+import { encodeLaunchTile, LAUNCH_FILE_WIND_AGL_M, LAUNCH_INTERPOLATED, LAUNCH_LAYERS, LAUNCH_READ, launchTileAt } from '@av/contracts/launch-file';
 import { STAR_CHECK_LOW_CLOUD, STAR_FLAG_WET } from '@av/soaring';
 import { fixtureLatest, fixtureManifestV5 } from '~tests/forecast-fixture';
 import { fixturePointFetch, fixtureProfileBuild, retainedProfileBuild } from '~tests/client-point-fixture';
 import { launchBytes } from '~tests/launch-tile-fixture';
 import { reasonCode } from '~tests/hour-fixture';
+import { compareForecast } from '../src/compare.ts';
 import { findLaunches } from '../src/find.ts';
-import { pointForecast } from '../src/forecast.ts';
+import { catalogAnswer, pointForecast } from '../src/forecast.ts';
+import { INSTRUCTIONS } from '../src/instructions.ts';
 import { distanceKm, launchAt, launchWinds, nearbyLaunches, type NearLaunch } from '../src/launches.ts';
 import { catalogue, SiteIndexUnavailable } from '../src/site-catalogue.ts';
 import { createServer } from '../src/server.ts';
 import { LaunchClient, UpstreamLimitError } from '../src/upstream.ts';
 
+// The fixture's runs are of October 2026, before the real history began.
+vi.mock('@av/contracts/history', async original => ({ ...await original<typeof import('@av/contracts/history')>(), HISTORY_FIRST_MONTH: '2026-01' }));
+
 /** The Engadin: 16 launches within 13 km, UTC+1. The fixture's wind is 5 m/s from the south-west, its model ground 1500 m. */
 const place = { lat: 46.5, lon: 10 }, near = { ...place, radius_km: 13, date: '2026-10-30' };
 const build = retainedProfileBuild(), now = Date.parse(build.manifest.createdAt) + 3_600_000;
 build.manifest.mapData = fixtureManifestV5().mapData;
+const today = fixtureProfileBuild({ frameHours: Array.from({ length: 24 }, (_, i) => i + 1), mapFrameCount: 24 });
+today.manifest.mapData = build.manifest.mapData;
 const signal = new AbortController().signal, options = { appOrigin: 'https://windmark.app', now: () => now, signal };
 
 const STATUS: Record<string, number> = { valid: STATUS_VALID, unavailable: STATUS_UNAVAILABLE, 'outside-domain': STATUS_OUTSIDE };
@@ -36,25 +43,46 @@ const good: Edit = ({ layers }) => {
 const and = (edit: Edit): Edit => (frame, launch) => { good(frame, launch); edit(frame, launch); };
 const utcHour = (frame: PointFrame) => new Date(frame.validTime).getUTCHours();
 
+/** The sample and profile fixtures are uniform. Load them once per run before editing the weather of each launch. */
+const templates = new WeakMap<PinnedBuild, Promise<readonly PointFrame[]>>();
+function template(run: PinnedBuild) {
+  let frames = templates.get(run);
+  if (!frames) {
+    const source = new LaunchClient({ baseUrl: 'https://api.test', now: () => now,
+      fetchImpl: async input => Response.json(fixturePointFetch(run, String(input))) });
+    frames = source.pointSeries(run, place, { terrain: false, visibility: true }).load('forecast', signal).then(result => result.frames);
+    templates.set(run, frames);
+  }
+  return frames;
+}
+
+/** The windows asked of the kept-run lists by the last `api`. */
+const queries: string[] = [];
 /** The forecast API over `runs` (newest first), with launch files that hold the runs' own point forecasts. */
-function api(edit: Edit, { runs = [build], kept, without = [], gone = [], leaveOut = () => false, failTile = () => false, failLatest, unrated = () => false }: { runs?: PinnedBuild[]; kept?: PinnedBuild[]; without?: PinnedBuild[]; gone?: PinnedBuild[]; failTile?: (x: number) => boolean; failLatest?: string; unrated?: (run: PinnedBuild, launch: NearLaunch) => boolean; leaveOut?: (run: PinnedBuild, launch: NearLaunch) => boolean } = {}) {
-  // The calls the tool makes: a tile's own forecast reads, made to build it, are not among them.
+function api(edit: Edit, { runs = [build], kept, complete, without = [], gone = [], rolledBackFrom, activation, onRun, leaveOut = () => false, failTile = () => false, failLatest, unrated = () => false }: { runs?: PinnedBuild[]; kept?: PinnedBuild[]; complete?: (model: string) => boolean; without?: PinnedBuild[]; gone?: PinnedBuild[]; rolledBackFrom?: readonly string[]; activation?: [number, number]; onRun?: (id: string, client: LaunchClient) => void; failTile?: (x: number) => boolean; failLatest?: string; unrated?: (run: PinnedBuild, launch: NearLaunch) => boolean; leaveOut?: (run: PinnedBuild, launch: NearLaunch) => boolean } = {}) {
   const calls: string[] = [];
-  let building = 0;
+  queries.length = 0;
   const client = new LaunchClient({ baseUrl: 'https://api.test', now: () => now, fetchImpl: async input => {
     const url = new URL(String(input)), [, , , model, , id] = url.pathname.split('/'), run = runs.find(item => item.manifest.model === model && (!id || item.manifest.buildId === id))!;
-    if (!building) calls.push(url.pathname);
+    calls.push(url.pathname);
+    if (url.pathname.endsWith('/runs') && url.pathname.startsWith('/v1/history/')) queries.push(url.searchParams.toString());
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
     if (url.pathname.startsWith('/v1/history/')) {
       if (!runs.some(item => item.manifest.model === model) || kept === undefined) return json({ type: 'urn:windy-av:not-found', title: 'not-found', status: 404 }, 404);
-      if (url.pathname.endsWith('/runs')) return json({ from: '2026-10-01', complete: true, runs: kept.filter(item => item.manifest.model === model).map(({ manifest: { buildId, createdAt } }) => ({ buildId, created: createdAt })) });
+      if (url.pathname.endsWith('/runs')) {
+        // As the API lists: one UTC month's runs, and `first` whatever the month.
+        const own = kept.filter(item => item.manifest.model === model).map(({ manifest: { buildId, createdAt } }) => ({ buildId, created: createdAt })).sort((a, b) => a.created < b.created ? -1 : 1), month = url.searchParams.get('month');
+        return json({ from: month ? `${month}-01` : '2026-10-01', complete: complete?.(model!) ?? true, ...own[0] ? { first: own[0].created } : {}, runs: own.filter(item => !month || item.created.startsWith(month)) });
+      }
       if (!kept.includes(run)) return json({ type: 'urn:windy-av:not-kept', title: 'not-kept', status: 404 }, 404);
     }
     if (url.pathname.endsWith('/catalog')) return json({ models: [...new Set(runs.map(item => item.manifest.model))].map(name => ({ model: name, available: true, cycle: runs.find(item => item.manifest.model === name)!.manifest.cycle })) });
     if (url.pathname.endsWith('/latest')) {
       if (failLatest === model) return json({ title: 'broken' }, 500);
-      const latest = fixtureLatest(run.manifest) as { pointer: { retained: object[] } }, [row] = latest.pointer.retained;
+      const latest = fixtureLatest(run.manifest) as { pointer: { retained: object[]; rolledBackFrom?: readonly string[]; activation?: [number, number] } }, [row] = latest.pointer.retained;
       latest.pointer.retained = runs.filter(item => item.manifest.model === model).map(({ manifest: { buildId, cycle, expiresAt } }) => ({ ...row, buildId, cycle, expiresAt, manifestKey: `builds/${model}/${buildId}/manifest.json` }));
+      if (rolledBackFrom && model === 'gfs') latest.pointer.rolledBackFrom = rolledBackFrom;
+      if (activation && model === 'gfs') latest.pointer.activation = activation;
       return json(latest);
     }
     const tile = /\/launches\/8\/(\d+)\/(\d+)$/.exec(url.pathname);
@@ -64,8 +92,7 @@ function api(edit: Edit, { runs = [build], kept, without = [], gone = [], leaveO
       const { launches } = await nearbyLaunches(options.appOrigin, place, 20, undefined, signal);
       const members = launches.filter(launch => { const { x, y } = launchTileAt(launch.lat, launch.lon); return x === Number(tile[1]) && y === Number(tile[2]) && !leaveOut(run, launch); });
       if (!members.length) return json({ title: 'no-launches' }, 404);
-      building++;
-      try { return new Response(await tileOf(run, members) as Uint8Array<ArrayBuffer>); } finally { building--; }
+      return new Response(tileOf(run, members, await template(run)) as Uint8Array<ArrayBuffer>);
     }
     if (/\/(sample|profile)$/.test(url.pathname)) {
       const body = fixturePointFetch(run, url.href) as { frames: PointFrame[] }, at = { lat: Number(url.searchParams.get('lat')), lon: Number(url.searchParams.get('lon')) };
@@ -73,15 +100,16 @@ function api(edit: Edit, { runs = [build], kept, without = [], gone = [], leaveO
       return json(body);
     }
     if (gone.includes(run)) return json({ type: 'urn:windy-av:not-retained', title: 'not-retained', detail: 'Build is expired or not retained', status: 404 }, 404);
+    if (id) onRun?.(id, client);
     return json(run.manifest);
   } });
-  const series = async (run: PinnedBuild, launch: { lat: number; lon: number }) => (await client.pointSeries(run, launch, { terrain: false, visibility: true }).load('forecast', signal)).frames;
-  async function tileOf(run: PinnedBuild, launches: readonly NearLaunch[]): Promise<Uint8Array> {
-    const frames = await Promise.all(launches.map(async launch => {
-      const read = structuredClone(await series(run, launch)) as PointFrame[];
+  function tileOf(run: PinnedBuild, launches: readonly NearLaunch[], source: readonly PointFrame[]) {
+    const frames = launches.map(launch => {
+      const read = structuredClone(source);
+      read.forEach(frame => edit(frame, launch));
       if (unrated(run, launch)) for (const { layers } of read) if (layers['star-rating']) Object.assign(layers['star-rating'], { value: null, status: 'outside-domain' });
       return read;
-    })), flat = frames.flat(), layers = LAUNCH_LAYERS.filter(layer => flat[0]!.layers[layer]), winds = flat.map(frame => profileWindAtAgl(frame.profile, 750));
+    }), flat = frames.flat(), layers = LAUNCH_LAYERS.filter(layer => flat[0]!.layers[layer]), winds = flat.map(frame => profileWindAtAgl(frame.profile, LAUNCH_FILE_WIND_AGL_M));
     const cells = layers.map(layer => flat.map(frame => frame.layers[layer]));
     return deflateRawSync(encodeLaunchTile({ model: run.manifest.model, buildId: run.manifest.buildId, sites: 'a1', frames: run.manifest.frames.map(frame => frame.id), layers, pge: launches.length, osm: 0,
       latE5: Int32Array.from(launches, launch => Math.round(launch.lat * 1e5)), lonE5: Int32Array.from(launches, launch => Math.round(launch.lon * 1e5)),
@@ -91,7 +119,7 @@ function api(edit: Edit, { runs = [build], kept, without = [], gone = [], leaveO
       states: cells.map(row => Uint8Array.from(row, cell => cell ? (STATUS[cell.status] ?? STATUS_NO_LIFT) | cell.support : 0)),
       marks: cells.map(row => Uint8Array.from(row, cell => cell ? LAUNCH_READ | (cell.interpolated ? LAUNCH_INTERPOLATED : 0) : 0)) }));
   }
-  return { client, calls, series };
+  return { client, calls };
 }
 /** `build` of another model or age. */
 function copy(changes: Partial<PinnedBuild['manifest']>, of = build): PinnedBuild {
@@ -99,11 +127,23 @@ function copy(changes: Partial<PinnedBuild['manifest']>, of = build): PinnedBuil
   return { ...of, manifest: { ...JSON.parse(text) as typeof manifest, ...changes } };
 }
 
+/** A kept run for each of `count` days from `first` (YYYY-MM-DD), each made that morning and holding its own day: the fixture's run moved whole, but for its expiry. */
+function dayRuns(first: string, count: number): PinnedBuild[] {
+  return Array.from({ length: count }, (_, i) => {
+    const shift = Date.parse(`${first}T00:00:00Z`) + i * 86_400_000 - Date.parse('2026-10-30T00:00:00Z'), moved = (time: string) => new Date(Date.parse(time) + shift).toISOString();
+    const made = moved(build.manifest.createdAt), run = copy({ buildId: `${made.slice(0, 10).replaceAll('-', '')}T000001Z-00000000-0000-4000-8000-000000000000`, createdAt: made, cycle: moved(build.manifest.cycle) });
+    return { ...run, manifest: { ...run.manifest, frames: run.manifest.frames.map(frame => ({ ...frame, validTime: moved(frame.validTime), intervalStart: moved(frame.intervalStart), intervalEnd: moved(frame.intervalEnd) })) } };
+  }).reverse();
+}
+
 beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(readFileSync(new URL(`../../preview/public${new URL(url).pathname}`, import.meta.url))))); });
 afterEach(() => { vi.unstubAllGlobals(); });
 
+// Only multi-day, historical and outlook requests need the full 384-hour run.
+const runFor = ({ date = near.date, days = 1 }: { date?: string; days?: number }) =>
+  date === near.date && days === 1 ? today : build;
 const find = async (edit: Edit, request: Partial<Parameters<typeof findLaunches>[1]> = {}, setup?: Parameters<typeof api>[1], at = now) => {
-  const { client, calls } = api(edit, setup), answer = await findLaunches(client, { ...near, days: 1, ...request }, { ...options, now: () => at });
+  const { client, calls } = api(edit, setup ?? { runs: [runFor(request)] }), answer = await findLaunches(client, { ...near, days: 1, ...request }, { ...options, now: () => at });
   return { answer, calls, day: answer.days[0] as Extract<(typeof answer.days)[number], { groups: unknown }>, client };
 };
 
@@ -127,12 +167,12 @@ it('ranks launches facing the wind, and each window is the point forecast\'s own
 
   // Every listed launch: the same hours, from the point tool and the app's own launch check.
   for (const launch of launches) {
-    const point = await pointForecast(client, { lat: launch.lat, lon: launch.lon, model: 'gfs', date: near.date, days: 1 }, options), series = await client.pointSeries(build, launch, { terrain: false }).load('forecast', signal);
+    const point = await pointForecast(client, { lat: launch.lat, lon: launch.lon, model: 'gfs', date: near.date, days: 1 }, options), series = await client.pointSeries(today, launch, { terrain: false }).load('forecast', signal);
     // One rule: the point tool's windows are find's.
     expect((point.days[0] as { windows?: unknown }).windows).toEqual((launch as unknown as { windows: unknown }).windows);
     const forecast = point.days[0]!, site = (await nearbyLaunches(options.appOrigin, launch, 5, undefined, signal)).launches[0]!;
     const usable = (forecast.kind === 'map' ? forecast.hours! : []).filter(hour => {
-      const frame = series.frames.find(row => row.validTime === hour.valid_utc)!, card = pointCardValues(frame, build);
+      const frame = series.frames.find(row => row.validTime === hour.valid_utc)!, card = pointCardValues(frame, today);
       const { fit, reason } = assessLaunchFit(site, { mps: card.windMps!, fromDeg: card.windFromDeg! }, card.aloft ?? null, launchGustKmh(frame.layers['wind-gust-10m']!.value!));
       return hour.checked === 'clear' && (fit === FIT_ON || fit === FIT_CROSS || reason === 'calm') && hour.stars! > 0 && hour.lift_top_msl_m! > site.altitude!;
     });
@@ -277,8 +317,13 @@ it.each([1, 3])('opens and ranks a live run with one tile read and decode for %i
 it.each(['expired', 'withdrawn'])('rejects a run %s between its probe and ranking', async state => {
   const expiry = now + 1000, run = copy({ expiresAt: new Date(expiry).toISOString() });
   const { client, calls } = api(good, { runs: [run] }), probed = () => calls.some(path => path.includes('/launches/'));
-  const clock = () => state === 'expired' && probed() ? expiry : now;
-  vi.spyOn(client, 'isWithdrawn').mockImplementation((model, id) => state === 'withdrawn' && probed() && model === run.manifest.model && id === run.manifest.buildId);
+  const clock = () => {
+    if (!probed()) return now;
+    if (state === 'expired') return expiry;
+    // The ranker's deadline check runs after the run selector's own withdrawal check.
+    client.rollbacks.observe({ model: 'gfs', latestBuildId: 'replacement', rolledBackFrom: [run.manifest.buildId], activation: [1, 4] }, now);
+    return now;
+  };
   await expect(findLaunches(client, { ...near, radius_km: 20, days: 1 }, { ...options, now: clock })).rejects.toMatchObject({ status: 404, code: 'not-retained' });
   expect(calls.filter(path => path.includes('/launches/'))).toHaveLength(1);
 });
@@ -300,6 +345,40 @@ it('reads the newest run that has its launch file, and says so when none has', a
   // An older run that is no longer kept is passed over, not an error.
   expect((await find(good, {}, { runs: [build, older], without: [build], gone: [older] })).answer.days).toEqual([expect.objectContaining({ kind: 'not_ready' })]);
   expect((await find(good, {}, { without: [build] })).answer.days).toEqual([expect.objectContaining({ kind: 'not_ready' })]);
+});
+
+it('excludes displaced older runs from launch fallbacks without opening them, filters before limiting, and rechecks mid-read', async () => {
+  const older1 = copy({ buildId: '20261029T180000Z-00000000-0000-0000-0000-000000000002' });
+  const older2 = copy({ buildId: '20261029T180000Z-00000000-0000-0000-0000-000000000001' });
+  const older3 = copy({ buildId: '20261029T120000Z-00000000-0000-0000-0000-000000000000' });
+
+  // Reproduction: displaced older GFS build with no current launch tile keeps not_ready and never requests older1.
+  const rejected = await find(good, {}, { runs: [build, older1], without: [build], rolledBackFrom: [older1.manifest.buildId], activation: [1, 3] });
+  expect(rejected.client.isWithdrawn('gfs', older1.manifest.buildId)).toBe(true);
+  expect(rejected.answer.days).toEqual([expect.objectContaining({ kind: 'not_ready' })]);
+  expect(rejected.calls.some(path => path.includes(older1.manifest.buildId))).toBe(false);
+
+  // Filters displaced candidates BEFORE limiting to RUNS_TRIED - 1 (2 displaced runs ahead of older3 still selects older3).
+  const fallback = await find(good, {}, { runs: [build, older1, older2, older3], without: [build], rolledBackFrom: [older1.manifest.buildId, older2.manifest.buildId], activation: [1, 3] });
+  expect(fallback.day.groups[0]!.run).toBe(older3.manifest.buildId);
+  expect(fallback.calls.some(path => path.includes(older1.manifest.buildId) || path.includes(older2.manifest.buildId))).toBe(false);
+
+  // Discovery during pending run read rejects older1 before opening its launch tile and falls back to older2.
+  const during = await find(good, {}, {
+    runs: [build, older1, older2],
+    without: [build],
+    onRun: (id, client) => {
+      if (id === older1.manifest.buildId) client.rollbacks.observe({ model: 'gfs', latestBuildId: build.manifest.buildId, rolledBackFrom: [id], activation: [1, 4] }, now);
+    }
+  });
+  expect(during.day.groups[0]!.run).toBe(older2.manifest.buildId);
+  expect(during.calls.some(path => path.includes(`${older1.manifest.buildId}/launches/`))).toBe(false);
+
+  // Clean control: read the older manifest and its tile once each.
+  const clean = await find(good, {}, { runs: [build, older1], without: [build] });
+  expect(clean.day.groups[0]!.run).toBe(older1.manifest.buildId);
+  expect(clean.calls.filter(path => path.endsWith('/latest'))).toHaveLength(1);
+  expect(clean.calls.filter(path => path.includes(older1.manifest.buildId))).toHaveLength(2);
 });
 
 it('ranks launches past a regional model\'s edge on their own, from the global model', async () => {
@@ -432,6 +511,23 @@ it('offers nothing after sunset', async () => {
   expect(after).toMatchObject({ launches: [], kept_out: { 'no-daylight-left': after!.launches_read } });
 });
 
+it('cuts off live windows at exact sunset in the Alpine fixture', async () => {
+  const launches = (await nearbyLaunches(options.appOrigin, place, 13, undefined, signal)).launches.filter(launch => launch.wind);
+  const target = launches.find(launch => launch.name.startsWith('Alp Languard')) ?? launches[0]!;
+  const cell = { lat: Math.round(target.lat * 10) / 10, lon: Math.round(target.lon * 10) / 10 };
+  const exactSunset = siteDay(near.date, 'Europe/Zurich', cell).sun!.sunset;
+  const { client } = api(good);
+  const runAt = async (clock: number) =>
+    ((await findLaunches(client, { ...near, lat: target.lat, lon: target.lon, radius_km: 1, days: 1 }, { ...options, now: () => clock })).days[0] as Extract<Awaited<ReturnType<typeof findLaunches>>['days'][number], { groups: unknown }>).groups[0]!;
+  const atBefore = await runAt(exactSunset - 1000);
+  const atSunset = await runAt(exactSunset);
+  const atAfter = await runAt(exactSunset + 1000);
+  expect(atBefore.launches.some(launch => 'windows' in launch && launch.windows.some(window => 'from' in window && window.from === '17:00' && window.to === '17:00'))).toBe(true);
+  for (const ended of [atSunset, atAfter]) {
+    expect(ended).toMatchObject({ launches: [], launches_with_window: 0, kept_out: { 'no-daylight-left': ended.launches_read } });
+  }
+});
+
 it('names the hours a window turns cross, and low visibility', async () => {
   // The wind veers from south-west to west at 13:00 local.
   const { day } = await find(and(({ layers, validTime }) => {
@@ -489,7 +585,7 @@ const release = (() => { let n = 0; return () => `https://release-${n++}.test`; 
 const languard = async () => (await nearbyLaunches(options.appOrigin, place, 20, undefined, signal)).launches.find(launch => launch.name === 'Alp Languard-2550')!;
 const pointAt = async (edit: Edit, request: Partial<Parameters<typeof pointForecast>[1]> = {}, at = now) => {
   const { lat, lon } = await languard();
-  const answer = await pointForecast(api(edit).client, { lat, lon, model: 'gfs', date: near.date, days: 1, ...request }, { ...options, now: () => at });
+  const answer = await pointForecast(api(edit, { runs: [runFor(request)] }).client, { lat, lon, model: 'gfs', date: near.date, days: 1, ...request }, { ...options, now: () => at });
   return { answer, day: answer.days[0] as Extract<(typeof answer.days)[number], { kind: 'map' | 'outlook' }> };
 };
 const reasonsOf = ({ day }: Awaited<ReturnType<typeof pointAt>>) => [...new Set(day.hours!.flatMap(hour => (hour as { reasons?: string[] }).reasons ?? []))];
@@ -701,6 +797,94 @@ it('says over several days what the eye would see: fog, side wind, gusts, and vi
   expect((await pointAt(and(frame => { if (frame.layers.visibility) Object.assign(frame.layers.visibility, { value: null, status: 'unavailable' }); }), { days: 2 })).day).toMatchObject({ visibility_unread: true });
 });
 
+it('keeps surface visibility in its measured warning band across point, launch tiles, instructions and glossary', async () => {
+  const { veryLow, reduced } = SURFACE_VISIBILITY_BANDS_M;
+  const table: readonly (readonly [raw: number | null, shown: number | undefined])[] = [
+    [0, 0],
+    [1480, 1480],
+    [1486, 1480],
+    [1499, 1490],
+    [1500, 1500],
+    [4951, 4950],
+    [4999, 4990],
+    [5000, undefined],
+    [null, undefined]
+  ];
+  const { lat, lon } = await languard();
+  const baseCalls = (await (async () => {
+    const { client, calls } = api(good);
+    await pointForecast(client, { lat, lon, model: 'gfs', date: near.date, days: 1 }, options);
+    return calls.length;
+  })());
+  const oneLaunch = { leaveOut: (_run: PinnedBuild, launch: NearLaunch) => launch.name !== 'Alp Languard-2550' };
+  const baseFind = await find(good, {}, oneLaunch);
+  const baseFindCalls = baseFind.calls.length;
+  const baseStars = (baseFind.day.groups[0]!.launches[0] as unknown as { windows: { stars: number }[] }).windows[0]!.stars;
+
+  for (const [raw, shown] of table) {
+    const edit = and(frame => {
+      if (!frame.layers.visibility) return;
+      if (raw === null) Object.assign(frame.layers.visibility, { value: null, status: 'unavailable' });
+      else Object.assign(frame.layers.visibility, { value: raw, status: 'valid' });
+    });
+    const pointApi = api(edit);
+    const point = await pointForecast(pointApi.client, { lat, lon, model: 'gfs', date: near.date, days: 1 }, options);
+    expect(pointApi.calls.length, `point calls raw=${raw}`).toBe(baseCalls);
+    const day = point.days[0] as Extract<(typeof point.days)[number], { kind: 'map' | 'outlook' }>;
+    const hour = day.hours!.find(h => h.local_time === '12:00')! as { visibility_m?: number; stars: number | null };
+    const [win] = day.windows as { min_visibility_m?: number; stars: number }[];
+    expect(hour.visibility_m, `point hour raw=${raw}`).toBe(shown);
+    expect(win!.min_visibility_m, `point window raw=${raw}`).toBe(shown);
+    expect(win!.stars, `point stars raw=${raw}`).toBe(baseStars);
+    if (raw !== null && raw < veryLow) {
+      expect(hour.visibility_m!).toBeLessThan(veryLow);
+      expect(win!.min_visibility_m!).toBeLessThan(veryLow);
+    }
+    if (raw !== null && raw < reduced) {
+      expect(hour.visibility_m!).toBeLessThan(reduced);
+      expect(win!.min_visibility_m!).toBeLessThan(reduced);
+      expect(day.low_visibility_hours).toContain('12:00');
+      expect(day).not.toHaveProperty('visibility_unread');
+    } else {
+      expect(day.low_visibility_hours).toEqual([]);
+      if (raw === null) expect(day).toMatchObject({ visibility_unread: true });
+      else expect(day).not.toHaveProperty('visibility_unread');
+    }
+
+    // Launch-tile round trip (`find`): exact same band & min_visibility_m, preserving stars and request counts.
+    const found = await find(edit, {}, oneLaunch);
+    expect(found.calls.length, `find calls raw=${raw}`).toBe(baseFindCalls);
+    const group = found.day.groups[0]!;
+    const launch = group.launches.find(item => item.name === 'Alp Languard-2550')! as unknown as {
+      windows: { min_visibility_m?: number; stars: number }[];
+      low_visibility_hours: string[];
+    };
+    expect(launch.windows[0]!.min_visibility_m, `find window raw=${raw}`).toBe(shown);
+    expect(launch.windows[0]!.stars, `find stars raw=${raw}`).toBe(baseStars);
+    if (raw === null) expect(group).toMatchObject({ visibility_unread: true });
+    else expect(group).not.toHaveProperty('visibility_unread');
+    if (raw !== null && raw < reduced) expect(launch.low_visibility_hours).toContain('12:00');
+    else expect(launch.low_visibility_hours).toEqual([]);
+  }
+
+  // Raw-value ranking: 1,499 m counts as foggy and yields best_hour to a clearer hour; 1,500 m does not.
+  for (const [vis, bestHour] of [[1499, '12:00'], [1500, '11:00']] as const) {
+    const ranked = await pointAt(and(frame => {
+      if (frame.layers['star-rating']) frame.layers['star-rating'].value = ({ 10: 4.5, 11: 4 } as Record<number, number>)[utcHour(frame)] ?? 3;
+      if (utcHour(frame) === 10 && frame.layers.visibility) frame.layers.visibility.value = vis;
+    }));
+    expect((ranked.day.windows as { best_hour: string }[])[0]!.best_hour, `ranking vis=${vis}`).toBe(bestHour);
+  }
+
+  // Instructions and glossary quote the exact same shared thresholds.
+  expect(INSTRUCTIONS).toContain(`under ${reduced / 1000} km; under ${veryLow} m`);
+  const glossary = (await catalogAnswer(api(good).client, { place: null, words: ['visibility_m', 'windows', 'launch_hours'] }, options)).glossary!;
+  expect(glossary.visibility_m).toContain(`under ${reduced / 1000} km; under ${veryLow} m`);
+  expect(glossary.windows).toContain(`under ${veryLow} m`);
+  expect(glossary.windows).toContain(`under ${reduced / 1000} km`);
+  expect(glossary.launch_hours).toContain(`under ${reduced / 1000} km`);
+});
+
 it('counts the windows it leaves out, and opens none past the hourly map or after sunset', async () => {
   const broken = and(frame => { if ([9, 11, 13].includes(utcHour(frame)) && frame.layers['wind-gust-10m']) frame.layers['wind-gust-10m'].value = 16; });
   const { day } = await pointAt(broken);
@@ -708,6 +892,30 @@ it('counts the windows it leaves out, and opens none past the hourly map or afte
   const { day: found } = await find(broken);
   expect(found.groups[0]!.launches[0]).toMatchObject({ more_windows: 2 });
   expect((await pointAt(good, {}, Date.parse(`${near.date}T18:00:00Z`))).day).toMatchObject({ windows: [], kept_out: 'no-daylight-left' });
+});
+
+it('keeps a tile restriction with pilot directions and excludes the site from ranking', async () => {
+  const { lat, lon } = await languard();
+  vi.stubGlobal('fetch', siteFiles(section => { section.shut = (section.name as string[]).map((_, i) => i); }));
+  const here = { ...options, appOrigin: release() };
+  const { client } = api(good);
+  const point = await pointForecast(client, { lat, lon, model: 'gfs', days: 1, limits: { wind_from_deg: 180, wind_to_deg: 270 } }, here);
+  expect(point).toMatchObject({ launch: { restriction: 'unspecified', no_direction: true }, launch_wind_direction: 'your_directions' });
+  expect(await compareForecast(client, { lat, lon, days: 1 }, here)).toMatchObject({
+    launch: { name: 'Alp Languard-2550', restriction: 'unspecified' }, attribution: expect.stringContaining('ParaglidingEarth')
+  });
+  expect(await findLaunches(client, { ...near, days: 1 }, here)).toMatchObject({ reason: 'no_launch_with_known_direction' });
+});
+
+it('matches a restriction to its own name at coincident coordinates and preserves legacy gaps', async () => {
+  const names = ['Field', 'Tow', 'Slope', 'Bare'];
+  const sites = names.map(name => ({ name, lat: 0, lon: 0 }));
+  vi.stubGlobal('fetch', async () => Response.json({
+    pge: { name: names.slice(0, 3), lat: [0, 0, 0], lon: [0, 0, 0], wind: [0, 2, 0], shut: [0] },
+    osm: { name: ['Field', 'Bare'], lat: [0, 0], lon: [0, 0], wind: [8, 0] }
+  }));
+  const winds = await launchWinds(release(), sites, signal);
+  expect(sites.map(winds.get)).toEqual([{ restriction: 'unspecified' }, { wind: 2 }, undefined, { restriction: 'unknown' }]);
 });
 
 it('says when a launch has no direction, could not be read, or is only guessed', async () => {
@@ -953,7 +1161,7 @@ describe('past days', () => {
     expect(fullDay.groups[0]!.launches[0]!.xc).toEqual(day.best_launch.xc);
   });
 
-  it('keeps a long range short, and a past date alone reads up to yesterday', async () => {
+  it('keeps a long range short, and a past date alone reads three days or up to yesterday', async () => {
     const daily = Array.from({ length: 14 }, (_, i) => { const at = new Date(Date.parse('2026-10-17T04:00:00Z') + i * 86_400_000).toISOString(); return copy({ buildId: `${at.slice(0, 10).replaceAll('-', '')}T040000Z-00000000-0000-4000-8000-000000000000`, createdAt: at }); });
     const runs = [build, ...daily.reverse()], { answer } = await find(good, { date: '2026-10-18', days: 14, radius_km: 20 }, { runs, kept: runs }, later);
     expect(answer.days).toHaveLength(14);
@@ -970,6 +1178,29 @@ describe('past days', () => {
     await expect(find(good, { date: '2026-11-01', issued_days_before: 1 }, { kept: [build] }, tomorrow)).rejects.toThrow('is not kept yet: ask dates up to 2026-10-31');
     // Asked without days, the range stops at the last day that run can speak for.
     expect((await find(good, { date: '2026-10-31', issued_days_before: 1, days: undefined }, { kept: [build] }, tomorrow)).answer.days.map(day => day.date)).toEqual(['2026-10-31']);
+  });
+
+  it('shortens only the default overnight range at the last retained issue date', async () => {
+    const { lat, lon } = await languard();
+    const { client, calls } = api(good, { kept: [build] });
+    const at = { ...options, now: () => Date.parse('2026-10-31T12:00Z') };
+    const night = { lat, lon, model: 'gfs', date: '2026-10-31', issued_days_before: 1, include_night: true };
+    await expect(pointForecast(client, { ...night, days: 2 }, at)).rejects.toThrow('ask dates up to 2026-10-31');
+    expect(calls).toHaveLength(0);
+    const one = await pointForecast(client, night, at);
+    expect(one.days.map(day => day.date)).toEqual(['2026-10-31']);
+    expect(one.days).toEqual((await pointForecast(client, { ...night, days: 1 }, at)).days);
+    expect(one.days[0]).toMatchObject({ hours: expect.arrayContaining([expect.objectContaining({ local_time: '22:00' })]) });
+    const day = await pointForecast(client, { ...night, include_night: false }, at);
+    expect(day.days.map(d => d.date)).toEqual(['2026-10-31']);
+    const two = await pointForecast(client, { ...night, issued_days_before: 2 }, at);
+    expect(two.days.map(d => d.date)).toEqual(['2026-10-31', '2026-11-01']);
+    const last = await pointForecast(client, { ...night, issued_days_before: 2, date: '2026-11-01' }, at);
+    expect(last.days.map(d => d.date)).toEqual(['2026-11-01']);
+    // At 02:00 UTC on Oct 31 it is still Oct 30 at Woodstock.
+    const west = await pointForecast(client, { ...night, lat: 38.8706, lon: -78.45, date: '2026-10-30' },
+      { ...options, now: () => Date.parse('2026-10-31T02:00Z') });
+    expect(west.days.map(d => d.date)).toEqual(['2026-10-30']);
   });
 
   it('gives a past day at a named launch from its kept launch file, as find judged it', async () => {
@@ -1001,11 +1232,124 @@ describe('past days', () => {
     }
   });
 
-  it('keeps past days at named launches only, and says the nearest', async () => {
-    const { client, calls } = api(good, { kept: [build] });
-    const point = await pointForecast(client, { lat: 46.5, lon: 10, date: '2026-10-30', days: 1 }, { ...options, now: () => later });
-    expect(point).toMatchObject({ reason: 'past_days_kept_at_named_launches', nearest_launch: { name: expect.any(String), distance_km: expect.any(Number) }, days: [{ date: '2026-10-30', kind: 'not_kept' }] });
+  it('reads a past day at the nearest named launch within 3 km and says which; further off it names the nearest', async () => {
+    const { client, calls } = api(good, { kept: [build] }), { launches } = await nearbyLaunches(options.appOrigin, place, 20, undefined, signal), launch = launches[0]!;
+    // About a kilometre north of the launch: a house below it.
+    const near = await pointForecast(client, { lat: launch.lat + 0.009, lon: launch.lon, date: '2026-10-30', days: 1 }, { ...options, now: () => later });
+    // Another launch may be nearer still: the answer names the one it read, and how far it is.
+    expect(near).toMatchObject({ read_at_launch: { name: expect.any(String), distance_km: expect.any(Number) }, days: [{ date: '2026-10-30', kind: 'map' }] });
+    expect((near as unknown as { read_at_launch: { distance_km: number } }).read_at_launch.distance_km).toBeLessThanOrEqual(1.1);
+    calls.length = 0;
+    const far = await pointForecast(client, { lat: launch.lat + 0.2, lon: launch.lon + 0.4, date: '2026-10-30', days: 1 }, { ...options, now: () => later });
+    expect(far).toMatchObject({ reason: 'past_days_kept_at_named_launches', nearest_launch: { name: expect.any(String), distance_km: expect.any(Number) }, days: [{ date: '2026-10-30', kind: 'not_kept' }] });
+    expect(far).not.toHaveProperty('read_at_launch');
     expect(calls).toEqual([]);
+  });
+
+  it('names the other launches near a house, and takes the hours of a few past days a call', async () => {
+    const { client } = api(good, { kept: [build] }), { launches } = await nearbyLaunches(options.appOrigin, place, 20, undefined, signal), launch = launches[0]!;
+    const house = { lat: launch.lat + 0.009, lon: launch.lon };
+    const near = await pointForecast(client, { ...house, date: '2026-10-30', days: 1 }, { ...options, now: () => later }) as unknown as { read_at_launch: { name: string }; other_launches_within_3_km?: { name: string; lat: number; lon: number; distance_km: number }[] };
+    const within = (await nearbyLaunches(options.appOrigin, house, 3, undefined, signal)).launches;
+    // The launch read is not among the others; each of them can be asked by its own coordinates.
+    expect(near.other_launches_within_3_km ?? []).toHaveLength(Math.min(within.length - 1, 5));
+    for (const other of near.other_launches_within_3_km ?? []) expect(other).toMatchObject({ lat: expect.any(Number), lon: expect.any(Number), distance_km: expect.any(Number) });
+    // Hour by hour, a long stretch would be hundreds of kB.
+    await expect(pointForecast(client, { lat: launch.lat, lon: launch.lon, date: '2026-10-20', days: 8, detail: 'hours' }, { ...options, now: () => later })).rejects.toThrow('Hours for up to 7 days a call');
+    await expect(pointForecast(client, { lat: launch.lat, lon: launch.lon, date: '2026-10-20', days: 8, include_night: true }, { ...options, now: () => later })).rejects.toThrow('Hours for up to 7 days a call');
+    expect((await pointForecast(client, { lat: launch.lat, lon: launch.lon, date: '2026-10-28', days: 3, detail: 'hours' }, { ...options, now: () => later })).days).toHaveLength(3);
+  });
+
+  it('says a past point day is unread for want of requests, newest days read first', async () => {
+    const runs = [build, ...dayRuns('2026-10-20', 8)], { client } = api(good, { runs, kept: runs }), { launches } = await nearbyLaunches(options.appOrigin, place, 20, undefined, signal), launch = launches[0]!;
+    const read = client.launchTile.bind(client);
+    let left = 3;
+    client.launchTile = async (...args) => left-- > 0 ? read(...args) : Promise.reject(new UpstreamLimitError());
+    const { days } = await pointForecast(client, { lat: launch.lat, lon: launch.lon, date: '2026-10-20', days: 8 }, { ...options, now: () => later }) as unknown as { days: { kind: string; unread_reason?: string }[] };
+    expect(days.slice(5).map(day => day.kind)).toEqual(['map', 'map', 'map']);
+    expect(days.slice(0, 5).map(day => [day.kind, day.unread_reason])).toEqual(Array.from({ length: 5 }, () => ['unread', 'budget']));
+  });
+
+  it('refuses more past days than one call reads, with the days that fit, and reads no day past the request cap', async () => {
+    // A run kept each of 99 days, at a launch: the months' lists for each model leave fewer than 99 days of requests.
+    const daily = dayRuns('2026-07-24', 99);
+    const runs = [build, ...daily], { launches } = await nearbyLaunches(options.appOrigin, place, 20, undefined, signal), launch = launches[0]!;
+    let mock = api(good, { runs, kept: runs });
+    const point = (days: number) => pointForecast((mock = api(good, { runs, kept: runs })).client, { lat: launch.lat, lon: launch.lon, date: '2026-07-24', days }, { ...options, now: () => later });
+    const refusal = await point(99).catch((error: Error) => error.message), fit = Number(/^Too many past days for one call: ask (\d+) days at a time$/.exec(refusal as string)![1]);
+    expect(fit).toBeLessThan(99);
+    // Every day that fits is read, each from its own run, inside the request cap.
+    expect((await point(fit)).days.map(day => day.kind)).toEqual(Array.from({ length: fit }, () => 'map'));
+    expect(mock.calls.length).toBeLessThanOrEqual(200);
+  }, 30_000);
+
+  it('keeps the nearer of two launches as far away in different tiles, and names days that are then taken', async () => {
+    // Above Courmayeur: launches at 5.748 and 5.750 km, either side of a tile edge; a metre north they are as far to the metre.
+    const runs = [build, ...dayRuns('2026-07-24', 99)];
+    for (const lat of [45.79965, 45.79963405910499]) {
+      const ask = (days: number) => find(good, { lat, lon: 7.007845, radius_km: undefined, days, date: '2026-07-24' }, { runs, kept: runs }, later);
+      const refusal = await ask(99).catch((error: Error) => error.message), fewer = Number(/^Too many past days for one call here: ask (\d+) days at a time$/.exec(refusal as string)![1]);
+      expect(fewer).toBeLessThan(99);
+      const { answer, calls } = await ask(fewer);
+      // Each day's run is read (the fixture's tile holds no row for these launches).
+      expect(answer.days.map(day => day.kind)).toEqual(Array.from({ length: fewer }, () => 'not_kept'));
+      expect(calls.length).toBeLessThanOrEqual(200);
+      // To the metre where a tenth of a kilometre would drop the nearer one, which fits.
+      if (lat === 45.79965) expect(answer).toMatchObject({ radius_km: 5.75, launches_in_radius: 1 });
+    }
+  }, 60_000);
+
+  it('refuses more past days than fit around a place, as days, and reads every day of what fits', async () => {
+    const runs = [build, ...dayRuns('2026-07-24', 99)];
+    // Without a radius: said as days, never as a model that covers nothing.
+    const found = await find(good, { radius_km: undefined, days: 99, date: '2026-07-24' }, { runs, kept: runs }, later).catch((error: Error) => error.message);
+    const fewer = Number(/^Too many past days for one call here: ask (\d+) days at a time$/.exec(found as string)![1]);
+    expect(fewer).toBeLessThan(99);
+    const long = await find(good, { radius_km: undefined, days: fewer, date: '2026-07-24' }, { runs, kept: runs }, later);
+    expect(long.answer.days.map(day => day.kind)).toEqual(Array.from({ length: fewer }, () => 'map'));
+    expect(long.answer.radius_km).toBeGreaterThanOrEqual(5);
+    expect(long.calls.length).toBeLessThanOrEqual(200);
+  }, 30_000);
+
+  it('where no model has every day: a day another model kept is no_run, and the days a refusal names are taken', async () => {
+    // A finer model kept from day 2, the coarser ones' last run on day 9, which leaves them without day 12: the finer has as many days and is chosen.
+    const daily = dayRuns('2026-07-24', 12).reverse(), fine = daily.slice(1).map(run => copy({ model: 'icon-ch1' }, run)), coarse = daily.slice(0, 9);
+    const runs = [build, ...[...coarse, ...fine, ...coarse.map(run => copy({ model: 'icon-eu' }, run))].reverse()], setup = { runs, kept: runs };
+    const { answer } = await find(good, { radius_km: 13, days: 12, date: '2026-07-24' }, setup, later);
+    expect(answer).toMatchObject({ model: 'icon-ch1', model_reason: 'most_days', kept_since: '2026-07-24' });
+    expect(answer.days.map(day => day.kind)).toEqual(['no_run', ...Array.from({ length: 11 }, () => 'map')]);
+    // Near Nice at 300 km the finer model covers fewer tiles than the one fewer days choose: the days named are for that one.
+    const ask = (days: number) => find(good, { lat: 43.75, lon: 7.3, radius_km: 300, days, date: '2026-07-24' }, setup, later);
+    const refusal = await ask(12).catch((error: Error) => error.message), named = Number(/ask (\d+) days at a time/.exec(refusal as string)![1]);
+    expect((await ask(named)).answer.days).toHaveLength(named);
+  }, 30_000);
+
+  it('asks the API only for the runs that can speak for the days, however far back', async () => {
+    const { calls, answer } = await find(good, { date: '2026-10-30' }, { kept: [build] }, later + 200 * 86_400_000);
+    expect(answer.days[0]).toMatchObject({ date: '2026-10-30', kind: 'map' });
+    expect(calls.filter(path => path.endsWith('/runs')).length).toBeGreaterThan(0);
+    // Only the month whose runs can reach the day.
+    expect(new Set(queries)).toEqual(new Set(['month=2026-10']));
+  });
+
+  it('leaves the hour lists out of a long past stretch at a point, and keeps them for a few days', async () => {
+    const { client } = api(good, { kept: [build] }), { launches } = await nearbyLaunches(options.appOrigin, place, 20, undefined, signal), launch = launches[0]!;
+    const read = async (date: string, days: number) => (await pointForecast(client, { lat: launch.lat, lon: launch.lon, date, days }, { ...options, now: () => later })).days.find(day => day.kind === 'map') as unknown as { summary: Record<string, unknown> };
+    const long = await read('2026-10-27', 4), short = await read('2026-10-29', 2);
+    expect(short.summary).toHaveProperty('stars_by_hour');
+    expect(long.summary).not.toHaveProperty('stars_by_hour');
+    expect(long.summary).not.toHaveProperty('clear_hours');
+    expect(long.summary).toMatchObject({ warning_hours: [], max_gust_mps: expect.any(Number) });
+    expect(JSON.stringify(long).length).toBeLessThan(900);
+  });
+
+  it('ranks up to 20 launches across days and counts the rest', async () => {
+    const { answer } = await find(good, { date: '2026-10-27', days: 4 }, { kept: [build] }, later);
+    const { top_launches: top, places_with_a_window: all } = answer as unknown as { top_launches: unknown[]; places_with_a_window: number };
+    // The count is of 3 km clusters, as the rows are: with under 20 of them, every one is listed.
+    expect(top.length).toBeGreaterThan(1);
+    expect(all).toBe(top.length);
+    expect(answer.days.find(day => day.kind === 'map')).toHaveProperty('best_launch');
   });
 
   it('judges a run made during the day only from its first hour', async () => {
@@ -1025,17 +1369,111 @@ describe('past days', () => {
     const wide = await find(good, { radius_km: undefined }, { kept: [build] }, later);
     expect(wide.answer).toMatchObject({ radius_km: 200 });
     // A run kept each of 14 days.
-    const daily = Array.from({ length: 14 }, (_, i) => { const at = new Date(Date.parse('2026-10-18T04:00:00Z') + i * 86_400_000).toISOString(); return copy({ buildId: `${at.slice(0, 10).replaceAll('-', '')}T040000Z-00000000-0000-4000-8000-000000000000`, createdAt: at }); });
-    const runs = [build, ...daily.reverse()];
-    await expect(find(good, { radius_km: 300, days: 14, date: '2026-10-18' }, { runs, kept: runs }, later)).rejects.toThrow(/ask fewer days or a smaller radius_km \(\d+ days fit at 300 km\)/);
-  });
+    const daily = dayRuns('2026-10-18', 14);
+    const runs = [build, ...daily.filter(run => run.manifest.createdAt !== build.manifest.createdAt)];
+    const refusal = await find(good, { radius_km: 300, days: 14, date: '2026-10-18' }, { runs, kept: runs }, later).catch((error: Error) => error.message);
+    const [, fewer, narrower] = /^Too many launches over 14 past days at 300 km: ask (\d+) days at a time, or radius_km ([\d.]+)$/.exec(refusal as string)!;
+    // Without a radius the same days are answered in the widest circle that fits, and it says so.
+    const fitted = await find(good, { radius_km: undefined, days: 14, date: '2026-10-18' }, { runs, kept: runs }, later);
+    expect(fitted.answer.radius_km).toBeLessThan(200);
+    expect(fitted.answer).toMatchObject({ radius_reason: expect.stringContaining('ask fewer days for a wider circle') });
+    // The radius shown is the one applied: asked back, it gives the same launches, and one step wider is refused.
+    const again = await find(good, { radius_km: fitted.answer.radius_km, days: 14, date: '2026-10-18' }, { runs, kept: runs }, later);
+    expect(again.answer).toMatchObject({ radius_km: fitted.answer.radius_km, launches_in_radius: fitted.answer.launches_in_radius });
+    expect(again.answer).not.toHaveProperty('radius_reason');
+    await expect(find(good, { radius_km: Math.round(fitted.answer.radius_km * 10 + 1) / 10, days: 14, date: '2026-10-18' }, { runs, kept: runs }, later)).rejects.toThrow('Too many launches');
+    // What a refusal names is accepted: its radius for these days, its days for that radius.
+    expect((await find(good, { radius_km: Number(narrower), days: 14, date: '2026-10-18' }, { runs, kept: runs }, later)).answer.days).toHaveLength(14);
+    expect((await find(good, { radius_km: 300, days: Number(fewer), date: '2026-10-18' }, { runs, kept: runs }, later)).answer.days).toHaveLength(Number(fewer));
+    await expect(find(good, { radius_km: 300, days: Number(fewer) + 1, date: '2026-10-18' }, { runs, kept: runs }, later)).rejects.toThrow('Too many launches');
+    // Every day is read from its own run, and every tile planned: none is left unread for want of requests.
+    expect(fitted.answer.days.map(day => day.kind)).toEqual(Array.from({ length: 14 }, () => 'map'));
+    expect(fitted.answer.days.every(day => !('launches_unread' in day))).toBe(true);
+    expect(fitted.calls.length).toBeLessThanOrEqual(200);
+    expect(fitted.calls.filter(path => path.includes('/launches/')).length).toBeGreaterThan(100);
+  }, 30_000);
 
   it('says how to ask what it cannot answer', async () => {
-    await expect(find(good, { date: '2026-10-10' }, { kept: [build] }, later)).rejects.toThrow('Past days reach back 21 days there, to 2026-10-11');
+    // Any date can be asked: one before the first kept run says so, with when runs are kept from.
+    expect((await find(good, { date: '2026-06-01', days: 2 }, { kept: [build] }, later)).answer).toMatchObject({ kept_since: '2026-10-30', days: [{ kind: 'not_kept' }, { kind: 'not_kept' }] });
     await expect(find(good, { days: 8 })).rejects.toThrow('Up to 7 coming days');
     await expect(find(good, { issued_days_before: 2, days: 3 })).rejects.toThrow('is not kept yet: ask dates up to 2026-10-31');
     // No run kept yet, and an API without the history routes.
     expect((await find(good, {}, { kept: [] }, later)).answer.days).toEqual([expect.objectContaining({ kind: 'not_kept' })]);
     expect((await find(good, {}, { kept: undefined }, later)).answer.days).toEqual([expect.objectContaining({ kind: 'unread' })]);
+  });
+
+  it('returns only a named 33-hour run’s issued hours while Auto and find keep the longer forecast', async () => {
+    const ch1 = copy({ model: 'icon-ch1', buildId: '20261030T021201Z-00000000-0000-4000-8000-000000000000', createdAt: '2026-10-30T02:12:01.000Z' },
+      fixtureProfileBuild({ frameHours: Array.from({ length: 33 }, (_, i) => i + 1), mapFrameCount: 33 }));
+    const runs = [ch1, build], setup = { runs, kept: runs }, { lat, lon } = await languard();
+    const request = { lat, lon, date: '2026-10-31', days: 1, issued_days_before: 1 };
+    const clock = { ...options, now: () => later }, named = api(good, setup);
+    const answer = await pointForecast(named.client, { ...request, model: 'icon-ch1' }, clock);
+    expect(answer).toMatchObject({ model_reason: 'asked_model', days: [{ kind: 'map', run: ch1.manifest.buildId, partial: true }] });
+    const day = answer.days[0]!;
+    expect('hours' in day && day.hours?.map(hour => hour.local_time)).toEqual(['06:00', '07:00', '08:00', '09:00', '10:00']);
+    const pinned = await pointForecast(named.client, { ...request, model: 'icon-ch1', run: ch1.manifest.buildId }, clock);
+    expect(answer.days).toEqual(pinned.days);
+
+    const auto = api(good, setup), point = await pointForecast(auto.client, request, clock);
+    const found = await find(good, { date: request.date, issued_days_before: 1 }, setup, later);
+    for (const result of [point, found.answer]) expect(result).toMatchObject({ model: 'gfs', days: [{ run: build.manifest.buildId }] });
+    expect([...auto.calls, ...found.calls].filter(path => path.startsWith('/v1/history/icon-ch1/runs/'))).toEqual([]);
+  });
+
+  it('skips a finer truncated model for an eligible complete model consistently in find and point', async () => {
+    const ch1 = copy({ model: 'icon-ch1', buildId: '20261030T050000Z-00000000-0000-4000-8000-000000000000', createdAt: '2026-10-30T05:00:00.000Z' });
+    const mixed = { runs: [ch1, build], kept: [ch1, build], complete: (model: string) => model !== 'icon-ch1' };
+    const { lat, lon } = await languard();
+
+    // Both find and point choose the fully listed eligible model (gfs) and never read the truncated finer model's manifest or tiles.
+    const found = await find(good, {}, mixed, later);
+    const pointApi = api(good, mixed);
+    const point = await pointForecast(pointApi.client, { lat, lon, date: '2026-10-30', days: 1 }, { ...options, now: () => later });
+    expect(found.answer).toMatchObject({ basis: 'forecast_not_observed', model: 'gfs', model_reason: 'finest_with_every_day', days: [{ date: '2026-10-30', kind: 'map', run: build.manifest.buildId }] });
+    expect(point).toMatchObject({ basis: 'forecast_not_observed', model: 'gfs', model_reason: 'finest_with_every_day', days: [{ date: '2026-10-30', kind: 'map', run: build.manifest.buildId }] });
+    expect(found.calls.filter(path => path.startsWith('/v1/history/icon-ch1/runs/'))).toEqual([]);
+    expect(pointApi.calls.filter(path => path.startsWith('/v1/history/icon-ch1/runs/'))).toEqual([]);
+
+    // Same consistent choice when asking the next day with issued_days_before: 1 (same issue date 2026-10-30).
+    const foundIssued = await find(good, { date: '2026-10-31', issued_days_before: 1 }, mixed, later);
+    const pointIssuedApi = api(good, mixed);
+    const pointIssued = await pointForecast(pointIssuedApi.client, { lat, lon, date: '2026-10-31', days: 1, issued_days_before: 1 }, { ...options, now: () => later });
+    expect(foundIssued.answer).toMatchObject({ basis: 'forecast_not_observed', model: 'gfs', model_reason: 'finest_with_every_day', days: [{ date: '2026-10-31', run: build.manifest.buildId }] });
+    expect(pointIssued).toMatchObject({ basis: 'forecast_not_observed', model: 'gfs', model_reason: 'finest_with_every_day', days: [{ date: '2026-10-31', run: build.manifest.buildId }] });
+    expect(foundIssued.calls.filter(path => path.startsWith('/v1/history/icon-ch1/runs/'))).toEqual([]);
+    expect(pointIssuedApi.calls.filter(path => path.startsWith('/v1/history/icon-ch1/runs/'))).toEqual([]);
+  });
+
+  it('emits no windows or rankings from unproven truncated days and keeps explicit point pins intact', async () => {
+    const ch1 = copy({ model: 'icon-ch1', buildId: '20261030T050000Z-00000000-0000-4000-8000-000000000000', createdAt: '2026-10-30T05:00:00.000Z' });
+    const truncatedOnly = { runs: [ch1], kept: [ch1], complete: () => false };
+    const { lat, lon } = await languard();
+
+    // When only the truncated model is present, find and point return unread with zero manifest/tile reads, no windows, and no rankings.
+    const unreadFind = await find(good, { goal: 'xc' }, truncatedOnly, later);
+    const unreadPointApi = api(good, truncatedOnly);
+    const unreadPoint = await pointForecast(unreadPointApi.client, { lat, lon, date: '2026-10-30', days: 1, goal: 'xc' }, { ...options, now: () => later });
+    expect(unreadFind.answer).toMatchObject({ basis: 'forecast_not_observed', model: 'icon-ch1', runs: {}, days: [{ date: '2026-10-30', kind: 'unread' }] });
+    expect(unreadFind.answer).not.toHaveProperty('days_ranked');
+    expect(unreadFind.answer.days[0]).not.toHaveProperty('groups');
+    expect(unreadFind.calls.filter(path => path.startsWith('/v1/history/icon-ch1/runs/'))).toEqual([]);
+    expect(unreadPoint).toMatchObject({ basis: 'forecast_not_observed', model: 'icon-ch1', runs: {}, days: [{ date: '2026-10-30', kind: 'unread' }] });
+    expect(unreadPoint).not.toHaveProperty('days_ranked');
+    expect(unreadPoint.days[0]).not.toHaveProperty('windows');
+    expect(unreadPointApi.calls.filter(path => path.startsWith('/v1/history/icon-ch1/runs/'))).toEqual([]);
+
+    // An empty truncated list also yields unread (never not_kept) with zero manifest reads.
+    const emptyTruncated = await find(good, {}, { runs: [ch1], kept: [], complete: () => false }, later);
+    expect(emptyTruncated.answer.days).toEqual([expect.objectContaining({ date: '2026-10-30', kind: 'unread' })]);
+    expect(emptyTruncated.calls.filter(path => path.startsWith('/v1/history/icon-ch1/runs/'))).toEqual([]);
+
+    // Explicit historical point run pins bypass list selection even when that model's list is truncated.
+    const pinnedApi = api(good, truncatedOnly);
+    const pinned = await pointForecast(pinnedApi.client, { lat, lon, date: '2026-10-30', days: 1, model: 'icon-ch1', run: ch1.manifest.buildId }, { ...options, now: () => later });
+    expect(pinned).toMatchObject({ basis: 'forecast_not_observed', model: 'icon-ch1', model_reason: 'asked_run', days: [{ date: '2026-10-30', kind: 'map', run: ch1.manifest.buildId }] });
+    expect((pinned.days[0] as unknown as { windows: unknown[] }).windows.length).toBeGreaterThan(0);
+    expect(pinnedApi.calls.some(path => path.endsWith('/runs'))).toBe(false);
   });
 });

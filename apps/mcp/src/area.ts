@@ -1,18 +1,20 @@
 import { localMs, mosaicTexelAt, nextDay, siteDay, type PinnedBuild } from '@av/client';
 import { convergenceLines, extentM, LINE_MIN_CELLS, LINE_MIN_EXTENT_M } from '@av/client/convergence-lines';
 import { resolveSiteTimeZone } from '@av/client/timezone';
-import { distanceM, gridSpacingM, lonNear, METRES_PER_DEGREE, normalizeLon, prepareGridGeometry, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
+import { bearingDeg, destinationPoint, distanceM, gridSpacingM, lonNear, METRES_PER_DEGREE, normalizeLon, prepareGridGeometry, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { CONVERGENCE_LINE_LEVELS, CONVERGENCE_LINE_MAX_SPACING_M, convergenceScale, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_VALID } from '@av/contracts/layers';
 import { LIGHTNING_MODELS } from '@av/contracts/model-options';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
+import { STAR_RATING_PARAMETERS } from '@av/soaring';
 import { boltLevel } from '@av/contracts/wind-data';
 import { boxCells, readFields, type FieldMissing, type FieldRead } from './fields.ts';
-import { autoPicker, basis, covers, today, type Options, type Place } from './runs.ts';
+import { autoPicker, basis, covers, pinnedBuild, today, type Options, type Place } from './runs.ts';
 import { localTime } from './hours.ts';
 import type { LaunchClient } from './upstream.ts';
 
-type AreaPart = 'storms' | 'rain' | 'convergence';
-export const AREA_PARTS = ['storms', 'rain', 'convergence'] as const satisfies readonly AreaPart[];
+const DEFAULT_PARTS = ['storms', 'rain', 'convergence'] as const;
+export const AREA_PARTS = [...DEFAULT_PARTS, 'lift'] as const;
+type AreaPart = (typeof AREA_PARTS)[number];
 
 interface AreaRequest extends Place {
   readonly radius_km?: number;
@@ -26,13 +28,13 @@ interface AreaRequest extends Place {
 
 /** Requests one call may make, retries included, and how long it may read before answering with what arrived. */
 const AREA_REQUESTS = 40, AREA_MS = 20_000;
-/** Padded box sides, in cells: rain at the finest level that fits 60 (≤ 2×2 tiles), Convergence lines on native cells within 120 (≤ 3×3). */
-const RAIN_CELLS = 60, LINE_CELLS = 120;
+/** Padded box sides, in cells: rain and lift at the finest level that fits 60 (≤ 2×2 tiles), Convergence lines on native cells within 120 (≤ 3×3). */
+const AREA_CELLS = 60, LINE_CELLS = 120;
 /** Calls working at once per isolate, each holding up to about 4 MB; the next polls up to this long for a self-expiring lease. */
 const AREA_CALLS = 4, AREA_WAIT_MS = 2_000, AREA_LEASE_MS = AREA_MS + 1_000, AREA_POLL_MS = 25;
 const RINGS_KM = [10, 25, 50, 100];
 /** Rain shares count cells at ≥ 0.1 mm/h (drawn) and ≥ 1 mm/h (the star rule's wet hours). */
-const WET_MMH = 0.1, HEAVY_MMH = 1;
+const WET_MMH = 0.1, HEAVY_MMH = STAR_RATING_PARAMETERS.rainHazardMmPerHour;
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
 const AXES = ['N-S', 'NE-SW', 'E-W', 'SE-NW'] as const;
 const LEVELS = ['none', 'dry_lightning', 'thunderstorm', 'thunderstorm_lightning_modelled'] as const;
@@ -41,7 +43,7 @@ const LEVELS_MEANING = { dry_lightning: 'model lightning with CAPE nearby and li
 const SCORED = new Set(['gfs', 'rrfs']);
 const HOUR = 3_600_000;
 
-export class AreaBusyError extends Error { constructor() { super('Too many area reads at once. Try again in a few seconds'); } }
+export class AreaBusyError extends Error { constructor() { super('Too many map reads at once. Try again in a few seconds'); } }
 
 // Self-expiring per-request leases ensure cancelled Worker IoContexts release capacity even when `finally` skips.
 const leases = new Map<symbol, number>();
@@ -60,12 +62,12 @@ function pollWait(signal: AbortSignal, ms: number): Promise<void> {
 }
 
 /** Holds one of `AREA_CALLS` self-expiring leases for `work`, polling up to `AREA_WAIT_MS` (or until `signal` aborts) for one. */
-async function slot<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
+export async function slot<T>(signal: AbortSignal, work: () => Promise<T>, exclusive = false): Promise<T> {
   signal.throwIfAborted();
   const startMs = Date.now(), deadline = startMs + AREA_WAIT_MS;
   let nowMs = startMs, waited = 0;
   pruneLeases(nowMs);
-  while (leases.size >= AREA_CALLS) {
+  while (leases.size >= (exclusive ? 1 : AREA_CALLS)) {
     const remaining = Math.min(deadline - nowMs, AREA_WAIT_MS - waited);
     if (remaining <= 0) throw new AreaBusyError();
     const step = Math.min(AREA_POLL_MS, remaining);
@@ -75,40 +77,18 @@ async function slot<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> 
     nowMs = Math.max(Date.now(), startMs + waited);
     pruneLeases(nowMs);
   }
-  const token = Symbol();
-  leases.set(token, nowMs + AREA_LEASE_MS);
-  const release = () => { leases.delete(token); };
+  const tokens = Array.from({ length: exclusive ? AREA_CALLS : 1 }, () => Symbol());
+  for (const token of tokens) leases.set(token, nowMs + AREA_LEASE_MS);
+  const release = () => { for (const token of tokens) leases.delete(token); };
   signal.addEventListener('abort', release, { once: true });
   try { return await work(); } finally { signal.removeEventListener('abort', release); release(); }
 }
 
 const RAD = Math.PI / 180;
-const bearing = (from: Place, to: Place) => {
-  const dLon = (to.lon - from.lon) * RAD;
-  const y = Math.sin(dLon) * Math.cos(to.lat * RAD), x = Math.cos(from.lat * RAD) * Math.sin(to.lat * RAD) - Math.sin(from.lat * RAD) * Math.cos(to.lat * RAD) * Math.cos(dLon);
-  return (Math.atan2(y, x) / RAD + 360) % 360;
-};
 const sector = (deg: number) => Math.floor((deg + 22.5) / 45) % 8;
 const floorTo = (km: number, step: number) => Math.floor(km / step) * step;
 /** `count` of `of` to 2 decimals, never rounded to 0 or to 1 when it is neither. */
 const share = (count: number, of: number) => !count ? 0 : count >= of ? 1 : Math.min(0.99, Math.max(0.01, Math.round(count / of * 100) / 100));
-
-/** The point `km` from `from` toward `deg`, on the sphere. */
-function destination(from: Place, deg: number, km: number): Place {
-  const d = km * 1000 / (METRES_PER_DEGREE / RAD), b = deg * RAD, lat1 = from.lat * RAD, lon1 = from.lon * RAD;
-  const lat = Math.asin(Math.max(-1, Math.min(1, Math.sin(lat1) * Math.cos(d) + Math.cos(lat1) * Math.sin(d) * Math.cos(b))));
-  const lon = lon1 + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(lat1), Math.cos(d) - Math.sin(lat1) * Math.sin(lat));
-  return { lat: lat / RAD, lon: normalizeLon(lon / RAD) };
-}
-
-/** Kilometres a native cell spans along x and y at the place (a lat/lon grid's cells narrow away from the equator). */
-function cellSides(geometry: GridGeometry, place: Place, spacingM: number): { x: number; y: number } {
-  const at = geometry.geographicToGrid(place.lat, place.lon), d = 0.05;
-  const east = geometry.geographicToGrid(place.lat, normalizeLon(place.lon + d)), up = geometry.geographicToGrid(place.lat + d, place.lon);
-  if (!at || !east || !up) return { x: spacingM / 1000, y: spacingM / 1000 };
-  const kmEast = d * METRES_PER_DEGREE * Math.cos(place.lat * RAD) / 1000, kmNorth = d * METRES_PER_DEGREE / 1000;
-  return { x: kmEast / Math.max(1e-6, Math.hypot(east.x - at.x, east.y - at.y)), y: kmNorth / Math.max(1e-6, Math.hypot(up.x - at.x, up.y - at.y)) };
-}
 
 /** The lon/lat box around the circle, clamped at the poles and full longitude when it reaches a pole or spans 360°. @internal */
 export function circleBox(place: Place, km: number): GeographicBounds {
@@ -144,7 +124,7 @@ function lattice(read: FieldRead, grid: Grid, geometry: GridGeometry, place: Pla
   for (let u = -steps; u <= steps; u++) for (let v = -steps; v <= steps; v++) {
     const r = Math.hypot(u, v) * spacing;
     if (r > radiusKm) continue;
-    const deg = (Math.atan2(u, v) / RAD + 360) % 360, point = destination(place, deg, r), found = mosaicTexelAt(box, grid, geometry, point.lat, point.lon);
+    const deg = (Math.atan2(u, v) / RAD + 360) % 360, point = destinationPoint(place, deg, r * 1000), found = mosaicTexelAt(box, grid, geometry, point.lat, point.lon);
     const texel = found >= 0 && read.covered[found] ? found : -1;
     km[count] = r; edge[count] = texel >= 0 ? Math.max(0, Math.min(r, centreKm(texel) - halfDiagonal)) : r; sectors[count] = sector(deg); texels[count] = texel;
     count++;
@@ -152,6 +132,11 @@ function lattice(read: FieldRead, grid: Grid, geometry: GridGeometry, place: Pla
   return { radiusKm, km, edge, sectors, texels, count };
 }
 type Lattice = ReturnType<typeof lattice>;
+
+/** Points in a coarse cell can share its edge distance. Take the nearest sample for the bearing. */
+const closer = ({ edge, km }: Lattice, p: number, best: number) =>
+  best < 0 || edge[p]! < edge[best]! || (edge[p] === edge[best] && km[p]! < km[best]!);
+const directionOf = ({ km, sectors }: Lattice, p: number) => km[p]! < 2.5 ? 'here' : COMPASS[sectors[p]!]!;
 
 /** Hours as `HH:MM-HH:MM` spans of consecutive steps of the day (a lone hour as `HH:MM`). */
 function spans(hours: ReadonlyArray<{ index: number; label: string }>): string[] {
@@ -170,17 +155,17 @@ interface Hour { readonly id: string; readonly index: number; readonly ms: numbe
 /** The hours ahead, whether hours ahead fall outside the run (`holes`: `early` before it starts, `late` after it ends; `lineGaps`: the daylight ones), and the answer's depth. */
 interface Day { readonly ahead: readonly Hour[]; readonly holes: boolean; readonly early: boolean; readonly late: boolean; readonly lineGaps: readonly Hour[]; readonly detail: boolean }
 
-/** The `area` tool: storm bolts, rain and Convergence lines within a radius of a place on one local day, from the map's own fields. */
+/** The `area` tool: storm bolts, rain, Convergence lines and lift within a radius of a place on one local day, from the map's own fields. */
 export async function areaForecast(api: LaunchClient, request: AreaRequest, options: Options) {
   const place = { lat: request.lat, lon: request.lon }, now = options.now(), radiusKm = request.radius_km ?? 50;
   const zone = resolveSiteTimeZone(place.lat, place.lon), timeZone = zone.timeZone, localToday = today(now, timeZone), date = request.date ?? localToday;
-  const parts = new Set<AreaPart>(request.parts ?? AREA_PARTS);
+  const parts = new Set<AreaPart>(request.parts ?? DEFAULT_PARTS);
   const head = { now_utc: new Date(now).toISOString(), place: { lat: place.lat, lon: place.lon, time_zone: timeZone, today: localToday }, date, radius_km: radiusKm };
   if (date < localToday) return { ...head, kind: 'past' as const, reason: 'map fields are not kept for past days' };
   const asked = request.model && request.model !== 'auto' ? request.model : null;
   if (asked && !covers(asked, place)) return { ...head, kind: 'not_covered' as const };
   const build: PinnedBuild | null = asked
-    ? await (request.run ? api.run(asked, request.run, { signal: options.signal }) : api.latest(asked, { signal: options.signal }))
+    ? await pinnedBuild(api, asked, request.run, options.signal)
     : await autoPicker(api, place, options.signal, options.now)(date, timeZone);
   if (!build) return { ...head, kind: 'not_mapped' as const, reason: 'no model maps this day here' };
 
@@ -213,7 +198,9 @@ export async function areaForecast(api: LaunchClient, request: AreaRequest, opti
   const afterAhead = afterRun.filter(hour => !hour.past), ahead = hours.filter(hour => !hour.past), past = all.filter(hour => hour.past);
 
   const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')!.grid, geometry = prepareGridGeometry(grid), spacingM = gridSpacingM(grid);
-  const sides = cellSides(geometry, place, spacingM), lines = parts.has('convergence') && spacingM <= CONVERGENCE_LINE_MAX_SPACING_M;
+  const metrics = geometry.rotationAndMetrics(place.lat, place.lon);
+  const sides = { x: (metrics?.metersPerColumn ?? spacingM) / 1000, y: (metrics?.metersPerRow ?? spacingM) / 1000 };
+  const lines = parts.has('convergence') && spacingM <= CONVERGENCE_LINE_MAX_SPACING_M;
   // Convergence lines read native cells: the largest radius whose padded box fits 120 cells (about 150 km on 3 km grids, 43 km on ICON-CH1 at 46°N).
   let lineRadiusKm = Math.min(radiusKm, (LINE_CELLS - 5) / 2 * Math.min(sides.x, sides.y));
   for (let i = 0, box = lines ? boxCells(grid, geometry, circleBox(place, lineRadiusKm), 1) : null; box && i < 4 && Math.max(box.width, box.height) > LINE_CELLS; i++) {
@@ -221,25 +208,33 @@ export async function areaForecast(api: LaunchClient, request: AreaRequest, opti
     box = boxCells(grid, geometry, circleBox(place, lineRadiusKm), 1);
   }
   const wantRain = parts.has('storms') || parts.has('rain'), lineHours = ahead.filter(hour => hour.daylight);
+  const liftHours = parts.has('lift') ? lineHours.filter(hour => light.daylight(hour.ms)) : [];
   const signal = AbortSignal.any([options.signal, AbortSignal.timeout(AREA_MS)]);
   const asks = [
-    ...wantRain && ahead.length ? [{ layer: 'precip-rate' as const, bounds: circleBox(place, radiusKm), frames: ahead.map(hour => hour.id), maxCells: RAIN_CELLS }] : [],
+    ...wantRain && ahead.length ? [{ layer: 'precip-rate' as const, bounds: circleBox(place, radiusKm), frames: ahead.map(hour => hour.id), maxCells: AREA_CELLS }] : [],
+    ...parts.has('lift') && liftHours.length ? [{ layer: 'thermal-velocity' as const, bounds: circleBox(place, radiusKm), frames: liftHours.map(hour => hour.id), maxCells: AREA_CELLS }] : [],
     ...lines && lineHours.length ? [{ layer: 'bl-convergence' as const, bounds: circleBox(place, lineRadiusKm), frames: lineHours.map(hour => hour.id), maxCells: LINE_CELLS, native: true }] : []
   ];
   return slot(options.signal, async () => {
     const results = asks.length ? await readFields(api, build, asks, AREA_REQUESTS, signal) : [];
-    const rain = results.find(item => item.layer === 'precip-rate'), lift = results.find(item => item.layer === 'bl-convergence');
-    const rainRead = rain && 'frames' in rain ? rain : null, liftRead = lift && 'frames' in lift ? lift : null;
+    const rain = results.find(item => item.layer === 'precip-rate'), line = results.find(item => item.layer === 'bl-convergence');
+    const lift = results.find(item => item.layer === 'thermal-velocity'), liftRead = lift && 'frames' in lift ? lift : null;
+    const rainRead = rain && 'frames' in rain ? rain : null, lineRead = line && 'frames' in line ? line : null;
     const cellKm = rainRead ? Math.round(Math.max(sides.x, sides.y) * rainRead.stride * 10) / 10 : null;
     const rainCircle = rainRead ? lattice(rainRead, grid, geometry, place, radiusKm, sides) : null;
-    const liftCircle = liftRead ? lattice(liftRead, grid, geometry, place, lineRadiusKm, sides) : null;
+    const lineCircle = lineRead ? lattice(lineRead, grid, geometry, place, lineRadiusKm, sides) : null;
+    const liftCircle = liftRead ? lattice(liftRead, grid, geometry, place, radiusKm, sides) : null;
     const unread = (read: FieldRead, circle: Lattice, list: readonly Hour[]) => list.filter(hour => {
       const frame = read.frames.get(hour.id);
       if (!frame) return true;
       for (let p = 0; p < circle.count; p++) if (circle.texels[p]! >= 0 && !frame.read[circle.texels[p]!]) return true;
       return false;
     });
-    const hoursUnread = [...new Set([...rainRead && rainCircle ? unread(rainRead, rainCircle, ahead) : [], ...liftRead && liftCircle ? unread(liftRead, liftCircle, lineHours) : []])].sort((a, b) => a.ms - b.ms);
+    const hoursUnread = [...new Set([
+      ...rainRead && rainCircle ? unread(rainRead, rainCircle, ahead) : [],
+      ...lineRead && lineCircle ? unread(lineRead, lineCircle, lineHours) : [],
+      ...liftRead && liftCircle ? unread(liftRead, liftCircle, liftHours) : []
+    ])].sort((a, b) => a.ms - b.ms);
     let covered = 0;
     if (rainCircle) for (let p = 0; p < rainCircle.count; p++) if (rainCircle.texels[p]! >= 0) covered++;
     const day: Day = { ahead, holes: afterAhead.length > 0 || beforeRun.length > 0, early: beforeRun.length > 0, late: afterAhead.length > 0,
@@ -266,7 +261,8 @@ export async function areaForecast(api: LaunchClient, request: AreaRequest, opti
       },
       ...parts.has('storms') ? { storms: storms(rainRead, rain, rainCircle, build, day, cellKm) } : {},
       ...parts.has('rain') ? { rain: rainPart(rainRead, rain, rainCircle, day, cellKm) } : {},
-      ...parts.has('convergence') ? { convergence: convergencePart(liftRead, lift, liftCircle, place, grid, geometry, spacingM, lineHours, day) } : {},
+      ...parts.has('convergence') ? { convergence: convergencePart(lineRead, line, lineCircle, place, grid, geometry, spacingM, lineHours, day) } : {},
+      ...parts.has('lift') ? { lift: liftPart(liftRead, lift, liftCircle, sides, liftHours, day.lineGaps.filter(hour => light.daylight(hour.ms))) } : {},
       not_assessed: [
         ...afterRun.length ? [`after ${hours.at(-1)!.label}: the run ends`] : request.include_night ? [] : [`after ${hours.at(-1)!.label}: pass include_night for the night`],
         'rainy cells with no model CAPE (no bolt, as on the map)', 'storm motion and tracks: never call a storm approaching',
@@ -282,6 +278,39 @@ const whyMissing = (field: Missing) => !field || !('missing' in field) ? 'unread
 const NO_HOURS = 'no_hours_left' as const;
 /** Nothing ahead in the run: `no_hours_left`, or not known while steps after the run are still ahead. */
 const nothingAhead = (late: boolean) => late ? 'not_known' as const : NO_HOURS;
+
+/* The median over equally spaced points gives equal area to each sample. Reuse sector storage across hours. */
+function liftPart(read: FieldRead | null, field: Missing, circle: Lattice | null, sides: { x: number; y: number }, hours: readonly Hour[], gaps: readonly Hour[]) {
+  if (!hours.length) return { available: true as const, bands: nothingAhead(!!gaps.length) };
+  if (!read?.frames.size || !circle) return { available: false as const, reason: whyMissing(field) };
+  const totals = new Uint32Array(COMPASS.length), counts = new Uint32Array(COMPASS.length);
+  for (let p = 0; p < circle.count; p++) totals[circle.sectors[p]!]!++;
+  const values = COMPASS.map((_, s) => new Uint16Array(totals[s]!)), unknown = [...gaps];
+  const bands = hours.map(hour => {
+    counts.fill(0);
+    const frame = read.frames.get(hour.id);
+    if (frame) for (let p = 0; p < circle.count; p++) {
+      const t = circle.texels[p]!, s = circle.sectors[p]!;
+      if (t < 0 || !frame.read[t]) continue;
+      if ((frame.mosaic.flags[t]! & STATUS_MASK) === STATUS_VALID) values[s]![counts[s]!++] = frame.mosaic.values[t]!;
+    }
+    const medians = values.map((sector, s) => {
+      const n = counts[s]!;
+      if (!frame || !n) return 'not_known' as const;
+      const sorted = sector.subarray(0, n).sort(), median = (sorted[(n - 1) >> 1]! + sorted[n >> 1]!) / 2;
+      return Math.round((median - frame.mosaic.offset) / frame.mosaic.scale * 10) / 10;
+    });
+    if (!counts.some(n => n > 0)) unknown.push(hour);
+    return { local_time: hour.label, median_w_star_mps: medians, read_share: values.map((_, s) => share(counts[s]!, totals[s]!)) };
+  });
+  return {
+    available: true as const,
+    cell_km: Math.round(Math.max(sides.x, sides.y) * read.stride * 10) / 10,
+    measure: 'thermal velocity w* by direction from the place, including valid zeroes',
+    sectors: COMPASS, bands,
+    not_known_hours: unknown.length ? spans(unknown.sort((a, b) => a.index - b.index)) : 'none'
+  };
+}
 
 /** Storm bolts in the circle per hour ahead, rings and the closest, as the map's bolt rule reads the rain field. */
 function storms(read: FieldRead | null, field: Missing, circle: Lattice | null, build: PinnedBuild, { ahead, holes, early, late, detail }: Day, cellKm: number | null) {
@@ -299,7 +328,7 @@ function storms(read: FieldRead | null, field: Missing, circle: Lattice | null, 
   const ringFirst = new Map<number, string>(), ringUnknown = new Set<number>(early ? rings : []), boltHours: Hour[] = [], seen = new Set<number>(), rows: object[] = [];
   for (const hour of ahead) {
     const frame = read.frames.get(hour.id);
-    let known = 0, flagged = 0, top = 0, nearest = Infinity, nearestLevel = 0, direction = '';
+    let known = 0, flagged = 0, top = 0, best = -1, nearestLevel = 0;
     const ringRead = new Set(rings);
     for (let p = 0; p < circle.count; p++) {
       const texel = circle.texels[p]!, flags = frame && texel >= 0 && frame.read[texel] ? frame.mosaic.flags[texel]! : STATUS_OUTSIDE;
@@ -310,8 +339,9 @@ function storms(read: FieldRead | null, field: Missing, circle: Lattice | null, 
       known++;
       if (!bolt) continue;
       flagged++; top = Math.max(top, bolt); seen.add(bolt);
-      if (circle.edge[p]! < nearest) { nearest = circle.edge[p]!; nearestLevel = bolt; direction = circle.km[p]! < 2.5 ? 'here' : COMPASS[circle.sectors[p]!]!; }
+      if (closer(circle, p, best)) { best = p; nearestLevel = bolt; }
     }
+    const nearest = circle.edge[best] ?? Infinity, direction = best < 0 ? '' : directionOf(circle, best);
     if (known < circle.count) full = false;
     if (top) {
       boltHours.push(hour);
@@ -351,7 +381,7 @@ function rainPart(read: FieldRead | null, field: Missing, circle: Lattice | null
   const unknownBefore = Array<boolean>(8).fill(false), unknownSince = Array<boolean>(8).fill(false), wetHours: Hour[] = [], heavyNear: Hour[] = [], rows: object[] = [];
   for (const [index, hour] of ahead.entries()) {
     const frame = read.frames.get(hour.id);
-    let valid = 0, wet = 0, heavy = 0, top = 0, nearest = Infinity, direction = '';
+    let valid = 0, wet = 0, heavy = 0, top = 0, best = -1;
     const sectorValid = Array<number>(8).fill(0), sectorWet = Array<number>(8).fill(0), sectorAll = Array<number>(8).fill(0);
     for (let p = 0; p < circle.count; p++) {
       const s = circle.sectors[p]!, texel = circle.texels[p]!;
@@ -360,7 +390,7 @@ function rainPart(read: FieldRead | null, field: Missing, circle: Lattice | null
       const { mosaic } = frame, mmh = (mosaic.values[texel]! - mosaic.offset) / mosaic.scale;
       valid++; sectorValid[s]!++;
       if (mmh >= WET_MMH) { wet++; sectorWet[s]!++; }
-      if (mmh >= HEAVY_MMH) { heavy++; if (circle.edge[p]! < nearest) { nearest = circle.edge[p]!; direction = circle.km[p]! < 2.5 ? 'here' : COMPASS[s]!; } }
+      if (mmh >= HEAVY_MMH) { heavy++; if (closer(circle, p, best)) best = p; }
       top = Math.max(top, mmh);
     }
     if (valid < circle.count) gaps = true;
@@ -372,10 +402,11 @@ function rainPart(read: FieldRead | null, field: Missing, circle: Lattice | null
     }
     if (wet) wetHours.push(hour);
     if (wet && (!wettest || wet / valid > wettest.wet / wettest.valid)) wettest = { hour: hour.label, wet, valid };
+    const nearest = circle.edge[best] ?? Infinity;
     if (nearest <= heavyKm) heavyNear.push(hour);
     const shares = valid ? { share_wet: share(wet, valid), share_heavy: share(heavy, valid) } : { share_wet: 'not_known', share_heavy: 'not_known' };
     rows.push({ local_time: hour.label, read_share: share(valid, circle.count), ...shares, heaviest_cell_mmh: valid ? Math.round(top * 10) / 10 : 'not_known',
-      ...heavy ? { nearest_heavy_km: floorTo(nearest, 5), direction_from_place: direction } : {},
+      ...heavy ? { nearest_heavy_km: floorTo(nearest, 5), direction_from_place: directionOf(circle, best) } : {},
       share_wet_by_sector: Object.fromEntries(COMPASS.map((name, s) => [name, sectorValid[s] ? share(sectorWet[s]!, sectorValid[s]!) : 'not_known'])) });
   }
   // With an hour unread or outside the run, a dry answer is not known; a sector wet at the first or last hour read is wet_at_start or wet_to_end.
@@ -432,8 +463,8 @@ function convergencePart(read: FieldRead | null, field: Missing, circle: Lattice
       });
       return {
         bold: feature.properties.strong, extent_km: Math.round(extentM(points) / 1000),
-        axis: closed ? 'patch' : AXES[Math.floor((bearing({ lat: start[1], lon: start[0] }, { lat: end[1], lon: end[0] }) + 22.5) / 45) % 4]!,
-        nearest_km: floorTo(near, 2), direction_from_place: near < 1 ? 'here' : COMPASS[sector(bearing(place, { lat: at[1], lon: at[0] }))]!,
+        axis: closed ? 'patch' : AXES[Math.floor((bearingDeg({ lat: start[1], lon: start[0] }, { lat: end[1], lon: end[0] }) + 22.5) / 45) % 4]!,
+        nearest_km: floorTo(near, 2), direction_from_place: near < 1 ? 'here' : COMPASS[sector(bearingDeg(place, { lat: at[1], lon: at[0] }))]!,
         ...closed ? { centre: [round2((box[1] + box[3]) / 2), round2(normalizeLon((box[0] + box[2]) / 2))] } : { ends: [[round2(start[1]), round2(normalizeLon(start[0]))], [round2(end[1]), round2(normalizeLon(end[0]))]] },
         ...edge ? { cut_at_edge: true as const } : {}, near, box
       };

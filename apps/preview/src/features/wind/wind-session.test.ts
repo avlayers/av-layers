@@ -111,7 +111,6 @@ function harness(initialZoom = 5, frameCount?: number, overlay?: WindOverlay) {
     map: { getCenter: () => centre, getZoom: () => zoom, getBounds: () => ({ getWest: () => bounds.west, getEast: () => bounds.east, getSouth: () => bounds.south, getNorth: () => bounds.north }) },
     scheduler: { fetch: vi.fn() as unknown as typeof fetch },
     cache: { isBuildUnavailable: () => false, get allocatedBytes() { return wind.bytes; }, clear: vi.fn() },
-    overlay: { setWindActive: vi.fn() },
     field: overlay ?? { install: (_field, value, mode) => { fields.push(height); modes.push(mode); install(_field, value, mode); }, setField: (_field, mode) => { fields.push(height); modes.push(mode); }, setPrepared: prepared, clear },
     publish: {
       status: status => statuses.push(status), quality: overview => qualities.push(overview),

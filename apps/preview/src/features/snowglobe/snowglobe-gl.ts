@@ -19,6 +19,31 @@ const STREAM_COUNT_DESKTOP = 220;
 const STREAM_COUNT_MOBILE = 130;
 const STREAM_SEGS = 16;
 const FLOATS_PER_STREAM_VERT = 12;
+const STREAM_QUAD_END = [0, 0, 1, 1, 0, 1] as const;
+const STREAM_QUAD_SIDE = [-1, 1, -1, -1, 1, 1] as const;
+
+const SKY_UNIFORMS = ['uInvVP', 'uCamPos', 'uSunDir', 'uSunElDeg'] as const;
+const TERRAIN_UNIFORMS = [
+  'uVP', 'uRadius', 'uMinElevM', 'uMaxElevM', 'uSunDir', 'uSunElDeg', 'uCamPos', 'uSatReady',
+  'uShowLift', 'uShowGlide', 'uGlideReady', 'uShowClouds', 'uHasClouds', 'uCloudMinM', 'uCloudMaxM',
+  'uTargetXZ', 'uHoverXZ', 'uHoverActive', 'uSatTex', 'uCloudTex', 'uLiftTex', 'uGlideTex'
+] as const;
+const LINE_UNIFORMS = ['uVP'] as const;
+const THERMAL_UNIFORMS = ['uVP', 'uCamPos', 'uTimeSec', 'uRadius'] as const;
+const STREAM_UNIFORMS = ['uVP', 'uViewportCss', 'uCamPos', 'uRadius'] as const;
+const CLOUD_UNIFORMS = [
+  'uInvVP', 'uCamPos', 'uSunDir', 'uSunElDeg', 'uRadius', 'uRefElevM', 'uExag',
+  'uShowClouds', 'uHasClouds', 'uCloudMinM', 'uCloudMaxM', 'uLclM', 'uCloudOnLaunch',
+  'uSteps', 'uCloudTex', 'uTerrainTex', 'uLiftTex'
+] as const;
+
+type UniformMap<K extends readonly string[]> = Record<K[number], WebGLUniformLocation | null>;
+
+function mapUniforms<const K extends readonly string[]>(gl: WebGL2RenderingContext, prog: WebGLProgram, names: K): UniformMap<K> {
+  const out = {} as UniformMap<K>;
+  for (const name of names) out[name as K[number]] = gl.getUniformLocation(prog, name);
+  return out;
+}
 
 interface ScreenAnchor { readonly x: number; readonly y: number; readonly visible: boolean }
 interface WindClimbRungAnchor {
@@ -141,6 +166,13 @@ export class SnowglobeRenderer {
   private streamProg!: WebGLProgram;
   private cloudProg!: WebGLProgram;
 
+  private skyU!: UniformMap<typeof SKY_UNIFORMS>;
+  private terrainU!: UniformMap<typeof TERRAIN_UNIFORMS>;
+  private lineU!: UniformMap<typeof LINE_UNIFORMS>;
+  private thermalU!: UniformMap<typeof THERMAL_UNIFORMS>;
+  private streamU!: UniformMap<typeof STREAM_UNIFORMS>;
+  private cloudU!: UniformMap<typeof CLOUD_UNIFORMS>;
+
   private emptyVao!: WebGLVertexArrayObject;
   private terrainVao: WebGLVertexArrayObject | null = null;
   private terrainVbo: WebGLBuffer | null = null;
@@ -152,14 +184,16 @@ export class SnowglobeRenderer {
   private thermalVao!: WebGLVertexArrayObject; private thermalVbo!: WebGLBuffer; private thermalVertexCount = 0;
   private streamVao!: WebGLVertexArrayObject; private streamVbo!: WebGLBuffer;
 
-  private readonly streamScratch: Float32Array;
-  private readonly seedEast: Float32Array;
-  private readonly seedNorth: Float32Array;
-  private readonly seedMsl: Float32Array;
-  private readonly seedTier: Uint8Array;
-  private readonly trailPhase: Float32Array;
-  private readonly trailAge: Float32Array;
-  private readonly trailMaxAge: Float32Array;
+  private streamScratch: Float32Array;
+  private seedEast: Float32Array;
+  private seedNorth: Float32Array;
+  private seedMsl: Float32Array;
+  private seedTier: Uint8Array;
+  private trailPhase: Float32Array;
+  private trailAge: Float32Array;
+  private trailMaxAge: Float32Array;
+  private readonly windScratch: [number, number, number] = [0, 0, 0];
+  private readonly flowScratch: [number, number, number, number] = [0, 0, 0, 0];
 
   private satTex!: WebGLTexture;
   private satSource: HTMLCanvasElement | null = null;
@@ -225,6 +259,19 @@ export class SnowglobeRenderer {
   private resizeObs: ResizeObserver | null = null;
   private onAnchors?: (anchors: SnowglobeAnchors) => void;
   private destroyed = false;
+  private anchorsVersion = 0;
+  private lastAnchorVersion = -1;
+  private readonly lastAnchorVp = new Float32Array(16);
+  private lastAnchorCssW = 0;
+  private lastAnchorCssH = 0;
+  private lastAnchorAzimuth = NaN;
+  private lastAnchorHeadClearance = NaN;
+  private lastAnchorCreditLeft = NaN;
+  private lastAnchorCreditTop = NaN;
+  private lastAnchorFocusE = NaN;
+  private lastAnchorFocusN = NaN;
+  private lastAnchorTerrain: SnowglobeTerrain | null = null;
+  private lastAnchorLayersMask = -1;
 
   private readonly onVisChange = () => {
     if (typeof document !== 'undefined' && document.hidden) {
@@ -241,6 +288,7 @@ export class SnowglobeRenderer {
     this.contextLost = false;
     this.terrainVao = this.terrainVbo = this.terrainIbo = null;
     this.glideSolveKey = '';
+    this.anchorsVersion++;
     this.initGlResources();
     if (this.terrain) this.setTerrain(this.terrain);
     if (this.satSource) this.setSatelliteCanvas(this.satSource);
@@ -304,6 +352,13 @@ export class SnowglobeRenderer {
     this.streamProg = compileProgram(gl, STREAM_VS, STREAM_FS);
     this.cloudProg = compileProgram(gl, SKY_VS, CLOUD_FS);
 
+    this.skyU = mapUniforms(gl, this.skyProg, SKY_UNIFORMS);
+    this.terrainU = mapUniforms(gl, this.terrainProg, TERRAIN_UNIFORMS);
+    this.lineU = mapUniforms(gl, this.lineProg, LINE_UNIFORMS);
+    this.thermalU = mapUniforms(gl, this.thermalProg, THERMAL_UNIFORMS);
+    this.streamU = mapUniforms(gl, this.streamProg, STREAM_UNIFORMS);
+    this.cloudU = mapUniforms(gl, this.cloudProg, CLOUD_UNIFORMS);
+
     this.emptyVao = gl.createVertexArray()!;
     [this.lineVao, this.lineVbo] = this.makeVao([[3, 0], [4, 12]], 28);
     [this.barVao, this.barVbo] = this.makeVao([[3, 0], [4, 12]], 28);
@@ -333,11 +388,12 @@ export class SnowglobeRenderer {
 
   private mslToWorldY(mslM: number): number { return (mslM - (this.terrain?.centerElevM ?? 0)) * SNOWGLOBE_EXAG; }
 
-  private sampleDeflectedFlow(eastM: number, northM: number, mslM: number): [number, number, number, number] {
+  private sampleDeflectedFlow(eastM: number, northM: number, mslM: number): void {
     const t = this.terrain!, groundM = t.elevAt(eastM, northM);
-    const [uRaw, vRaw, wRaw] = sampleWind3D(this.frame, eastM, northM, mslM, groundM);
-    const aglM = Math.max(0, mslM - groundM);
-    if (aglM > 520) return [uRaw, vRaw, wRaw, groundM];
+    const wind = sampleWind3D(this.frame, eastM, northM, mslM, groundM, this.windScratch);
+    const uRaw = wind[0], vRaw = wind[1], wRaw = wind[2], aglM = Math.max(0, mslM - groundM);
+    const out = this.flowScratch;
+    if (aglM > 520) { out[0] = uRaw; out[1] = vRaw; out[2] = wRaw; out[3] = groundM; return; }
 
     const eps = 180;
     const gx = (t.elevAt(eastM + eps, northM) - t.elevAt(eastM - eps, northM)) / (2 * eps);
@@ -351,7 +407,7 @@ export class SnowglobeRenderer {
         u -= nx * intoSlope * deflect; v -= ny * intoSlope * deflect;
       }
     }
-    return [u, v, wRaw + (u * gx + v * gy) * (0.72 * influence), groundM];
+    out[0] = u; out[1] = v; out[2] = wRaw + (u * gx + v * gy) * (0.72 * influence); out[3] = groundM;
   }
 
   private respawnStreamline(i: number, randomAge: boolean): void {
@@ -391,7 +447,8 @@ export class SnowglobeRenderer {
         anchorE = this.seedEast[i]!; anchorN = this.seedNorth[i]!; anchorZ = this.seedMsl[i]!;
       }
 
-      const [u0, v0, w0, g0] = this.sampleDeflectedFlow(anchorE, anchorN, anchorZ);
+      this.sampleDeflectedFlow(anchorE, anchorN, anchorZ);
+      const u0 = this.flowScratch[0], v0 = this.flowScratch[1], w0 = this.flowScratch[2], g0 = this.flowScratch[3];
       const spd = Math.hypot(u0, v0);
       if (spd < 0.25) continue;
 
@@ -404,12 +461,14 @@ export class SnowglobeRenderer {
       const lifeEnv = Math.sin(Math.max(0, Math.min(1, this.trailAge[i]! / this.trailMaxAge[i]!)) * Math.PI) ** 0.65;
       if (lifeEnv <= 0.03) continue;
 
-      const [cr, cg, cb] = atmosphericFlowRgb(spd, highTier);
+      const rgb = atmosphericFlowRgb(spd, highTier), cr = rgb[0], cg = rgb[1], cb = rgb[2];
       const baseAlpha = (highTier ? 0.30 : 0.36) * lifeEnv, segLenM = Math.min(350, (highTier ? 195 : 155) + spd * 12), phase = this.trailPhase[i]!;
       let curE = anchorE, curN = anchorN, curZ = anchorZ;
 
       for (let s = 0; s < STREAM_SEGS; s++) {
-        const [us, vs, ws] = s === 0 ? [u0, v0, w0] : this.sampleDeflectedFlow(curE, curN, curZ);
+        let us: number, vs: number, ws: number;
+        if (s === 0) { us = u0; vs = v0; ws = w0; }
+        else { this.sampleDeflectedFlow(curE, curN, curZ); us = this.flowScratch[0]; vs = this.flowScratch[1]; ws = this.flowScratch[2]; }
         const sMag = Math.hypot(us, vs, ws);
         if (sMag < 0.2) break;
         const step = segLenM / sMag, nextE = curE + us * step, nextN = curN + vs * step;
@@ -421,11 +480,12 @@ export class SnowglobeRenderer {
         const a0 = baseAlpha * Math.sin(u0Seg * Math.PI) * (0.44 + 0.56 * (0.5 + 0.5 * Math.cos((u0Seg - phase) * Math.PI * 2)));
         const a1 = baseAlpha * Math.sin(u1Seg * Math.PI) * (0.44 + 0.56 * (0.5 + 0.5 * Math.cos((u1Seg - phase) * Math.PI * 2)));
 
-        for (const [end, side, alpha] of [[0, -1, a0], [0, 1, a0], [1, -1, a1], [1, -1, a1], [0, 1, a0], [1, 1, a1]] as const) {
+        for (let k = 0; k < 6; k++) {
+          const end = STREAM_QUAD_END[k]!;
           buf[ptr] = wx0; buf[ptr + 1] = wy0; buf[ptr + 2] = wz0;
           buf[ptr + 3] = wx1; buf[ptr + 4] = wy1; buf[ptr + 5] = wz1;
           buf[ptr + 6] = cr; buf[ptr + 7] = cg; buf[ptr + 8] = cb;
-          buf[ptr + 9] = end; buf[ptr + 10] = side; buf[ptr + 11] = alpha;
+          buf[ptr + 9] = end; buf[ptr + 10] = STREAM_QUAD_SIDE[k]!; buf[ptr + 11] = end ? a1 : a0;
           ptr += FLOATS_PER_STREAM_VERT;
         }
         curE = nextE; curN = nextN; curZ = nextZ;
@@ -434,13 +494,29 @@ export class SnowglobeRenderer {
     return ptr / FLOATS_PER_STREAM_VERT;
   }
 
+  private releaseSatSource(): void {
+    if (this.satSource) {
+      this.satSource.width = 0;
+      this.satSource.height = 0;
+      this.satSource = null;
+    }
+  }
+
+  clearSatellite(): void {
+    if (this.destroyed) return;
+    this.satReady = 0;
+    this.releaseSatSource();
+    this.wake();
+  }
+
   clearTerrain(): void {
     if (this.destroyed) return;
     this.terrain = null; this.terrainIndexCount = 0;
-    this.satReady = 0; this.satSource = null; this.ridgeRgba = null;
+    this.satReady = 0; this.releaseSatSource(); this.ridgeRgba = null;
     this.launchPois = []; this.airspaceVolumes = [];
     this.glideSolution = null; this.glideReady = 0; this.glideMissingWind = false; this.glideSolveKey = '';
     this.lineVertexCount = this.barVertexCount = this.thermalVertexCount = 0;
+    this.anchorsVersion++;
     this.wake();
   }
 
@@ -448,13 +524,14 @@ export class SnowglobeRenderer {
     if (this.destroyed) return;
     const prev = this.terrain;
     this.terrain = terrain;
+    this.anchorsVersion++;
     if (prev && (prev.center.lat !== terrain.center.lat || prev.center.lon !== terrain.center.lon)) {
       const [shiftE, shiftN] = latLonToLocal(terrain.center, terrain.metresPerLon, prev.center);
       const shiftY = (prev.centerElevM - terrain.centerElevM) * SNOWGLOBE_EXAG;
       this.focusX += shiftE; this.focusY += shiftY; this.focusZ -= shiftN;
       this.flyStartX += shiftE; this.flyStartY += shiftY; this.flyStartZ -= shiftN;
       this.focus = { ...this.focus, eastM: this.focus.eastM + shiftE, northM: this.focus.northM + shiftN };
-      this.satReady = 0; this.satSource = null; this.ridgeRgba = null;
+      this.satReady = 0; this.releaseSatSource(); this.ridgeRgba = null;
       this.launchPois = []; this.airspaceVolumes = [];
     }
     this.syncCameraGoal(!this.hasInitialFocus);
@@ -513,6 +590,7 @@ export class SnowglobeRenderer {
 
   setSatelliteCanvas(source: HTMLCanvasElement): void {
     if (this.destroyed) return;
+    if (this.satSource && this.satSource !== source) this.releaseSatSource();
     this.satSource = source;
     if (this.contextLost) return;
     const { gl } = this;
@@ -538,6 +616,7 @@ export class SnowglobeRenderer {
   setHeadClearancePx(px: number): void {
     if (Number.isFinite(px) && px > 40 && Math.abs(px - this.headClearancePx) > 2) {
       this.headClearancePx = px;
+      this.anchorsVersion++;
       this.wake();
     }
   }
@@ -545,6 +624,7 @@ export class SnowglobeRenderer {
   setCreditCutout(leftPx: number, topPx: number): void {
     if (Number.isFinite(leftPx) && Number.isFinite(topPx) && (Math.abs(leftPx - this.creditLeftPx) > 2 || Math.abs(topPx - this.creditTopPx) > 2)) {
       this.creditLeftPx = leftPx; this.creditTopPx = topPx;
+      this.anchorsVersion++;
       this.wake();
     }
   }
@@ -552,6 +632,7 @@ export class SnowglobeRenderer {
   setLaunchPois(pois: readonly SnowglobeLaunchPoi[]): void {
     if (this.destroyed) return;
     this.launchPois = pois;
+    this.anchorsVersion++;
     this.rebuildBeaconLines();
     this.wake();
   }
@@ -559,12 +640,14 @@ export class SnowglobeRenderer {
   setAirspaceVolumes(volumes: readonly SnowglobeAirspaceVolume[]): void {
     if (this.destroyed) return;
     this.airspaceVolumes = volumes;
+    this.anchorsVersion++;
     if (this.layers.airspace) { this.rebuildBeaconLines(); this.wake(); }
   }
 
   setRoute(turnpoints: readonly SnowglobeRouteTurnpoint[], activeIndex: number): void {
     if (this.destroyed) return;
     this.routeTurnpoints = turnpoints; this.activeRouteIdx = activeIndex;
+    this.anchorsVersion++;
     this.rebuildBeaconLines();
     this.wake();
   }
@@ -624,7 +707,7 @@ export class SnowglobeRenderer {
     if (
       prev.lift !== layers.lift || prev.wind !== layers.wind || prev.clouds !== layers.clouds || prev.ridge !== layers.ridge ||
       Boolean(prev.glide) !== Boolean(layers.glide) || Boolean(prev.airspace) !== Boolean(layers.airspace) || prev.imperial !== layers.imperial
-    ) this.rebuildBeaconLines();
+    ) { this.anchorsVersion++; this.rebuildBeaconLines(); }
     this.wake();
   }
 
@@ -700,23 +783,33 @@ export class SnowglobeRenderer {
   }
 
   private sameFocusMeta(a: SnowglobePointFocus, b: SnowglobePointFocus): boolean {
-    return (a.siteName ?? '') === (b.siteName ?? '')
-      && (a.liftMslM ?? null) === (b.liftMslM ?? null)
-      && (a.dryLiftMslM ?? null) === (b.dryLiftMslM ?? null)
-      && (a.lclMslM ?? null) === (b.lclMslM ?? null)
-      && (a.climbMps ?? null) === (b.climbMps ?? null)
-      && (a.rawWStarMps ?? null) === (b.rawWStarMps ?? null)
-      && Boolean(a.noLift) === Boolean(b.noLift)
-      && Boolean(a.weatherHazard) === Boolean(b.weatherHazard)
-      && Boolean(a.weatherCaution) === Boolean(b.weatherCaution)
-      && (a.windSectors ?? 0) === (b.windSectors ?? 0)
-      && Boolean(a.windEstimated) === Boolean(b.windEstimated)
-      && (a.surfaceWindFromDeg ?? null) === (b.surfaceWindFromDeg ?? null)
-      && (a.surfaceWindMps ?? null) === (b.surfaceWindMps ?? null)
-      && (a.aloftWind?.mps ?? null) === (b.aloftWind?.mps ?? null)
-      && (a.aloftWind?.fromDeg ?? null) === (b.aloftWind?.fromDeg ?? null)
-      && (a.launchGustKmh ?? null) === (b.launchGustKmh ?? null)
-      && (a.pointLevels?.length ?? 0) === (b.pointLevels?.length ?? 0);
+    if (
+      (a.siteName ?? '') !== (b.siteName ?? '')
+      || (a.liftMslM ?? null) !== (b.liftMslM ?? null)
+      || (a.dryLiftMslM ?? null) !== (b.dryLiftMslM ?? null)
+      || (a.lclMslM ?? null) !== (b.lclMslM ?? null)
+      || (a.climbMps ?? null) !== (b.climbMps ?? null)
+      || (a.rawWStarMps ?? null) !== (b.rawWStarMps ?? null)
+      || Boolean(a.noLift) !== Boolean(b.noLift)
+      || Boolean(a.weatherHazard) !== Boolean(b.weatherHazard)
+      || Boolean(a.weatherCaution) !== Boolean(b.weatherCaution)
+      || (a.windSectors ?? 0) !== (b.windSectors ?? 0)
+      || Boolean(a.windEstimated) !== Boolean(b.windEstimated)
+      || (a.surfaceWindFromDeg ?? null) !== (b.surfaceWindFromDeg ?? null)
+      || (a.surfaceWindMps ?? null) !== (b.surfaceWindMps ?? null)
+      || (a.aloftWind?.mps ?? null) !== (b.aloftWind?.mps ?? null)
+      || (a.aloftWind?.fromDeg ?? null) !== (b.aloftWind?.fromDeg ?? null)
+      || (a.launchGustKmh ?? null) !== (b.launchGustKmh ?? null)
+    ) return false;
+    const aLevels = a.pointLevels, bLevels = b.pointLevels;
+    if (aLevels === bLevels) return true;
+    const len = aLevels?.length ?? 0;
+    if (len !== (bLevels?.length ?? 0)) return false;
+    for (let i = 0; i < len; i++) {
+      const la = aLevels![i]!, lb = bLevels![i]!;
+      if (la.heightM !== lb.heightM || la.u !== lb.u || la.v !== lb.v || la.w !== lb.w) return false;
+    }
+    return true;
   }
 
   setPointFocus(next: SnowglobePointFocus): void {
@@ -835,6 +928,7 @@ export class SnowglobeRenderer {
     this.valleyLzSpec = geom.valleyLzSpec;
     this.airspaceLabelSpecs = geom.airspaceLabelSpecs;
     this.turnpointSpecs = geom.turnpointSpecs;
+    this.anchorsVersion++;
 
     if (this.contextLost) return;
     const { gl } = this;
@@ -896,7 +990,8 @@ export class SnowglobeRenderer {
       this.focusX = this.targetFocusX; this.focusY = this.targetFocusY; this.focusZ = this.targetFocusZ;
     } else {
       this.selectAge += dt;
-      this.distance += (this.targetDistance - this.distance) * Math.min(1, dt * 10);
+      const distDiff = this.targetDistance - this.distance;
+      this.distance = Math.abs(distDiff) < 0.5 ? this.targetDistance : this.distance + distDiff * Math.min(1, dt * 10);
       if (this.flyProgress < 1) {
         this.flyProgress = Math.min(1, this.flyProgress + dt / 0.66);
         const u = this.flyProgress, ease = u * u * u * (u * (u * 6 - 15) + 10);
@@ -914,13 +1009,8 @@ export class SnowglobeRenderer {
     const invVp = mat4Invert(vp);
     this.lastInvVp = invVp; this.lastCamPos = [camX, camY, camZ]; this.lastCssSize = [cssW, cssH];
 
-    const u1f = (p: WebGLProgram, n: string, v: number) => gl.uniform1f(gl.getUniformLocation(p, n), v);
-    const u1i = (p: WebGLProgram, n: string, v: number) => gl.uniform1i(gl.getUniformLocation(p, n), v);
-    const u2f = (p: WebGLProgram, n: string, a: number, b: number) => gl.uniform2f(gl.getUniformLocation(p, n), a, b);
-    const u3f = (p: WebGLProgram, n: string, a: number, b: number, c: number) => gl.uniform3f(gl.getUniformLocation(p, n), a, b, c);
-    const uM4 = (p: WebGLProgram, n: string, m: Mat4) => gl.uniformMatrix4fv(gl.getUniformLocation(p, n), false, m);
-    const bindTex = (p: WebGLProgram, unit: number, target: number, tex: WebGLTexture, n: string) => {
-      gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(target, tex); u1i(p, n, unit);
+    const bindTex = (loc: WebGLUniformLocation | null, unit: number, target: number, tex: WebGLTexture) => {
+      gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(target, tex); gl.uniform1i(loc, unit);
     };
 
     gl.viewport(0, 0, w, h);
@@ -929,10 +1019,11 @@ export class SnowglobeRenderer {
 
     gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.BLEND);
     gl.useProgram(this.skyProg);
-    uM4(this.skyProg, 'uInvVP', invVp);
-    u3f(this.skyProg, 'uCamPos', camX, camY, camZ);
-    u3f(this.skyProg, 'uSunDir', this.sunDir[0], this.sunDir[1], this.sunDir[2]);
-    u1f(this.skyProg, 'uSunElDeg', this.sunDir[3]);
+    const su = this.skyU;
+    gl.uniformMatrix4fv(su.uInvVP, false, invVp);
+    gl.uniform3f(su.uCamPos, camX, camY, camZ);
+    gl.uniform3f(su.uSunDir, this.sunDir[0], this.sunDir[1], this.sunDir[2]);
+    gl.uniform1f(su.uSunElDeg, this.sunDir[3]);
     gl.bindVertexArray(this.emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
@@ -940,22 +1031,22 @@ export class SnowglobeRenderer {
     if (!t || !this.terrainVao) return;
 
     gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
-    const f = this.frame, tp = this.terrainProg;
-    gl.useProgram(tp);
-    uM4(tp, 'uVP', vp);
-    u1f(tp, 'uRadius', SNOWGLOBE_RADIUS_M); u1f(tp, 'uMinElevM', t.minElevM); u1f(tp, 'uMaxElevM', t.maxElevM);
-    u3f(tp, 'uSunDir', this.sunDir[0], this.sunDir[1], this.sunDir[2]); u1f(tp, 'uSunElDeg', this.sunDir[3]);
-    u3f(tp, 'uCamPos', camX, camY, camZ); u1f(tp, 'uSatReady', this.satReady);
-    u1f(tp, 'uShowLift', this.layers.lift && f ? 1 : 0);
-    u1f(tp, 'uShowGlide', this.layers.glide ? 1 : 0); u1f(tp, 'uGlideReady', this.glideReady);
-    u1f(tp, 'uShowClouds', this.layers.clouds ? 1 : 0); u1f(tp, 'uHasClouds', f?.hasClouds ? 1 : 0);
-    u1f(tp, 'uCloudMinM', f?.cloudMinAltM ?? 0); u1f(tp, 'uCloudMaxM', f?.cloudMaxAltM ?? 3000);
-    u2f(tp, 'uTargetXZ', this.focus.eastM, -this.focus.northM);
-    u2f(tp, 'uHoverXZ', this.hoverXZ[0], this.hoverXZ[1]); u1f(tp, 'uHoverActive', this.hoverActive ? 1 : 0);
-    bindTex(tp, 0, gl.TEXTURE_2D, this.satTex, 'uSatTex');
-    bindTex(tp, 1, gl.TEXTURE_3D, this.cloudTex, 'uCloudTex');
-    bindTex(tp, 2, gl.TEXTURE_2D, this.liftTex, 'uLiftTex');
-    bindTex(tp, 3, gl.TEXTURE_2D, this.glideTex, 'uGlideTex');
+    const f = this.frame, tu = this.terrainU;
+    gl.useProgram(this.terrainProg);
+    gl.uniformMatrix4fv(tu.uVP, false, vp);
+    gl.uniform1f(tu.uRadius, SNOWGLOBE_RADIUS_M); gl.uniform1f(tu.uMinElevM, t.minElevM); gl.uniform1f(tu.uMaxElevM, t.maxElevM);
+    gl.uniform3f(tu.uSunDir, this.sunDir[0], this.sunDir[1], this.sunDir[2]); gl.uniform1f(tu.uSunElDeg, this.sunDir[3]);
+    gl.uniform3f(tu.uCamPos, camX, camY, camZ); gl.uniform1f(tu.uSatReady, this.satReady);
+    gl.uniform1f(tu.uShowLift, this.layers.lift && f ? 1 : 0);
+    gl.uniform1f(tu.uShowGlide, this.layers.glide ? 1 : 0); gl.uniform1f(tu.uGlideReady, this.glideReady);
+    gl.uniform1f(tu.uShowClouds, this.layers.clouds ? 1 : 0); gl.uniform1f(tu.uHasClouds, f?.hasClouds ? 1 : 0);
+    gl.uniform1f(tu.uCloudMinM, f?.cloudMinAltM ?? 0); gl.uniform1f(tu.uCloudMaxM, f?.cloudMaxAltM ?? 3000);
+    gl.uniform2f(tu.uTargetXZ, this.focus.eastM, -this.focus.northM);
+    gl.uniform2f(tu.uHoverXZ, this.hoverXZ[0], this.hoverXZ[1]); gl.uniform1f(tu.uHoverActive, this.hoverActive ? 1 : 0);
+    bindTex(tu.uSatTex, 0, gl.TEXTURE_2D, this.satTex);
+    bindTex(tu.uCloudTex, 1, gl.TEXTURE_3D, this.cloudTex);
+    bindTex(tu.uLiftTex, 2, gl.TEXTURE_2D, this.liftTex);
+    bindTex(tu.uGlideTex, 3, gl.TEXTURE_2D, this.glideTex);
     gl.bindVertexArray(this.terrainVao);
     gl.drawElements(gl.TRIANGLES, this.terrainIndexCount, gl.UNSIGNED_INT, 0);
 
@@ -964,9 +1055,10 @@ export class SnowglobeRenderer {
     if (this.layers.lift && this.thermalVertexCount > 0) {
       gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK);
       gl.useProgram(this.thermalProg);
-      uM4(this.thermalProg, 'uVP', vp);
-      u3f(this.thermalProg, 'uCamPos', camX, camY, camZ);
-      u1f(this.thermalProg, 'uTimeSec', timeSec); u1f(this.thermalProg, 'uRadius', SNOWGLOBE_RADIUS_M);
+      const thu = this.thermalU;
+      gl.uniformMatrix4fv(thu.uVP, false, vp);
+      gl.uniform3f(thu.uCamPos, camX, camY, camZ);
+      gl.uniform1f(thu.uTimeSec, timeSec); gl.uniform1f(thu.uRadius, SNOWGLOBE_RADIUS_M);
       gl.bindVertexArray(this.thermalVao);
       gl.drawArrays(gl.TRIANGLES, 0, this.thermalVertexCount);
       gl.disable(gl.CULL_FACE);
@@ -974,7 +1066,7 @@ export class SnowglobeRenderer {
 
     if (this.barVertexCount > 0 || this.lineVertexCount > 0) {
       gl.useProgram(this.lineProg);
-      uM4(this.lineProg, 'uVP', vp);
+      gl.uniformMatrix4fv(this.lineU.uVP, false, vp);
       if (this.barVertexCount > 0) { gl.bindVertexArray(this.barVao); gl.drawArrays(gl.TRIANGLES, 0, this.barVertexCount); }
       if (this.lineVertexCount > 0) { gl.bindVertexArray(this.lineVao); gl.drawArrays(gl.LINES, 0, this.lineVertexCount); }
     }
@@ -983,10 +1075,11 @@ export class SnowglobeRenderer {
       const streamVerts = this.buildStreamlineVertices(reduced ? 0 : dt);
       if (streamVerts > 0) {
         gl.useProgram(this.streamProg);
-        uM4(this.streamProg, 'uVP', vp);
-        u2f(this.streamProg, 'uViewportCss', cssW, cssH);
-        u3f(this.streamProg, 'uCamPos', camX, camY, camZ);
-        u1f(this.streamProg, 'uRadius', SNOWGLOBE_RADIUS_M);
+        const stu = this.streamU;
+        gl.uniformMatrix4fv(stu.uVP, false, vp);
+        gl.uniform2f(stu.uViewportCss, cssW, cssH);
+        gl.uniform3f(stu.uCamPos, camX, camY, camZ);
+        gl.uniform1f(stu.uRadius, SNOWGLOBE_RADIUS_M);
         gl.bindVertexArray(this.streamVao);
         gl.bindBuffer(gl.ARRAY_BUFFER, this.streamVbo);
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.streamScratch.subarray(0, streamVerts * FLOATS_PER_STREAM_VERT));
@@ -994,21 +1087,21 @@ export class SnowglobeRenderer {
       }
     }
 
-    const cp = this.cloudProg;
-    gl.useProgram(cp);
-    uM4(cp, 'uInvVP', invVp);
-    u3f(cp, 'uCamPos', camX, camY, camZ);
-    u3f(cp, 'uSunDir', this.sunDir[0], this.sunDir[1], this.sunDir[2]); u1f(cp, 'uSunElDeg', this.sunDir[3]);
-    u1f(cp, 'uRadius', SNOWGLOBE_RADIUS_M); u1f(cp, 'uRefElevM', t.centerElevM); u1f(cp, 'uExag', SNOWGLOBE_EXAG);
-    u1f(cp, 'uShowClouds', this.layers.clouds ? 1 : 0); u1f(cp, 'uHasClouds', f?.hasClouds ? 1 : 0);
+    const cu = this.cloudU;
+    gl.useProgram(this.cloudProg);
+    gl.uniformMatrix4fv(cu.uInvVP, false, invVp);
+    gl.uniform3f(cu.uCamPos, camX, camY, camZ);
+    gl.uniform3f(cu.uSunDir, this.sunDir[0], this.sunDir[1], this.sunDir[2]); gl.uniform1f(cu.uSunElDeg, this.sunDir[3]);
+    gl.uniform1f(cu.uRadius, SNOWGLOBE_RADIUS_M); gl.uniform1f(cu.uRefElevM, t.centerElevM); gl.uniform1f(cu.uExag, SNOWGLOBE_EXAG);
+    gl.uniform1f(cu.uShowClouds, this.layers.clouds ? 1 : 0); gl.uniform1f(cu.uHasClouds, f?.hasClouds ? 1 : 0);
     const cloudOnLaunch = this.activePointLclMsl !== null && this.activePointLclMsl <= t.elevAt(this.focus.eastM, this.focus.northM) + 85 ? 1 : 0;
-    u1f(cp, 'uCloudMinM', f?.cloudMinAltM ?? 0); u1f(cp, 'uCloudMaxM', f?.cloudMaxAltM ?? 3000);
-    u1f(cp, 'uLclM', this.activePointLclMsl ?? f?.centerLclMslM ?? -1);
-    u1f(cp, 'uCloudOnLaunch', cloudOnLaunch);
-    u1i(cp, 'uSteps', this.isMobile ? 84 : 136);
-    bindTex(cp, 0, gl.TEXTURE_3D, this.cloudTex, 'uCloudTex');
-    bindTex(cp, 1, gl.TEXTURE_2D, this.terrainHeightTex, 'uTerrainTex');
-    bindTex(cp, 2, gl.TEXTURE_2D, this.liftTex, 'uLiftTex');
+    gl.uniform1f(cu.uCloudMinM, f?.cloudMinAltM ?? 0); gl.uniform1f(cu.uCloudMaxM, f?.cloudMaxAltM ?? 3000);
+    gl.uniform1f(cu.uLclM, this.activePointLclMsl ?? f?.centerLclMslM ?? -1);
+    gl.uniform1f(cu.uCloudOnLaunch, cloudOnLaunch);
+    gl.uniform1i(cu.uSteps, this.isMobile ? 84 : 136);
+    bindTex(cu.uCloudTex, 0, gl.TEXTURE_3D, this.cloudTex);
+    bindTex(cu.uTerrainTex, 1, gl.TEXTURE_2D, this.terrainHeightTex);
+    bindTex(cu.uLiftTex, 2, gl.TEXTURE_2D, this.liftTex);
     gl.bindVertexArray(this.emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
@@ -1016,6 +1109,26 @@ export class SnowglobeRenderer {
     gl.bindVertexArray(null);
 
     if (this.onAnchors) {
+      const layersMask = (this.layers.lift ? 1 : 0) | (this.layers.clouds ? 2 : 0) | (this.layers.wind ? 4 : 0) | (this.layers.airspace ? 8 : 0);
+      let anchorsDirty = this.lastAnchorVersion !== this.anchorsVersion
+        || this.lastAnchorCssW !== cssW || this.lastAnchorCssH !== cssH
+        || this.lastAnchorAzimuth !== this.azimuth
+        || this.lastAnchorHeadClearance !== this.headClearancePx
+        || this.lastAnchorCreditLeft !== this.creditLeftPx || this.lastAnchorCreditTop !== this.creditTopPx
+        || this.lastAnchorFocusE !== this.focus.eastM || this.lastAnchorFocusN !== this.focus.northM
+        || this.lastAnchorTerrain !== t || this.lastAnchorLayersMask !== layersMask;
+      if (!anchorsDirty) {
+        for (let i = 0; i < 16; i++) if (this.lastAnchorVp[i] !== vp[i]) { anchorsDirty = true; break; }
+      }
+      if (!anchorsDirty) return;
+      this.lastAnchorVersion = this.anchorsVersion;
+      this.lastAnchorCssW = cssW; this.lastAnchorCssH = cssH;
+      this.lastAnchorAzimuth = this.azimuth;
+      this.lastAnchorHeadClearance = this.headClearancePx;
+      this.lastAnchorCreditLeft = this.creditLeftPx; this.lastAnchorCreditTop = this.creditTopPx;
+      this.lastAnchorFocusE = this.focus.eastM; this.lastAnchorFocusN = this.focus.northM;
+      this.lastAnchorTerrain = t; this.lastAnchorLayersMask = layersMask;
+      this.lastAnchorVp.set(vp);
       const liftM = this.activePointLiftMsl, lclM = this.activePointLclMsl;
       const px = this.focus.eastM, pz = -this.focus.northM, rightX = Math.cos(this.azimuth), rightZ = -Math.sin(this.azimuth);
       const tolX = this.heroTolWorld ? this.heroTolWorld[0] : px;
@@ -1113,7 +1226,17 @@ export class SnowglobeRenderer {
     this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.resizeObs?.disconnect(); this.resizeObs = null;
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onVisChange);
-    if (this.rafId) cancelAnimationFrame(this.rafId);
+    if (this.rafId) { cancelAnimationFrame(this.rafId); this.rafId = 0; }
+    this.satReady = 0;
+    this.releaseSatSource();
+    this.terrain = this.lastAnchorTerrain = null;
+    this.frame = null; this.ridgeRgba = null; this.glideSolution = null; this.glide = null;
+    this.launchPois = []; this.airspaceVolumes = []; this.routeTurnpoints = [];
+    this.climbRungSpecs = []; this.valleyLzSpec = null; this.airspaceLabelSpecs = []; this.turnpointSpecs = [];
+    this.onAnchors = undefined; this.lastInvVp = null;
+    const emptyF32 = new Float32Array(0);
+    this.streamScratch = this.seedEast = this.seedNorth = this.seedMsl = this.trailPhase = this.trailAge = this.trailMaxAge = emptyF32;
+    this.seedTier = new Uint8Array(0);
     if (this.contextLost) return;
     const { gl } = this;
     for (const p of [this.skyProg, this.terrainProg, this.lineProg, this.thermalProg, this.streamProg, this.cloudProg]) gl.deleteProgram(p);
@@ -1144,7 +1267,7 @@ export function createSnowglobeGestures(
     const canvas = getCanvas();
     if (!canvas) return;
     const dismissedPop = Boolean(typeof document !== 'undefined' && document.querySelector('details.pop[open]'));
-    canvas.setPointerCapture(e.pointerId);
+    try { canvas.setPointerCapture?.(e.pointerId); } catch { /* synthetic or already-released pointer */ }
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 1) clickStart = { x: e.clientX, y: e.clientY, t: performance.now(), moved: false, multi: false, dismissedPop };
     else if (clickStart) clickStart.multi = true;

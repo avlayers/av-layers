@@ -2,7 +2,16 @@
  * The interface between the app and its data. Every method returns what is loaded, starts loading what is missing, and
  * notifies subscribers when an answer changes. `live/` implements it with the servers, @av/sample with a fixed week for tests.
  */
-import type { AirZone, AreaWind, Box, LatLon, Pos, Relief, Spot, Wing } from '@av/pilot';
+import {
+  XC_POLARS,
+  XC_ROUTE_MODES,
+  type XcPolarId,
+  type XcRouteMode,
+  type XcShapeMode,
+  type XcWindowMode
+} from '@av/contracts/xc-polars';
+import type { UnflyableCause, UnflyableReason } from '@av/contracts/xc-route';
+import type { AirZone, AreaWind, Box, LatLon, Pos, Relief, Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
 import { DAY_MS } from '@av/sky/math';
 import type { Areas } from './areas.ts';
@@ -10,6 +19,8 @@ import type { Clock } from './clock.ts';
 import type { Reading } from './reading.ts';
 
 export interface Run {
+  /** Stable publication identity for matching an XC schedule after a reload. */
+  readonly buildId?: string;
   readonly model: string;
   /** Display name, such as `ICON-EU`. */
   readonly name: string;
@@ -37,6 +48,8 @@ export const daysOf = ({ cycle, end }: Pick<Run, 'cycle' | 'end'>): number =>
 export const DAYS = 7;
 /** The forecast of a place. All times in the feed are epoch ms. */
 export interface Week {
+  /** First forecast hour among the runs chosen for this place, when known. */
+  readonly start?: number;
   /** The air at a moment: null if no run has it, undefined while it is loading. */
   at(ms: number): Hour | null | undefined;
   /** The run of a moment: the finest one that has it. */
@@ -72,7 +85,7 @@ export type FieldId =
 export const RIDGE = { above: 50, sink: 1 } as const;
 /** The run that an answer over a view is from: that of the finest model here that has these values. */
 interface FromRun {
-  readonly from: Pick<Run, 'model' | 'name' | 'cycle'>;
+  readonly from: Pick<Run, 'model' | 'name' | 'cycle' | 'buildId'>;
 }
 /** Values over a view, in SI units. */
 export interface Field extends FromRun {
@@ -93,23 +106,12 @@ export interface Field extends FromRun {
 }
 
 /** XC reach options shared between the XC map layer and the Route XC finder. */
-export type XcShape = 'open' | 'triangle';
-export type XcWindow = 'hour' | 'day';
-export type XcPolar = 'pg-club' | 'pg-sport' | 'pg-comp' | 'hang-glider';
-export type XcMode = 'fai' | 'flat' | 'oar' | 'open';
-export const XC_POLARS_LIST = ['pg-club', 'pg-sport', 'pg-comp', 'hang-glider'] as const satisfies readonly XcPolar[];
-export const XC_MODES_LIST = ['fai', 'flat', 'oar', 'open'] as const satisfies readonly XcMode[];
-/** Full speed-bar wing polars aligned with `packages/xc/src/polar.ts` (`47/53/60/82 km/h` at `2.05/2.10/2.20/2.85 m/s` sink). */
-const barWing = (kmhSpeed: number, sinkMps: number): Wing => {
-  const speed = kmhSpeed / 3.6;
-  return { speed, ratio: speed / sinkMps, sink: 0 };
-};
-export const XC_POLAR_WINGS: Readonly<Record<XcPolar, Wing>> = {
-  'pg-club': barWing(47, 2.05),
-  'pg-sport': barWing(53, 2.1),
-  'pg-comp': barWing(60, 2.2),
-  'hang-glider': barWing(82, 2.85)
-};
+export type XcShape = XcShapeMode;
+export type XcWindow = XcWindowMode;
+export type XcPolar = XcPolarId;
+export type XcMode = XcRouteMode;
+export const XC_POLARS_LIST = XC_POLARS;
+export const XC_MODES_LIST = XC_ROUTE_MODES;
 export interface XcOptions {
   readonly shape: XcShape;
   readonly window: XcWindow;
@@ -141,15 +143,28 @@ export interface XcTask {
   readonly meanClimbMps: number;
   readonly robustLate30m: boolean;
   readonly domainClipped: boolean;
+  readonly dangerAirspace?: boolean | undefined;
+  readonly windAdvisory?: boolean | undefined;
   readonly turnpoints: readonly XcTurnpoint[];
 }
-export type XcUnflyable = 'hazard' | 'unavailable' | 'no-lift' | 'outside-domain' | 'no-daylight';
+export type XcUnflyableCause = UnflyableCause;
+export interface XcUnflyableDetail {
+  readonly cause: XcUnflyableCause;
+  readonly scope?: 'start' | 'corridor' | undefined;
+  readonly ceilingM?: number | undefined;
+  readonly ceilingDatum?: 'MSL' | 'AGL' | undefined;
+  readonly flightLevel?: number | undefined;
+  readonly windMps?: number | undefined;
+  readonly validTime?: string | undefined;
+}
 export interface XcEstimate extends FromRun {
+  readonly controlled?: 'include' | undefined;
   readonly polar: XcPolar;
   readonly trimSpeedMps: number;
   readonly localSolarDate: string;
   readonly recommendedMode: XcMode | null;
-  readonly unflyableReason: XcUnflyable | null;
+  readonly unflyableReason: UnflyableReason | null;
+  readonly unflyableDetail?: XcUnflyableDetail | undefined;
   readonly routes: readonly XcTask[];
 }
 /** Height of the wind on the map: at the surface, at the top of the lift, or in metres above the sea or the ground. */
@@ -191,6 +206,8 @@ export interface Found {
 }
 /** Isobars, or convergence lines. */
 export type LineId = 'pressure' | 'meeting';
+/** Map data whose availability can be checked without initiating a network fetch. */
+export type MapItem = FieldId | LineId | 'wind' | 'xc' | 'airspace';
 /** Polylines of positions, each with a value. */
 export interface Lines {
   readonly lines: readonly { readonly value: number | null; readonly points: readonly Pos[] }[];
@@ -272,13 +289,29 @@ export interface Feed {
   field(id: FieldId, ms: number, view: Box, choice: Choice, step: number): Reading<Field>;
   /** Precomputed 4-polar XC reach over a view, in m (with optional hazard/bearing/peak metadata). */
   xc(options: XcOptions, ms: number, view: Box, choice: Choice): Reading<Field>;
-  /** Suggested XC tasks (`fai`, `flat`, `oar`, `open`) from `origin` starting at or after `ms`. */
-  xcRoutes(origin: Standing, ms: number, polar: XcPolar, choice: Choice): Reading<XcEstimate>;
+  /** Suggested XC tasks (`fai`, `flat`, `oar`, `open`) from `origin` starting at or after `ms` (or across its solar day when `startMode` is `'day'`). */
+  xcRoutes(
+    origin: Standing,
+    ms: number,
+    polar: XcPolar,
+    choice: Choice,
+    startMode?: XcWindow,
+    controlled?: XcEstimate['controlled']
+  ): Reading<XcEstimate>;
   /** The same. For places farther apart than the cells of the model it can be the mean of some cells. */
   wind(height: WindHeight, ms: number, view: Box, choice: Choice, step: number): Reading<WindField>;
   winds(ms: number, view: Box, choice: Choice): Reading<AreaWind>;
   lines(id: LineId, ms: number, view: Box, choice: Choice): Reading<Lines>;
   airspace(view: Box): Reading<readonly Airspace[]>;
+  /** Synchronous, non-fetching availability check for a map layer or overlay. Null if available or not known to be missing. */
+  layerLack(
+    what: MapItem,
+    ms: number,
+    view: Box,
+    choice: Choice,
+    step?: number,
+    height?: WindHeight
+  ): Reading<never> | null;
 
   /** Areas saved for offline use. */
   areas(): Reading<Areas>;

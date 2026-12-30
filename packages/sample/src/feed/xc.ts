@@ -12,7 +12,8 @@ import {
   type XcMode,
   type XcOptions,
   type XcPolar,
-  type XcTask
+  type XcTask,
+  type XcWindow
 } from '@av/feed';
 import { distance, isDark, kmh, latLon, step, xy, type Pos } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
@@ -162,14 +163,15 @@ function buildSampleField(
   };
 }
 
-function buildSampleEstimate(
-  from: Weather,
-  run: Run,
-  outside: Outside,
-  origin: Standing,
-  polar: XcPolar,
-  ms: number
-): XcEstimate {
+interface EstimateQuery extends Pick<XcEstimate, 'controlled'> {
+  readonly origin: Standing;
+  readonly polar: XcPolar;
+  readonly ms: number;
+  readonly startMode: XcWindow;
+}
+
+function buildSampleEstimate(from: Weather, run: Run, outside: Outside, query: EstimateQuery): XcEstimate {
+  const { origin, polar, ms, startMode, controlled } = query;
   const t = outside.clock.t(ms);
   const slot = slotOf(t);
   const day = dayOf(slot);
@@ -177,15 +179,39 @@ function buildSampleEstimate(
   const [lx, ly] = local(at);
   const base = {
     from: run,
+    controlled,
     polar,
     trimSpeedMps: POLAR_TRIM[polar],
-    localSolarDate: new Date(ms).toISOString().slice(0, 10)
+    localSolarDate: outside.clock.date(day)
   };
-  if (isDark(origin, ms)) return { ...base, recommendedMode: null, unflyableReason: 'no-daylight', routes: [] };
-  if (isHazardAt(from, lx, ly, slot)) return { ...base, recommendedMode: null, unflyableReason: 'hazard', routes: [] };
-  const openKm = kmAt(from, lx, ly, slot, { shape: 'open', window: 'hour', polar });
-  if (openKm < 12) return { ...base, recommendedMode: null, unflyableReason: 'no-lift', routes: [] };
-  const startMs = outside.clock.ms(Math.max(t, day * 24 + 11));
+  let openKm = 0;
+  let startMs = ms;
+  if (startMode === 'day') {
+    const minH = day === 0 && outside.clock.now < 18 ? Math.max(9, Math.ceil(outside.clock.now)) : 9;
+    let haz = false;
+    let bestH = Math.max(minH, 13);
+    for (const h of DAYLIGHT_HOURS) {
+      if (h < minH) continue;
+      const ht = day * 24 + h;
+      if (isHazardAt(from, lx, ly, ht)) {
+        haz = true;
+        continue;
+      }
+      const km = kmAt(from, lx, ly, ht, { shape: 'open', window: 'hour', polar });
+      if (km <= openKm) continue;
+      openKm = km;
+      if (h >= 11 && h <= 14) bestH = h;
+    }
+    if (openKm < 12) return { ...base, recommendedMode: null, unflyableReason: haz ? 'hazard' : 'no-lift', routes: [] };
+    startMs = outside.clock.ms(day * 24 + (minH <= 13 && openKm >= 12 ? 13 : bestH));
+  } else {
+    if (isDark(origin, ms)) return { ...base, recommendedMode: null, unflyableReason: 'no-daylight', routes: [] };
+    if (isHazardAt(from, lx, ly, slot))
+      return { ...base, recommendedMode: null, unflyableReason: 'hazard', routes: [] };
+    openKm = kmAt(from, lx, ly, slot, { shape: 'open', window: 'hour', polar });
+    if (openKm < 12) return { ...base, recommendedMode: null, unflyableReason: 'no-lift', routes: [] };
+    startMs = outside.clock.ms(Math.max(t, day * 24 + 11));
+  }
   const routes: XcTask[] = [
     makeTask(at, 'fai', Math.min(28, openKm * 0.35), polar, startMs, 600),
     makeTask(at, 'flat', Math.min(24, openKm * 0.3), polar, startMs, 600),
@@ -215,7 +241,14 @@ export function createSampleXc(outside: Outside, runs: Runs, maps: Maps) {
     );
   }
 
-  function xcRoutes(origin: Standing, ms: number, polar: XcPolar, choice: Choice): Reading<XcEstimate> {
+  function xcRoutes(
+    origin: Standing,
+    ms: number,
+    polar: XcPolar,
+    choice: Choice,
+    startMode: XcWindow = 'hour',
+    controlled?: XcEstimate['controlled']
+  ): Reading<XcEstimate> {
     const shut = outside.shut(origin);
     if (shut) return shut;
     const t = outside.clock.t(ms);
@@ -225,16 +258,26 @@ export function createSampleXc(outside: Outside, runs: Runs, maps: Maps) {
       return ready({
         from: runs.on(day, choice) ?? runs.all()[0]!,
         polar,
+        controlled,
         trimSpeedMps: POLAR_TRIM[polar],
-        localSolarDate: new Date(ms).toISOString().slice(0, 10),
+        localSolarDate: outside.clock.date(day),
         recommendedMode: null,
         unflyableReason: 'outside-domain',
         routes: []
       });
     }
-    const key = [origin.lat.toFixed(4), origin.lon.toFixed(4), slot, polar, choiceKey(choice)].join('|');
-    return mapReading(maps.over(t, choice), from =>
-      estimates.of(key, () => buildSampleEstimate(from, runs.on(day, choice)!, outside, origin, polar, ms))
+    const key = [
+      origin.lat.toFixed(4),
+      origin.lon.toFixed(4),
+      startMode === 'day' ? `d${day}` : slot,
+      polar,
+      controlled,
+      choiceKey(choice)
+    ].join('|');
+    return mapReading(maps.over(startMode === 'day' ? day * 24 + 12 : t, choice), from =>
+      estimates.of(key, () =>
+        buildSampleEstimate(from, runs.on(day, choice)!, outside, { origin, polar, ms, startMode, controlled })
+      )
     );
   }
 

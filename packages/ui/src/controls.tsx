@@ -199,13 +199,15 @@ export function Blank({
   icon,
   label,
   retry,
-  size = 'row'
+  size = 'row',
+  verdict
 }: {
   readonly icon?: IconName;
   readonly label: string;
   /** The command that tries again. */
   readonly retry?: string | undefined;
   readonly size?: 'row' | 'tile' | 'pane';
+  readonly verdict?: 'no' | undefined;
 }) {
   const plate = (
     <span>
@@ -215,11 +217,11 @@ export function Blank({
     </span>
   );
   return retry ? (
-    <button class="blank" data-size={size} data-act={retry} aria-label={`${label}. Retry`}>
+    <button class="blank" data-size={size} data-verdict={verdict} data-act={retry} aria-label={`${label}. Retry`}>
       {plate}
     </button>
   ) : (
-    <div class="blank" data-size={size}>
+    <div class="blank" data-size={size} data-verdict={verdict}>
       {plate}
     </div>
   );

@@ -1,5 +1,5 @@
 import type { GeographicBounds } from '@av/contracts/geometry';
-import { encodeRoutePack, joinRoutePacks, ROUTE_LAYERS, ROUTE_PACKS_MAX_BYTES, routePackCells, routePackDataBytes, routePackDays, routePackSurface } from '@av/contracts/route-pack';
+import { encodeRoutePack, joinRoutePacks, ROUTE_LAYERS, ROUTE_PACKS_MAX_BYTES, routePackCells, routePackDataBytes, routePackDays, routePackLayout, routePackSurface } from '@av/contracts/route-pack';
 import { fieldStrides, liftOverviewStrides, overviewStrides, type FrameLayout } from '@av/contracts/wind-data';
 import { packTiles } from '@av/client/pack-plan';
 import { renderedFrames } from '@av/contracts/publication';
@@ -38,12 +38,21 @@ export const layoutOf = (manifest: ReturnType<typeof manifestOf>): FrameLayout =
 /** `caches` held in memory. */
 export function cacheStorage() {
   const stores = new Map<string, Map<string, Response>>();
+  const bodies = new WeakMap<Response, Promise<ArrayBuffer>>();
   const storage = {
     stores,
     open: async (name: string) => {
       const store = stores.get(name) ?? stores.set(name, new Map()).get(name)!;
       return {
-        match: async (url: string) => store.get(url)?.clone(),
+        // Materialize an independent Response per match, as Cache Storage does (avoiding tee-cancel deadlocks and nested tee chains).
+        match: async (url: string) => {
+          const hit = store.get(url);
+          if (!hit) return undefined;
+          let pending = bodies.get(hit);
+          if (!pending) bodies.set(hit, pending = hit.clone().arrayBuffer());
+          const body = await pending;
+          return Object.defineProperty(new Response(body.byteLength ? body : null, hit), 'url', { value: hit.url });
+        },
         // Reads the body, as a browser's cache does.
         put: async (url: string, response: Response) => { store.set(url, Object.defineProperty(new Response(await response.arrayBuffer(), response), 'url', { value: response.url })); },
         keys: async () => [...store.keys()].map(url => ({ url })),
@@ -59,12 +68,30 @@ export function cacheStorage() {
 /** The byte a chunk of a frame is filled with. */
 export const chunkFill = (frame: number, tile: number): number => (frame * 37 + tile) % 251;
 
-/** A route pack of no layers that names its run, block and day. */
-export const routePackBytes = (buildId: string, block: string, day: string): Uint8Array<ArrayBuffer> =>
-  encodeRoutePack({
-    version: 1, buildId, block: block.split(',').map(Number) as [number, number],
-    columns: 1, rows: 1, frames: [`day-${day}`], layers: [], scales: [], values: new Int16Array(0), flags: new Uint8Array(0)
+/** A contract-valid route pack of no layers for `block` and `day` of `manifest`. */
+export const routePackBytes = (
+  buildId: string,
+  block: string,
+  day: string | number,
+  version: 1 | 2 = 2,
+  manifest: Parameters<typeof routePackLayout>[0] = manifestOf(buildId)
+): Uint8Array<ArrayBuffer> => {
+  const coords = block.split(',').map(Number) as [number, number];
+  const layout = routePackLayout(manifest)!;
+  const [columns, rows] = routePackCells(layout.grid, coords);
+  return encodeRoutePack({
+    version,
+    buildId,
+    block: coords,
+    columns,
+    rows,
+    frames: layout.days[Number(day)]!,
+    layers: [],
+    scales: [],
+    values: new Int16Array(0),
+    flags: new Uint8Array(0)
   }) as Uint8Array<ArrayBuffer>;
+};
 
 /** `parts` end to end. */
 const join = (parts: readonly Uint8Array[]): Uint8Array<ArrayBuffer> => {
@@ -144,17 +171,17 @@ export function createPackNetwork(tileJsonUrl: string) {
       if (url.startsWith(root) && chunk) return new Response(span(chunk[1]!, chunk[2]!, Number(chunk[3]), Number(chunk[4] ?? chunk[3])));
       if (url.startsWith(`${root}/data/`)) return Response.json({ frame: url });
       // Route packs, alone and (`state.routePacks`) several of a day together, at most 8, each as its length and its bytes.
-      const routePack = (block: string, day: string) => routePackBytes(state.buildId, block, day);
-      const alone = /\/route-pack\?block=(\d+,\d+)&day=(\d+)(?:&version=2)?$/.exec(url), together = /\/route-packs\?blocks=([\d,;]+)&day=(\d+)(?:&version=2)?$/.exec(url);
-      if (state.routePacks !== 'none' && url.startsWith(root) && alone) return new Response(routePack(alone[1]!, alone[2]!));
+      const routePack = (block: string, day: string, version: 1 | 2) => routePackBytes(state.buildId, block, day, version, manifest);
+      const alone = /\/route-pack\?block=(\d+,\d+)&day=(\d+)(&version=2)?$/.exec(url), together = /\/route-packs\?blocks=([\d,;]+)&day=(\d+)(&version=2)?$/.exec(url);
+      if (state.routePacks !== 'none' && url.startsWith(root) && alone) return new Response(routePack(alone[1]!, alone[2]!, alone[3] ? 2 : 1));
       if (state.routePacks && state.routePacks !== 'none' && url.startsWith(root) && together) {
-        const blocks = together[1]!.split(';');
+        const blocks = together[1]!.split(';'), version: 1 | 2 = together[3] ? 2 : 1;
         // The API's limits: 8 different blocks, of 512 KiB of values together.
         const grid = routePackSurface(manifest.surfaces)!.grid, count = routePackDays(renderedFrames(manifest), grid)[Number(together[2])]![1], layers = ROUTE_LAYERS.filter(layer => manifest.layers.includes(layer)).length;
         const bytes = blocks.reduce((sum, block) => { const [across, down] = routePackCells(grid, block.split(',').map(Number) as [number, number]); return sum + routePackDataBytes(layers, count, across * down); }, 0);
         if (blocks.length > 8 || new Set(blocks).size !== blocks.length || bytes > ROUTE_PACKS_MAX_BYTES) return Response.json({ title: 'invalid-parameter' }, { status: 400 });
         if (state.routePacks === 'swapped') blocks.reverse();
-        return new Response(joinRoutePacks(blocks.map(block => routePack(block, together[2]!))));
+        return new Response(joinRoutePacks(blocks.map(block => routePack(block, together[2]!, version))));
       }
       if (url.startsWith(`${root}/sample?`)) return Response.json(fixturePointSample({ manifest, templates: {}, expiresAtMs: Date.parse(manifest.expiresAt) }, url));
       if (url.startsWith(`${root}/profile?`)) return Response.json(fixtureProfileResponse({ manifest, templates: {}, expiresAtMs: Date.parse(manifest.expiresAt) }, url));

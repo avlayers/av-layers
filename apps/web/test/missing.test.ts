@@ -1,12 +1,15 @@
 /** Data that are loading, missing, old, or from another source: they are named, and never shown as calm, dry or in limits. */
 import { describe, expect, it } from 'vitest';
-import { blank, LOADING, mapReading, ready, valueOf, waitingFeed, type Feed } from '@av/feed';
-import { bareSpot, kmh, type Spot } from '@av/pilot';
+import { blank, clockAt, LOADING, mapReading, ready, valueOf, waitingFeed, type Feed, type Reading } from '@av/feed';
+import { bareSpot, kmh, lengthOf, type Spot } from '@av/pilot';
 import { valleyOf, type Hour } from '@av/sky';
-import { QUIET } from '../../../packages/pilot/test/noon.ts';
+import { HOUR_MS } from '@av/sky/math';
+import { fromRun } from '../../../packages/feed/src/standin.ts';
+import { noon, QUIET } from '../../../packages/pilot/test/noon.ts';
 import { assess } from '../src/core/assessment.ts';
 import { barsOf, dayVerdictText } from '../src/core/bar.ts';
 import { dayBars, launchBars, viewBars } from '../src/core/bars.ts';
+import { invalidate } from '../src/core/feed.ts';
 import { hourAt } from '../src/core/forecast.ts';
 import { S } from '../src/core/state.ts';
 import { dayHours } from '../src/core/time.ts';
@@ -34,7 +37,7 @@ import {
   use,
   withHours
 } from './app.ts';
-import { calm, calmWeek, type Weather } from './weather.ts';
+import { calm, calmWeek, STORM, type Weather } from './weather.ts';
 
 const change = async (doors: Partial<Feed>): Promise<void> => {
   use(changed(doors));
@@ -81,6 +84,26 @@ describe('while data are loading', () => {
     expect(isWaiting()).toBe(false);
     const known = valueOf(dayBars(0))!.filter(bar => !bar.soon);
     expect(known.map(bar => bar.verdict)).toEqual(['ok']);
+  });
+  it('drops a withdrawn map hour from the page while the replacement loads or fails', async () => {
+    let missing: Reading<never> | undefined;
+    let withdrawn = false;
+    const map = withHours(hour => hour && fromRun({ ...hour }, () => withdrawn));
+    use(changed({ week: () => missing ?? LOADING, launchHours: (...args) => missing ?? map.launchHours(...args) }));
+    await open('open:elfer');
+    const previous = hourAt(S.site!, NOON);
+    expect(headMark()).toBe('ok');
+    missing = LOADING;
+    invalidate();
+    await settle();
+    expect(hourAt(S.site!, NOON)).toBe(previous);
+    withdrawn = true;
+    for (missing of [LOADING, LOADING, blank('failed')]) {
+      invalidate();
+      await settle();
+      expect(hourAt(S.site!, NOON)).toBe(missing.state === 'loading' ? undefined : null);
+      expect(headMark()).toBe(missing.state === 'loading' ? 'wait' : 'unknown');
+    }
   });
   it('a launch stands above the ground of the forecast until the terrain has loaded', async () => {
     const valley = async (relief: Feed['relief']): Promise<number> => {
@@ -235,6 +258,55 @@ describe('the page for the driver', () => {
     expect(await note({})).toBe('No rain or storms');
     for (const more of [{ storm: null, risks: null }, { rain: null }, { rough: 'outlook' }] as const)
       expect(await note(more), JSON.stringify(more)).toBeUndefined();
+  });
+  const evening = 'Thu 13, 20:10 19:50–20:50';
+  it.each([
+    [19, 22, null, evening, 'Thunderstorm from 21:00'],
+    [20, 22, null, 'Thu 13, 21:10 20:50–21:50', 'Thunderstorm from 21:00'],
+    [19, 21, null, evening, 'Thunderstorm from 20:00'],
+    [19, null, null, evening, 'No rain or storms'],
+    [19, null, 22, evening, undefined],
+    [19, 22, 20, evening, 'Thunderstorm from 21:00'],
+    [6, 5, null, 'Thu 13, 07:10 06:50–07:50', 'Thunderstorm'],
+    [13, 19, null, 'Thu 13, 14:10 13:50–14:50', 'Dry until 18:00']
+  ] as const)('checks pickup from %i with storm at %s and gap at %s', async (start, storm, gap, when, expected) => {
+    use(withHours((hour, { t }) => (t === gap ? null : hour && calm(hour, t === storm ? STORM : {}))));
+    await open('route', 'route-load:stubai', 'route-ground');
+    S.t = start;
+    await go('show:pickup');
+    expect(textOf('.pickup-when')).toBe(when);
+    expect(textOf('.pickup-note')?.split(',')[0]).toBe(expected);
+  });
+  it.each([
+    ['Asia/Kolkata', 19, Date.UTC(2026, 7, 13, 12), 'Thunderstorm'],
+    ['Asia/Kolkata', 19, Date.UTC(2026, 7, 13, 17), 'Thunderstorm from 21:30'],
+    ['Asia/Kathmandu', 13, Date.UTC(2026, 7, 13, 13), 'Dry until 17:45'],
+    // The second 02:00 at the end of summer time.
+    ['Europe/Vienna', 3, Date.UTC(2026, 9, 25, 1), 'Thunderstorm']
+  ] as const)('checks forecast intervals in %s from %i with storm at %i', async (zone, start, storm, expected) => {
+    const clock = clockAt(zone, storm);
+    const at = (ms: number) => noon(Math.ceil(ms / HOUR_MS) * HOUR_MS === storm ? STORM : {});
+    use(changed({ clock: () => clock, week: () => ready({ at, run: () => null }) }));
+    await open('route', 'route-load:stubai', 'route-ground');
+    S.t = start;
+    await go('show:pickup');
+    expect(textOf('.pickup-note')?.split(',')[0]).toBe(expected);
+  });
+  it('checks past midnight when the landing window crosses it', async () => {
+    use(withHours((hour, { t }) => hour && calm(hour, t === 25 ? STORM : {})));
+    await open('route', 'route-load:stubai', 'route-ground');
+    S.t = 20;
+    S.route.speed = lengthOf(S.route.points) / (3 * 3600);
+    await go('show:pickup');
+    expect(textOf('.pickup-when')).toBe('Thu 13, 23:00 22:30–23:30');
+    expect(textOf('.pickup-note')).toMatch(/^Thunderstorm from 00:00/);
+  });
+  it('checks the window of the scheduled XC arrival', async () => {
+    use(withHours((hour, { t }) => hour && calm(hour, t === 17 ? STORM : {})));
+    await open('route', 'route-page:xc', 'route-xc:fai', 'show:pickup');
+    expect(find('.pickup-when').dataset['hold']).toBe('Landing, XC schedule');
+    expect(textOf('.pickup-when')).toBe('Thu 13, 14:30 14:10–15:10');
+    expect(textOf('.pickup-note')).toMatch(/^Thunderstorm from 16:00/);
   });
   it('reports showers and storms from the start of the first wet hour', async () => {
     expect(await note({ risks: { ...QUIET, showers: 2 } }, 17)).toBe('Dry until 16:00');

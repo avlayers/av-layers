@@ -1,11 +1,11 @@
 /** Airspace over a view, from the tiles of the site. */
-import type { Box } from '@av/pilot';
+import { tileKey, TILE_ZOOM as ZOOM } from '@av/contracts/airspace';
+import { WORLD, type Box, type Pos } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import type { Airspace } from '../../feed.ts';
 import { blank, joined, unserved, valueOf, type Reading } from '../../reading.ts';
 import { tilesUnder } from '../block.ts';
 import type { RequestCache } from '../requests.ts';
-import { tileKey, TILE_ZOOM as ZOOM } from '@av/contracts/airspace';
 import { partsOf, SIDE, type Part } from './tile.ts';
 
 interface AirspaceOptions {
@@ -15,28 +15,32 @@ interface AirspaceOptions {
   readonly release: string;
   readonly fetchImpl: typeof fetch;
 }
+/** Number of tiles around the world. */
+const ACROSS = 2 ** ZOOM;
 /** Greatest number of tiles of a view. The longest route fits. */
 const MAX_TILES = 16;
 const KEPT_TILES = 32;
+
+const shiftLine = (line: readonly Pos[], dx: number): readonly Pos[] => line.map(([x, y]) => [x + dx, y]);
+const shiftPart = (part: Part, dx: number): Part =>
+  dx
+    ? {
+        ...part,
+        rings: part.rings.map(ring => shiftLine(ring, dx)),
+        edges: part.edges.map(edge => shiftLine(edge, dx))
+      }
+    : part;
 
 /** Joins the parts of an airspace from several tiles. */
 function zonesOf(parts: readonly Part[]): Airspace[] {
   const whole = new Map<string, Part[]>();
   for (const part of parts) whole.set(part.id, [...(whole.get(part.id) ?? []), part]);
-  return [...whole.values()].map((pieces): Airspace => {
-    const { id, name, kind, cls, floor, ceiling } = pieces[0]!;
-    return {
-      id,
-      name,
-      kind,
-      cls,
-      floor,
-      ceiling,
-      rings: pieces.flatMap(({ rings }) => rings),
-      edges: pieces.flatMap(({ edges }) => edges),
-      hours: unserved('airspace-hours')
-    };
-  });
+  return [...whole.values()].map((pieces): Airspace => ({
+    ...pieces[0]!,
+    rings: pieces.flatMap(({ rings }) => rings),
+    edges: pieces.flatMap(({ edges }) => edges),
+    hours: unserved('airspace-hours')
+  }));
 }
 
 export function createAirspace({
@@ -47,7 +51,10 @@ export function createAirspace({
 }: AirspaceOptions): (view: Box) => Reading<readonly Airspace[]> {
   const load = async (file: string, signal: AbortSignal): Promise<Response> => {
     const answer = await fetchImpl(`${base}/airspace/${release}/${file}`, { signal });
-    if (!answer.ok) throw new Error(`airspace ${answer.status}`);
+    if (!answer.ok) {
+      void answer.body?.cancel().catch(() => {});
+      throw new Error(`airspace ${answer.status}`);
+    }
     return answer;
   };
   /** Tiles that have airspace. */
@@ -64,21 +71,37 @@ export function createAirspace({
       async signal => partsOf(await (await load(`${ZOOM}/${x}/${y}.pbf`, signal)).arrayBuffer(), x, y),
       { max: KEPT_TILES }
     );
-  /* returns the same list for the same tiles, so drawings can compare it by identity */
+  /* returns the same list for the same loaded tiles and world copies, so drawings can compare it by identity */
   const lists = new Cache<string, readonly Airspace[]>(12);
-  const listOf = (view: string, answers: readonly Reading<readonly Part[]>[]): readonly Airspace[] =>
-    lists.of(`${view}|${answers.map(({ state }) => Number(state === 'ready')).join('')}`, () =>
-      zonesOf(answers.flatMap(answer => valueOf(answer) ?? []))
+  const listOf = (
+    key: string,
+    parts: readonly (readonly Part[] | null)[],
+    shifts: readonly number[]
+  ): readonly Airspace[] =>
+    lists.of(
+      key,
+      () => zonesOf(parts.flatMap((part, i) => (part ?? []).map(one => shiftPart(one, shifts[i]!)))),
+      parts
     );
   return view => {
     /* a build without a release has no airspace data, which is not the same as no airspace */
     if (!release) return blank('failed');
-    const known = filled();
-    if (known.state !== 'ready') return known;
     const block = tilesUnder(view, SIDE, MAX_TILES);
     if (!block) return blank('outside');
-    const { left, top, tiles } = block;
-    const answers = tiles.filter(([x, y]) => known.value.has(tileKey(x, y))).map(at => tile(...at));
-    return joined(answers, () => listOf([left, top, tiles.length].join(), answers));
+    const known = filled();
+    if (known.state !== 'ready') return known;
+    const present = block.tiles.flatMap(([x, y], i) => {
+      if (!known.value.has(tileKey(x, y))) return [];
+      const rawX = block.left + (i % block.wide);
+      return [{ x, y, rawX, dx: Math.floor(rawX / ACROSS) * WORLD }];
+    });
+    const answers = present.map(({ x, y }) => tile(x, y));
+    return joined(answers, () =>
+      listOf(
+        present.map(({ rawX, y }) => `${rawX},${y}`).join(';'),
+        answers.map(valueOf),
+        present.map(({ dx }) => dx)
+      )
+    );
   };
 }

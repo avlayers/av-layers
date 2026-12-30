@@ -86,16 +86,17 @@ export const createSnowglobePinDom = (): SnowglobePinDom => ({
 });
 
 const placeAt = (el: HTMLElement, x: number, y: number) => {
-  el.hidden = false;
-  el.style.setProperty('--sg-x', `${x.toFixed(2)}px`);
-  el.style.setProperty('--sg-y', `${y.toFixed(2)}px`);
+  if (el.hidden) el.hidden = false;
+  const sx = `${x.toFixed(2)}px`, sy = `${y.toFixed(2)}px`;
+  if (el.style.getPropertyValue('--sg-x') !== sx) el.style.setProperty('--sg-x', sx);
+  if (el.style.getPropertyValue('--sg-y') !== sy) el.style.setProperty('--sg-y', sy);
 };
 
 /** Imperative rAF fast-path updating GPU `translate3d` coordinates and visibility on projected 3D pins. */
 export function syncSnowglobePins(dom: SnowglobePinDom, a: SnowglobeAnchors, units: DisplayUnits, pois: readonly SnowglobeLaunchPoi[]): void {
   const placeEl = (el: HTMLElement | null, pt: { readonly x: number; readonly y: number; readonly visible: boolean } | null, show = true) => {
     if (!el) return;
-    if (!pt || !pt.visible || !show) el.hidden = true;
+    if (!pt || !pt.visible || !show) { if (!el.hidden) el.hidden = true; }
     else placeAt(el, pt.x, pt.y);
   };
 
@@ -105,11 +106,11 @@ export function syncSnowglobePins(dom: SnowglobePinDom, a: SnowglobeAnchors, uni
   for (let i = 0; i < 3; i++) {
     const el = dom.rungs[i] ?? null, r = a.windRungs[i];
     if (!el) continue;
-    if (!r) { el.hidden = true; continue; }
+    if (!r) { if (!el.hidden) el.hidden = true; continue; }
     placeAt(el, r.x, r.y);
-    el.dataset.tier = r.tier;
+    if (el.dataset.tier !== r.tier) el.dataset.tier = r.tier;
     const sw = windSwatch(r.speedMps);
-    if (sw) el.style.setProperty('--swatch-bg', sw.bg);
+    if (sw && el.style.getPropertyValue('--swatch-bg') !== sw.bg) el.style.setProperty('--swatch-bg', sw.bg);
     const fromDeg = ((Math.atan2(-r.u, -r.v) * 180) / Math.PI + 360) % 360;
     const nextText = `${formatAltitude(r.altitudeM, units)} MSL · ${compassPoint(fromDeg)} ${displayedWindSpeed(r.speedMps, units)} ${unitLab}`;
     if (el.lastElementChild && el.lastElementChild.textContent !== nextText) el.lastElementChild.textContent = nextText;
@@ -123,13 +124,13 @@ export function syncSnowglobePins(dom: SnowglobePinDom, a: SnowglobeAnchors, uni
   if (lzEl) {
     const lz = a.valleyLz;
     if (!lz) {
-      lzEl.hidden = true;
+      if (!lzEl.hidden) lzEl.hidden = true;
     } else {
       placeAt(lzEl, lz.x, lz.y);
-      lzEl.dataset.tier = lz.tier;
-      lzEl.toggleAttribute('data-strong', lz.strong);
+      if (lzEl.dataset.tier !== lz.tier) lzEl.dataset.tier = lz.tier;
+      if (lzEl.hasAttribute('data-strong') !== lz.strong) lzEl.toggleAttribute('data-strong', lz.strong);
       const sw = windSwatch(lz.speedMps);
-      if (sw) lzEl.style.setProperty('--swatch-bg', sw.bg);
+      if (sw && lzEl.style.getPropertyValue('--swatch-bg') !== sw.bg) lzEl.style.setProperty('--swatch-bg', sw.bg);
       const fromDeg = ((Math.atan2(-lz.u, -lz.v) * 180) / Math.PI + 360) % 360;
       const text = `LZ · ${compassPoint(fromDeg)} ${displayedWindSpeed(lz.speedMps, units)} ${unitLab}`;
       if (lzEl.lastElementChild && lzEl.lastElementChild.textContent !== text) lzEl.lastElementChild.textContent = text;
@@ -139,27 +140,28 @@ export function syncSnowglobePins(dom: SnowglobePinDom, a: SnowglobeAnchors, uni
   for (let i = 0; i < 3; i++) {
     const asEl = dom.airspaces[i] ?? null, item = a.airspaces[i];
     if (!asEl) continue;
-    if (!item) { asEl.hidden = true; continue; }
+    if (!item) { if (!asEl.hidden) asEl.hidden = true; continue; }
     placeAt(asEl, item.x, item.y);
-    asEl.dataset.kind = item.kind;
-    asEl.toggleAttribute('data-clip', item.clips);
+    if (asEl.dataset.kind !== item.kind) asEl.dataset.kind = item.kind;
+    if (asEl.hasAttribute('data-clip') !== item.clips) asEl.toggleAttribute('data-clip', item.clips);
     if (asEl.lastElementChild && asEl.lastElementChild.textContent !== item.label) asEl.lastElementChild.textContent = item.label;
   }
 
   for (let i = 0; i < 6; i++) {
     const tpBtn = dom.turnpoints[i] ?? null, item = a.turnpoints[i];
     if (!tpBtn) continue;
-    if (!item) { tpBtn.hidden = true; dom.tpPickIdx[i] = -1; continue; }
+    if (!item) { if (!tpBtn.hidden) tpBtn.hidden = true; dom.tpPickIdx[i] = -1; continue; }
     placeAt(tpBtn, item.x, item.y);
     dom.tpPickIdx[i] = item.idx;
-    tpBtn.setAttribute('aria-pressed', item.active ? 'true' : 'false');
+    const pressed = item.active ? 'true' : 'false';
+    if (tpBtn.getAttribute('aria-pressed') !== pressed) tpBtn.setAttribute('aria-pressed', pressed);
     if (tpBtn.textContent !== item.label) { tpBtn.textContent = item.label; tpBtn.setAttribute('aria-label', item.label); }
   }
 
   for (let i = 0; i < 8; i++) {
     const btn = dom.pois[i] ?? null, item = a.pois[i], poi = item ? pois[item.idx] : undefined;
     if (!btn) continue;
-    if (!item || !poi) { btn.hidden = true; dom.poiPickIdx[i] = -1; continue; }
+    if (!item || !poi) { if (!btn.hidden) btn.hidden = true; dom.poiPickIdx[i] = -1; continue; }
     placeAt(btn, item.x, item.y);
     dom.poiPickIdx[i] = item.idx;
     if (btn.getAttribute('aria-label') !== poi.name) {

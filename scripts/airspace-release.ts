@@ -15,16 +15,14 @@ import { VectorTile } from '@mapbox/vector-tile';
 import pRetry from 'p-retry';
 import { PbfReader } from 'pbf';
 import * as z from 'zod';
-import { TILE_FORMAT, TILE_ZOOM } from '@av/contracts/airspace';
+import { AIRSPACE_PRODUCTION_TAG_RE as PRODUCTION_TAG_RE, AIRSPACE_MAX_STALE_DAYS as MAX_STALE_DAYS, TILE_FORMAT, TILE_ZOOM } from '@av/contracts/airspace';
 
 const execFile = promisify(execFileCallback);
 
 const SHA256_RE = /^[0-9a-f]{64}$/;
 const REVISION_RE = /^[0-9a-f]{40}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const PRODUCTION_TAG_RE = /^airspace-(\d{4}-\d{2}-\d{2})-\d+$/;
 const ARCHIVE_FORMAT_RE = /^tiles-v(\d+)\.tgz$/;
-const MAX_STALE_DAYS = 21;
 const RETAINED_RELEASES = 2;
 const TILES_PER_AXIS = 2 ** TILE_ZOOM;
 const REQUIRED_EQUIPMENT_TAGS = [

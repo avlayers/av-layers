@@ -7,6 +7,9 @@ import type { Settings as GlideSettings } from '../features/glide/glide-model';
 import { glideOpen } from './exclusive-panels';
 import { offlineFixture } from './services';
 
+/** Half-width of the 3D Snowglobe launch basin in metres (30 km across). */
+export const SNOWGLOBE_RADIUS_M = 15_000;
+
 interface SnowglobeGlideSample {
   readonly lon: number; readonly lat: number; readonly altitude: number; readonly ground: number; readonly distance: number;
 }
@@ -113,6 +116,7 @@ let latestRouteSnapshot: SnowglobeRouteState | null = null;
 let openerElement: HTMLElement | null = null;
 let beforeCloseHook: (() => void) | null = null;
 let teardownCacheHook: (() => void) | null = null;
+let urlFlushHook: ((flush: () => void) => void) | null = null;
 
 function rememberOpener(): void {
   if (typeof document === 'undefined') return;
@@ -124,6 +128,8 @@ function rememberOpener(): void {
 
 export function setOnBeforeSnowglobeClose(hook: (() => void) | null): void { beforeCloseHook = hook; }
 export function setSnowglobeCacheTeardown(hook: (() => void) | null): void { teardownCacheHook = hook; }
+/** Registers the host history-layer flush callback so `&3d=1` lands after `HistoryController.holdLayer()` without microtask racing. */
+export function setSnowglobeUrlFlushHook(hook: ((flush: () => void) => void) | null): void { urlFlushHook = hook; }
 
 export function syncRouteSnowglobe(route: SnowglobeRouteState | null): void {
   latestRouteSnapshot = route;
@@ -176,7 +182,7 @@ export function closeSnowglobe(fromPopState = false): void {
 export function resetSnowglobeState(): void {
   liveUrlCfg = null; urlSyncReady = false;
   latestGlideSnapshot = null; latestRouteSnapshot = null;
-  openerElement = null; beforeCloseHook = null;
+  openerElement = null; beforeCloseHook = null; urlFlushHook = null;
   teardownCacheHook?.();
   snowglobeZoom.value = null; snowglobeRoute.value = null;
   snowglobeGlide.value = null; snowglobeUrlConfig.value = null;
@@ -254,7 +260,8 @@ effect(() => {
   if (!wasSnowglobeOpen) {
     wasSnowglobeOpen = true;
     if (urlSyncReady) syncSnowglobeBrowserUrl();
-    else queueMicrotask(() => queueMicrotask(() => { if (snowglobeOpen.peek()) flushSnowglobeBrowserUrl(); }));
+    else if (urlFlushHook) urlFlushHook(() => { if (snowglobeOpen.peek()) flushSnowglobeBrowserUrl(); });
+    else queueMicrotask(() => { if (snowglobeOpen.peek()) flushSnowglobeBrowserUrl(); });
     return;
   }
   if (urlSyncReady) syncSnowglobeBrowserUrl();

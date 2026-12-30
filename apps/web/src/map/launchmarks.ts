@@ -1,6 +1,6 @@
 /** The marks of the launches in view. One launch is chosen: its mark has a ring, its name and the value of the layer. The others are signs. */
 import { placeMarks, textWidth, type PlacedMark, type Room, type Stage } from '@av/map';
-import { callText, type Call, type Spot } from '@av/pilot';
+import { callText, xNear, type Call, type Spot } from '@av/pilot';
 import { markFonts } from '@av/tokens';
 import { representative } from '../core/bars.ts';
 import { openPlace, S, shownLayer } from '../core/state.ts';
@@ -37,10 +37,8 @@ function valueReader(): (shown: Shown) => string | null {
   return ({ assessment, spot }) => textAt?.(assessment, spot) ?? null;
 }
 const isBlank = ({ assessment: { facts, call } }: Shown): boolean => facts === null && !call.waiting;
-function layerSpoken(layer: NonNullable<ReturnType<typeof shownLayer>>, value: string): string {
-  if (!isXcHazard(value)) return `${LAYERS[layer].name} ${withUnit(layer, value)}`;
-  return `${LAYERS[layer].name} ${value === 'Day hazard' ? 'day hazard' : 'hazard'}`;
-}
+const layerSpoken = (layer: NonNullable<ReturnType<typeof shownLayer>>, value: string): string =>
+  `${LAYERS[layer].name} ${isXcHazard(value) ? value.replace('XC ', '').toLowerCase() : withUnit(layer, value)}`;
 function textsOf({ spot, assessment: { call } }: Shown, value: string | null, isChosen: boolean) {
   const layer = shownLayer();
   const ofLayer = layer && value !== null ? [layerSpoken(layer, value)] : [];
@@ -65,7 +63,7 @@ export function placeLaunches(stage: Stage, room: Room, all: readonly Shown[]): 
   );
   const requests = [...marks.values()].map(({ one, value, note }) => {
     const { id, name, at } = one.spot;
-    const [x, y] = stage.at(...at);
+    const [x, y] = stage.at(xNear(at[0], view.x), at[1]);
     return { id, name, x, y, note, value, chosen: id === chosen, named: isNamed(id), blank: isBlank(one) };
   });
   const measure = (words: string, kind: keyof typeof markFonts) =>

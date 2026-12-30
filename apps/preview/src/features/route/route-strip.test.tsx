@@ -1194,3 +1194,148 @@ it('shows expand chevron and unpressed Profile button when collapsed, and render
     void win.happyDOM.close();
   }
 });
+
+it('renders a terse Danger badge on suggested routes with dangerAirspace and omits it on clear routes (#1596)', async () => {
+  const points = [{ lat: -44.9289, lon: 168.735 }, { lat: -44.8, lon: 168.9 }];
+  const xc = (await import('./route-suggestions')).routeSuggestions;
+  const baseRoute = {
+    closed: false,
+    distanceKm: 42,
+    xcMultiplier: 1,
+    xcPoints: 42,
+    legShares: [1],
+    startFrame: 'f01',
+    startTime: '2026-12-28T01:00:00.000Z',
+    arrivalTime: '2026-12-28T03:00:00.000Z',
+    durationMinutes: 120,
+    averageSpeedKmh: 21,
+    cruxClearanceM: 500,
+    meanClimbMps: 2.1,
+    robustLate30m: true,
+    domainClipped: false,
+    turnpoints: [{ lat: -44.9289, lon: 168.735 }, { lat: -44.55, lon: 168.735 }]
+  };
+  const estimate = {
+    version: 1 as const,
+    model: 'gfs',
+    buildId: 'b1',
+    origin: { lat: -44.9289, lon: 168.735, groundM: 1130 },
+    localSolarDate: '2026-12-28',
+    trimSpeedKmh: 39,
+    summary: {
+      maxOpenKm: 42,
+      maxFaiTriangleKm: 0,
+      maxFlatTriangleKm: 0,
+      maxOutAndReturnKm: 36,
+      recommendedMode: 'oar' as const,
+      bestStartFrame: 'f01',
+      bestBearingDeg: 0,
+      unflyableReason: null
+    },
+    routes: [
+      { ...baseRoute, mode: 'oar' as const, distanceKm: 36, xcPoints: 36, closed: true },
+      { ...baseRoute, mode: 'open' as const, dangerAirspace: true }
+    ]
+  };
+  const html = renderToString(<RouteStrip
+    points={points} profile={null} verdict={null} current={false} taskBlocked={false} loading={false}
+    speedKmh={39} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
+    timeZone="Pacific/Auckland" drawing={false} adding={false} canUndo={false} sheet="peek" selectedFrame="f01"
+    hours={{ day: '2026-12-28', days: [], hours: [] }} hourConditions={null} hoursStale={false}
+    suggesting={false} xc={xc} estimate={estimate} actions={{} as RouteActions}
+  />);
+  const win = new Window();
+  win.document.body.innerHTML = html;
+  try {
+    const openBtn = win.document.querySelector('.route-suggest-pill[data-mode=open]')!;
+    const oarBtn = win.document.querySelector('.route-suggest-pill[data-mode=oar]')!;
+    expect(openBtn.querySelector('.route-verdict[data-tone="warn"]')?.textContent).toBe('Danger');
+    expect(openBtn.querySelector('.route-verdict svg.glyph')).not.toBeNull();
+    expect(openBtn.getAttribute('aria-label')).toContain('Danger');
+    expect(oarBtn.querySelector('.route-verdict')).toBeNull();
+    expect(oarBtn.textContent).not.toContain('Danger');
+    expect(oarBtn.getAttribute('aria-label')).not.toContain('Danger');
+  } finally {
+    void win.happyDOM.close();
+  }
+});
+
+it('renders a terse Windy badge on suggested routes with windAdvisory and omits it when absent (#1597)', async () => {
+  const points = [{ lat: -44.9289, lon: 168.735 }, { lat: -44.8, lon: 168.9 }];
+  const xc = (await import('./route-suggestions')).routeSuggestions;
+  const baseRoute = {
+    closed: false,
+    distanceKm: 55,
+    xcMultiplier: 1,
+    xcPoints: 55,
+    legShares: [1],
+    startFrame: 'f01',
+    startTime: '2026-12-28T01:00:00.000Z',
+    arrivalTime: '2026-12-28T03:00:00.000Z',
+    durationMinutes: 120,
+    averageSpeedKmh: 27.5,
+    cruxClearanceM: 500,
+    meanClimbMps: 2.1,
+    robustLate30m: true,
+    domainClipped: false,
+    turnpoints: [{ lat: -44.9289, lon: 168.735 }, { lat: -44.55, lon: 168.735 }]
+  };
+  const estimate = {
+    version: 1 as const,
+    model: 'gfs',
+    buildId: 'b1',
+    origin: { lat: -44.9289, lon: 168.735, groundM: 1130 },
+    localSolarDate: '2026-12-28',
+    trimSpeedKmh: 39,
+    summary: {
+      maxOpenKm: 55,
+      maxFaiTriangleKm: 0,
+      maxFlatTriangleKm: 0,
+      maxOutAndReturnKm: 36,
+      recommendedMode: 'open' as const,
+      bestStartFrame: 'f01',
+      bestBearingDeg: 0,
+      unflyableReason: null
+    },
+    routes: [
+      { ...baseRoute, mode: 'fai' as const, closed: true, dangerAirspace: true, windAdvisory: true },
+      { ...baseRoute, mode: 'oar' as const, distanceKm: 36, xcPoints: 36, closed: true },
+      { ...baseRoute, mode: 'open' as const, windAdvisory: true }
+    ]
+  };
+  const html = renderToString(<RouteStrip
+    points={points} profile={null} verdict={null} current={false} taskBlocked={false} loading={false}
+    speedKmh={39} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
+    timeZone="Pacific/Auckland" drawing={false} adding={false} canUndo={false} sheet="peek" selectedFrame="f01"
+    hours={{ day: '2026-12-28', days: [], hours: [] }} hourConditions={null} hoursStale={false}
+    suggesting={false} xc={xc} estimate={estimate} actions={{} as RouteActions}
+  />);
+  const win = new Window();
+  win.document.body.innerHTML = html;
+  try {
+    const faiBtn = win.document.querySelector('.route-suggest-pill[data-mode=fai]')!;
+    const openBtn = win.document.querySelector('.route-suggest-pill[data-mode=open]')!;
+    const oarBtn = win.document.querySelector('.route-suggest-pill[data-mode=oar]')!;
+    expect(openBtn.querySelector('.route-verdict[data-tone="warn"]')?.textContent).toBe('Windy');
+    expect(openBtn.querySelector('.route-verdict svg.glyph')).not.toBeNull();
+    expect(openBtn.getAttribute('aria-label')).toContain('Windy');
+    expect(oarBtn.querySelector('.route-verdict')).toBeNull();
+    expect(oarBtn.textContent).not.toContain('Windy');
+    expect(oarBtn.getAttribute('aria-label')).not.toContain('Windy');
+
+    // Co-occurring dangerAirspace + windAdvisory renders both terse badges with distinct icons and combined tip/aria-label
+    const faiBadges = [...faiBtn.querySelectorAll('.route-verdict[data-tone="warn"]')];
+    expect(faiBadges.map(b => b.textContent)).toEqual(['Danger', 'Windy']);
+    const [dangerSvg, windSvg] = faiBadges.map(b => b.querySelector('svg.glyph')?.innerHTML);
+    expect(dangerSvg).toBeTruthy();
+    expect(windSvg).toBeTruthy();
+    expect(dangerSvg).not.toBe(windSvg);
+    const faiTitle = faiBtn.getAttribute('title') ?? '';
+    expect(faiTitle.length).toBeGreaterThan(0);
+    expect(faiTitle.length).toBeLessThanOrEqual(40);
+    expect(faiBtn.getAttribute('aria-label')).toContain('Danger');
+    expect(faiBtn.getAttribute('aria-label')).toContain('Windy');
+  } finally {
+    void win.happyDOM.close();
+  }
+});

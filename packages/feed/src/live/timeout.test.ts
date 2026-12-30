@@ -82,3 +82,98 @@ it('passes on an empty response and cancellation', async () => {
   stop.abort(new Error('moved on'));
   await expect(stopped).rejects.toThrow('moved on');
 });
+it('clears the stall timer and cancels upstream when a response body is cancelled (e.g. discarded 404/500)', async () => {
+  const upstreamCancel = vi.fn();
+  let upstreamSignal!: AbortSignal;
+  const server: typeof fetch = async (_input, init) => {
+    upstreamSignal = init!.signal!;
+    const body = new ReadableStream<Uint8Array>({
+      cancel(reason) {
+        upstreamCancel(reason);
+      }
+    });
+    return new Response(body, { status: 404 });
+  };
+  const answer = await createStallTimeout()(server)('https://files.test/missing');
+  expect(vi.getTimerCount()).toBe(1);
+
+  await answer.body!.cancel('discarded');
+  expect(vi.getTimerCount()).toBe(0);
+  expect(upstreamCancel).toHaveBeenCalledWith('discarded');
+
+  await vi.advanceTimersByTimeAsync(2 * STALL_MS);
+  expect(upstreamSignal.aborted).toBe(false);
+});
+it('clears the stall timer when cancelled mid-stream after reading a chunk', async () => {
+  const upstreamCancel = vi.fn();
+  const encoder = new TextEncoder();
+  const server: typeof fetch = async () => {
+    let sent = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (!sent) {
+          sent = true;
+          controller.enqueue(encoder.encode('first'));
+        }
+      },
+      cancel() {
+        upstreamCancel();
+      }
+    });
+    return new Response(body, { status: 200 });
+  };
+  const answer = await createStallTimeout()(server)('https://files.test/partial');
+  const reader = answer.body!.getReader();
+  const first = await reader.read();
+  expect(first.done).toBe(false);
+  expect(vi.getTimerCount()).toBe(1);
+
+  await reader.cancel('done early');
+  expect(vi.getTimerCount()).toBe(0);
+  expect(upstreamCancel).toHaveBeenCalledTimes(1);
+});
+it('clears the stall timer on upstream read errors', async () => {
+  const server: typeof fetch = async () => {
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.error(new TypeError('network reset'));
+      }
+    });
+    return new Response(body, { status: 200 });
+  };
+  const answer = await createStallTimeout()(server)('https://files.test/broken');
+  await expect(answer.text()).rejects.toThrow('network reset');
+  expect(vi.getTimerCount()).toBe(0);
+});
+it('swallows upstream cancel() rejections and still clears stall timers', async () => {
+  const server: typeof fetch = async () => {
+    const body = new ReadableStream<Uint8Array>({
+      cancel() {
+        return Promise.reject(new Error('cancel failed'));
+      }
+    });
+    return new Response(body, { status: 500 });
+  };
+  const answer = await createStallTimeout()(server)('https://files.test/err');
+  expect(vi.getTimerCount()).toBe(1);
+  await expect(answer.body!.cancel('discarded')).resolves.toBeUndefined();
+  expect(vi.getTimerCount()).toBe(0);
+});
+it('cancels upstream and errors the stream on stall even when upstream ignores init.signal', async () => {
+  const upstreamCancel = vi.fn();
+  const server: typeof fetch = async () => {
+    const body = new ReadableStream<Uint8Array>({
+      cancel(reason) {
+        upstreamCancel(reason);
+      }
+    });
+    return new Response(body, { status: 200 });
+  };
+  const answer = await createStallTimeout()(server)('https://files.test/silent-body');
+  const reading = answer.text();
+  const settled = Promise.allSettled([reading]);
+  await vi.advanceTimersByTimeAsync(STALL_MS + 10);
+  expect(await settled).toMatchObject([{ status: 'rejected', reason: { name: 'TimeoutError' } }]);
+  expect(upstreamCancel).toHaveBeenCalledTimes(1);
+  expect(vi.getTimerCount()).toBe(0);
+});

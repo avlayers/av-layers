@@ -1,6 +1,6 @@
 import { online } from '../../platform/network';
 import { hasPacks } from '../packs/pack-flag';
-import { baseUnitSystem, type DisplayUnits, type GeoPoint, formatAltitude, formatClimbRate, outsideCoverageLabel, zoneDateKey } from '@av/client';
+import { baseUnitSystem, type DisplayUnits, type GeoPoint, formatAltitude, formatClimbRate, outsideCoverageLabel, surfaceVisibilityM, zoneDateKey } from '@av/client';
 import { METRES_PER_FOOT, METRES_PER_MILE } from '@av/contracts/units';
 import { useComputed } from '@preact/signals';
 import { type ComponentType } from 'preact';
@@ -187,9 +187,9 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading, onSno
   const actionsOff = forecast?.expired ? 'This run has expired' : forecast?.pendingModel != null ? 'Loading the model' : null;
   const sameSeries = !actionsOff && (!build || !point?.seriesBuild || point.seriesBuild.manifest.buildId === build);
   const pointFrame = point && sameSeries && !failed && !outside && validMs !== null ? pointHourFrame(point) : undefined;
-  const vis = !actionsOff && build && point?.seriesBuild?.manifest.buildId === build ? pointFrame?.layers.visibility : undefined;
-  const visibility = intent && vis?.status === 'valid' && !vis.interpolated && vis.value !== null && vis.value >= 0 && vis.value < REDUCED_VISIBILITY_M
-    ? `Surface visibility ${formatVisibility(vis.value, intent.units).text}` : null;
+  const vis = !actionsOff && build && point?.seriesBuild?.manifest.buildId === build ? surfaceVisibilityM(pointFrame?.layers.visibility) : null;
+  const visibility = intent && vis !== null && vis < REDUCED_VISIBILITY_M
+    ? `Surface visibility ${formatVisibility(vis, intent.units).text}` : null;
   const cueKey = open && !failed ? `${build}/${validMs}/${at?.lat}/${at?.lon}/${place}/${stars?.text}/${visibility}` : '';
   const cueOpen = !!cueKey && cueAt === cueKey;
   useLayoutEffect(() => {

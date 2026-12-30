@@ -2,6 +2,7 @@ import { LEGACY_UNITS_KEY, UNIT_KEYS } from '@av/versions';
 import {
   type ClimbUnit, type DisplayUnits, type UnitPreferences, type UnitSystem, type WindSpeedUnit,
 } from '@av/client';
+import type { LinkedUnits } from '@av/client/route/link';
 import type { StorageLike } from './storage';
 
 /** The 50 states' zones: a US language tag (phones report the device language) opens in miles and feet only in one of these. */
@@ -20,52 +21,7 @@ function parseWindUnit(value: string | null): WindSpeedUnit | null {
   return value === 'km/h' || value === 'mph' ? value : null;
 }
 
-/** URL-safe climb unit query parameter (`ms`, `fpm`). */
-function parseClimbUnitParam(value: string | null): ClimbUnit | null {
-  if (value === 'ms') return 'm/s';
-  if (value === 'fpm') return 'ft/min';
-  return null;
-}
-
-function serializeClimbUnitParam(climb: ClimbUnit): 'ms' | 'fpm' {
-  return climb === 'ft/min' ? 'fpm' : 'ms';
-}
-
-/** URL-safe wind speed query parameter (`kmh`, `mph`). */
-function parseWindUnitParam(value: string | null): WindSpeedUnit | null {
-  if (value === 'kmh') return 'km/h';
-  if (value === 'mph') return 'mph';
-  return null;
-}
-
-function serializeWindUnitParam(wind: WindSpeedUnit): 'kmh' | 'mph' {
-  return wind === 'mph' ? 'mph' : 'kmh';
-}
-
-/** Explicit unit preferences carried in URL query parameters (`units`, optional `climb` and `wunit`). */
-export interface LinkedUnits {
-  readonly system?: UnitSystem;
-  readonly climb?: ClimbUnit;
-  readonly wind?: WindSpeedUnit;
-}
-
-export function parseLinkedUnits(params: URLSearchParams): LinkedUnits | null {
-  const rawUnits = params.get('units');
-  const system: UnitSystem | undefined = rawUnits === 'metric' || rawUnits === 'imperial' ? rawUnits : undefined;
-  const climb = parseClimbUnitParam(params.get('climb')) ?? undefined;
-  const wind = parseWindUnitParam(params.get('wunit')) ?? parseWindUnitParam(params.get('wind')) ?? undefined;
-  if (!system && !climb && !wind) return null;
-  return { ...(system ? { system } : {}), ...(climb ? { climb } : {}), ...(wind ? { wind } : {}) };
-}
-
-export function appendLinkedUnits(params: URLSearchParams, units: LinkedUnits | UnitSystem | null | undefined): void {
-  if (!units) return;
-  if (typeof units === 'string') { params.set('units', units); return; }
-  const system = units.system;
-  if (system) params.set('units', system);
-  if (units.climb && (!system || units.climb !== (system === 'imperial' ? 'ft/min' : 'm/s'))) params.set('climb', serializeClimbUnitParam(units.climb));
-  if (units.wind && (!system || units.wind !== (system === 'imperial' ? 'mph' : 'km/h'))) params.set('wunit', serializeWindUnitParam(units.wind));
-}
+export { appendLinkedUnits, parseLinkedUnits, type LinkedUnits } from '@av/client/route/link';
 
 /** Normalizes unit preferences, omitting `climb`/`wind` overrides that already match `system`'s default. */
 export function toUnitPreferences(units: DisplayUnits): UnitPreferences {

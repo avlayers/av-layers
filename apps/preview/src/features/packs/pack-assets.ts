@@ -15,7 +15,7 @@ const PACK_MAX_VECTOR_TILES = 2_500;
 const FONT_STACKS = ['Noto Sans Regular', 'Noto Sans Italic', 'Noto Sans Bold'];
 /** Latin, Latin Extended, Greek and Cyrillic, and general punctuation: the labels of the regions with launches. */
 const GLYPH_RANGES = ['0-255', '256-511', '512-767', '768-1023', '1024-1279', '8192-8447'];
-/** Mean stored bytes of static pack assets (docs/preview-performance.md). */
+/** Mean stored bytes of static pack assets (docs/research/offline-pack-sizing.md). */
 const VECTOR_TILE_BYTES = 3_700, TERRAIN_TILE_BYTES = 165_000;
 const SITE_TILE_BYTES = 4_000, SITE_INDEX_BYTES = 685_000;
 const AIRSPACE_TILE_BYTES = 12_000, AIRSPACE_INDEX_BYTES = 8_000;

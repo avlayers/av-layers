@@ -4,11 +4,11 @@ import { PNG } from 'pngjs';
 import { expect, vi } from 'vitest';
 import { startFixtureWorker } from '~tests/scripts-wrangler.js';
 import { ApiClient, type PointFrame } from '@av/client';
+import { terrariumHeights } from '@av/client/terrain';
 import { valueOf, type Reading, type Week } from '@av/feed';
 import { createLiveFeed, type LiveFeed } from '@av/feed/live';
 import { isBare, xy, type Box, type LatLon, type Spot } from '@av/pilot';
 import type { Hour } from '@av/sky';
-import { heightsOf } from '../../packages/feed/src/live/ground.ts';
 import { AIRSPACE_RELEASE, landAnswer } from './alps-land.js';
 import { prepareAlpsData, type Changes } from './alps.js';
 
@@ -70,7 +70,7 @@ export async function openAlps(changes?: Changes) {
       api: origin,
       files: FILES,
       airspace: AIRSPACE_RELEASE,
-      readHeights: async blob => heightsOf(PNG.sync.read(Buffer.from(await blob.arrayBuffer())).data),
+      readHeights: async blob => terrariumHeights(PNG.sync.read(Buffer.from(await blob.arrayBuffer())).data),
       fetch: outside as typeof fetch,
       now: () => data.now,
       ...more

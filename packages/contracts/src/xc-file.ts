@@ -1,9 +1,9 @@
-import { XC_POLARS, type XcPolarId } from './layers.ts';
+import { XC_POLARS, XC_POLAR_SPEEDS_KMH, type XcPolarId } from './xc-polars.ts';
 import * as z from './zod.ts';
 import { normalizeLon, type GeographicBounds } from './geometry.ts';
 import { encodeTileFile, inflateTile, parseTileFile, ROW_BYTES, tileRange, type TileRange } from './tile-file.ts';
 
-export { XC_POLARS, type XcPolarId };
+export { XC_POLARS, XC_POLAR_SPEEDS_KMH, type XcPolarId };
 
 /**
  * The precomputed XC distance file of a build: whole-domain reachable Open and Closed-circuit distances and optimal
@@ -17,17 +17,16 @@ export const XC_OVERVIEW_ZOOM = 0;
 export const XC_DETAIL_ZOOM = 5;
 export const XC_HEAD_BYTES = 128 * 1024;
 export const XC_TILE_BYTES = 2 * 1024 * 1024;
-const XC_TILE_RAW_BYTES = 16 * 1024 * 1024;
+/** Decompressed raw tile cap: fits 4-polar `128×128` detail and `180×86` overview tiles through 120 active summer-solstice frames (~24.4 MiB) with headroom. */
+export const XC_TILE_RAW_BYTES = 32 * 1024 * 1024;
 const MAGIC = 0x31_43_58_41; // "AXC1"
 const FORMAT = { name: 'XC', magic: MAGIC, headBytes: XC_HEAD_BYTES, tileBytes: XC_TILE_BYTES, rawBytes: XC_TILE_RAW_BYTES } as const;
 
-/** Canonical horizontal bar/cruise speeds (km/h) corresponding to `XC_POLARS`, used for continuous bracket interpolation. */
-export const XC_POLAR_SPEEDS_KMH: Readonly<Record<XcPolarId, number>> = {
-  'pg-club': 36,
-  'pg-sport': 39,
-  'pg-comp': 42,
-  'hang-glider': 50
-};
+/** A low task average still needs a wing that can penetrate a headwind. */
+export function solverTrimKmh(speedKmh: number): number {
+  return speedKmh < 36 ? 34.5 + ((speedKmh - 5) / 31) * 1.5 : speedKmh;
+}
+
 const REFERENCE_POLAR_INDEX = 1; // `pg-sport` anchor for modulo-256 delta planes
 
 /** `cellFlags` bits per tile grid cell. */
@@ -83,26 +82,16 @@ type TileHeaderSchema = ReturnType<typeof createTileHeaderSchema>;
 let cachedHeaderSchema: HeaderSchema | undefined;
 let cachedTileHeaderSchema: TileHeaderSchema | undefined;
 
-const DETAIL_GRID_SIDE = 1 << XC_DETAIL_ZOOM;
 const FRAME_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
-function createFramesSchema() {
-  return z.array(z.string()).check(z.minLength(1), z.maxLength(256));
-}
-
-function createPolarsSchema() {
-  return z.array(z.enum(XC_POLARS)).check(z.minLength(1), z.maxLength(XC_POLARS.length));
-}
+const createFramesSchema = () => z.array(z.string()).check(z.minLength(1), z.maxLength(256));
+const createPolarsSchema = () => z.array(z.enum(XC_POLARS)).check(z.minLength(1), z.maxLength(XC_POLARS.length));
 
 function validateLists(h: { readonly frames: readonly string[]; readonly polars: readonly XcPolarId[] }): void {
-  if (!h.frames.every(f => FRAME_ID_RE.test(f)) || new Set(h.polars).size !== h.polars.length) {
-    throw new RangeError('Invalid XC header');
-  }
+  if (!h.frames.every(f => FRAME_ID_RE.test(f)) || new Set(h.polars).size < h.polars.length) throw new RangeError('Invalid XC header');
 }
 
-function createHeaderSchema() {
-  return z.strictObject({ model: z.string(), buildId: z.string(), frames: createFramesSchema(), polars: createPolarsSchema() });
-}
+const createHeaderSchema = () => z.strictObject({ model: z.string(), buildId: z.string(), frames: createFramesSchema(), polars: createPolarsSchema() });
 
 function validateTileHeader(h: {
   readonly z: number; readonly x: number; readonly y: number;
@@ -113,10 +102,10 @@ function validateTileHeader(h: {
 }): void {
   validateLists(h);
   const [w, s, e, n] = h.bounds, m = 1 << h.z;
-  if (![w, s, e, n].every(Number.isFinite) || w < -180 || w > 180 || e < -180 || e > 180 || s < -90 || n > 90 || s >= n
+  if (h.bounds.some(v => !Number.isFinite(v)) || Math.max(Math.abs(w), Math.abs(e)) > 180 || Math.max(Math.abs(s), Math.abs(n)) > 90 || s >= n
     || h.x >= m || h.y >= m
-    || h.activeFrames.some((idx, i) => idx >= h.frames.length || (i > 0 && idx <= h.activeFrames[i - 1]!))
-    || h.detailTiles?.some(a => (a >> 8) >= DETAIL_GRID_SIDE || (a & 255) >= DETAIL_GRID_SIDE)) {
+    || h.activeFrames.some((idx, i, a) => idx >= h.frames.length || (i > 0 && idx <= a[i - 1]!))
+    || h.detailTiles?.some(a => (a & ~0x1f1f) !== 0)) {
     throw new RangeError('Invalid XC tile header');
   }
 }
@@ -124,18 +113,18 @@ function validateTileHeader(h: {
 const intRange = (lo: number, hi: number) => z.number().check(z.int(), z.gte(lo), z.lte(hi));
 
 function createTileHeaderSchema() {
-  const num = z.number();
+  const n = z.number(), s = z.string(), u8 = intRange(0, 255);
   return z.strictObject({
-    model: z.string(),
-    buildId: z.string(),
+    model: s,
+    buildId: s,
     z: intRange(0, 8),
-    x: intRange(0, 255),
-    y: intRange(0, 255),
-    bounds: z.tuple([num, num, num, num]),
+    x: u8,
+    y: u8,
+    bounds: z.tuple([n, n, n, n]),
     columns: intRange(2, 256),
     rows: intRange(2, 256),
     frames: createFramesSchema(),
-    activeFrames: z.array(intRange(0, 255)).check(z.maxLength(256)),
+    activeFrames: z.array(u8).check(z.maxLength(256)),
     polars: createPolarsSchema(),
     hasDirPlanes: z.optional(z.boolean()),
     detailTiles: z.optional(z.array(intRange(0, 65535)).check(z.maxLength(4096)))
@@ -219,6 +208,11 @@ function deltaDecodeInPlace(delta: Uint8Array, ref: Uint8Array): Uint8Array {
   return delta;
 }
 
+type TileHeader = z.infer<TileHeaderSchema>;
+function bodyBytes(h: TileHeader): number {
+  return h.columns * h.rows * (1 + h.activeFrames.length * (1 + h.polars.length * (h.hasDirPlanes ? 3 : 2)));
+}
+
 /** Raw tile bytes before `deflate-raw`: `u32` JSON length, JSON header, `cellFlags`, `frameFlags`, then delta-coded polar planes. */
 export function encodeXcTile(tile: XcTile): Uint8Array {
   const { model, buildId, z, x, y, bounds, columns, rows, frames, activeFrames, polars, detailTiles, cellFlags, frameFlags, openCodes, closedCodes, dirCodes } = tile;
@@ -237,8 +231,7 @@ export function encodeXcTile(tile: XcTile): Uint8Array {
     throw new RangeError('XC tile arrays differ from its header');
   }
   const json = new TextEncoder().encode(JSON.stringify(headerObj));
-  const planesPerPolar = hasDirPlanes ? 3 : 2;
-  const totalBytes = 4 + json.length + cells + slots * (1 + P * planesPerPolar);
+  const totalBytes = 4 + json.length + bodyBytes(headerObj);
   if (totalBytes > XC_TILE_RAW_BYTES) throw new RangeError('XC tile exceeds its budget');
   const out = new Uint8Array(totalBytes);
   new DataView(out.buffer).setUint32(0, json.length, true);
@@ -267,31 +260,22 @@ export function encodeXcTile(tile: XcTile): Uint8Array {
 }
 
 /** Inflates and validates one stored `deflate-raw` XC tile. */
-export async function decodeXcTile(stored: Uint8Array): Promise<XcTile> {
-  const { header: json, body: raw } = await inflateTile(FORMAT, stored);
-  const header = getTileHeaderSchema().parse(json);
-  validateTileHeader(header);
-  const cells = header.columns * header.rows, slots = header.activeFrames.length * cells, P = header.polars.length;
-  const hasDirPlanes = header.hasDirPlanes === true;
-  if (raw.length !== cells + slots * (1 + P * (hasDirPlanes ? 3 : 2))) {
-    throw new RangeError('Invalid XC tile');
-  }
+export async function decodeXcTile(
+  stored: Uint8Array, admit?: (header: Readonly<TileHeader>, bytes: number) => void, signal?: AbortSignal
+): Promise<XcTile> {
+  const { header: h, body: raw } = await inflateTile(FORMAT, stored, json => {
+    const header = getTileHeaderSchema().parse(json);
+    validateTileHeader(header);
+    return { header, bytes: bodyBytes(header) };
+  }, admit, signal);
+  const cells = h.columns * h.rows, slots = h.activeFrames.length * cells, P = h.polars.length, hasDir = h.hasDirPlanes === true;
   let at = 0;
-  const slice = (len: number) => { const s = raw.subarray(at, at + len); at += len; return s; };
-  const cellFlags = slice(cells), frameFlags = slice(slots), refIdx = Math.min(REFERENCE_POLAR_INDEX, P - 1);
-  const readGroup = () => {
+  const slice = (len: number) => raw.subarray(at, (at += len));
+  const cellFlags = slice(cells), frameFlags = slice(slots), ref = Math.min(REFERENCE_POLAR_INDEX, P - 1);
+  const grp = () => {
     const g = Array.from({ length: P }, () => slice(slots));
-    return g.map((pl, p) => (p === refIdx ? pl : deltaDecodeInPlace(pl, g[refIdx]!)));
+    return g.map((pl, p) => (p === ref ? pl : deltaDecodeInPlace(pl, g[ref]!)));
   };
-  const openCodes = readGroup(), closedCodes = readGroup(), dirCodes = hasDirPlanes ? readGroup() : undefined;
-  const { hasDirPlanes: _omit, ...restHeader } = header;
-  return {
-    ...restHeader,
-    bounds: header.bounds as GeographicBounds,
-    cellFlags,
-    frameFlags,
-    openCodes,
-    closedCodes,
-    ...(dirCodes ? { dirCodes } : {})
-  };
+  delete h.hasDirPlanes;
+  return Object.assign(h, { cellFlags, frameFlags, openCodes: grp(), closedCodes: grp() }, hasDir && { dirCodes: grp() }) as unknown as XcTile;
 }

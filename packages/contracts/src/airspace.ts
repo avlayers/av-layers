@@ -1,6 +1,9 @@
 // Published airspace vector tiles. The publisher and readers share bounds, units and legacy encodings.
 import { METRES_PER_FOOT } from './units.js';
 
+export const AIRSPACE_PRODUCTION_TAG_RE = /^airspace-(\d{4}-\d{2}-\d{2})-\d+$/;
+export const AIRSPACE_MAX_STALE_DAYS = 21;
+
 export const AIRSPACE_KINDS = ['ctl', 'radio', 'nogo', 'danger', 'notice'] as const;
 export type AirspaceKind = typeof AIRSPACE_KINDS[number];
 
@@ -56,11 +59,17 @@ export function floorText(floor: AirspaceLimit, ceiling: AirspaceLimit): string 
 
 /** A limit as a tile string, `<v> <unit> <datum>` or `UNL`. */
 export const limitKey = (limit: AirspaceLimit) => limit.u === 'UNL' ? 'UNL' : `${limit.v} ${limit.u} ${limit.d}`;
-/** A tile string back as its limit. */
-export function parseLimitKey(key: string): AirspaceLimit {
+function invalidLimit(): never { throw new Error('Invalid airspace limit'); }
+
+/** Read a published limit. A decoder may reject the whole tile on malformed input. */
+export function parseLimitKey(key: string, invalid = invalidLimit): AirspaceLimit {
   if (key === 'UNL') return { u: 'UNL' };
-  const [v, u, d] = key.split(' ');
-  return { v: Number(v), u, d } as AirspaceLimit;
+  const [raw, u, d, extra] = key.split(' '), v = Number(raw);
+  if (raw && Number.isFinite(v) && v >= 0 && extra === undefined) {
+    if (u === 'FL' && d === 'STD') return { v, u, d };
+    if ((u === 'm' || u === 'ft') && (d === 'GND' || d === 'MSL')) return { v, u, d };
+  }
+  return invalid();
 }
 
 /** Tile zoom (overzoomed by the map) and extent: one unit is about 38 m at the equator. */

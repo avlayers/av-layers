@@ -4,6 +4,7 @@ import { parseWindFrame, windDataSchema, windFrameLayout, windFrameParts } from 
 import { SERIES_INDEX_JSON_TOKENS, SERIES_INDEX_LIMIT, seriesPartSlots, seriesPrefix, seriesWindow, windSeriesSchema, type WindSeries } from '@av/contracts/wind-series';
 import { runConcurrent } from './concurrent.js';
 import { writeImmutable } from './immutable-upload.js';
+import { deleteIndexedCopyObjects, indexedCopySurvivors, pruneIndexedCopies, retainedIndexedCopies } from './indexed-copy-retention.js';
 import { sha256 } from './local-file.js';
 import { readPointer } from './publication.js';
 import type { ObjectStorage } from './storage.js';
@@ -82,11 +83,6 @@ async function copy(store: ObjectStorage, model: ModelId, entry: Entry & { mapDa
   return { objects: objects + 1, bytes: bytes + index.length };
 }
 
-/** The series copies a copy of `buildId` keeps: its own, the pointer's latest build, and the retained build before it (build ids begin with their time). */
-export function seriesKept(pointer: StoredModelPointer, buildId: string): Set<string> {
-  return new Set([buildId, pointer.latestBuildId, ...pointer.retained.map(item => item.buildId).filter(id => id !== buildId).sort().slice(-1)]);
-}
-
 /** Default object-age grace window for reconciling `series/v1/<model>/`: exceeds the 45-minute series workflow timeout. */
 export const SERIES_SWEEP_GRACE_MS = 2 * 60 * 60 * 1000;
 
@@ -104,14 +100,6 @@ interface WindSeriesSweepOutcome {
 }
 
 const MODEL_SLUG = /^[a-z0-9-]+$/;
-
-async function deleteSeriesObjects(store: ObjectStorage, keys: readonly string[], signal?: AbortSignal): Promise<void> {
-  // The index goes first: a copy without one is not served.
-  const indexes = keys.filter(key => key.endsWith('/index.json'));
-  if (indexes.length) await store.delete(indexes, signal);
-  signal?.throwIfAborted();
-  if (keys.length > indexes.length) await store.delete(keys.filter(key => !key.endsWith('/index.json')), signal);
-}
 
 /**
  * Reconciles `series/v1/<model>/` against live pointers, removing orphaned or retired prefixes whose objects are all
@@ -133,7 +121,7 @@ export async function sweepWindSeries(
 
   const { pointer: before } = await readPointer(store, model as ModelId, signal);
   signal?.throwIfAborted();
-  const root = `series/v1/${model}/`;
+  const root = seriesPrefix(model, '');
   const objects = await store.list(root, signal);
   signal?.throwIfAborted();
   const { pointer: after } = await readPointer(store, model as ModelId, signal);
@@ -150,15 +138,15 @@ export async function sweepWindSeries(
 
   // A pointer vanishing mid-sweep is ambiguous; preserve existing copies instead of deleting blindly.
   if (before && !after) {
-    const kept = [...byBuild.keys()].filter(id => seriesKept(before, before.latestBuildId).has(id)).sort();
+    const kept = [...byBuild.keys()].filter(id => retainedIndexedCopies(before, before.latestBuildId).has(id)).sort();
     return { model, dryRun, observedAt: new Date(now).toISOString(), graceMs, latestBuildId: null, kept, skippedActive: [], eligible: { builds: [], objects: 0, bytes: 0 }, deleted: 0 };
   }
 
   const keep = !after
     ? new Set<string>()
-    : !before || before.latestBuildId === after.latestBuildId
-      ? seriesKept(after, after.latestBuildId)
-      : new Set([...seriesKept(before, before.latestBuildId), ...seriesKept(after, after.latestBuildId)]);
+    : !before
+      ? retainedIndexedCopies(after, after.latestBuildId)
+      : indexedCopySurvivors(before, after, before.latestBuildId)!;
 
   const cutoff = now - graceMs;
   const kept: string[] = [], skippedActive: string[] = [], eligibleBuilds: string[] = [], toDelete: string[] = [];
@@ -171,7 +159,7 @@ export async function sweepWindSeries(
   }
   kept.sort(); skippedActive.sort(); eligibleBuilds.sort();
 
-  if (!dryRun && toDelete.length) await deleteSeriesObjects(store, toDelete, signal);
+  if (!dryRun && toDelete.length) await deleteIndexedCopyObjects(store, root, 'index.json', toDelete, signal);
   return {
     model,
     dryRun,
@@ -187,9 +175,8 @@ export async function sweepWindSeries(
 
 /**
  * Writes the series copy (`@av/contracts/wind-series`) of `options.buildId` when the pointer retains it, otherwise the
- * model's latest published build, unless that copy is there. Then re-reads the pointer and removes the copies of every
- * build outside the union of what the starting and current pointers keep. Reads the pointer and the build's published
- * map data; writes only under `series/`.
+ * model's latest published build, unless that copy is there. Then re-reads the pointer and prunes unkept builds via
+ * `pruneIndexedCopies`. Reads the pointer and the build's published map data; writes only under `series/`.
  */
 export async function writeWindSeries(store: ObjectStorage, model: ModelId, options: { buildId?: string; signal?: AbortSignal } = {}): Promise<WindSeriesOutcome> {
   const { signal } = options;
@@ -205,11 +192,13 @@ export async function writeWindSeries(store: ObjectStorage, model: ModelId, opti
     outcome = typeof written === 'string' ? { status: 'unavailable', buildId, reason: written, objects: 0, bytes: 0 } : { status: 'written', buildId, ...written };
   }
   const { pointer: current } = await readPointer(store, model, signal);
-  if (!current) return { ...outcome, deleted: 0 };
-  const keep = current.latestBuildId === pointer.latestBuildId
-    ? seriesKept(current, buildId)
-    : new Set([...seriesKept(pointer, buildId), ...seriesKept(current, current.latestBuildId)]);
-  const root = `series/v1/${model}/`, old = (await store.list(root, signal)).map(object => object.key).filter(key => !keep.has(key.slice(root.length).split('/')[0]!));
-  if (old.length) await deleteSeriesObjects(store, old, signal);
-  return { ...outcome, deleted: old.length };
+  const deleted = await pruneIndexedCopies(store, {
+    root: seriesPrefix(model, ''),
+    indexFile: 'index.json',
+    before: pointer,
+    after: current,
+    buildId,
+    signal
+  });
+  return { ...outcome, deleted };
 }

@@ -1,6 +1,6 @@
 import { stat } from 'node:fs/promises';
 import { getProduct } from '@av/contracts/models';
-import { assertSparseCoverageHalo, canonicalGridJson, sparseCoverageDescriptorSchema, decodeSparseCoverage, encodePagedSparseCoverage, sameGrid, coveragePrefix, encodeBoundedJson, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_COVERAGE_BITSET_BYTES, MAX_SPARSE_COVERAGE_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_POINTER_ACTIVATIONS, MAX_POINTER_BYTES, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, parseBoundedJson, renderedFrames, renderedLayers, getProvenanceReference, manifestV5Schema, MAX_RETAINED_BUILDS, RETENTION_DAYS, modelIdSchema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, assertSampleLayoutBindingV5, assertProfileLayoutBindingV5, type ManifestV5, type ModelId, type PointerActivation, type StoredModelPointer } from '@av/contracts';
+import { assertSparseCoverageHalo, canonicalGridJson, sparseCoverageDescriptorSchema, decodeSparseCoverage, encodePagedSparseCoverage, sameGrid, sameObjectRef, coveragePrefix, encodeBoundedJson, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_COVERAGE_BITSET_BYTES, MAX_SPARSE_COVERAGE_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_POINTER_ACTIVATIONS, MAX_POINTER_BYTES, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, parseBoundedJson, renderedFrames, renderedLayers, getProvenanceReference, manifestV5Schema, MAX_RETAINED_BUILDS, RETENTION_DAYS, modelIdSchema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, assertSampleLayoutBindingV5, assertProfileLayoutBindingV5, type ManifestV5, type ModelId, type PointerActivation, type StoredModelPointer } from '@av/contracts';
 import { WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, parseFrameLayout, type FrameLayout } from '@av/contracts/wind-data';
 import type { ObjectStorage } from './storage.js';
 import { assertTerrainManifestBinding, assertValidatedBuild, packedGroupLayout, packedGroups, validateBuild, validatedRemoteObjects, type ValidatedBuild } from './validate.js';
@@ -20,7 +20,7 @@ export { buildIdTime, safeId };
 
 type RetainedBuild = StoredModelPointer['retained'][number];
 const sameRetained = (a: RetainedBuild | undefined, b: RetainedBuild) => a?.buildId === b.buildId && a.manifestKey === b.manifestKey && a.cycle === b.cycle
-  && a.expiresAt === b.expiresAt && a.mapData?.sha256 === b.mapData?.sha256 && a.mapData?.bytes === b.mapData?.bytes;
+  && a.expiresAt === b.expiresAt && (a.mapData ? Boolean(b.mapData && sameObjectRef(a.mapData, b.mapData)) : !b.mapData);
 const pointerKey = (model: ModelId): string => `catalog/${model}/latest.json`;
 const manifestKey = (model: ModelId, id: string): string => `builds/${model}/${id}/manifest.json`;
 export const MAX_UPLOAD_ARTIFACT_BYTES = BUILD_BUDGETS.samplePackBytes;
@@ -134,8 +134,8 @@ export async function publish(store: ObjectStorage, root: string, raw: unknown, 
     }
   }
   if (options.publishNumericWind && !numeric) throw new Error('Numeric wind publication requires verified artifacts');
-  if (manifest.mapData && numeric && (manifest.mapData.sha256 !== numeric.reference.sha256 || manifest.mapData.bytes !== numeric.reference.bytes)) throw new Error('Manifest numeric wind identity mismatch');
-  if (existing && numeric && (existing.mapData?.sha256 !== numeric.reference.sha256 || existing.mapData.bytes !== numeric.reference.bytes)) throw new Error('Retained numeric wind identity mismatch');
+  if (manifest.mapData && numeric && !sameObjectRef(manifest.mapData, numeric.reference)) throw new Error('Manifest numeric wind identity mismatch');
+  if (existing && numeric && (!existing.mapData || !sameObjectRef(existing.mapData, numeric.reference))) throw new Error('Retained numeric wind identity mismatch');
   if (options.committedOnly && (!existing || captured.pointer?.latestBuildId !== manifest.buildId)) throw new Error('Recovery requires the committed latest build');
   const alreadyRetained = !!existing;
   if (existing && (existing.manifestKey !== key || existing.cycle !== manifest.cycle || existing.expiresAt !== manifest.expiresAt)) throw new Error('Retained build identity mismatch');
@@ -258,6 +258,41 @@ async function publishV5Dependencies(store: ObjectStorage, root: string, manifes
   }
 }
 
+const VERIFY_SHARD_CONCURRENCY = 4;
+const VERIFY_ARTIFACT_CONCURRENCY = 8;
+const VERIFY_PROVENANCE_CONCURRENCY = 8;
+
+/** Runs `fn` over `items` with bounded concurrency, aborting sibling in-flight work on the first error while rethrowing that root cause. */
+async function verifyConcurrent<T>(
+  items: readonly T[],
+  concurrency: number,
+  signal: AbortSignal | undefined,
+  fn: (item: T, batchSignal: AbortSignal) => Promise<void>
+): Promise<void> {
+  signal?.throwIfAborted();
+  const batch = new AbortController();
+  const batchSignal = signal ? AbortSignal.any([signal, batch.signal]) : batch.signal;
+  let firstError: unknown;
+  let hasError = false;
+  try {
+    await runConcurrent(items, concurrency, async item => {
+      try {
+        batchSignal.throwIfAborted();
+        await fn(item, batchSignal);
+      } catch (error) {
+        if (!hasError) {
+          hasError = true;
+          firstError = error;
+          batch.abort(error);
+        }
+        throw error;
+      }
+    });
+  } catch (error) {
+    throw hasError ? firstError : error;
+  }
+}
+
 async function verifyV5Dependencies(store: ObjectStorage, manifest: ManifestV5, signal?: AbortSignal): Promise<void> {
   const product = getProduct(manifest.model);
   if (!product) throw new Error('No trusted publication recipe');
@@ -278,7 +313,10 @@ async function verifyV5Dependencies(store: ObjectStorage, manifest: ManifestV5, 
     assertSampleLayoutBindingV5(surface, binding);
     if (surface.profiles) assertProfileLayoutBindingV5(surface, binding);
     for (const group of packedGroups(surface)) packedGroupLayout(surface, coverage, group);
-    for (const shard of [...surface.samples.shards, ...(surface.profiles?.groups.flatMap(group => group.shards) ?? [])]) await verifyRemoteHash(store, shard.key, shard.sha256, shard.bytes, shard.bytes, signal, true);
+    const shards = [...surface.samples.shards, ...(surface.profiles?.groups.flatMap(group => group.shards) ?? [])];
+    await verifyConcurrent(shards, VERIFY_SHARD_CONCURRENCY, signal, (shard, batchSignal) =>
+      verifyRemoteHash(store, shard.key, shard.sha256, shard.bytes, shard.bytes, batchSignal, true)
+    );
     if (surface.terrain) {
       const terrain = surface.terrain, terrainDescriptor = await store.get(terrain.key, undefined, PREPARED_DESCRIPTOR_MAX_BYTES, signal);
       if (!terrainDescriptor) throw new Error('Rollback terrain descriptor missing');
@@ -292,7 +330,9 @@ async function verifyV5Dependencies(store: ObjectStorage, manifest: ManifestV5, 
       assertTerrainManifestBinding(manifest, terrain, verified.descriptor, ref.arrayBytes, product);
     }
   }
-  for (const artifact of manifest.artifacts) await verifyRemoteHash(store, artifact.tilesKey, artifact.tilesSha256, MAX_UPLOAD_ARTIFACT_BYTES, undefined, signal);
+  await verifyConcurrent(manifest.artifacts, VERIFY_ARTIFACT_CONCURRENCY, signal, (artifact, batchSignal) =>
+    verifyRemoteHash(store, artifact.tilesKey, artifact.tilesSha256, MAX_UPLOAD_ARTIFACT_BYTES, undefined, batchSignal)
+  );
 }
 
 const ROLLBACK_MIN_AHEAD_MS = 10 * 60_000;
@@ -329,15 +369,21 @@ export async function rollback(store: ObjectStorage, model: ModelId, target: str
   check();
   if (!receipt || sha256(receipt.bytes) !== provenance.sha256) throw new Error(`Rollback provenance missing or corrupt: ${provenance.key}`);
   const provenanceValue = parseProvenance(parseBoundedJson(receipt.bytes, MAX_PROVENANCE_JSON_TOKENS), manifest);
-  for (const [index, reference] of provenanceObjects(provenanceValue).entries()) {
-    check();
-    const object = await store.get(reference.key, undefined, reference.bytes, options.signal);
-    if (!object || object.bytes.byteLength !== reference.bytes || sha256(object.bytes) !== reference.sha256) throw new Error(`Rollback provenance missing or corrupt: ${reference.key}`);
-    const value = parseFrameProvenance(parseBoundedJson(object.bytes, MAX_PROVENANCE_JSON_TOKENS), manifest, manifest.frames[index]!);
-    if (value.hour !== reference.hour) throw new Error('Rollback provenance hour mismatch');
-  }
+  await verifyConcurrent(
+    provenanceObjects(provenanceValue).map((reference, index) => ({ reference, index })),
+    VERIFY_PROVENANCE_CONCURRENCY,
+    options.signal,
+    async ({ reference, index }, batchSignal) => {
+      batchSignal.throwIfAborted();
+      const frameObject = await store.get(reference.key, undefined, reference.bytes, batchSignal);
+      batchSignal.throwIfAborted();
+      if (!frameObject || frameObject.bytes.byteLength !== reference.bytes || sha256(frameObject.bytes) !== reference.sha256) throw new Error(`Rollback provenance missing or corrupt: ${reference.key}`);
+      const value = parseFrameProvenance(parseBoundedJson(frameObject.bytes, MAX_PROVENANCE_JSON_TOKENS), manifest, manifest.frames[index]!);
+      if (value.hour !== reference.hour) throw new Error('Rollback provenance hour mismatch');
+    }
+  );
   await verifyV5Dependencies(store, manifest, options.signal);
-  if (manifest.mapData && (!retained.mapData || retained.mapData.sha256 !== manifest.mapData.sha256 || retained.mapData.bytes !== manifest.mapData.bytes)) throw new Error('Rollback wind identity mismatch');
+  if (manifest.mapData && (!retained.mapData || !sameObjectRef(retained.mapData, manifest.mapData))) throw new Error('Rollback wind identity mismatch');
   const windRef = retained.mapData ?? manifest.mapData;
   if (windRef) await verifyRemoteWind(store, manifest, windRef, options.signal);
   await options.preflight?.(manifest, retained, sha256(object.bytes));

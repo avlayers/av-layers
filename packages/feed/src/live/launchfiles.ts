@@ -3,15 +3,15 @@
  * above them only the wind at one height. That is enough for a mark, and for a row of a list on a day without low cloud, but not for the page of a
  * launch.
  */
-import { launchTileHours, launchTileRow, type PointFrame } from '@av/client';
-import { launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
+import { launchTileIndex, launchTileRow, type LaunchHour, type PointFrame } from '@av/client';
+import { LAUNCH_FILE_WIND_AGL_M, launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
 import type { LatLon } from '@av/pilot';
 import { isCeiling, type Hour } from '@av/sky';
 import { perObject } from '@av/sky/cache';
-import { vector } from '@av/sky/math';
+import { MINUTE_MS, vector } from '@av/sky/math';
 import type { Clock } from '../clock.ts';
 import type { Choice, Week } from '../feed.ts';
-import { mapReading, ready, valueOf, type Reading } from '../reading.ts';
+import { ready, valueOf, type Reading } from '../reading.ts';
 import { shareOf, valueIn } from './air.ts';
 import type { DayFrames, DayOf } from './days.ts';
 import type { PlacesAt } from './placehours.ts';
@@ -20,11 +20,6 @@ import { runsWith, type LiveRun, type Runs } from './runs/index.ts';
 import type { ForecastClient } from './server.ts';
 import { createWeeks, type Weeks } from './weeks.ts';
 
-/**
- * Height of the only wind aloft above the ground of the model, and heights that have the same one, because a launch can be far above the ground of
- * a coarse model, m.
- */
-const ALOFT_M = [750, 2000, 3250] as const;
 /** Greatest number of cached tiles, and of simultaneous requests. A tile of the Alps has about 200 kB. */
 const MAX = 16;
 const AT_ONCE = 4;
@@ -33,13 +28,22 @@ const MOST_TILES = 6;
 /** Least number of launches of a list in a tile. For fewer their whole forecasts are smaller than the file. */
 const LEAST_LAUNCHES = 4;
 
-type LaunchHour = ReturnType<typeof launchTileHours>[number];
-/** A frame with the wind aloft as its only air. */
+/** A frame with the model ground and, where available, the launch file's single wind aloft at its published height. */
 function withAir({ frame, aloft }: LaunchHour, ground: number): PointFrame {
-  if (Number.isNaN(ground)) return frame;
-  const [uWindMps, vWindMps] = aloft ? vector({ speed: aloft.mps, from: aloft.fromDeg }) : [null, null];
-  const unknown = { pressureHpa: null, temperatureC: null, dewPointC: null, omegaPaS: null };
-  const levels = ALOFT_M.map(up => ({ ...unknown, heightM: ground + up, uWindMps, vWindMps }));
+  if (!Number.isFinite(ground)) return frame;
+  const levels = [];
+  if (aloft && Number.isFinite(aloft.mps) && Number.isFinite(aloft.fromDeg)) {
+    const [uWindMps, vWindMps] = vector({ speed: aloft.mps, from: aloft.fromDeg });
+    levels.push({
+      heightM: ground + LAUNCH_FILE_WIND_AGL_M,
+      uWindMps,
+      vWindMps,
+      pressureHpa: null,
+      temperatureC: null,
+      dewPointC: null,
+      omegaPaS: null
+    });
+  }
   const profile = { status: 'valid', modelTerrainM: ground, surfacePressureHpa: null, levels };
   return { ...frame, profile } as PointFrame;
 }
@@ -66,45 +70,66 @@ const tileAt = ({ lat, lon }: LatLon): string => {
   return `${x}|${y}`;
 };
 export function createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDay }: Sources) {
-  const tileFor = ({ build }: LiveRun, place: LatLon, repeat: () => unknown): Reading<LaunchTile | null> => {
+  const tileFor = ({ build }: LiveRun, place: LatLon, repeat: () => unknown) => {
     const { x, y } = launchTileAt(place.lat, place.lon);
-    return requests.read<LaunchTile | null>(
+    return requests.read<LaunchTile | null | undefined>(
       'launch-file',
       `${build.manifest.buildId}|${x}|${y}`,
       signal => api.launchTile(build, x, y, signal),
-      { max: MAX, atOnce: AT_ONCE, repeat }
+      /* The server caches an absent file for a minute (tile-file.ts, ABSENT_MS). */
+      { max: MAX, atOnce: AT_ONCE, repeat, refreshPendingAfter: MINUTE_MS }
     );
   };
-  /** All frames of each launch of a tile that has been asked for. */
-  const made = perObject((_: LaunchTile) => new Map<number, DayFrames>());
-  function framesOf(tile: LaunchTile, i: number, { build }: LiveRun): DayFrames {
-    const known = made(tile).get(i);
-    if (known) return known;
-    const ground = tile.groundM[i]!;
-    const frames = new Map(launchTileHours(tile, i, build).map(hour => [hour.frame.id, withAir(hour, ground)]));
-    made(tile).set(i, frames);
-    return frames;
+  const made = perObject((tile: LaunchTile) => ({
+    ids: new Map(tile.frames.map((id, k) => [id, k])),
+    rows: new Map<number, ReturnType<typeof readerOf>>()
+  }));
+  function readerOf(tile: LaunchTile, i: number, { build }: LiveRun) {
+    const { ids } = made(tile);
+    const frames = new Map<string, PointFrame>();
+    const read = launchTileRow(tile, i, build);
+    const get = (id: string) => {
+      const known = frames.get(id);
+      if (known) return known;
+      const k = ids.get(id);
+      if (k === undefined) return undefined;
+      const frame = withAir(read(k), tile.groundM[i]!);
+      frames.set(id, frame);
+      return frame;
+    };
+    return { frames, get, has: (id: string) => ids.has(id) };
   }
-  const framesIn = (tile: LaunchTile | null, run: LiveRun, place: LatLon): DayFrames | null => {
-    const i = tile ? launchTileRow(tile, place, 'last') : undefined;
-    return i === undefined ? null : framesOf(tile!, i, run);
-  };
-  /**
-   * The frames of a file, or those of `otherwise` if the run has no file yet, if its file failed to load, or if that does not have the launch or
-   * not enough for the day.
-   */
+  /** Marks read a pair of frames. Lists open the week, with a whole forecast on days with low cloud. */
   const daysWith =
-    (otherwise: DayOf, isEnough: (frames: DayFrames, ids: readonly string[]) => boolean = () => true): DayOf =>
+    (fallback?: DayOf): DayOf =>
     (run, place, ids, repeat) => {
-      const tile = tileFor(run, place, repeat);
-      if (tile.state === 'loading') return tile;
-      const frames = framesIn(valueOf(tile) ?? null, run, place);
-      return frames && isEnough(frames, ids) ? ready(frames) : otherwise(run, place, ids, repeat);
+      const answer = tileFor(run, place, repeat);
+      if (answer.state === 'loading') return answer;
+      const tile = valueOf(answer);
+      const i = tile && launchTileIndex(tile, place, 'last');
+      if (tile && i != null) {
+        const { rows } = made(tile);
+        let row = rows.get(i);
+        if (!row) {
+          row = readerOf(tile, i, run);
+          rows.set(i, row);
+        }
+        if (!fallback) return ready(row);
+        if (!ids.some(id => hasLowCloud(row.get(id)))) {
+          /* Cached weeks keep only decoded frames, so tiles can be evicted. */
+          if (row.frames.size < tile.frames.length) tile.frames.forEach(row.get);
+          return ready(row.frames);
+        }
+      }
+      if (!fallback) return ready(NO_FRAMES);
+      /* Keep point days while checking again, but wait for the file before starting new ones. */
+      const refreshing = answer.state === 'ready' && answer.rest?.state === 'loading';
+      return fallback(run, place, ids, repeat, refreshing);
     };
   const weeksWith = (dayOf: DayOf): Weeks => createWeeks({ requests, runs, dayOf, clockOf });
   /* a wide map has too many launches for whole forecasts: hours of a run without a file stay unknown */
-  const forMarks = weeksWith(daysWith(() => ready(NO_FRAMES)));
-  const forLists = weeksWith(daysWith(wholeDay, (frames, ids) => !ids.some(id => hasLowCloud(frames.get(id)))));
+  const forMarks = weeksWith(daysWith());
+  const forLists = weeksWith(daysWith(wholeDay));
   return {
     /** One hour at many launches; null for those that are not in the file of their run, and for all of them if they are in many tiles. */
     hoursAt({ places, ms, choice, repeat }: PlacesAt): readonly (HourThere | null)[] {
@@ -114,8 +139,10 @@ export function createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDa
         if (chain.state !== 'ready') return chain;
         const [first] = runsWith(chain.value, ms, clockOf(place));
         const tile = first && tileFor(first.run, place, repeat);
-        if (!tile || (tile.state !== 'loading' && !framesIn(valueOf(tile) ?? null, first.run, place))) return null;
-        return mapReading(forMarks.day(place, choice, ms), week => week.at(ms));
+        if (!tile || tile.state === 'blank') return null;
+        if (tile.state === 'ready' && (!tile.value || launchTileIndex(tile.value, place, 'last') === undefined))
+          return null;
+        return forMarks.hour(place, choice, ms);
       });
     },
     /** The week of a launch in a list with others: its whole forecast if few of them are in the same tile. */

@@ -2,6 +2,7 @@
 import {
   blank,
   choiceKey,
+  lackOf,
   mapReading,
   ready,
   SURFACE_M,
@@ -11,6 +12,7 @@ import {
   type FieldId,
   type LineId,
   type Lines,
+  type MapItem,
   type Reading,
   type WindField,
   type WindHeight
@@ -143,8 +145,20 @@ export function createMaps(outside: Outside, runs: Runs, weather: (version: Vers
         )
       );
     },
-    lines: (id: LineId, t: number, choice: Choice): Reading<Lines> =>
-      mapReading(over(t, choice), () => lines.of(keyOf(id, t, choice), () => ({ lines: LINES[id](t) })))
+    lines(id: LineId, t: number, choice: Choice): Reading<Lines> {
+      if (outside.gaps && id === 'meeting' && modelOn(dayOf(t), choice) === 'gfs') return unserved('meeting');
+      return mapReading(over(t, choice), () => lines.of(keyOf(id, t, choice), () => ({ lines: LINES[id](t) })));
+    },
+    lack(what: Exclude<MapItem, 'airspace'>, t: number, choice: Choice): Reading<never> | null {
+      const day = dayOf(t);
+      const model = modelOn(day, choice);
+      if (outside.gaps && what === 'sight' && model === 'icon-eu') {
+        if (choice.model) return unserved('layer');
+        return lackOf(over(t, { model: 'gfs' }));
+      }
+      if (outside.gaps && what === 'meeting' && model === 'gfs') return unserved('meeting');
+      return lackOf(over(t, choice));
+    }
   };
 }
 export type Maps = ReturnType<typeof createMaps>;

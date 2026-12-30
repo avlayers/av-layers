@@ -100,7 +100,7 @@ interface SatelliteMeta {
 
 let metaState: {
   readonly byUrl: Map<string, SatelliteMeta>;
-  readonly loading: Map<string, Set<() => void>>;
+  readonly loading: Map<string, { readonly listeners: Set<() => void>; readonly promise: Promise<void> }>;
   readonly listeners: Set<() => void>;
   readonly revision: Signal<number>;
 } | null = null;
@@ -211,21 +211,23 @@ function parseMetaPayload(raw: unknown): SatelliteMeta | null {
   return { maxZoom, seasonalMaxZoom, tileSize, seasons, attribution, sources };
 }
 
-/** Lazily loads and validates `/v1/satellite/meta` when Satellite or Layers opens; retries automatically after transient failures. */
-export function ensureSatelliteMeta(onLoaded?: () => void, tilesUrl = SATELLITE_TILES): void {
+/**
+ * Lazily loads and validates `/v1/satellite/meta` when Satellite or Layers opens; retries automatically after transient failures.
+ * Returns the in-flight promise while metadata is loading, or `null` when metadata is already cached or inapplicable.
+ */
+export function ensureSatelliteMeta(onLoaded?: () => void, tilesUrl = SATELLITE_TILES): Promise<void> | null {
   const metaUrl = satelliteMetaUrl(tilesUrl);
-  if (!metaUrl) return;
+  if (!metaUrl) return null;
   const store = metaStore();
-  if (store.byUrl.has(metaUrl)) return;
-  if (typeof fetch !== 'function') return;
+  if (store.byUrl.has(metaUrl)) return null;
+  if (typeof fetch !== 'function') return null;
   const existing = store.loading.get(metaUrl);
   if (existing) {
-    if (onLoaded) existing.add(onLoaded);
-    return;
+    if (onLoaded) existing.listeners.add(onLoaded);
+    return existing.promise;
   }
   const listeners = new Set<() => void>(onLoaded ? [onLoaded] : []);
-  store.loading.set(metaUrl, listeners);
-  void fetch(metaUrl, { signal: AbortSignal.timeout(8_000) })
+  const promise = fetch(metaUrl, { signal: AbortSignal.timeout(8_000) })
     .then(res => res.ok ? res.json() : null)
     .then((data: unknown) => {
       store.loading.delete(metaUrl);
@@ -233,9 +235,15 @@ export function ensureSatelliteMeta(onLoaded?: () => void, tilesUrl = SATELLITE_
       if (!parsed) return;
       store.byUrl.set(metaUrl, parsed);
       store.revision.value++;
-      for (const fn of listeners) fn();
-      for (const fn of store.listeners) fn();
+      for (const fn of listeners) {
+        try { fn(); } catch { /* isolate caller */ }
+      }
+      for (const fn of store.listeners) {
+        try { fn(); } catch { /* isolate caller */ }
+      }
     }, () => { store.loading.delete(metaUrl); });
+  store.loading.set(metaUrl, { listeners, promise });
+  return promise;
 }
 
 /** Active licence attributions for the current camera bounds, zoom (clamped to overzoomed source ceiling), and mode. */
@@ -266,15 +274,15 @@ export function satelliteActive(view: { readonly satelliteVisible?: boolean }, i
 
 const HILLSHADE = {
   'hillshade-method': 'multidirectional' as const,
-  'hillshade-illumination-direction': [315, 270, 355, 30] as never,
-  'hillshade-illumination-altitude': [30, 35, 35, 45] as never
+  'hillshade-illumination-direction': [315, 270, 355, 30],
+  'hillshade-illumination-altitude': [30, 35, 35, 45]
 };
 
-function hillshadeRamp(low: unknown, high: unknown): unknown[] {
+function hillshadeRamp(low: number | ExpressionSpecification, high: number | ExpressionSpecification): ExpressionSpecification {
   return ['interpolate', ['linear'], ['zoom'], 12, low, 15, high];
 }
 
-function multidirectionalColorRamp([low, high]: readonly [string, string]): unknown[] {
+function multidirectionalColorRamp([low, high]: readonly [string, string]): ExpressionSpecification {
   return hillshadeRamp(['literal', [low, low, low, low]], ['literal', [high, high, high, high]]);
 }
 
@@ -389,7 +397,7 @@ function basemapLayers(theme: MapTheme, hidden = false, satellite = false): Laye
   const layout = hidden ? { visibility: 'none' as const } : undefined;
   return [
     { id: TERRAIN_BG_ID, type: 'background', paint: { 'background-color': t.ocean } },
-    { id: TERRAIN_RELIEF_ID, type: 'color-relief', source: TERRAIN_SOURCE_ID, layout, paint: { 'color-relief-color': t.relief as never, 'color-relief-opacity': 1 } },
+    { id: TERRAIN_RELIEF_ID, type: 'color-relief', source: TERRAIN_SOURCE_ID, layout, paint: { 'color-relief-color': t.relief, 'color-relief-opacity': 1 } },
     {
       id: TERRAIN_HILLSHADE_BASE_ID,
       type: 'hillshade',
@@ -397,8 +405,8 @@ function basemapLayers(theme: MapTheme, hidden = false, satellite = false): Laye
       layout,
       paint: {
         ...HILLSHADE,
-        'hillshade-shadow-color': [t.baseShadow, t.baseShadow, t.baseShadow, t.baseShadow] as never,
-        'hillshade-highlight-color': [t.baseHighlight, t.baseHighlight, t.baseHighlight, t.baseHighlight] as never,
+        'hillshade-shadow-color': [t.baseShadow, t.baseShadow, t.baseShadow, t.baseShadow],
+        'hillshade-highlight-color': [t.baseHighlight, t.baseHighlight, t.baseHighlight, t.baseHighlight],
         'hillshade-accent-color': t.baseAccent,
         'hillshade-exaggeration': t.baseExaggeration
       }
@@ -419,10 +427,10 @@ function basemapLayers(theme: MapTheme, hidden = false, satellite = false): Laye
       paint: {
         ...HILLSHADE,
         'hillshade-illumination-anchor': 'map',
-        'hillshade-shadow-color': multidirectionalColorRamp(t.topShadow) as never,
-        'hillshade-highlight-color': multidirectionalColorRamp(t.topHighlight) as never,
+        'hillshade-shadow-color': multidirectionalColorRamp(t.topShadow),
+        'hillshade-highlight-color': multidirectionalColorRamp(t.topHighlight),
         'hillshade-accent-color': t.topAccent,
-        'hillshade-exaggeration': hillshadeRamp(...t.topExaggeration) as never
+        'hillshade-exaggeration': hillshadeRamp(...t.topExaggeration)
       }
     },
     ...buildOverlayLayers(t)

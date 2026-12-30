@@ -369,3 +369,38 @@ it('prefers a complete eligible build over a newer incomplete replacement while 
   expect((await db.get('packs', 'both-held'))!.builds.map(b => b.buildId)).toEqual(['build-b']);
   expect(servedBuilds([bothHeld], now, blocked).get('gfs')).toBe('build-b');
 });
+
+it('keeps legacy withdrawn decisions when meta/catalog is corrupt and keeps withdrawn() fail-closed', async () => {
+  const expiry = Date.now() + 5_000;
+  await db.put('meta', JSON.stringify([['legacy-displaced', expiry]]), 'withdrawn');
+  for (const corrupt of ['{not-json', 'null', '[]', '{}', '{"models":"bad"}', '{"models":[null]}']) {
+    await db.put('meta', corrupt, 'catalog');
+    expect([...await deviceDecisions(db)]).toEqual([['legacy-displaced', expiry]]);
+  }
+  // Guardrail: withdrawn() must never fail-open on corrupt rollback metadata.
+  expect(() => withdrawn('{not-json')).toThrow(SyntaxError);
+});
+
+it('concatenates multi-chunk readTiles spans with exact byte parity for deflated and raw tiles', async () => {
+  const buildId = 'gfs-20261203T120000Z';
+  const tileBytes = 64;
+  const span = new Uint8Array(tileBytes * 4);
+  for (let i = 0; i < span.length; i++) span[i] = (i * 37 + 13) & 0xff;
+  await writeTiles(db, buildId, 'f000', 'lift-2', 2, span, tileBytes);
+
+  expect(await readTiles(db, buildId, 'f000', 'lift-2', 2, 5)).toEqual(span);
+  expect(await readTiles(db, buildId, 'f000', 'lift-2', 3, 4)).toEqual(span.subarray(tileBytes, tileBytes * 3));
+  expect(await readTiles(db, buildId, 'f000', 'lift-2', 4, 4)).toEqual(span.subarray(tileBytes * 2, tileBytes * 3));
+  expect(await readTiles(db, buildId, 'f000', 'lift-2', 2, 6)).toBeNull();
+
+  // Raw (uncompressed) variable-length chunks stored without rawBytes.
+  const rawParts = [
+    Uint8Array.from([1, 2, 3]),
+    Uint8Array.from([4, 5, 6, 7, 8]),
+    Uint8Array.from([9, 10])
+  ];
+  for (const [index, part] of rawParts.entries()) {
+    await db.put('tiles', { bytes: part.slice().buffer }, [buildId, 'f003', 'raw', index]);
+  }
+  expect(await readTiles(db, buildId, 'f003', 'raw', 0, 2)).toEqual(Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
+});

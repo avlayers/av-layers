@@ -1,6 +1,9 @@
-import { appendFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import type { Stats } from 'node:fs';
+import { appendFile, mkdir, open, readdir, readFile, stat, writeFile, type FileHandle } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
 import { activationConfirmationSchema, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, parseBoundedJson, type ActivationConfirmation, type ModelId } from '@av/contracts';
 import { MODEL_IDS, type Environment } from '@av/contracts/models';
 import { compactPointGenerations, decodeCompactedPartZst, resolveLatestCompactionCatalog } from './compact.js';
@@ -24,31 +27,130 @@ import { buildVerificationEligibilityMatrix, generateHoldoutSplits, type Generat
 import { archiveStationObservations, readArchivedObservations, type RawStationObservation, type StationObsFetchSource } from './station-obs.js';
 import { listedObjects, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
-function createLocalDirStore(rootDir: string): ArchiveWriteStore {
+const LOCAL_DIGEST_CACHE_MAX = 1024;
+const LOCAL_HASH_CHUNK_BYTES = 64 * 1024;
+
+interface LocalDigestEntry {
+  readonly dev: number;
+  readonly ino: number;
+  readonly size: number;
+  readonly mtimeMs: number;
+  readonly ctimeMs: number;
+  readonly sha256: string;
+}
+
+const sameFileStat = (
+  a: { dev: number; ino: number; size: number; mtimeMs: number; ctimeMs: number },
+  b: { dev: number; ino: number; size: number; mtimeMs: number; ctimeMs: number }
+): boolean => a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs;
+
+async function readHandleBytes(handle: FileHandle, start: number, length: number, signal?: AbortSignal): Promise<Uint8Array> {
+  const bytes = new Uint8Array(length);
+  let readTotal = 0;
+  while (readTotal < length) {
+    signal?.throwIfAborted();
+    const { bytesRead } = await handle.read(bytes, readTotal, length - readTotal, start + readTotal);
+    if (bytesRead === 0) break;
+    readTotal += bytesRead;
+  }
+  signal?.throwIfAborted();
+  return readTotal === length ? bytes : bytes.slice(0, readTotal);
+}
+
+/** @internal */
+export function createLocalDirStore(rootDir: string): ArchiveWriteStore {
   const root = resolve(rootDir);
+  const digestCache = new Map<string, LocalDigestEntry>();
   const safePath = (key: string): string => {
     const full = resolve(root, key);
     if (full !== root && !full.startsWith(`${root}${sep}`)) throw new Error(`Path escapes store root: ${key}`);
     return full;
+  };
+  const getCachedDigest = (filePath: string, info: Stats): string | undefined => {
+    const cached = digestCache.get(filePath);
+    if (!cached || !sameFileStat(cached, info)) return undefined;
+    digestCache.delete(filePath);
+    digestCache.set(filePath, cached);
+    return cached.sha256;
+  };
+  const setCachedDigest = (filePath: string, entry: LocalDigestEntry): void => {
+    if (digestCache.has(filePath)) digestCache.delete(filePath);
+    else if (digestCache.size >= LOCAL_DIGEST_CACHE_MAX) {
+      const oldest = digestCache.keys().next().value;
+      if (oldest !== undefined) digestCache.delete(oldest);
+    }
+    digestCache.set(filePath, entry);
+  };
+  const digestHandle = async (handle: FileHandle, filePath: string, info: Stats, signal?: AbortSignal): Promise<string> => {
+    signal?.throwIfAborted();
+    const cached = getCachedDigest(filePath, info);
+    if (cached !== undefined) return cached;
+    const hash = createHash('sha256');
+    if (info.size > 0) {
+      const chunk = Buffer.allocUnsafe(Math.min(LOCAL_HASH_CHUNK_BYTES, info.size));
+      let position = 0;
+      for (;;) {
+        signal?.throwIfAborted();
+        const { bytesRead } = await handle.read(chunk, 0, chunk.byteLength, position);
+        if (bytesRead === 0) break;
+        hash.update(bytesRead === chunk.byteLength ? chunk : chunk.subarray(0, bytesRead));
+        position += bytesRead;
+      }
+    }
+    signal?.throwIfAborted();
+    const sha256 = hash.digest('hex');
+    const after = await handle.stat();
+    signal?.throwIfAborted();
+    if (sameFileStat(info, after)) {
+      setCachedDigest(filePath, { dev: info.dev, ino: info.ino, size: info.size, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs, sha256 });
+    }
+    return sha256;
   };
   return {
     async get(key, range, maxBytes, signal) {
       signal?.throwIfAborted();
       try {
         const filePath = safePath(key);
-        const file = await stat(filePath);
-        if (!file.isFile()) return null;
-        if (!range && maxBytes !== undefined && file.size > maxBytes) {
-          throw new Error(`Object exceeds maxBytes (${file.size} > ${maxBytes}): ${key}`);
+        const handle = await open(filePath, 'r');
+        try {
+          signal?.throwIfAborted();
+          const info = await handle.stat();
+          signal?.throwIfAborted();
+          if (!info.isFile()) return null;
+          if (!range) {
+            if (maxBytes !== undefined && info.size > maxBytes) {
+              throw new Error(`Object exceeds maxBytes (${info.size} > ${maxBytes}): ${key}`);
+            }
+            const bytes = await readHandleBytes(handle, 0, info.size, signal);
+            const cached = bytes.byteLength === info.size ? getCachedDigest(filePath, info) : undefined;
+            const etag = cached ?? sha256Hex(bytes);
+            if (cached === undefined && bytes.byteLength === info.size) {
+              const after = await handle.stat();
+              signal?.throwIfAborted();
+              if (sameFileStat(info, after)) {
+                setCachedDigest(filePath, { dev: info.dev, ino: info.ino, size: info.size, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs, sha256: etag });
+              }
+            }
+            return { bytes, etag };
+          }
+          if (!Number.isSafeInteger(range.offset) || range.offset < 0 || !Number.isSafeInteger(range.length) || range.length < 0) {
+            throw new RangeError(`Invalid byte range for ${key}`);
+          }
+          const start = Math.min(info.size, range.offset);
+          const end = Math.max(start, Math.min(info.size, range.offset + range.length));
+          const sliceLength = end - start;
+          if (maxBytes !== undefined && sliceLength > maxBytes) {
+            throw new Error(`Object slice exceeds maxBytes (${sliceLength} > ${maxBytes}): ${key}`);
+          }
+          const bytes = await readHandleBytes(handle, start, sliceLength, signal);
+          const etag = await digestHandle(handle, filePath, info, signal);
+          return { bytes, etag };
+        } finally {
+          await handle.close();
         }
-        const bytes = await readFile(filePath);
-        const slice = range ? bytes.subarray(range.offset, range.offset + range.length) : bytes;
-        if (maxBytes !== undefined && slice.byteLength > maxBytes) {
-          throw new Error(`Object slice exceeds maxBytes (${slice.byteLength} > ${maxBytes}): ${key}`);
-        }
-        return { bytes: new Uint8Array(slice), etag: sha256Hex(bytes) };
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === 'ENOENT' || code === 'EISDIR') return null;
         throw error;
       }
     },
@@ -56,12 +158,27 @@ function createLocalDirStore(rootDir: string): ArchiveWriteStore {
       signal?.throwIfAborted();
       try {
         const filePath = safePath(key);
-        const file = await stat(filePath);
-        if (!file.isFile()) return null;
-        const digest = sha256Hex(await readFile(filePath));
-        return { size: file.size, etag: digest, metadata: { sha256: digest } };
+        const info = await stat(filePath);
+        signal?.throwIfAborted();
+        if (!info.isFile()) return null;
+        const cached = getCachedDigest(filePath, info);
+        if (cached !== undefined) {
+          return { size: info.size, etag: cached, metadata: { sha256: cached } };
+        }
+        const handle = await open(filePath, 'r');
+        try {
+          signal?.throwIfAborted();
+          const handleInfo = await handle.stat();
+          signal?.throwIfAborted();
+          if (!handleInfo.isFile()) return null;
+          const digest = await digestHandle(handle, filePath, handleInfo, signal);
+          return { size: handleInfo.size, etag: digest, metadata: { sha256: digest } };
+        } finally {
+          await handle.close();
+        }
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === 'ENOENT' || code === 'EISDIR') return null;
         throw error;
       }
     },
@@ -97,6 +214,7 @@ function createLocalDirStore(rootDir: string): ArchiveWriteStore {
       await mkdir(dirname(full), { recursive: true });
       try {
         await writeFile(full, bytes, { flag: condition.ifNoneMatch === '*' ? 'wx' : 'w' });
+        digestCache.delete(full);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
           throw Object.assign(new Error('PreconditionFailed'), { name: 'PreconditionFailed', $metadata: { httpStatusCode: 412 } });
@@ -107,11 +225,238 @@ function createLocalDirStore(rootDir: string): ArchiveWriteStore {
   };
 }
 
-function flagValue(args: readonly string[], name: string): string {
-  const index = args.indexOf(`--${name}`);
-  const value = index >= 0 ? args[index + 1] : undefined;
-  if (!value || value.startsWith('--')) throw new Error(`Missing --${name}`);
+/** Bad CLI arguments: the entry point prints the message and exits 2. */
+class UsageError extends Error {}
+
+const ARCHIVE_OPTIONS = {
+  archive: { type: 'string' },
+  live: { type: 'string' },
+  env: { type: 'string' },
+  model: { type: 'string' },
+  models: { type: 'string' },
+  build: { type: 'string' },
+  roster: { type: 'string' },
+  input: { type: 'string' },
+  out: { type: 'string' },
+  candidates: { type: 'string' },
+  'baseline-coeff': { type: 'string' },
+  'holdout-start': { type: 'string' },
+  'embargo-hours': { type: 'string' },
+  'tail-threshold-mps': { type: 'string' },
+  'sites-dir': { type: 'string' },
+  'include-launches': { type: 'string' },
+  'extract-points': { type: 'string' },
+  'extract-profiles': { type: 'string' },
+  'archive-grids': { type: 'string' },
+  'compact-date': { type: 'string' },
+  'auto-compact-yesterday': { type: 'string' },
+  'max-duration-seconds': { type: 'string' },
+  'summary-path': { type: 'string' },
+  part: { type: 'string' },
+  epoch: { type: 'string' },
+  'as-of': { type: 'string' },
+  'public-domain-only': { type: 'string' },
+  sources: { type: 'string' },
+  concurrency: { type: 'string' },
+  'timeout-ms': { type: 'string' },
+  now: { type: 'string' },
+  dates: { type: 'string' },
+  'truth-cutoff': { type: 'string' },
+  lat: { type: 'string' },
+  lon: { type: 'string' },
+  'read-mode': { type: 'string' },
+  manifest: { type: 'string' },
+  profiles: { type: 'string' },
+  points: { type: 'string' },
+  help: { type: 'boolean', short: 'h' }
+} as const;
+
+type OptionName = Exclude<keyof typeof ARCHIVE_OPTIONS, 'help'>;
+type ParsedValues = Partial<Record<OptionName, string>>;
+
+interface CommandSpec {
+  readonly required: readonly OptionName[];
+  readonly optional?: readonly OptionName[];
+}
+
+const ARCHIVE_COMMANDS = {
+  drain: { required: ['archive', 'live', 'env', 'model'] },
+  extract: { required: ['archive', 'live', 'roster', 'env', 'model', 'build'] },
+  resolve: { required: ['archive', 'env', 'model', 'epoch', 'as-of'] },
+  'compile-roster': { required: ['input'], optional: ['public-domain-only'] },
+  'upload-station-roster': { required: ['archive', 'env', 'input'] },
+  'archive-station-obs': {
+    required: ['archive', 'env'],
+    optional: ['input', 'sources', 'roster', 'concurrency', 'timeout-ms', 'now']
+  },
+  'read-station-obs': { required: ['archive', 'env', 'dates'], optional: ['truth-cutoff'] },
+  'gust-study': {
+    required: ['input'],
+    optional: ['candidates', 'baseline-coeff', 'holdout-start', 'embargo-hours', 'tail-threshold-mps', 'out']
+  },
+  'load-launches': { required: ['input'] },
+  matchup: { required: ['archive', 'input'] },
+  'archive-grid': { required: ['archive', 'live', 'env', 'model', 'build'] },
+  'restore-grid': { required: ['archive', 'env', 'model', 'build', 'lat', 'lon'] },
+  'extract-profiles': { required: ['archive', 'live', 'roster', 'env', 'model', 'build'], optional: ['read-mode'] },
+  'benchmark-profiles': { required: ['live', 'roster', 'env', 'model', 'build'] },
+  compact: { required: ['archive', 'input', 'env', 'model'] },
+  'run-cycle': {
+    required: ['live', 'archive', 'env'],
+    optional: [
+      'models',
+      'sites-dir',
+      'include-launches',
+      'extract-points',
+      'extract-profiles',
+      'archive-grids',
+      'compact-date',
+      'auto-compact-yesterday',
+      'max-duration-seconds',
+      'summary-path'
+    ]
+  },
+  'eligibility-matrix': { required: [], optional: ['models'] },
+  'generate-splits': { required: ['input'] },
+  'inspect-profiles': { required: ['archive'], optional: ['manifest', 'profiles'] },
+  'inspect-compacted': { required: ['archive', 'part'] },
+  inspect: { required: ['archive', 'points'] }
+} as const satisfies Record<string, CommandSpec>;
+
+type CommandName = keyof typeof ARCHIVE_COMMANDS;
+
+const SIGNED_NUMERIC_TOKEN = /^-(?:\d|\.\d)/;
+
+function isStringOption(name: string): boolean {
+  return Object.hasOwn(ARCHIVE_OPTIONS, name) && ARCHIVE_OPTIONS[name as keyof typeof ARCHIVE_OPTIONS].type === 'string';
+}
+
+function formatCommandUsage(command: CommandName): string {
+  const spec: CommandSpec = ARCHIVE_COMMANDS[command];
+  const flags = [
+    ...spec.required.map(option => `--${option} <value>`),
+    ...(spec.optional ?? []).map(option => `[--${option} <value>]`)
+  ];
+  return flags.length > 0 ? `${command} ${flags.join(' ')}` : command;
+}
+
+function formatUsage(command?: CommandName): string {
+  if (command) {
+    return `Usage: pnpm --filter @av/archive run archive -- ${formatCommandUsage(command)}`;
+  }
+  const commands = Object.keys(ARCHIVE_COMMANDS) as CommandName[];
+  return [
+    `Usage: pnpm --filter @av/archive run archive -- <${commands.join('|')}> [options]`,
+    '',
+    'Commands:',
+    ...commands.map(name => `  ${formatCommandUsage(name)}`)
+  ].join('\n');
+}
+
+/**
+ * Rewrites separated negative numeric option values (`--lon -119`, `--candidates -1,5.0`)
+ * to inline `--opt=value` form before `parseArgs`, which rejects leading-dash option arguments.
+ */
+function normalizeNegativeOptionValues(args: readonly string[]): string[] {
+  const normalized: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const token = args[i]!;
+    if (token === '--') {
+      normalized.push(...args.slice(i));
+      break;
+    }
+    if (token.startsWith('--') && !token.includes('=') && isStringOption(token.slice(2))) {
+      const next = args[i + 1];
+      if (next !== undefined && SIGNED_NUMERIC_TOKEN.test(next)) {
+        normalized.push(`${token}=${next}`);
+        i++;
+        continue;
+      }
+      if (next !== undefined && !next.startsWith('-')) {
+        normalized.push(token, next);
+        i++;
+        continue;
+      }
+    }
+    normalized.push(token);
+  }
+  return normalized;
+}
+
+function parseCommandArgs(rawArgs: readonly string[]): { readonly kind: 'help'; readonly usage: string } | { readonly kind: 'command'; readonly command: CommandName; readonly values: ParsedValues } {
+  const args = rawArgs[0] === '--' ? rawArgs.slice(1) : rawArgs;
+  if (args.length === 0) return { kind: 'help', usage: formatUsage() };
+  const command = args[0]!;
+  if (command === '--help' || command === '-h') {
+    if (args.length > 1) throw new UsageError(`Unexpected argument: ${args[1]}`);
+    return { kind: 'help', usage: formatUsage() };
+  }
+  if (command === 'help') {
+    if (args.length === 1) return { kind: 'help', usage: formatUsage() };
+    if (args.length > 2) throw new UsageError(`Unexpected argument: ${args[2]}`);
+    const target = args[1]!;
+    if (target === '--help' || target === '-h') return { kind: 'help', usage: formatUsage() };
+    if (!Object.hasOwn(ARCHIVE_COMMANDS, target)) throw new UsageError(`Unknown command: ${target}`);
+    return { kind: 'help', usage: formatUsage(target as CommandName) };
+  }
+  if (!Object.hasOwn(ARCHIVE_COMMANDS, command)) {
+    throw new UsageError(`Unknown command: ${command}`);
+  }
+  const commandName = command as CommandName;
+  const spec: CommandSpec = ARCHIVE_COMMANDS[commandName];
+  const allowed = new Set<keyof typeof ARCHIVE_OPTIONS>(['help', ...spec.required, ...(spec.optional ?? [])]);
+  // Older scripts had to pass --archive even though compile-roster only reads --input.
+  if (commandName === 'compile-roster') allowed.add('archive');
+  let parsed: ReturnType<typeof parseArgs<{ options: typeof ARCHIVE_OPTIONS; strict: true; allowPositionals: false; tokens: true }>>;
+  try {
+    parsed = parseArgs({
+      args: normalizeNegativeOptionValues(args.slice(1)),
+      options: ARCHIVE_OPTIONS,
+      strict: true,
+      allowPositionals: false,
+      tokens: true
+    });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code?.startsWith('ERR_PARSE_ARGS')) {
+      throw new UsageError((error as Error).message);
+    }
+    throw error;
+  }
+  const seen = new Set<keyof typeof ARCHIVE_OPTIONS>();
+  for (const token of parsed.tokens) {
+    if (token.kind !== 'option') {
+      throw new UsageError('Unexpected argument: --');
+    }
+    if (!allowed.has(token.name)) {
+      throw new UsageError(`${commandName} does not take --${token.name}`);
+    }
+    if (seen.has(token.name)) {
+      throw new UsageError(`Duplicate flag: --${token.name}`);
+    }
+    seen.add(token.name);
+    if (token.value?.trim().length === 0) {
+      throw new UsageError(`Missing value for --${token.name}`);
+    }
+  }
+  const { help, ...values } = parsed.values;
+  if (help) {
+    return { kind: 'help', usage: formatUsage(commandName) };
+  }
+  for (const option of spec.required) requiredOption(values, option);
+  return { kind: 'command', command: commandName, values };
+}
+
+function requiredOption(values: ParsedValues, name: OptionName): string {
+  const value = values[name];
+  if (value === undefined) throw new UsageError(`Missing --${name}`);
   return value;
+}
+
+function parseBooleanOption(raw: string | undefined, name: OptionName, defaultValue: boolean): boolean {
+  if (raw === undefined) return defaultValue;
+  if (raw === 'true') return true;
+  if (raw === 'false') return false;
+  throw new UsageError(`Invalid --${name}: ${raw} (expected "true" or "false")`);
 }
 
 function openReadStore(spec: string): ArchiveReadStore {
@@ -138,47 +483,6 @@ function openWriteStore(spec: string): ArchiveWriteStore {
     });
   }
   return createLocalDirStore(spec);
-}
-
-function optionalFlagValue(args: readonly string[], name: string): string | undefined {
-  const index = args.indexOf(`--${name}`);
-  if (index < 0) return undefined;
-  const value = args[index + 1];
-  if (!value || value.startsWith('--')) {
-    throw new Error(`Missing value for --${name}`);
-  }
-  return value;
-}
-
-function parseBooleanFlag(args: readonly string[], name: string, defaultValue: boolean): boolean {
-  const raw = optionalFlagValue(args, name);
-  if (raw === undefined) return defaultValue;
-  if (raw === 'true') return true;
-  if (raw === 'false') return false;
-  throw new Error(`Invalid --${name}: ${raw} (expected "true" or "false")`);
-}
-
-function assertAllowedFlags(args: readonly string[], allowed: ReadonlySet<string>): void {
-  const seen = new Set<string>();
-  for (let i = 1; i < args.length; i++) {
-    const token = args[i]!;
-    if (!token.startsWith('--')) {
-      throw new Error(`Unexpected argument: ${token}`);
-    }
-    const flagName = token.slice(2);
-    if (!allowed.has(flagName)) {
-      throw new Error(`Unknown flag: ${token}`);
-    }
-    if (seen.has(flagName)) {
-      throw new Error(`Duplicate flag: ${token}`);
-    }
-    seen.add(flagName);
-    const value = args[i + 1];
-    if (!value || value.startsWith('--')) {
-      throw new Error(`Missing value for ${token}`);
-    }
-    i++; // Advance past verified flag value token.
-  }
 }
 
 async function readStationForecast(
@@ -249,23 +553,23 @@ function formatArchiveStepSummary(summary: RunArchiveCycleSummary): string {
 }
 
 export async function main(rawArgs: readonly string[]): Promise<void> {
-  const args = rawArgs[0] === '--' ? rawArgs.slice(1) : rawArgs;
-  const command = args[0] ?? 'help';
-  if (command === 'help' || command === '--help') {
-    console.log('Usage: pnpm --filter @av/archive run archive -- <drain|extract|resolve|compile-roster|upload-station-roster|archive-station-obs|read-station-obs|gust-study|load-launches|matchup|archive-grid|restore-grid|extract-profiles|benchmark-profiles|compact|run-cycle|eligibility-matrix|generate-splits|inspect-profiles|inspect-compacted|inspect> ...');
+  const parsed = parseCommandArgs(rawArgs);
+  if (parsed.kind === 'help') {
+    console.log(parsed.usage);
     return;
   }
+  const { command, values } = parsed;
   if (command === 'gust-study') {
-    assertAllowedFlags(args, new Set([
-      'input',
-      'candidates',
-      'baseline-coeff',
-      'holdout-start',
-      'embargo-hours',
-      'tail-threshold-mps',
-      'out'
-    ]));
-    const raw: unknown = JSON.parse((await readFile(flagValue(args, 'input'))).toString('utf8'));
+    const inputPath = requiredOption(values, 'input');
+    const candidates = values.candidates !== undefined
+      ? values.candidates.split(',').map(v => Number(v.trim()))
+      : undefined;
+    const baselineRaw = values['baseline-coeff'];
+    const embargoRaw = values['embargo-hours'];
+    const tailRaw = values['tail-threshold-mps'];
+    const holdoutStartUtc = values['holdout-start'];
+    const outPath = values.out;
+    const raw: unknown = JSON.parse((await readFile(inputPath)).toString('utf8'));
     const samples = Array.isArray(raw)
       ? raw
       : raw && typeof raw === 'object' && Array.isArray((raw as { samples?: unknown }).samples)
@@ -274,14 +578,6 @@ export async function main(rawArgs: readonly string[]): Promise<void> {
     if (!samples) {
       throw new Error('gust-study --input must contain a JSON array or { "samples": [...] }');
     }
-    const candidatesRaw = optionalFlagValue(args, 'candidates');
-    const candidates = candidatesRaw
-      ? candidatesRaw.split(',').map(v => Number(v.trim()))
-      : undefined;
-    const baselineRaw = optionalFlagValue(args, 'baseline-coeff');
-    const embargoRaw = optionalFlagValue(args, 'embargo-hours');
-    const tailRaw = optionalFlagValue(args, 'tail-threshold-mps');
-    const holdoutStartUtc = optionalFlagValue(args, 'holdout-start');
     const report = runIfsGustCoeffSweep({
       samples: samples as GustStudySample[],
       ...(candidates ? { candidates } : {}),
@@ -290,7 +586,6 @@ export async function main(rawArgs: readonly string[]): Promise<void> {
       ...(embargoRaw !== undefined ? { embargoHours: Number(embargoRaw) } : {}),
       ...(tailRaw !== undefined ? { tailThresholdMps: Number(tailRaw) } : {})
     });
-    const outPath = optionalFlagValue(args, 'out');
     if (outPath) {
       await mkdir(dirname(resolve(outPath)), { recursive: true });
       await writeFile(resolve(outPath), `${JSON.stringify(report, null, 2)}\n`, 'utf8');
@@ -299,90 +594,81 @@ export async function main(rawArgs: readonly string[]): Promise<void> {
     return;
   }
   if (command === 'eligibility-matrix') {
-    const modelsRaw = optionalFlagValue(args, 'models');
-    const models = modelsRaw ? modelsRaw.split(',').map(m => m.trim()).filter(Boolean) : undefined;
+    const models = values.models ? values.models.split(',').map(m => m.trim()).filter(Boolean) : undefined;
     console.log(JSON.stringify(buildVerificationEligibilityMatrix(models), null, 2));
     return;
   }
   if (command === 'generate-splits') {
-    const input = JSON.parse((await readFile(flagValue(args, 'input'))).toString('utf8')) as GenerateHoldoutSplitsOptions;
+    const input = JSON.parse((await readFile(requiredOption(values, 'input'))).toString('utf8')) as GenerateHoldoutSplitsOptions;
     console.log(JSON.stringify(generateHoldoutSplits(input), null, 2));
     return;
   }
   if (command === 'load-launches') {
-    const raw = JSON.parse((await readFile(flagValue(args, 'input'))).toString('utf8'));
+    const raw = JSON.parse((await readFile(requiredOption(values, 'input'))).toString('utf8'));
     const compiled = loadLaunchCoordinates(raw);
     console.log(JSON.stringify({ totalPins: compiled.totalPins, uniqueCoordinates: compiled.uniqueCoordinates.length, pge: compiled.bySource.pge.length, osm: compiled.bySource.osm.length }, null, 2));
     return;
   }
   if (command === 'benchmark-profiles') {
-    const liveStore = openReadStore(flagValue(args, 'live'));
-    const rosterBytes = await readFile(flagValue(args, 'roster'));
+    const liveStore = openReadStore(requiredOption(values, 'live'));
+    const rosterBytes = await readFile(requiredOption(values, 'roster'));
     const roster = JSON.parse(rosterBytes.toString('utf8'));
     const report = await benchmarkProfileReads({
       liveStore,
-      environment: flagValue(args, 'env') as Environment,
-      model: flagValue(args, 'model') as ModelId,
-      buildId: flagValue(args, 'build'),
+      environment: requiredOption(values, 'env') as Environment,
+      model: requiredOption(values, 'model') as ModelId,
+      buildId: requiredOption(values, 'build'),
       roster,
       rosterHash: sha256Hex(rosterBytes)
     });
     console.log(JSON.stringify(report, null, 2));
     return;
   }
-  const archiveStore = openWriteStore(flagValue(args, 'archive'));
+  if (command === 'compile-roster') {
+    const publicDomainOnly = parseBooleanOption(values['public-domain-only'], 'public-domain-only', false);
+    const raw = JSON.parse((await readFile(requiredOption(values, 'input'))).toString('utf8')) as StationEpochInput[];
+    const compiled = publicDomainOnly ? compilePublicDomainRoster(raw) : compileRightsClearedRoster(raw);
+    console.log(JSON.stringify(compiled, null, 2));
+    return;
+  }
   if (command === 'drain') {
-    const liveStore = openReadStore(flagValue(args, 'live'));
+    const archiveStore = openWriteStore(requiredOption(values, 'archive'));
+    const liveStore = openReadStore(requiredOption(values, 'live'));
     const result = await drainLedger({
       liveStore, archiveStore,
-      environment: flagValue(args, 'env') as Environment,
-      model: flagValue(args, 'model') as ModelId
+      environment: requiredOption(values, 'env') as Environment,
+      model: requiredOption(values, 'model') as ModelId
     });
     console.log(JSON.stringify(result, null, 2));
   } else if (command === 'run-cycle') {
-    assertAllowedFlags(args, new Set([
-      'live',
-      'archive',
-      'env',
-      'models',
-      'sites-dir',
-      'include-launches',
-      'extract-points',
-      'extract-profiles',
-      'archive-grids',
-      'compact-date',
-      'auto-compact-yesterday',
-      'max-duration-seconds',
-      'summary-path'
-    ]));
-    const liveStore = openReadStore(flagValue(args, 'live'));
-    const env = flagValue(args, 'env') as Environment;
-    const modelsRaw = optionalFlagValue(args, 'models');
-    const models = (modelsRaw !== undefined ? modelsRaw.split(',').map(m => m.trim()).filter(Boolean) : [...MODEL_IDS]) as ModelId[];
+    const env = requiredOption(values, 'env') as Environment;
+    const models = (values.models !== undefined ? values.models.split(',').map(m => m.trim()).filter(Boolean) : [...MODEL_IDS]) as ModelId[];
     if (models.length === 0) {
-      throw new Error('run-cycle requires at least one model ID');
+      throw new UsageError('run-cycle requires at least one model ID');
     }
-    const sitesDirFlag = optionalFlagValue(args, 'sites-dir');
+    const sitesDirFlag = values['sites-dir'];
     const defaultSitesDir = resolve(import.meta.dirname, '../../preview/public/sites');
-    const includeLaunches = parseBooleanFlag(args, 'include-launches', true);
-    const extractPoints = parseBooleanFlag(args, 'extract-points', true);
-    const extractProfiles = parseBooleanFlag(args, 'extract-profiles', false);
-    const archiveRegionalGrids = parseBooleanFlag(args, 'archive-grids', true);
-    const autoCompactYesterday = parseBooleanFlag(args, 'auto-compact-yesterday', false);
-    const compactDate = optionalFlagValue(args, 'compact-date');
-    const maxDurationSecRaw = optionalFlagValue(args, 'max-duration-seconds');
+    const includeLaunches = parseBooleanOption(values['include-launches'], 'include-launches', true);
+    const extractPoints = parseBooleanOption(values['extract-points'], 'extract-points', true);
+    const extractProfiles = parseBooleanOption(values['extract-profiles'], 'extract-profiles', false);
+    const archiveRegionalGrids = parseBooleanOption(values['archive-grids'], 'archive-grids', true);
+    const autoCompactYesterday = parseBooleanOption(values['auto-compact-yesterday'], 'auto-compact-yesterday', false);
+    const compactDate = values['compact-date'];
+    const maxDurationSecRaw = values['max-duration-seconds'];
     let maxDurationMs: number | undefined;
     if (maxDurationSecRaw !== undefined) {
       const sec = Number(maxDurationSecRaw);
       if (!Number.isFinite(sec) || sec <= 0) {
-        throw new Error(`Invalid --max-duration-seconds: ${maxDurationSecRaw}`);
+        throw new UsageError(`Invalid --max-duration-seconds: ${maxDurationSecRaw}`);
       }
       maxDurationMs = sec * 1000;
     }
-    const summaryPathFlag = optionalFlagValue(args, 'summary-path');
+    const summaryPathFlag = values['summary-path'];
     const summaryPath = summaryPathFlag !== undefined
       ? resolve(summaryPathFlag)
       : resolve(import.meta.dirname, '../../../output/archive/summary.json');
+    const archiveStore = openWriteStore(requiredOption(values, 'archive'));
+    const liveStore = openReadStore(requiredOption(values, 'live'));
     const summary = await runArchiveCycle({
       liveStore,
       archiveStore,
@@ -407,15 +693,16 @@ export async function main(rawArgs: readonly string[]): Promise<void> {
       process.exitCode = 1;
     }
   } else if (command === 'compact') {
-    const input = JSON.parse((await readFile(flagValue(args, 'input'))).toString('utf8')) as {
+    const env = requiredOption(values, 'env') as Environment;
+    const model = requiredOption(values, 'model') as ModelId;
+    const archiveStore = openWriteStore(requiredOption(values, 'archive'));
+    const input = JSON.parse((await readFile(requiredOption(values, 'input'))).toString('utf8')) as {
       partitionKey: string;
       sourceManifestKeys: readonly string[];
       spatialCellByCoordId: Readonly<Record<string, string>>;
       maxPartBytes?: number;
       maxPartRows?: number;
     };
-    const env = flagValue(args, 'env') as Environment;
-    const model = flagValue(args, 'model') as ModelId;
     const out = await compactPointGenerations({
       archiveStore,
       environment: env,
@@ -429,26 +716,31 @@ export async function main(rawArgs: readonly string[]): Promise<void> {
     const latest = await resolveLatestCompactionCatalog(archiveStore, env, model, input.partitionKey);
     console.log(JSON.stringify({ catalog: latest, compactionId: out.manifest.compactionId, totalRows: out.manifest.totalRows, parts: out.manifest.parts.length }, null, 2));
   } else if (command === 'inspect-compacted') {
-    const obj = await archiveStore.get(flagValue(args, 'part'));
+    const archiveStore = openWriteStore(requiredOption(values, 'archive'));
+    const obj = await archiveStore.get(requiredOption(values, 'part'));
     if (!obj) throw new Error('Compacted part not found');
     const rows = decodeCompactedPartZst(obj.bytes);
     console.log(JSON.stringify({ rows: rows.length, firstSpatialCellId: rows[0]?.spatialCellId ?? null, lastSpatialCellId: rows[rows.length - 1]?.spatialCellId ?? null }, null, 2));
   } else if (command === 'extract') {
-    const liveStore = openReadStore(flagValue(args, 'live'));
-    const rosterBytes = await readFile(flagValue(args, 'roster'));
+    const archiveStore = openWriteStore(requiredOption(values, 'archive'));
+    const liveStore = openReadStore(requiredOption(values, 'live'));
+    const rosterBytes = await readFile(requiredOption(values, 'roster'));
     const roster = JSON.parse(rosterBytes.toString('utf8'));
     const manifest = await extractBuildPoints({
       liveStore, archiveStore,
-      environment: flagValue(args, 'env') as Environment,
-      model: flagValue(args, 'model') as ModelId,
-      buildId: flagValue(args, 'build'),
+      environment: requiredOption(values, 'env') as Environment,
+      model: requiredOption(values, 'model') as ModelId,
+      buildId: requiredOption(values, 'build'),
       roster,
       rosterHash: sha256Hex(rosterBytes)
     });
     console.log(JSON.stringify(manifest, null, 2));
   } else if (command === 'resolve') {
-    const env = flagValue(args, 'env') as Environment, model = flagValue(args, 'model') as ModelId;
-    const epoch = Number(flagValue(args, 'epoch')), asOfUtc = flagValue(args, 'as-of');
+    const env = requiredOption(values, 'env') as Environment;
+    const model = requiredOption(values, 'model') as ModelId;
+    const epoch = Number(requiredOption(values, 'epoch'));
+    const asOfUtc = requiredOption(values, 'as-of');
+    const archiveStore = openWriteStore(requiredOption(values, 'archive'));
     const segments: LedgerSegment[] = [], confirmations: ActivationConfirmation[] = [];
     for (const item of await archiveStore.list(`ledger/v1/${env}/${model}/segments/`)) {
       const obj = await archiveStore.get(item.key);
@@ -459,14 +751,9 @@ export async function main(rawArgs: readonly string[]): Promise<void> {
       if (obj) confirmations.push(activationConfirmationSchema.parse(parseBoundedJson(obj.bytes)));
     }
     console.log(JSON.stringify(resolveAsOf(segments, confirmations, epoch, asOfUtc), null, 2));
-  } else if (command === 'compile-roster') {
-    const raw = JSON.parse((await readFile(flagValue(args, 'input'))).toString('utf8')) as StationEpochInput[];
-    const publicDomainOnly = parseBooleanFlag(args, 'public-domain-only', false);
-    const compiled = publicDomainOnly ? compilePublicDomainRoster(raw) : compileRightsClearedRoster(raw);
-    console.log(JSON.stringify(compiled, null, 2));
   } else if (command === 'upload-station-roster') {
-    assertAllowedFlags(args, new Set(['archive', 'env', 'input']));
-    const raw: unknown = JSON.parse((await readFile(flagValue(args, 'input'))).toString('utf8'));
+    const archiveStore = openWriteStore(requiredOption(values, 'archive'));
+    const raw: unknown = JSON.parse((await readFile(requiredOption(values, 'input'))).toString('utf8'));
     const inputs = Array.isArray(raw)
       ? raw
       : raw && typeof raw === 'object' && Array.isArray((raw as { stations?: unknown }).stations)
@@ -477,26 +764,29 @@ export async function main(rawArgs: readonly string[]): Promise<void> {
     }
     const result = await uploadPublicDomainStationRoster({
       archiveStore,
-      environment: flagValue(args, 'env') as Environment,
+      environment: requiredOption(values, 'env') as Environment,
       inputs: inputs as StationEpochInput[]
     });
     console.log(JSON.stringify(result, null, 2));
   } else if (command === 'archive-station-obs') {
-    assertAllowedFlags(args, new Set(['archive', 'env', 'input', 'sources', 'roster', 'concurrency', 'timeout-ms', 'now']));
-    const env = flagValue(args, 'env') as Environment;
-    const inputPath = optionalFlagValue(args, 'input');
-    const sourcesPath = optionalFlagValue(args, 'sources');
-    const rosterPath = optionalFlagValue(args, 'roster');
+    const env = requiredOption(values, 'env') as Environment;
+    const inputPath = values.input;
+    const sourcesPath = values.sources;
+    const rosterPath = values.roster;
     if (!inputPath && !sourcesPath) {
-      throw new Error('archive-station-obs requires --input or --sources');
+      throw new UsageError('archive-station-obs requires --input or --sources');
     }
+    const concurrencyRaw = values.concurrency;
+    const timeoutRaw = values['timeout-ms'];
+    const nowUtc = values.now;
+    const archiveStore = openWriteStore(requiredOption(values, 'archive'));
     let inputs: RawStationObservation[] = [];
     if (inputPath) {
-      const parsed: unknown = JSON.parse((await readFile(inputPath)).toString('utf8'));
-      const rows = Array.isArray(parsed)
-        ? parsed
-        : parsed && typeof parsed === 'object' && Array.isArray((parsed as { observations?: unknown }).observations)
-          ? (parsed as { observations: unknown[] }).observations
+      const parsedInput: unknown = JSON.parse((await readFile(inputPath)).toString('utf8'));
+      const rows = Array.isArray(parsedInput)
+        ? parsedInput
+        : parsedInput && typeof parsedInput === 'object' && Array.isArray((parsedInput as { observations?: unknown }).observations)
+          ? (parsedInput as { observations: unknown[] }).observations
           : null;
       if (!rows) {
         throw new Error('archive-station-obs --input must contain a JSON array or { "observations": [...] }');
@@ -505,26 +795,23 @@ export async function main(rawArgs: readonly string[]): Promise<void> {
     }
     let sources: StationObsFetchSource[] = [];
     if (sourcesPath) {
-      const parsed: unknown = JSON.parse((await readFile(sourcesPath)).toString('utf8'));
-      if (!Array.isArray(parsed)) {
+      const parsedSources: unknown = JSON.parse((await readFile(sourcesPath)).toString('utf8'));
+      if (!Array.isArray(parsedSources)) {
         throw new Error('archive-station-obs --sources must contain a JSON array');
       }
-      sources = parsed as StationObsFetchSource[];
+      sources = parsedSources as StationObsFetchSource[];
     }
     let rosterStations: readonly StationEpochInput[] | undefined;
     if (rosterPath) {
-      const parsed: unknown = JSON.parse((await readFile(rosterPath)).toString('utf8'));
-      if (!Array.isArray(parsed)) {
+      const parsedRoster: unknown = JSON.parse((await readFile(rosterPath)).toString('utf8'));
+      if (!Array.isArray(parsedRoster)) {
         throw new Error('archive-station-obs --roster must contain a JSON array');
       }
-      rosterStations = parsed as StationEpochInput[];
+      rosterStations = parsedRoster as StationEpochInput[];
     } else {
       const latest = await loadLatestStationRoster(archiveStore, env);
       if (latest) rosterStations = latest.stations;
     }
-    const concurrencyRaw = optionalFlagValue(args, 'concurrency');
-    const timeoutRaw = optionalFlagValue(args, 'timeout-ms');
-    const nowUtc = optionalFlagValue(args, 'now');
     const result = await archiveStationObservations({
       archiveStore,
       environment: env,
@@ -537,13 +824,14 @@ export async function main(rawArgs: readonly string[]): Promise<void> {
     });
     console.log(JSON.stringify(result, null, 2));
   } else if (command === 'read-station-obs') {
-    assertAllowedFlags(args, new Set(['archive', 'env', 'dates', 'truth-cutoff']));
-    const dates = flagValue(args, 'dates').split(',').map(d => d.trim()).filter(Boolean);
-    const truthCutoffUtc = optionalFlagValue(args, 'truth-cutoff');
-    const records = await readArchivedObservations(archiveStore, flagValue(args, 'env') as Environment, dates, { truthCutoffUtc });
+    const dates = requiredOption(values, 'dates').split(',').map(d => d.trim()).filter(Boolean);
+    const truthCutoffUtc = values['truth-cutoff'];
+    const archiveStore = openWriteStore(requiredOption(values, 'archive'));
+    const records = await readArchivedObservations(archiveStore, requiredOption(values, 'env') as Environment, dates, { truthCutoffUtc });
     console.log(JSON.stringify(records, null, 2));
   } else if (command === 'matchup') {
-    const input = JSON.parse(await readFile(flagValue(args, 'input'), 'utf8')) as MatchupInput & {
+    const archiveStore = openWriteStore(requiredOption(values, 'archive'));
+    const input = JSON.parse(await readFile(requiredOption(values, 'input'), 'utf8')) as MatchupInput & {
       buildManifestKeys?: readonly string[];
     };
     const result = await joinAsIssuedStationForecast({
@@ -559,45 +847,52 @@ export async function main(rawArgs: readonly string[]): Promise<void> {
     });
     console.log(JSON.stringify(result, null, 2));
   } else if (command === 'archive-grid') {
-    const liveStore = openReadStore(flagValue(args, 'live'));
+    const archiveStore = openWriteStore(requiredOption(values, 'archive'));
+    const liveStore = openReadStore(requiredOption(values, 'live'));
     const manifest = await archiveBuildGrid({
       liveStore, archiveStore,
-      environment: flagValue(args, 'env') as Environment,
-      model: flagValue(args, 'model') as ModelId,
-      buildId: flagValue(args, 'build')
+      environment: requiredOption(values, 'env') as Environment,
+      model: requiredOption(values, 'model') as ModelId,
+      buildId: requiredOption(values, 'build')
     });
     console.log(JSON.stringify(manifest, null, 2));
   } else if (command === 'restore-grid') {
+    const archiveStore = openWriteStore(requiredOption(values, 'archive'));
     const sample = await restoreGridSample({
       archiveStore,
-      environment: flagValue(args, 'env') as Environment,
-      model: flagValue(args, 'model') as ModelId,
-      buildId: flagValue(args, 'build'),
-      lat: Number(flagValue(args, 'lat')),
-      lon: Number(flagValue(args, 'lon'))
+      environment: requiredOption(values, 'env') as Environment,
+      model: requiredOption(values, 'model') as ModelId,
+      buildId: requiredOption(values, 'build'),
+      lat: Number(requiredOption(values, 'lat')),
+      lon: Number(requiredOption(values, 'lon'))
     });
     console.log(JSON.stringify(sample, null, 2));
   } else if (command === 'extract-profiles') {
-    const liveStore = openReadStore(flagValue(args, 'live'));
-    const rosterBytes = await readFile(flagValue(args, 'roster'));
-    const roster = JSON.parse(rosterBytes.toString('utf8'));
-    const modeIdx = args.indexOf('--read-mode');
-    const rawMode = modeIdx >= 0 ? args[modeIdx + 1] : 'whole';
+    const rawMode = values['read-mode'] ?? 'whole';
     if (rawMode !== 'whole' && rawMode !== 'range') {
-      throw new Error(`Invalid --read-mode: ${String(rawMode)} (expected "whole" or "range")`);
+      throw new UsageError(`Invalid --read-mode: ${rawMode} (expected "whole" or "range")`);
     }
+    const archiveStore = openWriteStore(requiredOption(values, 'archive'));
+    const liveStore = openReadStore(requiredOption(values, 'live'));
+    const rosterBytes = await readFile(requiredOption(values, 'roster'));
+    const roster = JSON.parse(rosterBytes.toString('utf8'));
     const manifest = await extractBuildProfiles({
       liveStore, archiveStore,
-      environment: flagValue(args, 'env') as Environment,
-      model: flagValue(args, 'model') as ModelId,
-      buildId: flagValue(args, 'build'),
+      environment: requiredOption(values, 'env') as Environment,
+      model: requiredOption(values, 'model') as ModelId,
+      buildId: requiredOption(values, 'build'),
       roster,
       rosterHash: sha256Hex(rosterBytes),
       readMode: rawMode
     });
     console.log(JSON.stringify(manifest, null, 2));
   } else if (command === 'inspect-profiles') {
-    const manifestFlag = optionalFlagValue(args, 'manifest');
+    const manifestFlag = values.manifest;
+    const profilesFlag = values.profiles;
+    if (Boolean(manifestFlag) === Boolean(profilesFlag)) {
+      throw new UsageError('inspect-profiles requires exactly one of --manifest or --profiles');
+    }
+    const archiveStore = openWriteStore(requiredOption(values, 'archive'));
     if (manifestFlag) {
       const manObj = await archiveStore.get(manifestFlag);
       if (!manObj) throw new Error(`Profile manifest not found: ${manifestFlag}`);
@@ -612,21 +907,26 @@ export async function main(rawArgs: readonly string[]): Promise<void> {
       });
       console.log(JSON.stringify({ model: profMan.model, buildId: profMan.buildId, parts, donors, rows }, null, 2));
     } else {
-      const obj = await archiveStore.get(flagValue(args, 'profiles'));
+      const obj = await archiveStore.get(profilesFlag!);
       if (!obj) throw new Error('Profiles object not found');
       const payload = decodeProfilesZst(obj.bytes);
       console.log(JSON.stringify({ model: payload.model, buildId: payload.buildId, donors: payload.rosterDonors.length, rows: payload.rows.length }, null, 2));
     }
   } else if (command === 'inspect') {
-    const obj = await archiveStore.get(flagValue(args, 'points'));
+    const archiveStore = openWriteStore(requiredOption(values, 'archive'));
+    const obj = await archiveStore.get(requiredOption(values, 'points'));
     if (!obj) throw new Error('Points object not found');
     const rows = decodePointsZst(obj.bytes);
     console.log(JSON.stringify({ rows: rows.length, sampleStates: rows[0] ? Object.fromEntries(Object.entries(rows[0].states).map(([k, v]) => [k, decodeLayerState(v)])) : {} }, null, 2));
   } else {
-    throw new Error(`Unknown command: ${command}`);
+    const unknown: never = command;
+    throw new UsageError(`Unknown command: ${String(unknown)}`);
   }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main(process.argv.slice(2)).catch(error => { console.error(String(error)); process.exitCode = 2; });
+  main(process.argv.slice(2)).catch(error => {
+    console.error(error instanceof UsageError ? `${error.message} (--help for usage)` : String(error));
+    process.exitCode = 2;
+  });
 }

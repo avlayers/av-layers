@@ -4,11 +4,12 @@ import { laneBarrier } from '~tests/lane-barrier';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CELL_BYTES, MAX_SAMPLE_RANGE_BYTES, sampleResponseV5Schema, type ManifestV5 } from '@av/contracts';
 import { ApiClient, layerMaxZoom } from '@av/client';
+import { readSampleValues } from '../src/sample';
 import { createApp } from '../src/index';
 import { coverageMemory } from '../src/coverage';
 import { inFlightAllocationBytes } from '../src/resources';
 import { apiRequest, gate, rangeCalls, retainBuilds, waitContext, workerEnv } from './api-env';
-import { NOW, commonPoint, createGroupedV5Fixture, createV5Fixture, finePoint } from './v5-fixture';
+import { NOW, commonPoint, createGroupedV5Fixture, createV5Fixture, finePoint, nativePoint } from './v5-fixture';
 
 const regionalGroups = [[1, 9, 10], [11, 12], [13, 14], [15, 16], [17, 18], [19, 20], [21, 22], [23, 24]];
 const cases = [
@@ -98,6 +99,25 @@ describe('frame-group v5 serving', () => {
     expect(bytes).toBeLessThanOrEqual(MAX_SAMPLE_RANGE_BYTES);
     expect(peak).toBe(8);
     expect(inFlightAllocationBytes()).toBe(0);
+  });
+
+  it('narrows cells to records across frame groups when the caller’s byte limit drops by one', async () => {
+    const groups = [[1, 2, 3], [4, 5, 6]], points = [nativePoint(0.25, 8.25), nativePoint(16.25, 8.25)];
+    const f = createGroupedV5Fixture({ groups, nativeLayers: ['precip-rate', 'wind-10m-u'] });
+    const frames = f.manifest.frames.filter((_, i) => i % 3 !== 1), cells = points.length * 4 * groups.length;
+    const spanBytes = cells * (2 * f.native.surface.layers.length + 1) * CELL_BYTES;
+    const read = (maxBytes: number) => readSampleValues(apiRequest('/'), f.bucket, waitContext().ctx, f.manifest, points, frames,
+      ['precip-rate'], { maxBytes, gapBytes: 0, retainNoLiftValue: true });
+    const compact = await read(spanBytes);
+    const spans = rangeCalls(f.get);
+    expect(spans).toHaveLength(cells);
+    expect(new Set(spans.map(([key]) => key)).size).toBe(groups.length);
+    expect(spans.reduce((sum, [, options]) => sum + options!.range!.length, 0)).toBe(spanBytes);
+    f.get.mockClear();
+    expect(await read(spanBytes - 1)).toEqual(compact);
+    const records = rangeCalls(f.get);
+    expect(records).toHaveLength(cells * 2);
+    expect(records.every(([, options]) => options!.range!.length === CELL_BYTES)).toBe(true);
   });
 
   it('serves twenty mixed concurrent requests at distinct positions within the bucket read limit', async () => {

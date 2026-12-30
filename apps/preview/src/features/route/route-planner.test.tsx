@@ -1,4 +1,5 @@
 import { waitFor } from '~tests/wait-for.js';
+import { deferred } from '~tests/client-fetch';
 import { routeSampleValues, type ForecastRequestSpec, type RouteSampleValues } from '@av/client';
 import type { RouteEstimateResponse } from '@av/contracts/xc-route';
 import { SUPPORT_CUMULUS } from '@av/contracts/layers';
@@ -6,7 +7,7 @@ import { CLIMB_BANDS, climbBandForNet, thermalVelocityForNetClimb } from '@av/co
 import { starReasonCode } from '@av/soaring';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
-import { ROUTE_KEY } from '@av/versions';
+import { ROUTE_CONTROLLED_KEY, ROUTE_KEY } from '@av/versions';
 import { northbound, departureBuild, delayedStorm } from '~tests/route-flight-fixture';
 import { mockMap } from '~tests/route-map-fixture';
 import { fixtureBuild } from '~tests/forecast-fixture';
@@ -418,7 +419,7 @@ it('discards cancelled or two-finger strokes while keeping the route and Undo', 
 
 it('fits a copied or scanned briefing while keeping the original camera for navigation', async () => {
   const route = encodeRoute([{ lat: 45, lon: 8 }, { lat: 45.5, lon: 8.5 }]);
-  const url = new URL('https://www.windmark.app/?lat=45&lon=8&z=11&model=gfs&units=metric&routeSpeed=55');
+  const url = new URL('https://www.windmark.app/?lat=45&lon=8&z=11&model=gfs&units=metric&routeSpeed=55&routeControlled=1');
   url.searchParams.set('route', route);
   const link = url.href, writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal('location', url);
@@ -431,6 +432,15 @@ it('fits a copied or scanned briefing while keeping the original camera for navi
   });
   try {
     session.restore(route, false, startup.query);
+    expect(session.briefing().routeControlled).toBe(true);
+    session.suspend(false)?.();
+    expect(session.briefing().routeControlled).toBe(true);
+    session.suspend(false);
+    session.restore(route, false);
+    expect(session.briefing().routeControlled).toBeUndefined();
+    session.suspend(false);
+    session.restore(route, false, startup.query);
+    expect(session.briefing().routeControlled).toBe(true);
     const menu = host.querySelector('summary[aria-label="Download or share"]')!.parentElement as HTMLDetailsElement;
     menu.open = true;
     menu.dispatchEvent(new win.Event('toggle') as unknown as Event);
@@ -1636,7 +1646,9 @@ describe('XC route suggestions', () => {
       const url = new URL(spec.url);
       const original = url.pathname.includes(build.manifest.buildId) && url.searchParams.get('lon') === '8.00000' && url.searchParams.get('ground') === '0';
       const response = !original ? Promise.resolve(new Response(null, { status: 404 }))
-        : spec.priority === 'foreground' ? pending : Promise.resolve(Response.json(openEstimate(build.manifest.buildId)));
+        : spec.priority === 'foreground' ? pending : Promise.resolve(Response.json(url.searchParams.get('controlled') === 'include'
+          ? { ...openEstimate(build.manifest.buildId, 120), controlled: 'include' }
+          : openEstimate(build.manifest.buildId)));
       return { response, settled: response.then(() => {}), promote() {}, cancel() {} };
     });
     const ctx = routeContext(store, map, request);
@@ -1664,13 +1676,159 @@ describe('XC route suggestions', () => {
       });
       expect(spec.url).toContain(`/runs/${build.manifest.buildId}/route-estimate?`);
       expect(Object.fromEntries(new URL(spec.url).searchParams)).toEqual({
-        lat: '45.00000', lon: '8.00000', time: '2026-03-30T15:00:00.000Z', polar: 'pg-sport', ground: '0'
+        lat: '45.00000', lon: '8.00000', time: '2026-03-30', polar: 'pg-sport', ground: '0'
       });
       return spec.init!.signal!;
     };
     const finish = () => respond(Response.json(openEstimate(build.manifest.buildId, 222)));
     return { build, store, session, planner, selectFrame, hint, request, button, settled, suggest, respond, finish };
   }
+
+  const include = () => [...host.querySelectorAll('button')].find(b => b.textContent === 'Include controlled airspace')!;
+
+  it('keeps one background estimate across nonlaunch edits', async () => {
+    const { session, planner, request, build, settled } = suggestionSession();
+    const { promise: response, resolve } = deferred<Response>();
+    request.mockImplementationOnce(() => ({ response, settled: response.then(() => {}), promote() {}, cancel() {} }));
+    try {
+      await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+      const [spec] = request.mock.calls[0]!;
+      expect(spec.priority).toBe('background');
+      for (let i = 0; i < 5; i++) planner.add({ lat: 45.1 + i * 0.12, lon: 8.1 });
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(spec.init!.signal!.aborted).toBe(false);
+      resolve(Response.json(openEstimate(build.manifest.buildId)));
+      await settled(111);
+      expect(planner.points()).toHaveLength(7);
+    } finally { session.restore(null, false); }
+  });
+
+  it.each(['turnpoint', 'map time'] as const)('refreshes day choices without replacing a newer %s', async which => {
+    const { session, planner, store, suggest, request, finish, settled, selectFrame } = suggestionSession();
+    try {
+      const signal = await suggest();
+      if (which === 'turnpoint') planner.add({ lat: 45.1, lon: 8.1 });
+      else {
+        store.writer.forecast({ selectedFrame: 'h18' });
+        store.writer.intent({ requestedTime: '2026-03-30T18:00:00.000Z' });
+        expect(session.briefing().routeAt).toBe('2026-03-30T18:00:00.000Z');
+      }
+      const edited = planner.points(), before = session.briefing();
+      expect(signal.aborted).toBe(false);
+      finish();
+      await settled(222);
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(planner.points()).toBe(edited);
+      expect(session.briefing()).toEqual(before);
+      expect(selectFrame).not.toHaveBeenCalled();
+    } finally { session.restore(null, false); }
+  });
+
+  it('keeps a departure selected while Suggest controls load', async () => {
+    const controls = await import('./route-suggestions'), gate = deferred();
+    vi.doMock('./route-suggestions', () => gate.promise.then(() => controls));
+    const { session, button, store, request, finish, settled, selectFrame } = suggestionSession();
+    try {
+      session.suspend(false)!();
+      const before = session.encoded();
+      button('[title="Suggest XC route"]').click();
+      store.writer.forecast({ selectedFrame: 'h18' });
+      store.writer.intent({ requestedTime: '2026-03-30T18:00:00.000Z' });
+      expect(request).not.toHaveBeenCalled();
+      gate.resolve();
+      finish();
+      await settled(222);
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(session.encoded()).toBe(before);
+      expect(session.briefing().routeAt).toBe('2026-03-30T18:00:00.000Z');
+      expect(selectFrame).not.toHaveBeenCalled();
+    } finally {
+      gate.resolve();
+      session.restore(null, false);
+      vi.doUnmock('./route-suggestions');
+    }
+  });
+
+  it('requires a pick for controlled airspace and keeps the warning with an unscheduled route through undo and reopen', async () => {
+    vi.stubGlobal('localStorage', win.localStorage);
+    const { session, planner, button, settled, build, respond } = suggestionSession();
+    const task = () => button('.route-suggest-pill[data-mode=open]');
+    try {
+      await settled(111);
+      const initial = session.encoded();
+      expect(include().getAttribute('aria-pressed')).toBe('false');
+      include().click();
+      await settled(120);
+      expect(task().textContent).toContain('Check clearance');
+      button('.route-suggest-btn').click();
+      const estimate = openEstimate(build.manifest.buildId, 133);
+      respond(Response.json({ ...estimate, controlled: 'include', routes: [{ ...estimate.routes[0], windAdvisory: true, dangerAirspace: true }] }));
+      await settled(133);
+      expect(session.encoded()).toBe(initial);
+      expect(task().getAttribute('aria-label')).toContain('Check clearance, Danger, Windy');
+      task().click();
+      const picked = session.encoded();
+      expect(session.briefing().routeLegSpeeds).toBeUndefined();
+      expect(session.briefing().routeControlled).toBe(true);
+      expect(win.localStorage.getItem(ROUTE_CONTROLLED_KEY)).toBe(picked);
+
+      include().click();
+      await settled(111);
+      expect(task().getAttribute('aria-pressed')).toBe('false');
+      expect(task().textContent).not.toContain('Check clearance');
+      button('[aria-label="Faster"]').click();
+      button('.route-summary').click();
+      await waitFor(() => expect(host.querySelector('[data-sheet=peek] > [role=status]')?.textContent).toBe('Check clearance'));
+      planner.edit([...planner.points()]);
+      expect(session.briefing().routeControlled).toBe(true);
+      planner.edit([...planner.points()].reverse());
+      expect(session.briefing().routeControlled).toBeUndefined();
+      expect(win.localStorage.getItem(ROUTE_CONTROLLED_KEY)).toBeNull();
+      button('[aria-label="Undo"]').click();
+      expect(session.briefing().routeControlled).toBe(true);
+
+      session.restore(null, false);
+      session.toggle();
+      expect(session.encoded()).toEqual(picked);
+      expect(session.briefing().routeControlled).toBe(true);
+      expect(include().getAttribute('aria-pressed')).toBe('false');
+      session.restore(initial, false);
+      expect(session.briefing().routeControlled).toBeUndefined();
+      const menu = host.querySelector<HTMLDetailsElement>('#route-more')!;
+      menu.open = true;
+      menu.dispatchEvent(new win.Event('toggle') as unknown as Event);
+      await waitFor(() => expect(button('.route-recent button')).not.toBeNull());
+      button('.route-recent button').click();
+      expect(session.encoded()).toBe(picked);
+      expect(session.briefing().routeControlled).toBe(true);
+    } finally { session.restore(null, false); vi.unstubAllGlobals(); }
+  });
+
+  it('cancels a controlled search on opt-out and never enables it from a route link', async () => {
+    const { session, button, settled, build, request, respond } = suggestionSession();
+    try {
+      await settled(111);
+      include().click();
+      await settled(120);
+      button('.route-suggest-btn').click();
+      const spec = await waitFor(() => {
+        const call = request.mock.calls.find(([r]) => r.priority === 'foreground');
+        expect(call).toBeDefined();
+        return call![0];
+      });
+      expect(new URL(spec.url).searchParams.get('controlled')).toBe('include');
+      include().click();
+      respond(Response.json({ ...openEstimate(build.manifest.buildId, 140), controlled: 'include' }));
+      await settled(111);
+      expect(spec.init!.signal!.aborted).toBe(true);
+      const route = session.encoded();
+      session.restore(route, false, { routeControlled: true });
+      expect(session.briefing().routeControlled).toBe(true);
+      expect(include().getAttribute('aria-pressed')).toBe('false');
+      session.restore(route, false);
+      expect(session.briefing().routeControlled).toBeUndefined();
+    } finally { session.restore(null, false); }
+  });
 
   it.each([
     ['Air', {}], ['Ground', { routeLegSpeeds: [18] }], ['Ground', { routeLaunchDwellS: 1800 }]
@@ -1728,6 +1886,7 @@ describe('XC route suggestions', () => {
   it.each(['departure', 'wing'] as const)('rejects stale choices and aborts even when returning to the held %s', async which => {
     const { planner, session, store, button, settled, request, build } = suggestionSession();
     try {
+      if (which === 'departure') store.writer.intent({ xcStart: 'hour' });
       await settled(111);
       const initial = planner.points();
       let reply!: (r: Response) => void;
@@ -1835,8 +1994,13 @@ describe('XC route suggestions', () => {
     }
   });
 
-  it.each([['hazard', 'Hazard at start'], ['no-lift', 'No XC task found']] as const)(
-    'shows an explicit %s result after a mode edit without replacing the route', async (unflyableReason, message) => {
+  it.each([
+    ['hazard', undefined, 'Hazard at start'],
+    ['no-lift', undefined, 'No lift'],
+    ['outside-domain', undefined, 'Outside coverage'],
+    ['hazard', { cause: 'gusts', scope: 'start', windKmh: 60 }, 'Gusts 60 km/h']
+  ] as const)(
+    'shows an explicit %s result after a mode edit without replacing the route', async (unflyableReason, unflyableDetail, message) => {
       const { session, planner, build, button, suggest, respond, hint, selectFrame } = suggestionSession();
       try {
         session.restore(session.encoded(), false, { routeSpeed: 33, routeSpeedMode: 'ground' });
@@ -1847,7 +2011,10 @@ describe('XC route suggestions', () => {
         const estimate = openEstimate(build.manifest.buildId, 0);
         respond(Response.json({
           ...estimate, routes: [],
-          summary: { ...estimate.summary, recommendedMode: null, bestStartFrame: null, bestBearingDeg: null, unflyableReason }
+          summary: {
+            ...estimate.summary, recommendedMode: null, bestStartFrame: null, bestBearingDeg: null, unflyableReason,
+            ...(unflyableDetail ? { unflyableDetail } : {})
+          }
         }));
         await waitFor(() => expect(hint).toHaveBeenCalledWith(message));
         expect(session.briefing().routeSpeedMode).toBe('air');
@@ -1871,13 +2038,15 @@ describe('XC route suggestions', () => {
     } finally { session.restore(null, false); }
   });
 
-  it.each(['close', 'move', 'height', 'build'] as const)('discards the old foreground response on %s', async change => {
+  it.each(['close', 'move', 'height', 'build', 'model'] as const)('discards the old foreground response on %s', async change => {
     const { session, planner, store, build, suggest, finish, selectFrame, button } = suggestionSession();
     try {
       const signal = await suggest();
       if (change === 'close') session.restore(null, false);
-      else if (change === 'build') {
-        store.writer.forecast({ build: { ...build, manifest: { ...build.manifest, buildId: '20260330T000000Z-00000000-0000-4000-8000-000000000002' } } });
+      else if (change === 'build' || change === 'model') {
+        const next = makeBuild(change === 'build' ? 'gfs' : 'icon-eu', '2026-03-30T00:00:00Z', 24, '20260330T000000Z-00000000-0000-4000-8000-000000000002');
+        next.manifest.expiresAt = build.manifest.expiresAt;
+        store.writer.forecast({ build: next });
       } else {
         const [launch, finish] = planner.points();
         planner.edit([{ ...launch!, ...(change === 'move' ? { lon: 8.1 } : { launchAltM: 456 }) }, finish!]);
@@ -1947,7 +2116,7 @@ describe('XC route suggestions', () => {
       host.querySelector<HTMLButtonElement>('[aria-label="Slower"]')!.click();
       expect(session.briefing().routeSpeed).toBe(19);
       expect(api.mock.calls.length).toBe(callsBeforeSpeed);
-      host.querySelector<HTMLButtonElement>('.route-wing-choices button[aria-label="Hang glider"]')!.click();
+      host.querySelector<HTMLButtonElement>('.route-wing-choices button[aria-label="HG: Hang glider"]')!.click();
       await waitFor(() => expect(api.mock.calls.at(-1)?.[2]).toMatchObject({ polar: 'hang-glider' }));
       expect(api.mock.calls.at(-1)?.[2].speed).toBeUndefined();
 
@@ -2112,6 +2281,362 @@ describe('XC route suggestions', () => {
       readSpy.mockRestore();
       groundSpy.mockRestore();
       api.mockRestore();
+      session.restore(null, false);
+    }
+  });
+
+  it('clears suggestedMode and schedule on wing change and timeline jump, and ignores unbound URL leg speeds', async () => {
+    const initial = makeBuild('gfs', '2026-03-30T00:00:00Z', 24, '20260330T000000Z-00000000-0000-4000-8000-000000000005');
+    initial.manifest.expiresAt = '2099-01-01T00:00:00.000Z';
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    store.writer.forecast({ build: initial, selectedFrame: 'h10', timeZone: 'UTC' });
+    const map = { ...mockMap(root), getCenter: () => ({ lat: 45, lng: 8 }) };
+    const ctx = routeContext(store, map);
+    const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+      root, hint: vi.fn(), snap: () => null, launch: () => null,
+      selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+    });
+    const A = { lat: 45, lon: 8, name: 'A' }, TP1 = { lat: 45, lon: 8.64 };
+    const api = vi.spyOn((await import('./route-suggestions')).routeSuggestions, 'fetchRouteEstimate').mockImplementation(async (_o, b, q) => ({
+      version: 1,
+      model: b.manifest.model, buildId: b.manifest.buildId, localSolarDate: '2026-03-30',
+      origin: { lat: 45, lon: 8, name: 'A', groundM: 600 },
+      polar: q.polar ?? 'pg-sport', trimSpeedKmh: 39,
+      routes: [{
+        mode: 'oar', turnpoints: [{ lat: 45, lon: 8, name: 'A', groundM: 600 }, { lat: 45, lon: 8.64, groundM: 600 }, { lat: 45, lon: 8, name: 'A', groundM: 600 }],
+        closed: true, distanceKm: 100, xcMultiplier: 1, xcPoints: 100,
+        legShares: [0.5, 0.5], legSpeedsKmh: [45, 18], launchDwellSeconds: 1800,
+        startFrame: 'h10', startTime: '2026-03-30T10:00:00.000Z',
+        arrivalTime: '2026-03-30T14:23:00.000Z', durationMinutes: 263,
+        averageSpeedKmh: 26, cruxClearanceM: 1100, meanClimbMps: 1.8,
+        robustLate30m: true, domainClipped: false
+      }],
+      summary: {
+        recommendedMode: 'oar', bestStartFrame: 'h10', bestBearingDeg: 90, unflyableReason: null,
+        maxOpenKm: 0, maxFaiTriangleKm: 0, maxFlatTriangleKm: 0, maxOutAndReturnKm: 100
+      }
+    }));
+
+    try {
+      session.fromPoint(A);
+      await waitFor(() => expect(host.querySelector('.route-suggest-pill[data-mode=oar]')).not.toBeNull());
+      host.querySelector<HTMLButtonElement>('.route-suggest-pill[data-mode=oar]')!.click();
+      await waitFor(() => expect(host.querySelector('.route-suggest-pill[data-mode=oar]')?.getAttribute('aria-pressed')).toBe('true'));
+      expect(session.briefing().routeLegSpeeds).toEqual([45, 18]);
+
+      // Wing change via polar() clears suggestedMode and stale schedule immediately.
+      host.querySelector<HTMLButtonElement>('.route-wing-choices button[aria-label="HG: Hang glider"]')!.click();
+      expect(session.briefing()).toEqual({ routeAt: '2026-03-30T10:00:00.000Z', routeSpeed: 26, routeSpeedMode: 'ground' });
+      await waitFor(() => expect(host.querySelector('.route-suggest-pill[data-mode=oar]')?.getAttribute('aria-pressed')).toBe('false'));
+
+      // Re-apply, then jump the map timeline outside the flight via stopFollow: clears stale schedule.
+      host.querySelector<HTMLButtonElement>('.route-suggest-pill[data-mode=oar]')!.click();
+      expect(session.briefing().routeLegSpeeds).toEqual([45, 18]);
+      store.writer.forecast({ selectedFrame: 'h18' });
+      store.writer.intent({ requestedTime: '2026-03-30T18:00:00.000Z' });
+      expect(session.briefing()).toEqual({ routeAt: '2026-03-30T18:00:00.000Z', routeSpeed: 26, routeSpeedMode: 'ground' });
+
+      // URL-restored leg speeds without a matching run/buildId do not silently bind to an unrelated build,
+      // even when an explicit `run: null` arrives before `requestedRun` is cleared on history navigation.
+      const enc = encodeRoute([A, TP1, A]);
+      session.restore(null, false);
+      store.writer.intent({ requestedRun: initial.manifest.buildId });
+      session.restore(enc, false, {
+        run: null,
+        routeAt: '2026-03-30T10:00:00.000Z',
+        routeSpeed: 26,
+        routeSpeedMode: 'ground',
+        routeLegSpeeds: [45, 18],
+        routeLaunchDwellS: 1800
+      });
+      expect(session.briefing()).toEqual({ routeAt: '2026-03-30T10:00:00.000Z', routeSpeed: 26, routeSpeedMode: 'air' });
+
+      store.writer.intent({ requestedRun: null });
+      session.restore(null, false);
+      session.restore(enc, false, {
+        routeAt: '2026-03-30T10:00:00.000Z',
+        routeSpeed: 26,
+        routeSpeedMode: 'ground',
+        routeLegSpeeds: [45, 18],
+        routeLaunchDwellS: 1800
+      });
+      expect(session.briefing()).toEqual({ routeAt: '2026-03-30T10:00:00.000Z', routeSpeed: 26, routeSpeedMode: 'air' });
+
+      // URL-restored leg speeds WITH matching run= bind to that build and invalidate on model switch.
+      session.restore(null, false);
+      session.restore(enc, false, {
+        run: initial.manifest.buildId,
+        routeAt: '2026-03-30T10:00:00.000Z',
+        routeSpeed: 26,
+        routeSpeedMode: 'ground',
+        routeLegSpeeds: [45, 18],
+        routeLaunchDwellS: 1800
+      });
+      expect(session.briefing().routeLegSpeeds).toEqual([45, 18]);
+      const otherModel = makeBuild('icon-eu', '2026-03-30T00:00:00Z', 24, '20260330T000000Z-00000000-0000-4000-8000-000000000006');
+      store.writer.forecast({ build: otherModel, selectedFrame: 'h10', timeZone: 'UTC' });
+      expect(session.briefing()).toEqual({ routeAt: '2026-03-30T10:00:00.000Z', routeSpeed: 26, routeSpeedMode: 'air' });
+    } finally {
+      api.mockRestore();
+      session.restore(null, false);
+    }
+  });
+
+  it('batches applySuggested, Undo, and restoreBriefing to at most one profile recompute and zero extra suggestion fetches', async () => {
+    const { session, planner, build, button, settled, request } = suggestionSession();
+    const readSpy = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_, samples) => samples.map(() => null));
+    try {
+      await settled(111);
+      const fetchesAfterSettled = request.mock.calls.length;
+      readSpy.mockClear();
+
+      button('.route-suggest-pill[data-mode=open]').click();
+      await waitFor(() => expect(readSpy).toHaveBeenCalledTimes(1));
+      expect(request).toHaveBeenCalledTimes(fetchesAfterSettled);
+
+      await waitFor(() => expect(button('[aria-label="Undo"]').disabled).toBe(false));
+      readSpy.mockClear();
+      button('[aria-label="Undo"]').click();
+      await waitFor(() => expect(readSpy).toHaveBeenCalledTimes(1));
+      expect(request).toHaveBeenCalledTimes(fetchesAfterSettled);
+
+      readSpy.mockClear();
+      planner.restoreBriefing({
+        run: build.manifest.buildId,
+        routeAt: '2026-03-30T15:00:00.000Z',
+        routeSpeed: 31,
+        routeSpeedMode: 'ground',
+        routeLegSpeeds: [31],
+        routeLaunchDwellS: 900
+      });
+      await waitFor(() => expect(readSpy).toHaveBeenCalledTimes(1));
+      expect(request).toHaveBeenCalledTimes(fetchesAfterSettled);
+    } finally {
+      readSpy.mockRestore();
+      session.restore(null, false);
+    }
+  });
+
+  it.each([
+    ['hazard', undefined, 'Hazard at start', 'hazard'],
+    ['no-lift', undefined, 'No lift', 'muted'],
+    ['outside-domain', undefined, 'Outside coverage', 'muted'],
+    ['no-daylight', undefined, 'Night', 'muted'],
+    ['unavailable', undefined, 'No forecast', 'muted'],
+    [null, undefined, 'No forecast', 'muted'],
+    ['hazard', { cause: 'airspace-ceiling', scope: 'start', ceilingM: 1981, ceilingDatum: 'MSL' }, 'Airspace 1,980 m', 'hazard'],
+    ['no-lift', { cause: 'no-route', scope: 'corridor' }, 'No XC route', 'muted']
+  ] as const)('surfaces terse %s status in the suggest bar when routes is empty', async (unflyableReason, unflyableDetail, label, tone) => {
+    const { session, build, suggest, respond } = suggestionSession();
+    try {
+      await suggest();
+      const empty = openEstimate(build.manifest.buildId, 0);
+      respond(Response.json({
+        ...empty,
+        routes: [],
+        summary: {
+          ...empty.summary, recommendedMode: null, bestStartFrame: null, bestBearingDeg: null, unflyableReason,
+          ...(unflyableDetail ? { unflyableDetail } : {})
+        }
+      }));
+      await waitFor(() => expect(host.querySelector('.route-suggest-empty')?.textContent).toBe(label));
+      const status = host.querySelector('.route-suggest-empty')!;
+      expect(status.getAttribute('role')).toBe('status');
+      expect(status.getAttribute('data-tone')).toBe(tone);
+      expect(host.querySelector('.route-suggest-pill')).toBeNull();
+    } finally { session.restore(null, false); }
+  });
+
+  it('reseeds off-screen suggestNow() at the panned view in target timezone, aborts on moveend back in view, cleans up 0-route replies, and restores in 1 Undo', async () => {
+    const build = makeBuild('gfs', '2026-03-30T00:00:00Z', 36, '20260330T000000Z-00000000-0000-4000-8000-000000000099');
+    build.manifest.expiresAt = '2099-01-01T00:00:00.000Z';
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    // h15 = 2026-03-30T15:00Z -> 2026-03-30 in Europe/Paris, 2026-03-31 (04:00 NZDT) in Pacific/Auckland.
+    store.writer.forecast({ build, selectedFrame: 'h15', timeZone: 'Europe/Paris' });
+
+    let pannedToNz = false;
+    Object.defineProperties(root, { clientWidth: { value: 400 }, clientHeight: { value: 600 } });
+    root.getBoundingClientRect = () => ({ left: 0, top: 0, right: 400, bottom: 600, width: 400, height: 600, x: 0, y: 0, toJSON: () => ({}) });
+    const listeners = new Map<string, Set<() => void>>();
+    const baseMap = mockMap(root);
+    const map = {
+      ...baseMap,
+      on: vi.fn((ev: string, fn: () => void) => {
+        if (!listeners.has(ev)) listeners.set(ev, new Set());
+        listeners.get(ev)!.add(fn);
+      }),
+      off: vi.fn((ev: string, fn: () => void) => { listeners.get(ev)?.delete(fn); }),
+      fitBounds: vi.fn(),
+      getCenter: () => pannedToNz ? { lat: -43.985, lng: 170.465 } : { lat: 45, lng: 8 },
+      getBounds: () => ({
+        contains: ([lon]: [number, number]) => pannedToNz ? lon > 160 : lon < 20
+      }),
+      unproject: ([x, y]: [number, number]) => {
+        const pt = pannedToNz
+          ? { lat: -43.985 + (y - 300) * 0.001, lng: 170.465 + (x - 200) * 0.001 }
+          : { lat: 45 + (y - 300) * 0.001, lng: 8 + (x - 200) * 0.001 };
+        return { ...pt, wrap: () => pt };
+      }
+    };
+
+    const pendingQueue: { spec: ForecastRequestSpec; resolve: (r: Response) => void }[] = [];
+    const request = vi.fn((spec: ForecastRequestSpec) => {
+      const url = new URL(spec.url);
+      if (url.searchParams.get('lon') === '8.00000') {
+        const est = openEstimate(build.manifest.buildId, 111);
+        const body = url.searchParams.get('controlled') === 'include' ? { ...est, controlled: 'include' as const } : est;
+        const response = Promise.resolve(Response.json(body));
+        return { response, settled: response.then(() => {}), promote() {}, cancel() {} };
+      }
+      let resolve!: (r: Response) => void;
+      const response = new Promise<Response>(r => { resolve = r; });
+      pendingQueue.push({ spec, resolve });
+      return { response, settled: response.then(() => {}), promote() {}, cancel() {} };
+    });
+
+    const ctx = routeContext(store, map, request);
+    ctx.live.camera = {
+      zoneAt: (_lat: number, lon: number) => lon > 160
+        ? { timeZone: 'Pacific/Auckland', fallback: false }
+        : { timeZone: 'Europe/Paris', fallback: false }
+    } as never;
+    const hint = vi.fn(), selectFrame = vi.fn();
+    const mtJohn = { lat: -43.98504, lon: 170.46503, name: 'Mt John', altitude: 1020 };
+    const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+      root, hint, snap: () => null,
+      launch: at => at.lon > 160 ? mtJohn : null,
+      selectFrame, openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+    });
+
+    try {
+      session.fromPoint({ lat: 45, lon: 8, name: 'Annecy', altitude: 600 });
+      const planner = ctx.live.channels[0] as unknown as RoutePlanner;
+      const button = (sel: string) => host.querySelector<HTMLButtonElement>(sel)!;
+      await waitFor(() => expect(button('.route-suggest-pill[data-mode=open]')?.textContent).toContain('111 km'));
+      const alpsPts = planner.points();
+      const alpsBriefing = session.briefing();
+
+      // 1. Pan to NZ (Alps route now off-screen) and click Suggest -> queries Mt John with Pacific/Auckland solar date (2026-03-31).
+      pannedToNz = true;
+      button('.route-suggest-btn').click();
+      const firstNz = await waitFor(() => {
+        expect(pendingQueue.length).toBe(1);
+        return pendingQueue.shift()!;
+      });
+      expect(Object.fromEntries(new URL(firstNz.spec.url).searchParams)).toEqual({
+        lat: '-43.98504', lon: '170.46503', time: '2026-03-31', polar: 'pg-sport', ground: '1020'
+      });
+
+      // Pan back to Alps before NZ reply arrives -> moveend cancels reseedOrigin and aborts the NZ request.
+      pannedToNz = false;
+      for (const fn of listeners.get('moveend') ?? []) fn();
+      expect(firstNz.spec.init!.signal!.aborted).toBe(true);
+      expect(planner.points()).toEqual(alpsPts);
+      await waitFor(() => expect(button('.route-suggest-pill[data-mode=open]')?.textContent).toContain('111 km'));
+
+      // 2. Pan to NZ again and receive a 0-route ('hazard') reply -> clears reseedOrigin, formats hint in target Pacific/Auckland timezone, keeps Alps route intact.
+      pannedToNz = true;
+      button('.route-suggest-btn').click();
+      const emptyNz = await waitFor(() => {
+        expect(pendingQueue.length).toBe(1);
+        return pendingQueue.shift()!;
+      });
+      const emptyEst = openEstimate(build.manifest.buildId, 0);
+      emptyNz.resolve(Response.json({
+        ...emptyEst,
+        origin: { lat: -43.985, lon: 170.465, name: 'Mt John', groundM: 1020 },
+        routes: [],
+        summary: {
+          ...emptyEst.summary, recommendedMode: null, bestStartFrame: null, bestBearingDeg: null,
+          unflyableReason: 'hazard',
+          unflyableDetail: { cause: 'gusts', scope: 'start', windKmh: 62, validTime: '2026-03-31T01:00:00.000Z' }
+        }
+      }));
+      await waitFor(() => expect(hint).toHaveBeenCalledWith('Gusts 62 km/h · 14:00'));
+      expect(planner.points()).toEqual(alpsPts);
+      expect(host.querySelector('.route-suggest-empty')).toBeNull();
+
+      // 3. Click Suggest at NZ again and receive a closed O&R task -> unpacks onto Mt John reseedOrigin with zero extra fetches, and 1 Undo restores Alps!
+      button('.route-suggest-btn').click();
+      const okNz = await waitFor(() => {
+        expect(pendingQueue.length).toBe(1);
+        return pendingQueue.shift()!;
+      });
+      const nzStart = build.manifest.frames[23]!.validTime; // h23 = 2026-03-30T23:00Z (12:00 NZDT)
+      const nzOrigin = { lat: -43.985, lon: 170.465, groundM: 1020 };
+      const nzTurn = { lat: -44.45, lon: 170.12, name: 'Omarama', groundM: 430 };
+      okNz.resolve(Response.json({
+        version: 1, model: 'gfs', buildId: build.manifest.buildId, localSolarDate: '2026-03-31',
+        origin: nzOrigin, polar: 'pg-sport', trimSpeedKmh: 39,
+        routes: [{
+          mode: 'oar', turnpoints: [nzOrigin, nzTurn, { ...nzOrigin, name: 'Goal' }],
+          closed: true, distanceKm: 105, xcMultiplier: 1, xcPoints: 105,
+          legShares: [0.5, 0.5], legSpeedsKmh: [32, 26], launchDwellSeconds: 900,
+          startFrame: 'h23', startTime: nzStart,
+          arrivalTime: new Date(Date.parse(nzStart) + 220 * 60_000).toISOString(), durationMinutes: 220,
+          averageSpeedKmh: 29, cruxClearanceM: 900, meanClimbMps: 2.1,
+          robustLate30m: true, domainClipped: false
+        }],
+        summary: {
+          recommendedMode: 'oar', bestStartFrame: 'h23', bestBearingDeg: 210, unflyableReason: null,
+          maxOpenKm: 0, maxFaiTriangleKm: 0, maxFlatTriangleKm: 0, maxOutAndReturnKm: 105
+        }
+      }));
+
+      await waitFor(() => expect(button('.route-suggest-pill[data-mode=oar]')?.getAttribute('aria-pressed')).toBe('true'));
+      expect(pendingQueue.length).toBe(0);
+      expect(planner.points()).toEqual([
+        { lat: mtJohn.lat, lon: mtJohn.lon, name: 'Mt John', launchAltM: 1020 },
+        { lat: nzTurn.lat, lon: nzTurn.lon, name: 'Omarama' },
+        { lat: mtJohn.lat, lon: mtJohn.lon, name: 'Goal', launchAltM: 1020 }
+      ]);
+      expect(selectFrame).toHaveBeenCalledWith('h23');
+      expect(map.fitBounds).toHaveBeenCalled();
+
+      // Single Undo step restores the entire Alps route and briefing.
+      await waitFor(() => expect(button('[aria-label="Undo"]').disabled).toBe(false));
+      button('[aria-label="Undo"]').click();
+      expect(planner.points()).toEqual(alpsPts);
+      expect(session.briefing()).toEqual(alpsBriefing);
+      expect(selectFrame).toHaveBeenLastCalledWith('h15');
+
+      // 4. Off-screen Suggest with Include controlled airspace withholds auto-apply, shows Windy + Model edge together, and applies on pill pick!
+      include().click();
+      await waitFor(() => expect(button('.route-suggest-pill[data-mode=open]')?.textContent).toContain('Check clearance'));
+      button('.route-suggest-btn').click();
+      const ctlNz = await waitFor(() => {
+        expect(pendingQueue.length).toBe(1);
+        return pendingQueue.shift()!;
+      });
+      expect(new URL(ctlNz.spec.url).searchParams.get('controlled')).toBe('include');
+      ctlNz.resolve(Response.json({
+        version: 1, model: 'gfs', buildId: build.manifest.buildId, localSolarDate: '2026-03-31',
+        origin: nzOrigin, polar: 'pg-sport', trimSpeedKmh: 39, controlled: 'include',
+        routes: [{
+          mode: 'oar', turnpoints: [nzOrigin, nzTurn, { ...nzOrigin, name: 'Goal' }],
+          closed: true, distanceKm: 105, xcMultiplier: 1, xcPoints: 105,
+          legShares: [0.5, 0.5], legSpeedsKmh: [32, 26], launchDwellSeconds: 900,
+          startFrame: 'h23', startTime: nzStart,
+          arrivalTime: new Date(Date.parse(nzStart) + 220 * 60_000).toISOString(), durationMinutes: 220,
+          averageSpeedKmh: 29, cruxClearanceM: 900, meanClimbMps: 2.1,
+          robustLate30m: true, domainClipped: true, windAdvisory: true
+        }],
+        summary: {
+          recommendedMode: 'oar', bestStartFrame: 'h23', bestBearingDeg: 210, unflyableReason: null,
+          maxOpenKm: 0, maxFaiTriangleKm: 0, maxFlatTriangleKm: 0, maxOutAndReturnKm: 105
+        }
+      }));
+      await waitFor(() => {
+        const pill = button('.route-suggest-pill[data-mode=oar]');
+        expect(pill.disabled).toBe(false);
+        expect(pill.getAttribute('aria-label')).toContain('Check clearance, Windy, Model edge');
+      });
+      expect(planner.points()).toEqual(alpsPts); // withheld until explicit confirmation!
+      button('.route-suggest-pill[data-mode=oar]').click();
+      await waitFor(() => expect(button('.route-suggest-pill[data-mode=oar]').getAttribute('aria-pressed')).toBe('true'));
+      expect(planner.points()[0]).toEqual({ lat: mtJohn.lat, lon: mtJohn.lon, name: 'Mt John', launchAltM: 1020 });
+      expect(session.briefing().routeControlled).toBe(true);
+    } finally {
       session.restore(null, false);
     }
   });

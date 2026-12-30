@@ -63,10 +63,35 @@ describe('a week', () => {
 
   it('uses the finest run for a day, and the next one after its end', async () => {
     const week = await loaded(weeksOver(api));
+    // The longer fallback starts before the first run in the chain.
+    expect(week.start).toBe(CYCLE - 5 * HOUR);
     expect([14, 38, 86].map(t => week.at(ms(t))?.gust)).toEqual([6, 6, 9]);
     expect([14, 38, 86, 500].map(t => week.run(ms(t))?.name)).toEqual(['ICON-EU', 'ICON-EU', 'GFS', undefined]);
     expect(week.at(ms(14))).toMatchObject({ hour: 14, at: ms(14), rough: null });
     expect(week.at(ms(86))?.rough).toBe('outlook');
+  });
+  it('starts with the chosen forecast even when an older model is listed', async () => {
+    const noon = CYCLE + 12 * HOUR;
+    const ch = buildOf({ model: 'icon-ch1', id: 'older', cycle: CYCLE + 6 * HOUR, hours: firstHours(30) });
+    const eu = buildOf({ model: 'icon-eu', id: 'fine', cycle: noon, hours: firstHours(40) });
+    vi.spyOn(api, 'catalog').mockResolvedValue(
+      [ch, eu].map(({ manifest: { model, cycle } }) => ({ model, cycle, available: true }))
+    );
+    vi.spyOn(api, 'latest').mockImplementation(async model => (model === 'icon-ch1' ? ch : eu));
+    const parts = weeksOver(
+      api,
+      () => VIENNA,
+      () => CYCLE + 20 * HOUR
+    );
+    const auto = await loaded(parts);
+    expect(valueOf(parts.runs.over(PLACE))?.map(run => run.model)).toEqual(['icon-eu', 'icon-ch1']);
+    expect(auto.run(noon)).toBeNull();
+    expect(auto.start).toBe(noon + HOUR);
+    expect(auto.run(noon + HOUR / 2)?.model).toBe('icon-eu');
+    expect(auto.run(noon + HOUR)?.model).toBe('icon-eu');
+    const selected = await loaded(parts, { model: 'icon-ch1' });
+    expect(selected.start).toBe(CYCLE + 7 * HOUR);
+    expect(selected.run(noon)?.model).toBe('icon-ch1');
   });
   it('asks a run only for the hours that no finer one has, and for no more than a day of another model', async () => {
     const { weeks } = weeksOver(api);
@@ -290,6 +315,38 @@ describe('a week that is still loading', () => {
     await until(() => {
       expect(valueOf(runs.chain(PLACE, { model: 'arome-gone' }))?.map(({ id }) => id)).toEqual(['gfs']);
     });
+  });
+  it.each(['isBehind', 'isStored'] as const)('updates %s on the same build without reloading hours', async flag => {
+    if (flag === 'isStored') builds[0] = { ...run, fromDevice: true };
+    for (const n of [0, 1]) (await load(n)).come();
+    await comes(NOON);
+    await comes(TOMORROW);
+    const { weeks, runs } = parts;
+    const day = () => weeks.day(PLACE, BEST, ms(NOON));
+    const hour = at(NOON);
+    const check = (marked: boolean) => {
+      for (const read of [ask, day]) {
+        const answer = read();
+        expect(valueOf(answer)?.run(ms(NOON))?.[flag]).toBe(marked);
+        expect(valueOf(answer)?.at(ms(NOON))).toBe(hour);
+        expect(read()).toBe(answer);
+      }
+      expect(server.loads).toHaveLength(2);
+    };
+    check(flag === 'isStored');
+    if (flag === 'isBehind') {
+      builds.push(buildOf({ model: 'gfs', id: 'b2', cycle: CYCLE + 6 * HOUR, hours: everyThird }));
+      const latest = vi.spyOn(server.api, 'latest').mockRejectedValue(new Error('cut'));
+      await expect(runs.renew()).rejects.toThrow('cut');
+      check(false);
+      await expect(runs.renew()).rejects.toThrow('cut');
+      check(true);
+      latest.mockRestore();
+      builds.pop();
+    }
+    builds[0] = run;
+    await runs.renew();
+    check(false);
   });
   it('changes to a newer run once it has loaded, and keeps the old one otherwise', async () => {
     const { runs } = parts;

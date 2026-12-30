@@ -5,7 +5,7 @@ import { IconButton, Svg } from '@av/ui';
 import { assess } from '../../core/assessment.ts';
 import { frame, isPaneFull, listWidth } from '../../core/size.ts';
 import { S, type LaunchPage } from '../../core/state.ts';
-import { LaunchHead, SaveButton, ShareButton } from '../../launch/LaunchHead.tsx';
+import { LaunchHead, RouteButton, SaveButton, ShareButton } from '../../launch/LaunchHead.tsx';
 import { Page } from '../../launch/pages.tsx';
 import { hourScale } from '../../paint/chart.ts';
 import { picture } from '../../paint/picture.ts';
@@ -23,6 +23,7 @@ const HIGH_PICTURE = 160;
 export const WideHead = ({ spot }: { readonly spot: Spot }) => (
   <LaunchHead spot={spot}>
     <SaveButton spot={spot} />
+    <RouteButton wide />
     <ShareButton />
     {isPaneFull() ? (
       <IconButton act="whole" icon="shrink" label="Back to the map" word="Map" />

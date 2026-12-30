@@ -2,7 +2,7 @@
 import { known, ready, valueOf, type Reading } from '@av/feed';
 import type { Box, Pos, Spot } from '@av/pilot';
 import { by } from '@av/sky/math';
-import { assessOne, bestFirst, type Assessment } from '../core/assessment.ts';
+import { assessPin, bestFirst, type Assessment } from '../core/assessment.ts';
 import { viewFeed } from '../core/feed.ts';
 import { launchHoursReading } from '../core/launchhours.ts';
 import { S } from '../core/state.ts';
@@ -11,7 +11,7 @@ import { mapHour } from './tools.ts';
 
 /** Launches are shown from this scale on, px per unit. */
 const LAUNCHES_FROM = 0.16;
-const isTooWide = (): boolean => viewScale() < LAUNCHES_FROM;
+export const isTooWide = (): boolean => viewScale() < LAUNCHES_FROM;
 export const readLaunches = (box: Box): Reading<readonly Spot[]> =>
   isTooWide() ? ready([]) : viewFeed().launches(box);
 /** The launches of the view and their hours, as far as they are shown. */
@@ -39,7 +39,7 @@ export function updateLaunches(isIn: (at: Pos) => boolean): readonly Shown[] {
   const isMissing = open?.kind === 'launch' && !all.some(({ id }) => id === open.id);
   const spots = (isMissing ? [...all, open] : all).filter(({ at }) => isIn(at));
   const hours = known(launchHoursReading(t));
-  const shown = spots.map((spot): Shown => ({ spot, assessment: assessOne(spot, t, hours && hours.get(spot.id)) }));
+  const shown = spots.map((spot): Shown => ({ spot, assessment: assessPin(spot, t, hours) }));
   const saved = new Set(S.saved.map(({ id }) => id));
   const isWaiting = shown.some(({ assessment }) => assessment.call.waiting);
   /* the launch with the ring is never cut */

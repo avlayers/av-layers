@@ -7,6 +7,7 @@ import { themeOption, type MapTheme } from '../../themes/registry';
 import { LIGHTNING_MODELS } from '@av/contracts/model-options';
 import { cloudContourOpacity, CLOUD_CONTOUR_STROKE } from '../sky/cloud-contour-style';
 import { BOLT_FILL, BOLT_RIM, BOLT_SVG, DIAMOND_BOLT, DIAMOND_FACE } from '../sky/bolt-shape';
+import { ISOBAR_MAJOR_STEP_HPA, ISOBAR_STEP_HPA } from '../sky/isobars';
 import type { ComponentType } from 'preact';
 import type { PreviewCommands } from '../../app/preview-commands';
 import { fixture } from '../../app/services';
@@ -67,29 +68,36 @@ function precipLegendMeta(build: PinnedBuild | null, frameId: string | null) {
 export function LayerKey({ store, commands, overlay, note }: { store: PreviewStore; commands: PreviewCommands; overlay?: 'clouds' | 'rain'; note?: string | null }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, notices = store.view.notices.value;
   const displayed = store.view.overlay.value.displayed, ridgeOn = intent.ridge && !overlay, xcOn = Boolean(intent.xcDistance && !overlay), customOn = ridgeOn || xcOn;
+  const customKind: 'ridge' | 'xc' | null = ridgeOn ? 'ridge' : xcOn ? 'xc' : null;
+  const { units, ridgeHatches, xcShape, xcWindow, xcPolar, xcHatches, theme, satelliteActive } = intent;
   const [custom, setCustom] = useState<{
+    kind: 'ridge' | 'xc';
     model: LegendModel;
     Ctrl?: ComponentType<{ readonly intent: PreviewIntent; readonly commands: PreviewCommands }>;
     note?: string;
   } | null>(null);
   useEffect(() => {
-    if (!customOn) return;
+    if (!customKind) { setCustom(null); return; }
     let live = true;
-    void (ridgeOn
-      ? import('../ridge/ridge-key').then(m => ({ model: m.ridgeLegend(intent.units, intent.ridgeHatches) }))
-      : import('../xc/xc-install').then(m => m.xcKey(intent, notices.xcFailed))
+    void (customKind === 'ridge'
+      ? import('../ridge/ridge-key').then(m => ({ kind: 'ridge' as const, model: m.ridgeLegend(units, ridgeHatches) }))
+      : import('../xc/xc-install').then(m => ({
+        kind: 'xc' as const,
+        ...m.xcKey({ units, xcShape, xcWindow, xcPolar, xcHatches, theme, satelliteActive }, notices.xcFailed)
+      }))
     ).then(res => live && setCustom(res), () => {});
     return () => { live = false; };
-  }, [customOn, ridgeOn, intent, notices.xcFailed]);
+  }, [customKind, units, ridgeHatches, xcShape, xcWindow, xcPolar, xcHatches, theme, satelliteActive, notices.xcFailed]);
+  const activeCustom = custom?.kind === customKind ? custom : null;
   const build = displayed?.build ?? (overlay ? forecast.build : null), frame = displayed?.frame ?? forecast.selectedFrame;
   const layer = customOn ? null : displayed?.layer ?? null;
   const notes = fieldNotes(intent, forecast.build, fixture, forecast.resolving), cloudNote = displayed?.layer === 'surface-lcl-msl' && intent.liftVisible ? notices.cloudNote : '';
-  const fieldNote = ridgeOn ? ridgeStatus(store) ?? '' : xcOn ? custom?.note ?? '' : overlay ? note ?? '' : notes.field || cloudNote;
+  const fieldNote = ridgeOn ? ridgeStatus(store) ?? '' : xcOn ? activeCustom?.note ?? '' : overlay ? note ?? '' : notes.field || cloudNote;
   const lineNote = overlay || customOn ? null : linesNote(intent, notes, displayed);
   // Offered over another Field only; Convergence draws the same layer again, as Terrain and wave says.
   const showConv = !customOn && notes.linesBlocked && fieldOf(intent.requestedLayer) !== 'bl-convergence';
   const mapTheme = effectiveMapTheme(intent.theme, intent.satelliteActive);
-  const model = customOn ? custom?.model ?? null : overlay ? null : cachedLegendModel(build, layer, intent.units, mapTheme, intent.ascentOnly, intent.convergenceLinesVisible && !intent.peeking);
+  const model = customOn ? activeCustom?.model ?? null : overlay ? null : cachedLegendModel(build, layer, intent.units, mapTheme, intent.ascentOnly, intent.convergenceLinesVisible && !intent.peeking);
   const disabled = controlsDisabled(forecast), cloudTheme = themeOption(mapTheme), cloudStops = cloudTheme.cloudLegend, contours = cloudTheme.cloudContours;
   const b = cloudTheme.basemap, contourOpacity = cloudContourOpacity(cloudTheme.cloudStyle), rainStops = cloudTheme.rainLegend;
   const precip = precipLegendMeta(build, frame);
@@ -98,7 +106,7 @@ export function LayerKey({ store, commands, overlay, note }: { store: PreviewSto
 
   return (
     <div class="key-body">
-      {xcOn && custom?.Ctrl ? <custom.Ctrl intent={intent} commands={commands} /> : null}
+      {xcOn && activeCustom?.Ctrl ? <activeCustom.Ctrl intent={intent} commands={commands} /> : null}
       {!overlay ? (
         <div class="key-rows">
           {ridgeOn ? null : <label class="opacity-label key-row" aria-label="Layer opacity">
@@ -193,7 +201,7 @@ export function LayerKey({ store, commands, overlay, note }: { store: PreviewSto
         </div>
       ) : null}
       {!overlay && intent.isobarsVisible ? (
-        <div id="legend-isobars" class="key-note"><strong><TermTip term="isobars">Isobars</TermTip>:</strong> 2 hPa, bold 4</div>
+        <div id="legend-isobars" class="key-note"><strong><TermTip term="isobars">Isobars</TermTip>:</strong> {ISOBAR_STEP_HPA} hPa, bold {ISOBAR_MAJOR_STEP_HPA}</div>
       ) : null}
       {!overlay && AIRSPACE_TAG !== '' && intent.airspaceVisible ? (
         <div class="mini-scale-block">

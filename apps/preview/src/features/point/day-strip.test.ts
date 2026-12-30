@@ -211,7 +211,7 @@ it('keeps the same checked window across a low or missing surface visibility hou
   }));
   const baseline = pointHoursFor({ layers: [], frames }, build);
   expect(dayStrip(baseline, Date.parse(frames[0]!.validTime), 'UTC').windows).toEqual([[4, 6]]);
-  for (const visibility of [0, 800, 1499, 1500, 4999, 5000, 9999, 10000, null]) {
+  for (const visibility of [0, 800, 1480, 1486, 1499, 1500, 4951, 4999, 5000, 9999, 10000, null]) {
     const middle = frames[1]!;
     middle.layers.visibility = starHour(4, 'climb', 0, { visibility }).layers.visibility!;
     expect(pointHoursFor({ layers: [], frames }, build)).toEqual(baseline);

@@ -91,6 +91,48 @@ describe('requests', () => {
     expect(requests.latestLike('field', 'run|14|')).toEqual({ value: 'b' });
     expect(requests.latestLike('field', 'run|15|')).toBeNull();
   });
+  it('peek returns cached readings without starting or retrying any request', async () => {
+    const load = vi.fn(async () => 42);
+    expect(requests.peek(() => requests.read('field', 'k', load), true)).toBe(LOADING);
+    expect(requests.peek(() => requests.read('field', 'k', load), false)).toEqual(blank('offline'));
+    expect(load).not.toHaveBeenCalled();
+
+    requests.read('field', 'k', load);
+    await settle();
+    expect(requests.peek(() => requests.read('field', 'k', load), false)).toEqual(ready(42));
+    expect(load).toHaveBeenCalledTimes(1);
+
+    const fail = vi.fn(broken);
+    requests.read('field', 'err', fail);
+    await settle();
+    await pass(3000);
+    expect(requests.peek(() => requests.read('field', 'err', fail), true)).toEqual(blank('failed'));
+    expect(fail).toHaveBeenCalledTimes(1);
+
+    /* Stale cached offline failures downgrade to LOADING once online again, without starting a retry */
+    let online = false;
+    const offlineCache = new RequestCache(() => online);
+    const offlineLoad = vi.fn(unheard);
+    offlineCache.read('field', 'off', offlineLoad);
+    await settle();
+    expect(offlineCache.peek(() => offlineCache.read('field', 'off', offlineLoad), false)).toEqual(blank('offline'));
+    online = true;
+    expect(offlineCache.peek(() => offlineCache.read('field', 'off', offlineLoad), true)).toBe(LOADING);
+
+    online = false;
+    const partialLoad = vi.fn(async (_signal: AbortSignal, publish: (v: number) => void) => {
+      publish(7);
+      return unheard();
+    });
+    offlineCache.read('field', 'part', partialLoad);
+    await settle();
+    expect(offlineCache.peek(() => offlineCache.read('field', 'part', partialLoad), false)).toEqual(
+      ready(7, blank('offline'))
+    );
+    online = true;
+    expect(offlineCache.peek(() => offlineCache.read('field', 'part', partialLoad), true)).toEqual(ready(7, LOADING));
+    expect([offlineLoad.mock.calls.length, partialLoad.mock.calls.length]).toEqual([1, 1]);
+  });
   it('are limited in number per kind', async () => {
     const { calls, load } = byHand<number>();
     for (const key of ['1', '2', '3']) requests.read('a', key, load, { atOnce: 2 });
@@ -305,71 +347,5 @@ describe('a series of reads', () => {
     slow.read('hours', 'the last', load, { ...HOUR, max: 1 });
     await pass(200);
     expect(load).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe('prefetching a newer run', () => {
-  let run = 'old';
-  const under = (ask: () => void): void => {
-    run = 'new';
-    ask();
-    run = 'old';
-  };
-  /** A request that depends on the run and can be repeated. */
-  const read = (key: string, load: (signal: AbortSignal) => Promise<unknown>): unknown =>
-    requests.read('a', `${run} ${key}`, load, { max: 1, repeat: () => read(key, load) });
-  it('ends when all visible answers have loaded, and changes nothing until then', async () => {
-    read('seen', async () => 1);
-    await pass(2000);
-    const { calls, load } = byHand<string>();
-    draw(() => [read('1', load), read('2', load)]);
-    await settle();
-    calls.forEach(({ done }) => done('old'));
-    await settle();
-    let isWhole: boolean | null = null;
-    void requests.prefetch(under).then(value => {
-      isWhole = value;
-    });
-    await settle();
-    /* answers that are no longer visible are not requested */
-    expect(calls).toHaveLength(4);
-    calls[2]!.done('new');
-    await pass(3000);
-    expect([isWhole, read('1', load), read('2', load)]).toEqual([null, ready('old'), ready('old')]);
-    calls[3]!.done('new');
-    await settle();
-    expect([isWhole, calls.length]).toEqual([true, 4]);
-  });
-  it('fails if an answer is missing that existed before', async () => {
-    let isBroken = false;
-    const load = async () => (isBroken ? broken() : 1);
-    read('1', load);
-    await settle();
-    isBroken = true;
-    expect(await requests.prefetch(under)).toBe(false);
-  });
-  it('ignores answers that were already missing', async () => {
-    read('1', broken);
-    read('2', async () => 2);
-    await settle();
-    expect(await requests.prefetch(under)).toBe(true);
-  });
-  it('ignores failures of answers that belong to no run, such as the ground', async () => {
-    const marks = (): unknown => {
-      requests.read('ground', 'tile', broken);
-      return requests.read('hours', run, async () => run, { repeat: marks });
-    };
-    marks();
-    await settle();
-    marks();
-    expect(await requests.prefetch(under)).toBe(true);
-  });
-  it('replaces the current answers', async () => {
-    requests.read('run', 'gfs', async () => 'old');
-    requests.replace('run', 'icon', 'new');
-    await settle();
-    requests.replace('run', 'gfs', 'new');
-    await settle();
-    expect(requests.held('run')).toEqual([['gfs', 'new']]);
   });
 });

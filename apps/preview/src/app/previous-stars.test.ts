@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { outlookShiftKit, type PinnedBuild } from '@av/client';
+import { RollbackHistory } from '@av/client/rollback';
 import { createPreviousStars } from './previous-stars';
 
 const HOUR = 3_600_000, NOW = Date.parse('2026-12-10T17:00:00Z');
@@ -20,11 +21,15 @@ const at = { lat: -26.2, lon: 28 };
 const WAS_06 = build('p06', '2026-12-10T06:00:00Z');
 const current = (retained: string[][] = [['p06', '2026-12-10T06:00:00Z'], ['p00', '2026-12-10T00:00:00Z']]) => build('n12', '2026-12-10T12:00:00Z', { retained });
 
-function setup(builds: Record<string, PinnedBuild | Error> = { p06: WAS_06 }, series = new Map()) {
+function setup(builds: Record<string, PinnedBuild | Error> = { p06: WAS_06 }, series = new Map(), rollbacks?: RollbackHistory, signal?: AbortSignal) {
   const run = vi.fn(async (_model: string, id: string, _options: object) => { const found = builds[id]; if (!found || found instanceof Error) throw found ?? new Error('404'); return found; });
   const fieldSeries = vi.fn(async (_build: PinnedBuild, request: { frames: string[] }) => ({ frames: request.frames.map(id => ({ id, layers: { 'star-rating': { status: 'valid', value: 2 } } })) }));
   const changed = vi.fn(), state = { online: true, now: NOW };
-  const previous = createPreviousStars({ api: { run, fieldSeries } as never, series, changed, now: () => state.now, online: () => state.online });
+  const api = {
+    run, fieldSeries,
+    ...(rollbacks ? { isWithdrawn: (model: string, id: string) => rollbacks.isWithdrawn(model, id), onWithdrawal: (listener: (model: string | undefined) => void) => rollbacks.onWithdrawal(listener) } : {})
+  };
+  const previous = createPreviousStars({ api: api as never, series, changed, now: () => state.now, online: () => state.online, ...(signal ? { signal } : {}) });
   return { previous, run, fieldSeries, changed, state };
 }
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -142,4 +147,117 @@ it('cancels a read for another place, and reads it again when asked', async () =
   t.previous.get(now, { lat: 5, lon: 5 });
   await settle();
   expect(t.previous.get(now, { lat: 5, lon: 5 })?.stars.size).toBe(30);
+});
+
+it('rejects displaced runs from pointer, warm cache, and pending/warmed withdrawals, and recovers on ordered restoration', async () => {
+  const WAS_00 = build('p00', '2026-12-10T00:00:00Z');
+  // Reproduction: pointer rolledBackFrom rejects displaced p06 without opening it; selects p00 when available, or null when none.
+  const noSub = setup({ p06: WAS_06 });
+  const displacedOnly = { ...current([['p06', '2026-12-10T06:00:00Z']]), rolledBackFrom: ['p06'] };
+  noSub.previous.get(displacedOnly, at);
+  await settle();
+  expect(noSub.run).not.toHaveBeenCalled();
+  expect(noSub.previous.at(displacedOnly, at)).toBeNull();
+
+  const withSub = setup({ p06: WAS_06, p00: WAS_00 });
+  const displaced = { ...current(), rolledBackFrom: ['p06'] };
+  withSub.previous.get(displaced, at);
+  await settle();
+  expect(withSub.run.mock.calls.map(call => call[1])).toEqual(['p00']);
+  expect(withSub.previous.at(displaced, at)?.build).toBe(WAS_00);
+
+  // Same-cycle alternative: later build displaced, earlier same-cycle build selected without opening the displaced one.
+  const p06a = build('p06a', '2026-12-10T06:00:00Z'), p06b = build('p06b', '2026-12-10T06:00:00Z');
+  const sameCycle = setup({ p06a, p06b });
+  const sameBuild = { ...current([['p06a', '2026-12-10T06:00:00Z'], ['p06b', '2026-12-10T06:00:00Z', iso(NOW + 50 * HOUR)]]), rolledBackFrom: ['p06b'] };
+  sameCycle.previous.get(sameBuild, at);
+  await settle();
+  expect(sameCycle.run.mock.calls.map(call => call[1])).toEqual(['p06a']);
+  expect(sameCycle.previous.at(sameBuild, at)?.build).toBe(p06a);
+
+  // Warm reuse: cached Clock series for displaced p06 is never returned.
+  const warm = setup({ p00: WAS_00 }, new Map([[`p06|${at.lat}|${at.lon}`, new Map([['f081', 3]])]]));
+  warm.previous.get(WAS_06, at);
+  warm.previous.get(displacedOnly, at);
+  await settle();
+  expect(warm.previous.at(displacedOnly, at)).toBeNull();
+  expect(warm.previous.get(displacedOnly, at)).toBeUndefined();
+
+  // Discovery during a pending read rejects p06 before committing and falls back to p00.
+  const pendingRollbacks = new RollbackHistory();
+  const pending = setup({ p06: WAS_06, p00: WAS_00 }, new Map(), pendingRollbacks);
+  pending.fieldSeries.mockImplementationOnce(async (_build, request) => {
+    pendingRollbacks.observe({ model: 'gfs', latestBuildId: 'n12', rolledBackFrom: ['p06'], activation: [1, 2] }, NOW);
+    return { frames: request.frames.map(id => ({ id, layers: { 'star-rating': { status: 'valid', value: 2 } } })) };
+  });
+  const nowBuild = current();
+  pending.previous.get(nowBuild, at);
+  await settle();
+  expect(pending.previous.at(nowBuild, at)?.build).toBe(WAS_00);
+
+  // Withdrawal after warming removes change mark, unrelated model leaves it intact, and valid ordered restoration recovers despite delayed stale discovery.
+  const live = new RollbackHistory();
+  const t = setup({ p06: WAS_06, p00: WAS_00 }, new Map(), live), heard = vi.fn();
+  t.previous.subscribe(heard);
+  const only06 = current([['p06', '2026-12-10T06:00:00Z']]);
+  t.previous.get(only06, at);
+  await settle();
+  expect(t.previous.at(only06, at)?.build).toBe(WAS_06);
+  const changedAfterWarm = t.changed.mock.calls.length, heardAfterWarm = heard.mock.calls.length;
+
+  // Unrelated model withdrawal does not disturb GFS marks.
+  live.observe({ model: 'icon', latestBuildId: 'other', rolledBackFrom: ['p06'], activation: [1, 2] }, NOW);
+  expect(t.previous.at(only06, at)?.build).toBe(WAS_06);
+  expect(t.changed).toHaveBeenCalledTimes(changedAfterWarm);
+  expect(heard).toHaveBeenCalledTimes(heardAfterWarm);
+
+  // Withdrawing GFS p06 removes the mark and notifies Clock + Windgram.
+  live.observe({ model: 'gfs', latestBuildId: 'n12', rolledBackFrom: ['p06'], activation: [1, 2] }, NOW);
+  expect(t.previous.at(only06, at)).toBeNull();
+  expect(t.changed).toHaveBeenCalledTimes(changedAfterWarm + 1);
+  expect(heard).toHaveBeenCalledTimes(heardAfterWarm + 1);
+  // A read while withdrawn records null and does not re-open p06.
+  expect(t.previous.get(only06, at)).toBeUndefined();
+  await settle();
+  expect(t.previous.at(only06, at)).toBeNull();
+  expect(t.run).toHaveBeenCalledTimes(1);
+
+  // Valid ordered restoration ([1, 3]) + delayed stale [1, 2] allows recovery.
+  live.observe({ model: 'gfs', latestBuildId: 'p06', rolledBackFrom: ['n12'], activation: [1, 3] }, NOW);
+  live.observe({ model: 'gfs', latestBuildId: 'n12', rolledBackFrom: ['p06'], activation: [1, 2] }, NOW);
+  expect(t.previous.get(only06, at)).toBeUndefined();
+  await settle();
+  expect(t.previous.at(only06, at)?.build).toBe(WAS_06);
+
+  // Commit-time withdrawal race: warm series resolves p06 synchronously after manifest, then p06 is withdrawn before .then commits;
+  // untried p00 is not marked checked, so the repaint immediately falls back to p00.
+  const raceRollbacks = new RollbackHistory();
+  const raceSeries = new Map([[`p06|${at.lat}|${at.lon}`, new Map([['f081', 3]])]]);
+  const race = setup({ p06: WAS_06, p00: WAS_00 }, raceSeries, raceRollbacks);
+  const raceBuild = current();
+  race.changed.mockImplementation(() => { race.previous.get(raceBuild, at); });
+  race.previous.get(WAS_06, at);
+  race.previous.get(raceBuild, at);
+  queueMicrotask(() => {
+    raceRollbacks.observe({ model: 'gfs', latestBuildId: 'n12', rolledBackFrom: ['p06'], activation: [1, 2] }, NOW);
+  });
+  await settle();
+  expect(race.previous.at(raceBuild, at)?.build).toBe(WAS_00);
+});
+
+it('unsubscribes withdrawal listener on signal abort and skips subscribing when already aborted', async () => {
+  const stop = vi.fn();
+  const onWithdrawal = vi.fn(() => stop);
+  const api = { run: vi.fn(), fieldSeries: vi.fn(), isWithdrawn: () => false, onWithdrawal };
+
+  const active = new AbortController();
+  createPreviousStars({ api: api as never, series: new Map(), changed: vi.fn(), signal: active.signal });
+  expect(onWithdrawal).toHaveBeenCalledTimes(1);
+  expect(stop).not.toHaveBeenCalled();
+  active.abort();
+  expect(stop).toHaveBeenCalledTimes(1);
+
+  const preAborted = AbortSignal.abort();
+  createPreviousStars({ api: api as never, series: new Map(), changed: vi.fn(), signal: preAborted });
+  expect(onWithdrawal).toHaveBeenCalledTimes(1);
 });

@@ -12,7 +12,7 @@ function surface(name: string, log: string[]) {
   const stub = {
     select: vi.fn((build: PinnedBuild, layer: string, frame: string) => log.push(`${name}.select ${layer} ${frame}`)),
     isPrepared: vi.fn(() => false), prepare: vi.fn(), preferPreviewFrames: vi.fn(),
-    refresh: vi.fn(), setOpacity: vi.fn(), setTheme: vi.fn(), setWindActive: vi.fn(), relievePressure: vi.fn(() => false),
+    refresh: vi.fn(), setOpacity: vi.fn(), setTheme: vi.fn(), relievePressure: vi.fn(() => false),
     update: vi.fn(), clear: vi.fn(() => log.push(`${name}.clear`)), destroy: vi.fn(), hold: vi.fn(() => log.push(`${name}.hold`)),
   };
   return { stub, bind: (next: SurfaceCallbacks) => { sink = next; return stub; }, emit: (state: Partial<OverlayState>) => sink!.onState({ ...emptyOverlay, ...state }), callbacks: () => sink! };

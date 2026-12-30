@@ -43,10 +43,21 @@ const MAX_PLACES = 4000;
 
 /** Least additional time of a run that is added, ms. */
 const MIN_EXTENSION_MS = 6 * HOUR_MS;
-export function createRuns(api: ApiClient, requests: RequestCache, now: () => number, storage: Storage) {
+export function createRuns(
+  api: ApiClient,
+  requests: RequestCache,
+  now: () => number,
+  storage: Storage,
+  signal?: AbortSignal
+) {
+  /* Another model can hold up renewal after the catalogue has already withdrawn a run. */
+  if (signal) {
+    const stop = api.onWithdrawal(() => requests.notify());
+    signal.addEventListener('abort', stop, { once: true });
+  }
   const catalogue = createCatalogue(api, requests, now, storage);
   const { listed, run } = catalogue;
-  const renew = createSuccession(catalogue, api, requests, now);
+  const renew = createSuccession(catalogue, api, requests, signal);
   const reach = createReach(api, requests);
   const known = new Cache<string, Reading<readonly ModelId[]>>(MAX_PLACES);
   const models = (place: LatLon): Reading<readonly ModelId[]> => {

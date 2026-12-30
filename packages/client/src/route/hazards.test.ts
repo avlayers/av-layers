@@ -4,13 +4,23 @@ import { STAR_CHECK_GUSTS, STAR_CHECK_HAZARD_INPUT_MISSING, STAR_CHECK_WIND_LOW,
 import { starHour } from '~tests/hour-fixture';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { RouteForecast } from './forecast.ts';
-import { applyHazardSpans, collectHazardSpans, traverseRouteHazardCells } from './hazards.ts';
+import { applyHazardSpans, arrivalInterval, collectHazardSpans, traverseRouteHazardCells } from './hazards.ts';
 import { flightScore, planFlight, readFlight } from './hours.ts';
 import { cumulativeM, planSamples, type RouteFrame } from './model.ts';
 import { clearedGround, crux, hazardRuns, integrateRoute, legWinds, verdict, type GroundLine } from './reading.ts';
 
 const HOUR = 3_600_000;
 const DEG_LAT_M = 111_194.92664455873;
+
+it('ends trailing fields at the exact boundary and keeps a zero-duration initial snapshot only at its instant', () => {
+  const [first, next] = fixtureBuild().manifest.frames;
+  const t = Date.parse(first!.validTime);
+  expect(arrivalInterval([first!, next!], t, t)).toBe(first);
+  expect(arrivalInterval([first!, next!], t + 1, t)).toBe(next);
+  const zero = { ...first!, intervalStart: first!.intervalEnd };
+  expect(arrivalInterval([zero], t, t)).toBe(zero);
+  expect(arrivalInterval([zero], t + 1, t)).toBeUndefined();
+});
 
 function sampleValue(overrides: Partial<RouteSampleValues> = {}): RouteSampleValues {
   return {
@@ -122,6 +132,15 @@ describe('route-hazards (#863)', () => {
       samples.map(s => s.frame === 'f014' ? null : sampleValue({ windMps: 3 })));
     const flight = await readFlight(forecast, build, route, plan, new AbortController().signal, new Set());
     expect(flightScore(line, flight, speed)).toMatchObject({ shown: { kind: 'headwind' }, chip: { condition: 'none' } });
+  });
+
+  it.each([[0, 'rain', 'f013'], [5, 'gusts', 'f014']] as const)('limits a 13:0%i snapshot to the interval containing that instant', (minute, hazard, startFrame) => {
+    const { build, routeFrames, cycleMs } = hourlyBuild('icon-eu', [13, 14]);
+    const route = [{ lat: 46.5, lon: 8 }, { lat: 46.56, lon: 8 }];
+    const startMs = cycleMs + 13 * HOUR + minute * 60_000;
+    const traversal = traverseRouteHazardCells(build, route, { fixed: true, startMs, speedMps: 20 / 3.6, frames: routeFrames });
+    const values = traversal.samples.map(s => sampleValue({ hazard: s.frame === 'f013' ? 'rain' : 'gusts' }));
+    expect(collectHazardSpans(traversal, values)).toEqual([{ startM: 0, endM: cumulativeM(route).at(-1), hazard, startFrame }]);
   });
 
   it('intersects trailing rain intervals on a 20-minute flight from f013, keeping an interval ending at takeoff', () => {

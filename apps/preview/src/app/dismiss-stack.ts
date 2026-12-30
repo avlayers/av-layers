@@ -36,6 +36,30 @@ export const register = (el: Element, close: () => void, modal = false): (() => 
 /** Drops the next click within `windowMs` via the single capture listener; a no-op without a stack. */
 export const suppressNextClick = (windowMs = 400): void => { current?.suppressNextClick(windowMs); };
 
+const TABBABLE = ':is(a[href],button,input:not([type=hidden]),select,textarea,summary,[tabindex]):not(:disabled)';
+
+/** Traps Tab and Shift+Tab inside an open modal dialog, skipping hidden, inert, and closed `<details>` descendants. */
+export function trapModalFocus(el: HTMLElement, event: KeyboardEvent): void {
+  if (event.key !== 'Tab' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+  const nodes = [...el.querySelectorAll<HTMLElement>(TABBABLE)].filter(node => {
+    if (Number(node.getAttribute('tabindex')) < 0 || node.closest('[hidden],[inert]')) return false;
+    const details = node.closest('details:not([open])');
+    if (details && node.closest('summary')?.parentElement !== details) return false;
+    for (let cur: HTMLElement | null = node; cur && cur !== el; cur = cur.parentElement) {
+      const style = getComputedStyle(cur);
+      if (style.display === 'none' || (cur === node && style.visibility === 'hidden')) return false;
+    }
+    return true;
+  });
+  const active = document.activeElement as HTMLElement | null;
+  const first = nodes[0];
+  const last = nodes[nodes.length - 1];
+  if (!nodes.length || active === (event.shiftKey ? first : last) || active === el || !el.contains(active)) {
+    event.preventDefault();
+    ((event.shiftKey ? last : first) ?? el).focus({ preventScroll: true });
+  }
+}
+
 export function createDismissStack(doc: Pick<Document, 'addEventListener'>, signal: AbortSignal, onDepth?: (depth: number) => void): DismissStack {
   let stack: Layer[] = [];
   let closedAt = -Infinity, dropWindowMs = 800, closedPopover = false, reported = 0, pending = false;

@@ -64,6 +64,20 @@ function colours(theme: MapTheme) {
   return { marker: siteMarker, text: placeText, halo: textHalo };
 }
 
+type ScalarBounds = { readonly west: number; readonly east: number; readonly south: number; readonly north: number };
+
+function scalarBounds(bounds: { getWest(): number; getEast(): number; getSouth(): number; getNorth(): number }): ScalarBounds {
+  return { west: bounds.getWest(), east: bounds.getEast(), south: bounds.getSouth(), north: bounds.getNorth() };
+}
+
+/** Matches MapLibre `LngLatBounds.contains` without allocating `[lon, lat]` tuples or `LngLat` objects. */
+export function inBounds(bounds: ScalarBounds, lon: number, lat: number): boolean {
+  return bounds.south <= lat && lat <= bounds.north
+    && (bounds.west > bounds.east
+      ? bounds.west >= lon && lon >= bounds.east
+      : bounds.west <= lon && lon <= bounds.east);
+}
+
 /**
  * Flying-site launches and saved places as map POIs (see README). At start and after each move at z5 or closer it loads the
  * site tiles around the view and adds their launches to the map; `snap` finds the saved place or launch a click lands on.
@@ -465,14 +479,14 @@ export class SitesChannel implements MapChannel {
     const shown = this.weather?.current(), available = this.windVisible && !this.peeking && this.map.getZoom() >= DOT_MIN_ZOOM ? this.wind() : null;
     const wind = !this.weather || shown && available?.frame === shown.frame && available.buildId === shown.build.manifest.buildId ? available : null;
     const fresh = !wind || wind.key !== this.fitFor?.key || wind.frame !== this.fitFor.frame || wind.overview !== this.fitFor.overview, fits = fresh ? new Map<number, LaunchFit>() : this.fits;
-    const bounds = this.map.getBounds();
-    this.refitHazards(!!wind);
+    const bounds = scalarBounds(this.map.getBounds());
+    this.refitHazards(!!wind, bounds);
     if (fresh) this.partial.clear();
     let changed = false;
     const pending = this.hazards?.pending;
     for (let id = 0; wind && id < this.placed.length; id++) {
       const site = this.placed[id];
-      if (!site || fits.has(id) && !this.partial.has(id) || !site.wind || !bounds.contains([site.lon, site.lat]) || pending && !this.hazards!.sampled(site)) continue;
+      if (!site || fits.has(id) && !this.partial.has(id) || !site.wind || !inBounds(bounds, site.lon, site.lat) || pending && !this.hazards!.sampled(site)) continue;
       const ground = wind.sample(site.lat, site.lon, 'surface'), aloft = wind.sample(site.lat, site.lon, ALOFT_M), gust = this.hazards?.gust(site);
       const rawFit = this.hazards && this.hazardStates.get(id) !== 'clear' ? FIT_PLAIN : ground && launchFit(site, ground, aloft, gust);
       const fit = rawFit === FIT_ON && this.hazards?.caution(site) ? FIT_CROSS : rawFit;
@@ -489,7 +503,7 @@ export class SitesChannel implements MapChannel {
       for (const [id, fit] of fits) this.write(id, fit);
     }
     if (wind && !pending && !this.hazards?.samplesPending) {
-      this.hazards?.reader?.report(this.hazards, wind, site => bounds.contains([site.lon, site.lat]), this.placed, (id, site) => this.fitState(id, site));
+      this.hazards?.reader?.report(this.hazards, wind, site => inBounds(bounds, site.lon, site.lat), this.placed, (id, site) => this.fitState(id, site));
     }
   };
 
@@ -529,11 +543,11 @@ export class SitesChannel implements MapChannel {
   }
 
   /** `wind`: whether the map holds the wind of the hour on screen. */
-  private refitHazards(wind: boolean): void {
+  private refitHazards(wind: boolean, bounds: ScalarBounds): void {
     if (!this.hazards) return;
     const current = !this.peeking && this.map.getZoom() >= DOT_MIN_ZOOM ? this.weather?.current() ?? null : null;
-    const bounds = this.map.getBounds(), center = this.map.getCenter();
-    const visible = this.placed.filter((site): site is Site => !!site && bounds.contains([site.lon, site.lat]));
+    const center = this.map.getCenter();
+    const visible = this.placed.filter((site): site is Site => !!site && inBounds(bounds, site.lon, site.lat));
     visible.sort((a, b) => (a.lat - center.lat) ** 2 + (a.lon - center.lng) ** 2 - (b.lat - center.lat) ** 2 - (b.lon - center.lng) ** 2);
     const view = this.windVisible && current && liftViewOf(this.map);
     this.hazards.update(current?.build ?? null, current?.frame ?? null, visible,

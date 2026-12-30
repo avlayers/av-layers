@@ -7,7 +7,8 @@ import type { PinnedBuild } from '@av/client';
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@av/contracts/format';
 import type { TransectResponse } from '@av/contracts/transect';
 import { RouteStrip, type RouteActions } from './route-strip';
-import { detectLeeRotorBands, extractCloudCells, extractIsentropes, isRouteWaveCapable, WaveTransect, wFillColor } from './wave-transect';
+import { detectLeeRotorBands, extractCloudCells, isRouteWaveCapable } from '@av/client/route/wave';
+import { extractIsentropes, WaveTransect, wFillColor } from './wave-transect';
 
 const EXPIRES = new Date(Date.now() + 86_400_000).toISOString();
 

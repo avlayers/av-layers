@@ -108,12 +108,13 @@ export function createColours() {
     const t = mapMoment();
     const hour = isXc ? xcHour() : Math.floor(t);
     const share = isXc ? 0 : Math.round((t - hour) * BLENDS) / BLENDS;
-    const kind = isXc ? ['xc', xcKey(), S.model].join('|') : [id, S.above, heightKey(), S.model].join('|');
+    const kind = `${isXc ? `xc|${xcKey()}` : `${id}|${S.above}|${heightKey()}`}|${S.model}`;
     const reading = layerAt(id, hour, canvas.area);
     const field = valueOf(reading);
     if (field) shown = { kind, hour, grid: samplesOn(canvas).of(id, field) };
     else if (reading.state === 'blank' || shown?.kind !== kind) shown = null;
     if (!shown || isOutdated(shown.hour, hour, canvas.redraw)) {
+      stay.end();
       shown = null;
       return null;
     }
@@ -125,7 +126,8 @@ const coloursOfMap = createColours();
 let last: Drawn | null = null;
 export const drawnColours = (): Drawn | null => last;
 export function drawColours(stage: Stage, id: Colour): void {
-  const [needed, sampled] = [stage.bounds(), stage.bounds(MARGIN)];
+  const needed = stage.bounds();
+  const sampled = stage.bounds(MARGIN);
   last = coloursOfMap(id, { area: viewArea(), needed, sampled, redraw: () => stage.redraw() });
   if (!last) return;
   const { picture, x, y, w, h } = last;

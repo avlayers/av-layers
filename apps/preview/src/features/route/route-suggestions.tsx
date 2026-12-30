@@ -1,63 +1,77 @@
 /** Route's lazy wing picker, task choices and conversion to a ground schedule. */
-import { baseUnitSystem, type DisplayUnits } from '@av/client';
+import { baseUnitSystem, localMs, zoneDateKey, type DisplayUnits, type PinnedBuild } from '@av/client';
 import type { Turnpoint } from '@av/client/route/model';
+import { unpackSuggestedRoute } from '@av/client/route/suggestion';
 import { DEFAULT_XC_POLAR, XC_ROUTE_MODES, type XcPolarId, type XcRouteMode } from '@av/contracts/layers';
-import type { RouteEstimateResponse, SuggestedXcRoute } from '@av/contracts/xc-route';
+import { resolveXcEstimateTime, type RouteEstimateResponse, type XcWindowMode } from '@av/contracts/xc-route';
 import { Glyph } from '../../ui/glyphs';
-import { dispDist, WING_CHOICES, xcChoiceRow } from '../xc/xc-choices';
+import { dispDist, formatUnflyable, WINDOW_CHOICES, WING_CHOICES, xcChoiceRow, xcTaskCue } from '../xc/xc-choices';
 import { fetchRouteEstimate, routeEstimateQuery } from '@av/client/xc';
 
 const MODE_META: Readonly<Record<XcRouteMode, readonly [string, string]>> = {
   fai: ['Δ', 'FAI triangle'], flat: ['▽', 'Flat triangle'], oar: ['⇄', 'Out & return'], open: ['→', 'Open distance']
 };
 
-function XcWingRow({ xcPolar = DEFAULT_XC_POLAR, onPolar }: {
+function XcWingRow({ xcPolar = DEFAULT_XC_POLAR, xcStart = 'day', onPolar, onStart }: {
   readonly xcPolar?: XcPolarId;
+  readonly xcStart?: XcWindowMode;
   readonly onPolar: (id: XcPolarId) => void;
+  readonly onStart?: (mode: XcWindowMode) => void;
 }) {
-  return xcChoiceRow('route', 'Wing', xcPolar, WING_CHOICES, onPolar);
+  return (
+    <>
+      {xcChoiceRow('Wing', xcPolar, WING_CHOICES, onPolar, true)}
+      {onStart && xcChoiceRow('Start', xcStart, WINDOW_CHOICES, onStart, true)}
+    </>
+  );
 }
 
-function unpackSuggestedRoute(route: SuggestedXcRoute, o: Turnpoint) {
-  const points: Turnpoint[] = route.turnpoints.map((tp, i, all) => {
-    if (i === 0 || (route.closed && i === all.length - 1)) return tp.name ? { ...o, name: tp.name } : o;
-    return { lat: tp.lat, lon: tp.lon, ...(tp.name ? { name: tp.name } : {}) };
-  });
-  return {
-    points,
-    taskSpeed: Math.max(5, Math.min(80, Math.round(route.averageSpeedKmh))),
-    legSpeeds: route.legSpeedsKmh?.length === points.length - 1 ? route.legSpeedsKmh.map(v => Math.max(0.5, v / 3.6)) : null,
-    dwellS: Math.round(route.launchDwellSeconds ?? 0),
-    startMs: Date.parse(route.startTime)
-  };
-}
-
-function XcSuggestBar({ estimate, suggesting, activeMode, units, onPick, onRefresh }: {
+function XcSuggestBar({ estimate, suggesting, activeMode, units, timeZone, warning, onPick, onRefresh }: {
   readonly estimate: RouteEstimateResponse | null;
   readonly suggesting: boolean;
   readonly activeMode: XcRouteMode | null;
   readonly units: DisplayUnits;
+  readonly timeZone?: string;
+  readonly warning?: string;
   readonly onPick?: (mode: XcRouteMode) => void;
   readonly onRefresh?: () => void;
 }) {
+  if (!estimate && !suggesting) return null;
   const imperial = baseUnitSystem(units) === 'imperial', unit = imperial ? 'mi' : 'km';
-  const btnTip = suggesting ? 'Finding routes…' : 'Suggest route';
+  const empty = !suggesting && estimate && !estimate.routes.length
+    ? formatUnflyable(estimate.summary, units, timeZone)
+    : null;
+  const btnTip = suggesting ? 'Finding routes…' : empty ? `${empty.label} · Suggest route` : 'Suggest route';
   return (
     <div class="route-suggest-bar" aria-busy={suggesting ? 'true' : undefined}>
-      <div class="route-suggest-modes" role="group" aria-label="Suggested tasks">
-        {XC_ROUTE_MODES.map(m => {
-          const [icon, label] = MODE_META[m];
-          const found = estimate?.routes.find(r => r.mode === m);
-          const dist = found ? `${dispDist(found.distanceKm, imperial)} ${unit}` : suggesting ? '…' : '—';
-          const tip = `${label}, ${found ? dist : suggesting ? 'loading' : 'unavailable'}`;
-          return (
-            <button key={m} type="button" class="route-suggest-pill" data-mode={m} disabled={!found}
-              aria-pressed={!!found && activeMode === m} aria-label={tip} title={tip} onClick={() => onPick?.(m)}>
-              <span aria-hidden="true">{icon}</span><span>{dist}</span>
-            </button>
-          );
-        })}
-      </div>
+      {empty ? (
+        <div class="route-sens-pill route-suggest-empty" role="status" data-tone={empty.tone} title={empty.text !== empty.label ? empty.text : undefined}>
+          {empty.glyph ? <Glyph id={empty.glyph} width={14} height={14} /> : null}
+          <span>{empty.text}</span>
+        </div>
+      ) : (
+        <div class="route-suggest-modes" role="group" aria-label="Suggested tasks">
+          {XC_ROUTE_MODES.map(m => {
+            const [icon, label] = MODE_META[m];
+            const found = estimate?.routes.find(r => r.mode === m);
+            const dist = found ? `${dispDist(found.distanceKm, imperial)} ${unit}` : suggesting ? '…' : '—';
+            const danger = found?.dangerAirspace, windy = found?.windAdvisory;
+            const cue = found && (found.domainClipped || (!danger && !windy)) ? xcTaskCue(found) : null;
+            const tip = found ? [label, dist, warning, danger && 'Danger', windy && 'Windy', cue?.[1]].filter(Boolean).join(', ')
+              : `${label}, ${suggesting ? 'loading' : 'unavailable'}`;
+            return (
+              <button key={m} type="button" class="route-suggest-pill" data-mode={m} disabled={!found}
+                aria-pressed={!!found && activeMode === m} aria-label={tip} title={tip} onClick={() => onPick?.(m)}>
+                <span aria-hidden="true">{icon}</span><span>{dist}</span>
+                {found && warning ? <span class="route-verdict" data-tone="warn">{warning}</span> : null}
+                {danger ? <span class="route-verdict" data-tone="warn"><Glyph id="warn" width={12} height={12} />Danger</span> : null}
+                {windy ? <span class="route-verdict" data-tone="warn"><Glyph id="wind" width={12} height={12} />Windy</span> : null}
+                {cue ? <Glyph id={cue[0]} width={12} height={12} /> : null}
+              </button>
+            );
+          })}
+        </div>
+      )}
       <button type="button" class="route-tool route-suggest-btn" aria-label={btnTip} title={btnTip}
         aria-busy={suggesting ? 'true' : undefined} disabled={suggesting} onClick={() => onRefresh?.()}>
         <Glyph id={suggesting ? 'busy' : 'xc-distance'} width={16} height={16} class={suggesting ? 'xc-spin' : undefined} />
@@ -67,4 +81,23 @@ function XcSuggestBar({ estimate, suggesting, activeMode, units, onPick, onRefre
   );
 }
 
-export const routeSuggestions = { fetchRouteEstimate, routeEstimateQuery, unpackSuggestedRoute, XcSuggestBar, XcWingRow };
+function buildSuggestQuery(
+  pinned: PinnedBuild,
+  { lat, lon, launchAltM: ground }: Turnpoint,
+  ms: number | null,
+  mode: XcWindowMode,
+  rZone: { readonly timeZone: string; readonly fallback: boolean },
+  frames: Parameters<typeof resolveXcEstimateTime>[1],
+  polar: XcPolarId,
+  controlled: RouteEstimateResponse['controlled']
+) {
+  const dk = ms !== null && mode === 'day' && (!rZone.fallback || Math.abs(lon) <= 22.5) ? zoneDateKey(ms, rZone.timeZone) : '';
+  const qMs = ms === null ? null : dk ? localMs(dk, 720, rZone.timeZone) : ms;
+  const time = qMs === null ? undefined : resolveXcEstimateTime(qMs, frames, lat, lon, mode, Date.now());
+  const params = { lat, lon, ground, polar, time, controlled };
+  let key: string | null = null;
+  try { key = `${pinned.manifest.buildId}|${routeEstimateQuery(params)}`; } catch {}
+  return { pinned, key, timeZone: rZone.timeZone, params };
+}
+
+export const routeSuggestions = { buildSuggestQuery, fetchRouteEstimate, formatUnflyable, resolveXcEstimateTime, routeEstimateQuery, unpackSuggestedRoute, XcSuggestBar, XcWingRow };

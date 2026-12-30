@@ -1,5 +1,5 @@
 /** The open route: calculates it with @av/pilot from the state, the forecast, the ground and the airspace, and caches the result. */
-import { LOADING, missing, valueOf, type Along, type Reading } from '@av/feed';
+import { LOADING, missing, valueOf, XC_POLAR_WINGS, type Along, type Reading } from '@av/feed';
 import {
   boxOf,
   flyRoute,
@@ -26,10 +26,10 @@ import { assessAt } from '../core/assessment.ts';
 import { fullHour, msOf } from '../core/clock.ts';
 import { countryOf } from '../core/country.ts';
 import { chosen, dataVersion, feed } from '../core/feed.ts';
-import { runAt } from '../core/forecast.ts';
+import { runAt, stableOrigin } from '../core/forecast.ts';
 import { callWithout, isOffline } from '../core/lack.ts';
 import { limitsKey, limitsNow } from '../core/limits.ts';
-import { effectiveRouteSpeed, lineKey } from '../core/routes.ts';
+import { activeSchedule, lineKey, unscheduledSpeed } from '../core/routes.ts';
 import { timeOf } from '../core/navigation.ts';
 import { S } from '../core/state.ts';
 import { dayOf, weatherTime } from '../core/time.ts';
@@ -37,17 +37,14 @@ import { launchOfTurnpoint } from '../core/placeat.ts';
 import { slopeAt } from '../places/slope.ts';
 
 /** The start of the open route. */
-export const startNow = (): number => timeOf('route');
-/** Route origin frozen to the pre-drag position while turnpoint 0 is being dragged. */
-export const stableOrigin = (points: readonly Pos[]): Pos | undefined =>
-  S.route.isDragged && points === S.route.points ? (S.route.history.at(-1)?.points[0] ?? points[0]) : points[0];
+const startNow = (): number => timeOf('route');
 /** Effective route speed and wind mode at `start` (reverts to pilot's own speed when an XC schedule is viewed at another time/run). */
 export const routeSpeedNow = (points = S.route.points, start = startNow()) => {
   const first = S.route.scheduledRun !== null ? stableOrigin(points) : undefined;
-  return effectiveRouteSpeed(S.route, msOf(start), first ? runAt(latLon(first), start) : null, S.model);
+  const schedule = activeSchedule(S.route, msOf(start), first ? runAt(latLon(first), start) : null, S.model);
+  const { speed, overGround } = schedule ? S.route : unscheduledSpeed(S.route);
+  return { speed, overGround, schedule };
 };
-export const overGroundNow = (points = S.route.points, start = startNow()): boolean =>
-  routeSpeedNow(points, start).overGround;
 export const speedNow = (points = S.route.points, start = startNow()): number => routeSpeedNow(points, start).speed;
 /** Margin around a line that is loaded, world units. */
 const MARGIN = 60;
@@ -79,68 +76,58 @@ function startCall(at: Pos, t: number, relief: Relief): Settled | undefined {
   return launch.state === 'ready' ? call : settle([call, openCall('start-unchecked')]);
 }
 
+const f2 = (n: number): string => n.toFixed(2);
 /** What a flight depends on apart from its start and the data. The weather between the profiles is loaded for the open day only. */
 export const flightKey = (points: readonly Pos[]): string => {
-  const {
-    speed,
-    overGround,
-    own: routeOwn,
-    isDragged,
-    legSpeeds,
-    launchDwellS,
-    scheduledStartMs,
-    scheduledRun,
-    scheduledPolar
-  } = S.route;
-  const { ratio, speed: own, sink } = S.wing;
-  const sched = [
-    routeOwn ? `${routeOwn.speed.toFixed(2)}:${routeOwn.overGround}` : '',
-    legSpeeds?.map(v => v.toFixed(2)).join(',') ?? '',
-    launchDwellS,
-    scheduledStartMs ?? '',
-    scheduledRun ? `${scheduledRun.model}:${scheduledRun.cycle}` : '',
-    scheduledPolar ?? ''
-  ];
-  const settings = [
-    speed.toFixed(2),
-    overGround,
-    isDragged,
-    ...sched,
-    ratio,
-    own.toFixed(2),
-    sink,
+  const r = S.route;
+  const w = S.wing;
+  const sr = r.scheduledRun;
+  return [
+    lineKey(points),
+    ...[r.speed, w.speed, ...(r.own ? [r.own.speed] : []), ...(r.legSpeeds ?? [])].map(f2),
+    r.overGround,
+    r.own?.overGround,
+    r.isDragged,
+    r.launchDwellS,
+    r.scheduledStartMs,
+    sr && `${sr.model}:${sr.cycle}:${sr.buildId ?? ''}`,
+    r.scheduledPolar,
+    w.ratio,
+    w.sink,
     S.model,
-    limitsKey()
-  ];
-  return [lineKey(points), ...settings, dayOf(startNow())].join('|');
+    limitsKey(),
+    dayOf(startNow())
+  ].join('|');
 };
 const flights = new Cache<string, Flight>(300);
 /** The flight along a line from a start time. Null while the ground or the forecast is loading or missing. */
 export function flight(points: readonly Pos[], start: number): Flight | null {
   if (points.length < 2) return null;
-  return flights.of([flightKey(points), dataVersion(), start.toFixed(2)].join('|'), () => {
+  return flights.of([flightKey(points), dataVersion(), f2(start)].join('|'), () => {
     const relief = valueOf(reliefOf(points));
     const air = valueOf(airOf(points));
     const launch = relief && startCall(points[0]!, start, relief);
     if (!relief || !air || !launch) return null;
     const country = countryOf(relief, air);
     const { speed, overGround, schedule } = routeSpeedNow(points, start);
-    const options = {
-      speed,
-      overGround,
-      ...(schedule
-        ? {
-            legSpeeds: schedule.legSpeeds,
-            launchDwellS: schedule.launchDwellS,
-            polarWing: schedule.polarWing
-          }
-        : {}),
-      wing: S.wing,
-      limits: limitsNow(),
-      launch,
-      ...zonesOf(points)
-    };
-    const flown = flyRoute(points, start, options, country);
+    const flown = flyRoute(
+      points,
+      start,
+      {
+        speed,
+        overGround,
+        ...(schedule && {
+          legSpeeds: schedule.legSpeeds,
+          launchDwellS: schedule.launchDwellS,
+          polarWing: XC_POLAR_WINGS[schedule.polar]
+        }),
+        wing: S.wing,
+        limits: limitsNow(),
+        launch,
+        ...zonesOf(points)
+      },
+      country
+    );
     return country.isLoading() ? null : flown;
   });
 }
@@ -188,8 +175,7 @@ export function reasonAt(flown: Flight, part: RoutePart): number {
   if (part.reason !== 'airspace') return middleOf(part);
   /* a metre inside, because its ends belong to its neighbours too */
   const ends = [part.metres + 1, part.metres + part.length - 1] as const;
-  const corners = flown.way.map(([metres]) => metres).filter(metres => metres > ends[0] && metres < ends[1]);
-  return minBy([...ends, ...corners], metres => -(passingAt(flown, metres).z ?? 0))!;
+  return minBy(ends, metres => -(passingAt(flown, metres).z ?? 0))!;
 }
 /** The parts of a route with a warning, one for each reason and each airspace: first the one that decides the verdict, then along the way. */
 export function warningsOn({ worst, stretches }: Flight): readonly RoutePart[] {
@@ -198,6 +184,6 @@ export function warningsOn({ worst, stretches }: Flight): readonly RoutePart[] {
   return all.filter((part, i) => all.findIndex(one => wayReason(one) === wayReason(part)) === i);
 }
 /** The name of the speed that is set. */
-export const speedName = (): string => (overGroundNow() ? 'Average ground speed' : 'Average speed');
+export const speedName = (): string => (routeSpeedNow().overGround ? 'Average ground speed' : 'Average speed');
 /** Time of the landing. */
 export const landsAt = ({ times }: Flight): number => times.at(-1)!;

@@ -1,10 +1,11 @@
 import { prepareGridGeometry, type Grid } from '@av/contracts/geometry';
 import type { projectClientManifest } from '@av/contracts/manifest-client';
+import { legacyRoutePackUrls, routePackPath } from '@av/contracts/paths';
 import { renderedFrames } from '@av/contracts/publication';
-import { routePackHeader, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_SIDE, ROUTE_PACKS_MAX, ROUTE_PACKS_MAX_BYTES, routePackCells, routePackDataBytes, routePackDays, routePackNativeCells, routePackSurface, splitRoutePacks } from '@av/contracts/route-pack';
-import { selectHostFrame } from '@av/client';
+import { MAX_ROUTE_PACK_BYTES, routePackHeader, routePackMatches, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_SIDE, ROUTE_PACKS_MAX, ROUTE_PACKS_MAX_BYTES, routePackCells, routePackDataBytes, routePackDays, routePackNativeCells, routePackSurface, splitRoutePacks } from '@av/contracts/route-pack';
+import { readBoundedBody, readProblem, selectHostFrame } from '@av/client';
 import { lonNear } from '../map/mercator';
-import { discard, keptUntil, legacyRouteUrl, quota, type Pack, type PackBuild, type RouteDays } from './pack-store';
+import { deflateRaw, keptUntil, quota, type Pack, type PackBuild, type RouteDays } from './pack-store';
 
 /**
  * The most route packs and compressed stored bytes one run holds (covering every 150 km box across
@@ -20,14 +21,24 @@ const OVERNIGHT_STUB_FRAMES = 9;
 const BOX_STEPS = 8, LINE_STEPS_PER_CELL = 2;
 /** Frames this long past still draw: the timeline opens on the current hour. */
 export const PAST_FRAME_MS = 3_600_000;
+/** Upper bound on wire header bytes (`AVRP` + length + JSON header + pad, including up to 1,024 native cell indices). */
+const ROUTE_PACK_HEADER_MAX = 16 * 1024;
 
-/** A route pack the planner reads: the URL it is stored under, its block and day, and its value and flag bytes. */
-export interface RoutePackRead { readonly url: string; readonly block: string; readonly day: number; readonly bytes: number }
+type RoutePackManifest = ReturnType<typeof projectClientManifest>['manifest'];
+
+/** A route pack the planner reads: its v2 URL, block id and coordinates, local day, and expected v2 value/flag bytes. */
+export interface RoutePackRead {
+  readonly url: string;
+  readonly block: string;
+  readonly coords: readonly [number, number];
+  readonly day: number;
+  readonly bytes: number;
+}
 interface RoutePackPlan {
   readonly reads: RoutePackRead[];
   readonly routeDays?: RouteDays;
 }
-export type RoutePackPlanner = (root: string, manifest: ReturnType<typeof projectClientManifest>['manifest'], pack: Pick<Pack, 'bounds' | 'line'>, now: number) => RoutePackPlan;
+export type RoutePackPlanner = (root: string, manifest: RoutePackManifest, pack: Pick<Pack, 'bounds' | 'line'>, now: number) => RoutePackPlan;
 
 /** Tightest capped route-pack day horizon across `builds`, or undefined when every build holds its full horizon. */
 export function summarizeRouteDays(builds: Iterable<Pick<PackBuild, 'routeDays'>>): RouteDays | undefined {
@@ -55,7 +66,8 @@ export function packRouteDays(pack: Pick<Pack, 'builds'>, now: number, served?: 
   return summarizeRouteDays(byModel.values());
 }
 
-const routeBlockKey = (block: string, day: number): string => `${block}@${day}`;
+export const routeKey = (pack: Pick<RoutePackRead, 'block' | 'day'>): string => `${pack.block}@${pack.day}`;
+export const drop = (response?: Response | null) => { void response?.body?.cancel().catch(() => {}); };
 
 type BlockAdder = (grid: Grid, geometry: ReturnType<typeof prepareGridGeometry>, cell: (lat: number, lon: number) => [number, number] | null, add: (x0: number, x1: number, y0: number, y1: number) => void, pack: Pick<Pack, 'bounds' | 'line'>) => boolean;
 
@@ -107,7 +119,7 @@ function addLineOrBoxBlocks(grid: Grid, geometry: ReturnType<typeof prepareGridG
 
 function planRouteBlocks(root: string, manifest: ReturnType<typeof projectClientManifest>['manifest'], pack: Pick<Pack, 'bounds' | 'line'>, now: number, sample: BlockAdder): RoutePackPlan {
   const empty: RoutePackPlan = { reads: [] };
-  const grid: Grid | undefined = routePackSurface(manifest.surfaces)?.grid;
+  const surface = routePackSurface(manifest.surfaces), grid: Grid | undefined = surface?.grid;
   if (!grid) return empty;
   try {
     const geometry = prepareGridGeometry(grid), columns = Math.ceil(grid.width / ROUTE_PACK_SIDE), rows = Math.ceil(grid.height / ROUTE_PACK_SIDE);
@@ -127,14 +139,15 @@ function planRouteBlocks(root: string, manifest: ReturnType<typeof projectClient
     };
     if (!sample(grid, geometry, cell, add, pack)) return empty;
     const reads: RoutePackRead[] = [], layers = ROUTE_LAYERS.filter(layer => manifest.layers.includes(layer)).length;
-    const native = routePackSurface(manifest.surfaces)?.kind === 'fine' ? manifest.surfaces.find(surface => surface.kind === 'native') : undefined;
+    const native = surface?.kind === 'fine' ? manifest.surfaces.find(s => s.kind === 'native') : undefined;
     const categorical = native ? ROUTE_NATIVE_LAYERS.filter(layer => manifest.layers.includes(layer)).length : 0;
-    const bytesPerFrame = new Map([...blocks].map(block => {
-      const at = block.split(',').map(Number) as [number, number], [across, down] = routePackCells(grid, at);
-      return [block, routePackDataBytes(layers - categorical, 1, across * down) + (native && categorical ? routePackDataBytes(categorical, 1, routePackNativeCells(grid, native.grid, at).length) : 0)];
-    }));
     let blockBytes = 0;
-    for (const n of bytesPerFrame.values()) blockBytes += n;
+    const perFrame = [...blocks].map(block => {
+      const coords = block.split(',').map(Number) as [number, number], [across, down] = routePackCells(grid, coords);
+      const bytes = routePackDataBytes(layers - categorical, 1, across * down) + (native && categorical ? routePackDataBytes(categorical, 1, routePackNativeCells(grid, native.grid, coords).length) : 0);
+      blockBytes += bytes;
+      return { block, coords, bytes };
+    });
     const frames = renderedFrames(manifest), host = selectHostFrame(frames, now), hostIndex = host ? frames.indexOf(host) : -1;
     const active: Array<{ day: number; count: number; remaining: number; firstMs: number; lastMs: number; storedBytes: number }> = [];
     routePackDays(frames, grid).forEach(([first, count], day) => {
@@ -158,8 +171,8 @@ function planRouteBlocks(root: string, manifest: ReturnType<typeof projectClient
       daysHeld++;
       if (skipStub && fromMs === undefined) fromMs = entry.firstMs;
       throughMs = entry.lastMs;
-      for (const block of blocks) {
-        reads.push({ url: `${root}/route-pack?block=${block}&day=${entry.day}&version=2`, block, day: entry.day, bytes: bytesPerFrame.get(block)! * entry.count });
+      for (const { block, coords, bytes } of perFrame) {
+        reads.push({ url: routePackPath(root, block, entry.day), block, coords, day: entry.day, bytes: bytes * entry.count });
       }
     }
     const routeDays: RouteDays | undefined = daysHeld < active.length
@@ -181,49 +194,88 @@ export const boxRoutePackUrls: RoutePackPlanner = (root, manifest, pack, now) =>
 export const routePackUrls: RoutePackPlanner = (root, manifest, pack, now) =>
   planRouteBlocks(root, manifest, pack, now, addLineOrBoxBlocks);
 
-/** Stores a route pack deflated in Cache Storage when supported; the worker inflates `x-av-enc: deflate-raw`. */
-async function storeRoutePack(cache: Cache, { url }: RoutePackRead, legacy: boolean, bytes: Uint8Array<ArrayBuffer>): Promise<void> {
-  const response = typeof CompressionStream === 'function'
-    ? new Response(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer(), {
-        headers: { 'content-type': 'application/octet-stream', 'x-av-enc': 'deflate-raw' }
-      })
-    : new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } });
-  await cache.put(legacy ? legacyRouteUrl(url) : url, response).catch(quota);
+const retryable = (status: number) => status >= 500 || status === 429;
+const packLimit = (pack: RoutePackRead, v1: boolean) => v1 ? MAX_ROUTE_PACK_BYTES : Math.min(MAX_ROUTE_PACK_BYTES, pack.bytes + ROUTE_PACK_HEADER_MAX);
+
+function admitRoutePack(bytes: Uint8Array, manifest: RoutePackManifest, pack: RoutePackRead, allowV1: boolean): boolean {
+  if (bytes.byteLength > packLimit(pack, allowV1)) return false;
+  try {
+    const header = routePackHeader(bytes);
+    return routePackMatches(header, manifest, pack.coords, pack.day) && (allowV1 || header.version === 2);
+  } catch { return false; }
+}
+
+/** Validates a cached v2 or supported legacy route pack; with `damaged`, evicts invalid hits and records them. */
+export async function hasValidRoutePack(
+  cache: Cache,
+  manifest: RoutePackManifest,
+  pack: RoutePackRead,
+  signal: AbortSignal,
+  damaged?: Set<string>
+): Promise<boolean> {
+  const key = routeKey(pack);
+  for (const url of [pack.url, ...legacyRoutePackUrls(pack.url)]) {
+    signal.throwIfAborted();
+    const hit = await cache.match(url);
+    if (!hit) continue;
+    const allowV1 = url !== pack.url, enc = hit.headers.get('x-av-enc');
+    if (hit.ok && (!enc || enc === 'deflate-raw')) {
+      try {
+        const source = enc ? new Response(hit.body!.pipeThrough(new DecompressionStream('deflate-raw'))) : hit;
+        if (admitRoutePack((await readBoundedBody(source, packLimit(pack, allowV1), signal)).bytes, manifest, pack, allowV1)) {
+          damaged?.delete(key);
+          return true;
+        }
+      } catch { signal.throwIfAborted(); }
+    }
+    drop(hit);
+    if (!damaged) return false;
+    damaged.add(key);
+    await cache.delete(url);
+  }
+  return false;
 }
 
 /**
  * Builds the batched route-pack work items that run beside forecast chunks, tracking any
- * 4xx-missing `block@day` keys so the caller withholds `whole` until repaired.
+ * 4xx-missing or evicted-invalid `block@day` keys so the caller withholds `whole` until repaired.
  */
 export function routePackWork(
   cache: Cache,
   root: string,
-  buildId: string,
+  manifest: RoutePackManifest,
   extras: readonly RoutePackRead[],
   ask: (url: string, lane: AbortSignal) => Promise<Response>
-): { items: Array<{ steps: number; run(signal: AbortSignal): Promise<void> }>; missing: Set<string> } {
+): { items: Array<{ steps: number; run(signal: AbortSignal): Promise<void> }>; missing: Set<string>; damaged: Set<string> } {
   const items: Array<{ steps: number; run(signal: AbortSignal): Promise<void> }> = [];
-  const missingRoute = new Set<string>();
+  const missingRoute = new Set<string>(), damagedRoute = new Set<string>();
   let legacyPacks = false;
-  const hasPack = async (url: string) => Boolean(await cache.match(url) || await cache.match(legacyRouteUrl(url)));
-  const routeRequest = async (url: string, lane: AbortSignal): Promise<{ response: Response; legacy: boolean }> => {
-    if (!legacyPacks) {
-      const response = await ask(url, lane);
-      const problem = response.status === 400 ? await response.clone().json().catch(() => null) as { title?: string; detail?: string } | null : null;
-      if (problem?.title !== 'invalid-query' || !problem.detail?.includes('version')) return { response, legacy: false };
-      discard(response);
-      legacyPacks = true;
+  const legacyKey = (url: string) => legacyRoutePackUrls(url)[0] ?? url;
+  const routeRequest = async (url: string, legacyUrl: string, lane: AbortSignal): Promise<[Response, boolean]> => {
+    if (legacyPacks) return [await ask(legacyUrl, lane), true];
+    const response = await ask(url, lane);
+    if (response.status === 400) {
+      const { title, detail } = await readProblem(response, lane);
+      lane.throwIfAborted();
+      if (title === 'invalid-query' && detail?.includes('version')) {
+        legacyPacks = true;
+        return [await ask(legacyUrl, lane), true];
+      }
     }
-    return { response: await ask(legacyRouteUrl(url), lane), legacy: true };
+    return [response, false];
   };
-  const alone = async (pack: RoutePackRead, lane: AbortSignal) => {
-    if (await hasPack(pack.url)) return;
-    const { response, legacy } = await routeRequest(pack.url, lane);
-    if (response.ok) await storeRoutePack(cache, pack, legacy, new Uint8Array(await response.arrayBuffer()));
-    else {
-      discard(response);
-      if (response.status >= 500 || response.status === 429) throw new Error(`${response.status} ${pack.url}`);
-      missingRoute.add(routeBlockKey(pack.block, pack.day));
+  const accept = async (packs: readonly RoutePackRead[], response: Response, legacy: boolean, lane: AbortSignal) => {
+    const maxBytes = packs.length === 1
+      ? packLimit(packs[0]!, legacy)
+      : (legacy ? ROUTE_PACKS_MAX_BYTES : Math.min(ROUTE_PACKS_MAX_BYTES, packs.reduce((sum, p) => sum + p.bytes, 0))) + packs.length * (4 + ROUTE_PACK_HEADER_MAX);
+    const { bytes } = await readBoundedBody(response, maxBytes, lane);
+    const parts = packs.length === 1 ? [bytes] : splitRoutePacks(bytes, packs.length);
+    if (packs.some((pack, i) => !admitRoutePack(parts[i]!, manifest, pack, legacy))) throw new Error(`Wrong route pack ${response.url}`);
+    for (const [i, pack] of packs.entries()) {
+      const part = parts[i]!, packed = deflateRaw(part), body = packed ? await packed : part as Uint8Array<ArrayBuffer>;
+      lane.throwIfAborted();
+      await cache.put(legacy ? legacyKey(pack.url) : pack.url, new Response(body, { headers: { 'content-type': 'application/octet-stream', ...(packed ? { 'x-av-enc': 'deflate-raw' } : {}) } })).catch(quota);
+      damagedRoute.delete(routeKey(pack));
     }
   };
   let together = true;
@@ -234,26 +286,26 @@ export function routePackWork(
     from = to;
     items.push({ steps: group.length, run: async lane => {
       const missing: RoutePackRead[] = [];
-      for (const pack of group) if (!await hasPack(pack.url)) missing.push(pack);
+      for (const pack of group) if (!await hasValidRoutePack(cache, manifest, pack, lane, damagedRoute)) missing.push(pack);
       if (missing.length > 1 && together) {
-        const { response, legacy } = await routeRequest(`${root}/route-packs?blocks=${missing.map(pack => pack.block).join(';')}&day=${missing[0]!.day}&version=2`, lane);
-        if (response.ok) {
-          const packs = splitRoutePacks(new Uint8Array(await response.arrayBuffer()), missing.length);
-          // Each pack is stored under the URL the planner asks for it by: it must be that block's, of this run.
-          for (const [index, pack] of missing.entries()) {
-            const { buildId: of, block } = routePackHeader(packs[index]!);
-            if (of !== buildId || block.join() !== pack.block) throw new Error(`Wrong route pack ${response.url}`);
-            await storeRoutePack(cache, pack, legacy, packs[index] as Uint8Array<ArrayBuffer>);
-          }
-          return;
-        }
-        discard(response);
+        const batch = `${root}/route-packs?blocks=${missing.map(pack => pack.block).join(';')}&day=${missing[0]!.day}`;
+        const [response, legacy] = await routeRequest(`${batch}&version=2`, batch, lane);
+        if (response.ok) { await accept(missing, response, legacy, lane); return; }
+        drop(response);
         // An API without the route, or one that will not take these together: one pack a request from here on. A busy
         // one says nothing of the route: these packs are asked for alone, each with its own tries.
-        if (response.status < 500 && response.status !== 429) together = false;
+        if (!retryable(response.status)) together = false;
       }
-      for (const pack of missing) await alone(pack, lane);
+      for (const pack of missing) {
+        const [response, legacy] = await routeRequest(pack.url, legacyKey(pack.url), lane);
+        if (response.ok) await accept([pack], response, legacy, lane);
+        else {
+          drop(response);
+          if (retryable(response.status)) throw new Error(`${response.status} ${pack.url}`);
+          missingRoute.add(routeKey(pack));
+        }
+      }
     } });
   }
-  return { items, missing: missingRoute };
+  return { items, missing: missingRoute, damaged: damagedRoute };
 }

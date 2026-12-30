@@ -21,8 +21,7 @@ function button(name: string): HTMLElement {
 }
 async function make({ says, runs }: Step): Promise<void> {
   if (typeof runs === 'function') runs();
-  else if (runs?.startsWith('?')) await open(runs);
-  else if (runs) await go(runs);
+  else if (runs) return runs.startsWith('?') ? open(runs) : go(runs);
   else if (runs === undefined) button(says).click();
   await settle();
 }
