@@ -83,7 +83,10 @@ export const assess = (spot: Spot, t: number, choice: Choice = chosen()): Assess
   assessAt(spot, fullHour(t), choice);
 /** The assessment of an hour from map data. The hour is null without a forecast, undefined while it is loading. */
 export function assessHour(spot: Spot, hour: Hour | null | undefined): Assessment {
-  if (isOnlyNamed(spot)) return isClosed(spot) ? CLOSED : NO_LAUNCH;
+  if (isOnlyNamed(spot)) {
+    if (isClosed(spot)) return CLOSED;
+    return hour === undefined ? IS_LOADING : NO_LAUNCH;
+  }
   if (!hour) return withoutHour(spot, hour, feed().online);
   const key = ['map', idOf(spot), hour.at, limitsKey()].join('|');
   return assessments.of(key, () => assessmentOf(spot, hour), [hour, dataVersion()]);
