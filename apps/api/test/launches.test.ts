@@ -8,7 +8,10 @@ import { encodeXcFile, XC_POLARS, xcFileKey } from '@av/contracts/xc-file';
 import { decodeLaunchTile, encodeLaunchFile, LAUNCH_FILE_WIND_AGL_M, LAUNCH_LAYERS, launchFileKey, launchTileAt } from '@av/contracts/launch-file';
 import { createPointSeriesLoader } from '../../../packages/client/src/client-point';
 import { attachNativeProfiles, createV5Fixture, NOW } from './v5-fixture';
-import { fetchApi, limiter, workerEnv } from './api-env';
+import { historyUntil, keptManifest } from '../src/history';
+import { manifestEntries } from '../src/publication';
+import { estimateJsonBytes, ISOLATE_CACHE_BUDGETS } from '../src/resources';
+import { fetchApi, gate, limiter, r2Object, waitContext, workerEnv } from './api-env';
 
 const writer = '../../archive/src/launch-file.js';
 type Launch = { latE5: number; lonE5: number };
@@ -248,6 +251,86 @@ describe('the launch history', () => {
     const answer = async (path: string, objects = f.objects) => { const response = await request(f, path, objects); return { status: response.status, body: response.ok ? response : await response.json() as { title: string } }; };
     return { f, keys, live, base, tile, answer };
   }
+
+  function historyReader(held?: ReturnType<typeof gate>, f = createV5Fixture()) {
+    const { model, buildId } = f.manifest, keys = historyKeys(model, buildId);
+    f.objects.set(keys.manifest, gzipSync(JSON.stringify(f.manifest)));
+    const head = vi.fn(async (key: string) => f.objects.has(key) ? { size: f.objects.get(key)!.length } : null);
+    const get = vi.fn(async (key: string) => {
+      if (held) { held.open(); await held.released; }
+      return r2Object(f.objects.get(key));
+    });
+    const bucket = workerEnv({ head, get }).BUCKET;
+    const read = (id = buildId, signal = new AbortController().signal) =>
+      keptManifest(bucket, model, id, historyUntil(), waitContext().ctx, signal);
+    return { f, keys, head, get, bucket, read };
+  }
+
+  it('shares a cold historical manifest while each caller can disconnect', async () => {
+    const held = gate(), abort = new AbortController();
+    const { f, keys, get, head, read } = historyReader(held);
+    const owner = expect(read(f.buildId, abort.signal)).rejects.toThrow('disconnected');
+    await held.opened;
+    const burst = Array.from({ length: 8 }, () => read());
+    abort.abort(new Error('disconnected'));
+    held.release();
+    await owner;
+    const results = await Promise.all(burst);
+    expect(results.every(result => result.buildId === f.buildId)).toBe(true);
+    expect(await read()).toBe(results[0]);
+    expect(head.mock.calls).toEqual([[keys.withdrawn]]);
+    expect(get.mock.calls.map(([key]) => key)).toEqual([keys.manifest]);
+  });
+
+  it('checks withdrawal anew while a previous hour’s read is still pending', async () => {
+    const held = gate(), { f, keys, get, head, read } = historyReader(held);
+    const old = read();
+    await held.opened;
+    f.objects.set(keys.withdrawn, new Uint8Array());
+    vi.setSystemTime(historyUntil());
+    const next = read();
+    held.release();
+    await expect(next).rejects.toMatchObject({ code: 'not-kept' });
+    await expect(old).resolves.toMatchObject({ buildId: f.buildId });
+    await expect(read()).rejects.toMatchObject({ code: 'not-kept' });
+    expect(head).toHaveBeenCalledTimes(3);
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries a failed manifest and keeps other buckets independent', async () => {
+    const reader = historyReader(), other = historyReader();
+    reader.get.mockResolvedValueOnce(r2Object(Uint8Array.of(1)));
+    await expect(reader.read()).rejects.toMatchObject({ code: 'publication-invalid' });
+    other.f.objects.set(other.keys.withdrawn, new Uint8Array());
+    const retry = reader.read();
+    await expect(other.read()).rejects.toMatchObject({ code: 'not-kept' });
+    await expect(retry).resolves.toMatchObject({ buildId: reader.f.buildId });
+    expect(reader.get).toHaveBeenCalledTimes(2);
+    expect(other.get).not.toHaveBeenCalled();
+  });
+
+  it('fits 64 historical builds and a live read into one parsed manifest budget by evicting older runs', async () => {
+    const { bucket, read, f } = historyReader(undefined, createV5Fixture({ frameHours: Array.from({ length: 120 }, (_, i) => i + 1), sampleGroupFrames: 12 }));
+    const { model, buildId } = f.manifest;
+    const entries = manifestEntries(bucket), json = JSON.stringify(f.manifest);
+    const live = () => fetchApi(f.app, `/v1/models/${model}/runs/${buildId}`, workerEnv(bucket));
+    expect((await live()).status).toBe(200);
+    const charge = entries.bytes, capacity = Math.floor(ISOLATE_CACHE_BUDGETS.manifest / charge);
+    expect(charge).toBeGreaterThanOrEqual(estimateJsonBytes(f.manifest));
+    expect(capacity).toBeLessThan(64);
+    for (let i = 0; i < 64; i++) {
+      const id = buildId.slice(0, -4) + String(i).padStart(4, '0');
+      f.objects.set(historyKeys(model, id).manifest, gzipSync(json.replaceAll(buildId, id)));
+      await read(id);
+    }
+    expect(entries.size).toBe(capacity);
+    expect(entries.bytes).toBe(capacity * charge);
+    expect(entries.get(`${model}/${buildId}`)).toBeUndefined();
+    expect((await live()).status).toBe(200);
+    expect(entries.get(`${model}/${buildId}`)).toBeDefined();
+    expect(entries.size).toBe(capacity);
+    expect(entries.bytes).toBe(capacity * charge);
+  });
 
   it('serves a kept run after its build expired, as it was published', async () => {
     const { f, live, base, tile, answer } = await keptRun();
