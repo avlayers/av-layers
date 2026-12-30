@@ -4,18 +4,18 @@ import type { LatLon } from '@av/pilot';
 import { Cache } from '@av/sky/cache';
 import type { Found } from '../../feed.ts';
 import { mapReading, type Reading } from '../../reading.ts';
+import { loadWithRetry } from '../../retry.ts';
 import type { RequestCache } from '../requests.ts';
 import type { LoadSites } from './squares.ts';
 
-export function createFind(requests: RequestCache, load: LoadSites) {
+export function createFind(requests: RequestCache, load: LoadSites, loadSearch = () => import('./search.ts')) {
   const answers = new Cache<string, readonly Found[]>(20);
-  const index = () =>
-    requests.read('index', '', async signal => {
-      const [data, { search }] = await Promise.all([load<SiteIndex>('index', signal), import('./search.ts')]);
-      return { data: decodeIndex(data), search };
-    });
-  return (text: string, near: LatLon): Reading<readonly Found[]> =>
-    mapReading(index(), all =>
-      answers.of(`${near.lat},${near.lon},${text}`, () => all.search(all.data, text, near), [all])
+  return (text: string, near: LatLon): Reading<readonly Found[]> => {
+    const index = requests.read('index', '', async signal => decodeIndex(await load<SiteIndex>('index', signal)));
+    const part = requests.read('search', '', signal => loadWithRetry(loadSearch, undefined, signal));
+    if (index.state !== 'ready') return index;
+    return mapReading(part, ({ search }) =>
+      answers.of(`${near.lat},${near.lon},${text}`, () => search(index.value, text, near), [index.value])
     );
+  };
 }
