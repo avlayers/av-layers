@@ -138,16 +138,6 @@ export {
   type RoutePart,
   type Way
 } from './route/index.ts';
-export {
-  MAX_LENGTH_M,
-  MAX_POINTS,
-  metresTo,
-  placeOn,
-  lineInBox,
-  routeLine,
-  withoutRepeats,
-  isSendable,
-  simplified,
-  stopsOn
-} from './line.ts';
+export { MAX_LENGTH_M, MAX_POINTS, metresTo, placeOn, routeLine, withoutRepeats, isSendable, stopsOn } from './line.ts';
+export { lineInBox, simplified } from './drawing.ts';
 export { decodeLine, encodeLine, encodePoints } from './polyline.ts';

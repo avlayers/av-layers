@@ -1,7 +1,7 @@
 /** Validate a resolved dry column and calculate its convective and usable depths. */
 import { mixingRatioFromDewPointKgKg, saturationVaporPressureHpa, virtualHeatFluxKmPerS, virtualTemperatureK } from '@av/thermodynamics';
 import { THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics/constants';
-import { DEFAULT_SOARING_PARAMETERS } from './defaults.js';
+import { DEFAULT_SOARING_PARAMETERS } from './parameters.js';
 import { usableLiftDepthM } from './velocity.js';
 
 const {

@@ -1,5 +1,5 @@
 /** Lenschow updraft profile and usable depth above ground for a chosen sink rate. */
-import { DEFAULT_SOARING_PARAMETERS } from './defaults.js';
+import { DEFAULT_SOARING_PARAMETERS } from './parameters.js';
 
 const {
   lenschowScale: LENSCHOW_SCALE,
