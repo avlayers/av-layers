@@ -16,6 +16,8 @@ export interface Case {
   /** What a good assistant reads: run at grading time as the judge's truth. */
   readonly reference_calls: readonly [tool: string, args: Record<string, unknown>][];
   readonly expect: { readonly must_call: readonly string[]; readonly match_reference?: Record<string, readonly string[]>; readonly must_not_call?: readonly string[]; readonly max_calls: number; readonly args?: readonly ArgRule[]; readonly clarify_ok?: string };
+  /** The pilot's first local day the case can be asked on, YYYY-MM-DD: past-day cases wait for enough kept days. */
+  readonly after?: string;
   readonly must: readonly string[];
   readonly should: readonly string[];
 }
@@ -31,17 +33,20 @@ const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const weekday = (day: string) => WEEKDAYS[new Date(`${day}T00:00:00Z`).getUTCDay()]!;
 
-/** The pilot's local calendar at `now`: {d+N} and {sat} (the next Saturday after today) as dates, `:weekday` as names. */
+/** The pilot's local calendar at `now`: {d+N}, {d-N} and {sat} (the next Saturday after today) as dates, `:weekday` as names. */
 export function calendar(c: Case, now: number) {
   const zone = zoneOf(c), day = today(now, zone), toSat = (6 - new Date(`${day}T00:00:00Z`).getUTCDay() + 7) % 7 || 7;
-  const token = (name: string) => name === 'sat' ? addDays(day, toSat) : addDays(day, Number(/^d\+(\d)$/.exec(name)?.[1] ?? NaN));
-  const fill = (text: string) => text.replace(/\{(d\+\d|sat)(:weekday)?\}/g, (_, name: string, asWeekday?: string) => {
+  const token = (name: string) => name === 'sat' ? addDays(day, toSat) : addDays(day, Number(/^d([+-]\d{1,2})$/.exec(name)?.[1] ?? NaN));
+  const fill = (text: string) => text.replace(/\{(d[+-]\d{1,2}|sat)(:weekday)?\}/g, (_, name: string, asWeekday?: string) => {
     const date = token(name);
     if (date.includes('NaN')) throw new Error(`unknown date token ${name} in case ${c.id}`);
     return asWeekday ? weekday(date) : date;
   });
   return { zone, day, weekday: weekday(day), time: localTime(now, zone) ?? '', fill };
 }
+
+/** Whether the case can be asked at `now`: its `after` day has come in the pilot's calendar. */
+export const due = (c: Case, now: number) => !c.after || calendar(c, now).day >= c.after;
 
 /** The case with every date token resolved at `now`. */
 export function resolveCase(c: Case, now: number): Case {
