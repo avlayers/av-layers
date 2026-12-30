@@ -314,8 +314,6 @@ export function validateSampleCell(view: DataView, offset: number, spec: LayerSp
 }
 
 export const XC_MIN_KM = 10;
-/** XC files hold longer flights as this distance. */
-export const XC_MAX_KM = 540;
 export {
   DEFAULT_XC_POLAR,
   isXcPolar,

@@ -1,6 +1,7 @@
 /** Minimal XC reach gradient, status, and hover readout formatting without loading tile drawing code. */
 import { baseUnitSystem, type DisplayUnits, type PinnedBuild } from '@av/client';
-import { XC_MAX_KM, XC_MIN_KM } from '@av/contracts/layers';
+import { XC_MIN_KM } from '@av/contracts/layers';
+import { XC_MAX_KM } from '@av/contracts/xc-polars';
 import { compassPoint, METRES_PER_MILE } from '@av/contracts/units';
 import type { XcShapeMode } from '@av/contracts/xc-route';
 import { rgba } from '../../layers/bands';
