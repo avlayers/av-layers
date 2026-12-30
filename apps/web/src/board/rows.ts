@@ -1,7 +1,7 @@
 /** The launches of a list, best first, and their hours. */
 import { known, mapReading, ready, valueOf, type Reading } from '@av/feed';
 import { isInBox, type Box, type Spot } from '@av/pilot';
-import { assessAll, assessHour, assessOne, bestFirst, type Assessment } from '../core/assessment.ts';
+import { assessAll, assessHour, assessPin, bestFirst, type Assessment } from '../core/assessment.ts';
 import type { Bars } from '../core/bar.ts';
 import { localBars } from '../core/bars.ts';
 import { msOf } from '../core/clock.ts';
@@ -72,7 +72,7 @@ const holds = (box: Box, [x0, y0, x1, y1]: Box): boolean => isInBox(box, [x0, y0
 function assessHere(spots: readonly Spot[], t: number): readonly Assessment[] {
   const box = sectionNow();
   const hours = known(launchHoursIn(holds(viewBox(), box) ? viewBox() : box, t));
-  return spots.map(spot => assessOne(spot, t, hours && hours.get(spot.id)));
+  return spots.map(spot => assessPin(spot, t, hours));
 }
 /** Whether the list has the saved launches. It starts with them if there are any. */
 export const isSavedList = (): boolean => (S.board ?? (S.saved.length ? 'saved' : 'view')) === 'saved';

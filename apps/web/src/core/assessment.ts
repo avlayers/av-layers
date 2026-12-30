@@ -83,10 +83,7 @@ export const assess = (spot: Spot, t: number, choice: Choice = chosen()): Assess
   assessAt(spot, fullHour(t), choice);
 /** The assessment of an hour from map data. The hour is null without a forecast, undefined while it is loading. */
 export function assessHour(spot: Spot, hour: Hour | null | undefined): Assessment {
-  if (isOnlyNamed(spot)) {
-    if (isClosed(spot)) return CLOSED;
-    return hour === undefined ? IS_LOADING : NO_LAUNCH;
-  }
+  if (isOnlyNamed(spot)) return isClosed(spot) ? CLOSED : NO_LAUNCH;
   if (!hour) return withoutHour(spot, hour, feed().online);
   const key = ['map', idOf(spot), hour.at, limitsKey()].join('|');
   return assessments.of(key, () => assessmentOf(spot, hour), [hour, dataVersion()]);
@@ -103,8 +100,18 @@ export function assessNow(spot: Spot, t = S.t): Assessment {
  * The assessment of one launch of many. `seen` is its hour from the data that are loaded for all of them at once, null without one. The open
  * launch has its own forecast, and so has one without an hour that was open or is saved (`hasWeek`).
  */
-export const assessOne = (spot: Spot, t: number, seen: Hour | null | undefined): Assessment =>
+const assessOne = (spot: Spot, t: number, seen: Hour | null | undefined): Assessment =>
   spot.id === S.site?.id || (seen === null && hasWeek(spot)) ? assessNow(spot, t) : assessHour(spot, seen);
+/** An absent map entry can be waiting for terrain. A lost height has an explicit null. */
+export function assessPin(
+  spot: Spot,
+  t: number,
+  hours: ReadonlyMap<string, Hour | null> | null | undefined
+): Assessment {
+  const seen = hours && hours.get(spot.id);
+  if (seen === undefined && isOnlyNamed(spot) && !isClosed(spot) && spot.id !== S.site?.id) return IS_LOADING;
+  return assessOne(spot, t, seen);
+}
 /** The assessments of a list. */
 export function assessAll(spots: readonly Spot[], t = S.t): readonly Assessment[] {
   const hours = known(feed().hoursAt(spots, fullHour(t), chosen()));

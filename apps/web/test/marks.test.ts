@@ -1,7 +1,8 @@
 /** The marks of the launches on the map, and the picker of what else is on it. */
 import { expect, it } from 'vitest';
-import { mapReading } from '@av/feed';
+import { blank, LOADING, mapReading } from '@av/feed';
 import { bareSpot } from '@av/pilot';
+import { assessAll, assessHour } from '../src/core/assessment.ts';
 import { S } from '../src/core/state.ts';
 import { changed, feed, find, findAll, go, open, settle, textOf, textsOf, use } from './app.ts';
 
@@ -87,4 +88,13 @@ it('keeps a named launch waiting for its height while its neighbors get verdicts
     await settle();
     expect(mark()).toBe(verdict);
   }
+});
+
+it('keeps a saved launch without terrain unavailable during a weather refresh', async () => {
+  use(changed({ spot: () => blank('failed'), hoursAt: () => LOADING }));
+  await open();
+  const spot = bareSpot({ id: 'saved', lat: 47.1, lon: 11.32, name: 'Saved', area: '', kind: 'launch' });
+  const [saved] = assessAll([spot]);
+  expect(saved!.call.reason).toBe('start-unchecked');
+  expect(assessHour(spot, undefined).call.reason).toBe('start-unchecked');
 });
