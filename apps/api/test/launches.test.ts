@@ -236,6 +236,7 @@ it('refuses a damaged file and one of another build', async () => {
 });
 
 describe('the launch history', () => {
+  const later = '20270105T060000Z-00000000-0000-4000-8000-000000000001';
   /** A published build kept as `scripts/launch-file.ts` keeps it, read a week after it expired. */
   async function keptRun() {
     const { f } = await published(), { model } = f.manifest, keys = historyKeys(model, f.buildId);
@@ -253,6 +254,19 @@ describe('the launch history', () => {
     expect((await request(f, tilePath(f, pge[0]!))).status).toBe(404);
     const list = await (await request(f, base)).json() as { runs: { buildId: string; created: string }[]; complete: boolean };
     expect(list).toMatchObject({ complete: true, runs: [{ buildId: f.buildId, created: '2026-11-01T00:00:00.000Z' }] });
+    // Runs are kept without end: any month since the history began lists its runs, and `first` says how far back they go.
+    vi.setSystemTime(Date.parse('2027-03-10T00:00:00Z'));
+    const month = async (value: string) => (await request(f, `${base}?month=${value}`)).json() as Promise<{ runs: unknown[]; first?: string; complete: boolean; title?: string }>;
+    f.objects.set(historyKeys(f.manifest.model, later).manifest, f.objects.get(historyKeys(f.manifest.model, f.buildId).manifest)!).set(historyKeys(f.manifest.model, later).file, new Uint8Array(1));
+    expect(await month('2027-01')).toMatchObject({ from: '2027-01-01', first: '2026-11-01T00:00:00.000Z', complete: true, runs: [{ buildId: later }] });
+    lists.length = 0;
+    expect(await month('2027-02')).toMatchObject({ first: '2026-11-01T00:00:00.000Z', complete: true, runs: [] });
+    expect(lists).toHaveLength(2);
+    // Only months the history can hold, so the answers a stranger can make the cache miss on stay few.
+    for (const value of ['2026-11', '2027-05', '2027-13', '2027-1', '2027-01-01']) expect((await month(value)).title).toBe('invalid-parameter');
+    expect((await (await request(f, `${base}?from=2027-01-01`)).json() as { title: string }).title).toBe('invalid-query');
+    f.objects.delete(historyKeys(f.manifest.model, later).manifest);
+    f.objects.delete(historyKeys(f.manifest.model, later).file);
     const run = await answer(`${base}/${f.buildId}`);
     expect(run.status).toBe(200);
     expect(await (run.body as Response).json()).toEqual(JSON.parse(new TextDecoder().decode(f.objects.get(`builds/${f.manifest.model}/${f.buildId}/manifest.json`)!)));
@@ -275,6 +289,40 @@ describe('the launch history', () => {
       const refused = await fetchApi(f.app, path, workerEnv({}, { NUMERIC_RATE_LIMITER: limiter(false) }));
       expect([refused.status, (await refused.json() as { title: string }).title]).toEqual([429, 'rate-limit-exceeded']);
     }
+  });
+
+  it('says the first served run, not a withdrawn or unfinished one before it', async () => {
+    const { f, keys, base } = await keptRun(), second = historyKeys(f.manifest.model, later);
+    vi.setSystemTime(Date.parse('2027-03-10T00:00:00Z'));
+    const objects = new Map(f.objects).set(keys.withdrawn, new Uint8Array(0)).set(second.manifest, f.objects.get(keys.manifest)!).set(second.file, new Uint8Array(1));
+    expect(await (await request(f, `${base}?month=2027-01`, objects)).json()).toMatchObject({ first: '2027-01-05T06:00:00.000Z', runs: [{ buildId: later }] });
+    // A month before the first served run needs no second list.
+    lists.length = 0;
+    expect(await (await request(f, `${base}?month=2026-12`, objects)).json()).toMatchObject({ first: '2027-01-05T06:00:00.000Z', runs: [], complete: true });
+    expect(lists).toHaveLength(1);
+  });
+
+  it('finds the first served run past a page of withdrawn ones, and keeps one answer for every spelling of a request', async () => {
+    const { f, keys, base } = await keptRun(), { model } = f.manifest, objects = new Map(f.objects), manifest = f.objects.get(keys.manifest)!;
+    vi.setSystemTime(Date.parse('2027-03-10T00:00:00Z'));
+    // 340 runs withdrawn at the start of the history: 1,020 keys, more than a list page.
+    objects.delete(keys.manifest);
+    objects.delete(keys.file);
+    for (let i = 0; i < 340; i++) {
+      const id = `202612${String(1 + Math.floor(i / 24)).padStart(2, '0')}T${String(i % 24).padStart(2, '0')}0000Z-00000000-0000-4000-8000-000000000000`, own = historyKeys(model, id);
+      objects.set(own.file, new Uint8Array(1)).set(own.manifest, manifest).set(own.withdrawn, new Uint8Array(0));
+    }
+    objects.set(historyKeys(model, later).manifest, manifest).set(historyKeys(model, later).file, new Uint8Array(1));
+    lists.length = 0;
+    expect(await (await request(f, `${base}?month=2027-01`, objects)).json()).toMatchObject({ first: '2027-01-05T06:00:00.000Z', complete: true, runs: [{ buildId: later }] });
+    const once = lists.length;
+    expect(once).toBe(3);
+    // The cache is keyed on the month alone: no other spelling is a miss that lists again.
+    const asked = new Set<string>();
+    vi.stubGlobal('caches', { default: { match: async (cached: Request) => { asked.add(new URL(cached.url).pathname + new URL(cached.url).search); return undefined; }, put: async (_request: Request, response: Response) => { await response.arrayBuffer(); } } });
+    for (const query of ['month=2027-01', 'month=2027-01&', '&month=2027-01', 'month=2027%2D01', '%6Donth=2027-01']) expect((await request(f, `${base}?${query}`, objects)).status).toBe(200);
+    vi.unstubAllGlobals();
+    expect([...asked].filter(path => path.startsWith(base))).toHaveLength(1);
   });
 
   it('leaves out a withdrawn run and one without its manifest, and answers not-kept for it', async () => {
@@ -318,11 +366,12 @@ describe('the launch history', () => {
     expect((await answer(`/v1/history/nope/runs`)).status).toBe(404);
   });
 
-  it('lists only the last 30 UTC days', async () => {
+  it('lists the last 30 UTC days when no window is asked', async () => {
     const { f, base } = await keptRun();
     lists.length = 0;
     vi.setSystemTime(Date.parse('2026-11-01T00:00:00Z') + 30 * 86_400_000);
     expect((await (await request(f, base)).json() as { runs: unknown[]; from: string })).toMatchObject({ from: '2026-11-02', runs: [] });
+    // One list, as before months: the client that asks no month reads no `first`.
     expect(lists).toEqual([`history/v1/${f.manifest.model}/`]);
   });
 

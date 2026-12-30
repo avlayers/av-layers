@@ -83,7 +83,7 @@ The stars, wind, lift and hazard inputs of every named launch for the whole run.
 one, delete it. Cached tiles can last until the build expires.
 
 Production also keeps each launch file with its manifest under `history/v1/`, so a past day
-can be read after its build is gone. The API serves the last 30 UTC days. Nothing prunes the
+can be read after its build is gone. The API serves all of it, a UTC month a request. Nothing prunes the
 history, which grows by about 0.2 GB a day (estimated). A run whose launch file was never
 written has none, so start the job again before the build expires.
 

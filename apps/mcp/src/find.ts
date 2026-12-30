@@ -6,8 +6,8 @@ import { launchTileAt, type LaunchTile } from '@av/contracts/launch-file';
 import { DEFAULT_MODEL } from '@av/contracts/model-options';
 import { AskError, appLink, autoPicker, basis, covers, dayFrames, today, weekday, type Api, type Options, type Place } from './runs.ts';
 import { applied, cause, daylightHourOpen, daylightOver, daysRanked, dayWindows, judgeHour, localTime, lowVisibility, nearness, NOT_ASSESSED, round, rulesOf, union, WINDOWS, windHeightUncertain, withReason, type Goal, type JudgedHour, type Rules } from './hours.ts';
-import { askedDates, pastDays, pastModel } from './history.ts';
-import { directions, distanceKm, nearbyLaunches, spot, spotOf, type NearLaunch } from './launches.ts';
+import { askedDates, FULL_DAYS, pastDays, pastDaysFit, pastFits, pastLists, pastModel } from './history.ts';
+import { directions, distanceKm, eachOf, LAUNCH_TILE_READS as TILE_READS, nearbyLaunches, nearRow, SAME_PLACE_KM, spot, spotOf, type NearLaunch } from './launches.ts';
 import { ATTRIBUTION } from './site-catalogue.ts';
 import { UpstreamLimitError, type LaunchClient } from './upstream.ts';
 
@@ -24,25 +24,22 @@ interface FindRequest extends Place {
 }
 
 
-/** Radii a past call without one tries, largest first, until its tiles fit `TILE_BUDGET`. */
-const PAST_RADII = [200, 100, 50];
-/** A day row lists this many launches when the call asks for more days than this; `top_launches` then ranks them across days. */
-const FULL_DAYS = 3, TOP = 10;
-/** Launches listed a day; tiles one call may read, nearest first, which leaves the rest of its requests for runs and retries; and how many it unpacks at once. */
-const LISTED = 5, TILE_BUDGET = 130, TILE_READS = 4;
-/** Launches this close share their weather: the best one is listed. */
-const SAME_PLACE_KM = 3;
+/** How far a call without a radius looks; a past call narrows it only as far as its days' tiles need. */
+const RADIUS_KM = 200;
+/** The least radius_km the tool takes. */
+export const MIN_RADIUS_KM = 5;
+/** A day row lists this many launches when the call asks for more days than this; `top_launches` then ranks them across days, its best `TOP`: some 4 kB of answer. */
+const TOP = 20;
+/**
+ * Launches listed a day; tiles one call may read, nearest first; and how many it unpacks at once. The tiles are a bound on time:
+ * read four at a time from outside, 108 kept tiles took 15.5 s cold (0.57 s each, Dec 27), so 130 end inside `READ_MS`.
+ */
+const LISTED = 5, TILE_BUDGET = 130;
 /** Runs tried for a launch file, newest first. */
 const RUNS_TRIED = 3;
 /** No further tile is asked for after this long: a chat client gives up on a slow answer. */
 const READ_MS = 25_000;
 const FIND_NOT_ASSESSED = [...NOT_ASSESSED.filter(item => item !== 'launch-fit'), 'sheared-climb', 'ridge-lift'];
-
-/** Runs `work` over `items`, `TILE_READS` at a time: a full tile takes megabytes to unpack. */
-async function eachOf<T>(items: readonly T[], work: (item: T) => Promise<void>, at = TILE_READS): Promise<void> {
-  const queue = [...items];
-  await Promise.all(Array.from({ length: at }, async () => { for (let item = queue.shift(); item !== undefined; item = queue.shift()) await work(item); }));
-}
 
 function groupBy<T, K>(items: readonly T[], key: (item: T) => K): Map<K, T[]> {
   const groups = new Map<K, T[]>();
@@ -169,9 +166,11 @@ function rankDay(build: PinnedBuild, date: string, day: DayFrames, judged: reado
 const prune = (row: Record<string, unknown>) => Object.fromEntries(Object.entries(row).filter(([, value]) => value !== undefined && !(Array.isArray(value) ? !value.length : value !== null && typeof value === 'object' && !Object.keys(value).length)));
 
 /** A day of a long past range: its flags and counts, and its best launch's winning window with every hazard, caution, advisory and unchecked hour. */
-function compact({ group: { run: _run, model: _model, kind: _kind, kept_out: _out, launches, closest_hour: closest, ...day }, bestWindow: window }: ReturnType<typeof rankDay>) {
+function compact({ group: { run: _run, model: _model, kind: _kind, kept_out: out, launches, closest_hour: closest, ...day }, bestWindow: window }: ReturnType<typeof rankDay>) {
   const best = launches[0] as (typeof launches)[number] & { windows?: unknown[]; early_look?: unknown; more_windows?: number; xc?: Judged['windows'][number]['xc'] };
-  return prune({ ...day,
+  // Why most launches had no window: the commonest cause and its count.
+  const most = Object.entries(out as Record<string, number>).sort((a, b) => b[1] - a[1])[0];
+  return prune({ ...day, ...most ? { kept_out_most: { [most[0]]: most[1] } } : {},
     best_launch: best && prune({ name: best.name, lat: best.lat, lon: best.lon, distance_km: best.distance_km, ...best.launch_wind_uncertain ? { launch_wind_uncertain: true } : {},
       window: window && prune({ from: window.from, to: window.to, hours: window.hours, stars: window.stars, launch_fit: window.launch_fit, max_gust_mps: window.wind_10m.max_gust_mps,
         max_lift_above_launch_m: window.max_lift_above_launch_m, cautions: window.cautions, advisories: window.advisories }),
@@ -196,12 +195,13 @@ function topLaunches(reads: readonly DayRead[]) {
   }
   const median = (list: readonly number[]) => { const sorted = [...list].sort((a, b) => a - b), mid = sorted.length >> 1; return sorted.length ? sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2 : null; };
   const ranked = [...byLaunch.values()].filter(row => row.withWindow).sort((a, b) => b.withWindow - a.withWindow || (median(b.stars) ?? 0) - (median(a.stars) ?? 0) || b.hours - a.hours || a.item.launch.distanceKm - b.item.launch.distanceKm);
-  const listed: typeof ranked = [];
-  for (const row of ranked) if (listed.length < TOP && !listed.some(other => distanceKm(other.item.launch, row.item.launch) <= SAME_PLACE_KM)) listed.push(row);
-  return listed.map(({ item: { launch }, days, partial, withWindow, stars, hours }) => ({
+  // A 3 km cluster once, by its best launch: the count is of clusters, so it compares with the rows listed.
+  const clusters: typeof ranked = [];
+  for (const row of ranked) if (!clusters.some(other => distanceKm(other.item.launch, row.item.launch) <= SAME_PLACE_KM)) clusters.push(row);
+  return { launches_with_a_window: clusters.length, top_launches: clusters.slice(0, TOP).map(({ item: { launch }, days, partial, withWindow, stars, hours }) => ({
     name: launch.name, lat: launch.lat, lon: launch.lon, distance_km: Math.round(launch.distanceKm), altitude_msl_m: launch.altitude ?? null,
     days_with_window: withWindow, days_read: days, ...partial ? { days_partial: partial } : {}, median_best_stars: median(stars), window_hours: hours
-  }));
+  })) };
 }
 
 /** One day to read from a run: all launches asked for, or `only` those another model has no forecast for. */
@@ -212,7 +212,7 @@ interface PastRead { readonly now: number; readonly hourlyFrom?: number; readonl
 /** The `find` tool: the named launches around a place, ranked for each asked day by the window the forecast gives them. */
 export async function findLaunches(api: FindApi, request: FindRequest, { appOrigin, now: clock, signal }: Options) {
   const place = { lat: request.lat, lon: request.lon }, now = clock(), zone = resolveSiteTimeZone(place.lat, place.lon), timeZone = zone.timeZone, localToday = today(now, timeZone);
-  const radius = request.radius_km ?? 200, rules = rulesOf(request), { dates, past } = askedDates(request, localToday, 3);
+  const radius = request.radius_km ?? RADIUS_KM, rules = rulesOf(request), { dates, past } = askedDates(request, localToday, FULL_DAYS);
   const { launches: near, nearest } = await nearbyLaunches(appOrigin, place, radius, request.country?.toUpperCase(), signal);
   // A closed launch has no direction either, so one without is counted and never suggested. One that takes any wind is no slope.
   let known = near.filter(launch => launch.wind && !(rules.goal === 'wind' && launch.wind === ALL_GOOD));
@@ -308,8 +308,8 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
       if (typeof tile === 'string') { miss(here, 'kept' in build ? 'notKept' : 'missing'); return; }
       const rows = new Map(Array.from({ length: tile.latE5.length }, (_, i) => [spot(tile.latE5[i]!, tile.lonE5[i]!), i]));
       for (const launch of here) {
-        const row = rows.get(spotOf(launch));
-        // A past run's file from an older catalogue lacks the launches added since: not kept, not outside the model.
+        // A file from an older catalogue has a launch since corrected at its old spot, within 100 m; one added since is not kept, not outside the model.
+        const row = rows.get(spotOf(launch)) ?? (tile.sites === SITE_TILES.version ? undefined : nearRow(tile, launch));
         if (row === undefined) { miss([launch], tile.sites === SITE_TILES.version ? 'missing' : 'notKept'); continue; }
         for (const { date, day, only, judged, missing, past: kept } of days) {
           if (only && !only.has(launch)) continue;
@@ -322,33 +322,58 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
   };
 
   if (past) {
-    const issued = request.issued_days_before ?? 0, chosen = await pastModel(api, place, known, dates, timeZone, issued, signal), modelReason = chosen.reason;
-    // Each past day has its own run, so a call reads its tiles once a day.
-    const inModel = (radiusKm: number) => known.filter(launch => launch.distanceKm <= radiusKm && covers(chosen.model, launch));
-    const tiles = (radiusKm: number) => new Set(inModel(radiusKm).map(tileKey)).size, tried = request.radius_km !== undefined ? [radius] : PAST_RADII;
-    // A radius with no launch in it is no answer: a wider one is refused with how many days fit there instead.
-    const radiusKm = tried.find(km => tiles(km) > 0 && tiles(km) * Math.max(chosen.days, 1) <= TILE_BUDGET);
-    if (radiusKm === undefined && !tiles(tried[0]!)) throw new AskError(`The kept forecast model here (${chosen.model}) covers none of the launches within ${tried[0]} km`);
-    if (radiusKm === undefined) {
-      const at = tried.filter(km => tiles(km) > 0).at(-1) ?? tried[0]!, fit = Math.floor(TILE_BUDGET / Math.max(tiles(at), 1));
-      throw new AskError(fit ? `Too many launches over ${dates.length} past days: ask fewer days or a smaller radius_km (${fit} days fit at ${at} km)` : `Too many launches at ${at} km: ask a smaller radius_km`);
+    const issued = request.issued_days_before ?? 0, lists = await pastLists(api, place, dates, timeZone, issued, signal);
+    // Each past day has its own run, so a call reads its tiles once a day: the days with a run times the tiles must fit the call's requests, and the time to read them.
+    const fits = (days: number, count: number) => pastFits(days, count, lists.requests) && days * count <= TILE_BUDGET;
+    const daysFit = (count: number) => Math.min(pastDaysFit(count, lists.requests), Math.floor(TILE_BUDGET / count));
+    const tilesIn = (launches: readonly NearLaunch[]) => new Set(launches.map(tileKey)).size;
+    /** The model for the launches within `circle`, and the widest radius inside it whose tiles fit: on the 0.1 km the answer shows, short of the first launch whose tile does not. */
+    const choose = (circle: number) => {
+      const inside = known.filter(launch => launch.distanceKm <= circle), chosen = pastModel(lists, inside.length ? inside : known), runDays = Math.max(chosen.days, 1);
+      const inModel = inside.filter(launch => covers(chosen.model, launch)), seen = new Set<string>(), over = inModel.find(launch => { seen.add(tileKey(launch)); return !fits(runDays, seen.size); });
+      return { chosen, runDays, inModel, widest: over ? (Math.ceil(over.distanceKm * 10) - 1) / 10 : circle };
+    };
+    /** The model is chosen over the circle answered. The circle narrows to what fits, and a model that covers too little of the wider circle may cover the narrower: chosen again until the two agree. */
+    const narrowed = () => {
+      let plan = choose(radius);
+      while (plan.widest < radius) {
+        const next = choose(plan.widest);
+        if (next.chosen.model === plan.chosen.model || next.widest >= plan.widest) return { ...next, widest: plan.widest };
+        plan = next;
+      }
+      return plan;
+    };
+    // With a radius asked the circle is the pilot's: what does not fit is refused, with the narrowed circle as what would.
+    const plan = request.radius_km === undefined ? narrowed() : choose(radius), { chosen, runDays } = plan, modelReason = chosen.reason;
+    const radiusKm = request.radius_km === undefined ? plan.widest : radius, inModel = plan.inModel.filter(launch => launch.distanceKm <= radiusKm), count = tilesIn(inModel);
+    // Refused before any read, with what does fit: fewer days, or with a radius asked a narrower circle for these days.
+    if (request.radius_km === undefined && (radiusKm < MIN_RADIUS_KM || !count)) {
+      // Not even the least circle the tool takes fits: the days that do fit it.
+      const least = choose(MIN_RADIUS_KM);
+      throw new AskError(`Too many past days for one call here: ask ${Math.max(Math.min(daysFit(Math.max(tilesIn(least.inModel), 1)), dates.length - 1), 1)} days at a time`);
+    }
+    if (!count) throw new AskError(`The kept forecast model here (${chosen.model}) covers none of the launches within ${radius} km: ask a wider radius_km`);
+    if (!fits(runDays, count)) {
+      const fit = narrowed(), narrower = fit.widest >= MIN_RADIUS_KM && fit.inModel.some(launch => launch.distanceKm <= fit.widest);
+      throw new AskError(`Too many launches over ${dates.length} past days at ${radius} km: ask ${daysFit(count)} days at a time${narrower ? `, or radius_km ${fit.widest}` : ''}`);
     }
     const within = near.filter(launch => launch.distanceKm <= radiusKm);
     known = known.filter(launch => launch.distanceKm <= radiusKm);
-    const { keptSince, days: pastRows } = await pastDays(api, chosen.model, chosen.list, dates, timeZone, signal, issued);
+    const { days: pastRows } = await pastDays(api, chosen.model, chosen.list, dates, timeZone, chosen.horizonHours, signal, issued);
     const rows = pastRows.map(row => row.kind !== 'kept' ? { row } : { row, read: {
       build: row.build, date: row.date, day: dayFrames(row.build, row.date, timeZone)!, judged: [], missing: new Set<NearLaunch>(),
       past: { now: row.hourlyFrom ?? localMs(row.date, 0, timeZone), ...row.hourlyFrom === undefined ? {} : { hourlyFrom: row.hourlyFrom }, notCovered: new Set<NearLaunch>(), notKept: new Set<NearLaunch>() }
     } satisfies DayRead });
     const reads = rows.flatMap(({ read }) => read && read.day ? [read] : []);
     // Two runs at a time, TILE_READS tiles at once in all; the tile budget is taken before any read.
-    const queue = [...groupBy(reads, ({ build }) => build.manifest.buildId).values()];
+    // Newest first: when time runs out, the oldest days are the ones left unread.
+    const queue = [...groupBy(reads, ({ build }) => build.manifest.buildId).values()].reverse();
     await Promise.all([0, 1].map(async () => { for (let next = queue.shift(); next; next = queue.shift()) await readRun(next, TILE_READS / 2); }));
     if (!read && failed) throw failed;
     const most = dates.length > FULL_DAYS ? 1 : LISTED;
     const days = rows.map(({ row, read: kept }) => {
       const base = { date: row.date, weekday: weekday(row.date) };
-      if (!kept?.day) return { ...base, kind: kept ? 'no_run' : row.kind };
+      if (!kept?.day) return { ...base, kind: kept ? 'no_run' : row.kind, ...'reason' in row && row.reason ? { unread_reason: row.reason } : {} };
       const { build, judged, missing, past: facts } = kept, created = new Date(Date.parse(build.manifest.createdAt)).toISOString();
       const counts = { ...missing.size ? { launches_unread: missing.size } : {}, ...facts!.notKept.size ? { launches_not_kept: facts!.notKept.size } : {}, ...facts!.notCovered.size ? { launches_not_covered: facts!.notCovered.size } : {} };
       const runFacts = { basis: 'forecast_not_observed', run: build.manifest.buildId, ...dates.length > FULL_DAYS ? {} : { created }, lead_hours: Math.round((localMs(row.date, 13 * 60, timeZone) - Date.parse(build.manifest.cycle)) / 3_600_000),
@@ -361,15 +386,15 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
     const runIds = new Map(reads.map(({ build }) => [build.manifest.buildId, build]));
     return {
       ...head, radius_km: radiusKm, launches_in_radius: within.length, launches_without_direction: within.length - known.length,
-      ...request.radius_km === undefined && radiusKm !== radius ? { radius_reason: `${radius} km would read ${tiles(radius) * chosen.days} tiles over ${chosen.days} days` } : {},
+      ...request.radius_km === undefined && radiusKm !== radius ? { radius_reason: `the widest that ${runDays} past days fit in one call: ask fewer days for a wider circle, and pass this radius_km to compare with other calls` } : {},
       ...issued ? { issued_days_before: issued } : {},
       basis: 'forecast_not_observed', model: chosen.model, model_reason: modelReason,
-      kept_since: keptSince,
+      kept_since: lists.keptSince,
       runs: Object.fromEntries([...runIds].map(([id, build]) => [id, { cycle: build.manifest.cycle, created: build.manifest.createdAt }])),
       not_assessed: FIND_NOT_ASSESSED,
       days,
       ...rules.xc ? daysRanked(reads.flatMap(({ date, build, judged, day }) => judged.length && day.kind === 'map' ? [{ date, model: build.manifest.model, xc: byWindow(judged)[0]?.windows[0]!.xc }] : [])) : {},
-      ...dates.length > FULL_DAYS ? { top_launches: topLaunches(reads) } : {}
+      ...dates.length > FULL_DAYS ? topLaunches(reads) : {}
     };
   }
 

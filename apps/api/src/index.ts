@@ -464,21 +464,22 @@ get(ROUTES.xc, c => liveTile(c, xcTile, 'xc-v1'));
  * The launch history (`@av/contracts/history`): kept runs, a kept run's manifest and its launch tiles, after the build expires.
  * Answers are cached to the end of the UTC hour, keyed by deployment, so a withdrawn run is served for an hour at most.
  */
-const kept = (c: Context<Env>, build: (until: number) => Promise<Response>) => {
+const kept = (c: Context<Env>, url: URL, params: Record<string, string>, build: (until: number) => Promise<Response>) => {
   const until = historyUntil();
-  return cached(c.req.raw, undefined, c.executionCtx, () => build(until), `history-v1:${c.env.AV_DEPLOYMENT_ID ?? 'local'}:${until}`, until);
+  // Keyed on the query the route reads alone: no other spelling of a request is a second entry, each a miss that lists the bucket.
+  return cached(canonicalRequest(c.req.raw, url, params), undefined, c.executionCtx, () => build(until), `history-v1:${c.env.AV_DEPLOYMENT_ID ?? 'local'}:${until}`, until);
 };
-get(ROUTES.historyRuns, async c => {
-  const model = modelId(c);
-  return edgeRevalidate(await kept(c, async () => taggedJson(await keptRuns(c.env.BUCKET, model, c.executionCtx, c.req.raw.signal))));
+get(ROUTES.historyRuns, async (c, url) => {
+  const model = modelId(c), month = url.searchParams.get('month') ?? undefined;
+  return edgeRevalidate(await kept(c, url, month ? { month } : {}, async () => taggedJson(await keptRuns(c.env.BUCKET, model, month, c.executionCtx, c.req.raw.signal))));
 });
-get(ROUTES.historyRun, async c => {
+get(ROUTES.historyRun, async (c, url) => {
   const model = modelId(c), buildId = requiredParam(c, 'buildId');
-  return edgeRevalidate(await kept(c, async until => json(await keptManifest(c.env.BUCKET, model, buildId, until, c.executionCtx, c.req.raw.signal), undefined, `kept-${buildId}`)));
+  return edgeRevalidate(await kept(c, url, {}, async until => json(await keptManifest(c.env.BUCKET, model, buildId, until, c.executionCtx, c.req.raw.signal), undefined, `kept-${buildId}`)));
 });
-get(ROUTES.historyLaunches, async c => {
+get(ROUTES.historyLaunches, async (c, url) => {
   const model = modelId(c), buildId = requiredParam(c, 'buildId'), tile = { z: requiredParam(c, 'z'), x: requiredParam(c, 'x'), y: requiredParam(c, 'y') };
-  return edgeRevalidate(await kept(c, async until => {
+  return edgeRevalidate(await kept(c, url, {}, async until => {
     const m = await keptManifest(c.env.BUCKET, model, buildId, until, c.executionCtx, c.req.raw.signal);
     const { bytes, sha256 } = await historyTile(c.env.BUCKET, m, until, tile, c.executionCtx, c.req.raw.signal);
     return response(bytes, 'application/octet-stream', undefined, sha256);

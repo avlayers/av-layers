@@ -1,7 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { ApiError } from '@av/client';
 import { historyKeys, historyRuns } from '@av/contracts/history';
-import { daysWithRuns, keptList, pastDays as days } from '../src/history.ts';
+import { daysWithRuns, keptList, PAST_DAYS, pastDays as days, pastDaysFit, pastFits, pastLists, pastModel, runMonths } from '../src/history.ts';
+import { nearRow } from '../src/launches.ts';
 import type { KeptBuild, KeptRuns, LaunchClient } from '../src/upstream.ts';
 
 const HOUR = 3_600_000, signal = new AbortController().signal;
@@ -24,8 +25,9 @@ function client(runs: ReturnType<typeof run>[], options: { list?: KeptRuns | nul
   return { api: { keptRuns, keptRun } as unknown as LaunchClient, keptRun };
 }
 const zurich = 'Europe/Zurich';
-const pastDays = async (api: LaunchClient, model: string, dates: readonly string[], timeZone: string, abort: AbortSignal, issued = 0) =>
-  days(api, model, await keptList(api, model, abort), dates, timeZone, abort, issued);
+/** ICON-CH1 as the tests read it: a 120-hour reach unless a test says less. */
+const pastDays = async (api: LaunchClient, model: string, dates: readonly string[], timeZone: string, abort: AbortSignal, issued = 0, horizonHours = 120) =>
+  days(api, model, await keptList(api, model, ['2026-12'], abort), dates, timeZone, horizonHours, abort, issued);
 
 // Zurich is UTC+1 in December: 08:00-20:00 local is 07:00-19:00Z.
 it('takes the newest run made by 08:00 local that covers the day hourly, and reads each manifest once', async () => {
@@ -61,13 +63,70 @@ it('takes the first run made during the day, and leaves days after a list cut sh
   expect((await pastDays(cut.api, 'icon-ch1', ['2026-12-20', '2026-12-21'], zurich, signal)).days.map(day => day.kind)).toEqual(['kept', 'unread']);
 });
 
-it('stops at three manifests a day, and tells a failed read from a day without a run', async () => {
+it('tries two morning runs and one made during the day, and leaves a day with more to try unread', async () => {
   const short = ['04', '05', '06'].map(hour => run(`2026-12-20T${hour}:00:00Z`, `2026-12-20T${hour}:00:00Z`, 4)), good = run('2026-12-20T02:00:00Z', '2026-12-20T02:00:00Z', 30);
   const { api, keptRun } = client([good, ...short]);
-  expect((await pastDays(api, 'icon-ch1', ['2026-12-20'], zurich, signal)).days).toEqual([{ date: '2026-12-20', kind: 'no_run' }]);
-  expect(keptRun).toHaveBeenCalledTimes(3);
+  // A third morning run was never tried: the day is unread, not without a run.
+  expect((await pastDays(api, 'icon-ch1', ['2026-12-20'], zurich, signal)).days).toEqual([{ date: '2026-12-20', kind: 'unread', reason: 'runs_untried' }]);
+  expect(keptRun).toHaveBeenCalledTimes(2);
+  // The model was down and came back at 10:00: the morning's tries leave one for the run made during the day.
+  const back = run('2026-12-20T09:00:00Z', '2026-12-20T09:00:00Z', 30), recovered = client([...short, back]);
+  expect((await pastDays(recovered.api, 'icon-ch1', ['2026-12-20'], zurich, signal)).days).toEqual([{ date: '2026-12-20', kind: 'kept', build: back.build, hourlyFrom: Date.parse('2026-12-20T09:00:00Z') }]);
+  expect(recovered.keptRun).toHaveBeenCalledTimes(3);
   const failing = client([good], { failing: good.buildId });
   expect((await pastDays(failing.api, 'icon-ch1', ['2026-12-20'], zurich, signal)).days).toEqual([{ date: '2026-12-20', kind: 'unread' }]);
+});
+
+it('spends no try on a run whose reach ends before the evening', async () => {
+  const stale = ['01', '02', '03'].map(hour => run(`2026-12-19T${hour}:00:00Z`, `2026-12-19T${hour}:00:00Z`, 30)), good = run('2026-12-18T23:00:00Z', '2026-12-18T23:00:00Z', 60);
+  // A 33-hour model: only runs made after 10:00Z on the 19th reach 19:00Z on the 20th, and none was, so nothing is read.
+  const none = client([good, ...stale]);
+  expect((await pastDays(none.api, 'icon-ch1', ['2026-12-20'], zurich, signal, 0, 33)).days).toEqual([{ date: '2026-12-20', kind: 'no_run' }]);
+  expect(none.keptRun).not.toHaveBeenCalled();
+});
+
+it('takes no run made too late to have an afternoon', async () => {
+  // Made 18:30 local: it gave the day no daylight hour, so the day has no run.
+  const evening = run('2026-12-20T17:30:00Z', '2026-12-20T18:00:00Z', 20), { api, keptRun } = client([evening]);
+  expect((await pastDays(api, 'icon-ch1', ['2026-12-20'], zurich, signal)).days).toEqual([{ date: '2026-12-20', kind: 'no_run' }]);
+  expect(keptRun).not.toHaveBeenCalled();
+  // Nor does it count for choosing the model: a coarser model with the whole day is taken before it.
+  expect(daysWithRuns({ from: '', complete: true, runs: [evening] }, ['2026-12-20'], zurich, 120)).toBe(0);
+  // Made 12:20 local, hourly from 13:00: the last that counts.
+  const noon = run('2026-12-20T11:20:00Z', '2026-12-20T12:00:00Z', 20);
+  expect((await pastDays(client([noon]).api, 'icon-ch1', ['2026-12-20'], zurich, signal)).days).toMatchObject([{ kind: 'kept', hourlyFrom: Date.parse('2026-12-20T12:00:00Z') }]);
+});
+
+it('asks the months whose runs can speak for the days, and joins them', async () => {
+  // A 120-hour model: a run six days before the first day may still reach it; the day after the last is the far side of UTC.
+  expect(runMonths(['2027-02-04', '2027-03-30'], 120)).toEqual(['2027-01', '2027-02', '2027-03']);
+  expect(runMonths(['2027-02-08'], 48)).toEqual(['2027-02']);
+  expect(runMonths(['2027-02-02'], 48)).toEqual(['2027-01', '2027-02']);
+  expect(runMonths(['2027-01-31'], 48)).toEqual(['2027-01', '2027-02']);
+  // No month before the history began: days before it ask its first month, which says when that was.
+  expect(runMonths(['2026-06-01', '2026-06-02'], 48)).toEqual(['2026-12']);
+  expect(runMonths(['2026-11-30', '2026-12-02'], 48)).toEqual(['2026-12']);
+  const a = { buildId: 'a', created: '2027-01-31T05:00:00Z' }, b = { buildId: 'b', created: '2027-02-01T05:00:00Z' }, first = '2026-12-27T16:00:00.000Z';
+  const months: Record<string, KeptRuns | null> = { '2027-01': { from: '2027-01-01', first, complete: true, runs: [a] }, '2027-02': { from: '2027-02-01', first, complete: true, runs: [b] } };
+  const api = { keptRuns: vi.fn(async (_model: string, _signal: AbortSignal, month?: string) => months[month!]!) } as unknown as LaunchClient;
+  expect(await keptList(api, 'gfs', ['2027-01', '2027-02'], signal)).toEqual({ from: '2027-01-01', first, complete: true, runs: [a, b] });
+  // A month cut short ends the list there: days after it are unread, not without a run.
+  months['2027-01'] = { ...months['2027-01']!, complete: false };
+  expect(await keptList(api, 'gfs', ['2027-01', '2027-02'], signal)).toMatchObject({ complete: false, runs: [a] });
+  months['2027-02'] = null;
+  expect(await keptList(api, 'gfs', ['2027-01', '2027-02'], signal)).toBeNull();
+});
+
+it('bounds a past call by its requests alone', () => {
+  // 200 requests: the run lists, then for each day up to three manifests and its tiles.
+  expect(PAST_DAYS).toBe(49);
+  expect(pastFits(49, 1, 2)).toBe(true);
+  expect(pastFits(50, 1, 2)).toBe(false);
+  expect(pastDaysFit(1, 12)).toBe(47);
+  expect(pastFits(47, 1, 12)).toBe(true);
+  expect(pastFits(14, 10, 8)).toBe(true);
+  expect(pastFits(15, 10, 8)).toBe(false);
+  expect(pastDaysFit(10, 8)).toBe(14);
 });
 
 it('leaves every day unread when the list fails or the API has no history route', async () => {
@@ -88,6 +147,15 @@ it('reads kept runs and tiles from the history routes, and maps a withdrawn run 
   expect(await api.keptRuns('gfs', signal)).toBeNull();
   answers['/v1/history/gfs/runs'] = () => Response.json({ model: 'gfs', from: '2026-11-28', complete: true, runs: [{ buildId: 'b', created: '2026-12-20T00:00:00.000Z' }] });
   expect(await api.keptRuns('gfs', signal)).toMatchObject({ runs: [{ buildId: 'b' }] });
+  // The month goes in the query; an API from before months refuses it, and is asked for what it lists.
+  const asked: string[] = [];
+  const old = new LaunchClient({ baseUrl: 'https://api.internal', fetchImpl: async input => {
+    const url = new URL(String(input instanceof Request ? input.url : input));
+    asked.push(url.search);
+    return url.search ? new Response(JSON.stringify({ title: 'invalid-query', status: 400 }), { status: 400, headers: { 'content-type': 'application/problem+json' } }) : answers['/v1/history/gfs/runs']!();
+  } });
+  expect(await old.keptRuns('gfs', signal, '2026-12')).toMatchObject({ runs: [{ buildId: 'b' }] });
+  expect(asked).toEqual(['?month=2026-12', '']);
   answers['/v1/history/gfs/runs/b'] = () => problem('not-kept');
   expect(await api.keptRun('gfs', 'b', signal)).toBeNull();
   answers['/v1/history/gfs/runs/b/launches/8/1/2'] = () => problem('not-kept');
@@ -114,6 +182,33 @@ it('counts for the model choice only runs that reach the day, made as early as a
   // A 33-hour model made on Friday does not reach Sunday evening.
   expect(daysWithRuns(list, ['2026-12-20'], zurich, 33, 2)).toBe(0);
   expect(daysWithRuns(list, ['2026-12-20'], zurich, 120, 3)).toBe(0);
+  // Any run whose reach holds the day counts, however old: a week-long model made on Monday reaches Sunday.
+  expect(daysWithRuns({ ...list, runs: [{ buildId: 'm', created: '2026-12-14T05:00:00Z' }] }, ['2026-12-20'], zurich, 168)).toBe(1);
+});
+
+it('says the history goes back as far as any model here does, and chooses over the launches given', async () => {
+  // Bern: ICON-CH1 kept from the 31st, coarser models from the 30th.
+  const bern = { lat: 46.95, lon: 7.45 }, created = (model: string) => model === 'icon-ch1' ? '2027-01-31T03:00:00.000Z' : '2027-01-30T03:00:00.000Z';
+  const keptRuns = vi.fn(async (model: string, _signal: AbortSignal, month?: string) => ({ from: `${month}-01`, first: created(model), complete: true, runs: created(model).startsWith(month!) ? [{ buildId: model, created: created(model) }] : [] }));
+  const api = { keptRuns } as unknown as LaunchClient;
+  const before = await pastLists(api, bern, ['2027-01-25', '2027-01-26'], zurich, 0, signal);
+  expect(before.keptSince).toBe('2027-01-30');
+  expect(before.requests).toBe(keptRuns.mock.calls.length);
+  const day = await pastLists(api, bern, ['2027-01-30'], zurich, 0, signal), chosen = pastModel(day, [bern]);
+  expect(chosen).toMatchObject({ reason: 'finest_with_every_day', days: 1 });
+  expect(chosen.model).not.toBe('icon-ch1');
+  // A launch far outside the fine models leaves the choice to those that cover most of what is asked.
+  expect(pastModel(await pastLists(api, bern, ['2027-01-31'], zurich, 0, signal), [bern]).model).toBe('icon-ch1');
+  expect(pastModel(await pastLists(api, bern, ['2027-01-31'], zurich, 0, signal), [bern, { lat: 60, lon: 25 }, { lat: 61, lon: 25 }]).model).not.toBe('icon-ch1');
+});
+
+it('finds an older catalogue\'s row at a launch since corrected, and none for one added since', () => {
+  const tile = { latE5: Int32Array.of(4_650_000, 4_660_000), lonE5: Int32Array.of(1_000_000, 1_000_000) };
+  // 50 m north of the first row.
+  expect(nearRow(tile, { lat: 46.50045, lon: 10 })).toBe(0);
+  expect(nearRow(tile, { lat: 46.6, lon: 10.0005 })).toBe(1);
+  // 220 m off: another launch.
+  expect(nearRow(tile, { lat: 46.502, lon: 10 })).toBeUndefined();
 });
 
 it('marks unproven days unread with zero manifest calls on truncated lists, and restores controls when complete', async () => {
