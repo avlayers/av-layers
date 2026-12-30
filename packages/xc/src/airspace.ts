@@ -37,7 +37,7 @@ type BlockingAirspace =
   | { readonly kind: 'ceiling'; readonly floorM: number; readonly datum: 'MSL' | 'AGL' };
 
 /** The airspace along one leg. `t0` and `t1` are shares of the leg, 0 to 1. */
-interface LegAirspace {
+export interface LegAirspace {
   maxAltitudeM(t0: number, t1: number, groundM: number): number;
   touchesDanger(t0: number, t1: number, groundM: number, altLoM: number, altHiM: number): boolean;
 }
@@ -47,7 +47,7 @@ export interface XcAirspaceIndex {
   maxAltitudeM(lat: number, lon: number, groundM: number): number;
   readonly blockingCeiling?: (lat: number, lon: number, groundM: number) => BlockingAirspace | null;
   readonly hasFreeCarveout?: (lat: number, lon: number, groundM: number) => boolean;
-  readonly traceLeg?: (lat0: number, lon0: number, lat1: number, lon1: number) => LegAirspace;
+  readonly traceLeg: (lat0: number, lon0: number, lat1: number, lon1: number) => LegAirspace;
   readonly touchesDanger?: (lat: number, lon: number, groundM: number, altM: number, altHiM?: number) => boolean;
 }
 
@@ -340,7 +340,7 @@ function pushSpans(p: AirspacePoly, ax: number, ay: number, bx: number, by: numb
   const cuts: number[] = [];
   pushSegPolyTs(p, ax, ay, bx, by, cuts);
   if (!cuts.length) {
-    if (containsPt(p, ax, ay)) out.push({ p, t0: tA, t1: tB });
+    if (containsPt(p, 0.5 * (ax + bx), 0.5 * (ay + by))) out.push({ p, t0: tA, t1: tB });
     return;
   }
   cuts.sort((a, b) => a - b);
@@ -362,6 +362,17 @@ function pushSpans(p: AirspacePoly, ax: number, ay: number, bx: number, by: numb
       covered = false;
     }
   }
+}
+
+/** In leg order, with the stretches that bin borders and pieces split joined again. */
+function joined(spans: Span[]): Span[] {
+  const last = new Map<AirspacePoly, Span>();
+  return spans.sort((a, b) => a.t0 - b.t0).filter(s => {
+    const l = last.get(s.p);
+    if (l && s.t0 - l.t1 <= 1e-9) { l.t1 = Math.max(l.t1, s.t1); return false; }
+    last.set(s.p, s);
+    return true;
+  });
 }
 
 /** Height limit where free-flight sectors open a control zone over all of `t0..t1`, else `-Infinity`. A sector that is only touched stays shut. */
@@ -496,7 +507,7 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
       return Number.isFinite(idx.maxAltitudeM(lat, lon, groundM)) && lastFree;
     },
     traceLeg(lat0: number, lon0: number, lat1: number, lon1: number): LegAirspace {
-      const caps: Span[] = [], frees: Span[] = [], dangers: Span[] = [];
+      let caps: Span[] = [], frees: Span[] = [], dangers: Span[] = [];
       const dLat = lat1 - lat0, dLon = ((((lon1 - lon0 + 180) % 360) + 360) % 360) - 180;
       // Short enough that a straight piece on the tile stays within 3 m of the leg.
       const n = empty ? 0 : Math.max(1, Math.ceil(Math.abs(dLat) / 0.05));
@@ -509,7 +520,7 @@ export function createXcAirspaceIndex(tiles: ReadonlyMap<number, DecodedAirspace
           }
         });
       }
-      for (const list of [caps, dangers]) list.sort((a, b) => a.t0 - b.t0);
+      caps = joined(caps); frees = joined(frees); dangers = joined(dangers);
       return {
         maxAltitudeM(t0: number, t1: number, groundM: number): number {
           const g = Number.isFinite(groundM) ? groundM : 0;
