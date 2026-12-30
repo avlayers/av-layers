@@ -306,10 +306,10 @@ const INCLUDE = 'Include controlled airspace';
 export function XcFinder() {
   const [origin, inView] = xcOrigin();
   const rows = useRef<HTMLDivElement>(null);
-  useEffect(
-    () => rows.current?.querySelector('.xc-task[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' }),
-    []
-  );
+  /* A wide screen scrolls the whole pane, and with it the verdict. */
+  useEffect(() => {
+    if (!isWide()) rows.current?.querySelector('.xc-task[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, []);
   return (
     <div class="rows" data-scroll ref={rows}>
       <div class="xc-wing">

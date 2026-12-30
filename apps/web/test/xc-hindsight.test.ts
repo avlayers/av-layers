@@ -46,6 +46,9 @@ describe('XC whole-day defaults, FAI score badge, and 1-tap Launch -> Route', ()
     expect([S.route.suggestedMode, pressed()]).toEqual(['open', ['route-xc:open.1']]);
     const seen = vi.spyOn(Element.prototype, 'scrollIntoView');
     await go('route-page:legs', 'route-page:xc');
+    expect(seen).not.toHaveBeenCalled();
+    resize(PHONE);
+    await go('route-page:legs', 'route-page:xc');
     expect(seen.mock.contexts).toEqual([row('open.1')]);
   });
 
