@@ -106,8 +106,6 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
   const syncReservation = (): void => {
     const raster = options.raster();
     if (!raster) return;
-    const active = wanted();
-    raster.setWindActive(active, active || Boolean(session.resident) || cache.allocatedBytes > 0);
     const prepared = allReady(), changed = prepared !== horizonPrepared;
     horizonPrepared = prepared;
     options.preparationChanged();
@@ -118,7 +116,6 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
     apiBaseUrl: options.apiBaseUrl, map: options.map, lowMemory: options.lowMemory, scheduler: options.scheduler, cache, budget: options.budget,
     selectedPending: options.selectedPending,
     relieveDisplay: () => relieve(Math.max(1, protectedBytes())) || overlay.relievePressure(),
-    overlay: { setWindActive: (active, resident) => options.raster()?.setWindActive(active, resident) },
     field: overlay,
     publish: {
       status: status => writer.wind({ status }),

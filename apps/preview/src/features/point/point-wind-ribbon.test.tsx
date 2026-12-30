@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render } from 'preact';
+import { options, render, type VNode } from 'preact';
 import { act } from 'preact/test-utils';
 import { starHour } from '~tests/hour-fixture';
 import { assessHour, type PointCardValues, type PointSeries } from '@av/client';
@@ -631,30 +631,36 @@ describe('PointCard + PointWindRibbon', () => {
 
   it('pulls down to close a failed point or fold the open wind ribbon on a phone', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('max-width') }));
-    const w = makeHourlyWorld();
-    w.store.writer.point({ failed: true, windOpen: true });
-    act(() => render(<App store={w.store} commands={w.as} />, host));
-    await vi.dynamicImportSettled();
+    try {
+      const w = makeHourlyWorld();
+      w.store.writer.point({ failed: true, windOpen: true });
+      act(() => render(<App store={w.store} commands={w.as} />, host));
+      await vi.dynamicImportSettled();
 
-    expect(host.querySelector('.point-rose-btn')).toBeNull();
-    const grip = host.querySelector('.sh-place .sh-grip')!;
-    const pullDown = () => {
-      pointer(grip, 'pointerdown', { clientY: 500 });
-      pointer(grip, 'pointermove', { clientY: 596 });
-      pointer(grip, 'pointerup', { clientY: 596, buttons: 0 });
-    };
-    pullDown();
-    expect(w.commands.closePoint).toHaveBeenCalledOnce();
-    expect(w.commands.togglePointWind).not.toHaveBeenCalled();
+      expect(host.querySelector('.point-rose-btn')).toBeNull();
+      const grip = host.querySelector('.sh-place .sh-grip')!;
+      const pullDown = () => {
+        pointer(grip, 'pointerdown', { clientY: 500 });
+        pointer(grip, 'pointermove', { clientY: 596 });
+        pointer(grip, 'pointerup', { clientY: 596, buttons: 0 });
+        // Consume the trailing capture click-suppressor attached to document by sheet-drag.
+        grip.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      };
+      pullDown();
+      expect(w.commands.closePoint).toHaveBeenCalledOnce();
+      expect(w.commands.togglePointWind).not.toHaveBeenCalled();
 
-    w.commands.closePoint.mockClear();
-    w.store.writer.point({ failed: false, windOpen: true });
-    render(<App store={w.store} commands={w.as} />, host);
-    await vi.waitFor(() => expect(host.querySelector('#point-wind-ribbon')).not.toBeNull());
+      w.commands.closePoint.mockClear();
+      w.store.writer.point({ failed: false, windOpen: true });
+      render(<App store={w.store} commands={w.as} />, host);
+      await vi.waitFor(() => expect(host.querySelector('#point-wind-ribbon')).not.toBeNull());
 
-    pullDown();
-    expect(w.commands.togglePointWind).toHaveBeenCalledExactlyOnceWith(false);
-    expect(w.commands.closePoint).not.toHaveBeenCalled();
+      pullDown();
+      expect(w.commands.togglePointWind).toHaveBeenCalledExactlyOnceWith(false);
+      expect(w.commands.closePoint).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('preserves >= 60 km/h skyHazard, 31 km/h yellow gust swatch, and non-lee spoken text on the selected 750 m AGL hour (#1022)', () => {
@@ -687,5 +693,39 @@ describe('PointCard + PointWindRibbon', () => {
     const spoken = host.querySelector('.pw-track[role="slider"]')?.getAttribute('aria-valuetext') ?? '';
     expect(spoken).toContain('strong wind aloft');
     expect(spoken).not.toContain(', lee');
+  });
+
+  it('does not re-render when unrelated forecast.mapCenter or intent.opacity fields change', () => {
+    const w = makeHourlyWorld();
+    let renders = 0;
+    const opts = options as unknown as { __r?: (vnode: VNode) => void };
+    const prev = opts.__r;
+    opts.__r = (vnode: VNode) => {
+      if (vnode.type === PointWindRibbon) renders++;
+      prev?.(vnode);
+    };
+    try {
+      act(() => render(<PointWindRibbon store={w.store} commands={w.as} onClose={vi.fn()} />, host));
+      expect(renders).toBe(1);
+
+      renders = 0;
+      act(() => {
+        w.store.writer.forecast({ mapCenter: { lat: 46.5, lng: 7.5 } });
+        w.store.writer.intent({
+          opacityChoices: { [`${w.store.view.intent.value.theme}:lift`]: 0.42 },
+          windStyle: 'trails',
+          windPaused: true
+        });
+      });
+      expect(w.store.view.intent.value.opacity).toBe(0.42);
+      expect(renders).toBe(0);
+
+      // Clicking a rung reads the latest windStyle/windPaused via peek() without having re-rendered.
+      act(() => { host.querySelector<HTMLButtonElement>('.pw-rung[data-wind-rung="250"]')!.click(); });
+      expect(w.commands.setWind).toHaveBeenCalledWith({ style: 'trails', visible: true, paused: true, height: 250 });
+      expect(renders).toBe(1);
+    } finally {
+      opts.__r = prev;
+    }
   });
 });

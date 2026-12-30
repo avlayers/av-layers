@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { nearestTurn, reticleParts, windArrow } from './map-reticle';
+import { Window } from 'happy-dom';
+import { installMapReticle, nearestTurn, reticleParts, windArrow } from './map-reticle';
 import type { NumericReadout } from './lift-map-overlay';
 
 const reading = (layer: NumericReadout['layer'], value: number | null, status: NumericReadout['status'] = 'valid'): NumericReadout =>
@@ -56,5 +57,95 @@ it('projects downwind along a pitched slope without changing the meteorological 
       project: ([x, y]: [number, number]) => ({ x: x * Math.cos(angle) - y * Math.sin(angle), y: -(x * Math.sin(angle) + y * Math.cos(angle)) / 2 })
     };
     expect(Math.abs(windArrow(map as never, 0, 0, wind.fromDeg!))).toBeCloseTo(rotation);
+  }
+});
+
+it('skips redundant innerHTML and textContent writes when repeated paints produce identical reticle parts', () => {
+  const win = new Window({ url: 'http://localhost/' });
+  const doc = win.document as unknown as Document;
+  const container = doc.createElement('div');
+  doc.body.append(container);
+  Object.assign(win, { matchMedia: () => ({ matches: true }) });
+  const rafQueue: Array<() => void> = [];
+  const origRaf = globalThis.requestAnimationFrame, origCancelRaf = globalThis.cancelAnimationFrame;
+  let nextId = 0;
+  globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => { rafQueue.push(() => cb(0)); return ++nextId; }) as typeof requestAnimationFrame;
+  globalThis.cancelAnimationFrame = (() => {}) as typeof cancelAnimationFrame;
+  const flushRaf = () => { while (rafQueue.length) rafQueue.shift()!(); };
+
+  const handlers = new Map<string, Set<(event?: { originalEvent?: unknown }) => void>>();
+  const map = {
+    getContainer: () => container,
+    getPitch: () => 0,
+    getBearing: () => 0,
+    getZoom: () => 10,
+    project: () => ({ x: 100, y: 100 }),
+    unproject: () => ({ lat: 46, lng: 7 }),
+    on: (ev: string, fn: (event?: { originalEvent?: unknown }) => void) => { (handlers.get(ev) ?? handlers.set(ev, new Set()).get(ev)!).add(fn); },
+    off: (ev: string, fn: (event?: { originalEvent?: unknown }) => void) => { handlers.get(ev)?.delete(fn); }
+  };
+
+  let currentReadout: NumericReadout = reading('usable-lift-agl', 2150);
+  let currentWind = southWest;
+  const reticle = installMapReticle(map as never, {
+    read: () => currentReadout,
+    wind: () => currentWind,
+    height: () => 'lift',
+    units: () => 'metric',
+    enabled: () => true,
+    anchor: () => null,
+    bounds: () => ({ top: 0, bottom: 200, width: 200, left: 0, right: 200 })
+  });
+
+  try {
+    const fieldEl = container.querySelector<HTMLElement>('.reticle-field')!;
+    const windEl = container.querySelector<HTMLElement>('.reticle-wind')!;
+    const tagEl = container.querySelector<HTMLElement>('.reticle-tag')!;
+    const innerDesc = Object.getOwnPropertyDescriptor(win.Element.prototype, 'innerHTML')!;
+    const textDesc = Object.getOwnPropertyDescriptor(win.Node.prototype, 'textContent')!;
+    let fieldWrites = 0, windWrites = 0, tagWrites = 0;
+    Object.defineProperty(fieldEl, 'innerHTML', {
+      configurable: true,
+      get: () => innerDesc.get!.call(fieldEl),
+      set: (value: string) => { fieldWrites++; innerDesc.set!.call(fieldEl, value); }
+    });
+    Object.defineProperty(windEl, 'innerHTML', {
+      configurable: true,
+      get: () => innerDesc.get!.call(windEl),
+      set: (value: string) => { windWrites++; innerDesc.set!.call(windEl, value); }
+    });
+    Object.defineProperty(tagEl, 'textContent', {
+      configurable: true,
+      get: () => textDesc.get!.call(tagEl),
+      set: (value: string) => { tagWrites++; textDesc.set!.call(tagEl, value); }
+    });
+
+    // First paint populates field, wind, and tag once.
+    reticle.hold();
+    expect([fieldWrites, windWrites, tagWrites]).toEqual([1, 1, 1]);
+
+    // Repeated paints with identical readout and wind skip redundant DOM writes.
+    for (let i = 0; i < 4; i++) {
+      reticle.refresh();
+      flushRaf();
+    }
+    expect([fieldWrites, windWrites, tagWrites]).toEqual([1, 1, 1]);
+
+    // Changing only readout rewrites field without touching wind or tag.
+    currentReadout = reading('usable-lift-agl', 2400);
+    reticle.refresh();
+    flushRaf();
+    expect([fieldWrites, windWrites, tagWrites]).toEqual([2, 1, 1]);
+    expect(fieldEl.innerHTML).toContain('2,400 m');
+
+    // Changing only wind rewrites wind without touching field or tag.
+    currentWind = { u: 8, v: 8 };
+    reticle.refresh();
+    flushRaf();
+    expect([fieldWrites, windWrites, tagWrites]).toEqual([2, 2, 1]);
+  } finally {
+    reticle.destroy();
+    globalThis.requestAnimationFrame = origRaf;
+    globalThis.cancelAnimationFrame = origCancelRaf;
   }
 });

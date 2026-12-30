@@ -34,7 +34,6 @@ interface WindSessionOptions {
   readonly budget?: PreparationBudget;
   readonly selectedPending?: (pending: boolean) => void;
   readonly relieveDisplay?: () => boolean;
-  readonly overlay: { setWindActive(active: boolean, resident: boolean): void };
   readonly field: Partial<Pick<WindOverlay, 'renderState' | 'onDraw'>> & {
     install?(field: WindField, prepared: WindPreparedGrid | null, mode: 'replace' | 'swap', frame?: string | null): void;
     setField(field: WindField, mode: 'replace' | 'swap', frame?: string | null): void;
@@ -366,7 +365,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       displayFailure = null;
       jobs.clear(); failures.clear(); releaseLimit(); build = null; lastFrame = null; viewKey = '';
       syncGroundM(null);
-      setPending(false); options.overlay.setWindActive(false, false); publish.status('unavailable'); publish.reservation();
+      setPending(false); publish.status('unavailable'); publish.reservation();
     }
   }
   function hintedFrames(frames: readonly string[]): string[] {
@@ -381,10 +380,13 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   function ordered(): string[] {
     const s = state();
     if (!s.build || !s.selectedFrame) return [];
-    const frames = renderedFrames(s.build.manifest).map(frame => frame.id), index = frames.indexOf(s.selectedFrame);
+    const frames = renderedFrames(s.build.manifest).map(frame => frame.id);
+    const frameIndex = new Map<string, number>();
+    for (let i = 0; i < frames.length; i++) if (!frameIndex.has(frames[i]!)) frameIndex.set(frames[i]!, i);
+    const index = frameIndex.get(s.selectedFrame) ?? -1;
     if (index < 0) return [];
     const byDistance = frames.slice().sort((a, b) => {
-      const da = frames.indexOf(a) - index, db = frames.indexOf(b) - index;
+      const da = frameIndex.get(a)! - index, db = frameIndex.get(b)! - index;
       return Math.abs(da) - Math.abs(db) || (db * direction - da * direction);
     });
     const hinted = hintedFrames(frames);
@@ -566,7 +568,6 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     publish.status(options.replacementFailed() || failure || displayFailed ? 'unavailable'
       : available && (!draw || installed === job) ? (cameraBelowTerrain(job, s.height, ref) ? 'below-terrain' : drawStatus(draw))
       : active() ? 'loading' : 'unavailable');
-    options.overlay.setWindActive(active(), jobs.size > 0);
     publish.reservation();
     ensureAloft();
     scheduleWarm();
@@ -812,9 +813,9 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       upgradeBlocked = null; upgradeKey = ''; schedule();
     }
     if (!blocked()) return;
-    const evicted = options.cache.evictUnreferenced?.() ?? 0;
+    options.cache.evictUnreferenced?.();
     let wakeAdmission = false, wakePreparation = false;
-    if (numericBlocked && options.cache.allocatedBytes < blockedNumericBytes && (evicted > 0 || options.cache.allocatedBytes < blockedNumericBytes)) {
+    if (numericBlocked && options.cache.allocatedBytes < blockedNumericBytes) {
       numericBlocked = false; wakeAdmission = true;
     }
     if ((acquisitionBlocked || preparationBlocked) && sharedBytes() < blockedSharedBytes) {

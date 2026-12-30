@@ -1,4 +1,4 @@
-import type { Map } from 'maplibre-gl';
+import { LngLatBounds, type Map } from 'maplibre-gl';
 import { describe, expect, it, vi } from 'vitest';
 import { pointCardValues, type PinnedBuild, type PointFrame } from '@av/client';
 import { nativeMethodId } from '@av/contracts/layers';
@@ -8,7 +8,7 @@ import { metresPerPixel } from '../map/mercator';
 import type { ChannelView } from '../../channels/channel';
 import { roseFit } from '../point/point-widgets';
 import { SiteCatalog, tileKey } from './site-catalog';
-import { SitesChannel, snapRadius } from './sites-layer';
+import { inBounds, SitesChannel, snapRadius } from './sites-layer';
 import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, siteMarksVersion, type LaunchWind } from './launch-fit';
 import { hourLaunchHazard } from './site-hazards';
 import { spotKey } from './saved-places';
@@ -36,7 +36,7 @@ function fakeMap() {
     fire: (event: string) => [...handlers[event] ?? []].forEach(handler => handler()),
     getZoom: () => map.zoom, styled: true,
     getCenter: () => ({ lat: 46, lng: map.lon }),
-    getBounds: () => ({ getWest: () => map.lon - 0.5, getEast: () => map.lon + 0.5, getSouth: () => 45.8, getNorth: () => 46.2, contains: ([lon, lat]: [number, number]) => Math.abs(lon - map.lon) <= 0.5 && lat >= 45.8 && lat <= 46.2 }),
+    getBounds: () => ({ getWest: () => map.lon - 0.5, getEast: () => map.lon + 0.5, getSouth: () => 45.8, getNorth: () => 46.2 }),
     getLayer: (id: string) => layers[id], getSource: (id: string) => sources[id],
     addSource: vi.fn((id: string, spec: Spec) => { if (!map.styled) throw new Error('Style is not done loading'); sources[id] = { ...spec, updateData: vi.fn() }; }),
     addLayer: vi.fn((spec: { id: string }, before?: string) => { layers[spec.id] = { ...spec, before }; }),
@@ -70,6 +70,44 @@ describe('snapRadius', () => {
     expect(snapRadius(46, 8, 24)).toBe(2_000);
     expect(snapRadius(46, 13, 24)).toBeCloseTo(24 * metresPerPixel(46, 13), 6);
     expect(snapRadius(46, 13, 36)).toBeCloseTo(snapRadius(46, 13, 24) * 1.5, 6);
+  });
+});
+
+describe('inBounds', () => {
+  it('matches MapLibre LngLatBounds.contains across west <= east, west > east, boundaries, and NaN', () => {
+    const standard = { west: 6.5, east: 7.5, south: 45.8, north: 46.2 };
+    const standardMl = new LngLatBounds([standard.west, standard.south], [standard.east, standard.north]);
+    for (const [lon, lat, expected] of [
+      [7, 46, true],
+      [6.5, 45.8, true],
+      [7.5, 46.2, true],
+      [6.49, 46, false],
+      [7.51, 46, false],
+      [7, 45.79, false],
+      [7, 46.21, false]
+    ] as const) {
+      expect(inBounds(standard, lon, lat)).toBe(expected);
+      expect(inBounds(standard, lon, lat)).toBe(standardMl.contains([lon, lat]));
+    }
+
+    const inverted = { west: 170, east: -170, south: -45, north: -35 };
+    const invertedMl = new LngLatBounds([inverted.west, inverted.south], [inverted.east, inverted.north]);
+    for (const [lon, lat, expected] of [
+      [0, -40, true],
+      [170, -45, true],
+      [-170, -35, true],
+      [175, -40, false],
+      [-175, -40, false],
+      [0, -46, false]
+    ] as const) {
+      expect(inBounds(inverted, lon, lat)).toBe(expected);
+      expect(inBounds(inverted, lon, lat)).toBe(invertedMl.contains([lon, lat]));
+    }
+
+    expect(inBounds(standard, Number.NaN, 46)).toBe(false);
+    expect(inBounds(standard, 7, Number.NaN)).toBe(false);
+    expect(inBounds({ ...standard, west: Number.NaN }, 7, 46)).toBe(false);
+    expect(inBounds({ ...standard, south: Number.NaN }, 7, 46)).toBe(false);
   });
 });
 
