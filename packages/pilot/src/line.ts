@@ -41,8 +41,8 @@ export function lineInBox(points: readonly Pos[], box: Box): boolean {
     // Move the whole leg to the visible world, including across the date line.
     const mid = (x + u) / 2;
     const dx = xNear(mid, middle) - mid;
-    const a: Pos = [x + dx, y],
-      b: Pos = [u + dx, v];
+    const a: Pos = [x + dx, y];
+    const b: Pos = [u + dx, v];
     if (corners.some((corner, j) => doMeet(a, b, corner, corners[(j + 1) % corners.length]!))) return true;
   }
   return false;
