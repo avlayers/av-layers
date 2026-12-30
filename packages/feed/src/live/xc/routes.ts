@@ -48,15 +48,19 @@ function toEstimate(res: RouteEstimateResponse, run: LiveRun, origin: Standing, 
     routes: res.routes.map(r => {
       const last = r.turnpoints.length - 1;
       const pts = routeLine(r.turnpoints.map((tp, i) => (i === 0 || (r.closed && i === last) ? origin : tp)));
-      const turnpoints = r.turnpoints.map(({ name, groundM }, i) => ({ at: pts[i]!, name, groundM }));
+      const turnpoints = r.turnpoints.map((tp, i) => ({
+        at: pts[i]!,
+        ...(tp.name && { name: tp.name }),
+        ...(tp.groundM !== undefined && { groundM: tp.groundM })
+      }));
       const legSpeeds =
         r.legSpeedsKmh?.length === last ? r.legSpeedsKmh.map(v => Math.max(0.5, v * KMH_TO_MPS)) : undefined;
       const launchDwellS = (r.launchDwellSeconds ?? 0) > 0 ? Math.round(r.launchDwellSeconds!) : undefined;
       return {
         ...r,
         metres: lengthOf(r.closed && last === 4 ? [pts[1]!, pts[2]!, pts[3]!, pts[1]!] : pts) || r.distanceKm * 1000,
-        legSpeeds,
-        launchDwellS,
+        ...(legSpeeds && { legSpeeds }),
+        ...(launchDwellS && { launchDwellS }),
         startMs: Date.parse(r.startTime),
         arrivalMs: Date.parse(r.arrivalTime),
         averageSpeedMps: r.averageSpeedKmh * KMH_TO_MPS,
@@ -117,7 +121,7 @@ export function createXcRoutes({
               lon,
               time,
               polar,
-              controlled,
+              ...(controlled && { controlled }),
               ...(ground !== undefined && { ground }),
               priority: 'foreground',
               signal
