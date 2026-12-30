@@ -4,6 +4,9 @@ import { clockAt, LOADING, mapReading, ready } from '@av/feed';
 import { xy } from '@av/pilot';
 import { leaveSections } from '../src/core/navigation.ts';
 import { middle, S } from '../src/core/state.ts';
+import { barsName } from '../src/core/bars.ts';
+import { keptRoute } from '../src/core/routes.ts';
+import { inViewRoute, xcOrigin } from '../src/route/commands.ts';
 import { handOver } from '../src/map/camera.ts';
 import { changed, DESKTOP, feed, go, open, PHONE, resize, setLine, settle, textOf, use } from './app.ts';
 import { unflyableEstimate } from './xc-crossing.ts';
@@ -142,5 +145,25 @@ describe('XC whole-day defaults, FAI score badge, and 1-tap Launch -> Route', ()
     expect(reliefSpy).not.toHaveBeenCalled();
     expect(textOf('.wave-blank')).toContain('No signal');
     use(feed);
+  });
+
+  it('releases the origin in the empty corner of a saved route and restores it along a visible leg', async () => {
+    resize(DESKTOP);
+    const panTo = async ([x, y]: readonly number[], k: number) => {
+      Object.assign(S.map, { x, y, k });
+      await settle();
+    };
+    const start = xy(47.16, 11.2);
+    const end = xy(47.41, 11.86);
+    await open(setLine(start, xy(47.41, 11.2), end), 'route-keep', 'route-page:xc');
+    const line = S.route.points;
+    S.extent = null;
+    await panTo(xy(47.16, 11.86), 8);
+    expect([inViewRoute(), xcOrigin()[1], barsName() === 'Start']).toEqual([false, false, false]);
+    expect(xcOrigin()[0]?.lon).toBeCloseTo(11.86, 1);
+    await panTo(xy(47.41, 11.6), 8);
+    expect([inViewRoute(), xcOrigin()[1], barsName()]).toEqual([true, true, 'Start']);
+    expect(xcOrigin()[0]?.lon).toBeCloseTo(11.2, 1);
+    expect(keptRoute(line)?.points).toEqual(line);
   });
 });
