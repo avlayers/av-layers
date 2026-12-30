@@ -18,6 +18,8 @@ interface ReadOptions<T> {
   readonly max?: number;
   /** Greatest number of simultaneous requests of this kind. */
   readonly atOnce?: number;
+  /** A successful `undefined` means still pending. Recheck after this many ms, only on the next online read. */
+  readonly refreshPendingAfter?: number;
   /** Releases the resources of an answer when it is removed. */
   readonly release?: (value: T) => void;
   /**
@@ -38,8 +40,9 @@ interface Entry {
   lastRead: number;
   /** The running request. */
   running: Promise<void> | null;
-  /** Number of failures in a row, and the time of the next attempt, ms. */
+  /** Number of failures in a row. */
   failures: number;
+  /** Time of the next retry or refresh, ms. Infinity for a final answer. */
   retryAt: number;
 }
 const unread = (): Omit<Entry, 'load' | 'options'> => ({
@@ -48,8 +51,14 @@ const unread = (): Omit<Entry, 'load' | 'options'> => ({
   reading: LOADING,
   running: null,
   failures: 0,
-  retryAt: 0
+  retryAt: Infinity
 });
+const isDue = (held: Entry | undefined, now: number, online: () => boolean): boolean =>
+  !held || (now >= held.retryAt && (held.failures > 0 || online()));
+/** Pending data can have a usable fallback, so leave prefetch and the failure timer alone. */
+const refreshAt = (value: unknown, options: ReadOptions<unknown>, clock: () => number): number =>
+  value === undefined && options.refreshPendingAfter ? clock() + options.refreshPendingAfter : Infinity;
+
 interface Kind {
   /** Ordered by the last read. */
   readonly entries: Map<string, Entry>;
@@ -196,11 +205,12 @@ export class RequestCache {
     entries.delete(key);
     entries.set(key, entry);
     this.#prefetched?.add(entry);
-    const isDue = !held || (entry.failures > 0 && now >= entry.retryAt);
-    if (isDue && !entry.running && !this.#disposed)
+    if (!entry.running && !this.#disposed && isDue(held, now, this.#isOnline)) {
+      if (!entry.failures && entry.reading.state === 'ready') entry.reading = ready(entry.reading.value, LOADING);
       entry.running = this.#load(kind, key, entry).finally(() => {
         entry.running = null;
       });
+    }
     return entry.reading as Reading<T>;
   }
 
@@ -388,6 +398,7 @@ export class RequestCache {
       if (isBlank(value) && (value.why === 'failed' || value.why === 'offline')) this.#fail(entry, value);
       else {
         entry.failures = 0;
+        entry.retryAt = refreshAt(value, options, this.#clock);
         apply(isBlank(value) ? value : ready(value));
       }
     } catch (error) {
@@ -401,6 +412,14 @@ export class RequestCache {
   /** Keeps a partial result. The rest is requested again after a pause. */
   #fail(entry: Entry, problem: Blank): void {
     if (entry.controller.signal.aborted) return;
+    /* A failed refresh leaves the pending answer usable, including its offline fallback. */
+    const { refreshPendingAfter } = entry.options;
+    if (refreshPendingAfter && entry.reading.state === 'ready' && entry.reading.value === undefined) {
+      entry.retryAt = this.#clock() + refreshPendingAfter;
+      entry.reading = ready(undefined);
+      this.notify();
+      return;
+    }
     const waitMs = problem.preparing ? PREPARING_RETRY_MS : PAUSES[Math.min(entry.failures, PAUSES.length - 1)]!;
     entry.retryAt = this.#clock() + waitMs;
     entry.failures++;

@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { STATUS_NO_LIFT } from '@av/contracts/layers';
-import { LAUNCH_FILE_WIND_AGL_M, LAUNCH_LAYERS, LAUNCH_READ, type LaunchTile } from '@av/contracts/launch-file';
+import { LAUNCH_FILE_WIND_AGL_M, type LaunchTile } from '@av/contracts/launch-file';
 import { call, checkOf, DEFAULT_LIMITS, facts, type LatLon, type Spot } from '@av/pilot';
 import { read, RULES, strongestWind, windAt, type Fit, type Hour } from '@av/sky';
 import { STAR_CHECK_GUSTS, STAR_CHECK_WIND_ALOFT, starReasonCode } from '@av/soaring';
 import { slope } from '../../../pilot/test/noon.ts';
-import { buildOf, CYCLE, firstHours, HOUR, NOW, PLACE } from '../../test/served.ts';
+import { buildOf, CYCLE, firstHours, HOUR, NOW } from '../../test/served.ts';
+import { GROUND, LAUNCHES, tileOf, type TileSetup } from '../../test/launch-tile.ts';
 import { until } from '../../test/until.ts';
 import { clockAt } from '../clock.ts';
 import { LOADING, ready, valueOf } from '../reading.ts';
@@ -22,13 +23,9 @@ const runOf = (model: string, hours: number): LiveRun =>
 /** A fine run for a day, and a coarse one for the week. */
 const [FINE, COARSE] = [runOf('icon-eu', 36), runOf('gfs', 150)];
 const NOON = CYCLE + 11 * HOUR;
-/** Ground of the model, and the launches of a tile. */
-const GROUND = 1000;
-const LAUNCHES: readonly LatLon[] = [0, 0.01, 0.02, 0.03].map(east => ({ ...PLACE, lon: PLACE.lon + east }));
 const [LAUNCH] = LAUNCHES as [LatLon];
 const FAR = { lat: 47.1, lon: 14 };
 
-const CLEAN_REASON = starReasonCode({ status: 'valid', stars: 3, factor: 'climb', flags: 0, checks: 0 })!;
 const ALOFT_CAUTION = starReasonCode({
   status: 'valid',
   stars: 0.5,
@@ -51,71 +48,23 @@ const GUST_HAZARD = starReasonCode({
   checks: STAR_CHECK_GUSTS
 })!;
 
-/** The values of a layer; the others have 0. */
-const VALUES: Partial<Record<(typeof LAUNCH_LAYERS)[number], number>> = {
-  'star-rating': 3,
-  'star-rating-reason': CLEAN_REASON,
-  'wind-10m-u': -2,
-  'wind-gust-10m': 6,
-  'usable-lift-msl': 2600,
-  'usable-lift-agl': 1600,
-  'thermal-velocity': 1.8,
-  'thermal-top-msl': 2900,
-  'surface-lcl-msl': 2700
-};
-interface TileSetup {
-  readonly ground?: number;
-  readonly aloftMps?: number;
-  readonly aloftFromDeg?: number;
-  readonly values?: Partial<Record<(typeof LAUNCH_LAYERS)[number], number>>;
-  readonly states?: Partial<Record<(typeof LAUNCH_LAYERS)[number], number>>;
-}
 let setup: TileSetup = {};
-/** A west wind of 5 m/s 750 m above the ground, unless a test overrides `setup`. */
-function tileOf({ build: { manifest } }: LiveRun): LaunchTile {
-  const frames = manifest.frames.map(({ id }) => id);
-  /* those that the model has */
-  const layers = LAUNCH_LAYERS.filter(layer => manifest.surfaces[0]!.layers.includes(layer));
-  const hours = LAUNCHES.length * frames.length;
-  const degrees = (of: (launch: LatLon) => number): Int32Array =>
-    Int32Array.from(LAUNCHES, one => Math.round(of(one) * 1e5));
-  const each = (value: number): Float32Array => new Float32Array(hours).fill(value);
-  const values = { ...VALUES, ...setup.values };
-  const ground = setup.ground ?? GROUND;
-  const aloftMps = setup.aloftMps ?? 5;
-  const aloftFromDeg = setup.aloftFromDeg ?? 270;
-  return {
-    ...{ model: manifest.model, buildId: manifest.buildId, sites: 'test', frames, layers },
-    ...{ pge: LAUNCHES.length, osm: 0, latE5: degrees(({ lat }) => lat), lonE5: degrees(({ lon }) => lon) },
-    ...{
-      groundM: new Float32Array(LAUNCHES.length).fill(ground),
-      aloftMps: each(aloftMps),
-      aloftFromDeg: each(aloftFromDeg)
-    },
-    values: layers.map(layer => each(layer === 'cloud-cover-low' ? lowCloud : (values[layer] ?? 0))),
-    states: layers.map(layer => new Uint8Array(hours).fill(setup.states?.[layer] ?? 0)),
-    marks: layers.map(() => new Uint8Array(hours).fill(LAUNCH_READ))
-  };
-}
-/** Runs without a file, and the cover of low cloud in all others, %. */
+/** Runs without a file. */
 let late: readonly LiveRun[] = [];
-let lowCloud = 0;
-const launchTile = vi.fn(async (build: LiveRun['build']) => {
+const launchTile = vi.fn(async (build: LiveRun['build']): Promise<LaunchTile | null | undefined> => {
   const run = [FINE, COARSE].find(one => one.build === build)!;
-  return late.includes(run) ? null : tileOf(run);
+  return late.includes(run) ? null : tileOf(run, LAUNCHES, setup);
 });
 const whole = vi.fn(() => LOADING);
 /** Days of runs without a file. */
 const wholeDay = vi.fn<DayOf>(() => LOADING);
 beforeEach(() => {
   late = [];
-  lowCloud = 0;
   setup = {};
   for (const calls of [launchTile, whole, wholeDay]) calls.mockClear();
 });
-function start() {
+function start(requests = new RequestCache()) {
   const runs = { chain: () => ready([FINE, COARSE]), leaveOut: vi.fn() } as unknown as Runs;
-  const requests = new RequestCache();
   const weeks = { week: whole };
   return createLaunchFiles({ api: { launchTile }, requests, runs, clockOf: () => VIENNA, weeks, wholeDay });
 }
@@ -398,7 +347,7 @@ describe('published wind height (#1610)', () => {
 
 it('has no height of a closed layer, so a list has the whole forecast of its days, but a map with many launches does not', async () => {
   const asked = async (cover: number): Promise<readonly [list: boolean, map: boolean]> => {
-    lowCloud = cover;
+    setup = { values: { 'cloud-cover-low': cover } };
     wholeDay.mockClear();
     const files = start();
     await until(() =>
@@ -439,4 +388,26 @@ describe('the map', () => {
     expect(start().hoursAt(asked(places))).toEqual(places.map(() => null));
     expect(launchTile).not.toHaveBeenCalled();
   });
+});
+
+it('rechecks only the pending build when two runs cover the same launches', async () => {
+  let now = 0;
+  const requests = new RequestCache(
+    () => true,
+    () => now
+  );
+  const files = start(requests);
+  const day = () => valueOf(files.week(LAUNCH, LAUNCHES, BEST, NOON));
+  launchTile.mockResolvedValueOnce(undefined).mockResolvedValueOnce(null);
+  try {
+    await until(() => {
+      day();
+      expect(new Set(wholeDay.mock.calls.map(([run]) => run))).toEqual(new Set([FINE, COARSE]));
+    });
+    now = 60_000;
+    await until(() => expect(day()?.at(NOON)?.gust).toBe(6));
+    expect(launchTile.mock.calls.map(([build]) => build)).toEqual([FINE.build, COARSE.build, FINE.build]);
+  } finally {
+    requests.dispose();
+  }
 });
