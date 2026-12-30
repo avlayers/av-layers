@@ -13,6 +13,5 @@ export interface LiftSurface extends MapChannel {
   refresh(): void;
   setOpacity(value: number): void;
   setTheme(theme: MapTheme): void;
-  setWindActive(active: boolean, numericResident?: boolean): void;
   relievePressure(requiredBytes?: number): boolean;
 }
