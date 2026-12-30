@@ -5087,11 +5087,11 @@ describe('@av/xc space-time solver & task optimizer', () => {
     });
     expect(hourAtH0.routes[0]?.startFrame).toBe('h0');
 
-    // 4. Realistic-V (`48x48`, `V >= 120`) zero-route fallback across 4 blocked starts (`h0..h3`):
-    // `isLeg1Blocked` skips cached null first legs so blocked starts do not starve fallback before reaching open `h4`.
+    // 4. Realistic-V (`48x48`, `V >= 120`) zero-route fallback across 5 blocked starts (`h0..h4`):
+    // `isLeg1Blocked` skips cached null first legs so blocked starts do not starve fallback before reaching open `h5`.
     const bigLat = makeSyntheticLattice({ columns: 48, rows: 48, climbMps: 2.3, ceilingM: 2900, windU: 1.0, windV: 0 });
     const bigCells = 48 * 48, bigO = 24 * 48 + 24;
-    for (let f = 0; f < 4; f++) {
+    for (let f = 0; f < 5; f++) {
       for (let r = 22; r <= 26; r++) {
         for (let c = 22; c <= 26; c++) {
           const idx = r * 48 + c;
@@ -5100,7 +5100,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
       }
     }
     const bigSolved = solveXcOpenGrid(bigLat, XC_POLAR_PRESETS['pg-sport'], { allowWindHazard: true });
-    for (let f = 0; f < 4; f++) bigSolved.openM[f * bigCells + bigO] = 120_000 - f * 5000;
+    for (let f = 0; f < 5; f++) bigSolved.openM[f * bigCells + bigO] = 120_000 - f * 5000;
     let bigSteps = 0;
     const fbRes = suggestXcRoutes(
       bigLat,
@@ -5109,8 +5109,8 @@ describe('@av/xc space-time solver & task optimizer', () => {
     );
     expect(fbRes.routes.length).toBeGreaterThan(0);
     expect(fbRes.summary.unflyableReason).toBeNull();
-    expect(fbRes.routes[0]!.startFrame).toBe(bigLat.frames[4]!.id);
-    expect(bigSteps).toBeLessThan(10_000);
+    expect(fbRes.routes[0]!.startFrame).toBe(bigLat.frames[5]!.id);
+    expect(bigSteps).toBeLessThan(13_500);
 
     // 5. Un-climbable start hours (`canClimbOut === false`) are excluded before `activeStarts` selection:
     // top 3 inflated starts (`h0..h2`) pass `validStarts` (`climbMps = 0.16`) but fail climb-out crossing into `h3` hazard,
