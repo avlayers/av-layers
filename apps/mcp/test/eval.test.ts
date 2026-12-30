@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { calendar, loadCases, resolveCase } from '../eval/cases.ts';
+import { calendar, due, loadCases, resolveCase } from '../eval/cases.ts';
 import { createFreeze, freezeFetch, OffCassette, openFreeze } from '../eval/freeze.ts';
 import { checkCalls, compare, flagWords, score, type Row } from '../eval/grade.ts';
 import { LaunchClient, meteredForecast, PLANNING_UNITS, UpstreamLimitError } from '../src/upstream.ts';
@@ -33,6 +33,11 @@ describe('question set', () => {
     expect(calendar(byId('otago-13h'), monday)).toMatchObject({ zone: 'Pacific/Auckland', day: '2026-12-29', time: '03:30' });
     // From a Saturday, the coming Saturday is a week on.
     expect(calendar(byId('dc-weekend'), Date.parse('2027-01-02T15:00:00Z')).fill('{sat}')).toBe('2027-01-09');
+    // Past days count back, and a case waits for enough kept days.
+    expect(resolveCase(byId('past-last-week'), monday).reference_calls[0]![1]).toMatchObject({ date: '2026-12-21' });
+    expect(due(byId('past-last-week'), monday)).toBe(false);
+    expect(due(byId('past-last-week'), Date.parse('2027-01-03T12:00:00Z'))).toBe(true);
+    expect(due(byId('dc-weekend'), monday)).toBe(true);
   });
 
   it('scores tools and arguments, skipping calls that failed', () => {

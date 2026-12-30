@@ -13,7 +13,8 @@ $E summary --out $R --baseline $R0              # flips against main's run
 
 A case gives the pilot's place, units and question, the tools and arguments a good
 answer needs, and the facts: every `must` has to hold, `should` only scores. Dates
-are tokens in the pilot's calendar, such as `{d+1}`, `{sat}` or `{d+0:weekday}`.
+are tokens in the pilot's calendar, such as `{d+1}`, `{d-7}`, `{sat}` or `{d+0:weekday}`;
+a case with `after` is left out until that day, so past-day cases wait for kept runs.
 Pass held-out cases with `--cases`; summaries give them as a count only.
 
 ## Freeze
