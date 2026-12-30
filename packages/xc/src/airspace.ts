@@ -301,15 +301,16 @@ function clipSeg(ax: number, ay: number, bx: number, by: number, x0: number, y0:
   return true;
 }
 
+/** Counts a segment that ends within float error of the other's line. A cut too many is harmless; a missed one hides the rest of a zone. */
 function segsIntersect(ax: number, ay: number, bx: number, by: number, cx: number, cy: number, dx: number, dy: number): boolean {
   if (Math.max(ax, bx) < Math.min(cx, dx) || Math.min(ax, bx) > Math.max(cx, dx)
     || Math.max(ay, by) < Math.min(cy, dy) || Math.min(ay, by) > Math.max(cy, dy)) return false;
   const abx = bx - ax, aby = by - ay;
-  const d1 = abx * (cy - ay) - aby * (cx - ax), d2 = abx * (dy - ay) - aby * (dx - ax);
-  if ((d1 > 0 && d2 > 0) || (d1 < 0 && d2 < 0)) return false;
+  const d1 = abx * (cy - ay) - aby * (cx - ax), d2 = abx * (dy - ay) - aby * (dx - ax), e1 = 1e-6 * (Math.abs(abx) + Math.abs(aby));
+  if ((d1 > e1 && d2 > e1) || (d1 < -e1 && d2 < -e1)) return false;
   const cdx = dx - cx, cdy = dy - cy;
-  const d3 = cdx * (ay - cy) - cdy * (ax - cx), d4 = cdx * (by - cy) - cdy * (bx - cx);
-  return !((d3 > 0 && d4 > 0) || (d3 < 0 && d4 < 0));
+  const d3 = cdx * (ay - cy) - cdy * (ax - cx), d4 = cdx * (by - cy) - cdy * (bx - cx), e2 = 1e-6 * (Math.abs(cdx) + Math.abs(cdy));
+  return !((d3 > e2 && d4 > e2) || (d3 < -e2 && d4 < -e2));
 }
 
 function pushSegPolyTs(p: AirspacePoly, ax: number, ay: number, bx: number, by: number, out: number[]): void {
