@@ -133,7 +133,8 @@ const HOUR_DAYS = 7;
 export async function pointForecast(api: Api | PointApi, request: PointRequest, options: Options) {
   const place = { lat: request.lat, lon: request.lon }, now = options.now();
   const zone = resolveSiteTimeZone(place.lat, place.lon), timeZone = zone.timeZone, localToday = today(now, timeZone);
-  const { dates, past } = askedDates({ ...request, days: request.days ?? (request.include_night && (request.date ?? localToday) >= localToday ? 2 : undefined) }, localToday, FULL_DAYS);
+  const overnight = request.include_night && (request.date ?? localToday) >= localToday;
+  const { dates, past } = askedDates(request, localToday, overnight ? 2 : FULL_DAYS);
   const count = dates.length;
   // Every hour of a long past stretch is hundreds of kB: the hours of a few days a call, the days of as many as fit.
   if (past && count > HOUR_DAYS && (request.detail === 'hours' || request.include_night)) throw new AskError(`Hours for up to ${HOUR_DAYS} days a call: ask ${HOUR_DAYS} days at a time, or leave detail and include_night out for each day's summary`);

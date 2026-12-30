@@ -1114,6 +1114,29 @@ describe('past days', () => {
     expect((await find(good, { date: '2026-10-31', issued_days_before: 1, days: undefined }, { kept: [build] }, tomorrow)).answer.days.map(day => day.date)).toEqual(['2026-10-31']);
   });
 
+  it('shortens only the default overnight range at the last retained issue date', async () => {
+    const { lat, lon } = await languard();
+    const { client, calls } = api(good, { kept: [build] });
+    const at = { ...options, now: () => Date.parse('2026-10-31T12:00Z') };
+    const night = { lat, lon, model: 'gfs', date: '2026-10-31', issued_days_before: 1, include_night: true };
+    await expect(pointForecast(client, { ...night, days: 2 }, at)).rejects.toThrow('ask dates up to 2026-10-31');
+    expect(calls).toHaveLength(0);
+    const one = await pointForecast(client, night, at);
+    expect(one.days.map(day => day.date)).toEqual(['2026-10-31']);
+    expect(one.days).toEqual((await pointForecast(client, { ...night, days: 1 }, at)).days);
+    expect(one.days[0]).toMatchObject({ hours: expect.arrayContaining([expect.objectContaining({ local_time: '22:00' })]) });
+    const day = await pointForecast(client, { ...night, include_night: false }, at);
+    expect(day.days.map(d => d.date)).toEqual(['2026-10-31']);
+    const two = await pointForecast(client, { ...night, issued_days_before: 2 }, at);
+    expect(two.days.map(d => d.date)).toEqual(['2026-10-31', '2026-11-01']);
+    const last = await pointForecast(client, { ...night, issued_days_before: 2, date: '2026-11-01' }, at);
+    expect(last.days.map(d => d.date)).toEqual(['2026-11-01']);
+    // At 02:00 UTC on Oct 31 it is still Oct 30 at Woodstock.
+    const west = await pointForecast(client, { ...night, lat: 38.8706, lon: -78.45, date: '2026-10-30' },
+      { ...options, now: () => Date.parse('2026-10-31T02:00Z') });
+    expect(west.days.map(d => d.date)).toEqual(['2026-10-30']);
+  });
+
   it('gives a past day at a named launch from its kept launch file, as find judged it', async () => {
     const { client, calls } = api(good, { kept: [build] }), { answer } = await find(good, {}, { kept: [build] }, later);
     const best = (answer.days[0] as { groups: { launches: { name: string; lat: number; lon: number; windows: unknown }[] }[] }).groups[0]!.launches[0]!;
