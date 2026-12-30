@@ -79,7 +79,7 @@ it('admits the complete encoded, index and descriptor estimate before creating a
   const estimate = frames * (chunkBytes + fineBytes + overviewBytes + liftBytes + fieldBytes + (3 + overview.count) * 32 + 1024 + fields * 256 + (4 + fields) * 192) + 1024 + frames * 256;
   const capacity = { mapFrames: frames, numericBytes: BUILD_BUDGETS.numericBytes - estimate, estimatedPeakBytes: 0 };
   const create = (change: Partial<typeof capacity>) => () => createWindDataWriter(root, 'gfs', 'build', levels, plan, { ...capacity, ...change });
-  const reserved = 8 * 1024 * 1024 + 2 * Math.max(chunkBytes, fineBytes, overviewBytes, liftBytes);
+  const reserved = grid.width * grid.height * Uint32Array.BYTES_PER_ELEMENT + 8 * 1024 * 1024 + 2 * Math.max(chunkBytes, fineBytes, overviewBytes, liftBytes);
   expect(create({})).not.toThrow();
   expect(create({ numericBytes: capacity.numericBytes + 1 })).toThrow('Wind data exceeds build capacity');
   expect(create({ estimatedPeakBytes: BUILD_BUDGETS.workingSetBytes })).toThrow('Wind data exceeds build capacity');
@@ -529,6 +529,46 @@ describe('lift pyramid', () => {
     // Three valid inputs outvote one unavailable.
     expect(thermal(1, 0, 0)).toEqual({ stored: 950, status: STATUS_VALID });
     await expectReadBack(root, writer, plan);
+  });
+
+  it('reindexes native outputs across frames and preserves every scalar pyramid when only halo packing changes', async () => {
+    const root = await temp.dir('av-field-offsets-'), plan = pyramidPlan(), { native, fine } = plan;
+    native.wrapLongitude = true;
+    const frame = frameOf(indices(native.width * native.height));
+    const coverage = dense(fine.width, fine.height, () => true), msl = lift(stored(coverage), 1000);
+    const writer = createWindDataWriter(root, 'gfs', 'build', 1, plan, { ...oneFrame, mapFrames: 3 });
+    const write = async (id: string, inside: Cells, halo?: Cells) => {
+      const mask = dense(native.width, native.height, inside, halo);
+      mask.wrapLongitude = true;
+      const n = mask.offsets.at(-1)!, packed = { ...lift(n, 0), coverage: mask, cloud: new Uint8Array(n) };
+      const rain = lift(native.width * native.height, 0);
+      for (let y = 0; y < native.height; y++) for (let x = 0; x < native.width; x++) {
+        const cell = sparseCoverageLookup(mask, x, y);
+        if (!cell?.output) continue;
+        const value = (x + y) % 5, i = cell.offset;
+        rain.values[y * native.width + x] = packed.values[i] = value;
+        packed.cloud[i] = value % 4 << CLOUD_TIER_SHIFT;
+        if ((x + y) % 13 === 1) packed.flags[i] = STATUS_UNAVAILABLE;
+      }
+      const fields = Object.fromEntries(Object.keys(FIELD_ENCODINGS).map(layer => [layer, layer === 'precip-rate' ? rain : packed]));
+      await writer.writeFrame(frame, id, { msl, agl: msl }, prepare(plan, coverage, mask), terrainOf(stored(coverage)), undefined, fields);
+    };
+    const inside = (x: number) => x % 3 !== 0;
+    await write('full', () => true);
+    await write('halo', inside, x => !inside(x));
+    await write('sparse', inside);
+    const shard = (id: string, layer: string) => mapData(root, `${id}/field-${layer}-0.bin`);
+    for (const layer of Object.keys(FIELD_ENCODINGS)) {
+      const full = await shard('full', layer), halo = await shard('halo', layer);
+      expect(halo.equals(full), layer).toBe(false);
+      expect(halo.equals(await shard('sparse', layer)), layer).toBe(true);
+    }
+    const rain = fieldAt(unplane(await shard('halo', 'precip-rate'), FIELD_CHUNK_BYTES, 3));
+    expect(rain(0, 0, 0).status).toBe(STATUS_OUTSIDE);
+    expect(rain(0, 1, 0)).toEqual({ stored: 100, status: STATUS_VALID });
+    const full = fieldAt(unplane(await shard('full', 'precip-rate'), FIELD_CHUNK_BYTES, 3));
+    expect(full(0, 0, 0).status).toBe(STATUS_VALID);
+    expect(full(1, native.width - 64, 0).status).toBe(STATUS_OUTSIDE);
   });
 
   it('keeps the rain mean and lifts the strongest storm level through covered cells only', async () => {
