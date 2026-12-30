@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { sparseCoverageFromDense, sparseCoverageLookup } from '@av/contracts/sparse-coverage';
 import { CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_SHIFT, FIELD_CELL_BYTES, FIELD_ENCODINGS, STABLE_NONE, STABLE_SHIFT, STABLE_SLIGHT, STABLE_STRONG } from '@av/contracts/wind-data';
-import type { WholeDomainGrid } from '@av/contracts';
-import { encodeCloudTile } from './wind-data.js';
+import { encodeCloudTile, scalarIndex } from './wind-data.js';
 
 const SIZE = 128, encoding = FIELD_ENCODINGS['surface-lcl-msl']!, tier = (t: number) => t << CLOUD_TIER_SHIFT;
 
@@ -18,10 +17,10 @@ function grid(edit: (set: (x: number, y: number, value: number, bits: number, fl
     const offset = sparseCoverageLookup(coverage, x, y)!.offset;
     field.values[offset] = value; field.cloud[offset] = bits; field.flags[offset] = flags;
   });
-  const native = { width: SIZE, height: SIZE } as WholeDomainGrid['native'];
+  const index = scalarIndex(coverage);
   /** Stored value and flags of tile 0's cell (cx, cy) at `stride`. */
   return (stride: number, cx = 0, cy = 0) => {
-    const bytes = encodeCloudTile(native, coverage, field, encoding, stride, 0, 0), view = new DataView(bytes.buffer), pos = (cy * 64 + cx) * FIELD_CELL_BYTES;
+    const bytes = encodeCloudTile(index, field, encoding, stride, 0, 0), view = new DataView(bytes.buffer), pos = (cy * 64 + cx) * FIELD_CELL_BYTES;
     return { stored: view.getUint16(pos, true), flags: view.getUint8(pos + 2) };
   };
 }
@@ -116,7 +115,7 @@ describe('encodeCloudTile', () => {
     const output = new Uint8Array(SIZE * SIZE / 8).fill(255);
     const coverage = sparseCoverageFromDense({ width: SIZE, height: SIZE, wrapLongitude: false, gridHash: 'c'.repeat(64), output, halo: new Uint8Array(output.length) });
     const stored = coverage.offsets[coverage.offsets.length - 1]!;
-    expect(() => encodeCloudTile({ width: SIZE, height: SIZE } as WholeDomainGrid['native'], coverage, { values: new Float32Array(stored), flags: new Uint8Array(stored), coverage }, encoding, 1, 0, 0))
+    expect(() => encodeCloudTile(scalarIndex(coverage), { values: new Float32Array(stored), flags: new Uint8Array(stored), coverage }, encoding, 1, 0, 0))
       .toThrow('needs its cloud bits');
   });
 });
