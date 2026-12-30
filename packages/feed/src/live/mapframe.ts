@@ -41,7 +41,7 @@ const placesIn = ([x0, y0, x1, y1]: Box): readonly LatLon[] =>
   SHARES.flatMap(down => SHARES.map(across => latLon([mix(x0, x1, across), mix(y0, y1, down)])));
 const isOutside = (answer: Reading<unknown>): boolean => answer.state === 'blank' && answer.why === 'outside';
 
-export const isShown = ({ moment: { now, next } }: RunAtMoment): boolean => now.shown && next.shown;
+const isShown = ({ moment: { now, next } }: RunAtMoment): boolean => now.shown && next.shown;
 const hasLayer = ({ build }: LiveRun, layer: LayerId): boolean => build.manifest.layers.includes(layer);
 /** A run can replace a finer one that lacks a layer if its cells are at most twice as large. Few models have visibility, so any can. */
 const canReplace = (one: LiveRun, finest: LiveRun, layer: LayerId): boolean =>
