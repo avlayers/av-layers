@@ -28,11 +28,9 @@ function fail(message: string): never { console.error(message); process.exit(2);
 
 /** Every case file asked for, open set first (ids are unique across them), without cases whose `after` day has not come at `now`. */
 function sets(now: number): { set: CaseSet; c: Case; heldOut: boolean }[] {
-  // A held-out file without its own global items is held to the open set's.
   const open = loadCases(OPEN);
   const all = [OPEN, ...(opt.cases ?? [])].flatMap(path => {
-    const own: Partial<CaseSet> & Pick<CaseSet, 'cases'> = path === OPEN ? open : loadCases(path);
-    const set: CaseSet = { cases: own.cases, global_must: own.global_must ?? open.global_must, global_forbidden: own.global_forbidden ?? open.global_forbidden };
+    const set = path === OPEN ? open : loadCases(path, open);
     return set.cases.filter(c => due(c, now)).map(c => ({ set, c, heldOut: path !== OPEN }));
   });
   const only = opt.only?.split(',');

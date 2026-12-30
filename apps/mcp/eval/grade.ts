@@ -23,7 +23,7 @@ export function checkCalls(c: Case, calls: readonly Call[]): { tools: string[]; 
         return instant(value, zone) === instant(String(expected[key]), zone);
       }
       // Turnpoints match by place: a name or label the assistant adds is not a different route.
-      if (key === 'points' && Array.isArray(value) && Array.isArray(expected[key])) return samePlaces(value, expected[key] as unknown[]);
+      if (name === 'route' && key === 'points' && Array.isArray(value) && Array.isArray(expected[key])) return samePlaces(value, expected[key] as unknown[]);
       return isDeepStrictEqual(value, expected[key]);
     };
     if (!successful.some(call => call.name === name && keys.every(key => matches(key, (call.args as Record<string, unknown>)[key])))) {
@@ -32,12 +32,12 @@ export function checkCalls(c: Case, calls: readonly Call[]): { tools: string[]; 
   }
   for (const name of c.expect.must_not_call ?? []) if (names.includes(name)) tools.push(`called ${name}`);
   if (calls.length > c.expect.max_calls) tools.push(`${calls.length} calls, at most ${c.expect.max_calls}`);
-  // Every value given must pass; a missing one fails only when no call of that tool gives it (a later map read of reach takes no pace).
+  // `once`: one call giving the argument is enough (a reach map read after a line takes no pace); every value given still passes.
   const args = (c.expect.args ?? []).flatMap(rule => {
-    const given = calls.filter(call => call.name === rule[0] && !call.isError), [tool, arg, test] = rule;
-    const valued = given.filter(call => (call.args as Record<string, unknown>)[arg] !== undefined);
-    if (given.length && !valued.length && !test.optional) return [`${tool}.${arg}=undefined missing`];
-    return valued.flatMap(call => argFailure(rule, call.args));
+    const [tool, arg, test] = rule, given = calls.filter(call => call.name === tool && !call.isError);
+    const lacking = given.filter(call => (call.args as Record<string, unknown>)[arg] === undefined);
+    const missing = test.optional || !lacking.length || (test.once && lacking.length < given.length) ? [] : [`${tool}.${arg}=undefined missing`];
+    return [...missing, ...given.filter(call => !lacking.includes(call)).flatMap(call => argFailure(rule, call.args))];
   });
   return { tools, args };
 }
