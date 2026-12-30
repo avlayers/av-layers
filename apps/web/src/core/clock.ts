@@ -4,7 +4,7 @@ import type { LatLon } from '@av/pilot';
 import { dataVersion, feed, invalidate } from './feed.ts';
 import { format } from './format.ts';
 import { lightHours } from './light.ts';
-import { middle, S, type LinkedMoment } from './state.ts';
+import { middle, pickupPlan, S, type LinkedMoment } from './state.ts';
 import { dayHours, dayOf, DAYS, exactHour, heldToDay, hourOf, nearestHour, setDayHours, roundedHour } from './time.ts';
 
 let cached: { readonly key: string; readonly clock: Clock; readonly version: number } | null = null;
@@ -19,6 +19,8 @@ export const clockNow = (): Clock => cached?.clock ?? feed().clock(middle());
  * the moment. Every draw begins with it.
  */
 export function syncClock(): void {
+  const { linked } = S;
+  if (linked?.pickup && linked.t !== S.t && linked.pickup === pickupPlan()) S.linked = null;
   const at = middle();
   const key = `${at.lat.toFixed(1)},${at.lon.toFixed(1)}`;
   const same = cached?.key === key ? cached : null;
@@ -27,8 +29,9 @@ export function syncClock(): void {
   cached = { key, clock, version: dataVersion() };
   const before = same?.clock ?? clock;
   const hasOtherHours = setDayHours(...lightHours(at, clock));
-  const isCorrected = correctHour();
-  const isOther = hasOtherHours || before.zone !== clock.zone || before.date(0) !== clock.date(0);
+  const newDay = before.date(0) !== clock.date(0);
+  const isCorrected = correctHour(newDay);
+  const isOther = hasOtherHours || before.zone !== clock.zone || newDay;
   if (isOther && !isCorrected) keepMoment(before, clock);
   if (isOther || isCorrected) {
     invalidate();
@@ -42,7 +45,7 @@ function isShowable({ ms, place }: Pick<LinkedMoment, 'ms' | 'place'>): boolean 
   return day >= 0 && day < DAYS;
 }
 /** Shows the moment of a link: the nearest full hour, or for the start of a route the exact time. */
-export function showMoment(moment: Pick<LinkedMoment, 'ms' | 'place' | 'isExact'>): void {
+export function showMoment(moment: Omit<LinkedMoment, 't' | 'zone'>): void {
   const clock = feed().clock(moment.place);
   setDayHours(...lightHours(moment.place, clock));
   if (isShowable(moment)) S.t = moment.isExact ? exactHour(clock, moment.ms) : roundedHour(clock, moment.ms);
@@ -50,10 +53,11 @@ export function showMoment(moment: Pick<LinkedMoment, 'ms' | 'place' | 'isExact'
 }
 /** The moment of the opened link if it cannot be shown, epoch ms. Until time zones are loaded, days are those of the device. */
 export const missedMoment = (): number | null => (S.linked && !isShowable(S.linked) ? S.linked.ms : null);
-/** Corrects the hour once the time zone of the place is known, unless the pilot has changed the hour. */
-function correctHour(): boolean {
+/** A time zone correction or a new day can bring a pickup into range. */
+function correctHour(newDay: boolean): boolean {
   const { linked } = S;
-  if (linked?.t !== S.t || feed().clock(linked.place).zone === linked.zone) return false;
+  if (linked?.t !== S.t || (linked.pickup && linked.pickup !== pickupPlan())) return false;
+  if (!(newDay && linked.pickup) && feed().clock(linked.place).zone === linked.zone) return false;
   showMoment(linked);
   return isShowable(linked);
 }

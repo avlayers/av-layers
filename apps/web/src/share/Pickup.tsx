@@ -17,6 +17,7 @@ import { nameOfTurn } from '../map/near.ts';
 import { PageHead } from '../parts/Head.tsx';
 import { Nothing } from '../parts/Nothing.tsx';
 import { directions } from '../places/elsewhere.ts';
+import { missedPickup } from '../places/follow.ts';
 import { landsAt, routeNow, routeSpeedNow } from '../route/flight.ts';
 import { linkTo, sendLink } from './send.ts';
 
@@ -54,7 +55,10 @@ function glideEnd(): End | null {
   const hasWind = !S.glide.still && now.wind !== null;
   return { at: now.goal, t: S.t + now.line.minutes / 60, source: hasWind ? FORECAST : NO_WIND };
 }
-const endNow = (): End | null => routeEnd() ?? glideEnd();
+function endNow(): End | null {
+  const at = missedPickup();
+  return at ? { at, t: null } : (routeEnd() ?? glideEnd());
+}
 
 interface Note {
   readonly icon: IconName;

@@ -1,12 +1,12 @@
 /** Applies a link to the state. Settings that the link does not contain are kept. */
-import { latLon, toKmh, xy, type LatLon } from '@av/pilot';
+import { latLon, toKmh, xy, type LatLon, type Pos } from '@av/pilot';
 import { formatGlidePolar } from '@av/versions';
 import { missedMoment, missedText, showMoment } from '../core/clock.ts';
 import type { Linked } from '../core/link/index.ts';
 import { openPage, openPane } from '../core/navigation.ts';
 import { isSameLine, keepRoute, keptRoute, openRoute, scheduled } from '../core/routes.ts';
 import { toast } from '../core/run.ts';
-import { assign, NEW_MAP, NO_SCHEDULE, ownSpeed, S, type GlideSettings } from '../core/state.ts';
+import { assign, NEW_MAP, NO_SCHEDULE, ownSpeed, pickupPlan, S, type GlideSettings } from '../core/state.ts';
 import { PLACE_SCALE, requestPlace } from './open.ts';
 
 function followMap({ camera, theme, model, layer, xc, height, above, map }: Linked): void {
@@ -88,7 +88,8 @@ export function follow(link: Linked): void {
   /* the hours of a day are those of the place that is open now */
   const start = route?.start ?? null;
   const ms = start ?? link.at;
-  if (ms !== null) showMoment({ ms, place, isExact: start !== null });
+  const pickup = toDriver ? pickupPlan() : null;
+  if (ms !== null) showMoment({ ms, place, isExact: start !== null, pickup });
   if (limits || sent !== null) S.senderLimits = limits;
   if (sent !== null && site) {
     S.sent = { ms: sent };
@@ -100,4 +101,11 @@ export function follow(link: Linked): void {
 export function tellMissed(): void {
   const missed = S.sent ? null : missedMoment();
   if (missed !== null) toast('history', missedText(missed));
+}
+
+/** The linked landing stays useful even when the linked day is outside the forecast. */
+export function missedPickup(): Pos | null {
+  const { linked } = S;
+  if (!linked?.pickup || linked.pickup !== pickupPlan() || linked.t !== S.t || missedMoment() === null) return null;
+  return S.pane === 'route' ? S.route.points.at(-1)! : S.glide.goal;
 }
