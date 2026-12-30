@@ -33,7 +33,7 @@ const ALTERNATIVE_RANK = 0.85;
 const ALTERNATIVE_APART = 0.15;
 const MAX_ALTERNATIVES = 2;
 /** The finer open search moves the turnpoints of `REFINE_SEEDS` routes by a share of the route, halved once no move ranks higher. */
-const REFINE_SEEDS = 3, REFINE_FIRST = 0.3, REFINE_LAST = 0.04, REFINE_MOVES = 14;
+const REFINE_SEEDS = 3, REFINE_FIRST = 0.3, REFINE_LAST = 0.04, REFINE_MOVES = 14, REFINE_EVALS = 1500;
 
 const turnDeg = (a: CandidateVertex, b: CandidateVertex): number => {
   const d = Math.abs(a.azDeg - b.azDeg);
@@ -666,10 +666,12 @@ export function suggestXcRoutes(
       }
     }
   };
-  // The routes near the best take what the search for the best leaves of the budget.
+  // The routes near the best take what the search for the best leaves of the budget, less a share for `refineOpen`.
   if (best.size) {
+    evalCap = Math.max(evals, maxEvals - (best.has('open') ? REFINE_EVALS : 0));
     evalOpenPairs(starts, ALTERNATIVE_RANK);
     evalTriCands(starts, ALTERNATIVE_RANK);
+    evalCap = maxEvals;
   }
   if (best.has('open')) refineOpen();
 
