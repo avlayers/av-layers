@@ -8,7 +8,7 @@ import { LAUNCH_FILE_WIND_AGL_M, launchTileAt, type LaunchTile } from '@av/contr
 import type { LatLon } from '@av/pilot';
 import { isCeiling, type Hour } from '@av/sky';
 import { perObject } from '@av/sky/cache';
-import { vector } from '@av/sky/math';
+import { MINUTE_MS, vector } from '@av/sky/math';
 import type { Clock } from '../clock.ts';
 import type { Choice, Week } from '../feed.ts';
 import { ready, valueOf, type Reading } from '../reading.ts';
@@ -79,13 +79,14 @@ const tileAt = ({ lat, lon }: LatLon): string => {
   return `${x}|${y}`;
 };
 export function createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDay }: Sources) {
-  const tileFor = ({ build }: LiveRun, place: LatLon, repeat: () => unknown): Reading<LaunchTile | null> => {
+  const tileFor = ({ build }: LiveRun, place: LatLon, repeat: () => unknown) => {
     const { x, y } = launchTileAt(place.lat, place.lon);
-    return requests.read<LaunchTile | null>(
+    return requests.read<LaunchTile | null | undefined>(
       'launch-file',
       `${build.manifest.buildId}|${x}|${y}`,
       signal => api.launchTile(build, x, y, signal),
-      { max: MAX, atOnce: AT_ONCE, repeat }
+      /* The server caches an absent file for a minute (tile-file.ts, ABSENT_MS). */
+      { max: MAX, atOnce: AT_ONCE, repeat, refreshPendingAfter: MINUTE_MS }
     );
   };
   const made = perObject((tile: LaunchTile) => ({
@@ -129,7 +130,10 @@ export function createLaunchFiles({ api, requests, runs, clockOf, weeks, wholeDa
           return ready(row.frames);
         }
       }
-      return fallback ? fallback(run, place, ids, repeat) : ready(NO_FRAMES);
+      if (!fallback) return ready(NO_FRAMES);
+      /* Keep point days while checking again, but wait for the file before starting new ones. */
+      const refreshing = answer.state === 'ready' && answer.rest?.state === 'loading';
+      return fallback(run, place, ids, repeat, refreshing);
     };
   const weeksWith = (dayOf: DayOf): Weeks => createWeeks({ requests, runs, dayOf, clockOf });
   /* a wide map has too many launches for whole forecasts: hours of a run without a file stay unknown */
