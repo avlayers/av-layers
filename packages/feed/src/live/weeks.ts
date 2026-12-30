@@ -177,11 +177,16 @@ export function createWeeks({ requests, runs, dayOf, clockOf }: WeeksOptions) {
     const chain = runs.chain(place, choice);
     if (chain.state !== 'ready') return chain;
     const clock = clockOf(place);
+    /* A renewal can change the run's status without changing its build or frames. */
     const builds = chain.value.map(({ build }) => build.manifest.buildId).join('|');
     const repeat = (): unknown => weekFrom(asked, choice, daysAt, cache);
     const parts = new Map(
       daysAt(clock).map(day => {
-        const all = legs.of([builds, clock.zone, clock.date(day)].join('|'), () => legsOn(chain.value, clock, day));
+        const all = legs.of(
+          [builds, clock.zone, clock.date(day)].join('|'),
+          () => legsOn(chain.value, clock, day),
+          chain.value
+        );
         return [day, partsOn(all, (run, ids) => dayOf(run, place, ids, repeat))];
       })
     );
@@ -191,7 +196,7 @@ export function createWeeks({ requests, runs, dayOf, clockOf }: WeeksOptions) {
     const days = [...parts.keys()].sort((a, b) => a - b);
     const key = [place.lat, place.lon, builds, clock.zone, clock.date(0), days.join(), lack?.state].join('|');
     const answers = days.flatMap(day => framesOf(parts.get(day)!));
-    return weeks.of(key, make, answers);
+    return weeks.of(key, make, [...chain.value, ...answers]);
   }
   return {
     /** `first` is the moment whose day loads first, then the days after it. */

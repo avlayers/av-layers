@@ -316,6 +316,38 @@ describe('a week that is still loading', () => {
       expect(valueOf(runs.chain(PLACE, { model: 'arome-gone' }))?.map(({ id }) => id)).toEqual(['gfs']);
     });
   });
+  it.each(['isBehind', 'isStored'] as const)('updates %s on the same build without reloading hours', async flag => {
+    if (flag === 'isStored') builds[0] = { ...run, fromDevice: true };
+    for (const n of [0, 1]) (await load(n)).come();
+    await comes(NOON);
+    await comes(TOMORROW);
+    const { weeks, runs } = parts;
+    const day = () => weeks.day(PLACE, BEST, ms(NOON));
+    const hour = at(NOON);
+    const check = (marked: boolean) => {
+      for (const read of [ask, day]) {
+        const answer = read();
+        expect(valueOf(answer)?.run(ms(NOON))?.[flag]).toBe(marked);
+        expect(valueOf(answer)?.at(ms(NOON))).toBe(hour);
+        expect(read()).toBe(answer);
+      }
+      expect(server.loads).toHaveLength(2);
+    };
+    check(flag === 'isStored');
+    if (flag === 'isBehind') {
+      builds.push(buildOf({ model: 'gfs', id: 'b2', cycle: CYCLE + 6 * HOUR, hours: everyThird }));
+      const latest = vi.spyOn(server.api, 'latest').mockRejectedValue(new Error('cut'));
+      await expect(runs.renew()).rejects.toThrow('cut');
+      check(false);
+      await expect(runs.renew()).rejects.toThrow('cut');
+      check(true);
+      latest.mockRestore();
+      builds.pop();
+    }
+    builds[0] = run;
+    await runs.renew();
+    check(false);
+  });
   it('changes to a newer run once it has loaded, and keeps the old one otherwise', async () => {
     const { runs } = parts;
     const cycle = () => valueOf(ask())?.run(ms(NOON))?.cycle;
