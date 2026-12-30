@@ -9,7 +9,6 @@
     ".": "./src/index.ts",
     "./frame": "./src/frame.ts",
     "./refinement": "./src/refinement.ts",
-    "./sampler": "./src/sampler.ts",
     "./inputs": "./src/inputs.ts",
     "./direct-scalars": "./src/direct-scalars.ts",
     "./wind": "./src/wind.ts",
@@ -17,6 +16,7 @@
   },
   "dependencies": {
     "@av/contracts": "workspace:*",
+    "@av/records": "workspace:*",
     "@av/soaring": "workspace:*",
     "@av/solar": "workspace:*",
     "@av/thermodynamics": "workspace:*"

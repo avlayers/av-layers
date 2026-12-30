@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@av/contracts": "workspace:*",
-    "@av/forecast": "workspace:*",
+    "@av/records": "workspace:*",
     "@av/xc": "workspace:*",
     "fresh": "2.0.0",
     "hono": "4.13.19",

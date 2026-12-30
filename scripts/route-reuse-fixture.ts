@@ -58,13 +58,8 @@ import {
   windOverviewLayout
 } from '@av/contracts/wind-data';
 import { seriesPrefix } from '@av/contracts/wind-series';
-import {
-  prepareShardedSamplePackLayout,
-  profileRecordBytes,
-  writeProfileRecord,
-  type NativeProfileInput,
-  type ShardedSamplePackLayout
-} from '@av/forecast';
+import { prepareShardedSamplePackLayout, type ShardedSamplePackLayout } from '@av/records/sample-pack';
+import { profileRecordBytes, writeProfileRecord, type NativeProfileInput } from '@av/records/profile-pack';
 import { airspaceTilesAround } from '../packages/xc/src/index.js';
 import { readXcLattice } from '../apps/archive/src/xc-file.js';
 import { describeSparseCoverage } from '../apps/batch/src/coverage.js';

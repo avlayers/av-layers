@@ -7,7 +7,7 @@ import {
   type Grid, type ManifestV5
 } from '@av/contracts';
 import { getProduct } from '@av/contracts/models';
-import { prepareShardedSamplePackLayout } from '@av/forecast';
+import { prepareShardedSamplePackLayout } from '@av/records/sample-pack';
 import {
   computeGenerationHash, decodeLayerState, decodePointsZst, encodeLayerState, extractBuildPoints, forEachGenerationPointsPart, readGenerationPoints
 } from './extract.js';

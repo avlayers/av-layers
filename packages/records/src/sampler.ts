@@ -1,7 +1,5 @@
 import { locateSampleCell, withinGeographicBounds, type GridGeometry } from '@av/contracts/geometry';
-export { nearerContributor } from '@av/contracts/geometry';
 import { planSample, projectedGeometry, type SamplePlan } from '@av/contracts/sample-reduction';
-export { planSample, publishedReduction, sampleCells, type Cell, type Sample, type SamplePlan } from '@av/contracts/sample-reduction';
 import { isCovered, type CoverageMask, type SparseCoverageMask } from '@av/contracts/coverage-query';
 import { sparseCoverageLookup, type SparseCoverage } from '@av/contracts/sparse-coverage';
 

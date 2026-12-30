@@ -6,7 +6,8 @@ import * as contracts from '@av/contracts';
 import { nominalGridSpacingMeters, PRODUCTS } from '@av/contracts/models';
 import { createWholeDomainDescriptors, readerDigest, MAX_MANIFEST_BYTES, MAX_SAMPLE_RANGE_BYTES, MAX_SAMPLE_VALUES, encodeSparseCoverage, gridToGeographic,
   type ForecastSurfaceV5, type ProductDefinition } from '@av/contracts';
-import { planSample, planShardedPackedSample, prepareShardedSamplePackLayout } from '@av/forecast';
+import { planSample } from '@av/contracts/sample-reduction';
+import { planShardedPackedSample, prepareShardedSamplePackLayout } from '@av/records/sample-pack';
 import worker, { createApp } from '../src/index';
 import { createV5Fixture } from './v5-fixture';
 import { coverageMemory, resolveSparseCoverage } from '../src/coverage';

@@ -23,17 +23,9 @@ import {
   type SparseCoverageMask
 } from '@av/contracts';
 import type { Environment } from '@av/contracts/models';
-import {
-  packedCellsFromRange,
-  planSample,
-  planShardedPackedSample,
-  prepareShardedSamplePackLayout,
-  publishedReduction,
-  SAMPLE_SHARD_TARGET_BYTES,
-  sampleCells,
-  sampleGroups,
-  samplingCovered
-} from '@av/forecast';
+import { packedCellsFromRange, planShardedPackedSample, prepareShardedSamplePackLayout, SAMPLE_SHARD_TARGET_BYTES, sampleGroups } from '@av/records/sample-pack';
+import { planSample, publishedReduction, sampleCells } from '@av/contracts/sample-reduction';
+import { samplingCovered } from '@av/records/sampler';
 import { readBuildProvenance, writerBuild, type BuildSource } from './build-reader.js';
 import { putImmutableVerified, sha256Hex, verifyArchiveSiblings, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 

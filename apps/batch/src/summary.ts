@@ -1,5 +1,5 @@
 import { coverageIndices, LAYER_IDS, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_PARCEL_CROSSING, SUPPORT_PBL_CLOSURE, SUPPORT_PROFILE_TOP, type CoverageMask, type LayerId, type SparseCoverage } from '@av/contracts';
-import { fieldOffset, type GridField, type PackedGridField } from '@av/forecast';
+import { fieldOffset, type GridField, type PackedGridField } from '@av/records/sampler';
 
 export function summarizeFields(
   fields: Partial<Record<LayerId, GridField>>,

@@ -3,7 +3,7 @@ import pRetry from 'p-retry';
 import { retryDelayMs, waitForRetry } from './client-retry.ts';
 import { DEFAULT_REQUEST_TIMEOUT_MS, isTransientStatus } from '@av/contracts/format';
 import { WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS, WIND_SPAN_MAX_BYTES, WIND_SPAN_MAX_TILES } from '@av/contracts/wind-data';
-import type { PackedWindChunk } from '@av/forecast/wind';
+import type { PackedWindChunk } from '@av/records/wind';
 import type { PreparationBudget, PreparationLease } from './client-preparation-budget.ts';
 import type { ForecastRequestHandle, ForecastRequestSpec, RequestPriority } from './client-request-scheduler.ts';
 import { WindCapacityError, type CachedBytes, type PendingBytes, type WindDataCache, type WindOwner, type WindReadResult } from './client-wind-cache.ts';

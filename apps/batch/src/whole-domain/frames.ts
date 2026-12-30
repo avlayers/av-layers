@@ -1,7 +1,10 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { assertWholeDomainDonorsActive, isStarRatingLayer, matchesFrameIntervals, mapFrameCount, sourceIntervalHours, type ProvenanceFrameReference, type LayerId, type ManifestV5 } from '@av/contracts';
-import { deriveFrame, prepareNativeProfiles, starRatingModel, terrainReference, writeProfileRecord, resolveProductFrameHours, validateNormalizedFrame, type GridField, type TerrainReference, type ShardedSamplePackLayout } from '@av/forecast';
+import { deriveFrame, prepareNativeProfiles, starRatingModel, terrainReference, resolveProductFrameHours, validateNormalizedFrame, type TerrainReference } from '@av/forecast';
+import { writeProfileRecord } from '@av/records/profile-pack';
+import type { GridField } from '@av/records/sampler';
+import type { ShardedSamplePackLayout } from '@av/records/sample-pack';
 import { createNormalizedFrameTarget, type ForecastProvider, type ForecastRun } from '../provider.js';
 import type { NormalizedFrame } from '@av/forecast/inputs';
 import { BUILD_BUDGETS } from '../capacity.js';
