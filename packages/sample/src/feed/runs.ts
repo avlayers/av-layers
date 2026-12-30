@@ -1,6 +1,6 @@
 /** The two models of the sample, and the one for each day. */
 import type { Choice, Run } from '@av/feed';
-import { HOUR_MS } from '@av/sky/math';
+import { HOUR_MS } from '@av/air/math';
 import type { Version } from '../weather/days.ts';
 import type { Outside } from './outside.ts';
 

@@ -13,8 +13,8 @@ import {
 } from '@av/feed';
 import { Stage } from '@av/map';
 import { kmh, xy } from '@av/pilot';
-import { perObject } from '@av/sky/cache';
-import { compass, polar } from '@av/sky/math';
+import { perObject } from '@av/air/cache';
+import { compass, polar } from '@av/air/math';
 import { drawn, land, landNames, mapStyle } from '@av/tokens';
 import { clockNow } from '../src/core/clock.ts';
 import { invalidate } from '../src/core/feed.ts';

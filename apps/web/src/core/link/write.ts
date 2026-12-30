@@ -3,7 +3,7 @@ import type { Clock, Run } from '@av/feed';
 import { encodePoints, latLon, METRIC, placeId, toKmh, type LatLon } from '@av/pilot';
 import { formatGlidePolar } from '@av/versions';
 import { encodeSchedule } from '@av/versions/schedule';
-import { HOUR_MS } from '@av/sky/math';
+import { HOUR_MS } from '@av/air/math';
 import { limitsOf, limitUnit } from '../limits.ts';
 import { activeSchedule, unscheduledSpeed } from '../routes.ts';
 import { glideWing, launchPage, NEW_MAP, OVERLAYS, type State } from '../state.ts';

@@ -13,6 +13,7 @@
     "./relief": "./src/relief/index.ts"
   },
   "dependencies": {
+    "@av/air": "workspace:*",
     "@av/pilot": "workspace:*",
     "@av/sky": "workspace:*",
     "@av/tokens": "workspace:*",

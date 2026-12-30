@@ -1,9 +1,10 @@
 /** Clouds, rain and storms on the map, as signs over any layer. */
 import { valueOf, type Field, type Reading } from '@av/feed';
 import { edges, gridStep, strokeOn, type Stage } from '@av/map';
-import { isStormy, isWet, RULES, shapes } from '@av/sky';
-import { Cache } from '@av/sky/cache';
-import { by, cellRandom, clamp } from '@av/sky/math';
+import { isStormy, isWet, RULES } from '@av/air';
+import { shapes } from '@av/sky';
+import { Cache } from '@av/air/cache';
+import { by, cellRandom, clamp } from '@av/air/math';
 import { drawn } from '@av/tokens';
 import { sampleStep } from './fields.ts';
 

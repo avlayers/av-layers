@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { STABLE_NONE, STABLE_STRONG } from '@av/contracts/wind-data';
-import { towards } from '@av/sky/math';
+import { towards } from '@av/air/math';
 import { climbAt } from '../../../../packages/feed/src/live/maps/ridge/index.ts';
 import { RELEASE, slopesOf } from '../../../../packages/feed/src/live/maps/ridge/slopes.ts';
 import { readTile, SIDE, WIDE } from '../../../../packages/feed/src/live/maps/ridge/tile.ts';

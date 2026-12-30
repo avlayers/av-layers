@@ -1,6 +1,6 @@
 /** Temperature and dew point at launch, freezing level and pressure, each on its own scale. */
 import type { Spot } from '@av/pilot';
-import { air, airAt } from '@av/sky';
+import { air, airAt } from '@av/air';
 import { path } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { hourAt } from '../../core/forecast.ts';

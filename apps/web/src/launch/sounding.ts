@@ -1,7 +1,8 @@
 /** The sounding of the current hour, on the same scale of heights as the day, with the wind beside it. */
 import type { Spot } from '@av/pilot';
-import { paintColumn, type Air, type Column } from '@av/sky';
-import { clamp, f } from '@av/sky/math';
+import { paintColumn, type Column } from '@av/sky';
+import type { Air } from '@av/air';
+import { clamp, f } from '@av/air/math';
 import { drawing, path, placed, rect, words } from '@av/sky/svg';
 import { iconAt } from '@av/ui';
 import { cursorOver } from '../core/cursor.ts';

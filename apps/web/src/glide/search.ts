@@ -14,7 +14,7 @@ import {
   type GlideStart,
   type Pos
 } from '@av/pilot';
-import { Cache } from '@av/sky/cache';
+import { Cache } from '@av/air/cache';
 import { fullHour } from '../core/clock.ts';
 import { hourOver } from '../core/country.ts';
 import { chosen, feed } from '../core/feed.ts';

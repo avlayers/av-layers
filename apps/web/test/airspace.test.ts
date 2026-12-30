@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { blank, LOADING, ready, unserved, valueOf, type Airspace, type Feed } from '@av/feed';
 import { xy, type Pos } from '@av/pilot';
-import type { Hour } from '@av/sky';
+import type { Hour } from '@av/air';
 import { blow } from '../../../packages/pilot/test/noon.ts';
 import { airspaceAt } from '../src/core/airspace.ts';
 import { assess } from '../src/core/assessment.ts';

@@ -1,7 +1,7 @@
 /** Local time of places. Places in the same time zone share a clock, which is replaced every minute. */
 import type { LatLon } from '@av/pilot';
-import { Cache } from '@av/sky/cache';
-import { MINUTE_MS } from '@av/sky/math';
+import { Cache } from '@av/air/cache';
+import { MINUTE_MS } from '@av/air/math';
 import { clockAt, deviceClock, type Clock } from '../clock.ts';
 import { blank, LOADING, type Reading } from '../reading.ts';
 import { loadWithRetry } from '../retry.ts';

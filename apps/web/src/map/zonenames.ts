@@ -2,7 +2,7 @@
 import { valueOf, type Airspace } from '@av/feed';
 import { edges, textWidth, writeOn, type Rect, type Room, type Stage } from '@av/map';
 import { boxOf, isRestrictive, isUnder, type Bound, type Pos } from '@av/pilot';
-import { by } from '@av/sky/math';
+import { by } from '@av/air/math';
 import type { MapStyle } from '@av/tokens';
 import { viewFeed } from '../core/feed.ts';
 import { format } from '../core/format.ts';

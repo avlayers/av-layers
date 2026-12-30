@@ -10,7 +10,7 @@ import { createSheet } from '@av/map';
 import { latLon, xy, type LatLon, type Pos } from '@av/pilot';
 import { createSampleFeed, ROUTES, sampleLand } from '@av/sample';
 import { sampleAssets } from '@av/sample/assets';
-import type { Hour } from '@av/sky';
+import type { Hour } from '@av/air';
 import { start } from '../src/app.ts';
 import type { Bar, Bars } from '../src/core/bar.ts';
 import { dayBars, openBar } from '../src/core/bars.ts';

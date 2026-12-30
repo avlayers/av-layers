@@ -42,14 +42,16 @@ ready, [av-wrf](https://github.com/avlayers/av-wrf) after each
 | [versions](../packages/versions/README.md) | What the two web apps share: addresses, storage keys, link defaults |
 
 The packages of v2 import only from those above them. `map`, `ui` and `sample` do not
-import each other.
+import each other. The look starts at `tokens`: a new front end can use `air`, `pilot` and
+`feed` without it.
 
 | Package | Holds |
 | --- | --- |
-| [tokens](../packages/tokens/README.md) | Colours, sizes, fonts, scales and icons |
-| [sky](../packages/sky/README.md) | Lift, clouds and wind of an hour, and their drawings |
+| [air](../packages/air/README.md) | Lift, clouds and wind of an hour, and the rules that find them |
 | [pilot](../packages/pilot/README.md) | Verdicts against a pilot's limits, glides and routes |
 | [feed](../packages/feed/README.md) | Everything the app shows, behind one interface |
+| [tokens](../packages/tokens/README.md) | Colours, sizes, fonts, scales and icons |
+| [sky](../packages/sky/README.md) | Drawings of the air |
 | [map](../packages/map/README.md) | Map, gestures and 3D view |
 | [ui](../packages/ui/README.md) | Buttons, sliders, marks and panes |
 | [sample](../packages/sample/README.md) | An invented week for tests and the demo |

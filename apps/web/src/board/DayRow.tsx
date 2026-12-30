@@ -1,7 +1,7 @@
 /** A launch in the list by day: its hours in a strip. */
 import type { Reading } from '@av/feed';
 import { callText, REASONS, type Spot } from '@av/pilot';
-import { HOUR_MS } from '@av/sky/math';
+import { HOUR_MS } from '@av/air/math';
 import { widthOf } from '@av/sky/svg';
 import { Mark, Svg } from '@av/ui';
 import { markOf } from '../core/assessment.ts';

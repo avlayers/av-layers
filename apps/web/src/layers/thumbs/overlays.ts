@@ -1,5 +1,6 @@
 /** Round pictures of the overlays for the picker, 48 by 48. */
-import { isCalm, shapes } from '@av/sky';
+import { isCalm } from '@av/air';
+import { shapes } from '@av/sky';
 import { drawing, path, placed } from '@av/sky/svg';
 import { markAt } from '@av/ui';
 import type { Assessment } from '../../core/assessment.ts';

@@ -1,5 +1,5 @@
 /** Checks for the wind at launch, above it, along a tow line and at the end of a flight. */
-import { isLight, LIGHT, RULES, sideOf, verdictOf, type Strain, type Wind } from '@av/sky';
+import { isLight, LIGHT, RULES, sideOf, verdictOf, type Strain, type Wind } from '@av/air';
 import { isBare } from '../bare.ts';
 import type { Facts, Spot } from '../facts.ts';
 import { kmh, type Limits } from '../limits.ts';

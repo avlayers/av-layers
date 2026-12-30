@@ -1,5 +1,5 @@
 /** Clouds other than thunderclouds. */
-import { f, seededRandom } from '../math.ts';
+import { f, seededRandom } from '@av/air/math';
 import { gradient, path } from '../svg.ts';
 import { heightOn, type Pt } from './line.ts';
 

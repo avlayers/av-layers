@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { deferred } from '~tests/client-fetch';
 import { ApiClient, type PinnedBuild } from '@av/client';
 import { bareSpot, type Box, type Spot } from '@av/pilot';
-import type { Hour } from '@av/sky';
+import type { Hour } from '@av/air';
 import { field, say, slope } from '../../../pilot/test/noon.ts';
 import { buildOf, CYCLE, firstHours, frameOf, HOUR, NO_STORAGE, NOW, PLACE, valid } from '../../test/served.ts';
 import { until } from '../../test/until.ts';

@@ -9,8 +9,8 @@ import { parseArgs } from 'node:util';
 import { valueOf, type Reading } from '@av/feed';
 import { createLiveFeed } from '@av/feed/live';
 import { call, DEFAULT_LIMITS, facts, isOnlyNamed, WORLD, xy, type Box, type Spot } from '@av/pilot';
-import type { Hour } from '@av/sky';
-import { by, KMH } from '@av/sky/math';
+import type { Hour } from '@av/air';
+import { by, KMH } from '@av/air/math';
 import { openSite, sunTime } from './built-site.js';
 
 interface Place {

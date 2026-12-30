@@ -18,8 +18,8 @@ import {
   type WindHeight
 } from '@av/feed';
 import { latLon, windFromColumns, xy, type AreaWind, type Pos } from '@av/pilot';
-import { Cache } from '@av/sky/cache';
-import { KMH, mix4 } from '@av/sky/math';
+import { Cache } from '@av/air/cache';
+import { KMH, mix4 } from '@av/air/math';
 import { ORIGIN } from '../ground.ts';
 import { sampleWinds } from '../hours.ts';
 import { dayOf, pressureAt, type Version } from '../weather/days.ts';

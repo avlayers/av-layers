@@ -3,7 +3,7 @@ import { launchBytes } from '~tests/launch-tile-fixture';
 import { STATUS_NO_LIFT } from '@av/contracts/layers';
 import { decodeLaunchTile, LAUNCH_FILE_WIND_AGL_M, type LaunchTile } from '@av/contracts/launch-file';
 import { call, checkOf, DEFAULT_LIMITS, facts, type LatLon, type Spot } from '@av/pilot';
-import { read, RULES, strongestWind, windAt, type Fit, type Hour } from '@av/sky';
+import { read, RULES, strongestWind, windAt, type Fit, type Hour } from '@av/air';
 import { STAR_CHECK_GUSTS, STAR_CHECK_WIND_ALOFT, starReasonCode } from '@av/soaring';
 import { slope } from '../../../pilot/test/noon.ts';
 import { buildOf, CYCLE, firstHours, HOUR, NOW } from '../../test/served.ts';

@@ -1,7 +1,7 @@
 /** Launches in view with their calls for the hour, most important first. */
 import { known, ready, valueOf, type Reading } from '@av/feed';
 import type { Box, Pos, Spot } from '@av/pilot';
-import { by } from '@av/sky/math';
+import { by } from '@av/air/math';
 import { assessPin, bestFirst, type Assessment } from '../core/assessment.ts';
 import { viewFeed } from '../core/feed.ts';
 import { launchHoursReading } from '../core/launchhours.ts';

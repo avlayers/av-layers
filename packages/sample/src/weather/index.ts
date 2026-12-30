@@ -3,7 +3,7 @@
  * day that the views have to show. Positions are in units from the north-west corner of the region, winds in km/h as [east, south], and
  * hours count from midnight of day 0.
  */
-import { clamp, mix, smoothstep } from '@av/sky/math';
+import { clamp, mix, smoothstep } from '@av/air/math';
 import type { SampleValleys } from '../ground.ts';
 import { dayAt, dayOf, hourOfDay, twistOn, type Version } from './days.ts';
 import { noise, wobble } from './random.ts';

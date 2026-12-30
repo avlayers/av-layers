@@ -1,6 +1,6 @@
 /** The time bar: the hours of one day, and below them the days as tabs. Hours and days can be dragged. */
 import { TAP_PX } from '@av/map';
-import { clamp, f } from '@av/sky/math';
+import { clamp, f } from '@av/air/math';
 import { asSlider, drawing } from '@av/sky/svg';
 import { Svg } from '@av/ui';
 import { passingT } from '../core/bars.ts';

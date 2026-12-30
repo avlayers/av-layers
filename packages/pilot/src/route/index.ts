@@ -1,6 +1,6 @@
 /** Flies a route in time. Every kilometre is checked at the hour it is flown. */
-import { rises, windAt, type Air, type Wind } from '@av/sky';
-import { clamp } from '@av/sky/math';
+import { rises, windAt, type Air, type Wind } from '@av/air';
+import { clamp } from '@av/air/math';
 import { isCrossed, isPassed, isRestrictive, worstZone, zoneOnGround, zoneOver, type AirZone } from '../airspace.ts';
 import { decisive, MISSING, settle, type Settled } from '../call/judge.ts';
 import type { Country } from '../country.ts';

@@ -1,7 +1,7 @@
 /** Places by their position: the launch there, or the place itself. */
 import { LOADING, mapReading, ready, valueOf, whole, type Reading } from '@av/feed';
 import { distance, isBare, isOnlyNamed, squareAround, xNear, xy, type Pos, type Spot } from '@av/pilot';
-import { minBy } from '@av/sky/math';
+import { minBy } from '@av/air/math';
 import { feed } from './feed.ts';
 import { S, type RequestedPlace } from './state.ts';
 

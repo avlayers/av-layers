@@ -10,7 +10,7 @@ import {
 } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import type { LatLon } from '@av/pilot';
-import { perObject } from '@av/sky/cache';
+import { perObject } from '@av/air/cache';
 
 /** The values that a page has at the place, not at the centre of its cell, as in `pointSelection` of @av/client. */
 const AT_PLACE: readonly LayerId[] = [

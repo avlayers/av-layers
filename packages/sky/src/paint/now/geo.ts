@@ -1,6 +1,5 @@
 /** Positions in the picture of one hour. The day view starts from it when it opens. */
-import { valleyOf, type Place } from '../../hour.ts';
-import type { Air } from '../../read/index.ts';
+import { valleyOf, type Air, type Place } from '@av/air';
 import { heightOn, type Pt } from '../../shapes/index.ts';
 
 export interface NowGeo {

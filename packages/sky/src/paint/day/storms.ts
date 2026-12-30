@@ -1,6 +1,5 @@
 /** Clouds that stand alone as a tower, and lightning. */
-import type { Feature } from '../../day/index.ts';
-import { isTower } from '../../read/index.ts';
+import { isTower, type Feature } from '@av/air';
 import { bolt, tower } from '../../shapes/index.ts';
 import type { Paper } from './paper.ts';
 

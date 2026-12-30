@@ -4,7 +4,7 @@
  */
 import { isWarning } from '@av/pilot';
 import { shapes } from '@av/sky';
-import { clamp, f } from '@av/sky/math';
+import { clamp, f } from '@av/air/math';
 import { group, path, rect, words } from '@av/sky/svg';
 import { iconSizes, drawnScale, liftStep, type DrawnSize } from '@av/tokens';
 import type { IconName } from '@av/tokens/icons';

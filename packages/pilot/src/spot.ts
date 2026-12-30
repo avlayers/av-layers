@@ -1,6 +1,6 @@
 /** Creates a spot from a position and a name: its height, its direction, and its wind directions. */
-import type { Fit } from '@av/sky';
-import { angleBetween, compass, towards } from '@av/sky/math';
+import type { Fit } from '@av/air';
+import { angleBetween, compass, towards } from '@av/air/math';
 import { isClosedByName } from './bare.ts';
 import type { Spot } from './facts.ts';
 import { metresPerUnit, xy, type LatLon, type Pos } from './geo.ts';

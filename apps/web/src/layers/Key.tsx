@@ -2,7 +2,7 @@
 import { useRef } from 'preact/hooks';
 import { lackOf, valueOf } from '@av/feed';
 import { isDark } from '@av/pilot';
-import { clamp } from '@av/sky/math';
+import { clamp } from '@av/air/math';
 import { widthOf } from '@av/sky/svg';
 import { colorAt, drawn, type Scale } from '@av/tokens';
 import { Icon } from '@av/ui';

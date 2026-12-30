@@ -1,5 +1,5 @@
 /** The heights of a wing along a route, m above the sea. */
-import { clamp, mix } from '@av/sky/math';
+import { clamp, mix } from '@av/air/math';
 import type { Heights } from '../airspace.ts';
 import { CLEARANCE } from '../glide/search.ts';
 

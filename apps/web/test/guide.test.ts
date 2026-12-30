@@ -1,7 +1,8 @@
 /** The guide: its examples, and all quantities in the units of the pilot. */
 import { expect, it, vi } from 'vitest';
 import { fillQuantities, IMPERIAL, METRIC, type Units } from '@av/pilot';
-import { SURFACE_VISIBILITY_BANDS_M, WORDS, type Topic } from '@av/sky';
+import { SURFACE_VISIBILITY_BANDS_M } from '@av/soaring';
+import { WORDS, type Topic } from '@av/sky';
 import { S } from '../src/core/state.ts';
 import { written } from '../src/guide/parts.tsx';
 import { LAYER, SKY_TOPICS } from '../src/guide/words.ts';

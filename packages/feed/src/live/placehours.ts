@@ -4,7 +4,7 @@
  */
 import type { ApiClient, FrameSample, PointFrame } from '@av/client';
 import type { LatLon } from '@av/pilot';
-import type { Hour } from '@av/sky';
+import type { Hour } from '@av/air';
 import type { Clock } from '../clock.ts';
 import type { Choice } from '../feed.ts';
 import { blank, LOADING, mapReading, ready, unserved, valueOf, type Reading } from '../reading.ts';

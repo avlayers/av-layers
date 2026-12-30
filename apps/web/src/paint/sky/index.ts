@@ -5,7 +5,7 @@
  */
 import { callText, type Spot } from '@av/pilot';
 import { nowGeo } from '@av/sky';
-import { mix, smoothstep } from '@av/sky/math';
+import { mix, smoothstep } from '@av/air/math';
 import { clipShape, drawing, group, placed, rect } from '@av/sky/svg';
 import { assess } from '../../core/assessment.ts';
 import { dayLabel } from '../../core/clock.ts';

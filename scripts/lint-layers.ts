@@ -19,7 +19,7 @@ const WEB_FOLDERS: Layers = [
   ['']
 ];
 /** The packages of v2, lowest layer first. Packages that are not listed are shared with v1 and import none of these. */
-export const V2_PACKAGES: Layers = [['tokens'], ['sky'], ['pilot'], ['feed'], ['map', 'ui', 'sample']];
+export const V2_PACKAGES: Layers = [['air'], ['pilot'], ['feed'], ['tokens'], ['sky'], ['map', 'ui', 'sample']];
 
 interface Home {
   /** Folder of the package or app. */

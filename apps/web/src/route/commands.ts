@@ -22,7 +22,7 @@ import {
   type Pos,
   type Spot
 } from '@av/pilot';
-import { clamp, minBy, stepped } from '@av/sky/math';
+import { clamp, minBy, stepped } from '@av/air/math';
 import { representative } from '../core/bars.ts';
 import { feed } from '../core/feed.ts';
 import { stableOrigin } from '../core/forecast.ts';

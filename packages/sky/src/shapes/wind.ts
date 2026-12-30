@@ -1,6 +1,6 @@
 /** Wind as arrows and barbs, in the text colour of the drawing. */
-import { clamp, f, KMH, type Wind } from '../math.ts';
-import { isCalm } from '../rules.ts';
+import { clamp, f, KMH, type Wind } from '@av/air/math';
+import { isCalm } from '@av/air';
 import { circle, path, placed, type Data } from '../svg.ts';
 
 interface WindLook extends Data {

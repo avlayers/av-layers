@@ -34,6 +34,9 @@ importers:
 
   .:
     devDependencies:
+      '@av/air':
+        specifier: workspace:*
+        version: link:packages/air
       '@av/client':
         specifier: workspace:*
         version: link:packages/client
@@ -55,9 +58,6 @@ importers:
       '@av/sample':
         specifier: workspace:*
         version: link:packages/sample
-      '@av/sky':
-        specifier: workspace:*
-        version: link:packages/sky
       '@av/soaring':
         specifier: workspace:*
         version: link:packages/soaring
@@ -415,6 +415,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@av/air':
+        specifier: workspace:*
+        version: link:../../packages/air
       '@av/client':
         specifier: workspace:*
         version: link:../../packages/client
@@ -455,6 +458,9 @@ importers:
       '@av/sample':
         specifier: workspace:*
         version: link:../../packages/sample
+      '@av/soaring':
+        specifier: workspace:*
+        version: link:../../packages/soaring
       '@preact/preset-vite':
         specifier: 2.10.6
         version: 2.10.6(@babel/core@7.29.13)(preact@10.29.8)(rollup@4.66.0)(vite@7.3.7(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1)(terser@5.51.3)(tsx@4.23.15)(yaml@2.9.1))
@@ -470,6 +476,12 @@ importers:
       vite:
         specifier: 'catalog:'
         version: 7.3.7(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1)(terser@5.51.3)(tsx@4.23.15)(yaml@2.9.1)
+
+  packages/air:
+    dependencies:
+      '@av/soaring':
+        specifier: workspace:*
+        version: link:../soaring
 
   packages/client:
     dependencies:
@@ -515,6 +527,9 @@ importers:
 
   packages/feed:
     dependencies:
+      '@av/air':
+        specifier: workspace:*
+        version: link:../air
       '@av/client':
         specifier: workspace:*
         version: link:../client
@@ -524,9 +539,6 @@ importers:
       '@av/pilot':
         specifier: workspace:*
         version: link:../pilot
-      '@av/sky':
-        specifier: workspace:*
-        version: link:../sky
       '@av/soaring':
         specifier: workspace:*
         version: link:../soaring
@@ -570,6 +582,9 @@ importers:
 
   packages/map:
     dependencies:
+      '@av/air':
+        specifier: workspace:*
+        version: link:../air
       '@av/pilot':
         specifier: workspace:*
         version: link:../pilot
@@ -588,12 +603,15 @@ importers:
 
   packages/pilot:
     dependencies:
+      '@av/air':
+        specifier: workspace:*
+        version: link:../air
       '@av/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@av/sky':
+      '@av/soaring':
         specifier: workspace:*
-        version: link:../sky
+        version: link:../soaring
       '@av/solar':
         specifier: workspace:*
         version: link:../solar
@@ -606,15 +624,15 @@ importers:
 
   packages/sample:
     dependencies:
+      '@av/air':
+        specifier: workspace:*
+        version: link:../air
       '@av/feed':
         specifier: workspace:*
         version: link:../feed
       '@av/pilot':
         specifier: workspace:*
         version: link:../pilot
-      '@av/sky':
-        specifier: workspace:*
-        version: link:../sky
     devDependencies:
       '@types/pngjs':
         specifier: 6.0.5
@@ -625,9 +643,9 @@ importers:
 
   packages/sky:
     dependencies:
-      '@av/soaring':
+      '@av/air':
         specifier: workspace:*
-        version: link:../soaring
+        version: link:../air
       '@av/solar':
         specifier: workspace:*
         version: link:../solar

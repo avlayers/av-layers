@@ -1,5 +1,5 @@
 /** Looks for newer runs at intervals. */
-import { MINUTE_MS } from '@av/sky/math';
+import { MINUTE_MS } from '@av/air/math';
 interface RenewalOptions {
   readonly now: () => number;
   /** Resolves to false if it has to look again soon. */

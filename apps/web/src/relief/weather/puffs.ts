@@ -1,8 +1,8 @@
 /** Single clouds in the 3D view. Their number and height are from the forecast; their positions are arbitrary. */
 import { FINE, type Puff, type World } from '@av/map/relief';
 import type { Pos } from '@av/pilot';
-import { isCeiling, isStormy, RULES, type Air } from '@av/sky';
-import { cellRandom, clamp, smoothstep } from '@av/sky/math';
+import { isCeiling, isStormy, RULES, type Air } from '@av/air';
+import { cellRandom, clamp, smoothstep } from '@av/air/math';
 
 /** Values at a place; null for none. */
 interface Sky {

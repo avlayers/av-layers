@@ -1,9 +1,9 @@
 /** The ground and the air for the pictures of a place, cached. */
 import { valueOf } from '@av/feed';
 import { boxAround, GROUND_CELL, groundCut, latLon, type Spot } from '@av/pilot';
-import { read, readDay, valleyOf, type Air, type Day, type Hour, type Place } from '@av/sky';
-import { Cache } from '@av/sky/cache';
-import { isNum } from '@av/sky/math';
+import { read, readDay, valleyOf, type Air, type Day, type Hour, type Place } from '@av/air';
+import { Cache } from '@av/air/cache';
+import { isNum } from '@av/air/math';
 import { zonesOver } from '../core/airspace.ts';
 import { msOf } from '../core/clock.ts';
 import { feed } from '../core/feed.ts';

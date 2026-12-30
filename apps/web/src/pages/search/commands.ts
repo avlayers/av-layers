@@ -1,7 +1,7 @@
 /** Commands that go to a search result. */
 import { valueOf } from '@av/feed';
 import { GROUND_CELL, latLon, squareAround, xy, type LatLon, type Pos } from '@av/pilot';
-import { minBy } from '@av/sky/math';
+import { minBy } from '@av/air/math';
 import { feed } from '../../core/feed.ts';
 import { act, define } from '../../core/run.ts';
 import { S } from '../../core/state.ts';

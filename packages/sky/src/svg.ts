@@ -3,7 +3,7 @@
  * All text and data is escaped here.
  */
 import { drawnScale, type DrawnSize } from '@av/tokens';
-import { f } from './math.ts';
+import { f } from '@av/air/math';
 
 /**
  * Data of an element. A number becomes a custom property the stylesheet calculates with, a word or `true` a data attribute it selects by:

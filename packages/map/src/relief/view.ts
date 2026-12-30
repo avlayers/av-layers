@@ -3,7 +3,7 @@
  * file connects camera, input and painter.
  */
 import type { Pos } from '@av/pilot';
-import { clamp, RAD } from '@av/sky/math';
+import { clamp, RAD } from '@av/air/math';
 import type { View } from '../camera.ts';
 import { Gestures, type Point } from '../gestures.ts';
 import { scaleOf, type Pose, type PictureSize } from './camera.ts';

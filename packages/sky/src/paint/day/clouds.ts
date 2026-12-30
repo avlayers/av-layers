@@ -1,7 +1,5 @@
 /** Cloud layers and cumulus. The clouds of neighbouring hours are one body if they meet. */
-import type { Feature } from '../../day/index.ts';
-import { areOneCloud, isTower, type ThermalCloud } from '../../read/index.ts';
-import { RULES as R } from '../../rules.ts';
+import { areOneCloud, isTower, RULES as R, type Feature, type ThermalCloud } from '@av/air';
 import { cirrus, cloudBody, lens, updraft, type CloudLook, type Slice } from '../../shapes/index.ts';
 import type { Paper, Sheet } from './paper.ts';
 

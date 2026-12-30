@@ -1,7 +1,7 @@
 /** Rain as thin lines from the cloud to the ground, slanted by the wind. */
 import { line, type FrameContext } from '@av/map/relief';
-import { windAt } from '@av/sky';
-import { KMH, vector } from '@av/sky/math';
+import { windAt } from '@av/air';
+import { KMH, vector } from '@av/air/math';
 import { objects3d } from '@av/tokens';
 import type { Weather } from '../weather/index.ts';
 import { showers } from '../weather/showers.ts';
