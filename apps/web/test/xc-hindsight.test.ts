@@ -9,7 +9,7 @@ import { barsName } from '../src/core/bars.ts';
 import { keptRoute } from '../src/core/routes.ts';
 import { inViewRoute, xcOrigin } from '../src/route/commands.ts';
 import { handOver } from '../src/map/camera.ts';
-import { changed, DESKTOP, feed, go, open, PHONE, resize, setLine, settle, textOf, use } from './app.ts';
+import { changed, DESKTOP, feed, find, go, open, PHONE, resize, setLine, settle, textOf, use } from './app.ts';
 import { unflyableEstimate } from './xc-crossing.ts';
 
 describe('XC whole-day defaults, FAI score badge, and 1-tap Launch -> Route', () => {
@@ -30,6 +30,20 @@ describe('XC whole-day defaults, FAI score badge, and 1-tap Launch -> Route', ()
     expect([S.t, clockNow().date(Math.floor(S.t / 24))]).toEqual([t, date]);
   });
 
+  it('picks another route of the same type and marks only that one', async () => {
+    resize(DESKTOP);
+    await open('route', 'route-page:xc', 'route-xc:open');
+    const best = S.route.points;
+    const pressed = () =>
+      [...document.querySelectorAll('.xc-task[aria-pressed="true"]')].map(row => row.getAttribute('data-act'));
+    expect(pressed()).toEqual(['route-xc:open']);
+    expect(textOf('[data-act="route-xc:open"]')).toContain('SW · ');
+    await go('route-xc:open.1');
+    expect(S.route.points).not.toEqual(best);
+    expect([S.route.suggestedMode, pressed()]).toEqual(['open', ['route-xc:open.1']]);
+    expect(textOf('[data-act="route-xc:open.1"]')).toContain('NW · ');
+  });
+
   it('defaults to Day start window, toggles to Hour, surfaces XContest points, FAI score badge, Danger/Model-edge cues, and opens Route from Launch in 1 tap', async () => {
     resize(PHONE);
     await open('open:elfer');
@@ -40,7 +54,7 @@ describe('XC whole-day defaults, FAI score badge, and 1-tap Launch -> Route', ()
     /* Day mode finds tasks even when timeline is at night (02:00), whereas Hour mode reports Night */
     S.t = 2;
     await settle();
-    expect(document.querySelectorAll('.xc-task')).toHaveLength(4);
+    expect(document.querySelectorAll('.xc-task')).toHaveLength(7);
     expect(textOf('.xc-task')).toMatch(/\d+ pt/);
 
     use(
@@ -57,10 +71,10 @@ describe('XC whole-day defaults, FAI score badge, and 1-tap Launch -> Route', ()
     );
     await settle();
     expect(textOf('.xc-task')).toContain('Danger');
-    const rows = [...document.querySelectorAll('.xc-task:not([disabled])')];
-    expect(rows[1]?.textContent).toContain('Windy');
-    expect(rows[1]?.textContent).toContain('Model edge');
-    expect(rows[1]?.getAttribute('aria-label')).toContain('Windy, Model edge');
+    const flat = find('[data-act="route-xc:flat"]');
+    expect(flat.textContent).toContain('Windy');
+    expect(flat.textContent).toContain('Model edge');
+    expect(flat.getAttribute('aria-label')).toContain('Windy, Model edge');
     use(feed);
 
     await go('xc-start:hour');

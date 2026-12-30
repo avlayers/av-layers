@@ -142,8 +142,38 @@ export interface RouteEstimateResponse {
     readonly unflyableReason: UnflyableReason | null;
     readonly unflyableDetail?: UnflyableDetail;
   };
+  /** The best route of each type, best first. */
   readonly routes: readonly SuggestedXcRoute[];
+  /** Routes that go elsewhere and rank close behind the best of their type, best first. */
+  readonly alternatives?: readonly SuggestedXcRoute[];
 }
+
+const suggestedRouteSchema = obj({
+  mode: modeEn,
+  closed: bool,
+  distanceKm: nonNeg,
+  xcMultiplier: posNum,
+  xcPoints: nonNeg,
+  legShares: arr(nonNeg),
+  legSpeedsKmh: opt(arr(posNum)),
+  launchDwellSeconds: opt(nonNeg),
+  startFrame: idStr,
+  startTime: idStr,
+  arrivalTime: idStr,
+  durationMinutes: nonNeg,
+  averageSpeedKmh: nonNeg,
+  cruxClearanceM: num,
+  meanClimbMps: nonNeg,
+  robustLate30m: bool,
+  domainClipped: bool,
+  dangerAirspace: opt(bool),
+  windAdvisory: opt(bool),
+  turnpoints: arr(obj({
+    ...latLon,
+    name: opt(idStr),
+    groundM: opt(nul(num))
+  })).check(z.minLength(2))
+});
 
 export const routeEstimateResponseSchema: z.ZodMiniType<RouteEstimateResponse> = obj({
   version: z.literal(1),
@@ -165,32 +195,8 @@ export const routeEstimateResponseSchema: z.ZodMiniType<RouteEstimateResponse> =
     unflyableReason: nul(z.enum(UNFLYABLE_REASONS)),
     unflyableDetail: opt(unflyableDetailSchema)
   }),
-  routes: arr(obj({
-    mode: modeEn,
-    closed: bool,
-    distanceKm: nonNeg,
-    xcMultiplier: posNum,
-    xcPoints: nonNeg,
-    legShares: arr(nonNeg),
-    legSpeedsKmh: opt(arr(posNum)),
-    launchDwellSeconds: opt(nonNeg),
-    startFrame: idStr,
-    startTime: idStr,
-    arrivalTime: idStr,
-    durationMinutes: nonNeg,
-    averageSpeedKmh: nonNeg,
-    cruxClearanceM: num,
-    meanClimbMps: nonNeg,
-    robustLate30m: bool,
-    domainClipped: bool,
-    dangerAirspace: opt(bool),
-    windAdvisory: opt(bool),
-    turnpoints: arr(obj({
-      ...latLon,
-      name: opt(idStr),
-      groundM: opt(nul(num))
-    })).check(z.minLength(2))
-  }))
+  routes: arr(suggestedRouteSchema),
+  alternatives: opt(arr(suggestedRouteSchema))
 }).check(z.refine(
   r => (r.routes.length
     ? r.summary.unflyableReason === null && !r.summary.unflyableDetail

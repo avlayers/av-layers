@@ -1,11 +1,11 @@
 /** Multi-mode (`fai`, `flat`, `oar`, `open`) XC task optimizer over `buildCandidateGraph` and `createChainEvaluator`. */
-import { bearingDeg, normalizeLon } from '@av/contracts/geometry';
+import { bearingDeg, destinationPoint, distanceM, normalizeLon } from '@av/contracts/geometry';
 import type { XcPolarId } from '@av/contracts/layers';
 import {
   FAI_MIN_LEG_SHARE, FAI_SCORE_MIN_LEG_SHARE, FLAT_MIN_LEG_SHARE, XC_MULTIPLIERS,
   type RouteEstimateResponse, type SuggestedXcRoute, type UnflyableDetail, type UnflyableReason, type XcQueryMode, type XcRouteMode
 } from '@av/contracts/xc-route';
-import { buildCandidateGraph } from './candidate-graph.ts';
+import { buildCandidateGraph, linkVertices, type CandidateVertex } from './candidate-graph.ts';
 import {
   classifyHardHazard, isHardHazard, solveXcOpenGrid,
   type HardHazardClassification, type SolveXcGridOptions, type SolvedXcFields, type WeatherHazardCause
@@ -27,9 +27,26 @@ const MAX_ARRIVAL_BONUS = 0.02;
  */
 const RANK_PRUNE_ALLOWANCE = 0.1;
 
-interface RankedRoute {
+/** An alternative ranks at least this share of the best of its type, */
+const ALTERNATIVE_RANK = 0.85;
+/** and has a turnpoint this share of the best route's length away from the routes before it. */
+const ALTERNATIVE_APART = 0.15;
+const MAX_ALTERNATIVES = 2;
+/** The finer open search moves the turnpoints of `REFINE_SEEDS` routes by a share of the route, halved once no move ranks higher. */
+const REFINE_SEEDS = 3, REFINE_FIRST = 0.3, REFINE_LAST = 0.04, REFINE_MOVES = 14;
+
+const turnDeg = (a: CandidateVertex, b: CandidateVertex): number => {
+  const d = Math.abs(a.azDeg - b.azDeg);
+  return d > 180 ? 360 - d : d;
+};
+/** Whether an open route through `mid` carries on away from launch to `far`. */
+const keepsGoing = (mid: CandidateVertex, far: CandidateVertex): boolean => turnDeg(mid, far) <= 55 && far.distM > mid.distM * 1.25;
+
+interface FlownRoute {
   readonly route: SuggestedXcRoute;
   readonly rank: number;
+  /** Start hour, as a frame index. */
+  readonly f0: number;
 }
 
 const rankUpperBound = (scoredM: number, mult: number): number =>
@@ -76,8 +93,9 @@ export function suggestXcRoutes(
   const reply = (
     reason: UnflyableReason | null,
     routes: SuggestedXcRoute[] = [],
-    best?: ReadonlyMap<XcRouteMode, RankedRoute>,
-    detail?: UnflyableDetail
+    best?: ReadonlyMap<XcRouteMode, FlownRoute>,
+    detail?: UnflyableDetail,
+    alternatives: SuggestedXcRoute[] = []
   ): RouteEstimateResponse => {
     const openR = best?.get('open')?.route, topR = routes[0];
     return {
@@ -97,7 +115,8 @@ export function suggestXcRoutes(
         unflyableReason: reason,
         ...(!routes.length && detail ? { unflyableDetail: detail } : {})
       },
-      routes
+      routes,
+      ...(alternatives.length ? { alternatives } : {})
     };
   };
 
@@ -358,7 +377,8 @@ export function suggestXcRoutes(
 
   options.checkpoint?.();
   const graph = buildCandidateGraph(workLattice, solved, originTp, origLoc, dayFrames, polar, want);
-  const { maxRouteM, isLeg1Blocked, evalChain, simpleQuad, windHazardShare, dangerShare } = createChainEvaluator(workLattice, polar, graph, oCell, originGnd, dayFrames, launch);
+  const evaluator = createChainEvaluator(workLattice, polar, graph, oCell, originGnd, dayFrames, launch);
+  const { maxRouteM, simpleQuad } = evaluator;
   const { vertices, triVertexLimit, oarVertexLimit, pairDistM } = graph;
   const V = vertices.length;
 
@@ -428,23 +448,40 @@ export function suggestXcRoutes(
   let evals = 0, skips = 0;
   const maxEvals = options.maxEvaluations ?? 36_000;
   let evalCap = maxEvals;
-  const best = new Map<XcRouteMode, RankedRoute>();
-  const consider = (chain: readonly number[], f0: number, mode: XcRouteMode) => {
+  const best = new Map<XcRouteMode, FlownRoute>();
+  /** Every route that ranked close to the best of its type when it was flown. */
+  const pool: FlownRoute[] = [];
+  /** Rank a route needs to be worth keeping beside the best of its type. */
+  const cutOf = (mode: XcRouteMode) => (best.get(mode)?.rank ?? -1) * ALTERNATIVE_RANK;
+  const consider = (chain: readonly number[], f0: number, mode: XcRouteMode, ev = evaluator) => {
     if (evals >= evalCap) return;
-    if (chain.length > 2 && chain[0] === 0 && isLeg1Blocked(f0, chain[1]!)) {
+    if (chain.length > 2 && chain[0] === 0 && ev.isLeg1Blocked(f0, chain[1]!)) {
       if ((++skips & 255) === 0) options.checkpoint?.();
       return;
     }
     evals++;
     options.checkpoint?.();
-    const base = evalChain(chain, f0, mode, 0);
+    const base = ev.evalChain(chain, f0, mode, 0);
     if (!base) return;
-    const wh = windHazardShare(base), dn = dangerShare(base), cur = best.get(mode)?.rank ?? -1;
-    if (rankRoute(base, lastDayMs, true, wh, dn) <= cur) return;
-    const lateOk = evalChain(chain, f0, mode, 1_800_000) !== null;
-    const verified: SuggestedXcRoute = { ...base, robustLate30m: lateOk };
-    const vr = rankRoute(verified, lastDayMs, lateOk, wh, dn);
-    if (vr > cur) { best.set(mode, { route: verified, rank: vr }); evalCap = maxEvals; }
+    const wh = ev.windHazardShare(base), dn = ev.dangerShare(base), cut = cutOf(mode);
+    if (rankRoute(base, lastDayMs, true, wh, dn) <= cut) return;
+    const lateOk = ev.evalChain(chain, f0, mode, 1_800_000) !== null, route: SuggestedXcRoute = { ...base, robustLate30m: lateOk };
+    const flown = { route, rank: rankRoute(route, lastDayMs, lateOk, wh, dn), f0 };
+    if (flown.rank <= cut) return;
+    pool.push(flown);
+    if (flown.rank > (best.get(mode)?.rank ?? -1)) { best.set(mode, flown); evalCap = maxEvals; }
+  };
+  /** Whether some turnpoint of either route is `m` metres from every turnpoint of the other. */
+  const isApart = (a: SuggestedXcRoute, b: SuggestedXcRoute, m: number) =>
+    [[a, b], [b, a]].some(([p, q]) => p!.turnpoints.some(x => q!.turnpoints.every(y => distanceM(x, y) >= m)));
+  /** The best route of one type and up to `n` more, best first, that each go to a different place. */
+  const choices = (mode: XcRouteMode, n: number) => {
+    const top = best.get(mode)!, kept = [top], apartM = top.route.distanceKm * 1000 * ALTERNATIVE_APART;
+    for (const flown of pool.filter(p => p.route.mode === mode && p.rank > cutOf(mode)).sort((a, b) => b.rank - a.rank)) {
+      if (kept.length > n) break;
+      if (kept.every(k => isApart(k.route, flown.route, apartM))) kept.push(flown);
+    }
+    return kept;
   };
 
   const wantOpen = want === 'auto' || want === 'open';
@@ -466,7 +503,7 @@ export function suggestXcRoutes(
 
   const maxTriV = wantTri ? Math.min(V, triVertexLimit) : 0;
   const pairLim = wantOpen ? V : maxTriV;
-  const minOpenM = minScoredMForRank(best.get('open')?.rank ?? -1, XC_MULTIPLIERS.open);
+  const minOpenM = minScoredMForRank(cutOf('open'), XC_MULTIPLIERS.open);
   const maxClosedM = Math.min(maxRouteM, Math.max(60_000, peakOpenM * 3.1));
   const openPairs: { mid: number; far: number; distM: number }[] = [];
   const triCands: { chains: readonly (readonly number[])[]; perimM: number; mult: number; mode: 'fai' | 'flat' }[] = [];
@@ -477,12 +514,11 @@ export function suggestXcRoutes(
     for (let v = u + 1; v < pairLim; v++) {
       const av = vertices[v]!, dv = pairDistM[v]!;
       if (dv > maxRouteM) continue;
-      let dAz = Math.abs(au.azDeg - av.azDeg);
-      if (dAz > 180) dAz = 360 - dAz;
-      if (wantOpen && dAz <= 55) {
-        const mid = du < dv ? u : v, far = du < dv ? v : u, midD = du < dv ? du : dv;
-        if (pairDistM[far]! > midD * 1.25) {
-          const distM = midD + pairDistM[mid * V + far]!;
+      const dAz = turnDeg(au, av);
+      if (wantOpen) {
+        const mid = du < dv ? u : v, far = du < dv ? v : u;
+        if (keepsGoing(vertices[mid]!, vertices[far]!)) {
+          const distM = pairDistM[mid]! + pairDistM[mid * V + far]!;
           if (distM > minOpenM && distM <= maxRouteM) openPairs.push({ mid, far, distM });
         }
       }
@@ -510,7 +546,7 @@ export function suggestXcRoutes(
   const evalOpenPairs = (starts: readonly number[]) => {
     for (const { mid, far, distM } of openPairs) {
       if (evals >= evalCap) break;
-      const cut = best.get('open')?.rank ?? -1;
+      const cut = cutOf('open');
       if (cut > 0 && rankUpperBound(distM, XC_MULTIPLIERS.open) <= cut) break;
       for (const f0 of starts) consider([0, mid, far], f0, 'open');
     }
@@ -560,10 +596,10 @@ export function suggestXcRoutes(
     for (const { chains, perimM, mult, mode: tMode } of triCands) {
       if (evals >= evalCap) break;
       const upper = rankUpperBound(perimM, mult);
-      const cut = best.get(tMode)?.rank ?? -1;
+      const cut = cutOf(tMode);
       if (cut > 0 && upper <= cut) {
         if (want !== 'auto') break;
-        const otherCut = best.get(tMode === 'fai' ? 'flat' : 'fai')?.rank ?? -1;
+        const otherCut = cutOf(tMode === 'fai' ? 'flat' : 'fai');
         if (otherCut > 0 && upper <= otherCut) break;
         continue;
       }
@@ -583,8 +619,37 @@ export function suggestXcRoutes(
     }
   }
 
-  const routes = [...best.values()].sort((a, b) => b.rank - a.rank).map(entry => entry.route);
-  if (routes.length) return reply(null, routes, best);
+  /** Move the turnpoints of the best open routes off the candidate rings while that ranks higher. */
+  const refineOpen = () => {
+    for (let at of choices('open', REFINE_SEEDS - 1)) {
+      for (let share = REFINE_FIRST, moves = 0; share >= REFINE_LAST && moves < REFINE_MOVES; moves++) {
+        const tps = at.route.turnpoints, far = tps.at(-1)!, mid = tps.length > 2 ? tps[1]! : destinationPoint(originTp, bearingDeg(originTp, far), distanceM(originTp, far) / 2);
+        const stepM = share * (distanceM(originTp, mid) + distanceM(mid, far));
+        const around = (p: { readonly lat: number; readonly lon: number }) => {
+          const found = new Map<string, CandidateVertex>();
+          for (const { lat, lon } of [p, ...[0, 45, 90, 135, 180, 225, 270, 315].map(b => destinationPoint(p, b, stepM))]) {
+            const v = graph.vertexAt(lat, lon);
+            if (v) found.set(`${v.tp.lat},${v.tp.lon}`, v);
+          }
+          return [...found.values()];
+        };
+        const mids = around(mid), local = [vertices[0]!, ...mids, ...around(far)], from = pool.length;
+        const ev = createChainEvaluator(workLattice, polar, { vertices: local, triVertexLimit: 0, oarVertexLimit: 0, ...linkVertices(local, 'open') }, oCell, originGnd, dayFrames, launch);
+        for (let v = 1 + mids.length; v < local.length; v++) {
+          consider([0, v], at.f0, 'open', ev);
+          for (let u = 1; u <= mids.length; u++) if (keepsGoing(local[u]!, local[v]!)) consider([0, u, v], at.f0, 'open', ev);
+        }
+        const was = at;
+        for (const flown of pool.slice(from)) if (flown.rank > at.rank) at = flown;
+        if (at === was) share /= 2;
+      }
+    }
+  };
+  if (best.has('open')) refineOpen();
+
+  const byRank = (list: Iterable<FlownRoute>) => [...list].sort((a, b) => b.rank - a.rank).map(entry => entry.route);
+  const routes = byRank(best.values());
+  if (routes.length) return reply(null, routes, best, undefined, byRank([...best.keys()].flatMap(mode => choices(mode, MAX_ALTERNATIVES).slice(1))));
   const d = diagnose(elig, climbableStarts, true);
   return reply(d.reason, routes, best, d.detail);
 }

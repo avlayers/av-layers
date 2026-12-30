@@ -11,7 +11,7 @@ import {
   resolveXcEstimateTime, routeEstimateResponseSchema
 } from '@av/contracts/xc-route';
 import { scoreRoute } from '@av/contracts/fai';
-import { buildCandidateGraph } from './candidate-graph.ts';
+import { buildCandidateGraph, linkVertices } from './candidate-graph.ts';
 import { createChainEvaluator, resolveOriginAir } from './leg-evaluator.ts';
 import {
   airspaceTilesAround, airspaceTilesForBox, buildMapDataXcLattice, classifyHardHazard, computeRowInvDx, createXcAirspaceIndex, decodeAirspaceMvtTile,
@@ -409,14 +409,11 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const windyEst = suggestXcRoutes(windy, orig, { solved: wSolved });
     const wFrames = windy.frames.map((_, i) => i);
     const wGraph = buildCandidateGraph(windy, wSolved, orig, wLoc, wFrames);
-    for (const r of windyEst.routes) {
-      const chain = r.turnpoints.map((tp, idx) =>
-        idx === 0 || (r.closed && idx === r.turnpoints.length - 1)
-          ? 0
-          : wGraph.vertices.findIndex(v => distanceM(v.tp, tp) < 50)
-      );
+    for (const r of [...windyEst.routes, ...windyEst.alternatives!]) {
+      const vertices = [wGraph.vertices[0]!, ...r.turnpoints.slice(1, r.closed ? -1 : undefined).map(tp => wGraph.vertexAt(tp.lat, tp.lon)!)];
+      const chain = [...vertices.keys(), ...(r.closed ? [0] : [])];
       const f0 = windy.frames.findIndex(f => f.id === r.startFrame);
-      const freshEval = createChainEvaluator(windy, XC_POLAR_PRESETS['pg-sport'], wGraph, wLoc.cell, 600, wFrames);
+      const freshEval = createChainEvaluator(windy, XC_POLAR_PRESETS['pg-sport'], { ...wGraph, vertices, ...linkVertices(vertices, 'auto') }, wLoc.cell, 600, wFrames);
       const replayed = freshEval.evalChain(chain, f0, r.mode, 0);
       expect(replayed).not.toBeNull();
       expect(replayed!.durationMinutes).toBe(r.durationMinutes);
@@ -2924,6 +2921,36 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const dogleg = winner();
     expect(dogleg).toMatchObject({ xcPoints: 27.52, robustLate30m: true });
     expect(dogleg.turnpoints).toHaveLength(3);
+  });
+
+  it('offers other routes of a type that go elsewhere and rank close behind its best', () => {
+    const lattice = makeSyntheticLattice({ columns: 32, rows: 32, windU: 0, windV: 0, climbMps: 1.6, ceilingM: 2400 });
+    const cell = 16 * 32 + 16, { routes, alternatives = [], ...rest } = suggestXcRoutes(lattice, { lat: lattice.lats[cell]!, lon: lattice.lons[cell]! });
+    expect(routeEstimateResponseSchema.parse({ ...rest, routes, alternatives }).alternatives).toEqual(alternatives);
+    expect(new Set(alternatives.map(r => r.mode))).toEqual(new Set(routes.map(r => r.mode)));
+    for (const best of routes) {
+      const choices = [best, ...alternatives.filter(r => r.mode === best.mode)];
+      expect(choices.length).toBeLessThanOrEqual(3);
+      choices.forEach((a, i) => {
+        expect(a.xcPoints).toBeGreaterThan(best.xcPoints * 0.7);
+        for (const b of choices.slice(0, i)) {
+          const apart = [[a, b], [b, a]].map(([p, q]) => Math.max(...p!.turnpoints.map(x => Math.min(...q!.turnpoints.map(y => distanceM(x, y))))));
+          expect(Math.max(...apart)).toBeGreaterThanOrEqual(best.distanceKm * 1000 * 0.15);
+        }
+      });
+    }
+  });
+
+  it('moves open turnpoints off the candidate rings to follow a narrow bend of lift', () => {
+    const C = 48, lattice = makeSyntheticLattice({ columns: C, rows: 32, windU: 0, windV: 0, climbMps: 2, ceilingM: 2800 });
+    // One lane of lift between ridges: 9 cells north-east, then 24 cells east.
+    lattice.crestM.fill(3200);
+    for (let i = 0; i <= 9; i++) lattice.crestM.fill(700, (8 + i) * C + 8 + i, (8 + i) * C + 10 + i);
+    lattice.crestM.fill(700, 17 * C + 17, 17 * C + 42);
+    const cell = 8 * C + 8, at = (c: number) => ({ lat: lattice.lats[c]!, lon: lattice.lons[c]! });
+    const lane = distanceM(at(cell), at(17 * C + 17)) + distanceM(at(17 * C + 17), at(17 * C + 41));
+    const [open] = suggestXcRoutes(lattice, at(cell), { mode: 'open' }).routes;
+    expect(open!.distanceKm).toBeGreaterThan(0.9 * lane / 1000);
   });
 
   it('keeps the first winner and mode on equal verified ranks', () => {

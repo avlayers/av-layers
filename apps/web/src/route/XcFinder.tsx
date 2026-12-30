@@ -13,7 +13,7 @@ import {
   type XcUnflyableDetail,
   type XcWindow
 } from '@av/feed';
-import { ROUTE_SPEEDS, routeLine, type Format } from '@av/pilot';
+import { bearing, distance, pointName, ROUTE_SPEEDS, routeLine, type Format } from '@av/pilot';
 import { clamp } from '@av/sky/math';
 import type { IconName } from '@av/tokens/icons';
 import { Blank, Icon, Loading, Segments, Toggle } from '@av/ui';
@@ -134,13 +134,27 @@ define({
     S.route.includeControlled = S.route.includeControlled ? undefined : 'include';
   },
   'route-xc'(raw) {
-    const mode = named(XC_MODES_LIST, raw);
+    const [mode, rank = '0'] = raw.split('.');
     const [origin] = xcOrigin();
     const estimate = origin && valueOf(xcEstimate(origin));
-    const task = estimate?.routes.find(route => route.mode === mode);
+    const task = estimate && choicesOf(estimate, named(XC_MODES_LIST, mode!))[Number(rank)];
     if (estimate && task) applyTask(estimate, task);
   }
 });
+
+/** The best route of one type, then its alternatives. */
+const choicesOf = ({ routes, alternatives = [] }: XcEstimate, mode: XcMode): readonly XcTask[] =>
+  [...routes, ...alternatives].filter(t => t.mode === mode);
+/** Compass point of the turnpoint farthest from launch. */
+function heading({ turnpoints }: XcTask): string {
+  const [from, ...rest] = turnpoints.map(tp => tp.at);
+  return pointName(
+    bearing(
+      from!,
+      rest.reduce((a, b) => (distance(from!, b) > distance(from!, a) ? b : a))
+    )
+  );
+}
 
 function taskNotes(t: XcTask): readonly (readonly [IconName, string])[] {
   const out: (readonly [IconName, string])[] = [];
@@ -226,15 +240,14 @@ function finderBody(r: Reading<XcEstimate>, fromName: string | false | undefined
   const { controlled, routes } = r.value;
   if (!routes.length) return tileBlank(...unflyableBlank(r.value, fmt, c, S.above || Boolean(origin?.isTow)));
   const active = isActiveEstimate(r.value);
-  const { clock, distance, wind, units } = fmt;
-  return XC_MODES_LIST.map(m => {
+  const { clock, wind, units } = fmt;
+  const rowOf = (m: XcMode, task: XcTask | undefined, rank: number) => {
     const [glyph, name] = MODE_META[m];
     const head = (
       <b>
-        <span aria-hidden="true">{glyph}</span> {name}
+        <span aria-hidden="true">{glyph}</span> {!rank && name}
       </b>
     );
-    const task = routes.find(t => t.mode === m);
     if (!task)
       return (
         <button key={m} class="xc-task" disabled aria-label={labelOf(name, 'unavailable', fromName)}>
@@ -242,9 +255,10 @@ function finderBody(r: Reading<XcEstimate>, fromName: string | false | undefined
           <span aria-hidden="true">—</span>
         </button>
       );
-    const dist = distance(task.metres);
+    const id = rank ? `${m}.${rank}` : m;
+    const dist = fmt.distance(task.metres);
     const pts = `${Math.round(task.xcPoints)} pt`;
-    const sub = `${clock(c.t(task.startMs))}–${clock(c.t(task.arrivalMs))} · ${wind(task.averageSpeedMps)} ${units.wind}`;
+    const sub = `${heading(task)} · ${clock(c.t(task.startMs))}–${clock(c.t(task.arrivalMs))} · ${wind(task.averageSpeedMps)} ${units.wind}`;
     const notes = taskNotes(task);
     const pressed =
       active &&
@@ -255,15 +269,18 @@ function finderBody(r: Reading<XcEstimate>, fromName: string | false | undefined
       );
     return (
       <button
-        key={m}
+        key={id}
         class="xc-task"
-        data-act={`route-xc:${m}`}
+        data-act={`route-xc:${id}`}
         aria-pressed={pressed}
         aria-label={labelOf(name, dist, pts, sub, controlled && CLEARANCE, ...notes.map(([, text]) => text), fromName)}
       >
         <span>
-          {head}
-          <small>{sub}</small>
+          {!rank && head}
+          <small>
+            {rank > 0 && head}
+            {sub}
+          </small>
           {controlled && <small>{CLEARANCE}</small>}
         </span>
         <span>
@@ -275,7 +292,12 @@ function finderBody(r: Reading<XcEstimate>, fromName: string | false | undefined
         </span>
       </button>
     );
-  });
+  };
+  const choices = XC_MODES_LIST.map(m => [m, choicesOf(r.value, m)] as const);
+  return [
+    ...choices.map(([m, [best]]) => rowOf(m, best, 0)),
+    ...choices.flatMap(([m, [, ...others]]) => others.map((task, i) => rowOf(m, task, i + 1)))
+  ];
 }
 
 const INCLUDE = 'Include controlled airspace';
