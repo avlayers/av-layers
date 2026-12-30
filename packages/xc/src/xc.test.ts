@@ -1190,6 +1190,11 @@ describe('@av/xc space-time solver & task optimizer', () => {
         for (const corner of corners) expect(blocked([ring], corner, [5200, 4010])).toEqual(Array(10).fill(true));
       });
 
+      it('keeps it shut past the end of an edge the leg runs along', () => {
+        const ring = [2900, 2000, 4900, 2100, 5700, 1400, 7000, 2100, 7000, 7000, 2900, 7000];
+        expect(blocked([ring], [3900, 2050], [5100, 2110])).toEqual(Array(10).fill(true));
+      });
+
       it('keeps it shut across an edge that two of its parts share', () => {
         const parts = [[1000, 1000, 4200, 1000, 4200, 7000, 1000, 7000], [4200, 1000, 7000, 1000, 7000, 7000, 4200, 7000]];
         expect(blocked(parts, [3700, 4000], [5200, 4100])).toEqual(Array(10).fill(true));
@@ -2481,7 +2486,7 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(hitInf).toBeGreaterThan(50);
   });
 
-  it('keeps both midF/endF airspace probes and matches exact frame timing with O(1) frame cursor (#1681)', () => {
+  it('catches a thin airspace strip mid-step and matches exact frame timing with O(1) frame cursor (#1681)', () => {
     // 1. Multi-frame leg with non-uniform frame spacing (1h + 3h) + mid-leg trailing hazard at frame 3
     const cols = 12, rows = 5, cells = cols * rows, F = 5;
     const dxM = 12_000, dyM = 12_000;
@@ -2530,9 +2535,8 @@ describe('@av/xc space-time solver & task optimizer', () => {
     const evHaz = createChainEvaluator({ ...lat, hazard: hazAtF3 }, XC_POLAR_PRESETS['pg-sport'], graph, uCell, 500, [0, 1, 2, 3, 4]);
     expect(evHaz.evalChain([0, 1], 0, 'open')).toBeNull();
 
-    // 2. Thin barrier centered strictly on a `midF` probe (between 500 m `endF` probes) MUST still block the leg!
-    // Cell 1 spans 0..6000 m with 500 m substeps -> `endF` at 500, 1000, ... and `midF` at 250, 750, 1250, ...
-    const midBarrierM = 2750; // strictly between endF=2500 m and endF=3000 m!
+    // 2. A strip between the 2500 m and 3000 m step ends blocks the leg.
+    const midBarrierM = 2750;
     const barrierLon = uTp.lon + (vTp.lon - uTp.lon) * (midBarrierM / dM);
     const halfBandDeg = 80 / (111_195 * Math.cos(45 * Math.PI / 180)); // ±80 m wide -> misses 2500 m & 3000 m, hits 2750 m!
     const midOnlyAir = pointAir((_la: number, lo: number) => Math.abs(lo - barrierLon) <= halfBandDeg ? 0 : Infinity);
@@ -3706,6 +3710,13 @@ describe('@av/xc space-time solver & task optimizer', () => {
       { k: 'notice', c: 'G', n: 'RIGHT-ARM', f: '0 ft GND', t: '5000 ft MSL', pts: [[4800, 1800], [6200, 1800], [6200, 3200], [4800, 3200]] }
     ])]]));
     expect(uBothArms.traceLeg(laU0, loU0, laU1, loU1).maxAltitudeM(0, 1, 1000)).toBeCloseTo(5000 * 0.3048 - 30, 1);
+
+    // One sector the leg leaves and enters again, inside one bin.
+    const notched = createXcAirspaceIndex(new Map([[tileKey, makeTile([
+      { k: 'ctl', c: 'C', n: 'CTR', f: '0 ft GND', t: '7500 ft MSL', pts: [[1500, 1500], [6500, 1500], [6500, 6500], [1500, 6500]] },
+      { k: 'notice', c: 'G', n: 'U-SECTOR', f: '0 ft GND', t: '5500 ft MSL', pts: [[2060, 2060], [2160, 2060], [2160, 2260], [2360, 2260], [2360, 2060], [2460, 2060], [2460, 2360], [2060, 2360]] }
+    ])]]));
+    expect(notched.traceLeg(...tileToGeo(tx, ty, 2110, 2110), ...tileToGeo(tx, ty, 2410, 2110)).maxAltitudeM(0, 1, 1000)).toBe(-Infinity);
 
     const holeRings: readonly (readonly (readonly [number, number])[])[] = [
       [[1000, 1000], [7000, 1000], [7000, 7000], [1000, 7000]],
