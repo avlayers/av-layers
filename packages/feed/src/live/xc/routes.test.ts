@@ -25,11 +25,19 @@ afterEach(() => {
 
 const CLOCK = clockAt('Europe/Vienna', NOW);
 
-function harness(online = true) {
-  const build = buildOf({ model: 'icon-d2', id: 'd2-1', cycle: CYCLE, hours: firstHours(48) });
+const defaultBuild = buildOf({ model: 'icon-d2', id: 'd2-1', cycle: CYCLE, hours: firstHours(48) });
+
+function harness(online = true, build = defaultBuild, fallback = false) {
+  const wide = buildOf({ model: 'gfs', id: 'wide', cycle: CYCLE, hours: firstHours(96) });
   const api = {
-    catalog: async () => [{ model: 'icon-d2', available: true, bounds: [-180, -90, 180, 90], nominalDxMeters: 2200 }],
-    latest: async () => build,
+    catalog: async () =>
+      (fallback ? [build, wide] : [build]).map(({ manifest: { model } }) => ({
+        model,
+        available: true,
+        bounds: [-180, -90, 180, 90],
+        nominalDxMeters: model === 'gfs' ? 25000 : 2200
+      })),
+    latest: async (model: string) => (model === 'gfs' ? wide : build),
     sample: async () => ({ frames: [{ layers: { 'sfc-temp-c': { status: 'ok', value: 20 } } }] }),
     isWithdrawn: () => false
   } as unknown as ApiClient;
@@ -374,6 +382,46 @@ describe('live XC route estimates', () => {
     const openTask = est.routes[1]!;
     expect(openTask.metres).toBeLessThan(15_000);
     expect(openTask.turnpoints[1]!.at[0]).toBeGreaterThan(openTask.turnpoints[0]!.at[0]);
+  });
+
+  it.each([false, true])(
+    'uses afternoon coverage for Day and exact coverage for Hour (fallback %s)',
+    async fallback => {
+      const noon = CLOCK.ms(12);
+      vi.setSystemTime(CYCLE + 16 * HOUR + 5 * 60000);
+      const fine = buildOf({ model: 'icon-eu', id: 'eu', cycle: CYCLE + 12 * HOUR, hours: firstHours(48) });
+      const h = harness(true, fine, fallback);
+      fetchRouteEstimate.mockResolvedValue(sampleResponse(noon));
+      const read = async (at: number, mode: 'day' | 'hour') => {
+        const ask = () => h.routes(PLACE, at, 'pg-sport', { model: null }, mode);
+        for (let i = 0; i < 5 && ask().state === 'loading'; i++) await vi.advanceTimersByTimeAsync(500);
+        return ask();
+      };
+      expect(valueOf(await read(noon, 'day'))?.from.buildId).toBe('eu');
+      await read(noon, 'day');
+      expect(valueOf(await read(noon + 24 * HOUR, 'day'))?.from.buildId).toBe('eu');
+      const hour = await read(noon, 'hour');
+      if (fallback) expect(valueOf(hour)?.from.buildId).toBe('wide');
+      else expect(hour).toEqual({ state: 'blank', why: 'outside' });
+      expect(fetchRouteEstimate.mock.calls.map(([, b, q]) => [b.manifest.buildId, q.time])).toEqual([
+        ['eu', '2026-08-13T16:15:00.000Z'],
+        ['eu', '2026-08-14'],
+        ...(fallback ? [['wide', '2026-08-13T10:00:00.000Z']] : [])
+      ]);
+    }
+  );
+  it.each([
+    { hours: [6, 7, 8, 9, 10, 11, 12, 13], shown: 4 },
+    { hours: [7, 8, 9, 10, 17, 18], shown: 6 },
+    { hours: [20, 21, 22, 23], shown: 4 }
+  ])('skips unmapped, gapped or night-only coverage $hours', async ({ hours, shown }) => {
+    vi.setSystemTime(CYCLE + 16 * HOUR);
+    const h = harness(true, buildOf({ model: 'icon-eu', id: 'eu', cycle: CYCLE, hours, shown }), true);
+    fetchRouteEstimate.mockResolvedValue(sampleResponse(NOW));
+    const ask = () => h.routes(PLACE, CLOCK.ms(12), 'pg-sport', { model: null }, 'day');
+    for (let i = 0; i < 5 && ask().state === 'loading'; i++) await vi.advanceTimersByTimeAsync(500);
+    expect(valueOf(ask())?.from.buildId).toBe('wide');
+    expect(fetchRouteEstimate).toHaveBeenCalledTimes(1);
   });
 
   it('deduplicates solar-day requests in day mode, scores 5-TP ridge-baseline perimeter, and preserves windAdvisory', async () => {

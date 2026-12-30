@@ -2,15 +2,16 @@
 import { ApiError } from '@av/client';
 import { fetchRouteEstimate } from '@av/client/xc';
 import { lonNear } from '@av/contracts/longitude';
-import { resolveXcEstimateTime, type RouteEstimateResponse } from '@av/contracts/xc-route';
+import { xcDayStart, type RouteEstimateResponse } from '@av/contracts/xc-route';
 import { lengthOf, routeLine, type LatLon } from '@av/pilot';
 import { perObject } from '@av/sky/cache';
 import type { Clock } from '../../clock.ts';
 import type { Choice, Standing, XcEstimate, XcPolar, XcUnflyableDetail, XcWindow } from '../../feed.ts';
 import { blank, unserved, type Blank, type Reading } from '../../reading.ts';
+import { momentIn } from '../frames.ts';
 import { isShown } from '../mapframe.ts';
 import { DELAY_MS, type RequestCache } from '../requests.ts';
-import { runsWith, type LiveRun, type Runs } from '../runs/index.ts';
+import { inOrder, type LiveRun, type Runs } from '../runs/index.ts';
 import { withXcRoom, type XcServer } from './tiles.ts';
 
 interface XcRoutesOptions {
@@ -90,15 +91,29 @@ export function createXcRoutes({
     const place = lon === origin.lon ? origin : { ...origin, lon };
     const chain = runs.chain(place, choice, true);
     if (chain.state !== 'ready') return chain;
-    const candidates = runsWith(chain.value, ms, clockOf(place));
-    if (!candidates.length) return blank('outside');
-    const finest = candidates.find(isShown);
-    if (!finest) return unserved('map-days');
-    const { run } = finest;
+    const now = server.now();
+    let pointOnly = false;
+    let selected;
+    for (const run of inOrder(chain.value, ms, clockOf(place))) {
+      if (ms > run.mapUntil) {
+        if (momentIn(run.build, ms)) pointOnly = true;
+        continue;
+      }
+      const start =
+        startMode === 'day'
+          ? xcDayStart(ms, validFramesOf(run), place.lat, lon, now)
+          : { atMs: ms, time: new Date(ms).toISOString() };
+      const moment = start.atMs === null ? null : momentIn(run.build, start.atMs);
+      if (moment && isShown({ run, moment })) {
+        selected = { run, time: start.time };
+        break;
+      }
+    }
+    if (!selected) return pointOnly ? unserved('map-days') : blank('outside');
+    const { run, time } = selected;
     if (run.isStored) return blank('offline');
     const g = Math.round(place.alt ?? NaN);
     const ground = g >= -500 && g <= 9000 ? g : undefined;
-    const time = resolveXcEstimateTime(ms, validFramesOf(run), place.lat, lon, startMode, server.now());
     const key = `${run.build.manifest.buildId}|${place.lat.toFixed(4)}|${lon.toFixed(4)}|${ground ?? ''}|${startMode === 'day' ? time : Math.ceil(ms / 60_000)}|${polar}|${controlled ?? ''}`;
 
     return requests.read<XcEstimate>(

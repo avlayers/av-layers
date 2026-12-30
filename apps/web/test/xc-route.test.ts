@@ -46,6 +46,23 @@ describe('XC route finder in Route pane', () => {
     expect(document.querySelectorAll('.pane-head button').length).toBeLessThanOrEqual(3);
   });
 
+  it('keeps the origin and selected date when Day redraws from a noon anchor', async () => {
+    const read = vi.fn(feed.xcRoutes.bind(feed));
+    use(changed({ xcRoutes: read }));
+    await open('route', 'route-page:xc', 'xc-start:hour', 'day:1');
+    const [place] = read.mock.calls.at(-1)!;
+    const t = S.t;
+    const clock = feed.clock(place);
+    const date = clockNow().date(1);
+    read.mockClear();
+    await go('xc-start:day');
+    await settle();
+    expect(read.mock.calls.length).toBeGreaterThan(1);
+    for (const [origin, ms, , , mode] of read.mock.calls)
+      eq([origin, ms, mode], [place, clock.ms(clock.day(date) * 24 + 12), 'day']);
+    eq([S.t, clockNow().date(Math.floor(S.t / 24))], [t, date]);
+  });
+
   it('finds XC tasks, lets tapping the map change origin without closing XC, applies task with undo, and falls back to air mode when time shifts', async () => {
     resize(PHONE);
     await open('route', 'route-page:xc');
