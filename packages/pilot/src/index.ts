@@ -143,6 +143,7 @@ export {
   MAX_POINTS,
   metresTo,
   placeOn,
+  lineInBox,
   routeLine,
   withoutRepeats,
   isSendable,

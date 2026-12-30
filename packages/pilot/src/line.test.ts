@@ -7,6 +7,7 @@ import {
   MAX_POINTS,
   metresTo,
   placeOn,
+  lineInBox,
   routeLine,
   simplified,
   stopsOn,
@@ -149,4 +150,40 @@ describe('a line across the date line', () => {
     }));
     expect(decodeLine(encodeLine(tooMany))).toBeNull();
   });
+});
+
+it('keeps a crossing or boundary touch but misses a diagonal outside the view', () => {
+  const box = [0, 0, 10, 10] as const;
+  expect(
+    lineInBox(
+      [
+        [-10, 5],
+        [5, -10]
+      ],
+      box
+    )
+  ).toBe(false);
+  expect(
+    lineInBox(
+      [
+        [-10, 10],
+        [10, -10]
+      ],
+      box
+    )
+  ).toBe(true);
+  expect(
+    lineInBox(
+      [
+        [-10, 5],
+        [20, 5]
+      ],
+      box
+    )
+  ).toBe(true);
+  expect(lineInBox([[2, 2]], box)).toBe(true);
+  const across = routeLine([xy(47, 179.7), xy(47, -179.7)]);
+  const [, y] = across[0]!;
+  expect(lineInBox(across, [-80, y - 20, 80, y + 20])).toBe(true);
+  expect(lineInBox(across, [WORLD / 2 - 80, y - 20, WORLD / 2 + 80, y + 20])).toBe(false);
 });

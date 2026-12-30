@@ -5,6 +5,7 @@ import {
   boxOf,
   distance,
   GROUND_CELL,
+  lineInBox,
   isOnlyNamed,
   isSendable,
   isTowField,
@@ -57,15 +58,7 @@ const AT_GLIDE = 1.5;
 /** Greatest distance from map centre within which XC start snaps to a visible launch, px. */
 const XC_REACH_PX = 180;
 
-function isOnScreenLine(points: readonly Pos[]): boolean {
-  if (!points.length) return false;
-  if (points.some(isInView)) return true;
-  const b = boxOf(points);
-  const w = wholeBox();
-  const mid = (b[0] + b[2]) / 2;
-  const dx = xNear(mid, (w[0] + w[2]) / 2) - mid;
-  return b[0] + dx <= w[2] && b[2] + dx >= w[0] && b[1] <= w[3] && b[3] >= w[1];
-}
+const isOnScreenLine = (points: readonly Pos[]): boolean => points.some(isInView) || lineInBox(points, wholeBox());
 
 type View = { readonly x: number; readonly y: number; readonly k: number };
 let settledExtent: Extent | null = null;
