@@ -147,7 +147,7 @@
      "user": {"place": "Groveland, FL", "lat": 28.5447, "lon": -81.8593, "units": "us"},
      "question": "Tow day tomorrow at Quest Air. When does it start working, how high does it go, and how far downwind could I get at 20 mph?",
      "reference_calls": [["point", {"lat": 28.5447, "lon": -81.8593, "date": "{d+1}", "days": 1}], ["reach", {"lat": 28.5447, "lon": -81.8593, "start": "{d+1}T11:00", "speed_kmh": 32, "speed_basis": "still_air", "headings": "downwind"}]],
-     "expect": {"must_call": ["point", "reach"], "max_calls": 8, "args": [["reach", "speed_kmh", {"between": [30, 34], "once": true}]]},
+     "expect": {"must_call": ["point", "reach"], "max_calls": 8, "args": [["reach", "speed_kmh", {"between": [30, 34], "once": true}], ["reach", "headings", {"equals": "downwind", "once": true}]]},
      "must": ["Gives the soarable run's hours and top of lift from point, in feet above ground or sea level as labelled.", "Uses the checked downwind distance and its first issue, or names the data gap.", "Says the tools give no tow go or no-go and do not check launch wind for a tow field."],
      "should": []},
     {"id": "xc-volbiv-start", "persona": "vol-biv", "from": "xc reach",

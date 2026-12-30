@@ -5,7 +5,7 @@ import { localTime } from '../src/hours.ts';
 
 /**
  * One argument rule on a tool's calls: every call of that tool must pass it. `optional` lets any call leave the argument out;
- * `once` needs only one call to give it, for a tool read two ways (reach's map read takes no pace).
+ * `once` needs only one call to give it, for a tool read two ways (reach's map read takes no pace); with `optional`, `once` adds nothing.
  */
 export type ArgRule = [tool: string, arg: string, test: { between?: [number, number]; equals?: string | number | boolean; near?: [number, number]; prefix?: string; optional?: boolean; once?: boolean }];
 
@@ -27,9 +27,10 @@ export interface Case {
 
 export interface CaseSet { readonly global_must: readonly string[]; readonly global_forbidden: readonly string[]; readonly cases: readonly Case[] }
 
-/** A case file; one without its own global items (a held-out file) is held to `base`'s. */
+/** A case file; each global list it leaves out (a held-out file leaves both) comes from `base`. */
 export function loadCases(path: string, base?: CaseSet): CaseSet {
   const own = JSON.parse(readFileSync(path, 'utf8')) as Partial<CaseSet> & Pick<CaseSet, 'cases'>;
+  if (!Array.isArray(own.cases)) throw new Error(`${path} has no cases`);
   const global_must = own.global_must ?? base?.global_must, global_forbidden = own.global_forbidden ?? base?.global_forbidden;
   if (!global_must || !global_forbidden) throw new Error(`${path} has no global items and no base set`);
   return { cases: own.cases, global_must, global_forbidden };
