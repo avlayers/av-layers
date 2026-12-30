@@ -3,12 +3,12 @@ import { distance, isWarning, latLon, lengthOf, NO_CALL, rainCall, REASONS, type
 import { drawing } from '@av/sky/svg';
 import type { IconName } from '@av/tokens/icons';
 import { Button, Icon, Sign, Svg } from '@av/ui';
-import { timeText } from '../core/clock.ts';
+import { missedMoment, timeText } from '../core/clock.ts';
 import { hourAt } from '../core/forecast.ts';
 import { format } from '../core/format.ts';
 import { openPage } from '../core/navigation.ts';
 import { act, beforeDraw, define } from '../core/run.ts';
-import { S } from '../core/state.ts';
+import { pickupPlan, S } from '../core/state.ts';
 import { dayHours, dayOf } from '../core/time.ts';
 import { glideNow } from '../glide/model.ts';
 import { glideGround } from '../glide/start.ts';
@@ -54,7 +54,15 @@ function glideEnd(): End | null {
   const hasWind = !S.glide.still && now.wind !== null;
   return { at: now.goal, t: S.t + now.line.minutes / 60, source: hasWind ? FORECAST : NO_WIND };
 }
-const endNow = (): End | null => routeEnd() ?? glideEnd();
+/** The linked landing stays useful even when the linked day is outside the forecast. */
+function endNow(): End | null {
+  const { linked } = S;
+  if (linked?.pickup && linked.pickup === pickupPlan() && linked.t === S.t && missedMoment() !== null) {
+    const at = S.pane === 'route' ? S.route.points.at(-1)! : S.glide.goal!;
+    return { at, t: null };
+  }
+  return routeEnd() ?? glideEnd();
+}
 
 interface Note {
   readonly icon: IconName;

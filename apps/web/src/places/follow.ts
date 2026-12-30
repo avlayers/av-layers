@@ -6,7 +6,7 @@ import type { Linked } from '../core/link/index.ts';
 import { openPage, openPane } from '../core/navigation.ts';
 import { isSameLine, keepRoute, keptRoute, openRoute, scheduled } from '../core/routes.ts';
 import { toast } from '../core/run.ts';
-import { assign, NEW_MAP, NO_SCHEDULE, ownSpeed, S, type GlideSettings } from '../core/state.ts';
+import { assign, NEW_MAP, NO_SCHEDULE, ownSpeed, pickupPlan, S, type GlideSettings } from '../core/state.ts';
 import { PLACE_SCALE, requestPlace } from './open.ts';
 
 function followMap({ camera, theme, model, layer, xc, height, above, map }: Linked): void {
@@ -88,7 +88,8 @@ export function follow(link: Linked): void {
   /* the hours of a day are those of the place that is open now */
   const start = route?.start ?? null;
   const ms = start ?? link.at;
-  if (ms !== null) showMoment({ ms, place, isExact: start !== null });
+  const pickup = toDriver ? pickupPlan() : null;
+  if (ms !== null) showMoment({ ms, place, isExact: start !== null, pickup });
   if (limits || sent !== null) S.senderLimits = limits;
   if (sent !== null && site) {
     S.sent = { ms: sent };
