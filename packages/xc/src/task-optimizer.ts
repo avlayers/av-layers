@@ -634,8 +634,10 @@ export function suggestXcRoutes(
     }
   }
   if (wantClosed && best.size) {
+    tried.clear();
     evalDirect(remStarts);
     evalTriCands(remStarts);
+    starts = closedRank;
   }
 
   /** Move the turnpoints of the best open routes off the candidate rings while that ranks higher. */
