@@ -18,7 +18,9 @@ const manifestCache = new WeakMap<R2Bucket, ByteCache<string, ManifestV5>>();
 /** Parsed build manifests, live and kept (`history:` keys), under one budget. */
 export const manifestEntries = (bucket: R2Bucket) => perBucket(manifestCache, bucket, () => new ByteCache(64, ISOLATE_CACHE_BUDGETS.manifest));
 interface ManifestRead { manifest: ManifestV5; bytes: number; write?: { key: string; bytes: Uint8Array } }
-const manifestReads = new WeakMap<R2Bucket, MaterializedReads<ManifestRead>>();
+const pendingManifests = new WeakMap<R2Bucket, MaterializedReads<ManifestRead>>();
+export const manifestReads = (bucket: R2Bucket) => perBucket(pendingManifests, bucket, () => new MaterializedReads(4));
+export const manifestBytes = (manifest: ManifestV5) => estimateJsonBytes(manifest) + 128;
 
 const productValidations = new WeakMap<ManifestV5, { product: ProductDefinition; pending: Promise<void> }>();
 
@@ -124,8 +126,7 @@ export async function manifest(
   if (m) countCacheHit(ctx);
   let loaded: ManifestRead | undefined;
   if (!m) {
-    const reads = perBucket(manifestReads, bucket, () => new MaterializedReads(4));
-    loaded = await reads.run(cacheKey, async signal => {
+    loaded = await manifestReads(bucket).run(cacheKey, async signal => {
       const key = `manifest:${entry.manifestKey}:${entry.cycle}:${entry.expiresAt}`;
       const shared = await matchStorageBytes(key, MAX_MANIFEST_BYTES, ctx, signal);
       let raw: Uint8Array | undefined, published: ManifestV5 | undefined;
@@ -150,7 +151,7 @@ export async function manifest(
       } else countCacheHit(ctx);
       provenanceReference(published);
       signal.throwIfAborted();
-      const bytes = estimateJsonBytes(published) + 128;
+      const bytes = manifestBytes(published);
       return { manifest: published, bytes, write: raw !== shared?.bytes ? { key, bytes: raw! } : undefined };
     }, ctx, waiterSignal);
     m = loaded.manifest;
