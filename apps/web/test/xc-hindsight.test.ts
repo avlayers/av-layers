@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { clockAt, LOADING, mapReading, ready } from '@av/feed';
 import { xy } from '@av/pilot';
+import { clockNow } from '../src/core/clock.ts';
 import { leaveSections } from '../src/core/navigation.ts';
 import { middle, S } from '../src/core/state.ts';
 import { handOver } from '../src/map/camera.ts';
@@ -9,6 +10,23 @@ import { changed, DESKTOP, feed, go, open, PHONE, resize, setLine, settle, textO
 import { unflyableEstimate } from './xc-crossing.ts';
 
 describe('XC whole-day defaults, FAI score badge, and 1-tap Launch -> Route', () => {
+  it('keeps the origin and selected date when Day redraws from a noon anchor', async () => {
+    const read = vi.fn(feed.xcRoutes.bind(feed));
+    use(changed({ xcRoutes: read }));
+    await open('route', 'route-page:xc', 'xc-start:hour', 'day:1');
+    const [place] = read.mock.calls.at(-1)!;
+    const t = S.t;
+    const clock = feed.clock(place);
+    const date = clockNow().date(1);
+    read.mockClear();
+    await go('xc-start:day');
+    await settle();
+    expect(read.mock.calls.length).toBeGreaterThan(1);
+    for (const [origin, ms, , , mode] of read.mock.calls)
+      expect([origin, ms, mode]).toEqual([place, clock.ms(clock.day(date) * 24 + 12), 'day']);
+    expect([S.t, clockNow().date(Math.floor(S.t / 24))]).toEqual([t, date]);
+  });
+
   it('defaults to Day start window, toggles to Hour, surfaces XContest points, FAI score badge, Danger/Model-edge cues, and opens Route from Launch in 1 tap', async () => {
     resize(PHONE);
     await open('open:elfer');

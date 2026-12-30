@@ -5,6 +5,7 @@ import type { fetchRouteEstimate as fetchRouteEstimateFn } from '@av/client/xc';
 import type { RouteEstimateResponse } from '@av/contracts/xc-route';
 import { between, boxOf, latLon, lengthOf, xy } from '@av/pilot';
 import { buildOf, CYCLE, firstHours, HOUR, NO_STORAGE, NOW, PLACE } from '../../../test/served.ts';
+import { sampleResponse } from '../../../test/xc.ts';
 import { clockAt } from '../../clock.ts';
 import { valueOf } from '../../reading.ts';
 import { RequestCache } from '../requests.ts';
@@ -68,53 +69,6 @@ function harness(online = true, build = defaultBuild, fallback = false) {
     }
   };
 }
-
-const sampleResponse = (t0: number): RouteEstimateResponse => ({
-  version: 1,
-  model: 'icon-d2',
-  buildId: 'd2-1',
-  origin: { lat: PLACE.lat, lon: PLACE.lon, groundM: 1200 },
-  localSolarDate: '2026-07-15',
-  polar: 'pg-sport',
-  trimSpeedKmh: 39,
-  routes: [
-    {
-      mode: 'fai',
-      closed: true,
-      startFrame: 'f001',
-      durationMinutes: 180,
-      distanceKm: 72.4,
-      xcMultiplier: 1.4,
-      xcPoints: 101.4,
-      legShares: [0.34, 0.33, 0.33],
-      legSpeedsKmh: [21.6, 28.8, 25.2],
-      launchDwellSeconds: 600,
-      startTime: new Date(t0).toISOString(),
-      arrivalTime: new Date(t0 + 3 * HOUR).toISOString(),
-      averageSpeedKmh: 24.1,
-      cruxClearanceM: 500,
-      meanClimbMps: 2.1,
-      robustLate30m: true,
-      domainClipped: false,
-      turnpoints: [
-        { lat: PLACE.lat + 0.001, lon: PLACE.lon + 0.001, name: 'Launch' },
-        { lat: PLACE.lat + 0.1, lon: PLACE.lon + 0.1 },
-        { lat: PLACE.lat + 0.1, lon: PLACE.lon - 0.1 },
-        { lat: PLACE.lat + 0.001, lon: PLACE.lon + 0.001, name: 'Launch' }
-      ]
-    }
-  ],
-  summary: {
-    maxOpenKm: 90,
-    maxFaiTriangleKm: 72.4,
-    maxFlatTriangleKm: 64,
-    maxOutAndReturnKm: 58,
-    recommendedMode: 'fai',
-    bestStartFrame: 'f001',
-    bestBearingDeg: 90,
-    unflyableReason: null
-  }
-});
 
 describe('live XC route estimates', () => {
   it('debounces with DELAY_MS, converts to SI units, and anchors origin/closing turnpoints', async () => {
