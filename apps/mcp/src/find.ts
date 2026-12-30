@@ -198,7 +198,7 @@ function topLaunches(reads: readonly DayRead[]) {
   // A 3 km cluster once, by its best launch: the count is of clusters, so it compares with the rows listed.
   const clusters: typeof ranked = [];
   for (const row of ranked) if (!clusters.some(other => distanceKm(other.item.launch, row.item.launch) <= SAME_PLACE_KM)) clusters.push(row);
-  return { launches_with_a_window: clusters.length, top_launches: clusters.slice(0, TOP).map(({ item: { launch }, days, partial, withWindow, stars, hours }) => ({
+  return { places_with_a_window: clusters.length, top_launches: clusters.slice(0, TOP).map(({ item: { launch }, days, partial, withWindow, stars, hours }) => ({
     name: launch.name, lat: launch.lat, lon: launch.lon, distance_km: Math.round(launch.distanceKm), altitude_msl_m: launch.altitude ?? null,
     days_with_window: withWindow, days_read: days, ...partial ? { days_partial: partial } : {}, median_best_stars: median(stars), window_hours: hours
   })) };
@@ -326,13 +326,13 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
     // Each past day has its own run, so a call reads its tiles once a day: the days with a run times the tiles must fit the call's requests, and the time to read them.
     const fits = (days: number, count: number) => pastFits(days, count, lists.requests) && days * count <= TILE_BUDGET;
     const daysFit = (count: number) => Math.min(pastDaysFit(count, lists.requests), Math.floor(TILE_BUDGET / count));
-    const tilesIn = (launches: readonly NearLaunch[]) => new Set(launches.map(tileKey)).size;
+    const tilesIn = (launches: readonly NearLaunch[]) => new Set(launches.map(tileKey)).size, atATime = (days: number) => days > 1 ? `${days} days at a time` : 'a day at a time';
     /** The model for the launches within `circle`, and the widest radius inside it whose tiles fit: short of the first launch whose tile does not. */
     const choose = (circle: number) => {
       const inside = known.filter(launch => launch.distanceKm <= circle), chosen = pastModel(lists, inside.length ? inside : known), runDays = Math.max(chosen.days, 1);
       const inModel = inside.filter(launch => covers(chosen.model, launch)), seen = new Set<string>(), at = inModel.findIndex(launch => { seen.add(tileKey(launch)); return !fits(runDays, seen.size); });
       if (at < 0) return { chosen, runDays, inModel, widest: circle };
-      // Short of the launch that does not fit: on the 0.1 km grid, or to the metre where that would drop the one before it.
+      // Short of the launch that does not fit: on the 0.1 km grid, or to the metre where that would drop the one before it (launches as far to the metre go together).
       const short = (step: number) => (Math.ceil(inModel[at]!.distanceKm * step) - 1) / step, last = inModel[at - 1]?.distanceKm ?? 0;
       return { chosen, runDays, inModel, widest: last <= short(10) ? short(10) : short(1000) };
     };
@@ -352,13 +352,13 @@ export async function findLaunches(api: FindApi, request: FindRequest, { appOrig
     // Refused before any read, with what does fit: fewer days, or with a radius asked a narrower circle for these days.
     // Without a radius, a circle under the least the tool takes, or holding no launch: the days that fit the least circle with a launch in it.
     if (request.radius_km === undefined && (radiusKm < MIN_RADIUS_KM || !count)) {
-      const least = choose(Math.max(MIN_RADIUS_KM, known[0]?.distanceKm ?? 0));
-      throw new AskError(`Too many past days for one call here: ask ${Math.max(daysFit(Math.max(tilesIn(least.inModel), 1)), 1)} days at a time`);
+      const least = choose(Math.max(MIN_RADIUS_KM, Math.ceil((known[0]?.distanceKm ?? 0) * 1000) / 1000));
+      throw new AskError(`Too many past days for one call here: ask ${atATime(daysFit(Math.max(tilesIn(least.inModel), 1)))}`);
     }
     if (!count) throw new AskError(`The kept forecast model here (${chosen.model}) covers none of the launches within ${radius} km: ask a wider radius_km`);
     if (!fits(runDays, count)) {
       const fit = narrowed(), narrower = fit.widest >= MIN_RADIUS_KM && fit.inModel.some(launch => launch.distanceKm <= fit.widest);
-      throw new AskError(`Too many launches over ${dates.length} past days at ${radius} km: ask ${Math.max(daysFit(count), 1)} days at a time${narrower ? `, or radius_km ${fit.widest}` : ''}`);
+      throw new AskError(`Too many launches over ${dates.length} past days at ${radius} km: ask ${atATime(daysFit(count))}${narrower ? `, or radius_km ${fit.widest}` : ''}`);
     }
     const within = near.filter(launch => launch.distanceKm <= radiusKm);
     known = known.filter(launch => launch.distanceKm <= radiusKm);

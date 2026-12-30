@@ -120,15 +120,15 @@ it('asks the months whose runs can speak for the days, and joins them', async ()
 });
 
 it('bounds a past call by its requests alone', () => {
-  // 200 requests: the run lists, then for each day up to three manifests and its tiles.
-  expect(PAST_DAYS).toBe(49);
-  expect(pastFits(49, 1, 2)).toBe(true);
-  expect(pastFits(50, 1, 2)).toBe(false);
-  expect(pastDaysFit(1, 12)).toBe(47);
-  expect(pastFits(47, 1, 12)).toBe(true);
-  expect(pastFits(14, 10, 8)).toBe(true);
-  expect(pastFits(15, 10, 8)).toBe(false);
-  expect(pastDaysFit(10, 8)).toBe(14);
+  // 200 requests: the run lists, then for each day its run's manifest and its tiles.
+  expect(PAST_DAYS).toBe(99);
+  expect(pastFits(99, 1, 2)).toBe(true);
+  expect(pastFits(100, 1, 2)).toBe(false);
+  expect(pastDaysFit(1, 12)).toBe(94);
+  expect(pastFits(94, 1, 12)).toBe(true);
+  expect(pastFits(17, 10, 8)).toBe(true);
+  expect(pastFits(18, 10, 8)).toBe(false);
+  expect(pastDaysFit(10, 8)).toBe(17);
 });
 
 it('leaves every day unread when the list fails or the API has no history route', async () => {
@@ -387,4 +387,12 @@ it('chooses among the models it could list when the widest one could not be', as
   const lists = await pastLists({ keptRuns } as unknown as LaunchClient, place, ['2027-01-30'], 'UTC', 0, signal);
   if (covering.length > 1) expect(pastModel(lists, [{ lat: -40, lon: 100 }]).model).not.toBe('gfs');
   expect(() => pastModel(lists, [{ lat: -40, lon: 100 }])).not.toThrow();
+});
+
+it('keeps the finer model for a stretch it misses a day of, and leaves it for one it misses much of', () => {
+  const row = (model: string, days: number) => ({ model, days, list: { from: '', complete: true, runs: [] }, horizonHours: 72 }), launches = [{ lat: 46.5, lon: 9.9 }];
+  const choose = (fine: number) => pastModel({ rows: [row('icon-ch1', fine), row('gfs', 14)], requests: 2, dayCount: 14, keptSince: null } as unknown as Awaited<ReturnType<typeof pastLists>>, launches);
+  expect(choose(14)).toMatchObject({ model: 'icon-ch1', reason: 'finest_with_every_day' });
+  expect(choose(13)).toMatchObject({ model: 'icon-ch1', reason: 'finest_with_most_days' });
+  expect(choose(12)).toMatchObject({ model: 'gfs', reason: 'finest_with_every_day' });
 });

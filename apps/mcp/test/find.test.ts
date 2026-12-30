@@ -1166,8 +1166,8 @@ describe('past days', () => {
     expect(near.other_launches_within_3_km ?? []).toHaveLength(Math.min(within.length - 1, 5));
     for (const other of near.other_launches_within_3_km ?? []) expect(other).toMatchObject({ lat: expect.any(Number), lon: expect.any(Number), distance_km: expect.any(Number) });
     // Hour by hour, a long stretch would be hundreds of kB.
-    await expect(pointForecast(client, { lat: launch.lat, lon: launch.lon, date: '2026-10-20', days: 10, detail: 'hours' }, { ...options, now: () => later })).rejects.toThrow('Hours for up to 3 days read from kept runs a call');
-    await expect(pointForecast(client, { lat: launch.lat, lon: launch.lon, date: '2026-10-20', days: 4, include_night: true }, { ...options, now: () => later })).rejects.toThrow('Hours for up to 3 days read from kept runs a call');
+    await expect(pointForecast(client, { lat: launch.lat, lon: launch.lon, date: '2026-10-20', days: 8, detail: 'hours' }, { ...options, now: () => later })).rejects.toThrow('Hours for up to 7 days a call');
+    await expect(pointForecast(client, { lat: launch.lat, lon: launch.lon, date: '2026-10-20', days: 8, include_night: true }, { ...options, now: () => later })).rejects.toThrow('Hours for up to 7 days a call');
     expect((await pointForecast(client, { lat: launch.lat, lon: launch.lon, date: '2026-10-28', days: 3, detail: 'hours' }, { ...options, now: () => later })).days).toHaveLength(3);
   });
 
@@ -1182,39 +1182,41 @@ describe('past days', () => {
   });
 
   it('refuses more past days than one call reads, with the days that fit, and reads no day past the request cap', async () => {
-    // A run kept each of 49 days, at a launch: three months of lists for each model leave fewer than 49 days of requests.
-    const daily = dayRuns('2026-09-11', 49);
+    // A run kept each of 99 days, at a launch: the months' lists for each model leave fewer than 99 days of requests.
+    const daily = dayRuns('2026-07-24', 99);
     const runs = [build, ...daily], { launches } = await nearbyLaunches(options.appOrigin, place, 20, undefined, signal), launch = launches[0]!;
     let mock = api(good, { runs, kept: runs });
-    const point = (days: number) => pointForecast((mock = api(good, { runs, kept: runs })).client, { lat: launch.lat, lon: launch.lon, date: '2026-09-11', days }, { ...options, now: () => later });
-    const refusal = await point(49).catch((error: Error) => error.message), fit = Number(/^Too many past days for one call: ask (\d+) days at a time$/.exec(refusal as string)![1]);
-    expect(fit).toBeLessThan(49);
+    const point = (days: number) => pointForecast((mock = api(good, { runs, kept: runs })).client, { lat: launch.lat, lon: launch.lon, date: '2026-07-24', days }, { ...options, now: () => later });
+    const refusal = await point(99).catch((error: Error) => error.message), fit = Number(/^Too many past days for one call: ask (\d+) days at a time$/.exec(refusal as string)![1]);
+    expect(fit).toBeLessThan(99);
     // Every day that fits is read, each from its own run, inside the request cap.
     expect((await point(fit)).days.map(day => day.kind)).toEqual(Array.from({ length: fit }, () => 'map'));
     expect(mock.calls.length).toBeLessThanOrEqual(200);
   }, 30_000);
 
   it('keeps the nearer of two launches as far away in different tiles, and names days that are then taken', async () => {
-    // Above Courmayeur: launches at 5.748 and 5.750 km, either side of a tile edge.
-    const runs = [build, ...dayRuns('2026-09-11', 49)], ask = (days: number) => find(good, { lat: 45.79965, lon: 7.007845, radius_km: undefined, days, date: '2026-09-11' }, { runs, kept: runs }, later);
-    // To the metre where a tenth of a kilometre would drop the nearer one, which fits.
-    const { answer } = await ask(48);
-    expect(answer).toMatchObject({ radius_km: 5.75, launches_in_radius: 1 });
-    // Each day's run is read (the fixture's tile holds no row for this launch).
-    expect(answer.days.map(day => day.kind)).toEqual(Array.from({ length: 48 }, () => 'not_kept'));
-    expect(answer.days.every(day => 'launches_not_kept' in day && day.launches_not_kept === 1)).toBe(true);
-    const refusal = await ask(49).catch((error: Error) => error.message), fewer = Number(/^Too many past days for one call here: ask (\d+) days at a time$/.exec(refusal as string)![1]);
-    expect(fewer).toBeLessThan(49);
-    expect((await ask(fewer)).answer.days).toHaveLength(fewer);
-  }, 30_000);
+    // Above Courmayeur: launches at 5.748 and 5.750 km, either side of a tile edge; a metre north they are as far to the metre.
+    const runs = [build, ...dayRuns('2026-07-24', 99)];
+    for (const lat of [45.79965, 45.79963405910499]) {
+      const ask = (days: number) => find(good, { lat, lon: 7.007845, radius_km: undefined, days, date: '2026-07-24' }, { runs, kept: runs }, later);
+      const refusal = await ask(99).catch((error: Error) => error.message), fewer = Number(/^Too many past days for one call here: ask (\d+) days at a time$/.exec(refusal as string)![1]);
+      expect(fewer).toBeLessThan(99);
+      const { answer, calls } = await ask(fewer);
+      // Each day's run is read (the fixture's tile holds no row for these launches).
+      expect(answer.days.map(day => day.kind)).toEqual(Array.from({ length: fewer }, () => 'not_kept'));
+      expect(calls.length).toBeLessThanOrEqual(200);
+      // To the metre where a tenth of a kilometre would drop the nearer one, which fits.
+      if (lat === 45.79965) expect(answer).toMatchObject({ radius_km: 5.75, launches_in_radius: 1 });
+    }
+  }, 60_000);
 
   it('refuses more past days than fit around a place, as days, and reads every day of what fits', async () => {
-    const runs = [build, ...dayRuns('2026-09-11', 49)];
+    const runs = [build, ...dayRuns('2026-07-24', 99)];
     // Without a radius: said as days, never as a model that covers nothing.
-    const found = await find(good, { radius_km: undefined, days: 49, date: '2026-09-11' }, { runs, kept: runs }, later).catch((error: Error) => error.message);
+    const found = await find(good, { radius_km: undefined, days: 99, date: '2026-07-24' }, { runs, kept: runs }, later).catch((error: Error) => error.message);
     const fewer = Number(/^Too many past days for one call here: ask (\d+) days at a time$/.exec(found as string)![1]);
-    expect(fewer).toBeLessThan(49);
-    const long = await find(good, { radius_km: undefined, days: fewer, date: '2026-09-11' }, { runs, kept: runs }, later);
+    expect(fewer).toBeLessThan(99);
+    const long = await find(good, { radius_km: undefined, days: fewer, date: '2026-07-24' }, { runs, kept: runs }, later);
     expect(long.answer.days.map(day => day.kind)).toEqual(Array.from({ length: fewer }, () => 'map'));
     expect(long.answer.radius_km).toBeGreaterThanOrEqual(5);
     expect(long.calls.length).toBeLessThanOrEqual(200);
@@ -1241,7 +1243,7 @@ describe('past days', () => {
 
   it('ranks up to 20 launches across days and counts the rest', async () => {
     const { answer } = await find(good, { date: '2026-10-27', days: 4 }, { kept: [build] }, later);
-    const { top_launches: top, launches_with_a_window: all } = answer as unknown as { top_launches: unknown[]; launches_with_a_window: number };
+    const { top_launches: top, places_with_a_window: all } = answer as unknown as { top_launches: unknown[]; places_with_a_window: number };
     // The count is of 3 km clusters, as the rows are: with under 20 of them, every one is listed.
     expect(top.length).toBeGreaterThan(1);
     expect(all).toBe(top.length);

@@ -5,20 +5,21 @@ import type { ModelId } from '@av/contracts/publication';
 import { AskError, covers, type Place } from './runs.ts';
 import { MAX_UPSTREAM_REQUESTS, type KeptBuild, type KeptRuns, type LaunchClient } from './upstream.ts';
 
-/** Manifests read for one day before it is left unread: each is an API request of the call's budget, and holds some 290 kB while the day is chosen. */
+/** Manifests tried for one day before it is left unread, so that a day of many short runs cannot take the call's requests from the others. */
 const RUNS_TRIED = 3;
 /** Past days answered in full; a longer stretch gets shorter days. What a past date alone reads. */
 export const FULL_DAYS = 3;
 
 /**
  * Whether `days` past days of `tiles` launch-file tiles each fit one call, after the `lists` requests its run lists took:
- * each day reads its own run, up to `RUNS_TRIED` manifests and its tiles, and a tool call makes at most
- * `MAX_UPSTREAM_REQUESTS` API requests. This is the only bound on a past call's days: runs are kept without end, and
- * any date back to the first kept run can be asked.
+ * each day reads its own run, a manifest and its tiles, and a tool call makes at most `MAX_UPSTREAM_REQUESTS` API requests.
+ * A day whose first run does not hold it tries more (`RUNS_TRIED`) from what is left, and what then does not fit is said
+ * unread. Runs are kept without end, so any date back to the first kept run can be asked: this, and for `find` the time
+ * its tiles take, is all that bounds one call's days.
  */
-export const pastFits = (days: number, tiles: number, lists: number): boolean => lists + days * (tiles + RUNS_TRIED) <= MAX_UPSTREAM_REQUESTS;
+export const pastFits = (days: number, tiles: number, lists: number): boolean => lists + days * (tiles + 1) <= MAX_UPSTREAM_REQUESTS;
 /** The past days that fit one call of `tiles` tiles a day. */
-export const pastDaysFit = (tiles: number, lists: number): number => Math.floor((MAX_UPSTREAM_REQUESTS - lists) / (tiles + RUNS_TRIED));
+export const pastDaysFit = (tiles: number, lists: number): number => Math.floor((MAX_UPSTREAM_REQUESTS - lists) / (tiles + 1));
 /** The most past days any call fits: one launch's tile, one model's lists of two months. The schemas' upper bound; a call says its own. */
 export const PAST_DAYS = pastDaysFit(1, 2);
 
@@ -231,14 +232,16 @@ export async function pastLists(api: Pick<LaunchClient, 'keptRuns'>, place: Plac
 
 /**
  * One model for every past day of a call: among those covering at least 90% of the `launches` the widest-covering model
- * covers (a small domain would answer "where" for part of the circle only), the finest with a run each day, else the one
- * with the most days. A model whose list could not be read is chosen only when none could: its days are then unread.
+ * covers (a small domain would answer "where" for part of the circle only), the finest with, by the same measure, at
+ * least 90% of the days the best-kept has: one missed day in a long stretch does not hand every day to a coarser model
+ * (its missing days say `no_run`). A model whose list could not be read is chosen
+ * only when none could: its days are then unread.
  */
 export function pastModel({ rows, dayCount }: Awaited<ReturnType<typeof pastLists>>, launches: readonly Place[]) {
   const lists = rows.map(row => ({ ...row, covered: launches.filter(launch => covers(row.model, launch)).length }));
   const listed = lists.filter(row => row.list), widest = Math.max(...lists.map(row => row.covered)), from = (listed.length ? listed : lists).filter(row => row.covered >= 0.9 * widest);
   // No listed model covers enough of them (the widest could not be read): any listed one, then any at all.
   const pool = from.length ? from : listed.length ? listed : lists;
-  const chosen = pool.find(row => row.days === dayCount) ?? pool.reduce((best, row) => row.days > best.days ? row : best);
-  return { ...chosen, reason: !listed.length ? 'history_unread' as const : chosen.days === dayCount ? 'finest_with_every_day' as const : 'most_days' as const };
+  const most = Math.max(...pool.map(row => row.days)), chosen = pool.find(row => row.days >= 0.9 * most)!;
+  return { ...chosen, reason: !listed.length ? 'history_unread' as const : chosen.days === dayCount ? 'finest_with_every_day' as const : chosen.days === most ? 'most_days' as const : 'finest_with_most_days' as const };
 }
