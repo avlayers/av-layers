@@ -3018,6 +3018,12 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(oar!.distanceKm).toBeGreaterThan(0.9 * 2 * rim * lattice.dxM / 1000);
   });
 
+  it('searches the likeliest start hours of a closed type first', () => {
+    const lattice = makeSyntheticLattice({ columns: 32, rows: 32, frameCount: 9, windU: 1, windV: 0, climbMps: 1.4, ceilingM: 2200 }), cell = 16 * 32 + 16;
+    const { routes } = suggestXcRoutes(lattice, { lat: lattice.lats[cell]!, lon: lattice.lons[cell]! }, { mode: 'flat', maxEvaluations: 3000 });
+    expect(routes.length).toBe(1);
+  });
+
   it('finds as long a closed route for one type as for all, after a windy morning', () => {
     const N = 41, cell = 20 * N + 20, lattice = makeSyntheticLattice({ columns: N, rows: N, frameCount: 9, windU: 0, windV: 0, climbMps: 1.8, ceilingM: 2600 });
     lattice.windU.fill(4, 0, 3 * N * N);

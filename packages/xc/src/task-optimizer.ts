@@ -70,7 +70,7 @@ interface SuggestXcOptions extends Pick<SolveXcGridOptions, 'checkpoint' | 'onAl
   readonly maxEvaluations?: number;
 }
 
-/** Start hours searched for open routes, alone or with the rest. The others get a turn if these find nothing. */
+/** Start hours searched first. The others get a turn if these find nothing, or to better a closed route searched for alone. */
 const MAX_STARTS = 5;
 
 function rankRoute(r: SuggestedXcRoute, lastDaylightMs: number, robust: boolean, windHazShare: number, dangerShare: number): number {
@@ -438,7 +438,7 @@ export function suggestXcRoutes(
   });
   const wantClosed = want === 'fai' || want === 'flat' || want === 'oar';
   const primaryRank = wantClosed ? closedRank : openRank;
-  const activeStarts: number[] = wantClosed ? [...closedRank] : [];
+  const activeStarts: number[] = wantClosed ? closedRank.slice(0, MAX_STARTS) : [];
   const addStart = (f: number | undefined) => { if (f !== undefined && activeStarts.length < MAX_STARTS && !activeStarts.includes(f)) activeStarts.push(f); };
   if (!wantClosed) {
     const hasPreferred = options.preferredStartMs != null && Number.isFinite(options.preferredStartMs);
@@ -632,6 +632,10 @@ export function suggestXcRoutes(
       evalTriCands(starts);
       if (best.size) break;
     }
+  }
+  if (wantClosed && best.size) {
+    evalDirect(remStarts);
+    evalTriCands(remStarts);
   }
 
   /** Move the turnpoints of the best open routes off the candidate rings while that ranks higher. */

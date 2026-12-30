@@ -41,7 +41,8 @@ export const NOTHING = '–';
 export const xcHazardText = (): string => `${S.xc.window === 'day' ? 'Day' : 'XC'} hazard`;
 export const isXcHazard = (text: string): boolean => /^(?:XC|Day) hazard$/.test(text);
 const MILE = 1609.344;
-const xcStep = (v: number): string => String(Math.round(v / (format().units.distance === 'mi' ? MILE : 1000)));
+const xcStep = (v: number): string =>
+  `${Math.round(v / (format().units.distance === 'mi' ? MILE : 1000))}${Math.round(v / 1000) >= XC_MAX_KM ? '+' : ''}`;
 const XC_SCALES = [scales.xcMetresLight, scales.xcMetresDark, scales.xcMilesLight, scales.xcMilesDark] as const;
 
 /** A scale in shares of a value, for this value. */
@@ -138,7 +139,7 @@ export const LAYERS: Readonly<Record<Colour, LayerInfo>> = {
     scale: (_s, dark = isSurfaceDark()) => XC_SCALES[(format().units.distance === 'mi' ? 2 : 0) + Number(dark)]!,
     unit: () => format().units.distance,
     step: xcStep,
-    format: v => (v < 1000 ? NOTHING : `${xcStep(v)}${Math.round(v / 1000) >= XC_MAX_KM ? '+' : ''}`)
+    format: v => (v < 1000 ? NOTHING : xcStep(v))
   },
   speed: {
     name: 'Wind speed',
