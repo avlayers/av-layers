@@ -337,6 +337,7 @@ describe('over time', () => {
         });
       }),
       isWithdrawn: () => false,
+      onWithdrawal: () => vi.fn(),
       sample: vi.fn()
     };
     const requests = new RequestCache();

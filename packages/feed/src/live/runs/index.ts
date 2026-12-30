@@ -50,9 +50,14 @@ export function createRuns(
   storage: Storage,
   signal?: AbortSignal
 ) {
+  /* Another model can hold up renewal after the catalogue has already withdrawn a run. */
+  if (signal) {
+    const stop = api.onWithdrawal(() => requests.notify());
+    signal.addEventListener('abort', stop, { once: true });
+  }
   const catalogue = createCatalogue(api, requests, now, storage);
   const { listed, run } = catalogue;
-  const renew = createSuccession(catalogue, api, requests, now, signal);
+  const renew = createSuccession(catalogue, api, requests, signal);
   const reach = createReach(api, requests);
   const known = new Cache<string, Reading<readonly ModelId[]>>(MAX_PLACES);
   const models = (place: LatLon): Reading<readonly ModelId[]> => {

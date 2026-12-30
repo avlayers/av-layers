@@ -1,12 +1,14 @@
 /** Data that are loading, missing, old, or from another source: they are named, and never shown as calm, dry or in limits. */
 import { describe, expect, it } from 'vitest';
-import { blank, LOADING, mapReading, ready, valueOf, waitingFeed, type Feed } from '@av/feed';
+import { blank, LOADING, mapReading, ready, valueOf, waitingFeed, type Feed, type Reading } from '@av/feed';
 import { bareSpot, kmh, type Spot } from '@av/pilot';
 import { valleyOf, type Hour } from '@av/sky';
+import { fromRun } from '../../../packages/feed/src/standin.ts';
 import { QUIET } from '../../../packages/pilot/test/noon.ts';
 import { assess } from '../src/core/assessment.ts';
 import { barsOf, dayVerdictText } from '../src/core/bar.ts';
 import { dayBars, launchBars, viewBars } from '../src/core/bars.ts';
+import { invalidate } from '../src/core/feed.ts';
 import { hourAt } from '../src/core/forecast.ts';
 import { S } from '../src/core/state.ts';
 import { dayHours } from '../src/core/time.ts';
@@ -81,6 +83,26 @@ describe('while data are loading', () => {
     expect(isWaiting()).toBe(false);
     const known = valueOf(dayBars(0))!.filter(bar => !bar.soon);
     expect(known.map(bar => bar.verdict)).toEqual(['ok']);
+  });
+  it('drops a withdrawn map hour from the page while the replacement loads or fails', async () => {
+    let missing: Reading<never> | undefined;
+    let withdrawn = false;
+    const map = withHours(hour => hour && fromRun({ ...hour }, () => withdrawn));
+    use(changed({ week: () => missing ?? LOADING, launchHours: (...args) => missing ?? map.launchHours(...args) }));
+    await open('open:elfer');
+    const previous = hourAt(S.site!, NOON);
+    expect(headMark()).toBe('ok');
+    missing = LOADING;
+    invalidate();
+    await settle();
+    expect(hourAt(S.site!, NOON)).toBe(previous);
+    withdrawn = true;
+    for (missing of [LOADING, LOADING, blank('failed')]) {
+      invalidate();
+      await settle();
+      expect(hourAt(S.site!, NOON)).toBe(missing.state === 'loading' ? undefined : null);
+      expect(headMark()).toBe(missing.state === 'loading' ? 'wait' : 'unknown');
+    }
   });
   it('a launch stands above the ground of the forecast until the terrain has loaded', async () => {
     const valley = async (relief: Feed['relief']): Promise<number> => {
