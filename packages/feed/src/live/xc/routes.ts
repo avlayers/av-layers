@@ -35,6 +35,7 @@ function toUnflyableDetail(d: RouteEstimateResponse['summary']['unflyableDetail'
 }
 
 function toEstimate(res: RouteEstimateResponse, run: LiveRun, origin: Standing, polar: XcPolar): XcEstimate {
+  const unflyableDetail = toUnflyableDetail(res.summary.unflyableDetail);
   return {
     from: run,
     controlled: res.controlled,
@@ -43,7 +44,7 @@ function toEstimate(res: RouteEstimateResponse, run: LiveRun, origin: Standing, 
     localSolarDate: res.localSolarDate,
     recommendedMode: res.summary.recommendedMode,
     unflyableReason: res.summary.unflyableReason,
-    unflyableDetail: toUnflyableDetail(res.summary.unflyableDetail),
+    ...(unflyableDetail && { unflyableDetail }),
     routes: res.routes.map(r => {
       const last = r.turnpoints.length - 1;
       const pts = routeLine(r.turnpoints.map((tp, i) => (i === 0 || (r.closed && i === last) ? origin : tp)));
