@@ -2,15 +2,16 @@
 import { ApiError } from '@av/client';
 import { fetchRouteEstimate } from '@av/client/xc';
 import { lonNear } from '@av/contracts/longitude';
-import { resolveXcEstimateTime, type RouteEstimateResponse } from '@av/contracts/xc-route';
+import { renderedFrames } from '@av/contracts/publication';
+import { xcEstimateStart, type RouteEstimateResponse } from '@av/contracts/xc-route';
 import { lengthOf, routeLine, type LatLon } from '@av/pilot';
 import { perObject } from '@av/sky/cache';
 import type { Clock } from '../../clock.ts';
 import type { Choice, Standing, XcEstimate, XcPolar, XcUnflyableDetail, XcWindow } from '../../feed.ts';
 import { blank, unserved, type Blank, type Reading } from '../../reading.ts';
-import { isShown } from '../mapframe.ts';
+import { momentIn } from '../frames.ts';
 import { DELAY_MS, type RequestCache } from '../requests.ts';
-import { runsWith, type LiveRun, type Runs } from '../runs/index.ts';
+import { inOrder, type LiveRun, type Runs } from '../runs/index.ts';
 import { withXcRoom, type XcServer } from './tiles.ts';
 
 interface XcRoutesOptions {
@@ -24,7 +25,7 @@ interface XcRoutesOptions {
 
 const KMH_TO_MPS = 1 / 3.6;
 const validFramesOf = perObject((run: LiveRun) =>
-  run.build.manifest.frames.map(f => ({ validMs: Date.parse(f.validTime) })).filter(f => f.validMs <= run.mapUntil)
+  renderedFrames(run.build.manifest).map(f => ({ validMs: Date.parse(f.validTime) }))
 );
 
 function toUnflyableDetail(d: RouteEstimateResponse['summary']['unflyableDetail']): XcUnflyableDetail | undefined {
@@ -34,7 +35,6 @@ function toUnflyableDetail(d: RouteEstimateResponse['summary']['unflyableDetail'
 }
 
 function toEstimate(res: RouteEstimateResponse, run: LiveRun, origin: Standing, polar: XcPolar): XcEstimate {
-  const originPlace: LatLon = { lat: origin.lat, lon: lonNear(origin.lon, 0) };
   const unflyableDetail = toUnflyableDetail(res.summary.unflyableDetail);
   return {
     from: run,
@@ -47,7 +47,7 @@ function toEstimate(res: RouteEstimateResponse, run: LiveRun, origin: Standing, 
     ...(unflyableDetail && { unflyableDetail }),
     routes: res.routes.map(r => {
       const last = r.turnpoints.length - 1;
-      const pts = routeLine(r.turnpoints.map((tp, i) => (i === 0 || (r.closed && i === last) ? originPlace : tp)));
+      const pts = routeLine(r.turnpoints.map((tp, i) => (i === 0 || (r.closed && i === last) ? origin : tp)));
       const turnpoints = r.turnpoints.map((tp, i) => ({
         at: pts[i]!,
         ...(tp.name && { name: tp.name }),
@@ -90,16 +90,24 @@ export function createXcRoutes({
     const place = lon === origin.lon ? origin : { ...origin, lon };
     const chain = runs.chain(place, choice, true);
     if (chain.state !== 'ready') return chain;
-    const candidates = runsWith(chain.value, ms, clockOf(place));
-    if (!candidates.length) return blank('outside');
-    const finest = candidates.find(isShown);
-    if (!finest) return unserved('map-days');
-    const { run } = finest;
+    const now = server.now();
+    let outside: Blank = blank('outside');
+    let time = '';
+    const run = inOrder(chain.value, ms, clockOf(place)).find(candidate => {
+      if (ms > candidate.mapUntil) {
+        if (momentIn(candidate.build, ms)) outside = unserved('map-days');
+        return false;
+      }
+      const start = xcEstimateStart(ms, validFramesOf(candidate), place.lat, lon, startMode, now);
+      time = start.time;
+      return start.atMs !== null && momentIn(candidate.build, start.atMs);
+    });
+    if (!run) return outside;
     if (run.isStored) return blank('offline');
     const g = Math.round(place.alt ?? NaN);
     const ground = g >= -500 && g <= 9000 ? g : undefined;
-    const time = resolveXcEstimateTime(ms, validFramesOf(run), place.lat, lon, startMode, server.now());
-    const key = `${run.build.manifest.buildId}|${place.lat.toFixed(4)}|${lon.toFixed(4)}|${ground ?? ''}|${startMode === 'day' ? time : Math.ceil(ms / 60_000)}|${polar}|${controlled ?? ''}`;
+    const when = startMode === 'day' ? time : Math.ceil(ms / 60_000);
+    const key = [run.buildId, place.lat.toFixed(4), lon.toFixed(4), ground, when, polar, controlled].join('|');
 
     return requests.read<XcEstimate>(
       'xc-routes',

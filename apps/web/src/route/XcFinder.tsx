@@ -195,6 +195,7 @@ const tileBlank = (icon: IconName, label: string, retry?: string, verdict?: 'no'
 const labelOf = (...parts: readonly (string | false | undefined)[]) => parts.filter(Boolean).join(', ');
 const noteChip = ([id, text]: readonly [IconName, string]) => (
   <>
+    {' · '}
     <Icon id={id} size="xs" /> {text}
   </>
 );
@@ -244,7 +245,7 @@ function finderBody(r: Reading<XcEstimate>, fromName: string | false | undefined
     const dist = distance(task.metres);
     const pts = `${Math.round(task.xcPoints)} pt`;
     const sub = `${clock(c.t(task.startMs))}–${clock(c.t(task.arrivalMs))} · ${wind(task.averageSpeedMps)} ${units.wind}`;
-    const [note, extra] = taskNotes(task);
+    const notes = taskNotes(task);
     const pressed =
       active &&
       (!S.route.suggestedMode || S.route.suggestedMode === m) &&
@@ -258,7 +259,7 @@ function finderBody(r: Reading<XcEstimate>, fromName: string | false | undefined
         class="xc-task"
         data-act={`route-xc:${m}`}
         aria-pressed={pressed}
-        aria-label={labelOf(name, dist, pts, sub, controlled && CLEARANCE, note?.[1], extra?.[1], fromName)}
+        aria-label={labelOf(name, dist, pts, sub, controlled && CLEARANCE, ...notes.map(([, text]) => text), fromName)}
       >
         <span>
           {head}
@@ -269,8 +270,7 @@ function finderBody(r: Reading<XcEstimate>, fromName: string | false | undefined
           <strong>{dist}</strong>
           <small>
             {pts}
-            {note && <> · {noteChip(note)}</>}
-            {extra && <> · {noteChip(extra)}</>}
+            {notes.map(noteChip)}
           </small>
         </span>
       </button>

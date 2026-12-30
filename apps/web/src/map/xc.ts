@@ -11,24 +11,23 @@ import {
   type Stage,
   type ValueGrid
 } from '@av/map';
+import { perObject } from '@av/sky/cache';
 import { drawn, type MapStyle } from '@av/tokens';
 import { S } from '../core/state.ts';
 import { sampleStep } from './fields.ts';
 
 const RAD = Math.PI / 180;
-const grids = new WeakMap<Field, readonly [Places, ValueGrid]>();
 let places: Places | null = null;
+let gridFor: (field: Field) => ValueGrid;
 
 function hazardGrid(stage: Stage, field: Field): ValueGrid {
   const step = sampleStep(stage);
-  if (places?.step !== step || !isCovering(places, stage.bounds())) places = placesOver(stage.bounds(110), step);
-  const over = places;
-  const cached = grids.get(field);
-  if (cached?.[0] === over) return cached[1];
-  const check = field.hazardAt!;
-  const grid = sampleGrid((x, y) => (check(x, y) ? 1 : null), over);
-  grids.set(field, [over, grid]);
-  return grid;
+  if (places?.step !== step || !isCovering(places, stage.bounds())) {
+    const over = placesOver(stage.bounds(110), step);
+    places = over;
+    gridFor = perObject(f => sampleGrid((x, y) => (f.hazardAt!(x, y) ? 1 : null), over));
+  }
+  return gridFor(field);
 }
 
 function drawXcArrows(stage: Stage, field: Field | null): void {
