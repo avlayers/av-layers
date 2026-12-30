@@ -4,6 +4,7 @@ import {
   FAI_MIN_LEG_SHARE, FAI_SCORE_MIN_LEG_SHARE, FLAT_MIN_LEG_SHARE,
   MAX_SUGGESTED_ROUTE_M, XC_MULTIPLIERS, type SuggestedXcRoute, type XcRouteMode, type XcTurnpoint
 } from '@av/contracts/xc-route';
+import type { LegAirspace } from './airspace.ts';
 import type { CandidateGraph } from './candidate-graph.ts';
 import { isHardHazard } from './grid-solver.ts';
 import { oct8, wrapDx, type XcLattice } from './lattice.ts';
@@ -217,19 +218,11 @@ export function createChainEvaluator(
 
   const trimAir = polar.trimSpeedKmh / 3.6, trimSink = polar.trimSinkMps, minGs = 1.8;
 
-  type LegAir = ReturnType<NonNullable<NonNullable<XcLattice['airspace']>['traceLeg']>>;
-  const legAirs = new Map<number, LegAir>();
-  const legAirOf = (uv: number, lat0: number, lon0: number, dLat: number, dLon: number): LegAir | undefined => {
+  const legAirs = new Map<number, LegAirspace>();
+  const legAirOf = (uv: number, lat0: number, lon0: number, dLat: number, dLon: number): LegAirspace | undefined => {
     if (!air || air.empty) return undefined;
     let legAir = legAirs.get(uv);
-    if (!legAir) {
-      const at = (t: number) => [lat0 + dLat * t, lon0 + dLon * t] as const;
-      legAir = air.traceLeg?.(lat0, lon0, lat0 + dLat, lon0 + dLon) ?? {
-        maxAltitudeM: (t0, t1, g) => Math.min(air.maxAltitudeM(...at(0.5 * (t0 + t1)), g), air.maxAltitudeM(...at(t1), g)),
-        touchesDanger: (t0, t1, g, lo, hi) => Boolean(air.touchesDanger?.(...at(0.5 * (t0 + t1)), g, lo, hi) || air.touchesDanger?.(...at(t1), g, lo, hi))
-      };
-      legAirs.set(uv, legAir);
-    }
+    if (!legAir) legAirs.set(uv, legAir = air.traceLeg(lat0, lon0, lat0 + dLat, lon0 + dLon));
     return legAir;
   };
 
