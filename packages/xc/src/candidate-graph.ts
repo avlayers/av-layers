@@ -153,10 +153,10 @@ export function buildCandidateGraph(
     }
     return true;
   };
-  /** A turnpoint inside a coarse cell, clear of the sea and of worse neighbours. */
+  /** A turnpoint inside a coarse cell, clear of the sea and of worse neighbours. Legs end at the outer cell centres, so it lies within them. */
   const insideCoarse = (lat: number, lon: number): CandidateVertex | null => {
     const loc = locateLatticePoint(L, lat, lon);
-    if (loc.clipped) return null;
+    if ((!wrap && (loc.fx <= 0 || loc.fx >= C - 1)) || loc.fy <= 0 || loc.fy >= R - 1) return null;
     const endCol = colOf(Math.round(loc.fx)), endRow = Math.max(0, Math.min(R - 1, Math.round(loc.fy))), endCell = endRow * C + endCol;
     if (!cov[endCell] || !land[endCell]) return null;
     const dfx = wrapDx(loc.fx - endCol, C, wrap), dfy = loc.fy - endRow;

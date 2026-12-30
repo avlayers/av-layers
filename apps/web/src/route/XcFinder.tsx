@@ -163,7 +163,7 @@ function taskNotes(t: XcTask): readonly (readonly [IconName, string])[] {
   if (t.dangerAirspace) out.push(['hazard', t.windAdvisory ? 'Danger · Windy' : 'Danger']);
   else if (t.windAdvisory) out.push(['wind', 'Windy']);
   if (t.domainClipped) out.push(['globe', 'Model edge']);
-  else if (!out.length && !t.robustLate30m) out.push(['clock', 'Tight window']);
+  if (!t.robustLate30m) out.push(['clock', 'Tight window']);
   return out;
 }
 

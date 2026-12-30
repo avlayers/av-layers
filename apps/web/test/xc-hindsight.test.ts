@@ -69,7 +69,7 @@ describe('XC whole-day defaults, FAI score badge, and 1-tap Launch -> Route', ()
             ...est,
             routes: est.routes.map((r, i) => {
               if (i === 0) return { ...r, dangerAirspace: true };
-              return i === 1 ? { ...r, windAdvisory: true, domainClipped: true } : r;
+              return i === 1 ? { ...r, windAdvisory: true, domainClipped: true, robustLate30m: false } : r;
             })
           }))
       })
@@ -79,7 +79,7 @@ describe('XC whole-day defaults, FAI score badge, and 1-tap Launch -> Route', ()
     const flat = find('[data-act="route-xc:flat"]');
     expect(flat.textContent).toContain('Windy');
     expect(flat.textContent).toContain('Model edge');
-    expect(flat.getAttribute('aria-label')).toContain('Windy, Model edge');
+    expect(flat.getAttribute('aria-label')).toContain('Windy, Model edge, Tight window');
     use(feed);
 
     await go('xc-start:hour');

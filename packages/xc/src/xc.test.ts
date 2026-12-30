@@ -3010,6 +3010,16 @@ describe('@av/xc space-time solver & task optimizer', () => {
     }
   });
 
+  it('keeps open turnpoints within the outer cell centres, where legs are checked', () => {
+    const fine = makeSyntheticLattice({ columns: 9, rows: 9, windU: 0, windV: 0, climbMps: 2.4, ceilingM: 2800 }), dxM = fine.dxM * 4;
+    const lats = fine.lats.map(lat => 45.8 + 4 * (lat - 45.8)), lons = fine.lons.map(lon => 6.2 + 4 * (lon - 6.2));
+    const lattice = { ...fine, lats, lons, dxM, dyM: fine.dyM * 4, rowInvDx: computeRowInvDx(9, 9, lats, lons, dxM) };
+    const { routes, alternatives = [] } = suggestXcRoutes(lattice, { lat: lats[40]!, lon: lons[40]! }, { mode: 'open' });
+    const beyond = [...routes, ...alternatives].flatMap(r => r.turnpoints).filter(({ lat, lon }) =>
+      lat < lats[0]! - 1e-4 || lat > lats[80]! + 1e-4 || lon < lons[0]! - 1e-4 || lon > lons[80]! + 1e-4);
+    expect([routes.length, beyond]).toEqual([1, []]);
+  });
+
   it('offers one open route along a lane of lift', () => {
     const C = 48, cell = 16 * C + 4, lattice = makeSyntheticLattice({ columns: C, rows: 32, windU: 0, windV: 0, climbMps: 2.4, ceilingM: 2600 });
     lattice.crestM.fill(3200);
