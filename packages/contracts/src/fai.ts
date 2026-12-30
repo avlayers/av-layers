@@ -3,12 +3,6 @@ import { bearingDeg, distanceM, EARTH_RADIUS_M, lonNear, type GeographicPoint } 
 const RAD = Math.PI / 180;
 const DEG = 180 / Math.PI;
 
-/** Shared Okabe-Ito FAI sector and closing-ring hex tokens (`[halo, red, green, blue, ring]`). */
-export const FAI_COLORS = {
-  dark: ['#0a1524', '#e87ab4', '#ff9640', '#56b4e9', '#fde047'] as const,
-  light: ['#ffffff', '#b03070', '#c95b00', '#0072b2', '#a16207'] as const
-} as const;
-
 /** Minimum leg share for a World XContest FAI triangle (28%). */
 export const FAI_MIN_SHARE = 0.28;
 const TRIANGLE_CLOSING_SHARE = 0.2;

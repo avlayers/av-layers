@@ -2,7 +2,6 @@ import type { ExpressionSpecification, FilterSpecification, GeoJSONSource, Map }
 import {
   closingCircleRing,
   destination,
-  FAI_COLORS,
   FAI_MIN_SHARE,
   faiSectorRing,
   formatAirDuration,
@@ -13,6 +12,7 @@ import {
 } from '@av/contracts/fai';
 import type { Turnpoint } from '@av/client/route/model';
 import { scoreRoute } from '@av/client/route/score';
+import { FAI_COLORS } from '@av/tokens/fai';
 
 export { closingCircleRing, destination, FAI_MIN_SHARE, faiSectorRing, formatAirDuration, scoreRoute, taskBadge, taskLabel };
 export type XcRouteScore = ReturnType<typeof scoreRoute>;

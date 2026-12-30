@@ -339,6 +339,9 @@ importers:
       '@av/solar':
         specifier: workspace:*
         version: link:../../packages/solar
+      '@av/tokens':
+        specifier: workspace:*
+        version: link:../../packages/tokens
       '@av/versions':
         specifier: workspace:*
         version: link:../../packages/versions
@@ -645,11 +648,7 @@ importers:
 
   packages/thermodynamics: {}
 
-  packages/tokens:
-    dependencies:
-      '@av/contracts':
-        specifier: workspace:*
-        version: link:../contracts
+  packages/tokens: {}
 
   packages/ui:
     dependencies:
