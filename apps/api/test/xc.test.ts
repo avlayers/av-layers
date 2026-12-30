@@ -781,7 +781,7 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       expect(memCache.puts).toBe(1);
       const [v16Key] = memCache.entries.keys();
       expect(v16Key).toBeDefined();
-      expect(new URL(v16Key!).searchParams.get('__representation')).toMatch(/^route-estimate-v16-none:map-v1:/);
+      expect(new URL(v16Key!).searchParams.get('__representation')).toMatch(/^route-estimate-v17-none:map-v1:/);
       expect([...memCache.internal.keys()].some(url => decodeURIComponent(url).includes('/wind:'))).toBe(false);
       const readsAfterFirst = r2Gets;
       const c2 = await fetchApi(f.app, `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-estimate?lat=9&lon=0&speed=39&name=LaunchTwo`, cachedEnv);
@@ -792,7 +792,7 @@ describe('GET /v1/models/:model/runs/:buildId/xc/:z/:x/:y and /route-estimate', 
       // A stale pre-bump route-estimate-v15 Cache API entry never satisfies v16 requests.
       const v16Entry = memCache.entries.get(v16Key!)!;
       memCache.entries.clear();
-      memCache.entries.set(v16Key!.replace('route-estimate-v16-', 'route-estimate-v15-'), {
+      memCache.entries.set(v16Key!.replace('route-estimate-v17-', 'route-estimate-v15-'), {
         ...v16Entry,
         bytes: encJson({ poisoned: true })
       });

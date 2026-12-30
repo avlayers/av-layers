@@ -717,7 +717,9 @@ describe('@av/xc space-time solver & task optimizer', () => {
       }
     }
     const baySolved = solveXcGrid(bayTri, XC_POLAR_PRESETS['pg-sport'], { triangleCell: bayOrig });
-    expect(baySolved.triangleM[bayOrig]!).toBe(0);
+    // Only a triangle small enough to pass south-west of the blocked chord cells fits.
+    expect(baySolved.triangleM[bayOrig]!).toBeGreaterThan(20_000);
+    expect(baySolved.triangleM[bayOrig]!).toBeLessThan(36_000);
 
     // 6c. Delay-robust runner-up beats slightly longer late-arriving triangles without TOP_K truncation loss
     const stormLate = makeSyntheticLattice({ columns: 48, rows: 48, windU: 0, windV: 0, climbMps: 1.9, ceilingM: 2800 });
@@ -3657,6 +3659,55 @@ describe('@av/xc space-time solver & task optimizer', () => {
     expect(lowEndBonusEast - stepGainM).toBeLessThan(2500);
   });
 
+  describe('ceilings that differ between cells', () => {
+    const polar = XC_POLAR_PRESETS['pg-sport'], columns = 60, rows = 13, cells = columns * rows, spacing = 6000, hours = 6;
+    const origin = 6 * columns + 4, east = 4;
+    const solveEast = (ceiling: (column: number) => number, edit?: (lattice: XcLattice) => void) => {
+      const base = makeSyntheticLattice({ columns, rows, frameCount: hours, windU: 0, windV: 0, climbMps: 2 });
+      const axis = new Float32Array(cells).fill(1 / spacing), zero = new Float32Array(cells);
+      const lattice: XcLattice = { ...base, dxM: spacing, dyM: spacing, metricBasis: { dFxEast: axis, dFyNorth: axis, dFyEast: zero, dFxNorth: zero } };
+      lattice.land.fill(1); lattice.groundM.fill(600); lattice.crestM.fill(750);
+      for (let i = 0; i < hours * cells; i++) lattice.ceilingM[i] = ceiling(i % cells % columns);
+      edit?.(lattice);
+      let reachM = 0;
+      const solved = solveXcGrid(lattice, polar);
+      solveXcOpenGrid(lattice, polar, undefined, ({ dpNext }, f, cell) => {
+        if (f === 0 && cell === origin) reachM = dpNext[cell * DIRS + east]!;
+        return 0;
+      });
+      return { reachM, closedM: solved.triangleM[origin]! };
+    };
+
+    it('keeps flying when the next cell has a higher ceiling', () => {
+      const level = solveEast(() => 2600);
+      for (const ceiling of [(c: number) => 2300 + 12 * c, (c: number) => 2600 + (c % 2 ? 40 : -40), (c: number) => 2600 + 150 * Math.sin(c)]) {
+        const varied = solveEast(ceiling);
+        expect(varied.reachM).toBeGreaterThan(level.reachM * 0.85);
+        expect(varied.reachM).toBeLessThan(level.reachM * 1.03);
+      }
+    });
+
+    it('charges the climb to a higher ceiling', () => {
+      // High enough that both earn the full 8 km final glide.
+      const level = solveEast(() => 3400).reachM, rising = solveEast(c => 3400 + 100 * c).reachM;
+      const climbM = (100 / 2) * effectiveXcAirspeedMps(polar, 2) * (level / spacing);
+      expect(level - rising).toBeGreaterThan(climbM * 0.5);
+      expect(level - rising).toBeLessThan(climbM * 1.5);
+    });
+
+    it('still stops at a barrier beyond a climb', () => {
+      const wall = 14, wallM = (wall - 0.5 - origin % columns) * spacing;
+      for (const block of [
+        (lattice: XcLattice) => { for (let r = 0; r < rows; r++) lattice.crestM[r * columns + wall] = 4000; },
+        (lattice: XcLattice) => { for (let i = 0; i < hours * cells; i++) if (i % cells % columns === wall) lattice.hazard[i] = 1; }
+      ]) {
+        const { reachM } = solveEast(c => 2300 + 12 * c, block);
+        expect(reachM).toBeGreaterThan(wallM * 0.6);
+        expect(reachM).toBeLessThanOrEqual(wallM + 1);
+      }
+    });
+  });
+
   it('does not prune valid closed triangles with strong Leg-2 tailwinds exceeding 1.6x maxLatticeVAir (#1591)', () => {
     const columns = 49, rows = 49, cells = columns * rows, spacing = 3500;
     const cr = 24, cc = 24, origin = cr * columns + cc;
@@ -4768,7 +4819,8 @@ describe('@av/xc space-time solver & task optimizer', () => {
       }
     }
     const wallSolved = solveXcGrid(wallGap, XC_POLAR_PRESETS['pg-sport'], { triangleCell: wOrig });
-    expect(wallSolved.dayPeakTriangleM[wOrig]).toBe(0);
+    // What fits stays inside the 4.3 km lift column.
+    expect(wallSolved.dayPeakTriangleM[wOrig]).toBeLessThan(15_000);
 
     // Shrunk ridge T-triangles (`vLegM < tLegM - 500`) re-verify inward-shifted oblique chords against interior hazard/unavailable walls,
     // and late-afternoon storms on `maxWin` step down cleanly to shorter pre-storm windows without prematurely latching `triedT`
@@ -4790,7 +4842,8 @@ describe('@av/xc space-time solver & task optimizer', () => {
       }
     }
     const shrunkSolved = solveXcGrid(shrunkT, XC_POLAR_PRESETS['pg-sport'], { triangleCell: sOrig });
-    expect(shrunkSolved.dayPeakTriangleM[sOrig]).toBe(0);
+    // What fits stays inside the 4.45 km ridge row.
+    expect(shrunkSolved.dayPeakTriangleM[sOrig]).toBeLessThan(15_000);
 
     const preStormRidge = makeSyntheticLattice({ columns: 28, rows: 24, windU: 0, windV: 0, climbMps: 2.3, ceilingM: 2900 });
     const pCells = 28 * 24, pOrig = 14 * 28 + 14;

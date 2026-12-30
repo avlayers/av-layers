@@ -46,6 +46,8 @@ export const SOLVER_DDA_OPTS = { unwrappedX: true, pinchCorners: true } as const
 interface Continuation {
   endAltM: number;
   lastSafeM: number;
+  /** Metres flown in the step. Climbing to a higher ceiling takes time, so this can be short of the ray. */
+  reachM: number;
   readonly cells: Int32Array;
   readonly weights: Float64Array;
   count: number;
@@ -120,6 +122,7 @@ interface RayEnv {
   readonly polarClr: number;
 }
 
+/** `null` while still flying at the end of the step (`at.reachM`), else metres to the last safe landing before a barrier. */
 function traceAdvectionRay(
   env: RayEnv, orig: number, x0: number, y0: number, fx1: number, fy1: number,
   totM: number, alt0: number, sink: number, gs: number, minClr: number,
@@ -129,7 +132,8 @@ function traceAdvectionRay(
   const { grid, C, cov, land, crestM, ceilM, clMps, haz, unav, termBlk, cOff, nOff, airCapM, slopM, gr, triC, rawTriCrestM, exitMask, polarClr } = env;
   if (orig === triC && exitMask !== 0xff && (exitMask & (1 << oct8(wrapDx(fx1 - x0, C, grid.wrapLongitude), fy1 - y0))) === 0 && alt0 < rawTriCrestM + polarClr) return 0;
   const hasAir = airCapM !== undefined;
-  let safeM = 0, endI = orig, altM = alt0, rem = totM, wM = 0;
+  let safeM = 0, endI = orig, altM = alt0, rem = totM, wM = 0, reachM = totM, timeUp = false;
+  const endStep = (m: number) => { reachM = m; timeUp = true; return false; };
   const clear = ddaGridSegment(grid, x0, y0, fx1, fy1, 0, totM, (col, row, sM, eM) => {
     if (col < 0 || row < 0) return false;
     const idx = row * C + col, seg = eM - sM, req = (idx === triC && orig !== triC ? rawTriCrestM : crestM[idx]!) + minClr;
@@ -146,25 +150,26 @@ function traceAdvectionRay(
         const tk = Math.min(seg, rem, Math.max(0, (altM - req) / sink));
         altM -= tk * sink; rem -= tk;
         if (idx !== orig && lOk && tk > 1) safeM = sM + tk;
-        return !(tk + 1e-3 < seg) && (rem > 1e-3 || eM >= totM - 1e-3);
+        const short = tk + 1e-3 < seg;
+        return rem <= 1e-3 && (short || eM < totM - 1e-3) ? endStep(sM + tk) : !short;
       }
     } else {
       if (altM > ceil && sink > 0) altM -= Math.min(seg, rem, (altM - ceil) / sink) * sink;
       else if (altM < ceil) {
         const cost = ((ceil - altM) / cl) * Math.max(1.5, gs);
-        if (rem <= cost) return false;
+        if (rem <= cost) { altM += (rem / Math.max(1.5, gs)) * cl; return endStep(sM); }
         rem -= cost; altM = ceil;
       }
       const tk = Math.min(seg, rem);
       rem -= tk;
       if (idx !== orig && lOk && tk > 1) safeM = sM + tk;
-      return !(tk + 1e-3 < seg);
+      return tk + 1e-3 < seg ? endStep(sM + tk) : true;
     }
     if (idx !== orig && lOk) safeM = eM;
     return true;
   }, SOLVER_DDA_OPTS);
-  if (at) { at.endAltM = altM; at.lastSafeM = safeM; }
-  return clear && (!reqLand || (land[endI] === 1 && !termBlk?.[cOff + endI] && !termBlk?.[nOff + endI])) ? null : safeM;
+  if (at) { at.endAltM = altM; at.lastSafeM = safeM; at.reachM = reachM; }
+  return (clear || timeUp) && (!reqLand || (land[endI] === 1 && !termBlk?.[cOff + endI] && !termBlk?.[nOff + endI])) ? null : safeM;
 }
 
 function stepSubframe(
@@ -202,7 +207,8 @@ function stepSubframe(
         const sink = tSink / Math.max(1.5, Math.hypot(tAir * hx + wu, tAir * hy + wv)), tFx = c + rDx * fxE + rDy * fxN, tFy = r + rDx * fyE + rDy * fyN;
         const stopM = traceAdvectionRay(env, cell, c, r, tFx, tFy, totM, ceil, sink, totM / subDt, minClr, false, false, at);
         if (stopM !== null && stopM < minStep) continue;
-        const frac = stopM === null ? 1 : stopM / totM, dx = Math.fround(rDx * frac), dy = Math.fround(rDy * frac), eFx = Math.fround(tFx), eFy = Math.fround(tFy);
+        const legM = stopM ?? at.reachM, frac = legM / totM, dx = Math.fround(rDx * frac), dy = Math.fround(rDy * frac);
+        const eFx = Math.fround(frac < 1 ? c + (tFx - c) * frac : tFx), eFy = Math.fround(frac < 1 ? r + (tFy - r) * frac : tFy);
         const canCont = stopM === null && prepareContinuation(at, okNext, vAir, contOff, crestM, triC, rawTriCrestM, at.endAltM, minClr, C, R, wrap, cell, eFx, eFy);
 
         let dest = -1, rawOk = false, stepOk = false, canBonus = false;
@@ -224,7 +230,7 @@ function stepSubframe(
               }
               if (!stepOk) {
                 if (!rawOk || at.lastSafeM < minStep) continue;
-                tot = gain * (at.lastSafeM / totM);
+                tot = gain * (at.lastSafeM / legM);
               } else if (canBonus) {
                 // Even an unobstructed terminal glide adds at most bonusM to this Float32 score.
                 if (Math.fround(gain + bonusM) < dpCur[cBase + m]!) continue;
@@ -455,7 +461,7 @@ export function solveXcOpenGrid(
     ? Uint8Array.from({ length: F * cells }, (_, fc) => isHardHazard(raw, fc, polar, true, true) ? 1 : 0) : undefined;
 
   const dpNext = new Float32Array(cells * DIRS), dpCur = new Float32Array(cells * DIRS), okNext = new Uint8Array(cells);
-  const at: Continuation = { cells: new Int32Array(4), weights: new Float64Array(4), endAltM: 0, lastSafeM: 0, count: 0, origin: -1, originWeight: 0, otherWeight: 0 };
+  const at: Continuation = { cells: new Int32Array(4), weights: new Float64Array(4), endAltM: 0, lastSafeM: 0, reachM: 0, count: 0, origin: -1, originWeight: 0, otherWeight: 0 };
   const ctx: OpenReachFrameContext = {
     lattice, basis, maxLatticeVAir: maxVa, maxWindMps: Math.sqrt(maxWSq), maxCircuitGsMps,
     vAirField, frameDtSec, dpNext, dayIds, ...(termBlocked ? { termBlocked } : {})
