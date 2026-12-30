@@ -260,6 +260,15 @@ describe('any other place', () => {
     expect(spotOver(ready(holed, blank('failed')))).toEqual(blank('failed'));
     expect(spotOver(ready({ at: () => null }))).toEqual(blank('outside'));
   });
+  it('shares one index across searches while the first result is loading', async () => {
+    const { places, asked } = setUp();
+    expect(asked).toHaveLength(0);
+    expect(places.find('elf', ELFER)).toBe(LOADING);
+    expect(places.find('neus', ELFER)).toBe(LOADING);
+    await until(() => expect(valueOf(places.find('neus', ELFER))?.[0]?.kind).toBe('town'));
+    expect(valueOf(places.find('elf', ELFER))?.[0]?.name).toBe('Elfer');
+    expect(asked).toEqual([expect.stringMatching(/index\.json$/)]);
+  });
   it('is found by the start of its name, launches first', async () => {
     const { places } = setUp();
     const near = { lat: 47.1, lon: 11.3 };
