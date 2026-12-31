@@ -1,5 +1,5 @@
 /** Maps Windmark v2's live Flight, Airspace, Relief, Launches, and Map Names into `@av/route3d`'s `Route3DData`. */
-import { windAt } from '@av/air';
+import { windAt, type Air, type Hour } from '@av/air';
 import { vector } from '@av/air/math';
 import { bordersOf, valueOf, type Airspace } from '@av/feed';
 import { isSummit } from '@av/map';
@@ -10,24 +10,27 @@ import {
   meanHeight,
   passingAt,
   REASONS,
+  signed,
   wayReason,
   xy,
   type Flight,
   type Pos,
   type Relief
 } from '@av/pilot';
-import { drawn } from '@av/tokens';
+import { drawn, stepOf } from '@av/tokens';
 import type {
   Route3DAirspaceZone,
   Route3DAnchor,
   Route3DBasemap,
   Route3DData,
+  Route3DFormat,
   Route3DLandmark,
   Route3DSample,
   Route3DTurnpoint
 } from '@av/route3d/contract';
 import { feed, format, msOf, S } from '@av/state';
 import { isDarkPage } from '../paint/look.ts';
+import { LAYERS } from '../map/layers.ts';
 import { launchesInView } from '../map/launches.ts';
 import { airspaceInks } from '../map/lines.ts';
 import { mapStage } from '../map/MapView.tsx';
@@ -54,63 +57,56 @@ export function toAirspaceZones(zones: readonly Airspace[]): readonly Route3DAir
   }));
 }
 
-function windComponents(st: Stretch): readonly [number, number] {
+function windComponents(st: Stretch): readonly [number, number] | null {
   if (st.wind) return vector(st.wind);
   const hr = st.air?.hour;
-  return [hr?.u ?? 0, hr?.v ?? 0];
+  return hr && hr.u !== null && hr.v !== null ? [hr.u, hr.v] : null;
 }
 
-function cloudFractions(st: Stretch): { low: number; mid: number; high: number; total: number } {
-  const cover = st.air?.hour.cover;
-  const low = cover?.low ?? 0;
-  const mid = cover?.mid ?? 0;
-  const high = cover?.high ?? st.air?.highCloud ?? 0;
-  const total = cover?.all ?? Math.max(low, mid, high);
-  return { low, mid, high, total };
+/** Wind of an hour at a height, or null where it has none there. */
+export function windAtOf(hr: Hour | null | undefined): Route3DSample['windAtAlt'] {
+  return hr
+    ? (altM: number) => {
+        const w = windAt(hr, altM);
+        return w ? [w.u, w.v] : null;
+      }
+    : null;
 }
 
-function altitudeMetrics(st: Stretch, groundM: number) {
-  const hr = st.air?.hour;
-  const altM = st.heights ? meanHeight(st.heights) : Math.max(groundM + 120, st.top ?? groundM + 400);
-  const topM = st.top ?? hr?.lift.top ?? altM + 250;
-  const lclM = st.air?.thermalCloud?.lo ?? hr?.lift.base ?? topM + 250;
-  const climbMps = st.air?.lift?.climb ?? hr?.lift.climb ?? 0;
-  return { altM, topM, lclM, climbMps };
-}
-
-function stormMetrics(st: Stretch, windU: number, windV: number) {
-  const hr = st.air?.hour;
+/** Thermal top (the planner's `top` where it has one), cloud base and climb of an hour; null where it lacks them. */
+export function liftOf(air: Air | null, hr: Hour | null | undefined, top: number | null = null) {
   return {
-    gustMps: hr?.gust ?? Math.hypot(windU, windV),
-    waveW: st.air?.wave?.reduce((best, b) => Math.max(best, b.value), 0) ?? 0,
-    cape: hr?.cape ?? 0,
-    precipRate: hr?.rain ?? 0,
-    stormLevel: hr?.storm ?? 0
+    topM: top ?? air?.lift?.top ?? hr?.lift.top ?? null,
+    lclM: air?.thermalCloud?.lo ?? hr?.lift.base ?? null,
+    climbMps: air?.lift?.climb ?? hr?.lift.climb ?? null
   };
 }
 
-function moistureMetrics(st: Stretch) {
-  const hr = st.air?.hour;
+const coverOf = (hr: Hour | null | undefined, air: Air | null) => ({
+  cloudLow: hr?.cover.low ?? null,
+  cloudMid: hr?.cover.mid ?? null,
+  cloudHigh: hr?.cover.high ?? air?.highCloud ?? null
+});
+
+/** Forecast fields of an hour that the 3D sky draws; null where the hour lacks them. */
+export function skyOf(hr: Hour | null | undefined, air: Air | null) {
   return {
-    fogTopM: st.air?.fog ?? null,
-    visibilityM: hr?.sight ?? null,
-    tempC: hr?.temp ?? null,
-    dewpointC: hr?.dew ?? null
+    ...coverOf(hr, air),
+    waveW: air?.wave?.reduce((best, b) => Math.max(best, b.value), 0) ?? 0,
+    cape: hr?.cape ?? null,
+    precipRate: hr?.rain ?? null,
+    stormLevel: hr?.storm ?? null,
+    fogTopM: air?.fog ?? null,
+    visibilityM: hr?.sight ?? null
   };
 }
 
 function sampleFromStretch(st: Stretch, fallbackGround: number): Route3DSample {
   const ll = latLon(st.middle);
   const groundM = st.ground ?? fallbackGround;
-  const [windU, windV] = windComponents(st);
-  const clouds = cloudFractions(st);
-  const hr = st.air?.hour ?? null;
-  const windAtAlt = hr
-    ? (altM: number): readonly [number, number] => {
-        const w = windAt(hr, altM);
-        return w ? [w.u, w.v] : [windU, windV];
-      }
-    : null;
+  const wind = windComponents(st);
+  const air = st.air ?? null;
+  const hr = air?.hour;
   return {
     lat: ll.lat,
     lon: ll.lon,
@@ -118,18 +114,12 @@ function sampleFromStretch(st: Stretch, fallbackGround: number): Route3DSample {
     timeMs: msOf(st.t),
     groundM,
     speedMps: st.speed,
-    windAtAlt,
-    ...altitudeMetrics(st, groundM),
-    windU,
-    windV,
-    surfaceWindU: hr?.u ?? windU,
-    surfaceWindV: hr?.v ?? windV,
-    cloudLow: clouds.low,
-    cloudMid: clouds.mid,
-    cloudHigh: clouds.high,
-    cloudTotal: clouds.total,
-    ...stormMetrics(st, windU, windV),
-    ...moistureMetrics(st),
+    windAtAlt: windAtOf(hr),
+    altM: st.heights ? meanHeight(st.heights) : Math.max(groundM + 120, st.top ?? groundM + 400),
+    ...liftOf(air, hr, st.top ?? null),
+    windU: wind?.[0] ?? null,
+    windV: wind?.[1] ?? null,
+    ...skyOf(hr, air),
     verdict: st.verdict,
     reason: st.reason
   };
@@ -279,8 +269,24 @@ export function buildLaunchLandmarks(mid: Pos, maxSpanM: number): readonly Route
 
 function resolveLackMessage(flown: Flight): string | null {
   if (!feed().online) return REASONS.offline.name;
-  const missingCloud = flown.stretches.some(st => st.air?.missing.has('cloud'));
-  return missingCloud ? REASONS['cloud-unchecked'].name : null;
+  if (flown.stretches.every(st => !st.air)) return REASONS.missing.name;
+  return flown.stretches.some(st => lacksCloud(st.air ?? null)) ? REASONS['cloud-unchecked'].name : null;
+}
+
+/** As the retired 3D sky: cloud is unchecked when the hour misses cloud or holds cloud it could not place. */
+export const lacksCloud = (air: Air | null): boolean => !!air && (air.missing.has('cloud') || air.unplaced.length > 0);
+
+/** v2 wind text and colours (the map's wind scale), and top of lift over the ground or the sea as the pilot chose. */
+export function v2Format(): Route3DFormat {
+  const fmt = format();
+  const scale = LAYERS.speed.scale(1);
+  const above = S.above;
+  return {
+    key: `${fmt.units.wind}|${fmt.units.height}|${above}|${scale.steps.join(',')}`,
+    wind: fmt.wind,
+    top: (topM, groundM) => (above ? `${signed(topM - groundM, fmt.height)} ${fmt.units.height}` : fmt.altitude(topM)),
+    windColour: mps => scale.colors[Math.max(0, stepOf(scale, mps) - 1)]!
+  };
 }
 
 export function buildV2Theme(basemapOverride: Route3DBasemap | null, relief: Relief | null): Route3DData['theme'] {
@@ -328,9 +334,7 @@ export function buildV2Route3DData(basemapOverride: Route3DBasemap | null, showL
     launchDwellS: S.route.launchDwellS || 0,
     way: flown.way,
     airspeedMps: S.wing.speed,
-    windUnit: format().units.wind,
-    heightUnit: format().units.height === 'ft' ? 'ft' : 'm',
-    heightRef: S.above ? 'agl' : 'msl',
+    format: v2Format(),
     turnpoints,
     samples,
     airspace: toAirspaceZones(zones),

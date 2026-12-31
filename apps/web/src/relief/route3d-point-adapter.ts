@@ -1,6 +1,6 @@
 /** Maps Windmark v2 Launch, Glide (with full 3D draped reach shading & contours!) & Map views into `@av/route3d`. */
-import { read, windAt, type Air, type Hour } from '@av/air';
-import { SURFACE_M, valueOf } from '@av/feed';
+import { read, type Hour } from '@av/air';
+import { valueOf } from '@av/feed';
 import { strokeOn } from '@av/map';
 import {
   boxAround,
@@ -29,7 +29,17 @@ import { reachPaint } from '../glide/reach/index.ts';
 import { linesOf, pictureOf } from '../glide/reach/picture.ts';
 import { AROUND, glideStart } from '../glide/start.ts';
 import type { OpenView } from './open.ts';
-import { buildLaunchLandmarks, buildPeakLandmarks, buildV2Theme, toAirspaceZones } from './route3d-adapter.ts';
+import {
+  buildLaunchLandmarks,
+  buildPeakLandmarks,
+  buildV2Theme,
+  lacksCloud,
+  liftOf,
+  skyOf,
+  toAirspaceZones,
+  v2Format,
+  windAtOf
+} from './route3d-adapter.ts';
 
 interface V2Point3DBuilt {
   readonly data: Route3DData;
@@ -95,72 +105,31 @@ function buildGlideGroundOverlay(open: OpenView): Route3DGroundOverlay | null {
   return cachedReachOverlay;
 }
 
-function pointClouds(hr: Hour | null | undefined, air: Air | null) {
-  const cloudLow = hr?.cover.low ?? 0;
-  const cloudMid = hr?.cover.mid ?? 0;
-  const cloudHigh = hr?.cover.high ?? air?.highCloud ?? 0;
-  const cloudTotal = hr?.cover.all ?? Math.max(cloudLow, cloudMid, cloudHigh);
-  return { cloudLow, cloudMid, cloudHigh, cloudTotal };
-}
-
-function pointWindMetrics(hr: Hour | null | undefined, groundM: number) {
-  const windU = hr?.u ?? 0;
-  const windV = hr?.v ?? 0;
-  const sfc = hr ? windAt(hr, groundM + SURFACE_M) : null;
-  const windAtAlt = hr
-    ? (altM: number): readonly [number, number] => {
-        const w = windAt(hr, altM);
-        return w ? [w.u, w.v] : [windU, windV];
-      }
-    : null;
-  return {
-    windU,
-    windV,
-    surfaceWindU: sfc?.u ?? windU,
-    surfaceWindV: sfc?.v ?? windV,
-    windAtAlt,
-    gustMps: hr?.gust ?? Math.hypot(windU, windV)
-  };
-}
-
-function pointAirMetrics(hr: Hour | null | undefined, air: Air | null, groundM: number) {
-  const topM = air?.lift?.top ?? hr?.lift.top ?? groundM + 600;
-  const lclM = air?.thermalCloud?.lo ?? hr?.lift.base ?? topM + 260;
-  return {
-    altM: Math.max(groundM + 100, topM),
-    topM,
-    lclM,
-    climbMps: air?.lift?.climb ?? hr?.lift.climb ?? 0,
-    ...pointWindMetrics(hr, groundM)
-  };
-}
-
-function pointHazardMetrics(hr: Hour | null | undefined, air: Air | null) {
-  return {
-    waveW: air?.wave?.reduce((best, b) => Math.max(best, b.value), 0) ?? 0,
-    cape: hr?.cape ?? 0,
-    precipRate: hr?.rain ?? 0,
-    stormLevel: hr?.storm ?? 0,
-    fogTopM: air?.fog ?? null,
-    visibilityM: hr?.sight ?? null,
-    tempC: hr?.temp ?? null,
-    dewpointC: hr?.dew ?? null
-  };
-}
-
 function sampleForHour({ lat, lon, groundM, t, metres, hr, verdict }: HourSampleInput): Route3DSample {
   const air = hr ? read(hr) : null;
+  const lift = liftOf(air, hr);
   return {
     lat,
     lon,
     metres,
     timeMs: msOf(t),
     groundM,
-    ...pointAirMetrics(hr, air, groundM),
-    ...pointClouds(hr, air),
-    ...pointHazardMetrics(hr, air),
+    altM: Math.max(groundM + 100, lift.topM ?? groundM),
+    ...lift,
+    windU: hr?.u ?? null,
+    windV: hr?.v ?? null,
+    windAtAlt: windAtOf(hr),
+    ...skyOf(hr, air),
     verdict
   };
+}
+
+/** The current hour's gap, as the retired 3D sky reported it. */
+function lackAt(place: { readonly lat: number; readonly lon: number; readonly id?: string }): string | null {
+  if (!feed().online) return REASONS.offline.name;
+  const hr = hourAt(place, wholeHour(S.t));
+  if (!hr) return REASONS.missing.name;
+  return lacksCloud(read(hr)) ? REASONS['cloud-unchecked'].name : null;
 }
 
 function resolveAnchorCenter(open: OpenView): {
@@ -303,9 +272,7 @@ export function buildV2Point3DData(open: OpenView, basemapOverride: Route3DBasem
       totalMetres,
       startMs: samples[0]?.timeMs ?? msOf(S.t),
       endMs: samples.at(-1)?.timeMs ?? msOf(S.t) + 3_600_000,
-      windUnit: fmt.units.wind,
-      heightUnit: fmt.units.height === 'ft' ? 'ft' : 'm',
-      heightRef: S.above ? 'agl' : 'msl',
+      format: v2Format(),
       turnpoints: [
         {
           id: 'launch-0',
@@ -328,7 +295,7 @@ export function buildV2Point3DData(open: OpenView, basemapOverride: Route3DBasem
       airspace: toAirspaceZones(zones),
       landmarks,
       anchors: buildDayAnchors(samples, hours, open.kind === 'glide' ? 'Glide' : 'Orbit'),
-      lacks: !feed().online ? REASONS.offline.name : null,
+      lacks: lackAt(place),
       theme: buildV2Theme(basemapOverride, relief),
       layers: {
         clouds: true,

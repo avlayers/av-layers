@@ -1,21 +1,17 @@
 /** GPU-pooled active-character Top-of-Lift circles, route TOL envelope, nearby peak circles & launch sounding mast. */
 import * as THREE from 'three';
 import {
-  formatTolHeight,
-  formatWindValue,
   getTolHeightTexture,
   getWindSpeedTexture,
-  liftColorFor,
   liftColorHexFor,
   overlayColor,
   TERRAIN_EXAG,
   updateTolBadgesForCamera,
   updateWindBadgesForCamera,
-  windColorHexForMps,
   type TolBadgeEntry,
   type WindBadgeEntry
 } from './badges.ts';
-import type { Route3DLandmark, Route3DSample, Route3DTurnpoint } from './contract.ts';
+import type { Route3DFormat, Route3DLandmark, Route3DSample, Route3DTurnpoint } from './contract.ts';
 import { interpolateSample, sampleWindAtAltitude, type ThermalColumnSpec } from './track.ts';
 import { pushWindArrowQuads, type ToLocalFn } from './wind-field.ts';
 
@@ -118,7 +114,8 @@ export interface LiftEnvelopeVisual {
 
 /**
  * Full-route Top-of-Lift visualization (Launch → Turnpoints → Goal & nearby peaks/launches):
- * Active-character horizontal TOL circles + rim altitude badges + hairline stems + dashed TOL ceiling rail.
+ * Active-character horizontal TOL circles + rim altitude badges + hairline stems + dashed TOL ceiling rail,
+ * drawn only where the forecast has a top and a usable climb.
  */
 export function buildLiftEnvelopeGroup(
   samples: readonly Route3DSample[],
@@ -127,8 +124,7 @@ export function buildLiftEnvelopeGroup(
   landmarks: readonly Route3DLandmark[],
   totalMetres: number,
   toLocal: ToLocalFn,
-  heightUnit?: 'ft' | 'm' | null,
-  heightRef?: 'agl' | 'msl' | null
+  format: Route3DFormat
 ): LiftEnvelopeVisual {
   const group = new THREE.Group();
   const badges: TolBadgeEntry[] = [];
@@ -137,17 +133,21 @@ export function buildLiftEnvelopeGroup(
   const steps = Math.max(24, Math.min(140, Math.round(totalMetres / 900)));
   const railPts: number[] = [];
   const railCol: number[] = [];
+  let prev: { readonly p: THREE.Vector3; readonly col: THREE.Color } | null = null;
   for (let i = 0; i <= steps; i++) {
     const s = interpolateSample(samples, (i / steps) * totalMetres);
-    const p = toLocal(s.lat, s.lon, Math.max(s.groundM + 80, s.topM));
-    const col = liftColorFor(s.climbMps);
-    railPts.push(p.x, p.y, p.z);
-    railCol.push(col.r, col.g, col.b);
+    const hex = liftColorHexFor(s.climbMps);
+    const next = hex && s.topM !== null ? { p: toLocal(s.lat, s.lon, Math.max(s.groundM + 80, s.topM)), col: overlayColor(hex) } : null;
+    if (prev && next) {
+      railPts.push(prev.p.x, prev.p.y, prev.p.z, next.p.x, next.p.y, next.p.z);
+      railCol.push(prev.col.r, prev.col.g, prev.col.b, next.col.r, next.col.g, next.col.b);
+    }
+    prev = next;
   }
   const railGeo = new THREE.BufferGeometry();
   railGeo.setAttribute('position', new THREE.Float32BufferAttribute(railPts, 3));
   railGeo.setAttribute('color', new THREE.Float32BufferAttribute(railCol, 3));
-  const railLine = new THREE.Line(
+  const railLine = new THREE.LineSegments(
     railGeo,
     new THREE.LineDashedMaterial({ vertexColors: true, dashSize: 300, gapSize: 180, transparent: true, opacity: 0.78, depthWrite: false })
   );
@@ -163,19 +163,18 @@ export function buildLiftEnvelopeGroup(
     lat: number,
     lon: number,
     groundM: number,
-    topM: number,
-    climbMps: number,
+    topM: number | null,
+    climbMps: number | null,
     radiusM: number,
     opacity: number,
     priority: number
   ) => {
-    if (topM <= groundM + 100) return;
+    const hex = liftColorHexFor(climbMps);
+    if (!hex || topM === null || topM <= groundM + 100) return;
     const base = toLocal(lat, lon, groundM);
     const topY = topM * TERRAIN_EXAG;
     if (placed.some(p => Math.hypot(p.x - base.x, p.z - base.z) < 1400 && Math.abs(p.y - topY) < 420)) return;
     placed.push({ x: base.x, y: topY, z: base.z });
-
-    const hex = liftColorHexFor(climbMps);
     const col = overlayColor(hex);
 
     const circle = new THREE.Mesh(circleGeo, getPooledTolCircleMaterial(hex, opacity));
@@ -186,7 +185,7 @@ export function buildLiftEnvelopeGroup(
     stemPts.push(base.x, base.y, base.z, base.x, topY, base.z);
     stemCol.push(col.r, col.g, col.b, col.r, col.g, col.b);
 
-    const tex = getTolHeightTexture(formatTolHeight(topM, groundM, heightUnit, heightRef), hex);
+    const tex = getTolHeightTexture(format.top(topM, groundM), hex);
     if (tex) {
       const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: true, depthWrite: false, opacity: 0.9 });
       const sprite = new THREE.Sprite(mat);
@@ -220,10 +219,10 @@ export function buildLiftEnvelopeGroup(
       }
     }
     if (bestTh) {
-      addCircle(bestTh.lat, bestTh.lon, bestTh.groundM, bestTh.topM, bestTh.climbMps, 340 + Math.min(180, bestTh.climbMps * 65), 0.86, 90);
+      addCircle(bestTh.lat, bestTh.lon, bestTh.groundM, bestTh.topM, bestTh.climbMps, 340 + Math.min(180, (bestTh.climbMps ?? 0) * 65), 0.86, 90);
     } else {
       const s = interpolateSample(samples, m);
-      addCircle(s.lat, s.lon, s.groundM, s.topM, s.climbMps, 330 + Math.min(170, Math.max(0, s.climbMps) * 65), 0.86, isEndpoint ? 100 : 85);
+      addCircle(s.lat, s.lon, s.groundM, s.topM, s.climbMps, 330 + Math.min(170, Math.max(0, s.climbMps ?? 0) * 65), 0.86, isEndpoint ? 100 : 85);
     }
   }
 
@@ -241,7 +240,7 @@ export function buildLiftEnvelopeGroup(
     if (bestD2 > 0.022) continue;
     const topM = lm.topM ?? bestS.topM;
     const climbMps = lm.climbMps ?? bestS.climbMps;
-    if (topM <= lm.elevM + 140) continue;
+    if (topM === null || topM <= lm.elevM + 140) continue;
     addCircle(lm.lat, lm.lon, lm.elevM, topM, climbMps, lm.kind === 'launch' ? 320 : 280, 0.76, lm.kind === 'launch' ? 70 : 50);
   }
 
@@ -268,8 +267,7 @@ export function buildNearbyPeakCircles(
   landmarks: readonly Route3DLandmark[],
   fallbackSample: Route3DSample,
   toLocal: ToLocalFn,
-  heightUnit?: 'ft' | 'm' | null,
-  heightRef?: 'agl' | 'msl' | null
+  format: Route3DFormat
 ): LiftEnvelopeVisual {
   const group = new THREE.Group();
   const badges: TolBadgeEntry[] = [];
@@ -282,14 +280,14 @@ export function buildNearbyPeakCircles(
     if (lm.kind !== 'peak' && lm.kind !== 'launch') continue;
     const topM = lm.topM ?? fallbackSample.topM;
     const climbMps = lm.climbMps ?? fallbackSample.climbMps;
-    if (climbMps < 0.2 || topM <= lm.elevM + 140) continue;
+    const hex = liftColorHexFor(climbMps);
+    if (!hex || topM === null || topM <= lm.elevM + 140) continue;
     const base = toLocal(lm.lat, lm.lon, lm.elevM);
     if (placed.some(p => Math.hypot(p.x - base.x, p.z - base.z) < 1600)) continue;
     placed.push({ x: base.x, z: base.z });
 
     const radiusM = lm.kind === 'launch' ? 280 : 240;
     const topY = topM * TERRAIN_EXAG;
-    const hex = liftColorHexFor(climbMps);
     const col = overlayColor(hex);
 
     const circle = new THREE.Mesh(circleGeo, getPooledTolCircleMaterial(hex, 0.72));
@@ -300,7 +298,7 @@ export function buildNearbyPeakCircles(
     stemPts.push(base.x, base.y, base.z, base.x, topY, base.z);
     stemCol.push(col.r, col.g, col.b, col.r, col.g, col.b);
 
-    const tex = getTolHeightTexture(formatTolHeight(topM, lm.elevM, heightUnit, heightRef), hex);
+    const tex = getTolHeightTexture(format.top(topM, lm.elevM), hex);
     if (tex) {
       const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: true, depthWrite: false, opacity: 0.86 });
       const sprite = new THREE.Sprite(mat);
@@ -328,19 +326,12 @@ export function buildNearbyPeakCircles(
 
 export interface PointColumnVisual {
   readonly group: THREE.Group;
-  update(sample: Route3DSample, groundM: number, verdictColor: string): void;
+  update(sample: Route3DSample, groundM: number): void;
   updateForCamera(camera: THREE.PerspectiveCamera): void;
 }
 
-/** Vertical sounding mast with stacked altitude wind arrows, active-character TOL circle & LCL ring. */
-export function buildPointColumnVisual(
-  lat: number,
-  lon: number,
-  toLocal: ToLocalFn,
-  windUnit?: string | null,
-  heightUnit?: 'ft' | 'm' | null,
-  heightRef?: 'agl' | 'msl' | null
-): PointColumnVisual {
+/** Vertical sounding mast with stacked altitude wind arrows, a TOL circle where lift is usable, and a cloud base ring. */
+export function buildPointColumnVisual(lat: number, lon: number, toLocal: ToLocalFn, format: Route3DFormat): PointColumnVisual {
   const group = new THREE.Group();
   const base = toLocal(lat, lon, 0);
   group.position.set(base.x, 0, base.z);
@@ -406,35 +397,34 @@ export function buildPointColumnVisual(
 
   return {
     group,
-    update(s, groundM, verdictColor) {
+    update(s, groundM) {
       // Skip redundant GPU buffer uploads when paused at the exact same hour & ground elevation!
-      const key = `${s.timeMs}|${Math.round(groundM)}|${Math.round(s.topM)}|${verdictColor}`;
+      const key = `${s.timeMs}|${Math.round(groundM)}|${s.topM === null ? '' : Math.round(s.topM)}`;
       if (key === lastKey) return;
       lastKey = key;
 
       const gY = groundM * TERRAIN_EXAG;
-      const topY = Math.max(gY + 120, s.topM * TERRAIN_EXAG);
-      const lclY = Math.max(topY + 40, s.lclM * TERRAIN_EXAG);
-      const liftHex = s.climbMps > 0.2 ? liftColorHexFor(s.climbMps) : verdictColor;
-      const liftCol = overlayColor(liftHex);
+      const lclY = s.lclM === null ? null : s.lclM * TERRAIN_EXAG;
+      const liftHex = liftColorHexFor(s.climbMps);
+      const topM = liftHex && s.topM !== null && s.topM > groundM + 120 / TERRAIN_EXAG ? s.topM : null;
 
-      const mastTopM = Math.max(groundM + 1100, s.topM + 350);
+      const mastTopM = Math.max(groundM + 1100, (s.topM ?? groundM) + 350);
       const pos = mastGeo.getAttribute('position') as THREE.BufferAttribute;
       pos.setXYZ(0, 0, gY, 0);
-      pos.setXYZ(1, 0, Math.max(mastTopM * TERRAIN_EXAG, s.cloudLow > 0.1 || s.lclM < s.topM + 1200 ? lclY : topY), 0);
+      pos.setXYZ(1, 0, Math.max(mastTopM * TERRAIN_EXAG, lclY ?? 0), 0);
       pos.needsUpdate = true;
 
       pin.position.y = gY + 55;
 
-      const hasLift = topY > gY + 120;
-      tolCircle.visible = hasLift;
-      if (hasLift) {
-        const rad = 285 + Math.min(125, Math.max(0, s.climbMps) * 45);
+      tolCircle.visible = topM !== null;
+      if (liftHex && topM !== null) {
+        const topY = topM * TERRAIN_EXAG;
+        const rad = 285 + Math.min(125, Math.max(0, s.climbMps ?? 0) * 45);
         tolCircle.scale.set(rad, 1, rad);
         tolCircle.position.y = topY;
-        (tolCircleMat.uniforms['uColor']!.value as THREE.Color).copy(liftCol);
+        (tolCircleMat.uniforms['uColor']!.value as THREE.Color).set(liftHex);
 
-        const tex = getTolHeightTexture(formatTolHeight(s.topM, groundM, heightUnit, heightRef), liftHex);
+        const tex = getTolHeightTexture(format.top(topM, groundM), liftHex);
         if (tex) {
           if (tolBadgeMat.map !== tex) {
             tolBadgeMat.map = tex;
@@ -452,19 +442,19 @@ export function buildPointColumnVisual(
         tolBadgeSprite.visible = false;
       }
 
-      lclRing.visible = s.lclM > groundM + 100 && s.lclM < 7500;
-      lclRing.position.y = lclY;
+      lclRing.visible = s.lclM !== null && s.lclM > groundM + 100 && s.lclM < 7500;
+      lclRing.position.y = lclY ?? gY;
 
       const stepM = mastTopM - groundM > 2200 ? 520 : 400;
       const aPos: number[] = [];
       const aCol: number[] = [];
       let count = 0;
       for (let z = groundM + 120; z <= mastTopM && count < MAX_ARROWS; z += stepM) {
-        const [wu, wv] = sampleWindAtAltitude(s, z);
-        const placed = pushWindArrowQuads(aPos, aCol, 0, z * TERRAIN_EXAG, 0, wu, wv, 0.95);
+        const wind = sampleWindAtAltitude(s, z);
+        const placed = wind && pushWindArrowQuads(aPos, aCol, 0, z * TERRAIN_EXAG, 0, wind[0], wind[1], 0.95, format.windColour);
         const entry = badges[count]!;
         if (placed) {
-          const tex = getWindSpeedTexture(formatWindValue(placed.spdMps, windUnit), windColorHexForMps(placed.spdMps));
+          const tex = getWindSpeedTexture(format.wind(placed.spdMps), format.windColour(placed.spdMps));
           if (tex) {
             if (entry.mat.map !== tex) {
               entry.mat.map = tex;

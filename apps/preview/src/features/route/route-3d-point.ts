@@ -7,17 +7,22 @@ import {
   type GeoPoint,
   type PinnedBuild,
   type PointFrame,
-  type PointSeries
+  type PointSeries,
+  type RouteSampleValues,
+  SURFACE_VISIBILITY_BANDS_M
 } from '@av/client';
 import { condition } from '@av/client/route/reading';
 import { distanceM, EQUATOR_M_PER_DEGREE } from '@av/contracts/geometry';
-import { windSpeedUnitLabel } from '@av/contracts/units';
+import type { LayerId } from '@av/contracts/layers';
+import { displayedWindSpeed, KNOTS_PER_MPS, pilotCeiling, windBarbSpeedColor } from '@av/contracts/units';
+import { WEATHER_DISPLAY } from '@av/contracts/weather';
 import {
   DEFAULT_ROUTE3D_THEME,
   type Route3DAirspaceZone,
   type Route3DAnchor,
   type Route3DBasemap,
   type Route3DData,
+  type Route3DFormat,
   type Route3DLandmark,
   type Route3DSample,
   type Route3DVerdict
@@ -35,8 +40,8 @@ export function v1SatelliteUrl(): string | null {
   return SATELLITE_TILES ? satelliteTileUrl(SATELLITE_TILES, 'base') : null;
 }
 
-export function windVectorFrom(mps: number, fromDeg: number | null | undefined): readonly [number, number] {
-  const rad = ((fromDeg ?? 0) + 180) * RAD;
+export function windVectorFrom(mps: number, fromDeg: number): readonly [number, number] {
+  const rad = (fromDeg + 180) * RAD;
   return [Math.sin(rad) * mps, Math.cos(rad) * mps];
 }
 
@@ -61,6 +66,33 @@ interface BuiltV1PointData {
   readonly selectedMetres: number;
 }
 
+/** v1 wind text and Windgram barb colours, and heights above the sea. */
+export function v1Format(units: DisplayUnits): Route3DFormat {
+  return {
+    key: JSON.stringify(units),
+    wind: mps => String(displayedWindSpeed(mps, units) ?? ''),
+    top: topM => formatAltitude(topM, units),
+    windColour: mps => windBarbSpeedColor(mps * KNOTS_PER_MPS)
+  };
+}
+
+/** Wind vector of a speed and direction, or null without both. */
+export const windOf = (mps: number | null, fromDeg: number | null): readonly [number, number] | null =>
+  mps !== null && fromDeg !== null ? windVectorFrom(mps, fromDeg) : null;
+
+/** The ceiling and cloud base the route strip draws (`pilotCeiling`, support-gated cloud base). */
+export function liftOf(v: RouteSampleValues | null): Pick<Route3DSample, 'topM' | 'lclM' | 'climbMps'> {
+  return { topM: v ? (pilotCeiling(v.liftMslM, v.cloudBaseM)?.m ?? null) : null, lclM: v?.cloudBaseM ?? null, climbMps: v?.climbMps ?? null };
+}
+
+/** Fog where visibility falls in the map's lowest band without rain; v1 has no fog top, so it sits at the ground. */
+const fogTopOf = (visibilityM: number | null, precipMmHr: number | null, groundM: number): number | null =>
+  visibilityM !== null && visibilityM < SURFACE_VISIBILITY_BANDS_M.veryLow && !((precipMmHr ?? 0) > WEATHER_DISPLAY.rainMinMmH)
+    ? groundM
+    : null;
+
+const fraction = (percent: number | null): number | null => (percent === null ? null : percent / 100);
+
 function sampleFromPointFrame(
   at: GeoPoint,
   frame: PointFrame,
@@ -69,24 +101,11 @@ function sampleFromPointFrame(
   metres: number
 ): Route3DSample {
   const v = routeSampleValues(frame, build);
-  const topM = v.thermalTopM ?? v.liftMslM ?? groundM + 650;
-  const lclM = v.cloudBaseM ?? v.lclM ?? topM + 250;
-  const altM = Math.max(groundM + 80, v.liftMslM ?? topM);
-  const spd = v.windMps ?? 0;
-  const [windU, windV] = windVectorFrom(spd, v.windFromDeg);
-  const surf = sampleFrameWindAtMsl(frame, groundM + 10, groundM);
-  const [surfaceWindU, surfaceWindV] = surf ? windVectorFrom(surf.mps, surf.fromDeg) : [windU, windV];
+  const read = (id: LayerId): number | null => (frame.layers[id]?.status === 'valid' ? frame.layers[id].value : null);
+  const lift = liftOf(v);
+  const wind = windOf(v.windMps, v.windFromDeg);
+  const visibilityM = read('visibility');
   const hasProfile = frame.profile?.status === 'valid' && frame.profile.levels.length > 0;
-  const windAtAlt = hasProfile
-    ? (targetAltM: number): readonly [number, number] => {
-        const w = sampleFrameWindAtMsl(frame, targetAltM, groundM);
-        return w ? windVectorFrom(w.mps, w.fromDeg) : [windU, windV];
-      }
-    : null;
-
-  const lowFrac = v.lowCloudPercent !== null ? v.lowCloudPercent / 100 : (v.lowCloud ? 0.75 : 0);
-  const totFrac = v.cloudCoverPercent !== null ? v.cloudCoverPercent / 100 : lowFrac;
-  const cond = condition(v, groundM);
   const validMs = Date.parse(frame.validTime);
 
   return {
@@ -95,29 +114,26 @@ function sampleFromPointFrame(
     metres,
     timeMs: Number.isFinite(validMs) ? validMs : Date.now(),
     groundM,
-    altM,
-    windAtAlt,
-    topM,
-    lclM,
-    climbMps: v.climbMps ?? v.wStarMps ?? 0,
-    windU,
-    windV,
-    surfaceWindU,
-    surfaceWindV,
-    gustMps: spd * 1.25,
+    altM: Math.max(groundM + 80, v.liftMslM ?? lift.topM ?? groundM),
+    windAtAlt: hasProfile
+      ? (targetAltM: number) => {
+          const w = sampleFrameWindAtMsl(frame, targetAltM, groundM);
+          return w ? windOf(w.mps, w.fromDeg) : null;
+        }
+      : null,
+    ...lift,
+    windU: wind?.[0] ?? null,
+    windV: wind?.[1] ?? null,
     waveW: 0,
-    cloudLow: lowFrac,
-    cloudMid: Math.max(0, (totFrac - lowFrac) * 0.5),
-    cloudHigh: Math.max(0, totFrac - lowFrac) * 0.5,
-    cloudTotal: totFrac,
-    cape: (v.stormLevel ?? 0) >= 2 ? 1200 : v.advisories.includes('unstable') ? 750 : 0,
-    precipRate: v.precipMmHr ?? 0,
-    stormLevel: v.stormLevel ?? 0,
-    fogTopM: null,
-    visibilityM: null,
-    tempC: v.surfaceTempC,
-    dewpointC: v.dewPointC,
-    verdict: mapV1Condition(cond),
+    cloudLow: fraction(v.lowCloudPercent),
+    cloudMid: fraction(read('cloud-cover-mid')),
+    cloudHigh: fraction(read('cloud-cover-high')),
+    cape: read('cape-jkg'),
+    precipRate: v.precipMmHr,
+    stormLevel: read('storm-level'),
+    fogTopM: fogTopOf(visibilityM, v.precipMmHr, groundM),
+    visibilityM,
+    verdict: mapV1Condition(condition(v, groundM)),
     reason: v.hazard ?? v.weatherCap ?? null
   };
 }
@@ -155,47 +171,38 @@ export function buildV1Point3DData(opts: {
   const samples: Route3DSample[] = [];
   const hours: PointHourEntry[] = [];
 
-  if (windowFrames.length > 0) {
-    windowFrames.forEach((frame, idx) => {
-      const m = idx * 100;
-      const sample = sampleFromPointFrame(at, frame, build, groundM, m);
-      samples.push(sample);
-      hours.push({
-        frameId: frame.id,
-        metres: m,
-        timeMs: sample.timeMs,
-        label: clockText(sample.timeMs, timeZone, sample.timeMs),
-        verdict: sample.verdict
-      });
+  windowFrames.forEach((frame, idx) => {
+    const m = idx * 100;
+    const sample = sampleFromPointFrame(at, frame, build, groundM, m);
+    samples.push(sample);
+    hours.push({
+      frameId: frame.id,
+      metres: m,
+      timeMs: sample.timeMs,
+      label: clockText(sample.timeMs, timeZone, sample.timeMs),
+      verdict: sample.verdict
     });
-  } else {
+  });
+  if (samples.length === 0) {
     samples.push({
       lat: at.lat,
       lon: at.lon,
       metres: 0,
       timeMs: anchorMs,
       groundM,
-      altM: groundM + 700,
-      topM: groundM + 850,
-      lclM: groundM + 1200,
-      climbMps: 1.4,
-      windU: 2.5,
-      windV: 1.5,
-      surfaceWindU: 2.5,
-      surfaceWindV: 1.5,
-      gustMps: 4,
+      altM: groundM,
+      ...liftOf(null),
+      windU: null,
+      windV: null,
       waveW: 0,
-      cloudLow: 0.28,
-      cloudMid: 0,
-      cloudHigh: 0.1,
-      cloudTotal: 0.28,
-      cape: 0,
-      precipRate: 0,
-      stormLevel: 0,
+      cloudLow: null,
+      cloudMid: null,
+      cloudHigh: null,
+      cape: null,
+      precipRate: null,
+      stormLevel: null,
       fogTopM: null,
       visibilityM: null,
-      tempC: null,
-      dewpointC: null,
       verdict: 'unknown'
     });
   }
@@ -238,9 +245,7 @@ export function buildV1Point3DData(opts: {
     totalMetres,
     startMs: samples[0]!.timeMs,
     endMs: samples.at(-1)!.timeMs,
-    windUnit: windSpeedUnitLabel(opts.units),
-    heightUnit: opts.units === 'imperial' ? 'ft' : 'm',
-    heightRef: 'msl',
+    format: v1Format(units),
     turnpoints: [
       {
         id: 'point-center',
@@ -261,7 +266,7 @@ export function buildV1Point3DData(opts: {
     airspace: opts.airspace,
     landmarks: opts.landmarks,
     anchors,
-    lacks: !opts.isOnline ? 'Offline' : null,
+    lacks: !opts.isOnline ? 'Offline' : windowFrames.length === 0 ? 'No forecast' : null,
     theme: {
       ...DEFAULT_ROUTE3D_THEME,
       verdict: {

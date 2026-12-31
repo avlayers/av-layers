@@ -1,17 +1,8 @@
 /** Terrain-following GPU-animated surface wind streamlines & stacked multi-altitude 3D wind shear masts. */
 import * as THREE from 'three';
-import { KNOTS_PER_MPS, KPH_PER_MPS, WIND_SPEED_KNOT_THRESHOLDS } from '@av/contracts/units';
-import {
-  formatWindValue,
-  getWindSpeedTexture,
-  overlayColor,
-  TERRAIN_EXAG,
-  updateWindBadgesForCamera,
-  windColorForMps,
-  windColorHexForMps,
-  type WindBadgeEntry
-} from './badges.ts';
-import type { Route3DSample, Route3DTurnpoint } from './contract.ts';
+import { KPH_PER_MPS } from '@av/contracts/units';
+import { getWindSpeedTexture, overlayColor, TERRAIN_EXAG, updateWindBadgesForCamera, type WindBadgeEntry } from './badges.ts';
+import type { Route3DFormat, Route3DSample, Route3DTurnpoint } from './contract.ts';
 import { interpolateSample, sampleWindAtAltitude } from './track.ts';
 
 export type ToLocalFn = (lat: number, lon: number, altM: number) => THREE.Vector3;
@@ -28,6 +19,7 @@ interface WindSeed {
   builtU: number;
   builtV: number;
   builtDemVer: number;
+  hidden: boolean;
 }
 
 export interface WindSilkSystem {
@@ -41,11 +33,7 @@ export interface WindSilkSystem {
     focusX: number,
     focusZ: number,
     groundAtLocal: (x: number, z: number) => number,
-    sampleSurfaceAtLocal: (x: number, z: number, groundM: number, aglM: number) => {
-      readonly u: number;
-      readonly v: number;
-      readonly gust: number;
-    }
+    sampleSurfaceAtLocal: (x: number, z: number, groundM: number, aglM: number) => readonly [number, number] | null
   ): void;
   updateForCamera(camera: THREE.PerspectiveCamera, minOriginDistM?: number): void;
 }
@@ -71,9 +59,9 @@ function wrapAround(base: number, center: number, halfSpan: number): number {
 
 /**
  * World-anchored, GPU-animated terrain-following surface wind (240 aerodynamic curves + 16 sparse speed badges):
- * Colored cleanly by `@av/contracts/units` wind-speed bands matching the 3D wind arrows, with 0 vertex jitter.
+ * coloured by the host's wind scale like the 3D wind arrows. A seed without forecast wind is hidden.
  */
-export function buildWindSilkSystem(windUnit?: string | null): WindSilkSystem {
+export function buildWindSilkSystem(format: Route3DFormat): WindSilkSystem {
   const group = new THREE.Group();
   const streamCount = 240;
   const SEGS = 18;
@@ -100,7 +88,8 @@ export function buildWindSilkSystem(windUnit?: string | null): WindSilkSystem {
       wz: Number.NaN,
       builtU: Number.NaN,
       builtV: Number.NaN,
-      builtDemVer: -1
+      builtDemVer: -1,
+      hidden: false
     });
   }
 
@@ -205,10 +194,6 @@ export function buildWindSilkSystem(windUnit?: string | null): WindSilkSystem {
     surfaceBadges.push(slot);
   }
 
-  const colLight = overlayColor('#7dd3fc');
-  const colMod = overlayColor('#34d399');
-  const colStrong = overlayColor('#fbbf24');
-  const colGale = overlayColor('#f87171');
   const colWhite = overlayColor('#ffffff');
   const tmpCol = new THREE.Color();
 
@@ -219,9 +204,6 @@ export function buildWindSilkSystem(windUnit?: string | null): WindSilkSystem {
   const smA = new Float32Array(SEGS + 1);
   const smB = new Float32Array(SEGS + 1);
 
-  const modKt = WIND_SPEED_KNOT_THRESHOLDS.greenMaxKt * 0.55;
-  const strongKt = WIND_SPEED_KNOT_THRESHOLDS.whiteMaxKt;
-  const galeKt = WIND_SPEED_KNOT_THRESHOLDS.yellowMaxKt;
   let demVersion = 0;
 
   return {
@@ -250,25 +232,37 @@ export function buildWindSilkSystem(windUnit?: string | null): WindSilkSystem {
         const wz = wrapAround(ws.baseZ, focusZ, HALF_BOX);
         const centerGndM = groundAtLocal(wx, wz);
         const field = sampleSurfaceAtLocal(wx, wz, centerGndM, ws.targetAglM);
+        if (!field) {
+          if (!ws.hidden) {
+            ws.hidden = true;
+            ws.builtU = Number.NaN;
+            for (let v = s * VPS; v < (s + 1) * VPS; v++) flowArr[v * 4 + 3] = 0;
+            const badge = badgeBySeed.get(s);
+            if (badge) badge.active = false;
+            dirty = true;
+          }
+          continue;
+        }
+        ws.hidden = false;
+        const [fu, fv] = field;
 
         const posMoved = Math.abs(wx - ws.wx) > 1 || Math.abs(wz - ws.wz) > 1;
-        const windChanged = !Number.isFinite(ws.builtU) || Math.hypot(field.u - ws.builtU, field.v - ws.builtV) > 0.4;
+        const windChanged = !Number.isFinite(ws.builtU) || Math.hypot(fu - ws.builtU, fv - ws.builtV) > 0.4;
         const demChanged = ws.builtDemVer !== demVersion;
 
         if (!posMoved && !windChanged && !demChanged) continue;
 
         ws.wx = wx;
         ws.wz = wz;
-        ws.builtU = field.u;
-        ws.builtV = field.v;
+        ws.builtU = fu;
+        ws.builtV = fv;
         ws.builtDemVer = demVersion;
         dirty = true;
 
-        const spd = Math.hypot(field.u, field.v);
+        const spd = Math.hypot(fu, fv);
         const mag = Math.max(0.35, spd);
-        const dx = field.u / mag;
-        const dz = -field.v / mag;
-        const kt = spd * KNOTS_PER_MPS;
+        const dx = fu / mag;
+        const dz = -fv / mag;
         const slen = ws.lenM * (0.72 + Math.min(0.65, spd / 14));
         const segLen = Math.max(10, slen / SEGS);
 
@@ -296,7 +290,7 @@ export function buildWindSilkSystem(windUnit?: string | null): WindSilkSystem {
         const badge = badgeBySeed.get(s);
         if (badge) {
           if (spd >= 1.2) {
-            const tex = getWindSpeedTexture(formatWindValue(spd, windUnit), windColorHexForMps(spd));
+            const tex = getWindSpeedTexture(format.wind(spd), format.windColour(spd));
             if (tex) {
               if (badge.mat.map !== tex) {
                 badge.mat.map = tex;
@@ -322,10 +316,7 @@ export function buildWindSilkSystem(windUnit?: string | null): WindSilkSystem {
         const baseAlpha = (isSurface ? 0.72 : 0.44) * Math.min(1, 0.38 + spd * 0.14);
         const speedCycles = 0.15 + Math.min(0.42, spd * 0.025);
 
-        if (kt < modKt) tmpCol.copy(colLight).lerp(colMod, THREE.MathUtils.smoothstep(kt, modKt * 0.65, modKt));
-        else if (kt < strongKt) tmpCol.copy(colMod).lerp(colStrong, THREE.MathUtils.smoothstep(kt, strongKt * 0.78, strongKt));
-        else if (kt < galeKt) tmpCol.copy(colStrong).lerp(colGale, THREE.MathUtils.smoothstep(kt, galeKt * 0.82, galeKt));
-        else tmpCol.copy(colGale);
+        tmpCol.set(format.windColour(spd));
 
         const sr = tmpCol.r;
         const sg = tmpCol.g;
@@ -438,7 +429,8 @@ export function pushWindArrowQuads(
   cz: number,
   u: number,
   v: number,
-  scaleFactor: number
+  scaleFactor: number,
+  colourOf: (mps: number) => string
 ): PlacedWindArrow | null {
   const spd = Math.hypot(u, v);
   if (spd < 0.6) return null;
@@ -447,7 +439,7 @@ export function pushWindArrowQuads(
   const px = -dz;
   const pz = dx;
   const kmh = spd * KPH_PER_MPS;
-  const color = windColorForMps(spd);
+  const color = overlayColor(colourOf(spd));
   const len = (240 + Math.min(680, kmh * 15)) * scaleFactor;
   const headLen = Math.min(180 * scaleFactor, len * 0.34);
   const shaftW = (14 + Math.min(16, kmh * 0.38)) * scaleFactor;
@@ -495,7 +487,7 @@ export function buildRouteWindArrows(
   turnpoints: readonly Route3DTurnpoint[],
   totalMetres: number,
   toLocal: ToLocalFn,
-  windUnit?: string | null
+  format: Route3DFormat
 ): WindArrowsVisual {
   const group = new THREE.Group();
   const badges: WindBadgeEntry[] = [];
@@ -520,7 +512,7 @@ export function buildRouteWindArrows(
   for (const m of stations.slice(0, 9)) {
     const s = interpolateSample(samples, m);
     const footM = s.groundM + 80;
-    const ceilingM = Math.max(footM + 1100, Math.max(s.topM, s.altM) + 320);
+    const ceilingM = Math.max(footM + 1100, Math.max(s.topM ?? s.altM, s.altM) + 320);
     const stepM = ceilingM - footM > 2200 ? 550 : 420;
     const pFoot = toLocal(s.lat, s.lon, s.groundM);
     const pTop = toLocal(s.lat, s.lon, ceilingM);
@@ -528,11 +520,11 @@ export function buildRouteWindArrows(
 
     let levelIdx = 0;
     for (let z = footM + 140; z <= ceilingM; z += stepM) {
-      const [wu, wv] = sampleWindAtAltitude(s, z);
+      const wind = sampleWindAtAltitude(s, z);
       const p = toLocal(s.lat, s.lon, z);
-      const placed = pushWindArrowQuads(arrowPos, arrowCol, p.x, p.y, p.z, wu, wv, 1.0);
+      const placed = wind && pushWindArrowQuads(arrowPos, arrowCol, p.x, p.y, p.z, wind[0], wind[1], 1.0, format.windColour);
       if (placed) {
-        const tex = getWindSpeedTexture(formatWindValue(placed.spdMps, windUnit), windColorHexForMps(placed.spdMps));
+        const tex = getWindSpeedTexture(format.wind(placed.spdMps), format.windColour(placed.spdMps));
         if (tex) {
           const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: true, depthWrite: false, opacity: 0.92 });
           const sprite = new THREE.Sprite(mat);

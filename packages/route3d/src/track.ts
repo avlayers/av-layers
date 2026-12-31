@@ -2,6 +2,7 @@
 import { MathUtils } from 'three';
 import { EQUATOR_M_PER_DEGREE } from '@av/contracts/geometry';
 import { KPH_PER_MPS } from '@av/contracts/units';
+import { WEATHER_DISPLAY } from '@av/contracts/weather';
 import type { Route3DSample, Route3DVerdict } from './contract.ts';
 
 const { DEG2RAD: RAD, lerp: mix } = MathUtils;
@@ -23,9 +24,9 @@ interface TrackPoint {
   readonly pitchDeg: number;
   readonly varioMps: number;
   readonly groundSpeedKmh: number;
-  /** Wind vector evaluated at the pilot's EXACT current altitude (m/s). */
-  readonly windU: number;
-  readonly windV: number;
+  /** Forecast wind at the pilot's altitude, m/s; null where the forecast has none. */
+  readonly windU: number | null;
+  readonly windV: number | null;
   readonly phase: 'dwell' | 'thermal' | 'glide' | 'wave' | 'approach';
   readonly verdict: Route3DVerdict;
   readonly sample: Route3DSample;
@@ -36,10 +37,8 @@ export interface ThermalColumnSpec {
   readonly lat: number;
   readonly lon: number;
   readonly groundM: number;
-  readonly baseM: number;
-  readonly topM: number;
-  readonly lclM: number;
-  readonly climbMps: number;
+  readonly topM: number | null;
+  readonly climbMps: number | null;
 }
 
 export interface BuiltTrack {
@@ -57,22 +56,34 @@ function bearingDeg(aLat: number, aLon: number, bLat: number, bLon: number): num
   return (Math.atan2(y, x) / RAD + 360) % 360;
 }
 
-function lerpOpt(a: number | null, b: number | null, t: number): number | null {
-  if (a === null) return b;
-  if (b === null) return a;
-  return mix(a, b, t);
+/** Both known: blended. Else the nearer station's value, which may be null. */
+function blend(a: number | null, b: number | null, t: number): number | null {
+  if (a !== null && b !== null) return mix(a, b, t);
+  return t < 0.5 ? a : b;
 }
+
+const STILL = [0, 0] as const;
 
 function lerpAngleDeg(a: number, b: number, t: number): number {
   const d = ((b - a + 540) % 360) - 180;
   return (a + d * t + 360) % 360;
 }
 
-export function sampleWindAtAltitude(s: Route3DSample, altM: number): readonly [number, number] {
+/** Rain draws above the apps' rain minimum (`WEATHER_DISPLAY.rainMinMmH`, as `isWet` in `@av/air`). */
+export const isWet = (s: Route3DSample): boolean => s.precipRate !== null && s.precipRate > WEATHER_DISPLAY.rainMinMmH;
+/** Lightning draws from the forecast storm level alone. */
+export const hasLightning = (s: Route3DSample): boolean => (s.stormLevel ?? 0) >= 1;
+
+/** Forecast wind at `altM`, m/s, or null where the forecast has none. */
+export function sampleWindAtAltitude(s: Route3DSample, altM: number): readonly [number, number] | null {
   if (s.windAtAlt) return s.windAtAlt(altM);
-  return [s.windU, s.windV];
+  return s.windU !== null && s.windV !== null ? [s.windU, s.windV] : null;
 }
 
+/** Wind that moves the simulated glider; still air where the forecast has none. */
+const flownWind = (s: Route3DSample, altM: number): readonly [number, number] => sampleWindAtAltitude(s, altM) ?? STILL;
+
+/** The sample at `metres`: known values blend between stations, gaps stay null. */
 export function interpolateSample(samples: readonly Route3DSample[], metres: number): Route3DSample {
   if (samples.length <= 1) return samples[0]!;
   if (metres <= samples[0]!.metres) return samples[0]!;
@@ -93,10 +104,11 @@ export function interpolateSample(samples: readonly Route3DSample[], metres: num
 
   const windAtAlt =
     a.windAtAlt || b.windAtAlt
-      ? (altM: number): readonly [number, number] => {
-          const [au, av] = a.windAtAlt ? a.windAtAlt(altM) : [a.windU, a.windV];
-          const [bu, bv] = b.windAtAlt ? b.windAtAlt(altM) : [b.windU, b.windV];
-          return [mix(au, bu, t), mix(av, bv, t)];
+      ? (altM: number): readonly [number, number] | null => {
+          const wa = sampleWindAtAltitude(a, altM);
+          const wb = sampleWindAtAltitude(b, altM);
+          if (wa && wb) return [mix(wa[0], wb[0], t), mix(wa[1], wb[1], t)];
+          return t < 0.5 ? wa : wb;
         }
       : null;
 
@@ -109,26 +121,20 @@ export function interpolateSample(samples: readonly Route3DSample[], metres: num
     altM: mix(a.altM, b.altM, t),
     speedMps: a.speedMps !== undefined && b.speedMps !== undefined ? mix(a.speedMps, b.speedMps, t) : (a.speedMps ?? b.speedMps),
     windAtAlt,
-    topM: mix(a.topM, b.topM, t),
-    lclM: mix(a.lclM, b.lclM, t),
-    climbMps: mix(a.climbMps, b.climbMps, t),
-    windU: mix(a.windU, b.windU, t),
-    windV: mix(a.windV, b.windV, t),
-    surfaceWindU: mix(a.surfaceWindU ?? a.windU, b.surfaceWindU ?? b.windU, t),
-    surfaceWindV: mix(a.surfaceWindV ?? a.windV, b.surfaceWindV ?? b.windV, t),
-    gustMps: mix(a.gustMps, b.gustMps, t),
+    topM: blend(a.topM, b.topM, t),
+    lclM: blend(a.lclM, b.lclM, t),
+    climbMps: blend(a.climbMps, b.climbMps, t),
+    windU: blend(a.windU, b.windU, t),
+    windV: blend(a.windV, b.windV, t),
     waveW: mix(a.waveW, b.waveW, t),
-    cloudLow: mix(a.cloudLow, b.cloudLow, t),
-    cloudMid: mix(a.cloudMid, b.cloudMid, t),
-    cloudHigh: mix(a.cloudHigh, b.cloudHigh, t),
-    cloudTotal: mix(a.cloudTotal, b.cloudTotal, t),
-    cape: mix(a.cape, b.cape, t),
-    precipRate: mix(a.precipRate, b.precipRate, t),
-    stormLevel: Math.round(mix(a.stormLevel, b.stormLevel, t)),
-    fogTopM: lerpOpt(a.fogTopM, b.fogTopM, t),
-    visibilityM: lerpOpt(a.visibilityM, b.visibilityM, t),
-    tempC: lerpOpt(a.tempC, b.tempC, t),
-    dewpointC: lerpOpt(a.dewpointC, b.dewpointC, t),
+    cloudLow: blend(a.cloudLow, b.cloudLow, t),
+    cloudMid: blend(a.cloudMid, b.cloudMid, t),
+    cloudHigh: blend(a.cloudHigh, b.cloudHigh, t),
+    cape: blend(a.cape, b.cape, t),
+    precipRate: blend(a.precipRate, b.precipRate, t),
+    stormLevel: t < 0.5 ? a.stormLevel : b.stormLevel,
+    fogTopM: blend(a.fogTopM, b.fogTopM, t),
+    visibilityM: blend(a.visibilityM, b.visibilityM, t),
     verdict: t < 0.5 ? a.verdict : b.verdict,
     reason: t < 0.5 ? a.reason : b.reason
   };
@@ -181,24 +187,21 @@ function buildWaySegments(
     const s = interpolateSample(samples, midM);
     const isClimb = dm < 35 && dz > 35;
     if (isClimb) {
-      const climbRate = Math.max(0.65, s.climbMps || 1.4);
-      const durS = Math.max(16, dz / climbRate);
+      const durS = Math.max(16, dz / Math.max(0.65, s.climbMps ?? 1.4));
       segs.push({ m0, z0, m1: m0, z1, isClimb: true, durS });
       thermals.push({
         metres: m0,
         lat: s.lat,
         lon: s.lon,
         groundM: s.groundM,
-        baseM: z0,
-        topM: Math.max(z1, s.topM),
-        lclM: s.lclM,
-        climbMps: climbRate
+        topM: s.topM === null ? null : Math.max(z1, s.topM),
+        climbMps: s.climbMps
       });
     } else if (dm > 1) {
       const a = interpolateSample(samples, m0);
       const b = interpolateSample(samples, Math.min(totalMetres, m1));
       const cDeg = bearingDeg(a.lat, a.lon, b.lat, b.lon);
-      const [wu, wv] = sampleWindAtAltitude(s, (z0 + z1) * 0.5);
+      const [wu, wv] = flownWind(s, (z0 + z1) * 0.5);
       const { gsMps } = windTriangle(airspeedMps, cDeg, wu, wv);
       const durS = Math.max(4, dm / Math.max(1.5, gsMps));
       segs.push({ m0, z0, m1, z1, isClimb: false, durS });
@@ -241,12 +244,13 @@ export function buildFlightTrack(
       if (dwellS > 20) {
         const dwellSteps = Math.max(12, Math.min(48, Math.round(dwellS / 12)));
         const zStart = Math.max(first.groundM + 45, way[0]![1]);
-        const zTop = Math.max(zStart + 180, Math.min(first.lclM - 60, first.topM));
+        const zTop = Math.max(zStart + 180, Math.min((first.lclM ?? Infinity) - 60, first.topM ?? zStart));
         for (let i = 0; i < dwellSteps; i++) {
           const f = i / dwellSteps;
           const eS = f * dwellS;
           const altM = mix(zStart, zTop, Math.pow(f, 0.85));
-          const [wu, wv] = sampleWindAtAltitude(first, altM);
+          const wind = sampleWindAtAltitude(first, altM);
+          const [wu, wv] = wind ?? STILL;
           const env = Math.sin(Math.min(1, f * 5) * Math.PI * 0.5) * Math.sin(Math.min(1, (1 - f) * 5) * Math.PI * 0.5);
           const radiusM = 110 * env;
           const angle = (eS / 24) * Math.PI * 2;
@@ -270,10 +274,10 @@ export function buildFlightTrack(
             courseDeg: cDeg,
             rollDeg: 24 * env,
             pitchDeg: 4,
-            varioMps: Math.max(0.6, first.climbMps),
+            varioMps: Math.max(0.6, first.climbMps ?? 0),
             groundSpeedKmh: Math.hypot(wu, wv) * KPH_PER_MPS,
-            windU: wu,
-            windV: wv,
+            windU: wind?.[0] ?? null,
+            windV: wind?.[1] ?? null,
             phase: 'dwell',
             verdict: first.verdict,
             sample: first
@@ -301,7 +305,8 @@ export function buildFlightTrack(
           const s = interpolateSample(samples, m);
           const altM = Math.max(s.groundM + 25, mix(seg.z0, seg.z1, f));
           const eS = elapsedS + f * segDur;
-          const [wu, wv] = sampleWindAtAltitude(s, altM);
+          const wind = sampleWindAtAltitude(s, altM);
+          const [wu, wv] = wind ?? STILL;
 
           let lat = s.lat;
           let lon = s.lon;
@@ -353,8 +358,8 @@ export function buildFlightTrack(
             pitchDeg,
             varioMps,
             groundSpeedKmh: gsKmh,
-            windU: wu,
-            windV: wv,
+            windU: wind?.[0] ?? null,
+            windV: wind?.[1] ?? null,
             phase,
             verdict: s.verdict,
             sample: s
@@ -366,7 +371,7 @@ export function buildFlightTrack(
       // Final goal arrival point
       const lastSeg = segs.at(-1)!;
       const lastAlt = Math.max(last.groundM + 20, lastSeg.z1);
-      const [lwu, lwv] = sampleWindAtAltitude(last, lastAlt);
+      const lastWind = sampleWindAtAltitude(last, lastAlt);
       const prevPt = points.at(-1);
       points.push({
         elapsedS,
@@ -385,8 +390,8 @@ export function buildFlightTrack(
         pitchDeg: -4,
         varioMps: -1.2,
         groundSpeedKmh: prevPt?.groundSpeedKmh ?? 25,
-        windU: lwu,
-        windV: lwv,
+        windU: lastWind?.[0] ?? null,
+        windV: lastWind?.[1] ?? null,
         phase: 'approach',
         verdict: last.verdict,
         sample: last
@@ -403,7 +408,7 @@ export function buildFlightTrack(
   const steps = Math.max(30, Math.ceil(totalDurationS / stepS));
   const points: TrackPoint[] = [];
   const thermals: ThermalColumnSpec[] = [];
-  const startTopAlt = Math.max(first.altM, Math.min(first.lclM - 60, first.topM));
+  const startTopAlt = Math.max(first.altM, Math.min((first.lclM ?? Infinity) - 60, first.topM ?? first.altM));
 
   for (let i = 0; i <= steps; i++) {
     const elapsedS = Math.min(totalDurationS, i * stepS);
@@ -418,14 +423,15 @@ export function buildFlightTrack(
 
     const dtSpan = Math.max(10, (ahead.timeMs - behind.timeMs) / 1000);
     const slopeVario = (ahead.altM - behind.altM) / dtSpan;
-    const isClimbing = !inDwell && slopeVario > 0.35 && s.climbMps >= 0.45 && progress < 0.94;
+    const isClimbing = !inDwell && slopeVario > 0.35 && (s.climbMps ?? 0) >= 0.45 && progress < 0.94;
     const isWave = !inDwell && !isClimbing && s.waveW >= 0.6;
     const isApproach = !inDwell && progress > 0.93;
 
     let lat = s.lat;
     let lon = s.lon;
     let altM = Math.max(s.groundM + 25, s.altM);
-    const [wu, wv] = sampleWindAtAltitude(s, altM);
+    const wind = sampleWindAtAltitude(s, altM);
+    const [wu, wv] = wind ?? STILL;
     let headingDeg = courseDeg;
     let rollDeg = 0;
     let pitchDeg = -3;
@@ -445,7 +451,7 @@ export function buildFlightTrack(
       headingDeg = ((angle * 180) / Math.PI + 90) % 360;
       rollDeg = 24 * env;
       pitchDeg = 4;
-      varioMps = Math.max(0.6, s.climbMps);
+      varioMps = Math.max(0.6, s.climbMps ?? 0);
       groundSpeedKmh = Math.hypot(wu, wv) * KPH_PER_MPS;
     } else if (isClimbing) {
       phase = 'thermal';
@@ -456,7 +462,7 @@ export function buildFlightTrack(
       headingDeg = ((angle * 180) / Math.PI + 90) % 360;
       rollDeg = 20;
       pitchDeg = 3.5;
-      varioMps = Math.max(0.5, Math.min(s.climbMps, slopeVario + 0.4));
+      varioMps = Math.max(0.5, Math.min(s.climbMps ?? 0, slopeVario + 0.4));
       groundSpeedKmh = Math.hypot(Math.sin(headingDeg * RAD) * airspeedMps * 0.85 + wu, Math.cos(headingDeg * RAD) * airspeedMps * 0.85 + wv) * KPH_PER_MPS;
     } else {
       const tri = windTriangle(airspeedMps, courseDeg, wu, wv);
@@ -483,8 +489,8 @@ export function buildFlightTrack(
       pitchDeg,
       varioMps,
       groundSpeedKmh,
-      windU: wu,
-      windV: wv,
+      windU: wind?.[0] ?? null,
+      windV: wind?.[1] ?? null,
       phase,
       verdict: s.verdict,
       sample: s
@@ -494,17 +500,8 @@ export function buildFlightTrack(
   // Pick evenly spaced representative thermals along strong lift sections for fallback mode
   for (let i = 1; i < samples.length - 1; i += Math.max(1, Math.floor(samples.length / 6))) {
     const s = samples[i]!;
-    if (s.climbMps >= 0.8 && s.topM > s.groundM + 250) {
-      thermals.push({
-        metres: s.metres,
-        lat: s.lat,
-        lon: s.lon,
-        groundM: s.groundM,
-        baseM: s.groundM + 200,
-        topM: s.topM,
-        lclM: s.lclM,
-        climbMps: s.climbMps
-      });
+    if ((s.climbMps ?? 0) >= 0.8 && (s.topM ?? 0) > s.groundM + 250) {
+      thermals.push({ metres: s.metres, lat: s.lat, lon: s.lon, groundM: s.groundM, topM: s.topM, climbMps: s.climbMps });
     }
   }
 
@@ -571,8 +568,8 @@ function blendTrackPoint(a: TrackPoint, b: TrackPoint, t: number): TrackPoint {
     pitchDeg: mix(a.pitchDeg, b.pitchDeg, t),
     varioMps: mix(a.varioMps, b.varioMps, t),
     groundSpeedKmh: mix(a.groundSpeedKmh, b.groundSpeedKmh, t),
-    windU: mix(a.windU, b.windU, t),
-    windV: mix(a.windV, b.windV, t),
+    windU: blend(a.windU, b.windU, t),
+    windV: blend(a.windV, b.windV, t),
     phase: t < 0.5 ? a.phase : b.phase,
     verdict: t < 0.5 ? a.verdict : b.verdict,
     sample: t < 0.5 ? a.sample : b.sample

@@ -6,7 +6,7 @@ export type Route3DQuality = 'low' | 'medium' | 'high';
 export type Route3DBasemap = 'satellite' | 'topo';
 export type Route3DAirspaceKind = 'ctl' | 'radio' | 'nogo' | 'danger' | 'notice';
 
-/** One forecasted station along the route, evaluated at the pilot's arrival time (all SI units). */
+/** One forecasted station along the route at the pilot's arrival time (SI units). Null where the forecast has no value. */
 export interface Route3DSample {
   readonly lat: number;
   readonly lon: number;
@@ -19,39 +19,32 @@ export interface Route3DSample {
   readonly altM: number;
   /** Forecasted ground speed for this stretch, m/s (optional; when absent, derived from airspeed + altitude wind). */
   readonly speedMps?: number;
-  /** Optional altitude-dependent wind sampler `(altM) => [uEast, vNorth]` in m/s for accurate multi-altitude shear & crab. */
-  readonly windAtAlt?: ((altM: number) => readonly [number, number]) | null;
+  /** Wind `(altM) => [uEast, vNorth]` m/s at a height; null where the forecast has none there. */
+  readonly windAtAlt?: ((altM: number) => readonly [number, number] | null) | null;
   /** Usable thermal top, m MSL. */
-  readonly topM: number;
-  /** Condensation level / cumulus base, m MSL. */
-  readonly lclM: number;
+  readonly topM: number | null;
+  /** Cumulus base, m MSL. */
+  readonly lclM: number | null;
   /** Thermal climb rate, m/s. */
-  readonly climbMps: number;
-  /** Wind vector at flying altitude: u east, v north (m/s). */
-  readonly windU: number;
-  readonly windV: number;
-  /** Optional 10 m surface wind vector over terrain: u east, v north (m/s). Falls back to low-altitude wind when omitted. */
-  readonly surfaceWindU?: number;
-  readonly surfaceWindV?: number;
-  readonly gustMps: number;
+  readonly climbMps: number | null;
+  /** Wind at flying altitude: u east, v north, m/s. */
+  readonly windU: number | null;
+  readonly windV: number | null;
   /** Vertical wave/convergence motion, m/s (positive = lift). */
   readonly waveW: number;
   /** Fractional cloud cover by band, 0..1. */
-  readonly cloudLow: number;
-  readonly cloudMid: number;
-  readonly cloudHigh: number;
-  readonly cloudTotal: number;
+  readonly cloudLow: number | null;
+  readonly cloudMid: number | null;
+  readonly cloudHigh: number | null;
   /** Convective available potential energy, J/kg. */
-  readonly cape: number;
+  readonly cape: number | null;
   /** Precipitation rate, mm/h. */
-  readonly precipRate: number;
+  readonly precipRate: number | null;
   /** 0 none, 1 dry lightning, 2 storm, 3 active lightning storm. */
-  readonly stormLevel: number;
-  /** Top of valley fog / ground stratus, m MSL, or null when none. */
+  readonly stormLevel: number | null;
+  /** Top of fog, m MSL; null without fog. A top at the ground draws the thinnest layer. */
   readonly fogTopM: number | null;
   readonly visibilityM: number | null;
-  readonly tempC: number | null;
-  readonly dewpointC: number | null;
   readonly verdict: Route3DVerdict;
   readonly reason?: string | null;
 }
@@ -132,6 +125,18 @@ interface Route3DLayers {
   readonly labels: boolean;
 }
 
+/** Host text and colours, so 3D readouts match the app's 2D map. */
+export interface Route3DFormat {
+  /** Changes whenever any function below would return something else. */
+  readonly key: string;
+  /** Wind speed number in the pilot's unit. */
+  readonly wind: (mps: number) => string;
+  /** Top-of-lift text with unit, over the ground or the sea as the pilot chose. */
+  readonly top: (topM: number, groundM: number) => string;
+  /** Wind speed colour (CSS). */
+  readonly windColour: (mps: number) => string;
+}
+
 export interface Route3DGlideSample {
   readonly lat: number;
   readonly lon: number;
@@ -160,12 +165,7 @@ export interface Route3DData {
   readonly way?: readonly (readonly [metres: number, altM: number])[];
   /** Pilot cruise airspeed in still air, m/s (used for wind-triangle crab & altitude-wind ground speed). */
   readonly airspeedMps?: number;
-  /** Wind speed display unit for 3D wind arrow speed labels (e.g. 'mph', 'kt', 'km/h', 'm/s'). */
-  readonly windUnit?: string | null;
-  /** Height display unit for TOL circle height readouts ('ft' | 'm'). Defaults to 'm'. */
-  readonly heightUnit?: 'ft' | 'm' | null;
-  /** Height reference for TOL circle readouts ('agl' | 'msl'). Defaults to 'msl'. */
-  readonly heightRef?: 'agl' | 'msl' | null;
+  readonly format: Route3DFormat;
   readonly turnpoints: readonly Route3DTurnpoint[];
   readonly samples: readonly Route3DSample[];
   /** Optional 3D glide path ribbon (for point/launch glide clearance checks). */
@@ -219,8 +219,8 @@ export interface Route3DTelemetry {
   readonly headingDeg: number;
   readonly courseDeg: number;
   readonly varioMps: number;
-  readonly windSpeedMps: number;
-  readonly windFromDeg: number;
+  readonly windSpeedMps: number | null;
+  readonly windFromDeg: number | null;
   readonly phase: 'dwell' | 'thermal' | 'glide' | 'wave' | 'approach' | 'point';
   readonly verdict: Route3DVerdict;
 }
@@ -311,3 +311,71 @@ export const DEFAULT_ROUTE3D_THEME: Route3DTheme = {
   online: true,
   basemap: 'satellite'
 };
+
+/** Content key of `data`: hosts call `updateData` only when it changes, so forecast arrival and model switches redraw. */
+export function dataKey(d: Route3DData): string {
+  let h = 0x811c9dc5;
+  const word = (x: number) => {
+    h = Math.imul(h ^ x, 0x01000193);
+  };
+  const num = (v: number | null | undefined) => {
+    if (v === null || v === undefined || !Number.isFinite(v)) return word(0x7fffffff);
+    const x = Math.round(v * 1000);
+    word(x | 0);
+    word((x / 4_294_967_296) | 0);
+  };
+  const str = (v: string | null | undefined) => {
+    if (v === null || v === undefined) return word(0x7ffffffe);
+    for (let i = 0; i < v.length; i++) word(v.charCodeAt(i));
+    word(v.length);
+  };
+  const { theme, layers } = d;
+  const any = (v: unknown): void => {
+    if (typeof v === 'string') str(v);
+    else if (typeof v === 'number') num(v);
+    else if (typeof v === 'boolean') word(v ? 1 : 2);
+    else if (v && typeof v === 'object') {
+      for (const [k, x] of Object.entries(v)) {
+        str(k);
+        any(x);
+      }
+    } else word(3);
+  };
+  // Theme by value, tiles and imagery included; functions skip.
+  any(theme);
+  any(layers);
+  for (const v of [d.mode, d.routeKey, d.lacks, d.format.key, d.glideColor, d.groundOverlay?.key]) str(v);
+  for (const v of [d.totalMetres, d.startMs, d.endMs, d.launchDwellS, d.airspeedMps]) num(v);
+  for (const s of d.samples) {
+    for (const v of [s.lat, s.lon, s.metres, s.timeMs, s.groundM, s.altM, s.speedMps, s.topM, s.lclM, s.climbMps]) num(v);
+    for (const v of [s.windU, s.windV, s.waveW, s.cloudLow, s.cloudMid, s.cloudHigh, s.cape, s.precipRate]) num(v);
+    for (const v of [s.stormLevel, s.fogTopM, s.visibilityM]) num(v);
+    const aloft = s.windAtAlt?.(s.altM);
+    num(aloft?.[0]);
+    num(aloft?.[1]);
+    str(s.verdict);
+    str(s.reason);
+  }
+  for (const t of d.turnpoints) {
+    for (const v of [t.lat, t.lon, t.metres, t.timeMs, t.groundM]) num(v);
+    for (const v of [t.id, t.name, t.verdict, t.clockLabel, t.distLabel]) str(v);
+  }
+  for (const a of d.anchors) {
+    num(a.metres);
+    for (const v of [a.id, a.kind, a.label, a.sub, a.tone]) str(v);
+  }
+  for (const l of d.landmarks) {
+    for (const v of [l.lat, l.lon, l.elevM, l.topM, l.climbMps, l.priority]) num(v);
+    for (const v of [l.id, l.name, l.sub, l.kind, l.verdict]) str(v);
+  }
+  for (const z of d.airspace) {
+    for (const v of [z.floorM, z.ceilingM, z.rings.length, z.rings[0]?.length]) num(v);
+    for (const v of [z.id, z.name, z.kind]) str(v);
+  }
+  for (const [m, z] of d.way ?? []) {
+    num(m);
+    num(z);
+  }
+  for (const g of d.glidePath ?? []) for (const v of [g.lat, g.lon, g.altM, g.groundM]) num(v);
+  return (h >>> 0).toString(36);
+}
