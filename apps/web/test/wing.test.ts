@@ -169,7 +169,9 @@ describe('the wing', () => {
     const windAt = (t: number): number => (t % 24) * 10;
     const turning = eachHour((hour, t) => calm(hour, { from: windAt(t), speed: 40 }));
     use(changed({ cut: (...how) => fullFeed.cut(...how) }, turning));
-    await open('route', 'route-load:stubai', 'route-at:20000');
+    await open('route', 'route-load:stubai');
+    S.route.overGround = true;
+    await go('route-at:20000');
     expect(mapHour()).toBeGreaterThan(NOON);
     expect(valueOf(waveThrough(line()[0]!))!.from).toBeCloseTo(windAt(mapHour()), 0);
   });
