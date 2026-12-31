@@ -1,8 +1,10 @@
 /** Weather signs stay aligned when panes resize, and peaks recompute when the shown metric changes mid-gesture. */
-import { describe, expect, it } from 'vitest';
-import { ready, type Field } from '@av/feed';
-import { Stage } from '@av/map';
+import { describe, expect, it, vi } from 'vitest';
+import { mapReading, ready, type Field } from '@av/feed';
+import { Stage, WHOLE_WORLD } from '@av/map';
 import { kmh, xy } from '@av/pilot';
+import { perObject } from '@av/air/cache';
+import { RULES } from '@av/air';
 import { S } from '@av/state';
 import { drawn } from '@av/tokens';
 import { mapStage } from '../src/map/MapView.tsx';
@@ -46,6 +48,143 @@ describe('weather signs on pane resize', () => {
     for (const kind of ['cloud', 'rain', 'storm'] as const) {
       expect(after[kind][0] - before[kind][0], `${kind} x`).toBeCloseTo(-60, 4);
       expect(after[kind][1] - before[kind][1], `${kind} y`).toBeCloseTo(-100, 4);
+    }
+  });
+});
+
+type Point = readonly [number, number];
+const hasNear = (list: readonly Point[], [x, y]: Point): boolean =>
+  list.some(([bx, by]) => Math.hypot(bx - x, by - y) < 1);
+function countBoltChanges(
+  prev: readonly Point[],
+  next: readonly Point[],
+  dx: number,
+  inside: (at: Point) => boolean
+): number {
+  let changes = 0;
+  for (const [px, py] of prev) {
+    const shifted: Point = [px + dx, py];
+    if (inside(shifted) && !hasNear(next, shifted)) changes++;
+  }
+  for (const [px, py] of next) {
+    const before: Point = [px - dx, py];
+    if (inside([px, py]) && inside(before) && !hasNear(prev, before)) changes++;
+  }
+  return changes;
+}
+
+describe('weather signs during a drag', () => {
+  it('keep rain and storm signs without reading their fields during a 50 px drag', async () => {
+    let reads = 0;
+    const counted = perObject((field: Field) => ({
+      ...field,
+      at(...at: Parameters<Field['at']>) {
+        reads++;
+        return field.at(...at);
+      }
+    }));
+    use(
+      changed({
+        field: (id, ...how) => {
+          const reading = feed.field(id, ...how);
+          return id === 'rain' || id === 'storm' ? mapReading(reading, counted) : reading;
+        }
+      })
+    );
+    await open();
+    Object.assign(S.map, { rain: true, launches: false });
+    await settle();
+    expect(reads).toBeGreaterThan(0);
+    const before = reads;
+    const stage = mapStage()!;
+    for (let n = 0; n < 50; n++) {
+      stage.drag(1, 0);
+      stage.draw('all');
+    }
+    expect(reads - before).toBe(0);
+  });
+  it('keep storm signs well inside the map while dragging across a storm band', async () => {
+    await open();
+    const { x: cx, k } = S.map;
+    const band = ready<Field>({ at: x => (Math.abs(x - cx) < 400 / k ? 2 : 0), from: FROM });
+    const dry = ready<Field>({ at: () => 0, from: FROM });
+    use(
+      changed({
+        field: (id, ...how) => {
+          if (id === 'storm') return band;
+          if (id === 'rain') return dry;
+          return feed.field(id, ...how);
+        }
+      })
+    );
+    await open();
+    Object.assign(S.map, { rain: true, launches: false });
+    await settle();
+    const stage = mapStage()!;
+    const range = vi.spyOn(stage, 'range', 'get').mockReturnValue(WHOLE_WORLD);
+    try {
+      const { w, h } = stage.size;
+      const inside = ([px, py]: Point): boolean => px > 40 && px < w - 40 && py > 40 && py < h - 40;
+      const bolts = (): readonly Point[] =>
+        inkOn(stage.sheet('lines').canvas)
+          .filter(({ kind, color }) => kind === 'fill' && color === drawn.storm.bolt)
+          .map(({ points }) => points[0]!);
+      let prev = bolts();
+      expect(prev.filter(inside).length).toBeGreaterThan(0);
+      let changes = 0;
+      for (let n = 0; n < 100; n++) {
+        stage.drag(3, 0);
+        stage.draw('all');
+        const next = bolts();
+        changes += countBoltChanges(prev, next, 3, inside);
+        prev = next;
+      }
+      expect(changes).toBe(0);
+    } finally {
+      range.mockRestore();
+    }
+  });
+  it('replaces a carried-over dry-lightning fringe when a severe storm core enters on a drag', async () => {
+    await open();
+    const stage = mapStage()!;
+    const { x: cx, y: cy, k } = stage.view;
+    const right = stage.bounds()[2];
+    const fringe = right + 150 / k;
+    const core = right + 205 / k;
+    const half = 20 / k;
+    const storm = ready<Field>({
+      at: (x, y) => {
+        if (Math.abs(y - cy) > half) return 0;
+        if (Math.abs(x - core) <= half) return RULES.stormOver;
+        if (Math.abs(x - fringe) <= half) return RULES.stormDry;
+        return 0;
+      },
+      from: FROM
+    });
+    const dry = ready<Field>({ at: () => 0, from: FROM });
+    use(
+      changed({
+        field: (id, ...how) => {
+          if (id === 'storm') return storm;
+          if (id === 'rain') return dry;
+          return feed.field(id, ...how);
+        }
+      })
+    );
+    Object.assign(S.map, { x: cx, y: cy, k, rain: true, launches: false });
+    await settle();
+    const range = vi.spyOn(stage, 'range', 'get').mockReturnValue(WHOLE_WORLD);
+    try {
+      for (let n = 0; n < 100; n++) {
+        stage.drag(-3, 0);
+        stage.draw('all');
+      }
+      const severe = inkOn(stage.sheet('lines').canvas).filter(
+        ({ kind, color }) => kind === 'fill' && color === drawn.storm.severe
+      );
+      expect(severe.length).toBeGreaterThan(0);
+    } finally {
+      range.mockRestore();
     }
   });
 });
