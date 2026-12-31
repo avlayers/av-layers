@@ -627,8 +627,8 @@ export class QuadtreeTerrain {
   private ensureLoaded(node: QuadNode): void {
     if (this.disposed) return;
     if (node.state !== 'idle') return;
-    // Near detail waits for the ridges beyond.
-    if (this.hasCovered && node.z > this.minZ && this.inFlight >= (node.z <= COVER_Z ? 24 : this.coverInFlight ? 0 : 12)) return;
+    // Near detail waits for the ridges beyond, but not for the last few.
+    if (this.hasCovered && node.z > this.minZ && this.inFlight >= (node.z <= COVER_Z ? 24 : this.coverInFlight > 5 ? 0 : 12)) return;
 
     node.state = 'loading';
     this.inFlight++;
@@ -967,7 +967,7 @@ export class QuadtreeTerrain {
       }
       if (node.mesh) node.mesh.visible = true;
       // A split node is about to give way to its children, unless one failed.
-      if (node.isBlurred && node.mesh && !this.coverInFlight && !isCovering && (!isSplit || node.children!.some(k => k.state === 'failed'))) {
+      if (node.isBlurred && node.mesh && this.coverInFlight < 6 && !isCovering && (!isSplit || node.children!.some(k => k.state === 'failed'))) {
         node.isBlurred = false;
         this.retrySat(node);
       }
@@ -977,6 +977,7 @@ export class QuadtreeTerrain {
     for (const root of this.roots) visit(root);
     if (isCovering && (this.coverInFlight === 0 || performance.now() - this.openedAt >= COVER_WAIT_MS)) {
       this.hasCovered = true;
+      this.coverInFlight = 0;
       this.needsQuadWalk = true;
       this.onChange(true);
     }

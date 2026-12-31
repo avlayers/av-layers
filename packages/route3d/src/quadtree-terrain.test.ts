@@ -247,8 +247,58 @@ it.each([
   await walk(1);
   expect(deepest()).toBe(12);
 
+  // Ground that a turn brings into view loads whole before it splits.
+  const unseen = roots.filter(({ children }) => !children);
+  camera.lookAt(0, 1000, 12_000);
+  await walk(1);
+  expect(unseen.filter(({ children }) => children)).toEqual([]);
+  camera.lookAt(0, 1000, 0);
+
   await walk(300);
   expect(deepest()).toBe(detail ? 12 : 15);
   expect(shown().filter(({ z, sat }) => sat?.z !== z)).toEqual([]);
   terrain.dispose();
+}, 10_000);
+
+it('sharpens the view while one of its first pictures stalls', async () => {
+  vi.useFakeTimers({ toFake: ['performance'] });
+  vi.stubGlobal('navigator', { onLine: true });
+  const asked: string[] = [];
+  const zoomOf = (url: string): number => Number(url.split('/')[3]);
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url.includes('heights')) return new Response(null, { status: 404 });
+    asked.push(url);
+    const stalled = asked.find(first => zoomOf(first) === 10);
+    return url === stalled ? new Promise(() => {}) : new Response(url);
+  });
+  vi.stubGlobal('createImageBitmap', async () => ({ close: () => {} }));
+  const terrain = new QuadtreeTerrain({
+    originLat: 47,
+    originLon: 11,
+    routeSpanM: 32_000,
+    exaggeration: 1,
+    maxAnisotropy: 1,
+    online: true,
+    useTopo: false,
+    heightTiles: 'https://heights.test/stall/{z}/{x}/{y}',
+    imagery: { url: 'https://pictures.test/{z}/{x}/{y}', size: 256, deepest: 17 },
+    splitPx: 512,
+    fallbackElevation: () => () => 1000
+  });
+  const camera = new THREE.PerspectiveCamera(52, 0.5, 10, 300_000);
+  camera.position.set(0, 4000, 6000);
+  camera.lookAt(0, 1000, 0);
+  const walk = async (times: number) => {
+    for (let i = 0; i < times; i++) {
+      terrain.update(camera, 865);
+      await new Promise(resolve => setTimeout(resolve));
+    }
+  };
+  await walk(20);
+  expect(terrain.isCovered).toBe(false);
+  vi.advanceTimersByTime(8_000);
+  await walk(100);
+  expect(Math.max(...asked.map(zoomOf))).toBe(12);
+  terrain.dispose();
+  vi.useRealTimers();
 }, 10_000);

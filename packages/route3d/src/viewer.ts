@@ -1818,7 +1818,8 @@ export function createRoute3DViewer(
     const isPlain = viewState.quality === 'off' || atmosphereFailed || (!precomputeReady && (drawn || isLate));
     // The page still covers the view: nothing to draw until ground fills it. The first frame starts at rest on that ground.
     if ((!isPlain && !precomputeReady) || (!drawn && !terrain?.isCovered && !isLate)) {
-      camInit = false;
+      camInit = viewState.cameraMode === 'free';
+      eyeLift = null;
       markDirty(2);
       return;
     }
