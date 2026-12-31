@@ -236,6 +236,8 @@ export class QuadtreeTerrain {
   private hasCovered = false;
   /** The coarsest height tiles, held here so ground heights stay known however far the camera has flown. */
   private readonly rootHeights = new Map<string, DecodedDemTile>();
+  /** Direction to the sun, and 1 in `w` where the ground shades itself: no atmosphere is drawn. */
+  readonly sun = { value: new THREE.Vector4() };
   /** Counts height tiles as the ground takes them. */
   heightEpoch = 0;
   private readonly maxConcurrentLoads = 24;
@@ -259,7 +261,7 @@ export class QuadtreeTerrain {
     this.useTopo = opts.useTopo ?? !this.online;
     this.demTemplate = opts.heightTiles;
     this.imagery = this.online ? (opts.imagery ?? null) : null;
-    this.maxAnisotropy = Math.min(16, Math.max(4, opts.maxAnisotropy ?? 16));
+    this.maxAnisotropy = Math.min(16, opts.maxAnisotropy ?? 16);
     this.splitPx = opts.splitPx;
     this.fallbackElevation = opts.fallbackElevation;
     this.onChange = opts.onChange ?? (() => {});
@@ -777,13 +779,16 @@ export class QuadtreeTerrain {
             uOverlay: this.sharedOverlayUniforms.uOverlay,
             uOverlayBounds: this.sharedOverlayUniforms.uOverlayBounds,
             uHasOverlay: this.sharedOverlayUniforms.uHasOverlay,
-            uOrigin: this.sharedOverlayUniforms.uOrigin
+            uOrigin: this.sharedOverlayUniforms.uOrigin,
+            uSun: this.sun
           },
           vertexShader: /* glsl */ `
             uniform vec3 uSub;
             varying vec2 vUv;
             varying vec3 vWorldPos;
+            varying vec3 vNormalW;
             void main() {
+              vNormalW = normal;
               vUv = uSub.xy + uv * uSub.z;
               vec4 wp = modelMatrix * vec4(position, 1.0);
               vWorldPos = wp.xyz;
@@ -797,6 +802,8 @@ export class QuadtreeTerrain {
             uniform vec4 uOverlayBounds;
             uniform float uHasOverlay;
             uniform vec3 uOrigin;
+            uniform vec4 uSun;
+            varying vec3 vNormalW;
             varying vec2 vUv;
             varying vec3 vWorldPos;
             void main() {
@@ -815,7 +822,10 @@ export class QuadtreeTerrain {
                   base.rgb = mix(base.rgb, ovCol.rgb, ovCol.a);
                 }
               }
+              // Drawn straight to the page, without the atmosphere, the sun shades the ground here.
+              if (uSun.w > 0.5) base.rgb *= 0.6 + 0.7 * max(0.0, dot(normalize(vNormalW), uSun.xyz));
               gl_FragColor = vec4(base.rgb, 1.0);
+              #include <colorspace_fragment>
             }
           `
         });

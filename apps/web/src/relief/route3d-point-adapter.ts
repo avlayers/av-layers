@@ -27,7 +27,7 @@ import { assess, dayHours, dayOf, feed, format, hourAt, knownZones, msOf, S, who
 import { glideNow, lowPlace } from '../glide/model.ts';
 import { reachPaint } from '../glide/reach/index.ts';
 import { linesOf, pictureOf } from '../glide/reach/picture.ts';
-import { AROUND, glideStart } from '../glide/start.ts';
+import { glideStart, radiusOf } from '../glide/start.ts';
 import type { OpenView } from './open.ts';
 import {
   buildLaunchLandmarks,
@@ -262,9 +262,10 @@ function buildDaySeries(
 export function buildV2Point3DData(open: OpenView, basemapOverride: Route3DBasemap | null): V2Point3DBuilt {
   const center = resolveAnchorCenter(open);
   const ll = latLon(center.at);
-  const relief: Relief | null = valueOf(feed().relief(boxAround(center.at, AROUND), GROUND_CELL)) ?? null;
+  const radius = radiusOf(center.at);
+  const relief: Relief | null = valueOf(feed().relief(boxAround(center.at, radius), GROUND_CELL)) ?? null;
   const groundM = relief?.at(...center.at) ?? center.elevM;
-  const { zones } = knownZones(feed().airspace(boxAround(center.at, AROUND)));
+  const { zones } = knownZones(feed().airspace(boxAround(center.at, radius)));
   const place = center.spot ? { lat: ll.lat, lon: ll.lon, id: center.spot.id } : ll;
   const { samples, hours, totalMetres, selectedMetres } = buildDaySeries(place, center.spot, groundM);
   const fmt = format();

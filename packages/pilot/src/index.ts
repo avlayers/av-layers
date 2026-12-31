@@ -121,6 +121,8 @@ export {
   isLow,
   isReached,
   reach,
+  reachesPast,
+  searchRadius,
   windFromColumns,
   type AreaWind,
   type Glide,

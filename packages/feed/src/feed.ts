@@ -194,6 +194,8 @@ export const windHeight = (kind: keyof typeof WIND_TOP, metres: number): WindHei
 export interface WindField extends FromRun {
   /** m/s to the east and to the north. Null below the ground or without lift, undefined where the model has no value. */
   at(x: number, y: number): readonly [number, number] | null | undefined;
+  /** At heights above the sea: the wind at a place has a value above this height, m; null where the ground is not known or too high. */
+  readonly floor?: (x: number, y: number) => number | null;
 }
 export interface Airspace extends AirZone {
   /** Unique, also for zones with the same name. */

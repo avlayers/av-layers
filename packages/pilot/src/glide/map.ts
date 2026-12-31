@@ -76,6 +76,17 @@ function groundAround(relief: Relief, [x, y]: Pos, side: number, cell: number): 
     [relief]
   );
 }
+/** How far from a start the largest grid reads the ground, m. */
+export const searchRadius = ([, y]: Pos): number => SIDE * CELL * MAX_SCALE * metresPerUnit(y);
+/** Whether the range ends at the edge of the ground that is known `radius` m around the start, so that more ground could lengthen it. */
+export function reachesPast({ reach: { height }, at, cell, side }: GlideMap, radius: number): boolean {
+  const n = side * 2 + 1;
+  /* the next cell out is past the edge */
+  const inside = radius / metresPerUnit(at[1]) / cell - 1;
+  return height.some(
+    (h, k) => isReached(h) && Math.max(Math.abs((k % n) - side), Math.abs(Math.floor(k / n) - side)) >= inside
+  );
+}
 /** Whether the range includes a cell at the edge of the grid. */
 const reachesEdge = ({ height, ground: { n } }: Reach): boolean =>
   Array.from({ length: n }, (_, i) => [i, (n - 1) * n + i, i * n, i * n + n - 1])

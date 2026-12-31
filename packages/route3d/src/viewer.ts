@@ -32,6 +32,7 @@ import {
   STBN_TEXTURE_WIDTH
 } from '@takram/three-geospatial';
 import {
+  defaultQuality,
   dataKey,
   type Route3DCallbacks,
   type Route3DCameraMode,
@@ -172,9 +173,11 @@ function isCoarsePointer(): boolean {
   return typeof window !== 'undefined' && (window.matchMedia?.('(pointer: coarse)').matches ?? false);
 }
 
-function defaultQuality(): Route3DQuality {
-  return isCoarsePointer() ? 'low' : 'medium';
-}
+const DAY_SKY = new THREE.Color('#8fb4d8');
+const DUSK_SKY = new THREE.Color('#6d6a78');
+/** The software renderer draws every pixel on the CPU, so the plain view takes one per CSS pixel. */
+const pixelRatioOf = (quality: Route3DQuality): number =>
+  Math.min(quality === 'off' ? 1 : isCoarsePointer() ? 1.5 : 2, window.devicePixelRatio || 1);
 
 export function createRoute3DViewer(
   container: HTMLElement,
@@ -209,7 +212,8 @@ export function createRoute3DViewer(
   /** Viewport size, read on resize so label placement reads no layout per frame. */
   let vw = initW;
   let vh = initH;
-  renderer.setPixelRatio(Math.min(isCoarsePointer() ? 1.5 : 2, window.devicePixelRatio || 1));
+  const initQuality = defaultQuality();
+  renderer.setPixelRatio(pixelRatioOf(initQuality));
   renderer.setSize(initW, initH);
   renderer.toneMapping = THREE.NoToneMapping;
   // Balanced Takram daylight exposure (~6.8 with 0.62 albedoScale gives velvety deep alpine sky, bright clouds & rich terrain!)
@@ -266,9 +270,8 @@ export function createRoute3DViewer(
   // 2. Spatial 4D Weather + Volumetric Clouds + Crepuscular God-Rays (high-res raymarch + soft alpine shadows!)
   const spatialWeather = new SpatialWeatherMapper();
   const stbn = createLocalStbnTexture();
-  const initQuality = defaultQuality();
   const clouds = new CloudsEffect(camera, { resolutionScale: initQuality === 'low' ? 0.62 : 0.84 });
-  clouds.qualityPreset = initQuality as CloudsQualityPreset;
+  if (initQuality !== 'off') clouds.qualityPreset = initQuality as CloudsQualityPreset;
   clouds.temporalUpscale = true;
   clouds.haze = true;
   clouds.lightShafts = initQuality !== 'low';
@@ -489,19 +492,33 @@ export function createRoute3DViewer(
     callbacks.onTelemetry?.(t);
   };
 
-  void precomputeGen
-    .update()
-    .then(() => {
-      if (disposed) return;
-      precomputeReady = true;
-      markDirty(45);
-    })
-    .catch(() => {
-      precomputeReady = true;
-    });
+  /** Prepares the atmosphere once a quality needs it. The plain view stands in until then, or if it fails. */
+  let isPreparing = false;
+  const prepareAtmosphere = () => {
+    if (precomputeReady || isPreparing) return;
+    isPreparing = true;
+    precomputeGen
+      .update()
+      .then(() => {
+        precomputeReady = true;
+        markDirty(45);
+      })
+      .catch(() => {
+        viewState.quality = 'off';
+      })
+      .finally(() => {
+        isPreparing = false;
+      });
+  };
+  if (initQuality !== 'off') prepareAtmosphere();
 
   const applyQuality = (q: Route3DQuality) => {
     viewState.quality = q;
+    renderer.setPixelRatio(pixelRatioOf(q));
+    composer.setSize(vw, vh);
+    markDirty(20);
+    if (q === 'off') return;
+    prepareAtmosphere();
     clouds.qualityPreset = q as CloudsQualityPreset;
     clouds.temporalUpscale = true;
     clouds.lightShafts = q !== 'low';
@@ -513,7 +530,6 @@ export function createRoute3DViewer(
     clouds.shadow.maxIterationCount = 24;
     const sz = q === 'high' ? 1024 : 512;
     clouds.shadow.mapSize.set(sz, sz);
-    markDirty(20);
   };
 
   const emitCamera = (force = false) => {
@@ -641,7 +657,7 @@ export function createRoute3DViewer(
         useTopo: theme.basemap === 'topo',
         heightTiles: theme.heightTiles,
         imagery: theme.imagery,
-        maxAnisotropy: renderer.capabilities.getMaxAnisotropy(),
+        maxAnisotropy: viewState.quality === 'off' ? 1 : renderer.capabilities.getMaxAnisotropy(),
         splitPx: isCoarsePointer() ? 512 : 360,
         fallbackElevation: () => data?.theme.fallbackElevationAt ?? null,
         onChange: isNew => {
@@ -978,16 +994,8 @@ export function createRoute3DViewer(
     cloudTurbulence.needsRender = true;
     stbn.needsUpdate = true;
     spatialWeather.texture.needsUpdate = true;
-    void precomputeGen
-      .update()
-      .then(() => {
-        if (disposed) return;
-        precomputeReady = true;
-        markDirty(40);
-      })
-      .catch(() => {
-        precomputeReady = true;
-      });
+    if (viewState.quality !== 'off') prepareAtmosphere();
+    markDirty(40);
   };
 
   dom.addEventListener('pointerdown', onPointerDown);
@@ -1008,6 +1016,9 @@ export function createRoute3DViewer(
   const sunDirEcef = new THREE.Vector3();
   const moonDirEcef = new THREE.Vector3();
   const upEcef = new THREE.Vector3();
+  const axis = new THREE.Vector3();
+  const sunLocal = new THREE.Vector4();
+  const plainSky = new THREE.Color();
   let cloudDensity: readonly number[] = [];
   const projVec = new THREE.Vector3();
   const tmpGliderPos = new THREE.Vector3();
@@ -1039,6 +1050,9 @@ export function createRoute3DViewer(
     clouds.sunDirection.copy(sunDirEcef);
     aerial.sunDirection.copy(sunDirEcef);
     aerial.moonDirection.copy(moonDirEcef);
+    const [x, y, z] = [0, 1, 2].map(i => sunDirEcef.dot(axis.setFromMatrixColumn(clouds.worldToECEFMatrix, i).normalize())) as [number, number, number];
+    sunLocal.set(x, y, z, 1);
+    plainSky.lerpColors(DUSK_SKY, DAY_SKY, THREE.MathUtils.smoothstep(y, DUSK_SIN, 0.35));
   };
 
   /** The cloud base of the route station nearest `metres` that has one, m MSL. */
@@ -1720,7 +1734,8 @@ export function createRoute3DViewer(
 
     // 1. Render Takram physical sky + sunlit z15 terrain + volumetric clouds + AgX tonemapping
     // NEVER mutate renderer.autoClear while PrecomputedTexturesGenerator is yielding across frames!
-    if (!precomputeReady) {
+    const isPlain = viewState.quality === 'off' || (drawn && !precomputeReady);
+    if (!isPlain && !precomputeReady) {
       markDirty(2);
       return;
     }
@@ -1729,8 +1744,18 @@ export function createRoute3DViewer(
       markDirty(2);
       return;
     }
-    clearCloudAtCamera();
-    composer.render(dtReal);
+    terrain?.sun.value.copy(sunLocal).setW(isPlain ? 1 : 0);
+    // The atmosphere may be preparing between frames, with its own render target set.
+    const target = renderer.getRenderTarget();
+    if (isPlain) {
+      renderer.setRenderTarget(null);
+      scene.background = plainSky;
+      renderer.render(scene, camera);
+      scene.background = null;
+    } else {
+      clearCloudAtCamera();
+      composer.render(dtReal);
+    }
 
     // 2. Render crisp true-color overlays depth-occluded by terrain ridges (ZERO fake shadows on terrain!)
     windArrowsVisual?.updateForCamera(camera);
@@ -1746,6 +1771,7 @@ export function createRoute3DViewer(
     scene.overrideMaterial = null;
     renderer.render(overlayScene, camera);
     renderer.autoClear = prevAutoClear;
+    renderer.setRenderTarget(target);
     if (!drawn && terrain) {
       drawn = true;
       callbacks.onDrawn?.();

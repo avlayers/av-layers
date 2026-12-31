@@ -94,7 +94,7 @@ interface Arguments {
   'relief-menu': 'stops' | 'alerts' | 'options' | '';
   'relief-lift': null;
   'relief-basemap': 'satellite' | 'topo';
-  'relief-quality': 'low' | 'medium' | 'high';
+  'relief-quality': 'off' | 'low' | 'medium' | 'high';
 
   /* glide */
   glide: null;

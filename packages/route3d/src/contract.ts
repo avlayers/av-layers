@@ -3,7 +3,8 @@
 /** `nolift` is safe air without a climb; `unknown` lacks a forecast. */
 export type Route3DVerdict = 'ok' | 'care' | 'no' | 'nolift' | 'unknown';
 export type Route3DCameraMode = 'overview' | 'chase' | 'cockpit' | 'stand' | 'free';
-export type Route3DQuality = 'low' | 'medium' | 'high';
+/** `off` draws plain sky and ground, without the atmosphere and its clouds. */
+export type Route3DQuality = 'off' | 'low' | 'medium' | 'high';
 export type Route3DBasemap = 'satellite' | 'topo';
 export type Route3DAirspaceKind = 'ctl' | 'radio' | 'nogo' | 'danger' | 'notice';
 
@@ -278,7 +279,24 @@ export function nextSpeed(speedX: number): number {
   return ROUTE3D_SPEEDS[(ROUTE3D_SPEEDS.indexOf(speedX as (typeof ROUTE3D_SPEEDS)[number]) + 1) % ROUTE3D_SPEEDS.length]!;
 }
 
+const SOFTWARE_GL = /swiftshader|llvmpipe|softpipe|software|basic render/i;
+/** Whether the CPU draws WebGL here, where the atmosphere takes a minute to prepare. */
+function isSoftwareGl(): boolean {
+  const gl = document.createElement('canvas').getContext('webgl2');
+  const info = gl?.getExtension('WEBGL_debug_renderer_info');
+  const name = gl?.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) as string | undefined;
+  gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  return SOFTWARE_GL.test(name ?? '');
+}
+/** The quality this device opens with. */
+export function defaultQuality(): Route3DQuality {
+  if (typeof document === 'undefined') return 'medium';
+  if (isSoftwareGl()) return 'off';
+  return window.matchMedia?.('(pointer: coarse)').matches ? 'low' : 'medium';
+}
+
 export const ROUTE3D_QUALITIES: readonly (readonly [Route3DQuality, string])[] = [
+  ['off', 'Off'],
   ['low', 'Lite'],
   ['medium', 'Med'],
   ['high', 'High']

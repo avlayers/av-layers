@@ -26,7 +26,7 @@ interface Sampled {
   readonly grid: ValueGrid;
 }
 /** A picture and the area of the map it covers. Each picture is another object. */
-export interface Drawn {
+interface Drawn {
   /** The moment that it shows, and the samples of its hour. */
   readonly at: number;
   readonly grid: ValueGrid;
@@ -122,6 +122,7 @@ function createColours() {
 }
 const coloursOfMap = createColours();
 let last: Drawn | null = null;
+/** The colours drawn last. @internal */
 export const drawnColours = (): Drawn | null => last;
 export function drawColours(stage: Stage, id: Colour): void {
   const needed = stage.bounds();

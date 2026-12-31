@@ -9,6 +9,7 @@ import { distanceM } from '@av/contracts/geometry';
 import { KPH_PER_MPS } from '@av/contracts/units';
 import {
   dataKey,
+  defaultQuality,
   nextSpeed,
   routeGround,
   type Route3DAirspaceZone,
@@ -351,9 +352,7 @@ export function Route3DV1View({
   const [playing, setPlaying] = useState(false);
   const [speedX, setSpeedX] = useState<number>(32);
   const [cameraMode, setCameraMode] = useState<Route3DCameraMode>('overview');
-  const [quality, setQuality] = useState<Route3DQuality>(() =>
-    typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches ? 'low' : 'medium'
-  );
+  const [quality, setQuality] = useState(defaultQuality);
   const [basemap, setBasemap] = useState<Route3DBasemap>('satellite');
   const [showLift, setShowLift] = useState(true);
   const [activeAnchor, setActiveAnchor] = useState('overview');

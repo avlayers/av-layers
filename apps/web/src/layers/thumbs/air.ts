@@ -4,7 +4,7 @@ import { shapes } from '@av/sky';
 import { windAt } from '@av/air';
 import { clamp, f, mix } from '@av/air/math';
 import { circle, group, path } from '@av/sky/svg';
-import { S, shownLayer } from '@av/state';
+import { isWindShown, S } from '@av/state';
 import { valueReader } from '../../map/fields.ts';
 import { verdictOnMap } from '../../map/layers.ts';
 import { isMapHidden } from '../../parts/pane/index.ts';
@@ -27,9 +27,7 @@ export function speedFromFacts(facts: Facts | null): number | null {
 /** Longer lines are stronger wind at the height of the layer. */
 export const speedThumb: Draw = ({ facts }, spot) => {
   const speed =
-    (!isMapHidden() && (S.map.wind || shownLayer() === 'speed') ? valueReader('speed')?.(...spot.at) : null) ??
-    speedFromFacts(facts) ??
-    0;
+    (!isMapHidden() && isWindShown() ? valueReader('speed')?.(...spot.at) : null) ?? speedFromFacts(facts) ?? 0;
   const long = 14 + 26 * clamp(speed / 12.5);
   const lines = [5, 13, 21].map(
     (y, i) => `M${f(6 + i * 4)} ${y}q${f(long * 0.3)} -3 ${f(long * 0.55)} 0t${f(long * 0.45)} -.5`

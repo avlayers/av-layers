@@ -10,7 +10,8 @@ const TOP: WindHeight = { kind: 'top' };
 const sea = (metres: number): WindHeight => ({ kind: 'sea', metres });
 const ground = (metres: number): WindHeight => ({ kind: 'ground', metres });
 beforeEach(() => {
-  S.above = false;
+  /* without a feed the lowest altitude with wind is unknown: test/wind-height.test.ts has it */
+  Object.assign(S, { above: false, map: { ...S.map, wind: false } });
 });
 it('steps from the surface to the top of the lift, and back', () => {
   /** The heights from one end to the other. */

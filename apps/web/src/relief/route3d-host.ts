@@ -7,6 +7,7 @@ import {
   type Route3DCameraMode,
   type Route3DController,
   type Route3DData,
+  defaultQuality,
   type Route3DQuality,
   type Route3DTelemetry
 } from '@av/route3d/contract';
@@ -46,10 +47,6 @@ interface BuiltActive {
   readonly data: Route3DData | null;
   readonly hours: readonly { readonly t: number; readonly metres: number }[];
   readonly selectedMetres: number;
-}
-
-function defaultQuality(): Route3DQuality {
-  return typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches ? 'low' : 'medium';
 }
 
 function initialCameraMode(isPoint: boolean): Route3DCameraMode {
