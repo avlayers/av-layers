@@ -147,7 +147,7 @@
   .sh-wind-rung { position: absolute; right: 11px; bottom: calc(8px + var(--at) * (100% - 16px)); width: 5px; height: 1px; background: var(--av-text-faint); }
   .sh-wind-rung[data-major] { width: 6px; background: var(--av-text-muted); }
   .sh-wind-rung[data-below] { opacity: .42; }
-  /* A four-character label (`3.3k`) needs the 30 px left of a major tick: 6 px tick, 1 px gap. */
+  /* Room for a four-character label (`3.3k`): a 6 px major tick and a 1 px gap. */
   .sh-wind-rung > span { position: absolute; right: 7px; top: -6px; font-style: normal; font-weight: 650; line-height: 12px; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
   .sh-wind-thumb {
     position: absolute; right: 1.5px; bottom: calc(var(--at) * (100% - 16px)); width: 16px; height: 16px; border-radius: 50%;
