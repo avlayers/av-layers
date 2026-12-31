@@ -46,7 +46,8 @@ const SITE_FETCH_TIMEOUT_MS = 8_000;
 
 const fetchJson = async (url: string): Promise<unknown> => {
   const res = await fetch(url, { signal: AbortSignal.timeout(SITE_FETCH_TIMEOUT_MS) });
-  if (!res.ok || !res.headers.get('content-type')?.includes('json')) throw new Error(`HTTP ${res.status}`);
+  const type = res.headers?.get('content-type');
+  if (!res.ok || (type && !/json/i.test(type))) throw new Error(`HTTP ${res.status}`);
   return res.json();
 };
 

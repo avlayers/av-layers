@@ -13,7 +13,8 @@ import { gzipSync } from 'node:zlib';
 import { pathToFileURL } from 'node:url';
 import { closedSiteName, paraglidingExcludedName } from '@av/contracts/site-name';
 import { decodeIndex, SITE_ZOOM, siteTileAt } from '@av/client/sites';
-import { createSiteSlugIndex, enrichSitesFromTiles, slugShards } from '../apps/preview/src/features/sites/site-slug';
+import { createSiteSlugIndex, slugShards } from '../apps/preview/src/features/sites/site-slug';
+import { enrichSitesFromTiles } from '../apps/preview/src/features/sites/site-slug-tiles';
 import { widenSectors } from '../apps/preview/src/features/sites/site-facing';
 import { launchTerrain, type LaunchTerrain } from './site-terrain';
 

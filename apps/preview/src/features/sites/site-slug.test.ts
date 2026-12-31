@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { SiteCatalog } from './site-catalog';
-import { createSiteSlugIndex, enrichSitesFromTiles, formatSpotSlug, parseSpotSlug, slugFile, slugPart, slugShards, type SlugRow } from './site-slug';
+import { createSiteSlugIndex, formatSpotSlug, parseSpotSlug, slugFile, slugPart, slugShards, type SlugRow } from './site-slug';
+import { enrichSitesFromTiles } from './site-slug-tiles';
 import { LaunchCatalog } from './launch-catalog';
 import { SITE_TILES } from '@av/client/site-version';
 

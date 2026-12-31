@@ -329,8 +329,7 @@ export function roseLabel(values: PointCardValues | null, units: DisplayUnits, s
   const tail = from !== null && mps !== null && tailWind(site, { mps, fromDeg: from });
   const high = leeSide(site, aloft) ? 'Lee' : aloft && aloft.mps >= ROUGH_MPS ? 'Rough' : '';
   const above = high && aloft ? `. ${high} aloft ${speed(aloft.mps, units)} ${windSpeedUnitLabel(units)} ${compassPoint(aloft.fromDeg) ?? ''}` : '';
-  const sectorNote = sectors ? `. ${formatWind(sectors, sectorsEstimated)}` : sectorsUnknown ? '. Launch directions unknown' : '';
-  return `${wind}${tail ? '. Tailwind' : ''}${above}${sectorNote}`;
+  return `${wind}${tail ? '. Tailwind' : ''}${above}${sectors ? `. ${formatWind(sectors, sectorsEstimated)}` : sectorsUnknown ? '. Launch directions unknown' : ''}`;
 }
 
 /** Shared WindRose and verdict presentation for an assessed hour across PointCard and LaunchPage. */
@@ -393,7 +392,7 @@ export function WindRose({ values, units, sectors, sectorsEstimated, sectorsUnkn
       {sectors ? [0, 1, 2, 3, 4, 5, 6, 7].map(i => {
         const level = sectorLevel(sectors, i);
         return level === 2 || level === 1 ? <path key={`s${i}`} d={sectorPath(i)} fill="none" stroke={level === 2 ? LAUNCH_GREEN : `url(#${hatchId})`} stroke-width="4.5" /> : null;
-      }) : unknownSectors ? <circle cx="32" cy="32" r="29" class="rose-unknown-rim" /> : null}
+      }) : null}
       <circle cx="32" cy="32" r="23.5" class="rose-ring" data-hazard={hazard || lee ? '' : undefined} style={face ? { '--swatch-bg': face.bg } : undefined} />
       <circle cx="32" cy="32" r="19" class="rose-face" style={face ? { '--swatch-bg': face.bg } : undefined} />
       <path class="rose-north" d="M32 8.5v4" stroke-width="1.6" />
@@ -404,12 +403,11 @@ export function WindRose({ values, units, sectors, sectorsEstimated, sectorsUnkn
       {gust === null ? null : <text x="32" y="48" class="rose-num" font-size="11">G{gustSpeed(gust, units)}</text>}
       {(lee || gustWindow) && <text x="32" y={lee || sectors && sectorLevel(sectors, 4) ? 70 : 62}
         class={lee ? 'rose-num rose-lee' : 'rose-num rose-gust-window'} font-size={lee ? 8 : 7.5}>{lee ? 'LEE' : gustWindow}</text>}
-      {unknownSectors && (
-        <g class="rose-unknown-mark">
-          <circle cx="55" cy="9" r="7.5" class="rose-unknown-badge" />
-          <text x="55" y="12.5" class="rose-unknown" font-size="10">?</text>
-        </g>
-      )}
+      {unknownSectors && <>
+        <circle cx="32" cy="32" r="29" class="rose-unknown-rim" />
+        <circle cx="55" cy="9" r="7.5" class="rose-unknown-badge" />
+        <text x="55" y="12.5" class="rose-num rose-unknown" font-size="10">?</text>
+      </>}
     </svg>
   );
   if (!onToggle) return svg;
