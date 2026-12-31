@@ -290,7 +290,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     stopComparing(); wanted = null; held = null; keepHeight(null);
     writer.point({ parent: null });
     dropSpotWait();
-    ease = null; coords = null; elevation = { metres: null, reference: null }; session++;
+    ease = null; coords = null; airspace = null; airspaceRead++; elevation = { metres: null, reference: null }; session++;
     syncSite(notify);
     options.timeline()?.setHighlightedDays(null);
     marker.clear(); anchor.clear();
@@ -337,7 +337,10 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         nextPush = true;
         const hadCard = view.point.value.open;
         const changedPoint = !again && !samePoint(coords, point);
-        if (changedPoint) session++;
+        if (changedPoint) {
+          session++;
+          if (airspace && !samePoint(airspace.at, point)) airspace = null;
+        }
         ease = again ? null : { point, settled: false };
         coords = point;
         writer.point({ parent: api ? { api, point } : null });
@@ -347,7 +350,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         if (again?.comparing) comparing = true; else stopComparing();
         if (!again) wanted = null;
         held = null;
-        writer.point({ open: true, at: point, location: site ?? coordsLabel(point), detailLocation: detailLabel(point, site, elevation, view.intent.value.units, spot?.altitude), saved, site: siteView(), ...(changedPoint ? { elevationM: null, elevationModel: false, ...(!airspace || !samePoint(airspace.at, point) ? { airspaceNearby: false } : {}) } : {}) });
+        writer.point({ open: true, at: point, location: site ?? coordsLabel(point), detailLocation: detailLabel(point, site, elevation, view.intent.value.units, spot?.altitude), saved, site: siteView(), ...(changedPoint ? { elevationM: null, elevationModel: false, ...(!airspace ? { airspaceNearby: false } : {}) } : {}) });
         pinClock();
         const pushed = Boolean(options.viewChanged?.(push ? 'push' : 'replace'));
         if (!again) {

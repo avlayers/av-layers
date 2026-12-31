@@ -739,6 +739,31 @@ describe('point wiring history', () => {
       point.syncAirspace();
       expect(airspaceAt).toHaveBeenCalledTimes(2);
       expect(nearbyAirspaceDistanceM).toHaveBeenCalledTimes(2);
+
+      // Close -> reopen of the same point when nearby airspace is unknown re-reads and recovers on retry.
+      point.close();
+      expect(store.view.point.value.airspaceNearby).toBe(false);
+      nearbyAirspaceDistanceM.mockResolvedValueOnce(undefined);
+      await point.open({ lat: 45.8, lon: 6.2 }, 'card');
+      await vi.waitFor(() => expect(store.view.point.value.airspaceNearby).toBe('unknown'));
+
+      // Switching A -> B (while B is in flight) -> A clears A's stale cache so reopening A re-reads and preserves unknown.
+      let resolveB: ((value: number | null | undefined) => void) | null = null;
+      nearbyAirspaceDistanceM.mockImplementationOnce(() => new Promise(resolve => { resolveB = resolve; }));
+      await point.open({ lat: 45.9, lon: 6.3 }, 'card');
+      await vi.waitFor(() => expect(resolveB).not.toBeNull());
+      expect(store.view.point.value.airspaceNearby).toBe(false);
+
+      nearbyAirspaceDistanceM.mockResolvedValueOnce(undefined);
+      await point.open({ lat: 45.8, lon: 6.2 }, 'card');
+      // B's stale completion is ignored after switching back to A.
+      resolveB!(null);
+      await vi.waitFor(() => expect(store.view.point.value.airspaceNearby).toBe('unknown'));
+
+      // Retrying after A->B->A recovers once the neighbouring tile loads.
+      nearbyAirspaceDistanceM.mockResolvedValueOnce(2_500);
+      point.syncAirspace();
+      await vi.waitFor(() => expect(store.view.point.value.airspaceNearby).toBe(true));
     } finally {
       vi.doUnmock('../features/airspace/airspace-release');
       vi.doUnmock('../features/airspace/airspace-query');
