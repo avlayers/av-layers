@@ -50,7 +50,8 @@ import {
   scheduled,
   showLine,
   toast,
-  XC_WING_OPTIONS
+  XC_WING_OPTIONS,
+  type Command
 } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { Blank, Icon, Mark, Segments, Svg, Toggle } from '@av/ui';
@@ -248,7 +249,7 @@ function unflyableBlank(
   return [icon, label, undefined, near ? 'no' : undefined];
 }
 
-const tileBlank = (icon: IconName, label: string, retry?: string, verdict?: 'no') => (
+const tileBlank = (icon: IconName, label: string, retry?: Command, verdict?: 'no') => (
   <div class="wave-blank" role={retry ? undefined : 'status'}>
     <Blank size="tile" icon={icon} label={label} {...(retry && { retry })} {...(verdict && { verdict })} />
   </div>
@@ -305,7 +306,7 @@ function finderBody(
           <span aria-hidden="true">—</span>
         </button>
       );
-    const id = rank ? `${m}.${rank}` : m;
+    const id = rank ? (`${m}.${rank}` as const) : m;
     const dist = fmt.distance(task.metres);
     const pts = `${Math.round(task.xcPoints)} pt`;
     const line = task.turnpoints.map(tp => tp.at);
@@ -366,8 +367,8 @@ export function XcFinder() {
   return (
     <div class="rows" data-scroll ref={rows}>
       <div class="xc-wing">
-        <Segments act="xc-polar:" label="Wing class" value={S.xc.polar} options={XC_WING_OPTIONS} />
-        <Segments act="xc-start:" label="Start window" value={S.xc.start} options={XC_WINDOWS} />
+        <Segments act={polar => `xc-polar:${polar}`} label="Wing class" value={S.xc.polar} options={XC_WING_OPTIONS} />
+        <Segments act={window => `xc-start:${window}`} label="Start window" value={S.xc.start} options={XC_WINDOWS} />
       </div>
       <div class="xc-wing">
         <Toggle act="xc-controlled" label={INCLUDE} on={!!S.route.includeControlled}>

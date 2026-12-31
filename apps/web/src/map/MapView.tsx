@@ -1,7 +1,20 @@
 /** The map on the page, and its input. */
 import { useEffect, useRef } from 'preact/hooks';
 import { Stage, type Ground, type Photo } from '@av/map';
-import { act, dayOf, define, isStill, leaveSections, onBeat, positionIn, render, S, shownLayer } from '@av/state';
+import {
+  act,
+  actText,
+  dayOf,
+  define,
+  isStill,
+  leaveSections,
+  onBeat,
+  placeText,
+  positionIn,
+  render,
+  S,
+  shownLayer
+} from '@av/state';
 import type { LandTheme } from '@av/tokens';
 import { covered, leavesNoMap, onCover, type Cover } from '../parts/pane/index.ts';
 import { handOver, setScreen } from './camera.ts';
@@ -41,10 +54,10 @@ function create(): Stage {
   const made = new Stage(
     S.map,
     {
-      tap: at => act(tapFor(`tap:${at.join()}`)),
-      longPress: at => act(`here:${at.join()}`),
+      tap: at => act(tapFor(`tap:${placeText(at)}`)),
+      longPress: at => act(`here:${placeText(at)}`),
       pressMark({ dataset: { mark } }) {
-        if (mark) act(tapFor(mark));
+        if (mark) actText(tapFor(mark));
       },
       startDrag: (mark, at) => openTool()?.take?.(mark?.dataset['id'] ?? null, at) ?? null,
       moved() {

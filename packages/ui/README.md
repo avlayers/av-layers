@@ -10,5 +10,5 @@ import { Blank, Fab, Mark } from '@av/ui';
 <Blank icon="globe" label="No forecast for this location" />
 ```
 
-`act` is a command of the app. `label` is for screen readers and appears after a
+`act` is a command of [`@av/state`](../state/src/commands.ts). `label` is for screen readers and appears after a
 long press.

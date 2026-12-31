@@ -21,7 +21,7 @@ export const UnitRows = () => (
     {QUANTITIES.map(id => (
       <Row key={id} name={NAMES[id]}>
         <Segments
-          act={`unit:${id},`}
+          act={value => `unit:${id},${value}`}
           label={NAMES[id]}
           value={S.units[id]}
           options={UNITS[id].map(value => ({ value, show: value }))}
@@ -34,7 +34,7 @@ export const Appearance = () => (
   <>
     <Row name="Altitude reference">
       <Segments
-        act="heights:"
+        act={from => `heights:${from}`}
         label="Altitude reference"
         value={S.above ? 'agl' : 'msl'}
         options={[
@@ -45,7 +45,7 @@ export const Appearance = () => (
     </Row>
     <Row name="Theme">
       <Segments
-        act="shade:"
+        act={value => `shade:${value}`}
         label="Theme"
         value={isDarkPage() ? 'dark' : 'light'}
         options={[

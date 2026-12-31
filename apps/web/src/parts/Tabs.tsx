@@ -1,23 +1,24 @@
 /** The names of the pages of a pane or a full page. */
 import { useLayoutEffect, useRef } from 'preact/hooks';
+import type { Command } from '@av/state';
 import { spoken } from '@av/ui';
 
-interface Tab {
-  readonly id: string;
+interface Tab<T extends string> {
+  readonly id: T;
   readonly name: string;
   /** Added to the name for screen readers. */
   readonly label?: string | undefined;
 }
-interface TabsProps {
-  readonly of: readonly Tab[];
+interface TabsProps<T extends string> {
+  readonly of: readonly Tab<T>[];
   /** The open page. */
   readonly open: string;
-  /** Command that opens a page by its id. */
-  readonly act: string;
+  /** The command that opens a page. */
+  readonly act: (id: T) => Command;
   readonly inert?: boolean;
 }
 /** The open tab stays in view if there is not enough room for all of them. */
-export function Tabs({ of, open, act, inert }: TabsProps) {
+export function Tabs<T extends string>({ of, open, act, inert }: TabsProps<T>) {
   const row = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = row.current!;
@@ -32,7 +33,7 @@ export function Tabs({ of, open, act, inert }: TabsProps) {
           role="tab"
           aria-selected={id === open}
           aria-label={label && spoken(name, label)}
-          data-act={`${act}:${id}`}
+          data-act={act(id)}
         >
           {name}
         </button>

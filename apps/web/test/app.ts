@@ -12,7 +12,7 @@ import { createSampleFeed, ROUTES, sampleLand } from '@av/sample';
 import { sampleAssets } from '@av/sample/assets';
 import type { Hour } from '@av/air';
 import {
-  act,
+  actText,
   beforeDraw,
   connect,
   dayBars,
@@ -182,7 +182,7 @@ export async function go(...acts: readonly string[]): Promise<void> {
       follow(readLink(one));
       await settle();
     } else {
-      act(one);
+      actText(one);
       await drawn();
     }
   }

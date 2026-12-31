@@ -83,6 +83,7 @@ export {
   startScrub,
   stopPlay
 } from './clockwork.ts';
+export { placeText, type ArgumentOf, type Command, type CommandName } from './commands.ts';
 export { countryOf, hourOver } from './country.ts';
 export { cursorOver } from './cursor.ts';
 export { THEMES, type Theme } from './design.ts';
@@ -156,6 +157,7 @@ export {
 } from './routes.ts';
 export {
   act,
+  actText,
   beforeDraw,
   define,
   defineLazy,

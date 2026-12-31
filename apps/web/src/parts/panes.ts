@@ -1,6 +1,17 @@
 /** The register of panes and full pages. Each loads on first use. */
 import type { ComponentType } from 'preact';
-import { act, inPane, lazy, loaded, S, type FullPage, type InPane, type Lazy, type RoutePage } from '@av/state';
+import {
+  act,
+  inPane,
+  lazy,
+  loaded,
+  S,
+  type Command,
+  type FullPage,
+  type InPane,
+  type Lazy,
+  type RoutePage
+} from '@av/state';
 
 export interface PaneView {
   readonly Body: ComponentType<{ readonly w: number }>;
@@ -18,7 +29,7 @@ export interface PaneView {
   /** The page that opens when it is pulled above its height, if there is one now. */
   readonly firstPage?: () => RoutePage | null;
   /** Command of Ctrl+Z. */
-  readonly undo?: string;
+  readonly undo?: Command;
   /** A step back ends the selection first. False if nothing is selected. */
   readonly deselect?: () => boolean;
 }

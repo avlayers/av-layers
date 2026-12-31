@@ -1,15 +1,15 @@
 /** The search results for the typed text. */
 import { lackOf, mapReading, ready, valueOf, type Found, type Reading } from '@av/feed';
 import { distance, latLon, placeId, xy, type LatLon, type Pos, type Spot } from '@av/pilot';
-import { feed, positionNow, S } from '@av/state';
+import { feed, positionNow, S, type Command } from '@av/state';
 
 /** The command for a place: `go-town:47.2,11.4,Innsbruck`. */
-export const goTo = (kind: Found['kind'], { lat, lon }: LatLon, name = ''): string =>
+export const goTo = (kind: Found['kind'], { lat, lon }: LatLon, name = ''): Command =>
   `go-${kind}:${lat},${lon},${name}`;
 
 export interface Result extends Found {
   /** The command that opens it. */
-  readonly act: string;
+  readonly act: Command;
   /** Distance, m. */
   readonly away: number;
   readonly isSaved: boolean;

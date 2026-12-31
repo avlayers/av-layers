@@ -12,7 +12,7 @@ import {
 } from '@av/pilot';
 import { clamp, f, minBy } from '@av/air/math';
 import { group, path, rect, widthOf, words } from '@av/sky/svg';
-import { format, isAbove } from '@av/state';
+import { format, isAbove, placeText, type Command } from '@av/state';
 
 /** A limit as on aviation charts. */
 export const limitText = ({ level }: Pick<Bound, 'level'>, metres: number): string =>
@@ -149,7 +149,7 @@ function nameAt({ zone, piece, text, wide }: Cut, middle: number, bottom: number
   const look = { size: 'xs', anchor: 'middle', zone: zone.kind } as const;
   const box = { x: middle - wide / 2, y: bottom - TOUCH, width: wide, height: TOUCH };
   const base = bottom - TEXT.high + TEXT.base;
-  const act = `zone:${zone.id};${middleOf(piece).at.join()}`;
+  const act: Command = `zone:${zone.id};${placeText(middleOf(piece).at)}`;
   return {
     art: group('tap', rect('touch', box) + words('airspace-name', middle, base, text, look), { act, hold: zone.name }),
     left: middle - wide / 2,

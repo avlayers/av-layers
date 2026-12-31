@@ -4,13 +4,16 @@
  */
 import { drawnScale, type DrawnSize } from '@av/tokens';
 import { f } from '@av/air/math';
+import type { Command } from '@av/state';
 
 /**
  * Data of an element. A number becomes a custom property the stylesheet calculates with, a word or `true` a data attribute it selects by:
  * `{ cover: 0.4, verdict: 'care' }` is `data-verdict="care" style="--cover:0.4"`. `fill`, `clip` and `filter` are ids of a gradient or
- * pattern, a clip path and a filter in the same drawing.
+ * pattern, a clip path and a filter in the same drawing. `act` is the command of a tap.
  */
-export type Data = Readonly<Record<string, number | string | boolean | null | undefined>>;
+export type Data = Readonly<Record<string, number | string | boolean | null | undefined>> & {
+  readonly act?: Command | null | undefined;
+};
 const REFERENCES: Readonly<Record<string, string>> = { fill: 'fill', clip: 'clip-path', filter: 'filter' };
 
 const ESCAPES = [

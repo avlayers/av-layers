@@ -3,7 +3,7 @@ import { valueOf } from '@av/feed';
 import { trace, type MapDrag, type Stage } from '@av/map';
 import { between, passingAt, simplified, wayReason, xNear, type Pos } from '@av/pilot';
 import { faiOverlay } from '@av/pilot/fai';
-import { format, isWide, render, representative, S, selectTurn } from '@av/state';
+import { format, isWide, placeText, render, representative, S, selectTurn } from '@av/state';
 import { drawn } from '@av/tokens';
 import { FAI_DASHES, faiPalette } from '@av/tokens/fai';
 import { iconSvg, markSvg } from '@av/ui';
@@ -97,7 +97,7 @@ const xcStartMark = (): readonly Extra[] => {
       id: 'xc-start',
       at,
       kind: 'turn',
-      act: `tap:${at.join()}`,
+      act: `tap:${placeText(at)}`,
       on: false,
       art: iconSvg('glide', 'sm'),
       ...(name && (!S.map.launches || spot.id !== representative()?.id) && { label: name }),
@@ -215,7 +215,7 @@ tool('route', {
               id: `turn-${i}`,
               at,
               kind: 'turn',
-              act: last ? `route-pick:${i}` : null,
+              act: last ? (`route-pick:${i}` as const) : null,
               on: selected === i
             } as const;
             if (!i) return { ...base, art: iconSvg('glide', 'sm'), name: 'Start' };

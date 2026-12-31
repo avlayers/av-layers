@@ -20,6 +20,8 @@ act('words'); // the command of data-act="words"; draws in the next frame
 ```
 
 - `S` is one plain object. Change it in a command, or call `render()` afterwards.
+- [commands.ts](src/commands.ts) lists every command with its argument. Add a new one there,
+  then `define` it.
 - Read forecasts between `beginDraw()` and `endDraw()`: the feed drops what a draw did
   not ask for. `syncClock()` sets the time zone and the daylight of the open place, and
   `runBeforeDraw()` clears what was kept for the last draw.

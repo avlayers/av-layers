@@ -1,0 +1,184 @@
+/**
+ * Every command of the app with its argument. The markup writes it as text, `name` or `name:argument`, and `define` gives it its code. The
+ * types reject any other text.
+ */
+import type { XcMode, XcPolar, XcShape, XcWindow } from '@av/feed';
+import type { Pos, Units } from '@av/pilot';
+import type { Theme } from './design.ts';
+import type { FullPage, GuidePage, LaunchPage, LayerId, Overlay, RoutePage, Span } from './state.ts';
+
+/** A position on the map or a distance on the screen, `x,y`. */
+type Pair = `${number},${number}`;
+/** `null` stands for no argument. */
+interface Arguments {
+  /* what is open */
+  back: null;
+  close: null;
+  leave: null;
+  lower: null;
+  step: null;
+  rest: number;
+  layers: null;
+  show: FullPage;
+  shut: null | 'all';
+  charts: null;
+  whole: null;
+  page: LaunchPage | '';
+  span: Span;
+  guide: GuidePage | `${GuidePage},${string}`;
+  'guide-topic': string;
+
+  /* places */
+  open: string;
+  pin: string;
+  here: Pair;
+  tap: Pair;
+  offer: null;
+  near: null;
+  save: null;
+  rename: null;
+  name: string;
+  named: null;
+  search: string;
+  'find-near': null;
+  'go-first': null;
+  'go-launch': `${Pair},${string}`;
+  'go-spot': `${Pair},${string}`;
+  'go-town': `${Pair},${string}`;
+  'go-summit': `${Pair},${string}`;
+
+  /* time */
+  play: null;
+  now: null;
+  later: number;
+  day: number;
+  'day-by': number;
+
+  /* list of launches */
+  board: null;
+  list: 'saved' | 'view';
+  'list-week': null;
+  /** A launch and a day. */
+  cell: `${string},${number}`;
+
+  /* map */
+  layer: LayerId;
+  'next-layer': number;
+  'last-layer': null;
+  over: Overlay;
+  drawn: 'flow' | 'marks' | 'numbers' | 'peaks';
+  bare: null;
+  above: null;
+  fade: number;
+  theme: Theme | '+' | '-';
+  photo: null;
+  more: 'models' | 'land';
+  /** Empty for the best one. */
+  model: string;
+  'next-model': null;
+  zoom: number;
+  drag: Pair;
+
+  /* 3D view */
+  relief: null;
+  stand: null;
+  north: null;
+  'relief-aim': null;
+  'relief-zoom': number;
+  'relief-step': Pair;
+  'relief-tap': null;
+
+  /* glide */
+  glide: null;
+  /** A start, also with its height and time. */
+  'glide-from': Pair | `${Pair};${number};${number}`;
+  'glide-goal': null;
+  'glide-tune': null;
+  'glide-wind': null;
+  'glide-at': number;
+  'glide-rest': null;
+  'glide-route': null;
+  dial: `${'ratio' | 'speed' | 'sink' | 'startHeight' | 'goalHeight'},${number}`;
+
+  /* route */
+  route: null;
+  'route-from': null;
+  'route-page': RoutePage | '' | null;
+  /** Positions, separated by semicolons. */
+  'route-set': Pair | `${Pair};${string}`;
+  'route-load': string;
+  'route-keep': null;
+  'route-forget': string;
+  'route-draw': null;
+  'route-undo': null;
+  'route-loop': null;
+  'route-turn': null;
+  'route-clear': null;
+  'route-ground': null;
+  'route-speed': number;
+  /** Empty for none. */
+  'route-pick': number | '';
+  'route-bend': number;
+  'route-drop': null;
+  'route-glide': null;
+  'route-at': number;
+  'route-here': null;
+  'route-file': 'xctsk' | 'cup' | 'gpx' | 'kml';
+  'route-copy': null;
+  /** A task, or one of its alternatives by rank. */
+  'route-xc': XcMode | `${XcMode}.${number}`;
+  'xc-controlled': null;
+  'xc-shape': XcShape;
+  'xc-win': XcWindow;
+  'xc-start': XcWindow;
+  'xc-polar': XcPolar;
+  'xc-haz': null;
+
+  /* airspace: a zone, also with a position */
+  zone: string;
+  'zone-pick': string;
+  'zone-next': number;
+
+  /* areas without signal */
+  frame: null;
+  'area-size': number;
+  'area-keep': null;
+  'area-refresh': string;
+  'area-stop': string;
+  'area-drop': string;
+
+  /* settings */
+  unit: `${keyof Units},${string}`;
+  units: null;
+  heights: 'agl' | 'msl';
+  shade: 'light' | 'dark';
+  words: null;
+  'single-keys': null;
+  'default-limits': null;
+  version: string;
+  install: null;
+  wipe: null;
+
+  /* sharing */
+  send: null;
+  'send-link': null;
+  'send-picture': null;
+  'send-view': null;
+  'send-driver': null;
+  'shared-open': null;
+  'choose-landing': null;
+  'copy-link': string;
+  'copy-gps': string;
+  /** What has failed. */
+  retry: null | string;
+}
+export type CommandName = keyof Arguments;
+/** The argument as text, empty without one. */
+export type ArgumentOf<N extends CommandName> = TextOf<Arguments[N]>;
+type TextOf<A> = A extends string | number ? `${A}` : '';
+type Written<N extends CommandName, A> = A extends string | number ? `${N}:${A}` : N;
+/** Stored before it is used, it needs its type: ``const act: Command = `glide-at:${metres}`;`` */
+export type Command = { [N in CommandName]: Written<N, Arguments[N]> }[CommandName];
+
+/** A position as an argument. */
+export const placeText = ([x, y]: Pos): Pair => `${x},${y}`;

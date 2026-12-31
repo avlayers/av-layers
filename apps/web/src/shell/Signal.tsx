@@ -16,7 +16,8 @@ import {
   nowT,
   S,
   shownLayer,
-  weekOf
+  weekOf,
+  type Command
 } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, Loading } from '@av/ui';
@@ -30,7 +31,7 @@ interface Status {
   readonly from: string;
   readonly label: string;
   /** Command and its name. By default it says what is wrong and loads again. */
-  readonly act?: string;
+  readonly act?: Command;
   readonly action?: string;
 }
 /** The age of a run: `22 h`. A time would read as that of the map. */

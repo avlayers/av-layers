@@ -3,7 +3,7 @@ import { limitsOver, pointName } from '@av/pilot';
 import { shapes } from '@av/sky';
 import { f, minBy, towards } from '@av/air/math';
 import { circle, control, drawing, path, placed, words } from '@av/sky/svg';
-import { format, S } from '@av/state';
+import { format, S, type Command } from '@av/state';
 import { liftStep } from '@av/tokens';
 import { skySheet } from '../paint/sheet.ts';
 import { bandOver, limitText, middleOf } from '../paint/zones.ts';
@@ -52,7 +52,7 @@ const zonesArt = (paper: Paper): string =>
   paper.cut.zones
     .flatMap(crossed => {
       const { zone, pieces } = crossed;
-      const is = { zone: zone.kind, open: crossed === paper.open, act: `zone-pick:${zone.id}` };
+      const is = { zone: zone.kind, open: crossed === paper.open, act: `zone-pick:${zone.id}` satisfies Command };
       return pieces.map(piece => path('zone-cut tap', bandOver(zone, piece, paper).d, is));
     })
     .join('');

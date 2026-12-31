@@ -1,9 +1,9 @@
 /** Switches for the style of the wind and for values on the map. */
-import { format, isIn3d, S, shownLayer } from '@av/state';
+import { format, isIn3d, S, shownLayer, type ArgumentOf } from '@av/state';
 import { Toggle } from '@av/ui';
 
 interface OptionProps {
-  readonly id: string;
+  readonly id: ArgumentOf<'drawn'>;
   readonly isOn: boolean;
   readonly label: string;
   readonly text: string;

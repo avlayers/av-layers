@@ -1,6 +1,6 @@
 /** Commands of the 3D view. */
 import type { View } from '@av/pilot';
-import { act, assign, closeRelief, define, isIn3d, putOverPanes, render, S } from '@av/state';
+import { act, assign, closeRelief, define, isIn3d, placeText, putOverPanes, render, S } from '@av/state';
 import { showAgain } from '../map/camera.ts';
 import { startOverMap } from './aim.ts';
 import { followNow, loadGround, middleNow, reliefView, returnFocus, startOver } from './host.tsx';
@@ -68,5 +68,5 @@ define({
     if (!S.fromLaunch) reliefView()?.pan(0, dy);
   },
   /** A tap on the place in the middle. */
-  'relief-tap': () => act(`tap:${middleNow().join()}`)
+  'relief-tap': () => act(`tap:${placeText(middleNow())}`)
 });

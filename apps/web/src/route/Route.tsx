@@ -69,7 +69,7 @@ function Section({
   flown,
   w
 }: {
-  readonly of: Parameters<typeof Tabs>[0]['of'];
+  readonly of: readonly { readonly id: RoutePage; readonly name: string; readonly label?: string }[];
   readonly open: RoutePage | '';
   readonly flown?: Flight | null;
   readonly w?: number;
@@ -77,7 +77,7 @@ function Section({
   const Body = open && PAGES[open].Body;
   return (
     <>
-      <Tabs of={of} open={open} act="route-page" />
+      <Tabs of={of} open={open} act={id => `route-page:${id}`} />
       {Body && (
         <section key={open} class="over">
           <Body flown={flown!} w={w!} />

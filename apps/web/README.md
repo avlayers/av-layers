@@ -19,6 +19,8 @@ server. `?full` fills in the data that no server supplies yet. `?net=off`,
 
 The state is one plain object, `S` of [`@av/state`](../../packages/state/README.md).
 Commands, written `name:argument`, change it, and every frame draws the page from it.
+[commands.ts](../../packages/state/src/commands.ts) lists them, and the compiler rejects
+any other.
 Markup, keyboard shortcuts, links and tests use the same commands.
 
 Data come from the [feed](../../packages/feed/README.md) as readings: ready, loading
@@ -64,8 +66,9 @@ value that looks fine, a lost place, a link that opens something else.
    `LAUNCH_PAGES`, `ROUTE_PAGES` or `GUIDE_PAGES` for a tab.
 2. A pane exports a `PaneView`, a page a component. Register it, or add a tab to
    `PAGES` of its pane. The compiler reports a name without one.
-3. Put the commands that may run before the pane has loaded into `defineLazy`, at
-   least the one that opens it. Any other command loads every part first.
+3. Add its commands to [commands.ts](../../packages/state/src/commands.ts) and `define`
+   them. Put those that may run before the pane has loaded into `defineLazy`, at least
+   the one that opens it. Any other command loads every part first.
 4. Optional for a pane: `provideBars` for its hours on the time bar, and `tool` for
    its drawings and gestures on the map.
 5. Add its screens to `SCREENS`, which the tests and `pnpm smoke:screens` open, and the

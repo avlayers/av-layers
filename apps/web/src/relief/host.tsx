@@ -12,6 +12,7 @@ import {
   isStill,
   isWide,
   leaveSections,
+  placeText,
   render,
   S,
   setView,
@@ -185,7 +186,7 @@ const makeView = (): ReliefView =>
     flat: () => ({ x: S.map.x - aside(), y: S.map.y, k: S.map.k }),
     relief: readHeights,
     failed: () => giveUp('3D view not loaded'),
-    tap: at => act(tapFor(`tap:${at.join()}`)),
+    tap: at => act(tapFor(`tap:${placeText(at)}`)),
     moved: leaveSections,
     stopsFlight() {
       if (!isInFlight(openView())) return false;

@@ -18,11 +18,11 @@ export function useList(...how: Parameters<typeof useLoadedRows>) {
 const LISTS = [
   { id: 'view', name: 'In view' },
   { id: 'saved', name: 'Saved' }
-];
+] as const;
 const WEEK = `${DAYS} days`;
 export const Names = ({ isSaved }: { readonly isSaved: boolean }) => (
   <div class="board-names">
-    <Tabs of={LISTS} open={isSaved ? 'saved' : 'view'} act="list" />
+    <Tabs of={LISTS} open={isSaved ? 'saved' : 'view'} act={id => `list:${id}`} />
     {/* the wide layout always has seven days */}
     {!isWide() && (
       <Toggle act="list-week" label={WEEK} on={S.week}>

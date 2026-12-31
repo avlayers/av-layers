@@ -45,6 +45,7 @@ import {
   NO_SCHEDULE,
   openRoute,
   ownSpeed,
+  placeText,
   positionIn,
   ROUTE_PAGES,
   S,
@@ -396,7 +397,7 @@ define({
     const base = routeLine([at])[0]!;
     const ground = valueOf(reliefOf(S.route.points))?.at(...at) ?? null;
     const h = z === null || ground === null ? UNKNOWN_HEIGHT : Math.max(0, Math.round(z - ground));
-    act(`glide-from:${base.join()};${h};${t}`);
+    act(`glide-from:${placeText(base)};${h};${t}`);
     flyTo(base, AT_GLIDE);
   },
   /** Moves the wing to a distance from the start, m. */

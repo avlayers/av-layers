@@ -8,6 +8,7 @@ import {
   isInView,
   isLandscape,
   openPlace,
+  placeText,
   positionIn,
   representative,
   S,
@@ -51,7 +52,7 @@ const copy =
 const startOfGlide = (): Pos => (openPlace(S) ?? representative())?.at ?? [S.map.x, S.map.y];
 define({
   /** The start is that of the tap, also if the code of the glide has to load first. */
-  glide: () => act(`glide-from:${startOfGlide().join()}`),
+  glide: () => act(`glide-from:${placeText(startOfGlide())}`),
   open(id) {
     const spot = spotById(id);
     if (spot) openSpot(spot);

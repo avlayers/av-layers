@@ -1,7 +1,7 @@
 /** Taps, drags, second fingers and the mouse. */
 import { describe, expect, it, vi } from 'vitest';
 import { HOLD_MS } from '@av/map';
-import { dayOf, define, defineLazy, hourOf, S, shownT, toast, watch } from '@av/state';
+import { dayOf, define, defineLazy, hourOf, S, shownT, toast, watch, type CommandName } from '@av/state';
 import { slider } from '../src/dom/touch.ts';
 import { heightAt } from '../src/paint/sky/index.ts';
 import { rests } from '../src/parts/pane/index.ts';
@@ -377,7 +377,8 @@ it('shows at once which button waits for its code', async () => {
   const part = new Promise<void>(done => {
     arrive = done;
   });
-  defineLazy(['slow'], () => part.then(() => define({ slow() {} })));
+  const slow = 'slow' as CommandName;
+  defineLazy([slow], () => part.then(() => define({ [slow]() {} })));
   const button = find('[data-act="show:search"]');
   button.dataset['act'] = 'slow';
   const isBusy = (): boolean => 'busy' in button.dataset;

@@ -2,7 +2,7 @@
 import type { ComponentChildren } from 'preact';
 import { useId } from 'preact/hooks';
 import { ready, type Reading } from '@av/feed';
-import { barsOf, hourOf, S, type Bars } from '@av/state';
+import { barsOf, hourOf, S, type Bars, type Command } from '@av/state';
 import { Svg } from '@av/ui';
 import { hoursOn } from '../paint/chart.ts';
 import { EDGE, GUTTER } from '../paint/sheet.ts';
@@ -14,7 +14,7 @@ interface HourRowProps {
   readonly name: string;
   readonly bars: Reading<Bars>;
   readonly w: number;
-  readonly act?: string;
+  readonly act?: Command;
   /** The row is one of several to choose from, and whether it is the chosen one. */
   readonly pressed?: boolean;
   readonly isDim?: boolean;

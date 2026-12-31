@@ -12,7 +12,8 @@ import {
   launchBars,
   paneWidth,
   S,
-  zonesOver
+  zonesOver,
+  type Command
 } from '@av/state';
 import { Fab, Icon, IconButton } from '@av/ui';
 import { Tools } from '../map/starts.tsx';
@@ -110,7 +111,7 @@ function judgedDay(spot: Spot): Partial<Parameters<typeof Head>[0]> {
 interface LaunchHeadProps {
   readonly spot: Spot;
   /** The command of a tap on the name. A saved place is renamed instead. */
-  readonly act?: string;
+  readonly act?: Command;
   /** The buttons. */
   readonly children: ComponentChildren;
 }

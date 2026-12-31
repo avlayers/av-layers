@@ -1,5 +1,5 @@
 /** Tools for the route, or for the selected place on it. */
-import { format, render, S } from '@av/state';
+import { format, render, S, type Command } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { Icon, spoken, Word } from '@av/ui';
 import { DIAL_PX, inSteps, slider } from '../dom/touch.ts';
@@ -8,7 +8,7 @@ import { changeSpeed, hasSelection } from './commands.ts';
 import { routeSpeedNow } from './flight.ts';
 
 interface ToolProps {
-  readonly act: string;
+  readonly act: Command;
   readonly icon: IconName;
   readonly label: string;
   /** Below the icon with labels on. The default is the label. */

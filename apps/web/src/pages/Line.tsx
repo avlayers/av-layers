@@ -1,4 +1,5 @@
 /** Rows of the lists on full pages. */
+import type { Command } from '@av/state';
 import type { IconName } from '@av/tokens/icons';
 import { Icon } from '@av/ui';
 
@@ -20,7 +21,7 @@ export const LinkLine = ({ href, icon, name, small }: LinkLineProps) => (
   </a>
 );
 interface GoLineProps {
-  readonly act: string;
+  readonly act: Command;
   readonly icon: IconName;
   readonly name: string;
 }

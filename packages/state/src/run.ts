@@ -1,13 +1,14 @@
 /** Commands, as `name:argument`. Markup, keyboard shortcuts, links and tests use the same ones. */
 import type { Pos } from '@av/pilot';
+import type { ArgumentOf, Command, CommandName } from './commands.ts';
 import { render } from './frames.ts';
 import type { SignName } from './design.ts';
 import { S, type Message, type State } from './state.ts';
 
-type Command = (arg: string) => void;
-const commands = new Map<string, Command>();
-export function define(more: Readonly<Record<string, Command>>): void {
-  for (const [name, command] of Object.entries(more)) {
+type Run = (arg: string) => void;
+const commands = new Map<string, Run>();
+export function define(more: { readonly [N in CommandName]?: (arg: ArgumentOf<N>) => void }): void {
+  for (const [name, command] of Object.entries(more as Readonly<Record<string, Run>>)) {
     if (commands.has(name)) throw new Error(`Command ${name} is defined twice`);
     commands.set(name, command);
   }
@@ -15,7 +16,7 @@ export function define(more: Readonly<Record<string, Command>>): void {
 type Load = () => Promise<unknown>;
 const parts = new Map<string, Load>();
 /** Commands of a part that loads on first use. The first call loads it, then runs. */
-export function defineLazy(names: readonly string[], load: Load): void {
+export function defineLazy(names: readonly CommandName[], load: Load): void {
   for (const name of names) parts.set(name, load);
 }
 /** @internal */
@@ -65,7 +66,9 @@ export function watch(listener: Watcher): () => void {
 let pending: string | null = null;
 /** Whether this command waits for its part, or any at all. */
 export const isLoadingCommand = (text = pending): boolean => pending !== null && pending === text;
-export function act(text: string): void {
+/** Runs a command that the page has as text. */
+export const actText = (text: string): void => act(text as Command);
+export function act(text: Command): void {
   const [name, arg] = splitCommand(text);
   const command = commands.get(name);
   if (!command) {
@@ -80,7 +83,7 @@ export function act(text: string): void {
 const isLeft = ({ pane, full, site }: Pick<State, 'pane' | 'full' | 'site'>): boolean =>
   S.pane !== pane || S.full !== full || (site !== null && S.site?.id !== site.id);
 /** Runs a command once its part has loaded, unless what it was meant for is not open any more. */
-function loadThenAct(name: string, text: string): void {
+function loadThenAct(name: string, text: Command): void {
   const load = parts.get(name) ?? loadAll;
   if (!load) throw new Error(`Unknown command ${name}`);
   pending = text;
@@ -105,7 +108,7 @@ function loadThenAct(name: string, text: string): void {
 /** Duration of a message, ms; longer with an undo button. */
 const DURATION_MS = { plain: 2200, undo: 5000 };
 /** `undo` is the command of its undo button. */
-export function toast(icon: SignName, words: string, undo?: string): void {
+export function toast(icon: SignName, words: string, undo?: Command): void {
   const message: Message = { icon, words, undo };
   S.message = message;
   render();
