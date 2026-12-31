@@ -1,10 +1,10 @@
 import { TILE_FORMAT } from '@av/contracts/airspace';
-import { apiOriginAliases, latestManifestPath, legacyRoutePackUrls } from '@av/contracts/paths';
+import { latestManifestPath, legacyRoutePackUrls } from '@av/contracts/paths';
 import { expireDecisions, latestPointer, mergeDecision, rollbackDecisions, type Decisions, type Rollback } from '@av/client/rollback';
 import { retryDelayMs } from '@av/client/retry';
 import { packTileUnder } from './sources';
 import { DEVICE_HEADER, deviceMiss } from './reply';
-import { ASSET_CACHE, assetKey, buildCache, keptUntil, boundDecisions, readPoint, readTiles, REVALIDATE_HEADER, selectHeldBuilds, withdrawHeld, type Pack, type PackBuild, type PackStore, type PointRoute } from './store';
+import { ASSET_CACHE, assetKey, buildCache, keptUntil, matchApiCache, boundDecisions, readPoint, readTiles, REVALIDATE_HEADER, selectHeldBuilds, withdrawHeld, type Pack, type PackBuild, type PackStore, type PointRoute } from './store';
 
 /** What an API URL asks for, as far as held builds are concerned. */
 type Target =
@@ -23,13 +23,7 @@ const versionlessAsset = (url: string) => {
 };
 
 const heldExpiry = (build: PackBuild) => new Date(keptUntil(build)).toISOString();
-async function matchPack(cache: Cache, url: string): Promise<Response | undefined> {
-  for (const candidate of apiOriginAliases(url)) {
-    const hit = await cache.match(candidate, { ignoreVary: true });
-    if (hit) return hit;
-  }
-  return undefined;
-}
+const matchPack = (cache: Cache, url: string) => matchApiCache(cache, url, { ignoreVary: true });
 
 const deviceReply = (body: string | Uint8Array): Response =>
   new Response(body as BodyInit, { headers: typeof body === 'string'
