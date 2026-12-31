@@ -132,7 +132,7 @@ export function mountChart(kind: Kind, host: HTMLElement, statusNow: () => HTMLE
     if (pointed || drag?.moved) return;
     const t = timeIn(frame), values = [...host.querySelectorAll('.values > div > *, .values > em')].map(part => part.textContent!.replace(/\s+/g, ' ').trim());
     const { view } = frame, facts = view.factsAt(t), { climb: unit, height } = view.format.units;
-    const lift = facts?.top == null || !facts.climb ? [] : [`Top of lift ${heightText(view, facts.top)} ${height}, climb ${climbText(view.format, facts.climb, facts.hour)} ${unit}`];
+    const lift = facts?.top == null || !facts.climb ? [] : [`Top of lift ${heightText(view, facts.top, facts.hour)} ${height}, climb ${climbText(view.format, facts.climb, facts.hour)} ${unit}`];
     const said = [`${view.dayText(dayOf(t))} ${view.clockText(t)}`, ...lift, ...values].join(', ');
     const status = statusNow();
     if (status && status.textContent !== said) status.textContent = said;

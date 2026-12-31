@@ -44,6 +44,9 @@ export interface View extends Reader, Forecast {
   readonly lack: { readonly art: string; readonly name: string };
 }
 
-/** A height as the scale of its picture has it. */
-export const heightText = ({ format, from }: Pick<Reader, 'format' | 'from'>, z: number): string =>
-  format.heightFrom(z, from);
+/** A height as the scale of its picture has it. One of the forecast is in coarse steps where its `hour` is several days ahead. */
+export const heightText = (
+  { format, from }: Pick<Reader, 'format' | 'from'>,
+  z: number,
+  hour?: Pick<Hour, 'rough'>
+): string => (hour?.rough === 'outlook' ? format.roughHeightFrom : format.heightFrom)(z, from);

@@ -94,7 +94,7 @@ const NAME = { y: 18, beside: 4 };
 const topAt = ({ y }: Paper, { top }: Best): number => Math.max(NAME.y + 16, y(top) - 11);
 /** The number of the highest top, and its place in the day. */
 function topOf(paper: Paper, { within, wide }: Camera, best: Best) {
-  const text = heightText(paper.view, best.top);
+  const text = heightText(paper.view, best.top, best);
   const half = shapes.widthOf(text, 'sm') / 2;
   return { text, half, x: clamp(within(best.hour), half, wide - half), y: topAt(paper, best) };
 }

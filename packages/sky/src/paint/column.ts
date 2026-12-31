@@ -189,7 +189,8 @@ function triggerOf({ air, frame, foot, lean, x }: Sounding, { launch }: Slope): 
     const at = airAt(hour, z);
     if (at) need = Math.max(need, lean(at.temp, z));
   }
-  const temp = need + (DRY * (foot - launch)) / 1000;
+  /* below the ground of the model as far from the temperature at launch as at that ground, also where `groundTemp` ends */
+  const temp = launch < foot ? now + need - hour.temp : need + (DRY * (foot - launch)) / 1000;
   const isPossible = need > hour.temp + TRIGGER.minWarmingC && need < hour.temp + TRIGGER.maxWarmingC;
   if (!isPossible || temp <= now) return null;
   return { temp, at: [inside(frame, x(need, foot)), frame.y(Math.max(launch, foot))] };

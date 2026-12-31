@@ -36,6 +36,17 @@ describe('numbers in the units of the pilot', () => {
     ]);
     expect([metric.climbRate(2.44), imperial.climbRate(2.44)]).toEqual(['2.4 m/s', '480 ft/min']);
   });
+  it('has heights several days ahead on 250 m or 1000 ft, above a launch never rounded up', () => {
+    const rough = [metric, imperial].map(({ roughHeightFrom }) => [
+      roughHeightFrom(2580, null),
+      roughHeightFrom(2580, 500),
+      roughHeightFrom(650, 500)
+    ]);
+    expect(rough).toEqual([
+      ['~2500', '~+2000', '<250'],
+      ['~8000', '~+6000', '<1000']
+    ]);
+  });
   it('round gusts up like v1, and an exact one to itself', () => {
     const gusts = Array.from({ length: 301 }, (_, i) => i / 10);
     const v1 = (system: 'metric' | 'imperial') => gusts.map(gust => String(displayedGustSpeed(gust, system)));

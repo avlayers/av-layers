@@ -177,6 +177,11 @@ it('the trigger temperature is that of launch, whatever ground the model has, an
   expect(trigger(1000)).toBeCloseTo(trigger(VALLEY), 0);
   /* below the ground of the model it is on the same dry adiabat as at that ground */
   expect(trigger(1000, 800, 2) - trigger(1000, 1000, 2)).toBeCloseTo((DRY_LAPSE_K_PER_KM * 200) / 1000, 6);
+  /* as far from the temperature at launch where that is no longer moved to launch */
+  const hour = morning(1700);
+  const warming = (launch: number): number =>
+    trigger(1700, launch, 2) - groundTemp({ ...hour, temp: hour.temp! - 2 }, launch)!;
+  expect(warming(699)).toBeCloseTo(warming(701), 6);
 });
 it('a dew point outside of the sounding is not drawn along its edge', () => {
   const [ground, edge] = [600, 44];

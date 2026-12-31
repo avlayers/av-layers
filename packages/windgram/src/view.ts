@@ -76,17 +76,12 @@ export function launchVerdict(speedMps: number, gustMps: number | null): Verdict
   return gust >= GUST_CROSS_KMH ? 'care' : 'ok';
 }
 
-/** The lift with the ceiling and the climb of the card. Cumulus stand no lower than that ceiling. */
+/** The lift with the ceiling and the climb of the card. The clouds stay those of the forecast, with their base below that ceiling too. */
 function asOnCard(lift: Hour['lift'], frame: PointFrame, build: PinnedBuild, groundM: number): Hour['lift'] {
   const { liftMslM: top, climbMps, noLift } = pointCardValues(frame, build);
   // Without a ceiling on the map the lift is that of the model's column, which can end below the point.
   if (top === null && !noLift) return lift.top !== null && lift.top <= groundM ? { ...lift, top: null, climb: 0 } : lift;
-  const isCloudy = lift.clouds === 'cumulus' || lift.clouds === 'spread', { base = null, cloudTop = null } = lift;
-  const raised = isCloudy && top !== null && base !== null ? Math.max(0, top - base) : 0;
-  return {
-    ...lift, isGiven: true, top, climb: climbMps ?? (lift.climb === null ? null : 0),
-    ...(raised && base !== null ? { base: base + raised, cloudTop: cloudTop === null ? null : cloudTop + raised } : {}),
-  };
+  return { ...lift, isGiven: true, top, climb: climbMps ?? (lift.climb === null ? null : 0) };
 }
 
 const OCTANTS = [0, 1, 2, 3, 4, 5, 6, 7] as const;

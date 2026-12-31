@@ -64,7 +64,7 @@ export function isInLift(
   if (!hasLift(now)) return false;
   const away = (x - at[0]) * side;
   const down = at[1] - y(now.top);
-  const wide = BESIDE + widthOf(heightText(view, now.top), 'base');
+  const wide = BESIDE + widthOf(heightText(view, now.top, now), 'base');
   return away > 0 && away < wide + BARB && down > -ABOVE - BARB && down < BELOW + BARB;
 }
 /** The cloud base has a number if it is this far below the top of the lift, px. */
@@ -77,13 +77,15 @@ function lift({ view, scale, y }: Paper, { x, side, now }: Line): string {
   const hasBase = base !== null && y(top) - y(base) > OWN_BASE && base < scale.hi - 60;
   return (
     placed({ x, y: at - 5 }, wing(1.25)) +
-    words('number', x - side * BESIDE, at - 1, heightText(view, top), { ...anchor, size: 'base' }) +
+    words('number', x - side * BESIDE, at - 1, heightText(view, top, now), { ...anchor, size: 'base' }) +
     words('number', x - side * BESIDE, at + 14, climbText(view.format, climb, now), {
       ...anchor,
       size: 'sm',
       lift: liftStep(climb)
     }) +
-    (hasBase ? words('number', x - side * 10, y(base) + 13, heightText(view, base), { ...anchor, size: 'sm' }) : '')
+    (hasBase
+      ? words('number', x - side * 10, y(base) + 13, heightText(view, base, now), { ...anchor, size: 'sm' })
+      : '')
   );
 }
 export const ladder = (paper: Paper, line: Line): string =>

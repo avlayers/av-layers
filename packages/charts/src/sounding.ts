@@ -19,10 +19,11 @@ const WINDS = 62;
 const AROUND = { top: 10, bottom: 14 };
 
 /** The top of the lift, with its height on the side that has room. */
-function topArt(view: View, { top }: NonNullable<Air['lift']>, x: number, y: number, isRight: boolean): string {
+function topArt(view: View, { hour, lift }: Air, x: number, y: number, isRight: boolean): string {
   const look = { size: 'base', anchor: isRight ? 'end' : undefined } as const;
   return (
-    placed({ x, y: y - 6 }, wing(1.25)) + words('number', x + (isRight ? -22 : 22), y + 2, heightText(view, top), look)
+    placed({ x, y: y - 6 }, wing(1.25)) +
+    words('number', x + (isRight ? -22 : 22), y + 2, heightText(view, lift!.top, hour), look)
   );
 }
 /** The place of the lightning, beside the sign of the freezing level at the edge, px. */
@@ -74,7 +75,7 @@ export function sounding(view: View, { t, z, w, h }: SoundingStyle): string {
   });
   const top =
     thermal !== null && air.lift
-      ? topArt(view, air.lift, thermal, y(Math.min(hi, air.lift.top)), thermal > (GUTTER + right) / 2)
+      ? topArt(view, air, thermal, y(Math.min(hi, air.lift.top)), thermal > (GUTTER + right) / 2)
       : '';
   const at = f(y(z));
   const line = path('cursor-line', `M${GUTTER} ${at}H${w}`);

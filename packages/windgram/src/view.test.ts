@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { pointCardValues, type PinnedBuild, type PointFrame } from '@av/client';
 import { KPH_PER_MPS } from '@av/contracts/units';
 import { heightAt, sky } from '@av/charts';
+import { hourFrom } from '@av/feed/hour';
 import { REAL_DAYS } from '../../air/test/skies.ts';
 import { fixtureProfileBuild, outlookPointBuild } from '~tests/client-point-fixture.ts';
 import { add, fixture, forecastOf, frameOf, merged, point, recorded } from '~tests/windgram-harness.ts';
@@ -84,7 +85,7 @@ it('keeps the hours of the clock on the day it changes', () => {
   expect([view.frameAt(day * 24 + 10), view.frameAt(day * 24 + 14)]).toEqual(['f063', 'f067']);
 });
 
-it('rounds the climb of an outlook day coarsely with ~, and that of a map day not', () => {
+it('rounds the climb and the top of an outlook day coarsely with ~, and that of a map day not', () => {
   const build = outlookPointBuild(), frames = build.manifest.frames.map(frame => {
     const hour = recorded('alice-springs').forecast.hours.find(({ thermalVelocityMps }) => (thermalVelocityMps ?? 0) > 2)!;
     return frameOf(hour, frame);
@@ -98,6 +99,10 @@ it('rounds the climb of an outlook day coarsely with ~, and that of a map day no
   for (const span of [1, 2] as const) {
     expect(climbs(map, span)).toEqual(new Set([view.format.climb(view.hourAt(noon(map))!.lift.climb!)]));
     expect(climbs(outlook, span)).toEqual(new Set([view.format.roughClimb(view.hourAt(noon(outlook))!.lift.climb!)]));
+    // The top of the lift too, on 250 m.
+    const top = (day: number) => view.hourAt(noon(day))!.lift.top!;
+    expect(drawn(view, noon(map), map, span).texts).toContain(view.format.heightFrom(top(map), view.from));
+    expect(drawn(view, noon(outlook), outlook, span).texts).toContain(view.format.roughHeightFrom(top(outlook), view.from));
   }
 });
 
@@ -156,18 +161,19 @@ it('tells airspace that did not load from none', () => {
   expect(view({ airspace: [UNKNOWN_AIRSPACE] }).zones).toEqual([]);
 });
 
-it('holds the lift at the ceiling of the card where the cloud limits of the cell are lower, with the cumulus on it', () => {
+it('holds the lift at the ceiling of the card where the cloud limits of the cell are lower, and leaves the clouds at the base of the forecast', () => {
   const { hours, model } = recorded('roldanillo').forecast, build = { ...fixtureProfileBuild({ frameHours: hours.map((_, i) => 10 + i) }) };
   const frames = hours.map((hour, i) => frameOf(hour, build.manifest.frames[i]!)).map(frame => ({ ...frame, derived: { ...frame.derived!, effectiveCloudLimitM: 1700, mixedLayerLclM: 1600 } }));
   const view = viewer({ ...build, manifest: { ...build.manifest, model } } as PinnedBuild, frames)();
   const shown = frames.flatMap(frame => {
     const card = pointCardValues(frame, build), { lift } = view.hourAt(view.timeOf(frame.validTime))!;
-    return card.climbMps === null ? [] : [{ card: card.liftMslM!, top: lift.top!, base: lift.clouds === 'none' ? Infinity : lift.base! }];
+    return card.climbMps === null ? [] : [{ card: card.liftMslM!, top: lift.top!, cloud: lift, served: hourFrom({ now: frame, next: frame }, build, { at: Date.parse(frame.validTime), hour: 12, validAt: 0, rough: null })!.lift }];
   });
   expect(shown.some(({ card }) => card > 1750)).toBe(true);
-  for (const { card, top, base } of shown) {
+  expect(shown.some(({ card, cloud }) => cloud.clouds !== 'none' && cloud.base! < card - 50)).toBe(true);
+  for (const { card, top, cloud, served } of shown) {
     expect(top).toBe(card);
-    expect(base).toBeGreaterThanOrEqual(top);
+    expect([cloud.clouds, cloud.base, cloud.cloudTop]).toEqual([served.clouds, served.base, served.cloudTop]);
   }
 });
 

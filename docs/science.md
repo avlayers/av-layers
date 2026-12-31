@@ -80,7 +80,7 @@ Background: [TopoSCALE](https://doi.org/10.5194/gmd-7-387-2014) and a
 
 [`groundTemp`](../packages/air/src/read/ground.ts) moves the 2 m temperature from the model's ground
 to launch along the free air, and dry adiabatically where launch is lower. A launch more than 1,000 m
-below the model's ground keeps the model's value. The Windgram's bottom row and the values line at
+below the model's ground keeps the model's value, and the trigger temperature its distance from it. The Windgram's bottom row and the values line at
 launch show it.
 
 The Sounding's trigger temperature is at the same height. Thermals then rise dry adiabatically to

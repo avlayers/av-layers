@@ -36,6 +36,7 @@ const CLIMB_STEP: Record<Units['climb'], number> = { 'm/s': 0.1, 'ft/min': 10 };
 /** The same for a forecast several days ahead. */
 const ROUGH_WIND_STEP: Record<Units['wind'], number> = { 'km/h': 5, mph: 5, 'm/s': 1 };
 const ROUGH_CLIMB_STEP: Record<Units['climb'], number> = { 'm/s': 1, 'ft/min': 100 };
+const ROUGH_HEIGHT_STEP: Record<Units['height'], number> = { m: 250, ft: 1000 };
 /** Half a feather of a wind barb, in the units. */
 const HALF_FEATHER: Record<Units['wind'], number> = { 'km/h': 10, mph: 5, 'm/s': 2.5 };
 /** Distances between round heights on an axis, in the units. */
@@ -88,6 +89,16 @@ function scaleIn({ distance }: Units): (most: number) => { readonly metres: numb
   };
 }
 
+/** Writes a height from `from` on in coarse steps, for a forecast several days ahead. Above a launch it is never rounded up. */
+function roughHeightIn({ height }: Units): (m: number, from: number | null) => string {
+  const [step, perMetre] = [ROUGH_HEIGHT_STEP[height], height === 'ft' ? FT : 1];
+  return (m, from) => {
+    const value = (m - (from ?? 0)) * perMetre;
+    const rounded = from === null ? to(value, step) : Math.floor(value / step) * step;
+    if (rounded === 0) return `<${step}`;
+    return `~${from === null ? whole(rounded) : signed(rounded, whole)}`;
+  };
+}
 export function formatter(units: Units) {
   const feet = units.height === 'ft';
   const height = (m: number): string => whole(feet ? to(m * FT, 50) : to(m, 10));
@@ -130,6 +141,7 @@ export function formatter(units: Units) {
     altitude: (m: number): string => `${height(m)} ${units.height}`,
     /** Height above the sea on a scale that counts from `from`, m; null for the sea. */
     heightFrom: (m: number, from: number | null): string => (from === null ? height(m) : signed(m - from, height)),
+    roughHeightFrom: roughHeightIn(units),
     /** Difference in height, in finer steps up to 300 m, without and with its unit. */
     up,
     rise: (m: number): string => `${up(m)} ${units.height}`,
