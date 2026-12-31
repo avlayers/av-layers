@@ -75,8 +75,11 @@ export function resolveOriginAir(
       ? Math.min(Number.isFinite(cC) ? cC + GROUND_MARGIN_M : Infinity, Math.max(Number.isFinite(gC) ? gC - GROUND_MARGIN_M : -Infinity, rawGnd))
       : rawGnd;
   } else gnd = Number.isFinite(gC) ? Math.round(gC) : null;
-  const lGnd = gnd ?? FALLBACK_GROUND_M, airMax = air ? air.maxAltitudeM(lat, lon, lGnd) : Infinity, minClr = Math.max(MIN_LAUNCH_CLEARANCE_M, polar.minClearanceM);
-  const carveoutFlank = Number.isFinite(airMax) && airMax >= lGnd + minClr && airMax < cC + minClr && Boolean(air?.hasFreeCarveout(lat, lon, lGnd));
+  const lGnd = gnd ?? FALLBACK_GROUND_M, minClr = Math.max(MIN_LAUNCH_CLEARANCE_M, polar.minClearanceM);
+  // A launch of known height keeps its own ground for AGL floors; otherwise the cell's lowest ground counts (#1987).
+  const low = lattice.lowGroundM?.[cell], airLow = (rawGnd != null && Number.isFinite(rawGnd)) || !(low! < gC) ? lGnd : low!;
+  const airMax = air ? air.maxAltitudeM(lat, lon, lGnd, airLow) : Infinity;
+  const carveoutFlank = Number.isFinite(airMax) && airMax >= lGnd + minClr && airMax < cC + minClr && Boolean(air?.hasFreeCarveout(lat, lon, lGnd, airLow));
   let flank = carveoutFlank, safeExitMask = carveoutFlank ? 0xff : 0;
   let effCrest = carveoutFlank ? Math.min(cC, Math.max(lGnd, Number.isFinite(gC) ? gC : lGnd)) : cC;
   if (!carveoutFlank && cov[cell] === 1 && airMax >= lGnd + minClr && cC - lGnd >= STEEP_FLANK_M) {
@@ -114,7 +117,7 @@ export function resolveOriginAir(
     }
   }
   const reqAlt = Math.max(lGnd, effCrest) + minClr;
-  return { gnd, lGnd, airMax, reqAlt, minClr, flank, carveoutFlank, safeExitMask, effCrest };
+  return { gnd, lGnd, airLow, airMax, reqAlt, minClr, flank, carveoutFlank, safeExitMask, effCrest };
 }
 
 /** Resolve launch once per departure, before allocating reach fields or turnpoint pairs. */
@@ -230,7 +233,7 @@ export function createChainEvaluator(
 ): ChainEvaluator {
   const {
     columns: C, rows: R, frames, covered: cov, land, windOnlyHazard: wh,
-    ceilingM: ceilM, climbMps: clM, crestM: crM, groundM: gM, windU: wU, windV: wV, dxM, dyM, wrapLongitude: wrap, airspace: air
+    ceilingM: ceilM, climbMps: clM, crestM: crM, groundM: gM, lowGroundM: lowGM, windU: wU, windV: wV, dxM, dyM, wrapLongitude: wrap, airspace: air
   } = lattice;
   const cells = C * R, F = frames.length, { vertices, pairDistM, pairUx, pairUy } = graph, V = vertices.length;
   const gridSpec = { width: C, height: R, wrapLongitude: wrap }, shoreSlopM = SHORE_DIAGONALS * Math.hypot(dxM, dyM);
@@ -305,7 +308,7 @@ export function createChainEvaluator(
         let airMax = Infinity;
         const altPre = altM, t0 = (segEnd - ds) / distM, t1 = segEnd / distM;
         if (legAir) {
-          airMax = legAir.maxAltitudeM(t0, t1, airGnd);
+          airMax = legAir.maxAltitudeM(t0, t1, airGnd, lowGM?.[cell]);
           if (airMax < crest + (atGoal ? GOAL_ENTRY_M : ROUTE_CLEARANCE_M)) { if (distM - segEnd > 1) shutLegs.add(uv); return stop(); }
           if (altM > airMax) {
             const tDescMs = tMs + ((altM - airMax) / Math.max(MIN_DESCENT_MPS, polar.maxSpeedSinkMps)) * 1000;

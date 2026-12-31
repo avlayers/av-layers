@@ -424,7 +424,7 @@ export function prepareSolvedLattice(raw: XcLattice, polar: XcWingPolar, opts?: 
       if (!cov[c]) continue;
       const cRef = crest[c]!, gRef = Number.isFinite(raw.groundM[c]!) ? raw.groundM[c]! : cRef;
       const cap = c === triC && opts?.triangleCellAirMaxM !== undefined
-        ? opts.triangleCellAirMaxM : raw.airspace.maxAltitudeM(raw.lats[c]!, raw.lons[c]!, gRef);
+        ? opts.triangleCellAirMaxM : raw.airspace.maxAltitudeM(raw.lats[c]!, raw.lons[c]!, gRef, raw.lowGroundM?.[c]);
       airCap[c] = cap;
       if (cap < cRef + polar.minClearanceM) cov[c] = 0;
       else if (Number.isFinite(cap)) {

@@ -1,8 +1,8 @@
 import { renderedFrames, ResourceLimitError, sameObjectRef, sha256Hex, type ManifestV5, type StoredModelPointer } from '@av/contracts';
 import {
-  parseRouteWeatherIndex, routeWeatherKey, routeWeatherLayout, routeWeatherPrefix, ROUTE_INDEX_LIMIT, ROUTE_RANGE_LIMIT
+  parseRouteWeatherIndex, routeWeatherKey, routeWeatherLayout, routeWeatherPrefix, ROUTE_INDEX_LIMIT, ROUTE_RANGE_LIMIT, type RouteWeatherVersion
 } from '@av/contracts/route-weather';
-import { runBounded, type XcFrameMeta } from '@av/xc';
+import { runBounded, type RouteWindowReader, type XcFrameMeta } from '@av/xc';
 import { ensureLive } from './http';
 import { fail } from './problem';
 import { binaryRead, ByteCache, countCacheHit, getR2Object, ISOLATE_CACHE_BUDGETS, perBucket, readBoundedStream, readObjectBytes, readVerifiedRange, reserveOptionalAllocation, type WaitContext } from './resources';
@@ -13,10 +13,10 @@ const invalid = (): never => fail(503, 'publication-invalid', 'Invalid route wea
 export class PrunedRouteWeather extends Error {}
 
 const indexes = new WeakMap<R2Bucket, ByteCache<string, Uint8Array>>();
-const routeIndexes = (bucket: R2Bucket) => perBucket(indexes, bucket, () => new ByteCache(16, ISOLATE_CACHE_BUDGETS.routeIndexes));
+const routeIndexes = (bucket: R2Bucket) => perBucket(indexes, bucket, () => new ByteCache(32, ISOLATE_CACHE_BUDGETS.routeIndexes)); // v4 and v3 per build while v3 drains (#1987)
 
 /** The directory is published last, outside the locked build. Cache its verified bytes apart from the map objects, which it would crowd out. */
-async function directory(bucket: R2Bucket, key: string, id: string, m: ManifestV5, entry: Entry, ctx: WaitContext, signal: AbortSignal) {
+async function directory(bucket: R2Bucket, key: string, id: string, m: ManifestV5, entry: Entry, version: RouteWeatherVersion, ctx: WaitContext, signal: AbortSignal) {
   const map = entry.mapData!;
   const cache = routeIndexes(bucket);
   let bytes = cache.get(id);
@@ -32,7 +32,7 @@ async function directory(bucket: R2Bucket, key: string, id: string, m: ManifestV
     cache.set(id, bytes, bytes.length || 64, bytes.length ? Date.parse(entry.expiresAt) : Date.now() + ABSENT_MS);
   }
   if (!bytes.length) return;
-  try { return parseRouteWeatherIndex(bytes, m, map); }
+  try { return parseRouteWeatherIndex(bytes, m, map, version); }
   catch { cache.delete(id); return invalid(); }
 }
 
@@ -70,8 +70,13 @@ export function routeWeather(bucket: R2Bucket, m: ManifestV5, entry: Entry, fram
   }
   const layout = routeWeatherLayout(m);
   if (!layout || !entry.mapData || !frames.length) return;
-  const prefix = routeWeatherPrefix(m.model, m.buildId);
-  const key = routeWeatherKey(prefix), id = `${key}:${entry.mapData.sha256}:${entry.mapData.bytes}`;
+  const map = entry.mapData;
+  const copy = (version: RouteWeatherVersion) => {
+    const prefix = routeWeatherPrefix(m.model, m.buildId, version), key = routeWeatherKey(prefix);
+    return { version, prefix, key, id: `${key}:${map.sha256}:${map.bytes}` };
+  };
+  /** Read `v4` where the build has it, else `v3`, asking for both at once so neither waits (#1987). Remove `v3` when its copies expire. */
+  const copies = [copy('v4'), copy('v3')] as const;
   const { tile, hours, cellBytes, recordBytes } = layout;
   let release: (() => void) | undefined;
 
@@ -84,8 +89,12 @@ export function routeWeather(bucket: R2Bucket, m: ManifestV5, entry: Entry, fram
     const capacity = Math.min(hours, frames.length);
     release = reserveOptionalAllocation(frameBytes * capacity);
     if (!release) return;
-    const index = await directory(bucket, key, id, m, entry, ctx, signal);
+    const found = copies.map(c => directory(bucket, c.key, c.id, m, entry, c.version, ctx, signal));
+    found[1]!.catch(() => {}); // awaited only where the build has no v4 copy
+    let pick = 0, index = await found[0];
+    if (!index) index = await found[pick = 1];
     if (!index) { release(); release = undefined; return; }
+    const { prefix, id, version } = copies[pick]!;
 
     // One copy per contiguous tile row. A wrapped or clipped row can start anywhere in the tile.
     const tiles = new Map<number, Row[]>();
@@ -103,7 +112,7 @@ export function routeWeather(bucket: R2Bucket, m: ManifestV5, entry: Entry, fram
     // The reducer consumes frames in order. Reuse the same bounded storage for every time window.
     const result = Array.from({ length: capacity }, () => new Uint8Array(frameBytes));
     let end = 0, start = 0;
-    return async (frame: number) => {
+    const reader: RouteWindowReader = Object.assign(async (frame: number) => {
       if (frame < end) return result[frame - start]!;
       start = frame;
       const window = Math.floor(indices[frame]! / hours);
@@ -141,7 +150,8 @@ export function routeWeather(bucket: R2Bucket, m: ManifestV5, entry: Entry, fram
       }
       if (ctx.metrics && end === frames.length) ctx.metrics.routeWeather = true;
       return result[0]!;
-    };
+    }, { version });
+    return reader;
   };
   return { read, release() { release?.(); release = undefined; } };
 }

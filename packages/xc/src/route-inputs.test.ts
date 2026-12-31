@@ -137,6 +137,56 @@ it('replays wrapped native inputs through the same window, selected-hour crest a
   })).rejects.toThrow('Incomplete route weather window');
 });
 
+it('packs the crest and the lowest ground in v4 cells, and reads v3 cells without a lowest ground (#1987)', () => {
+  const wind = [1, -1, STATUS_VALID] as const, calm = [0, 0, STATUS_UNAVAILABLE] as const;
+  for (const cellBytes of [ROUTE_CELL_BYTES, ROUTE_POOLED_BYTES]) {
+    const bytes = new Uint8Array(cellBytes * 4), view = new DataView(bytes.buffer);
+    writeRouteCell(view, 0, [2700, 1100, STATUS_VALID, 1650, false, 580.4], wind, wind, cellBytes, false, 'v4');
+    // A lowest ground above the cell's own ground is cut to it.
+    writeRouteCell(view, 1, [2700, 1100, STATUS_VALID, 1650, false, 1700], wind, wind, cellBytes, false, 'v4');
+    writeRouteCell(view, 2, [0, 0, STATUS_UNAVAILABLE, -Infinity, true], calm, calm, cellBytes, false, 'v4');
+    writeRouteCell(view, 3, [2700, 1100, STATUS_VALID, 1650, false, 580], wind, wind, cellBytes, false);
+    const v4 = routeInputs(bytes, cellBytes, 'v4');
+    expect(v4.lift(0)).toEqual([2700, 1100, STATUS_VALID, 1650, false, 580]);
+    expect(v4.lift(1)![5]).toBe(1600);
+    expect(v4.lift(2)).toEqual([0, 0, STATUS_UNAVAILABLE, -Infinity, true, NaN]);
+    expect(v4.wind(0, WIND_LIFT_MODE)).toEqual(wind);
+    expect(routeInputs(bytes, cellBytes).lift(3)).toEqual([2700, 1100, STATUS_VALID, 1650, false, NaN]);
+    view.setInt16(7, 1660, true);
+    expect(() => v4.lift(0)).toThrow('Bad route lift');
+    view.setInt16(2 * cellBytes + 7, 0, true);
+    expect(() => v4.lift(2)).toThrow('Bad route lift');
+    expect(() => writeRouteCell(view, 0, [2700, 1100, STATUS_VALID, 40_000, false, 580], wind, wind, cellBytes, false, 'v4')).toThrow('Route ground out of range');
+  }
+});
+
+it('takes the lowest ground from a v4 copy and the cell ground from a v3 copy (#1987)', async () => {
+  const encoded: Uint8Array[] = [];
+  await buildMapDataXcLattice({ ...common, provider: source(), capture: captureRouteFrames(async (_, bytes) => { encoded.push(bytes!); }) });
+  // The same copy with each present cell's lowest ground 200 m under its lift ground, as v4 stores it.
+  const v4 = encoded.map(bytes => {
+    const out = bytes.slice(), view = new DataView(out.buffer), inputs = routeInputs(bytes);
+    for (let cell = 0; cell * ROUTE_CELL_BYTES < out.length; cell++) {
+      const lift = inputs.lift(cell);
+      if (!lift) continue;
+      const [msl, agl, , crest] = lift;
+      view.setInt16(cell * ROUTE_CELL_BYTES + 5, crest === -Infinity ? -32768 : crest, true);
+      view.setInt16(cell * ROUTE_CELL_BYTES + 7, crest === -Infinity ? -32768 : Math.min(crest, msl - agl) - 200, true);
+    }
+    return out;
+  });
+  const selection = { ...common, window, provider: unread };
+  const v3Copy = await buildMapDataXcLattice({ ...selection, readRouteWindow: select(encoded, nativeGrid) });
+  const v4Copy = await buildMapDataXcLattice({
+    ...selection, async readRouteWindow(xs, ys) { return Object.assign((await select(v4, nativeGrid)(xs, ys))!, { version: 'v4' as const }); }
+  });
+  const center = Math.floor(v3Copy.covered.length / 2);
+  expect(v3Copy.lowGroundM).toEqual(v3Copy.groundM);
+  expect(v4Copy.groundM).toEqual(v3Copy.groundM);
+  expect(v4Copy.groundM[center]).toBe(500);
+  expect(v4Copy.lowGroundM![center]).toBe(400);
+});
+
 it('rejects invalid compact wind or lost crest data', () => {
   const bytes = new Uint8Array(ROUTE_CELL_BYTES), view = new DataView(bytes.buffer);
   bytes[0] = 128;
