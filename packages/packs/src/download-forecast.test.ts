@@ -487,6 +487,37 @@ it('keeps a pack retry behind Retry-After and cancels its wait', async () => {
   } finally { vi.useRealTimers(); }
 });
 
+it('holds the hourly map only where a GFS map goes on into the outlook (#1546)', async () => {
+  const LONG = '20261030T000000Z-44444444-4444-4444-8444-444444444444';
+  const cycle = '2026-10-30T00:00:00.000Z', cycleMs = Date.parse(cycle);
+  const frameAt = (hour: number, stepHours: number) => ({
+    id: `f${String(hour).padStart(3, '0')}`,
+    validTime: new Date(cycleMs + hour * 3_600_000).toISOString(),
+    intervalStart: new Date(cycleMs + (hour - stepHours) * 3_600_000).toISOString(),
+    intervalEnd: new Date(cycleMs + hour * 3_600_000).toISOString()
+  });
+  const hourly = Array.from({ length: 72 }, (_, i) => frameAt(i + 1, 1)), outlook = Array.from({ length: 11 }, (_, i) => frameAt(75 + i * 3, 3));
+  manifests.set(LONG, fixtureManifestV5({ buildId: LONG, cycle, expiresAt: '2026-11-02T00:00:00.000Z', mapData: { sha256: sha, bytes: 100 },
+    frames: [...hourly, ...outlook], mapFrameCount: hourly.length + outlook.length }));
+  try {
+    const at = cycleMs + 3_600_000, net = network({ buildId: LONG, cycle, routePacks: true });
+    const env = { ...deps(net.fetchImpl), now: () => at };
+    const pack = await createPack(db, { id: 'long-map', name: 'Alps', bounds: BOUNDS }, at);
+    expect((await syncPack(env, pack.id, live)).whole).toBe(true);
+    expect(net.seen.some(url => url.includes('/data/f072'))).toBe(true);
+    for (const frame of outlook) expect(net.seen.some(url => url.includes(`/data/${frame.id}`))).toBe(false);
+    // Held whole: the next sync reads nothing of the run again (no re-plan), and no route day past the hourly map.
+    const again = network({ buildId: LONG, cycle, routePacks: true });
+    expect((await syncPack({ ...env, fetch: again.fetchImpl }, pack.id, live)).whole).toBe(true);
+    expect(again.seen.filter(url => url.includes(`/runs/${LONG}/`))).toEqual([]);
+    // The day the hourly map ends in stays whole; none after it.
+    expect(net.seen.filter(url => /route-pack.*day=([4-9])/.test(url))).toEqual([]);
+    await deletePack(env, pack.id);
+  } finally {
+    manifests.delete(LONG);
+  }
+});
+
 it('late 3-hourly run includes selected cold host frame', async () => {
   const LATE = '20261030T000000Z-33333333-3333-4333-8333-333333333333';
   const cycle = '2026-10-30T00:00:00.000Z', cycleMs = Date.parse(cycle);

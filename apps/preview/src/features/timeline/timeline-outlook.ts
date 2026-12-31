@@ -5,19 +5,20 @@ import type { TimelineFrame } from './timeline-model';
 import type { StarPaint, TimelineLink } from './timeline-types';
 
 /**
- * The Clock's outlook, loaded once a build has frames past the map (`tail`) or the Clock asks for its `link`.
- * Chips follow the Windgram's best-day rule (`classifyForecastDays`): each of `days`, then the outlook days past the map,
- * then the link chip.
+ * The Clock's outlook, loaded once a build has frames past its hourly map (the first `hourly` of `frames`, then any past
+ * the map in `tail`) or the Clock asks for its `link`. Chips follow the Windgram's best-day rule (`classifyForecastDays`):
+ * each of `days`, outlook ones among them, then the outlook days past the map, then the link chip.
  */
-export function outlookChips(days: readonly DayGroup[], frames: readonly TimelineFrame[], tail: readonly TimelineFrame[], timeZone: string, link: TimelineLink | null = null): Chip[] {
-  const classified = new Map(classifyForecastDays([...frames, ...tail], index => index < frames.length, timeZone).map(day => [day.day, day]));
+export function outlookChips(days: readonly DayGroup[], frames: readonly TimelineFrame[], tail: readonly TimelineFrame[], timeZone: string, link: TimelineLink | null = null, hourly = frames.length): Chip[] {
+  const classified = new Map(classifyForecastDays([...frames, ...tail], index => index < hourly, timeZone).map(day => [day.day, day]));
   const chip = (group: DayGroup): Chip => {
     const day = classified.get(group.day);
+    // A chip's own map frames are its `indices`; its `tail` holds only the outlook's frames past the map.
     return { ...group, outlook: day?.kind === 'outlook',
-      tail: day?.tail.map(index => ({ id: tail[index - frames.length]!.id, ms: Date.parse(tail[index - frames.length]!.validTime) })) ?? [] };
+      tail: day?.tail.filter(index => index >= frames.length).map(index => ({ id: tail[index - frames.length]!.id, ms: Date.parse(tail[index - frames.length]!.validTime) })) ?? [] };
   };
-  const more = link ? linkDay(frames, timeZone) : null;
-  return [...days.map(chip), ...[...classified.values()].filter(day => day.kind === 'outlook' && !day.map.length).map(day => chip({ day: day.day, indices: [] })),
+  const more = link ? linkDay(frames, timeZone) : null, mapped = new Set(days.map(group => group.day));
+  return [...days.map(chip), ...[...classified.values()].filter(day => day.kind === 'outlook' && !mapped.has(day.day)).map(day => chip({ day: day.day, indices: [] })),
     ...more && link ? [{ day: more, indices: [], outlook: true, link, tail: [] }] : []];
 }
 

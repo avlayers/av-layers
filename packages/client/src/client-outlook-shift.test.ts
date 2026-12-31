@@ -101,9 +101,14 @@ describe('outlookShifts', () => {
     expect(comparableRuns(fine('2026-12-10T12:00:00Z', 'x'), fine('2026-12-10T06:00:00Z', 'y'))).toBe(true);
   });
 
-  it('reads a manifest without mapFrameCount as all map, so marks nothing', () => {
-    const now = build('2026-12-10T12:00:00Z'); delete (now.manifest as { mapFrameCount?: number }).mapFrameCount;
-    expect(outlookShifts({ build: now, stars: stars(75, NOW) }, { build: build('2026-12-10T06:00:00Z'), stars: stars(75, WAS) }, 'Africa/Johannesburg').size).toBe(0);
+  it('marks the same outlook days when the map goes on past the hourly map (#1546)', () => {
+    const shifts = (mapped: boolean) => {
+      const now = build('2026-12-10T12:00:00Z');
+      if (mapped) delete (now.manifest as { mapFrameCount?: number }).mapFrameCount;
+      return [...outlookShifts({ build: now, stars: stars(75, NOW) }, { build: build('2026-12-10T06:00:00Z'), stars: stars(75, WAS) }, 'Africa/Johannesburg').keys()];
+    };
+    expect(shifts(false).length).toBeGreaterThan(0);
+    expect(shifts(true)).toEqual(shifts(false));
   });
 
   it('marks a day only where the previous run holds every daytime tail frame, so a longer gap leaves a partial day', () => {

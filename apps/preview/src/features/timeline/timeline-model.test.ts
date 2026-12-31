@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { selectHostFrame } from '@av/client';
+import { selectHostFrame, type PinnedBuild } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { committedFrame, frameIndexFor } from './timeline-model';
@@ -38,6 +38,14 @@ describe('committedFrame', () => {
     const committed = committedFrame(build, frames[1]!.validTime, Date.now());
     expect(committed.id).toBe(frames[1]!.id);
     expect(committed.validTime).toBe(frames[1]!.validTime);
+  });
+
+  it('opens an offline pack past its hourly map on the last frame it holds (#1546)', () => {
+    const base = fixtureBuild(), cycle = '2026-12-10T12:00:00Z', hour = (lead: number) => new Date(Date.parse(cycle) + lead * 3_600_000).toISOString();
+    const frames = [71, 72, 75, 78].map(lead => ({ ...base.manifest.frames[0]!, id: `f${lead}`, validTime: hour(lead) }));
+    const build = (fromDevice: boolean) => ({ ...base, ...fromDevice ? { fromDevice } : {}, manifest: { ...base.manifest, model: 'gfs', cycle, frames, mapFrameCount: 4 } }) as PinnedBuild;
+    expect(committedFrame(build(false), hour(78), Date.parse(cycle)).id).toBe('f78');
+    expect(committedFrame(build(true), hour(78), Date.parse(cycle)).id).toBe('f72');
   });
 
   it('keeps the committed time when a replacement model has a different grid', () => {

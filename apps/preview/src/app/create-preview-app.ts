@@ -1,5 +1,5 @@
 import { computed, effect, untracked } from '@preact/signals';
-import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, type GeoPoint, type PinnedBuild } from '@av/client';
+import { AUTO_MODEL_ID, drawableFrames, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, type GeoPoint, type PinnedBuild } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { publishClearances } from '../features/controls/clearances';
@@ -422,7 +422,7 @@ export function createPreviewApp(options: {
       preferredIndices = indices;
       const current = ctx.build(), selected = ctx.selectedFrame();
       if (!current || !selected) return;
-      const frames = renderedFrames(current.manifest).map(frame => frame.id);
+      const frames = drawableFrames(current).map(frame => frame.id);
       const constrained = constrainedNetwork(), bounded = offWifi();
       const intent = frameIntent(frames, selected, state.scrubDirection, indices.flatMap(index => frames[index] ?? []), constrained, bounded);
       state.targetFrames = constrained || bounded ? intent.frames.slice(0, intent.near) : intent.frames;
@@ -559,7 +559,7 @@ export function createPreviewApp(options: {
     const stepWith = (pick: (frames: ReturnType<typeof renderedFrames>, index: number, step: number) => number, step: number) => {
       const current = ctx.build();
       if (!current || !ctx.forecastSession.ensureLive()) return false;
-      const frames = renderedFrames(current.manifest), next = pick(frames, frames.findIndex(frame => frame.id === ctx.selectedFrame()), step);
+      const frames = drawableFrames(current), next = pick(frames, frames.findIndex(frame => frame.id === ctx.selectedFrame()), step);
       if (next < 0) return false;
       ops.selectIndex(next, 'replace');
       return true;

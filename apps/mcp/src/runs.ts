@@ -1,5 +1,5 @@
 import { DAY_MS as DAY, HOUR_MS, MINUTE_MS } from '@av/contracts/time';
-import { classifyForecastDays, LIFT_LAYERS, lateRun, localMs, resolveAutoBuild, runCycle, timeZoneOffsetMinutesAt, zoneClock, type ApiClient, type GeoPoint, type PinnedBuild } from '@av/client';
+import { classifyForecastDays, hourlyFrameCount, LIFT_LAYERS, lateRun, localMs, resolveAutoBuild, runCycle, timeZoneOffsetMinutesAt, zoneClock, type ApiClient, type GeoPoint, type PinnedBuild } from '@av/client';
 import { withinGeographicBounds } from '@av/contracts/geometry';
 import { getProduct } from '@av/contracts/models';
 import { DEFAULT_MODEL } from '@av/contracts/model-options';
@@ -88,8 +88,8 @@ export const covers = (model: ModelId, place: Place) => { const product = getPro
 
 /** The frames of `date` a run maps hourly or has as outlook points, as the `point` tool sorts them, with their times; `tail` holds a map day's three-hourly points past the hourly map. */
 export function dayFrames({ manifest }: PinnedBuild, date: string, timeZone: string) {
-  const mapped = new Set(renderedFrames(manifest).map(frame => frame.id));
-  const day = classifyForecastDays(manifest.frames, index => mapped.has(manifest.frames[index]!.id), timeZone).find(row => row.day === date);
+  const hourly = hourlyFrameCount(manifest);
+  const day = classifyForecastDays(manifest.frames, index => index < hourly, timeZone).find(row => row.day === date);
   const timed = (list: readonly number[]) => new Map(list.map(at => [at, Date.parse(manifest.frames[at]!.validTime)]));
   if (!day || day.kind === 'dropped') return null;
   return day.kind === 'map' ? { kind: day.kind, frames: timed(day.map), tail: timed(day.tail) } : { kind: day.kind, frames: timed([...day.map, ...day.tail]), tail: timed([]) };

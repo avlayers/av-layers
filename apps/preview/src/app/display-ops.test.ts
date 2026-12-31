@@ -27,6 +27,41 @@ function link(model: string, lat: number, { outlook = true, point = null as { la
   return update.mock.calls[0]![4] as { name: string; outlook: boolean } | null;
 }
 
+/** What `updateTimeUi` hands the Clock for a GFS build mapped past its hourly 72 h: frames, tail ids and hourly count. */
+function longMap(fromDevice: boolean, live: object) {
+  const base = fixtureBuild(), cycle = '2026-12-10T12:00:00Z', hours = [71, 72, 75, 78];
+  const frames = hours.map(hour => ({ id: `f${hour}`, validTime: new Date(Date.parse(cycle) + hour * 3_600_000).toISOString() }));
+  const build = { ...base, fromDevice, manifest: { ...base.manifest, model: DEFAULT_MODEL, cycle, frames, mapFrameCount: 3 } };
+  return {
+    store: { writer: {}, view: { overlay: { value: {} } } }, state: { targetFrames: [] }, live: { ...live, map: { getCenter: () => ({ lat: 47, lng: 8 }) } },
+    build: () => build, selectedFrame: () => null, forecast: () => ({ expired: false, mapFailed: false, timeZone: 'UTC' }),
+    intent: () => ({ requestedTime: null, requestedRun: null, model: DEFAULT_MODEL }), forecastSession: { outlook: () => false, autoNext: () => null }
+  } as unknown as PreviewContext;
+}
+
+function clockFrames(fromDevice: boolean): [string[], string[], number] {
+  const update = vi.fn();
+  createDisplayOps(longMap(fromDevice, { timeline: { update } }), {} as PreviewOps).updateTimeUi();
+  const [shown, , , tail, , hourly] = update.mock.calls[0]! as [{ id: string }[], unknown, unknown, { id: string }[], unknown, number];
+  return [shown.map(frame => frame.id), tail.map(frame => frame.id), hourly];
+}
+
+it('hands the Clock the hourly map\'s length, and offline only the hourly map a pack holds (#1546)', () => {
+  expect(clockFrames(false)).toEqual([['f71', 'f72', 'f75'], ['f78'], 2]);
+  // A pack holds the hourly map only: its mapped days after stay outlook chips.
+  expect(clockFrames(true)).toEqual([['f71', 'f72'], ['f75', 'f78'], 2]);
+});
+
+it('counts readiness offline over the frames a pack holds only, so the Clock does not wait on the rest (#1546)', () => {
+  const total = (fromDevice: boolean) => {
+    const setReadiness = vi.fn();
+    createDisplayOps(longMap(fromDevice, { timeline: { setReadiness } }), { fieldLeads: () => false } as unknown as PreviewOps).updatePreparation();
+    return setReadiness.mock.calls[0]!.slice(0, 2);
+  };
+  expect(total(false)).toEqual([3, 3]);
+  expect(total(true)).toEqual([2, 2]);
+});
+
 const GFS = { name: 'GFS', outlook: true };
 
 it('ends a regional model Clock in the GFS link only online, inside GFS\'s latitude band, once GFS publishes its outlook', () => {

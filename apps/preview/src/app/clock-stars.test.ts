@@ -307,6 +307,16 @@ it('reads the previous run only for ready stars on a GFS build with outlook days
   prior.get.mockReset();
 });
 
+it('reads the previous run for a GFS build whose map goes on past the hourly map (#1546)', async () => {
+  prior.create.mockReset();
+  const cycle = '2026-12-10T12:00:00Z', frame = (hour: number) => ({ id: `f${hour}`, validTime: new Date(Date.parse(cycle) + hour * 3_600_000).toISOString() });
+  // Every frame on the map, f075 past the hourly 72 h: still outlook days.
+  const long = { manifest: { model: 'gfs', cycle, buildId: 'g12', layers: ['star-rating'], mapFrameCount: 2, frames: [frame(72), frame(75)] }, retained: [] } as unknown as PinnedBuild;
+  const t = setup({ build: long });
+  t.stars.settled(); await vi.advanceTimersByTimeAsync(600); await flush();
+  expect(prior.create).toHaveBeenCalledTimes(1);
+});
+
 it('reads the previous run at the open point', async () => {
   prior.get.mockReset();
   const point = { lat: -26.2, lon: 28 }, t = setup({ build: gfs(), hours: [{ id: 't1', validMs: 0, stars: 2 }], point });

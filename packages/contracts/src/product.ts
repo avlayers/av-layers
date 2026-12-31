@@ -238,6 +238,20 @@ export function sourceIntervalHours(product: Pick<ProductDefinition, 'intervalHo
   return product.intervalChange && hour >= product.intervalChange.fromHour ? product.intervalChange.hours : product.intervalHours;
 }
 
+/**
+ * Where `hours` stop being hourly: the last hourly hour and the step after it. Past it a model's frames are the less certain
+ * outlook, on the map or not. Undefined for a schedule that never widens.
+ */
+export function hourlyTail(hours: readonly number[]): readonly [lastHourly: number, stepHours: number] | undefined {
+  const i = hours.findIndex((hour, index) => index > 0 && hour - hours[index - 1]! > 1);
+  return i > 0 ? [hours[i - 1]!, hours[i]! - hours[i - 1]!] : undefined;
+}
+
+/** The last hour of `product`'s hourly map: its map end, or the end of its hourly prefix (`hourlyTail`) where that comes first. */
+export function hourlyMapEndHour(product: Pick<ProductDefinition, 'frameHours' | 'mapEndHour'>): number {
+  return Math.min(product.mapEndHour ?? Math.max(...product.frameHours), hourlyTail(product.frameHours)?.[0] ?? Infinity);
+}
+
 /** Map rasters and fine samples use the selected forecast prefix. */
 export function mapFrameCount(product: Pick<ProductDefinition, 'frameHours' | 'mapEndHour'>): number {
   const end = product.mapEndHour;

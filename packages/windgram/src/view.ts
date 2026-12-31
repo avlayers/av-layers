@@ -149,7 +149,7 @@ export function createPointView(build: PinnedBuild, point: GeoPoint, timeZone: s
       }
       const kept = made.get(t);
       if (kept?.now === now && kept.next === next && kept.ground === ground) return kept.hour;
-      const served = hourFrom({ now, next }, build, { at: ms, hour: hourOfDay(clock, ms), validAt: when.now.at, rough: when.next.shown ? null : 'outlook' });
+      const served = hourFrom({ now, next }, build, { at: ms, hour: hourOfDay(clock, ms), validAt: when.now.at, rough: when.next.hourly ? null : 'outlook' });
       const hour = served && { ...served, lift: asOnCard(served.lift, now, build, ground) };
       made.set(t, { now, next, ground, hour });
       return hour;

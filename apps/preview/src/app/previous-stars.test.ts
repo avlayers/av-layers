@@ -8,11 +8,11 @@ const iso = (ms: number) => new Date(ms).toISOString();
 /** GFS-like: map frames to +72 h (1 h), then 3-hourly to +168 h. */
 const HOURS = [...Array.from({ length: 72 }, (_, i) => i + 1), ...Array.from({ length: 32 }, (_, i) => 75 + i * 3)];
 
-function build(id: string, cycle: string, { hash = 'a', retained = [] as string[][] } = {}): PinnedBuild {
+function build(id: string, cycle: string, { hash = 'a', retained = [] as string[][], map = 72 } = {}): PinnedBuild {
   const start = Date.parse(cycle);
   const frames = HOURS.map(hour => ({ id: `f${String(hour).padStart(3, '0')}`, validTime: iso(start + hour * HOUR),
     intervalStart: iso(start + (hour - (hour <= 72 ? 1 : 3)) * HOUR), intervalEnd: iso(start + hour * HOUR) }));
-  return { manifest: { model: 'gfs', buildId: id, cycle, frames, mapFrameCount: 72, method: { id: 'm', hash },
+  return { manifest: { model: 'gfs', buildId: id, cycle, frames, mapFrameCount: map, method: { id: 'm', hash },
     descriptors: { layers: { 'star-rating': { methodId: 'v6' } }, methods: { v6: {} } }, surfaces: [{ kind: 'native', layers: ['star-rating'], coverage: { hash: 'c' } }] },
   retained: retained.map(([buildId, at, expires]) => ({ buildId, cycle: at, expiresAt: expires ?? iso(Date.parse(at!) + 48 * HOUR) })) } as unknown as PinnedBuild;
 }
@@ -54,6 +54,14 @@ it('reads the previous run once, in the background, over the frames past the map
   t.previous.get(now, { lat: 9, lon: 9 });
   await settle();
   expect(heard).toHaveBeenCalledTimes(1);
+});
+
+it('compares the same outlook frames when the map goes on past the hourly map (#1546)', async () => {
+  const t = setup({ p06: build('p06', '2026-12-10T06:00:00Z', { map: 103 }) });
+  t.previous.get(build('n12', '2026-12-10T12:00:00Z', { retained: [['p06', '2026-12-10T06:00:00Z']], map: 103 }), at);
+  await settle();
+  const request = t.fieldSeries.mock.calls[0]![1] as unknown as { frames: string[] };
+  expect([request.frames[0], request.frames.at(-1), request.frames.length]).toEqual(['f081', 'f168', 30]);
 });
 
 it('reuses a build the Clock showed and its stars there: no read after Update', async () => {
