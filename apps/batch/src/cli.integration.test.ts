@@ -8,10 +8,9 @@ import { getProduct, MODEL_IDS } from '@av/contracts/models';
 import { planWholeDomainGrid, renderedLayers, RETENTION_DAYS } from '@av/contracts';
 import { BUILD_BUDGETS } from './capacity.js';
 
-const fake = vi.hoisted(() => ({ build: vi.fn(), read: vi.fn(), storage: vi.fn(), proof: vi.fn(), sweep: vi.fn() }));
+const fake = vi.hoisted(() => ({ build: vi.fn(), read: vi.fn(), storage: vi.fn(), proof: vi.fn() }));
 vi.mock('./build.js', () => ({ buildProduct: fake.build }));
 vi.mock('./input-proof.js', () => ({ proveForecastInputs: fake.proof }));
-vi.mock('./wind-series.js', () => ({ sweepWindSeries: fake.sweep }));
 vi.mock('./local-file.js', async importOriginal => ({ ...await importOriginal<typeof import('./local-file.js')>(), readLocalFile: fake.read }));
 vi.mock('./storage.js', () => ({ r2Storage: fake.storage }));
 import { runBatch } from './cli.js';
@@ -24,7 +23,6 @@ const catalogRef = { key: `terrain/catalogs/${'c'.repeat(64)}.json`, sha256: 'c'
 beforeEach(() => {
   vi.clearAllMocks();
   fake.proof.mockResolvedValue([{ hour: 6 }]);
-  fake.sweep.mockResolvedValue({ model: 'gfs', dryRun: true, deleted: 0 });
   vi.spyOn(console, 'log').mockImplementation(() => {});
   fake.build.mockResolvedValue('output/manifest.json');
   fake.read.mockResolvedValue(Buffer.from(JSON.stringify(catalogRef)));
@@ -34,18 +32,8 @@ beforeEach(() => {
 const untouched = (...mocks: Mock[]) => { for (const mock of mocks) expect(mock).not.toHaveBeenCalled(); };
 
 it.each(['constructor', 'toString', 'unknown'])('rejects unknown command %s', async command => {
-  await expect(runBatch([command])).rejects.toThrow(`Unknown command "${command}"; commands: build, capacity, input-proof, sweep-series, validate`);
+  await expect(runBatch([command])).rejects.toThrow(`Unknown command "${command}"; commands: build, capacity, input-proof, validate`);
   expect(fake.build).not.toHaveBeenCalled();
-});
-
-it('runs sweep-series with --dry-run, --grace-minutes, and retired model slugs', async () => {
-  await runBatch(['sweep-series', '--model', 'retired-model', '--dry-run', '--grace-minutes', '30']);
-  expect(fake.storage).toHaveBeenCalledOnce();
-  expect(fake.sweep).toHaveBeenCalledWith({}, 'retired-model', { dryRun: true, graceMs: 1_800_000 });
-  await expect(runBatch(['sweep-series'])).rejects.toThrow('--model must be a lowercase model slug');
-  await expect(runBatch(['sweep-series', '--model', '../bad'])).rejects.toThrow('--model must be a lowercase model slug');
-  await expect(runBatch(['sweep-series', '--model', 'gfs', '--grace-minutes=-5'])).rejects.toThrow('--grace-minutes must be a non-negative number');
-  await expect(runBatch(['sweep-series', '--model', 'gfs', '--grace-minutes', ''])).rejects.toThrow('--grace-minutes must be a non-negative number');
 });
 
 it.each([['--help'], ['build', '--help'], ['capacity', '-h']])('prints usage for %j', async (...args) => {

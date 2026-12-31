@@ -9,7 +9,6 @@ Invoke `pnpm exec node --import tsx apps/batch/src/cli.ts COMMAND` with the opti
 - `build`: `--model <string>`, `--out <string>`, `--cycle <string>`, `--cache-dir <string>`, `--source-store-dir <string>`, `--terrain-catalog-ref <string>`, `--terrain-store-dir <string>`.
 - `capacity`: `--model <string>`, `--cadence-hours <string>`, `--retention-days <string>`.
 - `input-proof`: `--model <string>`, `--cycle <string>`, `--cache-dir <string>`, `--source-store-dir <string>`, `--hour <string> (repeatable)`.
-- `sweep-series`: `--model <string>`, `--dry-run`, `--grace-minutes <string>`.
 - `validate`: `--manifest <string>`, `--receipts-only`.
 
 ## Terrain CLI

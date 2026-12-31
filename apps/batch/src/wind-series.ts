@@ -1,11 +1,10 @@
-import { HOUR_MS } from '@av/contracts/time';
 import { createHash } from 'node:crypto';
 import { encodeBoundedJson, parseBoundedJson, type ModelId, type StoredModelPointer } from '@av/contracts';
 import { parseWindFrame, windDataSchema, windFrameLayout, windFrameParts } from '@av/contracts/wind-data';
 import { SERIES_INDEX_JSON_TOKENS, SERIES_INDEX_LIMIT, seriesPartSlots, seriesPrefix, seriesWindow, windSeriesSchema, type WindSeries } from '@av/contracts/wind-series';
 import { runConcurrent } from './concurrent.js';
 import { writeImmutable } from './immutable-upload.js';
-import { deleteIndexedCopyObjects, indexedCopySurvivors, pruneIndexedCopies, retainedIndexedCopies } from './indexed-copy-retention.js';
+import { pruneIndexedCopies } from './indexed-copy-retention.js';
 import { sha256 } from './local-file.js';
 import { readPointer } from './publication.js';
 import type { ObjectStorage } from './storage.js';
@@ -82,96 +81,6 @@ async function copy(store: ObjectStorage, model: ModelId, entry: Entry & { mapDa
   const index = encodeBoundedJson(windSeriesSchema.parse({ version: 1, model, buildId, mapData: entry.mapData, frames: root.frames.map(frame => frame.id), kinds } satisfies WindSeries), SERIES_INDEX_LIMIT, SERIES_INDEX_JSON_TOKENS);
   await writeImmutable(store, `${prefix}/index.json`, index, { contentType: 'application/json', signal });
   return { objects: objects + 1, bytes: bytes + index.length };
-}
-
-/** Default object-age grace window for reconciling `series/v1/<model>/`: exceeds the 45-minute series workflow timeout. */
-export const SERIES_SWEEP_GRACE_MS = 2 * HOUR_MS;
-
-interface WindSeriesSweepOutcome {
-  model: string;
-  dryRun: boolean;
-  observedAt: string;
-  graceMs: number;
-  latestBuildId: string | null;
-  kept: string[];
-  /** Unreferenced build prefixes skipped because at least one object is younger than `graceMs`. */
-  skippedActive: string[];
-  eligible: { builds: string[]; objects: number; bytes: number };
-  deleted: number;
-}
-
-const MODEL_SLUG = /^[a-z0-9-]+$/;
-
-/**
- * Reconciles `series/v1/<model>/` against live pointers, removing orphaned or retired prefixes whose objects are all
- * older than `graceMs`. Re-reads the pointer after listing so concurrent publication or rollback preserves active
- * copies; skips deletion if a live pointer disappears mid-sweep. Deletes `index.json` before data chunks.
- */
-export async function sweepWindSeries(
-  store: ObjectStorage,
-  model: string,
-  options: { dryRun?: boolean; graceMs?: number; now?: number; signal?: AbortSignal } = {}
-): Promise<WindSeriesSweepOutcome> {
-  if (!MODEL_SLUG.test(model)) throw new Error(`Invalid model ID: ${model}`);
-  const graceMs = options.graceMs ?? SERIES_SWEEP_GRACE_MS;
-  if (!Number.isFinite(graceMs) || graceMs < 0) throw new Error('Invalid grace window');
-  const now = options.now ?? Date.now();
-  const dryRun = options.dryRun ?? false;
-  const { signal } = options;
-  signal?.throwIfAborted();
-
-  const { pointer: before } = await readPointer(store, model as ModelId, signal);
-  signal?.throwIfAborted();
-  const root = seriesPrefix(model, '');
-  const objects = await store.list(root, signal);
-  signal?.throwIfAborted();
-  const { pointer: after } = await readPointer(store, model as ModelId, signal);
-  signal?.throwIfAborted();
-
-  const byBuild = new Map<string, typeof objects>();
-  for (const object of objects) {
-    const id = object.key.slice(root.length).split('/')[0]!;
-    if (!id) continue;
-    const group = byBuild.get(id) ?? [];
-    group.push(object);
-    byBuild.set(id, group);
-  }
-
-  // A pointer vanishing mid-sweep is ambiguous; preserve existing copies instead of deleting blindly.
-  if (before && !after) {
-    const kept = [...byBuild.keys()].filter(id => retainedIndexedCopies(before, before.latestBuildId).has(id)).sort();
-    return { model, dryRun, observedAt: new Date(now).toISOString(), graceMs, latestBuildId: null, kept, skippedActive: [], eligible: { builds: [], objects: 0, bytes: 0 }, deleted: 0 };
-  }
-
-  const keep = !after
-    ? new Set<string>()
-    : !before
-      ? retainedIndexedCopies(after, after.latestBuildId)
-      : indexedCopySurvivors(before, after, before.latestBuildId)!;
-
-  const cutoff = now - graceMs;
-  const kept: string[] = [], skippedActive: string[] = [], eligibleBuilds: string[] = [], toDelete: string[] = [];
-  let eligibleBytes = 0;
-  for (const [id, group] of byBuild) {
-    if (keep.has(id)) { kept.push(id); continue; }
-    if (group.some(object => object.lastModified.getTime() > cutoff)) { skippedActive.push(id); continue; }
-    eligibleBuilds.push(id);
-    for (const object of group) { toDelete.push(object.key); eligibleBytes += object.size ?? 0; }
-  }
-  kept.sort(); skippedActive.sort(); eligibleBuilds.sort();
-
-  if (!dryRun && toDelete.length) await deleteIndexedCopyObjects(store, root, 'index.json', toDelete, signal);
-  return {
-    model,
-    dryRun,
-    observedAt: new Date(now).toISOString(),
-    graceMs,
-    latestBuildId: after?.latestBuildId ?? null,
-    kept,
-    skippedActive,
-    eligible: { builds: eligibleBuilds, objects: toDelete.length, bytes: eligibleBytes },
-    deleted: dryRun ? 0 : toDelete.length
-  };
 }
 
 /**
