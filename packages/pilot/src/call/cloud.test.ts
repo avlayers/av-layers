@@ -109,8 +109,9 @@ describe('cloud that the forecast does not tell', () => {
   const lift = noon().lift;
   it('leaves the call open: the kind of the cumulus', () => {
     expect(say(noon({ lift: { ...lift, clouds: null } }))).toBe('ok? cloud-unchecked');
-    /* without thermals there are none */
-    expect(say(noon({ lift: { ...lift, clouds: null, climb: 0 } }))).toBe('ok');
+    /* cumulus can spread also where the thermals are too weak to climb */
+    expect(say(noon({ lift: { ...lift, clouds: null, climb: 0 } }))).toBe('ok? cloud-unchecked');
+    expect(say(noon({ lift: { ...lift, clouds: 'none', climb: 0 } }))).toBe('ok');
   });
   it('leaves the call open: the middle cloud, for a launch at its height', () => {
     const high = { at: slope({ alt: 3500 }) };

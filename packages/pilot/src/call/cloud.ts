@@ -31,7 +31,7 @@ function unplacedNear({ hour: { cover }, unplaced }: Air, z: number, gap: number
 }
 /** Whether the forecast does not tell if there is any cumulus, or middle cloud up to this height. */
 const canHideCloud = ({ cover, bands, lift }: Hour, z: number): boolean =>
-  (lift.clouds === null && lift.climb !== 0) || (cover.all === null && cover.mid === null && z > bands.low);
+  lift.clouds === null || (cover.all === null && cover.mid === null && z > bands.low);
 
 /** Worst first. Of two equal ones the layer that contains the pilot comes first, then the one above. */
 const WORST = ['no', 'care', 'ok'] as const;

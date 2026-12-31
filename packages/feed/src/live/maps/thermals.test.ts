@@ -39,11 +39,11 @@ it('has spreading cumulus where the thermals tell it, and still ends only at the
     expect(flagged({ tier: () => tier })).toMatchObject({ clouds: 'spread', base: 2700, top });
   expect(flagged({ tier: () => null, base: () => null })).toMatchObject({ clouds: 'spread', base: null, top: 2900 });
 });
-it('does not rule out cumulus while the flag of the thermals is not known', () => {
-  const kinds = [CLOUD_BLUE, CLOUD_MAYBE, CLOUD_CUMULUS, CLOUD_SPREADS].map(
-    tier => lift({ spreads: () => null, tier: () => tier }).clouds
-  );
-  expect(kinds).toEqual([null, null, 'cumulus', 'spread']);
+it('does not rule out cumulus, nor that they spread, while the flag of the thermals is not known', () => {
+  const unflagged = (tier: number) => lift({ spreads: () => null, tier: () => tier });
+  const kinds = [CLOUD_BLUE, CLOUD_MAYBE, CLOUD_CUMULUS, CLOUD_SPREADS].map(tier => unflagged(tier).clouds);
+  expect(kinds).toEqual([null, null, 'spread', 'spread']);
+  expect(unflagged(CLOUD_CUMULUS)).toMatchObject({ base: 2700, top: 2700 });
 });
 it('is null if it is not known, and none if the model has none', () => {
   const dry = { top: null, depth: null };

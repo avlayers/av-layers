@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { FieldMosaic } from '@av/client';
+import type { FieldMosaic, LiftMosaic } from '@av/client';
 import { STATUS_NO_LIFT, STATUS_UNAVAILABLE, SUPPORT_CLOUD_CAPPED, SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
-import { CLOUD_BLUE, CLOUD_CUMULUS, CLOUD_MAYBE, CLOUD_TIER_SHIFT, WIND_HEIGHTS } from '@av/contracts/wind-data';
+import {
+  CLOUD_BLUE,
+  CLOUD_CUMULUS,
+  CLOUD_MAYBE,
+  CLOUD_SPREADS,
+  CLOUD_TIER_SHIFT,
+  WIND_HEIGHTS
+} from '@av/contracts/wind-data';
 import { call, callText, DEFAULT_LIMITS, facts, kmh, latLon, type Call, type Spot } from '@av/pilot';
 import { windAt, type Hour, type Level } from '@av/air';
 import { LOOSE } from '../../../../pilot/test/limits.ts';
@@ -378,7 +385,11 @@ describe('a mark on the map', () => {
       const FAILED = new Error('503');
       const thermals = (flags: number): FieldMosaic => evenly(2, flags);
       const cloudBase = (tier: number, base = 2900): FieldMosaic => evenly(base, tier << CLOUD_TIER_SHIFT);
-      const markOf = (velocity: FieldMosaic | Error, base: FieldMosaic | Error, lift = evenLift(2900, 1900)) =>
+      const markOf = (
+        velocity: FieldMosaic | Error,
+        base: FieldMosaic | Error,
+        lift: LiftMosaic | null = evenLift(2900, 1900)
+      ) =>
         markHour(1000, () => windOf(NE10), columnOf(detailHour(1000, NE10)), SPOT, {
           layers: { 'thermal-velocity': velocity, 'surface-lcl-msl': base },
           lift
@@ -404,18 +415,30 @@ describe('a mark on the map', () => {
         expect(mark.lift.clouds).toBe('none');
         expect(callOf(mark, SPOT)).toMatchObject({ verdict: 'ok', soft: false });
       });
-      it('leaves the cloud check open with the flag alone, also without lift', async () => {
-        const mark = await markOf(thermals(SUPPORT_OVERDEVELOPED), FAILED, evenLift(1000, 0, STATUS_NO_LIFT));
-        expect(mark.lift).toMatchObject({ climb: 0, base: null, clouds: 'spread' });
-        expect(callOf(mark, SPOT)).toMatchObject(OPEN);
-      });
-      it.each([
-        ['the tile of the flag failed', FAILED],
-        ['its value is not valid', thermals(STATUS_UNAVAILABLE | SUPPORT_OVERDEVELOPED)]
-      ])('leaves the cloud check open where %s', async (_, velocity) => {
-        const mark = await markOf(velocity, cloudBase(CLOUD_BLUE));
-        expect(mark.lift.clouds).toBeNull();
-        expect(callOf(mark, SPOT)).toMatchObject(OPEN);
+      it('leaves the cloud check closed only if the flag and the cloud base are known, and no cumulus spread', async () => {
+        const flags = {
+          ...{ set: thermals(SUPPORT_OVERDEVELOPED), none: thermals(0) },
+          ...{ unknown: thermals(STATUS_UNAVAILABLE | SUPPORT_OVERDEVELOPED), failed: FAILED }
+        };
+        const bases = {
+          ...{ blue: cloudBase(CLOUD_BLUE), maybe: cloudBase(CLOUD_MAYBE), cumulus: cloudBase(CLOUD_CUMULUS) },
+          ...{ spreads: cloudBase(CLOUD_SPREADS), unknown: evenly(2900, STATUS_UNAVAILABLE), failed: FAILED }
+        };
+        const lifts = { some: evenLift(2900, 1900), none: evenLift(1000, 0, STATUS_NO_LIFT), failed: null };
+        const cases = Object.entries(flags).flatMap(([flag, velocity]) =>
+          Object.entries(bases).flatMap(([tier, base]) =>
+            Object.entries(lifts).map(([top, lift]) => ({ name: `${flag}, ${tier}, ${top}`, velocity, base, lift }))
+          )
+        );
+        const closed = [];
+        for (const { name, velocity, base, lift } of cases) {
+          const said = callOf(await markOf(velocity, base, lift), SPOT);
+          expect(said, name).toMatchObject({ verdict: 'ok' });
+          if (!said.soft) closed.push(name);
+        }
+        expect(closed).toEqual(
+          ['blue', 'maybe', 'cumulus'].flatMap(tier => Object.keys(lifts).map(top => `none, ${tier}, ${top}`))
+        );
       });
     });
   });
